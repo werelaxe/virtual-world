@@ -1,0 +1,26 @@
+{
+  "name": "virtual-world",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser simulator of real cities at 1:1 scale, built from OpenStreetMap",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "shot": "node scripts/shot.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "earcut": "^3.2.4",
+    "n8ao": "^2.1.1",
+    "postprocessing": "^6.39.6",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}
