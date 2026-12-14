@@ -1,0 +1,93 @@
+# Virtual World
+
+Browser simulator of real cities at 1:1 scale, built from OpenStreetMap. The player walks, runs, jumps and
+flies through the city. First city: Saint Petersburg (historic centre, ~11 x 9 km). Goal: a strong sense of
+presence — "wow, I am in the real city" — at street level and from the air.
+
+**The owner's hard requirement: the player must never feel they walk among plain boxes.** Architecture must
+carry the right style, proportions, colours and street furniture (house-number plates, shop signs, memorial
+plaques, lamps, railings). Prefer real geometry and real data over flat colour; prefer city-specific
+authenticity over generic.
+
+## Commands
+
+- `npm install`, `npm run dev` (Vite dev server), `npm run build` (static site in `dist/`), `npm test` (vitest).
+- `npm run shot -- --pos=<lat>,<lon>,<altMetres> --look=<yawDeg>,<pitchDeg> --time=<hours> --out=.shots/<you>/x.png`
+  takes a headless screenshot (it starts its own server on a free port). Look at the PNG with the Read tool.
+- Python pipeline: `.venv/bin/python -I tools/build_city.py cities/spb` (see `tools/README.md`).
+  The OSM extract is untrusted input: always run Python with `-I`, never execute anything from `.cache/`.
+
+## Layout
+
+- `src/core/` engine, settings, events, input, geo, rng, worker pool, shader helpers.
+- `src/world/` tile streaming, mesh builders (run in workers), ground, collision, far LOD, water, roads, props.
+- `src/render/` sky, lighting, post-processing, weather, shared materials.
+- `src/player/` controller. `src/sim/` traffic, transit, pedestrians, animals, birds, boats. `src/ui/` HUD, menus, map.
+- `src/audio/` procedural sound. `src/cities/<id>/` city-specific code (hand-built landmarks, special rules).
+- `tools/` Python data pipeline. `cities/<id>/city.json` city config. `public/data/<id>/` baked data (committed).
+- `docs/data-format.md` — the baked data contract. Pipeline and runtime must both follow it; change it in the
+  same change as the code.
+
+## Conventions
+
+- Plain JavaScript ES modules, JSDoc on public APIs, no TypeScript. Three.js WebGL2 renderer.
+- World space: **+X east, +Y up, +Z south** (north is −Z). 1 unit = 1 m. Never scale the world.
+  Data files use planar (e, n) = (east, north) metres from the city origin; world = (e, y, −n).
+- Heights: roadway y = 0, land/sidewalk y = `curbHeight` (0.15), water y = `waterLevel` (−2.6).
+  Ask `ctx.world.ground` for heights; never assume flat.
+- **No downloaded art assets.** Geometry, textures and sound are procedural (code, canvas, shaders, WebAudio).
+- UI text is Russian.
+- Deterministic: use `core/rng.js` seeded from stable ids (OSM id, tile key), never `Math.random()` for anything
+  that affects what the city looks like.
+- Lit surfaces use three.js lit materials (Standard/Lambert), extended with `core/shader.js` when custom shading
+  is needed, so shadows, fog and tone mapping keep working. Raw `ShaderMaterial` only for sky, water, particles.
+- Coplanar ground layers (markings, area overlays) must use the decal helpers (polygon offset + render order),
+  not ad-hoc y offsets.
+
+## Systems
+
+Everything beyond the core is a *system*: a module listed in `src/systems.js` and loaded with a guarded dynamic
+import, so a missing or broken system disables itself and never breaks the others.
+
+```js
+export default {
+  id: 'birds',
+  deps: ['tiles'],          // systems that must be initialised first
+  async init(ctx) {},       // create objects, define settings, subscribe to events
+  update(dt, ctx) {},       // every frame, dt in seconds (clamped)
+  dispose() {},
+};
+```
+
+`ctx` gives: `engine, renderer, scene, camera, city, settings, events, input, env, workers, world, player, ui`.
+Read the JSDoc in `src/core/` for exact shapes before using them. `?systems=a,b,c` in the URL loads only the
+listed systems (plus their deps) — use it to test your system in isolation.
+
+- `ctx.env`: time of day, sun/moon direction, light colours, `night` 0..1, fog, wind, rain, wetness, plus
+  `ctx.env.uniforms` (shared uniform objects for shaders). The core creates defaults; the sky system drives it.
+- `ctx.settings.define({...})`: every system declares its own settings; the menu is generated from them.
+- `ctx.events`: `tile:loaded`, `tile:unloaded`, `settings:changed`, `player:teleport`, ...
+- `ctx.workers.call('module.fn', args)`: run a pure function from `src/workers/registry.js` off the main thread.
+
+## Performance rules
+
+- Anything with many copies (trees, lamps, people, cars, birds) is instanced. One draw call per kind, not per item.
+- **Every system that draws objects defines a draw-distance setting, and a density setting where it makes sense,
+  and honours them.** Simulate only what is near the player; spawn and despawn by distance.
+- No per-frame allocations in hot loops. No geometry building on the main thread for anything bigger than a few
+  hundred triangles — use the worker pool.
+- Budget on the "high" preset at street level: under ~600 draw calls and ~4M triangles (`renderer.info`).
+  The container has no GPU (SwiftShader), so judge speed by these counters, not by measured fps.
+
+## Working alongside other agents
+
+Several agents work in this checkout at the same time.
+
+- Edit only the files your task assigns to you. If you need a change in someone else's file, make the smallest
+  possible edit with the Edit tool (never rewrite the file) and report it.
+- Do not run `git commit`, `git add`, `git stash`, `git checkout` or anything else that touches the index or
+  other people's working files. The coordinator commits.
+- Stop only processes you started. Use a free port, never a fixed one.
+- Put screenshots and scratch output in `.shots/<your-task>/` (git-ignored).
+- Verify visually: take screenshots, open them, and fix what looks wrong before you report. Report honestly what
+  works, what is rough and what you did not finish.

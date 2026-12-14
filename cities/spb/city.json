@@ -1,0 +1,67 @@
+{
+  "id": "spb",
+  "name": { "ru": "Санкт-Петербург", "en": "Saint Petersburg" },
+  "source": {
+    "pbfUrl": "https://download.openstreetmap.fr/extracts/russia/northwestern_federal_district/saint_petersburg-latest.osm.pbf",
+    "pbfCache": ".cache/osm/saint_petersburg.osm.pbf"
+  },
+  "origin": { "lat": 59.93903, "lon": 30.31577, "comment": "Alexander Column, Palace Square" },
+  "bbox": { "minLat": 59.9, "minLon": 30.23, "maxLat": 59.98, "maxLon": 30.425 },
+  "spawn": { "lat": 59.93853, "lon": 30.31612, "yaw": 0, "comment": "Palace Square, looking north at the Winter Palace" },
+  "timezoneOffsetHours": 3,
+  "waterLevel": -2.6,
+  "curbHeight": 0.15,
+  "style": {
+    "comment": "Hints for the pipeline heuristics and the runtime look. Colours are picked at runtime by seed unless OSM tags give one.",
+    "levelHeight": { "historic": 3.9, "modern": 2.9, "default": 3.3 },
+    "defaultLevels": { "yes": 4, "apartments": 5, "residential": 5, "office": 5, "commercial": 3, "retail": 2, "industrial": 2, "warehouse": 1, "garage": 1, "garages": 1, "service": 1, "kiosk": 1, "roof": 1, "school": 4, "kindergarten": 2, "university": 4, "hospital": 4, "hotel": 5, "church": 4, "cathedral": 6 },
+    "defaultRoof": { "historic": "hipped", "modern": "flat" },
+    "historicMaxLevels": 7,
+    "facadePalette": ["#e8d08a", "#e3c277", "#d9b36a", "#f0dfb0", "#e6c9a8", "#d7a98c", "#c98f7a", "#e9b9a0", "#b9cdb4", "#9fbfae", "#a9c3d6", "#c9d6df", "#d8d2c4", "#bfb6a6", "#f2e6cf", "#d2b48c", "#c7a17a", "#e0e0d8"],
+    "roofPalette": ["#5f6468", "#6b6f72", "#70675f", "#7a5a4e", "#59605a", "#4f555b", "#8a8f93"],
+    "embankments": { "granite": ["Нева", "Большая Нева", "Малая Нева", "Большая Невка", "Малая Невка", "Средняя Невка"], "default": "iron" }
+  },
+  "landmarks": [
+    { "id": "winter-palace", "name": "Зимний дворец (Эрмитаж)", "lat": 59.9404, "lon": 30.3138 },
+    { "id": "alexander-column", "name": "Александровская колонна", "lat": 59.93903, "lon": 30.31577 },
+    { "id": "general-staff", "name": "Арка Главного штаба", "lat": 59.9378, "lon": 30.3168 },
+    { "id": "isaac", "name": "Исаакиевский собор", "lat": 59.9341, "lon": 30.3061 },
+    { "id": "admiralty", "name": "Адмиралтейство", "lat": 59.9375, "lon": 30.3086 },
+    { "id": "bronze-horseman", "name": "Медный всадник", "lat": 59.9364, "lon": 30.3022 },
+    { "id": "kazan", "name": "Казанский собор", "lat": 59.9342, "lon": 30.3245 },
+    { "id": "savior-on-blood", "name": "Спас на Крови", "lat": 59.9401, "lon": 30.3289 },
+    { "id": "peter-paul", "name": "Петропавловский собор", "lat": 59.9502, "lon": 30.3165 },
+    { "id": "rostral-columns", "name": "Стрелка В.О.: Биржа и Ростральные колонны", "lat": 59.9437, "lon": 30.3051 },
+    { "id": "kunstkamera", "name": "Кунсткамера", "lat": 59.9415, "lon": 30.3046 },
+    { "id": "palace-bridge", "name": "Дворцовый мост", "lat": 59.9411, "lon": 30.3082 },
+    { "id": "singer", "name": "Дом Зингера (Дом книги)", "lat": 59.9357, "lon": 30.3259 },
+    { "id": "mikhailovsky-castle", "name": "Михайловский замок", "lat": 59.9404, "lon": 30.3378 },
+    { "id": "russian-museum", "name": "Русский музей", "lat": 59.9386, "lon": 30.3322 },
+    { "id": "summer-garden", "name": "Летний сад", "lat": 59.9449, "lon": 30.3357 },
+    { "id": "field-of-mars", "name": "Марсово поле", "lat": 59.9436, "lon": 30.3318 },
+    { "id": "smolny", "name": "Смольный собор", "lat": 59.9489, "lon": 30.3953 },
+    { "id": "mariinsky", "name": "Мариинский театр", "lat": 59.9256, "lon": 30.2960 },
+    { "id": "nikolsky", "name": "Никольский морской собор", "lat": 59.9224, "lon": 30.2999 },
+    { "id": "trinity", "name": "Троицкий собор", "lat": 59.9164, "lon": 30.3083 },
+    { "id": "aurora", "name": "Крейсер «Аврора»", "lat": 59.9555, "lon": 30.3378 },
+    { "id": "anichkov-bridge", "name": "Аничков мост", "lat": 59.9333, "lon": 30.3434 },
+    { "id": "moskovsky-station", "name": "Московский вокзал", "lat": 59.9300, "lon": 30.3622 },
+    { "id": "nevsky-lavra", "name": "Александро-Невская лавра", "lat": 59.9210, "lon": 30.3882 },
+    { "id": "new-holland", "name": "Новая Голландия", "lat": 59.9296, "lon": 30.2871 },
+    { "id": "mosque", "name": "Соборная мечеть", "lat": 59.9552, "lon": 30.3239 }
+  ],
+  "sim": {
+    "carriages": {
+      "comment": "Horse-drawn carriages circulate between these points (routed along real streets via the nav graph).",
+      "stops": [
+        { "name": "Дворцовая площадь", "lat": 59.9389, "lon": 30.3149 },
+        { "name": "Исаакиевская площадь", "lat": 59.9330, "lon": 30.3075 },
+        { "name": "Сенатская площадь", "lat": 59.9362, "lon": 30.3034 },
+        { "name": "Невский проспект / Казанский собор", "lat": 59.9349, "lon": 30.3247 },
+        { "name": "Марсово поле", "lat": 59.9425, "lon": 30.3300 }
+      ]
+    },
+    "gulls": true,
+    "boats": true
+  }
+}
