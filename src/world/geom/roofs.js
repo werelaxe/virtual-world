@@ -43,7 +43,9 @@
  *   house therefore gets two slopes parallel to the street, and a wing built along a plot boundary a single
  *   slope that falls into its own yard;
  * - a share of the old houses carries a present-day metal mansard (the roof height of the data is kept);
- * - Petrine houses have the roof "with a break".
+ * - Petrine houses have the roof "with a break";
+ * - a house roof never pitches under 15 degrees: where `rh` is too low for its depth the slopes rise at 18 to 24
+ *   degrees and end in a flat top at `rh` (`flatTop`).
  * The roof always stays between the eaves line and `rh`: walls and the heights used for landing do not change.
  */
 import ClipperLib from 'clipper-lib';
@@ -80,6 +82,16 @@ const SPECIAL_KINDS = new Set([
 ]);
 /** A single slope against a firewall is accepted up to this depth, metres (courtyard wings are 6 to 9 m deep). */
 const WING_DEPTH = 10.5;
+/**
+ * Pitched roofs of houses are 15 to 30 degrees (architecture.md 2.5, README rule 11). The pipeline estimates
+ * `rh` from the body depth with a cap of 4.5 m, so a deep body or a single slope against a firewall would come
+ * out flatter: such a roof rises at `FLAT_PITCH` (seeded per building) and ends in a flat top at `rh`, which
+ * keeps the height of the data (walls and landing do not change).
+ */
+export const MIN_PITCH = Math.tan((15 * Math.PI) / 180);
+const FLAT_PITCH = [Math.tan((18 * Math.PI) / 180), Math.tan((24 * Math.PI) / 180)];
+/** Kinds whose roofs get the flat top when they are too flat (the houses of the city rules, and sheds of them). */
+const LINEAR = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox']);
 
 const SKELETON_SHAPES = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox', 'mansard', 'gambrel', 'round']);
 const GABLE_SHAPES = new Set(['gabled', 'half-hipped', 'saltbox', 'gambrel', 'round']);
@@ -139,6 +151,7 @@ const ONION = [
  * @property {number} tmax depth of the skeleton in metres (0 when none was used)
  * @property {boolean} mansard the roof has a steep lower slope (a mansard or a roof with a break)
  * @property {number} breakH height of the break of a mansard above the eaves, 0 otherwise
+ * @property {boolean} flatTop the slopes end in a flat top at `rh` (a roof that would be too flat, see `MIN_PITCH`)
  */
 
 /**
@@ -190,7 +203,7 @@ export function buildRoof(rings, opts) {
   }
   if (!(roofDefects(rings, out).outside <= reach)) {
     const rh = opts.rh > 0 && Number.isFinite(opts.rh) ? opts.rh : 0;
-    out = { roof: [], wall: [], built: 'box', top: rh, shape: out.shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0 };
+    out = { roof: [], wall: [], built: 'box', top: rh, shape: out.shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0, flatTop: false };
     box(rings, rh, out);
   }
   out.roof = dropCollapsed(out.roof);
@@ -273,7 +286,7 @@ function construct(rings, opts) {
     added = plan.added;
   }
   /** @type {RoofResult} */
-  const out = { roof: [], wall: [], built: 'flat', top: 0, shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0 };
+  const out = { roof: [], wall: [], built: 'flat', top: 0, shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0, flatTop: false };
   const area = polygonArea(rings);
 
   if (rh < 0.05 || shape === 'flat' || !(area > 0.01)) {
@@ -306,6 +319,13 @@ function construct(rings, opts) {
 
   if (SKELETON_SHAPES.has(shape) || RADIAL_SHAPES.has(shape)) {
     const plans = weightPlans(rings, opts, shape);
+    // Too flat a house roof gets a flat top instead (see MIN_PITCH).
+    const b = opts.b;
+    const own = b ? (b.b !== undefined ? b.b : b.id) : 0;
+    const flatPitch =
+      city && section === 'linear' && LINEAR.has(shape) && !b.nw && !SPECIAL_KINDS.has(b.k)
+        ? FLAT_PITCH[0] + (FLAT_PITCH[1] - FLAT_PITCH[0]) * hashFloat('pitch', own)
+        : 0;
     // Firewalls must not turn a deep building into one huge single pitch: compare with the plain skeleton.
     let plainDepth = 0;
     if (plans.length > 1 && plans[0].party) {
@@ -320,7 +340,7 @@ function construct(rings, opts) {
       if (plans[p].party && plainDepth > 0 && sk.tmax > 1.7 * plainDepth + 0.5 && sk.tmax > deepest) continue;
       const a = skeletonArea(sk);
       if (Math.abs(a - area) > 0.02 * area + 0.3) continue;
-      if (fromSkeleton(sk, rh, section, detail, out)) {
+      if (fromSkeleton(sk, rh, section, detail, out, flatPitch)) {
         // The signed sum above lets a folded face pass (its two lobes cancel): look at what was really made.
         // Every triangle must face up, stay over the footprint, and together they must cover it once.
         const d = roofDefects(rings, out);
@@ -337,6 +357,7 @@ function construct(rings, opts) {
       out.pitch = 0;
       out.tmax = 0;
       out.breakH = 0;
+      out.flatTop = false;
     }
   }
   // A present-day mansard that cannot be built is no reason for a fallback shape: try the roof of the data.
@@ -684,8 +705,12 @@ function weightPlans(rings, opts, shape) {
   return plans;
 }
 
-/** Height as a fraction of `rh` for a time fraction, per section. */
-function sectionOf(name, tmax, detail) {
+/**
+ * Height as a fraction of `rh` for a time fraction, per section.
+ * With `flatPitch` > 0 a linear section that would be flatter than `MIN_PITCH` rises at `flatPitch` instead and
+ * ends in a flat top at `rh` (`flatAt`: the time fraction where the flat top begins).
+ */
+function sectionOf(name, tmax, detail, rh = 0, flatPitch = 0) {
   if (name === 'mansard') {
     const t1 = Math.min(0.35, 1.5 / tmax);
     return {
@@ -697,6 +722,11 @@ function sectionOf(name, tmax, detail) {
   if (name === 'round') {
     const cuts = detail ? [0.06, 0.16, 0.3, 0.48, 0.72] : [0.15, 0.45];
     return { levels: cuts.map((c) => c * tmax), f: (x) => Math.sqrt(Math.max(0, 1 - (1 - x) * (1 - x))) };
+  }
+  if (flatPitch > 0 && rh > 0 && rh / tmax < MIN_PITCH) {
+    const t1 = Math.min(tmax, rh / flatPitch);
+    const flatAt = t1 / tmax;
+    return { levels: [t1], flatAt, f: (x) => (x >= flatAt ? 1 : x / flatAt) };
   }
   return { levels: [], f: (x) => x };
 }
@@ -757,9 +787,9 @@ function flipSlivers(pts, tris) {
  * Triangulate the faces of a skeleton and lift them with the section function.
  * @returns {boolean} false when a face cannot be triangulated
  */
-function fromSkeleton(sk, rh, sectionName, detail, out) {
+function fromSkeleton(sk, rh, sectionName, detail, out, flatPitch = 0) {
   const tmax = sk.tmax;
-  const section = sectionOf(sectionName, tmax, detail);
+  const section = sectionOf(sectionName, tmax, detail, rh, flatPitch);
   let roof = [];
   let wall = [];
   const pts = [];
@@ -824,6 +854,7 @@ function describeSkeleton(sk, rh, section, out) {
   const tmax = sk.tmax;
   const hOf = (t) => rh * section.f(t / tmax);
   const levels = section.levels;
+  const flatT = section.flatAt > 0 ? section.flatAt * tmax : Infinity;
   const arcs = new Map();
   for (let f = 0; f < sk.faces.length; f++) {
     const face = sk.faces[f];
@@ -896,7 +927,9 @@ function describeSkeleton(sk, rh, section, out) {
       const k = i === cuts.length - 1 ? 1 : (L - sk.t[p]) / (t1 - sk.t[p]);
       const x1 = sk.x[p] + dx * k;
       const y1 = sk.y[p] + dy * k;
-      out.lines.push(kind, x0, y0, hOf(t0), x1, y1, hOf(L), edge);
+      // on a flat top only the ridge stays (stacks stand along it); hips and valleys are no creases there
+      const onFlat = t0 >= flatT - 1e-7 && L >= flatT - 1e-7;
+      if (!onFlat || kind === LINE_RIDGE || kind === LINE_VERGE) out.lines.push(kind, x0, y0, hOf(t0), x1, y1, hOf(L), edge);
       t0 = L;
       x0 = x1;
       y0 = y1;
@@ -904,6 +937,10 @@ function describeSkeleton(sk, rh, section, out) {
   }
   out.tmax = tmax;
   out.pitch = section.levels.length === 0 ? rh / tmax : 0;
+  if (section.flatAt > 0) {
+    out.pitch = rh / (section.flatAt * tmax);
+    out.flatTop = true;
+  }
   if (section.breakAt > 0) {
     out.breakH = hOf(section.breakAt * tmax);
     out.pitch = (rh - out.breakH) / (tmax * (1 - section.breakAt)); // the upper slope

@@ -821,6 +821,7 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
 
     n = 0
     n_on_deck = 0
+    n_edge = 0
     # two rounds: a way put on a deck in the first round may itself lead off the deck sideways
     for _round in range(2):
         # the raised nodes of every deck: a way that runs from one of them to another lies on the deck
@@ -895,32 +896,34 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
                 n_on_deck += 1
                 continue
             # the way first crosses the main deck from the node J to the deck's edge E (half the carriageway, a
-            # sidewalk): the ramp starts at E, at the height the main deck has there
+            # sidewalk): that stretch lies on the main deck, and the ramp starts at E at the main deck's height there
             d_in = _inside_length(rest, shapely.buffer(deck, 0.01))
-            ex, ey = rest.interpolate(d_in).coords[0]
-            H_J = H
+            sE = sJ + sign * d_in
             if d_in > 0.01:
+                lo, hi = (sJ, sE) if sign > 0 else (sE, sJ)
+                b["_iv"].append((kw, lo, hi))
+                b["members"].append([w.id, round(lo, 2), round(hi, 2)])
+                claimed[kw].append((lo, hi))
+                n_edge += 1
+                if c - a - d_in < 1.0:
+                    continue
+                ex, ey = rest.interpolate(d_in).coords[0]
                 H = deck_height(ax_of(b), b["L"], b["rise"], b["ramp"], ex, ey) - 0.15
                 if H <= END_STEP:
                     continue      # the deck is low enough where the way leaves it
             fam = _ramp_family(w)
             want = min(RAMP_MAX, 1.5 * H / RAMP_SLOPE[fam])
-            pieces, pts = _walk_from(net, node_ends, kw, sJ, sign, want + d_in)
+            pieces, pts = _walk_from(net, node_ends, kw, sE, sign, want)
             if not pieces:
                 continue
-            walked = LineString(pts)
-            skip = d_in
-            if d_in > 0.01 and 1.5 * H / max(walked.length - d_in, 1e-6) > 0.75 >= 1.5 * H_J / walked.length:
-                # stairs mapped short: too steep from the deck's edge, so the ramp starts at J (its top part hides
-                # under the main deck, and the edge of the deck steps a little)
-                skip, H = 0.0, H_J
-            if walked.length - skip < 1.0:
-                continue
-            pts = line_substring(list(walked.coords), skip, walked.length) if skip > 0.01 else pts
             line = LineString(pts)
             Lw = line.length
-            if 1.5 * H / Lw > 0.75:
-                continue      # the way ends too soon for any ramp (stairs mapped short): leave it
+            if Lw < 1.0:
+                continue
+            # stairs mapped too short for their height: as steep as a deck may be (75 %); the rest stays a step at E
+            H = min(H, 0.5 * Lw)
+            if H <= END_STEP:
+                continue
             (x0, y0), (x1, y1) = pts[0], pts[1]
             d = math.hypot(x1 - x0, y1 - y0) or 1.0
             mx, my = x0 - (x1 - x0) / d * Lw, y0 - (y1 - y0) / d * Lw
@@ -947,7 +950,8 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
                 rec["n"] = b["n"]
             bridges.append(rec)
             n += 1
-    log(f"  {n_on_deck} unbridged way stretches between raised deck nodes put on their deck")
+    log(f"  {n_on_deck} unbridged way stretches between raised deck nodes put on their deck, {n_edge} stretches "
+        f"from a deck node to the deck's edge")
     return n
 
 

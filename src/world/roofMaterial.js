@@ -17,9 +17,16 @@
  * - cut-outs: the roof-edge rail, snow guards, aerials, ladders (lines never thinner than a pixel; what is
  *   thinner in truth dissolves by dithering instead of growing heavier).
  *
- * Metal reflects the sky: the reflection is added by hand (the building material has no environment map) from
- * the sky colours of `ctx.env.uniforms`, so a roof gleams towards a low sun and when it is wet (`uWetness`),
- * and gilding is a metal that shows the sky, the city under it and a sharp sparkling sun.
+ * Metal reflects the sky, so a roof gleams towards a low sun and when it is wet (`uWetness`), and gilding is a
+ * metal that shows the sky, the city under it and a sharp sparkling sun. When the scene has a reflection
+ * environment (`scene.environment`, made by the sky system) three.js reflects it with the roof's own F0 and
+ * roughness and this extension only scales that reflection per surface; without one the reflection is added by
+ * hand from the sky colours of `ctx.env.uniforms`.
+ *
+ * Brightness: a roof faces the whole sky and the sun at once, so under the same light it is far brighter than
+ * a wall. Sheet metal in a city is also grimy. The palette colours of architecture.md 5.4 are kept in the data
+ * (`color` attribute) and weathered down here (`METAL_GRIME`, an estimate tuned until roofs seen from the air
+ * read mid-grey and dark red-brown, as in aerial photographs, instead of white).
  *
  * `RAIL` surfaces are raised here in the vertex shader (see roofscape.js); the default depth material does not
  * raise them, so they cast no shadow.
@@ -64,6 +71,9 @@ varying vec2 vRoofUv;
 varying float vRoofSeed;
 varying vec3 vRoofWPos;
 #include <vw_noise>
+// weathering of sheet metal, see the file header (estimates)
+#define METAL_GRIME 0.8
+#define METAL_GRIME_FRESH 0.88
 
 // The sky in a direction, from the shared sky colours: what a roof reflects.
 vec3 roofSky(vec3 d) {
@@ -129,12 +139,16 @@ if (roofOn) {
     float hSheet = vwHash12(vec2(pan * 1.7 + 3.0, sheet * 2.3 + rSeed));
     float hPan = vwHash12(vec2(pan, rSeed + 11.0));
     float fine = 1.0 - smoothstep(0.3, 0.8, max(fs, rfw.y / lap));
+    float finePan = 1.0 - smoothstep(0.25, 0.55, fs);
     float fineN = 1.0 - smoothstep(0.08, 0.3, fs);
 
-    // weather: large soft stains, then the tone of every sheet
+    // weather: soot and grime, large soft stains, darker towards the eaves where water runs, then the tone of
+    // every sheet and of every pan (from afar the pans are what makes the roof read as ribbed metal)
     float stain = vwFbm2(ruv * vec2(0.23, 0.16) + rSeed * 0.71);
-    rc *= 0.9 + 0.2 * stain;
-    rc *= 1.0 + ((hSheet - 0.5) * 0.11 + (hPan - 0.5) * 0.05) * fine;
+    float blot = vwFbm2(ruv * vec2(0.07, 0.05) + rSeed * 0.37 + 17.0);
+    rc *= (rFresh ? METAL_GRIME_FRESH : METAL_GRIME) * (0.82 + 0.3 * stain) * (0.86 + 0.24 * blot);
+    rc *= 1.0 - 0.1 * (1.0 - smoothstep(0.0, 2.5, ruv.y)) * (rDome || rLow ? 0.0 : 1.0);
+    rc *= 1.0 + ((hSheet - 0.5) * 0.12) * fine + (hPan - 0.5) * 0.12 * finePan;
 
     if (rPaint) {
       // old paint fades and chalks in patches
@@ -164,10 +178,11 @@ if (roofOn) {
       // water and dirt stand behind it
       rc *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.25, gd)) * step(0.0, gd);
     }
-    float seam = roofLine(dSeam, 0.016, rfw.x) * seamOn * (1.0 - smoothstep(0.45, 1.1, fs));
+    // the seam with the thin shadow it casts: a line that stays as a faint stripe while a pan is 2 px wide
+    float seam = roofLine(dSeam, 0.02, rfw.x) * seamOn * (1.0 - smoothstep(0.35, 0.7, fs));
     float lapLine = roofLine(dLap, 0.008, rfw.y) * fine * seamOn;
     float strength = rLow ? 0.55 : 1.0;
-    rc *= 1.0 - (0.42 * seam + 0.11 * lapLine) * strength;
+    rc *= 1.0 - (0.45 * seam + 0.11 * lapLine) * strength;
 
     if ((rF & 1) != 0) {
       // rust: streaks down the slope, more along the seams and the joints
@@ -325,8 +340,8 @@ if (roofOn) {
     rc *= 1.0 - 0.22 * rWet;
     roofRough = 0.92;
   } else if (roofCode < 73.5) {
-    // ---- plain sheet metal
-    rc *= 0.9 + 0.18 * vwNoise2(ruv * 1.3 + rSeed);
+    // ---- plain sheet metal, weathered like the roof it stands on
+    rc *= METAL_GRIME * (0.9 + 0.18 * vwNoise2(ruv * 1.3 + rSeed));
     rc *= 1.0 - 0.12 * rWet;
     roofRough = mix(0.6, 0.25, rWet);
     roofF0 = vec3(0.09);
@@ -370,12 +385,14 @@ if (roofOn) {
     float glazed = step(0.6, vwHash12(vec2(rSeed, 21.0)));
     vec3 inside = mix(vec3(0.03) + vec3(0.1) * step(0.55, fract(p.y * 9.0)), vec3(0.03, 0.04, 0.05), glazed);
     inside = mix(inside, vec3(0.55), glazed * step(abs(p.x - 0.5), 0.02));
-    vec3 trim = mix(rc, vec3(0.7, 0.69, 0.65), 0.7);
+    // sheet metal in the roof colour, a lighter frame round the opening
+    rc *= METAL_GRIME;
+    vec3 trim = rc * 1.25 + 0.01;
     rc = mix(rc * (0.9 + 0.15 * vwNoise2(p * 3.0 + rSeed)), trim, frame);
     rc = mix(rc, inside, open);
-    roofRough = mix(0.9, mix(0.9, 0.12, glazed), open);
-    roofEnv = open * glazed;
-    roofF0 = vec3(0.05);
+    roofRough = mix(0.62, mix(0.9, 0.12, glazed), open);
+    roofEnv = mix(0.45, glazed, open);
+    roofF0 = vec3(mix(0.08, 0.05, open));
   } else if (roofCode < 76.5) {
     // ---- cut-outs standing on the roof: edge rail (0), snow guard (1), aerial (2)
     float rd = roofDither(gl_FragCoord.xy);
@@ -462,7 +479,14 @@ if (roofOn) {
   material.diffuseContribution = diffuseColor.rgb * roofDiff;
 }`;
 
+// With a reflection environment three.js reflects it with roofF0 and roofRough: scale it per surface.
+const FRAGMENT_IBL = /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+if (roofOn) radiance *= roofEnv * 1.3;
+#endif`;
+
 const FRAGMENT_OPAQUE = /* glsl */ `
+#ifndef USE_ENVMAP
 if (roofOn && roofEnv > 0.0) {
   vec3 roofN = inverseTransformDirection(normal, viewMatrix);
   vec3 roofV = normalize(cameraPosition - vRoofWPos);
@@ -473,7 +497,8 @@ if (roofOn && roofEnv > 0.0) {
   float roofSmooth = 1.0 - roofRough;
   vec3 roofFres = roofF0 + (vec3(1.0) - roofF0) * pow(1.0 - roofNV, 5.0) * roofSmooth * sqrt(roofSmooth) * 1.6;
   outgoingLight += roofSky(roofR) * roofFres * roofEnv;
-}`;
+}
+#endif`;
 
 /**
  * Stack the roof shading on a building material. Call it once for every material that draws the building
@@ -513,6 +538,7 @@ export function applyRoofMaterial(material, ctx) {
       normal_fragment_maps: FRAGMENT_NORMAL,
       emissivemap_fragment: FRAGMENT_EMISSIVE,
       lights_physical_fragment: FRAGMENT_LIGHTS,
+      lights_fragment_maps: { after: FRAGMENT_IBL },
       opaque_fragment: { before: FRAGMENT_OPAQUE },
     },
   });

@@ -75,7 +75,27 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
   float wxKind = floor(vGnd.x + 0.5);
   float wxMat = floor(vGnd.z + 0.5);
   vec2 wxPl = vec2(vVwWorldPos.x, -vVwWorldPos.z);
+  // The axis of the street. The lay angle of the ground belongs to the rectangle family of the polygon and may
+  // as well lie across the street, so the axis is read from the map: ground of the other kind (land seen from
+  // the roadway, roadway seen from a pavement) lies to both sides, across the street. Doubled angles, so that
+  // the two sides add up instead of cancelling.
   float wxAng = vGnd.w * (3.14159265 / 256.0);
+  if (wxCoverValid(vVwWorldPos.xz) > 0.5) {
+    vec2 q = vVwWorldPos.xz;
+    float wxHere = step(0.5, wxCoverSample(q).g);
+    vec2 wxAx = vec2(0.0);
+    float wxSum = 0.0;
+    for (int k = 0; k < 4; k++) {
+      float a = float(k) * 0.785398;
+      vec2 d = vec2(cos(a), sin(a));
+      float l = abs(wxCoverSample(q + d * 5.5).g - wxHere) + abs(wxCoverSample(q - d * 5.5).g - wxHere)
+              + 0.7 * (abs(wxCoverSample(q + d * 12.0).g - wxHere) + abs(wxCoverSample(q - d * 12.0).g - wxHere));
+      wxAx += l * vec2(cos(2.0 * a), sin(2.0 * a));
+      wxSum += l;
+    }
+    // world xz -> planar (east, north): the across angle a in xz is -a in the plane; along is a quarter turn on
+    if (length(wxAx) > 0.3 * wxSum && wxSum > 0.5) wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
+  }
   vec2 wxDir = vec2(cos(wxAng), sin(wxAng));
   vec2 wxAcr = vec2(-wxDir.y, wxDir.x);
   float wxAl = dot(wxPl, wxDir);
@@ -183,27 +203,35 @@ if (gndRough >= 0.0 && uWetness > 0.01 && vVwWorldNormal.y > 0.7) {
       if (wxOk > 0.0) {
         vec2 wxDir = wxR.xz / wxRh;
         float wxSlope = wxR.y / wxRh;
+        // march the reflected ray over the height map; the first house it meets, softly (a ray that only
+        // grazes a cornice or a corner half sees it), so that the mirror image has no hard outline
         float wxHit = -1.0;
+        float wxSeen = 0.0;
         float wxT = 1.5;
         for (int i = 0; i < 6; i++) {
           float wxH = wxCoverHeight(wxCoverSample(vVwWorldPos.xz + wxDir * wxT));
-          if (wxHit < 0.0 && wxH > vVwWorldPos.y + max(wxSlope * wxT + 0.6, 2.5)) wxHit = wxT;
+          float wxIn = smoothstep(-0.6, 1.4 + 0.08 * wxT, wxH - vVwWorldPos.y - max(wxSlope * wxT + 0.6, 2.5));
+          if (wxHit < 0.0 && wxIn > 0.5) wxHit = wxT;
+          wxSeen = max(wxSeen, wxIn * (1.0 - smoothstep(30.0, 37.0, wxT)));
           wxT *= 1.9;
         }
-        if (wxHit > 0.0) {
+        if (wxHit < 0.0 && wxSeen > 0.0) wxHit = 3.0;
+        if (wxSeen > 0.0) {
           float wxY = wxSlope * wxHit;
           vec2 wxQ = vVwWorldPos.xz + wxDir * wxHit;
           // windows: bays of 1.7 m, storeys of 3.3 m; a stable share of them is lit
           vec3 wxC = vec3(wxQ / 1.7, wxY / 3.3);
           vec3 wxI = floor(wxC);
           vec3 wxJ = fract(wxC) - 0.5;
-          float wxWin = (1.0 - smoothstep(0.2, 0.42, max(abs(wxJ.x), abs(wxJ.y)))) * (1.0 - smoothstep(0.22, 0.34, abs(wxJ.z)));
+          // on a rough wet surface a window smears into a vertical streak (§9.8); a puddle shows it sharp
+          float wxRows = mix(1.0 - smoothstep(0.22, 0.34, abs(wxJ.z)), 0.5, smoothstep(0.08, 0.3, gndRough));
+          float wxWin = (1.0 - smoothstep(0.2, 0.42, max(abs(wxJ.x), abs(wxJ.y)))) * wxRows;
           float wxLit = step(vwHash13(wxI + 11.0), uWxLight.y);
           float wxSharp = smoothstep(0.4, 0.85, wxG);
           float wxGlow = mix(uWxLight.y * 0.22, wxLit * wxWin, wxSharp);
           vec3 wxTone = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.85, 0.6), vwHash13(wxI + 3.0));
           vec3 wxRefl = uWxWall + wxTone * (wxGlow * 0.9);
-          float wxOcc = wxOk * uWxLight.z * (1.0 - smoothstep(30.0, 37.0, wxHit));
+          float wxOcc = wxOk * uWxLight.z * wxSeen * mix(0.55, 1.0, wxSharp);
           reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, wxRefl * (wxF * wxG * (0.35 + 0.65 * gndSky)), wxOcc);
         }
       }

@@ -122,9 +122,10 @@ export function layoutSpans(st, runs) {
  * @param {import('./types.js').BridgeStyle} st
  * @param {Array<{a: number, b: number}>} spans
  * @param {number} curb @param {number} waterLevel
+ * @param {Array<{a: number, b: number}>} [piers] between the spans: their caps stand a little above the springing
  * @returns {(s: number) => number}
  */
-export function undersideFn(prof, st, spans, curb, waterLevel) {
+export function undersideFn(prof, st, spans, curb, waterLevel, piers = []) {
   const th = prof.th;
   const deck = (s) => deckProfile(prof, s, curb);
   const arches = [];
@@ -142,7 +143,15 @@ export function undersideFn(prof, st, spans, curb, waterLevel) {
       arches.push({ a: sp.a, b: sp.b, mid, c2, ys, f, R });
     }
   }
+  // the caps of the piers: just above the springing of the arches next to them
+  const caps = [];
+  for (const p of piers) {
+    let ys = -Infinity;
+    for (const ar of arches) if (Math.abs(ar.b - p.a) < 0.01 || Math.abs(ar.a - p.b) < 0.01) ys = Math.max(ys, ar.ys);
+    if (ys > -Infinity) caps.push({ a: p.a, b: p.b, y: ys + 0.6 });
+  }
   return (s) => {
+    for (const c of caps) if (s >= c.a && s <= c.b) return Math.min(c.y, deck(s) - th);
     for (const ar of arches) {
       if (s < ar.a || s > ar.b) continue;
       const x = s - ar.mid;
@@ -235,6 +244,8 @@ export function buildBridges(tile, opts) {
 
     // water under it, its name, and the style
     const runs = b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
+    // the field test asks for a pixel of water: give that pixel back at both ends
+    if (fromField) for (const r of runs) (r[0] = Math.max(0, r[0] - 2)), (r[1] = Math.min(L, r[1] + 2));
     const wetLen = runs.reduce((a, r) => a + r[1] - r[0], 0);
     let waterName;
     if (runs.length) {
@@ -271,9 +282,11 @@ export function buildBridges(tile, opts) {
         }
       }
     }
+    // from afar small bridges are a few pixels: leave them out (fewer draw calls for the tiles of the mid ring)
+    if (!near && L * (dl + dr) < (b.k === 'foot' ? 600 : 250)) continue;
     const st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
     const { spans, piers } = runs.length ? layoutSpans(st, runs) : { spans: [], piers: [] };
-    const under = undersideFn(prof, st, spans, curb, waterLevel);
+    const under = undersideFn(prof, st, spans, curb, waterLevel, piers);
     /** Underside approached from the side of `toward` (the function jumps at the span ends). */
     const underAt = (s, toward) => under(s + (toward > s ? 1e-3 : toward < s ? -1e-3 : 0));
     const inSpan = (s) => spans.some((sp) => s > sp.a && s < sp.b);
@@ -681,7 +694,7 @@ export function buildBridges(tile, opts) {
       const pl = dl + 0.4;
       const pr = dr + 0.4;
       const ce = Math.min(hl * 1.6, 3.5);
-      const topY = Math.min(deck(p.a), deck(p.b)) - prof.th;
+      const topY = under(sc);
       const bed = waterLevel - BED_DEPTH;
       const poly = [
         [cx - tx * hl - nx * pr, cy - ty * hl - ny * pr],

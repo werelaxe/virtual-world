@@ -260,7 +260,7 @@ export function roofLook(b, roof) {
     let k = r.weighted(weights);
     const mansardAdded = roof.mansard && PRE_1917.has(b.ar) && b.ar !== 'petrine_baroque' && b.rs !== 'mansard' && b.rs !== 'gambrel';
     if (mansardAdded && k > 1 && r.next() < 0.7) k = r.next() < 0.6 ? 0 : 4; // present-day mansards are grey sheet metal (7)
-    set(ROOF_SURF.METAL, jitter(hexRgb(METALS[k][0]), r, 0.05), pitchCm, metalFlags(k, r));
+    set(ROOF_SURF.METAL, jitter(hexRgb(METALS[k][0]), r, 0.08), pitchCm, metalFlags(k, r));
     look.fresh = k === 0;
     // One house may have two colours: a re-roofed half (5.4, p = 0.15).
     if (rPart.next() < 0.15) {
@@ -1159,7 +1159,8 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
     const h0 = 0.7 + 0.3 * r.next();
     const sp0 = sovietBlock ? 13 : 6;
     const sp1 = sovietBlock ? 20 : 10;
-    const cFront = cCourt || lin(C_CEMENT);
+    // dormers are sheet metal, painted with the roof (a little lighter where the paint is newer)
+    const cFront = look.metal ? [Math.min(255, look.color[0] + 8), Math.min(255, look.color[1] + 8), Math.min(255, look.color[2] + 8)] : lin(C_ZINC);
     for (let i = 0; i < eaves.length; i += EAVE_STRIDE) {
       const rise = eaves[i + 5];
       const run = eaves[i + 6];
@@ -1391,141 +1392,13 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
   }
 
   // ----------------------------------------------------------------------------------- drainpipes (2.5)
-  if (!radial && H >= 3.2 && (base < 0.5 || b.tn === 2) && edgeFlag.some((f) => f & STREET)) {
-    const r = rnd.fork('pipes');
+  // Street fronts and courtyard walls of houses with an outside gutter; flat roofs of later blocks drain inside.
+  const innerDrain = isFlat && (sovietBlock || modern || industrial);
+  if (!radial && !innerDrain && H >= 3.2 && (base < 0.5 || b.tn === 2)) {
     const t0 = em.tris;
-    let n = 0;
-    const u = r.next();
-    // bare galvanised 55 %, the wall colour 30 %, brown or dark 15 %
-    const painted = u >= 0.55;
-    const cPipe = u < 0.55 ? lin('#9aa0a3') : u < 0.85 ? cStreet || lin(C_CEMENT) : lin(r.next() < 0.5 ? '#4a3a30' : '#3a3c3e');
-    const corn = old || stalin ? 0.75 + 0.3 * r.next() : sovietBlock ? 0.35 : 0.3; // height the crown cornice takes
-    const proj = old || stalin ? 0.55 : 0.3; // how far the eave stands off the wall
-    const mouths = tileCtx ? tileCtx.mouths.get(own) : null;
-    const ground = -top + 0.15; // pavement level in heights above the eaves
-    const R = 0.1;
-    const off = 0.21; // axis of the pipe from the wall: 0.10-0.15 clear of it
-    const pipe = (px, py, ox, oy) => {
-      // (px, py) on the wall line, (ox, oy) unit outward normal
-      if (mouths) {
-        for (let q = 0; q < mouths.length; q += 4) {
-          const mx = mouths[q + 2] - mouths[q];
-          const my = mouths[q + 3] - mouths[q + 1];
-          const ml = mx * mx + my * my || 1;
-          let t = ((px - mouths[q]) * mx + (py - mouths[q + 1]) * my) / ml;
-          const pad = 0.6 / Math.sqrt(ml);
-          if (t < -pad || t > 1 + pad) continue;
-          t = t < 0 ? 0 : t > 1 ? 1 : t;
-          if (Math.hypot(px - mouths[q] - mx * t, py - mouths[q + 1] - my * t) < 0.6) return;
-        }
-      }
-      const x = px + ox * off;
-      const y = py + oy * off;
-      const low = base < 0.5 || b.tn === 2 ? ground : base - top;
-      const yf1 = -corn - 0.05; // top of the funnel, just under the cornice
-      const yf0 = yf1 - 0.4;
-      const outlet = low === ground;
-      const ys = outlet ? low + 0.58 : low + 0.1;
-      if (yf0 - ys < 1.5) return;
-      em.mat(ROOF_SURF.PIPE, cPipe, painted ? 1 : 0, 0);
-      em.tube(x, y, ys, x, y, yf0, R, R, 8, 0);
-      em.tube(x, y, yf0, x, y, yf1, R, 0.2, 6, yf0 - ys);
-      // the branch through the cornice, from the gutter at the eave
-      em.tube(x + ox * 0.02, y + oy * 0.02, yf1 - 0.05, px + ox * proj, py + oy * proj, -0.04, 0.075, 0.075, 4, 0);
-      // the outlet, 0.2-0.4 above the pavement, pointing to the street
-      if (outlet) em.tube(x + ox * 0.3, y + oy * 0.3, low + 0.26, x, y, ys + 0.06, R, R, 6, 0);
-      n++;
-    };
-    let eBase = 0;
-    for (let ri = 0; ri < rings.length; ri++) {
-      const ring = rings[ri];
-      const m = ring.length >> 1;
-      const fl = (k) => edgeFlag[eBase + ((k + m) % m)];
-      // A front is an unbroken run of street edges, however it is articulated by bays and risalits.
-      let start = -1;
-      for (let k = 0; k < m; k++) {
-        if (fl(k) & STREET && !(fl(k - 1) & STREET)) {
-          start = k;
-          break;
-        }
-      }
-      const closed = start < 0 && (fl(0) & STREET) !== 0; // a free-standing house: one front all the way around
-      if (start < 0 && !closed) {
-        eBase += m;
-        continue;
-      }
-      let k = closed ? 0 : start;
-      let visited = 0;
-      while (visited < m) {
-        if (!(fl(k) & STREET)) {
-          k = (k + 1) % m;
-          visited++;
-          continue;
-        }
-        // the edges of the front: start point, unit direction, length, distance along the front
-        const run = [];
-        let L = 0;
-        do {
-          const k1 = (k + 1) % m;
-          const ex = ring[2 * k1] - ring[2 * k];
-          const ey = ring[2 * k1 + 1] - ring[2 * k + 1];
-          const l = Math.hypot(ex, ey) || 1e-9;
-          run.push(ring[2 * k], ring[2 * k + 1], ex / l, ey / l, l, L);
-          L += l;
-          k = k1;
-          visited++;
-        } while (visited < m && fl(k) & STREET);
-        if (L < 2.5) continue;
-        const ne = run.length / 6;
-        // outer corners of the front: a pipe that falls near one stands beside it
-        const corners = [];
-        for (let q = closed ? 0 : 1; q < ne; q++) {
-          const p = ((q + ne - 1) % ne) * 6;
-          const c = q * 6;
-          if (run[p + 2] * run[c + 3] - run[p + 3] * run[c + 2] > 0.6 && run[p + 4] > 2 && run[c + 4] > 2) corners.push(run[c + 5]);
-        }
-        const at = [];
-        if (closed) {
-          const cnt = Math.max(2, Math.round(L / r.range(12, 20)));
-          const s0 = r.next();
-          for (let j = 0; j < cnt; j++) at.push(((j + s0) / cnt) * L);
-        } else {
-          // one at each end, 0.3-0.6 from the party line; then every 12-20 m
-          const e0 = 0.3 + 0.3 * r.next();
-          const e1 = 0.3 + 0.3 * r.next();
-          if (L < 6) at.push(r.next() < 0.5 ? e0 : L - e1);
-          else {
-            at.push(e0);
-            const gap = L - e0 - e1;
-            const mid = Math.floor(gap / r.range(12, 20));
-            for (let j = 1; j <= mid; j++) at.push(e0 + (gap * j) / (mid + 1));
-            at.push(L - e1);
-          }
-        }
-        let last = -1e9;
-        for (let j = 0; j < at.length; j++) {
-          let sAt = at[j];
-          const end = !closed && (j === 0 || j === at.length - 1);
-          if (!end) {
-            for (let c = 0; c < corners.length; c++) {
-              if (Math.abs(corners[c] - sAt) < 4) {
-                sAt = corners[c] + 0.45;
-                break;
-              }
-            }
-            if (sAt - last < 4) continue;
-          }
-          last = sAt;
-          let q = 0;
-          while (q + 1 < ne && sAt > run[q * 6 + 5] + run[q * 6 + 4]) q++;
-          const o = q * 6;
-          const d = Math.min(run[o + 4], Math.max(0, sAt - run[o + 5]));
-          pipe(run[o] + run[o + 2] * d, run[o + 1] + run[o + 3] * d, run[o + 3], -run[o + 2]);
-        }
-        if (closed) break;
-      }
-      eBase += m;
-    }
+    const n = drainpipes(em, rnd.fork('pipes'), b, rings, flags, opts.vp, {
+      top, base, own, old: old || stalin, sovietBlock, cStreet: cStreet || lin(C_CEMENT), st,
+    });
     count('pipe', t0, n);
   }
 
