@@ -16,7 +16,9 @@
  * - night (docs/style/life.md §10.2): floodlights wash the model when the street lamps are on (`uLampsOn`, with
  *   a fallback to `uNight` when no system drives the lamps), warm 3000 K `#FFE2B8` by default, with a colour and
  *   strength per model (`meta.flood`) and a weight per surface (`aux`: `g.flood(v)`); light from below, so the
- *   wash is strongest near the foot and on walls, weakest on what faces the sky; lanterns glow; window panes
+ *   wash is strongest near the foot and on walls, weakest on what faces the sky; a weight above 1 is an aimed
+ *   spot (no fall-off with height, up to 3.5x at weight 2); sculpture is modelled by lamps standing round the
+ *   model; lanterns glow; window panes
  *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises.
  *
  * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
@@ -288,7 +290,12 @@ const COLOR_FRAGMENT = /* glsl */ `
     lmEmit += vec3(1.0, 0.82, 0.58) * 3.0 * uLmFlood * (aux / 127.5);
   } else if (aux > 0.5 && uLmFlood > 0.0) {
     float h = clamp((vLmPos.y - uLmFloodY.x) * uLmFloodY.y, 0.0, 1.0);
-    float prof = mix(1.0, 0.6, h);
+    // a weight above 1 is an aimed spot: it does not fade with height and grows faster than the weight, so
+    // that 2 (a figure on top of a column) outshines the washed walls even in dark bronze
+    float fw = aux / 127.5;
+    float spot = clamp(fw - 1.0, 0.0, 1.0);
+    float prof = mix(mix(1.0, 0.6, h), 1.0, spot);
+    fw += spot * 1.5;
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
     // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
     // ground: light from outside the model's vertical axis and from below; walls stay evenly washed
@@ -300,7 +307,7 @@ const COLOR_FRAGMENT = /* glsl */ `
       float lam = max(dot(vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12)), toLamp), 0.0);
       face = mix(face, 0.25 + 1.0 * lam, 0.8);
     }
-    lmEmit += lmAlbedo * uLmFloodCol * (aux / 127.5) * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
+    lmEmit += lmAlbedo * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
   }
 }`;
 

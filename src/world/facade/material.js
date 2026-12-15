@@ -289,15 +289,15 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     float tone = fract(h.x * 13.7 + h.y * 3.1);
     // life.md 10.5: warm 55 %, neutral 20 %, cold 10 %, tinted by curtains 10 %, the blue flicker of a TV 5 %
     if (tone > 0.95) lamp = vec3(0.45, 0.6, 1.0) * (0.55 + 0.45 * vwNoise2(vec2(uTime * 2.3 + h.x * 50.0, h.y * 9.0)));
-    else if (tone > 0.85) lamp = mix(vec3(1.0, 0.58, 0.4), vec3(0.78, 0.95, 0.62), step(0.9, tone));
+    else if (tone > 0.85) lamp = mix(vec3(1.0, 0.6, 0.45), vec3(0.86, 0.92, 0.66), step(0.9, tone)); // red or green curtains
     else if (tone > 0.75) lamp = vec3(0.8, 0.88, 1.0);
     else if (tone > 0.55) lamp = vec3(1.0, 0.89, 0.72);
   } else if (lit == 1) {
     on = step(0.02, max(share, uNight)) * step(0.12, h.z);
     lamp = vec3(0.95, 0.85, 0.6) * 0.5;
   } else if (lit == 2) {
-    on = step(0.04, share) * step(h.y, 0.85) * step(share * 0.0 + 0.0, 1.0);
-    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * 0.55;
+    on = step(0.04, share) * step(h.y, 0.85);
+    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * 0.34;
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
@@ -310,7 +310,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float glass = 1.0 - bars;
   // the reveal keeps the upper edge of the glass in shadow
   float recess = 1.0 - 0.35 * smoothstep(size.y - 0.22, size.y, p.y);
-  emis = glass * (sky * recess * 0.5 + on * lampCol * glow * 2.6 * (1.0 - 0.7 * shelf));
+  emis = glass * (sky * recess * 0.5 + on * lampCol * glow * 2.6 * (1.0 - 0.6 * shelf));
   gloss = glass;
   return mix(inside * recess, frameCol, bars);
 }

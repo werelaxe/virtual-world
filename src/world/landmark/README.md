@@ -213,7 +213,9 @@ sticks out of the near one shades it wrongly.
   colour (default 3000 K `#FFE2B8`) and strength (1 = an ordinary floodlit facade) of your model per life.md
   §10.2; `g.flood(v)` sets the weight of what follows (gold is 1.6 already; 2 = the brightest thing; 0 = dark:
   roofs, the backs of courtyards). The wash is strongest near the foot and on walls, weakest on what faces
-  the sky. Marble, bronze, patina and gilding are modelled by the lamps: lit from outside the model's vertical
+  the sky. A weight above 1 is an aimed spot: it does not fade with height and grows faster than the number
+  (2 gives 3.5x), so keep it for what the dossier calls out (the angel, a gilded spire or dome) and give
+  what only catches the spill less than 1 (the column's fence eagles have 0.8). Marble, bronze, patina and gilding are modelled by the lamps: lit from outside the model's vertical
   axis and from below, so a statue reads as a body, not a flat cut-out.
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 

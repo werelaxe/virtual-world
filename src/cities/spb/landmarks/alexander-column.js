@@ -114,7 +114,7 @@ function cannon(g, M) {
     segments: g.seg(14, 7, 5),
     capTop: true,
   });
-  g.mat(M.gold).flood(1.2);
+  g.mat(M.gold).flood(0.8); // the beams aim at the column: the gilding of the fence only catches the spill
   g.push().at(0, 1.92, 0);
   if (g.near) g.eagle({ h: 0.55, heads: 3, crown: true });
   else g.box({ w: 0.4, h: 0.4, d: 0.1 });
@@ -135,7 +135,7 @@ function fence(g, M) {
         p.mat(M.iron).flood(0.5);
         p.cyl({ r: 0.024, h: 1.62, segments: 6, caps: true });
         p.lathe({ profile: [[0.04, 1.6], [0.045, 1.64], [0.02, 1.68]], segments: 6 });
-        p.mat(M.gold).flood(1.2);
+        p.mat(M.gold).flood(0.8);
         p.push().at(0, 1.66, 0);
         p.eagle({ h: 0.26, heads: 2, crown: true });
         p.pop();
@@ -286,7 +286,8 @@ export function build(k, env) {
   }
 
   // the polished monolith: smooth, tapering with entasis, no flutes
-  g.mat(M.granitePolished).flood(0.85);
+  // life.md §10.2: four narrow beams, the angel (weight 2, below) the brightest thing on the square
+  g.mat(M.granitePolished).flood(0.6);
   const shaft = [];
   const R0 = 1.83, R1 = 1.585, y0 = 10.0, H = 25.6;
   const nProf = g.far ? 3 : 12;

@@ -44,7 +44,7 @@ describe.skipIf(!have)('the crowd on the real city', () => {
   }, 60000);
 
   /** A crowd round a place, with the tiles within two tiles read. */
-  function makeCrowd(lat, lon, hour, day, settings = {}) {
+  function makeCrowd(lat, lon, hour, day, settings = {}, extra = {}) {
     const p = world(lat, lon);
     const S = { 'pedestrians.density': 0.6, 'pedestrians.distance': 160, 'pedestrians.max': 500, 'pedestrians.lodNear': 18, 'pedestrians.lodMid': 60, ...settings };
     const ctx = {
@@ -55,6 +55,7 @@ describe.skipIf(!have)('the crowd on the real city', () => {
       player: { position: { x: p.x, y: 0.15, z: p.z } },
       events: null,
       camera: null,
+      ...extra,
     };
     const places = new Places(ctx);
     const ti = Math.floor(p.x / 250);
@@ -154,6 +155,35 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     crowd.dispose();
     expect(crowd.count).toBe(0);
   }, 120000);
+
+  it('murmurs and steps through ctx.audio when there is one', () => {
+    const calls = { loops: [], steps: 0, gains: [], stopped: 0, names: new Set() };
+    const audio = {
+      loopOn(name, where, opts) {
+        calls.loops.push(name);
+        expect(typeof where).toBe('function');
+        expect(Number.isFinite(where().x)).toBe(true);
+        expect(opts.gain).toBe(0);
+        return { setGain: (v) => calls.gains.push(v), stop: () => calls.stopped++ };
+      },
+      playAt(name, at, opts) {
+        calls.names.add(name);
+        calls.steps++;
+        expect(Number.isFinite(at.x) && Number.isFinite(at.z)).toBe(true);
+        expect(opts.gain).toBeGreaterThan(0);
+      },
+    };
+    const { crowd } = makeCrowd(59.9356, 30.3255, 18, 172, {}, { audio });
+    for (let s = 0; s < 10 * 30; s++) crowd.update(1 / 30);
+    // one murmur loop, loud on Nevsky at rush hour; footsteps of the nearest people, a few a second at most
+    expect(calls.loops).toEqual(['people.crowd']);
+    expect(Math.max(...calls.gains)).toBeGreaterThan(0.3);
+    expect([...calls.names]).toEqual(['people.step']);
+    expect(calls.steps).toBeGreaterThan(10);
+    expect(calls.steps).toBeLessThan(10 * 8 + 10);
+    crowd.dispose();
+    expect(calls.stopped).toBe(1);
+  }, 60000);
 
   it('is deterministic and quiet at night', () => {
     const a = makeCrowd(59.9305, 30.3445, 3, 340).crowd;

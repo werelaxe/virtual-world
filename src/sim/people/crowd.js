@@ -221,6 +221,11 @@ export class Crowd {
     this._murmurLevel = 0;
     this._stepBudget = 0;
     this._soundFailed = false;
+    /** Where the murmur sounds: the listener (one object, updated in place). */
+    this._ear = { x: 0, y: 0, z: 0 };
+    this._earFn = () => this._ear;
+    this._stepAt = { x: 0, y: 0, z: 0 };
+    this._stepOpt = { gain: 0, volume: 0, wet: false, snow: false };
     this._offs = [];
     if (ctx.events && typeof ctx.events.on === 'function') {
       this._offs.push(ctx.events.on('player:teleport', () => this.reset()));
@@ -2246,20 +2251,32 @@ export class Crowd {
             nearest++;
             if (typeof A.playAt === 'function' && this._stepBudget > 0) {
               this._stepBudget--;
-              A.playAt('people.step', { x: this.x[i], y: this.y[i], z: this.z[i] }, { gain: 0.25 + 0.15 * Math.min(1, this.v[i] / 1.6), wet: this.weather.rain > 0.05, snow: this.weather.snow > 0.1 });
+              const at = this._stepAt;
+              at.x = this.x[i];
+              at.y = this.y[i];
+              at.z = this.z[i];
+              const o = this._stepOpt;
+              o.gain = o.volume = 0.25 + 0.15 * Math.min(1, this.v[i] / 1.6);
+              o.wet = this.weather.rain > 0.05;
+              o.snow = this.weather.snow > 0.1;
+              A.playAt('people.step', at, o);
             }
           }
         }
       }
       this._stepBudget = Math.min(8, this._stepBudget + dt * 8);
       const level = Math.min(1, n / 40);
+      this._ear.x = this.camX;
+      this._ear.y = this.camY;
+      this._ear.z = this.camZ;
       if (typeof A.loopOn === 'function') {
-        if (!this._murmur && level > 0.02) this._murmur = A.loopOn('people.crowd', () => ({ x: this.camX, y: this.camY, z: this.camZ }), { gain: 0, follow: true }) || null;
+        if (!this._murmur && level > 0.02) {
+          this._murmur = A.loopOn('people.crowd', this._earFn, { gain: 0, volume: 0, follow: true }) || null;
+          this._murmurLevel = 0;
+        }
         if (this._murmur && Math.abs(level - this._murmurLevel) > 0.02) {
           this._murmurLevel = level;
-          const h = this._murmur;
-          if (typeof h.setGain === 'function') h.setGain(level);
-          else if (h.gain && typeof h.gain.setTargetAtTime === 'function') h.gain.setTargetAtTime(level, 0, 0.5);
+          setGain(this._murmur, level);
         }
       }
     } catch (err) {
@@ -2383,6 +2400,16 @@ export class Crowd {
     }
     this._murmur = null;
   }
+}
+
+/** Set the level of a sound handle of `ctx.audio`, whatever shape the audio system gives it. */
+function setGain(h, v) {
+  if (typeof h.setGain === 'function') h.setGain(v);
+  else if (typeof h.setVolume === 'function') h.setVolume(v);
+  else if (h.gain && typeof h.gain.setTargetAtTime === 'function') h.gain.setTargetAtTime(v, 0, 0.5);
+  else if (h.gain && 'value' in h.gain) h.gain.value = v;
+  else if ('gain' in h && typeof h.gain === 'number') h.gain = v;
+  else if ('volume' in h) h.volume = v;
 }
 
 /** Nevsky's sides (life.md 6.2): the north pavement is the sunny one. */
