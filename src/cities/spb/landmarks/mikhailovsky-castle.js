@@ -52,48 +52,27 @@ export const meta = {
   studio: { detail: [FXC, 12, 62, 34, 20, 8] },
 };
 
-/** The outer wall ring in kit order (south first, west to east). */
-function outerRing() {
+/** The outer wall ring in kit order (south first, west to east), its runs tagged. `nc` segments per corner. */
+function outerRing(nc = 6, na = 6) {
   const p = path();
-  p.to(X0 + RC, Z1).to(X1 - RC, Z1);
-  p.arc(X1 - RC, Z1 - RC, RC, 0, 90, 6);
-  p.to(X1, BUMP.z + BUMP.r).arc(X1, BUMP.z, BUMP.r, 0, 180, 6).to(X1, Z0 + RC);
-  p.arc(X1 - RC, Z0 + RC, RC, 90, 180, 6);
-  p.to(32.95, Z0).to(32.95, NZR).to(NX1, NZR).to(NX1, Z0).to(NX0, Z0).to(NX0, NZR).to(-18.75, NZR).to(-18.75, Z0).to(X0 + RC, Z0);
-  p.arc(X0 + RC, Z0 + RC, RC, 180, 270, 6);
-  p.to(X0, AP.z - AP.r).to(AP.x, AP.z - AP.r).arc(AP.x, AP.z, AP.r, 180, 360, 6).to(X0, AP.z + AP.r).to(X0, Z1 - RC);
-  p.arc(X0 + RC, Z1 - RC, RC, 270, 360, 6);
-  const pts = p.pts;
-  const a = pts[0], b = pts[pts.length - 1];
-  if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3) pts.pop();
-  return pts;
+  p.to(X0 + RC, Z1).tag('south').to(X1 - RC, Z1);
+  p.tag('corner').arc(X1 - RC, Z1 - RC, RC, 0, 90, nc);
+  p.tag('east').to(X1, BUMP.z + BUMP.r).tag('bump').arc(X1, BUMP.z, BUMP.r, 0, 180, na).tag('east').to(X1, Z0 + RC);
+  p.tag('corner').arc(X1 - RC, Z0 + RC, RC, 90, 180, nc);
+  p.tag('north').to(32.95, Z0).tag('return').to(32.95, NZR).tag('risalit').to(NX1, NZR).tag('return').to(NX1, Z0);
+  p.tag('terrace').to(NX0, Z0).tag('return').to(NX0, NZR).tag('risalit').to(-18.75, NZR).tag('return').to(-18.75, Z0).tag('north').to(X0 + RC, Z0);
+  p.tag('corner').arc(X0 + RC, Z0 + RC, RC, 180, 270, nc);
+  p.tag('west').to(X0, AP.z - AP.r).tag('neck').to(AP.x, AP.z - AP.r).tag('apse').arc(AP.x, AP.z, AP.r, 180, 360, na).tag('neck').to(X0, AP.z + AP.r).tag('west').to(X0, Z1 - RC);
+  p.tag('corner').arc(X0 + RC, Z1 - RC, RC, 270, 360, nc);
+  return p.close();
 }
 
 /** The plain rounded square the hipped roof covers. */
-function roofRing() {
+function roofRing(nc = 4) {
   const p = path();
-  p.to(X0 + RC, Z1).to(X1 - RC, Z1).arc(X1 - RC, Z1 - RC, RC, 0, 90, 4).to(X1, Z0 + RC).arc(X1 - RC, Z0 + RC, RC, 90, 180, 4);
-  p.to(X0 + RC, Z0).arc(X0 + RC, Z0 + RC, RC, 180, 270, 4).to(X0, Z1 - RC).arc(X0 + RC, Z1 - RC, RC, 270, 360, 4);
-  const pts = p.pts;
-  pts.pop();
-  return pts;
-}
-
-/** What a run of the outer ring is, from its geometry. */
-function kindOf(a, b) {
-  const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
-  const nx = -dz / len, nz = dx / len, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-  if (len < 2.5 && Math.hypot(mx - AP.x, mz - AP.z) < AP.r + 0.5 && mx < AP.x + 0.1) return 'apse';
-  if (len < 2.5 && mx > X1 + 0.1) return 'bump';
-  if (len < 2.5) return 'corner';
-  if (nz > 0.9 && Math.abs(mz - Z1) < 0.3) return 'south';
-  if (nx > 0.9 && Math.abs(mx - X1) < 0.3) return 'east';
-  if (nx < -0.9 && Math.abs(mx - X0) < 0.3) return 'west';
-  if (Math.abs(nz) > 0.9 && mx < X0 - 0.5) return 'neck';
-  if (nz < -0.9 && mz < Z0 - 1) return 'risalit';
-  if (nz < -0.9 && mx > NX0 && mx < NX1) return 'terrace';
-  if (nz < -0.9) return 'north';
-  return 'return';
+  p.to(X0 + RC, Z1).to(X1 - RC, Z1).arc(X1 - RC, Z1 - RC, RC, 0, 90, nc).to(X1, Z0 + RC).arc(X1 - RC, Z0 + RC, RC, 90, 180, nc);
+  p.to(X0 + RC, Z0).arc(X0 + RC, Z0 + RC, RC, 180, 270, nc).to(X0, Z1 - RC).arc(X0 + RC, Z1 - RC, RC, 270, 360, nc);
+  return p.close().pts;
 }
 
 function mats(k) {
@@ -121,19 +100,20 @@ function mats(k) {
 export function build(k, env) {
   const g = k.geo(env);
   const m = mats(k);
-  const outer = outerRing();
+  const ring = g.far ? outerRing(2, 3) : g.mid ? outerRing(4, 6) : outerRing();
+  const outer = ring.pts;
 
   /* ------------------------------------------------------------------ the four outer fronts, one ring */
   const kinds = [];
   const segments = {};
   for (let i = 0; i < outer.length; i++) {
-    const kind = kindOf(outer[i], outer[(i + 1) % outer.length]);
+    const kind = ring.kind(i);
     kinds.push(kind);
     if (kind === 'apse' || kind === 'bump') segments[i] = { bays: 1, margin: 0.2 };
     else if (kind === 'terrace') segments[i] = { bays: 5, margin: 1.0 };
     else if (kind === 'risalit') segments[i] = { bays: 3, margin: 1.4 };
     else if (kind === 'neck') segments[i] = { bays: 3, margin: 1.2 };
-    else if (kind === 'return') segments[i] = { blank: true };
+    else if (kind === 'return' || kind === 'corner') segments[i] = { blank: true };
   }
   const BAY = 3.9, MARGIN = 1.6;
   const win0 = { w: 1.45, h: 2.35, sill: 1.35, head: 'round', keystone: true, surround: false, bars: [2, 3], lit: 0.25 };
@@ -214,15 +194,22 @@ export function build(k, env) {
   g.mat(m.roof).flood(0.25);
   const courtRoof = COURT;
   deck(g, outer, [courtRoof], TOP - 0.02);
-  ringRoof(k, g, { outer: roofRing(), courts: [courtRoof], y: TOP, h: ROOF, run: 7.2, mat: m.roof });
+  ringRoof(k, g, { outer: roofRing(g.far ? 2 : 4), courts: [courtRoof], y: TOP, h: ROOF, run: 7.2, mat: m.roof });
   g.flood(1);
 
+  const probe = globalThis.__lmProbe ? (l) => globalThis.__lmProbe(env.lod, l, g.tris) : () => {};
+  probe('body');
   frontispiece(k, g, m);
+  probe('front');
   northTerrace(k, g, m);
+  probe('north');
   churchApse(k, g, m);
+  probe('apse');
   spire(k, g, m);
+  probe('spire');
   eastTurret(k, g, m);
   courtMonument(k, g, m);
+  probe('rest');
   return g;
 }
 
@@ -365,7 +352,7 @@ function northTerrace(k, g, m) {
   // the granite staircase down to the garden, with cheek walls and pedestals for the statues
   const z0 = TZ - STAIR.n * STAIR.run;
   g.mat(m.steps).flood(0.8);
-  flight(g, { x: NXC, z0, y: 0, w: STAIR.w, n: STAIR.n, rise: STAIR.rise, run: STAIR.run, cheek: 1.1, cheekH: 0.9, cheekMat: m.granite, mat: m.steps });
+  flight(g, { x: NXC, z0, dir: 1, y: 0, w: STAIR.w, n: STAIR.n, rise: STAIR.rise, run: STAIR.run, cheek: 1.1, cheekH: 0.9, cheekMat: m.granite, mat: m.steps });
   // the space under the flight is solid
   g.flood(1);
   for (const s of [-1, 1]) {

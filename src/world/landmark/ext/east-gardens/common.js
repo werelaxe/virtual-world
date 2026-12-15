@@ -10,15 +10,27 @@ const DEG = Math.PI / 180;
 /**
  * A plan path builder: `path().to(x, z).arc(cx, cz, r, a0, a1, n).pts`. Angles in degrees from +z towards +x
  * (the convention of `k.arcPath`); the arc runs from `a0` to `a1` and its first point is left out when it
- * coincides with the last point already on the path.
+ * coincides with the last point already on the path. `tag(name)` names the runs that follow: segment `i`
+ * (from point `i` to `i + 1`) carries the tag that was current when point `i + 1` was added (`kind(i)`); call
+ * `close()` at the end of a ring to drop a last point equal to the first.
  */
 export function path() {
   const pts = [];
+  const tags = [];
+  let cur = '';
   const api = {
     pts,
+    tags,
+    tag(t) {
+      cur = t;
+      return api;
+    },
     to(x, z) {
       const l = pts[pts.length - 1];
-      if (!l || Math.hypot(l[0] - x, l[1] - z) > 1e-3) pts.push([x, z]);
+      if (!l || Math.hypot(l[0] - x, l[1] - z) > 1e-3) {
+        pts.push([x, z]);
+        tags.push(cur);
+      }
       return api;
     },
     arc(cx, cz, r, a0, a1, n) {
@@ -27,6 +39,18 @@ export function path() {
         api.to(cx + r * Math.sin(a), cz + r * Math.cos(a));
       }
       return api;
+    },
+    close() {
+      const a = pts[0], b = pts[pts.length - 1];
+      if (pts.length > 2 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3) {
+        pts.pop();
+        tags[0] = tags.pop();
+      }
+      return api;
+    },
+    /** The tag of segment `i` of the ring. */
+    kind(i) {
+      return tags[(i + 1) % pts.length];
     },
   };
   return api;
