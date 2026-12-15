@@ -95,7 +95,7 @@ export const DEFAULT_PARAMS = Object.freeze({
   jumpHeight: 0.6,
   flyCollide: true,
   flyRate: 4,
-  flyBoost: 4,
+  flyBoost: 3,
 });
 
 export class Motion {

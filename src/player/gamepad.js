@@ -93,7 +93,8 @@ export class GamepadInput {
     if (went(0)) f.jump = true;
     if (now[0]) f.jumpHeld = true;
     if (now[0]) f.up += 1;
-    if (now[1] || (b[6] && b[6].value > 0.3)) f.up -= b[6] && b[6].value > 0.3 && !now[1] ? b[6].value : 1;
+    if (now[1]) f.up -= 1;
+    else if (b[6] && b[6].value > 0.3) f.up -= b[6].value;
     if (went(3)) f.fly = true;
     if (went(10) || went(4)) f.runToggle = true;
     if (b[7] && b[7].value > 0.3) f.run = true;
