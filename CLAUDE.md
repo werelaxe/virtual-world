@@ -14,6 +14,12 @@ authenticity over generic.
 - `npm install`, `npm run dev` (Vite dev server), `npm run build` (static site in `dist/`), `npm test` (vitest).
 - `npm run shot -- --pos=<lat>,<lon>,<altMetres> --look=<yawDeg>,<pitchDeg> --time=<hours> --out=.shots/<you>/x.png`
   takes a headless screenshot (it starts its own server on a free port). Look at the PNG with the Read tool.
+  More options: `--at=<landmark id>` `--day=<1..365>` `--quality=low|medium|high|ultra` `--systems=a,b`
+  `--size=WxH` `--wait=<ms>` `--eval=<js body of async (ctx, vw) => ...>` `--stats` (draw calls, triangles,
+  system states as JSON) `--param set.<settingKey>=<value>` `--timeout=<s>` `--strict`. `alt` <= 3 stands on the
+  ground, above 3 flies. Yaw 0 = north, 90 = east. The renderer is software: a full-city frame takes a while, so
+  iterate with `--size=960x540` and `--systems=` and keep the full-size shots for the final check.
+- `npm run check` boots a set of poses and fails on page errors, failed systems or failed requests.
 - Python pipeline: `.venv/bin/python -I tools/build_city.py cities/spb` (see `tools/README.md`).
   The OSM extract is untrusted input: always run Python with `-I`, never execute anything from `.cache/`.
 
@@ -27,6 +33,11 @@ authenticity over generic.
 - `tools/` Python data pipeline. `cities/<id>/city.json` city config. `public/data/<id>/` baked data (committed).
 - `docs/data-format.md` — the baked data contract. Pipeline and runtime must both follow it; change it in the
   same change as the code.
+- `docs/style/README.md` — **the style bible of Saint Petersburg: start there.** Its §2 "Who reads what" tells each
+  builder which sections of `architecture.md`, `street.md`, `landmarks.md`, `life.md`, `sources.md` to read.
+  Anything that decides how the city looks, sounds or behaves follows these documents, not general knowledge.
+  Numbers marked as estimates there may be tuned until the picture looks right; sourced ones may not.
+- `tools/dump_area.py` and `tools/preview.py` show what the baked data holds around a place (see `tools/README.md`).
 
 ## Conventions
 
@@ -63,6 +74,12 @@ export default {
 Read the JSDoc in `src/core/` for exact shapes before using them. `?systems=a,b,c` in the URL loads only the
 listed systems (plus their deps) — use it to test your system in isolation.
 
+- `ctx.world.tiles` (src/world/tiles.js, read its header): tiles of 250 m streamed at two levels, `near` and
+  `mid`. A world system draws per-tile objects by `registerLayer({ id, lods, build(tile, lod, env) })`; heavy
+  geometry is built in a worker task from `tile.bytes`. `ctx.world.ground.heightAt(x, z, y?)`,
+  `ctx.world.collision`. Materials of the built-in layers: `ctx.world.tiles.materials`.
+- Every building carries a style class `ar` (14 classes, see `docs/style/sources.md`) and often a year `yr`;
+  use `ar` as given, never re-derive it. Landmark card texts: `data/<city>/landmarks-info.json`.
 - `ctx.env`: time of day, sun/moon direction, light colours, `night` 0..1, fog, wind, rain, wetness, plus
   `ctx.env.uniforms` (shared uniform objects for shaders). The core creates defaults; the sky system drives it.
 - `ctx.settings.define({...})`: every system declares its own settings; the menu is generated from them.
