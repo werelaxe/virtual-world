@@ -55,6 +55,10 @@ describe('species', () => {
     const may = foliage(lime, 140);
     expect(may.fallen).toBeLessThan(0.2);
     expect(may.grow).toBeLessThan(0.8); // young leaves are small
+    // mid-May (lime leaf-out ~15 May): a light green haze, not bare twigs
+    expect(foliage(lime, 135).fallen).toBeLessThan(0.1);
+    expect(foliage(lime, 135).grow).toBeGreaterThan(0.45);
+    expect(foliage(lime, 118).fallen).toBe(1); // still bare in April
     const oct = foliage(lime, 275);
     expect(oct.turned).toBeGreaterThan(0.6);
     expect(oct.fallen).toBeGreaterThan(0).toBeLessThan(0.5);

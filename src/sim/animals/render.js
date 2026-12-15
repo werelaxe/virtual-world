@@ -1,11 +1,13 @@
 /**
- * Drawing the small animals: four draw calls however many there are.
+ * Drawing the small animals: four draw calls however many there are (five with the yard containers).
  *
  * - the rats: one instanced mesh (models.js `rat`), re-posed in the vertex shader from `STRIDE` floats each;
  * - the cats: the same for the cat model, the coat drawn in the fragment shader (tabby stripes, white, patches);
  * - eye glints: additive sprites where an animal's eyes catch the light at night (a pair of eyes in an arch);
  * - dark decals: the soft contact shadow under each animal, and the holes the rats use (basement vents in the
- *   plinth of a yard wall, drain outlets in an embankment wall), which no other system draws yet.
+ *   plinth of a yard wall, drain outlets in an embankment wall), which no other system draws yet;
+ * - a fifth, only while no props system draws yard furniture: the garbage containers where the yard rats feed
+ *   (bins.js).
  *
  * The animal materials are lit three.js Lambert materials extended through core/shader.js, so lights, fog,
  * received shadows and tone mapping apply. See pose.js for the instance layout.
@@ -27,6 +29,7 @@ import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.
 import { animalModel } from './models.js';
 import { STRIDE } from './pose.js';
 import { CAT_COATS, RAT_LOOKS } from './species.js';
+import { containerModel, CONTAINER_COLOURS } from './bins.js';
 
 export { STRIDE };
 
@@ -36,6 +39,8 @@ export const GLINT_STRIDE = 8;
 export const DECAL_STRIDE = 8;
 /** Decal kinds. */
 export const DECAL = Object.freeze({ SHADOW: 0, VENT: 1, DRAIN: 2 });
+/** Floats per container: x, y, z, compass yaw; colour index, seed, 0, 0. */
+export const BIN_STRIDE = 8;
 
 const VERT_HEADER = /* glsl */ `
 attribute vec4 aRig;
@@ -587,7 +592,88 @@ export class AnimalRenderer {
     /** @type {Bucket} */
     this.decal = { array: dArray, count: 0, cap: dCap, stride: DECAL_STRIDE, triangles: 2, mesh: dMesh, buffer: dBuf };
 
-    this.buckets = [this.animals.rat, this.animals.cat, this.glint, this.decal];
+    // ---- the garbage containers of the yards (only while no props system draws them)
+    const cm = containerModel();
+    const bCap = caps.bins || 32;
+    const bg = new InstancedBufferGeometry();
+    bg.setAttribute('position', new BufferAttribute(cm.position, 3));
+    bg.setAttribute('normal', new BufferAttribute(cm.normal, 3));
+    bg.setAttribute('aReg', new BufferAttribute(cm.region, 1));
+    bg.setIndex(new BufferAttribute(cm.index, 1));
+    const bArray = new Float32Array(bCap * BIN_STRIDE);
+    const bBuf = new InstancedInterleavedBuffer(bArray, BIN_STRIDE, 1);
+    bBuf.setUsage(DynamicDrawUsage);
+    bg.setAttribute('bA', new InterleavedBufferAttribute(bBuf, 4, 0));
+    bg.setAttribute('bB', new InterleavedBufferAttribute(bBuf, 4, 4));
+    bg.instanceCount = 0;
+    const colours = new Float32Array(CONTAINER_COLOURS.length * 8);
+    CONTAINER_COLOURS.forEach((c, k) => {
+      hexToLinear(c.body, colours, k * 8);
+      hexToLinear(c.lid, colours, k * 8 + 4);
+      colours[k * 8 + 3] = c.id === 'steel' ? 1 : 0;
+    });
+    const bMat = new MeshLambertMaterial({ side: FrontSide });
+    bMat.name = 'animal-bins';
+    extendMaterial(bMat, {
+      id: 'vw-animal-bins',
+      uniforms: { uBinCol: { value: colours } },
+      defines: { BIN_COLS: CONTAINER_COLOURS.length * 2 },
+      vertexHeader: /* glsl */ `
+        attribute vec4 bA;
+        attribute vec4 bB;
+        attribute float aReg;
+        varying vec3 vBinL;
+        varying vec3 vBinN;
+        varying vec2 vBinC;
+        varying float vBinR;`,
+      vertex: {
+        beginnormal_vertex: {
+          before: 'float vbC = cos(bA.w);\nfloat vbS = sin(bA.w);',
+          after: 'objectNormal = vec3(vbC * normal.x - vbS * normal.z, normal.y, vbS * normal.x + vbC * normal.z);',
+        },
+        begin_vertex: /* glsl */ `
+          transformed = vec3(vbC * position.x - vbS * position.z, position.y, vbS * position.x + vbC * position.z) + bA.xyz;
+          vBinL = position;
+          vBinN = normal;
+          vBinC = bB.xy;
+          vBinR = aReg;`,
+      },
+      fragmentHeader: /* glsl */ `
+        uniform vec4 uBinCol[BIN_COLS];
+        varying vec3 vBinL;
+        varying vec3 vBinN;
+        varying vec2 vBinC;
+        varying float vBinR;
+        #include <vw_noise>`,
+      fragment: {
+        color_fragment: /* glsl */ `
+          {
+            int bk = int(vBinC.x + 0.5) * 2;
+            vec4 body = uBinCol[bk];
+            vec3 c = vBinR < 0.5 ? body.rgb : vBinR < 1.5 ? uBinCol[bk + 1].rgb : vBinR < 2.5 ? vec3(0.03) : vec3(0.32, 0.33, 0.34);
+            vec2 q = vec2(vBinL.x + vBinL.z * 0.7 + vBinC.y * 17.0, vBinL.y);
+            if (vBinR < 1.5) {
+              // moulded ribs on the plastic tub (vertical on the sides), ridges on galvanised steel
+              float side = 1.0 - abs(vBinN.y);
+              float rib = smoothstep(0.35, 0.5, abs(fract((abs(vBinN.x) > 0.5 ? vBinL.z : vBinL.x) * 5.0) - 0.5)) * side * step(vBinL.y, 1.13);
+              c *= 1.0 - 0.16 * rib;
+              // grime: dark at the foot, run-down streaks, a dusty pale top, scuffs
+              float foot = 1.0 - smoothstep(0.2, 0.75, vBinL.y);
+              float streak = vwNoise2(vec2(q.x * 9.0, q.y * 0.8)) * smoothstep(1.2, 0.5, vBinL.y);
+              c *= 1.0 - 0.45 * foot - 0.25 * smoothstep(0.55, 0.85, streak) * side;
+              float dust = vwFbm2(q * 6.0);
+              c = mix(c, vec3(0.32, 0.3, 0.27), 0.25 * smoothstep(0.55, 0.8, dust) * (vBinN.y > 0.5 ? 1.0 : 0.4));
+              if (body.w > 0.5) c *= 0.85 + 0.3 * vwNoise2(q * 3.0);
+            }
+            diffuseColor.rgb = c;
+          }`,
+      },
+    });
+    const bMesh = this._mesh(bg, bMat, 'animals-bins');
+    /** @type {Bucket} */
+    this.bins = { array: bArray, count: 0, cap: bCap, stride: BIN_STRIDE, triangles: cm.triangles, mesh: bMesh, buffer: bBuf };
+
+    this.buckets = [this.animals.rat, this.animals.cat, this.glint, this.decal, this.bins];
   }
 
   _mesh(geometry, material, name) {
@@ -647,7 +733,7 @@ export class AnimalRenderer {
         triangles += b.count * b.triangles;
       }
     }
-    return { triangles, draws, drawnRats: this.animals.rat.count, drawnCats: this.animals.cat.count, glints: this.glint.count, decals: this.decal.count };
+    return { triangles, draws, drawnRats: this.animals.rat.count, drawnCats: this.animals.cat.count, glints: this.glint.count, decals: this.decal.count, bins: this.bins.count };
   }
 
   dispose() {

@@ -173,7 +173,7 @@ bool hedgeSurface(out vec3 col) {
     float wood = max(max(lath, post), rail);
     // in summer the linden pushes through the lattice here and there
     if (leaves > 0.5 && n2 * 0.7 + n3 * 0.3 > 0.72 && post + rail < 0.5) wood = 0.0;
-    vec3 paint = vec3(0.045, 0.13, 0.07) * (0.85 + 0.3 * n2);
+    vec3 paint = vec3(0.06, 0.17, 0.09) * (0.85 + 0.3 * n2);
     col = mix(col * (0.55 + 0.45 * leaves), paint, wood);
   }
   float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);

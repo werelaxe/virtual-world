@@ -46,8 +46,9 @@ vec3 modWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     c = mix(c, base * 0.72, joint * 0.6);
     c = mix(c, base * 0.9, far * 0.1);
     // (small patches, rarer on fresh fronts; the concrete under them is a lighter grey than the joints)
-    float lost = smoothstep(0.82, 0.85, vwNoise2(m * vec2(1.1, 1.5) + seed * 5.3)) * (0.25 + 0.75 * cond) * (1.0 - far * 0.5);
-    c = mix(c, base * 0.62 + vec3(0.07, 0.07, 0.065), lost);
+    float lostZone = smoothstep(0.6, 0.8, vwNoise2(m * vec2(0.09, 0.12) + seed * 1.7));
+    float lost = smoothstep(0.8, 0.84, vwNoise2(m * vec2(1.4, 1.9) + seed * 5.3)) * lostZone * (0.3 + 0.7 * cond) * (1.0 - far * 0.6);
+    c = mix(c, base * 0.7 + vec3(0.06, 0.06, 0.055), lost);
     c *= 1.0 - (0.04 + 0.1 * cond) * smoothstep(0.55, 0.95, streak);
     rough = mix(0.5, 0.92, lost);
   } else if (mat == 18) {

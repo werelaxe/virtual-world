@@ -585,6 +585,7 @@ export class BoatSim {
     // lateral
     if (b.mode === MODE.RUN) {
       b.dt = b.pass < Infinity ? Math.min(dTarget, b.pass) : dTarget + (b.dodge || 0);
+      if (b.passLo > b.dt) b.dt = b.passLo;
       // never move across into a boat alongside
       const sl = b.sideLo ?? -Infinity, sh = b.sideHi ?? Infinity;
       if (sl <= sh) b.dt = Math.max(sl, Math.min(sh, b.dt));
@@ -639,7 +640,7 @@ export class BoatSim {
     const bounds = R.bounds(R.sample(b.s, 0, _o2).i, (this._bb2 || (this._bb2 = [0, 0])));
     const m = b.t.beam * 0.5 + 0.5;
     const wide = R.half[_o2.i] * 2 > 50;
-    let passD = Infinity;
+    let passD = Infinity, passLo = -Infinity;
     let sideLo = -Infinity, sideHi = Infinity;
     const test = (ox, oz, ohx, ohz, olen, obeam, ov, ovx, ovz, moving, oid, ob) => {
       const dx = ox - b.x, dz = oz - b.z;
@@ -676,14 +677,28 @@ export class BoatSim {
         if (Math.abs(lat) > room + 6) return;
         // a boat waiting at the mouth of a one-way canal I do not enter is passed like a moored one
         const parked = ob !== null && ob.why === 'oneway' && ov < 0.15 && !(b.owAhead < 150);
-        // pass it on the left where the water allows (a pontoon, a moored boat, a slower boat on wide water)
-        if (lat > -room && (!moving || parked || (wide && ov < b.v * 0.8 + 0.2))) {
-          const target = b.d + lat - room - 0.3;
-          if (target >= bounds[0] + m) {
-            passD = Math.min(passD, target);
-            if (!moving && Math.abs(lat) < room) vt = Math.min(vt, b.t.canal ? 1.8 : 3.5);
+        // pass it where the water allows (a pontoon, a moored boat, a slower boat on wide water): something
+        // standing on the side that needs the smaller move, a moving boat on its left
+        const still = !moving || parked;
+        if (still || (wide && ov < b.v * 0.8 + 0.2)) {
+          const tl = b.d + lat - room - 0.3;
+          const tr = b.d + lat + room + 0.3;
+          const okL = lat > -room && tl >= bounds[0] + m;
+          const okR = still && lat < room && tr <= bounds[1] - m;
+          const side = okL && okR ? (b.d - tl <= tr - b.d ? -1 : 1) : okL ? -1 : okR ? 1 : 0;
+          if (side !== 0) {
+            if (side < 0) passD = Math.min(passD, tl);
+            else passLo = Math.max(passLo, tr);
+            if (still) {
+              // while it is still in the way, slow down so that the move across is done before reaching it
+              if (Math.abs(lat) < room && along > 0) {
+                vt = Math.min(vt, b.t.canal ? 1.8 : 3.5, Math.max(0, (gap - 1.5) * 0.3));
+                if (gap < 1.5) b.why = 'pass:' + oid;
+              }
+              return;
+            }
             // overtaking: keep the distance until out beside it
-            if (!moving || Math.abs(lat) >= room) return;
+            if (Math.abs(lat) >= room) return;
           }
         }
         if (along <= 0 || Math.abs(lat) > room) return;
@@ -698,6 +713,12 @@ export class BoatSim {
       }
       // coming towards or crossing: closest approach of the two tracks
       if (Math.abs(lat) > look) return;
+      // whoever should give way, never run into a boat that is already across the bow
+      if (dot > -0.85 && along > 0 && Math.abs(lat) < room && gap < 6 + b.v * 3) {
+        const lim = (gap - 3) * 0.25;
+        if (lim < vt) b.why = 'avoid:' + oid;
+        vt = Math.min(vt, Math.max(0, lim));
+      }
       const rvx = ovx - b.hx * b.v, rvz = ovz - b.hz * b.v;
       const rv2 = rvx * rvx + rvz * rvz;
       const tc = rv2 > 1e-4 ? -(dx * rvx + dz * rvz) / rv2 : 0;
@@ -723,8 +744,11 @@ export class BoatSim {
         const cr = b.hx * ohz - b.hz * ohx;
         let stopAt = gap - 6;
         if (Math.abs(cr) > 0.2) stopAt = (dx * ohz - dz * ohx) / cr - (obeam + L) * 0.5 - 4;
-        vt = Math.min(vt, Math.max(0, stopAt * 0.15));
-        b.why = 'cross:' + oid;
+        // already in its way: go on and clear it rather than stop across its bow
+        if (stopAt > -4) {
+          vt = Math.min(vt, Math.max(0, stopAt * 0.15));
+          b.why = 'cross:' + oid;
+        }
       }
     };
     const reach = look + 160;
@@ -740,6 +764,7 @@ export class BoatSim {
       test(o.x, o.z, o.hx, o.hz, o.length, o.beam, 0, 0, 0, false, 0, null);
     }
     b.pass = passD;
+    b.passLo = passLo;
     b.dodge = right;
     b.sideLo = sideLo;
     b.sideHi = sideHi;

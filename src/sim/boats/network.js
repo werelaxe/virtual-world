@@ -542,6 +542,64 @@ function chaikin(xs, zs, closed, iterations) {
 }
 
 /**
+ * Moving average of a polyline over +-r metres (triangular weights), r = half / 2 (at least min(8, 1.2 half),
+ * at most 14) per point.
+ * Straight runs stay as they are; corners get a radius of the order of r.
+ * @param {ArrayLike<number>} xs @param {ArrayLike<number>} zs @param {ArrayLike<number>} half
+ * @param {boolean} closed @param {number} passes
+ * @returns {[Float64Array, Float64Array]}
+ */
+export function roundCorners(xs, zs, half, closed, passes) {
+  const n = xs.length;
+  let X = Float64Array.from(xs);
+  let Z = Float64Array.from(zs);
+  if (n < 3) return [X, Z];
+  for (let p = 0; p < passes; p++) {
+    const seg = new Float64Array(n); // seg[i]: length from i - 1 to i
+    for (let i = 0; i < n; i++) {
+      const a = i === 0 ? (closed ? n - 1 : 0) : i - 1;
+      seg[i] = Math.hypot(X[i] - X[a], Z[i] - Z[a]);
+    }
+    const NX = new Float64Array(n);
+    const NZ = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      if (!closed && (k === 0 || k === n - 1)) {
+        NX[k] = X[k];
+        NZ[k] = Z[k];
+        continue;
+      }
+      const r = Math.min(14, Math.max(2, half[k] * 0.5, Math.min(8, half[k] * 1.2)));
+      // weights by arc length, so that a cluster of points at a junction does not pin the corner
+      const len = (j) => 0.5 * (seg[j] + (closed || j + 1 < n ? seg[(j + 1) % n] : 0)) + 1e-3;
+      let sw = len(k);
+      let sx = X[k] * sw;
+      let sz = Z[k] * sw;
+      for (const dir of [-1, 1]) {
+        let d = 0;
+        let j = k;
+        for (let c = 0; c < n; c++) {
+          const step = dir < 0 ? seg[j] : seg[(j + 1) % n];
+          j += dir;
+          if (closed) j = (j + n) % n;
+          else if (j < 0 || j >= n) break;
+          d += step;
+          if (d >= r) break;
+          const w = (1 - d / r) * len(j);
+          sw += w;
+          sx += X[j] * w;
+          sz += Z[j] * w;
+        }
+      }
+      NX[k] = sx / sw;
+      NZ[k] = sz / sw;
+    }
+    X = NX;
+    Z = NZ;
+  }
+  return [X, Z];
+}
+
+/**
  * A route: one smoothed polyline along the lane boats keep, resampled every `step` metres.
  * Arrays per point `i` (at `s = i * step`): `x, z` the lane line, `lane` offset of the lane from the centre
  * line (right of travel), `half` half the width of the water there, `edge`, `curv` signed curvature.
@@ -638,7 +696,7 @@ export class Route {
 
     // 2. lane offsets: limited in rate of change (no lateral jumps where the water narrows) and never more
     //    than the narrower of the neighbours allows
-    const n0 = X.length;
+    let n0 = X.length;
     const seg = new Float64Array(n0);
     for (let i = 1; i < n0; i++) seg[i] = Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]);
     const lane = new Float64Array(n0);
@@ -680,6 +738,28 @@ export class Route {
       RX[i] = X[i] + -tz * lane[i];
       RZ[i] = Z[i] + tx * lane[i];
     }
+    // inside a bend tighter than the lane offset the offset line folds back on itself (a swallowtail):
+    // drop the points that run backwards against the centre line
+    {
+      const keep = [];
+      for (let i = 0; i < n0; i++) {
+        if (keep.length && !Number.isNaN(lane[i])) {
+          const j = keep[keep.length - 1];
+          const dot = (RX[i] - RX[j]) * (X[i] - X[j]) + (RZ[i] - RZ[j]) * (Z[i] - Z[j]);
+          if (dot <= 0) continue;
+        }
+        keep.push(i);
+      }
+      if (keep.length < n0 && keep.length > 2) {
+        for (const A of [X, Z, W, EI, RX, RZ]) {
+          for (let k = 0; k < keep.length; k++) A[k] = A[keep[k]];
+          A.length = keep.length;
+        }
+        const l2 = Float64Array.from(keep, (i) => lane[i]);
+        lane.set(l2);
+        n0 = keep.length;
+      }
+    }
     const iters = 3;
     const [LXa, LZa] = chaikin(RX, RZ, this.closed, iters);
     const srcIndex = (k) => {
@@ -690,8 +770,6 @@ export class Route {
       return i;
     };
     const n1 = LXa.length;
-    const LX = Float64Array.from(LXa);
-    const LZ = Float64Array.from(LZa);
     const lane1 = new Float64Array(n1);
     const half1 = new Float64Array(n1);
     const edge1 = new Int32Array(n1);
@@ -703,6 +781,9 @@ export class Route {
       half1[k] = W[i] * 0.5;
       edge1[k] = EI[i];
     }
+    // round the corners the junctions leave (a boat turns on a radius, it does not pivot): a moving average
+    // over a few metres, wider on wider water
+    const [LX, LZ] = roundCorners(LXa, LZa, half1, this.closed, 3);
 
     // 4. resample uniformly
     const cum = new Float64Array(n1 + (this.closed ? 1 : 0));
