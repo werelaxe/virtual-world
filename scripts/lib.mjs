@@ -6,7 +6,9 @@
 import { createRequire } from 'node:module';
 import { createServer as createHttpServer } from 'node:http';
 import { promises as fs, existsSync, createReadStream } from 'node:fs';
+import * as fsSync from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -176,10 +178,74 @@ export function loadPlaywright() {
 /** @returns {Promise<import('playwright').Browser>} headless Chromium (SwiftShader provides WebGL2) */
 export async function launchBrowser() {
   const { chromium } = loadPlaywright();
-  return chromium.launch({
+  const slot = await acquireShotSlot();
+  const browser = await chromium.launch({
     headless: true,
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   });
+  const release = () => releaseShotSlot(slot);
+  browser.on('disconnected', release);
+  process.on('exit', release);
+  return browser;
+}
+
+/*
+ * Several agents take screenshots on this machine at the same time, and every headless browser with the
+ * software renderer and a loaded city needs a few gigabytes and all the cores. A machine-wide semaphore of
+ * lock directories keeps the number of browsers bounded (VW_SHOT_SLOTS, default 3): a caller simply waits
+ * for its turn. A slot whose owner process is gone is reclaimed.
+ */
+const SHOT_SLOT_DIR = path.join(os.tmpdir(), 'vw-shot-slots');
+const SHOT_SLOTS = Math.max(1, Number(process.env.VW_SHOT_SLOTS) || 3);
+
+async function acquireShotSlot() {
+  try {
+    fsSync.mkdirSync(SHOT_SLOT_DIR, { recursive: true });
+  } catch {
+    return null;
+  }
+  const t0 = Date.now();
+  let told = false;
+  for (;;) {
+    for (let k = 0; k < SHOT_SLOTS; k++) {
+      const dir = path.join(SHOT_SLOT_DIR, `slot-${k}`);
+      try {
+        fsSync.mkdirSync(dir);
+        fsSync.writeFileSync(path.join(dir, 'pid'), String(process.pid));
+        return dir;
+      } catch {
+        // taken: is the owner still alive?
+        try {
+          const pid = Number(fsSync.readFileSync(path.join(dir, 'pid'), 'utf8'));
+          process.kill(pid, 0);
+        } catch (err) {
+          const fresh = (() => {
+            try {
+              return Date.now() - fsSync.statSync(dir).mtimeMs < 5000;
+            } catch {
+              return false;
+            }
+          })();
+          if (!fresh && (err.code === 'ESRCH' || err.code === 'ENOENT')) fsSync.rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    }
+    if (Date.now() - t0 > 20 * 60 * 1000) return null; // never block for ever
+    if (!told) {
+      told = true;
+      console.error('waiting for a free screenshot slot (other agents are rendering)...');
+    }
+    await new Promise((r) => setTimeout(r, 1000 + Math.random() * 1500));
+  }
+}
+
+function releaseShotSlot(dir) {
+  if (!dir) return;
+  try {
+    if (Number(fsSync.readFileSync(path.join(dir, 'pid'), 'utf8')) === process.pid) fsSync.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // already gone
+  }
 }
 
 /**

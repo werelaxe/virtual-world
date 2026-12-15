@@ -225,6 +225,9 @@ export class City {
    * @returns {string}
    */
   dataUrl(path) {
+    // A host that cannot serve `.vwz` gets a build whose manifest says `"plainData": true`: every `.vwz`
+    // file is then stored uncompressed under the same name with `.json` (scripts/host-build.mjs).
+    if (this.manifest && this.manifest.plainData && path.endsWith('.vwz')) path = `${path.slice(0, -4)}.json`;
     return `${this.baseUrl}${this.id}/${path}`;
   }
 

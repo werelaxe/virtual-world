@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+/**
+ * Hosting build for static hosts that only serve a fixed list of file types (no `.vwz`).
+ *
+ *   npm run build && node scripts/host-build.mjs [--out=dist-host] [--city=spb]
+ *
+ * Copies `dist/` to `dist-host/`, stores every `.vwz` file (gzip JSON) as plain `.json` under the same
+ * name, and marks the city manifests with `"plainData": true`, which makes `City.dataUrl` ask for `.json`.
+ * The test city `_test` is left out. Prints the file list as JSON batches for upload tools that take at most
+ * 256 files and 64 MiB per call (`dist-host/.publish-<n>.json`).
+ */
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const args = Object.fromEntries(
+  process.argv.slice(2).map((a) => {
+    const m = /^--([^=]+)(?:=(.*))?$/.exec(a);
+    return m ? [m[1], m[2] ?? true] : [a, true];
+  }),
+);
+const SRC = join(ROOT, 'dist');
+const OUT = resolve(ROOT, typeof args.out === 'string' ? args.out : 'dist-host');
+const MAX_FILES = 200;
+const MAX_BYTES = 56 * 1024 * 1024;
+
+if (!existsSync(join(SRC, 'index.html'))) {
+  console.error('dist/index.html not found: run "npm run build" first');
+  process.exit(1);
+}
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+let converted = 0;
+let rawBytes = 0;
+for (const file of walk(SRC)) {
+  const rel = relative(SRC, file);
+  const parts = rel.split(sep);
+  if (parts[0] === 'data' && parts[1] && parts[1].startsWith('_')) continue; // test fixtures
+  const target = join(OUT, rel);
+  mkdirSync(join(target, '..'), { recursive: true });
+  if (rel.endsWith('.vwz')) {
+    const bytes = readFileSync(file);
+    const plain = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+    writeFileSync(`${target.slice(0, -4)}.json`, plain);
+    converted++;
+    rawBytes += plain.length;
+  } else if (parts[0] === 'data' && parts.length === 3 && parts[2] === 'manifest.json') {
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    manifest.plainData = true;
+    writeFileSync(target, JSON.stringify(manifest));
+  } else {
+    cpSync(file, target);
+  }
+}
+
+// Upload batches: index.html and the code first, then data.
+const files = walk(OUT)
+  .filter((f) => !relative(OUT, f).startsWith('.publish-'))
+  .map((f) => ({ as: relative(OUT, f).split(sep).join('/'), path: f, size: statSync(f).size }));
+const rank = (f) => (f.as === 'index.html' ? 0 : f.as.startsWith('assets/') ? 1 : f.as.includes('/chunks/') ? 3 : 2);
+files.sort((a, b) => rank(a) - rank(b) || (a.as < b.as ? -1 : 1));
+const batches = [[]];
+let count = 0;
+let bytes = 0;
+for (const f of files) {
+  if (count + 1 > MAX_FILES || bytes + f.size > MAX_BYTES) {
+    batches.push([]);
+    count = 0;
+    bytes = 0;
+  }
+  batches[batches.length - 1].push({ as: f.as, path: f.path });
+  count++;
+  bytes += f.size;
+}
+batches.forEach((b, k) => writeFileSync(join(OUT, `.publish-${k + 1}.json`), JSON.stringify(b)));
+const total = files.reduce((s, f) => s + f.size, 0);
+console.log(
+  `host build: ${files.length} files, ${(total / 1048576).toFixed(1)} MiB in ${OUT}; ` +
+    `${converted} data files stored as plain JSON (${(rawBytes / 1048576).toFixed(1)} MiB); ` +
+    `${batches.length} upload batch(es): ${batches.map((b) => b.length).join(', ')} files`,
+);
