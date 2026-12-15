@@ -311,8 +311,8 @@ function head(b, R, rat) {
         const v = (1 - Math.cos(phi)) / 2;
         const front = sstep(0.62, 0.9, f);
         let region = 0;
-        // nose leather: the top of the very tip
-        if (f > 0.94 && (rx === 0 || Math.cos(phi) > 0.35)) region = 1;
+        // the rat's pink nose tip (the cat's nose leather is painted in the shader, see render.js)
+        if (rat && f > 0.93 && (rx === 0 || Math.cos(phi) > -0.2)) region = 1;
         const p = clamp01(0.08 + 0.5 * v + 0.35 * front * v + 0.28 * front);
         return [region, p, z * (rat ? 0 : 85) + Math.abs(Math.sin(phi)) * 0.8, 0.82 + 0.18 * (1 - v)];
       },

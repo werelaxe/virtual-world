@@ -206,7 +206,7 @@ export function createFarBuildingMaterial(ctx) {
 /* ------------------------------------------------------------------------------------------- ground */
 
 const GROUND_VERTEX_HEADER = /* glsl */ `
-attribute float aGround;
+attribute float aFarGround;
 varying float vFarGround;`;
 
 const GROUND_FRAGMENT_HEADER = /* glsl */ `
@@ -228,7 +228,7 @@ varying vec3 vVwWorldNormal;
 #include <vw_noise>`;
 
 /*
- * aGround: 0 the ground itself (from the overview), 1 a shore skirt (granite), 2 the skirt round the data edge
+ * aFarGround: 0 the ground itself (from the overview), 1 a shore skirt (granite), 2 the skirt round the data edge
  * (cut where the overview is water, coloured like the land at the edge).
  */
 const GROUND_COLOR = /* glsl */ `
@@ -286,7 +286,7 @@ export function createFarGroundMaterial(ctx, opts) {
     id: 'vw-far-ground',
     uniforms: { ...own, uLampsOn: u.uLampsOn, uNight: u.uNight, uSnow: u.uSnow, uWetness: u.uWetness },
     vertexHeader: GROUND_VERTEX_HEADER,
-    vertex: { begin_vertex: 'vFarGround = aGround;' },
+    vertex: { begin_vertex: 'vFarGround = aFarGround;' },
     fragmentHeader: GROUND_FRAGMENT_HEADER,
     fragment: {
       color_fragment: GROUND_COLOR,

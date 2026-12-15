@@ -276,6 +276,7 @@ varying vec2 vAnLook;
 varying float vAnWater;
 uniform vec4 uAnCoat[LOOKS_N];
 uniform vec4 uAnFur;    // grain amount, dorsal darkening, slit pupils 0/1, grain scale
+uniform vec4 uAnNose;   // nose leather: front z, centre y, half width, half height (rest model space)
 uniform float uNight;
 #include <vw_noise>
 `;
@@ -309,6 +310,16 @@ const FRAG_COLOR = /* glsl */ `
       float white = smoothstep(0.97 - cD.a, 1.03 - cD.a, wn);
       col = mix(col, cW.rgb, white);
       col *= 1.0 - uAnFur.x * 0.5 + uAnFur.x * grain;
+      // nose leather (an inverted triangle on the front of the muzzle) and the line of the mouth below it
+      if (uAnNose.z > 0.0 && vAnObj.z > uAnNose.x) {
+        float ny = vAnObj.y - uAnNose.y;
+        float halfW = uAnNose.z * clamp((ny + uAnNose.w) / (2.0 * uAnNose.w), 0.15, 1.0);
+        float nose = step(abs(vAnObj.x), halfW) * step(-uAnNose.w, ny) * step(ny, uAnNose.w);
+        vec3 leather = mix(vec3(0.36, 0.15, 0.14), vec3(0.025, 0.022, 0.022), cE.a);
+        col = mix(col, leather, nose);
+        float mouth = step(abs(vAnObj.x), 0.0011) * step(ny, -uAnNose.w) * step(-uAnNose.w - 0.007, ny);
+        col = mix(col, cD.rgb * 0.35, mouth * 0.85);
+      }
     } else if (region < 1.5) {
       col = mix(vec3(0.36, 0.15, 0.14), vec3(0.025, 0.022, 0.022), cE.a);
     } else if (region < 2.5) {
@@ -441,6 +452,7 @@ export class AnimalRenderer {
           uAnMisc: { value: [kind === 'rat' ? 1.15 : 0.32, kind === 'rat' ? 0.25 : 0.45, 0, 0] },
           uAnCoat: { value: coats },
           uAnFur: { value: kind === 'rat' ? [0.5, 0.55, 0, 520] : [0.26, 0, 1, 420] },
+          uAnNose: { value: kind === 'rat' ? [0, 0, 0, 0] : [0.2575, 0.2815, 0.0068, 0.0042] },
         },
         defines: { LOOKS_N: (kind === 'rat' ? RAT_LOOKS.length : CAT_COATS.length) * 4 },
         vertexHeader: VERT_HEADER,

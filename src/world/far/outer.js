@@ -22,6 +22,8 @@ import { MeshBuf } from '../geom/meshbuf.js';
 import { srgbToLinearByte } from '../palette.js';
 import { Rng, seedFrom } from '../../core/rng.js';
 import { FAR_LAYOUT, KIND_WALL, KIND_ROOF, KIND_GLASS, FLAG_SOVIET, FLAG_MODERN, FLAG_LANDMARK } from './build.js';
+import { GROUND_LAYOUT, SKIRT_BOTTOM, bilinear } from './ground.js';
+import { isoLines, simplifyIso } from './contour.js';
 
 /** The Neva Bay with its shores (E). Inside the data rectangle the overview decides; points there are free. */
 const GULF = [
@@ -290,10 +292,11 @@ function stubWater(e, n, run, rect) {
 /**
  * @typedef {Object} OuterOptions
  * @property {{minE: number, minN: number, maxE: number, maxN: number}} rect the data rectangle (manifest.overview)
- * @property {number} [size] texture size, texels (default 1024)
+ * @property {number} [size] texture size, texels (default 2048)
  * @property {number} [half] half size of the mapped square, metres (default 32000)
  * @property {{side: string, a: number, b: number}[]} [runs] water edges of the data
  * @property {number} [towers] density of the housing towers, 0..1 (0: none)
+ * @property {number} [base] height of the land at the edge of the data (default 0.08, the far ground)
  */
 
 /**
@@ -303,6 +306,8 @@ function stubWater(e, n, run, rect) {
  * @property {{minE: number, minN: number, maxE: number, maxN: number}} bounds planar bounds of the map
  * @property {import('../geom/meshbuf.js').MeshData|null} mesh towers and the Lakhta Center, planar origin
  * @property {number} towers number of towers
+ * @property {import('../geom/meshbuf.js').MeshData} land the land grid and its shore skirts (`buildOuterLand`)
+ * @property {number} skirts number of shore skirt quads
  */
 
 /**
@@ -312,7 +317,7 @@ function stubWater(e, n, run, rect) {
  */
 export function outerMap(opts) {
   const rect = opts.rect;
-  const size = opts.size || 1024;
+  const size = opts.size || 2048;
   const half = opts.half || 32000;
   const runs = opts.runs || [];
   const ce = (rect.minE + rect.maxE) / 2;
@@ -320,30 +325,182 @@ export function outerMap(opts) {
   const bounds = { minE: ce - half, maxE: ce + half, minN: cn - half, maxN: cn + half };
   const px = (2 * half) / size;
   const map = new Uint8Array(size * size * 4);
-  // water at twice the resolution, then 2 x 2 samples per texel
-  const fine = waterRaster(size * 2, bounds, runs, rect);
+  // water as 0 / 1 per texel: the land and the water plane both cut on its bilinear 0.5 iso-line, the skirts
+  // stand on that line (contour.js)
+  const raster = waterRaster(size, bounds, runs, rect);
   const water = new Float32Array(size * size);
-  const S2 = size * 2;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const o = 2 * y * S2 + 2 * x;
-      water[y * size + x] = (fine[o] + fine[o + 1] + fine[o + S2] + fine[o + S2 + 1]) / 4;
-    }
-  }
+  for (let k = 0; k < water.length; k++) water[k] = raster[k];
   const open = openness(water, size, Math.max(1, Math.round(900 / px)));
   for (let y = 0; y < size; y++) {
+    const n = bounds.maxN - (y + 0.5) * px;
     for (let x = 0; x < size; x++) {
       const k = y * size + x;
       const e = bounds.minE + (x + 0.5) * px;
-      const n = bounds.maxN - (y + 0.5) * px;
-      map[k * 4] = Math.round(water[k] * 255);
+      map[k * 4] = raster[k] ? 255 : 0;
       map[k * 4 + 1] = Math.round(open[k] * 255);
       map[k * 4 + 2] = Math.round(cityAmount(e, n, rect) * 255);
       map[k * 4 + 3] = 255;
     }
   }
   const built = buildOuterMesh(rect, runs, opts.towers === undefined ? 1 : opts.towers);
-  return { map, size, bounds, mesh: built.mesh, towers: built.towers };
+  const land = buildOuterLand(rect, bounds, map, size, opts.base === undefined ? 0.08 : opts.base);
+  return { map, size, bounds, mesh: built.mesh, towers: built.towers, land: land.mesh, skirts: land.skirts };
+}
+
+/** Grid lines of one axis: `lo..hi`, through `min` and `max`, 500 m apart between them, wider and wider outside. */
+export function outerAxis(min, max, lo, hi) {
+  const out = [];
+  const step = (d) => 80 + 0.06 * d;
+  const below = [];
+  for (let x = min; x > lo; ) {
+    x = Math.max(lo, x - step(min - x));
+    below.push(x);
+  }
+  for (let k = below.length - 1; k >= 0; k--) out.push(below[k]);
+  const nIn = Math.max(1, Math.ceil((max - min) / 500));
+  for (let k = 0; k <= nIn; k++) out.push(min + ((max - min) * k) / nIn);
+  for (let x = max; x < hi; ) {
+    x = Math.min(hi, x + step(x - max));
+    out.push(x);
+  }
+  return out;
+}
+
+/**
+ * The land beyond the data: a grid around the data rectangle (a hole where the far ground lies) at
+ * `outerHeight`, and skirts on the shore line of the map (contour.js) from just above the land down under the
+ * water. In world coordinates (x = e, z = -n), layout `GROUND_LAYOUT` (`aFarGround` 0 land, 1 skirt).
+ * @param {{minE: number, minN: number, maxE: number, maxN: number}} rect
+ * @param {{minE: number, minN: number, maxE: number, maxN: number}} bounds of the map
+ * @param {Uint8Array} map RGBA of `outerMap` (r: water 0 / 255)
+ * @param {number} size
+ * @param {number} base height at the edge of the data
+ */
+export function buildOuterLand(rect, bounds, map, size, base) {
+  const xs = outerAxis(rect.minE, rect.maxE, bounds.minE, bounds.maxE);
+  const ys = outerAxis(rect.minN, rect.maxN, bounds.minN, bounds.maxN);
+  const nx = xs.length;
+  const ny = ys.length;
+  const hgt = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) hgt[j * nx + i] = outerHeight(xs[i], ys[j], rect, base);
+  const mb = new MeshBuf(GROUND_LAYOUT, 16384);
+  const put = (x, y, z, qx, qy, qz, kind) => {
+    const v = mb.vertex();
+    const a = mb.a;
+    a.position[v * 3] = x;
+    a.position[v * 3 + 1] = y;
+    a.position[v * 3 + 2] = z;
+    a.normal[v * 3] = qx;
+    a.normal[v * 3 + 1] = qy;
+    a.normal[v * 3 + 2] = qz;
+    a.aFarGround[v] = kind;
+    return v;
+  };
+  // vertices of the grid with the normal of the height field
+  const vid = new Int32Array(nx * ny).fill(-1);
+  const vertexAt = (i, j) => {
+    const k = j * nx + i;
+    if (vid[k] >= 0) return vid[k];
+    const e = xs[i];
+    const n = ys[j];
+    const d = 40;
+    const gx = (outerHeight(e + d, n, rect, base) - outerHeight(e - d, n, rect, base)) / (2 * d);
+    const gy = (outerHeight(e, n + d, rect, base) - outerHeight(e, n - d, rect, base)) / (2 * d);
+    // world normal of y = h(e, n), z = -n: (-dh/de, 1, dh/dn)
+    const L = Math.hypot(gx, 1, gy);
+    vid[k] = put(e, hgt[k], -n, q8(-gx / L), q8(1 / L), q8(gy / L), 0);
+    return vid[k];
+  };
+  for (let j = 0; j + 1 < ny; j++) {
+    for (let i = 0; i + 1 < nx; i++) {
+      const ce = (xs[i] + xs[i + 1]) / 2;
+      const cn = (ys[j] + ys[j + 1]) / 2;
+      if (ce > rect.minE && ce < rect.maxE && cn > rect.minN && cn < rect.maxN) continue;
+      const a = vertexAt(i, j);
+      const b = vertexAt(i + 1, j);
+      const c = vertexAt(i + 1, j + 1);
+      const d = vertexAt(i, j + 1);
+      mb.tri(a, b, c);
+      mb.tri(a, c, d);
+    }
+  }
+  // the height of the grid surface at a point, exactly as the triangles above interpolate it
+  const surface = (e, n) => {
+    const i = Math.min(nx - 2, Math.max(0, upperBound(xs, e) - 1));
+    const j = Math.min(ny - 2, Math.max(0, upperBound(ys, n) - 1));
+    const fx = Math.min(1, Math.max(0, (e - xs[i]) / (xs[i + 1] - xs[i])));
+    const fy = Math.min(1, Math.max(0, (n - ys[j]) / (ys[j + 1] - ys[j])));
+    const ha = hgt[j * nx + i];
+    const hb = hgt[j * nx + i + 1];
+    const hc = hgt[(j + 1) * nx + i + 1];
+    const hd = hgt[(j + 1) * nx + i];
+    return fx >= fy ? ha + fx * (hb - ha) + fy * (hc - hb) : ha + fy * (hd - ha) + fx * (hc - hd);
+  };
+  // shore skirts on the 0.5 line of the water channel
+  const r = new Uint8Array(size * size);
+  for (let k = 0; k < r.length; k++) r[k] = map[k * 4];
+  const px = (bounds.maxE - bounds.minE) / size;
+  let skirts = 0;
+  for (const line of isoLines(r, size, size, 127.5)) {
+    const s = simplifyIso(line, 0.6);
+    const p = s.pts;
+    const n = p.length >> 1;
+    const segs = s.closed ? n : n - 1;
+    for (let k = 0; k < segs; k++) {
+      const k1 = (k + 1) % n;
+      const x0 = p[2 * k];
+      const y0 = p[2 * k + 1];
+      const x1 = p[2 * k1];
+      const y1 = p[2 * k1 + 1];
+      const L = Math.hypot(x1 - x0, y1 - y0);
+      if (L < 1e-6) continue;
+      const ae = bounds.minE + (x0 + 0.5) * px;
+      const an = bounds.maxN - (y0 + 0.5) * px;
+      const be = bounds.minE + (x1 + 0.5) * px;
+      const bn = bounds.maxN - (y1 + 0.5) * px;
+      const me = (ae + be) / 2;
+      const mn = (an + bn) / 2;
+      // inside the data the overview decides (the far ground has its own skirts)
+      if (me > rect.minE && me < rect.maxE && mn > rect.minN && mn < rect.maxN) continue;
+      const tx = (y1 - y0) / L;
+      const ty = -(x1 - x0) / L;
+      const wPlus = bilinear(r, size, size, (x0 + x1) / 2 + tx * 0.7, (y0 + y1) / 2 + ty * 0.7);
+      const wMinus = bilinear(r, size, size, (x0 + x1) / 2 - tx * 0.7, (y0 + y1) / 2 - ty * 0.7);
+      // face the water; plan direction of (tx, ty) in texels is (tx, -ty)
+      const sgn = wPlus >= wMinus ? 1 : -1;
+      const fe = sgn * tx;
+      const fn = -sgn * ty;
+      skirtQuad(put, mb, ae, an, be, bn, fe, fn, surface(ae, an) + 0.4, surface(be, bn) + 0.4);
+      skirts++;
+    }
+  }
+  return { mesh: mb.finish(), skirts };
+}
+
+/** First index whose value is greater than x (sorted ascending). */
+function upperBound(arr, x) {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** A skirt: vertical quad on a -> b (plan) facing (fe, fn), from `SKIRT_BOTTOM` up to the given tops. */
+function skirtQuad(put, mb, ae, an, be, bn, fe, fn, topA, topB) {
+  const qx = q8(fe);
+  const qz = q8(-fn);
+  const cross = (be - ae) * fn - (bn - an) * fe; // < 0: the face is on the right of a -> b
+  const [pe0, pn0, pe1, pn1, t0, t1] = cross < 0 ? [ae, an, be, bn, topA, topB] : [be, bn, ae, an, topB, topA];
+  const v0 = put(pe0, SKIRT_BOTTOM, -pn0, qx, 0, qz, 1);
+  const v1 = put(pe1, SKIRT_BOTTOM, -pn1, qx, 0, qz, 1);
+  const v2 = put(pe1, t1, -pn1, qx, 0, qz, 1);
+  const v3 = put(pe0, t0, -pn0, qx, 0, qz, 1);
+  mb.tri(v0, v1, v2);
+  mb.tri(v0, v2, v3);
 }
 
 /** Openness of water texels: how far the open water reaches around, 0 narrow .. 1 open bay. */

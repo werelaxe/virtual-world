@@ -3,11 +3,15 @@
  *
  * - `group`: the far mesh of one group of tiles (src/world/far/build.js). The far file and a coarse map of what
  *   lies on the ground (roadway, water, other: from the overview picture) are read once per worker and kept.
- * - `outer`: the map of the world beyond the data (src/world/far/outer.js) as a texture.
+ * - `ground`: the far ground over the data (src/world/far/ground.js): the overview remapped to the colours of
+ *   the tile ground, its lamp map and the ground mesh with its shore skirts.
+ * - `outer`: the map of the world beyond the data (src/world/far/outer.js) as a texture, the land mesh and the
+ *   towers beyond the data.
  */
 import { fetchVwz } from '../../core/vwz.js';
 import { buildFarGroup } from '../../world/far/build.js';
-import { outerMap } from '../../world/far/outer.js';
+import { outerMap, edgeRuns } from '../../world/far/outer.js';
+import { remapOverview, buildGroundMesh, averageLand } from '../../world/far/ground.js';
 
 /** url -> promise of the decoded far file */
 const farFiles = new Map();
@@ -33,6 +37,27 @@ function classOf(r, g, b, a) {
   return 0;
 }
 
+/** Decode a PNG into RGBA bytes without colour management, in bands (bounded canvas memory). */
+async function decodePicture(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`overview ${url}: HTTP ${res.status}`);
+  const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const W = bmp.width;
+  const H = bmp.height;
+  const data = new Uint8Array(W * H * 4);
+  const band = 256;
+  const canvas = new OffscreenCanvas(W, band);
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  for (let y = 0; y < H; y += band) {
+    const bh = Math.min(band, H - y);
+    g.clearRect(0, 0, W, band);
+    g.drawImage(bmp, 0, y, W, bh, 0, 0, W, bh);
+    data.set(g.getImageData(0, 0, W, bh).data, y * W * 4);
+  }
+  if (typeof bmp.close === 'function') bmp.close();
+  return { data, width: W, height: H };
+}
+
 /**
  * The overview at half resolution as one byte per pixel: 1 roadway, 2 water, 0 anything else; a coarse pixel
  * is roadway or water when any of its four pixels is.
@@ -41,35 +66,24 @@ async function groundMap(url, ov) {
   let p = groundMaps.get(url);
   if (p) return p;
   p = (async () => {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`overview ${url}: HTTP ${res.status}`);
-    const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const W = bmp.width;
-    const H = bmp.height;
+    const pic = await decodePicture(url);
+    const W = pic.width;
+    const H = pic.height;
+    const px = pic.data;
     const w = Math.ceil(W / 2);
     const h = Math.ceil(H / 2);
     const data = new Uint8Array(w * h);
-    const band = 256;
-    const canvas = new OffscreenCanvas(W, band);
-    const g = canvas.getContext('2d', { willReadFrequently: true });
-    for (let y = 0; y < H; y += band) {
-      const bh = Math.min(band, H - y);
-      g.clearRect(0, 0, W, band);
-      g.drawImage(bmp, 0, y, W, bh, 0, 0, W, bh);
-      const px = g.getImageData(0, 0, W, bh).data;
-      for (let yy = 0; yy < bh; yy++) {
-        const row = ((y + yy) >> 1) * w;
-        for (let x = 0; x < W; x++) {
-          const o = (yy * W + x) * 4;
-          const c = classOf(px[o], px[o + 1], px[o + 2], px[o + 3]);
-          if (c) {
-            const k = row + (x >> 1);
-            if (data[k] === 0 || c === 2) data[k] = c;
-          }
+    for (let y = 0; y < H; y++) {
+      const row = (y >> 1) * w;
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 4;
+        const c = classOf(px[o], px[o + 1], px[o + 2], px[o + 3]);
+        if (c) {
+          const k = row + (x >> 1);
+          if (data[k] === 0 || c === 2) data[k] = c;
         }
       }
     }
-    if (typeof bmp.close === 'function') bmp.close();
     const pixel = ((ov.maxE - ov.minE) / W) * 2;
     return (e, n) => {
       const x = Math.floor((e - ov.minE) / pixel);
@@ -122,9 +136,48 @@ export async function group(args) {
 }
 
 /**
- * The map of the world beyond the data: water, land and the height of the land, as an RGBA texture.
- * @param {Object} args see `outerMap`
+ * The far ground over the data.
+ * @param {{url: string, rect: {minE: number, minN: number, maxE: number, maxN: number}, tileSize: number,
+ *   tolerance?: number}} args
+ * @returns {Promise<{rgba: Uint8Array, width: number, height: number, lamp: Uint8Array, lampWidth: number,
+ *   lampHeight: number, mesh: Object, skirts: number, avgLand: number[]}>}
  */
-export function outer(args) {
-  return outerMap(args);
+export async function ground(args) {
+  const pic = await decodePicture(args.url);
+  const W = pic.width;
+  const H = pic.height;
+  const alpha = new Uint8Array(W * H);
+  for (let k = 0; k < alpha.length; k++) alpha[k] = pic.data[k * 4 + 3];
+  const lamp = remapOverview(pic.data, W, H);
+  const g = buildGroundMesh({ rect: args.rect, alpha, width: W, height: H, tileSize: args.tileSize, tolerance: args.tolerance });
+  return {
+    rgba: pic.data,
+    width: W,
+    height: H,
+    lamp: lamp.lamp,
+    lampWidth: lamp.lampWidth,
+    lampHeight: lamp.lampHeight,
+    mesh: g.mesh,
+    skirts: g.skirts,
+    avgLand: averageLand(pic.data, W, H),
+  };
+}
+
+/**
+ * The world beyond the data: the map as an RGBA texture, the land mesh and the towers (src/world/far/outer.js).
+ * The channels that leave the data are found on the edge of the overview.
+ * @param {{overview?: {url: string, minE: number, minN: number, maxE: number, maxN: number},
+ *   rect: {minE: number, minN: number, maxE: number, maxN: number}, size?: number, towers?: number,
+ *   base?: number}} args
+ */
+export async function outer(args) {
+  let runs = [];
+  if (args.overview && args.overview.url) {
+    try {
+      runs = edgeRuns(await groundMap(args.overview.url, args.overview), args.rect);
+    } catch {
+      runs = [];
+    }
+  }
+  return outerMap({ rect: args.rect, size: args.size, towers: args.towers, runs, base: args.base });
 }
