@@ -49,6 +49,40 @@ const SHADOW_LAYER = 11;
 
 const _cam = new Vector3();
 
+/*
+ * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
+ * (src/world/water/reflection.js). There a model whose near level is on screen shows its mid level instead
+ * (a "stand-in": the mid geometry with its own material), so a landmark on the embankment does not cost its near
+ * triangles twice. A draw range of -1 makes three skip the draw without counting a call; it is put back after.
+ */
+
+/** `onBeforeRender` of a near mesh: nothing in a view other than the main camera's while a stand-in exists. */
+function nearBefore(renderer, scene, camera, geometry) {
+  const v = this.userData.lmView;
+  if (v && v.alt && camera !== v.main) {
+    this.userData.lmCount = geometry.drawRange.count;
+    geometry.drawRange.count = -1;
+  }
+}
+
+/** `onBeforeRender` of a stand-in: nothing in the main camera's view. */
+function altBefore(renderer, scene, camera, geometry) {
+  const v = this.userData.lmView;
+  if (v && camera === v.main) {
+    this.userData.lmCount = geometry.drawRange.count;
+    geometry.drawRange.count = -1;
+  }
+}
+
+/** `onAfterRender` of both: put the draw range back. */
+function viewAfter(renderer, scene, camera, geometry) {
+  const u = this.userData;
+  if (u.lmCount !== null && u.lmCount !== undefined) {
+    geometry.drawRange.count = u.lmCount;
+    u.lmCount = null;
+  }
+}
+
 function defineSettings(settings) {
   settings.define({
     key: 'landmarks.detail',
@@ -213,6 +247,10 @@ class Model {
     this.collision = null;
     /** @type {Mesh|null} shadow proxy (see SHADOW_LAYER) */
     this.proxy = null;
+    /** @type {Mesh|null} the mid level standing in for the near one in other views (see `nearBefore`) */
+    this.alt = null;
+    /** Shared with the hooks of the near meshes and the stand-in. */
+    this.view = { main: opts.camera || null, alt: false };
     this.updateCentre();
   }
 
@@ -757,7 +795,7 @@ export default {
         console.warn(`[landmarks] ${e.id}: bad meta:`, err && err.message ? err.message : err);
         continue;
       }
-      sys.models.push(new Model(e, frame, { studio: !!studioId }));
+      sys.models.push(new Model(e, frame, { studio: !!studioId, camera: ctx.camera }));
     }
     if (!studioId) {
       // the skyline level and the collision of every model, before the first frame; a model whose far level

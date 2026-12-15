@@ -489,6 +489,13 @@ export class Crowd {
     const cam = this.ctx.camera;
     if (!cam || !cam.projectionMatrix) {
       this._hasCam = false;
+      // the listener is where the player stands
+      const p = this.ctx.player && this.ctx.player.position;
+      if (p) {
+        this.camX = p.x;
+        this.camY = p.y + 1.6;
+        this.camZ = p.z;
+      }
       return;
     }
     this._hasCam = true;
