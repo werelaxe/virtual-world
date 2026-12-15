@@ -39,6 +39,10 @@
  * | 22 `SURF_DOOR` | door or gate leaf | 0..1 | variant, width in 2 cm, height in 4 cm, hash | |
  * | 23 `SURF_METAL` | sheet metal: flashings, canopies, bay roofs | metres | | |
  * | 24 `SURF_CUT` | wall piece with the arched head of an opening cut out | 0..1 over the head | shape, archivolt, width in 2 cm, rise in 2 cm | |
+ * | 25 `SURF_SHEET` | sheet steel: doors, louvres, shutters, garage doors, glass blocks, nets, AC fronts (modern/consts.js) | 0..1 | pattern `SHEET_*`, marks `MARK_*`, width in 2 cm, height in 4 cm | hash |
+ *
+ * Wall materials (`aSurf.y` of 16, 20, 24): 0..15 in styles.js `MAT_*`, 16..23 the modern finishes of
+ * modern/consts.js (panels, tiles, aggregate, cassettes, stone slabs, sandwich, render, granite).
  */
 import { MeshBuf } from '../geom/meshbuf.js';
 

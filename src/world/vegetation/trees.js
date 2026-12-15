@@ -67,7 +67,7 @@ class Batch {
     };
     this.mesh.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry) {
       if (self.shadowCount) geometry.instanceCount = self.shadowCount(shadowCamera.right, self.count, self.dist);
-      if (self.counter) {
+      if (self.counter && geometry.instanceCount > 0) {
         self.counter.shadowCalls++;
         self.counter.triangles += geometry.instanceCount * self.trianglesPer;
       }
@@ -200,7 +200,10 @@ export class TreeRenderer {
       }
       return lo;
     };
-    const lod1Shadow = (r, n, dist) => (r < 70 ? upTo(dist, n, r * 1.25) : n);
+    // LOD 1 stops at the 160 m cascade; beyond it the impostors cast (quads that face the light in the shadow
+    // pass), so the far cascades cost one cheap call
+    const lod1Shadow = (r, n, dist) => (r < 70 ? upTo(dist, n, r * 1.25) : r < 400 ? n : 0);
+    const impShadow = (r, n) => (r < 70 ? 0 : n);
     this.counter = { calls: 0, shadowCalls: 0, triangles: 0 };
     for (const b of this.lod0) {
       b.shadowCount = lod0Shadow;
@@ -211,6 +214,7 @@ export class TreeRenderer {
       b.counter = this.counter;
     }
     this.imp.counter = this.counter;
+    this.imp.shadowCount = impShadow;
     this.bands = { d0: 45, d1: 150, dt: 1600 };
     this.density = 1;
     this.shadows = true;
@@ -253,6 +257,7 @@ export class TreeRenderer {
     this.shadows = on;
     for (const b of this.lod0) b.mesh.castShadow = on;
     for (const b of this.lod1) b.mesh.castShadow = on;
+    this.imp.mesh.castShadow = on;
   }
 
   /** Rebuild the lists at the next update. */

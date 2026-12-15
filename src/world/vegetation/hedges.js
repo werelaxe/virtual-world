@@ -75,6 +75,8 @@ varying vec4 vHedge; // along (m), up (m), style, seed
 varying vec3 vHedgeN;
 varying vec3 vHedgeW;
 void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
+  // rows bunched towards the top, where the clipped edge is rounded (0, 1/3, 2/3, 1 -> 0, 0.61, 0.92, 1)
+  p.y = 1.0 - pow(max(1.0 - p.y, 0.0), 2.3);
   vec2 a = iHA.xy;
   vec2 b = iHA.zw;
   vec2 dv = b - a;
@@ -187,14 +189,15 @@ export class Hedges {
    */
   constructor(o) {
     this.parent = o.parent;
-    const box = hedgeBox(10, 4, 2);
+    const box = hedgeBox(6, 3, 1);
     this.trianglesPer = box.triangles;
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new BufferAttribute(box.position, 3));
     g.setAttribute('normal', new BufferAttribute(box.normal, 3));
     g.setIndex(new BufferAttribute(box.index, 1));
     this.base = g;
-    this.hedge = { value: new Vector4(o.groundY, 300, 380, 0) };
+    // a 3 m hedge is a couple of pixels high at 200 m: fade out there
+    this.hedge = { value: new Vector4(o.groundY, 150, 210, 0) };
     this.season = { value: new Vector4(1, 0, 0, 0) };
     const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uVegCam: o.shared.uVegCam };
     this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: DoubleSide });
@@ -273,7 +276,7 @@ export class Hedges {
     if (this._dirty || this._last.distanceToSquared(cam) > 50 * 50) {
       this._dirty = false;
       this._last.copy(cam);
-      const reach = far + 60;
+      const reach = far + 30;
       let n = 0;
       for (const e of tiles.values()) {
         if (!e.hedges || !e.hedges.length) continue;
