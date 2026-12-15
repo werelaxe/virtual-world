@@ -416,6 +416,7 @@ function broadleaf(family, lod, rng) {
     }
     if (!best) break;
     const size = sizeBase * (0.75 + 0.5 * rng.next()) * (0.8 + 0.3 * dn);
+    c[1] = Math.max(c[1], size * 0.42); // no card under the ground
     // orientation: outwards from the crown, randomly tilted
     const out = norm([c[0] + (rng.next() - 0.5) * 0.2, (c[1] - centre[1]) * 0.6 + 0.12, c[2] + (rng.next() - 0.5) * 0.2]);
     let n = norm(add(out, [(rng.next() - 0.5) * 1.4, (rng.next() - 0.5) * 1.0, (rng.next() - 0.5) * 1.4]));

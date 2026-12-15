@@ -380,15 +380,15 @@ class PointGrid {
  * Verge rows of a tier E street (street.md §11.1: a verge 3-6 m wide with a row of trees between kerb and
  * footway, 6-8 m apart). Candidate spots are tried on both sides at `w / 2 + 2.5 m` from the centre line.
  */
-function vergeTrees(f, grid, rules, toPlanar, ox, oz, key, density) {
+function vergeTrees(f, grid, rules, toPlanar, ox, oz, key, density, T = 250) {
   const out = [];
   if (!(density > 0)) return out;
   for (const w of f.ways) {
     if (!MAIN_STREET.has(w.k)) continue;
     if (rules && rules.boulevards && rules.boulevards.includes(w.n)) continue;
     // the street must run through a Soviet district: test at its middle
-    const mid = Math.floor(w.pl.length / 4) * 2;
-    const sov = sovietShare(w.pl[mid], w.pl[mid + 1], f.buildings, 60);
+    const mid = Math.max(2, Math.floor(w.pl.length / 4) * 2);
+    const sov = sovietShare((w.pl[mid - 2] + w.pl[mid]) / 2, (w.pl[mid - 1] + w.pl[mid + 1]) / 2, f.buildings, 60);
     if (!(sov.count >= 3 && sov.soviet > 0.5)) continue;
     const r = new Rng(seedFrom('verge', key, w.pl[0], w.pl[1]));
     const step = (6.5 + r.next() * 1.5) / Math.min(1.5, density);
@@ -407,7 +407,7 @@ function vergeTrees(f, grid, rules, toPlanar, ox, oz, key, density) {
         for (; acc < len; acc += step) {
           const px = ax + ux * acc - uy * off * side;
           const py = ay + uy * acc + ux * off * side;
-          if (px < 0 || py < 0 || px >= 250 || py >= 250) continue;
+          if (px < 0 || py < 0 || px >= T || py >= T) continue;
           if (r.next() < 0.12) continue; // gaps: a tree died, a drive
           if (!freeForTree(px, py, f, grid, 5)) continue;
           grid.add(px, py);
@@ -457,7 +457,8 @@ function scrubShrubs(f, key, maxCount) {
  * @param {Array<number[]>} [opts.parade] parade lines `[halfWidth, e0, n0, e1, n1, ...]` (planar metres)
  * @param {number} [opts.synth] density of the tier E verge trees (0 = none), default 1
  * @returns {{trees: Float32Array, shrubs: Float32Array, hedges: Float32Array, baskets: Float32Array,
- *   lawns: Array<{k: number, rings: Float32Array[]}>, stats: Object}}
+ *   lawns: Array<{k: number, rings: Float32Array[]}>, holes: Float32Array[], stats: Object}} `holes`: outlines
+ *   (tile metres) of the buildings that stand on a lawn
  */
 export function classifyTile(tile, opts) {
   const T = opts.tileSize || 250;
@@ -485,7 +486,7 @@ export function classifyTile(tile, opts) {
 
   const grid = new PointGrid(8);
   for (const p of treeProps) grid.add(p.x / 100, p.y / 100);
-  const verge = opts.synth === 0 ? [] : vergeTrees(f, grid, rules, toPlanar, ox, oz, key, opts.synth === undefined ? 1 : opts.synth);
+  const verge = opts.synth === 0 ? [] : vergeTrees(f, grid, rules, toPlanar, ox, oz, key, opts.synth === undefined ? 1 : opts.synth, T);
 
   const nTrees = treeProps.length + verge.length / 2;
   const trees = new Float32Array(nTrees * INSTANCE_STRIDE);

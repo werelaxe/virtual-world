@@ -8,14 +8,14 @@
  * - `shed`, the 1990s and later: sandwich panels with a coloured fascia, sectional doors, a clerestory band.
  * The saw-tooth and monitor roofs are the roof system's.
  */
-import { GLZ_INDUSTRIAL, GLZ_SHOP, MAT_BRICK, MAT_SILICATE, HEAD_SEG, HEAD_FLAT } from '../styles.js';
+import { GLZ_INDUSTRIAL, GLZ_SHOP, MAT_BRICK, MAT_SILICATE, HEAD_FLAT } from '../styles.js';
 import { SURF_PLAIN, SURF_METAL } from '../writer.js';
 import { industrialGeneration } from '../types.js';
 import {
   COL_WIN, COL_DOOR, LIT_NEVER, LIT_STAIR, LEAF_GARAGE, LEAF_SHUTTER, LEAF_SECTIONAL, LEAF_STEEL_PLAIN,
   MAT_PANEL_PAINT, MAT_SANDWICH,
 } from './consts.js';
-import { ownStyle, seeded, rgb, lin, axisX, addOpen, longest, pick, KIND_STREET } from './util.js';
+import { ownStyle, seeded, rgb, lin, axisX, addOpen, longest, KIND_STREET } from './util.js';
 import { strips, band, canopy } from '../elements/modern.js';
 import { hashFloat } from '../../../core/rng.js';
 
@@ -29,7 +29,6 @@ const GATES = ['#3f5a48', '#5f4a3c', '#4d4f52', '#6b3a2e'].map(lin);
 export function prepare(vp) {
   const gen = industrialGeneration(vp.v, vp.house);
   vp.gen = gen;
-  const st = vp.st;
   if (gen === 'mill') ownStyle(vp, { f: [4.2, 5.4], pitch: [4.2, 5.6], winW: [1.9, 2.5], winH: [2.4, 3.2], cornice: [['brick', 1]], plinth: [0.5, 0.9] });
   else if (gen === 'frame') ownStyle(vp, { f: [4.2, 6.0], pitch: [6.0, 6.0], winW: [4.6, 5.0], winH: [1.8, 2.4], cornice: [['slab', 1]], plinth: [0.3, 0.6], corH: 0.3 });
   else ownStyle(vp, { f: [5.0, 7.0], pitch: [6.0, 6.0], winW: [4.6, 5.0], winH: [1.0, 1.2], cornice: [['parapet', 1]], plinth: [0.15, 0.3], corH: 0.2, corP: 0.05 });
@@ -37,7 +36,7 @@ export function prepare(vp) {
   if (B._mod !== 'industrial') {
     B._mod = 'industrial';
     const u = (n) => seeded(vp, 'ind', n);
-    B.pitch = st.pitch[0] + (vp.st.pitch[1] - vp.st.pitch[0]) * u('pitch');
+    B.pitch = vp.st.pitch[0] + (vp.st.pitch[1] - vp.st.pitch[0]) * u('pitch');
     if (gen !== 'mill') B.pitch = 6.0;
     B.winW = vp.st.winW[0] + (vp.st.winW[1] - vp.st.winW[0]) * u('ww');
     B.winH = vp.st.winH[0] + (vp.st.winH[1] - vp.st.winH[0]) * u('wh');
@@ -79,7 +78,6 @@ export function dress(vp) {
 
 export function compose(vp) {
   const main = longest(vp, KIND_STREET) || longest(vp);
-  const lv = vp.stack.lv;
   for (const seg of vp.segs) {
     if (!seg.cols || !seg.N) continue;
     seg.balc = [];
@@ -107,7 +105,6 @@ export function compose(vp) {
       o.canopy = vp.gen === 'shed';
     }
   }
-  if (lv) vp.lit = 0;
 }
 
 /** Lit only here and there at night; mills with some windows bricked up; strips between the frame columns. */
@@ -172,5 +169,3 @@ export function decorate(E, seg) {
     for (const o of seg.open) if (o.canopy) canopy(E, o.x0 - 0.4, o.x1 + 0.4, o.y1 + 0.15, 1.1, 0.1, false, lin('#5d6164'));
   }
 }
-
-export { MAT_SILICATE, HEAD_SEG, GLZ_INDUSTRIAL, pick };

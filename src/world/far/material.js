@@ -56,6 +56,7 @@ vFar = aFar;
 vFarUv = uv;`;
 
 const BUILDING_FRAGMENT_HEADER = /* glsl */ `
+uniform float uTime;
 uniform float uNight;
 uniform float uWindowLight;
 uniform float uLampsOn;
@@ -71,7 +72,8 @@ varying vec3 vVwWorldNormal;
 ${GLSL_COMMON}`;
 
 /*
- * Kinds (aFar.x): 0 street wall, 1 courtyard wall, 2 blind wall, 3 roof, 4 gilding, 5 glass curtain wall.
+ * Kinds (aFar.x): 0 street wall, 1 courtyard wall, 2 blind wall, 3 roof, 4 gilding, 5 glass curtain wall,
+ * 6 lattice mast.
  * Flags (aFar.w): 1 modern, 2 soviet, 4 landmark.
  */
 const BUILDING_COLOR = /* glsl */ `
@@ -147,6 +149,17 @@ if (farKind <= 1 || farKind == 5) {
   farCol = farBase * mix(0.86, 0.72, pitched);
   farRough = mix(0.9, 0.55, pitched);
   farSnowCover = smoothstep(0.25, 0.6, farN.y);
+} else if (farKind == 6) {
+  // ---- the lattice mast of the TV tower: steel, red and white bands over the top third, coloured LEDs at night
+  float y = vVwWorldPos.y;
+  float wy = fwidth(y) + 1e-3;
+  float top = farRange(y, wy, 205.0, 1000.0);
+  float red = farBox((y - 205.0) / 34.0, wy / 34.0, 0.0, 0.5) * top;
+  farCol = vec3(0.3, 0.32, 0.33) * (1.0 - top) + vec3(0.74, 0.73, 0.7) * (top - red) + vec3(0.5, 0.05, 0.035) * red;
+  farRough = 0.6;
+  float led = floor(uTime / 5.0);
+  vec3 hue = clamp(abs(fract(vwHash12(vec2(led, floor(y / 60.0))) + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+  farEmis += hue * 0.35 * clamp(max(uLampsOn, uNight), 0.0, 1.0);
 } else if (farKind == 4) {
   // ---- gilding: a metal that mirrors the sky; floodlit at night (life.md 10.2)
   vec3 F0 = vec3(1.0, 0.77, 0.32);
@@ -181,6 +194,7 @@ export function createFarBuildingMaterial(ctx) {
   extendMaterial(m, {
     id: 'vw-far-building',
     uniforms: {
+      uTime: u.uTime,
       uNight: u.uNight,
       uWindowLight: u.uWindowLight,
       uLampsOn: u.uLampsOn,
@@ -376,6 +390,7 @@ function envUniforms(ctx) {
   const u = (ctx && ctx.env && ctx.env.uniforms) || {};
   const night = u.uNight || { value: 0 };
   return {
+    uTime: u.uTime || { value: 0 },
     uNight: night,
     // the sky system drives these two; without it they follow the darkness
     uWindowLight: u.uWindowLight || night,

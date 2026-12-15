@@ -92,7 +92,7 @@ function firstArch(k, g, mat) {
     g.near ? piers.map((x) => ({ x, y: nicheY, w: nicheW, h: nicheH, head: 'round' })) : []);
   if (g.near) for (const x of piers) k.niche(g, { w: nicheW, h: nicheH, x, y: nicheY, z: 0, floor: true });
   else for (const x of piers) {
-    g.push().mat({ kind: k.KIND.flat, rgb: [150, 132, 90] });
+    g.push().mat({ kind: k.KIND.flat, rgb: [150, 132, 90], pattern: 0, param: 0 });
     g.face(k.openingOutline({ x, y: nicheY, w: nicheW, h: nicheH, head: 'round' }, 4).map((p) => [p[0], p[1], 0.02]));
     g.pop();
   }

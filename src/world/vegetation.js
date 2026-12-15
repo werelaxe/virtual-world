@@ -25,6 +25,9 @@ import { createLeafAtlas, createBarkTexture } from './vegetation/textures.js';
 import { createSpeciesTexture, createSharedUniforms } from './vegetation/material.js';
 import { bakeImpostors } from './vegetation/impostor.js';
 import { TreeRenderer } from './vegetation/trees.js';
+import { Grass } from './vegetation/grass.js';
+import { Hedges, Baskets } from './vegetation/hedges.js';
+import { applyGroundSeason } from './vegetation/ground.js';
 import { FAMILY, FAMILY_COUNT, SPECIES, foliage, seasonOf } from './vegetation/species.js';
 import { INSTANCE_STRIDE, INST } from './vegetation/classify.js';
 import { cityGardens } from './vegetation/gardens.js';
@@ -159,6 +162,11 @@ export default {
     this.shared = createSharedUniforms(ctx.env.uniforms, { leaves: this.leaves, bark: this.bark, species: this.species.texture });
     this.impostors = bakeImpostors(ctx.renderer, lod0, this.leaves);
     this.trees = new TreeRenderer({ parent: this.root, shared: this.shared, lod0, lod1, impostors: this.impostors, tileSize: T });
+    this.grass = new Grass({ parent: this.root, envUniforms: ctx.env.uniforms, groundY: ctx.city.curbHeight, tileSize: T });
+    this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
+    this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
+    this.baskets = new Baskets({ parent: this.root, shared: this.shared });
+    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
 
     /** @type {Map<Object3D, {key: string, i: number, j: number, cx: number, cz: number, trees: Float32Array, shrubs: Float32Array, hedges: Float32Array, baskets: Float32Array, lawns: Array}>} */
     this._tiles = new Map();
@@ -219,14 +227,19 @@ export default {
     applyBands();
     this.trees.setDensity(settings.get('vegetation.treeDensity'));
     this.trees.setShadows(settings.get('vegetation.shadows'));
+    this.hedges.setShadows(settings.get('vegetation.shadows'));
     this._unsub = events.on('settings:changed', (e) => {
       if (!e || typeof e.key !== 'string' || !e.key.startsWith('vegetation.')) return;
       if (e.key === 'vegetation.detailDistance' || e.key === 'vegetation.modelDistance' || e.key === 'vegetation.treeDistance') applyBands();
       else if (e.key === 'vegetation.treeDensity') {
         this.trees.setDensity(e.value);
         tiles.registerLayer(layer); // the verge rows are made in the worker at this density
-      } else if (e.key === 'vegetation.shadows') this.trees.setShadows(!!e.value);
-      if (this.grass && this.grass.onSettings) this.grass.onSettings(settings);
+      } else if (e.key === 'vegetation.shadows') {
+        this.trees.setShadows(!!e.value);
+        this.hedges.setShadows(!!e.value);
+      } else if (e.key === 'vegetation.grassDistance' || e.key === 'vegetation.grassDensity') {
+        this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
+      }
     });
 
     ctx.world.vegetation = this.api();
@@ -246,7 +259,10 @@ export default {
           impostors: t.impostors,
           lod0: t.lod0,
           lod1: t.lod1,
-          triangles: self.trees.triangles() + (self.grass ? self.grass.triangles() : 0) + (self.hedges ? self.hedges.triangles() : 0),
+          triangles: self.trees.triangles() + self.grass.triangles() + self.hedges.triangles() + self.baskets.triangles(),
+          lastFrame: self.trees.lastFrame,
+          hedges: self.hedges.count,
+          baskets: self.baskets.count,
           grass: self.grass ? self.grass.stats() : null,
           classifyMs: [...self._tiles.values()].reduce((a, e) => a + ((e.stats && e.stats.ms) || 0), 0),
           classifyMaxMs: [...self._tiles.values()].reduce((a, e) => Math.max(a, (e.stats && e.stats.ms) || 0), 0),
@@ -285,17 +301,27 @@ export default {
     if (this._changed) {
       this._changed = false;
       this.trees.tilesChanged();
-      if (this.grass) this.grass.tilesChanged();
-      if (this.hedges) this.hedges.tilesChanged(this._tiles);
+      this.grass.tilesChanged();
+      this.hedges.tilesChanged();
+      this.baskets.tilesChanged();
     }
     const cam = ctx.camera.position;
+    const snow = env.uniforms.uSnow ? env.uniforms.uSnow.value : 0;
     this.trees.update(this._tiles, cam, dt);
+    const gy = ctx.world.ground ? ctx.world.ground.heightAt(cam.x, cam.z, cam.y) : 0;
+    this.grass.update(this._tiles, cam, day, env, Number.isFinite(gy) ? gy : 0);
+    this.hedges.update(this._tiles, cam, day, snow);
+    this.baskets.update(this._tiles, cam, day);
+    if (this.groundSeason) this.groundSeason.update(day);
   },
 
   dispose() {
     if (this._unsub) this._unsub();
     if (this._off) this._off();
     if (this.trees) this.trees.dispose();
+    if (this.grass) this.grass.dispose();
+    if (this.hedges) this.hedges.dispose();
+    if (this.baskets) this.baskets.dispose();
     if (this.root) this.root.removeFromParent();
     for (const t of [this.leaves, this.bark, this.species && this.species.texture]) if (t) t.dispose();
     if (this.impostors) this.impostors.target.dispose();

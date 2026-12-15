@@ -102,6 +102,13 @@ export function buildBlock(k, g, env, spec) {
         }),
       );
 
+  const nicheStatue = g.far
+    ? null
+    : g.part((q) => {
+        q.mat({ kind: K.marble, rgb: [222, 218, 206], pattern: 0, param: 0 });
+        statue(k, q, 2.4, { raise: 60, hold: 'wreath' });
+      });
+
   const entProf = entProfile(Lv.entH, Math.min(0.9, Lv.entH * 0.4), !g.near);
   const holesOf = (xs, s) => (g.near ? xs.map((x) => ({ x, y: s.sill, w: s.w, h: s.h, head: s.head || 'flat', rise: s.rise })) : []);
   const base = Lv.base || 0;
@@ -137,22 +144,46 @@ export function buildBlock(k, g, env, spec) {
     if (cls === 'court') {
       g.mat(mat.wall);
       g.quad([0, Lv.plinth, 0], [len, Lv.plinth, 0], [len, Lv.cornice, 0], [0, Lv.cornice, 0]);
-    } else {
-      const lower = spec.storeys.filter((s) => s.sill < base), upper = spec.storeys.filter((s) => s.sill >= base);
+    }
+    // a bay may hold a niche with a statue instead of a window, or nothing
+    const skipWin = cls === 'front' && spec.skipWindows ? spec.skipWindows(e, xs, B.bw) : null;
+    const what = (i, j) => (skipWin ? skipWin(i, j) || 'window' : 'window');
+    const holesFor = (j) => {
+      const s = spec.storeys[j];
+      const out = [];
+      xs.forEach((x, i) => {
+        const w = what(i, j);
+        if (w === 'window') out.push(...holesOf([x], s));
+        else if (w === 'niche' && g.near) out.push({ x, y: s.sill, w: s.w, h: s.h, head: 'round' });
+      });
+      return out;
+    };
+    if (cls !== 'court') {
+      const js = spec.storeys.map((_, j) => j);
+      const lower = js.filter((j) => spec.storeys[j].sill < base), upper = js.filter((j) => spec.storeys[j].sill >= base);
       if (base > Lv.plinth) {
         g.mat(mat.rustic);
-        k.wallOpenings(g, { x0: 0, y0: Lv.plinth, w: len, h: base - Lv.plinth, holes: lower.flatMap((s) => holesOf(xs, s)) });
+        k.wallOpenings(g, { x0: 0, y0: Lv.plinth, w: len, h: base - Lv.plinth, holes: lower.flatMap(holesFor) });
       }
       const y0 = Math.max(base, Lv.plinth);
       g.mat(mat.wall);
-      k.wallOpenings(g, { x0: 0, y0, w: len, h: Lv.cornice - y0, holes: upper.flatMap((s) => holesOf(xs, s)) });
+      k.wallOpenings(g, { x0: 0, y0, w: len, h: Lv.cornice - y0, holes: upper.flatMap(holesFor) });
     }
     const set = winParts[cls === 'front' ? 'front' : 'court'];
-    const skipWin = cls === 'front' && spec.skipWindows ? spec.skipWindows(e, xs, B.bw) : null;
     xs.forEach((x, i) => {
       spec.storeys.forEach((s, j) => {
-        if (skipWin && skipWin(i, j)) return;
-        g.put(set[j], x, s.sill, 0);
+        const w = what(i, j);
+        if (w === 'window') g.put(set[j], x, s.sill, 0);
+        else if (w === 'niche') {
+          g.push().mat(mat.wall);
+          if (g.near) k.niche(g, { w: s.w, h: s.h, x, y: s.sill, z: 0, floor: true });
+          else {
+            g.mat({ kind: K.flat, rgb: [120, 120, 110], pattern: 0, param: 0 });
+            g.face(k.openingOutline({ x, y: s.sill, w: s.w, h: s.h, head: 'round' }, 4).map((p) => [p[0], p[1], 0.03]));
+          }
+          g.pop();
+          if (statueParts) g.put(nicheStatue, x, s.sill + 0.05, g.near ? -s.w * 0.22 : 0.05, 0, Math.min(1, (s.h * 0.78) / 2.4));
+        }
       });
     });
     if (cls === 'front') {

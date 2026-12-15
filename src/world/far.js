@@ -375,6 +375,19 @@ class Far {
     }
     for (const g of changed) this._compact(g);
     this._count();
+    // busy (screenshots wait) while a group that should be on screen is not there yet
+    let missing = 0;
+    for (const g of this.groups) {
+      if (g.empty || g.dist > D) continue;
+      const w = g.want;
+      if (!g.levels[w] && g.failed[w] < 3) missing++;
+    }
+    if (missing > 0 && !this._busy) this._busy = this.ctx.engine.busy.begin('far');
+    else if (missing === 0 && this._busy) {
+      this.ctx.engine.busy.end(this._busy);
+      this._busy = 0;
+    }
+    this.stats.missing = missing;
   }
 
   _show(g, detail) {
@@ -395,6 +408,19 @@ class Far {
     }
     this.stats.shown = shown;
     this.stats.triangles = Math.round(tris);
+    // everything this system may draw this frame (before frustum culling)
+    let calls = shown;
+    let all = tris;
+    if (this.ground) {
+      calls++;
+      all += this.ground.triangles;
+    }
+    if (this.outer) {
+      calls += this.outer.towers ? 2 : 1;
+      all += this.outer.triangles;
+    }
+    this.stats.drawCalls = calls;
+    this.stats.allTriangles = Math.round(all);
   }
 
   /* ------------------------------------------------------------------------------------------ ground */
@@ -466,7 +492,7 @@ class Far {
     mesh.userData.noShadow = true;
     mesh.userData.noWaterReflection = true;
     this.root.add(mesh);
-    this.ground = { mesh, map, lamp, skirts: res.skirts, avgLand: res.avgLand };
+    this.ground = { mesh, map, lamp, skirts: res.skirts, avgLand: res.avgLand, triangles: res.mesh.triangles };
     if (this.outerLandMaterial && res.avgLand) this._tuneOuterColors(res.avgLand);
     return this.ground;
   }
@@ -533,7 +559,10 @@ class Far {
       this.root.add(m);
     }
     if (towerMesh) towerMesh.name = 'far outer towers';
-    this.outer = { map, rect, land: landMesh, towers: towerMesh, count: res.towers, skirts: res.skirts };
+    this.outer = {
+      map, rect, land: landMesh, towers: towerMesh, count: res.towers, skirts: res.skirts,
+      triangles: res.land.triangles + (res.mesh ? res.mesh.triangles : 0),
+    };
     if (old) {
       for (const m of [old.land, old.towers]) {
         if (!m) continue;
@@ -590,6 +619,8 @@ class Far {
 
   dispose() {
     this._disposed = true;
+    if (this._busy) this.ctx.engine.busy.end(this._busy);
+    this._busy = 0;
     for (const off of this._off) off();
     this._off = [];
     for (const g of this.groups) {
@@ -639,7 +670,8 @@ let far = null;
 
 /**
  * @typedef {Object} FarApi
- * @property {Object} stats groups, built, shown, triangles (far buildings drawn now), buildMs, failed
+ * @property {Object} stats groups, built, shown, triangles (far buildings drawn now), allTriangles and drawCalls
+ *   (everything of the far level, before frustum culling), missing (groups still loading), buildMs, failed
  * @property {(i: number, j: number) => boolean} tileDrawn is a tile drawn by the far level now
  * @property {Promise<any>} groundReady resolves when the far ground is on screen (null if it failed)
  * @property {Promise<any>} outerReady resolves when the world beyond the data is on screen

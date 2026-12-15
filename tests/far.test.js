@@ -1,8 +1,8 @@
 // Pure geometry of the far level: far buildings, far ground, the world beyond the data (no DOM, no GPU).
 import { describe, it, expect } from 'vitest';
 import {
-  simplifyRing, compactTiles, buildFarGroup, farGroups, isGold, DETAIL,
-  KIND_WALL, KIND_BLIND, KIND_ROOF, KIND_GOLD,
+  simplifyRing, compactTiles, buildFarGroup, farGroups, isGold, isMast, DETAIL,
+  KIND_WALL, KIND_BLIND, KIND_ROOF, KIND_GOLD, KIND_MAST,
 } from '../src/world/far/build.js';
 import { isoLines, simplifyLine, simplifyIso } from '../src/world/far/contour.js';
 import {
@@ -172,6 +172,27 @@ describe('far: group mesh', () => {
       if (Math.abs(P[v * 3 + 1] - 18) < 1e-3) expect(UV[v * 2 + 1]).toBeCloseTo(5, 3);
     }
     expect(minY).toBeLessThan(0);
+  });
+
+  it('the TV tower is a tapering mast', () => {
+    expect(isMast({ h: 310 }, 80, 0)).toBe(true);
+    expect(isMast({ h: 326 }, 60, 310)).toBe(true); // the platform on top
+    expect(isMast({ h: 101, rs: 'dome' }, 900, 0)).toBe(false); // St Isaac's
+    expect(isMast({ h: 160 }, 5000, 0)).toBe(false); // a broad tall building
+    const mast = box(9, 0, 0, 1000, 1000, { h: 310, lv: 112, era: 'soviet', ar: 'soviet_modernism' });
+    const r = buildFarGroup({ tiles: [{ i: 0, j: 0, list: [mast] }], tileSize: T, style: {}, detail: 'coarse' });
+    const P = r.mesh.attributes.position;
+    const K = r.mesh.attributes.aFar;
+    let topW = Infinity, topE = -Infinity;
+    for (let v = 0; v < P.length / 3; v++) {
+      expect(K[v * 4]).toBe(KIND_MAST);
+      if (P[v * 3 + 1] > 309) {
+        topW = Math.min(topW, P[v * 3]);
+        topE = Math.max(topE, P[v * 3]);
+      }
+    }
+    expect(topE - topW).toBeLessThan(5); // 10 m at the foot, a third of it at the top
+    expect(windingAgrees(r.mesh).bad).toBe(0);
   });
 
   it('coarse level drops small low buildings but not tall ones', () => {

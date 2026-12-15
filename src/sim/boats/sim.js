@@ -24,6 +24,8 @@ export const MODE = Object.freeze({ RUN: 0, MOORED: 1, STATION: 2, METEOR: 3, PI
 const NIGHT_TYPES = new Set(['neva', 'banquet']);
 /** Waters taken one direction at a time (life.md 8.3: the Winter Canal; boats wait at either mouth). */
 export const ONE_WAY = new Set(['Зимняя канавка']);
+/** where a boat waits for a one-way stretch to clear: bow this far before its mouth, m */
+const ONE_WAY_HOLD = 38;
 /** Types that call at the landings. */
 const STOPPING = { fontanka: 0.45, moika: 0.45, neva: 0.35, banquet: 0.15, taxi: 0.3 };
 
@@ -117,6 +119,7 @@ export class BoatSim {
 
   /** Speed limit at the mouth of a one-way stretch; registers the boat inside it. */
   _oneWayLimit(b, vt) {
+    b.owAhead = Infinity;
     const segs = b.r._oneWay;
     if (!segs || !segs.length) return vt;
     const R = b.r.route;
@@ -131,22 +134,34 @@ export class BoatSim {
         st.dir = g.dir;
         continue;
       }
-      st.boats.delete(b.id);
       const ahead = R.wrap(g.s0 - b.s) - L * 0.5;
-      if (ahead > 60 + L) continue;
-      // anyone inside coming the other way?
+      b.owAhead = Math.min(b.owAhead, ahead);
+      if (ahead > ONE_WAY_HOLD + 30 + L) {
+        st.boats.delete(b.id);
+        continue;
+      }
+      // anyone inside (or already let in) coming the other way?
       let against = false;
       for (const id of st.boats) {
         const o = this._byId(id);
         if (!o) st.boats.delete(id);
-        else if (st.dir !== g.dir) against = true;
+        else if (id !== b.id && st.dir !== g.dir) against = true;
       }
       if (!st.boats.size) st.dir = 0;
       if (against) {
-        vt = Math.min(vt, Math.max(0, (ahead - 10) * 0.2));
+        st.boats.delete(b.id);
+        // wait well back from the mouth: the boat coming out swings wide when it turns
+        vt = Math.min(vt, Math.max(0, (ahead - ONE_WAY_HOLD) * 0.2));
         b.why = 'oneway';
-        if (ahead < 25 && !b.hornedAt) (b.horn = 1), (b.hornedAt = 1);
-      } else b.hornedAt = 0;
+        if (ahead < ONE_WAY_HOLD + 15 && !b.hornedAt) (b.horn = 1), (b.hornedAt = 1);
+      } else {
+        b.hornedAt = 0;
+        // close to the mouth with the way free: claim the stretch, so the one at the far end waits
+        if (ahead < ONE_WAY_HOLD + 8) {
+          st.boats.add(b.id);
+          st.dir = g.dir;
+        }
+      }
     }
     return vt;
   }
@@ -518,7 +533,7 @@ export class BoatSim {
     }
     // other boats: follow the one ahead, give way to the one coming
     if (b.mode === MODE.RUN) {
-      if (vt > 0.2) b.why = '';
+      b.why = '';
       vt = this._oneWayLimit(b, vt);
       vt = this._traffic(b, vt, dTarget);
     }
@@ -587,18 +602,33 @@ export class BoatSim {
     const m = b.t.beam * 0.5 + 0.5;
     const wide = R.half[_o2.i] * 2 > 50;
     let passD = Infinity;
-    const test = (ox, oz, ohx, ohz, olen, obeam, ov, ovx, ovz, moving, oid) => {
+    const test = (ox, oz, ohx, ohz, olen, obeam, ov, ovx, ovz, moving, oid, ob) => {
       const dx = ox - b.x, dz = oz - b.z;
+      const room = (b.t.beam + obeam) * 0.5 + 1.2;
+      if (ob !== null && ob.r === b.r && moving && Math.abs(ob.d - b.d) < room) {
+        // the same route: the order and the distance along it decide, which also holds in sharp bends
+        if (dx * dx + dz * dz > (look + olen) * (look + olen)) return;
+        const ds = R.wrap(ob.s - b.s + R.length / 2) - R.length / 2;
+        if (ds <= 0) return;
+        const gs = ds - (L + olen) * 0.5;
+        if (gs > look) return;
+        const lim = ov + (gs - 5 - b.v * 2) * 0.25;
+        if (lim < vt) b.why = 'follow:' + oid;
+        vt = Math.min(vt, Math.max(0, lim));
+        if (gs < 3) block = true;
+        return;
+      }
       const along = dx * b.hx + dz * b.hz;
       if (along < -(L + olen) * 0.5 - 3 || along > look + olen / 2) return;
       const lat = -dx * b.hz + dz * b.hx;
-      const room = (b.t.beam + obeam) * 0.5 + 1.2;
       if (Math.abs(lat) > room + 6) return;
       const dot = b.hx * ohx + b.hz * ohz;
       const gap = along - (L + olen) * 0.5;
       if (!moving || dot > 0.3) {
+        // a boat waiting at the mouth of a one-way canal I do not enter is passed like a moored one
+        const parked = ob !== null && ob.why === 'oneway' && ov < 0.15 && !(b.owAhead < 150);
         // pass it on the left where the water allows (a pontoon, a moored boat, a slower boat on wide water)
-        if (lat > -room && (!moving || (wide && ov < b.v * 0.8 + 0.2))) {
+        if (lat > -room && (!moving || parked || (wide && ov < b.v * 0.8 + 0.2))) {
           const target = b.d + lat - room - 0.3;
           if (target >= bounds[0] + m) {
             passD = Math.min(passD, target);
@@ -607,13 +637,8 @@ export class BoatSim {
           }
         }
         if (along <= 0 || Math.abs(lat) > room) return;
-        // never two boats waiting for each other: on one route the order along it decides, otherwise the
-        // one that already follows me is not followed back
-        const ob = oid ? this._byId(oid) : null;
-        if (ob && ob.r === b.r && b.r) {
-          const ds = R.wrap(ob.s - b.s + R.length / 2) - R.length / 2;
-          if (ds < 0) return;
-        } else if (ob && ob.why === 'follow:' + b.id && b.id < oid) return;
+        // never two boats waiting for each other: the one that already follows me is not followed back
+        if (ob && ob.why === 'follow:' + b.id && b.id < oid) return;
         const safe = 5 + b.v * 2;
         const lim = (moving ? ov * Math.max(0, dot) : 0) + (gap - safe) * 0.25;
         if (lim < vt) b.why = 'follow:' + oid;
@@ -649,12 +674,12 @@ export class BoatSim {
     for (const o of this.boats) {
       if (o === b || o.dead) continue;
       const mv = o.mode === MODE.RUN || o.mode === MODE.METEOR;
-      test(o.x, o.z, o.hx, o.hz, o.t.length, o.t.beam, o.v, o.hx * o.v, o.hz * o.v, mv, o.id);
+      test(o.x, o.z, o.hx, o.hz, o.t.length, o.t.beam, o.v, o.hx * o.v, o.hz * o.v, mv, o.id, o);
     }
     for (const o of this.obstacles) {
       if (b.stop && b.stop.landing === o.landing && R.wrap(b.stop.s - b.s) < 170) continue;
       if (b.lastStop && b.lastStop.landing === o.landing && R.wrap(b.s - b.lastStop.s) < 60) continue;
-      test(o.x, o.z, o.hx, o.hz, o.length, o.beam, 0, 0, 0, false, 0);
+      test(o.x, o.z, o.hx, o.hz, o.length, o.beam, 0, 0, 0, false, 0, null);
     }
     b.pass = passD;
     b.dodge = right;

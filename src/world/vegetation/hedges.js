@@ -220,6 +220,7 @@ export class Hedges {
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;
     this.mesh.visible = false;
+    this.mesh.userData.vegetation = true;
     this._alloc(512);
     this.parent.add(this.mesh);
     this._dirty = true;
@@ -238,9 +239,8 @@ export class Hedges {
     g.setAttribute('iHB', new InterleavedBufferAttribute(this.buffer, 4, 4));
     g.boundingSphere = this.sphere;
     g.instanceCount = 0;
-    const prev = this.mesh && this.mesh.geometry;
-    if (this.mesh) this.mesh.geometry = g;
-    else this._g = g;
+    const prev = this.mesh.geometry;
+    this.mesh.geometry = g;
     if (prev && prev !== this.base) prev.dispose();
     return g;
   }
@@ -258,10 +258,6 @@ export class Hedges {
    * @param {number} snow 0..1
    */
   update(tiles, cam, day, snow) {
-    if (this._g) {
-      this.mesh.geometry = this._g;
-      this._g = null;
-    }
     const far = this.hedge.value.z;
     if (this._dirty || this._last.distanceToSquared(cam) > 50 * 50) {
       this._dirty = false;

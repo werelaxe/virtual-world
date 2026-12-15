@@ -460,6 +460,11 @@ export function buildSection(m, si, lod) {
       const pb0 = [b.x - b.nx * r0.inset, r0.y, b.z + (k === 0 ? rakeAt(ys, b) : rakeTop(b)) - b.nz * r0.inset];
       const pa1 = [a.x - a.nx * r1.inset, r1.y, a.z + rakeTop(a) - a.nz * r1.inset];
       const pb1 = [b.x - b.nx * r1.inset, r1.y, b.z + rakeTop(b) - b.nz * r1.inset];
+      // where the inset is larger than a tight corner the inner edge turns over: collapse it to a point
+      if ((pb1[0] - pa1[0]) * (pb0[0] - pa0[0]) + (pb1[2] - pa1[2]) * (pb0[2] - pa0[2]) < 0) {
+        pa1[0] = pb1[0] = (pa1[0] + pb1[0]) / 2;
+        pa1[2] = pb1[2] = (pa1[2] + pb1[2]) / 2;
+      }
       const na0 = [a.nx * r0.out, r0.up, a.nz * r0.out];
       const nb0 = [b.nx * r0.out, r0.up, b.nz * r0.out];
       const na1 = [a.nx * r1.out, r1.up, a.nz * r1.out];

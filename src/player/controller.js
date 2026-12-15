@@ -29,7 +29,8 @@
  * - `player:splash` `{ x, y, z, speed }` the body fell into the water (`y` is the water surface; `speed` the
  *   vertical speed, m/s); also `{ ..., kick: true }` for a kick that found no bank to climb.
  * - `player:swim`  `{ swimming }` started or stopped swimming.
- * - `player:climb` `{ x, y, z, height }` started climbing out of the water onto the bank at (x, y, z).
+ * - `player:climb` `{ x, y, z, height }` started climbing out of the water onto the bank (over a wall, or up onto
+ *   the landing of a descent) at (x, y, z); `player:climbfail` `{ x, y, z }` jump in the water found no bank.
  * - `player:attach` / `player:detach` `{ object }` (from src/core/player.js), `player:mode` (core).
  *
  * API for other systems

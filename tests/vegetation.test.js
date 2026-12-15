@@ -1,0 +1,265 @@
+import { describe, it, expect } from 'vitest';
+import {
+  SPECIES,
+  SP,
+  CONTEXT,
+  FAMILY,
+  speciesWeights,
+  pickSpecies,
+  foliage,
+  summerColor,
+  lawnColor,
+  leafLitter,
+  bedFlowers,
+  seasonOf,
+} from '../src/world/vegetation/species.js';
+import { buildTreeGeometry, FAMILY_SHAPE, envelope } from '../src/world/vegetation/treegeom.js';
+import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN } from '../src/world/vegetation/classify.js';
+import { cityGardens } from '../src/world/vegetation/gardens.js';
+import { tuftGeometry, ringInstances } from '../src/world/vegetation/grass.js';
+import { hedgeBox, basketModel } from '../src/world/vegetation/hedges.js';
+import { Rng } from '../src/core/rng.js';
+
+const cm = (pts) => pts.map((v) => Math.round(v * 100));
+const rect = (x0, y0, x1, y1) => [cm([x0, y0, x1, y0, x1, y1, x0, y1])];
+
+describe('species', () => {
+  it('street rows are mostly limes, Soviet districts mix poplar and birch', () => {
+    const count = (ctx) => {
+      const w = speciesWeights(ctx, false);
+      const r = new Rng(7);
+      const n = new Array(SPECIES.length).fill(0);
+      for (let i = 0; i < 4000; i++) n[pickSpecies(w, r.next())]++;
+      return n.map((v) => v / 4000);
+    };
+    const street = count(CONTEXT.STREET);
+    expect(street[SP.lime]).toBeGreaterThan(0.6);
+    const soviet = count(CONTEXT.SOVIET);
+    expect(soviet[SP.poplar] + soviet[SP.birch]).toBeGreaterThan(0.3);
+    expect(soviet[SP.lime]).toBeLessThan(0.3);
+    // needle-leaved trees never become broad-leaved species
+    const needle = speciesWeights(CONTEXT.GARDEN, true);
+    for (let i = 0; i < SPECIES.length; i++) if (needle[i] > 0) expect(SPECIES[i].family).toBe(FAMILY.CONIFER);
+  });
+
+  it('a named garden overrides the mix of broad-leaved trees', () => {
+    const w = speciesWeights(CONTEXT.GARDEN, false, { oak: 1 });
+    expect(pickSpecies(w, 0.5)).toBe(SP.oak);
+    expect(pickSpecies(new Float64Array(SPECIES.length), 0.3)).toBe(SP.lime); // nothing: lime
+  });
+
+  it('follows the calendar of street.md §11.6: bare in winter, leaves in May, colour in October', () => {
+    const lime = SP.lime;
+    expect(foliage(lime, 20).fallen).toBe(1);
+    expect(foliage(lime, 172)).toMatchObject({ fallen: 0, grow: 1, turned: 0 });
+    const may = foliage(lime, 140);
+    expect(may.fallen).toBeLessThan(0.2);
+    expect(may.grow).toBeLessThan(0.8); // young leaves are small
+    const oct = foliage(lime, 275);
+    expect(oct.turned).toBeGreaterThan(0.6);
+    expect(oct.fallen).toBeGreaterThan(0).toBeLessThan(0.5);
+    expect(foliage(lime, 310).fallen).toBe(1);
+    // maples turn earlier than oaks keep theirs
+    expect(foliage(SP.maple, 270).turned).toBeGreaterThan(foliage(SP.oak, 270).turned);
+    // evergreens never lose their needles; larch does
+    for (const d of [1, 100, 200, 300, 365]) expect(foliage(SP.spruce, d).fallen).toBe(0);
+    expect(foliage(SP.larch, 20).fallen).toBe(1);
+    // lilac flowers in late May and June
+    expect(foliage(SP.lilac, 152).flower).toBeGreaterThan(0.5);
+    expect(foliage(SP.lilac, 200).flower).toBe(0);
+  });
+
+  it('greens go from fresh yellow-green in May to deep green in July', () => {
+    const may = summerColor(SP.lime, 140);
+    const july = summerColor(SP.lime, 190);
+    const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    expect(lum(may)).toBeGreaterThan(lum(july));
+    expect(may[0] / may[1]).toBeGreaterThan(july[0] / july[1]); // yellower
+    for (const c of [may, july]) for (const v of c) expect(v).toBeGreaterThanOrEqual(0) && expect(v).toBeLessThanOrEqual(255);
+  });
+
+  it('lawns, leaves and beds through the year', () => {
+    expect(lawnColor(172)).toEqual([0x4c, 0x7a, 0x34]);
+    expect(lawnColor(20)).toEqual([0x6b, 0x6a, 0x45]);
+    expect(leafLitter(172)).toBe(0);
+    expect(leafLitter(290)).toBeGreaterThan(0.9);
+    expect(leafLitter(20)).toBe(0);
+    expect(bedFlowers(200).annuals).toBe(1);
+    expect(bedFlowers(20).annuals).toBe(0);
+    expect(bedFlowers(130).tulips).toBe(1);
+    expect(seasonOf(20)).toBe('winter');
+    expect(seasonOf(135)).toBe('spring');
+    expect(seasonOf(172)).toBe('summer');
+    expect(seasonOf(280)).toBe('autumn');
+  });
+});
+
+describe('tree models', () => {
+  for (let f = 0; f < 5; f++) {
+    for (const lod of [0, 1]) {
+      it(`family ${f} LOD ${lod}: sane mesh`, () => {
+        const g = buildTreeGeometry(f, lod, 3);
+        const a = g.attributes;
+        const n = a.position.length / 3;
+        expect(n).toBe(g.vertices);
+        for (const [k, size] of [['normal', 3], ['uv', 2], ['aBranch', 4], ['aInfo', 4], ['aRadial', 3]]) expect(a[k].length).toBe(n * size);
+        for (const k in a) for (const v of a[k]) expect(Number.isFinite(v)).toBe(true);
+        for (const i of g.index) expect(i).toBeLessThan(n);
+        // budgets: the full model is a real tree, the cheap one is cheap
+        if (lod === 0) expect(g.triangles).toBeGreaterThan(500) && expect(g.triangles).toBeLessThan(2200);
+        else expect(g.triangles).toBeLessThan(260);
+        // the model stands on the origin, one unit high, inside its crown envelope (with the leaf cards' margin)
+        const R = FAMILY_SHAPE[f].radius;
+        expect(g.bounds[1]).toBeGreaterThan(-0.08);
+        expect(g.bounds[4]).toBeLessThan(1.15);
+        for (const k of [0, 2]) expect(Math.abs(g.bounds[k])).toBeLessThan(R * 1.6);
+        for (const k of [3, 5]) expect(Math.abs(g.bounds[k])).toBeLessThan(R * 1.6);
+        // normals are unit vectors
+        for (let i = 0; i < a.normal.length; i += 3) expect(Math.hypot(a.normal[i], a.normal[i + 1], a.normal[i + 2])).toBeCloseTo(1, 3);
+        // there are leaf cards and there is bark
+        let cards = 0;
+        for (let i = 0; i < a.aInfo.length; i += 4) if (a.aInfo[i] > 0.5) cards++;
+        expect(cards).toBeGreaterThan(0);
+        expect(cards).toBeLessThan(n);
+      });
+    }
+  }
+
+  it('is deterministic and varies with the seed', () => {
+    const a = buildTreeGeometry(0, 0, 3);
+    const b = buildTreeGeometry(0, 0, 3);
+    const c = buildTreeGeometry(0, 0, 4);
+    expect(Array.from(a.attributes.position)).toEqual(Array.from(b.attributes.position));
+    expect(a.attributes.position.length === c.attributes.position.length && a.attributes.position.every((v, i) => v === c.attributes.position[i])).toBe(false);
+  });
+
+  it('crown envelopes are zero outside the crown and widest inside it', () => {
+    for (let f = 0; f < 5; f++) {
+      const s = FAMILY_SHAPE[f];
+      expect(envelope(f, s.base - 0.01)).toBe(0);
+      expect(envelope(f, 1.01)).toBe(0);
+      let max = 0;
+      for (let y = 0; y <= 1; y += 0.01) max = Math.max(max, envelope(f, y));
+      expect(max).toBeCloseTo(s.radius, 1);
+    }
+  });
+});
+
+describe('classifyTile', () => {
+  const rules = cityGardens('spb');
+  const base = { i: 0, j: 0, tileSize: 250, curbHeight: 0.15, rules: { gardens: [], boulevards: [], clippedRows: [] }, parade: [] };
+
+  it('turns every tree prop into a tree, garden trees get garden species', () => {
+    const props = [];
+    for (let k = 0; k < 40; k++) props.push({ k: 'tree', x: (20 + (k % 8) * 10) * 100, y: (20 + Math.floor(k / 8) * 10) * 100, h: 15, cr: 4 });
+    const tile = { areas: [{ k: 'park', p: rect(0, 0, 120, 120) }], props };
+    const r = classifyTile(tile, base);
+    expect(r.trees.length).toBe(40 * INSTANCE_STRIDE);
+    expect(r.stats.contexts[CONTEXT.GARDEN]).toBe(40);
+    for (let o = 0; o < r.trees.length; o += INSTANCE_STRIDE) {
+      expect(r.trees[o + INST.H]).toBe(15);
+      expect(r.trees[o + INST.Y]).toBeCloseTo(0.15);
+      expect(r.trees[o + INST.CR]).toBeGreaterThan(0.5);
+      expect(r.trees[o + INST.TRUNK]).toBeGreaterThan(0.05);
+      const sp = r.trees[o + INST.SPECIES];
+      expect(SPECIES[sp].family).not.toBe(FAMILY.SHRUB);
+    }
+    // world coordinates: x east, z = -north
+    expect(r.trees[INST.X]).toBeCloseTo(20);
+    expect(r.trees[INST.Z]).toBeCloseTo(-20);
+    // the park is a lawn for the grass field
+    expect(r.lawns.some((l) => l.k === LAWN.ROUGH)).toBe(true);
+  });
+
+  it('is deterministic', () => {
+    const tile = { props: [{ k: 'tree', x: 5000, y: 5000, h: 12 }, { k: 'tree', x: 9000, y: 5000, h: 12 }] };
+    const a = classifyTile(tile, base);
+    const b = classifyTile(tile, base);
+    expect(Array.from(a.trees)).toEqual(Array.from(b.trees));
+  });
+
+  it('plants tier E verges in Soviet districts and nothing on historic streets', () => {
+    const blocks = [];
+    for (let k = 0; k < 6; k++) {
+      const x = 20 + k * 35;
+      blocks.push({ p: rect(x, 140, x + 25, 152), ar: 'khrushchev', h: 15 }, { p: rect(x, 98, x + 25, 110), ar: 'khrushchev', h: 15 });
+    }
+    const way = { k: 'residential', w: 10, pl: cm([0, 125, 249, 125]) };
+    const soviet = classifyTile({ buildings: blocks, ways: [way] }, base);
+    expect(soviet.stats.verge).toBeGreaterThan(20);
+    for (let o = 0; o < soviet.trees.length; o += INSTANCE_STRIDE) {
+      expect(soviet.trees[o + INST.FLAGS] & TREE_FLAG.SYNTH).toBeTruthy();
+      // on the verge: clear of the carriageway and of the buildings
+      const n = -soviet.trees[o + INST.Z];
+      expect(Math.abs(n - 125)).toBeGreaterThan(5);
+      expect(Math.abs(n - 125)).toBeLessThan(13);
+    }
+    const historic = blocks.map((b) => ({ ...b, ar: 'eclectic' }));
+    expect(classifyTile({ buildings: historic, ways: [way] }, base).stats.verge).toBe(0);
+    expect(classifyTile({ buildings: blocks, ways: [way] }, { ...base, synth: 0 }).stats.verge).toBe(0);
+  });
+
+  it('hedges become pieces of at most 12 m, garden hedges take the garden style', () => {
+    const tile = { barriers: [{ k: 'hedge', pl: cm([10, 10, 40, 10]), h: 1.5 }] };
+    const r = classifyTile(tile, base);
+    expect(r.hedges.length / HEDGE_STRIDE).toBe(3);
+    expect(r.hedges[4]).toBe(1.5);
+    // a hedge in the Summer Garden (planar ~1100, 650) is a tall trellis wall
+    const sg = classifyTile({ barriers: [{ k: 'hedge', pl: cm([50, 150, 60, 150]) }] }, { ...base, i: 4, j: 2, rules });
+    expect(sg.hedges[6]).toBe(1); // HEDGE_STYLE.TRELLIS
+    expect(sg.hedges[4]).toBeGreaterThan(2.5);
+  });
+
+  it('hangs baskets on the lamps of the parade streets only', () => {
+    const lamps = [
+      { k: 'lamp', t: 'street', x: 5000, y: 10300, d: 90 },
+      { k: 'lamp', t: 'street', x: 5000, y: 20000, d: 90 },
+      { k: 'lamp', t: 'park', x: 6000, y: 10300 },
+      { k: 'lamp', m: 'wall', x: 7000, y: 10300 },
+    ];
+    const parade = [[4, 0, 100, 250, 100]];
+    const r = classifyTile({ props: lamps }, { ...base, parade });
+    expect(r.baskets.length / 6).toBe(1);
+    expect(r.baskets[0]).toBeCloseTo(50);
+    expect([1, 2]).toContain(r.baskets[3]);
+  });
+
+  it('buildings standing on a lawn are holes in it', () => {
+    const tile = { areas: [{ k: 'grass', p: rect(0, 0, 100, 100) }], buildings: [{ p: rect(40, 40, 60, 60), h: 8 }, { p: rect(150, 150, 170, 170), h: 8 }] };
+    const r = classifyTile(tile, base);
+    expect(r.lawns[0].k).toBe(LAWN.MOWN);
+    expect(r.holes.length).toBe(1);
+  });
+});
+
+describe('grass, hedges and baskets geometry', () => {
+  it('a tuft has blades of three triangles, canonical height at most 1', () => {
+    const t = tuftGeometry(7, 0.1, 1);
+    expect(t.triangles).toBe(21);
+    for (let i = 1; i < t.position.length; i += 3) expect(t.position[i]).toBeLessThanOrEqual(1);
+    for (const v of t.position) expect(Number.isFinite(v)).toBe(true);
+    for (const i of t.index) expect(i).toBeLessThan(t.position.length / 3);
+  });
+
+  it('ring instances cover the wrap square on a jittered grid', () => {
+    const r = ringInstances(10, 0.5, 3);
+    expect(r.length / 4).toBe(400);
+    for (let i = 0; i < r.length; i += 4) {
+      expect(r[i]).toBeGreaterThanOrEqual(0);
+      expect(r[i]).toBeLessThan(10);
+      expect(r[i + 1]).toBeGreaterThanOrEqual(0);
+      expect(r[i + 1]).toBeLessThan(10);
+      expect(r[i + 2]).toBeGreaterThanOrEqual(0);
+      expect(r[i + 2]).toBeLessThan(1);
+    }
+  });
+
+  it('hedge box and basket model are closed, indexed meshes', () => {
+    const b = hedgeBox(10, 4, 2);
+    expect(b.triangles).toBe((10 * 4 * 2 + 10 * 2 + 2 * 4 * 2) * 2);
+    for (const i of b.index) expect(i).toBeLessThan(b.position.length / 3);
+    const m = basketModel();
+    expect(m.triangles).toBeGreaterThan(100);
+    expect(m.info.length / 4).toBe(m.position.length / 3);
+  });
+});
