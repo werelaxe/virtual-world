@@ -399,7 +399,7 @@ export const PLACE_GROUPS = Object.freeze([
   ['bridge', 'Мосты и набережные'],
   ['monument', 'Памятники'],
   ['museum', 'Музеи, театры, общественные здания'],
-  ['garden', 'Сады и площади'],
+  ['garden', 'Сады, площади, улицы'],
   ['other', 'Другие места'],
 ]);
 
@@ -438,11 +438,12 @@ export function placeFacts(p) {
   }
   const who = String(p.architect || '').trim();
   if (who && who !== '—') {
-    const several = /[,;]| и /.test(who);
+    // Several people: a list, «A и B» (a name after «и»), or «и другие». «постаменты и установка — Бенуа» is one.
+    const several = /[,;]| и [А-ЯЁA-Z]| и другие/.test(who);
     const roles = /—|инженер|скульптор|архитектор|общество|\(/i.test(who);
     let label;
     if (/верфь|завод/i.test(who)) label = 'Строитель';
-    else if (roles) label = 'Авторы';
+    else if (roles) label = several ? 'Авторы' : 'Автор';
     else if (p.group === 'monument' || p.group === 'bridge') label = several ? 'Авторы' : 'Автор';
     else label = several ? 'Архитекторы' : 'Архитектор';
     rows.push([label, who]);

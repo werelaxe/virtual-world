@@ -8,7 +8,8 @@
  * - **directed edge** `de = e * 2 + dir`: dir 0 travels a -> b, dir 1 travels b -> a. `de ^ 1` is the opposite
  *   direction, `de >> 1` the edge. Every per-direction array (`deLanes`, `deTrim`, ...) is indexed by `de`.
  * - **s**: metres along the centre line *in the direction of travel*, 0 at the start node of `de`. All lanes of
- *   an edge share this parameter (a lane on the inside of a bend is simply a little shorter per unit of `s`).
+ *   an edge share this parameter (a lane on the inside of a bend is simply a little shorter per unit of `s`:
+ *   `stretch(de, s, offset)` gives the factor; the cursors of cursor.js use it to keep the true speed).
  * - **offset**: metres to the RIGHT of the direction of travel, measured from the centre line of the edge.
  * - **lane** `i` of `de`: `0` is the lane next to the centre line (leftmost), `lanes(de) - 1` the kerb lane.
  *   Right-hand traffic: `laneOffset(de, i) = deLane0[de] + i * deLaneW[de]`.
@@ -130,6 +131,8 @@ export class NavGraph {
     /** Nodes with the BORDER flag: where ways leave the mapped area. */
     this.borderNodes = new Int32Array(nb);
     for (let i = 0, k = 0; i < this.nodeCount; i++) if (this.nodeFlags[i] & NODE.BORDER) this.borderNodes[k++] = i;
+    /** Set by `stretch`: the `s` up to which the factor it returned holds. */
+    this.stretchEnd = Infinity;
   }
 
   /**
@@ -391,6 +394,45 @@ export class NavGraph {
     }
     out.y = y;
     return out;
+  }
+
+  /**
+   * Metres travelled along the line `offset` metres right of the centre line per metre of `s`, at `s`: above 1
+   * on the outside of a bend, below 1 on the inside, 1 on a straight. The factor holds up to `stretchEnd` (the
+   * next vertex in the direction of travel, set by this call). Cursors divide by it so that a mover on an outer
+   * lane or a wide pavement keeps its true speed.
+   * @param {number} de @param {number} s @param {number} offset @returns {number} 0.25 .. 4
+   */
+  stretch(de, s, offset) {
+    this.stretchEnd = Infinity;
+    if (offset === 0) return 1;
+    const e = de >> 1;
+    const back = de & 1;
+    const len = this.edgeLen[e];
+    const v0 = this.edgeV0[e];
+    const v1 = this.edgeV0[e + 1] - 1;
+    if (v1 - v0 < 2) return 1;
+    if (s < 0) s = 0;
+    else if (s > len) s = len;
+    const sa = back ? len - s : s;
+    const off = back ? -offset : offset;
+    const vs = this.vs;
+    // the segment ahead: forwards vs[lo] <= sa < vs[lo + 1], backwards vs[lo] < sa <= vs[lo + 1] (with a
+    // micrometre of tolerance, so that a cursor that stopped exactly on a vertex sees the segment beyond it)
+    let lo = v0;
+    let hi = v1 - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (back ? vs[mid] < sa - 1e-6 : vs[mid] <= sa + 1e-6) lo = mid;
+      else hi = mid - 1;
+    }
+    this.stretchEnd = back ? len - vs[lo] : vs[lo + 1];
+    const segLen = vs[lo + 1] - vs[lo];
+    if (!(segLen > 1e-3)) return 1;
+    const dx = this.vx[lo + 1] + this.vmx[lo + 1] * off - this.vx[lo] - this.vmx[lo] * off;
+    const dz = this.vz[lo + 1] + this.vmz[lo + 1] * off - this.vz[lo] - this.vmz[lo] * off;
+    const k = Math.hypot(dx, dz) / segLen;
+    return k < 0.25 ? 0.25 : k > 4 ? 4 : k;
   }
 
   /** `sample` on the centre line of a lane. @returns {NavSample} */

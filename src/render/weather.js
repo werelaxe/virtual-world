@@ -115,6 +115,8 @@ const _gust = { factor: 1, swing: 0 };
 const _dir = { x: 0, z: 0 };
 const _light = new Color();
 const _fwd = new Vector3();
+/** What the surfaces get every frame (one object, filled in place). */
+const _surf = { rain: 0, puddles: true, snowCover: 0, snowGround: 0, lamps: 0, windows: 0, reflections: true, roadSnow: 0, paveSnow: 0, thaw: 0 };
 const _frame = {
   dt: 0,
   rain: 0,
@@ -141,6 +143,8 @@ const state = {
   off: [],
   /** tile key -> Float32Array of lamps (x, y, z triples) */
   lampTiles: new Map(),
+  /** The values of `lampTiles` as a plain list, rebuilt when a tile comes or goes. */
+  lampList: [],
   lampTimer: 0,
   lampDist: new Float32Array(MAX_LAMPS + 1),
   lampIdx: new Float32Array((MAX_LAMPS + 1) * 3),
@@ -202,7 +206,9 @@ function selectLamps(ctx) {
   const dist = state.lampDist;
   const pos = state.lampIdx;
   dist.fill(Infinity);
-  for (const arr of state.lampTiles.values()) {
+  const list = state.lampList;
+  for (let t = 0; t < list.length; t++) {
+    const arr = list[t];
     for (let i = 0; i < arr.length; i += 3) {
       const dx = arr[i] - px;
       const dz = arr[i + 2] - pz;
@@ -405,24 +411,30 @@ export default {
       else state.cover.invalidate();
     };
     // Lamps come from the props of the near tiles.
+    const relist = () => {
+      state.lampList.length = 0;
+      for (const arr of state.lampTiles.values()) state.lampList.push(arr);
+    };
     const onLoaded = (e) => {
       touch(e.tile);
       if (e.lod !== 'near') {
         state.lampTiles.delete(e.key);
-        return;
+      } else {
+        try {
+          const arr = lampsOfTile(ctx, e.tile, e.data);
+          if (arr) state.lampTiles.set(e.key, arr);
+          else state.lampTiles.delete(e.key);
+        } catch (err) {
+          state.lampTiles.delete(e.key);
+        }
       }
-      try {
-        const arr = lampsOfTile(ctx, e.tile, e.data);
-        if (arr) state.lampTiles.set(e.key, arr);
-        else state.lampTiles.delete(e.key);
-      } catch (err) {
-        state.lampTiles.delete(e.key);
-      }
+      relist();
       state.lampTimer = 0;
     };
     const onUnloaded = (e) => {
       touch(e.tile);
       if (!e.nextLod) state.lampTiles.delete(e.key);
+      relist();
     };
     const onTeleport = () => {
       state.cover.invalidate();
@@ -612,15 +624,18 @@ export default {
       state.trackTimer = 1;
       state.surfaces.track();
     }
-    state.surfaces.update({
-      rain,
-      puddles: !!settings.get('weather.puddles'),
-      snowCover: cover,
-      snowGround,
-      lamps: lampsOn,
-      windows: env.windowLight,
-      reflections: !!settings.get('weather.reflections'),
-    });
+    const sv = _surf;
+    sv.rain = rain;
+    sv.puddles = !!settings.get('weather.puddles');
+    sv.snowCover = cover;
+    sv.snowGround = snowGround;
+    sv.lamps = lampsOn;
+    sv.windows = env.windowLight;
+    sv.reflections = !!settings.get('weather.reflections');
+    sv.roadSnow = drive ? m.roadSnow : 0;
+    sv.paveSnow = drive ? m.paveSnow : 0;
+    sv.thaw = drive ? m.thaw : 0;
+    state.surfaces.update(sv);
 
     /* ---- what others read ---- */
     if (m.state !== state.lastState || m.look !== state.lastLook) {
@@ -688,6 +703,7 @@ export default {
     state.sound = state.particles = state.surfaces = state.cover = null;
     state.model = state.calendar = state.api = null;
     state.lampTiles.clear();
+    state.lampList.length = 0;
   },
 };
 

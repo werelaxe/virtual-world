@@ -193,6 +193,12 @@ describe('ui/text: places', () => {
     expect(placeFacts({ year: '1801', architect: 'Михаил Козловский', style: 'классицизм', group: 'monument' }).map((r) => r[0])).toEqual(['Год', 'Автор', 'Стиль']);
     expect(placeFacts({ year: 'заложен в 1704', architect: 'Иван Матвеев, Ян Роозен', style: 'регулярный сад', group: 'garden' }).map((r) => r[0])).toEqual(['История', 'Архитекторы', 'Тип']);
     expect(placeFacts({ year: '1956–1962', architect: '—', style: 'стальная решётчатая башня' }).map((r) => r[0])).toEqual(['Годы', 'Тип']);
+    const who = (architect, group) => placeFacts({ architect, group })[0][0];
+    expect(who('скульптор Павел Соколов', 'bridge')).toBe('Автор');
+    expect(who('постаменты и установка — Леонтий Бенуа', 'monument')).toBe('Автор');
+    expect(who('инженеры Иван Бутац и Александр Редер; скульптор Пётр Клодт', 'bridge')).toBe('Авторы');
+    expect(who('Доменико Трезини и другие', 'church')).toBe('Архитекторы');
+    expect(who('Карл Росси', 'museum')).toBe('Архитектор');
     expect(placeFacts({})).toEqual([]);
   });
 });

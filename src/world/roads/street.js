@@ -19,8 +19,8 @@ import { hexToRgb, srgbToLinearByte, KERB_COLOR } from '../palette.js';
 import { buildPolyGrid, classify } from '../geom/grid.js';
 import { kerbLines } from '../geom/terrain.js';
 import { deckProfile } from '../bridges.js';
-import { isDrivable, wayTier } from './surfaces.js';
-import { tileCrossings, crossingRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE } from './ramps.js';
+import { isDrivable, wayTier, angleByte } from './surfaces.js';
+import { tileCrossings, crossingRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
 
 /**
  * Decal types of `aGround.x`, with the meaning of `uv` and of the variant `aGround.y`.
@@ -74,6 +74,8 @@ const GRANITE = lin(KERB_COLOR);
 const IRON = lin('#2e2a27');
 const STEEL = lin('#b8b8b4');
 const NEUTRAL = [255, 255, 255];
+const SIGN_RED = lin('#c8201e');
+const SIGN_BLACK = lin('#1d1d1d');
 const BED = lin('#6c6a66');
 
 function lin(hex) {
@@ -396,6 +398,34 @@ export function buildStreet(tile, opts) {
     for (let k = 1; k + 1 < pts.length / 2; k++) out.tri(1, i0, i0 + k, i0 + k + 1);
   };
 
+  /**
+   * The tops of the kerb stones along a kerb line (land on its left): a strip 0.15 wide, one quad per segment
+   * so that each carries the direction of its edge (`aGround.y`, as `angleByte`); the ground shader lays the
+   * joints of the kerb face by the same direction, so the joints of top and face meet.
+   */
+  const kerbTop = (pts, s0, closed, seed) => {
+    const n = pts.length >> 1;
+    if (n < 2) return;
+    const a = offsetPolyline(pts, 0.15, closed);
+    let s = s0;
+    const m = closed ? n : n - 1;
+    for (let k = 0; k < m; k++) {
+      const q = (k + 1) % n;
+      const dx = pts[2 * q] - pts[2 * k];
+      const dy = pts[2 * q + 1] - pts[2 * k + 1];
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-4) continue;
+      const ang = angleByte(((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI);
+      const h = (x, y) => (typeof landAt === 'function' ? landAt(x, y) : landAt);
+      const i0 = out.v(a[2 * k], a[2 * k + 1], h(a[2 * k], a[2 * k + 1]), s, 1, GRANITE, DECAL.KERB, ang, 0, seed);
+      out.v(pts[2 * k], pts[2 * k + 1], h(pts[2 * k], pts[2 * k + 1]), s, 0, GRANITE, DECAL.KERB, ang, 0, seed);
+      out.v(pts[2 * q], pts[2 * q + 1], h(pts[2 * q], pts[2 * q + 1]), s + l, 0, GRANITE, DECAL.KERB, ang, 0, seed);
+      out.v(a[2 * q], a[2 * q + 1], h(a[2 * q], a[2 * q + 1]), s + l, 1, GRANITE, DECAL.KERB, ang, 0, seed);
+      out.quad(0, i0, i0 + 1, i0 + 2, i0 + 3);
+      s += l;
+    }
+  };
+
   /* ---- kerbs and gutters */
   const kerbs = kerbLines(tile, { tileSize: T, special, i: opts.i, j: opts.j });
   // the crossings and the dropped kerbs at their ends (the ground mesh is ramped by the same rule)
@@ -413,7 +443,7 @@ export function buildStreet(tile, opts) {
     stats.kerb += L;
     const seed = Math.floor(hashFloat(tileKey, 'kerb', q) * 255);
     const s0 = hashFloat(tileKey, 'kerbs', q) * 50;
-    ribbon(0, densifyNearRamps(line.pts, boxes), s0, 0.15, 0, 1, 0, landAt, GRANITE, DECAL.KERB, 0, 0, seed, line.closed);
+    kerbTop(densifyNearRamps(line.pts, boxes), s0, line.closed, seed);
     ribbon(0, line.pts, s0, 0, -0.42, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed, line.closed);
     // storm gratings: every 40-60 m of kerb (street.md 9.7)
     const rnd = rng(tileKey, 'grating', q);
@@ -428,6 +458,18 @@ export function buildStreet(tile, opts) {
       stats.gratings++;
     }
     kerbRun = (kerbRun + L) % 50;
+  }
+  // and one at the low point before every crossing (street.md 9.7): beside the dropped kerb, on the roadway
+  for (let r = 0; r < ramps.length; r += RAMP_STRIDE) {
+    const ux = ramps[r + 2];
+    const uy = ramps[r + 3];
+    const side = hashFloat(tileKey, 'inlet', r) < 0.5 ? -1 : 1;
+    const along = side * (ramps[r + 4] + RAMP_FLARE + 0.8);
+    const gx = ramps[r] + ux * along + uy * 0.25;
+    const gy = ramps[r + 1] + uy * along - ux * 0.25;
+    if (kindAt(gx, gy) !== 1) continue;
+    rect(2, gx, gy, ux, uy, 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, Math.floor(hashFloat(tileKey, 'inlet', r + 1) * 255), -1, 1, -1, 1);
+    stats.gratings++;
   }
 
   /* ---- the streets */
@@ -557,14 +599,16 @@ export function buildStreet(tile, opts) {
       const wear = Math.floor(90 + hashFloat(st.w.id, 'rut') * 140);
       for (let k = 0; k < n; k++) {
         const lc = (k + 0.5 - n / 2) * tw;
-        for (const side of [-0.82, 0.82]) {
+        for (const side of [-0.82, 0, 0.82]) {
           const off = lc + side;
           if (Math.abs(off) > width / 2 - 0.5) continue;
           for (const sp of spans) {
             const pts = slicePolyline(st.pl, st.cum, sp[0], sp[1], st.br ? 2 : 0);
             if (pts.length < 4) continue;
-            ribbon(0, pts, (st.w.s0 || 0) + sp[0], off + 0.3, off - 0.3, 1, -1, h, NEUTRAL, DECAL.RUT, 0, wear, (st.w.id + k * 7) & 255);
-            stats.ruts = (stats.ruts || 0) + sp[1] - sp[0];
+            // the oil band in the middle of the lane is wider and lies under the tracks
+            const hw = side === 0 ? 0.42 : 0.3;
+            ribbon(0, pts, (st.w.s0 || 0) + sp[0], off + hw, off - hw, 1, -1, h, NEUTRAL, DECAL.RUT, side === 0 ? 1 : 0, wear, (st.w.id + k * 7) & 255);
+            if (side !== 0) stats.ruts = (stats.ruts || 0) + sp[1] - sp[0];
           }
         }
       }
@@ -665,6 +709,45 @@ export function buildStreet(tile, opts) {
         for (let k = 0; k < own; k++) {
           const off = dir > 0 ? -st.width / 2 + (k + 0.5) * lw : st.width / 2 - (k + 0.5) * lw;
           arrow(a[0] - a[3] * off, a[1] + a[2] * off, a[2] * dir, a[3] * dir, 0, wear, p.x & 255, k === 0);
+        }
+      }
+    }
+  }
+
+  // A warning sign painted on the road before an unsignalled crossing of a tier B street (1.24.1, p 0.2): the
+  // red-bordered triangle with a walker on a zebra, stretched to 2 x 4 so that it reads from the driver's seat.
+  function crossingSign(x, y, tx, ty, wear, seed) {
+    const sh = (pts, c) => shape(x, y, tx, ty, pts, 0, c, wear, seed);
+    sh([0, -1, 4, 0, 0, 1], SIGN_RED);
+    sh([0.2, -0.744, 3.175, 0, 0.2, 0.744], WHITE);
+    for (const sy of [-0.42, -0.14, 0.14, 0.42]) sh([0.5, sy - 0.08, 0.72, sy - 0.08, 0.72, sy + 0.08, 0.5, sy + 0.08], SIGN_BLACK);
+    sh([1.5, -0.07, 2.2, -0.02, 2.2, 0.1, 1.5, 0.07], SIGN_BLACK); // body, leaning into the stride
+    sh([1.55, -0.05, 0.95, -0.27, 0.92, -0.17, 1.5, 0.05], SIGN_BLACK); // legs
+    sh([1.55, 0.05, 0.95, 0.22, 0.98, 0.3, 1.6, -0.02], SIGN_BLACK);
+    sh([2.15, -0.03, 1.75, -0.24, 1.72, -0.17, 2.1, 0.05], SIGN_BLACK); // arms
+    sh([2.15, 0.07, 1.8, 0.2, 1.84, 0.27, 2.2, 0.0], SIGN_BLACK);
+    const head = [];
+    for (let k = 0; k < 8; k++) head.push(2.45 + 0.17 * Math.cos((k * Math.PI) / 4), 0.06 + 0.09 * Math.sin((k * Math.PI) / 4));
+    sh(head, SIGN_BLACK);
+    stats.signs = (stats.signs || 0) + 1;
+  }
+  for (const st of streets) {
+    if (st.tier !== 'B' || st.br || !st.free || !st.crossings.length) continue;
+    const lw = st.width / st.lanes;
+    const back = st.oneway || st.lanes < 2 ? 0 : Math.floor(st.lanes / 2);
+    for (const c of st.crossings) {
+      if (c.sg || hashFloat(st.w.id, 'sign', Math.round(c.s)) >= 0.2) continue;
+      for (const dir of st.oneway ? [st.oneway] : [1, -1]) {
+        const sa = c.s - dir * (c.zl / 2 + 14);
+        const sb = sa + dir * 4;
+        if (!st.free.some((f) => Math.min(sa, sb) > f[0] + 1 && Math.max(sa, sb) < f[1] - 1)) continue;
+        const a = pointAt(st.pl, st.cum, sa);
+        const own = st.oneway || st.lanes < 2 ? st.lanes : dir > 0 ? st.lanes - back : back;
+        const wear = Math.floor(40 + hashFloat(st.w.id, 'signw', Math.round(c.s)) * 150);
+        for (let k = 0; k < own; k++) {
+          const off = dir > 0 ? -st.width / 2 + (k + 0.5) * lw : st.width / 2 - (k + 0.5) * lw;
+          if (lw < 2.6) continue;
+          crossingSign(a[0] - a[3] * off, a[1] + a[2] * off, a[2] * dir, a[3] * dir, wear, st.w.id & 255);
         }
       }
     }
@@ -918,7 +1001,7 @@ export function buildStreet(tile, opts) {
   };
   for (const st of streets) {
     if (st.br || st.w.tn || st.plaza) continue;
-    const rate = (st.tier === 'A' || st.tier === 'B' ? 12 : st.tier === 'C' ? 10 : 6) / 100; // both sides, per metre
+    const rate = (st.tier === 'A' || st.tier === 'B' ? 12 : st.tier === 'C' ? 10 : 8) / 100; // both sides, per metre (street.md 2.2)
     const rnd = rng(st.w.id, 'covers', st.w.s0 || 0);
     const n = Math.floor(st.L * rate * density + rnd.next());
     for (let k = 0; k < n; k++) {

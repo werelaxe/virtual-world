@@ -551,7 +551,8 @@ function planVolumeShape(vol, ctx) {
   const drum = CURVED_ROOFS.has(shape) && (area < 260 || base > 3);
   const lvData = Math.max(1, Math.round(v.lv) || 1);
   const blank =
-    !!v.nw || WINDOWLESS_KINDS.has(kind) || NOT_HOUSES.has(v.id) || NOT_HOUSES.has(bid) || H < 2.2 || drum ||
+    // (a low sacral volume is a colonnade, a porch or a parapet: no row of windows)
+    !!v.nw || WINDOWLESS_KINDS.has(kind) || NOT_HOUSES.has(v.id) || NOT_HOUSES.has(bid) || H < 2.2 || drum || (sacral && H < 6.5) ||
     (st.windowless && (lvData <= 1 || area < 60)) || !!vol.passageOnly;
   let xmin = Infinity;
   let ymin = Infinity;

@@ -22,6 +22,7 @@
 import {
   BufferAttribute,
   Color,
+  DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
@@ -407,6 +408,8 @@ export class WeatherParticles {
         depthWrite: false,
         depthTest: true,
         blending: NormalBlending,
+        // the quads are spanned by vectors built in the shader: their winding depends on the view
+        side: DoubleSide,
         fog: false,
       });
       const mesh = new Mesh(makeGeometry(count, yFrom0, name), material);

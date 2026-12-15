@@ -38,6 +38,11 @@ def build(city: City, cache: Cache) -> dict:
     stats = dict(info.get("counts", {}))
     stats["chunkBytes"] = info.get("bytes", 0)
     stats["tiles"] = (i1 - i0 + 1) * (j1 - j0 + 1)
+    if cache.has("buildings_info"):
+        # how far (metres) a stored footprint reaches beyond its tile: the margin a tile-local query must allow
+        b_info = cache.load_json("buildings_info")
+        stats["maxOverhang"] = b_info.get("maxOverhang", 0.0)
+        stats["maxOverhangId"] = b_info.get("maxOverhangId")
     m = {
         "format": FORMAT,
         "id": city.id,

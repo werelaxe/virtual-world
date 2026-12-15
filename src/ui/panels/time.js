@@ -242,7 +242,7 @@ export function createTimePanel(app) {
         return;
       }
       for (const def of list) {
-        const row = settingRow(ctx, def, { chips: CHIP_KEYS.has(def.key) });
+        const row = settingRow(ctx, def, { chips: CHIP_KEYS.has(def.key), heading: title });
         rows.push(row);
         extra.appendChild(row.el);
       }

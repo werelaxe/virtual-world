@@ -461,12 +461,20 @@ describe('wheel tracks and junction markings', () => {
 
   it('wears two wheel tracks into every lane of the main street', () => {
     const offs = new Set();
+    const oil = new Set();
     for (let v = 0; v < mesh.count; v++) {
       if (A.aGround[v * 4] !== DECAL.RUT) continue;
       const n = -A.position[v * 3 + 2];
       if (n < 100 || n > 114) continue;
+      if (A.aGround[v * 4 + 1] === 1) {
+        // the oil band down the middle of a lane, 0.84 wide
+        oil.add(Math.round((n - 107) * 100) / 100);
+        continue;
+      }
       offs.add(Math.round((n - 107) * 100) / 100);
     }
+    expect([...oil].sort((a, b) => a - b)[0]).toBeCloseTo(-5.25 - 0.42, 2);
+    expect(oil.size).toBe(8);
     // 4 lanes of 3.5 m: centres at -5.25, -1.75, 1.75, 5.25; tracks 0.82 to each side, 0.6 wide
     const centres = [...offs].sort((a, b) => a - b);
     expect(centres).toHaveLength(16);
@@ -491,5 +499,71 @@ describe('wheel tracks and junction markings', () => {
       expect(y).toBeLessThan(107 + 8.2 + 0.66);
     }
     expect(n).toBeGreaterThanOrEqual(3 * 4);
+  });
+});
+
+describe('kerb stones, inlets at the crossings, worn lawn edges', () => {
+  const tile = streetTile();
+  const { mesh, stats } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+  const A = mesh.attributes;
+
+  it('gives each kerb top quad the direction of its edge, so the stone joints follow the kerb face', () => {
+    // kerb tops are written as quads: land side, kerb line, kerb line, land side
+    const seen = new Set();
+    let quads = 0;
+    for (let v = 0; v + 3 < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.KERB) continue;
+      const ax = A.position[(v + 1) * 3];
+      const ay = -A.position[(v + 1) * 3 + 2];
+      const bx = A.position[(v + 2) * 3];
+      const by = -A.position[(v + 2) * 3 + 2];
+      const ang = Math.atan2(by - ay, bx - ax);
+      for (let k = 0; k < 4; k++) expect(A.aGround[(v + k) * 4 + 1]).toBe(angleByte(((ang % Math.PI) + Math.PI) % Math.PI));
+      seen.add(A.aGround[v * 4 + 1]);
+      quads++;
+      v += 3;
+    }
+    expect(quads).toBeGreaterThan(8);
+    // streets run east-west and north-south here
+    expect([...seen].sort((a, b) => a - b)).toEqual([0, 128]);
+  });
+
+  it('puts a storm grating in the gutter beside each dropped kerb', () => {
+    const found = new Set();
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.COVER || A.aGround[v * 4 + 1] !== 2) continue;
+      const x = A.position[v * 3];
+      const n = -A.position[v * 3 + 2];
+      for (const ny of [100, 114]) {
+        const side = ny === 100 ? 1 : -1;
+        if (Math.abs(n - (ny + side * 0.25)) < 0.25 && Math.min(Math.abs(x - 85.2), Math.abs(x - 94.8)) < 0.45) found.add(ny);
+      }
+    }
+    expect([...found].sort()).toEqual([100, 114]);
+    expect(stats.gratings).toBeGreaterThanOrEqual(2);
+  });
+
+  it('wears the lawn along a path to earth: grass and worn strip together keep the lawn', () => {
+    const t = streetTile();
+    t.areas.push({ k: 'footway', s: 'gravel', p: [rc(20, 126, 60, 130)] });
+    const terr = buildTerrain(t, { lod: 'near', i: 0, j: 0, ...CITY });
+    const m = terr.land;
+    const p = m.attributes.position;
+    const g = m.attributes.aGround;
+    const byMat = {};
+    for (let i = 0; i < m.index.length; i += 3) {
+      const [v0, v1, v2] = [m.index[i], m.index[i + 1], m.index[i + 2]];
+      const key = `${g[v0 * 4 + 2]}:${g[v0 * 4 + 2] === MAT.WORN ? g[v0 * 4 + 3] : 0}`;
+      const a = Math.abs((p[v1 * 3] - p[v0 * 3]) * (p[v2 * 3 + 2] - p[v0 * 3 + 2]) - (p[v2 * 3] - p[v0 * 3]) * (p[v1 * 3 + 2] - p[v0 * 3 + 2])) / 2;
+      byMat[key] = (byMat[key] || 0) + a;
+    }
+    expect(byMat[`${MAT.WORN}:230`]).toBeCloseTo(40 * 0.3, 0);
+    expect(byMat[`${MAT.WORN}:100`]).toBeCloseTo(40 * 0.45, 0);
+    expect(byMat[`${MAT.GRASS}:0`] + byMat[`${MAT.WORN}:230`] + byMat[`${MAT.WORN}:100`]).toBeCloseTo(1600, 0);
+    expect(materialName(MAT.WORN)).toBe('earth');
+    // the mid level has no worn edges
+    const mid = buildTerrain(t, { lod: 'mid', i: 0, j: 0, ...CITY });
+    const gm = mid.land.attributes.aGround;
+    for (let v = 0; v < mid.land.count; v++) expect(gm[v * 4 + 2]).not.toBe(MAT.WORN);
   });
 });

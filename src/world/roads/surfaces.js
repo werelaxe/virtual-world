@@ -56,10 +56,12 @@ export const MAT = Object.freeze({
   STEPS: 19,
   /** Courtyard ground away from the streets: old broken asphalt, bare earth, remnants of cobbles. */
   YARD: 20,
+  /** Lawn trodden along the edge of a path (near tiles only): grass thinning to bare earth. */
+  WORN: 21,
 });
 
 /** Number of material codes. */
-export const MAT_COUNT = 21;
+export const MAT_COUNT = 22;
 
 /** The names `ctx.world.ground` reports. */
 export const GROUND_MATERIALS = Object.freeze(['asphalt', 'setts', 'slabs', 'gravel', 'grass', 'earth', 'metal', 'wood', 'water']);
@@ -87,6 +89,7 @@ MAT_FOOT[MAT.BALLAST] = FOOT.gravel;
 MAT_FOOT[MAT.KERB] = FOOT.slabs;
 MAT_FOOT[MAT.STEPS] = FOOT.slabs;
 MAT_FOOT[MAT.YARD] = FOOT.asphalt;
+MAT_FOOT[MAT.WORN] = FOOT.earth;
 
 /**
  * The name of a material code for footsteps: one of `GROUND_MATERIALS`.
@@ -200,6 +203,7 @@ MAT_HEX[MAT.BALLAST] = PAVING_COLORS.ballast;
 MAT_HEX[MAT.KERB] = KERB_COLOR;
 MAT_HEX[MAT.STEPS] = PAVING_COLORS.steps;
 MAT_HEX[MAT.YARD] = '#4d4c4a';
+MAT_HEX[MAT.WORN] = '#58623a';
 
 /**
  * Mean colour of a material.

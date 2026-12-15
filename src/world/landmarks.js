@@ -525,7 +525,7 @@ class Studio {
     const box = new Box3();
     if (lv && lv.mesh) box.copy(lv.mesh.geometry.boundingBox);
     else box.set(new Vector3(-10, 0, -10), new Vector3(10, 20, 10));
-    return box;
+    return box.translate(new Vector3(0, this.model.frame.y, 0));
   }
 
   /** Show one level, solid. */
@@ -678,18 +678,40 @@ export default {
     let entries = await loadAll(city.id, { demo: !!studioId });
     if (studioId) entries = entries.filter((e) => e.id === studioId);
 
+    for (const e of entries) {
+      let frame;
+      try {
+        frame = frameOf(e.meta, sys.constants);
+      } catch (err) {
+        console.warn(`[landmarks] ${e.id}: bad meta:`, err && err.message ? err.message : err);
+        continue;
+      }
+      sys.models.push(new Model(e, frame, { studio: !!studioId }));
+    }
+    if (!studioId) {
+      // the skyline level and the collision of every model, before the first frame; a model whose far level
+      // fails is dropped and replaces nothing, so the generic building stays (no hole)
+      await Promise.all(sys.models.map((m) => sys.request(m, 'far')));
+      sys.models = sys.models.filter((m) => {
+        const ok = m.levels.far && m.levels.far.state === 'ready' && m.levels.far.mesh;
+        if (!ok) {
+          console.warn(`[landmarks] ${m.id}: no far level, the generic building stays`);
+          if (m.levels.far) m.levels.far.dispose(sys.mats);
+          ctx.world.tiles && ctx.world.tiles.query && ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
+        }
+        return ok;
+      });
+    }
+
     // what the models replace and clear
     const replaced = new Set();
     const zones = [];
-    for (const e of entries) {
-      const meta = e.meta;
-      const frame = frameOf(meta, sys.constants);
-      const model = new Model(e, frame, { studio: !!studioId });
-      sys.models.push(model);
-      if (studioId) continue;
+    for (const model of sys.models) {
+      if (studioId) break;
+      const meta = model.meta, frame = model.frame, side = model.sidecar;
       for (const id of meta.replaces || []) {
         replaced.add(id);
-        if (e.sidecar && Array.isArray(e.sidecar.volumes)) for (const v of e.sidecar.volumes) if (v.b === id) replaced.add(v.id);
+        if (side && Array.isArray(side.volumes)) for (const v of side.volumes) if (v.b === id) replaced.add(v.id);
       }
       for (const z of meta.clear || []) {
         // local centre (x, z) to planar
@@ -733,8 +755,6 @@ export default {
       ctx.engine.busy.track(st.show(sys.studioLod).catch((err) => console.error('[landmarks] studio:', err)), 'landmark studio');
       return;
     }
-    // the skyline level and the collision of every model, before the first frame
-    await Promise.all(sys.models.map((m) => sys.request(m, 'far')));
     ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
   },
 

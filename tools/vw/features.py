@@ -61,10 +61,22 @@ class Kerb:
     """Point queries against the roadway polygons (every surface): is a point on the carriageway, and where is
     the nearest spot on the pavement beside it."""
 
-    def __init__(self, roadway: list[dict]):
+    def __init__(self, roadway: list[dict], footprints: list | None = None):
         polys = [p for r in roadway for p in polygons(r["g"])]
         self.polys = polys
         self.tree = shapely.STRtree(polys) if polys else None
+        self.solids = [p for g in (footprints or ()) for p in polygons(g)]
+        self.solid_tree = shapely.STRtree(self.solids) if self.solids else None
+
+    def in_building(self, e: float, n: float, grace: float = 0.25) -> bool:
+        """Does the point stand more than `grace` metres inside a building footprint?"""
+        if self.solid_tree is None:
+            return False
+        pt = Point(e, n)
+        for k in self.solid_tree.query(pt, predicate="within"):
+            if self.solids[int(k)].boundary.distance(pt) > grace:
+                return True
+        return False
 
     def _hits(self, e: float, n: float) -> list[int]:
         if self.tree is None:
@@ -283,7 +295,7 @@ def run(city: City, cache: Cache, log=print) -> None:
                 node_any[nid].append((s, idx))
 
     counts: dict[str, int] = defaultdict(int)
-    kerb = Kerb(cache.load("roadway"))
+    kerb = Kerb(cache.load("roadway"), [r["g"] for r in cache.load("buildings_resolved") if not r["part"]])
     snapped: dict[str, int] = defaultdict(int)
 
     def add_prop(kind: str, e: float, n: float, **extra):
@@ -524,9 +536,10 @@ def run(city: City, cache: Cache, log=print) -> None:
         for p in fields.get("props", ()):
             if "n_" in p:
                 p["n"] = p.pop("n_")
+    left_out = {k: snapped.pop(k) for k in [k for k in snapped if "left out" in k]}
     log(f"  props: {sum(counts.values())} {dict(sorted(counts.items(), key=lambda kv: -kv[1]))}; "
-        f"{n_row_trees} of the trees stand in mapped tree rows; moved off the roadway: {dict(snapped)} "
-        f"({time.time() - t0:.1f}s)")
+        f"{n_row_trees} of the trees stand in mapped tree rows; moved off the roadway: {dict(snapped)}; "
+        f"{left_out or 'no signal left out'} ({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ pois
     n_poi = 0
@@ -589,7 +602,9 @@ def _signals(nd: dict, node_roads: dict, roads: list[Seg], add_prop, kerb: "Kerb
     Either way the prop is placed at the right-hand kerb of the traffic it controls; `d` is the bearing that
     traffic travels (the signal head faces the opposite way). The kerb is the edge of the baked roadway: a spot
     computed from the way's width that still lies on the carriageway (wide junctions, squares, slip lanes) is
-    pushed to the right until it is 0.4 m past the kerb, or else to the nearest pavement.
+    pushed to the right until it is 0.4 m past the kerb, or else to the nearest pavement. A spot that falls more
+    than 0.25 m into a building footprint (a junction at an archway) slides along the arm, up to 8 m either way;
+    an arm with no such spot gets no signal.
     """
     nid, e, n, t = nd["id"], nd["e"], nd["n"], nd["tags"]
     lst = node_roads.get(nid)
@@ -624,12 +639,26 @@ def _signals(nd: dict, node_roads: dict, roads: list[Seg], add_prop, kerb: "Kerb
             continue
         tx, ty = -ax, -ay                           # direction of travel towards the node
         rx, ry = ty, -tx                            # right of travel
-        back = (max_hw + 3.0) if junction else 0.0
+        back0 = (max_hw + 3.0) if junction else 0.0
         side = seg.hw + 0.7
-        px, py = e + ax * back + rx * side, n + ay * back + ry * side
-        if kerb is not None and kerb.inside(px, py):
-            got = kerb.push(px, py, rx, ry, KERB_CLEAR["signal"])
-            px, py = got if got is not None else kerb.nearest_out(px, py, KERB_CLEAR["signal"])
+        spot = None
+        # where the kerb spot falls into a building (a junction just outside an archway, a street under a building)
+        # the signal moves along the arm, nearer the node first, until it stands clear of the walls
+        for back in dict.fromkeys(max(0.0, back0 + o) for o in (0, -2, -4, -6, -8, 2, 4, 6, 8)):
+            px, py = e + ax * back + rx * side, n + ay * back + ry * side
+            moved = False
+            if kerb is not None and kerb.inside(px, py):
+                got = kerb.push(px, py, rx, ry, KERB_CLEAR["signal"])
+                px, py = got if got is not None else kerb.nearest_out(px, py, KERB_CLEAR["signal"])
+                moved = True
+            if kerb is None or not kerb.in_building(px, py):
+                spot = (px, py, moved)
+                break
+        if spot is None:
             if snapped is not None:
-                snapped["signal"] += 1
+                snapped["signal left out: no kerb spot outside the buildings"] += 1
+            continue
+        px, py, moved = spot
+        if moved and snapped is not None:
+            snapped["signal"] += 1
         add_prop("signal", px, py, d=round(bearing_deg(tx, ty), 1), g=1 if junction else None)

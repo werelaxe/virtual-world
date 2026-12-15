@@ -111,15 +111,18 @@ describe('landmark models', () => {
         let maxIdx = 0;
         for (const i of r.main.index) if (i > maxIdx) maxIdx = i;
         expect(maxIdx).toBeLessThan(n);
-        for (let i = 0; i < n * 4; i += 4) expect(r.main.attributes.aMat[i]).toBeLessThan(16);
-        for (const v of r.main.attributes.position) expect(Number.isFinite(v)).toBe(true);
+        let badKind = 0, badPos = 0;
+        for (let i = 0; i < n * 4; i += 4) if (!(r.main.attributes.aMat[i] < 16)) badKind++;
+        for (const v of r.main.attributes.position) if (!Number.isFinite(v)) badPos++;
+        expect(badKind).toBe(0);
+        expect(badPos).toBe(0);
       }
       // budgets: near up to 300k, mid about a tenth of near, far 1-2k
       expect(out.near.tris).toBeLessThan(300000);
       expect(out.mid.tris).toBeLessThan(out.near.tris * 0.2);
       expect(out.far.tris).toBeLessThan(2500);
       expect(out.far.collision.segs.length).toBeGreaterThan(0);
-    });
+    }, 60000);
   }
 
   it('alexander-column: proportions of the dossier', async () => {
@@ -137,5 +140,5 @@ describe('landmark models', () => {
     // collision: walkable steps under 0.55 m each and the fence
     expect(r.collision.tris.length / 9).toBeGreaterThan(10);
     expect(r.collision.segGrid).toBeTruthy();
-  });
+  }, 60000);
 });

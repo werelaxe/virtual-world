@@ -31,6 +31,7 @@ const ROOF_EXT_ID = 'vw-roof';
 
 const GROUND_HEADER = /* glsl */ `
 uniform vec4 uWxState;   // x rain 0..1, y puddles on, z snow cover, w snow on trodden ground
+uniform vec4 uWxSnow;    // x fresh snow on the roadway, y fresh snow on pavements, z thaw, all 0..1
 uniform vec4 uWxLight;   // x lamps on wet ground 0..1, y share of lit windows, z houses in the mirror 0..1
 uniform vec4 uWxLamps[${MAX_LAMPS}];
 uniform vec3 uWxLampColor;
@@ -67,6 +68,60 @@ vec2 wxRings(vec2 p, float rate) {
 `;
 
 const GROUND_COLOR = /* glsl */ `
+// ---- winter (street.md §9.10, life.md §9.9): the roadway black and wet between brown slush ridges, heaps
+// along the kerb, white only for the first hours of a snowfall; pavements trodden grey with sanded streaks.
+float wxRoadSnow = 0.0;
+if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
+  float wxKind = floor(vGnd.x + 0.5);
+  float wxMat = floor(vGnd.z + 0.5);
+  vec2 wxPl = vec2(vVwWorldPos.x, -vVwWorldPos.z);
+  float wxAng = vGnd.w * (3.14159265 / 256.0);
+  vec2 wxDir = vec2(cos(wxAng), sin(wxAng));
+  vec2 wxAcr = vec2(-wxDir.y, wxDir.x);
+  float wxAl = dot(wxPl, wxDir);
+  float wxAc = dot(wxPl, wxAcr);
+  float wxFw = max(fwidth(wxAc), 1e-4);
+  float wxCov = smoothstep(0.05, 0.5, uWxState.z);
+  float wxN1 = vwNoise2(wxPl * 0.35 + 7.0);
+  float wxN2 = vwNoise2(wxPl * 2.3 + 1.0);
+  if (wxKind == 1.0) {
+    // lanes of 3.5 m that wander a little; two wheel tracks in each, worn black and wet, slush between them
+    float wxW = wxAc + (vwNoise2(vec2(wxAl * 0.025, 5.0)) - 0.5) * 1.4;
+    float wxL = fract(wxW / 3.5);
+    float wxTw = 0.11 + 0.5 * wxFw / 3.5;
+    float wxT = max(1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.27)), 1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.73)));
+    wxT = mix(wxT, 0.5, smoothstep(0.1, 0.6, wxFw));
+    float wxSl = (1.0 - wxT) * smoothstep(0.3, 0.62, wxN1 * 0.55 + wxN2 * 0.3 + vwNoise2(vec2(wxAl * 0.4, wxAc * 3.0)) * 0.15);
+    // heaps of grey snow along the kerb, broken where cars park and people cross
+    float wxHeap = 0.0;
+    if (wxCoverValid(vVwWorldPos.xz) > 0.0) {
+      vec2 q = vVwWorldPos.xz;
+      float wxLand = max(max(wxCoverSample(q + vec2(1.1, 0.0)).g, wxCoverSample(q - vec2(1.1, 0.0)).g),
+                         max(wxCoverSample(q + vec2(0.0, 1.1)).g, wxCoverSample(q - vec2(0.0, 1.1)).g));
+      wxHeap = smoothstep(0.15, 0.55, wxLand) * smoothstep(0.38, 0.5, vwNoise2(vec2(wxAl * 0.12, 9.0)) * 0.7 + wxN2 * 0.3);
+    }
+    vec3 wxBlack = vec3(0.022, 0.024, 0.027);
+    vec3 wxSlushC = vec3(0.15, 0.13, 0.105) * (0.8 + 0.45 * wxN2);
+    vec3 wxHeapC = vec3(0.34, 0.33, 0.31) * (0.8 + 0.35 * wxN2);
+    vec3 wxCol = mix(mix(wxBlack, wxSlushC, wxSl), wxHeapC, wxHeap);
+    // fresh snow: the whole roadway white, the wheel tracks the first to show through again
+    float wxNew = smoothstep(0.0, 0.25, uWxSnow.x * 1.4 - wxT * 0.45 - wxN2 * 0.25);
+    wxCol = mix(wxCol, vec3(0.78, 0.81, 0.86) * (0.94 + 0.08 * wxN2), wxNew);
+    float wxSoft = max(max(wxSl, wxHeap), wxNew);
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxCol, wxCov);
+    gndRough = mix(gndRough, mix(0.2, 0.8, wxSoft), wxCov);
+    gndSky = mix(gndSky, 0.6 * (1.0 - wxSoft), wxCov);
+    gndTilt *= 1.0 - wxCov;
+    wxRoadSnow = wxCov;
+  } else if (wxMat < 6.5 || wxMat == 13.0) {
+    // pavements and squares: trodden paths along the way, grey, with streaks of sand
+    float wxPath = smoothstep(0.4, 0.75, vwNoise2(vec2(wxAl * 0.05, wxAc * 0.5) + 13.0) * 0.75 + wxN2 * 0.25);
+    float wxSand = smoothstep(0.62, 0.8, vwNoise2(vec2(wxAl * 0.08, wxAc * 0.9) + 41.0)) * wxPath;
+    float wxTrod = wxCov * (1.0 - 0.8 * uWxSnow.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.26, 0.245) * (0.85 + 0.3 * wxN2), wxPath * wxTrod * 0.75);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.135, 0.08), wxSand * wxTrod * 0.6);
+  }
+}
 if (gndRough >= 0.0 && uWetness > 0.002) {
   vec2 wxP = vVwWorldPos.xz;
   float wxUp = step(0.7, vVwWorldNormal.y);
@@ -86,7 +141,7 @@ if (gndRough >= 0.0 && uWetness > 0.002) {
                       max(wxCoverSample(wxP + vec2(0.0, 0.55)).g, wxCoverSample(wxP - vec2(0.0, 0.55)).g));
       float wxN = vwNoise2(wxP * 0.23 + 31.0) * 0.7 + vwNoise2(wxP * 1.7 + 3.0) * 0.3;
       float wxBand = smoothstep(0.05, 0.5, wxL);
-      wxGut = wxOk * smoothstep(0.0, 0.07, wxBand * (0.5 + 0.65 * uWetness) - 0.33 - 0.42 * wxN);
+      wxGut = wxOk * (1.0 - wxRoadSnow) * smoothstep(0.0, 0.07, wxBand * (0.5 + 0.65 * uWetness) - 0.33 - 0.42 * wxN);
     }
     diffuseColor.rgb *= mix(1.0, 0.6, wxGut * (1.0 - wxTheirs));
     gndRough = mix(gndRough, 0.04, wxGut);
@@ -271,6 +326,8 @@ export class WeatherSurfaces {
     this.state = new Vector4(0, 1, 0, 0);
     /** x lamps on wet ground, y lit windows, z houses in the mirror. */
     this.light = new Vector4(0, 0, 1, 0);
+    /** x fresh snow on the roadway, y fresh snow on pavements, z thaw. */
+    this.snow = new Vector4(0, 0, 0, 0);
     this.wall = new Color(0.1, 0.1, 0.1);
     this.lampColor = new Color(0, 0, 0);
     /** Snow on trodden ground, for the ground shader's own snow. */
@@ -278,6 +335,7 @@ export class WeatherSurfaces {
     this.uniforms = {
       uWxState: { value: this.state },
       uWxLight: { value: this.light },
+      uWxSnow: { value: this.snow },
       uWxLamps: { value: parts.lamps },
       uWxLampColor: { value: this.lampColor },
       uWxWall: { value: this.wall },
@@ -401,9 +459,12 @@ export class WeatherSurfaces {
    * @param {Object} v
    * @param {number} v.rain @param {boolean} v.puddles @param {number} v.snowCover @param {number} v.snowGround
    * @param {number} v.lamps 0..1 @param {number} v.windows share of lit windows @param {boolean} v.reflections
+   * @param {number} [v.roadSnow] fresh snow on the roadway 0..1 @param {number} [v.paveSnow] on pavements
+   * @param {number} [v.thaw] 0..1
    */
   update(v) {
     this.state.set(v.rain, v.puddles ? 1 : 0, v.snowCover, v.snowGround);
+    this.snow.set(v.roadSnow || 0, v.paveSnow || 0, v.thaw || 0, 0);
     this.snowGround.value = v.snowGround;
     this.light.set(v.reflections ? v.lamps : 0, v.windows, v.reflections ? 1 : 0, 0);
     this.lampColor.copy(this._lampBase);
@@ -431,6 +492,7 @@ export class WeatherSurfaces {
     this._rebound.clear();
     this.state.set(0, 1, 0, 0);
     this.light.set(0, 0, 0, 0);
+    this.snow.set(0, 0, 0, 0);
     this._applied.clear();
     this._tiles.clear();
   }

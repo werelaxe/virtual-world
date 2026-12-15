@@ -1291,6 +1291,64 @@ describe('nav cursor', () => {
     expect(lone.next).toBe(-1);
   });
 
+  it('follows a walk route round corners and straight over a square', () => {
+    const wn = new WalkNet(g, data.squares);
+    const path = createPath();
+    expect(wn.route(walkLane(0, 1, 0), walkLane(12, 0, 0), path)).toBe(true);
+    const cur = new WalkCursor(wn).place(path.des[0], 100, 0.5);
+    let k = 0;
+    let vias = 0;
+    cur.ahead = (c) => {
+      if (k + 1 < path.count && c.setNext(path.des[k + 1], path.via[k + 1])) {
+        k++;
+        vias += c.via;
+      }
+    };
+    const r = drive(cur, 2000);
+    expect(k).toBe(path.count - 1);
+    expect(vias).toBe(1);
+    expect(cur.wd).toBe(path.des[path.count - 1]);
+    expect(r.events[r.events.length - 1]).toBe(EV_HELD); // at the end of the last lane
+    expect(r.maxJump).toBeLessThan(0.25 * 1.02);
+    expect(r.p.y).toBeCloseTo(0.15, 2);
+  });
+
+  it('keeps its true speed on the inner and outer lanes of a bend', () => {
+    // one primary street, 50 m east and then 50 m south: a right-hand bend
+    const bent = makeGraph([['A', 0, 0, NODE.BORDER], ['B', 50, -50, NODE.BORDER]], [{ a: 'A', b: 'B', via: [[50, 0]], ...prim, sl: 0, sr: 0 }], CLASSES);
+    const bg = new NavGraph(buildNav({ format: 1, scale: 10, streets: bent.graph }).streets);
+    expect(bg.edgeLen[0]).toBeCloseTo(100, 3);
+    // mitred offset lines: the right (inner) lane is |off| shorter on each leg, the lanes of the other way longer
+    const off = bg.laneOffset(0, 1);
+    expect(off).toBeGreaterThan(1);
+    expect(bg.stretch(0, 20, 0)).toBe(1);
+    expect(bg.stretch(0, 20, off)).toBeCloseTo((50 - off) / 50, 4);
+    expect(bg.stretch(0, 70, -off)).toBeCloseTo((50 + off) / 50, 4);
+    expect(bg.stretch(1, 20, off)).toBeCloseTo((50 + off) / 50, 4); // the other way the right lane is outside
+    for (const [de, lane] of [[0, 1], [1, 1]]) {
+      const cur = new LaneCursor(bg).place(de, lane, bg.laneStart(de));
+      const p = cur.sample(createSample());
+      const q = createSample();
+      let travelled = 0;
+      let steps = 0;
+      let maxJump = 0;
+      for (let ev = 0; ev !== EV_HELD; steps++) {
+        ev = cur.advance(0.1);
+        cur.sample(q);
+        const j = Math.hypot(q.x - p.x, q.z - p.z);
+        travelled += j;
+        if (ev !== EV_HELD) maxJump = Math.max(maxJump, j);
+        Object.assign(p, q);
+      }
+      // every step of 0.1 m moved the car 0.1 m (less on the cut corner of the mitre), and the whole
+      // way is the length of its own lane line
+      expect(maxJump).toBeLessThan(0.1 + 1e-4);
+      const o = bg.laneOffset(de, lane) * (de === 0 ? 1 : -1);
+      expect(travelled).toBeCloseTo(bg.laneEnd(de) - bg.laneStart(de) - 2 * o, 0);
+      expect(steps * 0.1).toBeCloseTo(travelled, 0);
+    }
+  });
+
   it('reports itself to the occupancy register through the junction', () => {
     const occ = new Occupancy(g, null);
     const id = occ.add(MOVER.CAR, 4.5);

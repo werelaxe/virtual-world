@@ -154,6 +154,34 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
 }
 `;
 
+const SANITIZE = /* glsl */ `
+uniform float maxValue;
+
+void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) {
+
+	vec3 c = inputColor.rgb;
+	// One NaN or infinite pixel from any material would be spread over the whole frame by the bloom.
+	if ( any( isnan( c ) ) || any( isinf( c ) ) ) c = vec3( 0.0 );
+	c = max( c, vec3( 0.0 ) );
+	// Nothing needs to be brighter than this to read as white after tone mapping; capping it keeps a
+	// single over-bright emitter (a signal, a lamp seen from below) from flooding its surroundings with bloom.
+	float m = max( c.r, max( c.g, c.b ) );
+	if ( m > maxValue ) c *= maxValue / m;
+	outputColor = vec4( c, 1.0 );
+
+}
+`;
+
+/**
+ * Cleans the HDR frame before bloom and ambient occlusion read it: NaN and infinities become black, and the
+ * brightest channel is capped at `maxValue` (in scene units; post.js sets it to 16 / exposure).
+ */
+export class SanitizeEffect extends Effect {
+  constructor() {
+    super('VwSanitizeEffect', SANITIZE, { uniforms: new Map([['maxValue', new Uniform(16)]]) });
+  }
+}
+
 /** Exposure, tone mapping, grade, vignette. */
 export class FinalEffect extends Effect {
   constructor() {

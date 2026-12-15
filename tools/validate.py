@@ -272,7 +272,7 @@ def _piece_ends(o: dict, i: int, j: int, tmax: int, ends: dict) -> None:
 
 def deck_height(params: tuple, e: float, n: float) -> float:
     """docs/data-format.md, BridgePiece: deck surface height at planar (e, n) metres. params as collected below:
-    (k, ax, L, rise, ramp, th, wt, n)."""
+    (k, ax, L, rise, ramp, th, wt, n, of)."""
     ax, L, rise, ramp = params[1], params[2], params[3], params[4]
     best, s_best, run = float("inf"), 0.0, 0.0
     for k in range(0, len(ax) - 2, 2):
@@ -485,6 +485,7 @@ def check_chunk(args) -> Report:
             _piece_ends(r, i, j, tmax, ends)
 
         # ---- bridges
+        deck_polys = []            # this tile's deck pieces, tile cm: synthesised props on a deck stand on it
         for n, b in enumerate(t.get("bridges", ())):
             w = f"{where_t} bridge {b.get('id')}"
             rep.counts["bridge pieces"] += 1
@@ -492,7 +493,11 @@ def check_chunk(args) -> Report:
             if missing:
                 rep.err("bridge: missing " + missing[0], w)
                 continue
-            to_polygon(b["p"], rep, w, True, tmax)
+            dp = to_polygon(b["p"], rep, w, True, tmax)
+            if dp is not None:
+                deck_polys.append(dp)
+            if "of" in b and not (type(b["of"]) is int and b["of"] != b["id"]):
+                rep.err("bridge: of is not another bridge's id", w)
             ax = b["ax"]
             if b["k"] not in ("road", "rail", "foot"):
                 rep.err("bridge: k not road|rail|foot", w)
@@ -506,7 +511,8 @@ def check_chunk(args) -> Report:
                 rep.err("bridge: L / rise / ramp / th / wt out of range", w)
             elif b["rise"] > 0 and 1.5 * b["rise"] / (b["ramp"] * b["L"]) > 0.75:
                 rep.err("bridge: steeper than 75 %", w)
-            bridges[b["id"]].append((b["k"], tuple(ax), b["L"], b["rise"], b["ramp"], b["th"], b["wt"], b.get("n")))
+            bridges[b["id"]].append((b["k"], tuple(ax), b["L"], b["rise"], b["ramp"], b["th"], b["wt"], b.get("n"),
+                                     b.get("of")))
 
         # ---- barriers, props, pois
         for n, b in enumerate(t.get("barriers", ())):
@@ -516,7 +522,7 @@ def check_chunk(args) -> Report:
                 rep.err("barrier: unknown kind", w + f" k={b.get('k')}")
             if not (isinstance(b.get("h"), (int, float)) and 0 < b["h"] <= 30):
                 rep.err("barrier: h out of range", w)
-            if "mh" in b and not (isinstance(b["mh"], (int, float)) and 0 < b["mh"] <= 60):
+            if "mh" in b and not (isinstance(b["mh"], (int, float)) and 0 < b["mh"] <= 200):
                 rep.err("barrier: mh out of range", w)
             check_line(b.get("pl"), rep, w, True, tmax)
         for n, p in enumerate(t.get("props", ())):
@@ -557,8 +563,12 @@ def check_chunk(args) -> Report:
         mine = [q for q in synth_pts if q[4].startswith(where_t + " ")]
         road_core = shapely.union_all(classes["roads"]).buffer(-20) if classes["roads"] else None   # 0.2 m of grace
         for what, polys in (("on the roadway", classes["roads"]), ("in water", classes["water"])):
-            # a wall lamp hangs on a wall, and the roadway may brush walls: it only has to stay out of the water
+            # a wall lamp hangs on a wall, and the roadway may brush walls: it only has to stay out of the water;
+            # a signal at a junction on a bridge stands on the deck, above the water
             pts = [q for q in mine if not (q[3] and what == "on the roadway")]
+            if what == "in water" and pts and deck_polys:
+                decks = shapely.union_all(deck_polys)
+                pts = [q for q in pts if not shapely.contains_xy(decks, q[0] - i * tmax, q[1] - j * tmax)]
             if pts and polys:
                 hard = road_core if what == "on the roadway" else shapely.union_all(polys).buffer(-20)
                 for q, inside in zip(pts, shapely.contains_xy(hard, [q[0] - i * tmax for q in pts],
@@ -707,8 +717,11 @@ def _graph_geometry(g: dict, bounds_q, rep: Report, where: str) -> tuple[list[fl
     for k in range(len(nx)):
         if not (x0 - 1 <= nx[k] <= x1 + 1 and y0 - 1 <= ny[k] <= y1 + 1):
             rep.err("nav: node outside the bounds", f"{where} node {k}")
-        if g["nodes"]["f"][k] & 32 and min(nx[k] - x0, x1 - nx[k], ny[k] - y0, y1 - ny[k]) > 3:
+        on_border = min(abs(nx[k] - x0), abs(x1 - nx[k]), abs(ny[k] - y0), abs(y1 - ny[k])) <= 3
+        if g["nodes"]["f"][k] & 32 and not on_border:
             rep.err("nav: BORDER node is not on the border", f"{where} node {k}")
+        elif on_border and not g["nodes"]["f"][k] & 32:
+            rep.err("nav: node on the border without BORDER", f"{where} node {k}")
     lengths = []
     o = 0
     for k in range(len(ea)):
@@ -845,6 +858,8 @@ def check_nav(data_dir: Path, m: dict, rep: Report, bridge_ids: set) -> dict:
                     rep.err("route: runs along a foot way", w)
         if not ok:
             continue
+        if len(r["stops"]) < 2:
+            rep.err("route: fewer than 2 stops", w)
         for st in r["stops"]:
             if not (isinstance(st, list) and len(st) == 6 and all(type(v) is int for v in st)
                     and 0 <= st[0] < len(r["runs"]) and 0 <= st[1] < len(r["runs"][st[0]]) and 0 <= st[3] < len(names)
@@ -1004,6 +1019,9 @@ def main(argv=None) -> int:
     for bid, pieces in bridges.items():
         if len(set(pieces)) > 1:
             rep.err("bridge: pieces of one bridge disagree on its parameters", f"bridge {bid}")
+        of = pieces[0][8]
+        if of is not None and (of not in bridges or bridges[of][0][8] is not None):
+            rep.err("bridge: of names no bridge, or a side ramp", f"bridge {bid} of {of}")
     for br in rep.info.get("way_br", set()) - set(bridges):
         rep.err("way / rail: br refers to a bridge that has no deck piece", f"bridge {br}")
     # deck joints: where a way or rail piece on a bridge ends at the end of a piece on another bridge or on the

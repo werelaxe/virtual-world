@@ -554,6 +554,30 @@ export function buildTerrain(tile, opts) {
     addPieces(rest, GROUND_KIND.LAND, 0, MAT.YARD);
   }
 
+  /* ---- lawns worn along the paths (near only): trodden to earth at the edge, thinning out within 0.75 m.
+     The lay-angle byte of these pieces carries how worn they are (the lawn has no lay). */
+  if (near) {
+    const foot = [];
+    for (const a of areas) if (a.k === 'footway' || a.k === 'steps' || a.k === 'pedestrian') foot.push(a.p);
+    if (foot.length && pieces.some((q) => q.mat === MAT.GRASS)) {
+      const inner = bufferPolygons(foot, 30);
+      const outer = bufferPolygons(foot, 75);
+      const kept = [];
+      for (const q of pieces) {
+        const o = q.mat === MAT.GRASS ? intersection([q.p], outer) : [];
+        if (!o.length) {
+          kept.push(q);
+          continue;
+        }
+        for (const p of difference([q.p], outer)) kept.push({ ...q, p });
+        for (const p of intersection(o, inner)) kept.push({ ...q, p, mat: MAT.WORN, ang: 230 });
+        for (const p of difference(o, inner)) kept.push({ ...q, p, mat: MAT.WORN, ang: 100 });
+      }
+      pieces.length = 0;
+      for (const q of kept) pieces.push(q);
+    }
+  }
+
   /* ---- dropped kerbs at the crossings (near only): the land behind them slopes down to the roadway */
   let ramps = EMPTY_RAMPS;
   if (near && (tile.props || []).some((p) => p && p.k === 'crossing')) {

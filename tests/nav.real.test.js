@@ -306,15 +306,15 @@ describe.skipIf(!have)('nav on the real city', () => {
     const through = [];
     for (let de = 0; de < g.edgeCount * 2; de++) if (g.deFlags[de] & DE.THROUGH && g.classRank[g.edgeClass[de >> 1]] >= 3) through.push(de);
     let driven = 0;
-    for (let i = 0; i < 60 && driven < 12; i++) {
+    for (let i = 0; i < 300 && driven < 12; i++) {
       const a = through[Math.floor(rng.next() * through.length)];
       const b = through[Math.floor(rng.next() * through.length)];
       if (!nav.router.route(a, b, path) || path.length > 3000) continue;
       driven++;
       const r = follow(new LaneCursor(g).place(a, 0, g.laneStart(a)), 0.5, true);
       expect(r.done).toBe(true);
-      // the outer lane of a bend is longer than the centre line it is measured along
-      expect(r.worst).toBeLessThan(1.5);
+      // a step of travel is a step on the lane line (graph.stretch), on bends and junction curves alike
+      expect(r.worst).toBeLessThan(1.12);
     }
     expect(driven).toBe(12);
     const walk = nav.walk;
@@ -331,7 +331,7 @@ describe.skipIf(!have)('nav on the real city', () => {
       // a walk route may set off the other way along the first lane
       const r = follow(new WalkCursor(walk).place(path.des[0], 0, 0.5), 0.25, false);
       expect(r.done).toBe(true);
-      expect(r.worst).toBeLessThan(1.6);
+      expect(r.worst).toBeLessThan(1.3);
     }
     expect(walked).toBe(25);
   }, 120000);

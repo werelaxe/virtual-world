@@ -40,6 +40,10 @@ class SkyFlock {
     this.lag = [];
     this.dr = [];
     this.dh = [];
+    /** Lowest height (absolute) that clears the roofs under the flock's circle, and its smoothed value. */
+    this.floor = -Infinity;
+    this.floorS = -Infinity;
+    this.floorT = 0;
   }
 }
 
@@ -95,10 +99,12 @@ export class SkyBirds {
   _scan(cam, range) {
     const P = this.pres;
     const W = this.world;
-    const i0 = Math.floor((cam.x - range) / CELL);
-    const i1 = Math.floor((cam.x + range) / CELL);
-    const j0 = Math.floor((-cam.z - range) / CELL);
-    const j1 = Math.floor((-cam.z + range) / CELL);
+    // gulls over the water are kept a third further than the other flocks (life.md 13)
+    const far = range * 1.33;
+    const i0 = Math.floor((cam.x - far) / CELL);
+    const i1 = Math.floor((cam.x + far) / CELL);
+    const j0 = Math.floor((-cam.z - far) / CELL);
+    const j1 = Math.floor((-cam.z + far) / CELL);
     const keys = this._keys;
     keys.clear();
     const swiftOut = P.swift;
@@ -107,10 +113,11 @@ export class SkyBirds {
         const cx = (i + 0.5) * CELL;
         const cz = -(j + 0.5) * CELL;
         const d = Math.hypot(cx - cam.x, cz - cam.z);
-        if (d > range + CELL * 0.5) continue;
+        if (d > far + CELL * 0.5) continue;
         const seed = seedFrom('birds-sky', i, j, this.day);
         const u = seed / 4294967296;
         const wet = W.isWater(cx, cz);
+        if (!wet && d > range + CELL * 0.5) continue;
         let kind = -1;
         let share = 0;
         if (wet) {
@@ -145,7 +152,7 @@ export class SkyBirds {
     for (const f of this.flocks.values()) {
       if (keys.has(f.key)) continue;
       const d = Math.hypot(f.cx - cam.x, f.cz - cam.z);
-      if (d > range + CELL) this._drop(f);
+      if (d > (f.kind === SKY.GULLS ? far : range) + CELL) this._drop(f);
       else if (!f.dying) {
         f.dying = true;
         for (const b of f.birds) b.fadeTo = 0;
@@ -262,11 +269,33 @@ export class SkyBirds {
   /** Move the birds of a flock along their circles. */
   _move(f, dt) {
     const t = this.time;
-    // the circle wanders over its cell and drifts with the wind
-    const wx = Math.sin(t * 0.011 + f.wander) * 60 + this.wind.x * 4;
-    const wz = Math.cos(t * 0.013 + f.wander * 1.7) * 60 + this.wind.z * 4;
+    // the circle wanders over its cell and drifts with the wind; screaming parties of swifts race along the
+    // streets and over the roofs far beyond their cell
+    const sw = f.kind === SKY.SWIFTS;
+    const A = sw ? 170 : 60;
+    const wf = sw ? 2.6 : 1;
+    const wx = Math.sin(t * 0.011 * wf + f.wander) * A + this.wind.x * 4;
+    const wz = Math.cos(t * 0.013 * wf + f.wander * 1.7) * A + this.wind.z * 4;
     const cx = f.cx + wx;
     const cz = f.cz + wz;
+    // keep clear of the roofs (and domes) under the circle: sampled twice a second, followed smoothly
+    f.floorT -= dt;
+    if (f.floorT <= 0) {
+      f.floorT = 0.5;
+      const W = this.world;
+      // a ring a little wider than the circle, so the flock is up before it gets there
+      let top = W.top(cx, cz);
+      for (let ring = 0; ring < 3; ring++) {
+        const r = (f.R + (f.kind === SKY.GULLS ? 0.5 * f.R : 15)) * (ring ? 1 : 0.5) + ring * ring * 25;
+        for (let k = 0; k < 8; k++) {
+          const a = ((k + ring * 0.5) / 8) * TAU;
+          top = Math.max(top, W.top(cx + Math.cos(a) * r, cz + Math.sin(a) * r));
+        }
+      }
+      f.floor = top + 8;
+      if (f.floorS === -Infinity) f.floorS = f.floor;
+    }
+    f.floorS += Math.max(-dt * 2, Math.min(dt * 8, f.floor - f.floorS));
     const w = (f.v / f.R) * f.dir;
     f.th += w * dt;
     for (let k = 0; k < f.birds.length; k++) {
@@ -285,7 +314,7 @@ export class SkyBirds {
       const y = f.base + f.H + f.dh[k] + Math.sin(t * (f.kind === SKY.SWIFTS ? 1.3 : 0.4) + b.u * 20) * (f.kind === SKY.SWIFTS ? 6 : 1.5);
       b.x = cx + Math.cos(th) * R;
       b.z = cz + Math.sin(th) * R;
-      b.y = y;
+      b.y = Math.max(y, f.floorS + f.dh[k] * 0.3);
       // heading along the tangent, banked into the turn
       const dir = f.dir;
       const tx = -Math.sin(th) * dir;

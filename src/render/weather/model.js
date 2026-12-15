@@ -169,6 +169,20 @@ export function gustAt(seconds, out = { factor: 1, swing: 0 }) {
   return out;
 }
 
+/** Rows of life.md §2.4: residents, tourists, sitting, cars, car speed, boats. */
+const POP_ROWS = [
+  [0.9, 0.75, 0.3, 1.05, 1, 0.8], // drizzle
+  [0.8, 0.55, 0.05, 1.1, 1, 0.6], // steady rain
+  [0.4, 0.25, 0, 1.1, 0.8, 0.3], // shower
+  [0.9, 0.8, 0.1, 0.9, 0.7, 0], // snowfall
+  [1.0, 0.9, 0.8, 1.0, 0.85, 0.7], // fog
+  [0.9, 0.7, 0.3, 1.0, 1, 0.5], // strong wind
+  [0.8, 0.5, 0.02, 1.0, 1, 1], // hard frost
+  [1.1, 1.3, 1.5, 1.0, 1, 1.2], // a fine warm day
+];
+const POP_KEYS = ['residents', 'tourists', 'sitting', 'cars', 'carSpeed', 'boats'];
+const _popWeights = new Float64Array(POP_ROWS.length);
+
 /**
  * Population factors of life.md §2.4 for the weather right now: multipliers for residents, tourists, people
  * sitting and standing, cars, car speed and boats. The rows of the table are blended, not switched.
@@ -176,41 +190,23 @@ export function gustAt(seconds, out = { factor: 1, swing: 0 }) {
  * @param {Object} [out]
  */
 export function populationFactors(w, out = {}) {
-  let residents = 1;
-  let tourists = 1;
-  let sitting = 1;
-  let cars = 1;
-  let carSpeed = 1;
-  let boats = 1;
-  const mul = (k, r, t, s, c, v, b) => {
-    residents *= 1 + (r - 1) * k;
-    tourists *= 1 + (t - 1) * k;
-    sitting *= 1 + (s - 1) * k;
-    cars *= 1 + (c - 1) * k;
-    carSpeed *= 1 + (v - 1) * k;
-    boats *= 1 + (b - 1) * k;
-  };
   const snowing = sstep(w.snow / 0.3);
   const rain = snowing > 0.5 ? 0 : w.rain;
+  const k = _popWeights;
   // drizzle 0.15, rain 0.5, shower 1.0: three rows, each fading into the next
-  const drizzle = sstep(rain / 0.12) * (1 - sstep((rain - 0.2) / 0.25));
-  const steady = sstep((rain - 0.2) / 0.25) * (1 - sstep((rain - 0.6) / 0.3));
-  const shower = sstep((rain - 0.6) / 0.3);
-  mul(drizzle, 0.9, 0.75, 0.3, 1.05, 1, 0.8);
-  mul(steady, 0.8, 0.55, 0.05, 1.1, 1, 0.6);
-  mul(shower, 0.4, 0.25, 0, 1.1, 0.8, 0.3);
-  mul(snowing, 0.9, 0.8, 0.1, 0.9, 0.7, 0);
-  mul(sstep((w.fogDensity - 0.0012) / 0.003), 1.0, 0.9, 0.8, 1.0, 0.85, 0.7);
-  mul(sstep((w.windSpeed - 8) / 4), 0.9, 0.7, 0.3, 1.0, 1, 0.5);
-  mul(sstep((-10 - w.temp) / 5), 0.8, 0.5, 0.02, 1.0, 1, 1);
-  const fine = sstep((w.temp - 13) / 4) * w.sunshine * (1 - sstep(rain / 0.05)) * (1 - snowing) * (1 - sstep((w.windSpeed - 5) / 3));
-  mul(fine, 1.1, 1.3, 1.5, 1.0, 1, 1.2);
-  out.residents = residents;
-  out.tourists = tourists;
-  out.sitting = sitting;
-  out.cars = cars;
-  out.carSpeed = carSpeed;
-  out.boats = boats;
+  k[0] = sstep(rain / 0.12) * (1 - sstep((rain - 0.2) / 0.25));
+  k[1] = sstep((rain - 0.2) / 0.25) * (1 - sstep((rain - 0.6) / 0.3));
+  k[2] = sstep((rain - 0.6) / 0.3);
+  k[3] = snowing;
+  k[4] = sstep((w.fogDensity - 0.0012) / 0.003);
+  k[5] = sstep((w.windSpeed - 8) / 4);
+  k[6] = sstep((-10 - w.temp) / 5);
+  k[7] = sstep((w.temp - 13) / 4) * w.sunshine * (1 - sstep(rain / 0.05)) * (1 - snowing) * (1 - sstep((w.windSpeed - 5) / 3));
+  for (let j = 0; j < POP_KEYS.length; j++) {
+    let v = 1;
+    for (let i = 0; i < POP_ROWS.length; i++) v *= 1 + (POP_ROWS[i][j] - 1) * k[i];
+    out[POP_KEYS[j]] = v;
+  }
   return out;
 }
 

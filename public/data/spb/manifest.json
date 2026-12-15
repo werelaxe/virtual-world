@@ -407,10 +407,10 @@
   {
    "id": "trinity",
    "name": "Троицкий собор",
-   "lat": 59.9164,
-   "lon": 30.3083,
-   "e": -416.54,
-   "n": -2519.16
+   "lat": 59.91647,
+   "lon": 30.30585,
+   "e": -553.16,
+   "n": -2511.37
   },
   {
    "id": "aurora",
@@ -506,25 +506,25 @@
   "boats": true
  },
  "stats": {
-  "buildings": 26360,
-  "land": 22004,
-  "roads": 13246,
-  "areas": 73887,
-  "ways": 108179,
-  "rails": 3506,
-  "bridges": 519,
+  "buildings": 26330,
+  "land": 21989,
+  "roads": 13251,
+  "areas": 73838,
+  "ways": 108310,
+  "rails": 3558,
+  "bridges": 674,
   "barriers": 19423,
-  "props": 151729,
+  "props": 151699,
   "water": 1018,
   "pois": 28312,
-  "parts": 22004,
-  "chunkBytes": 19417095,
+  "parts": 22492,
+  "chunkBytes": 19471479,
   "tiles": 1665,
-  "farBytes": 1488056,
-  "navBytes": 2308323,
-  "overviewBytes": 2946681,
-  "totalBytes": 26160155
+  "farBytes": 1489257,
+  "navBytes": 2308486,
+  "overviewBytes": 2948118,
+  "totalBytes": 26217340
  },
- "generated": "2026-12-15T00:06:43Z",
+ "generated": "2026-12-15T05:44:40Z",
  "attribution": "© OpenStreetMap contributors, ODbL"
 }

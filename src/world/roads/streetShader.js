@@ -59,12 +59,17 @@ const COLOR = /* glsl */ `
   stRough = 0.85;
 
   if (sT == ${DECAL.KERB}) {
-    float q = sUv.x / 1.15;
+    // stones of 1.15 m counted along the edge's direction in world space, exactly as the ground shader
+    // lays the kerb face (MAT.KERB), so the joints and the tone of each stone run over top and face
+    float kAng = float(sV) * (3.14159265 / 256.0);
+    float q = dot(sP, vec2(cos(kAng), sin(kAng))) / 1.15;
+    float qf = fwidth(q) + 1e-5;
     float id = floor(q);
-    float h = vwHash12(vec2(id, sSeed));
-    sCol *= 0.9 + 0.2 * h;
+    float kVis = 1.0 - smoothstep(0.12, 0.45, qf);
+    float h = mix(0.5, vwHash12(vec2(id, 7.0)), kVis);
+    sCol *= 0.92 + 0.16 * h;
     sCol *= 1.0 + (sG - 0.5) * 0.3 * sFine + (vwNoise2(sP * 0.4) - 0.5) * 0.12;
-    sCol *= 1.0 - 0.6 * stJoint(q, 0.004, sF.x / 1.15);
+    sCol *= 1.0 - 0.6 * stJoint(q, 0.0035, qf);
     // the joint against the pavement, the worn arris over the roadway
     sCol *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.04 + sF.y, 1.0 - sUv.y)) * (1.0 - smoothstep(0.3, 1.0, sF.y));
     sCol *= 1.0 + 0.1 * (1.0 - smoothstep(0.0, 0.25, sUv.y));
@@ -192,15 +197,22 @@ const COLOR = /* glsl */ `
     stSky = 0.3;
     sWetDark = 1.0;
   } else if (sT == ${DECAL.RUT}) {
-    // a shallow trough: the middle polished pale by the tyres, broken up along its length
+    // variant 0: a shallow trough, the middle polished pale by the tyres, broken up along its length;
+    // variant 1: the dark band of oil drips down the middle of a lane, between the wheel tracks
     float y = sUv.y;
     float prof = 1.0 - y * y;
     prof *= prof;
     float along = vwNoise2(vec2(sUv.x * 0.11, sSeed * 0.37)) * 0.7 + vwNoise2(vec2(sUv.x * 0.9, sSeed)) * 0.3;
     float k = smoothstep(0.25, 0.65, along) * (0.55 + 0.45 * sWear);
-    sCol = ${glslColor('#6a6b6d')} * (0.92 + 0.16 * sN);
-    sA = prof * k * 0.42;
-    stRough = 0.78;
+    if (sV == 1) {
+      float drip = vwNoise2(sP * 2.3 + sSeed) * 0.6 + vwNoise2(sP * 0.7) * 0.4;
+      sCol = ${glslColor('#222326')} * (0.9 + 0.2 * sN);
+      sA = prof * smoothstep(0.3, 0.7, along * 0.6 + drip * 0.4) * (0.3 + 0.25 * sWear);
+    } else {
+      sCol = ${glslColor('#6a6b6d')} * (0.92 + 0.16 * sN);
+      sA = prof * k * 0.42;
+    }
+    stRough = sV == 1 ? 0.6 : 0.78;
     // after rain the water stays in the troughs longest
     float wet = uWetness * smoothstep(0.35, 0.8, prof * (0.6 + 0.6 * along));
     sCol = mix(sCol, vec3(0.012, 0.013, 0.015), wet);

@@ -20,6 +20,7 @@
  *
  * Wet weather (`uWetness`) darkens the walls and makes them glossier.
  */
+import { MeshDepthMaterial, RGBADepthPacking } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 
 export const FACADE_EXT_ID = 'vw-facade';
@@ -263,9 +264,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
       cur = 0.7 * (0.6 + 0.4 * step(0.5, fract(p.y / 0.05)));
       curCol = vec3(0.62, 0.6, 0.55);
     }
-  } else if (lit == 2) {
-    // a shop: something on display in the lower part
-    float shelf = step(q.y, 0.5) * vwNoise2(vec2(p.x * 3.0 + h.x * 9.0, p.y * 4.0));
+  }
+  float shelf = 0.0;
+  if (lit == 2) {
+    // a shop: goods on display in the lower part, shelves and a counter further in, a sign or a blind on top
+    float goods = step(q.y, 0.45) * smoothstep(0.35, 0.65, vwNoise2(vec2(p.x * 3.0 + h.x * 9.0, p.y * 5.0)));
+    float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * 0.55;
+    shelf = max(goods, shelves);
     room = mix(room, vec3(0.07, 0.06, 0.05), shelf);
   }
   vec3 inside = mix(room, curCol * 0.22, cur);
@@ -286,7 +291,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     lamp = vec3(0.95, 0.85, 0.6) * 0.5;
   } else if (lit == 2) {
     on = step(0.04, share) * step(h.y, 0.85) * step(share * 0.0 + 0.0, 1.0);
-    lamp = mix(vec3(1.0, 0.9, 0.75), vec3(0.85, 0.92, 1.0), step(0.6, h.x)) * 1.3;
+    lamp = mix(vec3(1.0, 0.88, 0.7), vec3(0.85, 0.92, 1.0), step(0.6, h.x)) * 0.8;
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
@@ -299,7 +304,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float glass = 1.0 - bars;
   // the reveal keeps the upper edge of the glass in shadow
   float recess = 1.0 - 0.35 * smoothstep(size.y - 0.22, size.y, p.y);
-  emis = glass * (sky * recess * 0.5 + on * lampCol * glow * 2.6);
+  emis = glass * (sky * recess * 0.5 + on * lampCol * glow * 2.6 * (1.0 - 0.7 * shelf));
   gloss = glass;
   return mix(inside * recess, frameCol, bars);
 }
@@ -739,4 +744,21 @@ export function applyFacadeMaterial(material, ctx) {
     },
   });
   return material;
+}
+
+/**
+ * Shadow depth material of the near building meshes (`mesh.customDepthMaterial`): iron (railings, grilles,
+ * consoles, gates), which the colour shader cuts out, casts no shadow instead of a solid sheet.
+ * @returns {import('three').MeshDepthMaterial}
+ */
+export function facadeDepthMaterial() {
+  const m = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  extendMaterial(m, {
+    id: 'vw-facade-depth',
+    vertexHeader: 'attribute vec4 aSurf;\nflat varying float vFacDepthCode;',
+    vertex: { begin_vertex: { after: 'vFacDepthCode = aSurf.x;' } },
+    fragmentHeader: 'flat varying float vFacDepthCode;',
+    fragment: { clipping_planes_fragment: { after: 'if (abs(vFacDepthCode - 21.0) < 0.5) discard;' } },
+  });
+  return m;
 }

@@ -12,10 +12,11 @@
  * cur.sample(pose);                            // pose.x y z hx hz slope (roadway height, bridges included)
  * cur.report(nav.occupancy, moverId, speed);   // keeps the shared register in step
  * ```
- * Everything is in place (no allocation after construction). One cursor per vehicle.
+ * `advance(ds)` moves `ds` metres along the lane line itself (`graph.stretch`), so a car on the outer lane of a
+ * bend gains no speed. Everything is in place (no allocation after construction). One cursor per vehicle.
  */
 import { createConnection } from './graph.js';
-import { createWalkStep } from './walk.js';
+import { createWalkStep, wdDe } from './walk.js';
 import { CROSS } from './const.js';
 
 /** `advance` results. */
@@ -150,12 +151,22 @@ export class LaneCursor {
         continue;
       }
       const end = g.laneEnd(this.de);
-      if (this.s + ds < end) {
-        this.s += ds;
-        return ev;
+      // travel along the lane line, which is longer than the centre line on the outside of a bend
+      if (this.s < end) {
+        const off = g.laneOffset(this.de, this.lane) + this.shift + this.offset;
+        for (let seg = 0; seg < 64 && ds > 0; seg++) {
+          const k = g.stretch(this.de, this.s, off);
+          const lim = Math.min(end, Math.max(g.stretchEnd, this.s + 1e-4));
+          if (this.s + ds / k < lim) {
+            this.s += ds / k;
+            return ev;
+          }
+          ds -= Math.max(0, lim - this.s) * k;
+          this.s = Math.max(this.s, lim);
+          if (lim >= end) break;
+        }
+        if (this.s < end) return ev;
       }
-      ds -= Math.max(0, end - this.s);
-      this.s = Math.max(this.s, end);
       if (this.next < 0 && this.ahead) this.ahead(this);
       if (this.next < 0) return EV_HELD;
       // across the junction, from where the vehicle is (a lane change still running is finished on the curve)
@@ -228,6 +239,10 @@ export class LaneCursor {
 const _w0 = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _w1 = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const WLUT = 32;
+// parameters of the length table of a step curve, closer together at the ends: a long straight walk across a
+// square has short handles, so its parametric speed changes fastest there
+const WT = new Float32Array(WLUT + 1);
+for (let i = 0; i <= WLUT; i++) WT[i] = (1 - Math.cos((Math.PI * i) / WLUT)) / 2;
 
 /**
  * `WalkCursor`: a pedestrian on the walk lanes of `nav.walk` (walk.js). Along a lane it keeps `lateral` metres
@@ -247,6 +262,14 @@ const WLUT = 32;
  * carriageway if `step.cross` is set: call `occupancy.crossEnter(step.key)`), `EV_JOINED` on the next lane
  * (`crossLeave`), `EV_HELD` at the end of a lane with nothing chosen.
  */
+/** Length of the derivative of the cubic Bezier `p` (x0 z0 .. x3 z3) at `t`. */
+function bezierSpeed(p, t) {
+  const u = 1 - t;
+  const hx = 3 * u * u * (p[2] - p[0]) + 6 * u * t * (p[4] - p[2]) + 3 * t * t * (p[6] - p[4]);
+  const hz = 3 * u * u * (p[3] - p[1]) + 6 * u * t * (p[5] - p[3]) + 3 * t * t * (p[7] - p[5]);
+  return Math.hypot(hx, hz);
+}
+
 export class WalkCursor {
   /** @param {import('./walk.js').WalkNet} walk */
   constructor(walk) {
@@ -367,11 +390,23 @@ export class WalkCursor {
         continue;
       }
       const end = this.next >= 0 ? this.s0 : this.walk.length(this.wd);
-      if (this.s + ds < end) {
-        this.s += ds;
-        return ev;
+      if (this.s < end) {
+        const g = this.walk.graph;
+        const de = wdDe(this.wd);
+        const off = this.walk.offset(this.wd) + this.lateral;
+        for (let seg = 0; seg < 64 && ds > 0; seg++) {
+          const k = g.stretch(de, this.s, off);
+          const lim = Math.min(end, Math.max(g.stretchEnd, this.s + 1e-4));
+          if (this.s + ds / k < lim) {
+            this.s += ds / k;
+            return ev;
+          }
+          ds -= Math.max(0, lim - this.s) * k;
+          this.s = Math.max(this.s, lim);
+          if (lim >= end) break;
+        }
+        if (this.s < end) return ev;
       }
-      ds -= Math.max(0, end - this.s);
       this.s = Math.max(this.s, end);
       if (this.next < 0 && this.ahead) this.ahead(this);
       if (this.next < 0) return EV_HELD;
@@ -400,7 +435,14 @@ export class WalkCursor {
       while (i < WLUT - 1 && lut[i + 1] < this.d) i++;
       this._i = i;
       const seg = lut[i + 1] - lut[i];
-      t = (i + (seg > 0 ? (this.d - lut[i]) / seg : 0)) / WLUT;
+      t = WT[i] + (WT[i + 1] - WT[i]) * (seg > 0 ? (this.d - lut[i]) / seg : 0);
+      // one Newton step on the length within the table interval (trapezoid of the parametric speed)
+      const v0 = bezierSpeed(p, WT[i]);
+      const v1 = bezierSpeed(p, t);
+      if (v1 > 1e-6) {
+        t -= (lut[i] + ((t - WT[i]) * (v0 + v1)) / 2 - this.d) / v1;
+        t = t < WT[i] ? WT[i] : t > WT[i + 1] ? WT[i + 1] : t;
+      }
     }
     const u = 1 - t;
     out.x = u * u * u * p[0] + 3 * u * u * t * p[2] + 3 * u * t * t * p[4] + t * t * t * p[6];
@@ -453,7 +495,7 @@ export class WalkCursor {
     let acc = 0;
     lut[0] = 0;
     for (let i = 1; i <= WLUT; i++) {
-      const t = i / WLUT;
+      const t = WT[i];
       const u = 1 - t;
       const x = u * u * u * p[0] + 3 * u * u * t * p[2] + 3 * u * t * t * p[4] + t * t * t * p[6];
       const z = u * u * u * p[1] + 3 * u * u * t * p[3] + 3 * u * t * t * p[5] + t * t * t * p[7];

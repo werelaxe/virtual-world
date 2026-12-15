@@ -9,8 +9,10 @@
  *   real ground floor openings, belts, cornices, balconies, bay windows);
  * - around the camera (setting `facade.reliefDistance`) the walls are replaced, a quarter of a tile at a time
  *   (125 m), by real relief: window reveals, surrounds, sandriks, cornice profiles, consoles, railings, doors
- *   in their recesses. Two meshes per quarter: `shell` casts shadows, `detail` does not. The flat mesh hides
- *   the walls of a quarter while its relief is shown (geometry groups over its sorted index buffer).
+ *   in their recesses. One mesh (one draw call) per quarter; it casts shadows when `facade.reliefShadows` is
+ *   on (iron is kept out of the shadow by `facadeDepthMaterial`). The flat mesh hides the walls of a quarter
+ *   while its relief is shown: its index buffer is sorted by quarter, and the ranges still shown are copied to
+ *   the front of the drawn index, so the flat mesh stays one draw call too.
  *
  * The same plan (src/world/facade/plan.js) feeds all three, so the window grid, the colours and every seeded
  * choice are identical at every distance.
@@ -26,6 +28,7 @@
 import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
+import { facadeDepthMaterial } from '../facade/material.js';
 
 const NONE = 0;
 const LOADING = 1;
@@ -63,9 +66,12 @@ function geometryOf(data) {
   return g;
 }
 
+let depthMaterial = null;
+
 function staticMesh(geometry, material, name, castShadow) {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
+  if (castShadow && name !== 'buildings') mesh.customDepthMaterial = depthMaterial || (depthMaterial = facadeDepthMaterial());
   mesh.userData.materialSlot = 'building';
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
@@ -100,23 +106,34 @@ export function buildingsLayer(ctx, tiles) {
     return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
 
-  /** Draw the flat mesh without the walls of the quarters that are shown as relief. */
+  /**
+   * Draw the flat mesh without the walls of the quarters that are shown as relief: the index ranges still
+   * shown are copied, in order, to the front of the index buffer and the draw range ends after them.
+   */
   function applyGroups(st) {
     const g = st.flat.geometry;
     const cells = st.cells;
-    g.clearGroups();
-    let start = cells[0];
-    let count = cells[1];
-    for (let c = 0; c < 4; c++) {
-      const s = cells[2 + 2 * c];
-      const n = cells[3 + 2 * c];
-      if (st.q[c].state === SHOWN) {
-        if (count > 0) g.addGroup(start, count, 0);
-        start = s + n;
-        count = 0;
-      } else count = s + n - start;
+    let mask = 0;
+    for (let c = 0; c < 4; c++) if (st.q[c].state === SHOWN) mask |= 1 << c;
+    if (mask === st.mask) return;
+    st.mask = mask;
+    const src = st.index0;
+    const attr = g.index;
+    const dst = attr.array;
+    let n = 0;
+    const put = (s, count) => {
+      if (count <= 0) return;
+      dst.set(src.subarray(s, s + count), n);
+      n += count;
+    };
+    put(cells[0], cells[1]);
+    for (let c = 0; c < 4; c++) if (!(mask & (1 << c))) put(cells[2 + 2 * c], cells[3 + 2 * c]);
+    g.setDrawRange(0, n);
+    if (attr.clearUpdateRanges) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, n);
     }
-    if (count > 0) g.addGroup(start, count, 0);
+    attr.needsUpdate = true;
   }
 
   function request(st, c, env) {
@@ -134,7 +151,7 @@ export function buildingsLayer(ctx, tiles) {
     const mat = tiles.materials.building;
     const shadows = !!ctx.settings.get('facade.reliefShadows');
     if (res.shell) {
-      q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c} shell`, shadows);
+      q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c}`, shadows);
       st.group.add(q.shell);
       q.shell.updateMatrixWorld(true);
     }
@@ -245,12 +262,14 @@ export function buildingsLayer(ctx, tiles) {
       const group = new Group();
       group.name = 'buildings';
       group.matrixAutoUpdate = false;
-      const flat = staticMesh(geometryOf(res.mesh), [mat], 'buildings flat', true);
+      const flat = staticMesh(geometryOf(res.mesh), mat, 'buildings flat', true);
       group.add(flat);
       const st = {
         tile,
         group,
         flat,
+        index0: flat.geometry.index.array.slice(),
+        mask: 0,
         cells: res.mesh.cells,
         bounds: res.mesh.cellBounds,
         disposed: false,
@@ -280,8 +299,6 @@ export function buildingsLayer(ctx, tiles) {
       const shadows = !!ctx.settings.get('facade.reliefShadows');
       for (const st of live) {
         if (!st.group.parent) continue; // built, not on screen yet
-        // `tiles.setMaterial` puts a single material on the mesh; the groups need an array.
-        if (!Array.isArray(st.flat.material)) st.flat.material = [st.flat.material];
         for (let c = 0; c < 4; c++) {
           const q = st.q[c];
           const d = distanceTo(st, c, cam);

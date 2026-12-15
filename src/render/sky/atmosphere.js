@@ -238,8 +238,16 @@ export function createAtmosphere() {
 
 /** Tunable estimates (life.md marks all of the look as [E]). */
 export const TUNE = {
-  /** Sky radiance -> ambient light. Above 1 because the shade of a street is also lit by its own walls. */
+  /**
+   * Sky radiance -> ambient light under a closed cloud deck. Above 1 because the shade of a street is also lit
+   * by its own walls.
+   */
   ambientGain: 1.3,
+  /**
+   * ... under a clear sky: a street sees only a strip of it, so the shade is darker for its sky; sun and shade
+   * then differ about four times on the ground, as in a photograph of a sunny street.
+   */
+  ambientGainClear: 1.0,
   /**
    * ... and without the sun: a street sees only a strip of the sky (view factor about a half) and its walls
    * throw nothing back. Keeps the White Night at about a fifth of an overcast noon (life.md §9.2).
@@ -372,7 +380,7 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   up[2] += dark * (f[2] + cg[2] * overcast);
   const desat = lerp(TUNE.ambientDesatDusk, lerp(TUNE.ambientDesatDay, 0.9, overcast), day);
   desat3(out.ambientSky, up, desat);
-  const gain = lerp(TUNE.ambientGainNight, TUNE.ambientGain, smoothstep(-6, 3, e));
+  const gain = lerp(TUNE.ambientGainNight, lerp(TUNE.ambientGainClear, TUNE.ambientGain, overcast), smoothstep(-6, 3, e));
   scale3(out.ambientSky, out.ambientSky, gain);
   out.ambientDesat = desat;
 

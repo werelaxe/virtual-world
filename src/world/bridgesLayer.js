@@ -17,11 +17,15 @@
  * b.get(112);                    // {id, n, water, type, struct, L, hw: [left, right], runs, spans, piers, draw, leaves, ax}
  * b.anchors('horse-tamer');      // [{bridge, name, kind, x, y, z, yaw, along, across}] world metres, loaded tiles
  * ctx.events.on('bridges:anchors', () => {...});   // the set of anchors changed
+ * b.opening(112);                // 0..1 how far the draw span is up now (life.md 10.4 timetable; state only)
  * ```
+ * The drawbridge state follows the timetable of life.md 10.4 by `ctx.env.time` / `dayOfYear`; the leaves are not
+ * drawn raised yet (the deck stays down), so it is for boats, traffic and crowds to read.
  */
 import { Mesh, Group } from 'three';
 import { geometryFromMeshData } from './meshdata.js';
 import { getRailings } from './embankments/railings.js';
+import { drawOpening, LEAF_ANGLE } from './bridges/schedule.js';
 
 /** Metres of shore field sent around a tile: enough for the far end of the longest bridge. */
 const FIELD_MARGIN = 700;
@@ -90,8 +94,11 @@ function defineSettings(settings) {
 
 /** `ctx.world.bridges`. */
 class BridgesApi {
-  constructor(events) {
+  constructor(events, env) {
     this._events = events;
+    this._env = env;
+    /** Raised angle of the leaves when fully open, radians. */
+    this.leafAngle = LEAF_ANGLE;
     /** @type {Map<number, Object>} */
     this._info = new Map();
     /** @type {Map<string, Object[]>} anchors per built tile object */
@@ -101,6 +108,15 @@ class BridgesApi {
   /** What is known about a bridge (from any loaded tile of it), or null. */
   get(id) {
     return this._info.get(id) || null;
+  }
+
+  /**
+   * How far the draw span of a bridge is raised now, 0..1 (0 for bridges that do not open).
+   * @param {number|string} idOrName bridge id or `BridgePiece.n`
+   */
+  opening(idOrName) {
+    const name = typeof idOrName === 'string' ? idOrName : (this._info.get(idOrName) || {}).n;
+    return drawOpening(name, this._env.time, this._env.dayOfYear);
   }
 
   /** All bridges seen in loaded tiles. */
@@ -157,7 +173,7 @@ export default {
     const railings = await getRailings(ctx);
     const city = ctx.city;
     const T = city.tileSize;
-    const api = new BridgesApi(ctx.events);
+    const api = new BridgesApi(ctx.events, ctx.env);
     ctx.world.bridges = api;
     const offs = [];
     let serial = 0;

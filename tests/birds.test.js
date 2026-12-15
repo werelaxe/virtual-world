@@ -282,6 +282,39 @@ describe('birds: flocks', () => {
     expect(dist(5)).toBeGreaterThan(dist(1.3));
   });
 
+  it('a car driving through the flock sends it up while the player is far away', () => {
+    const F = newFlocks([pigeonSite()]);
+    const car = { x: -60, z: 1, speed: 9 };
+    F.vehicles = (x, z, r, out) => {
+      if (Math.hypot(car.x - x, car.z - z) > r) return false;
+      out.x = car.x;
+      out.z = car.z;
+      out.vx = car.speed;
+      out.vz = 0;
+      out.speed = car.speed;
+      return true;
+    };
+    const far = threatAt(0, 90);
+    for (let k = 0; k < 300; k++) F.update(1 / 30, far, cam(0, 90));
+    expect(F.counts.flying).toBe(0);
+    let flown = 0;
+    for (let k = 0; k < 450; k++) {
+      car.x += car.speed / 30;
+      F.update(1 / 30, far, cam(0, 90));
+      flown = Math.max(flown, F.counts.flying);
+    }
+    expect(flown).toBeGreaterThan(20);
+    // without a car nothing happens
+    const G = newFlocks([pigeonSite()]);
+    G.vehicles = () => false;
+    let none = 0;
+    for (let k = 0; k < 750; k++) {
+      G.update(1 / 30, far, cam(0, 90));
+      none = Math.max(none, G.counts.flying);
+    }
+    expect(none).toBe(0);
+  });
+
   it('nothing pops: groups come and go beyond the draw distance, and the pool keeps memory flat', () => {
     const sites = [];
     for (let k = 0; k < 20; k++) sites.push({ ...pigeonSite(k * 120, 0, 20), seed: k });
@@ -386,6 +419,33 @@ describe('birds: drawing', () => {
     for (let k = 0; k < 30 * 20; k++) S.update(1 / 30, { x: 0, y: 1.7, z: 0 }, 600);
     expect(S.counts.flocks).toBeGreaterThan(0);
     for (const f of S.flocks.values()) expect(Math.hypot(f.cx, f.cz)).toBeGreaterThan(150);
+  });
+
+  it('far flocks keep above a cathedral under their circle', () => {
+    // a cathedral 100 m high, 100 m across, 300 m east of the player
+    const W = makeWorld();
+    const dome = (x, z) => Math.hypot(x - 300, z) < 50;
+    W.top = (x, z) => (dome(x, z) ? 100 : 0.15);
+    W.ground = (x, z, yRef) => (dome(x, z) && yRef >= 100 ? 100 : 0.15);
+    W.isWater = () => false;
+    const S = new SkyBirds(W);
+    S.pres = presence({ day: 200, hour: 21, sunAlt: 3 });
+    S.density = 1.5;
+    let low = 0;
+    let seen = 0;
+    for (let k = 0; k < 30 * 120; k++) {
+      S.update(1 / 30, { x: 0, y: 1.7, z: 0 }, 900);
+      if (k < 30 * 20) continue;
+      for (const f of S.flocks.values()) {
+        for (const b of f.birds) {
+          if (!dome(b.x, b.z)) continue;
+          seen++;
+          if (b.y < 100) low++;
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(50);
+    expect(low / seen).toBeLessThan(0.02);
   });
 });
 

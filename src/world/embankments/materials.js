@@ -124,6 +124,16 @@ const STONE_EXT = {
         embC *= 0.75 + 0.4 * vwHash12(vec2(floor(embB), 2.0)) + 0.15 * vwNoise2(vec2(embU * 3.0, vEmb.z * 20.0));
         embC = mix(embC, embC * 0.3, embJoint0(embJ, embAa));
       }
+      if (embKind < 3.5) {
+        // rapakivi granite (street.md 7.2): pale feldspar ovoids and dark specks in the pink ground, seen up
+        // close only (faded out before they shimmer)
+        vec2 embQ2 = vec2(embU + 0.37 * embP.y, embP.y + 0.5 * (embP.x + embP.z));
+        float embFine = 1.0 - smoothstep(0.006, 0.03, embAa);
+        float embOv = smoothstep(0.6, 0.7, vwNoise2(embQ2 * 21.0 + vEmb.z * 31.0));
+        float embDark = smoothstep(0.68, 0.76, vwNoise2(embQ2 * 53.0 + 5.0));
+        embC = mix(embC, embC * vec3(1.3, 1.16, 1.06), embOv * embFine * 0.65);
+        embC = mix(embC, embC * 0.42, embDark * embFine * 0.55);
+      }
       embC *= mix(1.0, 0.72, uWetness * step(embKind, 3.5) + uWetness * step(8.5, embKind));
       embC = mix(embC, vec3(0.86, 0.88, 0.92), uSnow * smoothstep(0.55, 0.9, vVwWorldNormal.y));
       diffuseColor.rgb = embC;`,

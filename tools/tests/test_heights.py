@@ -141,3 +141,27 @@ def test_styles_and_eras():
     assert era_from(2015, None) == "modern"
     assert era_from(None, "khrushchev") == "soviet"
     assert era_from(None, None) is None
+
+
+# ----------------------------------------------------------------------------- parts: levels of the parent
+
+def test_part_min_level_uses_the_storey_height_of_its_parent():
+    """The upper floors of a 15-storey block with 2.8 m storeys start at 14 x 2.8 m, not at 14 x 3 m."""
+    v = volume({"building:part": "yes", "building:levels": "15", "building:min_level": "14", "roof:shape": "flat"},
+               k="apartments", era="soviet", is_part=True, storey=2.8)
+    assert v["mh"] == pytest.approx(39.2)
+    assert v["h"] == pytest.approx(42.0)
+    assert v["lv"] == 1
+
+
+def test_tagged_height_that_disagrees_with_the_storeys_is_shared_between_the_levels():
+    """A part tagged levels 15, min_level 14 and a height lower than 14 assumed storeys never starts on the ground."""
+    v = volume({"building:part": "yes", "building:levels": "15", "building:min_level": "14", "height": "44",
+                "roof:shape": "flat"}, is_part=True)
+    assert v["h"] == pytest.approx(44.0)
+    assert v["mh"] == pytest.approx(44.0 * 14 / 15, abs=0.01)
+
+
+def test_church_parts_count_window_tiers():
+    v = volume({"building:part": "yes", "height": "40", "min_height": "10"}, k="church", is_part=True, religious=True)
+    assert 1 <= v["lv"] <= 3

@@ -10,6 +10,7 @@ import { buildEmbankments, BAY_STRIDE, POST_STRIDE } from '../src/world/embankme
 import { bridgeStyle, spanLayout, BRIDGE, STRUCT } from '../src/world/bridges/types.js';
 import { wetRuns, layoutSpans, undersideFn, buildBridges } from '../src/world/bridges/build.js';
 import { deckProfile } from '../src/world/bridges.js';
+import { drawOpening } from '../src/world/bridges/schedule.js';
 
 const finite = (arr) => Array.prototype.every.call(arr, (v) => Number.isFinite(v));
 
@@ -212,5 +213,18 @@ describe('bridge builder', () => {
     expect(mid.bays.length).toBe(0);
     expect(mid.posts.length).toBe(0);
     expect(mid.mesh.triangles).toBeLessThan(near.mesh.triangles);
+  });
+});
+
+describe('drawbridge timetable', () => {
+  it('raises Palace Bridge in the summer night only', () => {
+    expect(drawOpening('Дворцовый мост', 2, 180)).toBe(1);
+    expect(drawOpening('Дворцовый мост', 3.0, 180)).toBe(0); // closed between the two openings
+    expect(drawOpening('Дворцовый мост', 13, 180)).toBe(0);
+    expect(drawOpening('Дворцовый мост', 2, 20)).toBe(0); // winter
+    expect(drawOpening('Аничков мост', 2, 180)).toBe(0);
+    const rising = drawOpening('Дворцовый мост', 1 + 12 / 60, 180);
+    expect(rising).toBeGreaterThan(0);
+    expect(rising).toBeLessThan(1);
   });
 });

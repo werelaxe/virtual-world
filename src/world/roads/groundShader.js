@@ -104,7 +104,7 @@ const COLOR = /* glsl */ `
       // tone at three scales: stretches laid in different years, the mottle of a metre, the grain
       float gMot = vwNoise2(gPl * 0.85 + 3.1);
       float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
-      gCol *= 1.0 + (gN1 - 0.5) * 0.26 + (gN2 - 0.5) * 0.16 * gMid + (gMot - 0.5) * 0.12 * gMotV;
+      gCol *= 1.0 + (gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.24 * gMid + (gMot - 0.5) * 0.2 * gMotV;
       gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.3 : 0.2) * gFine + (gGrit - 0.5) * (gRoad ? 0.34 : 0.22) * gFiner;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
       float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.55 : 0.3);
@@ -202,16 +202,19 @@ const COLOR = /* glsl */ `
       float tone = 0.14;
       if (gMat == ${MAT.FLAGS}) { sz = vec2(0.9, 0.62); jw = vec2(0.014); tone = 0.24; }
       else if (gMat == ${MAT.CONCRETE}) { sz = vec2(3.0, 1.75); jw = vec2(0.012); tone = 0.1; }
-      else if (gMat == ${MAT.KERB}) { sz = vec2(1.3, 4.0); jw = vec2(0.004, 0.0); tone = 0.12; }
+      else if (gMat == ${MAT.KERB}) { sz = vec2(1.15, 4.0); jw = vec2(0.004, 0.0); tone = 0.16; }
       else if (gMat == ${MAT.STEPS}) { sz = vec2(1.2, 0.34); jw = vec2(0.004, 0.012); tone = 0.08; }
       vec2 lp = gMat == ${MAT.STEPS} ? gL.yx : gL;
       vec2 pc = lp / sz;
       vec2 f = fwidth(pc);
       float row = floor(pc.y);
-      vec2 q = vec2(pc.x + vwHash12(vec2(row, 7.0)), pc.y);
+      // kerb stones are not shifted by row and take their tone from the index along only: the street decals
+      // lay the kerb tops by the same rule (streetShader, DECAL.KERB)
+      bool kb = gMat == ${MAT.KERB};
+      vec2 q = vec2(pc.x + (kb ? 0.0 : vwHash12(vec2(row, 7.0))), pc.y);
       float vis = gndCells(f);
       vec2 id = floor(q);
-      float h = mix(0.5, vwHash12(id), vis);
+      float h = mix(0.5, vwHash12(kb ? vec2(id.x, 7.0) : id), vis);
       float h2 = vwHash12(id + 31.0);
       float jt = gndJoint(q, jw / sz, f);
       if (gMat == ${MAT.SLABS}) gCol = mix(gCol, ${cPink}, step(h2, 0.15) * vis * 0.5);
@@ -242,7 +245,7 @@ const COLOR = /* glsl */ `
         gPud = 0.5;
       }
       gRough = gMat == ${MAT.CONCRETE} ? 0.93 : 0.8;
-    } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED}) {
+    } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED} || gMat == ${MAT.WORN}) {
       float g1 = vwFbm2(gPl * 0.085 + 2.0);
       gCol *= 0.82 + 0.3 * g1;
       // a lawn at 60 degrees north is never one green: duller, with darker lush hollows and paler dry humps
@@ -258,6 +261,13 @@ const COLOR = /* glsl */ `
       float clump = vwNoise2(gPl * 5.3);
       gCol *= 1.0 + (clump - 0.5) * 0.34 * (1.0 - smoothstep(0.05, 0.3, gFw)) + (blade - 0.5) * 0.6 * gFine;
       if (gMat == ${MAT.GRASS}) gCol = mix(gCol, ${cEarth} * (0.85 + 0.3 * gGrain), bare * 0.6);
+      else if (gMat == ${MAT.WORN}) {
+        // the edge of a lawn along a path: trodden to earth, tufts surviving further out
+        float wv = vGnd.w / 255.0;
+        float wn = vwNoise2(gPl * 1.7 + 17.0) * 0.6 + vwNoise2(gPl * 6.0 + 3.0) * 0.4;
+        float wa = smoothstep(0.2, 0.8, wv * 1.05 + (wn - 0.5) * 0.8);
+        gCol = mix(gCol, ${cEarth} * (0.78 + 0.3 * gGrain + 0.1 * wn), wa * 0.9);
+      }
       else if (gMat == ${MAT.FOREST}) gCol = mix(gCol, ${cEarth} * 0.8, smoothstep(0.35, 0.7, clump) * 0.45);
       else {
         // flowers: dots of colour over dark earth and leaves
@@ -318,7 +328,7 @@ const COLOR = /* glsl */ `
     if (gW > 0.002) {
       float damp = clamp(gW * 1.6 - (1.0 - gW) * (gN2 * 0.7 + gN1 * 0.3), 0.0, 1.0);
       float pn = vwNoise2(gPl * 0.27 + 71.0) * 0.6 + gN1 * 0.25 + gN2 * 0.15;
-      float pth = mix(0.9, 0.56, gW) + (1.0 - gPud) * 0.12;
+      float pth = mix(0.9, 0.67, gW) + (1.0 - gPud) * 0.12; // life.md §9.8: 5-15 % of pavements, 20-30 % of yards
       float pud = gUp * step(0.01, gPud) * smoothstep(pth, pth + 0.03, pn);
       gCol *= mix(1.0, mix(1.0, 0.64, clamp(gPor, 0.0, 1.0)) / (gPor > 1.0 ? gPor * 0.5 + 0.5 : 1.0), damp);
       gRough = mix(gRough, mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)), damp);

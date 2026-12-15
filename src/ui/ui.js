@@ -17,6 +17,14 @@
  * ctx.ui.showCard({ title: 'Трамвай № 3', kicker: 'Маршрут', rows: [['Интервал', '8 минут']], text: '…' });
  * ```
  *
+ * More of the API (see the object built at the end of `create`): `openMenu(panel?)`, `closeMenu()`,
+ * `toggleMenu(panel?)`, `openSetting(key)`, `travelTo(placeId)`, `travelToPoint(x, z, 'walk'|'fly')`,
+ * `showOnMap(placeId)`, `showPlaceInList(placeId)`, `showPlace(placeId)`, `showBuilding(info)`, `hideCard()`,
+ * `interact()`, `setPhotoMode(on)`, `savePhoto()`, `setHudVisible(on)`, `showStart()`, `start()`,
+ * `removePanel(id)`; `state` (read only: `phase`, `started`, `menu`, `photo`, `shown`, `touch`, `lockRefused`),
+ * `layer` (the `.vw-ui` element), `info` (places and tile queries, worldInfo.js), `map` (the city plan,
+ * mapData.js). Built-in panel ids: `places`, `map`, `time`, `settings`, `help`.
+ *
  * Events (on `ctx.events`): `ui:ready {ui}` — the API above is in place (a system that started earlier adds
  * its panel then: `if (ctx.ui.addPanel) add(); else ctx.events.on('ui:ready', add)`); `ui:start {}` — fired
  * synchronously inside the click or key press that begins the walk (resume an AudioContext there);

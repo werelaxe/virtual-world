@@ -11,8 +11,9 @@
  *   is sorted: first everything that is not a wall (roofs, undersides, gables, the roofscape), then the walls
  *   of the four quarters of the tile (`mesh.cells`), so that a quarter can be hidden while its relief is shown;
  * - `relief: c` (quarter 0..3 of the tile; x east then y north: `(x >= T/2) + 2 * (y >= T/2)`): the walls of
- *   that quarter as real relief, in two meshes: `shell` (wall planes, glass, cornices, balcony slabs: what
- *   casts shadows) and `detail` (reveals, sills, surrounds, brackets, railings).
+ *   that quarter as real relief, in one mesh `shell` (one draw call; iron is kept out of the shadow by the
+ *   depth material of facade/material.js). With `split: true` the small pieces (reveals, sills, surrounds,
+ *   brackets, railings) go to a second mesh `detail` instead.
  *
  * A building with a carved passage is drawn whole (the upper half extended to the ground, with an arch cut at
  * every mouth of `ao`), plus the side walls of the passage from its lower halves and the ceiling. The collision
@@ -104,6 +105,7 @@ const lin3 = (c) => [srgbToLinearByte(c[0]), srgbToLinearByte(c[1]), srgbToLinea
  * @typedef {Object} BuildingsOptions
  * @property {'near'|'mid'} [lod] `mid`: one quad per wall, coarse curved roofs, no solids
  * @property {number} [relief] quarter of the tile (0..3) to build as relief instead of the tile mesh
+ * @property {boolean} [split] with `relief`: put the small pieces in a second mesh `detail`
  * @property {Object} [style] `manifest.style` of the city (palettes)
  * @property {boolean} [solids] also return the collision data (default: only at near)
  * @property {number} [tileSize] metres (default 250): where the quarters meet
@@ -182,7 +184,7 @@ function boundsOf(mb) {
  *   shell?: import('./meshbuf.js').MeshData|null, detail?: import('./meshbuf.js').MeshData|null}}
  *   At near the mesh also carries `cells` (index ranges `[start, count]` of: everything but walls, then the walls
  *   of quarters 0..3) and `cellBounds` (6 numbers per quarter, Infinity when empty). With `relief` the result is
- *   `{ shell, detail, stats }`.
+ *   `{ shell, detail, stats }` (`detail` is null unless `opts.split`).
  */
 export function buildBuildings(tile, opts = {}) {
   const reliefCell = opts.relief !== undefined && opts.relief !== null ? opts.relief | 0 : -1;
@@ -205,7 +207,7 @@ export function buildBuildings(tile, opts = {}) {
   const base = W.buffer(4096);
   const cells = level === LEVEL_FLAT ? [W.buffer(2048), W.buffer(2048), W.buffer(2048), W.buffer(2048)] : null;
   const shell = level === LEVEL_RELIEF ? W.buffer(8192) : null;
-  const detail = level === LEVEL_RELIEF ? W.buffer(8192) : null;
+  const detail = level === LEVEL_RELIEF ? (opts.split ? W.buffer(8192) : shell) : null;
   const E = { W, vp: null, level, lin: null, shell: base, detail: base };
   const cellOf = (seg) => ((seg.ax + seg.bx) / 2 >= half ? 1 : 0) + ((seg.ay + seg.by) / 2 >= half ? 2 : 0);
 
@@ -243,7 +245,7 @@ export function buildBuildings(tile, opts = {}) {
   stats.skipped = Math.max(0, total - stats.volumes);
 
   if (level === LEVEL_RELIEF) {
-    return { mesh: null, solids: null, shell: shell.finish(), detail: detail.finish(), stats };
+    return { mesh: null, solids: null, shell: shell.finish(), detail: detail !== shell ? detail.finish() : null, stats };
   }
   let solids = null;
   if (wantSolids) {

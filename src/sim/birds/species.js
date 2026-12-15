@@ -17,6 +17,18 @@ export const NOON_GUN = Object.freeze({
   spb: Object.freeze({ lat: 59.9488, lon: 30.317, range: 1500 }),
 });
 
+/**
+ * Feeding spots by monuments that the tile data does not carry as `memorial` props because they are hand-built
+ * landmarks (life.md 7.1: pigeons gather "around every memorial statue", "80–200 on big squares"). Each one is
+ * a pigeon group like those of the tiles: centre, radius of its patch (metres), number of birds at full density.
+ */
+export const FEEDING = Object.freeze({
+  spb: Object.freeze([
+    // Palace Square: south-east of the Alexander Column, between the column and the arch of the General Staff
+    Object.freeze({ lat: 59.93889, lon: 30.31599, r: 8, n: 40 }),
+  ]),
+});
+
 /** Speed of sound, m/s. */
 export const SOUND_SPEED = 340;
 

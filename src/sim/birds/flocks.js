@@ -167,6 +167,8 @@ const KIND_SP = {
 
 /** Kinds that live in the air or over water: simulated and drawn to the sky distance. */
 const AIRY = new Set([KIND.GULL_AIR]);
+/** Ground groups that a passing car or tram sends up (the `vehicles` hook). */
+const ROADSIDE = new Set([KIND.PIGEON, KIND.CROW, KIND.SPARROW]);
 
 export class Group {
   /**
@@ -211,6 +213,9 @@ export class Group {
     this.az = 0;
     this.ducklings = false;
     this.mandarin = false;
+    /** The nearest moving vehicle, as a threat (`Flocks.vehicles`); refreshed a few times a second. */
+    this.veh = null;
+    this.vehT = 0;
   }
 }
 
@@ -256,7 +261,12 @@ export class Flocks {
     /** Boats near a point, for gulls to follow: `(x, z, r, out[]) => count` with out entries `{x, z, hx, hz, speed}`. */
     this.boats = null;
     this._boatList = [];
-    this.counts = { birds: 0, groups: 0, active: 0, flying: 0, takeoffs: 0, removed: 0, spawned: 0 };
+    /**
+     * Moving vehicles near a point, so that a car or a tram flushes pigeons off the roadway:
+     * `(x, z, r, out) => boolean`, filling `out` `{x, z, vx, vz, speed}` with the nearest one within `r`.
+     */
+    this.vehicles = null;
+    this.counts = { birds: 0, groups: 0, active: 0, flying: 0, takeoffs: 0, removed: 0, spawned: 0, flushes: 0, byVehicle: 0 };
     this._sortT = 0;
     this._rng = new Rng(seedFrom('birds', 'flocks'));
     this._view = null;
@@ -329,7 +339,8 @@ export class Flocks {
     // activation, deactivation, removal of orphans
     for (let k = this.groups.length - 1; k >= 0; k--) {
       const g = this.groups[k];
-      const reach = (g.airy ? D.sky : D.distance) + 30 + g.r;
+      // gulls over the water show white against it and are kept a third further (life.md 13)
+      const reach = (g.airy ? D.sky * 1.33 : D.distance) + 30 + g.r;
       const dx = g.x - threat.x;
       const dz = g.z - threat.z;
       g.dist = Math.sqrt(dx * dx + dz * dz);
@@ -366,7 +377,8 @@ export class Flocks {
     for (let k = 0; k < act.length; k++) {
       const g = act[k];
       if (gunFired && g.noonDue >= 0 && this._crossed(g.noonDue)) this._noonFlush(g, threat);
-      this._group(g, dt, threat, cam);
+      const th = this.vehicles !== null && ROADSIDE.has(g.kind) && g.dist < D.distance ? this._vehicle(g, dt, threat) : threat;
+      this._group(g, dt, th, cam);
       birds += g.birds.length;
       for (let i = 0; i < g.birds.length; i++) if (g.birds[i].state === ST.FLY) flying++;
     }
@@ -375,6 +387,23 @@ export class Flocks {
     this.counts.groups = this.groups.length;
     this.counts.active = act.length;
     this.counts.flying = flying;
+  }
+
+  /** The threat a group reacts to: the player, or a car or tram that is nearer (polled a few times a second). */
+  _vehicle(g, dt, threat) {
+    let v = g.veh;
+    if (v === null) v = g.veh = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, flying: false, still: 0, on: false };
+    g.vehT -= dt;
+    if (g.vehT <= 0) {
+      g.vehT = 0.15 + g.u * 0.1;
+      v.on = this.vehicles(g.x, g.z, g.r + 14, v) === true;
+      v.y = g.y;
+    } else if (v.on) {
+      v.x += v.vx * dt;
+      v.z += v.vz * dt;
+    }
+    if (!v.on) return threat;
+    return Math.hypot(v.x - g.x, v.z - g.z) < g.dist ? v : threat;
   }
 
   _unseen(g, cam) {
@@ -697,14 +726,30 @@ export class Flocks {
       g.perches = P;
       g.perchT = unsure ? 8 : Infinity;
     } else if (g.kind === KIND.GULL_PERCH) {
+      // the top of the parapet or railing; until the embankment has been built (a worker), the pavement in
+      // front of it, asked again every few seconds: the gull then hops up
       const gy = W.ground(pts[0], pts[1], 6);
-      const P = new Float32Array(5);
-      if (W.rail(pts[0], pts[1], 2.5, gy, _q)) P.set([_q.x, _q.y, _q.z, pts[3], 0]);
-      else P.set([pts[0], gy, pts[1], pts[3], 0]);
+      const old = g.perches && g.perches.length === 5 ? g.perches : null;
+      const P = old || new Float32Array(5);
+      const occ = old ? P[4] : 0;
+      const found = W.rail(pts[0], pts[1], 2.5, gy, _q);
+      if (found) P.set([_q.x, _q.y, _q.z, pts[3], occ]);
+      else P.set([pts[0], gy, pts[1], pts[3], occ]);
       g.perches = P;
-      g.perchT = Infinity;
+      g.perchT = found ? Infinity : 3;
       g.ax = pts[4];
       g.az = pts[5];
+      if (found && old) {
+        for (const b of g.birds) {
+          if (b.state !== ST.PERCH || b.perch !== 0) continue;
+          const y = P[1] + b.lift;
+          if (Math.abs(b.y - y) < 0.2) continue;
+          b.hx = P[0];
+          b.hy = y;
+          b.hz = P[2];
+          this._hop(b, P[0], y, P[2], 0.5, 0.4, NX.PERCH);
+        }
+      }
     } else if (g.kind === KIND.CROW_PERCH || g.kind === KIND.TIT || g.kind === KIND.CROW || g.kind === KIND.JACKDAW) {
       // trees: x, z, height, crown radius
       const n = pts.length >> 2;
@@ -1092,7 +1137,7 @@ export class Flocks {
     let flush = false;
     let fx = 0;
     let fz = 0;
-    const near = g.dist < g.r + 12 || threat.flying;
+    const near = threat.flying || Math.hypot(threat.x - g.x, threat.z - g.z) < g.r + 12;
     for (let i = 0; i < g.birds.length; i++) {
       const b = g.birds[i];
       if (b.state === ST.GROUND) {
@@ -1166,6 +1211,8 @@ export class Flocks {
     az /= l;
     this._planCircuit(g, ax, az, dur);
     g.cool = 6;
+    this.counts.flushes++;
+    if (threat !== null && threat === g.veh) this.counts.byVehicle++;
     let n = 0;
     for (const b of g.birds) {
       if (b.state !== ST.GROUND && b.state !== ST.PERCH) continue;
@@ -1379,7 +1426,7 @@ export class Flocks {
     const pts = g.site.pts;
     const bush = pts.length >= 4 && pts[2] >= 0.8;
     let flush = false;
-    const near = g.dist < g.r + 8 || threat.flying;
+    const near = threat.flying || Math.hypot(threat.x - g.x, threat.z - g.z) < g.r + 8;
     for (let i = 0; i < g.birds.length; i++) {
       const b = g.birds[i];
       if (b.state === ST.GROUND) {

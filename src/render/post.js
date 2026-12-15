@@ -4,6 +4,7 @@
  * Chain (library `postprocessing`, half-float frame so the scene stays HDR until the very end):
  *
  *   RenderPass (optionally multisampled)
+ *   -> sanitize: NaN and infinities out, values capped at 16 (exposed), so no pixel can flood the bloom
  *   -> N8AO ambient occlusion (optional, `post.ao`)
  *   -> EffectPass [ bloom (added in HDR), final (exposure, tone mapping, grade, vignette: post/final.js) ]
  *   -> EffectPass [ SMAA ] (optional, `post.aa`), dithered to hide banding in the sky and in soft shadows
@@ -21,12 +22,14 @@
  */
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPreset, EdgeDetectionMode, BlendFunction } from 'postprocessing';
 import { HalfFloatType, Vector2 } from 'three';
-import { FinalEffect, TONE_MODES } from './post/final.js';
+import { FinalEffect, SanitizeEffect, TONE_MODES } from './post/final.js';
 import { clamp, smoothstep } from '../core/geo.js';
 
 /** Bloom threshold in exposed scene units (a white wall in the noon sun is about 1.1). */
 const BLOOM_THRESHOLD = 1.25;
 const BLOOM_SMOOTHING = 0.45;
+/** Brightest value let into the chain, in exposed units (white after tone mapping long before this). */
+const MAX_EXPOSED = 16;
 /** Bloom strength at the setting 1. */
 const BLOOM_BASE = 0.42;
 
@@ -102,6 +105,7 @@ const state = {
   /** @type {EffectComposer|null} */ composer: null,
   /** @type {BloomEffect|null} */ bloom: null,
   /** @type {FinalEffect|null} */ final: null,
+  /** @type {SanitizeEffect|null} */ sanitize: null,
   ao: null,
   /** Structure the composer was built for, to know when to rebuild. */
   built: '',
@@ -132,6 +136,7 @@ function disposeChain() {
   state.composer = null;
   state.bloom = null;
   state.final = null;
+  state.sanitize = null;
   state.ao = null;
   state.built = '';
 }
@@ -148,6 +153,8 @@ function buildChain(ctx) {
     stencilBuffer: false,
   });
   composer.addPass(new RenderPass(scene, camera));
+  const sanitize = new SanitizeEffect();
+  composer.addPass(new EffectPass(camera, sanitize));
 
   if (settings.get('post.ao') && state.aoModule) {
     try {
@@ -197,6 +204,7 @@ function buildChain(ctx) {
   composer.setSize();
 
   state.composer = composer;
+  state.sanitize = sanitize;
   state.bloom = bloom;
   state.final = final;
   state.built = structureKey(settings);
@@ -306,6 +314,7 @@ export default {
 
     const final = state.final;
     if (!final) return;
+    state.sanitize.uniforms.get('maxValue').value = MAX_EXPOSED / Math.max(state.exposure, 0.05);
     const u = final.uniforms;
     u.get('exposure').value = state.exposure;
     const tm = TONE_MODES[settings.get('render.toneMapping')];

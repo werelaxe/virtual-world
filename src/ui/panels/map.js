@@ -266,6 +266,11 @@ export function createMapPanel(app) {
       if (!placed) {
         placed = true;
         centerOnPlayer(Math.max(minScale() * 2.2, 0.22));
+      } else {
+        // The map keeps its view between openings, but not when the player is off it (after a trip or a flight).
+        const s = toScreen(view, ctx.player.position.x, ctx.player.position.z);
+        const m = 40;
+        if (s.x < m || s.y < m || s.x > view.w - m || s.y > view.h - m) centerOnPlayer(view.scale);
       }
       setPin(null);
       dirty = true;

@@ -21,7 +21,8 @@
 import { Vector3 } from 'three';
 import { BirdRenderer } from './birds/render.js';
 import { Lineup } from './birds/lineup.js';
-import { LOOK, LOOKS, SP, SPECIES, NOON_GUN, presence } from './birds/species.js';
+import { LOOK, LOOKS, SP, SPECIES, NOON_GUN, FEEDING, presence } from './birds/species.js';
+import { seedFrom } from '../core/rng.js';
 import { Flocks, ST } from './birds/flocks.js';
 import { SkyBirds } from './birds/sky.js';
 import { KIND } from './birds/sites.js';
@@ -131,6 +132,46 @@ function makeRailQuery(store) {
   };
 }
 
+/* ---- movers of a navigation graph near a point, without allocating (see sim/nav/occupancy.js) */
+const MOVER_OTHER = 7; // pedestrians and the player on foot (nav/const.js MOVER.OTHER)
+const edgeBuf = new Int32Array(64);
+const navSample = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
+const movers = { graph: null, occ: null, de: 0, x: 0, z: 0, r2: 0, minSpeed: 0, best: Infinity, bx: 0, bz: 0, hx: 0, hz: 0, speed: 0 };
+function visitMover(id) {
+  const occ = movers.occ;
+  if (occ.kind[id] === MOVER_OTHER) return;
+  const v = occ.speed[id];
+  if (!(v >= movers.minSpeed)) return;
+  const g = movers.graph;
+  g.sample(movers.de, occ.s[id], g.laneOffset(movers.de, occ.lane[id]), navSample, 0);
+  const d2 = (navSample.x - movers.x) ** 2 + (navSample.z - movers.z) ** 2;
+  if (d2 > movers.r2 || d2 >= movers.best) return;
+  movers.best = d2;
+  movers.bx = navSample.x;
+  movers.bz = navSample.z;
+  movers.hx = navSample.hx;
+  movers.hz = navSample.hz;
+  movers.speed = v;
+}
+/** Nearest mover of `occ` on `graph` within `r` of a point, moving at `minSpeed` or more, into `movers`. */
+function scanMovers(graph, occ, x, z, r, minSpeed) {
+  if (!graph || !occ || !(occ.count > 0) || !graph.edgeCount || typeof graph.edgesInRadius !== 'function') return;
+  movers.graph = graph;
+  movers.occ = occ;
+  movers.x = x;
+  movers.z = z;
+  movers.r2 = r * r;
+  movers.minSpeed = minSpeed;
+  const n = graph.edgesInRadius(x, z, r, edgeBuf, 0);
+  for (let i = 0; i < n; i++) {
+    const e = edgeBuf[i];
+    movers.de = e * 2;
+    occ.forEachOn(e * 2, visitMover);
+    movers.de = e * 2 + 1;
+    occ.forEachOn(e * 2 + 1, visitMover);
+  }
+}
+
 export default {
   id: 'birds',
   deps: ['tiles'],
@@ -182,16 +223,54 @@ export default {
 
     flocks = new Flocks(W, { sound });
     sky = new SkyBirds(W);
+    const spots = FEEDING[city.id];
+    if (spots) {
+      flocks.addTile(
+        'city',
+        spots.map((s, k) => {
+          const p = city.toWorld(s.lat, s.lon);
+          return { kind: KIND.PIGEON, x: p.x, z: p.z, r: s.r, n: s.n, seed: seedFrom('birds-feeding', city.id, k), pts: [] };
+        }),
+      );
+    }
     const gun = NOON_GUN[city.id];
     if (gun) {
       const p = city.toWorld(gun.lat, gun.lon);
       flocks.gun = { x: p.x, z: p.z, range: gun.range };
     }
-    // HOOK (boats): black-headed gulls follow excursion boats. Expected `ctx.world.boats.near(x, z, r, out)`
-    // filling `out` with `{x, z, hx, hz, speed}` (hx, hz the unit heading) and returning the count.
+    // ---- vehicles, from the shared register of the navigation system (ctx.world.nav, sim/nav/occupancy.js):
+    // a car or a tram sends pigeons up off the roadway; black-headed gulls follow boats. A boats system that
+    // offers `ctx.world.boats.near(x, z, r, out)` (entries `{x, z, hx, hz, speed}`, returns the count) wins.
+    flocks.vehicles = (x, z, r, out) => {
+      const nav = ctx.world.nav;
+      if (!nav || nav.empty || !nav.occupancy) return false;
+      movers.best = Infinity;
+      scanMovers(nav.streets, nav.occupancy, x, z, r, 1.2);
+      scanMovers(nav.tram, nav.tramOccupancy, x, z, r, 1.2);
+      if (movers.best === Infinity) return false;
+      out.x = movers.bx;
+      out.z = movers.bz;
+      out.vx = movers.hx * movers.speed;
+      out.vz = movers.hz * movers.speed;
+      out.speed = movers.speed;
+      return true;
+    };
+    const boat = { x: 0, z: 0, hx: 0, hz: -1, speed: 0 };
     flocks.boats = (x, z, r, out) => {
-      const B = ctx.world.boats;
-      return B && typeof B.near === 'function' ? B.near(x, z, r, out) | 0 : 0;
+      const Bt = ctx.world.boats;
+      if (Bt && typeof Bt.near === 'function') return Bt.near(x, z, r, out) | 0;
+      const nav = ctx.world.nav;
+      if (!nav || nav.empty || !nav.waterOccupancy) return 0;
+      movers.best = Infinity;
+      scanMovers(nav.water, nav.waterOccupancy, x, z, r, 1);
+      if (movers.best === Infinity) return 0;
+      boat.x = movers.bx;
+      boat.z = movers.bz;
+      boat.hx = movers.hx;
+      boat.hz = movers.hz;
+      boat.speed = movers.speed;
+      out[0] = boat;
+      return 1;
     };
 
     // ---- sites of the tiles at near level, computed in a worker
@@ -335,8 +414,6 @@ export default {
       th.y = p.position.y;
       th.z = p.position.z;
     }
-    // HOOK (cars): when the traffic system offers positions of moving vehicles, a car passing within 3 m of a
-    // pigeon flock on the roadway should flush it like a runner (ctx.world.birds.flushAt from there, or here).
 
     // the camera, for drawing and for choosing where arrivals come from
     const cam = ctx.camera;

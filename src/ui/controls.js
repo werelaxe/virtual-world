@@ -104,7 +104,9 @@ export function settingControl(ctx, def, opts) {
  * changed the value.
  * @param {import('../core/engine.js').Ctx} ctx
  * @param {import('../core/settings.js').SettingDef} def
- * @param {{chips?: boolean}} [opts] see `settingControl`; a row with chips puts them on a line of their own
+ * @param {{chips?: boolean, heading?: string}} [opts] `chips`: see `settingControl`; a row with chips puts them on
+ *   a line of their own. `heading`: the title of the section the row stands in; a label that only repeats it is
+ *   left out (the description stays)
  * @returns {{el: HTMLElement, key: string, sync: () => void}}
  */
 export function settingRow(ctx, def, opts) {
@@ -117,10 +119,11 @@ export function settingRow(ctx, def, opts) {
   );
   // The description of a setting often says it already.
   const restartNote = !!def.restart && !/перезагруз/i.test(def.description || '');
+  const repeats = !!(opts && opts.heading) && opts.heading.toLowerCase() === String(def.label).toLowerCase();
   const label = h(
     'label',
-    { class: 'vw-set-label', for: c.el.id },
-    def.label,
+    { class: 'vw-set-label', for: c.el.id, 'aria-label': repeats ? def.label : null },
+    repeats ? null : def.label,
     def.description || restartNote ? h('small', null, def.description || '', restartNote ? h('span', { class: 'vw-restart' }, def.description ? ' · ' : '', 'нужна перезагрузка страницы') : null) : null,
   );
   const wide = c.el.classList.contains('vw-chips');

@@ -1,0 +1,265 @@
+# Landmark models: authoring guide
+
+Hand-built models of the famous buildings and monuments of the city, drawn in place of the generic OSM
+volumes. You write one JavaScript file per landmark; the system (`src/world/landmarks.js`) finds it, hides the
+OSM building under it, builds it in a worker at three levels of detail, lights it at night and gives it
+collision. The reference model is `src/cities/spb/landmarks/alexander-column.js`; the catalogue of every kit
+element is `src/world/landmark/demo/kit-demo.js`. Read both before you start.
+
+Before modelling, read `docs/style/README.md` §2 (what a landmark builder reads), your dossier in
+`docs/style/landmarks.md` and life.md §10.2 (floodlighting). Sourced numbers there are not to be changed.
+
+**The rule about the kit.** If you need an element the kit does not have, write it in your own model folder
+(`src/cities/<city>/landmarks/<id>/...`) or, if several of your models share it, in
+`src/world/landmark/ext/<your task>/...`. Never edit the files of `src/world/landmark/` (kit, material, system)
+beyond a small, obvious bug fix, and say so in your report. Other people build on the same kit at the same time.
+
+## 1. The module contract
+
+`src/cities/<city>/landmarks/<id>.js`, `id` exactly as in `manifest.landmarks` / `landmarks-info.json`
+(`isaac`, `winter-palace`, ...). Optional helpers go in a folder of the same name next to it
+(`src/cities/spb/landmarks/winter-palace/facade.js`) and are imported relatively. A model file and its helpers
+are pure: no DOM, no three.js, no `Math.random()`; they run in a worker (and in node for the tests).
+
+```js
+export const meta = {
+  id: 'alexander-column',            // = the file name
+  name: 'Александровская колонна',
+  replaces: [-2000648],              // OSM building ids (relations negative): the building AND all its parts go
+  at: { e: 2.585, n: 1.475 },        // anchor: planar metres (east, north of the city origin) or { lat, lon }
+  facing: 323.5,                     // compass azimuth (0 = N, 90 = E) of local +z = the main front
+  ground: 'curb',                    // local y = 0 is: 'curb' (0.15, default), 'road' (0) or a number (world y)
+  radius: 24,                        // metres round the anchor that hold the model (for distances and culling)
+  height: 47.6,                      // metres
+  clear: [                           // optional: street furniture inside circles the model draws itself
+    { x: 0, z: 0, r: 14, barriers: true, props: false },   // local centre, radius; barriers: all kinds
+    { r: 17, props: ['lamp'] },                              // props: true (all) or a list of prop kinds
+  ],
+  flood: { color: '#FFF1DC', strength: 1.15 },              // optional night floodlight (life.md §10.2)
+  studio: { detail: [0, 42.6, 0, 9, 28, 4] },               // optional close-up: target x, y, z, distance, az, el
+};
+
+export function build(k, env) {      // k = the kit, env = see below; return the Geo you drew into
+  const g = k.geo(env);
+  g.mat(k.M.granitePolished);
+  g.cyl({ r: 1.8, h: 25 });
+  return g;
+}
+
+export function collision(c, env) {} // optional, see §8
+```
+
+`env`: `{ lod: 'near'|'mid'|'far', quality, seed, meta, frame, outline(osmId?), curbHeight, waterLevel, studio }`.
+`quality` is the tessellation factor of the settings (0.5 low .. 1 high .. 1.4 ultra): `g.seg()` applies it for
+you. `seed` is a stable hash of the id for anything random (`k.mix`, `hash32` from `core/rng.js`).
+
+Model space: **metres, +x right, +y up, +z towards a viewer standing in front of the main front**; triangles
+counter-clockwise seen from outside. Every creature and every element faces +z.
+
+## 2. Anchoring a model on the real footprint
+
+1. Put `replaces` and a first guess of `at` (from `manifest.landmarks`, or `tools/dump_area.py`), `facing`.
+2. `npm run lm -- <id> --outline` writes `src/cities/<city>/landmarks/<id>.osm.json` (the footprints and heights
+   of the building and of its parts, from the baked chunks) and prints the outline **in your local frame**:
+   oriented box (centre, size, `rotY`), the edges with their length and the compass direction they face, and
+   every part with its heights and box. Commit the `.osm.json` with your model (it is also how the system knows
+   the part ids it hides).
+3. Move `at` onto the centre you want (often the box centre) and set `facing` to the azimuth of the edge of
+   the main front; run `--outline` again: the box should now be centred and square to the axes.
+4. In `build`, `env.outline()` (or `env.outline(osmId)`) returns the same outline:
+   `{ id, h, mh, ring, holes, box: { cx, cz, w, d, deg, corners }, bounds, edges: [{ a, b, len, deg, normal, mid,
+   azimuth }], parts: [...] }`. `ring` is in kit order (left to right seen from outside), so
+   `g.facade({ path: o.ring, closed: true, ... })` follows the real walls; an edge's `deg` is the `rotY` of a
+   frame whose x runs along the wall and whose z points out: `g.push().at(e.a[0], 0, e.a[1]).rotY(e.deg)`.
+
+Helpers on the kit: `k.offsetPath(path, closed, d)`, `k.planLine(from, to, risalits)`, `k.rectPath(w, d, x, z)`.
+`frame.js` exports `toLocal(frame, e, n)`, `toWorld`, `worldToLocal`, `azimuthOf`, `orientedBox`.
+
+## 3. The kit
+
+`k` holds every function below both as `k.box(g, o)` and as a method `g.box(o)`, plus `k.M` (palette),
+`k.mat`, `k.KIND`, `k.PATTERN`, `k.hex`, `k.mix`, `k.tint`, `k.withPattern`, `k.ORDERS`, `k.POSES`,
+`k.HORSE_POSES`, `k.profiles`, `k.entasis`, `k.eachSegment`, `k.archPoints`, `k.openingOutline`,
+`k.domeProfile`, `k.kokoshnikOutline`. All sizes are metres, all angles degrees. `y` is the foot of a thing
+unless the entry says "centre". Read the JSDoc in `kit/*.js` for every option; this is the map.
+
+### 3.1 `Geo` (kit/geo.js): drawing state
+
+- Transform stack: `push()`, `pop()`, `with(fn)`, `at(x, y, z)`, `rotY(deg)` (positive turns +z towards +x),
+  `rotX(deg)` (tips +y towards +z), `rotZ(deg)`, `scale(sx, sy, sz)` (non-uniform keeps normals right),
+  `mirrorX()`, `mirrorZ()`, `aim(dx, dy, dz)` (+y along a direction), `point(x, y, z)`, `local(p)`.
+- Material (current until changed, saved by `push`): `mat(m)` (missing fields keep their value),
+  `ao(v)` ambient occlusion 0..1, `flood(v)` floodlight weight (1 normal, 2 the brightest thing on the square,
+  0 never lit), `litAux(p)` (glass lit at night with probability `p`).
+- Level of detail: `g.near / g.mid / g.far` booleans, `g.lod`, `seg(near, mid?, far?, min=3)` segment counts,
+  `withLod('mid', fn)` builds `fn` at a coarser level (statues on a roof nobody climbs). Never raises detail.
+- Primitives: `vert`, `tri`, `quad(a, b, c, d, uv?)`, `face(pts, { holes, concave, uv })` (any planar polygon).
+- Repeats: `const p = g.part((p) => { ... })` draws once, `g.put(p, x, y, z, ry, s)` / `g.stamp(p)` copies
+  (windows inside get fresh lit seeds per copy). Use parts for anything drawn more than a dozen times.
+- `g.tris` triangles so far; `g.bounds()`.
+
+### 3.2 Materials (mats.js)
+
+A material is data written into the vertices; one shader draws them all (material.js), so a whole model is
+one draw call. `k.M`: `plaster(hex)`, `trim`, `yellow`, `rustic(hex, course)`, `ashlar(hex, course)`,
+`stone(hex)`, `granitePolished` `#8E4A45`, `graniteRed` `#A0685E`, `granitePink`, `granitePinkBlocks`,
+`graniteGrey`, `graniteGreyRough`, `pudost`, `limestone`, `marble`, `marbleOf(hex)`, `brick`, `brickOf(hex)`,
+`bronze` `#3B3A33`, `copperDark`, `patina`, `iron`, `roof(hex)`, `roofGrey`, `roofGreen`, `roofRed`,
+`metal(hex)`, `gold` (mirrors sun and sky; floodlit 1.6x), `goldRibs(n)`, `glass`, `lamp` (glows when the street
+lamps are on), `glazed(hex)`, `wood(hex)`, `flat(hex)`. Your dossier's hex wins: `M.plaster('#9CC4B4')`.
+
+Make your own: `k.mat(kind, hex, { pattern, param, flood, ao })`. `KIND`: plaster, stone, polished, porous,
+marble, bronze, patina, roof, gold, glass, iron, lamp, glazed, wood, brick, flat. `PATTERN` (fine relief drawn
+by the shader, fades out with distance so it never shimmers): `flutes` (param = number, round a lathe),
+`rustic` (course cm), `ashlar` (course cm), `brick` (course mm / 2), `seams` (spacing cm), `scales` (size cm),
+`ribs` (number, round a lathe), `coffers` (size dm), `planks` (width cm), `dentils` (pitch cm), `windows`
+(far level, written by `facade`). `k.withPattern(M.plaster('#E8D08C'), 'rustic', 50)`.
+
+### 3.3 Solids (kit/solids.js)
+
+| call | what |
+|---|---|
+| `box({ w, h, d, x, y, z, open })` | `open`: face letters to leave out: `f` +z, `k` −z, `l`, `r`, `t`, `b` |
+| `wedge({ w, h, d, apex, hip, open })` | roof-like prism, ridge along x |
+| `prism({ pts: [[x, z]], holes, y0, y1 \| h, top, bottom, sides, smooth })` | plan polygon extruded up |
+| `extrude({ pts: [[x, y]], holes, z0, z1 \| depth })` | front-view polygon extruded towards +z |
+| `lathe({ profile: [[r, y]], segments, sides, sweep, start, lobes, lobeDepth, twist, paint, capTop, capBottom, x, y, z })` | anything round; `sides: 4` with `r = a·√2` gives square mouldings |
+| `cyl({ r, r2, h, segments, sides, caps })`, `ball({ r \| rx, ry, rz, x, y(centre), z })` | |
+| `capsule(g, a, b, ra, rb)`, `torus({ R, r, y(centre), half, lobes })`, `tube({ path: [[x, y, z]], r \| radii, closed })` | |
+| `sweep({ path: [[x, z]], profile: [[out, up]], closed, y })` | moulding along a plan path (left to right seen from outside) |
+| `sweepV({ path: [[x, y]], profile: [[fwd, out]], z })` | moulding in the facade plane (surrounds, raking cornices) |
+| `loft({ rings, closed, smooth, capStart, capEnd })` | skin over rings |
+| `stairs({ w, n, rise, run, x, y, z })` → `{ top, depth }` | a flight climbing towards −z |
+| `stylobate({ w, d, n, rise, run, sides: 'fklr' })` → `{ w, d, y, x, z }` | stepped platform |
+| `arch({ w, rise, thick, depth })`, `archPoints(w, rise, n)`, `openingOutline`, `wallOpenings({ w, h, holes, depth, x0, y0, z })` | walls with real holes |
+| `vault({ w, rise, z0, z1, y })`, `niche({ w, h, depth, x, y, z })` | |
+| `profiles.cornice(h, p)`, `corniceSimple`, `band`, `plinth`, `round`, `architrave` | sections for `sweep` |
+
+### 3.4 Orders (kit/orders.js)
+
+`column({ order, h, d, fluted, taper, mat, capMat, baseMat, base, plinth, rot })` with `order` one of
+`tuscan doric greekDoric ionic corinthian composite` (entasis always; Corinthian near has two rows of leaves
+and volutes) → `{ d, h, top, abacus }`. `pilaster({ w, proj, half })` on a wall plane.
+`entablature({ path | w, closed, y, h, order, proj, depth, dentils, modillions, triglyphs, mat })`.
+`pediment({ w, rise, x, y, z, recess, depth, roofMat, type: 'triangle'|'segment' })` → `{ apex, tympanum }`.
+`colonnade({ path | w, n | spacing, order, h, d, y, entablature, skip })`.
+`portico({ x, y, z, w, n, depth, order, h, steps, sideColumns, pilasters, entablature, pediment, attic })`.
+`arcade({ w, h, n, pier, openH, head, depth, archivolt, imposts, keystones, through })`.
+`balustrade({ path | w, closed, y, h, spacing, pedestals, thick })` → `{ posts }` (stand vases on them).
+
+### 3.5 Facades, windows, doors (kit/facade.js, kit/openings.js)
+
+`facade({ path, closed, y, bay, margin, plinth, storeys: [{ h, mat, window, belt }], order | orders, cornice,
+parapet, each, segments, trimMat })` composes a whole front: equal bays per straight run, real holes with
+windows near, flat windows mid, shader windows far. Returns `{ top, wallTop, levels, segments, posts }`.
+`window({ w, h, head, reveal, frame, bars, lit, surround, sill, pediment, keystone, apron, x, y(sill), z })`,
+`door({ w, h, head, leaves, panels, transom, x, y, z })`, `oculus({ r, x, y, z })`. `wall({ path, h, y })`,
+`roof({ path, y, h, run, inset })`. Glass lights up at night by itself (`lit` = probability).
+
+### 3.6 Domes, spires, Russian forms (kit/domes.js)
+
+`dome({ type: 'hemisphere'|'pointed'|'onion'|'helmet'|'baroque', r, h, bulge, sides, lobes, twist, paint, ribs, top, mat })`
+→ `{ top, topR }` (absolute y). `drum({ r, h, n, window, pilasters, columns, cornice, base })` → `{ top }`.
+`lantern({ r, h, n, dome, finial, finialH })`. `spire({ r, h, sides, rTop, ball, finial, finialH, bands })`.
+`finial(g, 'cross'|'ball'|'angel'|'ship'|'eagle'|'star'|'pike'|fn, { h })`. `cross({ h, type: 'latin'|'orthodox'|'greek'|'trefoil', ball })`.
+`tentRoof({ r, h, sides, dormers, finial })`, `kokoshnik({ w, h, x, y, z, type })`, `kokoshnikRing({ r, n, h, rows })`.
+
+### 3.7 Sculpture (kit/sculpture.js)
+
+`figure({ h, pose, robe, cloak, wings, halo, helmet, female, holdR, holdL, plinth })` → `{ handR, handL, head, top }`;
+poses in `k.POSES` (`stand contrapposto pointUp blessing orant atlas stride victory trumpet ride command sit drive`)
+or `{ base, armR: [raise, out, elbow], legL: [...], bow, lean, twist, look }`. `wings({ h, span, raise, sweep })`,
+`horse({ h, pose })` (`k.HORSE_POSES`: stand walk trot rear prance), `rider({ h, pose, rider })`,
+`lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`, `sphinx({ l, crown })`, `griffin({ h, wingMat })`,
+`eagle({ h, heads: 1|2|3, crown, spread })`, `vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`,
+`wreath({ r, thick })`, `garland(g, a, b, sag, r)`, `trophy({ h })`, `quadriga({ h, horses, figure, attendants })`,
+`relief({ w, h, x, y, z, figures, seed, frame, depth })`. Flatten a figure into a high relief with
+`g.push().scale(1, 1, 0.3)`. Statues out of reach: `g.withLod('mid', () => g.figure(...))`.
+
+### 3.8 Inscriptions and clocks (kit/text.js)
+
+`text({ text, h (capital height), w, align, font: 'serif'|'sans', bold, spacing, mat, x, y(baseline), z })`,
+`plaque({ w, h, x, y, z, mat, border, text, textH, textMat })`, `clock({ r, x, y, z, face, ink, numerals, offset, rimMat })`.
+The worker reserves a quad; the main thread draws the letters (system fonts, `\n` for lines, pre-reform letters
+welcome) and the clock hands (simulated time, every minute) into a small canvas atlas: one extra draw call per
+model. Text is near only, and mid when the letters are at least 0.4 m high.
+
+## 4. Levels of detail and budget
+
+Your `build` runs three times, `env.lod` = `'near'`, `'mid'`, `'far'`. The kit lowers detail by itself
+(`g.seg`, no reveals, no balusters, silhouette sculpture); you decide what to leave out with `g.near`, `g.far`.
+
+| level | when (high preset) | budget for one large palace or cathedral | draw calls |
+|---|---|---|---|
+| near | within `landmarks.detail` (600 m) | ≤ 300 000 triangles | ≤ 2 (model + text) |
+| mid | to `landmarks.mid` (2 km) | about a tenth of near | 1–2 |
+| far | to `landmarks.far` (12 km), always kept: the skyline | 1 000–2 000 triangles | 1 |
+
+All landmarks together with Palace Square in view: about 900 000 triangles and 40 draw calls. Smaller monuments
+far less (the column: 125 000 / 10 000 / 900). The far level must keep the silhouette that identifies the
+building from across the river: domes, spires, crosses, the angel's cross. `npm run lm` prints the numbers.
+
+## 5. Night
+
+- Floodlights come on with the street lamps (`env.lampsOn`). `meta.flood = { color, strength }` sets the
+  colour (default 3000 K `#FFE2B8`) and strength (1 = an ordinary floodlit facade) of your model per life.md
+  §10.2; `g.flood(v)` sets the weight of what follows (gold is 1.6 already; 2 = the brightest thing; 0 = dark:
+  roofs, the backs of courtyards). The wash is strongest near the foot and on walls, weakest on what faces
+  the sky. Marble, bronze, patina and gilding are modelled by the lamps: lit from outside the model's vertical
+  axis and from below, so a statue reads as a body, not a flat cut-out.
+- Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
+
+## 6. Replacing the generic building
+
+`meta.replaces` lists OSM building ids; their parts (from the `.osm.json`) go too. They disappear from the
+near and mid tiles (the tile worker strips them in `tiles.loadChunk`) and from the far skyline (the far system
+asks `ctx.world.landmarks.isReplaced(id)`). `meta.clear` circles remove mapped lamps, benches, fences inside
+them that your model draws itself. The ground is never cut.
+
+## 7. Studio and city pictures
+
+```sh
+npm run lm -- <id>                          # near, five views: front, three quarters, side, air, detail
+npm run lm -- <id> --lod=all --time=22      # one row per level, at night
+npm run lm -- <id> --views=front,street --cam=0,2,30,0,15,0 --size=800x500
+npm run shot -- --pos=59.9385,30.3161,1.7 --look=0,8 --time=13 --out=.shots/<you>/x.png   # in the city
+```
+
+The studio puts the model alone at the world origin (local axes = world axes, +z = south) on neutral ground
+with a 1.75 m person for scale, under the real sky. Pictures go to `.shots/landmarks/<id>-<lods>.png`. Look
+at them, then check the model in the city from the street, from the air and at night.
+
+`npx vitest run tests/landmark` builds every model of the city at every level and checks it: indices, kinds,
+finite positions, the budget of each level, far collision, and that every id in `meta.replaces` is in the
+`.osm.json`. Run it before you report; `npm test` runs it too.
+
+## 8. Collision
+
+Without a `collision` export the model collides like the generic building did: the walls of every outline it
+replaces and walkable roofs. Write `collision(c, env)` when the model does not follow the outline (open
+colonnades you can walk through, steps, fences, statues): `c.wall(a, b, y0, y1)` (blocks from the side of the
+normal `(-dz, dx)`), `c.ring(pts, y0, y1, { inside })`, `c.floor(pts, y, holes)`, `c.ramp(a, b, c, d)`,
+`c.box({ x, z, w, d, deg, y0, y1, top })`, `c.cylinder({ x, z, r, n, y0, y1 })`,
+`c.steps({ x, z, w, d, n, rise, run, deg, y })`; `c.osm()` adds the default as well. Local metres, `y` from the
+model's ground. A step the walker climbs is at most 0.55 m.
+
+## 9. What not to do
+
+- No `Math.random()`, no `Date`, no DOM, no three.js in a model: it runs in a worker.
+- No textures, no downloaded models or fonts. Geometry and the palette only.
+- Do not draw the ground under the model, nor the generic building again; do not move `at` off the real
+  footprint to make something fit.
+- Do not build a new material or a second mesh for a detail: use a kind, a pattern or a part.
+- Do not raise segment counts by hand above `g.seg()` (`segments: 128`): the quality setting must stay in charge.
+- Do not edit the kit, the material or the system (see the rule at the top).
+- Do not exceed the budget at near to put detail nobody can see: what is above 20 m reads at mid.
+
+## 10. For other systems
+
+`ctx.world.landmarks` (synchronous after the `landmarks` init): `ids`, `replaced` (Set of OSM building and part
+ids), `isReplaced(id)`, `zones` (clear circles in planar metres), `get(id)` → `{ meta, frame, x, z, radius,
+height, shown, distance }`, `toLocal(id, e, n)`, `stats()` (levels built, triangles and draw calls on screen,
+bytes, worker build time), `studio` (only in the studio). A system that draws OSM volumes from `far.vwz` must
+skip `isReplaced(id)`, and should list `after: ['landmarks']` so the set exists when it builds. Worker code can
+import `isReplaced` from `src/world/landmark/replace.js` (the `landmark.setup` broadcast fills it in every
+worker before any other task).

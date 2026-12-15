@@ -36,13 +36,15 @@ attribute vec4 aMat;
 varying vec4 vLmCol;
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
-varying vec3 vLmPos;`;
+varying vec3 vLmPos;
+varying vec3 vLmON;`;
 
 const VERTEX_BEGIN = /* glsl */ `
 vLmCol = aCol;
 vLmMat = aMat;
 vLmUv = uv;
-vLmPos = position;`;
+vLmPos = position;
+vLmON = objectNormal;`;
 
 const FRAGMENT_HEADER = /* glsl */ `
 uniform float uLmFlood;
@@ -56,6 +58,7 @@ varying vec4 vLmCol;
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
 varying vec3 vLmPos;
+varying vec3 vLmON;
 #include <vw_noise>
 
 //                                  plas  ston  poli  poro  marb  bron  pati  roof  gold  glas  iron  lamp  glaz  wood  bric  flat
@@ -285,6 +288,16 @@ const COLOR_FRAGMENT = /* glsl */ `
     float h = clamp((vLmPos.y - uLmFloodY.x) * uLmFloodY.y, 0.0, 1.0);
     float prof = mix(1.0, 0.6, h);
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
+    // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
+    // ground: light from outside the model's vertical axis and from below; walls stay evenly washed
+    if (lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8) {
+      vec2 rad = vLmPos.xz;
+      float rl = length(rad);
+      vec2 out2 = rl > 0.05 ? rad / rl : vec2(0.0, 1.0);
+      vec3 toLamp = normalize(vec3(out2.x, -0.6, out2.y));
+      float lam = max(dot(normalize(vLmON), toLamp), 0.0);
+      face = mix(face, 0.25 + 1.0 * lam, 0.8);
+    }
     lmEmit += lmAlbedo * uLmFloodCol * (aux / 127.5) * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
   }
 }`;
