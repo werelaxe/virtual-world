@@ -229,9 +229,14 @@ void main() {
     // A slope along the line of sight tilts the mirror image by twice its angle; a slope across it moves the
     // image sideways only as far as the eye is above the water. So reflections smear into vertical streaks.
     vec2 off = vec2(dot(sl, vright) * 2.0 * V.y, -dot(sl, vdir) * 1.3) * uReflDistort;
+    // A steep facet would fetch some unrelated part of the picture (the parapet at one's feet, the clamped
+    // edge): limit the jump, and let such facets show the modelled sky instead.
+    float jump = length(off);
+    off *= min(1.0, 0.035 / max(jump, 1e-4));
     ruv = clamp(ruv + off, vec2(0.002), vec2(0.998));
     vec3 pr = texture2D(uRefl, ruv).rgb;
-    refl = mix(refl, pr * mix(0.8, 1.0, bankAo), uReflOn * mix(1.0, 0.6, clamp(rms * 5.0, 0.0, 1.0)));
+    float reflW = mix(1.0, 0.6, clamp(rms * 5.0, 0.0, 1.0)) * (1.0 - 0.65 * smoothstep(0.035, 0.12, jump));
+    refl = mix(refl, pr * mix(0.8, 1.0, bankAo), uReflOn * reflW);
   }
   #endif
 

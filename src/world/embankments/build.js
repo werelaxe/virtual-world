@@ -360,10 +360,13 @@ export function bankStretches(tile, opts) {
       if (covered && (c.wall === WALL.SLOPE || c.wall === WALL.LOW || c.wall === WALL.NONE)) {
         c.wall = WALL.CANAL;
       }
+      // the roadway itself reaching the water is a bridge approach: the bridge brings its own railings, and
+      // iron or a parapet across a carriageway would block it
+      const bare = covered || run.top[o] < 0.05;
       seg.push({
         wall: c.wall,
-        rail: covered ? RAIL.NONE : c.rail,
-        parapet: covered ? false : c.parapet,
+        rail: bare ? RAIL.NONE : c.rail,
+        parapet: bare ? false : c.parapet,
         covered,
         top: run.top[o],
         sand: c.wall === WALL.SLOPE && water.n !== undefined && /Нева|Невка|залив|губа/.test(water.n),

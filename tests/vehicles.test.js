@@ -160,19 +160,23 @@ describe('vehicle geometry', () => {
         const t = lod.perType[k];
         let minY = Infinity;
         let maxY = -Infinity;
+        let maxX = 0;
+        let maxZ = 0;
+        let worstNormal = 0;
         for (let v = 0; v < t.pos.length; v += 3) {
-          const x = t.pos[v];
-          const y = t.pos[v + 1];
-          const z = t.pos[v + 2];
-          // mirrors stand out of the body by a hand's width
-          expect(Math.abs(x)).toBeLessThanOrEqual(b.W / 2 + 0.25);
-          expect(Math.abs(z)).toBeLessThanOrEqual(b.L / 2 + 0.05);
-          minY = Math.min(minY, y);
-          maxY = Math.max(maxY, y);
+          maxX = Math.max(maxX, Math.abs(t.pos[v]));
+          maxZ = Math.max(maxZ, Math.abs(t.pos[v + 2]));
+          minY = Math.min(minY, t.pos[v + 1]);
+          maxY = Math.max(maxY, t.pos[v + 1]);
           const n = Math.hypot(t.nrm[v], t.nrm[v + 1], t.nrm[v + 2]);
-          expect(Number.isFinite(n)).toBe(true);
-          expect(Math.abs(n - 1)).toBeLessThan(0.08); // the shader normalises; averaged normals may be a little short
+          // NaN fails this as well: Math.max(x, NaN) is NaN
+          worstNormal = Math.max(worstNormal, Math.abs(n - 1));
         }
+        // mirrors stand out of the body by a hand's width
+        expect(maxX).toBeLessThanOrEqual(b.W / 2 + 0.25);
+        expect(maxZ).toBeLessThanOrEqual(b.L / 2 + 0.05);
+        // the shader normalises; averaged normals may be a little short
+        expect(worstNormal).toBeLessThan(0.08);
         expect(minY).toBeGreaterThanOrEqual(-0.01);
         expect(minY).toBeLessThan(0.05);
         // roof lamps and light bars may rise above the catalogue height

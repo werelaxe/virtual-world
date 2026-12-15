@@ -22,13 +22,15 @@ import { readTilePlaces, PLACE } from '../src/sim/people/places.js';
 import { Rng, seedFrom } from '../src/core/rng.js';
 
 describe('figure geometry', () => {
-  const figs = [0, 1, 2].map((l) => buildFigure(l));
+  const figs = [0, 1, 2, 3].map((l) => buildFigure(l));
 
-  it('has three levels with falling triangle counts', () => {
+  it('has four levels with falling triangle counts, the last a capsule', () => {
     expect(figs[0].triangles).toBeGreaterThan(figs[1].triangles);
     expect(figs[1].triangles).toBeGreaterThan(figs[2].triangles);
+    expect(figs[2].triangles).toBeGreaterThan(figs[3].triangles);
     expect(figs[0].triangles).toBeLessThan(3500);
     expect(figs[2].triangles).toBeLessThan(300);
+    expect(figs[3].triangles).toBeLessThan(100);
     for (const f of figs) {
       expect(f.index.length).toBe(f.triangles * 3);
       expect(f.position.length).toBe(f.vertices * 3);

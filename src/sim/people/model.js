@@ -17,9 +17,9 @@
  * `aMorph` = displacement towards the female shape (xyz) and `aHeavy` = towards the heavy build (xyz).
  * A vertex with a non-zero mask is only drawn when the instance has that feature bit (hair style, hat, bag...).
  *
- * Three levels: 0 close (about 2 800 triangles with every optional piece, 1 700 to 1 900 shown for a typical
+ * Four levels: 0 close (about 2 800 triangles with every optional piece, 1 700 to 1 900 shown for a typical
  * person), 1 middle (about 880 / 600 to 700), 2 far (about 210 / 150: still with moving legs, which is what
- * makes a far crowd read as people).
+ * makes a far crowd read as people), 3 very far: a tinted capsule of about 75.
  */
 
 /** Bones. L is the figure's left (x < 0). */
@@ -1085,12 +1085,48 @@ function accessories(b, lod) {
 }
 
 /**
+ * The farthest level: a tinted capsule (trouser colour below the hips, the coat above, a head with hair) on
+ * the pelvis bone, so that it still bobs and sways with the gait; about 75 triangles.
+ */
+function capsule(b) {
+  const g = -S.hip + 0.01; // the ground, below the pelvis pivot
+  b.loft({
+    bone: BONE.PELVIS,
+    region: REGION.TOP,
+    segs: 6,
+    a0: Math.PI / 2,
+    capTop: true,
+    capBottom: true,
+    rings: [
+      { y: g, rx: 0.12, rz: 0.1, r: REGION.SHOES },
+      { y: g + 0.1, rx: 0.12, rz: 0.1, r: REGION.SHIN },
+      { y: -0.06, rx: 0.16, rz: 0.105, f: [0.02, 0.005, 0], h: [0.045, 0.045, 0], r: REGION.THIGH },
+      { y: -0.06, rx: 0.16, rz: 0.105, f: [0.02, 0.005, 0], h: [0.045, 0.045, 0], r: REGION.TOP },
+      { y: S.waist + 0.33, rx: 0.2, rz: 0.115, f: [-0.025, 0.01, 0], h: [0.035, 0.03, 0] },
+      { y: S.waist + 0.41, rx: 0.1, rz: 0.075 },
+    ],
+  });
+  b.ellipsoid({
+    bone: BONE.HEAD,
+    c: [0, 0.17, -0.008],
+    r: [0.085, 0.12, 0.1],
+    su: 4,
+    sv: 3,
+    regionAt: (u, v) => (v < 0.4 ? REGION.HAIR : REGION.SKIN),
+  });
+}
+
+/**
  * Build the geometry of one level of detail.
- * @param {0|1|2} lod
+ * @param {0|1|2|3} lod (3: the far capsule)
  * @returns {{position: Float32Array, normal: Float32Array, info: Float32Array, morph: Float32Array, heavy: Float32Array, index: Uint16Array|Uint32Array, vertices: number, triangles: number}}
  */
 export function buildFigure(lod) {
   const b = new Builder();
+  if (lod === 3) {
+    capsule(b);
+    return b.finish();
+  }
   pelvis(b, lod);
   torso(b, lod);
   head(b, lod);

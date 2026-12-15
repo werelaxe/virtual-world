@@ -1,7 +1,8 @@
 /**
  * The people of the city (system `pedestrians`, `ctx.world.pedestrians`). See src/sim/people/ for the parts:
  *
- * - model.js   procedural figures (three levels of detail), bones, colour regions, feature bits;
+ * - model.js   procedural figures (four levels of detail, the last a tinted capsule), bones, colour regions,
+ *              feature bits;
  * - look.js    who a person is and what they wear, by kind, season, temperature and rain (life.md 6.1, 6.4);
  * - render.js  instanced drawing: a vertex-shader skeleton walks, runs, stands and sits every figure;
  * - demand.js  how many people per 100 m of pavement by street tier, hour, month and weather (life.md 2, 6.2);
@@ -10,11 +11,11 @@
  *              keeping right, avoiding each other and the player, crossings, groups, standing and sitting.
  *
  * Settings: `pedestrians.density`, `pedestrians.distance`, `pedestrians.lodNear`, `pedestrians.lodMid`,
- * `pedestrians.max`, `pedestrians.shadows`.
+ * `pedestrians.lodFar`, `pedestrians.max`, `pedestrians.shadows`.
  *
  * ```js
  * const P = ctx.world.pedestrians;
- * P.stats();                       // { agents, drawn, lod0, lod1, lod2, draws, triangles, ms, ... }
+ * P.stats();                       // { agents, drawn, lod0..lod3, draws, triangles, ms, ... }
  * P.lineup([{ x, z, yaw: 90, kind: P.KIND.TOURIST, pose: 'walk', phase: 0.25, temp: 18 }]);   // inspection
  * P.near(x, z, r, out)             // people around a point (for sounds, cars, the player)
  * ```
@@ -81,6 +82,19 @@ function defineSettings(settings) {
     unit: 'м',
     default: 60,
     presets: { low: 35, medium: 45, high: 60, ultra: 85 },
+  });
+  settings.define({
+    key: 'pedestrians.lodFar',
+    label: 'Прохожие: силуэты до',
+    description: 'Дальше этого расстояния вместо фигур — простые цветные капсулы',
+    category: CATEGORY,
+    type: 'range',
+    min: 40,
+    max: 400,
+    step: 10,
+    unit: 'м',
+    default: 140,
+    presets: { low: 80, medium: 110, high: 140, ultra: 200 },
   });
   settings.define({
     key: 'pedestrians.max',
@@ -231,6 +245,7 @@ function writeLineup(s, dt) {
   const cam = ctx.camera.position;
   const near = ctx.settings.get('pedestrians.lodNear');
   const mid = ctx.settings.get('pedestrians.lodMid');
+  const far = ctx.settings.get('pedestrians.lodFar') || 140;
   for (const l of R.lods) {
     l.reserve(n);
     l.count = 0;
@@ -250,7 +265,7 @@ function writeLineup(s, dt) {
       data[o + L.PHASE] = (data[o + L.PHASE] + (dt * v) / S) % 1;
     }
     const d = Math.hypot(data[o] - cam.x, data[o + 2] - cam.z);
-    const lod = e.lod !== undefined ? e.lod : d < near ? 0 : d < mid ? 1 : 2;
+    const lod = e.lod !== undefined ? e.lod : d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
     const l = R.lods[lod];
     l.data.set(data.subarray(o, o + STRIDE), l.count * STRIDE);
     l.count++;

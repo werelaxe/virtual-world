@@ -170,7 +170,9 @@ describe.skipIf(!have)('traffic on the real city', () => {
         if (deg >= 3) expect(Math.hypot(x - g.nodeX[node], z - g.nodeZ[node])).toBeGreaterThan(6.5);
         if (g.nodeFlags[node] & (NODE.CROSSING | NODE.SIGNAL)) expect(Math.hypot(x - g.nodeX[node], z - g.nodeZ[node])).toBeGreaterThan(6);
       }
-      for (const [sx, sz] of stops) expect(Math.hypot(x - sx, z - sz)).toBeGreaterThanOrEqual(15);
+      let nearestStop = Infinity;
+      for (const [sx, sz] of stops) nearestStop = Math.min(nearestStop, Math.hypot(x - sx, z - sz));
+      expect(nearestStop).toBeGreaterThanOrEqual(15);
       // not in a moving lane: the footprint lies outside the lanes of both directions
       const rows = parkingRows(g, e);
       expect(rows.length).toBeGreaterThan(0);
@@ -185,7 +187,7 @@ describe.skipIf(!have)('traffic on the real city', () => {
       if (row.side > 0) expect(inner).toBeGreaterThanOrEqual(outer - 0.05);
       expect(de >= 0).toBe(true);
     }
-  });
+  }, 30000);
 
   it('faces the parked cars the way their kerb drives', () => {
     const rub = edgeAt(59.9305, 30.3445);

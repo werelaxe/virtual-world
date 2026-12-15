@@ -41,24 +41,26 @@ describe('atmosphere model', () => {
   });
 
   it('is finite and non-negative everywhere, and continuous in the sun altitude', () => {
+    // plain checks in the loop (thousands of expect() calls are slow on a busy machine), one expect per finding
+    const bad = [];
+    let maxStep = 0;
     for (const cover of [0, 0.5, 1]) {
       for (const day of [1, 98, 172, 260, 355]) {
         let prev = null;
         for (let e = -30; e <= 60; e += 0.25) {
           const a = computeAtmosphere({ sunAltDeg: e, dayOfYear: day, hours: 12, cloudCover: cover, lampsOn: 1 });
           for (const k of ['effZenith', 'effHorizon', 'ambientSky', 'ambientGround', 'sunColor', 'fog', 'cloudLit']) {
-            for (const v of a[k]) {
-              expect(Number.isFinite(v)).toBe(true);
-              expect(v).toBeGreaterThanOrEqual(0);
-            }
+            for (const v of a[k]) if (!Number.isFinite(v) || v < 0) bad.push(`${k}=${v} at ${e}°, day ${day}, cover ${cover}`);
           }
+          if (!(a.sunIntensity >= 0)) bad.push(`sunIntensity=${a.sunIntensity} at ${e}°`);
           const amb = luma(a.ambientSky) * a.exposure;
-          if (prev !== null) expect(Math.abs(amb - prev)).toBeLessThan(0.03);
+          if (prev !== null) maxStep = Math.max(maxStep, Math.abs(amb - prev));
           prev = amb;
-          expect(a.sunIntensity).toBeGreaterThanOrEqual(0);
         }
       }
     }
+    expect(bad.slice(0, 5)).toEqual([]);
+    expect(maxStep).toBeLessThan(0.03);
   });
 
   it('keeps the night darker than the day in the proportions of life.md §9.2', () => {

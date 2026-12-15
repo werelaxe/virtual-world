@@ -50,8 +50,12 @@ const B_COMF = 2.2; // comfortable deceleration, m/s²
 const A_MIN = -9; // emergency
 const LOOK = 70; // metres ahead at which the next edge is chosen
 const LANE_FREE_AHEAD = 5;
-/** Seconds a car waits for another one in its way (outside the lane order) before it drives through it. */
+/**
+ * Seconds a car waits for another one in its way (outside the lane order) before the lock is broken: out of the
+ * player's sight the car is taken away, in sight it drives through after GEO_GIVE_UP_SEEN.
+ */
 const GEO_GIVE_UP = 12;
+const GEO_GIVE_UP_SEEN = 30;
 const STUCK_S = 150; // a car not visible that has stood this long is taken away
 /**
  * Patience, seconds of standing: after it a driver squeezes into the queue beyond a junction without waiting for
@@ -59,7 +63,7 @@ const STUCK_S = 150; // a car not visible that has stood this long is taken away
  * waiting (a jam at the peak otherwise locks for good in the junction clusters of the centre). Lights are obeyed
  * always.
  */
-const PATIENCE = 45;
+const PATIENCE = 90;
 /** Lateral acceleration in turns, m/s². */
 const A_LAT = 2.6;
 
@@ -180,6 +184,10 @@ class Car {
     this.blockedBy = -1;
     this.geoWait = 0;
     this.next2 = -1;
+    /** Seconds without real progress (creeping counts as standing); drives the patience rules. */
+    this.stall = 0;
+    /** Was the car in the player's sight at the last step (`isVisible`). */
+    this.seen = false;
   }
 }
 
@@ -249,6 +257,10 @@ export class TrafficSim {
     this.pull = true;
     this.roomRule = true;
     this.geoSkipWaiting = false;
+    /** Patience rules (see PATIENCE). */
+    this.patienceRoom = true;
+    this.patienceJunction = false;
+    this.patience = PATIENCE;
     this._hHead = new Int32Array(HASH);
     this._hNext = new Int32Array(512);
     this._geoSpeed = 0;
@@ -458,10 +470,12 @@ export class TrafficSim {
     c.leaving = false;
     c.wait = 0;
     c.playerWait = 0;
+    c.stall = 0;
     c.hornT = 0;
     c.held = 0;
     c.age = 0;
     c.geoWait = 0;
+    c.seen = false;
     c.next2 = -1;
     c.steer = 0;
     c.spin = r.next() * 6.28;
@@ -660,9 +674,12 @@ export class TrafficSim {
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
     // edge, and on a short edge between two close junctions the light at its end)
-    const patience = PATIENCE * (0.8 + 0.4 * c.seed);
-    if (why === WHY.JUNCTION && c.wait > patience * 1.5) why = 0;
-    if (!why && this.roomRule && c.wait <= patience) {
+    const patience = this.patience * (0.8 + 0.4 * c.seed);
+    if (why === WHY.JUNCTION && this.patienceJunction && c.stall > patience * 1.5) why = 0;
+    if (!why && this.roomRule) {
+      // an impatient driver (standing longer than their patience) squeezes in with half the body beyond the
+      // junction and no longer looks two junctions ahead
+      const impatient = this.patienceRoom && c.stall > patience;
       const ls = g.laneStart(nx);
       let limit = Infinity;
       if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && !this._waitsForMe(_info.id, c)) {
@@ -679,10 +696,10 @@ export class TrafficSim {
           by = -1;
         }
       }
-      if (limit - ls < c.L + 0.3) why = WHY.ROOM;
+      if (limit - ls < (impatient ? c.L * 0.5 : c.L + 0.3)) why = WHY.ROOM;
       else by = -1;
       // through a short edge: the junction at its end must be free too, and there must be room beyond it
-      if (!why && c.next2 >= 0 && this._short(nx, c.L)) {
+      if (!why && !impatient && c.next2 >= 0 && this._short(nx, c.L)) {
         const n2 = c.next2;
         const lane2 = g.laneInto(nx, cur.nextLane, n2);
         const eta2 = (Math.max(0, dStop) + g.laneEnd(nx) - ls + c.L) / Math.max(v, 3);
@@ -930,7 +947,7 @@ export class TrafficSim {
    */
   _geoLeader(c, v) {
     // the last resort against a lock: after standing this long for a car in the way, drive through it
-    if (c.geoWait > GEO_GIVE_UP) return Infinity;
+    if (c.geoWait > (c.seen ? GEO_GIVE_UP_SEEN : GEO_GIVE_UP)) return Infinity;
     const ext = Math.max(1.2, v * 1.1 + 0.6);
     const committed = c.cur.onConn || c.commitDe === c.cur.de;
     const cars = this.cars;
@@ -1091,7 +1108,7 @@ export class TrafficSim {
     c.why = why;
     c.blockedBy = by;
     if (why === WHY.GEO && v < 0.3) c.geoWait += dt;
-    else if (v > 2 || why !== WHY.GEO) c.geoWait = c.geoWait > GEO_GIVE_UP ? (v > 2 ? 0 : c.geoWait) : 0;
+    else if (v > 2 || why !== WHY.GEO) c.geoWait = c.geoWait > (c.seen ? GEO_GIVE_UP_SEEN : GEO_GIVE_UP) ? (v > 2 ? 0 : c.geoWait) : 0;
     if (a < A_MIN) a = A_MIN;
     let v2 = v + a * dt;
     if (v2 < 0) v2 = 0;
@@ -1107,6 +1124,8 @@ export class TrafficSim {
     c.acc = dt > 0 ? (v2 - v) / dt : 0;
     c.v = v2;
     // the car stands: count the wait, remember a stop sign served
+    if (v2 < 2.5) c.stall += dt;
+    else c.stall = 0;
     if (v2 < 0.3) {
       c.wait += dt;
       if (!cur.onConn && cur.toStop() < 3) c.stoppedAt = cur.de;
@@ -1233,8 +1252,10 @@ export class TrafficSim {
       if (c.wait > STUCK_S) stuck++;
       if (c.held > 0) held++;
       const seen = this.isVisible ? this.isVisible(c.x, c.y, c.z) : false;
-      if (seen && !c.tunnel) continue;
-      if (d > R * 1.25 + 30 || (c.leaving && c.cur.toEnd() < 3) || c.wait > STUCK_S || (c.held > 20 && c.wait > 20)) {
+      c.seen = seen && !c.tunnel;
+      if (c.seen) continue;
+      // out of sight, a car locked against another one is taken away instead of driving through it
+      if (d > R * 1.25 + 30 || (c.leaving && c.cur.toEnd() < 3) || c.wait > STUCK_S || (c.held > 20 && c.wait > 20) || c.geoWait > GEO_GIVE_UP) {
         this._remove(i);
         continue;
       }

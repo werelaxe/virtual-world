@@ -644,7 +644,7 @@ export class PeopleRenderer {
   constructor(scene, uniforms, capacity = 256) {
     const u = { uTime: uniforms.uTime };
     /** @type {FigureLod[]} */
-    this.lods = [0, 1, 2].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));
+    this.lods = [0, 1, 2, 3].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));
     this.umbrellas = new Umbrellas(64, u, scene);
     this.shadows = new Shadows(capacity, scene);
   }
@@ -679,7 +679,8 @@ export class PeopleRenderer {
       draws++;
       tris += this.shadows.count * 2;
     }
-    return { draws, triangles: tris, lod0: this.lods[0].count, lod1: this.lods[1].count, lod2: this.lods[2].count, umbrellas: this.umbrellas.count };
+    const L = this.lods;
+    return { draws, triangles: tris, lod0: L[0].count, lod1: L[1].count, lod2: L[2].count, lod3: L[3].count, umbrellas: this.umbrellas.count };
   }
 
   dispose() {

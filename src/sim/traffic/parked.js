@@ -49,6 +49,60 @@ const STOP_FREE = 15;
 const CROSSING_FREE = 6;
 
 const _s = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
+const _t = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
+
+const _near = new Int32Array(64);
+
+/**
+ * Does a point lie on the carriageway of another drivable edge (the other half of a dual carriageway, a
+ * crossing street, a parallel driveway)? Within half its width plus `margin` of its centre line.
+ */
+function onOtherCarriageway(g, e, x, z, margin) {
+  const n = g.edgesInRadius(x, z, 16, _near, 1);
+  const vx = g.vx;
+  const vz = g.vz;
+  for (let k = 0; k < n; k++) {
+    const o = _near[k];
+    if (o === e) continue;
+    const lim = g.edgeWidth[o] / 2 + margin;
+    for (let v = g.edgeV0[o], v1 = g.edgeV0[o + 1] - 1; v < v1; v++) {
+      const ax = vx[v];
+      const az = vz[v];
+      const dx = vx[v + 1] - ax;
+      const dz = vz[v + 1] - az;
+      const l2 = dx * dx + dz * dz;
+      let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ax + dx * t - x;
+      const qz = az + dz * t - z;
+      if (qx * qx + qz * qz < lim * lim) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Do two parked footprints (centre, unit heading, length, width) overlap, with a margin? Separating-axis
+ * test on the four axes of the two rectangles.
+ */
+function footprintsOverlap(ax, az, ahx, ahz, aL, aW, bx, bz, bhx, bhz, bL, bW, margin) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const al = aL / 2 + margin;
+  const aw = aW / 2 + margin;
+  const bl = bL / 2 + margin;
+  const bw = bW / 2 + margin;
+  // axes: a heading, a side, b heading, b side
+  const c = ahx * bhx + ahz * bhz; // cos between headings
+  const s = ahx * bhz - ahz * bhx; // sin between headings
+  const ac = Math.abs(c);
+  const as = Math.abs(s);
+  if (Math.abs(dx * ahx + dz * ahz) > al + bl * ac + bw * as) return false;
+  if (Math.abs(-dx * ahz + dz * ahx) > aw + bl * as + bw * ac) return false;
+  if (Math.abs(dx * bhx + dz * bhz) > bl + al * ac + aw * as) return false;
+  if (Math.abs(-dx * bhz + dz * bhx) > bw + al * as + aw * ac) return false;
+  return true;
+}
 
 /** Drivable edges at a node (foot edges do not make a junction). */
 function drivableDegree(g, node) {
@@ -114,9 +168,15 @@ function nearStop(grid, x, z, r) {
   return false;
 }
 
+/** A stable hash of a node's position (decimetres), for choices that must survive a re-bake. */
+function hashNode(g, n) {
+  return (Math.imul(Math.round(g.nodeX[n] * 10), 73856093) ^ Math.imul(Math.round(g.nodeZ[n] * 10), 19349663)) >>> 0;
+}
+
 /**
  * The rows an edge can carry: `[side, offset, facingForward, half]` for the left (-1) and right (+1) kerb of
  * the direction a -> b. `offset` is the lateral position of the car's centre line, metres right of a -> b.
+ * A yard driveway (class `service`) carries one row on the driveway itself (`yard: true`).
  * @param {import('../nav/graph.js').NavGraph} g @param {number} e
  * @returns {Array<{side: number, offset: number, forward: boolean, half: boolean}>}
  */
@@ -129,6 +189,15 @@ export function parkingRows(g, e) {
   if (f & (EDGE.TUNNEL | EDGE.PASSAGE | EDGE.ROUNDABOUT) || g.edgeBridge[e]) return rows;
   const w = g.edgeWidth[e];
   const k = g.className(e);
+  if (k === 'service') {
+    // a driveway in a yard (README rule 20: courtyards hold parked cars too): one row along one side, on the
+    // driveway itself (its corridor is clear of walls), leaving a lane to pass; either way round
+    if (g.edgeLen[e] < 12) return rows;
+    const h = hashNode(g, g.edgeA[e]) ^ hashNode(g, g.edgeB[e]);
+    const side = h & 1 ? 1 : -1;
+    rows.push({ side, offset: side * Math.max(0.6, w / 2 - 0.95), forward: (h & 2) === 0, half: false, yard: true });
+    return rows;
+  }
   for (const side of [-1, 1]) {
     const strip = side > 0 ? g.edgeParkR[e] : g.edgeParkL[e];
     // the direction of travel along this kerb: the right kerb of a -> b belongs to a -> b when it has lanes
@@ -195,6 +264,8 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
     const rowOcc = row.half ? occ * 0.45 : occ;
     // where the row begins: a little jitter so that rows on both kerbs do not line up
     let s = s0 + r.range(0, 2.5);
+    // the car placed before on this row: on a bend the inner kerb is shorter than the centre line
+    let prev = -1;
     while (s < s1 && at + n < out.length / REC && n < max) {
       const look = pickParkedVehicle(r, { dayOfYear: opts.dayOfYear, tier });
       const body = BODY[look.type];
@@ -219,7 +290,30 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
         s += L + gap;
         continue;
       }
+      // no parking on a sharp bend: the two ends of the car must point roughly the same way
+      g.sample(de, Math.max(0, sd - L / 2), off, _t, 1);
+      const bendCos = _t.hx * _s.hx + _t.hz * _s.hz;
+      g.sample(de, Math.min(len, sd + L / 2), off, _t, 1);
+      if (bendCos < 0.94 || _t.hx * _s.hx + _t.hz * _s.hz < 0.94) {
+        s += 1.5;
+        continue;
+      }
+      // the inner kerb of one half of a dual carriageway, or a corner reaching into a crossing street
+      if (onOtherCarriageway(g, e, _s.x, _s.z, 0.6)) {
+        s += 2;
+        continue;
+      }
+      if (prev >= 0) {
+        const q = prev * REC;
+        const pb = BODY[out[q + P.TYPE]];
+        const pyaw = out[q + P.YAW];
+        if (footprintsOverlap(out[q + P.X], out[q + P.Z], -Math.sin(pyaw), -Math.cos(pyaw), pb.L, pb.W, _s.x, _s.z, _s.hx, _s.hz, L, body.W, 0.15)) {
+          s += 1;
+          continue;
+        }
+      }
       const o = (at + n) * REC;
+      prev = at + n;
       out[o + P.X] = _s.x;
       out[o + P.Y] = _s.y + (row.half ? 0.075 : 0);
       out[o + P.Z] = _s.z;

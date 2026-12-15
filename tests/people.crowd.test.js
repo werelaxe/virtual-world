@@ -1,0 +1,174 @@
+/**
+ * The crowd on the real city (public/data/spb nav.vwz and chunk files): counts settle on the expected numbers,
+ * Nevsky is far busier than the yards, nobody stands in a wall, on the roadway away from a crossing or in the
+ * water, and nobody stays inside anybody else. Skipped when the baked data is not there.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { buildNav } from '../src/sim/nav/build.js';
+import { createNav } from '../src/sim/nav.js';
+import { Crowd, MODE } from '../src/sim/people/crowd.js';
+import { Places, BLOCK } from '../src/sim/people/places.js';
+import { ZONE } from '../src/sim/people/demand.js';
+
+const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
+const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');
+
+const R = 6378137;
+const LAT0 = 59.93903;
+const LON0 = 30.31577;
+function world(lat, lon) {
+  return { x: (R * Math.cos((LAT0 * Math.PI) / 180) * (lon - LON0) * Math.PI) / 180, z: (-R * (lat - LAT0) * Math.PI) / 180 };
+}
+const gunzipText = (bytes) => (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8'));
+
+describe.skipIf(!have)('the crowd on the real city', () => {
+  let nav;
+  let landmarks;
+  const chunks = new Map();
+  const tileData = (i, j) => {
+    const k = `${Math.floor(i / 4)}_${Math.floor(j / 4)}`;
+    if (!chunks.has(k)) {
+      const f = `${DATA}chunks/${k}.vwz`;
+      chunks.set(k, existsSync(f) ? JSON.parse(gunzipText(readFileSync(f))) : null);
+    }
+    const c = chunks.get(k);
+    return c ? c.tiles[`${i}_${j}`] : null;
+  };
+
+  beforeAll(() => {
+    nav = createNav(buildNav(JSON.parse(gunzipText(readFileSync(DATA + 'nav.vwz')))));
+    landmarks = JSON.parse(readFileSync(DATA + 'manifest.json', 'utf8')).landmarks.map((l) => ({ ...l, x: l.e, z: -l.n }));
+  }, 60000);
+
+  /** A crowd round a place, with the tiles within two tiles read. */
+  function makeCrowd(lat, lon, hour, day, settings = {}) {
+    const p = world(lat, lon);
+    const S = { 'pedestrians.density': 0.6, 'pedestrians.distance': 160, 'pedestrians.max': 500, 'pedestrians.lodNear': 18, 'pedestrians.lodMid': 60, ...settings };
+    const ctx = {
+      world: { nav, props: {} },
+      settings: { get: (k) => S[k] },
+      env: { time: hour, dayOfYear: day },
+      city: { id: 'spb', landmarks },
+      player: { position: { x: p.x, y: 0.15, z: p.z } },
+      events: null,
+      camera: null,
+    };
+    const places = new Places(ctx);
+    const ti = Math.floor(p.x / 250);
+    const tj = Math.floor(-p.z / 250);
+    for (let j = tj - 2; j <= tj + 2; j++) {
+      for (let i = ti - 2; i <= ti + 2; i++) {
+        const d = tileData(i, j);
+        if (d) places.addTile(`${i}_${j}`, i, j, d);
+      }
+    }
+    return { crowd: new Crowd(ctx, places), places, p };
+  }
+
+  it('fills Nevsky at rush hour, keeps the count steady, keeps people off walls, roadway and water', () => {
+    const { crowd, places } = makeCrowd(59.9356, 30.3255, 18, 172);
+    const g = nav.streets;
+    const dt = 1 / 30;
+    const counts = [];
+    const overlap = new Map();
+    let lasting = 0;
+    let samples = 0;
+    let wall = 0;
+    let water = 0;
+    let roadAway = 0;
+    let lanes = 0;
+    for (let s = 0; s < 45 * 30; s++) {
+      crowd.update(dt);
+      if (s % 30 === 0) counts.push(crowd.count);
+      if (s < 90 || s % 15 !== 0) continue;
+      const seen = new Set();
+      for (let i = 0; i < crowd.cap; i++) {
+        const m = crowd.mode[i];
+        if (m === MODE.FREE) continue;
+        for (let j = i + 1; j < crowd.cap; j++) {
+          if (crowd.mode[j] === MODE.FREE) continue;
+          const dx = crowd.x[i] - crowd.x[j];
+          const dz = crowd.z[i] - crowd.z[j];
+          if (dx * dx + dz * dz < 0.09) {
+            const key = i * 4096 + j;
+            seen.add(key);
+            overlap.set(key, (overlap.get(key) || 0) + 0.5);
+          }
+        }
+        samples++;
+        const x = crowd.x[i];
+        const z = crowd.z[i];
+        const b = places.blockedAt(x, z);
+        if (b === BLOCK.BUILDING) wall++;
+        if (b === BLOCK.WATER && crowd.y[i] < -1) water++;
+        if (b === BLOCK.ROADWAY && m === MODE.WALK) {
+          const c = crowd.cursors[i];
+          const e = Math.floor((c.wd >> 1) / 3);
+          const side = (c.wd >> 1) % 3;
+          const shared = side === 0 && ((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & 1) !== 0;
+          // on a step (a crossing or a corner) or on a lane shared with cars, the roadway is allowed
+          if (!c.onStep && !shared && c.s > 3 && c.s < g.edgeLen[e] - 3) roadAway++;
+        }
+      }
+      for (const [k, v] of overlap) {
+        if (!seen.has(k)) {
+          if (v >= 3) lasting++;
+          overlap.delete(k);
+        }
+      }
+    }
+    for (const v of overlap.values()) if (v >= 3) lasting++;
+    lanes = crowd.nLanes;
+    const st = crowd.stats();
+    // settled on the expected number (the cap), steady
+    expect(lanes).toBeGreaterThan(100);
+    expect(st.expected).toBeGreaterThan(300);
+    const tail = counts.slice(10);
+    for (const n of tail) {
+      expect(n).toBeGreaterThan(st.expected * 0.85);
+      expect(n).toBeLessThan(st.expected * 1.12);
+    }
+    expect(samples).toBeGreaterThan(20000);
+    expect(wall / samples).toBeLessThan(0.002);
+    expect(roadAway / samples).toBeLessThan(0.002);
+    expect(water).toBe(0);
+    expect(lasting).toBeLessThanOrEqual(3);
+    // Nevsky (N1) far busier per metre than the yards (D)
+    const per = {};
+    for (let q = 0; q < crowd.nLanes; q++) {
+      const e = Math.floor(crowd.laneId[q] / 3);
+      const z = crowd.laneZone[q];
+      const o = (per[z] = per[z] || { len: 0, cnt: 0 });
+      o.len += g.edgeLen[e];
+      o.cnt += crowd.laneCnt[q];
+    }
+    const n1 = per[ZONE.N1].cnt / per[ZONE.N1].len;
+    const d = per[ZONE.D].cnt / per[ZONE.D].len;
+    expect(n1 / d).toBeGreaterThan(10);
+    // people cross streets and some stand or sit
+    expect(st.crossed.split('/').reduce((a, b) => a + +b, 0)).toBeGreaterThan(10);
+    expect(st.stand + st.sit + st.idle).toBeGreaterThan(10);
+    crowd.dispose();
+    expect(crowd.count).toBe(0);
+  }, 120000);
+
+  it('is deterministic and quiet at night', () => {
+    const a = makeCrowd(59.9305, 30.3445, 3, 340).crowd;
+    const b = makeCrowd(59.9305, 30.3445, 3, 340).crowd;
+    for (let s = 0; s < 150; s++) {
+      a.update(1 / 30);
+      b.update(1 / 30);
+    }
+    expect(a.count).toBe(b.count);
+    for (let i = 0; i < a.cap; i++) {
+      expect(a.mode[i]).toBe(b.mode[i]);
+      if (a.mode[i] !== MODE.FREE) expect(a.x[i]).toBe(b.x[i]);
+    }
+    const day = makeCrowd(59.9305, 30.3445, 18, 340).crowd;
+    for (let s = 0; s < 60; s++) day.update(1 / 30);
+    expect(a.stats().expected).toBeLessThan(day.stats().expected * 0.4);
+  }, 60000);
+});

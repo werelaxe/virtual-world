@@ -203,7 +203,7 @@ export function readTilePlaces(data, i, j) {
 }
 
 /** What a person does not walk on: `blockedAt` answers one of these. */
-export const BLOCK = Object.freeze({ UNKNOWN: -1, FREE: 0, BUILDING: 1, ROADWAY: 2, WATER: 3, LAWN: 4 });
+export const BLOCK = Object.freeze({ UNKNOWN: -1, FREE: 0, BUILDING: 1, ROADWAY: 2, WATER: 3, LAWN: 4, PASSAGE: 5 });
 /** Area kinds one keeps off (lawns, beds, pitches, fenced land). */
 const LAWN_KINDS = new Set(['grass', 'flowerbed', 'scrub', 'forest', 'pitch', 'playground', 'sand', 'construction', 'railway', 'cemetery', 'industrial']);
 const BCELLS = 10; // blocker grid of a tile: 10 x 10 cells of 25 m
@@ -232,7 +232,8 @@ export function indexBlockers(data) {
     }
     polys.push({ p, kind, x0, y0, x1, y1 });
   };
-  for (const b of data.buildings || []) if (b && !(b.mh > 1.5)) add(b.p, BLOCK.BUILDING);
+  // a building with a passage through it (`hp`): its outline holds the passage, where people do walk
+  for (const b of data.buildings || []) if (b && !(b.mh > 1.5)) add(b.p, b.hp ? BLOCK.PASSAGE : BLOCK.BUILDING);
   for (const r of data.roads || []) if (r) add(r.p, BLOCK.ROADWAY);
   for (const w of data.water || []) if (w) add(w.p, BLOCK.WATER);
   for (const a of data.areas || []) if (a && LAWN_KINDS.has(a.k)) add(a.p, BLOCK.LAWN);
@@ -345,7 +346,8 @@ export class Places {
   }
 
   /**
-   * What lies under a point: BLOCK.FREE (pavement, path, square), BUILDING, ROADWAY, WATER, LAWN, or UNKNOWN
+   * What lies under a point: BLOCK.FREE (pavement, path, square), BUILDING, PASSAGE (a building with a passage
+   * through it), ROADWAY, WATER, LAWN, or UNKNOWN
    * when its tile is not read.
    * @param {number} x @param {number} z world
    * @returns {number}

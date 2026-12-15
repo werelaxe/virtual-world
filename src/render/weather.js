@@ -24,6 +24,11 @@
  *
  * See the typedef `WeatherApi` at the end of this file. Events: `weather:changed { state, look, previous }`
  * when the state or the look changes, `weather:lightning { strength, delay }` for every flash.
+ *
+ * Wet and snowy surfaces on materials of other systems: the shared tile materials (`ctx.world.tiles.materials`)
+ * get them by themselves; any other lit material either calls `ctx.world.weather.apply(material, options)` or
+ * carries the mark `material.userData.weather = true` (or an options object), which this system finds in the
+ * scene within a second. Options: `SurfaceOptions` in weather/surface.js.
  */
 import { Color, NoToneMapping, Vector3 } from 'three';
 import { LOOKS, WeatherCalendar, makeSample, timeOf } from './weather/calendar.js';
@@ -608,7 +613,11 @@ export default {
     // rain shows the sky it refracts; a flake is a white thing in the light of the sky and the sun
     const flashLight = 1 + 4 * flash;
     _light.copy(env.skyHorizon).lerp(env.ambientSky, 0.5).multiplyScalar(flashLight);
+    // the glow of the sky too: at night a flake in front of a lit shop window must not read as a dark hole
     f.snowLight.copy(env.ambientSky).multiplyScalar(0.95 * flashLight);
+    f.snowLight.r += env.skyHorizon.r * 0.35;
+    f.snowLight.g += env.skyHorizon.g * 0.35;
+    f.snowLight.b += env.skyHorizon.b * 0.35;
     f.snowLight.r += env.sunColor.r * env.sunIntensity * 0.1;
     f.snowLight.g += env.sunColor.g * env.sunIntensity * 0.1;
     f.snowLight.b += env.sunColor.b * env.sunIntensity * 0.1;

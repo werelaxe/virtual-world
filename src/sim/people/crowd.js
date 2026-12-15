@@ -34,12 +34,20 @@ import { PLACE, BLOCK, createPlaceHit } from './places.js';
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
-const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9 };
+const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11 };
 
 const L = LAYOUT;
 const CELL = 3;
 /** How far beside a footway the free ground is looked for, metres. */
 const ROOM_MAX = 5.6;
+/** Beyond this distance (squared) from the player people are simulated every other frame. */
+const FAR2 = 80 * 80;
+/** The furthest sidestep off a step's curve, metres. */
+const NUDGE = 0.7;
+const SCAN_BLOCKED = 0;
+const SCAN_FREE = 1;
+const SCAN_OFFROAD = 2;
+const isBlocked = (b) => b === BLOCK.ROADWAY || b === BLOCK.BUILDING || b === BLOCK.WATER || b === BLOCK.LAWN;
 const NONE = -1;
 const DEG = Math.PI / 180;
 
@@ -134,6 +142,10 @@ export class Crowd {
     /** Room beside: lateral bounds left free by the people walking level with this one. */
     this.sideLo = new Float32Array(cap).fill(-9);
     this.sideHi = new Float32Array(cap).fill(9);
+    /** Sidestep on a step (a corner or a crossing), metres right of its curve; tapered to 0 at both ends. */
+    this.nudge = new Float32Array(cap);
+    /** A follower held up beside its leader falls into file for this many seconds. */
+    this.file = new Float32Array(cap);
     this.serial = 0;
     /** Instance records (static look + dynamic pose), `STRIDE` floats per agent. */
     this.rec = new Float32Array(cap * STRIDE);
@@ -229,12 +241,13 @@ export class Crowd {
     // far one may step towards it from the walking line
     this.edgeKerbSide = new Int8Array(g.edgeCount);
     this.edgeKerbRoom = new Float32Array(g.edgeCount).fill(9);
-    // paths that are not beside a carriageway of their own (footways, pedestrian streets): the free ground right
-    // and left of a -> b up to the walls, the kerb, water or lawns, measured on the near tiles (0 = not yet)
-    this.edgeRoomR = new Float32Array(g.edgeCount);
-    this.edgeRoomL = new Float32Array(g.edgeCount);
-    this.edgeRoomOk = new Uint8Array(g.edgeCount);
-    this.edgeRoomVer = new Int32Array(g.edgeCount).fill(-1);
+    // paths that are not a carriageway's own (footways, pedestrian streets): the band of ground they may use,
+    // lateral metres in the a -> b frame up to the walls, the kerb, water or lawns, measured on the near tiles
+    this.laneBandLo = new Float32Array(g.edgeCount * 3);
+    this.laneBandHi = new Float32Array(g.edgeCount * 3);
+    this.laneRoomOk = new Uint8Array(g.edgeCount * 3);
+    this.laneRoomVer = new Int32Array(g.edgeCount * 3).fill(-1);
+    this._scanKind = 0;
     this._laneOf = new Int32Array(g.edgeCount * 3).fill(NONE);
     const ahead = (c) => this._ahead(c);
     for (const c of this.cursors) c.ahead = ahead;
@@ -259,6 +272,7 @@ export class Crowd {
     this.maxAgents = Math.min(this.cap - 40, get('pedestrians.max', 700));
     this.lodNear = get('pedestrians.lodNear', 18);
     this.lodMid = get('pedestrians.lodMid', 60);
+    this.lodFar = get('pedestrians.lodFar', 140);
   }
 
   _readClock() {
@@ -326,7 +340,11 @@ export class Crowd {
         this.edgeKerbSide[e] = rgt > 0 ? 1 : -1;
         this.edgeKerbRoom[e] = Math.max(0, _hit.dist - g.edgeWidth[e2] * 0.5 - 0.6);
       } else if (this.places && this.places.hasTile(mx, mz)) {
-        zone = this.places.inPark(mx, mz) ? ZONE.GARDEN : ZONE.D;
+        // a garden path is cut out of the garden's area: look beside it too
+        const P = this.places;
+        const ox = -_sample.hz * (g.edgeWidth[e] * 0.5 + 1.5);
+        const oz = _sample.hx * (g.edgeWidth[e] * 0.5 + 1.5);
+        zone = P.inPark(mx, mz) || P.inPark(mx + ox, mz + oz) || P.inPark(mx - ox, mz - oz) ? ZONE.GARDEN : ZONE.D;
       } else {
         zone = ZONE.GARDEN;
         cache = false;
@@ -509,6 +527,8 @@ export class Crowd {
       if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
     }
     this.key1[i] = this.key2[i] = this.waitKey[i] = NONE;
+    this.nudge[i] = 0;
+    this.file[i] = 0;
     if (this.seatTile[i] && this.places) this.places.freeSeat(this.seatTile[i], this.seat[i] >> 2, this.seat[i] & 3);
     this.seatTile[i] = null;
     this.seat[i] = NONE;
@@ -573,6 +593,8 @@ export class Crowd {
   _placeWalker(i, wd, s, lateral) {
     const c = this.cursors[i];
     c.place(wd, s, lateral);
+    this.nudge[i] = 0;
+    this.file[i] = 0;
     c.sample(_sample);
     this.x[i] = _sample.x;
     this.y[i] = _sample.y;
@@ -607,21 +629,21 @@ export class Crowd {
     const hw = this.walk.halfWidth(wd);
     let lo = -hw;
     let hi = hw;
-    if (wdSide(wd) === 0) {
-      const e = wdEdge(wd);
-      let ok = this.edgeRoomOk[e];
-      if (ok === 0 && this.edgeRoomVer[e] !== this.places.version) ok = this._measureRoom(e);
-      if (ok === 1) {
-        let r = this.edgeRoomR[e];
-        let l = this.edgeRoomL[e];
-        if (wd & 1) {
-          const t = r;
-          r = l;
-          l = t;
-        }
-        if (r >= 0) hi = r;
-        if (l >= 0) lo = -l;
+    const lane = wd >> 1;
+    let ok = this.laneRoomOk[lane];
+    if (ok === 0 && this.laneRoomVer[lane] !== this.places.version) ok = this._measureRoom(lane);
+    if (ok === 1) {
+      // measured on the ground (a -> b frame; going b -> a, left and right swap)
+      if (wd & 1) {
+        lo = -this.laneBandHi[lane];
+        hi = -this.laneBandLo[lane];
+      } else {
+        lo = this.laneBandLo[lane];
+        hi = this.laneBandHi[lane];
       }
+    } else if (wdSide(wd) === 0) {
+      // not measured: keep off the carriageway the nav says runs beside this footway
+      const e = wdEdge(wd);
       const ks = this.edgeKerbSide[e];
       if (ks !== 0) {
         const room = this.edgeKerbRoom[e] + 0.3;
@@ -635,62 +657,127 @@ export class Crowd {
   }
 
   /**
-   * Measure the free ground beside a footway or pedestrian street once: rays to both sides from a few points of
-   * its middle part. Returns 1 when measured, 2 when not applicable (a carriageway's own lane, or no ground data).
+   * Measure once the ground a walk lane may use (a footway, a pedestrian street, the pavement of a street):
+   * from a few points of its middle part, look sideways for walls, the roadway, water and lawns. A line drawn
+   * on the carriageway or in a wall (common for mapped sidewalks) is moved onto the pavement beside it.
+   * Returns 1 when measured, 2 when not applicable (a lane shared with cars, no ground), 0 when its tiles are
+   * not read yet.
    */
-  _measureRoom(e) {
+  _measureRoom(lane) {
     const g = this.g;
     const P = this.places;
-    if (((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0 || (g.edgeFlags[e] & EDGE.CROSSING) !== 0 || !P || typeof P.blockedAt !== 'function') {
-      this.edgeRoomOk[e] = 2;
+    const e = (lane / 3) | 0;
+    const side = lane - e * 3;
+    const shared = side === 0 && ((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0;
+    if (shared || (g.edgeFlags[e] & EDGE.CROSSING) !== 0 || !P || typeof P.blockedAt !== 'function') {
+      this.laneRoomOk[lane] = 2;
       return 2;
     }
+    const wd0 = lane << 1;
     const len = g.edgeLen[e];
     const n = Math.max(1, Math.min(5, Math.round(len / 12)));
-    const hw = g.edgeWidth[e] * 0.5;
-    let r = -1;
-    let l = -1;
+    const hw = Math.max(0.5, this.walk.halfWidth(wd0));
+    let lo = -1e9;
+    let hi = 1e9;
+    let sumLo = 0;
+    let sumHi = 0;
     let used = 0;
     for (let k = 0; k < n; k++) {
       const s = len * (0.2 + (0.6 * (k + 0.5)) / n);
-      g.sample(e * 2, s, 0, _sample, 0);
+      this.walk.sample(wd0, s, 0, _sample, 0);
       const x = _sample.x;
       const z = _sample.z;
+      const rx = -_sample.hz; // right of a -> b
+      const rz = _sample.hx;
       const b0 = P.blockedAt(x, z);
-      if (b0 === BLOCK.UNKNOWN) return this._roomLater(e); // the tile is not read yet: measure later
-      if (b0 !== BLOCK.FREE) continue; // the line itself is on something (a passage, a bridge): no use
-      used++;
-      for (let side = 0; side < 2; side++) {
-        const sx = side === 0 ? -_sample.hz : _sample.hz;
-        const sz = side === 0 ? _sample.hx : -_sample.hx;
-        let free = -1;
-        for (let d = 0.4; d <= ROOM_MAX + 0.01; d += 0.4) {
-          const b = P.blockedAt(x + sx * d, z + sz * d);
-          if (b === BLOCK.UNKNOWN) return this._roomLater(e);
-          if (b !== BLOCK.FREE) {
-            free = Math.max(0, d - 0.5);
-            break;
-          }
+      if (b0 === BLOCK.UNKNOWN) return this._roomLater(lane); // the tile is not read yet: measure later
+      let sLo;
+      let sHi;
+      if (b0 === BLOCK.FREE) {
+        const r = this._scan(x, z, rx, rz, 0, SCAN_BLOCKED);
+        const l = this._scan(x, z, -rx, -rz, 0, SCAN_BLOCKED);
+        if (r === -2 || l === -2) return this._roomLater(lane);
+        sHi = r < 0 ? Math.min(ROOM_MAX, hw) : Math.max(0, r - 0.5);
+        sLo = l < 0 ? -Math.min(ROOM_MAX, hw) : -Math.max(0, l - 0.5);
+      } else if (b0 !== BLOCK.PASSAGE) {
+        // drawn on the carriageway (or in a wall, on a lawn): the pavement is the nearest ground beside it
+        const mode = b0 === BLOCK.ROADWAY ? SCAN_OFFROAD : SCAN_FREE;
+        // look away from the carriageway only: a street's pavement lies outside its centre line, a sidewalk
+        // footway on the far side of its kerb (else a median or a traffic island would do)
+        const ks = side === 1 ? 1 : side === 2 ? -1 : this.edgeKerbSide[e];
+        const r1 = ks > 0 ? -1 : this._scan(x, z, rx, rz, 0, mode);
+        const rk = this._scanKind;
+        const l1 = ks < 0 ? -1 : this._scan(x, z, -rx, -rz, 0, mode);
+        const lk = this._scanKind;
+        if (r1 === -2 || l1 === -2) return this._roomLater(lane);
+        const right = r1 >= 0 && (l1 < 0 || r1 <= l1);
+        const d1 = right ? r1 : l1;
+        const k1 = right ? rk : lk;
+        if (d1 < 0 || d1 > 4.5) continue;
+        let near;
+        let far;
+        if (k1 === BLOCK.FREE) {
+          const d2 = this._scan(x, z, right ? rx : -rx, right ? rz : -rz, d1, SCAN_BLOCKED);
+          if (d2 === -2) return this._roomLater(lane);
+          near = d1 + 0.15;
+          far = d2 < 0 ? d1 + Math.min(ROOM_MAX, 2 * hw) : d2 - 0.5;
+          // a strip narrower than a person: walk along the kerb
+          if (far - near < 0.6) far = near + 0.6;
+        } else if (k1 === BLOCK.PASSAGE) {
+          // an arcade (Gostiny Dvor, the Passage): the pavement runs under it
+          near = d1 + 0.2;
+          far = d1 + 1.4;
+        } else {
+          // no pavement at all between the roadway and a wall: along the edge
+          near = d1 - 0.8;
+          far = d1 - 0.2;
         }
-        // nothing within reach: an open path, keep its own width
-        if (free < 0) free = Math.min(ROOM_MAX, Math.max(hw, 0.5));
-        if (side === 0) r = r < 0 ? free : Math.min(r, free);
-        else l = l < 0 ? free : Math.min(l, free);
-      }
+        sLo = right ? near : -far;
+        sHi = right ? far : -near;
+      } else continue; // in a passage: no use
+      used++;
+      sumLo += sLo;
+      sumHi += sHi;
+      if (sLo > lo) lo = sLo;
+      if (sHi < hi) hi = sHi;
     }
-    if (used === 0) {
-      this.edgeRoomOk[e] = 2;
+    if (used > 0 && hi - lo < 0.6) {
+      // the bands of the samples do not overlap enough (the kerb is not parallel to the line): their mean
+      lo = sumLo / used;
+      hi = sumHi / used;
+    }
+    if (used === 0 || hi - lo < 0.5) {
+      this.laneRoomOk[lane] = 2;
       return 2;
     }
-    this.edgeRoomR[e] = r;
-    this.edgeRoomL[e] = l;
-    this.edgeRoomOk[e] = 1;
+    this.laneBandLo[lane] = lo;
+    this.laneBandHi[lane] = hi;
+    this.laneRoomOk[lane] = 1;
     return 1;
   }
 
+  /**
+   * Step sideways from (x, z) along (dx, dz), starting `from` metres out: the distance to the first point that
+   * is blocked (SCAN_BLOCKED), free (SCAN_FREE) or anything but the roadway (SCAN_OFFROAD), its kind in
+   * `this._scanKind`. -1 when there is none within reach, -2 when a tile is not read.
+   */
+  _scan(x, z, dx, dz, from, mode) {
+    const P = this.places;
+    for (let d = from + 0.4; d <= from + ROOM_MAX + 0.01; d += 0.4) {
+      const b = P.blockedAt(x + dx * d, z + dz * d);
+      if (b === BLOCK.UNKNOWN) return -2;
+      const hit = mode === SCAN_BLOCKED ? b !== BLOCK.FREE : mode === SCAN_FREE ? b === BLOCK.FREE : b !== BLOCK.ROADWAY;
+      if (hit) {
+        this._scanKind = b;
+        return d;
+      }
+    }
+    return -1;
+  }
+
   /** Not measurable until more tiles are read. */
-  _roomLater(e) {
-    this.edgeRoomVer[e] = this.places.version;
+  _roomLater(lane) {
+    this.laneRoomVer[lane] = this.places.version;
     return 0;
   }
 
@@ -950,6 +1037,48 @@ export class Crowd {
           });
         }
       });
+      // leaflet distributors at the metro doors (life.md 6.5), by day
+      if (hour >= 9 && hour < 20 && this.weather.rain < 0.4) {
+        P.forEach(PLACE.SUBWAY, this.cx, this.cz, this.radius, (x, z, a, b, t, k) => {
+          const n = hashFloat('leaflet', t.key, k, slot >> 4) < Math.min(1, dens * 1.4) ? 1 + (hashFloat('leaflet-n', t.key, k) < 0.4 ? 1 : 0) : 0;
+          for (let m = 0; m < n; m++) {
+            want(`l${t.key}:${k}:${m}`, () => {
+              // 2-4 m from the door on open pavement, half turned towards the passers-by
+              for (let q = 0; q < 8; q++) {
+                const ang = hashFloat('leaflet-a', t.key, k, m, q) * Math.PI * 2;
+                const r = 2 + hashFloat('leaflet-r', t.key, k, m, q) * 2;
+                const px = x + Math.cos(ang) * r;
+                const pz = z + Math.sin(ang) * r;
+                if (P.blockedAt(px, pz) !== BLOCK.FREE) continue;
+                const yaw = Math.atan2(px - x, -(pz - z)) + (hashFloat('leaflet-y', t.key, k, m) - 0.5) * 2;
+                return { type: WHY.LEAFLET, x: px, z: pz, yaw, kind: hashFloat('leaflet-k', t.key, k, m) < 0.5 ? KIND.STUDENT : KIND.RESIDENT };
+              }
+              return null;
+            });
+          }
+        });
+      }
+      // smokers by the doors (life.md 6.5): one door in fifteen has someone out for 3-5 minutes, by day
+      if (hour >= 8 && hour < 23 && this.weather.rain < 0.3) {
+        const share = (0.067 * (hour >= 18 ? 1.4 : 1)) * Math.min(1.2, dens * 1.6);
+        P.forEach(PLACE.DOOR, this.cx, this.cz, Math.min(this.radius, 160), (x, z, nx, nz, t, k) => {
+          if (hashFloat('smoke', t.key, k, slot) >= share) return;
+          const n = hashFloat('smoke-n', t.key, k, slot) < 0.3 ? 2 : 1;
+          for (let m = 0; m < n; m++) {
+            want(`d${t.key}:${k}:${slot}:${m}`, () => {
+              const out = 1.2 + hashFloat('smoke-o', t.key, k, m) * 1.4;
+              const side = (m - (n - 1) / 2) * 0.75 + (hashFloat('smoke-s', t.key, k, m) - 0.5) * 0.6;
+              const px = x + nx * out - nz * side;
+              const pz = z + nz * out + nx * side;
+              if (P.blockedAt(px, pz) !== BLOCK.FREE) return null;
+              // face along the wall, the two of a pair towards each other
+              const sg = m === 0 ? 1 : -1;
+              const yaw = Math.atan2(-nz * sg, -nx * sg) + (hashFloat('smoke-y', t.key, k, m) - 0.5) * 1.2;
+              return { type: WHY.SMOKE, x: px, z: pz, yaw, kind: KIND.RESIDENT, life: 180 + hashFloat('smoke-l', t.key, k, m) * 120 };
+            });
+          }
+        });
+      }
       // benches: only when something draws them
       if (this.benches) {
         const garden = hour >= 9 && hour < 21 ? 0.7 : hour >= 21 || hour < 1 ? 0.35 : 0.03;
@@ -1101,6 +1230,8 @@ export class Crowd {
         if (f.photo) arms = ARM.PHOTO + 16 * ARM.PHOTO;
         else if ((arms & 15) === ARM.SWING) arms = this.rng.next() < 0.3 ? ARM.PHONE : this.rng.next() < 0.3 ? ARM.CROSSED + 16 * ARM.CROSSED : ARM.HANG + 16 * ARM.HANG;
         if (f.type === WHY.COSTUME) arms = this.armsWalk[i];
+        else if (f.type === WHY.LEAFLET) arms = ARM.HOLD + 16 * ARM.HANG; // a leaflet held out
+        else if (f.type === WHY.SMOKE) arms = (this.rng.next() < 0.5 ? ARM.EAR : ARM.PHONE) + 16 * (this.rng.next() < 0.5 ? ARM.CROSSED : ARM.POCKETS);
         this.arms[i] = arms;
       }
       made++;
@@ -1289,6 +1420,29 @@ export class Crowd {
     return false;
   }
 
+  /** Is anyone but `i` and its own group within `r` of it? */
+  _crowded(i, r) {
+    const n = this._gn;
+    if (!n) return false;
+    const x = this.x[i];
+    const z = this.z[i];
+    const ci = Math.floor((x - this._gx0) / CELL);
+    const cj = Math.floor((z - this._gz0) / CELL);
+    for (let b = cj - 1; b <= cj + 1; b++) {
+      if (b < 0 || b >= n) continue;
+      for (let a = ci - 1; a <= ci + 1; a++) {
+        if (a < 0 || a >= n) continue;
+        for (let j = this._head[b * n + a]; j >= 0; j = this._next[j]) {
+          if (j === i || this.leader[j] === i) continue;
+          const dx = this.x[j] - x;
+          const dz = this.z[j] - z;
+          if (dx * dx + dz * dz < r * r) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   _buildGrid() {
     const R = this.radius + 40;
     const n = Math.ceil((2 * R) / CELL);
@@ -1320,6 +1474,8 @@ export class Crowd {
     const st = this.statsN;
     st.walk = st.stand = st.sit = st.idle = st.cross = st.wait = 0;
     const R2 = (this.radius + 25) * (this.radius + 25);
+    const viewX = this._hasCam ? this.camX : this.px;
+    const viewZ = this._hasCam ? this.camZ : this.pz;
     for (let i = 0; i < N; i++) {
       const m = this.mode[i];
       if (m === MODE.FREE) continue;
@@ -1330,12 +1486,20 @@ export class Crowd {
         this.release(i);
         continue;
       }
-      // people closer than shoulder to shoulder drift apart (a few centimetres a second)
-      if (m !== MODE.SIT && (this._frame + i) % 4 === 0) this._separate(i, dt * 4);
-      if (m === MODE.WALK) this._walk(i, dt);
-      else if (m === MODE.STAND) this._stand(i, dt);
-      else if (m === MODE.SIT || m === MODE.IDLE) this._still(i, dt);
-      else if (m === MODE.JOIN || m === MODE.LEAVE) this._straight(i, dt);
+      // beyond 80 m people move every other frame (a step of 5 cm is far below a pixel there)
+      const fx = this.x[i] - viewX;
+      const fz = this.z[i] - viewZ;
+      const far = fx * fx + fz * fz > FAR2;
+      const skip = far && ((this._frame + i) & 1) !== 0;
+      const dtI = far ? dt * 2 : dt;
+      if (!skip) {
+        // people closer than shoulder to shoulder drift apart (a few centimetres a second)
+        if (m !== MODE.SIT && (this._frame + i) % 4 === 0) this._separate(i, dt * 4);
+        if (m === MODE.WALK) this._walk(i, dtI);
+        else if (m === MODE.STAND) this._stand(i, dtI);
+        else if (m === MODE.SIT || m === MODE.IDLE) this._still(i, dtI);
+        else if (m === MODE.JOIN || m === MODE.LEAVE) this._straight(i, dtI);
+      }
       const m2 = this.mode[i];
       if (m2 === MODE.WALK) {
         st.walk++;
@@ -1345,15 +1509,15 @@ export class Crowd {
       else if (m2 === MODE.SIT) st.sit++;
       else if (m2 !== MODE.FREE) st.idle++;
       // the gait
-      if (m2 !== MODE.FREE) {
+      if (m2 !== MODE.FREE && !skip) {
         const v = this.v[i];
         if (v > 0.01) {
           const H = this.rec[i * STRIDE + L.H];
           const S = H * (0.48 + 0.25 * Math.min(v, 2.2));
-          this.phase[i] = (this.phase[i] + (dt * v) / S) % 1;
+          this.phase[i] = (this.phase[i] + (dtI * v) / S) % 1;
         }
         // head
-        this.head[i] += (this.headT[i] - this.head[i]) * Math.min(1, dt * 2.5);
+        this.head[i] += (this.headT[i] - this.head[i]) * Math.min(1, dtI * 2.5);
       }
     }
   }
@@ -1396,8 +1560,12 @@ export class Crowd {
       return;
     }
     const c = this.cursors[i];
-    if (c.onStep) return;
     let dl = px * -this.hz[i] + pz * this.hx[i];
+    if (c.onStep) {
+      const nd = this.nudge[i] + (dl > lim ? lim : dl < -lim ? -lim : dl);
+      this.nudge[i] = nd > NUDGE ? NUDGE : nd < -NUDGE ? -NUDGE : nd;
+      return;
+    }
     const pl = Math.hypot(px, pz);
     if (Math.abs(dl) < 0.5 * pl) {
       // one right behind the other: step aside, to the side with more room
@@ -1423,6 +1591,8 @@ export class Crowd {
     let vCap = 9;
     let shift = 0;
     let bestA = look;
+    let obsC = 0; // the obstacle the sidestep goes round: its offset to our right, and how far ahead
+    let obsA = -1;
     let crowd = 0;
     let lo = -9;
     let hi = 9;
@@ -1448,14 +1618,14 @@ export class Crowd {
           if (j === lead || this.leader[j] === i) continue;
           const ahead = dx * hx + dz * hz;
           const c = dx * rx + dz * rz;
-          // level with us: do not step sideways into them
-          if (ahead > -0.6 && ahead < 0.6) {
+          const dot = this.hx[j] * hx + this.hz[j] * hz;
+          // walking level with us the same way: do not step sideways into them
+          if (ahead > -0.6 && ahead < 0.6 && dot > 0.3) {
             if (c > 0.05 && c < 1.3 && c - 0.62 < hi) hi = c - 0.62;
             else if (c < -0.05 && c > -1.3 && c + 0.62 > lo) lo = c + 0.62;
           }
           if (ahead <= 0.05 || ahead > look) continue;
           if (c > W + 0.1 || c < -W - 0.1) continue;
-          const dot = this.hx[j] * hx + this.hz[j] * hz;
           const vj = this.mode[j] === MODE.WALK || this.mode[j] === MODE.JOIN ? this.v[j] : 0;
           if (dot > 0.3 && vj > 0.05) {
             // the same way: follow, or overtake on the left when there is room
@@ -1468,23 +1638,31 @@ export class Crowd {
               const cap = vj + (ahead - 0.9) * 0.9;
               if (cap < vCap) vCap = cap;
             }
-          } else if (dot < -0.3 && vj > 0.05) {
-            // oncoming: both keep right
+          } else if (dot < -0.3 && (vj > 0.05 || this.mode[j] === MODE.WALK)) {
+            // oncoming: both keep right; nose to nose, slow down while stepping aside
             if (ahead < bestA) {
               bestA = ahead;
               shift = c < W * 0.5 ? c + W + 0.05 : c - W - 0.05;
+              obsC = c;
+              obsA = ahead;
+            }
+            if (ahead < 1.4 && c < 0.45 && c > -0.45) {
+              const cap = (ahead - 0.55) * 1.2;
+              if (cap < vCap) vCap = cap;
             }
           } else {
-            // standing, sitting or crossing our way: go round on the side with room, else wait
-            let want = c > 0 ? c - W - 0.1 : c + W + 0.1;
+            // standing, sitting or crossing our way: go round (by the right when straight ahead), else wait
+            let want = c > 0.2 ? c - W - 0.1 : c + W + 0.1;
             let room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
             if (!room) {
-              want = c > 0 ? c + W + 0.1 : c - W - 0.1;
+              want = c > 0.2 ? c + W + 0.1 : c - W - 0.1;
               room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
             }
             if (room && ahead < bestA) {
               bestA = ahead;
               shift = want;
+              obsC = c;
+              obsA = ahead;
             }
             if (!room || ahead < 0.8) {
               const cap = (ahead - 0.6) * 1.2;
@@ -1517,11 +1695,23 @@ export class Crowd {
         }
       }
     }
+    const sLo = lat + Math.min(0, lo);
+    const sHi = lat + Math.max(0, hi);
+    // the way round is shut by someone walking beside us: the other way, or wait
+    if (obsA >= 0 && (lat + shift > sHi + 0.05 || lat + shift < sLo - 0.05)) {
+      const alt = shift > 0 ? obsC - W - 0.1 : obsC + W + 0.1;
+      const t = lat + alt;
+      if (t <= sHi && t >= sLo && t < bHi - 0.15 && t > bLo + 0.15) shift = alt;
+      else {
+        const cap = (obsA - 0.6) * 1.2;
+        if (cap < vCap) vCap = cap;
+      }
+    }
     // a dense crowd walks slower (Weidmann)
     if (crowd > 4) vCap = Math.min(vCap, this.vPref[i] * Math.max(0.72, 1 - 0.035 * (crowd - 4)));
     this.vCap[i] = vCap < 0 ? 0 : vCap;
-    this.sideLo[i] = lat + Math.min(0, lo);
-    this.sideHi[i] = lat + Math.max(0, hi);
+    this.sideLo[i] = sLo;
+    this.sideHi[i] = sHi;
     return shift;
   }
 
@@ -1549,7 +1739,7 @@ export class Crowd {
           if (back < 0.5) {
             // squeezed together (a narrow pavement, a corner): fall into file behind the leader
             const sep = Math.abs(ddx * -this.hz[i] + ddz * this.hx[i]);
-            if (sep < 0.45) back = 0.95 * (this.side[i] > 0 ? 2 : 1);
+            if (sep < 0.45 || this.file[i] > 0) back = 0.95 * (this.side[i] > 0 ? 2 : 1);
           }
           const along = ddx * this.hx[i] + ddz * this.hz[i] - back;
           const lv = this.mode[ld] === MODE.WALK || this.mode[ld] === MODE.JOIN ? this.v[ld] : 0;
@@ -1607,11 +1797,13 @@ export class Crowd {
     // neighbours (the far ones every third frame)
     const camD2 = (this.x[i] - this.camX) ** 2 + (this.z[i] - this.camZ) ** 2;
     if (c.onStep) {
-      this._lo = -1.5;
-      this._hi = 1.5;
+      this._lo = -NUDGE - 0.2;
+      this._hi = NUDGE + 0.2;
     } else this._band(c.wd);
     if (camD2 < 6400 || (this._frame + i) % 3 === 0) {
-      const want = this._avoid(i, c.lateral, this._lo, this._hi, this.v[i]);
+      const want = this._avoid(i, c.onStep ? this.nudge[i] : c.lateral, this._lo, this._hi, this.v[i]);
+      // a follower walking abreast and held up by someone else: into file behind the leader for a while
+      if (ld >= 0 && this.back[i] < 0.5 && this.vCap[i] < 0.6 && this.vCap[i] < target) this.file[i] = 4;
       // the lateral target: keep right, plus the sidestep, inside the pavement
       this.shift[i] = want !== 0 ? want : this.shift[i] * Math.max(0, 1 - dt * 0.6);
       if (want === 0 && Math.abs(this.shift[i]) < 0.02) this.shift[i] = 0;
@@ -1630,13 +1822,64 @@ export class Crowd {
     // lateral: towards the target at a walking pace, never a jump
     if (!c.onStep) {
       let latT = this.baseLat[i] + this.shift[i];
-      if (ld >= 0) latT = this.cursors[ld].lateral + this.side[i];
+      if (ld >= 0) {
+        const f = this.file[i];
+        latT = this.cursors[ld].lateral + (f > 0 ? 0 : this.side[i]) + this.shift[i];
+        if (f > 0) this.file[i] = f - dt;
+      }
       latT = this._clampLat(c.wd, latT);
       if (latT > this.sideHi[i]) latT = this.sideHi[i];
       else if (latT < this.sideLo[i]) latT = this.sideLo[i];
+      // the next lane keeps the lateral through the corner: get into its band in good time
+      const toEnd = c.next >= 0 ? c.toEnd() : 99;
+      if (toEnd < 6) {
+        const lo0 = this._lo + 0.3;
+        const hi0 = this._hi - 0.3;
+        this._band(c.next);
+        let lo = this._lo + 0.3;
+        let hi = this._hi - 0.3;
+        if (lo > hi) lo = hi = (lo + hi) * 0.5;
+        // only where both bands overlap (a corner joins them; else stay on this one)
+        if (lo < hi0 && hi > lo0) {
+          if (lo < lo0) lo = lo0;
+          if (hi > hi0) hi = hi0;
+          if (latT < lo) latT = lo;
+          else if (latT > hi) latT = hi;
+        }
+      }
+      // feel the ground ahead now and then: a wall or the roadway there (a bend the lane's band does not know)
+      // moves this person's own line away from it
+      if ((this._frame + i) % 12 === 0 && this.places && ld < 0 && c.s > 2 && c.toEnd() > 4) {
+        const P = this.places;
+        const ax = this.x[i] + this.hx[i] * 1.2;
+        const az = this.z[i] + this.hz[i] * 1.2;
+        if (isBlocked(P.blockedAt(ax, az))) {
+          const rx = -this.hz[i] * 0.6;
+          const rz = this.hx[i] * 0.6;
+          const bl = isBlocked(P.blockedAt(ax - rx, az - rz));
+          const br = isBlocked(P.blockedAt(ax + rx, az + rz));
+          let d;
+          if (bl !== br) d = bl ? 0.4 : -0.4;
+          else {
+            this._band(c.wd);
+            const m = (this._lo + this._hi) * 0.5 - this.baseLat[i];
+            d = m > 0.4 ? 0.4 : m < -0.4 ? -0.4 : m;
+          }
+          this.baseLat[i] += d;
+          if (d > 0 ? this.shift[i] < 0 : this.shift[i] > 0) this.shift[i] = 0;
+        }
+      }
       const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
       const dl = latT - c.lateral;
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
+      this.nudge[i] = 0;
+    } else {
+      // on a step: sidestep off the curve (tapered to nothing at its ends)
+      const sh = this.shift[i];
+      const nT = sh > NUDGE ? NUDGE : sh < -NUDGE ? -NUDGE : sh;
+      const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
+      const dn = nT - this.nudge[i];
+      this.nudge[i] += dn > rate ? rate : dn < -rate ? -rate : dn;
     }
     // move
     if (v > 0) {
@@ -1649,10 +1892,7 @@ export class Crowd {
       if (ev === EV_HELD) this._turnBack(i, c);
       this.walked[i] += v * dt;
     }
-    c.sample(_sample);
-    this.x[i] = _sample.x;
-    this.y[i] = _sample.y;
-    this.z[i] = _sample.z;
+    this._pose(i, c);
     // the body turns smoothly
     const hx = _sample.hx;
     const hz = _sample.hz;
@@ -1770,6 +2010,24 @@ export class Crowd {
     return lat < lo ? lo : lat > hi ? hi : lat;
   }
 
+  /** Position of a walker from its cursor, with the sidestep on a step. */
+  _pose(i, c) {
+    c.sample(_sample);
+    let x = _sample.x;
+    let z = _sample.z;
+    const nd = this.nudge[i];
+    if (c.onStep && nd !== 0) {
+      const env = Math.min(1, c.d / 0.8, (c.length - c.d) / 0.8);
+      if (env > 0) {
+        x += -_sample.hz * nd * env;
+        z += _sample.hx * nd * env;
+      }
+    }
+    this.x[i] = x;
+    this.y[i] = _sample.y;
+    this.z[i] = z;
+  }
+
   /** Turn round on the spot (a dead end, or a way that stays blocked). */
   _turnBack(i, c) {
     if (c.onStep) return;
@@ -1834,6 +2092,8 @@ export class Crowd {
   _startStand(i, why, t, fx, fz) {
     const c = this.cursors[i];
     if (c.onStep) return;
+    // nobody stops where someone else already stands (a group stops together)
+    if (this.leader[i] < 0 && this._crowded(i, 0.75)) return;
     this.mode[i] = MODE.STAND;
     this.why[i] = why;
     this.timer[i] = t;
@@ -1863,10 +2123,7 @@ export class Crowd {
     const v0 = this.v[i];
     this.v[i] = Math.max(0, v0 - 3 * dt);
     if (this.v[i] > 0) c.advance(this.v[i] * dt);
-    c.sample(_sample);
-    this.x[i] = _sample.x;
-    this.y[i] = _sample.y;
-    this.z[i] = _sample.z;
+    this._pose(i, c);
     turnTo(this, i, this.tyaw[i], dt * 2.5);
     this.timer[i] -= dt;
     const ld = this.leader[i];
@@ -2029,6 +2286,7 @@ export class Crowd {
     R.umbrellas.count = 0;
     const near = this.lodNear || 18;
     const mid = this.lodMid || 60;
+    const far = Math.max(mid, this.lodFar || 140);
     const D = this.drawDist;
     const rec = this.rec;
     const s = this._sphere;
@@ -2047,7 +2305,7 @@ export class Crowd {
         s.radius = 1.2;
         if (!this._frustum.intersectsSphere(s)) continue;
       }
-      let lod = d < near ? 0 : d < mid ? 1 : 2;
+      let lod = d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
       if (lod === 0 && R.lods[0].count >= lod0Cap) lod = 1;
       const l = R.lods[lod];
       if (l.count >= l.capacity) continue;
