@@ -1,0 +1,21 @@
+{
+  "comment": "Source configuration of the enrichment tools for Saint Petersburg. A new city gets its own file here.",
+  "gisgkh": {
+    "comment": "Apartment-building register of GIS ZhKH (Minstroy), processed and published by 'Esli byt tochnym' (tochno.st), CC BY 4.0.",
+    "url": "https://storage.yandexcloud.net/tochno-st-catalog/Minstroy/data_gisgkh_157_v20260917/data_gisgkh_157_v20260917.csv",
+    "version": "v20260917",
+    "regionName": "Санкт-Петербург",
+    "marginDeg": 0.01
+  },
+  "wikivoyage": {
+    "comment": "Russian Wikivoyage 'Cultural heritage of Russia' lists (the Wiki Loves Monuments copy of the state heritage register), CC BY-SA.",
+    "api": "https://ru.wikivoyage.org/w/api.php",
+    "prefix": "Культурное наследие России/Санкт-Петербург",
+    "skip": ["Кронштадт", "Ломоносов", "Павловск", "Петергоф", "Пушкин", "Сестрорецк", "Стрельна", "Колпинский район",
+             "Красное Село", "Курортный район", "Петродворцовый район", "Пушкинский район", "Красносельский район",
+             "Смоленское кладбище", "Смоленское лютеранское кладбище"]
+  },
+  "wikidata": {
+    "sparql": "https://query.wikidata.org/sparql"
+  }
+}

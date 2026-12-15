@@ -1,0 +1,1843 @@
+# Landmarks of Saint Petersburg — modelling dossiers
+
+One dossier per famous building, monument, bridge and ship, written for the person who will build each one as a
+procedural model in `src/cities/spb/` without ever having seen it. Companion file: `cities/spb/landmarks-info.json`
+(texts for the in-game information cards, keyed by the same ids).
+
+**Contents.** §0 how to read · §1 shared conventions: orientation, the orders, materials and colours, how to build
+statues from primitives · §2 the skyline (what must exist in the far LOD) · §3 the 27 landmarks of `city.json` ·
+§4 landmarks to add (Neva panorama, Nevsky Prospekt, squares, small bridges, monuments, the rest) · §5 what is
+*not* verified · §6 sources.
+
+## 0. How to read this document
+
+**Provenance marks.** Every number carries one of these. Hex colours are a special case, see below.
+
+| mark | meaning |
+|---|---|
+| **[S:x]** | sourced, read on 2026-12-14. `W` = the Russian Wikipedia article on the object; `B` = the bridge passport on mostotrest-spb.ru (the city bridge operator); `O` = a tag on the OpenStreetMap object; `Q` = a snippet returned by web search, site named in §6 |
+| **[M]** | measured by me on 2026-12-14 from the OSM outline in the project's own cache (`.cache/enrich/spb/osm_buildings.json`, bridges and monuments from the `.pbf`): minimum-area oriented bounding box, ±1 m. It includes whatever the mapper drew (steps, podium, annexes), so it is the size of the *plot*, not always of the wall |
+| **[K]** | a figure that is widely published and that I am recalling from memory without having re-read it today. Usually right to a few per cent; replace if you find the source |
+| **[E]** | my own estimate from proportions. ±15–20 %. Free to adjust until it looks right |
+
+A row or table header marked with one mark applies it to the whole row or table unless a cell says otherwise.
+
+**Colours.** No photograph could be sampled from this machine. **Every hex value in this file is [E]**: my estimate
+of the present paint or material in overcast daylight, chosen to be consistent with each other and, where it has one,
+with the wall colour already in `tools/enrich/cities/spb_landmarks.json`. Where the *name* of a colour is sourced
+(e.g. "repainted yellow-sand in 2003") the text says so. Treat hex values as albedo before lighting.
+
+**Position.** `lat, lon` are WGS84. "centre [M]" is the centre of the OSM outline's bounding box and is the better
+anchor for a model than the point in `city.json`, which is often a label position. `osm` is the id used as key in
+`cities/spb/enrich.json` (way id, or negative relation id): use it to suppress the generic building under a
+hand-made model.
+
+**Heights** are metres above the pavement next to the object unless stated otherwise.
+
+## 1. Shared conventions
+
+### 1.1 Orientation: the city is not aligned to the compass
+
+Azimuths are degrees clockwise from north: 0 = N, 90 = E. A facade "faces az 144°" when its outward normal points
+that way; in world space that normal is `(sin az, 0, −cos az)`.
+
+The whole centre south of the Neva is turned about 54° off the compass, and guidebooks hide it by calling the Neva
+side "north". In this document compass words in quotes ("north" facade) are the guidebook names; the azimuth is the
+truth.
+
+| axis | azimuth [M] | defined by |
+|---|---|---|
+| left bank of the Neva at the Winter Palace | runs 54° ↔ 234° | long axis of the Winter Palace, Admiralty, St Isaac's, Old Hermitage |
+| "north" (towards the Neva) on that grid | 324° | |
+| "south" (Palace Square, St Isaac's Square) | 144° | |
+| Nevsky Prospekt, Admiralty → Vosstaniya Square | 104° | Kazan Cathedral 107°, Stroganov Palace 103°, Russian Museum 103° |
+| cross streets of Nevsky (Sadovaya, canal banks) | 13–17° | Singer House 11°, Alexandrinsky Theatre 13°, Eliseev 14° |
+| University Embankment (Vasilievsky Island) | runs 60° ↔ 240°, facades face 150° | Academy of Arts, Menshikov Palace 60° |
+| Peter and Paul Cathedral | long axis 64°, altar towards 64° | |
+| Smolny, Tauride Palace, Trinity (Izmailovsky) | 90° ± 2° | true east–west |
+
+Orthodox churches have the altar at the liturgical east end and the main door at the west; in the centre "east"
+follows the street grid, so the altar azimuth is given in each dossier.
+
+### 1.2 The classical orders, enough to build a column
+
+Most landmarks are classical. Build one parametric column and reuse it. `D` = lower diameter of the shaft,
+`H` = full column height (base + shaft + capital). Proportions are the textbook ones [K]; the upper diameter is
+`0.85 D`, with the taper concentrated in the upper two thirds (entasis).
+
+| order | H / D | base | capital | flutes | entablature height | where |
+|---|---|---|---|---|---|---|
+| Greek Doric | 5.5–6 | none, stands on the stylobate | plain cushion (echinus) + square slab, 0.5 D high | 20, sharp | 0.33 H, with triglyphs | Exchange |
+| Roman Doric / Tuscan | 7–8 | simple torus on a plinth, 0.5 D | ring + echinus + slab, 0.5 D | none (Tuscan) or 20 | 0.25 H | Admiralty porticos, rostral columns, Alexander Column, New Holland arch, Manege |
+| Ionic | 9 | two tori, 0.5 D | scroll volutes, 0.5 D high, 1.4 D wide | 24 | 0.22 H | Admiralty tower, Winter Palace lower tier, Smolny Institute |
+| Corinthian / Composite | 10 | two tori, 0.5 D | bell with two rows of acanthus leaves, 1.15 D high, widening to 1.5 D | 24 or smooth | 0.22–0.25 H | Kazan colonnade, St Isaac's, General Staff, Winter Palace upper tier, most of Rossi |
+
+Other constants [E]: clear gap between columns 1.5–2.5 D (axis spacing 2.5–3.5 D); pediment pitch 13–15°
+(pediment height ≈ span × 0.125); balustrade 1.0–1.1 m high with turned balusters at 0.30 m centres and a pedestal
+over every column axis; attic (the plain wall band above the main cornice) 0.15–0.25 of the order height;
+rustication = horizontal grooves 0.03 m deep at 0.45–0.6 m spacing on the ground floor.
+
+A capital at walking distance needs real geometry: for Corinthian a flared bell with 8 + 8 leaf blades and four
+corner scrolls is enough; a textured cylinder reads as a box.
+
+### 1.3 Materials and their colours [E]
+
+| material | hex | roughness / metalness hint | used on |
+|---|---|---|---|
+| gilding (gold leaf on copper) | `#D4AF37`, highlight `#F3D775`, shade `#9A7422` | metal 1.0, rough 0.25–0.35. It must reflect the sky: this is the one material that sells the skyline | St Isaac's dome, Admiralty and Peter-Paul spires, domes of Savior, Nikolsky, crosses everywhere |
+| polished red rapakivi granite | `#8E4A45`, flecks `#B77A6F` and `#3C2A2A` | rough 0.2, visible reflections | St Isaac's columns, Alexander Column |
+| pink embankment granite, hammered | `#A8938B`, joints `#6E625E` | rough 0.8 | Neva embankments, bridge piers, pedestals, fortress walls on the river |
+| grey Serdobol granite | `#5C6064` | rough 0.4 | atlantes, plinths, Nicholas I pedestal |
+| Pudost stone (porous lime tufa, like travertine) | `#A69C88`, pores `#7F7768`; yellower when dry `#B9AF98` | rough 0.9, pitted | Kazan Cathedral, statues at the rostral columns, Admiralty sculpture |
+| grey Ruskeala marble, weathered | `#9A9C98`, streaks `#7E827F` | rough 0.6 | St Isaac's walls |
+| bronze, dark patina | `#3B3A33` | metal 0.8, rough 0.5 | most statues, doors, reliefs |
+| bronze, green patina | `#4F6F62` | metal 0.6, rough 0.6 | Bronze Horseman (greener in the folds), rostra, Narva Gate copper |
+| cast iron, painted black | `#1C1E1F` | rough 0.5 | railings, lamp posts, fences |
+| white trim (lime-white plaster) | `#F1EDE2` | rough 0.9 | columns and ornaments of painted buildings |
+| Petersburg yellow (classicism) | `#E8CC78` (range `#E6C25E`–`#ECD890`) | rough 0.9 | Admiralty, General Staff, Rossi, Russian Museum |
+| unplastered red brick | `#9C4F3D`, mortar `#B9A999` | rough 0.9 | New Holland, Savior on Blood (`#9B4A35`) |
+| sheet-metal roof, grey paint | `#6E7478` | rough 0.6 | default palace roof |
+| sheet-metal roof, green paint | `#6B8076` | rough 0.6 | Winter Palace, Exchange, Kazan dome |
+| sheet-metal roof, red oxide | `#7A4034` | rough 0.7 | older scheme, still common nearby |
+
+### 1.4 Statues from primitives
+
+Nobody expects anatomy; the silhouette is what is recognised. `h` = figure height.
+
+| form | recipe |
+|---|---|
+| standing draped figure (roof statue, saint, muse) | drapery = cone frustum 0.62 h tall, radius 0.17 h at the feet → 0.11 h at the waist; torso = ellipsoid 0.26 h tall, 0.14 h half-width, 0.09 h half-depth; head = sphere r 0.065 h on a short neck; arms = two capsules r 0.035 h, each 0.4 h long, one bent at the elbow; attribute (staff, wreath, book) as a thin box or torus. 10–14 primitives |
+| roof vase | lathe: foot r 0.15 → neck 0.10 → belly 0.30 → rim 0.22, height 1 unit; two handles optional |
+| seated figure | as standing, but thighs = box 0.25 h forward, shins vertical, total height 0.75 of the standing height |
+| horse | barrel = ellipsoid 0.75 w long, 0.26 w deep, 0.22 w wide, where `w` = height at the withers (1.0 for a statue horse of 3 m → w ≈ 2.2 m at 1.4× life size); neck = tapered capsule 0.45 w rising at 50–60°; head = box-ish frustum 0.32 w long pointing 40° down; four legs = two-segment capsules r 0.045 w; tail = curved cone 0.5 w; rider's legs hug the barrel. A rearing horse = same parts, barrel pitched 35–45°, forelegs folded |
+| winged figure | add two flat swept triangles (thickness 0.02 h) from the shoulder blades, span 1.2 h |
+| eagle, double-headed | flat silhouette extruded 0.05 m is acceptable above 3 m from the eye |
+| bas-relief | normal-mapped or 2–5 cm extruded silhouettes on a plane; give it the bronze or stone colour of the monument, never a photo |
+
+Keep sculpture darker than the wall behind it (bronze) or lighter (white stone statues on yellow buildings); that
+contrast is visible from 300 m, the modelling is not.
+
+## 2. The skyline: what must exist in the far LOD
+
+The centre was limited by law to the height of the Winter Palace cornice (11 sazhens = 23.47 m [S:W]); only
+churches, spires and a few towers rise above the flat roofline. That flat line punctured by gold is the city's
+signature from the air and from the Neva. These verticals must be present, at their true heights, in the far LOD.
+
+| object | top, m | what is seen from afar | mark |
+|---|---|---|---|
+| Lakhta Center (outside the bbox, 59.9871 N 30.1777 E, 9 km WNW of Palace Bridge) | 462 | a twisted glass needle on the horizon down the Bolshaya Neva; a billboard or far mesh is enough | [K] |
+| TV tower (59.97654, 30.32094) | 326 (316 when built in 1962) | open steel lattice, tapering, red-and-white top third | [K], position [M] |
+| Peter and Paul Cathedral | 122.5 | thin gold spire, the tallest thing in the old city | [S:W] |
+| St Isaac's Cathedral | 101.5 | large gold dome on a colonnaded drum | [S:W] |
+| Smolny Cathedral | 93.7 | blue-and-white cluster of five grey domes | [S:W] |
+| Savior on Blood | 81 | multicoloured onion domes | [S:W] |
+| Trinity (Izmailovsky) Cathedral | 80 | big dark-blue dome with stars, four smaller | [S:W] |
+| Admiralty | 72 | gold spire with a ship | [S:W] |
+| Kazan Cathedral | 71.5 | slender grey-green dome | [S:Q] |
+| St Michael's Castle | 64 | thin gold spire over an orange block | [S:W] |
+| Prince Vladimir Cathedral bell tower | 57 | yellow tower, dark domes, seen from the Neva towards the Petrograd Side | [K] |
+| Nikolsky bell tower / cathedral | 54 / 52 | gold spire and five gold domes on light blue | see §3.20 |
+| Mosque minarets / dome | 48 / 39 | two grey minarets with blue tops, blue ribbed dome | [S:W] |
+| Alexander Column | 47.5 | red granite shaft with a dark angel | [S:W] |
+| City Duma tower | 47 | red tower with a clock on Nevsky | [K] |
+| Singer House globe | 47 | glass tower on Nevsky | [E] |
+| Bolsheokhtinsky Bridge towers | 36 above the water | two granite towers between steel arches | [S:B] |
+| Obelisk on Vosstaniya Square | 36 | granite needle with a gold star | [S:O] |
+| Rostral Columns | 32 | two red columns | [S:W] |
+| Narva Gate | 30 | green triumphal arch with a six-horse chariot | [S:O] |
+
+---
+
+## 3. The 27 landmarks of `city.json`
+
+Each dossier has the same sections: facts · position · dimensions · parts from the ground up · materials ·
+sculpture and inscriptions · surroundings · **must get right** · shortcuts.
+
+### 3.1 `winter-palace` — Зимний дворец
+
+**Facts.** 1754–1762, Bartolomeo Francesco Rastrelli, Elizabethan Baroque. The imperial residence, since 1917 the
+main building of the Hermitage museum.
+
+**Position.** centre [M] 59.94044, 30.31388 · osm `-69424` · long axis 54°. Fills the block between the Neva
+(Palace Embankment) and Palace Square.
+
+| dimension | value | mark |
+|---|---|---|
+| "north" (Neva) facade length | 210 m | [S:W] |
+| "west" (Admiralty-side) facade length | 175 m | [S:W] |
+| outline bounding box | 225 × 182 m | [M] |
+| height | 23.5 m (top of the balustrade) | [S:W] |
+| storeys | 3 + semi-basement | [S:W] |
+| rooms / windows / staircases | 1084 / 1476 / 117 | [S:W] |
+| statues and vases on the roof | 176 | [S:Q] |
+| inner (Great) courtyard | ≈ 100 × 70 m | [E] |
+| window-axis spacing | ≈ 4.2 m → about 50 axes on the Neva side, 41 on the short sides | [E] |
+
+**Plan.** A closed rectangle around one large courtyard, with a square risalit (projecting block) at each of the
+four corners.
+
+| facade | faces | composition |
+|---|---|---|
+| "north" (Neva) | 324° | the calmest: three shallow risalits, the two at the ends ≈ 37 m wide, the centre ≈ 60 m wide; the centre has the three-arch Jordan entrance with a sloped carriage ramp |
+| "south" (Palace Square) | 144° | the showpiece: centre risalit ≈ 45 m wide pierced by **three gate arches** (each ≈ 4.5 m wide, 7 m high [E]) into the courtyard; end risalits project ≈ 10 m |
+| "west" (Admiralty) | 234° | a U: two wings project ≈ 30 m and enclose a small garden (≈ 70 × 30 m [E]) with a round fountain; the garden fence is gone, only a low granite kerb remains |
+| "east" | 54° | mostly hidden: joined to the Small Hermitage by a covered bridge at first-floor level |
+
+**Parts from the ground up** (levels [E], total [S:W]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | plinth | 0–1.2 | grey stone |
+| 2 | ground floor | 1.2–7.6 | walls banded with horizontal rustication; windows 1.6 × 3.0 m with segmental tops and a lion mask or head on the keystone |
+| 3 | lower order | 1.2–9.2 | white **Ionic** columns, D 0.7 m, H ≈ 6.4 m, on pedestals; own entablature 7.6–9.2 |
+| 4 | first floor (state rooms) | 9.2–15.8 | tall round-headed windows 1.7 × 4.6 m, heavy white surrounds with cartouches and cherub heads |
+| 5 | second floor | 15.8–19.6 | smaller windows 1.6 × 2.6 m with curved heads |
+| 6 | upper order | 9.2–19.6 | white **Composite** columns, D 1.0 m, H ≈ 10.4 m, uniting floors 4 and 5 |
+| 7 | main entablature | 19.6–22.3 | white, projecting 1.0 m, broken forward over every column |
+| 8 | balustrade | 22.3–23.5 | white; a pedestal over every column axis |
+| 9 | roof sculpture | 23.5–27 | statues ≈ 3.3 m and vases ≈ 2.5 m alternating on the pedestals, more statues on the risalits |
+| 10 | roof | behind the balustrade | low-pitched sheet metal, dozens of white rendered chimney stacks 2 m high |
+| 11 | church dome | top ≈ 38 m [E] | a small **gilded onion dome** on an octagonal drum (diameter ≈ 8 m) over the Great Church, at the "south-east" part, the only thing that breaks the roofline; a tiny gilded belfry cupola stands near it |
+
+Column rule: a column between every pair of windows on the risalits, a pilaster or column on every second pier on
+the recessed walls, and **clusters of two or three columns at every corner** (the palace has 29 corners counting
+the risalits [S:W]). Upper and lower columns stand exactly above each other.
+
+**Materials.**
+
+| surface | hex | note |
+|---|---|---|
+| wall | `#9CC4B4` | pale sea-green; the present scheme dates from after the war [S:Q] |
+| columns, cornices, window surrounds, balustrade | `#F4F1E8` | white |
+| capitals, masks, cartouches, shells | `#C2A15A` | painted "golden ochre" [S:Q], not gilded |
+| roof statues and vases | `#35342F` | hammered copper, near black |
+| roof | `#6B8076` | green-grey today; red oxide `#7A4034` for most of its history [S:Q]. Barely visible from the ground |
+| gates | `#1C1E1F` + gilding | wrought iron of the 1880s, double-headed eagles and monograms picked out in gold |
+
+**Surroundings.** Palace Square to the "south": about 5.4 ha [K], paved with dark grey setts crossed by a grid of
+paler granite bands [E], no kerbs, no trees, the Alexander Column at its centre. Palace Embankment on the Neva side:
+granite parapet 1.0 m, road, pavement. Carriages wait on the square. Lamps on the square: tall cast-iron posts with
+clusters of lanterns.
+
+**Must get right.**
+1. The three-colour scheme: green wall, white order, ochre ornament.
+2. Two tiers of white columns marching along a very long, low block (ratio 9 : 1), bunching at the corners.
+3. The roofline bristling with about 176 dark statues and vases against the sky.
+4. The three iron gates in the centre of the square side.
+
+**Shortcuts.** One facade bay (4.2 m) modelled well and instanced ~190 times is the whole building. Statues can be
+three or four variants instanced. Do not flatten the columns into a texture: they are fully round and cast shadows.
+
+---
+
+### 3.2 `alexander-column` — Александровская колонна
+
+**Facts.** 1830–1834, Auguste Montferrand; angel by Boris Orlovsky. Monument to the victory over Napoleon, named for
+Alexander I. The shaft is one piece of granite and stands by its own weight, with no fixing [K].
+
+**Position.** 59.93903, 30.31577 (the city origin), centre of Palace Square. Pedestal faces are parallel to the
+Winter Palace: they face 324° (palace), 144° (arch), 54°, 234°.
+
+| part, bottom to top | size | mark |
+|---|---|---|
+| total height | 47.5 m | [S:W] |
+| stepped granite base (3 steps) | ≈ 1.6 m high, lowest step ≈ 10 × 10 m | [E] |
+| pedestal | 6.3 × 6.3 m in plan [S:W]; with cornice ≈ 7 m high [E] | |
+| bronze reliefs on the pedestal | four panels, each 5.24 × 3.1 m | [S:W] |
+| bronze base ring (torus wrapped in a laurel wreath) | ≈ 1.4 m high | [E] |
+| everything below the shaft | ≈ 10 m | [S:W] |
+| **shaft** (monolith, smooth, no flutes) | 25.6 m high, diameter 3.66 m at the foot → 3.15–3.19 m at the top; 612 t | [S:W] |
+| bronze Doric capital + square abacus | ≈ 2.6 m, abacus ≈ 5.2 m wide | [E] |
+| bronze cylinder with hemispherical top | ≈ 3 m high, diameter ≈ 2.5 m | [E] |
+| angel | 4.26 m | [S:W] |
+| cross | 6.4 m, taller than the angel | [S:W] |
+| everything above the shaft | ≈ 12 m | [S:W] |
+
+**The angel.** Stands on the hemisphere, body upright, head bowed. Left hand holds a tall four-pointed Latin cross
+planted like a staff; right arm raised with the index finger to the sky; a serpent is crushed under the cross.
+Two folded wings behind. The face is said to be Alexander I's. Faces the Winter Palace (324°) [K, not verified].
+
+**The pedestal.** Red granite. Bronze reliefs, dark: the palace side (324°) has two winged women holding a tablet
+with the inscription
+
+> АЛЕКСАНДРУ I-му БЛАГОДАРНАЯ РОССIЯ [S:W]
+
+above old Russian armour and two reclining river gods (Vistula and Neman). The other three sides carry pairs of
+allegories (Wisdom and Abundance, Justice and Mercy, Peace and Victory, the last with the years 1812 1813 1814 on a
+shield) [S:W]. Bronze double-headed eagles sit on the four upper corners holding oak garlands that swag along the
+cornice.
+
+**Fence.** 16.5 × 16.5 m, 1.5 m high [S:W], recreated in 2004. Spear-shaped pickets with flag-staffs between,
+136 small double-headed eagles on top, and 12 captured cannon barrels standing upright as posts: one at each
+corner and two flanking a double gate in the middle of each side, each cannon topped by a three-headed eagle
+[S:W]. Black with gilded eagles. Outside the four corners: four cast-iron candelabra with lanterns (1876) [S:W].
+
+**Materials.** Shaft `#8E4A45` polished (visible reflection of the sky), pedestal the same granite unpolished
+`#A0685E`, all bronze `#3B3A33`.
+
+**Must get right.** (1) Smooth tapering dark-red shaft, not fluted, not grey. (2) The angel with a cross taller
+than itself. (3) It stands exactly on the axis palace gate – column – arch. (4) The square bronze-clad pedestal
+with eagles at the corners.
+
+---
+
+### 3.3 `general-staff` — Здание Главного штаба и арка
+
+**Facts.** 1819–1829, Carlo Rossi, Empire (late classicism). Two office blocks for the General Staff ("west" wing)
+and the ministries of foreign affairs and finance ("east" wing, now part of the Hermitage), joined by a triumphal
+arch for the war of 1812. Chariot by Stepan Pimenov and Vasily Demut-Malinovsky.
+
+**Position.** Arch: 59.93807, 30.31729 [M]. Wings: osm `-1453436` (west, outline 138 × 114 m) and `309796655`
+(east, 253 × 111 m) [M]. Take the plan from these outlines; the rule below is only for understanding it.
+
+| dimension | value | mark |
+|---|---|---|
+| total length of the facade on the square | 580 m | [K] |
+| shape | concave arc ≈ 290 m long, radius ≈ 150 m centred near the Alexander Column, continued by straight ends | [E] |
+| arch: height without sculpture / total width / clear span | 28 / 28 / 17 m | [S:W] |
+| top of the chariot | 36 m | [S:W] |
+| chariot group | ≈ 10 m high, ≈ 15 m wide | [K] |
+| storeys | 4 | [S:O] |
+| main cornice | ≈ 21 m | [E] |
+
+**Wall, from the ground up** [E for levels].
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | granite plinth | 0–0.8 | |
+| 2 | two lower floors | 0.8–9.0 | one rusticated base: rectangular windows 1.5 × 2.6 m, then 1.5 × 2.0 m; no ornament |
+| 3 | third floor (main) | 9.0–15.0 | windows 1.5 × 3.2 m under flat cornices on brackets |
+| 4 | fourth floor | 15.0–18.5 | nearly square windows 1.5 × 1.7 m |
+| 5 | Corinthian order | 9.0–18.5 | only on the porticos and at the arch: columns D 0.95 m, H 9.5 m, white, standing on the rusticated base |
+| 6 | entablature + parapet | 18.5–22 | white frieze with wreaths; plain parapet |
+
+Two porticos of 12 three-quarter Corinthian columns [E for the count], one in the middle of each half of the arc.
+Everything else is flat yellow wall with white window trim: the building is deliberately a backdrop.
+
+**The arch.** Really two arches in line with an open court between: the first on the square (axis 144°), the
+second about 30 m behind it and turned ≈ 25° to follow Bolshaya Morskaya Street as it bends towards Nevsky [E for
+the numbers; the turn itself is the famous trick]. Looking from Bolshaya Morskaya through both arches you see the
+Alexander Column framed with the palace behind.
+
+- Piers: pairs of white Corinthian columns on tall pedestals; between each pair a standing warrior statue in a
+  niche above a trophy of arms (helmet, shields, standards).
+- Spandrels: two flying winged Glories holding wreaths. Attic: a band of trophies in relief.
+- Vault: coffered, each coffer with a rosette; the arch soffit is ≈ 17 m wide, ≈ 22 m to the crown.
+- **Chariot of Glory** on top: six horses abreast fanning outwards, the outer two led by foot soldiers in Roman
+  armour with spears; in the chariot a winged Victory standing upright, a laurel wreath held out in the right hand,
+  a standard with the double-headed eagle in the left. Hammered copper sheet on an iron frame, almost black
+  `#2B2B28`. It faces the Winter Palace (324°).
+
+**Materials.** Wall `#E8D08C`, columns and trim `#F1EDE2`, plinth granite `#A8938B`, roof `#6E7478`; the east wing's
+courtyards are roofed in glass (visible from the air).
+
+**Must get right.** (1) The curve: the wall bends around the square. (2) The huge arch with the black six-horse
+chariot against the sky. (3) The view through the arch to the column. (4) Yellow and white, in contrast to the green
+palace opposite.
+
+---
+
+### 3.4 `isaac` — Исаакиевский собор
+
+**Facts.** 1818–1858, Auguste Montferrand, late classicism. The largest church in the city, now a museum; the
+colonnade around the drum is a public viewing platform at 43 m [S:W].
+
+**Position.** centre [M] 59.93409, 30.30614 · osm `-3229838` · the altar end points to 54°, the west door to 234°.
+The two big porticos face 324° ("north", towards the Bronze Horseman and the Neva) and 144° ("south", St Isaac's
+Square).
+
+| dimension | value | mark |
+|---|---|---|
+| height to the top of the cross | 101.5 m | [S:W] |
+| length with porticos ("north"–"south") | 111.3 m | [S:W] |
+| width ("east"–"west") | 97.6 m | [S:W] |
+| walls only (OSM outline) | 94 × 81 m | [M] |
+| outer / inner diameter of the dome | 25.8 / 21.8 m | [S:W] |
+| columns, all monoliths | 112 in total | [S:W] |
+| portico columns | 48; 17 m high, D 1.8–1.85 m, 114 t each | [S:W] |
+| drum columns | 24; 14 m high, up to 67 t; the colonnade floor is at 43 m | [S:W] |
+| other columns | 32 on the four bell towers (8 each) and 8 on the lantern | [K] |
+| marble cladding thickness | 0.4–0.5 m outside | [S:W] |
+
+**Plan.** A rectangle 94 × 81 m with a square block at each corner. On the two long sides a deep portico modelled on
+the Pantheon projects ≈ 15 m: **16 columns in three rows (8 in front, 4 + 4 behind)**. On the two short sides a
+shallow portico of **8 columns in one row** [S:W for rows and totals]. Column axis spacing ≈ 4.6 m [E], so a portico
+front is ≈ 34 m wide.
+
+**Parts from the ground up** (levels [E] except where marked).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | granite stylobate | 0–2.2 | steps of red granite the full width of each portico |
+| 2 | portico columns | 2.2–19.2 | **polished dark-red granite**, smooth, bronze Attic bases and bronze Corinthian capitals |
+| 3 | entablature | 19.2–23.4 | grey marble; the frieze carries the inscription in gilded bronze letters ≈ 0.6 m high |
+| 4 | pediments | 23.4–28.5 | bronze high reliefs fill the triangle; a statue on the apex and one on each lower corner |
+| 5 | walls | 2.2–23.4 | grey marble slabs; one row of huge round-headed windows ≈ 4 × 9 m with pediments on brackets; three bronze doors ≈ 5 × 9 m with relief panels (in the "north", "south" and west porticos) |
+| 6 | attic of the main block | 23.4–28 | plain, with a balustrade; at each of the four corners a group of **kneeling angels holding a torch** (bronze, ≈ 6 m) |
+| 7 | four bell towers | 28–52 | one over each corner block: a square pavilion ≈ 10 m, open round arch on each face flanked by granite columns, small **gilded dome** ≈ 8 m in diameter with a cross |
+| 8 | drum base | 31–43 | plain cylinder, grey marble |
+| 9 | drum colonnade | 43–57 [S:W for 43 and 14 m] | ring of 24 red granite Corinthian columns, ring diameter ≈ 31 m; behind them the drum wall with 12 tall windows |
+| 10 | entablature and balustrade | 57–61 | **24 bronze angels** ≈ 3.5 m tall stand on the balustrade, one over each column |
+| 11 | upper drum | 61–68 | pilasters, small windows |
+| 12 | **dome** | 68–86 | slightly pointed hemisphere, diameter 25.8 m, sheathed in gilded copper with visible vertical ribs |
+| 13 | lantern | 86–96 | octagonal, 8 small columns, own gilded cupola |
+| 14 | cross | 96–101.5 | gilded |
+
+**Sculpture and inscriptions** (all bronze, dark, never gilded).
+
+| side | faces | pediment relief | statues (apex / corners) | frieze inscription |
+|---|---|---|---|---|
+| "north" | 324° | Resurrection of Christ (Lemaire) | John / Peter, Paul | «Господи, силою Твоею возвеселится царь» |
+| "south" | 144° | Adoration of the Magi (Vitali) | Matthew / Andrew, Philip | «Храмъ мой храмъ молитвы наречется» |
+| west | 234° | St Isaac blesses Emperor Theodosius (Vitali); Montferrand himself reclines in the left corner holding a model of the cathedral | Mark / Thomas, Bartholomew | «Царю царствующихъ» |
+| east | 54° | St Isaac stops Emperor Valens (Lemaire) | Luke / James, Simon | «На Тя, Господи, уповахомъ, да не постыдимся во вѣки» |
+
+The four texts and the statue programme are [K]: I did not re-read them today. Check before engraving them on a
+frieze the player can read.
+
+**Materials.** Wall marble `#9A9C98` (it has darkened; it is *not* white), columns `#8E4A45` polished, bronze
+`#3B3A33`, dome and small domes gilded, main roofs `#6B7570`.
+
+**Surroundings.** St Isaac's Square to the "south" (Nicholas I monument on the axis, Mariinsky Palace closing the
+view, Astoria hotel on the east side); Alexander Garden and Senate Square to the "north"; the Manege to the west.
+The cathedral stands free on a paved island ringed by a low granite kerb and tall cast-iron lamp posts with four
+lanterns each.
+
+**Must get right.**
+1. The gold dome on a ring of 24 red columns, with four small gold domes around it.
+2. Red polished granite columns against grey marble: two colours, not one.
+3. Four porticos with dark bronze pediments; the long sides have the deep ones.
+4. Bulk: it is a mountain, three times the height of every house around it.
+
+**Shortcuts.** Columns: one mesh, 104 instances at three sizes. Angels on the drum: one mesh × 24. The dome needs
+an environment reflection or it will look like yellow plastic.
+
+---
+
+### 3.5 `admiralty` — Адмиралтейство
+
+**Facts.** 1806–1823, Andreyan Zakharov, Empire; rebuilt from the shipyard founded by Peter I in 1704. Naval
+headquarters. Three avenues (Nevsky, Gorokhovaya, Voznesensky) are aimed at its spire: the "trident" on which the
+whole centre is planned.
+
+**Position.** tower: 59.9375, 30.3086 · centre of the outline [M] 59.93800, 30.30781 · osm `-2612859` · long axis
+53°. The main facade faces 143° (Alexander Garden); the open side of the U faces the Neva (323°).
+
+| dimension | value | mark |
+|---|---|---|
+| main facade length | 407 m | [S:W] |
+| side facades | 163 m [K]; the Wikipedia article says 140 m [S:W]; outline 415 × 176 m [M] | |
+| tower height | 72 m, of which the spire is 23 m | [S:W] |
+| weathervane ship (the 1886 one, now in a museum) | 1.92 m long, 1.58 m high, 65 kg | [S:W] |
+| height of the wings to the cornice | ≈ 17 m, 3 storeys | [E] |
+| tower base | ≈ 21 × 21 m | [E] |
+
+**Plan.** A U of two parallel ranges: the outer range is the famous one; the inner space towards the Neva was
+filled in the 1870s–1880s with ordinary apartment houses and a theatre, so from the river only the two end
+pavilions of the Admiralty are seen.
+
+**Main facade, symmetrical about the tower.** Each half has three porticos of white **Doric** columns two storeys
+high (H ≈ 10.5 m, D ≈ 1.3 m [E]) with pediments: six columns – twelve columns – six columns. Each side facade (to
+Palace Square, 53°, and to Senate Square, 233°) has the same three. Between porticos: flat yellow wall, ground
+floor rusticated, windows with white flat cornices and keystone masks of Neptune, tritons and nymphs [S:W], a white
+frieze under the cornice.
+
+**The tower, from the ground up** (levels [E], total and spire [S:W]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | cube with the arch | 0–18 | yellow, smooth; one arch ≈ 5 m wide, 9 m high. On tall granite pedestals beside the arch: two groups of **three sea nymphs carrying a huge sphere** (earth, sky). Above the arch: two flying Glories crossing banners |
+| 2 | attic | 18–23 | high relief the full width, "Establishment of the fleet in Russia" (Neptune hands Peter the trident) [S:W]. On the four corners of the attic: seated warriors Achilles, Ajax, Pyrrhus, Alexander the Great [S:W] |
+| 3 | colonnade | 23–34 | square ring of **28 white Ionic columns** (8 per side counting corners) [S:W], H ≈ 9.5 m, around a yellow core |
+| 4 | statues | 34–38 | **28 statues**, one over each column: four seasons, four winds, four elements, Isis, Urania, each repeated twice [S:W]. White |
+| 5 | clock storey | 38–43 | square, a round clock face on each side |
+| 6 | dome | 43–47 | small, gilded |
+| 7 | lantern | 47–49 | octagonal, white columns |
+| 8 | **spire** | 49–72 | gilded octagonal needle; near the top a crown and a ball, then the **ship**: a three-masted vessel in full sail, a flat gilded weathervane ≈ 1.9 m long |
+
+**Neva side.** Two identical pavilions on the embankment, each a cube with a large arch (the canals to the old
+shipyard passed under them), a relief of flying Glories, and a flagpole on the roof with sculpted dolphins at its
+foot [S:W].
+
+**Materials.** Wall `#E6C25E`, columns and all sculpture `#F1EDE2` (the statues are Pudost stone and plaster kept
+white), spire and dome gilded, roof `#6B7570`.
+
+**Surroundings.** Alexander Garden along the whole main facade: old lindens and oaks, a round fountain ≈ 30 m
+across on the tower axis, busts of Gogol, Lermontov, Glinka, Zhukovsky around it, cast-iron fence on a granite
+plinth. Two porphyry vases stand on the embankment by the "east" pavilion (59.93758, 30.30351 and 59.93744,
+30.30312 [M]).
+
+**Must get right.** (1) The gold needle with the little ship, visible from the far end of Nevsky. (2) The stepped
+tower: yellow cube with arch, white colonnade with statues, dome, spire. (3) A facade so long it cannot be seen at
+once, yellow with white Doric porticos. (4) The nymphs with spheres at the gate.
+
+---
+
+### 3.6 `bronze-horseman` — Медный всадник
+
+**Facts.** 1768–1782, Étienne Maurice Falconet; head by Marie-Anne Collot, serpent by Fyodor Gordeev. Monument to
+Peter I ordered by Catherine II; the name comes from Pushkin's poem.
+
+**Position.** 59.93641, 30.30218 [M] · centre of Senate Square, on a round lawn. The horse faces the Neva: 324°.
+
+| dimension | value | mark |
+|---|---|---|
+| total height | 10.4 m | [S:W], [S:O] |
+| statue | 5.35 m | [K] |
+| pedestal (the "Thunder Stone") | 5.1 m high at the front, ≈ 14 m long, ≈ 6 m wide at the base | [K] |
+| the stone before cutting | about 1,500–1,600 t, moved 7,855 m overland then by barge | [S:W], [S:Q] |
+
+**Pedestal.** One grey-pink granite boulder (with pieces added front and back), shaped as a **breaking wave or
+cliff**: a ramp that starts ≈ 1.5 m high at the back (144° end), rises in a steady slope of about 20° and ends in a
+crest ≈ 5 m high that overhangs slightly at the front. Sides near-vertical, roughly dressed, with a smooth band for
+the inscriptions. Build it as a wedge with a rounded, slightly undercut nose, then roughen.
+
+Inscriptions, bronze letters, one line of large capitals with the smaller words below:
+
+| side | faces | text |
+|---|---|---|
+| towards the Senate | 234° | ПЕТРУ перьвому ЕКАТЕРИНА вторая лѣта 1782 |
+| towards the Admiralty | 54° | PETRO primo CATHARINA secunda MDCCLXXXII |
+
+Texts [S:W]. **Which language is on which side is not confirmed** [K]: the fact check found four descriptions and
+every one says only "on one side … on the other". The reverse (Latin towards the Senate, Russian towards the
+Admiralty) is at least as likely. Look at a photograph before placing the letters; until then put the Russian
+text on the side the player sees first.
+
+**The statue, from primitives.**
+- Horse rearing at the top of the ramp: barrel pitched up ≈ 40°, both hind legs bent and planted, forelegs raised
+  and folded, neck arched, head turned a little to its left. The long tail sweeps down and touches the rock: it and
+  the hind hooves are the three supports.
+- A **serpent** ≈ 3 m long lies writhing under the right hind hoof and the tail.
+- Rider: sits upright (not leaning with the horse), bareheaded with a laurel wreath, in a loose tunic and a cloak
+  falling in folds over the horse's back. **Right arm stretched out forward and a little to the right, hand open,
+  palm down.** Left hand holds the reins at the waist. A short sword on the left hip. He sits on a bearskin, no
+  saddle, no stirrups.
+- Scale: horse ≈ 1.6× life size (withers ≈ 2.6 m).
+
+**Materials.** Bronze `#3F4A40` with greener streaks `#4F6F62`; stone `#8E8782`.
+
+**Surroundings.** Lawn with a low flower border, a granite kerb, no fence (removed in 1903). To the west the
+Senate and Synod (yellow, with an arch), to the east the Admiralty, behind (144°) Alexander Garden with St Isaac's
+dome above the trees, in front the embankment and the Neva. Newly-weds come here; carriages stop here.
+
+**Must get right.** (1) The wave-shaped rock: without it the statue is any equestrian statue. (2) The rearing horse
+on two legs and a tail. (3) The outstretched right arm. (4) It faces the river, with its back to St Isaac's.
+
+---
+
+### 3.7 `kazan` — Казанский собор
+
+**Facts.** 1801–1811, Andrey Voronikhin, classicism (Empire). Cathedral of the city and memorial of the war of
+1812: Kutuzov is buried inside. Paul I wanted it to recall St Peter's in Rome, hence the colonnade.
+
+**Position.** centre [M] 59.93440, 30.32468 · osm `-11763697` · nave axis 107° (altar towards 107°, west door
+towards 287°). **The colonnade is on the side, not the front**: it is attached to the north transept and faces
+Nevsky Prospekt (17°).
+
+| dimension | value | mark |
+|---|---|---|
+| height to the top of the cross | 71.5 m | [S:Q] |
+| length (west door to apse) / width across the transepts | 72.5 / 56.7 m | [S:Q] |
+| whole outline including the colonnade | 121 m along Nevsky × 115 m deep | [M] |
+| colonnade | **96 Corinthian columns in 4 rows**, with a 6-column portico in the middle | [S:W] |
+| colonnade column | ≈ 13 m high [K], D ≈ 1.3 m [E], fluted, Pudost stone | |
+| dome diameter | 17.7 m | [S:W] |
+| main cornice of the body | 22 m | [S:O] |
+
+**Plan.** A Latin cross: long nave on the 107° axis, short transepts, a dome on a tall drum over the crossing.
+From the end of the north transept the colonnade swings forward in two wings like open arms and ends in two square
+gate pavilions on the Nevsky pavement line.
+
+Colonnade geometry [E, fitted to the outline]: the outer row lies on a circle of radius ≈ 56 m whose centre is
+≈ 56 m in front of (17° from) the north portico; each wing sweeps ≈ 75° of it. The four rows are concentric,
+≈ 3.6 m apart; about 10 columns per row per wing, plus the portico, must total 96. Each wing ends in a pavilion
+≈ 14 × 14 m, as high as the colonnade, with a passage arch through it and a relief panel on its attic: "Moses
+drawing water from the rock" (I. Martos) on one and "The Brazen Serpent" (I. Prokofiev) on the other. **Which
+relief is on which pavilion is not confirmed**: this dossier had west = Moses, east = Serpent [K]; the fact
+check could not find a source for that, and the usual wording in guidebooks is the reverse (Moses on the
+eastern passage, the Serpent on the western). Both are long many-figured friezes, so one relief texture can
+serve both until a photograph settles it. A **south colonnade was planned and never
+built**: the south side is plain.
+
+**Parts from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | granite plinth and steps | 0–1.5 | |
+| 2 | colonnade | 1.5–14.5 | columns as above; flat coffered ceiling between the rows |
+| 3 | colonnade entablature + balustrade | 14.5–18.5 | balustrade of stone balusters all along the top |
+| 4 | body walls | 1.5–22 | faced with the same stone; pilasters matching the columns; two rows of windows; a relief frieze |
+| 5 | three porticos | 1.5–22 | north (inside the colonnade), west (the real entrance) and south: six Corinthian columns and a pediment each. Pediments carry only a radiant "eye of Providence" in a triangle (gilded) |
+| 6 | drum | 30–50 | cylinder ≈ 20 m across, 16 tall windows between pilasters |
+| 7 | dome | 50–62 | hemisphere, diameter 17.7 m [S:W], ribbed metal |
+| 8 | lantern-less finial and cross | 62–71.5 | a small gilded ball and a tall gilded cross [S:Q for 71.5] |
+
+**North portico** (the one people photograph): bronze doors, a copy of Ghiberti's "Gates of Paradise" in Florence;
+in four niches bronze statues ≈ 4 m tall of St Vladimir, St Alexander Nevsky, John the Baptist and St Andrew
+[S:W]; relief panels above.
+
+**Materials.**
+
+| surface | hex | note |
+|---|---|---|
+| columns, walls, balustrades, reliefs | `#A69C88` | Pudost stone [S:W]: porous, matt, grey-ochre, darker and greyer near the ground. **Not painted, not yellow, not white** |
+| dome and roofs | `#5F8F7A` | green-grey painted metal (`#43b391` in OSM [S:O] is too vivid) |
+| statues, doors | `#3B3A33` | bronze |
+| cross, ball, pediment rays | gilding | |
+
+**In front.** A semicircular garden inside the arms of the colonnade: lawn, lilac bushes, a round granite fountain
+in the middle, benches. At the ends of the wings, on the Nevsky side, two bronze generals by Boris Orlovsky (1837)
+on tall red granite pedestals, total ≈ 8.5 m [E]:
+- **Kutuzov**, east end (59.93498, 30.32596 [M]): standing, cloak over the shoulders, sword lowered in the right
+  hand, left arm stretched forward with a marshal's baton, French standards under his feet.
+- **Barclay de Tolly**, west end (59.93525, 30.32426 [M]): standing still, cloak, baton held low in the right
+  hand.
+
+Behind the cathedral, on the west side: a small square closed by Voronikhin's semicircular **cast-iron fence**
+(1811–1812), black, with a granite fountain in its centre [S:W].
+
+**Must get right.** (1) The semicircular forest of columns opening to Nevsky. (2) Raw grey-ochre stone. (3) A
+slender dome on a tall drum, small for the size of the colonnade. (4) The two generals at the ends.
+
+---
+
+### 3.8 `savior-on-blood` — Спас на Крови (собор Воскресения Христова)
+
+**Facts.** 1883–1907, Alfred Parland with Archimandrite Ignatius (Malyshev), "Russian style" imitating 17th-century
+Moscow and Yaroslavl. Built on the spot where Alexander II was mortally wounded in 1881. The only building in the
+centre that looks like this: its alienness among the classical streets is the point.
+
+**Position.** centre [M] 59.94005, 30.32886 · osm `28966446` · long axis 102° (altar towards 102°, bell tower at
+the 282° end). It closes the view north along the Griboedov Canal; the bell tower stands **in** the canal: the
+embankment was pushed ≈ 8 m into the water to carry it.
+
+| dimension | value | mark |
+|---|---|---|
+| height of the central tent | 81 m | [S:W] |
+| height of the bell tower | 62.5 m | [K], supported by [S:Q] "63 m" |
+| outline | 57.8 × 39.5 m | [M] |
+| domes | 9: five enamelled, four gilded | [S:W] |
+| mosaic coats of arms on the bell tower | 134 | [S:Q] |
+| granite memorial tablets on the plinth | 20 | [K] |
+| mosaic | 7,065 m² [S:W]. The article gives this figure for the **interior**; the facade mosaics are additional and no total "inside and out" was found | [S:W], fact-checked |
+
+**Parts, west to east.**
+
+| # | part | size [E] | detail |
+|---|---|---|---|
+| 1 | bell tower | base 14 × 14 m, to 62.5 m | square shaft; lower part covered with rows of small mosaic coats of arms of the provinces; an octagonal belfry with 8 arched openings divided by columns [S:W]; a large **gilded onion dome** ≈ 9 m across. On its west face, over the canal, a big marble-and-mosaic Crucifixion under a gilded canopy |
+| 2 | two porches | 8 × 8 m each, to 20 m | on the north and south sides of the bell tower; each a double staircase under a steep **tent roof of glazed coloured tiles** (green, yellow, blue, white in a diamond pattern) with a double-headed eagle on the point |
+| 3 | main cube | 32 × 32 m, cornice ≈ 24 m | three tiers of windows in carved surrounds, rows of kokoshniks (keel-shaped gables) at the top; in the big central kokoshnik of the south and north facades a **mosaic panel** on gold ground (south: Christ in Glory, north: Resurrection) |
+| 4 | central tent | 81 m [S:W] | octagonal, brick, eight tall windows at its base in kokoshnik frames [S:W], narrowing to a lantern with a small onion dome ≈ 4 m across and a cross |
+| 5 | four corner domes | onions ≈ 5.5 m across, tops ≈ 50 m | on tall cylindrical drums around the tent |
+| 6 | three apses | semicircular, to 22 m | at the east end, each roofed by a small **gilded** onion dome [S:W] |
+
+**The domes** [S:W].
+
+| dome | finish |
+|---|---|
+| central (on the tent) | enamel, three stripes twisting like a rope: white, green, blue |
+| north-west | enamel, vertical stripes blue and green |
+| north-east | enamel, blue with gold equal-armed crosses |
+| south-west | enamel, small squares blue, green, white running diagonally |
+| south-east | enamel, squares white, blue, green with gold lozenges |
+| bell tower | gilded |
+| three apse domes | gilded |
+
+Enamel colours: blue `#2F5FA8`, green `#3E8E63`, white `#F0EEE6`, yellow `#E2B33C`. Every dome carries a gilded
+openwork cross with chains.
+
+**Walls.** Red-brown facing brick `#9B4A35` with tight joints; all frames, columns, cornices and kokoshnik edges in
+pale stone and marble `#E3DCCB`; bands of glazed tiles and ceramic insets in green `#3E8E63`, ochre `#C9973A` and
+blue; grey granite plinth 1.5 m `#5C6064` carrying the 20 dark red granite tablets with gilded text. The amount of
+ornament is extreme: no plain surface larger than about 2 m². If the budget forces a choice, spend it on the
+silhouette and the dome patterns, then on the kokoshniks.
+
+**Surroundings.** The Griboedov Canal embankment with its cast-iron railing runs up to the bell tower; a wide
+bridge-square (Novo-Konyushenny Bridge) lies in front of the west end, full of souvenir stalls, street musicians
+and carriages. On the east side the church is wrapped by the semicircular **fence of the Mikhailovsky Garden**
+(Parland, 1903–1907): wrought iron with big Art Nouveau flowers and leaves, between brick-and-tile pillars. Sett
+paving.
+
+**Must get right.** (1) The asymmetric cluster of nine onion domes, each different. (2) Red brick with white trim
+and gold-ground mosaics. (3) The bell tower stepping out into the canal. (4) Seen at the end of the canal from
+Nevsky, 500 m away: that view must work.
+
+---
+
+### 3.9 `singer` — Дом компании «Зингер» (Дом книги)
+
+**Facts.** 1902–1904, Pavel Suzor, Art Nouveau. Russian head office of the Singer sewing-machine company, a
+bookshop ("Дом книги") since 1938 [S:W]. One of the first steel-frame buildings in Russia; the company wanted a
+skyscraper and was held to the height limit, so it put a glass tower on the corner instead [S:W].
+
+**Position.** centre [M] 59.93586, 30.32588 · osm `102305449` · corner of Nevsky Prospekt (short side, 30.6 m,
+faces 197°, i.e. it stands on the north side of Nevsky) and the Griboedov Canal embankment (long side, 54.5 m,
+faces 101°: the building is on the west bank and the canal is to its east) [M]. Directly across Nevsky from the
+east wing of the Kazan colonnade. The tower is on the south-east corner, facing ≈ 149°, towards Kazansky Bridge.
+
+| dimension | value | mark |
+|---|---|---|
+| storeys | 6 + mansard | [S:W] |
+| cornice | 23.5 m (the legal limit) | [S:W] |
+| top of the mansard | ≈ 29 m | [E] |
+| top of the globe | ≈ 47 m | [E] |
+| diameter of the glass globe | 2.8 m | [S:Q] |
+
+**Parts from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | floors 1–2 | 0–8.5 | polished **red granite**; shop windows two storeys high under flat arches, bronze frames |
+| 2 | floors 3–5 | 8.5–19.5 | polished **grey granite**; very large windows (3 m wide) with thin metal mullions, grouped in threes; bronze balcony railings with plant ornament |
+| 3 | floor 6 | 19.5–23.5 | arched windows, bronze cartouches |
+| 4 | mansard | 23.5–29 | steep, dark metal, round and oval dormers |
+| 5 | corner | 0–29 | the corner is cut at 45° and slightly bowed. At the level of floors 3–4, on each side of the corner, a **bronze Valkyrie on a ship's prow** (sculptor Amandus Adamson): a helmeted woman holding a spindle, a sewing machine at her feet [S:W] |
+| 6 | tower | 29–43 | an elongated ribbed dome of glass in a metal frame, oval in section, like a tall lantern. At its foot, facing the corner, an **eagle with spread wings** [S:W] |
+| 7 | globe | 43–47 | three bronze female figures support a **glass sphere 2.8 m** across, girdled by a metal band with the word «ЗИНГЕРЪ» in gold letters [S:W]; lit from inside at night |
+
+**Materials.** Grey granite `#8E8A84`, red granite `#7B4A45`, bronze details with green patina `#4F6F62`, mansard
+`#4D5A55`, glass green-tinted and reflective. Signs: «ДОМ КНИГИ» in gold capitals over the corner entrance.
+
+**Must get right.** (1) The glass tower and globe on the corner. (2) Two-tone polished granite with huge windows:
+it is darker and glossier than every plastered neighbour. (3) Green bronze figures on the corner. (4) The pairing
+with the Kazan colonnade across the street.
+
+---
+
+### 3.10 `peter-paul` — Петропавловский собор
+
+**Facts.** 1712–1733, Domenico Trezzini, Petrine Baroque. The burial church of the Romanovs, inside the Peter and
+Paul Fortress (the fortress itself: §4.1). For 229 years, to 1962, the tallest structure in the city [S:W]. A
+Dutch-looking hall church with a spire instead of Russian domes: that was the manifesto.
+
+**Position.** centre [M] 59.95019, 30.31647 · osm `-2594681` · long axis 64°: bell tower at the west end (door
+faces 244°), altar at the 64° end.
+
+| dimension | value | mark |
+|---|---|---|
+| total height | 122.5 m | [S:W] |
+| plan | 61 × 27.5 m [S:W]; outline 67 × 34 m with porch [M] | |
+| spire alone | 40 m | [S:W] |
+| angel | 3.2 m tall, wingspan 3.8 m, ≈ 250 kg | [S:W] |
+| cross | ≈ 6.5 m | [S:W] |
+| bells | 103 in the tower in all [S:W]; of these the modern concert carillon has 51 (fact-checked: "103" is the count of all the bells, not of the carillon); clock since the 1760s–1770s | [S:W] |
+
+**Parts.** The body is a plain rectangular hall; everything memorable is the tower (levels [E], totals [S:W]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | hall | 0–16 | one tall storey: flat white pilasters, big round-headed windows 2 × 7 m with a cherub head on each keystone [S:W]; hipped roof to ≈ 21 m |
+| 2 | east end | 0–22 | a scrolled gable with a painted panel (Christ with apostles Peter and Paul [S:W]); behind it, over the altar, an **octagonal drum with a small dome** and lantern, top ≈ 40 m: modest next to the tower [S:W] |
+| 3 | tower, tier 1 | 0–17 | as wide as the hall (27.5 m); six pilasters each side of the door [S:W]; a later four-column porch |
+| 4 | tower, tier 2 | 17–31 | square ≈ 14 m, joined to tier 1 by a pair of big **volutes** (S-shaped scrolls) [S:W] |
+| 5 | tower, tier 3 | 31–44 | square ≈ 11 m, second pair of volutes [S:W] |
+| 6 | gilded roof | 44–52 | eight-sided, steep, **gilded**, with **four round windows in heavy white frames** [S:W]: the clock faces are here |
+| 7 | drum | 52–62 | octagonal, narrow vertical openings [S:W], gilded |
+| 8 | crown | 62–70 | octagonal gilded cap shaped like a crown, then a thin gilded turret [S:W] |
+| 9 | **spire** | 70–110 | 40 m [S:W], octagonal needle of gilded copper sheets, ≈ 3 m across at the foot |
+| 10 | finial | 110–122.5 | a ball ≈ 1.6 m, the cross ≈ 6.5 m, and on the cross **a flying angel** 3.2 m: horizontal, one arm pointing forward, the other holding the cross; it turns with the wind |
+
+**Materials.** Walls `#ECD98F` (pale yellow; `lemonchiffon` in OSM [S:O]), pilasters and frames `#F1EDE2`, hall
+roof `#9FA8B4` (light blue-grey; OSM calls the fortress roofs "lavender" [S:O]), everything from part 6 upward
+gilded.
+
+**Attached and around.** The **Grand Ducal Burial Vault** (1896–1908) joins the north-east corner by a gallery:
+a square neo-Baroque pavilion in the same yellow and white with a dark ribbed dome and a gilded lantern, top
+≈ 48 m [E]. Cathedral Square is cobbled. Around it [M, S:O for colours]: the Commandant's House (70 × 34 m, one
+storey, pink-red), the Engineers' House (74 × 53 m, pale orange), the Mint (166 × 95 m, yellow classical, three
+storeys), the little Boat House (17 × 15 m, a Baroque pavilion with a statue of a nymph with an oar on its roof),
+and Mikhail Shemyakin's bronze of Peter I (1991, 59.95014, 30.31784 [M]): a seated figure with a deliberately tiny
+bald head and long fingers, on a low granite plinth; people sit on its knees.
+
+**Must get right.** (1) The needle: thin, gold, three times the height of anything near it. (2) The angel on the
+cross. (3) The stepped tower with volutes. (4) A low, plain yellow hall underneath: the contrast is the design.
+
+---
+
+### 3.11 `rostral-columns` — Стрелка Васильевского острова: Биржа и Ростральные колонны
+
+**Facts.** 1805–1810 (opened 1816), Jean-François Thomas de Thomon, Empire. The Exchange is a Greek temple; the two
+columns were lighthouses marking the fork of the river into the Bolshaya and Malaya Neva. Together with the granite
+quay they are the centre of the Neva panorama: seen from the Palace Embankment, the Palace Bridge and the fortress.
+
+**Position.** Exchange: centre [M] 59.94349, 30.30460, osm `-3084726`, long axis 59°, main front faces 59° towards
+the tip of the island. Columns [S:W, to 1″]: south 59.94306, 30.30694; north 59.94472, 30.30500: about 200 m apart,
+symmetric about the Exchange axis, ≈ 110 m in front of its steps.
+
+| dimension | value | mark |
+|---|---|---|
+| **column height** | 31.71 m (usually quoted as 32 m) | [S:W] |
+| rostra per column | 8, in four tiers | [S:W] |
+| shaft diameter | ≈ 3.6 m | [E] |
+| Exchange: columns | 44 Greek Doric: 10 on each front, 14 on each side (corners counted twice) | [S:W] |
+| Exchange: column height | 11.35 m (D ≈ 2.0 m) | [S:W], D [E] |
+| Exchange: podium outline | 109 × 85 m | [M] |
+| Exchange: height | 31.9 m | [S:O] |
+
+**A rostral column, from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | granite base | 0–2.5 | stepped, ≈ 12 × 12 m |
+| 2 | two seated statues | 2.5–8 | ≈ 5 m colossi of Pudost stone at the foot, back to the shaft, one facing the river and one facing the Exchange. By tradition they are rivers: at the north column **Volga** (woman) and **Dnieper** (man), at the south column **Neva** (woman) and **Volkhov** (man) [S:W]. Each sits on a block with a rudder or oar |
+| 3 | pedestal | 2.5–7 | red, with a door: a spiral stair runs up inside [S:W] |
+| 4 | shaft | 7–27 | Doric, smooth, slight taper |
+| 5 | **rostra** | at ≈ 9, 13.5, 18, 22.5 | four tiers; in each tier two ship's prows stick out ≈ 3 m on opposite sides, and successive tiers are turned 90°. Each prow is a curved beak with a figurehead (naiad, seahorse, crocodile). Iron anchors hang on the shaft between them |
+| 6 | capital and platform | 27–28.5 | square slab with an iron railing |
+| 7 | lamp | 28.5–31.7 | a hemispherical bowl ≈ 3 m across on a tripod. On city holidays a gas torch ≈ 7 m high burns in each bowl [K]; lit only on special occasions [S:W] |
+
+Colours: shaft and pedestal `#B5533C` (deep brick red), rostra, anchors and bowl `#3F5A4C` (dark green), statues
+`#A69C88`, base granite `#A8938B`.
+
+**The Exchange.**
+
+| # | part | detail |
+|---|---|---|
+| 1 | podium | grey granite, ≈ 4 m high, 109 × 85 m [M]; a wide staircase on the east front, carriage ramps on both sides |
+| 2 | peristyle | 44 Greek Doric columns without bases, 11.35 m [S:W], shafts **smooth, not fluted** [K], with a heavy entablature of triglyphs; the colonnade stands ≈ 4 m clear of the wall |
+| 3 | cella | the wall rises above the colonnade and ends in a gable; each end gable is filled by one **huge semicircular window** framed by a broad arch of wedge-shaped stones |
+| 4 | sculpture on the attic, over the colonnade | east: "Neptune with two rivers" (Neptune standing in a shell chariot drawn by seahorses, a reclining river each side); west: "Navigation with Mercury and two rivers" [K]. Pudost stone, ≈ 5 m |
+| 5 | roof | gabled, green-painted metal |
+
+Colours: walls `#D8D5CB` (grey-white), columns `#E4E1D8`, podium `#A8938B`, roof `#6B8076`.
+
+**The quay.** In front of the Exchange a semicircular lawn (Birzhevaya Square), then a semicircular granite
+embankment bulging into the river. Two curved ramps of setts descend from it to the water; each ends at a
+**granite sphere** ≈ 2 m across on a cubic pedestal (59.94467, 30.30666 and 59.94383, 30.30767 [M]). Lion masks
+with mooring rings are set in the embankment wall. Wedding parties, a brass band, and in summer the fountains in
+the river off the point.
+
+**Flanking buildings** (same architect's scheme, built 1826–1832): the South Warehouse (Zoological Museum,
+200 × 101 m, 19.6 m high [M, S:O]) and the North Warehouse (127 × 47 m), both plain two-storey blocks with Doric
+porticos; and the Customs House (Pushkin House, 93 × 37 m [M]) with an eight-column Ionic portico, statues of
+Mercury, Neptune and Ceres on the pediment and a low dome on a drum. All pale yellow-grey `#DDD3B6` with white.
+
+**Must get right.** (1) Two brick-red columns with green ship prows. (2) The white-grey temple between and behind
+them. (3) The semicircular granite point with ramps and spheres. (4) The symmetry, as seen from across the river.
+
+---
+
+### 3.12 `kunstkamera` — Кунсткамера
+
+**Facts.** 1718–1734, Georg Johann Mattarnovi, then Nikolaus Gerbel, Gaetano Chiaveri, Mikhail Zemtsov; Petrine
+Baroque [S:W]. Russia's first museum (founded 1714), with the first observatory in the tower. The top of the tower
+burned in 1747 and was rebuilt with the armillary sphere only in 1947–1949 [S:W].
+
+**Position.** centre [M] 59.94166, 30.30426 · osm `-3296328` · on University Embankment, facade faces 135°, towards
+the Admiralty across the river. The outline (96 × 64 m [M]) includes a plain wing of 1887 behind; the historic
+front is ≈ 97 m long [K].
+
+| dimension | value | mark |
+|---|---|---|
+| front length | ≈ 97 m | [K] |
+| wings | 3 storeys, cornice ≈ 14.5 m, ridge ≈ 18 m | [E] |
+| tower | ≈ 40 m to the top of the sphere, in 5 levels | [E]; five levels [S:Q] |
+
+**Parts.** Two identical three-storey wings joined by a tower: strict mirror symmetry.
+
+| # | part | detail |
+|---|---|---|
+| 1 | wings | each ≈ 38 m long, 9 window axes; white flat pilasters two storeys high above a banded ground floor; windows 1.3 × 2.4 m in white frames, small panes |
+| 2 | end risalits | each wing ends in a slightly projecting bay crowned by a **curved Baroque gable**: a wavy outline with a small pediment, the height of the roof |
+| 3 | centre | the wall between the wings curves inward (concave) at the foot of the tower and outward above: three-storey bay with the main door |
+| 4 | tower, level 4 | square ≈ 12 m with chamfered corners, round-headed windows, pilasters; a balustrade around its foot |
+| 5 | tower, level 5 | octagonal, narrower (≈ 9 m), large windows: the old observatory |
+| 6 | cupola | small ribbed dome, lantern, and on top the **armillary sphere**: an open globe of metal rings ≈ 2.5 m across, dark with gilded bands |
+| 7 | niches | 12 statues once stood in niches on the facades (installed 1735) [S:W]; today the niches are empty or hold plain figures |
+
+**Materials.** Wall `#93C0B4` (turquoise green; the first colour was pink [S:W]), pilasters, frames, gables
+`#F1EDE2`, roof `#5F6468`, sphere `#3B3A33` + gilding.
+
+**Surroundings.** The granite Neva embankment with a boat landing in front; the Zoological Museum to the east, the
+Academy of Sciences (an eight-column Ionic portico, yellow) to the west.
+
+**Must get right.** (1) Turquoise and white. (2) The stepped tower with the ringed sphere. (3) Mirror wings with
+curly gables. It is small: the tower is the height of a Soviet 12-storey block.
+
+---
+
+### 3.13 `palace-bridge` — Дворцовый мост
+
+**Facts.** 1912–1916, engineer Andrey Pshenitsky, architect Robert Meltzer [S:B]. The drawbridge between the
+Winter Palace and the Strelka. Its two raised leaves with the fortress spire between them are the picture of the
+White Nights.
+
+**Position.** centre [M] 59.94119, 30.30809 · runs 141° ↔ 321° [E] from Palace Embankment (between the Winter
+Palace and the Admiralty) to Birzhevaya Square.
+
+| dimension | value | mark |
+|---|---|---|
+| length | 250 m [S:W]; 255.05 m [S:W]; 267.5 m with abutments [S:B]; OSM way 254 m [M] | |
+| width between railings | 27.73 m: roadway 22.0 m (6 lanes) + two pavements of 2.85 m | [S:W] |
+| spans | 5; the middle one opens | [S:B] |
+| span lengths | 38.63 + 47.12 + (9.20 + 58.60 + 9.20) + 47.12 + 38.63 m: the outer spans are the shortest; the bracket is the bascule span with its two pier chambers; clear opening 56.6 m | [S:W], fact-checked (the earlier estimate 45 + 54 + 56.6 + 54 + 45 was wrong); the same scheme as `street.md` §8.3 (39 + 47 + 59 + 47 + 39) |
+| steel in the spans / counterweights | 4,868 t / 2,800 t | [S:B] |
+| time to open or close | 5 minutes | [S:B] |
+| railings | cast iron, 156 sections of 280 kg, 1939 | [S:B] |
+| lamps | 28 lanterns on 16 posts | [S:B] |
+
+**Structure.** Four fixed spans of riveted steel: under the deck, 2-hinged arch-shaped trusses with an open lattice
+between the curved lower chord and the flat deck, eight ribs across the width. They rest on four river piers and
+two abutments. Deck ≈ 9 m above the water at the centre, ≈ 6.5 m at the banks [E]: the bridge is nearly flat, a
+long low line that does not block the view.
+
+**Piers.** Massive, clad in pink-grey granite, rounded upstream and downstream ends; the two middle piers are much
+wider (≈ 14 m against 6 m [E]) because they hold the machinery and counterweight pits. Granite parapets on piers
+and abutments (1957) [S:B]. On each wide pier, at deck level, a small control cabin.
+
+**How it opens.** A double-leaf bascule. Each leaf (≈ 28 m of deck, 27.7 m wide) rotates about a horizontal axis at
+the edge of its wide pier; the tail behind the axis carries the counterweight and swings **down into the pier**
+while the leaf rises to about 70° from horizontal [K]. The two leaves end up as two walls of steel leaning slightly
+away from each other, road lamps and all, with ≈ 56 m of open channel between. Hydraulic since 2013 [S:B].
+In the navigation season (roughly April to November) it opens at night, about 01:10–02:50 and 03:10–04:55 [K]:
+drive the animation from the game clock and close the road to cars and pedestrians.
+
+**Railings and lamps.** Railing 1.1 m high: panels with a vertical-bar field and Soviet emblems (five-pointed
+stars, banners, sheaves) [S:B], between cast-iron posts; dark green-black `#1F2A24`. Lamp posts ≈ 9 m, cast iron,
+each with one or two big lanterns on curved arms, standing on the kerb line every ≈ 30 m. Trusses painted
+grey-green `#7B8582`; granite `#A8938B`; underside of the raised leaves dark.
+
+**Must get right.** (1) It opens, in the middle, at night. (2) Flat and low, five spans, steel arches under the
+deck. (3) The view through the gap between the raised leaves to the fortress spire: it works from the Admiralty
+Embankment 300–500 m downstream of the bridge, looking ≈ 30° [E, from the coordinates]. (4) Wide granite piers.
+
+---
+
+### 3.14 `mikhailovsky-castle` — Михайловский (Инженерный) замок
+
+**Facts.** 1797–1801, Vincenzo Brenna after ideas of Vasily Bazhenov and of Paul I himself; "romantic classicism"
+[S:W]. Paul's moated castle; he was murdered in it 40 days after moving in. Later the Engineering School, hence the
+second name. Now a branch of the Russian Museum.
+
+**Position.** centre [M] 59.94038, 30.33760 · osm `-238571` · axes 71° / 161°. Between the Moika (north) and the
+Fontanka (east), south of the Summer Garden.
+
+| dimension | value | mark |
+|---|---|---|
+| outline with all projections | 128.5 × 116 m | [M] |
+| basic body | a square ≈ 100 × 100 m with rounded corners, around an **octagonal** courtyard ≈ 45 m across | shape [S:W], sizes [E] |
+| storeys / cornice | 3 / ≈ 23 m | [S:O] / [E] |
+| church spire | 64 m | [S:W] |
+
+**The four facades are all different** (that is the building's known peculiarity) [S:W for the content, E for
+sizes].
+
+| facade | faces | composition |
+|---|---|---|
+| "south", main | 161° | The centre is a stone frontispiece ≈ 30 m wide in dull pink-red marble and grey granite: at ground level a round-arched gate with wrought-iron doors flanked by **two obelisks** ≈ 13 m tall in grey marble, hung with trophies and Paul's monogram; above, a colonnade of paired Ionic columns in pink marble across two floors; a pediment with a relief ("History recording the glory of Russia"); an attic with two Glories holding the imperial arms. On the frieze, bronze letters: «ДОМУ ТВОЕМУ ПОДОБАЕТЪ СВЯТЫНЯ ГОСПОДНЯ ВЪ ДОЛГОТУ ДНЕЙ» [S:W]. Eight statues stood in niches |
+| "north", garden | 341° | A wide granite staircase ≈ 25 m across leads up to a terrace carried by a colonnade of paired Tuscan columns in pink marble; on the stair pedestals bronze copies of the **Farnese Hercules** and **Farnese Flora**; a tall attic with statues above. Faces the Moika and the Summer Garden |
+| "west", church | 251° | A semicircular apse projects ≈ 8 m; it is the most ornate side: figures of Faith and Hope, four round marble medallions of evangelists, statues of Peter and Paul on the attic. Over it a small dome carries the **thin gilded spire**, 64 m, ending in a cross |
+| "east" | 71° | An oval hall projects towards the Fontanka as a rounded bay (mirroring the apse), capped by a low turret with a flagpole |
+
+**Wall, from the ground up** [E]: granite plinth 0–1.2; ground floor 1.2–7.5 with heavy granite-grey rustication
+and round-headed windows; first floor 7.5–15 with tall windows under pediments; second floor 15–20.5 with square
+windows; frieze and cornice 20.5–23; hipped metal roof to ≈ 27.
+
+**Materials.**
+
+| surface | hex | note |
+|---|---|---|
+| wall | `#D98A62` | pinkish orange: restorers found this, not brick red, to be the original [S:W]. The legend says it is the colour of a glove dropped by the emperor's favourite |
+| rusticated ground floor, window frames, cornices | `#BDB5A6` | grey stone colour |
+| frontispiece marble | `#B7766A` and `#8E8782` | |
+| roof | `#6E7478` | |
+| spire, letters | gilding | |
+
+**Surroundings.**
+- **Monument to Peter I** in front of the south facade (59.93921, 30.33854 [M]): modelled by Bartolomeo Carlo
+  Rastrelli in the 1740s, set up in 1800. A calm equestrian statue, the opposite of the Bronze Horseman: a heavy
+  horse at a walk, left foreleg raised; the rider upright in Roman armour and cloak, laurel wreath, a commander's
+  baton in the outstretched right hand. Horse and rider ≈ 4.5 m; pedestal ≈ 5 m, a tall narrow block faced with
+  striped pink, white and grey-green marble, with two bronze reliefs (battles of Poltava and Gangut) and the
+  inscription «ПРАДѢДУ ПРАВНУКЪ 1800» ("to the great-grandfather from the great-grandson") [K].
+- A stretch of the moat with a three-arched bridge was rebuilt in front of the south facade in 2003 [S:W].
+- Further south along Klenovaya Street, two three-storey guard pavilions [S:W], same orange.
+- On the Fontanka embankment by the 1st Engineer Bridge: Chizhik-Pyzhik (§4.5).
+
+**Must get right.** (1) The orange colour, unique in the city. (2) The gilded spire on the west side. (3) Four
+different facades; at least the south portal with obelisks and the north staircase. (4) Peter on a walking horse
+in front.
+
+---
+
+### 3.15 `russian-museum` — Михайловский дворец (Русский музей)
+
+**Facts.** 1819–1825, Carlo Rossi, high Empire. Palace of Grand Duke Michael; since 1898 the museum of Russian
+art. Rossi also designed the square in front and the street leading to Nevsky, so the palace portico closes the
+view from Nevsky.
+
+**Position.** centre [M] 59.93875, 30.33233 · osm `-1502547` · long axis 103°; the main facade faces 193° (Arts
+Square), the garden facade 13° (Mikhailovsky Garden).
+
+| dimension | value | mark |
+|---|---|---|
+| main facade | 105 m | [S:W] |
+| outline of the main block | 112 × 60 m | [M] |
+| storeys | 2 on a high ground floor | [S:O] |
+| frieze | 44 relief panels | [S:W] |
+| top of the pediment | ≈ 24 m | [E] |
+
+**Main facade, from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | ground floor | 0–6.5 | rusticated; in the centre an **arcade of seven arches** carrying the portico; a broad stair with a ramp each side and **two lions** (white marble copies of the Medici lions, a paw on a ball) [S:W] |
+| 2 | portico | 6.5–21 | **eight Corinthian columns** (H ≈ 11 m, D ≈ 1.1 m), white, standing on the arcade; triangular pediment with a relief of arms |
+| 3 | side walls | 6.5–18 | on each side of the portico ten three-quarter Corinthian columns between tall round-headed windows; above the windows the frieze of reliefs |
+| 4 | end pavilions | | the last three axes each side project slightly and have a wide three-part window under an arch |
+| 5 | entablature, parapet | 18–21 | white |
+
+Two lower service wings come forward at right angles and frame a forecourt ≈ 60 × 45 m [E], closed towards the
+square by a **cast-iron fence** ≈ 4 m high: spears with gilded tips between square pillars topped with trophies of
+armour, and three gates [S:W], the centre one with gilded ornaments. Garden side: a loggia of 12 Corinthian columns
+on an arcade, with a wide stair down to the lawn [K for 12].
+
+**Materials.** Wall `#E8CC78`, columns, reliefs, trim `#F1EDE2`, roof `#6E7478`, fence `#1C1E1F` with gilding.
+
+**Arts Square (площадь Искусств).** An oval garden ≈ 110 × 90 m [E] with old lindens and gravel paths; in its
+centre the **monument to Pushkin** (59.93726, 30.33162 [M]; Mikhail Anikushin, 1957): bronze figure 4.1 m on a
+red granite pedestal, 7.9 m in all [K]. He stands in a frock coat, weight on the left leg, head thrown back,
+**right arm flung out to the side, palm up**, as if reciting. Gilded inscription «Александру Сергеевичу Пушкину».
+Around the square, all by or after Rossi and all the same height and yellow: the Mikhailovsky Theatre and the
+Philharmonia on the west and south, the Ethnographic Museum (a 1911 twin of the palace) to the east.
+
+**Must get right.** (1) White eight-column portico on an arcade, yellow walls. (2) The fence with trophies.
+(3) Pushkin with the outflung arm on the axis. (4) The symmetry of the whole square.
+
+---
+
+### 3.16 `summer-garden` — Летний сад
+
+**Facts.** Laid out from 1704 for Peter I as a formal Dutch-French garden; the oldest garden in the city. Fully
+restored 2009–2011 with its fountains and trellises [S:W].
+
+**Position.** Label point 59.9449, 30.3357. An elongated quadrilateral ≈ 500 × 230 m [E] (11.7 ha [K]) bounded by
+water on all sides: the Neva (north, behind the embankment road), the Fontanka (east), the Moika (south), the Swan
+Canal (west). Main axis ≈ 160° from the Neva fence to the pond.
+
+**The Neva fence** (1770–1784, Yuri Felten with Pyotr Yegorov [S:W]): the thing people come for.
+
+| element | value | mark |
+|---|---|---|
+| length | 236 m | [M] |
+| granite columns | 36 | [S:W] |
+| wrought-iron sections | 32 | [S:W] |
+| column height | 5 m to the cap; vases add ≈ 1.1 m | [S:O], [E] |
+| column diameter | ≈ 0.8 m | [E] |
+| gates | **three today**: a large central gate on the main alley and a smaller gate on each side alley, one per long alley. History: the central gate gave way to a chapel in 1866–1868 and the small gates were moved next to it; the chapel was pulled down in 1930 and a plain fence link put in its place, so for the whole 20th century there were only two gates; the 2009–2012 restoration rebuilt the central gate and put the side gates back. Widths ≈ 4.5 m (side) and ≈ 6 m (centre) [E] | fact-checked against the article on the fence, igardens.ru and press of 2012 (the earlier "two today" was the pre-2012 state); agrees with `street.md` §11.4 |
+
+Build: a pink granite plinth 0.8 m high; on it smooth round columns of pink-grey granite `#A8938B` with a square
+base and cap, at ≈ 6.5 m centres, topped **alternately by a tall vase and a squat urn**, both granite. Between the
+columns a screen of square iron pickets ≈ 4 m tall at 0.14 m centres, each ending in a gilded spearhead; a
+horizontal band two-thirds up; in the middle of every section a gilded rosette in a square frame, and under the top
+rail a gilded running ornament. The gates are denser: gilded scrolls, garlands and rosettes. Black `#1C1E1F` and
+gold, nothing else. It faces 340°.
+
+**Inside.**
+
+| element | detail | mark |
+|---|---|---|
+| alleys | three straight parallel alleys along the long axis, crossed by four transverse ones; ≈ 6–8 m wide, raked gravel `#C9B48E` | [E] |
+| trees | old lindens in rows, some oaks and maples; 1,817 trees were counted in 2009, 12,000 young lindens planted as hedges | [S:W] |
+| trellis walls | the bosquets are fenced by green-painted wooden lattice ≈ 2.5 m high with clipped linden behind | [E] |
+| **statues** | 92 originals (38 statues, 5 groups, 48 busts, 1 herm), since 2012 replaced by white marble-dust copies on grey pedestals; they line the alleys every 15–20 m. Their positions are in OSM as `tourism=artwork` nodes: use them | [S:W], [M] |
+| fountains | 8 rebuilt, round or octagonal basins 6–10 m, single jets 2–4 m | [S:W], sizes [E] |
+| Krylov monument | 59.94621, 30.33502 [M]; Pyotr Klodt, 1855: the fabulist **seated** in a long coat with an open book, bronze, on a cubic dark-grey granite pedestal covered on all sides with a bronze high relief of animals from his fables; 6.5 m in all [S:O]; low fence | [S:W] |
+| Summer Palace of Peter I | 59.94723, 30.33609; 25.7 × 16.2 m [M]; 1710–1714, Trezzini. A plain two-storey Dutch house, 7 × 4 window axes, tall hipped roof with dormers; between the floors 29 small terracotta reliefs; a gilded weathervane of St George. Wall `#E6C66A`, trim white, reliefs `#9C5A44`, roof `#6E7478`. It stands in the north-east corner, right on the Fontanka | [K], [M] |
+| Coffee House | 21.4 × 14.3 m [M]; Rossi, 1826; one storey, yellow with white reliefs | [S:W] |
+| Tea House | 16 × 13.2 m [M]; Ludwig Charlemagne, 1827; wooden, with a Doric portico | [S:W] |
+| Carp Pond | oval ≈ 90 × 50 m at the south end, swans | [E] |
+| porphyry vase | 59.94191, 30.33672 [M]; a gift of the Swedish king, 1839; pink-red, ≈ 4.85 m with its pedestal, by the southern entrance | [S:W], height [K] |
+| south fence | on the Moika, Charlemagne, 1826: cast iron, lower and heavier, shields with a **Medusa head** on every post | [K] |
+
+**Must get right.** (1) The Neva fence: black-and-gold lace between granite columns with vases. (2) White statues
+in green shade along straight alleys. (3) It is a garden of straight lines, not a park. (4) The small yellow
+Summer Palace at the corner by the water.
+
+---
+
+### 3.17 `field-of-mars` — Марсово поле
+
+**Facts.** The former parade ground of the guards, since 1917 a memorial garden. Memorial to the Fighters of the
+Revolution: Lev Rudnev, 1917–1919; garden: Ivan Fomin, 1920–1926; eternal flame: 1957 [S:W].
+
+**Position.** Label point 59.9436, 30.3318. A rectangle ≈ 420 × 220 m, ≈ 9 ha [S:W for the area], long axis ≈ 70°.
+Bounded by the Moika and the Mikhailovsky Garden (south), the Swan Canal and the Summer Garden (east), Millionnaya
+Street and Suvorov Square (north), the Pavlovsky Barracks (west).
+
+**The memorial** (59.94360, 30.33173 [M]).
+
+| element | value | mark |
+|---|---|---|
+| plan | a square ring of wall, ≈ 53 m outside (perimeter 211 m), open in the middle of each side | [M], openings [K] |
+| walls | stepped stacks of rectangular **pink and grey granite blocks**, ≈ 3 m high at the corners stepping down to ≈ 1.2 m at the openings, ≈ 3.5 m thick | [E]; material [S:W] |
+| inscriptions | eight texts by Anatoly Lunacharsky carved on the end faces of the walls beside the openings | [S:W] |
+| graves | 12 flat granite slabs with names inside the ring | [S:W] |
+| **eternal flame** | 59.94357, 30.33186 [M]; in the centre, a low square granite frame ≈ 2 m with a gas flame ≈ 0.5 m high, burning always | [S:W], sizes [E] |
+
+The granite came from a demolished warehouse (the design was called "Ready stones") [S:W], so the blocks are big,
+plain and of several shades: `#A8938B`, `#8E8782`, `#9A7F78`.
+
+**The garden.** Flat lawn cut by gravel paths: a cross through the memorial, the two diagonals, and a perimeter
+walk. Low clipped shrubs, **lilac in masses** (it flowers in late May), few tall trees, so the sky is wide.
+Sixteen tall four-lantern lamps taken from the old Nikolaevsky Bridge stand along the paths since 1934 [S:W].
+In summer people lie on the grass.
+
+**Around it.**
+- West: the **Pavlovsky Barracks** (Vasily Stasov, 1817–1821; outline 158 × 116 m [M]): a three-storey yellow
+  Empire facade the whole width of the field, with a 12-column Doric portico in the centre under a stepped attic
+  with trophies, and a six-column portico at each end.
+- North: **Suvorov Square** with the **monument to Suvorov** (59.94590, 30.32988 [M]; Mikhail Kozlovsky, 1801).
+  Not a portrait but the god Mars: a young warrior in Roman armour and plumed helmet, sword raised in the right
+  hand, a shield in the left covering a three-sided altar with a papal tiara and crowns. Bronze, 3.4 m, on a
+  round pink granite pedestal with a bronze plaque held by two winged figures: «Князь Италійской Графъ Суворовъ
+  Рымникской. 1801 г.» [S:O] (the same reading as §4.5 and as the Wikipedia article; an "-скій" spelling also
+  circulates, so check a photograph before modelling the letters). 7.8 m in all [K]. Behind it Trinity Bridge begins.
+- North-west corner: the Marble Palace (§4.2).
+
+**Must get right.** (1) Emptiness: a huge flat lawn with a wide sky in the middle of a dense city. (2) The square
+of granite blocks with a living flame. (3) Lilac and gravel. (4) The long yellow barracks wall along one side.
+
+---
+
+### 3.18 `smolny` — Смольный собор
+
+**Facts.** 1748–1764, Bartolomeo Francesco Rastrelli, Elizabethan Baroque; interior finished by Vasily Stasov in
+1832–1835 [S:W]. The church of a convent founded by Empress Elizabeth. Rastrelli's 140 m bell tower over the gate
+was never built [S:W]. It stands at the eastern edge of the centre where the Neva bends, alone against the sky.
+
+**Position.** centre [M] 59.94890, 30.39539 · osm `-2864743` · axis 92°: the west front faces 272° (Rastrelli
+Square and Shpalernaya Street), the altar end faces the Neva.
+
+| dimension | value | mark |
+|---|---|---|
+| height | 93.7 m | [S:W] |
+| outline | 76 × 57 m | [M] |
+| cross on the central dome | 6 m | [S:W] |
+| domes | 5 | [S:W] |
+
+**Parts from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | lower tier | 0–15 | a Greek-cross block with re-entrant corners; **bundles of white columns** (three at each corner, pairs between) on tall pedestals; windows with rich white surrounds, cherubs, broken pediments |
+| 2 | upper tier | 15–28 | the same order repeated, smaller; curved broken pediments over each arm of the cross; gilded cartouches |
+| 3 | central drum | 28–62 | very tall, in two stages, ≈ 18 m across, with long windows between paired columns and big volute buttresses at its foot |
+| 4 | central dome | 62–80 | a steep helmet-shaped dome with oval dormers (lucarnes) and ribs |
+| 5 | lantern, onion, cross | 80–93.7 | |
+| 6 | **four turrets** | 28–70 | this is the trick: the four smaller domes are not on the roof corners but are **two-storey open bell towers pressed against the central drum on its diagonals**, each ending in its own onion dome. The five domes therefore read as one tight upward-rushing cluster |
+
+**Materials.** Walls `#86B6DC` (soft sky blue [S:W for the name]), all columns, frames and ornament `#F4F1E8`,
+domes `#8C9298` (grey [S:W]) with gilded garlands, gilded small onions on top and gilded crosses, roofs grey.
+
+**The convent.** Around the cathedral, at ≈ 60 m distance, four two-storey ranges form a square broken into a
+Greek-cross outline [S:W], in the same blue and white, with **a single-domed church at each of the four inner
+corners** (each ≈ 45 m high [E]) repeating the cathedral in small. The cathedral is seen rising out of this ring.
+In front (272°): a formal square with lawn, then Rastrelli Square. To the south: the Smolny Institute (§4.6).
+
+**Must get right.** (1) Blue and white. (2) Five grey domes bunched together, the four small ones hugging the
+drum. (3) Columns in clusters that make every corner ripple. (4) It is tall and narrow: height 1.2 × its width.
+
+---
+
+### 3.19 `mariinsky` — Мариинский театр
+
+**Facts.** 1859–1860, Alberto Cavos, on the site of a burnt circus-theatre; enlarged and given its present front by
+Viktor Schröter in 1883–1886 and 1894–1896 [S:W, S:Q]. The opera and ballet house.
+
+**Position.** centre [M] 59.92549, 30.29608 · osm `-1690283` · the main front faces ≈ 73° onto Teatralnaya Square,
+towards the Conservatory; the back and south side lie along the Kryukov Canal. Outline 147 × 83 m [M] (the long
+dimension is along the canal and includes workshops added later; the front on the square is ≈ 85 m [E]).
+
+**Parts** (all [E] unless marked).
+
+| # | part | detail |
+|---|---|---|
+| 1 | front block | four storeys [S:O], ≈ 22 m to the cornice. Centre ≈ 40 m wide, projecting ≈ 5 m, with a ground-floor **arcade of five arches** as a carriage porch; above it two floors of tall round-headed windows between pilasters, then a low attic floor |
+| 2 | side blocks | a little lower, recessed, the same round-headed windows in three tiers |
+| 3 | auditorium drum | behind the front, the horseshoe auditorium rises as a broad low **polygonal drum ≈ 35 m across** with round windows, covered by a shallow ribbed dome, top ≈ 32 m |
+| 4 | lantern | on the dome a small turret with a weathervane in the form of a **lyre** |
+| 5 | stage house | a plain box behind the dome, ≈ 34 m high |
+
+**Materials.** Wall `#A6C8AC` (pale green; `olive` in OSM [S:O]), pilasters, frames and cornices `#F4F1E8`, dome
+and roofs `#6E7478`.
+
+**Around.** Teatralnaya Square is all asphalt and tram tracks; the Conservatory (1896) faces the theatre, with
+seated monuments to Rimsky-Korsakov and Glinka beside it. West across the Kryukov Canal, joined by an enclosed
+footbridge at upper level: **Mariinsky-2** (2013, Jack Diamond; outline 154 × 82 m [M], 19 m to the main roof
+[S:O], stage tower ≈ 37 m [E]): a flat-roofed box in beige limestone `#D8C9A8` with tall glass bay windows and a
+glazed corner. Model it as modern and plain; locals dislike it and that is authentic.
+
+**Must get right.** (1) Pale green with white. (2) The low dome over the hall with the lyre. (3) The arcade porch
+on the square. It is a modest building; do not make it grander than it is.
+
+---
+
+### 3.20 `nikolsky` — Никольский морской собор
+
+**Facts.** 1753–1762, Savva Chevakinsky, Elizabethan Baroque [S:W]. The sailors' cathedral, never closed in Soviet
+times. With its detached bell tower reflected in the Kryukov Canal it is the most painted view in Kolomna.
+
+**Position.** cathedral: centre [M] 59.92251, 30.30010, osm `-3290873`, axes 66° / 156° (altar towards 66°).
+Bell tower: 59.92213, 30.29836, osm `-3290835`, 11.3 × 11.3 m [M], standing alone ≈ 105 m west of the cathedral on
+the canal embankment.
+
+| dimension | value | mark |
+|---|---|---|
+| plan | an equal-armed cross inscribed in 50 × 50 m | [M] |
+| cathedral height | ≈ 52 m to the central cross [K]; the Wikipedia article says 64 m [S:W], OSM 46.5 m [S:O] | |
+| bell tower height | 54 m (title of the restoration report cited in [S:W]); the article body says 74 m, which I take to be an error; OSM 60 m | |
+| domes | 5, gilded | [S:W] |
+| bell tower tiers | 4 + spire | [S:W] |
+
+**Cathedral, from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | lower floor | 0–9 | (the lower church) plain, rusticated, low windows |
+| 2 | upper floor | 9–21 | tall round-headed windows; white **Corinthian columns in bundles of three at the outer corners** of each arm and in pairs between the windows [S:W for "bundles"]; ornate white surrounds with cherub heads and garlands; a wide entablature [S:W] |
+| 3 | balconies | at 9 | on three arms of the cross a balcony with a **patterned wrought-iron railing** [S:W] |
+| 4 | five drums | 21–38 | the central one octagonal ≈ 12 m across, four smaller ones over the corners between the arms; long windows, pilasters |
+| 5 | five domes | 38–52 | Baroque domes: a hemisphere, a waist, then a small onion; **all gilded**, with gilded crosses |
+
+**Bell tower.** Four tiers diminishing upward: (1) square, rusticated, with a door, 0–12 m; (2) square with paired
+columns at the chamfered corners, 12–24; (3) open belfry with columns, 24–34; (4) a small round drum with clock
+faces, 34–40; then a small gilded dome and a thin **gilded spire** to 54 m. Same blue and white.
+
+**Materials.** Wall `#86BFE0` (light blue; OSM has the more saturated `#6CCBEC` [S:O]), columns and ornament
+`#F4F1E8`, domes and spire gilded, roofs `#6E7478`.
+
+**Around.** A garden of old oaks and lindens inside a low iron fence; in it the Tsushima obelisk (59.92268,
+30.29878 [M]; 1908 [S:W]): a grey granite needle ≈ 9 m with a bronze eagle on top. The Kryukov and Griboedov
+canals meet here: from Pikalov Bridge, 150 m south-east, seven bridges are visible at once.
+
+**Must get right.** (1) Blue walls, white columns, **gold domes**: three colours. (2) The separate slim bell tower
+at the water. (3) Triple columns at the corners. (4) Trees all round: it is seen through branches.
+
+---
+
+### 3.21 `trinity` — Троице-Измайловский собор
+
+**Facts.** 1828–1835, Vasily Stasov, Empire [S:W]. Regimental church of the Izmailovsky Guards. Its blue dome is
+the mark of the south-west of the centre. The main dome burned in 2006 and was rebuilt by 2010 [S:W].
+
+**Position.** centre [M] 59.91647, 30.30585 · osm `-16834195` · true east–west (axis 89°), altar to the east.
+
+| dimension | value | mark |
+|---|---|---|
+| height | 80 m | [S:W], [S:O] |
+| plan | equal-armed cross inscribed in 73.6 × 73.3 m | [M] |
+| main dome diameter | ≈ 26 m | [K] |
+| porticos | 4, each of 6 Corinthian columns | [S:W] |
+| domes | 5 | [S:W] |
+
+**Parts from the ground up** (levels [E]).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | granite plinth and steps | 0–2 | |
+| 2 | four arms | 2–24 | smooth white walls, one tier of large round-headed windows; under the cornice a sculpted **frieze of garlands and wreaths** |
+| 3 | four porticos | 2–24 | one at the end of each arm: six Corinthian columns H ≈ 15 m, D ≈ 1.5 m, no pediment: a flat attic instead. In niches beside the doors bronze angels [S:W] |
+| 4 | four small domes | 24–45 | **one over each arm of the cross**, on the axes, not on the diagonals: low drum, hemispherical dome ≈ 11 m across |
+| 5 | central drum | 24–52 | ≈ 28 m across, ringed by 24 engaged Corinthian columns with windows between |
+| 6 | central dome | 52–72 | plain hemisphere ≈ 26 m across |
+| 7 | lantern and cross | 72–80 | gilded cross |
+
+**Materials.** Walls and columns `#F0EDE4` (white), domes `#2F4F9E` (ultramarine) **sprinkled with gilded stars**
+≈ 0.5 m across in a regular diagonal grid (colours by order of Nicholas I [S:W]), crosses and ribs gilded.
+
+**Column of Glory** (59.91647, 30.30709 [M], 80 m east of the cathedral on Izmailovsky Prospekt): 1886 (D. Grimm),
+taken down in 1929–1930, rebuilt 2001–2005 and reopened on 1 October 2005 [S:W]. A column faced with **captured
+Turkish cannon barrels standing upright in five tiers** [S:W], each tier a ring of barrels, on a grey granite
+pedestal, with a Corinthian capital and a winged Victory holding out a laurel wreath. **The number of barrels is
+not settled**: 108 in the cathedral's Wikipedia article, 104 in the Encyclopedia of St Petersburg, 128 for the
+replica and 140 for the original monument in other accounts (which probably count the guns that stood round the
+base), and one source gives six tiers. Build five rings of about 21 barrels [E] and do not show a count to the
+player. Height 28.76 m in all, of which the pedestal 5.33 m and the statue 4.6 m (fact-checked, several sources
+agree). Dark green-bronze `#3F5A4C`.
+
+**Must get right.** (1) White body, deep-blue domes with gold stars. (2) One huge dome and four small ones on the
+arms of the cross. (3) Four identical six-column porticos. (4) The cannon column in front.
+
+---
+
+### 3.22 `aurora` — Крейсер «Аврора»
+
+**Facts.** Protected cruiser of the Diana class, laid down 1897, launched 1900, in service 1903; fought at
+Tsushima; her blank shot on 25 October 1917 signalled the storming of the Winter Palace. Museum ship since 1956
+[S:W].
+
+**Position.** centre [M] 59.95542, 30.33781 · osm `-3272566` · moored at the Petrogradskaya Embankment at the head
+of the Bolshaya Nevka [S:W], hull axis 156° ↔ 336° [M], the quay along her west side. **The bow points to 156°**,
+upstream towards the Neva, so the starboard side is to the quay [K, not verified: if a photograph shows otherwise,
+turn her round]. On the quay behind the bow: the Nakhimov Naval School, a blue-and-white Petrine-revival building
+with a tall spire-roofed tower.
+
+| dimension | value | mark |
+|---|---|---|
+| length overall | 126.8 m | [S:W] |
+| beam | 16.8 m | [S:W] |
+| draught | 6.4 m | [S:W] |
+| keel to upper deck amidships | 11.8 m → freeboard ≈ 5.4 m | [S:W] |
+| displacement | 6,731 t | [S:W] |
+| funnels | 3 | [S:W] |
+| masts | 2 | [S:Q] |
+| guns shown | 14 × 152 mm (the 1917 fit) | [K]; 14 from 1915 [S:Q] |
+
+**Hull.** Long and narrow (7.5 : 1). A **ram bow**: the stem slopes *forward* below the waterline and is nearly
+vertical above. A raised forecastle over the first quarter of the length (≈ 2.5 m higher than the main deck), then
+a flush deck to a rounded cruiser stern. Two rows of round portholes. Slight tumblehome: the sides lean inward
+towards the top.
+
+**Deck, bow to stern** (positions as a fraction of the length from the bow; heights above water) [E].
+
+| at | item |
+|---|---|
+| 0.00 | jackstaff with the jack; on the stem a big relief of the order badge |
+| 0.07 | **the bow gun** on the forecastle: the 152 mm gun that fired in 1917, with a brass plate; anchors on the bow flare |
+| 0.17 | conning tower and an open bridge on stilts, wings out to the ship's sides, top ≈ 13 m |
+| 0.20 | **foremast**: a slender pole ≈ 40 m, one round platform (top) at 18 m, two yards, raked 3° aft |
+| 0.28, 0.42, 0.56 | **three funnels**: tall, thin, slightly oval, ≈ 2.6 m across, tops ≈ 22 m, raked 3° aft, each with stays; between them big curved-cowl ventilators |
+| 0.25–0.65 | ship's boats on davits along both sides, 5 per side, and two steam launches |
+| 0.10–0.85 | **broadside guns**: 6 per side, each a 152 mm barrel ≈ 6.8 m long on a pedestal behind a curved shield, pointing outboard |
+| 0.72 | **mainmast**, the same as the foremast |
+| 0.80 | aft bridge with searchlight |
+| 0.92 | stern gun |
+| 1.00 | ensign staff with the St Andrew's flag: white with a blue diagonal cross |
+
+**Colours** [K: from memory of the present museum scheme, not verified today].
+
+| part | hex |
+|---|---|
+| hull above water, superstructure, guns | `#8E9496` (naval "ball" grey) |
+| waterline band and what shows below it | `#1E1F20`, then `#7A2E26` |
+| funnels, masts, ventilator cowls | `#D8B45A` (buff yellow) with `#1E1F20` tops on the funnels; cowl mouths red inside |
+| decks | `#A98B62` (scrubbed planking) |
+| boats | white with varnished wood |
+
+Two gangways lead from the quay to the ship's side; a string of signal flags runs over the mastheads on holidays.
+
+**Must get right.** (1) Three tall thin funnels and two masts. (2) The ram bow. (3) Guns along the sides and the
+one famous gun on the forecastle. (4) Grey hull, buff funnels with black tops.
+
+---
+
+### 3.23 `anichkov-bridge` — Аничков мост
+
+**Facts.** Present bridge 1841, engineers Ivan Buttats and Alexander Reder; sculptures by Pyotr Klodt, 1841–1850
+[S:B]. Carries Nevsky Prospekt over the Fontanka. The four "Horse Tamers" are the best-loved sculptures in the
+city.
+
+**Position.** centre [M] 59.93325, 30.34337 · roadway axis 104° (Nevsky); the Fontanka flows under it roughly
+north to south.
+
+| dimension | value | mark |
+|---|---|---|
+| length | 54.6 m [S:W], [M]; 50 m between abutment backs [S:B] | |
+| width | 38.2 m between railings [S:B]; 37.9 m [K] | |
+| spans | 3 shallow brick vaults faced with **pink granite** | [S:B] |
+| sculptures | 4 bronze groups on granite pedestals at the four corners | [S:B] |
+
+**Structure.** Three low segmental arches (≈ 12.5 m each, rise ≈ 2 m [E]) on two river piers with rounded
+cutwaters, everything faced with pink granite `#A8938B`. The deck is as wide as the avenue and almost level: from
+the street you hardly notice you are on a bridge, except for the horses.
+
+**Railing** (cast iron, painted **dark green `#3F5B4E`** as measured on a photograph in `street.md` §8.3, not
+black; ≈ 1.2 m high [E]): a copy of Schinkel's Palace Bridge in Berlin [S:B]. Panels alternate:
+a pair of **seahorses** (horse front, fish tail) rearing towards a trident between them, and a pair of
+**mermaids** back to back, tails entwined; rectangular cast posts between panels. On the river piers the railing
+steps out around small granite balconies.
+
+**The Horse Tamers.** Each group: one naked youth with a cloth, one horse ≈ 1.25 × life size; group ≈ 3.4 m high
+on a pedestal of pink granite ≈ 4.0 × 2.4 m and 2.6 m high [E] (the photo-based figure of `street.md` §8.3; this
+dossier's earlier 4.5 × 2.2 × 2.8 was a guess). Dark bronze `#3B3A33`. Positions are OSM nodes [M], names from
+[S:W]. The corner table below is consistent with both published readings of the story (fact-checked: the two
+1841 groups with a standing youth are the western ones, the fallen and the kneeling youth are the eastern ones);
+only the order of reading differs. The article on the bridge reads it **anticlockwise from the south-west
+corner** ("the beginning of the taming") to the north-west one (the youth walking calmly beside the horse); the
+order of making was north-west, south-west (both by 1841), then the two eastern groups (1850). The pose notes in
+the table follow the order of making, so under the first reading the north-west group is the end of the story,
+not its beginning: keep the poses, they describe the bronzes either way.
+
+| corner | position | group | pose |
+|---|---|---|---|
+| north-west | 59.93348, 30.34305 | "Horse with a walking youth" | the horse rears, the youth strides beside it holding the bridle short with both hands; the contest is undecided |
+| south-west | 59.93314, 30.34287 | "Youth taking the horse by the bridle" | the horse rears higher, head thrown back; the youth, feet braced wide, hauls on the rein with his whole weight |
+| south-east | 59.93304, 30.34367 | "Youth thrown down by the horse" | the youth is on the ground on one hip, one arm propping him, the other still gripping the rein; the horse towers over him |
+| north-east | 59.93338, 30.34388 | "Youth reining in the horse" | the youth kneels on one knee and holds the rein with both hands; the horse is nearly mastered |
+
+**Horseshoes** (fact-checked against two independent descriptions): the horses of the two **eastern** groups
+(1850) are shod, those of the two western groups (1841) are not. The town legend explains it by the forges of
+Liteyny Prospekt: shod horses come back from them, unshod ones are on their way there. **Which way each group
+faces along the avenue is not verified.** This dossier used to say that the western pair face west and the
+eastern pair east [K]; the legend, which has the shod eastern horses "looking towards the Admiralty", implies the
+opposite, all four turned towards the middle of the bridge. Settle it from a photograph before modelling. The
+pedestal of the north-west group keeps the scars of a 1941 shell and a bronze plaque about them (1972) [S:W].
+
+**Around.** South-west: the Anichkov Palace and its garden. South-east: the red Beloselsky-Belozersky Palace
+(§4.3). Tour boats leave from the pier under the north-west corner (102 m long [M]).
+
+**Must get right.** (1) Four rearing horses with youths, one at each corner, all different. (2) The mermaid and
+seahorse railing. (3) Pink granite arches low over the water. (4) The red palace as a backdrop.
+
+---
+
+### 3.24 `moskovsky-station` — Московский вокзал
+
+**Facts.** 1844–1851, Konstantin Thon, neo-Renaissance; terminus of the railway to Moscow, where the Leningradsky
+station is its twin [S:W]. Thon borrowed the form of a West European town hall: the clock tower marks the entrance
+[S:W].
+
+**Position.** centre [M] 59.92961, 30.36231 · osm `-2404499` (outline 143 × 132 m includes later halls). The main
+front faces ≈ 350° onto Vosstaniya Square and is ≈ 95 m long, slightly bent to follow the building line [M, S:Q];
+the west side runs 109 m along Ligovsky Prospekt [M].
+
+**Parts** (levels [E]).
+
+| # | part | detail |
+|---|---|---|
+| 1 | ground floor, 0–7.5 m | rusticated; a continuous run of round-arched openings (windows and doors) between **engaged Doric columns**; a low colonnade runs round the facade with several entrances [S:W] |
+| 2 | first floor, 7.5–15 m | **paired round-headed windows under one arch**, between engaged Corinthian columns: the Venetian palazzo motif, 21 bays on the front |
+| 3 | cornice and parapet, 15–17 m | 17 m [S:O] |
+| 4 | **clock tower**, to ≈ 34 m | on the centre axis: two square tiers [S:Q], the lower with a round clock face ≈ 2.5 m on each side, the upper an open belvedere with arches, a small hipped cap and a flagpole [S:W] |
+
+**Materials.** Wall `#E2C58E`: "yellow-sand" since 2003; before that it was light turquoise-green [S:W]. Columns,
+arches and trim `#F4F1E8`. Roof `#6E7478`.
+
+**Vosstaniya Square.** A traffic circle. In the centre the obelisk «Городу-герою Ленинграду» (§4.3). On the
+north-west corner the round **metro pavilion** "Площадь Восстания" (1955): a yellow rotunda with a colonnade, a
+small dome and a spire. On the north side the Oktyabrskaya Hotel with the rooftop letters **«ГОРОД-ГЕРОЙ
+ЛЕНИНГРАД»**. Trolleybus wires everywhere; taxis; people with suitcases.
+
+**Must get right.** (1) Two storeys of arches with a clock tower in the middle. (2) Paired arched windows. (3) It
+closes the long straight of Nevsky, 3.1 km from the Admiralty spire [M], together with the obelisk.
+
+---
+
+### 3.25 `nevsky-lavra` — Александро-Невская лавра
+
+**Facts.** Monastery founded by Peter I in 1710; one of two lavras in Russia. Ensemble planned by Domenico
+Trezzini, built 1717–1790: a Baroque quadrangle with a classical cathedral in the middle of its east side [S:W].
+Nevsky Prospekt was cut to connect it with the Admiralty and ends at its gate.
+
+**Position.** Trinity Cathedral: centre [M] 59.92111, 30.38865, osm `28808840`. Monastery quadrangle ≈ 250 × 200 m,
+long axis 156°, on the left bank of the Neva behind the little Monastyrka River, which is crossed by two small
+bridges.
+
+| building | architect, date [S:W] | outline [M] | appearance |
+|---|---|---|---|
+| **Trinity Cathedral** | Ivan Starov, 1776–1790 | 76.8 × 44.4 m, axis 68°, west front faces 248° into the courtyard | early classicism: a **six-column Roman Doric portico** with a pediment; **two square two-tier bell towers** flanking the front, ≈ 42 m [E]; a large hemispherical dome on a tall drum with 16 windows over the crossing, top ≈ 60 m [E]; over the door a relief. Wall `#E9D9A3`, columns white, dome and roofs `#5F6468`, crosses and bell-tower finials gilded |
+| Annunciation Church | D. Trezzini, T. Schwertfeger, 1717–1724 | north-east corner | the oldest part: Petrine Baroque, two storeys, pilasters, one dome on an octagon |
+| Fyodorovskaya Church and range | P. Trezzini, 1742–1767 | 120 × 83 m | south-east corner, mirror of the Annunciation |
+| Metropolitan's House | M. Rastorguev, 1756–1764 | 247 × 35 m, the west side | Baroque, the centre with a curved pediment |
+| north and south ranges with corner towers | M. Rastorguev, 1756–1771 | 121 × 56 m, 130 × 24 m | two storeys; at the corners the square **Sacristy and Library towers** with Baroque domes |
+| **Gate Church** | I. Starov, 1784–1786 | 24.9 × 9.8 m at 59.92319, 30.38647 | the entrance from the square: an arch through a small classical church with a dome and paired columns, yellow and white |
+
+All the Baroque ranges are painted **dark red with white trim**: wall `#B8574B`, pilasters, window frames and
+cornices `#F4F1E8`, roofs grey. The courtyard is a garden with old trees and a cemetery.
+
+**Approach.** From Alexander Nevsky Square through the Gate Church, then 200 m along a walled lane between two
+historic cemeteries (to the left the Lazarevskoye, 18th century; to the right the Tikhvinskoye, where Dostoevsky
+and Tchaikovsky lie: yellow walls ≈ 3 m, monuments and trees visible above), over the bridge and into the
+quadrangle.
+
+**Alexander Nevsky Square.** Round, with the bronze **equestrian monument to Alexander Nevsky** (59.92360,
+30.38536 [M]; 2002 [K]): the prince in mail and cloak on a standing horse, a long spear upright in his right hand, on
+a pink granite pedestal; ≈ 10 m in all [E]. Behind it the hotel "Moskva" (a long 1970s slab) and the approach to
+Alexander Nevsky Bridge.
+
+**Must get right.** (1) Red-and-white Baroque ranges around a green court. (2) The pale classical cathedral with
+two towers and a dome in their midst. (3) The gate church as the end of Nevsky. (4) Quiet: trees, graves, crows.
+
+---
+
+### 3.26 `new-holland` — Новая Голландия
+
+**Facts.** A man-made triangular island of 7.8 ha [S:W], created in 1719–1721 by two canals for the navy's timber
+stores. Brick warehouses from 1765 by Savva Chevakinsky and Jean-Baptiste Vallin de la Mothe; closed naval land
+for 250 years, opened as a public park in 2016 [S:W].
+
+**Position.** Label point 59.9296, 30.2871. Bounded by the Moika (south-east), the Kryukov Canal (north-east) and
+the Admiralty Canal (north-west). The buildings ring the edge; the middle is open.
+
+| element | value | mark |
+|---|---|---|
+| **the Arch** | 59.92836, 30.29064 [M]; 23 m high, span a little over 8 m; 1779–1787, on Vallin de la Mothe's idea | [S:W], [S:O] |
+| timber warehouses | two ranges along the Kryukov side and the Moika side, outlines 147 × 130 m (an L) and 149 × 46 m; 20 m high | [M], [S:O] |
+| inner basin (the "Kovsh") | a rectangular pond ≈ 80 × 65 m joined to the Moika by a canal that passes under the Arch | [S:W], size [E] |
+| "the Bottle" | 59.92939, 30.28783; a ring-shaped former naval prison, outer diameter 58 m, 3 floors, round court ≈ 26 m; Alexander Staubert, finished 1829 | [M], [S:W] |
+
+**The warehouses.** Very long three-storey ranges of **bare red brick, never plastered** [S:W]: wall `#9C4F3D`,
+plinth and string courses of grey granite, a plain white cornice. The facade is an arcade of tall round-headed
+blind arches, one per bay (bay ≈ 6 m), each holding a door below and windows above. **The corners of the island
+are rounded**: the range bends through a quarter circle of ≈ 15 m radius.
+
+**The Arch.** A gateway for barges, not people: it spans the canal. A plain brick wall the height of the
+warehouses with one tall round-headed opening rising from the water; on each side of the opening a **pair of
+giant Tuscan columns of pink granite**, three-quarters round, ≈ 13 m tall, carrying a heavy granite entablature;
+above, a second smaller arch (a lunette) and a plain brick attic. Brick, granite and water: no ornament at all.
+It is the best piece of early classicism in the city and is seen from the Moika embankment at 20–40 m.
+
+**Inside today.** Lawns, a herb garden, a wooden ship-shaped playground ("Frigate"), the low brick Forge and the
+Commandant's House as cafés, the Bottle with shops around its court [S:W], an ice rink in winter. Modern slim lamp
+posts; gravel and timber paths.
+
+**Must get right.** (1) Red brick, unplastered, in a city of painted stucco. (2) The tall arch with granite columns
+standing in the water. (3) Rounded corners. (4) The round "Bottle".
+
+---
+
+### 3.27 `mosque` — Соборная мечеть
+
+**Facts.** 1909–1920, Nikolai Vasilyev with Stepan Krichinsky and Alexander von Hohen; northern Art Nouveau with
+Central Asian forms, the ornament taken from Gur-Emir and Shah-i-Zinda in Samarkand [S:W]. When opened it was the
+largest mosque in Europe outside Turkey.
+
+**Position.** centre [M] 59.95519, 30.32390 · osm `28712430` · long axis 163°, which is the direction of Mecca from
+here; the south end is on Kronverksky Prospekt, the east side on Konny Lane. Seen from Trinity Bridge together with
+the fortress. OSM building parts give the layout [M]: the dome (⌀ 16.6 m, from 22 to 39 m) sits over the
+**southern** half; the two minarets (22 to 48 m) stand 26 m apart, 25 m north of the dome's centre, so they flank
+the **northern** end. From the avenue you therefore see the dome first and the minarets behind it, one at each
+side.
+
+| dimension | value | mark |
+|---|---|---|
+| plan | 45 × 32 m [S:W]; outline 47 × 36 m [M] | |
+| dome height | 39 m | [S:W] |
+| minarets | 2, each 48 m | [S:W] |
+| capacity | 5,000 | [S:W] |
+| wall cornice | 22 m | [S:O] |
+
+**Parts.**
+
+| # | part | detail |
+|---|---|---|
+| 1 | body | a three-storey block faced with **rough-hewn grey granite** in irregular courses: wall `#8F8D89`, joints `#5C6064`. Windows grouped in tall pointed-arch recesses; carved granite bands of geometric ornament and Arabic script |
+| 2 | **dome** | over the southern half, on a cylindrical drum 16.6 m across [M] banded with blue tiles and white script; the dome is a tall bulb, slightly wider than the drum, with ≈ 60 round **vertical ribs**; clad in **turquoise ceramic** `#2C8FB0` with darker blue `#1F5F8F` in the grooves [S:W for ceramic cladding]; gilded crescent on top |
+| 3 | **two minarets** | near the two northern corners, rising from the roof: slim round towers of grey granite ≈ 4 m across (5.5–5.9 m at the balcony [M]), a projecting balcony at ≈ 36 m on a stalactite corbel, then a blue-tiled lantern and a small ribbed blue cap with a crescent |
+| 4 | **portal** | the main one is on the north front between the minarets, facing ≈ 343°, opposite the prayer wall [E: deduced from the plan, not read anywhere; see §5]; a second tiled doorway on the east side from Konny Lane [K, weak]. The main portal is a tall rectangular frame ≈ 16 m high and 11 m wide, covered with blue, turquoise and white tile mosaic, around a deep pointed-arch niche whose vault is a honeycomb of stalactites [S:W for the honeycomb vault] |
+
+**Around.** A low granite-and-iron fence; Alexandrovsky Park across the avenue; the tram stops in front.
+
+**Must get right.** (1) The ribbed turquoise dome. (2) Two grey minarets with blue tops. (3) Rough grey granite
+walls: it is a northern fortress wearing a Samarkand hat. (4) The blue portal.
+
+---
+
+## 4. Landmarks to add
+
+`city.json` lists 27 landmarks. A visitor standing on the Strelka or walking Nevsky would notice at once that the
+following are missing. Each has an entry in `landmarks-info.json` under the id given here, with `lat`/`lon`.
+Priority: **P1** = its absence breaks a famous view; **P2** = a known sight on a main route; **P3** = a small
+thing people love and look for.
+
+Wall colours in this section are the ones already in `tools/enrich/cities/spb_landmarks.json` where that table has
+the building, otherwise [E].
+
+### 4.1 `peter-paul-fortress` — Петропавловская крепость (P1)
+
+**Why.** `peter-paul` is only the cathedral. The Neva panorama is the *fortress*: a long low granite wall with
+the spire rising behind it. Without the wall the spire stands in a field.
+
+**Facts.** Founded 16 (27) May 1703, the city's birthday [S:W]. Hare Island (Заячий остров), ≈ 28 ha, 0.9 × 0.5 km
+[S:W]. Earth ramparts replaced with brick 1706–1740 [K]; the Neva side faced with granite 1779–1785 [S:W]. Never
+fired a shot in anger; a political prison, now a museum.
+
+**Position.** centre [M] 59.95011, 30.31646 · osm `-227969` · outline of the walls 561 × 440 m, long axis 74° [M].
+
+**Plan.** A stretched hexagon: six arrowhead **bastions** joined by straight **curtain walls**, plus a triangular
+outwork (**ravelin**) at each end. Bastions clockwise from the east point on the Neva [K]: Gosudarev (59.95014,
+30.32034 [M]) · Naryshkin (59.94873, 30.31736 [M], the middle of the Neva front) · Trubetskoy (south-west) · Zotov
+(north-west) · Golovkin (north) · Menshikov (north-east). East ravelin Ioannovsky, west ravelin Alekseevsky.
+
+| element | value | mark |
+|---|---|---|
+| wall height | 12 m | [S:W] |
+| wall thickness | ≈ 20 m: two brick walls with vaulted casemates between, a walkway and grass on top | [K] |
+| Neva front | granite blocks in courses ≈ 0.6 m, slightly battered, a rounded string course at ≈ 9 m; at each bastion point a round granite **sentry turret** ⌀ 2 m corbelled out from the corner, with a small dome | facing [S:W], rest [K] |
+| landward fronts | brick, limewashed dark red `#A4523F`, white string course, grass at the foot | [E] |
+| Naryshkin Bastion | carries the **Flag Tower** (1731 [S:W]): a small two-tier stone turret with the fortress flag; beside it on the wall two howitzers fire a blank at **12:00 every day** [S:W] | |
+
+**Rule for the game:** at 12:00 a single cannon report from the Naryshkin Bastion, audible across the centre, with a
+puff of white smoke; pigeons take off.
+
+**Gates.**
+
+| gate | facts | appearance |
+|---|---|---|
+| **Ioannovsky** (59.95141, 30.32190 [M]) | 1740 [K]; first gate from the wooden Ioannovsky Bridge, through the east ravelin | arch between paired pilasters, a triangular pediment with the date 1740; red-brown and white |
+| **Petrovsky** | D. Trezzini, 1717 [S:W]; the main gate in the east curtain | a Baroque triumphal arch 12 × 12 m [E]: rusticated wall, one arched passage, a tall attic with volutes and a segmental pediment. On the attic a carved wooden relief (the Apostle Peter casting down Simon Magus) [K]. Over the arch a **black lead double-headed eagle** ≈ 2.5 m across with gilt crowns [S:W for the eagle]. In two niches statues of Bellona and Minerva [S:W]. Wall `#B5665A`, trim white |
+| **Nevsky** | N. Lvov, 1784–1787 [S:W]; the water gate on the Neva, under the Naryshkin Bastion | a granite portico ≈ 12 m high and 12 m wide [K]: two pairs of Tuscan columns banded with rough blocks, a pediment with an anchor and crossed palm branches. In front the **Commandant's Pier**: a granite platform on three arches with steps to the water. Under the arch, plaques mark the heights of the great floods |
+
+**Inside** (the main alley runs west from the Petrovsky Gate to the cathedral square):
+
+| building | outline [M] | appearance |
+|---|---|---|
+| cathedral and bell tower | §3.10 | |
+| Boat House (1762–1766 [S:W]) | 16.8 × 15 m | a small yellow-and-white pavilion beside the cathedral; on the roof a statue of a woman with an oar |
+| Mint (1798–1806 [S:W]) | 166 × 95 m | west of the cathedral; yellow and white, two storeys, pediment, round corner towers |
+| Commandant's House | 70 × 34 m | two storeys, pinkish red (`indianred` [S:O]) |
+| Engineers' House | 74 × 53 m | one storey, pale orange (`navajowhite` [S:O]) |
+| **Peter I by Mikhail Shemyakin** (1991 [K]) at 59.95014, 30.31784 [M] | | bronze, seated stiffly in an armchair; a small bald head on a huge body, very long fingers on the armrests. Low granite plinth: people sit on his knees, which are polished bright |
+
+**Around.** A **sand beach** 20–40 m wide under the Neva wall: people sunbathe standing against the warm granite
+from March. Cobbled roads inside; black cannon by the gates. North of the island the narrow Kronverk Strait, and
+beyond it the horseshoe of the red-brick Artillery Museum. The **Ioannovsky Bridge** (59.95235, 30.32249; 141 m
+[M]): timber-decked, lamp posts with double-headed eagles [K]. Beside it, on a pile in the water, a small bronze
+**hare** (59.95111, 30.32189 [M]) at which people throw coins.
+
+**Must get right.** (1) The long granite wall with arrowhead bastions and corner turrets. (2) The Nevsky Gate and
+its pier. (3) The beach. (4) The flag and the noon gun.
+
+### 4.2 The Neva panorama
+
+**Why.** The city's best-known view is the 360° panorama from Palace Bridge or the Strelka. Everything on the
+water's edge is part of it. In order, turning clockwise from the Winter Palace as seen from the Strelka:
+
+Winter Palace → Small Hermitage → Old Hermitage → arch over the Winter Canal → Hermitage Theatre → (row of palaces)
+→ Marble Palace → Trinity Bridge → Summer Garden fence → Liteyny Bridge (far) → **fortress and spire** → mosque
+(behind) → Exchange and Rostral Columns → Kunstkamera → Academy of Sciences → Twelve Collegia (end-on) →
+Menshikov Palace → Academy of Arts → Blagoveshchensky Bridge → Senate and Synod → Bronze Horseman → St Isaac's
+dome → Admiralty → Palace Bridge.
+
+**Embankments** (the base of everything; built by the generator of `street.md` §7.2 and §7.4, whose numbers are
+the authority): walls of pink granite `#A8938B`, 3–3.5 m above the water in reality and 2.75 m in this project
+(`curbHeight − waterLevel`); a parapet of solid granite blocks 1.0 m high and 0.45 m thick with a rounded top, on
+a plinth; granite pavement. Every 250–400 m a **descent to the water**: a projecting oval bay with two flights.
+No trees on the Neva embankments of the centre.
+
+#### The big bridges [S:B] unless marked
+
+| id | centre [M] | length × width | spans | opening span | what it looks like |
+|---|---|---|---|---|---|
+| `trinity-bridge` Троицкий мост (P1) | 59.94812, 30.32797 | 582 × 23.5 m | 10: from the right bank a granite arcade of 3 arches (89.9 m), then five steel river spans 53.3 + 76.4 + **96.4** + 76.4 + 53.3 m, then the opening span | **single leaf, 43 m clear, at the left (Palace Embankment) bank** | 1897–1903, Batignolles company; Art Nouveau. The steel spans are arched cantilevers: the lower chord is a chain of flat arcs dipping to each pier, so the bridge seems to skip across the river. 16 big three-lamp candelabra and 24 small ones; at the left-bank end two **granite obelisks with bronze ship prows and gilt double-headed eagles**. Swirling cast-iron railing. Trams. Steel `#5E6F66` [E] |
+| `blagoveshchensky-bridge` Благовещенский мост (P2) | 59.93478, 30.28960 | 349.8 × 38.07 m | 8 low steel girder spans on granite piers | **double leaf, in the middle**; each leaf 597 t | first permanent Neva bridge (1843–1850, S. Kerbedz; rebuilt 1936–1938 and 2005–2007). Low and flat, so ships and the far bank dominate. Railing by A. Bryullov: **seahorses with tridents** and shells. Two small control pavilions on the middle piers |
+| `liteyny-bridge` Литейный мост (P2) | 59.95242, 30.34962 | 394.3 × 34.6 m | 6: five steel arches and the opening span | **single leaf 55.4 m, 3,225 t, rises to 67° in 4 min, at the left bank**: the heaviest leaf in the city | 1875–1879, rebuilt 1966–1967. Railing: each panel shows two **mermaids holding the city arms** (crossed anchors and a sceptre); posts with sea creatures |
+| `bolsheokhtinsky-bridge` Большеохтинский мост (P2) | 59.94261, 30.40289 | 336.1 × 26 m | 136 + 48 + 136 m | **double leaf 48 m, in the middle** | 1909–1911. Looks like a railway bridge: two big riveted steel **through-arches** (the roadway runs between the trusses, arch crown ≈ 22 m above the deck [E]) and between them two **granite towers 36 m** above the water like lighthouses, with lanterns. Steel `#8C9296` [E]. It frames the view of Smolny Cathedral |
+| `palace-bridge` | §3.13 | | | | |
+
+Rule for all Neva bridges [K]: leaves rotate about a horizontal axis at the pier and stand at 65–75° when open.
+In the navigation season (10 April–30 November in 2026) each opens to its own timetable between 01:10 and 05:10
+(the table is in `life.md` §10.4); the crowd on the embankment and the queue of cargo ships with a pilot boat are
+part of the show. Open leaves show a red light at the tip.
+
+#### Left bank east of the Winter Palace
+
+All these facades face 324° and keep one cornice line (22–24 m), as a continuous wall above the granite.
+
+| id / building | osm, outline [M] | facts | appearance |
+|---|---|---|---|
+| Small Hermitage | `-1067948`, 157 × 37 m running back from the river | Vallin de la Mothe and Felten, 1764–1775 [K] | river front ≈ 40 m: rusticated ground floor, a **six-column Corinthian portico** through the two upper floors, an attic with statues at the ends. Wall `#9CC4B4` like the Winter Palace, columns white |
+| Old (Large) Hermitage | `-270634`, 108.5 × 27.8 m | Felten, 1771–1787 [K] | deliberately plain: three storeys, no columns, a long even row of windows. Wall `#E5D9B8` [E] |
+| `winter-canal` Зимняя канавка (P2), 59.94262, 30.31695 | Hermitage Bridge 14.4 m [M] | canal ≈ 228 m long, 20 m wide [K]; arch-gallery by Felten, 1783 [K] | a narrow granite canal between two tall buildings. Over its mouth a **covered gallery on one flat arch** joins the Old Hermitage to the theatre: three windows, pale wall. From Millionnaya Street the view runs under three humped bridges and through the arch to the Neva and the spire: build it exactly |
+| Hermitage Theatre | `-1084724`, 72.7 × 47 m | Quarenghi, 1783–1787 [K] | rusticated ground floor; above, a colonnade of Corinthian three-quarter columns between two slightly projecting ends with statues of Greek poets in niches. Wall `#B9D0B5` [E], columns white |
+| `atlantes` Атланты Нового Эрмитажа (P1), 59.94118, 30.31758 | New Hermitage `-1202918`, 123 × 108.5 m; portico footprint ≈ 17 × 8.5 m (perimeter 50.9 m [M]) | Leo von Klenze, 1842–1851; **10 atlantes** of grey Serdobol granite, each 5 m tall, by A. Terebenev, 1846 [S:W] | the portico is on Millionnaya Street (faces 144°), not on the river. Ten naked giants on granite pedestals ≈ 2 m high carry the entablature on raised forearms, heads bowed, a fur cloth round the hips; polished dark grey `#5C6064`. Arrangement not verified: use 6 along the front (single at each corner, pairs at the two inner piers) and 2 on each return. **Their big toes are polished bright**: rubbing them is a custom. Building wall `#D9C9A0` [E]; statues of artists in niches along the first floor |
+| `marble-palace` Мраморный дворец (P2), 59.94516, 30.32677 | `-969622`, 88.5 × 76.7 m, axis 61° | Antonio Rinaldi, 1768–1785; three storeys, 22 m; the two upper floors 12.5 m [S:W] | the only palace here not painted: ground floor of rough pinkish-grey granite `#9A8F8C`; upper floors of bluish-grey stone `#B0A8A0` with **flat Corinthian pilasters of pink Tivdia marble** `#B58D86`, white marble capitals and garlands; vases along the parapet. The east side has an attic with a clock tower and two statues [S:W]. In the east court, since 1994, the **equestrian Alexander III** by Paolo Trubetskoy (59.94539, 30.32745 [M]): a heavy bearded rider sitting upright on a massive short-legged horse that stands square with its head down; low red granite block |
+| Summer Garden fence | §3.16 | | |
+
+#### Vasilievsky Island, University Embankment
+
+Facades face ≈ 150°. Walking west from Palace Bridge:
+
+| id / building | osm, outline [M] | facts | appearance |
+|---|---|---|---|
+| Zoological Museum (the Exchange's south warehouse) | `-19826133`, 200 × 101 m, 19.6 m [S:O] | G. Lucchini, 1826–1832 [K] | long, low, pale grey-white classical block with a rounded end towards the Strelka |
+| Kunstkamera | §3.12 | | |
+| Academy of Sciences | | Quarenghi, 1783–1789 [K] | severe yellow block; **eight-column Ionic portico** with a pediment on a granite stair with two side flights |
+| `twelve-collegia` Здание Двенадцати коллегий (P2), 59.94166, 30.29925 | `-3170387`, **396 × 25.5 m**, axis 151° | D. Trezzini, 1722–1742, Petrine Baroque; twelve identical three-storey sections; main front faces east; a two-storey gallery added on the west side 1737–1741 [S:W] | stands **end-on to the Neva**: only the 25 m end shows on the embankment, the 396 m front runs inland facing 61°. Each section ≈ 33 m: a centre bay of 3 windows stepped forward under a curved Baroque gable, flat pilasters, and **its own hipped roof** (build 12 roofs in a row). Wall `#B5533C` (red-brown [S:W]), all trim white. The west gallery is the famous 400 m university corridor |
+| `menshikov-palace` Меншиковский дворец (P2), 59.93890, 30.29584 | `216655164`, 65.9 × 43.7 m, axis 60° | 1710–1727, G. M. Fontana and G. Schädel; the first stone palace of the city [K] | three storeys, each with its own row of flat pilasters; a centre porch on four columns carrying a balcony; side bays with curved gables topped by **princely crowns**; a tall broken roof. Wall `#E3B85A`, trim white, roof `#7A4034` |
+| `rumyantsev-obelisk` Румянцевский обелиск (P3), 59.93845, 30.29251 | | V. Brenna, 1799; here since 1818; ≈ 21 m [K] | in a small railed garden: a grey granite obelisk on a pedestal of pink and white stone, topped by a **bronze eagle on a ball**; inscription «РУМЯНЦОВА ПОБѢДАМЪ» [K] |
+| `academy-of-arts` Академия художеств (P2), 59.93779, 30.28991 | `-165182`, 138 × 124 m, axis 60° | A. Kokorinov and J.-B. Vallin de la Mothe, 1764–1788; round inner court ⌀ 55 m [K] | four storeys, the lower two rusticated as a base, the upper two tied by Tuscan pilasters and columns. Centre: a **four-column portico with a pediment**, statues of Hercules and Flora between the columns, and above it a low dome carrying a seated **Minerva** [K]. Wall `#D4AD66`, trim `#EDE6D6` |
+| `sphinxes` Сфинксы (P1), 59.93688, 30.29052 and 59.93708, 30.29118 | | two sphinxes of Amenhotep III, 14th century BC, pink Aswan granite, each **5.24 m long, 4.50 m high, 23 t**; brought 1832, set up 1834; pier by K. Thon, 42 m long, 14 steps to the water [S:W] | they lie on tall granite pedestals at the top of the stair, **facing each other** across it, 23 m apart [M]: lion bodies, human heads in the striped headcloth and tall double crown, a band of hieroglyphs round the base. Stone `#A9766C` [E]. Half-way down, two semicircular granite benches end in small bronze **griffins**; bronze lamp columns at the top. Pedestal inscription [S:W]: «СФИНКСЪ / ИЗЪ ДРЕВНИХЪ ѲИВЪ ВЪ ЕГИПТѢ. / ПЕРЕВЕЗЕНЪ ВЪ ГРАДЪ СВЯТАГО ПЕТРА / ВЪ 1832 ГОДУ» |
+
+#### The rest of the ring
+
+| id / building | position, outline [M] | facts | appearance |
+|---|---|---|---|
+| `senate-synod` Сенат и Синод (P2) | 59.93578, 30.30061 and 59.93506, 30.30180; `-1374229` 108.5 × 77.3 m, `-1604296` 85.8 × 68.6 m | Carlo Rossi [S:O], 1829–1834 [K] | the west wall of Senate Square, facing ≈ 55° towards the Bronze Horseman. Two blocks joined by a **triumphal arch over Galernaya Street** with a stepped attic and a sculpture group on top. Eight-column Corinthian loggias on each block; the corner to the Neva is **rounded, with a colonnade**. Wall `#ECD484`, columns and sculpture white |
+| `prince-vladimir-cathedral` Князь-Владимирский собор (P3) | 59.95169, 30.29544; `109067002`, 59.6 × 28.2 m | A. Rinaldi and I. Starov, 1765–1789; five domes; bell tower 57 m [K] | seen across the Malaya Neva from the Strelka: yellow walls `#ECD484`, white pilasters, five dark grey domes with gilt crosses, a three-tier bell tower |
+| `tv-tower` Телебашня (P2) | 59.97654, 30.32094; `49489011` | 1956–1962; 326 m with the present antenna [K] | an open steel lattice, six-sided, ≈ 60 m across at the base [E], tapering in straight lines; observation deck drum at ≈ 190 m [E]; antenna striped red and white. At night it is lit in changing colours. Visible from every embankment looking north |
+| Lakhta Center (no id: outside the bbox) | 59.9871, 30.1777 | 2012–2018, 462 m, 87 floors [K] | a twisted five-sided glass spire, blue-grey, seen low over the water to the west-north-west down the Bolshaya Neva. A far billboard is enough |
+| `exchange` Биржа | 59.94349, 30.30460; `-3084726` | dossier in §3.11 | |
+
+### 4.3 Nevsky Prospekt
+
+**Why.** `city.json` has only Kazan Cathedral, the Singer House, Anichkov Bridge and the station. Nevsky is a
+sequence, and the gaps would be filled by generic houses.
+
+**The avenue itself.** Axis 104°; 2.8 km from Admiralteysky Prospekt to the obelisk on Vosstaniya Square [M],
+then it bends and runs another 1.7 km to the Lavra [K]. Width between facades 25 m at the Admiralty end, ≈ 38 m
+in the middle, 60 m at Gostiny Dvor [K]. Even numbers are on the **north (sunny) side**. No trees except in front
+of Kazan Cathedral, Gostiny Dvor and the Catherine garden. Three waterways cross it: Moika (Green Bridge),
+Griboedov Canal (Kazansky Bridge), Fontanka (Anichkov Bridge). The Admiralty spire closes the view west along
+its whole straight length.
+
+In order from the Admiralty:
+
+| id / building | No., side | position, osm, outline [M] | facts | appearance |
+|---|---|---|---|---|
+| Wawelberg Bank | 7–9, S | 59.93647, 30.31423; `66233044`, 60 × 50 m | M. Peretyatkovich, 1911–1912 [K] | a dark grey granite Venetian palazzo (`#6B7778` [S:O]): two tiers of arcades, heavy rustication |
+| `stroganov-palace` Строгановский дворец (P2) | 17, S, corner of the Moika | 59.93560, 30.32054; `-1028087`, 74.7 × 66.3 m, axis 103° | F. B. Rastrelli, 1753–1754; Baroque [K] | **pink** `#E3A6A0` with white trim, two storeys over a low ground floor. Centre of each street front: an arched gateway between paired columns, above them a broken pediment with the Stroganov arms held by two sables. Window frames with lion masks and cupids |
+| Kazan Cathedral, Singer House | 25 S, 28 N | §3.7, §3.9 | | |
+| `petrikirche` Петрикирхе (P3) | 22–24, N | 59.93685, 30.32390; `75374318`, 57.3 × 30.1 m | Lutheran church of St Peter, A. Bryullov, 1833–1838 [K] | set back 40 m in a court between two matching houses. Romanesque: a gabled front with an arcaded loggia between **two square towers** with pyramid spires ≈ 32 m [E]. Wall `#E6DDBE` [E] |
+| `st-catherine-church` Костёл Св. Екатерины (P3) | 32–34, N | 59.93562, 30.32903; `-3195434`, 59.9 × 40 m | J.-B. Vallin de la Mothe and A. Rinaldi, 1763–1783 [K] | set back between two houses: the front is one **giant arched niche** on two free columns; on the parapet statues of the four evangelists and angels holding a cross; a dome behind. Wall `#E8D28A`. Street artists sell paintings on the railings |
+| `duma-tower` Башня Городской думы (P1) | 33, S, corner of Dumskaya St | tower 59.93471, 30.32957; part `256711798`, 11.2 × 10.6 m; **47 m** [S:O] ("about 47.5 m" [S:Q]) | G. Ferrari, 1799–1804 [K]; five-sided, top tier and metal finial added in the 1830s for the optical telegraph to Warsaw [S:Q] | the vertical accent of mid-Nevsky. A **five-sided tower** (confirmed by the OSM outline: a near-regular pentagon with sides of 6.6–7.4 m) in four diminishing tiers (the press counts five, with the telegraph tier): plain base, a tier with arched openings, a tier with **round clock faces** ≈ 2 m, an open top tier with a mast. Wall `#B3564A`, cornices and pilasters white. At its foot on the Nevsky side an open granite double staircase |
+| `gostiny-dvor` Большой Гостиный двор (P1) | 35, S | 59.93339, 30.33057; `-1147588` | J.-B. Vallin de la Mothe, 1761–1785; **230 m along Nevsky, perimeter over 1 km** [S:Q]. Four sides: Nevskaya, Sadovaya, Lomonosovskaya and Perinnaya "lines" [S:Q] | a two-storey trading block filling a whole quarter (an irregular quadrilateral). All four sides are the same: **two tiers of open arcades**, one arch per bay (bay ≈ 4.5 m, lower arch ≈ 5 m high [E]), flat Tuscan pilasters between; the four corners **rounded**; a four-column portico with a pediment in the middle of the Nevsky side. Wall `#ECD890`, pilasters and arch frames white. Low: cornice ≈ 12 m [E]. A metro entrance is built into the corner |
+| `armenian-church` Армянская церковь (P3) | 40–42, N | 59.93538, 30.33228; `60203073`, 30.4 × 16.4 m | St Catherine, Y. Felten, 1771–1780 [K] | small, set back in a court: a four-column Ionic portico, one dome on a drum. **Sky blue** `#A8C8DE` and white |
+| Passage | 48, N | 59.93538, 30.33450; `60203061`, 178 × 34 m | 1846–1848 [K] | a glass-roofed shopping gallery 178 m long running through the block |
+| `eliseev` Елисеевский магазин (P1) | 56, N, corner of Malaya Sadovaya | 59.93441, 30.33807; `-16655507` (plot 64 × 45 m) | G. Baranovsky, 1902–1903, Art Nouveau [K] | the Nevsky front is one **enormous arched stained-glass window** three storeys high in a frame of grey-pink granite `#9A8F88`. At its sides, at second-floor level, four bronze figures ≈ 3 m: Industry, Trade, Art and Science [K]. Corner turrets with metal crowns. In the ground-floor window, mechanical puppets |
+| `catherine-monument` Памятник Екатерине II (P1) | garden opposite No. 56, S | 59.93336, 30.33697; round base ⌀ ≈ 13.8 m (perimeter 43.3 m [M]) | 1873, M. Mikeshin, M. Chizhov, A. Opekushin; figure 4.35 m; four candelabra [S:W]; ≈ 15 m in all [K] | a bell-shaped pedestal of grey and red granite. On top the empress standing in an ermine mantle, sceptre in the right hand, wreath in the left, facing Nevsky (≈ 13°). **Round the pedestal nine bronze courtiers** ≈ 3 m, on a ledge at ≈ 4 m [K]: facing Nevsky Rumyantsev, Potemkin and Suvorov; then Derzhavin with Dashkova, Bezborodko with Betskoy, Chichagov with Orlov. Dark bronze. Chess players on the benches around |
+| `alexandrinsky-theatre` Александринский театр (P1) | behind the monument | 59.93179, 30.33618; `28893849`, 76.9 × 56.2 m, axis 13° | Carlo Rossi, Empire, opened 1832 [S:W] | front faces 13° across the garden to Nevsky. Rusticated ground floor; above it a **deep loggia with six Corinthian columns**; on the attic the **chariot of Apollo with four horses** (S. Pimenov) [K]; at each side of the loggia a niche with a muse; a frieze of garlands and masks; eight-column porticos on the side fronts [K]. Wall `#ECD27C`, columns and sculpture white |
+| `rossi-street` Улица Зодчего Росси (P2) | behind the theatre | ≈ 59.9305, 30.3356 [E] | Rossi, 1828–1834: **220 m long, 22 m wide, 22 m high** [K] | two identical facades facing each other: an arcaded ground floor, then **paired white Doric half-columns** through two storeys, on yellow. The theatre's rear closes one end. Build both sides from one module (pair of columns + arched window = one bay ≈ 5 m) |
+| `anichkov-palace` Аничков дворец (P3) | 39, S | 59.93296, 30.33981; `-3798383`, 91.6 × 45 m, axis 14° | 1741–1754, M. Zemtsov, G. Dmitriev, F. B. Rastrelli; rebuilt by I. Starov [K] | stands **side-on to Nevsky**: its front faced the Fontanka. Three storeys, plain, wall `#ECDCA8`. Along Nevsky its garden railing with two small Rossi pavilions (statues of warriors in niches) |
+| Anichkov Bridge | | §3.23 | | |
+| `beloselsky-palace` Дворец Белосельских-Белозерских (P1) | 41, S, corner of the Fontanka | 59.93270, 30.34457; `-1588865`, 89 × 52.8 m | A. Stakenschneider, 1847–1848, neo-Baroque [K] | the red backdrop of the horses. **Crimson** `#B8504A` with white columns and trim; three storeys; between the first-floor windows **bearded atlantes** (half-figures growing out of pillars) carry the cornice; curved pediments, Corinthian three-quarter columns |
+| `vosstaniya-obelisk` Обелиск «Городу-герою Ленинграду» (P2) | Vosstaniya Square | 59.93095, 30.36185; **36 m** [S:O]; base perimeter 49.9 m [M] | 1985 [K] | a five-sided grey granite needle, a bronze wreath belt at its foot, bronze reliefs on the base, and a **gold star** on top. It answers the Admiralty spire at the other end of the avenue |
+| Moskovsky station | 85, S | §3.24 | | |
+
+### 4.4 St Isaac's Square and the Manege
+
+**Why.** `isaac` and `mariinsky` (the theatre) are listed, but the square south of the cathedral is defined by a
+monument and a palace that are not.
+
+| id | position, osm, outline [M] | facts | appearance |
+|---|---|---|---|
+| `nicholas-monument` Памятник Николаю I (P1) | 59.93210, 30.30843 | A. Montferrand, P. Klodt, 1856–1859; statue 6 m; pedestal figures by R. Zaleman, reliefs by N. Ramazanov [S:W]; 16.3 m in all [K] | the horse stands **on its two hind legs only** [S:W]: no third support, unlike the Bronze Horseman. The rider sits upright in Horse Guards uniform with a helmet topped by an eagle, facing the cathedral (≈ 324°) [K]. **Elliptical pedestal** in three tiers [S:W]: grey Serdobol granite `#5C6064`, crimson Shoksha quartzite `#7A3B3F`, white marble `#E6E2D8`. At its four diagonals seated bronze women: Strength, Wisdom, Justice, Faith. Four reliefs: the square in December 1825, the cholera riot of 1831, the code of laws of 1832, the railway bridge of 1851 [S:W]. Railing rebuilt 1991 [S:W]; four lamp standards [K] |
+| `mariinsky-palace` Мариинский дворец (P2) | 59.93060, 30.30970; `-2001070`, 123 × 116 m | A. Stakenschneider, 1839–1844 [K]; the city parliament | closes the square on the south, facing ≈ 334°. Three storeys; rusticated ground floor; the centre steps forward with an arcaded porch, columns through the upper floors and a tall attic with a flag. Wall `#B48F78` (a sandstone brown, unusual here), trim slightly lighter |
+| `blue-bridge` Синий мост (P3) | 59.93175, 30.30922 | over the Moika; **97.3 m wide**, the widest in the city, **29.4 m long** (bridge authority passport and Wikipedia agree; the earlier "≈ 35 m" was wrong) | so wide that it reads as part of the square: only the railings and the water at each side give it away. Railings and the underside of the span painted blue `#2F5D9B` (the value of `street.md` §8.3). Beside it a granite post with a trident marking flood heights [K] |
+| Astoria and Angleterre hotels | 59.93307, 30.30896; `-3107676`, 67 × 64 m, 7 floors [S:O] | F. Lidval, 1911–1912 [K] | east side of the square: grey-pink granite below, plaster above, a rounded corner, red awnings. The Angleterre next to it is brown and lower |
+| `manege` Конногвардейский манеж (P2) | 59.93397, 30.30246; `-11284410`, 139 × 35 m, axis 59° | G. Quarenghi, 1804–1807 [K] | a long plain hall; the show is the east end (faces ≈ 59°): a deep **eight-column Doric portico** with a pediment, and in front of it on tall pedestals two marble groups of the **Dioscuri**, each a naked youth holding a rearing horse (P. Triscorni, 1810) [K]. Wall `#ECE3C0`, columns white |
+
+### 4.5 Small bridges and monuments
+
+**Why.** These are the things visitors photograph on the canals. All four bridges are on the list of every
+guidebook; without them the canals are anonymous.
+
+| id | centre [M] | size [S:B] | facts [S:B] | appearance |
+|---|---|---|---|---|
+| `bank-bridge` Банковский мост (P1) | 59.93218, 30.32493, Griboedov Canal behind Kazan Cathedral | 28 × 3.1 m overall, between the backs of the abutments (bridge authority passport, fact-checked); `street.md` §8.3 quotes Wikipedia's 25.4 × 3.25 m with 1.83 m clear between the railings: the same bridge measured differently. Build from the outline: deck 1.85 m wide, span 20.6 m [M] | pedestrian chain bridge, 1826, W. von Traitteur, sculptor P. Sokolov; restored 2017–2019 | four **griffins** (winged lions) ≈ 2.4 m high by the bridge authority, 2.85 m by Wikipedia (probably to the wing tips), sit in pairs at each end; cast iron with a dark patina, **wings of gilded copper** raised high. The chains come out of their mouths: the lions hide the pylons, so each pair looks across the water at the other [K]. Over each head an arched bracket with a white globe lamp. Plank deck, railing of fans and palm leaves |
+| `lion-bridge` Львиный мост (P2) | 59.92692, 30.30140, Griboedov Canal | 27.3 × 2.9 m overall (bridge authority passport, fact-checked); Wikipedia and `street.md` §8.3 give 22.4 × 2.2 m between abutments and railings; deck 2.2 m [M] | 1825–1826, the same authors | the same idea with four seated **lions** ≈ 2.2 m [K], painted white `#E8E6E0`; chains from the mouths. Railing: a net of diamonds with half-round rosettes; two eight-sided lanterns at mid-span |
+| `lomonosov-bridge` Мост Ломоносова (P2) | 59.92844, 30.33582, Fontanka | 62.9 × 16.1 m overall (bridge authority passport, fact-checked); Wikipedia and `street.md` §8.3 give 57.1 × 14.7 m; 3 spans | 1785–1787 | the last of the Fontanka's towered bridges: on each river pier a pair of open **granite pavilions with small domes** (four in all), joined in pairs by heavy hanging chains that once lifted the middle span. Four granite obelisks with lamps at the ends |
+| `egyptian-bridge` Египетский мост (P3) | 59.91691, 30.29726, Fontanka | 53.3 × 27.6 m, one span | bridge of 1954–1955; sculpture of 1826 by P. Sokolov | four black cast-iron **sphinxes** with gilded headdresses on granite pedestals at the corners, and iron obelisk lamp posts with six-sided lanterns |
+
+| id | position [M] | facts | pedestal and pose |
+|---|---|---|---|
+| `suvorov-monument` Памятник Суворову (P2) | 59.94590, 30.32988, Suvorov Square at Trinity Bridge | M. Kozlovsky, 1801 [K]; inscription [S:O]: «Князь Италійской Графъ Суворовъ Рымникской. 1801 г.» | a round pedestal of pink granite ≈ 4 m high, ⌀ 2 m [K]. On it the general as the god **Mars**, 3.4 m [K]: a young man in Roman armour and plumed helmet, striding; the right hand raises a short sword, the left holds a round shield over a small altar. Dark bronze. He faces the bridge (≈ 330°) |
+| `chizhik-pyzhik` Чижик-Пыжик (P3) | 59.94170, 30.33802 | 1994, R. Gabriadze; **0.11 m** tall [S:O] | a bronze siskin on a stone ledge 0.3 m wide set in the Fontanka embankment wall ≈ 2 m below the parapet, by the 1st Engineer Bridge. Coins lie on the ledge: landing one brings luck |
+| `shi-tsza` Ши-цза (P3) | 59.95255, 30.33122 and 59.95262, 30.33157, Petrovskaya Embankment | two Manchurian guardian lions of grey granite, set up 1907; ≈ 4.5 m with pedestals [K] | squat frog-like lions with curly manes and open jaws, one with a ball under the paw, one with a cub; they flank a wide granite stair down to the Neva |
+| `peter-cabin` Домик Петра I (P3) | 59.95329, 30.33085; `28712275`, 23.2 × 17.8 m | the log house of 1703, ≈ 12 × 5.5 m [K], inside a brick case of 1844 [K] | what is seen is the case: a one-storey red-brick pavilion with large arched windows and an iron roof, in a railed garden with a bronze bust of Peter |
+
+Monuments already described elsewhere: Kutuzov and Barclay de Tolly (§3.7), Pushkin (§3.15), the Column of Glory
+(§3.21), Alexander Nevsky (§3.25), Peter I at the castle (§3.14), Krylov (§3.16).
+
+### 4.6 The rest
+
+| id | position, osm, outline [M] | facts | appearance |
+|---|---|---|---|
+| `narva-gate` Нарвские триумфальные ворота (P2) | 59.90091, 30.27385; `73174258`, 22.2 × 10.3 m; 100 m inside the south edge of the bbox | V. Stasov, 1827–1834, for the Guards returning from Paris; **over 30 m high, 28 m wide; arch span over 8 m, 15 m high**; brick clad in copper sheet; Victory in a chariot of **six horses** (horses by P. Klodt) [S:W] | a single-arch triumphal gate entirely sheathed in dark green metal `#3E5A4E`. Twelve Corinthian columns [K], in groups at the sides of the arch; between them niches with four **Old Russian warriors** in mail [S:W]; winged Glories in the spandrels [S:W]; on the cornice over the columns eight winged figures with wreaths [K]; on top the six-horse chariot, horses fanned out. Attic inscription in gilt letters [K]: «Побѣдоносной Россійской Императорской Гвардіи. Признательное Отечество въ 17 день августа 1834 года». Stands on a traffic island in Stachek Square |
+| `smolny-institute` Смольный институт (P2) | ≈ 59.9463, 30.3966 [E]; within `-2133719` | G. Quarenghi, 1806–1808; front ≈ 220 m [K]; headquarters of the 1917 revolution, now the governor's office | faces 272°. Three storeys, yellow `#EAD07C`; in the centre an **eight-column Ionic portico** with a pediment, raised on a ground-floor arcade [K]. A straight avenue leads to it from two **propylaea** (1923–1924): a pair of five-column pavilions inscribed «ПЕРВЫЙ СОВЕТ ПРОЛЕТАРСКОЙ ДИКТАТУРЫ» and «ПРОЛЕТАРИИ ВСЕХ СТРАН, СОЕДИНЯЙТЕСЬ!» [K]. Before the portico a bronze **Lenin** (59.94626, 30.39580 [M]; 1927) with the right arm stretched forward. Fenced and guarded: the player stays outside |
+| `tauride-palace` Таврический дворец (P2) | 59.94791, 30.37585; `-3801092`, 243 × 166 m, axis 92° | I. Starov, 1783–1789, for Potemkin; the State Duma sat here 1906–1917 [S:W] | faces ≈ 2° (Shpalernaya Street). Deliberately bare: a two-storey centre with a **six-column white portico** (Roman Doric, triglyph frieze) and a **flat green dome on a low drum**; one-storey galleries lead to two-storey wings that enclose a wide forecourt behind an iron fence [S:W]. Wall `#ECD484` |
+| `transfiguration-cathedral` Спасо-Преображенский собор (P2) | 59.94303, 30.35248; `-5802451`, 46 × 36 m | V. Stasov, 1825–1829, Empire; 41.5 m; four-column Ionic portico 12 m high; main dome and four corner bell cupolas [S:W] | wall `#ECD98A`, columns white, domes dark grey with gilt crosses [E]. **The fence** (1832–1833) [S:W]: **102 captured Turkish bronze cannon barrels, set muzzle down in threes on 34 granite bases**, the middle barrel of each three taller and topped by a gilt crowned double-headed eagle; heavy chains swing between the groups. Barrels dark green-brown `#4A4A3A` |
+| `vitebsky-station` Витебский вокзал (P3) | 59.91955, 30.32943; `-13933407`, 162 × 96 m | S. Brzozowski and S. Minash, 1901–1904, Art Nouveau; the site of Russia's first railway station (1837) [K] | asymmetrical: a **clock tower** at one corner, a big **segmental glazed gable** over the main hall, a metal dome; iron-and-glass train sheds behind. Wall `#D9CDB4` [E] |
+| `finlyandsky-station` Финляндский вокзал (P3) | 59.95632, 30.35690; `-2123616` | building of 1960 [K] | a low modernist hall with a thin spire. On the square towards the Neva the **Lenin on an armoured car** (1926): a bronze figure, arm out, on a stylised turret of granite |
+| `yusupov-palace` Юсуповский дворец (P3) | 59.92935, 30.29910; `123243367`, 133 × 87 m | on the Moika; 1770s, J.-B. Vallin de la Mothe, rebuilt 1830s [K]; Rasputin was killed here in 1916 | a long three-storey yellow front `#EAD27A` with a six-column portico on a rusticated base and a wooden-shuttered basement; white columns |
+| `synagogue` Большая хоральная синагога (P3) | 59.92473, 30.29173; `80424628`, 55.3 × 45.5 m | 1880–1893, Moorish style; dome ≈ 47 m [K] | striped terracotta and buff walls, horseshoe arches, a ribbed dome on an eight-sided drum |
+
+---
+
+## 5. What is not verified
+
+Read this before trusting a number. Nothing here was checked against a photograph or a measured drawing: the
+machine this was written on could read text pages and the OSM extract, and nothing else.
+
+**Whole classes of data that are estimates.**
+
+| what | status |
+|---|---|
+| every hex colour | [E]. The names of colours are sourced in places (Moskovsky station "yellow-sand", Twelve Collegia "red-brown", New Holland "red unplastered brick", Marble Palace stones); the hex values never are. Sample photographs before the art pass |
+| level tables (the height of each storey, cornice, drum, lantern) | [E] almost everywhere. They are built to add up to the sourced total and to the proportions I remember. Totals marked [S] are reliable; the split is not |
+| numbers of window axes and bays | [E] unless a row says otherwise |
+| sizes of statues, lamp posts, fences, pedestals without a mark | [E] |
+| poses of statues | [K]: described from memory, good enough for a silhouette |
+| pre-reform spellings of inscriptions | sourced where marked [S:W] or [S:O] (sphinxes, Suvorov); the others are [K] and may have a letter wrong |
+| everything marked [K] | recalled, not re-read. Dates and architects marked [K] are standard reference facts and are very probably right; dimensions marked [K] deserve a second look |
+
+**Specific doubts.**
+
+| object | doubt |
+|---|---|
+| Alexander Column | which way the angel faces (written as the Winter Palace, [K]) |
+| Bronze Horseman | pedestal dimensions; which inscription (Russian or Latin) is on which side (the fact check could not settle it either, see §3.6). Heights also conflict between sources: the 10.4 m total used here is the Russian figure; English-language references give about 6 m for the statue, 7 m for the pedestal and 13 m in all |
+| Kazan Cathedral, pavilion reliefs | which of the two reliefs is on the east and which on the west pavilion: not confirmed, see §3.7 |
+| Anichkov Bridge | which way each group faces along the avenue: not confirmed, see §3.23. Corner positions and horseshoes were checked |
+| Column of Glory | the number of cannon barrels: 104, 108, 128 and 140 are all in print, see §3.21 |
+| St Isaac's | the texts of the four frieze inscriptions and which is on which portico; the programme of the roof statues; how the 112 columns divide between porticos, drum and bell turrets |
+| Winter Palace | the present roof colour; the exact count of roof statues and vases per facade |
+| General Staff | column counts of the porticos on the long wings |
+| Admiralty | length of the side facades: sources give 163 m and 140 m; OSM gives 176 m to the river pavilions |
+| Kazan Cathedral | the geometry of the colonnade rows (radius, number of rows per segment) and the column height |
+| Kunstkamera, Singer House | total heights: not found in the sources read; [E] |
+| Nikolsky Cathedral | heights conflict: cathedral 52 m in one source, 46.5 m on OSM; bell tower 54 m, 60 m and 74 m in different places. The dossier uses 52 and 54 |
+| Aurora | the paint scheme is [K]; which way the bow points and which side is to the quay follow from the OSM outline and my memory, not from a source (the museum's page returned an error) |
+| Moskovsky station | height of the clock tower [E]; number of bays [E] |
+| Lavra, Trinity Cathedral | heights of dome and towers [E]; the search found only "large dome, Tuscan portico, two bell towers" |
+| Mosque | where the main portal is. OSM parts show the dome over the south half and the minarets at the north end; from that I *deduced* a north portal. A search did not settle it |
+| New Hermitage | the arrangement of the ten atlantes in the portico |
+| Bank Bridge, Lion Bridge | which way the animals face (deduced from the chains leaving their mouths) |
+| Narva Gate | the count of columns (12) and of figures on the cornice (8), and the attic inscription, are [K]; the Wikipedia article gives only the dates inscription «Начаты 26 августа 1827 года. Открыты 17 августа 1834 года» |
+| Nicholas I monument | total height 16.3 m [K] (the article gives only the 6 m statue); which way the rider faces |
+| Duma tower | architect and dates [K]; one guide gives 1799–1802. Fact check: Ferrari, 1799–1804 and "about 47.5 m" are repeated by the press of 2026; the five-sided plan is confirmed by the OSM outline; the number of tiers is four or five depending on the source |
+| Gostiny Dvor | only the Nevsky side (230 m) and the perimeter (over 1 km) were found; the other three sides must be taken from the OSM outline |
+| Rossi Street | 220 × 22 × 22 m is the figure every guide repeats; fact-checked against two further references, which give the same three numbers |
+| Trinity Bridge, Bolsheokhtinsky Bridge | steel paint colours [E] |
+| TV tower, Lakhta Center | heights [K] |
+| bridge opening times | [K]; fact-checked against press reports of the 2023 and 2025 seasons: Palace Bridge 01:10–02:50 and 03:10–04:55 holds, and `life.md` §10.4 has the full table. The timetable can change every season |
+
+**Not covered at all.** Interiors. Night lighting schemes. The metro stations as buildings. Everything outside
+the bbox (Peterhof, Tsarskoye Selo, Kronstadt, the Chesme Church, Moskovsky Prospekt, the Lakhta tower up close).
+
+**Where to get more without photographs.** The OSM extract already in the project holds 4,776 named points of
+interest and 3,848 `building:part` objects in the bbox. For any landmark: the parts give tower and dome positions,
+`height` and `min_height`; nodes tagged `tourism=artwork` and `historic=memorial` give statue positions and often
+`inscription`, `artist_name` and `start_date`. That is how the positions marked [M] here were found.
+
+## 6. Sources
+
+All read on 2026-12-14. Russian Wikipedia text is CC BY-SA; only facts and figures were taken, nothing copied.
+
+**Bridge passports, СПб ГБУ «Мостотрест»** (dimensions, spans, opening mechanisms, railings): the index
+`https://mostotrest-spb.ru/bridges` and the pages `/bridges/dvorczovyj`, `/bridges/troiczkij`,
+`/bridges/blagoveshhenskij`, `/bridges/litejnyj`, `/bridges/bolsheohtinskij-most`, `/bridges/anichkov`,
+`/bridges/bankovskij`, `/bridges/lvinyj`, `/bridges/lomonosova`, `/bridges/egipetskij`.
+
+**Russian Wikipedia**, `https://ru.wikipedia.org/wiki/` + the title: Зимний дворец · Александровская колонна ·
+Здание Главного штаба · Исаакиевский собор · Главное адмиралтейство · Медный всадник · Казанский собор
+(Санкт-Петербург) · Спас на Крови · Петропавловский собор · Петропавловская крепость · Ростральные колонны
+(Санкт-Петербург) · Здание Биржи (Санкт-Петербург) · Кунсткамера · Дворцовый мост · Дом компании «Зингер» ·
+Михайловский замок · Михайловский дворец · Летний сад · Марсово поле (Санкт-Петербург) · Смольный собор ·
+Мариинский театр · Николо-Богоявленский морской собор · Троице-Измайловский собор · Аврора (крейсер) · Аничков
+мост · Московский вокзал (Санкт-Петербург) · Александро-Невская лавра · Новая Голландия · Санкт-Петербургская
+соборная мечеть · Новый Эрмитаж · Нарвские триумфальные ворота · Памятник Николаю I (Санкт-Петербург) · Сфинксы на
+Университетской набережной · Мраморный дворец (Санкт-Петербург) · Здание Двенадцати коллегий · Александринский
+театр · Спасо-Преображенский собор (Санкт-Петербург) · Таврический дворец.
+
+**English Wikipedia**: `https://en.wikipedia.org/wiki/Russian_cruiser_Aurora` (hull dimensions, armament).
+
+**Web search snippets** [S:Q] (a figure seen in a search result, the page itself not opened): dp.ru (Duma tower
+height, 2026 restoration tender), kudago.com (Duma tower shape and history), lonelyplanet.com and otello.ru (Gostiny
+Dvor frontage and perimeter), putevka.com (names of the Gostiny Dvor lines), encspb.ru (Lavra cathedral, Gostiny
+Dvor dates), and snippets from guide sites for Kazan Cathedral's height, the Savior's bell tower and the Moskovsky
+station tower.
+
+**OpenStreetMap** (© OpenStreetMap contributors, ODbL): the project's cached extract
+`.cache/enrich/spb/osm_buildings.json` and the Geofabrik-style `.pbf` for outlines, building parts, bridges,
+monuments and tags. All [M] and [S:O] values.
+
+**Project files**: `cities/spb/city.json` (the list of 27), `tools/enrich/cities/spb_landmarks.json` (wall
+colours, so that this document and the building enrichment agree), `docs/style/architecture.md` (the ordinary
+buildings between the landmarks).
+
+**Tried and failed**: `navalmuseum.ru` (Aurora's structure page, HTTP 503); the Wikipedia pages for Gostiny Dvor
+and the Duma building under the titles tried (404).

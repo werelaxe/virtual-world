@@ -1,0 +1,88 @@
+/**
+ * Worker tasks of the tile system (`ctx.workers.call('tiles.<export>', args)`).
+ *
+ * - `setup` (broadcast once): city constants every other task needs;
+ * - `loadChunk`: fetch and decode a chunk file and hand back every tile as its own JSON byte buffer;
+ * - `buildings`, `ground`: mesh builders for one tile. They take the tile as JSON bytes (as `loadChunk`
+ *   returned them) so the main thread never has to parse or copy a JSON tree.
+ */
+import { decodeVwz } from '../../core/vwz.js';
+import { buildBuildings } from '../../world/geom/buildings.js';
+import { buildTerrain } from '../../world/geom/terrain.js';
+
+const city = { style: {}, tileSize: 250, curbHeight: 0.15, waterLevel: -2.6 };
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * @param {{style?: Object, tileSize?: number, curbHeight?: number, waterLevel?: number}} args
+ */
+export function setup(args) {
+  if (!args) return true;
+  if (args.style) city.style = args.style;
+  if (args.tileSize > 0) city.tileSize = args.tileSize;
+  if (Number.isFinite(args.curbHeight)) city.curbHeight = args.curbHeight;
+  if (Number.isFinite(args.waterLevel)) city.waterLevel = args.waterLevel;
+  return true;
+}
+
+/**
+ * Fetch a chunk file (`.vwz`: gzip, or plain JSON when the host decompressed it) and split it into tiles.
+ * @param {{url: string}} args absolute URL
+ * @returns {Promise<{keys: string[], tiles: Uint8Array[], bytes: number, ms: number}>} `tiles[k]` is the UTF-8
+ *   JSON of the tile with key `keys[k]` (`"<i>_<j>"`); `ms` is the time the worker spent
+ */
+export async function loadChunk(args) {
+  const t0 = performance.now();
+  const res = await fetch(args.url);
+  if (!res.ok) throw new Error(`chunk ${args.url}: HTTP ${res.status}`);
+  const chunk = await decodeVwz(await res.arrayBuffer());
+  const keys = [];
+  const tiles = [];
+  let bytes = 0;
+  const src = (chunk && chunk.tiles) || {};
+  for (const key in src) {
+    const b = encoder.encode(JSON.stringify(src[key]));
+    keys.push(key);
+    tiles.push(b);
+    bytes += b.byteLength;
+  }
+  return { keys, tiles, bytes, ms: performance.now() - t0 };
+}
+
+function parseTile(args) {
+  if (args.tile) return args.tile;
+  if (!args.bytes) return {};
+  return JSON.parse(decoder.decode(args.bytes));
+}
+
+/**
+ * Building mesh of a tile (see src/world/geom/buildings.js for the vertex layout).
+ * @param {{bytes?: Uint8Array, tile?: Object, lod: 'near'|'mid'}} args
+ */
+export function buildings(args) {
+  const t0 = performance.now();
+  const tile = parseTile(args);
+  const out = buildBuildings(tile, { lod: args.lod, style: city.style });
+  out.stats.ms = performance.now() - t0;
+  return out;
+}
+
+/**
+ * Ground meshes and ground lookup data of a tile (see src/world/geom/terrain.js).
+ * @param {{bytes?: Uint8Array, tile?: Object, lod: 'near'|'mid', i: number, j: number}} args
+ */
+export function ground(args) {
+  const t0 = performance.now();
+  const tile = parseTile(args);
+  const out = buildTerrain(tile, {
+    lod: args.lod,
+    i: args.i,
+    j: args.j,
+    tileSize: city.tileSize,
+    curbHeight: city.curbHeight,
+    waterLevel: city.waterLevel,
+  });
+  out.stats.ms = performance.now() - t0;
+  return out;
+}

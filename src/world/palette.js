@@ -1,0 +1,270 @@
+/**
+ * First colour rules for buildings and the ground (DOM-free: used inside the mesh workers).
+ *
+ * Wall and roof colours come from the tags when OpenStreetMap has them (`c`, `rc`); otherwise they are
+ * picked by seed from the weighted palettes of docs/style/architecture.md (section 5) for the building's style
+ * class `ar`, or from the city's `style.facadePalette` when the class is unknown. Courtyard walls and exposed
+ * party walls get the plain courtyard palette of section 6, as in the real city.
+ *
+ * This is the simple look that ships with the tile system. A facade system can replace `buildingColors`
+ * wholesale (it is called from one place, src/world/geom/buildings.js).
+ */
+import { Rng, seedFrom } from '../core/rng.js';
+
+/** Style classes of the data format, in the order used for the `aSurf.w` vertex attribute (index 1..14). */
+export const STYLE_CLASSES = [
+  'petrine_baroque',
+  'baroque',
+  'classicism',
+  'eclectic',
+  'brick_style',
+  'art_nouveau',
+  'neoclassical_revival',
+  'constructivism',
+  'stalinist',
+  'khrushchev',
+  'soviet_modernism',
+  'contemporary',
+  'industrial',
+  'utility',
+];
+/** Era classes in the order used for the vertex attribute. */
+export const ERAS = ['historic', 'soviet', 'modern'];
+
+/** Index of a style class, 1..14; 0 when unknown. */
+export function styleIndex(ar) {
+  return STYLE_CLASSES.indexOf(ar) + 1;
+}
+
+/** Master wall palette (architecture.md 5.2). */
+const M = {
+  Y1: '#e8d9b0', Y2: '#e6d08c', Y3: '#e0bf72', Y4: '#d6a852', Y5: '#c9973f', Y7: '#cdbf98', Y8: '#d8c39a',
+  R1: '#e6c3b2', R2: '#d9a48a', R3: '#c27e62', R4: '#a9503f', R5: '#8e4338', R6: '#c9a09a',
+  G1: '#bcd0bc', G2: '#a3b79c', G3: '#9aa693', G4: '#8fbfae', G5: '#8f9370', G6: '#c3cca0',
+  B1: '#b9ccd9', B2: '#9db0bf', B3: '#8db7d6',
+  N1: '#d3d1c9', N2: '#a7abac', N3: '#b5ac9e', N4: '#9b978d', N5: '#7a7873', N6: '#66655f',
+  W1: '#efece2', W2: '#eadfc4', W3: '#d9c8a6',
+  M1: '#a88668', M2: '#8d6f5a', M4: '#9c8257', L1: '#b7adb5',
+  // materials (5.5)
+  brickRed: '#9b4b3a', brickDark: '#7e3f33', brickYellow: '#d9b979', brickCream: '#e2cfa3',
+  silicate: '#cfcdc5', silicateDirty: '#b9b6ad', sovietBrick: '#9a5442',
+  panel: '#bebdb6', panelBeige: '#cfc6b2', panelYellow: '#d8cf9e', panelBlue: '#afc3cf', panelGreen: '#b4c8b5', panelPink: '#d6bfb3',
+  newBeige: '#d8cdb8', newGrey: '#8e9196', newWhite: '#e6e5e0', newTerracotta: '#b5694c', glass: '#7c8a92',
+  cement: '#9e9a91',
+  // courtyards (6.2)
+  C1: '#d9b45f', C2: '#cfae6b', C3: '#e2cf96',
+};
+
+/** Wall colour weights per style class (5.3, and materials of 5.5 for the classes without plaster). */
+const WALLS = {
+  petrine_baroque: { R4: 0.3, R3: 0.2, Y4: 0.2, Y3: 0.15, W1: 0.1, Y2: 0.05 },
+  baroque: { B3: 0.25, G4: 0.15, Y3: 0.15, G1: 0.1, Y2: 0.1, B1: 0.1, R1: 0.1, R2: 0.05 },
+  classicism: { Y3: 0.25, Y2: 0.17, Y4: 0.1, Y1: 0.08, N1: 0.08, R1: 0.07, N2: 0.05, Y7: 0.05, G1: 0.05, B1: 0.03, W1: 0.03, R3: 0.02, R2: 0.02 },
+  eclectic: { Y3: 0.12, W3: 0.1, Y8: 0.09, Y2: 0.08, R1: 0.07, R2: 0.06, G2: 0.06, W2: 0.05, G3: 0.05, N3: 0.05, R3: 0.04, N1: 0.04, M1: 0.04, R6: 0.03, G6: 0.03, B1: 0.03, B2: 0.03, M4: 0.02, R4: 0.01 },
+  art_nouveau: { N3: 0.12, N4: 0.12, G3: 0.1, W3: 0.1, N1: 0.06, G5: 0.06, Y8: 0.06, Y7: 0.06, N5: 0.05, G2: 0.05, M1: 0.05, R6: 0.05, M2: 0.03, R1: 0.03, B2: 0.03, L1: 0.02, Y3: 0.01 },
+  neoclassical_revival: { N4: 0.25, N3: 0.15, Y3: 0.12, N5: 0.1, Y4: 0.08, Y7: 0.08, R4: 0.08, W3: 0.07, R3: 0.04, G3: 0.03 },
+  constructivism: { N3: 0.25, N1: 0.15, N4: 0.15, Y7: 0.12, Y8: 0.1, Y3: 0.08, R6: 0.05, R2: 0.05, N6: 0.05 },
+  stalinist: { W3: 0.18, Y8: 0.15, N3: 0.12, Y3: 0.1, Y7: 0.1, N1: 0.08, R1: 0.08, R2: 0.05, W2: 0.05, R6: 0.04, G3: 0.03, brickCream: 0.02 },
+  brick_style: { brickRed: 0.5, brickDark: 0.25, brickYellow: 0.15, brickCream: 0.1 },
+  khrushchev: { silicate: 0.35, silicateDirty: 0.2, panel: 0.15, panelBeige: 0.1, panelYellow: 0.08, sovietBrick: 0.12 },
+  soviet_modernism: { panel: 0.3, panelBeige: 0.2, silicate: 0.2, N4: 0.1, panelBlue: 0.08, panelGreen: 0.07, panelPink: 0.05 },
+  contemporary: { newBeige: 0.25, newGrey: 0.2, newWhite: 0.15, glass: 0.15, newTerracotta: 0.1, Y2: 0.05, W3: 0.05, N3: 0.05 },
+  industrial: { brickRed: 0.35, brickDark: 0.2, panel: 0.2, silicate: 0.15, N4: 0.1 },
+  utility: { silicateDirty: 0.3, cement: 0.3, silicate: 0.2, brickRed: 0.2 },
+};
+const COURT = { C1: 0.45, C2: 0.2, cement: 0.1, C3: 0.08, N3: 0.08, G2: 0.04, R1: 0.03, R2: 0.02 };
+/** Exposed party walls (6.4); `street` means "repainted in the street colour". */
+const FIREWALL = { C1: 0.25, C2: 0.15, cement: 0.25, brickDark: 0.25, street: 0.1 };
+/** Classes whose courtyard side is plain plaster while the street front is dressed. */
+const HAS_COURT_SIDE = new Set(['petrine_baroque', 'baroque', 'classicism', 'eclectic', 'art_nouveau', 'neoclassical_revival', 'stalinist', 'constructivism']);
+/** Buildings that are dressed on every side. */
+const FREE_STANDING = new Set(['church', 'cathedral', 'chapel', 'temple', 'mosque', 'synagogue', 'palace', 'museum', 'theatre', 'monastery', 'triumphal_arch', 'castle', 'government', 'train_station', 'university']);
+
+/** Roof colours (5.4). */
+const ROOF_PITCHED = { '#a7adb0': 0.27, '#8b9195': 0.28, '#8a4636': 0.18, '#6e4b3b': 0.1, '#5a5e61': 0.1, '#4f6b57': 0.07 };
+const ROOF_TURRET = { '#8b9195': 0.4, '#5b6166': 0.3, '#6fa28f': 0.2, '#a7adb0': 0.1 };
+const ROOF_FLAT_SOVIET = { '#3c3d3e': 0.7, '#4a4b4c': 0.3 };
+const ROOF_FLAT_NEW = { '#8d8c86': 0.6, '#3c3d3e': 0.25, '#77777a': 0.15 };
+
+const hexCache = new Map();
+
+/**
+ * `#rrggbb` to sRGB bytes.
+ * @param {string} hex
+ * @returns {number[]|null} `[r, g, b]`, 0..255
+ */
+export function hexToRgb(hex) {
+  let c = hexCache.get(hex);
+  if (c !== undefined) return c;
+  c = null;
+  if (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex)) {
+    const v = parseInt(hex.slice(1), 16);
+    c = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  hexCache.set(hex, c);
+  return c;
+}
+
+const LIN = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  const s = i / 255;
+  const l = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  LIN[i] = Math.round(l * 255);
+}
+
+/** sRGB byte to linear byte: three.js treats vertex colours as linear. */
+export function srgbToLinearByte(v) {
+  return LIN[v < 0 ? 0 : v > 255 ? 255 : v | 0];
+}
+
+function pickWeighted(table, r) {
+  let total = 0;
+  for (const k in table) total += table[k];
+  let x = r.next() * total;
+  for (const k in table) {
+    x -= table[k];
+    if (x < 0) return k;
+  }
+  for (const k in table) return k;
+  return null;
+}
+
+const resolve = (key) => hexToRgb(M[key] || key);
+
+function jitter(rgb, r, amount) {
+  const k = 1 + (r.next() - 0.5) * 2 * amount;
+  const g = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  const sat = 1 + (r.next() - 0.5) * 0.16;
+  const f = (v) => Math.max(0, Math.min(255, Math.round((g + (v - g) * sat) * k)));
+  return [f(rgb[0]), f(rgb[1]), f(rgb[2])];
+}
+
+/**
+ * @typedef {Object} BuildingColors
+ * @property {number[]} wall street front, sRGB bytes
+ * @property {number[]} court walls facing a courtyard
+ * @property {number[]} party exposed party walls
+ * @property {number[]} roof
+ */
+
+/**
+ * Colours of one building volume.
+ * @param {Object} b Building or Part of the data format
+ * @param {Object} style `manifest.style` of the city
+ * @returns {BuildingColors}
+ */
+export function buildingColors(b, style) {
+  // Parts share the choices of their building.
+  const r = new Rng(seedFrom('colors', b.b !== undefined ? b.b : b.id));
+  const ar = b.ar;
+  const era = b.era || 'historic';
+  let wall;
+  const table = WALLS[ar];
+  if (table) wall = resolve(pickWeighted(table, r));
+  else {
+    const pal = style && Array.isArray(style.facadePalette) && style.facadePalette.length ? style.facadePalette : null;
+    if (pal && era === 'historic') wall = hexToRgb(r.pick(pal));
+    else wall = resolve(pickWeighted(era === 'modern' ? WALLS.contemporary : era === 'soviet' ? WALLS.khrushchev : WALLS.eclectic, r));
+  }
+  if (!wall) wall = [200, 190, 170];
+  wall = jitter(wall, r, 0.05);
+  const courtKey = pickWeighted(COURT, r);
+  const fireKey = pickWeighted(FIREWALL, r);
+  const tagged = hexToRgb(b.c);
+  let court = wall;
+  let party = wall;
+  if (tagged) {
+    wall = tagged;
+    court = tagged;
+    party = tagged;
+  } else if ((HAS_COURT_SIDE.has(ar) || (!ar && era === 'historic')) && !FREE_STANDING.has(b.k)) {
+    court = jitter(resolve(courtKey), r, 0.05);
+    party = fireKey === 'street' ? wall : jitter(resolve(fireKey), r, 0.06);
+  }
+
+  let roof = hexToRgb(b.rc);
+  if (!roof) {
+    const rs = b.rs;
+    let t;
+    if (rs === 'flat' || !(b.rh > 0)) t = era === 'modern' ? ROOF_FLAT_NEW : era === 'soviet' ? ROOF_FLAT_SOVIET : ROOF_PITCHED;
+    else if (rs === 'dome' || rs === 'onion' || rs === 'cone' || rs === 'pyramidal') t = ROOF_TURRET;
+    else t = ROOF_PITCHED;
+    // The roof is chosen per volume, so wings of one building may differ as re-roofed halves do.
+    const rr = new Rng(seedFrom('roof', b.id));
+    roof = jitter(hexToRgb(pickWeighted(t, rr)), rr, 0.04);
+  }
+  return { wall, court, party, roof };
+}
+
+/** Roadway colours by surface (sRGB hex). */
+export const ROAD_COLORS = {
+  asphalt: '#55575a',
+  sett: '#77736c',
+  paving_stones: '#8d8a84',
+  concrete: '#8f8f8b',
+  gravel: '#9a917f',
+  ground: '#7f725f',
+  wood: '#7c654c',
+  metal: '#5f6266',
+};
+
+/** Colour of the raised land where no area lies on it: pavement. */
+export const LAND_COLOR = '#8f8c86';
+/** Kerb stones and embankment walls: grey and pink granite. */
+export const KERB_COLOR = '#9a958e';
+export const EMBANKMENT_COLOR = '#8e8580';
+export const WATER_COLOR = '#3c5260';
+export const DECK_COLOR = '#5d5e60';
+export const DECK_SIDE_COLOR = '#8a857f';
+
+/** Area overlay colours by kind; a surface `s` refines some of them (see `areaColor`). */
+export const AREA_COLORS = {
+  steps: '#a09c94',
+  footway: '#8a8782',
+  platform: '#8c8a86',
+  pier: '#8a8378',
+  flowerbed: '#66713f',
+  playground: '#b59a6a',
+  pitch: '#57793f',
+  sand: '#cdb98a',
+  scrub: '#4f6539',
+  grass: '#5c773c',
+  parking: '#5c5d5f',
+  pedestrian: '#8b867d',
+  forest: '#455d35',
+  garden: '#58733b',
+  cemetery: '#576b42',
+  railway: '#6e665c',
+  construction: '#8a7a64',
+  industrial: '#807c76',
+  park: '#5f7a40',
+};
+
+const AREA_SURFACES = {
+  asphalt: '#6a6b6d',
+  sett: '#7d786f',
+  paving_stones: '#96928b',
+  concrete: '#93928e',
+  gravel: '#a89c84',
+  ground: '#84765f',
+  wood: '#806a50',
+  metal: '#666a6e',
+  grass: '#57793f',
+  sand: '#cdb98a',
+  artificial_turf: '#4f8f52',
+  tartan: '#a5503f',
+  clay: '#b0694a',
+  rubber: '#7d5a4c',
+  ice: '#dfe7ea',
+};
+const SURFACED_KINDS = new Set(['footway', 'pedestrian', 'steps', 'parking', 'pitch']);
+
+/**
+ * Colour of an area overlay.
+ * @param {string} kind @param {string} [surface]
+ * @returns {number[]} sRGB bytes
+ */
+export function areaColor(kind, surface) {
+  if (surface && SURFACED_KINDS.has(kind) && AREA_SURFACES[surface]) return hexToRgb(AREA_SURFACES[surface]);
+  return hexToRgb(AREA_COLORS[kind] || '#8a8782');
+}

@@ -1,0 +1,438 @@
+"""Stage `ground`: roadway, water, land and area overlays per tile, plus the bridge deck pieces.
+
+Per tile the stage guarantees (docs/data-format.md):
+  * `water`, `roads` and `land` are mutually disjoint and together cover the tile rectangle;
+  * `areas` are mutually disjoint, lie on land only (water and roadway removed);
+  * every polygon is valid, on the 1 cm grid, outer ring counter-clockwise, at least MIN_AREA.
+
+Cache layers written: `layer_ground` (tile layer), `roadway` [{"s": surface, "g"}] and `water_final`
+[{"k", "n"?, "g"}] (water after culverts were cut out), both city-wide and unsplit, for later stages.
+"""
+from __future__ import annotations
+
+import os
+import time
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
+
+from .config import TILE_SIZE, City
+from .geom import GRID, MIN_AREA, clean, encode_polygon, line_substring, polygonal, polygons, split_by_tiles
+from .roads import SURFACES, Seg, load_network, resolve_surface
+from .store import Cache
+from .tiles import TileLayer
+
+#: surfaces of the roadway in the order a tile claims them: special surfaces first, asphalt takes what is left
+ROAD_SURFACE_ORDER = ("sett", "paving_stones", "concrete", "gravel", "ground", "wood", "metal", "asphalt")
+#: area kinds, top first: a kind is cut out of every kind after it
+AREA_ORDER = ("steps", "footway", "platform", "pier", "flowerbed", "playground", "pitch", "sand", "scrub", "grass",
+              "parking", "pedestrian", "forest", "garden", "cemetery", "railway", "construction", "industrial", "park")
+MEDIAN_CLOSE = 2.0      # roadway gaps narrower than twice this are closed (fake medians, junction corners)
+ROAD_SIMPLIFY = 0.06
+AREA_SIMPLIFY = 0.10
+AREA_MIN = 1.0          # m², area overlay pieces below this are dropped
+
+
+def area_kind(tags: dict) -> tuple[str, str | None] | None:
+    """(kind, surface) of a ground overlay for an OSM area, or None."""
+    if "building" in tags and tags["building"] != "no":
+        return None
+    if tags.get("location") in ("underground", "roof", "rooftop", "indoor") or tags.get("indoor") not in (None, "no"):
+        return None
+    if tags.get("tunnel") not in (None, "no") or (tags.get("layer") or "0").lstrip("+").startswith("-"):
+        return None
+    hw = tags.get("highway") or tags.get("area:highway")
+    if hw in ("pedestrian", "footway", "path", "cycleway"):
+        return "pedestrian", resolve_surface(tags, "pedestrian")
+    if hw == "steps":
+        return "steps", resolve_surface(tags, "steps")
+    lu = tags.get("landuse")
+    if lu in ("grass", "meadow", "village_green", "greenfield", "farmland", "orchard"):
+        return "grass", None
+    if lu == "forest":
+        return "forest", None
+    if lu == "flowerbed":
+        return "flowerbed", None
+    if lu == "cemetery":
+        return "cemetery", None
+    if lu in ("construction", "brownfield", "landfill"):
+        return "construction", None
+    if lu in ("industrial", "garages", "depot", "port", "quarry"):
+        return "industrial", None
+    if lu == "railway":
+        return "railway", None
+    if lu == "allotments":
+        return "garden", None
+    if lu == "recreation_ground":
+        return "park", None
+    nat = tags.get("natural")
+    if nat == "wood":
+        return "forest", None
+    if nat in ("scrub", "shrubbery"):
+        return "scrub", None
+    if nat in ("grassland", "heath", "wetland", "grass", "fell"):
+        return "grass", None
+    if nat in ("sand", "beach", "shingle", "bare_rock"):
+        return "sand", None
+    le = tags.get("leisure")
+    if le == "park":
+        return "park", None
+    if le == "garden":
+        return "garden", None
+    if le in ("pitch", "track"):
+        s = (tags.get("surface") or "").split(";")[0]
+        return "pitch", (s if s in ("grass", "sand", "artificial_turf", "tartan", "asphalt", "clay", "concrete",
+                                     "ground", "gravel", "paving_stones", "rubber", "wood", "ice") else None)
+    if le in ("playground", "fitness_station"):
+        return "playground", None
+    if le in ("common", "golf_course", "dog_park"):
+        return "grass", None
+    if le == "recreation_ground":
+        return "park", None
+    am = tags.get("amenity")
+    if am == "parking":
+        if tags.get("parking") in ("underground", "multi-storey", "rooftop", "garage_boxes", "carports", "sheds"):
+            return None
+        return "parking", resolve_surface(tags, "parking")
+    if am == "grave_yard":
+        return "cemetery", None
+    if tags.get("man_made") == "planter":
+        return "flowerbed", None
+    if tags.get("railway") == "platform" or tags.get("public_transport") == "platform":
+        return "platform", None
+    return None
+
+
+def _portions(seg: Seg, cuts: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """The stretches of a way that are NOT inside the given (bridge) intervals."""
+    if not cuts:
+        return [seg.pts]
+    cuts = sorted(cuts)
+    out = []
+    s = 0.0
+    for a, b in cuts:
+        if a - s > 0.05:
+            sub = line_substring(seg.pts, s, a)
+            if len(sub) >= 2:
+                out.append(sub)
+        s = max(s, b)
+    if seg.length - s > 0.05:
+        sub = line_substring(seg.pts, s, seg.length)
+        if len(sub) >= 2:
+            out.append(sub)
+    return out
+
+
+def bridge_intervals(bridges: list[dict]) -> dict[int, list[tuple[float, float, int]]]:
+    """way id -> [(s0, s1, bridge id)] from the bridges cache layer."""
+    out: dict[int, list[tuple[float, float, int]]] = defaultdict(list)
+    for b in bridges:
+        for wid, s0, s1 in b["members"]:
+            out[wid].append((s0, s1, b["id"]))
+    return out
+
+
+def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, log=print):
+    """City-wide roadway polygons per surface (may overlap: tiles resolve that) and the culvert patches."""
+    lines, widths, surf, minor = [], [], [], []
+    wet_patches = []
+    for seg in net:
+        if seg.tunnel or seg.tags.get("highway") in ("construction", "proposed"):
+            continue
+        hw = seg.hw
+        for pts in _portions(seg, [(a, b) for a, b, _ in cuts.get(seg.id, ())]):
+            ln = LineString(pts)
+            if seg.fam == "road":
+                lines.append(ln)
+                widths.append(hw)
+                surf.append(seg.r["s"])
+                minor.append(seg.r["k"] in ("living_street", "service", "track") and not seg.passage)
+            lines_w = ln
+            # a way that runs over water without a bridge tag: an unmapped culvert, the way wins
+            if not water_union.is_empty and lines_w.intersects(water_union):
+                wet = shapely.intersection(lines_w, water_union)
+                if wet.length > 1.0:
+                    wet_patches.append(shapely.buffer(wet, hw + (0.5 if seg.fam == "road" else 0.3), cap_style="round", quad_segs=3))
+    polys = shapely.buffer(np.array(lines, dtype=object), np.array(widths), quad_segs=4, cap_style="round", join_style="round")
+    # A pedestrian square stays one surface: access lanes mapped across it (living streets, service ways) do not
+    # cut kerbed asphalt strips through it. The ways themselves stay in `ways` for navigation.
+    squares = [a["g"] for a in areas
+               if (a["tags"].get("highway") == "pedestrian" or a["tags"].get("area:highway") == "pedestrian")
+               and "building" not in a["tags"] and a["g"].area >= 150.0]
+    n_square = 0
+    if squares:
+        sq = unary_union(squares)
+        shapely.prepare(sq)
+        for idx in np.nonzero(np.array(minor, dtype=bool))[0]:
+            if sq.intersects(polys[idx]):
+                polys[idx] = shapely.difference(polys[idx], sq)
+                n_square += 1
+    by_s: dict[str, list] = defaultdict(list)
+    for p, s in zip(polys, surf):
+        if not p.is_empty:
+            by_s[s].append(p)
+    # mapped carriageway areas
+    drivable = {"service", "residential", "unclassified", "tertiary", "secondary", "primary", "trunk", "living_street"}
+    n_area = 0
+    for a in areas:
+        t = a["tags"]
+        if "building" in t:
+            continue
+        hw_k = t.get("area:highway") or (t.get("highway") if t.get("area") == "yes" or a["id"] < 0 else None)
+        if hw_k in drivable and (t.get("layer") or "0")[:1] != "-" and t.get("tunnel") in (None, "no"):
+            by_s[resolve_surface(t, hw_k)].append(a["g"])
+            n_area += 1
+    # Asphalt is the base: the union of every surface, with gaps narrower than 2 x MEDIAN_CLOSE closed (carriageways
+    # mapped as two one-way lines leave fake medians; junction corners get a kerb radius). The other surfaces are
+    # kept as they are; a tile cuts them out of the asphalt (see ROAD_SURFACE_ORDER and bake_tile).
+    total = shapely.union_all(np.array([p for v in by_s.values() for p in v], dtype=object))
+    closed = shapely.buffer(shapely.buffer(total, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+    out = {}
+    for s in ROAD_SURFACE_ORDER:
+        if s == "asphalt":
+            g = closed
+        elif s in by_s:
+            g = shapely.union_all(np.array(by_s[s], dtype=object))
+        else:
+            continue
+        g = shapely.simplify(g, ROAD_SIMPLIFY, preserve_topology=False)   # Douglas-Peucker; the topology-preserving
+        if not g.is_valid:                                                # variant needs minutes on a city-sized polygon
+            g = shapely.make_valid(g)
+        g = clean(g, MIN_AREA)
+        if not g.is_empty:
+            out[s] = g
+    culverts = unary_union(wet_patches) if wet_patches else Polygon()
+    log(f"  roadway: {len(lines)} way stretches ({n_square} access lanes cut out of pedestrian squares) "
+        f"+ {n_area} mapped carriageway areas, "
+        f"{out['asphalt'].area / 1e6 if 'asphalt' in out else 0:.2f} km2, {len(wet_patches)} culvert patches")
+    return out, culverts
+
+
+def collect_areas(net: list[Seg], cuts: dict, areas: list[dict], piers: list[dict], window) -> list[tuple[str, str | None, object]]:
+    """All overlay source geometries: (kind, surface, polygon)."""
+    feats: list[tuple[str, str | None, object]] = []
+    for a in areas:
+        ks = area_kind(a["tags"])
+        if ks is None:
+            continue
+        g = a["g"]
+        if g.area < AREA_MIN:
+            continue
+        feats.append((ks[0], ks[1], shapely.simplify(g, AREA_SIMPLIFY)))
+    for p in piers:
+        feats.append(("pier", None, p["g"]))
+    lines, widths, meta = [], [], []
+    for seg in net:
+        if seg.tunnel or seg.tags.get("highway") in ("construction", "proposed"):
+            continue
+        if seg.fam == "foot":
+            if seg.tags.get("footway") == "crossing":
+                continue
+            k = seg.r["k"]
+            kind = "steps" if k == "steps" else ("pedestrian" if k == "pedestrian" else "footway")
+            s = seg.r["s"]
+            hw = seg.hw
+        elif seg.fam == "rail":
+            if seg.tags.get("embedded_rails") == "yes":
+                continue
+            kind, s, hw = "railway", None, 1.9
+        else:
+            continue
+        for pts in _portions(seg, [(a, b) for a, b, _ in cuts.get(seg.id, ())]):
+            lines.append(LineString(pts))
+            widths.append(hw)
+            meta.append((kind, s))
+    if lines:
+        polys = shapely.buffer(np.array(lines, dtype=object), np.array(widths), quad_segs=2, cap_style="round", join_style="round")
+        for p, (kind, s) in zip(polys, meta):
+            if not p.is_empty:
+                feats.append((kind, s, p))
+    return feats
+
+
+# ----------------------------------------------------------------------------- per tile
+
+def bake_tile(task: dict) -> tuple[tuple[int, int], dict]:
+    """Bake the ground of one tile. `task` holds WKB inputs already clipped to the tile."""
+    i, j = task["ij"]
+    ox, oy = i * TILE_SIZE, j * TILE_SIZE
+    tbox = box(ox, oy, ox + TILE_SIZE, oy + TILE_SIZE)
+    out: dict[str, list] = {}
+
+    def snap(g):
+        return polygonal(shapely.set_precision(g, GRID))
+
+    def keep(g, min_area=MIN_AREA):
+        """Drop slivers BEFORE a class claims its ground, so that whatever is dropped falls to the land."""
+        ps = [p for p in polygons(g) if p.area >= min_area]
+        if not ps:
+            return Polygon()
+        return ps[0] if len(ps) == 1 else shapely.MultiPolygon(ps)
+
+    def enc(g, min_area=MIN_AREA):
+        res = []
+        for p in polygons(g):
+            if p.area < min_area:
+                continue
+            e = encode_polygon(p, ox, oy)
+            if e is not None:
+                res.append(e)
+        return res
+
+    # water: features stay separate (kind / name), made disjoint on the grid
+    wu = None
+    water_out = []
+    for k, n, wkb in task["water"]:
+        g = snap(shapely.from_wkb(wkb))
+        if wu is not None and not g.is_empty:
+            g = polygonal(shapely.difference(g, wu, grid_size=GRID))
+        g = keep(g)
+        if g.is_empty:
+            continue
+        wu = g if wu is None else polygonal(shapely.union(wu, g, grid_size=GRID))
+        for e in enc(g):
+            w = {"k": k, "p": e}
+            if n:
+                w["n"] = n
+            water_out.append(w)
+    # roads per surface
+    ru = None
+    roads_out = []
+    for s, wkb in task["roads"]:
+        g = snap(shapely.from_wkb(wkb))
+        if wu is not None and not g.is_empty:
+            g = polygonal(shapely.difference(g, wu, grid_size=GRID))
+        if ru is not None and not g.is_empty:
+            g = polygonal(shapely.difference(g, ru, grid_size=GRID))
+        g = keep(g)
+        if g.is_empty:
+            continue
+        ru = g if ru is None else polygonal(shapely.union(ru, g, grid_size=GRID))
+        for e in enc(g):
+            roads_out.append({"s": s, "p": e})
+    # land = tile - water - roadway
+    hard = None
+    for g in (wu, ru):
+        if g is not None:
+            hard = g if hard is None else polygonal(shapely.union(hard, g, grid_size=GRID))
+    land = tbox if hard is None else polygonal(shapely.difference(tbox, hard, grid_size=GRID))
+    land_out = enc(land, 0.0)       # even slivers belong to the partition
+    # areas, top kind first
+    groups: dict[tuple[str, str | None], list] = defaultdict(list)
+    for kind, s, wkb in task["areas"]:
+        groups[(kind, s)].append(shapely.from_wkb(wkb))
+    covered = hard
+    areas_out = []
+    order = {k: n for n, k in enumerate(AREA_ORDER)}
+    for (kind, s) in sorted(groups, key=lambda ks: (order.get(ks[0], 99), ks[1] or "")):
+        g = snap(unary_union(groups[(kind, s)]))
+        if covered is not None and not g.is_empty:
+            g = polygonal(shapely.difference(g, covered, grid_size=GRID))
+        if g.is_empty:
+            continue
+        kept = [p for p in polygons(g) if p.area >= AREA_MIN and not shapely.buffer(p, -0.12).is_empty]
+        if not kept:
+            continue
+        g = polygonal(unary_union(kept)) if len(kept) > 1 else kept[0]
+        covered = g if covered is None else polygonal(shapely.union(covered, g, grid_size=GRID))
+        for e in enc(g, AREA_MIN):
+            a = {"k": kind, "p": e}
+            if s:
+                a["s"] = s
+            areas_out.append(a)
+    # bridge deck pieces
+    bridges_out = []
+    for params, wkb in task["bridges"]:
+        g = snap(shapely.from_wkb(wkb))
+        for e in enc(g):
+            b = dict(params)
+            b["p"] = e
+            bridges_out.append(b)
+    if land_out:
+        out["land"] = land_out
+    if roads_out:
+        out["roads"] = roads_out
+    if water_out:
+        out["water"] = water_out
+    if areas_out:
+        out["areas"] = areas_out
+    if bridges_out:
+        out["bridges"] = bridges_out
+    return (i, j), out
+
+
+def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None:
+    t0 = time.time()
+    ways = cache.load("ways")
+    areas = cache.load("areas")
+    water = cache.load("water")
+    piers = cache.load("piers")
+    bridges = cache.load("bridges")
+    rng = city.tile_range
+    window = box(*city.window.as_tuple())
+    net = load_network(ways)
+    cuts = bridge_intervals(bridges)
+    water_union = unary_union([w["g"] for w in water]) if water else Polygon()
+    shapely.prepare(water_union)
+
+    roadway, water_cut = build_roadway(net, cuts, areas, water_union, log)
+    if not water_cut.is_empty:
+        water_final = []
+        for w in water:
+            g = clean(shapely.difference(w["g"], water_cut), 3.0)
+            if not g.is_empty:
+                water_final.append({**w, "g": g})
+    else:
+        water_final = water
+    cache.save("roadway", [{"s": s, "g": g} for s, g in roadway.items()])
+    cache.save("water_final", water_final)
+    log(f"  roadway + water ready ({time.time() - t0:.1f}s)")
+
+    feats = collect_areas(net, cuts, areas, piers, window)
+    log(f"  {len(feats)} area overlay sources ({time.time() - t0:.1f}s)")
+
+    # ---- split everything by tile
+    tasks: dict[tuple[int, int], dict] = {ij: {"ij": ij, "water": [], "roads": [], "areas": [], "bridges": []}
+                                          for ij in city.tiles()}
+    for w in water_final:
+        for ij, g in split_by_tiles(w["g"], TILE_SIZE, rng).items():
+            tasks[ij]["water"].append((w["k"], w.get("n"), shapely.to_wkb(g)))
+    for s in ROAD_SURFACE_ORDER:
+        if s in roadway:
+            for ij, g in split_by_tiles(roadway[s], TILE_SIZE, rng).items():
+                tasks[ij]["roads"].append((s, shapely.to_wkb(g)))
+    log(f"  split water and roadway ({time.time() - t0:.1f}s)")
+    for kind, s, geom in feats:
+        for ij, g in split_by_tiles(geom, TILE_SIZE, rng).items():
+            tasks[ij]["areas"].append((kind, s, shapely.to_wkb(g)))
+    for b in bridges:
+        params = {"id": b["id"], "k": b["k"], "ax": b["ax"], "L": b["L"], "rise": b["rise"], "ramp": b["ramp"],
+                  "th": b["th"], "wt": b["wt"]}
+        if b.get("n"):
+            params = {"id": b["id"], "n": b["n"], **{k: v for k, v in params.items() if k != "id"}}
+        for ij, g in split_by_tiles(b["g"], TILE_SIZE, rng).items():
+            tasks[ij]["bridges"].append((params, shapely.to_wkb(g)))
+    log(f"  split areas and bridges ({time.time() - t0:.1f}s)")
+
+    layer = TileLayer("ground")
+    task_list = [tasks[ij] for ij in sorted(tasks)]
+    n_workers = workers or min(8, os.cpu_count() or 1)
+    if n_workers > 1 and len(task_list) > 8:
+        with ProcessPoolExecutor(max_workers=n_workers) as ex:
+            results = ex.map(bake_tile, task_list, chunksize=8)
+            for (i, j), out in results:
+                for f, v in out.items():
+                    layer.extend(i, j, f, v)
+    else:
+        for task in task_list:
+            (i, j), out = bake_tile(task)
+            for f, v in out.items():
+                layer.extend(i, j, f, v)
+    layer.save(cache)
+    log(f"  ground: {len(layer.tiles)} tiles; land {layer.count('land')}, roads {layer.count('roads')}, "
+        f"water {layer.count('water')}, areas {layer.count('areas')}, bridge pieces {layer.count('bridges')} "
+        f"polygons ({time.time() - t0:.1f}s)")

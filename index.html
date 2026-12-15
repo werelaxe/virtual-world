@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="description" content="Виртуальная прогулка по реальному городу в масштабе 1:1" />
+    <title>Виртуальный город</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #1b2230;
+        color: #f2efe6;
+        font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        outline: none;
+        touch-action: none;
+      }
+      /* HUD and menus of the systems live here; children switch pointer-events back on for themselves. */
+      #ui {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+      }
+      #overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        text-align: center;
+        padding: 24px;
+        background: radial-gradient(ellipse at center, rgba(22, 28, 40, 0.55) 0%, rgba(12, 16, 24, 0.86) 100%);
+        user-select: none;
+      }
+      #overlay[hidden] {
+        display: none;
+      }
+      #overlay.can-enter {
+        cursor: pointer;
+      }
+      #overlay .title {
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: clamp(30px, 6vw, 64px);
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
+      }
+      #overlay .status {
+        font-size: clamp(16px, 2.2vw, 22px);
+        opacity: 0.92;
+      }
+      #overlay.can-enter .status {
+        padding: 10px 26px;
+        border: 1px solid rgba(242, 239, 230, 0.55);
+        border-radius: 3px;
+        background: rgba(242, 239, 230, 0.08);
+      }
+      #overlay.error .status {
+        color: #ffb4a8;
+        max-width: 720px;
+      }
+      #overlay .hints {
+        font-size: 13px;
+        opacity: 0.7;
+        max-width: 760px;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="ui"></div>
+    <div id="overlay">
+      <div class="title" data-role="title">Виртуальный город</div>
+      <div class="status" data-role="status">Загрузка…</div>
+      <div class="hints" data-role="hints"></div>
+    </div>
+    <noscript>Для работы нужен JavaScript.</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

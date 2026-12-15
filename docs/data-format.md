@@ -29,8 +29,11 @@ bytes as JSON directly, because some static hosts transparently decompress.
 - **Ring**: flat array `[x0, y0, x1, y1, ...]`, not closed (first vertex is not repeated), at least 3 vertices,
   no consecutive duplicates. **Polygon**: array of rings, first is the outer ring (counter-clockwise in e/n),
   the rest are holes (clockwise). A multipolygon is written as several polygons / several objects.
-- **Polyline**: flat array `[x0, y0, x1, y1, ...]`.
-- Polygons are valid and simple (pipeline runs `make_valid`, drops slivers under 0.5 m²).
+- **Polyline**: flat array `[x0, y0, x1, y1, ...]`, at least 2 points, no consecutive duplicates.
+- Polygons are valid and simple (pipeline runs `make_valid`, drops slivers under 0.5 m²; `land` keeps its slivers
+  so that the ground partition stays complete). Exactly collinear vertices are removed. Validity holds for the
+  stored integer coordinates: a hole may touch the outer ring (or another hole) in a single vertex, so test or
+  triangulate in integer centimetres, or tolerate such touching after scaling to metres.
 
 ## manifest.json
 
@@ -60,6 +63,19 @@ bytes as JSON directly, because some static hosts transparently decompress.
 }
 ```
 
+`overview` is present only when `overview.png` exists next to the manifest (the `overview` stage runs before
+`manifest`; an existing `overview` block keeps its bounds, which are the tile rectangle of `tileRange`). `stats`
+holds the number of objects per tile field (`buildings`, `parts`, `land`, ... as in the chunk files), `chunkBytes`
+(total size of the chunk files), `farBytes`, `navBytes`, `overviewBytes` (sizes of those files when they exist),
+`totalBytes` (their sum with `chunkBytes`) and `tiles` (number of tiles in `tileRange`). Every tile of `tileRange`
+exists in some chunk: each has at least ground.
+
+`public/data/cities.json` lists the cities this host offers; the runtime opens the first one when no city is
+named. The `manifest` stage rewrites it after every bake into `public/data/<id>`: one entry
+`{ "id", "name": { "ru", "en" } }` per sub-directory of `public/data` that holds a `manifest.json` with that id.
+Directories whose name starts with `_` or `.` (test data) are left out; cities already listed keep their position,
+new ones are appended. A test bake (`--bbox`, `--out`) does not touch it.
+
 ## Chunk file
 
 ```jsonc
@@ -76,7 +92,7 @@ Tile = {
   "land":      [Polygon],       // raised land, y = curbHeight. Equals tile − water − roadway.
   "roads":     [{ "s": "asphalt", "p": Polygon }],            // roadway surface, y = 0, clipped to the tile
   "water":     [{ "k": "river", "n": "Нева", "p": Polygon }], // water surface, y = waterLevel, clipped
-  "areas":     [{ "k": "grass", "p": Polygon }],              // overlays lying on land, clipped, water and roadway removed
+  "areas":     [{ "k": "grass", "s": "gravel", "p": Polygon }], // overlays lying on land, clipped, water and roadway removed; "s" optional
   "ways":      [Way],           // street centre lines, clipped to the tile
   "rails":     [Rail],
   "bridges":   [BridgePiece],
@@ -87,23 +103,55 @@ Tile = {
 ```
 
 `land`, `roads`, `water` together tile the whole tile rectangle exactly (no gaps, no overlaps), except under
-bridges where a bridge deck additionally covers water.
+bridges where a bridge deck additionally covers water. "Exactly" means up to the coordinate rounding: where an
+edge of one polygon ends on a slanted edge of another, the end point is rounded to the centimetre grid, which
+can leave a gap or overlap thinner than 1 cm (`tools/validate.py` accepts 0.5 % of the tile area; the bake of
+Saint Petersburg is within 0.004 %). The same holds between `areas`.
 
 Edges of clipped polygons that lie on the tile border are artificial cuts: runtime must not build kerbs,
 embankment walls or railings along them (both endpoints on the same border line `x = 0`, `x = T·100`, `y = 0` or
 `y = T·100`).
 
+### Ground: roads, water, areas
+
+- **`roads`** surfaces `s` are the Way surfaces (`asphalt | sett | paving_stones | concrete | gravel | ground | wood |
+  metal`); a tile has several objects per surface (one per polygon). The roadway is the union of the buffered
+  drivable ways (width `w`, round joins) and of mapped carriageway areas (`area:highway=*`, `highway=* area=yes`),
+  with gaps narrower than 4 m closed (dual carriageways mapped as two lines leave no fake median). Not part of the
+  roadway: stretches on bridges (the deck carries them), underground tunnels, ways under construction, and access
+  lanes (`living_street`, `service`, `track`) where they cross a mapped pedestrian square, which stays one surface.
+  The roadway is NOT cut by buildings: it runs through building passages, under canopies (`k: "roof"`) and may
+  brush a wall by a metre or so, so walls must reach down to `y = 0`, not only to `curbHeight`.
+- **`water`** kinds `k`: `river | canal | pond | lake | sea | water` (`water` = unclassified). `n` is optional. Objects
+  are mutually disjoint. Piers and jetties are cut out of the water (they are land with an area of kind `pier`).
+  Water continues under bridges.
+- **`areas`** kinds `k`, in priority order (a kind is cut out of every kind after it, so areas of one tile are
+  mutually disjoint): `steps`, `footway`, `platform`, `pier`, `flowerbed`, `playground`, `pitch`, `sand`, `scrub`,
+  `grass`, `parking`, `pedestrian`, `forest`, `garden`, `cemetery`, `railway`, `construction`, `industrial`, `park`.
+  `footway` and `steps` are the buffered foot ways (see Way), `pedestrian` is pedestrian streets and squares,
+  `railway` is the ballast strip of rail tracks and of tram tracks outside the carriageway plus `landuse=railway`.
+  The optional surface `s` is given for `footway`, `pedestrian`, `steps`, `parking` (Way surfaces) and `pitch`
+  (`grass | sand | artificial_turf | tartan | asphalt | clay | concrete | ground | gravel | paving_stones | rubber |
+  wood | ice`). Pieces under 1 m² are dropped. Areas are not cut by buildings.
+
 ### Building and Part
 
-A building is assigned to the tile that contains the centre of its bounding box and is **not clipped**.
+A building is assigned to the tile that contains the centre of its bounding box and is **not clipped**. A part
+is stored in the tile of its parent building (a part without a parent: by its own bounding box), so the parts of
+one building are always found next to it. A multipolygon building with several outer rings is written as several
+Building objects with the same `id`, each assigned by its own bounding box.
 
 ```jsonc
 Building = {
   "id": 123456,        // OSM way id; multipolygon relations use the negated relation id
-  "k": "apartments",   // value of building=* ("yes" when untyped)
+  "k": "apartments",   // value of building=* ("yes" when untyped); for man_made volumes without a building tag
+                       // the man_made value: chimney | tower | water_tower | storage_tank | gasometer | silo |
+                       // communications_tower | cooling_tower | lighthouse
   "h": 21.5,           // height of the top of the roof above the ground, metres (resolved, always present)
   "mh": 0,             // min height: the volume starts here (default 0; a bottom face is needed when > 0)
-  "lv": 5,             // levels above ground (resolved, >= 1): number of window rows
+  "lv": 5,             // levels above ground (resolved, >= 1): number of window rows. For a volume that starts at
+                       // mh > 0 it counts the rows of that volume only. Churches without tagged levels get 1..3
+                       // (tall window tiers).
   "rs": "hipped",      // resolved roof shape: flat | gabled | hipped | half-hipped | pyramidal | dome | onion |
                        // cone | round | skillion | mansard | gambrel | saltbox
   "rh": 2.5,           // roof height in metres, included in h (0 for flat). Walls end at h − rh.
@@ -114,31 +162,90 @@ Building = {
   "m": "plaster",      // optional building:material
   "rm": "metal",       // optional roof:material
   "yr": 1834,          // optional year built (from start_date or an external source)
-  "ar": "neoclassicism", // optional building:architecture
+  "ar": "classicism",  // optional style class, one of the 14 classes of docs/style/architecture.md:
+                       // petrine_baroque | baroque | classicism | eclectic | brick_style | art_nouveau |
+                       // neoclassical_revival | constructivism | stalinist | khrushchev | soviet_modernism |
+                       // contemporary | industrial | utility (building:architecture values are mapped onto these;
+                       // values that fit no class are dropped)
   "era": "historic",   // resolved era class used for style defaults: historic | soviet | modern
+  "nw": 1,             // optional: a solid volume without storeys (column, monument, chimney, spire, canopy,
+                       // roof-only volume, anything under 2.4 m across): no windows, doors or shop fronts
+  "en": [[1250, 300, "main"]], // optional, buildings only: mapped entrances on the outline, [qx, qy, type] in tile
+                       // centimetres; type: main | staircase | service | shop | home | garage | emergency | exit |
+                       // secondary | basement | parking | office | yes
   "n": "Зимний дворец", // optional name
   "wd": "Q182147",     // optional wikidata id
   "ad": "Невский проспект, 28", // optional address: "street, housenumber"
   "hp": 1,             // optional. Present when building:part volumes replace this outline:
                        // do not draw the outline at near/mid LOD (draw the parts); keep it for collision.
+  "ao": [[0, 3, 120, 560, 410]], // optional, buildings only: mouths of carved passages on the outline (see
+                       // "Building passages"): [ring, edge, c0, c1, h], centimetres
   "p": Polygon,        // footprint
   "wf": [[0, 2, 1, 0], ...]  // optional per-edge wall flags: one array per ring, entry k describes the edge
                              // from vertex k to vertex k+1 (wrapping)
 }
 
-Part = Building + { "b": 123456 }   // optional id of the parent building. Parts never have "hp".
+Part = Building + { "b": 123456,    // optional id of the parent building. Parts never have "hp".
+                    "tn": 1 }       // optional, see "Building passages": 1 = lower half of a carved building
+                                    // (the passage corridor is cut out of its footprint), 2 = upper half
 ```
 
 Wall flag bits: `1` PARTY (the edge touches a neighbouring building: a blind wall, hidden up to the neighbour's
 height), `2` STREET (the edge faces a street, square or embankment: the decorated front), `4` PASSAGE (the edge
-belongs to a carved building passage). Unflagged edges face courtyards.
+belongs to a carved building passage). Unflagged edges face courtyards. `wf` is omitted when every flag is 0.
+
+How the flags are decided (so that the runtime can rely on them): an edge is PARTY when at least half of its
+sample points, pushed 0.3 m outwards, fall inside another volume that covers at least 35 % of the wall's height
+(70 % between volumes of the same building, so a tower keeps its walls above a lower wing). An edge that is not
+PARTY is STREET when from at least half of its sample points a 60 m ray along the outward normal reaches a
+street centre line (`residential` and above, `living_street`, `pedestrian`; not `service` or foot ways), water, a
+pedestrian square, a park or a garden before it hits a volume at least half as tall as the wall. A building's
+flags are computed against all buildings; a part's flags against the buildings that have no parts and all parts.
+Flags are computed on the stored (quantised) rings, so entry `k` always belongs to the stored edge `k`.
 
 When a building has parts that do not cover the whole footprint, the pipeline adds the remainder as an extra
-part carrying the building's own attributes, so that drawing all parts reproduces the whole building.
+part carrying the building's own attributes, so that drawing all parts reproduces the whole building. Such a
+remainder part has the same `id` as its building (`id == b`). The `h` of a building with `hp` is at least the
+height of its tallest part. Parts whose footprint lies less than 30 % inside any building have no `b`: they are
+drawn like any part and have no collision outline of their own. A part inherits `c`, `rc`, `m`, `rm`, `yr`, `ar`
+from its parent when it has none, and `k` when its `building:part` is just `yes`.
+
+#### Building passages
 
 Building passages (`tunnel=building_passage`) are carved: the pipeline splits such a building into a lower part
 with the passage corridor removed (`mh` 0, top at passage height) and an upper part (`mh` = passage height), and
-sets `hp`.
+sets `hp`. In detail:
+
+- **Corridor**: the passage way buffered by `max(w / 2 + 0.2, 1.25)` m for a drivable way and
+  `max(w / 2 + 0.1, 1.0)` m for a foot way, at most 5 m each side, with square ends. Its ends are pushed 0.6 m
+  beyond the way (prolonged by up to 4 m when the way stops short of the wall), so the corridor always breaks
+  through the outline. Several passages of one building are cut together.
+- **Height** `ph` of the passage ceiling: a tagged `maxheight` + 0.3 m (kept within 2.6 … 6 m); otherwise one
+  storey of the building (wall height / `lv`, kept within 3.0 … 4.5 m); 4 m for a single-storey building. Always
+  at least 0.8 m below the top of the walls. The lower half has `h = ph`, `rs: "flat"`, `rh: 0`, `lv: 1`; the upper half has
+  `mh = ph`, the roof of the building and `lv` reduced by one (at least 1).
+- **A building without parts** becomes: one part with `tn: 1` per piece of `footprint − corridor`, and one part
+  with `tn: 2` whose footprint is the whole outline. All of them have `id == b` = the building's id. When the
+  corridor covers the whole footprint (a gate house, a gallery joining two houses; less than 12 % would remain),
+  there is no lower half: the building has a single `tn: 2` part hanging over the passage.
+- **A building that already has parts**: each part that the corridor crosses and that starts below 2.4 m is
+  replaced by its own lower pieces (`tn: 1`, same `id`, `mh` of the original part) and upper half (`tn: 2`); the
+  other parts are untouched. A part that already starts at 2.4 m or higher is left alone: its `min_height` is
+  the passage.
+- **Wall flags**: on `tn: 1` parts the edges that run along the corridor carry exactly `4` (PASSAGE); these are
+  the side walls of the passage. PASSAGE appears nowhere else. The flags of the other edges are computed as usual.
+- **Mouths** `ao` on the Building: where the passage breaks through the outline. `[ring, edge, c0, c1, h]`: ring
+  and edge index into `p` (edge `k` runs from vertex `k` to vertex `k + 1`), `c0 < c1` are centimetres along that
+  edge from its first vertex, `h` is `ph` in centimetres. Openings narrower than 0.8 m are not listed. A facade
+  generator can thus either draw the `tn` parts as they are, or draw the whole outline and cut an arch into every
+  mouth. Anything that uses the outline for collision must let the player through the mouths (below `h`), or
+  collide with the `tn` parts instead of the outline.
+- **Not carved** (the building stays solid; the roadway still runs through it): canopies and roofs (`k` of
+  `roof | carport | canopy | porch | balcony | bridge | tent`, they have no walls to cut), buildings whose walls
+  are lower than 3.2 m, buildings that already start at 2.4 m or higher, corridors that only graze the footprint
+  (less than 2 m² cut), and buildings with parts none of which the corridor crosses at ground level. A passage
+  way with less than 1.5 m (or 60 % of its length) inside a building does not count as passing through it.
+- Saint Petersburg: 8213 passage ways, 5381 carved buildings out of 5645 that have a passage.
 
 ### Way
 
@@ -162,7 +269,19 @@ Way = {
 ```
 
 Drivable classes (`motorway` … `service`, `living_street`) form the roadway polygons (`Tile.roads`). Foot classes
-(`footway`, `path`, `pedestrian`, `steps`, `cycleway`) form `areas` of kind `footway` / `pedestrian` instead.
+(`footway`, `path`, `pedestrian`, `steps`, `cycleway`) form `areas` of kind `footway` / `pedestrian` / `steps` instead.
+
+- `k` as baked: `motorway | trunk | primary | secondary | tertiary | unclassified | residential | living_street |
+  service | track | road` and their `_link` classes (drivable); `footway | path | pedestrian | steps | cycleway`
+  (foot; `bridleway` is written as `path`). `ln` is present on drivable ways only.
+- Not baked: underground and indoor ways (`tunnel` other than `building_passage`, `indoor`, `level` ≠ 0,
+  `location=underground`), ways under construction or proposed. They stay in the build cache for the
+  navigation graph. `footway=crossing` ways are baked as ways but form no `footway` area.
+- A way is cut exactly where a bridge deck begins and ends, so a piece is either wholly on one bridge (`br`) or
+  wholly on the ground. `s0` always measures along the whole OSM way.
+- Default widths when OSM has no `width`: lanes × lane width (3.1 … 3.75 m by class) plus kerb-side space;
+  `service` 4 m (driveway and alley 3.6, parking aisle 5.5); `footway` 2.6, `path` 1.5, `steps` 2.4,
+  `cycleway` 2.2, `pedestrian` 8.
 
 ### Rail
 
@@ -194,11 +313,41 @@ Deck surface height at a planar point: project the point onto the axis, `t = s /
 `y = curbHeight + rise · smoothstep(0, ramp, min(t, 1 − t))`. Everything that stands or moves on a bridge
 (markings, lamps, vehicles, the player) uses this one function.
 
+- "Project onto the axis" means the nearest point of the axis polyline; `s` is the distance along the axis to it.
+  The steepest gradient of the profile is `1.5 · rise / (ramp · L)`.
+- `rise` may be 0 (boardwalks, decks lying on the ground). `0 < ramp ≤ 0.5`; with `ramp < 0.5` the middle
+  `1 − 2·ramp` of the bridge is level at `curbHeight + rise`.
+- Bridges over water get their profile from their length: a steepest gradient of 5.5 % for river bridges (rise
+  capped at 6.5 m, which makes the middle of bridges longer than about 350 m level), rising to 8 % for canal
+  bridges of 30 m and less, 10 % for footbridges (rise capped at 3 m), 3 % for railway bridges (capped at 4 m).
+  `bridge:structure=humpback` gets 1.6 times the rise. A `layer` tag alone lifts nothing. A bridge with ways really passing under
+  it (flyovers, and river bridges whose approach spans cross an embankment road) rises to clear them: 5.3 m
+  over a road or tram, 4.3 m over a service road, 6.2 m over a railway, 3 m over a footpath, plus 5.5 m per
+  layer above 1 for dry bridges, with ramps at 7 % (road), 6 % (tram), 4 % (rail). Where the bridge itself is
+  too short for that, the deck and the axis are extended along the approach ways (up to 140 m road, 220 m rail);
+  the gradient never exceeds 12 % (road), 9 % (tram), 7 % (rail): a bridge that still cannot reach its clearance
+  stays lower. Footbridges over a road may be as steep as stairs (up to 70 %).
+- Dry bridges that follow each other along one road within ramp distance are joined into one viaduct.
+- `k: "rail"` covers railway and tram-only bridges. The deck `p` includes sidewalks: mapped `man_made=bridge`
+  outlines where they exist, otherwise the member ways buffered by their width (plus 2 m each side for a road
+  bridge that has no separately mapped sidewalks).
+- The ground under a deck is baked as if the bridge were not there (water, land, the roads passing under); the
+  roadway and the foot areas of the ways ON the bridge are not baked: the deck is their surface.
+- Bridge ids are assigned per bake (stable for the same input, not across OSM updates). The pieces of one bridge
+  all carry the same `id`, `n`, `k`, `ax`, `L`, `rise`, `ramp`, `th`, `wt`.
+
 ### Barrier
 
 ```jsonc
-Barrier = { "k": "fence", "h": 1.6, "pl": Polyline }  // k: fence | wall | hedge | retaining_wall | guard_rail | handrail | chain | city_wall
+Barrier = { "k": "fence", "h": 1.6, "t": "bars", "wt": 1, "pl": Polyline }
+// k: fence | wall | hedge | retaining_wall | guard_rail | handrail | chain | city_wall
 ```
+
+Clipped to the tile. `h` is the tagged height or a default per kind (fence 1.6, wall 2.2, hedge 1.2,
+retaining_wall 1.0, guard_rail 0.75, handrail 1.0, chain 0.6, city_wall 6.0). Optional `t`: the tagged
+`fence_type` / `wall` / `material` value (free text, e.g. `bars`, `railing`, `metal`, `brick`, `concrete`).
+Optional `wt: 1`: at least 60 % of the barrier runs within 2.5 m of a water edge, i.e. it is a mapped embankment
+parapet or railing: a runtime that builds its own embankment railings should skip one of the two.
 
 ### Prop
 
@@ -210,17 +359,70 @@ Prop = { "k": "tree", "x": 0, "y": 0, ... }
 
 | k | extra fields |
 |---|---|
-| `tree` | `h` height m, `cr` crown radius m, `lt` leaf type `b` (broadleaved) or `n` (needleleaved) |
-| `lamp` | `d` bearing towards the road, `t` type (`street`, `park`) |
-| `signal` | `d` bearing of the traffic it faces |
-| `crossing` | `d` bearing of the road, `w` road width m, `sg` 1 when signalised |
+| `tree` | `h` height m, `cr` crown radius m, `lt` leaf type `b` (broadleaved) or `n` (needleleaved); `row: 1` when the tree stands in a mapped `natural=tree_row` (the row is mapped, the pipeline spaces the trees 6 to 8.5 m apart; these carry no `g`) |
+| `lamp` | `d` bearing towards the road, `t` type (`street`, `park`); optional `m: "wall"` for a wall-mounted lamp |
+| `signal` | `d` bearing in which the traffic it controls is travelling (the lights face `d + 180`) |
+| `crossing` | `d` bearing of the road (0 ≤ d < 180), `w` road width m, `sg` 1 when signalised |
 | `bench` | `d` bearing it faces |
-| `bin`, `bollard`, `hydrant`, `postbox`, `flagpole`, `adcolumn`, `clock` | — |
-| `stop` | `n` name, `d` bearing of the road, `sh` 1 when it has a shelter |
+| `bin`, `bollard`, `hydrant`, `postbox`, `flagpole`, `adcolumn`, `clock` | — (`clock` may have `t: "wall"`) |
+| `stop` | `n` name, `d` bearing of the road in the direction of the traffic that passes the stop on its right, `sh` 1 when it has a shelter, `t` `bus`, `tram` or `trolleybus` |
 | `subway` | `n` station name |
-| `fountain` | `r` radius m |
+| `fountain` | `r` radius m, optional `n` name |
 | `memorial` | `n` name, `t` type (`statue`, `bust`, `plaque`, `obelisk`, `stone`, `stele`, ...), `wd` wikidata |
 | `artwork` | `n` name, `t` type |
+| `shrub`, `block`, `cannon`, `planter`, `bikeparking`, `manhole` | — (kinds beyond the original table; a runtime may ignore kinds it does not draw) |
+| `gate`, `liftgate` | `d` bearing of the way it closes (0 ≤ d < 180), `w` width of that way m |
+| `bump` | speed bump: `d` bearing of the road (0 ≤ d < 180), `w` road width m |
+| `billboard` | optional `d` bearing towards the road |
+| `chimney` | free-standing chimney mapped as a point: `h` height m |
+| `mast` | mast or tower mapped as a point: `h` height m, `t` type |
+
+Optional fields are omitted when unknown (`n`, `wd`, `sh`, `sg`, a `d` nothing could be derived for). Props are
+placed at their mapped position, except signals: a `signal` mapped on a way is moved from the centre line to the
+right-hand kerb of the traffic it controls. Synthesised by the pipeline (`g: 1`): `signal` props at a signalised
+junction mapped as one node (one per approach, at the right-hand kerb, set back from the junction), and `bollard`
+props spaced 1.5 m along a mapped row of bollards, and the trees and lamps described below.
+Props on a bridge stand on its deck: their height comes from the BridgePiece function.
+
+#### Synthesised trees and lamps (`g: 1`)
+
+OpenStreetMap maps only some trees and few lamps, so stage `synth` adds the rest. Positions depend only on
+stable ids (the area's or the way's OSM id) and on a fixed lattice, so a re-bake of the same extract gives the
+same props. A synthesised prop never stands on the roadway (any surface), in water, on a bridge deck or inside a
+building, and never where a mapped prop of its kind already stands.
+
+- **Trees** fill `natural=wood` / `landuse=forest` (area kind `forest`), cemeteries, gardens and parks, in that
+  priority. Lattice step 7.5 / 8.5 / 8.0 / 9.5 m with every point jittered; 88 / 70 /
+  60 / 55 % of the points get a tree and the rest form clearings that follow a smooth noise (wavelength 70 / 55 /
+  28 / 42 m), so trees stand in groups. Height varies smoothly across an area plus per tree (forest 13 … 25 m,
+  cemetery 11 … 22, garden 7 … 17, park 11 … 23), crown radius is 17 … 32 % of the height, conifers (`lt: "n"`,
+  narrower crown) are about 4 … 22 % depending on the class, with a share that differs from area to area.
+  No tree is planted: on a mapped lawn, pitch, playground, flower bed, car park, square, platform, sand, steps
+  or pier inside the park (the Field of Mars stays an open lawn); within 3 m of a building, 1.5 m of the roadway,
+  2 m of water, 1 m of the edge of a path, 3.2 m of a rail; within 5 m of a mapped tree or 3 m of a fountain,
+  memorial, artwork, bench, lamp or stop. An area where mappers have already drawn at least 40 % of the trees it
+  would get is left exactly as mapped. Trees of a `natural=tree_row` are not synthesised here: stage `features`
+  bakes them with `row: 1`.
+- **Street lamps** (`t: "street"`) follow the ways that are lit: `lit=yes` (or `24/7`, `automatic`, ...), and
+  untagged streets from `residential` and `living_street` up plus pedestrian streets; `service` ways only when
+  tagged; `lit=no` is respected. They stand 0.6 m behind the kerb (`w / 2 + 0.6` from the centre line), `d` points
+  at the road. Streets of class `secondary` and above, or at least 11 m wide: both kerbs, 32 m apart along each
+  kerb, the two rows staggered by half a step. Pedestrian streets: both sides, 17 m, staggered. Other streets:
+  one row, 28 m (`living_street` 22 m), on the water side when the street is an embankment (water within 8 m
+  behind one kerb), otherwise on a side chosen from the street's name. A row keeps its rhythm across the pieces
+  a street is split into. The spacings are minimum distances: spots are tried every 2.5 m along the way, so
+  the actual step is the spacing rounded up to that grid (32.5, 17.5, 30 and 22.5 m), more where a spot is
+  blocked. No lamp on bridges, in tunnels and passages, within 3 m of a passage way, or within the
+  spacing of a mapped lamp. Where the spot falls on or within 0.5 m of a building (narrow pavements), the lamp
+  moves up to 2 m onto that wall and becomes a wall lamp: `m: "wall"`, mounted on the facade (it may then hang
+  over a roadway that brushes the wall).
+- **Park lamps** (`t: "park"`) follow the footways and paths inside parks and gardens, 0.5 m beside the path,
+  alternating sides, 22 m apart on paths tagged `lit=yes` and 30 m on untagged ones (`lit=no`: none).
+- **Crossings**: every `highway=crossing` node on a carriageway already has a `crossing` prop from stage
+  `features`; nothing is synthesised. The crossing nodes without a prop are footways crossing a tram track and
+  crossings of foot-only ways, which have no zebra.
+- Saint Petersburg: 66 460 synthesised trees next to 14 162 mapped ones (10 001 single trees, 4 161 in rows),
+  26 183 synthesised lamps (21 416 street, 4 767 park, 342 of them on walls) next to 3 254 mapped ones.
 
 ### Poi
 
@@ -228,25 +430,210 @@ Prop = { "k": "tree", "x": 0, "y": 0, ... }
 Poi = { "k": "shop:bakery", "n": "Буше", "x": 0, "y": 0 }   // k is "<osm key>:<value>"
 ```
 
+Keys: `shop`, `amenity`, `tourism`, `office`, `craft`, `leisure`, `healthcare`, `historic`, `club`, and
+`railway:station`. `n` is optional (name, else brand). Street furniture that is a prop (benches, bins, post boxes,
+fountains, memorials, artworks ...) is not repeated as a POI. A POI mapped as an area (a shop that is a whole
+building, a park) is placed at a point inside it.
+
 ## far.vwz
 
 Simplified volumes of every building for the skyline, grouped by tile.
 
 ```jsonc
 { "format": 1, "tiles": { "<i>_<j>": [FarBuilding, ...] } }
-FarBuilding = { "h": 21.5, "mh": 0, "rs": "hipped", "rh": 2.5, "c": "#...", "rc": "#...", "p": Polygon }
+FarBuilding = { "id": 123456, "h": 21.5, "mh": 0, "lv": 5, "rs": "hipped", "rh": 2.5, "rd": 135, "ro": "along",
+                "c": "#...", "rc": "#...", "ar": "classicism", "nw": 1, "era": "historic", "p": Polygon }
 ```
 
-Footprints are simplified (about 1.5 m tolerance), holes smaller than 150 m² are dropped, coordinates are tile
-relative centimetres as in chunks. Buildings with `hp` are replaced by their parts.
+- `id`, `h`, `lv`, `rs`, `rh`, `era`, `p` are always present and mean what they mean on a Building; `mh` is given
+  when above 0; `rd`, `ro`, `c`, `rc`, `ar`, `nw` are copied when the volume has them. `id` is the id of the
+  building, or of the part for a volume that is a part. No wall flags, names or entrances.
+- A volume is stored in the tile of its building (the same tile as in the chunks), coordinates are tile relative
+  centimetres as in chunks, footprints are not clipped.
+- Footprints are simplified with a tolerance of 1.5 m (less for small footprints: `0.12 · √area`, so that a
+  spire 2 m across stays a polygon), holes smaller than 150 m² are dropped. Polygons are valid, outer ring
+  counter-clockwise.
+- A building without parts is written as its outline. A building with `hp` is replaced by its parts, so that
+  domes, drums and spires survive; of these, parts smaller than 12 m² are dropped unless they have at least 5 m of
+  own height or are the tallest part of the building. Carved passages do not exist here: a building that has
+  parts only because a passage was carved is written as its outline, and the two halves of a carved part are
+  written as the one part they were cut from.
+- Every building of the chunks is present, either itself or through at least one of its parts
+  (`tools/validate.py` checks this). Saint Petersburg: 30 582 volumes, 220 000 vertices, 1.5 MB.
 
 ## nav.vwz
 
-Whole-city graph for vehicles, trams, pedestrians and boats. Defined in detail by the pipeline in the section
-below (kept next to the code that writes it).
+Everything that moves through the city reads this one file: cars and carriages, trams, pedestrians, buses, boats
+and trains. It is a gzip(JSON) object like the other `.vwz` files.
+
+```jsonc
+{
+  "format": 1,
+  "scale": 10,                       // coordinates are integers in 1/scale metres: decimetres
+  "bounds": [minE, minN, maxE, maxN], // metres: the tile rectangle of manifest.tileRange; nothing lies outside
+  "names": ["", "Невский проспект"], // string table; index 0 is "no name"
+  "streets": Graph,                  // drivable ways and foot ways, one graph with shared nodes
+  "tram":    Graph,                  // tram tracks
+  "rail":    Graph + { "stations": [{ "n": nameIndex, "x": 0, "y": 0 }] },   // railway tracks, railway stations
+  "water":   Graph,                  // centre lines of rivers and canals
+  "squares": [{ "n": nameIndex, "p": Polygon }],   // pedestrian squares: walk anywhere inside
+  "routes":  [Route]                 // bus, trolleybus and tram routes
+}
+```
+
+Coordinates in this file are **absolute** planar coordinates (east, north of `manifest.origin`) in integer
+decimetres: `e = x / scale`, `n = y / scale`. Polygons of `squares` use the same unit, with rings as in chunks
+(flat arrays, outer counter-clockwise, holes clockwise). Squares are mapped pedestrian areas of at least 150 m².
+
+### Graph
+
+```jsonc
+Graph = {
+  "classes": ["motorway", ...],          // only in graphs whose edges have a class column "k"
+  "nodes": { "x": [...], "y": [...], "f": [...] },      // one entry per node
+  "edges": { "a": [...], "b": [...], "pn": [...], ...}, // one entry per edge: columns, all of the same length
+  "pl": [dx, dy, dx, dy, ...]            // interior points of all edges, see below
+}
+```
+
+All columns are arrays of integers. Edge `k` runs from node `a[k]` to node `b[k]`; this direction is the direction
+of the OSM way and is what "forward" means below. `a[k] != b[k]` except for closed loops, which always have at
+least two interior points. Several edges may join the same two nodes.
+
+**Polyline of an edge.** `pn[k]` is the number of interior points of edge `k`. Their coordinates are stored in
+`pl` as differences, edge after edge: the first interior point is `(x[a] + dx, y[a] + dy)`, each following one
+adds its `(dx, dy)` to the previous point. The polyline of the edge is node `a`, the interior points, node `b`.
+`pl` holds `2 · sum(pn)` numbers, so one running offset decodes every edge in order:
+
+```js
+let o = 0;
+for (let k = 0; k < a.length; k++) {
+  let x = nx[a[k]], y = ny[a[k]];
+  const pts = [x, y];
+  for (let q = 0; q < pn[k]; q++) { x += pl[o++]; y += pl[o++]; pts.push(x, y); }
+  pts.push(nx[b[k]], ny[b[k]]);          // decimetres; the length of an edge is the length of this polyline
+}
+```
+
+Ways are split into edges at every node shared with another way of the same graph, at signals, crossings, give
+way and stop signs, where a bridge deck begins and ends, and where they cross `bounds` (they are clipped
+there). Polylines are simplified with a tolerance of 0.15 m (trams 0.1 m, water 0.5 m).
+
+**Node flags** `f` (bit mask; only `BORDER` is used outside `streets`):
+
+| bit | name | meaning |
+|---|---|---|
+| 1 | SIGNAL | traffic lights (`highway=traffic_signals`) |
+| 2 | FORWARD | the signal, give-way or stop sign applies only to traffic moving forward along the way |
+| 4 | BACKWARD | … only to traffic moving backward |
+| 8 | CROSSING | pedestrian crossing (`highway=crossing`): where a foot edge meets a carriageway |
+| 16 | CROSSING_SIGNALS | the crossing has its own lights |
+| 32 | BORDER | the way continues beyond `bounds`: traffic appears and disappears here. The node lies on the border (within 0.3 m) |
+| 64 | GIVE_WAY | `highway=give_way` |
+| 128 | STOP | `highway=stop` |
+
+Without FORWARD / BACKWARD a signal applies to every approach of its node.
+
+### streets
+
+One graph for everything that drives or walks at ground level: drivable ways and foot ways share their nodes,
+so a pedestrian route can use both. Underground foot tunnels and indoor ways are left out; road tunnels are
+kept (flag TUNNEL). Edge columns besides `a`, `b`, `pn`:
+
+| column | meaning |
+|---|---|
+| `k` | index into `classes`: `motorway`, `motorway_link`, `trunk`, `trunk_link`, `primary`, `primary_link`, `secondary`, `secondary_link`, `tertiary`, `tertiary_link`, `unclassified`, `residential`, `living_street`, `service`, `track`, `road`, `pedestrian`, `footway`, `path`, `steps`, `cycleway` |
+| `n` | index into `names` (0 = unnamed) |
+| `lf`, `lb` | lanes for traffic moving forward (a → b) and backward. A one-way street has 0 on one side. Foot classes (`pedestrian` … `cycleway`) have 0 and 0: an edge is drivable exactly when `lf + lb > 0`. A two-way street of a single lane is `1, 1`; its width shows that the lane is shared. From `lanes:forward` / `lanes:backward` when tagged, else `lanes` split in half, else a default per class |
+| `w` | width in decimetres: the carriageway (or the path) as baked in the chunks |
+| `sp` | speed limit in km/h for drivable edges (tagged `maxspeed`, else per class: 60 for `primary` and `secondary`, 50 `tertiary`, 40 `residential` and `unclassified`, 20 `living_street`, 15 `service`, 10 `track`); 0 on foot edges |
+| `br` | id of the bridge that carries the edge (BridgePiece `id` in the chunks), 0 = on the ground. An edge is wholly on one bridge or wholly off |
+| `f` | flags, see below |
+| `sl`, `sr` | drivable edges only: where a pedestrian walks along the street, as a distance in decimetres from the centre line to the left / right of the edge direction (`w / 2` plus half of the free pavement, at most 3 m beyond the kerb). 0 = do not walk along this side: there is no room (a wall or water at the kerb), or the pavement is mapped as its own `footway` edge that runs along that side |
+
+**Edge flags** `f`:
+
+| bit | name | meaning |
+|---|---|---|
+| 1 | PASSAGE | runs through a building passage (the carved corridor in the chunks) |
+| 2 | TUNNEL | road tunnel or underpass |
+| 4 | LIT | `lit=yes` |
+| 8 | ROUNDABOUT | part of a roundabout (traffic on it has priority) |
+| 16 | PRIVATE | closed to through traffic: `access` / `motor_vehicle` / `vehicle` is `private`, `no`, `customers`, `delivery` … Cars only end or start a trip here |
+| 32 | GATED | a gate, lift gate, bollard or block stands on the edge (the prop is in the chunks) |
+| 64 | CROSSING | foot edge that is a pedestrian crossing over a carriageway (`footway=crossing`) |
+| 128 | SIDEWALK | foot edge that is the pavement of a street (`footway=sidewalk`) |
+| 256 | WALK | pedestrians walk on the edge itself: every foot class, and the drivable classes people share with cars (`living_street`, `service`, `track`, streets closed to vehicles). Not set where `foot=no` |
+| 512 | PSV | with PRIVATE: a bus lane or bus-only street (public transport runs here, cars do not) |
+
+How each kind of traveller reads the graph:
+
+- **Cars, carriages**: edges with `lf + lb > 0`, in the directions that have lanes; avoid PRIVATE and GATED for
+  through trips; obey node flags. In Saint Petersburg 98 % of the drivable nodes form one strongly connected
+  component. Turn restrictions are not stored.
+- **Pedestrians**: edges with WALK, walked on the centre line; plus the sides `sl` / `sr` of ordinary streets,
+  walked at that offset; plus anywhere inside `squares`. Cross carriageways at CROSSING edges / nodes. Stairs
+  are class `steps`.
+- **Buses and trolleybuses** follow their Route and may use PSV edges.
+
+### tram, rail, water
+
+- **`tram`**: edge columns `br` (bridge id) and `f`: bit 1 ONEWAY (trams run only forward on this track; nearly
+  all tracks, since each direction has its own), bit 2 SERVICE (depot and yard tracks, sidings).
+- **`rail`**: the same columns (ONEWAY is never set); `stations` are the railway stations and halts inside
+  `bounds` (not metro stations) as points. Underground tracks are left out.
+- **`water`**: centre lines of `waterway=river | canal` for boats. Columns: `k` (index into `classes`: `river`,
+  `canal`), `n` (name index), `w` (typical width of the water along the edge, decimetres: the median over samples
+  every 15 m of twice the distance from the centre line to the nearest bank) and `wn` (the narrowest such width:
+  what a boat has to fit through). Both are 0 where the line does not run over baked water. Bridges over the
+  water are in the chunks; a boat finds the clearance under them from the BridgePiece profile.
+
+### Route
+
+```jsonc
+Route = {
+  "id": 240946,                 // OSM relation id
+  "t": "bus",                   // bus | trolleybus | tram
+  "ref": "151",                 // the number on the sign ("" when untagged)
+  "n": "Автобус № 151: …",      // name
+  "from": "…", "to": "…",       // optional terminus names
+  "c": "#10a855",               // optional colour tag, normalised to #rrggbb
+  "m": 13130,                   // optional id of the route_master relation: both directions of a line share it
+  "runs": [[114906, -114907, 114908], ...],   // the path, see below
+  "stops": [[0, 2, 265, 1318, -45065, 18568], ...]
+}
+```
+
+- A bus or trolleybus route refers to edges of `streets`, a tram route to edges of `tram`.
+- `runs`: one or more runs; a run is a connected sequence of **signed edge references**: `+r` means edge `r − 1`
+  travelled forward (a → b), `−r` means edge `r − 1` travelled backward. Consecutive references of a run always
+  share a node. A route has several runs when it leaves `bounds` and comes back, or where the OSM relation has
+  a gap; runs are in travel order and a vehicle jumps from the end of one to the start of the next. Runs shorter
+  than 60 m are dropped; a route with nothing inside `bounds` is not written.
+- `stops`, in travel order: `[run, index, d, nameIndex, px, py]`: the stop lies on reference `index` of run `run`,
+  `d` decimetres along that edge in the direction of travel; `nameIndex` into `names`; `px, py` is the place
+  where passengers wait (the platform or pole, decimetres, absolute). Only stops inside `bounds`.
+- One relation is one direction of a line; the opposite direction is another Route with the same `ref` and `m`.
+- Saint Petersburg: 262 routes (181 bus, 46 trolleybus, 35 tram) with 4 065 stops; 226 routes are a single run.
+
+Size: 2.3 MB for Saint Petersburg (137 000 nodes and 185 000 edges in `streets`, 4 665 km).
 
 ## overview.png
 
 Top-down picture of the ground for the far ground plane and the map: land, green areas, roads, rails; buildings
 are **not** drawn (the 3D skyline stands on it); water pixels have alpha 0. North is up; pixel (0, 0) is the
 north-west corner of `manifest.overview` bounds.
+
+- Bounds are the tile rectangle of `manifest.tileRange`. Every tile is a whole number of pixels
+  (`floor(4096 / max(tiles across, tiles down))`, at most 500: a small test bake is not drawn finer than 0.5 m
+  per pixel), so the long side is at most 4096 px. Saint Petersburg:
+  4095 × 3367 px, 91 px per tile, 2.75 m per pixel, 2.9 MB.
+- Drawn, bottom to top, from the same data as the chunks: land, the area overlays (grass, parks, forest, footways,
+  squares, railway ballast …), the roadway coloured by surface, tree canopies (mapped and synthesised), bridge
+  decks, railway tracks (at least one pixel wide) and tram tracks. Colours are muted daylight colours of the
+  materials (asphalt `#68696d`, land `#aba79e`, grass `#809960`, forest `#58794a`), not map colours.
+- Antialiased: rendered at 4 × 4 samples per pixel. Shore pixels are partly transparent (alpha 64, 128 or 192).
+  Fully transparent pixels carry the colour `#485c68` in RGB, so that texture filtering across the shore line
+  blends towards a water colour rather than black.
+- Stored as an 8-bit palette PNG with per-entry alpha, which every browser decodes to RGBA: opaque pixels are
+  exactly alpha 255.

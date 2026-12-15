@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "_test",
+  "name": { "ru": "Тестовый город", "en": "Test city" },
+  "origin": { "lat": 59.93903, "lon": 30.31577 },
+  "bbox": { "minLat": 59.92106, "minLon": 30.2799, "maxLat": 59.957, "maxLon": 30.35164 },
+  "bounds": { "minE": -2000, "minN": -2000, "maxE": 2000, "maxN": 2000 },
+  "tileSize": 250,
+  "chunkTiles": 4,
+  "tileRange": { "iMin": -8, "iMax": 7, "jMin": -8, "jMax": 7 },
+  "chunks": [],
+  "waterLevel": -2.6,
+  "curbHeight": 0.15,
+  "spawn": { "lat": 59.938491, "lon": 30.31577, "yaw": 0 },
+  "timezoneOffsetHours": 3,
+  "devScene": true,
+  "style": {
+    "facadePalette": ["#e8d08a", "#e3c277", "#d9b36a", "#f0dfb0", "#e6c9a8", "#d7a98c", "#c98f7a", "#e9b9a0", "#b9cdb4", "#9fbfae", "#a9c3d6", "#c9d6df", "#d8d2c4", "#bfb6a6", "#f2e6cf", "#d2b48c", "#c7a17a", "#e0e0d8"],
+    "roofPalette": ["#5f6468", "#6b6f72", "#70675f", "#7a5a4e", "#59605a", "#4f555b", "#8a8f93"]
+  },
+  "landmarks": [
+    { "id": "column", "name": "Колонна на площади", "lat": 59.93903, "lon": 30.316487 },
+    { "id": "street", "name": "Улица", "lat": 59.93993, "lon": 30.31577, "view": { "lat": 59.938221, "lon": 30.31577, "yaw": 0, "pitch": 2 } }
+  ],
+  "sim": {},
+  "stats": {},
+  "generated": "2026-12-14T00:00:00Z",
+  "attribution": "hand-made test data"
+}

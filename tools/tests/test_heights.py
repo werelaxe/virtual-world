@@ -1,0 +1,143 @@
+import pytest
+
+from vw.colors import normalize_color
+from vw.heights import (HISTORIC_CORNICE_MAX, ROOF_SHAPES, canonical_style, default_roof_height, era_from,
+                        normalize_roof_shape, read_tags, resolve_volume)
+from vw.tags import is_yes, parse_direction, parse_float, parse_length, parse_levels, parse_year
+
+STYLE = {"levelHeight": {"historic": 3.9, "modern": 2.9, "default": 3.3},
+         "defaultLevels": {"yes": 4, "apartments": 5, "garage": 1, "church": 4},
+         "defaultRoof": {"historic": "hipped", "modern": "flat"}, "historicMaxLevels": 7}
+
+
+def volume(tags, k="yes", era="historic", **kw):
+    args = dict(depth=14.0, area=600.0, compact=False, oid=1, is_part=False)
+    args.update(kw)
+    return resolve_volume(read_tags(tags), k, era, STYLE, **args)
+
+
+# ----------------------------------------------------------------------------- tag parsing
+
+def test_parse_numbers_and_lengths():
+    assert parse_float("12,5") == 12.5
+    assert parse_float("about 7") == 7
+    assert parse_float("n/a") is None
+    assert parse_length("12.5 m") == 12.5
+    assert parse_length("40 ft") == pytest.approx(12.192)
+    assert parse_length("5'6\"") == pytest.approx(1.6764)
+    assert parse_length("150 cm") == 1.5
+    assert parse_length(None) is None
+
+
+def test_parse_levels_years_directions():
+    assert parse_levels("5") == 5
+    assert parse_levels("7;4;4") == 7
+    assert parse_levels("2,5") == 2.5
+    assert parse_levels("many") is None
+    assert parse_year("1834") == 1834
+    assert parse_year("2021-07-30") == 2021
+    assert parse_year("~1730") == 1730
+    assert parse_year("C18") == 1750
+    assert parse_year("before 1917") == 1917
+    assert parse_year("unknown") is None
+    assert parse_direction("NE") == 45
+    assert parse_direction("370") == 10
+    assert is_yes("yes") and not is_yes("no")
+
+
+def test_colours_are_normalised_to_rrggbb():
+    assert normalize_color("#ABC") == "#aabbcc"
+    assert normalize_color("#E8D9A0") == "#e8d9a0"
+    assert normalize_color("red") == "#ff0000"
+    assert normalize_color("light yellow") in (None, "#ffffe0")
+    assert normalize_color("no such colour") is None
+    assert normalize_color(None) is None
+
+
+# ----------------------------------------------------------------------------- volumes
+
+def test_tagged_height_wins_and_levels_follow_from_it():
+    v = volume({"building": "yes", "height": "21", "roof:shape": "flat"})
+    assert v["h"] == 21.0 and v["rs"] == "flat" and v["rh"] == 0.0 and v["mh"] == 0.0
+    assert v["lv"] == 5                                   # (21 - plinth) / 3.9
+
+
+def test_levels_give_height_with_historic_floor_and_roof():
+    v = volume({"building": "apartments", "building:levels": "4"}, k="apartments")
+    assert v["lv"] == 4
+    assert v["rs"] == "hipped" and 1.5 <= v["rh"] <= 4.5
+    assert v["h"] - v["rh"] == pytest.approx(4 * 3.9, abs=1.5)      # four historic storeys plus a plinth
+
+
+def test_flat_roof_never_has_a_roof_height():
+    v = volume({"building": "yes", "building:levels": "9", "roof:shape": "flat", "roof:height": "2"}, era="modern")
+    assert v["rs"] == "flat" and v["rh"] == 0.0
+
+
+def test_pre_1917_cornice_cap_turns_the_seventh_level_into_a_mansard():
+    v = volume({"building": "apartments", "building:levels": "7"}, k="apartments")
+    assert v["rs"] == "mansard"
+    assert v["h"] - v["rh"] == pytest.approx(HISTORIC_CORNICE_MAX)
+    assert v["lv"] == 7
+
+
+def test_modern_default_is_flat_and_lower_floors():
+    v = volume({"building": "apartments", "building:levels": "10"}, k="apartments", era="modern")
+    assert v["rs"] == "flat" and v["rh"] == 0
+    assert 27 <= v["h"] <= 33
+
+
+def test_min_height_and_roof_height_stay_inside_the_volume():
+    v = volume({"building:part": "yes", "height": "30", "min_height": "25", "roof:shape": "dome", "roof:height": "9"},
+               is_part=True)
+    assert v["mh"] == 25.0 and v["h"] == 30.0
+    assert 0 <= v["rh"] <= v["h"] - v["mh"]
+    assert v["lv"] >= 1
+
+
+def test_part_without_tags_inherits_the_parent_height():
+    v = volume({"building:part": "yes"}, is_part=True, inherit_h=17.0)
+    assert v["h"] == 17.0
+
+
+def test_defaults_for_chimneys_and_churches():
+    chimney = volume({"man_made": "chimney"}, k="chimney", depth=3.0, area=9.0, compact=True)
+    assert chimney["h"] >= 30
+    church = volume({"building": "church"}, k="church", depth=18.0, area=500.0, compact=True)
+    assert church["h"] >= 14 and church["rs"] in ROOF_SHAPES
+    assert church["lv"] <= 4
+
+
+def test_every_result_is_well_formed():
+    cases = [({"building": "garage"}, "garage", "modern"), ({"building": "yes", "building:levels": "0"}, "yes", "historic"),
+             ({"building": "roof"}, "roof", "modern"), ({"building": "yes", "height": "0.5"}, "yes", "soviet"),
+             ({"building": "yes", "building:levels": "3", "roof:levels": "1", "roof:shape": "gabled"}, "yes", "historic"),
+             ({"building": "yes", "height": "10", "min_height": "12"}, "yes", "modern")]
+    for tags, k, era in cases:
+        v = volume(tags, k=k, era=era)
+        assert v["h"] > 0 and 0 <= v["mh"] < v["h"], (tags, v)
+        assert 0 <= v["rh"] <= v["h"] - v["mh"] + 1e-9, (tags, v)
+        assert isinstance(v["lv"], int) and v["lv"] >= 1
+        assert v["rs"] in ROOF_SHAPES
+        assert v["rs"] != "flat" or v["rh"] == 0
+
+
+def test_roof_height_rule_and_shape_names():
+    assert default_roof_height("hipped", 14.0, "historic", "yes") == pytest.approx(2.8)   # 0.5 x 14 x tan(22 deg)
+    assert default_roof_height("hipped", 8.0, "historic", "yes") == pytest.approx(1.6)
+    assert default_roof_height("hipped", 3.0, "historic", "yes") == 1.0        # sheds get a low roof
+    assert default_roof_height("hipped", 40.0, "historic", "yes") == 4.5       # clamped for deep bodies
+    assert default_roof_height("flat", 14.0, "modern", "yes") == 0
+    assert normalize_roof_shape("Hipped") == "hipped"
+    assert normalize_roof_shape("half_hipped") == "half-hipped"
+    assert normalize_roof_shape("nonsense") is None
+
+
+def test_styles_and_eras():
+    assert canonical_style("stalinist") == "stalinist"
+    assert canonical_style("no such style") is None or isinstance(canonical_style("no such style"), str)
+    assert era_from(1890, None) == "historic"
+    assert era_from(1962, None) == "soviet"
+    assert era_from(2015, None) == "modern"
+    assert era_from(None, "khrushchev") == "soviet"
+    assert era_from(None, None) is None

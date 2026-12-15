@@ -1,0 +1,613 @@
+"""Stage 4: decide year and style for every building and write cities/<id>/enrich.json.
+
+    .venv/bin/python -I tools/enrich/build.py cities/spb
+
+Reads   .cache/enrich/<city>/{osm_buildings,osm_streets,joined,wikidata}.json, tools/enrich/cities/<id>_landmarks.json
+Writes  cities/<id>/enrich.json                 the product (fields are described in docs/style/sources.md)
+        .cache/enrich/<city>/build_stats.json   coverage and validation numbers for the report
+        .cache/enrich/<city>/decisions.json     per building: how the style was reached (for debugging and the map)
+
+Order of evidence for the style ("ar"), first hit wins:
+    landmark table  ->  OSM building:architecture ("tag")  ->  style named by a register ("source")
+    ->  sourced year through the year ranges ("year")  ->  estimate from type, series, neighbours ("estimate")
+"""
+import json
+import math
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np  # noqa: E402
+from shapely import STRtree, polygonize, unary_union  # noqa: E402
+from shapely.geometry import LineString, Point, Polygon, box  # noqa: E402
+
+from join import WD_BUILDING, Index  # noqa: E402
+from vwe_common import STYLES, City, load_json, log, save_json  # noqa: E402
+from vwe_dates import facade_phase, osm_date_constraint, parse_osm_date, parse_phases  # noqa: E402
+from vwe_style import (ERA_OF, HISTORIC, INDUSTRIAL_TYPES, RESIDENTIAL, SACRED_TYPES, STYLE_YEARS,  # noqa: E402
+                       UTILITY_TYPES, WD_STYLE, brick_hint, pick, series_says_pre1917, style_from_osm_tag,
+                       style_from_series, style_from_wd, style_from_wv, style_from_year, unit)
+
+# Register years that are fillers, not dates (measured: under 25 % of them fall within 5 years of the heritage dating).
+GKH_PLACEHOLDER_YEARS = {1798, 1828, 1846, 1916, 1917}
+NEIGH_RADIUS = 250.0       # m: sourced buildings further away do not vote
+KERNEL = 40.0              # m: distance at which a vote halves
+W_SAME_PLOT = 8.0          # same street and house number (a courtyard wing of a dated front house)
+W_SAME_BLOCK = 3.0         # inside the same street block
+SHARPEN = 1.5              # exponent on the weights before sampling a historic style
+LISTED_BIAS = 0.6          # votes of listed monuments for the "valuable" styles count less for unlisted buildings
+TINY_AREA = 30.0           # m2: an unaddressed, untyped building smaller than this is a shed or a booth
+WORKS_LANDUSE = {'industrial', 'railway', 'port', 'depot'}
+
+ERAS = ('historic', 'avantgarde', 'stalinist', 'khrushchev', 'late_soviet', 'contemporary')
+ERA_STYLE = {'avantgarde': 'constructivism', 'stalinist': 'stalinist', 'khrushchev': 'khrushchev',
+             'late_soviet': 'soviet_modernism', 'contemporary': 'contemporary'}
+EST_HISTORIC = ('classicism', 'eclectic', 'brick_style', 'art_nouveau', 'neoclassical_revival')
+
+GENERIC_NAME = re.compile(r'^(?:жилой дом|доходный дом|дом|флигель|дворовый флигель|дворовые флигели|здание|корпус|'
+                          r'служебный корпус|служебный флигель|лицевой дом|особняк|жилой флигель|доходные дома|'
+                          r'производственный корпус|комплекс построек|хозяйственный корпус|жилое здание|'
+                          r'административное здание|производственное здание|дворовый корпус|главное здание|'
+                          r'главный корпус|доходный дом \(?с дворовыми флигелями\)?)$', re.I)
+
+
+def levels_of(tags):
+    m = re.match(r'\s*(\d+(?:\.\d+)?)', tags.get('building:levels', ''))
+    if not m:
+        return None
+    n = int(float(m.group(1)))
+    return n if 1 <= n <= 120 else None
+
+
+def lv_bucket(lv):
+    if lv is None:
+        return '?'
+    for hi, name in ((1, '1'), (3, '2-3'), (5, '4-5'), (7, '6-7'), (9, '8-9'), (16, '10-16')):
+        if lv <= hi:
+            return name
+    return '17+'
+
+
+def type_bucket(kind):
+    if kind in RESIDENTIAL:
+        return 'residential'
+    if kind == 'yes':
+        return 'yes'
+    if kind in ('school', 'kindergarten', 'university', 'college', 'hospital', 'public', 'government', 'civic',
+                'clinic', 'policlinic', 'polyclinic', 'museum', 'theatre', 'library', 'fire_station', 'train_station',
+                'transportation', 'sports_centre', 'stadium'):
+        return 'civic'
+    if kind in ('office', 'commercial', 'retail', 'hotel', 'store', 'mall', 'supermarket', 'bank'):
+        return 'commercial'
+    if kind in SACRED_TYPES:
+        return 'sacred'
+    return 'other'
+
+
+def architect_names(text: str, limit: int = 3):
+    """Surnames with initials from a heritage 'author' field: 'арх. Г.А. Боссэ, 1884 г., арх. А.Р. Гешвенд'."""
+    if not text:
+        return ''
+    t = re.sub(r'\([^)]*\)', ' ', text)
+    names = re.findall(r'((?:[А-ЯЁ]\.\s?-?){1,3}\s?(?:(?:фон|де|ван|дер|ван-дер|де ла)[\s-])?'
+                       r'[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)', t)
+    out = []
+    for n in names:
+        n = re.sub(r'\s+', ' ', n).strip()
+        n = re.sub(r'\.(?=[А-ЯЁа-яё])', '. ', n)
+        if n not in out:
+            out.append(n)
+    return '; '.join(out[:limit])
+
+
+def clean_name(name: str) -> str:
+    n = re.sub(r'\s*\((?:с |со |в составе|комплекс|литер)[^)]*\)', '', name).strip()
+    return re.sub(r'\s+', ' ', n)
+
+
+def build_blocks(streets, buildings):
+    """Block id per building: the face of the street network that holds the building's centroid (-1 = none)."""
+    es = [b['e'] for b in buildings]
+    ns = [b['n'] for b in buildings]
+    frame = box(min(es) - 400, min(ns) - 400, max(es) + 400, max(ns) + 400)
+    lines = [LineString(list(zip(s[0::2], s[1::2]))) for s in streets if len(s) >= 4]
+    lines.append(frame.exterior)
+    faces = [f for f in polygonize([unary_union(lines)]).geoms if f.area < 4e6]
+    tree = STRtree(faces)
+    out = []
+    for e, n in zip(es, ns):
+        p = Point(e, n)
+        fid = -1
+        for i in tree.query(p):
+            if faces[i].contains(p):
+                fid = int(i)
+                break
+        out.append(fid)
+    return out, len(faces)
+
+
+def landuse_of_buildings(landuse, buildings):
+    polys, kinds = [], []
+    for lu in landuse:
+        r = lu['ring']
+        if len(r) < 6:
+            continue
+        g = Polygon(list(zip(r[0::2], r[1::2])))
+        if not g.is_valid:
+            g = g.buffer(0)
+        if g.is_empty:
+            continue
+        polys.append(g)
+        kinds.append(lu['k'])
+    if not polys:
+        return [''] * len(buildings)
+    tree = STRtree(polys)
+    out = []
+    for b in buildings:
+        p = Point(b['e'], b['n'])
+        k = ''
+        for i in tree.query(p):
+            if polys[i].contains(p):
+                k = kinds[i]
+                if k in WORKS_LANDUSE:
+                    break
+        out.append(k)
+    return out
+
+
+def sourced_facts(b, j, items, labels, landmark):
+    """Everything the registers and tags say about one building.
+
+    Keys (all optional): yr, yrSrc, ar, arSrc, architect, n, c, rc, h, lv, pre1917, listed, period (y0, y1), brick.
+    """
+    tags = b['tags']
+    kind = tags.get('building', 'yes')
+    lv = levels_of(tags)
+    out = {}
+    wv = j.get('wv')
+    gkh = j.get('gkh')
+    wds = [items[d['q']] for d in j.get('wd', []) if d['q'] in items]
+    wd_sure = [items[d['q']] for d in j.get('wd', []) if d['q'] in items and d['via'] != 'point']
+
+    # --- a style named by a source, before the year is known
+    tag_raw = (tags.get('building:architecture') or tags.get('​building:architecture') or '').strip()
+    wv_style = style_from_wv(wv['style']) if wv else None
+    wd_qs = [q for it in wds for q in it.get('style', [])]
+    named = style_from_osm_tag(tag_raw, None, lv) if tag_raw else None
+    ambiguous_word = tag_raw.lower() in ('neoclassicism', 'neoclassical', 'baroque', 'modern', 'egyptian_revival')
+    want = None
+    if named and not ambiguous_word:
+        want = STYLE_YEARS.get(named)
+    elif wv_style:
+        want = STYLE_YEARS.get(wv_style)
+    elif wd_qs:
+        s0 = style_from_wd(wd_qs, None)
+        if s0 and not any(WD_STYLE.get(q, '').endswith('*') for q in wd_qs):
+            want = STYLE_YEARS.get(s0)
+
+    # --- years: (priority, year, exact, source)
+    cand = []
+    if wv:
+        phases = parse_phases(wv['year'] + ' ; ' + wv['author'])
+        f, sure = facade_phase(phases, wv['name'], wv['protection'], want, lv)
+        if f:
+            if f.exact and sure:
+                cand.append((1, f.rep, True, 'heritage'))
+            elif f.span <= 25:
+                cand.append((4, f.rep, False, 'heritage~'))
+            else:
+                out['period'] = (f.y0, f.y1)
+        out['listed'] = True
+    for key in ('start_date', 'building:year_built', 'year_of_construction', 'year_built', 'date_start'):
+        v = tags.get(key)
+        if not v:
+            continue
+        y, exact = parse_osm_date(v)
+        if y and 1700 <= y <= 2030:
+            cand.append((2 if exact else 5, y, exact, 'osm' if exact else 'osm~'))
+            break
+        con = osm_date_constraint(v)
+        if con and con[1] and con[1] <= 1918:
+            out['pre1917'] = True
+    for it in wds:
+        if not it.get('inception') or not (set(it.get('p31', [])) & WD_BUILDING):
+            continue                      # an organisation's founding date is not the building's date
+        y, prec = it['inception'][0]
+        if not 1700 <= y <= 2030:
+            continue
+        if prec >= 9:
+            cand.append((3, y, True, 'wikidata'))
+        elif prec == 8:
+            cand.append((5, y + 5, False, 'wikidata~'))
+        elif prec == 7:
+            out.setdefault('period', (y // 100 * 100, y // 100 * 100 + 99))
+    if gkh:
+        y = gkh['year'] or gkh['commissioned']
+        if y.isdigit():
+            y = int(y)
+            if y in GKH_PLACEHOLDER_YEARS:
+                out['pre1917'] = True
+            elif 1703 <= y <= 2030:
+                cand.append((6, y, True, 'gkh'))
+        if series_says_pre1917(gkh['series']):
+            out['pre1917'] = True
+    if any(q == 'Q121055800' for it in wds for q in it.get('heritage', [])):
+        out['pre1917'] = True             # "historically valuable city-forming object": by city law, pre-1917
+    yr = None
+    if cand:
+        cand.sort()
+        if want:                          # a year that contradicts the named style loses to one that fits it
+            ok = [c for c in cand if want[0] - 6 <= c[1] <= want[1] + 6]
+            cand = ok or cand
+        _, yr, exact, src = cand[0]
+        out['yr'] = yr
+        out['yrSrc'] = src
+
+    # --- style
+    brick = brick_hint(tags, ((wv or {}).get('name', '') + ' ' + tags.get('name', '')))
+    if any('Q40089' in it.get('material', []) for it in wd_sure) and yr and 1860 <= yr <= 1917:
+        brick = True
+    ar = src = None
+    if tag_raw:
+        ar = style_from_osm_tag(tag_raw, yr, lv)
+        src = 'tag' if ar else None
+    if not ar and wv_style:
+        ar, src = wv_style, 'source'
+    if not ar and wd_qs:
+        ar = style_from_wd(wd_qs, yr)
+        src = 'source' if ar else None
+    if not ar and yr:
+        ar, src = style_from_year(yr, b['id'], kind, brick), 'year'
+    if not ar and gkh and not out.get('pre1917'):
+        s = style_from_series(gkh['series'])
+        if s:
+            ar, src = s, 'source'
+    if not ar:
+        for key in ('design:ref', 'design:code:SPb', 'design'):
+            s = style_from_series(tags.get(key, ''))
+            if s:
+                ar, src = s, 'tag'
+                break
+    if ar:
+        out['ar'] = ar
+        out['arSrc'] = src
+    out['brick'] = brick
+
+    # --- people and names
+    arch = tags.get('architect', '').replace(';', '; ')
+    if not arch and wv:
+        arch = architect_names(wv['author'])
+    if not arch:
+        names = [labels.get(q, '') for it in wds for q in it.get('architect', [])]
+        arch = '; '.join([n for n in names if n][:3])
+    if arch:
+        out['architect'] = re.sub(r'\s+', ' ', arch).strip()[:120]
+    if not tags.get('name'):
+        n = ''
+        if wv and wv['score'] >= 2 and wv['name'] and not GENERIC_NAME.match(clean_name(wv['name'])):
+            n = clean_name(wv['name'])
+        if not n:
+            for it in wd_sure:
+                lab = it.get('label', '')
+                if lab and not GENERIC_NAME.match(lab):
+                    n = lab
+                    break
+        if n and len(n) <= 90:
+            out['n'] = n
+
+    # --- the hand-made landmark table overrides everything
+    if landmark:
+        for k in ('yr', 'ar', 'c', 'rc', 'h', 'lv', 'architect'):
+            if k in landmark:
+                out[k] = landmark[k]
+        if landmark.get('n') and not tags.get('name'):
+            out['n'] = landmark['n']          # OSM's own name stays when there is one
+        if 'ar' in landmark:
+            out['arSrc'] = landmark.get('arSrc', 'source')
+        if 'yr' in landmark:
+            out['yrSrc'] = 'landmark'
+        out['landmark'] = True
+    return out
+
+
+class Estimator:
+    """Style of a building no register describes, from its type, storeys, land use and dated neighbours."""
+
+    def __init__(self, B, idx, block, landuse, facts, decided):
+        self.B, self.idx, self.block, self.landuse, self.facts, self.decided = B, idx, block, landuse, facts, decided
+        n = len(B)
+        self.lvs = [levels_of(b['tags']) for b in B]
+        self.known = [i for i in range(n) if decided[i] and decided[i][1] in ('tag', 'source', 'year')
+                      and decided[i][0] not in ('utility', 'industrial')]
+        self.kx = np.array([[B[i]['e'], B[i]['n']] for i in self.known])
+        self.ktree = STRtree([Point(x, y) for x, y in self.kx])
+        self.plot = [{(st, h.n1, h.letter, h.k) for st, h in idx.pairs[i]} for i in range(n)]
+        self.lv_tab = defaultdict(Counter)       # era -> storey bucket -> count (known storeys only)
+        self.ty_tab = defaultdict(Counter)
+        self.st_lv = defaultdict(Counter)
+        self.era_n = Counter()
+        self.global_style = Counter()
+        for i in self.known:
+            s = decided[i][0]
+            era = ERA_OF[s]
+            self.era_n[era] += 1
+            self.global_style[s] += 1
+            self.ty_tab[era][type_bucket(B[i]['tags'].get('building', 'yes'))] += 1
+            if self.lvs[i] is not None:
+                self.lv_tab[era][lv_bucket(self.lvs[i])] += 1
+                self.st_lv[s][lv_bucket(self.lvs[i])] += 1
+
+    @staticmethod
+    def _like(tab, key, bucket, nb):
+        if bucket == '?':
+            return 1.0                       # missing storeys carry no information
+        c = tab[key]
+        return (c[bucket] + 1.0) / (sum(c.values()) + nb)
+
+    def votes(self, i, listed, skip_self=False):
+        b = self.B[i]
+        lv = self.lvs[i]
+        votes = Counter()
+        p = Point(b['e'], b['n'])
+        for kidx in self.ktree.query(p.buffer(NEIGH_RADIUS)):
+            jn = self.known[kidx]
+            if skip_self and jn == i:
+                continue
+            d = math.hypot(self.kx[kidx][0] - b['e'], self.kx[kidx][1] - b['n'])
+            if d > NEIGH_RADIUS:
+                continue
+            w = 1.0 / (1.0 + (d / KERNEL) ** 2)
+            if self.plot[i] and self.plot[i] & self.plot[jn]:
+                w *= W_SAME_PLOT
+            if self.block[i] >= 0 and self.block[i] == self.block[jn]:
+                w *= W_SAME_BLOCK
+            if lv is not None and self.lvs[jn] is not None:
+                dl = abs(lv - self.lvs[jn])
+                w *= 1.5 if dl <= 1 else (0.4 if dl >= 3 else 1.0)
+            s, origin = self.decided[jn][0], self.decided[jn][1]
+            if origin == 'year':
+                w *= 0.8
+            if self.facts[jn].get('listed') and not listed and s in ('classicism', 'art_nouveau',
+                                                                     'neoclassical_revival', 'baroque',
+                                                                     'petrine_baroque'):
+                w *= LISTED_BIAS
+            votes[s] += w
+        return votes
+
+    def predict(self, i, f, skip_self=False):
+        """-> (style, how). `f` = the building's own facts (pre1917, listed, period, brick)."""
+        b = self.B[i]
+        tags = b['tags']
+        kind = tags.get('building', 'yes')
+        lv = self.lvs[i]
+        votes = self.votes(i, bool(f.get('listed')), skip_self)
+        # an unlisted, undated building is never Baroque: such votes speak for "old house", i.e. classicism
+        if not f.get('period'):
+            for s in ('baroque', 'petrine_baroque'):
+                if votes[s]:
+                    votes['classicism'] += votes.pop(s)
+        era_votes = Counter()
+        for s, w in votes.items():
+            era_votes[ERA_OF[s]] += w
+        tot = sum(era_votes.values())
+        works = self.landuse[i] in WORKS_LANDUSE
+        if f.get('pre1917') or f.get('listed'):
+            era, how = 'historic', 'a register says pre-1917, style from neighbours'
+        elif kind in SACRED_TYPES:
+            era, how = 'historic', 'church'
+        else:
+            nk = max(1, len(self.known))
+            score = {}
+            for e in ERAS:
+                prior = (era_votes[e] + 0.02 * self.era_n[e] / nk) if tot > 0 else self.era_n[e] / nk
+                score[e] = (prior * self._like(self.lv_tab, e, lv_bucket(lv), 7)
+                            * self._like(self.ty_tab, e, type_bucket(kind), 6))
+            if lv is not None and lv >= 8:
+                score['historic'] = 0.0                      # nothing before 1917 has eight storeys here
+            if lv is not None and lv >= 10:
+                for e in ('avantgarde', 'stalinist', 'khrushchev'):
+                    score[e] *= 0.15
+            clad = (tags.get('building:cladding') or '') + ' ' + (tags.get('building:material') or '')
+            if 'panel' in clad:
+                score['historic'] = score['stalinist'] = score['avantgarde'] = 0.0
+            if 'glass' in clad:
+                score = {e: (v if e == 'contemporary' else v * 0.05) for e, v in score.items()}
+            era = max(ERAS, key=lambda e: score[e])
+            how = 'neighbours' if tot > 0 else 'no dated neighbour within 250 m: type and storeys'
+        if works and kind == 'yes':
+            # a works building is red-brick only on evidence: a register, a brick tag, or red-brick neighbours
+            red = votes['brick_style'] >= 0.35 * tot if tot > 0 else False
+            if f.get('pre1917') or f.get('listed') or (era == 'historic' and (red or f.get('brick'))):
+                return 'brick_style', how + ', on industrial land'
+            if era == 'historic' or not self.idx.pairs[i]:
+                return 'industrial', how + ', on industrial land'
+        if era != 'historic':
+            return ERA_STYLE[era], how
+        allow = list(EST_HISTORIC)
+        if f.get('period'):
+            lo, hi = f['period']
+            allow = [s for s in HISTORIC if STYLE_YEARS[s][0] <= hi and STYLE_YEARS[s][1] >= lo] or allow
+        have = sum(votes[s] for s in allow) > 0
+        wts = {}
+        for s in allow:
+            base = votes[s] if have else self.global_style[s]
+            wts[s] = (base * self._like(self.st_lv, s, lv_bucket(lv), 7)) ** SHARPEN
+        if 'brick_style' in wts:
+            if f.get('brick'):
+                wts['brick_style'] = wts['brick_style'] * 4 + 0.25 * sum(wts.values())
+            elif kind in RESIDENTIAL or kind in SACRED_TYPES:
+                wts['brick_style'] *= 0.3
+        if kind in SACRED_TYPES:
+            wts = {s: w for s, w in wts.items() if s in ('classicism', 'eclectic')} or {'eclectic': 1.0}
+        return (pick(wts, unit(b['id'], 'estimate')) or 'eclectic'), how
+
+
+def main(city_dir: str):
+    city = City(city_dir)
+    osm = load_json(city.path('osm_buildings.json'))
+    if not osm:
+        log('run osm_extract.py first')
+        return 1
+    joined = load_json(city.path('joined.json'), {})
+    wd = load_json(city.path('wikidata.json'), {'items': {}, 'labels': {}})
+    net = load_json(city.path('osm_streets.json'), {'streets': [], 'landuse': []})
+    B = osm['buildings']
+    n = len(B)
+    idx = Index(city, B)
+    log(f'build: {n} buildings; computing blocks')
+    block, n_faces = build_blocks(net['streets'], B)
+    landuse = landuse_of_buildings(net.get('landuse', []), B)
+
+    # --- landmarks: located by OSM id, by Wikidata id or by a point inside the footprint
+    lm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cities', city.id + '_landmarks.json')
+    lm_by_b = {}
+    lm_report = []
+    by_id = {b['id']: i for i, b in enumerate(B)}
+    for lm in load_json(lm_path, {'landmarks': []})['landmarks']:
+        hit = []
+        if lm.get('osm'):
+            ids = lm['osm'] if isinstance(lm['osm'], list) else [lm['osm']]
+            hit = [by_id[x] for x in ids if x in by_id]
+        if not hit and lm.get('wikidata'):
+            hit = [i for i, b in enumerate(B) if lm['wikidata'] in re.split(r'[;, ]+', b['tags'].get('wikidata', ''))]
+        if not hit and 'lat' in lm:
+            i = idx.at_point(*city.to_en(lm['lat'], lm['lon']))
+            hit = [i] if i is not None else []
+        for i in hit:
+            lm_by_b[i] = lm
+        lm_report.append({'name': lm.get('n', ''), 'buildings': [B[i]['id'] for i in hit],
+                          'osmNames': [B[i]['tags'].get('name', '') for i in hit]})
+        if not hit:
+            log(f'  landmark not found in OSM: {lm.get("n")}')
+
+    facts = [sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'], lm_by_b.get(i))
+             for i, b in enumerate(B)]
+
+    # --- rules by building type for what no register describes
+    decided = [None] * n      # (style, origin, how)
+    for i, b in enumerate(B):
+        f = facts[i]
+        tags = b['tags']
+        kind = tags.get('building', 'yes')
+        if f.get('ar'):
+            decided[i] = (f['ar'], f['arSrc'], 'landmark table' if f['arSrc'] == 'estimate' else '')
+            continue
+        heritage = f.get('listed') or f.get('pre1917')
+        if kind in UTILITY_TYPES and not heritage:
+            decided[i] = ('utility', 'estimate', 'building type')
+        elif 'power' in tags and kind in ('yes', 'service') and not heritage:
+            decided[i] = ('utility', 'estimate', 'building type')
+        elif kind in INDUSTRIAL_TYPES:
+            decided[i] = ('brick_style' if (heritage and kind != 'hangar') else 'industrial', 'estimate', 'building type')
+        elif kind == 'yes' and b['area'] < TINY_AREA and not idx.pairs[i] and not heritage and not tags.get('name'):
+            decided[i] = ('utility', 'estimate', 'footprint under 30 m2, no address')
+        elif landuse[i] == 'garages' and kind == 'yes' and not heritage:
+            decided[i] = ('utility', 'estimate', 'on garage land')
+        elif kind == 'construction':
+            decided[i] = ('contemporary', 'estimate', 'under construction')
+
+    est = Estimator(B, idx, block, landuse, facts, decided)
+
+    # --- leave-one-out check of the estimator on the buildings whose style is known
+    cv = Counter()
+    conf = defaultdict(Counter)
+    for i in est.known:
+        truth = decided[i][0]
+        if B[i]['tags'].get('building', 'yes') in UTILITY_TYPES | INDUSTRIAL_TYPES:
+            continue
+        guess, _ = est.predict(i, {'brick': facts[i].get('brick')}, skip_self=True)
+        cv['n'] += 1
+        cv['style'] += guess == truth
+        cv['era'] += ERA_OF.get(guess) == ERA_OF[truth]
+        cv['eclectic baseline'] += truth == 'eclectic'
+        conf[truth][guess] += 1
+
+    for i in range(n):
+        if decided[i] is None:
+            style, how = est.predict(i, facts[i])
+            decided[i] = (style, 'estimate', how)
+
+    # --- write
+    out = {}
+    c_src, c_style, c_yr_src, decade, how_all = Counter(), Counter(), Counter(), Counter(), Counter()
+    c_style_src = defaultdict(Counter)
+    decisions = {}
+    for i, b in enumerate(B):
+        f = facts[i]
+        style, origin, how = decided[i]
+        rec = {}
+        if 'yr' in f:
+            rec['yr'] = int(f['yr'])
+            rec['yrSrc'] = f['yrSrc']
+            c_yr_src[f['yrSrc']] += 1
+            decade[int(f['yr']) // 10 * 10] += 1
+        rec['ar'] = style
+        rec['arSrc'] = origin
+        for k in ('n', 'c', 'rc', 'lv', 'h', 'architect'):
+            if k in f:
+                rec[k] = f[k]
+        out[str(b['id'])] = rec
+        c_src[origin] += 1
+        c_style[style] += 1
+        c_style_src[style][origin] += 1
+        if origin == 'estimate':
+            how_all[how] += 1
+        decisions[str(b['id'])] = {'ar': style, 'src': origin, 'how': how, 'e': b['e'], 'n': b['n'],
+                                   'lv': est.lvs[i], 'k': b['tags'].get('building', 'yes'), 'block': block[i],
+                                   'lu': landuse[i], 'area': b['area']}
+    assert all(r['ar'] in STYLES for r in out.values())
+    with open(city.enrich_json + '.tmp', 'w', encoding='utf-8') as fh:
+        fh.write('{\n')
+        keys = sorted(out, key=int)
+        for k, key in enumerate(keys):
+            fh.write(f'"{key}":' + json.dumps(out[key], ensure_ascii=False, separators=(',', ':'))
+                     + (',\n' if k + 1 < len(keys) else '\n'))
+        fh.write('}\n')
+    os.replace(city.enrich_json + '.tmp', city.enrich_json)
+
+    area_by = Counter()
+    for i, b in enumerate(B):
+        area_by[decided[i][1]] += b['area']
+    stats = {
+        'buildings': n, 'blocks': n_faces,
+        'arSrc': dict(c_src),
+        'footprintShareBySrc': {k: round(v / sum(area_by.values()), 4) for k, v in area_by.items()},
+        'styles': {s: c_style[s] for s in STYLES},
+        'stylesBySrc': {s: dict(c_style_src[s]) for s in STYLES},
+        'yrSrc': dict(c_yr_src), 'withYear': sum(c_yr_src.values()),
+        'decades': {str(k): v for k, v in sorted(decade.items())},
+        'estimateHow': dict(how_all),
+        'withArchitect': sum(1 for r in out.values() if 'architect' in r),
+        'withName': sum(1 for r in out.values() if 'n' in r),
+        'withColour': sum(1 for r in out.values() if 'c' in r),
+        'withHeight': sum(1 for r in out.values() if 'h' in r),
+        'landmarkBuildings': sum(1 for f in facts if f.get('landmark')),
+        'osmTagCoverage': {
+            'start_date or year tag': sum(1 for b in B if any(k in b['tags'] for k in ('start_date', 'building:year_built', 'year_of_construction'))),
+            'building:architecture': sum(1 for b in B if 'building:architecture' in b['tags']),
+            'building:levels': sum(1 for b in B if 'building:levels' in b['tags']),
+            'building:colour': sum(1 for b in B if 'building:colour' in b['tags']),
+            'wikidata': sum(1 for b in B if 'wikidata' in b['tags']),
+        },
+        'leaveOneOut': {'n': cv['n'], 'styleAccuracy': round(cv['style'] / max(1, cv['n']), 4),
+                        'eraAccuracy': round(cv['era'] / max(1, cv['n']), 4),
+                        'alwaysEclecticBaseline': round(cv['eclectic baseline'] / max(1, cv['n']), 4),
+                        'confusion': {t: dict(g) for t, g in conf.items()}},
+        'landmarks': lm_report,
+    }
+    save_json(city.path('build_stats.json'), stats, indent=1)
+    save_json(city.path('decisions.json'), decisions)
+    log(f'build: wrote {len(out)} buildings -> {city.enrich_json} ({os.path.getsize(city.enrich_json) / 1e6:.2f} MB)')
+    log('  arSrc: ' + ', '.join(f'{k} {v}' for k, v in c_src.most_common()))
+    log('  years: ' + ', '.join(f'{k} {v}' for k, v in c_yr_src.most_common()) + f' (total {stats["withYear"]})')
+    log('  styles: ' + ', '.join(f'{s} {c_style[s]}' for s in STYLES))
+    lo = stats['leaveOneOut']
+    log(f'  leave-one-out on {lo["n"]} known buildings: style {lo["styleAccuracy"]:.1%}, era {lo["eraAccuracy"]:.1%}'
+        f' (always "eclectic": {lo["alwaysEclecticBaseline"]:.1%})')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else 'cities/spb'))
