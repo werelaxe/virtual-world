@@ -97,10 +97,29 @@ export function build(k, env) {
   // the return arms of each corner (along the other side) are the next side's first arm: the corners close
   // themselves because every side starts at its left corner and the previous side ends at it
   if (!g.far) {
-    // the first lines of the best-known text, on the end face west of the front opening
-    g.push().at(-S + ARM + 0.02, 0, S - T / 2).rotY(90);
-    g.text({ text: 'НЕ ЖЕРТВЫ — ГЕРОИ\nЛЕЖАТ ПОД ЭТОЙ\nМОГИЛОЙ', h: 0.12, w: 3.0, x: 0, y: 0.75, z: 0, mat: k.mat(K.stone, '#5E5450'), font: 'serif', spacing: 0.04 });
-    g.pop();
+    // the eight end faces beside the openings carry Lunacharsky's texts: the first lines of the two best known
+    // are written out; the other six faces get the carved lines of a text without words (not invented ones)
+    const e = S - ARM - 0.02, c = S - T / 2;
+    const faces = [
+      [-e, c, 90, 'НЕ ЖЕРТВЫ — ГЕРОИ\nЛЕЖАТ ПОД ЭТОЙ\nМОГИЛОЙ'],
+      [e, c, -90, 'БЕССМЕРТЕН ПАВШИЙ\nЗА ВЕЛИКОЕ ДЕЛО'],
+      [-e, -c, 90, null], [e, -c, -90, null],
+      [-c, -e, 0, null], [-c, e, 180, null],
+      [c, -e, 0, null], [c, e, 180, null],
+    ];
+    const carved = k.mat(K.stone, '#5E5450');
+    for (const [x, z, deg, text] of faces) {
+      g.push().at(x, 0, z).rotY(deg);
+      if (text) g.text({ text, h: 0.12, w: 3.0, x: 0, y: 0.75, z: 0, mat: carved, font: 'serif', spacing: 0.04 });
+      else if (g.near) {
+        g.mat(carved);
+        for (let i = 0; i < 5; i++) {
+          const w = i === 4 ? 1.1 : 2.2 - (i % 2) * 0.3;
+          g.quad([-w / 2, 0.98 - i * 0.12, 0.005], [w / 2, 0.98 - i * 0.12, 0.005], [w / 2, 1.04 - i * 0.12, 0.005], [-w / 2, 1.04 - i * 0.12, 0.005]);
+        }
+      }
+      g.pop();
+    }
     // the grave slabs, three along each inner face
     g.mat(k.mat(K.polished, '#6E5E5A')).flood(0.4);
     for (let side = 0; side < 4; side++) {

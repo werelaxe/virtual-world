@@ -16,7 +16,7 @@ From the repository root. `-I` is required: the OSM extract and every downloaded
 .venv/bin/python -I tools/enrich/join.py             cities/spb   #  3 s  registers -> buildings
 .venv/bin/python -I tools/enrich/build.py            cities/spb   #  6 s  writes cities/spb/enrich.json
 .venv/bin/python -I tools/enrich/report.py           cities/spb   #  8 s  maps into docs/style/, tables into the cache
-.venv/bin/python -I -m pytest tools/enrich -q -p no:cacheprovider #       12 tests: addresses, datings
+.venv/bin/python -I -m pytest tools/enrich -q -p no:cacheprovider #       34 tests: addresses, datings, names, the faults of sources.md 5.4
 ```
 
 Times are from a warm cache. The order matters only left to right: `fetch_wikidata.py` reads the Wikidata ids found
@@ -39,8 +39,12 @@ The result is deterministic: the same cache gives a byte-identical `enrich.json`
 | `report.py` | `decisions.json`, `build_stats.json`, `join_stats.json` | `docs/style/enrich-<id>-provenance.png`, `docs/style/enrich-<id>-styles.png`, `report_tables.md` |
 
 Library modules: `vwe_common.py` (paths, city config, polite cached HTTP), `vwe_address.py` (Russian address
-normalisation), `vwe_dates.py` (heritage dating prose, OSM dates), `vwe_style.py` (vocabulary and every mapping
-table).
+normalisation), `vwe_dates.py` (heritage dating prose and its phases with their people, OSM dates),
+`vwe_people.py` (who in the prose is an architect, names in the nominative and one format «И. О. Фамилия»),
+`vwe_style.py` (vocabulary and every mapping table).
+
+Tests: `test_address.py`, `test_dates.py`, `test_people.py`, and `test_faults.py`, which holds one test or more for
+each of the nine faults of the fact check in `docs/style/sources.md` 5.4, on the register texts of its examples.
 
 To debug one building, look it up by id in `decisions.json` (style, origin, rule, block, land use) and in
 `joined.json` (the register records it received).

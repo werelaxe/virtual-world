@@ -55,7 +55,11 @@ vFacCell = aCell;
 vFacWin = aWin;`;
 
 const VERTEX_PROJECT = /* glsl */ `
-vFacWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`;
+#ifdef USE_BATCHING
+vFacWPos = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz; // mid tiles: facade/midBatch.js
+#else
+vFacWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`;
 
 const FRAGMENT_HEADER = /* glsl */ `
 uniform float uNight;
@@ -76,7 +80,7 @@ varying vec3 vFacWPos;
 #include <vw_noise>
 // scale of the environment (sky) reflection of three.js on this fragment, set by facWindow on glass
 float facEnvK = 1.0;
-#define FAC_FLOOD_GAIN 0.6
+#define FAC_FLOOD_GAIN 0.45
 // Lamp light inside a lit room. The night exposure is about 1.7 and bloom starts at 1.25 exposed: a room at
 // about 0.9-1.6 exposed keeps the colour of its lamp (life.md 10.5) and its ceiling glows a little, instead of
 // burning white.
@@ -155,7 +159,8 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
       c = mix(c, c * vec3(1.08, 1.03, 0.9), smoothstep(0.62, 0.7, pch) * 0.6);
       c = mix(c, vec3(dot(c, vec3(0.33))) * 0.85, smoothstep(0.3, 0.2, pch) * (mat == 13 ? 0.55 : 0.3));
     }
-    if (mat == 14) c *= mix(0.72, 1.0, smoothstep(1.5, 1.56, wp.y));
+    // a carriage passage: a dark tunnel lit only from its two ends (no sky, no sun inside), worn and sooty
+    if (mat == 14) c *= 0.62 * mix(0.72, 1.0, smoothstep(1.5, 1.56, wp.y));
     if (mat == 1 || mat == 2) {
       // rustication: grooves every 0.42 m, bevelled; blocks staggered for the block kind
       float gh = 0.42;
@@ -325,10 +330,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     // open by day: the shop is lit inside, dimmer than the sunlit street, so the window shows a room, not a hole
     float day = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
     // at night as bright as a lit room, by day dimmer than the street
-    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * mix(0.75, 1.18, day);
+    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * mix(0.6, 1.18, day);
     // (a room lit by lamps is several times darker than a sunlit street: the goods show, the window stays darker
     // than the wall)
-    on = max(on, day * step(h.y, 0.9) * 0.2);
+    on = max(on, day * step(h.y, 0.9) * 0.11);
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
@@ -344,7 +349,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   // 35-45 degrees; only steeper rays see the sky (and old glass is a dull mirror). Each window sees a little
   // more or less of it. The houses across: a greyed mix of the ground light, darker than the wall.
   float skyVis = smoothstep(0.32 + 0.2 * h.y, 0.72 + 0.12 * h.x, R.y);
-  vec3 across = mix(uAmbientGround, vec3(dot(uAmbientGround, vec3(0.33))), 0.5) * (0.28 + 0.12 * h.z);
+  vec3 across = mix(uAmbientGround, vec3(dot(uAmbientGround, vec3(0.33))), 0.5) * (0.42 + 0.2 * h.z);
 #ifdef USE_ENVMAP
   // three.js mirrors the environment (the sky) itself: scale it down where the houses across are seen instead
   facEnvK = mix(1.0, (0.18 + 0.62 * skyVis) * (1.0 - 0.9 * pane.x), glass);
@@ -355,8 +360,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 sky = mix(across, skyC * 0.8, skyVis) * (0.4 + fres * 0.9);
 #endif
   float dayShop = lit == 2 ? 1.0 - clamp(uNight * 2.5, 0.0, 1.0) : 0.0;
-  // at night too a shop shows its goods lit and in colour in front of a dimmer room, never black cut-outs
-  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.72 + 0.28 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), goodsTint, shelf * max(dayShop, float(lit == 2)));
+  // at night too a shop shows its goods lit and in colour in front of a dimmer room, never black cut-outs; under
+  // their spots the goods keep their full colour (the glass greys them only by day)
+  vec3 gT = mix(goodsTint * goodsTint * 1.6, goodsTint, dayShop);
+  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.55 + 0.45 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
   emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * roomLight);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
@@ -729,7 +736,7 @@ if (facOn) {
         float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(fV, fN), 0.0, 1.0), 5.0);
         float on = step(0.03, max(uWindowLight, uNight * 0.5)) * step(hsh, 0.8);
         // an open shop by day: its door shows the lit room like its windows (facWindow), dimmer than the street
-        if (variant == 6) on = max(on, 0.2 * (1.0 - clamp(uNight * 2.5, 0.0, 1.0)));
+        if (variant == 6) on = max(on, 0.07 * (1.0 - clamp(uNight * 2.5, 0.0, 1.0)));
         vec3 lampC = variant == 6 ? vec3(1.0, 0.92, 0.8) * 1.1 : vec3(0.9, 0.75, 0.5) * 0.6;
         fCol = mix(fCol, vec3(0.015), glassA);
         // the glass of a door at eye level mirrors the houses across the street, not the sky (as facWindow)
@@ -791,9 +798,9 @@ ${MODERN_SHEET}
   // cornice shine down, 3 000 K #FFE2B8; each storey gets a soft gradient, ledges catch the light, glass stays dark.
   if (uFacFlood > 0.001 && (fFlags / 64) % 2 == 1 && fcode != 17) {
     float fy = vFacWPos.y;
-    float upL = smoothstep(0.6, 4.8, fy) * exp(-max(fy - 4.8, 0.0) * 0.15);
+    float upL = smoothstep(0.6, 4.8, fy) * exp(-max(fy - 4.8, 0.0) * 0.22);
     float dnL = smoothstep(9.0, 19.5, fy) * (1.0 - smoothstep(23.5, 27.0, fy));
-    float fl = 0.14 + 0.9 * upL + 0.5 * dnL;
+    float fl = 0.08 + upL + 0.55 * dnL;
     fl *= 1.0 + 1.1 * max(-fN.y, 0.0) * (upL + 0.3) + 0.35 * max(fN.y, 0.0) * dnL;
     // one flood every 3-4 m along the front
     fl *= 0.84 + 0.16 * cos(fM.x * 1.75 + fSeed);

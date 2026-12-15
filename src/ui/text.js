@@ -325,6 +325,62 @@ export function isDocumented(b) {
   return !!(b && (b.n || b.landmark));
 }
 
+/** Where an approximate year comes from (`ys` 5..8, docs/data-format.md "Fact sources"), for the card. */
+const YEAR_APPROX_SOURCE = {
+  5: 'по реестру жилого фонда',
+  6: 'по реестру памятников',
+  7: 'по OpenStreetMap',
+  8: 'по Викиданным',
+};
+
+const isStructural = (ar) => ar === 'utility' || ar === 'industrial';
+
+/**
+ * How certain the year and the style of a building are. The tile record says where each comes from
+ * (`ys`, `as`: docs/data-format.md "Fact sources"): a year from the landmark table, the heritage list,
+ * an exact OSM tag or Wikidata (ys 1..4) is a fact; a housing-register year (5) and approximate datings (6..8)
+ * are not. A style from a tag or a register (as 1, 2) is a fact, an estimate (4) is not, and a style derived
+ * from the year (3) only when that year is a fact outside 1898..1917, where three styles were built side by side.
+ * Tiles baked without the codes (missing = unknown) fall back to `isDocumented`.
+ * @param {{yr?: number, ys?: number, ar?: string, as?: number, n?: string, landmark?: string|null}} b
+ * @returns {{year: 'exact'|'approx'|null, style: 'sure'|'likely'|null}}
+ */
+export function factCertainty(b) {
+  const doc = isDocumented(b);
+  let year = null;
+  if (b && b.yr) {
+    if (b.ys >= 1 && b.ys <= 4) year = 'exact';
+    else if (b.ys >= 5 && b.ys <= 8) year = 'approx';
+    else year = doc ? 'exact' : 'approx';
+  }
+  let style = null;
+  if (b && b.ar) {
+    if (isStructural(b.ar) || b.as === 1 || b.as === 2) style = 'sure';
+    else if (b.as === 3) style = year === 'exact' && !(b.yr >= 1898 && b.yr <= 1917) ? 'sure' : 'likely';
+    else if (b.as === 4) style = 'likely';
+    else style = doc ? 'sure' : 'likely';
+  }
+  return { year, style };
+}
+
+/** Why the card words a fact as likely, from the source codes; '' when the codes are unknown. */
+function doubtNote(b, f) {
+  const why = [];
+  if (f.year === 'approx') {
+    if (b.ys === 5) why.push('Год взят из реестра жилого фонда: там нередко стоит год перестройки дома.');
+    else if (b.ys >= 6 && b.ys <= 8) why.push('Источник датирует здание лишь приблизительно.');
+    else return '';
+  }
+  if (f.style === 'likely') {
+    if (b.as === 4) why.push('Стиль оценён по соседней застройке и типу здания.');
+    else if (b.as === 3 && b.yr >= 1898 && b.yr <= 1917) {
+      why.push(`Стиль выведен из года постройки: в${NBSP}1898–1917${NBSP}годах рядом строили эклектику, модерн и неоклассицизм.`);
+    } else if (b.as === 3) why.push('Стиль выведен из приблизительного года постройки.');
+    else return '';
+  }
+  return why.length ? `${why.join(' ')} Возможны неточности.` : '';
+}
+
 /** Era of a year, in words, for buildings without a style class. */
 function centuryOf(year) {
   const c = Math.floor((year - 1) / 100) + 1;
@@ -338,17 +394,14 @@ function centuryOf(year) {
  * @returns {{title: string, sub: string}}
  */
 export function buildingLabel(b) {
-  const sure = isDocumented(b);
+  const f = factCertainty(b);
   const kind = BUILDING_KINDS[b.k] || '';
   const title = b.n || (b.ad ? capitalize(tidyAddress(b.ad)) : kind ? capitalize(kind) : 'Здание без адреса');
   const parts = [];
   if (b.n && b.ad) parts.push(shortAddress(b.ad));
-  if (b.yr) parts.push(sure ? String(b.yr) : `ок.${NBSP}${b.yr}`);
+  if (b.yr) parts.push(f.year === 'exact' ? String(b.yr) : `≈${NBSP}${b.yr}`);
   const style = STYLE_SHORT[b.ar];
-  if (style && style !== title.toLowerCase()) {
-    const structural = b.ar === 'utility' || b.ar === 'industrial';
-    parts.push(sure || structural ? style : `вероятно, ${style}`);
-  }
+  if (style && style !== title.toLowerCase()) parts.push(f.style === 'sure' ? style : `вероятно, ${style}`);
   return { title, sub: parts.join(' · ') };
 }
 
@@ -359,35 +412,33 @@ export function buildingLabel(b) {
  * @returns {{kicker: string, title: string, rows: Array<[string, string]>, note: string}}
  */
 export function buildingCard(b) {
-  const sure = isDocumented(b);
+  const f = factCertainty(b);
   const kind = BUILDING_KINDS[b.k] || '';
   const rows = [];
   const title = b.n || (b.ad ? capitalize(tidyAddress(b.ad)) : kind ? capitalize(kind) : 'Здание без адреса');
   if (b.n && b.ad) rows.push(['Адрес', capitalize(tidyAddress(b.ad))]);
   if (kind && title.toLowerCase() !== kind) rows.push(['Назначение', kind]);
   if (b.yr) {
-    rows.push(['Год постройки', sure ? `${b.yr}` : `около ${b.yr} (по открытым реестрам)`]);
+    rows.push(['Год постройки', f.year === 'exact' ? `${b.yr}` : `около ${b.yr} (${YEAR_APPROX_SOURCE[b.ys] || 'по открытым реестрам'})`]);
   } else if (STYLE_PERIOD[b.ar]) {
     rows.push(['Время постройки', `предположительно ${STYLE_PERIOD[b.ar]}`]);
   }
   const style = STYLE_NAMES[b.ar];
-  if (style) {
-    const structural = b.ar === 'utility' || b.ar === 'industrial';
-    rows.push([structural ? 'Тип' : 'Стиль', sure || structural ? style : `вероятно, ${style}`]);
-  }
+  if (style) rows.push([isStructural(b.ar) ? 'Тип' : 'Стиль', f.style === 'sure' ? style : `вероятно, ${style}`]);
   if (b.lv && !b.nw) rows.push(['Этажей', String(b.lv)]);
   if (b.h) rows.push(['Высота', `около ${fmtNum(b.h)}${NBSP}м`]);
   let note = '';
-  if (!sure && (b.yr || style)) {
+  if (f.year === 'approx' || f.style === 'likely') {
     note =
+      doubtNote(b, f) ||
       'Год и стиль рядовых домов взяты из открытых реестров, а там, где сведений нет, оценены по соседней застройке. Возможны неточности.';
-  } else if (sure && b.yr && b.yr < 1840 && b.lv >= 5) {
+  } else if (f.year === 'exact' && b.yr < 1840 && b.lv >= 5) {
     note = `Дата относится к первой постройке на участке: нынешний фасад, вероятно, появился позже, чем в ${b.yr}${NBSP}году.`;
   } else if (!b.yr && !style) {
     note = 'В открытых данных об этом здании почти ничего нет.';
   }
-  const era = !b.yr || !sure ? '' : centuryOf(b.yr);
-  return { kicker: sure ? `Здание${era ? ' · ' + era : ''}` : 'Здание', title, rows, note };
+  const era = f.year === 'exact' ? centuryOf(b.yr) : '';
+  return { kicker: era ? `Здание · ${era}` : 'Здание', title, rows, note };
 }
 
 /* --------------------------------------------------------------------------------------- landmark groups */

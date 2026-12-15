@@ -115,7 +115,7 @@ export function midStairBits(vp, seg, N) {
   if (!seg.cols || vp.raised) return bits;
   let s0 = -1;
   for (let k = 0; k < N && k < seg.cols.length; k++) {
-    if (seg.cols[k] !== COL_STAIR) continue;
+    if (seg.cols[k] !== COL_STAIR && !(seg.front && seg.cols[k] === COL_DOOR)) continue;
     if (s0 < 0) {
       if (k > 14) break;
       s0 = k;

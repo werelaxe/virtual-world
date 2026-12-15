@@ -54,7 +54,8 @@ def test_facade_phase_rules():
     assert f('1901-1902 гг., 1790-е гг.', name='Дом', want_years=(1760, 1840)) == (1794, True)
     # ambiguous: two undescribed phases
     assert f('1833-1834 гг.; арх. Г.А. Боссэ, 1884-1885 гг., арх. А.Р. Гешвенд', name='Дом Боссе') == (1885, False)
-    assert f('1819-1825 гг., 1895-1898 гг.', name='Михайловский дворец') == (1825, False)
+    # a monumental building keeps the first phase that names an architect (the later names are interiors)
+    assert f('1819-1825 гг., 1895-1898 гг.', name='Михайловский дворец') == (1825, True)
     # a predecessor on the plot listed first: the known style or the storeys settle it
     assert f('1762-1768 гг.; 1839-1844 гг., арх. Штакеншнейдер', name='Мариинский дворец',
              want_years=(1841, 1905)) == (1844, True)
@@ -68,7 +69,13 @@ def test_osm_dates():
     assert parse_osm_date('1901..1904') == (1904, True)
     assert parse_osm_date('1902-1903') == (1903, True)
     assert parse_osm_date('~1730') == (1730, False)
-    assert parse_osm_date('C18') == (1750, False)
+    # a century is a constraint, never a year (fault 6 of sources.md 5.4: Bobrinsky Palace "C18" is of 1792-1796)
+    assert parse_osm_date('C18') == (None, False)
+    assert parse_osm_date('early C19') == (None, False)
+    assert osm_date_constraint('C18') == (1700, 1799)
+    assert osm_date_constraint('early C19') == (1800, 1840)
+    assert osm_date_constraint('late C18;C19') == (1760, 1899)
+    assert parse_osm_date('C18..;1836..1840') == (1836, False)        # a real year inside a mixed value still counts
     assert parse_osm_date('1860s') == (1865, False)
     assert parse_osm_date('before 1917') == (None, False)
     assert osm_date_constraint('before 1917') == (None, 1917)

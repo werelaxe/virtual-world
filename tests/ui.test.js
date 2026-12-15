@@ -15,6 +15,7 @@ import {
   shortAddress,
   tidyAddress,
   isDocumented,
+  factCertainty,
   buildingLabel,
   buildingCard,
   placeGroup,
@@ -134,7 +135,7 @@ describe('ui/text: what is said about a building', () => {
     expect(isDocumented(b)).toBe(false);
     const label = buildingLabel(b);
     expect(label.title).toBe('Улица Рубинштейна, 20');
-    expect(label.sub).toContain(`ок.${NBSP}1901`);
+    expect(label.sub).toContain(`≈${NBSP}1901`);
     expect(label.sub).toContain('вероятно, эклектика');
     const card = buildingCard(b);
     const rows = Object.fromEntries(card.rows);
@@ -154,6 +155,43 @@ describe('ui/text: what is said about a building', () => {
     expect(rows['Год постройки']).toBe('1877');
     expect(rows['Стиль']).toBe('эклектика');
     expect(rows['Адрес']).toBe('Литейный проспект, 24');
+  });
+
+  it('words each fact by its source code (ys, as) when the tile has one', () => {
+    const house = { id: 5, ad: 'улица Рубинштейна, 20', k: 'apartments', lv: 4, h: 18 };
+    // a heritage-list year (ys 2) and a style derived from it (as 3) outside 1898..1917: both plain
+    const heritage = { ...house, yr: 1834, ys: 2, ar: 'classicism', as: 3 };
+    expect(factCertainty(heritage)).toEqual({ year: 'exact', style: 'sure' });
+    expect(buildingLabel(heritage).sub).toBe('1834 · классицизм');
+    let card = buildingCard(heritage);
+    expect(Object.fromEntries(card.rows)['Год постройки']).toBe('1834');
+    expect(Object.fromEntries(card.rows)['Стиль']).toBe('классицизм');
+    expect(card.kicker).toContain('XIX');
+    expect(card.note).not.toMatch(/неточност/);
+    // a housing-register year (ys 5) is approximate, and so is the style derived from it
+    const gkh = { ...house, yr: 1901, ys: 5, ar: 'eclectic', as: 3 };
+    expect(buildingLabel(gkh).sub).toBe(`≈${NBSP}1901 · вероятно, эклектика`);
+    card = buildingCard(gkh);
+    expect(Object.fromEntries(card.rows)['Год постройки']).toBe('около 1901 (по реестру жилого фонда)');
+    expect(card.note).toMatch(/реестра жилого фонда/);
+    expect(card.note).toMatch(/неточност/);
+    expect(card.kicker).toBe('Здание');
+    // an exact year of 1898..1917: the year is plain, the style drawn from it is not
+    const draw = { ...house, yr: 1905, ys: 4, ar: 'art_nouveau', as: 3 };
+    expect(buildingLabel(draw).sub).toBe('1905 · вероятно, модерн');
+    expect(buildingCard(draw).note).toMatch(/1898/);
+    // a style from a tag or a register is plain even without a year; an estimate is not, even on a named house
+    expect(buildingLabel({ ...house, ar: 'art_nouveau', as: 2 }).sub).toBe('модерн');
+    expect(buildingLabel({ ...house, n: 'Дом Пертовой', ar: 'eclectic', as: 4 }).sub).toContain('вероятно, эклектика');
+    expect(buildingCard({ ...house, ar: 'eclectic', as: 4 }).note).toMatch(/соседней застройке/);
+    // an approximate dating of the heritage list (ys 6) on a named house
+    const named = { ...house, n: 'Дом Пертовой', yr: 1820, ys: 6, ar: 'classicism', as: 2 };
+    expect(buildingLabel(named).sub).toContain(`≈${NBSP}1820 · классицизм`);
+    expect(Object.fromEntries(buildingCard(named).rows)['Год постройки']).toBe('около 1820 (по реестру памятников)');
+    // unknown codes (tiles baked before them) read as before
+    expect(factCertainty({ ...house, yr: 1901, ar: 'eclectic' })).toEqual({ year: 'approx', style: 'likely' });
+    expect(factCertainty({ ...house, n: 'Дом', yr: 1901, ar: 'eclectic' })).toEqual({ year: 'exact', style: 'sure' });
+    expect(factCertainty({ ...house, yr: 1901, ys: 99 })).toEqual({ year: 'approx', style: null });
   });
 
   it('copes with a building the data knows nothing about', () => {
@@ -207,7 +245,7 @@ describe('ui/text: places', () => {
    the x axis; a pond in the east. Tile coordinates are centimetres from the south-west corner (east, north). */
 const TILE = {
   buildings: [
-    { id: 7, k: 'apartments', h: 20, lv: 5, ad: 'Тестовая улица, 1', yr: 1890, ar: 'eclectic', p: [[2000, 3000, 3000, 3000, 3000, 4000, 2000, 4000]] },
+    { id: 7, k: 'apartments', h: 20, lv: 5, ad: 'Тестовая улица, 1', yr: 1890, ys: 2, ar: 'eclectic', as: 3, p: [[2000, 3000, 3000, 3000, 3000, 4000, 2000, 4000]] },
     { id: 8, k: 'church', h: 30, n: 'Тестовый собор', p: [[6000, 3000, 7000, 3000, 7000, 4000, 6000, 4000]] },
     { id: 9, k: 'yes', h: 5, p: [[0, 0, 100, 0]] }, // degenerate: skipped
   ],
@@ -226,6 +264,8 @@ describe('ui/worldInfo: the index of a tile', () => {
     expect(idx.buildings).toHaveLength(2);
     const b = idx.buildings[0];
     expect([b.minX, b.maxX, b.minZ, b.maxZ]).toEqual([20, 30, -40, -30]);
+    expect([b.yr, b.ys, b.ar, b.as]).toEqual([1890, 2, 'eclectic', 3]);
+    expect(idx.buildings[1].ys).toBeUndefined();          // missing = unknown
     expect(idx.ways).toHaveLength(1);
     expect(Array.from(idx.ways[0].pts)).toEqual([0, -10, 250, -10]);
     expect(idx.water).toHaveLength(1);

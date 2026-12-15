@@ -133,8 +133,12 @@ export function facadeColors(b, cityStyle, opts = {}) {
   const frame = r.weighted(ft);
   const door = hexToRgb(DOOR_COLORS[era === 'historic' ? r.int(0, 3) : r.int(3, 5)]);
   const partyBrick = base.fireKey === 'brickDark' && !tagged ? 1 : 0;
+  // Courtyard ochre and the yellow of firewalls are faded, sooty paint: under the sun and the tone curve the
+  // palette's #d9b45f read as egg yolk, so they keep 80 % of their saturation (architecture.md 6.2, an estimate).
+  const court = tagged ? base.court : ceiling(base.court, 0.8);
+  const party = tagged || partyBrick ? base.party : ceiling(base.party, 0.8);
   return {
-    wall, trim, ground, plinth, court: base.court, courtPlinth, party: base.party, partyBrick, roof: base.roof,
+    wall, trim, ground, plinth, court, courtPlinth, party, partyBrick, roof: base.roof,
     door, frame, cond, key: base.key,
   };
 }

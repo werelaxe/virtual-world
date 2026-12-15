@@ -106,7 +106,12 @@ function planUtility(vp) {
     for (let i = 0; i < n; i++) {
       const xc = (i + 0.5) * pitch;
       if (w < 0.8) continue;
-      add(front, { x0: xc - w / 2, x1: xc + w / 2, y0: 0.1, y1: Math.min(H - 0.5, 2.3), pat: SHEET_DOOR, marks: k === 'boiler' ? MARK_RUST : MARK_DANGER | MARK_STENCIL, col: k === 'boiler' ? lin('#5a4c40') : SUB_DOOR });
+      const dy1 = Math.min(H - 0.5, 2.3);
+      add(front, { x0: xc - w / 2, x1: xc + w / 2, y0: 0.1, y1: dy1, pat: SHEET_DOOR, marks: k === 'boiler' ? MARK_RUST : MARK_DANGER | MARK_STENCIL, col: k === 'boiler' ? lin('#5a4c40') : SUB_DOOR });
+      // a transformer breathes through a louvred grille over each door, so the door wall never reads as a
+      // plain box face
+      const ly1 = Math.min(dy1 + 0.6, H - 0.3);
+      if (k !== 'boiler' && ly1 - (dy1 + 0.12) >= 0.3) add(front, { x0: xc - w / 2 + 0.08, x1: xc + w / 2 - 0.08, y0: dy1 + 0.12, y1: ly1, louvre: true });
     }
     // louvres high on the other walls
     for (const s of segs) {

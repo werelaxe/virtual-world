@@ -2,7 +2,8 @@
 
     .venv/bin/python -I tools/enrich/build.py cities/spb
 
-Reads   .cache/enrich/<city>/{osm_buildings,osm_streets,joined,wikidata}.json, tools/enrich/cities/<id>_landmarks.json
+Reads   .cache/enrich/<city>/{osm_buildings,osm_streets,joined,wikidata,wikivoyage}.json,
+        tools/enrich/cities/<id>_landmarks.json
 Writes  cities/<id>/enrich.json                 the product (fields are described in docs/style/sources.md)
         .cache/enrich/<city>/build_stats.json   coverage and validation numbers for the report
         .cache/enrich/<city>/decisions.json     per building: how the style was reached (for debugging and the map)
@@ -25,7 +26,8 @@ from shapely.geometry import LineString, Point, Polygon, box  # noqa: E402
 
 from join import WD_BUILDING, Index  # noqa: E402
 from vwe_common import STYLES, City, load_json, log, save_json  # noqa: E402
-from vwe_dates import facade_phase, osm_date_constraint, parse_osm_date, parse_phases  # noqa: E402
+from vwe_dates import facade_phase, osm_date_constraint, parse_heritage, parse_osm_date  # noqa: E402
+from vwe_people import NameIndex, norm_list, people_in_prose  # noqa: E402
 from vwe_style import (ERA_OF, HISTORIC, INDUSTRIAL_TYPES, RESIDENTIAL, SACRED_TYPES, STYLE_YEARS,  # noqa: E402
                        UTILITY_TYPES, WD_STYLE, brick_hint, pick, series_says_pre1917, style_from_osm_tag,
                        style_from_series, style_from_wd, style_from_wv, style_from_year, unit)
@@ -40,6 +42,19 @@ SHARPEN = 1.5              # exponent on the weights before sampling a historic 
 LISTED_BIAS = 0.6          # votes of listed monuments for the "valuable" styles count less for unlisted buildings
 TINY_AREA = 30.0           # m2: an unaddressed, untyped building smaller than this is a shed or a booth
 WORKS_LANDUSE = {'industrial', 'railway', 'port', 'depot'}
+TALL_OLD = 5               # storeys: a register year before OLD_MAX on a house this tall dates a predecessor
+OLD_MAX = 1840
+REBUILD_GAP = 20           # years: an older first-construction year gives way to a register's guessed rebuild phase
+# Wikidata classes of an institution: its inception is the founding of the school or the museum, not the building's
+# date, unless the item is also a building class (the designation "памятник архитектуры" alone does not count).
+WD_INSTITUTION = {'Q16917', 'Q3914', 'Q3918', 'Q2385804', 'Q31855', 'Q1664720', 'Q11812394', 'Q33506', 'Q2772772',
+                  'Q7075', 'Q1516079', 'Q1497375', 'Q875538', 'Q902104', 'Q189004', 'Q9826', 'Q159334', 'Q40357'}
+WD_DESIGNATION = {'Q2319498'}
+# Large modern buildings with no register (fault 8 of sources.md 5.4)
+BIG_COMMERCIAL = 1500.0    # m2 footprint of a shopping centre or a hotel
+COMMERCIAL_KINDS = {'commercial', 'retail', 'office', 'hotel', 'mall', 'supermarket'}
+DOCUMENTED_TAGS = ('wikidata', 'wikipedia', 'architect', 'building:architecture', 'start_date', 'old_name',
+                   'heritage', 'historic')
 
 ERAS = ('historic', 'avantgarde', 'stalinist', 'khrushchev', 'late_soviet', 'contemporary')
 ERA_STYLE = {'avantgarde': 'constructivism', 'stalinist': 'stalinist', 'khrushchev': 'khrushchev',
@@ -86,20 +101,29 @@ def type_bucket(kind):
     return 'other'
 
 
-def architect_names(text: str, limit: int = 3):
-    """Surnames with initials from a heritage 'author' field: 'арх. Г.А. Боссэ, 1884 г., арх. А.Р. Гешвенд'."""
-    if not text:
-        return ''
-    t = re.sub(r'\([^)]*\)', ' ', text)
-    names = re.findall(r'((?:[А-ЯЁ]\.\s?-?){1,3}\s?(?:(?:фон|де|ван|дер|ван-дер|де ла)[\s-])?'
-                       r'[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)', t)
+def heritage_architects(phases, chosen, names, author='', limit: int = 3) -> str:
+    """Architects of a heritage record in the nominative, those of the facade phase first, then those of the other
+    phases before 1918 in their order. Restorations and designs ('skip' phases) and people who are not architects
+    (sculptors, engineers, restorers, craftsmen) are left out (fault 9 of sources.md 5.4)."""
+    order = ([chosen] if chosen is not None else []) + [p for p in phases if p is not chosen and p.kind != 'skip'
+                                                        and p.y0 < 1918]
+    people = [x for ph in order for x in ph.architects]
+    if not phases:                        # an undated record: every architect it names
+        people = [x for x in people_in_prose(author) if x.role == 'arch']
     out = []
-    for n in names:
-        n = re.sub(r'\s+', ' ', n).strip()
-        n = re.sub(r'\.(?=[А-ЯЁа-яё])', '. ', n)
+    for x in people:
+        n = names.nominative(x)
         if n not in out:
             out.append(n)
     return '; '.join(out[:limit])
+
+
+def wd_building_date(it) -> bool:
+    """The item's inception dates a building (not a school, a museum or an ensemble founded earlier)."""
+    p31 = set(it.get('p31', []))
+    if not p31 & WD_BUILDING:
+        return False
+    return not (p31 & WD_INSTITUTION) or bool(p31 & (WD_BUILDING - WD_DESIGNATION))
 
 
 def clean_name(name: str) -> str:
@@ -157,11 +181,13 @@ def landuse_of_buildings(landuse, buildings):
     return out
 
 
-def sourced_facts(b, j, items, labels, landmark):
+def sourced_facts(b, j, items, labels, landmark, names=None):
     """Everything the registers and tags say about one building.
 
     Keys (all optional): yr, yrSrc, ar, arSrc, architect, n, c, rc, h, lv, pre1917, listed, period (y0, y1), brick.
+    `names`: a vwe_people.NameIndex of the nominative names in the heritage lists.
     """
+    names = names or NameIndex()
     tags = b['tags']
     kind = tags.get('building', 'yes')
     lv = levels_of(tags)
@@ -177,28 +203,29 @@ def sourced_facts(b, j, items, labels, landmark):
     wd_qs = [q for it in wds for q in it.get('style', [])]
     named = style_from_osm_tag(tag_raw, None, lv) if tag_raw else None
     ambiguous_word = tag_raw.lower() in ('neoclassicism', 'neoclassical', 'baroque', 'modern', 'egyptian_revival')
+    phases = parse_heritage(wv['year'], wv['author']) if wv else []
+    n_phases = sum(1 for p in phases if p.kind != 'skip')
     want = None
-    if named and not ambiguous_word:
+    if landmark and landmark.get('ar') and not landmark.get('yr'):
+        want = STYLE_YEARS.get(landmark['ar'])   # the table knows the style: the year is the register's phase of it
+    elif named and not ambiguous_word:
         want = STYLE_YEARS.get(named)
     elif wv_style:
         want = STYLE_YEARS.get(wv_style)
-    elif wd_qs:
+    elif wd_qs and n_phases <= 1:
+        # a Wikidata style word chooses among the phases of a register only when there is nothing to choose: with
+        # several phases the word often describes the first building or the whole ensemble (fault 5)
         s0 = style_from_wd(wd_qs, None)
         if s0 and not any(WD_STYLE.get(q, '').endswith('*') for q in wd_qs):
             want = STYLE_YEARS.get(s0)
 
     # --- years: (priority, year, exact, source)
     cand = []
+    f, sure = None, False
+    later = False                         # the register's facade phase is a rebuild of an older building
+    live = [p for p in phases if p.kind != 'skip']
     if wv:
-        phases = parse_phases(wv['year'] + ' ; ' + wv['author'])
         f, sure = facade_phase(phases, wv['name'], wv['protection'], want, lv)
-        if f:
-            if f.exact and sure:
-                cand.append((1, f.rep, True, 'heritage'))
-            elif f.span <= 25:
-                cand.append((4, f.rep, False, 'heritage~'))
-            else:
-                out['period'] = (f.y0, f.y1)
         out['listed'] = True
     for key in ('start_date', 'building:year_built', 'year_of_construction', 'year_built', 'date_start'):
         v = tags.get(key)
@@ -212,7 +239,7 @@ def sourced_facts(b, j, items, labels, landmark):
         if con and con[1] and con[1] <= 1918:
             out['pre1917'] = True
     for it in wds:
-        if not it.get('inception') or not (set(it.get('p31', [])) & WD_BUILDING):
+        if not it.get('inception') or not wd_building_date(it):
             continue                      # an organisation's founding date is not the building's date
         y, prec = it['inception'][0]
         if not 1700 <= y <= 2030:
@@ -235,6 +262,49 @@ def sourced_facts(b, j, items, labels, landmark):
             out['pre1917'] = True
     if any(q == 'Q121055800' for it in wds for q in it.get('heritage', [])):
         out['pre1917'] = True             # "historically valuable city-forming object": by city law, pre-1917
+    if live and all(p.y1 < 1918 for p in live):
+        # the register dates every phase before 1918: a later year from elsewhere is the founding of the
+        # institution that uses the building or a repair (BDT: Wikidata 1919, the year of the theatre company)
+        late = [c for c in cand if c[1] >= 1918]
+        if late:
+            cand = [c for c in cand if c not in late]
+            out['pre1917'] = True
+    if f is not None and not sure:
+        # an exact OSM or Wikidata year inside the guessed phase confirms it; inside a later phase it says the
+        # rebuild stands (Beloselsky Palace: Demertsov 1799, Stackenschneider 1847-1848, OSM 1847..1848). A year
+        # inside the first phase only is the usual first-construction date and says nothing (Nevsky 30: Wikidata
+        # 1759, Rastrelli's house, refaced by Jacot in 1829-1831).
+        dated = [p for p in live if p.span <= 25 and p.y0 < 1918]
+        for c in sorted(c for c in cand if c[3] in ('osm', 'wikidata')):
+            hit = [p for p in dated if p.y0 - 2 <= c[1] <= p.y1 + 2]
+            if f in hit:
+                sure = True
+                break
+            hit = [p for p in hit if p.y0 > live[0].y1]
+            if hit:
+                f, sure = hit[-1], True
+                break
+    if f is not None:
+        later = f is not live[0] and f.y0 > live[0].y1
+        if f.exact and sure:
+            cand.append((1, f.rep, True, 'heritage'))
+        elif f.span <= 25:
+            cand.append((4, f.rep, False, 'heritage~'))
+        else:
+            out['period'] = (f.y0, f.y1)
+    if lv is not None and lv >= TALL_OLD:
+        # five storeys or more before 1840 is a predecessor's date or a raised house: "before 1917" only (fault 1).
+        # A heritage year was already chosen with the storeys in mind (facade_phase rule 7) and stays.
+        old = [c for c in cand if c[1] < OLD_MAX and not c[3].startswith('heritage')]
+        if old:
+            cand = [c for c in cand if c not in old]
+            out['pre1917'] = True
+    if later and f is not None:
+        # the register dates a rebuild: a first-construction year from OSM, Wikidata or the housing register
+        # (Nevsky 30: Wikidata 1759, the front is Jacot's of 1829-1831) ranks after it (fault 1). When the choice
+        # of the phase was a guess, only a year a generation older than it gives way.
+        gap = 2 if sure else REBUILD_GAP
+        cand = [(c[0] + 10 if (not c[3].startswith('heritage') and c[1] < f.y0 - gap) else c[0],) + c[1:] for c in cand]
     yr = None
     if cand:
         cand.sort()
@@ -256,7 +326,8 @@ def sourced_facts(b, j, items, labels, landmark):
     if not ar and wv_style:
         ar, src = wv_style, 'source'
     if not ar and wd_qs:
-        ar = style_from_wd(wd_qs, yr)
+        # a register phase chosen with certainty decides; a guessed phase does not overrule the word (Admiralty)
+        ar = style_from_wd(wd_qs, yr, strict=n_phases > 1 and out.get('yrSrc') == 'heritage')
         src = 'source' if ar else None
     if not ar and yr:
         ar, src = style_from_year(yr, b['id'], kind, brick), 'year'
@@ -275,13 +346,12 @@ def sourced_facts(b, j, items, labels, landmark):
         out['arSrc'] = src
     out['brick'] = brick
 
-    # --- people and names
-    arch = tags.get('architect', '').replace(';', '; ')
+    # --- people and names: one format "И. О. Фамилия", nominative, architects only (fault 9)
+    arch = norm_list(re.split(r'\s*;\s*', tags.get('architect', '')))
     if not arch and wv:
-        arch = architect_names(wv['author'])
+        arch = heritage_architects(phases, f, names, wv['author'])
     if not arch:
-        names = [labels.get(q, '') for it in wds for q in it.get('architect', [])]
-        arch = '; '.join([n for n in names if n][:3])
+        arch = norm_list([labels.get(q, '') for it in wds for q in it.get('architect', [])])
     if arch:
         out['architect'] = re.sub(r'\s+', ' ', arch).strip()[:120]
     if not tags.get('name'):
@@ -376,6 +446,27 @@ class Estimator:
             votes[s] += w
         return votes
 
+    def modern_kind(self, i):
+        """Why an unregistered building is a large modern one, or None (fault 8 of sources.md 5.4).
+
+        A shopping centre with a large footprint is post-Soviet; a large hotel, or an office or commercial building
+        of eight storeys or more, is late Soviet or contemporary, never the style of the old houses around it."""
+        tags = self.B[i]['tags']
+        kind = tags.get('building', 'yes')
+        area = self.B[i]['area']
+        lv = self.lvs[i]
+        if any(k in tags for k in DOCUMENTED_TAGS):
+            return None                   # a documented building (Пассаж, Астория): the registers decide, not size
+        if kind not in COMMERCIAL_KINDS and kind not in ('yes', 'public'):
+            return None                   # an apartment house or a station that holds a hotel or a mall
+        if (tags.get('shop') == 'mall' or kind == 'mall') and area >= BIG_COMMERCIAL:
+            return 'mall'
+        if (tags.get('tourism') == 'hotel' or kind == 'hotel') and area >= BIG_COMMERCIAL and (lv or 0) >= 6:
+            return 'large hotel'
+        if (kind in COMMERCIAL_KINDS or 'office' in tags) and (lv or 0) >= 8:
+            return 'office or commercial building of 8 storeys or more'
+        return None
+
     def predict(self, i, f, skip_self=False):
         """-> (style, how). `f` = the building's own facts (pre1917, listed, period, brick)."""
         b = self.B[i]
@@ -393,6 +484,7 @@ class Estimator:
             era_votes[ERA_OF[s]] += w
         tot = sum(era_votes.values())
         works = self.landuse[i] in WORKS_LANDUSE
+        modern = None if (f.get('pre1917') or f.get('listed') or f.get('period')) else self.modern_kind(i)
         if f.get('pre1917') or f.get('listed'):
             era, how = 'historic', 'a register says pre-1917, style from neighbours'
         elif kind in SACRED_TYPES:
@@ -416,6 +508,11 @@ class Estimator:
                 score = {e: (v if e == 'contemporary' else v * 0.05) for e, v in score.items()}
             era = max(ERAS, key=lambda e: score[e])
             how = 'neighbours' if tot > 0 else 'no dated neighbour within 250 m: type and storeys'
+            if modern == 'mall':
+                era, how = 'contemporary', 'large shopping centre'
+            elif modern:
+                era = max(('late_soviet', 'contemporary'), key=lambda e: score[e])
+                how = modern
         if works and kind == 'yes':
             # a works building is red-brick only on evidence: a register, a brick tag, or red-brick neighbours
             red = votes['brick_style'] >= 0.35 * tot if tot > 0 else False
@@ -451,6 +548,10 @@ def main(city_dir: str):
         log('run osm_extract.py first')
         return 1
     joined = load_json(city.path('joined.json'), {})
+    names = NameIndex()                   # nominative spellings of every person in the heritage lists
+    for o in load_json(city.path('wikivoyage.json'), {'objects': []})['objects']:
+        names.add_text(o['year'])
+        names.add_text(o['author'])
     wd = load_json(city.path('wikidata.json'), {'items': {}, 'labels': {}})
     net = load_json(city.path('osm_streets.json'), {'streets': [], 'landuse': []})
     B = osm['buildings']
@@ -482,7 +583,7 @@ def main(city_dir: str):
         if not hit:
             log(f'  landmark not found in OSM: {lm.get("n")}')
 
-    facts = [sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'], lm_by_b.get(i))
+    facts = [sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'], lm_by_b.get(i), names)
              for i, b in enumerate(B)]
 
     # --- rules by building type for what no register describes

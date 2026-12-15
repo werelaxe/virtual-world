@@ -42,7 +42,10 @@ def baked(tmp_path_factory):
            "sim": {"carriages": {"stops": [{"name": "Площадь", "lat": LAT0 + 0.001, "lon": LON0 + 0.001}]}}}
     (city_dir / "city.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     (city_dir / "enrich.json").write_text(json.dumps(
-        {"1001": {"yr": 1905, "ar": "art_nouveau", "c": "#AABBCC", "n": "Дом А", "architect": "ignored"}},
+        {"1001": {"yr": 1905, "yrSrc": "heritage~", "ar": "art_nouveau", "arSrc": "source", "c": "#AABBCC",
+                  "n": "Дом А", "architect": "ignored"},
+         "1002": {"yr": 1890, "yrSrc": "gkh", "ar": "eclectic", "arSrc": "year"},
+         "1003": {"yr": 1975, "yrSrc": "guess"}},
         ensure_ascii=False), encoding="utf-8")
     city = load_city(city_dir, out_dir=out_dir)
     city.cache_dir = cache_dir
@@ -107,7 +110,8 @@ def baked(tmp_path_factory):
          "g": box(160, 110, 200, 140)},                                                   # way 10 passes through it
     ]
     parts = [
-        {"id": 2001, "tags": {"building:part": "yes", "height": "12"}, "g": box(100, 110, 150, 125)},
+        {"id": 2001, "tags": {"building:part": "yes", "height": "12", "start_date": "1910s"},
+         "g": box(100, 110, 150, 125)},
         {"id": 2002, "tags": {"building:part": "yes", "height": "30", "roof:shape": "pyramidal", "roof:height": "8"},
          "g": box(110, 125, 140, 140)},
     ]
@@ -164,6 +168,23 @@ def test_validator_catches_a_broken_chunk(baked, tmp_path):
     write_vwz(path, chunk)
     (bad / "chunks" / "9_9.vwz").write_bytes(b"{}")      # a chunk the manifest does not list
     assert validate.main([str(baked["city_dir"]), "--data", str(bad), "--workers", "1"]) == 1
+
+
+def test_validator_checks_the_fact_source_codes(baked, tmp_path, capsys):
+    import shutil
+    from vw.chunks import write_vwz
+    bad = tmp_path / "bad"
+    shutil.copytree(baked["out"], bad)
+    path = bad / "chunks" / "0_0.vwz"
+    chunk = read_vwz(path)
+    houses = chunk["tiles"]["0_0"]["buildings"]
+    houses[0]["ys"] = 42                                  # not a code
+    houses[1].pop("ar", None)
+    houses[1]["as"] = 1                                   # a source without its fact
+    write_vwz(path, chunk)
+    assert validate.main([str(baked["city_dir"]), "--data", str(bad), "--workers", "1"]) == 1
+    out = capsys.readouterr().out
+    assert "volume: ys is not a known source code" in out and "volume: as without ar" in out
 
 
 def test_manifest(baked):
@@ -228,6 +249,12 @@ def test_buildings_parts_and_enrichment(baked):
     assert a["en"] == [[8000, 14000, "main"]]
     assert "hp" not in a
     assert b[1002]["hp"] == 1 and b[1002]["h"] == 30.0 and b[1002]["c"] == "#ff0000"
+    # fact sources (docs/data-format.md "Fact sources"): codes from enrich.json yrSrc / arSrc
+    assert (a["ys"], a["as"]) == (6, 2)                  # heritage~, source
+    assert (b[1002]["yr"], b[1002]["ys"], b[1002]["ar"], b[1002]["as"]) == (1890, 5, "eclectic", 3)
+    assert b[1003]["yr"] == 1975 and "ys" not in b[1003]  # an unknown label is left unknown, and said so
+    assert any("yrSrc=guess" in line for line in baked["log"])
+    assert all(("ys" in x) <= ("yr" in x) and ("as" in x) <= ("ar" in x) for x in b.values())
     parts = [p for p in every(baked, "parts") if p["b"] != 1004]      # 1004 is carved: see the passage tests
     assert all(p["b"] == 1002 for p in parts)
     by_id = {}
@@ -237,6 +264,11 @@ def test_buildings_parts_and_enrichment(baked):
     assert len(by_id[1002]) == 2 and all(p["h"] == 12.0 for p in by_id[1002])
     tower = by_id[2002][0]
     assert tower["h"] == 30.0 and tower["rs"] == "pyramidal" and tower["rh"] == 8.0 and tower["c"] == "#ff0000"
+    # a part inherits a fact together with its source; its own tag brings its own source
+    assert (tower["yr"], tower["ys"], tower["ar"], tower["as"]) == (1890, 5, "eclectic", 3)
+    assert all((r["yr"], r["ys"]) == (1890, 5) for r in by_id[1002])
+    low = by_id[2001][0]
+    assert (low["yr"], low["ys"], low["ar"], low["as"]) == (1910, 7, "eclectic", 3)     # "1910s": osm~
     # a building is stored whole in the tile of its bbox centre, even when it straddles tiles
     garage = next(x for x in baked["tiles"]["1_1"]["buildings"] if x["id"] == 1003)
     assert max(garage["p"][0]) == 26000 and min(garage["p"][0]) == 22000        # not clipped: it leaves the tile

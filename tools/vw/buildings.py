@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 import shapely
@@ -31,8 +31,8 @@ from shapely.ops import unary_union
 from .colors import normalize_color
 from .config import TILE_SIZE, City
 from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, inset, pairs, polygonal, polygons, thinner_than
-from .heights import (POINTED, RELIGIOUS, canonical_style, era_from, guess_era, normalize_roof_shape, read_tags,
-                      resolve_volume, storey_height)
+from .heights import (POINTED, RELIGIOUS, STYLE_SOURCES, YEAR_SOURCES, canonical_style, era_from, guess_era,
+                      normalize_roof_shape, read_tags, resolve_volume, storey_height)
 from . import passages
 from .roads import STREET as STREET_CLASSES
 from .roads import load_network
@@ -45,7 +45,8 @@ MAN_MADE_VOLUMES = {"chimney", "tower", "water_tower", "storage_tank", "gasomete
                     "cooling_tower", "lighthouse"}
 ENTRANCE_TYPES = {"main", "staircase", "service", "shop", "home", "garage", "emergency", "exit", "secondary",
                   "basement", "parking", "office"}
-ENRICH_KEYS = ("yr", "ar", "n", "c", "rc", "lv", "h")
+#: enrich.json keys the bake reads (yrSrc and arSrc become the `ys` and `as` codes of the record)
+ENRICH_KEYS = ("yr", "yrSrc", "ar", "arSrc", "n", "c", "rc", "lv", "h")
 #: volumes that are solid: the runtime must not put windows, doors or shop fronts on them (`nw: 1`)
 SOLID_BUILDINGS = {"roof", "carport", "column", "monument", "ruins", "silo", "storage_tank", "gasometer", "chimney",
                    "bridge", "triumphal_arch", "city_gate", "wall", "bunker", "tank", "water_tower", "cooling_tower",
@@ -388,7 +389,8 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
                 if col:
                     common[key] = col
             children[bi].append(len(P))
-            P.append({"id": b["id"], "tags": {}, "g": g, "parent": bi, "k": b["k"], "tag": {}, "added": True,
+            tag = {k: b["tag"][k] for k in ("yr", "ys", "ar", "as") if k in b["tag"]}
+            P.append({"id": b["id"], "tags": {}, "g": g, "parent": bi, "k": b["k"], "tag": tag, "added": True,
                       "common": common, "era": b["era"], "vol": vol, "nw": bool(spec.get("nw", True))})
             n += 1
     for p in P:
@@ -489,6 +491,7 @@ def run(city: City, cache: Cache, log=print) -> None:
 
     # ------------------------------------------------------------------ 2. tag attributes (+ enrich)
     n_enriched = 0
+    unknown_src: dict[str, int] = defaultdict(int)
     for b in B:
         t = b["tags"]
         k = t.get("building", "yes")
@@ -498,13 +501,32 @@ def run(city: City, cache: Cache, log=print) -> None:
         en = enrich.get(str(b["id"]))
         if en:
             n_enriched += 1
+            tg = b["tag"]
             if "yr" in en:
                 try:
-                    b["tag"]["yr"] = int(en["yr"])
+                    yr = int(en["yr"])
                 except (TypeError, ValueError):
-                    pass
+                    yr = None
+                if yr is not None:
+                    ys = YEAR_SOURCES.get(en.get("yrSrc")) if isinstance(en.get("yrSrc"), str) else None
+                    if ys:
+                        tg["ys"] = ys
+                    elif tg.get("yr") != yr:     # an unlabelled year that is not the tag's: source unknown
+                        tg.pop("ys", None)
+                    if "yrSrc" in en and not ys:
+                        unknown_src[f"yrSrc={en['yrSrc']}"] += 1
+                    tg["yr"] = yr
             if "ar" in en:
-                b["tag"]["ar"] = canonical_style(en["ar"], b["tag"].get("yr"))
+                ar = canonical_style(en["ar"], tg.get("yr"))
+                if ar:
+                    st = STYLE_SOURCES.get(en.get("arSrc")) if isinstance(en.get("arSrc"), str) else None
+                    if st:
+                        tg["as"] = st
+                    elif tg.get("ar") != ar:
+                        tg.pop("as", None)
+                    if "arSrc" in en and not st:
+                        unknown_src[f"arSrc={en['arSrc']}"] += 1
+                    tg["ar"] = ar
             if "n" in en:
                 b["common"]["n"] = str(en["n"])
             for key in ("c", "rc"):
@@ -525,6 +547,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         b["metrics"] = _shape_metrics(b["g"])
     if enrich:
         log(f"  enrich.json applied to {n_enriched} footprints")
+    if unknown_src:
+        log(f"  warning: enrich.json source labels without a code (left unknown): {dict(unknown_src)}")
 
     # ------------------------------------------------------------------ 3. adjacency (height-blind party walls)
     def rings_of(poly):
@@ -585,9 +609,12 @@ def run(city: City, cache: Cache, log=print) -> None:
             for key in ("c", "rc", "m", "rm"):
                 if key not in common and key in par["common"]:
                     common[key] = par["common"][key]
-            for key in ("yr", "ar"):
+            for key, src in (("yr", "ys"), ("ar", "as")):   # a fact travels with its source code
                 if key not in tg and key in par["tag"]:
                     tg[key] = par["tag"][key]
+                    tg.pop(src, None)
+                    if src in par["tag"]:
+                        tg[src] = par["tag"][src]
         p["tag"], p["common"] = tg, common
         p["era"] = era_from(tg.get("yr"), tg.get("ar")) or (par["era"] if par else "historic")
         m = _shape_metrics(p["g"])
@@ -756,8 +783,12 @@ def run(city: City, cache: Cache, log=print) -> None:
                 o[key] = c[key]
         if "yr" in tg:
             o["yr"] = tg["yr"]
+            if "ys" in tg:
+                o["ys"] = tg["ys"]
         if "ar" in tg:
             o["ar"] = tg["ar"]
+            if "as" in tg:
+                o["as"] = tg["as"]
         o["era"] = x["era"]
         if x.get("nw"):
             o["nw"] = 1
@@ -821,5 +852,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         if not r["part"]:
             eras[r["a"]["era"]] += 1
     n_nw = sum(1 for r in resolved if r["a"].get("nw"))
+    srcs = {key: dict(sorted(Counter(r["a"].get(key, 0) for r in resolved if not r["part"]).items()))
+            for key in ("ys", "as")}
+    log(f"  fact sources of buildings (0 = none): year {srcs['ys']}, style {srcs['as']}")
     log(f"  buildings: {n_b} buildings ({dict(eras)}), {n_p} parts, {n_nw} windowless volumes, {n_ent} entrances, "
         f"{n_ao} passage mouths ({time.time() - t0:.1f}s)")

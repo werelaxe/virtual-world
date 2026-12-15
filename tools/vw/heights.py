@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from .geo import stable_hash, unit_hash
-from .tags import parse_direction, parse_length, parse_levels, parse_year
+from .tags import parse_direction, parse_length, parse_levels, parse_year, year_is_approximate
 
 ROOF_SHAPES = ("flat", "gabled", "hipped", "half-hipped", "pyramidal", "dome", "onion", "cone", "round", "skillion",
                "mansard", "gambrel", "saltbox")
@@ -56,6 +56,13 @@ _ARCH_ALIASES = {
     "hightech": "contemporary", "neoconstructivism": "contemporary", "deconstructivism": "contemporary",
     "neo-futurism": "contemporary", "modernism": "soviet_modernism",
 }
+#: `ys` codes of the baked building record: where the year `yr` comes from (docs/data-format.md, Building).
+#: Keys are the `yrSrc` labels of enrich.json (docs/style/sources.md, section 5). 1..4 are sourced years; 5 (the
+#: housing register) and the approximate datings 6..8 are shown as approximate by the runtime.
+YEAR_SOURCES = {"landmark": 1, "heritage": 2, "osm": 3, "wikidata": 4, "gkh": 5, "heritage~": 6, "osm~": 7,
+                "wikidata~": 8}
+#: `as` codes: where the style `ar` comes from. Keys are the `arSrc` labels of enrich.json.
+STYLE_SOURCES = {"tag": 1, "source": 2, "year": 3, "estimate": 4}
 HISTORIC_CORNICE_MAX = 23.5      # m: the pre-1917 building code capped the cornice; a 7th level is a mansard
 
 
@@ -250,7 +257,8 @@ def default_roof_height(rs: str, depth: float, era: str, k: str) -> float:
 
 
 def read_tags(tags: dict) -> dict:
-    """Tag-derived volume attributes (all optional): h, mh, lv_raw, min_level, rs, rh, roof_levels, rd, ro, yr, ar."""
+    """Tag-derived volume attributes (all optional): h, mh, lv_raw, min_level, rs, rh, roof_levels, rd, ro, yr, ar,
+    and the source codes of the last two, ys and as (YEAR_SOURCES, STYLE_SOURCES)."""
     a: dict = {}
     h = parse_length(tags.get("height") or tags.get("building:height"))
     if h is not None and 0.3 <= h <= 600:
@@ -279,13 +287,16 @@ def read_tags(tags: dict) -> dict:
     ro = tags.get("roof:orientation")
     if ro in ("along", "across"):
         a["ro"] = ro
-    yr = parse_year(tags.get("start_date") or tags.get("year_of_construction") or tags.get("construction_date")
-                    or tags.get("building:year") or tags.get("year"))
+    raw_yr = (tags.get("start_date") or tags.get("year_of_construction") or tags.get("construction_date")
+              or tags.get("building:year") or tags.get("year"))
+    yr = parse_year(raw_yr)
     if yr is not None:
         a["yr"] = yr
+        a["ys"] = YEAR_SOURCES["osm~" if year_is_approximate(raw_yr) else "osm"]
     ar = canonical_style(tags.get("building:architecture"), yr)
     if ar:
         a["ar"] = ar
+        a["as"] = STYLE_SOURCES["tag"]
     return a
 
 

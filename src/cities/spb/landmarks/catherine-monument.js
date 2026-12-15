@@ -29,7 +29,7 @@ export const meta = {
   radius: 8,
   height: 15.2,
   clear: [{ x: 0, z: 0, r: 7.2, props: true, barriers: true }],
-  flood: { color: '#FFE6C8', strength: 1.2 },
+  flood: { color: '#FFE6C8', strength: 0.85 },
   studio: { detail: [0, 6.5, 2, 10, 25, 8] },
 };
 

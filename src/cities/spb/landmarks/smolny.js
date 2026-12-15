@@ -83,7 +83,8 @@ export function build(k, env) {
   });
   const win0 = { w: 2.0, h: 6.2, sill: 2.6, head: 'segment', surround: { type: 'eared', w: 0.3, proj: 0.1 }, pediment: 'segment', keystone: true, bars: [2, 6], lit: 0.5 };
   const win1 = { w: 1.8, h: 4.4, sill: 1.6, head: 'round', surround: { type: 'architrave', w: 0.26, proj: 0.08 }, keystone: true, bars: [2, 4], lit: 0.5 };
-  const tier = (from, d, ped) => ({ order: 'corinthian', from, to: from, type: 'half', d, pair: true, pedestal: ped, mat: m.white, capMat: m.white, baseMat: m.white });
+  // half-columns near; from 600 m on (mid) the same rhythm as pilasters, which read alike at that distance
+  const tier = (from, d, ped) => ({ order: 'corinthian', from, to: from, type: g.near ? 'half' : 'pilaster', d, pair: true, pedestal: ped, mat: m.white, capMat: m.white, baseMat: m.white });
   g.flood(1);
   g.facade({
     path,

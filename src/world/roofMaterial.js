@@ -53,7 +53,11 @@ if (aSurf.x > 75.5 && aSurf.x < 76.5) transformed.y += uv.y;
 else if (aSurf.x > 76.5 && aSurf.x < 77.5) transformed += normal * 0.06;`;
 
 const VERTEX_PROJECT = /* glsl */ `
-vRoofWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`;
+#ifdef USE_BATCHING
+vRoofWPos = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz; // mid tiles: facade/midBatch.js
+#else
+vRoofWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`;
 
 const FRAGMENT_HEADER = /* glsl */ `
 uniform vec3 uSunDir;

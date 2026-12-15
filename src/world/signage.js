@@ -224,10 +224,14 @@ const sys = {
   },
 
   _near(group, cam) {
-    const reach = this._distance + this._ctx.city.tileSize * 0.75;
-    const dx = group.userData.cx - cam.x;
-    const dz = group.userData.cz - cam.z;
-    return dx * dx + dz * dz < reach * reach;
+    // distance to the tile's square (and 12 m for walls that run past its edge): beyond the draw distance the
+    // material has faded everything out, so the tile would cost its draw calls for nothing
+    const h = this._ctx.city.tileSize / 2 + 12;
+    const dx = Math.max(Math.abs(group.userData.cx - cam.x) - h, 0);
+    const dz = Math.max(Math.abs(group.userData.cz - cam.z) - h, 0);
+    const dy = Math.max(cam.y - 30, 0); // from the air: over the roofs
+    const D = this._distance;
+    return dx * dx + dz * dz + dy * dy < D * D;
   },
 
   update(dt, ctx) {

@@ -73,6 +73,21 @@ def parse_year(v) -> int | None:
     return None
 
 
+_APPROX_YEAR = re.compile(r"~|\bC\d{1,2}\b|\d0s\b|\b(before|after|circa|ca\.?|early|mid|late)\b|\?", re.I)
+
+
+def year_is_approximate(v) -> bool:
+    """True for start_date-like values that give no exact year: "~1730", "C18", "1830s", "before 1917", "1820..1840"
+    (a range of more than 8 years). Such a tag year gets the `ys` code 7 (`osm~`) in the baked record."""
+    if v is None:
+        return False
+    s = str(v).strip()
+    if _APPROX_YEAR.search(s):
+        return True
+    years = [int(y) for y in re.findall(r"(?<!\d)(1[0-9]{3}|20[0-9]{2})(?!\d)", s)]
+    return len(years) >= 2 and max(years) - min(years) > 8
+
+
 def parse_direction(v) -> float | None:
     """Compass degrees from a number or a cardinal abbreviation (N, NE, ...)."""
     if v is None:

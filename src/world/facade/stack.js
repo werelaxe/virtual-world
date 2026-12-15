@@ -49,6 +49,8 @@ export function solveStack(st, H, lv, o = {}) {
   const jg = old ? 0.92 + 0.36 * ((t * 9.73 + 0.31) % 1) : 1;
   const jb = old ? 0.96 + 0.12 * ((t * 17.29 + 0.57) % 1) : 1;
   const jc = old ? 0.82 + 0.4 * ((t * 5.37 + 0.13) % 1) : 1;
+  // the top storey too, so that the upper floor lines of two neighbours of one height part as well
+  const jt = old ? 0.84 + 0.28 * ((t * 13.71 + 0.43) % 1) : 1;
   // The crown shrinks on low houses and never eats more than a sixth of the wall.
   const k = clamp(H / 15, 0.4, 1.15);
   let corH = st.corH * k * jc;
@@ -73,7 +75,7 @@ export function solveStack(st, H, lv, o = {}) {
     if (n === 2) return [st.g * jg, Math.max(1, st.b * jb)];
     const w = [st.g * jg, st.b * jb];
     for (let i = 2; i < n - 1; i++) w.push(1);
-    w.push(st.t);
+    w.push(st.t * jt);
     return w;
   };
   const sum = (w) => w.reduce((a, b) => a + b, 0);

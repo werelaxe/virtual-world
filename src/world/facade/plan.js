@@ -523,7 +523,9 @@ function baseWindowAt(vp, seg, k, fi) {
     y0 = fl.y0 + 0.14;
     door = true;
   }
-  return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: row.head, treat, key: row.key, lit: LIT_HOME, door, stair: false };
+  // the windows over a front door light the stair behind it all night (life.md 10.5: one lit column per stair)
+  const lit = front && col === COL_DOOR ? LIT_STAIR : LIT_HOME;
+  return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: row.head, treat, key: row.key, lit, door, stair: false };
 }
 
 /**

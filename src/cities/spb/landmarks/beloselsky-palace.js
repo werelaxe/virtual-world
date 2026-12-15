@@ -16,6 +16,8 @@
  * x ≈ 38, z ≈ 23), −x = east (the party wall).
  */
 
+import { planLine } from '../../../world/landmark/kit/facade.js';
+
 export const meta = {
   id: 'beloselsky-palace',
   name: 'Дворец Белосельских-Белозерских',
@@ -42,6 +44,8 @@ const LINES = [
 /** Storeys [E], fitted to the OSM ground-floor part (4.17 m) and eaves (17 m). */
 const G = 4.17, F1 = 6.1, F2 = 4.9, ENT = 1.83, TOP = G + F1 + F2 + ENT; // 17.0
 const BAY = 4.05;
+/** How far the risalits stand out of the OSM wall line [E]. */
+const PROJ = 0.45;
 
 function materials(k) {
   const K = k.KIND;
@@ -59,20 +63,20 @@ function materials(k) {
 }
 
 /**
- * The street fronts as one façade along `LINES` (so the corner closes). Returns the facade result and
- * `kindOf(seg)`: `'columns'`, `'atlantes'` or null for each run of the path.
+ * The plan path of the street fronts (`LINES` with their risalits, one run after another) and the kind of each
+ * run: `'columns'`, `'atlantes'` or null. `planLine` is the kit's.
  */
-function fronts(g, k, M) {
+function frontPath(planLine) {
   const path = [], kinds = [];
   for (const L of LINES) {
-    const pts = k.planLine(L.from, L.to, L.risalits.map((r) => ({ at: r.at, w: r.w, proj: 0.45 })));
+    const pts = planLine(L.from, L.to, L.risalits.map((r) => ({ at: r.at, w: r.w, proj: PROJ })));
     const len = Math.hypot(L.to[0] - L.from[0], L.to[1] - L.from[1]);
     const tx = (L.to[0] - L.from[0]) / len, tz = (L.to[1] - L.from[1]) / len;
     for (let i = 0; i < pts.length; i++) {
       if (i === 0 && path.length) continue; // shared corner point
       path.push(pts[i]);
     }
-    // the kind of every run this line added: a forward run (off the base line) at a risalit's position
+    // a forward run (off the base line) at a risalit's position belongs to that risalit
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i], b = pts[i + 1];
       const m = [(a[0] + b[0]) / 2 - L.from[0], (a[1] + b[1]) / 2 - L.from[1]];
@@ -81,6 +85,20 @@ function fronts(g, k, M) {
       kinds.push(r ? r.kind : null);
     }
   }
+  return { path, kinds };
+}
+
+/** Is a plan run (by its middle) one of the street fronts or the corner? */
+function isStreetRun(mid) {
+  return mid[1] > 20 || mid[0] > 39;
+}
+
+/**
+ * The street fronts as one façade along `LINES` (so the corner closes). Returns the facade result and
+ * `kindOf(seg)`: `'columns'`, `'atlantes'` or null for each run of the path.
+ */
+function fronts(g, k, M) {
+  const { path, kinds } = frontPath(k.planLine);
   const kindOf = (seg) => kinds[seg] || null;
   g.mat(M.wall);
   const res = g.facade({
@@ -99,6 +117,10 @@ function fronts(g, k, M) {
       {
         order: 'corinthian', from: 1, to: 2, type: g.near ? 'half' : 'pilaster', d: 0.62, pair: true,
         where: (j, bays, seg) => kindOf(seg) === 'columns' && (j === 0 || j === bays),
+      },
+      {
+        order: 'corinthian', from: 1, to: 2, type: g.near ? 'half' : 'pilaster', d: 0.58,
+        where: (j, bays, seg) => kindOf(seg) === 'columns' && j > 0 && j < bays,
       },
     ],
     cornice: { h: ENT, proj: 0.9, entablature: true, modillions: true },
@@ -149,7 +171,7 @@ export function build(k, env) {
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length];
       const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      if (mid[1] > 20 || mid[0] > 39) continue; // the street fronts and the corner
+      if (isStreetRun(mid)) continue; // the street fronts and the corner
       const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
       if (L < 0.5) continue;
       g.push().at(a[0], 0, a[1]).rotY((Math.atan2(-dz, dx) * 180) / Math.PI);
@@ -177,4 +199,22 @@ export function build(k, env) {
     g.prism({ pts: inner, holes: o.holes, y0: TOP + 0.3, y1: TOP + 0.4, sides: false, bottom: false });
   }
   return g;
+}
+
+/**
+ * Walls along the real fronts (with the risalits standing out of the OSM line), the other outside walls, the
+ * courtyard walls, and the roof to walk on.
+ */
+export function collision(c, env) {
+  const { path } = frontPath(planLine);
+  for (let i = 0; i + 1 < path.length; i++) c.wall(path[i], path[i + 1], 0, TOP + 1.5);
+  const o = env && env.outline ? env.outline() : null;
+  if (!o) return;
+  const ring = o.ring;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    if (!isStreetRun([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) c.wall(a, b, 0, TOP + 0.4);
+  }
+  for (const h of o.holes || []) c.ring(h, 0, TOP + 0.4);
+  c.floor(ring, TOP + 0.4, o.holes);
 }

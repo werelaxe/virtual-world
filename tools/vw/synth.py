@@ -59,6 +59,19 @@ AREA_MIN = 150.0             # m², smaller planting areas are ignored
 # ----------------------------------------------------------------------------- lamps
 
 LAMP_KERB = 0.6              # m from the kerb face (docs/style/street.md 6.3)
+#: A spot at `hw + LAMP_KERB` that lies on the baked roadway (a mapped carriageway area, a way drawn off the middle
+#: of its carriageway, a side lane merged into it) walks out along its normal in steps of KERB_STEP until it leaves
+#: the roadway, at most KERB_SEARCH, and then stands LAMP_KERB behind that edge. Without this the north kerb of
+#: Nevsky between the Moika and the Griboyedov canal had no lamp at all: its carriageway area is 0.4 to 1.1 m wider
+#: than the 4 lanes of the way.
+KERB_SEARCH = 4.0
+KERB_STEP = 0.25
+#: ... but only where at least this many spots in a row find that edge: a lone spot in the kerb radius of a
+#: junction corner stays where it was (rejected), so that corners keep the rhythm of the street.
+KERB_RUN = 3
+#: A side of a street mapped as two one-way carriageways that faces the other carriageway (a parallel way of the
+#: same name within this many metres beyond its kerb) is the median, not a kerb: its lamps form a row of their own.
+MEDIAN_PROBE = 30.0
 LAMP_STEP = 2.5              # m between candidate positions along a street
 LAMP_FROM_ARCH = 3.0         # never in front of a carriage arch
 WALL_SNAP = 2.0              # a lamp whose spot is in or at a building moves at most this far onto the wall
@@ -394,6 +407,60 @@ def lamp_rule(seg: Seg) -> tuple[str, float, float]:
     return "one", 28.0, 28.0
 
 
+def median_sides(net: list[Seg], segs: list[Seg]) -> list[set[int]]:
+    """For each way of `segs`, the sides (+1 left, -1 right of its direction) that face another carriageway of the
+    same street: a parallel road way of the same name within MEDIAN_PROBE metres beyond the kerb, at two of three
+    probes along the way. Those sides are the median of a dual carriageway, not a kerb of the street."""
+    out: list[set[int]] = [set() for _ in segs]
+    named = [s for s in net if s.fam == "road" and not s.tunnel and s.r.get("n") and len(s.pts) >= 2]
+    if not named or not segs:
+        return out
+    lines = [LineString(s.pts) for s in named]
+    tree = shapely.STRtree(lines)
+    rays, owner = [], []
+    for n, seg in enumerate(segs):
+        if not seg.r.get("n") or len(seg.pts) < 2:
+            continue
+        line = LineString(seg.pts)
+        for f in (0.25, 0.5, 0.75):
+            p = line.interpolate(f, normalized=True)
+            a = line.interpolate(max(0.0, f * line.length - 1.0))
+            b = line.interpolate(min(line.length, f * line.length + 1.0))
+            dx, dy = b.x - a.x, b.y - a.y
+            d = math.hypot(dx, dy)
+            if d < 1e-6:
+                continue
+            ux, uy = dx / d, dy / d
+            for side in (1, -1):
+                nx, ny = -uy * side, ux * side
+                r0, r1 = seg.hw, seg.hw + LAMP_KERB + MEDIAN_PROBE
+                rays.append(LineString([(p.x + nx * r0, p.y + ny * r0), (p.x + nx * r1, p.y + ny * r1)]))
+                owner.append((n, side, ux, uy))
+    if not rays:
+        return out
+    qi, ti = tree.query(rays, predicate="intersects")
+    hits: dict[tuple[int, int], set[int]] = defaultdict(set)
+    for q, t in zip(qi, ti):
+        n, side, ux, uy = owner[q]
+        seg, other = segs[n], named[t]
+        if other.id == seg.id or other.r.get("n") != seg.r.get("n"):
+            continue
+        # parallel at the crossing point: a connector of the same name across the median does not count
+        x = rays[q].intersection(lines[t])
+        if x.is_empty:
+            continue
+        x = x if x.geom_type == "Point" else x.representative_point()
+        s = lines[t].project(x)
+        a, b = lines[t].interpolate(max(0.0, s - 1.0)), lines[t].interpolate(min(lines[t].length, s + 1.0))
+        d = math.hypot(b.x - a.x, b.y - a.y)
+        if d > 1e-6 and abs((b.x - a.x) * ux + (b.y - a.y) * uy) / d >= 0.7:
+            hits[(n, side)].add(q)
+    for (n, side), probes in hits.items():
+        if len(probes) >= 2:
+            out[n].add(side)
+    return out
+
+
 def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
     t0 = time.time()
     mapped = w.mapped.get("lamp", [])
@@ -442,7 +509,11 @@ def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
     # ---- candidates, vectorised validity
     # A row of lamps is named by the street and by the geographic side of it (not by left / right of the way,
     # which flips wherever mappers reversed a way), so that the rhythm continues across OSM way splits.
-    cx, cy, cd, cjob, cside, cs, cseq, wx, wy = [], [], [], [], [], [], [], [], []
+    # The two inner sides of a street mapped as two one-way carriageways are its median: one row of their own, so
+    # that the median row of one carriageway does not take the place of the far kerb's row (same geographic side).
+    both = [jn for jn, j in enumerate(jobs) if j[2] == "both" and j[5] == "street"]
+    med = dict(zip(both, median_sides(w.net, [jobs[jn][1] for jn in both])))
+    cx, cy, cd, cjob, cside, cs, cseq, wx, wy, cnx, cny, cmed = [], [], [], [], [], [], [], [], [], [], [], []
     geo = []            # per job: {side: geographic side label}
     prefer_side = []    # per job: the side of a single row
     seq = 0
@@ -452,7 +523,10 @@ def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
         tx, ty = math.cos(theta), math.sin(theta)
         ex, ey = seg.pts[-1][0] - seg.pts[0][0], seg.pts[-1][1] - seg.pts[0][1]
         prefer = 1 if (-ey * tx + ex * ty) >= 0 else -1            # +1: left of the way direction
-        geo.append({prefer: (name, 1), -prefer: (name, -1)})
+        labels = {prefer: (name, 1), -prefer: (name, -1)}
+        for side in med.get(jn, ()):
+            labels[side] = (name, "median")
+        geo.append(labels)
         prefer_side.append(prefer)
         phase = LAMP_STEP * unit_hash("lampphase", seg.id)
         for pts in _ground_stretches(seg, w.cuts):
@@ -464,6 +538,9 @@ def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
                 nx, ny = -uy * side, ux * side                     # towards that side
                 cx.append(x + nx * off)
                 cy.append(y + ny * off)
+                cnx.append(nx)
+                cny.append(ny)
+                cmed.append(np.full(len(s), side in med.get(jn, ()) or typ != "street"))
                 wx.append(x + nx * (off + WATER_PROBE))
                 wy.append(y + ny * (off + WATER_PROBE))
                 cd.append((np.degrees(np.arctan2(-nx, -ny)) + 360.0) % 360.0)   # bearing back towards the way
@@ -474,8 +551,38 @@ def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
     if not cx:
         return [], {"lamps": {}}
     cx, cy, cd = np.concatenate(cx), np.concatenate(cy), np.concatenate(cd)
+    cnx, cny, still = np.concatenate(cnx), np.concatenate(cny), np.concatenate(cmed)
     cjob, cside, cs, cseq = np.concatenate(cjob), np.concatenate(cside), np.concatenate(cs), np.concatenate(cseq)
     n_cand = len(cx)
+    # A kerb spot on the roadway walks out to the kerb (a median spot and a park lamp do not: a median lamp stands
+    # only where there is a real median, and a park path has no kerb).
+    walked = np.zeros(n_cand, dtype=bool)
+    if w.roadway is not None:
+        idx = np.nonzero(~still & shapely.contains_xy(w.roadway, cx, cy))[0]
+        found = np.full(len(idx), -1.0)
+        for k in range(1, int(round(KERB_SEARCH / KERB_STEP)) + 1):
+            todo = np.nonzero(found < 0)[0]
+            if not len(todo):
+                break
+            g, t = idx[todo], k * KERB_STEP
+            off_road = ~shapely.contains_xy(w.roadway, cx[g] + cnx[g] * t, cy[g] + cny[g] * t)
+            found[todo[off_road]] = t
+        hit = found > 0
+        fnd = np.zeros(n_cand, dtype=bool)
+        fnd[idx[hit]] = True
+        dist = np.zeros(n_cand)
+        dist[idx[hit]] = found[hit]
+        # runs of spots that found the edge, along one side of one stretch (those spots are consecutive here)
+        same = np.zeros(n_cand, dtype=bool)
+        same[1:] = fnd[1:] & fnd[:-1] & (cseq[1:] == cseq[:-1]) & (cside[1:] == cside[:-1])
+        rid = np.cumsum(fnd & ~same)
+        run = np.bincount(rid[fnd], minlength=int(rid[-1]) + 1)
+        g = np.nonzero(fnd & (run[rid] >= KERB_RUN))[0]
+        shift = dist[g] - KERB_STEP / 2 + LAMP_KERB         # the edge lies between the last two probes
+        cx[g] += cnx[g] * shift
+        cy[g] += cny[g] * shift
+        walked[g] = True
+    del cnx, cny, still
     # a single row stands on the water side of an embankment (docs/style/street.md 6.3), else on the side that
     # the hash of the street name picks
     n_water = 0
@@ -555,13 +662,20 @@ def place_lamps(w: World, log=print) -> tuple[list[dict], dict]:
         if wall[k]:
             p["m"] = "wall"
             counts["wall"] += 1
+        if walked[k]:
+            counts["kerb"] += 1
+        if tag[1] == "median":
+            counts["median"] += 1
         out.append(p)
         counts[typ] += 1
+    n_med = sum(1 for v in med.values() if v)
     log(f"  lamps: {len(out)} placed ({counts['street']} street, {counts['park']} park; {counts['wall']} of them on "
         f"walls) along {len(jobs)} lit ways ({n_water} embankment ways lit from the water side) from {n_cand} "
-        f"candidate spots; {len(mapped)} mapped lamps respected "
+        f"candidate spots; {counts['kerb']} stand behind a kerb found beyond the way's own width, {counts['median']} "
+        f"on the medians of {n_med} dual-carriageway ways; {len(mapped)} mapped lamps respected "
         f"({time.time() - t0:.1f}s)")
-    return out, {"lamps": {"street": counts["street"], "park": counts["park"], "wall": counts["wall"]}}
+    return out, {"lamps": {"street": counts["street"], "park": counts["park"], "wall": counts["wall"],
+                           "kerb": counts["kerb"], "median": counts["median"], "medianWays": n_med}}
 
 
 # ----------------------------------------------------------------------------- crossings

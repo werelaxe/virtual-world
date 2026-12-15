@@ -48,6 +48,10 @@ from vw.geom import ring_area2                   # noqa: E402
 ROOF_SHAPES = {"flat", "gabled", "hipped", "half-hipped", "pyramidal", "dome", "onion", "cone", "round", "skillion",
                "mansard", "gambrel", "saltbox"}
 ERAS = {"historic", "soviet", "modern"}
+#: fact source codes of a volume (docs/data-format.md, Building): `ys` of the year, `as` of the style
+YEAR_SOURCES = {1: "landmark", 2: "heritage", 3: "osm", 4: "wikidata", 5: "gkh", 6: "heritage~", 7: "osm~",
+                8: "wikidata~"}
+STYLE_SOURCES = {1: "tag", 2: "source", 3: "year", 4: "estimate"}
 SURFACES = {"asphalt", "sett", "paving_stones", "concrete", "gravel", "ground", "wood", "metal"}
 DRIVABLE = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
             "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street", "service",
@@ -215,6 +219,13 @@ def check_volume(b: dict, rep: Report, where: str, is_part: bool, tmax: int):
         rep.err("volume: ro not along|across", where)
     if "yr" in b and not (type(b["yr"]) is int and 1000 <= b["yr"] <= 2100):
         rep.err("volume: yr out of range", where)
+    for key, fact, codes in (("ys", "yr", YEAR_SOURCES), ("as", "ar", STYLE_SOURCES)):
+        if key not in b:
+            continue
+        if type(b[key]) is not int or b[key] not in codes:
+            rep.err(f"volume: {key} is not a known source code", where + f" {key}={b[key]!r}")
+        if fact not in b:
+            rep.err(f"volume: {key} without {fact}", where)
     if is_part and "hp" in b:
         rep.err("part: has hp", where)
     poly = to_polygon(b["p"], rep, where, False, tmax)
@@ -389,6 +400,10 @@ def check_chunk(args) -> Report:
             w = f"{where_t} building {b.get('id')}"
             poly = check_volume(b, rep, w, False, tmax)
             rep.counts["buildings"] += 1
+            if "yr" in b:
+                rep.counts["year " + YEAR_SOURCES.get(b.get("ys"), "unknown")] += 1
+            if "ar" in b:
+                rep.counts["style " + STYLE_SOURCES.get(b.get("as"), "unknown")] += 1
             ids_here.add(b.get("id"))
             building_ids.add(b.get("id"))
             if b.get("hp"):
@@ -1065,6 +1080,10 @@ def main(argv=None) -> int:
                                                             "rails", "bridge pieces", "barriers", "props", "pois")))
     print(f"  bridges {len(bridges)}, polygon vertices {rep.counts['vertices']}, "
           f"busiest tile {rep.info.get('max_vertices', 0)} polygon vertices")
+    for fact in ("year", "style"):
+        by = sorted(((k[len(fact) + 1:], v) for k, v in rep.counts.items() if k.startswith(fact + " ")),
+                    key=lambda kv: -kv[1])
+        print(f"  buildings with a {fact}: {sum(v for _, v in by)}, by source: " + ", ".join(f"{k} {v}" for k, v in by))
     props = sorted(((k[5:], v) for k, v in rep.counts.items() if k.startswith("prop:")), key=lambda kv: -kv[1])
     print("  props: " + ", ".join(f"{k} {v}" for k, v in props))
     wp = rep.info.get("worst_partition", (0.0, ""))

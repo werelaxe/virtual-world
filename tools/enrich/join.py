@@ -9,6 +9,12 @@ Writes  .cache/enrich/<city>/joined.json      { "<building id>": { "gkh": {...},
 Join rules (details in docs/style/sources.md):
   GIS ZhKH   normalised street + house/corpus/литера; the register point must lie within 300 m of the building.
   heritage   normalised address (any of the object's addresses) and/or the object's point inside the footprint.
+             Refused on a new building that stands on an old plot: eight storeys or more under a record that is
+             wholly pre-1918, or a строение the record does not name while the housing register or OSM dates the
+             building from 1957 on, or an annex record on a shopping centre of 5,000 m2 or more. A church record
+             goes to the church when the address also covers its neighbours. Inside one ensemble the main record
+             goes to the largest footprint, records of wings, services, numbered corpora, fences and gardens to
+             the smaller ones.
   Wikidata   the OSM wikidata tag, the heritage object's Wikidata id / register number, or (buildings only) the
              item's point inside the footprint together with a non-contradicting address.
 """
@@ -25,6 +31,7 @@ from shapely.geometry import MultiPolygon, Point, Polygon  # noqa: E402
 from vwe_address import (House, house_tier, parse_address_line, parse_gisgkh_address, parse_house,  # noqa: E402
                          street_key, street_name_only)
 from vwe_common import City, load_json, log, save_json  # noqa: E402
+from vwe_dates import parse_osm_date, parse_phases  # noqa: E402
 
 GKH_MAX_DIST = 300.0     # m, register point to building centroid (register points are geocoded addresses)
 WV_MAX_DIST = 250.0      # m, heritage point to an address-matched building
@@ -38,7 +45,14 @@ NOT_BUILDING = re.compile(
     r'терраса|лестница|лестничные|тумба|тротуар|мощение|мостовая|верстовой|столб|якорь|пушка|пушки|скамья|ваза|вазы|'
     r'палисадник|палисадники|аллея|двор|площадь|плац|вал|ров|бастион|куртина|равелин|кронверк|стена|стены|'
     r'подпорная|гранитн\w*|чугунн\w*|металлическ\w*|торшер\w*|флагшток\w*|трамвай\w*|паровоз|крейсер|ледокол|'
-    r'подводная|планировка|планировочн\w*|дорожка|дорожки|газон|партер|остров|насыпь|дамба|причал|эллинг)\b')
+    r'подводная|планировка|планировочн\w*|дорожка|дорожки|газон|партер|остров|насыпь|дамба|причал|эллинг)\b'
+    r'|^(?:\w+\s){1,2}(?:ограда|ограды|ограждение|решетка|решетки)\b')       # "каменная ограда"
+SACRED_NAME = re.compile(r'(?:^|\s)(?:церковь|церкви|собор|храм|костел|костёл|кирха|часовня|мечеть|синагога|молельня|'
+                         r'кенасса|дацан)(?:\s|$|,)', re.I)
+SACRED_BUILDING = {'church', 'cathedral', 'chapel', 'mosque', 'synagogue', 'temple', 'religious', 'shrine'}
+TALL = 8                  # storeys: nothing built before 1918 in the city reaches this
+NEW_YEAR = 1957           # a housing-register or OSM year from here on dates a building of the new city
+BIG_MALL = 5000.0         # m2: a shopping centre this large is not one of the corpora of an old market
 # Wikidata classes whose inception is the date of a building (and not of an organisation, a street, a statue).
 WD_BUILDING = {
     'Q2319498', 'Q41176', 'Q13402009', 'Q1577547', 'Q16560', 'Q1802963', 'Q16970', 'Q2031836', 'Q24354',
@@ -100,6 +114,11 @@ class Index:
         self.by_name = defaultdict(set)
         for st in self.by_street:
             self.by_name[street_name_only(st)].add(st)
+        self.by_wikidata = defaultdict(list)     # OSM wikidata tag -> building indices
+        for i, b in enumerate(buildings):
+            for q in re.split(r'[;, ]+', b['tags'].get('wikidata', '')):
+                if q.startswith('Q'):
+                    self.by_wikidata[q].append(i)
 
     def street(self, key):
         """OSM street key for a register street key ('' when the street has no addressed building in OSM)."""
@@ -199,11 +218,64 @@ def pick_gisgkh(idx, i, cands):
             'area': r['total_area'], 'rows': len(rows), 'guid': r['gisgkh_guid']}
 
 
-def join_wikivoyage(idx, objs, stats):
+def levels_of(tags):
+    m = re.match(r'\s*(\d+)', tags.get('building:levels', ''))
+    return int(m.group(1)) if m else None
+
+
+def new_building_years(idx, joined):
+    """{building index: year} where the housing register or OSM dates the building from NEW_YEAR on."""
+    out = {}
+    for i, b in enumerate(idx.b):
+        ys = []
+        g = joined.get(i, {}).get('gkh') if i in joined else None
+        if g:
+            y = g['year'] or g['commissioned']
+            if y.isdigit():
+                ys.append(int(y))
+        y, _ = parse_osm_date(b['tags'].get('start_date', ''))
+        if y:
+            ys.append(y)
+        if ys and max(ys) >= NEW_YEAR:
+            out[i] = max(ys)
+    return out
+
+
+def record_is_old(o) -> bool:
+    """Every dated phase of the record lies before 1918 (restorations and designs aside)."""
+    ps = [p for p in parse_phases(o['year'] + ' ; ' + o['author']) if p.kind != 'skip']
+    return bool(ps) and max(p.y1 for p in ps) < 1918
+
+
+def refuse(idx, o, i, house, new_years, c) -> bool:
+    """A record of an old building must not describe the new building on the same plot (fault 4 of sources.md 5.4)."""
+    tags = idx.b[i]['tags']
+    lv = levels_of(tags)
+    if lv is not None and lv >= TALL and record_is_old(o):
+        c['refused: 8 storeys or more under a pre-1918 record'] += 1
+        return True
+    if i in new_years and record_is_old(o):
+        stro = {h.s for _, h in idx.pairs[i] if h.s}
+        if stro and (house is None or house.s not in stro):
+            c['refused: строение not in the record, building dated from 1957 on'] += 1
+            return True
+    if (tags.get('shop') == 'mall' and idx.geoms[i].area >= BIG_MALL
+            and (is_annex(o) or o.get('complex') == o['knid'])):
+        c['refused: annex record on a large shopping centre'] += 1
+        return True
+    return False
+
+
+def is_sacred_building(tags) -> bool:
+    return tags.get('building') in SACRED_BUILDING or tags.get('amenity') == 'place_of_worship'
+
+
+def join_wikivoyage(idx, objs, stats, new_years=None):
     """-> {building index: [(score, object)]}"""
     city = idx.city
     hits = defaultdict(list)
     c = Counter()
+    new_years = new_years or {}
     for o in objs:
         if o['type'] != 'architecture':
             c['skipped: not architecture (history, monument, archaeology)'] += 1
@@ -222,10 +294,12 @@ def join_wikivoyage(idx, objs, stats):
         en = city.to_en(o['lat'], o['lon']) if o['lat'] is not None else None
         pairs = parse_address_line(o['address'])
         cands = {}
+        houses = {}
         for key, house in pairs:
             for t, i in idx.candidates(key, house):
                 if en is None or idx.dist(i, *en) <= WV_MAX_DIST:
                     cands[i] = min(t, cands.get(i, 9))
+                    houses.setdefault(i, house)
         at = idx.at_point(*en) if en is not None else None
         t1 = [i for i, t in cands.items() if t == 1]
         t2 = [i for i, t in cands.items() if t == 2]
@@ -245,10 +319,33 @@ def join_wikivoyage(idx, objs, stats):
             got += [(1, i) for i in t2]
             method = 'address, other литера'
         elif at is not None:
-            c['unmatched: point on a building with another address'] += 1
-            continue
+            method = 'unmatched: point on a building with another address'
         else:
-            c['unmatched: no address match, point on no building'] += 1
+            method = 'unmatched: no address match, point on no building'
+        # The building's own OSM wikidata tag names the record's item and the record's point is on it: the
+        # strongest link there is ("Училище Святого Петра", Q2388897, has another house number in OSM). The root
+        # record of an ensemble shares its item with the main building: there it counts as a point only.
+        same_q = [i for i in idx.by_wikidata.get(o['wdid'] or '-', [])
+                  if en is not None and idx.geoms[i].distance(Point(*en)) <= NEAR_FOOTPRINT]
+        if same_q and len(idx.by_wikidata[o['wdid']]) <= 3:
+            i = at if at in same_q else same_q[0]
+            sc = 3 if o.get('complex') == o['knid'] else 5
+            if not any(j == i and s0 >= sc for s0, j in got):
+                got = [(s0, j) for s0, j in got if j != i] + [(sc, i)]
+                c['heritage record linked by the wikidata id of the building'] += 1
+                if method.startswith('unmatched'):
+                    method = 'wikidata id + point'
+        if method.startswith('unmatched'):
+            c[method] += 1
+            continue
+        if SACRED_NAME.search(' ' + o['name'].lower() + ' ') and len(got) > 1:
+            # "церковь ..., Малая Конюшенная улица, 1-3": the church, not the house next door
+            holy = [(sc, i) for sc, i in got if is_sacred_building(idx.b[i]['tags'])]
+            if holy and len(holy) < len(got):
+                c['church record kept to the church only'] += 1
+                got = holy
+        got = [(sc, i) for sc, i in got if not refuse(idx, o, i, houses.get(i), new_years, c)]
+        if not got:
             continue
         c['matched: ' + method] += 1
         for sc, i in got:
@@ -257,18 +354,64 @@ def join_wikivoyage(idx, objs, stats):
     return hits
 
 
-_WING = re.compile(r'^(?:флигел|дворов|служебн|хозяйствен|корпус|конюш|каретн|сара|ледник|прачечн|кухон|баня|'
-                   r'оранжере|сторожк|будка|котельн|гараж)')
+# Records that rank after the house itself when the evidence is equal (a wing, a corpus, the services ...).
+_WING = re.compile(r'^(?:(?:[\w-]+\s){0,2}флигел|дворов|служб|служебн|хозяйствен|корпус|[\w-]*(?:западн|восточн|северн|южн)\w*\s+'
+                   r'корпус|(?:левый|правый|боковой)\s+корпус|конюшн|каретн|сара[йи]|ледник|прачечн|кухон|баня|оранжере|'
+                   r'сторожк|будка|котельн|гараж|ограда|сад\b|дом для сторожей)')
+# Annex records of an ensemble in the narrow sense of fault 3 (sources.md 5.4): services, wings, a numbered corpus,
+# a corpus "of the building", fences, gardens and the small yard buildings. "Корпус Бенуа" is no annex.
+_ANNEX = re.compile(r'^(?:(?:[\w-]+\s){0,2}флигел|дворов\w*\s+(?:флигел|корпус|постройк)|служб|служебн|хозяйствен|'
+                    r'корпус\s*№?\s*\d+\w?\s*(?:\(|$)|корпуса\b|(?:[\w-]+\s)?корпус\s+здани|конюшн|каретн|сара[йи]|ледник|'
+                    r'прачечн|кухон|баня|оранжере|сторожк|будка|котельн|гараж|ограда|сад\b|дом для сторожей)')
 _ROOT = re.compile(r'^(?:комплекс|ансамбль|усадьба|домовладение|жилой городок|городок|участок|территория)')
+BIG_SHARE = 0.5           # a footprint this share of the ensemble's largest one is a main building, not an annex
 
 
-def pick_wikivoyage(cands):
-    """The most specific heritage object for a building."""
+def group_of(o):
+    """Records of one ensemble: the same complex number, or (no complex) the same address line."""
+    return o.get('complex') or ('addr', re.sub(r'\s+', ' ', o['address'].lower()).strip())
+
+
+def is_annex(o) -> bool:
+    return bool(_ANNEX.match(o['name'].lower().replace('ё', 'е')))
+
+
+def largest_of_groups(idx, hits):
+    """{group: area of the largest footprint that received any record of the group}"""
+    out = {}
+    for i, cands in hits.items():
+        for _, o in cands:
+            g = group_of(o)
+            out[g] = max(out.get(g, 0.0), idx.geoms[i].area)
+    return out
+
+
+def pick_wikivoyage(cands, area=None, largest=None):
+    """The most specific heritage object for a building.
+
+    Ensembles (fault 3 of sources.md 5.4): when `area` and `largest` ({group: largest footprint area}) are given,
+    a footprint at least BIG_SHARE of its ensemble's largest one takes a main record of the ensemble (the palace,
+    the ministry) over an annex record (the services, a corpus, a wing) of the same ensemble, whatever the evidence:
+    an annex's point often falls inside the big outline that holds it. A smaller footprint takes the annex record
+    when the evidence is equal.
+    """
+    big, small = set(), set()
+    if area is not None and largest:
+        with_main = {group_of(o) for _, o in cands if not is_annex(o)}
+        with_annex = {group_of(o) for _, o in cands if is_annex(o)}
+        for g in with_main & with_annex:
+            (big if area >= BIG_SHARE * largest[g] else small).add(g)
+        if big:
+            cands = [(sc, o) for sc, o in cands if not (is_annex(o) and group_of(o) in big)]
+
     def key(sc_o):
         sc, o = sc_o
         nm = o['name'].lower()
         # equal evidence: the house itself, then the complex it belongs to, then a wing sharing the address
-        return (-sc, 2 if _WING.match(nm) else (1 if _ROOT.match(nm) else 0), 0 if o['year'] else 1)
+        kind = 2 if _WING.match(nm) else (1 if _ROOT.match(nm) else 0)
+        if group_of(o) in small and is_annex(o):
+            kind = -1
+        return (-sc, kind, 0 if o['year'] else 1)
     cands = sorted(cands, key=key)
     sc, o = cands[0]
     return {'score': sc, 'knid': o['knid'], 'knidNew': o['knidNew'], 'name': o['name'], 'address': o['address'],
@@ -303,8 +446,18 @@ def main(city_dir: str):
 
     wv = load_json(city.path('wikivoyage.json'))
     if wv:
-        for i, cands in join_wikivoyage(idx, wv['objects'], stats).items():
-            joined[i]['wv'] = pick_wikivoyage(cands)
+        hits = join_wikivoyage(idx, wv['objects'], stats, new_building_years(idx, joined))
+        largest = largest_of_groups(idx, hits)
+        moved = Counter()
+        for i, cands in hits.items():
+            joined[i]['wv'] = pick_wikivoyage(cands, idx.geoms[i].area, largest)
+            was = is_annex(pick_wikivoyage(cands))
+            now = is_annex(joined[i]['wv'])
+            if was and not now:
+                moved['main record of an ensemble given to a large footprint instead of an annex record'] += 1
+            elif now and not was:
+                moved['annex record given to a small footprint instead of the main record'] += 1
+        stats['wikivoyage'].update(moved)
         stats['wikivoyage']['buildings matched'] = sum(1 for v in joined.values() if 'wv' in v)
 
     # Wikidata: tag, heritage link, then point-in-footprint for building items

@@ -31,6 +31,8 @@ import { placeGroup } from './text.js';
  * @property {number} id OSM id
  * @property {string} [n] name @property {string} [ad] address @property {number} [yr] year
  * @property {string} [ar] style class @property {string} k building kind
+ * @property {number} [ys] source code of `yr` @property {number} [as] source code of `ar`
+ *   (docs/data-format.md "Fact sources"; missing = unknown)
  * @property {number} h top of the roof, metres @property {number} mh bottom of the volume
  * @property {number} [lv] storeys @property {number} [nw] 1 for a solid without storeys
  * @property {string|null} landmark id of the place this building belongs to
@@ -85,6 +87,8 @@ export function indexTileData(data, ox, oz, places = []) {
       ad: b.ad,
       yr: b.yr,
       ar: b.ar,
+      ys: b.ys,
+      as: b.as,
       k: b.k,
       h: b.h || 0,
       mh: b.mh || 0,

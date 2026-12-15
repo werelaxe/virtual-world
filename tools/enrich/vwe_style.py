@@ -177,9 +177,9 @@ WD_STYLE = {
     'Q24935410': 'soviet_modernism', 'Q245188': 'soviet_modernism', 'Q994776': 'soviet_modernism',
     'Q4221815': 'brick_style',
     'Q2026876': 'eclectic', 'Q2860359': 'eclectic', 'Q2479493': 'eclectic', 'Q23752285': 'eclectic',
-    'Q502163': 'eclectic', 'Q911397': 'eclectic', 'Q744373': 'eclectic', 'Q186363': 'eclectic', 'Q942123': 'eclectic',
+    'Q502163': 'revival*', 'Q911397': 'revival*', 'Q744373': 'eclectic', 'Q186363': 'eclectic', 'Q942123': 'eclectic',
     'Q966571': 'eclectic', 'Q106225044': 'eclectic', 'Q74156': 'eclectic', 'Q614624': 'eclectic',
-    'Q384177': 'eclectic', 'Q51879601': 'eclectic', 'Q7356060': 'eclectic', 'Q247492': 'eclectic',
+    'Q384177': 'eclectic', 'Q51879601': 'eclectic', 'Q7356060': 'revival*', 'Q247492': 'eclectic',
     'Q840829': 'baroque*', 'Q37853': 'baroque*', 'Q3635094': 'baroque*', 'Q2359372': 'baroque', 'Q122960': 'baroque',
     'Q2636415': 'petrine_baroque', 'Q616753': 'petrine_baroque',
     'Q4439247': 'stalinist', 'Q1134824': 'stalinist', 'Q173782': 'stalinist',
@@ -189,14 +189,29 @@ _WD_PRIORITY = ('art_nouveau', 'neoclassical_revival', 'brick_style', 'construct
                 'contemporary', 'petrine_baroque', 'baroque', 'classicism', 'eclectic')
 
 
-def style_from_wd(qids, year):
-    """Wikidata style items -> one style class. Styles that contradict `year` lose to those that fit."""
+REVIVAL_YEARS = (1905, 1917)   # a revival word on a building of these years means the neoclassical revival
+
+
+def style_from_wd(qids, year, strict: bool = False):
+    """Wikidata style items -> one style class. Styles that contradict `year` lose to those that fit; with `strict`
+    (the year is a phase chosen from a register that lists several) a word that fits no phase gives None: it
+    describes another phase of the building (Hotel Europe, "модерн" of Lidval's interiors on Fontana's front of
+    1873-1875).
+
+    Revival words (neo-Renaissance, neo-Baroque, neo-Rococo, (neo)classicism, Empire) on a building of 1905-1917
+    mean the neoclassical revival, and they win over "модерн" given to the same building: Wikidata calls most
+    houses of those years "модерн", the revival word is the specific claim (Wawelberg bank, Mertens house).
+    Before 1905 the neo-styles are eclectic. Neo-Gothic, neo-Romanesque, the Russian and Moorish styles stay eclectic.
+    """
     out = []
+    revival_years = bool(year) and REVIVAL_YEARS[0] <= year <= REVIVAL_YEARS[1]
     for q in qids:
         s = WD_STYLE.get(q)
         if not s:
             continue
-        if s == 'classicism*':      # "classicism"/"neoclassicism" is also used for the 1905-17 revival and for Stalin's
+        if s == 'revival*':
+            s = 'neoclassical_revival' if revival_years else ('stalinist' if year and year >= 1932 else 'eclectic')
+        elif s == 'classicism*':    # "classicism"/"neoclassicism" is also used for the 1905-17 revival and for Stalin's
             s = 'classicism' if (not year or year < 1880) else ('neoclassical_revival' if year < 1925 else 'stalinist')
         elif s == 'baroque*':
             # a generic "baroque" claim next to a year from the classicism decades is usually a claim about the
@@ -210,6 +225,10 @@ def style_from_wd(qids, year):
         ok = [s for s in out if fits(s, year, 10)]
         if ok:
             out = ok
+        elif strict:
+            return None
+    if revival_years and 'neoclassical_revival' in out:
+        return 'neoclassical_revival'
     return min(out, key=_WD_PRIORITY.index)
 
 

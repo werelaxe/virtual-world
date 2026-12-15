@@ -1,9 +1,9 @@
 import pytest
 
 from vw.colors import normalize_color
-from vw.heights import (HISTORIC_CORNICE_MAX, ROOF_SHAPES, canonical_style, default_roof_height, era_from,
-                        normalize_roof_shape, read_tags, resolve_volume)
-from vw.tags import is_yes, parse_direction, parse_float, parse_length, parse_levels, parse_year
+from vw.heights import (HISTORIC_CORNICE_MAX, ROOF_SHAPES, STYLE_SOURCES, YEAR_SOURCES, canonical_style,
+                        default_roof_height, era_from, normalize_roof_shape, read_tags, resolve_volume)
+from vw.tags import is_yes, parse_direction, parse_float, parse_length, parse_levels, parse_year, year_is_approximate
 
 STYLE = {"levelHeight": {"historic": 3.9, "modern": 2.9, "default": 3.3},
          "defaultLevels": {"yes": 4, "apartments": 5, "garage": 1, "church": 4},
@@ -43,6 +43,28 @@ def test_parse_levels_years_directions():
     assert parse_direction("NE") == 45
     assert parse_direction("370") == 10
     assert is_yes("yes") and not is_yes("no")
+
+
+def test_approximate_years_are_told_from_exact_ones():
+    for v in ("1834", "2021-07-30", "1820-1825", "1902..1904", 1914):
+        assert not year_is_approximate(v), v
+    for v in ("~1730", "C18", "1830s", "before 1917", "after 1945", "ca. 1850", "1880?", "1820..1840", "1870;1910",
+              "early 1900s", "mid 1950s"):
+        assert year_is_approximate(v), v
+    assert not year_is_approximate(None)
+
+
+def test_tag_facts_carry_their_source_codes():
+    # docs/data-format.md "Fact sources": the codes are a closed, documented set
+    assert YEAR_SOURCES == {"landmark": 1, "heritage": 2, "osm": 3, "wikidata": 4, "gkh": 5, "heritage~": 6,
+                            "osm~": 7, "wikidata~": 8}
+    assert STYLE_SOURCES == {"tag": 1, "source": 2, "year": 3, "estimate": 4}
+    a = read_tags({"building": "yes", "start_date": "1834", "building:architecture": "empire"})
+    assert (a["yr"], a["ys"], a["ar"], a["as"]) == (1834, 3, "classicism", 1)
+    a = read_tags({"building": "yes", "start_date": "~1730"})
+    assert (a["yr"], a["ys"]) == (1730, 7) and "ar" not in a and "as" not in a
+    a = read_tags({"building": "yes", "building:levels": "5"})
+    assert not {"yr", "ys", "ar", "as"} & set(a)
 
 
 def test_colours_are_normalised_to_rrggbb():

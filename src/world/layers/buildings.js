@@ -29,6 +29,7 @@ import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
 import { facadeDepthMaterial, FACADE_UNIFORMS } from '../facade/material.js';
+import { MidBatches } from '../facade/midBatch.js';
 
 const NONE = 0;
 const LOADING = 1;
@@ -120,12 +121,62 @@ export function compactIndex(src, dst, cells, mask) {
  */
 const COARSE_CASCADE = 200;
 
-/** Flat mesh in a coarse cascade: draw the whole index (the walls hidden behind relief come last). */
+/**
+ * True when a world box `[minX, minY, minZ, maxX, maxY, maxZ]` lies wholly outside the box of an orthographic
+ * shadow camera: its eight corners in the light's view, against the four sides and the depth range. Tighter than
+ * three.js' sphere test, which lets every quarter within ~130 m into the 40 m cascade.
+ * @param {ArrayLike<number>} box
+ * @param {import('three').OrthographicCamera} cam with its matrices up to date
+ */
+export function outsideShadowBox(box, cam) {
+  if (!box) return false;
+  const e = cam.matrixWorldInverse.elements;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? box[3] : box[0];
+    const y = k & 2 ? box[4] : box[1];
+    const z = k & 4 ? box[5] : box[2];
+    const vx = e[0] * x + e[4] * y + e[8] * z + e[12];
+    const vy = e[1] * x + e[5] * y + e[9] * z + e[13];
+    const vz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    if (vx < x0) x0 = vx;
+    if (vx > x1) x1 = vx;
+    if (vy < y0) y0 = vy;
+    if (vy > y1) y1 = vy;
+    if (vz < z0) z0 = vz;
+    if (vz > z1) z1 = vz;
+  }
+  const zoom = cam.zoom || 1;
+  return x1 < cam.left / zoom || x0 > cam.right / zoom || y1 < cam.bottom / zoom || y0 > cam.top / zoom || z1 < -cam.far || z0 > -cam.near;
+}
+
+/** World box of a tile-local geometry of a tile. */
+function worldBox(geometry, tile) {
+  const b = geometry.boundingBox;
+  if (!b) return null;
+  const ox = tile.origin.x;
+  const oz = tile.origin.z;
+  return [b.min.x + ox, b.min.y, b.min.z + oz, b.max.x + ox, b.max.y, b.max.z + oz];
+}
+
+/**
+ * Flat mesh in a shadow pass: nothing when the tile is outside the cascade; in a coarse cascade the whole index
+ * (the walls hidden behind relief come last).
+ */
 function flatBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
   const st = object.userData.facade;
-  if (!st || !st.mask || !(shadowCamera.right > COARSE_CASCADE)) return;
+  if (!st) return;
+  let n = -1;
+  if (outsideShadowBox(st.box, shadowCamera)) n = 0;
+  else if (st.mask && shadowCamera.right > COARSE_CASCADE) n = st.index0.length;
+  if (n < 0) return;
   st.shadowCount = geometry.drawRange.count;
-  geometry.drawRange.count = st.index0.length;
+  geometry.drawRange.count = n;
 }
 function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   const st = object.userData.facade;
@@ -133,9 +184,9 @@ function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   geometry.drawRange.count = st.shadowCount;
   st.shadowCount = -1;
 }
-/** Relief in a coarse cascade: nothing (an empty draw). */
+/** Relief in a coarse cascade, or outside the cascade: nothing (an empty draw). */
 function reliefBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
-  if (!(shadowCamera.right > COARSE_CASCADE)) return;
+  if (!(shadowCamera.right > COARSE_CASCADE) && !outsideShadowBox(object.userData.box, shadowCamera)) return;
   object.userData.shadowCount = geometry.drawRange.count;
   geometry.drawRange.count = 0;
 }
@@ -169,7 +220,55 @@ export function buildingsLayer(ctx, tiles) {
     quarters: 0, builds: 0, workerMs: 0, maxMs: 0, triangles: 0, bytes: 0,
     // whole-tile builds (worker milliseconds per level, triangles and bytes of the meshes built)
     tiles: { near: { n: 0, ms: 0, maxMs: 0, triangles: 0, bytes: 0 }, mid: { n: 0, ms: 0, maxMs: 0, triangles: 0, bytes: 0 } },
+    mid: null,
   };
+  /** The mid tiles, drawn in a few batches (src/world/facade/midBatch.js). */
+  const batches = new MidBatches(tiles.root, tiles.materials.building, { camera: ctx.camera });
+  stats.mid = batches.stats;
+  let warned = false;
+
+  /**
+   * A mid tile: an empty object that the tile system shows and hides like any other; while it is in the scene its
+   * geometry is drawn by a batch (or, when it cannot be batched, by a mesh of its own under it). The CPU copy of the
+   * arrays is let go once they are in the batch.
+   */
+  function midObject(tile, res) {
+    const obj = new Group();
+    obj.name = 'buildings';
+    obj.matrixAutoUpdate = false;
+    const m = { tile, res, geometry: geometryOf(res.mesh), handle: null, mesh: null };
+    obj.userData.mid = m;
+    obj.addEventListener('added', () => showMid(m, obj));
+    obj.addEventListener('removed', () => hideMid(m));
+    return obj;
+  }
+  function showMid(m, obj) {
+    if (m.handle || m.mesh) return;
+    if (!m.geometry) {
+      if (!warned) console.warn('[buildings] a mid tile was shown again after its arrays were released');
+      warned = true;
+      return;
+    }
+    batches.material = tiles.materials.building;
+    m.handle = batches.add(m.geometry, m.tile.origin.x, m.tile.origin.z);
+    if (m.handle) {
+      m.geometry.dispose();
+      m.geometry = null;
+      // the memoised worker result of the tile holds the same arrays
+      const data = m.res.mesh;
+      data.attributes = {};
+      data.index = null;
+      data.released = true;
+      return;
+    }
+    m.mesh = staticMesh(m.geometry, tiles.materials.building, 'buildings', true);
+    obj.add(m.mesh);
+    m.mesh.updateMatrixWorld(true);
+  }
+  function hideMid(m) {
+    if (m.handle) batches.remove(m.handle);
+    m.handle = null;
+  }
 
   /** Distance from the camera to the walls of a quarter, metres (Infinity for a quarter without walls). */
   function distanceTo(st, c, cam) {
@@ -221,6 +320,7 @@ export function buildingsLayer(ctx, tiles) {
       q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c}`, shadows);
       q.shell.onBeforeShadow = reliefBeforeShadow;
       q.shell.onAfterShadow = reliefAfterShadow;
+      q.shell.userData.box = worldBox(q.shell.geometry, st.tile);
       st.group.add(q.shell);
       q.shell.updateMatrixWorld(true);
     }
@@ -340,10 +440,12 @@ export function buildingsLayer(ctx, tiles) {
 
     async build(tile, lod, env) {
       if (!tile.bytes) return null;
-      const res = await tile.share(lod, 'buildings', () => {
+      const make = () => {
         const bytes = tile.bytes.slice();
         return ctx.workers.call('tiles.buildings', { bytes, lod }, { transfer: [bytes.buffer], priority: env.priority, signal: env.signal });
-      });
+      };
+      let res = await tile.share(lod, 'buildings', make);
+      if (res && res.mesh && res.mesh.released) res = await make(); // built again for a level whose batch let go of it
       if (!res || !res.mesh) return null;
       const ts = stats.tiles[lod];
       if (ts && !res.counted) {
@@ -359,7 +461,8 @@ export function buildingsLayer(ctx, tiles) {
         ts.bytes += bytes;
       }
       const mat = tiles.materials.building;
-      if (lod !== 'near' || !res.mesh.cells) return staticMesh(geometryOf(res.mesh), mat, 'buildings', true);
+      if (lod === 'mid') return midObject(tile, res);
+      if (!res.mesh.cells) return staticMesh(geometryOf(res.mesh), mat, 'buildings', true);
 
       const group = new Group();
       group.name = 'buildings';
@@ -373,6 +476,7 @@ export function buildingsLayer(ctx, tiles) {
         group,
         flat,
         index0: flat.geometry.index.array.slice(),
+        box: worldBox(flat.geometry, tile),
         mask: 0,
         shadowCount: -1,
         cells: res.mesh.cells,
@@ -419,6 +523,12 @@ export function buildingsLayer(ctx, tiles) {
     },
 
     dispose(object) {
+      const m = object.userData && object.userData.mid;
+      if (m) {
+        hideMid(m);
+        if (m.geometry) m.geometry.dispose();
+        m.geometry = null;
+      }
       const st = object.userData && object.userData.facade;
       if (st) {
         st.disposed = true;

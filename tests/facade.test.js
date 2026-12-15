@@ -112,18 +112,21 @@ describe('height solver (architecture.md 2.1)', () => {
       const belt = s.map((x) => (x.beltA ? x.beltA.y0 : x.floors[0].y1));
       const second = s.map((x) => x.floors[1].y1);
       const crown = s.map((x) => x.friezeY); // the foot of the crown
-      let sameBelt = 0, sameSecond = 0, sameCrown = 0, pairs = 0;
+      const upper = s.map((x) => x.floors[3].y0);
+      let sameBelt = 0, sameSecond = 0, sameCrown = 0, sameUpper = 0, pairs = 0;
       for (let a = 0; a < s.length; a++) {
         for (let b = a + 1; b < s.length; b++) {
           pairs++;
           if (Math.abs(belt[a] - belt[b]) < 0.15) sameBelt++;
           if (Math.abs(second[a] - second[b]) < 0.15) sameSecond++;
           if (Math.abs(crown[a] - crown[b]) < 0.08) sameCrown++;
+          if (Math.abs(upper[a] - upper[b]) < 0.12) sameUpper++;
         }
       }
       expect(sameBelt / pairs, name).toBeLessThan(0.35);
       expect(sameSecond / pairs, name).toBeLessThan(0.35);
       expect(sameCrown / pairs, name).toBeLessThan(0.4);
+      expect(sameUpper / pairs, name).toBeLessThan(0.35);
       // stable: the same seed gives the same house
       expect(solveStack(st, 20.3, 5, { t: 0.41 }).floors[1].y1).toBe(s[3].floors[1].y1);
     }
@@ -292,6 +295,20 @@ describe('colours (architecture.md 5)', () => {
     const c = facadeColors(house(7, 0, 10, { c: '#ff0000' }), STYLE);
     expect(c.wall[0]).toBeGreaterThan(150);
     expect(c.wall[1]).toBeLessThan(40);
+  });
+
+  it('fades the courtyard ochre and the painted firewalls to faded paint (6.2, 6.4)', () => {
+    const sat = (c) => (Math.max(...c) - Math.min(...c)) / Math.max(1, Math.max(...c));
+    let yellow = 0;
+    for (let k = 0; k < 200; k++) {
+      const c = facadeColors(house(1000 + k, 0, 10, { ar: 'eclectic' }), STYLE);
+      expect(sat(c.court), `court ${k}`).toBeLessThanOrEqual(0.48);
+      if (!c.partyBrick) expect(sat(c.party), `party ${k}`).toBeLessThanOrEqual(0.48);
+      const [r, g, b] = c.court;
+      if (r > b + 40 && g > b + 25) yellow++;
+    }
+    // still mostly ochre (C1 .45 + C2 .20 of the courtyards)
+    expect(yellow).toBeGreaterThan(90);
   });
 });
 

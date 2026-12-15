@@ -10,7 +10,7 @@ import { defaultMetrics } from '../src/world/signage/glyphs.js';
 import { layout } from '../src/world/signage/text.js';
 import { placeTile, TIER_A_NAMES as SIGNAGE_TIER_A } from '../src/world/signage/place.js';
 import { midStairBits } from '../src/world/facade/emit.js';
-import { COL_WIN, COL_STAIR } from '../src/world/facade/plan.js';
+import { COL_WIN, COL_STAIR, COL_DOOR } from '../src/world/facade/plan.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const DEG = Math.PI / 180;
@@ -111,6 +111,12 @@ describe('fronts: stair columns at the mid level', () => {
       expect(decode(b)).toEqual({ raised: 0, s0: a, sd: d });
     }
   });
+  it('counts the column over a front door as a stair (lit all night), on street fronts only', () => {
+    const cols = new Uint8Array(12).fill(COL_WIN);
+    cols[5] = COL_DOOR;
+    expect(decode(midStairBits({ raised: false }, { cols, front: true }, 12))).toEqual({ raised: 0, s0: 5, sd: 0 });
+    expect(midStairBits({ raised: false }, { cols, front: false }, 12)).toBe(0);
+  });
 });
 
 describe('fronts: close-only signage', () => {
@@ -166,4 +172,106 @@ describe('fronts: close-only signage', () => {
     const vis = out.body.attributes.aInfo;
     for (let k = 3; k < vis.length; k += 4) expect(vis[k]).toBeLessThan(8);
   }, 30000);
+});
+
+describe('fronts: mid tiles in batches (facade/midBatch.js)', async () => {
+  const { SlotPool, MidBatches } = await import('../src/world/facade/midBatch.js');
+  const { BufferGeometry, BufferAttribute, Group, Sphere, Vector3 } = await import('three');
+  const geo = (v, i) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(v * 3), 3));
+    g.setAttribute('aSurf', new BufferAttribute(new Uint8Array(v * 4), 4));
+    g.setIndex(new BufferAttribute(new Uint16Array(i), 1));
+    g.boundingSphere = new Sphere(new Vector3(), 10);
+    return g;
+  };
+
+  it('reuses the smallest free slot that a geometry fills well enough', () => {
+    const p = new SlotPool(1000, 1500);
+    const a = p.append(0, 100, 150);
+    const b = p.append(1, 300, 450);
+    p.append(2, 200, 300);
+    p.release(a);
+    p.release(b);
+    expect(p.freeV).toBe(400);
+    expect(p.bestFree(90, 120)).toBe(p.free.indexOf(a)); // fits a (fills 90 %)
+    expect(p.bestFree(250, 300)).toBe(p.free.indexOf(b));
+    expect(p.bestFree(50, 60)).toBe(-1); // would waste more than 40 % of either
+    expect(p.bestFree(310, 300)).toBe(-1);
+    expect(p.bestFree(250, 460)).toBe(-1); // indices do not fit
+    const s = p.take(p.bestFree(250, 300));
+    expect(s.id).toBe(1);
+    expect(p.freeV).toBe(100);
+    expect(p.fitsTail(400, 600)).toBe(true);
+    expect(p.fitsTail(401, 600)).toBe(false);
+  });
+
+  it('draws tiles in one batch, reuses slots, packs, and lets go of everything when the tiles are gone', () => {
+    const root = new Group();
+    const B = new MidBatches(root, null, { vertices: 4000 });
+    const h1 = B.add(geo(900, 1200), 0, 0);
+    const h2 = B.add(geo(800, 1000), 250, -250);
+    expect(h1 && h2).toBeTruthy();
+    expect(B.batches.length).toBe(1);
+    expect(root.children.length).toBe(1);
+    const mesh = B.batches[0].mesh;
+    expect(mesh.instanceCount).toBe(2);
+    // the instance matrix puts the tile at its corner
+    const m = new (mesh.matrixWorld.constructor)();
+    mesh.getMatrixAt(h2.instance, m);
+    expect([m.elements[12], m.elements[13], m.elements[14]]).toEqual([250, 0, -250]);
+    // a geometry of another layout or too big is not batched
+    const odd = new BufferGeometry();
+    odd.setAttribute('position', new BufferAttribute(new Float32Array(30), 3));
+    odd.setIndex(new BufferAttribute(new Uint16Array(30), 1));
+    expect(B.add(odd, 0, 0)).toBe(null);
+    expect(B.add(geo(1500, 1500), 0, 0)).toBe(null);
+    // a freed slot takes the next tile that fits it
+    B.remove(h1);
+    const h3 = B.add(geo(850, 1100), 500, 0);
+    expect(h3.slot.id).toBe(h1.slot.id);
+    expect(B.batches.length).toBe(1);
+    // no room at the tail and no slot that fits: the free room is packed first
+    const h4 = B.add(geo(700, 900), 0, 250);
+    B.remove(h2); // 800 free
+    const h5 = B.add(geo(900, 1300), 0, 500); // tail: 4000 - 2450 = 1550 vertices but only 6000 - 3200 indices... fits
+    expect(h5.batch).toBe(h4.batch);
+    const before = B.stats.packed;
+    B.remove(h3);
+    B.remove(h5);
+    const h6 = B.add(geo(1000, 1400), 0, 750);
+    expect(h6).toBeTruthy();
+    expect(B.stats.packed + B.stats.made).toBeGreaterThanOrEqual(before + 1);
+    // everything gone: no batch is left
+    B.remove(h4);
+    B.remove(h6);
+    B.remove(h6); // twice is harmless
+    expect(B.stats.tiles).toBe(0);
+    expect(B.batches.length).toBe(0);
+    expect(root.children.length).toBe(0);
+  });
+});
+
+describe('fronts: shadow casters are culled by their box in light space', async () => {
+  const { outsideShadowBox } = await import('../src/world/layers/buildings.js');
+  const { OrthographicCamera, Vector3 } = await import('three');
+  const cam = (r, sunAz, sunAlt, at) => {
+    const c = new OrthographicCamera(-r, r, r, -r, 1, 600);
+    const d = new Vector3(Math.sin(sunAz) * Math.cos(sunAlt), Math.sin(sunAlt), -Math.cos(sunAz) * Math.cos(sunAlt));
+    c.position.copy(at).addScaledVector(d, 300);
+    c.lookAt(at);
+    c.updateMatrixWorld(true);
+    return c;
+  };
+  it('keeps what is in the box and drops what is beside it', () => {
+    const c = cam(40, 180 * DEG, 30 * DEG, new Vector3(0, 0, 0));
+    expect(outsideShadowBox([-10, 0, -10, 10, 20, 10], c)).toBe(false);
+    expect(outsideShadowBox([100, 0, -10, 150, 20, 10], c)).toBe(true); // 100 m east, across the light
+    expect(outsideShadowBox([45, 0, -10, 60, 20, 10], c)).toBe(true);
+    expect(outsideShadowBox([35, 0, -10, 60, 20, 10], c)).toBe(false); // reaches into the box
+    // along the light a tall house farther away still casts into the box
+    expect(outsideShadowBox([-10, 0, 60, 10, 25, 80], c)).toBe(false);
+    expect(outsideShadowBox([-10, 0, 300, 10, 25, 320], c)).toBe(true);
+    expect(outsideShadowBox(null, c)).toBe(false);
+  });
 });

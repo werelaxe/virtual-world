@@ -181,11 +181,13 @@ Building = {
   "m": "plaster",      // optional building:material
   "rm": "metal",       // optional roof:material
   "yr": 1834,          // optional year built (from start_date or an external source)
+  "ys": 2,             // optional, only with yr: where yr comes from, see "Fact sources" below (missing = unknown)
   "ar": "classicism",  // optional style class, one of the 14 classes of docs/style/architecture.md:
                        // petrine_baroque | baroque | classicism | eclectic | brick_style | art_nouveau |
                        // neoclassical_revival | constructivism | stalinist | khrushchev | soviet_modernism |
                        // contemporary | industrial | utility (building:architecture values are mapped onto these;
                        // values that fit no class are dropped)
+  "as": 3,             // optional, only with ar: where ar comes from, see "Fact sources" below (missing = unknown)
   "era": "historic",   // resolved era class used for style defaults: historic | soviet | modern
   "nw": 1,             // optional: a solid volume without storeys (column, monument, chimney, spire, canopy,
                        // roof-only volume, anything under 2.4 m across): no windows, doors or shop fronts
@@ -246,8 +248,52 @@ are kept. Parts of different buildings may overlap where the map draws them so (
 
 Parts whose footprint lies less than 30 % inside any building have no `b`: they are drawn like any part and have
 no collision outline of their own. A part inherits `c`, `rc`, `m`, `rm`, `yr`, `ar` from its parent when it has
-none, and `k` when its `building:part` is just `yes`. A `building:part` that is also `man_made=tower` (a
+none (`yr` together with its `ys`, `ar` with its `as`; a part's own year or style comes with its own source), and
+`k` when its `building:part` is just `yes`. A `building:part` that is also `man_made=tower` (a
 minaret) stays a part of its building.
+
+#### Fact sources (`ys`, `as`)
+
+`ys` and `as` say how far the runtime may trust `yr` and `ar` when it shows them as facts (the info card, the
+label under the cursor). They are small integer codes, not the labels of `cities/<id>/enrich.json`, because they
+sit on every one of ~26 000 buildings and their parts in the tiles: one or two bytes against five to eleven, and
+the set is closed (a label without a code is left unknown and named in the bake log). Each is written only next
+to its fact (`ys` only with `yr`, `as` only with `ar`). **A missing code means "unknown"**: tiles baked before the
+codes existed, and facts whose source the bake did not learn, read exactly as before.
+
+| `ys` | enrich.json `yrSrc` | the year comes from |
+|---|---|---|
+| 1 | `landmark` | the hand-made landmark table (`tools/enrich/cities/<id>_landmarks.json`) |
+| 2 | `heritage` | the heritage list, a dating of at most 8 years and one construction phase |
+| 3 | `osm` | an OSM tag (`start_date`, `year_of_construction`, ...): an exact year or a range of at most 8 years |
+| 4 | `wikidata` | Wikidata inception with year precision |
+| 5 | `gkh` | the housing register's year of construction (agrees with the heritage list within 25 years in 74 % of the houses, to the year in 26 %: docs/style/sources.md, section 5) |
+| 6 | `heritage~` | the heritage list, a dating of up to 25 years or one of several phases |
+| 7 | `osm~` | an OSM tag without an exact year (`~1730`, `C18`, `1830s`, `before 1917`, a range of more than 8 years) |
+| 8 | `wikidata~` | Wikidata inception with decade precision |
+
+Codes 1 to 4 are a sourced year: the runtime shows it plain. Codes 5 and above are shown as approximate («≈ 1830»,
+«около 1830»): 6 to 8 are approximate by their source, 5 is a register year that is often the year of a rebuild.
+
+| `as` | enrich.json `arSrc` | the style comes from |
+|---|---|---|
+| 1 | `tag` | an OSM tag: `building:architecture`, or a standard series in `design:ref` |
+| 2 | `source` | a source that names the style: the landmark table, the heritage list, Wikidata, or a standard series of the housing register |
+| 3 | `year` | derived from the year (`yr`) by the period table of docs/style/sources.md, section 6.1 |
+| 4 | `estimate` | an estimate without a year (sources.md, section 7) |
+
+Codes 1 and 2 are sourced. Code 4 is an estimate and is shown as one («вероятно, эклектика»). Code 3 is only as
+good as its year and its period: the runtime shows it as an estimate when it shows the year as approximate or the
+year falls in 1898..1917, where the style is a draw between modern, neoclassicism and late eclectic (sources.md,
+section 6.1).
+
+The pipeline takes the codes from `yrSrc` / `arSrc` of enrich.json when enrich.json supplies the fact; a year or a
+style read from the building's own OSM tags gets 3 / 7 and 1. An enrich.json fact without a source label keeps
+the tag's code when it equals the tag's value and is unknown otherwise.
+
+Saint Petersburg (bake of 2026-12-15): 9 867 of 26 330 buildings have a year: `ys` 1: 80, 2: 2 785, 3: 583,
+4: 310, 5: 4 823, 6: 1 252, 7: 4, 8: 30. 25 385 have a style: `as` 1: 845, 2: 1 041, 3: 8 247, 4: 15 252. The codes
+on buildings and parts add 43 kB (0.22 %) to the chunks.
 
 The part `min_height` given in levels (`building:min_level`) is converted with the storey height of the part's
 parent (its wall height over its levels, when that is 2.4 … 6.5 m), not with a fixed 3 m: the upper floors of a
@@ -535,7 +581,15 @@ building, and never where a mapped prop of its kind already stands.
   kerb, the two rows staggered by half a step. Pedestrian streets: both sides, 17 m, staggered. Other streets:
   one row, 28 m (`living_street` 22 m), on the water side when the street is an embankment (water within 8 m
   behind one kerb), otherwise on a side chosen from the street's name. A row keeps its rhythm across the pieces
-  a street is split into. The spacings are minimum distances: spots are tried every 2.5 m along the way, so
+  a street is split into. Where the mapped carriageway (`area:highway`, a way drawn off the middle of its
+  carriageway, a lane merged into it) is wider than `w`, a spot that falls on the roadway walks out along the
+  normal in steps of 0.25 m, at most 4 m, and stands 0.6 m (0.475 … 0.725 m) behind the edge it finds; only runs
+  of at least 3 such spots in a row walk, so a lone spot in the kerb radius of a junction corner stays rejected.
+  This lights the north kerb of Nevsky between the Moika and the Griboyedov canal, where the carriageway area is
+  0.4 … 1.1 m wider than the way. A street mapped as two one-way carriageways of the same name (a parallel way
+  within 30 m beyond the kerb, at two of three probes along the way) has its two inner sides as a median: they
+  form one row of their own, so each outer kerb keeps a full row; median spots never walk. The spacings are
+  minimum distances: spots are tried every 2.5 m along the way, so
   the actual step is the spacing rounded up to that grid (32.5, 17.5, 30 and 22.5 m), more where a spot is
   blocked. No lamp on bridges, in tunnels and passages, within 3 m of a passage way, or within the
   spacing of a mapped lamp. Where the spot falls on or within 0.5 m of a building (narrow pavements), the lamp
@@ -547,7 +601,9 @@ building, and never where a mapped prop of its kind already stands.
   `features`; nothing is synthesised. The crossing nodes without a prop are footways crossing a tram track and
   crossings of foot-only ways, which have no zebra.
 - Saint Petersburg: 66 460 synthesised trees next to 14 162 mapped ones (10 001 single trees, 4 161 in rows),
-  26 143 synthesised lamps (21 375 street, 4 768 park, 342 of them on walls) next to 3 254 mapped ones.
+  26 901 synthesised lamps (22 186 street, 4 715 park, 339 of them on walls; 457 behind a kerb found beyond the
+  way's width, 912 on the medians of 2 581 dual-carriageway ways) next to 3 254 mapped ones. `synth_info.lamps`
+  in the build cache holds these counts (`street`, `park`, `wall`, `kerb`, `median`, `medianWays`).
 
 ### Poi
 

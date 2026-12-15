@@ -12,7 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python -I tools/validate.py cities/spb              # check every invariant, print a summary
 .venv/bin/python -I tools/preview.py cities/spb --landmark kazan --size 500 --labels -o .shots/pipeline/kazan.png
 .venv/bin/python -I tools/dump_area.py cities/spb --landmark isaac --radius 80 --raw --json .shots/isaac.json
-.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 133 tests, about a second
+.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 154 tests, about a second
 ```
 
 ## Как добавить новый город
@@ -306,7 +306,8 @@ it runs last. Add the checks of a new output to `validate.py` and a case to the 
 - **Ground**: roadway = buffered drivable ways + mapped carriageway areas; land = tile - water - roadway;
   areas by priority; everything on the 1 cm grid.
 - **Buildings**: tags first (height, levels, roof), then `cities/<id>/enrich.json` (Building id as string ->
-  any of `yr, ar, n, c, rc, lv, h`, laid over the tag values), then heuristics from `city.json` `style` and the
+  any of `yr, ar, n, c, rc, lv, h`, laid over the tag values; `yrSrc` / `arSrc` become the source codes `ys` / `as`
+  of the record, see "Fact sources" in the format), then heuristics from `city.json` `style` and the
   style classes of `docs/style/architecture.md` (floor heights, the 23.5 m pre-1917 cornice limit, roof shape
   and pitch per class).
 - **Passages** (`tunnel=building_passage`, `covered=yes` ways through a building): the building is split into
