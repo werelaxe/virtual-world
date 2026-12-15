@@ -125,14 +125,19 @@ export class Schedule {
     }
     if (dt === 0) return;
     const t0 = this.prev;
-    const crossesMidnight = t < t0;
-    const spans = crossesMidnight ? [[t0, 24, this.prevDay], [0, t, day]] : [[t0, t, day]]; // 00:00 is the 24:00 of the day before
-    for (const [a, b, d] of spans) {
-      for (const m of marksBetween(a, b)) this._mark(m, listener);
-      this._ring(a, b, d, env, listener);
-    }
+    if (t < t0) {
+      // past midnight: 00:00 is the 24:00 of the day before
+      this._span(t0, 24, this.prevDay, env, listener);
+      this._span(0, t, day, env, listener);
+    } else this._span(t0, t, day, env, listener);
     this.prev = t;
     this.prevDay = day;
+  }
+
+  /** Fire what falls in (a, b] of day d. Allocates nothing unless a quarter hour or a ringing starts. */
+  _span(a, b, d, env, listener) {
+    if (Math.floor(a * 4) !== Math.floor(b * 4)) for (const m of marksBetween(a, b)) this._mark(m, listener);
+    this._ring(a, b, d, env, listener);
   }
 
   _mark(m, listener) {
@@ -156,12 +161,22 @@ export class Schedule {
 
   /** Start the ringings whose (staggered) start lies in (a, b] of day d. */
   _ring(a, b, d, env, listener) {
-    for (const tw of this.places.towers || []) {
-      for (const w of ringings(d, tw, this.places.easterDay)) {
-        const s = w.start + this._stagger(tw, d, w);
-        if (s > a && s <= b) this._start(tw, d, w, s, 0, env, listener);
+    for (const r of this._day(d)) if (r.s > a && r.s <= b) this._start(r.tw, d, r.w, r.s, 0, env, listener);
+  }
+
+  /** The ringings of a day, every tower, with their staggered starts (cached for the last two days asked). */
+  _day(d) {
+    const c = this._days || (this._days = new Map());
+    let list = c.get(d);
+    if (!list) {
+      list = [];
+      for (const tw of this.places.towers || []) {
+        for (const w of ringings(d, tw, this.places.easterDay)) list.push({ tw, w, s: w.start + this._stagger(tw, d, w) });
       }
+      if (c.size >= 2) c.delete(c.keys().next().value);
+      c.set(d, list);
     }
+    return list;
   }
 
   /** Join every ringing whose window contains the current time (after a jump of the clock, or at start). */

@@ -337,11 +337,16 @@ export class Ambience {
   }
 
   /** Occasional sounds of the place: pigeons in yards, gulls by the water, a crow, a siren, a car passing. */
-  _spice(dt, ear, env, ready) {
+  _spice(frameDt, ear, env, ready) {
     const E = this.engine;
     if (!E.running) return;
     const P = this.place;
     if (!P || !P.known) return;
+    // four times a second is often enough, and keeps the per-frame cost (and garbage) at nothing
+    this._spiceDt = (this._spiceDt || 0) + frameDt;
+    if (this._spiceDt < 0.25) return;
+    const dt = this._spiceDt;
+    this._spiceDt = 0;
     const r = this.rng;
     const day = env.dayOfYear;
     const time = env.time;

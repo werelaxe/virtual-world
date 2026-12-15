@@ -63,6 +63,10 @@ uniform float uFieldPixel;
 uniform sampler2D uTileMask;
 uniform vec4 uTileRect;
 uniform float uTileSize;
+uniform sampler2D uFarOuter;
+uniform vec4 uFarOuterRect;
+uniform vec4 uFarOuterData;
+uniform float uFarOuterOn;
 uniform sampler2D uRefl;
 uniform mat4 uReflMatrix;
 uniform float uReflOn;
@@ -147,6 +151,14 @@ void main() {
   // ---- where, how open, how near the bank
   vec2 fld = texture2D(uField, (P.xz - uFieldRect.xy) * uFieldRect.zw).rg * 255.0;
   float shore = mix(40.0, (fld.r - 40.0) * 0.2 * uFieldPixel, uFieldOn);
+  // beyond the data the far system's map decides (src/world/far/outer.js: r water, g openness)
+  bool farOut = uFarOuterOn > 0.5 && (P.x < uFarOuterData.x || P.z < uFarOuterData.y || P.x > uFarOuterData.z || P.z > uFarOuterData.w);
+  vec2 farMap = vec2(1.0, 0.6);
+  if (farOut) {
+    farMap = textureLod(uFarOuter, (P.xz - uFarOuterRect.xy) * uFarOuterRect.zw, 0.0).rg;
+    if (farMap.r < 0.5) discard;
+    shore = 40.0;
+  }
   if (shore < -2.0 * uFieldPixel) {
     // over land by the overview: cut away, unless the tile is shown (its ground hides the plane where there is
     // land, and the overview draws bridge decks as land)
@@ -154,6 +166,7 @@ void main() {
     if (texture2D(uTileMask, (tij + 0.5) / uTileRect.zw).r < 0.5) discard;
   }
   float open = mix(0.6, clamp((fld.g * 0.2 * uFieldPixel - 17.0) / 45.0, 0.0, 1.0), uFieldOn);
+  if (farOut) open = farMap.g;
   open = open * open * (3.0 - 2.0 * open);
 
   // ---- ice: canals close completely, the open river keeps dark leads between plates
@@ -302,6 +315,11 @@ export function createWaterMaterial(ctx, opts) {
     uTileMask: { value: null },
     uTileRect: { value: new Vector4(0, 0, 1, 1) },
     uTileSize: { value: 250 },
+    // set by the far system (src/world/far.js): the map of the world beyond the data
+    uFarOuter: { value: null },
+    uFarOuterRect: { value: new Vector4(0, 0, 1, 1) },
+    uFarOuterData: { value: new Vector4(0, 0, 0, 0) },
+    uFarOuterOn: { value: 0 },
     uRefl: { value: null },
     uReflMatrix: { value: new Matrix4() },
     uReflOn: { value: 0 },

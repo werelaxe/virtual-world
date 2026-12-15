@@ -15,8 +15,8 @@
  * - `rig` (x4): `x` part: 0 body (neck included), 1 head (ears included), 2 leg, 3 tail, 4 eye;
  *   body: `y` weight of the head transform (the neck blends from the body into the head);
  *   head: `y` ear side (0 not an ear, -1 left, +1 right), `z` height up the ear 0..1;
- *   leg: `y` leg (0 front left, 1 front right, 2 hind left, 3 hind right), `z` segment 0..2, `w` weight of the
- *   segment above (of the body for segment 0) at this ring: the joints bend smoothly;
+ *   leg: `y` leg (0 front left, 1 front right, 2 hind left, 3 hind right), `z` segment 0..2 (3: the toes), `w`
+ *   weight of the segment above (of the body for segment 0) at this ring: the joints bend smoothly;
  *   tail: `y` position along the tail 0 (base) .. 1 (tip);
  *   eye: `y` side -1 / +1.
  * - `paint` (x4): `x` region (`REGION`), `y` how readily the coat turns white here 0..1 (belly, chest, chin and
@@ -537,7 +537,7 @@ function legs(b, R, rat, white) {
       u: [0, 0.83, 0.55],
       rs: last.rs * 0.95,
       ru: last.ru * 0.62,
-      rig: () => [2, leg, 2, 0],
+      rig: () => [2, leg, 3, 0.35],
       paint: () => [rat ? 5 : 0, white ? 0.97 : 0.9, 0, 0.8],
     });
     rings.push({
@@ -546,7 +546,7 @@ function legs(b, R, rat, white) {
       u: [0, 1, 0.2],
       rs: 0,
       ru: 0,
-      rig: () => [2, leg, 2, 0],
+      rig: () => [2, leg, 3, 0],
       paint: () => [rat ? 5 : 4, 1, 0, 0.7],
     });
     tube(b, rings, R.sides.leg);

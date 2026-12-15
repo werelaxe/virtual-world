@@ -210,9 +210,12 @@ void vwAnimal(out vec3 wp, out vec3 wn) {
     vec2 R0 = J0;
     vec2 R1 = J0 - vec2(L.x, 0.0);
     vec2 R2 = J0 - vec2(L.x + L.y, 0.0);
-    vec2 Jk = sg == 0 ? J : (sg == 1 ? K : W);
-    vec2 Rk = sg == 0 ? R0 : (sg == 1 ? R1 : R2);
-    float tk = sg == 0 ? th0 : (sg == 1 ? th1 : psi);
+    // the toes stay flat on the ground when the paw is angled forward and curl with it when it folds back
+    vec2 R3 = J0 - vec2(L.x + L.y + L.z, 0.0);
+    vec2 Tp = W + vec2(-cos(psi), sin(psi)) * L.z;
+    vec2 Jk = sg == 0 ? J : (sg == 1 ? K : (sg == 2 ? W : Tp));
+    vec2 Rk = sg == 0 ? R0 : (sg == 1 ? R1 : (sg == 2 ? R2 : R3));
+    float tk = sg == 0 ? th0 : (sg == 1 ? th1 : (sg == 2 ? psi : min(psi, 0.0) + 0.15 * max(psi, 0.0)));
     float ck = cos(tk);
     float sk = sin(tk);
     q = vec3(p.x, Jk + vwAnRot(p.yz - Rk, ck, sk));
@@ -224,9 +227,9 @@ void vwAnimal(out vec3 wp, out vec3 wn) {
       if (sg == 0) {
         vwAnBody(p, n, qb, nb);
       } else {
-        vec2 Jp = sg == 1 ? J : K;
-        vec2 Rp = sg == 1 ? R0 : R1;
-        float tp = sg == 1 ? th0 : th1;
+        vec2 Jp = sg == 1 ? J : (sg == 2 ? K : W);
+        vec2 Rp = sg == 1 ? R0 : (sg == 2 ? R1 : R2);
+        float tp = sg == 1 ? th0 : (sg == 2 ? th1 : psi);
         qb = vec3(p.x, Jp + vwAnRot(p.yz - Rp, cos(tp), sin(tp)));
         nb = vec3(n.x, vwAnRot(n.yz, cos(tp), sin(tp)));
       }

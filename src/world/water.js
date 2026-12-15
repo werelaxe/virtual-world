@@ -48,8 +48,8 @@ import { Wakes } from './water/wakes.js';
 import { iceForDay } from './water/ice.js';
 import { WATER_KINDS } from './geom/terrain.js';
 
-/** Margin of the water plane around the city rectangle, metres. */
-const MARGIN = 14000;
+/** Margin of the water plane around the city rectangle, metres: the camera's far plane (25 km) from the edge. */
+const MARGIN = 25000;
 /** Above this height over the water the planar reflection is not rendered (it fades out below it). */
 const REFLECTION_CEILING = 260;
 
