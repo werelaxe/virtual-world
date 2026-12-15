@@ -429,8 +429,9 @@ describe('item grids', () => {
 
 describe('buildBuildings', () => {
   const tile = testTile();
-  const near = buildBuildings(tile, { lod: 'near' });
-  const mid = buildBuildings(tile, { lod: 'mid' });
+  // the plain volumes; what stands on the roofs is tested in roofscape.test.js
+  const near = buildBuildings(tile, { lod: 'near', roofscape: false });
+  const mid = buildBuildings(tile, { lod: 'mid', roofscape: false });
 
   it('skips outlines that parts replace and draws everything else', () => {
     expect(near.stats.volumes).toBe(5);

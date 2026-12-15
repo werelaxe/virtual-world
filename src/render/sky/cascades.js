@@ -1,0 +1,256 @@
+/**
+ * Cascaded shadow maps for the sun (or the moon), built from plain three.js directional lights.
+ *
+ * Light 0 is the real light. Lights 1..n-1 have zero intensity and only carry a shadow map; the patched light
+ * loop (patches.js) picks, per fragment, the first cascade whose box contains it. Each cascade is a square box
+ * in light space around a point near the camera:
+ *
+ *   cascade   half-size on the street   texel at 2048   refreshed
+ *   0         40 m                      4 cm            every frame
+ *   1         160 m                     16 cm           every frame
+ *   2         640 m                     62 cm           on demand: it moved, the sun moved, tiles arrived, timer
+ *   3         2560 m                    2.5 m           on demand
+ *
+ * The half-sizes double with every doubling of the height above the ground (from 100 m up), so the detail
+ * goes where the eye can see it. Box centres are snapped to whole texels in light space (and far cascades to
+ * a coarse grid), which keeps shadow edges still while the camera moves and turns.
+ *
+ * Budget notes: only the "every frame" cascades cost draw calls each frame; the far ones re-render a few
+ * times a minute while walking.
+ */
+import { DirectionalLight, Vector3 } from 'three';
+import { clamp } from '../../core/geo.js';
+
+const UP = new Vector3(0, 1, 0);
+const _x = new Vector3();
+const _y = new Vector3();
+const _z = new Vector3();
+const _c = new Vector3();
+const _f = new Vector3();
+
+/** Tallest thing that must still cast a shadow, metres above the receiver. */
+const CASTER_HEIGHT = 140;
+
+/**
+ * @typedef {Object} CascadeOptions
+ * @property {number} count 1..4
+ * @property {number} mapSize texture size of the two near cascades
+ * @property {number} farMapSize texture size of the others
+ * @property {number} nearRadius half-size of cascade 0 on the street, metres
+ * @property {number} ratio half-size ratio between neighbours
+ * @property {number} maxRadius largest half-size, metres
+ * @property {number} softness PCF radius of cascade 0, texels
+ */
+
+export class Cascades {
+  /**
+   * @param {import('three').Scene} scene
+   * @param {DirectionalLight} sun light 0
+   */
+  constructor(scene, sun) {
+    this.scene = scene;
+    this.sun = sun;
+    /** @type {DirectionalLight[]} */
+    this.lights = [sun];
+    /** @type {Array<{radius: number, cx: number, cy: number, back: number, dir: Vector3, age: number, dirty: boolean, live: boolean}>} */
+    this.state = [];
+    /** @type {CascadeOptions} */
+    this.options = { count: 4, mapSize: 2048, farMapSize: 2048, nearRadius: 40, ratio: 4, maxRadius: 2560, softness: 1.6 };
+    this.enabled = false;
+    this.scale = 1;
+    /** Number of cascade shadow maps rendered in the last frame (for the debug overlay). */
+    this.rendered = 0;
+    scene.add(sun.target);
+    this._makeState(sun);
+  }
+
+  _makeState(light) {
+    light.shadow.autoUpdate = true;
+    this.state.push({ radius: 0, cx: NaN, cy: NaN, back: 1000, dir: new Vector3(0, 1, 0), age: 0, dirty: true, live: true });
+  }
+
+  /**
+   * Apply options. Changing `count` adds or removes carrier lights, which recompiles every lit program once.
+   * @param {Partial<CascadeOptions> & {enabled?: boolean}} opts
+   */
+  configure(opts) {
+    Object.assign(this.options, opts);
+    const o = this.options;
+    const enabled = opts.enabled !== undefined ? !!opts.enabled : this.enabled;
+    const count = enabled ? clamp(Math.round(o.count), 1, 4) : 1;
+    while (this.lights.length < count) {
+      const l = new DirectionalLight(0x000000, 0);
+      l.name = `sun-cascade-${this.lights.length}`;
+      l.castShadow = true;
+      this.scene.add(l, l.target);
+      this.lights.push(l);
+      this._makeState(l);
+    }
+    while (this.lights.length > count) {
+      const l = this.lights.pop();
+      this.state.pop();
+      this.scene.remove(l, l.target);
+      if (l.shadow.map) l.shadow.map.dispose();
+      l.shadow.map = null;
+      l.dispose();
+    }
+    this.enabled = enabled;
+    this.sun.castShadow = enabled;
+    for (let i = 0; i < this.lights.length; i++) {
+      const sh = this.lights[i].shadow;
+      const size = i < 2 ? o.mapSize : o.farMapSize;
+      if (sh.mapSize.x !== size) {
+        sh.mapSize.set(size, size);
+        if (sh.map) {
+          sh.map.dispose();
+          sh.map = null;
+        }
+      }
+      this.state[i].dirty = true;
+      this.state[i].cx = NaN;
+    }
+  }
+
+  /** Ask for a refresh of the on-demand cascades (new geometry arrived). */
+  invalidate() {
+    for (let i = 0; i < this.state.length; i++) this.state[i].dirty = true;
+  }
+
+  /**
+   * Place the cascades for this frame.
+   * @param {Vector3} lightDir unit vector towards the light
+   * @param {import('three').Camera} camera
+   * @param {number} groundY ground height under the camera
+   * @param {number} dt seconds
+   */
+  update(lightDir, camera, groundY, dt) {
+    const o = this.options;
+    const n = this.lights.length;
+    this.rendered = 0;
+
+    // Light 0 always needs a direction, shadows or not.
+    _z.copy(lightDir).normalize();
+    if (!this.enabled) {
+      this.sun.position.copy(camera.position).addScaledVector(_z, 1000);
+      this.sun.target.position.copy(camera.position);
+      this.sun.target.updateMatrixWorld();
+      return;
+    }
+    // Basis of the shadow cameras, exactly as Object3D.lookAt builds it for a camera.
+    _x.crossVectors(UP, _z);
+    if (_x.lengthSq() < 1e-8) _x.set(1, 0, 0);
+    _x.normalize();
+    _y.crossVectors(_z, _x);
+
+    // Height above the ground decides the scale, with hysteresis so that it does not flip at a boundary.
+    const h = Math.max(0, camera.position.y - groundY);
+    let s = this.scale;
+    if (h > 100 * s * 1.08 && s < 16) s *= 2;
+    else if (h < 50 * s * 0.92 && s > 1) s /= 2;
+    if (s !== this.scale) {
+      this.scale = s;
+      for (let i = 0; i < n; i++) this.state[i].dirty = true;
+    }
+
+    // Where the eye looks on the ground: straight ahead on foot, the foot of the view ray in the air.
+    camera.getWorldDirection(_f);
+    const fy = _f.y;
+    const fh = Math.hypot(_f.x, _f.z);
+    if (fh > 1e-4) {
+      _f.x /= fh;
+      _f.z /= fh;
+    }
+    _f.y = 0;
+    const ahead = h > 6 ? h * clamp(fh / Math.max(-fy, 0.3), 0, 2.2) : 0;
+
+    const sinAlt = Math.max(_z.y, 0.03);
+    const slope = Math.min(Math.sqrt(1 - sinAlt * sinAlt) / sinAlt, 12); // cot(altitude)
+    const towards = Math.min(CASTER_HEIGHT / sinAlt, 4500);
+
+    let prevRadius = 0;
+    for (let i = 0; i < n; i++) {
+      const light = this.lights[i];
+      const st = this.state[i];
+      const sh = light.shadow;
+      const everyFrame = i < 2;
+      const radius = Math.min(o.nearRadius * s * Math.pow(o.ratio, i), Math.max(o.maxRadius, o.nearRadius * s));
+      // A cascade no wider than the one before it adds nothing: leave it as it is (still valid where it lies).
+      st.live = radius > prevRadius * 1.01;
+      prevRadius = Math.max(prevRadius, radius);
+      if (!st.live && !Number.isNaN(st.cx)) {
+        sh.autoUpdate = false;
+        continue;
+      }
+      const size = sh.mapSize.x;
+      const texel = (2 * radius) / size;
+      const shift = i === 0 ? 0.55 : i === 1 ? 0.45 : i === 2 ? 0.3 : 0.2;
+      _c.set(camera.position.x, groundY + Math.min(10, radius * 0.2), camera.position.z);
+      _c.addScaledVector(_f, ahead + radius * shift);
+      // Near cascades follow texel by texel; far ones jump on a coarse grid and are redrawn only then.
+      const grid = everyFrame ? texel : texel * Math.max(1, Math.round(size / 10));
+      const cx = Math.round(_c.dot(_x) / grid) * grid;
+      const cy = Math.round(_c.dot(_y) / grid) * grid;
+      const cz = _c.dot(_z);
+
+      st.age += dt;
+      let redraw = everyFrame;
+      if (!everyFrame) {
+        const turned = st.dir.dot(_z) < 0.999996; // the light moved by more than about 0.16 degrees
+        const stale = st.age > (i === 2 ? 2.5 : 8);
+        redraw = st.dirty || turned || stale || cx !== st.cx || cy !== st.cy || radius !== st.radius;
+        if (redraw && this.rendered >= 3 && !st.dirty && !turned) redraw = false;
+      }
+      sh.autoUpdate = everyFrame;
+      if (!redraw) continue;
+
+      {
+        // Depth range: receivers in the box lie up to radius * cot(altitude) before and behind the centre,
+        // casters up to CASTER_HEIGHT / sin(altitude) nearer the light.
+        const cam = sh.camera;
+        const back = radius * slope + towards + 60;
+        const far = back + radius * slope + radius + 60;
+        if (cam.right !== radius || Math.abs(cam.far - far) > 0.5) {
+          cam.left = -radius;
+          cam.right = radius;
+          cam.top = radius;
+          cam.bottom = -radius;
+          cam.near = 1;
+          cam.far = far;
+          cam.updateProjectionMatrix();
+        }
+        st.back = back;
+        // Biases in the units three expects: depth as a share of the range, normal offset in metres.
+        const soft = Math.max(1, o.softness * (i === 0 ? 1 : i === 1 ? 0.85 : 0.7));
+        sh.radius = soft;
+        sh.bias = -(texel * (0.6 + 0.5 * soft)) / (far - 1);
+        sh.normalBias = texel * (0.8 + 0.4 * soft);
+      }
+      st.radius = radius;
+      st.cx = cx;
+      st.cy = cy;
+      st.dir.copy(_z);
+      st.age = 0;
+      st.dirty = false;
+
+      _c.set(0, 0, 0).addScaledVector(_x, cx).addScaledVector(_y, cy).addScaledVector(_z, cz);
+      light.target.position.copy(_c);
+      light.position.copy(_c).addScaledVector(_z, st.back);
+      light.target.updateMatrixWorld();
+      light.updateMatrixWorld();
+      if (!everyFrame) sh.needsUpdate = true;
+      this.rendered++;
+    }
+  }
+
+  dispose() {
+    for (let i = this.lights.length - 1; i >= 1; i--) {
+      const l = this.lights[i];
+      this.scene.remove(l, l.target);
+      if (l.shadow.map) l.shadow.map.dispose();
+      l.dispose();
+    }
+    this.lights.length = 1;
+    this.state.length = 1;
+    this.scene.remove(this.sun.target);
+  }
+}

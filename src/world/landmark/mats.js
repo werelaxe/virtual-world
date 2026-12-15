@@ -46,6 +46,8 @@ export const PATTERN = Object.freeze({
   ribs: 7, // raised ribs round a dome; param = number of ribs; uv.x runs 0..1 round
   coffers: 8, // sunk square panels (vault soffits, ceilings); param = coffer size in decimetres
   planks: 9, // boards or door panels; param = board width in centimetres; uv.x in metres
+  dentils: 10, // a row of dark slots (dentils, balusters seen from afar, louvres); param = pitch in centimetres
+  windows: 11, // far level only: dark window openings, one per unit cell of uv (uv.x = bays, uv.y = storeys)
 });
 
 /**

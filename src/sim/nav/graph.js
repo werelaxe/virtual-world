@@ -169,6 +169,16 @@ export class NavGraph {
     return this.edgeLen[de >> 1] - this.deTrim[de];
   }
 
+  /**
+   * Where a vehicle stops for the end node of `de` (lights, a zebra, giving way): the end of the lanes, and
+   * 2 m earlier where the node carries a crossing or lights, so that the zebra stays free.
+   */
+  stopS(de) {
+    const node = de & 1 ? this.edgeA[de >> 1] : this.edgeB[de >> 1];
+    const zebra = this.nodeFlags[node] & (NODE.SIGNAL | NODE.CROSSING | NODE.CROSSING_SIGNALS) ? 2 : 0;
+    return Math.max(0, this.edgeLen[de >> 1] - this.deTrim[de] - zebra);
+  }
+
   /** Speed limit, m/s (0 on foot edges and on tracks). */
   speed(de) {
     return this.edgeSpeed[de >> 1];

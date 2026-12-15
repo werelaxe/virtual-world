@@ -1,0 +1,175 @@
+/**
+ * The reflection environment: a small cube map of the current sky (and of the lit ground below the horizon)
+ * that three.js uses as `scene.environment` for the specular reflections of every Standard material: gilded
+ * domes and spires, glass, wet granite.
+ *
+ * three.js would prefilter an environment with its PMREM generator, which is far too slow to repeat as the
+ * light changes. The sky is smooth and known in closed form, so each roughness level is drawn directly: the
+ * same gradient with a wider and wider horizon, into the mip levels of a cube render target laid out exactly
+ * as three's own prefiltered maps (`isPMREMTexture`, one mip per roughness step). Thirty tiny draw calls,
+ * and only when the sky has visibly changed.
+ *
+ * Diffuse light is *not* taken from this map (see patches.js): the hemisphere lights do that.
+ */
+import {
+  BackSide,
+  BoxGeometry,
+  CubeCamera,
+  HalfFloatType,
+  LinearMipmapLinearFilter,
+  LinearSRGBColorSpace,
+  Mesh,
+  NoToneMapping,
+  ShaderMaterial,
+  Vector3,
+  Vector4,
+  WebGLCubeRenderTarget,
+} from 'three';
+import { defineSkyChunks } from './dome.js';
+
+const SIZE = 32;
+const LEVELS = 5; // 32, 16, 8, 4, 2
+
+const VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+	vDir = position;
+	gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+}
+`;
+
+const FRAG = /* glsl */ `
+varying vec3 vDir;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uHorizonSun;
+uniform vec3 uGlow;
+uniform vec4 uShape;
+uniform vec3 uSunDir;
+uniform vec3 uGround;
+uniform float uBlur; // 0 sharp .. 1 the whole sphere averaged
+#include <vw_sky>
+void main() {
+	vec3 d = normalize( vDir );
+	// A rough surface sees a wide cone: lift the sample towards the zenith and soften the horizon.
+	float w = mix( 0.03, 1.4, uBlur * uBlur );
+	vec3 up = normalize( vec3( d.x, max( d.y, 0.0 ) + 0.5 * w, d.z ) );
+	vec3 sky = vwSkyGradient( up, uZenith, uHorizon, uHorizonSun, uGlow, uShape, uSunDir );
+	float t = smoothstep( -w, w, d.y );
+	gl_FragColor = vec4( mix( uGround, sky, t ), 1.0 );
+}
+`;
+
+/**
+ * @param {import('three').WebGLRenderer} renderer
+ * @returns {{texture: import('three').Texture, update: (a: import('./atmosphere.js').Atmosphere, env: object) => boolean, dispose: () => void}}
+ */
+export function createSkyEnvironment(renderer) {
+  defineSkyChunks();
+  const target = new WebGLCubeRenderTarget(SIZE, {
+    minFilter: LinearMipmapLinearFilter,
+    generateMipmaps: false,
+    type: HalfFloatType,
+    colorSpace: LinearSRGBColorSpace,
+    depthBuffer: false,
+  });
+  for (let lod = 0; lod < LEVELS; lod++) target.texture.mipmaps.push({ width: SIZE >> lod, height: SIZE >> lod });
+  target.texture.name = 'sky-environment';
+  target.texture.isPMREMTexture = true;
+
+  const v3 = () => ({ value: new Vector3() });
+  const uniforms = {
+    uZenith: v3(),
+    uHorizon: v3(),
+    uHorizonSun: v3(),
+    uGlow: v3(),
+    uShape: { value: new Vector4(3, 5, 1.5, 0) },
+    uSunDir: { value: new Vector3(0, 1, 0) },
+    uGround: v3(),
+    uBlur: { value: 0 },
+  };
+  const material = new ShaderMaterial({
+    name: 'sky-environment',
+    uniforms,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    side: BackSide,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const box = new Mesh(new BoxGeometry(2, 2, 2), material);
+  box.frustumCulled = false;
+  const camera = new CubeCamera(0.1, 10, target);
+
+  const last = new Float32Array(20).fill(-1);
+  const now = new Float32Array(20);
+  let drawn = false;
+
+  function pack(a, env) {
+    now.set(a.effZenith, 0);
+    now.set(a.effHorizon, 3);
+    now.set(a.effHorizonSun, 6);
+    now.set(a.effGlow, 9);
+    now.set(a.ambientGround, 12);
+    now[15] = a.effGlowAmount;
+    now[16] = a.shape[0];
+    now[17] = env.sunDir.x;
+    now[18] = env.sunDir.z;
+    now[19] = a.shape[2];
+  }
+
+  return {
+    texture: target.texture,
+    /**
+     * Redraw the cube when the sky moved away from what it shows. Returns true when it drew.
+     */
+    update(a, env) {
+      pack(a, env);
+      let diff = 0;
+      for (let i = 0; i < 17; i++) diff = Math.max(diff, Math.abs(now[i] - last[i]) / (0.02 + Math.abs(now[i]) * 0.04));
+      diff = Math.max(diff, Math.abs(now[17] - last[17]) * 20, Math.abs(now[18] - last[18]) * 20);
+      if (drawn && diff < 1) return false;
+      last.set(now);
+      drawn = true;
+
+      uniforms.uZenith.value.fromArray(a.effZenith);
+      uniforms.uHorizon.value.fromArray(a.effHorizon);
+      uniforms.uHorizonSun.value.fromArray(a.effHorizonSun);
+      uniforms.uGlow.value.fromArray(a.effGlow);
+      uniforms.uShape.value.set(a.shape[0], a.shape[1], a.shape[2], a.effGlowAmount);
+      uniforms.uSunDir.value.copy(env.sunDir);
+      // What a mirror facing down would show: the street, lit by the sun and the sky.
+      uniforms.uGround.value.fromArray(a.ambientGround);
+
+      const prevTarget = renderer.getRenderTarget();
+      const prevTone = renderer.toneMapping;
+      const prevXr = renderer.xr.enabled;
+      renderer.toneMapping = NoToneMapping;
+      renderer.xr.enabled = false;
+      const maxLod = LEVELS - 1;
+      for (let lod = 0; lod < LEVELS; lod++) {
+        // three maps roughness r to mip maxLod * r * (2 - r); invert it for the roughness of this level.
+        uniforms.uBlur.value = 1 - Math.sqrt(1 - lod / maxLod);
+        camera.activeMipmapLevel = lod;
+        const size = SIZE >> lod;
+        target.viewport.set(0, 0, size, size);
+        target.scissor.set(0, 0, size, size);
+        camera.update(renderer, box);
+      }
+      target.viewport.set(0, 0, SIZE, SIZE);
+      target.scissor.set(0, 0, SIZE, SIZE);
+      camera.activeMipmapLevel = 0;
+      renderer.toneMapping = prevTone;
+      renderer.xr.enabled = prevXr;
+      renderer.setRenderTarget(prevTarget);
+      return true;
+    },
+    dispose() {
+      target.dispose();
+      material.dispose();
+      box.geometry.dispose();
+    },
+  };
+}

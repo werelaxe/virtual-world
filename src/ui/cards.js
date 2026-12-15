@@ -75,7 +75,7 @@ export function createCards(app) {
         footActions.appendChild(h('button', { class: `vw-btn${a.primary ? ' vw-btn-primary' : ''}`, onclick: a.onClick }, a.label));
       }
       const key0 = keyName(ctx.input.bindingOf('interact')[0] || 'KeyE');
-      footText.textContent = app.state.touch ? '' : `${key0} или Esc${NBSP}— закрыть`;
+      footText.textContent = app.state.touch ? '' : `${key0}${NBSP}— закрыть`;
       body.scrollTop = 0;
       // Restart the entrance animation when one card replaces another.
       el.hidden = true;

@@ -11,6 +11,7 @@
  */
 import { MeshStandardMaterial } from 'three';
 import { extendMaterial } from '../core/shader.js';
+import { applyRoofMaterial } from './roofMaterial.js';
 import { createGroundMaterial } from './roads/groundShader.js';
 import { cityGround } from './roads/cityGround.js';
 
@@ -124,6 +125,7 @@ export function createWorldMaterials(ctx) {
   const building = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
   building.name = 'building';
   extendMaterial(building, { ...BUILDING_EXT, uniforms: { uNight: ctx.env.uniforms.uNight } });
+  applyRoofMaterial(building, ctx); // roofs and roofscape (surface codes 64..127), after the wall extensions
 
   const groundOpts = { uniforms: ctx.env.uniforms, plazaGlsl: cityGround(ctx.city && ctx.city.id).plazaGlsl };
   const land = createGroundMaterial('land', groundOpts);

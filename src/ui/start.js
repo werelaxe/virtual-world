@@ -122,6 +122,10 @@ export function createStart(app) {
     get isOpen() {
       return open;
     },
+    /** True when the walk may begin (the button is enabled). */
+    get canStart() {
+      return !go.disabled;
+    },
     show() {
       open = true;
       shownAt = performance.now();

@@ -1,4 +1,893 @@
-/** Stub: replaced below in the same change. */
-export function buildEmbankments() {
-  return { stats: {} };
+/**
+ * Embankment builder for one tile (DOM-free: runs in a worker and in the unit tests).
+ *
+ * Along every bank of the tile (shore.js) it decides the treatment (rules.js) and builds
+ * - one mesh: battered granite wall faces with a crown stone, the solid parapet of the Neva with its piers,
+ *   grass banks, the low granite course of the garden banks, descents to the water;
+ * - instance lists for the railing kit (patterns.js): iron bays and granite pedestals, mooring rings;
+ * - collision segments along parapets and railings, and the walkable triangles of the descents.
+ *
+ * Mesh layout: `position` Float32 x3 (tile-local metres: x east, y up, z south), `normal` Int8 x3,
+ * `color` Uint8 x3 (linear), `aEmb` Float32 x3: x = metres along the bank (block pattern), y = KIND of
+ * patterns.js, z = a random number per piece.
+ */
+import { MeshBuf } from '../geom/meshbuf.js';
+import { buildPolyGrid, classify, buildItemGrid } from '../geom/grid.js';
+import { hashFloat } from '../../core/rng.js';
+import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt, inPolygon } from './shore.js';
+import { classifyBank, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR } from './rules.js';
+import { KIND } from './patterns.js';
+
+/** Depth of the river bed below the water (the same as terrain.js). */
+const BED_DEPTH = 1.4;
+/** Floats per railing bay: x0, y0, z0, x1, y1, z1, RAIL type, colour (0xRRGGBB). */
+export const BAY_STRIDE = 8;
+/** Floats per pedestal: x, y, z, dirX, dirZ (unit, along the railing), POST type, colour, scale. */
+export const POST_STRIDE = 8;
+
+const LAYOUT = {
+  position: [Float32Array, 3],
+  normal: [Int8Array, 3],
+  color: [Uint8Array, 3],
+  aEmb: [Float32Array, 3],
+};
+
+const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+/** sRGB hex -> linear bytes. */
+export function lin(hex) {
+  return [
+    Math.round(toLinear(((hex >> 16) & 255) / 255) * 255),
+    Math.round(toLinear(((hex >> 8) & 255) / 255) * 255),
+    Math.round(toLinear((hex & 255) / 255) * 255),
+  ];
+}
+
+const C_CANAL = lin(0xa89c92);
+const C_NEVA = lin(0xb5958a);
+const C_GRASS = lin(0x5d7240);
+const C_SAND = lin(0xb9a783);
+const q8 = (v) => Math.max(-127, Math.min(127, Math.round(v * 127)));
+
+/** Mesh writer in tile-local world coordinates. */
+export class Stone {
+  constructor() {
+    this.mb = new MeshBuf(LAYOUT, 4096);
+  }
+
+  /** One vertex. */
+  v(x, y, z, nx, ny, nz, c, u, kind, rnd) {
+    const mb = this.mb;
+    const i = mb.vertex();
+    const a = mb.a;
+    a.position[i * 3] = x;
+    a.position[i * 3 + 1] = y;
+    a.position[i * 3 + 2] = z;
+    a.normal[i * 3] = q8(nx);
+    a.normal[i * 3 + 1] = q8(ny);
+    a.normal[i * 3 + 2] = q8(nz);
+    a.color[i * 3] = c[0];
+    a.color[i * 3 + 1] = c[1];
+    a.color[i * 3 + 2] = c[2];
+    a.aEmb[i * 3] = u;
+    a.aEmb[i * 3 + 1] = kind;
+    a.aEmb[i * 3 + 2] = rnd;
+    return i;
+  }
+
+  /**
+   * A quad a-b-c-d (world points as [x, y, z]) wound so that it faces the hint direction.
+   * `ua`, `ub`: the pattern coordinate at a/d and at b/c.
+   */
+  quad(a, b, c, d, hx, hy, hz, col, ua, ub, kind, rnd) {
+    const e1x = b[0] - a[0];
+    const e1y = b[1] - a[1];
+    const e1z = b[2] - a[2];
+    const e2x = d[0] - a[0];
+    const e2y = d[1] - a[1];
+    const e2z = d[2] - a[2];
+    let nx = e1y * e2z - e1z * e2y;
+    let ny = e1z * e2x - e1x * e2z;
+    let nz = e1x * e2y - e1y * e2x;
+    let l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) {
+      // degenerate at a: take the normal at c
+      const f1x = d[0] - c[0];
+      const f1y = d[1] - c[1];
+      const f1z = d[2] - c[2];
+      const f2x = b[0] - c[0];
+      const f2y = b[1] - c[1];
+      const f2z = b[2] - c[2];
+      nx = f1y * f2z - f1z * f2y;
+      ny = f1z * f2x - f1x * f2z;
+      nz = f1x * f2y - f1y * f2x;
+      l = Math.hypot(nx, ny, nz);
+      if (l < 1e-9) return;
+    }
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    const flip = nx * hx + ny * hy + nz * hz < 0;
+    if (flip) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    const i0 = this.v(a[0], a[1], a[2], nx, ny, nz, col, ua, kind, rnd);
+    const i1 = this.v(b[0], b[1], b[2], nx, ny, nz, col, ub, kind, rnd);
+    const i2 = this.v(c[0], c[1], c[2], nx, ny, nz, col, ub, kind, rnd);
+    const i3 = this.v(d[0], d[1], d[2], nx, ny, nz, col, ua, kind, rnd);
+    if (flip) this.mb.quad(i0, i3, i2, i1);
+    else this.mb.quad(i0, i1, i2, i3);
+  }
+
+  /**
+   * A strip between two lines that follow one base polyline (flat x, y in tile metres, y north):
+   * line A at heights `ya`, line B at heights `yb` (numbers, or arrays per vertex).
+   * `hint`: 1 faces the right-hand side of the base (the water), -1 the left, 2 up, -2 down.
+   */
+  strip(A, ya, B, yb, hint, col, kind, rnd, u0 = 0, first = 0, last = (A.length >> 1) - 1) {
+    let u = u0;
+    for (let k = first; k < last; k++) {
+      const dx = A[2 * k + 2] - A[2 * k];
+      const dy = A[2 * k + 3] - A[2 * k + 1];
+      const l = Math.hypot(dx, dy);
+      const ya0 = typeof ya === 'number' ? ya : ya[k];
+      const ya1 = typeof ya === 'number' ? ya : ya[k + 1];
+      const yb0 = typeof yb === 'number' ? yb : yb[k];
+      const yb1 = typeof yb === 'number' ? yb : yb[k + 1];
+      let hx = 0;
+      let hy = 0;
+      let hz = 0;
+      if (hint === 2) hy = 1;
+      else if (hint === -2) hy = -1;
+      else {
+        // right-hand side of the direction (dx, dy) in plan is world (dy, dx)
+        hx = (dy / (l || 1)) * hint;
+        hz = (dx / (l || 1)) * hint;
+      }
+      this.quad(
+        [A[2 * k], ya0, -A[2 * k + 1]],
+        [A[2 * k + 2], ya1, -A[2 * k + 3]],
+        [B[2 * k + 2], yb1, -B[2 * k + 3]],
+        [B[2 * k], yb0, -B[2 * k + 1]],
+        hx,
+        hy,
+        hz,
+        col,
+        u,
+        u + l,
+        kind,
+        rnd,
+      );
+      u += l;
+    }
+    return u;
+  }
+
+  /**
+   * A box standing on a plan rectangle given by its centre, unit direction (dx, dy in plan) and half sizes
+   * along and across; from `y0` to `y1`; `t` insets the top.
+   */
+  block(cx, cy, dx, dy, ha, hc, y0, y1, col, kind, rnd, t = 0, top = true) {
+    const px = dy; // right-hand side
+    const py = -dx;
+    const corner = (a, c, y, inset) => [cx + dx * (a - Math.sign(a) * inset) + px * (c - Math.sign(c) * inset), y, -(cy + dy * (a - Math.sign(a) * inset) + py * (c - Math.sign(c) * inset))];
+    const b = [corner(-ha, hc, y0, 0), corner(ha, hc, y0, 0), corner(ha, -hc, y0, 0), corner(-ha, -hc, y0, 0)];
+    const tp = [corner(-ha, hc, y1, t), corner(ha, hc, y1, t), corner(ha, -hc, y1, t), corner(-ha, -hc, y1, t)];
+    const dirs = [
+      [px, py],
+      [dx, dy],
+      [-px, -py],
+      [-dx, -dy],
+    ];
+    for (let f = 0; f < 4; f++) {
+      const g = (f + 1) % 4;
+      const w = f % 2 === 0 ? 2 * ha : 2 * hc;
+      this.quad(b[f], b[g], tp[g], tp[f], dirs[f][0], 0.01, -dirs[f][1], col, 0, w, kind, rnd);
+    }
+    if (top) this.quad(tp[0], tp[1], tp[2], tp[3], 0, 1, 0, col, 0, 2 * ha, kind, rnd);
+  }
+
+  finish() {
+    return this.mb.finish();
+  }
+}
+
+/** Insert vertices where a polyline crosses the edges of polygons (rings of flat coordinates, same units). */
+function splitAtPolygons(pts, polys) {
+  if (!polys.length) return pts;
+  const out = [pts[0], pts[1]];
+  for (let k = 0; k + 3 < pts.length; k += 2) {
+    const ax = pts[k];
+    const ay = pts[k + 1];
+    const bx = pts[k + 2];
+    const by = pts[k + 3];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const ts = [];
+    for (const rings of polys) {
+      for (const ring of rings) {
+        for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+          const cx = ring[j];
+          const cy = ring[j + 1];
+          const ex = ring[i] - cx;
+          const ey = ring[i + 1] - cy;
+          const den = dx * ey - dy * ex;
+          if (Math.abs(den) < 1e-12) continue;
+          const t = ((cx - ax) * ey - (cy - ay) * ex) / den;
+          const s = ((cx - ax) * dy - (cy - ay) * dx) / den;
+          if (t > 1e-4 && t < 1 - 1e-4 && s >= 0 && s <= 1) ts.push(t);
+        }
+      }
+    }
+    ts.sort((p, q) => p - q);
+    let prev = -1;
+    for (const t of ts) {
+      if (t - prev < 1e-4) continue;
+      out.push(ax + dx * t, ay + dy * t);
+      prev = t;
+    }
+    out.push(bx, by);
+  }
+  return out;
+}
+
+function distToLines(px, py, lines) {
+  let best = Infinity;
+  for (const pl of lines) {
+    for (let k = 0; k + 3 < pl.length; k += 2) {
+      const ax = pl[k];
+      const ay = pl[k + 1];
+      const dx = pl[k + 2] - ax;
+      const dy = pl[k + 3] - ay;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+      const d = Math.hypot(px - ax - dx * t, py - ay - dy * t);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * @typedef {Object} Stretch a piece of a bank with one treatment
+ * @property {number[]} pts flat x, y (tile metres, water on the right)
+ * @property {number} top height of the wall top
+ * @property {number} wall WALL @property {number} rail RAIL @property {boolean} parapet
+ * @property {boolean} covered under a bridge deck
+ * @property {boolean} sand
+ * @property {number} startJoin what the stretch touches at its start: 0 nothing (end of the bank), 1 the tile
+ *   border, 2 a bridge, 3 another treatment
+ * @property {number} endJoin
+ */
+
+/**
+ * Split the banks of a tile into stretches of one treatment each.
+ * @param {Object} tile decoded Tile
+ * @param {{i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number}} opts
+ * @returns {{stretches: Stretch[], grid: Object, polyKind: Uint8Array, S: number}}
+ */
+export function bankStretches(tile, opts) {
+  const T = opts.tileSize || 250;
+  const S = T * 100;
+  const curb = opts.curbHeight !== undefined ? opts.curbHeight : 0.15;
+  const e0 = opts.i * T;
+  const n0 = opts.j * T;
+  const ok = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
+  const roads = (tile.roads || []).filter((r) => r && ok(r.p));
+  const waters = (tile.water || []).filter((w) => w && ok(w.p));
+  const lands = (tile.land || []).filter(ok);
+  const polys = [];
+  const kinds = [];
+  for (const r of roads) {
+    polys.push(r.p);
+    kinds.push(1);
+  }
+  for (const w of waters) {
+    polys.push(w.p);
+    kinds.push(2);
+  }
+  const grid = buildPolyGrid(S, 64, polys);
+  const polyKind = Uint8Array.from(kinds);
+  const out = { stretches: [], grid, polyKind, S };
+  if (!waters.length) return out;
+
+  const srcPolys = [];
+  const tops = [];
+  for (const p of lands) {
+    srcPolys.push(p);
+    tops.push(curb);
+  }
+  for (const r of roads) {
+    srcPolys.push(r.p);
+    tops.push(0);
+  }
+  const runs = chainRuns(shoreSegments(srcPolys, tops, S, grid, polyKind));
+  const walls = [];
+  for (const b of tile.barriers || []) {
+    if (b && b.wt && Array.isArray(b.pl) && b.pl.length >= 4 && (b.k === 'retaining_wall' || b.k === 'wall' || b.k === 'city_wall')) {
+      walls.push(b.pl.map((v) => v / 100));
+    }
+  }
+  const decks = [];
+  for (const b of tile.bridges || []) {
+    if (b && ok(b.p)) decks.push(b.p.map((ring) => Array.from(ring, (v) => v / 100)));
+  }
+  const onEdge = (x, y) => x < 0.03 || y < 0.03 || x > T - 0.03 || y > T - 0.03;
+
+  for (const run of runs) {
+    if (lineLength(run.pts) < 1.5) continue;
+    const simp = simplifyLine(run.pts, 0.05);
+    // remember which original segment each simplified vertex starts
+    const segOf = simp.index;
+    let pts = simp.pts;
+    const attrAt = (x, y) => {
+      // nearest original segment by walking the simplified ones: cheap and good enough for names and tops
+      let best = 0;
+      let bd = Infinity;
+      for (let k = 0; k + 3 < pts0.length; k += 2) {
+        const mx = (pts0[k] + pts0[k + 2]) / 2;
+        const my = (pts0[k + 1] + pts0[k + 3]) / 2;
+        const d = (mx - x) * (mx - x) + (my - y) * (my - y);
+        if (d < bd) {
+          bd = d;
+          best = k >> 1;
+        }
+      }
+      return Math.min(run.w.length - 1, segOf[Math.min(segOf.length - 1, best)]);
+    };
+    const pts0 = pts;
+    pts = splitAtPolygons(pts, decks);
+    const n = pts.length >> 1;
+    // per segment: treatment key
+    const seg = [];
+    for (let k = 0; k < n - 1; k++) {
+      const mx = (pts[2 * k] + pts[2 * k + 2]) / 2;
+      const my = (pts[2 * k + 1] + pts[2 * k + 3]) / 2;
+      const len = Math.hypot(pts[2 * k + 2] - pts[2 * k], pts[2 * k + 3] - pts[2 * k + 1]);
+      const o = attrAt(mx, my);
+      const water = waters[run.w[o] - roads.length] || {};
+      const walled = walls.length > 0 && distToLines(mx, my, walls) < 5;
+      const c = classifyBank(water.n, water.k, e0 + mx, n0 + my, walled);
+      let covered = false;
+      for (const d of decks) {
+        if (inPolygon(d, mx, my)) {
+          covered = true;
+          break;
+        }
+      }
+      // a bank under a bridge is an abutment: always a wall
+      if (covered && (c.wall === WALL.SLOPE || c.wall === WALL.LOW || c.wall === WALL.NONE)) {
+        c.wall = WALL.CANAL;
+      }
+      seg.push({
+        wall: c.wall,
+        rail: covered ? RAIL.NONE : c.rail,
+        parapet: covered ? false : c.parapet,
+        covered,
+        top: run.top[o],
+        sand: c.wall === WALL.SLOPE && water.n !== undefined && /Нева|Невка|залив|губа/.test(water.n),
+        len,
+        key: '',
+      });
+    }
+    for (const s of seg) s.key = `${s.wall}|${s.rail}|${s.parapet ? 1 : 0}|${s.covered ? 1 : 0}|${s.top}`;
+    // short odd pieces take the treatment of what comes before them (never across a bridge edge)
+    for (let k = 1; k < seg.length; k++) {
+      if (seg[k].key === seg[k - 1].key || seg[k].covered !== seg[k - 1].covered || seg[k].top !== seg[k - 1].top) continue;
+      let len = 0;
+      let e = k;
+      while (e < seg.length && seg[e].key === seg[k].key) len += seg[e++].len;
+      if (len < 6) for (let q = k; q < e; q++) Object.assign(seg[q], { ...seg[k - 1], len: seg[q].len });
+    }
+    let first = 0;
+    for (let k = 1; k <= seg.length; k++) {
+      if (k < seg.length && seg[k].key === seg[first].key) continue;
+      const s = seg[first];
+      const sp = pts.slice(2 * first, 2 * k + 2);
+      const join = (idx, other) => {
+        if (other) return other.covered !== s.covered ? 2 : 3;
+        if (run.closed) return 3;
+        return onEdge(pts[2 * idx], pts[2 * idx + 1]) ? 1 : 0;
+      };
+      out.stretches.push({
+        pts: sp,
+        top: s.top,
+        wall: s.wall,
+        rail: s.rail,
+        parapet: s.parapet,
+        covered: s.covered,
+        sand: s.sand,
+        startJoin: join(first, first > 0 ? seg[first - 1] : run.closed ? seg[seg.length - 1] : null),
+        endJoin: join(k, k < seg.length ? seg[k] : run.closed ? seg[0] : null),
+      });
+      first = k;
+    }
+  }
+  return out;
+}
+
+/** Distance from a bank point to the far side of the water, probing along the outward normal. */
+function waterWidth(grid, polyKind, S, x, y, nx, ny) {
+  const steps = [1.5, 3, 4.5, 6, 9, 13.5, 18];
+  for (const d of steps) {
+    const px = (x + nx * d) * 100;
+    const py = (y + ny * d) * 100;
+    if (px < 0 || py < 0 || px > S || py > S) return 30;
+    const p = classify(grid, px, py);
+    if (p < 0 || polyKind[p] !== 2) return d;
+  }
+  return 30;
+}
+
+/**
+ * @param {Object} tile decoded Tile of the data format
+ * @param {{lod?: 'near'|'mid', i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number}} opts
+ * @returns {{mesh: Object|null, bays: Float32Array, posts: Float32Array, segs: Float32Array, segGrid: Object|null,
+ *   tris: Float32Array, triGrid: Object|null, stats: Object}}
+ */
+export function buildEmbankments(tile, opts) {
+  const near = opts.lod !== 'mid';
+  const T = opts.tileSize || 250;
+  const waterLevel = opts.waterLevel !== undefined ? opts.waterLevel : -2.6;
+  const bed = waterLevel - BED_DEPTH;
+  const seed = ((opts.i + 512) * 4099 + (opts.j + 512)) | 0;
+  const { stretches, grid, polyKind, S } = bankStretches(tile, opts);
+  const st = new Stone();
+  const bays = [];
+  const posts = [];
+  const segs = [];
+  const tris = [];
+  const stats = { stretches: stretches.length, bays: 0, posts: 0, descents: 0, triangles: 0 };
+  const W = WALLS;
+  const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
+
+  let si = 0;
+  for (const s of stretches) {
+    si++;
+    const pts = s.pts;
+    const n = pts.length >> 1;
+    const top = s.top;
+    const rnd = hashFloat(seed, si);
+    const length = lineLength(pts);
+    const neva = s.wall === WALL.NEVA;
+    const col = neva ? C_NEVA : C_CANAL;
+    const kind = neva ? KIND.NEVA : KIND.CANAL;
+
+    /* ---- where a descent goes (decided first: parapets and railings leave a gap for it) */
+    let gap = null;
+    if (near && !s.covered && (s.wall === WALL.CANAL || s.wall === WALL.NEVA) && (s.rail !== RAIL.NONE || s.parapet)) {
+      gap = planDescent(s, length, seed, si, tile, T);
+    }
+
+    /* ---- walls */
+    if (s.wall === WALL.CANAL || s.wall === WALL.NEVA) {
+      const f0 = 0.06;
+      const cOut = near ? W.crownOut : f0;
+      const faceTop = top - (near ? W.crownH : 0);
+      const lineF = offsetLine(pts, f0);
+      const lineB = offsetLine(pts, f0 + W.batter * (faceTop - bed));
+      st.strip(lineF, faceTop, lineB, bed, 1, col, kind, rnd);
+      if (near) {
+        const lineC = offsetLine(pts, cOut);
+        const lineC2 = offsetLine(pts, cOut - 0.03);
+        st.strip(pts, top, lineC2, top, 2, col, KIND.PLAIN, rnd);
+        st.strip(lineC2, top, lineC, top - 0.04, 1, col, KIND.PLAIN, rnd);
+        st.strip(lineC, top - 0.04, lineC, top - W.crownH + 0.05, 1, col, KIND.PLAIN, rnd);
+        st.strip(lineC, top - W.crownH + 0.05, lineF, top - W.crownH, 1, col, KIND.PLAIN, rnd);
+        // mooring rings in the face
+        if (!s.covered && length > 10) {
+          const count = Math.max(1, Math.round(length / W.ringPitch));
+          for (let k = 0; k < count; k++) {
+            const at = (length * (k + 0.5)) / count + (hashFloat(seed, si * 131 + k) - 0.5) * 3;
+            pointAt(pts, at, P);
+            const drop = W.ringDrop + (neva ? 0.2 : 0);
+            const off = f0 + W.batter * (drop - W.crownH) + 0.01;
+            // the ring's +z looks out of the wall: its "along" direction is the bank direction reversed
+            posts.push(P.x + P.dy * off, top - drop, -(P.y - P.dx * off), -P.dx, P.dy, POST.RING, IRON_COLOR, 1);
+          }
+        }
+      }
+    } else if (s.wall === WALL.SLOPE || s.wall === WALL.LOW) {
+      // a bank of grass (or sand) from the land edge down into the water
+      const colS = s.sand ? C_SAND : C_GRASS;
+      const kindS = s.sand ? KIND.SAND : KIND.GRASS;
+      const foot = new Array(n * 2);
+      const drop = top - (waterLevel - 0.3);
+      for (let k = 0; k < n; k++) {
+        const a = Math.max(0, k - 1);
+        const b = Math.min(n - 1, k + 1);
+        let dx = pts[2 * b] - pts[2 * a];
+        let dy = pts[2 * b + 1] - pts[2 * a + 1];
+        const l = Math.hypot(dx, dy) || 1;
+        dx /= l;
+        dy /= l;
+        const width = waterWidth(grid, polyKind, S, pts[2 * k], pts[2 * k + 1], dy, -dx);
+        const w = Math.max(0.5, Math.min(SLOPE_MAX_WIDTH, drop * (s.sand ? 2.4 : SLOPE_RUN), width * 0.3));
+        foot[2 * k] = pts[2 * k] + dy * w;
+        foot[2 * k + 1] = pts[2 * k + 1] - dx * w;
+      }
+      const lineIn = offsetLine(pts, -0.05);
+      st.strip(lineIn, top + 0.01, foot, waterLevel - 0.3, 2, colS, kindS, rnd);
+      if (near && s.wall === WALL.LOW) {
+        // the low granite course along the top of the bank
+        const a = offsetLine(pts, 0.02);
+        const b = offsetLine(pts, -W.lowW);
+        st.strip(a, top - 0.2, a, top + W.lowH, 1, C_CANAL, KIND.ASHLAR, rnd);
+        st.strip(a, top + W.lowH, b, top + W.lowH, 2, C_CANAL, KIND.PLAIN, rnd);
+        st.strip(b, top + W.lowH, b, top, -1, C_CANAL, KIND.ASHLAR, rnd);
+      }
+    }
+
+    if (s.covered) continue;
+
+    /* ---- the solid parapet of the Neva */
+    if (s.parapet) {
+      const pieces = gap ? cutLine(pts, gap.from, gap.to) : [pts];
+      for (const piece of pieces) {
+        if (lineLength(piece) < 0.4) continue;
+        parapet(st, piece, top, rnd, near, segs);
+      }
+      if (near) {
+        const count = Math.floor(length / W.pierPitch);
+        for (let k = 1; k <= count; k++) {
+          const at = (length * k) / (count + 1);
+          if (gap && at > gap.from - 1.5 && at < gap.to + 1.5) continue;
+          pointAt(pts, at, P);
+          st.block(P.x - P.dy * (W.parapetW / 2), P.y + P.dx * (W.parapetW / 2), P.dx, P.dy, W.pierL / 2, W.pierW / 2, top, top + W.pierH - 0.06, C_NEVA, KIND.ASHLAR, rnd, 0, false);
+          st.block(P.x - P.dy * (W.parapetW / 2), P.y + P.dx * (W.parapetW / 2), P.dx, P.dy, W.pierL / 2 + 0.04, W.pierW / 2 + 0.04, top + W.pierH - 0.06, top + W.pierH + 0.04, C_NEVA, KIND.PLAIN, rnd, 0.03);
+        }
+      }
+    }
+
+    /* ---- iron railings between pedestals */
+    if (near && s.rail !== RAIL.NONE) {
+      const def = RAILINGS[s.rail];
+      const inset = def.post === POST.NONE ? 0.12 : 0.26;
+      const line = offsetLine(pts, -inset);
+      const iron = s.rail === RAIL.GRI ? IRON_GRI_COLOR : IRON_COLOR;
+      const parts = splitAtCorners(line, (12 * Math.PI) / 180);
+      let run = 0;
+      for (let pi = 0; pi < parts.length; pi++) {
+        const [a, b] = parts[pi];
+        let len = 0;
+        for (let k = a; k < b; k++) len += Math.hypot(line[2 * k + 2] - line[2 * k], line[2 * k + 3] - line[2 * k + 1]);
+        if (len < 0.3) {
+          run += len;
+          continue;
+        }
+        const count = bayCount(len, def.pitch);
+        const div = divideLine(line, a, b, count);
+        for (let k = 0; k < count; k++) {
+          const x0 = div[2 * k];
+          const y0 = div[2 * k + 1];
+          const x1 = div[2 * k + 2];
+          const y1 = div[2 * k + 3];
+          const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+          const dx = (x1 - x0) / l;
+          const dy = (y1 - y0) / l;
+          const s0 = run + (len * k) / count;
+          const s1 = run + (len * (k + 1)) / count;
+          const inGap = gap && s1 > gap.from + 0.05 && s0 < gap.to - 0.05;
+          // the pedestal at the start of the bay
+          const firstOfAll = pi === 0 && k === 0;
+          if (def.post !== POST.NONE && !(firstOfAll && s.startJoin === 1 && false)) {
+            const corner = firstOfAll && s.startJoin === 2;
+            posts.push(x0, top, -y0, dx, -dy, corner ? POST.CORNER : def.post, 0xffffff, 1);
+          }
+          if (!inGap) {
+            const h = def.postW / 2;
+            bays.push(x0 + dx * h, top + def.lift, -(y0 + dy * h), x1 - dx * h, top + def.lift, -(y1 - dy * h), s.rail, iron);
+            // collision: the land side is blocked (segment reversed so that its solid side faces the land)
+            const ox = -dy * 0.12;
+            const oy = dx * 0.12;
+            segs.push(x1 + ox, -(y1 + oy), x0 + ox, -(y0 + oy), top, top + def.ironH + def.lift);
+          }
+          // the last pedestal of the stretch; at a tile border the next tile starts with one
+          if (pi === parts.length - 1 && k === count - 1 && def.post !== POST.NONE && s.endJoin !== 1) {
+            posts.push(x1, top, -y1, dx, -dy, s.endJoin === 2 ? POST.CORNER : def.post, 0xffffff, 1);
+          }
+        }
+        run += len;
+      }
+    }
+
+    /* ---- the descent itself */
+    if (gap) {
+      descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris);
+      stats.descents++;
+    }
+  }
+
+  const mesh = st.finish();
+  const segArr = new Float32Array(segs);
+  const triArr = new Float32Array(tris);
+  stats.bays = bays.length / BAY_STRIDE;
+  stats.posts = posts.length / POST_STRIDE;
+  stats.triangles = mesh ? mesh.triangles : 0;
+  return {
+    mesh,
+    bays: new Float32Array(bays),
+    posts: new Float32Array(posts),
+    segs: segArr,
+    segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),
+    tris: triArr,
+    triGrid: buildItemGrid(triArr, triArr.length / 9, 9, 0, 2, 3, 3, 8),
+    stats,
+  };
+}
+
+/** The parts of a polyline outside the interval [from, to] of its length. */
+function cutLine(pts, from, to) {
+  const out = [];
+  const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
+  const L = lineLength(pts);
+  const part = (a, b) => {
+    if (b - a < 0.05) return;
+    const piece = [];
+    pointAt(pts, a, P);
+    piece.push(P.x, P.y);
+    const sa = P.seg;
+    pointAt(pts, b, P);
+    const sb = P.seg;
+    for (let k = sa + 1; k <= sb; k++) piece.push(pts[2 * k], pts[2 * k + 1]);
+    pointAt(pts, b, P);
+    piece.push(P.x, P.y);
+    out.push(piece);
+  };
+  part(0, Math.max(0, from));
+  part(Math.min(L, to), L);
+  return out;
+}
+
+/** The granite parapet of the Neva along a line: 1.0 high, 0.45 wide, a plinth on the pavement side. */
+function parapet(st, pts, top, rnd, near, segs) {
+  const W = WALLS;
+  const outer = offsetLine(pts, 0.0);
+  const inner = offsetLine(pts, -W.parapetW);
+  const h = top + W.parapetH;
+  const n = pts.length >> 1;
+  if (near) {
+    const capO = offsetLine(pts, 0.035);
+    const capI = offsetLine(pts, -W.parapetW - 0.035);
+    const plI = offsetLine(pts, -W.parapetW - W.plinthOut);
+    st.strip(outer, top - 0.02, outer, h - 0.1, 1, C_NEVA, KIND.ASHLAR, rnd);
+    st.strip(capO, h - 0.1, capO, h, 1, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(capO, h, capI, h, 2, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(capI, h, capI, h - 0.1, -1, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(inner, h - 0.1, inner, top + W.plinthH, -1, C_NEVA, KIND.ASHLAR, rnd);
+    st.strip(inner, top + W.plinthH, plI, top + W.plinthH - 0.03, 2, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(plI, top + W.plinthH - 0.03, plI, top, -1, C_NEVA, KIND.PLAIN, rnd);
+    // the two ends
+    for (const k of [0, n - 1]) {
+      const sgn = k === 0 ? -1 : 1;
+      const a = Math.max(0, k - 1);
+      const b = Math.min(n - 1, a + 1);
+      const dx = pts[2 * b] - pts[2 * a];
+      const dy = pts[2 * b + 1] - pts[2 * a + 1];
+      const l = Math.hypot(dx, dy) || 1;
+      st.quad(
+        [outer[2 * k], top, -outer[2 * k + 1]],
+        [inner[2 * k], top, -inner[2 * k + 1]],
+        [inner[2 * k], h, -inner[2 * k + 1]],
+        [outer[2 * k], h, -outer[2 * k + 1]],
+        (dx / l) * sgn,
+        0,
+        (-dy / l) * sgn,
+        C_NEVA,
+        0,
+        W.parapetW,
+        KIND.PLAIN,
+        rnd,
+      );
+    }
+  } else {
+    st.strip(outer, top, outer, h, 1, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(outer, h, inner, h, 2, C_NEVA, KIND.PLAIN, rnd);
+    st.strip(inner, h, inner, top, -1, C_NEVA, KIND.PLAIN, rnd);
+  }
+  if (segs) {
+    const face = offsetLine(pts, -W.parapetW - W.plinthOut);
+    for (let k = 0; k < n - 1; k++) {
+      segs.push(face[2 * k + 2], -face[2 * k + 3], face[2 * k], -face[2 * k + 1], top, h);
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------------------------- descents */
+
+/** Measures of the two kinds of descent (street.md 7.4), metres. */
+const DESCENTS = {
+  canal: { width: 1.9, rise: 0.16, tread: 0.36, landing: 4.2, above: 0.35, entry: 1.9, double: false },
+  neva: { width: 2.6, rise: 0.14, tread: 0.36, landing: 6.0, above: 0.4, entry: 2.6, double: true },
+};
+
+/**
+ * Decide whether a stretch gets a descent and where: at a mapped `steps` area that touches the bank, else by
+ * a seeded draw that gives about one per 260 m of canal bank and one per 320 m of the Neva (street.md 7.4).
+ * It needs a straight piece of wall away from corners, bridges and the tile border.
+ * @returns {{from: number, to: number, spec: Object, at: number}|null} `from`..`to`: the opening in the parapet
+ *   (metres along the stretch); `at`: where the structure begins
+ */
+function planDescent(s, length, seed, si, tile, T) {
+  const neva = s.wall === WALL.NEVA;
+  const spec = neva ? DESCENTS.neva : DESCENTS.canal;
+  const steps = Math.ceil((s.top - (-2.6 + spec.above)) / spec.rise);
+  const flight = steps * spec.tread;
+  const total = spec.double ? 2 * (spec.entry + flight) + spec.landing : spec.entry + flight + spec.landing;
+  const margin = 5;
+  if (length < total + 2 * margin) return null;
+  // candidate positions: mapped steps first
+  const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
+  let at = -1;
+  for (const a of tile.areas || []) {
+    if (!a || a.k !== 'steps' || !Array.isArray(a.p) || !a.p.length) continue;
+    const ring = a.p[0];
+    let cx = 0;
+    let cy = 0;
+    for (let k = 0; k < ring.length; k += 2) {
+      cx += ring[k];
+      cy += ring[k + 1];
+    }
+    cx /= ring.length / 2 / 0.01 / 100;
+    cy /= ring.length / 2 / 0.01 / 100;
+    cx /= 100;
+    cy /= 100;
+    // project on the stretch
+    let best = Infinity;
+    let bs = 0;
+    let acc = 0;
+    for (let k = 0; k + 3 < s.pts.length; k += 2) {
+      const ax = s.pts[k];
+      const ay = s.pts[k + 1];
+      const dx = s.pts[k + 2] - ax;
+      const dy = s.pts[k + 3] - ay;
+      const l2 = dx * dx + dy * dy;
+      const l = Math.sqrt(l2);
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2)) : 0;
+      const d = Math.hypot(cx - ax - dx * t, cy - ay - dy * t);
+      if (d < best) {
+        best = d;
+        bs = acc + l * t;
+      }
+      acc += l;
+    }
+    if (best < 6) {
+      at = Math.max(margin, Math.min(length - total - margin, bs - spec.entry / 2));
+      break;
+    }
+  }
+  if (at < 0) {
+    const pitch = neva ? 320 : 260;
+    if (hashFloat(seed ^ 0x5bd1, si) > length / pitch) return null;
+    at = margin + hashFloat(seed ^ 0x77, si) * (length - total - 2 * margin);
+  }
+  // the wall must be straight there
+  pointAt(s.pts, at, P);
+  const ax = P.x;
+  const ay = P.y;
+  pointAt(s.pts, at + total, P);
+  const bx = P.x;
+  const by = P.y;
+  const chord = Math.hypot(bx - ax, by - ay);
+  if (chord < total - 0.05) return null;
+  for (let q = 1; q < 6; q++) {
+    pointAt(s.pts, at + (total * q) / 6, P);
+    const d = Math.abs((P.x - ax) * (by - ay) - (P.y - ay) * (bx - ax)) / chord;
+    if (d > 0.12) return null;
+  }
+  // stay inside the tile
+  const pad = spec.width + 1;
+  for (const [x, y] of [
+    [ax, ay],
+    [bx, by],
+  ]) {
+    if (x < pad || y < pad || x > T - pad || y > T - pad) return null;
+  }
+  const gaps = spec.double ? { from: at, to: at + total } : { from: at, to: at + spec.entry };
+  return { ...gaps, at, total, spec, steps, flight, ax, ay, bx, by };
+}
+
+/**
+ * Build a descent: an entry platform level with the pavement, a flight of granite steps along the wall and a
+ * landing just above the water (the Neva kind: two flights down to one landing between them). It stands in
+ * front of the wall, on the water side.
+ */
+function descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris) {
+  const { spec, steps, flight, ax, ay, bx, by, total } = gap;
+  const dx = (bx - ax) / Math.hypot(bx - ax, by - ay);
+  const dy = (by - ay) / Math.hypot(bx - ax, by - ay);
+  const px = dy; // towards the water
+  const py = -dx;
+  const neva = s.wall === WALL.NEVA;
+  const col = neva ? C_NEVA : C_CANAL;
+  const w = spec.width;
+  const yLand = waterLevel + spec.above;
+  const balW = 0.3;
+  const balH = 0.9;
+  // plan point: `a` metres along from the start of the structure, `c` metres out from the wall line
+  const at = (a, c, y) => [ax + dx * a + px * c, y, -(ay + dy * a + py * c)];
+  const walk = (a0, y0, a1, y1) => {
+    const p0 = at(a0, -0.05, y0);
+    const p1 = at(a1, -0.05, y1);
+    const p2 = at(a1, w, y1);
+    const p3 = at(a0, w, y0);
+    tris.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+  };
+  const guard = (a0, y0, a1, y1) => {
+    // a granite balustrade along the outer edge, and its collision (blocks from the stair side)
+    const o0 = at(a0, w, y0);
+    const o1 = at(a1, w, y1);
+    const i0 = at(a0, w - balW, y0);
+    const i1 = at(a1, w - balW, y1);
+    const up = (p, h) => [p[0], p[1] + h, p[2]];
+    st.quad(o0, o1, up(o1, balH), up(o0, balH), px, 0, -py, col, a0, a1, KIND.ASHLAR, rnd);
+    st.quad(i0, i1, up(i1, balH), up(i0, balH), -px, 0, py, col, a0, a1, KIND.ASHLAR, rnd);
+    st.quad(up(o0, balH), up(o1, balH), up(i1, balH), up(i0, balH), 0, 1, 0, col, a0, a1, KIND.PLAIN, rnd);
+    segs.push(i0[0], i0[2], i1[0], i1[2], Math.min(y0, y1), Math.max(y0, y1) + balH);
+    // which side blocks? the stair side: make sure by orientation (solid side is the right of the direction in
+    // plan, see collision.js), so run the segment against the bank direction when the water is on the right
+    const k = segs.length - 6;
+    const sx = segs[k];
+    const sz = segs[k + 1];
+    segs[k] = segs[k + 2];
+    segs[k + 1] = segs[k + 3];
+    segs[k + 2] = sx;
+    segs[k + 3] = sz;
+  };
+  const endCap = (a, y0, y1, sgn) => {
+    st.quad(at(a, 0, y0), at(a, w, y0), at(a, w, y1), at(a, 0, y1), dx * sgn, 0, -dy * sgn, col, 0, w, KIND.ASHLAR, rnd);
+  };
+  /** entry platform + flight going in direction sgn from a0; returns where the flight ends */
+  const unit = (a0, sgn) => {
+    const e1 = a0 + sgn * spec.entry;
+    const lo = Math.min(a0, e1);
+    const hi = Math.max(a0, e1);
+    // entry platform
+    st.quad(at(lo, 0, top), at(hi, 0, top), at(hi, w, top), at(lo, w, top), 0, 1, 0, col, lo, hi, KIND.STEP, rnd);
+    st.quad(at(lo, w, bed), at(hi, w, bed), at(hi, w, top), at(lo, w, top), px, 0, -py, col, lo, hi, KIND.CANAL + (neva ? 1 : 0), rnd);
+    endCap(a0, bed, top + balH, -sgn);
+    walk(lo, top, hi, top);
+    guard(lo, top, hi, top);
+    // the end of the platform's balustrade towards the entry stays open: people come from the pavement side
+    // steps
+    const rise = (top - yLand) / steps;
+    for (let k = 0; k < steps; k++) {
+      const s0 = e1 + sgn * k * spec.tread;
+      const s1 = e1 + sgn * (k + 1) * spec.tread;
+      const y = top - (k + 1) * rise;
+      const a = Math.min(s0, s1);
+      const b = Math.max(s0, s1);
+      st.quad(at(a, 0, y), at(b, 0, y), at(b, w, y), at(a, w, y), 0, 1, 0, col, a, b, KIND.STEP, rnd);
+      // riser at the upper edge of the tread
+      st.quad(at(s0, 0, y), at(s0, w, y), at(s0, w, y + rise), at(s0, 0, y + rise), dx * sgn, 0, -dy * sgn, col, 0, w, KIND.STEP, rnd);
+      st.quad(at(a, w, bed), at(b, w, bed), at(b, w, y), at(a, w, y), px, 0, -py, col, a, b, KIND.CANAL + (neva ? 1 : 0), rnd);
+    }
+    const f1 = e1 + sgn * flight;
+    walk(Math.min(e1, f1), sgn > 0 ? top : yLand, Math.max(e1, f1), sgn > 0 ? yLand : top);
+    // balustrade down the flight in four pieces
+    for (let q = 0; q < 4; q++) {
+      const s0 = e1 + (sgn * flight * q) / 4;
+      const s1 = e1 + (sgn * flight * (q + 1)) / 4;
+      const y0 = top - ((top - yLand) * q) / 4;
+      const y1 = top - ((top - yLand) * (q + 1)) / 4;
+      if (sgn > 0) guard(s0, y0, s1, y1);
+      else guard(s1, y1, s0, y0);
+    }
+    return f1;
+  };
+  let l0;
+  let l1;
+  if (spec.double) {
+    l0 = unit(0, 1);
+    l1 = unit(total, -1);
+  } else {
+    l0 = unit(0, 1);
+    l1 = l0 + spec.landing;
+    endCap(l1, bed, yLand, 1);
+  }
+  // the landing
+  st.quad(at(l0, 0, yLand), at(l1, 0, yLand), at(l1, w, yLand), at(l0, w, yLand), 0, 1, 0, col, l0, l1, KIND.STEP, rnd);
+  st.quad(at(l0, w, bed), at(l1, w, bed), at(l1, w, yLand), at(l0, w, yLand), px, 0, -py, col, l0, l1, KIND.CANAL + (neva ? 1 : 0), rnd);
+  walk(l0, yLand, l1, yLand);
 }

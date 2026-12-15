@@ -24,6 +24,7 @@
  */
 import { MeshBuf } from './meshbuf.js';
 import { buildRoof, PARTY, STREET, PASSAGE, ROOF_STRIDE } from './roofs.js';
+import { addRoofscape, roofscapeTile } from './roofscape.js';
 import { cleanRing, signedArea, triangulate } from './poly.js';
 import { buildItemGrid } from './grid.js';
 import { buildingColors, srgbToLinearByte, styleIndex, ERAS } from '../palette.js';
@@ -180,6 +181,8 @@ const q8 = (v) => {
  * @property {'near'|'mid'} [lod] `mid` drops `aWall`, tessellates curved roofs coarsely and returns no solids
  * @property {Object} [style] `manifest.style` of the city (palettes)
  * @property {boolean} [solids] also return the collision data (default: only at near)
+ * @property {boolean} [roofscape] false leaves the volumes plain: no chimneys, crests, pipes, and the roof keeps
+ *   surface code 1 (geom/roofscape.js)
  */
 
 /**
@@ -209,6 +212,7 @@ export function buildBuildings(tile, opts = {}) {
   for (const b of tile.buildings || []) if (b && !b.hp) volumes.push(b);
   for (const b of tile.parts || []) if (b) volumes.push(b);
 
+  roofscapeTile(tile, opts);
   for (const b of volumes) {
     let ok = false;
     try {
@@ -401,7 +405,7 @@ function addVolume(mb, b, style, near, segs, tris, stats) {
   }
 
   // Roof.
-  const roof = buildRoof(rings, { shape, rh, flags, rd: b.rd, ro: b.ro, detail: near ? 1 : 0 });
+  const roof = buildRoof(rings, { shape, rh, flags, rd: b.rd, ro: b.ro, detail: near ? 1 : 0, b });
   stats.built[roof.built] = (stats.built[roof.built] || 0) + 1;
   const S = ROOF_STRIDE;
   const soup = roof.roof;
@@ -558,5 +562,7 @@ function addVolume(mb, b, style, near, segs, tris, stats) {
       }
     }
   }
+  // Chimneys, dormers, crests, rails, drainpipes and the covering of the roof (geom/roofscape.js).
+  addRoofscape(mb, b, rings, flags, roof, { lod: near ? 'near' : 'mid', top, base, segs, tris, stats });
   return true;
 }

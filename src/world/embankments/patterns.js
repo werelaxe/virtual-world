@@ -1,0 +1,424 @@
+/**
+ * The kit of railings and pedestals: every iron pattern as a list of flat primitives in the plane of one bay,
+ * and builders that turn a pattern into real geometry (near the player), and the stone pedestals as stacks of
+ * boxes. The same primitive lists are painted into the textures of the far cards (railings.js). DOM-free.
+ *
+ * Bay coordinates: x along the railing from 0 to `clear` (the nominal iron length of a bay, RAILINGS in
+ * rules.js), y up from the bottom rail, z across (thickness). Instances stretch x to the real bay length:
+ * the spacing of the parts stretches, their count never changes (street.md 7.3).
+ *
+ * Primitives: `['b', x0, y0, x1, y1, w, d]` a straight bar `w` wide in the plane and `d` thick;
+ * `['a', cx, cy, rx, ry, a0, a1, w, n]` an elliptical arc drawn as a flat ribbon `w` wide with `n` segments.
+ */
+import { RAIL, POST, RAILINGS } from './rules.js';
+
+const PI = Math.PI;
+const TAU = PI * 2;
+
+const bar = (p, x0, y0, x1, y1, w, d) => p.push(['b', x0, y0, x1, y1, w, d === undefined ? w : d]);
+const arc = (p, cx, cy, rx, ry, a0, a1, w, n) => p.push(['a', cx, cy, rx, ry, a0, a1, w, n]);
+const ring = (p, cx, cy, r, w, n) => arc(p, cx, cy, r, r, 0, TAU, w, n);
+
+/**
+ * The primitives of a railing pattern.
+ * @param {number} type RAIL
+ * @returns {{clear: number, height: number, prims: Array[]}}
+ */
+export function railingPattern(type) {
+  const def = RAILINGS[type];
+  if (!def) return { clear: 1, height: 1, prims: [] };
+  const L = def.clear;
+  const H = def.ironH;
+  const p = [];
+  if (type === RAIL.FON) {
+    // ten paired balusters: two bars 0.12 apart joined by half-circles, tied at the waist
+    bar(p, 0, 0.015, L, 0.015, 0.03, 0.04);
+    bar(p, 0, H - 0.015, L, H - 0.015, 0.03, 0.05);
+    for (let k = 0; k < 10; k++) {
+      const c = 0.125 + 0.25 * k;
+      bar(p, c - 0.06, 0.09, c - 0.06, H - 0.11, 0.02);
+      bar(p, c + 0.06, 0.09, c + 0.06, H - 0.11, 0.02);
+      arc(p, c, H - 0.11, 0.06, 0.06, 0, PI, 0.02, 5);
+      arc(p, c, 0.09, 0.06, 0.06, PI, TAU, 0.02, 5);
+      bar(p, c - 0.06, 0.17, c + 0.06, 0.17, 0.04, 0.02);
+    }
+  } else if (type === RAIL.MOI) {
+    // a frieze of 31 rings over five square cells of four concave arcs around a quatrefoil
+    bar(p, 0, 0.015, L, 0.015, 0.03, 0.04);
+    bar(p, 0, H - 0.015, L, H - 0.015, 0.03, 0.05);
+    bar(p, 0, H - 0.115, L, H - 0.115, 0.02, 0.03);
+    for (let k = 0; k < 31; k++) ring(p, (L * (k + 0.5)) / 31, H - 0.065, 0.036, 0.012, 6);
+    const cw = L / 5;
+    const y0 = 0.03;
+    const y1 = H - 0.125;
+    for (let k = 0; k <= 5; k++) bar(p, Math.min(L - 0.01, Math.max(0.01, k * cw)), y0, Math.min(L - 0.01, Math.max(0.01, k * cw)), y1, 0.02);
+    for (let k = 0; k < 5; k++) {
+      const cx = (k + 0.5) * cw;
+      const cy = (y0 + y1) / 2;
+      const hx = cw / 2;
+      const hy = (y1 - y0) / 2;
+      const r = Math.min(hx, hy) * 0.82;
+      arc(p, cx - hx, cy - hy, r, r, 0, PI / 2, 0.016, 5);
+      arc(p, cx + hx, cy - hy, r, r, PI / 2, PI, 0.016, 5);
+      arc(p, cx + hx, cy + hy, r, r, PI, PI * 1.5, 0.016, 5);
+      arc(p, cx - hx, cy + hy, r, r, PI * 1.5, TAU, 0.016, 5);
+      for (let q = 0; q < 4; q++) ring(p, cx + Math.cos((q * PI) / 2) * 0.05, cy + Math.sin((q * PI) / 2) * 0.05, 0.05, 0.012, 6);
+    }
+  } else if (type === RAIL.GRI) {
+    // 22 thin bars, tiny arches under the top rail, a foot band of ovals
+    bar(p, 0, 0.012, L, 0.012, 0.024, 0.03);
+    bar(p, 0, 0.1, L, 0.1, 0.02, 0.03);
+    bar(p, 0, H - 0.01, L, H - 0.01, 0.02, 0.05);
+    const pitch = 0.075;
+    const x0 = (L - 21 * pitch) / 2;
+    for (let k = 0; k < 22; k++) bar(p, x0 + k * pitch, 0.1, x0 + k * pitch, H - 0.02, 0.016);
+    for (let k = 0; k < 21; k++) arc(p, x0 + (k + 0.5) * pitch, H - 0.075, pitch / 2, 0.045, 0, PI, 0.012, 3);
+    for (let k = 0; k < 11; k++) arc(p, (L * (k + 0.5)) / 11, 0.056, 0.06, 0.032, 0, TAU, 0.012, 8);
+  } else if (type === RAIL.SOV) {
+    // upright ovals with small rings between their heads
+    bar(p, 0, 0.02, L, 0.02, 0.04, 0.04);
+    bar(p, 0, H - 0.02, L, H - 0.02, 0.04, 0.05);
+    const n = 12;
+    const pitch = L / n;
+    for (let k = 0; k < n; k++) arc(p, (k + 0.5) * pitch, 0.04 + 0.32, 0.08, 0.3, 0, TAU, 0.018, 10);
+    for (let k = 0; k <= n; k++) {
+      const x = Math.min(L - 0.03, Math.max(0.03, k * pitch));
+      ring(p, x, H - 0.11, 0.03, 0.012, 6);
+      bar(p, x, 0.04, x, H - 0.14, 0.014);
+    }
+    bar(p, 0, H - 0.17, L, H - 0.17, 0.016, 0.02);
+  } else if (type === RAIL.DEF) {
+    // plain bars between slim iron posts
+    bar(p, 0.03, 0, 0.03, H + 0.05, 0.06);
+    bar(p, L - 0.03, 0, L - 0.03, H + 0.05, 0.06);
+    bar(p, 0, 0.1, L, 0.1, 0.03, 0.03);
+    bar(p, 0, H - 0.015, L, H - 0.015, 0.03, 0.05);
+    const n = 19;
+    for (let k = 1; k <= n; k++) bar(p, (L * k) / (n + 1), 0.1, (L * k) / (n + 1), H - 0.03, 0.014);
+  } else if (type === RAIL.BRG) {
+    // bars under a frieze of rings
+    bar(p, 0, 0.07, L, 0.07, 0.03, 0.04);
+    bar(p, 0, H - 0.2, L, H - 0.2, 0.024, 0.03);
+    bar(p, 0, H - 0.02, L, H - 0.02, 0.04, 0.07);
+    const n = 14;
+    for (let k = 0; k < n; k++) {
+      const x = (L * (k + 0.5)) / n;
+      bar(p, x, 0.07, x, H - 0.2, 0.02);
+      ring(p, x, H - 0.11, 0.062, 0.014, 8);
+    }
+  } else if (type === RAIL.ANI) {
+    // Anichkov Bridge: tridents between mirrored scrolls (a plain reading of the mermaids and sea horses)
+    bar(p, 0, 0.06, L, 0.06, 0.04, 0.05);
+    bar(p, 0, H - 0.025, L, H - 0.025, 0.05, 0.08);
+    bar(p, 0, H - 0.2, L, H - 0.2, 0.024, 0.03);
+    const n = 4;
+    const cw = L / n;
+    for (let k = 0; k < n; k++) {
+      const c = (k + 0.5) * cw;
+      bar(p, c, 0.06, c, H - 0.2, 0.026);
+      arc(p, c, H - 0.36, 0.09, 0.12, PI, TAU, 0.018, 6);
+      for (const sgn of [-1, 1]) {
+        const x = c + sgn * 0.2;
+        arc(p, x, 0.26, 0.1, 0.16, sgn > 0 ? PI / 2 : -PI / 2, sgn > 0 ? PI * 2.2 : PI * 1.2, 0.02, 9);
+        arc(p, x - sgn * 0.02, 0.6, 0.09, 0.15, sgn > 0 ? -PI * 0.6 : PI * 0.4, sgn > 0 ? PI * 0.9 : PI * 1.9, 0.02, 9);
+        ring(p, c + sgn * 0.16, H - 0.11, 0.05, 0.014, 6);
+      }
+      bar(p, Math.min(L - 0.012, (k + 1) * cw), 0.06, Math.min(L - 0.012, (k + 1) * cw), H - 0.2, 0.02);
+    }
+    bar(p, 0.012, 0.06, 0.012, H - 0.2, 0.02);
+  } else if (type === RAIL.PAL) {
+    // Palace Bridge: a framed lattice of diagonals with a wreath in the middle
+    bar(p, 0, 0.08, L, 0.08, 0.04, 0.05);
+    bar(p, 0, H - 0.025, L, H - 0.025, 0.05, 0.08);
+    const y0 = 0.1;
+    const y1 = H - 0.05;
+    const hh = y1 - y0;
+    const n = Math.round(L / (hh / 2));
+    const cw = L / n;
+    for (let k = -1; k < n; k++) {
+      // rising and falling diagonals clipped to the frame
+      for (const sgn of [1, -1]) {
+        let xa = k * cw;
+        let xb = xa + 2 * cw;
+        let ya = sgn > 0 ? y0 : y1;
+        let yb = sgn > 0 ? y1 : y0;
+        if (xa < 0) {
+          ya += ((yb - ya) * (0 - xa)) / (xb - xa);
+          xa = 0;
+        }
+        if (xb > L) {
+          yb = ya + ((yb - ya) * (L - xa)) / (xb - xa);
+          xb = L;
+        }
+        if (xb - xa > 0.02) bar(p, xa, ya, xb, yb, 0.018, 0.02);
+      }
+    }
+    ring(p, L / 2, (y0 + y1) / 2, 0.2, 0.03, 12);
+    ring(p, L / 2, (y0 + y1) / 2, 0.11, 0.02, 8);
+  }
+  return { clear: L, height: H, prims: p };
+}
+
+/**
+ * Real geometry of a pattern: bars as four-sided prisms, arcs as flat ribbons at z = 0 (draw double-sided).
+ * @param {Array[]} prims
+ * @returns {{position: Float32Array, normal: Float32Array, index: Uint16Array|Uint32Array, triangles: number}}
+ */
+export function patternGeometry(prims) {
+  const pos = [];
+  const nor = [];
+  const idx = [];
+  const quad = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz) => {
+    const v = pos.length / 3;
+    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+    for (let k = 0; k < 4; k++) nor.push(nx, ny, nz);
+    idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+  };
+  for (const q of prims) {
+    if (q[0] === 'b') {
+      const [, x0, y0, x1, y1, w, d] = q;
+      const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const ux = (x1 - x0) / l;
+      const uy = (y1 - y0) / l;
+      const vx = -uy * (w / 2);
+      const vy = ux * (w / 2);
+      const h = d / 2;
+      // front (+z), back (-z), and the two faces across the bar
+      quad(x0 - vx, y0 - vy, h, x1 - vx, y1 - vy, h, x1 + vx, y1 + vy, h, x0 + vx, y0 + vy, h, 0, 0, 1);
+      quad(x1 - vx, y1 - vy, -h, x0 - vx, y0 - vy, -h, x0 + vx, y0 + vy, -h, x1 + vx, y1 + vy, -h, 0, 0, -1);
+      quad(x0 + vx, y0 + vy, h, x1 + vx, y1 + vy, h, x1 + vx, y1 + vy, -h, x0 + vx, y0 + vy, -h, -uy, ux, 0);
+      quad(x1 - vx, y1 - vy, h, x0 - vx, y0 - vy, h, x0 - vx, y0 - vy, -h, x1 - vx, y1 - vy, -h, uy, -ux, 0);
+    } else if (q[0] === 'a') {
+      const [, cx, cy, rx, ry, a0, a1, w, n] = q;
+      const hw = w / 2;
+      const v0 = pos.length / 3;
+      for (let k = 0; k <= n; k++) {
+        const a = a0 + ((a1 - a0) * k) / n;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        // offset along the normal of the ellipse
+        let nx = c / rx;
+        let ny = s / ry;
+        const nl = Math.hypot(nx, ny) || 1;
+        nx /= nl;
+        ny /= nl;
+        const x = cx + rx * c;
+        const y = cy + ry * s;
+        pos.push(x - nx * hw, y - ny * hw, 0, x + nx * hw, y + ny * hw, 0);
+        nor.push(0, 0, 1, 0, 0, 1);
+      }
+      for (let k = 0; k < n; k++) {
+        const a = v0 + 2 * k;
+        idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+      }
+    }
+  }
+  const count = pos.length / 3;
+  return {
+    position: new Float32Array(pos),
+    normal: new Float32Array(nor),
+    index: count < 65536 ? new Uint16Array(idx) : new Uint32Array(idx),
+    triangles: idx.length / 3,
+  };
+}
+
+/**
+ * Paint a pattern (white on transparent) for the far cards.
+ * @param {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D} g
+ * @param {{clear: number, height: number, prims: Array[]}} pattern
+ * @param {number} width canvas width in pixels @param {number} height canvas height
+ */
+export function drawPattern(g, pattern, width, height) {
+  const sx = width / pattern.clear;
+  const sy = height / pattern.height;
+  g.clearRect(0, 0, width, height);
+  g.strokeStyle = '#fff';
+  g.lineCap = 'butt';
+  for (const q of pattern.prims) {
+    if (q[0] === 'b') {
+      const vertical = Math.abs(q[3] - q[1]) < Math.abs(q[4] - q[2]);
+      g.lineWidth = Math.max(1.6, q[5] * (vertical ? sx : sy));
+      g.beginPath();
+      g.moveTo(q[1] * sx, height - q[2] * sy);
+      g.lineTo(q[3] * sx, height - q[4] * sy);
+      g.stroke();
+    } else if (q[0] === 'a') {
+      g.lineWidth = Math.max(1.4, q[7] * Math.min(sx, sy));
+      g.beginPath();
+      const n = Math.max(8, q[8] * 3);
+      for (let k = 0; k <= n; k++) {
+        const a = q[5] + ((q[6] - q[5]) * k) / n;
+        const x = (q[1] + q[3] * Math.cos(a)) * sx;
+        const y = height - (q[2] + q[4] * Math.sin(a)) * sy;
+        if (k === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ pedestals */
+
+/** Linear RGB bytes of granite and iron tones used by the kit. */
+const TONE = {
+  granite: [0.4, 0.33, 0.3], // #A89C92-ish, linear
+  pink: [0.45, 0.3, 0.25],
+  iron: [0.012, 0.013, 0.014],
+  gold: [0.66, 0.43, 0.04], // #D4AF37
+  glass: [0.9, 0.75, 0.45],
+};
+
+/**
+ * Stone and iron kinds of the granite shader (`aEmb.y`): see materials.js.
+ */
+export const KIND = Object.freeze({ CANAL: 0, NEVA: 1, ASHLAR: 2, PLAIN: 3, IRON: 4, GRASS: 5, SAND: 6, LAMP: 7, GOLD: 8, STEP: 9, STEEL: 10, DECK: 11 });
+
+class Solid {
+  constructor() {
+    this.pos = [];
+    this.nor = [];
+    this.col = [];
+    this.emb = [];
+    this.idx = [];
+  }
+
+  quad(a, b, c, d, n, col, kind) {
+    const v = this.pos.length / 3;
+    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (let k = 0; k < 4; k++) {
+      this.nor.push(n[0], n[1], n[2]);
+      this.col.push(col[0], col[1], col[2]);
+    }
+    // u runs along the horizontal extent of the face so that block patterns have something to hold on to
+    this.emb.push(0, kind, 0, 1, kind, 0, 1, kind, 0, 0, kind, 0);
+    this.idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+  }
+
+  /**
+   * A box, or a frustum when the top is smaller: x0..x1 along, z0..z1 across, y0..y1, top inset `t`.
+   * `top`: also close the top (the bottom is never seen).
+   */
+  box(x0, x1, y0, y1, z0, z1, col, kind, t = 0, top = true) {
+    const a0 = [x0, y0, z1];
+    const b0 = [x1, y0, z1];
+    const c0 = [x1, y0, z0];
+    const d0 = [x0, y0, z0];
+    const a1 = [x0 + t, y1, z1 - t];
+    const b1 = [x1 - t, y1, z1 - t];
+    const c1 = [x1 - t, y1, z0 + t];
+    const d1 = [x0 + t, y1, z0 + t];
+    const s = t / Math.max(y1 - y0, 1e-3);
+    const k = 1 / Math.hypot(1, s);
+    this.quad(a0, b0, b1, a1, [0, s * k, k], col, kind);
+    this.quad(b0, c0, c1, b1, [k, s * k, 0], col, kind);
+    this.quad(c0, d0, d1, c1, [0, s * k, -k], col, kind);
+    this.quad(d0, a0, a1, d1, [-k, s * k, 0], col, kind);
+    if (top) this.quad(a1, b1, c1, d1, [0, 1, 0], col, kind);
+  }
+
+  finish() {
+    const count = this.pos.length / 3;
+    return {
+      position: new Float32Array(this.pos),
+      normal: new Float32Array(this.nor),
+      color: new Float32Array(this.col),
+      aEmb: new Float32Array(this.emb),
+      index: count < 65536 ? new Uint16Array(this.idx) : new Uint32Array(this.idx),
+      triangles: this.idx.length / 3,
+    };
+  }
+}
+
+/**
+ * Geometry of a pedestal: origin at its centre on the ground, x along the railing, z across (+z towards the
+ * water).
+ * @param {number} type POST
+ */
+export function postGeometry(type) {
+  const s = new Solid();
+  const G = TONE.granite;
+  if (type === POST.FON) {
+    s.box(-0.3, 0.3, 0, 0.12, -0.25, 0.25, G, KIND.PLAIN);
+    s.box(-0.275, 0.275, 0.12, 0.9, -0.225, 0.225, G, KIND.PLAIN, 0, false);
+    s.box(-0.3, 0.3, 0.9, 0.98, -0.25, 0.25, G, KIND.PLAIN, 0.03);
+  } else if (type === POST.MOI) {
+    s.box(-0.33, 0.33, 0, 0.25, -0.255, 0.255, G, KIND.PLAIN);
+    s.box(-0.3, 0.3, 0.25, 0.88, -0.225, 0.225, G, KIND.PLAIN, 0.03, false);
+    s.box(-0.3, 0.3, 0.88, 0.95, -0.225, 0.225, G, KIND.PLAIN, 0.04);
+  } else if (type === POST.GRI) {
+    s.box(-0.25, 0.25, 0, 0.18, -0.25, 0.25, G, KIND.PLAIN);
+    s.box(-0.18, 0.18, 0.18, 0.97, -0.18, 0.18, G, KIND.PLAIN, 0, false);
+    s.box(-0.2, 0.2, 0.97, 1.05, -0.2, 0.2, G, KIND.PLAIN, 0.03);
+  } else if (type === POST.SOV) {
+    s.box(-0.125, 0.125, 0, 0.97, -0.125, 0.125, G, KIND.PLAIN, 0, false);
+    s.box(-0.125, 0.125, 0.97, 1.05, -0.125, 0.125, G, KIND.PLAIN, 0.11);
+  } else if (type === POST.CORNER) {
+    s.box(-0.45, 0.45, 0, 0.2, -0.45, 0.45, G, KIND.PLAIN);
+    s.box(-0.4, 0.4, 0.2, 1.08, -0.4, 0.4, G, KIND.PLAIN, 0, false);
+    s.box(-0.44, 0.44, 1.08, 1.2, -0.44, 0.44, G, KIND.PLAIN, 0.06);
+  } else if (type === POST.BRG) {
+    const I = TONE.iron;
+    s.box(-0.07, 0.07, 0, 1.14, -0.07, 0.07, I, KIND.IRON, 0, false);
+    s.box(-0.09, 0.09, 1.14, 1.2, -0.09, 0.09, I, KIND.IRON, 0.05);
+    s.box(-0.09, 0.09, 0, 0.1, -0.09, 0.09, I, KIND.IRON);
+  } else if (type === POST.OBELISK) {
+    // street.md 8.2: pedestal 0.9 x 0.9 x 1.2, shaft 0.55 -> 0.35 x 3.0, gilded ball 0.35, two lanterns
+    s.box(-0.5, 0.5, 0, 0.18, -0.5, 0.5, G, KIND.PLAIN);
+    s.box(-0.45, 0.45, 0.18, 1.1, -0.45, 0.45, G, KIND.PLAIN, 0, false);
+    s.box(-0.5, 0.5, 1.1, 1.2, -0.5, 0.5, G, KIND.PLAIN, 0.05);
+    s.box(-0.275, 0.275, 1.2, 4.2, -0.275, 0.275, G, KIND.PLAIN, 0.1);
+    s.box(-0.1, 0.1, 4.2, 4.3, -0.1, 0.1, TONE.gold, KIND.GOLD, 0, false);
+    s.box(-0.175, 0.175, 4.3, 4.65, -0.175, 0.175, TONE.gold, KIND.GOLD, 0.04);
+    for (const sgn of [-1, 1]) {
+      // bracket and lantern on either side, along the railing
+      s.box(sgn > 0 ? 0.2 : -0.62, sgn > 0 ? 0.62 : -0.2, 2.86, 2.9, -0.02, 0.02, TONE.iron, KIND.IRON);
+      s.box(sgn * 0.6 - 0.16, sgn * 0.6 + 0.16, 2.35, 2.85, -0.16, 0.16, TONE.glass, KIND.LAMP, -0.03);
+      s.box(sgn * 0.6 - 0.19, sgn * 0.6 + 0.19, 2.85, 2.93, -0.19, 0.19, TONE.iron, KIND.IRON, 0.12);
+    }
+  } else if (type === POST.TORCHERE) {
+    // lantern on a granite pillar 0.7 x 0.7 x 1.3
+    s.box(-0.39, 0.39, 0, 0.16, -0.39, 0.39, G, KIND.PLAIN);
+    s.box(-0.35, 0.35, 0.16, 1.2, -0.35, 0.35, G, KIND.PLAIN, 0, false);
+    s.box(-0.39, 0.39, 1.2, 1.3, -0.39, 0.39, G, KIND.PLAIN, 0.05);
+    s.box(-0.12, 0.12, 1.3, 1.55, -0.12, 0.12, TONE.iron, KIND.IRON, 0.07, false);
+    s.box(-0.045, 0.045, 1.55, 3.3, -0.045, 0.045, TONE.iron, KIND.IRON, 0, false);
+    s.box(-0.17, 0.17, 3.3, 3.85, -0.17, 0.17, TONE.glass, KIND.LAMP, -0.04);
+    s.box(-0.21, 0.21, 3.85, 3.98, -0.21, 0.21, TONE.iron, KIND.IRON, 0.16);
+  } else if (type === POST.RING) {
+    // a mooring ring hanging from a staple in the wall face: origin at the staple, +z out of the wall
+    const I = TONE.iron;
+    const r = 0.13;
+    const n = 10;
+    for (let k = 0; k < n; k++) {
+      const a0 = (k / n) * TAU;
+      const a1 = ((k + 1) / n) * TAU;
+      const p = (a, rr, z) => [Math.cos(a) * rr, -r + Math.sin(a) * rr, z];
+      s.quad(p(a0, r - 0.02, 0.05), p(a1, r - 0.02, 0.05), p(a1, r + 0.02, 0.05), p(a0, r + 0.02, 0.05), [0, 0, 1], I, KIND.IRON);
+    }
+    s.box(-0.03, 0.03, -0.03, 0.03, 0, 0.07, I, KIND.IRON);
+  }
+  return s.finish();
+}
+
+/**
+ * Everything instanced, built once (in a worker).
+ * @returns {{rails: Object<number, Object>, posts: Object<number, Object>}} geometry arrays by RAIL / POST id;
+ *   rails also carry `clear`, `height` and their `prims` for the card textures
+ */
+export function buildKit() {
+  const rails = {};
+  for (const key of Object.keys(RAIL)) {
+    const type = RAIL[key];
+    if (!type) continue;
+    const pat = railingPattern(type);
+    rails[type] = { ...patternGeometry(pat.prims), clear: pat.clear, height: pat.height, prims: pat.prims };
+  }
+  const posts = {};
+  for (const key of Object.keys(POST)) {
+    const type = POST[key];
+    if (!type) continue;
+    posts[type] = postGeometry(type);
+  }
+  return { rails, posts };
+}

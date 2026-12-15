@@ -317,6 +317,73 @@ function isYardKerb(streets, x, y) {
 }
 
 /**
+ * The kerb lines of a tile: the edges of the land along the roadway, joined into polylines in the order of
+ * the land rings, so the land is on the left of a line and the roadway on its right. The same edges get a kerb
+ * face (or an apron, for `yard` lines) from `buildTerrain`.
+ * @param {Object} tile decoded Tile of the data format
+ * @param {{tileSize?: number, special?: GroundSpecial, i?: number, j?: number}} [opts]
+ * @returns {Array<{pts: number[], yard: boolean, closed: boolean}>} `pts` flat `x, y` in tile metres (y north)
+ */
+export function kerbLines(tile, opts = {}) {
+  const T = opts.tileSize || 250;
+  const S = T * 100;
+  const okPoly = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
+  const polys = [];
+  const kinds = [];
+  for (const r of tile.roads || []) if (r && okPoly(r.p)) (polys.push(r.p), kinds.push(1));
+  for (const w of tile.water || []) if (w && okPoly(w.p)) (polys.push(w.p), kinds.push(2));
+  const grid = buildPolyGrid(S, 64, polys);
+  const polyKind = Uint8Array.from(kinds);
+  const streets = streetIndex(tile);
+  const plazas = [];
+  const special = opts.special;
+  if (special && special.plazas && opts.i !== undefined) {
+    for (const z of special.plazas) {
+      const ring = [];
+      for (let k = 0; k + 1 < z.ring.length; k += 2) ring.push((z.ring[k] - opts.i * T) * 100, (z.ring[k + 1] - opts.j * T) * 100);
+      plazas.push(ring);
+    }
+  }
+  const out = [];
+  for (const p of (tile.land || []).filter(okPoly)) {
+    for (const ring of p) {
+      const first = out.length;
+      let cur = null;
+      outsideOfEdges([ring], S, grid, polyKind, (ax, ay, bx, by, kind) => {
+        if (kind !== 1) {
+          cur = null;
+          return;
+        }
+        const mx = (ax + bx) * 50;
+        const my = (ay + by) * 50;
+        let yard = isYardKerb(streets, mx, my);
+        for (const z of plazas) if (pointInRing(mx, my, z)) yard = true;
+        const n = cur ? cur.pts.length : 0;
+        if (cur && cur.yard === yard && Math.abs(cur.pts[n - 2] - ax) < 1e-6 && Math.abs(cur.pts[n - 1] - ay) < 1e-6) cur.pts.push(bx, by);
+        else {
+          cur = { pts: [ax, ay, bx, by], yard, closed: false };
+          out.push(cur);
+        }
+      });
+      // the ring closes: its last line may run on into its first
+      if (out.length > first) {
+        const a = out[out.length - 1];
+        const b = out[first];
+        const n = a.pts.length;
+        if (Math.abs(a.pts[n - 2] - b.pts[0]) < 1e-6 && Math.abs(a.pts[n - 1] - b.pts[1]) < 1e-6 && a.yard === b.yard) {
+          if (a === b) a.closed = true;
+          else {
+            b.pts = a.pts.concat(b.pts.slice(2));
+            out.pop();
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * @param {Object} tile decoded Tile of the data format
  * @param {TerrainOptions} opts
  * @returns {{land: Object|null, road: null, areas: null, water: Object|null, bridges: Object|null, query: GroundQuery, stats: Object}}

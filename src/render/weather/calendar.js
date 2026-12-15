@@ -165,7 +165,7 @@ export function sunshineOf(cloud) {
 }
 
 /** Smooth value noise in [0, 1) over a real line, from an integer seed. */
-function noise1(x, seed) {
+export function noise1(x, seed) {
   const i = Math.floor(x);
   const f = x - i;
   const a = hash32((i + seed) | 0) / 4294967296;

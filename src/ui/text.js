@@ -264,9 +264,17 @@ export function splitStreetName(full) {
  * @param {string} ad
  */
 export function shortAddress(ad) {
-  let s = String(ad || '');
+  let s = tidyAddress(ad);
   for (const [word, short] of ADDRESS_SHORT) s = s.replace(word, short);
   return s;
+}
+
+/**
+ * An address as it is printed: a range of house numbers takes an en dash (`"18-20"` -> `"18–20"`).
+ * @param {string} ad
+ */
+export function tidyAddress(ad) {
+  return String(ad || '').replace(/(\d)\s?-\s?(\d)/g, '$1–$2').replace(/\s+/g, ' ').trim();
 }
 
 // `\b` knows only Latin letters, so word boundaries are spelled out for Cyrillic.
@@ -313,7 +321,7 @@ function centuryOf(year) {
 export function buildingLabel(b) {
   const sure = isDocumented(b);
   const kind = BUILDING_KINDS[b.k] || '';
-  const title = b.n || (b.ad ? capitalize(b.ad) : kind ? capitalize(kind) : 'Здание без адреса');
+  const title = b.n || (b.ad ? capitalize(tidyAddress(b.ad)) : kind ? capitalize(kind) : 'Здание без адреса');
   const parts = [];
   if (b.n && b.ad) parts.push(shortAddress(b.ad));
   if (b.yr) parts.push(sure ? String(b.yr) : `ок.${NBSP}${b.yr}`);
@@ -335,8 +343,8 @@ export function buildingCard(b) {
   const sure = isDocumented(b);
   const kind = BUILDING_KINDS[b.k] || '';
   const rows = [];
-  const title = b.n || (b.ad ? capitalize(b.ad) : kind ? capitalize(kind) : 'Здание без адреса');
-  if (b.n && b.ad) rows.push(['Адрес', b.ad]);
+  const title = b.n || (b.ad ? capitalize(tidyAddress(b.ad)) : kind ? capitalize(kind) : 'Здание без адреса');
+  if (b.n && b.ad) rows.push(['Адрес', capitalize(tidyAddress(b.ad))]);
   if (kind && title.toLowerCase() !== kind) rows.push(['Назначение', kind]);
   if (b.yr) {
     rows.push(['Год постройки', sure ? `${b.yr}` : `около ${b.yr} (по открытым реестрам)`]);

@@ -1168,7 +1168,7 @@ function buildRoutes(src, streets, tram, scale, names) {
     const seen = new Set();
     const keep = [];
     for (let i = 0; i < pairs.length; i += 2) {
-      const key = pairs[i] * 4096 + pairs[i + 1];
+      const key = pairs[i] * 65536 + pairs[i + 1];
       if (seen.has(key)) continue;
       seen.add(key);
       keep.push(pairs[i], pairs[i + 1]);

@@ -134,16 +134,20 @@ export function createHud(app) {
       const deg = ((d % 360) + 360) % 360;
       const major = deg % 45 === 0;
       const mid = deg % 15 === 0;
-      g.globalAlpha = Math.max(0, edge) * (major ? 1 : mid ? 0.75 : 0.4);
+      g.globalAlpha = Math.max(0, edge) * (major ? 1 : mid ? 0.85 : 0.55);
       g.fillStyle = '#f4f0e6';
       const len = major ? 0 : mid ? 6 : 3.5;
-      if (len) g.fillRect(Math.round(x) - 0.5, hh - 5 - len, 1, len);
+      if (len) g.fillRect(Math.round(x) - 0.5, hh - 6 - len, 1, len);
       if (major) {
         const k = deg / 45;
         const cardinal = k % 2 === 0;
         g.font = `${cardinal ? 700 : 500} ${cardinal ? Math.round(hh * 0.44) : Math.round(hh * 0.34)}px system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif`;
+        g.lineWidth = 2.5;
+        g.lineJoin = 'round';
+        g.strokeStyle = 'rgba(10, 13, 25, 0.55)';
+        g.strokeText(POINTS[k], x, hh - 8);
         g.fillStyle = k === 0 ? '#f1c76a' : '#f4f0e6';
-        g.fillText(POINTS[k], x, hh - 7);
+        g.fillText(POINTS[k], x, hh - 8);
       }
     }
     g.globalAlpha = 1;
@@ -186,7 +190,7 @@ export function createHud(app) {
   const targetHint = h('div', { class: 'vw-target-hint' }, targetBtn);
   const target = h('div', { class: 'vw-target', 'aria-live': 'off' }, targetTitle, targetSub, targetHint);
   el.append(reticle, target);
-  /** What E would open right now. @type {{kind: 'building'|'place', building?: Object, place?: Object, dist: number, key: string}|null} */
+  /** What E would open right now. @type {{kind: 'building'|'place', building?: Object, place?: Object, dist: number, key: string, near?: boolean}|null} */
   let aim = null;
   let shownKey = '';
   let candidateKey = '';
@@ -201,15 +205,13 @@ export function createHud(app) {
     const reach = settings.get('ui.targetDistance') * (flying ? 3 : 1);
     info.ensure(_eye.x, _eye.z, Math.max(reach, 150) + 80, 1);
     let next = null;
-    if (settings.get('ui.target')) {
-      const hit = info.pick(_eye, _dir, reach);
-      if (hit) {
-        const b = hit.building;
-        const place = b.landmark ? info.placeById.get(b.landmark) : null;
-        next = place ? { kind: 'place', place, building: b, dist: hit.dist, key: `p:${place.id}` } : { kind: 'building', building: b, dist: hit.dist, key: `b:${b.id}` };
-      }
+    const hit = info.pick(_eye, _dir, reach);
+    if (hit) {
+      const b = hit.building;
+      const place = b.landmark ? info.placeById.get(b.landmark) : null;
+      next = place ? { kind: 'place', place, building: b, dist: hit.dist, key: `p:${place.id}` } : { kind: 'building', building: b, dist: hit.dist, key: `b:${b.id}` };
     }
-    if (!next && settings.get('ui.hints')) {
+    if (!next) {
       const near = info.hintPlace(_eye, _dir, settings.get('ui.hintDistance'));
       if (near) next = { kind: 'place', place: near.place, dist: near.dist, key: `p:${near.place.id}`, near: true };
     }
@@ -225,7 +227,9 @@ export function createHud(app) {
     // A label appears only after the view has rested on the thing for a moment.
     const steady = now - candidateSince > 280;
     const cardKey = app.cards ? app.cards.currentKey : '';
-    const want = aim && steady && key !== cardKey ? key : steady || !aim ? '' : shownKey;
+    // The interact key works on everything; the labels can be switched off separately.
+    const labelled = !!aim && settings.get(aim.near ? 'ui.hints' : 'ui.target');
+    const want = labelled && steady && key !== cardKey ? key : steady || !labelled ? '' : shownKey;
     if (want === shownKey) return;
     shownKey = want;
     if (!want) {
@@ -374,7 +378,7 @@ export function createHud(app) {
       else if (!unlockedSince) unlockedSince = now;
       const touch = app.state.touch;
       let hint = '';
-      if (!locked && !touch) {
+      if (!locked && !touch && input.allowLock) {
         if (!app.state.lockRefused) hint = 'Щёлкните, чтобы управлять взглядом';
         else if (now - unlockedSince < 9000) hint = 'Чтобы осмотреться, двигайте мышь с зажатой левой кнопкой';
       }

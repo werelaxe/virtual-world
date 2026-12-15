@@ -48,7 +48,7 @@ export function settingControl(ctx, def) {
   if (def.type === 'select') {
     // A few short options read best side by side; long lists go into a native list.
     const chars = def.options.reduce((n, o) => n + String(o.label).length, 0);
-    if (def.options.length <= 4 && chars <= 34) {
+    if (def.options.length <= 4 && chars <= 24) {
       const el = h('div', { class: 'vw-seg', role: 'group', id, 'aria-label': def.label });
       const buttons = def.options.map((o) => {
         const b = h('button', { 'aria-pressed': 'false', onclick: () => settings.set(def.key, o.value) }, String(o.label));
@@ -111,13 +111,13 @@ export function settingRow(ctx, def) {
     { class: 'vw-set-reset', title: 'Вернуть значение по умолчанию', 'aria-label': `Вернуть значение по умолчанию: ${def.label}`, onclick: () => settings.reset(def.key) },
     icon(ICONS.reset, 15),
   );
+  // The description of a setting often says it already.
+  const restartNote = !!def.restart && !/перезагруз/i.test(def.description || '');
   const label = h(
     'label',
     { class: 'vw-set-label', for: c.el.id },
     def.label,
-    def.description || def.restart
-      ? h('small', null, def.description || '', def.restart ? h('span', { class: 'vw-restart' }, def.description ? ' · ' : '', 'нужна перезагрузка страницы') : null)
-      : null,
+    def.description || restartNote ? h('small', null, def.description || '', restartNote ? h('span', { class: 'vw-restart' }, def.description ? ' · ' : '', 'нужна перезагрузка страницы') : null) : null,
   );
   const el = h('div', { class: 'vw-set-row', dataset: { key: def.key } }, label, h('div', { class: 'vw-set-ctl' }, c.el, c.value), reset);
   const sync = () => {

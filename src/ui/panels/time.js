@@ -53,6 +53,7 @@ export function createTimePanel(app) {
     h('span'),
   );
   const quickDay = h('div', { class: 'vw-quick' });
+  const speedBox = h('div');
   const extra = h('div');
   const body = h(
     'div',
@@ -61,6 +62,7 @@ export function createTimePanel(app) {
     h('div', { class: 'vw-dial' }, dial, timeSlider),
     ticks,
     quickTime,
+    speedBox,
     h('h3', null, 'Календарь'),
     dayRow,
     quickDay,
@@ -96,9 +98,11 @@ export function createTimePanel(app) {
   function sunTimes(day) {
     let rise = null;
     let set = null;
-    let prev = altitudeAt(day, 0);
+    // The upper edge of the disc touches the horizon when the centre is 0.83° below it (refraction included).
+    const H = -0.833;
+    let prev = altitudeAt(day, 0) - H;
     for (let m = 5; m <= 1440; m += 5) {
-      const a = altitudeAt(day, m / 60);
+      const a = altitudeAt(day, m / 60) - H;
       if (prev < 0 && a >= 0 && rise === null) rise = (m - 5 + (5 * -prev) / (a - prev)) / 60;
       if (prev >= 0 && a < 0) set = (m - 5 + (5 * prev) / (prev - a)) / 60;
       prev = a;
@@ -213,7 +217,13 @@ export function createTimePanel(app) {
     };
     const speed = defs.filter((d) => SPEED_KEYS.includes(d.key));
     for (const d of speed) skip.add(d.key);
-    section('Течение времени', speed, 'Время стоит на месте: система неба ещё не подключена.');
+    // The speed of the clock sits right under the clock, without a heading of its own.
+    clear(speedBox);
+    for (const def of speed) {
+      const row = settingRow(ctx, def);
+      rows.push(row);
+      speedBox.appendChild(row.el);
+    }
     const weather = defs.filter((d) => d.key.startsWith('weather.') && !skip.has(d.key));
     section('Погода', weather, 'Настройки погоды появятся здесь, когда заработает система погоды.');
     // Look of the sky that is a matter of taste, not of performance (those stay in «Настройки»).

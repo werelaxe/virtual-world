@@ -10,7 +10,7 @@
  * Two calls hook it into geom/buildings.js:
  *
  * ```js
- * roofscapeTile(tile);                                    // once per tile, before its volumes are built
+ * roofscapeTile(tile, opts);                              // once per tile, before its volumes are built
  * const roof = buildRoof(rings, { ..., b });              // roofs.js decides the shape
  * ...the volume writes its walls and the roof triangles (aSurf.x = 1)...
  * addRoofscape(mb, b, rings, flags, roof, { lod, top, base, stats });   // once per volume, after its roof
@@ -152,9 +152,9 @@ const C_SCALES = '#5b6166';
 const C_ZINC = '#8b9195';
 const C_GALV = '#a7adb0';
 const C_CEMENT = '#9e9a91';
-const C_OCHRE = '#cfae6b';
-const C_BRICK = '#9b4b3a';
-const C_BRICK_OLD = '#7e3f33';
+const C_OCHRE = '#b9a276';
+const C_BRICK = '#84493a';
+const C_BRICK_OLD = '#6b3d33';
 const C_SILICATE = '#cfcdc5';
 const C_PANEL = '#bebdb6';
 const C_WOOD = '#6b6257';
@@ -294,19 +294,24 @@ function isGold(c) {
  * @type {{mouths: Map<any, number[]>, volumes: Array<{b: Object, x0: number, y0: number, x1: number, y1: number, lo: number, hi: number, rings: number[][]|null}>}|null}
  */
 let tileCtx = null;
+/** False while a tile is built with `roofscape: false`: `addRoofscape` then leaves the volumes plain. */
+let enabled = true;
 
 /**
  * Tell the roofscape which tile is being built. Call it once per tile before the volumes; `addRoofscape`
  * works without it, only less well (pipes may hang in an arch, a chimney may stand inside a tower).
  * @param {Object|null} tile decoded Tile of the data format, or null to forget the last one
+ * @param {{roofscape?: boolean}} [opts] the options of `buildBuildings`: `roofscape: false` switches everything
+ *   off until the next call (plain volumes with the roof code 1, as the mesher wrote them)
  */
-export function roofscapeTile(tile) {
+export function roofscapeTile(tile, opts) {
   tileCtx = null;
-  if (!tile) return;
+  enabled = !(opts && opts.roofscape === false);
+  if (!tile || !enabled) return;
   const mouths = new Map();
   const volumes = [];
   const add = (b, drawn) => {
-    if (!b || !Array.isArray(b.p) || !b.p[0]) return;
+    if (!b || !Array.isArray(b.p) || !Array.isArray(b.p[0])) return;
     if (Array.isArray(b.ao) && b.ao.length) {
       const list = [];
       for (const m of b.ao) {
@@ -341,7 +346,7 @@ export function roofscapeTile(tile) {
     const rh = b.rs === 'flat' ? 0 : Math.max(0, Number(b.rh) || 0);
     volumes.push({ b, x0: x0 / 100, y0: y0 / 100, x1: x1 / 100, y1: y1 / 100, lo: b.mh > 0 ? Number(b.mh) : 0, hi: h - Math.min(rh, h), rings: null });
   };
-  for (const b of tile.buildings || []) add(b, !b.hp);
+  for (const b of tile.buildings || []) add(b, !(b && b.hp));
   for (const b of tile.parts || []) add(b, true);
   tileCtx = { mouths, volumes };
 }
@@ -683,6 +688,12 @@ class Emitter {
  * @property {number} [base] where the volume starts (default `mh`)
  * @property {number} [from] index of the first vertex of this volume in `mb` (default: where the previous call
  *   for the same buffer ended)
+ * @property {{street?: number[], court?: number[], party?: number[]}} [colors] wall colours of the volume in
+ *   linear bytes (default: read from the wall vertices the volume has written)
+ * @property {number[]} [segs] collision walls of the tile: stacks and machine rooms add theirs
+ *   (`x0, z0, x1, z1, y0, y1` in the world frame, as in `BuildingSolids.segs`)
+ * @property {number[]} [tris] walkable triangles of the tile: stacks and machine rooms add their tops
+ *   (nine numbers per triangle, world frame)
  * @property {Object} [stats] counters are added to `stats.roofscape` (triangles per feature, item counts)
  */
 
@@ -701,6 +712,7 @@ export function addRoofscape(mb, b, rings, flags, roof, opts = {}) {
   let from = opts.from;
   if (!(from >= 0)) from = LAST.get(mb) || 0;
   let added = 0;
+  if (!enabled) return 0;
   const st = opts.stats ? opts.stats.roofscape || (opts.stats.roofscape = {}) : null;
   try {
     added = dress(mb, b, rings, flags, roof, opts, from, st);
@@ -730,22 +742,33 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
   // --- what the volume has written: its seed and style, the colours of its walls, its roof triangles
   let seed = Math.floor(hashFloat('bld', own) * 1024) / 1024;
   let surfW = 0;
-  let cStreet = null;
-  let cCourt = null;
-  let cParty = null;
+  const given = opts.colors || {};
+  let cStreet = given.street || null;
+  let cCourt = given.court || null;
+  let cParty = given.party || null;
   const roofVerts = [];
   if (a.aSurf) {
+    // A volume that failed before it reached this call has left vertices behind: they are not ours.
+    if (a.aSeed && opts.from === undefined) {
+      let k = mb.count;
+      while (k > from && a.aSeed[k - 1] === seed) k--;
+      if (k < mb.count) from = k;
+    }
+    let anyWall = null;
     for (let v = from; v < mb.count; v++) {
       const code = a.aSurf[v * 4];
       if (code === SURF_ROOF) roofVerts.push(v);
-      else if ((code === SURF_WALL || code === SURF_GABLE) && a.color) {
-        const f = a.aSurf[v * 4 + 2];
+      else if (a.color && code !== 2 && code < 64 && (!a.normal || Math.abs(a.normal[v * 3 + 1]) < 20)) {
         const c = [a.color[v * 3], a.color[v * 3 + 1], a.color[v * 3 + 2]];
-        if (f & PARTY) cParty = cParty || c;
-        else if (f & STREET) cStreet = cStreet || c;
-        else cCourt = cCourt || c;
+        if (code === SURF_WALL || code === SURF_GABLE) {
+          const f = a.aSurf[v * 4 + 2];
+          if (f & PARTY) cParty = cParty || c;
+          else if (f & STREET) cStreet = cStreet || c;
+          else cCourt = cCourt || c;
+        } else anyWall = anyWall || c;
       }
     }
+    if (!cStreet && !cCourt && !cParty && anyWall) cStreet = cCourt = anyWall;
     if (mb.count > from) {
       surfW = a.aSurf[from * 4 + 3];
       if (a.aSeed) seed = a.aSeed[from];
@@ -854,6 +877,22 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
   const yAbs = (hh) => top + hh;
   const free = (x, y, hh) => !insideOther(b, x, y, yAbs(hh));
 
+  // collision of a box standing on the roof: four walls and a top to land on
+  const segs = near ? opts.segs : null;
+  const tris = near ? opts.tris : null;
+  const solid = (cx, cy, ux, uy, hl, hw, hb, ht) => {
+    if (!segs && !tris) return;
+    const px = -uy;
+    const py = ux;
+    const x = [cx - ux * hl - px * hw, cx + ux * hl - px * hw, cx + ux * hl + px * hw, cx - ux * hl + px * hw];
+    const y = [cy - uy * hl - py * hw, cy + uy * hl - py * hw, cy + uy * hl + py * hw, cy - uy * hl + py * hw];
+    if (segs) for (let k = 0; k < 4; k++) segs.push(x[k], -y[k], x[(k + 1) & 3], -y[(k + 1) & 3], top + hb, top + ht);
+    if (tris) {
+      tris.push(x[0], top + ht, -y[0], x[1], top + ht, -y[1], x[2], top + ht, -y[2]);
+      tris.push(x[0], top + ht, -y[0], x[2], top + ht, -y[2], x[3], top + ht, -y[3]);
+    }
+  };
+
   const capSheet = [ROOF_SURF.SHEET, look.metal && !(look.z & F.PAINT) ? look.color : lin(C_ZINC), 0, 0];
   const roofSheet = [ROOF_SURF.SHEET, look.metal ? look.color : lin(C_ZINC), 0, 0];
 
@@ -882,14 +921,14 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
         const bx = lines[i + 4];
         const by = lines[i + 5];
         const len = Math.hypot(bx - ax, by - ay);
-        if (len < (near ? 0.3 : 1.5)) continue;
+        if (len < (near ? 0.3 : 3)) continue;
         let e = 0;
         if (near) {
           if (ends.get(key(ax, ay)) === 1) e |= 1;
           if (ends.get(key(bx, by)) === 1) e |= 2;
         }
         em.mat(ROOF_SURF.MASONRY, wallColor(f), 0, 0);
-        em.curb(ax, ay, lines[i + 3], bx, by, lines[i + 6], crestH, crestH, crestT, 0.35, e, capSheet);
+        em.curb(ax, ay, lines[i + 3], bx, by, lines[i + 6], crestH, crestH, crestT, 0.35, e, capSheet, near);
         n++;
       }
     }
@@ -905,9 +944,9 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
       const by = eaves[i + 4];
       const len = Math.hypot(bx - ax, by - ay);
       if (f & PARTY) {
-        if (radial || len < (near ? 0.6 : 2)) continue;
+        if (radial || len < (near ? 0.6 : 3)) continue;
         em.mat(ROOF_SURF.MASONRY, wallColor(f), 0, 0);
-        em.curb(ax, ay, 0, bx, by, 0, crestH, crestH, crestT, 0.05, near ? 3 : 0, capSheet);
+        em.curb(ax, ay, 0, bx, by, 0, crestH, crestH, crestT, 0.05, near ? 3 : 0, capSheet, near);
         n++;
       } else if (parapet && near && len >= 0.4) {
         em.mat(ROOF_SURF.MASONRY, wallColor(f), sovietBlock ? 2 : 0, 0);
@@ -928,7 +967,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
     const pitch0 = chimneyStyle === 0 ? 4 : chimneyStyle === 1 ? 6.5 : industrial ? 22 : 11;
     const pitch1 = chimneyStyle === 0 ? 6 : chimneyStyle === 1 ? 9 : industrial ? 34 : 15;
     const finishes = [lin(C_CEMENT), lin(C_OCHRE), lin(C_BRICK), lin(C_BRICK_OLD), lin(C_SILICATE)];
-    const fin0 = chimneyStyle === 2 ? (r.next() < 0.5 ? 4 : 0) : r.weighted([0.4, 0.3, 0.18, 0.12, 0]);
+    const fin0 = chimneyStyle === 2 ? (r.next() < 0.5 ? 4 : 0) : r.weighted([0.5, 0.2, 0.18, 0.12, 0]);
     const side0 = r.next() < 0.5 ? 1 : -1;
     const alternate = r.next() < 0.3;
     const make = (x, y, ux, uy, ridgeH, wallSide) => {
@@ -1032,7 +1071,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
     let n = 0;
     for (let k = 0; k < stacks.length; k++) {
       const s = stacks[k];
-      if (!near && !s.big && k % 2) continue;
+      if (!near && !(s.big && k % 4 === 0)) continue;
       const brick = s.kind === 2 || s.kind === 3;
       em.mat(ROOF_SURF.MASONRY, finishes[s.kind], brick ? 1 : 0, 0);
       em.box(s.x, s.y, s.ux, s.uy, s.hl, s.hw, s.hb, s.ht, [ROOF_SURF.MASONRY, finishes[s.kind], brick ? 1 : 0, s.hood ? 0 : 1]);
@@ -1053,6 +1092,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
         em.quad(x1 + px * hw, y1 + py * hw, e, x0 + px * hw, y0 + py * hw, e, x0, y0, rg, x1, y1, rg, 0, 0, 2 * hl, hw);
       }
       n++;
+      if (near && s.hl >= 0.4) solid(s.x, s.y, s.ux, s.uy, s.hl, s.hw, s.hb, s.ht);
     }
     count('chimney', t0, n);
   }
@@ -1100,6 +1140,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
       else em.mat(ROOF_SURF.MASONRY, cRoom, q.kind === 0 && sovietBlock ? 2 : 0, 0);
       const topMat = q.kind === 0 ? [ROOF_SURF.FLAT, lin(C_BITUMEN), 0, 0] : q.kind === 1 ? [ROOF_SURF.SHEET, lin(C_ZINC), 0, 0] : null;
       em.box(q.x, q.y, fr.ux, fr.uy, q.hl, q.hw, -0.05, q.hh, topMat);
+      if (near && q.kind !== 1) solid(q.x, q.y, fr.ux, fr.uy, q.hl, q.hw, 0, q.hh);
       n++;
     }
     count('plant', t0, n);
@@ -1388,11 +1429,11 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
       if (yf0 - ys < 1.5) return;
       em.mat(ROOF_SURF.PIPE, cPipe, painted ? 1 : 0, 0);
       em.tube(x, y, ys, x, y, yf0, R, R, 8, 0);
-      em.tube(x, y, yf0, x, y, yf1, R, 0.2, 8, yf0 - ys);
+      em.tube(x, y, yf0, x, y, yf1, R, 0.2, 6, yf0 - ys);
       // the branch through the cornice, from the gutter at the eave
-      em.tube(x + ox * 0.02, y + oy * 0.02, yf1 - 0.05, px + ox * proj, py + oy * proj, -0.04, 0.075, 0.075, 6, 0);
+      em.tube(x + ox * 0.02, y + oy * 0.02, yf1 - 0.05, px + ox * proj, py + oy * proj, -0.04, 0.075, 0.075, 4, 0);
       // the outlet, 0.2-0.4 above the pavement, pointing to the street
-      if (outlet) em.tube(x + ox * 0.3, y + oy * 0.3, low + 0.26, x, y, ys + 0.06, R, R, 8, 0);
+      if (outlet) em.tube(x + ox * 0.3, y + oy * 0.3, low + 0.26, x, y, ys + 0.06, R, R, 6, 0);
       n++;
     };
     let eBase = 0;
@@ -1400,84 +1441,88 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
       const ring = rings[ri];
       const m = ring.length >> 1;
       const fl = (k) => edgeFlag[eBase + ((k + m) % m)];
-      const dir = (k) => {
-        const k0 = (k + m) % m;
-        const k1 = (k0 + 1) % m;
-        const ex = ring[2 * k1] - ring[2 * k0];
-        const ey = ring[2 * k1 + 1] - ring[2 * k0 + 1];
-        const l = Math.hypot(ex, ey) || 1;
-        return [ex / l, ey / l, l];
-      };
-      // a front begins where a street edge follows another kind of edge or a corner
-      const begins = (k) => {
-        if (!(fl(k) & STREET)) return false;
-        if (!(fl(k - 1) & STREET)) return true;
-        const p = dir(k - 1);
-        const c = dir(k);
-        return p[0] * c[0] + p[1] * c[1] < 0.866;
-      };
+      // A front is an unbroken run of street edges, however it is articulated by bays and risalits.
       let start = -1;
       for (let k = 0; k < m; k++) {
-        if (begins(k)) {
+        if (fl(k) & STREET && !(fl(k - 1) & STREET)) {
           start = k;
           break;
         }
       }
-      const whole = start < 0 && (fl(0) & STREET) !== 0; // a round building: one front all the way around
-      if (start < 0 && !whole) {
+      const closed = start < 0 && (fl(0) & STREET) !== 0; // a free-standing house: one front all the way around
+      if (start < 0 && !closed) {
         eBase += m;
         continue;
       }
-      let k = whole ? 0 : start;
+      let k = closed ? 0 : start;
       let visited = 0;
       while (visited < m) {
-        if (!(whole || begins(k))) {
+        if (!(fl(k) & STREET)) {
           k = (k + 1) % m;
           visited++;
           continue;
         }
-        // collect the front
-        const segs = [];
+        // the edges of the front: start point, unit direction, length, distance along the front
+        const run = [];
         let L = 0;
-        let q = k;
         do {
-          const d = dir(q);
-          segs.push(q, d[2]);
-          L += d[2];
-          q = (q + 1) % m;
+          const k1 = (k + 1) % m;
+          const ex = ring[2 * k1] - ring[2 * k];
+          const ey = ring[2 * k1 + 1] - ring[2 * k + 1];
+          const l = Math.hypot(ex, ey) || 1e-9;
+          run.push(ring[2 * k], ring[2 * k + 1], ex / l, ey / l, l, L);
+          L += l;
+          k = k1;
           visited++;
-        } while (visited < m && fl(q) & STREET && !begins(q));
-        const at = (s) => {
-          for (let j = 0; j < segs.length; j += 2) {
-            if (s > segs[j + 1] && j + 2 < segs.length) {
-              s -= segs[j + 1];
-              continue;
-            }
-            const d = dir(segs[j]);
-            const k0 = segs[j];
-            pipe(ring[2 * k0] + d[0] * s, ring[2 * k0 + 1] + d[1] * s, d[1], -d[0]);
-            return;
-          }
-        };
-        if (L >= 2.5) {
-          // one at each end, 0.3-0.6 from the party line or the corner; then every 12-20 m
+        } while (visited < m && fl(k) & STREET);
+        if (L < 2.5) continue;
+        const ne = run.length / 6;
+        // outer corners of the front: a pipe that falls near one stands beside it
+        const corners = [];
+        for (let q = closed ? 0 : 1; q < ne; q++) {
+          const p = ((q + ne - 1) % ne) * 6;
+          const c = q * 6;
+          if (run[p + 2] * run[c + 3] - run[p + 3] * run[c + 2] > 0.6 && run[p + 4] > 2 && run[c + 4] > 2) corners.push(run[c + 5]);
+        }
+        const at = [];
+        if (closed) {
+          const cnt = Math.max(2, Math.round(L / r.range(12, 20)));
+          const s0 = r.next();
+          for (let j = 0; j < cnt; j++) at.push(((j + s0) / cnt) * L);
+        } else {
+          // one at each end, 0.3-0.6 from the party line; then every 12-20 m
           const e0 = 0.3 + 0.3 * r.next();
           const e1 = 0.3 + 0.3 * r.next();
-          if (whole) {
-            const cnt = Math.max(2, Math.round(L / r.range(12, 20)));
-            for (let j = 0; j < cnt; j++) at(((j + 0.5) / cnt) * L);
-          } else if (L < 6) {
-            at(r.next() < 0.5 ? e0 : L - e1);
-          } else {
-            at(e0);
-            at(L - e1);
+          if (L < 6) at.push(r.next() < 0.5 ? e0 : L - e1);
+          else {
+            at.push(e0);
             const gap = L - e0 - e1;
             const mid = Math.floor(gap / r.range(12, 20));
-            for (let j = 1; j <= mid; j++) at(e0 + (gap * j) / (mid + 1));
+            for (let j = 1; j <= mid; j++) at.push(e0 + (gap * j) / (mid + 1));
+            at.push(L - e1);
           }
         }
-        k = q;
-        if (whole) break;
+        let last = -1e9;
+        for (let j = 0; j < at.length; j++) {
+          let sAt = at[j];
+          const end = !closed && (j === 0 || j === at.length - 1);
+          if (!end) {
+            for (let c = 0; c < corners.length; c++) {
+              if (Math.abs(corners[c] - sAt) < 4) {
+                sAt = corners[c] + 0.45;
+                break;
+              }
+            }
+            if (sAt - last < 4) continue;
+          }
+          last = sAt;
+          let q = 0;
+          while (q + 1 < ne && sAt > run[q * 6 + 5] + run[q * 6 + 4]) q++;
+          const o = q * 6;
+          const d = Math.min(run[o + 4], Math.max(0, sAt - run[o + 5]));
+          pipe(run[o] + run[o + 2] * d, run[o + 1] + run[o + 3] * d, run[o + 3], -run[o + 2]);
+        }
+        if (closed) break;
       }
       eBase += m;
     }

@@ -298,7 +298,7 @@ export class Router {
     for (let i = 0; i < n; i++) {
       const o = _cand[i];
       const rank = g.classRank[g.edgeClass[o >> 1]];
-      let w = level === 2 ? RANK_WEIGHT[rank] : 1;
+      let w = level === 2 ? RANK_WEIGHT[rank] || 1 : 1; // graphs without road classes: all equal
       const t = g.turn(de, o);
       if (Math.abs(t) < 0.5) w *= rank >= rankIn ? 3 : 1.5;
       else if (t < 0) w *= 0.7;

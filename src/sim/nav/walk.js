@@ -94,6 +94,7 @@ export function createWalkHit() {
 const _sample = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _opt = new Int32Array(64);
 const _optW = new Float32Array(64);
+const _optK = new Uint8Array(64);
 // result of _analyse
 const _an = { cost: 0, cross: 0, key: -1, key2: -1, width: 0, legA: -1, legB: -1 };
 
@@ -264,9 +265,10 @@ export class WalkNet {
    * @param {Int32Array} out receives directed walk lanes
    * @param {Float32Array} [costs] receives the step cost of each
    * @param {number} [maxCost] leave out steps that cost more (default: no limit)
+   * @param {Uint8Array} [kinds] receives the kind of crossing of each (`CROSS.*`)
    * @returns {number} how many were written
    */
-  options(wdIn, out, costs, maxCost = Infinity) {
+  options(wdIn, out, costs, maxCost = Infinity, kinds) {
     const g = this.graph;
     const node = g.endNode(wdDe(wdIn));
     let n = 0;
@@ -278,10 +280,11 @@ export class WalkNet {
         const wd = walkLane(e, side, o & 1);
         if (wd === (wdIn ^ 1)) continue;
         this._analyse(wdIn, wd, node);
-        if (!(_an.cost <= maxCost)) continue;
+        if (!(_an.cost < Infinity && _an.cost <= maxCost)) continue;
         if (n >= out.length) return n;
         out[n] = wd;
         if (costs) costs[n] = _an.cost;
+        if (kinds) kinds[n] = _an.cross;
         n++;
       }
     }
@@ -382,7 +385,7 @@ export class WalkNet {
    */
   nextRandom(wdIn, u, opts) {
     const g = this.graph;
-    const n = this.options(wdIn, _opt, _optW, 100);
+    const n = this.options(wdIn, _opt, _optW, 100, _optK);
     if (n === 0) return wdIn ^ 1;
     const node = g.endNode(wdDe(wdIn));
     const radius = opts && opts.radius > 0 ? opts.radius : 0;
@@ -411,10 +414,11 @@ export class WalkNet {
       const f = g.edgeFlags[e];
       let w = 1;
       const t = Math.abs(g.turn(deIn, de));
-      if (cost === 0) w = t < 0.6 ? 4 : 1.5;
-      else if (cost < 6) w = 1; // a shared lane
-      else if (cost < 12) w = 0.6 * crossing; // zebra or lights
-      else w = 0.12 * crossing; // crossing between crossings
+      const kind = _optK[i];
+      if (kind === CROSS.NONE) w = t < 0.6 ? 4 : 1.5;
+      else if (kind !== CROSS.FREE) w = 0.6 * crossing; // zebra or lights
+      else if (cost < 8) w = 1; // a lane shared with cars
+      else w = 0.12 * crossing; // a quiet street, between crossings
       if (t < 0.6 && (wdSide(wd) === 0) === (sideIn === 0)) w *= 1.5; // stay on the same kind of lane
       if (f & (EDGE.PRIVATE | EDGE.GATED)) w *= 0.05;
       else if (wdSide(wd) === 0 && (g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) w *= 0.25; // yards
@@ -488,17 +492,12 @@ export class WalkNet {
     heap.push(0, fromWd);
     let expanded = 0;
     let end = fromWd >> 1 === goal ? fromWd : -1;
-    const relax = (wd, c, parent, v) => {
-      if (closed[wd] === id || (seen[wd] === id && gs[wd] <= c)) return;
-      seen[wd] = id;
-      gs[wd] = c;
-      from[wd] = parent;
-      via[wd] = v;
-      const de = wdDe(wd);
-      const n2 = de & 1 ? g.edgeA[de >> 1] : g.edgeB[de >> 1];
-      const h = wd >> 1 === goal ? 0 : Math.max(0, Math.hypot(nodeX[n2] - tx, nodeZ[n2] - tz) - slack);
-      heap.push(c + edgeLen[de >> 1] + h * greed, wd);
-    };
+    this._qid = id;
+    this._qgoal = goal;
+    this._qtx = tx;
+    this._qtz = tz;
+    this._qslack = slack;
+    this._qgreed = greed;
     while (end < 0 && heap.n > 0) {
       const wd = heap.pop();
       if (closed[wd] === id) continue;
@@ -523,7 +522,7 @@ export class WalkNet {
           if (next === (wd ^ 1) || closed[next] === id) continue;
           this._analyse(wd, next, node);
           if (_an.cost === Infinity) continue;
-          relax(next, base + _an.cost, wd, 0);
+          this._relax(next, base + _an.cost, wd, 0);
         }
       }
       const sq = this.gateSquares.get(node);
@@ -539,7 +538,7 @@ export class WalkNet {
               const oe = o >> 1;
               for (let side = 0; side < 3; side++) {
                 if (!this.walkable(oe, side)) continue;
-                relax(walkLane(oe, side, o & 1), base + d, wd, 1);
+                this._relax(walkLane(oe, side, o & 1), base + d, wd, 1);
               }
             }
           }
@@ -609,6 +608,23 @@ export class WalkNet {
   }
 
   /* ------------------------------------------------------------------------------------------- private */
+
+  /** Route search: offer lane `wd` at cost `c` (reached from `parent`; `v` = 1 across a square). */
+  _relax(wd, c, parent, v) {
+    const id = this._qid;
+    const gs = this._g;
+    if (this._closed[wd] === id || (this._seen[wd] === id && gs[wd] <= c)) return;
+    const g = this.graph;
+    this._seen[wd] = id;
+    gs[wd] = c;
+    this._from[wd] = parent;
+    this._via[wd] = v;
+    const de = wdDe(wd);
+    const n2 = de & 1 ? g.edgeA[de >> 1] : g.edgeB[de >> 1];
+    const h =
+      wd >> 1 === this._qgoal ? 0 : Math.max(0, Math.hypot(g.nodeX[n2] - this._qtx, g.nodeZ[n2] - this._qtz) - this._qslack);
+    this._heap.push(c + g.edgeLen[de >> 1] + h * this._qgreed, wd);
+  }
 
   /**
    * Which carriageways does the step from `wdIn` to `wdOut` cross at `node`, and what does it cost?
