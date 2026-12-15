@@ -29,6 +29,7 @@ import { buildItemGrid } from './grid.js';
 import { srgbToLinearByte, styleIndex, ERAS } from '../palette.js';
 import { footprint } from '../facade/footprint.js';
 import { planTile } from '../facade/plan.js';
+import { applyTypeOverrides } from '../facade/types.js';
 import { FacadeWriter, SURF_WALL, SURF_ROOF, SURF_UNDERSIDE, SURF_GABLE } from '../facade/writer.js';
 import { emitSegment, LEVEL_MID, LEVEL_FLAT, LEVEL_RELIEF } from '../facade/emit.js';
 import { MAT_FIREWALL, MAT_BRICK } from '../facade/styles.js';
@@ -196,6 +197,7 @@ export function buildBuildings(tile, opts = {}) {
   const segs = [];
   const tris = [];
 
+  applyTypeOverrides(tile); // kinds that decide their class (architecture.md 9.1), before roofs and walls read `ar`
   roofscapeTile(tile, opts); // roofs at near and mid, drainpipes with the relief (geom/roofscape.js)
   const plan = planTile(tile, opts.style);
   stats.plan = plan.stats;
