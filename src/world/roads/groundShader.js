@@ -104,7 +104,7 @@ const COLOR = /* glsl */ `
       // tone at three scales: stretches laid in different years, the mottle of a metre, the grain
       float gMot = vwNoise2(gPl * 0.85 + 3.1);
       float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
-      gCol *= 1.0 + (gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.24 * gMid + (gMot - 0.5) * 0.2 * gMotV;
+      gCol *= 1.0 + (gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid + (gMot - 0.5) * 0.13 * gMotV;
       gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.3 : 0.2) * gFine + (gGrit - 0.5) * (gRoad ? 0.34 : 0.22) * gFiner;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
       float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.55 : 0.3);

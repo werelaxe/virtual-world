@@ -242,6 +242,8 @@ export class Crowd {
     for (let i = 0; i < this.cap; i++) this.cursors.push(new WalkCursor(nav.walk));
     this.edgeZone = new Uint8Array(g.edgeCount).fill(255);
     this.edgeSideK = new Float32Array(g.edgeCount * 3).fill(1);
+    /** Paths that run inside a building (indoor corridors, a roof garden over a hall): nobody spawns there. */
+    this.edgeIndoor = new Uint8Array(g.edgeCount);
     // footways beside a street: on which side of a -> b the carriageway lies (+1 right, -1 left, 0 none) and how
     // far one may step towards it from the walking line
     this.edgeKerbSide = new Int8Array(g.edgeCount);
@@ -355,6 +357,15 @@ export class Crowd {
         cache = false;
       }
       if (cls === 'steps') zone = zone === ZONE.GARDEN ? ZONE.GARDEN : ZONE.C;
+      // a path that runs inside a building (indoors, or a roof garden over a hall) is not walked at street level
+      if (cache && this.places && this.places.hasTile(mx, mz)) {
+        let inB = 0;
+        for (let k = 0; k < 5; k++) {
+          g.sample(e * 2, (len * (k + 0.5)) / 5, 0, _sample, 0);
+          if (this.places.blockedAt(_sample.x, _sample.z) === BLOCK.BUILDING) inB++;
+        }
+        this.edgeIndoor[e] = inB >= 3 ? 1 : 0;
+      }
     }
     if (north >= 0) this.edgeSideK[e * 3] = sideK(zone, north);
     if (cache) this.edgeZone[e] = zone;
@@ -398,6 +409,7 @@ export class Crowd {
       }
       if (inside === 0) continue;
       const zone = this.zoneOf(e);
+      if (this.edgeIndoor[e]) continue;
       let d = this.demand.density(zone);
       // metro entrances (life.md 4.7, 6.2): tier B x 2.5 within 80 m
       if (subway && subway.nearest(PLACE.SUBWAY, mx, mz, 150, _phit)) d = Math.max(d, dB * metroFactor(_phit.d) * (zone === ZONE.D || zone === ZONE.GARDEN ? 0.3 : 1));
@@ -1311,7 +1323,7 @@ export class Crowd {
 
   _laneDensity(wd) {
     const ln = this._laneOf[wd >> 1];
-    if (ln < 0) return 0.05;
+    if (ln < 0) return this.edgeIndoor[Math.floor((wd >> 1) / 3)] ? 0.001 : 0.05;
     const len = Math.max(5, this.walk.length(wd));
     return 0.02 + (this.laneExp[ln] / len) * 100;
   }
@@ -1651,10 +1663,12 @@ export class Crowd {
               if (cap < vCap) vCap = cap;
             }
           } else if (dot < -0.3 && (vj > 0.05 || this.mode[j] === MODE.WALK)) {
-            // oncoming: both keep right; nose to nose, slow down while stepping aside
+            // oncoming: both keep right; nose to nose, slow down while stepping aside. Close up, each steps
+            // away from the other (they see each other on the same side), never across the other's path
             if (ahead < bestA) {
               bestA = ahead;
-              shift = c < W * 0.5 ? c + W + 0.05 : c - W - 0.05;
+              const right = ahead < 1.2 ? c < 0.08 : c < W * 0.5;
+              shift = right ? c + W + 0.05 : c - W - 0.05;
               obsC = c;
               obsA = ahead;
             }
