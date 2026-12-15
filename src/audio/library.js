@@ -195,6 +195,7 @@ export const LIBRARY = {
   'horse.hoof': { kind: 'buffer', group: 'traffic', recipe: V.horseHoof, sr: SR, variants: 4, level: 64, ref: 7.5, street: true, desc: 'one hoof strike' },
   'horse.snort': { kind: 'buffer', group: 'traffic', recipe: V.horseSnort, sr: LOW, variants: 3, level: 62, ref: 5, street: true, desc: 'a snort' },
   'carriage.wheels': { kind: 'buffer', group: 'traffic', recipe: V.carriageWheels, sr: LOW, variants: 2, loop: true, level: 62, ref: 7.5, street: true, desc: 'iron tyres on setts (loop)' },
+  'door.entry': { kind: 'buffer', group: 'ambience', recipe: V.entryDoor, sr: SR, variants: 2, level: 58, ref: 3, desc: 'entry-phone beep, lock and a heavy door' },
   'boat.engine': { kind: 'live', group: 'traffic', create: L.boatEngine, loop: true, level: 65, ref: 15, doppler: true, maxDistance: 400, desc: 'canal boat engine, setRate' },
   'boat.horn': { kind: 'buffer', group: 'traffic', recipe: V.boatHorn, sr: LOW, variants: 2, level: 95, ref: 30, far: true, maxDistance: 2000, desc: 'boat horn (2-3 s)' },
   'boat.wash': { kind: 'buffer', group: 'nature', recipe: V.boatWash, sr: LOW, variants: 3, level: 55, ref: 3, maxDistance: 120, desc: 'a wake slapping the wall (12 s)' },

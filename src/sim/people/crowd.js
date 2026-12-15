@@ -56,6 +56,8 @@ const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатск�
 /** Costumed pairs: landmark id -> pairs (life.md 6.5). */
 const COSTUMES = { 'alexander-column': 3, kazan: 1, isaac: 1, 'bronze-horseman': 1 };
 
+/** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
+const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const _sample = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _hit = { edge: -1, s: 0, dist: Infinity, x: 0, z: 0, side: 0, hx: 1, hz: 0 };
 const _whit = { wd: -1, s: 0, dist: Infinity, lateral: 0 };
@@ -83,7 +85,7 @@ export class Crowd {
   constructor(ctx, places, opts = {}) {
     this.ctx = ctx;
     this.places = places;
-    const cap = opts.capacity || 1700;
+    const cap = opts.capacity || 2000;
     this.cap = cap;
     this.demand = new Demand();
     this.rng = new Rng(seedFrom('pedestrians', (ctx.city && ctx.city.id) || 'city'));
@@ -274,9 +276,9 @@ export class Crowd {
       return typeof v === 'number' ? v : d;
     };
     this.density = get('pedestrians.density', 0.6);
-    this.drawDist = get('pedestrians.distance', 250);
+    this.drawDist = get('pedestrians.distance', 220);
     this.radius = this.drawDist + 20;
-    this.maxAgents = Math.min(this.cap - 40, get('pedestrians.max', 700));
+    this.maxAgents = Math.min(this.cap - 40, get('pedestrians.max', 1200));
     this.lodNear = get('pedestrians.lodNear', 18);
     this.lodMid = get('pedestrians.lodMid', 60);
     this.lodFar = get('pedestrians.lodFar', 140);
@@ -445,7 +447,7 @@ export class Crowd {
       const b = sq[i].bbox;
       const cx = Math.max(b[0], Math.min(this.cx, b[2]));
       const cz = Math.max(b[1], Math.min(this.cz, b[3]));
-      const dd = Math.hypot(cx - this.cx, cz - this.cz);
+      const dd = hyp(cx - this.cx, cz - this.cz);
       let e = 0;
       if (dd < this.radius) {
         const name = (sq[i].name || '').toLowerCase();
@@ -498,7 +500,7 @@ export class Crowd {
   _distW(id) {
     const e = (id / 3) | 0;
     this.g.sample(e * 2, this.g.edgeLen[e] * 0.5, 0, _sample, 0);
-    const d = Math.hypot(_sample.x - this.cx, _sample.z - this.cz);
+    const d = hyp(_sample.x - this.cx, _sample.z - this.cz);
     const t = Math.max(0, Math.min(1, (d - 70) / (this.radius - 70)));
     return 1 - 0.7 * t;
   }
@@ -583,7 +585,18 @@ export class Crowd {
     for (let i = 0; i < this.cap; i++) if (this.mode[i] !== MODE.FREE) this.release(i);
     for (const f of this._fixedList) f.agent = NONE;
     this._fresh = true;
+    this._freshAt = this._time;
     this._rebuildAt = -1;
+  }
+
+  /**
+   * Is the ground round the centre read (the tiles under it and 120 m out)? The first fill after a jump waits
+   * for it (at most 8 s), so that the lanes have their real zones and bands before anybody is placed.
+   */
+  _groundReady(x, z) {
+    const P = this.places;
+    if (!P || this._time - (this._freshAt || 0) > 8) return true;
+    return P.hasTile(x, z) && P.hasTile(x + 120, z) && P.hasTile(x - 120, z) && P.hasTile(x, z + 120) && P.hasTile(x, z - 120);
   }
 
   /** Dress a new agent and write its record. */
@@ -1163,7 +1176,7 @@ export class Crowd {
       for (const lm of P.landmarks) {
         const pairs = COSTUMES[lm.id];
         if (!pairs) continue;
-        if (Math.hypot(lm.x - this.cx, lm.z - this.cz) > this.radius + 30) continue;
+        if (hyp(lm.x - this.cx, lm.z - this.cz) > this.radius + 30) continue;
         const sqi = this.walk.squareAt(lm.x, lm.z);
         for (let p = 0; p < pairs; p++) {
           // on the square round the monument, else at the edge of the nearest pavement
@@ -1392,7 +1405,7 @@ export class Crowd {
     if (pp) {
       const vx = (pp.x - this.px) / dt;
       const vz = (pp.z - this.pz) / dt;
-      this.pv = this._hasPlayer ? Math.min(10, Math.hypot(vx, vz)) : 0;
+      this.pv = this._hasPlayer ? Math.min(10, hyp(vx, vz)) : 0;
       this.px = pp.x;
       this.pz = pp.z;
       this._hasPlayer = !(pp.y > (this._heightAt(pp.x, pp.z) || 0) + 4); // flying: not an obstacle
@@ -1409,7 +1422,7 @@ export class Crowd {
       this._readClock();
       this._rebuildAt = -1;
     }
-    const moved = Math.hypot(centreX - this.cx, centreZ - this.cz);
+    const moved = hyp(centreX - this.cx, centreZ - this.cz);
     if (this._rebuildAt < 0 || moved > 20 || this._time - this._rebuildAt > 6 || (this.places && this.places.version !== this._placesVersion)) {
       // a jump further than the radius is a teleport: start afresh
       if (moved > this.radius && !this._fresh) this.reset();
@@ -1422,7 +1435,9 @@ export class Crowd {
     }
     // spawn
     const initial = this._fresh;
-    if (initial) {
+    if (initial && !this._groundReady(centreX, centreZ)) {
+      // wait for the tiles round a jump: then fill at once
+    } else if (initial) {
       let guard = 0;
       while (this.count < this.expected + this.expectedFixed && this.count < this.maxAgents && guard++ < 4000) {
         if (this._spawnOne(true) === 0 && guard > 200) break;
@@ -1602,7 +1617,7 @@ export class Crowd {
     const m = this.mode[i];
     const lim = 0.35 * dt;
     if (m === MODE.IDLE || m === MODE.JOIN || m === MODE.LEAVE) {
-      const l = Math.hypot(px, pz);
+      const l = hyp(px, pz);
       const k = Math.min(lim, l) / l;
       this.x[i] += px * k;
       this.z[i] += pz * k;
@@ -1615,7 +1630,7 @@ export class Crowd {
       this.nudge[i] = nd > NUDGE ? NUDGE : nd < -NUDGE ? -NUDGE : nd;
       return;
     }
-    const pl = Math.hypot(px, pz);
+    const pl = hyp(px, pz);
     if (Math.abs(dl) < 0.5 * pl) {
       // one right behind the other: step aside, to the side with more room
       this._band(c.wd);
@@ -1781,7 +1796,7 @@ export class Crowd {
       } else {
         const ddx = this.x[ld] - this.x[i];
         const ddz = this.z[ld] - this.z[i];
-        const dist = Math.hypot(ddx, ddz);
+        const dist = hyp(ddx, ddz);
         if (dist > 16) {
           this.leader[i] = NONE;
         } else {
@@ -2232,7 +2247,7 @@ export class Crowd {
   _straight(i, dt) {
     const dx = this.tx[i] - this.x[i];
     const dz = this.tz[i] - this.z[i];
-    const d = Math.hypot(dx, dz);
+    const d = hyp(dx, dz);
     const vT = Math.min(this.vPref[i], 0.4 + d * 0.8);
     this.v[i] = Math.min(vT, this.v[i] + 1.2 * dt);
     // the player and the others: wait rather than walk through

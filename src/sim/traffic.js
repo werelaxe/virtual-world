@@ -40,7 +40,7 @@ import { seedFrom } from '../core/rng.js';
 
 const CATEGORY = 'Движение';
 
-/** Instances per level of the shared batch: the nearest level is the expensive one (about 3 000 triangles). */
+/** Instances per level of the shared batch: the nearest level is the expensive one (about 1 500-1 900 triangles). */
 const CAPACITY = [96, 900, 3200];
 /** Slots of the nearest level kept for moving cars when the parked rows are laid out. */
 const LOD0_RESERVE = 24;

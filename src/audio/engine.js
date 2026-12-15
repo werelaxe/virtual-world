@@ -905,6 +905,7 @@ export class AudioEngine {
     const nv = def.variants || 1;
     const variant = Number.isInteger(o.variant) ? ((o.variant % nv) + nv) % nv : Math.floor(this.rng.next() * nv);
     const buf = this._buffer(ac, name, variant);
+    if (!buf) throw new Error(`sound "${name}" has no buffer`);
     const src = ac.createBufferSource();
     src.buffer = buf;
     src.loop = !!def.loop;
@@ -940,7 +941,8 @@ export class AudioEngine {
     let tail = 0;
     for (const n of notes) {
       const d = this.library.get(n[1]);
-      if (d) tail = Math.max(tail, n[0] + (d.kind === 'buffer' ? this._buffer(ac, n[1], 0).duration * ((d.baseFreq || n[2]) / (n[2] || 1)) : 2));
+      const b = d && d.kind === 'buffer' ? this._buffer(ac, n[1], 0) : null;
+      if (d) tail = Math.max(tail, n[0] + (b ? b.duration * ((d.baseFreq || n[2] || 1) / (n[2] || d.baseFreq || 1)) : 2));
     }
     const engine = this;
     let stopAt = Infinity;
@@ -954,8 +956,10 @@ export class AudioEngine {
           i++;
           const d = engine.library.get(name);
           if (!d || d.kind !== 'buffer') continue;
+          const buf = engine._buffer(ac, name, Math.floor(engine.rng.next() * (d.variants || 1)));
+          if (!buf) continue;
           const src = ac.createBufferSource();
-          src.buffer = engine._buffer(ac, name, Math.floor(engine.rng.next() * (d.variants || 1)));
+          src.buffer = buf;
           src.playbackRate.value = freq && d.baseFreq ? freq / d.baseFreq : 1;
           const gn = ac.createGain();
           gn.gain.value = finite(g, 1);

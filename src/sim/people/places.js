@@ -28,6 +28,8 @@ const KINDS = 8;
 const STRIDE = 4;
 
 const T = 250;
+/** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
+const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const PARK_KINDS = new Set(['park', 'garden', 'grass', 'pedestrian', 'square', 'playground']);
 const DOOR_TYPES = new Set(['main', 'staircase', 'home', 'yes', 'secondary', 'office']);
 
@@ -145,7 +147,7 @@ export function readTilePlaces(data, i, j) {
           if (!(l2 > 0)) continue;
           let t = ((qx - ax) * dx + (qy - ay) * dy) / l2;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
-          const d = Math.hypot(ax + dx * t - qx, ay + dy * t - qy);
+          const d = hyp(ax + dx * t - qx, ay + dy * t - qy);
           if (d < best) {
             best = d;
             const l = Math.sqrt(l2);
@@ -168,7 +170,7 @@ export function readTilePlaces(data, i, j) {
         const ay = r[a * 2 + 1];
         const dx = r[b2 * 2] - ax;
         const dy = r[b2 * 2 + 1] - ay;
-        const l = Math.hypot(dx, dy);
+        const l = hyp(dx, dy);
         if (!(l > 0)) continue;
         const c = (m[2] + m[3]) * 0.5;
         const qx = ax + (dx / l) * c;
@@ -480,7 +482,7 @@ export class Places {
         if (!t) continue;
         const a = t.items[kind];
         for (let q = 0, k = 0; q < a.length; q += STRIDE, k++) {
-          const d = Math.hypot(a[q] - x, a[q + 1] - z);
+          const d = hyp(a[q] - x, a[q + 1] - z);
           if (d < r && d < out.d) {
             out.d = d;
             out.x = a[q];
@@ -515,7 +517,7 @@ export class Places {
     let best = null;
     let bd = r;
     for (const l of this.landmarks) {
-      const d = Math.hypot(l.x - x, l.z - z);
+      const d = hyp(l.x - x, l.z - z);
       if (d < bd) {
         bd = d;
         best = l;

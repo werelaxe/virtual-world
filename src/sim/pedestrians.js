@@ -27,6 +27,9 @@ import { Places } from './people/places.js';
 import { FEAT } from './people/model.js';
 import { Rng, seedFrom } from '../core/rng.js';
 
+/** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
+const hyp = (a, b) => Math.sqrt(a * a + b * b);
+
 const CATEGORY = 'Жизнь города';
 
 let state = null;
@@ -54,8 +57,8 @@ function defineSettings(settings) {
     max: 400,
     step: 10,
     unit: 'м',
-    default: 250,
-    presets: { low: 120, medium: 180, high: 250, ultra: 320 },
+    default: 220,
+    presets: { low: 120, medium: 170, high: 220, ultra: 300 },
   });
   settings.define({
     key: 'pedestrians.lodNear',
@@ -103,10 +106,10 @@ function defineSettings(settings) {
     category: CATEGORY,
     type: 'range',
     min: 50,
-    max: 1500,
+    max: 1800,
     step: 50,
-    default: 700,
-    presets: { low: 250, medium: 450, high: 700, ultra: 1000 },
+    default: 1200,
+    presets: { low: 300, medium: 600, high: 1200, ultra: 1600 },
   });
   settings.define({
     key: 'pedestrians.shadows',
@@ -264,7 +267,7 @@ function writeLineup(s, dt) {
       const S = data[o + L.H] * (0.48 + 0.25 * Math.min(v, 2.2));
       data[o + L.PHASE] = (data[o + L.PHASE] + (dt * v) / S) % 1;
     }
-    const d = Math.hypot(data[o] - cam.x, data[o + 2] - cam.z);
+    const d = hyp(data[o] - cam.x, data[o + 2] - cam.z);
     const lod = e.lod !== undefined ? e.lod : d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
     const l = R.lods[lod];
     l.data.set(data.subarray(o, o + STRIDE), l.count * STRIDE);

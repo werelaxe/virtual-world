@@ -1,0 +1,239 @@
+/**
+ * System `audio`: the sound of the city, fully procedural (WebAudio synthesis, no files).
+ *
+ * Sets `ctx.audio` to the AudioEngine (engine.js has the API in its header; the sound names are in library.js):
+ *
+ * ```js
+ * const A = ctx.audio;                                  // check: the system may be absent or disabled
+ * if (A) A.playAt('tram.bell', { x, y, z });
+ * const h = A && A.loopOn('tram.rumble', () => tram.position, { gain: 0.8 });
+ * h.set('speed', tram.speed);   h.stop();
+ * ```
+ *
+ * The AudioContext is created or resumed from the first user gesture anywhere on the page (pointer, key, touch,
+ * or the `ui:start` event of the interface): before that, and wherever the browser refuses audio (a sandboxed
+ * frame, no WebAudio), everything is silent and harmless. Settings (category «Звук»): `audio.enabled`,
+ * `audio.master`, `audio.ambience`, `audio.traffic`, `audio.nature`, `audio.steps`, `audio.bells` (volumes in %),
+ * `audio.distance` (hearing distance, m), `audio.voices` (simultaneous emitters), `audio.reverb`,
+ * `audio.background` (keep playing in a hidden tab).
+ *
+ * What runs here besides the engine: the ambience of the place (ambience.js, from tile data), the listener's own
+ * steps, landings, splashes and flight (body.js; events `player:step`, `player:land`, `player:splash`), and the
+ * schedule (schedule.js: the noon gun, the Peter and Paul chimes, church bells; emits `audio:noon-gun`).
+ */
+import { AudioEngine } from './engine.js';
+import { GROUPS } from './library.js';
+import { Ambience } from './ambience.js';
+import { Body } from './body.js';
+import { Schedule } from './schedule.js';
+import { CITY_SOUNDS } from './places.js';
+
+const GROUP_LABELS = {
+  ambience: 'Фон города',
+  traffic: 'Транспорт',
+  nature: 'Птицы, вода и погода',
+  steps: 'Шаги и полёт',
+  bells: 'Колокола и полуденная пушка',
+};
+
+const GESTURES = ['pointerdown', 'mousedown', 'keydown', 'touchend', 'click'];
+
+/** Sounds rendered ahead of time once audio runs (one per frame). */
+const WARM = [
+  'step.asphalt',
+  'step.slabs',
+  'step.setts',
+  'step.wet',
+  'step.gravel',
+  'step.grass',
+  'amb.crowd',
+  'amb.courtyard',
+  'amb.leaves',
+  'amb.birds',
+  'amb.water',
+  'pigeon.coo',
+  'gull.call',
+  'car.passby',
+  'cannon',
+  'cannon.street',
+  'bell.chime',
+  'bell.hour',
+  'bell.big',
+  'bell.middle',
+  'bell.small',
+];
+
+let engine = null;
+let ambience = null;
+let body = null;
+let schedule = null;
+let cleanup = [];
+const ear = { x: 0, y: 0, z: 0 };
+
+function defineSettings(settings) {
+  const cat = 'Звук';
+  settings.define({ key: 'audio.enabled', label: 'Звук', category: cat, type: 'bool', default: true });
+  settings.define({ key: 'audio.master', label: 'Общая громкость', category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 80 });
+  for (const g of GROUPS) {
+    settings.define({ key: `audio.${g}`, label: GROUP_LABELS[g], category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 100 });
+  }
+  settings.define({
+    key: 'audio.distance',
+    label: 'Дальность слышимости',
+    description: 'Дальше этого расстояния машины, птицы и шаги не звучат (колокола и пушку слышно дальше)',
+    category: cat,
+    type: 'range',
+    min: 50,
+    max: 400,
+    step: 10,
+    unit: 'м',
+    default: 150,
+    presets: { low: 90, medium: 120, high: 150, ultra: 220 },
+  });
+  settings.define({
+    key: 'audio.voices',
+    label: 'Одновременных звуков',
+    description: 'Сколько источников вокруг звучит одновременно; остальные, самые тихие, ждут своей очереди',
+    category: cat,
+    type: 'range',
+    min: 8,
+    max: 48,
+    step: 1,
+    default: 24,
+    presets: { low: 12, medium: 18, high: 24, ultra: 32 },
+  });
+  settings.define({
+    key: 'audio.reverb',
+    label: 'Эхо дворов, арок и улиц',
+    category: cat,
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+  settings.define({ key: 'audio.background', label: 'Звук в фоновой вкладке', category: cat, type: 'bool', default: false });
+}
+
+function readConfig(settings) {
+  const groups = {};
+  for (const g of GROUPS) groups[g] = settings.get(`audio.${g}`) / 100;
+  return {
+    enabled: settings.get('audio.enabled'),
+    master: settings.get('audio.master') / 100,
+    groups,
+    distance: settings.get('audio.distance'),
+    voices: settings.get('audio.voices'),
+    reverb: settings.get('audio.reverb'),
+  };
+}
+
+/** World positions of the scheduled sources: the city table, with landmark positions where the manifest has them. */
+function schedulePlaces(city) {
+  const table = CITY_SOUNDS[city.id];
+  if (!table) return { towers: [] };
+  const lm = new Map((city.landmarks || []).map((l) => [l.id, l]));
+  const at = (p) => {
+    if (!p) return null;
+    const l = p.landmark && lm.get(p.landmark);
+    const w = l ? { x: l.x, z: l.z } : city.toWorld(p.lat, p.lon);
+    return { x: w.x, y: p.y || 20, z: w.z };
+  };
+  return {
+    gun: at(table.gun),
+    chimes: at(table.chimes),
+    towers: table.towers.map((t) => ({ ...at(t), id: t.id, pitch: t.pitch, feasts: !!t.feasts })),
+    easterDay: table.easterDay,
+  };
+}
+
+export default {
+  id: 'audio',
+  deps: [],
+
+  /** @param {import('../core/engine.js').Ctx} ctx */
+  async init(ctx) {
+    defineSettings(ctx.settings);
+    engine = new AudioEngine();
+    engine.configure(readConfig(ctx.settings));
+    ctx.audio = engine;
+    const apply = () => engine && engine.configure(readConfig(ctx.settings));
+    for (const key of ['audio.enabled', 'audio.master', 'audio.distance', 'audio.voices', 'audio.reverb', ...GROUPS.map((g) => `audio.${g}`)]) {
+      cleanup.push(ctx.settings.onChange(key, apply));
+    }
+
+    // ---- the first gesture creates or resumes the context (the page may be in a sandboxed frame)
+    let warmed = false;
+    const onGesture = () => {
+      if (!engine || !ctx.settings.get('audio.enabled')) return;
+      engine.unlock();
+      if (!warmed && engine.ac) {
+        warmed = true;
+        engine.warm(WARM);
+      }
+      if (engine.state === 'running' || engine.state === 'unavailable') removeGestures();
+    };
+    const target = typeof window !== 'undefined' ? window : null;
+    const removeGestures = () => {
+      if (!target) return;
+      for (const type of GESTURES) target.removeEventListener(type, onGesture, true);
+    };
+    if (target) {
+      for (const type of GESTURES) target.addEventListener(type, onGesture, true);
+      cleanup.push(removeGestures);
+    }
+    cleanup.push(ctx.events.on('ui:start', onGesture));
+    cleanup.push(
+      ctx.settings.onChange('audio.enabled', (v) => {
+        if (v && target) for (const type of GESTURES) target.addEventListener(type, onGesture, true);
+      }),
+    );
+    // ---- a hidden tab goes quiet (unless the player wants otherwise)
+    if (typeof document !== 'undefined') {
+      const onVis = () => {
+        if (!engine) return;
+        if (document.hidden && !ctx.settings.get('audio.background')) engine.suspend();
+        else if (!document.hidden) engine.resume();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      cleanup.push(() => document.removeEventListener('visibilitychange', onVis));
+    }
+
+    ambience = new Ambience({ engine, ctx });
+    body = new Body({ engine, ctx });
+    schedule = new Schedule({
+      engine,
+      places: schedulePlaces(ctx.city),
+      events: ctx.events,
+      space: () => (ambience ? ambience.space : 'open'),
+      openToGun: () => !!(ambience && ambience.place && ambience.place.neva && ambience.place.water < 60),
+    });
+    engine.ambience = ambience;
+    engine.body = body;
+    engine.schedule = schedule;
+  },
+
+  update(dt, ctx) {
+    if (!engine) return;
+    const cam = ctx.camera;
+    engine.update(dt, cam, ctx.env);
+    cam.getWorldPosition ? cam.getWorldPosition(ear) : Object.assign(ear, cam.position);
+    const feet = ctx.player ? ctx.player.position : ear;
+    ambience.update(dt, ear, feet);
+    body.update(dt);
+    schedule.update(ctx.env, ear);
+  },
+
+  dispose() {
+    for (const off of cleanup) {
+      try {
+        off();
+      } catch {
+        /* ignore */
+      }
+    }
+    cleanup = [];
+    if (ambience) ambience.dispose();
+    if (body) body.dispose();
+    if (engine) engine.dispose();
+    engine = ambience = body = schedule = null;
+  },
+};

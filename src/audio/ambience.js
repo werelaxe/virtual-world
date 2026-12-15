@@ -1,0 +1,409 @@
+/**
+ * Ambience that follows the listener (life.md §11.1-11.4): beds cross-faded by what the data says is near
+ * (place.js), occasional sounds of the place, and the acoustic space (reverb preset, muffling of the street).
+ *
+ * Beds (loops at the listener, `ambience` / `nature` groups): `amb.city` far traffic of the streets around, by
+ * class and distance, blocked by buildings, scaled by the hour (life.md §2.3); `amb.crowd` voices of the street
+ * (only when the pedestrians system is absent: it has its own murmur); `amb.courtyard` the hush of a closed
+ * yard; `amb.leaves` and `amb.birds` in gardens and under trees (by season and daylight); `amb.water` lapping
+ * at the embankment (none under ice); `amb.air` the open air above the roofs, rising with height; `amb.night`.
+ * Rain and wind beds are run here only when the weather system is absent (it requests its own).
+ *
+ * Every level is smoothed over about a second before it reaches a gain, so walking through an arch closes the
+ * street off like a door, without a click.
+ */
+import { summarize, analyze as analyzePlace } from './place.js';
+import { dayOfWeek } from './schedule.js';
+import { dbToGain } from './engine.js';
+import { Rng } from './dsp.js';
+import { seedFrom } from '../core/rng.js';
+
+/** Hourly activity factors, life.md §2.3: [cars wd, cars we, residents wd, residents we, tourists]. */
+const HOURS = [
+  [0.15, 0.25, 0.1, 0.25, 0.3],
+  [0.1, 0.18, 0.05, 0.15, 0.25],
+  [0.07, 0.12, 0.03, 0.1, 0.15],
+  [0.05, 0.08, 0.02, 0.06, 0.08],
+  [0.05, 0.06, 0.02, 0.04, 0.04],
+  [0.1, 0.07, 0.04, 0.03, 0.03],
+  [0.3, 0.1, 0.15, 0.05, 0.04],
+  [0.6, 0.18, 0.45, 0.1, 0.08],
+  [0.9, 0.3, 0.85, 0.2, 0.15],
+  [1.0, 0.45, 0.9, 0.35, 0.3],
+  [0.9, 0.6, 0.65, 0.55, 0.55],
+  [0.85, 0.75, 0.6, 0.75, 0.75],
+  [0.85, 0.85, 0.7, 0.9, 0.9],
+  [0.85, 0.9, 0.8, 1.0, 1.0],
+  [0.88, 0.95, 0.75, 1.0, 1.0],
+  [0.9, 1.0, 0.75, 1.0, 1.0],
+  [0.95, 1.0, 0.8, 1.0, 1.0],
+  [1.0, 1.0, 0.95, 1.0, 1.0],
+  [1.0, 0.95, 1.0, 1.0, 1.0],
+  [0.9, 0.9, 0.95, 0.95, 0.95],
+  [0.7, 0.8, 0.8, 0.9, 0.9],
+  [0.55, 0.65, 0.6, 0.75, 0.8],
+  [0.4, 0.5, 0.4, 0.55, 0.65],
+  [0.25, 0.35, 0.22, 0.4, 0.45],
+];
+
+/**
+ * Activity of the city at a time: cars and people, 0..1 of their peak (life.md §2.3, interpolated).
+ * @param {number} time hours
+ * @param {number} day day of the year
+ * @returns {{cars: number, people: number}}
+ */
+export function activity(time, day) {
+  const we = dayOfWeek(day) >= 5;
+  const h = ((time % 24) + 24) % 24;
+  const a = Math.floor(h);
+  const b = (a + 1) % 24;
+  const f = h - a;
+  const col = (c) => HOURS[a][c] * (1 - f) + HOURS[b][c] * f;
+  const cars = col(we ? 1 : 0);
+  const res = col(we ? 3 : 2);
+  const tour = col(4);
+  const white = day >= 145 && day <= 198 && (h >= 22 || h < 2.5);
+  return { cars, people: Math.max(res, tour * (white ? 1.6 : 1)) };
+}
+
+/** Energy sum of levels in dB. */
+function dbSum(...levels) {
+  let e = 0;
+  for (const L of levels) if (Number.isFinite(L)) e += Math.pow(10, L / 10);
+  return e > 0 ? 10 * Math.log10(e) : -Infinity;
+}
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Leaves on the trees, 0.15 (bare) .. 1 (life.md §2.1: leaf-out 5-15 May, leaf fall 25 Sep - 31 Oct). */
+function leafFactor(day) {
+  if (day < 125 || day > 305) return 0.15;
+  if (day < 140) return 0.15 + (0.85 * (day - 125)) / 15;
+  if (day > 268) return 0.15 + (0.85 * (305 - day)) / 37;
+  return 1;
+}
+
+/** Songbirds by season: spring and early summer full, winter a few tits and sparrows. */
+function birdSeason(day) {
+  if (day >= 75 && day <= 200) return 1;
+  if (day > 200 && day <= 290) return 0.6;
+  return 0.3;
+}
+
+/** Ice on the canals and the Neva (life.md §2.1, §8.6): deep winter. */
+function iced(day) {
+  return day >= 345 || day <= 80;
+}
+
+const BEDS = ['amb.city', 'amb.crowd', 'amb.courtyard', 'amb.leaves', 'amb.birds', 'amb.water', 'amb.air', 'amb.night'];
+
+export class Ambience {
+  /**
+   * @param {Object} o
+   * @param {import('./engine.js').AudioEngine} o.engine
+   * @param {import('../core/engine.js').Ctx} o.ctx
+   */
+  constructor(o) {
+    this.engine = o.engine;
+    this.ctx = o.ctx;
+    /** @type {Map<string, import('./place.js').Acoustic>} */
+    this.acoustic = new Map();
+    this._failedTiles = new Set();
+    this.beds = new Map();
+    /** Smoothed level per bed, dB. */
+    this.levels = new Map();
+    /** Target level per bed, dB (-Infinity: off). */
+    this.targets = new Map();
+    /** The last analysis of the place (public for the debug overlay). @type {import('./place.js').PlaceInfo|null} */
+    this.place = null;
+    this.space = 'open';
+    this._spaceCandidate = 'open';
+    this._spaceVotes = 0;
+    this._analyzeIn = 0;
+    this.rng = new Rng(seedFrom('ambience'));
+    this.timers = new Map();
+    this.altitude = 0;
+    this.own = { rain: null, wind: null };
+    this._drip = null;
+    this._offs = [];
+    const ev = this.ctx.events;
+    if (ev) {
+      this._offs.push(
+        ev.on('tile:unloaded', (p) => {
+          if (p && p.nextLod == null) this.acoustic.delete(p.key);
+          else if (p && p.nextLod === 'mid') this.acoustic.delete(p.key);
+        }),
+      );
+    }
+  }
+
+  /** Create the bed loops (virtual until the context runs). */
+  _ensureBeds() {
+    if (this.beds.size) return;
+    for (const name of BEDS) {
+      const h = this.engine.loopOn(name, null, { gain: 0 });
+      this.beds.set(name, h);
+      this.levels.set(name, -Infinity);
+      this.targets.set(name, -Infinity);
+    }
+  }
+
+  /** Summaries of the near tiles around a point (at most one new summary per call: spreads the cost). */
+  _tilesAround(x, z) {
+    const tiles = this.ctx.world && this.ctx.world.tiles;
+    if (!tiles || typeof tiles.get !== 'function') return;
+    const T = this.ctx.city.tileSize;
+    const ci = Math.floor(x / T);
+    const cj = Math.floor(-z / T);
+    let built = 0;
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const key = `${ci + di}_${cj + dj}`;
+        if (this.acoustic.has(key) || this._failedTiles.has(key)) continue;
+        if (built >= 1 && !(di === 0 && dj === 0)) continue;
+        const tile = tiles.get(ci + di, cj + dj);
+        if (!tile || tile.lod !== 'near' || !tile.bytes) continue;
+        try {
+          this.acoustic.set(key, summarize(tile.data, T));
+          built++;
+        } catch (err) {
+          this._failedTiles.add(key);
+          console.warn('[audio] tile acoustics failed', key, err && err.message);
+        }
+      }
+    }
+    // forget what is far away
+    if (this.acoustic.size > 16) {
+      for (const [key, a] of this.acoustic) if (Math.abs(a.i - ci) > 2 || Math.abs(a.j - cj) > 2) this.acoustic.delete(key);
+    }
+  }
+
+  _timer(key, dt, min, max) {
+    let t = this.timers.get(key);
+    if (t === undefined) t = min + (max - min) * this.rng.next();
+    t -= dt;
+    if (t <= 0) {
+      this.timers.set(key, min + (max - min) * this.rng.next());
+      return true;
+    }
+    this.timers.set(key, t);
+    return false;
+  }
+
+  /**
+   * @param {number} dt
+   * @param {{x: number, y: number, z: number}} ear camera position
+   * @param {{x: number, z: number}} feet player position on the ground
+   */
+  update(dt, ear, feet) {
+    const E = this.engine;
+    const ctx = this.ctx;
+    const env = ctx.env;
+    this._ensureBeds();
+    const sys = ctx.engine && ctx.engine.systems;
+    const ready = (id) => !!(sys && typeof sys.isReady === 'function' && sys.isReady(id));
+
+    // ---- the place, a few times a second
+    this._analyzeIn -= dt;
+    if (this._analyzeIn <= 0) {
+      this._analyzeIn = 0.25;
+      this._tilesAround(feet.x, feet.z);
+      this.place = analyzePlace(this.acoustic, ctx.city.tileSize, feet.x, feet.z);
+      const ground = ctx.world && ctx.world.ground;
+      let gy = 0;
+      try {
+        gy = ground ? ground.heightAt(ear.x, ear.z, ear.y) : 0;
+      } catch {
+        gy = 0;
+      }
+      this.altitude = Math.max(0, ear.y - (Number.isFinite(gy) ? gy : 0) - 1.6);
+      this._targets(env, ready);
+      this._space(env);
+    }
+
+    // ---- smooth levels into gains (cross-fade over about a second)
+    const k = 1 - Math.exp(-dt / 0.9);
+    for (const [name, h] of this.beds) {
+      const target = this.targets.get(name);
+      let cur = this.levels.get(name);
+      if (!Number.isFinite(cur)) cur = Number.isFinite(target) ? target - 30 : -Infinity;
+      if (Number.isFinite(target)) cur += (target - cur) * k;
+      else if (Number.isFinite(cur)) cur -= 30 * k; // fade out: about -30 dB a second
+      if (Number.isFinite(cur) && cur < 0) cur = -Infinity;
+      this.levels.set(name, cur);
+      const def = E.library.get(name);
+      const g = Number.isFinite(cur) && def ? Math.min(3, dbToGain(cur) / dbToGain(def.level)) : 0;
+      h.setGain(g);
+    }
+    this._own(dt, env, ready);
+    this._spice(dt, ear, env, ready);
+  }
+
+  /** Target levels of the beds from the place, the hour, the season and the height. */
+  _targets(env, ready) {
+    const P = this.place;
+    const T = this.targets;
+    const day = env.dayOfYear;
+    const act = activity(env.time, day);
+    const alt = this.altitude;
+    const fg = clamp01(1 - (alt - 8) / 50); // how much of the ground is still heard as the ground
+    const sunUp = env.sunAltitude > (-3 * Math.PI) / 180;
+    const wind = Math.min(15, env.windSpeed || 0);
+    const off = -Infinity;
+    if (!P || !P.known) {
+      // nothing loaded yet: a neutral city hum so that the start is not silent
+      T.set('amb.city', 52 + 6 * act.cars);
+      for (const n of BEDS) if (n !== 'amb.city') T.set(n, off);
+      return;
+    }
+    // far traffic of the streets around; from above one broad hum (life.md §11.2: 55-58 at 50 m, 45-48 at 300 m)
+    let ground = P.traffic + 10 * Math.log10(Math.max(0.03, act.cars));
+    ground = Math.max(ground, 42 + 8 * act.cars);
+    if (ready('traffic')) ground = Math.min(ground - 4, 60); // the moving cars bring their own bed and engines
+    const air = 57 - 10 * Math.log10(Math.max(50, alt) / 50) + 3 * Math.log10(Math.max(0.05, act.cars));
+    T.set('amb.city', dbSum(ground + 10 * Math.log10(Math.max(1e-3, fg)), air + 10 * Math.log10(Math.max(1e-3, 1 - fg))));
+
+    // voices of the street when nobody simulates them
+    if (ready('pedestrians') || P.space === 'yard') T.set('amb.crowd', off);
+    else {
+      let v = P.roadLevel >= 75 ? 64 : P.roadLevel >= 68 ? 55 : P.roadLevel >= 63 ? 50 : 44;
+      if (P.square) v = Math.max(v, 56);
+      if (P.roadDist > 40) v -= 10;
+      T.set('amb.crowd', fg > 0.05 ? v + 10 * Math.log10(Math.max(0.02, act.people)) + 10 * Math.log10(fg) : off);
+    }
+
+    // the hush of a yard
+    const yard = P.space === 'yard' ? 1 : P.space === 'arch' ? 0.6 : 0;
+    T.set('amb.courtyard', yard > 0 && fg > 0.2 ? (act.cars > 0.3 ? 38 : 33) + 10 * Math.log10(yard) : off);
+
+    // leaves and birds of a garden or of a few yard trees
+    const leafy = Math.min(1, P.trees / 10 + P.green);
+    const lf = leafFactor(day);
+    T.set('amb.leaves', leafy > 0.05 && fg > 0.05 ? 30 + 18 * leafy + 10 * Math.log10(lf * (0.4 + 0.6 * Math.min(1, wind / 7)) * fg) : off);
+    const birdy = Math.min(1, P.green * 1.2 + P.trees / 15);
+    const dawn = day >= 120 && day <= 200 && env.time > 3.5 && env.time < 7 ? 3 : 0;
+    const bl = 49 + dawn + 10 * Math.log10(Math.max(1e-3, birdSeason(day) * birdy * fg)) - (ready('birds') ? 4 : 0) - (env.rain > 0.3 ? 8 : 0);
+    T.set('amb.birds', sunUp && birdy > 0.08 ? bl : off);
+
+    // water at the wall
+    if (P.water < 120 && !(iced(day) && !P.neva) && !(P.neva && day >= 355) && !(P.neva && day <= 75)) {
+      let w = 52 - 10 * Math.log10(Math.max(1, P.water / 3));
+      if (P.neva) w += 2 + Math.min(4, wind / 3);
+      T.set('amb.water', w + 10 * Math.log10(Math.max(1e-3, 0.3 + 0.7 * fg)));
+    } else T.set('amb.water', off);
+
+    // the open air: on the roofs, over the water, on an open square, and rising with height
+    const openness = Math.max(P.open, clamp01((alt - 10) / 80));
+    T.set('amb.air', openness > 0.3 ? 38 + 14 * clamp01((alt - 10) / 150) + 6 * openness + 0.6 * wind - (sunUp ? 0 : 3) : off);
+    // the night hum of the city
+    T.set('amb.night', act.cars < 0.3 ? 40 - 10 * (act.cars / 0.3) : off);
+  }
+
+  /** The acoustic space of the place (with hysteresis: a change must hold for half a second). */
+  _space(env) {
+    const P = this.place;
+    let space = P && P.known ? P.space : 'open';
+    let muffle = P && P.known ? P.muffle : 0;
+    const fg = clamp01(1 - (this.altitude - 8) / 30);
+    if (fg < 0.5) space = 'open';
+    muffle *= fg;
+    if (space !== this._spaceCandidate) {
+      this._spaceCandidate = space;
+      this._spaceVotes = 0;
+    } else this._spaceVotes++;
+    const snow = (env.snow || 0) > 0.3;
+    if ((this._spaceVotes >= 2 && space !== this.space) || Math.abs(muffle - this.engine.place.muffle) > 0.05 || snow !== this.engine.place.snow) {
+      if (this._spaceVotes >= 2) this.space = space;
+      this.engine.setPlace({ reverb: this.space, muffle, snow });
+    }
+  }
+
+  /** Rain and wind beds when the weather system is not there to request them. */
+  _own(dt, env, ready) {
+    const E = this.engine;
+    const mine = !ready('weather');
+    const want = {
+      rain: mine && env.rain > 0.02 ? Math.sqrt(Math.min(1, env.rain)) : 0,
+      wind: mine ? Math.min(1, (env.windSpeed || 0) / 14) * clamp01(0.4 + this.altitude / 40) : 0,
+    };
+    for (const key of ['rain', 'wind']) {
+      let h = this.own[key];
+      if (!h && want[key] > 0.01) h = this.own[key] = E.loopOn(key, null, { gain: 0 });
+      if (h) {
+        h.setGain(want[key]);
+        if (key === 'wind') h.set('speed', env.windSpeed || 0);
+      }
+    }
+  }
+
+  /** Occasional sounds of the place: pigeons in yards, gulls by the water, a crow, a siren, a car passing. */
+  _spice(dt, ear, env, ready) {
+    const E = this.engine;
+    if (!E.running) return;
+    const P = this.place;
+    if (!P || !P.known) return;
+    const r = this.rng;
+    const day = env.dayOfYear;
+    const time = env.time;
+    const sunUp = env.sunAltitude > (-3 * Math.PI) / 180;
+    const act = activity(time, day);
+    const low = this.altitude < 25;
+    const at = (dist, h) => {
+      const a = r.next() * Math.PI * 2;
+      return { x: ear.x + Math.sin(a) * dist, y: ear.y + h, z: ear.z - Math.cos(a) * dist };
+    };
+
+    // a yard: pigeons cooing on the ledges, an entry-phone and a door, a drip after rain
+    if (low && (P.space === 'yard' || P.space === 'arch')) {
+      if (sunUp && this._timer('coo', dt, 5, 18)) {
+        const p = at(5 + 8 * r.next(), 6 + 10 * r.next());
+        const n = 1 + Math.floor(r.next() * 3);
+        for (let k = 0; k < n; k++) E.playAt('pigeon.coo', p, { delay: k * (1.4 + 2 * r.next()), gain: 0.8 + 0.4 * r.next() });
+      }
+      if (act.people > 0.15 && this._timer('door', dt, 45, 160)) E.playAt('door.entry', at(6 + 10 * r.next(), 0.5), {});
+      if ((env.wetness || 0) > 0.3) {
+        if (!this._drip) this._drip = at(3 + 4 * r.next(), 0.2);
+        if (this._timer('drip', dt, 1.2, 2.6)) E.playAt('drip', this._drip, { gain: 0.7 + 0.3 * r.next() });
+      }
+    } else this._drip = null;
+
+    // by the water: gulls (and in June from 03:00 to 05:00 one call every 5-10 s from the roofs everywhere)
+    const june = day >= 152 && day <= 181 && time >= 3 && time < 5;
+    if (june && this._timer('gullchorus', dt, 5, 10)) E.playAt('gull.call', at(30 + 60 * r.next(), 18 + 10 * r.next()), {});
+    else if (P.water < 100 && sunUp && this._timer('gull', dt, ready('birds') ? 50 : 20, ready('birds') ? 110 : 40)) {
+      const w = P.waterPoint || ear;
+      const a = r.next() * Math.PI * 2;
+      const d = 20 + 60 * r.next();
+      E.playAt(r.next() < 0.7 ? 'gull.call' : 'gull.cry', { x: w.x + Math.sin(a) * d, y: ear.y + 8 + 12 * r.next(), z: w.z - Math.cos(a) * d }, {});
+    }
+    // gardens: a crow
+    if (low && sunUp && (P.green > 0.3 || P.trees > 6) && this._timer('crow', dt, ready('birds') ? 90 : 35, ready('birds') ? 200 : 110)) {
+      E.playAt('crow.caw', at(25 + 40 * r.next(), 10 + 10 * r.next()), {});
+    }
+    // swifts screaming round the yards and along the streets, 15 May - 15 August, dawn and evening
+    if (low && day >= 135 && day <= 227 && ((time > 4 && time < 8) || (time > 18 && time < 22)) && P.space !== 'open' && this._timer('swift', dt, 25, 80)) {
+      E.playAt('swifts', at(15 + 20 * r.next(), 12 + 10 * r.next()), {});
+    }
+    // a siren somewhere within earshot every 15-25 min by day
+    if (time > 6 && time < 23.5 && this._timer('siren', dt, 900, 1500)) E.playAt('siren', at(300 + 400 * r.next(), 2), {});
+    // boat horns on the Neva in the navigation season, 00:45-01:30 (bridge openings)
+    if (P.neva && P.water < 300 && day >= 100 && day <= 334 && time > 0.75 && time < 1.5 && this._timer('horn', dt, 60, 180)) {
+      const w = P.waterPoint || ear;
+      E.playAt('boat.horn', { x: w.x + 200 * (r.next() - 0.5), y: 2, z: w.z + 200 * (r.next() - 0.5) }, {});
+    }
+    // cars passing in the street when no traffic system drives them
+    if (low && !ready('traffic') && P.roadPoint && P.roadDist < 25 && P.roadLevel >= 55 && P.space !== 'yard') {
+      const perMin = act.cars * (P.roadLevel >= 70 ? 18 : P.roadLevel >= 63 ? 7 : 2);
+      if (perMin > 0.05 && this._timer('car', dt, 30 / perMin, 90 / perMin)) E.playAt('car.passby', { x: P.roadPoint.x, y: 0.5, z: P.roadPoint.z }, { gain: 0.8 + 0.3 * r.next() });
+    }
+    // a tram bell near the rails when no transit system rings its own
+    if (low && !ready('transit') && P.tram < 40 && act.cars > 0.2 && this._timer('tram', dt, 90, 240)) E.playAt('tram.bell', at(15 + 25 * r.next(), 2), {});
+  }
+
+  dispose() {
+    for (const off of this._offs) off();
+    for (const h of this.beds.values()) h.stop(0.1);
+    for (const h of Object.values(this.own)) if (h) h.stop(0.1);
+    this.beds.clear();
+  }
+}

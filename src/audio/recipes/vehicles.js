@@ -315,3 +315,27 @@ export function carHorn(sr, r) {
   }
   return finish(out, sr);
 }
+
+/** An entry-phone and a heavy door in a yard: a two-tone beep 1 000 / 1 300 Hz for 1 s, the magnetic clunk,
+ *  the door closing 4 s later (life.md §11.3, row "entry-phone and door"). */
+export function entryDoor(sr, r) {
+  const out = new Float32Array(len(sr, 5.6));
+  const bn = len(sr, 1);
+  const beep = new Float32Array(bn);
+  const o = new Sine(sr);
+  for (let i = 0; i < bn; i++) {
+    const t = i / sr;
+    const f = Math.floor(t / 0.125) % 2 ? 1300 : 1000;
+    beep[i] = o.next(f) * trap(t, 1, 0.005, 0.01) * 0.6;
+  }
+  mixInto(out, beep, 0.02 * sr, 0.35);
+  // the lock releases: a click and a low clunk
+  mixInto(out, noiseGrain(sr, r, { f: 2500, q: 3, a: 0.0005, d: 0.003 }), 1.1 * sr, 0.5);
+  mixInto(out, toneGrain(sr, { f: 140, f1: 90, a: 0.002, d: 0.03, dur: 0.15 }), 1.1 * sr, 0.6);
+  // the door swings shut: a heavy thump and a rattle of the frame
+  const t = 4.6 + 0.4 * r.next();
+  mixInto(out, toneGrain(sr, { f: 85, f1: 55, a: 0.003, d: 0.08, dur: 0.5 }), t * sr, 1);
+  mixInto(out, noiseGrain(sr, r, { colour: 'pink', type: 'lowpass', f: 500, q: 0.7, a: 0.002, d: 0.05 }), t * sr, 0.8);
+  for (let k = 0; k < 4; k++) mixInto(out, noiseGrain(sr, r, { f: 1800 + 800 * r.next(), q: 4, a: 0.0005, d: 0.004 }), (t + 0.03 + k * 0.035) * sr, 0.3 / (k + 1));
+  return finish(out, sr, 0.1);
+}

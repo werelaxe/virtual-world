@@ -838,8 +838,12 @@ function head(b, lod) {
       b.plate(BONE.HEAD, REGION.BROW, 0, [x, C[1] + 0.031, zz - 0.003], [0.014, 0.001 * side, side * -0.004], [0, 0.0032, 0], [0, 0.3, -1]);
     }
     b.plate(BONE.HEAD, REGION.LIP, 0, [0, C[1] - 0.052, zf + 0.009], [0.017, 0, 0], [0, 0.0045, 0.001], [0, -0.1, -1]);
-    // glasses: a dark bar over the eyes
-    b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [0, C[1] + 0.014, zf + 0.004], s: [0.13, 0.02, 0.006] });
+    // glasses: two dark lenses on a bridge, the hinges reaching back into the head (no bar across the face)
+    for (const side of [-1, 1]) {
+      b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [side * 0.03, C[1] + 0.013, zf + 0.008], s: [0.034, 0.021, 0.004] });
+      b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [side * 0.056, C[1] + 0.018, zf + 0.026], s: [0.012, 0.005, 0.03] });
+    }
+    b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [0, C[1] + 0.018, zf + 0.004], s: [0.028, 0.005, 0.004] });
     // beard
     b.ellipsoid({
       bone: BONE.HEAD,

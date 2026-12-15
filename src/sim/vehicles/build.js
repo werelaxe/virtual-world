@@ -448,7 +448,8 @@ function loftBody(soup, b, info, lod) {
       const p = ring[k];
       const q = ring[k + 1];
       const cargo = us[i] > info.cabEnd + 0.01;
-      const mat = ko[k] <= 1 ? MAT.UNDER : cargo ? MAT.CARGO : MAT.PAINT;
+      // the whole end face is body (the fan from mid-height would paint a dark wedge with the underside code)
+      const mat = cargo ? MAT.CARGO : MAT.PAINT;
       if (dir < 0) soup.tri(0, cy, z, q[0], q[1], z, p[0], p[1], z, mat);
       else soup.tri(0, cy, z, p[0], p[1], z, q[0], q[1], z, mat);
     }
