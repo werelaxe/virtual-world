@@ -7,7 +7,8 @@
  * The lamp placement (worker) hangs the span wires on these lines; the wire renderer draws them. Both get the
  * same lines from `contactLines(nav)` (memoised per nav object).
  */
-import { CONTACT_HEIGHT } from './kinds.js';
+import { CONTACT_HEIGHT, PAIR_SPACING } from './kinds.js';
+import { hashFloat } from '../../core/rng.js';
 
 /**
  * @typedef {Object} ContactLine
@@ -135,4 +136,47 @@ export function linesForTile(C, i, j) {
   });
   offs[idx.length] = at;
   return { pts, offs, pair, primary };
+}
+
+/**
+ * The wires of every contact line, ready to draw: one polyline per wire (two for a trolleybus pair, `PAIR_SPACING`
+ * apart across the line), each point lowered by the sag of its bay between two hangers `bay` metres apart.
+ * @param {{lines: ContactLine[]}} C `contactLines` result
+ * @param {{bay?: number, sag?: number}} [o]
+ * @returns {Array<{wires: Float32Array[], x0: number, z0: number, x1: number, z1: number}>}
+ */
+export function contactWires(C, o = {}) {
+  const bay = o.bay || 30;
+  const sag = o.sag ?? 0.07;
+  const out = [];
+  for (const L of C.lines) {
+    const p = L.pts;
+    const n = p.length / 3;
+    if (n < 2) continue;
+    // arc length and the hanger phase (the same rhythm on both wires of a pair)
+    const s = new Float32Array(n);
+    for (let k = 1; k < n; k++) s[k] = s[k - 1] + Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 2] - p[k * 3 - 1]);
+    const phase = hashFloat('contact-bay', Math.round(p[0]), Math.round(p[2])) * bay;
+    const offs = L.pair ? [-PAIR_SPACING / 2, PAIR_SPACING / 2] : [0];
+    const wires = offs.map((off) => {
+      const w = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) {
+        const a = Math.max(0, k - 1);
+        const b = Math.min(n - 1, k + 1);
+        let dx = p[b * 3] - p[a * 3];
+        let dz = p[b * 3 + 2] - p[a * 3 + 2];
+        const l = Math.hypot(dx, dz) || 1;
+        dx /= l;
+        dz /= l;
+        const u = ((s[k] + phase) / bay) % 1;
+        // across the line in the ground plane (to the right of its direction)
+        w[k * 3] = p[k * 3] - dz * off;
+        w[k * 3 + 1] = p[k * 3 + 1] - sag * 4 * u * (1 - u);
+        w[k * 3 + 2] = p[k * 3 + 2] + dx * off;
+      }
+      return w;
+    });
+    out.push({ wires, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1 });
+  }
+  return out;
 }

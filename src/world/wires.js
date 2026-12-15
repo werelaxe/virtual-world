@@ -14,8 +14,8 @@
  */
 import { Group, Vector2 } from 'three';
 import { WireBatch } from './wires/batch.js';
-import { contactLines } from './wires/contact.js';
-import { WIRE, PAIR_SPACING } from './wires/kinds.js';
+import { contactLines, contactWires } from './wires/contact.js';
+import { WIRE } from './wires/kinds.js';
 import { SPAN_STRIDE } from './lamps/catalog.js';
 import { hashFloat } from '../core/rng.js';
 
@@ -90,7 +90,7 @@ const sys = {
     if (ctx.world.nav) {
       try {
         S.contact = contactLines(ctx.world.nav, { tileSize: ctx.city.tileSize });
-        S.contactPrepared = prepare(S.contact);
+        S.contactPrepared = contactWires(S.contact, { bay: BAY, sag: CONTACT_SAG });
       } catch (err) {
         console.warn('[wires] no contact lines:', err && err.message);
       }
@@ -141,46 +141,6 @@ const sys = {
     S = null;
   },
 };
-
-/**
- * Per contact line: the wire points (one or two wires), with the sag of the bays and the pair offset applied.
- * @returns {Array<{wires: Float32Array[], x0: number, z0: number, x1: number, z1: number}>}
- */
-function prepare(C) {
-  const out = [];
-  for (const L of C.lines) {
-    const p = L.pts;
-    const n = p.length / 3;
-    if (n < 2) continue;
-    // arc length and the hanger phase (same rhythm on both wires of a pair)
-    const s = new Float32Array(n);
-    for (let k = 1; k < n; k++) s[k] = s[k - 1] + Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 2] - p[k * 3 - 1]);
-    const phase = hashFloat('contact-bay', Math.round(p[0]), Math.round(p[2])) * BAY;
-    const offs = L.pair ? [-PAIR_SPACING / 2, PAIR_SPACING / 2] : [0];
-    const wires = offs.map((off) => {
-      const w = new Float32Array(n * 3);
-      for (let k = 0; k < n; k++) {
-        const a = Math.max(0, k - 1);
-        const b = Math.min(n - 1, k + 1);
-        let dx = p[b * 3] - p[a * 3];
-        let dz = p[b * 3 + 2] - p[a * 3 + 2];
-        const l = Math.hypot(dx, dz) || 1;
-        dx /= l;
-        dz /= l;
-        // normal in the ground plane (to the right of the direction)
-        const nx = -dz;
-        const nz = dx;
-        const u = ((s[k] + phase) / BAY) % 1;
-        w[k * 3] = p[k * 3] + nx * off;
-        w[k * 3 + 1] = p[k * 3 + 1] - CONTACT_SAG * 4 * u * (1 - u);
-        w[k * 3 + 2] = p[k * 3 + 2] + nz * off;
-      }
-      return w;
-    });
-    out.push({ wires, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1 });
-  }
-  return out;
-}
 
 function rebuild(cam, lamps, lv) {
   S.lastX = cam.x;
