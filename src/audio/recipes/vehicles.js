@@ -298,6 +298,13 @@ export function waterSlapGrain(sr, r) {
     const e = ar(t, 0.03, 0.08);
     out[i] = (lp.run(x) + 0.8 * body.run(x)) * e + hp.run(ws()) * 0.12 * hann(t - 0.15, 0.6);
   }
+  // the gloop: air pockets closing under the wave ring as small bubbles whose pitch rises as they shrink
+  const bubbles = 2 + Math.floor(r.next() * 4);
+  for (let k = 0; k < bubbles; k++) {
+    const f = 280 + 650 * r.next();
+    const g = toneGrain(sr, { f, f1: f * (1.2 + 0.3 * r.next()), a: 0.001, d: 0.02 + 0.03 * r.next(), dur: 0.15 });
+    mixInto(out, g, (0.02 + 0.3 * r.next()) * sr, 0.25 + 0.3 * r.next());
+  }
   return out;
 }
 

@@ -95,6 +95,7 @@ export function cannon(sr, r, o = {}) {
   }
   mixInto(out, rumble, 0.3 * sr, muffled ? 2.2 : 1.6);
   if (muffled) new Biquad('lowpass', 400, 0.7, sr).process(out);
+  new Biquad('highpass', 32, 0.7, sr).process(out); // the brown rumble's sub-audio drift only eats headroom
   fadeEnds(out, sr, 0.0005, 1.0);
   return normalize(out, 0.5);
 }

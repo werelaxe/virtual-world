@@ -162,7 +162,7 @@ export class Ambience {
         if (this.acoustic.has(key) || this._failedTiles.has(key)) continue;
         if (built >= 1 && !(di === 0 && dj === 0)) continue;
         const tile = tiles.get(ci + di, cj + dj);
-        if (!tile || tile.lod !== 'near' || !tile.bytes) continue;
+        if (!tile || tile.lod !== 'near' || tile.bytes === undefined) continue; // null bytes: a loaded empty tile
         try {
           this.acoustic.set(key, summarize(tile.data, T));
           built++;

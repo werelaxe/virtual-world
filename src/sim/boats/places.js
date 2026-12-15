@@ -1,0 +1,171 @@
+/**
+ * Where boats go in each city: routes (as waypoints on the water), landings and moored ships.
+ * Saint Petersburg follows life.md 8.2 (routes and schedules), 8.3 (traffic per waterway), 8.5 (ships that do
+ * not move) and street.md 7.4 (landings at the descents). Positions are lat/lon; they are snapped to the
+ * water graph at run time. DOM-free.
+ *
+ * A route waypoint: `[lat, lon, name?, flags?]` where `name` restricts the snap to edges of that waterway and
+ * flags `'turn'` makes the route turn round there (open water only).
+ */
+
+/**
+ * @typedef {Object} RouteDef
+ * @property {string} id
+ * @property {string} label Russian name of the trip (shown when riding)
+ * @property {Array<[number, number, string?, string?]>} points
+ * @property {boolean} closed
+ * @property {string[]} types vessel types that work this route, by weight `typeWeights`
+ * @property {number[]} [typeWeights]
+ * @property {number} weight share of the boats of a waterway that follow this route
+ * @property {boolean} [night] runs after 23:00 (Neva only)
+ */
+
+/** @type {Object<string, {routes: RouteDef[], landings: Object[], moored: Object[], flotilla: Object|null}>} */
+export const PLACES = {
+  spb: {
+    routes: [
+      {
+        // the standard rivers-and-canals loop (life.md 8.2): Fontanka north, the Neva, the Winter Canal, the
+        // Moika west, the Kryukov Canal south, the Fontanka back east
+        id: 'classic',
+        label: 'Реки и каналы: Фонтанка, Нева, Зимняя канавка, Мойка, Крюков канал',
+        closed: true,
+        points: [
+          [59.9341, 30.3431, 'Фонтанка'],
+          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9493, 30.3290, 'Нева'],
+          [59.9418, 30.3180, 'Зимняя канавка'],
+          [59.9402, 30.3193, 'Мойка'],
+          [59.9318, 30.3060, 'Мойка'],
+          [59.9245, 30.2967, 'Крюков канал'],
+          [59.9175, 30.3040, 'Фонтанка'],
+          [59.9290, 30.3330, 'Фонтанка'],
+        ],
+        types: ['fontanka', 'moika', 'launch'],
+        typeWeights: [6, 3, 1],
+        weight: 1,
+      },
+      {
+        id: 'classic-back',
+        label: 'Реки и каналы: Мойка, Зимняя канавка, Нева, Фонтанка',
+        closed: true,
+        points: [
+          [59.9290, 30.3330, 'Фонтанка'],
+          [59.9175, 30.3040, 'Фонтанка'],
+          [59.9245, 30.2967, 'Крюков канал'],
+          [59.9318, 30.3060, 'Мойка'],
+          [59.9402, 30.3193, 'Мойка'],
+          [59.9418, 30.3180, 'Зимняя канавка'],
+          [59.9493, 30.3290, 'Нева'],
+          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9341, 30.3431, 'Фонтанка'],
+        ],
+        types: ['fontanka', 'moika', 'launch'],
+        typeWeights: [5, 3, 1],
+        weight: 0.6,
+      },
+      {
+        // the Griboyedov Canal tour (life.md 8.2): small boats only, about 30 bridges
+        id: 'griboedov',
+        label: 'Канал Грибоедова: тридцать мостов',
+        closed: true,
+        points: [
+          [59.9408, 30.3285, 'канал Грибоедова'],
+          [59.9353, 30.3266, 'канал Грибоедова'],
+          [59.9280, 30.3140, 'канал Грибоедова'],
+          [59.9230, 30.3010, 'канал Грибоедова'],
+          [59.9245, 30.2967, 'Крюков канал'],
+          [59.9290, 30.2930, 'Мойка'],
+          [59.9318, 30.3060, 'Мойка'],
+          [59.9402, 30.3193, 'Мойка'],
+          [59.9416, 30.3250, 'Мойка'],
+        ],
+        types: ['moika', 'launch', 'runabout', 'rib'],
+        typeWeights: [5, 3, 1, 1],
+        weight: 0.8,
+      },
+      {
+        // small craft round the Moika and the Fontanka without the Neva
+        id: 'moika-fontanka',
+        label: 'Мойка и Фонтанка',
+        closed: true,
+        points: [
+          [59.9416, 30.3300, 'Мойка'],
+          [59.9412, 30.3370, 'Мойка'],
+          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9341, 30.3431, 'Фонтанка'],
+          [59.9175, 30.3040, 'Фонтанка'],
+          [59.9245, 30.2967, 'Крюков канал'],
+          [59.9318, 30.3060, 'Мойка'],
+          [59.9402, 30.3193, 'Мойка'],
+        ],
+        types: ['launch', 'runabout', 'rib', 'taxi', 'moika'],
+        typeWeights: [4, 2, 2, 1, 2],
+        weight: 0.6,
+      },
+      {
+        // Neva cruises: between the English Embankment and the Liteyny Bridge, turning in the wide river
+        id: 'neva',
+        label: 'Нева: от Английской набережной до Литейного моста',
+        closed: true,
+        points: [
+          [59.9335, 30.2880, 'Большая Нева', 'turn'],
+          [59.9405, 30.3070, 'Большая Нева'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9520, 30.3480, 'Нева', 'turn'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9405, 30.3070, 'Большая Нева'],
+        ],
+        types: ['neva', 'banquet', 'fontanka', 'taxi', 'rib', 'launch'],
+        typeWeights: [5, 1, 3, 2, 2, 1],
+        weight: 1,
+        night: true,
+      },
+      {
+        // round the Peter and Paul Fortress: the Neva, the Kronverk strait, the Malaya Neva
+        id: 'fortress',
+        label: 'Вокруг Петропавловской крепости',
+        closed: true,
+        points: [
+          [59.9469, 30.3215, 'Нева'],
+          [59.9513, 30.3238, 'Кронверкский пролив'],
+          [59.9524, 30.3151, 'Кронверкский пролив'],
+          [59.9490, 30.3086, 'Кронверкский пролив'],
+          [59.9460, 30.3084, 'Малая Нева'],
+        ],
+        types: ['rib', 'launch', 'runabout', 'taxi'],
+        typeWeights: [3, 2, 2, 1],
+        weight: 0.5,
+      },
+    ],
+    /**
+     * Landings: `[lat, lon, waterway, label, kind]`. kind `canal` (pontoon with a tent), `neva` (a bigger
+     * floating stage), `meteor` (the hydrofoil pier). Canal landings are added every 350-500 m besides these.
+     */
+    landings: [
+      [59.9338, 30.3434, 'Фонтанка', 'Причал у Аничкова моста', 'canal'],
+      [59.9333, 30.3423, 'Фонтанка', 'Причал «Фонтанка, 27»', 'canal'],
+      [59.9406, 30.3209, 'Мойка', 'Причал «Мойка, 12»', 'canal'],
+      [59.9355, 30.3260, 'канал Грибоедова', 'Причал у Казанского моста', 'canal'],
+      [59.9410, 30.3265, 'Мойка', 'Причал «Конюшенное ведомство»', 'canal'],
+      [59.9394, 30.3045, 'Большая Нева', 'Дворцовая пристань', 'neva'],
+      [59.9368, 30.3016, 'Большая Нева', 'Сенатская пристань', 'neva'],
+      [59.9337, 30.2898, 'Большая Нева', 'Английская набережная', 'neva'],
+      [59.9419, 30.3152, 'Нева', 'Дворцовая набережная', 'neva'],
+    ],
+    /**
+     * Moored ships (life.md 8.5): `{ type, lat, lon, heading?, months?, label }`. Heading: compass degrees of
+     * the bow; omitted: along the bank. `months`: 1-based months when the ship is there (default all year).
+     */
+    moored: [
+      { type: 'frigate', lat: 59.9467, lon: 30.3110, label: 'Фрегат-ресторан у Мытнинской набережной' },
+      { type: 'restaurant', lat: 59.9518, lon: 30.3240, label: 'Плавучий ресторан' },
+      { type: 'restaurant', lat: 59.9440, lon: 30.2950, label: 'Дебаркадер у Университетской набережной' },
+      { type: 'cruise', lat: 59.9326, lon: 30.2850, months: [5, 6, 7, 8, 9], label: 'Речной круизный теплоход' },
+    ],
+    /** The night flotilla before Palace Bridge opens (life.md 10.4, 8.4). */
+    flotilla: { bridge: 'Дворцовый мост', lat: 59.9411, lon: 30.3082 },
+    /** The hydrofoils to Peterhof (life.md 8.1, 8.2): the pier and where they leave the city westwards. */
+    meteor: { pier: [59.9394, 30.3045], west: [59.9230, 30.2600] },
+  },
+};

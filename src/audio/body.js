@@ -1,20 +1,28 @@
 /**
- * The listener's own body (life.md §11.1 "the listener: own footsteps, own wind when flying"):
+ * The listener's own body (life.md §11.1 "the listener: own footsteps, own wind when flying"), from the events of
+ * the player controller (src/player/controller.js):
  *
- * - `player:step` `{ surface?, speed? }` -> a footstep on that surface (a ground material of
+ * - `player:step` `{ surface?, speed?, run?, swim? }` -> a footstep on that surface (a ground material of
  *   `ctx.world.ground.materialAt` or a Way surface; looked up under the feet when missing), louder and brighter
- *   when running, on snow or wet asphalt as the weather says;
- * - `player:land` `{ speed?|impact?|vy?, surface? }` -> a body thump plus a step on the surface;
- * - `player:splash` `{ speed? }` -> falling into the water;
+ *   when running, on snow or wet asphalt as the weather says; a swimming stroke is a soft splash;
+ * - `player:jump` -> the scuff of the take-off;
+ * - `player:land` `{ speed (vertical, m/s; 0 for a touch-down from flight)?, surface? }` -> a body thump plus a
+ *   step on the surface;
+ * - `player:splash` `{ speed?, kick? }` -> falling into the water (a kick: a small one);
  * - flying: the rush of air rising with speed.
  *
- * Until the controller emits `player:step`, steps are derived here from `ctx.player` (walk mode, on the ground,
- * one step per stride); the first real `player:step` event switches this stand-in off for good, so the two never
- * play together. Landing and splashing are derived the same way until their events arrive.
+ * Without the `player` system (or before it sends its first event of a kind), steps, landings and splashes are
+ * derived here from `ctx.player` (walk mode, on the ground, one step per stride); the first real event of a kind
+ * switches its stand-in off for good, so the two never play together.
  */
 import { stepName } from './library.js';
 
 const PRESENCE = 2; // own steps sit 6 dB above what a microphone at the ear would get: they carry the walk
+
+function num(v, fallback) {
+  const n = Number(v);
+  return v !== null && v !== undefined && Number.isFinite(n) ? n : fallback;
+}
 
 export class Body {
   /**
@@ -40,6 +48,9 @@ export class Body {
         ev.on('player:step', (p) => {
           this.events.step = true;
           this.step(p || {});
+        }),
+        ev.on('player:jump', () => {
+          this.step({ speed: 1.2, scuff: true });
         }),
         ev.on('player:land', (p) => {
           this.events.land = true;
@@ -80,28 +91,32 @@ export class Body {
    * @param {{surface?: string, speed?: number}} p
    */
   step(p) {
-    const surface = p.surface || this._surface();
+    const surface = p.swim ? 'water' : p.surface || this._surface();
     const name = stepName(surface, this._weather());
-    const speed = Math.max(0, Number(p.speed) || 1.4);
-    const run = Math.min(1, Math.max(0, (speed - 2) / 3));
+    const speed = Math.max(0, num(p.speed, 1.4));
+    const run = p.run ? Math.max(0.5, Math.min(1, (speed - 2) / 3)) : Math.min(1, Math.max(0, (speed - 2) / 3));
     this._n++;
     const jitter = ((this._n * 0.618034) % 1) - 0.5;
     this.lastStep = name;
-    return this.engine.play(name, { gain: PRESENCE * (0.55 + 0.25 * Math.min(1, speed / 2) + 0.3 * run), rate: 1 + 0.06 * jitter + 0.04 * run });
+    let g = PRESENCE * (0.55 + 0.25 * Math.min(1, speed / 2) + 0.3 * run);
+    if (p.swim) g *= 0.6; // a stroke: the hands slip in, the water gurgles
+    if (p.scuff) g *= 0.45;
+    return this.engine.play(name, { gain: g, rate: 1 + 0.06 * jitter + 0.04 * run - (p.swim ? 0.12 : 0) });
   }
 
   /** @param {{speed?: number, impact?: number, vy?: number, surface?: string}} p */
   land(p) {
-    const v = Math.abs(Number(p.impact ?? p.speed ?? p.vy) || 4);
-    const g = Math.min(1.5, 0.3 + v / 8);
-    this.engine.play('player.land', { gain: PRESENCE * g });
-    this.step({ surface: p.surface, speed: 3 + v });
+    const v = Math.abs(num(p.impact ?? p.speed ?? p.vy, 4));
+    // a touch-down from flight (speed 0) is only a step; a jump or a fall adds the thump of the body
+    if (v > 1) this.engine.play('player.land', { gain: PRESENCE * Math.min(1.5, 0.15 + v / 8) });
+    this.step({ surface: p.surface, speed: 1.5 + v });
   }
 
   /** @param {{speed?: number}} p */
   splash(p) {
-    const v = Math.abs(Number(p.speed) || 4);
-    this.engine.play('player.splash', { gain: Math.min(1.5, 0.5 + v / 8) });
+    const v = Math.abs(num(p.speed, 4));
+    if (p.kick) this.step({ swim: true, speed: 2 });
+    else this.engine.play('player.splash', { gain: Math.min(1.5, 0.4 + v / 8), rate: v < 3 ? 1.15 : 1 });
   }
 
   /** @param {number} dt */
@@ -123,7 +138,9 @@ export class Body {
       this._air = false;
       return;
     }
-    // ---- stand-ins until the controller sends its events
+    // ---- stand-ins while no controller sends its events
+    const sys = this.ctx.engine && this.ctx.engine.systems;
+    if (sys && typeof sys.isReady === 'function' && sys.isReady('player')) return;
     const grounded = pl.grounded !== false;
     if (!this.events.land) {
       if (!grounded) this._vy = Math.min(this._vy, v ? v.y : 0);

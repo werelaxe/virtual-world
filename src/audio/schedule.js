@@ -126,7 +126,7 @@ export class Schedule {
     if (dt === 0) return;
     const t0 = this.prev;
     const crossesMidnight = t < t0;
-    const spans = crossesMidnight ? [[t0, 24, this.prevDay], [-1e-9, t, day]] : [[t0, t, day]];
+    const spans = crossesMidnight ? [[t0, 24, this.prevDay], [0, t, day]] : [[t0, t, day]]; // 00:00 is the 24:00 of the day before
     for (const [a, b, d] of spans) {
       for (const m of marksBetween(a, b)) this._mark(m, listener);
       this._ring(a, b, d, env, listener);
@@ -199,7 +199,7 @@ export class Schedule {
     if (left < 8) return;
     if (duration !== undefined) duration = Math.min(duration, left);
     const name = w.kind === 'blagovest' ? 'bells.blagovest' : 'bells.trezvon';
-    const o = { pitch: tw.pitch, scale: tw.pitch / 120, offset, seed: hashFloat('tower', tw.id, d) * 1e9 };
+    const o = { pitch: tw.pitch, scale: tw.pitch / 120, offset: offset / scale, seed: hashFloat('tower', tw.id, d) * 1e9 };
     if (duration !== undefined) o.duration = duration;
     if (w.kind === 'trezvon') o.bursts = w.bursts || 1;
     this.engine.playAt(name, tw, o);

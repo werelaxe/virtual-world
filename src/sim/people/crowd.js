@@ -137,6 +137,10 @@ export class Crowd {
     this.seat = new Int32Array(cap).fill(NONE);
     this.fixedId = new Int32Array(cap).fill(NONE);
     this.blocked = new Float32Array(cap);
+    /** Held up nose to nose by someone coming the other way (set by `_avoid`). */
+    this.headOn = new Uint8Array(cap);
+    /** Seconds left of squeezing past someone on a narrow path (onto its edges). */
+    this.squeezeT = new Float32Array(cap);
     this._prevWd = new Int32Array(cap).fill(NONE);
     /** A mapped crossing ahead: the lane after the crossing footway (`plan`) chosen when it was approved. */
     this.plan = new Int32Array(cap).fill(NONE);
@@ -620,6 +624,8 @@ export class Crowd {
     this.nextStop[i] = 40 + r.next() * 80;
     this.think[i] = r.next() * 0.5;
     this.blocked[i] = 0;
+    this.headOn[i] = 0;
+    this.squeezeT[i] = 0;
     this.leader[i] = NONE;
     this.why[i] = WHY.NONE;
     this.timer[i] = 0;
@@ -773,9 +779,9 @@ export class Crowd {
           near = d1 + 0.2;
           far = d1 + 1.4;
         } else {
-          // no pavement at all between the roadway and a wall: along the edge
-          near = d1 - 0.8;
-          far = d1 - 0.2;
+          // no pavement at all between the roadway and a wall: along the edge, wide enough for two to pass
+          near = d1 - 1.35;
+          far = d1 - 0.25;
         }
         sLo = right ? near : -far;
         sHi = right ? far : -near;
@@ -1636,7 +1642,7 @@ export class Crowd {
       this._band(c.wd);
       dl += (c.lateral - this._lo > this._hi - c.lateral ? -0.8 : 0.8) * pl;
     }
-    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl));
+    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), this.squeezeT[i] > 0 ? 0.5 : 0);
     if (m === MODE.WALK) {
       const sh = this.shift[i] + (dl > 0 ? Math.min(dl, 0.15) : Math.max(dl, -0.15));
       this.shift[i] = sh > 1.5 ? 1.5 : sh < -1.5 ? -1.5 : sh;
@@ -1660,6 +1666,7 @@ export class Crowd {
     let crowd = 0;
     let lo = -9;
     let hi = 9;
+    let headOn = 0;
     const n = this._gn;
     const ci = Math.floor((xi - this._gx0) / CELL);
     const cj = Math.floor((zi - this._gz0) / CELL);
@@ -1715,6 +1722,7 @@ export class Crowd {
             if (ahead < 1.4 && c < 0.45 && c > -0.45) {
               const cap = (ahead - 0.55) * 1.2;
               if (cap < vCap) vCap = cap;
+              headOn = 1;
             }
           } else {
             // standing, sitting or crossing our way: go round (by the right when straight ahead), else wait
@@ -1776,6 +1784,7 @@ export class Crowd {
     // a dense crowd walks slower (Weidmann)
     if (crowd > 4) vCap = Math.min(vCap, this.vPref[i] * Math.max(0.72, 1 - 0.035 * (crowd - 4)));
     this.vCap[i] = vCap < 0 ? 0 : vCap;
+    this.headOn[i] = headOn;
     this.sideLo[i] = sLo;
     this.sideHi[i] = sHi;
     return shift;
@@ -1867,7 +1876,9 @@ export class Crowd {
       this._hi = NUDGE + 0.2;
     } else this._band(c.wd);
     if (camD2 < 6400 || (this._frame + i) % 3 === 0) {
-      const want = this._avoid(i, c.onStep ? this.nudge[i] : c.lateral, this._lo, this._hi, this.v[i]);
+      // held up for a while on a narrow path: the edges of the path count too
+      const sq = !c.onStep && this.squeezeT[i] > 0 ? 0.5 : 0;
+      const want = this._avoid(i, c.onStep ? this.nudge[i] : c.lateral, this._lo - sq, this._hi + sq, this.v[i]);
       // a follower walking abreast and held up by someone else: into file behind the leader for a while
       if (ld >= 0 && this.back[i] < 0.5 && this.vCap[i] < 0.6 && this.vCap[i] < target) this.file[i] = 4;
       // the lateral target: keep right, plus the sidestep, inside the pavement
@@ -1881,6 +1892,13 @@ export class Crowd {
     // two people nose to nose on the curve between two paths cannot turn round: after 5 s they edge past each
     // other slowly (the separation pushes them apart sideways)
     if (c.onStep && this.blocked[i] > 5 && vCap < 0.4) vCap = 0.4;
+    // nose to nose on a path too narrow to pass: both step onto its edges for a few seconds and squeeze by
+    if (!c.onStep && this.headOn[i] === 1 && this.blocked[i] > 1.5 && this._hi - this._lo < 1.5) this.squeezeT[i] = 3;
+    const squeeze = !c.onStep && this.squeezeT[i] > 0;
+    if (squeeze) {
+      this.squeezeT[i] -= dt;
+      if (this.squeezeT[i] < 2.2 && vCap < 0.35) vCap = 0.35;
+    } else this.squeezeT[i] = 0;
     const goal = Math.min(target, vCap);
     const v0 = this.v[i];
     const v = goal > v0 ? Math.min(goal, v0 + 1.1 * dt) : Math.max(goal, v0 - 3.2 * dt);
@@ -1893,7 +1911,7 @@ export class Crowd {
         latT = this.cursors[ld].lateral + (f > 0 ? 0 : this.side[i]) + this.shift[i];
         if (f > 0) this.file[i] = f - dt;
       }
-      latT = this._clampLat(c.wd, latT);
+      latT = this._clampLat(c.wd, latT, squeeze ? 0.5 : 0);
       // off this lane's band (just come round a corner from a lane that ran elsewhere): back in on a diagonal
       const off = c.lateral < this._lo || c.lateral > this._hi;
       if (latT > this.sideHi[i]) latT = this.sideHi[i];
@@ -2070,10 +2088,11 @@ export class Crowd {
   }
 
   /** Keep a lateral position on the pavement: inside its width and off the carriageway beside it. */
-  _clampLat(wd, lat) {
+  /** Clamp a lateral to the lane's band (`ext` metres more on each side: squeezing past on a narrow path). */
+  _clampLat(wd, lat, ext = 0) {
     this._band(wd);
-    let lo = this._lo + 0.3;
-    let hi = this._hi - 0.3;
+    let lo = this._lo + 0.3 - ext;
+    let hi = this._hi - 0.3 + ext;
     if (lo > hi) lo = hi = (lo + hi) * 0.5;
     return lat < lo ? lo : lat > hi ? hi : lat;
   }
@@ -2108,6 +2127,8 @@ export class Crowd {
     const lat = c.lateral;
     c.place(c.wd ^ 1, Math.max(0, len - c.s), -lat);
     this.v[i] = 0;
+    // a leader turning round would walk into its own group: the others go on alone
+    for (let j = 0; j < this.cap; j++) if (this.leader[j] === i) this.leader[j] = NONE;
   }
 
   /** Occasional decisions of a walker: stop at a shop window, take a photograph, look around. */
