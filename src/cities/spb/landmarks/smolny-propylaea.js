@@ -111,7 +111,7 @@ export function collision(c, env) {
     for (const x of xs) {
       for (let i = 0; i < N; i++) {
         const z = b.z0 + 0.55 + LV.colD / 2 + (i * (b.d - 1.1 - LV.colD)) / (N - 1);
-        c.cylinder({ x, z, r: LV.colD / 2, y0: 0, y1: LV.step * LV.steps + LV.colH });
+        c.cylinder({ x, z, r: LV.colD / 2, n: 8, y0: 0, y1: LV.step * LV.steps + LV.colH });
       }
     }
     c.box({ x: b.cx, z: b.cz, w: b.w, d: b.d, y0: LV.step * LV.steps + LV.colH, y1: LV.step * LV.steps + LV.colH + LV.ent + LV.parapet });

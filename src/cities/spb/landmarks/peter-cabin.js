@@ -159,6 +159,6 @@ function rectRing([x0, x1, z0, z1]) {
 
 export function collision(c, env) {
   const o = env.outline(OSM);
-  if (o) c.wall(o.ring, 0, LV.ridge - 1.5);
+  if (o) c.ring(o.ring, 0, LV.ridge - 1.5);
   c.box({ x: BUST.x, z: BUST.z, w: 1.3, d: 1.3, y0: 0, y1: BUST.ped + 1 });
 }
