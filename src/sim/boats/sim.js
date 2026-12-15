@@ -1,0 +1,699 @@
+/**
+ * Water traffic simulation (life.md 8.2-8.4, 10.4), DOM-free and three-free: boats on the routes of
+ * routes.js keep their lane (to the right), slow down in the canals, at bends and under bridges, move across
+ * to where a bridge is high enough (and take turns under narrow ones), follow and give way to each other,
+ * moor at the landings, and appear and vanish out of the player's sight by distance. The night flotilla at
+ * Palace Bridge and the hydrofoils leaving the Palace pier are special boats of the same pool.
+ *
+ * ```js
+ * const sim = new BoatSim({ net, routes, stops, rng: 1, water });
+ * sim.update(dt, { hours, doy, weather, wind, px, pz, fx, fz, radius, density, warm });
+ * for (const b of sim.boats) draw(b.x, b.y, b.z, b.yaw, b.pitch, b.roll);
+ * ```
+ * Boats are plain objects (`Boat`); the renderer keeps its instance id in `boat.inst`.
+ */
+import { passInterval } from './network.js';
+import { TYPES, WATER, waterClass, vesselClass, CANAL_LIVERIES, BOAT_NAMES } from './types.js';
+import { Rng, hashFloat } from '../../core/rng.js';
+import { boatsPerKm, flotillaFactor, occupancy, inSeason, meteorPhase } from './schedule.js';
+
+/** Boat modes. */
+export const MODE = Object.freeze({ RUN: 0, MOORED: 1, STATION: 2, METEOR: 3, PIER: 4 });
+
+/** Types allowed at night on the Neva (small craft are banned 23:00-05:00, life.md 8.4). */
+const NIGHT_TYPES = new Set(['neva', 'banquet']);
+/** Types that call at the landings. */
+const STOPPING = { fontanka: 0.45, moika: 0.45, neva: 0.35, banquet: 0.15, taxi: 0.3 };
+
+const _o = { x: 0, z: 0, hx: 0, hz: 0, i: 0 };
+const _o2 = { x: 0, z: 0, hx: 0, hz: 0, i: 0 };
+
+/**
+ * @typedef {Object} Boat
+ * @property {number} id @property {import('./types.js').VesselType} t
+ * @property {import('./routes.js').RouteEntry|null} r route (null for station boats)
+ * @property {number} s metres along the route @property {number} d lateral offset from the lane (+ right)
+ * @property {number} v speed m/s @property {number} mode MODE
+ * @property {number} x @property {number} y @property {number} z world position of the waterline origin
+ * @property {number} hx @property {number} hz unit heading @property {number} yaw radians (0 = north)
+ * @property {number} pitch @property {number} roll @property {number} lift hydrofoil lift, m
+ * @property {Object} look see batch.js BoatLook
+ * @property {number} inst renderer instance id (-1 none) @property {number} lod
+ * @property {number} wait seconds left at a landing @property {Object|null} stop next landing call
+ * @property {boolean} ridden the player is aboard
+ */
+
+export class BoatSim {
+  /**
+   * @param {Object} o
+   * @param {import('./routes.js').RouteEntry[]} o.routes
+   * @param {Object<string, Object[]>} [o.stops] landing calls per route id: `{ s, delta, landing }` sorted by s
+   * @param {number} [o.seed]
+   * @param {{heightAt?: Function, addWake?: Function}} [o.water]
+   * @param {Array<{x: number, z: number, hx: number, hz: number}>} [o.stations] flotilla stations
+   * @param {import('./routes.js').RouteEntry|null} [o.meteor] the hydrofoils' way out (open route)
+   * @param {number} [o.meteorFoilAt] metres along it where the hydrofoil may rise onto its foils
+   */
+  constructor(o) {
+    this.routes = o.routes;
+    this.stops = o.stops || {};
+    this.water = o.water || {};
+    this.stations = o.stations || [];
+    this.meteorRoute = o.meteor || null;
+    this.meteorFoilAt = o.meteorFoilAt ?? 600;
+    this.rng = new Rng(o.seed ?? 1);
+    /** @type {Boat[]} */
+    this.boats = [];
+    this._id = 1;
+    /** bridge id -> boat id holding a narrow passage */
+    this.reserved = new Map();
+    /** landing key -> boat id moored or approaching */
+    this.landingBusy = new Map();
+    /** landing keys where the player waits: boats call there */
+    this.service = new Set();
+    this.time = 0;
+    this.stats = { spawned: 0, despawned: 0, overlaps: 0, underLow: 0, stalls: 0 };
+    this._prepareDensity();
+    /** flotilla station -> boat */
+    this._station = new Array(this.stations.length).fill(null);
+    this._meteorCycle = -1;
+    /** called with (boat) when a boat is added or removed: the renderer hooks these */
+    this.onAdd = null;
+    this.onRemove = null;
+  }
+
+  /** Share of each route of the boats of every waterway it uses, per route sample. */
+  _prepareDensity() {
+    const weight = new Map(); // waterway name -> sum of weights
+    for (const e of this.routes) {
+      const seen = new Set();
+      const R = e.route;
+      for (let i = 0; i < R.n; i += 10) {
+        const nm = R.net.edges[R.edge[i]].name;
+        if (seen.has(nm)) continue;
+        seen.add(nm);
+        weight.set(nm, (weight.get(nm) || 0) + e.weight);
+      }
+    }
+    for (const e of this.routes) {
+      const R = e.route;
+      const share = new Float32Array(R.n);
+      const names = new Array(R.n);
+      const river = new Uint8Array(R.n);
+      for (let i = 0; i < R.n; i++) {
+        const E = R.net.edges[R.edge[i]];
+        names[i] = E.name;
+        share[i] = e.weight / (weight.get(E.name) || e.weight);
+        river[i] = R.half[i] * 2 >= 90 ? 1 : 0;
+      }
+      e._share = share;
+      e._names = names;
+      e._river = river;
+    }
+  }
+
+  /**
+   * Advance the traffic.
+   * @param {number} dt seconds
+   * @param {Object} w
+   * @param {number} w.hours @param {number} w.doy @param {number} [w.weather] factor @param {number} [w.wind]
+   * @param {number} w.px @param {number} w.pz player @param {number} [w.fx] @param {number} [w.fz] view direction
+   * @param {number} w.radius simulation radius (draw distance) @param {number} [w.density] setting factor
+   * @param {boolean} [w.warm] fill at once anywhere (after a teleport / at start)
+   * @param {number} [w.openBridges] 0..1 how far Palace Bridge is open (flotilla holds while it opens)
+   */
+  update(dt, w) {
+    this.time += dt;
+    const density = w.density ?? 1;
+    // landing services expire
+    this._populate(w, density);
+    this._flotilla(w, density);
+    this._meteor(w);
+    for (const b of this.boats) this._step(b, dt, w);
+    this._pose(dt);
+    // despawn
+    for (let k = this.boats.length - 1; k >= 0; k--) {
+      const b = this.boats[k];
+      if (b.dead) this._remove(k);
+    }
+    this.warmDone = true;
+  }
+
+  /* ---------------------------------------------------------------------------------------------------- */
+
+  /** Wanted boats per route near the player, and spawning / despawning to match. */
+  _populate(w, density) {
+    const R2 = w.radius * w.radius;
+    const night = w.hours >= 23 || w.hours < 5;
+    const fx = w.fx ?? 0, fz = w.fz ?? -1;
+    for (const e of this.routes) {
+      if (!e.types.length) continue;
+      const R = e.route;
+      // expected count on the part of the route within the radius
+      let want = 0;
+      const when = { hours: w.hours, doy: w.doy, weather: w.weather ?? 1, wind: w.wind ?? 0 };
+      const step = R.step * 8;
+      const cands = this._cands || (this._cands = []);
+      cands.length = 0;
+      let cw = 0;
+      for (let i = 0; i < R.n; i += 8) {
+        const dx = R.x[i] - w.px, dz = R.z[i] - w.pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > R2) continue;
+        if (night && !e.night) continue;
+        const k = boatsPerKm(e._names[i], !!e._river[i], when) * e._share[i] * density;
+        if (k <= 0) continue;
+        want += (k * step) / 1000;
+        // spawn candidates: out of sight (far or behind) unless warm
+        const d = Math.sqrt(d2);
+        const behind = (dx * fx + dz * fz) / (d || 1) < -0.25;
+        if (w.warm || (d > w.radius * 0.55 && d < w.radius * 0.95) || (behind && d > 120)) {
+          cw += k;
+          cands.push(i, cw);
+        }
+      }
+      let have = 0;
+      for (const b of this.boats) if (b.r === e && b.mode !== MODE.STATION) have++;
+      // hysteresis: spawn below want - 0.5, despawn above want + 1.5
+      const target = Math.round(want);
+      let guard = 0;
+      while (have < target && cands.length && guard++ < 40) {
+        const u = this.rng.next() * cw;
+        let j = 0;
+        while (j < cands.length - 2 && cands[j + 1] < u) j += 2;
+        const i = cands[j];
+        const b = this._spawn(e, i * R.step + this.rng.range(0, step), night, w);
+        if (!b) break;
+        have++;
+      }
+      if (have > target + 1) {
+        // drop the farthest boat that is out of sight
+        let far = null, fd = 0;
+        for (const b of this.boats) {
+          if (b.r !== e || b.ridden || b.mode === MODE.MOORED) continue;
+          const dx = b.x - w.px, dz = b.z - w.pz;
+          const d = Math.hypot(dx, dz);
+          const behind = (dx * fx + dz * fz) / (d || 1) < -0.25;
+          if ((d > w.radius * 0.6 || (behind && d > 150)) && d > fd) (far = b), (fd = d);
+        }
+        if (far) far.dead = true;
+      }
+    }
+    // anything beyond the radius goes (the ridden boat never)
+    const out2 = (w.radius * 1.15) ** 2;
+    for (const b of this.boats) {
+      if (b.ridden || b.mode === MODE.STATION || b.mode === MODE.PIER) continue;
+      const dx = b.x - w.px, dz = b.z - w.pz;
+      if (dx * dx + dz * dz > out2) b.dead = true;
+      // the canals empty after 23:00; small craft leave the Neva at night
+      if (night && b.mode === MODE.RUN && !NIGHT_TYPES.has(b.t.id) && (dx * dx + dz * dz > 250 * 250 || w.warm)) b.dead = true;
+    }
+  }
+
+  /** Pick a type for a route. */
+  _pickType(e, night) {
+    let tot = 0;
+    for (let k = 0; k < e.types.length; k++) if (!night || NIGHT_TYPES.has(e.types[k])) tot += e.weights[k];
+    if (tot <= 0) return null;
+    let u = this.rng.next() * tot;
+    for (let k = 0; k < e.types.length; k++) {
+      if (night && !NIGHT_TYPES.has(e.types[k])) continue;
+      u -= e.weights[k];
+      if (u <= 0) return TYPES[e.types[k]];
+    }
+    return TYPES[e.types[e.types.length - 1]];
+  }
+
+  /** A new boat on a route at s, if there is room. */
+  _spawn(e, s, night, w) {
+    const t = this._pickType(e, night);
+    if (!t) return null;
+    const R = e.route;
+    s = R.wrap(s);
+    R.sample(s, 0, _o);
+    // room: no boat within its length either way, not under a bridge
+    for (const b of this.boats) {
+      const dx = b.x - _o.x, dz = b.z - _o.z;
+      if (dx * dx + dz * dz < (t.length + b.t.length + 10) ** 2) return null;
+    }
+    for (const c of R.crossings) if (Math.abs(R.wrap(c.s - s + R.length / 2) - R.length / 2) < c.reach + t.length) return null;
+    const b = this._make(t, e, s, 0);
+    b.v = this._cruise(b, _o.i) * this.rng.range(0.7, 1);
+    b.x = _o.x;
+    b.z = _o.z;
+    b.hx = _o.hx;
+    b.hz = _o.hz;
+    this._nextStop(b, w);
+    return b;
+  }
+
+  _make(t, e, s, mode) {
+    const id = this._id++;
+    const rng = new Rng(id * 7919 + 13);
+    const look = { hull: 0xf2f1ec, band: 0x1d3f8a, name: rng.int(0, Math.min(32, BOAT_NAMES.length) - 1), seed: rng.int(0, 1023), bits: 1, occupancy: 0.6, hiddenSeat: 0 };
+    if (t.canal || t.id === 'pontoon' || t.id === 'stage') {
+      const lv = rng.weighted(CANAL_LIVERIES.map((l) => l.w));
+      const L = CANAL_LIVERIES[lv];
+      look.hull = L.hull;
+      look.band = rng.pick(L.band);
+    }
+    if (t.id === 'rib') look.band = rng.pick([0x5a5e64, 0x3a3e44, 0xe86a1a, 0x22262a]);
+    if (t.id === 'taxi') (look.hull = 0xf4f2ea), (look.band = 0xf2c21b);
+    if (t.id === 'runabout') (look.hull = 0x7a3f1e), (look.band = 0xd8d0c0);
+    if (t.id === 'neva') (look.hull = 0xf4f4f0), (look.band = rng.pick([0x1d3f8a, 0x1f5fa8, 0x1d6a4a]));
+    if (t.id === 'banquet') (look.hull = rng.pick([0xf4f4f0, 0x1c2b4a, 0xf4f4f0])), (look.band = rng.pick([0xc9a54a, 0x1d3f8a, 0xb3262a]));
+    if (t.id === 'meteor') (look.hull = 0xf0f0ec), (look.band = rng.pick([0x1f5fa8, 0x1d3f8a, 0xb3262a])), (look.name = 24 + rng.int(0, 1));
+    if (t.id === 'tug') (look.hull = 0x161616), (look.band = 0xf0f0ec);
+    if (t.id === 'cargo') (look.hull = rng.pick([0x5a1d1a, 0x161616, 0x1c2b4a])), (look.band = 0xf0f0ec);
+    const b = {
+      id,
+      t,
+      r: e,
+      s,
+      d: 0,
+      dt: 0,
+      v: 0,
+      vt: 0,
+      mode,
+      x: 0,
+      y: 0,
+      z: 0,
+      hx: 0,
+      hz: -1,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      lift: 0,
+      yawRate: 0,
+      _yaw: NaN,
+      look,
+      inst: -1,
+      lod: -1,
+      wait: 0,
+      stop: null,
+      ridden: false,
+      dead: false,
+      wakeAt: 0,
+      horn: 0,
+      rng,
+      heldBy: 0,
+      stall: 0,
+      sp: 0,
+    };
+    this.boats.push(b);
+    this.stats.spawned++;
+    if (this.onAdd) this.onAdd(b);
+    return b;
+  }
+
+  _remove(k) {
+    const b = this.boats[k];
+    if (this.onRemove) this.onRemove(b);
+    for (const [id, bid] of this.reserved) if (bid === b.id) this.reserved.delete(id);
+    for (const [key, bid] of this.landingBusy) if (bid === b.id) this.landingBusy.delete(key);
+    for (let i = 0; i < this._station.length; i++) if (this._station[i] === b) this._station[i] = null;
+    this.boats[k] = this.boats[this.boats.length - 1];
+    this.boats.pop();
+    this.stats.despawned++;
+  }
+
+  /** Cruise speed of a boat at route sample i. */
+  _cruise(b, i) {
+    const R = b.r.route;
+    const cls = waterClass(R.half[i] * 2);
+    let v = b.t.speed[cls] || b.t.speed[WATER.RIVER] || 2;
+    // canal boats keep the slow speeds even on the Neva when they only cross it
+    if (b.t.canal && cls === WATER.RIVER) v = Math.min(v, b.t.id === 'fontanka' || b.t.id === 'moika' ? 3.8 : v);
+    return v * (0.92 + 0.16 * hashFloat(b.id, 3));
+  }
+
+  /** Choose the next landing call of a boat. */
+  _nextStop(b, w) {
+    b.stop = null;
+    const list = this.stops[b.r.id];
+    if (!list || !list.length) return;
+    const p = STOPPING[b.t.id] || 0;
+    if (p <= 0) return;
+    const R = b.r.route;
+    for (let k = 0; k < list.length; k++) {
+      const c = list[k];
+      const ahead = R.wrap(c.s - b.s);
+      if (ahead < 40 + b.t.length) continue;
+      if (c.small && b.t.length > 22) continue;
+      const svc = this.service.has(c.landing.key);
+      if (svc || hashFloat(b.id, c.landing.key.length, k, Math.floor(this.time / 600)) < p) {
+        b.stop = c;
+        b.stopAhead = ahead;
+        return;
+      }
+    }
+    void w;
+  }
+
+  /* --------------------------------------------------------------------------------------- movement */
+
+  _step(b, dt, w) {
+    if (b.mode === MODE.STATION) return this._stepStation(b, dt, w);
+    if (b.mode === MODE.PIER) return;
+    const R = b.r.route;
+    const L = b.t.length;
+    R.sample(b.s, b.d, _o);
+    const i = _o.i;
+    let vt = this._cruise(b, i);
+    // bends: lateral acceleration limit over the way ahead
+    const look = Math.max(20, b.v * 8) + L * 0.5;
+    let cmax = 0;
+    for (let a = 0; a < look; a += R.step * 3) {
+      const k = (i + Math.round(a / R.step)) % R.n;
+      cmax = Math.max(cmax, Math.abs(R.curv[k]));
+    }
+    if (cmax > 1e-4) vt = Math.min(vt, Math.sqrt((b.t.canal ? 0.35 : 0.2) / cmax));
+    // bridges ahead: slow down under canal bridges, move across into the high part, take turns
+    let dTarget = 0;
+    const vc = vesselClass(b.t);
+    for (const c of R.crossings) {
+      const ahead = R.wrap(c.s - b.s + R.length / 2) - R.length / 2;
+      if (ahead < -(c.reach + L * 0.6) || ahead > 90) continue;
+      const iv = passInterval(c, vc);
+      if (!iv) {
+        // should not happen (the route was checked): stop before it
+        vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6) * 0.3));
+        continue;
+      }
+      const want = Math.max(iv[0], Math.min(iv[1], 0));
+      if (Math.abs(want) > Math.abs(dTarget)) dTarget = want;
+      const narrow = R.half[i] * 2 < 40;
+      if (narrow) vt = Math.min(vt, 1.4 + Math.max(0, ahead - c.reach) * 0.04);
+      // a passage that needs the middle of the water is taken one boat at a time
+      if (Math.abs(want) > 0.8) {
+        const holder = this.reserved.get(c.bridge);
+        if (holder && holder !== b.id && this._alive(holder)) {
+          if (ahead > 0) vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6 - 12) * 0.25));
+        } else if (ahead < 70) {
+          this.reserved.set(c.bridge, b.id);
+          b.heldBy = c.bridge;
+        }
+      }
+      if (ahead < -(c.reach + L * 0.55) && this.reserved.get(c.bridge) === b.id) this.reserved.delete(c.bridge);
+    }
+    // landing call
+    if (b.stop) {
+      const c = b.stop;
+      const ahead = R.wrap(c.s - b.s);
+      const busy = this.landingBusy.get(c.landing.key);
+      if (busy && busy !== b.id && this._alive(busy)) {
+        if (ahead < 120) this._nextStop(b, w), (b.stop = null);
+      } else if (ahead < 160 && ahead < R.length - 50) {
+        this.landingBusy.set(c.landing.key, b.id);
+        const vStop = Math.sqrt(2 * 0.12 * Math.max(0, ahead - 0.5));
+        vt = Math.min(vt, vStop + 0.05);
+        if (ahead < 60) dTarget = c.delta * Math.min(1, (60 - ahead) / 45);
+        if (ahead < 1.2 && b.v < 0.35) {
+          b.mode = MODE.MOORED;
+          b.wait = b.rng.range(45, 120);
+          b.d = c.delta;
+          b.s = c.s;
+          b.v = 0;
+        }
+      }
+    }
+    if (b.mode === MODE.MOORED) {
+      vt = 0;
+      dTarget = b.stop ? b.stop.delta : b.d;
+      if (b.hold) b.wait = Math.max(b.wait, 2);
+      else b.wait -= dt;
+      if (b.wait <= 0) {
+        b.mode = MODE.RUN;
+        const key = b.stop && b.stop.landing.key;
+        if (key && this.landingBusy.get(key) === b.id) this.landingBusy.delete(key);
+        b.lastStop = b.stop;
+        b.s = R.wrap(b.s + 0.5);
+        this._nextStop(b, w);
+        b.horn = 1;
+      }
+    }
+    // other boats: follow the one ahead, give way to the one coming
+    if (b.mode === MODE.RUN) vt = this._traffic(b, vt, dTarget);
+    // speed
+    const acc = b.t.accel * (vt > b.v ? 1 : 1.6);
+    b.v += Math.max(-acc * dt, Math.min(acc * dt, vt - b.v));
+    if (b.v < 0) b.v = 0;
+    b.vt = vt;
+    if (b.mode === MODE.RUN) {
+      b.stall = b.v < 0.05 ? b.stall + dt : 0;
+      if (b.stall > 90) {
+        // a jam that does not clear: the boat leaves (out of sight only)
+        this.stats.stalls++;
+        b.stall = 0;
+        if (!b.ridden) b.wantGone = true;
+      }
+    }
+    // lateral
+    if (b.mode === MODE.RUN) b.dt = dTarget + (b.dodge || 0);
+    else b.dt = dTarget;
+    const lat = Math.min(1.2, 0.25 + b.v * 0.35) * dt;
+    b.d += Math.max(-lat, Math.min(lat, b.dt - b.d));
+    const bounds = R.bounds(i, (this._bb || (this._bb = [0, 0])));
+    const m = b.t.beam * 0.5 + 0.5;
+    b.d = Math.max(bounds[0] + m, Math.min(bounds[1] - m, b.d));
+    // advance
+    const ds = b.v * dt;
+    b.s = R.wrap(b.s + ds);
+    if (!R.closed && b.s + ds >= R.length - 1) b.dead = true;
+    R.sample(b.s, b.d, _o);
+    b.x = _o.x;
+    b.z = _o.z;
+    b.hx = _o.hx;
+    b.hz = _o.hz;
+    b.sp += ds;
+    // the boat's own heading lags a little behind the lane direction
+    if (b.wantGone) {
+      const dx = b.x - w.px, dz = b.z - w.pz;
+      const dd = Math.hypot(dx, dz);
+      if (dd > 200 && (dx * (w.fx ?? 0) + dz * (w.fz ?? -1)) / dd < 0) b.dead = true;
+    }
+  }
+
+  _alive(id) {
+    for (const o of this.boats) if (o.id === id && !o.dead) return true;
+    return false;
+  }
+
+  /**
+   * Speed limit from the boats around: follow the one ahead in the lane, keep right of the one coming, and
+   * let the bigger one through where there is no room to pass (life.md 8.4).
+   */
+  _traffic(b, vt, dTarget) {
+    const L = b.t.length;
+    const look = Math.max(35, b.v * 14) + L;
+    b.dodge = 0;
+    for (const o of this.boats) {
+      if (o === b || o.dead) continue;
+      const dx = o.x - b.x, dz = o.z - b.z;
+      const along = dx * b.hx + dz * b.hz;
+      if (along <= 0 || along > look + o.t.length / 2) continue;
+      const lat = -dx * b.hz + dz * b.hx;
+      const room = (b.t.beam + o.t.beam) * 0.5 + 1.4;
+      if (Math.abs(lat) > room + 4) continue;
+      const dot = b.hx * o.hx + b.hz * o.hz;
+      const gap = along - (L + o.t.length) * 0.5;
+      if (dot > 0.3 || o.mode !== MODE.RUN) {
+        // ahead in the same direction, or stopped: follow / stop behind
+        if (Math.abs(lat) > room) continue;
+        const safe = 5 + b.v * 2;
+        const lim = o.v * Math.max(0, dot) + (gap - safe) * 0.25;
+        vt = Math.min(vt, Math.max(0, lim));
+        if (gap < 3) vt = 0;
+      } else if (dot < -0.3) {
+        // coming towards: keep right; if the water is too narrow, the smaller (or later) one waits
+        if (Math.abs(lat) > room) continue;
+        b.dodge = Math.max(b.dodge, Math.min(3, room - Math.abs(lat) + 0.5));
+        const mine = L * 1000 + (1000 - (b.id % 1000));
+        const theirs = o.t.length * 1000 + (1000 - (o.id % 1000));
+        if (mine < theirs && gap < 40) vt = Math.min(vt, Math.max(0, (gap - 12) * 0.15));
+      } else {
+        // crossing: the one from the right has way (simplified: the later id slows)
+        if (Math.abs(lat) > room || gap > 30) continue;
+        if (b.id > o.id) vt = Math.min(vt, Math.max(0, (gap - 8) * 0.2));
+      }
+    }
+    void dTarget;
+    return vt;
+  }
+
+  /* -------------------------------------------------------------------------------- special boats */
+
+  _flotilla(w, density) {
+    if (!this.stations.length) return;
+    const f = flotillaFactor(w.hours, w.doy);
+    const n = Math.min(this.stations.length, Math.round(f * 45 * Math.min(1.5, density)));
+    for (let k = 0; k < this.stations.length; k++) {
+      const st = this.stations[k];
+      const b = this._station[k];
+      const near = Math.hypot(st.x - w.px, st.z - w.pz) < w.radius;
+      if (k < n && near && !b) {
+        // appear out of sight, or at once when warm
+        const dx = st.x - w.px, dz = st.z - w.pz;
+        const d = Math.hypot(dx, dz);
+        const behind = (dx * (w.fx ?? 0) + dz * (w.fz ?? -1)) / (d || 1) < -0.2;
+        if (!w.warm && !behind && d < w.radius * 0.6 && f > 0.05 && this.warmDone) continue;
+        const t = TYPES[k % 5 === 4 ? 'banquet' : 'neva'];
+        const nb = this._make(t, null, 0, MODE.STATION);
+        nb.x = st.x;
+        nb.z = st.z;
+        nb.hx = st.hx;
+        nb.hz = st.hz;
+        nb.st = st;
+        this._station[k] = nb;
+      } else if (b && (k >= n || !near)) {
+        const dx = b.x - w.px, dz = b.z - w.pz;
+        const d = Math.hypot(dx, dz);
+        const behind = (dx * (w.fx ?? 0) + dz * (w.fz ?? -1)) / (d || 1) < -0.2;
+        if (w.warm || behind || d > w.radius * 0.6 || !near) b.dead = true;
+      }
+    }
+  }
+
+  _stepStation(b, dt, w) {
+    // holding station: a slow drift round the mark with the engines ticking
+    const st = b.st;
+    const ph = this.time * 0.05 + b.id;
+    b.x = st.x + Math.sin(ph) * 2.0 + st.hx * Math.sin(ph * 0.7) * 1.5;
+    b.z = st.z + Math.cos(ph * 0.8) * 2.0 + st.hz * Math.sin(ph * 0.7) * 1.5;
+    const a = Math.sin(ph * 0.6) * 0.06;
+    const c = Math.cos(a), s = Math.sin(a);
+    b.hx = st.hx * c - st.hz * s;
+    b.hz = st.hx * s + st.hz * c;
+    b.v = 0.2;
+    void dt;
+    void w;
+  }
+
+  /** Hydrofoils: one waits at the Palace pier, leaves on the half hour, rises onto its foils past the bridge. */
+  _meteor(w) {
+    const e = this.meteorRoute;
+    if (!e) return;
+    const R = e.route;
+    const near = Math.hypot(R.x[0] - w.px, R.z[0] - w.pz) < w.radius + R.length;
+    const ph = meteorPhase(w.hours);
+    const season = inSeason('meteor', w.doy);
+    let pier = null;
+    for (const b of this.boats) if (b.t.id === 'meteor' && b.mode === MODE.PIER) pier = b;
+    const cycle = ph < 0 ? -1 : Math.floor(((w.hours - 10) * 60) / 30);
+    if (!season || ph < 0 || !near) {
+      if (pier) pier.dead = true;
+      this._meteorCycle = cycle;
+      return;
+    }
+    if (!pier && ph > 8) {
+      const b = this._make(TYPES.meteor, e, 0, MODE.PIER);
+      R.sample(0, 0, _o);
+      b.x = _o.x;
+      b.z = _o.z;
+      b.hx = _o.hx;
+      b.hz = _o.hz;
+      pier = b;
+    }
+    if (pier && cycle !== this._meteorCycle && this._meteorCycle >= 0 && ph < 2) {
+      pier.mode = MODE.METEOR;
+      pier.horn = 1;
+    }
+    // a departure that was missed by a jump in time: send one already under way when warm
+    if (w.warm && ph < 12 && !this.boats.some((b) => b.t.id === 'meteor' && b.mode === MODE.METEOR)) {
+      const s = Math.min(R.length - 200, ph * 60 * 9);
+      if (s > 60) {
+        const b = this._make(TYPES.meteor, e, s, MODE.METEOR);
+        b.v = s > this.meteorFoilAt ? 15 : 6.5;
+        R.sample(s, 0, _o);
+        b.x = _o.x;
+        b.z = _o.z;
+        b.hx = _o.hx;
+        b.hz = _o.hz;
+      }
+    }
+    this._meteorCycle = cycle;
+  }
+
+  /* ------------------------------------------------------------------------------------------ pose */
+
+  /** Float: height from the waves, pitch and roll from the water, the speed and the turn; the foils. */
+  _pose(dt) {
+    const hAt = this.water.heightAt;
+    const k = 1 - Math.exp(-dt * 2.5);
+    for (const b of this.boats) {
+      if (b.mode === MODE.METEOR) this._stepMeteor(b, dt);
+      const yaw = Math.atan2(-b.hx, -b.hz);
+      if (Number.isNaN(b._yaw)) b._yaw = yaw;
+      let dy = yaw - b._yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      b.yawRate = dt > 0 ? dy / dt : 0;
+      b._yaw = yaw;
+      b.yaw = yaw;
+      const L = b.t.length;
+      let y = 0, pitchW = 0, rollW = 0;
+      if (hAt) {
+        const h0 = hAt(b.x, b.z);
+        const hb = hAt(b.x + b.hx * L * 0.4, b.z + b.hz * L * 0.4);
+        const hs = hAt(b.x - b.hx * L * 0.4, b.z - b.hz * L * 0.4);
+        const hr = hAt(b.x - b.hz * b.t.beam * 0.4, b.z + b.hx * b.t.beam * 0.4);
+        const hl = hAt(b.x + b.hz * b.t.beam * 0.4, b.z - b.hx * b.t.beam * 0.4);
+        y = (h0 * 2 + hb + hs + hr + hl) / 6;
+        pitchW = Math.atan2(hb - hs, L * 0.8);
+        rollW = Math.atan2(hl - hr, b.t.beam * 0.8);
+      }
+      const roll = b.t.roll;
+      // squat and bow-up under power, heel outward in a turn (displacement), inward for fast craft
+      const accel = b.vt > b.v + 0.1 ? 1 : 0;
+      const pTarget = pitchW * (0.4 + 0.6 * roll) + (accel * 0.012 + Math.min(1, b.v / 8) * 0.02) * roll;
+      const fast = b.v > 6 && b.t.canal;
+      const rTarget = rollW * (0.4 + 0.6 * roll) + Math.max(-0.08, Math.min(0.08, b.yawRate * b.v * (fast ? -0.06 : 0.03))) * roll;
+      b.pitch += (pTarget - b.pitch) * k;
+      b.roll += (rTarget - b.roll) * k;
+      const lift = b.t.foils ? b.t.foils * smoothstep(b.t.foilSpeed * 0.75, b.t.foilSpeed, b.v) : 0;
+      b.lift += (lift - b.lift) * (1 - Math.exp(-dt * 0.8));
+      b.y = y + b.lift - (b.t.canal ? 0.02 : 0);
+      // wake every few metres of way
+      const add = this.water.addWake;
+      if (add && b.v > 0.4 && b.sp - b.wakeAt > 3) {
+        b.wakeAt = b.sp;
+        const sx = b.x - b.hx * L * 0.48, sz = b.z - b.hz * L * 0.48;
+        const strength = Math.min(1, 0.25 + b.v / 6) * (b.lift > 0.5 ? 0.6 : 1);
+        add(sx, sz, { width: b.t.beam * (b.lift > 0.5 ? 0.6 : 1), speed: b.v, strength });
+      }
+    }
+  }
+
+  _stepMeteor(b, dt) {
+    const R = b.r.route;
+    const vt = b.s > this.meteorFoilAt ? 17 : 6.5;
+    const acc = b.s > this.meteorFoilAt ? 0.6 : 0.35;
+    b.v += Math.max(-acc * dt, Math.min(acc * dt, vt - b.v));
+    b.vt = vt;
+    b.s += b.v * dt;
+    b.sp += b.v * dt;
+    if (b.s >= R.length - 2) {
+      b.dead = true;
+      return;
+    }
+    R.sample(b.s, 0, _o2);
+    b.x = _o2.x;
+    b.z = _o2.z;
+    b.hx = _o2.hx;
+    b.hz = _o2.hz;
+  }
+
+  /** Occupancy factor of a new boat. */
+  occupancyFor(hours, doy, weather) {
+    return occupancy(hours, doy, weather);
+  }
+
+  /** Remove every boat. */
+  clear() {
+    for (let k = this.boats.length - 1; k >= 0; k--) this._remove(k);
+  }
+}
+
+function smoothstep(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}

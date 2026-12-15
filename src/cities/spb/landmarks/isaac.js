@@ -100,7 +100,7 @@ function materials(k) {
     socle: k.mat(k.KIND.stone, '#857671', { pattern: k.PATTERN.ashlar, param: 55 }),
     steps: k.mat(k.KIND.stone, '#8C7570'), // red granite steps, weathered and dusty
     // polished red rapakivi granite: the dossier's #8E4A45 reads salmon under the sky light, darkened here
-    column: k.mat(k.KIND.polished, '#6F3D39'),
+    column: k.mat(k.KIND.polished, '#6A4A45'),
     bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors, statues: dark, never gilded
     statue: k.mat(k.KIND.bronze, '#4A4838'),
     tympanum: k.mat(k.KIND.bronze, '#34332C'), // the ground of the bronze high reliefs

@@ -111,7 +111,7 @@ function cutRing(ring, edgeIndex, gaps) {
 }
 
 /** The front polygon of a wall panel from y0 to y1 with arched notches rising from its foot. */
-function notchedPanel(k, g, x0, x1, y0, y1, arches) {
+function notchedPanel(k, g, x0, x1, y0, y1, arches, holes) {
   const pts = [[x0, y0]];
   for (const a of arches) {
     const l = a.x - a.w / 2, r = a.x + a.w / 2, spring = a.top - a.w / 2;
@@ -120,7 +120,8 @@ function notchedPanel(k, g, x0, x1, y0, y1, arches) {
     pts.push([r, spring], [r, y0]);
   }
   pts.push([x1, y0], [x1, y1], [x0, y1]);
-  g.face(pts.map((p) => [p[0], p[1], 0]), { concave: true });
+  const hs = (holes || []).map((h) => k.openingOutline(h, g.seg(10, 6, 3)).map((p) => [p[0], p[1], 0]));
+  g.face(pts.map((p) => [p[0], p[1], 0]), { concave: true, holes: hs.length ? hs : undefined });
 }
 
 /** Reveals (jambs and soffit) of an arched opening from its foot `y0`, `depth` into the wall. */
@@ -292,22 +293,23 @@ export function build(k, env) {
     } else g.quad([0, 0, 0], [len, 0, 0], [len, H.plinth, 0], [0, H.plinth, 0]);
     g.pop();
     // ground floor
+    const near = g.near;
+    const holes = (sill, wd, ht, head, rise, bays) => (near ? bays.map((b) => ({ x: b.x, y: sill, w: wd, h: ht, head, rise })) : []);
+    const gHoles = holes(W.g.sill, W.g.w, W.g.h, 'segment', 0.32, winBays);
     g.push().mat(mat.rustic);
     if (arches.length) {
-      notchedPanel(k, g, 0, len, H.plinth, H.g1, arches);
+      notchedPanel(k, g, 0, len, H.plinth, H.g1, arches, gHoles);
       // the arches cut through the plinth too: their reveals run from the ground
       g.mat(mat.trim);
       for (const a of arches) archReveal(k, g, a.x, 0, a.w, a.top, 1.4);
       g.mat(mat.rustic);
     } else if (doors.length) {
-      notchedPanel(k, g, 0, len, H.plinth, H.g1, doors);
+      notchedPanel(k, g, 0, len, H.plinth, H.g1, doors, gHoles);
       g.mat(mat.trim);
       for (const d of doors) archReveal(k, g, d.x, H.plinth, d.w, d.top, 0.5);
       g.mat(mat.rustic);
     }
-    const near = g.near;
-    const holes = (sill, wd, ht, head, rise, bays) => (near ? bays.map((b) => ({ x: b.x, y: sill, w: wd, h: ht, head, rise })) : []);
-    if (!arches.length && !doors.length) k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.g1 - H.plinth, holes: holes(W.g.sill, W.g.w, W.g.h, 'segment', 0.32, winBays), depth: 0 });
+    if (!arches.length && !doors.length) k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.g1 - H.plinth, holes: gHoles, depth: 0 });
     g.pop();
     // upper floors
     g.push().mat(mat.wall);

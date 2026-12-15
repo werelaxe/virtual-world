@@ -330,9 +330,13 @@ function create(ctx) {
 
   /* ------------------------------------------------------------------------------------------ cards */
 
+  /** Systems that may take the interact key first (boarding a boat): each returns true when it acted. */
+  const interactClaims = [];
+
   /** What the interact key does: the card of the thing under the crosshair, or close the open card. */
   function interact() {
     if (!state.shown || state.phase !== 'play' || state.menu || state.photo) return;
+    for (const fn of interactClaims) if (fn()) return;
     const aim = hud.aim;
     if (cards.isOpen && (!aim || aim.key === cards.currentKey)) {
       cards.hide();
@@ -554,6 +558,17 @@ function create(ctx) {
     },
     hideCard: () => cards.hide(),
     interact,
+    /**
+     * Let a system take the interact key before the building cards: `fn()` returns true when it acted.
+     * @param {() => boolean} fn @returns {() => void} removes the claim
+     */
+    claimInteract(fn) {
+      interactClaims.push(fn);
+      return () => {
+        const k = interactClaims.indexOf(fn);
+        if (k >= 0) interactClaims.splice(k, 1);
+      };
+    },
     travelTo,
     travelToPoint,
     showOnMap,
