@@ -248,6 +248,9 @@ void main() {
     off *= min(1.0, 0.035 / max(jump, 1e-4));
     ruv = clamp(ruv + off, vec2(0.002), vec2(0.998));
     vec3 pr = texture2D(uRefl, ruv).rgb;
+    // a NaN/Inf texel of the mirror pass would smear over the water through the filter: exponent bits, not
+    // isnan(), which fast math (Metal, D3D) folds away
+    if (any(equal(floatBitsToUint(pr) & uvec3(0x7f800000u), uvec3(0x7f800000u)))) pr = vec3(0.0);
     float reflW = mix(1.0, 0.6, clamp(rms * 5.0, 0.0, 1.0)) * (1.0 - 0.65 * smoothstep(0.035, 0.12, jump));
     refl = mix(refl, pr * mix(0.8, 1.0, bankAo), uReflOn * reflW);
   }

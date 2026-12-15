@@ -251,7 +251,7 @@ const FRAG_COLOR = /* glsl */ `
     birdCol *= 1.0 - birdMottle * smoothstep(0.38, 0.62, bn);
   }
   if (vBirdFx.x > 0.001) {
-    float bf = pow(max(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0), 1.3);
+    float bf = pow(max(1.0 - abs(dot(vNormal * inversesqrt(max(dot(vNormal, vNormal), 1e-12)), normalize(vViewPosition))), 0.0), 1.3);
     birdCol = mix(birdCol, mix(uBirdIridA, uBirdIridB, clamp(bf * 1.6, 0.0, 1.0)), vBirdFx.x * 0.7);
   }
   diffuseColor.rgb = birdCol;

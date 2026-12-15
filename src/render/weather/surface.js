@@ -100,7 +100,8 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     }
     // world xz -> planar (east, north): the across angle a in xz is -a in the plane; along is a quarter turn on
     if (wxSum > 0.4) {
-      wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
+      // + 1e-5: on a refuge island every direction weighs the same, wxAx is exactly 0 and atan(0, 0) is NaN on fast math
+      wxAng = -0.5 * atan(wxAx.y, wxAx.x + 1e-5) + 1.5707963;
       wxConf = smoothstep(0.15, 0.35, length(wxAx) / wxSum);
     }
   }

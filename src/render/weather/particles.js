@@ -276,7 +276,9 @@ void main() {
   float h = max(uWxSplash.x * (0.35 + 0.65 * sin(t * 3.1416)) * (0.6 + 0.8 * aSeed.w), px * 2.0);
   // upright, turned to the camera
   vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-  vec3 right = normalize(cross(up, mv.xyz));
+  vec3 right = cross(up, mv.xyz);
+  float rl = length(right);
+  right = rl > 1e-6 ? right / rl : vec3(1.0, 0.0, 0.0); // a splash straight below the eye
   vec3 pos = mv.xyz + right * (position.x * w) + up * (position.y * h);
   vUv = uv;
   vAlpha = alive * uWxSplash.z * (1.0 - t) * smoothstep(0.5, 1.5, dist);

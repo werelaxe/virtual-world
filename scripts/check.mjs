@@ -14,8 +14,13 @@
  * A pose fails on an uncaught page error, a console error, a failed request, a failed or disabled system, a
  * failed boot, or when the world is still loading after the timeout. Screenshots go to .shots/check/.
  *
- * Options: --dist, --no-build (with --dist: use dist/ as it is), --timeout=<seconds per pose>,
- * --only=<substring of pose names>.
+ * Options: --dist, --no-build (with --dist: use dist/ as it is), --timeout=<seconds per pose> (default 180 for
+ * the test city, 900 for a real city), --only=<substring of pose names>.
+ *
+ * Why a real city gets 900 s: a pose waits until every tile in range is on screen (spb: 29 near + ~200 mid
+ * tiles, ~1250 worker tasks). On the shared 4-core container with the software renderer and three browsers at
+ * once that takes ~460 s, and the tiles commit at a steady rate the whole time (measured with the near ring
+ * ready at ~115 s): slow, not stuck. A pose that is really stuck still fails, only later.
  */
 import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -27,9 +32,11 @@ if (args.help) {
   process.exit(0);
 }
 const outDir = path.join(ROOT, '.shots', 'check');
-const timeout = args.timeout ? Number(args.timeout) : 180;
+/** Seconds per pose: `--timeout` for every pose, else the pose's own (`timeout`), else 180. */
+const timeout = args.timeout ? Number(args.timeout) : 0;
+const CITY_TIMEOUT = 900;
 
-/** @type {Array<{name: string, url: Object, evalJs?: string, expect?: (r: any) => string|null}>} */
+/** @type {Array<{name: string, url: Object, timeout?: number, evalJs?: string, expect?: (r: any) => string|null}>} */
 const poses = [
   { name: 'test-street-noon', url: { city: '_test', time: 13 } },
   { name: 'test-air-dusk-low', url: { city: '_test', pos: '59.9372,30.3185,180', look: '320,-28', time: 22, quality: 'low' } },
@@ -63,9 +70,9 @@ try {
     const mf = path.join(ROOT, 'public', 'data', String(c.id), 'manifest.json');
     if (!c || !/^[\w-]+$/.test(c.id) || !existsSync(mf)) continue;
     const manifest = JSON.parse(await fs.readFile(mf, 'utf8'));
-    poses.push({ name: `${c.id}-spawn`, url: { city: c.id, time: 13 } });
+    poses.push({ name: `${c.id}-spawn`, url: { city: c.id, time: 13 }, timeout: CITY_TIMEOUT });
     const s = manifest.spawn || manifest.origin;
-    poses.push({ name: `${c.id}-air`, url: { city: c.id, pos: `${s.lat},${s.lon},300`, look: '30,-25', time: 19 } });
+    poses.push({ name: `${c.id}-air`, url: { city: c.id, pos: `${s.lat},${s.lon},300`, look: '30,-25', time: 19 }, timeout: CITY_TIMEOUT });
   }
 } catch {
   // no cities.json yet: only the test city is checked
@@ -87,7 +94,7 @@ try {
     if (typeof args.only === 'string' && !pose.name.includes(args.only)) continue;
     const { useHash, ...urlOpts } = pose.url;
     const url = buildUrl(server.url, { ...urlOpts, useHash });
-    const r = await runPose(browser, url, { out: path.join(outDir, pose.name + '.png'), evalJs: pose.evalJs, timeout });
+    const r = await runPose(browser, url, { out: path.join(outDir, pose.name + '.png'), evalJs: pose.evalJs, timeout: timeout || pose.timeout || 180 });
     let problem = null;
     if (!r.ok) problem = 'errors';
     else if (r.consoleErrors.length) problem = 'console errors';

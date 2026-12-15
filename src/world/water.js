@@ -304,7 +304,7 @@ class Water {
    */
   isWater(x, z) {
     const g = this.ctx.world.ground;
-    if (g && g.hasGround(x, z)) {
+    if (g && typeof g.hasGround === 'function' && g.hasGround(x, z)) {
       const s = g.surfaceAt(x, z, undefined, this._surf);
       if (s.loaded) return s.water;
     }
@@ -319,7 +319,7 @@ class Water {
    */
   kindAt(x, z) {
     const g = this.ctx.world.ground;
-    if (g && g.hasGround(x, z)) {
+    if (g && typeof g.hasGround === 'function' && g.hasGround(x, z)) {
       const s = g.surfaceAt(x, z, this.level - 0.5, this._surf);
       if (s.loaded) return s.water ? (s.type === 'water' && s.surface) || WATER_KINDS[0] : null;
     }

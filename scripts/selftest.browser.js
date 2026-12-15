@@ -125,7 +125,7 @@ try {
   player.teleport({ x: 5, z: 60, yaw: 90 });
   steps(2);
   key('keydown', 'KeyW');
-  steps(90);
+  steps(120); // 2 m at 1.4 m/s (player.walkSpeed) after the start-up acceleration of src/player/motion.js
   check('steps up the kerb', Math.abs(player.position.y - 0.15) < 1e-6 && player.position.x > 7, { x: player.position.x, y: player.position.y });
   // ---- collision: keep walking east into the block; the wall is at x = 11
   steps(240);
@@ -146,7 +146,7 @@ try {
   player.teleport({ x: 30, z: 107, yaw: 0 });
   steps(2);
   key('keydown', 'KeyW');
-  steps(120);
+  steps(180); // 3 m at walking speed with the start-up acceleration, then pressing against the ledge
   check('a ledge too high to step on blocks', player.position.y === 0 && player.position.z > 104 && player.position.z < 104.2, { z: player.position.z, y: player.position.y });
   player.setLook(Math.PI / 4, 0); // north-east: slide east along the ledge
   const slideX = player.position.x;
@@ -159,6 +159,7 @@ try {
   steps(2);
   key('keydown', 'KeyF');
   key('keyup', 'KeyF');
+  steps(1); // the controller (src/player/controller.js) reads the key press in its next frame
   check('F toggles flight', player.mode === 'fly', player.mode);
   key('keydown', 'Space');
   steps(40);
@@ -170,7 +171,7 @@ try {
   check('wheel changes the flight speed', player.flySpeed > fs0 * 1.5, { before: fs0, after: player.flySpeed });
   for (let i = 0; i < 80; i++) engine.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
   steps(1);
-  check('flight speed is capped', player.flySpeed === 2000, player.flySpeed);
+  check('flight speed is capped', player.flySpeed === 3000, player.flySpeed); // FLY_MAX of src/player/motion.js
   key('keydown', 'KeyF');
   key('keyup', 'KeyF');
   steps(200);
@@ -179,7 +180,8 @@ try {
   // ---- mouse look without pointer lock: drag with the left button
   player.teleport({ x: 0, z: 60, yaw: 0, pitch: 0 });
   engine.canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
-  document.dispatchEvent(new MouseEvent('mousemove', { movementX: 100, movementY: -50, bubbles: true }));
+  // a drag reports the held button (a move without it ends the drag: the mouseup was lost outside the page)
+  document.dispatchEvent(new MouseEvent('mousemove', { movementX: 100, movementY: -50, buttons: 1, bubbles: true }));
   steps(1);
   window.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
   check('mouse drag turns the view', player.yaw > 0.1 && player.pitch > 0.05, { yaw: player.yaw, pitch: player.pitch });

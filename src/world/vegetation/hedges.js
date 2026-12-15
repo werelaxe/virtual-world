@@ -10,7 +10,9 @@
  * Deciduous: bare and see-through twigs in winter, snow on top.
  *
  * Baskets (street.md §6.3): one or two per street lamp on the parade streets, at about 3 m on a short bracket,
- * from late May to the end of September.
+ * from late May to the end of September. They hang on the lamp posts only: until a system draws the posts of the
+ * mapped `lamp` props and says so with `ctx.world.lampPosts` (any truthy value), no basket is drawn, so that none
+ * floats in the air (`Baskets.posts`).
  */
 import {
   BufferAttribute,
@@ -520,6 +522,8 @@ export class Baskets {
     this._dirty = true;
     this._last = new Vector3(1e9, 0, 0);
     this.count = 0;
+    /** True while the lamp posts the baskets hang on are drawn (vegetation.js reads `ctx.world.lampPosts`). */
+    this.posts = false;
   }
 
   _geometry() {
@@ -543,8 +547,10 @@ export class Baskets {
     const f = bedFlowers(day).annuals;
     this.basket.value.x = f;
     const far = this.basket.value.y;
-    if (f < 0.02) {
+    if (f < 0.02 || !this.posts) {
       this.mesh.visible = false;
+      this.count = 0;
+      this._dirty = true;
       return;
     }
     if (this._dirty || this._last.distanceToSquared(cam) > 40 * 40) {

@@ -41,7 +41,7 @@ export const fogUniforms = {
 };
 
 /** What was applied; filled by `applyShaderPatches`. */
-export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false };
+export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false };
 
 /** Where a cascade starts to fade into the next one, as a share of its half-size. */
 const FADE_START = '0.84';
@@ -224,6 +224,22 @@ function patchNeutralToe() {
   return true;
 }
 
+/**
+ * A zero vertex normal (a degenerate triangle, a geometry without a `normal` attribute, an instance shader that
+ * scales a normal to nothing) makes the stock `normalize( vNormal )` NaN on Metal/D3D fast math: the pixel draws
+ * black and the bloom spreads it. Fall back to a normal facing the eye instead.
+ */
+function patchSafeNormal() {
+  const src = ShaderChunk.normal_fragment_begin;
+  const line = 'vec3 normal = normalize( vNormal );';
+  if (!src.includes(line)) return false;
+  ShaderChunk.normal_fragment_begin = src.replace(
+    line,
+    'float vwNl2 = dot( vNormal, vNormal );\n\tvec3 normal = vwNl2 > 1e-24 ? vNormal * inversesqrt( vwNl2 ) : vec3( 0.0, 0.0, 1.0 );',
+  );
+  return true;
+}
+
 function patchIbl() {
   const src = ShaderChunk.lights_fragment_maps;
   const line = 'iblIrradiance += getIBLIrradiance( geometryNormal );';
@@ -234,7 +250,7 @@ function patchIbl() {
 
 /**
  * Apply the patches (idempotent). Call before the first frame.
- * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean}}
+ * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean, safeNormal: boolean}}
  */
 export function applyShaderPatches() {
   if (patchState.applied) return patchState;
@@ -258,6 +274,11 @@ export function applyShaderPatches() {
     patchState.neutralToe = patchNeutralToe();
   } catch (err) {
     patchState.neutralToe = false;
+  }
+  try {
+    patchState.safeNormal = patchSafeNormal();
+  } catch (err) {
+    patchState.safeNormal = false;
   }
   if (!patchState.cascades) console.warn('[lighting] the light loop of this three.js version is not the expected one: single shadow map only');
   if (!patchState.fog) console.warn('[lighting] the fog chunks of this three.js version are not the expected ones: stock fog');

@@ -382,7 +382,8 @@ describe('audio engine with a running context', () => {
     }
     expect(e.counters.errors).toBe(0);
     expect(e.stats().loops).toBeGreaterThan(10);
-  });
+    // renders every buffer of the library: ~2.3 s on an idle 4-core machine, ~3.7 s with all cores busy
+  }, 60000);
 
   it('resolves the names other systems use', () => {
     const e = new AudioEngine({ AudioContext: null });
@@ -704,5 +705,6 @@ describe('audio system (src/audio/audio.js)', () => {
     expect(A.parts).toEqual({ ambience: true, body: true, schedule: true });
     system.dispose();
     vi.unstubAllGlobals();
-  });
+    // boots the whole audio system: ~1.4 s idle, ~2.2 s with all cores busy
+  }, 30000);
 });

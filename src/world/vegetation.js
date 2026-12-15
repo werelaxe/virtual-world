@@ -329,6 +329,8 @@ export default {
     const gy = ctx.world.ground ? ctx.world.ground.heightAt(cam.x, cam.z, cam.y) : 0;
     this.grass.update(this._tiles, cam, day, env, Number.isFinite(gy) ? gy : 0);
     this.hedges.update(this._tiles, cam, day, snow);
+    // baskets hang on lamp posts: none while no system draws the posts (street.md §6.3)
+    this.baskets.posts = !!ctx.world.lampPosts;
     this.baskets.update(this._tiles, cam, day);
     if (this.groundSeason) this.groundSeason.update(day);
   },

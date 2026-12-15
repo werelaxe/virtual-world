@@ -338,7 +338,8 @@ describe.skipIf(!existsSync(CHUNK))('signage: a real tile (Nevsky at the Kazan C
     const n = P.length / 3;
     for (let k = 0; k < out.body.index.length; k++) expect(out.body.index[k]).toBeLessThan(n);
     for (let k = 0; k < out.glyphs.iPos.length; k++) expect(Number.isFinite(out.glyphs.iPos[k])).toBe(true);
-  });
+    // places the whole real tile again and checks every vertex: ~1 s idle, ~2.1 s with all cores busy
+  }, 30000);
   it('density 0 keeps the plates and the Poi signs but drops the invented things', () => {
     const lean = placeTile(tile, zones, { metrics: M, tileSize: 250, density: 0 });
     expect(lean.stats.plates).toBe(out.stats.plates);

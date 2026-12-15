@@ -252,7 +252,8 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
       }
     }
     expect(Object.values(calls).reduce((a, l) => a + l.length, 0)).toBeGreaterThan(10);
-  });
+    // checks every landing against every route point: ~2.2 s idle, ~4.4 s with all cores busy
+  }, 60000);
 
   it('runs an afternoon of traffic without a boat under a low span, and empties the canals at night', () => {
     const obstacles = landings.map((L) => ({ x: L.x, z: L.z, hx: L.hx, hz: L.hz, length: L.length, beam: L.beam, landing: L }));
