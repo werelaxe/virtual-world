@@ -238,6 +238,7 @@ function wings(b, w, stand) {
   const rest = w.rest;
   for (const side of [1, -1]) {
     const cols = [];
+    const tris = [];
     for (const [s, le, te] of w.st) {
       const col = [];
       for (const c of [0, 0.42, 1]) {
@@ -273,6 +274,22 @@ function wings(b, w, stand) {
         } else {
           b.tri(p[r], p[r + 1], q[r]);
           b.tri(p[r + 1], q[r + 1], q[r]);
+        }
+        tris.push([p[r], q[r], p[r + 1]], [p[r + 1], q[r], q[r + 1]]);
+      }
+    }
+    // A flat triangle between three points of a round flank cuts through the body: push the folded wing out
+    // until the middle of every triangle and of every edge is clear of it.
+    const f = b.fold;
+    const clear = rest.pad * 0.5;
+    for (let pass = 0; pass < 6; pass++) {
+      for (const t of tris) {
+        for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+          const x = wa * f[t[0] * 3] + wb * f[t[1] * 3] + wc * f[t[2] * 3];
+          const y = wa * f[t[0] * 3 + 1] + wb * f[t[1] * 3 + 1] + wc * f[t[2] * 3 + 1];
+          const z = wa * f[t[0] * 3 + 2] + wb * f[t[1] * 3 + 2] + wc * f[t[2] * 3 + 2];
+          const need = halfWidthAt(stand, y, z) + clear - side * x;
+          if (need > 0) for (const i of t) f[i * 3] += side * need * 0.8;
         }
       }
     }
@@ -565,7 +582,7 @@ function buildGull() {
     let region = R.BODY;
     if (k >= 1 && k <= 4 && v < 0.32) region = k === 1 ? R.BODY : R.MANTLE;
     else if (k === 5 && v < 0.2) region = R.MANTLE;
-    else if (k === 6) region = v < 0.5 ? R.HEAD : R.BODY;
+    else if (k === 6) region = v < 0.9 ? R.HEAD : R.BODY;
     else if (k === 7 || k === 8) region = R.HEAD;
     else if (k === 9) region = R.BILL;
     else if (k === 10) region = v > 0.6 ? R.BILLSPOT : R.BILL;
@@ -662,6 +679,8 @@ function buildCrow() {
     [0.232, 0.008, 0.009, 0.01, 0.009],
     [0.256, 0.0, 0.001, 0.001, 0.001],
   ];
+  const DROP = 0.036;
+  for (const st of stand) st[1] -= DROP;
   const headW = [0, 0, 0, 0, 0, 0.3, 0.75, 1, 1, 1, 1, 1];
   loft(b, fly, stand, 8, (k, phi) => {
     const v = ventral(phi);
@@ -690,7 +709,7 @@ function buildCrow() {
         [1, -0.04, -0.072],
       ],
       paint: (s, c) => [R.WING, R.UNDERWING, 0.92 + 0.08 * (1 - c)],
-      rest: { o: [0.238, 0.095], rear: [-0.125, -0.3], down: [-0.095, 0.03], pad: 0.007 },
+      rest: { o: [0.238 - DROP, 0.095], rear: [-0.125, -0.3], down: [-0.095, 0.03], pad: 0.007 },
     },
     stand,
   );
@@ -698,19 +717,19 @@ function buildCrow() {
     n: 4,
     round: 0.2,
     fly: { base: [0.004, -0.11], len: 0.155, spread: 0.42, width: 0.03 },
-    stand: { base: [0.135, -0.108], dir: [-0.3, -0.954], len: 0.165, spread: 0.17, width: 0.028 },
+    stand: { base: [0.135 - DROP, -0.108], dir: [-0.3, -0.954], len: 0.165, spread: 0.2, width: 0.032 },
     paint: () => [R.TAIL],
   });
-  legs(b, { hip: [0.03, 0.112, 0.02], foot: [0, 0.012], r: 0.0058, toe: 0.045, tuck: [0.022, -0.035, -0.08], region: R.LEGS });
-  eyes(b, { fly: [0.0305, 0.021, 0.172], stand: [0.0305, 0.292, 0.142], r: 0.0055, region: R.EYE });
+  legs(b, { hip: [0.03, 0.112 - DROP, 0.02], foot: [0, 0.012], r: 0.0058, toe: 0.045, tuck: [0.022, -0.035, -0.08], region: R.LEGS });
+  eyes(b, { fly: [0.0305, 0.021, 0.172], stand: [0.0305, 0.292 - DROP, 0.142], r: 0.0055, region: R.EYE });
   const g = b.finish();
   return {
     ...g,
     regions: R,
     wing: { amp: 0.8, dihedral: 0.06, outer: 0.3, droop: 0.0, pivot: [0.04, 0.025] },
     gait: { stride: 0.2, bob: 0.012, hop: 0, roll: 0.11, kind: 0, lift: 0.025 },
-    hip: [0.115, 0.02],
-    headPivot: [0.245, 0.11],
+    hip: [0.115 - DROP, 0.02],
+    headPivot: [0.245 - DROP, 0.11],
     peck: 1.05,
     swimDrop: 0.1,
     irid: ['#000000', '#000000'],
@@ -752,6 +771,8 @@ function buildSmall() {
     [0.068, 0.005, 0.0065, 0.006, 0.0055],
     [0.08, 0.002, 0.0006, 0.0006, 0.0006],
   ];
+  const DROP = 0.013;
+  for (const st of stand) st[1] -= DROP;
   const headW = [0, 0, 0, 0, 0.1, 0.6, 1, 1, 1, 1];
   loft(b, fly, stand, 8, (k, phi) => {
     const v = ventral(phi);
@@ -761,6 +782,7 @@ function buildSmall() {
     else if (k === 4) region = v > 0.9 ? R.STRIPE : v > 0.72 ? R.BIB : v < 0.3 ? R.NAPE : v < 0.45 ? R.BACK : R.UNDER;
     else if (k === 5) region = v > 0.7 ? R.BIB : v < 0.3 ? R.NAPE : R.CHEEK;
     else if (k === 6) region = v < 0.38 ? R.CROWN : v > 0.8 ? R.BIB : R.CHEEK;
+    else if (k === 7 && v >= 0.5) region = R.BIB;
     else if (k === 7) region = v < 0.5 ? R.CROWN : R.BIB;
     else region = R.BILL;
     return { head: headW[k], region, shade: roundShade(phi) };
@@ -782,7 +804,7 @@ function buildSmall() {
         if (s < 0.62 && Math.abs(c - 0.42) < 0.01) return [R.WINGBAR, R.UNDERWING];
         return [R.WING, R.UNDERWING, s > 0.6 ? 0.85 : 1];
       },
-      rest: { o: [0.074, 0.024], rear: [-0.032, -0.068], down: [-0.03, 0.008], pad: 0.003 },
+      rest: { o: [0.074 - DROP, 0.024], rear: [-0.032, -0.068], down: [-0.03, 0.008], pad: 0.003 },
     },
     stand,
   );
@@ -790,19 +812,19 @@ function buildSmall() {
     n: 2,
     round: -0.08,
     fly: { base: [0.001, -0.03], len: 0.05, spread: 0.25, width: 0.008 },
-    stand: { base: [0.038, -0.03], dir: [-0.26, -0.966], len: 0.055, spread: 0.1, width: 0.007 },
+    stand: { base: [0.038 - DROP, -0.03], dir: [-0.26, -0.966], len: 0.048, spread: 0.16, width: 0.011 },
     paint: () => [R.TAIL],
   });
-  legs(b, { hip: [0.01, 0.035, 0.004], foot: [0, 0.004], r: 0.0018, toe: 0.014, tuck: [0.008, -0.012, -0.02], region: R.LEGS });
-  eyes(b, { fly: [0.0138, 0.0085, 0.055], stand: [0.0138, 0.0905, 0.039], r: 0.0026, region: R.EYE });
+  legs(b, { hip: [0.01, 0.035 - DROP, 0.004], foot: [0, 0.004], r: 0.0018, toe: 0.014, tuck: [0.008, -0.012, -0.02], region: R.LEGS });
+  eyes(b, { fly: [0.0138, 0.0085, 0.055], stand: [0.0138, 0.0905 - DROP, 0.039], r: 0.0026, region: R.EYE });
   const g = b.finish();
   return {
     ...g,
     regions: R,
     wing: { amp: 1.15, dihedral: 0.1, outer: 0.2, droop: 0.0, pivot: [0.014, 0.008] },
     gait: { stride: 0.11, bob: 0, hop: 0.03, roll: 0, kind: 1, lift: 0.006 },
-    hip: [0.036, 0.004],
-    headPivot: [0.074, 0.03],
+    hip: [0.036 - DROP, 0.004],
+    headPivot: [0.074 - DROP, 0.03],
     peck: 1.1,
     swimDrop: 0.03,
     irid: ['#000000', '#000000'],
@@ -812,7 +834,7 @@ function buildSmall() {
       [['#8A6A4B', 0.55], '#B8AC9A', '#6f6f72', '#d6d0c4', '#1d1b1a', '#7a4a2c', ['#7a5a3c', 0.35], '#e6dfd0', '#b9ad9c', '#5d4a38', '#2a2725', '#a07a62', '#0c0b0b', '#84765f', '#B8AC9A'],
       [['#96805f', 0.45], '#bdb19e', '#8a765c', '#b9aa92', '#bdb19e', '#917a5c', ['#86694a', 0.35], '#ddd3bf', '#b9ad9c', '#665340', '#9a8468', '#a07a62', '#0c0b0b', '#8f8068', '#bdb19e'],
       [['#8A6A4B', 0.55], '#c2b6a4', '#7a4426', '#ece6da', '#1d1b1a', '#ece6da', ['#7a5a3c', 0.35], '#e6dfd0', '#b9ad9c', '#5d4a38', '#2a2725', '#a07a62', '#0c0b0b', '#84765f', '#c2b6a4'],
-      ['#6f7d45', '#e3cf45', '#15171c', '#f0eee8', '#15171c', '#a9b356', '#5f7387', '#e9ebe9', '#c9cdd0', '#4e6177', '#22242a', '#55606e', '#0c0b0b', '#6f8596', '#15171c'],
+      ['#6f7d45', '#e3cf45', '#15171c', '#f0eee8', '#15171c', '#1b1d21', '#5f7387', '#e9ebe9', '#c9cdd0', '#4e6177', '#22242a', '#55606e', '#0c0b0b', '#6f8596', '#15171c'],
       ['#7f8f5a', '#e6d75a', '#3d6fb0', '#f2f1ec', '#22324e', '#2e4a78', '#3f6aa5', '#eef0f0', '#c9cdd0', '#3a5f96', '#22242a', '#4f5f78', '#0c0b0b', '#6a8f6a', '#b9ae4a'],
     ],
   };

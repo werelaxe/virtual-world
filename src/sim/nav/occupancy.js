@@ -19,8 +19,10 @@
  *
  * While a mover is on the connection between two edges it registers on the OUTGOING edge with
  * `s = graph.laneStart(deOut) - conn.length + distanceTravelledOnTheConnection`: a value below `laneStart`,
- * possibly negative. The register keeps a *tail* on the edge it came from until the rear has left it, so
- * followers on the old edge still see it. Movers that merge into the same lane from different approaches order
+ * possibly negative. Make the switch in the frame in which the front passes `laneEnd(deIn)`. The register
+ * keeps a *tail* on the edge it came from until the rear has left it, so followers on the old edge still see
+ * it (the tail is placed as if the last reported `s` on the old edge and the first one on the new edge were
+ * the same point, so it lags by at most one frame of travel: the safe side). Movers that merge into the same lane from different approaches order
  * themselves by this `s`.
  *
  * Per-edge lists are intrusive linked lists in typed arrays, updated in place. Nothing is allocated after the

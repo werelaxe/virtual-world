@@ -42,8 +42,8 @@ export function lin(hex) {
   ];
 }
 
-const C_CANAL = lin(0xa89c92);
-const C_NEVA = lin(0xb5958a);
+const C_CANAL = lin(0x9d9187);
+const C_NEVA = lin(0xa98d83);
 const C_GRASS = lin(0x5d7240);
 const C_SAND = lin(0xb9a783);
 const q8 = (v) => Math.max(-127, Math.min(127, Math.round(v * 127)));

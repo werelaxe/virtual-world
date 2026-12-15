@@ -429,6 +429,9 @@ export async function runPose(browser, url, o = {}) {
       for (const s of result.stats.systems || []) {
         if (s.state === 'failed' || s.state === 'disabled' || (s.state === 'ready' && s.errors > 0)) {
           result.systemErrors.push(`${s.id} [${s.phase}] ${s.error}${s.state === 'ready' ? ' (still running)' : ` (${s.state})`}`);
+        } else if (s.late) {
+          // its init ran out of time and never finished (the idle wait above gave up on the token `init <id>`)
+          result.systemErrors.push(`${s.id} [init] ${s.error} (still initialising)`);
         }
       }
     }

@@ -294,7 +294,7 @@ export function dominantAngle(rings, S) {
   let a = across > along ? base + Math.PI / 2 : base;
   a %= Math.PI;
   if (a < 0) a += Math.PI;
-  return a;
+  return a >= Math.PI - 1e-9 ? 0 : a;
 }
 
 /** An angle in `[0, pi)` as the byte stored in `aGround.w`. */

@@ -289,20 +289,37 @@ def read_tags(tags: dict) -> dict:
     return a
 
 
+def storey_height(vol: dict, religious: bool = False) -> float | None:
+    """Floor-to-floor height of a resolved volume (wall height / levels), None when that is not a storey:
+    churches count window tiers, and anything outside 2.4 .. 6.5 m is a hall, a shed or a tagging slip."""
+    if religious or vol["lv"] < 1:
+        return None
+    st = (vol["h"] - vol["rh"] - vol["mh"]) / vol["lv"]
+    return st if 2.4 <= st <= 6.5 else None
+
+
 def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area: float, compact: bool, oid: int,
-                   is_part: bool, neighbour_levels: list[int] | None = None, inherit_h: float | None = None) -> dict:
+                   is_part: bool, neighbour_levels: list[int] | None = None, inherit_h: float | None = None,
+                   storey: float | None = None, religious: bool | None = None) -> dict:
     """Resolve h, mh, lv, rs, rh from tag attributes `a` (see `read_tags`).
 
     Returns {"h", "mh", "lv", "rs", "rh"}; `h` includes the roof, walls end at h - rh, the volume starts at mh.
     `inherit_h`: height of the parent building for a part that has neither height nor levels.
+    `storey`: floor-to-floor height of the parent building (see `storey_height`), for a part: its levels and
+    its `building:min_level` are counted in the parent's storeys, so that a bay window that starts on level 2
+    starts where the parent's second floor does.
+    `religious`: a church, or a part of one (default: by `k`): its `lv` counts tall window tiers, not storeys.
     """
     ar = a.get("ar")
+    if religious is None:
+        religious = k in RELIGIOUS
     lh = level_height(era, k, style, ar)
     pl = plinth(era, k, ar) if not is_part else 0.0
+    part_lh = storey if (is_part and storey) else lh        # what one level of this volume measures
     min_level = a.get("min_level", 0)
     mh = a.get("mh")
     if mh is None:
-        mh = min_level * (lh if not is_part else STANDARD_FLOOR) if min_level else 0.0
+        mh = min_level * part_lh if min_level else 0.0
     lv_raw = a.get("lv_raw")
     h = a.get("h")
     man_made_h = _MAN_MADE_HEIGHT.get(k)
@@ -317,7 +334,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     else:
         lv_total = float(default_levels(k, style, area, oid, era, neighbour_levels or [], ar))
 
-    lv_guess = int(round(lv_total)) if lv_total is not None else (max(1, int(round((h - mh) / lh))) if h else 1)
+    lv_guess = int(round(lv_total)) if lv_total is not None else (max(1, int(round((h - mh) / part_lh))) if h else 1)
     rs = a.get("rs") or default_roof_shape(k, era, ar, lv_guess, area, compact, style, is_part, oid)
     if k == "roof" and not a.get("rs"):
         rs = "flat"
@@ -341,7 +358,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     # --- total height
     if h is None:
         if lv_total is not None:
-            walls = lv_total * lh + (pl if lv_total > 0 else 0.0)
+            walls = lv_total * part_lh + (pl if lv_total > 0 else 0.0)
             if capped:
                 walls = HISTORIC_CORNICE_MAX
             if lv_total == 0:
@@ -359,6 +376,10 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     if k == "roof" and mh == 0:
         mh = max(0.0, h - 0.4)                 # a roof without walls: a thin slab on (runtime-drawn) posts
         rh = 0.0 if rs == "flat" else min(rh, 0.4)
+    if min_level and a.get("mh") is None and lv_raw is not None and lv_raw > min_level and mh > h - rh - 1.0:
+        # the level arithmetic left no wall (a tagged height that disagrees with the storey height used for
+        # min_level): share the tagged height between the levels instead
+        mh = (h - rh) * min_level / lv_raw
     if mh >= h - 0.2:
         mh = max(0.0, h - 0.2) if a.get("mh") is not None and is_part else 0.0
         if mh >= h - 0.05:
@@ -366,12 +387,14 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     limit = (h - mh) if rs in POINTED else (h - mh) * (0.75 if is_part else 0.6)
     if rh > limit:
         rh = max(0.0, limit)
+    if rs != "flat" and rh < 0.05:
+        rs, rh = "flat", 0.0                   # roof:height=0 on a pitched shape, or no room left for a roof
     # --- levels (window rows) of this volume
     if lv_raw is not None:
         lv = int(math.floor(lv_raw - min_level + 0.5))
     else:
-        lv = int(round((h - rh - mh - pl) / lh))
-        if k in RELIGIOUS and not is_part:
+        lv = int(round((h - rh - mh - pl) / part_lh))
+        if religious:
             lv = min(lv, max(1, min(3, int(round((h - rh - mh) / 9.0)))))   # tall window tiers, not storeys
     lv = max(1, lv)
     return {"h": round(h, 2), "mh": round(mh, 2), "lv": lv, "rs": rs, "rh": round(rh, 2)}

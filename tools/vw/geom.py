@@ -61,6 +61,24 @@ def snap(geom):
     return shapely.set_precision(geom, GRID)
 
 
+def inset(geom, d: float, **kw):
+    """`geom` shrunk by `d` metres (a negative buffer), computed in floating precision.
+
+    Never call `shapely.buffer(g, -d)` on a geometry that carries a fixed precision (the result of `snap`,
+    `set_precision` or an overlay with `grid_size`): GEOS then returns an EMPTY polygon for some inputs
+    (1 footprint in 10 at d = 0.12 m, 1 in 20 at 0.25 m on the Saint Petersburg extract), which silently
+    drops whatever was being tested for "is this thicker than 2 d".
+    """
+    if geom is None or geom.is_empty:
+        return Polygon()
+    return shapely.buffer(shapely.set_precision(geom, 0.0), -abs(d), **kw)
+
+
+def thinner_than(geom, width: float) -> bool:
+    """True when nothing of `geom` is wider than `width` metres (it vanishes when shrunk by half of it)."""
+    return inset(geom, width / 2.0).is_empty
+
+
 def ring_area2(flat) -> float:
     """Twice the signed area of a flat ring `[x0, y0, x1, y1, ...]` (positive = counter-clockwise)."""
     n = len(flat) // 2

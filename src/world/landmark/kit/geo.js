@@ -238,6 +238,22 @@ export class Geo {
     return [m[0] * x + m[1] * y + m[2] * z + m[3], m[4] * x + m[5] * y + m[6] * z + m[7], m[8] * x + m[9] * y + m[10] * z + m[11]];
   }
 
+  /**
+   * The inverse of `point`: express a root-frame point in the current frame (or in the frame whose matrix `m`
+   * was saved earlier from `g.m`).
+   */
+  local(p, m = this.m) {
+    const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g2 = m[8], h = m[9], i = m[10];
+    const A = e * i - f * h, B = f * g2 - d * i, C = d * h - e * g2;
+    const det = a * A + b * B + c * C || 1;
+    const x = p[0] - m[3], y = p[1] - m[7], z = p[2] - m[11];
+    return [
+      (A * x + (c * h - b * i) * y + (b * f - c * e) * z) / det,
+      (B * x + (a * i - c * g2) * y + (c * d - a * f) * z) / det,
+      (C * x + (b * g2 - a * h) * y + (a * e - b * d) * z) / det,
+    ];
+  }
+
   /* ----------------------------------------------------------------------------------------- material */
 
   /**

@@ -6,7 +6,7 @@
  * `aEmb`: x = metres along the bank or bridge, y = KIND, z = a random number per piece (on bridge decks: the
  * distance from the axis in metres).
  */
-import { MeshLambertMaterial, DoubleSide, CanvasTexture, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace } from 'three';
+import { MeshLambertMaterial, DoubleSide, CanvasTexture, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, SRGBColorSpace } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { drawPattern } from './patterns.js';
 
@@ -50,7 +50,9 @@ const STONE_EXT = {
         vec3 embTone;
         if (embKind < 0.5) embTone = embH < 0.6 ? vec3(0.392, 0.333, 0.287) : (embH < 0.9 ? vec3(0.539, 0.361, 0.296) : vec3(0.333, 0.323, 0.296));
         else embTone = mix(vec3(0.462, 0.301, 0.254), vec3(0.392, 0.291, 0.258), embH);
-        embC = embTone * (0.9 + 0.2 * vwHash12(vec2(floor(embUu) + 3.0, embRow)));
+        // weathered stone: the tones of neighbouring blocks differ less than fresh samples of them would
+        embTone = mix(embKind < 0.5 ? vec3(0.42, 0.34, 0.29) : vec3(0.43, 0.297, 0.256), embTone, 0.45) * 0.8;
+        embC = embTone * (0.92 + 0.16 * vwHash12(vec2(floor(embUu) + 3.0, embRow)));
         float embJy = min(fract(embV), 1.0 - fract(embV)) * embCh;
         float embJx = min(fract(embUu), 1.0 - fract(embUu)) * embLen;
         float embJoint = 1.0 - smoothstep(0.006, 0.006 + embAa * 1.5, min(embJy, embJx));
@@ -123,7 +125,7 @@ const STONE_EXT = {
         embC = mix(embC, embC * 0.3, embJoint0(embJ, embAa));
       }
       embC *= mix(1.0, 0.72, uWetness * step(embKind, 3.5) + uWetness * step(8.5, embKind));
-      embC = mix(embC, vec3(0.86, 0.88, 0.92), uSnow * smoothstep(0.55, 0.9, vVwWorldNormal.y) * step(embP.y, 900.0));
+      embC = mix(embC, vec3(0.86, 0.88, 0.92), uSnow * smoothstep(0.55, 0.9, vVwWorldNormal.y));
       diffuseColor.rgb = embC;`,
     emissivemap_fragment: /* glsl */ `totalEmissiveRadiance += embGlow;`,
   },
@@ -196,5 +198,3 @@ export function createCardMaterial(texture) {
   m.name = 'railing-card';
   return m;
 }
-
-export { RepeatWrapping };

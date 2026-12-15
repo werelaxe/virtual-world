@@ -21,7 +21,8 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from .config import TILE_SIZE, City
-from .geom import GRID, MIN_AREA, clean, encode_polygon, line_substring, polygonal, polygons, split_by_tiles
+from .geom import (GRID, MIN_AREA, clean, encode_polygon, line_substring, polygonal, polygons, split_by_tiles,
+                   thinner_than)
 from .roads import SURFACES, Seg, load_network, resolve_surface
 from .store import Cache
 from .tiles import TileLayer
@@ -334,7 +335,7 @@ def bake_tile(task: dict) -> tuple[tuple[int, int], dict]:
             g = polygonal(shapely.difference(g, covered, grid_size=GRID))
         if g.is_empty:
             continue
-        kept = [p for p in polygons(g) if p.area >= AREA_MIN and not shapely.buffer(p, -0.12).is_empty]
+        kept = [p for p in polygons(g) if p.area >= AREA_MIN and not thinner_than(p, 0.24)]
         if not kept:
             continue
         g = polygonal(unary_union(kept)) if len(kept) > 1 else kept[0]

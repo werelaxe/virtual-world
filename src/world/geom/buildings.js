@@ -194,7 +194,7 @@ export function buildBuildings(tile, opts = {}) {
   const segs = [];
   const tris = [];
 
-  roofscapeTile(tile, opts);
+  if (reliefCell < 0) roofscapeTile(tile, opts); // the relief of a quarter has walls only
   const plan = planTile(tile, opts.style);
   stats.plan = plan.stats;
   let total = 0;

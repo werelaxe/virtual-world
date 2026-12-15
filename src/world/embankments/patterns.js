@@ -262,7 +262,7 @@ export function drawPattern(g, pattern, width, height) {
 
 /** Linear RGB bytes of granite and iron tones used by the kit. */
 const TONE = {
-  granite: [0.4, 0.33, 0.3], // #A89C92-ish, linear
+  granite: [0.33, 0.27, 0.235], // weathered #A89C92, linear
   pink: [0.45, 0.3, 0.25],
   iron: [0.012, 0.013, 0.014],
   white: [1, 1, 1],

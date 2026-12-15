@@ -372,9 +372,10 @@ export class WalkNet {
   }
 
   /**
-   * Where an ambient walker goes next. People mostly keep walking along their street; they turn corners,
-   * sometimes cross at a zebra or at lights, rarely cross a quiet street between crossings, and hardly ever
-   * wander into a yard. Near the rim of the simulated area they prefer to turn back in.
+   * Where an ambient walker goes next. People mostly keep walking along their street (over the side streets
+   * on the way); they turn corners, sometimes change sides at a zebra or at lights, rarely cross a quiet street
+   * between crossings, and hardly ever wander into a yard. Near the rim of the simulated area they prefer to
+   * turn back in.
    * @param {number} wdIn the lane the walker is finishing
    * @param {number} u uniform random number in [0, 1) from the caller's seeded generator
    * @param {Object} [opts]
@@ -405,6 +406,7 @@ export class WalkNet {
     }
     const deIn = wdDe(wdIn);
     const sideIn = wdSide(wdIn);
+    const handIn = sideIn === 0 ? 0 : (sideIn === 2) === ((wdIn & 1) === 0) ? 1 : -1;
     let total = 0;
     for (let i = 0; i < n; i++) {
       const wd = _opt[i];
@@ -413,13 +415,17 @@ export class WalkNet {
       const e = de >> 1;
       const f = g.edgeFlags[e];
       let w = 1;
-      const t = Math.abs(g.turn(deIn, de));
+      // straight on = the same direction on the same hand of the street (not over to the other pavement)
+      const handOut = wdSide(wd) === 0 ? 0 : (wdSide(wd) === 2) === ((wd & 1) === 0) ? 1 : -1;
+      const straight = Math.abs(g.turn(deIn, de)) < 0.6 && (handIn === 0 || handOut === 0 || handIn === handOut);
       const kind = _optK[i];
-      if (kind === CROSS.NONE) w = t < 0.6 ? 4 : 1.5;
-      else if (kind !== CROSS.FREE) w = 0.6 * crossing; // zebra or lights
-      else if (cost < 8) w = 1; // a lane shared with cars
-      else w = 0.12 * crossing; // a quiet street, between crossings
-      if (t < 0.6 && (wdSide(wd) === 0) === (sideIn === 0)) w *= 1.5; // stay on the same kind of lane
+      // Going straight on over the mouth of a side street is simply walking along the street; turning across
+      // a carriageway is a decision to change sides.
+      if (kind === CROSS.NONE) w = straight ? 4 : 1.5;
+      else if (kind !== CROSS.FREE) w = straight ? 3 : 0.6 * crossing; // zebra or lights
+      else if (cost < 8) w = straight ? 3 : 1; // a lane shared with cars
+      else w = straight ? 2 : 0.12 * crossing; // a quiet street, between crossings
+      if (straight && (wdSide(wd) === 0) === (sideIn === 0)) w *= 1.5; // stay on the same kind of lane
       if (f & (EDGE.PRIVATE | EDGE.GATED)) w *= 0.05;
       else if (wdSide(wd) === 0 && (g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) w *= 0.25; // yards
       if (f & EDGE.TUNNEL) w *= 0.1;
@@ -444,8 +450,9 @@ export class WalkNet {
    * @param {number} toWd the destination lane; either direction of it ends the search
    * @param {import('./route.js').NavPath} path filled in: `des` are directed walk lanes, `via[i]` is 1 when the
    *   walker reaches `des[i]` by walking straight across a square from the end node of `des[i - 1]` to the
-   *   start node of `des[i]`
-   * @param {{maxExpand?: number, greed?: number}} [opts]
+   *   start node of `des[i]`. `des[0]` is `fromWd`, or `fromWd ^ 1` when the way leads back: the walker turns
+   *   round first (pass `turn: false` to forbid that)
+   * @param {{maxExpand?: number, greed?: number, turn?: boolean}} [opts]
    * @returns {boolean} false when there is no route
    */
   route(fromWd, toWd, path, opts) {
@@ -490,6 +497,15 @@ export class WalkNet {
     via[fromWd] = 0;
     seen[fromWd] = id;
     heap.push(0, fromWd);
+    if (!opts || opts.turn !== false) {
+      // turning round on the spot costs a little, so that it only happens when it saves real distance
+      const back = fromWd ^ 1;
+      gs[back] = 3;
+      from[back] = -1;
+      via[back] = 0;
+      seen[back] = id;
+      heap.push(3, back);
+    }
     let expanded = 0;
     let end = fromWd >> 1 === goal ? fromWd : -1;
     this._qid = id;

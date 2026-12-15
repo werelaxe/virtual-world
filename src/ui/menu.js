@@ -213,22 +213,19 @@ export function createMenu(app) {
       const typing = !!t && t.tagName === 'INPUT' && /** @type {HTMLInputElement} */ (t).type !== 'range';
       if (t && t.tagName === 'SELECT' && e.code !== 'Escape') return false; // the list handles its own keys
       if (current && hook(current, 'onKey', e) === true) return true;
+      if (e.ctrlKey || e.metaKey || e.altKey) return false;
       if (typing) {
+        // Esc empties a search box (an empty one lets the menu close); up and down leave it for the list.
         if (e.code === 'Escape') {
           const input = /** @type {HTMLInputElement} */ (t);
-          if (input.value) {
-            input.value = '';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-          } else {
-            input.blur();
-            win.focus({ preventScroll: true });
-          }
+          if (!input.value) return false;
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
           return true;
         }
-        return false;
+        if (e.code !== 'ArrowDown' && e.code !== 'ArrowUp') return false;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return false;
-      if (/^Digit[1-9]$/.test(e.code)) {
+      if (!typing && /^Digit[1-9]$/.test(e.code)) {
         const p = panels[Number(e.code.slice(5)) - 1];
         if (p) show(p.id);
         return true;
@@ -249,7 +246,7 @@ export function createMenu(app) {
         else next.scrollIntoView({ block: 'nearest' });
         return true;
       }
-      if (e.code === 'Space') {
+      if (!typing && e.code === 'Space') {
         const a = /** @type {HTMLElement} */ (document.activeElement);
         if (a && a.tagName === 'BUTTON' && el.contains(a)) {
           a.click();

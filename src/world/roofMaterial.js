@@ -143,10 +143,10 @@ if (roofOn) {
     }
     if ((rF & 2) != 0) {
       // patches of new sheets: single ones and whole repaired fields
-      float field = vwHash12(vec2(floor(s / 3.0), floor(ruv.y / (lap * 2.0))) + rSeed * 5.0);
-      float one = step(0.965, hSheet) * fine;
-      float renew = max(step(0.94, field) * (1.0 - smoothstep(1.5, 4.0, rPx)), one);
-      rc = mix(rc, vec3(0.386, 0.418, 0.434) * (0.62 + 0.1 * hSheet), renew * 0.8);
+      float field = vwHash12(vec2(floor(s / 2.0), floor(lv / 2.0)) + rSeed * 5.0);
+      float one = step(0.975, hSheet) * fine;
+      float renew = max(step(0.955, field) * (1.0 - smoothstep(1.5, 4.0, rPx)), one);
+      rc = mix(rc, vec3(0.27, 0.295, 0.31) * (0.6 + 0.12 * hSheet), renew * 0.8);
       rPaint = rPaint && renew < 0.5;
     }
     float seamOn = 1.0;
@@ -470,7 +470,8 @@ if (roofOn && roofEnv > 0.0) {
   vec3 roofR = reflect(-roofV, roofN);
   // a rough surface mirrors a blurred sky: lean the ray to the normal, and never look far below the horizon
   roofR = normalize(mix(roofR, roofN, roofRough * roofRough * 0.6));
-  vec3 roofFres = roofF0 + (vec3(1.0) - roofF0) * pow(1.0 - roofNV, 5.0) * (1.0 - roofRough * 0.7);
+  float roofSmooth = 1.0 - roofRough;
+  vec3 roofFres = roofF0 + (vec3(1.0) - roofF0) * pow(1.0 - roofNV, 5.0) * roofSmooth * sqrt(roofSmooth) * 1.6;
   outgoingLight += roofSky(roofR) * roofFres * roofEnv;
 }`;
 

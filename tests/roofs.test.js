@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildRoof, ROOF_STRIDE, PARTY } from '../src/world/geom/roofs.js';
+import { buildRoof, roofDefects, ROOF_STRIDE, PARTY } from '../src/world/geom/roofs.js';
+import { rng } from '../src/core/rng.js';
 import { straightSkeleton, skeletonArea } from '../src/world/geom/skeleton.js';
 import { clipTrianglesByLevels } from '../src/world/geom/clip.js';
 import { polygonArea, signedArea, triangulate, pointInRings, cleanRing, ringSides } from '../src/world/geom/poly.js';
@@ -91,6 +92,23 @@ function volume(res, rings) {
     tri(verts[a], verts[a + 1], 0, verts[b], verts[b + 1], 0, verts[c], verts[c + 1], 0);
   }
   return v;
+}
+
+/** Within a millimetre of an edge of the rings (the nodes of standing edges lie on the outline). */
+function nearBoundary(x, y, rings) {
+  for (const ring of rings) {
+    const n = ring.length / 2;
+    for (let k = 0; k < n; k++) {
+      const k1 = (k + 1) % n;
+      const ax = ring[2 * k];
+      const ay = ring[2 * k + 1];
+      const ex = ring[2 * k1] - ax;
+      const ey = ring[2 * k1 + 1] - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)));
+      if (Math.hypot(x - ax - ex * t, y - ay - ey * t) < 1e-3) return true;
+    }
+  }
+  return false;
 }
 
 function stats(res) {
@@ -211,6 +229,166 @@ describe('buildRoof', () => {
     expect(flat.top).toBe(0);
   });
 
+  // "Улица Декабристов 62-64" (OSM way 116518655, tile -8_-8): two firewalls with a 2.5 m jog between them
+  // next to an eave. When the eave's slope reaches the line of the inner firewall, a firewall and an eave lie
+  // on one line. The skeleton used to drag the firewall along and ended with a node 21 km away.
+  const dekabristov = [[158.8, 219.21, 164.38, 206.77, 198.54, 222.64, 193.98, 232.8, 187.15, 229.63, 186.12, 231.89]];
+  const dekabristovFlags = [[0, 0, PARTY, PARTY, PARTY, 0]];
+
+  it('stays over the footprint when an eave reaches the line of a firewall', () => {
+    for (const detail of [1, 0]) {
+      for (const shape of ['hipped', 'gabled', 'mansard', 'round']) {
+        const res = buildRoof(dekabristov, { shape, rh: 2.8, flags: dekabristovFlags, detail });
+        const d = roofDefects(dekabristov, res);
+        const area = polygonArea(dekabristov);
+        expect(d.outside, shape).toBeLessThan(1e-6);
+        expect(d.down, shape).toBeLessThan(1e-6);
+        expect(d.up, shape).toBeCloseTo(area, 3);
+        expect(openEdges(res, dekabristov), shape).toBe(0);
+        expect(stats(res).maxH, shape).toBeLessThanOrEqual(2.8 + 1e-9);
+      }
+    }
+    // the firewalls are kept: it is still the roof with party walls, not a fallback
+    const res = buildRoof(dekabristov, { shape: 'hipped', rh: 2.8, flags: dekabristovFlags });
+    expect(res.built).toBe('skeleton');
+    const edges = new Set();
+    for (let i = 0; i < res.wall.length; i += S) edges.add(res.wall[i + 3]);
+    expect([...edges].sort()).toEqual([2, 3, 4]);
+    // the ridge lies half way between the two long sides, which are 13.6 m apart
+    expect(res.tmax).toBeCloseTo(6.815, 2);
+  });
+
+  it('roofDefects measures what leaves the footprint and what faces down', () => {
+    const good = buildRoof(rect, { shape: 'hipped', rh: 3 });
+    const d = roofDefects(rect, good);
+    expect(d.outside).toBe(0);
+    expect(d.down).toBe(0);
+    expect(d.up).toBeCloseTo(96, 9);
+    // one triangle with a corner far away, wound clockwise in plan
+    const bad = { roof: [0, 0, 0, 0, 0, -500, 4, 1, 0, 0, 8, 1, 0, 0, 0], wall: [] };
+    const b = roofDefects(rect, bad);
+    expect(b.outside).toBe(500);
+    expect(b.down).toBeCloseTo(266, 9);
+    expect(b.up).toBe(0);
+    expect(roofDefects(rect, { roof: [0, 0, NaN, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0], wall: [] }).outside).toBe(Infinity);
+  });
+
+  it('never leaves the footprint, whatever the outline and the firewalls', () => {
+    // Houses with jogs in their walls and firewalls on any side: the case above, a few thousand times.
+    const r = rng('roof-jogs');
+    let party = 0;
+    for (let n = 0; n < 400; n++) {
+      const w = r.range(8, 40);
+      const d = r.range(6, 22);
+      const ang = r.range(0, Math.PI);
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      // a rectangle whose sides step in or out once or twice
+      const local = [];
+      const side = (ax, ay, bx, by, nx, ny) => {
+        local.push(ax, ay);
+        const steps = r.int(0, 2);
+        let t = 0;
+        let off = 0;
+        for (let k = 0; k < steps; k++) {
+          t += r.range(0.15, 0.4);
+          if (t > 0.9) break;
+          const px = ax + (bx - ax) * t;
+          const py = ay + (by - ay) * t;
+          const next = r.range(-2.5, 2.5);
+          local.push(px + nx * off, py + ny * off, px + nx * next, py + ny * next);
+          off = next;
+        }
+        if (off !== 0) {
+          // come back to the line before the corner
+          const px = ax + (bx - ax) * 0.95;
+          const py = ay + (by - ay) * 0.95;
+          local.push(px + nx * off, py + ny * off, px, py);
+        }
+      };
+      side(0, 0, w, 0, 0, 1);
+      side(w, 0, w, d, -1, 0);
+      side(w, d, 0, d, 0, -1);
+      side(0, d, 0, 0, 1, 0);
+      const ring = [];
+      for (let i = 0; i < local.length; i += 2) {
+        // centimetres, as in the data
+        ring.push(Math.round((100 + local[i] * c - local[i + 1] * s) * 100) / 100, Math.round((100 + local[i] * s + local[i + 1] * c) * 100) / 100);
+      }
+      const clean = cleanRing(ring, null, 0.004);
+      if (!clean || signedArea(clean.ring) < 20) continue;
+      const rings = [clean.ring];
+      const m = clean.ring.length / 2;
+      const flags = [new Array(m).fill(0)];
+      // firewalls on runs of consecutive edges
+      for (let k = 0; k < m; k++) if (r.chance(0.35)) flags[0][k] = PARTY;
+      for (let k = 1; k < m; k++) if (r.chance(0.5)) flags[0][k] = flags[0][k - 1];
+      const area = polygonArea(rings);
+      for (const shape of ['hipped', 'gabled', 'mansard', 'half-hipped']) {
+        const res = buildRoof(rings, { shape, rh: 3, flags });
+        const dft = roofDefects(rings, res);
+        const tag = `${n} ${shape} ${res.built} ${JSON.stringify(rings)} ${JSON.stringify(flags)}`;
+        expect(dft.outside, tag).toBeLessThanOrEqual(0.05);
+        expect(dft.down, tag).toBeLessThanOrEqual(0.002 * area + 0.05);
+        expect(Math.abs(dft.up - area), tag).toBeLessThanOrEqual(0.02 * area + 0.3);
+        expect(stats(res).maxH, tag).toBeLessThanOrEqual(3 + 1e-6);
+        if (res.built === 'skeleton' && res.wall.length > 0) party++;
+      }
+    }
+    expect(party).toBeGreaterThan(200); // the firewall plans are really exercised
+  });
+
+  it('never leaves the footprint with a firewall set back behind an eave', () => {
+    // The outline of the Dekabristov house at every angle: an eave that stands `off` metres proud of a
+    // firewall on the same side. Rounding to centimetres makes the long sides almost, not exactly, parallel.
+    const r = rng('roof-firewall-jog');
+    for (let n = 0; n < 300; n++) {
+      const w = r.range(12, 40);
+      const d = r.range(7, 16);
+      const off = r.range(0.6, 3);
+      const xj = w * r.range(0.55, 0.9);
+      const ang = r.range(0, 2 * Math.PI);
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const local = [0, 0, w, 0, w, d, xj, d, xj, d + off, 0, d + off];
+      const ring = [];
+      for (let i = 0; i < local.length; i += 2) {
+        ring.push(Math.round((100 + local[i] * c - local[i + 1] * s) * 100) / 100, Math.round((100 + local[i] * s + local[i + 1] * c) * 100) / 100);
+      }
+      const rings = [ring];
+      const flags = [[0, r.chance(0.5) ? PARTY : 0, PARTY, PARTY, 0, 0]];
+      const area = polygonArea(rings);
+      for (const shape of ['hipped', 'gabled', 'mansard']) {
+        const res = buildRoof(rings, { shape, rh: 3, flags });
+        const dft = roofDefects(rings, res);
+        const tag = `${n} ${shape} ${res.built} ${JSON.stringify(rings)} ${JSON.stringify(flags)}`;
+        expect(dft.outside, tag).toBeLessThanOrEqual(1e-6);
+        expect(dft.down, tag).toBeLessThanOrEqual(1e-6);
+        expect(Math.abs(dft.up - area), tag).toBeLessThanOrEqual(1e-3);
+        expect(openEdges(res, rings), tag).toBe(0);
+      }
+    }
+  });
+
+  it('builds an onion only on a small round outline, a dome elsewhere', () => {
+    const drum = buildRoof(octagon, { shape: 'onion', rh: 6 });
+    expect(drum.shape).toBe('onion');
+    expect(roofDefects(octagon, drum).outside).toBeGreaterThan(1); // the bulge: 30 % of 6 m, less the corners
+    expect(roofDefects(octagon, drum).outside).toBeLessThan(0.3 * 6 + 1e-9);
+    // a whole palace, an oblong chapel, a strip: no bulge over the walls
+    const palace = [circle(27, 24, 0)];
+    const chapel = [[0, 0, 9, 0, 9, 3.5, 0, 3.5]];
+    for (const rings of [palace, chapel, lShape, courtyard]) {
+      const res = buildRoof(rings, { shape: 'onion', rh: 5 });
+      expect(res.shape).toBe('dome');
+      expect(roofDefects(rings, res).outside).toBeLessThan(1e-9);
+      expect(stats(res).maxH).toBeCloseTo(5, 6);
+      expect(openEdges(res, rings)).toBe(0);
+    }
+    // a square turret keeps its onion
+    expect(buildRoof([[0, 0, 3, 0, 3, 3, 0, 3]], { shape: 'onion', rh: 3 }).shape).toBe('onion');
+  });
+
   it('coarse detail makes fewer triangles on curved roofs and stays closed', () => {
     for (const shape of ['dome', 'onion', 'round']) {
       const fine = buildRoof(octagon, { shape, rh: 4, detail: 1 });
@@ -244,6 +422,70 @@ describe('straightSkeleton', () => {
     expect(sk).not.toBeNull();
     expect(sk.tmax).toBeCloseTo(4, 9);
     expect(skeletonArea(sk)).toBeCloseTo(96, 6);
+  });
+
+  it('keeps every node inside the polygon', () => {
+    const r = rng('skeleton-weights');
+    for (const name of Object.keys(FOOTPRINTS)) {
+      const rings = FOOTPRINTS[name];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const ring of rings) {
+        for (let i = 0; i < ring.length; i += 2) {
+          minX = Math.min(minX, ring[i]);
+          maxX = Math.max(maxX, ring[i]);
+          minY = Math.min(minY, ring[i + 1]);
+          maxY = Math.max(maxY, ring[i + 1]);
+        }
+      }
+      for (let trial = 0; trial < 40; trial++) {
+        // trial 0: every edge moves; then random mixtures of slopes, slow edges and standing ones
+        const weights = rings.map((ring) => Array.from({ length: ring.length / 2 }, () => (trial === 0 ? 1 : r.pick([1, 1, 1, 0.5, 0.35, 0]))));
+        const sk = straightSkeleton(rings, weights);
+        if (!sk) continue; // "cannot make sense of it" is allowed, a wrong answer is not
+        for (let i = 0; i < sk.x.length; i++) {
+          const tag = `${name} ${JSON.stringify(weights)} node ${i}`;
+          expect(sk.x[i], tag).toBeGreaterThanOrEqual(minX - 1e-3);
+          expect(sk.x[i], tag).toBeLessThanOrEqual(maxX + 1e-3);
+          expect(sk.y[i], tag).toBeGreaterThanOrEqual(minY - 1e-3);
+          expect(sk.y[i], tag).toBeLessThanOrEqual(maxY + 1e-3);
+          expect(pointInRings(sk.x[i], sk.y[i], rings) || nearBoundary(sk.x[i], sk.y[i], rings), tag).toBe(true);
+          expect(sk.t[i], tag).toBeGreaterThanOrEqual(0);
+        }
+      }
+    }
+  });
+
+  it('lets a moving edge overtake a standing one on the same line', () => {
+    // A house 10 x 6 whose north wall steps in by 1 m at x = 6. The step and the lower stretch stand still
+    // (firewalls), the upper stretch is an eave: after 1 m its slope reaches the line of the lower firewall.
+    const jog = [[0, 0, 10, 0, 10, 6, 6, 6, 6, 5, 0, 5]];
+    const sk = straightSkeleton(jog, [[1, 0, 1, 0, 0, 0]]);
+    expect(sk).not.toBeNull();
+    expect(sk.caps.length).toBe(0);
+    expect(skeletonArea(sk)).toBeCloseTo(54, 6);
+    // the two eaves are 6 m apart: they meet 3 m in, all along the house
+    expect(sk.tmax).toBeCloseTo(3, 9);
+    for (let i = 0; i < sk.x.length; i++) {
+      expect(sk.x[i]).toBeGreaterThanOrEqual(-1e-9);
+      expect(sk.x[i]).toBeLessThanOrEqual(10 + 1e-9);
+      expect(sk.y[i]).toBeGreaterThanOrEqual(-1e-9);
+      expect(sk.y[i]).toBeLessThanOrEqual(6 + 1e-9);
+    }
+    // the face of the lower firewall ends where the slope passes over it: a wall 1 m high over its whole length
+    const wall = sk.faces[4].map((n) => [sk.x[n], sk.y[n], sk.t[n]]);
+    expect(Math.max(...wall.map((p) => p[2]))).toBeCloseTo(1, 9);
+    expect(wall.every((p) => Math.abs(p[1] - 5) < 1e-9)).toBe(true);
+    const res = buildRoof(jog, { shape: 'hipped', rh: 3, flags: [[0, PARTY, 0, PARTY, PARTY, PARTY]] });
+    expect(openEdges(res, jog)).toBe(0);
+    expect(roofDefects(jog, res).outside).toBe(0);
+  });
+
+  it('refuses one straight wall whose halves move at different speeds', () => {
+    expect(straightSkeleton(collinear, [[1, 0, 1, 1, 1, 1]])).toBeNull();
+    expect(straightSkeleton(collinear, [[0, 0, 1, 1, 1, 1]])).not.toBeNull();
   });
 });
 

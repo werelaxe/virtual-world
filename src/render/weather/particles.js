@@ -258,7 +258,8 @@ function makeGeometry(count, yFrom0, seed) {
  * @property {number} amount setting: multiplier on the particle counts
  * @property {number} distance setting: half size of the box, metres
  * @property {boolean} splashes
- * @property {import('three').Color} light colour of the sky light on a white particle (linear)
+ * @property {import('three').Color} light what a rain streak shows: the sky it refracts (linear)
+ * @property {import('three').Color} [snowLight] the light on a white flake (linear)
  * @property {number} lampsOn 0..1
  */
 
@@ -440,7 +441,7 @@ export class WeatherParticles {
       const swirl = (0.16 + 0.05 * Math.min(8, windSpeed)) * (1 - 0.5 * wet);
       // flakes of 3-8 mm read as nothing on a screen: drawn two to three times their size; wet clumps 10-20 mm
       u.uWxSnowP.value.set(0.009 + 0.012 * wet, 0.024 + 0.022 * wet, swirl, 0.92);
-      u.uWxColor.value.copy(f.light);
+      u.uWxColor.value.copy(f.snowLight || f.light);
       const share = Math.min(1, 0.25 + 0.95 * s);
       const n = Math.min(this.max.snow, Math.round(this.max.snow * share * f.amount));
       p.mesh.geometry.instanceCount = n;

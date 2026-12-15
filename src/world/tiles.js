@@ -35,6 +35,17 @@
  * - A layer registered late is built for the tiles that are already shown. Registering an id again replaces
  *   the old layer (the water system replaces the placeholder `water` layer this way).
  * - One layer failing never blocks a tile: the error is logged, the tile shows without it.
+ * - A layer that is removed or replaced takes its objects with it, also from tiles that are still loading; an
+ *   object is always disposed by the layer that built it.
+ * - A per-tile layer costs one draw call per visible tile and level: about 30 tiles at `near`, but around 100
+ *   visible (up to 220 from the air) at `mid`. Register at `near` only unless the mid ring really needs it.
+ *
+ * ## Tiles that cannot be loaded
+ *
+ * A tile whose chunk or build fails is tried again after 5 s, then 10, 20, 40 and every 60 s. During the first
+ * two attempts it still counts as `pending` (the engine stays busy, a screenshot waits: a file that was being
+ * rewritten is there the second time). After that it is a hole: `stats.failed` counts it, the engine may go
+ * idle, and the retries go on in the background.
  *
  * ## Events
  *
@@ -65,7 +76,11 @@ export const LOD_NEAR = 'near';
 export const LOD_MID = 'mid';
 
 const EMPTY_MAP = new Map();
+/** First wait before a failed tile is tried again; doubles with every failure up to RETRY_MAX_MS. */
 const RETRY_MS = 5000;
+const RETRY_MAX_MS = 60000;
+/** Failed attempts after which a tile stops counting as pending and counts as failed (a hole). */
+const HOLE_AFTER = 2;
 const _dir = new Vector3();
 
 /** One tile of the city while it is wanted or shown. Handed to layers and carried by the tile events. */
@@ -103,7 +118,9 @@ export class Tile {
     this._ready = null;
     this._shown = null;
     this._job = null;
-    this._failedAt = 0;
+    /** Failed loads in a row, and the time (`performance.now()`) before which it is not tried again. */
+    this._fails = 0;
+    this._retryAt = 0;
   }
 
   /**
@@ -177,11 +194,18 @@ function defaultDispose(object) {
   });
 }
 
-class Tiles {
-  /** @param {import('../core/engine.js').Ctx} ctx */
-  constructor(ctx) {
+export class Tiles {
+  /**
+   * @param {import('../core/engine.js').Ctx} ctx
+   * @param {Object} [opts] for tests: stand-ins for what the constructor would create
+   * @param {Object} [opts.chunks] chunk store (`tileBytes(i, j, {priority})`, `clear()`)
+   * @param {Object} [opts.materials] shared materials
+   * @param {() => number} [opts.now] clock in milliseconds (default `performance.now`)
+   */
+  constructor(ctx, opts = {}) {
     this.ctx = ctx;
     const city = ctx.city;
+    this._now = opts.now || (() => performance.now());
     /** Tile size, metres. */
     this.tileSize = city.tileSize;
     /** Parent of every tile group. */
@@ -190,15 +214,19 @@ class Tiles {
     this.root.matrixAutoUpdate = false;
     ctx.scene.add(this.root);
     /** Chunk files and tile bytes. */
-    this.chunks = new ChunkStore({ city, workers: ctx.workers });
+    this.chunks = opts.chunks || new ChunkStore({ city, workers: ctx.workers });
     /** Materials of the built-in layers (see materials.js). @type {import('./materials.js').WorldMaterials} */
-    this.materials = createWorldMaterials(ctx);
+    this.materials = opts.materials || createWorldMaterials(ctx);
     /** Lookup data behind `ctx.world.ground` and `ctx.world.collision`. */
     this.query = new QueryStore(city.tileSize);
     /** @type {Map<string, Tile>} */
     this._tiles = new Map();
     /** @type {Map<string, Object>} */
     this._layers = new Map();
+    /** The layer that built an object: the one that disposes it, whatever is registered under its id by then. */
+    this._owner = new WeakMap();
+    /** Objects that were disposed (a layer may hand the same object back from a later build). */
+    this._gone = new WeakSet();
     this._inflight = 0;
     this._late = 0;
     this._busy = 0;
@@ -207,18 +235,20 @@ class Tiles {
     this._evalDir = new Vector3();
     this._dirty = true;
     this._bytesThisFrame = 0;
-    this._t0 = performance.now();
+    this._t0 = this._now();
     this._wasPending = false;
     this._reported = new Set();
     this._disposed = false;
     this._off = [];
     /**
      * Counters. `tiles` kept, `near` / `mid` shown at that level, `pending` wanted but not shown yet
-     * (`nearPending`: of those, the ones wanted at near), `loading` in flight, `commits` tiles put on screen so
-     * far, `workerMs` summed build time in the workers. `nearReadyMs` / `initialLoadMs`: time from the start of
-     * the system until the detailed surroundings / everything in range was on screen for the first time.
+     * (`nearPending`: of those, the ones wanted at near), `failed` wanted but given up on for now after repeated
+     * failures (holes in the picture; they are retried in the background and are not part of `pending`),
+     * `loading` in flight, `commits` tiles put on screen so far, `workerMs` summed build time in the workers.
+     * `nearReadyMs` / `initialLoadMs`: time from the start of the system until the detailed surroundings /
+     * everything in range was on screen for the first time.
      */
-    this.stats = { tiles: 0, near: 0, mid: 0, pending: 0, nearPending: 0, loading: 0, initialLoadMs: null, nearReadyMs: null, commits: 0, workerMs: 0 };
+    this.stats = { tiles: 0, near: 0, mid: 0, pending: 0, nearPending: 0, failed: 0, loading: 0, initialLoadMs: null, nearReadyMs: null, commits: 0, workerMs: 0 };
   }
 
   /* ------------------------------------------------------------------------------------------ layers */
@@ -248,7 +278,10 @@ class Tiles {
     };
   }
 
-  /** Remove a layer and everything it shows. */
+  /**
+   * Remove a layer and everything it shows or has built: on the tiles that are shown, on those waiting to be
+   * shown and on those still loading (a build of this layer that is running is discarded when it returns).
+   */
   unregisterLayer(id) {
     const layer = this._layers.get(id);
     if (!layer) return;
@@ -260,12 +293,12 @@ class Tiles {
         tile.group.remove(obj);
         this._disposeObject(layer, obj, tile, tile.lod);
       }
-      if (tile._ready) {
-        const o = tile._ready.objects.get(id);
-        if (o) {
-          tile._ready.objects.delete(id);
-          this._disposeObject(layer, o, tile, tile._ready.lod);
-        }
+      for (const load of [tile._ready, tile._load]) {
+        if (!load) continue;
+        const o = load.objects.get(id);
+        if (!o) continue;
+        load.objects.delete(id);
+        if (o !== obj) this._disposeObject(layer, o, tile, load.lod);
       }
     }
   }
@@ -369,7 +402,7 @@ class Tiles {
   update() {
     const ctx = this.ctx;
     const cam = ctx.camera.position;
-    const now = performance.now();
+    const now = this._now();
     ctx.camera.getWorldDirection(_dir);
     this._bytesThisFrame = 0;
     if (
@@ -385,6 +418,15 @@ class Tiles {
       this._dirty = false;
     }
     this._pump(now);
+    // A layer may keep something up to date between loads with an optional `update(ctx)` (buildings: relief).
+    for (const layer of this._layers.values()) {
+      if (typeof layer.update !== 'function') continue;
+      try {
+        layer.update(ctx);
+      } catch (err) {
+        this._report(`update of layer "${layer.id}"`, err);
+      }
+    }
 
     // Busy while anything wanted is not on screen yet.
     const s = this.stats;
@@ -456,6 +498,7 @@ class Tiles {
     let mid = 0;
     let pending = 0;
     let nearPending = 0;
+    let failed = 0;
     for (const tile of this._tiles.values()) {
       if (!tile._seen) tile.want = null;
       const want = tile.want;
@@ -468,9 +511,13 @@ class Tiles {
       }
       if (tile.lod === LOD_NEAR) near++;
       else if (tile.lod === LOD_MID) mid++;
-      if (tile.lod !== want && !(tile._failedAt && now - tile._failedAt < RETRY_MS)) {
-        pending++;
-        if (want === LOD_NEAR) nearPending++;
+      if (tile.lod !== want) {
+        // Failing again and again: a hole, no longer something the engine waits for.
+        if (tile._fails >= HOLE_AFTER) failed++;
+        else {
+          pending++;
+          if (want === LOD_NEAR) nearPending++;
+        }
       }
     }
     const s = this.stats;
@@ -479,6 +526,7 @@ class Tiles {
     s.mid = mid;
     s.pending = pending;
     s.nearPending = nearPending;
+    s.failed = failed;
   }
 
   /** Start loads, best first, a few at a time so that a turn of the head can still reorder the rest. */
@@ -488,7 +536,7 @@ class Tiles {
     let cands = null;
     for (const tile of this._tiles.values()) {
       if (!tile.want || tile.want === tile.lod || tile._load || tile._ready) continue;
-      if (tile._failedAt && now - tile._failedAt < RETRY_MS) continue;
+      if (tile._retryAt > now) continue;
       (cands || (cands = [])).push(tile);
     }
     if (!cands) return;
@@ -535,13 +583,19 @@ class Tiles {
       }
       for (const obj of load.objects.values()) load.bytes += uploadBytes(obj);
       for (const v of load.values.values()) if (v && v.stats && v.stats.ms) this.stats.workerMs += v.stats.ms;
-      tile._failedAt = 0;
+      tile._fails = 0;
+      tile._retryAt = 0;
       tile._ready = load;
     } catch (err) {
       this._disposeLoad(tile, load);
       if (!isAbort(err) && !signal.aborted) {
-        tile._failedAt = performance.now();
-        this._report(`tile ${tile.key}`, err);
+        // Try again later, a little later each time; a chunk that failed says when it may be asked for again.
+        const now = this._now();
+        tile._fails++;
+        const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (tile._fails - 1));
+        tile._retryAt = Math.max(now + wait, (err && err.retryAt) || 0);
+        // one line per cause: the 16 tiles of a missing chunk fail with the same message
+        this._report(`tile ${tile.key}`, err, `tile: ${err && err.message}`);
       }
     } finally {
       if (tile._load === load) tile._load = null;
@@ -549,14 +603,21 @@ class Tiles {
       this.stats.loading = this._inflight;
       this._dirty = true;
       // Keep the workers fed between frames (a slow frame must not idle them).
-      if (!this._disposed) this._startLoads(performance.now());
+      if (!this._disposed) this._startLoads(this._now());
     }
   }
 
   async _buildLayer(tile, layer, lod, load) {
     try {
       const obj = await layer.build(tile, lod, { signal: load.ac.signal, priority: tile.priority });
-      if (obj && obj.isObject3D) load.objects.set(layer.id, obj);
+      if (!obj || !obj.isObject3D) return;
+      if (this._layers.get(layer.id) !== layer) {
+        // The layer was removed or replaced while it was building: its object belongs nowhere.
+        if (!this._gone.has(obj)) this._disposeObject(layer, obj, tile, lod);
+        return;
+      }
+      this._owner.set(obj, layer);
+      load.objects.set(layer.id, obj);
     } catch (err) {
       if (!isAbort(err) && !load.ac.signal.aborted) this._report(`layer "${layer.id}"`, err);
     }
@@ -578,6 +639,7 @@ class Tiles {
         tile.group.remove(old);
         this._disposeObject(layer, old, tile, lod);
       }
+      this._owner.set(obj, layer);
       tile.objects.set(layer.id, obj);
       tile.group.add(obj);
       obj.updateMatrix();
@@ -674,17 +736,26 @@ class Tiles {
     load.objects.clear();
   }
 
+  /**
+   * Dispose an object of a layer. The layer that built the object does it (after a replacement the layer
+   * registered under the same id is another one, with another idea of what its objects are); `layer` is the
+   * fallback for an object nobody is on record for.
+   */
   _disposeObject(layer, obj, tile, lod) {
+    const owner = this._owner.get(obj) || layer;
+    this._owner.delete(obj);
+    this._gone.add(obj);
     try {
-      if (layer && typeof layer.dispose === 'function') layer.dispose(obj, tile, lod);
+      if (owner && typeof owner.dispose === 'function') owner.dispose(obj, tile, lod);
       else defaultDispose(obj);
     } catch (err) {
-      this._report(`dispose of layer "${layer ? layer.id : '?'}"`, err);
+      this._report(`dispose of layer "${owner ? owner.id : '?'}"`, err);
     }
   }
 
-  _report(what, err) {
-    const msg = `${what}: ${err && err.message}`;
+  /** Log an error once per `key` (default: once per `what` and message). */
+  _report(what, err, key) {
+    const msg = key || `${what}: ${err && err.message}`;
     if (this._reported.has(msg)) return;
     this._reported.add(msg);
     console.error(`[tiles] ${what} failed:`, err);

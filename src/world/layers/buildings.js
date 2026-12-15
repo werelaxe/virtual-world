@@ -1,21 +1,219 @@
 /**
- * The `buildings` tile layer: one mesh per tile with every building and building part, built in a worker
- * (`tiles.buildings` -> src/world/geom/buildings.js, where the vertex attributes are documented).
+ * The `buildings` tile layer: every building and building part of a tile, built in a worker
+ * (`tiles.buildings` -> src/world/geom/buildings.js; the facade system in src/world/facade/ lays the walls out
+ * and writes them; its writer.js documents the vertex attributes).
+ *
+ * Three levels of detail:
+ * - `mid` tiles: one mesh, a quad per wall, windows drawn by the shader;
+ * - `near` tiles: one mesh, the flat level (a panel per floor with the windows drawn at their exact places,
+ *   real ground floor openings, belts, cornices, balconies, bay windows);
+ * - around the camera (setting `facade.reliefDistance`) the walls are replaced, a quarter of a tile at a time
+ *   (125 m), by real relief: window reveals, surrounds, sandriks, cornice profiles, consoles, railings, doors
+ *   in their recesses. Two meshes per quarter: `shell` casts shadows, `detail` does not. The flat mesh hides
+ *   the walls of a quarter while its relief is shown (geometry groups over its sorted index buffer).
+ *
+ * The same plan (src/world/facade/plan.js) feeds all three, so the window grid, the colours and every seeded
+ * choice are identical at every distance.
  *
  * The worker result stays on the tile as `tile.results.get('buildings')`: `{ mesh, solids, stats }`; `solids`
  * (near LOD) feeds `ctx.world.collision` and the roofs of `ctx.world.ground`.
  * The material is `ctx.world.tiles.materials.building`.
+ *
+ * `ctx.world.tiles.getLayer('buildings').stats` counts the relief work: quarters shown, builds, worker
+ * milliseconds, triangles and bytes on screen.
  */
-import { meshFromData } from '../meshdata.js';
+import { Group, Mesh } from 'three';
+import { geometryFromMeshData } from '../meshdata.js';
+import { FACADE_ITEM_SIZES } from '../facade/writer.js';
+
+const NONE = 0;
+const LOADING = 1;
+const SHOWN = 2;
+
+function defineSettings(settings) {
+  settings.define({
+    key: 'facade.reliefDistance',
+    label: 'Дальность рельефа фасадов',
+    description:
+      'В этом радиусе окна, наличники, карнизы, балконы и двери строятся настоящей геометрией; дальше они нарисованы на плоскости стены',
+    category: 'Графика',
+    type: 'range',
+    min: 0,
+    max: 400,
+    step: 10,
+    unit: 'м',
+    default: 160,
+    presets: { low: 0, medium: 100, high: 160, ultra: 260 },
+  });
+  settings.define({
+    key: 'facade.reliefShadows',
+    label: 'Тени от рельефа фасадов',
+    description: 'Карнизы, балконы и эркеры вблизи отбрасывают собственные тени',
+    category: 'Графика',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+}
+
+function geometryOf(data) {
+  const g = geometryFromMeshData(data, FACADE_ITEM_SIZES);
+  if (g.attributes.aTrim) g.attributes.aTrim.normalized = true;
+  return g;
+}
+
+function staticMesh(geometry, material, name, castShadow) {
+  const mesh = new Mesh(geometry, material);
+  mesh.name = name;
+  mesh.userData.materialSlot = 'building';
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
 
 /**
  * @param {import('../../core/engine.js').Ctx} ctx
  * @param {Object} tiles the tile system (`ctx.world.tiles`)
  */
 export function buildingsLayer(ctx, tiles) {
+  defineSettings(ctx.settings);
+  /** Near objects that are alive (built and not disposed). @type {Set<Object>} */
+  const live = new Set();
+  const stats = { quarters: 0, builds: 0, workerMs: 0, maxMs: 0, triangles: 0, bytes: 0 };
+
+  /** Distance from the camera to the walls of a quarter, metres (Infinity for a quarter without walls). */
+  function distanceTo(st, c, cam) {
+    const b = st.bounds;
+    const o = c * 6;
+    if (!(b[o] <= b[o + 3])) return Infinity;
+    const ox = st.tile.origin.x;
+    const oz = st.tile.origin.z;
+    const dx = Math.max(ox + b[o] - cam.x, 0, cam.x - (ox + b[o + 3]));
+    const dy = Math.max(b[o + 1] - cam.y, 0, cam.y - b[o + 4]);
+    const dz = Math.max(oz + b[o + 2] - cam.z, 0, cam.z - (oz + b[o + 5]));
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  /** Draw the flat mesh without the walls of the quarters that are shown as relief. */
+  function applyGroups(st) {
+    const g = st.flat.geometry;
+    const cells = st.cells;
+    g.clearGroups();
+    let start = cells[0];
+    let count = cells[1];
+    for (let c = 0; c < 4; c++) {
+      const s = cells[2 + 2 * c];
+      const n = cells[3 + 2 * c];
+      if (st.q[c].state === SHOWN) {
+        if (count > 0) g.addGroup(start, count, 0);
+        start = s + n;
+        count = 0;
+      } else count = s + n - start;
+    }
+    if (count > 0) g.addGroup(start, count, 0);
+  }
+
+  function request(st, c, env) {
+    const bytes = st.tile.bytes.slice();
+    return ctx.workers.call(
+      'tiles.buildings',
+      { bytes, lod: 'near', relief: c },
+      { transfer: [bytes.buffer], priority: env.priority, signal: env.signal },
+    );
+  }
+
+  function attach(st, c, res) {
+    const q = st.q[c];
+    q.state = SHOWN;
+    const mat = tiles.materials.building;
+    const shadows = !!ctx.settings.get('facade.reliefShadows');
+    if (res.shell) {
+      q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c} shell`, shadows);
+      st.group.add(q.shell);
+      q.shell.updateMatrixWorld(true);
+    }
+    if (res.detail) {
+      q.detail = staticMesh(geometryOf(res.detail), mat, `relief ${c} detail`, false);
+      st.group.add(q.detail);
+      q.detail.updateMatrixWorld(true);
+    }
+    q.triangles = ((res.shell && res.shell.triangles) || 0) + ((res.detail && res.detail.triangles) || 0);
+    q.bytes = ((q.shell && q.shell.geometry.userData.bytes) || 0) + ((q.detail && q.detail.geometry.userData.bytes) || 0);
+    stats.quarters++;
+    stats.triangles += q.triangles;
+    stats.bytes += q.bytes;
+    stats.builds++;
+    const ms = (res.stats && res.stats.ms) || 0;
+    stats.workerMs += ms;
+    if (ms > stats.maxMs) stats.maxMs = ms;
+    applyGroups(st);
+  }
+
+  function release(q) {
+    if (q.token) {
+      ctx.engine.busy.end(q.token);
+      q.token = 0;
+    }
+  }
+
+  function drop(st, c) {
+    const q = st.q[c];
+    if (q.state === LOADING) {
+      if (q.ac) q.ac.abort();
+      if (q.job) q.job.cancel();
+    } else if (q.state === SHOWN) {
+      for (const m of [q.shell, q.detail]) {
+        if (!m) continue;
+        st.group.remove(m);
+        m.geometry.dispose();
+      }
+      stats.quarters--;
+      stats.triangles -= q.triangles;
+      stats.bytes -= q.bytes;
+    }
+    release(q);
+    q.state = NONE;
+    q.shell = q.detail = q.ac = q.job = null;
+    q.triangles = q.bytes = 0;
+    if (!st.disposed) applyGroups(st);
+  }
+
+  /** Start the relief of a quarter of a tile that is on screen; it is swapped in by a scheduler job. */
+  function start(st, c) {
+    const q = st.q[c];
+    q.state = LOADING;
+    q.ac = new AbortController();
+    q.token = ctx.engine.busy.begin('facade relief');
+    const ac = q.ac;
+    request(st, c, { priority: -st.tile.distance, signal: ac.signal }).then(
+      (res) => {
+        if (st.disposed || q.ac !== ac || ac.signal.aborted) return;
+        q.job = ctx.scheduler.add(
+          () => {
+            q.job = null;
+            if (st.disposed || q.ac !== ac) return;
+            release(q);
+            attach(st, c, res);
+          },
+          { priority: -st.tile.distance, label: `relief ${st.tile.key}/${c}` },
+        );
+      },
+      (err) => {
+        if (q.ac !== ac) return;
+        release(q);
+        // Keep the flat walls; LOADING stays set so that a broken quarter is not requested every frame.
+        if (!err || err.name !== 'AbortError') console.error(`[buildings] relief of ${st.tile.key}/${c} failed:`, err);
+        else q.state = NONE;
+      },
+    );
+  }
+
   return {
     id: 'buildings',
     lods: ['near', 'mid'],
+    stats,
+
     async build(tile, lod, env) {
       if (!tile.bytes) return null;
       const res = await tile.share(lod, 'buildings', () => {
@@ -23,7 +221,70 @@ export function buildingsLayer(ctx, tiles) {
         return ctx.workers.call('tiles.buildings', { bytes, lod }, { transfer: [bytes.buffer], priority: env.priority, signal: env.signal });
       });
       if (!res || !res.mesh) return null;
-      return meshFromData(res.mesh, tiles.materials.building, { name: 'buildings', slot: 'building', castShadow: true });
+      const mat = tiles.materials.building;
+      if (lod !== 'near' || !res.mesh.cells) return staticMesh(geometryOf(res.mesh), mat, 'buildings', true);
+
+      const group = new Group();
+      group.name = 'buildings';
+      group.matrixAutoUpdate = false;
+      const flat = staticMesh(geometryOf(res.mesh), [mat], 'buildings flat', true);
+      group.add(flat);
+      const st = {
+        tile,
+        group,
+        flat,
+        cells: res.mesh.cells,
+        bounds: res.mesh.cellBounds,
+        disposed: false,
+        q: [0, 1, 2, 3].map(() => ({ state: NONE, shell: null, detail: null, ac: null, job: null, token: 0, triangles: 0, bytes: 0 })),
+      };
+      group.userData.facade = st;
+      applyGroups(st);
+      // A tile that appears next to the camera comes with its relief: no swap in front of the player.
+      const dist = ctx.settings.get('facade.reliefDistance');
+      const cam = ctx.camera.position;
+      const wanted = [];
+      for (let c = 0; c < 4; c++) if (distanceTo(st, c, cam) < dist) wanted.push(c);
+      if (wanted.length) {
+        const results = await Promise.all(wanted.map((c) => request(st, c, env)));
+        for (let k = 0; k < wanted.length; k++) attach(st, wanted[k], results[k]);
+      }
+      live.add(st);
+      return group;
+    },
+
+    /** Called by the tile system every frame: keep the relief ring around the camera. */
+    update() {
+      if (!live.size) return;
+      const dist = ctx.settings.get('facade.reliefDistance');
+      const keep = dist > 0 ? dist * 1.15 + 15 : 0;
+      const cam = ctx.camera.position;
+      const shadows = !!ctx.settings.get('facade.reliefShadows');
+      for (const st of live) {
+        if (!st.group.parent) continue; // built, not on screen yet
+        // `tiles.setMaterial` puts a single material on the mesh; the groups need an array.
+        if (!Array.isArray(st.flat.material)) st.flat.material = [st.flat.material];
+        for (let c = 0; c < 4; c++) {
+          const q = st.q[c];
+          const d = distanceTo(st, c, cam);
+          if (q.state === NONE) {
+            if (d < dist) start(st, c);
+          } else if (d >= keep) drop(st, c);
+          else if (q.shell) q.shell.castShadow = shadows;
+        }
+      }
+    },
+
+    dispose(object) {
+      const st = object.userData && object.userData.facade;
+      if (st) {
+        st.disposed = true;
+        live.delete(st);
+        for (let c = 0; c < 4; c++) drop(st, c);
+      }
+      object.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+      });
     },
   };
 }

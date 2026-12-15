@@ -155,7 +155,10 @@ describe('buildTerrain', () => {
   const { terrain } = world();
 
   it('returns the meshes of every ground layer', () => {
-    for (const name of ['land', 'road', 'areas', 'water', 'bridges']) {
+    // pavements, areas and the roadway are one mesh without coplanar faces
+    expect(terrain.road).toBeNull();
+    expect(terrain.areas).toBeNull();
+    for (const name of ['land', 'water', 'bridges']) {
       const m = terrain[name];
       expect(m, name).not.toBeNull();
       expect(m.triangles).toBeGreaterThan(0);
@@ -174,8 +177,8 @@ describe('buildTerrain', () => {
       return [...ys].sort((a, b) => a - b);
     };
     expect(heights(terrain.land, GROUND_KIND.LAND)).toEqual([0.15]);
-    expect(heights(terrain.road, GROUND_KIND.ROAD)).toEqual([0]);
-    expect(heights(terrain.areas, GROUND_KIND.AREA)).toEqual([0.15]);
+    expect(heights(terrain.land, GROUND_KIND.ROAD)).toEqual([0]);
+    expect(heights(terrain.land, GROUND_KIND.AREA)).toEqual([0.15]);
     expect(heights(terrain.water, GROUND_KIND.WATER)).toEqual([-2.6]);
     expect(heights(terrain.land, GROUND_KIND.KERB)).toEqual([0, 0.15]);
     expect(heights(terrain.land, GROUND_KIND.EMBANKMENT)).toEqual([-4, -2.6 - WATER_BED_DEPTH === -4 ? -4 : -4, 0, 0.15].filter((v, i, a) => a.indexOf(v) === i));
@@ -581,7 +584,7 @@ describe('palette', () => {
     expect(srgbToLinearByte(255)).toBe(255);
     expect(srgbToLinearByte(128)).toBe(55);
     expect(areaColor('grass')).toHaveLength(3);
-    expect(areaColor('footway', 'sett')).toEqual(hexToRgb('#7d786f'));
+    expect(areaColor('footway', 'sett')).toEqual(hexToRgb('#847c77'));
     expect(styleIndex('petrine_baroque')).toBe(1);
     expect(styleIndex('nope')).toBe(0);
   });

@@ -280,7 +280,9 @@ export function buildStreet(tile, opts) {
   const grid = buildPolyGrid(S, 64, polys);
   const kindAt = (x, y) => {
     if (x < 0 || y < 0 || x > T || y > T) return -1;
-    const p = classify(grid, x * 100, y * 100);
+    // a point on the tile border belongs to the polygon just inside it
+    const m = S - 1;
+    const p = classify(grid, Math.min(m, Math.max(1, x * 100)), Math.min(m, Math.max(1, y * 100)));
     return p < 0 ? 0 : kinds[p];
   };
   const decks = new Map();
@@ -493,7 +495,9 @@ export function buildStreet(tile, opts) {
       }
     }
     if (st) {
-      st.cuts.push([hitWay.s - zl / 2 - 0.3, hitWay.s + zl / 2 + 0.3, 0]);
+      // the lane lines end at the stop lines of a signalled crossing, at the zebra of a plain one
+      const pad = p.sg ? 1.4 : 0.3;
+      st.cuts.push([hitWay.s - zl / 2 - pad, hitWay.s + zl / 2 + pad, 0]);
       st.crossings.push({ s: hitWay.s, zl, sg: !!p.sg });
     }
   }

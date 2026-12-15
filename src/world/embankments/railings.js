@@ -16,11 +16,10 @@
  * Bay: `x0, y0, z0, x1, y1, z1, RAIL type, colour 0xRRGGBB`; pedestal: `x, y, z, dirX, dirZ, POST type, colour,
  * scale` (BAY_STRIDE / POST_STRIDE of build.js).
  */
-import { InstancedMesh, BufferGeometry, BufferAttribute, Matrix4, Color, DynamicDrawUsage, InstancedBufferAttribute } from 'three';
+import { InstancedMesh, BufferGeometry, BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute } from 'three';
 import { createStoneMaterial, createIronMaterial, createCardTexture, createCardMaterial } from './materials.js';
 import { BAY_STRIDE, POST_STRIDE } from './build.js';
 
-const _m = new Matrix4();
 const _c = new Color();
 
 function geometryOf(data, withEmb) {

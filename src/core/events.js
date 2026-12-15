@@ -9,6 +9,8 @@
  * - `engine:resize`     `{ width, height, pixelRatio }` drawing-buffer size changed
  * - `engine:ready`      `{}` systems initialised and first frame rendered
  * - `system:error`      `{ id, phase, error, disabled }` a system threw (phase: import | init | update | dispose)
+ * - `system:ready`      `{ id, late }` a system finished its init (`late`: after the init timeout had passed)
+ * - `system:late`       `{ id }` the init of a system ran out of time; the others start without it
  * - `input:lock`        `{ locked }` pointer lock gained or lost
  * - `env:time`          `{ time }` the clock was set discontinuously (not emitted for normal flow)
  * Systems add their own (`tile:loaded`, `tile:unloaded`, ...) and document them next to the code that emits.

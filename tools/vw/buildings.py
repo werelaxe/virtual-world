@@ -7,6 +7,14 @@ Cache layers written:
                        {"id", "part": 0|1, "tile": [i, j], "a": {baked attributes without "p"/"wf"}, "g": Polygon,
                         "mh0"?: min height of the volume an upper passage part (`tn: 2`) was cut from}
   passages_info        (JSON) what the passage carving did: counts per outcome
+  buildings_info       (JSON) {"maxOverhang": metres a baked footprint reaches beyond its tile at most, ...counts}
+
+Rules that are easy to get wrong (each one was a defect once):
+  * the uncovered remainder of a building with parts is a child like any mapped part: passages are carved
+    through it, wall flags see it;
+  * a part that only crowns the body (starts at the body's cornice or above) does not make a hole in the body;
+  * an object tagged both `building` and `building:part` is a part when it lies inside a larger building;
+  * levels of a part are counted in the storeys of its building (`heights.storey_height`).
 """
 from __future__ import annotations
 
@@ -22,8 +30,9 @@ from shapely.ops import unary_union
 
 from .colors import normalize_color
 from .config import TILE_SIZE, City
-from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, pairs, polygonal, polygons
-from .heights import canonical_style, era_from, guess_era, read_tags, resolve_volume
+from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, inset, pairs, polygonal, polygons, thinner_than
+from .heights import (POINTED, RELIGIOUS, canonical_style, era_from, guess_era, normalize_roof_shape, read_tags,
+                      resolve_volume, storey_height)
 from . import passages
 from .roads import STREET as STREET_CLASSES
 from .roads import load_network
@@ -151,6 +160,66 @@ def load_enrich(city: City, log=print) -> dict:
     return out
 
 
+def _split_double_tagged(raw_b: list[dict], raw_p: list[dict]) -> tuple[list[dict], list[dict], int]:
+    """Decide what an object tagged both `building=*` and `building:part=*` is.
+
+    It is a part when at least 90 % of it lies inside another building that is clearly larger (1.2 times):
+    a shop gallery or a roof mapped inside its building. Otherwise it is a building (a lone house that somebody
+    also tagged as its own part). Returns (buildings, parts, number of double-tagged objects kept as parts).
+    """
+    both = {r["id"] for r in raw_b} & {r["id"] for r in raw_p}
+    if not both:
+        return raw_b, raw_p, 0
+    geoms = [r["g"] for r in raw_b]
+    tree = shapely.STRtree(geoms)
+    as_part = set()
+    for k, r in enumerate(raw_b):
+        if r["id"] not in both or r["g"].is_empty:
+            continue
+        g = r["g"] if r["g"].is_valid else shapely.make_valid(r["g"])
+        for o in tree.query(g, predicate="intersects"):
+            other = raw_b[int(o)]
+            if int(o) == k or other["id"] in both or other["g"].area < 1.2 * g.area:
+                continue
+            og = other["g"] if other["g"].is_valid else shapely.make_valid(other["g"])
+            if g.intersection(og).area >= 0.9 * g.area:
+                as_part.add(r["id"])
+                break
+    return ([r for r in raw_b if r["id"] not in as_part],
+            [r for r in raw_p if r["id"] not in both or r["id"] in as_part], len(as_part))
+
+
+def _drop_containers(B: list[dict]) -> tuple[list[dict], int]:
+    """Drop a footprint that is tiled (90 % of its area) by two or more other buildings lying inside it: an
+    outline drawn around houses that are mapped as buildings themselves. Drawing both would put every wall
+    twice. The houses inherit the address of the outline when they have none."""
+    if len(B) < 3:
+        return B, 0
+    tree = shapely.STRtree([b["g"] for b in B])
+    drop = set()
+    for k, b in enumerate(B):
+        g = b["g"]
+        if g.area < 30.0:
+            continue
+        inside = []
+        for o in tree.query(g, predicate="intersects"):
+            o = int(o)
+            if o == k or o in drop:
+                continue
+            og = B[o]["g"]
+            if og.area < 0.98 * g.area and g.intersection(og).area >= 0.9 * og.area:
+                inside.append(o)
+        if len(inside) < 2:
+            continue
+        if g.intersection(unary_union([B[o]["g"] for o in inside])).area >= 0.9 * g.area:
+            drop.add(k)
+            for o in inside:
+                for key in ("addr:housenumber", "addr:street", "addr:place"):
+                    if key in b["tags"] and "addr:housenumber" not in B[o]["tags"]:
+                        B[o]["tags"] = {**B[o]["tags"], key: b["tags"][key]}
+    return [b for k, b in enumerate(B) if k not in drop], len(drop)
+
+
 def run(city: City, cache: Cache, log=print) -> None:
     t0 = time.time()
     style = city.style
@@ -167,7 +236,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         if mm in MAN_MADE_VOLUMES and "building" not in a["tags"] and a["id"] not in b_ids:
             raw_b.append({"id": a["id"], "tags": {**a["tags"], "building": mm}, "g": a["g"]})
             b_ids.add(a["id"])
-    raw_p = [r for r in raw_p if r["id"] not in b_ids]          # tagged both building and building:part: a building
+    raw_b, raw_p, n_both = _split_double_tagged(raw_b, raw_p)
 
     B: list[dict] = []          # one entry per footprint polygon
     for r in raw_b:
@@ -191,11 +260,13 @@ def run(city: City, cache: Cache, log=print) -> None:
                 dup.add(int(worse))
     if dup:
         B = [b for k, b in enumerate(B) if k not in dup]
+    B, n_cont = _drop_containers(B)
     P: list[dict] = []
     for r in raw_p:
         for poly in _footprints(r["g"]):
             P.append({"id": r["id"], "tags": r["tags"], "g": poly})
-    log(f"  {len(B)} building footprints ({len(dup)} duplicates dropped), {len(P)} part footprints ({time.time() - t0:.1f}s)")
+    log(f"  {len(B)} building footprints ({len(dup)} duplicates and {n_cont} containers dropped), {len(P)} part "
+        f"footprints ({n_both} of them also tagged as buildings) ({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ 2. tag attributes (+ enrich)
     n_enriched = 0
@@ -279,6 +350,9 @@ def run(city: City, cache: Cache, log=print) -> None:
         p["parent"] = best if best >= 0 and best_a >= 0.3 * p["g"].area else -1
         if p["parent"] >= 0:
             children[p["parent"]].append(pi)
+    def religious(x):
+        return x["k"] in RELIGIOUS or x["tags"].get("amenity") == "place_of_worship"
+
     for p in P:
         t = p["tags"]
         par = B[p["parent"]] if p["parent"] >= 0 else None
@@ -297,33 +371,50 @@ def run(city: City, cache: Cache, log=print) -> None:
         p["tag"], p["common"] = tg, common
         p["era"] = era_from(tg.get("yr"), tg.get("ar")) or (par["era"] if par else "historic")
         m = _shape_metrics(p["g"])
+        rel = religious(p) or bool(par and religious(par))
         p["vol"] = resolve_volume(tg, p["k"], p["era"], style, depth=m["depth"], area=m["area"], compact=m["compact"],
-                                  oid=p["id"], is_part=True, inherit_h=par["vol"]["h"] if par else None)
+                                  oid=p["id"], is_part=True, inherit_h=par["vol"]["h"] if par else None,
+                                  storey=storey_height(par["vol"], religious(par)) if par else None, religious=rel)
         p["nw"] = (_solid_by_tags(t, t.get("building:part", "yes"), True) or bool(par and par["solid"])
                    or _too_thin_for_windows(p["g"], p["vol"]))
-    n_rem = 0
+    n_over = _apply_volume_overrides(city, B, P, children, log)
+    n_cut = _cut_sibling_overlaps(P, children)
+    n_rem = n_crown = 0
     for bi, kids in children.items():
         b = B[bi]
+        kids = [pi for pi in kids if not P[pi].get("drop")]
+        children[bi] = kids
+        if not kids:
+            continue
         b["hp"] = 1
+        own = dict(b["vol"])               # the building's own volume, before `h` becomes the top of its parts
         b["vol"]["h"] = round(max(b["vol"]["h"], max(P[pi]["vol"]["h"] for pi in kids)), 2)
-        cover = unary_union([P[pi]["g"] for pi in kids])
-        rest = polygonal(shapely.difference(b["g"], cover, grid_size=GRID))
+        if own["rs"] in POINTED and "rs" not in b["tag"]:
+            # a dome or a spire nobody tagged, on a building whose domes and spires are mapped as parts
+            own["rs"], own["rh"] = "flat", 0.0
+        body_top = own["h"] - own["rh"]
+        # a part that only crowns the body (a drum, a dome, a turret from the cornice up) does not leave a hole
+        # in the body below it; everything else is the mapper's statement about what stands on that ground
+        crowns = [pi for pi in kids if _is_crown(P[pi], body_top)]
+        n_crown += len(crowns)
+        ground = [P[pi]["g"] for pi in kids if pi not in set(crowns)]
+        rest = polygonal(shapely.difference(b["g"], unary_union(ground), grid_size=GRID)) if ground else b["g"]
         for piece in polygons(rest):
-            if piece.area < 3.0 or shapely.buffer(piece, -0.4).is_empty:
+            if piece.area < 3.0 or thinner_than(piece, 0.8):
                 continue
             n_rem += 1
             # the uncovered remainder is the building itself: same id, same attributes
-            vol = dict(b["vol"])
-            own = resolve_volume(b["tag"], b["k"], b["era"], style, depth=b["metrics"]["depth"], area=b["metrics"]["area"],
-                                 compact=b["metrics"]["compact"], oid=b["id"], is_part=False,
-                                 neighbour_levels=[x for x in (tagged_levels(B[o]) for o in neigh[bi]) if x is not None])
-            vol.update(own)
+            vol = dict(own)
+            children[bi].append(len(P))
             P.append({"id": b["id"], "tags": b["tags"], "g": piece, "parent": bi, "k": b["k"], "tag": b["tag"],
                       "common": {k: v for k, v in b["common"].items() if k in ("c", "rc", "m", "rm")},
                       "era": b["era"], "vol": vol, "remainder": True,
                       "nw": b["solid"] or _too_thin_for_windows(piece, vol)})
-    log(f"  volumes resolved; {len(children)} buildings have parts, {n_rem} remainder parts, "
-        f"{sum(1 for p in P if p['parent'] < 0)} parts without a building ({time.time() - t0:.1f}s)")
+    P_alive = sum(1 for p in P if not p.get("drop"))
+    log(f"  volumes resolved; {sum(1 for k in children.values() if k)} buildings have parts, {n_rem} remainder parts "
+        f"({n_crown} crowning parts stand on them), {n_cut} overlapping siblings cut, {n_over} volume overrides, "
+        f"{sum(1 for p in P if p['parent'] < 0)} parts without a building, {P_alive} parts in all "
+        f"({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ 5b. building passages
     ways = cache.load("ways")

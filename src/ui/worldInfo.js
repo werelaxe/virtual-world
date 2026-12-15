@@ -108,7 +108,8 @@ export function indexTileData(data, ox, oz, places = []) {
   const ways = [];
   for (const w of data.ways || []) {
     if (!w.n || !w.pl || w.pl.length < 4) continue;
-    ways.push(bounds(toWorld(w.pl), { name: w.n, k: w.k, w: w.w || 4, pts: toWorld(w.pl) }));
+    const pts = toWorld(w.pl);
+    ways.push(bounds(pts, { name: w.n, k: w.k, w: w.w || 4, pts }));
   }
 
   const water = [];

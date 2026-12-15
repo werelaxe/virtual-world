@@ -30,9 +30,13 @@
  *   (skeleton.js). Gable ends and party walls are edges that do not move, a mansard or a barrel is a hipped
  *   or gabled roof with a different section;
  * - pyramidal, cone, dome, onion: meridians from the outline to an apex above the centroid when the outline
- *   is star-shaped around it, otherwise the skeleton with a matching section.
+ *   is star-shaped around it, otherwise the skeleton with a matching section. An onion is the only roof that
+ *   reaches outside its footprint (by 30 % of the radius); it is built only on a small, roughly round outline
+ *   and becomes a dome elsewhere (`shape` of the result says which);
  * Fallbacks, in this order, when a construction fails its checks: the skeleton without party walls, without
  * gables, an inset frustum made with polygon offsetting, and finally a box. `built` tells which one was used.
+ * The checks (`roofDefects`): every triangle faces up, none leaves the bounding box of the footprint, and
+ * together they cover the footprint once. Whatever is returned lies over the footprint.
  *
  * City rules (docs/style/architecture.md 2.5, 6.4, 7), applied when the building record is passed as `opts.b`:
  * - a roof never slopes towards a PARTY edge: the party wall is a firewall and the roof ends against it. A row
@@ -81,6 +85,17 @@ const SKELETON_SHAPES = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox', '
 const GABLE_SHAPES = new Set(['gabled', 'half-hipped', 'saltbox', 'gambrel', 'round']);
 const RADIAL_SHAPES = new Set(['pyramidal', 'cone', 'dome', 'onion']);
 
+/** Widest radius factor of the onion section below. */
+const ONION_BULGE = 1.3;
+/**
+ * An onion dome stands on a drum: a small, roughly round outline. The largest one in the city is about 9 m
+ * across (docs/style/landmarks.md, Savior on Blood); the limits are estimates with some room above that.
+ * Anything else tagged `onion` (a whole palace, an oblong chapel, a strip of roof) gets a dome, which has the
+ * same height and does not hang over the walls.
+ */
+const ONION_MAX_RADIUS = 6.5;
+/** Largest ratio of the farthest corner to the nearest wall, seen from the centroid (a square has 1.41). */
+const ONION_MAX_OBLONG = 1.5;
 /** Section of an onion dome: radius factor and height factor from the base to the tip. */
 const ONION = [
   [1.0, 0.0],
@@ -162,10 +177,75 @@ export function roofPlan(b, shape, rh) {
  * @returns {RoofResult}
  */
 export function buildRoof(rings, opts) {
-  const out = construct(rings, opts);
+  let out = construct(rings, opts);
+  // Whatever was built, nothing may leave the footprint (an onion bulges by its section, nothing else does):
+  // one runaway vertex would stretch the bounds of the whole tile mesh and draw a blade across the city.
+  let reach = OUTSIDE_SLACK;
+  if (out.built === 'radial' && out.shape === 'onion') {
+    const o = rings[0];
+    const [cx, cy] = centroid(o);
+    let r = 0;
+    for (let i = 0; i < o.length; i += 2) r = Math.max(r, Math.hypot(o[i] - cx, o[i + 1] - cy));
+    reach += (ONION_BULGE - 1) * r;
+  }
+  if (!(roofDefects(rings, out).outside <= reach)) {
+    const rh = opts.rh > 0 && Number.isFinite(opts.rh) ? opts.rh : 0;
+    out = { roof: [], wall: [], built: 'box', top: rh, shape: out.shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0 };
+    box(rings, rh, out);
+  }
   out.roof = dropCollapsed(out.roof);
   out.wall = dropCollapsed(out.wall);
   return out;
+}
+
+/** A roof vertex may lie this far outside the bounding box of the footprint (rounding), metres. */
+const OUTSIDE_SLACK = 0.05;
+
+/**
+ * How far a roof is from covering its footprint exactly once. Every construction except the onion must give
+ * `outside` ~ 0, `down` ~ 0 and `up` ~ the footprint area; `buildRoof` refuses a skeleton that does not.
+ * @param {ArrayLike<number>[]} rings footprint, as for `buildRoof`
+ * @param {{roof: ArrayLike<number>, wall: ArrayLike<number>}} res roof and wall soups (`ROOF_STRIDE` numbers per vertex)
+ * @returns {{outside: number, up: number, down: number}} `outside`: how far the farthest vertex lies outside
+ *   the bounding box of the footprint, metres (Infinity for a vertex that is not a number); `up` / `down`: plan
+ *   area of the roof triangles that face up / down, square metres
+ */
+export function roofDefects(rings, res) {
+  const S = ROOF_STRIDE;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i += 2) {
+      if (ring[i] < minX) minX = ring[i];
+      if (ring[i] > maxX) maxX = ring[i];
+      if (ring[i + 1] < minY) minY = ring[i + 1];
+      if (ring[i + 1] > maxY) maxY = ring[i + 1];
+    }
+  }
+  let outside = 0;
+  for (const soup of [res.roof, res.wall]) {
+    for (let i = 0; i < soup.length; i += S) {
+      const x = soup[i];
+      const y = soup[i + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(soup[i + 2])) {
+        outside = Infinity;
+        continue;
+      }
+      const d = Math.max(minX - x, x - maxX, minY - y, y - maxY);
+      if (d > outside) outside = d;
+    }
+  }
+  let up = 0;
+  let down = 0;
+  const r = res.roof;
+  for (let i = 0; i + 3 * S <= r.length; i += 3 * S) {
+    const a = ((r[i + S] - r[i]) * (r[i + 2 * S + 1] - r[i + 1]) - (r[i + S + 1] - r[i + 1]) * (r[i + 2 * S] - r[i])) / 2;
+    if (a > 0) up += a;
+    else if (a < 0) down -= a;
+  }
+  return { outside, up, down };
 }
 
 /** Remove triangles with two coincident corners (left behind where a cut passes through a vertex). */
@@ -210,6 +290,10 @@ function construct(rings, opts) {
     return out;
   }
 
+  if (shape === 'onion' && !onionFits(rings)) {
+    shape = 'dome';
+    out.shape = shape;
+  }
   let section = 'linear';
   if (RADIAL_SHAPES.has(shape)) {
     if (rings.length === 1 && radial(rings[0], rh, shape, detail, out)) {
@@ -237,14 +321,22 @@ function construct(rings, opts) {
       const a = skeletonArea(sk);
       if (Math.abs(a - area) > 0.02 * area + 0.3) continue;
       if (fromSkeleton(sk, rh, section, detail, out)) {
-        out.built = plans[p].name;
-        out.mansard = section === 'mansard';
-        return out;
+        // The signed sum above lets a folded face pass (its two lobes cancel): look at what was really made.
+        // Every triangle must face up, stay over the footprint, and together they must cover it once.
+        const d = roofDefects(rings, out);
+        if (d.outside <= OUTSIDE_SLACK && d.down <= 0.002 * area + 0.05 && Math.abs(d.up - area) <= 0.02 * area + 0.3) {
+          out.built = plans[p].name;
+          out.mansard = section === 'mansard';
+          return out;
+        }
       }
       out.roof.length = 0;
       out.wall.length = 0;
       out.lines.length = 0;
       out.eaves.length = 0;
+      out.pitch = 0;
+      out.tmax = 0;
+      out.breakH = 0;
     }
   }
   // A present-day mansard that cannot be built is no reason for a fallback shape: try the roof of the data.
@@ -374,6 +466,28 @@ function skillion(rings, rh, rd, out) {
     }
     base += n;
   }
+}
+
+/** Whether an outline can carry an onion dome: one ring, small and roughly round (see `ONION_MAX_RADIUS`). */
+function onionFits(rings) {
+  if (rings.length !== 1) return false;
+  const ring = rings[0];
+  const n = ring.length >> 1;
+  const [cx, cy] = centroid(ring);
+  let far = 0;
+  let near = Infinity;
+  for (let k = 0; k < n; k++) {
+    const k1 = (k + 1) % n;
+    const ax = ring[2 * k] - cx;
+    const ay = ring[2 * k + 1] - cy;
+    const ex = ring[2 * k1] - ring[2 * k];
+    const ey = ring[2 * k1 + 1] - ring[2 * k + 1];
+    const l2 = ex * ex + ey * ey;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / l2)) : 0;
+    far = Math.max(far, Math.hypot(ax, ay));
+    near = Math.min(near, Math.hypot(ax + ex * t, ay + ey * t));
+  }
+  return far <= ONION_MAX_RADIUS && far <= ONION_MAX_OBLONG * near;
 }
 
 /** Meridians from the outline to an apex above the centroid. False when the outline is not star-shaped. */

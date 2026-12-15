@@ -154,6 +154,8 @@ export class Engine {
    * @param {import('./settings.js').Settings} opts.settings
    * @param {import('./params.js').Params} opts.params
    * @param {HTMLElement} opts.uiRoot
+   * @param {number} [opts.initTimeout] milliseconds the `init` of one system may hold up the others
+   *   (default 15000, see systemManager.js)
    */
   constructor(opts) {
     const { canvas, city, events, settings, params } = opts;
@@ -227,8 +229,19 @@ export class Engine {
     };
 
     this.systems = new SystemManager({
+      initTimeout: opts.initTimeout,
       onError: (rec, phase, error, disabled) => {
         events.emit('system:error', { id: rec.id, phase, error, disabled });
+      },
+      // An init that ran out of time no longer holds the start up, but the engine is not idle until it is
+      // done: a screenshot waits for it (and names it when it gives up).
+      onLate: (rec, done) => {
+        this.busy.track(done, `init ${rec.id}`);
+        events.emit('system:late', { id: rec.id });
+      },
+      onReady: (rec, late) => {
+        if (late && (rec.id === 'sky' || rec.id === 'lighting')) this._removeFallbackLights();
+        events.emit('system:ready', { id: rec.id, late });
       },
     });
 
@@ -279,6 +292,8 @@ export class Engine {
 
   /**
    * Initialise the registered systems in dependency order. Never throws; see `engine.systems.summary()`.
+   * A system whose `init` does not settle within the timeout is left behind (`pending`, `late`) and joins in
+   * when it is done; until then the engine is busy with the token `init <id>`.
    * @returns {Promise<void>}
    */
   async initSystems() {
@@ -366,11 +381,22 @@ export class Engine {
     }
   }
 
-  /** Apply the canvas size and the pixel-ratio cap to the renderer and the camera. Emits `engine:resize`. */
+  /**
+   * Apply the canvas size and the pixel-ratio cap to the renderer and the camera. Emits `engine:resize` when
+   * something changed. A canvas without a layout size (hidden with `display: none`, or not in the document)
+   * keeps the size it had: nothing is resized and nothing is emitted until it is laid out again.
+   */
   resize() {
     const canvas = this.canvas;
-    const w = Math.max(1, canvas.clientWidth || canvas.width || 1);
-    const h = Math.max(1, canvas.clientHeight || canvas.height || 1);
+    let w = canvas.clientWidth;
+    let h = canvas.clientHeight;
+    if (!(w > 0 && h > 0)) {
+      if (this._size.w > 0) return;
+      // Never laid out yet: start from the window. The drawing buffer size (`canvas.width`) is no substitute,
+      // it already contains the pixel ratio and would grow by it on every call.
+      w = (typeof window !== 'undefined' && window.innerWidth) || 1;
+      h = (typeof window !== 'undefined' && window.innerHeight) || 1;
+    }
     const cap = this.ctx ? this.ctx.settings.get('render.pixelRatio') : 1;
     const pr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, cap || 1);
     const size = this._size;
@@ -539,7 +565,10 @@ export class Engine {
 
   _checkSize() {
     const c = this.canvas;
-    if (c.clientWidth !== this._size.w || c.clientHeight !== this._size.h) this.resize();
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    if (!(w > 0 && h > 0)) return; // hidden: keep the last size
+    if (w !== this._size.w || h !== this._size.h) this.resize();
     else if (this.frame % 30 === 0) this.resize(); // catches devicePixelRatio changes (zoom, other monitor)
   }
 
@@ -602,5 +631,14 @@ export class Engine {
     this.scene.add(hemi, sun);
     this.scene.background = env.skyHorizon;
     this._fallbackLights = { hemi, sun };
+  }
+
+  /** The sky or the lighting system arrived after all (a late init): its lights replace the stand-ins. */
+  _removeFallbackLights() {
+    const f = this._fallbackLights;
+    if (!f) return;
+    this.scene.remove(f.hemi, f.sun);
+    if (this.scene.background === this.ctx.env.skyHorizon) this.scene.background = null;
+    this._fallbackLights = null;
   }
 }

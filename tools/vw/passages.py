@@ -19,7 +19,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from .geom import GRID, polygonal, polygons
+from .geom import GRID, polygonal, polygons, thinner_than
 from .roads import Seg
 from .wallflags import PASSAGE
 
@@ -114,7 +114,7 @@ def find_corridors(net: list[Seg], B: list[dict], log=print) -> tuple[dict[int, 
 
 def _pieces(geom) -> list[Polygon]:
     """Polygons worth keeping as a wall-bearing volume: at least 1 m² and thicker than 0.5 m somewhere."""
-    return [p for p in polygons(geom) if p.area >= 1.0 and not shapely.buffer(p, -0.25).is_empty]
+    return [p for p in polygons(geom) if p.area >= 1.0 and not thinner_than(p, 0.5)]
 
 
 def carve(B: list[dict], P: list[dict], children: dict[int, list[int]], net: list[Seg], thin, log=print) -> Counter:

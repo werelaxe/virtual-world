@@ -100,7 +100,7 @@ export class MinHeap {
 }
 
 /** Relative attraction of a street class for ambient traffic, by priority rank (const.js CLASS_RANK). */
-const RANK_WEIGHT = new Float32Array([0, 0.25, 0.5, 2, 2.5, 4, 6, 8, 8, 8, 8, 8, 8, 8, 8, 8]);
+const RANK_WEIGHT = new Float32Array([0, 0.04, 0.3, 2, 2.5, 4, 6, 8, 8, 8, 8, 8, 8, 8, 8, 8]);
 
 const _cand = new Int32Array(24);
 const _weight = new Float32Array(24);
@@ -131,8 +131,8 @@ export class Router {
    * @param {NavPath} path filled in: `des[0] === fromDe`, `des[count - 1] === toDe`
    * @param {Object} [opts]
    * @param {boolean} [opts.psv] public transport: may use bus lanes and bus-only streets
-   * @param {boolean} [opts.private] may drive through private and gated edges without penalty (by default
-   *   they are entered only when the destination lies behind them)
+   * @param {boolean} [opts.private] may drive through private and gated edges freely (by default they are
+   *   entered only when the destination lies on such an edge, and left freely when the route starts on one)
    * @param {number} [opts.maxSpeed] m/s, caps the speed used for the travel time (a carriage: 3)
    * @param {number} [opts.greed] heuristic weight, default 1.2 (1 = shortest time exactly, slower search)
    * @param {number} [opts.maxExpand] give up after this many expansions (default 400000)
@@ -164,6 +164,7 @@ export class Router {
     const id = this._id;
     const { edgeA, edgeB, edgeLen, edgeSpeed, edgeFlags, edgeClass, classRank, nodeX, nodeZ, nodeAdj0, adj, deFlags } = g;
     const sig = this.signals ? this.signals.data.deGroup : null;
+    const destPrivate = (edgeFlags[toDe >> 1] & (EDGE.GATED | EDGE.PRIVATE)) !== 0;
     const target = toDe & 1 ? edgeB[toDe >> 1] : edgeA[toDe >> 1];
     const tx = nodeX[target];
     const tz = nodeZ[target];
@@ -208,9 +209,10 @@ export class Router {
           if (t < -0.6) c += 5;
           else if (t > 0.6) c += 2;
         }
-        if (!priv && !wasPrivate && o !== toDe) {
-          if (f & EDGE.GATED) c += 180;
-          else if (f & EDGE.PRIVATE && !(f & EDGE.PSV)) c += 120;
+        if (!priv && !wasPrivate && f & (EDGE.GATED | EDGE.PRIVATE) && !(f & EDGE.PSV)) {
+          // yards and private roads are entered only for a destination that lies in one, never to cut through
+          if (!destPrivate) continue;
+          if (o !== toDe) c += f & EDGE.GATED ? 180 : 120;
         }
         let v = edgeSpeed[oe] > 0 ? edgeSpeed[oe] : 3;
         if (v > vmax) v = vmax;
@@ -264,6 +266,7 @@ export class Router {
     const a1 = g.nodeAdj0[node + 1];
     const psv = !!(opts && opts.psv);
     const rankIn = g.classRank[g.edgeClass[de >> 1]];
+    const classed = g.kind === 'streets';
     let n = 0;
     let level = 0; // 2: through streets, 1: public, 0: anything drivable
     for (let pass = 2; pass >= 0 && n === 0; pass--) {
@@ -288,8 +291,8 @@ export class Router {
       const dx = opts.cx - g.nodeX[node];
       const dz = opts.cz - g.nodeZ[node];
       const d = Math.hypot(dx, dz);
-      if (d > radius * 0.6) {
-        pull = 3 * Math.min(1.5, (d / radius - 0.6) / 0.4);
+      if (d > radius * 0.5) {
+        pull = 3 * Math.min(1.5, (d / radius - 0.5) / 0.5);
         tx = dx / d;
         tz = dz / d;
       }
@@ -302,7 +305,11 @@ export class Router {
       const t = g.turn(de, o);
       if (Math.abs(t) < 0.5) w *= rank >= rankIn ? 3 : 1.5;
       else if (t < 0) w *= 0.7;
-      if (pull > 0) w *= Math.exp(pull * (g.deDirX[o] * tx + g.deDirZ[o] * tz));
+      if (pull > 0) {
+        // towards the middle of the simulated area; nobody dives into a yard to turn round
+        const f = Math.exp(pull * (g.deDirX[o] * tx + g.deDirZ[o] * tz));
+        w *= classed && rank <= 2 && f > 1 ? 1 : f;
+      }
       _weight[i] = w;
       total += w;
     }

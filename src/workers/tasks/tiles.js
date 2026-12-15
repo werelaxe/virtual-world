@@ -68,13 +68,15 @@ function parseTile(args) {
 }
 
 /**
- * Building mesh of a tile (see src/world/geom/buildings.js for the vertex layout).
- * @param {{bytes?: Uint8Array, tile?: Object, lod: 'near'|'mid'}} args
+ * Building mesh of a tile (see src/world/geom/buildings.js; the vertex layout is in src/world/facade/writer.js).
+ * With `relief` (quarter 0..3 of the tile) the result is the relief of the walls of that quarter instead:
+ * `{ shell, detail, stats }`.
+ * @param {{bytes?: Uint8Array, tile?: Object, lod: 'near'|'mid', relief?: number}} args
  */
 export function buildings(args) {
   const t0 = performance.now();
   const tile = parseTile(args);
-  const out = buildBuildings(tile, { lod: args.lod, style: city.style });
+  const out = buildBuildings(tile, { lod: args.lod, relief: args.relief, style: city.style, tileSize: city.tileSize });
   out.stats.ms = performance.now() - t0;
   return out;
 }

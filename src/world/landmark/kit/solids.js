@@ -348,7 +348,7 @@ export function capsule(g, a, b, ra, rb = ra, o = {}) {
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-6) return g;
   const prof = [];
-  const cr = o.caps === false ? 0 : g.seg(3, 2, 1, 1);
+  const cr = o.caps === false ? 0 : o.rings || g.seg(3, 2, 1, 1);
   for (let i = 0; i < cr; i++) {
     const t = -Math.PI / 2 + (i / cr) * (Math.PI / 2);
     prof.push([Math.max(0, ra * Math.cos(t)), ra * Math.sin(t)]);
@@ -443,9 +443,9 @@ export function tube(g, o) {
     const j = (i + 1) % n;
     for (let k = 0; k < segs; k++) {
       const a = v0 + i * cols + k, b = v0 + i * cols + k + 1, c = v0 + j * cols + k + 1, d = v0 + j * cols + k;
-      // n x b = t: going round from n towards b is counter-clockwise seen from the tip, so the outside is a-d-c-b
-      g.tri(a, d, c);
-      g.tri(a, c, b);
+      // n x b = t: going round from n towards b is counter-clockwise seen from the tip, as in `lathe`
+      g.tri(a, b, c);
+      g.tri(a, c, d);
     }
   }
   return g;

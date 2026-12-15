@@ -11,7 +11,12 @@
  * edges. Building footprints have tens of vertices, a few have hundreds, so this is fast enough and far
  * simpler to keep correct than an event queue. It handles the degenerate cases that real footprints are full
  * of (parallel walls collapsing into a ridge, several events at one instant); when it cannot make sense of a
- * polygon it returns null, and the caller must check the result (`skeletonArea`) and fall back.
+ * polygon it returns null, and the caller must check the result and fall back. `skeletonArea` alone is not a
+ * sufficient check: it is a signed sum, so a face that folds over itself cancels out (roofs.js checks the
+ * triangles it makes from the faces: `roofDefects`).
+ *
+ * Two edges on one line that move at different speeds (a firewall next to an eave after the jog between them
+ * has closed) cannot share a vertex: the faster one overtakes the slower one, whose face ends there.
  */
 
 const DET_EPS = 1e-6;
@@ -19,6 +24,8 @@ const RATE_EPS = 1e-9;
 const LEN_EPS = 1e-7;
 const SEG_EPS = 1e-6;
 const TIME_EPS = 1e-9;
+/** A node may leave the bounding box of the polygon by this much (rounding), metres. */
+const NODE_SLACK = 1e-3;
 
 /**
  * @typedef {Object} SkeletonEdge
@@ -427,6 +434,24 @@ export function straightSkeleton(rings, weights) {
     if (!ok) return null;
     for (const l of adj.values()) if (l.length > 0) return null; // arcs left over: not one cycle
     faces[f] = poly;
+  }
+
+  // A straight skeleton lies inside its polygon. A node outside the bounding box of the rings means that the
+  // simulation lost track of the wavefront (a vertex between two nearly parallel edges then runs away for
+  // kilometres): no skeleton is better than that one.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < total; i++) {
+    if (X[i] < minX) minX = X[i];
+    if (X[i] > maxX) maxX = X[i];
+    if (Y[i] < minY) minY = Y[i];
+    if (Y[i] > maxY) maxY = Y[i];
+  }
+  const slack = NODE_SLACK + 1e-6 * (maxX - minX + maxY - minY);
+  for (let i = total; i < X.length; i++) {
+    if (!(X[i] >= minX - slack && X[i] <= maxX + slack && Y[i] >= minY - slack && Y[i] <= maxY + slack && Tn[i] >= 0)) return null;
   }
 
   return { x: X, y: Y, t: Tn, edges: E, faces, caps, tmax };

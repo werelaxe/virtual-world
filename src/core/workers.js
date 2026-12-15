@@ -12,6 +12,11 @@
  * runs one task at a time. Errors thrown by a task reject the promise with an Error that keeps the original
  * name, message and stack. Where Web Workers are unavailable (node tests, worker script failed to load) the
  * same tasks run inline on the calling thread, so callers never need a second code path.
+ *
+ * A worker that does not answer a task within the task's time limit (`taskTimeout`, 30 s unless the call
+ * gives its own `timeout`) is taken for dead: it is terminated, the task rejects with a `TimeoutError`, and a
+ * fresh worker takes its place for the next task. This covers a worker that died without an error event, a
+ * task caught in an endless loop on bad data, and a fetch inside a task that never comes back.
  */
 
 /** @returns {Worker} */
@@ -23,6 +28,13 @@ function spawn() {
 function abortError() {
   const err = new Error('worker task aborted');
   err.name = 'AbortError';
+  return err;
+}
+
+function timeoutError(task, ms) {
+  const err = new Error(`worker task "${task}" did not answer within ${Math.round(ms / 100) / 10} s`);
+  err.name = 'TimeoutError';
+  err.task = task;
   return err;
 }
 
@@ -45,12 +57,20 @@ export class WorkerPool {
    * @param {Object} [opts]
    * @param {number} [opts.size] number of workers (default: `defaultPoolSize()`)
    * @param {boolean} [opts.inline] run tasks on the calling thread instead of in workers
+   * @param {number} [opts.taskTimeout] milliseconds a worker may take to answer one task before it is
+   *   terminated and replaced (default 30000; 0 or Infinity: never). `call` can override it per task
+   * @param {() => Worker} [opts.spawn] worker factory (tests pass a stand-in; default: the real worker script)
    */
   constructor(opts = {}) {
     /** Maximum number of workers. */
     this.size = opts.size > 0 ? Math.floor(opts.size) : defaultPoolSize();
+    this._spawn = typeof opts.spawn === 'function' ? opts.spawn : spawn;
     /** True when tasks run on the calling thread (no Worker support, or the worker script failed to load). */
-    this.inline = !!opts.inline || typeof Worker === 'undefined';
+    this.inline = !!opts.inline || (typeof Worker === 'undefined' && this._spawn === spawn);
+    /** Default time limit of a task in a worker, milliseconds. */
+    this.taskTimeout = opts.taskTimeout !== undefined ? opts.taskTimeout : 30000;
+    /** Tasks that ran out of time since start (each one cost a worker). */
+    this.timedOut = 0;
     this._slots = [];
     this._queue = [];
     this._jobs = new Map(); // id -> job, for everything posted to a worker
@@ -82,6 +102,9 @@ export class WorkerPool {
    * @param {number} [opts.priority] higher runs first (default 0); equal priorities run in call order
    * @param {AbortSignal} [opts.signal] abort: a queued task is dropped, a running one has its result ignored;
    *   the promise rejects with an `AbortError`
+   * @param {number} [opts.timeout] milliseconds the worker may take to answer this task (default: the pool's
+   *   `taskTimeout`); give more to a task that downloads something. Counted from the moment the task is
+   *   handed to a worker, not while it waits in the queue. Not applied in inline mode
    * @returns {Promise<any>} the task's return value
    */
   call(name, args, opts) {
@@ -102,6 +125,8 @@ export class WorkerPool {
         args,
         transfer: (opts && opts.transfer) || undefined,
         priority: (opts && opts.priority) || 0,
+        timeout: opts && opts.timeout !== undefined ? opts.timeout : this.taskTimeout,
+        timer: null,
         resolve,
         reject,
         settled: false,
@@ -142,6 +167,7 @@ export class WorkerPool {
       running,
       completed: this.completed,
       failed: this.failed,
+      timedOut: this.timedOut,
       inline: this.inline,
     };
   }
@@ -151,7 +177,12 @@ export class WorkerPool {
     this._disposed = true;
     const err = new Error('worker pool is disposed');
     for (const job of this._queue.splice(0)) this._settle(job, false, err);
-    for (const job of [...this._jobs.values()]) this._settle(job, false, err);
+    for (const job of [...this._jobs.values()]) {
+      if (job.timer) clearTimeout(job.timer);
+      if (job.oob) job.reject(err);
+      else this._settle(job, false, err);
+    }
+    this._jobs.clear();
     for (const s of this._slots) s.worker.terminate();
     this._slots.length = 0;
   }
@@ -192,8 +223,33 @@ export class WorkerPool {
         slot.job = null;
         this._jobs.delete(job.id);
         this._settle(job, false, err);
+        continue;
       }
+      if (job.timeout > 0 && Number.isFinite(job.timeout)) job.timer = setTimeout(() => this._onTimeout(slot, job), job.timeout);
     }
+  }
+
+  /** The worker of `slot` did not answer `job` in time: replace it. */
+  _onTimeout(slot, job) {
+    job.timer = null;
+    if (slot.job !== job) return;
+    const k = this._slots.indexOf(slot);
+    if (k >= 0) this._slots.splice(k, 1);
+    slot.worker.onmessage = null;
+    slot.worker.onerror = null;
+    slot.worker.terminate();
+    this.timedOut++;
+    console.error(`[workers] no answer to "${job.name}" after ${Math.round(job.timeout / 100) / 10} s: the worker was restarted`);
+    for (const j of [...this._jobs.values()]) {
+      if (j.slot !== slot) continue;
+      this._jobs.delete(j.id);
+      // A broadcast that was still waiting in the dead worker: its replacement runs every broadcast again
+      // before its first task, so the caller has nothing to redo.
+      if (j.oob) j.resolve(undefined);
+      else this._settle(j, false, timeoutError(j.name, job.timeout));
+    }
+    slot.job = null;
+    this._pump();
   }
 
   /** Remove and return the best queued job: highest priority, then oldest. */
@@ -211,7 +267,7 @@ export class WorkerPool {
   _addSlot() {
     let worker;
     try {
-      worker = spawn();
+      worker = this._spawn();
     } catch (err) {
       console.warn('[workers] cannot start a worker, running tasks on the main thread:', err);
       this._goInline();
@@ -247,6 +303,10 @@ export class WorkerPool {
     const job = this._jobs.get(msg.id);
     if (!job) return;
     this._jobs.delete(msg.id);
+    if (job.timer) {
+      clearTimeout(job.timer);
+      job.timer = null;
+    }
     if (slot.job === job) slot.job = null;
     if (msg.ok) this._settle(job, true, msg.result);
     else this._settle(job, false, reviveError(msg.error, job.name));
@@ -260,7 +320,13 @@ export class WorkerPool {
     if (k >= 0) this._slots.splice(k, 1);
     slot.worker.terminate();
     const orphans = [...this._jobs.values()].filter((j) => j.slot === slot);
-    for (const j of orphans) this._jobs.delete(j.id);
+    for (const j of orphans) {
+      this._jobs.delete(j.id);
+      if (j.timer) {
+        clearTimeout(j.timer);
+        j.timer = null;
+      }
+    }
     if (!slot.ready) {
       // The worker script itself did not load: workers are unusable here, run everything inline.
       console.warn(`[workers] worker failed to start (${message}), running tasks on the main thread`);

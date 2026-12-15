@@ -274,7 +274,11 @@ export function shortAddress(ad) {
  * @param {string} ad
  */
 export function tidyAddress(ad) {
-  return String(ad || '').replace(/(\d)\s?-\s?(\d)/g, '$1–$2').replace(/\s+/g, ' ').trim();
+  return String(ad || '')
+    .replace(/(\d)\s?-\s?(\d)/g, '$1–$2')
+    .replace(/(\d)\s*лит\.?\s*([А-ЯЁA-Z])(?![а-яёa-z])/g, '$1, литера $2')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 // `\b` knows only Latin letters, so word boundaries are spelled out for Cyrillic.
@@ -422,7 +426,7 @@ export function placeFacts(p) {
     const several = /[,;]| и /.test(who);
     const roles = /—|инженер|скульптор|архитектор|общество|\(/i.test(who);
     let label;
-    if (/верфь|завод/i.test(who)) label = 'Построен';
+    if (/верфь|завод/i.test(who)) label = 'Строитель';
     else if (roles) label = 'Авторы';
     else if (p.group === 'monument' || p.group === 'bridge') label = several ? 'Авторы' : 'Автор';
     else label = several ? 'Архитекторы' : 'Архитектор';

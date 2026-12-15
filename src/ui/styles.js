@@ -186,7 +186,7 @@ export const CSS = /* css */ `
 .vw-flight span { color: var(--vw-ink-3); font-size: 0.8em; margin-right: 0.35em; letter-spacing: 0.04em; }
 .vw-hud-btn { pointer-events: auto !important; padding: 0.5em; border: 1px solid var(--vw-line); border-radius: 0.2em; background: var(--vw-plate); line-height: 0; }
 .vw-hud-btn:hover { background: rgba(30, 37, 64, 0.9); }
-.vw-hud-btns { display: flex; flex-direction: row !important; gap: 0.45em; }
+.vw-hud-btns { display: flex; gap: 0.45em; }
 
 .vw-reticle {
   position: absolute;
@@ -410,8 +410,8 @@ export const CSS = /* css */ `
 /* places */
 .vw-place-group h3 { margin: 1.3em 0 0.2em; font: 400 1.12em/1.3 var(--vw-serif); color: var(--vw-gold-2); }
 .vw-place-group h3 span { margin-left: 0.6em; font: 400 0.72em var(--vw-sans); color: var(--vw-ink-3); }
-.vw-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(21em, 1fr)); gap: 0 1.6em; align-items: start; }
-.vw-place { border-bottom: 1px solid rgba(244, 240, 230, 0.07); }
+.vw-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21em, 100%), 1fr)); gap: 0 1.6em; align-items: start; }
+.vw-place { min-width: 0; border-bottom: 1px solid rgba(244, 240, 230, 0.07); }
 .vw-place-row { display: flex; align-items: stretch; }
 .vw-place-go { flex: 1; min-width: 0; display: block; padding: 0.6em 0.5em 0.6em 0; border: 0; background: none; text-align: left; }
 .vw-place-go:hover .vw-place-name { color: var(--vw-gold-2); }
@@ -519,7 +519,7 @@ export const CSS = /* css */ `
   .vw-set-row { grid-template-columns: minmax(0, 1fr) 1.9em; }
   .vw-set-label { grid-column: 1 / 3; }
   .vw-set-ctl { justify-content: flex-start; }
-  .vw-places { grid-template-columns: 1fr; }
+  .vw-places { grid-template-columns: minmax(0, 1fr); }
   .vw-keys { grid-template-columns: repeat(2, auto); }
   .vw-card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 62%; border-radius: 0; border-left: 0; border-right: 0; animation-name: vw-card-up; }
   .vw-compass { width: 14em; }
@@ -533,10 +533,20 @@ export const CSS = /* css */ `
   .vw-keys { display: none; }
 }
 /* Fingers: the bottom corners belong to the touch controls of the player system. */
-.vw-ui.vw-touch .vw-slot-br { bottom: auto; top: 3.6em; flex-direction: column; }
-.vw-ui.vw-touch .vw-slot-bl { bottom: auto; top: 5.4em; flex-direction: column; }
+.vw-ui.vw-touch .vw-slot-br { bottom: auto; top: 6.5em; flex-direction: column; }
+.vw-ui.vw-touch .vw-slot-bl { bottom: auto; top: 5.1em; flex-direction: column; }
 .vw-ui.vw-touch .vw-minimap { --vw-mm: 7.6em; }
 .vw-ui.vw-touch .vw-keys { display: none; }
+/* A narrow screen: the compass gets a row of its own under the street plate and the clock. */
+@media (max-width: 560px) {
+  .vw-slot-tc { top: 5em; }
+  .vw-compass { width: 9em; }
+  .vw-plate-wrap { max-width: 58vw; min-width: 0; }
+  .vw-plate-name { white-space: normal; }
+  .vw-start-over { font-size: 0.7em; letter-spacing: 0.2em; padding-left: 0.2em; }
+  .vw-flight { flex-direction: column; gap: 0; }
+  .vw-ui.vw-touch .vw-slot-bl { top: 8.7em; left: 50%; transform: translateX(-50%); align-items: center; }
+}
 @media (prefers-reduced-motion: reduce) {
   .vw-ui *, .vw-ui { animation: none !important; transition: none !important; }
 }

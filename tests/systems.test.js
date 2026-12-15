@@ -242,6 +242,129 @@ describe('SystemManager: error isolation', () => {
   });
 });
 
+describe('SystemManager: an init that does not settle', () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  it('does not hold up the other systems; its dependants are blocked', async () => {
+    const log = [];
+    const out = quiet();
+    const late = [];
+    const m = new SystemManager({ log: out, initTimeout: 30, onLate: (rec) => late.push(rec.id) });
+    m.add({ id: 'a', system: sys('a', log) });
+    // e.g. `await fetch(...)` on a connection that stalls: a promise that never settles
+    m.add({ id: 'stuck', system: sys('stuck', log, { init: () => new Promise(() => {}) }) });
+    m.add({ id: 'needs', system: sys('needs', log, { deps: ['stuck'] }) });
+    m.add({ id: 'c', system: sys('c', log, { after: ['stuck'] }) });
+    const t0 = Date.now();
+    await m.initAll({});
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(log).toEqual(['init:a', 'init:c']);
+    expect(m.get('stuck').state).toBe('pending');
+    expect(m.get('stuck').late).toBe(true);
+    expect(m.get('stuck').error.message).toMatch(/^init has not finished after [\d.]+ s$/);
+    expect(m.get('needs').state).toBe('blocked');
+    expect(m.get('needs').error.message).toBe('dependency "stuck" is still initialising');
+    expect(m.isReady('c')).toBe(true);
+    expect(m.lateIds()).toEqual(['stuck']);
+    expect(late).toEqual(['stuck']);
+    expect(out.warn).toHaveBeenCalledTimes(1);
+    expect(out.error).not.toHaveBeenCalled();
+    const row = m.summary().find((s) => s.id === 'stuck');
+    expect(row).toMatchObject({ state: 'pending', late: true, phase: 'init' });
+    log.length = 0;
+    m.update(0.016, {});
+    expect(log).toEqual(['update:a', 'update:c']);
+    // disposing with an init still running must not throw, and does not dispose what never started
+    log.length = 0;
+    m.dispose();
+    expect(log).toEqual(['dispose:c', 'dispose:a']);
+  });
+
+  it('a slow init joins in when it is done, and what waited for it starts then, in order', async () => {
+    const log = [];
+    const ready = [];
+    const m = new SystemManager({ log: quiet(), initTimeout: 20, onReady: (rec, late) => ready.push([rec.id, late]) });
+    m.add({ id: 'c', system: sys('c', log, { deps: ['b'] }) });
+    m.add({
+      id: 'slow',
+      system: sys('slow', log, {
+        async init() {
+          await sleep(80);
+          log.push('init:slow');
+        },
+      }),
+    });
+    m.add({ id: 'b', system: sys('b', log, { deps: ['slow'] }) });
+    m.add({ id: 'other', system: sys('other', log) });
+    await m.initAll({});
+    expect(log).toEqual(['init:other']);
+    expect(m.get('b').state).toBe('blocked');
+    expect(m.get('c').state).toBe('blocked');
+    await m.whenSettled();
+    expect(log).toEqual(['init:other', 'init:slow', 'init:b', 'init:c']);
+    for (const id of ['slow', 'b', 'c', 'other']) expect(m.get(id).state, id).toBe('ready');
+    expect(m.get('slow').late).toBe(false);
+    expect(m.get('slow').error).toBeNull();
+    // nothing of this counts as an error of the systems
+    expect(m.summary().every((s) => s.errors === 0 && s.error === null)).toBe(true);
+    expect(ready).toEqual([['other', false], ['slow', true], ['b', false], ['c', false]]);
+    expect(m.lateIds()).toEqual([]);
+    // update order is still the registration order
+    log.length = 0;
+    m.update(0.016, {});
+    expect(log).toEqual(['update:c', 'update:slow', 'update:b', 'update:other']);
+  });
+
+  it('a slow init that fails in the end is failed, and its dependants stay blocked with the reason', async () => {
+    const out = quiet();
+    const m = new SystemManager({ log: out, initTimeout: 20 });
+    m.add({
+      id: 'slow',
+      system: {
+        id: 'slow',
+        async init() {
+          await sleep(60);
+          throw new Error('404');
+        },
+      },
+    });
+    m.add({ id: 'b', system: { id: 'b', deps: ['slow'] } });
+    await m.initAll({});
+    await m.whenSettled();
+    expect(m.get('slow').state).toBe('failed');
+    expect(m.get('slow').error.message).toBe('404');
+    expect(m.get('slow').late).toBe(false);
+    expect(m.get('b').state).toBe('blocked');
+    expect(m.get('b').error.message).toBe('dependency "slow" is failed');
+    expect(out.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('an init that finishes after dispose is disposed at once', async () => {
+    const log = [];
+    const m = new SystemManager({ log: quiet(), initTimeout: 20 });
+    m.add({
+      id: 'slow',
+      system: sys('slow', log, {
+        async init() {
+          await sleep(60);
+        },
+      }),
+    });
+    await m.initAll({});
+    m.dispose();
+    await m.whenSettled();
+    expect(log).toEqual(['dispose:slow']);
+    expect(m.isReady('slow')).toBe(false);
+  });
+
+  it('initTimeout 0 waits for ever, as a synchronous init always does', async () => {
+    const m = new SystemManager({ log: quiet(), initTimeout: 0 });
+    m.add({ id: 'slow', system: { id: 'slow', init: () => sleep(40) } });
+    await m.initAll({});
+    expect(m.isReady('slow')).toBe(true);
+  });
+});
+
 describe('loadSystems (src/systems.js)', () => {
   const registry = [
     { id: 'sky', path: './render/sky.js' },

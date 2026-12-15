@@ -23,8 +23,10 @@ import {
 export const GRID_CELL = 64;
 /** Signal nodes closer than this along the streets share one controller, metres. */
 const CLUSTER_REACH = 40;
-/** Approaches whose bearings (mod 180) differ by less than this share a signal phase, radians. */
-const GROUP_ANGLE = (35 * Math.PI) / 180;
+/** Approaches whose bearings (mod 180) all differ by less than this may share a signal phase, radians. */
+const GROUP_ANGLE = (25 * Math.PI) / 180;
+/** Most phases a controller can have. */
+const MAX_GROUPS = 6;
 /** Narrowest lane the layout accepts before it gives up a lane, metres. */
 const MIN_LANE = 2.7;
 /** Narrowest channel per direction that still leaves room for a parking strip, metres. */
@@ -719,9 +721,10 @@ function buildGrid(g, cell) {
  * nodes within 40 m of each other along the streets share it (the two carriageways of an avenue, the stop
  * lines mapped before a junction, the crossings around it).
  *
- * A controller runs a fixed cycle. Its vehicle approaches are sorted into groups by the bearing of travel
- * (mod 180 degrees): a group is one phase, phases follow each other separated by amber and all-red, a
- * controller with a single group gets a pedestrian phase. The offset of the cycle grows with the position of
+ * A controller runs a fixed cycle. Its vehicle approaches are sorted into groups: approaches that run parallel
+ * or opposite to each other (bearings within 25 degrees mod 180) and whose ways straight on do not cross. A
+ * group is one phase, phases follow each other separated by amber and all-red, a controller with a single
+ * group gets a pedestrian phase. The offset of the cycle grows with the position of
  * the junction along the main street, which gives a green wave in the direction of the group-0 bearing.
  *
  * @param {GraphData} g
@@ -854,6 +857,40 @@ export function buildSignals(g) {
     return d > Math.PI / 2 ? Math.PI - d : d;
   };
 
+  // the exit a vehicle takes when it goes straight on, and whether two such moves at one node cross
+  const straightOf = (de) => {
+    const n = de & 1 ? edgeA[de >> 1] : edgeB[de >> 1];
+    const ax = -deDirX[de ^ 1];
+    const az = -deDirZ[de ^ 1];
+    let best = -1;
+    let bestDot = -2;
+    for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+      const o = adj[p];
+      if (o === (de ^ 1) || !(deFlags[o] & DE.DRIVE)) continue;
+      const dot = ax * deDirX[o] + az * deDirZ[o];
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = o;
+      }
+    }
+    return best;
+  };
+  const legOf = (n, o) => {
+    for (let p = nodeAdj0[n], i = 0; p < nodeAdj0[n + 1]; p++, i++) if (adj[p] === o) return i;
+    return -1;
+  };
+  const crosses = (in1, out1, in2, out2) => {
+    if (out1 < 0 || out2 < 0 || out1 === out2) return false; // merging is a matter of priority, not of phases
+    const n = in1 & 1 ? edgeA[in1 >> 1] : edgeB[in1 >> 1];
+    const M = (nodeAdj0[n + 1] - nodeAdj0[n]) * 2;
+    const a = legOf(n, in1 ^ 1) * 2;
+    const b = legOf(n, out1) * 2 + 1;
+    const c2 = legOf(n, in2 ^ 1) * 2;
+    const d = legOf(n, out2) * 2 + 1;
+    const span = (b - a + M) % M;
+    return (c2 - a + M) % M < span !== (d - a + M) % M < span;
+  };
+
   for (let c = 0; c < C; c++) {
     const nodes = members[c];
     let sx = 0;
@@ -888,28 +925,50 @@ export function buildSignals(g) {
         appr.push({ de, rank: classRank[edgeClass[e]], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
       }
     }
+    // Phases: an approach joins a group only when it runs parallel (or opposite) to every member and its way
+    // straight on crosses none of theirs; the main street seeds group 0.
     appr.sort((a, b) => b.rank - a.rank || a.de - b.de);
     const groups = [];
     for (const a of appr) {
+      a.node = a.de & 1 ? edgeA[a.de >> 1] : edgeB[a.de >> 1];
+      a.out = straightOf(a.de);
       let best = -1;
       let bestD = Infinity;
       for (let k = 0; k < groups.length; k++) {
-        const d = diffPi(a.bearing, groups[k].bearing);
-        if (d < bestD) {
-          bestD = d;
+        let worst = 0;
+        let clash = false;
+        for (const m of groups[k].members) {
+          const d = diffPi(a.bearing, m.bearing);
+          if (d > worst) worst = d;
+          if (m.node === a.node && crosses(a.de, a.out, m.de, m.out)) clash = true;
+        }
+        if (clash || worst > GROUP_ANGLE) continue;
+        if (worst < bestD) {
+          bestD = worst;
           best = k;
         }
       }
-      if (best < 0 || (bestD > GROUP_ANGLE && groups.length < 4)) {
-        groups.push({ bearing: modPi(a.bearing), rank: a.rank, speed: a.speed });
+      if (best < 0 && groups.length >= MAX_GROUPS) {
+        // out of phases (never seen in real data): share the phase of the most parallel group
+        for (let k = 0; k < groups.length; k++) {
+          const d = diffPi(a.bearing, groups[k].bearing);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
+        }
+      }
+      if (best < 0) {
+        groups.push({ bearing: modPi(a.bearing), rank: a.rank, speed: a.speed, members: [a] });
         best = groups.length - 1;
       } else {
+        groups[best].members.push(a);
         groups[best].rank = Math.max(groups[best].rank, a.rank);
         groups[best].speed = Math.max(groups[best].speed, a.speed);
       }
       deGroup[a.de] = best;
     }
-    if (groups.length === 0) groups.push({ bearing: 0, rank: 0, speed: 11 });
+    if (groups.length === 0) groups.push({ bearing: 0, rank: 0, speed: 11, members: [] });
 
     const top = groups.reduce((m, q) => Math.max(m, q.rank), 0);
     let cyc = top >= 7 ? 100 : top >= 6 ? 90 : top >= 5 ? 80 : 70;
@@ -958,11 +1017,16 @@ export function buildSignals(g) {
     if (off < 0) off += cyc;
     offset[c] = off;
 
-    // pedestrians: every drivable leg of a controlled node belongs to the phase whose bearing is nearest
+    // pedestrians: a drivable leg of a controlled node belongs to the phase of the vehicles that arrive on it,
+    // and else to the phase whose bearing is nearest (the vehicles that leave over it)
     for (const node of nodes) {
       for (let p = nodeAdj0[node]; p < nodeAdj0[node + 1]; p++) {
         const out = adj[p];
         if (!drivable(out >> 1)) continue;
+        if (deGroup[out ^ 1] !== 255) {
+          deLeg[out ^ 1] = deGroup[out ^ 1];
+          continue;
+        }
         const b = Math.atan2(deDirX[out], -deDirZ[out]);
         let best = 0;
         let bestD = Infinity;

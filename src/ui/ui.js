@@ -395,10 +395,11 @@ function create(ctx) {
         return;
       }
       if (typing) {
-        // Esc leaves a drop-down list first; the next Esc closes the menu.
-        if (code === 'Escape' && t.tagName === 'SELECT') {
+        // Esc leaves a drop-down list first (the next Esc closes the menu); in an empty search box it closes.
+        if (code === 'Escape') {
           consume(e);
-          t.blur();
+          if (t.tagName === 'SELECT') t.blur();
+          else closeMenu();
         }
         return;
       }
