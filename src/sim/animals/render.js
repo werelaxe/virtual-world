@@ -130,7 +130,7 @@ void vwAnHead(vec3 p, vec3 n, out vec3 q, out vec3 qn) {
 
 vec3 vwAnTailDir(float u, float ph) {
   float pitch = iG.x + iG.y * u;
-  float yaw = iG.z * u + iG.w * sin(ph - u * 3.5) * u;
+  float yaw = iG.z * (0.25 + 0.75 * u) * min(1.0, u * 8.0) + iG.w * sin(ph - u * 3.5) * u;
   float cp = cos(pitch);
   return vec3(sin(yaw) * cp, sin(pitch), -cos(yaw) * cp);
 }
@@ -301,8 +301,10 @@ const FRAG_COLOR = /* glsl */ `
       float dorsal = (1.0 - smoothstep(0.02, 0.1, ventral)) * cB.a;
       col = mix(cB.rgb, cD.rgb, max(stripe, dorsal * 0.85));
       col = mix(col, cD.rgb, uAnFur.y * (1.0 - smoothstep(0.0, 0.55, ventral)));
-      float patchN = vwFbm3(obj * 13.0);
-      col = mix(col, cD.rgb, smoothstep(0.47, 0.53, patchN) * cW.a);
+      // patches (calico, white with patches): the share of the coat they cover grows with the amount
+      float patchN = vwFbm3(obj * 11.0);
+      float pt = 0.5 + (0.5 - cW.a) * 0.4;
+      col = mix(col, cD.rgb, smoothstep(pt - 0.015, pt + 0.015, patchN) * step(0.001, cW.a));
       float wn = ventral + (vwNoise3(obj * 22.0 + 7.0) - 0.5) * 0.24;
       float white = smoothstep(0.97 - cD.a, 1.03 - cD.a, wn);
       col = mix(col, cW.rgb, white);

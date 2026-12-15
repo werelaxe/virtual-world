@@ -56,9 +56,9 @@ const KEYS = {
     // SIT: rump on the ground, front legs straight, haunches folded, tail round the feet
     { hip: [0.075, -0.045], sh: [0.225, 0.085], neck: [0.3, 0.125], feet: [...both(0, 0.1), ...both(0, 0.065)], paws: [0.25, 0.25, 1.45, 1.45], head: 0.02, tail: [-0.75, 0.25, 2.5, 0.08], arch: 0.04 },
     // LOAF: lying with every paw tucked under
-    { hip: [0.086, -0.11], sh: [0.09, 0.095], neck: [0.15, 0.18], feet: [...both(0.012, 0.05), ...both(0.012, -0.045)], paws: [-1.45, -1.45, 1.45, 1.45], head: -0.08, tail: [-0.55, 0.1, 1.7, 0.04], arch: 0.03 },
+    { hip: [0.08, -0.11], sh: [0.084, 0.095], neck: [0.122, 0.175], feet: [...both(0.012, 0.05), ...both(0.012, -0.045)], paws: [-1.45, -1.45, 1.45, 1.45], head: -0.14, tail: [-0.55, 0.1, 1.7, 0.04], arch: 0.03 },
     // SPHINX: lying, front legs stretched out in front
-    { hip: [0.086, -0.125], sh: [0.092, 0.105], neck: [0.175, 0.19], feet: [...both(0.008, 0.215), ...both(0.012, -0.055)], paws: [1.45, 1.45, 1.45, 1.45], head: 0, tail: [-0.55, 0.1, 1.5, 0.06], arch: 0.02 },
+    { hip: [0.082, -0.125], sh: [0.09, 0.105], neck: [0.142, 0.185], feet: [...both(0.008, 0.215), ...both(0.012, -0.055)], paws: [1.45, 1.45, 1.45, 1.45], head: 0, tail: [-0.55, 0.1, 1.5, 0.06], arch: 0.02 },
     // STRETCH: the bow, front paws far out, rump up
     { hip: [0.215, -0.13], sh: [0.112, 0.085], neck: [0.15, 0.17], feet: [...both(0, 0.25), ...both(0, -0.12)], paws: [1.35, 1.35, 0.35, 0.35], head: 0.22, tail: [1.25, 0.4, 0, 0.1], arch: -0.06 },
     // CROUCH: low, legs gathered, watching (birds) or ready to bolt
