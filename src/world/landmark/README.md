@@ -205,7 +205,9 @@ building from across the river: domes, spires, crosses, the angel's cross. `npm 
 Shadows: while the near level is on screen, the **mid level throws the shadow** (setting «Упрощённые тени
 памятников», on in every preset but ultra), so the shadow maps draw a tenth of the triangles. Keep the mid
 level's volumes where the near ones are (same outline, heights, cornices, column axes): a mid volume that
-sticks out of the near one shades it wrongly.
+sticks out of the near one shades it wrongly. The mid level also stands in for the near one in every view
+other than the player's camera (the mirror image in the water), so your mid level is what the Neva reflects
+at close range: give it the right silhouette and colours.
 
 ## 5. Night
 

@@ -128,6 +128,33 @@ describe('landmarks system', () => {
       if (o.isMesh && o.visible && o.castShadow) casters.push(o.name);
     });
     expect(casters).toEqual(['alexander-column:shadow']);
+    // other views (the water reflection) get the mid level: the near meshes skip them, the stand-in skips the
+    // player's camera; a draw range of -1 makes three skip the draw, and it is put back after
+    expect(st.standIns).toBe(1);
+    const near = [], alt = [];
+    api.root.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      if (o.name === 'alexander-column:other-views') alt.push(o);
+      else if (o.name.startsWith('alexander-column:near')) near.push(o);
+    });
+    expect(alt.length).toBe(1);
+    expect(near.length).toBeGreaterThanOrEqual(1);
+    const mirror = new PerspectiveCamera();
+    const drawn = (o, cam) => {
+      const before = o.geometry.drawRange.count;
+      o.onBeforeRender(null, ctx.scene, cam, o.geometry, o.material, null);
+      const count = o.geometry.drawRange.count;
+      o.onAfterRender(null, ctx.scene, cam, o.geometry, o.material, null);
+      expect(o.geometry.drawRange.count).toBe(before);
+      return count !== -1;
+    };
+    for (const o of near) {
+      expect(drawn(o, ctx.camera)).toBe(true);
+      expect(drawn(o, mirror)).toBe(false);
+    }
+    expect(drawn(alt[0], ctx.camera)).toBe(false);
+    expect(drawn(alt[0], mirror)).toBe(true);
+    expect(alt[0].castShadow).toBe(false);
     // 1200 m: mid; the near level is freed
     moveCamera(ctx, col.x, 1.7, col.z + 1200);
     await settle(ctx);
@@ -156,6 +183,7 @@ describe('landmarks system', () => {
     expect(after.near).toBe(0);
     expect(after.mid).toBe(0);
     expect(after.shadowProxies).toBe(0);
+    expect(after.standIns).toBe(0);
     expect(after.far).toBe(before.far);
     expect(after.materials).toBe(before.materials);
     expect(after.bytes).toBe(before.bytes);

@@ -12,6 +12,9 @@
  *   built in a worker on demand and freed when the camera is far again. A model always shows the best level it
  *   has; a change of level is a short screen-door cross-fade (complementary pixel sets), so nothing pops and
  *   there is never a frame with both or neither.
+ * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
+ *   `landmarks.shadowProxy`) and in every view other than the player's camera (the water reflection), so the
+ *   near triangles are drawn once a frame.
  * - Collision: the model's `collision(c, env)` (or the walls and roofs of the outlines it replaces), registered
  *   with the tile query store under `lm:<id>`, from the start.
  * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
@@ -186,6 +189,8 @@ class Level {
     this.ms = 0;
     this.abort = new AbortController();
     this.quality = 1;
+    /** Options of its materials (`LandmarkMaterials.forMesh`), for the stand-in. */
+    this.matOpts = null;
   }
 
   setVisible(v) {
@@ -336,15 +341,22 @@ class Landmarks {
     const flood = meta.flood || {};
     const y0 = res.bounds ? res.bounds[1] : 0;
     const h = res.bounds ? res.bounds[4] - res.bounds[1] : model.height;
+    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, y0, height: h };
+    const near = lv.lod === 'near';
     if (res.main) {
       const geo = geometryOf(res.main);
-      const mat = this.mats.forMesh({ floodColor: flood.color, floodStrength: flood.strength, y0, height: h });
+      const mat = this.mats.forMesh(lv.matOpts);
       const mesh = new Mesh(geo, mat);
       mesh.name = `${model.id}:${lv.lod}`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.visible = false;
+      if (near) {
+        mesh.userData.lmView = model.view;
+        mesh.onBeforeRender = nearBefore;
+        mesh.onAfterRender = viewAfter;
+      }
       lv.mesh = mesh;
       lv.tris = res.main.triangles;
       lv.bytes = geo.userData.bytes;
@@ -355,12 +367,17 @@ class Landmarks {
       const atlas = new TextAtlas(res.items, lv.lod);
       atlas.mapUvs(geo);
       atlas.update(this.ctx.env.time);
-      const mat = this.mats.forMesh({ text: true, map: atlas.texture, floodColor: flood.color, floodStrength: flood.strength, y0, height: h });
+      const mat = this.mats.forMesh({ ...lv.matOpts, text: true, map: atlas.texture });
       const mesh = new Mesh(geo, mat);
       mesh.name = `${model.id}:${lv.lod}:text`;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.visible = false;
+      if (near) {
+        mesh.userData.lmView = model.view;
+        mesh.onBeforeRender = nearBefore;
+        mesh.onAfterRender = viewAfter;
+      }
       lv.text = mesh;
       lv.atlas = atlas;
       lv.tris += res.text.triangles;
@@ -453,14 +470,18 @@ class Landmarks {
         if (!lv || lod === m.shown || lod === m.leaving) continue;
         // a failed level stays (as a marker, so it is not asked for again) until the camera has gone away
         if (!this.keep(lod, d)) {
-          if (lod === 'mid') this.setProxy(m, false);
+          if (lod === 'mid') {
+            this.setProxy(m, false);
+            this.setAlt(m, false);
+          }
           lv.dispose(this.mats);
           m.levels[lod] = null;
         }
       }
-      // near on screen: the mid level throws its shadow
-      const proxy = this.useProxy && (m.shown === 'near' || m.leaving === 'near') && m.levels.mid && m.levels.mid.state === 'ready';
-      this.setProxy(m, proxy);
+      // near on screen: the mid level throws its shadow, and stands in for it in the other views
+      const midReady = !!(m.levels.mid && m.levels.mid.state === 'ready' && m.levels.mid.mesh);
+      this.setProxy(m, this.useProxy && (m.shown === 'near' || m.leaving === 'near') && midReady);
+      this.setAlt(m, m.shown === 'near' && midReady);
       // clocks
       const shown = m.shown && m.levels[m.shown];
       if (shown && shown.atlas) shown.atlas.update(hours);
@@ -495,6 +516,34 @@ class Landmarks {
     } else if (!on && m.proxy) {
       m.proxy.removeFromParent();
       m.proxy = null; // the geometry belongs to the mid level
+    }
+  }
+
+  /**
+   * Show or hide the stand-in of a model: its mid geometry with a material of its own (the mid level's own one
+   * may be faded out), drawn in every view but the main camera's, while the near meshes skip those views.
+   */
+  setAlt(m, on) {
+    if (on && !m.alt) {
+      const mid = m.levels.mid;
+      if (!mid || !mid.mesh || !mid.matOpts) return;
+      const a = new Mesh(mid.mesh.geometry, this.mats.forMesh(mid.matOpts));
+      a.name = `${m.id}:other-views`;
+      a.castShadow = false;
+      a.receiveShadow = true;
+      a.matrixAutoUpdate = false;
+      a.userData.lmView = m.view;
+      a.onBeforeRender = altBefore;
+      a.onAfterRender = viewAfter;
+      m.object.add(a);
+      a.updateMatrixWorld(true);
+      m.alt = a;
+      m.view.alt = true;
+    } else if (!on && m.alt) {
+      m.view.alt = false;
+      m.alt.removeFromParent();
+      this.mats.release(m.alt.material);
+      m.alt = null; // the geometry belongs to the mid level
     }
   }
 
@@ -541,6 +590,7 @@ class Landmarks {
       if (m.leaving && m.levels[m.leaving]) m.levels[m.leaving].setVisible(false);
       m.leaving = null;
       this.setProxy(m, false);
+      this.setAlt(m, false);
       for (const lod of ['near', 'mid']) {
         if (!m.levels[lod]) continue;
         m.levels[lod].dispose(this.mats);
@@ -554,7 +604,7 @@ class Landmarks {
   }
 
   stats() {
-    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live, shadowProxies: 0 };
+    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live, shadowProxies: 0, standIns: 0 };
     for (const m of this.models) {
       for (const lod of LODS) {
         const lv = m.levels[lod];
@@ -568,6 +618,7 @@ class Landmarks {
           out.drawCalls += (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0);
         }
         if (lod === 'mid' && m.proxy) out.shadowProxies++;
+        if (lod === 'mid' && m.alt) out.standIns++;
       }
     }
     return out;
@@ -576,6 +627,7 @@ class Landmarks {
   dispose() {
     for (const m of this.models) {
       this.setProxy(m, false);
+      this.setAlt(m, false);
       for (const lod of LODS) if (m.levels[lod]) m.levels[lod].dispose(this.mats);
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
