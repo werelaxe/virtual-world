@@ -29,7 +29,7 @@ import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from './look.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
-import { PLACE, createPlaceHit } from './places.js';
+import { PLACE, BLOCK, createPlaceHit } from './places.js';
 
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
@@ -38,6 +38,8 @@ const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6
 
 const L = LAYOUT;
 const CELL = 3;
+/** How far beside a footway the free ground is looked for, metres. */
+const ROOM_MAX = 5.6;
 const NONE = -1;
 const DEG = Math.PI / 180;
 
@@ -227,6 +229,12 @@ export class Crowd {
     // far one may step towards it from the walking line
     this.edgeKerbSide = new Int8Array(g.edgeCount);
     this.edgeKerbRoom = new Float32Array(g.edgeCount).fill(9);
+    // paths that are not beside a carriageway of their own (footways, pedestrian streets): the free ground right
+    // and left of a -> b up to the walls, the kerb, water or lawns, measured on the near tiles (0 = not yet)
+    this.edgeRoomR = new Float32Array(g.edgeCount);
+    this.edgeRoomL = new Float32Array(g.edgeCount);
+    this.edgeRoomOk = new Uint8Array(g.edgeCount);
+    this.edgeRoomVer = new Int32Array(g.edgeCount).fill(-1);
     this._laneOf = new Int32Array(g.edgeCount * 3).fill(NONE);
     const ahead = (c) => this._ahead(c);
     for (const c of this.cursors) c.ahead = ahead;
@@ -578,10 +586,112 @@ export class Crowd {
     if (ln >= 0) this.laneCnt[ln]++;
   }
 
-  /** Preferred distance right of the line for a person on a lane with half width `hw`. */
-  _keepRight(hw, r) {
-    const room = Math.max(0, hw - 0.35);
-    return Math.min(room, 0.25 + room * (0.2 + 0.7 * r));
+  /**
+   * A person's own lateral place on a lane (`r` uniform 0..1): right of the middle of a narrow path; spread over
+   * a wide pavement with a lean to the right (on Nevsky both directions share the whole width).
+   */
+  _keepRight(wd, r) {
+    this._band(wd);
+    const c = (this._lo + this._hi) * 0.5;
+    const room = Math.max(0, (this._hi - this._lo) * 0.5 - 0.35);
+    if (room > 1.4) return c + room * (-0.4 + 1.25 * r);
+    return c + Math.min(room, 0.25 + room * (0.2 + 0.7 * r));
+  }
+
+  /**
+   * The walkable band of a lane in the walker's frame (lateral metres, + = right of the heading) into
+   * `this._lo`, `this._hi`: the mapped half width, widened to the measured free ground of footways and
+   * pedestrian streets (Nevsky's pavements are mapped as 3 m footways on 8-10 m of paving).
+   */
+  _band(wd) {
+    const hw = this.walk.halfWidth(wd);
+    let lo = -hw;
+    let hi = hw;
+    if (wdSide(wd) === 0) {
+      const e = wdEdge(wd);
+      let ok = this.edgeRoomOk[e];
+      if (ok === 0 && this.edgeRoomVer[e] !== this.places.version) ok = this._measureRoom(e);
+      if (ok === 1) {
+        let r = this.edgeRoomR[e];
+        let l = this.edgeRoomL[e];
+        if (wd & 1) {
+          const t = r;
+          r = l;
+          l = t;
+        }
+        if (r >= 0) hi = r;
+        if (l >= 0) lo = -l;
+      }
+      const ks = this.edgeKerbSide[e];
+      if (ks !== 0) {
+        const room = this.edgeKerbRoom[e] + 0.3;
+        // the carriageway is on the walker's right when it is right of a -> b and the walker goes a -> b
+        if ((ks > 0) === ((wd & 1) === 0)) hi = Math.min(hi, room);
+        else lo = Math.max(lo, -room);
+      }
+    }
+    this._lo = lo;
+    this._hi = hi;
+  }
+
+  /**
+   * Measure the free ground beside a footway or pedestrian street once: rays to both sides from a few points of
+   * its middle part. Returns 1 when measured, 2 when not applicable (a carriageway's own lane, or no ground data).
+   */
+  _measureRoom(e) {
+    const g = this.g;
+    const P = this.places;
+    if (((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0 || (g.edgeFlags[e] & EDGE.CROSSING) !== 0 || !P || typeof P.blockedAt !== 'function') {
+      this.edgeRoomOk[e] = 2;
+      return 2;
+    }
+    const len = g.edgeLen[e];
+    const n = Math.max(1, Math.min(5, Math.round(len / 12)));
+    const hw = g.edgeWidth[e] * 0.5;
+    let r = -1;
+    let l = -1;
+    let used = 0;
+    for (let k = 0; k < n; k++) {
+      const s = len * (0.2 + (0.6 * (k + 0.5)) / n);
+      g.sample(e * 2, s, 0, _sample, 0);
+      const x = _sample.x;
+      const z = _sample.z;
+      const b0 = P.blockedAt(x, z);
+      if (b0 === BLOCK.UNKNOWN) return this._roomLater(e); // the tile is not read yet: measure later
+      if (b0 !== BLOCK.FREE) continue; // the line itself is on something (a passage, a bridge): no use
+      used++;
+      for (let side = 0; side < 2; side++) {
+        const sx = side === 0 ? -_sample.hz : _sample.hz;
+        const sz = side === 0 ? _sample.hx : -_sample.hx;
+        let free = -1;
+        for (let d = 0.4; d <= ROOM_MAX + 0.01; d += 0.4) {
+          const b = P.blockedAt(x + sx * d, z + sz * d);
+          if (b === BLOCK.UNKNOWN) return this._roomLater(e);
+          if (b !== BLOCK.FREE) {
+            free = Math.max(0, d - 0.5);
+            break;
+          }
+        }
+        // nothing within reach: an open path, keep its own width
+        if (free < 0) free = Math.min(ROOM_MAX, Math.max(hw, 0.5));
+        if (side === 0) r = r < 0 ? free : Math.min(r, free);
+        else l = l < 0 ? free : Math.min(l, free);
+      }
+    }
+    if (used === 0) {
+      this.edgeRoomOk[e] = 2;
+      return 2;
+    }
+    this.edgeRoomR[e] = r;
+    this.edgeRoomL[e] = l;
+    this.edgeRoomOk[e] = 1;
+    return 1;
+  }
+
+  /** Not measurable until more tiles are read. */
+  _roomLater(e) {
+    this.edgeRoomVer[e] = this.places.version;
+    return 0;
   }
 
   /**
@@ -630,9 +740,11 @@ export class Crowd {
     }
     if (this.nFree < size + 4) return 0;
     const w = this.walk;
-    const hw = w.halfWidth(wd);
+    const leaderLat = this._keepRight(wd, rng.next());
+    const bLo = this._lo;
+    const bHi = this._hi;
+    const hw = (bHi - bLo) * 0.5;
     const abreast = size <= 3 && hw >= 1.2;
-    const leaderLat = this._keepRight(hw, rng.next());
     const len = w.length(wd);
     let made = 0;
     let lead = NONE;
@@ -661,8 +773,8 @@ export class Crowd {
         }
       }
       const sm = Math.max(0, Math.min(len, s - back));
-      let lat = this._clampLat(wd, leaderLat + side, hw);
-      if (m === 0 && abreast && size === 3) lat = this._clampLat(wd, Math.max(-hw + 0.9, Math.min(hw - 0.9, leaderLat)), hw);
+      let lat = this._clampLat(wd, leaderLat + side);
+      if (m === 0 && abreast && size === 3) lat = this._clampLat(wd, Math.max(bLo + 0.9, Math.min(bHi - 0.9, leaderLat)));
       this._placeWalker(i, wd, sm, lat);
       this.baseLat[i] = lat;
       this.back[i] = back;
@@ -757,8 +869,7 @@ export class Crowd {
     this._dress(i, k, lane);
     const dir = rng.next() < 0.5 ? 1 : 0;
     const wdj = lane | dir;
-    const hw = this.walk.halfWidth(wdj);
-    const lat = this._clampLat(wdj, this._keepRight(hw, rng.next()), hw);
+    const lat = this._clampLat(wdj, this._keepRight(wdj, rng.next()));
     this.baseLat[i] = lat;
     const len = this.walk.length(wdj);
     const sj = dir ? len - _whit.s : _whit.s;
@@ -1286,14 +1397,22 @@ export class Crowd {
     }
     const c = this.cursors[i];
     if (c.onStep) return;
-    const dl = px * -this.hz[i] + pz * this.hx[i];
-    const hw = this.walk.halfWidth(c.wd);
-    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), hw);
-    if (m === MODE.WALK) this.shift[i] += dl > 0 ? Math.min(dl, 0.3) : Math.max(dl, -0.3);
+    let dl = px * -this.hz[i] + pz * this.hx[i];
+    const pl = Math.hypot(px, pz);
+    if (Math.abs(dl) < 0.5 * pl) {
+      // one right behind the other: step aside, to the side with more room
+      this._band(c.wd);
+      dl += (c.lateral - this._lo > this._hi - c.lateral ? -0.8 : 0.8) * pl;
+    }
+    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl));
+    if (m === MODE.WALK) {
+      const sh = this.shift[i] + (dl > 0 ? Math.min(dl, 0.15) : Math.max(dl, -0.15));
+      this.shift[i] = sh > 1.5 ? 1.5 : sh < -1.5 ? -1.5 : sh;
+    }
   }
 
   /** Neighbours ahead: sets this.vCap[i] and returns the wanted lateral shift. */
-  _avoid(i, lat, hw, v) {
+  _avoid(i, lat, bLo, bHi, v) {
     const hx = this.hx[i];
     const hz = this.hz[i];
     const rx = -hz; // right of the heading
@@ -1340,7 +1459,7 @@ export class Crowd {
           const vj = this.mode[j] === MODE.WALK || this.mode[j] === MODE.JOIN ? this.v[j] : 0;
           if (dot > 0.3 && vj > 0.05) {
             // the same way: follow, or overtake on the left when there is room
-            if (vj < v - 0.12 && ahead < 2.6 && lat - 0.75 > -hw + 0.2 && this.leader[i] < 0) {
+            if (vj < v - 0.12 && ahead < 2.6 && lat - 0.75 > bLo + 0.2 && this.leader[i] < 0) {
               if (ahead < bestA) {
                 bestA = ahead;
                 shift = c - W - 0.1; // pass with them on the right
@@ -1357,8 +1476,12 @@ export class Crowd {
             }
           } else {
             // standing, sitting or crossing our way: go round on the side with room, else wait
-            const want = c > 0 ? c - W - 0.1 : c + W + 0.1;
-            const room = lat + want < hw - 0.15 && lat + want > -hw + 0.15;
+            let want = c > 0 ? c - W - 0.1 : c + W + 0.1;
+            let room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
+            if (!room) {
+              want = c > 0 ? c + W + 0.1 : c - W - 0.1;
+              room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
+            }
             if (room && ahead < bestA) {
               bestA = ahead;
               shift = want;
@@ -1380,8 +1503,12 @@ export class Crowd {
         const c = dx * rx + dz * rz;
         const Wp = 0.7;
         if (c < Wp && c > -Wp) {
-          const want = c > 0 ? c - Wp - 0.05 : c + Wp + 0.05;
-          const room = lat + want < hw - 0.1 && lat + want > -hw + 0.1;
+          let want = c > 0 ? c - Wp - 0.05 : c + Wp + 0.05;
+          let room = lat + want < bHi - 0.1 && lat + want > bLo + 0.1;
+          if (!room) {
+            want = c > 0 ? c + Wp + 0.05 : c - Wp - 0.05;
+            room = lat + want < bHi - 0.1 && lat + want > bLo + 0.1;
+          }
           if (room && ahead < bestA + 1) shift = want;
           if (!room || ahead < 1.0) {
             const cap = (ahead - 0.75) * 1.2;
@@ -1479,25 +1606,32 @@ export class Crowd {
     }
     // neighbours (the far ones every third frame)
     const camD2 = (this.x[i] - this.camX) ** 2 + (this.z[i] - this.camZ) ** 2;
-    const hw = c.onStep ? 1.5 : w.halfWidth(c.wd);
+    if (c.onStep) {
+      this._lo = -1.5;
+      this._hi = 1.5;
+    } else this._band(c.wd);
     if (camD2 < 6400 || (this._frame + i) % 3 === 0) {
-      const want = this._avoid(i, c.lateral, hw, this.v[i]);
+      const want = this._avoid(i, c.lateral, this._lo, this._hi, this.v[i]);
       // the lateral target: keep right, plus the sidestep, inside the pavement
       this.shift[i] = want !== 0 ? want : this.shift[i] * Math.max(0, 1 - dt * 0.6);
       if (want === 0 && Math.abs(this.shift[i]) < 0.02) this.shift[i] = 0;
     }
     let vCap = Math.min(this.vCap[i], kerbCap);
     if (ld >= 0 && vCap > target) vCap = 9;
+    // held up by someone (not by a kerb) for a while
+    this.blocked[i] = this.vCap[i] < 0.1 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
+    // two people nose to nose on the curve between two paths cannot turn round: after 5 s they edge past each
+    // other slowly (the separation pushes them apart sideways)
+    if (c.onStep && this.blocked[i] > 5 && vCap < 0.4) vCap = 0.4;
     const goal = Math.min(target, vCap);
     const v0 = this.v[i];
     const v = goal > v0 ? Math.min(goal, v0 + 1.1 * dt) : Math.max(goal, v0 - 3.2 * dt);
     this.v[i] = v;
-    this.blocked[i] = v < 0.05 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
     // lateral: towards the target at a walking pace, never a jump
     if (!c.onStep) {
       let latT = this.baseLat[i] + this.shift[i];
       if (ld >= 0) latT = this.cursors[ld].lateral + this.side[i];
-      latT = this._clampLat(c.wd, latT, hw);
+      latT = this._clampLat(c.wd, latT);
       if (latT > this.sideHi[i]) latT = this.sideHi[i];
       else if (latT < this.sideLo[i]) latT = this.sideLo[i];
       const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
@@ -1624,24 +1758,14 @@ export class Crowd {
       if (ln >= 0) this.laneCnt[ln]++;
     }
     // the new lane has its own width: keep right on it
-    const hw = this.walk.halfWidth(c.wd);
-    if (this.leader[i] < 0) this.baseLat[i] = this._clampLat(c.wd, this._keepRight(hw, hashFloat('lat', i, this.gen[i])), hw);
+    if (this.leader[i] < 0) this.baseLat[i] = this._clampLat(c.wd, this._keepRight(c.wd, hashFloat('lat', i, this.gen[i])));
   }
 
   /** Keep a lateral position on the pavement: inside its width and off the carriageway beside it. */
-  _clampLat(wd, lat, hw) {
-    let lo = -hw + 0.3;
-    let hi = hw - 0.3;
-    if (wdSide(wd) === 0) {
-      const e = wdEdge(wd);
-      const ks = this.edgeKerbSide[e];
-      if (ks !== 0) {
-        const room = this.edgeKerbRoom[e];
-        // the carriageway is on the walker's right when it is right of a -> b and the walker goes a -> b
-        if ((ks > 0) === ((wd & 1) === 0)) hi = Math.min(hi, room);
-        else lo = Math.max(lo, -room);
-      }
-    }
+  _clampLat(wd, lat) {
+    this._band(wd);
+    let lo = this._lo + 0.3;
+    let hi = this._hi - 0.3;
     if (lo > hi) lo = hi = (lo + hi) * 0.5;
     return lat < lo ? lo : lat > hi ? hi : lat;
   }
@@ -1788,8 +1912,7 @@ export class Crowd {
     const wdj = wd | dir;
     const len = this.walk.length(wdj);
     const s = dir ? len - _whit.s : _whit.s;
-    const hwj = this.walk.halfWidth(wdj);
-    const lat = this._clampLat(wdj, this._keepRight(hwj, this.rng.next()), hwj);
+    const lat = this._clampLat(wdj, this._keepRight(wdj, this.rng.next()));
     this.arms[i] = this.armsWalk[i];
     this.sit[i] = 0;
     this._startJoin(i, wdj, Math.max(0, Math.min(len, s)), lat);

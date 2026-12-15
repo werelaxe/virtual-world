@@ -53,6 +53,13 @@ const LANE_FREE_AHEAD = 5;
 /** Seconds a car waits for another one in its way (outside the lane order) before it drives through it. */
 const GEO_GIVE_UP = 12;
 const STUCK_S = 150; // a car not visible that has stood this long is taken away
+/**
+ * Patience, seconds of standing: after it a driver squeezes into the queue beyond a junction without waiting for
+ * room for the whole body, and after 1.5 times it forces their way through a junction whose priority keeps them
+ * waiting (a jam at the peak otherwise locks for good in the junction clusters of the centre). Lights are obeyed
+ * always.
+ */
+const PATIENCE = 45;
 /** Lateral acceleration in turns, m/s². */
 const A_LAT = 2.6;
 
@@ -653,7 +660,9 @@ export class TrafficSim {
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
     // edge, and on a short edge between two close junctions the light at its end)
-    if (!why && this.roomRule) {
+    const patience = PATIENCE * (0.8 + 0.4 * c.seed);
+    if (why === WHY.JUNCTION && c.wait > patience * 1.5) why = 0;
+    if (!why && this.roomRule && c.wait <= patience) {
       const ls = g.laneStart(nx);
       let limit = Infinity;
       if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && !this._waitsForMe(_info.id, c)) {
@@ -991,6 +1000,11 @@ export class TrafficSim {
     if (c.hornT > 0) c.hornT -= dt;
     // the next move
     if (!cur.onConn && cur.next < 0 && !c.leaving && cur.toEnd() < Math.max(LOOK, c.v * 6)) this._choose(c);
+    // a car with nowhere to go (it was leaving the area here) that is still in sight looks again
+    else if (c.leaving && cur.next < 0 && c.wait > 3 && !(g.nodeFlags[g.endNode(cur.de)] & NODE.BORDER)) {
+      c.leaving = false;
+      this._choose(c);
+    }
     // lanes: to the lane of the move, out of a bus lane
     if (!cur.onConn && cur.shift === 0 && c.laneT <= 0) {
       let want = c.wantLane;
