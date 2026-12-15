@@ -1376,8 +1376,9 @@ export class Crowd {
   }
 
   /**
-   * The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null. Each such landmark goes to
-   * the largest square round it (the monument itself often stands in a hole of the outline, its fence).
+   * The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null: it goes to every square of
+   * more than 4 000 m² round it (Palace Square is an outer ring and a central circle round the Column; the
+   * monument itself stands in a hole, its fence).
    */
   _squareLandmark(i) {
     const sq = this.walk.squares;
@@ -1386,13 +1387,11 @@ export class Crowd {
       const P = this.places;
       for (const l of (P && P.landmarks) || []) {
         if (!BUSY_SQUARE_LM[l.id]) continue;
-        let best = -1;
         for (let k = 0; k < sq.length; k++) {
           const b = sq[k].bbox;
           if (sq[k].area < 4000 || l.x < b[0] || l.x > b[2] || l.z < b[1] || l.z > b[3]) continue;
-          if (best < 0 || sq[k].area > sq[best].area) best = k;
+          this._sqLm[k] = l;
         }
-        if (best >= 0) this._sqLm[best] = l;
       }
     }
     return this._sqLm[i];
