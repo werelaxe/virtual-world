@@ -322,23 +322,20 @@ export function drawVehicle(S, P, v, lod, plod) {
  */
 export function layTrail(trail, x, y, z, yawDeg, curv, len, wireSide = NaN) {
   const th = (yawDeg * Math.PI) / 180;
-  // walk backwards from the front, then push forwards
+  // exact points of the arc (or line) behind the front, then pushed forwards
   const step = 0.1;
   const n = Math.ceil(len / step);
   const xs = new Float64Array(n + 1);
   const zs = new Float64Array(n + 1);
-  let px = x;
-  let pz = z;
-  let a = th;
-  xs[0] = px;
-  zs[0] = pz;
-  for (let i = 1; i <= n; i++) {
-    // heading back along the path: turning left going forwards means turning right going back
-    a += curv * step;
-    px -= Math.sin(a) * step;
-    pz += Math.cos(a) * step;
-    xs[i] = px;
-    zs[i] = pz;
+  for (let i = 0; i <= n; i++) {
+    const b = i * step;
+    if (Math.abs(curv) < 1e-9) {
+      xs[i] = x - Math.sin(th) * b;
+      zs[i] = z + Math.cos(th) * b;
+    } else {
+      xs[i] = x + (Math.cos(th + curv * b) - Math.cos(th)) / curv;
+      zs[i] = z + (Math.sin(th + curv * b) - Math.sin(th)) / curv;
+    }
   }
   trail.head = -1;
   trail.n = 0;
