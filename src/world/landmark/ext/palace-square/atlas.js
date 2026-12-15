@@ -12,7 +12,8 @@
 /**
  * @param {Object} k the landmark kit
  * @param {import('../../kit/geo.js').Geo} g
- * @param {{h?: number, free?: number}} [o] `h`: height of the figure standing upright (4.65)
+ * @param {{h?: number, free?: number, furMat?: Object}} [o] `h`: height of the figure standing upright (4.65);
+ *   `furMat`: material of the pelt (default: the current one)
  * @returns {{hands: number, toes: number[][]}} `hands`: height of the top of the hands (where the load sits);
  *   `toes`: tips of the two big toes (x, y, z), for the polished spots
  */
@@ -69,22 +70,26 @@ export function atlas(k, g, o = {}) {
   // ---------------------------------------------------------------- pelvis, buttocks and the fur cloth
   blob([0, 0.525, -0.005], [0.112, 0.075, 0.078]);
   for (const side of [-1, 1]) blob([side * 0.05, 0.49, -0.045], [0.06, 0.072, 0.055], { near: true });
-  // the fur: a thick ragged band round the hips, longer in front, tied over one hip
-  g.push().at(0, 0, 0.004 * H).scale(1, 1, 0.82);
+  // the fur: a thick ragged band round the hips, longer in front, tied over one hip; carved matt against the
+  // polished skin, so it reads as a pelt
+  g.push();
+  if (o.furMat) g.mat(o.furMat);
+  g.push().at(0, 0, 0.002 * H).scale(1, 1, 0.9);
   k.lathe(g, {
-    profile: [[0.118 * H, 0.42 * H], [0.128 * H, 0.47 * H], [0.124 * H, 0.53 * H], [0.11 * H, 0.565 * H], [0.098 * H, 0.575 * H]],
-    segments: S(16, 8),
-    lobes: near ? 13 : 0,
-    lobeDepth: 0.16,
+    profile: [[0.136 * H, 0.395 * H], [0.146 * H, 0.45 * H], [0.138 * H, 0.52 * H], [0.12 * H, 0.565 * H], [0.1 * H, 0.582 * H]],
+    segments: S(18, 8),
+    lobes: near ? 15 : 0,
+    lobeDepth: 0.2,
     crease: 50,
   });
   g.pop();
-  blob([-fr * 0.02, 0.43, 0.085], [0.065, 0.085, 0.024], { rz: fr * 8, near: true });
-  blob([fr * 0.1, 0.545, 0.035], [0.03, 0.026, 0.03], { near: true, seg: 7, rings: 5 });
+  blob([-fr * 0.02, 0.4, 0.118], [0.07, 0.09, 0.026], { rz: fr * 8, near: true });
+  blob([fr * 0.128, 0.54, 0.04], [0.034, 0.03, 0.034], { near: true, seg: 7, rings: 5 });
   if (near) {
     // a paw of the pelt hanging from the knot
-    limb([fr * 0.112, 0.53, 0.04], [fr * 0.125, 0.43, 0.05], 0.016, 0.011);
+    limb([fr * 0.138, 0.53, 0.045], [fr * 0.15, 0.4, 0.055], 0.018, 0.012);
   }
+  g.pop();
 
   // ---------------------------------------------------------------- torso
   g.push().at(0, 0, -0.008 * H).scale(1, 1, 0.64);

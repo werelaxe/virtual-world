@@ -95,7 +95,7 @@ function portico(k, g, cx, mat) {
     const giants = [-1, 1].map((free) =>
       g.part((q) => {
         q.mat(granite);
-        const r = atlas(k, q, { h: 4.65, free });
+        const r = atlas(k, q, { h: 4.65, free, furMat: k.M.stone('#575B5F') });
         // the load on the hands: a granite block with a moulded lip from the hands to the architrave
         const top = P.ent - P.ped;
         const hy = r.hands - 0.04;

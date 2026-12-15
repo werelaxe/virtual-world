@@ -24,7 +24,13 @@ float facPlasticShare() {
 vec2 modPaneState(vec2 p, vec3 h) {
   vec2 pane = floor(p / 0.42);
   float r = vwHash12(pane + h.xy * 31.0 + 0.5);
-  return vec2(step(r, 0.04 + 0.08 * h.z), step(0.86, r) * step(r, 0.95));
+  // broken panes are few, mostly in the tired windows; painted (opaque) panes fill the low rows of about one
+  // window in five (a store behind it), elsewhere single panes: a scatter over every window reads as noise
+  float tired = step(0.55, h.z);
+  float broken = step(r, (0.008 + 0.05 * h.z) * (0.3 + 0.7 * tired));
+  float rowPaint = step(fract(h.y * 7.31), 0.22) * step(pane.y, 1.0 + floor(fract(h.x * 5.17) * 2.0));
+  float painted = max(step(0.965, r), rowPaint);
+  return vec2(broken, painted * (1.0 - broken));
 }
 vec3 modWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float px, out float rough) {
   rough = 0.9;
