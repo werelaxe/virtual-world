@@ -350,7 +350,7 @@ export function outerMap(opts) {
 /** Grid lines of one axis: `lo..hi`, through `min` and `max`, 500 m apart between them, wider and wider outside. */
 export function outerAxis(min, max, lo, hi) {
   const out = [];
-  const step = (d) => 80 + 0.06 * d;
+  const step = (d) => 100 + 0.08 * d;
   const below = [];
   for (let x = min; x > lo; ) {
     x = Math.max(lo, x - step(min - x));

@@ -13,7 +13,7 @@
  *
  * ```js
  * const A = ctx.world.animals;
- * A.stats();                                         // { rats, cats, triangles, draws, ms, ... }
+ * A.stats();                                         // { rats, cats, drawnRats, drawnCats, triangles, draws, ms, ... }
  * A.lineup([{ kind: 'cat', look: A.COAT.tabby, x, y, z, yaw, pose: 'sit' }]);   // inspection; [] ends
  * A.rats() / A.cats()                                // the live agents (read only)
  * A.bins(x, z, r)                                    // container spots of the yards near a point
@@ -510,7 +510,8 @@ export default {
     const k = Math.min(1, (facing - 0.55) / 0.3) * strength * Math.min(1, (40 - d) / 15);
     if (k <= 0.02) return;
     const G = renderer.glint;
-    for (const eyeP of [_eyeR, _eyeL]) {
+    for (let e = 0; e < 2; e++) {
+      const eyeP = e ? _eyeL : _eyeR;
       const q = renderer.take(G);
       if (q < 0) return;
       const a = G.array;

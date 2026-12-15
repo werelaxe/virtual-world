@@ -647,7 +647,7 @@ export class AnimalRenderer {
         triangles += b.count * b.triangles;
       }
     }
-    return { triangles, draws, rats: this.animals.rat.count, cats: this.animals.cat.count, glints: this.glint.count, decals: this.decal.count };
+    return { triangles, draws, drawnRats: this.animals.rat.count, drawnCats: this.animals.cat.count, glints: this.glint.count, decals: this.decal.count };
   }
 
   dispose() {

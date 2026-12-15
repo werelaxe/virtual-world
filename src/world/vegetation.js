@@ -167,6 +167,22 @@ export default {
     this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
     this.baskets = new Baskets({ parent: this.root, shared: this.shared });
     this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
+    // every vegetation draw (main and shadow passes) lands in the trees' frame counter: stats().lastFrame
+    const counted = (mesh, per) => {
+      const c = this.trees.counter;
+      mesh.onAfterRender = () => {
+        c.calls++;
+        c.triangles += mesh.geometry.instanceCount * per;
+      };
+      mesh.onBeforeShadow = () => {
+        if (!mesh.geometry.instanceCount) return;
+        c.shadowCalls++;
+        c.triangles += mesh.geometry.instanceCount * per;
+      };
+    };
+    counted(this.hedges.mesh, this.hedges.trianglesPer);
+    counted(this.baskets.mesh, this.baskets.trianglesPer);
+    for (const r of this.grass.rings) counted(r.mesh, r.trianglesPer);
 
     /** @type {Map<Object3D, {key: string, i: number, j: number, cx: number, cz: number, trees: Float32Array, shrubs: Float32Array, hedges: Float32Array, baskets: Float32Array, lawns: Array}>} */
     this._tiles = new Map();

@@ -330,8 +330,9 @@ const system = {
     S.rideObj = new Object3D();
     S.rideObj.matrixAutoUpdate = false;
     S.rideObj.name = 'boat-ride';
-    S.offs.push(ctx.events.on('player:teleport', () => {
-      S.warm = true;
+    S.offs.push(ctx.events.on('player:teleport', (e) => {
+      // a jump to another place fills the water around at once; a step ashore from a boat does not
+      if (!e || !S.lastP || Math.hypot(e.x - S.lastP.x, e.z - S.lastP.z) > 300) S.warm = true;
     }));
     S.offs.push(ctx.events.on('player:detach', (e) => {
       if (e && e.object === S.rideObj) endRide(ctx, false);
@@ -381,6 +382,9 @@ const system = {
       warm: S.warm,
     });
     S.warm = false;
+    S.lastP = S.lastP || { x: 0, z: 0 };
+    S.lastP.x = p.x;
+    S.lastP.z = p.z;
     // draw
     const B = S.batch;
     const r2 = radius * radius;
@@ -554,7 +558,8 @@ function endRide(ctx, land) {
     if (L) {
       // ashore: up the descent behind the pontoon
       const x = L.x - L.nx * (L.beam / 2 + 4.5), z = L.z - L.nz * (L.beam / 2 + 4.5);
-      ctx.player.teleport({ x, z, yaw: Math.atan2(-L.nx, -L.nz) + Math.PI });
+      // facing the water, to see the boat go (teleport takes compass degrees)
+      ctx.player.teleport({ x, z, yaw: (Math.atan2(L.nx, -L.nz) * 180) / Math.PI });
     }
   }
   ctx.events.emit('boats:leave', { boat: b });
@@ -607,29 +612,48 @@ function updateHint(ctx, p) {
 
 /* ----------------------------------------------------------------------------------------------- sound */
 
-/** Engines of the nearest boats, horns on departure (ctx.audio, when the audio system runs). */
+/** Engines of the nearest boats, horns on departure, the wash of a passing boat on the wall (ctx.audio). */
 function updateSound(ctx, p) {
   const A = ctx.audio;
   // [audio] defensive: the audio system may be absent or still locked
   if (!A || typeof A.loopOn !== 'function') return;
-  const near = [];
+  // the four nearest boats under way get an engine (kept in a fixed array: no garbage per frame)
+  const keep = S.keep || (S.keep = [null, null, null, null]);
+  const kd = S.keepD || (S.keepD = [0, 0, 0, 0]);
+  for (let k = 0; k < 4; k++) (keep[k] = null), (kd[k] = 180);
   for (const b of S.sim.boats) {
-    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    const dx = b.x - p.x, dz = b.z - p.z;
+    const d = Math.hypot(dx, dz);
     if (b.horn) {
       b.horn = 0;
-      if (d < 1500 && typeof A.playAt === 'function') A.playAt('boat.horn', { x: b.x, y: b.y + 3, z: b.z }, { gain: b.t.length > 25 ? 1 : 0.6, rate: b.t.length > 25 ? 0.8 : 1.1 });
+      if (d < 1500 && typeof A.playAt === 'function') A.playAt('boat.horn', { x: b.x, y: b.y + 3, z: b.z }, { gain: b.t.length > 25 ? 1 : 0.6, rate: b.t.length > 25 ? 0.8 : 1.1, travel: true });
     }
-    if (d < 180 && b.v > 0.05) near.push([d, b]);
+    // its wake reaches the wall by the player once the boat is past: a few slaps
+    if (d < 45 && b.v > 1.2 && !b.washed && b !== S.riding && typeof A.playAt === 'function') {
+      if (dx * b.hx + dz * b.hz < -b.t.length * 0.5) {
+        b.washed = true;
+        const k = Math.min(1, 12 / Math.max(6, d));
+        A.playAt('boat.wash', { x: p.x + dx * 0.15, y: p.y - 1, z: p.z + dz * 0.15 }, { gain: (0.5 + Math.min(1, b.v / 5) * 0.5) * k, delay: 1.5 });
+      }
+    } else if (d > 80) b.washed = false;
+    if (d >= 180 || b.v <= 0.05) continue;
+    for (let k = 0; k < 4; k++) {
+      if (d < kd[k]) {
+        for (let j = 3; j > k; j--) (keep[j] = keep[j - 1]), (kd[j] = kd[j - 1]);
+        keep[k] = b;
+        kd[k] = d;
+        break;
+      }
+    }
   }
-  near.sort((x, y) => x[0] - y[0]);
-  const keep = new Set(near.slice(0, 4).map((x) => x[1]));
   for (const [b, h] of S.loops) {
-    if (!keep.has(b)) {
+    if (!keep.includes(b)) {
       h.stop(0.6);
       S.loops.delete(b);
     }
   }
   for (const b of keep) {
+    if (!b) continue;
     let h = S.loops.get(b);
     if (!h) {
       const pos = { x: 0, y: 0, z: 0 };

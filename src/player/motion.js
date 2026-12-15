@@ -48,7 +48,7 @@ const FLY_STEP = 0.2;
 const FLY_STEPS_MAX = 64;
 /** Longest move handed to one `collision.resolve` call in flight, metres. */
 const FLY_CHUNK = 12;
-const FLY_CHUNKS_MAX = 8;
+const FLY_CHUNKS_MAX = 32;
 /** A surface found inside the body (a tile finished loading around it) lifts the feet onto it only up to this
  * height above them, metres; a deeper one is the rim of a stairwell or a bank and is left to the ledge test. */
 const POP_MAX = 1.0;
@@ -749,7 +749,8 @@ export class Motion {
       wy /= wl;
       wz /= wl;
     }
-    const speed = p.flySpeed * (intent.run ? params.flyBoost : 1);
+    // the boost multiplies the cruise speed, but never beyond the top of the wheel's range
+    const speed = intent.run ? Math.min(p.flySpeed * params.flyBoost, Math.max(p.flySpeed, FLY_MAX)) : p.flySpeed;
     const k = 1 - Math.exp(-Math.max(0.3, params.flyRate) * dt);
     vel.x += (wx * speed - vel.x) * k;
     vel.y += (wy * speed - vel.y) * k;
@@ -779,7 +780,8 @@ export class Motion {
       const n = Math.min(FLY_CHUNKS_MAX, Math.max(1, Math.ceil(Math.hypot(dx, dz) / FLY_CHUNK)));
       _probe.copy(_from);
       for (let i = 1; i <= n; i++) {
-        _to.set(_from.x + (dx * i) / n, pos.y, _from.z + (dz * i) / n);
+        // each chunk moves on from where the last one ended (after a slide), never further than FLY_CHUNK
+        _to.set(_probe.x + dx / n, pos.y, _probe.z + dz / n);
         _probe.y = pos.y;
         c.resolve(_probe, _to, p.radius, p.height, _out);
         if (!Number.isFinite(_out.x) || !Number.isFinite(_out.z)) break;

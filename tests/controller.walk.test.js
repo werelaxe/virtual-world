@@ -267,6 +267,36 @@ describe('walking: steps, ledges, walls', () => {
     expect(player.position.x).toBeGreaterThan(0.29);
     expect(player.position.z).toBeLessThan(40 - 0.29);
   });
+
+  it('fast flight that slides along a wall does not pass through it later in the same frame', () => {
+    const { player, motion, intent, params } = setup({ x: 84, y: 5, z: -17, yaw: 260 });
+    player.mode = 'fly';
+    player.flySpeed = 1400;
+    params.flyRate = 1e6;
+    intent.moveY = 1;
+    for (let f = 0; f < 3; f++) {
+      motion.fly(DT, intent, params);
+      // the building's walls (x 60..80, z -20..0) stand up to 20 m: the flyer never ends a frame inside
+      const p = player.position;
+      expect(p.x > 80 || p.x < 60 || p.z > 0 || p.z < -20).toBe(true);
+    }
+    expect(player.position.x).toBeGreaterThan(80);
+  });
+
+  it('two party walls a little apart (one faces each way) are not pushed through (collision.js)', () => {
+    // the neighbour's wall at x = 0.2 facing west, listed first; the wall of the house at x = 0 facing east
+    const arr = new Float32Array([0.2, -20, 0.2, 20, 0, 30, 0, 20, 0, -20, 0, 30]);
+    const store = new QueryStore(250);
+    store.addSolids('t', 0, 0, arr, buildItemGrid(arr, arr.length / 6, 6, 0, 1, 2, 2, 8), null, null);
+    const c = new Collision(store);
+    const out = { x: 0, y: 0, z: 0 };
+    let p = { x: 3, y: 0, z: 0 };
+    for (let f = 0; f < 60; f++) {
+      c.resolve(p, { x: p.x - 0.2, y: 0, z: p.z + 0.01 }, 0.3, 1.8, out);
+      p = { x: out.x, y: 0, z: out.z };
+    }
+    expect(p.x).toBeGreaterThan(0);
+  });
 });
 
 describe('walking: bridges and water', () => {

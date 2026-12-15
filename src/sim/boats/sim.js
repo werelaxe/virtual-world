@@ -222,8 +222,12 @@ export class BoatSim {
   update(dt, w) {
     this.time += dt;
     const density = w.density ?? 1;
-    // landing services expire
-    this._populate(w, density);
+    // who comes and goes is decided twice a second (at once after a jump)
+    this._popT = (this._popT ?? 0) - dt;
+    if (w.warm || this._popT <= 0) {
+      this._popT = 0.5;
+      this._populate(w, density);
+    }
     this._flotilla(w, density);
     this._meteor(w);
     for (const b of this.boats) this._step(b, dt, w);
@@ -248,7 +252,11 @@ export class BoatSim {
       const R = e.route;
       // expected count on the part of the route within the radius
       let want = 0;
-      const when = { hours: w.hours, doy: w.doy, weather: w.weather ?? 1, wind: w.wind ?? 0 };
+      const when = this._when || (this._when = { hours: 0, doy: 0, weather: 1, wind: 0 });
+      when.hours = w.hours;
+      when.doy = w.doy;
+      when.weather = w.weather ?? 1;
+      when.wind = w.wind ?? 0;
       const step = R.step * 8;
       const cands = this._cands || (this._cands = []);
       cands.length = 0;
@@ -719,8 +727,10 @@ export class BoatSim {
         b.why = 'cross:' + oid;
       }
     };
+    const reach = look + 160;
     for (const o of this.boats) {
       if (o === b || o.dead) continue;
+      if (Math.abs(o.x - b.x) > reach || Math.abs(o.z - b.z) > reach) continue;
       const mv = o.mode === MODE.RUN || o.mode === MODE.METEOR;
       test(o.x, o.z, o.hx, o.hz, o.t.length, o.t.beam, o.v, o.hx * o.v, o.hz * o.v, mv, o.id, o);
     }

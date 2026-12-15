@@ -5,12 +5,12 @@
  * booths, sheds and boiler houses. Windowless volumes are drawn here at every level of detail; a utility
  * building with windows (more than one storey, or large) keeps the generic plan.
  */
-import { SURF_PLAIN, SURF_WINDOW, SURF_DOOR, SURF_METAL, wallAround } from '../writer.js';
+import { SURF_PLAIN, SURF_WINDOW, SURF_DOOR, wallAround } from '../writer.js';
 import { MAT_SILICATE, MAT_BRICK, MAT_SHEET, MAT_PLASTER, GLZ_SHOP, GLZ_PLASTIC } from '../styles.js';
 import { utilityKind } from '../types.js';
 import {
-  SHEET_DOOR, SHEET_RIBS, SHEET_GARAGE, SHEET_SECTIONAL, SHEET_FASCIA, SHEET_PANEL, MARK_DANGER, MARK_STENCIL, MARK_RUST,
-  MARK_GRAFFITI, MAT_PANEL_PAINT, LIT_SHOP, LIT_NEVER, LIT_STAIR,
+  SHEET_DOOR, SHEET_RIBS, SHEET_GARAGE, SHEET_SECTIONAL, SHEET_FASCIA, MARK_DANGER, MARK_STENCIL, MARK_RUST,
+  MARK_GRAFFITI, MAT_PANEL_PAINT, LIT_SHOP, LIT_STAIR,
 } from './consts.js';
 import { seeded, rgb, lin, pick } from './util.js';
 import { sheet, louvre, band, GARAGE_COLORS } from '../elements/modern.js';
@@ -188,4 +188,3 @@ export function emit(E, seg) {
   return true;
 }
 
-export { SURF_METAL, SHEET_PANEL, LIT_NEVER };

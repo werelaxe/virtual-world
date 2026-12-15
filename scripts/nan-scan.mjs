@@ -117,6 +117,9 @@ async function pageScan(ctx, opts) {
   const { renderer, scene, camera } = ctx;
   const gl = renderer.getContext();
   const FloatType = 1015;
+  // a dev-server error overlay (another system failing to load) would cover the saved picture
+  const overlay = document.querySelector('vite-error-overlay');
+  if (overlay) overlay.remove();
   let THREE = null;
   const dep = performance
     .getEntriesByType('resource')

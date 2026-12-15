@@ -340,14 +340,16 @@ function broadleaf(family, lod, rng) {
       }
       const maxLen = leader ? envelope(family, start[1] + 0.1) * 1.6 + 0.05 : crownH * (family === FAMILY.DOME ? 0.95 : 0.9);
       const bend = family === FAMILY.DOME ? [0, -0.02, 0] : [0, 0.05, 0];
-      const path = growPath(family, start, dir(az, el), maxLen, full ? 5 : 3, bend, rng, reach);
+      // the cheap model's few limbs stop well inside its cards: a bare stick poking out of a far crown reads as
+      // a wire against the sky
+      const path = growPath(family, start, dir(az, el), maxLen * (full ? 1 : 0.8), full ? 5 : 3, bend, rng, full ? reach : reach * 0.72);
       const r0 = leader ? girth * 0.35 * (1 - 0.5 * (k / nLimb)) : girth * (0.62 + 0.15 * rng.next());
       limbs.push({ path, radius: r0, pivot: start, phase: rng.next() });
     }
     if (!leader && family === FAMILY.EGG) {
       // a central stem on to the top of the crown
       const start = trunkPath[trunkPath.length - 1];
-      const path = growPath(family, start, [0, 1, 0], s.top - start[1], full ? 4 : 2, [0, 0.1, 0], rng, 0.9);
+      const path = growPath(family, start, [0, 1, 0], (s.top - start[1]) * (full ? 1 : 0.75), full ? 4 : 2, [0, 0.1, 0], rng, 0.9);
       limbs.push({ path, radius: girth * 0.55, pivot: start, phase: rng.next() });
     }
   }

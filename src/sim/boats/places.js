@@ -116,8 +116,9 @@ export const PLACES = {
           [59.9470, 30.3200, 'Нева'],
           [59.9405, 30.3070, 'Большая Нева'],
         ],
-        types: ['neva', 'banquet', 'fontanka', 'taxi', 'rib', 'launch'],
-        typeWeights: [5, 1, 3, 2, 2, 1],
+        // (and now and then a harbour tug on its way)
+        types: ['neva', 'banquet', 'fontanka', 'taxi', 'rib', 'launch', 'tug'],
+        typeWeights: [5, 1, 3, 2, 2, 1, 0.6],
         weight: 1,
         night: true,
       },
