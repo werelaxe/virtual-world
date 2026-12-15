@@ -12,7 +12,7 @@ authenticity over generic.
 ## Commands
 
 - `npm install`, `npm run dev` (Vite dev server), `npm run build` (static site in `dist/`), `npm run bundle` (build + zip for S3 in `dist-bundle/`, installs
-  dependencies itself; `--serve` to try it), `npm test` (vitest).
+  dependencies itself), `npm test` (vitest).
 - `npm run shot -- --pos=<lat>,<lon>,<altMetres> --look=<yawDeg>,<pitchDeg> --time=<hours> --out=.shots/<you>/x.png`
   takes a headless screenshot (it starts its own server on a free port). Look at the PNG with the Read tool.
   More options: `--at=<landmark id>` `--day=<1..365>` `--quality=low|medium|high|ultra` `--systems=a,b`

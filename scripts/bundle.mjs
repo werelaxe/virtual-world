@@ -4,18 +4,15 @@
  * can be uploaded as is to S3 or any static host (all paths are relative).
  *
  *   npm run bundle                  # -> dist-bundle/virtual-world-spb.zip (+ the unpacked folder next to it)
- *   npm run bundle -- --serve       # same, then serves the result at http://localhost:8080/ to try it
  *   npm run bundle -- --no-zip      # only the folder dist-bundle/virtual-world-spb/
  *   npm run bundle -- --no-install  # skip the dependency check
- *   npm run bundle -- --port=9000   # port for --serve
  *
  * Needs only Node.js (^20.19 or >= 22.12, the same as Vite) and npm. The zip is made with the system `zip`
  * (macOS, Linux) or PowerShell's Compress-Archive (Windows). Uses no packages of its own, so it runs before
  * `npm install`. Messages are in Russian: this is for the owner.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, createReadStream } from 'node:fs';
-import { createServer } from 'node:http';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -115,26 +112,4 @@ if (!args['no-zip']) {
   }
 } else {
   say(`Готово за ${secs()}: ${FOLDER} (${mb(total)})`);
-}
-say(`Папка для заливки как есть: ${FOLDER}`);
-
-// ---- 6. Optional: serve the folder to try it right away
-if (args.serve) {
-  const port = Number(args.port) || 8080;
-  const TYPES = {
-    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-    '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
-    '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8',
-  };
-  createServer((req, res) => {
-    let rel;
-    try { rel = decodeURIComponent((req.url || '/').split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
-    const file = path.join(FOLDER, rel.endsWith('/') ? rel + 'index.html' : rel);
-    if (!file.startsWith(FOLDER + path.sep) || !existsSync(file) || statSync(file).isDirectory()) {
-      res.writeHead(404); res.end('not found'); return;
-    }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    createReadStream(file).pipe(res);
-  }).listen(port, '127.0.0.1', () => say(`Открывайте http://localhost:${port}/ (Ctrl+C — остановить)`))
-    .on('error', (e) => fail(`не удалось занять порт ${port}: ${e.message}. Попробуйте --port=9000`));
 }

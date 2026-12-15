@@ -27,11 +27,7 @@ npm run bundle
 git pull && npm run bundle
 ```
 
-Ключи:
-
-- `npm run bundle -- --serve` — после сборки сразу открыть на http://localhost:8080/ (Ctrl+C — остановить);
-- `npm run bundle -- --port=9000` — другой порт для `--serve`;
-- `npm run bundle -- --no-zip` — только папка, без архива.
+`npm run bundle -- --no-zip` — только папка, без архива.
 
 ## Разработка
 
