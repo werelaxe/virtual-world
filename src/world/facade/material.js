@@ -268,7 +268,9 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float shelf = 0.0;
   if (lit == 2) {
     // a shop: goods on display in the lower part, shelves and a counter further in, a sign or a blind on top
-    float goods = step(q.y, 0.45) * smoothstep(0.35, 0.65, vwNoise2(vec2(p.x * 3.0 + h.x * 9.0, p.y * 5.0)));
+    float col = floor(p.x / 0.32 + h.x * 7.0);
+    float top = 0.12 + 0.3 * vwHash12(vec2(col, h.y * 13.0 + 0.5));
+    float goods = step(q.y, top) * step(0.06, fract(p.x / 0.32 + h.x * 7.0));
     float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * 0.55;
     shelf = max(goods, shelves);
     room = mix(room, vec3(0.07, 0.06, 0.05), shelf);
@@ -283,7 +285,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     float tone = fract(h.x * 13.7 + h.y * 3.1);
     // life.md 10.5: warm 55 %, neutral 20 %, cold 10 %, tinted by curtains 10 %, the blue flicker of a TV 5 %
     if (tone > 0.95) lamp = vec3(0.45, 0.6, 1.0) * (0.55 + 0.45 * vwNoise2(vec2(uTime * 2.3 + h.x * 50.0, h.y * 9.0)));
-    else if (tone > 0.85) lamp = mix(vec3(1.0, 0.45, 0.3), vec3(0.55, 0.9, 0.5), step(0.9, tone));
+    else if (tone > 0.85) lamp = mix(vec3(1.0, 0.58, 0.4), vec3(0.78, 0.95, 0.62), step(0.9, tone));
     else if (tone > 0.75) lamp = vec3(0.8, 0.88, 1.0);
     else if (tone > 0.55) lamp = vec3(1.0, 0.89, 0.72);
   } else if (lit == 1) {
@@ -291,7 +293,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     lamp = vec3(0.95, 0.85, 0.6) * 0.5;
   } else if (lit == 2) {
     on = step(0.04, share) * step(h.y, 0.85) * step(share * 0.0 + 0.0, 1.0);
-    lamp = mix(vec3(1.0, 0.88, 0.7), vec3(0.85, 0.92, 1.0), step(0.6, h.x)) * 0.8;
+    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * 0.55;
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);

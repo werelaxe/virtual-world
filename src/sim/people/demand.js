@@ -250,37 +250,87 @@ export class Demand {
   }
 
   /**
-   * Shares of the kinds of people in a zone right now (life.md 6.1), as cumulative weights for a draw.
-   * @param {number} zone @param {Float32Array} out cumulative weights indexed by KIND (length >= 13)
+   * Shares of PEOPLE of each kind in a zone right now (life.md 6.1), fractions summing to 1, indexed by KIND.
+   * A guide's share counts the whole guided group; PARENT counts the families (with their children).
+   * @param {number} zone @param {Float32Array} out (length >= 13)
+   * @returns {Float32Array} out
+   */
+  shares(zone, out) {
+    out.fill(0);
+    const row = MIX[MIX_GROUP[zone] || 'plain'];
+    const h = ((this.hour % 24) + 24) % 24;
+    const july = TOURIST_SHARE[zone] || 0.1;
+    const tScale = Math.max(0, Math.min(2, (this.tourists[zone] || 0) / july));
+    const day = h >= 8 && h < 21;
+    out[KIND.RESIDENT] = row[0];
+    out[KIND.TOURIST] = row[1] * tScale;
+    out[KIND.GUIDE] = h >= 10 && h < 19 ? row[2] * tScale : 0;
+    out[KIND.STUDENT] = row[3] * (h >= 9 && h < 23 ? 1 : 0.3);
+    // people working on the street: cleaners in the morning, couriers at meal times, police on the main places
+    const work = row[4];
+    const cleaner = h >= 6 && h < 10 ? 0.45 : 0;
+    const courier = (h >= 12 && h < 14) || (h >= 18 && h < 22) ? 0.5 : 0.18;
+    const police = zone === ZONE.N1 || zone === ZONE.SQUARE || zone === ZONE.A ? 0.12 : 0.02;
+    out[KIND.CLEANER] = work * cleaner;
+    out[KIND.COURIER] = work * courier;
+    out[KIND.POLICE] = work * police;
+    out[KIND.CADET] = zone === ZONE.NEVA || zone === ZONE.EMB || zone === ZONE.A ? 0.4 : 0.05;
+    out[KIND.ELDERLY] = row[5] * (h >= 8 && h < 20 ? 1 : 0.25);
+    out[KIND.PARENT] = row[6] * (day ? 1 : 0.08) * (this.month >= 4 && this.month <= 8 ? 1 : 0.6);
+    let sum = 0;
+    for (let i = 0; i < out.length; i++) sum += out[i];
+    if (sum > 0) for (let i = 0; i < out.length; i++) out[i] /= sum;
+    return out;
+  }
+
+  /**
+   * What to spawn: cumulative weights of GROUPS by the kind of their leader (shares divided by the mean group
+   * size of each kind), for a draw with one uniform number.
+   * @param {number} zone @param {Float32Array} out (length >= 13)
    * @returns {Float32Array} out
    */
   mix(zone, out) {
-    out.fill(0);
-    const t = this.tourists[zone] || 0;
-    const centre = zone === ZONE.N1 || zone === ZONE.N2 || zone === ZONE.A || zone === ZONE.P || zone === ZONE.SQUARE;
-    const green = zone === ZONE.GARDEN || zone === ZONE.NEVA || zone === ZONE.EMB || zone === ZONE.GRIB;
-    const h = this.hour;
-    const day = h >= 8 && h < 21;
-    // base shares by zone group, the tourist part scaled to the current tourist share
-    const res = (1 - t) * (centre ? 0.72 : green ? 0.55 : 0.85);
-    out[KIND.RESIDENT] = res;
-    out[KIND.TOURIST] = t * 0.82;
-    out[KIND.GUIDE] = day ? t * 0.02 : 0; // a guide leads a group (the group members are tourists)
-    out[KIND.STUDENT] = (centre ? 0.08 : 0.06) * (h >= 9 && h < 23 ? 1 : 0.3);
-    out[KIND.ELDERLY] = (centre ? 0.05 : 0.07) * (h >= 8 && h < 20 ? 1 : 0.3);
-    out[KIND.PARENT] = (green ? 0.06 : centre ? 0.03 : 0.02) * (h >= 8 && h < 21 ? 1 : 0.1);
-    out[KIND.COURIER] = (h >= 12 && h < 14) || (h >= 18 && h < 22) ? 0.025 : 0.01;
-    out[KIND.POLICE] = zone === ZONE.N1 || zone === ZONE.SQUARE ? 0.006 : 0.001;
-    out[KIND.CADET] = green || centre ? 0.003 : 0.0005;
-    out[KIND.CLEANER] = h >= 6 && h < 10 ? (centre ? 0.006 : 0.012) : 0;
+    this.shares(zone, out);
     let acc = 0;
     for (let i = 0; i < out.length; i++) {
-      acc += out[i];
+      acc += out[i] / (GROUP_MEAN[i] || 1);
       out[i] = acc;
     }
     return out;
   }
 }
+
+/** Shares of people (%) by zone group, life.md 6.1: residents, tourists, guided, students, workers, elderly, families. */
+const MIX = {
+  centre: [30, 40, 8, 8, 4, 5, 5],
+  main: [60, 20, 2, 7, 3, 6, 2],
+  plain: [75, 8, 1, 4, 3, 7, 2],
+  green: [15, 45, 10, 10, 3, 7, 10],
+};
+const MIX_GROUP = {
+  [ZONE.N1]: 'centre',
+  [ZONE.A]: 'centre',
+  [ZONE.P]: 'centre',
+  [ZONE.SQUARE]: 'centre',
+  [ZONE.PEDESTRIAN]: 'centre',
+  [ZONE.N2]: 'main',
+  [ZONE.N3]: 'main',
+  [ZONE.B]: 'main',
+  [ZONE.NIGHT]: 'main',
+  [ZONE.C]: 'plain',
+  [ZONE.D]: 'plain',
+  [ZONE.E]: 'plain',
+  [ZONE.NEVA]: 'green',
+  [ZONE.EMB]: 'green',
+  [ZONE.GRIB]: 'green',
+  [ZONE.GARDEN]: 'green',
+};
+
+/**
+ * Mean group size by the kind of the group's leader (life.md 6.1: alone 45 %, two 35 %, three or four 15 %,
+ * larger 5 %). The crowd draws the sizes with these means.
+ */
+export const GROUP_MEAN = Object.freeze([1.4, 2.3, 2.4, 1.3, 2.3, 1, 1, 1, 2, 13, 1, 1, 3.5]);
 
 /* ------------------------------------------------------------------------------------- zones of streets */
 

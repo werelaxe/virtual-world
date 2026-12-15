@@ -27,6 +27,7 @@
  */
 import { LaneCursor, EV_HELD } from '../nav/cursor.js';
 import { createLeaderInfo, createBlockInfo } from '../nav/occupancy.js';
+import { createConnection } from '../nav/graph.js';
 import { LIGHT, MOVER, DE, EDGE, NODE } from '../nav/const.js';
 import { Rng, seedFrom } from '../../core/rng.js';
 import { BODY, pickMovingVehicle, rearAxleZ } from '../vehicles/catalog.js';
@@ -231,7 +232,7 @@ export class TrafficSim {
     this.horns = [];
     this._initial = true;
     this._clockT = 0;
-    this.stats = { spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0 };
+    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0 };
     this._areaCb = { cx: 0, cz: 0, radius: 0 };
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
@@ -240,6 +241,9 @@ export class TrafficSim {
     this._hNext = new Int32Array(512);
     this._geoSpeed = 0;
     this._geoId = -1;
+    this._setbacks = new Float32Array(this.g.edgeCount * 2).fill(-1);
+    this._conn = createConnection();
+    this._pts = new Float32Array(8192);
   }
 
   /* ------------------------------------------------------------------------------------------- inputs */
@@ -576,37 +580,38 @@ export class TrafficSim {
     const cur = c.cur;
     if (cur.onConn) return Infinity;
     const de = cur.de;
-    const dStop = cur.toStop();
+    // the stop line, moved back where a waiting nose would stand in the curve of another approach
+    const dStop = cur.toStop() - this._setback(de);
     const v = c.v;
     if (dStop > Math.max(45, (v * v) / (2 * B_COMF) + 25)) return Infinity;
-    if (c.commitDe === de) return Infinity;
     const nx = cur.next;
     if (nx < 0) {
       c.why = WHY.HELD;
       return Math.max(0, cur.toEnd());
     }
-    if (dStop < -0.5) {
-      c.commitDe = de;
-      return Infinity;
-    }
+    if (dStop < -0.5 && c.commitDe !== de) c.commitDe = de;
+    // committed (past the point where it could stop for the light): only the room beyond still counts
+    const committed = c.commitDe === de;
     const node = g.endNode(de);
     let why = 0;
     let by = -1;
     const sig = this.signals;
-    const st = sig ? sig.vehicle(de) : LIGHT.NONE;
-    if (st === LIGHT.RED || st === LIGHT.RED_AMBER) why = WHY.LIGHT;
-    else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
     const occ = this.occ;
-    if (!why && occ.pedsCrossing(de, nx) > 0) why = WHY.PEDS;
-    if (!why && st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && c.zebraYield && occ.pedsWaiting(de, nx) > 0) why = WHY.PEDS;
-    // a stop sign: stand once
-    if (!why && g.deFlags[de] & DE.STOP && c.stoppedAt !== de) why = WHY.SIGN;
-    if (!why && g.degree(node) >= 3) {
-      const eta = Math.max(0, cur.toEnd()) / Math.max(v, 2);
-      const b = this._junctionBlocked(c, de, nx, eta);
-      if (b >= 0) {
-        why = WHY.JUNCTION;
-        by = b;
+    if (!committed) {
+      const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+      if (st === LIGHT.RED || st === LIGHT.RED_AMBER) why = WHY.LIGHT;
+      else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
+      if (!why && occ.pedsCrossing(de, nx) > 0) why = WHY.PEDS;
+      if (!why && st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && c.zebraYield && occ.pedsWaiting(de, nx) > 0) why = WHY.PEDS;
+      // a stop sign: stand once
+      if (!why && g.deFlags[de] & DE.STOP && c.stoppedAt !== de) why = WHY.SIGN;
+      if (!why && g.degree(node) >= 3) {
+        const eta = Math.max(0, cur.toEnd()) / Math.max(v, 2);
+        const b = this._junctionBlocked(c, de, nx, eta);
+        if (b >= 0) {
+          why = WHY.JUNCTION;
+          by = b;
+        }
       }
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
@@ -631,7 +636,7 @@ export class TrafficSim {
       if (limit - ls < c.L + 0.3) why = WHY.ROOM;
       else by = -1;
     }
-    if (!why) {
+    if (!why && !committed) {
       const o = this._mergeYield(c);
       if (o) {
         why = WHY.MERGE;
@@ -641,10 +646,71 @@ export class TrafficSim {
     if (why) {
       c.why = why;
       c.blockedBy = by;
-      return Math.max(0, dStop);
+      // a committed car still stops before the junction box (on the zebra at worst)
+      return Math.max(0, committed ? cur.toEnd() - 0.2 : dStop);
     }
-    if (dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
+    if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
     return Infinity;
+  }
+
+  /**
+   * Metres to stop short of `graph.stopS(de)` so that the nose of a waiting car stays out of the curves other
+   * approaches drive through the junction (where the graph's junction setback is small, at sharp merges).
+   * Computed once per directed edge, at most 6 m.
+   */
+  _setback(de) {
+    let v = this._setbacks[de];
+    if (v >= 0) return v;
+    const g = this.g;
+    const node = g.endNode(de);
+    const conn = this._conn;
+    const P = this._pts;
+    let n = 0;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const inc = g.adj[p] ^ 1;
+      if (inc === de || !(g.deFlags[inc] & DE.DRIVE) || !g.deLanes[inc]) continue;
+      for (let li = 0; li < g.deLanes[inc]; li++) {
+        for (let q = g.nodeAdj0[node]; q < g.nodeAdj0[node + 1]; q++) {
+          const o = g.adj[q];
+          if (o === (inc ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !g.deLanes[o]) continue;
+          g.connectLanes(inc, li, o, g.laneInto(inc, li, o), conn);
+          const c = conn.p;
+          for (let k = 0; k <= 12 && n < P.length - 2; k++) {
+            const t = k / 12;
+            const u = 1 - t;
+            const b0 = u * u * u;
+            const b1 = 3 * u * u * t;
+            const b2 = 3 * u * t * t;
+            const b3 = t * t * t;
+            P[n++] = b0 * c[0] + b1 * c[2] + b2 * c[4] + b3 * c[6];
+            P[n++] = b0 * c[1] + b1 * c[3] + b2 * c[5] + b3 * c[7];
+          }
+        }
+      }
+    }
+    v = 0;
+    const stop = g.stopS(de);
+    for (let l = 0; l < g.deLanes[de]; l++) {
+      let k = 0;
+      for (; k <= 12; k++) {
+        g.sample(de, stop - k * 0.5, g.laneOffset(de, l), _S, 0);
+        // the front 1.8 m of a waiting car against a passing car (half width 0.9) on each curve
+        const cx = _S.x - _S.hx * 0.9;
+        const cz = _S.z - _S.hz * 0.9;
+        let hit = false;
+        for (let i = 0; i < n && !hit; i += 2) {
+          const dx = P[i] - cx;
+          const dz = P[i + 1] - cz;
+          const a = dx * _S.hx + dz * _S.hz;
+          const b = -dx * _S.hz + dz * _S.hx;
+          if (Math.abs(a) < 1.2 && Math.abs(b) < 1.8) hit = true;
+        }
+        if (!hit) break;
+      }
+      v = Math.max(v, Math.min(6, k * 0.5));
+    }
+    this._setbacks[de] = v;
+    return v;
   }
 
   /**
@@ -932,6 +998,7 @@ export class TrafficSim {
     if (hard < Infinity) {
       const lim = Math.max(0, hard);
       if (ds > lim) {
+        if (ds - lim > 0.25 * dt) this.stats.hardStops++;
         ds = lim;
         v2 = Math.min(v2, lim / Math.max(dt, 1e-3));
       }

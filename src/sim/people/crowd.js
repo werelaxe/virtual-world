@@ -1,20 +1,1832 @@
-/** Placeholder, replaced by the simulation. */
+/**
+ * The crowd: people who walk the pavements of `ctx.world.nav.walk`, stand, sit and wait, spawned and removed
+ * out of sight so that nobody ever appears or vanishes in view (docs/style/life.md 6.1-6.5, README rule 25).
+ *
+ * - **How many**: every walk lane near the player expects `demand.density(zone) x length / 100` people (zone from
+ *   its street, the street it runs beside, the square or park it lies in; Nevsky's sunny side x 1.3, metro
+ *   entrances x 2.5, a per-street lump factor). New people are put on the lanes that miss the most, at a point
+ *   the camera cannot see (behind the player, round a corner, beyond the draw distance), or come out of a door,
+ *   an arch or the metro; surplus people are taken away where nobody looks.
+ * - **How they walk**: a `WalkCursor` each; keep right at a personal distance from the line; slow behind slower
+ *   people or overtake on the left; sidestep oncoming people to the right; stop rather than walk through anyone
+ *   (the player included). Lateral moves are rate-limited, so nothing jitters.
+ * - **Crossings**: stop at the kerb, register as waiting (`occupancy.crossWait`, cars stop at zebras), cross on
+ *   the pedestrian green (90 % comply on the main streets, 60 % on quiet ones when the road is empty), at zebras
+ *   and on quiet streets when `occupancy.crossingClear`; `crossEnter` / `crossLeave` while on the carriageway.
+ * - **Groups**: pairs and threes abreast, families with children, students, guided groups behind a guide with a
+ *   flag, police pairs; followers copy the leader's turns and keep their slot.
+ * - **Stops**: shop windows (3-8 s), tourists' photographs towards the nearest landmark, phone checks; people
+ *   waiting at public-transport stops; bench sitters (when a props system draws benches); people standing on the
+ *   squares; the costumed pairs of Palace Square and the other sights.
+ *
+ * Nothing allocates per frame. The crowd works without three.js objects except the camera frustum, so it runs
+ * in node for the tests (`ctx.camera` may be absent: then nothing counts as visible).
+ */
+import { Frustum, Matrix4, Sphere } from 'three';
+import { Rng, seedFrom, hashFloat } from '../../core/rng.js';
+import { WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../nav/cursor.js';
+import { wdEdge, wdSide, walkLane, wdDe } from '../nav/walk.js';
+import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
+import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from './look.js';
+import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
+import { PLACE, createPlaceHit } from './places.js';
+
+/** Agent modes. */
+export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
+/** Why someone stands. */
+const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9 };
+
+const L = LAYOUT;
+const CELL = 3;
+const NONE = -1;
+const DEG = Math.PI / 180;
+
+/** Squares where the tourists of 6.2 crowd (people per 1 000 m2 at the peak). */
+const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
+/** Costumed pairs: landmark id -> pairs (life.md 6.5). */
+const COSTUMES = { 'alexander-column': 3, kazan: 1, isaac: 1, 'bronze-horseman': 1 };
+
+const _sample = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _hit = { edge: -1, s: 0, dist: Infinity, x: 0, z: 0, side: 0, hx: 1, hz: 0 };
+const _whit = { wd: -1, s: 0, dist: Infinity, lateral: 0 };
+const _phit = createPlaceHit();
+const _pt = { x: 0, z: 0 };
+const _opts = { cx: 0, cz: 0, radius: 250, crossing: 1 };
+
+function reseed(r, seed) {
+  r.seed = seed >>> 0;
+  r._a = r.seed;
+  r._spare = null;
+  return r;
+}
+
 export class Crowd {
-  constructor(ctx, places) {
+  /**
+   * @param {Object} ctx engine context: `world.nav` (required), `settings`, `env`, `camera`, `player`, `events`,
+   *   `world.weather`, `world.ground`, `audio`, `city` (all optional but nav)
+   * @param {import('./places.js').Places} places
+   * @param {{capacity?: number}} [opts]
+   */
+  constructor(ctx, places, opts = {}) {
     this.ctx = ctx;
     this.places = places;
+    const cap = opts.capacity || 1700;
+    this.cap = cap;
+    this.demand = new Demand();
+    this.rng = new Rng(seedFrom('pedestrians', (ctx.city && ctx.city.id) || 'city'));
+    this._lookRng = new Rng(1);
+    this._info = createLookInfo();
+    // agent state (structure of arrays)
+    this.mode = new Uint8Array(cap);
+    this.kind = new Uint8Array(cap);
+    this.gen = new Uint32Array(cap);
+    this.x = new Float32Array(cap);
+    this.y = new Float32Array(cap);
+    this.z = new Float32Array(cap);
+    this.hx = new Float32Array(cap);
+    this.hz = new Float32Array(cap).fill(-1);
+    this.yaw = new Float32Array(cap);
+    this.v = new Float32Array(cap);
+    this.vPref = new Float32Array(cap);
+    this.vCap = new Float32Array(cap);
+    this.phase = new Float32Array(cap);
+    this.sit = new Float32Array(cap);
+    this.baseLat = new Float32Array(cap);
+    this.shift = new Float32Array(cap);
+    this.timer = new Float32Array(cap);
+    this.think = new Float32Array(cap);
+    this.walked = new Float32Array(cap);
+    this.nextStop = new Float32Array(cap);
+    this.lane = new Int32Array(cap).fill(NONE);
+    this.leader = new Int32Array(cap).fill(NONE);
+    this.leaderGen = new Uint32Array(cap);
+    this.back = new Float32Array(cap);
+    this.side = new Float32Array(cap);
+    this.umb = new Float32Array(cap).fill(-1);
+    this.armsWalk = new Uint8Array(cap);
+    this.arms = new Uint8Array(cap);
+    this.head = new Float32Array(cap);
+    this.headT = new Float32Array(cap);
+    this.why = new Uint8Array(cap);
+    this.tx = new Float32Array(cap);
+    this.tz = new Float32Array(cap);
+    this.tyaw = new Float32Array(cap);
+    this.joinWd = new Int32Array(cap).fill(NONE);
+    this.joinS = new Float32Array(cap);
+    this.key1 = new Int32Array(cap).fill(NONE);
+    this.key2 = new Int32Array(cap).fill(NONE);
+    this.waitKey = new Int32Array(cap).fill(NONE);
+    this.go = new Uint8Array(cap);
+    this.jay = new Float32Array(cap);
+    this.seatTile = new Array(cap).fill(null);
+    this.seat = new Int32Array(cap).fill(NONE);
+    this.fixedId = new Int32Array(cap).fill(NONE);
+    this.blocked = new Float32Array(cap);
+    this._prevWd = new Int32Array(cap).fill(NONE);
+    this.serial = 0;
+    /** Instance records (static look + dynamic pose), `STRIDE` floats per agent. */
+    this.rec = new Float32Array(cap * STRIDE);
+    this.cursors = [];
+    // free list
+    this.free = new Int32Array(cap);
+    this.nFree = cap;
+    for (let i = 0; i < cap; i++) this.free[i] = cap - 1 - i;
+    this.count = 0;
+    // neighbour grid
+    this._gx0 = 0;
+    this._gz0 = 0;
+    this._gn = 0;
+    this._head = new Int32Array(1);
+    this._next = new Int32Array(cap);
+    // lanes near the player
+    this.laneId = new Int32Array(8192);
+    this.laneExp = new Float32Array(8192);
+    this.laneCnt = new Float32Array(8192);
+    this.laneZone = new Uint8Array(8192);
+    this.nLanes = 0;
+    this._laneOf = null;
+    this._edgeBuf = new Int32Array(8192);
+    this._cum = new Float32Array(8192);
+    this._mix = new Float32Array(16);
+    this.edgeZone = null;
+    this.edgeSideK = null;
+    this.expected = 0;
+    this.expectedFixed = 0;
+    this.cx = 0;
+    this.cz = 0;
+    this._rebuildAt = -1;
+    this._clockAt = -1;
+    this._time = 0;
+    this._frame = 0;
+    this._placesVersion = -1;
+    this._fresh = true;
+    // fixed spots (stops, benches, squares, costumed pairs): key -> agent
+    this.fixed = new Map();
+    this._fixedList = [];
+    this._fixedN = 0;
+    // camera
+    this._frustum = new Frustum();
+    this._m = new Matrix4();
+    this._inv = new Matrix4();
+    this._sphere = new Sphere();
+    this._hasCam = false;
+    this.camX = 0;
+    this.camY = 0;
+    this.camZ = 0;
+    this.drawDist = 250;
+    this.radius = 270;
+    this.density = 0.6;
+    this.maxAgents = 700;
+    this.weather = { temp: 15, rain: 0, snow: 0, sun: 0.5, school: true };
+    this.benches = !!(ctx.world && ctx.world.props);
+    // player
+    this.px = 0;
+    this.pz = 0;
+    this.pv = 0;
+    this._hasPlayer = false;
+    // numbers
+    this.spawned = 0;
+    this.removed = 0;
+    this.statsN = { walk: 0, stand: 0, sit: 0, idle: 0, cross: 0, wait: 0, groups: 0 };
+    // sound
+    this._murmur = null;
+    this._murmurLevel = 0;
+    this._stepBudget = 0;
+    this._soundFailed = false;
+    this._offs = [];
+    if (ctx.events && typeof ctx.events.on === 'function') {
+      this._offs.push(ctx.events.on('player:teleport', () => this.reset()));
+    }
+    const nav = ctx.world && ctx.world.nav;
+    if (nav && !nav.empty) this._bindNav(nav);
   }
-  update() {}
-  draw(R) {
-    for (const l of R.lods) l.count = 0;
-    R.umbrellas.count = 0;
-    R.shadows.count = 0;
+
+  _bindNav(nav) {
+    this.nav = nav;
+    const g = nav.streets;
+    this.g = g;
+    this.walk = nav.walk;
+    for (let i = 0; i < this.cap; i++) this.cursors.push(new WalkCursor(nav.walk));
+    this.edgeZone = new Uint8Array(g.edgeCount).fill(255);
+    this.edgeSideK = new Float32Array(g.edgeCount * 3).fill(1);
+    this._laneOf = new Int32Array(g.edgeCount * 3).fill(NONE);
+    const ahead = (c) => this._ahead(c);
+    for (const c of this.cursors) c.ahead = ahead;
+    this._cursorAgent = new Map();
+    this.cursors.forEach((c, i) => {
+      c._agent = i;
+    });
   }
-  stats() {
-    return { agents: 0 };
+
+  /* ------------------------------------------------------------------------------------------ settings */
+
+  _readSettings() {
+    const s = this.ctx.settings;
+    if (!s || typeof s.get !== 'function') return;
+    const get = (k, d) => {
+      const v = s.get(k);
+      return typeof v === 'number' ? v : d;
+    };
+    this.density = get('pedestrians.density', 0.6);
+    this.drawDist = get('pedestrians.distance', 250);
+    this.radius = this.drawDist + 20;
+    this.maxAgents = Math.min(this.cap - 40, get('pedestrians.max', 700));
+    this.lodNear = get('pedestrians.lodNear', 18);
+    this.lodMid = get('pedestrians.lodMid', 60);
   }
-  near() {
+
+  _readClock() {
+    const ctx = this.ctx;
+    const env = ctx.env || {};
+    const w = ctx.world && ctx.world.weather;
+    const day = env.dayOfYear || 172;
+    const hour = typeof env.time === 'number' ? env.time : 13;
+    this.demand.setClock({ hour, dayOfYear: day, weather: w && w.factors ? w.factors : { residents: 1, tourists: 1, sitting: 1 } });
+    const month = this.demand.month;
+    const MEAN = [-5.5, -5.8, -1.3, 5.1, 11.6, 16, 19, 17.2, 11.6, 5.6, 0.1, -3.4];
+    let temp = w && typeof w.temperature === 'number' ? w.temperature : typeof env.temperature === 'number' ? env.temperature : MEAN[month];
+    if (!Number.isFinite(temp)) temp = MEAN[month];
+    const W = this.weather;
+    W.temp = temp;
+    W.rain = w && typeof w.rain === 'number' ? w.rain : 0;
+    W.snow = w && typeof w.snow === 'number' ? w.snow : 0;
+    W.sun = w && typeof w.sunshine === 'number' ? w.sunshine : 0.5;
+    W.school = !this.demand.weekend && (month < 5 || month > 7);
+    this.hour = hour;
+    this.day = day;
+  }
+
+  /* ------------------------------------------------------------------------------------------ zones */
+
+  /** The zone of an edge's walk lanes (cached once the tile under it is read). */
+  zoneOf(e) {
+    const z0 = this.edgeZone[e];
+    if (z0 !== 255) return z0;
+    const g = this.g;
+    const len = g.edgeLen[e];
+    g.sample(e * 2, len * 0.5, 0, _sample, 0);
+    const mx = _sample.x;
+    const mz = _sample.z;
+    const hx = _sample.hx;
+    const f = g.edgeFlags[e];
+    const drivable = ((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0;
+    const cls = g.className(e);
+    const name = g.nameOf(e) || '';
+    const stretch = this.ctx.city && this.ctx.city.id === 'spb' ? SPB_STRETCHES : null;
+    let zone = ZONE.C;
+    let cache = true;
+    let north = -1; // for footways beside a street: 1 north of it, 0 south
+    if (f & (EDGE.GATED | EDGE.PRIVATE)) zone = ZONE.D;
+    else if (this.walk.squareAt(mx, mz) >= 0) zone = ZONE.SQUARE;
+    else if (drivable) {
+      zone = cls === 'service' || cls === 'living_street' ? (name ? ZONE.C : ZONE.D) : streetZone(cls, name, (g.deLanes[e * 2] || 0) + (g.deLanes[e * 2 + 1] || 0), mx, mz, stretch);
+      // pavement sides: side 1 is left of a -> b, which is north when the edge runs east
+      this.edgeSideK[e * 3 + 1] = sideK(zone, hx > 0 ? 1 : 0);
+      this.edgeSideK[e * 3 + 2] = sideK(zone, hx > 0 ? 0 : 1);
+    } else if (cls === 'pedestrian' || (name && !(f & EDGE.SIDEWALK))) {
+      zone = streetZone(cls, name, 0, mx, mz, stretch);
+      if (zone === ZONE.C || zone === ZONE.B) zone = ZONE.PEDESTRIAN;
+    } else {
+      const sidewalk = (f & EDGE.SIDEWALK) !== 0;
+      const e2 = g.nearest(mx, mz, sidewalk ? 30 : 12, _hit, 1);
+      if (e2 >= 0 && !((g.edgeFlags[e2] & (EDGE.GATED | EDGE.PRIVATE)) !== 0)) {
+        const c2 = g.className(e2);
+        const n2 = g.nameOf(e2) || '';
+        zone = c2 === 'service' || c2 === 'living_street' ? (n2 ? ZONE.C : ZONE.D) : streetZone(c2, n2, (g.deLanes[e2 * 2] || 0) + (g.deLanes[e2 * 2 + 1] || 0), mx, mz, stretch);
+        north = mz < _hit.z ? 1 : 0;
+        if (!sidewalk && zone !== ZONE.D) zone = zone === ZONE.N1 || zone === ZONE.N2 || zone === ZONE.A ? zone : ZONE.C;
+      } else if (this.places && this.places.hasTile(mx, mz)) {
+        zone = this.places.inPark(mx, mz) ? ZONE.GARDEN : ZONE.D;
+      } else {
+        zone = ZONE.GARDEN;
+        cache = false;
+      }
+      if (cls === 'steps') zone = zone === ZONE.GARDEN ? ZONE.GARDEN : ZONE.C;
+    }
+    if (north >= 0) this.edgeSideK[e * 3] = sideK(zone, north);
+    if (cache) this.edgeZone[e] = zone;
+    return zone;
+  }
+
+  /* ------------------------------------------------------------------------------------------- lanes */
+
+  /** The walk lanes within the simulated radius and how many people each expects. */
+  _rebuildLanes() {
+    const g = this.g;
+    const w = this.walk;
+    const laneOf = this._laneOf;
+    for (let k = 0; k < this.nLanes; k++) laneOf[this.laneId[k]] = NONE;
+    const n = g.edgesInRadius(this.cx, this.cz, this.radius, this._edgeBuf, 2);
+    let nl = 0;
+    let total = 0;
+    const R2 = this.radius * this.radius;
+    const dens = this.density;
+    const subway = this.places;
+    const dB = this.demand.density(ZONE.B);
+    for (let q = 0; q < n && nl < this.laneId.length; q++) {
+      const e = this._edgeBuf[q];
+      const f = g.edgeFlags[e];
+      if (f & EDGE.TUNNEL) continue;
+      if (f & EDGE.CROSSING) continue; // crossings are walked over, not along
+      const len = g.edgeLen[e];
+      // the part of the edge inside the circle, from five samples
+      let inside = 0;
+      let mx = 0;
+      let mz = 0;
+      for (let k = 0; k < 5; k++) {
+        g.sample(e * 2, (len * (k + 0.5)) / 5, 0, _sample, 0);
+        const dx = _sample.x - this.cx;
+        const dz = _sample.z - this.cz;
+        if (dx * dx + dz * dz < R2) inside++;
+        if (k === 2) {
+          mx = _sample.x;
+          mz = _sample.z;
+        }
+      }
+      if (inside === 0) continue;
+      const zone = this.zoneOf(e);
+      let d = this.demand.density(zone);
+      // metro entrances (life.md 4.7, 6.2): tier B x 2.5 within 80 m
+      if (subway && subway.nearest(PLACE.SUBWAY, mx, mz, 150, _phit)) d = Math.max(d, dB * metroFactor(_phit.d) * (zone === ZONE.D || zone === ZONE.GARDEN ? 0.3 : 1));
+      const lump = 0.5 + hashFloat('ped-lump', e) * 1.0;
+      for (let side = 0; side < 3; side++) {
+        if (!w.walkable(e, side)) continue;
+        const id = e * 3 + side;
+        laneOf[id] = nl;
+        this.laneId[nl] = id;
+        this.laneZone[nl] = zone;
+        const exp = (d * this.edgeSideK[id] * lump * dens * len * inside) / 500;
+        this.laneExp[nl] = exp;
+        this.laneCnt[nl] = 0;
+        total += exp;
+        nl++;
+      }
+    }
+    this.nLanes = nl;
+    // squares: people standing and strolling on them
+    let fixed = 0;
+    const sq = w.squares;
+    this._squareExp = this._squareExp && this._squareExp.length >= sq.length ? this._squareExp : new Float32Array(sq.length);
+    const sqK = this.demand.density(ZONE.SQUARE) / 16;
+    for (let i = 0; i < sq.length; i++) {
+      const b = sq[i].bbox;
+      const cx = Math.max(b[0], Math.min(this.cx, b[2]));
+      const cz = Math.max(b[1], Math.min(this.cz, b[3]));
+      const dd = Math.hypot(cx - this.cx, cz - this.cz);
+      let e = 0;
+      if (dd < this.radius) {
+        const name = (sq[i].name || '').toLowerCase();
+        const per = BUSY_SQUARES[name] || 3;
+        // the share of the square inside the circle, roughly
+        const sw = b[2] - b[0];
+        const sh = b[3] - b[1];
+        const share = Math.min(1, (Math.PI * this.radius * this.radius) / Math.max(1, sw * sh));
+        e = ((sq[i].area * per) / 1000) * sqK * dens * share * 0.6;
+      }
+      this._squareExp[i] = e;
+      fixed += e;
+    }
+    this.expectedFixed = fixed;
+    // the cap
+    const all = total + fixed;
+    const k = all > this.maxAgents ? this.maxAgents / all : 1;
+    if (k < 1) {
+      for (let q = 0; q < nl; q++) this.laneExp[q] *= k;
+      for (let i = 0; i < sq.length; i++) this._squareExp[i] *= k;
+    }
+    this.expected = total * k;
+    this.expectedFixed = fixed * k;
+    this._scale = k;
+    // count who is where
+    for (let i = 0; i < this.cap; i++) {
+      if (this.mode[i] === MODE.FREE) continue;
+      const c = this.cursors[i];
+      const ln = this.mode[i] === MODE.WALK || this.mode[i] === MODE.STAND ? laneOf[c.wd >> 1] : NONE;
+      this.lane[i] = ln;
+      if (ln >= 0) this.laneCnt[ln]++;
+    }
+  }
+
+  /* ------------------------------------------------------------------------------------------- camera */
+
+  _readCamera() {
+    const cam = this.ctx.camera;
+    if (!cam || !cam.projectionMatrix) {
+      this._hasCam = false;
+      return;
+    }
+    this._hasCam = true;
+    this._inv.copy(cam.matrixWorld).invert();
+    this._m.multiplyMatrices(cam.projectionMatrix, this._inv);
+    this._frustum.setFromProjectionMatrix(this._m);
+    this.camX = cam.position.x;
+    this.camY = cam.position.y;
+    this.camZ = cam.position.z;
+  }
+
+  /** Could the camera see a person standing here? */
+  visible(x, y, z) {
+    if (!this._hasCam) return false;
+    const dx = x - this.camX;
+    const dz = z - this.camZ;
+    if (dx * dx + dz * dz > this.drawDist * this.drawDist) return false;
+    const s = this._sphere;
+    s.center.set(x, y + 0.9, z);
+    s.radius = 1.3;
+    return this._frustum.intersectsSphere(s);
+  }
+
+  /* ------------------------------------------------------------------------------------------- agents */
+
+  _alloc() {
+    if (this.nFree === 0) return NONE;
+    const i = this.free[--this.nFree];
+    this.gen[i]++;
+    this.count++;
+    return i;
+  }
+
+  /** Remove an agent: give back what it holds (crossings, bench seats, fixed spot). */
+  release(i) {
+    if (this.mode[i] === MODE.FREE) return;
+    const occ = this.nav && this.nav.occupancy;
+    if (occ) {
+      if (this.key1[i] >= 0) occ.crossLeave(this.key1[i]);
+      if (this.key2[i] >= 0) occ.crossLeave(this.key2[i]);
+      if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
+    }
+    this.key1[i] = this.key2[i] = this.waitKey[i] = NONE;
+    if (this.seatTile[i] && this.places) this.places.freeSeat(this.seatTile[i], this.seat[i] >> 2, this.seat[i] & 3);
+    this.seatTile[i] = null;
+    this.seat[i] = NONE;
+    if (this.fixedId[i] >= 0) {
+      const f = this._fixedList[this.fixedId[i]];
+      if (f && f.agent === i) f.agent = NONE;
+      this.fixedId[i] = NONE;
+    }
+    if (this.lane[i] >= 0) this.laneCnt[this.lane[i]]--;
+    this.lane[i] = NONE;
+    this.mode[i] = MODE.FREE;
+    this.leader[i] = NONE;
+    this.free[this.nFree++] = i;
+    this.count--;
+    this.removed++;
+  }
+
+  /** Remove everyone (teleport, settings change). */
+  reset() {
+    for (let i = 0; i < this.cap; i++) if (this.mode[i] !== MODE.FREE) this.release(i);
+    for (const f of this._fixedList) f.agent = NONE;
+    this._fresh = true;
+    this._rebuildAt = -1;
+  }
+
+  /** Dress a new agent and write its record. */
+  _dress(i, kind, seedA) {
+    const r = reseed(this._lookRng, seedFrom('ped', seedA, this.serial++));
+    const info = makeLook(r, kind, this.weather, this.rec, i * STRIDE, this._info);
+    this.kind[i] = kind;
+    this.vPref[i] = info.speed;
+    this.umb[i] = info.umbrella;
+    let arms = info.arms;
+    // 25 % of people alone hold a phone in front of them, 10 % at the ear (life.md 6.3): set for singles later
+    this.armsWalk[i] = arms;
+    this.arms[i] = arms;
+    this.jay[i] = r.next();
+    this.head[i] = 0;
+    this.headT[i] = 0;
+    this.sit[i] = 0;
+    this.v[i] = 0;
+    this.phase[i] = r.next();
+    this.walked[i] = 0;
+    this.nextStop[i] = 40 + r.next() * 80;
+    this.think[i] = r.next() * 0.5;
+    this.blocked[i] = 0;
+    this.leader[i] = NONE;
+    this.why[i] = WHY.NONE;
+    this.timer[i] = 0;
+    this.shift[i] = 0;
+    this.key1[i] = this.key2[i] = this.waitKey[i] = NONE;
+    this.go[i] = 0;
+    this.joinWd[i] = NONE;
+    return info;
+  }
+
+  /** Put agent `i` on a lane as a walker. */
+  _placeWalker(i, wd, s, lateral) {
+    const c = this.cursors[i];
+    c.place(wd, s, lateral);
+    c.sample(_sample);
+    this.x[i] = _sample.x;
+    this.y[i] = _sample.y;
+    this.z[i] = _sample.z;
+    this.hx[i] = _sample.hx;
+    this.hz[i] = _sample.hz;
+    this.yaw[i] = Math.atan2(-_sample.hx, -_sample.hz);
+    this.mode[i] = MODE.WALK;
+    const ln = this._laneOf[wd >> 1];
+    this.lane[i] = ln;
+    if (ln >= 0) this.laneCnt[ln]++;
+  }
+
+  /** Preferred distance right of the line for a person on a lane with half width `hw`. */
+  _keepRight(hw, r) {
+    const room = Math.max(0, hw - 0.35);
+    return Math.min(room, 0.25 + room * (0.2 + 0.7 * r));
+  }
+
+  /**
+   * Spawn a group of walkers on a lane at `s`.
+   * @returns {number} how many were made
+   */
+  _spawnGroup(wd, s, zone, u) {
+    const rng = this.rng;
+    const cum = this.demand.mix(zone, this._mix);
+    const total = cum[cum.length - 1] || 1;
+    let kind = 0;
+    const x = u * total;
+    while (kind < 12 && cum[kind] <= x) kind++;
+    if (kind === KIND.CHILD) kind = KIND.PARENT;
+    // group size (life.md 6.1: alone 45 %, two 35 %, three or four 15 %, larger 5 %)
+    let size = 1;
+    const r = rng.next();
+    switch (kind) {
+      case KIND.TOURIST:
+        size = r < 0.22 ? 1 : r < 0.68 ? 2 : r < 0.94 ? 3 + (rng.next() < 0.4 ? 1 : 0) : 5;
+        break;
+      case KIND.STUDENT:
+        size = r < 0.35 ? 1 : r < 0.62 ? 2 : 3 + Math.floor(rng.next() * 3);
+        break;
+      case KIND.ELDERLY:
+        size = r < 0.7 ? 1 : 2;
+        break;
+      case KIND.PARENT:
+        size = 2 + (r < 0.3 ? 1 : 0);
+        break;
+      case KIND.GUIDE:
+        size = 1 + Math.round((6 + rng.next() * 14) * Math.max(0.45, Math.min(1, this.density)));
+        break;
+      case KIND.POLICE:
+        size = 2;
+        break;
+      case KIND.CADET:
+        size = 2 + Math.floor(rng.next() * 4);
+        break;
+      case KIND.COURIER:
+      case KIND.CLEANER:
+        size = 1;
+        break;
+      default:
+        size = r < 0.66 ? 1 : r < 0.93 ? 2 : 3;
+    }
+    if (this.nFree < size + 4) return 0;
+    const w = this.walk;
+    const hw = w.halfWidth(wd);
+    const abreast = size <= 3 && hw >= 1.2;
+    const leaderLat = this._keepRight(hw, rng.next());
+    const len = w.length(wd);
+    let made = 0;
+    let lead = NONE;
+    for (let m = 0; m < size; m++) {
+      let k = kind;
+      if (m > 0) {
+        if (kind === KIND.GUIDE) k = KIND.TOURIST;
+        else if (kind === KIND.PARENT) k = m === 1 || rng.next() < 0.6 ? KIND.CHILD : KIND.RESIDENT;
+        else if (kind === KIND.TOURIST && size >= 3 && m >= 2 && this.weather.temp > 5 && rng.next() < 0.5) k = KIND.CHILD;
+      }
+      const i = this._alloc();
+      if (i < 0) break;
+      this._dress(i, k, wd);
+      let back = 0;
+      let side = 0;
+      if (m > 0) {
+        if (kind === KIND.GUIDE) {
+          back = 1.5 + rng.next() * Math.min(8, size * 0.5);
+          side = (rng.next() - 0.5) * Math.min(2 * hw, 3);
+        } else if (abreast) {
+          side = m === 1 ? -0.62 : 0.62;
+        } else {
+          back = 0.95 * m;
+          side = (rng.next() - 0.5) * 0.2;
+        }
+      }
+      const sm = Math.max(0, Math.min(len, s - back));
+      let lat = Math.max(-hw + 0.25, Math.min(hw - 0.25, leaderLat + side));
+      if (m === 0 && abreast && size === 3) lat = Math.max(-hw + 0.9, Math.min(hw - 0.9, leaderLat));
+      this._placeWalker(i, wd, sm, lat);
+      this.baseLat[i] = lat;
+      this.back[i] = back;
+      this.side[i] = side;
+      if (m === 0) {
+        lead = i;
+        // phones for people alone (life.md 6.3)
+        if (size === 1 && (this.armsWalk[i] & 15) === ARM.SWING && kind !== KIND.POLICE && kind !== KIND.CLEANER) {
+          const p = rng.next();
+          if (p < 0.25) this.armsWalk[i] = (this.armsWalk[i] & ~15) | ARM.PHONE;
+          else if (p < 0.35) this.armsWalk[i] = (this.armsWalk[i] & ~15) | ARM.EAR;
+          this.arms[i] = this.armsWalk[i];
+        }
+      } else {
+        this.leader[i] = lead;
+        this.leaderGen[i] = this.gen[lead];
+        this.vPref[i] = Math.max(this.vPref[i], this.vPref[lead] + 0.25);
+      }
+      made++;
+    }
+    // the group walks at the pace of its slowest member
+    if (lead >= 0 && size > 1) {
+      let vmin = this.vPref[lead];
+      this.vPref[lead] = Math.min(vmin, kind === KIND.GUIDE ? 0.8 : kind === KIND.POLICE ? 1.0 : vmin * 0.92);
+      this.statsN.groups++;
+    }
+    this.spawned += made;
+    return made;
+  }
+
+  /** Try to spawn one group where nobody sees it; returns the number of people made. */
+  _spawnOne(initial) {
+    const nl = this.nLanes;
+    if (nl === 0) return 0;
+    const cum = this._cum;
+    let acc = 0;
+    for (let q = 0; q < nl; q++) {
+      const d = this.laneExp[q] - this.laneCnt[q];
+      acc += d > 0 ? d : 0;
+      cum[q] = acc;
+    }
+    if (acc < 0.5) return 0;
+    const rng = this.rng;
+    for (let tries = 0; tries < 6; tries++) {
+      const u = rng.next() * acc;
+      let lo = 0;
+      let hi = nl - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] < u) lo = mid + 1;
+        else hi = mid;
+      }
+      const id = this.laneId[lo];
+      const wd = (id << 1) | (rng.next() < 0.5 ? 1 : 0);
+      const len = this.walk.length(wd);
+      const s = rng.next() * len;
+      this.walk.sample(wd, s, 0, _sample, 2);
+      const dx = _sample.x - this.cx;
+      const dz = _sample.z - this.cz;
+      if (dx * dx + dz * dz > this.radius * this.radius) continue;
+      if (!initial && this.visible(_sample.x, _sample.y, _sample.z)) {
+        // in view: come out of a door, an arch or the metro next to this lane instead
+        if (rng.next() < 0.3 && this._spawnFromSource(wd, s, this.laneZone[lo])) return 1;
+        continue;
+      }
+      return this._spawnGroup(wd, s, this.laneZone[lo], rng.next());
+    }
     return 0;
   }
-  dispose() {}
+
+  /** Somebody steps out of a door, an arch or a metro entrance near lane `wd` at `s` (within 40 m). */
+  _spawnFromSource(wd, s, zone) {
+    const rng = this.rng;
+    this.walk.sample(wd, s, 0, _sample, 2);
+    const kinds = [PLACE.SUBWAY, PLACE.ARCH, PLACE.SHOPDOOR, PLACE.DOOR];
+    const kind = kinds[Math.floor(rng.next() * kinds.length)];
+    if (!this.places || !this.places.nearest(kind, _sample.x, _sample.z, 40, _phit)) return false;
+    // the source must itself lie out of the light of the camera's view only if it is not a doorway: doors are fine
+    const sx = _phit.x - (kind === PLACE.SUBWAY ? 0 : _phit.nx * 0.45);
+    const sz = _phit.z - (kind === PLACE.SUBWAY ? 0 : _phit.nz * 0.45);
+    const lane = this.walk.nearest(sx, sz, 12, _whit);
+    if (lane < 0) return false;
+    if (!this._laneOf || this._laneOf[lane >> 1] < 0) return false;
+    if (this.nFree < 2) return false;
+    const i = this._alloc();
+    const cum = this.demand.mix(zone, this._mix);
+    let k = 0;
+    const x = rng.next() * (cum[cum.length - 1] || 1);
+    while (k < 12 && cum[k] <= x) k++;
+    if (k === KIND.GUIDE || k === KIND.CHILD || k === KIND.PARENT) k = KIND.RESIDENT;
+    this._dress(i, k, lane);
+    const dir = rng.next() < 0.5 ? 1 : 0;
+    const wdj = lane | dir;
+    const hw = this.walk.halfWidth(wdj);
+    const lat = this._keepRight(hw, rng.next());
+    this.baseLat[i] = lat;
+    const len = this.walk.length(wdj);
+    const sj = dir ? len - _whit.s : _whit.s;
+    this.x[i] = sx;
+    this.z[i] = sz;
+    this.y[i] = this._heightAt(sx, sz);
+    this._startJoin(i, wdj, Math.max(0, Math.min(len, sj)), lat);
+    this.spawned++;
+    return true;
+  }
+
+  _heightAt(x, z) {
+    const h = this.g.heights;
+    try {
+      const y = h.walk(x, z, 0);
+      if (Number.isFinite(y)) return y;
+    } catch (err) {
+      /* no ground there */
+    }
+    return h.curb || 0.15;
+  }
+
+  /** Walk straight from where the agent is to lane `wd` at `s`, then walk on along it. */
+  _startJoin(i, wd, s, lat) {
+    this.walk.sample(wd, s, lat, _sample, 2);
+    this.tx[i] = _sample.x;
+    this.tz[i] = _sample.z;
+    this.joinWd[i] = wd;
+    this.joinS[i] = s;
+    this.baseLat[i] = lat;
+    this.mode[i] = MODE.JOIN;
+    this.lane[i] = NONE;
+  }
+
+  /* ------------------------------------------------------------------------------------- fixed spots */
+
+  /**
+   * Fixed spots near the player: people waiting at stops, sitting on benches, standing on squares, the
+   * costumed pairs. Each spot keeps its person while it is wanted; a new person is only placed out of view.
+   */
+  _rebuildFixed() {
+    const list = this._fixedList;
+    for (const f of list) f.wanted = false;
+    const hour = this.hour;
+    const rng = this.rng;
+    const slot = Math.floor((this.day * 24 + hour) * 4); // quarter hours
+    const P = this.places;
+    const dens = this.density * (this._scale || 1);
+    this.benches = !!(this.ctx.world && this.ctx.world.props);
+    const want = (key, make) => {
+      let f = this.fixed.get(key);
+      if (!f) {
+        f = make();
+        if (!f) return;
+        f.key = key;
+        f.agent = NONE;
+        f.id = list.length;
+        list.push(f);
+        this.fixed.set(key, f);
+      }
+      f.wanted = true;
+    };
+    if (P) {
+      // stops: 0..5 people waiting (life.md 4.5), more at the peaks
+      const resH = this.demand.residentHour;
+      P.forEach(PLACE.STOP, this.cx, this.cz, this.radius, (x, z, d, sh, t, k) => {
+        const n = Math.round((0.5 + 4 * resH) * Math.min(1.2, dens * 1.6) * (0.5 + hashFloat('stop-n', t.key, k, slot >> 2)));
+        for (let m = 0; m < n; m++) {
+          want(`s${t.key}:${k}:${m}`, () => {
+            // along the kerb and a little back from it (the stop stands to the right of the traffic), facing the road
+            const b = d >= 0 ? d * DEG : 0;
+            const ax = Math.sin(b);
+            const az = -Math.cos(b);
+            const ox = (hashFloat('stop-x', t.key, k, m) - 0.5) * 6;
+            const oz = 0.3 + hashFloat('stop-z', t.key, k, m) * 1.4;
+            // away from the road = right of the traffic = (-az, ax)
+            return { type: WHY.STOP, x: x + ax * ox - az * oz, z: z + az * ox + ax * oz, yaw: b - Math.PI / 2, kind: KIND.RESIDENT };
+          });
+        }
+      });
+      // benches: only when something draws them
+      if (this.benches) {
+        const garden = hour >= 9 && hour < 21 ? 0.7 : hour >= 21 || hour < 1 ? 0.35 : 0.03;
+        const p = garden * Math.min(1.2, this.demand.sitting) * (this.weather.temp > 10 ? 1 : this.weather.temp > 0 ? 0.25 : 0.06) * (this.weather.rain > 0.1 ? 0.1 : 1);
+        P.forEach(PLACE.BENCH, this.cx, this.cz, this.radius, (x, z, d, b, t, k) => {
+          const occ = hashFloat('bench', t.key, k, slot >> 3) < p * Math.min(1, dens * 1.5);
+          if (!occ) return;
+          const n = 1 + Math.floor(hashFloat('bench-n', t.key, k, slot >> 3) * 2.2);
+          for (let m = 0; m < n; m++) {
+            want(`b${t.key}:${k}:${m}`, () => {
+              const yaw = (d >= 0 ? d : 0) * DEG;
+              const fx = Math.sin(yaw);
+              const fz = -Math.cos(yaw);
+              const off = (m - (n - 1) / 2) * 0.62;
+              // the seat is a little behind the bench point (the sitter faces d)
+              return { type: WHY.NONE, sit: true, x: x - fx * 0.12 + -fz * off, z: z - fz * 0.12 + fx * off, yaw, kind: hashFloat('bench-k', t.key, k, m) < 0.35 ? KIND.ELDERLY : KIND.RESIDENT, tile: t, bench: k, seat: m };
+            });
+          }
+        });
+      }
+    }
+    // squares: people standing, photographing, talking
+    const sq = this.walk.squares;
+    for (let i = 0; i < sq.length; i++) {
+      const e = this._squareExp ? this._squareExp[i] : 0;
+      const n = Math.floor(e);
+      for (let m = 0; m < n; m++) {
+        want(`q${i}:${m}:${slot >> 3}`, () => {
+          const r = reseed(this._lookRng, seedFrom('square', i, m, slot >> 3));
+          let ok = false;
+          for (let t = 0; t < 4 && !ok; t++) {
+            this.walk.randomPoint(i, () => r.next(), _pt);
+            ok = this.places ? !this.places.landmarkNear(_pt.x, _pt.z, 14) : true;
+          }
+          if (!ok) return null;
+          const lm = this.places ? this.places.landmarkNear(_pt.x, _pt.z, 320) : null;
+          const yaw = lm ? Math.atan2(lm.x - _pt.x, -(lm.z - _pt.z)) : r.next() * Math.PI * 2;
+          const tourist = r.next() < this.demand.tourists[ZONE.SQUARE] * 1.3;
+          return { type: WHY.SQUARE, x: _pt.x, z: _pt.z, yaw, kind: tourist ? KIND.TOURIST : r.next() < 0.15 ? KIND.STUDENT : KIND.RESIDENT, photo: tourist && r.next() < 0.45, life: 30 + r.next() * 200 };
+        });
+      }
+    }
+    // costumed pairs at the sights (life.md 6.5): in season 10-21 h, at weekends in winter
+    const season = this.demand.month >= 4 && this.demand.month <= 8;
+    if (P && hour >= 10 && hour < 21 && (season || this.demand.weekend) && this.weather.rain < 0.3) {
+      for (const lm of P.landmarks) {
+        const pairs = COSTUMES[lm.id];
+        if (!pairs) continue;
+        if (Math.hypot(lm.x - this.cx, lm.z - this.cz) > this.radius + 30) continue;
+        const sqi = this.walk.squareAt(lm.x, lm.z);
+        for (let p = 0; p < pairs; p++) {
+          // on the square round the monument, else at the edge of the nearest pavement
+          let x = NaN;
+          let z = NaN;
+          for (let t = 0; t < 8 && !(x === x); t++) {
+            const a = hashFloat('costume', lm.id, p, t) * Math.PI * 2;
+            const rr = 20 + hashFloat('costume-r', lm.id, p, t) * 25;
+            const px = lm.x + Math.cos(a) * rr;
+            const pz = lm.z + Math.sin(a) * rr;
+            if (sqi >= 0) {
+              if (this.walk.inSquare(sqi, px, pz)) {
+                x = px;
+                z = pz;
+              }
+            } else if (this.walk.nearest(px, pz, 40, _whit) >= 0) {
+              const hw = this.walk.halfWidth(_whit.wd);
+              this.walk.sample(_whit.wd, _whit.s, Math.sign(_whit.lateral || 1) * Math.max(0, hw - 0.6), _sample, 0);
+              x = _sample.x;
+              z = _sample.z;
+            }
+          }
+          if (!(x === x)) continue;
+          const yaw = Math.atan2(lm.x - x, -(lm.z - z)) + Math.PI; // back to the monument
+          for (let m = 0; m < 2; m++) {
+            want(`c${lm.id}:${p}:${m}`, () => {
+              const fx = Math.sin(yaw);
+              const fz = -Math.cos(yaw);
+              const off = m === 0 ? -0.55 : 0.75;
+              return { type: WHY.COSTUME, x: x - fz * off, z: z + fx * off, yaw: yaw + (m === 0 ? 0.25 : -0.25), kind: m === 0 ? KIND.PETER : KIND.CATHERINE };
+            });
+          }
+        }
+      }
+    }
+    // spots no longer wanted: their people leave (walk off) or, when far, simply go
+    let wantedN = 0;
+    for (const f of list) {
+      if (f.wanted) wantedN++;
+      if (!f.wanted && f.agent >= 0) {
+        const i = f.agent;
+        f.agent = NONE;
+        this.fixedId[i] = NONE;
+        if (this.mode[i] === MODE.IDLE || this.mode[i] === MODE.SIT) this.timer[i] = Math.min(this.timer[i], 0.5 + rng.next() * 6);
+      }
+    }
+    // forget spots that are far and unwanted
+    if (list.length > 4 * wantedN + 200) {
+      const keep = [];
+      this.fixed.clear();
+      for (const f of list) {
+        if (f.wanted || f.agent >= 0) {
+          f.id = keep.length;
+          if (f.agent >= 0) this.fixedId[f.agent] = f.id;
+          keep.push(f);
+          this.fixed.set(f.key, f);
+        }
+      }
+      this._fixedList = keep;
+    }
+    this._fixedN = wantedN;
+  }
+
+  /** Fill the fixed spots that have nobody, where it cannot be seen. */
+  _fillFixed(initial, budget) {
+    let made = 0;
+    for (const f of this._fixedList) {
+      if (made >= budget) break;
+      if (!f.wanted || f.agent >= 0) continue;
+      if (this.nFree < 8 || this.count >= this.maxAgents + 30) break;
+      const dx = f.x - this.cx;
+      const dz = f.z - this.cz;
+      if (dx * dx + dz * dz > this.radius * this.radius) continue;
+      const y = this._heightAt(f.x, f.z);
+      if (!initial && this.visible(f.x, y, f.z)) continue;
+      const i = this._alloc();
+      if (i < 0) break;
+      this._dress(i, f.kind, seedFrom(f.key));
+      this.x[i] = f.x;
+      this.z[i] = f.z;
+      this.y[i] = y;
+      this.yaw[i] = -f.yaw;
+      this.tyaw[i] = -f.yaw;
+      this.hx[i] = Math.sin(f.yaw);
+      this.hz[i] = -Math.cos(f.yaw);
+      this.fixedId[i] = f.id;
+      f.agent = i;
+      this.why[i] = f.type;
+      this.timer[i] = f.life ? f.life : 1e9;
+      if (f.sit) {
+        this.mode[i] = MODE.SIT;
+        this.sit[i] = 1;
+        this.seatTile[i] = f.tile;
+        this.seat[i] = (f.bench << 2) | f.seat;
+        this.places.takeSeat(f.tile, f.bench, f.seat);
+        this.arms[i] = this.kind[i] === KIND.ELDERLY ? ARM.HANG + 16 * ARM.HANG : this.rng.next() < 0.4 ? ARM.PHONE + 16 * ARM.HANG : ARM.HANG + 16 * ARM.HANG;
+      } else {
+        this.mode[i] = MODE.IDLE;
+        let arms = this.armsWalk[i];
+        if (f.photo) arms = ARM.PHOTO + 16 * ARM.PHOTO;
+        else if ((arms & 15) === ARM.SWING) arms = this.rng.next() < 0.3 ? ARM.PHONE : this.rng.next() < 0.3 ? ARM.CROSSED + 16 * ARM.CROSSED : ARM.HANG + 16 * ARM.HANG;
+        if (f.type === WHY.COSTUME) arms = this.armsWalk[i];
+        this.arms[i] = arms;
+      }
+      made++;
+      this.spawned++;
+    }
+    return made;
+  }
+
+  /* ------------------------------------------------------------------------------------------- routes */
+
+  /** A cursor reached the end of its lane with nothing chosen. */
+  _ahead(c) {
+    const i = c._agent;
+    this._chooseNext(i, c);
+  }
+
+  /** Choose where agent `i` goes at the end of its lane. */
+  _chooseNext(i, c) {
+    const w = this.walk;
+    const rng = this.rng;
+    const ld = this.leader[i];
+    if (ld >= 0) {
+      // a follower takes the leader's way, and waits for the leader to choose
+      const lc = this.cursors[ld];
+      if (lc.wd === c.wd) {
+        if (lc.next >= 0) c.setNext(lc.next, lc.via);
+        return;
+      }
+      if (this._prevWd[ld] === c.wd && c.setNext(lc.wd, 0)) return;
+      this.leader[i] = NONE; // lost: walk on alone
+    }
+    const node = w.endNode(c.wd);
+    // desire lines: straight across a square to another of its gates
+    const sqs = w.gateSquares.get(node);
+    if (sqs && rng.next() < 0.6) {
+      const sq = w.squares[sqs[Math.floor(rng.next() * sqs.length)]];
+      const gates = sq.gates;
+      if (gates.length > 1) {
+        const gnode = gates[Math.floor(rng.next() * gates.length)];
+        if (gnode !== node) {
+          const out = this._outLane(gnode, rng.next());
+          if (out >= 0 && this._laneOf[out >> 1] >= 0 && c.setNext(out, 1)) return;
+        }
+      }
+    }
+    _opts.cx = this.cx;
+    _opts.cz = this.cz;
+    _opts.radius = this.radius * 0.85;
+    _opts.crossing = 1;
+    // two candidates; the busier lane wins more often, so the crowd stays on the busy streets (rule 25)
+    const a = w.nextRandom(c.wd, rng.next(), _opts);
+    const b = w.nextRandom(c.wd, rng.next(), _opts);
+    let pick = a;
+    if (a !== b) {
+      const da = this._laneDensity(a);
+      const db = this._laneDensity(b);
+      pick = rng.next() * (da + db) < da ? a : b;
+    }
+    if (pick === (c.wd ^ 1)) return; // a dead end: turn back (EV_HELD)
+    if (!c.setNext(pick, 0) && pick !== a) c.setNext(a, 0);
+  }
+
+  _laneDensity(wd) {
+    const ln = this._laneOf[wd >> 1];
+    if (ln < 0) return 0.05;
+    const len = Math.max(5, this.walk.length(wd));
+    return 0.02 + (this.laneExp[ln] / len) * 100;
+  }
+
+  /** A walk lane that leaves `node` (random), -1 when none. */
+  _outLane(node, u) {
+    const g = this.g;
+    const a0 = g.nodeAdj0[node];
+    const n = g.nodeAdj0[node + 1] - a0;
+    if (n <= 0) return NONE;
+    const k0 = Math.floor(u * n);
+    for (let k = 0; k < n; k++) {
+      const o = g.adj[a0 + ((k0 + k) % n)];
+      const e = o >> 1;
+      if (g.edgeFlags[e] & EDGE.CROSSING) continue;
+      for (let side = 0; side < 3; side++) if (this.walk.walkable(e, side)) return walkLane(e, side, o & 1);
+    }
+    return NONE;
+  }
+
+  /* ------------------------------------------------------------------------------------------- update */
+
+  /**
+   * One step of the simulation.
+   * @param {number} dt seconds
+   */
+  update(dt) {
+    if (!this.nav) {
+      const nav = this.ctx.world && this.ctx.world.nav;
+      if (!nav || nav.empty) return;
+      this._bindNav(nav);
+    }
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.1);
+    this._time += dt;
+    this._frame++;
+    this._readSettings();
+    this._readCamera();
+    const pl = this.ctx.player;
+    const pp = pl && pl.position;
+    if (pp) {
+      const vx = (pp.x - this.px) / dt;
+      const vz = (pp.z - this.pz) / dt;
+      this.pv = this._hasPlayer ? Math.min(10, Math.hypot(vx, vz)) : 0;
+      this.px = pp.x;
+      this.pz = pp.z;
+      this._hasPlayer = !(pp.y > (this._heightAt(pp.x, pp.z) || 0) + 4); // flying: not an obstacle
+    } else if (this._hasCam) {
+      this.px = this.camX;
+      this.pz = this.camZ;
+      this._hasPlayer = false;
+    }
+    const centreX = pp ? pp.x : this.camX;
+    const centreZ = pp ? pp.z : this.camZ;
+    // the clock and the lanes
+    if (this._time - this._clockAt > 5 || this._clockAt < 0) {
+      this._clockAt = this._time;
+      this._readClock();
+      this._rebuildAt = -1;
+    }
+    const moved = Math.hypot(centreX - this.cx, centreZ - this.cz);
+    if (this._rebuildAt < 0 || moved > 20 || this._time - this._rebuildAt > 6 || (this.places && this.places.version !== this._placesVersion)) {
+      // a jump further than the radius is a teleport: start afresh
+      if (moved > this.radius && !this._fresh) this.reset();
+      this.cx = centreX;
+      this.cz = centreZ;
+      this._rebuildAt = this._time;
+      this._placesVersion = this.places ? this.places.version : 0;
+      this._rebuildLanes();
+      this._rebuildFixed();
+    }
+    // spawn
+    const initial = this._fresh;
+    if (initial) {
+      let guard = 0;
+      while (this.count < this.expected + this.expectedFixed && this.count < this.maxAgents && guard++ < 4000) {
+        if (this._spawnOne(true) === 0 && guard > 200) break;
+      }
+      this._fillFixed(true, 1e9);
+      this._fresh = false;
+      // let them spread out a little: no lock-step at the start
+      for (let i = 0; i < this.cap; i++) if (this.mode[i] === MODE.WALK) this.think[i] = this.rng.next() * 2;
+    } else {
+      let budget = 4;
+      const want = this.expected * 0.97;
+      let walkers = 0;
+      for (let q = 0; q < this.nLanes; q++) walkers += this.laneCnt[q];
+      while (budget-- > 0 && walkers < want && this.count < this.maxAgents) {
+        const n = this._spawnOne(false);
+        if (n === 0) break;
+        walkers += n;
+      }
+      if ((this._frame & 7) === 0) this._fillFixed(false, 6);
+    }
+    this._buildGrid();
+    this._simulate(dt);
+    if (this._frame % 30 === 0) this._despawnSurplus();
+    this._sound(dt);
+  }
+
+  _buildGrid() {
+    const R = this.radius + 40;
+    const n = Math.ceil((2 * R) / CELL);
+    if (this._gn !== n) {
+      this._gn = n;
+      this._head = new Int32Array(n * n);
+    }
+    this._gx0 = this.cx - R;
+    this._gz0 = this.cz - R;
+    const head = this._head;
+    head.fill(NONE);
+    const next = this._next;
+    for (let i = 0; i < this.cap; i++) {
+      if (this.mode[i] === MODE.FREE) continue;
+      const ci = Math.floor((this.x[i] - this._gx0) / CELL);
+      const cj = Math.floor((this.z[i] - this._gz0) / CELL);
+      if (ci < 0 || cj < 0 || ci >= n || cj >= n) {
+        next[i] = NONE;
+        continue;
+      }
+      const c = cj * n + ci;
+      next[i] = head[c];
+      head[c] = i;
+    }
+  }
+
+  _simulate(dt) {
+    const N = this.cap;
+    const st = this.statsN;
+    st.walk = st.stand = st.sit = st.idle = st.cross = st.wait = 0;
+    const R2 = (this.radius + 25) * (this.radius + 25);
+    for (let i = 0; i < N; i++) {
+      const m = this.mode[i];
+      if (m === MODE.FREE) continue;
+      // far away: gone (beyond the draw distance, so nobody sees it)
+      const dx = this.x[i] - this.cx;
+      const dz = this.z[i] - this.cz;
+      if (dx * dx + dz * dz > R2) {
+        this.release(i);
+        continue;
+      }
+      if (m === MODE.WALK) this._walk(i, dt);
+      else if (m === MODE.STAND) this._stand(i, dt);
+      else if (m === MODE.SIT || m === MODE.IDLE) this._still(i, dt);
+      else if (m === MODE.JOIN || m === MODE.LEAVE) this._straight(i, dt);
+      const m2 = this.mode[i];
+      if (m2 === MODE.WALK) {
+        st.walk++;
+        if (this.cursors[i].onStep && this.key1[i] >= 0) st.cross++;
+        if (this.waitKey[i] >= 0) st.wait++;
+      } else if (m2 === MODE.STAND) st.stand++;
+      else if (m2 === MODE.SIT) st.sit++;
+      else if (m2 !== MODE.FREE) st.idle++;
+      // the gait
+      if (m2 !== MODE.FREE) {
+        const v = this.v[i];
+        if (v > 0.01) {
+          const H = this.rec[i * STRIDE + L.H];
+          const S = H * (0.48 + 0.25 * Math.min(v, 2.2));
+          this.phase[i] = (this.phase[i] + (dt * v) / S) % 1;
+        }
+        // head
+        this.head[i] += (this.headT[i] - this.head[i]) * Math.min(1, dt * 2.5);
+      }
+    }
+  }
+
+  /** Neighbours ahead: sets this.vCap[i] and returns the wanted lateral shift. */
+  _avoid(i, lat, hw, v) {
+    const hx = this.hx[i];
+    const hz = this.hz[i];
+    const rx = -hz; // right of the heading
+    const rz = hx;
+    const xi = this.x[i];
+    const zi = this.z[i];
+    const look = 2.2 + v * 1.6;
+    let vCap = 9;
+    let shift = 0;
+    let bestA = look;
+    let crowd = 0;
+    const n = this._gn;
+    const ci = Math.floor((xi - this._gx0) / CELL);
+    const cj = Math.floor((zi - this._gz0) / CELL);
+    const head = this._head;
+    const next = this._next;
+    const lead = this.leader[i];
+    const W = 0.58;
+    for (let b = cj - 1; b <= cj + 1; b++) {
+      if (b < 0 || b >= n) continue;
+      for (let a = ci - 1; a <= ci + 1; a++) {
+        if (a < 0 || a >= n) continue;
+        for (let j = head[b * n + a]; j >= 0; j = next[j]) {
+          if (j === i) continue;
+          const dx = this.x[j] - xi;
+          const dz = this.z[j] - zi;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > 9) continue;
+          crowd++;
+          // the same group keeps its own formation
+          if (lead >= 0 ? j === lead || this.leader[j] === lead : this.leader[j] === i) continue;
+          const ahead = dx * hx + dz * hz;
+          if (ahead <= 0.05 || ahead > look) continue;
+          const c = dx * rx + dz * rz;
+          if (c > W + 0.1 || c < -W - 0.1) continue;
+          const dot = this.hx[j] * hx + this.hz[j] * hz;
+          const vj = this.mode[j] === MODE.WALK || this.mode[j] === MODE.JOIN ? this.v[j] : 0;
+          if (dot > 0.3 && vj > 0.05) {
+            // the same way: follow, or overtake on the left when there is room
+            if (vj < v - 0.12 && ahead < 2.6 && lat - 0.75 > -hw + 0.2 && this.leader[i] < 0) {
+              if (ahead < bestA) {
+                bestA = ahead;
+                shift = c - W - 0.1; // pass with them on the right
+              }
+            } else {
+              const cap = vj + (ahead - 0.9) * 0.9;
+              if (cap < vCap) vCap = cap;
+            }
+          } else if (dot < -0.3 && vj > 0.05) {
+            // oncoming: both keep right
+            if (ahead < bestA) {
+              bestA = ahead;
+              shift = c < W * 0.5 ? c + W + 0.05 : c - W - 0.05;
+            }
+          } else {
+            // standing, sitting or crossing our way: go round on the side with room, else wait
+            const want = c > 0 ? c - W - 0.1 : c + W + 0.1;
+            const room = lat + want < hw - 0.15 && lat + want > -hw + 0.15;
+            if (room && ahead < bestA) {
+              bestA = ahead;
+              shift = want;
+            }
+            if (!room || ahead < 0.8) {
+              const cap = (ahead - 0.6) * 1.2;
+              if (cap < vCap) vCap = cap;
+            }
+          }
+        }
+      }
+    }
+    // the player is an obstacle: never walk through, never push
+    if (this._hasPlayer) {
+      const dx = this.px - xi;
+      const dz = this.pz - zi;
+      const ahead = dx * hx + dz * hz;
+      if (ahead > 0 && ahead < look + 1) {
+        const c = dx * rx + dz * rz;
+        const Wp = 0.7;
+        if (c < Wp && c > -Wp) {
+          const want = c > 0 ? c - Wp - 0.05 : c + Wp + 0.05;
+          const room = lat + want < hw - 0.1 && lat + want > -hw + 0.1;
+          if (room && ahead < bestA + 1) shift = want;
+          if (!room || ahead < 1.0) {
+            const cap = (ahead - 0.75) * 1.2;
+            if (cap < vCap) vCap = cap;
+          }
+        }
+      }
+    }
+    // a dense crowd walks slower (Weidmann)
+    if (crowd > 4) vCap = Math.min(vCap, this.vPref[i] * Math.max(0.72, 1 - 0.035 * (crowd - 4)));
+    this.vCap[i] = vCap < 0 ? 0 : vCap;
+    return shift;
+  }
+
+  _walk(i, dt) {
+    const c = this.cursors[i];
+    const w = this.walk;
+    const rng = this.rng;
+    const occ = this.nav.occupancy;
+    const sig = this.nav.signals;
+    let target = this.vPref[i];
+    // the leader of a group sets the pace and the way
+    const ld = this.leader[i];
+    if (ld >= 0) {
+      if (this.mode[ld] === MODE.FREE || this.gen[ld] !== this.leaderGen[i]) {
+        this.leader[i] = NONE;
+      } else {
+        const ddx = this.x[ld] - this.x[i];
+        const ddz = this.z[ld] - this.z[i];
+        const dist = Math.hypot(ddx, ddz);
+        if (dist > 16) {
+          this.leader[i] = NONE;
+        } else {
+          const along = ddx * this.hx[i] + ddz * this.hz[i] - this.back[i];
+          const lv = this.mode[ld] === MODE.WALK || this.mode[ld] === MODE.JOIN ? this.v[ld] : 0;
+          target = Math.max(0, Math.min(this.vPref[i] + 0.4, lv + along * 0.9));
+          if (lv < 0.05 && along < 0.4) target = 0;
+          if (c.next < 0 && (c.toEnd() < 12 || c.wd !== this.cursors[ld].wd)) this._chooseNext(i, c);
+          // stand with the leader
+          if (this.mode[ld] === MODE.STAND && dist < 6 && this.v[i] < 0.15) {
+            this._startStand(i, this.why[ld], 1e9, this.tx[ld], this.tz[ld]);
+            this.timer[i] = this.timer[ld] + 0.3;
+            return;
+          }
+        }
+      }
+    }
+    // choose the next lane in good time
+    if (c.next < 0 && !c.onStep && c.toEnd() < 15 && ld < 0) this._chooseNext(i, c);
+    // a crossing ahead: decide at the kerb
+    let kerbCap = 9;
+    if (c.next >= 0 && !c.onStep && c.step.cross !== CROSS.NONE && !this.go[i]) {
+      const toEnd = c.toEnd();
+      if (toEnd < 1.6) {
+        if (this._mayCross(i, c, sig, occ)) {
+          this.go[i] = 1;
+          if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
+          this.waitKey[i] = NONE;
+        } else {
+          if (this.waitKey[i] < 0 && c.step.key >= 0) {
+            occ.crossWait(c.step.key, 1);
+            this.waitKey[i] = c.step.key;
+          }
+          kerbCap = Math.max(0, (toEnd - 0.05) * 1.5);
+        }
+      } else {
+        kerbCap = Math.max(0.6, (toEnd - 0.05) * 1.5 + 0.3);
+      }
+    }
+    if (c.onStep && this.key1[i] >= 0) {
+      // on the carriageway: hurry, more when the light runs out
+      target *= 1.12;
+      if (c.step.cross === CROSS.SIGNAL && sig.pedestrian(this.key1[i]) !== WALK.GO) target *= 1.25;
+    }
+    // neighbours (the far ones every third frame)
+    const camD2 = (this.x[i] - this.camX) ** 2 + (this.z[i] - this.camZ) ** 2;
+    const hw = c.onStep ? 1.5 : w.halfWidth(c.wd);
+    if (camD2 < 6400 || (this._frame + i) % 3 === 0) {
+      const want = this._avoid(i, c.lateral, hw, this.v[i]);
+      // the lateral target: keep right, plus the sidestep, inside the pavement
+      this.shift[i] = want !== 0 ? want : this.shift[i] * Math.max(0, 1 - dt * 0.6);
+      if (want === 0 && Math.abs(this.shift[i]) < 0.02) this.shift[i] = 0;
+    }
+    let vCap = Math.min(this.vCap[i], kerbCap);
+    if (ld >= 0 && vCap > target) vCap = 9;
+    const goal = Math.min(target, vCap);
+    const v0 = this.v[i];
+    const v = goal > v0 ? Math.min(goal, v0 + 1.1 * dt) : Math.max(goal, v0 - 3.2 * dt);
+    this.v[i] = v;
+    this.blocked[i] = v < 0.05 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
+    // lateral: towards the target at a walking pace, never a jump
+    if (!c.onStep) {
+      let latT = this.baseLat[i] + this.shift[i];
+      if (ld >= 0) latT = this.cursors[ld].lateral + this.side[i];
+      latT = Math.max(-hw + 0.2, Math.min(hw - 0.2, latT));
+      const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
+      const dl = latT - c.lateral;
+      c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
+    }
+    // move
+    if (v > 0) {
+      const prev = c.wd;
+      const was = c.onStep;
+      const ev = c.advance(v * dt);
+      // the lane changes only when the next one is joined; a step starts when the cursor leaves a lane
+      if (c.wd !== prev) this._joined(i, prev, c, occ);
+      if (c.onStep && (!was || c.wd !== prev)) this._enterStep(i, c, occ);
+      if (ev === EV_HELD) this._turnBack(i, c);
+      this.walked[i] += v * dt;
+    }
+    c.sample(_sample);
+    this.x[i] = _sample.x;
+    this.y[i] = _sample.y;
+    this.z[i] = _sample.z;
+    // the body turns smoothly
+    const hx = _sample.hx;
+    const hz = _sample.hz;
+    this.hx[i] = hx;
+    this.hz[i] = hz;
+    turnTo(this, i, Math.atan2(-hx, -hz), dt * 4);
+    // decisions now and then
+    this.think[i] -= dt;
+    if (this.think[i] <= 0) {
+      this.think[i] = 0.7 + rng.next() * 0.6;
+      this._decide(i, c);
+    }
+    // stuck behind something for a long time: turn round
+    if (this.blocked[i] > 12 && ld < 0) {
+      this.blocked[i] = 0;
+      this._turnBack(i, c);
+    }
+  }
+
+  /** May agent i step onto the carriageway now? */
+  _mayCross(i, c, sig, occ) {
+    const st = c.step;
+    const zone = this.lane[i] >= 0 ? this.laneZone[this.lane[i]] : ZONE.C;
+    if (st.cross === CROSS.SIGNAL) {
+      const a = sig.pedestrian(st.key);
+      const b = st.key2 >= 0 ? sig.pedestrian(st.key2) : WALK.GO;
+      if ((a === WALK.GO || a === WALK.NONE) && (b === WALK.GO || b === WALK.NONE)) return true;
+      // a few cross on red when the road is empty: 10 % on Nevsky and the main streets, 40 % on quiet ones
+      const comply = zone === ZONE.C || zone === ZONE.D || zone === ZONE.NIGHT || zone === ZONE.E ? 0.6 : 0.9;
+      if (this.jay[i] > comply && occ.crossingClear(st.key, 9) && (st.key2 < 0 || occ.crossingClear(st.key2, 9))) return true;
+      return false;
+    }
+    const horizon = st.cross === CROSS.ZEBRA ? 3.5 : 5.5;
+    return occ.crossingClear(st.key, horizon) && (st.key2 < 0 || occ.crossingClear(st.key2, horizon));
+  }
+
+  _enterStep(i, c, occ) {
+    const st = c.step;
+    this.go[i] = 0;
+    if (this.waitKey[i] >= 0) {
+      occ.crossWait(this.waitKey[i], -1);
+      this.waitKey[i] = NONE;
+    }
+    if (st.cross !== CROSS.NONE) {
+      if (st.key >= 0) {
+        occ.crossEnter(st.key);
+        this.key1[i] = st.key;
+      }
+      if (st.key2 >= 0) {
+        occ.crossEnter(st.key2);
+        this.key2[i] = st.key2;
+      }
+    }
+  }
+
+  _joined(i, prev, c, occ) {
+    if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
+    this.waitKey[i] = NONE;
+    if (this.key1[i] >= 0) occ.crossLeave(this.key1[i]);
+    if (this.key2[i] >= 0) occ.crossLeave(this.key2[i]);
+    this.key1[i] = this.key2[i] = NONE;
+    this.go[i] = 0;
+    this._prevWd[i] = prev;
+    const ln = this._laneOf[c.wd >> 1];
+    if (ln !== this.lane[i]) {
+      if (this.lane[i] >= 0) this.laneCnt[this.lane[i]]--;
+      this.lane[i] = ln;
+      if (ln >= 0) this.laneCnt[ln]++;
+    }
+    // the new lane has its own width: keep right on it
+    const hw = this.walk.halfWidth(c.wd);
+    if (this.leader[i] < 0) this.baseLat[i] = this._keepRight(hw, hashFloat('lat', i, this.gen[i]));
+  }
+
+  /** Turn round on the spot (a dead end, or a way that stays blocked). */
+  _turnBack(i, c) {
+    if (c.onStep) return;
+    const occ = this.nav.occupancy;
+    if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
+    this.waitKey[i] = NONE;
+    this.go[i] = 0;
+    const len = this.walk.length(c.wd);
+    const lat = c.lateral;
+    c.place(c.wd ^ 1, Math.max(0, len - c.s), -lat);
+    this.v[i] = 0;
+  }
+
+  /** Occasional decisions of a walker: stop at a shop window, take a photograph, look around. */
+  _decide(i, c) {
+    const rng = this.rng;
+    const k = this.kind[i];
+    if (this.leader[i] >= 0) {
+      this.headT[i] = (rng.next() - 0.5) * 0.5;
+      return;
+    }
+    // look around: tourists a lot, residents little
+    const wander = k === KIND.TOURIST || k === KIND.GUIDE || k === KIND.CHILD ? 0.9 : 0.3;
+    this.headT[i] = rng.next() < 0.5 ? 0 : (rng.next() - 0.5) * wander;
+    if (c.onStep || c.step.cross !== CROSS.NONE && c.next >= 0 && c.toEnd() < 6) return;
+    const P = this.places;
+    const tourist = k === KIND.TOURIST || k === KIND.GUIDE;
+    // guided groups halt at the sights: 3-6 min in a semicircle (shortened)
+    if (k === KIND.GUIDE && P && this.walked[i] > this.nextStop[i]) {
+      const lm = P.landmarkNear(this.x[i], this.z[i], 140);
+      if (lm) {
+        this.nextStop[i] = this.walked[i] + 150 + rng.next() * 150;
+        this._startStand(i, WHY.GUIDE, 60 + rng.next() * 120, lm.x, lm.z);
+        return;
+      }
+    }
+    // tourists photograph every 40-120 m, towards a landmark within 300 m (life.md 6.3)
+    if (tourist && k !== KIND.GUIDE && P && this.walked[i] > this.nextStop[i]) {
+      this.nextStop[i] = this.walked[i] + 40 + rng.next() * 80;
+      const lm = P.landmarkNear(this.x[i], this.z[i], 300);
+      if (lm && rng.next() < 0.7) {
+        this._startStand(i, WHY.PHOTO, 5 + rng.next() * 20, lm.x, lm.z);
+        return;
+      }
+    }
+    // shop windows (3-8 s) and the phone
+    if (P && (k === KIND.RESIDENT || k === KIND.TOURIST || k === KIND.STUDENT || k === KIND.ELDERLY)) {
+      if (P.nearest(PLACE.SHOP, this.x[i], this.z[i], 7, _phit) && rng.next() < (tourist ? 0.12 : 0.05)) {
+        this._startStand(i, WHY.WINDOW, 3 + rng.next() * 5, _phit.x, _phit.z);
+        return;
+      }
+    }
+    if (k === KIND.CLEANER && rng.next() < 0.15) {
+      this._startStand(i, WHY.SWEEP, 8 + rng.next() * 20, this.x[i] + this.hx[i], this.z[i] + this.hz[i]);
+      return;
+    }
+    if (k === KIND.RESIDENT && rng.next() < 0.004) this._startStand(i, WHY.PHONE, 3 + rng.next() * 8, this.x[i] + this.hx[i], this.z[i] + this.hz[i]);
+  }
+
+  /** Stop and stand facing a point for `t` seconds (followers stand with their leader). */
+  _startStand(i, why, t, fx, fz) {
+    const c = this.cursors[i];
+    if (c.onStep) return;
+    this.mode[i] = MODE.STAND;
+    this.why[i] = why;
+    this.timer[i] = t;
+    this.tx[i] = fx;
+    this.tz[i] = fz;
+    let yaw = Math.atan2(-(fx - this.x[i]), -(fz - this.z[i]));
+    let arms = this.armsWalk[i];
+    if (why === WHY.PHOTO) arms = this.rng.next() < 0.6 ? ARM.PHOTO + 16 * ARM.PHOTO : arms;
+    else if (why === WHY.PHONE) arms = ARM.PHONE + (arms & ~15);
+    else if (why === WHY.GUIDE) {
+      if (this.kind[i] === KIND.GUIDE) yaw += Math.PI; // the guide faces the group, back to the sight
+      else if (this.rng.next() < 0.3) arms = ARM.PHOTO + 16 * ARM.PHOTO;
+    } else if (why === WHY.WINDOW || why === WHY.TALK) {
+      if ((arms & 15) === ARM.SWING) arms = (arms & ~15) | (this.rng.next() < 0.5 ? ARM.HANG : ARM.BEHIND);
+      if ((arms >> 4) === ARM.SWING) arms = (arms & 15) | (16 * ARM.HANG);
+    }
+    this.arms[i] = arms;
+    this.tyaw[i] = yaw;
+    if (this.leader[i] >= 0 && why !== WHY.GUIDE) {
+      // a follower faces the same way as the leader, or the leader when talking
+      this.tyaw[i] = why === WHY.TALK ? Math.atan2(-(this.x[this.leader[i]] - this.x[i]), -(this.z[this.leader[i]] - this.z[i])) : yaw;
+    }
+  }
+
+  _stand(i, dt) {
+    const c = this.cursors[i];
+    const v0 = this.v[i];
+    this.v[i] = Math.max(0, v0 - 3 * dt);
+    if (this.v[i] > 0) {
+      c.advance(this.v[i] * dt);
+      c.sample(_sample);
+      this.x[i] = _sample.x;
+      this.y[i] = _sample.y;
+      this.z[i] = _sample.z;
+    }
+    turnTo(this, i, this.tyaw[i], dt * 2.5);
+    this.timer[i] -= dt;
+    const ld = this.leader[i];
+    let done = this.timer[i] <= 0;
+    if (ld >= 0 && (this.mode[ld] !== MODE.STAND || this.gen[ld] !== this.leaderGen[i])) done = true;
+    if (done) {
+      this.mode[i] = MODE.WALK;
+      this.arms[i] = this.armsWalk[i];
+      this.why[i] = WHY.NONE;
+      this.headT[i] = 0;
+    } else if (this.why[i] === WHY.PHOTO || this.why[i] === WHY.GUIDE) {
+      // looking at the sight
+      if (((this._frame + i) & 63) === 0) this.headT[i] = (this.rng.next() - 0.5) * 0.5;
+    }
+  }
+
+  /** Sitting, waiting at a stop, standing on a square: until the time runs out, then walk off. */
+  _still(i, dt) {
+    this.v[i] = 0;
+    turnTo(this, i, this.tyaw[i], dt * 2);
+    this.timer[i] -= dt;
+    if (((this._frame + i) & 127) === 0) this.headT[i] = (this.rng.next() - 0.5) * (this.why[i] === WHY.STOP ? 1.2 : 0.7);
+    if (this.timer[i] > 0) return;
+    if (this.mode[i] === MODE.SIT) {
+      // stand up first
+      this.sit[i] = Math.max(0, this.sit[i] - dt * 1.2);
+      if (this.sit[i] > 0) return;
+      if (this.seatTile[i] && this.places) this.places.freeSeat(this.seatTile[i], this.seat[i] >> 2, this.seat[i] & 3);
+      this.seatTile[i] = null;
+    }
+    if (this.fixedId[i] >= 0) {
+      const f = this._fixedList[this.fixedId[i]];
+      if (f && f.agent === i) f.agent = NONE;
+      this.fixedId[i] = NONE;
+    }
+    // walk off to the nearest lane
+    const wd = this.walk.nearest(this.x[i], this.z[i], 120, _whit);
+    if (wd < 0 || this._laneOf[wd >> 1] < 0) {
+      this.release(i);
+      return;
+    }
+    const dir = this.rng.next() < 0.5 ? 1 : 0;
+    const wdj = wd | dir;
+    const len = this.walk.length(wdj);
+    const s = dir ? len - _whit.s : _whit.s;
+    const lat = this._keepRight(this.walk.halfWidth(wdj), this.rng.next());
+    this.arms[i] = this.armsWalk[i];
+    this.sit[i] = 0;
+    this._startJoin(i, wdj, Math.max(0, Math.min(len, s)), lat);
+  }
+
+  /** Straight walks: out of a door to the pavement, across a square, off a bench. */
+  _straight(i, dt) {
+    const dx = this.tx[i] - this.x[i];
+    const dz = this.tz[i] - this.z[i];
+    const d = Math.hypot(dx, dz);
+    const vT = Math.min(this.vPref[i], 0.4 + d * 0.8);
+    this.v[i] = Math.min(vT, this.v[i] + 1.2 * dt);
+    // the player and the others: wait rather than walk through
+    if (d > 0.01) {
+      this.hx[i] = dx / d;
+      this.hz[i] = dz / d;
+    }
+    if ((this._frame + i) % 3 === 0) this._avoid(i, 0, 9, this.v[i]);
+    if (this.vCap[i] < this.v[i] && this.blocked[i] < 4) this.v[i] = this.vCap[i];
+    this.blocked[i] = this.v[i] < 0.05 ? this.blocked[i] + dt : 0;
+    const step = this.v[i] * dt;
+    if (d <= step + 0.02) {
+      if (this.mode[i] === MODE.LEAVE) {
+        this.release(i);
+        return;
+      }
+      this._placeWalker(i, this.joinWd[i], this.joinS[i], this.baseLat[i]);
+      this.joinWd[i] = NONE;
+      return;
+    }
+    this.x[i] += (dx / d) * step;
+    this.z[i] += (dz / d) * step;
+    this.y[i] = this._heightAt(this.x[i], this.z[i]);
+    turnTo(this, i, Math.atan2(-dx, -dz), dt * 4);
+  }
+
+  /** Take people away where there are too many, out of sight. */
+  _despawnSurplus() {
+    const over = this.count - (this.expected + this.expectedFixed) * 1.12 - 4;
+    let budget = over > 0 ? Math.ceil(over / 4) : 0;
+    for (let i = 0; i < this.cap; i++) {
+      if (this.mode[i] !== MODE.WALK || this.leader[i] >= 0) continue;
+      const ln = this.lane[i];
+      const surplus = ln < 0 || this.laneCnt[ln] > this.laneExp[ln] * 1.8 + 1.5;
+      if (!(surplus || budget > 0)) continue;
+      if (this.visible(this.x[i], this.y[i], this.z[i])) continue;
+      if (!surplus && this.rng.next() > 0.3) continue;
+      // the followers walk on alone (they detach when their leader is gone)
+      this.release(i);
+      budget--;
+    }
+  }
+
+  /* ------------------------------------------------------------------------------------------- sound */
+
+  _sound(dt) {
+    const A = this.ctx.audio;
+    if (!A || this._soundFailed) return;
+    try {
+      // the murmur of the crowd: how many people within 25 m of the listener
+      let n = 0;
+      let nearest = 0;
+      for (let i = 0; i < this.cap; i++) {
+        if (this.mode[i] === MODE.FREE) continue;
+        const d2 = (this.x[i] - this.camX) ** 2 + (this.z[i] - this.camZ) ** 2;
+        if (d2 < 625) n++;
+        if (d2 < 144 && this.v[i] > 0.4 && nearest < 6) {
+          // footsteps of the nearest walkers, on each heel strike
+          const ph = this.phase[i];
+          const H = this.rec[i * STRIDE + L.H];
+          const S = H * (0.48 + 0.25 * Math.min(this.v[i], 2.2));
+          const prev = ph - (dt * this.v[i]) / S;
+          if ((prev < 0 && ph >= 0) || (prev < 0.5 && ph >= 0.5)) {
+            nearest++;
+            if (typeof A.playAt === 'function' && this._stepBudget > 0) {
+              this._stepBudget--;
+              A.playAt('people.step', { x: this.x[i], y: this.y[i], z: this.z[i] }, { gain: 0.25 + 0.15 * Math.min(1, this.v[i] / 1.6), wet: this.weather.rain > 0.05, snow: this.weather.snow > 0.1 });
+            }
+          }
+        }
+      }
+      this._stepBudget = Math.min(8, this._stepBudget + dt * 8);
+      const level = Math.min(1, n / 40);
+      if (typeof A.loopOn === 'function') {
+        if (!this._murmur && level > 0.02) this._murmur = A.loopOn('people.crowd', () => ({ x: this.camX, y: this.camY, z: this.camZ }), { gain: 0, follow: true }) || null;
+        if (this._murmur && Math.abs(level - this._murmurLevel) > 0.02) {
+          this._murmurLevel = level;
+          const h = this._murmur;
+          if (typeof h.setGain === 'function') h.setGain(level);
+          else if (h.gain && typeof h.gain.setTargetAtTime === 'function') h.gain.setTargetAtTime(level, 0, 0.5);
+        }
+      }
+    } catch (err) {
+      this._soundFailed = true;
+      console.warn('[pedestrians] sound disabled:', err && err.message);
+    }
+  }
+
+  /* -------------------------------------------------------------------------------------------- draw */
+
+  /**
+   * Fill the renderer's buffers with what the camera can see.
+   * @param {import('./render.js').PeopleRenderer} R
+   */
+  draw(R) {
+    const n = this.count;
+    for (const l of R.lods) {
+      l.reserve(Math.min(n, l === R.lods[0] ? 96 : n));
+      l.count = 0;
+    }
+    R.shadows.reserve(n);
+    R.shadows.count = 0;
+    R.umbrellas.reserve(64);
+    R.umbrellas.count = 0;
+    const near = this.lodNear || 18;
+    const mid = this.lodMid || 60;
+    const D = this.drawDist;
+    const rec = this.rec;
+    const s = this._sphere;
+    const lod0Cap = R.lods[0].capacity;
+    const shD = Math.min(D, 90);
+    let drawn = 0;
+    for (let i = 0; i < this.cap; i++) {
+      if (this.mode[i] === MODE.FREE) continue;
+      const dx = this.x[i] - this.camX;
+      const dy = this.y[i] - this.camY;
+      const dz = this.z[i] - this.camZ;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > D) continue;
+      if (this._hasCam) {
+        s.center.set(this.x[i], this.y[i] + 0.9, this.z[i]);
+        s.radius = 1.2;
+        if (!this._frustum.intersectsSphere(s)) continue;
+      }
+      let lod = d < near ? 0 : d < mid ? 1 : 2;
+      if (lod === 0 && R.lods[0].count >= lod0Cap) lod = 1;
+      const l = R.lods[lod];
+      if (l.count >= l.capacity) continue;
+      const o = i * STRIDE;
+      const out = l.data;
+      const p = l.count * STRIDE;
+      for (let k = 0; k < STRIDE; k++) out[p + k] = rec[o + k];
+      out[p + L.X] = this.x[i];
+      out[p + L.Y] = this.y[i];
+      out[p + L.Z] = this.z[i];
+      out[p + L.YAW] = this.yaw[i];
+      out[p + L.PHASE] = this.phase[i];
+      out[p + L.SPEED] = this.mode[i] === MODE.SIT ? 0 : this.v[i];
+      out[p + L.SIT] = this.mode[i] === MODE.SIT ? this.sit[i] : 0;
+      out[p + L.HEAD] = this.head[i];
+      out[p + L.ARMS] = this.arms[i];
+      out[p + L.FADE] = d > D - 15 ? Math.max(0, (D - d) / 15) : 1;
+      l.count++;
+      drawn++;
+      if (d < shD && R.shadows.count < R.shadows.capacity) {
+        const sh = R.shadows.data;
+        const q = R.shadows.count * 4;
+        sh[q] = this.x[i];
+        sh[q + 1] = this.y[i];
+        sh[q + 2] = this.z[i];
+        sh[q + 3] = (this.mode[i] === MODE.SIT ? 0.4 : 0.3) * (rec[o + L.H] / 1.75);
+        R.shadows.count++;
+      }
+      if (this.umb[i] >= 0 && this.mode[i] !== MODE.SIT && d < 120 && R.umbrellas.count < R.umbrellas.capacity) writeUmbrellaRec(R.umbrellas, out, p, this.umb[i]);
+    }
+    this.drawn = drawn;
+  }
+
+  /** People within `r` of a point: agent indices into `out` (an Int32Array or array); returns the count. */
+  near(x, z, r, out) {
+    let n = 0;
+    const r2 = r * r;
+    for (let i = 0; i < this.cap && n < out.length; i++) {
+      if (this.mode[i] === MODE.FREE) continue;
+      const dx = this.x[i] - x;
+      const dz = this.z[i] - z;
+      if (dx * dx + dz * dz <= r2) out[n++] = i;
+    }
+    return n;
+  }
+
+  stats() {
+    let lanesExp = 0;
+    for (let q = 0; q < this.nLanes; q++) lanesExp += this.laneExp[q];
+    return {
+      agents: this.count,
+      drawn: this.drawn || 0,
+      expected: Math.round(lanesExp + this.expectedFixed),
+      lanes: this.nLanes,
+      spawned: this.spawned,
+      removed: this.removed,
+      ...this.statsN,
+    };
+  }
+
+  dispose() {
+    this.reset();
+    for (const f of this._offs) if (typeof f === 'function') f();
+    const h = this._murmur;
+    if (h) {
+      try {
+        if (typeof h.stop === 'function') h.stop();
+        else if (typeof h === 'function') h();
+      } catch (err) {
+        /* ignore */
+      }
+    }
+    this._murmur = null;
+  }
+}
+
+/** Nevsky's sides (life.md 6.2): the north pavement is the sunny one. */
+function sideK(zone, north) {
+  if (zone !== ZONE.N1 && zone !== ZONE.N2) return 1;
+  return north ? 1.3 : 0.8;
+}
+
+/** Turn the body yaw of agent `i` towards `target` by at most `rate` radians. */
+function turnTo(cr, i, target, rate) {
+  let d = target - cr.yaw[i];
+  d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+  cr.yaw[i] += d > rate ? rate : d < -rate ? -rate : d;
+}
+
+/** The umbrella in the right hand of the figure record at `p` of `data`. */
+function writeUmbrellaRec(U, data, p, colour) {
+  const k = data[p + L.H] / 1.75;
+  const yaw = data[p + L.YAW];
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const bx = 0.07 * k;
+  const by = 1.2 * k;
+  const bz = -0.3 * k;
+  const u = U.count * 8;
+  U.data[u] = data[p + L.X] + c * bx + s * bz;
+  U.data[u + 1] = data[p + L.Y] + by;
+  U.data[u + 2] = data[p + L.Z] - s * bx + c * bz;
+  U.data[u + 3] = yaw;
+  U.data[u + 4] = -0.12;
+  U.data[u + 5] = 0.05;
+  U.data[u + 6] = colour;
+  U.data[u + 7] = data[p + L.FADE];
+  U.count++;
 }
