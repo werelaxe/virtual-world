@@ -328,7 +328,7 @@ bool vegSurface(out vec3 col, out float kind) {
   vec2 fw = fwidth(vVegUv) * ${LEAF_CELL_PX}.0;
   float mip = clamp(log2(max(max(fw.x, fw.y), 1.0)) * 0.5, 0.0, 1.0);
   float thr = mix(0.45, 0.04 + 0.5 * vegDither(gl_FragCoord.yx + 5.3), mip);
-  if (tw * (1.0 + 0.8 * mip) > thr) {
+  if (tw * (1.0 + 1.5 * mip) > thr) {
     col = bark.rgb * 0.7;
     kind = 1.0;
     return true;
@@ -395,9 +395,13 @@ export function createTreeMaterial(shared, fam, lod) {
           if (nz >= vVegB.y || nz < 1.0 - vVegB.x) discard;
           vec3 vc;
           if (!vegSurface(vc, vegKind)) discard;
-          float up = smoothstep(0.2, 0.75, normalize(vVegN).y);
+          // snow lies on the upper side of limbs; on twigs it clings all round, so a snowy crown is white even
+          // seen from below
+          float ny = normalize(vVegN).y;
           float evergreen = vegSp(6, vVegA.w).z;
-          float snow = uSnow * up * (vegKind < 1.5 ? 1.0 : evergreen * 0.85);
+          float snow = vegKind < 0.5 ? uSnow * smoothstep(-0.05, 0.55, ny)
+            : vegKind < 1.5 ? uSnow * (0.55 + 0.4 * smoothstep(-0.3, 0.6, ny))
+            : uSnow * evergreen * 0.85 * smoothstep(0.2, 0.75, ny);
           if (vegKind < 1.5) vc *= 1.0 - 0.35 * uWetness;
           vc = mix(vc, vec3(0.86, 0.88, 0.92), clamp(snow, 0.0, 0.92));
           diffuseColor.rgb = vc * mix(vegKind < 0.5 ? 0.62 : 0.42, 1.0, vVegA.y);

@@ -22,7 +22,7 @@
  * T.riding                   // the vehicle the player rides, or null
  * ```
  */
-import { Vector3 } from 'three';
+import { Vector3, BufferGeometry, BufferAttribute, LineSegments, LineBasicMaterial } from 'three';
 import { MODELS, MODEL_INDEX, MODE_NAMES, boardText, WIRE } from './transit/catalog.js';
 import { buildAll } from './transit/build.js';
 import { TransitBatch, PartBatch, BoardAtlas, TLIGHTS } from './transit/render.js';
@@ -247,6 +247,84 @@ function lineupVehicles(s, list) {
 }
 
 const _cam = new Vector3();
+const _wt = new Float64Array(8);
+const _wl = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+
+/**
+ * Debug overlay: the contact wire pairs the trolleybus poles aim at (two dark lines `WIRE.tipSpacing` apart),
+ * over the trolleybus routes within `radius` of the camera and along the line-up trolleybuses. Built once per
+ * call on the main thread (a few thousand vertices); `on = false` removes it. Not part of the normal frame:
+ * the street furniture owns the real wires (street.md §6.5).
+ */
+function wireDebug(s, on, radius) {
+  const ctx = s.ctx;
+  if (s.wires) {
+    ctx.scene.remove(s.wires);
+    s.wires.geometry.dispose();
+    s.wires.material.dispose();
+    s.wires = null;
+  }
+  if (!on) return 0;
+  const pts = [];
+  const half = WIRE.tipSpacing / 2;
+  const pair = (ax, ay, az, bx, by, bz, hx, hz) => {
+    for (const side of [-half, half]) {
+      const ox = -hz * side;
+      const oz = hx * side;
+      pts.push(ax + ox, ay, az + oz, bx + ox, by, bz + oz);
+    }
+  };
+  for (const v of s.lineupVehicles || []) {
+    if (v.def.mode !== 'trolleybus') continue;
+    let prev = null;
+    for (let b = -6; b <= v.trail.length; b += 1) {
+      v.trail.at(Math.max(0, b), _wt);
+      if (!_wt[7]) continue;
+      const cur = [_wt[5] + (b < 0 ? -b * _wt[3] : 0), v.wireY, _wt[6] + (b < 0 ? -b * _wt[4] : 0)];
+      if (prev) pair(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], _wt[3], _wt[4]);
+      prev = cur;
+    }
+  }
+  const service = s.service;
+  const tr = ctx.world.nav && ctx.world.nav.transit;
+  if (service && tr) {
+    const cp = ctx.camera.position;
+    const g = tr.graphs.streets;
+    const seen = new Set();
+    for (const r of tr.routes) {
+      if (r.type !== 'trolleybus') continue;
+      for (const run of r.runs) {
+        for (let k = 0; k < run.des.length; k++) {
+          const de = run.des[k];
+          if (seen.has(de)) continue;
+          seen.add(de);
+          const len = g.length(de);
+          let px = NaN;
+          let py = 0;
+          let pz = 0;
+          for (let a = 0; a <= len + 1e-6; a += Math.min(2, len)) {
+            const p = service.wireLine(de, Math.min(a, len), _wl);
+            if (!p) break;
+            const near = Math.hypot(p.x - cp.x, p.z - cp.z) < radius;
+            if (near && px === px) pair(px, py, pz, p.x, p.y, p.z, p.hx, p.hz);
+            px = near ? p.x : NaN;
+            py = p.y;
+            pz = p.z;
+            if (len < 1e-3) break;
+          }
+        }
+      }
+    }
+  }
+  if (!pts.length) return 0;
+  const geom = new BufferGeometry();
+  geom.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3));
+  s.wires = new LineSegments(geom, new LineBasicMaterial({ color: 0x2b2622 }));
+  s.wires.frustumCulled = false;
+  s.wires.name = 'transit-debug-wires';
+  ctx.scene.add(s.wires);
+  return pts.length / 6;
+}
 
 export default {
   id: 'transit',
@@ -347,6 +425,13 @@ export default {
       wireLine(de, sAlong, out) {
         return s.service ? s.service.wireLine(de, sAlong, out) : null;
       },
+      /**
+       * Debug: draw the trolleybus contact wire pairs within `radius` metres (and along line-up
+       * trolleybuses) so the pole tips can be checked against them; `false` removes them. Returns segments.
+       */
+      showWires(on = true, radius = 400) {
+        return wireDebug(s, on, radius);
+      },
       board() {
         return s.service ? s.service.board() : false;
       },
@@ -401,6 +486,7 @@ export default {
     const s = state;
     if (!s) return;
     for (const off of s.off) if (typeof off === 'function') off();
+    wireDebug(s, false, 0);
     if (s.service) s.service.dispose();
     for (const m of [...s.sections.meshes, ...s.parts.meshes]) if (m.parent) m.parent.remove(m);
     s.sections.dispose();

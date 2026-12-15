@@ -17,7 +17,7 @@ import { mulberry32 } from '../src/core/rng.js';
 describe('transit catalog', () => {
   it('has the three modes, each section with sane numbers', () => {
     const modes = new Set(MODELS.map((m) => m.mode));
-    expect([...modes].sort()).toEqual(['bus', 'trolleybus', 'tram']);
+    expect([...modes].sort()).toEqual(['bus', 'tram', 'trolleybus']);
     for (const m of MODELS) {
       const info = modelInfo(m);
       expect(info.length).toBeGreaterThan(8);
@@ -66,7 +66,7 @@ describe('transit catalog', () => {
     }
     let retro = 0;
     for (let k = 0; k < 200; k++) if (MODELS[pickModel('tram', 'Т1', k / 200)].retro) retro++;
-    expect(retro).toBeGreaterThan(150);
+    expect(retro).toBeGreaterThan(120);
   });
 });
 

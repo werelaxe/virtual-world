@@ -144,7 +144,10 @@ describe('vessel models (life.md 8.1)', () => {
     let persons = 0;
     for (let i = 0; i < m.aux.length; i += 2) if (m.aux[i] === CODE.PERSON) persons++;
     expect(persons).toBeGreaterThan(m.seats * 10);
-    expect(m.rideSeat).toBeGreaterThan(0);
+    // the canal boat's rider stands in the aisle, so no passenger gives up a seat;
+    // on the taxi the rider takes a seat and that passenger is hidden
+    expect(m.rideSeat).toBe(0);
+    expect(buildModel(TYPES.taxi, 0).rideSeat).toBeGreaterThan(0);
   });
 });
 

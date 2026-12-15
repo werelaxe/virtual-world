@@ -444,7 +444,9 @@ const HAIR = [0x2a1d15, 0x4a3524, 0x6b4a2a, 0x1a1410, 0x8a7a6a, 0xb8a888, 0x3a2a
 
 /**
  * A seated passenger facing -Z (or +Z with `dir` -1) on a seat at height `ys` (top of the seat), feet on the
- * deck at `yd`. About 48 triangles. `seat` numbers the passenger (shader: present or not).
+ * deck at `yd`; standing (the guide, the skipper) with `standing`. About 110 triangles: legs, a torso with
+ * sloping shoulders, arms, a round head with hair or a cap. `seat` numbers the passenger (shader: present or
+ * not).
  */
 export function person(g, x, ys, z, yd, seat, rng, dir = 1, standing = false) {
   const blanket = rng.chance(0.3);
@@ -452,36 +454,43 @@ export function person(g, x, ys, z, yd, seat, rng, dir = 1, standing = false) {
   const legs = rng.pick([0x1d2533, 0x2b2b2e, 0x3a4a6a, 0x4a4036, 0x22262e]);
   const skin = rng.pick(SKINS);
   const hair = rng.pick(HAIR);
+  const cap = rng.chance(0.2) ? rng.pick([0xb83a3a, 0x2a3a6a, 0xd8d0c0, 0x303030]) : 0;
   const w = rng.range(0.36, 0.44) * (blanket ? 1.12 : 1);
-  const f = -dir;
-  if (standing) {
-    g.set(legs, CODE.PERSON, seat);
-    g.box(x - 0.15, yd, z - 0.1, x + 0.15, yd + 0.85, z + 0.1, 'b');
-    g.set(cloth, CODE.PERSON, seat);
-    g.box(x - w / 2, yd + 0.85, z - 0.12, x + w / 2, yd + 1.45, z + 0.12, 'b');
-    g.set(skin, CODE.PERSON, seat);
-    g.box(x - 0.09, yd + 1.45, z - 0.1, x + 0.09, yd + 1.66, z + 0.1, 'b');
-    g.set(hair, CODE.PERSON, seat);
-    g.box(x - 0.095, yd + 1.62, z - 0.105 + 0.03 * dir, x + 0.095, yd + 1.7, z + 0.105 + 0.03 * dir, 'b');
-    return;
-  }
-  // thighs forward of the seat, shins down to the deck
+  const f = -dir; // forward along z
+  const zf = (a, b) => [Math.min(z + f * a, z + f * b), Math.max(z + f * a, z + f * b)];
+  let y0, y1, zt;
   g.set(legs, CODE.PERSON, seat);
-  const zk = z + f * 0.42;
-  g.box(x - 0.17, ys, Math.min(z, zk), x + 0.17, ys + 0.15, Math.max(z, zk), 'b');
-  g.box(x - 0.16, yd, Math.min(zk, zk - f * 0.12), x + 0.16, ys + 0.02, Math.max(zk, zk - f * 0.12), 'bt');
-  // torso leaning back a little
+  if (standing) {
+    for (const sx of [-1, 1]) g.box(Math.min(x + sx * 0.02, x + sx * 0.15), yd, z - 0.09, Math.max(x + sx * 0.02, x + sx * 0.15), yd + 0.86, z + 0.09, 'bt');
+    y0 = yd + 0.84;
+    y1 = yd + 1.42;
+    zt = z;
+  } else {
+    // thighs forward of the seat, shins down to the deck
+    const [a0, a1] = zf(0, 0.44);
+    g.box(x - 0.17, ys, a0, x + 0.17, ys + 0.15, a1, 'b');
+    const [b0, b1] = zf(0.32, 0.46);
+    g.box(x - 0.16, yd, b0, x + 0.16, ys + 0.02, b1, 'bt');
+    y0 = ys + 0.1;
+    y1 = ys + 0.12 + rng.range(0.5, 0.6);
+    zt = z - f * 0.06;
+  }
+  // torso: narrower at the waist, shoulders sloping to the neck; arms down the sides
   g.set(cloth, CODE.PERSON, seat);
-  const zt = z - f * 0.05;
-  const h = rng.range(0.52, 0.62);
-  g.box(x - w / 2, ys + 0.12, zt - 0.13, x + w / 2, ys + 0.12 + h, zt + 0.13, 'b');
-  // head and hair
+  const hw = w / 2, wb = hw * 0.86;
+  g.prismZ([-wb, y0, wb, y0, hw, y1 - 0.09, hw - 0.1, y1, -hw + 0.1, y1, -hw, y1 - 0.09], zt - 0.12, zt + 0.12, true);
+  for (const sx of [-1, 1]) {
+    const xa = x + sx * (hw - 0.005);
+    g.box(Math.min(xa, xa + sx * 0.085), standing ? y0 - 0.06 : y0 + 0.04, zt - 0.06 + f * 0.03, Math.max(xa, xa + sx * 0.085), y1 - 0.07, zt + 0.06 + f * 0.03, 'bt');
+  }
+  // head on the shoulders: hair over the crown and down the back, or a cap with a peak
   g.set(skin, CODE.PERSON, seat);
-  const yh = ys + 0.12 + h;
-  g.box(x - 0.085, yh + 0.02, zt - 0.1, x + 0.085, yh + 0.23, zt + 0.1, 'b');
-  g.set(hair, CODE.PERSON, seat);
-  if (rng.chance(0.2)) g.set(rng.pick([0xb83a3a, 0x2a3a6a, 0xd8d0c0, 0x303030]), CODE.PERSON, seat); // a cap
-  g.box(x - 0.092, yh + 0.17, zt - 0.105 - f * 0.02, x + 0.092, yh + 0.27, zt + 0.105 - f * 0.02, 'b');
+  const yh = y1 - 0.01;
+  g.cyl(x, yh, zt, 0.098, 0.22, 6, 'y', true);
+  g.set(cap || hair, CODE.PERSON, seat);
+  g.cyl(x, yh + 0.18, zt - f * 0.005, 0.105, cap ? 0.08 : 0.06, 6, 'y', true);
+  if (cap) g.box(x - 0.08, yh + 0.18, Math.min(zt + f * 0.08, zt + f * 0.17), x + 0.08, yh + 0.2, Math.max(zt + f * 0.08, zt + f * 0.17), 'b');
+  else g.box(x - 0.09, yh + 0.07, Math.min(zt - f * 0.02, zt - f * 0.105), x + 0.09, yh + 0.19, Math.max(zt - f * 0.02, zt - f * 0.105), 'b');
 }
 
 /** Bench with a backrest across `x0..x1` at z (passengers face -Z): seat height ys over deck yd. */
@@ -645,7 +654,8 @@ function canalFontanka(g, t, lod, rng) {
   }
   names(g, hl, -L / 2 + 1.3, 3.2, fb - 0.28, 0.24);
   navLights(g, hw + 0.05, 1.9, -0.3, fb + 1.2, L / 2 - 0.4);
-  return { deck, seatsFrom: 1, ride: [0.9, deck + 0.45 + 0.75, L / 2 - 2.0] };
+  // the rider stands in the aisle between the last rows, looking over the heads
+  return { deck, seatsFrom: 1, ride: [0, deck + 1.62, L / 2 - 1.9] };
 }
 
 function canalMoika(g, t, lod, rng) {
@@ -686,7 +696,8 @@ function canalMoika(g, t, lod, rng) {
   if (lod === 0) person(g, 0.2, 0, L / 2 - 1.5, deck, 999, rng, 1, true);
   names(g, hl, -L / 2 + 1.1, 2.6, fb - 0.26, 0.22);
   navLights(g, hw, yr - 0.15, z0 + 0.2, fb + 1.0, L / 2 - 0.35);
-  return { deck, ride: [0.85, deck + 0.44 + 0.75, L / 2 - 3.6] };
+  // under the low canopy the rider sits on the step in the aisle behind the last row
+  return { deck, ride: [0, deck + 1.3, L / 2 - 2.7] };
 }
 
 function launch(g, t, lod, rng) {
@@ -985,15 +996,16 @@ function tug(g, t, lod) {
   const fb = 1.4;
   hull(g, { L, B, fb, dr: t.draught, bow: 0.35, stern: 0.18, transom: 0.5, rake: 1.0, sheer: 0.6, deck: fb, band: 0.5, flare: 0.08, sections: lod ? 8 : 12, deckColor: 0x4a3a32, roundStern: true });
   g.set(0xf0f0ec, CODE.PLAIN);
-  g.box(-2.0, fb, -4, 2.0, fb + 2.2, 2.5, 'b');
-  house(g, 1.6, -3.5, -0.5, fb + 2.2, fb + 2.5, fb + 3.4, fb + 3.55, { pitch: 0.8 });
+  // a low harbour tug: the wheelhouse and funnel stay under the Palace Bridge's closed span (life.md 8.4)
+  g.box(-2.0, fb, -4, 2.0, fb + 1.8, 2.5, 'b');
+  house(g, 1.6, -3.5, -0.5, fb + 1.8, fb + 2.1, fb + 2.9, fb + 3.05, { pitch: 0.8 });
   g.set(0x1a1a1a, CODE.PLAIN);
-  g.box(-0.6, fb + 2.2, 0.5, 0.6, t.height - 0.05, 1.8, 'b');
+  g.box(-0.6, fb + 1.8, 0.5, 0.6, t.height - 0.05, 1.8, 'b');
   g.set(0x141414, CODE.RUBBER);
   if (lod === 0) for (let z = -L / 2 + 2; z < L / 2 - 1; z += 2.5) for (const s of [1, -1]) g.cyl(s * (B / 2 + 0.05), fb - 0.5, z, 0.3, 0.3, 8, 'x', true);
-  navLights(g, 1.65, fb + 3.2, -3.0, fb + 3.0, L / 2 - 1, [t.height - 0.1, -2]);
+  navLights(g, 1.65, fb + 2.7, -3.0, fb + 2.6, L / 2 - 1, [t.height - 0.1, -2]);
   g.set(0xd8d8d4, CODE.METAL);
-  g.beam(0, fb + 3.55, -2, 0, t.height - 0.1, -2, 0.08);
+  g.beam(0, fb + 3.05, -2, 0, t.height - 0.1, -2, 0.08);
   return { deck: fb };
 }
 
@@ -1207,7 +1219,7 @@ export function buildModel(t, lod = 0) {
       const d = Math.hypot(e[0] / e[2] - info.ride[0], e[1] / e[2] - info.ride[2]);
       if (d < bd) (bd = d), (rideSeat = k);
     }
-    if (bd > 0.8) rideSeat = 0;
+    if (bd > 0.45) rideSeat = 0;
   }
   return { ...out, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
 }

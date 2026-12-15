@@ -192,7 +192,7 @@ export const TYPE_LIST = [
     label: 'Буксир',
     length: 19,
     beam: 6,
-    height: 5.2,
+    height: 4.8,
     top: 1.6,
     draught: 2,
     speed: [0, 0, 4.5],

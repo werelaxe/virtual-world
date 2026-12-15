@@ -22,8 +22,11 @@
  * For text built in a worker: import `layout`/`fitLine` (signage/text.js) and `GlyphWriter` (signage/writer.js),
  * get the metrics from `sg.metrics`, and turn the writer's data into a mesh with `sg.glyphMesh(data)`.
  *
- * `sg.items(key)` lists what hangs on tile `key` (`{k, id, x, y, z, t}`, tile-local; ids are building ids or
- * `poi:<tile>:<index>`), `sg.itemsNear(x, z, r)` searches the shown tiles in world coordinates.
+ * `sg.items(key)` lists what hangs on tile `key` (`{k, id, x, y, z, t, nx?, nz?}`, tile-local; `k` the kind:
+ * plate, name, sign, bracket, awning, plaque, heritage, blockade, metro, flag, hydrant, stair, panel; `t` the text;
+ * `nx, nz` the outward facing of the wall; ids are OSM building ids, `poi:<tile>:<index>` for Poi signs,
+ * `inv:<building>:<u>` for signs without a Poi, `prop:<tile>:<index>` for props), `sg.itemsNear(x, z, r)` searches
+ * the shown tiles in world coordinates.
  */
 import { buildAtlas, defaultMetrics, FACE, ICONS } from './signage/glyphs.js';
 import { layout, fitLine } from './signage/text.js';
@@ -257,7 +260,7 @@ const sys = {
       },
       /** A glyph mesh from a `GlyphWriter`'s data (built anywhere, e.g. in a worker). */
       glyphMesh: (data, opts = {}) => glyphMesh(data, opts.fade === false ? self._plainMaterial() : self.glyphMaterial),
-      /** What hangs on a tile: `[{k, id, x, y, z, t}]`, tile-local. */
+      /** What hangs on a tile: `[{k, id, x, y, z, t, nx?, nz?}]`, tile-local. */
       items: (key) => self._items.get(key) || [],
       /** Items within `r` metres of world point (x, z), with world positions. */
       itemsNear(x, z, r = 20) {

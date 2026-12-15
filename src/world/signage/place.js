@@ -398,8 +398,14 @@ class Placer {
     return [w.a[0] + w.dir[0] * u, y, -(w.a[1] + w.dir[1] * u)];
   }
 
-  item(k, id, p, t) {
-    this.items.push({ k, id, x: Math.round(p[0] * 100) / 100, y: Math.round(p[1] * 100) / 100, z: Math.round(p[2] * 100) / 100, t: t || '' });
+  /** An entry of the item list; `w` (the wall) adds the outward facing (nx, nz) in three.js axes. */
+  item(k, id, p, t, w) {
+    const it = { k, id, x: Math.round(p[0] * 100) / 100, y: Math.round(p[1] * 100) / 100, z: Math.round(p[2] * 100) / 100, t: t || '' };
+    if (w) {
+      it.nx = Math.round(w.normal[0] * 1000) / 1000;
+      it.nz = Math.round(-w.normal[1] * 1000) / 1000;
+    }
+    this.items.push(it);
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -618,7 +624,7 @@ class Placer {
     this.addOcc(w, uc - half, uc + half, y, y + h, 'plate');
     if (o.number) this.stats.plates++;
     else this.stats.names++;
-    this.item(o.number ? 'plate' : 'name', b.id, this.pos(w, uc, y + h / 2), `${o.street.name}${o.street.type ? ' ' + o.street.type : ''}${o.number ? ', ' + o.number : ''}`);
+    this.item(o.number ? 'plate' : 'name', b.id, this.pos(w, uc, y + h / 2), `${o.street.name}${o.street.type ? ' ' + o.street.type : ''}${o.number ? ', ' + o.number : ''}`, w);
     return y;
   }
 
@@ -717,7 +723,7 @@ class Placer {
       });
       this.addOcc(w, uc - W / 2, uc + W / 2, yc - H / 2 - (0.16), yc + H / 2, 'plaque');
       this.stats.plaques++;
-      this.item('plaque', `prop:${this.key}:${pi}`, this.pos(w, uc, yc), p.n || '');
+      this.item('plaque', `prop:${this.key}:${pi}`, this.pos(w, uc, yc), p.n || '', w);
     }
   }
 
@@ -772,7 +778,7 @@ class Placer {
       drawBlockade(this.bw, this.gw, this.m, this.frameAt(w, uc - W / 2, y0));
       this.addOcc(w, uc - W / 2, uc + W / 2, y0 - 0.65, y0 + 0.95, 'plaque');
       this.stats.blockade++;
-      this.item('blockade', b.id, this.pos(w, uc, y0 + 0.5), 'Граждане! При артобстреле эта сторона улицы наиболее опасна');
+      this.item('blockade', b.id, this.pos(w, uc, y0 + 0.5), 'Граждане! При артобстреле эта сторона улицы наиболее опасна', w);
     }
   }
 
@@ -1080,7 +1086,7 @@ class Placer {
           const hh = Math.max(cap, kind === 'panel' ? Math.min(0.62, cap + Math.max(0.16, cap * 0.7)) : cap) / 2;
           this.addOcc(w, uc - half, uc + half, yc - hh, yc + hh, 'sign');
           this.stats.signs++;
-          this.item('sign', id, this.pos(w, uc, yc), text);
+          this.item('sign', id, this.pos(w, uc, yc), text, w);
           hung = true;
         }
       }
@@ -1108,7 +1114,7 @@ class Placer {
         this.addOcc(w, ub - 0.06, ub + 0.06, yb - size / 2, yb + top + 0.06, 'bracket');
         if (pharmacy) this.stats.crosses++;
         else this.stats.brackets++;
-        this.item('bracket', id, this.pos(w, ub, yb), t.text);
+        this.item('bracket', id, this.pos(w, ub, yb), t.text, w);
         hung = true;
         break;
       }
@@ -1137,7 +1143,7 @@ class Placer {
       }
       if (n) {
         this.stats.awnings += n;
-        this.item('awning', id, this.pos(w, (f0 + f1) / 2, 2.8), t.text);
+        this.item('awning', id, this.pos(w, (f0 + f1) / 2, 2.8), t.text, w);
         hung = true;
       }
     }
@@ -1187,7 +1193,7 @@ class Placer {
       drawPlaque(this.bw, this.gw, this.m, this.frameAt(w, uc, yc), { W, H, mat: kind === 'info' ? 'graphite' : kind === 'iron' ? 'iron' : 'marble', lines, qr: kind === 'info' });
       this.addOcc(w, uc - W / 2, uc + W / 2, yc - H / 2, yc + H / 2, 'heritage');
       this.stats.heritage++;
-      this.item('heritage', b.id, this.pos(w, uc, yc), name);
+      this.item('heritage', b.id, this.pos(w, uc, yc), name, w);
     }
   }
 
@@ -1230,7 +1236,7 @@ class Placer {
       }
       if (n) {
         this.stats.flags += n;
-        this.item('flag', b.id, this.pos(w, spots[0], y), pub ? 'флаг' : 'флагодержатель');
+        this.item('flag', b.id, this.pos(w, spots[0], y), pub ? 'флаг' : 'флагодержатель', w);
       }
     }
   }
@@ -1272,7 +1278,7 @@ class Placer {
     drawServicePlate(this.bw, this.gw, this.m, this.frameAt(w, uc, y0), o);
     this.addOcc(w, uc - W / 2, uc + W / 2, y0, y0 + H, 'misc');
     this.stats.hydrants++;
-    if (hyd) this.item('hydrant', id, this.pos(w, uc, y0 + H / 2), 'ПГ');
+    if (hyd) this.item('hydrant', id, this.pos(w, uc, y0 + H / 2), 'ПГ', w);
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -1304,7 +1310,7 @@ class Placer {
                 drawStairPlate(this.bw, this.gw, this.m, this.frameAt(w, uc, yp, 0.03), { n: stair, inverse: r.chance(0.3) });
                 this.addOcc(w, uc - 0.16, uc + 0.16, yp, yp + 0.2, 'misc');
                 this.stats.stair++;
-                this.item('stair', b.id, this.pos(w, uc, yp + 0.1), `Парадная № ${stair}`);
+                this.item('stair', b.id, this.pos(w, uc, yp + 0.1), `Парадная № ${stair}`, w);
               }
             }
           }
@@ -1350,7 +1356,7 @@ class Placer {
       drawPanelNumber(this.gw, this.m, this.frameAt(w, uc, y), { text, cap, col: r.chance(0.6) ? hex('#1D1D1D') : hex('#22305A') });
       this.addOcc(w, uc - l.w / 2, uc + l.w / 2, y, y + cap, 'misc');
       this.stats.panels++;
-      this.item('panel', b.id, this.pos(w, uc, y + cap / 2), text);
+      this.item('panel', b.id, this.pos(w, uc, y + cap / 2), text, w);
     }
   }
 }

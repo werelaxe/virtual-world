@@ -79,7 +79,6 @@ class Service {
     const rain = env.rain || 0;
     const low = night > 0.12 || rain > 0.3 || !!env.lampsOn;
     const inside = night > 0.08 || (env.uniforms && env.uniforms.uSkyDark && env.uniforms.uSkyDark.value > 0.3);
-    const blink = (this._time * 1.5) % 1 < 0.5;
     for (const v of sim.vehicles) {
       let bits = (low ? TLIGHTS.LOW : 0) | (inside ? TLIGHTS.INTERIOR : 0);
       const braking = v.state === STATE.DWELL || (v.why !== WHY.NONE && v.why !== WHY.CURVE && v.v < 8);
@@ -89,7 +88,6 @@ class Service {
       v.lights = bits;
       this._doorPeople(v, dt);
     }
-    void blink;
     this._ride(dt);
     this._hints();
     this._sound(dt);
