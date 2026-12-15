@@ -147,7 +147,6 @@ if (roofOn) {
       float one = step(0.965, hSheet) * fine;
       float renew = max(step(0.94, field) * (1.0 - smoothstep(1.5, 4.0, rPx)), one);
       rc = mix(rc, vec3(0.386, 0.418, 0.434) * (0.62 + 0.1 * hSheet), renew * 0.8);
-      rFresh = rFresh || renew > 0.5;
       rPaint = rPaint && renew < 0.5;
     }
     float seamOn = 1.0;
@@ -168,7 +167,7 @@ if (roofOn) {
     float seam = roofLine(dSeam, 0.016, rfw.x) * seamOn * (1.0 - smoothstep(0.45, 1.1, fs));
     float lapLine = roofLine(dLap, 0.008, rfw.y) * fine * seamOn;
     float strength = rLow ? 0.55 : 1.0;
-    rc *= 1.0 - (0.42 * seam + 0.2 * lapLine) * strength;
+    rc *= 1.0 - (0.42 * seam + 0.11 * lapLine) * strength;
 
     if ((rF & 1) != 0) {
       // rust: streaks down the slope, more along the seams and the joints
@@ -199,7 +198,7 @@ if (roofOn) {
       float has = step(vwHash12(vec2(floor(wu), rSeed + 2.0)), 0.8);
       float glass = (1.0 - smoothstep(0.40 - rfw.x, 0.40 + rfw.x, abs(wx))) * (1.0 - smoothstep(0.58 - rfw.y, 0.58 + rfw.y, abs(wy))) * has;
       float frame = (1.0 - smoothstep(0.47 - rfw.x, 0.47 + rfw.x, abs(wx))) * (1.0 - smoothstep(0.65 - rfw.y, 0.65 + rfw.y, abs(wy))) * has;
-      rc = mix(rc, vec3(0.5, 0.51, 0.52), frame);
+      rc = mix(rc, vec3(0.2, 0.21, 0.22), frame);
       rc = mix(rc, vec3(0.03, 0.04, 0.05), glass);
       roofRough = mix(roofRough, 0.12, glass);
       roofF0 = mix(roofF0, vec3(0.06), glass);
