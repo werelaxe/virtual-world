@@ -50,6 +50,8 @@ class TilePlaces {
     this.parks = [];
     /** Bench seats taken (bit per seat, 3 seats). */
     this.taken = null;
+    /** Ground one does not walk on (`indexBlockers`). */
+    this.blockers = null;
   }
 }
 
@@ -340,6 +342,31 @@ export class Places {
 
   _tile(i, j) {
     return this.tiles.get(`${i},${j}`);
+  }
+
+  /**
+   * What lies under a point: BLOCK.FREE (pavement, path, square), BUILDING, ROADWAY, WATER, LAWN, or UNKNOWN
+   * when its tile is not read.
+   * @param {number} x @param {number} z world
+   * @returns {number}
+   */
+  blockedAt(x, z) {
+    const i = Math.floor(x / T);
+    const j = Math.floor(-z / T);
+    const t = this.tiles.get(`${i},${j}`);
+    if (!t || !t.blockers) return BLOCK.UNKNOWN;
+    const qx = (x - i * T) * 100;
+    const qy = (-z - j * T) * 100;
+    const B = t.blockers;
+    const a = Math.max(0, Math.min(BCELLS - 1, Math.floor(qx / BCELL)));
+    const b = Math.max(0, Math.min(BCELLS - 1, Math.floor(qy / BCELL)));
+    const list = B.cells[b * BCELLS + a];
+    for (let k = 0; k < list.length; k++) {
+      const P = B.polys[list[k]];
+      if (qx < P.x0 || qx > P.x1 || qy < P.y0 || qy > P.y1) continue;
+      if (inPolygon(P.p, qx, qy)) return P.kind;
+    }
+    return BLOCK.FREE;
   }
 
   /**
