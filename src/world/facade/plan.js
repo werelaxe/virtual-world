@@ -546,8 +546,10 @@ function planVolumeShape(vol, ctx) {
   const top = h - rh;
   const house = vol.house || v;
   const kind = v.k && v.k !== 'yes' ? v.k : house.k;
-  // A roof on open sides (`building=roof`, carports, canopies): only a fascia under the roof, no walls.
-  if (OPEN_KINDS.has(kind) && top - base > 0.6) base = top - FASCIA;
+  // A roof on open sides (`building=roof`, carports, canopies): only a fascia under the roof, no walls. One that the
+  // data lifts off the ground (`mh`) spans a passage between two wings: it stays a mass and wears their paint.
+  const bridge = OPEN_KINDS.has(kind) && base > 0.5;
+  if (OPEN_KINDS.has(kind) && !bridge && top - base > 0.6) base = top - FASCIA;
   const H = top - base;
   const bid = v.b !== undefined ? v.b : v.id;
   const st = styleOf(v);
@@ -595,11 +597,37 @@ function planVolumeShape(vol, ctx) {
     v, vol, bid, st, B, house, kind, area, sacral, palace, blank, drum,
     rings: fp.rings, flags: fp.flags, segs, base, top, H, h, rh, shape, lvData,
     bbox: [xmin, ymin, xmax, ymax],
-    raised: base > 0.5, passageOnly: !!vol.passageOnly, ph: vol.ph || 0,
+    raised: base > 0.5, passageOnly: !!vol.passageOnly, ph: vol.ph || 0, bridge,
     colors: null, stack: null, rowsS: null, rowsC: null,
     hasMouths: false, hasCourt: false, mappedDoors: false, noArch: false, noShops: false, noDoor: false, blindP: 0,
     allFront: false, wallMat: MAT_PLASTER, courtMat: MAT_COURT, seed: 0,
   };
+}
+
+/** The building whose wings a raised roof spans: the biggest one touching it, a painted (`c`) one first. */
+function bridgeHost(vp, buildings) {
+  // (the bbox is in metres, the data rings in centimetres)
+  const x0 = vp.bbox[0] * 100 - 100, y0 = vp.bbox[1] * 100 - 100, x1 = vp.bbox[2] * 100 + 100, y1 = vp.bbox[3] * 100 + 100;
+  let best = null;
+  let bestScore = 0;
+  for (const b of buildings) {
+    if (b.id === vp.v.id || b.id === vp.bid || !Array.isArray(b.p) || !b.p[0]) continue;
+    const r = b.p[0];
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (let k = 0; k < r.length; k += 2) {
+      if (r[k] < bx0) bx0 = r[k];
+      if (r[k] > bx1) bx1 = r[k];
+      if (r[k + 1] < by0) by0 = r[k + 1];
+      if (r[k + 1] > by1) by1 = r[k + 1];
+    }
+    if (bx0 > x1 || bx1 < x0 || by0 > y1 || by1 < y0) continue;
+    const score = (bx1 - bx0) * (by1 - by0) * (b.c ? 4 : 1) * (OPEN_KINDS.has(b.k) ? 0 : 1);
+    if (score > bestScore) {
+      bestScore = score;
+      best = b;
+    }
+  }
+  return best;
 }
 
 function composeVolume(vp, ctx) {
@@ -607,7 +635,10 @@ function composeVolume(vp, ctx) {
   const rank = ctx.ranks.get(vp.bid) || 0;
   let avenue = false;
   for (const s of segs) if (s.kind === KIND_STREET && s.street >= 2) avenue = true;
-  vp.colors = facadeColors(v, ctx.cityStyle, { rank, fresh: avenue ? 0.5 : st.tiredP ? 0.1 : 0.25 });
+  const host = vp.bridge && !v.c ? bridgeHost(vp, ctx.buildings) : null;
+  vp.colors = host
+    ? facadeColors(host, ctx.cityStyle, { rank: ctx.ranks.get(host.id) || 0 })
+    : facadeColors(v, ctx.cityStyle, { rank, fresh: avenue ? 0.5 : st.tiredP ? 0.1 : 0.25 });
   vp.seed = hashFloat('bld', vp.bid);
   const lv = vp.sacral ? 1 : vp.lvData;
   vp.stack = solveStack(st, vp.H, lv, { t: B.t, raised: vp.raised, plain: vp.blank });
@@ -783,6 +814,7 @@ export function planTile(tile, cityStyle) {
   const ctx = {
     cityStyle,
     ranks: tileColorRanks(buildings, cityStyle),
+    buildings,
     params(bid, st, house) {
       let p = paramCache.get(bid);
       if (!p) paramCache.set(bid, (p = houseParams(bid, st, house)));

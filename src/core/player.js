@@ -68,6 +68,75 @@ export class Player {
     this.grounded = true;
     /** Current cruise speed of the flight mode, m/s (changed with the mouse wheel). */
     this.flySpeed = 30;
+    /** True while swimming (set by the controller). */
+    this.swimming = false;
+    /** True while running on foot or boosting in flight (set by the controller). */
+    this.running = false;
+    /**
+     * What the player rides, see `attachTo`: `{ object, offset, turn }`, or null.
+     * @type {{object: import('three').Object3D, offset: Vector3, turn: boolean, _yaw: number}|null}
+     */
+    this.attachment = null;
+  }
+
+  /**
+   * Let the player ride something (a carriage, a tram, a boat): from now on the feet follow `offset` in the
+   * object's local frame every frame, the controller does not move the body, and the player can still look
+   * around. With `turn` (default) the view turns with the object. Emits `player:attach` `{ object }`.
+   * A teleport ends the ride.
+   * @param {import('three').Object3D} object3d
+   * @param {{x: number, y: number, z: number}} [offset] position of the feet in the object's local frame
+   * @param {{turn?: boolean}} [opts]
+   */
+  attachTo(object3d, offset, opts = {}) {
+    if (!object3d || !object3d.matrixWorld) return;
+    if (this.attachment) this.detach();
+    const o = new Vector3(offset ? offset.x || 0 : 0, offset ? offset.y || 0 : 0, offset ? offset.z || 0 : 0);
+    this.attachment = { object: object3d, offset: o, turn: opts.turn !== false, _yaw: NaN };
+    this.velocity.set(0, 0, 0);
+    this.grounded = true;
+    this.eyeOffset = 0;
+    this.followAttachment(0);
+    this._events.emit('player:attach', { object: object3d });
+  }
+
+  /**
+   * End a ride (`attachTo`): the player stays where they are, on foot, and falls onto whatever is below.
+   * Emits `player:detach` `{ object }`.
+   */
+  detach() {
+    const a = this.attachment;
+    if (!a) return;
+    this.attachment = null;
+    if (this.mode !== 'walk') {
+      const previous = this.mode;
+      this.mode = 'walk';
+      this._events.emit('player:mode', { mode: 'walk', previous });
+    }
+    this.grounded = false;
+    this._events.emit('player:detach', { object: a.object });
+  }
+
+  /**
+   * Move the feet to the attachment point (called by the controller every frame while riding).
+   * @param {number} dt seconds since the last call (for the velocity; 0 leaves it alone)
+   */
+  followAttachment(dt) {
+    const a = this.attachment;
+    if (!a) return;
+    const obj = a.object;
+    if (typeof obj.updateWorldMatrix === 'function') obj.updateWorldMatrix(true, false);
+    const e = obj.matrixWorld.elements;
+    const { x, y, z } = a.offset;
+    const nx = e[0] * x + e[4] * y + e[8] * z + e[12];
+    const ny = e[1] * x + e[5] * y + e[9] * z + e[13];
+    const nz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    if (dt > 0) this.velocity.set((nx - this.position.x) / dt, (ny - this.position.y) / dt, (nz - this.position.z) / dt);
+    this.position.set(nx, ny, nz);
+    // the heading of the object: angle of its local x axis in the ground plane
+    const yaw = Math.atan2(-e[2], e[0]);
+    if (a.turn && Number.isFinite(a._yaw)) this.yaw = wrapAngle(this.yaw - wrapAngle(yaw - a._yaw));
+    a._yaw = yaw;
   }
 
   /** Yaw as compass degrees [0, 360). */
@@ -153,6 +222,7 @@ export class Player {
       z = w.z;
     }
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    if (this.attachment) this.detach();
 
     let mode = this.mode;
     let y;

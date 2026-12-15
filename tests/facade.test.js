@@ -215,6 +215,19 @@ describe('plan: special kinds and streets', () => {
     for (let k = 0; k < near.solids.segs.length; k += 6) expect(near.solids.segs[k + 4]).toBeGreaterThan(3.5);
   });
 
+  it('keeps a raised roof over a passage as a mass painted like the wings it spans', () => {
+    const wing = (id, x0, x1) => ({ id, k: 'yes', h: 20, lv: 4, rs: 'flat', rh: 0, era: 'historic', ar: 'classicism', c: '#e8d08c', p: [rc(x0, 150, x1, 180)], wf: [[0, 0, 0, 0]] });
+    const t = {
+      i: 0, j: 0, ways: [],
+      buildings: [wing(1, 10, 40), wing(3, 52, 90), { id: 2, k: 'roof', h: 14, mh: 6, lv: 2, rs: 'flat', rh: 0, era: 'modern', ar: 'utility', nw: 1, p: [rc(40, 150, 52, 180)], wf: [[0, 0, 0, 0]] }],
+    };
+    const vps = planTile(t, STYLE).volumes;
+    const roof = vps.find((vp) => vp.bid === 2);
+    const wingVp = vps.find((vp) => vp.bid === 1);
+    expect(roof.base).toBeCloseTo(6, 6);
+    expect(roof.colors.wall).toEqual(wingVp.colors.wall);
+  });
+
   it('gives a low sacral volume (a colonnade, a porch) no row of windows', () => {
     const t = { i: 0, j: 0, ways: [], buildings: [{ id: 9, k: 'cathedral', h: 4.5, lv: 1, rs: 'flat', rh: 0, era: 'historic', ar: 'classicism', p: [rc(10, 120, 40, 130)], wf: [[2, 0, 0, 0]] }] };
     expect(planTile(t, STYLE).volumes[0].blank).toBe(true);

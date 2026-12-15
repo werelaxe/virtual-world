@@ -73,89 +73,103 @@ const _cands = Array.from({ length: 10 }, () => ({ score: 0, score2: 0, cx: 0, c
 let _serial = 0;
 
 /** One bird. Plain numbers only; recycled through a pool. */
+/** A plain object whose number fields are doubles from the start (see Bird.constructor). */
+function doubles(o) {
+  const t = {};
+  for (const k in o) t[k] = typeof o[k] === 'number' ? 0.5 : o[k];
+  for (const k in o) t[k] = o[k];
+  return t;
+}
+
 export class Bird {
   constructor() {
+    // V8 keeps a number field as a small integer until a fraction is first written to it, and then deprecates the
+    // hidden class of every bird at once: a storm of deoptimisations, one per field, at the first take-off of a
+    // session (1.2 ms a frame instead of 0.1 in tests/birds harness runs). Written once with fractions here, every
+    // number field is a double from the start.
+    this.reset(0.5);
     this.reset();
   }
 
-  reset() {
+  /** @param {number} [f] 0; the constructor's first pass writes fractions (see above) */
+  reset(f = 0) {
     this.id = ++_serial;
     this.look = 0;
     this.sp = 0;
     this.fam = '';
-    this.size = 1;
-    this.lift = 0.1;
+    this.size = 1 + f;
+    this.lift = 0.1 + f;
     this.state = ST.GROUND;
-    this.x = 0;
-    this.y = 0;
-    this.z = 0;
-    this.yaw = 0;
-    this.pitch = 0;
-    this.roll = 0;
-    this.vx = 0;
-    this.vy = 0;
-    this.vz = 0;
-    this.fold = 1;
-    this.flap = 0;
-    this.cycle = 0;
-    this.act = 0;
-    this.swim = 0;
-    this.still = 0;
-    this.fade = 0;
-    this.fadeTo = 1;
-    this.phase = 0;
+    this.x = f;
+    this.y = f;
+    this.z = f;
+    this.yaw = f;
+    this.pitch = f;
+    this.roll = f;
+    this.vx = f;
+    this.vy = f;
+    this.vz = f;
+    this.fold = 1 + f;
+    this.flap = f;
+    this.cycle = f;
+    this.act = f;
+    this.swim = f;
+    this.still = f;
+    this.fade = f;
+    this.fadeTo = 1 + f;
+    this.phase = f;
     // walking / swimming
-    this.tx = 0;
-    this.tz = 0;
-    this.spd = 0;
-    this.wait = 0;
-    this.gy = 0;
-    this.gT = 0;
-    this.u = 0;
+    this.tx = f;
+    this.tz = f;
+    this.spd = f;
+    this.wait = f;
+    this.gy = f;
+    this.gT = f;
+    this.u = f;
     // home: a perch, a nest tree, a place in the group
-    this.hx = 0;
-    this.hy = 0;
-    this.hz = 0;
-    this.hyaw = 0;
+    this.hx = f;
+    this.hy = f;
+    this.hz = f;
+    this.hyaw = f;
     this.perch = -1;
-    this.timer = 0;
-    this.delay = -1;
+    this.timer = f;
+    this.delay = f - 1;
     this.lead = -1;
-    this.call = 0;
+    this.call = f;
     // flight (see flight.js)
     this.fm = FM.NONE;
-    this.ft = 0;
+    this.ft = f;
     this.next = NX.GROUND;
-    this.speedAir = 12;
-    this.p0x = this.p0y = this.p0z = 0;
-    this.v0x = this.v0y = this.v0z = 0;
-    this.T1 = this.T2 = this.T3 = 0;
-    this.ocx = this.ocy = this.ocz = 0;
-    this.oR = 30;
-    this.ow = 0.3;
-    this.oth = 0;
-    this.oH = 20;
-    this.oClimb = 5;
-    this.odh = 0;
-    this.lx = this.ly = this.lz = 0;
-    this.ax = this.ay = this.az = 0;
-    this.b1x = this.b1y = this.b1z = 0;
-    this.b2x = this.b2y = this.b2z = 0;
-    this.bT = 1;
-    this.bEase = 0;
+    this.speedAir = 12 + f;
+    this.p0x = this.p0y = this.p0z = f;
+    this.v0x = this.v0y = this.v0z = f;
+    this.T1 = this.T2 = this.T3 = f;
+    this.ocx = this.ocy = this.ocz = f;
+    this.oR = 30 + f;
+    this.ow = 0.3 + f;
+    this.oth = f;
+    this.oH = 20 + f;
+    this.oClimb = 5 + f;
+    this.odh = f;
+    this.lx = this.ly = this.lz = f;
+    this.ax = this.ay = this.az = f;
+    this.b1x = this.b1y = this.b1z = f;
+    this.b2x = this.b2y = this.b2z = f;
+    this.bT = 1 + f;
+    this.bEase = f;
     this.landAt = Infinity;
-    this.tcx = 0;
-    this.tcz = 0;
-    this.tR = 30;
-    this.tH = 15;
+    this.tcx = f;
+    this.tcz = f;
+    this.tR = 30 + f;
+    this.tH = 15 + f;
     // a route of several curves that keeps clear of the roofs (Flocks._route): legs still to fly after this one,
     // the index of the current leg, the second waypoint, the destination with its h2, the speed
     this.rl = 0;
     this.leg = 0;
-    this.w2x = this.w2y = this.w2z = 0;
-    this.dx3 = this.dy3 = this.dz3 = 0;
-    this.rh2 = 0;
-    this.rv = 12;
+    this.w2x = this.w2y = this.w2z = f;
+    this.dx3 = this.dy3 = this.dz3 = f;
+    this.rh2 = f;
+    this.rv = 12 + f;
     return this;
   }
 }
@@ -190,6 +204,9 @@ export class Group {
    * @param {number} index site index in its tile
    */
   constructor(site, tile, index) {
+    // the number fields that will hold fractions start as fractions (see Bird.constructor)
+    this.y = this.countT = this.cool = this.flushT = this.perchT = this.noonDue = this.approach = 0.5;
+    this.ax = this.az = this.vehT = this.boatT = this.x = this.z = this.r = 0.5;
     this.site = site;
     this.kind = site.kind;
     this.tile = tile;
@@ -213,7 +230,7 @@ export class Group {
     this.dist = Infinity;
     this.cool = 0;
     this.flushT = -1;
-    this.circ = { cx: 0, cy: 0, cz: 0, R: 40, w: 0.3, th0: 0, H: 20, climb: 5, dur: 30 };
+    this.circ = doubles({ cx: 0, cy: 0, cz: 0, R: 40, w: 0.3, th0: 0, H: 20, climb: 5, dur: 30 });
     /** Resolved perches `x, y, z, yaw` (LEDGE, GULL_PERCH, CROW_PERCH, TIT). @type {Float32Array|null} */
     this.perches = null;
     this.perchT = 0;
@@ -413,7 +430,7 @@ export class Flocks {
   /** The threat a group reacts to: the player, or a car or tram that is nearer (polled a few times a second). */
   _vehicle(g, dt, threat) {
     let v = g.veh;
-    if (v === null) v = g.veh = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, flying: false, still: 0, on: false };
+    if (v === null) v = g.veh = doubles({ x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, flying: false, still: 0, on: false });
     g.vehT -= dt;
     if (g.vehT <= 0) {
       g.vehT = 0.15 + g.u * 0.1;
@@ -1702,6 +1719,8 @@ export class Flocks {
     }
     if (flush && g.cool <= 0) {
       g.cool = 4;
+      this.counts.flushes++;
+      if (threat === g.veh) this.counts.byVehicle++;
       for (const b of g.birds) {
         if (b.state !== ST.GROUND) continue;
         if (bush) {

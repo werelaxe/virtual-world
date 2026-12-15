@@ -72,8 +72,8 @@ varying float vRoofSeed;
 varying vec3 vRoofWPos;
 #include <vw_noise>
 // weathering of sheet metal, see the file header (estimates)
-#define METAL_GRIME 0.8
-#define METAL_GRIME_FRESH 0.88
+#define METAL_GRIME 0.75
+#define METAL_GRIME_FRESH 0.82
 
 // The sky in a direction, from the shared sky colours: what a roof reflects.
 vec3 roofSky(vec3 d) {
@@ -201,8 +201,8 @@ if (roofOn) {
     roofBump += (vec2(vwNoise2(ruv * vec2(1.6, 0.55) + rSeed), vwNoise2(ruv * vec2(1.4, 0.6) + rSeed + 31.0)) - 0.5) * 0.09 * (1.0 - smoothstep(0.4, 1.2, rPx));
     roofBump.y -= sign(gutterSide) * 0.7 * gutter;
 
-    roofRough = rFresh ? 0.5 : rPaint ? 0.72 : 0.62;
-    roofF0 = vec3(rFresh ? 0.14 : rPaint ? 0.04 : 0.09);
+    roofRough = rFresh ? 0.52 : rPaint ? 0.72 : 0.66;
+    roofF0 = vec3(rFresh ? 0.12 : rPaint ? 0.04 : 0.075);
     roofEnv = rFresh ? 0.62 : rPaint ? 0.3 : 0.42;
 
     if ((rF & 8) != 0) {

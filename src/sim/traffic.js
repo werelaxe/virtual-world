@@ -51,6 +51,8 @@ const STATIC_TURN = (8 * Math.PI) / 180;
 const STATIC_MARGIN = 0.2;
 /** Parked edges generated per frame at most (each is a few dozen records). */
 const PARK_EDGES_PER_FRAME = 40;
+/** Milliseconds a frame the parked rows may take to generate. */
+const PARK_MS_PER_FRAME = 0.5;
 const PARK_TMP = 600;
 
 function defineSettings(settings) {
@@ -309,8 +311,13 @@ class ParkedRows {
         return db - da;
       });
     }
+    // a few edges a frame, within a time budget (the first fill after a teleport takes some frames)
     let budget = PARK_EDGES_PER_FRAME;
-    while (this._pending.length && budget-- > 0) this._make(this._pending.pop());
+    const t0 = performance.now();
+    while (this._pending.length && budget-- > 0) {
+      this._make(this._pending.pop());
+      if (performance.now() - t0 > PARK_MS_PER_FRAME) break;
+    }
   }
 
   _make(e) {

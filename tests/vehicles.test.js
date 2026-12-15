@@ -11,6 +11,7 @@ import {
   PARKED_SHARES,
   COLOURS,
   LIVERY,
+  MAT,
   pickMovingVehicle,
   pickParkedVehicle,
   pickColour,
@@ -182,6 +183,42 @@ describe('vehicle geometry', () => {
         // roof lamps and light bars may rise above the catalogue height
         expect(maxY).toBeGreaterThan(b.H * 0.9);
         expect(maxY).toBeLessThan(b.H + 0.35);
+      }
+    });
+  });
+
+  it('winds every triangle to face where its normals point, with no stray triangles across the body', () => {
+    BODY.forEach((b, k) => {
+      for (const lod of lods) {
+        const t = lod.perType[k];
+        const p = t.pos;
+        let inverted = 0;
+        let area = 0;
+        let stray = 0;
+        const tris = t.pos.length / 9;
+        for (let q = 0; q < tris; q++) {
+          const o = q * 9;
+          const ux = p[o + 3] - p[o];
+          const uy = p[o + 4] - p[o + 1];
+          const uz = p[o + 5] - p[o + 2];
+          const vx = p[o + 6] - p[o];
+          const vy = p[o + 7] - p[o + 1];
+          const vz = p[o + 8] - p[o + 2];
+          const fx = uy * vz - uz * vy;
+          const fy = uz * vx - ux * vz;
+          const fz = ux * vy - uy * vx;
+          const a = Math.hypot(fx, fy, fz) / 2;
+          let d = 0;
+          for (let j = 0; j < 3; j++) d += fx * t.nrm[o + j * 3] + fy * t.nrm[o + j * 3 + 1] + fz * t.nrm[o + j * 3 + 2];
+          area += a;
+          if (d < 0) inverted += a;
+          // a triangle longer than the body is wide joins vertices of different parts; the boxes of the far
+          // level, a truck's chassis and the contact shadow under the body (MAT.UNDER) are the only long ones
+          const m = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz));
+          if (m > Math.max(b.W, 2.6) + 0.3 && !lod.name.startsWith('far') && t.code[q * 3] % 16 !== MAT.UNDER) stray++;
+        }
+        expect(inverted / area).toBeLessThan(0.01);
+        expect(stray).toBe(0);
       }
     });
   });

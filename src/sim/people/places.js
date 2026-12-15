@@ -52,6 +52,8 @@ class TilePlaces {
     this.taken = null;
     /** Ground one does not walk on (`indexBlockers`). */
     this.blockers = null;
+    /** Keys of the tiles its buildings reach into. */
+    this.spillTo = null;
   }
 }
 
@@ -240,11 +242,18 @@ export function indexBlockers(data) {
   const lists = [];
   for (let c = 0; c < BCELLS * BCELLS; c++) lists.push([]);
   const cl = (v) => Math.max(0, Math.min(BCELLS - 1, Math.floor(v / BCELL)));
+  // buildings are not clipped (docs/data-format.md): those reaching into the next tiles are listed for them
+  const spill = [];
+  const TC = T * 100;
   polys.forEach((P, k) => {
     for (let b = cl(P.y0); b <= cl(P.y1); b++) for (let a = cl(P.x0); a <= cl(P.x1); a++) lists[b * BCELLS + a].push(k);
+    if ((P.kind === BLOCK.BUILDING || P.kind === BLOCK.PASSAGE) && (P.x0 < 0 || P.y0 < 0 || P.x1 > TC || P.y1 > TC)) spill.push(k);
   });
-  return { polys, cells: lists.map((l) => Int32Array.from(l)) };
+  return { polys, cells: lists.map((l) => Int32Array.from(l)), spill };
 }
+
+/** Numeric key of a tile (no strings in the hot paths). */
+const tileKey = (i, j) => (i + 32768) * 65536 + (j + 32768);
 
 /** Even-odd point in polygon over all rings of a tile polygon (centimetres). */
 function inPolygon(p, qx, qy) {
@@ -267,8 +276,10 @@ export class Places {
   /** @param {Object} ctx engine context (`events`, `world.tiles`, `city`) */
   constructor(ctx) {
     this.ctx = ctx;
-    /** @type {Map<string, TilePlaces>} */
+    /** @type {Map<number, TilePlaces>} by `tileKey(i, j)` */
     this.tiles = new Map();
+    /** Buildings of other tiles that reach into a tile: tileKey -> [{ t: TilePlaces, P }]. */
+    this.spill = new Map();
     /** Increases whenever tiles come or go (the crowd re-reads what it caches). */
     this.version = 0;
     /** City landmarks: `{ id, name, x, z }`. */
@@ -322,7 +333,10 @@ export class Places {
     } catch (err) {
       t.blockers = null;
     }
-    this.tiles.set(`${i},${j}`, t);
+    const old = this.tiles.get(tileKey(i, j));
+    if (old) this._unspill(old);
+    this.tiles.set(tileKey(i, j), t);
+    if (t.blockers) this._spill(t);
     this.version++;
   }
 
@@ -330,19 +344,54 @@ export class Places {
     for (const [k, t] of this.tiles) {
       if (t.key === key) {
         this.tiles.delete(k);
+        this._unspill(t);
         this.version++;
         return;
       }
     }
   }
 
+  /** List the buildings of a tile that reach into its neighbours with those neighbours. */
+  _spill(t) {
+    const B = t.blockers;
+    t.spillTo = [];
+    for (const k of B.spill || []) {
+      const P = B.polys[k];
+      const i0 = t.i + Math.floor(P.x0 / (T * 100));
+      const i1 = t.i + Math.floor(P.x1 / (T * 100));
+      const j0 = t.j + Math.floor(P.y0 / (T * 100));
+      const j1 = t.j + Math.floor(P.y1 / (T * 100));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          if (i === t.i && j === t.j) continue;
+          const key = tileKey(i, j);
+          let list = this.spill.get(key);
+          if (!list) this.spill.set(key, (list = []));
+          list.push({ t, P });
+          if (!t.spillTo.includes(key)) t.spillTo.push(key);
+        }
+      }
+    }
+  }
+
+  _unspill(t) {
+    for (const key of t.spillTo || []) {
+      const list = this.spill.get(key);
+      if (!list) continue;
+      const kept = list.filter((s) => s.t !== t);
+      if (kept.length) this.spill.set(key, kept);
+      else this.spill.delete(key);
+    }
+    t.spillTo = null;
+  }
+
   /** Is the tile under a point read? */
   hasTile(x, z) {
-    return this.tiles.has(`${Math.floor(x / T)},${Math.floor(-z / T)}`);
+    return this.tiles.has(tileKey(Math.floor(x / T), Math.floor(-z / T)));
   }
 
   _tile(i, j) {
-    return this.tiles.get(`${i},${j}`);
+    return this.tiles.get(tileKey(i, j));
   }
 
   /**
@@ -355,8 +404,21 @@ export class Places {
   blockedAt(x, z) {
     const i = Math.floor(x / T);
     const j = Math.floor(-z / T);
-    const t = this.tiles.get(`${i},${j}`);
+    const key = tileKey(i, j);
+    const t = this.tiles.get(key);
     if (!t || !t.blockers) return BLOCK.UNKNOWN;
+    // first the buildings of the neighbours that reach in here (footprints are not clipped)
+    const sp = this.spill.get(key);
+    if (sp) {
+      for (let k = 0; k < sp.length; k++) {
+        const o = sp[k];
+        const P = o.P;
+        const sx = (x - o.t.i * T) * 100;
+        const sy = (-z - o.t.j * T) * 100;
+        if (sx < P.x0 || sx > P.x1 || sy < P.y0 || sy > P.y1) continue;
+        if (inPolygon(P.p, sx, sy)) return P.kind;
+      }
+    }
     const qx = (x - i * T) * 100;
     const qy = (-z - j * T) * 100;
     const B = t.blockers;
@@ -484,5 +546,6 @@ export class Places {
 
   dispose() {
     this.tiles.clear();
+    this.spill.clear();
   }
 }

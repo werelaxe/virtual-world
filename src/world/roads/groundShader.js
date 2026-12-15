@@ -270,7 +270,11 @@ const COLOR = /* glsl */ `
         float wa = smoothstep(wth - 0.05, wth + 0.05, wn) * (1.0 - smoothstep(0.3, 1.2, gFw)) + 0.5 * wv * smoothstep(0.3, 1.2, gFw);
         gCol = mix(gCol, ${cEarth} * (0.82 + 0.3 * gGrain + 0.1 * wn), wa * 0.92);
       }
-      else if (gMat == ${MAT.FOREST}) gCol = mix(gCol, ${cEarth} * 0.8, smoothstep(0.35, 0.7, clump) * 0.45);
+      else if (gMat == ${MAT.FOREST}) {
+        // under trees and scrub: moss and old leaves over earth, mottled finely rather than in blotches
+        float lit = vwNoise2(gPl * 2.1 + 9.0) * 0.55 + vwNoise2(gPl * 9.0 + 2.0) * 0.45;
+        gCol = mix(gCol, ${cEarth} * (0.72 + 0.25 * gGrain), smoothstep(0.42, 0.75, lit) * 0.38 * (1.0 - smoothstep(0.1, 0.6, gFw)) + 0.15 * smoothstep(0.1, 0.6, gFw));
+      }
       else {
         // flowers: dots of colour over dark earth and leaves
         vec2 fq = gPl / 0.11;

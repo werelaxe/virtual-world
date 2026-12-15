@@ -60,7 +60,7 @@ function defineSettings(settings) {
   settings.define({
     key: 'pedestrians.lodNear',
     label: 'Прохожие: полная детализация до',
-    description: 'Ближе этого расстояния фигуры рисуются с лицами, пальцами и сумками',
+    description: 'Ближе этого расстояния фигуры рисуются полностью: лица, кисти рук, сумки, очки',
     category: CATEGORY,
     type: 'range',
     min: 5,

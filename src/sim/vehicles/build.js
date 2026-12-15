@@ -94,10 +94,10 @@ class Soup {
     this.v(c[0], c[1], c[2], nc[0], nc[1], nc[2], code);
   }
 
-  /** Mirror everything added since `from` in x (the left half of a symmetric body). */
+  /** Mirror in x everything added since triangle `from` (`soup.tris` then): the left half of a symmetric body. */
   mirrorFrom(from) {
     const end = this.c.length;
-    for (let t = from; t < end; t += 3) {
+    for (let t = from * 3; t < end; t += 3) {
       // reverse the winding: a c b
       for (const k of [t, t + 2, t + 1]) {
         this.p.push(-this.p[k * 3], this.p[k * 3 + 1], this.p[k * 3 + 2]);
@@ -432,15 +432,11 @@ function loftBody(soup, b, info, lod) {
       const nb = vnorm(i + 1, k, i, k);
       const nc = vnorm(i + 1, k + 1, i, k);
       const nd = vnorm(i, k + 1, i, k);
-      // winding: outward normal +x for the right side; with stations along +z and ring upward,
-      // (a, d, c) is counter-clockwise seen from +x when flip = 1
-      if (flip > 0) {
-        soup.triN(a, na, d, nd, c, nc, mat);
-        soup.triN(a, na, c, nc, bq, nb, mat);
-      } else {
-        soup.triN(a, na, c, nc, d, nd, mat);
-        soup.triN(a, na, bq, nb, c, nc, mat);
-      }
+      // winding: outward normal +x for the right side; with stations along +z and the ring upward, (a, d, c)
+      // is counter-clockwise seen from +x. Where the profile steps (windscreen base, boot lid) a quad between
+      // two close stations folds over: each triangle is wound to face the way its smoothed normals point.
+      outTri(soup, a, na, d, nd, c, nc, mat);
+      outTri(soup, a, na, c, nc, bq, nb, mat);
     }
   }
   // end caps (flat), fan from the middle of the section
@@ -460,6 +456,22 @@ function loftBody(soup, b, info, lod) {
   cap(0, -1);
   cap(S - 1, 1);
   return start;
+}
+
+/** A smooth triangle wound counter-clockwise as seen from the side its vertex normals point to. */
+function outTri(soup, a, na, b, nb, c, nc, code) {
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const uz = b[2] - a[2];
+  const vx = c[0] - a[0];
+  const vy = c[1] - a[1];
+  const vz = c[2] - a[2];
+  const fx = uy * vz - uz * vy;
+  const fy = uz * vx - ux * vz;
+  const fz = ux * vy - uy * vx;
+  const d = fx * (na[0] + nb[0] + nc[0]) + fy * (na[1] + nb[1] + nc[1]) + fz * (na[2] + nb[2] + nc[2]);
+  if (d < 0) soup.triN(a, na, c, nc, b, nb, code);
+  else soup.triN(a, na, b, nb, c, nc, code);
 }
 
 /** Wheel along x at (cx, cy, cz); `side` +1 right, -1 left; outward face at cx + side * w / 2. */

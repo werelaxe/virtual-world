@@ -357,14 +357,22 @@ export class Crowd {
         cache = false;
       }
       if (cls === 'steps') zone = zone === ZONE.GARDEN ? ZONE.GARDEN : ZONE.C;
-      // a path that runs inside a building (indoors, or a roof garden over a hall) is not walked at street level
+      // a path that runs inside a building (indoors, a roof garden over a hall, a way through a house whose
+      // passage the data does not have) is not walked at street level: 3 m or more of it inside, or 40 %
       if (cache && this.places && this.places.hasTile(mx, mz)) {
+        const n = Math.max(3, Math.min(24, Math.round(len / 1.5)));
         let inB = 0;
-        for (let k = 0; k < 5; k++) {
-          g.sample(e * 2, (len * (k + 0.5)) / 5, 0, _sample, 0);
-          if (this.places.blockedAt(_sample.x, _sample.z) === BLOCK.BUILDING) inB++;
+        let run = 0;
+        let runMax = 0;
+        for (let k = 0; k < n; k++) {
+          g.sample(e * 2, (len * (k + 0.5)) / n, 0, _sample, 0);
+          if (this.places.blockedAt(_sample.x, _sample.z) === BLOCK.BUILDING) {
+            inB++;
+            run++;
+            if (run > runMax) runMax = run;
+          } else run = 0;
         }
-        this.edgeIndoor[e] = inB >= 3 ? 1 : 0;
+        this.edgeIndoor[e] = inB >= n * 0.4 || (runMax * len) / n >= 3 ? 1 : 0;
       }
     }
     if (north >= 0) this.edgeSideK[e * 3] = sideK(zone, north);
@@ -857,6 +865,11 @@ export class Crowd {
     const hw = (bHi - bLo) * 0.5;
     const abreast = size <= 3 && hw >= 1.2;
     const len = w.length(wd);
+    // the whole group stands on this lane, behind its leader: fewer people on a short lane, the leader further on
+    const cols = Math.max(1, Math.min(3, Math.floor((2 * hw) / 0.8)));
+    const backOf = (m) => (m <= 0 ? 0 : kind === KIND.GUIDE ? 1.85 + Math.floor((m - 1) / cols) * 0.9 : abreast ? 0 : 0.95 * m);
+    while (size > 1 && backOf(size - 1) > len - 0.6) size--;
+    if (s < backOf(size - 1) + 0.3) s = Math.min(len, backOf(size - 1) + 0.3);
     let made = 0;
     let lead = NONE;
     for (let m = 0; m < size; m++) {
@@ -873,7 +886,6 @@ export class Crowd {
       let side = 0;
       if (m > 0) {
         if (kind === KIND.GUIDE) {
-          const cols = Math.max(1, Math.min(3, Math.floor((2 * hw) / 0.8)));
           back = 1.6 + Math.floor((m - 1) / cols) * 0.9 + rng.next() * 0.25;
           side = (((m - 1) % cols) - (cols - 1) / 2) * 0.8 + (rng.next() - 0.5) * 0.15;
         } else if (abreast) {
@@ -1317,8 +1329,21 @@ export class Crowd {
       const db = this._laneDensity(b);
       pick = rng.next() * (da + db) < da ? a : b;
     }
+    // never into a house: rather turn back
+    if (pick >= 0 && this._indoor(pick)) {
+      const other = pick === a ? b : a;
+      if (other >= 0 && !this._indoor(other)) pick = other;
+      else return;
+    }
     if (pick === (c.wd ^ 1)) return; // a dead end: turn back (EV_HELD)
     if (!c.setNext(pick, 0) && pick !== a) c.setNext(a, 0);
+  }
+
+  /** Does the walk lane `wd` run inside a building? */
+  _indoor(wd) {
+    const e = Math.floor((wd >> 1) / 3);
+    this.zoneOf(e);
+    return this.edgeIndoor[e] === 1;
   }
 
   _laneDensity(wd) {
@@ -1854,6 +1879,8 @@ export class Crowd {
         if (f > 0) this.file[i] = f - dt;
       }
       latT = this._clampLat(c.wd, latT);
+      // off this lane's band (just come round a corner from a lane that ran elsewhere): back in on a diagonal
+      const off = c.lateral < this._lo || c.lateral > this._hi;
       if (latT > this.sideHi[i]) latT = this.sideHi[i];
       else if (latT < this.sideLo[i]) latT = this.sideLo[i];
       // the next lane keeps the lateral through the corner: get into its band in good time
@@ -1895,7 +1922,7 @@ export class Crowd {
           if (d > 0 ? this.shift[i] < 0 : this.shift[i] > 0) this.shift[i] = 0;
         }
       }
-      const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
+      const rate = (off ? 0.3 + 0.8 * Math.min(1, v) : 0.18 + 0.35 * Math.min(1, v)) * dt;
       const dl = latT - c.lateral;
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
       this.nudge[i] = 0;
