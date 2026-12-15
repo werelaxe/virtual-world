@@ -59,6 +59,7 @@ import {
   Color,
   Sphere,
   Vector3,
+  DoubleSide,
 } from 'three';
 import { extendMaterial, getExtensions } from '../../core/shader.js';
 import { LIGHT_RGB, LIGHT_STRIDE, RAYS, FLAG } from './catalog.js';
@@ -177,8 +178,10 @@ bool llSample(vec3 wp, out vec3 E, out vec3 L) {
   float v = Ym - wp.y;
   float k = (r2m + uLampLightParams.y) / (r2m + v * v + uLampLightParams.z);
   float dist = sqrt(r2m + v * v) + 1e-3;
-  // street optics send little light sideways at their own height and a fifth of it upwards
-  float prof = v >= 0.0 ? mix(0.35, 1.0, smoothstep(0.05, 0.3, v / dist)) : mix(0.35, 0.2, smoothstep(0.0, 4.0, -v));
+  // street optics: more light to the oblique than straight down (an even street, not a spot under each post),
+  // little sideways at their own height and a tenth of it upwards
+  float c = v / dist;
+  float prof = v >= 0.0 ? mix(0.35, 1.0, smoothstep(0.05, 0.3, c)) * (1.0 + 0.9 * (1.0 - c)) : mix(0.35, 0.1, smoothstep(0.0, 5.0, -v));
   E = A.rgb * (k * prof * uLampLightParams.w);
   float rm = sqrt(r2m);
   vec2 hd = m / max(length(m), 0.3 * rm + 1e-3) * rm;
@@ -442,6 +445,8 @@ export class LampLight {
       fragmentShader: SPLAT_FRAG,
       depthTest: false,
       depthWrite: false,
+      // the fans turn clockwise on the map: never cull them
+      side: DoubleSide,
       transparent: true,
       blending: CustomBlending,
       blendEquation: AddEquation,
@@ -469,6 +474,8 @@ export class LampLight {
     this.a1.setUsage(DynamicDrawUsage);
     this.splatGeom.setAttribute('aL0', this.a0);
     this.splatGeom.setAttribute('aL1', this.a1);
+    // three caches the instance limit of a geometry from its first attributes
+    this.splatGeom._maxInstanceCount = undefined;
     const rows = Math.ceil(cap / RAY_PER_ROW);
     this.rayData = new Uint8Array(RAY_PER_ROW * RAYS * rows);
     if (this.rayTex) this.rayTex.dispose();

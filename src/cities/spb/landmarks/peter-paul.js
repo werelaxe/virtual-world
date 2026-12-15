@@ -87,7 +87,7 @@ function hall(g, k, Q) {
     ],
     segments: { 0: { bays: 8, margin: 0 }, 1: { bays: 5, margin: 0.6 }, 2: { bays: 8, margin: 0 } },
     trimMat: Q.trim,
-    order: g.far ? undefined : { order: 'tuscan', from: 0, to: 1, type: 'pilaster', d: 0.85, pair: true, gap: 0.62, where: (j, n, seg) => !(seg === 0 && j === 5) },
+    order: !g.near ? undefined : { order: 'tuscan', from: 0, to: 1, type: 'pilaster', d: 0.85, pair: true, gap: 0.62, where: (j, n, seg) => !(seg === 0 && j === 5) },
     cornice: { h: 1.6, proj: 0.85, entablature: true, order: 'tuscan' },
     // the south porch covers bays 4 and 5 of the south side below; the annex the middle of the east wall
     each: ({ seg, bay, storey }) => {
@@ -261,7 +261,7 @@ function towerTier1(g, k, Q) {
     ],
     segments: { 0: { bays: 3, margin: 0 }, 1: { bays: 5, margin: 0.4 }, 2: { bays: 3, margin: 0 } },
     trimMat: Q.trim,
-    order: g.far ? undefined : { order: 'tuscan', from: 0, to: 1, type: 'pilaster', d: 0.85, pair: true, gap: 0.62 },
+    order: !g.near ? undefined : { order: 'tuscan', from: 0, to: 1, type: 'pilaster', d: 0.85, pair: true, gap: 0.62 },
     cornice: { h: 1.6, proj: 0.85, entablature: true, order: 'tuscan' },
     parapet: { type: 'solid', h: 1.0, thick: 0.5 },
     each: ({ seg, bay, storey }) => {
@@ -299,7 +299,7 @@ function tier(g, k, Q, { half, y, h, open, entH }) {
   });
   // the pilasters, paired at every corner
   g.mat(Q.trim);
-  for (let s = 0; s < 4 && !g.far; s++) {
+  for (let s = 0; s < 4 && g.near; s++) {
     g.push().rotY(s * 90).at(0, 0, half);
     for (const x of [-half + 0.55, -half + 1.75, half - 1.75, half - 0.55]) g.pilaster({ order: 'tuscan', h: h - entH, w: 0.8, x, y, z: 0 });
     g.pop();

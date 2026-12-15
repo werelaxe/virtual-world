@@ -119,8 +119,8 @@ function materials(k) {
     dark: k.mat(K.flat, '#2E2622'),
   };
   Q.coats = {
-    frame: Q.trim,
-    fields: [glazed('#C9A245'), glazed('#B23A2E'), glazed('#2F5FA8'), glazed('#3E8E63'), glazed('#EDE7DA'), glazed('#C9A245')],
+    frame: Q.gold,
+    fields: [glazed('#C9A245'), glazed('#B23A2E'), glazed('#2F5FA8'), glazed('#3E8E63'), glazed('#BDB8AC'), glazed('#C9A245')],
     charges: [glazed('#2A2420'), glazed('#EDE7DA'), glazed('#C9A245'), glazed('#B23A2E')],
   };
   Q.win = { trim: Q.trim, glass: Q.glass, field: Q.green };
@@ -611,11 +611,11 @@ function bellTower(g, k, Q) {
   // coats of arms of the provinces
   if (!g.far) {
     g.push().at(BX, 0, TW.z1);
-    coatsOfArms(g, { x0: -6.1, x1: 6.1, y0: 16.8, y1: 27.4, z: 0, cols: 7, rows: 6, seed: 11, m: Q.coats });
+    coatsOfArms(g, { x0: -6.1, x1: 6.1, y0: 16.8, y1: 27.4, z: 0, cols: 8, rows: 6, sw: 0.46, sh: 0.5, seed: 11, m: Q.coats });
     g.pop();
     for (const s of [-1, 1]) {
       g.push().at(BX + s * w / 2, 0, TW.zc).rotY(s * 90);
-      coatsOfArms(g, { x0: -6.1, x1: 6.1, y0: 20.6, y1: 27.4, z: 0, cols: 7, rows: 4, seed: 40 + s, m: Q.coats });
+      coatsOfArms(g, { x0: -6.1, x1: 6.1, y0: 20.6, y1: 27.4, z: 0, cols: 8, rows: 4, sw: 0.46, sh: 0.62, seed: 40 + s, m: Q.coats });
       g.pop();
     }
   }

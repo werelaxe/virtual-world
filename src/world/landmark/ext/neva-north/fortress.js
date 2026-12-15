@@ -218,7 +218,7 @@ export function rampart(g, o) {
   }
 
   /* ------------------------------------------------------------------ string course, in runs of one material */
-  if (o.stringY && !g.far) {
+  if (o.stringY && g.near) {
     const sy = o.stringY;
     const ring = batter ? offsetRing(outer, -tan * (sy - foot)) : outer;
     const prof = g.near
@@ -355,7 +355,7 @@ export function rampartSolids(c, plan) {
 export function turret(g, { x, z, r = 1.1, y0, y1, wall = 2.2, deg = 0, domeMat, dark }) {
   const seg = g.seg(16, 8, 6);
   g.push().at(x, 0, z).rotY(deg);
-  if (!g.far) {
+  if (g.near) {
     g.lathe({ profile: [[0.2, y0], [0.55, y0 + 0.45], [0.85, y0 + 0.9], [r - 0.05, y0 + 1.25], [r + 0.1, y0 + 1.4], [r + 0.1, y0 + 1.6], [r, y0 + 1.65]], segments: seg });
     g.cyl({ r, h: y1 + wall - (y0 + 1.65), y: y0 + 1.65, segments: seg, caps: false });
     g.lathe({ profile: [[r, y1 + wall], [r + 0.14, y1 + wall + 0.08], [r + 0.14, y1 + wall + 0.2], [r - 0.02, y1 + wall + 0.26]], segments: seg });
@@ -371,10 +371,10 @@ export function turret(g, { x, z, r = 1.1, y0, y1, wall = 2.2, deg = 0, domeMat,
   } else {
     g.cyl({ r, h: y1 + wall - y0 - 1, y: y0 + 1, segments: seg, caps: false });
   }
-  const yd = y1 + wall + (g.far ? 0 : 0.26);
+  const yd = y1 + wall + (g.near ? 0.26 : 0);
   if (domeMat) g.mat(domeMat);
-  g.dome({ r: r - 0.02, h: r * 0.85, y: yd, segments: seg, rings: g.seg(5, 3, 2) });
-  if (!g.far) g.ball({ r: 0.12, y: yd + r * 0.85 + 0.1, segments: 8, rings: 5 });
+  g.dome({ r: r - 0.02, h: r * 0.85, y: yd, segments: g.near ? seg : 6, rings: g.seg(5, 2, 2) });
+  if (g.near) g.ball({ r: 0.12, y: yd + r * 0.85 + 0.1, segments: 8, rings: 5 });
   g.pop();
 }
 

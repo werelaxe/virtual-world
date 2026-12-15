@@ -36,7 +36,7 @@ export function volute(g, o) {
   for (let i = n; i >= 0; i--) pts.push(curve[i]);
   g.extrude({ pts, z0, z1 });
   if (o.rollMat) g.mat(o.rollMat);
-  if (!g.far) {
+  if (g.near) {
     // the moulded edge along the curve, standing a little proud of both faces
     const band = [];
     for (let i = 0; i <= n; i++) band.push(curve[i]);

@@ -123,7 +123,7 @@ function mainBlock(g, k, Q) {
     g.push().at(s * (HW - RIS / 2), CORNICE, RISF);
     g.mat(Q.wall);
     g.extrude({ pts: out, z0: -(RISF - MIDZ), z1: -0.05 });
-    if (!g.far) {
+    if (g.near) {
       g.mat(Q.white);
       gableMoulding(g, out, -0.05, 0.24);
       g.withLod('mid', () => g.window({ w: 1.0, h: 1.3, x: 0, y: 1.0, z: -0.05, head: 'round', surround: 'band', bars: [1, 2], lit: 0.1 }));
@@ -131,7 +131,7 @@ function mainBlock(g, k, Q) {
     g.pop();
   }
   // a balustrade along the front of the terrace at the foot of the tower
-  if (!g.far) {
+  if (g.near) {
     g.mat(Q.white);
     g.balustrade({ path: [[-7.6, FRONT - 0.3], [-5.95, 30.65], [-2.0, 29.2], [2.0, 29.2], [5.95, 30.65], [7.6, FRONT - 0.3]], y: CORNICE, h: 0.95, pedestals: 0 });
     g.balustrade({ path: [[8.3, FRONT - 0.3], [8.3, 12.9]], y: CORNICE, h: 0.95, pedestals: 0 });
@@ -206,7 +206,7 @@ function tower(g, k, Q) {
   g.dome({ r: R * 0.97, h: 3.1, y: dy, sides: 8, top: 0.7, ribs: 8, ribPhase: 22.5, ribMat: Q.white, ribW: 0.09 });
   g.mat(Q.white).flood(1);
   g.cyl({ r: 0.72, h: 1.5, y: dy + 3.0, sides: 8 });
-  if (!g.far) {
+  if (g.near) {
     g.mat(Q.roof);
     for (let i = 0; i < 8; i++) {
       g.push().rotY(i * 45);
@@ -225,7 +225,7 @@ function armillary(g, Q, y) {
   const R = 1.25, cy = y + 0.75 + R;
   g.mat(Q.sphere);
   g.cyl({ r: 0.12, r2: 0.07, h: 0.75 + 0.1, y, segments: 6 });
-  if (g.far) {
+  if (!g.near) {
     g.ball({ r: R, y: cy, segments: 8, rings: 5 });
     return;
   }

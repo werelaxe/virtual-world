@@ -102,9 +102,14 @@ export function general(g, k, o) {
     pose,
     robe: 'short',
     cloak: true,
-    holdR: forward ? { type: 'sword', h: 0.3 } : { type: 'staff', h: 0.13, w: 0.02 },
-    holdL: forward ? { type: 'staff', h: 0.13, w: 0.02 } : undefined,
+    holdR: forward ? { type: 'sword', h: 0.3 } : undefined,
   });
+  // the field-marshal's baton in the hand (the kit's `staff` is a pole standing on the ground)
+  if (!g.far) {
+    const hd = forward ? f.handL : f.handR;
+    const d = forward ? [0, 0.035 * h, 0.06 * h] : [0, -0.07 * h, 0.03 * h];
+    g.capsule([hd[0] - d[0] * 0.3, hd[1] - d[1] * 0.3, hd[2] - d[2] * 0.3], [hd[0] + d[0], hd[1] + d[1], hd[2] + d[2]], 0.012 * h, 0.012 * h, { segments: g.seg(6, 4, 3) });
+  }
   if (!g.far) {
     // the field-marshal's cloak thrown over the shoulders and falling to the plinth: what gives these statues
     // their broad silhouette

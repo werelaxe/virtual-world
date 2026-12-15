@@ -50,6 +50,12 @@ const PED = { top: 2.6, along: 4.0, across: 2.4 };
 
 const E0 = 1541.7425, N0 = -642.382;
 
+/**
+ * Planar (e, n) of the OSM `artwork=statue` nodes of the four groups (NW walking, SE thrown, SW taking the bridle,
+ * NE reining in): the props layer would draw a generic statue on each.
+ */
+const OSM_STATUES = [[1521.0, -617.9], [1556.0, -666.8], [1511.2, -656.1], [1567.4, -628.5]];
+
 export const meta = {
   id: 'anichkov-bridge',
   name: 'Аничков мост',
@@ -59,7 +65,11 @@ export const meta = {
   ground: 'road',
   radius: 36,
   height: 7,
-  clear: PEDESTALS.map((p) => ({ x: p.n - N0, z: p.e - E0, r: 2.8, props: true })),
+  clear: [
+    ...PEDESTALS.map((p) => ({ x: p.n - N0, z: p.e - E0, r: 2.8, props: true })),
+    // the OSM statue nodes, 4 to 7.5 m off the pedestals: their generic statue props go too
+    ...OSM_STATUES.map(([e, n]) => ({ x: n - N0, z: e - E0, r: 1.2, props: ['artwork'] })),
+  ],
   flood: { color: '#FFE4C0', strength: 1.1 },
   studio: { detail: [26.2, 4.6, -24.7, 9, 150, 8] },
 };

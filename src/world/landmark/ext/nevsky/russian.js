@@ -502,7 +502,7 @@ export function mosaic(g, o) {
 
 /**
  * A grid of small mosaic coats of arms (the provinces on the bell tower): `cols` x `rows` shields between
- * `x0..x1` and `y0..y1` on the plane `z`, each a light frame, a field and a charge in deterministic colours
+ * `x0..x1` and `y0..y1` on the plane `z`, each a thin frame of its own shape, a field and a charge in deterministic colours
  * (`seed`). `m` = `{ frame, fields: [...], charges: [...] }`. Near and mid; far nothing.
  * @param {import('../../kit/geo.js').Geo} g
  */
@@ -511,19 +511,20 @@ export function coatsOfArms(g, o) {
   const z = o.z || 0, m = o.m;
   const keep = g.cur.slice();
   const cw = (o.x1 - o.x0) / o.cols, rh = (o.y1 - o.y0) / o.rows;
-  const sw = cw * 0.5, sh = rh * 0.62;
+  const sw = cw * (o.sw || 0.5), sh = rh * (o.sh || 0.62);
+  /** The shield: square top, pointed foot, grown by `d` on every side. */
+  const shield = (x, y, d, zz) => [[x - sw / 2 - d, y + sh / 2 + d, zz], [x - sw / 2 - d, y - sh * 0.15, zz], [x, y - sh / 2 - d * 1.4, zz], [x + sw / 2 + d, y - sh * 0.15, zz], [x + sw / 2 + d, y + sh / 2 + d, zz]];
   for (let j = 0; j < o.rows; j++) {
     for (let i = 0; i < o.cols; i++) {
       const x = o.x0 + (i + 0.5) * cw, y = o.y0 + (j + 0.5) * rh;
       const r = hash01(o.seed + i * 31, j * 17 + 5);
       const fm = m.fields[Math.floor(r * m.fields.length)];
       const cm = m.charges[Math.floor(hash01(o.seed + 7, i * 13 + j * 29) * m.charges.length)];
+      // a thin frame of the shield's own shape
       g.mat(m.frame);
-      const fw = sw / 2 + 0.07, fh = sh / 2 + 0.07;
-      g.quad([x - fw, y - fh, z + 0.02], [x + fw, y - fh, z + 0.02], [x + fw, y + fh, z + 0.02], [x - fw, y + fh, z + 0.02]);
-      // the shield: square top, pointed foot
+      g.face(shield(x, y, 0.05, z + 0.02));
       g.mat(fm);
-      g.face([[x - sw / 2, y + sh / 2, z + 0.04], [x - sw / 2, y - sh * 0.15, z + 0.04], [x, y - sh / 2, z + 0.04], [x + sw / 2, y - sh * 0.15, z + 0.04], [x + sw / 2, y + sh / 2, z + 0.04]]);
+      g.face(shield(x, y, 0, z + 0.04));
       if (g.near) {
         g.mat(cm);
         const c = sw * 0.2;

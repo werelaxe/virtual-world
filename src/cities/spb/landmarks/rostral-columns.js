@@ -80,7 +80,7 @@ function column(g, k, Q, c) {
   g.prism({ pts: terrace, y0: -0.3, y1: 0.35, bottom: false });
   g.box({ w: 11.6, h: BASE - 0.35, d: 11.3, y: 0.35, open: 'b' });
   g.mat(Q.granitePlain);
-  if (g.far) g.box({ w: 11.7, h: SLAB - BASE, d: 11.4, y: BASE, open: 'b' });
+  if (!g.near) g.box({ w: 11.7, h: SLAB - BASE, d: 11.4, y: BASE, open: 'b' });
   else {
     g.sweep({ path: k.rectPath(11.6, 11.3), closed: true, y: BASE, profile: [[0, 0], [0.1, 0.05], [0.12, 0.25], [0.05, 0.32], [0.02, 0.4], [0, 0.4]] });
     g.box({ w: 11.4, h: 0.02, d: 11.1, y: SLAB - 0.02, open: 'b' });
@@ -90,7 +90,7 @@ function column(g, k, Q, c) {
   g.mat(Q.redRustic);
   g.box({ w: 6.1, h: PED - SLAB - 0.5, d: 6.1, y: SLAB, open: 'b' });
   g.mat(Q.red);
-  if (g.far) g.box({ w: 6.4, h: 0.5, d: 6.4, y: PED - 0.5 });
+  if (!g.near) g.box({ w: 6.4, h: 0.5, d: 6.4, y: PED - 0.5 });
   else {
     g.sweep({ path: k.rectPath(6.1, 6.1), closed: true, y: SLAB, profile: [[0, 0], [0.18, 0], [0.18, 0.3], [0.06, 0.4], [0, 0.45]] });
     g.box({ w: 6.1, h: 0.5, d: 6.1, y: PED - 0.5 });
@@ -115,7 +115,7 @@ function column(g, k, Q, c) {
     if (g.far) {
       g.box({ w: 2.0, h: 4.4, d: 1.6, y: H * 0.5, z: 0 });
     } else {
-      g.withLod('mid', () => g.figure({
+      g.withLod(g.near ? 'mid' : 'far', () => g.figure({
         h: H,
         female: woman,
         robe: 'long',
@@ -160,7 +160,7 @@ function column(g, k, Q, c) {
   else g.lathe({ profile: [[R1, SHAFT1], [R1 + 0.1, SHAFT1 + 0.12], [R1 + 0.05, SHAFT1 + 0.2], [R1 + 0.15, SHAFT1 + 0.3], [R1 + 0.6, SHAFT1 + 0.55], [R1 + 0.75, SHAFT1 + 0.62]], segments: segs, crease: 50 });
   g.box({ w: 4.98, h: CAP - SHAFT1 - 0.62, d: 4.98, y: SHAFT1 + 0.62 });
   g.box({ w: 2.66, h: PLAT - CAP, d: 2.66, y: CAP });
-  if (!g.far) {
+  if (g.near) {
     g.push().mat(Q.greenIron).flood(0.6);
     const hw = 2.35, ry = CAP + 1.0;
     for (const [x, z, w, d] of [[0, hw, 2 * hw, 0.06], [0, -hw, 2 * hw, 0.06], [hw, 0, 0.06, 2 * hw], [-hw, 0, 0.06, 2 * hw]]) {
@@ -183,13 +183,13 @@ function column(g, k, Q, c) {
   for (let i = 0; i < 3; i++) {
     const a = ((i * 120 + 30) * Math.PI) / 180;
     const bx = Math.sin(a) * 0.45, bz = Math.cos(a) * 0.45, tx = Math.sin(a) * 0.95, tz = Math.cos(a) * 0.95;
-    if (g.far) g.box({ w: 0.2, h: legTop - PLAT - 0.4, d: 0.2, x: (bx + tx) / 2, y: PLAT + 0.4, z: (bz + tz) / 2 });
+    if (!g.near) g.box({ w: 0.2, h: legTop - PLAT - 0.4, d: 0.2, x: (bx + tx) / 2, y: PLAT + 0.4, z: (bz + tz) / 2 });
     else {
       const mid = [Math.sin(a) * 0.5, (PLAT + legTop) / 2 + 0.2, Math.cos(a) * 0.5];
       g.tube({ path: [[bx, PLAT + 0.4, bz], [mid[0] * 1.25, mid[1] - 0.6, mid[2] * 1.25], [mid[0], mid[1], mid[2]], [tx, legTop, tz]], r: 0.09, segments: g.seg(6, 4, 3) });
     }
   }
-  if (!g.far) g.ball({ r: 0.32, y: PLAT + 1.05, segments: 10, rings: 6 });
+  if (g.near) g.ball({ r: 0.32, y: PLAT + 1.05, segments: 10, rings: 6 });
   // the bowl: a hemisphere with a rolled rim
   const br = 1.3;
   g.lathe({ profile: g.far
@@ -204,7 +204,7 @@ function column(g, k, Q, c) {
 function prow(g, Q, rf) {
   g.mat(Q.green);
   const L = 3.0, W = 1.9, H = 1.7, z0 = rf - 0.35;
-  if (g.far) {
+  if (!g.near) {
     g.wedge({ w: W * 0.8, h: H * 0.8, d: L, y: -H * 0.4, z: z0 + L / 2, apex: 0, hip: 0 });
     return;
   }

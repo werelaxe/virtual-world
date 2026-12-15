@@ -427,6 +427,7 @@ export function placeTile(tile, opts) {
   placeFountains(C, out, list('fountain'));
   placeMonuments(C, out, list('memorial'), 'memorial');
   placeMonuments(C, out, list('artwork'), 'artwork');
+  placeSubways(C, out, list('subway'));
 
   return {
     inst: new Float32Array(out.inst),
@@ -896,10 +897,20 @@ function placeBenches(C, out, benches, bins) {
     // an urn at the end of some garden benches (street.md 10.2), unless a bin is mapped close
     if (garden && model !== MODEL.bench_bn5 && hashFloat('urn', C.key, p.x, p.y) < 0.5 * C.density) {
       if (binSpots.some((b) => (b[0] - x) ** 2 + (b[1] - y) ** 2 < 36)) continue;
-      const o = localToPlan(yaw, L / 2 + 0.45, -0.05);
-      const ux = x + o[0];
-      const uy = y + o[1];
-      if (!C.mask.free(ux, uy, 0.25)) continue;
+      // at the bench's free end: not against a neighbouring bench of a row
+      let ux = NaN;
+      let uy = NaN;
+      for (const side of [1, -1]) {
+        const o = localToPlan(yaw, side * (L / 2 + 0.45), -0.05);
+        const cx = x + o[0];
+        const cy = y + o[1];
+        if (!C.mask.free(cx, cy, 0.25)) continue;
+        if (benches.some((q) => q !== p && (q.x / 100 - cx) ** 2 + (q.y / 100 - cy) ** 2 < 1.6 * 1.6)) continue;
+        ux = cx;
+        uy = cy;
+        break;
+      }
+      if (!Number.isFinite(ux)) continue;
       const gild = era === 'historic' && hashFloat('gild', C.key, p.x) < 0.25;
       out.put(MODEL.bin_u2, ux, uy, 0, yaw, 1, 1, 1, 0, gild ? 0 : TINTS.ironBand, seed);
       out.box(ux, uy, 0, 0.22, 0.22, 0, 0.75);
@@ -1002,6 +1013,53 @@ function placeGuards(C, out, facade) {
         out.box(x, y, yaw, 0.15, 0.15, 0, 0.9);
         out.count('guard');
       }
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- metro */
+
+/**
+ * Underpass stairs for the metro entrances that stand free of the houses (street.md 10.5). Entrances within
+ * 14 m of a street wall are vestibules in the ground floor: the signage system marks those. The well lies along
+ * the nearest street, its deep end at the entrance point (where the signage system puts the `М` pole), on free
+ * pavement; one per 14 m.
+ */
+function placeSubways(C, out, subways) {
+  const placed = [];
+  for (const p of subways) {
+    const x = p.x / 100;
+    const y = p.y / 100;
+    if (placed.some((q) => (q[0] - x) ** 2 + (q[1] - y) ** 2 < 14 * 14)) continue;
+    if (C.zoned(x, y, 'props', 'subway')) continue;
+    if (C.nearWall(x, y, 14)) continue;
+    const near = C.nearWay(x, y, 40);
+    const tx = near ? near.tx : 1;
+    const ty = near ? near.ty : 0;
+    const dirs = [
+      [tx, ty],
+      [-tx, -ty],
+      [ty, -tx],
+      [-ty, tx],
+    ];
+    const u = hashFloat('subway', C.key, p.x, p.y);
+    if (u < 0.5) [dirs[0], dirs[1]] = [dirs[1], dirs[0]];
+    for (const [dx, dy] of dirs) {
+      let ok = true;
+      for (const s of [1.2, 3.5, 6, 8.5, 11]) {
+        if (!C.mask.free(x + dx * s, y + dy * s, 2.6)) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      const yaw = yawFacing(dx, dy);
+      out.put(MODEL.subway_stair, x, y, 0, yaw, 1, 1, 1, 0, u < 0.7 ? TINTS.graniteGrey : TINTS.granitePink, u);
+      const [ox, oy] = localToPlan(yaw, 0, 6.1);
+      out.box(x + ox, y + oy, yaw, 2.68, 5.85, 0, 1.25);
+      placed.push([x, y]);
+      out.count('subway');
+      break;
     }
   }
 }

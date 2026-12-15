@@ -963,6 +963,7 @@ export class CarriageSim {
   _stopDistance(c) {
     const g = this.g;
     const cur = c.cur;
+    const red = c.red;
     c.red = false;
     if (cur.onConn) return Infinity;
     const de = cur.de;
@@ -971,15 +972,18 @@ export class CarriageSim {
     if (dStop > Math.max(40, (v * v) / (2 * B_COMF) + 20)) return Infinity;
     const nx = cur.next;
     if (nx < 0) return c.arriveS >= 0 ? Infinity : Math.max(0, cur.toEnd());
-    if (dStop < -0.5) c.commitDe = de;
+    // past the stop line (or unable to stop for an amber): it goes on across
+    if (dStop < 0) c.commitDe = de;
     if (c.commitDe === de) return Infinity;
     const sig = this.signals;
     const occ = this.occ;
     const st = sig ? sig.vehicle(de) : LIGHT.NONE;
     if (st === LIGHT.RED || st === LIGHT.RED_AMBER || (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop)) {
+      if (!red) this.stats.redStops++;
       c.red = true;
       return dStop;
     }
+    if (st === LIGHT.AMBER) c.commitDe = de;
     const node = g.endNode(de);
     if (occ.pedsCrossing(de, nx) > 0) return dStop;
     if (st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && occ.pedsWaiting(de, nx) > 0) return dStop;

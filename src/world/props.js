@@ -5,8 +5,9 @@
  * with the routes, names), benches, bins and urns, bollards, wheel guards at the carriage arches, hydrant
  * covers, post boxes, flagpoles with flags in the wind, advertising pillars, billboards, street clocks showing
  * the simulated time, fountains with water in season, memorials and artworks (pedestals, figures, busts,
- * steles, obelisks, boulders), bicycle racks, planters, concrete blocks, lift gates, and the containers of the
- * yards (in place of the ones the animals system draws).
+ * steles, obelisks, boulders), bicycle racks, planters, concrete blocks, lift gates, the underpass stairs of the
+ * metro entrances that stand free of the houses, and the containers of the yards (in place of the ones the animals
+ * system draws). Fences, walls and gates are the `barriers` system's (barriers.js).
  *
  * - Placement runs in a worker per tile (props/place.js, task src/workers/tasks/props.js); mapped props are
  *   drawn where the map puts them, the rest (heads, signs, stop furniture, wheel guards) follows the style bible.
@@ -575,9 +576,10 @@ export default {
       },
       /**
        * The nearest drawn instance of a model (by catalogue id, e.g. 'bench_bn1') to a world point, for tools.
+       * @param {(x: number, y: number, z: number, yaw: number) => boolean} [accept] skip the instances it rejects
        * @returns {{x: number, y: number, z: number, yaw: number, d: number}|null}
        */
-      find(id, x, z) {
+      find(id, x, z, accept) {
         const m = MODEL[id];
         if (m === undefined) return null;
         let best = null;
@@ -588,7 +590,7 @@ export default {
           for (const k of ids) {
             const o = k * 16;
             const d = (e.mats[o + 12] - x) ** 2 + (e.mats[o + 14] - z) ** 2;
-            if (d < bd) {
+            if (d < bd && (!accept || accept(e.mats[o + 12], e.mats[o + 13], e.mats[o + 14], e.inst[k * STRIDE + I.YAW]))) {
               bd = d;
               best = { x: e.mats[o + 12], y: e.mats[o + 13], z: e.mats[o + 14], yaw: e.inst[k * STRIDE + I.YAW], d: Math.sqrt(d) };
             }

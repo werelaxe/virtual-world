@@ -11,7 +11,7 @@
  * - Bays are laid along each straight run (n = round(run / nominal) bays, so a bay is within ±25 % of its
  *   model); posts or piers at the ends, at the vertices and between bays.
  * - Gates: a `gate` prop within 1 m of the line cuts it; in a garden the gate stands open (piers only), elsewhere
- *   closed leaves fill it.
+ *   closed leaves fill it. A `liftgate` (drawn by the furniture) cuts an open gap.
  * - Solid barriers become one-sided segment pairs for the collision (`segs`, y relative to the ground).
  *
  * Output records use the furniture's layout (props/kinds.js): instances and faces (the cards) in tile-local
@@ -26,7 +26,7 @@ import { STRIDE, FACE_FLAG } from '../props/kinds.js';
 
 /**
  * Families: bay and post models, post rhythm (a post after every `every` bays), card, collision thickness.
- * @type {Object<string, {bay: string, post: string|null, every: number, card: number, far: boolean, thick: number, solid: boolean, cardY?: number[]}>}
+ * @type {Object<string, {bay: string, plinth?: string, post: string|null, every: number, card: number, far?: boolean, thick: number, solid: boolean, cardY?: number[]}>}
  */
 export const FAMILY = {
   g3: { bay: 'g3', plinth: 'g3_plinth', post: 'g3_post', every: 3, card: CARD.G3, far: true, thick: 0.5, solid: true, cardY: [0.45, 1.8] },
@@ -203,7 +203,8 @@ export function freeIntervals(L, cuts) {
 export function layStretch(out, pts, S, s0, s1, fam, cls, base, seed, opts = {}) {
   const F = FAMILY[fam];
   const def = BARRIER_MODELS[BMODEL[F.bay]];
-  const sy = Math.max(0.3, Math.min(4, cls.h / def.h));
+  // walls and sheet fences take any mapped height; the cast and welded ironwork keeps its proportions
+  const sy = F.plinth || fam === 'lawn' || fam === 'hand' || fam === 'guard' ? Math.max(0.75, Math.min(1.35, cls.h / def.h)) : Math.max(0.3, Math.min(4, cls.h / def.h));
   const n = pts.length >> 1;
   let bays = 0;
   const posts = [];
@@ -224,7 +225,7 @@ export function layStretch(out, pts, S, s0, s1, fam, cls, base, seed, opts = {})
     for (let q = 0; q < nb; q++) {
       const x = ax + dx * l * q;
       const y = ay + dy * l * q;
-      if (F.plinth) out.put(BMODEL[F.plinth], x, y, base, yaw, l / def.len, 1, 1, 0, cls.postTint, seed);
+      if (F.plinth) out.put(BMODEL[F.plinth], x, y, base, yaw, l / def.len, sy, 1, 0, cls.postTint, seed);
       out.put(model, x, y, base, yaw, l / def.len, sy, 1, 0, cls.tint, seed);
       if (F.card >= 0) {
         const [c0, c1] = F.cardY;
@@ -239,18 +240,16 @@ export function layStretch(out, pts, S, s0, s1, fam, cls, base, seed, opts = {})
       posts.push([ax, ay, yaw]);
       if (b >= s1 - 1e-6 || k + 2 >= n) posts.push([ax + dx * L, ay + dy * L, yaw]);
     }
-    if (F.solid && cls.h + base > 0.3 && !opts.noSolid) {
-      out.wall(ax, ay, ax + dx * L, ay + dy * L, base, base + cls.h, F.thick);
+    if (F.solid && def.h * sy > 0.3 && !opts.noSolid) {
+      out.wall(ax, ay, ax + dx * L, ay + dy * L, base, base + def.h * sy, F.thick);
     }
   }
   if (F.post) {
-    const def2 = BARRIER_MODELS[BMODEL[F.post]];
-    const psy = Math.max(0.3, Math.min(4, (cls.h * (def2.h / def.h)) / def2.h));
     const seen = [];
     for (const [x, y, yaw] of posts) {
       if (seen.some((p) => (p[0] - x) ** 2 + (p[1] - y) ** 2 < 0.04)) continue;
       seen.push([x, y]);
-      out.put(BMODEL[F.post], x, y, base, yaw, 1, psy, 1, 0, cls.postTint, seed);
+      out.put(BMODEL[F.post], x, y, base, yaw, 1, sy, 1, 0, cls.postTint, seed);
     }
   }
   return bays;

@@ -195,6 +195,7 @@ export const LIBRARY = {
   'horse.trot': { kind: 'buffer', group: 'traffic', recipe: V.horseTrot, sr: SR, variants: 2, loop: true, level: 69, ref: 7.5, street: true, desc: 'hooves at a trot with harness bells (loop)' },
   'horse.hoof': { kind: 'buffer', group: 'traffic', recipe: V.horseHoof, sr: SR, variants: 4, level: 64, ref: 7.5, street: true, desc: 'one hoof strike' },
   'horse.snort': { kind: 'buffer', group: 'traffic', recipe: V.horseSnort, sr: LOW, variants: 3, level: 62, ref: 5, street: true, desc: 'a snort' },
+  'harness.bells': { kind: 'buffer', group: 'traffic', recipe: V.harnessBells, sr: SR, variants: 4, level: 50, ref: 5, street: true, desc: 'harness bells shaken by one step' },
   'carriage.wheels': { kind: 'buffer', group: 'traffic', recipe: V.carriageWheels, sr: LOW, variants: 2, loop: true, level: 62, ref: 7.5, street: true, desc: 'iron tyres on setts (loop)' },
   'door.entry': { kind: 'buffer', group: 'ambience', recipe: V.entryDoor, sr: SR, variants: 2, level: 58, ref: 3, desc: 'entry-phone beep, lock and a heavy door' },
   'boat.engine': { kind: 'live', group: 'traffic', create: L.boatEngine, loop: true, level: 65, ref: 15, doppler: true, maxDistance: 400, desc: 'canal boat engine, setRate' },

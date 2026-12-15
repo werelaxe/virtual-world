@@ -84,13 +84,13 @@ export function build(k, env) {
   /* ------------------------------------------------------------------ the peristyle */
   g.mat(Q.column);
   for (const [x, z] of cols) {
-    if (g.far) g.cyl({ r: COL_D / 2, r2: COL_D * 0.42, h: COL_H, y: PODIUM, x, z, segments: 6, caps: false });
+    if (!g.near) g.cyl({ r: COL_D / 2, r2: COL_D * 0.42, h: COL_H, y: PODIUM, x, z, segments: g.far ? 6 : 8, caps: false });
     else g.column({ order: 'greekDoric', fluted: false, base: false, h: COL_H, d: COL_D, x, y: PODIUM, z });
   }
   // entablature with triglyphs round the peristyle, the ceiling of the walk behind it, the attic and its roof
   g.mat(Q.wall);
   const ring = k.rectPath(2 * PX, 2 * PZ);
-  if (g.far) g.prism({ pts: ring, holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_Y, y1: ATTIC, bottom: true });
+  if (!g.near) g.prism({ pts: ring, holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_Y, y1: ATTIC, bottom: true });
   else {
     g.entablature({ path: ring, closed: true, y: ENT_Y, h: ENT_TOP - ENT_Y, order: 'greekDoric', triglyphs: true, proj: 0.55, depth: 0 });
     g.prism({ pts: k.rectPath(2 * PX - 0.2, 2 * PZ - 0.2), holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_Y, y1: ENT_TOP, sides: false, top: false });
@@ -272,7 +272,7 @@ function group(g, k, Q, t) {
     g.pop();
     return;
   }
-  g.withLod('mid', () => {
+  g.withLod(g.near ? 'mid' : 'far', () => {
     if (t > 0) {
       // Neptune in a shell chariot drawn by two seahorses
       g.push().at(0, y + 0.6, z - 0.4);

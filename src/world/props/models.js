@@ -1361,6 +1361,86 @@ function liftArm(b) {
   }
 }
 
+
+/**
+ * Underpass stairs of a metro entrance (street.md 10.5): a well 4.6 wide in the pavement, granite parapets
+ * 1.0 high with a steel handrail on three sides, open at +z, the head of the stair. The stair itself cannot go
+ * below the pavement here: its treads are drawn as bands growing darker towards the deep end. The well runs from
+ * z = 0.6 (its closed end, just in front of the origin, where the sign pole stands) to z = 11.6.
+ */
+function subwayStair(b) {
+  const W = 2.3;
+  const z0 = 0.6;
+  const z1 = 11.6;
+  const t = 0.35;
+  const H = 1.0;
+  b.mat(COL.graniteGrey, 0.75, 0).flags(FLAG.TINT);
+  // side parapets (their open-end heads step down to 0.5)
+  for (const sx of [-1, 1]) {
+    const xa = sx < 0 ? -W - t : W;
+    const xb = sx < 0 ? -W : W + t;
+    b.box(xa, 0, z0 - t, xb, H, z1 - 0.9);
+    b.box(xa, 0, z1 - 0.9, xb, 0.5, z1);
+    // coping
+    b.box(xa - 0.04, H, z0 - t - 0.04, xb + 0.04, H + 0.08, z1 - 0.9);
+  }
+  // back parapet
+  b.box(-W, 0, z0 - t, W, H, z0);
+  b.box(-W, H, z0 - t - 0.04, W, H + 0.08, z0 + 0.04);
+  b.flags(0);
+  // the well: treads as bands from the light top step at the open end to near black at the deep end
+  b.flags(FLAG.NOSNOW);
+  const n = 14;
+  for (let k = 0; k < n; k++) {
+    const za = z1 - ((k + 1) * (z1 - z0)) / n;
+    const zb = z1 - (k * (z1 - z0)) / n;
+    const f = Math.pow(1 - k / n, 2.2);
+    const g = Math.round(18 + 120 * f);
+    const col = `#${g.toString(16).padStart(2, '0')}${Math.round(g * 0.98).toString(16).padStart(2, '0')}${Math.round(g * 0.95).toString(16).padStart(2, '0')}`;
+    b.color(col).rough(0.95).metal(0);
+    b.box(-W, 0.005, za, W, 0.02, zb, 1 | 2 | 4 | 16 | 32);
+    // the nosing of each tread, a lighter line
+    const gl = Math.round(g * 1.25 + 8);
+    b.color(`#${gl.toString(16).padStart(2, '0')}${gl.toString(16).padStart(2, '0')}${gl.toString(16).padStart(2, '0')}`);
+    b.box(-W, 0.02, zb - 0.06, W, 0.03, zb, 1 | 2 | 4 | 16 | 32);
+  }
+  // the heated strip down the middle
+  b.color('#4A4846').rough(0.6);
+  b.box(-0.16, 0.03, z0, 0.16, 0.035, z1 - 0.2, 1 | 2 | 4 | 16 | 32);
+  b.flags(0);
+  // handrails on top of the parapets
+  b.mat('#6E7276', 0.35, 0.8);
+  for (const sx of [-1, 1]) {
+    const x = sx * (W + t / 2);
+    b.tube(
+      [
+        [x, H + 0.22, z0 - t / 2],
+        [x, H + 0.22, z1 - 1.0],
+      ],
+      0.025,
+      6,
+    );
+    for (let z = z0; z <= z1 - 0.95; z += 2.5) b.box(x - 0.02, H + 0.08, z - 0.02, x + 0.02, H + 0.22, z + 0.02);
+  }
+  b.tube(
+    [
+      [-W - t / 2, H + 0.22, z0 - t / 2],
+      [W + t / 2, H + 0.22, z0 - t / 2],
+    ],
+    0.025,
+    6,
+  );
+  // the sign frame over the head of the stair: two posts and a blue fascia
+  b.mat(COL.graphiteDark, 0.5, 0.5);
+  for (const sx of [-1, 1]) b.box(sx * (W + t / 2) - 0.06, 0.5, z1 - 0.5, sx * (W + t / 2) + 0.06, 2.75, z1 - 0.38);
+  b.mat(COL.metroBlue, 0.4, 0.1);
+  b.box(-W - t / 2 - 0.06, 2.45, z1 - 0.52, W + t / 2 + 0.06, 2.85, z1 - 0.36);
+  // the white letter box in the middle of the fascia, lit at night
+  b.mat('#F4F4F0', 0.3, 0).part(PART.LIT).flags(FLAG.NOSNOW);
+  b.box(-0.17, 2.5, z1 - 0.358, 0.17, 2.8, z1 - 0.35);
+  b.part(0).flags(0);
+}
+
 /* ------------------------------------------------------------------------------------- the catalogue */
 
 /**
@@ -1427,6 +1507,7 @@ export const MODELS = [
   { id: 'block', build: block, shadow: false, reach: 0.7 },
   { id: 'lift_post', build: liftPost, shadow: false, reach: 0.8 },
   { id: 'lift_arm', build: liftArm, shadow: false, reach: 0.8 },
+  { id: 'subway_stair', build: subwayStair, shadow: true, reach: 1.3 },
 ];
 
 /** Model index by id. */

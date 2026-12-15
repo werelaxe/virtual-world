@@ -461,6 +461,8 @@ export class HaloBatch {
     this.aLamp.setUsage(DynamicDrawUsage);
     this.geom.setAttribute('aHalo', this.aHalo);
     this.geom.setAttribute('aLamp', this.aLamp);
+    // three caches the instance limit of a geometry from its first attributes
+    this.geom._maxInstanceCount = undefined;
   }
 
   begin() {

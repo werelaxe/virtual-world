@@ -168,7 +168,7 @@ export function build(k, env) {
 
   /* ---------------------------------------------------------------------------- the Naryshkin Bastion */
   flagTower(g, Q, env);
-  if (!g.far) {
+  if (g.near) {
     for (const [x, z] of GUNS) {
       g.push().at(x, WALK, z).rotY(GUN_DEG);
       g.withLod('mid', () => fieldGun(g, { l: 2.5, mat: Q.gun, woodMat: Q.carriage }));
@@ -242,7 +242,7 @@ function nevskyGate(g, k, Q, gt, tan) {
   g.mat(Q.granitePlain);
   for (const x of [-5.25, -3.65, 3.65, 5.25]) {
     g.box({ w: 1.25, h: colY, d: 1.25, x, y: 0, z: colZ });
-    if (g.far) {
+    if (!g.near) {
       g.box({ w: colD, h: colH, d: colD, x, y: colY, z: colZ });
       continue;
     }
@@ -369,7 +369,7 @@ function petrovskyGate(g, k, Q, gt, tan) {
     g.arch({ w: archW, rise: archW / 2, thick: 0.45, depth: 0.12, y: archH - archW / 2, z: zf + 0.06, faces: 'fe' });
     g.box({ w: 0.6, h: 0.9, d: 0.28, y: archH - 0.25, z: zf + 0.1 });
     // paired pilasters
-    for (const x of [-5.55, -3.05, 3.05, 5.55]) g.pilaster({ order: 'ionic', h: Hb - 0.7, w: 0.62, x, y: 0.7, z: zf, proj: 0.16 });
+    if (g.near) for (const x of [-5.55, -3.05, 3.05, 5.55]) g.pilaster({ order: 'ionic', h: Hb - 0.7, w: 0.62, x, y: 0.7, z: zf, proj: 0.16 });
     // niches with Bellona (left) and Minerva (right)
     for (const s of [-1, 1]) {
       const x = s * 4.3;
@@ -379,7 +379,7 @@ function petrovskyGate(g, k, Q, gt, tan) {
       g.mat(Q.white);
       g.box({ w: 1.5, h: 0.18, d: 0.25, x, y: 1.72, z: zf + 0.05 });
       g.push().at(x, 1.9, zf - 0.25).mat(Q.statue);
-      g.withLod('mid', () => g.figure({ h: 2.5, female: true, helmet: true, robe: 'long', pose: { base: 'stand', armR: s < 0 ? [-30, 10, 20] : [20, 5, 15] }, holdR: s < 0 ? 'sword' : 'spear' }));
+      g.withLod(g.near ? 'mid' : 'far', () => g.figure({ h: 2.5, female: true, helmet: true, robe: 'long', pose: { base: 'stand', armR: s < 0 ? [-30, 10, 20] : [20, 5, 15] }, holdR: s < 0 ? 'sword' : 'spear' }));
       g.pop();
     }
   }
@@ -409,8 +409,8 @@ function petrovskyGate(g, k, Q, gt, tan) {
   // the eagle over the arch: black lead, gilt crowns
   g.push().at(0, archH + 0.1, zf + 0.35).mat(Q.lead).flood(0.9);
   if (g.far) g.box({ w: 2.2, h: 1.3, d: 0.2, y: 0 });
-  else g.withLod('mid', () => g.eagle({ h: 1.6, heads: 2, crown: false, spread: 1.0 }));
-  if (!g.far) {
+  else g.withLod(g.near ? 'mid' : 'far', () => g.eagle({ h: 1.6, heads: 2, crown: false, spread: 1.0 }));
+  if (g.near) {
     g.mat(Q.gold);
     for (const s of [-1, 1]) g.ball({ r: 0.16, x: s * 0.32, y: 1.75, segments: 8, rings: 5 });
     g.ball({ r: 0.2, y: 2.05, segments: 8, rings: 5 });
@@ -432,7 +432,7 @@ function ioannovskyGate(g, k, Q, gt, top) {
   g.mat(Q.white);
   if (!g.far) {
     g.arch({ w: archW, rise: archW / 2, thick: 0.4, depth: 0.1, y: archH - archW / 2, z: zf + 0.05, faces: 'fe' });
-    for (const x of [-4.05, -3.15, 3.15, 4.05]) g.pilaster({ order: 'tuscan', h: Hb, w: 0.55, x, y: 0, z: zf, proj: 0.14 });
+    if (g.near) for (const x of [-4.05, -3.15, 3.15, 4.05]) g.pilaster({ order: 'tuscan', h: Hb, w: 0.55, x, y: 0, z: zf, proj: 0.14 });
     g.entablature({ w: W + 0.3, y: Hb, h: 0.8, order: 'tuscan', z: zf + 0.14, proj: 0.35, depth: 0 });
   } else g.box({ w: W + 0.3, h: 0.8, d: zf - zb + 0.3, y: Hb, z: (zf + zb) / 2 });
   g.mat(Q.ioann);
@@ -483,7 +483,7 @@ function flagTower(g, Q, env) {
   const fy = y0 + 5.9, fh = 12;
   g.mat(Q.pole);
   g.cyl({ r: 0.12, r2: 0.07, h: fh, y: fy, segments: g.seg(8, 6, 4) });
-  if (!g.far) g.ball({ r: 0.16, y: fy + fh + 0.1, segments: 8, rings: 5 });
+  if (g.near) g.ball({ r: 0.16, y: fy + fh + 0.1, segments: 8, rings: 5 });
   const fw = 3.6, bh = 0.8;
   for (const [m, j] of [[Q.flagW, 0], [Q.flagB, 1], [Q.flagR, 2]]) {
     g.mat(m);

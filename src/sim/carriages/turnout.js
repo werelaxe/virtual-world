@@ -19,6 +19,7 @@ import { horseFlags, vehicleFlags } from './catalog.js';
 const _a = [0, 0, 0];
 const _b = [0, 0, 0];
 const _spot = [0, 0];
+const _hs = [0, 0];
 const _tp = [0, 0, 0];
 const BODY_RIG = [PART.BODY, 0, 0, 0];
 
@@ -61,11 +62,13 @@ export class Turnout {
 
   /** Middle of horse h (world x, z) for the current front unit. */
   horseAt(h, out = [0, 0]) {
-    horseSpot(this.type, this.n, h, _spot);
+    horseSpot(this.type, this.n, h, _hs);
+    const px = _hs[0];
+    const pz = _hs[1];
     const c = Math.cos(this.ayaw);
     const s = Math.sin(this.ayaw);
-    out[0] = this.ax + _spot[0] * c + _spot[1] * s;
-    out[1] = this.az - _spot[0] * s + _spot[1] * c;
+    out[0] = this.ax + px * c + pz * s;
+    out[1] = this.az - px * s + pz * c;
     return out;
   }
 

@@ -189,7 +189,7 @@ bool propHasF(float flags, float bit) { return mod(floor(flags / bit), 2.0) > 0.
       vec2 q = vec2(u / 0.33, v / 0.24);
       vec2 f = abs(fract(q) - 0.5);
       float d = f.x + f.y;
-      diffuseColor.rgb *= 0.78 + 0.34 * smoothstep(0.5, 0.18, d) + 0.08 * smoothstep(0.42, 0.5, d);
+      diffuseColor.rgb *= 0.86 + 0.16 * smoothstep(0.5, 0.18, d) + 0.06 * smoothstep(0.42, 0.5, d);
       diffuseColor.rgb *= 0.85 + 0.25 * vwNoise2(vec2(u, v) * 1.7);
       diffuseColor.rgb *= 1.0 - 0.25 * smoothstep(0.9, 0.0, v) * vwNoise2(vec2(u * 3.0, 0.5));
     } else if (pp < 19.5) {
@@ -216,6 +216,23 @@ roughnessFactor = clamp(vPropMat.x / 255.0, 0.04, 1.0);
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, uWetness);
 roughnessFactor = mix(roughnessFactor, 0.85, uSnow * smoothstep(0.55, 0.9, clamp(vPropNormalW.y, 0.0, 1.0)));`,
       metalnessmap_fragment: 'metalnessFactor = clamp(vPropMat.y / 255.0, 0.0, 1.0);',
+      // the raised diamonds of the PO-2 panels: a bump from the pattern (screen-space derivatives, as three's
+      // bump map does), guarded against a zero determinant
+      normal_fragment_maps: /* glsl */ `
+if (vPropPat.z > 17.5 && vPropPat.z < 18.5) {
+  vec2 pq = vec2(vPropPat.x / 0.33, vPropPat.y / 0.24);
+  vec2 pf = abs(fract(pq) - 0.5);
+  float ph = 0.035 * max(0.0, 0.44 - (pf.x + pf.y));
+  vec2 pdH = vec2(dFdx(ph), dFdy(ph));
+  vec3 psx = dFdx(-vViewPosition);
+  vec3 psy = dFdy(-vViewPosition);
+  vec3 pr1 = cross(psy, normal);
+  vec3 pr2 = cross(normal, psx);
+  float pdet = dot(psx, pr1) * faceDirection;
+  vec3 pn = abs(pdet) * normal - sign(pdet) * (pdH.x * pr1 + pdH.y * pr2);
+  float pl = length(pn);
+  if (abs(pdet) > 1e-14 && pl > 1e-14) normal = pn / pl;
+}`,
       emissivemap_fragment: 'totalEmissiveRadiance += vPropEmit;',
     },
   });

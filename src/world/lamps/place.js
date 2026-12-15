@@ -603,6 +603,7 @@ class Placer {
     const props = (this.tile.props || []).filter((p) => p && p.k === 'lamp' && Number.isFinite(p.x) && Number.isFinite(p.y));
     this.posts = [];
     props.forEach((p, idx) => this._lamp(p, idx));
+    this._pairs();
     if (this.opts.floods !== false) this._floods();
     this._overhead();
     if ((this.opts.cableDensity ?? 1) > 0) this._dataCables(this.opts.cableDensity ?? 1);
@@ -701,6 +702,44 @@ class Placer {
       wire,
     });
     this.posts.push(x, y);
+  }
+
+  /**
+   * Nevsky's posts stand in opposite pairs on both kerbs (street.md 6.3); where the data has a post on one kerb
+   * only, its partner is added across the avenue, as far from the opposite facade as the post is from its own.
+   */
+  _pairs() {
+    const own = this.lamps.filter((l) => l.type === TYPE.NEVSKY);
+    const margin = 10;
+    for (const l of own) {
+      const dx = Math.sin(l.yaw);
+      const dy = Math.cos(l.yaw);
+      const across = this.castWall(l.x, l.y, dx, dy, 90);
+      if (!across) continue;
+      const back = this.castWall(l.x, l.y, -dx, -dy, 25);
+      const a = back ? back.t : 4.5;
+      const m = across.t - a;
+      if (m < 12) continue;
+      const x = l.x + dx * m;
+      const y = l.y + dy * m;
+      if (x < margin || y < margin || x > this.T - margin || y > this.T - margin) continue;
+      if (!this.onLand(x, y) || inAny(this.bridges, x, y)) continue;
+      let free = true;
+      for (const o of this.lamps) {
+        if (o.type === TYPE.FLOOD || o.type === TYPE.ANCHOR) continue;
+        if ((o.x - x) ** 2 + (o.y - y) ** 2 < 12 * 12) {
+          free = false;
+          break;
+        }
+      }
+      if (!free) continue;
+      const seed = hashFloat('lamp-pair', this.key, Math.round(x * 10), Math.round(y * 10));
+      const flags = (seed < 0.025 ? FLAG.DEAD : 0) + hashFloat('lamp-pair-seed', this.key, Math.round(x)) * 0.99;
+      const wire = this.wires.length ? this.nearestWire(x, y, 20) : null;
+      this.addLamp(TYPE.NEVSKY, x, y, PAVE, l.yaw + Math.PI, l.light, l.on, flags, { synth: true, paired: true, wire });
+      this.posts.push(x, y);
+      this.stats.paired = (this.stats.paired || 0) + 1;
+    }
   }
 
   /** Switching threshold of a street on `uLampsOn` (street.md 6.4: all at once along a street). */
@@ -1033,7 +1072,8 @@ class Placer {
       const p = proj(l);
       const beyond = side * (p.t - tOut);
       if (beyond < 0.6 || beyond > 14) continue;
-      const reach = l.movable ? 17 : 6;
+      // a movable synthesised pole walks to the span; a Nevsky post takes a skewed span (pairs are rarely exact)
+      const reach = l.movable ? 17 : l.type === TYPE.NEVSKY ? 10 : 6;
       if (Math.abs(p.a) > reach) continue;
       const score = Math.abs(p.a) + 0.3 * beyond;
       if (score < bestScore) {
@@ -1062,7 +1102,7 @@ class Placer {
           };
         }
       }
-      if (Math.abs(p.a) <= 6) {
+      if (Math.abs(p.a) <= (l.type === TYPE.NEVSKY ? 10 : 6)) {
         const at = atPole(l);
         return { ...at, commit: () => (l.claimed = true) };
       }

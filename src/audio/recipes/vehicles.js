@@ -188,6 +188,13 @@ export function horseTrot(sr, r) {
   return normalize(out, 0.5);
 }
 
+/** The harness bells shaken by one step (carriages: played with each strike of a fore hoof). */
+export function harnessBells(sr, r) {
+  const out = new Float32Array(len(sr, 0.25));
+  jingle(sr, r, out, 0.002, 1, false);
+  return finish(out, sr);
+}
+
 /** One strike of a hoof (for a horse that shifts its weight while standing). */
 export function horseHoof(sr, r) {
   const out = new Float32Array(len(sr, 0.12));

@@ -94,7 +94,7 @@ function collectVolumes(ids, e, n, radius = 400) {
         vols.push(v);
       };
       for (const b of t.buildings || []) if (want.has(b.id)) take(b, false);
-      for (const p of t.parts || []) if (want.has(p.b) || (want.has(p.id) && p.b === undefined)) take(p, true);
+      for (const p of t.parts || []) if (want.has(p.b) || want.has(p.id)) take(p, true);
     }
   }
   // buildings first, then parts by height
