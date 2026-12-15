@@ -11,6 +11,18 @@
  * Triangles are counter-clockwise seen from outside. Together with the walls below and the footprint they
  * form a closed volume.
  *
+ * Besides the two soups the result describes the roof for whatever stands on it (roofscape.js):
+ * - `lines`: the creases, `LINE_STRIDE` numbers each: `kind, ax, ay, ah, bx, by, bh, edge`. Kinds: `LINE_RIDGE`
+ *   (level, the roof falls away on both sides), `LINE_HIP` (same, sloping), `LINE_VALLEY`, `LINE_VERGE` (the
+ *   roof ends against a wall that rises above the eaves: a firewall or a gable; `edge` is that wall's footprint
+ *   edge and the roof lies on the left of a -> b);
+ * - `eaves`: one entry per footprint edge that carries a slope (or a flat roof), `EAVE_STRIDE` numbers:
+ *   `edge, ax, ay, bx, by, rise, run, 0`: `rise` = metres of height per metre inwards at the eave, `run` = how
+ *   far the slope reaches inwards in plan;
+ * - `apex`: `[x, y, h]` of the tip of a pyramid, cone, dome or onion, else null;
+ * - `shape`: the shape that was built (it differs from the data where the city rules change it, see below),
+ *   `pitch`: rise over run of the main slopes (0 when there is none), `tmax`: depth of the skeleton.
+ *
  * How the shapes are made:
  * - flat: the footprint itself;
  * - skillion: one plane, tilted along `rd`;
@@ -21,11 +33,20 @@
  *   is star-shaped around it, otherwise the skeleton with a matching section.
  * Fallbacks, in this order, when a construction fails its checks: the skeleton without party walls, without
  * gables, an inset frustum made with polygon offsetting, and finally a box. `built` tells which one was used.
+ *
+ * City rules (docs/style/architecture.md 2.5, 6.4, 7), applied when the building record is passed as `opts.b`:
+ * - a roof never slopes towards a PARTY edge: the party wall is a firewall and the roof ends against it. A row
+ *   house therefore gets two slopes parallel to the street, and a wing built along a plot boundary a single
+ *   slope that falls into its own yard;
+ * - a share of the old houses carries a present-day metal mansard (the roof height of the data is kept);
+ * - Petrine houses have the roof "with a break".
+ * The roof always stays between the eaves line and `rh`: walls and the heights used for landing do not change.
  */
 import ClipperLib from 'clipper-lib';
 import { straightSkeleton, skeletonArea } from './skeleton.js';
 import { triangulate, polygonArea, centroid, ringSides } from './poly.js';
 import { clipTrianglesByLevels } from './clip.js';
+import { hashFloat } from '../../core/rng.js';
 
 /** Wall flag bits of the data format. */
 export const PARTY = 1;
@@ -34,6 +55,27 @@ export const PASSAGE = 4;
 
 /** Numbers per vertex in both soups. */
 export const ROOF_STRIDE = 5;
+
+/** Kinds of `RoofResult.lines`. */
+export const LINE_RIDGE = 1;
+export const LINE_HIP = 2;
+export const LINE_VALLEY = 3;
+export const LINE_VERGE = 4;
+/** Numbers per entry of `RoofResult.lines`: `kind, ax, ay, ah, bx, by, bh, edge`. */
+export const LINE_STRIDE = 8;
+/** Numbers per entry of `RoofResult.eaves`: `edge, ax, ay, bx, by, rise, run, 0`. */
+export const EAVE_STRIDE = 8;
+
+/** Style classes built before 1917 (the houses the roof rules of the old city apply to). */
+const PRE_1917 = new Set(['petrine_baroque', 'baroque', 'classicism', 'eclectic', 'brick_style', 'art_nouveau', 'neoclassical_revival']);
+/** Buildings that are not ordinary houses: their roofs are used as mapped. */
+const SPECIAL_KINDS = new Set([
+  'church', 'cathedral', 'chapel', 'temple', 'mosque', 'synagogue', 'monastery', 'bell_tower', 'campanile', 'palace', 'castle',
+  'triumphal_arch', 'theatre', 'train_station', 'museum', 'greenhouse', 'hangar', 'stadium', 'roof', 'garage', 'garages', 'shed',
+  'service', 'kiosk', 'industrial', 'warehouse', 'chimney', 'tower',
+]);
+/** A single slope against a firewall is accepted up to this depth, metres (courtyard wings are 6 to 9 m deep). */
+const WING_DEPTH = 10.5;
 
 const SKELETON_SHAPES = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox', 'mansard', 'gambrel', 'round']);
 const GABLE_SHAPES = new Set(['gabled', 'half-hipped', 'saltbox', 'gambrel', 'round']);
@@ -64,6 +106,8 @@ const ONION = [
  * @property {string} [ro] roof:orientation: `along` | `across`
  * @property {number} [detail] 1 = full tessellation of curved roofs (default), 0 = coarse
  * @property {boolean} [partyGables] treat PARTY edges as firewalls: no slope towards a neighbour (default true)
+ * @property {Object} [b] the Building or Part of the data format: switches the city rules on (see `roofPlan`)
+ * @property {boolean} [asMapped] with `b`: keep the shape of the data (no added mansard, no break)
  */
 
 /**
@@ -72,7 +116,44 @@ const ONION = [
  * @property {number[]} wall
  * @property {string} built `flat | plane | skeleton | skeleton-plain | skeleton-hipped | radial | inset | box`
  * @property {number} top highest point, metres above the eaves line
+ * @property {string} shape the shape that was built
+ * @property {number[]} lines creases, `LINE_STRIDE` numbers each (see the file header)
+ * @property {number[]} eaves sloped footprint edges, `EAVE_STRIDE` numbers each
+ * @property {number[]|null} apex tip of a radial roof
+ * @property {number} pitch rise over run of the main slopes, 0 for a flat or curved roof
+ * @property {number} tmax depth of the skeleton in metres (0 when none was used)
+ * @property {boolean} mansard the roof has a steep lower slope (a mansard or a roof with a break)
+ * @property {number} breakH height of the break of a mansard above the eaves, 0 otherwise
  */
+
+/**
+ * The city rules for the roof of one building or part (docs/style/architecture.md 2.5, 3.2, 7).
+ * The shape of the data is kept unless a rule says otherwise; the roof height never changes.
+ * @param {Object} b Building or Part of the data format
+ * @param {string} shape resolved shape of the data
+ * @param {number} rh roof height in metres
+ * @returns {{shape: string, added: boolean}} `added`: a present-day mansard was put on an old house
+ */
+export function roofPlan(b, shape, rh) {
+  const out = { shape, added: false };
+  if (!b || b.nw || SPECIAL_KINDS.has(b.k) || !PRE_1917.has(b.ar)) return out;
+  if (shape !== 'hipped' && shape !== 'gabled') return out;
+  if (b.ar === 'petrine_baroque') {
+    // "A steep hipped roof with a break" (3.2): the mansard section on the hipped plan.
+    if (rh >= 1.8) out.shape = 'mansard';
+    return out;
+  }
+  // Metal mansards on about 15 % of the old houses (7): only where the roof is tall enough to hold a storey,
+  // which is a little more than half of them, hence the higher share among those.
+  const lv = Number(b.lv) || 0;
+  if (rh < 2.4 || lv < 3) return out;
+  const p = b.ar === 'art_nouveau' ? 0.4 : b.ar === 'neoclassical_revival' ? 0.3 : b.ar === 'baroque' ? 0.1 : 0.24;
+  if (hashFloat('mansard', b.b !== undefined ? b.b : b.id) < p) {
+    out.shape = 'mansard';
+    out.added = true;
+  }
+  return out;
+}
 
 /**
  * @param {ArrayLike<number>[]} rings footprint in metres: outer ring counter-clockwise, then holes clockwise,
@@ -102,14 +183,23 @@ function dropCollapsed(soup) {
 
 function construct(rings, opts) {
   const rh = opts.rh > 0 ? opts.rh : 0;
-  const shape = opts.shape || 'flat';
+  let shape = opts.shape || 'flat';
   const detail = opts.detail === 0 ? 0 : 1;
+  const city = !!opts.b;
+  let added = false;
+  if (city && rh >= 0.05 && !opts.asMapped) {
+    const plan = roofPlan(opts.b, shape, rh);
+    shape = plan.shape;
+    added = plan.added;
+  }
   /** @type {RoofResult} */
-  const out = { roof: [], wall: [], built: 'flat', top: 0 };
+  const out = { roof: [], wall: [], built: 'flat', top: 0, shape, lines: [], eaves: [], apex: null, pitch: 0, tmax: 0, mansard: false, breakH: 0 };
   const area = polygonArea(rings);
 
   if (rh < 0.05 || shape === 'flat' || !(area > 0.01)) {
+    out.shape = 'flat';
     flat(rings, 0, out);
+    flatEaves(rings, out);
     return out;
   }
   out.top = rh;
@@ -138,21 +228,31 @@ function construct(rings, opts) {
       const plain = straightSkeleton(rings);
       plainDepth = plain ? plain.tmax : 0;
     }
+    // A single slope against a firewall is what a wing on a plot boundary has; only a deep one is refused.
+    const deepest = city ? WING_DEPTH : 0;
     for (let p = 0; p < plans.length; p++) {
       const sk = straightSkeleton(rings, plans[p].weights);
       if (!sk || sk.caps.length > 0 || !(sk.tmax > 1e-4)) continue;
-      if (plans[p].party && plainDepth > 0 && sk.tmax > 1.7 * plainDepth + 0.5) continue;
+      if (plans[p].party && plainDepth > 0 && sk.tmax > 1.7 * plainDepth + 0.5 && sk.tmax > deepest) continue;
       const a = skeletonArea(sk);
       if (Math.abs(a - area) > 0.02 * area + 0.3) continue;
       if (fromSkeleton(sk, rh, section, detail, out)) {
         out.built = plans[p].name;
+        out.mansard = section === 'mansard';
         return out;
       }
       out.roof.length = 0;
       out.wall.length = 0;
+      out.lines.length = 0;
+      out.eaves.length = 0;
     }
   }
+  // A present-day mansard that cannot be built is no reason for a fallback shape: try the roof of the data.
+  if (added) return construct(rings, { ...opts, asMapped: true });
 
+  out.pitch = 0;
+  out.tmax = 0;
+  out.breakH = 0;
   if (inset(rings, rh, area, out)) {
     out.built = 'inset';
     return out;
@@ -171,6 +271,18 @@ function flat(rings, h, out) {
   for (let i = 0; i < tris.length; i++) {
     const k = tris[i] * 2;
     out.roof.push(verts[k], verts[k + 1], h, verts[k], verts[k + 1]);
+  }
+}
+
+/** Every edge of a flat roof is an eave without a slope. */
+function flatEaves(rings, out) {
+  let e = 0;
+  for (const ring of rings) {
+    const n = ring.length >> 1;
+    for (let k = 0; k < n; k++, e++) {
+      const k1 = (k + 1) % n;
+      out.eaves.push(e, ring[2 * k], ring[2 * k + 1], ring[2 * k1], ring[2 * k1 + 1], 0, 1e3, 0);
+    }
   }
 }
 
@@ -237,12 +349,29 @@ function skillion(rings, rh, rd, out) {
     const y = verts[k + 1];
     out.roof.push(x, y, height(x, y), -x * sy + y * sx, (x * sx + y * sy - lo) * slope);
   }
+  out.pitch = rh / span;
   let base = 0;
   for (const ring of rings) {
     const n = ring.length >> 1;
     const hs = new Array(n);
     for (let k = 0; k < n; k++) hs[k] = height(ring[2 * k], ring[2 * k + 1]);
     wallBand(ring, base, hs, out);
+    for (let k = 0; k < n; k++) {
+      const k1 = (k + 1) % n;
+      const ax = ring[2 * k];
+      const ay = ring[2 * k + 1];
+      const bx = ring[2 * k1];
+      const by = ring[2 * k1 + 1];
+      const l = Math.hypot(bx - ax, by - ay) || 1;
+      if (hs[k] < 0.005 && hs[k1] < 0.005) {
+        // the low edge: an eave. Height rises against the fall direction.
+        const rise = (rh / span) * -((-(by - ay) / l) * sx + ((bx - ax) / l) * sy);
+        out.eaves.push(base + k, ax, ay, bx, by, rise > 0 ? rise : 0, span, 0);
+      } else {
+        // a wall carries the roof edge: the roof is on the left of a -> b
+        out.lines.push(LINE_VERGE, ax, ay, hs[k], bx, by, hs[k1], base + k);
+      }
+    }
     base += n;
   }
 }
@@ -288,7 +417,8 @@ function radial(ring, rh, shape, detail, out) {
   const push = (k, j, u) => {
     const kk = k % n;
     const r = prof[j][0];
-    out.roof.push(cx + (ring[2 * kk] - cx) * r, cy + (ring[2 * kk + 1] - cy) * r, rh * prof[j][1], u * Math.max(r, 0.05), vAt[j]);
+    // u is the distance around the outline at the base: lines of constant u are meridians (seams, ribs)
+    out.roof.push(cx + (ring[2 * kk] - cx) * r, cy + (ring[2 * kk + 1] - cy) * r, rh * prof[j][1], u, vAt[j]);
   };
   for (let k = 0; k < n; k++) {
     const u0 = around[k];
@@ -309,6 +439,7 @@ function radial(ring, rh, shape, detail, out) {
     }
   }
   if (shape === 'onion') out.top = rh;
+  out.apex = [cx, cy, rh];
   return true;
 }
 
@@ -445,6 +576,7 @@ function sectionOf(name, tmax, detail) {
     const t1 = Math.min(0.35, 1.5 / tmax);
     return {
       levels: [t1 * tmax],
+      breakAt: t1,
       f: (x) => (x <= t1 ? (x / t1) * 0.65 : 0.65 + ((x - t1) / (1 - t1)) * 0.35),
     };
   }
@@ -563,7 +695,105 @@ function fromSkeleton(sk, rh, sectionName, detail, out) {
   for (let i = 0; i < wall.length; i++) if (!Number.isFinite(wall[i])) return false;
   for (let i = 0; i < roof.length; i++) out.roof.push(roof[i]);
   for (let i = 0; i < wall.length; i++) out.wall.push(wall[i]);
+  describeSkeleton(sk, rh, section, out);
   return true;
+}
+
+/**
+ * Creases and eaves of a skeleton roof (`RoofResult.lines`, `RoofResult.eaves`).
+ * Every arc of the skeleton separates two faces. Seen from a sloped face (its outline runs counter-clockwise,
+ * so the face is on the left of each of its arcs), the roof falls away from the arc when the face's uphill
+ * direction points to the right of it: a ridge or a hip. When it points to the left the arc is a valley. An
+ * arc between a sloped face and a standing one (a gable end, a firewall) is a verge.
+ */
+function describeSkeleton(sk, rh, section, out) {
+  const tmax = sk.tmax;
+  const hOf = (t) => rh * section.f(t / tmax);
+  const levels = section.levels;
+  const arcs = new Map();
+  for (let f = 0; f < sk.faces.length; f++) {
+    const face = sk.faces[f];
+    if (!face) continue;
+    const e = sk.edges[f];
+    if (e.w > 0) {
+      let run = 0;
+      for (let i = 2; i < face.length; i++) {
+        const d = (sk.x[face[i]] - e.ax) * e.nx + (sk.y[face[i]] - e.ay) * e.ny;
+        if (d > run) run = d;
+      }
+      const eps = 0.02 * tmax;
+      out.eaves.push(f, e.ax, e.ay, e.ax + e.dx * e.len, e.ay + e.dy * e.len, hOf(eps) / (eps * e.w), run, 0);
+    }
+    for (let i = 1; i < face.length; i++) {
+      const p = face[i];
+      const q = face[(i + 1) % face.length];
+      if (p === q) continue;
+      const key = p < q ? p * 1048576 + q : q * 1048576 + p;
+      const have = arcs.get(key);
+      if (have) have.g = f;
+      else arcs.set(key, { p, q, f, g: -1 });
+    }
+  }
+  for (const arc of arcs.values()) {
+    if (arc.g < 0) continue;
+    let { p, q } = arc;
+    let f = arc.f;
+    let g = arc.g;
+    const sloped = sk.edges[f].w > 0;
+    if (!sloped && !(sk.edges[g].w > 0)) continue; // two standing faces: the corner of two walls
+    if (!sloped) {
+      // look at the arc from the sloped side: there it runs the other way
+      const t = p;
+      p = q;
+      q = t;
+      f = arc.g;
+      g = arc.f;
+    }
+    const dx = sk.x[q] - sk.x[p];
+    const dy = sk.y[q] - sk.y[p];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) continue;
+    let kind;
+    let edge = f;
+    if (!(sk.edges[g].w > 0)) {
+      kind = LINE_VERGE;
+      edge = g;
+    } else {
+      const e = sk.edges[f];
+      const s = (e.nx * -dy + e.ny * dx) / len; // uphill direction of f against the left normal of p -> q
+      if (s > 0.02) kind = LINE_VALLEY;
+      else if (s < -0.02) kind = Math.abs(hOf(sk.t[p]) - hOf(sk.t[q])) < 0.03 ? LINE_RIDGE : LINE_HIP;
+      else continue; // the two faces lie in one plane
+    }
+    // A broken or curved section bends the line where the section bends.
+    let t0 = sk.t[p];
+    let x0 = sk.x[p];
+    let y0 = sk.y[p];
+    const t1 = sk.t[q];
+    const cuts = [];
+    for (let i = 0; i < levels.length; i++) {
+      const L = levels[i];
+      if ((L > t0 + 1e-7 && L < t1 - 1e-7) || (L < t0 - 1e-7 && L > t1 + 1e-7)) cuts.push(L);
+    }
+    if (t1 < t0) cuts.reverse();
+    cuts.push(t1);
+    for (let i = 0; i < cuts.length; i++) {
+      const L = cuts[i];
+      const k = i === cuts.length - 1 ? 1 : (L - sk.t[p]) / (t1 - sk.t[p]);
+      const x1 = sk.x[p] + dx * k;
+      const y1 = sk.y[p] + dy * k;
+      out.lines.push(kind, x0, y0, hOf(t0), x1, y1, hOf(L), edge);
+      t0 = L;
+      x0 = x1;
+      y0 = y1;
+    }
+  }
+  out.tmax = tmax;
+  out.pitch = section.levels.length === 0 ? rh / tmax : 0;
+  if (section.breakAt > 0) {
+    out.breakH = hOf(section.breakAt * tmax);
+    out.pitch = (rh - out.breakH) / (tmax * (1 - section.breakAt)); // the upper slope
+  }
 }
 
 /* ------------------------------------------------------------------------------------------- fallbacks */
