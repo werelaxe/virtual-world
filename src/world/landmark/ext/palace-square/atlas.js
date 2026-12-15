@@ -74,20 +74,20 @@ export function atlas(k, g, o = {}) {
   // polished skin, so it reads as a pelt
   g.push();
   if (o.furMat) g.mat(o.furMat);
-  g.push().at(0, 0, 0.002 * H).scale(1, 1, 0.9);
+  g.push().at(0, 0, 0.002 * H).scale(1, 1, 0.86);
   k.lathe(g, {
-    profile: [[0.136 * H, 0.395 * H], [0.146 * H, 0.45 * H], [0.138 * H, 0.52 * H], [0.12 * H, 0.565 * H], [0.1 * H, 0.582 * H]],
+    profile: [[0.124 * H, 0.425 * H], [0.132 * H, 0.465 * H], [0.128 * H, 0.525 * H], [0.112 * H, 0.565 * H], [0.098 * H, 0.578 * H]],
     segments: S(18, 8),
     lobes: near ? 15 : 0,
-    lobeDepth: 0.2,
+    lobeDepth: 0.18,
     crease: 50,
   });
   g.pop();
-  blob([-fr * 0.02, 0.4, 0.118], [0.07, 0.09, 0.026], { rz: fr * 8, near: true });
-  blob([fr * 0.128, 0.54, 0.04], [0.034, 0.03, 0.034], { near: true, seg: 7, rings: 5 });
+  blob([-fr * 0.025, 0.44, 0.1], [0.05, 0.055, 0.03], { rz: fr * 10, near: true, seg: 8, rings: 5 });
+  blob([fr * 0.118, 0.54, 0.04], [0.034, 0.03, 0.034], { near: true, seg: 7, rings: 5 });
   if (near) {
     // a paw of the pelt hanging from the knot
-    limb([fr * 0.138, 0.53, 0.045], [fr * 0.15, 0.4, 0.055], 0.018, 0.012);
+    limb([fr * 0.126, 0.53, 0.045], [fr * 0.136, 0.42, 0.055], 0.017, 0.011);
   }
   g.pop();
 

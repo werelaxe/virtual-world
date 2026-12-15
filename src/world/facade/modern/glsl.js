@@ -325,9 +325,11 @@ export const MODERN_SHEET = /* glsl */ `
       c = mix(c, vec3(0.85, 0.85, 0.82), dg * stroke);
     }
     if (rust > 0.0) {
-      float rs = vwNoise2(vec2(p.x * 4.0 + hsh * 11.0, p.y * 0.7)) * 0.6 + vwNoise2(p * 9.0) * 0.4;
-      float amt = rust * smoothstep(0.45, 0.8, rs) * (0.4 + 0.6 * smoothstep(1.2, 0.0, p.y) + 0.3);
-      c = mix(c, vec3(0.3, 0.13, 0.05) * (0.8 + 0.4 * rs), clamp(amt, 0.0, 0.85));
+      // rust eats the foot of the sheet and leaves a few spots higher up; all over it reads as camouflage
+      float rs = vwNoise2(vec2(p.x * 5.0 + hsh * 11.0, p.y * 1.4)) * 0.6 + vwNoise2(p * 11.0 + hsh * 3.0) * 0.4;
+      float foot = smoothstep(0.75, 0.05, p.y);
+      float amt = rust * max(foot * smoothstep(0.3, 0.6, rs), 0.75 * smoothstep(0.7, 0.84, rs));
+      c = mix(c, vec3(0.3, 0.13, 0.05) * (0.8 + 0.4 * rs), clamp(amt, 0.0, 0.8));
     }
     if ((marks / 16) % 2 == 1 || (pat == 5 && vwHash12(vec2(fSeed, 77.7)) < 0.45)) {
       vec3 tc;
