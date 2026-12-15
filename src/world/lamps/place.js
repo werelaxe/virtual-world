@@ -1,0 +1,1249 @@
+/**
+ * Lamps, lights, anchors and overhead wires of one tile (docs/style/street.md 6.2-6.6). Pure and DOM-free: runs in
+ * the `lamps.tile` worker task and in the tests.
+ *
+ * - Every `lamp` prop gets the type of the catalogue the table of street.md 6.3 gives for its street tier and
+ *   place (first match wins): the torchères of the Field of Mars, garden lanterns (one type per garden), wall
+ *   brackets, pedestrian-street lanterns, the Nevsky twin post, crook posts on the squares and the Neva
+ *   embankments, wire poles with a lamp on the trolleybus and tram streets, modern masts, cable-hung pendants
+ *   across the narrow streets (anchored on the facades of both sides through src/world/facade/zones.js), Soviet
+ *   concrete masts in the Soviet districts. Lamps on bridge decks are left to the bridges layer.
+ * - Courtyards get one bare flood over the stair doors (tier D).
+ * - Span wires cross the street every 25-35 m where trolleybus or tram contact wires run (the wire lines come
+ *   from the navigation data, `opts.wires`): from a pole (a lamp pole of the street, moved opposite its partner
+ *   when it was synthesised, or a plain wire pole) or an anchor plate on a facade, down to just above the
+ *   contact wires, with a dropper to each wire.
+ * - Roof-to-roof data cables cross the streets at the density of street.md 2.2.
+ * - Every lamp gives one light (its heads merged) with the free distance in `RAYS` directions, so that its pool
+ *   stops at the walls of the houses and the courtyards stay dark.
+ *
+ * Coordinates: plan metres inside the tile (x east, y north from the south-west corner) while working; the
+ * outputs are WORLD metres (x east, y up, z south) so that the main thread uses them as they are.
+ */
+import {
+  TYPE,
+  TYPES,
+  LIGHT,
+  FLAG,
+  LAMP_STRIDE,
+  LIGHT_STRIDE,
+  RAYS,
+  SPAN_STRIDE,
+  WALL_MOUNT_HEIGHT,
+  FLOOD_HEIGHT,
+  CABLE_ANCHOR,
+  CABLE_SAG,
+} from './catalog.js';
+import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
+import { hashFloat } from '../../core/rng.js';
+
+const PAVE = 0.15;
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+
+/* ------------------------------------------------------------------------------------------------ tiers */
+
+const norm = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Tier A names (street.md 2.1; the same list as the signage). */
+export const TIER_A_NAMES = new Set(
+  [
+    'Невский проспект', 'Дворцовая площадь', 'Дворцовый проезд', 'Дворцовая набережная', 'Адмиралтейская набережная',
+    'Английская набережная', 'Университетская набережная', 'Адмиралтейский проспект', 'Большая Морская улица',
+    'Малая Морская улица', 'Большая Конюшенная улица', 'Малая Конюшенная улица', 'Малая Садовая улица', 'Михайловская улица',
+    'Итальянская улица', 'площадь Искусств', 'Инженерная улица', 'Исаакиевская площадь', 'Сенатская площадь',
+    'площадь Островского', 'улица Зодчего Росси', 'Казанская площадь', 'Миллионная улица', 'Биржевая площадь',
+    'Соляной переулок', 'набережная канала Грибоедова', 'Конногвардейский бульвар',
+  ].map(norm),
+);
+/** Tier A places that get crook posts (street.md 6.3: squares, Neva embankments, two named streets). */
+const CROOK_NAMES = new Set(
+  [
+    'Дворцовая набережная', 'Адмиралтейская набережная', 'Английская набережная', 'Университетская набережная',
+    'Адмиралтейский проспект', 'Дворцовый проезд',
+  ].map(norm),
+);
+/** Planar east of площадь Восстания: Nevsky is tier A west of it. */
+const VOSSTANIYA_E = 2470;
+const MAIN = new Set(['primary', 'secondary', 'trunk', 'primary_link', 'secondary_link', 'trunk_link', 'motorway', 'motorway_link']);
+const ORDINARY = new Set(['tertiary', 'tertiary_link', 'residential', 'unclassified', 'road']);
+const LANE = new Set(['service', 'living_street', 'track']);
+const FOOT = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
+const SOVIET = new Set(['khrushchev', 'soviet_modernism', 'contemporary']);
+
+/**
+ * Tier of a way (street.md 2.1), without the Soviet-district test.
+ * @param {{k: string, n?: string, ln?: number, tn?: number}} way
+ * @param {number} e planar east of the place (Nevsky's two halves)
+ * @returns {'A'|'B'|'C'|'D'|'P'}
+ */
+export function wayTier(way, e) {
+  const n = norm(way.n);
+  if (n && TIER_A_NAMES.has(n) && !(n === 'невский проспект' && e > VOSSTANIYA_E)) return 'A';
+  if (way.tn || LANE.has(way.k)) return 'D';
+  if (MAIN.has(way.k) || (way.ln || 0) >= 4) return 'B';
+  if (ORDINARY.has(way.k)) return 'C';
+  if (FOOT.has(way.k)) return 'P';
+  return 'C';
+}
+
+/* -------------------------------------------------------------------------------------------- geometry */
+
+/** Even-odd point in polygon (array of flat rings in metres). */
+function inPoly(rings, x, y) {
+  let inside = false;
+  for (const r of rings) {
+    const n = r.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = r[i * 2];
+      const yi = r[i * 2 + 1];
+      const xj = r[j * 2];
+      const yj = r[j * 2 + 1];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Polygons of the data (centimetre rings) as metre rings with a bounding box. */
+function polysOf(list, get) {
+  const out = [];
+  for (const item of list || []) {
+    const poly = get(item);
+    if (!Array.isArray(poly) || !poly.length) continue;
+    const rings = poly.map((r) => Float64Array.from(r, (v) => v / 100));
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    const o = rings[0];
+    for (let k = 0; k < o.length; k += 2) {
+      x0 = Math.min(x0, o[k]);
+      x1 = Math.max(x1, o[k]);
+      y0 = Math.min(y0, o[k + 1]);
+      y1 = Math.max(y1, o[k + 1]);
+    }
+    out.push({ rings, x0, y0, x1, y1, item });
+  }
+  return out;
+}
+
+function inAny(polys, x, y) {
+  for (const p of polys) {
+    if (x < p.x0 || x > p.x1 || y < p.y0 || y > p.y1) continue;
+    if (inPoly(p.rings, x, y)) return p;
+  }
+  return null;
+}
+
+/** Point in a flat planar ring (no bbox). */
+function inRing(ring, x, y) {
+  return inPoly([ring], x, y);
+}
+
+/**
+ * Edges of the building footprints of a tile in a uniform grid, for the light rays and the cable checks.
+ * @returns {{ax: Float64Array, ay: Float64Array, bx: Float64Array, by: Float64Array, h: Float32Array, n: number,
+ *   x0: number, y0: number, cell: number, cols: number, rows: number, start: Uint32Array, items: Uint32Array}}
+ */
+export function buildingEdges(tile, isReplaced) {
+  const ax = [];
+  const ay = [];
+  const bx = [];
+  const by = [];
+  const hh = [];
+  for (const b of tile.buildings || []) {
+    if (!b || !Array.isArray(b.p) || (b.h || 0) < 2.5) continue;
+    if (isReplaced && isReplaced(b.id)) continue;
+    for (const ring of b.p) {
+      const n = ring.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        ax.push(ring[i * 2] / 100);
+        ay.push(ring[i * 2 + 1] / 100);
+        bx.push(ring[j * 2] / 100);
+        by.push(ring[j * 2 + 1] / 100);
+        hh.push(b.h);
+      }
+    }
+  }
+  const n = ax.length;
+  const cell = 20;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let k = 0; k < n; k++) {
+    x0 = Math.min(x0, ax[k], bx[k]);
+    x1 = Math.max(x1, ax[k], bx[k]);
+    y0 = Math.min(y0, ay[k], by[k]);
+    y1 = Math.max(y1, ay[k], by[k]);
+  }
+  if (!n) {
+    x0 = y0 = 0;
+    x1 = y1 = 1;
+  }
+  const cols = Math.max(1, Math.ceil((x1 - x0) / cell + 1e-6));
+  const rows = Math.max(1, Math.ceil((y1 - y0) / cell + 1e-6));
+  const start = new Uint32Array(cols * rows + 1);
+  const rng = new Int32Array(n * 4);
+  for (let k = 0; k < n; k++) {
+    const c0 = Math.min(cols - 1, Math.floor((Math.min(ax[k], bx[k]) - x0) / cell));
+    const c1 = Math.min(cols - 1, Math.floor((Math.max(ax[k], bx[k]) - x0) / cell));
+    const r0 = Math.min(rows - 1, Math.floor((Math.min(ay[k], by[k]) - y0) / cell));
+    const r1 = Math.min(rows - 1, Math.floor((Math.max(ay[k], by[k]) - y0) / cell));
+    rng[k * 4] = c0;
+    rng[k * 4 + 1] = c1;
+    rng[k * 4 + 2] = r0;
+    rng[k * 4 + 3] = r1;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) start[r * cols + c + 1]++;
+  }
+  for (let c = 0; c < cols * rows; c++) start[c + 1] += start[c];
+  const items = new Uint32Array(start[cols * rows]);
+  const fill = start.slice(0, cols * rows);
+  for (let k = 0; k < n; k++) {
+    for (let r = rng[k * 4 + 2]; r <= rng[k * 4 + 3]; r++) {
+      for (let c = rng[k * 4]; c <= rng[k * 4 + 1]; c++) items[fill[r * cols + c]++] = k;
+    }
+  }
+  return {
+    ax: Float64Array.from(ax),
+    ay: Float64Array.from(ay),
+    bx: Float64Array.from(bx),
+    by: Float64Array.from(by),
+    h: Float32Array.from(hh),
+    n,
+    x0,
+    y0,
+    cell,
+    cols,
+    rows,
+    start,
+    items,
+  };
+}
+
+/** Indices of the edges whose cells touch the box (deduplicated through `stamp`). */
+function edgesNear(E, x0, y0, x1, y1, out, stamp, mark) {
+  out.length = 0;
+  if (!E.n) return out;
+  const c0 = Math.max(0, Math.floor((x0 - E.x0) / E.cell));
+  const c1 = Math.min(E.cols - 1, Math.floor((x1 - E.x0) / E.cell));
+  const r0 = Math.max(0, Math.floor((y0 - E.y0) / E.cell));
+  const r1 = Math.min(E.rows - 1, Math.floor((y1 - E.y0) / E.cell));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const cc = r * E.cols + c;
+      for (let q = E.start[cc]; q < E.start[cc + 1]; q++) {
+        const k = E.items[q];
+        if (stamp[k] === mark) continue;
+        stamp[k] = mark;
+        out.push(k);
+      }
+    }
+  }
+  return out;
+}
+
+/** Distance along the ray `(px, py) + t (dx, dy)` to segment k of the edges, or Infinity. */
+function rayEdge(E, k, px, py, dx, dy) {
+  const ex = E.bx[k] - E.ax[k];
+  const ey = E.by[k] - E.ay[k];
+  const den = dx * ey - dy * ex;
+  if (Math.abs(den) < 1e-12) return Infinity;
+  const qx = E.ax[k] - px;
+  const qy = E.ay[k] - py;
+  const t = (qx * ey - qy * ex) / den;
+  const s = (qx * dy - qy * dx) / den;
+  if (t < 0 || s < 0 || s > 1) return Infinity;
+  return t;
+}
+
+/**
+ * Free distance from a light in `RAYS` compass directions (ray k at bearing `k / RAYS * 360°`), as bytes:
+ * 255 = the full radius `R`.
+ * @param {Object} E building edges (`buildingEdges`)
+ * @param {number} x @param {number} y plan metres @param {number} R
+ * @param {Uint8Array} out @param {number} o offset in `out`
+ */
+export function castRays(E, x, y, R, out, o, scratch) {
+  const near = edgesNear(E, x - R, y - R, x + R, y + R, scratch.list, scratch.stamp, ++scratch.mark);
+  for (let k = 0; k < RAYS; k++) {
+    const a = (k / RAYS) * TAU;
+    const dx = Math.sin(a);
+    const dy = Math.cos(a);
+    let t = R;
+    for (let q = 0; q < near.length; q++) {
+      const d = rayEdge(E, near[q], x, y, dx, dy);
+      if (d < t) t = d;
+    }
+    out[o + k] = Math.max(0, Math.min(255, Math.round((t / R) * 255)));
+  }
+}
+
+/* ---------------------------------------------------------------------------------------- the placement */
+
+/**
+ * @typedef {Object} WireLines contact wires over the tile (and a margin), from the navigation data
+ * @property {Float32Array} pts world `x, y, z` of the points (y: the height of the contact wire)
+ * @property {Int32Array|number[]} offs start of each line in points, plus the end
+ * @property {Uint8Array|number[]} pair 1: a trolleybus pair (two wires `PAIR_SPACING` apart), 0: one tram wire
+ * @property {Uint8Array|number[]} primary 1: this line seeds span stations (one direction of each street edge)
+ */
+
+/**
+ * @typedef {Object} PlaceOptions
+ * @property {number} [tileSize] 250
+ * @property {WireLines|null} [wires]
+ * @property {Array<{id: string, ring: number[]}>} [gardens] named gardens, planar rings (city gardens)
+ * @property {(id: number) => boolean} [isReplaced] buildings a landmark model replaces
+ * @property {number} [cableDensity] multiplier of the data cable density (0: none)
+ * @property {boolean} [floods] courtyard floods (default true)
+ */
+
+/**
+ * @typedef {Object} TilePlacement
+ * @property {Float32Array} lamps `LAMP_STRIDE` floats per lamp (catalog.js), world metres
+ * @property {Float32Array} lights `LIGHT_STRIDE` floats per light, world metres
+ * @property {Uint8Array} rays `RAYS` bytes per light
+ * @property {Float32Array} spans `SPAN_STRIDE` floats per wire span, world metres
+ * @property {Float32Array} posts world `x, z` of the lamp props that stand where the data put them as a post (the
+ *   flower baskets of the vegetation hang only on these)
+ * @property {Object} stats
+ */
+
+/**
+ * Place the lamps of one tile.
+ * @param {Object} tile decoded Tile (docs/data-format.md)
+ * @param {Object|null} zones `facadeZones(tile, style)` (src/world/facade/zones.js), or null
+ * @param {PlaceOptions} [opts]
+ * @returns {TilePlacement}
+ */
+export function placeTile(tile, zones, opts = {}) {
+  return new Placer(tile, zones, opts).run();
+}
+
+class Placer {
+  constructor(tile, zones, opts) {
+    this.tile = tile;
+    this.T = opts.tileSize || 250;
+    this.i = tile.i | 0;
+    this.j = tile.j | 0;
+    this.ox = this.i * this.T;
+    this.oz = -this.j * this.T;
+    this.key = `${this.i}_${this.j}`;
+    this.opts = opts;
+    this.isReplaced = opts.isReplaced || null;
+    this.lamps = [];
+    this.spans = [];
+    this.stats = { props: 0, bridge: 0, byType: {}, cables: 0, dataCables: 0, spanWires: 0, wirePoles: 0, anchors: 0, floods: 0, fallback: 0 };
+    this._prepWays();
+    this._prepWalls(zones);
+    this.E = buildingEdges(tile, this.isReplaced);
+    this.scratch = { list: [], stamp: new Uint32Array(this.E.n), mark: 0 };
+    this.bridges = polysOf(tile.bridges, (b) => b.p);
+    this.land = polysOf(tile.land, (p) => p);
+    this.gardens = (opts.gardens || []).map((g) => ({ id: g.id, ring: g.ring }));
+    this._prepWires(opts.wires);
+    this._soviet();
+  }
+
+  /* --------------------------------------------------------------------------------------- preparation */
+
+  _prepWays() {
+    this.ways = [];
+    for (const w of this.tile.ways || []) {
+      const pl = w.pl;
+      if (!Array.isArray(pl) || pl.length < 4) continue;
+      const pts = Float64Array.from(pl, (v) => v / 100);
+      const mid = Math.floor(pts.length / 4) * 2;
+      const way = {
+        id: w.id,
+        k: w.k,
+        name: norm(w.n),
+        raw: w,
+        w: w.w || 6,
+        ln: w.ln || 0,
+        pts,
+        s0: w.s0 || 0,
+        foot: FOOT.has(w.k),
+        ped: w.k === 'pedestrian',
+        br: w.br,
+        tier: wayTier(w, this.ox + pts[mid]),
+      };
+      this.ways.push(way);
+    }
+  }
+
+  _prepWalls(zones) {
+    this.streetWalls = [];
+    this.courtWalls = [];
+    this.allWalls = [];
+    if (!zones || !Array.isArray(zones.walls)) return;
+    for (const w of zones.walls) {
+      if (this.isReplaced && (this.isReplaced(w.bid) || this.isReplaced(w.id))) continue;
+      if (!(w.L > 0.5)) continue;
+      this.allWalls.push(w);
+      const ground = w.base < 0.8 && !(w.vp && w.vp.raised);
+      if (w.kind === 'street' && ground) this.streetWalls.push(w);
+      else if (w.kind === 'court' && ground && !w.blank) this.courtWalls.push(w);
+    }
+  }
+
+  _prepWires(W) {
+    this.wires = [];
+    if (!W || !W.pts || !W.offs) return;
+    const n = W.offs.length - 1;
+    for (let l = 0; l < n; l++) {
+      const a = W.offs[l];
+      const b = W.offs[l + 1];
+      if (b - a < 2) continue;
+      const x = new Float64Array(b - a);
+      const y = new Float64Array(b - a);
+      const h = new Float64Array(b - a);
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (let k = a; k < b; k++) {
+        x[k - a] = W.pts[k * 3] - this.ox;
+        y[k - a] = this.oz - W.pts[k * 3 + 2];
+        h[k - a] = W.pts[k * 3 + 1];
+        x0 = Math.min(x0, x[k - a]);
+        x1 = Math.max(x1, x[k - a]);
+        y0 = Math.min(y0, y[k - a]);
+        y1 = Math.max(y1, y[k - a]);
+      }
+      this.wires.push({ x, y, h, pair: !!W.pair[l], primary: !!W.primary[l], x0, y0, x1, y1, idx: l });
+    }
+  }
+
+  /** Street tier E: the tile is mostly Soviet housing (signage uses the same rule). */
+  _soviet() {
+    let sov = 0;
+    let all = 0;
+    for (const b of this.tile.buildings || []) {
+      if (!b || b.nw) continue;
+      all++;
+      if (SOVIET.has(b.ar) || (b.ar === 'stalinist' && b.era === 'soviet')) sov++;
+    }
+    this.sovietTile = all > 3 && sov / all > 0.5;
+  }
+
+  /* --------------------------------------------------------------------------------------------- queries */
+
+  /**
+   * Nearest way to a point. `filter(way)` chooses the candidates; `bearing` (radians, optional) prefers the ways
+   * in front of a lamp. Returns the foot point, the tangent, the side and the distance along the way.
+   */
+  nearestWay(px, py, filter, bearing) {
+    let best = null;
+    let bestScore = Infinity;
+    const bx = bearing === undefined ? 0 : Math.sin(bearing);
+    const by = bearing === undefined ? 0 : Math.cos(bearing);
+    for (const w of this.ways) {
+      if (filter && !filter(w)) continue;
+      const p = w.pts;
+      let s = w.s0;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ax = p[k];
+        const ay = p[k + 1];
+        const ex = p[k + 2] - ax;
+        const ey = p[k + 3] - ay;
+        const L2 = ex * ex + ey * ey;
+        const L = Math.sqrt(L2);
+        if (L < 1e-6) continue;
+        let t = ((px - ax) * ex + (py - ay) * ey) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const fx = ax + ex * t;
+        const fy = ay + ey * t;
+        const d = Math.hypot(px - fx, py - fy);
+        let score = d;
+        if (bearing !== undefined && d > 1) {
+          const dot = ((fx - px) * bx + (fy - py) * by) / d;
+          if (dot < 0.3) score += 8;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          const tx = ex / L;
+          const ty = ey / L;
+          best = { way: w, d, fx, fy, tx, ty, s: s + t * L, side: tx * (py - fy) - ty * (px - fx) >= 0 ? 1 : -1 };
+        }
+        s += L;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * First street (or given) wall hit by the ray `(px, py) + t (dx, dy)`, facing the ray, `t <= tMax`.
+   * @returns {{w: Object, t: number, u: number}|null}
+   */
+  castWall(px, py, dx, dy, tMax, list = this.streetWalls) {
+    let best = null;
+    let bt = tMax;
+    for (const w of list) {
+      if (w.normal[0] * dx + w.normal[1] * dy > -0.25) continue;
+      const ex = w.b[0] - w.a[0];
+      const ey = w.b[1] - w.a[1];
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = w.a[0] - px;
+      const qy = w.a[1] - py;
+      const t = (qx * ey - qy * ex) / den;
+      const s = (qx * dy - qy * dx) / den;
+      if (t <= 0.05 || t >= bt || s < 0 || s > 1) continue;
+      bt = t;
+      best = { w, t, u: s * w.L };
+    }
+    return best;
+  }
+
+  /** Nearest ground wall run to a point within `r` (any kind), with the parameter `u` of the foot point. */
+  nearestWall(px, py, r, list = this.allWalls) {
+    let best = null;
+    let bd = r;
+    for (const w of list) {
+      if (!(w.base < 0.8)) continue;
+      const ex = w.dir[0];
+      const ey = w.dir[1];
+      let u = (px - w.a[0]) * ex + (py - w.a[1]) * ey;
+      u = Math.max(0, Math.min(w.L, u));
+      const fx = w.a[0] + ex * u;
+      const fy = w.a[1] + ey * u;
+      const d = Math.hypot(px - fx, py - fy);
+      if (d < bd) {
+        bd = d;
+        best = { w, u, d };
+      }
+    }
+    return best;
+  }
+
+  /** Distance from a point to the nearest contact wire line, with its foot, tangent and height. */
+  nearestWire(px, py, maxD) {
+    let best = null;
+    let bd = maxD;
+    for (const L of this.wires) {
+      if (px < L.x0 - maxD || px > L.x1 + maxD || py < L.y0 - maxD || py > L.y1 + maxD) continue;
+      for (let k = 0; k + 1 < L.x.length; k++) {
+        const ax = L.x[k];
+        const ay = L.y[k];
+        const ex = L.x[k + 1] - ax;
+        const ey = L.y[k + 1] - ay;
+        const L2 = ex * ex + ey * ey;
+        if (L2 < 1e-8) continue;
+        let t = ((px - ax) * ex + (py - ay) * ey) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const fx = ax + ex * t;
+        const fy = ay + ey * t;
+        const d = Math.hypot(px - fx, py - fy);
+        if (d < bd) {
+          bd = d;
+          const l = Math.sqrt(L2);
+          best = { line: L, k, d, fx, fy, tx: ex / l, ty: ey / l, h: L.h[k] + (L.h[k + 1] - L.h[k]) * t };
+        }
+      }
+    }
+    return best;
+  }
+
+  inTile(x, y) {
+    return x >= 0 && x < this.T && y >= 0 && y < this.T;
+  }
+
+  /** True when a plan point is on raised land (pavement), not on the roadway, in water or inside a house. */
+  onLand(x, y) {
+    if (!this.inTile(x, y)) return false;
+    return !!inAny(this.land, x, y) && !this.insideBuilding(x, y);
+  }
+
+  insideBuilding(x, y) {
+    // a vertical ray to the north crosses an odd number of footprint edges inside a footprint
+    const E = this.E;
+    const near = edgesNear(E, x - 0.01, y, x + 0.01, y + 400, this.scratch.list, this.scratch.stamp, ++this.scratch.mark);
+    let n = 0;
+    for (const k of near) {
+      const ax = E.ax[k];
+      const bx = E.bx[k];
+      if (ax > x === bx > x) continue;
+      const yy = E.ay[k] + ((x - ax) / (bx - ax)) * (E.by[k] - E.ay[k]);
+      if (yy > y) n++;
+    }
+    return (n & 1) === 1;
+  }
+
+  /* ---------------------------------------------------------------------------------------------- output */
+
+  /**
+   * Add a lamp. `x, y` plan metres, `h` height of the origin (world y), `yaw` compass radians.
+   * @returns {Object} the record (still editable until the end of `run`)
+   */
+  addLamp(type, x, y, h, yaw, light, on, flags, extra = {}) {
+    const rec = { type, x, y, h, yaw, light, on, flags, ...extra };
+    this.lamps.push(rec);
+    const name = TYPES[type].name;
+    this.stats.byType[name] = (this.stats.byType[name] || 0) + 1;
+    return rec;
+  }
+
+  /** Add a wire span between two plan points at world heights. */
+  addSpan(ax, ay, ha, bx, by, hb, sag, kind) {
+    this.spans.push(this.ox + ax, ha, this.oz - ay, this.ox + bx, hb, this.oz - by, sag, kind);
+  }
+
+  /* -------------------------------------------------------------------------------------------- the run */
+
+  run() {
+    const props = (this.tile.props || []).filter((p) => p && p.k === 'lamp' && Number.isFinite(p.x) && Number.isFinite(p.y));
+    this.posts = [];
+    props.forEach((p, idx) => this._lamp(p, idx));
+    if (this.opts.floods !== false) this._floods();
+    this._overhead();
+    if ((this.opts.cableDensity ?? 1) > 0) this._dataCables(this.opts.cableDensity ?? 1);
+    return this._finish();
+  }
+
+  /* --------------------------------------------------------------------------------------- lamp props */
+
+  _lamp(p, idx) {
+    this.stats.props++;
+    const x = p.x / 100;
+    const y = p.y / 100;
+    const e = this.ox + x;
+    const n = this.j * this.T + y;
+    if (inAny(this.bridges, x, y)) {
+      this.stats.bridge++;
+      return;
+    }
+    const d = (Number.isFinite(p.d) ? p.d : 0) * DEG;
+    const seed = hashFloat('lamp', this.key, idx, p.x, p.y);
+    const flags = (seed < 0.025 ? FLAG.DEAD : seed > 0.975 ? FLAG.FLICKER : 0) + hashFloat('lamp-seed', this.key, idx) * 0.99;
+    const synth = !!p.g;
+
+    // park lamps
+    if (p.t === 'park') {
+      let type = TYPE.PARK;
+      let key = `park:${Math.floor(e / 400)}:${Math.floor(n / 400)}`;
+      let g = null;
+      for (const gd of this.gardens) {
+        if (inRing(gd.ring, e, n)) {
+          g = gd;
+          break;
+        }
+      }
+      if (g && g.id === 'field-of-mars') {
+        type = TYPE.TORCH;
+        key = g.id;
+      } else {
+        if (g) key = g.id;
+        type = hashFloat('lamps-garden', key) < 0.7 ? TYPE.PARK : TYPE.GLOBE;
+      }
+      this.addLamp(type, x, y, PAVE, d, LIGHT.WARM, this._onOf(key), flags, { synth });
+      this.posts.push(x, y);
+      return;
+    }
+
+    const near = this.nearestWay(x, y, (w) => !w.br, d);
+    const way = near && near.d < 40 ? near.way : null;
+    let tier = way ? way.tier : 'C';
+    if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';
+    const street = way ? (way.name ? way.name : `w${way.id}`) : `t${this.key}`;
+    const on = this._onOf(street);
+
+    // mapped (or synthesised) wall lamps
+    if (p.m === 'wall') {
+      if (this._wallLamp(x, y, d, this._colour(TYPE.WALL, tier, street), on, flags, null)) return;
+      this.stats.fallback++;
+    }
+
+    if (way && (way.ped || way.foot)) {
+      this.addLamp(TYPE.PARK, x, y, PAVE, d, LIGHT.WARM, on, flags, { synth });
+      this.posts.push(x, y);
+      return;
+    }
+
+    const wire = this.wires.length ? this.nearestWire(x, y, way ? way.w / 2 + 6 : 12) : null;
+    let type;
+    if (tier === 'A') {
+      if (way && way.name === 'невский проспект') type = TYPE.NEVSKY;
+      else if (way && (way.name.includes('площадь') || CROOK_NAMES.has(way.name))) type = TYPE.CROOK;
+      else if (way && way.w < 14) {
+        if (this._wallLamp(x, y, d, LIGHT.WARM, on, flags, near)) return;
+        type = TYPE.CROOK;
+      } else type = TYPE.CROOK;
+    } else if (tier === 'D') {
+      const hit = this.castWall(x, y, -Math.sin(d), -Math.cos(d), 6, this.allWalls.filter((w) => w.base < 0.8));
+      if (hit) {
+        this._mountOnWall(TYPE.FLOOD, hit.w, hit.u, FLOOD_HEIGHT, LIGHT.NEUTRAL, on, flags);
+        return;
+      }
+      type = TYPE.CONCRETE;
+    } else if (tier === 'B') {
+      // a narrow lane classed secondary (переулок Гривцова, street.md P10) is lit like tier C
+      if (!wire && way && way.w < 11 && this._narrowLamp(near, x, y, d, on, flags, street, 16)) return;
+      type = wire ? TYPE.POLE : way && way.w >= 16 ? TYPE.MAST2 : TYPE.MAST;
+    } else if (tier === 'E') {
+      type = wire ? TYPE.POLE : hashFloat('lamps-e', street) < 0.6 ? TYPE.MAST : TYPE.CONCRETE;
+    } else {
+      // tier C: cables or wall brackets in the narrow streets, masts elsewhere
+      if (near && this._narrowLamp(near, x, y, d, on, flags, street, 18)) return;
+      type = wire ? TYPE.POLE : TYPE.MAST;
+    }
+    this.addLamp(type, x, y, PAVE, d, this._colour(type, tier, street), on, flags, {
+      synth,
+      movable: synth && type === TYPE.POLE && tier !== 'A',
+      wire,
+    });
+    this.posts.push(x, y);
+  }
+
+  /** Switching threshold of a street on `uLampsOn` (street.md 6.4: all at once along a street). */
+  _onOf(key) {
+    return 0.04 + 0.5 * hashFloat('lamps-on', key);
+  }
+
+  /** Colour group of a lamp (street.md 6.4: mixed street by street). */
+  _colour(type, tier, street) {
+    if (tier === 'A') return LIGHT.WARM;
+    if (type === TYPE.NEVSKY || type === TYPE.CROOK || type === TYPE.TORCH || type === TYPE.PARK || type === TYPE.GLOBE || type === TYPE.CLUSTER || type === TYPE.WALL) return LIGHT.WARM;
+    if (type === TYPE.FLOOD) return hashFloat('lamps-col', street) < 0.8 ? LIGHT.NEUTRAL : LIGHT.WARM;
+    const r = hashFloat('lamps-col', street);
+    if (type === TYPE.CONCRETE) return r < 0.7 ? LIGHT.SODIUM : LIGHT.NEUTRAL;
+    if (tier === 'E' || type === TYPE.MAST2) return r < 0.35 ? LIGHT.SODIUM : r < 0.6 ? LIGHT.WARM : LIGHT.NEUTRAL;
+    return r < 0.4 ? LIGHT.SODIUM : r < 0.8 ? LIGHT.WARM : LIGHT.NEUTRAL;
+  }
+
+  /**
+   * The lamp of a narrow street (facades at most `maxWidth` apart): a cable pendant (65 % of the streets) or a
+   * wall bracket, alternating sides. @returns {boolean} placed
+   */
+  _narrowLamp(near, x, y, d, on, flags, street, maxWidth) {
+    const width = this._facadeWidth(near);
+    if (this.opts.debug) this.opts.debug.push({ street, width, x, y });
+    if (!(width <= maxWidth)) return false;
+    const cable = hashFloat('lamps-cable', street) < 0.65;
+    if (cable && this._cableLamp(near, on, flags, street)) return true;
+    const alt = Math.floor(near.s / 28) % 2 === 1;
+    return this._wallLamp(x, y, d, LIGHT.WARM, on, flags, near, alt);
+  }
+
+  /** Distance between the facades on both sides of a way at its foot point, or Infinity when one is missing. */
+  _facadeWidth(near) {
+    const nx = -near.ty;
+    const ny = near.tx;
+    const a = this.castWall(near.fx, near.fy, nx, ny, 20);
+    const b = this.castWall(near.fx, near.fy, -nx, -ny, 20);
+    if (a && b) return a.t + b.t;
+    // one side only, the other ray leaves the tile (the houses there belong to the next tile): a symmetric street
+    const one = a || b;
+    if (!one || one.t > 10) return Infinity;
+    const s = a ? -1 : 1;
+    const ex = near.fx + nx * s * 20;
+    const ey = near.fy + ny * s * 20;
+    return this.inTile(ex, ey) ? Infinity : 2 * one.t;
+  }
+
+  /**
+   * Mount a wall bracket (L9) on the facade behind a lamp spot (or, with `other`, on the facade across the
+   * street). @returns {boolean} placed
+   */
+  _wallLamp(x, y, d, light, on, flags, near, other = false) {
+    let hit = null;
+    if (other && near) {
+      const nx = near.side * -near.ty;
+      const ny = near.side * near.tx;
+      hit = this.castWall(near.fx, near.fy, -nx, -ny, 20);
+    }
+    if (!hit) hit = this.castWall(x, y, -Math.sin(d), -Math.cos(d), 7);
+    if (!hit && near) {
+      const nx = near.side * -near.ty;
+      const ny = near.side * near.tx;
+      hit = this.castWall(near.fx, near.fy, nx, ny, near.d + 7);
+    }
+    if (!hit) {
+      const w = this.nearestWall(x, y, 2.5, this.streetWalls);
+      if (w) hit = { w: w.w, u: w.u, t: w.d };
+    }
+    if (!hit) return false;
+    const w = hit.w;
+    const want = Math.min(8.3, Math.max(6.9, (w.groundTop || 5) + 1.9));
+    if (want > w.top - 0.3) return false;
+    this._mountOnWall(TYPE.WALL, w, hit.u, want, light, on, flags);
+    return true;
+  }
+
+  /** Put a wall-mounted type on a wall run at `u`, sliding to a free pier when the spot is busy. */
+  _mountOnWall(type, w, u, h, light, on, flags) {
+    const half = type === TYPE.ANCHOR ? 0.14 : 0.16;
+    const y0 = h - (type === TYPE.WALL ? 0.45 : 0.2);
+    const y1 = h + 0.15;
+    let best = u;
+    if (typeof w.isFree === 'function') {
+      best = NaN;
+      for (let k = 0; k <= 12; k++) {
+        const du = Math.ceil(k / 2) * 0.35 * (k % 2 ? 1 : -1);
+        const uu = u + du;
+        if (uu < half + 0.1 || uu > w.L - half - 0.1) continue;
+        if (w.isFree(uu - half, uu + half, y0, y1)) {
+          best = uu;
+          break;
+        }
+      }
+      if (!Number.isFinite(best)) best = Math.max(half, Math.min(w.L - half, u));
+    }
+    const dep = typeof w.depthAt === 'function' ? w.depthAt(best) || 0 : 0;
+    const x = w.a[0] + w.dir[0] * best + w.normal[0] * (dep + 0.01);
+    const y = w.a[1] + w.dir[1] * best + w.normal[1] * (dep + 0.01);
+    const yaw = Math.atan2(w.normal[0], w.normal[1]);
+    if (type === TYPE.ANCHOR) this.stats.anchors++;
+    if (type === TYPE.FLOOD) this.stats.floods++;
+    return this.addLamp(type, x, y, h, yaw, light, on, flags, { wall: w });
+  }
+
+  /**
+   * A cable-hung pendant (L10) over the roadway at a lamp spot: a steel cable from facade to facade (anchor
+   * plates at 9-11 m) with the lamp over the centre line. @returns {boolean} placed
+   */
+  _cableLamp(near, on, flags, street) {
+    const nx = -near.ty;
+    const ny = near.tx;
+    const a = this.castWall(near.fx, near.fy, nx, ny, 16);
+    const b = this.castWall(near.fx, near.fy, -nx, -ny, 16);
+    if (!a || !b || a.t + b.t < 6) return false;
+    const r = hashFloat('lamps-cable-h', this.key, near.fx, near.fy);
+    const yOf = (hit) => Math.min(hit.w.top - 0.45, CABLE_ANCHOR[0] + (CABLE_ANCHOR[1] - CABLE_ANCHOR[0]) * r);
+    const ya = yOf(a);
+    const yb = yOf(b);
+    if (Math.min(ya, yb) < 6.8) return false;
+    const A = this._mountOnWall(TYPE.ANCHOR, a.w, a.u, ya, LIGHT.WARM, on, 0);
+    const B = this._mountOnWall(TYPE.ANCHOR, b.w, b.u, yb, LIGHT.WARM, on, 0);
+    const span = Math.hypot(A.x - B.x, A.y - B.y);
+    const sag = CABLE_SAG * span;
+    // the lamp over the centre line: where the chord passes the foot point
+    const lam = Math.max(0.15, Math.min(0.85, Math.hypot(A.x - near.fx, A.y - near.fy) / Math.max(span, 1e-3)));
+    const lx = A.x + (B.x - A.x) * lam;
+    const ly = A.y + (B.y - A.y) * lam;
+    const lh = ya + (yb - ya) * lam - 4 * sag * lam * (1 - lam);
+    const yaw = Math.atan2(B.x - A.x, B.y - A.y);
+    this.addLamp(TYPE.CABLE, lx, ly, lh, yaw, this._colour(TYPE.CABLE, 'C', street), on, flags);
+    // the cable in two pieces, each with its own sag, so that it kinks at the lamp
+    const mid1 = (ya + lh) / 2;
+    const chordMid1 = ya + (yb - ya) * (lam / 2) - 4 * sag * (lam / 2) * (1 - lam / 2);
+    const mid2t = (1 + lam) / 2;
+    const chordMid2 = ya + (yb - ya) * mid2t - 4 * sag * mid2t * (1 - mid2t);
+    this.addSpan(A.x, A.y, ya, lx, ly, lh, Math.max(0, mid1 - chordMid1), WIRE.LAMP);
+    this.addSpan(lx, ly, lh, B.x, B.y, yb, Math.max(0, (lh + yb) / 2 - chordMid2), WIRE.LAMP);
+    this.stats.cables++;
+    return true;
+  }
+
+  /* ---------------------------------------------------------------------------------------- courtyards */
+
+  /** One bare flood over each stair door of the courtyards and over the courtyard mouth of the arches (tier D). */
+  _floods() {
+    let n = 0;
+    for (const w of this.courtWalls) {
+      if (!Array.isArray(w.ground)) continue;
+      for (const op of w.ground) {
+        if (n >= 48) return;
+        const isDoor = op.type === 'door';
+        const isArch = op.type === 'arch';
+        if (!isDoor && !isArch) continue;
+        if (hashFloat('lamps-flood', w.id, op.u0) > (isDoor ? 0.45 : 0.8)) continue;
+        const h = Math.min(op.y1 + 0.35, w.top - 0.3);
+        if (h < 2.2) continue;
+        const u = (op.u0 + op.u1) / 2;
+        const key = `yard:${w.bid}`;
+        const x = w.a[0] + w.dir[0] * u;
+        const y = w.a[1] + w.dir[1] * u;
+        if (!this.inTile(x, y)) continue;
+        const seed = hashFloat('lamps-flood-f', w.id, u);
+        const flags = (seed < 0.04 ? FLAG.DEAD : seed > 0.97 ? FLAG.FLICKER : 0) + seed * 0.99;
+        const dep = typeof w.depthAt === 'function' ? w.depthAt(u) || 0 : 0;
+        const yaw = Math.atan2(w.normal[0], w.normal[1]);
+        this.addLamp(TYPE.FLOOD, x + w.normal[0] * (dep + 0.01), y + w.normal[1] * (dep + 0.01), h, yaw, hashFloat('lamps-flood-c', w.bid) < 0.75 ? LIGHT.NEUTRAL : LIGHT.WARM, this._onOf(key), flags);
+        this.stats.floods++;
+        n++;
+      }
+    }
+  }
+
+  /* --------------------------------------------------------------------------- trolleybus / tram overhead */
+
+  /** Contact wires crossing the line `(fx, fy) + t (nx, ny)`, roughly parallel to the street. */
+  _crossings(fx, fy, nx, ny, tx, ty, tMax) {
+    const out = [];
+    for (const L of this.wires) {
+      if (fx + tMax < L.x0 || fx - tMax > L.x1 || fy + tMax < L.y0 || fy - tMax > L.y1) continue;
+      for (let k = 0; k + 1 < L.x.length; k++) {
+        const ax = L.x[k];
+        const ay = L.y[k];
+        const ex = L.x[k + 1] - ax;
+        const ey = L.y[k + 1] - ay;
+        const len = Math.hypot(ex, ey);
+        if (len < 1e-6) continue;
+        if (Math.abs((ex * tx + ey * ty) / len) < 0.75) continue;
+        const den = nx * ey - ny * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const qx = ax - fx;
+        const qy = ay - fy;
+        const t = (qx * ey - qy * ex) / den;
+        const s = (qx * ny - qy * nx) / den;
+        if (s < 0 || s > 1 || Math.abs(t) > tMax) continue;
+        out.push({ t, h: L.h[k] + (L.h[k + 1] - L.h[k]) * s, pair: L.pair });
+      }
+    }
+    return out;
+  }
+
+  _overhead() {
+    if (!this.wires.length) return;
+    const spans = []; // accepted crossing lines, for the spacing
+    const tooClose = (x, y) => {
+      for (const s of spans) {
+        const ex = s.bx - s.ax;
+        const ey = s.by - s.ay;
+        const L2 = ex * ex + ey * ey || 1;
+        const t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (y - s.ay) * ey) / L2));
+        if (Math.hypot(x - s.ax - ex * t, y - s.ay - ey * t) < 14) return true;
+      }
+      return false;
+    };
+    const poles = this.lamps.filter((l) => (l.type === TYPE.POLE || l.type === TYPE.NEVSKY) && l.wire);
+    // 1. stations at the lamp poles of the wired streets
+    poles.sort((a, b) => a.wire.line.idx - b.wire.line.idx || a.wire.k - b.wire.k || a.x - b.x);
+    for (const pole of poles) {
+      if (pole.claimed) continue;
+      const w = pole.wire;
+      if (!this.inTile(w.fx, w.fy) || tooClose(w.fx, w.fy)) continue;
+      this._station(w.fx, w.fy, w.tx, w.ty, pole, spans);
+    }
+    // 2. stations every 30 m along the wires where no pole made one
+    for (const L of this.wires) {
+      if (!L.primary) continue;
+      let s = 0;
+      let next = 12 + 6 * hashFloat('lamps-span', L.idx);
+      for (let k = 0; k + 1 < L.x.length; k++) {
+        const ex = L.x[k + 1] - L.x[k];
+        const ey = L.y[k + 1] - L.y[k];
+        const len = Math.hypot(ex, ey);
+        if (len < 1e-6) continue;
+        while (next <= s + len) {
+          const f = (next - s) / len;
+          const fx = L.x[k] + ex * f;
+          const fy = L.y[k] + ey * f;
+          next += 30;
+          if (!this.inTile(fx, fy) || tooClose(fx, fy)) continue;
+          this._station(fx, fy, ex / len, ey / len, null, spans);
+        }
+        s += len;
+      }
+    }
+  }
+
+  /**
+   * One span wire across the street through `(fx, fy)` perpendicular to the wire tangent `(tx, ty)`.
+   * @returns {boolean} made
+   */
+  _station(fx, fy, tx, ty, pole, spans) {
+    const nx = -ty;
+    const ny = tx;
+    const raw = this._crossings(fx, fy, nx, ny, tx, ty, 26).sort((p, q) => p.t - q.t);
+    const cr = [];
+    for (const c of raw) if (!cr.length || Math.abs(c.t - cr[cr.length - 1].t) > 0.15) cr.push(c);
+    if (!cr.length) return false;
+    let tMin = Infinity;
+    let tMax = -Infinity;
+    let hMax = -Infinity;
+    for (const c of cr) {
+      const half = c.pair ? PAIR_SPACING / 2 : 0;
+      tMin = Math.min(tMin, c.t - half);
+      tMax = Math.max(tMax, c.t + half);
+      hMax = Math.max(hMax, c.h);
+    }
+    const ySpan = hMax + SPAN_ABOVE;
+    const ends = [];
+    for (const side of [-1, 1]) {
+      const tOut = side < 0 ? tMin : tMax;
+      const end = this._anchor(fx, fy, nx, ny, tx, ty, side, tOut, ySpan, pole);
+      if (!end) return false;
+      ends.push(end);
+    }
+    // commit: claim and move poles, add the new ones and the anchor plates
+    for (const end of ends) end.commit();
+    const [A, B] = ends;
+    const c1x = fx + nx * tMin;
+    const c1y = fy + ny * tMin;
+    const c2x = fx + nx * tMax;
+    const c2y = fy + ny * tMax;
+    const lA = Math.hypot(A.x - c1x, A.y - c1y);
+    const lB = Math.hypot(B.x - c2x, B.y - c2y);
+    this.addSpan(A.x, A.y, A.h, c1x, c1y, ySpan, 0.015 * lA, WIRE.SPAN);
+    if (tMax - tMin > 0.2) this.addSpan(c1x, c1y, ySpan, c2x, c2y, ySpan, 0.004 * (tMax - tMin), WIRE.SPAN);
+    this.addSpan(c2x, c2y, ySpan, B.x, B.y, B.h, 0.015 * lB, WIRE.SPAN);
+    for (const c of cr) {
+      const offs = c.pair ? [-PAIR_SPACING / 2, PAIR_SPACING / 2] : [0];
+      for (const o of offs) {
+        const t = c.t + o;
+        const x = fx + nx * t;
+        const y = fy + ny * t;
+        this.addSpan(x, y, ySpan - 0.005, x, y, c.h + 0.01, 0, WIRE.DROPPER);
+      }
+    }
+    spans.push({ ax: A.x, ay: A.y, bx: B.x, by: B.y });
+    this.stats.spanWires++;
+    return true;
+  }
+
+  /**
+   * Where one end of a span wire is fixed: the station's own pole, a lamp pole near the line on that side (a
+   * synthesised wire pole is moved onto the line), an anchor plate on a facade within 6.5 m of the outer
+   * contact wire, or a new plain wire pole at the kerb. Returns `{x, y, h, commit()}` or null.
+   */
+  _anchor(fx, fy, nx, ny, tx, ty, side, tOut, ySpan, pole) {
+    const proj = (l) => {
+      const dx = l.x - fx;
+      const dy = l.y - fy;
+      return { t: dx * nx + dy * ny, a: dx * tx + dy * ty };
+    };
+    const eyeOf = (l) => l.h + (l.type === TYPE.NEVSKY ? 7.75 : 8.62);
+    const atPole = (l) => {
+      const toward = -side * 0.13;
+      return { x: l.x + nx * toward, y: l.y + ny * toward, h: eyeOf(l) };
+    };
+    if (pole) {
+      const p = proj(pole);
+      if (Math.sign(p.t) === side && side * (p.t - tOut) > 0.6) {
+        const at = atPole(pole);
+        return { ...at, commit: () => (pole.claimed = true) };
+      }
+    }
+    // another pole on this side
+    let best = null;
+    let bestScore = Infinity;
+    for (const l of this.lamps) {
+      if (l.claimed || l === pole) continue;
+      if (l.type !== TYPE.POLE && l.type !== TYPE.NEVSKY && l.type !== TYPE.WIREPOLE) continue;
+      const p = proj(l);
+      const beyond = side * (p.t - tOut);
+      if (beyond < 0.6 || beyond > 14) continue;
+      const reach = l.movable ? 17 : 6;
+      if (Math.abs(p.a) > reach) continue;
+      const score = Math.abs(p.a) + 0.3 * beyond;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { l, p };
+      }
+    }
+    if (best) {
+      const { l, p } = best;
+      if (l.movable && Math.abs(p.a) > 0.4) {
+        const x = fx + nx * p.t;
+        const y = fy + ny * p.t;
+        if (this.onLand(x, y)) {
+          return {
+            x: x + nx * -side * 0.13,
+            y: y + ny * -side * 0.13,
+            h: eyeOf(l),
+            commit: () => {
+              l.origX = l.x;
+              l.origY = l.y;
+              l.x = x;
+              l.y = y;
+              l.moved = true;
+              l.claimed = true;
+            },
+          };
+        }
+      }
+      if (Math.abs(p.a) <= 6) {
+        const at = atPole(l);
+        return { ...at, commit: () => (l.claimed = true) };
+      }
+    }
+    // a facade close to the kerb
+    const ox = fx + nx * tOut;
+    const oy = fy + ny * tOut;
+    const hit = this.castWall(ox, oy, nx * side, ny * side, 9);
+    if (hit && hit.t <= 6.5) {
+      const w = hit.w;
+      const h = Math.max(ySpan + 0.5, Math.min(w.top - 0.8, Math.max(w.base + 7.5, 8.2)));
+      if (h < w.top - 0.3) {
+        const placed = { rec: null };
+        const x = ox + nx * side * hit.t;
+        const y = oy + ny * side * hit.t;
+        return {
+          x,
+          y,
+          h,
+          commit: () => {
+            placed.rec = this._mountOnWall(TYPE.ANCHOR, w, hit.u, h, LIGHT.WARM, 0, 0);
+          },
+        };
+      }
+    }
+    // a new wire pole at the kerb
+    for (const off of [2.4, 3.0, 3.6, 4.4]) {
+      const t = tOut + side * off;
+      const x = fx + nx * t;
+      const y = fy + ny * t;
+      if (hit && hit.t < off + 0.5) break;
+      if (!this.onLand(x, y)) continue;
+      const rec = { type: TYPE.WIREPOLE, x, y, h: PAVE };
+      return {
+        x: x - nx * side * 0.13,
+        y: y - ny * side * 0.13,
+        h: PAVE + 8.62,
+        commit: () => {
+          const l = this.addLamp(TYPE.WIREPOLE, rec.x, rec.y, PAVE, Math.atan2(-nx * side, -ny * side), LIGHT.WARM, 0, 0);
+          l.claimed = true;
+          this.stats.wirePoles++;
+        },
+      };
+    }
+    return null;
+  }
+
+  /* --------------------------------------------------------------------------------------- data cables */
+
+  _dataCables(density) {
+    const PER100 = { A: 1, B: 2, C: 5, D: 2, E: 0, P: 1 };
+    const scr = this.scratch;
+    let made = 0;
+    for (const w of this.streetWalls) {
+      if (w.blank || !(w.top > 7) || w.L < 4) continue;
+      // each street is crossed from one side only: the walls that face north-east-ish cast
+      if (w.normal[0] * 0.8 + w.normal[1] * 0.6 <= 0) continue;
+      const mx = w.a[0] + w.dir[0] * w.L * 0.5 + w.normal[0] * 6;
+      const my = w.a[1] + w.dir[1] * w.L * 0.5 + w.normal[1] * 6;
+      const near = this.nearestWay(mx, my, (q) => !q.foot || q.ped);
+      let tier = near && near.d < 25 ? near.way.tier : 'C';
+      if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';
+      const rate = (PER100[tier] || 0) * density;
+      const expect = (w.L / 100) * rate;
+      let count = Math.floor(expect);
+      if (hashFloat('lamps-data-n', w.id, w.a[0], w.a[1]) < expect - count) count++;
+      for (let c = 0; c < count; c++) {
+        const r = (k) => hashFloat('lamps-data', w.id, w.a[0], c, k);
+        const u = w.L * (0.08 + 0.84 * r(0));
+        let ang = (r(1) - 0.5) * 24 * DEG;
+        if (r(2) < 0.15) ang = (r(1) < 0.5 ? -1 : 1) * (25 + 15 * r(3)) * DEG;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const dx = w.normal[0] * ca - w.normal[1] * sa;
+        const dy = w.normal[0] * sa + w.normal[1] * ca;
+        const px = w.a[0] + w.dir[0] * u + w.normal[0] * 0.05;
+        const py = w.a[1] + w.dir[1] * u + w.normal[1] * 0.05;
+        const hit = this.castWall(px, py, dx, dy, 40);
+        if (!hit || hit.t < 6 || !(hit.w.top > 7)) continue;
+        const ya = w.top - 0.12 - 0.5 * r(4);
+        const yb = hit.w.top - 0.12 - 0.5 * r(5);
+        const qx = px + dx * hit.t;
+        const qy = py + dy * hit.t;
+        // no house in between taller than the cable
+        const lo = Math.min(ya, yb);
+        const list = edgesNear(this.E, Math.min(px, qx), Math.min(py, qy), Math.max(px, qx), Math.max(py, qy), scr.list, scr.stamp, ++scr.mark);
+        let blocked = false;
+        for (const k of list) {
+          const t = rayEdge(this.E, k, px + dx * 0.3, py + dy * 0.3, dx, dy);
+          if (t < hit.t - 0.6 && this.E.h[k] > lo - 0.5) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        const span = hit.t;
+        const nb = r(6) < 0.55 ? 1 : r(6) < 0.85 ? 2 + Math.floor(r(7) * 2) : 4 + Math.floor(r(7) * 3);
+        for (let b = 0; b < nb; b++) {
+          const o = (b - (nb - 1) / 2) * 0.09;
+          const sag = span * (0.02 + 0.03 * hashFloat('lamps-data-s', w.id, c, b));
+          const ex = w.dir[0] * o;
+          const ey = w.dir[1] * o;
+          this.addSpan(px + ex, py + ey, ya + 0.04 * b, qx + ex, qy + ey, yb + 0.03 * b, sag, WIRE.DATA);
+          made++;
+        }
+      }
+    }
+    this.stats.dataCables = made;
+  }
+
+  /* ------------------------------------------------------------------------------------------- finishing */
+
+  _finish() {
+    const nL = this.lamps.length;
+    const lamps = new Float32Array(nL * LAMP_STRIDE);
+    const lightRecs = [];
+    const head = [0, 0, 0];
+    for (let k = 0; k < nL; k++) {
+      const l = this.lamps[k];
+      const wx = this.ox + l.x;
+      const wz = this.oz - l.y;
+      const o = k * LAMP_STRIDE;
+      lamps[o] = wx;
+      lamps[o + 1] = l.h;
+      lamps[o + 2] = wz;
+      lamps[o + 3] = l.yaw;
+      lamps[o + 4] = l.type;
+      lamps[o + 5] = l.light;
+      lamps[o + 6] = l.on;
+      lamps[o + 7] = l.flags;
+      const T = TYPES[l.type];
+      if (!T.heads.length || Math.floor(l.flags) & FLAG.DEAD) continue;
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (let h = 0; h < T.heads.length; h++) {
+        const p = T.heads[h];
+        const c = Math.cos(l.yaw);
+        const s = Math.sin(l.yaw);
+        // plan coordinates (y north) of headWorld (catalog.js)
+        head[0] = l.x - p[0] * c + p[2] * s;
+        head[1] = l.h + p[1];
+        head[2] = l.y + p[0] * s + p[2] * c;
+        sx += head[0];
+        sy += head[1];
+        sz += head[2];
+      }
+      const n = T.heads.length;
+      lightRecs.push({ x: sx / n, y: sz / n, h: sy / n, R: T.light.R, I: T.light.I * n, light: l.light, on: l.on, flags: l.flags });
+    }
+    const nLi = lightRecs.length;
+    const lights = new Float32Array(nLi * LIGHT_STRIDE);
+    const rays = new Uint8Array(nLi * RAYS);
+    for (let k = 0; k < nLi; k++) {
+      const r = lightRecs[k];
+      const o = k * LIGHT_STRIDE;
+      lights[o] = this.ox + r.x;
+      lights[o + 1] = r.h;
+      lights[o + 2] = this.oz - r.y;
+      lights[o + 3] = r.R;
+      lights[o + 4] = r.I;
+      lights[o + 5] = r.light;
+      lights[o + 6] = r.on;
+      lights[o + 7] = r.flags;
+      castRays(this.E, r.x, r.y, r.R, rays, k * RAYS, this.scratch);
+    }
+    // the posts the flower baskets may hang on: props that kept their spot
+    const posts = [];
+    for (let k = 0; k < this.posts.length; k += 2) posts.push(this.ox + this.posts[k], this.oz - this.posts[k + 1]);
+    for (const l of this.lamps) {
+      if (!l.moved) continue;
+      // a moved pole no longer stands at its prop
+      for (let k = 0; k < posts.length; k += 2) {
+        if (Math.abs(posts[k] - (this.ox + l.origX)) < 0.01 && Math.abs(posts[k + 1] - (this.oz - l.origY)) < 0.01) posts.splice(k, 2);
+      }
+    }
+    this.stats.lamps = nL;
+    this.stats.lights = nLi;
+    this.stats.spans = this.spans.length / SPAN_STRIDE;
+    return { lamps, lights, rays, spans: new Float32Array(this.spans), posts: new Float32Array(posts), stats: this.stats };
+  }
+}
+
+export { WALL_MOUNT_HEIGHT };

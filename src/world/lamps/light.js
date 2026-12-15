@@ -1,0 +1,717 @@
+/**
+ * The light of the street lamps on the ground and the facades, for every lamp near the player, without real
+ * three.js lights (`ctx.world.lampLight`).
+ *
+ * ## How
+ *
+ * Two top-down "light maps" follow the camera: a fine one round the camera (about 300 m across at street level,
+ * more from the air) and a coarse one 3.6 km across. Into each, every lamp is drawn once as a fan of 32 triangles
+ * whose rim stops at the first wall in that direction (the rays come from the worker, place.js `castRays`), so a
+ * pool lights the street and the facade in front of it but never the courtyard behind the house. Additive
+ * blending into two half-float targets accumulates, per texel, `Σ c I w` and `Σ I w` (colour and weight, with
+ * `w = (1 - r²/R²)² / (r² + h0²)`) and the weighted mean offset to the lamps, mean lamp height and mean squared
+ * distance.
+ *
+ * One shader extension (`apply(material)`) adds that light to a lit material: from the world position of the
+ * fragment it reads the map (two texture reads), turns the stored ground-level irradiance into the irradiance at
+ * the fragment's height (`(r² + h0²) / (r² + v² + d0²)`, little light sideways at the lamp's own height, a fifth
+ * above it), builds the mean direction to the lamps and hands it to three.js' own `RE_Direct`, so every material
+ * keeps its BRDF, its roughness, its wet look. Pools overlap along the street; a facade is lit 2-3 storeys up.
+ *
+ * Moving sources (car headlights) are evaluated analytically as up to `MAX_SPOTS` cones in the same extension.
+ *
+ * ## API
+ *
+ * ```js
+ * const LL = ctx.world.lampLight;
+ * LL.apply(material);                                   // extend a lit material (done for the tile materials and,
+ *                                                       // with the setting lamps.lightAll, every lit material)
+ * const h = LL.addSource({ x, y, z, color: 0xffd9a0, intensity: 200, radius: 18 });  // a point source (splatted)
+ * const s = LL.addSource({ x, y, z, dx, dy, dz, color, intensity: 1, range: 28, angle: 0.55, kind: 'headlight' });
+ * h.set({ x, y, z }); h.update({...}); h.remove();      // or LL.updateSource(h, p) / LL.removeSource(h)
+ * ```
+ * A point source's `intensity` is `I` of catalog.js (irradiance `I / d²`); a headlight's is a multiplier of a
+ * low beam. Uniforms live in `ctx.env.uniforms` (`uLampLight*`, `uLampSpot*`). A material opts out with
+ * `material.userData.lampLight = false`.
+ */
+import {
+  WebGLRenderTarget,
+  HalfFloatType,
+  RGBAFormat,
+  LinearFilter,
+  InstancedBufferGeometry,
+  InstancedBufferAttribute,
+  BufferAttribute,
+  DynamicDrawUsage,
+  ShaderMaterial,
+  GLSL3,
+  CustomBlending,
+  AddEquation,
+  OneFactor,
+  Mesh,
+  Scene,
+  OrthographicCamera,
+  DataTexture,
+  RedFormat,
+  UnsignedByteType,
+  NearestFilter,
+  Vector4,
+  Color,
+  Sphere,
+  Vector3,
+} from 'three';
+import { extendMaterial, getExtensions } from '../../core/shader.js';
+import { LIGHT_RGB, LIGHT_STRIDE, RAYS, FLAG } from './catalog.js';
+
+/** Analytic moving sources at most (headlights). */
+export const MAX_SPOTS = 6;
+/** Lights per row of the ray texture. */
+const RAY_PER_ROW = 8;
+/** Scale of everything written into the maps (keeps half floats far from overflow). */
+const SPLAT_SCALE = 1 / 16;
+/** `h0²`: the softening of the ground-level weight. */
+const H0SQ = 9;
+/** `d0²`: the softening of the height falloff. */
+const D0SQ = 4;
+
+const SPLAT_VERT = /* glsl */ `
+in vec4 aL0;   // world x, y, z of the light, pool radius R
+in vec4 aL1;   // linear colour x on, intensity I
+uniform vec4 uBox;          // cx, cz, half, -
+uniform highp sampler2D uRays;
+uniform int uStep;          // ray step (1: 32 triangles, 4: 8)
+out vec2 vOff;
+out vec4 vL;
+out float vY;
+out float vR;
+void main() {
+  int vid = gl_VertexID;
+  int tri = vid / 3;
+  int corner = vid - tri * 3;
+  vec2 off = vec2(0.0);
+  if (corner > 0) {
+    int k = (tri + corner - 1) * uStep;
+    if (k >= ${RAYS}) k -= ${RAYS};
+    float a = float(k) / ${RAYS}.0 * 6.28318531;
+    int id = gl_InstanceID;
+    int row = id / ${RAY_PER_ROW};
+    int col = (id - row * ${RAY_PER_ROW}) * ${RAYS} + k;
+    float free = texelFetch(uRays, ivec2(col, row), 0).r;
+    float R = aL0.w;
+    float len = min(R, free * R + 0.8);
+    // the rim chord must still enclose the circle between two rays
+    len /= cos(3.14159265 * float(uStep) / ${RAYS}.0);
+    off = vec2(sin(a), -cos(a)) * len;
+  }
+  vec2 p = aL0.xz + off;
+  vOff = off;
+  vL = aL1;
+  vY = aL0.y;
+  vR = aL0.w;
+  gl_Position = vec4((p.x - uBox.x) / uBox.z, (uBox.y - p.y) / uBox.z, 0.0, 1.0);
+}
+`;
+
+const SPLAT_FRAG = /* glsl */ `
+precision highp float;
+in vec2 vOff;
+in vec4 vL;
+in float vY;
+in float vR;
+uniform float uScale;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+void main() {
+  float r2 = dot(vOff, vOff);
+  float q = r2 / (vR * vR);
+  if (q >= 1.0) discard;
+  float win = 1.0 - q;
+  win *= win;
+  float w = vL.w * win / (r2 + ${H0SQ.toFixed(1)}) * uScale;
+  o0 = vec4(vL.rgb * w, w);
+  o1 = vec4(-vOff * w, vY * w, r2 * w);
+}
+`;
+
+/** GLSL of the material extension (fragment only: works on any lit material, whatever its vertex code). */
+const EXT_HEADER = /* glsl */ `
+uniform highp sampler2D uLampLightA0;
+uniform highp sampler2D uLampLightB0;
+uniform vec4 uLampLightBox0;
+uniform highp sampler2D uLampLightA1;
+uniform highp sampler2D uLampLightB1;
+uniform vec4 uLampLightBox1;
+uniform vec4 uLampLightParams;
+uniform vec4 uLampSpotP[${MAX_SPOTS}];
+uniform vec4 uLampSpotD[${MAX_SPOTS}];
+uniform vec4 uLampSpotC[${MAX_SPOTS}];
+uniform int uLampSpotN;
+vec2 llUv(vec3 wp, vec4 box, out float edge) {
+  vec2 d = (wp.xz - box.xy) / box.z;
+  edge = max(abs(d.x), abs(d.y));
+  return vec2(0.5 + 0.5 * d.x, 0.5 - 0.5 * d.y);
+}
+// irradiance E and the world direction L towards the lamps at world point wp; false when no lamp reaches it
+bool llSample(vec3 wp, out vec3 E, out vec3 L) {
+  float e0;
+  float e1;
+  vec2 uv0 = llUv(wp, uLampLightBox0, e0);
+  vec2 uv1 = llUv(wp, uLampLightBox1, e1);
+  vec4 A = vec4(0.0);
+  vec4 B = vec4(0.0);
+  float f = smoothstep(0.82, 0.97, e0);
+  if (f < 1.0) {
+    A = texture(uLampLightA0, uv0);
+    B = texture(uLampLightB0, uv0);
+  }
+  if (f > 0.0 && e1 < 1.0) {
+    float g = 1.0 - smoothstep(0.85, 1.0, e1);
+    A = mix(A, texture(uLampLightA1, uv1) * g, f);
+    B = mix(B, texture(uLampLightB1, uv1) * g, f);
+  }
+  float W = A.a;
+  if (!(W > 1e-7)) return false;
+  vec2 m = B.xy / W;
+  float Ym = B.z / W;
+  float r2m = max(B.w / W, 0.0);
+  float v = Ym - wp.y;
+  float k = (r2m + uLampLightParams.y) / (r2m + v * v + uLampLightParams.z);
+  float dist = sqrt(r2m + v * v) + 1e-3;
+  // street optics send little light sideways at their own height and a fifth of it upwards
+  float prof = v >= 0.0 ? mix(0.35, 1.0, smoothstep(0.05, 0.3, v / dist)) : mix(0.35, 0.2, smoothstep(0.0, 4.0, -v));
+  E = A.rgb * (k * prof * uLampLightParams.w);
+  float rm = sqrt(r2m);
+  vec2 hd = m / max(length(m), 0.3 * rm + 1e-3) * rm;
+  L = normalize(vec3(hd.x, v, hd.y) + vec3(0.0, 1e-3, 0.0));
+  return true;
+}
+`;
+
+const EXT_LIGHTS = /* glsl */ `
+#if defined( RE_Direct )
+if (uLampLightParams.x > 0.5) {
+  vec3 llW = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+  IncidentLight llLight;
+  llLight.visible = true;
+  vec3 llE;
+  vec3 llL;
+  if (llSample(llW, llE, llL)) {
+    llLight.color = llE;
+    llLight.direction = normalize((viewMatrix * vec4(llL, 0.0)).xyz);
+    RE_Direct(llLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }
+  if (uLampSpotN > 0) {
+    vec3 sE = vec3(0.0);
+    vec3 sL = vec3(0.0);
+    for (int i = 0; i < ${MAX_SPOTS}; i++) {
+      if (i >= uLampSpotN) break;
+      vec4 P = uLampSpotP[i];
+      vec3 to = P.xyz - llW;
+      float d2 = dot(to, to);
+      if (d2 >= P.w * P.w) continue;
+      vec4 D = uLampSpotD[i];
+      vec4 C = uLampSpotC[i];
+      float dist = sqrt(d2) + 1e-4;
+      float cone = smoothstep(D.w, C.w, dot(-to / dist, D.xyz));
+      float q = d2 / (P.w * P.w);
+      float win = (1.0 - q) * (1.0 - q);
+      vec3 e = C.rgb * (cone * win / (d2 + 4.0));
+      sE += e;
+      // seen from a little above the lamp, so that a low beam lights the road it grazes
+      sL += normalize(to + vec3(0.0, 2.2, 0.0)) * (e.r + e.g + e.b);
+    }
+    float sl = length(sL);
+    if (sl > 1e-6) {
+      llLight.color = sE;
+      llLight.direction = normalize((viewMatrix * vec4(sL / sl, 0.0)).xyz);
+      RE_Direct(llLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+  }
+}
+#endif
+`;
+
+const _c = new Color();
+
+/** Linear RGB of an sRGB hex or a Color. */
+function linear(color, out) {
+  if (color && color.isColor) out.copy(color);
+  else out.setHex(Number.isFinite(color) ? color : 0xffd9a0);
+  return out;
+}
+
+/** Lit material types the sweep extends. */
+function isLit(m) {
+  return !!(m && (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial));
+}
+
+class Cascade {
+  constructor(size) {
+    this.size = size;
+    this.rt = new WebGLRenderTarget(size, size, {
+      count: 2,
+      type: HalfFloatType,
+      format: RGBAFormat,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    });
+    this.cx = 0;
+    this.cz = 0;
+    this.half = 1;
+    this.valid = false;
+    this.on = -1;
+    this.version = -1;
+  }
+
+  resize(size) {
+    if (size === this.size) return;
+    this.size = size;
+    this.rt.setSize(size, size);
+    this.valid = false;
+  }
+
+  dispose() {
+    this.rt.dispose();
+  }
+}
+
+export class LampLight {
+  /**
+   * @param {import('../../core/engine.js').Ctx} ctx
+   * @param {{fine?: number, coarse?: number}} [o] map sizes in texels
+   */
+  constructor(ctx, o = {}) {
+    this.ctx = ctx;
+    this.c0 = new Cascade(o.fine || 1024);
+    this.c1 = new Cascade(o.coarse || 1024);
+    this.enabled = true;
+    this.intensity = 1;
+    /** Size of the fine map's half side at street level, metres. */
+    this.fineHalf = 170;
+    this.coarseHalf = 1800;
+    const U = ctx.env.uniforms;
+    const own = {
+      uLampLightA0: { value: this.c0.rt.textures[0] },
+      uLampLightB0: { value: this.c0.rt.textures[1] },
+      uLampLightBox0: { value: new Vector4(0, 0, 1, 0) },
+      uLampLightA1: { value: this.c1.rt.textures[0] },
+      uLampLightB1: { value: this.c1.rt.textures[1] },
+      uLampLightBox1: { value: new Vector4(0, 0, 1, 0) },
+      uLampLightParams: { value: new Vector4(0, H0SQ, D0SQ, 1 / SPLAT_SCALE) },
+      uLampSpotP: { value: Array.from({ length: MAX_SPOTS }, () => new Vector4()) },
+      uLampSpotD: { value: Array.from({ length: MAX_SPOTS }, () => new Vector4()) },
+      uLampSpotC: { value: Array.from({ length: MAX_SPOTS }, () => new Vector4()) },
+      uLampSpotN: { value: 0 },
+    };
+    // shared through ctx.env.uniforms (an existing object of the same name is reused)
+    for (const k of Object.keys(own)) {
+      if (!U[k]) U[k] = own[k];
+      else U[k].value = own[k].value;
+    }
+    this.u = {};
+    for (const k of Object.keys(own)) this.u[k] = U[k];
+    this.ext = {
+      id: 'lamp-light',
+      uniforms: this.u,
+      fragmentHeader: EXT_HEADER,
+      fragment: { lights_fragment_end: { before: EXT_LIGHTS } },
+    };
+    this._applied = new WeakSet();
+    this._sources = new Set();
+    this._points = [];
+    this._spots = [];
+    this.version = 0;
+    this._buildSplat();
+    this.stats = { splats: 0, lights0: 0, lights1: 0, spots: 0, ms: 0 };
+  }
+
+  /* ---------------------------------------------------------------------------------------- materials */
+
+  /**
+   * Add the lamp light to a lit material (Standard, Physical, Lambert, Phong, Toon). Idempotent.
+   * @param {import('three').Material} material
+   * @returns {boolean} true when the material is (now) extended
+   */
+  apply(material) {
+    if (!isLit(material)) return false;
+    if (this._applied.has(material)) return true;
+    if (material.userData && material.userData.lampLight === false) return false;
+    // a material whose lighting chunks someone replaced keeps its own lighting
+    for (const e of getExtensions(material)) {
+      const f = e.fragment || {};
+      for (const k of ['lights_fragment_begin', 'lights_fragment_end', 'lights_fragment_maps']) {
+        const inj = f[k];
+        if (inj && typeof inj === 'object' && inj.replace !== undefined) return false;
+      }
+    }
+    extendMaterial(material, this.ext);
+    this._applied.add(material);
+    return true;
+  }
+
+  /** True when `apply` extended this material. */
+  applied(material) {
+    return this._applied.has(material);
+  }
+
+  /** Extend every lit material of an object tree. @returns {number} materials newly extended */
+  applyTree(root) {
+    let n = 0;
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      if (o.userData && o.userData.lampLight === false) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of list) {
+        if (this._applied.has(m) || !isLit(m)) continue;
+        if (this.apply(m)) n++;
+      }
+    });
+    return n;
+  }
+
+  /* ------------------------------------------------------------------------------------------ sources */
+
+  /**
+   * Add a light source. With a direction (`dx, dy, dz`) or `kind: 'headlight'` it is a cone evaluated in the
+   * shader (`range`, `angle` half-angle radians); otherwise a point source drawn into the light map like a lamp
+   * (`radius` or `range`, `intensity` as `I`).
+   * @param {Object} p
+   * @returns {{set: Function, update: Function, remove: Function}}
+   */
+  addSource(p = {}) {
+    const self = this;
+    const h = {
+      p: { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, color: 0xffd9a0, intensity: 1, range: 20, radius: 0, angle: 0.6, kind: '' },
+      spot: false,
+      alive: true,
+      set(q) {
+        self.updateSource(h, q);
+        return h;
+      },
+      update(q) {
+        self.updateSource(h, q);
+        return h;
+      },
+      remove() {
+        self.removeSource(h);
+      },
+    };
+    this._sources.add(h);
+    this.updateSource(h, p);
+    return h;
+  }
+
+  /** Change a source (only the given fields). */
+  updateSource(h, q) {
+    if (!h || !h.alive || !q) return;
+    const p = h.p;
+    for (const k of Object.keys(q)) if (q[k] !== undefined) p[k] = q[k];
+    h.spot = p.kind === 'headlight' || Math.abs(p.dx) + Math.abs(p.dy) + Math.abs(p.dz) > 1e-6;
+    if (!h.spot) this._pointsDirty = true;
+  }
+
+  /** Drop a source. */
+  removeSource(h) {
+    if (!h || !h.alive) return;
+    h.alive = false;
+    this._sources.delete(h);
+    if (!h.spot) this._pointsDirty = true;
+  }
+
+  /* -------------------------------------------------------------------------------------------- splat */
+
+  _buildSplat() {
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(RAYS * 3 * 3), 3));
+    g.boundingSphere = new Sphere(new Vector3(), 1e9);
+    this.splatGeom = g;
+    this._allocSplat(4096);
+    this.splatMat = new ShaderMaterial({
+      name: 'lamp-light-splat',
+      glslVersion: GLSL3,
+      uniforms: {
+        uBox: { value: new Vector4(0, 0, 1, 0) },
+        uRays: { value: this.rayTex },
+        uStep: { value: 1 },
+        uScale: { value: SPLAT_SCALE },
+      },
+      vertexShader: SPLAT_VERT,
+      fragmentShader: SPLAT_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      blending: CustomBlending,
+      blendEquation: AddEquation,
+      blendSrc: OneFactor,
+      blendDst: OneFactor,
+      blendEquationAlpha: AddEquation,
+      blendSrcAlpha: OneFactor,
+      blendDstAlpha: OneFactor,
+    });
+    this.splatMesh = new Mesh(g, this.splatMat);
+    this.splatMesh.frustumCulled = false;
+    this.splatScene = new Scene();
+    this.splatScene.add(this.splatMesh);
+    this.splatScene.matrixWorldAutoUpdate = false;
+    this.splatCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+
+  _allocSplat(cap) {
+    this.cap = cap;
+    this.l0 = new Float32Array(cap * 4);
+    this.l1 = new Float32Array(cap * 4);
+    this.a0 = new InstancedBufferAttribute(this.l0, 4);
+    this.a1 = new InstancedBufferAttribute(this.l1, 4);
+    this.a0.setUsage(DynamicDrawUsage);
+    this.a1.setUsage(DynamicDrawUsage);
+    this.splatGeom.setAttribute('aL0', this.a0);
+    this.splatGeom.setAttribute('aL1', this.a1);
+    const rows = Math.ceil(cap / RAY_PER_ROW);
+    this.rayData = new Uint8Array(RAY_PER_ROW * RAYS * rows);
+    if (this.rayTex) this.rayTex.dispose();
+    this.rayTex = new DataTexture(this.rayData, RAY_PER_ROW * RAYS, rows, RedFormat, UnsignedByteType);
+    this.rayTex.minFilter = NearestFilter;
+    this.rayTex.magFilter = NearestFilter;
+    this.rayTex.generateMipmaps = false;
+    this.rayTex.needsUpdate = true;
+    if (this.splatMat) this.splatMat.uniforms.uRays.value = this.rayTex;
+  }
+
+  /**
+   * Fill the instances with the lights inside a box and draw them into a cascade.
+   * @param {Cascade} cas
+   * @param {Iterable<{lights: Float32Array, rays: Uint8Array}>} sets
+   * @param {number} lampsOn
+   * @param {number} step 1 or 4 (rays per triangle)
+   */
+  _splat(cas, sets, lampsOn, step, withPoints) {
+    const r = this.ctx.renderer;
+    const x0 = cas.cx - cas.half;
+    const x1 = cas.cx + cas.half;
+    const z0 = cas.cz - cas.half;
+    const z1 = cas.cz + cas.half;
+    let n = 0;
+    const put = (x, y, z, R, I, rr, gg, bb, rays, ro) => {
+      if (n >= this.cap) {
+        const old0 = this.l0;
+        const old1 = this.l1;
+        const oldR = this.rayData;
+        this._allocSplat(this.cap * 2);
+        this.l0.set(old0);
+        this.l1.set(old1);
+        this.rayData.set(oldR);
+      }
+      const o = n * 4;
+      this.l0[o] = x;
+      this.l0[o + 1] = y;
+      this.l0[o + 2] = z;
+      this.l0[o + 3] = R;
+      this.l1[o] = rr;
+      this.l1[o + 1] = gg;
+      this.l1[o + 2] = bb;
+      this.l1[o + 3] = I * this.intensity;
+      const row = Math.floor(n / RAY_PER_ROW);
+      const base = row * RAY_PER_ROW * RAYS + (n - row * RAY_PER_ROW) * RAYS;
+      if (rays) for (let k = 0; k < RAYS; k++) this.rayData[base + k] = rays[ro + k];
+      else this.rayData.fill(255, base, base + RAYS);
+      n++;
+    };
+    for (const s of sets) {
+      const L = s.lights;
+      if (!L || !L.length) continue;
+      const cnt = L.length / LIGHT_STRIDE;
+      for (let k = 0; k < cnt; k++) {
+        const o = k * LIGHT_STRIDE;
+        const x = L[o];
+        const z = L[o + 2];
+        const R = L[o + 3];
+        if (x + R < x0 || x - R > x1 || z + R < z0 || z - R > z1) continue;
+        const thr = L[o + 6];
+        let on = smooth(thr, thr + 0.05, lampsOn);
+        if (on <= 0.001) continue;
+        const group = L[o + 5] | 0;
+        const c = LIGHT_RGB[group] || LIGHT_RGB[0];
+        let cr = c[0];
+        let cg = c[1];
+        let cb = c[2];
+        if (group === 1) {
+          const w = smooth(thr, thr + 0.45, lampsOn);
+          cr = 0.4 + (cr - 0.4) * w;
+          cg = 0.09 + (cg - 0.09) * w;
+          cb = 0.13 + (cb - 0.13) * w;
+          on *= 0.3 + 0.7 * w;
+        }
+        put(x, L[o + 1], z, R, L[o + 4], cr * on, cg * on, cb * on, s.rays, k * RAYS);
+      }
+    }
+    if (withPoints) {
+      for (const h of this._sources) {
+        if (h.spot || !h.alive) continue;
+        const p = h.p;
+        const R = p.radius || p.range || 15;
+        if (p.x + R < x0 || p.x - R > x1 || p.z + R < z0 || p.z - R > z1) continue;
+        linear(p.color, _c);
+        put(p.x, p.y, p.z, R, p.intensity, _c.r, _c.g, _c.b, null, 0);
+      }
+    }
+    const g = this.splatGeom;
+    g.instanceCount = n;
+    g.setDrawRange(0, (RAYS / step) * 3);
+    this.a0.clearUpdateRanges();
+    this.a0.addUpdateRange(0, n * 4);
+    this.a0.needsUpdate = true;
+    this.a1.clearUpdateRanges();
+    this.a1.addUpdateRange(0, n * 4);
+    this.a1.needsUpdate = true;
+    this.rayTex.needsUpdate = true;
+    const u = this.splatMat.uniforms;
+    u.uBox.value.set(cas.cx, cas.cz, cas.half, 0);
+    u.uStep.value = step;
+    // render
+    const prevTarget = r.getRenderTarget();
+    const prevAuto = r.autoClear;
+    const prevColor = r.getClearColor(_c).getHex();
+    const prevAlpha = r.getClearAlpha();
+    const prevXr = r.xr ? r.xr.enabled : false;
+    if (r.xr) r.xr.enabled = false;
+    r.setRenderTarget(cas.rt);
+    r.setClearColor(0x000000, 0);
+    r.clear(true, false, false);
+    this.splatMesh.visible = n > 0;
+    if (n > 0) {
+      r.autoClear = false;
+      r.render(this.splatScene, this.splatCam);
+    }
+    r.setRenderTarget(prevTarget);
+    r.autoClear = prevAuto;
+    r.setClearColor(prevColor, prevAlpha);
+    if (r.xr) r.xr.enabled = prevXr;
+    cas.valid = true;
+    this.stats.splats++;
+    return n;
+  }
+
+  /**
+   * Per frame: move the maps with the camera and redraw them when needed, feed the headlight cones.
+   * @param {import('three').Vector3} cam camera position
+   * @param {Iterable<{lights: Float32Array, rays: Uint8Array}>} sets the lights of the loaded tiles
+   * @param {number} version changes whenever the set of lights changes
+   */
+  update(cam, sets, version) {
+    const lampsOn = this.ctx.env.uniforms.uLampsOn.value || 0;
+    const on = this.enabled && lampsOn > 0.001;
+    this.u.uLampLightParams.value.x = on ? 1 : 0;
+    this._spotUniforms(on, cam);
+    if (!on) {
+      this.c0.valid = this.c1.valid = false;
+      return;
+    }
+    const t0 = performance.now();
+    const ground = this.ctx.world && this.ctx.world.ground ? this.ctx.world.ground.heightAt(cam.x, cam.z) : 0;
+    const alt = Math.max(0, cam.y - (Number.isFinite(ground) ? ground : 0));
+    // fine map: bigger from the air, recentred when the camera has moved a fifth of it
+    const half = Math.min(700, Math.max(this.fineHalf, alt * 2.6));
+    const c0 = this.c0;
+    const moved0 = Math.max(Math.abs(cam.x - c0.cx), Math.abs(cam.z - c0.cz)) > c0.half * 0.22 || Math.abs(half - c0.half) > c0.half * 0.25;
+    const dirty0 = !c0.valid || moved0 || c0.version !== version || Math.abs(c0.on - lampsOn) > 0.02 || this._pointsDirty;
+    if (dirty0) {
+      if (moved0 || !c0.valid) {
+        c0.half = half;
+        // snap the centre to whole texels, so that the map does not shimmer when it moves
+        const texel = (2 * half) / c0.size;
+        c0.cx = Math.round(cam.x / texel) * texel;
+        c0.cz = Math.round(cam.z / texel) * texel;
+      }
+      c0.version = version;
+      c0.on = lampsOn;
+      this._pointsDirty = false;
+      this.stats.lights0 = this._splat(c0, sets, lampsOn, 1, true);
+      this.u.uLampLightBox0.value.set(c0.cx, c0.cz, c0.half, 0);
+    }
+    const c1 = this.c1;
+    const moved1 = Math.max(Math.abs(cam.x - c1.cx), Math.abs(cam.z - c1.cz)) > c1.half * 0.2;
+    if (!c1.valid || moved1 || (c1.version !== version && !dirty0) || Math.abs(c1.on - lampsOn) > 0.05) {
+      c1.half = this.coarseHalf;
+      const texel = (2 * c1.half) / c1.size;
+      if (moved1 || !c1.valid) {
+        c1.cx = Math.round(cam.x / texel) * texel;
+        c1.cz = Math.round(cam.z / texel) * texel;
+      }
+      c1.version = version;
+      c1.on = lampsOn;
+      this.stats.lights1 = this._splat(c1, sets, lampsOn, 4, false);
+      this.u.uLampLightBox1.value.set(c1.cx, c1.cz, c1.half, 0);
+    }
+    if (dirty0) this.stats.ms = performance.now() - t0;
+  }
+
+  _spotUniforms(on, cam) {
+    const P = this.u.uLampSpotP.value;
+    const D = this.u.uLampSpotD.value;
+    const C = this.u.uLampSpotC.value;
+    let n = 0;
+    if (on) {
+      const list = this._spots;
+      list.length = 0;
+      for (const h of this._sources) if (h.spot && h.alive && h.p.intensity > 0) list.push(h);
+      if (list.length > MAX_SPOTS) {
+        for (const h of list) h._d2 = (h.p.x - cam.x) ** 2 + (h.p.z - cam.z) ** 2;
+        list.sort((a, b) => a._d2 - b._d2);
+      }
+      for (const h of list) {
+        if (n >= MAX_SPOTS) break;
+        const p = h.p;
+        let dx = p.dx;
+        let dy = p.dy;
+        let dz = p.dz;
+        const l = Math.hypot(dx, dy, dz);
+        if (l < 1e-6) {
+          dx = 0;
+          dy = -1;
+          dz = 0;
+        } else {
+          dx /= l;
+          dy /= l;
+          dz /= l;
+        }
+        const range = p.range || 25;
+        const ang = Math.min(1.3, Math.max(0.05, p.angle || 0.6));
+        const I = (p.kind === 'headlight' ? 420 : 1) * (p.intensity ?? 1) * this.intensity;
+        linear(p.color, _c);
+        P[n].set(p.x, p.y, p.z, range);
+        D[n].set(dx, dy, dz, Math.cos(ang));
+        C[n].set(_c.r * I, _c.g * I, _c.b * I, Math.cos(ang * 0.55));
+        n++;
+      }
+    }
+    this.u.uLampSpotN.value = n;
+    this.stats.spots = n;
+  }
+
+  /** Map sizes (texels): 0 switches the light off. */
+  setQuality(fine, coarse) {
+    this.enabled = fine > 0;
+    if (fine > 0) this.c0.resize(fine);
+    if (coarse > 0) this.c1.resize(coarse);
+  }
+
+  dispose() {
+    this.c0.dispose();
+    this.c1.dispose();
+    this.splatGeom.dispose();
+    this.splatMat.dispose();
+    this.rayTex.dispose();
+    this.u.uLampLightParams.value.x = 0;
+    this.u.uLampSpotN.value = 0;
+  }
+}
+
+function smooth(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+export { FLAG };
