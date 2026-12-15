@@ -98,7 +98,7 @@ function thunderStone(g, k, M) {
       const w = wb + (wt - wb) * ((ey + 1) / 2);
       let x = (ex * w) / 2, y = yy;
       // the hooves stand on a calmer top; elsewhere the granite is torn and stepped
-      const calm = ey > 0.5 && z > 2.2 && z < 4.9 && Math.abs(x) < 1.1 ? 0.2 : 1;
+      const calm = (ey > 0.5 && z > 2.2 && z < 4.9 && Math.abs(x) < 1.1) || (Math.abs(z - INSCR.z) < INSCR.w / 2 + 0.4 && Math.abs(y - INSCR.y) < INSCR.h / 2 + 0.4) ? 0.15 : 1;
       const d = amp * end * calm * rough(x, y, z);
       x += ex * d;
       if (ey > -0.6) y += Math.max(-0.5, ey * d * 0.8);
@@ -109,7 +109,7 @@ function thunderStone(g, k, M) {
     rings.push(ring.map((p) => (p[1] < 0.02 ? [p[0], 0, p[2]] : p)));
   }
   g.mat(k.mat(k.KIND.stone, '#8E8782')).flood(0.85);
-  g.loft({ rings, closed: true, smooth: false, capStart: true, capEnd: true });
+  g.loft({ rings, closed: true, smooth: !g.far, capStart: true, capEnd: true });
   // a few broken-off blocks on the flanks and the ramp
   if (!g.far) {
     for (let i = 0; i < (g.near ? 16 : 4); i++) {
@@ -124,14 +124,28 @@ function thunderStone(g, k, M) {
 }
 
 /** The bronze inscription on one flank (x > 0, the Senate side, when `side` = 1), on a smoothed band of the rock. */
+/** The flank of the rock without its roughness: |x| of the surface at (y, z) (the inscriptions sit on it). */
+function flankX(z, y) {
+  const top = Math.max(1.2, topAt(Math.min(z, 4.9)));
+  const back = Math.min(1, (z - L0) / 3);
+  const wb = 4.4 + 1.6 * back, wt = wb * 0.42;
+  const t = Math.min(1, Math.max(0, y / top));
+  const ey = 2 * t - 1;
+  const sAbs = Math.pow(Math.abs(ey), 1 / 0.55);
+  const ex = Math.pow(Math.sqrt(Math.max(0, 1 - sAbs * sAbs)), 0.55);
+  return (ex * (wb + (wt - wb) * t)) / 2;
+}
+
+/** Where the inscriptions are: along the flank (z) and their middle height. */
+const INSCR = { z: -1.4, y: 2.0, w: 4.0, h: 1.25 };
+
 function inscription(g, k, side, text) {
-  g.push().rotY(side * 90);
-  // in this frame +z points out of the flank and x runs along the rock; the band leans back with the flank
-  const x = side * -1.2;
-  g.at(x, 0, 2.2).rotX(-14);
-  g.mat(k.mat(k.KIND.stone, '#97908A'));
-  g.box({ w: 4.2, h: 1.35, d: 0.9, y: 1.35, z: -0.5 });
-  g.text({ text, h: 0.26, w: 3.9, x: 0, y: 2.27, z: -0.04, mat: k.mat(k.KIND.bronze, '#5A5238'), font: 'serif', spacing: 0.06 });
+  // a smoothed band of the flank with the letters, leaning back with the rock; +z out of the flank
+  const xs = flankX(INSCR.z, INSCR.y) + 0.06;
+  g.push().rotY(side * 90).at(-side * INSCR.z, INSCR.y, xs).rotX(-16);
+  g.mat(k.mat(k.KIND.stone, '#99928C'));
+  g.box({ w: INSCR.w, h: INSCR.h, d: 1.2, y: -INSCR.h / 2, z: -0.6 });
+  g.text({ text, h: 0.24, w: INSCR.w - 0.3, x: 0, y: 0.34, z: 0.012, mat: k.mat(k.KIND.bronze, '#5A5238'), font: 'serif', spacing: 0.06 });
   g.pop();
 }
 

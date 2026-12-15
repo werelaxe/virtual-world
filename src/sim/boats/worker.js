@@ -83,3 +83,15 @@ export async function bridges(args) {
   }
   return { bridges: bridgeRecords(acc), failed };
 }
+
+/**
+ * Worker task: build the models of every vessel type (models.js) at both levels of detail.
+ * @returns {Object<string, import('./models.js').VesselModel[]>}
+ */
+export async function models() {
+  const { buildModel } = await import('./models.js');
+  const { TYPE_LIST } = await import('./types.js');
+  const out = {};
+  for (const t of TYPE_LIST) out[t.id] = [buildModel(t, 0), buildModel(t, 1)];
+  return out;
+}

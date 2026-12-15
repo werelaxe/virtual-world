@@ -227,6 +227,8 @@ export function analyze(tiles, T, x, z) {
   // rays: how far to the first wall in 16 directions; water and green along the way
   const hits = new Float32Array(DIRS);
   let closed = 0;
+  let closedFar = 0;
+  let closed80 = 0;
   let open = 0;
   for (let d = 0; d < DIRS; d++) {
     const a = (d / DIRS) * Math.PI * 2;
@@ -249,6 +251,8 @@ export function analyze(tiles, T, x, z) {
     }
     hits[d] = hit;
     if (hit <= 30) closed++;
+    if (hit <= 45) closedFar++;
+    if (hit <= 80) closed80++;
     if (hit > 60) open++;
   }
   info.enclosed = closed / DIRS;
@@ -327,7 +331,10 @@ export function analyze(tiles, T, x, z) {
   else if (info.square && info.enclosed < 0.3) info.space = 'square';
   else if (info.water < 25 || info.green > 0.5 || info.open > 0.7) info.space = 'open';
   else if (info.width < 26 && info.enclosed >= 0.3) info.space = 'street';
-  else if (info.enclosed >= 0.15) info.space = 'wide';
+  // an avenue or a crossing between tall fronts (Nevsky is 25-60 m wide): walls on a good part of the horizon
+  else if (info.enclosed >= 0.15 || (info.width < 90 && closedFar / DIRS >= 0.25) || (info.width < 130 && closed80 / DIRS >= 0.4)) {
+    info.space = 'wide';
+  }
   else info.space = 'open';
   // muffling of the street: total in a closed yard, partial in a half-open one, a little under an arch
   if (info.space === 'yard') info.muffle = Math.min(1, (info.enclosed - 0.6) / 0.3);

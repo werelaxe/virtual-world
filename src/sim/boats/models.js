@@ -1191,5 +1191,25 @@ export function buildModel(t, lod = 0) {
   // count seats actually placed
   let seats = 0;
   for (let i = 1; i < out.aux.length; i += 2) if (out.aux[i - 1] === CODE.PERSON && out.aux[i] < 999) seats = Math.max(seats, out.aux[i]);
-  return { ...out, deck: info.deck ?? 0.5, ride: info.ride || null, seats };
+  // the passenger whose place a rider takes (hidden while the player rides)
+  let rideSeat = 0;
+  if (info.ride) {
+    const sum = new Map();
+    for (let v = 0; v < out.aux.length / 2; v++) {
+      if (out.aux[v * 2] !== CODE.PERSON || out.aux[v * 2 + 1] >= 999) continue;
+      const k = out.aux[v * 2 + 1];
+      const e = sum.get(k) || [0, 0, 0];
+      e[0] += out.position[v * 3];
+      e[1] += out.position[v * 3 + 2];
+      e[2]++;
+      sum.set(k, e);
+    }
+    let bd = Infinity;
+    for (const [k, e] of sum) {
+      const d = Math.hypot(e[0] / e[2] - info.ride[0], e[1] / e[2] - info.ride[2]);
+      if (d < bd) (bd = d), (rideSeat = k);
+    }
+    if (bd > 0.8) rideSeat = 0;
+  }
+  return { ...out, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
 }

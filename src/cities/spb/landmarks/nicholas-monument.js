@@ -29,9 +29,9 @@ export const meta = {
 };
 
 const RAIL = { x: 0.25, z: 0.55, r: 10.7 }; // the railing (OSM fence) round the monument
-const KX = 0.8; // plan of the pedestal: x half-axis / z half-axis (the long axis runs with the horse)
+const KX = 0.78; // plan of the pedestal: x half-axis / z half-axis (the long axis runs with the horse)
 const TOP = 10.3; // the top of the pedestal, under the hooves
-const T1 = 2.2, T2 = 6.6; // grey up to T1, crimson up to T2, white marble up to TOP
+const T1 = 2.4, T2 = 7.0; // grey up to T1, crimson up to T2, white marble up to TOP
 
 /** An elliptical moulded tier: a lathe profile `[[rz, y], ...]` squeezed to the pedestal's plan. */
 function tier(g, profile, kx = KX, segs = g.seg(48, 24, 10)) {
@@ -159,18 +159,18 @@ export function build(k, env) {
 
   /* the grey Serdobol granite: three steps and the socle */
   g.mat(Q.greyRough).flood(0.8);
-  tier(g, [[7.6, 0], [7.6, 0.35], [7.2, 0.35], [7.2, 0.7], [6.8, 0.7], [6.8, 1.05], [6.4, 1.05]]);
+  tier(g, [[6.6, 0], [6.6, 0.3], [6.25, 0.3], [6.25, 0.6], [5.9, 0.6], [5.9, 0.9], [5.5, 0.9]]);
   g.mat(Q.grey).flood(0.9);
-  tier(g, [[6.4, 1.05], [6.4, 1.25], [6.25, 1.35], [6.2, 1.95], [6.35, 2.05], [6.4, T1], [5.4, T1]]);
+  tier(g, [[5.5, 0.9], [5.5, 1.1], [5.35, 1.2], [5.3, 2.1], [5.45, 2.2], [5.5, T1], [4.4, T1]]);
 
   /* the crimson Shoksha quartzite: the body with the reliefs, and the plinths of the four virtues */
   g.mat(Q.crimson).flood(1);
-  tier(g, [[5.4, T1], [5.25, T1 + 0.3], [5.0, T1 + 0.45], [4.9, T1 + 0.6], [4.9, T2 - 0.6], [5.15, T2 - 0.35], [5.35, T2 - 0.12], [5.35, T2], [3.9, T2]]);
+  tier(g, [[4.4, T1], [4.35, T1 + 0.25], [4.2, T1 + 0.4], [4.15, T1 + 0.55], [4.15, T2 - 0.6], [4.35, T2 - 0.35], [4.55, T2 - 0.12], [4.55, T2], [3.4, T2]]);
   // four reliefs: the square in December 1825 (front, to the cathedral), the cholera riot of 1831, the code of
   // laws of 1832, the railway bridge of 1851 [S:W]
   for (let s = 0; s < 4; s++) {
     g.push().rotY(s * 90);
-    const rz = s % 2 ? 4.9 * KX : 4.9;
+    const rz = s % 2 ? 4.15 * KX : 4.15;
     reliefPanel(g, k, Q, rz, 18 + s * 7);
     g.pop();
   }
@@ -178,7 +178,7 @@ export function build(k, env) {
   for (let i = 0; i < 4; i++) {
     const deg = 45 + i * 90;
     const a = (deg * Math.PI) / 180;
-    const r = 5.15;
+    const r = 4.55;
     const x = Math.sin(a) * r * KX, z = Math.cos(a) * r;
     g.push().at(x, T1, z).rotY(deg);
     g.mat(Q.crimson);
@@ -195,16 +195,16 @@ export function build(k, env) {
 
   /* the white marble: the upper oval with a bronze garland band, its cornice, the plinth of the statue */
   g.mat(Q.marble).flood(1.1);
-  tier(g, [[3.9, T2], [3.75, T2 + 0.25], [3.55, T2 + 0.4], [3.5, TOP - 1.15], [3.62, TOP - 0.95], [3.62, TOP - 0.85], [3.5, TOP - 0.8], [3.5, TOP - 0.55], [3.8, TOP - 0.35], [3.95, TOP - 0.12], [3.95, TOP], [0, TOP]], 0.62);
+  tier(g, [[3.4, T2], [3.3, T2 + 0.25], [3.15, T2 + 0.4], [3.1, TOP - 1.15], [3.22, TOP - 0.95], [3.22, TOP - 0.85], [3.1, TOP - 0.8], [3.1, TOP - 0.55], [3.4, TOP - 0.35], [3.55, TOP - 0.12], [3.55, TOP], [0, TOP]], 0.66);
   if (!g.far) {
     g.mat(Q.bronze).flood(1.3);
     // a laurel garland round the oval
-    g.push().scale(0.62, 1, 1);
-    g.torus({ R: 3.56, r: 0.11, y: TOP - 1.6, segments: g.seg(64, 24), tube: g.seg(5, 3), lobes: g.near ? 48 : 0, lobeDepth: 0.04 });
+    g.push().scale(0.66, 1, 1);
+    g.torus({ R: 3.16, r: 0.11, y: TOP - 1.6, segments: g.seg(64, 24), tube: g.seg(5, 3), lobes: g.near ? 48 : 0, lobeDepth: 0.04 });
     g.pop();
     // a bronze coat of arms on the front and the back
     for (const s of [0, 180]) {
-      g.push().rotY(s).at(0, T2 + 1.6, 3.5);
+      g.push().rotY(s).at(0, T2 + 1.3, 3.1);
       g.box({ w: 1.3, h: 1.5, d: 0.15 });
       if (g.near) g.eagle({ h: 1.2, heads: 2, crown: true });
       g.pop();
@@ -248,8 +248,8 @@ export function collision(c) {
     }
     return pts;
   };
-  c.ring(ring(7.6, KX), 0, T2);
-  c.floor(ring(7.6, KX), T2);
+  c.ring(ring(6.6, KX), 0, T2);
+  c.floor(ring(6.6, KX), T2);
   const rail = ring(RAIL.r, 1, 32).map(([x, z]) => [x + RAIL.x, z + RAIL.z]);
   c.ring(rail, 0, 1.5);
   for (let i = 0; i < 4; i++) {

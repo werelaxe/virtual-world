@@ -1078,9 +1078,9 @@ function accessories(b, lod) {
       ],
     });
   }
-  // guide's flag on a stick in the right hand
-  b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.FLAG, c: [0, 0.2, -0.04], s: [0.014, 0.75, 0.014] });
-  b.box({ bone: BONE.HAND_R, region: REGION.ACC, mask: FEAT.FLAG, c: [0.0, 0.47, -0.17], s: [0.006, 0.18, 0.25] });
+  // guide's flag on a stick in the right hand, past the fingers (-y), so up when the arm is raised
+  b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.FLAG, c: [0, -0.24, -0.04], s: [0.014, 0.56, 0.014] });
+  b.box({ bone: BONE.HAND_R, region: REGION.ACC, mask: FEAT.FLAG, c: [0.0, -0.42, -0.17], s: [0.006, 0.18, 0.25] });
   // broom: a long handle with a bundle of twigs
   if (lod === 0) {
     b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.BROOM, c: [0, -0.35, 0.02], s: [0.025, 1.3, 0.025] });

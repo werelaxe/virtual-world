@@ -243,13 +243,14 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
     float len = iD.y / 0.4;
     sc = vec3(wid * thin, p0.y < 0.0 ? len * kH : trunkS, wid * thin);
     float wr = clamp(0.5 + p0.x / 0.3, 0.0, 1.0);
-    float tt = clamp(-p0.y / 0.4, 0.0, 1.0);
+    // turns with the legs fully from a hand below the hip joints (a ramp down to the hem left mid-thigh
+    // behind the thigh, which came through)
+    float tt = clamp(-p0.y / 0.15, 0.0, 1.0);
     // each side follows the leg on that side; the front follows the leg that is ahead and the back the one
-    // behind (th > 0 swings forward), so no knee comes through the coat
+    // behind (th > 0 swings forward), so no knee comes through the skirt or the coat
     float fb = clamp(-p0.z / 0.09, -1.0, 1.0);
     float ext = fb > 0.0 ? max(thL, thR) : min(thL, thR);
-    float mid = 1.0 - abs(wr * 2.0 - 1.0);
-    skirtA = mix(mix(thL, thR, wr), ext, abs(fb) * mid) * tt * 0.95;
+    skirtA = mix(mix(thL, thR, wr), ext, abs(fb)) * tt;
     if ((int(iD.x + 0.5) & ${FEAT.WIG}) != 0) {
       // the hooped gown: 1.3 m across at the hem, barely moved by the legs
       sc.x *= 1.0 + 2.6 * tt * tt;

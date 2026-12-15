@@ -12,16 +12,6 @@ export function rng(seed) {
   return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 }
 
-/** Points of a circle in plan, the kit way round (left to right seen from outside), `n` points from angle `a0`. */
-export function circle(r, n, a0 = 0) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const a = ((a0 + (i * 360) / n) * Math.PI) / 180;
-    out.push([r * Math.sin(a), r * Math.cos(a)]);
-  }
-  return out.reverse();
-}
-
 /**
  * A portico against the wall plane `z` (the wall faces +z) with its own materials for the shafts, capitals and
  * bases (red granite columns under a grey marble entablature) and with extra rows of columns behind the front
@@ -210,30 +200,4 @@ export function kneelingAngel(g, o) {
     pose: { base: 'stand', legR: [85, 92, 8], legL: [-20, 105, 8], armR: [120, 25, 30], armL: [115, 15, 35], bow: -6, lean: 4 },
   });
   g.pop();
-}
-
-/**
- * A rough block of granite: a box whose corners are pulled in and out by a seeded jitter, drawn as a loft of
- * rings (the Thunder Stone, rough pedestals). `rings`: `[{ y, w, d, x, z }]` bottom to top; `n` points a ring.
- * @param {Object} g @param {{rings: Object[], n?: number, seed?: number, jitter?: number}} o
- */
-export function roughBlock(g, o) {
-  const R = rng(o.seed || 3);
-  const n = o.n || 16;
-  const jit = o.jitter === undefined ? 0.12 : o.jitter;
-  const rings = o.rings.map((r, j) => {
-    const pts = [];
-    for (let i = 0; i < n; i++) {
-      // a rounded rectangle traced clockwise seen from above (kit order)
-      const a = -((i + 0.5) / n) * Math.PI * 2;
-      const c = Math.cos(a), s = Math.sin(a);
-      const p = 4;
-      const ex = Math.sign(s) * Math.pow(Math.abs(s), 2 / p), ez = Math.sign(c) * Math.pow(Math.abs(c), 2 / p);
-      const jj = j === 0 ? 0.3 : 1;
-      const dx = 1 + (R() - 0.5) * jit * jj, dz = 1 + (R() - 0.5) * jit * jj;
-      pts.push([(r.x || 0) + (ex * r.w * dx) / 2, r.y + (j > 0 && j < o.rings.length - 1 ? (R() - 0.5) * jit * 0.6 : 0), (r.z || 0) + (ez * r.d * dz) / 2]);
-    }
-    return pts;
-  });
-  g.loft({ rings, closed: true, smooth: false, capEnd: true });
 }

@@ -1,7 +1,7 @@
 export const meta = {
   id: 'general-staff',
   name: 'Главный штаб',
-  replaces: [-1453436, 309796655],
+  replaces: [-1453436, 309796655, -1453435, 102253360, 100016301, 102048766],
   at: { lat: 59.93807, lon: 30.31729 },
   facing: 324,
   ground: 'curb',

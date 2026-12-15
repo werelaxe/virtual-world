@@ -52,7 +52,7 @@ const both = (y, z) => [
 const KEYS = {
   cat: [
     // STAND
-    { hip: [0.205, -0.13], sh: [0.205, 0.1], neck: [0.255, 0.19], feet: [...both(0, 0.115), ...both(0, -0.115)], paws: [0.55, 0.55, 0.3, 0.3], head: 0, tail: [-0.1, 1.0, 0, 0.18], arch: 0 },
+    { hip: [0.205, -0.13], sh: [0.205, 0.1], neck: [0.255, 0.19], feet: [...both(0, 0.115), ...both(0, -0.1)], paws: [0.5, 0.5, 0.55, 0.55], head: 0, tail: [-0.1, 1.0, 0, 0.18], arch: 0 },
     // SIT: rump on the ground, front legs straight, haunches folded, tail round the feet
     { hip: [0.075, -0.045], sh: [0.225, 0.085], neck: [0.3, 0.125], feet: [...both(0, 0.1), ...both(0, 0.065)], paws: [0.25, 0.25, 1.45, 1.45], head: 0.02, tail: [-0.75, 0.25, 2.5, 0.08], arch: 0.04 },
     // LOAF: lying with every paw tucked under

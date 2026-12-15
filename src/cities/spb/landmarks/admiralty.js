@@ -614,9 +614,27 @@ export function build(k, env) {
 export function collision(c, env) {
   const P = plan(env);
   const w = P.wall;
-  // the tower passage: leave the two walls of the cube where the arch is open (the outline runs across it)
-  c.ring(w, 0, CORNICE + ROOF_H);
-  c.floor(w, CORNICE + ROOF_H);
+  // the tower passage: the two walls of the cube (the outline runs across the arch) stay open under the arch
+  const top = CORNICE + ROOF_H;
+  const AX = 3.0, AY = 11.6; // half the arch and its crown (tower(): AW 6, AH 11 over the 0.6 plinth)
+  for (let i = 0; i < w.length; i++) {
+    const a = w[i], b = w[(i + 1) % w.length];
+    const crosses = Math.abs(a[1]) > 9 && Math.abs(b[1]) > 9 && Math.sign(a[0] - AX) !== Math.sign(b[0] - AX) && Math.sign(a[0] + AX) !== Math.sign(b[0] + AX) && Math.abs(b[0] - a[0]) > 20;
+    if (!crosses) {
+      c.wall(a, b, 0, top);
+      continue;
+    }
+    const at = (x) => [x, a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0])];
+    const s = Math.sign(b[0] - a[0]);
+    const p = at(-s * AX), q = at(s * AX);
+    c.wall(a, p, 0, top);
+    c.wall(p, q, AY, top);
+    c.wall(q, b, 0, top);
+  }
+  c.floor(w, top);
+  // the side walls of the passage through the cube
+  c.wall([-AX, 11.9], [-AX, -12.0], 0, AY);
+  c.wall([AX, -12.0], [AX, 11.9], 0, AY);
   for (const p of P.porticos) {
     const r = p.run;
     const deg = (Math.atan2(-(r.b[1] - r.a[1]), r.b[0] - r.a[0]) * 180) / Math.PI;
