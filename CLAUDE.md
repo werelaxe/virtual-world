@@ -87,7 +87,11 @@ listed systems (plus their deps) — use it to test your system in isolation.
   SwiftShader: normalise normals and guard divisions.
 - Shared runtime services, read their file headers before use: `ctx.world.nav` (src/sim/nav.js: lanes, routing,
   occupancy registry, signals, transit routes), `ctx.world.weather` (src/render/weather.js), `ctx.ui`
-  (src/ui/ui.js: hints, cards), `ctx.world.landmarks`.
+  (src/ui/ui.js: hints, cards), `ctx.world.landmarks`, `ctx.audio` (src/audio/engine.js: `playAt`, `loopOn`),
+  `ctx.world.traffic` (src/sim/traffic.js; `VehicleBatch` in src/sim/vehicles/batch.js is reusable).
+- Contract already used by traffic (headlight pools), to be provided by the street-lamp system:
+  `ctx.world.lampLight.addSource({x, y, z, dx, dy, dz, color, intensity, range, angle, kind})` returns a handle
+  with `set`/`update` and `remove`.
 - `ctx.env`: time of day, sun/moon direction, light colours, `night` 0..1, fog, wind, rain, wetness, plus
   `ctx.env.uniforms` (shared uniform objects for shaders). The core creates defaults; the sky system drives it.
 - `ctx.settings.define({...})`: every system declares its own settings; the menu is generated from them.

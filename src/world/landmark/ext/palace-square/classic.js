@@ -34,10 +34,10 @@ function leaf(g, w, h, out) {
  * axis from the wall) is at least 1.2 radii, otherwise engaged and drawn only where it shows.
  *
  * - `order`: `'tuscan' | 'doric' | 'ionic' | 'corinthian' | 'composite'`; `h` total height; `d` lower diameter;
- * - `stand`: axis distance from the wall (default 0.6 d: a three-quarter column);
+ * - `stand`: axis distance from the wall (default 0.3 d: a three-quarter column);
  * - `capMat`: material of the capital (ochre on the Winter Palace); `fluted`: shader flutes;
- * - `plinth`: false leaves the square slab out.
- * Near about 230 (Ionic) to 330 (Composite) triangles, mid 40, far 8.
+ * - `plinth`: false leaves the square slab out; `segments`: steps round a full circle (near default 11).
+ * Near about 160 (Ionic) to 230 (Composite) triangles for a three-quarter column, mid 16, far 8.
  * Returns `{ top, capH, abacus, front }` (`front` = z of the face of the shaft at its top).
  * @param {Object} k kit @param {import('../../kit/geo.js').Geo} g @param {Object} o
  */
@@ -45,7 +45,7 @@ export function column(k, g, o) {
   const name = o.order || 'composite';
   const h = o.h, d = o.d || h / 10;
   const R = d / 2, rTop = R * 0.86;
-  const stand = o.stand === undefined ? d * 0.6 : o.stand;
+  const stand = o.stand === undefined ? d * 0.3 : o.stand;
   const free = stand >= R * 1.2;
   const th0 = free ? 180 : Math.min(180, Math.acos(Math.max(-1, -stand / R)) / DEG + 6);
   const sweep = free ? 360 : 2 * th0, start = free ? 0 : -th0;
@@ -55,69 +55,64 @@ export function column(k, g, o) {
   const capH = tuscan ? 0.5 * d : name === 'ionic' ? 0.42 * d : 1.12 * d;
   const shaftH = h - baseH - capH;
   const abacus = (tuscan ? 1.3 : name === 'ionic' ? 1.28 : 1.42) * d;
-  const segsFull = g.near ? Math.max(10, Math.round(14 * g.quality)) : g.mid ? 7 : 4;
+  const segsFull = o.segments || (g.near ? Math.max(8, Math.round(11 * g.quality)) : g.mid ? 5 : 4);
   const segs = Math.max(3, Math.round((segsFull * sweep) / 360));
   const L = { sweep, start, segments: segs, z: stand };
+  const abD = free ? abacus : abacus / 2 + stand; // depth of the abacus from the wall
+  const abZ = free ? stand : abD / 2;
+  const front = stand + rTop;
   g.push().at(o.x || 0, o.y || 0, 0);
   const shaftMat = g.cur.slice();
   if (g.far) {
-    k.box(g, { w: d * 0.9, h, d: d * 0.9, z: stand, open: 'kb' });
+    k.box(g, { w: d * 0.9, h, d: free ? d * 0.9 : front, z: free ? stand : front / 2, open: free ? 'b' : 'kb' });
     g.pop();
-    return { top: h, capH, abacus, front: stand + rTop };
+    return { top: h, capH, abacus, front };
+  }
+  if (g.mid) {
+    k.lathe(g, { profile: [[R * 1.05, 0], [rTop, h - capH]], ...L, segments: Math.max(3, Math.round((5 * sweep) / 360)) });
+    if (o.capMat) g.mat(o.capMat);
+    k.box(g, { w: abacus, h: capH, d: abD, y: h - capH, z: abZ, open: free ? 'b' : 'kb' });
+    g.pop();
+    return { top: h, capH, abacus, front };
   }
   // base: square plinth, torus, scotia, torus
-  if (o.plinth !== false) k.box(g, { w: d * 1.32, h: baseH * 0.32, d: d * 1.32, z: stand, open: free ? 'b' : 'kb' });
+  if (o.plinth !== false) k.box(g, { w: d * 1.32, h: baseH * 0.32, d: free ? d * 1.32 : stand + d * 0.66, z: free ? stand : (stand + d * 0.66) / 2, open: free ? 'b' : 'kb' });
   const b0 = baseH * 0.32, b = baseH - b0;
-  const baseProf = g.near
-    ? [[R * 1.3, b0], [R * 1.33, b0 + b * 0.22], [R * 1.22, b0 + b * 0.42], [R * 1.12, b0 + b * 0.55], [R * 1.17, b0 + b * 0.7], [R * 1.12, b0 + b * 0.88], [R, baseH]]
-    : [[R * 1.3, b0], [R * 1.25, b0 + b * 0.5], [R, baseH]];
-  k.lathe(g, { profile: baseProf, ...L, crease: 50 });
+  k.lathe(g, { profile: [[R * 1.3, b0], [R * 1.3, b0 + b * 0.38], [R * 1.1, b0 + b * 0.62], [R, baseH]], ...L, crease: 50 });
   // shaft with entasis
-  if (o.fluted && g.near) g.mat({ pattern: k.PATTERN.flutes, param: 24 });
-  const rows = g.near ? [0, 1 / 3, 0.66, 1] : [0, 1];
-  k.lathe(g, { profile: rows.map((t) => [ent(R, rTop, t), baseH + shaftH * t]), ...L, crease: 60 });
+  if (o.fluted) g.mat({ pattern: k.PATTERN.flutes, param: 24 });
+  k.lathe(g, { profile: [0, 0.45, 1].map((t) => [ent(R, rTop, t), baseH + shaftH * t]), ...L, crease: 60 });
   g.cur = shaftMat.slice();
   if (o.capMat) g.mat(o.capMat);
   const y = baseH + shaftH;
-  if (g.mid) {
-    if (leafy) k.lathe(g, { profile: [[rTop, y], [rTop * 1.18, y + capH * 0.5], [abacus * 0.42, y + capH * 0.85]], ...L, segments: Math.max(3, segs), lobes: 8, lobeDepth: 0.08 });
-    else k.lathe(g, { profile: [[rTop, y], [rTop * 1.2, y + capH * 0.6]], ...L });
-    k.box(g, { w: abacus, h: capH * (leafy ? 0.15 : 0.4), d: free ? abacus : abacus * 0.5 + stand, y: y + capH * (leafy ? 0.85 : 0.6), z: free ? stand : (abacus * 0.5 + stand) / 2, open: free ? '' : 'k' });
-    g.pop();
-    return { top: h, capH, abacus, front: stand + rTop };
-  }
-  // astragal
-  k.lathe(g, { profile: [[rTop, y - d * 0.08], [rTop * 1.08, y - d * 0.06], [rTop * 1.08, y - d * 0.03], [rTop, y - d * 0.015]], ...L });
-  const abD = free ? abacus : abacus / 2 + stand; // depth of the abacus from the wall
-  const abZ = free ? stand : abD / 2;
   if (tuscan) {
-    k.lathe(g, { profile: [[rTop, y], [rTop, y + capH * 0.3], [rTop * 1.06, y + capH * 0.36], [abacus * 0.46, y + capH * 0.62]], ...L, crease: 40 });
+    k.lathe(g, { profile: [[rTop, y], [rTop * 1.08, y + capH * 0.3], [abacus * 0.46, y + capH * 0.62]], ...L, crease: 40 });
     k.box(g, { w: abacus, h: capH * 0.38, d: abD, y: y + capH * 0.62, z: abZ, open: free ? '' : 'k' });
   } else if (name === 'ionic') {
     // echinus with egg-and-dart (lobes), the cushion, two volutes seen from the front, abacus
     const eh = capH * 0.45;
-    k.lathe(g, { profile: [[rTop, y], [rTop * 1.12, y + eh * 0.5], [rTop * 1.2, y + eh]], ...L, lobes: 14, lobeDepth: 0.05, crease: 40 });
+    k.lathe(g, { profile: [[rTop, y], [rTop * 1.22, y + eh]], ...L, lobes: 12, lobeDepth: 0.06 });
     const vr = capH * 0.42, vx = abacus / 2 - vr * 0.7, z0 = free ? stand - rTop * 1.05 : 0, z1 = stand + rTop * 1.08;
     k.box(g, { w: vx * 2, h: capH * 0.5, d: z1 - z0, y: y + eh * 0.55, z: (z0 + z1) / 2, open: free ? 'b' : 'kb' });
     for (const s of [-1, 1]) {
       g.push().at(s * vx, y + capH * 0.48, z0).rotX(90);
-      k.cyl(g, { r: vr, h: z1 - z0 + 0.02, segments: 9, caps: false });
-      // the spiral read as a sunk eye and a rolled rim on the front face
-      k.lathe(g, { profile: [[vr, z1 - z0 + 0.02], [vr * 0.75, z1 - z0 + 0.05], [vr * 0.3, z1 - z0 + 0.01], [0, z1 - z0 + 0.04]], y: 0, segments: 9 });
+      k.cyl(g, { r: vr, h: z1 - z0 + 0.02, segments: 7, caps: false });
+      // the spiral read as a rolled rim and a sunk eye on the front face
+      k.lathe(g, { profile: [[vr, z1 - z0 + 0.02], [vr * 0.45, z1 - z0 - 0.01], [0, z1 - z0 + 0.03]], segments: 7 });
       g.pop();
     }
-    k.box(g, { w: abacus * 0.92, h: capH * 0.14, d: free ? abacus * 0.92 : abD, y: y + capH * 0.86, z: abZ, open: free ? '' : 'k' });
+    k.box(g, { w: abacus * 0.92, h: capH * 0.14, d: free ? abacus * 0.92 : abD, y: y + capH * 0.86, z: abZ, open: free ? 'b' : 'kb' });
   } else {
     // Corinthian / Composite: bell, two rows of leaves, (Composite: an Ionic echinus and big volutes), abacus
     const bell = capH * 0.84;
     const rb = abacus * 0.36;
-    k.lathe(g, { profile: [[rTop, y], [rTop * 1.04, y + bell * 0.45], [rb * 0.95, y + bell * 0.88], [rb * 1.06, y + bell]], ...L, crease: 50 });
-    const lw = (2 * Math.PI * rTop) / 8;
-    const visible = (deg) => free || Math.cos(deg * DEG) > -stand / R + 0.05;
+    k.lathe(g, { profile: [[rTop, y], [rTop * 1.05, y + bell * 0.5], [rb * 1.06, y + bell]], ...L, crease: 50 });
+    const visible = (deg) => free || Math.cos(deg * DEG) > -stand / R + 0.1;
+    const lw = (2 * Math.PI * rTop) / 7;
     for (let row = 0; row < 2; row++) {
       const y0 = y + row * bell * 0.3, lh = bell * (row ? 0.42 : 0.36), rr = rTop * (row ? 1.03 : 1.0);
-      for (let i = 0; i < 8; i++) {
-        const a = (i + row * 0.5) * 45;
+      for (let i = 0; i < 7; i++) {
+        const a = (i + row * 0.5) * (360 / 7) - 180 + 360 / 14;
         if (!visible(a)) continue;
         g.push().at(0, 0, stand).rotY(a).at(0, y0, rr);
         leaf(g, lw * 0.95, lh, d * (row ? 0.17 : 0.13));
@@ -125,26 +120,92 @@ export function column(k, g, o) {
       }
     }
     const big = name === 'composite';
-    if (big) k.lathe(g, { profile: [[rb * 0.9, y + bell * 0.66], [rb * 1.1, y + bell * 0.76], [rb * 1.06, y + bell * 0.86], [rb * 0.92, y + bell * 0.9]], ...L, lobes: 12, lobeDepth: 0.05 });
-    const vr = capH * (big ? 0.17 : 0.1);
+    if (big) k.lathe(g, { profile: [[rb * 0.95, y + bell * 0.68], [rb * 1.12, y + bell * 0.8], [rb * 0.98, y + bell * 0.9]], ...L, lobes: 10, lobeDepth: 0.06 });
+    const vr = capH * (big ? 0.17 : 0.11);
     for (let i = 0; i < 4; i++) {
       const a = 45 + i * 90;
       if (!visible(a)) continue;
-      g.push().at(0, 0, stand).rotY(a).at(0, y + bell - vr * 0.9, abacus * 0.6 - vr);
-      g.rotZ(90).at(0, -vr * 0.45, 0);
-      k.cyl(g, { r: vr, h: vr * 0.9, segments: 7, caps: true });
+      g.push().at(0, 0, stand).rotY(a).at(0, y + bell - vr * 1.1, abacus * 0.62 - vr * 0.8);
+      k.box(g, { w: vr * 1.1, h: vr * 2, d: vr * 1.6, open: 'b' });
       g.pop();
     }
-    // abacus with concave sides and a rosette in front
-    const c = abacus / 2, m = c * 0.82, q = c * 0.9;
-    g.push().at(0, 0, stand);
-    const pts = [[-c, -q], [-q, -c], [0, -m], [q, -c], [c, -q], [m, 0], [c, q], [q, c], [0, m], [-q, c], [-c, q], [-m, 0]];
-    k.prism(g, { pts, y0: y + bell, y1: y + capH, bottom: free });
-    k.ball(g, { r: capH * 0.07, x: 0, y: y + bell - capH * 0.05, z: m + capH * 0.02, segments: 5, rings: 3 });
+    // abacus with chamfered corners
+    const c = abacus / 2, q = c * 0.82;
+    g.push().at(0, 0, free ? stand : 0);
+    const pts = free
+      ? [[-c, -q], [-q, -c], [q, -c], [c, -q], [c, q], [q, c], [-q, c], [-c, q]]
+      : [[-c, 0], [c, 0], [c, abD - (c - q)], [q, abD], [-q, abD], [-c, abD - (c - q)]];
+    k.prism(g, { pts, y0: y + bell, y1: y + capH, bottom: true });
     g.pop();
   }
   g.pop();
-  return { top: h, capH, abacus, front: stand + rTop };
+  return { top: h, capH, abacus, front };
+}
+
+/**
+ * A window drawn into a hole the wall already has (cut it with `wallOpenings`), cheaper than the kit's:
+ * `w`, `h`, `head` (`'flat' | 'segment' | 'round'`), `rise`; `sw`, `sp` width and projection of the band
+ * surround (0 = none); `reveal`; `lit` probability; `bars` = `[cols, rows]`; `sill` (true). `x` middle, `y` sill
+ * line, wall plane z = 0. Near 50–95 triangles, mid 4 (no hole needed), far nothing.
+ */
+export function win(k, g, o) {
+  if (g.far) return;
+  const w = o.w, h = o.h, x = o.x || 0, y = o.y || 0;
+  const head = o.head || 'flat';
+  const rise = head === 'round' ? w / 2 : head === 'segment' ? o.rise || w / 6 : 0;
+  const sw = o.sw === undefined ? 0.16 : o.sw, sp = o.sp === undefined ? 0.07 : o.sp;
+  const glass = { kind: k.KIND.glass, rgb: [27, 36, 48], pattern: 0, param: 0, aux: g.litAux(o.lit === undefined ? 0.35 : o.lit) };
+  const FRAME = { kind: k.KIND.flat, rgb: [226, 221, 208], pattern: 0, param: 0 };
+  g.push();
+  const wallMat = g.cur.slice();
+  if (g.mid) {
+    if (sw > 0) {
+      if (o.trimMat) g.mat(o.trimMat);
+      g.quad([x - w / 2 - sw, y - 0.05, 0.03], [x + w / 2 + sw, y - 0.05, 0.03], [x + w / 2 + sw, y + h + sw, 0.03], [x - w / 2 - sw, y + h + sw, 0.03]);
+    }
+    g.mat(glass);
+    g.quad([x - w / 2, y, 0.06], [x + w / 2, y, 0.06], [x + w / 2, y + h, 0.06], [x - w / 2, y + h, 0.06]);
+    g.pop();
+    return;
+  }
+  const n = head === 'flat' ? 1 : head === 'round' ? 6 : 4;
+  const out = k.openingOutline({ x, y, w, h, head, rise }, n);
+  const rv = o.reveal === undefined ? 0.22 : o.reveal;
+  g.cur[7] = Math.round(g.cur[7] * 0.78);
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i], b = out[(i + 1) % out.length];
+    g.quad([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], -rv], [a[0], a[1], -rv]);
+  }
+  g.mat(glass);
+  g.face(out.map((p) => [p[0], p[1], -rv]));
+  g.mat(FRAME);
+  g.cur[3] = 100;
+  const zf = -rv + 0.03, f = 0.06;
+  const bars = o.bars || [2, 3];
+  const ys = h - rise;
+  const bar = (x0, y0, x1, y1) => g.quad([x0, y0, zf], [x1, y0, zf], [x1, y1, zf], [x0, y1, zf]);
+  for (let i = 1; i < bars[0]; i++) {
+    const bx = x - w / 2 + (w * i) / bars[0];
+    bar(bx - f / 2, y, bx + f / 2, y + h - (head === 'round' ? rise * 0.2 : 0));
+  }
+  for (let j = 1; j < bars[1]; j++) {
+    const by = y + (ys * j) / bars[1];
+    bar(x - w / 2, by - f / 2, x + w / 2, by + f / 2);
+  }
+  if (head !== 'flat') bar(x - w / 2, y + ys - f / 2, x + w / 2, y + ys + f / 2);
+  g.cur = wallMat.slice();
+  if (o.trimMat) g.mat(o.trimMat);
+  if (sw > 0) {
+    // surround: up the left jamb, over the head, down the right jamb (clockwise seen from the front)
+    const path = [[x - w / 2, y]];
+    if (head === 'flat') path.push([x - w / 2, y + h], [x + w / 2, y + h]);
+    else for (const p of k.archPoints(w, rise, n)) path.push([x + p[0], y + h - rise + p[1]]);
+    path.push([x + w / 2, y]);
+    k.sweepV(g, { path, profile: [[0, 0], [sp, 0], [sp, sw], [0, sw]], z: 0, caps: true });
+  }
+  if (o.sill !== false) k.box(g, { w: w + 2 * sw + 0.1, h: 0.09, d: 0.13, x, y: y - 0.09, z: 0.065, open: 'k' });
+  if (o.keystone) k.box(g, { w: 0.2, h: sw + 0.22, d: sp + 0.06, x, y: y + h - 0.1, z: (sp + 0.06) / 2, open: 'k' });
+  g.pop();
 }
 
 /* --------------------------------------------------------------------------------------- entablatures */

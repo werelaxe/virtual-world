@@ -122,6 +122,25 @@ export const PLACES = {
         night: true,
       },
       {
+        // the big glazed Fontanka boats from the Anichkov Bridge down the Fontanka to the Neva and back
+        id: 'fontanka-neva',
+        label: 'Фонтанка и Нева',
+        closed: true,
+        points: [
+          [59.9325, 30.3432, 'Фонтанка', 'turn'],
+          [59.9400, 30.3405, 'Фонтанка'],
+          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9478, 30.3330, 'Нева'],
+          [59.9440, 30.3200, 'Нева', 'turn'],
+          [59.9478, 30.3330, 'Нева'],
+          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9400, 30.3405, 'Фонтанка'],
+        ],
+        types: ['fontanka', 'moika', 'launch'],
+        typeWeights: [6, 2, 1],
+        weight: 0.8,
+      },
+      {
         // round the Peter and Paul Fortress: the Neva, the Kronverk strait, the Malaya Neva
         id: 'fortress',
         label: 'Вокруг Петропавловской крепости',

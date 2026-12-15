@@ -926,7 +926,9 @@ export class Route {
     };
     const u = near(sAx);
     const sin = Math.max(0.25, Math.abs(hx * u.uz - hz * u.ux));
-    const reach = b.hw / sin + 1;
+    // a wide deck (a bridge-square such as the Blue Bridge) is a vault along the channel: its single axis says
+    // nothing about where the channel bends under it, so only the 10 m either side of the axis are sampled
+    const reach = Math.min(b.hw, 10) / sin + 1;
     const ii = Math.min(this.n - 1, Math.round(s / this.step) % this.n);
     const lo = -(this.half[ii] + this.lane[ii]);
     const hi = this.half[ii] - this.lane[ii];
