@@ -122,6 +122,24 @@ export class Router {
     this._heap = new MinHeap(8192);
     /** Directed edges expanded by the last search. */
     this.expanded = 0;
+    /**
+     * Seconds a U-turn costs where the street goes on (at a junction or mid-block, as Russian rules allow
+     * without a solid line); `Infinity` forbids it. Streets only: a tram cannot turn round on its track.
+     * At a dead end turning round is always allowed (20 s).
+     */
+    this.uturnCost = graph.kind === 'streets' ? 45 : Infinity;
+  }
+
+  /**
+   * Can a vehicle get from the end of `fromDe` to the start of `toDe` at all? A cheap test on precomputed
+   * components (false means certainly not; true means probably).
+   */
+  reachable(fromDe, toDe) {
+    const g = this.graph;
+    if (!g.nodeScc) return true;
+    const u = g.endNode(fromDe);
+    const v = g.startNode(toDe);
+    return g.nodeWcc[u] === g.nodeWcc[v] && g.nodeScc[v] <= g.nodeScc[u];
   }
 
   /**
@@ -136,6 +154,8 @@ export class Router {
    * @param {number} [opts.maxSpeed] m/s, caps the speed used for the travel time (a carriage: 3)
    * @param {number} [opts.greed] heuristic weight, default 1.2 (1 = shortest time exactly, slower search)
    * @param {number} [opts.maxExpand] give up after this many expansions (default 400000)
+   * @param {boolean} [opts.uturn] false: never turn round except at a dead end (default: allowed at
+   *   `uturnCost`)
    * @returns {boolean} false when there is no route
    */
   route(fromDe, toDe, path, opts) {
@@ -144,7 +164,10 @@ export class Router {
     path.count = 0;
     path.length = 0;
     path.cost = 0;
+    this.expanded = 0;
     if (!(fromDe >= 0 && fromDe < D && toDe >= 0 && toDe < D)) return false;
+    if (fromDe !== toDe && !this.reachable(fromDe, toDe)) return false;
+    const uturn = opts && opts.uturn === false ? Infinity : this.uturnCost;
     const psv = !!(opts && opts.psv);
     const priv = !!(opts && opts.private);
     const vmax = opts && opts.maxSpeed > 0 ? opts.maxSpeed : Infinity;
@@ -199,11 +222,15 @@ export class Router {
         if (f & EDGE.PSV && !psv) continue;
         let c = cost + wait;
         if (o === (de ^ 1)) {
-          // turning round is for dead ends only
+          // turning round: free at a dead end, a detour of last resort where the street goes on
           let exits = 0;
           for (let q = a0; q < a1; q++) if (deFlags[adj[q]] & DE.DRIVE && adj[q] !== o) exits++;
-          if (exits > 0) continue;
-          c += 20;
+          if (exits > 0) {
+            // at junctions only (three or more ways): a mid-block turn would also be legal, but it multiplies
+            // the search and rarely saves anything over the next junction
+            if (uturn === Infinity || exits < 2) continue;
+            c += uturn;
+          } else c += 20;
         } else {
           const t = g.turn(de, o);
           if (t < -0.6) c += 5;

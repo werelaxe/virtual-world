@@ -220,6 +220,224 @@ def _drop_containers(B: list[dict]) -> tuple[list[dict], int]:
     return [b for k, b in enumerate(B) if k not in drop], len(drop)
 
 
+def _is_crown(p: dict, body_top: float) -> bool:
+    """A part that stands on the body of its building: it starts at the body's cornice or above."""
+    return p["vol"]["mh"] > 0.0 and p["vol"]["mh"] >= body_top - 0.3
+
+
+def _cut_sibling_overlaps(P: list[dict], children: dict[int, list[int]]) -> int:
+    """Resolve parts of one building that occupy the same space (mapped twice, or a tower drawn across a wing).
+
+    For two siblings that overlap by more than 2 m² in plan and 0.3 m in height, with A the larger footprint:
+      * B lies within A's walls in height (it starts at or above A's base and ends below A's cornice): the piece
+        of B inside A is hidden, so B keeps only what lies outside A (dropped when nothing is left);
+      * B starts at A's base or lower and rises above A's cornice (a tower through a wing): A loses B's footprint;
+      * otherwise B stands on A (a drum, a dome, a turret): both stay, as Simple 3D Buildings intends.
+    Parts are marked "drop" when nothing worth a wall remains. Returns the number of parts changed.
+    """
+    changed = 0
+    for bi, kids in children.items():
+        kids = [pi for pi in kids if not P[pi].get("drop")]
+        if len(kids) < 2:
+            continue
+        kids.sort(key=lambda pi: -P[pi]["g"].area)
+        for x in range(len(kids)):
+            a = P[kids[x]]
+            if a.get("drop"):
+                continue
+            for y in range(x + 1, len(kids)):
+                b = P[kids[y]]
+                if b.get("drop") or a.get("drop"):
+                    continue
+                va, vb = a["vol"], b["vol"]
+                if min(va["h"], vb["h"]) - max(va["mh"], vb["mh"]) < 0.3 or not a["g"].intersects(b["g"]):
+                    continue
+                inter = shapely.intersection(a["g"], b["g"], grid_size=GRID)
+                if inter.area < 2.0 or thinner_than(inter, 0.4):
+                    continue
+                a_top = va["h"] - va["rh"]
+                if vb["mh"] >= va["mh"] - 0.3 and vb["h"] <= a_top + 0.3:
+                    rest = [q for q in polygons(shapely.difference(b["g"], a["g"], grid_size=GRID))
+                            if q.area >= 1.0 and not thinner_than(q, 0.5)]
+                    if not rest:
+                        b["drop"] = True
+                    else:
+                        b["g"] = max(rest, key=lambda q: q.area)
+                    changed += 1
+                elif vb["mh"] <= va["mh"] + 0.3 and vb["h"] > a_top + 0.3:
+                    rest = [q for q in polygons(shapely.difference(a["g"], b["g"], grid_size=GRID))
+                            if q.area >= 1.0 and not thinner_than(q, 0.5)]
+                    if not rest:
+                        a["drop"] = True
+                    else:
+                        a["g"] = rest[0] if len(rest) == 1 else MultiPolygon(rest)
+                        if len(rest) > 1:
+                            a["split"] = rest
+                    changed += 1
+    # a part that was cut in two becomes two parts
+    for pi in range(len(P)):
+        p = P[pi]
+        if p.get("split") and not p.get("drop"):
+            pieces = p.pop("split")
+            p["g"] = pieces[0]
+            for q in pieces[1:]:
+                children[p["parent"]].append(len(P))
+                P.append({**p, "g": q})
+    return changed
+
+
+def load_volume_overrides(city: City, log=print) -> dict:
+    """cities/<id>/volumes.json: hand-set volumes for buildings and parts whose tags do not describe them (the
+    skyline landmarks of docs/style/landmarks.md §2). See docs/data-format.md, "Volume overrides"."""
+    path = city.dir / "volumes.json"
+    if not path.exists():
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        log(f"  warning: could not read {path}: {e}")
+        return {}
+    out = {}
+    for key, val in (data.get("volumes") or {}).items():
+        try:
+            out[int(key)] = val
+        except ValueError:
+            log(f"  warning: {path}: key {key!r} is not an OSM id; ignored")
+    return out
+
+
+_VOLUME_KEYS = ("h", "mh", "rs", "rh", "lv")
+
+
+def _override_volume(vol: dict, ov: dict) -> dict:
+    """Apply the volume keys of an override entry to a resolved volume and keep it consistent."""
+    v = dict(vol)
+    for key in _VOLUME_KEYS:
+        if key in ov:
+            v[key] = ov[key]
+    v["rs"] = normalize_roof_shape(v["rs"]) or "flat"
+    v["h"] = round(float(v["h"]), 2)
+    v["mh"] = round(min(float(v["mh"]), v["h"] - 0.2), 2)
+    if v["rs"] == "flat":
+        v["rh"] = 0.0
+    v["rh"] = round(max(0.0, min(float(v["rh"]), v["h"] - v["mh"])), 2)
+    if v["rs"] != "flat" and v["rh"] < 0.05:
+        v["rs"], v["rh"] = "flat", 0.0
+    v["lv"] = max(1, int(v["lv"]))
+    return v
+
+
+def _added_footprint(city: City, spec: dict) -> Polygon | None:
+    """Footprint of a part added by volumes.json: a circle ({lat, lon, d}) or a rectangle ({lat, lon, w, l, az})."""
+    try:
+        e, n = city.proj.to_en(float(spec["lon"]), float(spec["lat"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if "d" in spec:
+        sides = int(spec.get("sides", 24))
+        r = float(spec["d"]) / 2.0
+        pts = [(e + r * math.cos(2 * math.pi * k / sides), n + r * math.sin(2 * math.pi * k / sides)) for k in range(sides)]
+    elif "w" in spec and "l" in spec:
+        az = math.radians(float(spec.get("az", 0.0)))
+        ux, uy = math.sin(az), math.cos(az)           # along the length
+        vx, vy = uy, -ux                              # across
+        hl, hw = float(spec["l"]) / 2.0, float(spec["w"]) / 2.0
+        pts = [(e + sx * hl * ux + sy * hw * vx, n + sx * hl * uy + sy * hw * vy)
+               for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    else:
+        return None
+    poly = shapely.set_precision(shapely.geometry.polygon.orient(Polygon(pts), 1.0), GRID)
+    return poly if poly.area >= MIN_AREA else None
+
+
+def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: dict[int, list[int]], log=print) -> int:
+    """Apply cities/<id>/volumes.json to the resolved volumes: per-id `h`, `mh`, `rs`, `rh`, `lv`, `nw` on buildings
+    (their own volume: the remainder of a building with parts) and on mapped parts, `c` and `rc` on parts; `drop`
+    removes a mapped part; `add` gives a building extra parts (drums, domes, spires the map does not have), clipped
+    to its outline. Returns entries applied."""
+    ovs = load_volume_overrides(city, log)
+    if not ovs:
+        return 0
+    n = 0
+    seen = set()
+    for bi, b in enumerate(B):
+        ov = ovs.get(b["id"])
+        if not ov:
+            continue
+        seen.add(b["id"])
+        b["vol"] = _override_volume(b["vol"], ov)
+        b["vol_override"] = True
+        if "nw" in ov:
+            b["nw"] = bool(ov["nw"])
+        n += 1
+        for spec in ov.get("add", ()):
+            g = _added_footprint(city, spec)
+            if g is not None:
+                # an added part never reaches beyond the outline of its building
+                pieces = [q for q in polygons(polygonal(shapely.intersection(g, b["g"], grid_size=GRID)))
+                          if q.area >= MIN_AREA]
+                g = max(pieces, key=lambda q: q.area) if pieces else None
+            if g is None:
+                log(f"  warning: volumes.json {b['id']}: an added part lies off the building; ignored")
+                continue
+            vol = _override_volume({"h": b["vol"]["h"], "mh": 0.0, "rs": "flat", "rh": 0.0, "lv": 1}, spec)
+            common = {k: v for k, v in b["common"].items() if k in ("c", "rc", "m", "rm")}
+            for key in ("c", "rc"):
+                col = normalize_color(spec.get(key))
+                if col:
+                    common[key] = col
+            children[bi].append(len(P))
+            P.append({"id": b["id"], "tags": {}, "g": g, "parent": bi, "k": b["k"], "tag": {}, "added": True,
+                      "common": common, "era": b["era"], "vol": vol, "nw": bool(spec.get("nw", True))})
+            n += 1
+    for p in P:
+        if p.get("added"):
+            continue
+        ov = ovs.get(p["id"])
+        if not ov:
+            continue
+        seen.add(p["id"])
+        if ov.get("drop"):
+            p["drop"] = True
+        else:
+            p["vol"] = _override_volume(p["vol"], ov)
+            if "nw" in ov:
+                p["nw"] = bool(ov["nw"])
+            for key in ("c", "rc"):
+                col = normalize_color(ov.get(key))
+                if col:
+                    p["common"] = {**p["common"], key: col}
+        n += 1
+    for key in sorted(set(ovs) - seen):
+        log(f"  warning: volumes.json: no building or part {key} in this bake")
+    return n
+
+
+def _nearest_on_rings(rings: list[np.ndarray], e: float, n: float) -> tuple[float, float]:
+    """The point of the rings (metres, vertices without repetition) nearest to (e, n)."""
+    best, bx, by = float("inf"), e, n
+    for ring in rings:
+        a = np.asarray(ring, dtype=float)
+        b = np.roll(a, -1, axis=0)
+        d = b - a
+        l2 = (d ** 2).sum(axis=1)
+        t = np.clip(((e - a[:, 0]) * d[:, 0] + (n - a[:, 1]) * d[:, 1]) / np.where(l2 > 0, l2, 1.0), 0.0, 1.0)
+        px, py = a[:, 0] + t * d[:, 0], a[:, 1] + t * d[:, 1]
+        dist = (px - e) ** 2 + (py - n) ** 2
+        k = int(np.argmin(dist))
+        if dist[k] < best:
+            best, bx, by = float(dist[k]), float(px[k]), float(py[k])
+    return bx, by
+
+
+def _overhang(x: dict) -> float:
+    """How far (metres) a baked footprint reaches beyond the tile it is stored in."""
+    i, j = x["tile"]
+    minx, miny, maxx, maxy = x["g"].bounds
+    return max(0.0, i * TILE_SIZE - minx, j * TILE_SIZE - miny, maxx - (i + 1) * TILE_SIZE, maxy - (j + 1) * TILE_SIZE)
+
+
 def run(city: City, cache: Cache, log=print) -> None:
     t0 = time.time()
     style = city.style
@@ -231,9 +449,10 @@ def run(city: City, cache: Cache, log=print) -> None:
 
     # ------------------------------------------------------------------ 1. footprints
     b_ids = {r["id"] for r in raw_b}
+    p_ids = {r["id"] for r in raw_p}    # a minaret mapped as building:part + man_made=tower stays a part
     for a in areas:
         mm = a["tags"].get("man_made")
-        if mm in MAN_MADE_VOLUMES and "building" not in a["tags"] and a["id"] not in b_ids:
+        if mm in MAN_MADE_VOLUMES and "building" not in a["tags"] and a["id"] not in b_ids | p_ids:
             raw_b.append({"id": a["id"], "tags": {**a["tags"], "building": mm}, "g": a["g"]})
             b_ids.add(a["id"])
     raw_b, raw_p, n_both = _split_double_tagged(raw_b, raw_p)
@@ -389,7 +608,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         b["hp"] = 1
         own = dict(b["vol"])               # the building's own volume, before `h` becomes the top of its parts
         b["vol"]["h"] = round(max(b["vol"]["h"], max(P[pi]["vol"]["h"] for pi in kids)), 2)
-        if own["rs"] in POINTED and "rs" not in b["tag"]:
+        if own["rs"] in POINTED and "rs" not in b["tag"] and not b.get("vol_override"):
             # a dome or a spire nobody tagged, on a building whose domes and spires are mapped as parts
             own["rs"], own["rh"] = "flat", 0.0
         body_top = own["h"] - own["rh"]
@@ -510,7 +729,9 @@ def run(city: City, cache: Cache, log=print) -> None:
             b = B[okB[t]]
             ox, oy = b["tile"][0] * TILE_SIZE, b["tile"][1] * TILE_SIZE
             typ = ent[q]["tags"]["entrance"]
-            b.setdefault("en", []).append([int(round((ent[q]["e"] - ox) * 100)), int(round((ent[q]["n"] - oy) * 100)),
+            # on the stored outline: the node is mapped on the wall, but often a few centimetres off it
+            qx, qy = _nearest_on_rings(b["rings"], ent[q]["e"], ent[q]["n"])
+            b.setdefault("en", []).append([int(round((qx - ox) * 100)), int(round((qy - oy) * 100)),
                                            typ if typ in ENTRANCE_TYPES else "yes"])
             n_ent += 1
 
@@ -590,6 +811,10 @@ def run(city: City, cache: Cache, log=print) -> None:
         n_p += 1
     layer.save(cache)
     cache.save("buildings_resolved", resolved)
+    worst = max(((_overhang(x), x["id"]) for x in B + P if x.get("ok") and not x.get("drop")), default=(0.0, None))
+    cache.save_json("buildings_info", {"maxOverhang": round(worst[0], 1), "maxOverhangId": worst[1],
+                                       "buildings": n_b, "parts": n_p, "overrides": n_over,
+                                       "siblingCuts": n_cut, "remainders": n_rem, "crowns": n_crown})
     eras: dict[str, int] = defaultdict(int)
     for r in resolved:
         if not r["part"]:

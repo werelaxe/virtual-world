@@ -6,6 +6,7 @@ import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPo
 import { classify } from '../src/world/geom/grid.js';
 import { QueryStore } from '../src/world/query.js';
 import { Ground } from '../src/world/ground.js';
+import { tileCrossings, crossingRamps, rampHeight, rampPolygons, segmentSteps, densifyNearRamps, rampBoxes, RAMP_LOW, RAMP_DEPTH, RAMP_FLARE, RAMP_STRIDE } from '../src/world/roads/ramps.js';
 
 /** Rectangle ring in tile centimetres from metres, counter-clockwise. */
 const rc = (x0, y0, x1, y1) => [x0 * 100, y0 * 100, x1 * 100, y0 * 100, x1 * 100, y1 * 100, x0 * 100, y1 * 100];
@@ -165,7 +166,8 @@ describe('ground materials of a tile', () => {
   it('covers the land exactly once: pavement zones and areas do not overlap', () => {
     const landArea = tile.land.reduce((s, p) => s + area(p), 0) / 1e4;
     for (const t of [plain, terr]) {
-      const drawn = flatArea(t, (kind, mat, y) => (kind === GROUND_KIND.LAND || kind === GROUND_KIND.AREA) && Math.abs(y - 0.15) < 1e-6);
+      // the land at the dropped kerbs of the crossing slopes down (kind RAMP), the rest lies at kerb height
+      const drawn = flatArea(t, (kind, mat, y) => ((kind === GROUND_KIND.LAND || kind === GROUND_KIND.AREA) && Math.abs(y - 0.15) < 1e-6) || kind === GROUND_KIND.RAMP);
       expect(drawn).toBeCloseTo(landArea, 0);
     }
     expect(plain.road).toBeNull();
@@ -299,9 +301,11 @@ describe('buildStreet', () => {
     const kerb = byType(DECAL.KERB);
     expect(kerb.length).toBeGreaterThan(0);
     for (const v of kerb) {
-      expect(A.position[v * 3 + 1]).toBeCloseTo(0.15, 6);
       const e = A.position[v * 3];
       const n = -A.position[v * 3 + 2];
+      // full height, except where the kerb comes down at the crossing (e = 90, zebra 6 m wide)
+      if (Math.abs(e - 90) > 3 + RAMP_FLARE + 0.01) expect(A.position[v * 3 + 1]).toBeCloseTo(0.15, 6);
+      else expect(A.position[v * 3 + 1]).toBeGreaterThanOrEqual(RAMP_LOW - 1e-6);
       expect(n >= 114 - 1e-6 || n <= 100 + 1e-6).toBe(true);
       expect(n < 95 && e > 59 && e < 65).toBe(false);
     }
@@ -342,5 +346,150 @@ describe('buildStreet', () => {
     expect(more.covers).toBeGreaterThan(stats.covers);
     // deterministic
     expect(buildStreet(tile, { i: 0, j: 0, ...CITY }).stats).toEqual(stats);
+  });
+});
+
+describe('dropped kerbs at the crossings', () => {
+  const tile = streetTile();
+  const kerbs = kerbLines(tile, CITY);
+  const crossings = tileCrossings(tile, { ...CITY, i: 0, j: 0 });
+  const ramps = crossingRamps(crossings, kerbs, CITY.tileSize);
+
+  it('finds both ends of a zebra on the kerbs, as wide as the zebra of the street tier', () => {
+    expect(crossings).toHaveLength(1);
+    expect(crossings[0].tier).toBe('B');
+    expect(crossings[0].zl).toBe(6);
+    expect(ramps.length).toBe(2 * RAMP_STRIDE);
+    const ends = [];
+    for (let o = 0; o < ramps.length; o += RAMP_STRIDE) {
+      ends.push([ramps[o], ramps[o + 1]]);
+      expect(ramps[o + 4]).toBe(3);
+      // the kerb runs with the land on its left: the land side (-uy, ux) points away from the road axis n = 107
+      const v = [-ramps[o + 3], ramps[o + 2]];
+      expect(Math.sign(v[1])).toBe(ramps[o + 1] < 107 ? -1 : 1);
+    }
+    ends.sort((a, b) => a[1] - b[1]);
+    expect(ends[0][0]).toBeCloseTo(90, 4);
+    expect(ends[0][1]).toBeCloseTo(100, 4);
+    expect(ends[1][1]).toBeCloseTo(114, 4);
+    expect(crossings[0].ends).toEqual([0, 1]);
+  });
+
+  it('lowers the land to the kerb at the zebra and rises back over the flares and the depth', () => {
+    const h = (x, y) => rampHeight(ramps, x, y, 0.15);
+    expect(h(90, 100)).toBeCloseTo(RAMP_LOW, 6);
+    expect(h(92.9, 100)).toBeCloseTo(RAMP_LOW, 6);
+    expect(h(90, 100 - RAMP_DEPTH / 2)).toBeCloseTo((RAMP_LOW + 0.15) / 2, 6);
+    expect(h(90, 100 - RAMP_DEPTH)).toBeCloseTo(0.15, 6);
+    expect(h(93 + RAMP_FLARE / 2, 100)).toBeCloseTo((RAMP_LOW + 0.15) / 2, 6);
+    expect(h(93 + RAMP_FLARE + 0.01, 100)).toBe(0.15);
+    expect(h(90, 114.3)).toBeCloseTo(RAMP_LOW + (0.15 - RAMP_LOW) * 0.25, 6);
+    expect(h(30, 50)).toBe(0.15);
+    // three pieces per ramp: the flares and the dropped middle
+    expect(rampPolygons(ramps)).toHaveLength(6);
+  });
+
+  it('cuts the ramps out of the ground mesh, brings the kerb face down and tells the ground query', () => {
+    const t = buildTerrain(tile, { lod: 'near', i: 0, j: 0, ...CITY });
+    const p = t.land.attributes.position;
+    const g = t.land.attributes.aGround;
+    let low = 0;
+    let ramp = 0;
+    for (let v = 0; v < t.land.count; v++) {
+      const kind = g[v * 4];
+      const e = p[v * 3];
+      const n = -p[v * 3 + 2];
+      if (kind === GROUND_KIND.RAMP) {
+        ramp++;
+        expect(p[v * 3 + 1]).toBeCloseTo(rampHeight(ramps, e, n, 0.15), 5);
+      } else if (kind === GROUND_KIND.KERB && p[v * 3 + 1] > 0.001) {
+        // the top edge of a kerb face
+        if (Math.abs(e - 90) < 2.9 && (Math.abs(n - 100) < 0.01 || Math.abs(n - 114) < 0.01)) {
+          expect(p[v * 3 + 1]).toBeCloseTo(RAMP_LOW, 5);
+          low++;
+        }
+      }
+    }
+    expect(ramp).toBeGreaterThan(8);
+    expect(low).toBeGreaterThan(4);
+    expect(t.query.ramps.length).toBe(2 * RAMP_STRIDE);
+    expect(buildTerrain(tile, { lod: 'mid', i: 0, j: 0, ...CITY }).query.ramps.length).toBe(0);
+    const store = new QueryStore(CITY.tileSize);
+    store.setGround(0, 0, t.query, true);
+    const ground = new Ground(store, CITY);
+    expect(ground.heightAt(90, -(100 - 0.3))).toBeCloseTo(RAMP_LOW + (0.15 - RAMP_LOW) * 0.25, 5);
+    expect(ground.heightAt(30, -50)).toBe(0.15);
+    expect(ground.heightAt(90, -107)).toBe(0);
+  });
+
+  it('places vertices densely only where a segment passes a ramp', () => {
+    const boxes = rampBoxes(ramps);
+    expect(segmentSteps(0, 50, 250, 50, boxes)).toEqual([0, 1]);
+    const ts = segmentSteps(0, 100, 250, 100, boxes, 0.25);
+    expect(ts[0]).toBe(0);
+    expect(ts.at(-1)).toBe(1);
+    for (let k = 1; k < ts.length; k++) expect(ts[k]).toBeGreaterThan(ts[k - 1]);
+    // a box is about 12 m long: about 50 steps of 0.25 m, plus the ends
+    expect(ts.length).toBeGreaterThan(40);
+    expect(ts.length).toBeLessThan(70);
+    const pts = [0, 100, 250, 100];
+    expect(densifyNearRamps(pts, boxes).length / 2).toBe(ts.length);
+    expect(densifyNearRamps([0, 50, 250, 50], boxes)).toEqual([0, 50, 250, 50]);
+  });
+
+  it('lays the tactile bands on the slope behind the dropped kerb', () => {
+    const { mesh } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+    const A = mesh.attributes;
+    let n = 0;
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.TACTILE) continue;
+      n++;
+      const e = A.position[v * 3];
+      const y = -A.position[v * 3 + 2];
+      expect(Math.abs(e - 90)).toBeLessThanOrEqual(3 + 1e-4);
+      expect(A.position[v * 3 + 1]).toBeCloseTo(rampHeight(ramps, e, y, 0.15), 5);
+      expect(A.position[v * 3 + 1]).toBeLessThan(0.15);
+    }
+    expect(n).toBe(8);
+  });
+});
+
+describe('wheel tracks and junction markings', () => {
+  const tile = streetTile();
+  const { mesh, stats } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+  const A = mesh.attributes;
+
+  it('wears two wheel tracks into every lane of the main street', () => {
+    const offs = new Set();
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.RUT) continue;
+      const n = -A.position[v * 3 + 2];
+      if (n < 100 || n > 114) continue;
+      offs.add(Math.round((n - 107) * 100) / 100);
+    }
+    // 4 lanes of 3.5 m: centres at -5.25, -1.75, 1.75, 5.25; tracks 0.82 to each side, 0.6 wide
+    const centres = [...offs].sort((a, b) => a - b);
+    expect(centres).toHaveLength(16);
+    expect(centres[0]).toBeCloseTo(-5.25 - 0.82 - 0.3, 2);
+    expect(stats.ruts).toBeGreaterThan(4 * 2 * 200);
+  });
+
+  it('paints give-way triangles where the side street meets the main street without lights', () => {
+    expect(stats.giveway).toBe(1);
+    let n = 0;
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.PAINT) continue;
+      const e = A.position[v * 3];
+      const y = -A.position[v * 3 + 2];
+      if (y < 114 || y > 117 || e < 119 || e > 129) continue;
+      n++;
+      // the right half of the traffic coming south: the west half of the side street, 8.2 m from the junction
+      expect(e).toBeGreaterThan(120);
+      expect(e).toBeLessThan(124);
+      // base on the line, apex 0.65 towards the approaching driver
+      expect(y).toBeGreaterThan(107 + 8.2 - 0.01);
+      expect(y).toBeLessThan(107 + 8.2 + 0.66);
+    }
+    expect(n).toBeGreaterThanOrEqual(3 * 4);
   });
 });

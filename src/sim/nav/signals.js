@@ -18,7 +18,7 @@
  */
 import { LIGHT, WALK, AMBER_S, ALL_RED_S, RED_AMBER_S, WALK_FLASH_S } from './const.js';
 
-const _edges = new Int32Array(96);
+const _edges = new Int32Array(512);
 
 export class Signals {
   /** @param {import('./graph.js').NavGraph} graph the street graph (its `signals` data) */

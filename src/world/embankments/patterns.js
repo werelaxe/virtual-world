@@ -10,7 +10,7 @@
  * Primitives: `['b', x0, y0, x1, y1, w, d]` a straight bar `w` wide in the plane and `d` thick;
  * `['a', cx, cy, rx, ry, a0, a1, w, n]` an elliptical arc drawn as a flat ribbon `w` wide with `n` segments.
  */
-import { RAIL, POST, RAILINGS } from './rules.js';
+import { RAIL, POST, RAILINGS, PEDESTALS } from './rules.js';
 
 const PI = Math.PI;
 const TAU = PI * 2;
@@ -155,6 +155,71 @@ export function railingPattern(type) {
     }
     ring(p, L / 2, (y0 + y1) / 2, 0.2, 0.03, 12);
     ring(p, L / 2, (y0 + y1) / 2, 0.11, 0.02, 8);
+  } else if (type === RAIL.TRI) {
+    // Trinity Bridge: three panels, each a big ring on a stem with lily scrolls, between twin uprights
+    bar(p, 0, 0.06, L, 0.06, 0.04, 0.05);
+    bar(p, 0, H - 0.025, L, H - 0.025, 0.05, 0.08);
+    bar(p, 0, H - 0.16, L, H - 0.16, 0.022, 0.03);
+    const n = 3;
+    const cw = L / n;
+    for (let k = 0; k < n; k++) {
+      const c = (k + 0.5) * cw;
+      const cy = (H - 0.16) * 0.58;
+      ring(p, c, cy, 0.2, 0.026, 14);
+      ring(p, c, cy, 0.09, 0.018, 8);
+      bar(p, c, 0.06, c, cy - 0.2, 0.024);
+      bar(p, c, cy + 0.2, c, H - 0.16, 0.024);
+      for (const sgn of [-1, 1]) {
+        arc(p, c + sgn * 0.3, 0.3, 0.12, 0.22, sgn > 0 ? PI / 2 : -PI / 2, sgn > 0 ? PI * 1.5 : PI / 2, 0.018, 7);
+        bar(p, k * cw + (sgn > 0 ? cw - 0.04 : 0.04), 0.06, k * cw + (sgn > 0 ? cw - 0.04 : 0.04), H - 0.16, 0.02);
+      }
+      for (let q = 0; q < 5; q++) ring(p, k * cw + ((q + 0.5) * cw) / 5, H - 0.09, 0.04, 0.012, 6);
+    }
+  } else if (type === RAIL.EGY) {
+    // Egyptian Bridge: lotus uprights (bars ending in a small fan) under a band of discs
+    bar(p, 0, 0.05, L, 0.05, 0.04, 0.05);
+    bar(p, 0, H - 0.025, L, H - 0.025, 0.05, 0.07);
+    bar(p, 0, H - 0.2, L, H - 0.2, 0.024, 0.03);
+    const n = 8;
+    for (let k = 0; k < n; k++) {
+      const x = (L * (k + 0.5)) / n;
+      bar(p, x, 0.05, x, H - 0.34, 0.022);
+      bar(p, x, H - 0.34, x - 0.07, H - 0.2, 0.014);
+      bar(p, x, H - 0.34, x + 0.07, H - 0.2, 0.014);
+      bar(p, x, H - 0.34, x, H - 0.2, 0.014);
+      ring(p, x, H - 0.11, 0.055, 0.03, 8);
+      if (k > 0) bar(p, (L * k) / n, 0.05, (L * k) / n, 0.45, 0.016);
+    }
+  } else if (type === RAIL.FAN) {
+    // Bank Bridge: each bay a sunburst of bars from the middle of the bottom rail
+    bar(p, 0, 0.04, L, 0.04, 0.04, 0.05);
+    bar(p, 0, H - 0.02, L, H - 0.02, 0.04, 0.06);
+    const n = 2;
+    const cw = L / n;
+    for (let k = 0; k < n; k++) {
+      const cx = (k + 0.5) * cw;
+      arc(p, cx, 0.04, 0.16, 0.16, 0, PI, 0.022, 7);
+      const rays = 9;
+      for (let r = 0; r < rays; r++) {
+        const a = (PI * (r + 0.5)) / rays;
+        const tx = Math.cos(a);
+        const ty = Math.sin(a);
+        // run each ray until it meets the frame of the panel
+        const lim = Math.min(tx !== 0 ? Math.abs((cw / 2 - 0.02) / tx) : 9, (H - 0.06) / Math.max(ty, 1e-3));
+        bar(p, cx + tx * 0.16, 0.04 + ty * 0.16, cx + tx * lim, 0.04 + ty * lim, 0.016);
+      }
+      bar(p, k * cw + 0.01, 0.04, k * cw + 0.01, H - 0.02, 0.024);
+    }
+    bar(p, L - 0.012, 0.04, L - 0.012, H - 0.02, 0.024);
+  } else if (type === RAIL.LION) {
+    // Lion Bridge: plain uprights crossed by a pair of diagonals in every panel
+    bar(p, 0, 0.05, L, 0.05, 0.035, 0.05);
+    bar(p, 0, H - 0.02, L, H - 0.02, 0.04, 0.06);
+    bar(p, 0, H - 0.18, L, H - 0.18, 0.02, 0.03);
+    const n = 12;
+    for (let k = 1; k < n; k++) bar(p, (L * k) / n, 0.05, (L * k) / n, H - 0.02, 0.014);
+    bar(p, 0.02, 0.05, L - 0.02, H - 0.18, 0.016);
+    bar(p, 0.02, H - 0.18, L - 0.02, 0.05, 0.016);
   }
   return { clear: L, height: H, prims: p };
 }
@@ -273,7 +338,7 @@ const TONE = {
 /**
  * Stone and iron kinds of the granite shader (`aEmb.y`): see materials.js.
  */
-export const KIND = Object.freeze({ CANAL: 0, NEVA: 1, ASHLAR: 2, PLAIN: 3, IRON: 4, GRASS: 5, SAND: 6, LAMP: 7, GOLD: 8, STEP: 9, STEEL: 10, DECK: 11 });
+export const KIND = Object.freeze({ CANAL: 0, NEVA: 1, ASHLAR: 2, PLAIN: 3, IRON: 4, GRASS: 5, SAND: 6, LAMP: 7, GOLD: 8, STEP: 9, STEEL: 10, DECK: 11, FOOT: 12, PLANK: 13 });
 
 class Solid {
   constructor() {
@@ -399,6 +464,58 @@ export function postGeometry(type) {
       s.quad(p(a0, r - 0.02, 0.05), p(a1, r - 0.02, 0.05), p(a1, r + 0.02, 0.05), p(a0, r + 0.02, 0.05), [0, 0, 1], I, KIND.IRON);
     }
     s.box(-0.03, 0.03, -0.03, 0.03, 0, 0.07, I, KIND.IRON);
+  } else if (type === POST.NEVALAMP) {
+    // street.md 8.2: cast-iron column on a pedestal, two lanterns on a cross-arm along the railing, one on top
+    const I = TONE.iron;
+    s.box(-0.36, 0.36, 0, 0.2, -0.36, 0.36, I, KIND.IRON);
+    s.box(-0.3, 0.3, 0.2, 1.1, -0.3, 0.3, I, KIND.IRON, 0.06, false);
+    s.box(-0.34, 0.34, 1.1, 1.22, -0.34, 0.34, I, KIND.IRON, 0.12);
+    s.box(-0.1, 0.1, 1.22, 4.6, -0.1, 0.1, I, KIND.IRON, 0.035, false);
+    s.box(-0.14, 0.14, 4.6, 4.75, -0.14, 0.14, I, KIND.IRON, 0.05);
+    s.box(-0.75, 0.75, 4.75, 4.82, -0.035, 0.035, I, KIND.IRON);
+    for (const x of [-0.7, 0.7]) {
+      s.box(x - 0.17, x + 0.17, 4.9, 5.4, -0.17, 0.17, TONE.glass, KIND.LAMP, -0.04);
+      s.box(x - 0.21, x + 0.21, 5.4, 5.52, -0.21, 0.21, I, KIND.IRON, 0.17);
+      s.box(x - 0.04, x + 0.04, 4.82, 4.9, -0.04, 0.04, I, KIND.IRON);
+    }
+    s.box(-0.04, 0.04, 4.82, 5.1, -0.04, 0.04, I, KIND.IRON, 0, false);
+    s.box(-0.19, 0.19, 5.1, 5.7, -0.19, 0.19, TONE.glass, KIND.LAMP, -0.05);
+    s.box(-0.23, 0.23, 5.7, 5.84, -0.23, 0.23, I, KIND.IRON, 0.19);
+  } else if (type === POST.CANDELABRA) {
+    // Trinity Bridge: fluted column with four lanterns on scrolls around a fifth
+    const I = TONE.iron;
+    s.box(-0.4, 0.4, 0, 0.25, -0.4, 0.4, I, KIND.IRON);
+    s.box(-0.32, 0.32, 0.25, 1.3, -0.32, 0.32, I, KIND.IRON, 0.08, false);
+    s.box(-0.36, 0.36, 1.3, 1.42, -0.36, 0.36, I, KIND.IRON, 0.14);
+    s.box(-0.11, 0.11, 1.42, 5.2, -0.11, 0.11, I, KIND.IRON, 0.04, false);
+    for (const [x, z] of [[-0.62, 0], [0.62, 0], [0, -0.62], [0, 0.62]]) {
+      s.box(Math.min(0, x) - 0.03, Math.max(0, x) + 0.03, 5.15, 5.2, Math.min(0, z) - 0.03, Math.max(0, z) + 0.03, I, KIND.IRON);
+      s.box(x - 0.14, x + 0.14, 5.2, 5.6, z - 0.14, z + 0.14, TONE.glass, KIND.LAMP, -0.03);
+      s.box(x - 0.17, x + 0.17, 5.6, 5.7, z - 0.17, z + 0.17, I, KIND.IRON, 0.14);
+    }
+    s.box(-0.16, 0.16, 5.3, 5.85, -0.16, 0.16, TONE.glass, KIND.LAMP, -0.04);
+    s.box(-0.2, 0.2, 5.85, 5.98, -0.2, 0.2, I, KIND.IRON, 0.16);
+  } else if (type === POST.ROUND_OBELISK) {
+    // granite obelisk on a pedestal with a lantern on top (the Fontanka bridges)
+    s.box(-0.5, 0.5, 0, 0.2, -0.5, 0.5, G, KIND.PLAIN);
+    s.box(-0.44, 0.44, 0.2, 1.15, -0.44, 0.44, G, KIND.PLAIN, 0, false);
+    s.box(-0.5, 0.5, 1.15, 1.27, -0.5, 0.5, G, KIND.PLAIN, 0.06);
+    // eight-sided shaft as two crossed boxes
+    s.box(-0.3, 0.3, 1.27, 3.7, -0.16, 0.16, G, KIND.PLAIN, 0.06);
+    s.box(-0.16, 0.16, 1.27, 3.7, -0.3, 0.3, G, KIND.PLAIN, 0.06);
+    s.box(-0.07, 0.07, 3.7, 4.0, -0.07, 0.07, TONE.iron, KIND.IRON, 0, false);
+    s.box(-0.17, 0.17, 4.0, 4.5, -0.17, 0.17, TONE.glass, KIND.LAMP, -0.04);
+    s.box(-0.21, 0.21, 4.5, 4.62, -0.21, 0.21, TONE.iron, KIND.IRON, 0.17);
+  } else if (PEDESTALS[type]) {
+    // sculpture pedestals: plinth, die, cornice; the sculpture itself is the landmark builders' (anchors)
+    const { top, along, across } = PEDESTALS[type];
+    const a = along / 2;
+    const c = across / 2;
+    const p = Math.min(0.25, top * 0.12);
+    s.box(-a, a, 0, p, -c, c, G, KIND.PLAIN);
+    s.box(-a + 0.12, a - 0.12, p, top - 0.22, -c + 0.12, c - 0.12, G, KIND.PLAIN, 0, false);
+    s.box(-a + 0.05, a - 0.05, top - 0.22, top - 0.1, -c + 0.05, c - 0.05, G, KIND.PLAIN, 0);
+    s.box(-a, a, top - 0.1, top, -c, c, G, KIND.PLAIN, 0.02);
   }
   return s.finish();
 }

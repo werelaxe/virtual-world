@@ -24,6 +24,8 @@ const STEP_UP = 0.55; // m, highest ledge climbed without jumping (kerbs, stairs
 const STEP_DOWN = 0.6; // m, largest drop followed without falling
 const FLY_MIN = 1;
 const FLY_MAX = 2000;
+const FLY_STEP = 0.2; // m, horizontal step of the ground check in flight: roofs up to 70 degrees are met
+const FLY_STEPS_MAX = 64; // per frame (12.8 m: about 770 m/s at 60 fps; faster flight checks coarser)
 const PITCH_LIMIT = 89 * DEG2RAD;
 
 const _from = new Vector3();
@@ -246,12 +248,25 @@ function fly(dt, ctx) {
   }
 
   // The surface under the height the move started from, so that a fast descent lands on a roof or a deck
-  // instead of passing through it between two frames.
-  const ground = player.groundHeight(pos.x, pos.z, Math.max(_from.y, pos.y) + STEP_UP);
-  if (pos.y < ground) {
-    pos.y = ground;
-    if (vel.y < 0) vel.y = 0;
+  // instead of passing through it between two frames. Looked up along the path in steps of FLY_STEP: one frame
+  // of fast level flight crosses metres, over which a pitched roof climbs more than STEP_UP and would not be
+  // seen at the end point alone (the flight then ended inside the roof).
+  const dx = pos.x - _from.x;
+  const dz = pos.z - _from.z;
+  const n = Math.min(FLY_STEPS_MAX, Math.max(1, Math.ceil(Math.hypot(dx, dz) / FLY_STEP)));
+  const dy = (pos.y - _from.y) / n;
+  let y = _from.y;
+  let landed = false;
+  for (let k = 1; k <= n; k++) {
+    const next = y + dy;
+    const ground = player.groundHeight(_from.x + (dx * k) / n, _from.z + (dz * k) / n, Math.max(y, next) + STEP_UP);
+    if (next < ground) {
+      y = ground;
+      landed = true;
+    } else y = next;
   }
+  pos.y = y;
+  if (landed && vel.y < 0) vel.y = 0;
   player.grounded = false;
   player.eyeOffset = 0;
   smoothY = null;

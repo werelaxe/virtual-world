@@ -360,6 +360,17 @@ export class FacadeWriter {
       const b0 = u0 - wb * k0;
       const b1 = u1 + wb * k1;
       if (a1 - a0 < 1e-3 && b1 - b0 < 1e-3) continue;
+      // Mitred ends that meet at one edge leave a triangle.
+      if (a1 - a0 < 1e-3) {
+        const A = this.vert((a0 + a1) / 2, va, wa, 0, nv, nw, (a0 + a1) / 2, va);
+        this.mb.tri(A, this.vert(b1, vb, wb, 0, nv, nw, b1, va + l), this.vert(b0, vb, wb, 0, nv, nw, b0, va + l));
+        continue;
+      }
+      if (b1 - b0 < 1e-3) {
+        const C = this.vert((b0 + b1) / 2, vb, wb, 0, nv, nw, (b0 + b1) / 2, va + l);
+        this.mb.tri(this.vert(a0, va, wa, 0, nv, nw, a0, va), this.vert(a1, va, wa, 0, nv, nw, a1, va), C);
+        continue;
+      }
       const A = this.vert(a0, va, wa, 0, nv, nw, a0, va);
       const Bv = this.vert(a1, va, wa, 0, nv, nw, a1, va);
       const C = this.vert(b1, vb, wb, 0, nv, nw, b1, va + l);

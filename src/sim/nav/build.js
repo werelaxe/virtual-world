@@ -68,20 +68,24 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 /**
  * Build everything from the decoded file.
  * @param {Object} json decoded `nav.vwz`
+ * @param {{busLanes?: string[]}} [opts] `busLanes`: names of the streets whose kerb lane is a bus lane where a
+ *   direction has at least three lanes (`DE.BUS_LANE`; the city config `sim.busLanes`)
  * @returns {Object} `{ format, bounds, names, streets, tram, rail, water, squares, stations, transit, stats }`
  */
-export function buildNav(json) {
+export function buildNav(json, opts = {}) {
   const t0 = now();
   if (!json || typeof json !== 'object') throw new Error('nav: the file is empty');
   if (json.format !== undefined && json.format !== 1) throw new Error(`nav: format ${json.format} is not supported`);
   const scale = json.scale > 0 ? json.scale : 10;
   const names = Array.isArray(json.names) && json.names.length ? json.names : [''];
   const streets = buildGraph(json.streets, 'streets', scale);
+  markBusLanes(streets, names, (opts && opts.busLanes) || []);
   const tram = buildGraph(json.tram, 'tram', scale);
   const rail = buildGraph(json.rail, 'rail', scale);
   const water = buildGraph(json.water, 'water', scale);
   streets.signals = buildSignals(streets);
   const squares = buildSquares(json.squares || [], streets, scale, names);
+  streets.walkComp = walkComponents(streets, squares);
   const transit = buildRoutes(json.routes || [], streets, tram, scale, names);
   const stations = ((json.rail && json.rail.stations) || []).map((s) => ({
     name: names[s.n] || '',
@@ -110,6 +114,24 @@ export function buildNav(json) {
       stops: transit.stopX.length,
     },
   };
+}
+
+/**
+ * `DE.BUS_LANE` on the directions of the named streets that have at least three lanes and are open to ordinary
+ * traffic: their kerb lane is reserved for buses and trolleybuses (life.md 3.4, street.md 9.4 tier A).
+ * @param {GraphData} g street graph @param {string[]} names string table @param {string[]} streets street names
+ */
+export function markBusLanes(g, names, streets) {
+  if (!streets.length || !g.edgeCount) return;
+  const want = new Uint8Array(names.length);
+  for (let i = 0; i < names.length; i++) if (streets.includes(names[i])) want[i] = 1;
+  for (let e = 0; e < g.edgeCount; e++) {
+    if (!want[g.edgeName[e]]) continue;
+    for (let dir = 0; dir < 2; dir++) {
+      const de = 2 * e + dir;
+      if (g.deLanes[de] >= 3 && g.deFlags[de] & DE.PUBLIC) g.deFlags[de] |= DE.BUS_LANE;
+    }
+  }
 }
 
 /* ------------------------------------------------------------------------------------------------ graph */
@@ -485,8 +507,129 @@ export function buildGraph(src, kind, scale) {
   computeRanks(g);
   computeThrough(g);
   computeBridgeEnds(g);
+  computeReach(g);
   g.grid = buildGrid(g, GRID_CELL);
   return g;
+}
+
+/**
+ * Reachability for a quick "no route" answer, over the nodes and every drivable direction:
+ * - `nodeWcc[n]`: weakly connected component (ignoring directions);
+ * - `nodeScc[n]`: strongly connected component, numbered in Tarjan's completion order, so that a component
+ *   only ever reaches components with a number not above its own. A vehicle can get from node u to node v
+ *   only if `nodeWcc[u] === nodeWcc[v] && nodeScc[v] <= nodeScc[u]` (necessary, not sufficient: the router's
+ *   own rules, bus lanes and yards, may still forbid the way).
+ * @param {GraphData} g
+ */
+function computeReach(g) {
+  const { nodeCount: N, nodeAdj0, adj, deFlags, edgeA, edgeB } = g;
+  const endOf = (de) => (de & 1 ? edgeA[de >> 1] : edgeB[de >> 1]);
+  // weak components: union-find over drivable edges
+  const parent = new Int32Array(N);
+  for (let i = 0; i < N; i++) parent[i] = i;
+  const find = (n) => {
+    while (parent[n] !== n) {
+      parent[n] = parent[parent[n]];
+      n = parent[n];
+    }
+    return n;
+  };
+  for (let e = 0; e < g.edgeCount; e++) {
+    if (!((deFlags[2 * e] | deFlags[2 * e + 1]) & DE.DRIVE)) continue;
+    const ra = find(edgeA[e]);
+    const rb = find(edgeB[e]);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+  }
+  const nodeWcc = new Int32Array(N);
+  for (let i = 0; i < N; i++) nodeWcc[i] = find(i);
+  // strong components: iterative Tarjan
+  const index = new Int32Array(N).fill(-1);
+  const low = new Int32Array(N);
+  const onStack = new Uint8Array(N);
+  const stack = new Int32Array(N);
+  const callNode = new Int32Array(N);
+  const callPos = new Int32Array(N);
+  const nodeScc = new Int32Array(N);
+  let sp = 0;
+  let next = 0;
+  let comps = 0;
+  for (let root = 0; root < N; root++) {
+    if (index[root] >= 0) continue;
+    let depth = 0;
+    callNode[0] = root;
+    callPos[0] = nodeAdj0[root];
+    index[root] = low[root] = next++;
+    stack[sp++] = root;
+    onStack[root] = 1;
+    while (depth >= 0) {
+      const v = callNode[depth];
+      const p = callPos[depth];
+      if (p < nodeAdj0[v + 1]) {
+        callPos[depth] = p + 1;
+        const o = adj[p];
+        if (!(deFlags[o] & DE.DRIVE)) continue;
+        const w = endOf(o);
+        if (index[w] < 0) {
+          index[w] = low[w] = next++;
+          stack[sp++] = w;
+          onStack[w] = 1;
+          depth++;
+          callNode[depth] = w;
+          callPos[depth] = nodeAdj0[w];
+        } else if (onStack[w] && index[w] < low[v]) low[v] = index[w];
+        continue;
+      }
+      if (low[v] === index[v]) {
+        let w;
+        do {
+          w = stack[--sp];
+          onStack[w] = 0;
+          nodeScc[w] = comps;
+        } while (w !== v);
+        comps++;
+      }
+      depth--;
+      if (depth >= 0) {
+        const u = callNode[depth];
+        if (low[v] < low[u]) low[u] = low[v];
+      }
+    }
+  }
+  g.nodeWcc = nodeWcc;
+  g.nodeScc = nodeScc;
+}
+
+/**
+ * Components of the walking network (`streets.walkComp[node]`): nodes joined by an edge people walk along (the
+ * WALK flag or a pavement side) or by a square they share. A walk route between nodes of different components
+ * does not exist.
+ * @param {GraphData} g street graph
+ * @param {Array<{gates: Int32Array}>} squares
+ * @returns {Int32Array}
+ */
+export function walkComponents(g, squares) {
+  const N = g.nodeCount;
+  const parent = new Int32Array(N);
+  for (let i = 0; i < N; i++) parent[i] = i;
+  const find = (n) => {
+    while (parent[n] !== n) {
+      parent[n] = parent[parent[n]];
+      n = parent[n];
+    }
+    return n;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+  };
+  for (let e = 0; e < g.edgeCount; e++) {
+    if (g.edgeFlags[e] & EDGE.WALK || g.edgeSl[e] > 0 || g.edgeSr[e] > 0) union(g.edgeA[e], g.edgeB[e]);
+  }
+  for (const sq of squares) for (let k = 1; k < sq.gates.length; k++) union(sq.gates[0], sq.gates[k]);
+  const comp = new Int32Array(N);
+  for (let i = 0; i < N; i++) comp[i] = find(i);
+  return comp;
 }
 
 /**

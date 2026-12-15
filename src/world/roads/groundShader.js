@@ -101,31 +101,49 @@ const COLOR = /* glsl */ `
 
     if (gMat == ${MAT.ASPHALT} || gMat == ${MAT.PAVEMENT} || gMat == ${MAT.YARD} || gMat == ${MAT.RUBBER}) {
       bool gRoad = gMat == ${MAT.ASPHALT};
-      gCol *= 1.0 + (gN1 - 0.5) * 0.22 + (gN2 - 0.5) * 0.14 * gMid;
-      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.26 : 0.18) * gFine + (gGrit - 0.5) * (gRoad ? 0.3 : 0.2) * gFiner;
-      // patches of repair: rectangles along the street, fresh and dark or old and pale
-      vec2 pc = gL / (gRoad ? vec2(11.0, 3.4) : vec2(6.0, 2.2));
+      // tone at three scales: stretches laid in different years, the mottle of a metre, the grain
+      float gMot = vwNoise2(gPl * 0.85 + 3.1);
+      float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
+      gCol *= 1.0 + (gN1 - 0.5) * 0.26 + (gN2 - 0.5) * 0.16 * gMid + (gMot - 0.5) * 0.12 * gMotV;
+      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.3 : 0.2) * gFine + (gGrit - 0.5) * (gRoad ? 0.34 : 0.22) * gFiner;
+      // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
+      float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.55 : 0.3);
+      gCol = mix(gCol, gCol * 1.7 + 0.015, gAgg);
+      // patches of repair: rectangles along the street, fresh and dark or old and pale, cut by saw
+      vec2 pcs = gRoad ? vec2(9.0, 3.2) : vec2(6.0, 2.2);
+      vec2 pc = gL / pcs;
       vec2 pid = floor(pc);
       vec2 pf = fract(pc);
       vec2 ph = vwHash22(pid + 3.7);
-      float pOn = step(ph.x, gRoad ? 0.17 : 0.3);
+      float pOn = step(ph.x, gRoad ? 0.24 : 0.32);
       vec2 pLo = vec2(0.06 + 0.3 * ph.y, 0.08 + 0.3 * fract(ph.x * 7.3));
       vec2 pHi = vec2(0.5 + 0.44 * fract(ph.y * 5.1), 0.55 + 0.4 * fract(ph.x * 13.7));
+      // one in three road patches is a trench across the whole stretch
+      if (gRoad && fract(ph.y * 3.7) < 0.33) { pLo.y = -0.1; pHi.y = 1.1; pHi.x = pLo.x + 0.07 + 0.08 * fract(ph.x * 31.0); }
       vec2 pe = min(pf - pLo, pHi - pf);
       vec2 pw = fwidth(pc) + 1e-4;
       float pm = pOn * clamp(min(pe.x / pw.x, pe.y / pw.y) + 0.5, 0.0, 1.0);
       float pTone = fract(ph.y * 9.7);
-      gCol = mix(gCol, mix(${cFresh} * (0.9 + 0.3 * gN2), gCol * 1.16, step(0.6, pTone)), pm * 0.85);
-      // the sawn edge of a patch, sealed with tar
-      float pSeam = pOn * (1.0 - smoothstep(0.0, 0.03, min(abs(pe.x) * (gRoad ? 11.0 : 6.0), abs(pe.y) * (gRoad ? 3.4 : 2.2)))) * gMid * step(-0.01, min(pe.x, pe.y));
-      gCol *= 1.0 - 0.4 * pSeam;
-      // cracks: the contour lines of a noise field, in the tired stretches only
+      float pFresh = 1.0 - step(0.55, pTone);
+      vec3 pCol = mix(gCol * 1.13 * (0.95 + 0.1 * gMot), ${cFresh} * (0.92 + 0.16 * gN2) * (1.0 + (gGrain - 0.5) * 0.12 * gFine), pFresh);
+      gCol = mix(gCol, pCol, pm * 0.9);
+      // the sawn edge of a patch, sealed with a band of tar that runs over it a little
+      vec2 pem = abs(pe) * pcs;
+      float pd = min(pem.x, pem.y);
+      float pSeam = pOn * (1.0 - smoothstep(0.012, 0.035 + gFw, pd)) * (1.0 - smoothstep(0.05, 0.25, gFw)) * step(-0.05, min(pe.x * pcs.x, pe.y * pcs.y));
+      gCol = mix(gCol, ${cFresh} * 0.55, 0.75 * pSeam);
+      // cracks: the contour lines of a noise field, in the tired stretches only; the long ones sealed with tar
       float cn = vwNoise2(gL * vec2(0.21, 0.8) + 40.0);
       float cf = fwidth(cn) + 1e-5;
-      float cMask = smoothstep(0.56, 0.7, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm) * smoothstep(0.45, 0.6, vwNoise2(gL * vec2(0.5, 0.25) + 77.0));
+      float cMask = smoothstep(0.52, 0.66, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm) * smoothstep(0.4, 0.56, vwNoise2(gL * vec2(0.5, 0.25) + 77.0));
       float crack = (1.0 - smoothstep(0.003, 0.003 + cf, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.09, cf));
-      gCol *= 1.0 - 0.4 * crack * cMask;
-      gRough = gRoad ? 0.9 : 0.94;
+      float cn2 = vwNoise2(gL * vec2(0.09, 0.5) + 11.0);
+      float cf2 = fwidth(cn2) + 1e-5;
+      float tar = (1.0 - smoothstep(0.006, 0.006 + cf2, abs(cn2 - 0.5))) * (1.0 - smoothstep(0.03, 0.12, cf2));
+      float tMask = smoothstep(0.5, 0.62, vwNoise2(gPl * 0.035 + 21.0)) * (1.0 - pm * pFresh);
+      gCol *= 1.0 - 0.45 * crack * cMask;
+      gCol = mix(gCol, ${cFresh} * 0.5, 0.8 * tar * tMask * (gRoad ? 1.0 : 0.5));
+      gRough = gRoad ? 0.9 - 0.25 * tar * tMask : 0.94;
       gSnowKeep = gRoad ? 0.5 : 0.85;
       if (gMat == ${MAT.YARD}) {
         // courtyard: the asphalt is broken through to earth, here and there old cobbles show
@@ -157,7 +175,8 @@ const COLOR = /* glsl */ `
       if (gMat == ${MAT.PLAZA}) {
         vec2 pz = vwPlaza(gPl, gFw);
         strip = pz.x;
-        base = mix(${cDiabase}, ${cStrip}, strip);
+        // dust and the stones re-laid every spring make the square greyer than the wet stone
+        base = mix(${cDiabase} * (1.08 + 0.1 * smoothstep(0.55, 0.7, vwNoise2(gPl * 0.07 + 13.0))), ${cStrip}, strip);
       } else if (gPav) {
         // bands of red pavers: a frame every few metres
         float bq = gL.x / 4.8;
@@ -226,6 +245,12 @@ const COLOR = /* glsl */ `
     } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED}) {
       float g1 = vwFbm2(gPl * 0.085 + 2.0);
       gCol *= 0.82 + 0.3 * g1;
+      // a lawn at 60 degrees north is never one green: duller, with darker lush hollows and paler dry humps
+      float gL0 = dot(gCol, vec3(0.3, 0.59, 0.11));
+      gCol = mix(vec3(gL0), gCol, 0.82);
+      float gLush = vwNoise2(gPl * 0.55 + 7.0);
+      gCol = mix(gCol, gCol * vec3(0.78, 0.86, 0.8), smoothstep(0.55, 0.8, gLush) * 0.7 * (1.0 - smoothstep(0.25, 1.1, gFw)));
+      gCol = mix(gCol, gCol * vec3(1.18, 1.1, 0.78), smoothstep(0.6, 0.85, 1.0 - gLush) * 0.5 * (1.0 - smoothstep(0.25, 1.1, gFw)));
       // sun-bleached and clover patches, bare earth where people cut the corner
       gCol = mix(gCol, gCol * vec3(1.16, 1.06, 0.7), smoothstep(0.5, 0.8, gN2) * 0.4 * gMid);
       float bare = smoothstep(0.7, 0.78, vwNoise2(gPl * 0.19 + 31.0) * 0.72 + gN2 * 0.28);

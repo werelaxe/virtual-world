@@ -9,6 +9,7 @@ import { Transit } from '../src/sim/nav/transit.js';
 import { NavHeights } from '../src/sim/nav/heights.js';
 import { NODE, EDGE, DE, LIGHT, WALK, CROSS, MOVER } from '../src/sim/nav/const.js';
 import { createNav } from '../src/sim/nav.js';
+import { LaneCursor, WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../src/sim/nav/cursor.js';
 import { Rng } from '../src/core/rng.js';
 
 /* ------------------------------------------------------------------------------------------------ fixture */
@@ -271,6 +272,31 @@ describe('nav build', () => {
     expect(g.deFlags[fwd(18)] & (DE.BRIDGE_START | DE.BRIDGE_END)).toBeFalsy();
   });
 
+  it('reserves the kerb lane of the named avenues for buses', () => {
+    const avenue = makeGraph(
+      [
+        ['A', 0, 0, 0],
+        ['B', 200, 0, 0],
+        ['C', 400, 0, 0],
+      ],
+      [
+        { a: 'A', b: 'B', k: 'primary', n: 1, lf: 3, lb: 2, w: 19, sp: 60 }, // 3 lanes east, 2 west
+        { a: 'B', b: 'C', k: 'primary', n: 2, lf: 3, lb: 3, w: 22, sp: 60 }, // another street
+      ],
+      CLASSES,
+    );
+    const file = { format: 1, names: json.names, streets: avenue.graph };
+    const plain = new NavGraph(buildNav(file).streets);
+    expect(plain.busLane(fwd(0))).toBe(false);
+    const ga = new NavGraph(buildNav(file, { busLanes: ['Невский проспект'] }).streets);
+    expect(ga.busLane(fwd(0))).toBe(true);
+    expect(ga.lanes(fwd(0))).toBe(3);
+    expect(ga.carLanes(fwd(0))).toBe(2);
+    expect(ga.busLane(back(0))).toBe(false); // two lanes: no room for a bus lane
+    expect(ga.carLanes(back(0))).toBe(2);
+    expect(ga.busLane(fwd(1)) || ga.busLane(back(1))).toBe(false); // not named
+  });
+
   it('sets the lanes back from the junction by the crossing carriageway and its pavement', () => {
     // the avenue at C: the pavement line of the side street (5.5 m) plus 2.5 m
     expect(g.deTrim[fwd(0)]).toBeCloseTo(8, 4);
@@ -368,6 +394,14 @@ describe('nav geometry', () => {
     // a bridge that is not known yet is flat at kerb height
     const flat = new NavHeights({ curb: 0.15 });
     expect(flat.road(1100, -300, 7)).toBeCloseTo(0.15, 6);
+    // beside the low end of a bridge ramp (a deck 0.4 m up) the road and the pavement stay on the ground;
+    // a walking line over the water stays at kerb height
+    const odd = new NavHeights({ curb: 0.15 });
+    odd.ground = { heightAt: (x, z, y) => (x > 0 ? (y >= 0.4 ? 0.4 : x > 50 ? 0.15 : 0) : -3.6) };
+    expect(odd.road(10, 0, 0)).toBe(0);
+    expect(odd.walk(60, 0, 0)).toBeCloseTo(0.15, 6);
+    expect(odd.road(-10, 0, 0)).toBe(0);
+    expect(odd.walk(-10, 0, 0)).toBeCloseTo(0.15, 6);
     // heights rise monotonically up the ramp
     let prev = -1;
     for (let s = 0; s <= 50; s += 2) {
@@ -468,6 +502,21 @@ describe('nav geometry', () => {
     const mid = { x: -100, z: 100 };
     expect(g.locate(mid.x, mid.z, 0, 0, 3, lh)).toBe(fwd(10));
     expect(g.locate(mid.x, mid.z, 0, 0, 3, lh, true)).toBe(-1);
+  });
+
+  it('lists where traffic enters from beyond the border', () => {
+    expect(Array.from(g.borderNodes).sort((a, b) => a - b)).toEqual([node.get('W'), node.get('F')].sort((a, b) => a - b));
+    const out = new Int32Array(8);
+    // W: the avenue westwards, and the bus lane (not for ordinary traffic)
+    let n = g.borderEntries(-200, 0, 10, out);
+    expect(Array.from(out.subarray(0, n))).toEqual([fwd(0)]);
+    n = g.borderEntries(-200, 0, 10, out, DE.DRIVE);
+    expect(Array.from(out.subarray(0, n)).sort((a, b) => a - b)).toEqual([fwd(0), fwd(10)]);
+    // both border nodes; F enters on edge 4 against its direction
+    n = g.borderEntries(100, 0, 400, out);
+    expect(Array.from(out.subarray(0, n)).sort((a, b) => a - b)).toEqual([fwd(0), back(4)]);
+    expect(g.borderEntries(100, 0, 50, out)).toBe(0);
+    expect(g.borderEntries(100, 0, 400, new Int32Array(1))).toBe(1);
   });
 });
 
@@ -571,6 +620,49 @@ describe('nav routing', () => {
     // and back out of the yard: a U-turn at the dead end, then north up the one-way street
     expect(r.route(fwd(7), fwd(4), path)).toBe(true);
     expect(Array.from(path.des.subarray(0, path.count))).toEqual([fwd(7), back(7), fwd(6), fwd(4)]);
+  });
+
+  it('turns round at a junction when nothing else leads back, and gives up at once on islands', () => {
+    //   X === Y (an island)        D --> A === B --> C (border)
+    //                                          \--> E (border)
+    const m = makeGraph(
+      [
+        ['A', 0, 0, 0],
+        ['B', 100, 0, 0],
+        ['C', 200, 0, NODE.BORDER],
+        ['E', 100, -100, NODE.BORDER],
+        ['D', -100, 0, NODE.BORDER],
+        ['X', 0, 500, 0],
+        ['Y', 100, 500, 0],
+      ],
+      [
+        { a: 'A', b: 'B', ...lane }, // 0
+        { a: 'B', b: 'C', ...lane, lb: 0 }, // 1 one-way out
+        { a: 'B', b: 'E', ...lane, lb: 0 }, // 2 one-way out
+        { a: 'D', b: 'A', ...lane, lb: 0 }, // 3 one-way in from the border
+        { a: 'X', b: 'Y', ...lane }, // 4 island
+      ],
+      CLASSES,
+    );
+    const mg = new NavGraph(buildNav({ format: 1, names: json.names, streets: m.graph }).streets);
+    const r = new Router(mg, null);
+    const path = createPath();
+    // from A eastwards back to A: only a U-turn at the junction B leads back
+    expect(r.route(fwd(0), back(0), path)).toBe(true);
+    expect(Array.from(path.des.subarray(0, path.count))).toEqual([fwd(0), back(0)]);
+    expect(path.cost).toBeGreaterThanOrEqual(45);
+    expect(r.route(fwd(0), back(0), path, { uturn: false })).toBe(false);
+    // the island and the entry from the border cannot be reached: answered without a search
+    expect(r.reachable(fwd(0), fwd(4))).toBe(false);
+    expect(r.route(fwd(0), fwd(4), path)).toBe(false);
+    expect(r.expanded).toBe(0);
+    expect(r.reachable(fwd(0), fwd(3))).toBe(false);
+    expect(r.route(fwd(0), fwd(3), path)).toBe(false);
+    expect(r.expanded).toBe(0);
+    expect(r.reachable(fwd(3), fwd(2))).toBe(true);
+    // trams never turn round on their track
+    const tr = new Router(new NavGraph(buildNav({ format: 1, names: json.names, tram: m.graph }).tram), null);
+    expect(tr.uturnCost).toBe(Infinity);
   });
 
   it('keeps cars out of bus lanes', () => {
@@ -1048,8 +1140,12 @@ describe('nav walk', () => {
     expect(zebra + path.count).toBeGreaterThan(2);
     expect(walk.route(walkLane(0, 1, 0), walkLane(0, 1, 1), path)).toBe(true);
     expect(path.count).toBe(1);
-    // nothing leads to the island around Q (no pavements there)
+    // nothing leads to the island around Q (no pavements there): known without a search
+    expect(walk.connected(walkLane(0, 1, 0), walkLane(13, 1, 0))).toBe(false);
     expect(walk.route(walkLane(0, 1, 0), walkLane(13, 1, 0), path)).toBe(false);
+    expect(walk.expanded).toBe(0);
+    // the footpath beyond the square is joined to the rest through the square
+    expect(walk.connected(walkLane(0, 1, 0), walkLane(12, 0, 1))).toBe(true);
   });
 
   it('wanders: keeps to the street, turns back at dead ends, rarely enters yards', () => {
@@ -1095,6 +1191,132 @@ describe('nav walk', () => {
 });
 
 /* ---------------------------------------------------------------------------------------------- transit */
+
+
+/* ------------------------------------------------------------------------------------------------ cursor */
+
+describe('nav cursor', () => {
+  /** Drive a cursor in small steps and check that it never jumps or snaps round. */
+  function drive(cur, metres, step = 0.25) {
+    const p = createSample();
+    const q = createSample();
+    cur.sample(p);
+    const events = [];
+    let maxJump = 0;
+    let maxTurn = 0;
+    for (let m = 0; m < metres; m += step) {
+      const ev = cur.advance(step);
+      if (ev) events.push(ev);
+      cur.sample(q);
+      maxJump = Math.max(maxJump, Math.hypot(q.x - p.x, q.z - p.z));
+      maxTurn = Math.max(maxTurn, Math.acos(Math.max(-1, Math.min(1, p.hx * q.hx + p.hz * q.hz))));
+      Object.assign(p, q);
+      if (ev === EV_HELD) break;
+    }
+    return { events, maxJump, maxTurn, p };
+  }
+
+  it('drives along a lane and straight through a junction without a jump', () => {
+    const cur = new LaneCursor(g).place(fwd(0), 1, 150);
+    expect(cur.setNext(fwd(1))).toBe(true);
+    const r = drive(cur, 120);
+    expect(r.events).toEqual([EV_JUNCTION, EV_JOINED]);
+    expect(cur.de).toBe(fwd(1));
+    expect(cur.lane).toBe(1);
+    expect(r.maxJump).toBeLessThan(0.25 + 1e-3);
+    expect(r.maxTurn).toBeLessThan(0.05);
+    expect(cur.s).toBeCloseTo(g.laneStart(fwd(1)) + 120 - (g.laneEnd(fwd(0)) - 150) - cur.conn.length, 3);
+  });
+
+  it('turns left on an arc and waits at the end of a lane when no way is chosen', () => {
+    const cur = new LaneCursor(g).place(fwd(13), 0, 60);
+    cur.setNext(fwd(16)); // left turn at Q
+    const r = drive(cur, 80);
+    expect(r.events).toEqual([EV_JUNCTION, EV_JOINED]);
+    expect(cur.de).toBe(fwd(16));
+    expect(r.maxJump).toBeLessThan(0.25 * 1.05); // the arc-length table of the curve is good to a few per cent
+    expect(r.maxTurn).toBeLessThan(0.12); // about 90 degrees spread over the curve, never a snap
+    expect(r.p.hz).toBeLessThan(-0.99); // heading north
+    // no next edge: it stops at the end of the lane and says so
+    const held = new LaneCursor(g).place(fwd(13), 0, 80);
+    const h = drive(held, 50);
+    expect(h.events[h.events.length - 1]).toBe(EV_HELD);
+    expect(held.toEnd()).toBeCloseTo(0, 6);
+    expect(held.s).toBeCloseTo(g.laneEnd(fwd(13)), 6);
+    // choosing now lets it go on
+    held.setNext(fwd(14));
+    expect(drive(held, 30).events).toEqual([EV_JUNCTION, EV_JOINED]);
+  });
+
+  it('changes lanes with a lateral shift that runs out', () => {
+    const cur = new LaneCursor(g).place(fwd(0), 1, 20);
+    const before = cur.sample(createSample());
+    cur.changeLane(0, 20);
+    const at = cur.sample(createSample());
+    expect(Math.hypot(at.x - before.x, at.z - before.z)).toBeLessThan(1e-4); // no sideways jump
+    expect(cur.fromLane).toBe(1);
+    const r = drive(cur, 30);
+    expect(r.maxJump).toBeLessThan(0.3);
+    expect(cur.shift).toBe(0);
+    expect(cur.fromLane).toBe(-1);
+    const p = cur.sample(createSample());
+    expect(p.z).toBeCloseTo(g.laneOffset(fwd(0), 0), 4); // eastbound: right of travel is +z
+  });
+
+  it('walks round a corner and across a zebra keeping right, without a jump', () => {
+    const wn = new WalkNet(g, data.squares);
+    const cur = new WalkCursor(wn).place(walkLane(0, 1, 0), 150, 0.6);
+    const p0 = cur.sample(createSample());
+    expect(p0.z).toBeCloseTo(-9.5 + 0.6, 4); // eastwards, right of the walking line is south (+z)
+    expect(cur.setNext(walkLane(2, 1, 0))).toBe(true); // north up the side street
+    expect(cur.step.cross).toBe(CROSS.NONE);
+    let r = drive(cur, 70);
+    expect(r.events).toEqual([EV_JUNCTION, EV_JOINED]);
+    expect(cur.wd).toBe(walkLane(2, 1, 0));
+    expect(r.maxJump).toBeLessThan(0.25 * 1.05);
+    expect(r.maxTurn).toBeLessThan(0.3);
+    expect(r.p.x).toBeCloseTo(-5.5 + 0.6, 3); // northwards, right of the line is east
+    // along the avenue to the zebra at M and over it to the south side
+    cur.place(walkLane(1, 1, 0), 60, 0.6);
+    expect(cur.setNext(walkLane(11, 2, 0))).toBe(true);
+    expect(cur.step.cross).toBe(CROSS.ZEBRA);
+    expect(cur.toEnd()).toBeGreaterThan(30);
+    r = drive(cur, 80);
+    expect(r.events).toEqual([EV_JUNCTION, EV_JOINED]);
+    expect(r.maxJump).toBeLessThan(0.25 * 1.05);
+    expect(r.p.z).toBeGreaterThan(9); // on the south pavement
+    // a step that is not allowed is refused
+    const lone = new WalkCursor(wn).place(walkLane(0, 1, 0), 10, 0.6);
+    expect(lone.setNext(walkLane(13, 1, 0))).toBe(false);
+    expect(lone.next).toBe(-1);
+  });
+
+  it('reports itself to the occupancy register through the junction', () => {
+    const occ = new Occupancy(g, null);
+    const id = occ.add(MOVER.CAR, 4.5);
+    const other = occ.add(MOVER.CAR, 4.5);
+    const cur = new LaneCursor(g).place(fwd(13), 0, 80);
+    cur.setNext(fwd(14));
+    cur.report(occ, id, 10);
+    expect(occ.de[id]).toBe(fwd(13));
+    expect(occ.next[id]).toBe(fwd(14));
+    // a car standing just beyond the junction is seen through it
+    occ.update(other, fwd(14), 0, g.laneStart(fwd(14)) + 10, 0);
+    const lead = createLeaderInfo();
+    expect(cur.leader(occ, id, 80, lead)).toBe(true);
+    expect(lead.id).toBe(other);
+    while (!cur.onConn) cur.advance(0.5);
+    cur.report(occ, id, 10);
+    expect(occ.de[id]).toBe(fwd(14));
+    expect(occ.s[id]).toBeLessThan(g.laneStart(fwd(14)));
+    expect(cur.leader(occ, id, 80, lead)).toBe(true);
+    expect(lead.id).toBe(other);
+    while (cur.onConn) cur.advance(0.5);
+    cur.report(occ, id, 10);
+    expect(occ.de[id]).toBe(fwd(14));
+    expect(occ.s[id]).toBeGreaterThanOrEqual(g.laneStart(fwd(14)));
+  });
+});
 
 describe('nav transit', () => {
   it('follows routes through their runs and finds stops', () => {

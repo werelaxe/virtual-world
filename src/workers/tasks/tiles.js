@@ -10,6 +10,7 @@
 import { decodeVwz } from '../../core/vwz.js';
 import { buildBuildings } from '../../world/geom/buildings.js';
 import { buildTerrain } from '../../world/geom/terrain.js';
+import { stripTile } from '../../world/landmark/replace.js'; // landmarks: drop what the hand-built models replace
 
 const city = { style: {}, tileSize: 250, curbHeight: 0.15, waterLevel: -2.6 };
 let groundSpecial = null;
@@ -53,7 +54,7 @@ export async function loadChunk(args) {
   let bytes = 0;
   const src = (chunk && chunk.tiles) || {};
   for (const key in src) {
-    const b = encoder.encode(JSON.stringify(src[key]));
+    const b = encoder.encode(JSON.stringify(stripTile(src[key], key)));
     keys.push(key);
     tiles.push(b);
     bytes += b.byteLength;

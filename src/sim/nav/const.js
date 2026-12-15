@@ -39,8 +39,10 @@ export const TRACK = Object.freeze({ ONEWAY: 1, SERVICE: 2 });
  * - `YIELD` / `STOP`: a give-way / stop sign stands on this approach to its end node.
  * - `BRIDGE_START` / `BRIDGE_END`: the edge is on a bridge and its first / last node (in the direction of
  *   travel) is where the deck meets the ground.
+ * - `BUS_LANE`: the kerb lane of this direction (`lanes - 1`) is a bus lane (life.md 3.4: Nevsky). Buses and
+ *   trolleybuses drive in it; cars keep to the other lanes and enter it only to turn right.
  */
-export const DE = Object.freeze({ DRIVE: 1, PUBLIC: 2, THROUGH: 4, YIELD: 8, STOP: 16, BRIDGE_START: 32, BRIDGE_END: 64 });
+export const DE = Object.freeze({ DRIVE: 1, PUBLIC: 2, THROUGH: 4, YIELD: 8, STOP: 16, BRIDGE_START: 32, BRIDGE_END: 64, BUS_LANE: 128 });
 
 /** Signal states returned by `signals.vehicle()`. */
 export const LIGHT = Object.freeze({ NONE: 0, GREEN: 1, AMBER: 2, RED: 3, RED_AMBER: 4 });

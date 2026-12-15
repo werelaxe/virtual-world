@@ -33,11 +33,11 @@ import {
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
-import { FAMILIES, LOOKS, hexToLinear } from './species.js';
+import { FAMILIES, LOOKS, STRIDE, hexToLinear } from './species.js';
 import { familyModel, farModel, spriteModel, MAX_REGIONS, MAX_VARIANTS } from './models.js';
 
-/** Floats per instance. */
-export const STRIDE = 16;
+/** Floats per instance (defined in species.js so that the simulation needs no three.js). */
+export { STRIDE };
 
 const COMMON_VERT = /* glsl */ `
 attribute vec4 aBird;

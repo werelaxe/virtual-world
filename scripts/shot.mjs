@@ -30,7 +30,7 @@
  *   --interactive         do not add shot=1 (start overlay visible, clock running)
  *   --dist                use the production build in dist/ (run `npm run build` first)
  *   --timeout=<seconds>   default 180
- *   --strict              also fail on console errors and failed requests
+ *   --strict              also fail on console errors, failed requests and tiles that could not be loaded
  *   --warnings            print console warnings too
  *
  * Exit code: 0 fine; 1 the page threw, a system failed or the engine did not start (with --strict also
@@ -100,7 +100,7 @@ try {
     );
   }
   if (r.bootError || r.pageErrors.length || r.systemErrors.length) code = 1;
-  else if (args.strict && (r.consoleErrors.length || r.failedRequests.length)) code = 1;
+  else if (args.strict && (r.consoleErrors.length || r.failedRequests.length || r.tileHoles)) code = 1;
   else if (r.idleTimeout) code = 3;
 } catch (err) {
   console.error(err.stack || String(err));

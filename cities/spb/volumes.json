@@ -1,0 +1,99 @@
+{
+ "_": "Hand-set volumes for buildings and parts whose OSM tags do not describe them: the skyline landmarks of docs/style/landmarks.md section 2. Format: docs/data-format.md, 'Volume overrides'. Generated numbers come from the dossiers; positions of added parts are [E].",
+ "volumes": {
+  "-2864743": {"_": "Smolny Cathedral, landmarks.md 3.18", "h": 30, "rs": "hipped", "rh": 2, "lv": 2, "add": [
+    {"lat": 59.9488982, "lon": 30.3955134, "d": 18, "mh": 28, "h": 80, "rs": "dome", "rh": 18},
+    {"lat": 59.9488982, "lon": 30.3955134, "d": 4.5, "sides": 12, "mh": 79, "h": 93.7, "rs": "onion", "rh": 8, "rc": "#c9a648"},
+    {"lat": 59.9488192, "lon": 30.3956605, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7},
+    {"lat": 59.9489718, "lon": 30.3956711, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7},
+    {"lat": 59.9488245, "lon": 30.3953558, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7},
+    {"lat": 59.9489772, "lon": 30.3953664, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7}
+  ]},
+  "-11763697": {"_": "Kazan Cathedral, landmarks.md 3.7: body to the 22 m cornice", "h": 25.5, "rs": "gabled", "rh": 3.5},
+  "827660972": {"_": "Kazan: drum 30-50 and dome 50-62, started inside the base roof", "mh": 25, "h": 62, "rs": "dome", "rh": 12},
+  "1042588710": {"_": "Kazan: finial and cross to 71.5", "mh": 61.5, "h": 71.5, "rs": "onion", "rh": 8},
+  "28966446": {"_": "Savior on Blood, landmarks.md 3.8: main cube to the ~24 m cornice", "h": 26, "rs": "hipped", "rh": 2, "add": [
+    {"lat": 59.9400954, "lon": 30.3284746, "w": 14, "l": 14, "az": 102, "mh": 0, "h": 46, "rs": "flat"},
+    {"lat": 59.9400954, "lon": 30.3284746, "d": 10, "sides": 8, "mh": 46, "h": 62.5, "rs": "onion", "rh": 8, "rc": "#c9a648"},
+    {"lat": 59.9400581, "lon": 30.3288677, "d": 13, "sides": 8, "mh": 24, "h": 76, "rs": "pyramidal", "rh": 32},
+    {"lat": 59.9400581, "lon": 30.3288677, "d": 3.5, "sides": 12, "mh": 73, "h": 81, "rs": "onion", "rh": 4.5},
+    {"lat": 59.9400124, "lon": 30.3292883, "d": 4, "sides": 12, "mh": 23.8, "h": 30, "rs": "onion", "rh": 4, "rc": "#c9a648"},
+    {"lat": 59.9399383, "lon": 30.3291652, "d": 4, "sides": 12, "mh": 23.8, "h": 30, "rs": "onion", "rh": 4, "rc": "#c9a648"},
+    {"lat": 59.9401053, "lon": 30.329236, "d": 4, "sides": 12, "mh": 23.8, "h": 30, "rs": "onion", "rh": 4, "rc": "#c9a648"},
+    {"lat": 59.9399676, "lon": 30.3289851, "d": 5.5, "sides": 16, "mh": 24, "h": 50, "rs": "onion", "rh": 6},
+    {"lat": 59.940117, "lon": 30.3290485, "d": 5.5, "sides": 16, "mh": 24, "h": 50, "rs": "onion", "rh": 6},
+    {"lat": 59.9399993, "lon": 30.3286869, "d": 5.5, "sides": 16, "mh": 24, "h": 50, "rs": "onion", "rh": 6},
+    {"lat": 59.9401487, "lon": 30.3287503, "d": 5.5, "sides": 16, "mh": 24, "h": 50, "rs": "onion", "rh": 6}
+  ]},
+  "102305449": {"_": "Singer House, landmarks.md 3.9: cornice 23.5, mansard to 29", "h": 29, "rs": "mansard", "rh": 5.5, "add": [
+    {"lat": 59.935651, "lon": 30.3259939, "d": 2.8, "sides": 16, "mh": 41.5, "h": 47, "rs": "dome", "rh": 1.4}
+  ]},
+  "827660971": {"_": "Singer: corner tower, glass dome 29-43", "mh": 23.5, "h": 43, "rs": "dome", "rh": 14},
+  "-2594681": {"_": "Peter and Paul Cathedral, landmarks.md 3.10: hall to 16, roof to ~21", "h": 21, "rs": "hipped", "rh": 5, "add": [
+    {"lat": 59.9500858, "lon": 30.3159435, "w": 8, "l": 5, "az": 64, "mh": 0, "h": 10, "rs": "flat"},
+    {"lat": 59.9501213, "lon": 30.3160886, "w": 29.3, "l": 13, "az": 64, "mh": 0, "h": 17, "rs": "flat"},
+    {"lat": 59.9501213, "lon": 30.3160886, "w": 14, "l": 13, "az": 64, "mh": 17, "h": 31, "rs": "flat"},
+    {"lat": 59.9501213, "lon": 30.3160886, "w": 11, "l": 11, "az": 64, "mh": 31, "h": 44, "rs": "flat"},
+    {"lat": 59.9501213, "lon": 30.3160886, "d": 11, "sides": 8, "mh": 44, "h": 52, "rs": "pyramidal", "rh": 8, "rc": "#c9a648"},
+    {"lat": 59.9501213, "lon": 30.3160886, "d": 5, "sides": 8, "mh": 48, "h": 62, "rs": "flat", "c": "#c9a648"},
+    {"lat": 59.9501213, "lon": 30.3160886, "d": 4, "sides": 8, "mh": 62, "h": 70, "rs": "flat", "c": "#c9a648"},
+    {"lat": 59.9501213, "lon": 30.3160886, "d": 3, "sides": 8, "mh": 70, "h": 122.5, "rs": "pyramidal", "rh": 52.5, "rc": "#c9a648"}
+  ]},
+  "-3080925": {"drop": true, "_": "Peter and Paul: the mapped tower stubs and the 2 m pyramid are replaced by the added tower"},
+  "-3085351": {"drop": true},
+  "-3080921": {"drop": true},
+  "-3243275": {"drop": true},
+  "-3243274": {"drop": true},
+  "-3216420": {"drop": true},
+  "-3216428": {"drop": true},
+  "-3216414": {"drop": true},
+  "-3216415": {"drop": true},
+  "-3243488": {"drop": true},
+  "-3216416": {"drop": true},
+  "-3216417": {"drop": true},
+  "-3216424": {"drop": true},
+  "-3216422": {"drop": true},
+  "-3216423": {"drop": true},
+  "-3216427": {"drop": true},
+  "-3216418": {"drop": true},
+  "-3216426": {"drop": true},
+  "-3216419": {"drop": true},
+  "-3216425": {"drop": true},
+  "-3216429": {"drop": true},
+  "-3080923": {"_": "Peter and Paul: drum and small dome over the altar", "mh": 16, "h": 34, "rs": "dome", "rh": 4},
+  "-3080922": {"_": "Peter and Paul: lantern over the altar dome, top ~40", "mh": 33.5, "h": 40, "rs": "onion", "rh": 3.5},
+  "-2612859": {"_": "Admiralty, landmarks.md 3.5 (the remainder slivers take the wing height)", "h": 19.5, "rs": "hipped", "rh": 2.5, "add": [
+    {"lat": 59.9374911, "lon": 30.3085892, "w": 8.5, "l": 8.5, "az": 53, "mh": 34, "h": 43, "rs": "flat"},
+    {"lat": 59.9374911, "lon": 30.3085892, "d": 7.5, "sides": 16, "mh": 43, "h": 47, "rs": "dome", "rh": 4, "rc": "#c9a648"},
+    {"lat": 59.9374911, "lon": 30.3085892, "d": 3, "sides": 8, "mh": 46.5, "h": 49, "rs": "flat"}
+  ]},
+  "-3229959": {"_": "Admiralty: wing, cornice ~17", "h": 19.5, "rs": "hipped", "rh": 2.5},
+  "-3229957": {"_": "Admiralty: wing, cornice ~17", "h": 19.5, "rs": "hipped", "rh": 2.5},
+  "-3229958": {"_": "Admiralty: tower cube with the arch, 0-18", "h": 18, "rs": "flat"},
+  "-3229955": {"_": "Admiralty: attic 18-23", "mh": 18, "h": 23, "rs": "flat"},
+  "-3229954": {"_": "Admiralty: colonnade core 23-34", "mh": 23, "h": 34, "rs": "flat"},
+  "-3229956": {"_": "Admiralty: spire 49-72", "mh": 49, "h": 72, "rs": "pyramidal", "rh": 23},
+  "-16834195": {"_": "Trinity Cathedral, landmarks.md 3.21: arms to 24", "h": 26, "rs": "hipped", "rh": 2, "add": [
+    {"lat": 59.9164606, "lon": 30.3058451, "d": 5, "sides": 12, "mh": 71.5, "h": 80, "rs": "onion", "rh": 4, "rc": "#c9a648"}
+  ]},
+  "827674918": {"_": "Trinity: small dome over an arm, 24-45", "mh": 24, "h": 45, "rs": "dome", "rh": 6.5},
+  "827674919": {"_": "Trinity: small dome over an arm, 24-45", "mh": 24, "h": 45, "rs": "dome", "rh": 6.5},
+  "827674920": {"_": "Trinity: small dome over an arm, 24-45", "mh": 24, "h": 45, "rs": "dome", "rh": 6.5},
+  "827674921": {"_": "Trinity: small dome over an arm, 24-45", "mh": 24, "h": 45, "rs": "dome", "rh": 6.5},
+  "827674922": {"_": "Trinity: central drum 24-52 and dome 52-72", "mh": 24, "h": 72, "rs": "dome", "rh": 20},
+  "28712430": {"_": "Mosque, landmarks.md 3.27: flat body to the 22 m cornice", "h": 22, "rs": "flat"},
+  "-3296329": {"_": "Kunstkamera, landmarks.md 3.12: wings, cornice 14.5, ridge 18", "h": 18, "rs": "hipped", "rh": 3.5},
+  "216655364": {"_": "Kunstkamera: tower level 4", "mh": 14, "h": 25, "rs": "flat"},
+  "-3296328": {"_": "Kunstkamera: tower level 5, cupola, lantern and armillary sphere to ~40", "add": [
+    {"lat": 59.9415113, "lon": 30.3045513, "d": 7, "sides": 8, "mh": 25, "h": 35, "rs": "dome", "rh": 4},
+    {"lat": 59.9415113, "lon": 30.3045513, "d": 2.5, "sides": 12, "mh": 34.5, "h": 40, "rs": "dome", "rh": 1.25, "rc": "#3b3a33"}
+  ]},
+  "-238571": {"_": "St Michael's Castle, landmarks.md 3.14: cornice ~23, spire 64 over the church (west)", "h": 26, "rs": "hipped", "rh": 3, "add": [
+    {"lat": 59.9402543, "lon": 30.3369658, "d": 8, "sides": 16, "mh": 23, "h": 34, "rs": "dome", "rh": 4},
+    {"lat": 59.9402543, "lon": 30.3369658, "d": 2.4, "sides": 8, "mh": 33.5, "h": 64, "rs": "pyramidal", "rh": 30.5, "rc": "#c9a648"}
+  ]},
+  "-69424": {"_": "Winter Palace, landmarks.md 3.1: walls to the balustrade top 23.5, low roof", "h": 26.5, "rs": "hipped", "rh": 3},
+  "-11490110": {"_": "Winter Palace: drum and gilded onion of the Great Church, top ~38", "h": 38, "rs": "onion", "rh": 7, "rc": "#c9a648"},
+  "-11490111": {"_": "Winter Palace: an untagged 50 m2 stub inside the roof", "drop": true}
+ }
+}

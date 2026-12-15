@@ -1,0 +1,437 @@
+/**
+ * The one lit material of every landmark model (main thread).
+ *
+ * A `MeshStandardMaterial` extended with `core/shader.js`, driven entirely by the vertex attributes the kit
+ * writes (kit/geo.js, mats.js), so a whole model is one draw call however many materials it shows:
+ * - `aCol` (sRGB albedo + ambient occlusion) and `aMat` (kind, pattern, parameter, aux);
+ * - the kind sets roughness, metalness, porosity and grain: plaster, dressed and polished granite, porous
+ *   limestone and Pudost stone, marble, bronze and patina, sheet iron, gilding (metal 1: it mirrors the sun and
+ *   `scene.environment`, the sky), glass, cast iron, lantern glass, glaze, wood, brick, plain paint;
+ * - the pattern draws fine relief by bump mapping (flutes, rustication, ashlar and brick joints, roof seams,
+ *   scales, dome ribs, coffers, planks, dentils, and the windows of the far level). Lines are widened to at
+ *   least a pixel and lose strength instead, and the whole pattern fades out before its period gets under a few
+ *   pixels, so nothing shimmers;
+ * - weather from `ctx.env`: rain darkens the porous kinds and makes everything glossier, snow settles on what
+ *   faces up;
+ * - night (docs/style/life.md §10.2): floodlights wash the model when the street lamps are on (`uLampsOn`, with
+ *   a fallback to `uNight` when no system drives the lamps), warm 3000 K `#FFE2B8` by default, with a colour and
+ *   strength per model (`meta.flood`) and a weight per surface (`aux`: `g.flood(v)`); light from below, so the
+ *   wash is strongest near the foot and on walls, weakest on what faces the sky; lanterns glow; window panes
+ *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises.
+ *
+ * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
+ * the screen-door fade between levels of detail and the floodlight colour of its model.
+ */
+import { Color, MeshStandardMaterial, Vector2, Vector3 } from 'three';
+import { extendMaterial, cloneExtended } from '../../core/shader.js';
+
+export const LANDMARK_EXT_ID = 'vw-landmark';
+
+/** Default floodlight colour (3000 K) and strength. */
+export const FLOOD_DEFAULT = Object.freeze({ color: '#FFE2B8', strength: 1 });
+
+const VERTEX_HEADER = /* glsl */ `
+attribute vec4 aCol;
+attribute vec4 aMat;
+varying vec4 vLmCol;
+flat varying vec4 vLmMat;
+varying vec2 vLmUv;
+varying vec3 vLmPos;`;
+
+const VERTEX_BEGIN = /* glsl */ `
+vLmCol = aCol;
+vLmMat = aMat;
+vLmUv = uv;
+vLmPos = position;`;
+
+const FRAGMENT_HEADER = /* glsl */ `
+uniform float uLmFlood;
+uniform float uLmWin;
+uniform vec2 uLmFade;
+uniform vec3 uLmFloodCol;
+uniform vec2 uLmFloodY;
+uniform float uWetness;
+uniform float uSnow;
+varying vec4 vLmCol;
+flat varying vec4 vLmMat;
+varying vec2 vLmUv;
+varying vec3 vLmPos;
+#include <vw_noise>
+
+//                                  plas  ston  poli  poro  marb  bron  pati  roof  gold  glas  iron  lamp  glaz  wood  bric  flat
+const float LM_ROUGH[16] = float[16](0.92, 0.82, 0.24, 0.95, 0.52, 0.48, 0.70, 0.50, 0.30, 0.05, 0.55, 0.25, 0.28, 0.80, 0.90, 0.72);
+const float LM_METAL[16] = float[16](0.00, 0.00, 0.00, 0.00, 0.00, 0.80, 0.30, 0.55, 1.00, 0.35, 0.55, 0.00, 0.00, 0.00, 0.00, 0.10);
+const float LM_PORE[16]  = float[16](0.35, 0.30, 0.08, 0.45, 0.20, 0.08, 0.12, 0.04, 0.00, 0.00, 0.04, 0.00, 0.04, 0.30, 0.40, 0.08);
+
+float lmKind;
+float lmPat;
+float lmRough;
+float lmMetal;
+float lmAo;
+float lmWet;
+vec3 lmAlbedo;
+vec2 lmGrad;      // slope of the relief along uv (metres of height per uv unit)
+vec3 lmEmit;
+
+vec3 lmToLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+// A line of half width hw at distance d, with px = size of a pixel in the same unit: widened to a pixel, and
+// weaker instead of thinner, so it never flickers.
+float lmLine(float d, float hw, float px) {
+  float w = max(hw, px);
+  return (1.0 - smoothstep(0.5 * w, w, d)) * min(1.0, hw / max(px, 1e-5));
+}
+
+// The relief of a pattern: x = height in metres (negative = groove), y = albedo factor, z = mortar share.
+// px = pixel footprint in uv units.
+vec3 lmRelief(vec2 uv, float pat, float par, vec2 px) {
+  if (pat < 1.5) {
+    // flutes round a shaft: uv.x 0..1 around, param = number of flutes
+    float n = max(par, 1.0);
+    float p = fract(uv.x * n);
+    float q = 1.0 - (2.0 * p - 1.0) * (2.0 * p - 1.0);
+    float arris = lmLine(min(p, 1.0 - p), 0.03, px.x * n);
+    return vec3(-0.02 * q, 1.0 - 0.12 * q + 0.06 * arris, 0.0);
+  }
+  if (pat < 2.5) {
+    // rustication: horizontal grooves every param cm (uv.y metres)
+    float c = max(par, 5.0) * 0.01;
+    float p = fract(uv.y / c);
+    float d = min(p, 1.0 - p) * c;
+    float g = lmLine(d, 0.03, px.y);
+    return vec3(-0.025 * g, 1.0 - 0.28 * lmLine(d, 0.012, px.y), 0.0);
+  }
+  if (pat < 4.5) {
+    // ashlar (param = course cm) or brick (param = course mm / 2)
+    bool brick = pat > 3.5;
+    float c = brick ? max(par, 10.0) * 0.002 : max(par, 5.0) * 0.01;
+    float L = brick ? c * 3.45 : c * 2.2;
+    float j = brick ? 0.005 : 0.004;
+    float row = floor(uv.y / c);
+    float x = uv.x + mod(row, 2.0) * 0.5 * L;
+    float col = floor(x / L);
+    float py = fract(uv.y / c) * c, pxl = fract(x / L) * L;
+    float m = max(lmLine(min(py, c - py), j, px.y), lmLine(min(pxl, L - pxl), j, px.x));
+    float tint = 1.0 + (brick ? 0.16 : 0.07) * (vwHash12(vec2(row, col)) - 0.5);
+    return vec3(-0.008 * m, tint * (brick ? 1.0 : 1.0 - 0.3 * m), brick ? m : 0.0);
+  }
+  if (pat < 5.5) {
+    // standing seams every param cm along uv.x
+    float s = max(par, 10.0) * 0.01;
+    float p = fract(uv.x / s);
+    float d = min(p, 1.0 - p) * s;
+    float r = lmLine(d, 0.012, px.x);
+    return vec3(0.018 * r, 1.0 + 0.08 * r, 0.0);
+  }
+  if (pat < 6.5) {
+    // fish scales of param cm
+    float s = max(par, 5.0) * 0.01;
+    float row = floor(uv.y / s);
+    float u = fract(uv.x / s + 0.5 * mod(row, 2.0)) - 0.5;
+    float v = fract(uv.y / s);
+    float d = length(vec2(u, min(v - 0.5, 0.0)));
+    float e = lmLine(abs(0.5 - d) * s, 0.008, max(px.x, px.y));
+    return vec3(-0.006 * e + 0.004 * (0.5 - d), 1.0 - 0.25 * e, 0.0);
+  }
+  if (pat < 7.5) {
+    // raised ribs round a dome: uv.x 0..1 around, param = number of ribs
+    float n = max(par, 1.0);
+    float p = fract(uv.x * n);
+    float d = min(p, 1.0 - p);
+    float r = 1.0 - smoothstep(0.0, max(0.05, px.x * n * 1.5), d);
+    return vec3(0.05 * r, 1.0 + 0.1 * r, 0.0);
+  }
+  if (pat < 8.5) {
+    // coffers of param dm
+    float s = max(par, 2.0) * 0.1;
+    vec2 q = fract(uv / s);
+    float d = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)) * s;
+    float sunk = smoothstep(0.1 * s, 0.17 * s, d);
+    return vec3(-0.06 * sunk, 1.0 - 0.16 * sunk, 0.0);
+  }
+  if (pat < 9.5) {
+    // planks of param cm along uv.x
+    float w = max(par, 4.0) * 0.01;
+    float p = fract(uv.x / w);
+    float d = min(p, 1.0 - p) * w;
+    float g = lmLine(d, 0.004, px.x);
+    float tint = 1.0 + 0.12 * (vwHash12(vec2(floor(uv.x / w), 3.7)) - 0.5);
+    return vec3(-0.006 * g, tint * (1.0 - 0.45 * g), 0.0);
+  }
+  if (pat < 10.5) {
+    // dentils: dark slots every param cm along uv.x
+    float s = max(par, 2.0) * 0.01;
+    float p = fract(uv.x / s);
+    float slot = smoothstep(0.52, 0.58, p) * (1.0 - smoothstep(0.94, 1.0, p));
+    return vec3(-0.04 * slot, 1.0 - 0.6 * slot, 0.0);
+  }
+  return vec3(0.0, 1.0, 0.0);
+}
+
+// Period of a pattern along u and v in uv units (0 = none): the relief fades out before it is under ~3 pixels.
+vec2 lmPeriod(float pat, float par) {
+  if (pat < 0.5) return vec2(0.0);
+  if (pat < 1.5) return vec2(1.0 / max(par, 1.0), 0.0);
+  if (pat < 2.5) return vec2(0.0, max(par, 5.0) * 0.01);
+  if (pat < 3.5) return vec2(0.0, max(par, 5.0) * 0.01);
+  if (pat < 4.5) return vec2(0.0, max(par, 10.0) * 0.002);
+  if (pat < 5.5) return vec2(max(par, 10.0) * 0.01, 0.0);
+  if (pat < 6.5) return vec2(max(par, 5.0) * 0.01);
+  if (pat < 7.5) return vec2(1.0 / max(par, 1.0), 0.0);
+  if (pat < 8.5) return vec2(max(par, 2.0) * 0.1);
+  if (pat < 9.5) return vec2(max(par, 4.0) * 0.01, 0.0);
+  if (pat < 10.5) return vec2(max(par, 2.0) * 0.01, 0.0);
+  return vec2(1.0, 1.0);
+}
+
+// Grain of a kind on the object-space position p; fp = size of a pixel in metres.
+float lmGrain(int k, vec3 p, float fp) {
+  float fine = 1.0 - smoothstep(0.01, 0.05, fp);
+  float mid = 1.0 - smoothstep(0.08, 0.4, fp);
+  float big = vwNoise3(p * 0.45) - 0.5;
+  if (k == 0) return 1.0 + 0.10 * big + 0.05 * mid * (vwNoise3(p * 3.1) - 0.5);
+  if (k == 1) return 1.0 + 0.06 * big + 0.16 * fine * (vwHash13(floor(p * 70.0)) - 0.5);
+  if (k == 2) return 1.0 + 0.05 * big + 0.24 * fine * (vwHash13(floor(p * 55.0)) - 0.5);
+  if (k == 3) return 1.0 + 0.10 * big + 0.14 * mid * (vwNoise3(p * 6.0) - 0.5) - 0.12 * fine * step(0.8, vwHash13(floor(p * 40.0)));
+  if (k == 4) return 1.0 + 0.06 * big + 0.10 * mid * (abs(sin(p.x * 2.1 + p.y * 1.3 + 6.0 * vwNoise3(p * 0.8))) - 0.5);
+  if (k == 5 || k == 6) return 1.0 + 0.12 * big;
+  if (k == 7) return 1.0 + 0.08 * big;
+  if (k == 13) return 1.0 + 0.10 * mid * (vwNoise2(vec2(p.x * 30.0 + p.z * 30.0, p.y * 1.5)) - 0.5);
+  return 1.0;
+}
+`;
+
+const COLOR_FRAGMENT = /* glsl */ `
+{
+  lmKind = floor(vLmMat.x + 0.5);
+  lmPat = floor(vLmMat.y + 0.5);
+  int lmK = int(clamp(lmKind, 0.0, 15.0));
+  lmRough = LM_ROUGH[lmK];
+  lmMetal = LM_METAL[lmK];
+  lmAo = vLmCol.a;
+  lmAlbedo = lmToLinear(vLmCol.rgb);
+  lmGrad = vec2(0.0);
+  lmEmit = vec3(0.0);
+  vec2 lmFw = max(fwidth(vLmUv), vec2(1e-6));
+  float lmFp = length(fwidth(vLmPos));
+  vec3 lmGN = normalize(inverseTransformDirection(vNormal, viewMatrix));
+  lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
+  if (lmPat > 10.5) {
+    // far level: dark window openings (uv.x = bays, uv.y = storeys), lit at night
+    float wsh = floor(vLmMat.z / 16.0) / 15.0, hsh = mod(vLmMat.z, 16.0) / 15.0;
+    vec2 q = fract(vLmUv) - 0.5;
+    vec2 cov = vec2(
+      1.0 - smoothstep(0.5 * wsh - 0.5 * lmFw.x, 0.5 * wsh + 0.5 * lmFw.x, abs(q.x)),
+      1.0 - smoothstep(0.5 * hsh - 0.5 * lmFw.y, 0.5 * hsh + 0.5 * lmFw.y, abs(q.y)));
+    float win = cov.x * cov.y;
+    float lmFarW = smoothstep(0.35, 0.7, max(lmFw.x, lmFw.y));
+    win = mix(win, wsh * hsh, lmFarW);
+    lmAlbedo = mix(lmAlbedo, vec3(0.012, 0.014, 0.018), win * 0.9);
+    lmRough = mix(lmRough, 0.2, win);
+    float seed = vwHash12(floor(vLmUv) + floor(vLmPos.xz * 0.01) * 17.0);
+    float lit = step(seed, uLmWin * 0.55);
+    lmEmit += vec3(1.0, 0.72, 0.42) * 0.9 * win * mix(lit, uLmWin * 0.55, lmFarW);
+  } else if (lmPat > 0.5) {
+    vec2 per = lmPeriod(lmPat, vLmMat.z);
+    vec2 ratio = vec2(per.x > 0.0 ? lmFw.x / per.x : 0.0, per.y > 0.0 ? lmFw.y / per.y : 0.0);
+    float fade = 1.0 - smoothstep(0.22, 0.45, max(ratio.x, ratio.y));
+    if (fade > 0.0) {
+      vec2 e = max(lmFw * 0.5, vec2(1e-4));
+      vec3 r0 = lmRelief(vLmUv, lmPat, vLmMat.z, lmFw);
+      vec3 ru = lmRelief(vLmUv + vec2(e.x, 0.0), lmPat, vLmMat.z, lmFw);
+      vec3 rv = lmRelief(vLmUv + vec2(0.0, e.y), lmPat, vLmMat.z, lmFw);
+      lmGrad = fade * vec2((ru.x - r0.x) / e.x, (rv.x - r0.x) / e.y);
+      float shade = mix(1.0, r0.y, fade);
+      lmAlbedo *= shade;
+      // brick mortar is lighter than the brick
+      lmAlbedo = mix(lmAlbedo, vec3(0.30, 0.28, 0.25), r0.z * fade * 0.8);
+      // in the grooves less sky reaches
+      lmAo *= mix(1.0, clamp(1.0 + r0.x * 12.0, 0.6, 1.0), fade);
+    }
+    if (lmPat > 3.5 && lmPat < 4.5) lmAlbedo = mix(lmAlbedo, mix(lmAlbedo, vec3(0.30, 0.28, 0.25), 0.18), 1.0 - fade);
+  }
+  // patina gathers in the folds
+  if (lmK == 6) lmAlbedo = mix(lmAlbedo, lmAlbedo * vec3(0.75, 1.15, 1.05), clamp(1.0 - lmAo, 0.0, 1.0) * 1.5);
+  // rain: porous kinds darken, everything gets glossier, most on what faces up
+  float up = clamp(lmGN.y, 0.0, 1.0);
+  lmWet = uWetness * (0.55 + 0.45 * up);
+  lmAlbedo *= 1.0 - LM_PORE[lmK] * lmWet;
+  lmRough = mix(lmRough, lmRough * 0.35, lmWet * (lmK == 9 ? 0.0 : 1.0));
+  // snow on what faces up (not on glass or lanterns)
+  float snow = uSnow * smoothstep(0.45, 0.85, lmGN.y) * (lmK == 9 || lmK == 11 ? 0.0 : 1.0);
+  snow *= 0.8 + 0.2 * vwNoise3(vLmPos * 1.7);
+  lmAlbedo = mix(lmAlbedo, vec3(0.86, 0.88, 0.92), snow);
+  lmRough = mix(lmRough, 0.85, snow);
+  lmMetal = mix(lmMetal, 0.0, snow);
+  // ambient occlusion also darkens a little in direct light
+  diffuseColor.rgb *= lmAlbedo * mix(1.0, lmAo, 0.3);
+
+  // night
+  float aux = vLmMat.w;
+  if (lmK == 9) {
+    // window glass: aux 1..255 = a pane that is lit at night, in the order of its seed
+    if (aux > 0.5) {
+      float s = aux / 255.0;
+      float lit = step(s, uLmWin);
+      vec3 lamp = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.88, 0.7), fract(s * 7.31));
+      lmEmit += lamp * lit * (0.9 + 0.5 * fract(s * 3.7));
+    }
+  } else if (lmK == 11) {
+    // lantern glass glows with the street lamps
+    lmEmit += vec3(1.0, 0.82, 0.58) * 3.0 * uLmFlood * (aux / 127.5);
+  } else if (aux > 0.5 && uLmFlood > 0.0) {
+    float h = clamp((vLmPos.y - uLmFloodY.x) * uLmFloodY.y, 0.0, 1.0);
+    float prof = mix(1.0, 0.6, h);
+    float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
+    lmEmit += lmAlbedo * uLmFloodCol * (aux / 127.5) * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
+  }
+}`;
+
+const NORMAL_FRAGMENT = /* glsl */ `
+if (lmGrad.x != 0.0 || lmGrad.y != 0.0) {
+  // bump mapping from the slope of the relief along uv (after three's perturbNormalArb)
+  vec3 lmSp = -vViewPosition;
+  vec3 lmSx = dFdx(lmSp), lmSy = dFdy(lmSp);
+  vec2 lmUx = dFdx(vLmUv), lmUy = dFdy(vLmUv);
+  vec2 lmDH = vec2(dot(lmGrad, lmUx), dot(lmGrad, lmUy));
+  vec3 lmR1 = cross(lmSy, normal), lmR2 = cross(normal, lmSx);
+  float lmDet = dot(lmSx, lmR1) * faceDirection;
+  vec3 lmG = sign(lmDet) * (lmDH.x * lmR1 + lmDH.y * lmR2);
+  normal = normalize(abs(lmDet) * normal - lmG);
+}`;
+
+/**
+ * The extension code; the uniforms are filled in per material.
+ * @param {Object} uniforms
+ */
+function extension(uniforms) {
+  return {
+    id: LANDMARK_EXT_ID,
+    uniforms,
+    vertexHeader: VERTEX_HEADER,
+    vertex: { begin_vertex: VERTEX_BEGIN },
+    fragmentHeader: FRAGMENT_HEADER,
+    fragment: {
+      clipping_planes_fragment: /* glsl */ `
+if (uLmFade.y != 0.0) {
+  // screen-door cross-fade between two levels of detail: complementary pixel sets
+  float lmH = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (uLmFade.y > 0.0 ? lmH >= uLmFade.x : lmH < uLmFade.x) discard;
+}`,
+      color_fragment: COLOR_FRAGMENT,
+      roughnessmap_fragment: 'roughnessFactor = lmRough;',
+      metalnessmap_fragment: 'metalnessFactor = lmMetal;',
+      normal_fragment_maps: NORMAL_FRAGMENT,
+      emissivemap_fragment: 'totalEmissiveRadiance += lmEmit;',
+      aomap_fragment: 'reflectedLight.indirectDiffuse *= lmAo;\nreflectedLight.indirectSpecular *= mix(1.0, lmAo, 0.8);',
+    },
+  };
+}
+
+/**
+ * The materials of the landmark system: one shared program for the models and one for their inscriptions.
+ */
+export class LandmarkMaterials {
+  /**
+   * @param {import('../../core/engine.js').Ctx} ctx
+   */
+  constructor(ctx) {
+    this.ctx = ctx;
+    const u = ctx.env.uniforms;
+    /** Uniforms shared by every landmark material. */
+    this.shared = {
+      uLmFlood: { value: 0 },
+      uLmWin: { value: 0 },
+      uWetness: u.uWetness,
+      uSnow: u.uSnow,
+    };
+    this.base = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    this.base.name = 'landmark';
+    extendMaterial(this.base, extension(this.ownUniforms()));
+    this.textBase = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, alphaTest: 0.45 });
+    this.textBase.name = 'landmark-text';
+    extendMaterial(this.textBase, extension(this.ownUniforms()));
+    /** Materials handed out and not yet released. */
+    this.live = 0;
+    /** Floodlights on, 0..1 (after the fallback). */
+    this.flood = 0;
+  }
+
+  /** @returns {Object} a fresh set of per-mesh uniforms joined to the shared ones */
+  ownUniforms() {
+    return {
+      ...this.shared,
+      uLmFade: { value: new Vector2(1, 0) },
+      uLmFloodCol: { value: new Vector3(1, 0.76, 0.48) },
+      uLmFloodY: { value: new Vector2(0, 1 / 30) },
+    };
+  }
+
+  /**
+   * A material for one mesh: same program, own fade and floodlight uniforms. Release it with `release`.
+   * @param {Object} o
+   * @param {boolean} [o.text] the inscriptions mesh (needs `map`)
+   * @param {import('three').Texture} [o.map]
+   * @param {string} [o.floodColor] `#rrggbb` (sRGB)
+   * @param {number} [o.floodStrength] 1 = an ordinary floodlit facade
+   * @param {number} [o.y0] local height of the foot of the model
+   * @param {number} [o.height] its height in metres (the floodlight wash fades over it)
+   * @returns {MeshStandardMaterial & {lm: Object}}
+   */
+  forMesh(o = {}) {
+    const m = cloneExtended(o.text ? this.textBase : this.base);
+    const own = this.ownUniforms();
+    const c = new Color(o.floodColor || FLOOD_DEFAULT.color); // linear after parsing (colour management on)
+    const k = o.floodStrength > 0 ? o.floodStrength : FLOOD_DEFAULT.strength;
+    own.uLmFloodCol.value.set(c.r * k, c.g * k, c.b * k);
+    own.uLmFloodY.value.set(o.y0 || 0, 1 / Math.max(3, o.height || 30));
+    extendMaterial(m, extension(own));
+    if (o.map) m.map = o.map;
+    m.lm = own;
+    this.live++;
+    return /** @type {any} */ (m);
+  }
+
+  /**
+   * Screen-door fade of a mesh's material: `mode` 1 = coming in (shows `t` of its pixels), -1 = going out (hides
+   * the same pixels the incoming one shows), 0 = solid.
+   */
+  static setFade(material, t, mode) {
+    if (material && material.lm) material.lm.uLmFade.value.set(t, mode);
+  }
+
+  /** @param {import('three').Material} material */
+  release(material) {
+    if (!material) return;
+    material.dispose();
+    this.live--;
+  }
+
+  /**
+   * Once a frame: floodlights follow the street lamps (`env.lampsOn`), or the night when nothing drives the
+   * lamps; windows follow `env.windowLight` (the lighting system), or the night without it.
+   */
+  update() {
+    const env = this.ctx.env;
+    const night = env.night || 0;
+    const lamps = Number.isFinite(env.lampsOn) ? env.lampsOn : 0;
+    this.flood = Math.max(lamps, smooth(0.75, 0.95, night));
+    this.shared.uLmFlood.value = this.flood;
+    const sys = this.ctx.engine && this.ctx.engine.systems;
+    const lighting = sys && typeof sys.isReady === 'function' && sys.isReady('lighting');
+    const wl = lighting ? (env.windowLight || 0) / 0.6 : smooth(0.4, 0.85, night) * 0.9;
+    this.shared.uLmWin.value = Math.min(1, Math.max(0, wl));
+  }
+
+  dispose() {
+    this.base.dispose();
+    this.textBase.dispose();
+  }
+}
+
+function smooth(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}

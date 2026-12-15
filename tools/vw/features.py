@@ -14,12 +14,13 @@ from collections import defaultdict
 
 import numpy as np
 import shapely
+import shapely.ops
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 from .config import TILE_SIZE, City
-from .geo import bearing_deg, stable_hash, unit_hash
-from .geom import clip_line_to_tiles, encode_line, line_substring, pairs
+from .geo import bearing_deg, point_in_tile, stable_hash, unit_hash, wrap_bearing
+from .geom import clip_line_to_tiles, encode_line, line_substring, pairs, polygons
 from .ground import bridge_intervals
 from .roads import Seg, load_network
 from .store import Cache
@@ -47,6 +48,72 @@ HISTORIC_SKIP = {"memorial", "yes", "tomb", "cannon", "milestone", "boundary_sto
                  "shield", "railway_car", "locomotive", "vehicle", "exhibit", "epigraph"}
 
 
+#: props that stand on the pavement: mapped ones found this deep (m) inside the roadway are moved to the kerb
+#: (mapping slack); deeper ones are left as mapped (lamps hung over the street, trees on a median the roadway
+#: closes over). Signals the pipeline places itself are always moved off the roadway.
+KERB_SNAP = {"lamp": 1.5, "tree": 1.5, "stop": 8.0}
+KERB_CLEAR = {"lamp": 0.4, "tree": 0.8, "stop": 0.6, "signal": 0.4}
+#: props whose `d` is an axis (a road, a gate): 0 <= d < 180
+AXIAL = {"crossing", "gate", "liftgate", "bump"}
+
+
+class Kerb:
+    """Point queries against the roadway polygons (every surface): is a point on the carriageway, and where is
+    the nearest spot on the pavement beside it."""
+
+    def __init__(self, roadway: list[dict]):
+        polys = [p for r in roadway for p in polygons(r["g"])]
+        self.polys = polys
+        self.tree = shapely.STRtree(polys) if polys else None
+
+    def _hits(self, e: float, n: float) -> list[int]:
+        if self.tree is None:
+            return []
+        cand = self.tree.query(Point(e, n))
+        return [int(k) for k in cand if shapely.contains_xy(self.polys[int(k)], e, n)]
+
+    def inside(self, e: float, n: float) -> bool:
+        return bool(self._hits(e, n))
+
+    def depth(self, e: float, n: float) -> float:
+        """Distance from the point to the edge of the roadway it stands on (0 when it is not on the roadway)."""
+        hits = self._hits(e, n)
+        if not hits:
+            return 0.0
+        pt = Point(e, n)
+        return max(self.polys[k].boundary.distance(pt) for k in hits)
+
+    def push(self, e: float, n: float, dx: float, dy: float, clear: float, reach: float = 25.0):
+        """Walk from (e, n) along the unit direction (dx, dy) until the point is `clear` metres past the edge of
+        the roadway. None when the roadway does not end within `reach`."""
+        s = 0.0
+        while s <= reach:
+            x, y = e + dx * s, n + dy * s
+            if not self.inside(x, y):
+                x2, y2 = x + dx * clear, y + dy * clear
+                if not self.inside(x2, y2):
+                    return x2, y2
+            s += 0.25
+        return None
+
+    def nearest_out(self, e: float, n: float, clear: float):
+        """The nearest spot `clear` metres outside the roadway (the point itself when it is not on it)."""
+        hits = self._hits(e, n)
+        if not hits:
+            return e, n
+        pt = Point(e, n)
+        best = None
+        for k in hits:
+            q = shapely.ops.nearest_points(self.polys[k].boundary, pt)[0]
+            d = q.distance(pt)
+            if best is None or d > best[0]:          # the deepest polygon decides: overlapping surfaces
+                best = (d, q)
+        d, q = best
+        ux, uy = (q.x - e) / (d or 1.0), (q.y - n) / (d or 1.0)
+        got = self.push(e, n, ux, uy, clear, d + 2.0)
+        return got if got is not None else (q.x + ux * clear, q.y + uy * clear)
+
+
 def _dir_at(seg: Seg, idx: int) -> tuple[float, float]:
     """Unit direction of travel along the way at node index `idx`."""
     pts = seg.pts
@@ -71,8 +138,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         return i0 <= ij[0] <= i1 and j0 <= ij[1] <= j1
 
     def tile_xy(e, n):
-        i, j = math.floor(e / T), math.floor(n / T)
-        return (i, j), int(round((e - i * T) * 100)), int(round((n - j * T) * 100))
+        return point_in_tile(e, n, T)
 
     net = load_network(ways)
     cuts = bridge_intervals(bridges)
@@ -164,6 +230,11 @@ def run(city: City, cache: Cache, log=print) -> None:
         if lvl is not None and lvl != 0:
             continue
         h = parse_length(t.get("height"))
+        mh = parse_length(t.get("min_height"))
+        if mh is None or not (0.05 <= mh <= 200):
+            mh = 0.0
+        if h is not None and mh > 0:
+            h = h - mh                   # `height` is the top above the ground: a railing on top of a structure
         if h is None or not (0.1 <= h <= 30):
             h = BARRIER_KINDS[bk]
         pts = pairs(w["xy"])
@@ -180,6 +251,8 @@ def run(city: City, cache: Cache, log=print) -> None:
             if pl is None:
                 continue
             b = {"k": bk, "h": round(h, 2)}
+            if mh > 0:
+                b["mh"] = round(mh, 2)
             if typ and typ not in ("no", "yes"):
                 b["t"] = typ.strip().lower()
             if along_water:
@@ -210,8 +283,13 @@ def run(city: City, cache: Cache, log=print) -> None:
                 node_any[nid].append((s, idx))
 
     counts: dict[str, int] = defaultdict(int)
+    kerb = Kerb(cache.load("roadway"))
+    snapped: dict[str, int] = defaultdict(int)
 
     def add_prop(kind: str, e: float, n: float, **extra):
+        if kind in KERB_SNAP and kerb.inside(e, n) and kerb.depth(e, n) <= KERB_SNAP[kind]:
+            e, n = kerb.nearest_out(e, n, KERB_CLEAR[kind])
+            snapped[kind] += 1
         ij, x, y = tile_xy(e, n)
         if not in_range(ij):
             return
@@ -219,6 +297,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         for key, val in extra.items():
             if val is not None:
                 p[key] = val
+        if "d" in p:
+            p["d"] = wrap_bearing(p["d"], 180.0 if kind in AXIAL else 360.0)
         layer.add(ij[0], ij[1], "props", p)
         counts[kind] += 1
 
@@ -296,7 +376,7 @@ def run(city: City, cache: Cache, log=print) -> None:
             mount = t.get("lamp_mount") or t.get("support")
             add_prop("lamp", e, n, d=d, t=typ, m="wall" if mount in ("wall_mounted", "wall", "wall_mount") else None)
         elif hw == "traffic_signals":
-            _signals(nd, node_roads, roads, add_prop)
+            _signals(nd, node_roads, roads, add_prop, kerb, snapped)
         elif hw == "crossing":
             lst = node_roads.get(nid)
             if lst:
@@ -445,7 +525,8 @@ def run(city: City, cache: Cache, log=print) -> None:
             if "n_" in p:
                 p["n"] = p.pop("n_")
     log(f"  props: {sum(counts.values())} {dict(sorted(counts.items(), key=lambda kv: -kv[1]))}; "
-        f"{n_row_trees} of the trees stand in mapped tree rows ({time.time() - t0:.1f}s)")
+        f"{n_row_trees} of the trees stand in mapped tree rows; moved off the roadway: {dict(snapped)} "
+        f"({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ pois
     n_poi = 0
@@ -500,12 +581,15 @@ def run(city: City, cache: Cache, log=print) -> None:
     layer.save(cache)
 
 
-def _signals(nd: dict, node_roads: dict, roads: list[Seg], add_prop) -> None:
+def _signals(nd: dict, node_roads: dict, roads: list[Seg], add_prop, kerb: "Kerb | None" = None,
+             snapped: dict | None = None) -> None:
     """Traffic signal props for a highway=traffic_signals node.
 
     A signal mapped on a way stands at that spot; one mapped on the junction node stands for every approach.
     Either way the prop is placed at the right-hand kerb of the traffic it controls; `d` is the bearing that
-    traffic travels (the signal head faces the opposite way).
+    traffic travels (the signal head faces the opposite way). The kerb is the edge of the baked roadway: a spot
+    computed from the way's width that still lies on the carriageway (wide junctions, squares, slip lanes) is
+    pushed to the right until it is 0.4 m past the kerb, or else to the nearest pavement.
     """
     nid, e, n, t = nd["id"], nd["e"], nd["n"], nd["tags"]
     lst = node_roads.get(nid)
@@ -542,5 +626,10 @@ def _signals(nd: dict, node_roads: dict, roads: list[Seg], add_prop) -> None:
         rx, ry = ty, -tx                            # right of travel
         back = (max_hw + 3.0) if junction else 0.0
         side = seg.hw + 0.7
-        add_prop("signal", e + ax * back + rx * side, n + ay * back + ry * side,
-                 d=round(bearing_deg(tx, ty), 1), g=1 if junction else None)
+        px, py = e + ax * back + rx * side, n + ay * back + ry * side
+        if kerb is not None and kerb.inside(px, py):
+            got = kerb.push(px, py, rx, ry, KERB_CLEAR["signal"])
+            px, py = got if got is not None else kerb.nearest_out(px, py, KERB_CLEAR["signal"])
+            if snapped is not None:
+                snapped["signal"] += 1
+        add_prop("signal", px, py, d=round(bearing_deg(tx, ty), 1), g=1 if junction else None)

@@ -6,10 +6,31 @@
 import { h, clear } from '../dom.js';
 import { settingRow } from '../controls.js';
 import { sunPosition, RAD2DEG } from '../../core/geo.js';
-import { fmtClock, fmtDate, fmtNum, dayOfYear, monthDay } from '../text.js';
+import { NBSP, fmtClock, fmtDate, fmtNum, fmtTemp, windName, dayOfYear, monthDay } from '../text.js';
 
 const SPEED_KEYS = ['sky.timeSpeed', 'env.timeSpeed', 'time.speed', 'sky.timeScale', 'world.timeSpeed'];
 const SEASONS = ['зима', 'зима', 'весна', 'весна', 'весна', 'лето', 'лето', 'лето', 'осень', 'осень', 'осень', 'зима'];
+/** Settings whose options read best as a row of buttons: the weather and the clouds are chosen, not tuned. */
+const CHIP_KEYS = new Set(['weather.mode', 'sky.cloudCover']);
+/** Hours ahead shown in the forecast line. */
+const FORECAST_HOURS = [2, 5, 9];
+
+/**
+ * The weather right now in a line: `"Пасмурно · +12° · ветер западный, 4 м/с"`.
+ * @param {Object|null} w `ctx.world.weather` (absent without the weather system)
+ * @returns {string}
+ */
+export function weatherLine(w) {
+  if (!w || typeof w.label !== 'string') return '';
+  const parts = [w.label];
+  if (Number.isFinite(w.temperature)) parts.push(fmtTemp(w.temperature));
+  if (Number.isFinite(w.windSpeed)) {
+    const v = Math.round(w.windSpeed);
+    parts.push(v < 1 ? 'безветрие' : `ветер ${windName(w.windFrom)}, ${v}${NBSP}м/с`);
+  }
+  if (Number.isFinite(w.visibility) && w.visibility < 2000) parts.push(`видимость ${fmtNum(Math.round(w.visibility / 50) * 50)}${NBSP}м`);
+  return parts.join(' · ');
+}
 
 /** A `range` setting that holds the time of day in hours, if a system defines one. */
 function findTimeDef(settings) {
@@ -36,7 +57,10 @@ export function createTimePanel(app) {
   const dateLine = h('b');
   const sunLine = h('span');
   const altLine = h('span');
-  const hero = h('div', { class: 'vw-time-hero' }, now, h('div', { class: 'vw-time-info' }, dateLine, sunLine, altLine));
+  const weatherNow = h('span', { class: 'vw-time-weather', hidden: true });
+  const hero = h('div', { class: 'vw-time-hero' }, now, h('div', { class: 'vw-time-info' }, dateLine, sunLine, altLine, weatherNow));
+  const forecast = h('div', { class: 'vw-forecast', hidden: true });
+  let forecastAt = 0;
 
   const dial = h('canvas', { width: 960, height: 40 });
   const timeSlider = h('input', { class: 'vw-range', type: 'range', min: '0', max: '24', step: String(1 / 12), 'aria-label': 'Время суток' });
@@ -75,20 +99,26 @@ export function createTimePanel(app) {
   function setTime(hours) {
     const t = ((hours % 24) + 24) % 24;
     const def = findTimeDef(settings);
-    if (def) settings.set(def.key, t, { persist: false });
-    // The core clock is the source of truth either way; `env:time` tells everyone it jumped.
-    env.setTime(t);
-    events.emit('env:time', { time: env.time });
+    // The sky system moves the clock when its setting changes (and says so with `env:time`). Without it, or
+    // when the setting kept its value, the panel moves the core clock itself.
+    const before = env.time;
+    if (def) settings.set(def.key, t);
+    if (!def || Math.abs(env.time - t) > 0.05 || env.time === before) {
+      env.setTime(t);
+      events.emit('env:time', { time: env.time });
+    }
     refresh(true);
   }
 
   function setDay(day) {
     const d = Math.max(1, Math.min(365, Math.round(day)));
     const def = findDayDef(settings);
-    if (def) settings.set(def.key, d, { persist: false });
-    env.dayOfYear = d;
-    if (env.autoSun !== false && typeof env.updateSun === 'function') env.updateSun();
-    events.emit('env:time', { time: env.time, dayOfYear: d });
+    if (def) settings.set(def.key, d);
+    if (env.dayOfYear !== d) {
+      env.dayOfYear = d;
+      if (env.autoSun !== false && typeof env.updateSun === 'function') env.updateSun();
+      events.emit('env:time', { time: env.time, dayOfYear: d });
+    }
     refresh(true);
   }
 
@@ -161,6 +191,8 @@ export function createTimePanel(app) {
     }
     dayOut.textContent = fmtDate(day);
     daySlider.style.setProperty('--vw-fill', `${((day - 1) / 364) * 100}%`);
+    if (force) forecastAt = 0;
+    refreshWeather();
   }
 
   timeSlider.addEventListener('pointerdown', () => (dragging = true));
@@ -210,7 +242,7 @@ export function createTimePanel(app) {
         return;
       }
       for (const def of list) {
-        const row = settingRow(ctx, def);
+        const row = settingRow(ctx, def, { chips: CHIP_KEYS.has(def.key) });
         rows.push(row);
         extra.appendChild(row.el);
       }
@@ -224,15 +256,62 @@ export function createTimePanel(app) {
       rows.push(row);
       speedBox.appendChild(row.el);
     }
-    const weather = defs.filter((d) => d.key.startsWith('weather.') && !skip.has(d.key));
+    // What the weather is belongs here; how many drops are drawn (settings with quality presets) stays in
+    // «Настройки», like everything else that costs frames.
+    const weather = defs.filter((d) => d.key.startsWith('weather.') && !d.presets && !skip.has(d.key));
+    const weatherCost = defs.find((d) => d.key.startsWith('weather.') && d.presets);
     section('Погода', weather, 'Настройки погоды появятся здесь, когда заработает система погоды.');
+    if (weather.length) extra.appendChild(forecast);
+    if (weatherCost) {
+      extra.appendChild(
+        h(
+          'p',
+          { class: 'vw-time-note' },
+          'Количество капель и снежинок, лужи и отражения — в ',
+          h('button', { class: 'vw-link', onclick: () => app.api.openSetting(weatherCost.key) }, 'настройках графики'),
+          '.',
+        ),
+      );
+    }
     // Look of the sky that is a matter of taste, not of performance (those stay in «Настройки»).
     const sky = defs.filter((d) => /^(sky|atmosphere|clouds)\./.test(d.key) && !d.presets && !skip.has(d.key));
     if (sky.length) section('Небо', sky, '');
+    forecastAt = 0;
+  }
+
+  /** The weather line of the hero and the forecast under the weather choice (when the weather system runs). */
+  function refreshWeather() {
+    const w = ctx.world && ctx.world.weather;
+    const line = weatherLine(w);
+    weatherNow.hidden = !line;
+    if (weatherNow.textContent !== line) weatherNow.textContent = line;
+    const t = performance.now();
+    if (t < forecastAt) return;
+    forecastAt = t + 4000;
+    const mode = settings.get('weather.mode');
+    let parts = [];
+    if (w && typeof w.forecast === 'function' && (mode === undefined || mode === 'auto')) {
+      try {
+        parts = FORECAST_HOURS.map((dh) => {
+          const f = w.forecast(dh);
+          const look = f && w.looks && w.looks[f.look];
+          if (!look) return '';
+          const label = look.label.charAt(0).toLowerCase() + look.label.slice(1);
+          return `${fmtClock(env.time + dh)}${NBSP}— ${label}${Number.isFinite(f.temp) ? `, ${fmtTemp(f.temp)}` : ''}`;
+        }).filter(Boolean);
+      } catch (err) {
+        console.warn('[ui] no forecast:', err && err.message);
+        parts = [];
+      }
+    }
+    clear(forecast);
+    forecast.hidden = !parts.length;
+    if (parts.length) forecast.append(h('span', null, 'Дальше по календарю'), ...parts.map((p) => h('b', null, p)));
   }
 
   const off = [
     events.on('settings:changed', (e) => {
+      if (e.key === 'weather.mode') forecastAt = 0;
       for (const r of rows) if (r.key === e.key) r.sync();
     }),
     events.on('settings:preset', () => {

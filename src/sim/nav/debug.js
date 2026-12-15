@@ -6,6 +6,7 @@
  * |---|---|
  * | white / grey | centre line of a drivable edge (grey: private or gated) |
  * | cyan / orange | lane centre lines, forward (a -> b) / backward, with a chevron pointing in the direction of travel |
+ * | pink | a kerbside bus lane (`DE.BUS_LANE`) |
  * | yellow | connection curves across junctions (lane to lane) |
  * | white tick | end of the lanes before a junction (`laneEnd`) |
  * | violet | kerbside parking strips |
@@ -231,11 +232,12 @@ export class NavDebug {
           if (!lanes) continue;
           const s0 = g.laneStart(de);
           const s1 = g.laneEnd(de);
+          const bus = g.busLane(de) ? lanes - 1 : -1;
           for (let lane = 0; lane < lanes; lane++) {
             const off = g.laneOffset(de, lane);
-            const r = dir ? 1.0 : 0.1;
-            const gg = dir ? 0.55 : 0.85;
-            const b = dir ? 0.1 : 1.0;
+            const r = lane === bus ? 1.0 : dir ? 1.0 : 0.1;
+            const gg = lane === bus ? 0.4 : dir ? 0.55 : 0.85;
+            const b = lane === bus ? 0.75 : dir ? 0.1 : 1.0;
             // the lane between the two junction areas
             const parts = Math.max(1, Math.min(60, Math.ceil((s1 - s0) / (br ? 5 : 12))));
             g.sample(de, s0, off, _s, 1);

@@ -19,6 +19,7 @@ import { deckProfile } from './bridges.js';
 import { closestOnPolyline } from '../core/geo.js';
 import { tileNum } from './query.js';
 import { materialName } from './roads/surfaces.js';
+import { rampHeight } from './roads/ramps.js';
 
 const _hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
 
@@ -181,7 +182,8 @@ export class Ground {
       let base;
       let baseType;
       if (p < 0) {
-        base = this.curb;
+        // land; lower at the dropped kerbs of the crossings
+        base = q.ramps && q.ramps.length ? rampHeight(q.ramps, qx / 100, qy / 100, this.curb) : this.curb;
         baseType = 1;
       } else if (q.polyKind[p] === 1) {
         base = 0;

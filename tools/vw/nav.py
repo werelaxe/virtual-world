@@ -63,6 +63,8 @@ SIDEWALK_CLASSES = {"trunk", "trunk_link", "primary", "primary_link", "secondary
 WALK_ON = {"living_street", "service", "track", "pedestrian"}
 
 SIMPLIFY = {"streets": 0.15, "tram": 0.1, "rail": 0.15, "water": 0.5}
+SHORT_EDGE = 0.5                # m: a stretch shorter than this is no edge, its two end nodes become one
+BORDER_SNAP = 0.3               # m: a way that ends this close to the border was clipped there
 SIDE_PROBES = (0.4, 0.8, 1.2, 1.6, 2.0, 2.5, 3.0, 4.0, 5.0, 6.5, 8.0)   # m beyond the kerb
 SIDE_MIN_FREE = 0.8             # m of pavement needed to walk there
 SIDE_SAMPLE = 12.0              # m between samples along an edge
@@ -85,11 +87,11 @@ class _Find:
             p[k], k = root, p[k]
         return root
 
-    def union(self, keep, drop):
+    def union(self, keep, drop, force: bool = False):
         a, b = self.find(keep), self.find(drop)
         if a != b:
-            # an OSM node key always survives a synthetic one
-            if b[0] == "n" and a[0] != "n":
+            # an OSM node key survives a synthetic one, unless the caller insists (a border node keeps its place)
+            if not force and b[0] == "n" and a[0] != "n":
                 a, b = b, a
             self.p[b] = a
 
@@ -186,8 +188,18 @@ class Graph:
                     key = ("c", seg_id, int(round(s * 10)))
                     self.flags[key] |= N_BORDER
                 keyed.append((s, key))
+            # the way leaves the rectangle exactly at one of its own nodes, or was clipped at the border before
+            # it got here: that end is a border node too
+            if a > 0.02 or self._on_border(pts[0]):
+                self.flags[keyed[0][1]] |= N_BORDER
+            if c < L - 0.02 or self._on_border(pts[-1]):
+                self.flags[keyed[-1][1]] |= N_BORDER
             for (sa, ka), (sb, kb) in zip(keyed[:-1], keyed[1:]):
                 self._add_stretch(seg_id, pts, cum, sa, sb, ka, kb, bridge, attrs)
+
+    def _on_border(self, p) -> bool:
+        x0, y0, x1, y1 = self.bounds
+        return min(abs(p[0] - x0), abs(p[0] - x1), abs(p[1] - y0), abs(p[1] - y1)) <= BORDER_SNAP
 
     def _add_stretch(self, seg_id, pts, cum, sa, sb, ka, kb, bridge, attrs) -> None:
         sub = line_substring(pts, sa, sb)
@@ -197,8 +209,12 @@ class Graph:
             self.pos.setdefault(key, p)
             if key[0] == "n" and key[1] in self.node_flags:
                 self.flags[key] |= self.node_flags[key[1]]
-        if sb - sa < 0.25 and ka != kb:
-            self.uf.union(ka, kb)           # too short to be an edge: the two nodes become one
+        if sb - sa < SHORT_EDGE and ka != kb:
+            # too short to be an edge: the two nodes become one; a border node keeps its place on the border
+            if self.flags.get(kb, 0) & N_BORDER and not self.flags.get(ka, 0) & N_BORDER:
+                self.uf.union(kb, ka, force=True)
+            else:
+                self.uf.union(ka, kb, force=bool(self.flags.get(ka, 0) & N_BORDER))
             return
         if ka == kb:
             if len(sub) < 3:
@@ -697,6 +713,10 @@ def build_routes(relations: list[dict], nodes_by_id: dict, way_point: dict, stre
             stop_rows.append([ri, ki, int(round(along * SCALE)), names.index(s.get("name")),
                               int(round(plat[0] * SCALE)), int(round(plat[1] * SCALE))])
         stop_rows.sort(key=lambda row: (row[0], row[1], row[2]))
+        if len(stop_rows) < 2:
+            # a route that cannot carry anyone from one stop to another inside the baked area
+            st["dropped: fewer than 2 stops in the baked area"] += 1
+            continue
         o = {"id": r["id"], "t": kind, "ref": t.get("ref") or "", "n": t.get("name") or ""}
         for key, tag in (("from", "from"), ("to", "to")):
             if t.get(tag):
@@ -854,6 +874,7 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
             way_point.setdefault(a["id"], ((c.x, c.y), t.get("name")))
     routes, route_st = build_routes(relations, nodes_by_id, way_point, streets, tram, seg_by_id, names, bounds, log)
     n_psv = 0
+    contra = Counter()
     for r in routes:                    # a closed stretch that a bus or trolleybus route uses is a bus lane
         if r["t"] == "tram":
             continue
@@ -863,7 +884,15 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
                 if e["f"] & E_PRIVATE and not e["f"] & E_PSV:
                     e["f"] |= E_PSV
                     n_psv += 1
-    log(f"  routes: {dict(route_st)}, {n_psv} closed edges opened to public transport ({time.time() - t0:.1f}s)")
+                if (k > 0 and e["lf"] == 0) or (k < 0 and e["lb"] == 0):
+                    # a contraflow bus lane: the route is the authority, buses may run against the car one-way
+                    t = e["seg"].tags if e.get("seg") is not None else {}
+                    tagged = "no" in (t.get("oneway:bus"), t.get("oneway:psv"), t.get("oneway:trolleybus"),
+                                      t.get("busway"), t.get("busway:left"), t.get("busway:right")) or \
+                        "opposite_lane" in (t.get("busway"), t.get("busway:left"), t.get("busway:right"))
+                    contra["tagged" if tagged else "untagged"] += 1
+    log(f"  routes: {dict(route_st)}, {n_psv} closed edges opened to public transport, route refs against a car "
+        f"one-way: {dict(contra)} ({time.time() - t0:.1f}s)")
 
     # ---- squares, stations
     squares = []

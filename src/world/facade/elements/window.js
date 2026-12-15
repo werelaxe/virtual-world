@@ -161,7 +161,7 @@ function pediment(W, x0, x1, y, rise, proj, n) {
     const bx = pts[2 * i + 2];
     const by = pts[2 * i + 3];
     // tympanum
-    W.tri([ax, y, p, bx, y, p, bx, by, p], [0, 0, 1]);
+    if (by - y > 1e-3) W.tri([ax, y, p, bx, y, p, bx, by, p], [0, 0, 1]);
     if (ay - y > 1e-3) W.tri([ax, y, p, bx, by, p, ax, ay, p], [0, 0, 1]);
     // raking top
     const l = Math.hypot(bx - ax, by - ay) || 1;

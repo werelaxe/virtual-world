@@ -33,9 +33,11 @@ export function formatValue(def, value) {
  * The bare control of a setting, bound both ways to `ctx.settings`.
  * @param {import('../core/engine.js').Ctx} ctx
  * @param {import('../core/settings.js').SettingDef} def
+ * @param {{chips?: boolean}} [opts] `chips`: show every option of a select as a button that wraps onto lines
+ *   (for a panel with room to spare: the weather, the clouds)
  * @returns {{el: HTMLElement, value: HTMLElement|null, sync: () => void}} `value`: the read-out of a range
  */
-export function settingControl(ctx, def) {
+export function settingControl(ctx, def, opts) {
   const settings = ctx.settings;
   const id = `vw-set-${def.key.replace(/[^\w-]/g, '-')}`;
   if (def.type === 'bool') {
@@ -48,8 +50,9 @@ export function settingControl(ctx, def) {
   if (def.type === 'select') {
     // A few short options read best side by side; long lists go into a native list.
     const chars = def.options.reduce((n, o) => n + String(o.label).length, 0);
-    if (def.options.length <= 4 && chars <= 24) {
-      const el = h('div', { class: 'vw-seg', role: 'group', id, 'aria-label': def.label });
+    const chips = !!(opts && opts.chips);
+    if (chips || (def.options.length <= 4 && chars <= 24)) {
+      const el = h('div', { class: chips ? 'vw-chips' : 'vw-seg', role: 'group', id, 'aria-label': def.label });
       const buttons = def.options.map((o) => {
         const b = h('button', { 'aria-pressed': 'false', onclick: () => settings.set(def.key, o.value) }, String(o.label));
         el.appendChild(b);
@@ -101,11 +104,12 @@ export function settingControl(ctx, def) {
  * changed the value.
  * @param {import('../core/engine.js').Ctx} ctx
  * @param {import('../core/settings.js').SettingDef} def
+ * @param {{chips?: boolean}} [opts] see `settingControl`; a row with chips puts them on a line of their own
  * @returns {{el: HTMLElement, key: string, sync: () => void}}
  */
-export function settingRow(ctx, def) {
+export function settingRow(ctx, def, opts) {
   const settings = ctx.settings;
-  const c = settingControl(ctx, def);
+  const c = settingControl(ctx, def, opts);
   const reset = h(
     'button',
     { class: 'vw-set-reset', title: 'Вернуть значение по умолчанию', 'aria-label': `Вернуть значение по умолчанию: ${def.label}`, onclick: () => settings.reset(def.key) },
@@ -119,7 +123,8 @@ export function settingRow(ctx, def) {
     def.label,
     def.description || restartNote ? h('small', null, def.description || '', restartNote ? h('span', { class: 'vw-restart' }, def.description ? ' · ' : '', 'нужна перезагрузка страницы') : null) : null,
   );
-  const el = h('div', { class: 'vw-set-row', dataset: { key: def.key } }, label, h('div', { class: 'vw-set-ctl' }, c.el, c.value), reset);
+  const wide = c.el.classList.contains('vw-chips');
+  const el = h('div', { class: `vw-set-row${wide ? ' vw-set-wide' : ''}`, dataset: { key: def.key } }, label, h('div', { class: 'vw-set-ctl' }, c.el, c.value), reset);
   const sync = () => {
     c.sync();
     el.classList.toggle('vw-changed', settings.isOverridden(def.key));

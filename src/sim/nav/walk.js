@@ -444,6 +444,18 @@ export class WalkNet {
   /* -------------------------------------------------------------------------------------------- routes */
 
   /**
+   * Is there a walk at all between two lanes? A lookup in precomputed components: islands of footways that
+   * touch nothing else (a path in a closed courtyard, a pier) answer false at once instead of after a search
+   * of the whole city.
+   * @param {number} fromWd @param {number} toWd
+   */
+  connected(fromWd, toWd) {
+    const comp = this.graph.walkComp;
+    if (!comp) return true;
+    return comp[this.graph.startNode(wdDe(fromWd))] === comp[this.graph.endNode(wdDe(toWd))];
+  }
+
+  /**
    * Shortest walk between two lanes: along pavements, footways and paths, across streets at crossings (and
    * anywhere on quiet streets), straight across squares.
    * @param {number} fromWd the walker is on this directed walk lane
@@ -461,7 +473,9 @@ export class WalkNet {
     path.count = 0;
     path.length = 0;
     path.cost = 0;
+    this.expanded = 0;
     if (!(fromWd >= 0 && fromWd < S && toWd >= 0 && toWd < S)) return false;
+    if (!this.connected(fromWd, toWd)) return false;
     if (!this._g) {
       this._g = new Float32Array(S);
       this._from = new Int32Array(S);

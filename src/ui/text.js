@@ -229,6 +229,21 @@ export function compassPoint(deg, long = false) {
   return (long ? COMPASS_LONG : COMPASS_SHORT)[k];
 }
 
+const WIND_NAMES = ['северный', 'северо-восточный', 'восточный', 'юго-восточный', 'южный', 'юго-западный', 'западный', 'северо-западный'];
+
+/** A wind by the direction it blows from: `windName(270)` -> `'западный'`. */
+export function windName(fromDeg) {
+  if (!Number.isFinite(fromDeg)) return '';
+  return WIND_NAMES[Math.round((((fromDeg % 360) + 360) % 360) / 45) % 8];
+}
+
+/** Air temperature as a weather report prints it: `12.4` -> `"+12°"`, `-3` -> `"−3°"`, `0.2` -> `"0°"`. */
+export function fmtTemp(celsius) {
+  if (!Number.isFinite(celsius)) return '';
+  const t = Math.round(celsius);
+  return `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`;
+}
+
 /* -------------------------------------------------------------------------------------------- streets */
 
 // Type words of a street name, as they are written on the city's plates (docs/style/street.md §3.2).

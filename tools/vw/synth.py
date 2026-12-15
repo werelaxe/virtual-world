@@ -23,7 +23,7 @@ from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
 from .config import TILE_SIZE, City
-from .geo import bearing_deg, unit_hash
+from .geo import bearing_deg, point_in_tile, unit_hash, wrap_bearing
 from .geom import line_substring, polygons
 from .ground import area_kind, bridge_intervals
 from .roads import Seg, load_network
@@ -618,10 +618,12 @@ def run(city: City, cache: Cache, log=print) -> dict:
         info.update(st)
         for p in props:
             e, nn = p.pop("e"), p.pop("n")
-            i, j = math.floor(e / T), math.floor(nn / T)
+            (i, j), x, y = point_in_tile(e, nn, T)
             if not (i0 <= i <= i1 and j0 <= j <= j1):
                 continue
-            o = {"k": p.pop("k"), "x": int(round((e - i * T) * 100)), "y": int(round((nn - j * T) * 100))}
+            o = {"k": p.pop("k"), "x": x, "y": y}
+            if "d" in p:
+                p["d"] = wrap_bearing(p["d"])
             o.update(p)
             o["g"] = 1
             layer.add(i, j, "props", o)

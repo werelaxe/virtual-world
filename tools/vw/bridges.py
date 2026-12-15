@@ -23,7 +23,7 @@ from shapely.geometry import LineString, MultiLineString, Point, box
 from shapely.ops import linemerge, unary_union
 
 from .config import City
-from .geom import clean, line_substring, pairs, polygonal, smoothstep
+from .geom import clean, line_substring, pairs, point_at, polygonal, smoothstep
 from .roads import Seg, load_network
 from .store import Cache
 
@@ -34,6 +34,7 @@ LAYER_STEP = 5.5        # extra height per layer above 1
 MAX_SLOPE = {"road": 0.07, "rail": 0.04, "tram": 0.06, "foot": 0.35}
 HARD_SLOPE = {"road": 0.12, "rail": 0.07, "tram": 0.09, "foot": 0.7}   # never steeper; the rise gives way instead
 MAX_EXTENSION = {"road": 140.0, "rail": 220.0, "tram": 120.0, "foot": 0.0}
+END_STEP = 0.3          # m: a way may leave a deck at most this far above (or below) kerb level
 
 
 def deck_height(ax: list[tuple[float, float]], L: float, rise: float, ramp: float, e: float, n: float,
@@ -309,6 +310,7 @@ def run(city: City, cache: Cache, log=print) -> None:
     order = sorted(groups.items(), key=lambda kv: min(net[k].id for k in kv[1]))
     n_ext = 0
     n_low = 0
+    n_free = 0
     for root, g in order:
         gap = gaps.get(root, [])
         all_ways = g + gap
@@ -384,6 +386,13 @@ def run(city: City, cache: Cache, log=print) -> None:
                     n_low += 1
                 ramp = round(min(0.5, max(0.01, ramp_len / axis.length)), 3)
             rise = round(rise, 2)
+        # ------------------------------------------------------------ every way leaves the deck at kerb level
+        if rise > END_STEP:
+            got_ext = _extend_free_ends(net, node_ends, intervals, axis, rise, ramp)
+            for ln, hw in got_ext:
+                ext_lines.append((ln, hw))
+            n_free += len(got_ext)
+        intervals = _merge_intervals(intervals)
         # ------------------------------------------------------------ deck polygon
         has_sidewalk_ways = any(s.fam == "foot" for s in segs) and kind != "foot"
         oi_set = {way_outline[k] for k in g if k in way_outline}
@@ -440,19 +449,24 @@ def run(city: City, cache: Cache, log=print) -> None:
                "ax": [round(v, 2) for pt in axis.coords for v in pt[:2]],
                "L": round(L, 2), "rise": float(rise), "ramp": float(ramp), "th": th, "wt": 1 if wt else 0,
                "need": round(need, 2),
-               "members": [[net[k].id, round(s0, 2), round(s1, 2)] for k, s0, s1 in intervals]}
+               "members": [[net[k].id, round(s0, 2), round(s1, 2)] for k, s0, s1 in intervals],
+               "_iv": intervals}
         if name:
             rec["n"] = name
         bridges.append(rec)
 
+    n_ramps = _side_ramps(net, node_ends, bridges, log)
+    for b in bridges:
+        b.pop("_iv", None)
     cache.save("bridges", bridges)
     n_wt = sum(b["wt"] for b in bridges)
     kinds: dict[str, int] = {}
     for b in bridges:
         kinds[b["k"]] = kinds.get(b["k"], 0) + 1
     log(f"  bridges: {len(bridges)} ({n_wt} over water, {len(bridges) - n_wt} dry; {kinds}); "
-        f"{len(gap_ways)} gap ways joined into viaducts, {n_ext} approach extensions, "
-        f"{n_low} flyovers too short to reach clearance at a plausible gradient (kept low)")
+        f"{len(gap_ways)} gap ways joined into viaducts, {n_ext} approach extensions, {n_free} ways carried on "
+        f"along the ramps to kerb level, {n_ramps} side ramps and stairs, {n_low} flyovers too short to reach "
+        f"clearance at a plausible gradient (kept low)")
 
 
 def _only_meets_at_nodes(a: LineString, b: LineString, sa: Seg, sb: Seg) -> bool:
@@ -583,3 +597,296 @@ def _extend(net: list[Seg], node_ends: dict, k_end: int, at_end: bool, need: flo
         node = s.nd[0] if e else s.nd[-1]
         out_dir = _dir_at(s, not e)
     return got, pieces, pts, None
+
+
+def _merge_intervals(intervals: list[tuple[int, float, float]]) -> list[tuple[int, float, float]]:
+    """Union of the stretches of each way (several walks may claim the same approach way), in first-seen order."""
+    by: dict[int, list[list[float]]] = {}
+    for k, s0, s1 in intervals:
+        by.setdefault(k, []).append([s0, s1])
+    out = []
+    for k, lst in by.items():
+        lst.sort()
+        cur = list(lst[0])
+        for a, b in lst[1:]:
+            if a <= cur[1] + 0.01:
+                cur[1] = max(cur[1], b)
+            else:
+                out.append((k, cur[0], cur[1]))
+                cur = [a, b]
+        out.append((k, cur[0], cur[1]))
+    return out
+
+
+def _free_ends(net: list[Seg], intervals: list[tuple[int, float, float]]) -> list[tuple[int, float, int]]:
+    """Ends of the bridge's way stretches that no other stretch of the bridge continues.
+
+    Returns [(way index, s, sign)]: `s` metres along the way, `sign` +1 when leaving the stretch means moving
+    forward along the way, -1 backward."""
+    by_way: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    at_node: dict[int, int] = defaultdict(int)
+    for k, s0, s1 in intervals:
+        seg = net[k]
+        by_way[k].append((s0, s1))
+        if s0 <= 0.05:
+            at_node[seg.nd[0]] += 1
+        if s1 >= seg.length - 0.05:
+            at_node[seg.nd[-1]] += 1
+    out = []
+    for k, s0, s1 in intervals:
+        seg = net[k]
+        for s, sign in ((s0, -1), (s1, 1)):
+            on_node = s <= 0.05 if sign < 0 else s >= seg.length - 0.05
+            if on_node:
+                if at_node[seg.nd[0] if sign < 0 else seg.nd[-1]] >= 2:
+                    continue
+            elif any((a, b) != (s0, s1) and a - 0.05 <= s <= b + 0.05 for a, b in by_way[k]):
+                continue
+            out.append((k, s, sign))
+    return out
+
+
+def _axis_out(axis: LineString, at_start: bool) -> tuple[float, float]:
+    """Unit direction pointing out of the axis at its start or end."""
+    L = axis.length
+    a = axis.interpolate(0.0 if at_start else L)
+    b = axis.interpolate(min(5.0, L / 2) if at_start else max(0.0, L - 5.0))
+    d = math.hypot(a.x - b.x, a.y - b.y) or 1.0
+    return (a.x - b.x) / d, (a.y - b.y) / d
+
+
+def _extend_free_ends(net: list[Seg], node_ends: dict, intervals: list[tuple[int, float, float]], axis: LineString,
+                      rise: float, ramp: float, curb: float = 0.15) -> list[tuple[LineString, float]]:
+    """Carry every way that ends on the deck above kerb level on along its continuation to the end of the axis.
+
+    The profile of a deck is a function of the position along its axis. When the axis was extended along one
+    carriageway, the parallel carriageway, the tram tracks and the sidewalks of the same bridge used to stop
+    where their bridge tag stops, high up on the ramp, and their ground continuation started at kerb level: a
+    vertical step of up to 6 m. Each such free end is walked on (the rest of its way, then the straightest
+    continuation of the same family) until its projection reaches the end of the axis. Ends that leave the deck
+    sideways (stairs, slip roads) are left alone: the axis profile cannot describe them.
+
+    Appends the walked stretches to `intervals`; returns [(line, half width)] for the deck polygon.
+    """
+    L = axis.length
+    ax = [(float(x), float(y)) for x, y, *_ in axis.coords]
+    outs = (_axis_out(axis, True), _axis_out(axis, False))
+    found = []
+    for k, s, sign in _free_ends(net, intervals):
+        seg = net[k]
+        (x, y), d = point_at(seg.pts, s)
+        if deck_height(ax, L, rise, ramp, x, y, curb) - curb <= END_STEP:
+            continue
+        s_ax = axis.project(Point(x, y))
+        start_side = s_ax < L / 2
+        need = 1.3 * (s_ax if start_side else L - s_ax) + 2.0       # ways curve: walk a little further
+        ox, oy = outs[0] if start_side else outs[1]
+        if d[0] * sign * ox + d[1] * sign * oy < 0.4:
+            continue
+        pieces: list[tuple[int, float, float]] = []
+        pts = [(x, y)]
+        got = 0.0
+        if sign > 0:
+            s1 = min(seg.length, s + need)
+            if s1 - s > 0.05:
+                pieces.append((k, s, s1))
+                pts += line_substring(seg.pts, s, s1)[1:]
+                got = s1 - s
+            reached = s1 >= seg.length - 1e-6
+        else:
+            s0 = max(0.0, s - need)
+            if s - s0 > 0.05:
+                pieces.append((k, s0, s))
+                sub = line_substring(seg.pts, s0, s)
+                sub.reverse()
+                pts += sub[1:]
+                got = s - s0
+            reached = s0 <= 1e-6
+        if got < need and reached:
+            g2, p2, pts2, _ = _extend(net, node_ends, k, sign > 0, need - got, _fam_group(seg.fam))
+            pieces += p2
+            pts += pts2[1:]
+        if not pieces or len(pts) < 2:
+            continue
+        intervals.extend(pieces)
+        found.append((LineString(pts), max(net[p[0]].hw for p in pieces)))
+    return found
+
+
+#: steepest mean gradient of a side ramp by what it carries (stairs are steep; the smoothstep profile is 1.5 times
+#: steeper at its middle than on average)
+RAMP_SLOPE = {"steps": 0.45, "foot": 0.10, "road": 0.08, "tram": 0.05, "rail": 0.03}
+RAMP_MAX = 260.0
+
+
+def _ramp_family(seg: Seg) -> str:
+    if seg.fam == "foot":
+        return "steps" if seg.tags.get("highway") == "steps" else "foot"
+    return seg.fam if seg.fam in ("road", "tram", "rail") else "foot"
+
+
+def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print) -> int:
+    """Give every way that leaves a raised deck sideways a ramp down to kerb level: a bridge of its own.
+
+    A slip road, a staircase or a diverging track that meets a deck where the deck stands more than END_STEP
+    above kerb level (a node of the deck's ways) cannot follow the deck's axis profile. It gets its own
+    BridgePiece whose deck is the way buffered by its width, from the meeting node J down along the way (and its
+    straightest continuation) to the point G where a ramp of the family's gradient reaches kerb level. The
+    profile function of docs/data-format.md is symmetric, so the ramp's axis runs from a point M beyond J (as far
+    from J as G is, straight on over the main deck) through J to G, with `ramp` 0.5: the profile peaks at J at
+    the height of the main deck and falls to kerb level at G. The ramp's deck polygon leaves out the main deck.
+    Appends to `bridges`; returns the number of ramps.
+    """
+    node_ways: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for k, s in enumerate(net):
+        for idx, nid in enumerate(s.nd):
+            node_ways[nid].append((k, idx))
+    claimed: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    for b in bridges:
+        for k, s0, s1 in b["_iv"]:
+            claimed[k].append((s0, s1))
+
+    def on_a_deck(k: int, s: float, sign: int) -> bool:
+        """Is the way already on a deck just beyond position s in direction sign?"""
+        probe = s + sign * 0.3
+        return any(a - 0.01 <= probe <= b + 0.01 for a, b in claimed.get(k, ()))
+
+    n = 0
+    n_on_deck = 0
+    # two rounds: a way put on a deck in the first round may itself lead off the deck sideways
+    for _round in range(2):
+        # the raised nodes of every deck: a way that runs from one of them to another lies on the deck
+        deck_nodes: dict[int, int] = {}
+        starts = []           # (bridge, way index, s, sign, (jx, jy), H above kerb level)
+        for bi, b in enumerate(bridges):
+            if b["rise"] <= END_STEP:
+                continue
+            ax = [(b["ax"][q], b["ax"][q + 1]) for q in range(0, len(b["ax"]), 2)]
+            for k, s0, s1 in b["_iv"]:
+                seg = net[k]
+                for idx, nid in enumerate(seg.nd):
+                    if nid in deck_nodes or not (s0 - 0.05 <= seg.cum[idx] <= s1 + 0.05):
+                        continue
+                    jx, jy = seg.pts[idx]
+                    H = deck_height(ax, b["L"], b["rise"], b["ramp"], jx, jy) - 0.15
+                    if H <= END_STEP:
+                        continue
+                    deck_nodes[nid] = bi
+                    for kw, iw in node_ways.get(nid, ()):
+                        for sign in (1, -1):
+                            if not ((sign > 0 and iw == len(net[kw].nd) - 1) or (sign < 0 and iw == 0)):
+                                starts.append((bi, kw, net[kw].cum[iw], sign, (jx, jy), H, iw))
+            # stretches that end on the deck between nodes (an extension stopped there): carry them on as ramps
+            for k, s, sign in _free_ends(net, b["_iv"]):
+                (jx, jy), _ = point_at(net[k].pts, s)
+                H = deck_height(ax, b["L"], b["rise"], b["ramp"], jx, jy) - 0.15
+                if H > END_STEP:
+                    starts.append((bi, k, s, sign, (jx, jy), H, None))
+        for bi, kw, sJ, sign, (jx, jy), H, iw in starts:
+            b = bridges[bi]
+            deck = b["g"]
+            if True:
+                if True:
+                    if True:
+                        w = net[kw]
+                        if w.tunnel or w.tags.get("highway") in ("construction", "proposed"):
+                            continue
+                        if True:
+                            if on_a_deck(kw, sJ, sign):
+                                continue
+                            if iw is not None:
+                                # the way reaches another raised node of a deck before it ends: it lies on the deck
+                                q = iw + sign
+                                hit = None
+                                while 0 <= q < len(w.nd):
+                                    if w.nd[q] in deck_nodes:
+                                        hit = q
+                                        break
+                                    q += sign
+                                if hit is not None:
+                                    a, c = sorted((sJ, w.cum[hit]))
+                                    b["_iv"].append((kw, a, c))
+                                    b["members"].append([w.id, round(a, 2), round(c, 2)])
+                                    claimed[kw].append((a, c))
+                                    sub = LineString(line_substring(w.pts, a, c))
+                                    b["g"] = polygonal(unary_union([b["g"], shapely.buffer(sub, w.hw + 0.3, cap_style="flat")]))
+                                    if b["g"].geom_type == "MultiPolygon":
+                                        b["g"] = max(b["g"].geoms, key=lambda p: p.area)
+                                    n_on_deck += 1
+                                    continue
+                            fam = _ramp_family(w)
+                            want = min(RAMP_MAX, 1.5 * H / RAMP_SLOPE[fam])
+                            pieces, pts = _walk_from(net, node_ends, kw, sJ, sign, want)
+                            if not pieces:
+                                continue
+                            line = LineString(pts)
+                            if line.length < 1.0:
+                                continue
+                            a, c = (sJ, w.length) if sign > 0 else (0.0, sJ)
+                            rest = LineString(line_substring(w.pts, a, c)) if c - a > 0.05 else None
+                            if rest is not None and shapely.buffer(deck, 0.5).contains(rest):
+                                # a crossing or a sidewalk on the deck itself that is not tagged as a bridge: it lies
+                                # on the deck, so it is carried by it
+                                b["_iv"].append((kw, a, c))
+                                b["members"].append([w.id, round(a, 2), round(c, 2)])
+                                claimed[kw].append((a, c))
+                                n_on_deck += 1
+                                continue
+                            Lw = line.length
+                            if 1.5 * H / Lw > 0.75:
+                                continue      # the way ends too soon for any ramp (stairs mapped short): leave it
+                            (x1, y1) = pts[1]
+                            d = math.hypot(x1 - jx, y1 - jy) or 1.0
+                            mx, my = jx - (x1 - jx) / d * Lw, jy - (y1 - jy) / d * Lw
+                            axis = LineString([(mx, my)] + pts)
+                            hw = max(net[p[0]].hw for p in pieces)
+                            extra = 0.6 if fam == "road" else 0.3
+                            poly = shapely.buffer(line, hw + extra, cap_style="flat", join_style="round", quad_segs=3)
+                            poly = clean(shapely.difference(poly, shapely.buffer(deck, 0.01)), 1.0)
+                            if poly.is_empty:
+                                continue
+                            if poly.geom_type == "MultiPolygon":
+                                poly = max(poly.geoms, key=lambda p: shapely.intersection(line, p).length + 1e-6 * p.area)
+                            for kk, a, c in pieces:
+                                claimed[kk].append((a, c))
+                            kind = "road" if fam == "road" else ("rail" if fam in ("rail", "tram") else "foot")
+                            rec = {"id": len(bridges) + 1, "k": kind, "g": poly,
+                                   "ax": [round(v, 2) for pt in axis.coords for v in pt[:2]],
+                                   "L": round(axis.length, 2), "rise": round(H, 2), "ramp": 0.5,
+                                   "th": round(min(0.8, max(0.3, H * 0.15)), 2), "wt": 0, "need": 0.0, "ramp_of": b["id"],
+                                   "members": [[net[kk].id, round(a, 2), round(c, 2)] for kk, a, c in pieces],
+                                   "_iv": []}
+                            if b.get("n"):
+                                rec["n"] = b["n"]
+                            bridges.append(rec)
+                            n += 1
+    log(f"  {n_on_deck} unbridged way stretches between raised deck nodes put on their deck")
+    return n
+
+
+def _walk_from(net: list[Seg], node_ends: dict, k: int, s: float, sign: int, need: float):
+    """Walk `need` metres from position `s` of way `k` in direction `sign` (+1 forward), then on along the
+    straightest continuation of the same family. Returns ([(way index, s0, s1)], polyline points)."""
+    seg = net[k]
+    (x, y), _ = point_at(seg.pts, s)
+    pts = [(x, y)]
+    pieces: list[tuple[int, float, float]] = []
+    if sign > 0:
+        s1 = min(seg.length, s + need)
+        if s1 - s > 0.05:
+            pieces.append((k, s, s1))
+            pts += line_substring(seg.pts, s, s1)[1:]
+        got, reached = s1 - s, s1 >= seg.length - 1e-6
+    else:
+        s0 = max(0.0, s - need)
+        if s - s0 > 0.05:
+            pieces.append((k, s0, s))
+            sub = line_substring(seg.pts, s0, s)
+            sub.reverse()
+            pts += sub[1:]
+        got, reached = s - s0, s0 <= 1e-6
+    if got < need and reached and pieces:
+        g2, p2, pts2, _ = _extend(net, node_ends, k, sign > 0, need - got, _fam_group(seg.fam))
+        pieces += p2
+        pts += pts2[1:]
+    return pieces, pts

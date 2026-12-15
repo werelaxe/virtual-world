@@ -7,7 +7,7 @@
 import { Vector3 } from 'three';
 import { h, setText, setHidden, icon, ICONS } from './dom.js';
 import { drawPlaces, drawPlayer } from './mapData.js';
-import { NBSP, buildingLabel, compassPoint, fmtClock, fmtDate, fmtDist, fmtNum, splitStreetName, WATER_KINDS, keyName } from './text.js';
+import { NBSP, buildingLabel, compassPoint, fmtClock, fmtDate, fmtDist, fmtNum, fmtTemp, splitStreetName, WATER_KINDS, keyName } from './text.js';
 
 const SLOTS = ['tl', 'tc', 'tr', 'bl', 'bc', 'br'];
 const POINTS = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'];
@@ -168,6 +168,9 @@ export function createHud(app) {
   const clockDate = h('span');
   const clock = h('div', { class: 'vw-clock' }, clockDate, clockTime);
   place('tr', clock, 10);
+  // The weather under the clock, in words, when the weather system runs: «пасмурно, +12°».
+  const weatherEl = h('div', { class: 'vw-hud-weather', hidden: true });
+  place('tr', weatherEl, 15);
   const menuBtn = h('button', { class: 'vw-hud-btn', title: 'Меню (Tab)', 'aria-label': 'Меню', onclick: () => app.api.openMenu() }, icon(ICONS.menu, 20));
   const mapBtn = h('button', { class: 'vw-hud-btn', title: 'Карта (M)', 'aria-label': 'Карта', onclick: () => app.api.openMenu('map') }, icon(ICONS.map, 20));
   const camBtn = h('button', { class: 'vw-hud-btn', title: 'Фоторежим (P)', 'aria-label': 'Фоторежим', onclick: () => app.api.setPhotoMode(true) }, icon(ICONS.camera, 20));
@@ -239,17 +242,21 @@ export function createHud(app) {
     }
     const key0 = keyName(input.bindingOf('interact')[0] || 'KeyE');
     setText(targetKey, key0);
+    // A finger has no key to press: the hint itself is the button there.
+    const touch = app.state.touch;
+    setHidden(targetKey, touch);
+    const more = touch ? ' ›' : '';
     if (aim.kind === 'place') {
       const p = aim.place;
       setText(targetTitle, p.name);
       const meta = [p.year, p.style].filter(Boolean).join(' · ');
       setText(targetSub, aim.near && aim.dist > 60 ? [meta, `в${NBSP}${fmtDist(aim.dist)}`].filter(Boolean).join(' · ') : meta);
-      setText(targetHintText, p.text ? 'о месте' : 'подробнее');
+      setText(targetHintText, (p.text ? 'о месте' : 'подробнее') + more);
     } else {
       const label = buildingLabel(aim.building);
       setText(targetTitle, label.title);
       setText(targetSub, label.sub);
-      setText(targetHintText, 'подробнее');
+      setText(targetHintText, 'подробнее' + more);
     }
     setHidden(targetSub, !targetSub.textContent);
     target.classList.add('vw-on');
@@ -355,6 +362,12 @@ export function createHud(app) {
         clockAt = now + 500;
         setText(clockTime, fmtClock(env.time));
         setText(clockDate, fmtDate(env.dayOfYear));
+        const w = ctx.world && ctx.world.weather;
+        const wl = w && typeof w.label === 'string' && w.label ? w.label.charAt(0).toLowerCase() + w.label.slice(1) : '';
+        const wt = w && Number.isFinite(w.temperature) ? fmtTemp(w.temperature) : '';
+        const wText = [wl, wt].filter(Boolean).join(', ');
+        setHidden(weatherEl, !wText);
+        if (wText) setText(weatherEl, wText);
         // The plan is paper-bright: at night it steps back.
         const dim = (1 - 0.4 * Math.max(0, Math.min(1, env.night || 0))).toFixed(2);
         if (dim !== mmDim) {

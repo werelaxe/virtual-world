@@ -40,7 +40,9 @@ export const LIT_NEVER = 3;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (range, t) => range[0] + (range[1] - range[0]) * t;
 const RUST_MAT = { none: MAT_PLASTER, banded: MAT_RUST_BANDED, block: MAT_RUST_BLOCK, rock: MAT_RUST_ROCK };
-const NO_DOOR_TYPES = new Set(['shop', 'garage', 'emergency', 'exit', 'basement', 'parking']);
+const NO_DOOR_TYPES = new Set(['garage', 'emergency', 'exit', 'basement', 'parking']);
+/** Mapped entrance types that are the front door of a staircase (arch.md 2.2). */
+const FRONT_DOOR_TYPES = new Set(['main', 'staircase', 'home']);
 const SHOP_POI = /^(shop|craft|amenity:(cafe|restaurant|bar|pub|fast_food|bank|pharmacy|ice_cream|food_court|bureau_de_change|post_office|cinema|theatre|nightclub)|tourism:(hotel|hostel|museum|gallery)|office)/;
 
 function weighted(pairs, t) {
@@ -291,9 +293,27 @@ function planFront(vp, seg, ctx, main) {
     seg.cols[k] = COL_DOOR;
     return true;
   };
+  // Mapped entrances: `main`, `staircase` and `home` are front doors (at most one per 18 m of front); `shop`, and
+  // on a trading front the untyped ones, are shop doors; an untyped one is the front door of a front without one.
+  const ents = seg.entrances || [];
+  const axisOf = (s) => clamp(Math.floor((s - seg.m0) / a), 0, N - 1);
+  const trading = !vp.noShops && (seg.pois > 0 || (st.shops && seg.street >= 2));
+  const maxDoors = Math.max(1, Math.round(seg.L / 18));
+  seg.shopDoorK = new Set();
   let doors = 0;
-  for (const s of seg.entrances || []) {
-    if (doorAt(clamp(Math.floor((s - seg.m0) / a), 0, N - 1), true)) doors++;
+  for (const e of ents) if (FRONT_DOOR_TYPES.has(e.type) && doors < maxDoors && doorAt(axisOf(e.s), true)) doors++;
+  for (const e of ents) {
+    if (FRONT_DOOR_TYPES.has(e.type)) continue;
+    if ((e.type === 'shop' && !vp.noShops) || trading) seg.shopDoorK.add(axisOf(e.s));
+  }
+  if (!doors && !vp.mappedDoors) {
+    for (const e of ents) {
+      if (FRONT_DOOR_TYPES.has(e.type) || seg.shopDoorK.has(axisOf(e.s))) continue;
+      if (doorAt(axisOf(e.s), true)) {
+        doors++;
+        break;
+      }
+    }
   }
   if (main && !doors && !vp.mappedDoors && !vp.noDoor) {
     let k;
@@ -306,7 +326,7 @@ function planFront(vp, seg, ctx, main) {
 
   // 5. Shop fronts.
   const shopY1 = groundTop - 0.4;
-  const thr = seg.pois > 0 ? 1.01 : !st.shops || vp.noShops ? 0 : seg.street >= 2 ? 0.85 : seg.street === 1 ? 0.4 : 0.15;
+  const thr = vp.noShops ? 0 : seg.pois > 0 || seg.shopDoorK.size ? 1.01 : !st.shops ? 0 : seg.street >= 2 ? 0.85 : seg.street === 1 ? 0.4 : 0.15;
   if (B.shopT < thr && shopY1 - 0.55 >= 2.1 && seg.kind === KIND_STREET) {
     let run = 0;
     for (let k = 0; k <= N; k++) {
@@ -316,10 +336,16 @@ function planFront(vp, seg, ctx, main) {
       }
       if (run > 0) {
         const k0 = k - run;
-        const doorK = run >= 2 ? k0 + Math.floor(u('shopdoor' + k0) * run) : -1;
+        // Mapped shop entrances first; otherwise one door per run and another every four axes.
+        let mapped = 0;
+        for (let q = k0; q < k; q++) if (seg.shopDoorK.has(q) && mapped < Math.ceil(run / 2)) mapped++;
+        const doorK = mapped ? -1 : run >= 2 ? k0 + Math.floor(u('shopdoor' + k0) * run) : -1;
+        let placed = 0;
         for (let q = k0; q < k; q++) {
           const xc = cellX(seg, q) + a / 2;
-          if (q === doorK || (run >= 6 && (q - k0) % 4 === 1 && q !== doorK)) {
+          const isDoor = mapped ? seg.shopDoorK.has(q) && placed < mapped : q === doorK || (run >= 6 && (q - k0) % 4 === 1);
+          if (isDoor) {
+            placed++;
             const w = Math.min(1.2, a - 0.8);
             addOpening(seg, { type: COL_SHOPDOOR, x0: xc - w / 2, x1: xc + w / 2, y0: 0.3, y1: Math.min(shopY1, 3.0), head: HEAD_FLAT, rise: 0 });
             seg.cols[q] = COL_SHOPDOOR;
@@ -429,8 +455,9 @@ function planCourt(vp, seg) {
     const y1 = Math.min(0.3 + 2.1, fl0.y1 - 0.3);
     if (y1 > 2.0) addOpening(seg, { type: COL_DOOR, x0: xc - 0.5, x1: xc + 0.5, y0: 0.3, y1, head: HEAD_FLAT, rise: 0, back: true });
   }
-  for (const s of seg.entrances || []) {
-    const k = clamp(Math.floor((s - seg.m0) / a), 0, N - 1);
+  for (const e of seg.entrances || []) {
+    if (e.type === 'shop') continue;
+    const k = clamp(Math.floor((e.s - seg.m0) / a), 0, N - 1);
     if (seg.cols[k] !== COL_WIN) continue;
     seg.cols[k] = COL_STAIR;
     const xc = cellX(seg, k) + a / 2;
@@ -603,7 +630,7 @@ function composeVolume(vp, ctx) {
     if (s.kind === KIND_COURT && s.L >= 6) vp.hasCourt = true;
     if (s.kind === KIND_STREET && (!main || s.L > main.L)) main = s;
     if (s.mouths && s.mouths.length) vp.hasMouths = true;
-    if (s.entrances && s.entrances.length && s.kind === KIND_STREET) vp.mappedDoors = true;
+    if (s.kind === KIND_STREET && s.entrances && s.entrances.some((e) => FRONT_DOOR_TYPES.has(e.type))) vp.mappedDoors = true;
   }
   if (!main && vp.allFront) for (const s of segs) if (s.kind === KIND_COURT && (!main || s.L > main.L)) main = s;
   if (vp.vol.sibling) vp.noDoor = vp.noDoor || !vp.vol.mainPart;
@@ -654,6 +681,78 @@ function streetClass(seg, ways) {
   return cls;
 }
 
+/**
+ * Mouths of a carved passage on the outline of the whole building: the stretches of wall behind which none of
+ * the lower halves stands (docs/data-format.md, "Building passages"). Found from the geometry itself rather than
+ * from `ao`, so that a mouth on a part whose outline differs from the building's, or one that turns a corner,
+ * is never lost. The ends snap to the corners of the lower halves, where the passage walls start.
+ * @returns {number} mouths found
+ */
+function findMouths(vp, lowerParts) {
+  const lowers = [];
+  for (const p of lowerParts || []) {
+    const fp = footprint(p);
+    if (fp) lowers.push(fp);
+  }
+  if (!lowers.length) return 0;
+  const h = Math.min(vp.ph - vp.base, vp.H - 0.8);
+  if (!(h > 1.5)) return 0;
+  const corners = [];
+  for (const fp of lowers) for (const r of fp.rings) for (let k = 0; k < r.length; k += 2) corners.push(r[k], r[k + 1]);
+  let found = 0;
+  for (const s of vp.segs) {
+    if (s.kind === KIND_PASSAGE || s.L < 0.8) continue;
+    const n = Math.max(4, Math.ceil(s.L / 0.2));
+    const step = s.L / n;
+    // 0.15 m inside the wall (the building is on the left of the segment)
+    const ix = -s.ty * 0.15;
+    const iy = s.tx * 0.15;
+    const ends = [];
+    for (let k = 0; k < corners.length; k += 2) {
+      const pr = projectOnSegment(s, corners[k], corners[k + 1]);
+      if (Math.abs(pr.d) < 0.12 && pr.s > -0.05 && pr.s < s.L + 0.05) ends.push(clamp(pr.s, 0, s.L));
+    }
+    const snap = (x) => {
+      let best = x;
+      let bd = 0.35;
+      for (const e of ends) {
+        if (Math.abs(e - x) < bd) {
+          bd = Math.abs(e - x);
+          best = e;
+        }
+      }
+      return best;
+    };
+    let k0 = -1;
+    for (let k = 0; k <= n; k++) {
+      let open = false;
+      if (k < n) {
+        const t = (k + 0.5) * step;
+        const x = s.ax + s.tx * t + ix;
+        const y = s.ay + s.ty * t + iy;
+        open = true;
+        for (const fp of lowers) {
+          if (pointInRings(x, y, fp.rings)) {
+            open = false;
+            break;
+          }
+        }
+      }
+      if (open && k0 < 0) k0 = k;
+      else if (!open && k0 >= 0) {
+        const x0 = k0 === 0 ? 0 : snap(k0 * step);
+        const x1 = k === n ? s.L : snap(k * step);
+        if (x1 - x0 >= 0.8) {
+          (s.mouths || (s.mouths = [])).push({ x0, x1, h });
+          found++;
+        }
+        k0 = -1;
+      }
+    }
+  }
+  return found;
+}
+
 const WAY_CLASS = {
   motorway: 2, trunk: 2, primary: 2, secondary: 2, tertiary: 2, pedestrian: 2,
   residential: 1, unclassified: 1, living_street: 1,
@@ -680,7 +779,7 @@ export function planTile(tile, cityStyle) {
       return p;
     },
   };
-  const stats = { mouths: 0, mouthsLost: 0 };
+  const stats = { mouths: 0, aoMouths: 0 };
 
   // 1. Which volumes are drawn. A carved building is drawn whole, with arches cut at its mouths.
   const vols = [];
@@ -704,7 +803,7 @@ export function planTile(tile, cityStyle) {
       const ph = Number(g.upper.mh) || 0;
       const lowBase = Number(g.lowers[0].mh) || 0;
       const merged = Object.assign({}, g.upper, { mh: lowBase, lv: (Math.round(g.upper.lv) || 1) + 1 });
-      vols.push({ v: merged, house, carved: true, ph, upper: g.upper });
+      vols.push({ v: merged, house, carved: true, ph, upper: g.upper, lowers: g.lowers });
       for (const l of g.lowers) vols.push({ v: l, house, passageOnly: true, ph });
     } else {
       if (g.upper) vols.push({ v: g.upper, house, upperOnly: true });
@@ -758,47 +857,17 @@ export function planTile(tile, cityStyle) {
     if (vp.passageOnly) continue;
     for (const s of vp.segs) if (s.kind === KIND_STREET) s.street = streetClass(s, ways);
     const house = vp.house;
+    if (vp.vol.carved) stats.mouths += findMouths(vp, vp.vol.lowers);
     if (!house) continue;
-    if (vp.vol.carved && Array.isArray(house.ao)) {
-      for (const m of house.ao) {
-        const ring = house.p && house.p[m[0]];
-        if (!ring) continue;
-        const n = ring.length >> 1;
-        const e = m[1];
-        if (!(e >= 0 && e < n)) continue;
-        const ax = ring[2 * e] / 100;
-        const ay = ring[2 * e + 1] / 100;
-        const e1 = (e + 1) % n;
-        const dx = ring[2 * e1] / 100 - ax;
-        const dy = ring[2 * e1 + 1] / 100 - ay;
-        const l = Math.hypot(dx, dy) || 1;
-        const p0 = onSegment(vp, ax + (dx * m[2]) / 100 / l, ay + (dy * m[2]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT, KIND_PARTY]);
-        const p1 = onSegment(vp, ax + (dx * m[3]) / 100 / l, ay + (dy * m[3]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT, KIND_PARTY]);
-        if (!p0 || !p1 || p0.seg !== p1.seg) continue;
-        const seg = p0.seg;
-        const x0 = Math.max(0, Math.min(p0.s, p1.s));
-        const x1 = Math.min(seg.L, Math.max(p0.s, p1.s));
-        if (x1 - x0 < 0.8) continue;
-        (seg.mouths || (seg.mouths = [])).push({ x0, x1, h: Math.min(m[4] / 100 - vp.base, vp.H - 0.8) });
-        m._hit = true;
-      }
-    }
     if (!vp.raised && !vp.blank && Array.isArray(house.en)) {
       for (const e of house.en) {
         if (NO_DOOR_TYPES.has(e[2])) continue;
         const hit = onSegment(vp, e[0] / 100, e[1] / 100, 0.6, [KIND_STREET, KIND_COURT]);
-        if (hit && hit.s > 0.6 && hit.s < hit.seg.L - 0.6) (hit.seg.entrances || (hit.seg.entrances = [])).push(hit.s);
+        if (hit && hit.s > 0.6 && hit.s < hit.seg.L - 0.6) (hit.seg.entrances || (hit.seg.entrances = [])).push({ s: hit.s, type: String(e[2] || 'yes') });
       }
     }
   }
-  for (const b of buildings) {
-    if (!b.hp || !Array.isArray(b.ao)) continue;
-    for (const m of b.ao) {
-      stats.mouths++;
-      if (!m._hit) stats.mouthsLost++;
-      delete m._hit;
-    }
-  }
+  for (const b of buildings) if (b.hp && Array.isArray(b.ao)) stats.aoMouths += b.ao.length;
   // Adjacent mouths (a passage that breaks through at a vertex) merge into one.
   for (const vp of volumes) {
     for (const s of vp.segs) {

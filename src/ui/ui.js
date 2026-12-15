@@ -17,7 +17,9 @@
  * ctx.ui.showCard({ title: 'Трамвай № 3', kicker: 'Маршрут', rows: [['Интервал', '8 минут']], text: '…' });
  * ```
  *
- * Events (on `ctx.events`): `ui:start {}` — fired inside the click that begins the walk (unlock audio there);
+ * Events (on `ctx.events`): `ui:ready {ui}` — the API above is in place (a system that started earlier adds
+ * its panel then: `if (ctx.ui.addPanel) add(); else ctx.events.on('ui:ready', add)`); `ui:start {}` — fired
+ * synchronously inside the click or key press that begins the walk (resume an AudioContext there);
  * `ui:menu {open, panel}`; `ui:photo {active, saved?}`; `ui:hud {visible}`; `ui:card {open, kind, id}`;
  * `ui:travel {id, x, z}`.
  *
@@ -83,6 +85,8 @@ function create(ctx) {
     touch: !!settings.get('ui.touch'),
     /** True after the browser refused pointer lock on a click (sandboxed frame): look by dragging. */
     lockRefused: false,
+    /** True once the player pressed «Начать прогулку» (the user gesture that unlocks audio has happened). */
+    started: false,
   };
   const emit = (type, payload) => events.emit(type, payload);
   const api = {};
@@ -227,6 +231,7 @@ function create(ctx) {
   function begin() {
     if (state.phase !== 'start') return;
     state.phase = 'play';
+    state.started = true;
     start.hide();
     if (releaseStart) releaseStart();
     releaseStart = null;
@@ -307,6 +312,12 @@ function create(ctx) {
     openMenu('places');
     const p = panelObject('places');
     if (p && p.reveal) p.reveal(id);
+  }
+  /** Open «Настройки» scrolled to one setting (it flashes briefly). */
+  function openSetting(key) {
+    openMenu('settings');
+    const p = panelObject('settings');
+    if (p && p.reveal) p.reveal(key);
   }
 
   /* ------------------------------------------------------------------------------------------ cards */
@@ -497,7 +508,7 @@ function create(ctx) {
   Object.assign(api, {
     /** The element of the interface (`.vw-ui`). */
     layer: root,
-    /** `{ phase: 'start'|'play', menu, photo, shown, touch, lockRefused }` — read only. */
+    /** `{ phase: 'start'|'play', started, menu, photo, shown, touch, lockRefused }` — read only. */
     state,
     /** Places of the city and queries on the tiles around the player (src/ui/worldInfo.js). */
     info: app.info,
@@ -539,6 +550,7 @@ function create(ctx) {
     travelToPoint,
     showOnMap,
     showPlaceInList,
+    openSetting,
     showStart,
     start: begin,
     setPhotoMode,
@@ -606,6 +618,8 @@ export default {
       API_KEYS.push(key);
     }
     S.apply();
+    // Systems that started before the interface add their panels and HUD elements now.
+    ctx.events.emit('ui:ready', { ui: ctx.ui });
     if (!S.state.shown) return;
 
     // The card texts: small, wanted by the HUD hints, the places page and the map.

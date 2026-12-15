@@ -55,6 +55,26 @@ def quantize(v: float, origin: float) -> int:
     return int(round((v - origin) * 100.0))
 
 
+def point_in_tile(e: float, n: float, tile: float) -> tuple[tuple[int, int], int, int]:
+    """Tile of a planar point and its integer centimetres in that tile, always in [0, tile·100).
+
+    A point that rounds onto the far edge of its tile (x or y = tile·100) belongs to the next tile at 0."""
+    i, j = math.floor(e / tile), math.floor(n / tile)
+    x, y = int(round((e - i * tile) * 100.0)), int(round((n - j * tile) * 100.0))
+    lim = int(round(tile * 100))
+    if x >= lim:
+        i, x = i + 1, x - lim
+    if y >= lim:
+        j, y = j + 1, y - lim
+    return (i, j), x, y
+
+
+def wrap_bearing(d: float, period: float = 360.0, ndigits: int = 1) -> float:
+    """`d` rounded and wrapped into the half-open range [0, period) (period 180 for axes: roads, gates)."""
+    r = round(d % period, ndigits)
+    return 0.0 if r >= period else r
+
+
 def bearing_deg(de: float, dn: float) -> float:
     """Compass bearing (0 = north, 90 = east) of the planar direction (de, dn)."""
     return (math.degrees(math.atan2(de, dn)) + 360.0) % 360.0

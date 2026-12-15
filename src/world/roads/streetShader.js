@@ -191,6 +191,24 @@ const COLOR = /* glsl */ `
     stRough = 0.35;
     stSky = 0.3;
     sWetDark = 1.0;
+  } else if (sT == ${DECAL.RUT}) {
+    // a shallow trough: the middle polished pale by the tyres, broken up along its length
+    float y = sUv.y;
+    float prof = 1.0 - y * y;
+    prof *= prof;
+    float along = vwNoise2(vec2(sUv.x * 0.11, sSeed * 0.37)) * 0.7 + vwNoise2(vec2(sUv.x * 0.9, sSeed)) * 0.3;
+    float k = smoothstep(0.25, 0.65, along) * (0.55 + 0.45 * sWear);
+    sCol = ${glslColor('#6a6b6d')} * (0.92 + 0.16 * sN);
+    sA = prof * k * 0.42;
+    stRough = 0.78;
+    // after rain the water stays in the troughs longest
+    float wet = uWetness * smoothstep(0.35, 0.8, prof * (0.6 + 0.6 * along));
+    sCol = mix(sCol, vec3(0.012, 0.013, 0.015), wet);
+    sA = mix(sA, 0.85 * prof, wet);
+    stRough = mix(stRough, 0.03, wet);
+    stSky = wet;
+    sWetDark = 1.0;
+    sSnowHide = 0.6;
   } else if (sT == ${DECAL.BALLAST}) {
     float ax = abs(sUv.y);
     float sp = sFine > 0.0 ? vwNoise2(sP * 19.0) : 0.5;

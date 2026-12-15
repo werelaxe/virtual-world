@@ -30,6 +30,8 @@ import {
   DataTexture,
   RGFormat,
   RGBAFormat,
+  RedFormat,
+  NearestFilter,
   UnsignedByteType,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -203,8 +205,49 @@ class Water {
 
     this.wakes = new Wakes(ctx.env.uniforms);
     this._ownLamps = !ctx.env.uniforms.uLampsOn;
+    this._setupTileMask();
     this._applySettings();
-    this._loadField(ov);
+    /** Resolves with the shore field (or null when it cannot be made). */
+    this.fieldReady = this._loadField(ov);
+  }
+
+  /**
+   * One texel per tile of the city: 255 where the tile is shown (near or mid). The overview draws bridge decks
+   * as land, so the shore field alone would cut the water away under every bridge; inside shown tiles the
+   * ground meshes hide the water wherever there is land, and the plane is never cut there.
+   */
+  _setupTileMask() {
+    const r = this.ctx.city.tileRange;
+    const T = this.ctx.city.tileSize;
+    const nx = Math.max(1, r.iMax - r.iMin + 1);
+    const ny = Math.max(1, r.jMax - r.jMin + 1);
+    const data = new Uint8Array(nx * ny);
+    const tex = new DataTexture(data, nx, ny, RedFormat, UnsignedByteType);
+    tex.name = 'water-tile-mask';
+    tex.unpackAlignment = 1;
+    tex.minFilter = NearestFilter;
+    tex.magFilter = NearestFilter;
+    tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    this._mask = { tex, data, nx, ny, iMin: r.iMin, jMin: r.jMin };
+    const u = this.material.uniforms;
+    u.uTileMask.value = tex;
+    u.uTileRect.value.set(r.iMin, r.jMin, nx, ny);
+    u.uTileSize.value = T;
+    const set = (i, j, v) => {
+      const m = this._mask;
+      const x = i - m.iMin;
+      const y = j - m.jMin;
+      if (x < 0 || y < 0 || x >= m.nx || y >= m.ny) return;
+      if (m.data[y * m.nx + x] === v) return;
+      m.data[y * m.nx + x] = v;
+      m.tex.needsUpdate = true;
+    };
+    const ev = this.ctx.events;
+    this._off.push(ev.on('tile:loaded', (e) => set(e.i, e.j, 255)));
+    this._off.push(ev.on('tile:unloaded', (e) => { if (!e.nextLod) set(e.i, e.j, 0); }));
+    const tiles = this.ctx.world.tiles;
+    if (tiles && tiles.forEach) tiles.forEach((t) => { if (t.lod) set(t.i, t.j, 255); });
   }
 
   _applySettings() {
@@ -223,10 +266,10 @@ class Water {
 
   _loadField(ov) {
     const ctx = this.ctx;
-    if (!ov || !ov.file) return;
+    if (!ov || !ov.file) return Promise.resolve(null);
     const url = new URL(ctx.city.dataUrl(ov.file), globalThis.location ? globalThis.location.href : undefined).href;
     const p = ctx.workers.call('waterfront.field', { url }).then((res) => {
-      if (this._disposed) return;
+      if (this._disposed) return null;
       const pixel = (ov.maxE - ov.minE) / res.width;
       this.field = { data: res.data, width: res.width, height: res.height, minE: ov.minE, maxN: ov.maxN, pixel };
       const tex = new DataTexture(res.data, res.width, res.height, RGFormat, UnsignedByteType);
@@ -244,8 +287,12 @@ class Water {
       u.uFieldOn.value = 1;
       this._fieldTex.dispose();
       this._fieldTex = tex;
+      return this.field;
     });
-    ctx.engine.busy.track(p, 'water field').catch((err) => console.warn('[water] shore field failed:', err));
+    return ctx.engine.busy.track(p, 'water field').catch((err) => {
+      console.warn('[water] shore field failed:', err);
+      return null;
+    });
   }
 
   /* ------------------------------------------------------------------------------------------ queries */

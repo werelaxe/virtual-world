@@ -76,7 +76,8 @@ def test_plain_building_is_split_into_halves():
     assert all(p["vol"] == {"h": 4.0, "mh": 0.0, "lv": 1, "rs": "flat", "rh": 0.0} and p["id"] == 1 for p in lower)
     assert upper[0]["g"].equals(b["g"]) and upper[0]["vol"]["mh"] == 4.0 and upper[0]["vol"]["lv"] == 3
     assert upper[0]["mh0"] == 0.0
-    C, ph = b["carve"]
+    C, ph, zones = b["carve"]
+    assert zones == []                                       # no parts: every mouth has the building's height
     assert ph == 4.0 and C.intersection(b["g"]).area == pytest.approx(44.0)
 
 
@@ -116,6 +117,31 @@ def test_building_with_parts_only_the_crossed_part_is_cut():
     new = [P[k] for k in children[0] if P[k].get("tn")]
     assert sorted(p["tn"] for p in new) == [1, 1, 2] and all(p["id"] == 11 for p in new)
     assert [p for p in new if p["tn"] == 2][0]["g"].equals(box(0, 0, 30, 10))
+
+
+def test_passage_through_the_remainder_of_a_building_with_parts():
+    # the review found 410 passages blocked by the uncovered remainder: it must be carved like any part
+    b = _building(box(0, 0, 60, 10))
+    tower = {"id": 21, "tags": {"building:part": "yes"}, "parent": 0, "k": "yes", "tag": {}, "era": "historic",
+             "common": {}, "g": box(50, 0, 60, 10), "vol": {"h": 30.0, "mh": 0.0, "lv": 8, "rs": "flat", "rh": 0.0}}
+    rest = {"id": 1, "tags": {}, "parent": 0, "k": "yes", "tag": {}, "era": "historic", "common": {},
+            "g": box(0, 0, 50, 10), "vol": {"h": 16.0, "mh": 0.0, "lv": 4, "rs": "flat", "rh": 0.0}, "remainder": True}
+    P = [tower, rest]
+    children = {0: [0, 1]}
+    st = passages.carve([b], P, children, _net((PASSAGE, [(20, -2), (20, 12)])), lambda poly, vol: False, lambda *_: None)
+    assert st["carved buildings"] == 1 and rest.get("drop") and not tower.get("drop")
+    new = [P[k] for k in children[0] if P[k].get("tn")]
+    assert sorted(p["tn"] for p in new) == [1, 1, 2] and all(p["id"] == 1 and p.get("remainder") for p in new)
+    C, ph, zones = b["carve"]
+    assert len(zones) == 1 and zones[0][1] == 4.0
+
+
+def test_mouth_height_follows_the_carved_part():
+    outline = [np.array([(0.0, 0.0), (60.0, 0.0), (60.0, 10.0), (0.0, 10.0)])]
+    cor = box(17.8, -1, 22.2, 11)
+    # the wing the passage runs through holds it at 3.2 m, lower than the building's storey (4 m)
+    zones = [(box(0, 0, 30, 10), 3.2)]
+    assert passages.arch_openings(outline, cor, 4.0, zones) == [[0, 0, 1780, 2220, 320], [0, 2, 3780, 4220, 320]]
 
 
 def test_passage_walls_and_mouths():

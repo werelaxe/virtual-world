@@ -6,6 +6,20 @@
  * in node and safe in workers.
  */
 
+/** Floats per bird in the renderer's instance buffers (see render.js). */
+export const STRIDE = 16;
+
+/**
+ * The noon gun per city (life.md 11.5): where it fires. Every pigeon flock, and gulls and crows on perches,
+ * within `range` metres take off when the sound arrives (12:00:00 + distance / 340 s).
+ */
+export const NOON_GUN = Object.freeze({
+  spb: Object.freeze({ lat: 59.9488, lon: 30.317, range: 1500 }),
+});
+
+/** Speed of sound, m/s. */
+export const SOUND_SPEED = 340;
+
 /** Species ids (index into `SPECIES`). */
 export const SP = Object.freeze({
   PIGEON: 0,

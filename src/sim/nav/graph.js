@@ -125,6 +125,38 @@ export class NavGraph {
     this._stamp = new Uint32Array(this.edgeCount);
     this._query = 0;
     this._hit = createHit();
+    let nb = 0;
+    for (let i = 0; i < this.nodeCount; i++) if (this.nodeFlags[i] & NODE.BORDER) nb++;
+    /** Nodes with the BORDER flag: where ways leave the mapped area. */
+    this.borderNodes = new Int32Array(nb);
+    for (let i = 0, k = 0; i < this.nodeCount; i++) if (this.nodeFlags[i] & NODE.BORDER) this.borderNodes[k++] = i;
+  }
+
+  /**
+   * Directed edges by which traffic enters the city from beyond `bounds`: they leave a BORDER node within `r`
+   * of a point. Spawn there what comes from outside; `Router.nextRandom` returns -1 where it leaves.
+   * @param {number} x world @param {number} z world @param {number} r metres
+   * @param {Int32Array} out receives directed edges
+   * @param {number} [need] `DE.*` bits the direction must have (default `DE.PUBLIC`; `DE.DRIVE` for buses)
+   * @returns {number} how many were written
+   */
+  borderEntries(x, z, r, out, need = DE.PUBLIC) {
+    const r2 = r * r;
+    let n = 0;
+    const B = this.borderNodes;
+    for (let k = 0; k < B.length; k++) {
+      const node = B[k];
+      const dx = this.nodeX[node] - x;
+      const dz = this.nodeZ[node] - z;
+      if (dx * dx + dz * dz > r2) continue;
+      for (let p = this.nodeAdj0[node]; p < this.nodeAdj0[node + 1]; p++) {
+        const o = this.adj[p];
+        if ((this.deFlags[o] & need) !== need) continue;
+        if (n >= out.length) return n;
+        out[n++] = o;
+      }
+    }
+    return n;
   }
 
   /* ------------------------------------------------------------------------------------------ topology */
@@ -147,6 +179,16 @@ export class NavGraph {
   /** Number of lanes in this direction (0 = no traffic this way). For streets: after parking strips. */
   lanes(de) {
     return this.deLanes[de];
+  }
+
+  /** True when the kerb lane (`lanes(de) - 1`) of this direction is a bus lane (`DE.BUS_LANE`). */
+  busLane(de) {
+    return (this.deFlags[de] & DE.BUS_LANE) !== 0;
+  }
+
+  /** Lanes ordinary cars cruise in: `0 .. carLanes(de) - 1` (all lanes, less the bus lane). */
+  carLanes(de) {
+    return this.deFlags[de] & DE.BUS_LANE ? this.deLanes[de] - 1 : this.deLanes[de];
   }
 
   /** Lateral offset of the centre of a lane, metres right of the direction of travel. */
@@ -389,25 +431,20 @@ export class NavGraph {
     const v1 = this.edgeV0[e + 1] - 1;
     const cap = Math.floor(out.length / 3);
     let n = at;
-    const emit = (s) => {
-      if (n >= cap) return;
-      this.sample(de, s, offset, _a, mode);
-      out[n * 3] = _a.x;
-      out[n * 3 + 1] = _a.y;
-      out[n * 3 + 2] = _a.z;
-      n++;
-    };
     const count = v1 - v0;
-    for (let k = 0; k <= count; k++) {
+    for (let k = 0; k <= count && n < cap; k++) {
       const i = back ? v1 - k : v0 + k;
       const s = back ? len - this.vs[i] : this.vs[i];
-      if (k > 0 && step > 0) {
-        const j = back ? i + 1 : i - 1;
-        const s0 = back ? len - this.vs[j] : this.vs[j];
-        const parts = Math.max(1, Math.ceil((s - s0) / step));
-        for (let q = 1; q < parts; q++) emit(s0 + ((s - s0) * q) / parts);
+      const j = back ? i + 1 : i - 1;
+      const s0 = k > 0 ? (back ? len - this.vs[j] : this.vs[j]) : s;
+      const parts = k > 0 && step > 0 ? Math.max(1, Math.ceil((s - s0) / step)) : 1;
+      for (let q = 1; q <= parts && n < cap; q++) {
+        this.sample(de, q === parts ? s : s0 + ((s - s0) * q) / parts, offset, _a, mode);
+        out[n * 3] = _a.x;
+        out[n * 3 + 1] = _a.y;
+        out[n * 3 + 2] = _a.z;
+        n++;
       }
-      emit(s);
     }
     return n - at;
   }

@@ -60,6 +60,9 @@ uniform sampler2D uField;
 uniform vec4 uFieldRect;
 uniform float uFieldOn;
 uniform float uFieldPixel;
+uniform sampler2D uTileMask;
+uniform vec4 uTileRect;
+uniform float uTileSize;
 uniform sampler2D uRefl;
 uniform mat4 uReflMatrix;
 uniform float uReflOn;
@@ -144,7 +147,12 @@ void main() {
   // ---- where, how open, how near the bank
   vec2 fld = texture2D(uField, (P.xz - uFieldRect.xy) * uFieldRect.zw).rg * 255.0;
   float shore = mix(40.0, (fld.r - 40.0) * 0.2 * uFieldPixel, uFieldOn);
-  if (shore < -2.0 * uFieldPixel) discard;
+  if (shore < -2.0 * uFieldPixel) {
+    // over land by the overview: cut away, unless the tile is shown (its ground hides the plane where there is
+    // land, and the overview draws bridge decks as land)
+    vec2 tij = vec2(floor(P.x / uTileSize), floor(-P.z / uTileSize)) - uTileRect.xy;
+    if (texture2D(uTileMask, (tij + 0.5) / uTileRect.zw).r < 0.5) discard;
+  }
   float open = mix(0.6, clamp((fld.g * 0.2 * uFieldPixel - 17.0) / 45.0, 0.0, 1.0), uFieldOn);
   open = open * open * (3.0 - 2.0 * open);
 
@@ -286,6 +294,9 @@ export function createWaterMaterial(ctx, opts) {
     uFieldRect: { value: new Vector4(0, 0, 1, 1) },
     uFieldOn: { value: 0 },
     uFieldPixel: { value: 2.75 },
+    uTileMask: { value: null },
+    uTileRect: { value: new Vector4(0, 0, 1, 1) },
+    uTileSize: { value: 250 },
     uRefl: { value: null },
     uReflMatrix: { value: new Matrix4() },
     uReflOn: { value: 0 },

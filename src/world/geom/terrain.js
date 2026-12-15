@@ -34,6 +34,7 @@ import {
 } from '../palette.js';
 import { MAT, roadMat, areaMat, matColor, areaMatColor, dominantAngle, angleByte, isDrivable, wayTier } from '../roads/surfaces.js';
 import { difference, intersection, bufferLines, bufferPolygons } from '../roads/clipping.js';
+import { tileCrossings, crossingRamps, rampHeight, rampPolygons, rampBoxes, segmentSteps } from '../roads/ramps.js';
 
 /** Depth of the river bed below the water surface, metres: embankment walls go down to it. */
 export const WATER_BED_DEPTH = 1.4;
@@ -99,12 +100,18 @@ function put(mb, v, x, y, z, nx, ny, nz, c, kind, sub, mat = 0, ang = 0) {
   a.aGround[v * 4 + 3] = ang;
 }
 
-/** A flat polygon (rings in centimetres) at height `y`, facing up. */
-function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0) {
+/**
+ * A flat polygon (rings in centimetres) at height `y`, facing up; with `hOf(x, y)` (plan metres) the height of
+ * every vertex comes from that function instead (the gentle slopes of dropped kerbs).
+ */
+function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0, hOf = null) {
   const { verts, tris } = triangulate(rings);
   const n = verts.length >> 1;
   const v0 = mb.vertices(n);
-  for (let k = 0; k < n; k++) put(mb, v0 + k, verts[2 * k] / 100, y, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub, mat, ang);
+  for (let k = 0; k < n; k++) {
+    const h = hOf ? hOf(verts[2 * k] / 100, verts[2 * k + 1] / 100) : y;
+    put(mb, v0 + k, verts[2 * k] / 100, h, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub, mat, ang);
+  }
   for (let k = 0; k < tris.length; k += 3) mb.tri(v0 + tris[k], v0 + tris[k + 1], v0 + tris[k + 2]);
 }
 
@@ -224,10 +231,13 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
  * @property {Uint8Array|null} matAttr per piece of `matGrid`: material code `MAT`
  * @property {Array<{id: number, k: string, mat: number, rings: Float32Array[], bbox: number[], ax: Float64Array, L: number, rise: number, ramp: number, th: number}>} decks
  *   bridge deck pieces: rings and bbox `[minX, minY, maxX, maxY]` in tile centimetres, axis in absolute metres
+ * @property {Float32Array} ramps dropped kerbs at the crossings (src/world/roads/ramps.js: `rampHeight` gives the
+ *   height of the land near them); empty at `mid`
  * @property {Float32Array} segs parapet segments for collision, `x1, z1, x2, z2, y0, y1` (tile-local metres)
  * @property {import('./grid.js').ItemGrid|null} segGrid
  */
 
+const EMPTY_RAMPS = new Float32Array(0);
 const PAVED_SURFACES = new Set([undefined, null, '', 'asphalt', 'paving_stones', 'concrete']);
 const YARD_CLASSES = new Set(['service', 'living_street', 'track']);
 
@@ -538,10 +548,51 @@ export function buildTerrain(tile, opts) {
     }
     if (lines.length) {
       const zone = bufferLines(lines, deltas);
-      addPieces(intersection(rest, zone), GROUND_KIND.LAND, 0, MAT.PAVEMENT, 0);
+      addPieces(intersection(rest, zone), GROUND_KIND.LAND, 0, MAT.PAVEMENT);
       rest = difference(rest, zone);
     }
-    addPieces(rest, GROUND_KIND.LAND, 0, MAT.YARD, 0);
+    addPieces(rest, GROUND_KIND.LAND, 0, MAT.YARD);
+  }
+
+  /* ---- dropped kerbs at the crossings (near only): the land behind them slopes down to the roadway */
+  let ramps = EMPTY_RAMPS;
+  if (near && (tile.props || []).some((p) => p && p.k === 'crossing')) {
+    const crossings = tileCrossings(tile, { tileSize: T, i: opts.i, j: opts.j, special });
+    ramps = crossingRamps(crossings, kerbLines(tile, { tileSize: T, special, i: opts.i, j: opts.j }), T);
+  }
+  const rampBox = rampBoxes(ramps);
+  const nearRamp = (minX, minY, maxX, maxY) => {
+    for (let k = 0; k < rampBox.length; k += 4) {
+      if (maxX >= rampBox[k] && minX <= rampBox[k + 2] && maxY >= rampBox[k + 1] && minY <= rampBox[k + 3]) return true;
+    }
+    return false;
+  };
+  const rampAt = (x, y) => rampHeight(ramps, x, y, curb);
+  if (ramps.length) {
+    const cut = rampPolygons(ramps);
+    const kept = [];
+    for (const q of pieces) {
+      const ring = q.p[0];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let k = 0; k < ring.length; k += 2) {
+        if (ring[k] < minX) minX = ring[k];
+        if (ring[k] > maxX) maxX = ring[k];
+        if (ring[k + 1] < minY) minY = ring[k + 1];
+        if (ring[k + 1] > maxY) maxY = ring[k + 1];
+      }
+      const inside = nearRamp(minX / 100, minY / 100, maxX / 100, maxY / 100) ? intersection([q.p], cut) : [];
+      if (!inside.length) {
+        kept.push(q);
+        continue;
+      }
+      for (const p of difference([q.p], cut)) kept.push({ ...q, p });
+      for (const p of inside) kept.push({ ...q, p, ramp: true });
+    }
+    pieces.length = 0;
+    for (const q of kept) pieces.push(q);
   }
 
   /* ---- one mesh: bed, land, roadway, kerbs, embankment walls */
@@ -557,7 +608,7 @@ export function buildTerrain(tile, opts) {
     put(land, v + 3, 0, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
     land.quad(v, v + 1, v + 2, v + 3);
   }
-  for (const q of pieces) flatPolygon(land, q.p, curb, q.c, q.kind, q.sub, q.mat, q.ang);
+  for (const q of pieces) flatPolygon(land, q.p, curb, q.c, q.ramp ? GROUND_KIND.RAMP : q.kind, q.sub, q.mat, q.ang, q.ramp ? rampAt : null);
   let kerbLength = 0;
   const cApron = linearRgb(matColor(MAT.PAVEMENT));
   for (const p of lands) {
@@ -570,6 +621,23 @@ export function buildTerrain(tile, opts) {
         if (isYardKerb(streets, mx, my) || (plazas.length && inPlaza(mx, my))) {
           // No kerb stone along yard lanes: the asphalt runs up in a slope.
           wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cApron, GROUND_KIND.APRON, MAT.PAVEMENT, ang, 0.32);
+        } else if (ramps.length && nearRamp(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by))) {
+          // the face comes down with the dropped kerb: short quads that follow the height of the land
+          const len = Math.hypot(bx - ax, by - ay);
+          const ts = segmentSteps(ax, ay, bx, by, rampBox);
+          let px = ax;
+          let py = ay;
+          let ph = rampAt(ax, ay);
+          for (let s = 1; s < ts.length; s++) {
+            const qx = ax + (bx - ax) * ts[s];
+            const qy = ay + (by - ay) * ts[s];
+            const qh = rampAt(qx, qy);
+            wallQuad(land, px, py, qx, qy, 0, ph, 0, qh, cKerb, GROUND_KIND.KERB, MAT.KERB, ang);
+            px = qx;
+            py = qy;
+            ph = qh;
+          }
+          kerbLength += len;
         } else {
           wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cKerb, GROUND_KIND.KERB, MAT.KERB, ang);
           kerbLength += Math.hypot(bx - ax, by - ay);
@@ -577,12 +645,37 @@ export function buildTerrain(tile, opts) {
       }
     });
   }
+  // The asphalt drives of yards and lanes (street.md 9.9: tier D, patched wall to wall) are told apart from the
+  // street roadway they join: everything near a yard lane and away from every street.
+  let lanes = null;
+  if (near) {
+    const yl = [];
+    const yd = [];
+    const sl = [];
+    const sd = [];
+    for (const s of streets) {
+      if (s.yard) (yl.push(s.pl), yd.push(s.half + 60));
+      else (sl.push(s.pl), sd.push(s.half + 250));
+    }
+    if (yl.length) {
+      lanes = bufferLines(yl, yd);
+      if (sl.length && lanes.length) lanes = difference(lanes, bufferLines(sl, sd));
+      if (!lanes.length) lanes = null;
+    }
+  }
   for (let k = 0; k < roads.length; k++) {
     const r = roads[k];
     const m = roadMats[k];
     const si = Math.max(0, SURFACES.indexOf(r.s));
-    const ang = m === MAT.PLAZA ? angleByte(plazaAngle) : m === MAT.ASPHALT ? 0 : angleByte(dominantAngle(r.p, S));
-    flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
+    // the lay of the patches and setts: the direction of the streets the polygon is made of
+    const ang = m === MAT.PLAZA ? angleByte(plazaAngle) : angleByte(dominantAngle(r.p, S));
+    if (lanes && m === MAT.ASPHALT) {
+      const yard = intersection([r.p], lanes);
+      if (yard.length) {
+        for (const p of difference([r.p], lanes)) flatPolygon(land, p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
+        for (const p of yard) flatPolygon(land, p, 0, linearRgb(matColor(MAT.YARD)), GROUND_KIND.ROAD, si, MAT.YARD, angleByte(dominantAngle(p, S)));
+      } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
+    } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
     outsideOfEdges(r.p, S, grid, polyKind, (ax, ay, bx, by, kind) => {
       if (kind === 2) wallQuad(land, ax, ay, bx, by, bed, 0, bed, 0, cEmb, GROUND_KIND.EMBANKMENT);
     });
@@ -758,6 +851,7 @@ export function buildTerrain(tile, opts) {
       polyMat,
       matGrid,
       matAttr,
+      ramps,
       decks,
       segs: segArr,
       segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),
@@ -767,6 +861,7 @@ export function buildTerrain(tile, opts) {
         (landMesh ? landMesh.triangles : 0) + (waterMesh ? waterMesh.triangles : 0) + (bridgeMesh ? bridgeMesh.triangles : 0),
       pieces: pieces.length,
       kerb: kerbLength,
+      ramps: ramps.length / 5,
     },
   };
 }

@@ -443,12 +443,14 @@ describe('buildBuildings', () => {
   });
 
   it('has the documented attributes', () => {
+    // the layout of src/world/facade/writer.js, the same at every level of detail
     const a = near.mesh.attributes;
-    expect(Object.keys(a).sort()).toEqual(['aSeed', 'aSurf', 'aWall', 'color', 'normal', 'position', 'uv']);
-    expect(Object.keys(mid.mesh.attributes).sort()).toEqual(['aSeed', 'aSurf', 'color', 'normal', 'position', 'uv']);
+    const keys = ['aCell', 'aSeed', 'aSurf', 'aTrim', 'aWin', 'color', 'normal', 'position', 'uv'];
+    expect(Object.keys(a).sort()).toEqual(keys);
+    expect(Object.keys(mid.mesh.attributes).sort()).toEqual(keys);
     const n = near.mesh.count;
     expect(a.position.length).toBe(n * 3);
-    expect(a.aWall.length).toBe(n * 4);
+    expect(a.aWin.length).toBe(n * 4);
     expect(a.aSurf.length).toBe(n * 4);
     expect(a.aSeed.length).toBe(n);
     expect(mid.solids).toBeNull();
@@ -463,7 +465,8 @@ describe('buildBuildings', () => {
     for (let v = 0; v < m.count; v++) {
       const type = a.aSurf[v * 4];
       const y = a.position[v * 3 + 1];
-      if (type === SURF_WALL) minY = Math.min(minY, y);
+      // at near the walls are the facade surfaces (codes 16..63 of src/world/facade/writer.js)
+      if (type === SURF_WALL || (type >= 16 && type < 64)) minY = Math.min(minY, y);
       if (type === SURF_UNDERSIDE) {
         underside++;
         expect(y).toBeCloseTo(4, 6);
@@ -492,7 +495,8 @@ describe('buildBuildings', () => {
   });
 
   it('the whole mesh is a closed volume (signed volume equals the sum of the solids)', () => {
-    const m = near.mesh;
+    // at mid: the near level adds what stands out of the walls (cornices, belts, plinths)
+    const m = mid.mesh;
     const p = m.attributes.position;
     let vol = 0;
     for (let i = 0; i < m.index.length; i += 3) {
@@ -509,29 +513,34 @@ describe('buildBuildings', () => {
     expect(vol).toBeCloseTo(expected, 0);
   });
 
-  it('window coordinates: whole bays along a run, floors between plinth and cornice, none on blind walls', () => {
-    const m = near.mesh;
+  it('window coordinates at mid: cells along the wall, floors up it, none on blind walls', () => {
+    // (the facade's own tests are in tests/facade.test.js)
+    const m = mid.mesh;
     const a = m.attributes;
     let party = 0;
     for (let v = 0; v < m.count; v++) {
-      if (a.aSurf[v * 4] !== SURF_WALL) continue;
+      const code = a.aSurf[v * 4];
+      if (code !== SURF_WALL && code !== 20) continue;
       const flags = a.aSurf[v * 4 + 2];
-      const u = a.uv[v * 2];
-      const f = a.uv[v * 2 + 1];
       if (flags & 1 || flags & 4) {
         party++;
-        expect(u).toBe(-1);
+        expect(code).toBe(20); // a blind wall: no window grid
         continue;
       }
-      // u is an integer at both ends of a straight run (all runs here are single edges)
-      expect(Math.abs(u - Math.round(u))).toBeLessThan(1e-4);
+      if (code !== SURF_WALL) continue;
+      const cells = a.aWin[v * 4 + 3];
+      const u = a.uv[v * 2];
+      const f = a.uv[v * 2 + 1];
+      expect(cells).toBeGreaterThan(0);
+      // the cells lie inside the wall with less than a cell of margin at either end
+      expect(u).toBeGreaterThan(-1);
+      expect(u).toBeLessThan(cells + 1);
+      // floors count from the top of the plinth: the base is below floor 0, the top above the last floor
       const levels = a.aSurf[v * 4 + 1];
-      const top = a.aWall[v * 4 + 2] > 0;
-      if (top) expect(f).toBeGreaterThanOrEqual(levels);
-      else expect(f).toBeLessThanOrEqual(0);
-      expect(a.aWall[v * 4 + 3]).toBeGreaterThan(0);
-      expect(a.aWall[v * 4 + 1]).toBeGreaterThan(0);
-      expect(a.aWall[v * 4]).toBeLessThanOrEqual(a.aWall[v * 4 + 1] + 1e-4);
+      expect(f <= 1e-4 || f >= levels - 1e-4).toBe(true);
+      // window width and head and sill heights are fractions of a cell and of a floor
+      expect(a.aCell[v * 4]).toBeGreaterThan(0);
+      expect(a.aCell[v * 4 + 1]).toBeLessThan(a.aCell[v * 4 + 2]);
     }
     expect(party).toBe(4 * 4); // two party walls and two passage walls
   });

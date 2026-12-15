@@ -274,12 +274,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float on = 0.0;
   vec3 lamp = vec3(1.0, 0.71, 0.36);
   if (lit == 0) {
-    on = step(h.y, share * 0.92) * step(0.1, h.z);
+    on = step(h.y, share / 0.9) * step(0.1, h.z); // one window in ten is never lit
     float tone = fract(h.x * 13.7 + h.y * 3.1);
-    if (tone > 0.9) lamp = vec3(0.45, 0.6, 1.0) * (0.55 + 0.45 * vwNoise2(vec2(uTime * 2.3 + h.x * 50.0, h.y * 9.0)));
-    else if (tone > 0.8) lamp = mix(vec3(1.0, 0.45, 0.3), vec3(0.55, 0.9, 0.5), step(0.85, tone));
-    else if (tone > 0.7) lamp = vec3(0.8, 0.88, 1.0);
-    else if (tone > 0.5) lamp = vec3(1.0, 0.89, 0.72);
+    // life.md 10.5: warm 55 %, neutral 20 %, cold 10 %, tinted by curtains 10 %, the blue flicker of a TV 5 %
+    if (tone > 0.95) lamp = vec3(0.45, 0.6, 1.0) * (0.55 + 0.45 * vwNoise2(vec2(uTime * 2.3 + h.x * 50.0, h.y * 9.0)));
+    else if (tone > 0.85) lamp = mix(vec3(1.0, 0.45, 0.3), vec3(0.55, 0.9, 0.5), step(0.9, tone));
+    else if (tone > 0.75) lamp = vec3(0.8, 0.88, 1.0);
+    else if (tone > 0.55) lamp = vec3(1.0, 0.89, 0.72);
   } else if (lit == 1) {
     on = step(0.02, max(share, uNight)) * step(0.12, h.z);
     lamp = vec3(0.95, 0.85, 0.6) * 0.5;
@@ -538,8 +539,8 @@ if (facOn) {
     float a;
     if (vFacCell.y > 0.5) a = 0.42;
     else if (pat == 4) {
-      // a console: an edge bar, a diagonal and a scroll
-      a = max(facLine(m.y - 0.0, 0.03, px), facLine(abs(m.x), 0.03, px));
+      // a console: a bar against the wall, a strap under the slab, a diagonal strut and a scroll
+      a = facLine(abs(m.x), 0.035, px);
       a = max(a, facLine(abs(m.x * 0.55 - m.y), 0.02, px));
       a = max(a, facLine(abs(length(m - vec2(0.2, 0.32)) - 0.1), 0.012, px));
       a = max(a, step(0.47, m.y));

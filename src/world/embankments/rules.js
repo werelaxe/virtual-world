@@ -18,6 +18,10 @@ export const RAIL = Object.freeze({
   BRG: 6, // 19th century bridge default: bars under a ring frieze
   ANI: 7, // Anichkov Bridge
   PAL: 8, // Palace Bridge lattice
+  TRI: 9, // Trinity Bridge: art nouveau, rings and lilies between uprights
+  EGY: 10, // Egyptian Bridge: lotus uprights under a band of discs
+  FAN: 11, // Bank Bridge: sunbursts of bars
+  LION: 12, // Lion and Pochtamtsky bridges: plain uprights crossed by diagonals
 });
 
 /** Granite pedestals and other instanced stone (index into the kit). */
@@ -32,6 +36,24 @@ export const POST = Object.freeze({
   TORCHERE: 7, // lantern on a granite pillar
   BRG: 8, // cast-iron bridge post
   RING: 9, // mooring ring (iron) in the face of a wall
+  NEVALAMP: 10, // cast-iron lamp column of the Neva bridges: two lanterns on a cross-arm and one on top
+  CANDELABRA: 11, // Trinity Bridge: column with four lanterns on scrolls
+  ROUND_OBELISK: 12, // Fontanka bridges: granite obelisk with a lantern (round in life, eight-sided here)
+  PED_HORSE: 13, // Anichkov Bridge: granite pedestal 4.0 x 2.4 x 2.6 under a horse tamer
+  PED_SPHINX: 14, // Egyptian Bridge: pedestal 3.0 x 1.3 x 1.25 under a sphinx
+  PED_GRIFFIN: 15, // Bank Bridge: pedestal 1.7 x 1.2 x 1.5 under a griffin
+  PED_LION: 16, // Lion Bridge: pedestal 2.0 x 1.1 x 1.4 under a lion
+});
+
+/**
+ * Top of the sculpture pedestals (where the anchors of `ctx.world.bridges` stand), metres above their foot,
+ * and their size in plan (along, across).
+ */
+export const PEDESTALS = Object.freeze({
+  [POST.PED_HORSE]: { top: 2.6, along: 4.0, across: 2.4 },
+  [POST.PED_SPHINX]: { top: 1.25, along: 3.0, across: 1.3 },
+  [POST.PED_GRIFFIN]: { top: 1.5, along: 1.7, across: 1.2 },
+  [POST.PED_LION]: { top: 1.4, along: 2.0, across: 1.1 },
 });
 
 /** Wall treatments. */
@@ -51,6 +73,10 @@ export const RAILINGS = Object.freeze({
   [RAIL.BRG]: { post: POST.BRG, postW: 0.14, clear: 2.1, pitch: 2.24, ironH: 1.05, lift: 0.0, postH: 1.2 },
   [RAIL.ANI]: { post: POST.BRG, postW: 0.14, clear: 2.6, pitch: 2.74, ironH: 1.2, lift: 0.0, postH: 1.35 },
   [RAIL.PAL]: { post: POST.BRG, postW: 0.14, clear: 2.4, pitch: 2.54, ironH: 1.1, lift: 0.0, postH: 1.25 },
+  [RAIL.TRI]: { post: POST.BRG, postW: 0.14, clear: 2.6, pitch: 2.74, ironH: 1.15, lift: 0.0, postH: 1.3 },
+  [RAIL.EGY]: { post: POST.BRG, postW: 0.14, clear: 2.0, pitch: 2.14, ironH: 1.05, lift: 0.0, postH: 1.2 },
+  [RAIL.FAN]: { post: POST.BRG, postW: 0.12, clear: 1.8, pitch: 1.92, ironH: 1.0, lift: 0.0, postH: 1.12 },
+  [RAIL.LION]: { post: POST.BRG, postW: 0.12, clear: 1.9, pitch: 2.02, ironH: 1.0, lift: 0.0, postH: 1.12 },
 });
 
 /** Iron colour of embankment railings (street.md 7.3 `#1C1E1F`), sRGB hex. */

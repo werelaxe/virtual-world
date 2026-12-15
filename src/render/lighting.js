@@ -4,7 +4,10 @@
  *
  * Every standard lit material gets all of it without any call of its own:
  * - `env.sunLight` is the one directional light with shadows. Its shadow is a set of cascades (see
- *   sky/cascades.js and sky/patches.js). Meshes only set `castShadow` / `receiveShadow`.
+ *   sky/cascades.js and sky/patches.js). Receiving is automatic: every mesh with a lit material (Standard,
+ *   Physical, Lambert, Phong, Toon, or a ShaderMaterial with `lights: true`) gets `receiveShadow = true` from a
+ *   sweep of the scene (on tile arrival and every 90 frames); opt out with `mesh.userData.noShadow = true`.
+ *   Casting is opt-in: set `castShadow = true` on what should throw a shadow (it costs shadow draw calls).
  *   **No other system may add a shadow-casting DirectionalLight.**
  * - `env.hemiLight` is the sky above and the bounce from the ground below; a second hemisphere light lies on
  *   its side along the sun's azimuth: the brighter half of the sky on one side, the light thrown back by
@@ -184,6 +187,7 @@ const state = {
   lastTime: 0,
   pendingInvalidate: false,
   invalidatedAt: 0,
+  sweptAt: -1000,
   prevFog: null,
   prevShadowEnabled: false,
 };
@@ -208,6 +212,32 @@ function applyShadowSettings(ctx) {
     ratio: count > 1 ? Math.pow(far / near, 1 / (count - 1)) : 1,
     softness: size >= 4096 ? 2.2 : 1.6,
   });
+}
+
+/** Materials that take the sun's shadow through the patched light loop. */
+function isLit(m) {
+  return !!(
+    m &&
+    (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || (m.isShaderMaterial && m.lights))
+  );
+}
+
+/**
+ * Every mesh with a lit material receives the sun's shadow, whoever made it: three's default
+ * `receiveShadow = false` is turned on here. Opt out with `mesh.userData.noShadow = true`. Casting stays opt-in
+ * (`castShadow = true`), because every caster costs draw calls in the shadow maps.
+ */
+function sweepShadows(scene) {
+  let n = 0;
+  scene.traverse((o) => {
+    if (!o.isMesh || o.receiveShadow || (o.userData && o.userData.noShadow)) return;
+    const m = o.material;
+    if (Array.isArray(m) ? m.some(isLit) : isLit(m)) {
+      o.receiveShadow = true;
+      n++;
+    }
+  });
+  return n;
 }
 
 function groundHeight(ctx, x, z) {
@@ -336,6 +366,12 @@ export default {
       state.pendingInvalidate = false;
       state.invalidatedAt = engine.frame;
       cascades.invalidate();
+      sweepShadows(ctx.scene);
+      state.sweptAt = engine.frame;
+    } else if (engine.frame - state.sweptAt >= 90) {
+      // objects that arrive without a tile (props, people, landmarks) are caught within a second or two
+      sweepShadows(ctx.scene);
+      state.sweptAt = engine.frame;
     }
     cascades.update(env.lightDir, camera, groundHeight(ctx, camera.position.x, camera.position.z), dt);
 

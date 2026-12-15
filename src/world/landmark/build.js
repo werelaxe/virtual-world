@@ -6,6 +6,7 @@ import { createKit } from './kit/index.js';
 import { loadModule, loadSidecar } from './registry.js';
 import { frameOf, outlineOf, toWorld, kitRing, toLocal } from './frame.js';
 import { triangulate2 } from './kit/geo.js';
+import { buildItemGrid } from '../geom/grid.js';
 
 let kit = null;
 
@@ -126,7 +127,8 @@ function defaultCollision(c, env) {
  * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, module?: Object, sidecar?: Object}} args
  *   `module` / `sidecar` bypass the registry (tests)
  * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, collision? }`; `main` and `text`
- *   are MeshData (or null), `collision` is `{ segs: Float32Array, tris: Float32Array }` relative to the anchor
+ *   are MeshData (or null), `collision` is `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the
+ *   anchor in world axes, y absolute, and their item grids) ready for `tiles.query.addSolids`
  */
 export async function buildLandmark(args) {
   const t0 = performance.now();
@@ -168,7 +170,13 @@ export async function buildLandmark(args) {
     c.osm = () => defaultCollision(c, env);
     if (typeof mod.collision === 'function') mod.collision(c, env);
     else defaultCollision(c, env);
-    out.collision = { segs: new Float32Array(c.segs), tris: new Float32Array(c.tris) };
+    const segs = new Float32Array(c.segs), tris = new Float32Array(c.tris);
+    out.collision = {
+      segs,
+      tris,
+      segGrid: buildItemGrid(segs, segs.length / 6, 6, 0, 1, 2, 2, 8),
+      triGrid: buildItemGrid(tris, tris.length / 9, 9, 0, 2, 3, 3, 8),
+    };
   }
   out.ms = performance.now() - t0;
   return out;

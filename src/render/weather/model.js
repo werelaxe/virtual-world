@@ -33,18 +33,21 @@ export function snowCoverOf(depthCm) {
 
 /**
  * Hours for wet ground to lose 63 % of its water (§9.8): 40 minutes in sun above 15 °C, 2.5 hours under a
- * summer overcast, 8-12 hours in autumn and in a winter thaw; frozen ground does not dry.
+ * summer overcast, 10-12 hours in autumn and in a winter thaw, a third longer at night; in frost the film
+ * freezes, is sanded or sublimes over 7-12 hours.
  * @param {number} temp °C @param {number} sunshine direct sun 0..1 @param {number} sunAltitude radians
  * @param {number} wind m/s
  */
 export function dryingHours(temp, sunshine, sunAltitude, wind) {
   let base;
   if (temp >= 16) base = 2.5;
-  else if (temp >= 10) base = 9 - (temp - 10) * (6.5 / 6);
-  else if (temp > 0) base = 9 + (10 - temp) * 0.3;
-  else base = 30;
+  else if (temp >= 10) base = 10 - (temp - 10) * (7.5 / 6);
+  else if (temp > 0) base = 10 + (10 - temp) * 0.2;
+  else base = 12 - 5 * sstep(-temp / 6); // a wet film freezes and is sanded, or sublimes in dry frost
   const direct = sunshine * sstep((sunAltitude / DEG2RAD - 2) / 13);
-  return (base * (1 - 0.73 * direct)) / (1 + 0.05 * wind);
+  // no sun: the damp air of the night and of the dark months dries nothing quickly
+  const night = sunAltitude < 0 ? 1.35 : 1;
+  return (base * night * (1 - 0.73 * direct)) / (1 + 0.05 * wind);
 }
 
 /**
@@ -54,7 +57,18 @@ export function dryingHours(temp, sunshine, sunAltitude, wind) {
  */
 export function slushWetness(temp) {
   if (temp > 0.3) return 0.85;
-  return 0.6 - 0.48 * sstep((-temp - 3) / 5);
+  return 0.6 - 0.5 * sstep((-temp - 1) / 5);
+}
+
+/**
+ * Dampness that a grey, raw day keeps on the ground without any rain: up to 0.38 under a closed cloud deck
+ * between -1 and +8 °C (humidity 80-96 % in winter, §9.5), nothing in sun, in summer or in frost.
+ * @param {{cloud: number, temp: number, sunshine: number}} s
+ */
+export function dampFloor(s) {
+  const grey = sstep((s.cloud - 0.85) / 0.13) * (1 - s.sunshine);
+  const raw = sstep((9 - s.temp) / 4) * sstep((s.temp + 1.5) / 1.5);
+  return 0.38 * grey * raw;
 }
 
 /**
@@ -88,7 +102,9 @@ export function stepGround(g, s, sunAltitude, depthCm, hour, dtHours) {
     if (w < 0.02) w = Math.max(target, 0);
   }
   // Under snow the roadway is salted and wet (§9.7: 0.6); in a thaw melt water is everywhere; hard frost dries it.
-  const floor = cover * slushWetness(s.temp);
+  // Under the low grey cloud of the cold months the air is saturated and nothing dries: the asphalt stays damp
+  // (life.md §14.20: "for half the year the asphalt is wet").
+  const floor = Math.max(cover * slushWetness(s.temp), dampFloor(s));
   if (w < floor) w += (floor - w) * (1 - Math.exp(-dtHours / 0.4));
   g.wetness = w > 1 ? 1 : w;
 
@@ -321,7 +337,7 @@ export class WeatherModel {
     this.truthDepth = depth;
     const cover = snowCoverOf(depth);
     const dry = s.rain < 0.02 && s.temp < 0.8;
-    g.wetness = Math.max(s.wetTarget, cover * slushWetness(s.temp));
+    g.wetness = Math.max(s.wetTarget, cover * slushWetness(s.temp), dampFloor(s));
     g.road = s.snow > 0 && dry ? Math.min(1, 0.55 + 0.5 * s.snow) : 0;
     g.pave = s.snow > 0 ? (dry ? 1 : 0.5) : cover * 0.15;
   }

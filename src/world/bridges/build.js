@@ -1,4 +1,862 @@
-/** Stub: replaced below in the same change. */
-export function buildBridges() {
-  return { stats: {} };
+/**
+ * Bridge builder for one tile (DOM-free: runs in a worker and in the unit tests).
+ *
+ * For every BridgePiece of the tile (docs/data-format.md) it builds, in tile-local metres:
+ * - the deck top following the shared profile (src/world/bridges.js `deckProfile`): granite-slab footways, a
+ *   raised granite kerb, asphalt roadway (planks on the chain bridges);
+ * - the sides along the real deck edges, from the underside up to the deck, with a cornice: coursed granite
+ *   over stone arches, painted steel or iron sheets over metal ones, and a band along the arch ring;
+ * - the underside: a vault over each span (segmental, or elliptic when the deck is high), flat elsewhere;
+ * - granite piers with pointed cutwaters between the spans, and abutment faces at the banks;
+ * - instance lists for the railing kit (src/world/embankments/railings.js): the iron bays of the bridge's
+ *   pattern, its posts, lamp columns, corner obelisks, torchères and sculpture pedestals;
+ * - collision segments along the railings and around the pedestals, and the anchors where sculptures stand.
+ *
+ * Which parts of a bridge are over water comes from the shore field (src/world/water/field.js) sampled beside
+ * the deck, in absolute coordinates, so every tile of a long bridge computes the same spans and piers; each
+ * tile builds only what lies inside it. How the bridge is dressed comes from types.js.
+ *
+ * Mesh layout: that of embankments/build.js (`Stone`): `aEmb` x = metres along the axis, y = KIND, z = metres
+ * from the axis (footway slabs) or a random number.
+ */
+import { triangulate } from '../geom/poly.js';
+import { clipTrianglesByLevels } from '../geom/clip.js';
+import { buildItemGrid } from '../geom/grid.js';
+import { closestOnPolyline, pointAtPolyline, polylineLength } from '../../core/geo.js';
+import { deckProfile } from '../bridges.js';
+import { Stone, lin } from '../embankments/build.js';
+import { KIND } from '../embankments/patterns.js';
+import { RAIL, POST, RAILINGS, PEDESTALS } from '../embankments/rules.js';
+import { inPolygon } from '../embankments/shore.js';
+import { SHORE_ZERO } from '../water/field.js';
+import { bridgeStyle, spanLayout, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
+
+/** Depth of the river bed below the water (terrain.js WATER_BED_DEPTH). */
+const BED_DEPTH = 1.4;
+/** Height of the raised granite kerb between footway and roadway, and its width. */
+const KERB_H = 0.12;
+const KERB_W = 0.3;
+/** How far the railing of a river bridge runs on past the water over the abutment, metres. */
+const RAIL_EXT = 4;
+
+const C_ASPHALT = lin(ASPHALT);
+const C_SLABS = lin(SLABS);
+const C_PLANKS = lin(PLANKS);
+const C_KERB = lin(0x8f8780);
+const C_GRANITE = lin(0xa8938b);
+const C_RAILBAND = lin(0x1c1e1f);
+
+/** Posts whose geometry is painted white and take the iron colour per instance. */
+const IRON_POSTS = new Set([POST.BRG]);
+
+/**
+ * Stretches of the axis that are over water, by sampling the shore field beside the deck.
+ * @param {ArrayLike<number>} ax axis, absolute planar metres @param {number} L its length
+ * @param {number} hwL half-width of the deck left of the axis @param {number} hwR right of it
+ * @param {(e: number, n: number) => boolean} isWater
+ * @param {number} [step]
+ * @returns {Array<[number, number]>} station ranges, ascending; gaps under 8 m closed, runs under 3 m dropped
+ */
+export function wetRuns(ax, L, hwL, hwR, isWater, step = 2) {
+  const raw = [];
+  const pt = { x: 0, y: 0, dx: 1, dy: 0 };
+  let start = -1;
+  for (let s = step / 2; s < L; s += step) {
+    pointAtPolyline(ax, s, pt);
+    const nx = -pt.dy;
+    const ny = pt.dx;
+    let wet = false;
+    for (const o of [4, 9]) {
+      if (isWater(pt.x + nx * (hwL + o), pt.y + ny * (hwL + o)) || isWater(pt.x - nx * (hwR + o), pt.y - ny * (hwR + o))) {
+        wet = true;
+        break;
+      }
+    }
+    if (wet && start < 0) start = Math.max(0, s - step / 2);
+    if (!wet && start >= 0) {
+      raw.push([start, s - step / 2]);
+      start = -1;
+    }
+  }
+  if (start >= 0) raw.push([start, L]);
+  const runs = [];
+  for (const r of raw) {
+    const last = runs[runs.length - 1];
+    if (last && r[0] - last[1] < 8) last[1] = r[1];
+    else runs.push([r[0], r[1]]);
+  }
+  return runs.filter((r) => r[1] - r[0] >= 3);
+}
+
+/**
+ * Spans and piers of a bridge along its axis.
+ * @param {import('./types.js').BridgeStyle} st @param {Array<[number, number]>} runs
+ * @returns {{spans: Array<{a: number, b: number}>, piers: Array<{a: number, b: number}>}}
+ */
+export function layoutSpans(st, runs) {
+  const spans = [];
+  const piers = [];
+  // only the longest run carries the scheme of the bridge; the others get one span each
+  let main = -1;
+  for (let k = 0; k < runs.length; k++) if (main < 0 || runs[k][1] - runs[k][0] > runs[main][1] - runs[main][0]) main = k;
+  for (let k = 0; k < runs.length; k++) {
+    const [a, b] = runs[k];
+    const lay = k === main ? spanLayout(st, b - a) : { spans: [b - a], piers: [] };
+    let s = a;
+    for (let q = 0; q < lay.spans.length; q++) {
+      spans.push({ a: s, b: s + lay.spans[q] });
+      s += lay.spans[q];
+      if (q < lay.piers.length) {
+        piers.push({ a: s, b: s + lay.piers[q] });
+        s += lay.piers[q];
+      }
+    }
+  }
+  return { spans, piers };
+}
+
+/**
+ * Height of the underside of the deck at station `s`: the intrados of the arch in a span, the bottom of the
+ * deck elsewhere.
+ * @param {{L: number, rise: number, ramp: number, th: number}} prof
+ * @param {import('./types.js').BridgeStyle} st
+ * @param {Array<{a: number, b: number}>} spans
+ * @param {number} curb @param {number} waterLevel
+ * @returns {(s: number) => number}
+ */
+export function undersideFn(prof, st, spans, curb, waterLevel) {
+  const th = prof.th;
+  const deck = (s) => deckProfile(prof, s, curb);
+  const arches = [];
+  if (st.struct !== STRUCT.BEAM) {
+    for (const sp of spans) {
+      const mid = (sp.a + sp.b) / 2;
+      const c2 = (sp.b - sp.a) / 2;
+      const crownT = st.struct === STRUCT.STONE ? 0.8 : st.struct === STRUCT.IRON ? 0.5 : Math.max(0.8, th * 0.55);
+      const yc = deck(mid) - crownT;
+      let ys = waterLevel + (st.struct === STRUCT.STONE ? 0.5 : st.struct === STRUCT.IRON ? 1.0 : 1.2);
+      if (st.archRise > 0) ys = Math.max(ys, yc - st.archRise);
+      const f = yc - ys;
+      if (f < 0.4 || c2 < 2) continue;
+      const R = f <= c2 ? (c2 * c2 + f * f) / (2 * f) : 0;
+      arches.push({ a: sp.a, b: sp.b, mid, c2, ys, f, R });
+    }
+  }
+  return (s) => {
+    for (const ar of arches) {
+      if (s < ar.a || s > ar.b) continue;
+      const x = s - ar.mid;
+      let y;
+      if (ar.R > 0) y = ar.ys + Math.sqrt(Math.max(0, ar.R * ar.R - x * x)) - (ar.R - ar.f);
+      else y = ar.ys + ar.f * Math.sqrt(Math.max(0, 1 - (x / ar.c2) ** 2));
+      return Math.min(y, deck(s) - 0.35);
+    }
+    return deck(s) - th;
+  };
+}
+
+/**
+ * Sampler of a crop of field channel 0 sent with the task: `isWater(e, n)` in planar metres.
+ * @param {{data: Uint8Array, width: number, height: number, minE: number, maxN: number, pixel: number}|null} f
+ */
+function fieldSampler(f) {
+  if (!f || !f.data) return null;
+  const lim = SHORE_ZERO + 5; // a pixel (2.75 m) into the water
+  return (e, n) => {
+    const px = Math.floor((e - f.minE) / f.pixel);
+    const py = Math.floor((f.maxN - n) / f.pixel);
+    if (px < 0 || py < 0 || px >= f.width || py >= f.height) return false;
+    return f.data[py * f.width + px] > lim;
+  };
+}
+
+/**
+ * @param {Object} tile parsed tile (`bridges`, `water`)
+ * @param {{i: number, j: number, tileSize: number, curbHeight: number, waterLevel: number, lod?: 'near'|'mid',
+ *   field?: Object}} opts `field`: a crop of channel 0 of the shore field around the tile
+ * @returns {{mesh: Object|null, bays: Float32Array, posts: Float32Array, segs: Float32Array, segGrid: Object|null,
+ *   anchors: Object[], bridges: Object[], stats: Object}}
+ */
+export function buildBridges(tile, opts) {
+  const T = opts.tileSize || 250;
+  const curb = opts.curbHeight ?? 0.15;
+  const waterLevel = opts.waterLevel ?? -2.6;
+  const near = opts.lod !== 'mid';
+  const e0 = (opts.i || 0) * T;
+  const n0 = (opts.j || 0) * T;
+  const S = T * 100;
+  const stone = new Stone();
+  const bays = [];
+  const posts = [];
+  const segs = [];
+  const anchors = [];
+  const infos = [];
+  const stats = { bridges: 0, piers: 0, bays: 0, posts: 0, triangles: 0 };
+  const waters = (tile.water || []).filter((w) => w && Array.isArray(w.p) && w.p.length);
+  const fromField = fieldSampler(opts.field);
+  const fromTile = (e, n) => {
+    const x = (e - e0) * 100;
+    const y = (n - n0) * 100;
+    if (x < 0 || y < 0 || x > S || y > S) return false;
+    for (const w of waters) if (inPolygon(w.p, x, y)) return true;
+    return false;
+  };
+  const isWater = fromField || fromTile;
+  const inTile = (x, y) => x >= 0 && y >= 0 && x <= T && y <= T;
+  const hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
+  const pt = { x: 0, y: 0, dx: 1, dy: 0 };
+
+  for (const b of tile.bridges || []) {
+    if (!b || !Array.isArray(b.p) || !b.p.length || b.p[0].length < 6 || !Array.isArray(b.ax) || b.ax.length < 4) continue;
+    const L = b.L > 0 ? b.L : polylineLength(b.ax);
+    if (!(L > 0)) continue;
+    stats.bridges++;
+    const prof = { L, rise: Number(b.rise) || 0, ramp: b.ramp > 0 ? Math.min(0.5, b.ramp) : 0.5, th: b.th > 0 ? b.th : 0.6 };
+    const deck = (s) => deckProfile(prof, s, curb);
+    /** Station and signed distance (left of the axis positive) of a tile-local plan point in metres. */
+    const station = (x, y, out) => {
+      closestOnPolyline(e0 + x, n0 + y, b.ax, hit);
+      const k = hit.seg * 2;
+      const dx = b.ax[k + 2] - b.ax[k];
+      const dy = b.ax[k + 3] - b.ax[k + 1];
+      const cross = dx * (n0 + y - hit.y) - dy * (e0 + x - hit.x);
+      out.s = hit.s;
+      out.d = cross >= 0 ? hit.d : -hit.d;
+      return out;
+    };
+    const sd = { s: 0, d: 0 };
+
+    // half-widths of the deck to the left and right of the axis, from cross-sections of the piece away from its
+    // flared ends (rounded so that every tile of the bridge samples the water at the same places)
+    const { dl, dr } = crossSection(b, L, e0, n0, station, sd);
+    const hwL = Math.min(60, Math.max(2, Math.ceil(dl / 2) * 2));
+    const hwR = Math.min(60, Math.max(2, Math.ceil(dr / 2) * 2));
+    const hw = Math.max(hwL, hwR);
+
+    // water under it, its name, and the style
+    const runs = b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
+    const wetLen = runs.reduce((a, r) => a + r[1] - r[0], 0);
+    let waterName;
+    if (runs.length) {
+      let best = Infinity;
+      for (const w of waters) {
+        if (!w.n) continue;
+        for (const r of runs) {
+          pointAtPolyline(b.ax, (r[0] + r[1]) / 2, pt);
+          for (const sgn of [1, -1]) {
+            const o = (sgn > 0 ? hwL : hwR) + 6;
+            const x = (pt.x - pt.dy * sgn * o - e0) * 100;
+            const y = (pt.y + pt.dx * sgn * o - n0) * 100;
+            if (inPolygon(w.p, x, y)) best = -1;
+          }
+        }
+        if (best < 0) {
+          waterName = w.n;
+          break;
+        }
+      }
+      if (!waterName) {
+        // nearest named water of the tile to the middle of the wet part
+        pointAtPolyline(b.ax, (runs[0][0] + runs[runs.length - 1][1]) / 2, pt);
+        for (const w of waters) {
+          if (!w.n) continue;
+          const ring = w.p[0];
+          for (let k = 0; k < ring.length; k += 2) {
+            const d = Math.hypot(ring[k] / 100 + e0 - pt.x, ring[k + 1] / 100 + n0 - pt.y);
+            if (d < best && d < hw + 80) {
+              best = d;
+              waterName = w.n;
+            }
+          }
+        }
+      }
+    }
+    const st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
+    const { spans, piers } = runs.length ? layoutSpans(st, runs) : { spans: [], piers: [] };
+    const under = undersideFn(prof, st, spans, curb, waterLevel);
+    /** Underside approached from the side of `toward` (the function jumps at the span ends). */
+    const underAt = (s, toward) => under(s + (toward > s ? 1e-3 : toward < s ? -1e-3 : 0));
+    const inSpan = (s) => spans.some((sp) => s > sp.a && s < sp.b);
+    const isStone = st.struct === STRUCT.STONE;
+    const neva = st.type === BRIDGE.NEVA;
+    const wallKind = neva ? KIND.NEVA : KIND.CANAL;
+    const cFascia = lin(st.fascia);
+    const cRib = cFascia.map((v) => Math.round(v * 0.55));
+    const rnd = (b.id % 97) / 97;
+    infos.push({
+      id: b.id,
+      n: b.n || null,
+      water: waterName || null,
+      type: st.type,
+      struct: st.struct,
+      L,
+      hw: [dl, dr],
+      runs,
+      spans,
+      piers,
+      draw: st.draw,
+      leaves: st.leaves,
+      ax: b.ax,
+    });
+
+    // ---- cut levels along the axis: the ramps, the span ends, the vault
+    const levels = [];
+    const step = near ? Math.max(2, Math.min(6, (L * prof.ramp) / 8)) : Math.max(4, Math.min(12, (L * prof.ramp) / 4));
+    if (prof.rise > 0.01) {
+      const rampLen = L * prof.ramp;
+      for (let s = step; s < rampLen - 0.5; s += step) levels.push(s, L - s);
+      if (prof.ramp < 0.499) levels.push(rampLen, L - rampLen);
+    }
+    for (const sp of spans) {
+      levels.push(sp.a, sp.b);
+      const n = Math.max(4, Math.min(near ? 24 : 10, Math.round((sp.b - sp.a) / (near ? 1.5 : 4))));
+      for (let k = 1; k < n; k++) levels.push(sp.a + ((sp.b - sp.a) * k) / n);
+    }
+    for (const p of piers) levels.push(p.a, p.b);
+    levels.sort((p, q) => p - q);
+    const lv = levels.filter((v, k) => v > 0.05 && v < L - 0.05 && (k === 0 || v - levels[k - 1] > 0.05));
+
+    // ---- deck top and underside from one triangulation of the piece
+    const { verts, tris } = triangulate(b.p);
+    let soup = [];
+    for (let k = 0; k < tris.length; k++) {
+      const x = verts[2 * tris[k]] / 100;
+      const y = verts[2 * tris[k] + 1] / 100;
+      station(x, y, sd);
+      soup.push(x, y, sd.s, sd.d);
+    }
+    soup = clipTrianglesByLevels(soup, 4, 2, lv);
+    const under3 = (o, sc) => underAt(soup[o + 2], sc);
+    // underside, facing down
+    for (let t = 0; t < soup.length; t += 12) {
+      const sc = (soup[t + 2] + soup[t + 6] + soup[t + 10]) / 3;
+      const a = [soup[t], under3(t, sc), -soup[t + 1]];
+      const c = [soup[t + 4], under3(t + 4, sc), -soup[t + 5]];
+      const d = [soup[t + 8], under3(t + 8, sc), -soup[t + 9]];
+      const kind = inSpan(sc) ? (isStone ? wallKind : KIND.STEEL) : isStone ? KIND.PLAIN : KIND.STEEL;
+      const col = isStone ? C_GRANITE : cFascia;
+      triangle(stone, a, d, c, 0, -1, 0, col, sc, kind, rnd);
+    }
+    // top: zones across the deck
+    const footway = near && st.footway > 0 && b.k === 'road' && Math.min(dl, dr) - st.footway > 2 ? st.footway : 0;
+    // kerb lines: d = +kl (left) and d = -kr (right); the kerb stone lies between them and the footway
+    const kl = dl - footway - KERB_W;
+    const kr = dr - footway - KERB_W;
+    let top = soup;
+    if (footway) top = clipTrianglesByLevels(soup, 4, 3, [-kr - KERB_W, -kr, kl, kl + KERB_W]);
+    const allFoot = b.k === 'foot' || st.type === BRIDGE.CHAIN;
+    const zoneOf = (d) => {
+      if (!footway) return allFoot ? 1 : 0;
+      const a = d >= 0 ? d - kl : -d - kr;
+      if (a < 0) return 0;
+      if (a < KERB_W) return 2;
+      return 1;
+    };
+    const kerbLevel = (d) => Math.abs(d - kl) < 1e-3 || Math.abs(d - kl - KERB_W) < 1e-3 || Math.abs(d + kr) < 1e-3 || Math.abs(d + kr + KERB_W) < 1e-3;
+    for (let t = 0; t < top.length; t += 12) {
+      const sc = (top[t + 2] + top[t + 6] + top[t + 10]) / 3;
+      const dc = (top[t + 3] + top[t + 7] + top[t + 11]) / 3;
+      const zone = zoneOf(dc);
+      const lift = zone === 2 ? KERB_H : 0;
+      const P = [];
+      for (let k = 0; k < 3; k++) {
+        const o = t + k * 4;
+        P.push([top[o], deck(top[o + 2]) + lift, -top[o + 1]]);
+      }
+      let kind;
+      let col;
+      if (zone === 0) {
+        kind = KIND.DECK;
+        col = C_ASPHALT;
+      } else if (zone === 2) {
+        kind = KIND.PLAIN;
+        col = C_KERB;
+      } else if (st.planks) {
+        kind = KIND.PLANK;
+        col = C_PLANKS;
+      } else {
+        kind = KIND.FOOT;
+        col = C_SLABS;
+      }
+      triangle(stone, P[0], P[1], P[2], 0, 1, 0, col, sc, kind, dc, [top[t + 3], top[t + 7], top[t + 11]], [top[t + 2], top[t + 6], top[t + 10]]);
+      // the faces of the raised kerb, on the edges of the kerb zone
+      if (zone === 2) {
+        for (let k = 0; k < 3; k++) {
+          const o1 = t + k * 4;
+          const o2 = t + ((k + 1) % 3) * 4;
+          const d1 = top[o1 + 3];
+          const d2 = top[o2 + 3];
+          if (Math.abs(d1 - d2) > 1e-4 || !kerbLevel(d1)) continue;
+          const y1 = deck(top[o1 + 2]);
+          const y2 = deck(top[o2 + 2]);
+          // facing away from the middle of the kerb strip
+          const out = Math.sign(d1 - dc);
+          station(top[o1], top[o1 + 1], sd);
+          pointAtPolyline(b.ax, sd.s, pt);
+          const hx = -pt.dy * out;
+          const hy = pt.dx * out;
+          stone.quad(
+            [top[o1], y1, -top[o1 + 1]],
+            [top[o2], y2, -top[o2 + 1]],
+            [top[o2], y2 + KERB_H, -top[o2 + 1]],
+            [top[o1], y1 + KERB_H, -top[o1 + 1]],
+            hx,
+            0,
+            -hy,
+            C_KERB,
+            top[o1 + 2],
+            top[o2 + 2],
+            KIND.PLAIN,
+            rnd,
+          );
+        }
+      }
+    }
+
+    // ---- sides along the real edges of the deck, cornice, railings
+    const def = RAILINGS[st.rail];
+    // the stretch of the axis that gets railings: over the water and a little beyond, or where the deck is high
+    let r0 = Infinity;
+    let r1 = -Infinity;
+    if (runs.length) {
+      r0 = Math.max(0.5, runs[0][0] - RAIL_EXT);
+      r1 = Math.min(L - 0.5, runs[runs.length - 1][1] + RAIL_EXT);
+    } else {
+      for (let s = 0; s <= L; s += 0.5) {
+        if (deck(s) - curb > 0.6) {
+          r0 = Math.min(r0, s);
+          r1 = Math.max(r1, s);
+        }
+      }
+    }
+    const lampAt = [];
+    if (st.lamp && r1 > r0) for (let s = r0 + st.lampPitch / 2; s < r1 - 2; s += st.lampPitch) lampAt.push(s);
+    const railRuns = [];
+    const inset = def ? (def.post !== POST.BRG && def.post !== POST.NONE ? def.postW / 2 + 0.03 : 0.12) : 0.25;
+
+    for (const ring of b.p) {
+      const n = ring.length;
+      for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+        const ax0 = ring[j];
+        const ay0 = ring[j + 1];
+        const bx0 = ring[i];
+        const by0 = ring[i + 1];
+        if (onBorder(ax0, ay0, bx0, by0, S)) continue;
+        const Ax = ax0 / 100;
+        const Ay = ay0 / 100;
+        const Bx = bx0 / 100;
+        const By = by0 / 100;
+        const len = Math.hypot(Bx - Ax, By - Ay);
+        if (len < 0.2) continue;
+        const ux = (Bx - Ax) / len;
+        const uy = (By - Ay) / len;
+        const ox = uy; // outward: right-hand side
+        const oy = -ux;
+        const sA = station(Ax, Ay, sd).s;
+        const sB = station(Bx, By, sd).s;
+        // points along the edge where it crosses the cut levels
+        const cuts = [0];
+        if (Math.abs(sB - sA) > 1e-3) {
+          const lo = Math.min(sA, sB);
+          const hi = Math.max(sA, sB);
+          for (const v of lv) if (v > lo && v < hi) cuts.push((v - sA) / (sB - sA));
+        }
+        cuts.push(1);
+        cuts.sort((p, q) => p - q);
+        const sOf = (t) => sA + (sB - sA) * t;
+        for (let k = 0; k + 1 < cuts.length; k++) {
+          const t0 = cuts[k];
+          const t1 = cuts[k + 1];
+          if (t1 - t0 < 1e-5) continue;
+          const s0 = sOf(t0);
+          const s1 = sOf(t1);
+          const sm = (s0 + s1) / 2;
+          const p0x = Ax + (Bx - Ax) * t0;
+          const p0y = Ay + (By - Ay) * t0;
+          const p1x = Ax + (Bx - Ax) * t1;
+          const p1y = Ay + (By - Ay) * t1;
+          const y0 = deck(s0);
+          const y1 = deck(s1);
+          const u0 = underAt(s0, sm);
+          const u1 = underAt(s1, sm);
+          const span = inSpan(sm);
+          const band = span ? (isStone ? 0.55 : 0.45) : 0;
+          const corn = near ? 0.3 : 0;
+          const P0 = [p0x, 0, -p0y];
+          const P1 = [p1x, 0, -p1y];
+          const at = (P, y) => [P[0], y, P[2]];
+          const hx = ox;
+          const hz = -oy;
+          const faceKind = isStone ? (span || runs.length ? wallKind : KIND.CANAL) : KIND.STEEL;
+          const faceCol = isStone ? C_GRANITE : cFascia;
+          if (band > 0 && Math.min(y0 - u0, y1 - u1) > band + corn + 0.1) {
+            stone.quad(at(P0, u0), at(P1, u1), at(P1, u1 + band), at(P0, u0 + band), hx, 0, hz, isStone ? C_GRANITE : cRib, s0, s1, isStone ? KIND.PLAIN : KIND.STEEL, rnd);
+            stone.quad(at(P0, u0 + band), at(P1, u1 + band), at(P1, y1 - corn), at(P0, y0 - corn), hx, 0, hz, faceCol, s0, s1, faceKind, rnd);
+          } else if (Math.min(y0 - u0, y1 - u1) > corn + 0.02) {
+            stone.quad(at(P0, u0), at(P1, u1), at(P1, y1 - corn), at(P0, y0 - corn), hx, 0, hz, faceCol, s0, s1, faceKind, rnd);
+          }
+          if (corn) {
+            // cornice: a band 0.3 high standing 0.12 out of the face
+            const q = 0.12;
+            const Q0 = [p0x + ox * q, 0, -(p0y + oy * q)];
+            const Q1 = [p1x + ox * q, 0, -(p1y + oy * q)];
+            const cc = isStone ? C_GRANITE : cFascia;
+            const ck = isStone ? KIND.PLAIN : KIND.STEEL;
+            stone.quad(at(Q0, y0 - corn), at(Q1, y1 - corn), at(Q1, y1), at(Q0, y0), hx, 0, hz, cc, s0, s1, ck, rnd);
+            stone.quad(at(P0, y0 - corn), at(P1, y1 - corn), at(Q1, y1 - corn), at(Q0, y0 - corn), 0, -1, 0, cc, s0, s1, ck, rnd);
+            stone.quad(at(P0, y0), at(P1, y1), at(Q1, y1), at(Q0, y0), 0, 1, 0, cc, s0, s1, ck, rnd);
+          }
+        }
+
+        // railings only along the long sides of the deck
+        const tdir = Math.abs(sB - sA) / len;
+        if (!(tdir > 0.8) || !(r1 > r0)) continue;
+        const lo = Math.max(Math.min(sA, sB), r0);
+        const hi = Math.min(Math.max(sA, sB), r1);
+        if (hi - lo < 0.3) continue;
+        let ta = (lo - sA) / (sB - sA);
+        let tb = (hi - sA) / (sB - sA);
+        if (ta > tb) [ta, tb] = [tb, ta];
+        const Rx0 = Ax + (Bx - Ax) * ta - ox * inset;
+        const Ry0 = Ay + (By - Ay) * ta - oy * inset;
+        const Rx1 = Ax + (Bx - Ax) * tb - ox * inset;
+        const Ry1 = Ay + (By - Ay) * tb - oy * inset;
+        const rs0 = sOf(ta);
+        const rs1 = sOf(tb);
+        const rlen = Math.hypot(Rx1 - Rx0, Ry1 - Ry0);
+        if (rlen < 0.3) continue;
+        const yR0 = deck(rs0);
+        const yR1 = deck(rs1);
+        if (near) {
+          // collision along the railing line, from the deck side
+          segs.push(Rx1, -Ry1, Rx0, -Ry0, Math.min(yR0, yR1) - 0.5, Math.max(yR0, yR1) + 1.1);
+        }
+        if (!def) {
+          // solid granite parapet
+          if (!near) continue;
+          const H = 1.0;
+          const W = 0.45;
+          const m = Math.max(1, Math.ceil(rlen / 3));
+          for (let k = 0; k < m; k++) {
+            const fa = k / m;
+            const fb = (k + 1) / m;
+            const xa = Rx0 + (Rx1 - Rx0) * fa + ox * inset;
+            const ya = Ry0 + (Ry1 - Ry0) * fa + oy * inset;
+            const xb = Rx0 + (Rx1 - Rx0) * fb + ox * inset;
+            const yb = Ry0 + (Ry1 - Ry0) * fb + oy * inset;
+            const ha = deck(rs0 + (rs1 - rs0) * fa);
+            const hb = deck(rs0 + (rs1 - rs0) * fb);
+            const ia = [xa - ox * W, 0, -(ya - oy * W)];
+            const ib = [xb - ox * W, 0, -(yb - oy * W)];
+            const oa = [xa, 0, -ya];
+            const ob = [xb, 0, -yb];
+            const at = (P, y) => [P[0], y, P[2]];
+            stone.quad(at(oa, ha), at(ob, hb), at(ob, hb + H), at(oa, ha + H), ox, 0, -oy, C_GRANITE, 0, rlen / m, KIND.ASHLAR, rnd);
+            stone.quad(at(ia, ha), at(ib, hb), at(ib, hb + H), at(ia, ha + H), -ox, 0, oy, C_GRANITE, 0, rlen / m, KIND.ASHLAR, rnd);
+            stone.quad(at(oa, ha + H), at(ob, hb + H), at(ib, hb + H), at(ia, ha + H), 0, 1, 0, C_GRANITE, 0, rlen / m, KIND.PLAIN, rnd);
+          }
+          continue;
+        }
+        const dxu = (Rx1 - Rx0) / rlen;
+        const dyu = (Ry1 - Ry0) / rlen;
+        // keep the edge direction for the posts (+z of a post: out of the deck)
+        const dirX = ux;
+        const dirY = uy;
+        if (!near) {
+          // from afar: a dark band where the iron stands
+          const at = (x, y, hh) => [x, hh, -y];
+          stone.quad(at(Rx0, Ry0, yR0), at(Rx1, Ry1, yR1), at(Rx1, Ry1, yR1 + def.ironH), at(Rx0, Ry0, yR0 + def.ironH), ox, 0, -oy, C_RAILBAND, 0, rlen, KIND.IRON, rnd);
+        }
+        const count = Math.max(1, Math.round(rlen / def.pitch));
+        const railCol = st.railColor;
+        const postCol = IRON_POSTS.has(def.post) ? railCol : 0xffffff;
+        const h = def.postW / 2;
+        const sAtLen = (f) => rs0 + (rs1 - rs0) * f;
+        for (let k = 0; near && k < count; k++) {
+          const fa = k / count;
+          const fb = (k + 1) / count;
+          const xa = Rx0 + (Rx1 - Rx0) * fa;
+          const ya = Ry0 + (Ry1 - Ry0) * fa;
+          const xb = Rx0 + (Rx1 - Rx0) * fb;
+          const yb = Ry0 + (Ry1 - Ry0) * fb;
+          const ha = deck(sAtLen(fa));
+          const hb = deck(sAtLen(fb));
+          if (def.post) {
+            posts.push(xa, ha, -ya, dirX, -dirY, def.post, postCol, 1);
+          }
+          bays.push(xa + dxu * h, ha + def.lift, -(ya + dyu * h), xb - dxu * h, hb + def.lift, -(yb - dyu * h), st.rail, railCol);
+        }
+        if (near && def.post) posts.push(Rx1, yR1, -Ry1, dirX, -dirY, def.post, postCol, 1);
+        const side = station((Rx0 + Rx1) / 2, (Ry0 + Ry1) / 2, sd).d > 0 ? 1 : -1;
+        railRuns.push({ side, rs0, rs1, Rx0, Ry0, Rx1, Ry1, dxu, dyu, ox, oy, dirX, dirY });
+        // lamp columns standing just inside the iron
+        for (const sl of near ? lampAt : []) {
+          if (sl < Math.min(rs0, rs1) || sl > Math.max(rs0, rs1)) continue;
+          const f = (sl - rs0) / (rs1 - rs0);
+          const lx = Rx0 + (Rx1 - Rx0) * f - ox * 0.45;
+          const ly = Ry0 + (Ry1 - Ry0) * f - oy * 0.45;
+          posts.push(lx, deck(sl), -ly, dirX, -dirY, st.lamp, 0xffffff, 1);
+        }
+      }
+    }
+
+    // ---- corner pieces where the railing of each side really ends (not at the tile border)
+    for (const side of st.corner ? [1, -1] : []) {
+      const mine = railRuns.filter((r) => r.side === side);
+      if (!mine.length) continue;
+      let lo = null;
+      let hi = null;
+      for (const r of mine) {
+        if (!lo || Math.min(r.rs0, r.rs1) < Math.min(lo.rs0, lo.rs1)) lo = r;
+        if (!hi || Math.max(r.rs0, r.rs1) > Math.max(hi.rs0, hi.rs1)) hi = r;
+      }
+      const ends = [];
+      for (const [r, wantLow] of [
+        [lo, true],
+        [hi, false],
+      ]) {
+        const firstIsLow = r.rs0 <= r.rs1;
+        const atStart = firstIsLow === wantLow;
+        ends.push(atStart ? [r, r.Rx0, r.Ry0, r.rs0, -1] : [r, r.Rx1, r.Ry1, r.rs1, 1]);
+      }
+      for (const [r, X, Y, sEnd, sgn] of ends) {
+        if (X < 0.6 || Y < 0.6 || X > T - 0.6 || Y > T - 0.6) continue;
+        const { dxu, dyu, ox, oy, dirX, dirY } = r;
+          const ped = PEDESTALS[st.corner];
+          let cx = X;
+          let cy = Y;
+          const hgt = deck(sEnd);
+          if (ped) {
+            // the pedestal stands beyond the end of the iron, along the edge, inside the line of the railing
+            cx = X + dxu * sgn * (ped.along / 2) - ox * (ped.across / 2 - 0.3);
+            cy = Y + dyu * sgn * (ped.along / 2) - oy * (ped.across / 2 - 0.3);
+            const a = ped.along / 2;
+            const c = ped.across / 2;
+            // collision: the box, counter-clockwise in plan so it blocks from outside
+            const corners = [
+              [cx - dxu * a + ox * c, cy - dyu * a + oy * c],
+              [cx + dxu * a + ox * c, cy + dyu * a + oy * c],
+              [cx + dxu * a - ox * c, cy + dyu * a - oy * c],
+              [cx - dxu * a - ox * c, cy - dyu * a - oy * c],
+            ];
+            const ccw = (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]) > 0;
+            if (!ccw) corners.reverse();
+            for (let q = 0; near && q < 4; q++) {
+              const p = corners[q];
+              const r = corners[(q + 1) % 4];
+              segs.push(p[0], -p[1], r[0], -r[1], hgt - 0.5, hgt + ped.top);
+            }
+            if (st.cornerAnchor) {
+              anchors.push({
+                bridge: b.id,
+                name: b.n || null,
+                kind: st.cornerAnchor,
+                x: cx,
+                y: hgt + ped.top,
+                z: -cy,
+                // the direction along the axis away from the middle of the bridge
+                yaw: Math.atan2(dxu * sgn, dyu * sgn),
+                along: ped.along,
+                across: ped.across,
+              });
+            }
+          }
+          if (near) posts.push(cx, hgt, -cy, dirX, -dirY, st.corner, 0xffffff, 1);
+      }
+    }
+
+    // ---- piers and abutments
+    for (const p of piers) {
+      const sc = (p.a + p.b) / 2;
+      pointAtPolyline(b.ax, sc, pt);
+      const cx = pt.x - e0;
+      const cy = pt.y - n0;
+      if (!inTile(cx, cy)) continue;
+      stats.piers++;
+      const tx = pt.dx;
+      const ty = pt.dy;
+      const nx = -ty;
+      const ny = tx;
+      const hl = (p.b - p.a) / 2;
+      const pl = dl + 0.4;
+      const pr = dr + 0.4;
+      const ce = Math.min(hl * 1.6, 3.5);
+      const topY = Math.min(deck(p.a), deck(p.b)) - prof.th;
+      const bed = waterLevel - BED_DEPTH;
+      const poly = [
+        [cx - tx * hl - nx * pr, cy - ty * hl - ny * pr],
+        [cx - nx * (pr + ce), cy - ny * (pr + ce)],
+        [cx + tx * hl - nx * pr, cy + ty * hl - ny * pr],
+        [cx + tx * hl + nx * pl, cy + ty * hl + ny * pl],
+        [cx + nx * (pl + ce), cy + ny * (pl + ce)],
+        [cx - tx * hl + nx * pl, cy - ty * hl + ny * pl],
+      ];
+      // the middle of the pier, for the faces and the cap
+      const mxc = cx + (nx * (pl - pr)) / 2;
+      const myc = cy + (ny * (pl - pr)) / 2;
+      let u = 0;
+      for (let k = 0; k < poly.length; k++) {
+        const A = poly[k];
+        const B = poly[(k + 1) % poly.length];
+        const mx = (A[0] + B[0]) / 2 - mxc;
+        const my = (A[1] + B[1]) / 2 - myc;
+        const l = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        stone.quad([A[0], bed, -A[1]], [B[0], bed, -B[1]], [B[0], topY, -B[1]], [A[0], topY, -A[1]], mx, 0, -my, C_GRANITE, u, u + l, wallKind, rnd);
+        u += l;
+        // the cap of the cutwaters (the middle is under the deck)
+        const base = stone.v(mxc, topY, -myc, 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
+        const ia = stone.v(A[0], topY, -A[1], 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
+        const ib = stone.v(B[0], topY, -B[1], 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
+        // plan CCW is world clockwise seen from above when z = -y: wind so that the face looks up
+        if (ccwPlan(poly)) stone.mb.tri(base, ia, ib);
+        else stone.mb.tri(base, ib, ia);
+      }
+    }
+    for (const r of runs) {
+      for (const [sEnd, into] of [
+        [r[0], 1],
+        [r[1], -1],
+      ]) {
+        if (sEnd < 1 || sEnd > L - 1) continue;
+        pointAtPolyline(b.ax, sEnd, pt);
+        const cx = pt.x - e0;
+        const cy = pt.y - n0;
+        if (!inTile(cx, cy)) continue;
+        const nx = -pt.dy;
+        const ny = pt.dx;
+        const topY = deck(sEnd) - prof.th;
+        const bed = waterLevel - BED_DEPTH;
+        const A = [cx - nx * (dr + 0.3), cy - ny * (dr + 0.3)];
+        const B = [cx + nx * (dl + 0.3), cy + ny * (dl + 0.3)];
+        stone.quad([A[0], bed, -A[1]], [B[0], bed, -B[1]], [B[0], topY, -B[1]], [A[0], topY, -A[1]], pt.dx * into, 0, -pt.dy * into, C_GRANITE, 0, dl + dr, wallKind, rnd);
+      }
+    }
+  }
+
+  const mesh = stone.mb.count ? stone.finish() : null;
+  const segArr = new Float32Array(segs);
+  stats.triangles = mesh ? mesh.triangles : 0;
+  stats.bays = bays.length / 8;
+  stats.posts = posts.length / 8;
+  return {
+    mesh,
+    bays: new Float32Array(bays),
+    posts: new Float32Array(posts),
+    segs: segArr,
+    segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),
+    anchors,
+    bridges: infos,
+    stats,
+  };
+}
+
+/**
+ * Half-widths of a deck piece left and right of the axis: medians of cross-sections taken between 15 % and 85 %
+ * of the bridge (or over the whole piece when it lies outside that), so that flared ends do not count.
+ */
+function crossSection(b, L, e0, n0, station, sd) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const ring of b.p) {
+    for (let k = 0; k < ring.length; k += 2) {
+      const s = station(ring[k] / 100, ring[k + 1] / 100, sd).s;
+      lo = Math.min(lo, s);
+      hi = Math.max(hi, s);
+    }
+  }
+  const a = Math.max(lo, L * 0.15);
+  const c = Math.min(hi, L * 0.85);
+  if (c > a + 1) {
+    lo = a;
+    hi = c;
+  }
+  const pt = { x: 0, y: 0, dx: 1, dy: 0 };
+  const ls = [];
+  const rs = [];
+  for (let q = 0; q < 7; q++) {
+    pointAtPolyline(b.ax, lo + ((hi - lo) * (q + 0.5)) / 7, pt);
+    const px = pt.x - e0;
+    const py = pt.y - n0;
+    const nx = -pt.dy;
+    const ny = pt.dx;
+    let left = 0;
+    let right = 0;
+    for (const ring of b.p) {
+      for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+        const ax = ring[j] / 100 - px;
+        const ay = ring[j + 1] / 100 - py;
+        const ex = ring[i] / 100 - ring[j] / 100;
+        const ey = ring[i + 1] / 100 - ring[j + 1] / 100;
+        // P + n t = A + e u
+        const den = nx * ey - ny * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = (ax * ey - ay * ex) / den;
+        const u = (ax * ny - ay * nx) / den;
+        if (u < 0 || u > 1) continue;
+        if (t > 0) left = Math.max(left, t);
+        else right = Math.max(right, -t);
+      }
+    }
+    if (left > 0.5) ls.push(left);
+    if (right > 0.5) rs.push(right);
+  }
+  const med = (v) => (v.length ? v.sort((p, q) => p - q)[v.length >> 1] : 0);
+  let dl = med(ls);
+  let dr = med(rs);
+  if (!dl) dl = dr || 2;
+  if (!dr) dr = dl;
+  return { dl, dr };
+}
+
+/** An edge on the tile border is an artificial cut. */
+function onBorder(ax, ay, bx, by, S) {
+  const e = 2;
+  return (
+    (Math.abs(ax) < e && Math.abs(bx) < e) ||
+    (Math.abs(ay) < e && Math.abs(by) < e) ||
+    (Math.abs(ax - S) < e && Math.abs(bx - S) < e) ||
+    (Math.abs(ay - S) < e && Math.abs(by - S) < e)
+  );
+}
+
+function ccwPlan(poly) {
+  let a = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const p = poly[k];
+    const q = poly[(k + 1) % poly.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a > 0;
+}
+
+/**
+ * One triangle of world points with a facing hint; `u` and `z` of `aEmb` per vertex when `zs` / `us` are
+ * given (deck tops), else the same for all three.
+ */
+function triangle(stone, a, b, c, hx, hy, hz, col, u, kind, z, zs, us) {
+  const e1x = b[0] - a[0];
+  const e1y = b[1] - a[1];
+  const e1z = b[2] - a[2];
+  const e2x = c[0] - a[0];
+  const e2y = c[1] - a[1];
+  const e2z = c[2] - a[2];
+  let nx = e1y * e2z - e1z * e2y;
+  let ny = e1z * e2x - e1x * e2z;
+  let nz = e1x * e2y - e1y * e2x;
+  const l = Math.hypot(nx, ny, nz);
+  if (l < 1e-9) return;
+  nx /= l;
+  ny /= l;
+  nz /= l;
+  const flip = nx * hx + ny * hy + nz * hz < 0;
+  if (flip) {
+    nx = -nx;
+    ny = -ny;
+    nz = -nz;
+  }
+  const P = [a, b, c];
+  const ids = [];
+  for (let k = 0; k < 3; k++) ids.push(stone.v(P[k][0], P[k][1], P[k][2], nx, ny, nz, col, us ? us[k] : u, kind, zs ? zs[k] : z));
+  if (flip) stone.mb.tri(ids[0], ids[2], ids[1]);
+  else stone.mb.tri(ids[0], ids[1], ids[2]);
 }

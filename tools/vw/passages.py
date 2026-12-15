@@ -141,6 +141,7 @@ def carve(B: list[dict], P: list[dict], children: dict[int, list[int]], net: lis
             continue
         kids = children.get(bi)
         new: list[dict] = []
+        zones: list[tuple] = []          # (footprint of a carved volume, its passage height): the mouth heights
         if not kids:
             if bv["mh"] >= MIN_HEIGHT:
                 st["skipped: the building already starts above the passage"] += 1
@@ -200,6 +201,7 @@ def carve(B: list[dict], P: list[dict], children: dict[int, list[int]], net: lis
                     new.append({**base, "g": piece, "vol": vol, "tn": 1, "cor": C, "nw": solid or thin(piece, vol)})
                 vol = {"h": vv["h"], "mh": pv, "lv": max(1, vv["lv"] - 1), "rs": vv["rs"], "rh": vv["rh"]}
                 new.append({**base, "g": v["g"], "vol": vol, "tn": 2, "mh0": vv["mh"], "nw": solid or thin(v["g"], vol)})
+                zones.append((v["g"], pv))
                 v["drop"] = True
                 done += 1
             if not done:
@@ -209,7 +211,7 @@ def carve(B: list[dict], P: list[dict], children: dict[int, list[int]], net: lis
             P.extend(new)
             st["carved buildings"] += 1
             st["carved buildings that had parts"] += 1
-        b["carve"] = (C, ph)
+        b["carve"] = (C, ph, zones)
         st["lower parts"] += sum(1 for x in new if x["tn"] == 1)
         st["upper parts"] += sum(1 for x in new if x["tn"] == 2)
     return st
@@ -239,11 +241,15 @@ def mark_passage_walls(part: dict) -> int:
     return n
 
 
-def arch_openings(rings: list[np.ndarray], cor, ph: float) -> list[list[int]]:
+def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = None) -> list[list[int]]:
     """Where the corridor crosses the outline: [[ring, edge, c0, c1, h]], centimetres along the edge from its
-    first vertex and the passage height in centimetres. Openings narrower than 0.8 m are left out."""
+    first vertex and the passage height in centimetres. Openings narrower than 0.8 m are left out.
+
+    `zones`: [(footprint, passage height)] of the carved parts of a building that has parts; a mouth gets the
+    lowest height of the carved parts it opens into (a low wing may hold the passage lower than `ph`)."""
     out = []
     shapely.prepare(cor)
+    zones = zones or []
     for ri, ring in enumerate(rings):
         m = len(ring)
         for k in range(m):
@@ -263,5 +269,11 @@ def arch_openings(rings: list[np.ndarray], cor, ph: float) -> list[list[int]]:
                 ts = sorted(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ln for x, y in (l.coords[0], l.coords[-1]))
                 c0, c1 = int(round(max(0.0, ts[0]) * 100)), int(round(min(ln, ts[1]) * 100))
                 if c1 - c0 >= 80:
-                    out.append([ri, k, c0, c1, int(round(ph * 100))])
+                    h = ph
+                    if zones:
+                        mid = l.interpolate(0.5, normalized=True)
+                        hs = [pv for g, pv in zones if g.distance(mid) < 0.5]
+                        if hs:
+                            h = min(hs)
+                    out.append([ri, k, c0, c1, int(round(h * 100))])
     return out

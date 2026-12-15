@@ -129,10 +129,20 @@ export function createSettingsPanel(app) {
       checkAt = now + 600;
       if (sign() !== signature) build();
     },
-    /** Scroll to a setting and flash nothing: just bring it into view. */
+    /** Scroll to a setting and mark it for a moment. */
     reveal(key) {
+      if (sign() !== signature) build();
+      if (query) {
+        search.value = '';
+        query = '';
+        filter();
+      }
       const r = rows.get(key);
-      if (r) r.el.scrollIntoView({ block: 'center' });
+      if (!r) return;
+      r.el.scrollIntoView({ block: 'center' });
+      r.el.classList.remove('vw-mark');
+      void r.el.offsetWidth;
+      r.el.classList.add('vw-mark');
     },
     dispose() {
       for (const fn of off) fn();

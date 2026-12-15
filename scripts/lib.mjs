@@ -293,6 +293,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @property {string[]} failedRequests
  * @property {string|null} bootError why `__vw.ready` rejected
  * @property {string|null} idleTimeout what was still busy when the wait gave up
+ * @property {number} tileHoles tiles that could not be loaded after repeated tries (`ctx.world.tiles.stats.failed`):
+ *   the engine goes idle with them missing, so the picture has holes; their cause is among the console errors
  * @property {any} evalResult value returned by the `evalJs` code
  * @property {Object|null} stats `__vw.stats()` after the screenshot
  * @property {number} ms how long the pose took
@@ -325,6 +327,7 @@ export async function runPose(browser, url, o = {}) {
     failedRequests: [],
     bootError: null,
     idleTimeout: null,
+    tileHoles: 0,
     evalResult: undefined,
     stats: null,
     ms: 0,
@@ -426,6 +429,10 @@ export async function runPose(browser, url, o = {}) {
         await page.screenshot({ path: o.out, type: 'png' });
       }
       result.stats = await page.evaluate(() => window.__vw.stats());
+      result.tileHoles = await page.evaluate(() => {
+        const tiles = window.__vw.ctx.world && window.__vw.ctx.world.tiles;
+        return (tiles && tiles.stats && tiles.stats.failed) || 0;
+      });
       for (const s of result.stats.systems || []) {
         if (s.state === 'failed' || s.state === 'disabled' || (s.state === 'ready' && s.errors > 0)) {
           result.systemErrors.push(`${s.id} [${s.phase}] ${s.error}${s.state === 'ready' ? ' (still running)' : ` (${s.state})`}`);
@@ -459,6 +466,7 @@ export function reportProblems(r, o = {}) {
   };
   if (r.bootError) console.error(`${tag}BOOT FAILED: ${r.bootError}`);
   if (r.idleTimeout) console.error(`${tag}TIMEOUT: ${r.idleTimeout}`);
+  if (r.tileHoles) console.error(`${tag}TILE HOLES: ${r.tileHoles} tile(s) could not be loaded (the cause is among the console errors)`);
   say('PAGE ERRORS', r.pageErrors);
   say('SYSTEM ERRORS', r.systemErrors);
   say('CONSOLE ERRORS', r.consoleErrors);

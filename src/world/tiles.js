@@ -35,6 +35,8 @@
  * - A layer registered late is built for the tiles that are already shown. Registering an id again replaces
  *   the old layer (the water system replaces the placeholder `water` layer this way).
  * - One layer failing never blocks a tile: the error is logged, the tile shows without it.
+ * - Optional `update(ctx)` on a layer runs every frame after the streaming step, for work between loads (the
+ *   buildings layer refines what is close); an exception there is logged once and does not stop the others.
  * - A layer that is removed or replaced takes its objects with it, also from tiles that are still loading; an
  *   object is always disposed by the layer that built it.
  * - A per-tile layer costs one draw call per visible tile and level: about 30 tiles at `near`, but around 100

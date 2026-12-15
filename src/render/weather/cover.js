@@ -116,6 +116,9 @@ export class CoverMap {
     this._stamp = new Uint16Array(N * N);
     this._version = 1;
     this._storeVersion = -1;
+    /** Count of `invalidateRect` calls, and the count the last `update` saw. */
+    this._events = 0;
+    this._eventsSeen = 0;
     this._cx = 1e9;
     this._cz = 1e9;
     this._scan = N * N;
@@ -136,6 +139,30 @@ export class CoverMap {
   }
 
   /**
+   * Forget the cells of a world rectangle (a tile came or went there). Cheaper than `invalidate`: only those
+   * cells are sampled again, the rest of the map stays.
+   * @param {number} x0 @param {number} z0 @param {number} x1 @param {number} z1 world metres
+   */
+  invalidateRect(x0, z0, x1, z1) {
+    this._events++;
+    if (this._cx > 1e8) return;
+    const N = COVER_SIZE;
+    const half = N / 2;
+    const ix0 = Math.max(Math.floor(x0 / COVER_CELL), this._cx - half);
+    const ix1 = Math.min(Math.ceil(x1 / COVER_CELL), this._cx + half);
+    const iz0 = Math.max(Math.floor(z0 / COVER_CELL), this._cz - half);
+    const iz1 = Math.min(Math.ceil(z1 / COVER_CELL), this._cz + half);
+    if (ix1 < ix0 || iz1 < iz0) return;
+    const stamp = this._stamp;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const row = (((iz % N) + N) % N) * N;
+      for (let ix = ix0; ix <= ix1; ix++) stamp[(((ix % N) + N) % N) + row] = 0;
+    }
+    this._scan = 0;
+    this.pending = true;
+  }
+
+  /**
    * Refresh stale cells around a point, nearest first.
    * @param {number} x world @param {number} z world
    * @param {number} budget most cells to sample in this call
@@ -151,10 +178,12 @@ export class CoverMap {
     const store = ground.store;
     const sv = store ? store.version : 0;
     if (sv !== this._storeVersion) {
-      // Tiles came or went: the heights may have changed anywhere. Addresses stay right.
+      // The ground data changed. Tile events name the place (`invalidateRect`); without one the heights may
+      // have changed anywhere. Addresses stay right either way.
       this._storeVersion = sv;
-      this.invalidate();
+      if (this._events === this._eventsSeen) this.invalidate();
     }
+    this._eventsSeen = this._events;
     if (cx !== this._cx || cz !== this._cz) {
       const moved = Math.max(Math.abs(cx - this._cx), Math.abs(cz - this._cz));
       this._valid = Math.max(0, this._valid - moved);
@@ -187,12 +216,13 @@ export class CoverMap {
       if (cellX[idx] === ix && cellZ[idx] === iz && stamp[idx] === version) continue;
       const wx = (ix + 0.5) * COVER_CELL;
       const wz = (iz + 0.5) * COVER_CELL;
-      // What the ground is at street level, then what is on top of it.
-      const s = ground.surfaceAt(wx, wz, 0.6);
+      // The topmost surface: a roof, a deck, the ground. Under a roof or a deck the street below is never seen
+      // wet from the sky, so its kind does not matter.
+      const s = ground.surfaceAt(wx, wz);
       const loaded = s.loaded;
-      const water = s.type === 'water' || (s.water && s.y < waterLevel);
+      const water = s.type === 'water';
       const land = s.type === 'land';
-      let top = ground.heightAt(wx, wz);
+      let top = s.y;
       if (water && top < waterLevel) top = waterLevel;
       const enc = encodeHeight(top);
       const o = idx * 4;

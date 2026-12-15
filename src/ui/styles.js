@@ -182,6 +182,7 @@ export const CSS = /* css */ `
 .vw-clock { display: flex; align-items: baseline; gap: 0.6em; text-shadow: var(--vw-shadow); }
 .vw-clock b { font: 400 1.5em/1 var(--vw-serif); letter-spacing: 0.02em; }
 .vw-clock span { font-size: 0.82em; color: var(--vw-ink-2); }
+.vw-hud-weather { margin-top: -0.35em; font-size: 0.82em; color: var(--vw-ink-2); text-shadow: var(--vw-shadow); white-space: nowrap; }
 .vw-flight { display: flex; gap: 1.1em; }
 .vw-flight span { color: var(--vw-ink-3); font-size: 0.8em; margin-right: 0.35em; letter-spacing: 0.04em; }
 .vw-hud-btn { pointer-events: auto !important; padding: 0.5em; border: 1px solid var(--vw-line); border-radius: 0.2em; background: var(--vw-plate); line-height: 0; }
@@ -391,6 +392,10 @@ export const CSS = /* css */ `
 .vw-set-val { flex: none; min-width: 4.6em; text-align: right; color: var(--vw-ink); font-size: 0.92em; white-space: nowrap; }
 .vw-set-reset { padding: 0.25em; border: 0; background: none; color: var(--vw-ink-3); line-height: 0; visibility: hidden; }
 .vw-set-row.vw-changed .vw-set-reset { visibility: visible; }
+.vw-set-row.vw-mark { animation: vw-mark 1.8s ease-out; }
+@keyframes vw-mark { from { background: rgba(220, 189, 116, 0.22); } to { background: transparent; } }
+.vw-link { padding: 0; border: 0; background: none; color: var(--vw-gold-2); text-decoration: underline; text-decoration-color: rgba(241, 219, 160, 0.4); text-underline-offset: 0.2em; }
+.vw-link:hover { text-decoration-color: currentColor; }
 .vw-set-reset:hover { color: var(--vw-gold-2); }
 .vw-range { -webkit-appearance: none; appearance: none; flex: 1; min-width: 5em; height: 1.4em; margin: 0; background: transparent; cursor: pointer; }
 .vw-range::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(to right, var(--vw-gold) var(--vw-fill, 50%), rgba(244, 240, 230, 0.25) var(--vw-fill, 50%)); }
@@ -403,6 +408,14 @@ export const CSS = /* css */ `
 .vw-switch::after { content: ''; position: absolute; top: 50%; left: 0.2em; width: 0.9em; height: 0.9em; margin-top: -0.45em; border-radius: 50%; background: var(--vw-ink-3); transition: transform 0.15s, background 0.15s; }
 .vw-switch[aria-checked='true'] { background: rgba(220, 189, 116, 0.3); border-color: var(--vw-gold); }
 .vw-switch[aria-checked='true']::after { transform: translateX(1.2em); background: var(--vw-gold-2); }
+.vw-chips { display: flex; flex-wrap: wrap; gap: 0.4em; }
+.vw-chips > button { padding: 0.32em 0.85em; border: 1px solid var(--vw-line-2); border-radius: 2em; background: none; color: var(--vw-ink-2); font-size: 0.9em; transition: background 0.12s, color 0.12s, border-color 0.12s; }
+.vw-chips > button:hover { color: var(--vw-ink); border-color: rgba(244, 240, 230, 0.45); }
+.vw-chips > button[aria-pressed='true'] { background: rgba(220, 189, 116, 0.22); border-color: var(--vw-gold); color: var(--vw-gold-2); }
+.vw-set-row.vw-set-wide { grid-template-columns: minmax(0, 1fr) 1.9em; }
+.vw-set-wide .vw-set-label { grid-column: 1; grid-row: 1; }
+.vw-set-wide .vw-set-ctl { grid-column: 1; grid-row: 2; justify-content: flex-start; padding-top: 0.3em; }
+.vw-set-wide .vw-set-reset { grid-column: 2; grid-row: 1; }
 .vw-select { max-width: 100%; padding: 0.36em 0.6em; border: 1px solid var(--vw-line-2); border-radius: 0.2em; background: #171c32; }
 .vw-select:focus { border-color: var(--vw-gold); }
 .vw-restart { color: var(--vw-gold); }
@@ -477,6 +490,11 @@ export const CSS = /* css */ `
 .vw-quick .vw-btn { font-size: 0.88em; padding: 0.36em 0.8em; }
 .vw-time h3 { margin: 1.5em 0 0.2em; font: 400 1.12em/1.3 var(--vw-serif); color: var(--vw-gold-2); }
 .vw-time-absent { color: var(--vw-ink-3); font-size: 0.88em; padding: 0.5em 0; }
+.vw-time-weather { color: var(--vw-ink); }
+.vw-forecast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 1.2em; padding: 0.7em 0 0.2em; font-size: 0.88em; color: var(--vw-ink-2); }
+.vw-forecast > span { color: var(--vw-ink-3); }
+.vw-forecast > b { font-weight: 400; }
+.vw-time-note { margin: 0.5em 0 0; font-size: 0.82em; color: var(--vw-ink-3); }
 
 /* help */
 .vw-help { display: grid; grid-template-columns: repeat(auto-fit, minmax(17em, 1fr)); gap: 0.4em 2.4em; }

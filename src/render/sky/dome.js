@@ -155,6 +155,8 @@ void main() {
 		float th = mix( 0.7, 0.22, uCloud.x );
 		float edge = mix( 0.16, 0.3, uCloud.y );
 		cloudLow = smoothstep( th, th + edge, n ) * above;
+		// A full cover is a closed deck: no blue holes, only the swells of its underside (below).
+		cloudLow = max( cloudLow, smoothstep( 0.8, 0.97, uCloud.x ) * above );
 
 		if ( cloudLow > 0.002 ) {
 

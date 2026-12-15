@@ -14,9 +14,22 @@
  * nav.occupancy  nav.tramOccupancy  nav.waterOccupancy   // Occupancy (nav/occupancy.js): who is where
  * nav.transit                         // Transit (nav/transit.js): routes, runs, stops
  * nav.heights                         // NavHeights: ground and bridge decks
+ * new nav.LaneCursor(nav.streets)     // LaneCursor (nav/cursor.js): follow lanes and junction curves
+ * new nav.WalkCursor(nav.walk)        // WalkCursor (nav/cursor.js): follow walk lanes, corners and crossings
  * nav.debug.showRoute(path)           // debug overlay (setting nav.debug)
  * ```
  * The header of each module in `src/sim/nav/` is the reference for its part.
+ *
+ * ## Rules every mover follows
+ *
+ * - Edges with `EDGE.TUNNEL` run underground or under buildings: the chunks have no roadway there and the
+ *   heights are those of the surface above. Keep simulating, but draw nothing on them.
+ * - `DE.BUS_LANE` (`graph.busLane(de)`): the kerb lane is for buses and trolleybuses; cars cruise in
+ *   `0 .. graph.carLanes(de) - 1` and enter the kerb lane only to turn right.
+ * - Living streets and service lanes across squares (Palace Square) have no roadway polygon either: their lanes
+ *   lie on the paving at kerb height, which the heights already give.
+ * - Lights: stop at `graph.stopS(de)` while `signals.vehicle(de)` is RED, AMBER (when you can stop) or RED_AMBER.
+ *   Unsignalled junctions: `occupancy.junctionBlocked` applies the priority rules.
  *
  * ## Traffic-light heads
  *
@@ -35,6 +48,7 @@ import { Signals } from './nav/signals.js';
 import { Transit } from './nav/transit.js';
 import { NavHeights } from './nav/heights.js';
 import { NavDebug } from './nav/debug.js';
+import { LaneCursor, WalkCursor, EV_NONE, EV_JUNCTION, EV_JOINED, EV_HELD } from './nav/cursor.js';
 import * as K from './nav/const.js';
 
 const CATEGORY = 'Движение';
@@ -44,6 +58,8 @@ const DEBUG_CATEGORY = 'Отладка';
 const LIGHT_NAMES = Object.freeze(['off', 'green', 'amber', 'red', 'red-amber']);
 /** Names of the pedestrian light states, indexed by `WALK.*`. */
 const WALK_NAMES = Object.freeze(['off', 'walk', 'flash', 'stop']);
+/** Streets with a kerbside bus lane, per city, when the city config has no `sim.busLanes` (life.md 3.4). */
+const BUS_LANES = Object.freeze({ spb: Object.freeze(['Невский проспект']) });
 
 let state = null;
 
@@ -165,6 +181,13 @@ export function createNav(data, opts = {}) {
     LIGHT_NAMES,
     WALK_NAMES,
 
+    /** `new nav.LaneCursor(graph)`: drives along lanes and across junctions (nav/cursor.js). */
+    LaneCursor,
+    /** `new nav.WalkCursor(nav.walk)`: walks along pavements, round corners and over crossings. */
+    WalkCursor,
+    /** `LaneCursor.advance` / `WalkCursor.advance` results. */
+    EV: Object.freeze({ NONE: EV_NONE, JUNCTION: EV_JUNCTION, JOINED: EV_JOINED, HELD: EV_HELD }),
+
     // reusable result objects and helpers
     createSample,
     createConnection,
@@ -255,9 +278,12 @@ export default {
     const t0 = performance.now();
     let data = null;
     let error = null;
+    // Streets whose kerb lane is a bus lane (DE.BUS_LANE): the city config `sim.busLanes`, else the known ones.
+    const sim = city.sim || {};
+    const busLanes = Array.isArray(sim.busLanes) ? sim.busLanes : BUS_LANES[city.id] || [];
     if (stats.navBytes > 0) {
       try {
-        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz') });
+        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz'), busLanes });
       } catch (err) {
         error = err;
         console.error('[nav] nav.vwz could not be loaded: the city has no traffic', err);

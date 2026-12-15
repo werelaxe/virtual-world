@@ -415,6 +415,8 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
                   "th": b["th"], "wt": b["wt"]}
         if b.get("n"):
             params = {"id": b["id"], "n": b["n"], **{k: v for k, v in params.items() if k != "id"}}
+        if b.get("ramp_of"):
+            params["of"] = b["ramp_of"]         # a side ramp leading onto bridge `of` (docs/data-format.md)
         for ij, g in split_by_tiles(b["g"], TILE_SIZE, rng).items():
             tasks[ij]["bridges"].append((params, shapely.to_wkb(g)))
     log(f"  split areas and bridges ({time.time() - t0:.1f}s)")

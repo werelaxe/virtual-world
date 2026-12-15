@@ -20,7 +20,8 @@
  * The material is `ctx.world.tiles.materials.building`.
  *
  * `ctx.world.tiles.getLayer('buildings').stats` counts the relief work: quarters shown, builds, worker
- * milliseconds, triangles and bytes on screen.
+ * milliseconds, triangles and bytes on screen; `stats.tiles.near` / `stats.tiles.mid` count the whole-tile builds
+ * since the start (number, worker milliseconds total and max, triangles and bytes built).
  */
 import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
@@ -80,7 +81,11 @@ export function buildingsLayer(ctx, tiles) {
   defineSettings(ctx.settings);
   /** Near objects that are alive (built and not disposed). @type {Set<Object>} */
   const live = new Set();
-  const stats = { quarters: 0, builds: 0, workerMs: 0, maxMs: 0, triangles: 0, bytes: 0 };
+  const stats = {
+    quarters: 0, builds: 0, workerMs: 0, maxMs: 0, triangles: 0, bytes: 0,
+    // whole-tile builds (worker milliseconds per level, triangles and bytes of the meshes built)
+    tiles: { near: { n: 0, ms: 0, maxMs: 0, triangles: 0, bytes: 0 }, mid: { n: 0, ms: 0, maxMs: 0, triangles: 0, bytes: 0 } },
+  };
 
   /** Distance from the camera to the walls of a quarter, metres (Infinity for a quarter without walls). */
   function distanceTo(st, c, cam) {
@@ -221,6 +226,19 @@ export function buildingsLayer(ctx, tiles) {
         return ctx.workers.call('tiles.buildings', { bytes, lod }, { transfer: [bytes.buffer], priority: env.priority, signal: env.signal });
       });
       if (!res || !res.mesh) return null;
+      const ts = stats.tiles[lod];
+      if (ts && !res.counted) {
+        // a result shared by two layers of one tile is counted once
+        res.counted = true;
+        const ms = (res.stats && res.stats.ms) || 0;
+        ts.n++;
+        ts.ms += ms;
+        if (ms > ts.maxMs) ts.maxMs = ms;
+        ts.triangles += res.mesh.triangles || 0;
+        let bytes = res.mesh.index ? res.mesh.index.byteLength : 0;
+        for (const k in res.mesh.attributes) bytes += res.mesh.attributes[k].byteLength || 0;
+        ts.bytes += bytes;
+      }
       const mat = tiles.materials.building;
       if (lod !== 'near' || !res.mesh.cells) return staticMesh(geometryOf(res.mesh), mat, 'buildings', true);
 

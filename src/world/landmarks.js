@@ -1,0 +1,749 @@
+/**
+ * The landmark system (`landmarks`): hand-built models of the famous buildings and monuments, in place of the
+ * generic OSM volumes. Publishes `ctx.world.landmarks` (see `LandmarksApi` below). Authoring guide:
+ * src/world/landmark/README.md.
+ *
+ * - At start it reads the `meta` of every model (`src/cities/<city>/landmarks/<id>.js`) and its outline file,
+ *   tells every worker which OSM buildings and parts are replaced and which street furniture the models clear
+ *   (`landmark.setup`, before any tile is fetched: the tile worker strips them in `tiles.loadChunk`), and builds
+ *   the far level and the collision of every model. The far level is kept for good: it is the skyline.
+ * - Every frame it picks a level per model by the distance from the camera to the model's bounding sphere:
+ *   near within `landmarks.detail`, mid within `landmarks.mid`, far within `landmarks.far`. Near and mid are
+ *   built in a worker on demand and freed when the camera is far again. A model always shows the best level it
+ *   has; a change of level is a short screen-door cross-fade (complementary pixel sets), so nothing pops and
+ *   there is never a frame with both or neither.
+ * - Collision: the model's `collision(c, env)` (or the walls and roofs of the outlines it replaces), registered
+ *   with the tile query store under `lm:<id>`, from the start.
+ * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
+ *   on a neutral ground under the real sky; `ctx.world.landmarks.studio` takes the pictures.
+ */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Box3,
+  CircleGeometry,
+  CylinderGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Sphere,
+  SphereGeometry,
+  Vector3,
+} from 'three';
+import { loadAll } from './landmark/registry.js';
+import { frameOf, toLocal } from './landmark/frame.js';
+import { LandmarkMaterials } from './landmark/material.js';
+import { TextAtlas } from './landmark/atlas.js';
+
+const LODS = ['near', 'mid', 'far'];
+const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
+const FADE_S = 0.45;
+const QUALITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.4 };
+
+const _cam = new Vector3();
+
+function defineSettings(settings) {
+  settings.define({
+    key: 'landmarks.detail',
+    label: 'Детализация памятников',
+    description: 'В этом радиусе знаменитые здания и памятники показываются со всеми подробностями',
+    category: 'Графика',
+    type: 'range',
+    min: 150,
+    max: 1500,
+    step: 50,
+    unit: 'м',
+    default: 600,
+    presets: { low: 250, medium: 400, high: 600, ultra: 900 },
+  });
+  settings.define({
+    key: 'landmarks.mid',
+    label: 'Упрощённые памятники до',
+    description: 'До этого расстояния памятники рисуются упрощённой моделью, дальше — силуэтом',
+    category: 'Графика',
+    type: 'range',
+    min: 500,
+    max: 6000,
+    step: 100,
+    unit: 'м',
+    default: 2000,
+    presets: { low: 1000, medium: 1500, high: 2000, ultra: 3000 },
+  });
+  settings.define({
+    key: 'landmarks.far',
+    label: 'Дальность силуэтов памятников',
+    description: 'Силуэты знаменитых зданий видны до этого расстояния',
+    category: 'Графика',
+    type: 'range',
+    min: 2000,
+    max: 20000,
+    step: 500,
+    unit: 'м',
+    default: 12000,
+    presets: { low: 6000, medium: 9000, high: 12000, ultra: 16000 },
+  });
+  settings.define({
+    key: 'landmarks.quality',
+    label: 'Качество моделей памятников',
+    description: 'Число граней скруглённых деталей: колонн, куполов, скульптур',
+    category: 'Графика',
+    type: 'select',
+    options: [
+      { value: 'low', label: 'Низкое' },
+      { value: 'medium', label: 'Среднее' },
+      { value: 'high', label: 'Высокое' },
+      { value: 'ultra', label: 'Ультра' },
+    ],
+    default: 'high',
+    presets: { low: 'low', medium: 'medium', high: 'high', ultra: 'ultra' },
+  });
+}
+
+/** BufferGeometry from the MeshData of a build (kit/geo.js `finish`). */
+function geometryOf(data) {
+  const g = new BufferGeometry();
+  const a = data.attributes;
+  g.setAttribute('position', new BufferAttribute(a.position, 3));
+  g.setAttribute('normal', new BufferAttribute(a.normal, 3, true));
+  g.setAttribute('uv', new BufferAttribute(a.uv, 2));
+  g.setAttribute('aCol', new BufferAttribute(a.aCol, 4, true));
+  g.setAttribute('aMat', new BufferAttribute(a.aMat, 4, false));
+  g.setIndex(new BufferAttribute(data.index, 1));
+  const b = data.bounds;
+  const min = new Vector3(b[0], b[1], b[2]), max = new Vector3(b[3], b[4], b[5]);
+  g.boundingBox = new Box3(min, max);
+  const c = min.clone().add(max).multiplyScalar(0.5);
+  g.boundingSphere = new Sphere(c, c.distanceTo(max));
+  let bytes = data.index.byteLength;
+  for (const k in a) bytes += a[k].byteLength;
+  g.userData.bytes = bytes;
+  return g;
+}
+
+/**
+ * One level of one model: the main mesh, the inscriptions mesh and its atlas.
+ */
+class Level {
+  constructor(lod) {
+    this.lod = lod;
+    /** 'loading' | 'ready' | 'failed' */
+    this.state = 'loading';
+    /** @type {Mesh|null} */ this.mesh = null;
+    /** @type {Mesh|null} */ this.text = null;
+    /** @type {TextAtlas|null} */ this.atlas = null;
+    this.tris = 0;
+    this.bytes = 0;
+    this.ms = 0;
+    this.abort = new AbortController();
+    this.quality = 1;
+  }
+
+  setVisible(v) {
+    if (this.mesh) this.mesh.visible = v;
+    if (this.text) this.text.visible = v;
+  }
+
+  setFade(t, mode) {
+    if (this.mesh) LandmarkMaterials.setFade(this.mesh.material, t, mode);
+    if (this.text) LandmarkMaterials.setFade(this.text.material, t, mode);
+  }
+
+  setShadow(cast) {
+    if (this.mesh) this.mesh.castShadow = cast;
+    if (this.text) this.text.castShadow = false;
+  }
+
+  dispose(mats) {
+    this.abort.abort();
+    for (const m of [this.mesh, this.text]) {
+      if (!m) continue;
+      m.removeFromParent();
+      m.geometry.dispose();
+      mats.release(m.material);
+    }
+    if (this.atlas) this.atlas.dispose();
+    this.mesh = this.text = null;
+    this.atlas = null;
+    this.state = 'disposed';
+  }
+}
+
+class Model {
+  constructor(entry, frame, opts) {
+    this.id = entry.id;
+    this.meta = entry.meta;
+    this.sidecar = entry.sidecar;
+    this.frame = frame;
+    this.radius = entry.meta.radius > 0 ? entry.meta.radius : 30;
+    this.height = entry.meta.height > 0 ? entry.meta.height : 30;
+    this.object = new Group();
+    this.object.name = `landmark:${entry.id}`;
+    if (opts.studio) {
+      this.object.position.set(0, frame.y, 0);
+    } else {
+      this.object.position.set(frame.x, frame.y, frame.z);
+      this.object.rotation.y = frame.theta;
+    }
+    this.object.updateMatrixWorld(true);
+    this.centre = new Vector3();
+    /** @type {{near: Level|null, mid: Level|null, far: Level|null}} */
+    this.levels = { near: null, mid: null, far: null };
+    /** Level on screen (solid or fading in). @type {string|null} */
+    this.shown = null;
+    /** Level fading out, @type {string|null} */
+    this.leaving = null;
+    this.fadeT = 1;
+    this.distance = Infinity;
+    this.collision = null;
+    this.updateCentre();
+  }
+
+  updateCentre() {
+    // the centre of the bounding sphere: the anchor lifted to half height (or the far level's bounds once built)
+    const far = this.levels.far;
+    if (far && far.mesh) {
+      const s = far.mesh.geometry.boundingSphere;
+      this.centre.copy(s.center).applyMatrix4(this.object.matrixWorld);
+      this.radius = Math.max(this.radius, s.radius);
+    } else {
+      this.centre.set(this.object.position.x, this.object.position.y + this.height / 2, this.object.position.z);
+    }
+  }
+}
+
+/**
+ * @typedef {Object} LandmarksApi
+ * @property {string[]} ids models of the city
+ * @property {Set<number>} replaced OSM building and part ids drawn by a model instead of the generic builder
+ * @property {(osmId: number) => boolean} isReplaced
+ * @property {{e: number, n: number, r: number, props: boolean|string[], barriers: boolean}[]} zones clear zones
+ * @property {(id: string) => Object|null} get `{ id, meta, frame, x, z, radius, height, shown }`
+ * @property {() => Object} stats counters: models, levels per kind, triangles and draw calls on screen, bytes
+ * @property {Object|null} studio the studio controller (only with `?lmstudio=`)
+ */
+
+class Landmarks {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.root = new Group();
+    this.root.name = 'landmarks';
+    /** @type {Model[]} */
+    this.models = [];
+    this.mats = new LandmarkMaterials(ctx);
+    this.quality = QUALITY[ctx.settings.get('landmarks.quality')] || 1;
+    this.builds = 0;
+    this.buildMs = 0;
+    this.failed = 0;
+    this.fadeToken = null;
+    this.studioId = null;
+    this.studioLod = null;
+    this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
+  }
+
+  /** Ask a worker for one level. */
+  request(model, lod) {
+    const lv = new Level(lod);
+    lv.quality = this.quality;
+    model.levels[lod] = lv;
+    const ctx = this.ctx;
+    const d = model.distance;
+    const priority = (lod === 'far' ? 2e5 : lod === 'mid' ? 1e5 : 0) - (Number.isFinite(d) ? d : 1e5);
+    const p = ctx.workers.call(
+      'landmark.build',
+      { city: ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision: lod === 'far' && !this.studioId, studio: !!this.studioId },
+      { priority, signal: lv.abort.signal },
+    );
+    const done = p.then(
+      (res) => {
+        if (lv.state !== 'loading' || model.levels[lod] !== lv) return;
+        this.attach(model, lv, res);
+      },
+      (err) => {
+        if (lv.state !== 'loading') return;
+        lv.state = 'failed';
+        this.failed++;
+        if (!(err && err.name === 'AbortError')) console.warn(`[landmarks] ${model.id} ${lod}:`, err && err.message ? err.message : err);
+      },
+    );
+    return done;
+  }
+
+  attach(model, lv, res) {
+    this.builds++;
+    this.buildMs += res.ms || 0;
+    lv.ms = res.ms || 0;
+    const meta = model.meta;
+    const flood = meta.flood || {};
+    const y0 = res.bounds ? res.bounds[1] : 0;
+    const h = res.bounds ? res.bounds[4] - res.bounds[1] : model.height;
+    if (res.main) {
+      const geo = geometryOf(res.main);
+      const mat = this.mats.forMesh({ floodColor: flood.color, floodStrength: flood.strength, y0, height: h });
+      const mesh = new Mesh(geo, mat);
+      mesh.name = `${model.id}:${lv.lod}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.visible = false;
+      lv.mesh = mesh;
+      lv.tris = res.main.triangles;
+      lv.bytes = geo.userData.bytes;
+      model.object.add(mesh);
+    }
+    if (res.text && res.items && res.items.length && typeof document !== 'undefined') {
+      const geo = geometryOf(res.text);
+      const atlas = new TextAtlas(res.items, lv.lod);
+      atlas.mapUvs(geo);
+      atlas.update(this.ctx.env.time);
+      const mat = this.mats.forMesh({ text: true, map: atlas.texture, floodColor: flood.color, floodStrength: flood.strength, y0, height: h });
+      const mesh = new Mesh(geo, mat);
+      mesh.name = `${model.id}:${lv.lod}:text`;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.visible = false;
+      lv.text = mesh;
+      lv.atlas = atlas;
+      lv.tris += res.text.triangles;
+      lv.bytes += geo.userData.bytes + atlas.bytes;
+      model.object.add(mesh);
+    }
+    model.object.updateMatrixWorld(true);
+    lv.state = 'ready';
+    if (lv.lod === 'far') model.updateCentre();
+    if (res.collision && !this.studioId) this.registerCollision(model, res.collision);
+  }
+
+  registerCollision(model, col) {
+    const tiles = this.ctx.world.tiles;
+    if (!tiles || !tiles.query) return;
+    if (!col.segGrid && !col.triGrid) return;
+    tiles.query.addSolids(`lm:${model.id}`, model.frame.x, model.frame.z, col.segs, col.segGrid, col.tris.length ? col.tris : null, col.triGrid);
+    model.collision = { segs: col.segs.length / 6, tris: col.tris.length / 9 };
+  }
+
+  /** The level a model should show at distance `d` (null = none). */
+  wanted(d, current) {
+    if (this.studioId) return this.studioLod || 'near';
+    const s = this.ctx.settings;
+    const slack = current ? 1.1 : 1;
+    if (d <= s.get('landmarks.detail') * (current === 'near' ? slack : 1)) return 'near';
+    if (d <= s.get('landmarks.mid') * (current === 'mid' ? slack : 1)) return 'mid';
+    if (d <= s.get('landmarks.far') * (current === 'far' ? slack : 1)) return 'far';
+    return null;
+  }
+
+  /** Keep a built level at this distance? (wider than `wanted`, so that levels are not thrown away at once) */
+  keep(lod, d) {
+    if (this.studioId) return true;
+    if (lod === 'far') return true;
+    const s = this.ctx.settings;
+    if (lod === 'near') return d <= s.get('landmarks.detail') * 1.25 + 40;
+    return d <= s.get('landmarks.mid') * 1.2;
+  }
+
+  update(dt) {
+    const ctx = this.ctx;
+    this.mats.update();
+    ctx.camera.getWorldPosition(_cam);
+    const hours = ctx.env.time;
+    let fading = false;
+    for (const m of this.models) {
+      const d = Math.max(0, _cam.distanceTo(m.centre) - m.radius);
+      m.distance = d;
+      const want = this.wanted(d, m.shown);
+      // ask for what is wanted (mid as a stand-in while near loads)
+      if (want === 'near') {
+        if (!m.levels.near) this.request(m, 'near');
+        if (!m.levels.mid && !this.studioId) this.request(m, 'mid');
+      } else if (want === 'mid' && !m.levels.mid) this.request(m, 'mid');
+      else if (want === 'far' && !m.levels.far) this.request(m, 'far');
+      // the best level that is ready
+      let pick = null;
+      if (want) {
+        for (const lod of PREFER[want]) {
+          const lv = m.levels[lod];
+          if (lv && lv.state === 'ready' && lv.mesh) {
+            pick = lod;
+            break;
+          }
+        }
+      }
+      if (pick !== m.shown) this.switchTo(m, pick);
+      // cross-fade
+      if (m.leaving) {
+        m.fadeT = Math.min(1, m.fadeT + dt / FADE_S);
+        const a = m.levels[m.shown], b = m.levels[m.leaving];
+        if (m.fadeT >= 1) {
+          if (a) {
+            a.setFade(1, 0);
+            a.setShadow(true);
+          }
+          if (b) b.setVisible(false);
+          m.leaving = null;
+        } else {
+          fading = true;
+          if (a) a.setFade(m.fadeT, 1);
+          if (b) b.setFade(m.fadeT, -1);
+        }
+      }
+      // free what is far
+      for (const lod of LODS) {
+        const lv = m.levels[lod];
+        if (!lv || lod === m.shown || lod === m.leaving) continue;
+        // a failed level stays (as a marker, so it is not asked for again) until the camera has gone away
+        if (!this.keep(lod, d)) {
+          lv.dispose(this.mats);
+          m.levels[lod] = null;
+        }
+      }
+      // clocks
+      const shown = m.shown && m.levels[m.shown];
+      if (shown && shown.atlas) shown.atlas.update(hours);
+    }
+    // screenshots wait for fades to end
+    if (fading && this.fadeToken === null) this.fadeToken = ctx.engine.busy.begin('landmark fade');
+    else if (!fading && this.fadeToken !== null) {
+      ctx.engine.busy.end(this.fadeToken);
+      this.fadeToken = null;
+    }
+  }
+
+  switchTo(m, lod) {
+    const from = m.shown;
+    // a fade still running: finish it at once
+    if (m.leaving && m.levels[m.leaving]) m.levels[m.leaving].setVisible(false);
+    m.leaving = null;
+    const next = lod ? m.levels[lod] : null;
+    const prev = from ? m.levels[from] : null;
+    if (next) {
+      next.setVisible(true);
+      next.setShadow(true);
+    }
+    if (prev && next && !this.studioId) {
+      m.leaving = from;
+      m.fadeT = 0;
+      next.setFade(0, 1);
+      prev.setFade(0, -1);
+      prev.setShadow(false);
+    } else {
+      if (prev) prev.setVisible(false);
+      if (next) next.setFade(1, 0);
+    }
+    m.shown = lod;
+  }
+
+  /**
+   * The quality setting changed: throw away the near and mid levels (they are asked for again at the new
+   * quality); the far levels stay as they are. A model that showed near or mid shows its far level until then.
+   */
+  rebuild() {
+    this.quality = QUALITY[this.ctx.settings.get('landmarks.quality')] || 1;
+    for (const m of this.models) {
+      if (m.leaving && m.levels[m.leaving]) m.levels[m.leaving].setVisible(false);
+      m.leaving = null;
+      for (const lod of ['near', 'mid']) {
+        if (!m.levels[lod]) continue;
+        m.levels[lod].dispose(this.mats);
+        m.levels[lod] = null;
+      }
+      if (m.shown !== 'far') {
+        m.shown = null;
+        if (m.levels.far && m.levels.far.state === 'ready') this.switchTo(m, 'far');
+      }
+    }
+  }
+
+  stats() {
+    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live };
+    for (const m of this.models) {
+      for (const lod of LODS) {
+        const lv = m.levels[lod];
+        if (!lv) continue;
+        if (lv.state === 'loading') out.loading++;
+        if (lv.state !== 'ready') continue;
+        out[lod]++;
+        out.bytes += lv.bytes;
+        if (lod === m.shown || lod === m.leaving) {
+          out.shownTriangles += lv.tris;
+          out.drawCalls += (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0);
+        }
+      }
+    }
+    return out;
+  }
+
+  dispose() {
+    for (const m of this.models) {
+      for (const lod of LODS) if (m.levels[lod]) m.levels[lod].dispose(this.mats);
+      if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
+    }
+    this.root.removeFromParent();
+    this.mats.dispose();
+    if (this.fadeToken !== null) this.ctx.engine.busy.end(this.fadeToken);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- studio */
+
+/**
+ * The studio: neutral ground, a person for scale, and the picture sheet. Everything in the model's local frame
+ * (the model stands at the world origin with local axes = world axes: +z = the front, south).
+ */
+class Studio {
+  constructor(sys, model) {
+    this.sys = sys;
+    this.model = model;
+    const ctx = sys.ctx;
+    const y = model.frame.y;
+    const ground = new Mesh(new CircleGeometry(600, 64), new MeshStandardMaterial({ color: 0x8c8a84, roughness: 0.95 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = y - 0.002;
+    ground.receiveShadow = true;
+    const person = new Group();
+    const pm = new MeshStandardMaterial({ color: 0x4a5a78, roughness: 0.8 });
+    const body = new Mesh(new CylinderGeometry(0.2, 0.18, 1.45, 12), pm);
+    body.position.y = 0.725;
+    const head = new Mesh(new SphereGeometry(0.12, 12, 8), pm);
+    head.position.y = 1.6;
+    person.add(body, head);
+    for (const o of [body, head]) o.castShadow = true;
+    this.person = person;
+    this.extra = new Group();
+    this.extra.name = 'landmark-studio';
+    this.extra.add(ground, person);
+    ctx.scene.add(this.extra);
+  }
+
+  /** Place the person for scale in front of the model, at its right. */
+  placePerson() {
+    const b = this.bounds();
+    this.person.position.set(b.max.x * 0.55 + 1, this.model.frame.y, b.max.z + 1.5);
+  }
+
+  bounds() {
+    const lv = this.model.levels[this.model.shown || 'far'];
+    const box = new Box3();
+    if (lv && lv.mesh) box.copy(lv.mesh.geometry.boundingBox);
+    else box.set(new Vector3(-10, 0, -10), new Vector3(10, 20, 10));
+    return box;
+  }
+
+  /** Show one level, solid. */
+  async show(lod) {
+    const sys = this.sys, m = this.model;
+    sys.studioLod = lod;
+    if (!m.levels[lod]) await sys.request(m, lod);
+    else if (m.levels[lod].state === 'loading') {
+      await new Promise((resolve) => {
+        const t = setInterval(() => {
+          if (!m.levels[lod] || m.levels[lod].state !== 'loading') {
+            clearInterval(t);
+            resolve();
+          }
+        }, 20);
+      });
+    }
+    for (const l of LODS) if (m.levels[l] && l !== lod) m.levels[l].setVisible(false);
+    const lv = m.levels[lod];
+    if (!lv || !lv.mesh) throw new Error(`studio: level ${lod} of ${m.id} did not build`);
+    m.shown = lod;
+    m.leaving = null;
+    lv.setVisible(true);
+    lv.setFade(1, 0);
+    lv.setShadow(true);
+    this.placePerson();
+    return { lod, triangles: lv.tris, ms: Math.round(lv.ms), bytes: lv.bytes, drawCalls: (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0) };
+  }
+
+  /**
+   * Camera poses of the standard views, from the bounds of the level on screen.
+   * @param {string[]} names front | three | side | back | air | detail | top
+   */
+  views(names) {
+    const b = this.bounds();
+    const c = b.getCenter(new Vector3()), size = b.getSize(new Vector3());
+    const R = Math.max(2, 0.5 * Math.hypot(size.x, size.y, size.z));
+    const fov = (this.sys.ctx.camera.fov * Math.PI) / 180;
+    const dist = (R / Math.sin(fov / 2)) * 1.02;
+    const at = (azDeg, elDeg, dst, target) => {
+      const a = (azDeg * Math.PI) / 180, e = (elDeg * Math.PI) / 180;
+      const t = target || c;
+      return { pos: [t.x + Math.sin(a) * Math.cos(e) * dst, Math.max(this.model.frame.y + 1.6, t.y + Math.sin(e) * dst), t.z + Math.cos(a) * Math.cos(e) * dst], target: [t.x, t.y, t.z] };
+    };
+    const st = this.model.meta.studio || {};
+    const out = [];
+    for (const name of names) {
+      let v;
+      if (name === 'front') v = at(0, 4, dist);
+      else if (name === 'three') v = at(38, 12, dist);
+      else if (name === 'side') v = at(90, 4, dist);
+      else if (name === 'back') v = at(180, 6, dist);
+      else if (name === 'air') v = at(-35, 48, dist * 1.05);
+      else if (name === 'top') v = at(0, 89, dist);
+      else if (name === 'street') {
+        // eye height, 1.5 heights away in front
+        const d = Math.max(15, size.y * 1.1);
+        v = { pos: [c.x + d * 0.25, this.model.frame.y + 1.7, b.max.z + d], target: [c.x, this.model.frame.y + size.y * 0.45, c.z] };
+      } else if (name === 'detail') {
+        const d = st.detail;
+        if (Array.isArray(d) && d.length >= 4) {
+          const az = d[4] || 20, el = d[5] || 8;
+          v = at(az, el, d[3], new Vector3(d[0], this.model.frame.y + d[1], d[2]));
+        } else v = at(25, 8, Math.max(4, R * 0.35), new Vector3(c.x, b.min.y + size.y * 0.25, c.z + size.z * 0.3));
+      } else continue;
+      v.name = name;
+      out.push(v);
+    }
+    return out;
+  }
+
+  /**
+   * Render views into one picture.
+   * @param {Object} o
+   * @param {string[]} [o.lods] levels, one row each (default ['near'])
+   * @param {string[]} [o.views] view names (default front, three, side, air, detail)
+   * @param {{name?: string, pos: number[], target: number[]}[]} [o.cams] extra views in local metres
+   * @param {number} [o.time] hours
+   * @param {number} [o.frames] frames rendered per view (shadows, exposure settle), default 3
+   * @returns {Promise<{png: string, info: Object[]}>} a data URL and the numbers per level
+   */
+  async shoot(o = {}) {
+    const ctx = this.sys.ctx;
+    const engine = ctx.engine;
+    const lods = o.lods && o.lods.length ? o.lods : ['near'];
+    const names = o.views && o.views.length ? o.views : ['front', 'three', 'side', 'air', 'detail'];
+    if (Number.isFinite(o.time)) ctx.env.setTime(o.time);
+    const canvas = ctx.renderer.domElement;
+    const W = canvas.width, H = canvas.height;
+    const cols = Math.min(o.cols || 3, names.length + (o.cams ? o.cams.length : 0));
+    const per = names.length + (o.cams ? o.cams.length : 0);
+    const rows = Math.ceil(per / cols) * lods.length;
+    const sheet = document.createElement('canvas');
+    const LABEL = 22;
+    sheet.width = W * cols;
+    sheet.height = (H + LABEL) * rows;
+    const g = sheet.getContext('2d');
+    g.fillStyle = '#202020';
+    g.fillRect(0, 0, sheet.width, sheet.height);
+    const info = [];
+    engine.stop();
+    try {
+      let row = 0;
+      for (const lod of lods) {
+        const num = await this.show(lod);
+        info.push(num);
+        const vs = this.views(names).concat((o.cams || []).map((c, i) => ({ name: c.name || `cam${i + 1}`, pos: c.pos, target: c.target })));
+        for (let i = 0; i < vs.length; i++) {
+          const v = vs[i];
+          const cam = ctx.camera;
+          cam.position.set(v.pos[0], v.pos[1], v.pos[2]);
+          cam.up.set(0, 1, 0);
+          cam.lookAt(v.target[0], v.target[1], v.target[2]);
+          cam.updateMatrixWorld();
+          for (let f = 0; f < (o.frames || 3); f++) engine.step(1 / 60, true);
+          const x = (i % cols) * W, y = (row + Math.floor(i / cols)) * (H + LABEL);
+          g.drawImage(canvas, x, y + LABEL);
+          g.fillStyle = '#e8e8e8';
+          g.font = '15px sans-serif';
+          g.fillText(`${this.model.id} · ${lod} · ${v.name} · ${num.triangles.toLocaleString('ru-RU')} тр. · ${num.drawCalls} выз. · ${num.ms} мс`, x + 8, y + 16);
+        }
+        row += Math.ceil(vs.length / cols);
+      }
+    } finally {
+      engine.start();
+    }
+    return { png: sheet.toDataURL('image/png'), info };
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- system */
+
+/** @type {Landmarks|null} */
+let sys = null;
+
+export default {
+  id: 'landmarks',
+  deps: [],
+  after: ['tiles', 'sky', 'lighting'],
+
+  /** @param {import('../core/engine.js').Ctx} ctx */
+  async init(ctx) {
+    defineSettings(ctx.settings);
+    sys = new Landmarks(ctx);
+    const raw = (ctx.params && ctx.params.raw) || {};
+    const studioId = raw.lmstudio || null;
+    sys.studioId = studioId;
+    sys.studioLod = LODS.includes(raw.lmlod) ? raw.lmlod : 'near';
+    const city = ctx.city;
+    let entries = await loadAll(city.id, { demo: !!studioId });
+    if (studioId) entries = entries.filter((e) => e.id === studioId);
+
+    // what the models replace and clear
+    const replaced = new Set();
+    const zones = [];
+    for (const e of entries) {
+      const meta = e.meta;
+      const frame = frameOf(meta, sys.constants);
+      const model = new Model(e, frame, { studio: !!studioId });
+      sys.models.push(model);
+      if (studioId) continue;
+      for (const id of meta.replaces || []) {
+        replaced.add(id);
+        if (e.sidecar && Array.isArray(e.sidecar.volumes)) for (const v of e.sidecar.volumes) if (v.b === id) replaced.add(v.id);
+      }
+      for (const z of meta.clear || []) {
+        // local centre (x, z) to planar
+        const lx = z.x || 0, lz = z.z || 0;
+        const X = frame.x + lx * frame.cos + lz * frame.sin, Z = frame.z - lx * frame.sin + lz * frame.cos;
+        zones.push({ e: X, n: -Z, r: z.r || model.radius, props: z.props === undefined ? true : z.props, barriers: !!z.barriers });
+      }
+    }
+    if (!studioId) {
+      await ctx.workers.broadcast('landmark.setup', { replaced: [...replaced], zones, tileSize: city.tileSize });
+    }
+
+    /** @type {LandmarksApi} */
+    const api = {
+      ids: sys.models.map((m) => m.id),
+      replaced,
+      zones,
+      isReplaced: (id) => replaced.has(id),
+      get(id) {
+        const m = sys && sys.models.find((x) => x.id === id);
+        if (!m) return null;
+        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, collision: m.collision };
+      },
+      /** Local `[x, z]` of a planar point in a model's frame. */
+      toLocal(id, e, n) {
+        const m = sys && sys.models.find((x) => x.id === id);
+        return m ? toLocal(m.frame, e, n) : null;
+      },
+      stats: () => (sys ? sys.stats() : null),
+      studio: null,
+      root: sys.root,
+    };
+    ctx.world.landmarks = api;
+    ctx.scene.add(sys.root);
+    for (const m of sys.models) sys.root.add(m.object);
+
+    if (studioId) {
+      if (!sys.models.length) throw new Error(`landmarks: no model "${studioId}" (src/cities/${city.id}/landmarks/${studioId}.js or a demo)`);
+      const st = new Studio(sys, sys.models[0]);
+      api.studio = st;
+      ctx.engine.busy.track(st.show(sys.studioLod).catch((err) => console.error('[landmarks] studio:', err)), 'landmark studio');
+      return;
+    }
+    // the skyline level and the collision of every model, before the first frame
+    await Promise.all(sys.models.map((m) => sys.request(m, 'far')));
+    ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
+  },
+
+  update(dt) {
+    if (sys) sys.update(dt);
+  },
+
+  dispose() {
+    if (sys) sys.dispose();
+    sys = null;
+  },
+};

@@ -1,0 +1,364 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { solveStack } from '../src/world/facade/stack.js';
+import { STYLES, NOT_HOUSES } from '../src/world/facade/styles.js';
+import { ringSegments, KIND_STREET, KIND_COURT, KIND_PARTY, KIND_PASSAGE } from '../src/world/facade/segments.js';
+import { planTile, COL_DOOR, COL_SHOPDOOR, COL_ARCH } from '../src/world/facade/plan.js';
+import { facadeColors, tileColorRanks } from '../src/world/facade/colors.js';
+import { facadeZones } from '../src/world/facade/zones.js';
+import { FacadeWriter, SURF_WALL, SURF_WINDOW, SURF_PANEL } from '../src/world/facade/writer.js';
+import { buildBuildings } from '../src/world/geom/buildings.js';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const MANIFEST = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8'));
+const STYLE = MANIFEST.style;
+
+/** Rectangle ring in tile centimetres from metres, counter-clockwise. */
+function rc(x0, y0, x1, y1) {
+  return [x0 * 100, y0 * 100, x1 * 100, y0 * 100, x1 * 100, y1 * 100, x0 * 100, y1 * 100];
+}
+
+/** A primary street along y = 107 m in front of everything at y = 120. */
+const WAYS = [{ k: 'primary', pl: [0, 10700, 25000, 10700] }];
+
+function house(id, x0, x1, extra = {}) {
+  return { id, k: 'apartments', h: 18, lv: 5, rs: 'flat', rh: 0, era: 'historic', ar: 'eclectic', p: [rc(x0, 120, x1, 140)], wf: [[2, 1, 0, 1]], ...extra };
+}
+
+/** Count triangles of a mesh whose area is (nearly) zero; only facade surfaces (codes under 64, not the roofs). */
+function degenerate(mesh) {
+  const p = mesh.attributes.position;
+  const surf = mesh.attributes.aSurf;
+  const idx = mesh.index;
+  let bad = 0;
+  const n = idx ? idx.length : p.length / 3;
+  const at = (i) => (idx ? idx[i] : i) * 3;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const a = at(t);
+    if (surf && surf[(a / 3) * 4] >= 64) continue;
+    const b = at(t + 1);
+    const c = at(t + 2);
+    const ux = p[b] - p[a];
+    const uy = p[b + 1] - p[a + 1];
+    const uz = p[b + 2] - p[a + 2];
+    const vx = p[c] - p[a];
+    const vy = p[c + 1] - p[a + 1];
+    const vz = p[c + 2] - p[a + 2];
+    const cx = uy * vz - uz * vy;
+    const cy = uz * vx - ux * vz;
+    const cz = ux * vy - uy * vx;
+    if (Math.hypot(cx, cy, cz) < 1e-6) bad++;
+  }
+  return bad;
+}
+
+/** Surface codes of every vertex of a mesh. */
+function surfaces(mesh) {
+  const a = mesh.attributes.aSurf;
+  const out = new Map();
+  for (let i = 0; i < a.length; i += 4) out.set(a[i], (out.get(a[i]) || 0) + 1);
+  return out;
+}
+
+describe('height solver (architecture.md 2.1)', () => {
+  it('splits every wall of every style into ordered storeys under the crown', () => {
+    for (const name of Object.keys(STYLES)) {
+      for (const H of [3.2, 6, 9.5, 14, 18, 22, 27, 34]) {
+        for (const lv of [1, 2, 4, 6, 9]) {
+          for (const t of [0, 0.5, 1]) {
+            const s = solveStack(STYLES[name], H, lv, { t });
+            const tag = `${name} H${H} lv${lv} t${t}`;
+            expect(s.lv, tag).toBeGreaterThanOrEqual(1);
+            expect(s.lv, tag).toBeLessThanOrEqual(lv);
+            expect(s.floors.length, tag).toBe(s.lv);
+            expect(s.floors[0].y0, tag).toBeCloseTo(s.plinth, 9);
+            for (let i = 0; i < s.floors.length; i++) {
+              const f = s.floors[i];
+              expect(f.y1, tag).toBeGreaterThan(f.y0 + 1.5);
+              if (i) expect(f.y0, tag).toBeCloseTo(s.floors[i - 1].y1, 6);
+            }
+            expect(s.corniceY, tag).toBeLessThan(H);
+            expect(s.friezeY, tag).toBeLessThanOrEqual(s.corniceY + 1e-9);
+            expect(s.plinth, tag).toBeLessThan(s.floors[0].y1);
+            if (s.beltA) {
+              expect(s.beltA.y0, tag).toBeGreaterThan(s.plinth);
+              expect(s.beltA.y1, tag).toBeGreaterThan(s.beltA.y0);
+              expect(s.beltA.y1, tag).toBeLessThanOrEqual(H);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('lowers the storey count when the wall is too low for it', () => {
+    const s = solveStack(STYLES.eclectic, 7, 6, {});
+    expect(s.lv).toBeLessThan(6);
+    for (const f of s.floors) expect(f.y1 - f.y0).toBeGreaterThan(2.2);
+  });
+
+  it('has no plinth or ground floor when raised', () => {
+    const s = solveStack(STYLES.classicism, 10, 3, { raised: true });
+    expect(s.plinth).toBe(0);
+  });
+});
+
+describe('segments', () => {
+  it('merges straight edges with the same flags and splits where the flags change', () => {
+    // a 30 x 20 rectangle whose south side has a collinear vertex at x = 10 (same flag) and x = 20 (flag change)
+    const ring = [0, 0, 10, 0, 20, 0, 30, 0, 30, 20, 0, 20];
+    const segs = ringSegments([ring], [[2, 2, 1, 0, 4, 0]]);
+    const kinds = segs.map((s) => [s.kind, Math.round(s.L)]);
+    expect(kinds).toContainEqual([KIND_STREET, 20]);
+    expect(kinds).toContainEqual([KIND_PARTY, 10]);
+    expect(kinds).toContainEqual([KIND_PASSAGE, 30]);
+    expect(segs.filter((s) => s.kind === KIND_COURT).length).toBe(2);
+    let total = 0;
+    for (const s of segs) total += s.L;
+    expect(total).toBeCloseTo(100, 6);
+    // outer corners of a counter-clockwise ring turn left
+    for (const s of segs) if (Math.abs(s.turn1) > 0.1) expect(s.turn1).toBeGreaterThan(0);
+  });
+});
+
+describe('plan', () => {
+  const tile = {
+    i: 0, j: 0, ways: WAYS,
+    buildings: [
+      house(1, 40, 60, { wf: [[2, 1, 0, 0]] }),
+      house(2, 60, 85, { ar: 'classicism' }),
+      house(3, 85, 105, { ar: 'art_nouveau', wf: [[2, 0, 0, 1]] }),
+      { id: 4, k: 'garage', h: 3, lv: 1, rs: 'flat', rh: 0, era: 'soviet', ar: 'utility', p: [rc(140, 150, 150, 160)], wf: [[2, 0, 0, 0]] },
+    ],
+  };
+
+  it('is deterministic', () => {
+    const a = planTile(JSON.parse(JSON.stringify(tile)), STYLE);
+    const b = planTile(JSON.parse(JSON.stringify(tile)), STYLE);
+    const sig = (p) => p.volumes.map((vp) => vp.segs.map((s) => [s.kind, s.N, Array.from(s.cols || []), s.open.map((o) => [o.type, o.x0.toFixed(3), o.y1.toFixed(3)])]));
+    expect(JSON.stringify(sig(a))).toBe(JSON.stringify(sig(b)));
+  });
+
+  it('lays a front with at most one portal per 18 m from mapped staircases', () => {
+    const en = [];
+    for (let x = 42; x < 100; x += 7) en.push([x * 100, 12000, 'staircase']);
+    const t = { i: 0, j: 0, ways: [], buildings: [house(10, 40, 100, { en, wf: [[2, 0, 0, 0]] })] };
+    const vp = planTile(t, STYLE).volumes[0];
+    const front = vp.segs.find((s) => s.kind === KIND_STREET);
+    const doors = front.open.filter((o) => o.type === COL_DOOR && !o.back).length;
+    expect(doors).toBeGreaterThanOrEqual(1);
+    expect(doors).toBeLessThanOrEqual(Math.round(front.L / 18) + 1);
+  });
+
+  it('turns untyped entrances on a shopping street into shop doors, not portals', () => {
+    const en = [];
+    for (let x = 43; x < 100; x += 6) en.push([x * 100, 12000, 'yes']);
+    const t = { i: 0, j: 0, ways: WAYS, buildings: [house(11, 40, 100, { en, wf: [[2, 0, 0, 0]] })] };
+    const vp = planTile(t, STYLE).volumes[0];
+    const front = vp.segs.find((s) => s.kind === KIND_STREET);
+    const portals = front.open.filter((o) => o.type === COL_DOOR && !o.back).length;
+    const shopDoors = front.open.filter((o) => o.type === COL_SHOPDOOR).length;
+    expect(shopDoors).toBeGreaterThanOrEqual(3);
+    expect(portals).toBeLessThanOrEqual(2);
+  });
+
+  it('cuts one carriage arch where a passage leaves the street, as wide as the corridor', () => {
+    const t = {
+      i: 0, j: 0, ways: [],
+      buildings: [{ id: 3, k: 'apartments', h: 15, lv: 5, rs: 'flat', rh: 0, hp: 1, era: 'historic', ar: 'eclectic', p: [rc(110, 120, 150, 135)] }],
+      // a carved part: both lower halves and the upper half keep the id of the part they were cut from
+      parts: [
+        { id: 33, b: 3, tn: 1, k: 'apartments', h: 4, lv: 1, rs: 'flat', rh: 0, era: 'historic', p: [rc(110, 120, 128, 135)], wf: [[2, 4, 0, 0]] },
+        { id: 33, b: 3, tn: 1, k: 'apartments', h: 4, lv: 1, rs: 'flat', rh: 0, era: 'historic', p: [rc(132, 120, 150, 135)], wf: [[2, 0, 0, 4]] },
+        { id: 33, b: 3, tn: 2, k: 'apartments', h: 15, mh: 4, lv: 5, rs: 'flat', rh: 0, era: 'historic', p: [rc(110, 120, 150, 135)], wf: [[2, 0, 0, 0]] },
+      ],
+    };
+    const plan = planTile(t, STYLE);
+    expect(plan.stats.mouths).toBe(2); // the street side and the courtyard side
+    const carved = plan.volumes.find((vp) => vp.vol.carved);
+    const front = carved.segs.find((s) => s.kind === KIND_STREET);
+    const arches = front.open.filter((o) => o.type === COL_ARCH);
+    expect(arches.length).toBe(1);
+    expect(arches[0].real).toBe(true);
+    expect(arches[0].x1 - arches[0].x0).toBeCloseTo(4, 1);
+    expect(arches[0].x0).toBeCloseTo(18, 1);
+  });
+
+  it('gives a windowless kind, a no-window flag and a fortress wall no window grid', () => {
+    const t = {
+      i: 0, j: 0, ways: [],
+      buildings: [
+        { id: 4, k: 'garage', h: 3, lv: 1, rs: 'flat', rh: 0, era: 'soviet', ar: 'utility', p: [rc(10, 120, 20, 130)], wf: [[2, 0, 0, 0]] },
+        house(5, 30, 50, { nw: 1 }),
+        house([...NOT_HOUSES][0], 60, 90, { ar: 'classicism' }),
+      ],
+    };
+    for (const vp of planTile(t, STYLE).volumes) expect(vp.blank).toBe(true);
+    const near = buildBuildings(t, { lod: 'near', style: STYLE });
+    expect(surfaces(near.mesh).get(SURF_WINDOW) || 0).toBe(0);
+    const mid = buildBuildings(t, { lod: 'mid', style: STYLE });
+    const s = mid.mesh.attributes.aSurf;
+    const w = mid.mesh.attributes.aWin;
+    for (let i = 0; i < s.length; i += 4) if (s[i] === SURF_WALL) expect(w[i + 3]).toBe(0);
+  });
+});
+
+describe('colours (architecture.md 5)', () => {
+  it('never gives two party-wall neighbours the same palette id', () => {
+    const buildings = [];
+    for (let k = 0; k < 24; k++) {
+      const wf = [[2, k < 23 ? 1 : 0, 0, k > 0 ? 1 : 0]];
+      buildings.push(house(100 + k, 10 + 9 * k, 19 + 9 * k, { ar: k % 3 ? 'eclectic' : 'classicism', wf }));
+    }
+    const ranks = tileColorRanks(buildings, STYLE);
+    const keys = buildings.map((b) => facadeColors(b, STYLE, { rank: ranks.get(b.id) || 0 }).key);
+    for (let k = 1; k < keys.length; k++) if (keys[k] && keys[k - 1]) expect(keys[k], `pair ${k}`).not.toBe(keys[k - 1]);
+  });
+
+  it('keeps the mapped colour', () => {
+    const c = facadeColors(house(7, 0, 10, { c: '#ff0000' }), STYLE);
+    expect(c.wall[0]).toBeGreaterThan(150);
+    expect(c.wall[1]).toBeLessThan(40);
+  });
+});
+
+describe('geometry', () => {
+  const tile = {
+    i: 0, j: 0, ways: WAYS,
+    buildings: [
+      house(1, 40, 60, { wf: [[2, 1, 0, 0]] }),
+      house(2, 60, 85, { ar: 'classicism', en: [[7000, 12000, 'main']] }),
+      house(3, 85, 105, { ar: 'art_nouveau', wf: [[2, 0, 0, 1]] }),
+      house(6, 120, 160, { ar: 'stalinist', h: 24, lv: 7, wf: [[2, 0, 0, 0]] }),
+      house(7, 170, 200, { ar: 'khrushchev', h: 15, lv: 5, era: 'soviet', wf: [[2, 0, 0, 0]] }),
+    ],
+  };
+
+  it('builds three levels with growing detail and no degenerate triangles', () => {
+    const mid = buildBuildings(tile, { lod: 'mid', style: STYLE });
+    const near = buildBuildings(tile, { lod: 'near', style: STYLE });
+    const tris = (m) => (m.index ? m.index.length : m.attributes.position.length / 3) / 3;
+    expect(tris(near.mesh)).toBeGreaterThan(tris(mid.mesh));
+    expect(degenerate(mid.mesh)).toBe(0);
+    expect(degenerate(near.mesh)).toBe(0);
+    // the flat level draws the floor runs as panels and the ground floor openings for real
+    const sn = surfaces(near.mesh);
+    expect(sn.get(SURF_PANEL) || 0).toBeGreaterThan(0);
+    let relief = 0;
+    for (let q = 0; q < 4; q++) {
+      const r = buildBuildings(tile, { lod: 'near', relief: q, style: STYLE });
+      if (!r.shell) continue;
+      expect(degenerate(r.shell)).toBe(0);
+      if (r.detail) expect(degenerate(r.detail)).toBe(0);
+      relief += tris(r.shell) + (r.detail ? tris(r.detail) : 0);
+    }
+    expect(relief).toBeGreaterThan(tris(near.mesh));
+  });
+
+  it('writer extrusion closes its ends without slivers', () => {
+    const E = new FacadeWriter();
+    const mb = E.buffer(64);
+    E.target(mb);
+    E.frame(0, 0, 1, 0, 0, 10, 10);
+    E.surf(18).col([200, 190, 180]);
+    // a cornice whose first and last points lie on the wall plane, with square capped ends
+    E.extrude([0, 9, 0.2, 9.1, 0.35, 9.4, 0.35, 9.6, 0, 9.7], 1, 9, NaN, NaN);
+    const mesh = { attributes: { position: mb.a.position.subarray(0, mb.count * 3) }, index: mb.index.subarray(0, mb.indexCount) };
+    expect(mb.indexCount).toBeGreaterThan(0);
+    expect(degenerate(mesh)).toBe(0);
+    // a wall facing south (+z in three.js) along +x: the profile stands out towards +z
+    let maxZ = -Infinity;
+    for (let i = 2; i < mb.count * 3; i += 3) maxZ = Math.max(maxZ, mb.a.position[i]);
+    expect(maxZ).toBeCloseTo(0.35, 5);
+  });
+});
+
+describe('zones', () => {
+  const tile = {
+    i: 0, j: 0, ways: WAYS,
+    buildings: [
+      house(1, 40, 60, { wf: [[2, 1, 0, 0]] }),
+      house(2, 60, 85, { ar: 'classicism', en: [[7000, 12000, 'main']] }),
+      house(3, 85, 105, { ar: 'art_nouveau', wf: [[2, 0, 0, 1]] }),
+    ],
+  };
+  const z = facadeZones(tile, STYLE);
+
+  it('lists every wall with ordered vertical zones', () => {
+    expect(z.walls.length).toBeGreaterThanOrEqual(12);
+    for (const w of z.walls) {
+      expect(['street', 'court', 'party', 'passage']).toContain(w.kind);
+      expect(w.top).toBeGreaterThan(w.base);
+      expect(w.plinthTop).toBeGreaterThanOrEqual(w.base);
+      expect(w.groundTop).toBeGreaterThan(w.plinthTop);
+      expect(w.cornice.y1).toBeCloseTo(w.top, 6);
+      for (const o of w.ground) {
+        expect(o.u0).toBeGreaterThanOrEqual(-1e-6);
+        expect(o.u1).toBeLessThanOrEqual(w.L + 1e-6);
+        expect(o.u1).toBeGreaterThan(o.u0);
+      }
+    }
+  });
+
+  it('puts address plates 3.0 to 4.2 m above the pavement and signs under belt A', () => {
+    for (const w of z.walls) {
+      if (w.kind !== 'street') continue;
+      expect(w.plateY - 0.15).toBeGreaterThanOrEqual(3.0 - 1e-6);
+      expect(w.plateY - 0.15).toBeLessThanOrEqual(4.2 + 1e-6);
+      if (w.signBand) {
+        expect(w.signBand.y1).toBeLessThanOrEqual(w.groundTop);
+        expect(w.signBand.y1 - w.signBand.y0).toBeLessThanOrEqual(0.8 + 1e-6);
+        for (const o of w.ground) if (o.type !== 'arch') expect(o.y1).toBeLessThanOrEqual(w.signBand.y0);
+      }
+    }
+  });
+
+  it('keeps piers clear of openings and answers isFree', () => {
+    for (const w of z.walls) {
+      for (const [p0, p1] of w.groundPiers) {
+        expect(p1 - p0).toBeGreaterThanOrEqual(0.3 - 1e-6);
+        for (const o of w.ground) expect(p1 <= o.u0 + 1e-6 || p0 >= o.u1 - 1e-6).toBe(true);
+      }
+      const win = w.ground.find((o) => o.type === 'window' || o.type === 'shop');
+      if (win) expect(w.isFree((win.u0 + win.u1) / 2 - 0.1, (win.u0 + win.u1) / 2 + 0.1, (win.y0 + win.y1) / 2, (win.y0 + win.y1) / 2 + 0.1)).toBe(false);
+    }
+  });
+
+  it('maps a data edge onto its wall run', () => {
+    const b = tile.buildings[1];
+    const w = z.forEdge(b, 0, 0);
+    expect(w.kind).toBe('street');
+    expect(w.s1 - w.s0).toBeCloseTo(25, 3);
+    expect(w.normal[1]).toBeCloseTo(-1, 6); // the south side faces south
+    const p = z.forEdge(b, 0, 1);
+    expect(p.kind).toBe('party');
+    expect(z.forBuilding(b).length).toBe(4);
+  });
+});
+
+const CHUNK = `${ROOT}public/data/spb/chunks/0_-1.vwz`;
+describe.skipIf(!existsSync(CHUNK))('real tile 2_-2 (Nevsky at the Kazan Cathedral)', () => {
+  const tile = JSON.parse(gunzipSync(readFileSync(CHUNK)).toString('utf8')).tiles['2_-2'];
+
+  it('finds a mouth for every passage the data marks', () => {
+    const plan = planTile(tile, STYLE);
+    expect(plan.stats.error).toBeUndefined();
+    expect(plan.stats.mouths).toBeGreaterThan(0);
+    // ao lists mouths edge by edge; one drawn mouth may join two of them at a vertex
+    expect(plan.stats.mouths).toBeGreaterThanOrEqual(Math.floor(plan.stats.aoMouths * 0.6));
+  });
+
+  it('keeps the front doors sparse', () => {
+    const z = facadeZones(tile, STYLE);
+    let len = 0;
+    let doors = 0;
+    for (const w of z.walls) {
+      if (w.kind !== 'street') continue;
+      len += w.L;
+      doors += w.ground.filter((o) => o.type === 'door').length;
+      expect(w.ground.filter((o) => o.type === 'door').length).toBeLessThanOrEqual(Math.max(2, Math.round(w.L / 18) + 1));
+    }
+    expect(len / doors).toBeGreaterThan(20);
+  });
+});

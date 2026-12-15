@@ -43,6 +43,8 @@ export function geometryFromMeshData(data, itemSizes) {
  *   swap it later
  * @param {boolean} [opts.castShadow] default false
  * @param {boolean} [opts.receiveShadow] default true
+ * @param {boolean} [opts.release] let go of the CPU copy of the arrays once they are on the GPU, in the
+ *   geometry and in `data` (see `releaseAfterUpload`); default false
  * @returns {Mesh}
  */
 export function meshFromData(data, material, opts = {}) {
@@ -52,7 +54,40 @@ export function meshFromData(data, material, opts = {}) {
   mesh.castShadow = !!opts.castShadow;
   mesh.receiveShadow = opts.receiveShadow !== false;
   mesh.matrixAutoUpdate = false;
+  if (opts.release) releaseAfterUpload(mesh.geometry, data);
   return mesh;
+}
+
+/**
+ * Drop the CPU copy of a static geometry's arrays once three.js has uploaded them (each attribute on its own
+ * upload), so that only the GPU holds the mesh. Saves the size of the mesh in JS memory (about 55 MB for the
+ * tiles in range on the high preset). Bounds stay (set by `geometryFromMeshData`), drawing and shadows work.
+ *
+ * Only for geometry nothing reads again: afterwards the arrays are null, so a raycast against the mesh, a
+ * bounds computation, `needsUpdate` or a lost WebGL context fails. Collision and ground queries do not read
+ * meshes (they use `solids` and `query`), so tile meshes qualify unless a layer reads its own arrays later.
+ * The arrays are also removed from `data` (the MeshData the geometry was made from, often kept in
+ * `tile.results`): as long as anything holds them, nothing is freed.
+ * @param {BufferGeometry} geometry
+ * @param {import('./geom/meshbuf.js').MeshData} [data]
+ * @returns {BufferGeometry} the same geometry
+ */
+export function releaseAfterUpload(geometry, data) {
+  const attrs = data && data.attributes;
+  for (const name in geometry.attributes) {
+    geometry.attributes[name].onUpload(function () {
+      this.array = null;
+      if (attrs && name in attrs) attrs[name] = null;
+    });
+  }
+  if (geometry.index) {
+    geometry.index.onUpload(function () {
+      this.array = null;
+      if (data) data.index = null;
+    });
+  }
+  geometry.userData.releasesArrays = true;
+  return geometry;
 }
 
 /** Sum of `geometry.userData.bytes` (or the attribute sizes) over an object tree: what showing it uploads. */

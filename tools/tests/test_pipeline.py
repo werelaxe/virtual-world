@@ -80,13 +80,20 @@ def baked(tmp_path_factory):
         {"id": 107, "e": 400.0, "n": 320.0, "tags": {"historic": "memorial", "memorial": "bust", "name": "Бюст"}},
         {"id": 108, "e": 250.0, "n": 400.0, "tags": {"public_transport": "stop_position", "bus": "yes", "name": "Парк"}},
         {"id": 109, "e": 400.0, "n": 156.0, "tags": {"highway": "bus_stop", "railway": "tram_stop", "name": "Набережная"}},
+        # second stops: a route with fewer than 2 stops in the baked area is dropped
+        {"id": 110, "e": 245.0, "n": 50.0, "tags": {"highway": "bus_stop", "name": "Юг"}},
+        {"id": 111, "e": 250.0, "n": 50.0, "tags": {"public_transport": "stop_position", "bus": "yes", "name": "Юг"}},
+        {"id": 112, "e": 100.0, "n": 156.0, "tags": {"railway": "tram_stop", "name": "Школа"}},
         {"id": 73, "e": 180.0, "n": 80.0, "tags": {"barrier": "lift_gate"}},
     ]
     relations = [
         {"id": 9001, "tags": {"type": "route", "route": "bus", "ref": "7", "name": "Автобус 7: Юг => Север",
                               "from": "Юг", "to": "Север", "colour": "green"},
-         "m": [["n", 108, "stop"], ["n", 106, "platform"], ["w", 1, ""], ["w", 2, ""], ["w", 3, ""]]},
+         "m": [["n", 111, "stop"], ["n", 110, "platform"], ["n", 108, "stop"], ["n", 106, "platform"],
+               ["w", 1, ""], ["w", 2, ""], ["w", 3, ""]]},
         {"id": 9002, "tags": {"type": "route", "route": "tram", "ref": "3", "name": "Трамвай 3"},
+         "m": [["n", 112, "platform"], ["n", 109, "platform"], ["w", 5, ""]]},
+        {"id": 9004, "tags": {"type": "route", "route": "tram", "ref": "1", "name": "Одна остановка"},
          "m": [["n", 109, "platform"], ["w", 5, ""]]},
         {"id": 9003, "tags": {"type": "route", "route": "bus", "ref": "99", "name": "Не здесь"}, "m": [["w", 777, ""]]},
         {"id": 9100, "tags": {"type": "route_master", "route_master": "bus", "ref": "7"}, "m": [["r", 9001, ""]]},
@@ -259,8 +266,8 @@ def test_props_and_pois(baked):
     assert lamp["t"] == "street" and lamp["d"] == pytest.approx(90.0)          # the road is to the east
     crossing = next(p for p in props if p["k"] == "crossing")
     assert crossing["sg"] == 1 and crossing["d"] == pytest.approx(0.0) and crossing["w"] > 4
-    stop = next(p for p in props if p["k"] == "stop")
-    assert stop["n"] == "Парк" and stop["sh"] == 1
+    stop = next(p for p in props if p["k"] == "stop" and p.get("n") == "Парк")
+    assert stop["sh"] == 1
     assert sum(1 for p in props if p["k"] == "signal") >= 3 and all(p.get("g") == 1 for p in props if p["k"] == "signal")
     assert sum(1 for p in props if p["k"] == "tree" and not p.get("g")) == 1   # the one mapped tree stays as mapped
     assert sum(1 for p in props if p["k"] == "lamp" and not p.get("g")) == 1
@@ -460,7 +467,8 @@ def test_nav_tram_water(nav):
 
 def test_nav_routes(nav):
     routes = {r["ref"]: r for r in nav["routes"]}
-    assert set(routes) == {"7", "3"}                     # route 99 has no way in the baked area
+    # route 99 has no way in the baked area, route 1 only one stop
+    assert set(routes) == {"7", "3"}
     bus = routes["7"]
     assert bus["t"] == "bus" and bus["id"] == 9001 and bus["m"] == 9100 and bus["c"] == "#008000"
     assert bus["from"] == "Юг" and bus["to"] == "Север"
@@ -473,11 +481,13 @@ def test_nav_routes(nav):
     assert path[0][0] == (2500, 0) and path[-1][1] == (2500, 5000)
     assert all(a[1] == b[0] for a, b in zip(path, path[1:]))                     # connected
     assert [e[2]["br"] for e in path] == [0, 0, 0, 1, 0]
-    # the stop: 150 m along the last edge, passengers wait at the bus stop pole
-    assert bus["stops"] == [[0, 4, 1500, nav["names"].index("Парк"), 2450, 4000]]
+    # the stops: 50 m along the first edge and 150 m along the last, passengers wait at the bus stop poles
+    assert bus["stops"] == [[0, 0, 500, nav["names"].index("Юг"), 2450, 500],
+                            [0, 4, 1500, nav["names"].index("Парк"), 2450, 4000]]
     tram = routes["3"]
     assert tram["t"] == "tram" and tram["runs"] == [[1]] and "m" not in tram and "c" not in tram
-    assert tram["stops"] == [[0, 0, 4000, nav["names"].index("Набережная"), 4000, 1560]]
+    assert tram["stops"] == [[0, 0, 1000, nav["names"].index("Школа"), 1000, 1560],
+                             [0, 0, 4000, nav["names"].index("Набережная"), 4000, 1560]]
 
 
 def test_nav_reversed_route_uses_negative_references(baked):

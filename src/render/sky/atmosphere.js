@@ -219,6 +219,7 @@ export function windowLightAt(hours, sunAltDeg, dayOfYear, cloudCover) {
  * @property {number} whiteNight 0..1
  * @property {number} exposure
  * @property {number} windowLight
+ * @property {number} ambientDesat how grey the ambient light was made (0 sky colour .. 1 grey)
  */
 
 /** @returns {Atmosphere} */
@@ -231,7 +232,7 @@ export function createAtmosphere() {
     sunColor: v(), sunIntensity: 0, sunDisc: v(), sunAureole: v(), moonDisc: v(),
     ambientSky: v(), ambientGround: v(), sideSun: v(), sideAnti: v(),
     fog: v(), fogSun: v(), fogSunAmount: 0,
-    sunVisible: 1, overcast: 0, stars: 0, whiteNight: 0, exposure: 1, windowLight: 0,
+    sunVisible: 1, overcast: 0, stars: 0, whiteNight: 0, exposure: 1, windowLight: 0, ambientDesat: 0.8,
   }; // prettier-ignore
 }
 
@@ -239,10 +240,15 @@ export function createAtmosphere() {
 export const TUNE = {
   /** Sky radiance -> ambient light. Above 1 because the shade of a street is also lit by its own walls. */
   ambientGain: 1.3,
+  /**
+   * ... and without the sun: a street sees only a strip of the sky (view factor about a half) and its walls
+   * throw nothing back. Keeps the White Night at about a fifth of an overcast noon (life.md §9.2).
+   */
+  ambientGainNight: 0.62,
   /** How grey the ambient light is by day (1 = no colour of the sky at all). Keeps shade from going navy. */
-  ambientDesatDay: 0.74,
+  ambientDesatDay: 0.84,
   /** ... and in twilight, where the blue is the look. */
-  ambientDesatDusk: 0.45,
+  ambientDesatDusk: 0.55,
   /** Mean albedo of what the street is made of, warm grey: tints the light bounced back up. */
   groundAlbedo: [0.34, 0.31, 0.28],
   /** Share of the ground that is in the sun in an average street. */
@@ -366,7 +372,9 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   up[2] += dark * (f[2] + cg[2] * overcast);
   const desat = lerp(TUNE.ambientDesatDusk, lerp(TUNE.ambientDesatDay, 0.9, overcast), day);
   desat3(out.ambientSky, up, desat);
-  scale3(out.ambientSky, out.ambientSky, TUNE.ambientGain);
+  const gain = lerp(TUNE.ambientGainNight, TUNE.ambientGain, smoothstep(-6, 3, e));
+  scale3(out.ambientSky, out.ambientSky, gain);
+  out.ambientDesat = desat;
 
   // Light bounced off the ground and the lower walls: albedo x (sunlit share of the sun + the sky).
   const sinAlt = Math.max(0, Math.sin(e * DEG2RAD));
@@ -386,7 +394,7 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   const wSide = 0.3;
   for (let c = 0; c < 3; c++) {
     const sunSide = lerp(out.effHorizonSun[c], out.effGlow[c], 0.45 * out.effGlowAmount);
-    out.sideSun[c] = Math.max(0, (sunSide - out.effHorizon[c]) * wSide) * TUNE.ambientGain;
+    out.sideSun[c] = Math.max(0, (sunSide - out.effHorizon[c]) * wSide) * gain;
     out.sideAnti[c] = (TUNE.wallBounce * direct * cosAlt * k.s[c] * [1, 0.93, 0.82][c]) / Math.PI * 3;
   }
   desat3(out.sideSun, out.sideSun, 0.25);
@@ -462,5 +470,11 @@ export function updateAtmosphere(ctx) {
   else env.fogSun.set(0, -1, a.shape[2], 0);
   env.windowLight = a.windowLight;
   env.exposure = a.exposure;
+  // The lamps are switched by light sensors: -2° under a clear sky (life.md §10.1), earlier under a heavy
+  // cloud, which can take a winter afternoon below the switching level an hour before sunset (§9.3).
+  if (a.overcast > 0.01) {
+    const alt = env.sunAltitude * RAD2DEG - 3.5 * a.overcast;
+    env.lampsOn = Math.max(env.lampsOn, 1 - smoothstep(-2.5, -2, alt));
+  }
   return a;
 }

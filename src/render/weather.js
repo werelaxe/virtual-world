@@ -160,6 +160,7 @@ const state = {
   added: [],
   env: null,
   engine: null,
+  settings: null,
 };
 
 /** Lamps of a tile from its props: where the light hangs. */
@@ -314,6 +315,19 @@ function buildApi() {
     apply(material, options) {
       return state.surfaces.apply(material, options);
     },
+    /**
+     * Jump to the weather of the current mode, date and hour at once, without the transition (after the
+     * clock was set by hand, for pictures and tests).
+     */
+    snap() {
+      const env = state.env;
+      const settings = state.settings;
+      let mode = settings.get('weather.mode');
+      if (MODES.indexOf(mode) < 0) mode = 'auto';
+      m.wetOverride = ov(settings.get('weather.wetness'));
+      m.snowOverride = ov(settings.get('weather.snowCover'));
+      m.reset(mode, timeOf(env.dayOfYear, env.time));
+    },
   };
   api.uniforms = {
     uSnowCover: state.uSnowCover,
@@ -336,6 +350,7 @@ export default {
     defineSettings(settings);
     state.env = env;
     state.engine = ctx.engine;
+    state.settings = settings;
 
     state.calendar = new WeatherCalendar({
       seed: `${city.id}#145`,
@@ -383,8 +398,15 @@ export default {
     });
     state.sound = new WeatherSound(ctx);
 
+    // The cover map forgets the cells of a tile that came or went.
+    const T = city.tileSize || 250;
+    const touch = (tile) => {
+      if (tile && tile.origin) state.cover.invalidateRect(tile.origin.x - 1, tile.origin.z - T - 1, tile.origin.x + T + 1, tile.origin.z + 1);
+      else state.cover.invalidate();
+    };
     // Lamps come from the props of the near tiles.
     const onLoaded = (e) => {
+      touch(e.tile);
       if (e.lod !== 'near') {
         state.lampTiles.delete(e.key);
         return;
@@ -399,12 +421,15 @@ export default {
       state.lampTimer = 0;
     };
     const onUnloaded = (e) => {
+      touch(e.tile);
       if (!e.nextLod) state.lampTiles.delete(e.key);
     };
     const onTeleport = () => {
       state.cover.invalidate();
-      state.particles._hasPrev = false;
+      state.particles.resetMotion();
       state.lampTimer = 0;
+      state.waterTimer = 0;
+      state.nearWater = -1; // take the next reading as it is
     };
     events.on('tile:loaded', onLoaded);
     events.on('tile:unloaded', onUnloaded);
@@ -444,7 +469,8 @@ export default {
     m.wetOverride = ov(settings.get('weather.wetness'));
     m.snowOverride = ov(settings.get('weather.snowCover'));
     const t = timeOf(env.dayOfYear, env.time);
-    m.update(dt, mode, t);
+    // A picture shows the weather it was asked for, not the first seconds of its arrival.
+    m.update(engine && engine.shot ? 1e6 : dt, mode, t);
 
     const drive = mode !== 'sky';
     let rain;
@@ -470,7 +496,7 @@ export default {
     if (state.waterTimer <= 0) {
       state.waterTimer = 0.5;
       const w = waterAround(ctx);
-      state.nearWater += (w - state.nearWater) * (dt > 0 ? 0.35 : 1);
+      state.nearWater = state.nearWater < 0 || dt <= 0 ? w : state.nearWater + (w - state.nearWater) * 0.35;
     }
     const mist = drive ? waterMistAt(env.dayOfYear, env.time, m) : 0;
 

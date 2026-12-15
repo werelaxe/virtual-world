@@ -22,9 +22,12 @@ import {
   PLACE_GROUPS,
   keyName,
   keyNames,
+  fmtTemp,
+  windName,
 } from '../src/ui/text.js';
 import { indexTileData, pickBuilding, WorldInfo } from '../src/ui/worldInfo.js';
 import { toScreen, toWorld, MapData } from '../src/ui/mapData.js';
+import { weatherLine } from '../src/ui/panels/time.js';
 
 describe('ui/text: numbers, dates, keys', () => {
   it('formats the clock and the date', () => {
@@ -72,6 +75,24 @@ describe('ui/text: numbers, dates, keys', () => {
     expect(keyName('Space')).toBe('Пробел');
     expect(keyName('Digit3')).toBe('3');
     expect(keyNames(['ShiftLeft', 'ShiftRight'])).toEqual(['Shift']);
+  });
+
+  it('reports the weather like a forecast does', () => {
+    expect(fmtTemp(12.4)).toBe('+12°');
+    expect(fmtTemp(-3)).toBe('−3°');
+    expect(fmtTemp(0.3)).toBe('0°');
+    expect(fmtTemp(-0.4)).toBe('0°');
+    expect(fmtTemp(NaN)).toBe('');
+    expect(windName(270)).toBe('западный');
+    expect(windName(200)).toBe('южный');
+    expect(windName(-45)).toBe('северо-западный');
+    expect(weatherLine(null)).toBe('');
+    expect(weatherLine({ label: 'Пасмурно', temperature: 11.6, windFrom: 250, windSpeed: 4.2, visibility: 9000 })).toBe(
+      `Пасмурно · +12° · ветер западный, 4${NBSP}м/с`,
+    );
+    expect(weatherLine({ label: 'Туман', temperature: 2, windFrom: 0, windSpeed: 0.3, visibility: 430 })).toBe(
+      `Туман · +2° · безветрие · видимость 450${NBSP}м`,
+    );
   });
 });
 

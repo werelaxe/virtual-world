@@ -51,11 +51,28 @@ WATER_KINDS = {"river", "canal", "pond", "lake", "sea", "water", "basin", "reser
 BARRIER_KINDS = {"fence", "wall", "hedge", "retaining_wall", "guard_rail", "handrail", "chain", "city_wall"}
 COLOUR = re.compile(r"^#[0-9a-f]{6}$")
 TOL_PARTITION = 0.005
+#: props whose `d` is the bearing of a road, not a direction: half-open [0, 180)
+AXIAL_PROPS = {"crossing", "gate", "liftgate", "bump"}
+#: building kinds that have no walls to block a passage way
+ROOFY = {"roof", "carport", "canopy", "porch", "balcony", "bridge", "tent"}
+DECK_STEP = 0.3          # m: a way meeting another deck or the ground must not step more than this
+CURB = 0.15              # curbHeight: the ground and the ends of every deck
+#: tolerated imperfections: warning code -> (what it is counted against, largest share that still passes).
+#: Each is a cross-layer check of a known residual (see the summary for the numbers of the current bake).
+BUDGETS = {
+    "passage: way runs >= 1.5 m through a ground-level solid (blocked)": ("passage way pieces", 0.01),
+    "bridge: way joint steps more than 0.3 m between decks / deck and ground": ("bridge joints", 0.02),
+    "bridge: way joint steps more than 3 m": ("bridge joints", 0.01),
+    "prop: mapped lamp stands on the roadway": ("prop:lamp", 0.01),
+    "prop: mapped tree stands on the roadway": ("prop:tree", 0.01),
+    "prop: mapped stop stands on the roadway": ("prop:stop", 0.05),
+}
 
 
 class Report:
     def __init__(self):
         self.errors: Counter = Counter()
+        self.warnings: Counter = Counter()
         self.examples: dict[str, list[str]] = defaultdict(list)
         self.counts: Counter = Counter()
         self.info: dict = {}
@@ -65,8 +82,15 @@ class Report:
         if len(self.examples[code]) < 5:
             self.examples[code].append(where)
 
+    def warn(self, code: str, where: str):
+        """A known, tolerated imperfection: counted and shown, fails the check only beyond its budget (BUDGETS)."""
+        self.warnings[code] += 1
+        if len(self.examples[code]) < 5:
+            self.examples[code].append(where)
+
     def merge(self, other: "Report"):
         self.errors.update(other.errors)
+        self.warnings.update(other.warnings)
         self.counts.update(other.counts)
         for k, v in other.examples.items():
             self.examples[k].extend(v[:max(0, 5 - len(self.examples[k]))])
@@ -75,6 +99,10 @@ class Report:
                 self.info.setdefault(k, {})
                 for bid, params in v.items():
                     self.info[k].setdefault(bid, []).extend(params)
+            elif k == "ends":
+                mine = self.info.setdefault(k, {})
+                for key, brs in v.items():
+                    mine.setdefault(key, set()).update(brs)
             elif k in ("way_br", "building_ids", "plain"):
                 self.info.setdefault(k, set()).update(v)
             elif k == "hp":
@@ -195,9 +223,11 @@ def check_volume(b: dict, rep: Report, where: str, is_part: bool, tmax: int):
     for en in b.get("en", ()):
         if not (isinstance(en, list) and len(en) == 3 and type(en[0]) is int and type(en[1]) is int):
             rep.err("building: malformed entrance", where)
+        elif poly is not None and poly.boundary.distance(shapely.Point(en[0], en[1])) > 30:
+            rep.err("building: entrance more than 0.3 m from the stored outline", where)
     if "tn" in b and not (is_part and b["tn"] in (1, 2) and "b" in b):
         rep.err("volume: tn only on parts with a parent, 1 or 2", where)
-    if b.get("tn") == 1 and not (b["rs"] == "flat" and 2.39 <= h <= 6.01 and h - mh >= 0.99):
+    if b.get("tn") == 1 and not (b["rs"] == "flat" and 2.39 <= h <= 6.01 and h - mh >= 0.99):  # MIN_HEIGHT .. 6 m
         rep.err("part: lower half of a passage is not a flat volume with its top 2.4 to 6 m above the ground", where)
     if "ao" in b:
         ok = not is_part and b.get("hp") == 1 and isinstance(b["ao"], list) and len(b["ao"]) > 0
@@ -215,9 +245,41 @@ def check_volume(b: dict, rep: Report, where: str, is_part: bool, tmax: int):
             if not (0 <= q[2] < q[3] <= length + 2 and 0 < q[4] < h * 100):
                 ok = False
                 break
+            if not 240 <= q[4] <= 600:
+                rep.err("building: passage mouth h outside 2.4 .. 6 m", where + f" h={q[4]}")
         if not ok:
             rep.err("building: malformed passage mouths (ao)", where)
     return poly
+
+
+def _piece_ends(o: dict, i: int, j: int, tmax: int, ends: dict) -> None:
+    """Record both ends of a way or rail piece (absolute, 5 cm cells) with its bridge id (0 on the ground)."""
+    pl = o.get("pl")
+    if not isinstance(pl, list) or len(pl) < 4:
+        return
+    br = o.get("br") or 0
+    for q in (0, len(pl) - 2):
+        key = (round((i * tmax + pl[q]) / 5), round((j * tmax + pl[q + 1]) / 5))
+        ends.setdefault(key, set()).add(br)
+
+
+def deck_height(params: tuple, e: float, n: float) -> float:
+    """docs/data-format.md, BridgePiece: deck surface height at planar (e, n) metres. params as collected below:
+    (k, ax, L, rise, ramp, th, wt, n)."""
+    ax, L, rise, ramp = params[1], params[2], params[3], params[4]
+    best, s_best, run = float("inf"), 0.0, 0.0
+    for k in range(0, len(ax) - 2, 2):
+        x0, y0, x1, y1 = ax[k], ax[k + 1], ax[k + 2], ax[k + 3]
+        dx, dy = x1 - x0, y1 - y0
+        l2 = dx * dx + dy * dy
+        u = max(0.0, min(1.0, ((e - x0) * dx + (n - y0) * dy) / l2)) if l2 > 0 else 0.0
+        d = math.hypot(x0 + u * dx - e, y0 + u * dy - n)
+        if d < best:
+            best, s_best = d, run + u * math.sqrt(l2)
+        run += math.sqrt(l2)
+    t = max(0.0, min(1.0, s_best / L)) if L > 0 else 0.0
+    x = max(0.0, min(1.0, min(t, 1.0 - t) / ramp)) if ramp > 0 else 1.0
+    return CURB + rise * x * x * (3.0 - 2.0 * x)
 
 
 def check_chunk(args) -> Report:
@@ -245,7 +307,11 @@ def check_chunk(args) -> Report:
     plain = set()                  # (tile key, id) of buildings without parts
     hp_parts: dict = {}            # (tile key, id) of a building with parts -> ids of its parts
     solids = []                    # footprints of the chunk's buildings in absolute centimetres
-    synth_pts = []                 # (x, y, kind, wall mounted, where) of synthesised trees and lamps, absolute cm
+    ground_solids = []             # volumes standing on the ground with walls (not roofs, not raised), absolute cm
+    passage_ways = []              # (line in absolute cm, where) of the passage way pieces (tn 1)
+    ends: dict = {}                # way / rail piece ends: (x, y) in 5 cm units -> {bridge id or 0}
+    synth_pts = []                 # (x, y, kind, wall mounted, where) of synthesised trees, lamps, signals, absolute cm
+    mapped_pts = []                # (x, y, kind, where) of mapped lamps, trees and stops, tile cm
     worst = (0.0, "")
     max_vertices = 0
     for tkey, t in tiles.items():
@@ -325,6 +391,8 @@ def check_chunk(args) -> Report:
                 plain.add((tkey, b.get("id")))
             if poly is not None:
                 solids.append(shapely.affinity.translate(poly, i * tmax, j * tmax))
+                if not b.get("hp") and b.get("k") not in ROOFY and b.get("mh", 0) < 2.4:
+                    ground_solids.append(solids[-1])
                 minx, miny, maxx, maxy = poly.bounds
                 cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
                 if not (-2 <= cx <= tmax + 2 and -2 <= cy <= tmax + 2):
@@ -334,8 +402,10 @@ def check_chunk(args) -> Report:
         upper: dict = defaultdict(set)      # parent id -> bottoms of the upper halves
         for n, b in enumerate(t.get("parts", ())):
             w = f"{where_t} part {b.get('id')}"
-            check_volume(b, rep, w, True, tmax)
+            ppoly = check_volume(b, rep, w, True, tmax)
             rep.counts["parts"] += 1
+            if ppoly is not None and b.get("tn") != 2 and b.get("k") not in ROOFY and b.get("mh", 0) < 2.4:
+                ground_solids.append(shapely.affinity.translate(ppoly, i * tmax, j * tmax))
             if "b" in b:
                 parents_with_parts.add(b["b"])
                 if b["b"] not in ids_here:
@@ -390,6 +460,11 @@ def check_chunk(args) -> Report:
                 check_line(wy["pl"], rep, w, True, tmax)
                 if "br" in wy:
                     way_br.add(wy["br"])
+                _piece_ends(wy, i, j, tmax, ends)
+                pl = wy["pl"]
+                if wy.get("tn") == 1 and isinstance(pl, list) and len(pl) >= 4:
+                    passage_ways.append((shapely.LineString([(i * tmax + pl[k], j * tmax + pl[k + 1])
+                                                             for k in range(0, len(pl) - 1, 2)]), w))
         for n, r in enumerate(t.get("rails", ())):
             w = f"{where_t} rail {r.get('id')}"
             rep.counts["rails"] += 1
@@ -400,6 +475,7 @@ def check_chunk(args) -> Report:
             check_line(r.get("pl"), rep, w, True, tmax)
             if "br" in r:
                 way_br.add(r["br"])
+            _piece_ends(r, i, j, tmax, ends)
 
         # ---- bridges
         for n, b in enumerate(t.get("bridges", ())):
@@ -433,6 +509,8 @@ def check_chunk(args) -> Report:
                 rep.err("barrier: unknown kind", w + f" k={b.get('k')}")
             if not (isinstance(b.get("h"), (int, float)) and 0 < b["h"] <= 30):
                 rep.err("barrier: h out of range", w)
+            if "mh" in b and not (isinstance(b["mh"], (int, float)) and 0 < b["mh"] <= 60):
+                rep.err("barrier: mh out of range", w)
             check_line(b.get("pl"), rep, w, True, tmax)
         for n, p in enumerate(t.get("props", ())):
             w = f"{where_t} props[{n}] {p.get('k')}"
@@ -441,12 +519,13 @@ def check_chunk(args) -> Report:
             if not isinstance(p.get("k"), str):
                 rep.err("prop: missing k", w)
                 continue
-            if not (type(p.get("x")) is int and type(p.get("y")) is int and 0 <= p["x"] <= tmax and 0 <= p["y"] <= tmax):
-                rep.err("prop: x / y not integers inside the tile", w)
-            for dkey in ("d",):
-                if dkey in p and not (isinstance(p[dkey], (int, float)) and 0 <= p[dkey] <= 360):
-                    rep.err("prop: d not a compass bearing", w)
+            if not (type(p.get("x")) is int and type(p.get("y")) is int and 0 <= p["x"] < tmax and 0 <= p["y"] < tmax):
+                rep.err("prop: x / y not integers in [0, tile size)", w)
             k = p["k"]
+            if "d" in p:
+                top = 180 if k in AXIAL_PROPS else 360
+                if not (isinstance(p["d"], (int, float)) and 0 <= p["d"] < top):
+                    rep.err(f"prop: d not a bearing in [0, {top})", w + f" d={p['d']}")
             if k == "tree" and not (0.5 <= p.get("h", 0) <= 60 and 0.3 <= p.get("cr", 0) <= 15 and p.get("lt") in ("b", "n")):
                 rep.err("prop: tree needs h, cr, lt", w)
             if k == "lamp" and not ("d" in p and p.get("t") in ("street", "park")):
@@ -461,26 +540,38 @@ def check_chunk(args) -> Report:
                 rep.err("prop: g is not 1", w)
             if "m" in p and not (k == "lamp" and p["m"] == "wall"):
                 rep.err("prop: m only on lamps, value wall", w)
-            if p.get("g") == 1 and k in ("tree", "lamp") and type(p.get("x")) is int and type(p.get("y")) is int:
+            if type(p.get("x")) is not int or type(p.get("y")) is not int:
+                continue
+            if p.get("g") == 1 and k in ("tree", "lamp", "signal"):
                 rep.counts["synthesised " + k + "s"] += 1
                 synth_pts.append((i * tmax + p["x"], j * tmax + p["y"], k, p.get("m") == "wall", w))
+            elif not p.get("g") and k in ("tree", "lamp", "stop") and p.get("m") != "wall":
+                mapped_pts.append((p["x"], p["y"], k, w))
         mine = [q for q in synth_pts if q[4].startswith(where_t + " ")]
+        road_core = shapely.union_all(classes["roads"]).buffer(-20) if classes["roads"] else None   # 0.2 m of grace
         for what, polys in (("on the roadway", classes["roads"]), ("in water", classes["water"])):
             # a wall lamp hangs on a wall, and the roadway may brush walls: it only has to stay out of the water
             pts = [q for q in mine if not (q[3] and what == "on the roadway")]
             if pts and polys:
-                hard = shapely.union_all(polys).buffer(-20)                               # 0.2 m of grace
+                hard = road_core if what == "on the roadway" else shapely.union_all(polys).buffer(-20)
                 for q, inside in zip(pts, shapely.contains_xy(hard, [q[0] - i * tmax for q in pts],
                                                               [q[1] - j * tmax for q in pts])):
                     if inside:
                         rep.err(f"prop: synthesised {q[2]} stands {what}", q[4])
+        # mapped street furniture is moved to the kerb when it stands just inside the roadway (features.KERB_SNAP);
+        # what lies deeper is a mapping matter (a lamp on a traffic island drawn as roadway): tolerated, counted
+        here = [q for q in mapped_pts if q[3].startswith(where_t + " ")]
+        if here and road_core is not None:
+            for q, inside in zip(here, shapely.contains_xy(road_core, [q[0] for q in here], [q[1] for q in here])):
+                if inside:
+                    rep.warn(f"prop: mapped {q[2]} stands on the roadway", q[3])
         for n, p in enumerate(t.get("pois", ())):
             w = f"{where_t} pois[{n}]"
             rep.counts["pois"] += 1
             if not (isinstance(p.get("k"), str) and ":" in p["k"]):
                 rep.err("poi: k is not <key>:<value>", w)
-            if not (type(p.get("x")) is int and type(p.get("y")) is int and 0 <= p["x"] <= tmax and 0 <= p["y"] <= tmax):
-                rep.err("poi: x / y not integers inside the tile", w)
+            if not (type(p.get("x")) is int and type(p.get("y")) is int and 0 <= p["x"] < tmax and 0 <= p["y"] < tmax):
+                rep.err("poi: x / y not integers in [0, tile size)", w)
         max_vertices = max(max_vertices, rep.counts["vertices"] - v0)
     if synth_pts and solids:
         tree = shapely.STRtree(solids)
@@ -490,8 +581,22 @@ def check_chunk(args) -> Report:
             depth = solids[bi].boundary.distance(pts[qi])      # cm inside the footprint (courtyards are outside)
             if depth > (60 if q[3] else 30):                    # a wall lamp sits on the wall line
                 rep.err(f"prop: synthesised {q[2]} stands inside a building", q[4])
+    # carved passages: a passage way must not run through a volume that stands on the ground (a carved lower half
+    # leaves the corridor open; a building or part the carving missed blocks it). Objects of the neighbouring
+    # chunk are not seen here, which only hides a few blocked pieces at chunk borders.
+    if passage_ways:
+        rep.counts["passage way pieces"] += len(passage_ways)
+        if ground_solids:
+            tree = shapely.STRtree(ground_solids)
+            for line, w in passage_ways:
+                hit = tree.query(line, predicate="intersects")
+                if len(hit):
+                    inside = shapely.intersection(line, shapely.union_all([ground_solids[k] for k in hit])).length
+                    if inside >= 150:
+                        rep.warn("passage: way runs >= 1.5 m through a ground-level solid (blocked)",
+                                 w + f" {inside / 100:.1f} m")
     rep.info = {"bridges": dict(bridges), "way_br": way_br, "building_ids": building_ids, "worst_partition": worst,
-                "max_vertices": max_vertices, "plain": plain, "hp": hp_parts}
+                "max_vertices": max_vertices, "plain": plain, "hp": hp_parts, "ends": ends}
     return rep
 
 
@@ -894,6 +999,27 @@ def main(argv=None) -> int:
             rep.err("bridge: pieces of one bridge disagree on its parameters", f"bridge {bid}")
     for br in rep.info.get("way_br", set()) - set(bridges):
         rep.err("way / rail: br refers to a bridge that has no deck piece", f"bridge {br}")
+    # deck joints: where a way or rail piece on a bridge ends at the end of a piece on another bridge or on the
+    # ground, both surfaces must meet within DECK_STEP (no vertical steps between decks and approaches)
+    for key, brs in rep.info.get("ends", {}).items():
+        if len(brs) < 2:
+            continue
+        e, n = key[0] * 0.05, key[1] * 0.05
+        hs = [deck_height(bridges[b][0], e, n) if b else CURB for b in brs if not b or b in bridges]
+        if len(hs) < 2:
+            continue
+        rep.counts["bridge joints"] += 1
+        step = max(hs) - min(hs)
+        where = f"e,n {e:.1f},{n:.1f} bridges {sorted(brs)} heights {sorted(round(h, 2) for h in hs)}"
+        if step > DECK_STEP:
+            rep.warn("bridge: way joint steps more than 0.3 m between decks / deck and ground", where)
+        if step > 3.0:
+            rep.warn("bridge: way joint steps more than 3 m", where)
+    for code, n_warn in rep.warnings.items():
+        base, share = BUDGETS.get(code, (None, 0.0))
+        total = rep.counts.get(base, 0) if base else 0
+        if n_warn > share * total:
+            rep.err(f"over budget ({share:.0%} of {base}): {code}", f"{n_warn} of {total}")
     n_tiles_expected = (tile_range[1] - tile_range[0] + 1) * (tile_range[3] - tile_range[2] + 1)
     if rep.counts["tiles"] != n_tiles_expected:
         rep.err("tiles: some tiles of tileRange are missing (every tile has ground)",

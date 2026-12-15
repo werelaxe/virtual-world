@@ -55,9 +55,11 @@ export class NavHeights {
     }
     const g = this.ground;
     if (!g) return 0;
-    // The highest surface below knee height: the roadway, or the land where a lane crosses a square or a yard.
-    const y = g.heightAt(x, z, 0.6);
-    return y > 0 && y <= 0.6 ? y : 0;
+    // The roadway, or the land where a lane crosses a square or a yard: the highest surface up to just above
+    // the kerb, so that the low end of a bridge ramp beside the road is never picked up. Not the water bed.
+    const lim = this.curb + 0.05;
+    const y = g.heightAt(x, z, lim);
+    return y > 0 && y <= lim ? y : 0;
   }
 
   /**
@@ -72,7 +74,11 @@ export class NavHeights {
     }
     const g = this.ground;
     if (!g) return this.curb;
-    const y = g.heightAt(x, z, 0.8);
-    return y > 0 && y <= 0.8 ? y : 0;
+    // The pavement (lower at dropped kerbs), or the roadway on a crossing. A walking line that spills over
+    // the water edge of an embankment stays at kerb height instead of dropping to the bed.
+    const lim = this.curb + 0.05;
+    const y = g.heightAt(x, z, lim);
+    if (y < -0.01) return this.curb;
+    return y > 0 && y <= lim ? y : 0;
   }
 }

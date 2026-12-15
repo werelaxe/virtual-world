@@ -11,6 +11,7 @@ import { createNav } from '../src/sim/nav.js';
 import { DE, EDGE, LIGHT, WALK, CROSS } from '../src/sim/nav/const.js';
 import { wdEdge, walkLane } from '../src/sim/nav/walk.js';
 import { Rng } from '../src/core/rng.js';
+import { LaneCursor, WalkCursor, EV_HELD } from '../src/sim/nav/cursor.js';
 
 const FILE = fileURLToPath(new URL('../public/data/spb/nav.vwz', import.meta.url));
 const have = existsSync(FILE);
@@ -276,6 +277,64 @@ describe.skipIf(!have)('nav on the real city', () => {
     expect(turnedRound).toBe(0);
     expect(inside / total).toBeGreaterThan(0.75);
   });
+
+  it('drives and walks cursors along whole routes without a jump', () => {
+    const rng = new Rng(5);
+    const path = nav.createPath(64);
+    const p = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+    const q = { ...p };
+    /** Follow `path` with `cur` in steps of `step` metres; returns the largest move of one step. */
+    const follow = (cur, step, lane) => {
+      let k = 0;
+      let worst = 0;
+      // the next lane of the route is chosen at the end of each lane, also inside one step
+      cur.ahead = (c) => {
+        if (k + 1 >= path.count) return;
+        if (lane ? c.setNext(path.des[k + 1]) : c.setNext(path.des[k + 1], path.via[k + 1])) k++;
+      };
+      cur.sample(p);
+      for (let guard = 0; guard < 100000; guard++) {
+        const ev = cur.advance(step);
+        cur.sample(q);
+        if (!Number.isFinite(q.x + q.y + q.z + q.hx + q.hz)) throw new Error('cursor pose is not a number');
+        worst = Math.max(worst, Math.hypot(q.x - p.x, q.z - p.z) / step);
+        Object.assign(p, q);
+        if (ev === EV_HELD) break;
+      }
+      return { worst, done: k === path.count - 1 };
+    };
+    const through = [];
+    for (let de = 0; de < g.edgeCount * 2; de++) if (g.deFlags[de] & DE.THROUGH && g.classRank[g.edgeClass[de >> 1]] >= 3) through.push(de);
+    let driven = 0;
+    for (let i = 0; i < 60 && driven < 12; i++) {
+      const a = through[Math.floor(rng.next() * through.length)];
+      const b = through[Math.floor(rng.next() * through.length)];
+      if (!nav.router.route(a, b, path) || path.length > 3000) continue;
+      driven++;
+      const r = follow(new LaneCursor(g).place(a, 0, g.laneStart(a)), 0.5, true);
+      expect(r.done).toBe(true);
+      // the outer lane of a bend is longer than the centre line it is measured along
+      expect(r.worst).toBeLessThan(1.5);
+    }
+    expect(driven).toBe(12);
+    const walk = nav.walk;
+    const hit = nav.createWalkHit();
+    let walked = 0;
+    for (let i = 0; i < 400 && walked < 25; i++) {
+      const e = Math.floor(rng.next() * g.edgeCount);
+      const side = Math.floor(rng.next() * 3);
+      if (!walk.walkable(e, side) || g.edgeFlags[e] & (EDGE.PRIVATE | EDGE.GATED)) continue;
+      const a = walkLane(e, side, 0);
+      const b = walk.nearest(g.nodeX[g.edgeA[e]] + 300 + rng.next() * 300, g.nodeZ[g.edgeA[e]] + 300, 60, hit);
+      if (b < 0 || !walk.route(a, b, path)) continue;
+      walked++;
+      // a walk route may set off the other way along the first lane
+      const r = follow(new WalkCursor(walk).place(path.des[0], 0, 0.5), 0.25, false);
+      expect(r.done).toBe(true);
+      expect(r.worst).toBeLessThan(1.6);
+    }
+    expect(walked).toBe(25);
+  }, 120000);
 
   it('answers spatial queries without allocating', () => {
     const hit = nav.createHit();

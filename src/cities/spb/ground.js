@@ -441,22 +441,26 @@ float vwPlShield(vec2 q) {
 vec2 vwPlaza(vec2 p, float fw) {
   vec2 q = p - vec2(2.6, 1.5);
   vec2 uv = vec2(dot(q, vec2(0.807, 0.591)), dot(q, vec2(0.591, -0.807)));
+  // footprints per direction: a line seen along its length stays sharp, one seen across it is filtered
+  vec2 fu = fwidth(uv) + 1e-4;
   float strip = 0.0;
   float sd = vwPlShield(uv);
+  float fsd = fwidth(sd) + 1e-4;
   // the field: grid cut off by the outline, the outline itself
   if (sd < 0.6) {
-    float g = max(vwPlGrid(uv.x, 5.5, 0.55, fw), vwPlGrid(uv.y - 2.75, 5.5, 0.55, fw));
-    strip = max(g * step(sd, 0.0), vwPlLine(sd + 0.3, 0.6, fw));
+    float g = max(vwPlGrid(uv.x, 5.5, 0.55, fu.x), vwPlGrid(uv.y - 2.75, 5.5, 0.55, fu.y));
+    strip = max(g * step(sd, 0.0), vwPlLine(sd + 0.3, 0.6, fsd));
   }
   // the frame round the column: a double line, seven cells by five
   vec2 fr = abs(uv) - vec2(19.25, 13.75);
   float fd = max(fr.x, fr.y);
-  strip = max(strip, max(vwPlLine(fd, 0.45, fw), vwPlLine(fd + 1.1, 0.45, fw)));
+  float ffd = fr.x > fr.y ? fu.x : fu.y;
+  strip = max(strip, max(vwPlLine(fd, 0.45, ffd), vwPlLine(fd + 1.1, 0.45, ffd)));
   // the parade band in front of the palace: five lines with cross ticks
   if (abs(uv.x) < 100.0 && uv.y < -66.0 && uv.y > -76.0) {
     float by = uv.y + 71.0;
-    float lines = vwPlGrid(by, 2.0, 0.35, fw) * step(abs(by), 4.3);
-    float ticks = vwPlGrid(uv.x, 5.5, 0.35, fw) * step(abs(by), 4.0);
+    float lines = vwPlGrid(by, 2.0, 0.35, fu.y) * step(abs(by), 4.3);
+    float ticks = vwPlGrid(uv.x, 5.5, 0.35, fu.x) * step(abs(by), 4.0);
     strip = max(strip, max(lines, ticks * 0.9));
   }
   float inside = step(max(abs(uv.x) - 140.0, max(-uv.y - 101.0, uv.y - 140.0)), 0.0);

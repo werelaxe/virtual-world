@@ -92,6 +92,7 @@ try {
     if (!r.ok) problem = 'errors';
     else if (r.consoleErrors.length) problem = 'console errors';
     else if (r.failedRequests.length) problem = 'failed requests';
+    else if (r.tileHoles) problem = `${r.tileHoles} tile(s) could not be loaded`;
     else if (r.stats && r.stats.city.error) problem = `city data: ${r.stats.city.error}`;
     if (!problem && pose.expect) problem = pose.expect(r);
     const s = r.stats;

@@ -114,11 +114,12 @@ function midWall(E, seg) {
   wallAround(0, seg.L, 0, vp.H, open, (xa, xb, y0, y1) => W.face(xa, y0, xb, y1, 0, sAt(xa), tAt(y0), sAt(xb), tAt(y1)));
 }
 
-/** Stretches of a wall that stand at one depth: the risalits step forward at the relief level. */
-function depthSpans(vp, seg, relief) {
+/** Stretches of a wall that stand at one depth: the risalits step forward at both near levels (flat and relief),
+ * so that the swap between them does not move the wall and things hung on it (zones.js `depthAt`) stay on it. */
+function depthSpans(vp, seg) {
   const N = seg.N;
   const d = vp.B.risDepth;
-  if (!relief || !N || !seg.ris || !seg.front) return [{ x0: 0, x1: seg.L, k0: 0, k1: N - 1, d: 0, first: true, last: true }];
+  if (!N || !seg.ris || !seg.front || !(d > 0)) return [{ x0: 0, x1: seg.L, k0: 0, k1: N - 1, d: 0, first: true, last: true }];
   const spans = [];
   let k0 = 0;
   for (let k = 1; k <= N; k++) {
@@ -140,7 +141,7 @@ function rows(E, seg) {
   const fl = st.floors;
   const courtCor = Math.min(0.28, vp.H * 0.05);
   const wallTop = front ? (st.attic ? st.attic.y0 : st.friezeY) : vp.H - courtCor;
-  const spans = depthSpans(vp, seg, relief);
+  const spans = depthSpans(vp, seg);
   const prev = vp.segs[seg.prev];
   const next = vp.segs[seg.next];
   for (let si = 0; si < spans.length; si++) {

@@ -293,6 +293,12 @@ export class WeatherSurfaces {
     this._tiles = new Map();
     this._variants = new Map();
     this._rebound = new Map();
+    this._visit = (o) => {
+      const m = o.material;
+      if (!m) return;
+      if (Array.isArray(m)) for (let i = 0; i < m.length; i++) this._mark(m[i]);
+      else this._mark(m);
+    };
   }
 
   /**
@@ -364,14 +370,31 @@ export class WeatherSurfaces {
   track() {
     const tiles = this.ctx.world && this.ctx.world.tiles;
     const mats = tiles && tiles.materials;
-    if (!mats) return;
-    for (const name of ['land', 'bridge', 'building']) {
-      const m = mats[name];
-      if (!m) continue;
-      const rec = this._applied.get(m);
-      if (!rec || rec.stack !== this._stackKey(m)) this.apply(m, rec ? rec.options : {});
-      this._tiles.set(name, m);
+    if (mats) {
+      for (const name of ['land', 'bridge', 'building']) {
+        const m = mats[name];
+        if (!m) continue;
+        const rec = this._applied.get(m);
+        if (!rec || rec.stack !== this._stackKey(m)) this.apply(m, rec ? rec.options : {});
+        this._tiles.set(name, m);
+      }
     }
+    // Materials that asked for the weather by a mark: `material.userData.weather = true` or `= { ...options }`
+    // (for systems that initialise before this one and so cannot call `ctx.world.weather.apply` themselves).
+    const scene = this.ctx.scene;
+    if (scene && typeof scene.traverse === 'function') {
+      scene.traverse(this._visit);
+    }
+  }
+
+  /** Apply the weather to a marked material that has not got it yet. */
+  _mark(material) {
+    if (!material || !material.userData) return;
+    const want = material.userData.weather;
+    if (!want) return;
+    const rec = this._applied.get(material);
+    if (rec && rec.stack === this._stackKey(material)) return;
+    this.apply(material, want === true ? {} : want);
   }
 
   /**
