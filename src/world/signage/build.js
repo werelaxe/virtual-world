@@ -191,8 +191,7 @@ export function drawPlateA(bw, gw, m, f, o) {
       if (o.strip.right) side(o.strip.right, false);
       b += H;
     } else {
-      const nat = layout(m, o.number, { face: FACE.sansBold, cap: 0.15 });
-      const W = Math.min(0.62, Math.max(0.36, nat.w * 0.85 + 0.09));
+      const W = numberPlateA(m, o.number);
       const H = 0.36;
       slab(bw, f, plateOutline(W, H, false), c0, c1, navy, white, b);
       rosettes(bw, f, W, H, b, c1);
@@ -208,17 +207,7 @@ export function drawPlateA(bw, gw, m, f, o) {
     b += 0.03;
   }
   // name plate
-  const nm = o.street.name;
-  const W0 = nm.length > 18 ? 1.2 : nm.length > 13 ? 0.95 : 0.75;
-  let W = W0;
-  let l1 = null;
-  for (const w of [W0, 0.95, 1.2]) {
-    if (w < W0) continue;
-    l1 = fitLine(m, nm, { face: FACE.sansBold, cap: 0.085, maxW: w - 0.09, minCap: 0.065, minSx: 0.8 });
-    W = w;
-    if (l1) break;
-  }
-  if (!l1) l1 = fitLine(m, nm, { face: FACE.sansBold, cap: 0.085, maxW: W - 0.09, minCap: 0.03, minSx: 0.75 });
+  const { W, l: l1 } = namePlateA(m, o.street.name);
   const H = 0.365;
   const out = plateOutline(W, H, true);
   slab(bw, f, out, c0, c1, navy, white, b);
@@ -243,6 +232,58 @@ export function drawPlateA(bw, gw, m, f, o) {
     gw.line(f, l3, centred(l3, 0), base, cg, { col: white, bias: -6 });
   }
   return b + H + 0.06;
+}
+
+/**
+ * Width of a type A name plate and its big line (street.md 3.2: 0.75, 0.95 or 1.20 wide; the letters never
+ * below 0.065 unless even the widest body cannot hold the name).
+ */
+function namePlateA(m, nm) {
+  const W0 = nm.length > 18 ? 1.2 : nm.length > 13 ? 0.95 : 0.75;
+  for (const w of [0.75, 0.95, 1.2]) {
+    if (w < W0) continue;
+    const l = fitLine(m, nm, { face: FACE.sansBold, cap: 0.085, maxW: w - 0.09, minCap: 0.065, minSx: 0.8 });
+    if (l) return { W: w, l };
+  }
+  return { W: 1.2, l: fitLine(m, nm, { face: FACE.sansBold, cap: 0.085, maxW: 1.11, minCap: 0.03, minSx: 0.75 }) };
+}
+
+/** Number plate width of type A (square variant). */
+function numberPlateA(m, number) {
+  const nat = layout(m, number, { face: FACE.sansBold, cap: 0.15 });
+  return Math.min(0.62, Math.max(0.36, nat.w * 0.85 + 0.09));
+}
+
+/**
+ * Size of a plate set before it is drawn, for the placement tests: `{w, h}` in metres, `h` from the frame origin
+ * (the bottom edge) to the top.
+ * @param {'A'|'B'|'C'|'D'|'E'|'F'} type
+ * @param {import('./glyphs.js').AtlasMetrics} m
+ * @param {Object} o the options the draw function will get
+ * @returns {{w: number, h: number}}
+ */
+export function plateSize(type, m, o) {
+  switch (type) {
+    case 'A': {
+      const name = namePlateA(m, o.street.name).W;
+      if (!o.number) return { w: name, h: 0.425 };
+      const num = o.strip ? 0.62 : numberPlateA(m, o.number);
+      return { w: Math.max(name, num), h: (o.strip ? 0.2 : 0.36) + 0.03 + 0.425 };
+    }
+    case 'B':
+      return { w: 0.46, h: 0.52 };
+    case 'C': {
+      const l = fitLine(m, o.street.short, { face: FACE.condBold, cap: 0.075, maxW: 0.82, minCap: 0.045 });
+      const Wn = Math.min(0.9, Math.max(0.6, (l ? l.w : 0.5) + 0.1));
+      return { w: Wn + (o.number ? 0.29 : 0), h: 0.22 };
+    }
+    case 'D':
+      return { w: 0.8, h: o.number ? 0.63 : 0.3 };
+    case 'F':
+      return { w: 0.6, h: 0.42 };
+    default:
+      return { w: 0.34, h: 0.24 };
+  }
 }
 
 /** An enamelled plate: navy body standing off the wall with a white keyline inset 0.015. */

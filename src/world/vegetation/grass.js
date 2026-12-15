@@ -17,7 +17,6 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   LinearFilter,
@@ -213,17 +212,17 @@ export class Grass {
     this._maskCentre = new Vector3(1e9, 0, 0);
     this._maskDirty = true;
     this.rings = [];
-    this.material = this._material(o.envUniforms);
+    this.envUniforms = o.envUniforms;
     this._build();
   }
 
-  _material(u) {
+  _material(u, ring) {
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, side: DoubleSide });
     m.name = 'vegetation-grass';
-    this._ringU = { value: new Vector4() };
     extendMaterial(m, {
       id: 'vegetation-grass',
       uniforms: {
+        uGrassRing: ring,
         uGrassCam: this.cam,
         uGrassMask: this.mask,
         uGrassMaskTex: { value: this.maskTex },
@@ -272,6 +271,7 @@ export class Grass {
     for (const r of this.rings) {
       r.mesh.removeFromParent();
       r.mesh.geometry.dispose();
+      r.mesh.material.dispose();
     }
     this.rings = [];
     if (this.distance <= 0) return;
@@ -290,23 +290,16 @@ export class Grass {
       g.setAttribute('aBlade', new BufferAttribute(t.blade, 4));
       g.setIndex(new BufferAttribute(t.index, 1));
       const inst = ringInstances(s.size, s.step, s.seed * 7);
-      const a = new InstancedBufferAttribute(inst, 4);
-      a.setUsage(DynamicDrawUsage);
-      g.setAttribute('iGrass', a);
+      g.setAttribute('iGrass', new InstancedBufferAttribute(inst, 4));
       g.instanceCount = inst.length / 4;
       g.boundingSphere = new Sphere(new Vector3(), s.radius + 2);
-      const mat = this.material.clone ? this.material : this.material;
-      const mesh = new Mesh(g, mat);
+      // each ring has its own material (same program) so that its wrap size and radius are its own uniforms
+      const ring = { value: new Vector4(s.size, s.radius, s.fade, 0) };
+      const mesh = new Mesh(g, this._material(this.envUniforms, ring));
       mesh.name = 'grass';
-      mesh.frustumCulled = true;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
-      const ring = { value: new Vector4(s.size, s.radius, s.fade, 0) };
-      // each ring has its own wrap and radius: set per mesh before it is drawn
-      mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
-        const u = material.userData.grassRing;
-        if (u) u.value.copy(ring.value);
-      };
+      mesh.userData.vegetation = true;
       this.parent.add(mesh);
       this.rings.push({ mesh, ring, triangles: t.triangles * g.instanceCount, spec: s });
     }
@@ -429,8 +422,8 @@ export class Grass {
     for (const r of this.rings) {
       r.mesh.removeFromParent();
       r.mesh.geometry.dispose();
+      r.mesh.material.dispose();
     }
-    this.material.dispose();
     this.maskTex.dispose();
   }
 }

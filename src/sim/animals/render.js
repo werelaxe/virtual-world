@@ -455,7 +455,7 @@ export class AnimalRenderer {
           uAnMisc: { value: [kind === 'rat' ? 1.15 : 0.32, kind === 'rat' ? 0.25 : 0.45, 0, 0] },
           uAnCoat: { value: coats },
           uAnFur: { value: kind === 'rat' ? [0.5, 0.55, 0, 520] : [0.26, 0, 1, 420] },
-          uAnNose: { value: kind === 'rat' ? [0, 0, 0, 0] : [0.2575, 0.2815, 0.0068, 0.0042] },
+          uAnNose: { value: kind === 'rat' ? [0, 0, 0, 0] : [0.2627, 0.2823, 0.0073, 0.0045] },
         },
         defines: { LOOKS_N: (kind === 'rat' ? RAT_LOOKS.length : CAT_COATS.length) * 4 },
         vertexHeader: VERT_HEADER,

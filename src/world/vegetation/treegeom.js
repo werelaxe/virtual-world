@@ -317,7 +317,7 @@ function broadleaf(family, lod, rng) {
     tube(b, trunkPath, trunkR, full ? 9 : 5, { pivot: [0, 0, 0], level: 0, ao: barkAo, phase: 0, vScale: 6 });
 
     // limbs
-    const nLimb = leader ? (full ? 11 : 5) : family === FAMILY.DOME ? (full ? 6 : 4) : full ? 5 : 3;
+    const nLimb = leader ? (full ? 8 : 5) : family === FAMILY.DOME ? (full ? 6 : 4) : full ? 5 : 3;
     const golden = Math.PI * (3 - Math.sqrt(5));
     const az0 = rng.next() * Math.PI * 2;
     for (let k = 0; k < nLimb; k++) {
@@ -431,10 +431,13 @@ function broadleaf(family, lod, rng) {
       ao,
       aspect: 1,
     });
-    // twig from the branch to the card (full model only), so that a bare crown is joined up
-    if (full && bd > size * 0.35 && family !== FAMILY.SHRUB) {
-      const tipEnd = add(c, mul(norm(sub(best.p, c)), size * 0.3));
-      tube(b, [best.p, tipEnd], [0.0018, 0.0007], 3, { pivot: best.B.pivot, level: 2, ao: () => 0.6, phase: best.B.phase, vScale: 6 });
+    // a short twig from the card towards its branch (full model only), so that a bare crown is joined up;
+    // long ones would read as straight wires
+    if (full && bd > size * 0.4 && bd < size * 1.8 && family !== FAMILY.SHRUB && rng.next() < 0.6) {
+      const toward = norm(sub(best.p, c));
+      const from = add(c, mul(toward, size * 0.25));
+      const to = add(c, mul(toward, Math.min(bd, size * 1.1)));
+      tube(b, [to, from], [0.0016, 0.0006], 3, { pivot: best.B.pivot, level: 2, ao: () => 0.6, phase: best.B.phase, vScale: 6 });
     }
     made++;
   }
@@ -461,8 +464,8 @@ function conifer(lod, rng) {
     phase: 0,
     vScale: 6,
   });
-  const whorls = full ? 15 : 7;
-  const perWhorl = full ? 6 : 4;
+  const whorls = full ? 13 : 7;
+  const perWhorl = full ? 5 : 4;
   for (let w = 0; w < whorls; w++) {
     const t = (w + 0.3 + rng.next() * 0.4) / whorls;
     const y = s.base + (s.top - s.base) * t * 0.96;

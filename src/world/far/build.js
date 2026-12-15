@@ -70,7 +70,7 @@ const RADIAL = new Set(['dome', 'onion', 'cone', 'pyramidal']);
 /** Detail levels of the far mesh. */
 export const DETAIL = {
   fine: { simplify: 0, minArea: 0, minHeight: 0, roofDetail: 0 },
-  coarse: { simplify: 3.5, minArea: 90, minHeight: 14, roofDetail: 0 },
+  coarse: { simplify: 5, minArea: 150, minHeight: 18, roofDetail: 0 },
 };
 
 const q8 = (v) => {

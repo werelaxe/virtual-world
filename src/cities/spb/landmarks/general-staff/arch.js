@@ -137,13 +137,13 @@ function firstArch(k, g, mat) {
   /* Glories in the spandrels, flying towards the keystone with wreaths */
   g.push().mat(mat.copper);
   for (const s of [-1, 1]) {
-    g.push().at(A.cx + s * 8.3, 15.9, 0.45).rotZ(s * 52);
+    g.push().at(A.cx + s * 8.75, 16.9, 0.45).rotZ(s * 56);
     k.figure(g, {
-      h: 4.0,
+      h: 4.6,
       pose: { base: 'stand', lean: 10, armR: s < 0 ? [165, 15, 10] : [40, 30, 30], armL: s < 0 ? [40, 30, 30] : [165, 15, 10], legR: [-25, 30, 0], legL: [-5, 10, 0] },
       robe: 'long',
       female: true,
-      wings: { span: 0.9, raise: 35, sweep: 35 },
+      wings: { span: 0.62, raise: 30, sweep: 30 },
       [s < 0 ? 'holdR' : 'holdL']: 'wreath',
     });
     g.pop();

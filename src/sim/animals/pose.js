@@ -52,9 +52,9 @@ const both = (y, z) => [
 const KEYS = {
   cat: [
     // STAND
-    { hip: [0.205, -0.13], sh: [0.205, 0.1], neck: [0.255, 0.19], feet: [...both(0, 0.115), ...both(0, -0.1)], paws: [0.5, 0.5, 0.55, 0.55], head: 0, tail: [-0.1, 1.0, 0, 0.18], arch: 0 },
+    { hip: [0.192, -0.13], sh: [0.197, 0.1], neck: [0.25, 0.19], feet: [...both(0, 0.115), ...both(0, -0.1)], paws: [0.5, 0.5, 0.55, 0.55], head: 0, tail: [-0.1, 1.0, 0, 0.18], arch: 0 },
     // SIT: rump on the ground, front legs straight, haunches folded, tail round the feet
-    { hip: [0.075, -0.025], sh: [0.2, 0.085], neck: [0.268, 0.12], feet: [...both(0, 0.1), ...both(0, 0.072)], paws: [0.25, 0.25, 1.45, 1.45], head: 0.02, tail: [-0.75, 0.25, 2.5, 0.08], arch: 0.04 },
+    { hip: [0.075, -0.025], sh: [0.2, 0.085], neck: [0.258, 0.118], feet: [...both(0, 0.1), ...both(0, 0.072)], paws: [0.25, 0.25, 1.45, 1.45], head: -0.1, tail: [-0.75, 0.25, 2.5, 0.08], arch: 0.04 },
     // LOAF: lying with every paw tucked under
     { hip: [0.08, -0.11], sh: [0.084, 0.095], neck: [0.122, 0.175], feet: [...both(0.012, 0.05), ...both(0.012, -0.045)], paws: [-1.45, -1.45, 1.45, 1.45], head: -0.14, tail: [-0.55, 0.1, 1.7, 0.04], arch: 0.03 },
     // SPHINX: lying, front legs stretched out in front

@@ -16,6 +16,7 @@ import { CAT_POSE, Poser, RAT_POSE } from './pose.js';
  * @property {number} [lookYaw] @property {number} [lookPitch] head turn, radians
  * @property {number} [ears] 0..1 flattened @property {number} [eyes] 0..1 open @property {number} [scale]
  * @property {number} [seed] 0..1 @property {number} [tailUp] 0..1 @property {number} [sniff] 0..1
+ * @property {number} [phase] pins the gait cycle (0..1) for still pictures
  */
 
 const CAT_SPEED = { walk: 0.8, trot: 2, gallop: 8 };
@@ -68,6 +69,7 @@ export class Lineup {
       const o = r.take(b);
       if (o < 0) continue;
       poser.step(dt);
+      if (it.phase !== undefined) poser.phase = it.phase;
       const y = it.pose === 'swim' ? it.y - 0.045 * (it.scale || 1) : it.y;
       poser.write(b.array, o, it.x, y, it.z, it.yaw || 0, it.look || 0, it.scale || 1);
       const d = r.take(r.decal);

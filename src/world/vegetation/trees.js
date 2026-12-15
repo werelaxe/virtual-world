@@ -53,6 +53,28 @@ class Batch {
     this.mesh.visible = false;
     this.mesh.userData.vegetation = true;
     this.sphere = new Sphere(new Vector3(), 1);
+    /** distance of each instance from the camera (sorted, see TreeRenderer._fillNear) */
+    this.dist = new Float32Array(256);
+    /** which instances a shadow cascade of half-size r draws: (r, count) => instances, or null for all */
+    this.shadowCount = null;
+    this.counter = null;
+    const self = this;
+    this.mesh.onAfterRender = function () {
+      if (self.counter) {
+        self.counter.calls++;
+        self.counter.triangles += this.geometry.instanceCount * self.trianglesPer;
+      }
+    };
+    this.mesh.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry) {
+      if (self.shadowCount) geometry.instanceCount = self.shadowCount(shadowCamera.right, self.count, self.dist);
+      if (self.counter) {
+        self.counter.shadowCalls++;
+        self.counter.triangles += geometry.instanceCount * self.trianglesPer;
+      }
+    };
+    this.mesh.onAfterShadow = function (renderer, object, camera, shadowCamera, geometry) {
+      geometry.instanceCount = self.count;
+    };
     this._alloc(capacity);
   }
 
@@ -151,6 +173,44 @@ export class TreeRenderer {
     this.imp.mesh.frustumCulled = false;
     o.parent.add(this.imp.mesh);
 
+    // Shadow cascades (src/render/sky/cascades.js) are boxes of half-size r around the camera, 40 m for the
+    // nearest on the street, four times more for each next one. A cascade draws only the trees whose shadows can
+    // fall in it and not in a nearer cascade already: LOD 0 (far to near) beyond a fifth of its size in the far
+    // cascades, LOD 1 (near to far) within reach of the near one.
+    const upTo = (dist, n, d) => {
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (dist[mid] <= d) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const lod0Shadow = (r, n, dist) => {
+      if (r < 70) return n;
+      // dist is sorted far to near: draw while dist > r / 5
+      let lo = 0;
+      let hi = n;
+      const d = r * 0.2;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (dist[mid] > d) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const lod1Shadow = (r, n, dist) => (r < 70 ? upTo(dist, n, r * 1.25) : n);
+    this.counter = { calls: 0, shadowCalls: 0, triangles: 0 };
+    for (const b of this.lod0) {
+      b.shadowCount = lod0Shadow;
+      b.counter = this.counter;
+    }
+    for (const b of this.lod1) {
+      b.shadowCount = lod1Shadow;
+      b.counter = this.counter;
+    }
+    this.imp.counter = this.counter;
     this.bands = { d0: 45, d1: 150, dt: 1600 };
     this.density = 1;
     this.shadows = true;
@@ -213,6 +273,11 @@ export class TreeRenderer {
    * @param {number} dt seconds
    */
   update(tiles, cam, dt) {
+    const c = this.counter;
+    this.lastFrame = { calls: c.calls, shadowCalls: c.shadowCalls, triangles: c.triangles };
+    c.calls = 0;
+    c.shadowCalls = 0;
+    c.triangles = 0;
     this.shared.uVegCam.value.copy(cam);
     if (this._impDirty) {
       this._impDirty = false;
@@ -272,71 +337,77 @@ export class TreeRenderer {
     const r1lo = Math.max(0, d0 - f0 - m);
     const r1hi = d1 + m;
     const reach = r1hi + this.tileSize * 0.75;
-    const c0 = this._counts0;
-    const c1 = this._counts1;
-    c0.fill(0);
-    c1.fill(0);
-    // first pass: count, so the buffers can grow once
     const cx = cam.x;
     const cy = cam.y;
     const cz = cam.z;
-    for (let pass = 0; pass < 2; pass++) {
-      if (pass === 1) {
-        for (let f = 0; f < FAMILY_COUNT; f++) this.lod0[f].reserve(c0[f]);
-        for (let k = 0; k < 2; k++) this.lod1[k].reserve(c1[k]);
-        c0.fill(0);
-        c1.fill(0);
+    // candidates: key = metres * 2^20 + source slot; the source slots point into the tiles' arrays
+    const cand0 = this._cand0 || (this._cand0 = Array.from({ length: FAMILY_COUNT }, () => ({ keys: new Float64Array(256), n: 0 })));
+    const cand1 = this._cand1 || (this._cand1 = Array.from({ length: 2 }, () => ({ keys: new Float64Array(1024), n: 0 })));
+    const src = this._src || (this._src = []);
+    let ns = 0;
+    for (const c of cand0) c.n = 0;
+    for (const c of cand1) c.n = 0;
+    const push = (c, key) => {
+      if (c.n >= c.keys.length) {
+        const k = new Float64Array(c.keys.length * 2);
+        k.set(c.keys);
+        c.keys = k;
       }
-      for (const t of tiles.values()) {
-        const tx = t.cx - cx;
-        const tz = t.cz - cz;
-        if (tx * tx + tz * tz > reach * reach) continue;
-        for (const arr of [t.trees, t.shrubs]) {
-          for (let o = 0; o < arr.length; o += S) {
-            if (!this._keep(arr, o)) continue;
-            const dx = arr[o] - cx;
-            const dy = arr[o + 1] + arr[o + 3] * 0.5 - cy;
-            const dz = arr[o + 2] - cz;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > r1hi * r1hi) continue;
-            const fam = SPECIES_FAMILY[arr[o + INST.SPECIES] | 0] || 0;
-            if (d2 < r0 * r0) {
-              if (pass === 1) {
-                const out = this.lod0[fam].data;
-                const p = c0[fam] * S;
-                for (let k = 0; k < S; k++) out[p + k] = arr[o + k];
-              }
-              c0[fam]++;
-            }
-            if (d2 > r1lo * r1lo) {
-              const l = LOD1_OF[fam];
-              if (pass === 1) {
-                const out = this.lod1[l].data;
-                const p = c1[l] * S;
-                for (let k = 0; k < S; k++) out[p + k] = arr[o + k];
-              }
-              c1[l]++;
-            }
-          }
+      c.keys[c.n++] = key;
+    };
+    for (const t of tiles.values()) {
+      const tx = t.cx - cx;
+      const tz = t.cz - cz;
+      if (tx * tx + tz * tz > reach * reach) continue;
+      for (const arr of [t.trees, t.shrubs]) {
+        for (let o = 0; o < arr.length; o += S) {
+          if (!this._keep(arr, o)) continue;
+          const dx = arr[o] - cx;
+          const dy = arr[o + 1] + arr[o + 3] * 0.5 - cy;
+          const dz = arr[o + 2] - cz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > r1hi * r1hi) continue;
+          const fam = SPECIES_FAMILY[arr[o + INST.SPECIES] | 0] || 0;
+          const slot = ns++;
+          src[slot * 2] = arr;
+          src[slot * 2 + 1] = o;
+          const key = Math.floor(Math.sqrt(d2) * 4) * 1048576 + slot;
+          if (d2 < r0 * r0) push(cand0[fam], key);
+          if (d2 > r1lo * r1lo) push(cand1[LOD1_OF[fam]], key);
         }
       }
     }
+    // LOD 0 far to near (a far cascade draws a prefix: the trees the near cascade does not cover),
+    // LOD 1 near to far (the near cascade draws a prefix)
+    const fill = (b, c, reverse) => {
+      const keys = c.keys.subarray(0, c.n).sort();
+      b.reserve(c.n);
+      const out = b.data;
+      const dist = b.dist.length >= c.n ? b.dist : (b.dist = new Float32Array(Math.max(c.n, b.dist.length * 2)));
+      for (let q = 0; q < c.n; q++) {
+        const key = keys[reverse ? c.n - 1 - q : q];
+        const slot = key % 1048576;
+        const arr = src[slot * 2];
+        const o = src[slot * 2 + 1];
+        const p = q * S;
+        for (let k = 0; k < S; k++) out[p + k] = arr[o + k];
+        dist[q] = Math.floor(key / 1048576) / 4;
+      }
+      b.sphere.center.set(cx, cy, cz);
+      b.commit(c.n);
+      return c.n;
+    };
     let n0 = 0;
     let n1 = 0;
     for (let f = 0; f < FAMILY_COUNT; f++) {
-      const b = this.lod0[f];
-      b.sphere.center.set(cx, cy, cz);
-      b.sphere.radius = r0 + 30;
-      b.commit(c0[f]);
-      n0 += c0[f];
+      this.lod0[f].sphere.radius = r0 + 30;
+      n0 += fill(this.lod0[f], cand0[f], true);
     }
     for (let k = 0; k < 2; k++) {
-      const b = this.lod1[k];
-      b.sphere.center.set(cx, cy, cz);
-      b.sphere.radius = r1hi + 30;
-      b.commit(c1[k]);
-      n1 += c1[k];
+      this.lod1[k].sphere.radius = r1hi + 30;
+      n1 += fill(this.lod1[k], cand1[k], false);
     }
+    for (let i = 0; i < src.length; i += 2) src[i] = null;
     this.stats.lod0 = n0;
     this.stats.lod1 = n1;
   }

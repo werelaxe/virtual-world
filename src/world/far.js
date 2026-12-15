@@ -75,8 +75,8 @@ function defineSettings(settings) {
     max: 25000,
     step: 500,
     unit: 'м',
-    default: 4000,
-    presets: { low: 0, medium: 2500, high: 4000, ultra: 25000 },
+    default: 3000,
+    presets: { low: 0, medium: 2000, high: 3000, ultra: 25000 },
   });
   settings.define({
     key: 'far.outer',
