@@ -69,7 +69,7 @@ function warnOnce(msg) {
 function extHash(ext) {
   const parts = [ext.vertexHeader || '', ext.fragmentHeader || '', JSON.stringify(ext.vertex || {}), JSON.stringify(ext.fragment || {})];
   parts.push(JSON.stringify(ext.defines || {}), Object.keys(ext.uniforms || {}).join(','));
-  return hashString(parts.join('\u0001')).toString(36);
+  return hashString(parts.join('\n;;\n')).toString(36);
 }
 
 /**

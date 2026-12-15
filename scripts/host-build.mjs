@@ -43,6 +43,7 @@ function walk(dir, out = []) {
 }
 
 let converted = 0;
+let escaped = 0;
 let rawBytes = 0;
 for (const file of walk(SRC)) {
   const rel = relative(SRC, file);
@@ -60,10 +61,20 @@ for (const file of walk(SRC)) {
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
     manifest.plainData = true;
     writeFileSync(target, JSON.stringify(manifest));
+  } else if (/\.(js|mjs|css|html|json)$/.test(rel)) {
+    // Strict hosts refuse text files that contain raw control bytes (a minifier emits them for escapes such
+    // as "\u0001" inside string literals). Write them back as escapes, which mean the same in a string, a
+    // template or a regular expression.
+    const text = readFileSync(file, 'utf8');
+    // eslint-disable-next-line no-control-regex
+    const clean = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+    if (clean !== text) escaped++;
+    writeFileSync(target, clean);
   } else {
     cpSync(file, target);
   }
 }
+if (escaped) console.log(`host build: escaped raw control characters in ${escaped} text file(s)`);
 
 // Upload batches: index.html and the code first, then data.
 const files = walk(OUT)
