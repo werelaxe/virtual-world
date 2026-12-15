@@ -1,0 +1,851 @@
+/**
+ * The facade plan of a tile (DOM-free, pure): for every drawn volume the height stack, and for every wall
+ * segment the axes, the ground floor openings, risalits, balconies and bay windows.
+ *
+ * The plan is the single source of truth for every level of detail and for `zones.js`: the mesh builders only
+ * read it, so the same building has the same windows at mid, near and relief, on every visit.
+ *
+ * Follows docs/style/architecture.md: 2.1 heights (stack.js), 2.2 axes, 2.4 arch, door and shop fronts,
+ * 3.x style programmes (styles.js), 6.2 courtyards, 6.4 firewalls.
+ */
+import { hashFloat } from '../../core/rng.js';
+import { footprint } from './footprint.js';
+import { ringSegments, projectOnSegment, KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE } from './segments.js';
+import { solveStack, windowBand } from './stack.js';
+import { facadeColors, tileColorRanks } from './colors.js';
+import {
+  styleOf, COURT_STYLE, WINDOWLESS_KINDS, NOT_HOUSES, SACRAL_KINDS, PALACE_KINDS, CURVED_ROOFS,
+  T_NONE, T_BAND, T_ARCH, T_SANDRIK, T_PED, T_ROUND, HEAD_FLAT, HEAD_SEG, HEAD_ROUND,
+  GLZ_SHOP, GLZ_STAIR, GLZ_PLASTIC, MAT_PLASTER, MAT_RUST_BANDED, MAT_RUST_BLOCK, MAT_RUST_ROCK, MAT_COURT,
+  MAT_BRICK, MAT_SILICATE, MAT_PANEL, MAT_CONCRETE, MAT_GLASS,
+} from './styles.js';
+import { pointInRings, polygonArea } from '../geom/poly.js';
+import { FREE_STANDING } from '../palette.js';
+
+/** Column types of a segment: what stands on the ground floor of an axis. */
+export const COL_WIN = 0;
+export const COL_BLIND = 1;
+export const COL_DOOR = 2;
+export const COL_ARCH = 3;
+export const COL_SHOP = 4;
+export const COL_SHOPDOOR = 5;
+export const COL_STAIR = 6;
+
+/** Lit classes of a window (2 bits of `aWin.x`). */
+export const LIT_HOME = 0;
+export const LIT_STAIR = 1;
+export const LIT_SHOP = 2;
+export const LIT_NEVER = 3;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (range, t) => range[0] + (range[1] - range[0]) * t;
+const RUST_MAT = { none: MAT_PLASTER, banded: MAT_RUST_BANDED, block: MAT_RUST_BLOCK, rock: MAT_RUST_ROCK };
+const NO_DOOR_TYPES = new Set(['shop', 'garage', 'emergency', 'exit', 'basement', 'parking']);
+const SHOP_POI = /^(shop|craft|amenity:(cafe|restaurant|bar|pub|fast_food|bank|pharmacy|ice_cream|food_court|bureau_de_change|post_office|cinema|theatre|nightclub)|tourism:(hotel|hostel|museum|gallery)|office)/;
+
+function weighted(pairs, t) {
+  let total = 0;
+  for (const p of pairs) total += p[1];
+  let x = t * total;
+  for (const p of pairs) {
+    x -= p[1];
+    if (x < 0) return p[0];
+  }
+  return pairs[pairs.length - 1][0];
+}
+function weightedIndex(w, t) {
+  let total = 0;
+  for (const x of w) total += x;
+  let x = t * total;
+  for (let i = 0; i < w.length; i++) {
+    x -= w[i];
+    if (x < 0) return i;
+  }
+  return w.length - 1;
+}
+
+/**
+ * Everything a building decides once, from its id: the same on all its parts, segments and levels of detail.
+ */
+function houseParams(bid, st, v) {
+  const u = (name) => hashFloat('facade', name, bid);
+  const tr = (role) => weightedIndex(st.treat[role], u('treat-' + role));
+  const B = {
+    t: u('t'),
+    pitch: lerp(st.pitch, u('pitch')),
+    winW: lerp(st.winW, u('winw')),
+    winH: lerp(st.winH, u('winh')),
+    em: 0.6 + 0.4 * u('em'),
+    sym: u('sym') < st.symP,
+    corId: weighted(st.cornice, u('cornice')),
+    rust: RUST_MAT[weighted(Object.entries(st.rust), u('rust'))] || MAT_PLASTER,
+    rust2: u('rust2') < st.rust2P,
+    beltSill: u('beltsill') < st.beltSillP,
+    beltTop: !!st.beltsAbove && u('belttop') < 0.5,
+    treat: { g: tr('g'), b: tr('b'), m: tr('m'), t: tr('t') },
+    key: { g: u('key-g') < st.key.g, b: u('key-b') < st.key.b, m: u('key-m') < st.key.m, t: u('key-t') < st.key.t },
+    pedSeg: u('pedseg') < (st.pedSeg || 0.2),
+    eared: !!st.eared && u('eared') < 0.6,
+    orn: Math.floor(u('orn') * 8),
+    apron: u('apron') < st.apronP,
+    risalit: u('risalit') < st.risalitP,
+    risEnds: u('risends') < 0.5,
+    risDepth: lerp(st.risalitDepth || [0.12, 0.2], u('risdepth')),
+    pil: u('pil') < st.pilP,
+    quoins: u('quoins') < st.quoinsP,
+    balc: u('balc') < st.balcony.p,
+    balcVar: Math.floor(u('balcvar') * 4),
+    bay: u('bay') < (st.bay.p || 0) && !(st.bay.after && v.yr && v.yr < st.bay.after),
+    bayVar: Math.floor(u('bayvar') * 4),
+    attic: u('attic') < st.atticP,
+    closedArch: u('carch') < st.closedArchP,
+    archCentre: u('archcentre') < st.archCentreP,
+    archHead: weightedIndex([0.15, 0.4, 0.35, 0.1], u('archhead')), // flat, segmental, round, basket
+    gate: weightedIndex([0.5, 0.3, 0.2], u('gate')), // open, shut, removed
+    doorVar: Math.floor(u('door') * 6),
+    canopy: u('canopy') < 0.3,
+    shopT: u('shop'),
+    headSeg: u('headseg') < (st.headSegP || 0),
+    wide: u('wide') < (st.wideWinP || 0),
+    curtain: u('curtainwall') < (st.curtainWallP || 0),
+    cpitch: lerp(COURT_STYLE.pitch, u('cpitch')),
+    cwinW: lerp(COURT_STYLE.winW, u('cwinw')),
+    cwinH: lerp(COURT_STYLE.winH, u('cwinh')),
+    cBand: u('cband') < COURT_STYLE.frameP,
+    cSeg: u('cseg') < COURT_STYLE.headSegP,
+    stairEvery: lerp(COURT_STYLE.stairEvery, u('stair')),
+  };
+  if (B.wide) {
+    B.winW *= 1.25;
+    B.pitch = Math.max(B.pitch, B.winW + 1.2);
+  }
+  return B;
+}
+
+/** Row of windows of one floor: what every plain axis of a segment shows there. */
+function makeRows(vp, front) {
+  const { st, stack, B } = vp;
+  const rows = [];
+  for (let i = 0; i < stack.lv; i++) {
+    const fl = stack.floors[i];
+    const band = windowBand(stack, i, front ? B.winH : B.cwinH, st);
+    if (!band) {
+      rows.push(null);
+      continue;
+    }
+    let treat = T_NONE;
+    let key = false;
+    let head = HEAD_FLAT;
+    if (front) {
+      treat = B.treat[fl.role] || T_NONE;
+      key = !!B.key[fl.role];
+      if (stack.poor && (treat === T_SANDRIK || treat === T_PED)) treat = T_ARCH;
+      if (treat === T_ROUND) head = HEAD_ROUND;
+      else if (B.headSeg && treat <= T_BAND) head = HEAD_SEG;
+      // A window that fills its floor to the ceiling has no room for a sandrik.
+      const room = (i === 0 && stack.beltA ? stack.beltA.y0 : fl.y1) - band.y1;
+      if ((treat === T_SANDRIK || treat === T_PED) && room < 0.5) treat = T_ARCH;
+    } else {
+      treat = B.cBand ? T_BAND : T_NONE;
+      head = B.cSeg && fl.role !== 't' ? HEAD_SEG : HEAD_FLAT;
+    }
+    rows.push({ y0: band.y0, y1: band.y1, w: front ? B.winW : B.cwinW, treat, key, head, role: fl.role });
+  }
+  return rows;
+}
+
+/**
+ * @typedef {Object} Opening an opening of the ground floor
+ * @property {number} type COL_DOOR, COL_ARCH, COL_SHOP or COL_SHOPDOOR
+ * @property {number} x0 @property {number} x1 metres along the segment
+ * @property {number} y0 @property {number} y1 metres above the wall base
+ * @property {number} head HEAD_*
+ * @property {number} rise height of the arched part of the head
+ * @property {boolean} [real] a carved passage (open to the courtyard); false: a closed arch with shut gates
+ */
+
+function cellX(seg, k) {
+  return seg.m0 + k * seg.a;
+}
+
+/** Lay the axes of a segment: `N` cells of pitch `a`, the first starting at `m0`. */
+function layAxes(seg, pitch, em) {
+  const L = seg.L;
+  seg.N = 0;
+  seg.a = 0;
+  seg.m0 = 0;
+  if (L < Math.max(1.5, 0.6 * pitch)) return;
+  let usable = L - 2 * em;
+  if (usable < 1.3) {
+    em = 0.3;
+    usable = L - 0.6;
+    if (usable < 1.1) return;
+  }
+  let N = Math.max(1, Math.round(usable / pitch));
+  if (usable / N < 0.78 * pitch && N > 1) N--;
+  seg.N = N;
+  seg.a = usable / N;
+  seg.m0 = em;
+}
+
+function addOpening(seg, o) {
+  seg.open.push(o);
+  seg.open.sort((p, q) => p.x0 - q.x0);
+}
+
+/** Mark the cells an opening covers. */
+function coverCells(seg, x0, x1, type) {
+  let first = -1;
+  for (let k = 0; k < seg.N; k++) {
+    const c0 = cellX(seg, k);
+    if (c0 + seg.a > x0 + 0.05 && c0 < x1 - 0.05) {
+      seg.cols[k] = type;
+      if (first < 0) first = k;
+    }
+  }
+  return first;
+}
+
+function planFront(vp, seg, ctx, main) {
+  const { st, B, stack } = vp;
+  const fl0 = stack.floors[0];
+  const raised = vp.raised;
+  layAxes(seg, vp.sacral ? Math.max(3.4, B.pitch * 1.4) : B.pitch, B.em);
+  const N = seg.N;
+  seg.cols = new Uint8Array(N);
+  seg.ris = new Uint8Array(N);
+  if (!N) return;
+  const a = seg.a;
+  const u = (name) => hashFloat('seg', name, vp.bid, seg.key);
+  const groundTop = (stack.beltA ? stack.beltA.y0 : fl0.y1) - 0.25;
+
+  // 1. Real passage mouths decide where the arch axis is; the grid shifts so that an axis sits on the arch.
+  const mouths = seg.mouths || [];
+  if (mouths.length === 1 && N > 1) {
+    const mc = (mouths[0].x0 + mouths[0].x1) / 2;
+    const k = clamp(Math.round((mc - seg.m0 - a / 2) / a), 0, N - 1);
+    const delta = mc - (seg.m0 + (k + 0.5) * a);
+    const m1 = seg.L - seg.m0 - N * a;
+    if (seg.m0 + delta >= 0.3 && m1 - delta >= 0.3) seg.m0 += delta;
+  }
+  for (const m of mouths) {
+    const y1 = Math.max(2.4, m.h);
+    const head = B.archHead === 3 ? HEAD_SEG : B.archHead; // flat, segmental, round
+    const wd = m.x1 - m.x0;
+    const rise = head === HEAD_ROUND ? Math.min(wd / 2, y1 - 1.9) : head === HEAD_SEG ? Math.min(wd * 0.16, 0.6) : 0;
+    addOpening(seg, { type: COL_ARCH, x0: m.x0, x1: m.x1, y0: 0, y1, head: rise > 0.1 ? head : HEAD_FLAT, rise: rise > 0.1 ? rise : 0, real: true });
+    coverCells(seg, m.x0 - 0.2, m.x1 + 0.2, COL_ARCH);
+  }
+  if (raised || vp.sacral) {
+    if (vp.sacral && main && !raised && N >= 1) {
+      // A church door: on the middle axis.
+      const k = N >> 1;
+      const xc = cellX(seg, k) + a / 2;
+      const w = clamp(a * 0.5, 1.4, 2.2);
+      addOpening(seg, { type: COL_DOOR, x0: xc - w / 2, x1: xc + w / 2, y0: 0.3, y1: Math.min(0.3 + w * 1.9, stack.H * 0.5), head: HEAD_ROUND, rise: w / 2 });
+      seg.cols[k] = COL_DOOR;
+    }
+    return;
+  }
+
+  // 2. Risalits (relief only pushes them forward; every level gives them the richer window treatment).
+  if (main && B.risalit && N >= 7 && st.risalitP > 0) {
+    const wC = N >= 15 ? (N % 2 ? 5 : 4) : N % 2 ? 3 : 2;
+    const c0 = (N - wC) >> 1;
+    for (let k = c0; k < c0 + wC; k++) seg.ris[k] = 1;
+    if (N >= 11 && B.risEnds) {
+      seg.ris[0] = seg.ris[1] = 1;
+      seg.ris[N - 1] = seg.ris[N - 2] = 1;
+    }
+  }
+
+  // 3. A closed carriage arch where the house would have one and the data has no passage.
+  const centre = N % 2 ? N >> 1 : -1;
+  let archK = -1;
+  if (main && !vp.hasMouths && !vp.noArch && st.pre1917 && B.closedArch && seg.L >= 16 && stack.lv >= 2 && vp.hasCourt && groundTop >= 3.1) {
+    if (B.sym && B.archCentre && centre >= 0) archK = centre;
+    else {
+      archK = u('archk') < 0.5 ? (u('archside') < 0.5 ? 1 : N - 2) : 1 + Math.floor(u('archpos') * (N - 2));
+      if (archK === centre && N > 3) archK = centre + (u('archside') < 0.5 ? -1 : 1);
+      archK = clamp(archK, 0, N - 1);
+    }
+    const xc = cellX(seg, archK) + a / 2;
+    const w = clamp(a - 0.5, 2.3, 3.4);
+    const y1 = clamp(groundTop - 0.1, 3.0, 4.5);
+    const head = B.archHead === 3 ? HEAD_SEG : B.archHead;
+    const rise = head === HEAD_ROUND ? Math.min(w / 2, y1 - 2.0) : head === HEAD_SEG ? w * 0.16 : 0;
+    addOpening(seg, { type: COL_ARCH, x0: xc - w / 2, x1: xc + w / 2, y0: 0, y1, head, rise, real: false });
+    seg.cols[archK] = COL_ARCH;
+    vp.hasMouths = true;
+  }
+
+  // 4. Doors: mapped entrances first, then the rule of 2.2.
+  const doorAt = (k, mapped) => {
+    if (k < 0 || k >= N || seg.cols[k] !== COL_WIN) return false;
+    const xc = cellX(seg, k) + a / 2;
+    const w = clamp(1.3 + 0.5 * u('doorw' + k), 1.1, Math.max(1.1, a - 0.7));
+    const y0 = 0.3;
+    const y1 = Math.min(y0 + 2.35 + 0.75, groundTop);
+    if (y1 - y0 < 2.0) return false;
+    addOpening(seg, { type: COL_DOOR, x0: xc - w / 2, x1: xc + w / 2, y0, y1, head: HEAD_FLAT, rise: 0, mapped });
+    seg.cols[k] = COL_DOOR;
+    return true;
+  };
+  let doors = 0;
+  for (const s of seg.entrances || []) {
+    if (doorAt(clamp(Math.floor((s - seg.m0) / a), 0, N - 1), true)) doors++;
+  }
+  if (main && !doors && !vp.mappedDoors && !vp.noDoor) {
+    let k;
+    if (archK >= 0) k = archK + (archK < N - 1 && u('doorside') < 0.5 ? 1 : -1);
+    else if (B.sym && centre >= 0) k = centre;
+    else k = clamp(Math.floor(u('doork') * N), 0, N - 1);
+    if (!doorAt(k, false)) doorAt(k + 1, false) || doorAt(k - 1, false) || doorAt(k + 2, false);
+    if (seg.L > 30) doorAt(N - 1 - k, false);
+  }
+
+  // 5. Shop fronts.
+  const shopY1 = groundTop - 0.4;
+  const thr = seg.pois > 0 ? 1.01 : !st.shops || vp.noShops ? 0 : seg.street >= 2 ? 0.85 : seg.street === 1 ? 0.4 : 0.15;
+  if (B.shopT < thr && shopY1 - 0.55 >= 2.1 && seg.kind === KIND_STREET) {
+    let run = 0;
+    for (let k = 0; k <= N; k++) {
+      if (k < N && seg.cols[k] === COL_WIN) {
+        run++;
+        continue;
+      }
+      if (run > 0) {
+        const k0 = k - run;
+        const doorK = run >= 2 ? k0 + Math.floor(u('shopdoor' + k0) * run) : -1;
+        for (let q = k0; q < k; q++) {
+          const xc = cellX(seg, q) + a / 2;
+          if (q === doorK || (run >= 6 && (q - k0) % 4 === 1 && q !== doorK)) {
+            const w = Math.min(1.2, a - 0.8);
+            addOpening(seg, { type: COL_SHOPDOOR, x0: xc - w / 2, x1: xc + w / 2, y0: 0.3, y1: Math.min(shopY1, 3.0), head: HEAD_FLAT, rise: 0 });
+            seg.cols[q] = COL_SHOPDOOR;
+          } else {
+            const w = st.shopSquare ? clamp(a - 0.6, 1.6, 3.2) : clamp(a - 0.75, 1.5, 2.6);
+            addOpening(seg, { type: COL_SHOP, x0: xc - w / 2, x1: xc + w / 2, y0: 0.6, y1: shopY1, head: HEAD_FLAT, rise: 0 });
+            seg.cols[q] = COL_SHOP;
+          }
+        }
+      }
+      run = 0;
+    }
+    seg.shops = true;
+  }
+
+  // 6. Balconies and bay windows.
+  if (stack.lv >= 2 && seg.kind === KIND_STREET) planBalconies(vp, seg, main, archK >= 0 ? archK : centre);
+}
+
+function planBalconies(vp, seg, main, focus) {
+  const { st, B, stack } = vp;
+  const N = seg.N;
+  const lv = stack.lv;
+  const u = (name) => hashFloat('seg', name, vp.bid, seg.key);
+  const a = seg.a;
+  const bal = st.balcony;
+  // Bay windows first: they take whole axes.
+  if (main && B.bay && N >= 5 && lv >= 3 && a >= 2.3) {
+    const cols = [];
+    if (B.sym || B.bayVar >= 2) {
+      const k = N >= 9 ? 2 : 1;
+      cols.push(k, N - 1 - k);
+    } else cols.push(B.bayVar === 0 ? 1 : N - 2);
+    const f1 = lv - 1 - (B.bayVar % 2 ? 0 : 1);
+    for (const k of cols) {
+      if (seg.ris[k] || k < 0 || k >= N) continue;
+      const x0 = cellX(seg, k) + 0.12;
+      const x1 = x0 + a - 0.24;
+      seg.bays.push({ k, x0, x1, f0: 1, f1: Math.max(1, f1), proj: clamp(0.6 + 0.5 * u('bayproj'), 0.6, 1.1), cham: B.bayVar >= 1 ? Math.min(0.45, (a - 0.24) * 0.2) : 0, glass: !!st.bay.glass });
+    }
+  }
+  if (!B.balc || !bal.p) return;
+  const hasBay = (k) => seg.bays.some((b) => b.k === k);
+  const want = (fi, k0, k1) => {
+    if (fi < 1 || fi >= lv) return;
+    for (let k = k0; k <= k1; k++) if (k < 0 || k >= N || hasBay(k) || seg.cols[k] === COL_BLIND || seg.cols[k] === COL_STAIR) return;
+    if (seg.balc.some((b) => b.fi === fi && b.k0 <= k1 && b.k1 >= k0)) return;
+    if (!vp.rowsS[fi]) return;
+    const row = vp.rowsS[fi];
+    const half = Math.min(a - 0.15, Math.max(row.w + 0.9, 1.8)) / 2;
+    const x0 = cellX(seg, k0) + a / 2 - half;
+    const x1 = cellX(seg, k1) + a / 2 + half;
+    seg.balc.push({ fi, k0, k1, x0, x1, depth: bal.slab ? 0.9 : bal.stone ? 1.0 : 0.75 + 0.3 * u('balcd'), kind: bal.slab ? (bal.glass ? 3 : 2) : bal.stone ? 1 : 0 });
+  };
+  if (bal.share) {
+    // Soviet and later: whole columns of balconies.
+    const step = bal.share >= 0.4 ? 2 : 3;
+    const off = Math.floor(u('balcoff') * step);
+    for (let k = 0; k < N; k++) {
+      if ((k + off) % step) continue;
+      for (let fi = 1; fi < lv; fi++) want(fi, k, k);
+    }
+    return;
+  }
+  // Pre-revolutionary: a few, placed with the composition.
+  if (main && focus >= 0) {
+    if (seg.ris[focus] && B.balcVar >= 2 && N >= 7) want(1, focus - 1, focus + 1);
+    else want(1, focus, focus);
+  }
+  const count = clamp(Math.round(bal.min + (bal.max - bal.min) * u('balcn') * Math.min(1, N / 12)), 0, bal.max);
+  let placed = seg.balc.length;
+  const colA = N >= 6 ? 1 + Math.floor(u('balccol') * 2) : 0;
+  const pairs = B.sym ? [colA, N - 1 - colA] : [colA, N - 1 - colA - (N > 7 ? 1 : 0)];
+  for (let fi = 1; fi < lv - (B.balcVar % 2) && placed < count; fi += B.balcVar === 3 ? 2 : 1) {
+    for (const k of pairs) {
+      if (placed >= count) break;
+      const before = seg.balc.length;
+      want(fi, k, k);
+      if (seg.balc.length > before) placed++;
+    }
+  }
+}
+
+function planCourt(vp, seg) {
+  const { B, stack } = vp;
+  layAxes(seg, B.cpitch, 0.55);
+  const N = seg.N;
+  seg.cols = new Uint8Array(N);
+  seg.ris = new Uint8Array(N);
+  if (!N) return;
+  const a = seg.a;
+  const u = (name) => hashFloat('seg', name, vp.bid, seg.key);
+  for (const m of seg.mouths || []) {
+    addOpening(seg, { type: COL_ARCH, x0: m.x0, x1: m.x1, y0: 0, y1: Math.max(2.4, m.h), head: HEAD_FLAT, rise: 0, real: true });
+    coverCells(seg, m.x0 - 0.15, m.x1 + 0.15, COL_ARCH);
+  }
+  if (vp.raised) return;
+  // Back stairs: an axis per 12 to 18 m with its windows half a storey off and a door at the bottom.
+  const nStairs = seg.L >= 7 ? Math.max(1, Math.round(seg.L / B.stairEvery)) : 0;
+  const fl0 = stack.floors[0];
+  for (let s = 0; s < nStairs; s++) {
+    let k = Math.floor(((s + 0.2 + 0.6 * u('stair' + s)) * N) / nStairs);
+    k = clamp(k, 0, N - 1);
+    if (seg.cols[k] !== COL_WIN) continue;
+    seg.cols[k] = COL_STAIR;
+    const xc = cellX(seg, k) + a / 2;
+    const y1 = Math.min(0.3 + 2.1, fl0.y1 - 0.3);
+    if (y1 > 2.0) addOpening(seg, { type: COL_DOOR, x0: xc - 0.5, x1: xc + 0.5, y0: 0.3, y1, head: HEAD_FLAT, rise: 0, back: true });
+  }
+  for (const s of seg.entrances || []) {
+    const k = clamp(Math.floor((s - seg.m0) / a), 0, N - 1);
+    if (seg.cols[k] !== COL_WIN) continue;
+    seg.cols[k] = COL_STAIR;
+    const xc = cellX(seg, k) + a / 2;
+    const y1 = Math.min(0.3 + 2.1, fl0.y1 - 0.3);
+    if (y1 > 2.0) addOpening(seg, { type: COL_DOOR, x0: xc - 0.5, x1: xc + 0.5, y0: 0.3, y1, head: HEAD_FLAT, rise: 0, back: true, mapped: true });
+  }
+}
+
+/**
+ * The window of an axis on a floor, or null (blind cell, ground floor opening, no room).
+ * @param {VolumePlan} vp
+ * @param {Object} seg planned segment
+ * @param {number} k axis index 0..N-1
+ * @param {number} fi floor index
+ * @returns {{x0: number, x1: number, y0: number, y1: number, head: number, treat: number, key: boolean, lit: number, door: boolean, stair: boolean}|null}
+ */
+export function windowAt(vp, seg, k, fi) {
+  const col = seg.cols[k];
+  if (col === COL_BLIND) return null;
+  const fl = vp.stack.floors[fi];
+  if (!fl) return null;
+  const front = seg.front;
+  const row = (front ? vp.rowsS : vp.rowsC)[fi];
+  if (!row) return null;
+  if (fi === 0 && !vp.raised && col !== COL_WIN) return null;
+  const a = seg.a;
+  const xc = seg.m0 + (k + 0.5) * a;
+  if (col === COL_STAIR) {
+    const fh = fl.y1 - fl.y0;
+    const y0 = fl.y0 + fh * 0.52;
+    const y1 = Math.min(fl.y1 - 0.18, y0 + 1.25);
+    if (fi === 0 || y1 - y0 < 0.6) return null;
+    const w = Math.min(0.9, a - 0.6);
+    return { x0: xc - w / 2, x1: xc + w / 2, y0, y1, head: HEAD_FLAT, treat: T_NONE, key: false, lit: LIT_STAIR, door: false, stair: true };
+  }
+  if (!front) {
+    // Courtyard walls have their share of blind cells.
+    if (hashFloat('blind', vp.bid, seg.key, k, fi) < COURT_STYLE.blindP) return null;
+  } else if (vp.blindP > 0 && hashFloat('blind', vp.bid, seg.key, k, fi) < vp.blindP) return null;
+  // Over an arch that reaches into this floor there is wall.
+  if (fi > 0 && seg.archTop > fl.y0 + 0.1) {
+    for (const o of seg.open) if (o.type === COL_ARCH && o.y1 > row.y0 - 0.3 && o.x0 < xc + row.w / 2 && o.x1 > xc - row.w / 2) return null;
+  }
+  let w = Math.min(row.w, a - 0.75, a * 0.56);
+  if (w < 0.5) return null;
+  let y0 = row.y0;
+  let treat = row.treat;
+  let door = false;
+  if (front && seg.ris[k] && treat > T_NONE && treat < T_PED && !vp.stack.poor) treat++;
+  if (seg.balcAt && seg.balcAt(fi, k)) {
+    y0 = fl.y0 + 0.14;
+    door = true;
+  }
+  return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: row.head, treat, key: row.key, lit: LIT_HOME, door, stair: false };
+}
+
+/**
+ * @typedef {Object} VolumePlan
+ * @property {Object} v the Building or Part drawn (for a carved passage: the upper half extended to the ground)
+ * @property {number} bid id of the building (seed of everything random)
+ * @property {Object} st style row
+ * @property {Object} B per-building choices
+ * @property {import('./colors.js').FacadeColors} colors
+ * @property {import('./stack.js').Stack} stack
+ * @property {number} base wall base above the roadway @property {number} top eaves @property {number} H
+ * @property {number[][]} rings @property {number[][]} flags
+ * @property {Object[]} segs planned segments (see `ringSegments`, plus `N`, `a`, `m0`, `cols`, `open`, `balc`, `bays`)
+ * @property {boolean} blank no windows at all
+ */
+
+function planVolumeShape(vol, ctx) {
+  const v = vol.v;
+  const fp = footprint(v);
+  if (!fp) return null;
+  const h = Number(v.h);
+  if (!(h > 0)) return null;
+  const base = v.mh > 0 ? Number(v.mh) : 0;
+  if (h - base < 0.02) return null;
+  const shape = v.rs || 'flat';
+  let rh = shape === 'flat' ? 0 : Math.max(0, Number(v.rh) || 0);
+  if (rh > h - base) rh = h - base;
+  const top = h - rh;
+  const H = top - base;
+  const bid = v.b !== undefined ? v.b : v.id;
+  const st = styleOf(v);
+  const house = vol.house || v;
+  const kind = v.k && v.k !== 'yes' ? v.k : house.k;
+  const area = Math.abs(polygonArea(fp.rings));
+  const sacral = SACRAL_KINDS.has(kind);
+  const palace = PALACE_KINDS.has(kind) || FREE_STANDING.has(kind);
+  const drum = CURVED_ROOFS.has(shape) && (area < 260 || base > 3);
+  const lvData = Math.max(1, Math.round(v.lv) || 1);
+  const blank =
+    !!v.nw || WINDOWLESS_KINDS.has(kind) || NOT_HOUSES.has(v.id) || NOT_HOUSES.has(bid) || H < 2.2 || drum ||
+    (st.windowless && (lvData <= 1 || area < 60)) || !!vol.passageOnly;
+  let xmin = Infinity;
+  let ymin = Infinity;
+  let xmax = -Infinity;
+  let ymax = -Infinity;
+  const r0 = fp.rings[0];
+  for (let k = 0; k < r0.length; k += 2) {
+    if (r0[k] < xmin) xmin = r0[k];
+    if (r0[k] > xmax) xmax = r0[k];
+    if (r0[k + 1] < ymin) ymin = r0[k + 1];
+    if (r0[k + 1] > ymax) ymax = r0[k + 1];
+  }
+  const segs = ringSegments(fp.rings, fp.flags);
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    s.index = i;
+    s.key = (s.ring * 1000 + s.e0) | 0;
+    s.N = 0;
+    s.a = 0;
+    s.m0 = 0;
+    s.cols = null;
+    s.ris = null;
+    s.open = [];
+    s.balc = [];
+    s.bays = [];
+    s.pois = 0;
+    s.street = 0;
+    s.front = false;
+    s.archTop = 0;
+  }
+  const B = ctx.params(bid, st, house);
+  return {
+    v, vol, bid, st, B, house, kind, area, sacral, palace, blank, drum,
+    rings: fp.rings, flags: fp.flags, segs, base, top, H, h, rh, shape, lvData,
+    bbox: [xmin, ymin, xmax, ymax],
+    raised: base > 0.5, passageOnly: !!vol.passageOnly, ph: vol.ph || 0,
+    colors: null, stack: null, rowsS: null, rowsC: null,
+    hasMouths: false, hasCourt: false, mappedDoors: false, noArch: false, noShops: false, noDoor: false, blindP: 0,
+    allFront: false, wallMat: MAT_PLASTER, courtMat: MAT_COURT, seed: 0,
+  };
+}
+
+function composeVolume(vp, ctx) {
+  const { v, st, B, segs } = vp;
+  const rank = ctx.ranks.get(vp.bid) || 0;
+  let avenue = false;
+  for (const s of segs) if (s.kind === KIND_STREET && s.street >= 2) avenue = true;
+  vp.colors = facadeColors(v, ctx.cityStyle, { rank, fresh: avenue ? 0.5 : st.tiredP ? 0.1 : 0.25 });
+  vp.seed = hashFloat('bld', vp.bid);
+  const lv = vp.sacral ? 1 : vp.lvData;
+  vp.stack = solveStack(st, vp.H, lv, { t: B.t, raised: vp.raised, plain: vp.blank });
+  // Which sides are fronts: plastered houses keep a bare courtyard side, everything else is alike all round.
+  vp.allFront = !!st.freeStanding || vp.sacral || vp.palace || st.name === 'contemporary' || st.name === 'industrial' || st.name === 'utility' || st.name === 'soviet_modernism';
+  vp.noArch = vp.sacral || vp.palace || !!st.freeStanding;
+  vp.noShops = vp.sacral || vp.palace;
+  vp.noDoor = !!vp.vol.upperOnly;
+  vp.blindP = st.blindP || 0;
+  vp.wallMat = B.curtain ? MAT_GLASS : st.wallMat;
+  if (st.name === 'khrushchev') vp.wallMat = hashFloat('facade', 'panel', vp.bid) < 0.45 ? MAT_PANEL : MAT_SILICATE;
+  if (st.name === 'industrial' && vp.colors.key && !/brick/i.test(vp.colors.key)) vp.wallMat = MAT_CONCRETE;
+  if (st.name === 'utility' && vp.colors.key && /brick/i.test(vp.colors.key)) vp.wallMat = MAT_BRICK;
+  vp.courtMat = st.wallMat === MAT_BRICK || vp.allFront ? vp.wallMat : MAT_COURT;
+  if (vp.blank) return;
+
+  vp.rowsS = makeRows(vp, true);
+  vp.rowsC = vp.allFront ? vp.rowsS : makeRows(vp, false);
+  if (vp.sacral) {
+    // One tall order of arched windows instead of storeys.
+    const s = vp.stack;
+    const y0 = s.plinth + Math.max(1.4, 0.2 * vp.H);
+    const y1 = Math.min(s.friezeY - 0.6, y0 + Math.max(2.2, 0.5 * vp.H));
+    vp.rowsS = vp.rowsC = [y1 - y0 > 1.2 ? { y0, y1, w: clamp(B.winW, 1.0, 1.5), treat: T_BAND, key: false, head: HEAD_ROUND, role: 'b' } : null];
+  }
+  let main = null;
+  for (const s of segs) {
+    if (s.kind === KIND_COURT && s.L >= 6) vp.hasCourt = true;
+    if (s.kind === KIND_STREET && (!main || s.L > main.L)) main = s;
+    if (s.mouths && s.mouths.length) vp.hasMouths = true;
+    if (s.entrances && s.entrances.length && s.kind === KIND_STREET) vp.mappedDoors = true;
+  }
+  if (!main && vp.allFront) for (const s of segs) if (s.kind === KIND_COURT && (!main || s.L > main.L)) main = s;
+  if (vp.vol.sibling) vp.noDoor = vp.noDoor || !vp.vol.mainPart;
+  for (const s of segs) {
+    if (s.kind === KIND_PARTY || s.kind === KIND_PASSAGE) continue;
+    s.front = s.kind === KIND_STREET || vp.allFront;
+    if (s.front) planFront(vp, s, ctx, s === main);
+    else planCourt(vp, s);
+    for (const o of s.open) if (o.type === COL_ARCH && o.y1 > s.archTop) s.archTop = o.y1;
+    if (s.balc.length) {
+      const set = new Set();
+      for (const b of s.balc) for (let k = b.k0; k <= b.k1; k++) set.add(b.fi * 4096 + k);
+      s.balcAt = (fi, k) => set.has(fi * 4096 + k);
+    }
+  }
+}
+
+/** Nearest street in front of a segment: 0 none, 1 ordinary street, 2 avenue, embankment drive or pedestrian street. */
+function streetClass(seg, ways) {
+  const mx = (seg.ax + seg.bx) / 2;
+  const my = (seg.ay + seg.by) / 2;
+  const nx = seg.ty;
+  const ny = -seg.tx;
+  let best = 60;
+  let cls = 0;
+  for (const w of ways) {
+    const pl = w.pl;
+    for (let k = 0; k + 3 < pl.length; k += 2) {
+      const ax = pl[k];
+      const ay = pl[k + 1];
+      const dx = pl[k + 2] - ax;
+      const dy = pl[k + 3] - ay;
+      const l2 = dx * dx + dy * dy || 1;
+      const t = clamp(((mx - ax) * dx + (my - ay) * dy) / l2, 0, 1);
+      const qx = ax + dx * t - mx;
+      const qy = ay + dy * t - my;
+      const d = Math.hypot(qx, qy);
+      if (d < best && qx * nx + qy * ny > 0.3 * d) {
+        best = d;
+        cls = w.cls;
+      }
+    }
+  }
+  return cls;
+}
+
+const WAY_CLASS = {
+  motorway: 2, trunk: 2, primary: 2, secondary: 2, tertiary: 2, pedestrian: 2,
+  residential: 1, unclassified: 1, living_street: 1,
+};
+
+/**
+ * Plan every volume of a tile.
+ * @param {Object} tile decoded Tile of the data format
+ * @param {Object} [cityStyle] `manifest.style`
+ * @returns {{volumes: VolumePlan[], stats: Object}}
+ */
+export function planTile(tile, cityStyle) {
+  const buildings = (tile.buildings || []).filter(Boolean);
+  const parts = (tile.parts || []).filter(Boolean);
+  const byId = new Map();
+  for (const b of buildings) byId.set(b.id, b);
+  const paramCache = new Map();
+  const ctx = {
+    cityStyle,
+    ranks: tileColorRanks(buildings, cityStyle),
+    params(bid, st, house) {
+      let p = paramCache.get(bid);
+      if (!p) paramCache.set(bid, (p = houseParams(bid, st, house)));
+      return p;
+    },
+  };
+  const stats = { mouths: 0, mouthsLost: 0 };
+
+  // 1. Which volumes are drawn. A carved building is drawn whole, with arches cut at its mouths.
+  const vols = [];
+  for (const b of buildings) if (!b.hp) vols.push({ v: b, house: b });
+  const groups = new Map();
+  for (const p of parts) {
+    if (!p.tn) {
+      vols.push({ v: p, house: byId.get(p.b), sibling: true });
+      continue;
+    }
+    const key = `${p.b}|${p.id}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { upper: null, lowers: [] }));
+    if (p.tn === 2 && !g.upper) g.upper = p;
+    else g.lowers.push(p);
+  }
+  for (const g of groups.values()) {
+    const first = g.upper || g.lowers[0];
+    const house = byId.get(first.b);
+    if (g.upper && g.lowers.length) {
+      const ph = Number(g.upper.mh) || 0;
+      const lowBase = Number(g.lowers[0].mh) || 0;
+      const merged = Object.assign({}, g.upper, { mh: lowBase, lv: (Math.round(g.upper.lv) || 1) + 1 });
+      vols.push({ v: merged, house, carved: true, ph, upper: g.upper });
+      for (const l of g.lowers) vols.push({ v: l, house, passageOnly: true, ph });
+    } else {
+      if (g.upper) vols.push({ v: g.upper, house, upperOnly: true });
+      for (const l of g.lowers) vols.push({ v: l, house });
+    }
+  }
+
+  // 2. Shapes and segments.
+  const volumes = [];
+  for (const vol of vols) {
+    let vp = null;
+    try {
+      vp = planVolumeShape(vol, ctx);
+    } catch (err) {
+      stats.error = String(err && err.message);
+    }
+    if (vp) volumes.push(vp);
+  }
+  // The largest part of a building is the one that gets the front door.
+  const mainPart = new Map();
+  for (const vp of volumes) {
+    if (!vp.vol.sibling || vp.raised) continue;
+    const cur = mainPart.get(vp.bid);
+    if (!cur || vp.area > cur.area) mainPart.set(vp.bid, vp);
+  }
+  for (const vp of mainPart.values()) vp.vol.mainPart = true;
+
+  // 3. What the data says about the ground floor: passage mouths, entrances, shops, the street in front.
+  const ways = [];
+  for (const w of tile.ways || []) {
+    const cls = w && WAY_CLASS[w.k];
+    if (!cls || !Array.isArray(w.pl) || w.tn) continue;
+    ways.push({ cls, pl: w.pl.map((c) => c / 100) });
+  }
+  const onSegment = (vp, x, y, tol, kinds) => {
+    let best = null;
+    let bd = tol;
+    for (const s of vp.segs) {
+      if (kinds && !kinds.includes(s.kind)) continue;
+      const pr = projectOnSegment(s, x, y);
+      if (pr.s < -0.05 || pr.s > s.L + 0.05) continue;
+      const d = Math.abs(pr.d);
+      if (d < bd) {
+        bd = d;
+        best = { seg: s, s: pr.s };
+      }
+    }
+    return best;
+  };
+  for (const vp of volumes) {
+    if (vp.passageOnly) continue;
+    for (const s of vp.segs) if (s.kind === KIND_STREET) s.street = streetClass(s, ways);
+    const house = vp.house;
+    if (!house) continue;
+    if (vp.vol.carved && Array.isArray(house.ao)) {
+      for (const m of house.ao) {
+        const ring = house.p && house.p[m[0]];
+        if (!ring) continue;
+        const n = ring.length >> 1;
+        const e = m[1];
+        if (!(e >= 0 && e < n)) continue;
+        const ax = ring[2 * e] / 100;
+        const ay = ring[2 * e + 1] / 100;
+        const e1 = (e + 1) % n;
+        const dx = ring[2 * e1] / 100 - ax;
+        const dy = ring[2 * e1 + 1] / 100 - ay;
+        const l = Math.hypot(dx, dy) || 1;
+        const p0 = onSegment(vp, ax + (dx * m[2]) / 100 / l, ay + (dy * m[2]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT]);
+        const p1 = onSegment(vp, ax + (dx * m[3]) / 100 / l, ay + (dy * m[3]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT]);
+        if (!p0 || !p1 || p0.seg !== p1.seg) continue;
+        const seg = p0.seg;
+        const x0 = Math.max(0, Math.min(p0.s, p1.s));
+        const x1 = Math.min(seg.L, Math.max(p0.s, p1.s));
+        if (x1 - x0 < 0.8) continue;
+        (seg.mouths || (seg.mouths = [])).push({ x0, x1, h: Math.min(m[4] / 100 - vp.base, vp.H - 0.8) });
+        m._hit = true;
+      }
+    }
+    if (!vp.raised && !vp.blank && Array.isArray(house.en)) {
+      for (const e of house.en) {
+        if (NO_DOOR_TYPES.has(e[2])) continue;
+        const hit = onSegment(vp, e[0] / 100, e[1] / 100, 0.6, [KIND_STREET, KIND_COURT]);
+        if (hit && hit.s > 0.6 && hit.s < hit.seg.L - 0.6) (hit.seg.entrances || (hit.seg.entrances = [])).push(hit.s);
+      }
+    }
+  }
+  for (const b of buildings) {
+    if (!b.hp || !Array.isArray(b.ao)) continue;
+    for (const m of b.ao) {
+      stats.mouths++;
+      if (!m._hit) stats.mouthsLost++;
+      delete m._hit;
+    }
+  }
+  // Adjacent mouths (a passage that breaks through at a vertex) merge into one.
+  for (const vp of volumes) {
+    for (const s of vp.segs) {
+      if (!s.mouths || s.mouths.length < 2) continue;
+      s.mouths.sort((p, q) => p.x0 - q.x0);
+      const out = [s.mouths[0]];
+      for (let i = 1; i < s.mouths.length; i++) {
+        const last = out[out.length - 1];
+        if (s.mouths[i].x0 < last.x1 + 0.4) last.x1 = Math.max(last.x1, s.mouths[i].x1);
+        else out.push(s.mouths[i]);
+      }
+      s.mouths = out;
+    }
+  }
+  for (const poi of tile.pois || []) {
+    if (!poi || !SHOP_POI.test(poi.k || '')) continue;
+    const x = poi.x / 100;
+    const y = poi.y / 100;
+    let best = null;
+    let bd = 14;
+    for (const vp of volumes) {
+      if (vp.blank || vp.raised || vp.passageOnly) continue;
+      const bb = vp.bbox;
+      if (x < bb[0] - 4 || x > bb[2] + 4 || y < bb[1] - 4 || y > bb[3] + 4) continue;
+      const inside = pointInRings(x, y, vp.rings);
+      for (const s of vp.segs) {
+        if (s.kind !== KIND_STREET) continue;
+        const pr = projectOnSegment(s, x, y);
+        if (pr.s < 0 || pr.s > s.L) continue;
+        const d = Math.abs(pr.d) + (inside ? 0 : 6);
+        if (d < bd) {
+          bd = d;
+          best = s;
+        }
+      }
+    }
+    if (best) best.pois++;
+  }
+
+  // 4. Composition.
+  for (const vp of volumes) {
+    try {
+      composeVolume(vp, ctx);
+    } catch (err) {
+      stats.error = String(err && err.message);
+      vp.blank = true;
+      if (!vp.colors) vp.colors = facadeColors(vp.v, cityStyle);
+      if (!vp.stack) vp.stack = solveStack(vp.st, vp.H, 1, { plain: true });
+    }
+  }
+  return { volumes, stats };
+}
+
+export { KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE, T_NONE, T_BAND, T_ARCH, T_SANDRIK, T_PED, T_ROUND, GLZ_SHOP, GLZ_STAIR, GLZ_PLASTIC };

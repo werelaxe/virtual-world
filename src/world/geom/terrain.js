@@ -1,31 +1,39 @@
 /**
  * Mesh builder for the ground of one tile (DOM-free: runs in a worker, and in node for the unit tests):
- * raised land with kerb faces, roadway, area overlays, the water surface with embankment walls, bridge decks,
- * and the lookup data behind `ctx.world.ground`.
+ * raised land with kerb faces, the areas that lie on it, the roadway, the water surface with embankment
+ * walls, bridge decks, and the lookup data behind `ctx.world.ground`.
  *
  * All meshes are in tile-local metres (x east, y up, z south, origin at the tile's south-west corner) and
  * share one vertex layout: `position` Float32 x3, `normal` Int8 x3 normalised, `color` Uint8 x3 normalised
- * (linear), `aGround` Uint8 x4 (not normalised): `x` = GROUND_KIND, `y` = index of the road surface
- * (SURFACES) or of the area kind (AREA_KINDS), `z`, `w` unused.
+ * (linear, the mean colour of the surface), `aGround` Uint8 x4 (not normalised):
+ * - `x` = GROUND_KIND;
+ * - `y` = index of the road surface (SURFACES) on roads, of the area kind (AREA_KINDS) on areas;
+ * - `z` = material code (`MAT` of src/world/roads/surfaces.js): which procedural surface the shader draws;
+ * - `w` = lay direction of oriented paving as a byte, `angle / pi * 256` with the angle measured in the plan
+ *   from east towards north: the street axis for slabs and setts, the edge direction on kerbs.
+ *
+ * Land, areas and roadway are one mesh without coplanar faces: the areas are cut out of the land
+ * (src/world/roads/clipping.js), so nothing has to be drawn as a decal and a tile is one draw call.
+ * Pavements are split further by rule: granite slabs within reach of a parade street, stone flags along the
+ * canals (docs/style/street.md 9.5), the city's plaza pattern (9.6).
  */
 import { MeshBuf } from './meshbuf.js';
-import { triangulate } from './poly.js';
+import { triangulate, centroid } from './poly.js';
 import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
 import { clipTrianglesByLevels } from './clip.js';
-import { closestOnPolyline, polylineLength } from '../../core/geo.js';
+import { closestOnPolyline, polylineLength, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { deckProfile } from '../bridges.js';
 import {
   hexToRgb,
   srgbToLinearByte,
-  ROAD_COLORS,
-  LAND_COLOR,
   KERB_COLOR,
   EMBANKMENT_COLOR,
   WATER_COLOR,
   DECK_COLOR,
   DECK_SIDE_COLOR,
-  areaColor,
 } from '../palette.js';
+import { MAT, roadMat, areaMat, matColor, areaMatColor, dominantAngle, angleByte, isDrivable, wayTier } from '../roads/surfaces.js';
+import { difference, intersection, bufferLines, bufferPolygons } from '../roads/clipping.js';
 
 /** Depth of the river bed below the water surface, metres: embankment walls go down to it. */
 export const WATER_BED_DEPTH = 1.4;
@@ -45,6 +53,10 @@ export const GROUND_KIND = Object.freeze({
   DECK_SIDE: 7,
   PARAPET: 8,
   BED: 9,
+  /** Sloped asphalt apron that replaces the kerb face along yard lanes and on squares. */
+  APRON: 10,
+  /** Dropped kerb at a pedestrian crossing: the lowered kerb stone and the pavement ramp behind it. */
+  RAMP: 11,
 });
 /** Road surfaces of the data format, indexed by `aGround.y` on roads and by `polyAttr` in the query data. */
 export const SURFACES = Object.freeze(['asphalt', 'sett', 'paving_stones', 'concrete', 'gravel', 'ground', 'wood', 'metal']);
@@ -70,7 +82,7 @@ const linear = (hex) => {
 const linearRgb = (c) => [srgbToLinearByte(c[0]), srgbToLinearByte(c[1]), srgbToLinearByte(c[2])];
 const q8 = (v) => Math.max(-127, Math.min(127, Math.round(v * 127)));
 
-function put(mb, v, x, y, z, nx, ny, nz, c, kind, sub) {
+function put(mb, v, x, y, z, nx, ny, nz, c, kind, sub, mat = 0, ang = 0) {
   const a = mb.a;
   a.position[v * 3] = x;
   a.position[v * 3 + 1] = y;
@@ -83,32 +95,45 @@ function put(mb, v, x, y, z, nx, ny, nz, c, kind, sub) {
   a.color[v * 3 + 2] = c[2];
   a.aGround[v * 4] = kind;
   a.aGround[v * 4 + 1] = sub;
+  a.aGround[v * 4 + 2] = mat;
+  a.aGround[v * 4 + 3] = ang;
 }
 
 /** A flat polygon (rings in centimetres) at height `y`, facing up. */
-function flatPolygon(mb, rings, y, color, kind, sub) {
+function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0) {
   const { verts, tris } = triangulate(rings);
   const n = verts.length >> 1;
   const v0 = mb.vertices(n);
-  for (let k = 0; k < n; k++) put(mb, v0 + k, verts[2 * k] / 100, y, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub);
+  for (let k = 0; k < n; k++) put(mb, v0 + k, verts[2 * k] / 100, y, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub, mat, ang);
   for (let k = 0; k < tris.length; k += 3) mb.tri(v0 + tris[k], v0 + tris[k + 1], v0 + tris[k + 2]);
 }
 
 /**
- * A vertical quad along the plan segment a -> b (metres), facing the right-hand side of that direction
- * (the outside of a counter-clockwise ring).
+ * A quad along the plan segment a -> b (metres), facing the right-hand side of that direction (the outside
+ * of a counter-clockwise ring): vertical, or leaning outwards when its foot is pushed out by `out` metres.
  */
-function wallQuad(mb, ax, ay, bx, by, a0, a1, b0, b1, color, kind) {
+function wallQuad(mb, ax, ay, bx, by, a0, a1, b0, b1, color, kind, mat = 0, ang = 0, out = 0) {
   const dx = bx - ax;
   const dy = by - ay;
   const l = Math.hypot(dx, dy) || 1;
-  const nx = dy / l;
-  const nz = dx / l;
+  let nx = dy / l;
+  let ny = 0;
+  let nz = dx / l;
+  const ox = (dy / l) * out;
+  const oy = (-dx / l) * out;
+  if (out > 0) {
+    // the face of a slope: rise (a1 - a0) over the run `out`
+    const rise = Math.max(1e-6, a1 - a0);
+    const k = Math.hypot(rise, out);
+    nx = (nx * rise) / k;
+    nz = (nz * rise) / k;
+    ny = out / k;
+  }
   const v = mb.vertices(4);
-  put(mb, v, ax, a0, -ay, nx, 0, nz, color, kind, 0);
-  put(mb, v + 1, bx, b0, -by, nx, 0, nz, color, kind, 0);
-  put(mb, v + 2, bx, b1, -by, nx, 0, nz, color, kind, 0);
-  put(mb, v + 3, ax, a1, -ay, nx, 0, nz, color, kind, 0);
+  put(mb, v, ax + ox, a0, -(ay + oy), nx, ny, nz, color, kind, 0, mat, ang);
+  put(mb, v + 1, bx + ox, b0, -(by + oy), nx, ny, nz, color, kind, 0, mat, ang);
+  put(mb, v + 2, bx, b1, -by, nx, ny, nz, color, kind, 0, mat, ang);
+  put(mb, v + 3, ax, a1, -ay, nx, ny, nz, color, kind, 0, mat, ang);
   mb.quad(v, v + 1, v + 2, v + 3);
 }
 
@@ -168,13 +193,25 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
 }
 
 /**
+ * City rules of the ground: plain data, made by `src/cities/<id>/ground.js` and handed to the workers.
+ * @typedef {Object} GroundSpecial
+ * @property {number[][]} [parade] centre lines of the parade (tier A) streets, each
+ *   `[halfWidth, e0, n0, e1, n1, ...]` in planar metres
+ * @property {number} [paradeReach] metres of pavement beside a parade roadway that are granite slabs (9)
+ * @property {Array<{ring: number[], angle?: number}>} [plazas] outlines (planar metres, flat e/n) of the squares
+ *   paved with the city's plaza pattern, and the direction of the pattern (radians from east towards north)
+ * @property {number} [yardReach] pavement farther than this from every street is courtyard ground (14)
+ */
+
+/**
  * @typedef {Object} TerrainOptions
- * @property {'near'|'mid'} [lod] `mid`: land and roadway in one mesh, no kerb faces, no parapets
+ * @property {'near'|'mid'} [lod] `mid`: no kerb faces, no parapets, no material lookup
  * @property {number} i tile index
  * @property {number} j tile index
  * @property {number} [tileSize] metres (250)
  * @property {number} [curbHeight] (0.15)
  * @property {number} [waterLevel] (-2.6)
+ * @property {GroundSpecial} [special]
  */
 
 /**
@@ -182,17 +219,109 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
  * @property {import('./grid.js').PolyGrid} grid road and water polygons, tile centimetres (x east, y north)
  * @property {Uint8Array} polyKind per polygon: 1 road, 2 water
  * @property {Uint8Array} polyAttr per polygon: index into SURFACES (roads) or WATER_KINDS (water)
- * @property {Array<{id: number, k: string, rings: Float32Array[], bbox: number[], ax: Float64Array, L: number, rise: number, ramp: number, th: number}>} decks
+ * @property {Uint8Array} polyMat per polygon of `grid`: material code `MAT` (roads; 0 on water)
+ * @property {import('./grid.js').PolyGrid|null} matGrid the pieces of the land (pavement zones and areas); null at `mid`
+ * @property {Uint8Array|null} matAttr per piece of `matGrid`: material code `MAT`
+ * @property {Array<{id: number, k: string, mat: number, rings: Float32Array[], bbox: number[], ax: Float64Array, L: number, rise: number, ramp: number, th: number}>} decks
  *   bridge deck pieces: rings and bbox `[minX, minY, maxX, maxY]` in tile centimetres, axis in absolute metres
  * @property {Float32Array} segs parapet segments for collision, `x1, z1, x2, z2, y0, y1` (tile-local metres)
  * @property {import('./grid.js').ItemGrid|null} segGrid
  */
 
+const PAVED_SURFACES = new Set([undefined, null, '', 'asphalt', 'paving_stones', 'concrete']);
+const YARD_CLASSES = new Set(['service', 'living_street', 'track']);
+
+/** Lines of `special.parade` that reach the tile, in tile centimetres, with their reach. */
+function paradeLines(special, e0, n0, T) {
+  const lines = [];
+  const deltas = [];
+  if (!special || !Array.isArray(special.parade)) return { lines, deltas };
+  const reach = special.paradeReach > 0 ? special.paradeReach : 9;
+  for (const pl of special.parade) {
+    const d = pl[0] + reach;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let k = 1; k + 1 < pl.length; k += 2) {
+      if (pl[k] < minX) minX = pl[k];
+      if (pl[k] > maxX) maxX = pl[k];
+      if (pl[k + 1] < minY) minY = pl[k + 1];
+      if (pl[k + 1] > maxY) maxY = pl[k + 1];
+    }
+    if (maxX < e0 - d || minX > e0 + T + d || maxY < n0 - d || minY > n0 + T + d) continue;
+    const out = [];
+    for (let k = 1; k + 1 < pl.length; k += 2) out.push(Math.round((pl[k] - e0) * 100), Math.round((pl[k + 1] - n0) * 100));
+    lines.push(out);
+    deltas.push(d * 100);
+  }
+  return { lines, deltas };
+}
+
+/** Direction (radians, `[0, pi)`) of the line of `lines` that passes closest to a point. */
+function nearestLineAngle(lines, x, y) {
+  let best = Infinity;
+  let ang = 0;
+  for (const pl of lines) {
+    for (let k = 0; k + 3 < pl.length; k += 2) {
+      const d = distSqToSegment(x, y, pl[k], pl[k + 1], pl[k + 2], pl[k + 3]);
+      if (d < best) {
+        best = d;
+        ang = Math.atan2(pl[k + 3] - pl[k + 1], pl[k + 2] - pl[k]);
+      }
+    }
+  }
+  ang %= Math.PI;
+  return ang < 0 ? ang + Math.PI : ang;
+}
+
+/** The drivable ways of a tile on the ground, for deciding what a kerb belongs to. */
+function streetIndex(tile) {
+  const out = [];
+  for (const w of tile.ways || []) {
+    if (!w || !Array.isArray(w.pl) || w.pl.length < 4 || w.br || !isDrivable(w.k)) continue;
+    const pl = w.pl;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let k = 0; k < pl.length; k += 2) {
+      if (pl[k] < minX) minX = pl[k];
+      if (pl[k] > maxX) maxX = pl[k];
+      if (pl[k + 1] < minY) minY = pl[k + 1];
+      if (pl[k + 1] > maxY) maxY = pl[k + 1];
+    }
+    out.push({ pl, half: (w.w > 0 ? w.w : 4) * 50, yard: YARD_CLASSES.has(w.k) || !!w.tn, minX, minY, maxX, maxY });
+  }
+  return out;
+}
+
+/** True when the roadway beside a point (tile centimetres) belongs to a yard lane and not to a street. */
+function isYardKerb(streets, x, y) {
+  let best = 500; // a kerb lies within the half width of its way, give or take
+  let yard = false;
+  for (const s of streets) {
+    const r = s.half + best;
+    if (x < s.minX - r || x > s.maxX + r || y < s.minY - r || y > s.maxY + r) continue;
+    const pl = s.pl;
+    for (let k = 0; k + 3 < pl.length; k += 2) {
+      const d = Math.sqrt(distSqToSegment(x, y, pl[k], pl[k + 1], pl[k + 2], pl[k + 3])) - s.half;
+      // A street wins over a yard lane at the same distance: the mouth of a lane has the street's kerb.
+      if (d < best - (s.yard ? 0 : 60)) {
+        best = Math.max(d, -1e9);
+        yard = s.yard;
+      }
+    }
+  }
+  return yard;
+}
+
 /**
  * @param {Object} tile decoded Tile of the data format
  * @param {TerrainOptions} opts
- * @returns {{land: Object|null, road: Object|null, areas: Object|null, water: Object|null, bridges: Object|null, query: GroundQuery, stats: Object}}
- *   meshes are `MeshData` (see meshbuf.js); at `mid` the roadway is part of `land` and `road` is null
+ * @returns {{land: Object|null, road: null, areas: null, water: Object|null, bridges: Object|null, query: GroundQuery, stats: Object}}
+ *   meshes are `MeshData` (see meshbuf.js). `land` is the whole ground: bed, pavements, areas, roadway, kerb
+ *   faces and embankment walls. `road` and `areas` are always null (kept for callers of the older layout).
  */
 export function buildTerrain(tile, opts) {
   const near = opts.lod !== 'mid';
@@ -203,36 +332,153 @@ export function buildTerrain(tile, opts) {
   const bed = waterLevel - WATER_BED_DEPTH;
   const e0 = opts.i * T;
   const n0 = opts.j * T;
+  const special = opts.special || null;
 
-  const roads = (tile.roads || []).filter((r) => r && Array.isArray(r.p) && r.p.length && r.p[0].length >= 6);
-  const waters = (tile.water || []).filter((w) => w && Array.isArray(w.p) && w.p.length && w.p[0].length >= 6);
-  const lands = (tile.land || []).filter((p) => Array.isArray(p) && p.length && p[0].length >= 6);
+  const okPoly = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
+  const roads = (tile.roads || []).filter((r) => r && okPoly(r.p));
+  const waters = (tile.water || []).filter((w) => w && okPoly(w.p));
+  const lands = (tile.land || []).filter(okPoly);
+  const areas = (tile.areas || []).filter((a) => a && okPoly(a.p));
+
+  /* ---- city zones that reach this tile */
+  const parade = paradeLines(special, e0, n0, T);
+  const plazas = [];
+  let plazaAngle = 0;
+  for (const z of (special && special.plazas) || []) {
+    const ring = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let k = 0; k + 1 < z.ring.length; k += 2) {
+      const x = Math.round((z.ring[k] - e0) * 100);
+      const y = Math.round((z.ring[k + 1] - n0) * 100);
+      ring.push(x, y);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (ring.length < 6 || maxX < 0 || minX > S || maxY < 0 || minY > S) continue;
+    plazas.push([ring]);
+    plazaAngle = z.angle || 0;
+  }
+  const inPlaza = (x, y) => {
+    for (const p of plazas) if (pointInRing(x, y, p[0])) return true;
+    return false;
+  };
 
   // Point location for roads and water; everything else is land.
   const polys = [];
   const kinds = [];
   const attrs = [];
+  const mats = [];
+  const roadMats = [];
   for (const r of roads) {
+    let m = roadMat(r.s);
+    if (m === MAT.SETT && plazas.length) {
+      const c = centroid(r.p[0]);
+      if (inPlaza(c[0], c[1])) m = MAT.PLAZA;
+    }
+    roadMats.push(m);
     polys.push(r.p);
     kinds.push(1);
     attrs.push(Math.max(0, SURFACES.indexOf(r.s)));
+    mats.push(m);
   }
   for (const w of waters) {
     polys.push(w.p);
     kinds.push(2);
     attrs.push(Math.max(0, WATER_KINDS.indexOf(w.k)));
+    mats.push(0);
   }
   const grid = buildPolyGrid(S, 64, polys);
   const polyKind = Uint8Array.from(kinds);
   const polyAttr = Uint8Array.from(attrs);
+  const polyMat = Uint8Array.from(mats);
 
-  const cLand = linear(LAND_COLOR);
   const cKerb = linear(KERB_COLOR);
   const cEmb = linear(EMBANKMENT_COLOR);
   const cWater = linear(WATER_COLOR);
 
-  /* ---- land, kerbs, embankment walls, river bed */
-  const land = new MeshBuf(LAYOUT, 2048);
+  /* ---- the pieces of the land: pavement zones and areas, no two overlapping */
+  /** @type {Array<{p: number[][], kind: number, sub: number, mat: number, ang: number, c: number[]}>} */
+  const pieces = [];
+  const addPieces = (list, kind, sub, mat, ang, color) => {
+    const c = color || linearRgb(matColor(mat));
+    for (const p of list) pieces.push({ p, kind, sub, mat, c, ang: ang === undefined ? angleByte(dominantAngle(p, S)) : ang });
+  };
+  const lineAngle = (p) => {
+    const c = centroid(p[0]);
+    return angleByte(nearestLineAngle(parade.lines, c[0], c[1]));
+  };
+
+  let rest = areas.length ? difference(lands, areas.map((a) => a.p)) : lands;
+  let paved = []; // areas that are pavement: they follow the zone they lie in
+  for (const a of areas) {
+    const ki = Math.max(0, AREA_KINDS.indexOf(a.k));
+    if ((a.k === 'footway' || a.k === 'pedestrian') && (PAVED_SURFACES.has(a.s) || a.s === 'sett')) paved.push({ a, ki, p: [a.p] });
+    else {
+      const m = areaMat(a.k, a.s);
+      addPieces([a.p], GROUND_KIND.AREA, ki, m, undefined, linearRgb(areaMatColor(a.k, a.s, m)));
+    }
+  }
+
+  // Squares with the city's pattern.
+  if (plazas.length) {
+    const pa = angleByte(plazaAngle);
+    addPieces(intersection(rest, plazas), GROUND_KIND.LAND, 0, MAT.PLAZA, pa);
+    rest = difference(rest, plazas);
+    for (const e of paved) {
+      addPieces(intersection(e.p, plazas), GROUND_KIND.AREA, e.ki, MAT.PLAZA, pa);
+      e.p = difference(e.p, plazas);
+    }
+  }
+  // Granite slabs along the parade streets.
+  if (parade.lines.length) {
+    const zone = bufferLines(parade.lines, parade.deltas);
+    for (const p of intersection(rest, zone)) addPieces([p], GROUND_KIND.LAND, 0, MAT.SLABS, lineAngle(p));
+    rest = difference(rest, zone);
+    for (const e of paved) {
+      if (e.a.s === 'sett' || !e.p.length) continue;
+      for (const p of intersection(e.p, zone)) addPieces([p], GROUND_KIND.AREA, e.ki, MAT.SLABS, lineAngle(p));
+      e.p = difference(e.p, zone);
+    }
+  }
+  for (const e of paved) {
+    const m = areaMat(e.a.k, e.a.s);
+    addPieces(e.p, GROUND_KIND.AREA, e.ki, m, undefined, linearRgb(areaMatColor(e.a.k, e.a.s, m)));
+  }
+  paved = null;
+  // Stone along the water: slabs on the river embankments, old flags along the canals.
+  for (const pass of [['river', 'sea'], ['canal']]) {
+    const ws = waters.filter((w) => pass.includes(w.k)).map((w) => w.p);
+    if (!ws.length || !rest.length) continue;
+    const zone = bufferPolygons(ws, 340);
+    addPieces(intersection(rest, zone), GROUND_KIND.LAND, 0, pass[0] === 'canal' ? MAT.FLAGS : MAT.SLABS);
+    rest = difference(rest, zone);
+  }
+  // What is left is cast asphalt: the pavement of a street within reach of one, courtyard ground beyond.
+  const streets = streetIndex(tile);
+  if (rest.length) {
+    const reach = (special && special.yardReach > 0 ? special.yardReach : 14) * 100;
+    const lines = [];
+    const deltas = [];
+    for (const s of streets) {
+      if (s.yard) continue;
+      lines.push(s.pl);
+      deltas.push(s.half + reach);
+    }
+    if (lines.length) {
+      const zone = bufferLines(lines, deltas);
+      addPieces(intersection(rest, zone), GROUND_KIND.LAND, 0, MAT.PAVEMENT, 0);
+      rest = difference(rest, zone);
+    }
+    addPieces(rest, GROUND_KIND.LAND, 0, MAT.YARD, 0);
+  }
+
+  /* ---- one mesh: bed, land, roadway, kerbs, embankment walls */
+  const land = new MeshBuf(LAYOUT, 4096);
   {
     // One quad under everything at the level of the river bed: the bed itself, and a dark backing behind the
     // hairline gaps that coordinate rounding leaves between ground polygons.
@@ -244,30 +490,42 @@ export function buildTerrain(tile, opts) {
     put(land, v + 3, 0, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
     land.quad(v, v + 1, v + 2, v + 3);
   }
+  for (const q of pieces) flatPolygon(land, q.p, curb, q.c, q.kind, q.sub, q.mat, q.ang);
+  let kerbLength = 0;
+  const cApron = linearRgb(matColor(MAT.PAVEMENT));
   for (const p of lands) {
-    flatPolygon(land, p, curb, cLand, GROUND_KIND.LAND, 0);
     outsideOfEdges(p, S, grid, polyKind, (ax, ay, bx, by, kind) => {
       if (kind === 2) wallQuad(land, ax, ay, bx, by, bed, curb, bed, curb, cEmb, GROUND_KIND.EMBANKMENT);
-      else if (near) wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cKerb, GROUND_KIND.KERB);
+      else if (near) {
+        const mx = (ax + bx) * 50;
+        const my = (ay + by) * 50;
+        const ang = angleByte(Math.atan2(by - ay, bx - ax));
+        if (isYardKerb(streets, mx, my) || (plazas.length && inPlaza(mx, my))) {
+          // No kerb stone along yard lanes: the asphalt runs up in a slope.
+          wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cApron, GROUND_KIND.APRON, MAT.PAVEMENT, ang, 0.32);
+        } else {
+          wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cKerb, GROUND_KIND.KERB, MAT.KERB, ang);
+          kerbLength += Math.hypot(bx - ax, by - ay);
+        }
+      }
     });
   }
-
-  /* ---- roadway */
-  const road = near ? new MeshBuf(LAYOUT, 1024) : land;
-  for (const r of roads) {
+  for (let k = 0; k < roads.length; k++) {
+    const r = roads[k];
+    const m = roadMats[k];
     const si = Math.max(0, SURFACES.indexOf(r.s));
-    flatPolygon(road, r.p, 0, linear(ROAD_COLORS[r.s] || ROAD_COLORS.asphalt), GROUND_KIND.ROAD, si);
+    const ang = m === MAT.PLAZA ? angleByte(plazaAngle) : m === MAT.ASPHALT ? 0 : angleByte(dominantAngle(r.p, S));
+    flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
     outsideOfEdges(r.p, S, grid, polyKind, (ax, ay, bx, by, kind) => {
       if (kind === 2) wallQuad(land, ax, ay, bx, by, bed, 0, bed, 0, cEmb, GROUND_KIND.EMBANKMENT);
     });
   }
 
-  /* ---- area overlays (decals on the land) */
-  const areas = new MeshBuf(LAYOUT, 1024);
-  for (const a of tile.areas || []) {
-    if (!a || !Array.isArray(a.p) || !a.p.length || a.p[0].length < 6) continue;
-    const ki = Math.max(0, AREA_KINDS.indexOf(a.k));
-    flatPolygon(areas, a.p, curb, linearRgb(areaColor(a.k, a.s)), GROUND_KIND.AREA, ki);
+  let matGrid = null;
+  let matAttr = null;
+  if (near) {
+    matGrid = buildPolyGrid(S, 64, pieces.map((q) => q.p));
+    matAttr = Uint8Array.from(pieces.map((q) => q.mat));
   }
 
   /* ---- water surface */
@@ -289,6 +547,8 @@ export function buildTerrain(tile, opts) {
     const ramp = b.ramp > 0 ? Math.min(0.5, b.ramp) : 0.5;
     const th = b.th > 0 ? b.th : 0.6;
     const prof = { L, rise, ramp };
+    const deckMat = b.k === 'foot' ? MAT.SLABS : b.k === 'rail' ? MAT.BALLAST : MAT.ASPHALT;
+    const deckAng = angleByte(Math.atan2(b.ax[b.ax.length - 1] - b.ax[1], b.ax[b.ax.length - 2] - b.ax[0]));
     const sAt = (xc, yc) => closestOnPolyline(e0 + xc / 100, n0 + yc / 100, b.ax, hit).s;
     const hAt = (s) => deckProfile(prof, s, curb);
     const step = Math.max(2, Math.min(6, (L * ramp) / 8));
@@ -330,7 +590,7 @@ export function buildTerrain(tile, opts) {
       nx /= l;
       ny /= l;
       nz /= l;
-      for (let k = 0; k < 3; k++) put(bridges, v0 + t + k, px[k * 3], px[k * 3 + 1], px[k * 3 + 2], nx, ny, nz, cDeck, GROUND_KIND.DECK, 0);
+      for (let k = 0; k < 3; k++) put(bridges, v0 + t + k, px[k * 3], px[k * 3 + 1], px[k * 3 + 2], nx, ny, nz, cDeck, GROUND_KIND.DECK, 0, deckMat, deckAng);
       bridges.tri(v0 + t, v0 + t + 1, v0 + t + 2);
       if (near) {
         // underside
@@ -411,36 +671,35 @@ export function buildTerrain(tile, opts) {
       minY = Math.min(minY, b.p[0][k + 1]);
       maxY = Math.max(maxY, b.p[0][k + 1]);
     }
-    decks.push({ id: b.id, k: b.k || 'road', rings, bbox: [minX, minY, maxX, maxY], ax: Float64Array.from(b.ax), L, rise, ramp, th });
+    decks.push({ id: b.id, k: b.k || 'road', mat: deckMat, rings, bbox: [minX, minY, maxX, maxY], ax: Float64Array.from(b.ax), L, rise, ramp, th });
   }
 
   const segArr = new Float32Array(segs);
   const landMesh = land.finish();
-  const roadMesh = near ? road.finish() : null;
-  const areaMesh = areas.finish();
   const waterMesh = water.finish();
   const bridgeMesh = bridges.finish();
   return {
     land: landMesh,
-    road: roadMesh,
-    areas: areaMesh,
+    road: null,
+    areas: null,
     water: waterMesh,
     bridges: bridgeMesh,
     query: {
       grid,
       polyKind,
       polyAttr,
+      polyMat,
+      matGrid,
+      matAttr,
       decks,
       segs: segArr,
       segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),
     },
     stats: {
       triangles:
-        (landMesh ? landMesh.triangles : 0) +
-        (roadMesh ? roadMesh.triangles : 0) +
-        (areaMesh ? areaMesh.triangles : 0) +
-        (waterMesh ? waterMesh.triangles : 0) +
-        (bridgeMesh ? bridgeMesh.triangles : 0),
+        (landMesh ? landMesh.triangles : 0) + (waterMesh ? waterMesh.triangles : 0) + (bridgeMesh ? bridgeMesh.triangles : 0),
+      pieces: pieces.length,
+      kerb: kerbLength,
     },
   };
 }

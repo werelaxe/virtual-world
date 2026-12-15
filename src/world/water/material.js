@@ -21,10 +21,13 @@ import '../../core/shader.js'; // registers <vw_noise>
  * `body*`: what the water itself sends back under white light of strength 1 (its diffuse albedo).
  */
 export const WATER_LOOK = {
-  /** The Neva: dark, slightly blue; the sky does the rest (steel under cloud, deep blue in the sun). */
-  bodyRiver: [0.012, 0.03, 0.05],
-  /** Canals and small rivers: opaque green-brown. */
-  bodyCanal: [0.03, 0.043, 0.02],
+  /**
+   * The Neva: dark blue-grey; the sky does the rest (steel under cloud, deep blue in the sun). The values
+   * allow for the toe of the neutral tone mapping, which takes about 0.03 off dark colours.
+   */
+  bodyRiver: [0.034, 0.066, 0.105],
+  /** Canals and small rivers: opaque green-brown (`#4A5A3C` in the sun on screen). */
+  bodyCanal: [0.07, 0.095, 0.055],
   /** What a canal reflects where houses hide the sky (planar reflections off): a dull facade tone. */
   bank: [0.3, 0.27, 0.22],
   /** Sodium shimmer of the embankment lamps at night (street.md 6.4 `#FFB25A`). */
@@ -60,7 +63,7 @@ uniform float uFieldPixel;
 uniform sampler2D uRefl;
 uniform mat4 uReflMatrix;
 uniform float uReflOn;
-uniform float uReflDistort;
+uniform vec2 uReflDistort;
 uniform sampler2D uWake;
 uniform vec4 uWakeRect;
 uniform float uWakeOn;
@@ -182,7 +185,7 @@ void main() {
     if (wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) {
       vec4 wk = texture2D(uWake, wuv);
       foam = wk.g;
-      sl += rippleLayer(P.xz, 1.3, vec2(0.3, -0.2)) * (wk.r * 1.6) + (wk.ba - 0.5) * 0.5;
+      sl += rippleLayer(P.xz, 1.3, vec2(0.3, -0.2)) * (wk.r * 1.6);
     }
   }
   if (uRain > 0.01) sl += rippleLayer(P.xz, 0.83, vec2(1.7, -1.3)) * (0.5 * uRain);
@@ -210,16 +213,17 @@ void main() {
   vec3 bank = uBank * (uAmbientSky * uAmbientIntensity + 0.35 * uSunColor * uSunIntensity * max(L.y, 0.0)) * RECIPROCAL_PI;
   vec3 refl = mix(sky, bank, canyon * 0.85) * mix(0.72, 1.0, bankAo);
   #ifdef WATER_REFLECTION
-  if (uReflOn > 0.5) {
+  if (uReflOn > 0.003) {
     vec4 rc = uReflMatrix * vec4(P, 1.0);
     vec2 ruv = rc.xy / rc.w;
     vec2 vdir = normalize(P.xz - cameraPosition.xz + 1e-4);
     vec2 vright = vec2(-vdir.y, vdir.x);
-    // A slope tilts the mirror image twice as far; the image stretches along the line of sight.
-    vec2 off = vec2(dot(sl, vright) * 0.5, dot(sl, vdir) * 1.6 * smoothstep(0.0, 0.1, V.y)) * uReflDistort;
+    // A slope along the line of sight tilts the mirror image by twice its angle; a slope across it moves the
+    // image sideways only as far as the eye is above the water. So reflections smear into vertical streaks.
+    vec2 off = vec2(dot(sl, vright) * 2.0 * V.y, -dot(sl, vdir) * 1.3) * uReflDistort;
     ruv = clamp(ruv + off, vec2(0.002), vec2(0.998));
     vec3 pr = texture2D(uRefl, ruv).rgb;
-    refl = mix(refl, pr, mix(1.0, 0.55, clamp(rms * 5.0, 0.0, 1.0)));
+    refl = mix(refl, pr * mix(0.8, 1.0, bankAo), uReflOn * mix(1.0, 0.6, clamp(rms * 5.0, 0.0, 1.0)));
   }
   #endif
 
@@ -242,7 +246,7 @@ void main() {
   float lampBand = uLampsOn * exp(-max(shore, 0.0) / 7.0) * (1.0 - iceCover);
   if (lampBand > 0.003) {
     float streak = pow(clamp(0.5 + 3.5 * r1.x + 2.5 * sl.y, 0.0, 1.0), 3.0);
-    col += uLamp * lampBand * streak * mix(0.35, 0.14, uReflOn);
+    col += uLamp * lampBand * streak * mix(0.35, 0.12, uReflOn);
   }
 
   // ---- wake foam
@@ -274,6 +278,8 @@ export function createWaterMaterial(ctx, opts) {
   const L = WATER_LOOK;
   const col = (a) => ({ value: new Color(a[0], a[1], a[2]) });
   const uniforms = {
+    // every shared env uniform by reference: chunks of other systems (fog, exposure) may read any of them
+    ...eu,
     ...UniformsUtils.clone(UniformsLib.fog),
     uWaves: { value: opts.waves },
     uField: { value: opts.field },
@@ -283,7 +289,7 @@ export function createWaterMaterial(ctx, opts) {
     uRefl: { value: null },
     uReflMatrix: { value: new Matrix4() },
     uReflOn: { value: 0 },
-    uReflDistort: { value: 1 },
+    uReflDistort: { value: new Vector2(0.6, 1) },
     uWake: { value: null },
     uWakeRect: { value: new Vector4(0, 0, 1, 1) },
     uWakeOn: { value: 0 },

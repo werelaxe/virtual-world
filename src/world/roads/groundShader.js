@@ -1,0 +1,372 @@
+/**
+ * The ground shader: every surface under the player's feet drawn procedurally in world space.
+ *
+ * It is a shader extension (src/core/shader.js) for a lit three.js material. The mesh gives it, per vertex,
+ * `color` (the mean colour of the surface) and `aGround` (see src/world/geom/terrain.js): x kind, z material code
+ * `MAT`, w lay direction. The shader multiplies the mean colour by the pattern of the material (joints, stones,
+ * grain, patches, cracks), so that a surface keeps its mean when the pattern is too small to see: every
+ * pattern is filtered by the footprint of the pixel (`fwidth`) and fades into its average, which is what keeps
+ * the ground free of shimmer at a distance and makes the mid level agree with the near one.
+ *
+ * Also here: wetness (`uWetness`: darker albedo, low roughness, puddles in the hollows, the sky mirrored at
+ * grazing angles) and the snow cover (`uSnow`).
+ *
+ * Kinds that belong to other systems (embankment walls, deck sides, parapets, the bed) are left alone.
+ * Names of the extension: attribute `aGround`, varying `vGnd`, fragment globals `gndRough`, `gndTilt`,
+ * `gndMetal`; another extension stacked on the same material may read them after `color_fragment`.
+ */
+import { MeshStandardMaterial } from 'three';
+import { extendMaterial, worldPosExt } from '../../core/shader.js';
+import { hexToRgb, PAVING_COLORS, ROAD_COLORS } from '../palette.js';
+import { MAT } from './surfaces.js';
+
+/** A hex colour as a GLSL `vec3` in linear space. */
+export function glslColor(hex) {
+  const c = hexToRgb(hex);
+  const f = (v) => {
+    const s = v / 255;
+    return (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)).toFixed(4);
+  };
+  return `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
+}
+
+const NO_PLAZA = /* glsl */ `
+vec2 vwPlaza(vec2 p, float fw) { return vec2(0.0); }
+`;
+
+const HEADER = /* glsl */ `
+varying vec4 vGnd;
+varying vec3 vVwWorldPos;
+varying vec3 vVwWorldNormal;
+uniform float uWetness;
+uniform float uSnow;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+#include <vw_noise>
+float gndRough = -1.0;
+float gndMetal = 0.0;
+vec2 gndTilt = vec2(0.0);
+float gndSky = 0.0;
+
+// Joints of a unit grid, box-filtered: q cell coordinate, j half width of the joint (cell units), f = fwidth.
+float gndJoint(vec2 q, vec2 j, vec2 f) {
+  vec2 e = 0.5 - abs(fract(q) - 0.5);
+  vec2 m = 1.0 - smoothstep(j - 0.5 * f, j + 0.5 * f + 1e-4, e);
+  m = mix(m, 2.0 * j, smoothstep(0.2, 0.7, f));
+  return max(m.x, m.y);
+}
+// How visible single cells are at this footprint: 1 near, 0 where a cell is smaller than a pixel or two.
+float gndCells(vec2 f) {
+  return 1.0 - smoothstep(0.3, 0.9, max(f.x, f.y));
+}
+`;
+
+const cEarth = glslColor(ROAD_COLORS.ground);
+const cGravel = glslColor(ROAD_COLORS.gravel);
+const cFresh = glslColor('#34363a');
+const cPink = glslColor('#a8968e');
+const cRed = glslColor('#8e5a4e');
+const cStrip = glslColor('#b9a79c');
+const cDiabase = glslColor(PAVING_COLORS.plaza);
+const cMoss = glslColor('#5a6238');
+const cCobble = glslColor('#77726b');
+
+const COLOR = /* glsl */ `
+{
+  float gKind = floor(vGnd.x + 0.5);
+  if (gKind < 2.5 || gKind == 4.0 || gKind == 6.0 || gKind > 9.5) {
+    int gMat = int(vGnd.z + 0.5);
+    vec3 gP = vVwWorldPos;
+    vec2 gPl = vec2(gP.x, -gP.z);
+    float gAng = vGnd.w * (3.14159265 / 256.0);
+    vec2 gDir = vec2(cos(gAng), sin(gAng));
+    vec2 gAcr = vec2(-gDir.y, gDir.x);
+    vec2 gL = vec2(dot(gPl, gDir), dot(gPl, gAcr));
+    vec2 gFw2 = fwidth(gPl);
+    float gFw = max(gFw2.x, gFw2.y);
+    float gUp = step(0.7, vVwWorldNormal.y);
+    vec3 gCol = diffuseColor.rgb;
+    float gN1 = vwNoise2(gPl * 0.045);
+    float gN2 = vwNoise2(gPl * 0.31 + 17.0);
+    float gFine = 1.0 - smoothstep(0.015, 0.07, gFw);
+    float gMid = 1.0 - smoothstep(0.12, 0.6, gFw);
+    float gGrain = gFine > 0.0 ? vwNoise2(gPl * 43.0) : 0.5;
+    float gRough = 0.93;
+    float gPor = 1.0;   // how much the surface darkens when wet
+    float gPud = 1.0;   // how readily puddles stand on it
+    float gSnowKeep = 1.0;
+    vec2 gTl = vec2(0.0); // tilt of the normal in the local frame (along, across)
+
+    if (gMat == ${MAT.ASPHALT} || gMat == ${MAT.PAVEMENT} || gMat == ${MAT.YARD} || gMat == ${MAT.RUBBER}) {
+      bool gRoad = gMat == ${MAT.ASPHALT};
+      gCol *= 1.0 + (gN1 - 0.5) * 0.22 + (gN2 - 0.5) * 0.14 * gMid;
+      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.42 : 0.3) * gFine;
+      // patches of repair: rectangles along the street, fresh and dark or old and pale
+      vec2 pc = gL / (gRoad ? vec2(11.0, 3.4) : vec2(6.0, 2.2));
+      vec2 pid = floor(pc);
+      vec2 pf = fract(pc);
+      vec2 ph = vwHash22(pid + 3.7);
+      float pOn = step(ph.x, gRoad ? 0.17 : 0.3);
+      vec2 pLo = vec2(0.06 + 0.3 * ph.y, 0.08 + 0.3 * fract(ph.x * 7.3));
+      vec2 pHi = vec2(0.5 + 0.44 * fract(ph.y * 5.1), 0.55 + 0.4 * fract(ph.x * 13.7));
+      vec2 pe = min(pf - pLo, pHi - pf);
+      vec2 pw = fwidth(pc) + 1e-4;
+      float pm = pOn * clamp(min(pe.x / pw.x, pe.y / pw.y) + 0.5, 0.0, 1.0);
+      float pTone = fract(ph.y * 9.7);
+      gCol = mix(gCol, mix(${cFresh} * (0.9 + 0.3 * gN2), gCol * 1.16, step(0.6, pTone)), pm * 0.85);
+      // the sawn edge of a patch, sealed with tar
+      float pSeam = pOn * (1.0 - smoothstep(0.0, 0.03, min(abs(pe.x) * (gRoad ? 11.0 : 6.0), abs(pe.y) * (gRoad ? 3.4 : 2.2)))) * gMid * step(-0.01, min(pe.x, pe.y));
+      gCol *= 1.0 - 0.4 * pSeam;
+      // cracks: the contour lines of a noise field, in the tired stretches only
+      float cn = vwNoise2(gPl * 0.55 + 40.0);
+      float cf = fwidth(cn) + 1e-5;
+      float cMask = smoothstep(0.5, 0.68, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm);
+      float crack = (1.0 - smoothstep(0.006, 0.006 + cf, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.09, cf));
+      gCol *= 1.0 - 0.55 * crack * cMask;
+      gRough = gRoad ? 0.9 : 0.94;
+      gSnowKeep = gRoad ? 0.5 : 0.85;
+      if (gMat == ${MAT.YARD}) {
+        // courtyard: the asphalt is broken through to earth, here and there old cobbles show
+        float yb = vwFbm2(gPl * 0.11 + 5.0);
+        float yEarth = smoothstep(0.5, 0.58, yb + (gGrain - 0.5) * 0.08 * gFine);
+        vec3 yCol = ${cEarth} * (0.8 + 0.4 * gN2) * (1.0 + (gGrain - 0.5) * 0.5 * gFine);
+        vec2 cq = gPl / vec2(0.16, 0.13);
+        vec2 cfw = fwidth(cq);
+        cq.x += 0.5 * mod(floor(cq.y), 2.0);
+        float cVis = gndCells(cfw);
+        float cStone = smoothstep(0.5, 0.3, length(fract(cq) - 0.5)) * cVis + 0.6 * (1.0 - cVis);
+        float cTone = mix(0.5, vwHash12(floor(cq)), cVis);
+        float yCob = smoothstep(0.6, 0.66, vwNoise2(gPl * 0.09 + 23.0));
+        yCol = mix(yCol, mix(${cEarth} * 0.6, ${cCobble} * (0.75 + 0.5 * cTone), cStone), yCob);
+        gCol = mix(gCol, yCol, max(yEarth, yCob * 0.9));
+        gPud = 1.6;
+      }
+      if (gMat == ${MAT.RUBBER}) gRough = 0.97;
+    } else if (gMat == ${MAT.SETT} || gMat == ${MAT.PLAZA} || gMat == ${MAT.PAVERS}) {
+      bool gPav = gMat == ${MAT.PAVERS};
+      vec2 pc = gL.yx / vec2(0.2, 0.1);
+      vec2 f = fwidth(pc);
+      vec2 q = vec2(pc.x + 0.5 * mod(floor(pc.y), 2.0), pc.y);
+      float vis = gndCells(f);
+      float jt = gndJoint(q, gPav ? vec2(0.012, 0.024) : vec2(0.035, 0.07), f);
+      float h = mix(0.5, vwHash12(floor(q)), vis);
+      vec3 base = gCol;
+      float strip = 0.0;
+      if (gMat == ${MAT.PLAZA}) {
+        vec2 pz = vwPlaza(gPl, gFw);
+        strip = pz.x;
+        base = mix(${cDiabase}, ${cStrip}, strip);
+      } else if (gPav) {
+        // bands of red pavers: a frame every few metres
+        vec2 bq = gL / 3.2;
+        vec2 bf = fwidth(bq);
+        float band = gndJoint(bq, vec2(0.0625), bf);
+        base = mix(base, ${cRed}, band * 0.85);
+      }
+      gCol = base * (gPav ? 0.93 + 0.14 * h : 0.84 + 0.32 * h);
+      gCol *= 1.0 - (gPav ? 0.3 : 0.5) * jt * (1.0 - 0.5 * strip);
+      // stretches that were re-laid, and the dirt of the street
+      float relaid = smoothstep(0.62, 0.66, vwNoise2(gPl * 0.13 + 3.0));
+      gCol *= 1.0 + (gN1 - 0.5) * 0.14 + (gN2 - 0.5) * 0.12 * gMid + relaid * 0.07;
+      gCol *= 1.0 + (gGrain - 0.5) * 0.2 * gFine;
+      vec2 e = fract(q) - 0.5;
+      gTl = (gPav ? 0.05 : 0.3) * vis * vec2(e.y * e.y * e.y * 8.0, e.x * e.x * e.x * 8.0) + (gPav ? 0.0 : 0.08) * vis * (vec2(h, fract(h * 7.1)) - 0.5);
+      gRough = gPav ? 0.9 : 0.74;
+      gPor = gPav ? 1.0 : 1.25;
+      gPud = 0.6;
+    } else if (gMat == ${MAT.SLABS} || gMat == ${MAT.FLAGS} || gMat == ${MAT.CONCRETE} || gMat == ${MAT.KERB} || gMat == ${MAT.STEPS}) {
+      vec2 sz = vec2(0.8, 0.5);
+      vec2 jw = vec2(0.004, 0.004);
+      float tone = 0.14;
+      if (gMat == ${MAT.FLAGS}) { sz = vec2(0.9, 0.62); jw = vec2(0.014); tone = 0.24; }
+      else if (gMat == ${MAT.CONCRETE}) { sz = vec2(3.0, 1.75); jw = vec2(0.012); tone = 0.1; }
+      else if (gMat == ${MAT.KERB}) { sz = vec2(1.3, 4.0); jw = vec2(0.004, 0.0); tone = 0.12; }
+      else if (gMat == ${MAT.STEPS}) { sz = vec2(1.2, 0.34); jw = vec2(0.004, 0.012); tone = 0.08; }
+      vec2 lp = gMat == ${MAT.STEPS} ? gL.yx : gL;
+      vec2 pc = lp / sz;
+      vec2 f = fwidth(pc);
+      float row = floor(pc.y);
+      vec2 q = vec2(pc.x + vwHash12(vec2(row, 7.0)), pc.y);
+      float vis = gndCells(f);
+      vec2 id = floor(q);
+      float h = mix(0.5, vwHash12(id), vis);
+      float h2 = vwHash12(id + 31.0);
+      float jt = gndJoint(q, jw / sz, f);
+      if (gMat == ${MAT.SLABS}) gCol = mix(gCol, ${cPink}, step(h2, 0.15) * vis * 0.8);
+      gCol *= 1.0 - tone * 0.5 + tone * h;
+      // the speckle of granite, the pores of limestone
+      float sp = gFine > 0.0 ? vwNoise2(gPl * 97.0) : 0.5;
+      gCol *= 1.0 + ((gGrain - 0.5) * 0.16 + (sp - 0.5) * 0.2) * gFine;
+      gCol *= 1.0 + (gN1 - 0.5) * 0.12 + (gN2 - 0.5) * 0.1 * gMid;
+      vec3 jc = gMat == ${MAT.FLAGS} ? mix(${cEarth} * 0.7, ${cMoss}, smoothstep(0.45, 0.6, gN2)) : gCol * 0.42;
+      gCol = mix(gCol, jc, jt * (gMat == ${MAT.CONCRETE} ? 0.9 : 0.75));
+      if (gMat == ${MAT.FLAGS}) {
+        // worn hollows hold dirt; the stone itself is uneven
+        gCol *= 1.0 - 0.18 * smoothstep(0.55, 0.8, vwNoise2(gPl * 1.7 + 11.0)) * gMid;
+        gTl = 0.1 * vis * (vec2(h, h2) - 0.5);
+        gPud = 1.3;
+      } else if (gMat == ${MAT.KERB}) {
+        // grime at the foot of the face, the worn arris at the top
+        float y = gP.y;
+        gCol *= mix(1.0, mix(0.62, 1.0, smoothstep(0.0, 0.07, y)) * (1.0 + 0.16 * smoothstep(0.125, 0.15, y)), 1.0 - gUp);
+        gPud = 0.0;
+      } else if (gMat == ${MAT.STEPS}) {
+        // each tread: a lit nosing and the shadow of the riser behind it
+        float t = fract(pc.y);
+        float sv = 1.0 - smoothstep(0.25, 0.8, f.y);
+        gCol *= 1.0 + sv * (0.1 * smoothstep(0.8, 0.95, t) - 0.3 * (1.0 - smoothstep(0.0, 0.12, t)));
+        gPud = 0.0;
+      } else {
+        gPud = 0.5;
+      }
+      gRough = gMat == ${MAT.CONCRETE} ? 0.93 : 0.8;
+    } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED}) {
+      float g1 = vwFbm2(gPl * 0.085 + 2.0);
+      gCol *= 0.74 + 0.52 * g1;
+      // sun-bleached and clover patches, bare earth where people cut the corner
+      gCol = mix(gCol, gCol * vec3(1.32, 1.14, 0.62), smoothstep(0.5, 0.8, gN2) * 0.4 * gMid);
+      float bare = smoothstep(0.6, 0.7, vwNoise2(gPl * 0.19 + 31.0) * 0.72 + gN2 * 0.28);
+      float blade = gFine > 0.0 ? vwNoise2(gPl * vec2(31.0, 67.0) + gN2 * 3.0) : 0.5;
+      float clump = vwNoise2(gPl * 5.3);
+      gCol *= 1.0 + (clump - 0.5) * 0.34 * (1.0 - smoothstep(0.05, 0.3, gFw)) + (blade - 0.5) * 0.6 * gFine;
+      if (gMat == ${MAT.GRASS}) gCol = mix(gCol, ${cEarth} * (0.85 + 0.3 * gGrain), bare * 0.75);
+      else if (gMat == ${MAT.FOREST}) gCol = mix(gCol, ${cEarth} * 0.8, smoothstep(0.35, 0.7, clump) * 0.45);
+      else {
+        // flowers: dots of colour over dark earth and leaves
+        vec2 fq = gPl / 0.22;
+        float fv = gndCells(fwidth(fq));
+        vec2 fh = vwHash22(floor(fq));
+        float dot1 = smoothstep(0.42, 0.25, length(fract(fq) - 0.5 - (fh - 0.5) * 0.4)) * step(fh.x, 0.55);
+        vec3 fc = fh.y < 0.33 ? vec3(0.75, 0.08, 0.1) : fh.y < 0.66 ? vec3(0.85, 0.6, 0.05) : vec3(0.8, 0.75, 0.8);
+        gCol = mix(gCol, mix(gCol, fc, 0.3), 1.0 - fv);
+        gCol = mix(gCol, fc, dot1 * fv);
+      }
+      gRough = 0.96;
+      gPor = 0.3;
+      gPud = 0.15;
+      gSnowKeep = 1.3;
+    } else if (gMat == ${MAT.GRAVEL} || gMat == ${MAT.SAND} || gMat == ${MAT.EARTH} || gMat == ${MAT.BALLAST}) {
+      float coarse = gMat == ${MAT.BALLAST} ? 1.0 : gMat == ${MAT.GRAVEL} ? 0.6 : 0.3;
+      gCol *= 1.0 + (gN1 - 0.5) * 0.2 + (gN2 - 0.5) * 0.2 * gMid;
+      float sp = gFine > 0.0 ? vwNoise2(gPl * mix(110.0, 28.0, coarse)) : 0.5;
+      gCol *= 1.0 + ((gGrain - 0.5) * 0.3 + (sp - 0.5) * mix(0.3, 0.7, coarse)) * gFine;
+      // trodden and washed stretches
+      float trod = smoothstep(0.45, 0.75, vwNoise2(gPl * 0.9 + 13.0));
+      gCol *= 1.0 - 0.14 * trod * gMid;
+      if (gMat == ${MAT.EARTH}) gCol = mix(gCol, ${cGravel} * 0.7, smoothstep(0.68, 0.74, vwNoise2(gPl * 0.37 + 51.0)) * 0.5);
+      gRough = 0.97;
+      gPor = 1.3;
+      gPud = gMat == ${MAT.EARTH} ? 1.5 : 0.9;
+      gSnowKeep = 1.1;
+    } else if (gMat == ${MAT.WOOD}) {
+      vec2 pc = gL / vec2(3.2, 0.14);
+      vec2 f = fwidth(pc);
+      vec2 q = vec2(pc.x + vwHash12(vec2(floor(pc.y), 3.0)), pc.y);
+      float vis = gndCells(f);
+      float h = mix(0.5, vwHash12(floor(q)), vis);
+      gCol *= 0.82 + 0.36 * h;
+      gCol *= 1.0 + (vwNoise2(gL * vec2(3.0, 90.0)) - 0.5) * 0.3 * gFine;
+      gCol *= 1.0 - 0.6 * gndJoint(q, vec2(0.002, 0.04), f);
+      gRough = 0.88;
+      gPud = 0.0;
+    } else if (gMat == ${MAT.METAL}) {
+      vec2 pc = (gL.x * vec2(1.0, 1.0) + gL.y * vec2(1.0, -1.0)) / 0.045;
+      vec2 f = fwidth(pc);
+      float vis = gndCells(f);
+      vec2 e = abs(fract(pc) - 0.5);
+      float lug = smoothstep(0.2, 0.1, min(e.x * 3.0 + e.y, e.y * 3.0 + e.x)) * vis;
+      gCol *= 0.85 + 0.5 * lug + (gN2 - 0.5) * 0.2;
+      gCol = mix(gCol, vec3(0.19, 0.09, 0.04), smoothstep(0.55, 0.8, gN2) * 0.5);
+      gRough = 0.5;
+      gndMetal = 0.7;
+      gPud = 0.0;
+      gPor = 0.4;
+    }
+
+    // ---- rain: damp first in patches, then dark and glossy, water standing in the hollows
+    float gW = uWetness;
+    if (gW > 0.002) {
+      float damp = clamp(gW * 1.6 - (1.0 - gW) * (gN2 * 0.7 + gN1 * 0.3), 0.0, 1.0);
+      float pn = vwNoise2(gPl * 0.27 + 71.0) * 0.6 + gN1 * 0.25 + gN2 * 0.15;
+      float pth = mix(0.9, 0.56, gW) + (1.0 - gPud) * 0.12;
+      float pud = gUp * step(0.01, gPud) * smoothstep(pth, pth + 0.03, pn);
+      gCol *= mix(1.0, mix(1.0, 0.64, clamp(gPor, 0.0, 1.0)) / (gPor > 1.0 ? gPor * 0.5 + 0.5 : 1.0), damp);
+      gRough = mix(gRough, mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)), damp);
+      gCol = mix(gCol, gCol * 0.6, pud);
+      gRough = mix(gRough, 0.04, pud);
+      gTl *= 1.0 - pud;
+      gndSky = mix(0.55 * damp, 1.0, pud);
+    }
+    // ---- snow: lies on what is not driven or trodden, grey slush where it is
+    float gS = uSnow;
+    if (gS > 0.002) {
+      float sn = gUp * smoothstep(0.0, 0.3, gS * gSnowKeep * 1.7 - (gN2 * 0.6 + gGrain * 0.15 + gN1 * 0.25) * (1.0 - gS * 0.6));
+      vec3 sc = mix(vec3(0.42, 0.4, 0.37), vec3(0.82, 0.85, 0.9), clamp(gSnowKeep * 0.9 - 0.2 + (gN2 - 0.5) * 0.3, 0.0, 1.0));
+      gCol = mix(gCol, sc, sn);
+      gRough = mix(gRough, 0.82, sn);
+      gTl *= 1.0 - sn;
+    }
+    diffuseColor.rgb = gCol;
+    gndRough = gRough;
+    vec2 tp = gDir * gTl.x + gAcr * gTl.y;
+    gndTilt = vec2(tp.x, -tp.y) * gUp;
+  }
+}
+`;
+
+const SKY = /* glsl */ `
+#ifndef USE_ENVMAP
+  if (gndRough >= 0.0) {
+    // no environment map in this world: the sky itself is mirrored by wet and polished ground
+    vec3 gV = normalize(vViewPosition);
+    float gNoV = clamp(dot(normal, gV), 0.0, 1.0);
+    vec3 gRw = inverseTransformDirection(reflect(-gV, normal), viewMatrix);
+    float gF = 0.04 + 0.96 * pow(1.0 - gNoV, 5.0);
+    float gGl = (1.0 - gndRough) * (1.0 - gndRough);
+    vec3 gSkyC = mix(uSkyHorizon, uSkyZenith, sqrt(clamp(gRw.y, 0.0, 1.0)));
+    reflectedLight.indirectSpecular += gSkyC * gF * gGl * (0.35 + 0.65 * gndSky);
+  }
+#endif
+`;
+
+/**
+ * The ground extension.
+ * @param {{uniforms: Object, plazaGlsl?: string}} opts `uniforms`: `ctx.env.uniforms`; `plazaGlsl`: the city's
+ *   `vec2 vwPlaza(vec2 planar, float footprint)` (see src/cities/spb/ground.js)
+ * @returns {import('../../core/shader.js').MaterialExtension}
+ */
+export function groundExtension(opts) {
+  const u = opts.uniforms;
+  return {
+    id: 'vw-ground',
+    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon },
+    vertexHeader: /* glsl */ `
+      attribute vec4 aGround;
+      varying vec4 vGnd;`,
+    vertex: { begin_vertex: 'vGnd = aGround;' },
+    fragmentHeader: HEADER + (opts.plazaGlsl || NO_PLAZA),
+    fragment: {
+      color_fragment: COLOR,
+      roughnessmap_fragment: { after: 'if (gndRough >= 0.0) roughnessFactor = gndRough;' },
+      metalnessmap_fragment: { after: 'if (gndRough >= 0.0) metalnessFactor = gndMetal;' },
+      normal_fragment_maps: {
+        after: 'if (gndRough >= 0.0) normal = normalize(normal + (viewMatrix * vec4(gndTilt.x, 0.0, gndTilt.y, 0.0)).xyz);',
+      },
+      lights_fragment_end: { after: SKY },
+    },
+  };
+}
+
+/**
+ * A ground material: lit, vertex-coloured, with the ground shader.
+ * @param {string} name
+ * @param {{uniforms: Object, plazaGlsl?: string}} opts as for `groundExtension`
+ * @returns {MeshStandardMaterial}
+ */
+export function createGroundMaterial(name, opts) {
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 });
+  m.name = name;
+  extendMaterial(m, worldPosExt);
+  extendMaterial(m, groundExtension(opts));
+  return m;
+}

@@ -396,6 +396,38 @@ export function placeGroup(l) {
   return 'other';
 }
 
+/**
+ * The fact rows of a landmark card. The card file has three free-text fields (`year`, `architect`, `style`);
+ * the labels are chosen so that a sculptor is not called an architect and a cruiser's class is not a style.
+ * @param {{year?: string, architect?: string, style?: string, group?: string}} p
+ * @returns {Array<[string, string]>} label, value
+ */
+export function placeFacts(p) {
+  const rows = [];
+  const year = String(p.year || '').trim();
+  if (year && year !== '—') {
+    const label = /^\d{4}$/.test(year) ? 'Год' : /^(\d|[IVX]+\s)/.test(year) ? 'Годы' : 'История';
+    rows.push([label, year]);
+  }
+  const who = String(p.architect || '').trim();
+  if (who && who !== '—') {
+    const several = /[,;]| и /.test(who);
+    const roles = /—|инженер|скульптор|архитектор|общество|\(/i.test(who);
+    let label;
+    if (/верфь|завод/i.test(who)) label = 'Построен';
+    else if (roles) label = 'Авторы';
+    else if (p.group === 'monument' || p.group === 'bridge') label = several ? 'Авторы' : 'Автор';
+    else label = several ? 'Архитекторы' : 'Архитектор';
+    rows.push([label, who]);
+  }
+  const style = String(p.style || '').trim();
+  if (style && style !== '—') {
+    const isStyle = /стиль|барокко|классици|ампир|модерн|эклект|историзм|ренессанс|монументализм|египет/i.test(style);
+    rows.push([isStyle ? 'Стиль' : 'Тип', style]);
+  }
+  return rows;
+}
+
 /* ----------------------------------------------------------------------------------------------- keys */
 
 const KEY_NAMES = {

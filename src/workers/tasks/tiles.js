@@ -3,6 +3,7 @@
  *
  * - `setup` (broadcast once): city constants every other task needs;
  * - `loadChunk`: fetch and decode a chunk file and hand back every tile as its own JSON byte buffer;
+ * - `groundSetup` (broadcast once): the city rules of the ground (parade streets, plazas);
  * - `buildings`, `ground`: mesh builders for one tile. They take the tile as JSON bytes (as `loadChunk`
  *   returned them) so the main thread never has to parse or copy a JSON tree.
  */
@@ -11,6 +12,7 @@ import { buildBuildings } from '../../world/geom/buildings.js';
 import { buildTerrain } from '../../world/geom/terrain.js';
 
 const city = { style: {}, tileSize: 250, curbHeight: 0.15, waterLevel: -2.6 };
+let groundSpecial = null;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -23,6 +25,15 @@ export function setup(args) {
   if (args.tileSize > 0) city.tileSize = args.tileSize;
   if (Number.isFinite(args.curbHeight)) city.curbHeight = args.curbHeight;
   if (Number.isFinite(args.waterLevel)) city.waterLevel = args.waterLevel;
+  return true;
+}
+
+/**
+ * City rules of the ground for the `ground` task.
+ * @param {{special: import('../../world/geom/terrain.js').GroundSpecial|null}} args
+ */
+export function groundSetup(args) {
+  groundSpecial = (args && args.special) || null;
   return true;
 }
 
@@ -82,6 +93,7 @@ export function ground(args) {
     tileSize: city.tileSize,
     curbHeight: city.curbHeight,
     waterLevel: city.waterLevel,
+    special: groundSpecial,
   });
   out.stats.ms = performance.now() - t0;
   return out;

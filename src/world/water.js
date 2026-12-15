@@ -1,0 +1,453 @@
+/**
+ * Water (system `water`, `ctx.world.water`): the Neva, the small rivers and the canals.
+ *
+ * One plane at `city.waterLevel` covers the whole city; land, roadway and embankment walls of the tiles stand
+ * above it and hide it, and the shore field (water/field.js, computed once from `overview.png`) cuts it away
+ * over land where no tile is loaded. So water costs one draw call however far one sees, and it is the same
+ * surface to the horizon. The placeholder `water` layer of the tile system is switched off.
+ *
+ * The look is in water/material.js; this file feeds it: wind, ice by the day of the year, the planar
+ * reflection of the banks (water/reflection.js), boat wakes (water/wakes.js).
+ *
+ * ```js
+ * const w = ctx.world.water;
+ * w.level;                      // world y of still water
+ * w.isWater(x, z);              // exact where tiles are loaded, from the shore field elsewhere
+ * w.kindAt(x, z);               // 'river' | 'canal' | 'pond' | ... | null
+ * w.shoreDistanceAt(x, z);      // metres to the nearest bank, positive on water (about 3 m accurate, <= 118)
+ * w.opennessAt(x, z);           // 0 narrow canal .. 1 open river: how much swell there is
+ * w.heightAt(x, z);             // surface height with waves, for things that float
+ * w.frozenAt(x, z);             // true when ice carries there (winter)
+ * w.addWake(x, z, { width, speed, strength });   // call every 2-4 m of a boat's way
+ * ```
+ * The embankments (granite walls, parapets, railings, descents) are registered from here as tile layers:
+ * see src/world/embankments/index.js.
+ */
+import {
+  Mesh,
+  BufferGeometry,
+  BufferAttribute,
+  DataTexture,
+  RGFormat,
+  RGBAFormat,
+  UnsignedByteType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  ClampToEdgeWrapping,
+  Sphere,
+  Vector3,
+} from 'three';
+import { createWaterMaterial, setWaterFeatures } from './water/material.js';
+import { makeWaveData, waveHeight } from './water/waves.js';
+import { fieldShoreDistance, fieldFetch } from './water/field.js';
+import { WaterReflection } from './water/reflection.js';
+import { Wakes } from './water/wakes.js';
+import { iceForDay } from './water/ice.js';
+import { WATER_KINDS } from './geom/terrain.js';
+
+/** Margin of the water plane around the city rectangle, metres. */
+const MARGIN = 14000;
+/** Above this height over the water the planar reflection is not rendered (it fades out below it). */
+const REFLECTION_CEILING = 260;
+
+function defineSettings(settings) {
+  settings.define({
+    key: 'water.detail',
+    label: 'Детальные волны',
+    description: 'Мелкая рябь и второй слой волн на воде',
+    category: 'Вода',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+  settings.define({
+    key: 'water.reflections',
+    label: 'Отражения города в воде',
+    description: 'Набережные, мосты и дома отражаются в воде. Заметно нагружает видеокарту',
+    category: 'Вода',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: false, high: true, ultra: true },
+  });
+  settings.define({
+    key: 'water.reflectionScale',
+    label: 'Чёткость отражений',
+    category: 'Вода',
+    type: 'range',
+    min: 0.25,
+    max: 1,
+    step: 0.05,
+    default: 0.5,
+    presets: { low: 0.35, medium: 0.4, high: 0.5, ultra: 0.75 },
+  });
+  settings.define({
+    key: 'water.reflectionDistance',
+    label: 'Дальность отражений',
+    description: 'Дома дальше этого расстояния в воде не отражаются',
+    category: 'Вода',
+    type: 'range',
+    min: 100,
+    max: 1500,
+    step: 50,
+    unit: 'м',
+    default: 400,
+    presets: { low: 200, medium: 300, high: 400, ultra: 800 },
+  });
+  settings.define({
+    key: 'water.ice',
+    label: 'Лёд на реках и каналах',
+    description: 'По календарю: ледостав с конца ноября, ледоход в апреле',
+    category: 'Вода',
+    type: 'select',
+    options: [
+      { value: 'auto', label: 'По календарю' },
+      { value: 'on', label: 'Всегда' },
+      { value: 'off', label: 'Никогда' },
+    ],
+    default: 'auto',
+  });
+}
+
+/** A flat grid in the plane y = 0 over a rectangle of world x, z. */
+function gridGeometry(minX, minZ, maxX, maxZ, nx, nz) {
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
+  let o = 0;
+  for (let j = 0; j <= nz; j++) {
+    for (let i = 0; i <= nx; i++) {
+      pos[o++] = minX + ((maxX - minX) * i) / nx;
+      pos[o++] = 0;
+      pos[o++] = minZ + ((maxZ - minZ) * j) / nz;
+    }
+  }
+  const idx = new Uint16Array(nx * nz * 6);
+  o = 0;
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      const b = a + 1;
+      const c = a + nx + 1;
+      const d = c + 1;
+      idx[o++] = a;
+      idx[o++] = c;
+      idx[o++] = b;
+      idx[o++] = b;
+      idx[o++] = c;
+      idx[o++] = d;
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setIndex(new BufferAttribute(idx, 1));
+  g.boundingSphere = new Sphere(new Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2), Math.hypot(maxX - minX, maxZ - minZ) / 2);
+  return g;
+}
+
+class Water {
+  /** @param {import('../core/engine.js').Ctx} ctx */
+  constructor(ctx) {
+    this.ctx = ctx;
+    const city = ctx.city;
+    /** World y of still water. */
+    this.level = city.waterLevel;
+    /** Ice cover 0..1 (0 open water, 1 midwinter). */
+    this.ice = 0;
+    /** Current of the open river, m/s in world x, z (the Neva runs west to the gulf, life.md 9.10). */
+    this.flow = { x: -0.45, z: 0.05 };
+    /** The shore field once it is loaded: `{ data, width, height, minE, maxN, pixel }`, else null. */
+    this.field = null;
+    this._off = [];
+    this._surf = { type: 'none', y: 0, surface: null, bridge: 0, water: false, loaded: false };
+
+    const waves = new DataTexture(makeWaveData(256), 256, 256, RGBAFormat, UnsignedByteType);
+    waves.name = 'water-waves';
+    waves.wrapS = waves.wrapT = RepeatWrapping;
+    waves.minFilter = LinearMipmapLinearFilter;
+    waves.magFilter = LinearFilter;
+    waves.generateMipmaps = true;
+    waves.anisotropy = Math.min(4, ctx.renderer.capabilities.getMaxAnisotropy());
+    waves.needsUpdate = true;
+    this._waves = waves;
+
+    // Until the field arrives: a 1x1 texture that says "open water".
+    const blank = new DataTexture(new Uint8Array([255, 255]), 1, 1, RGFormat, UnsignedByteType);
+    blank.needsUpdate = true;
+    this._fieldTex = blank;
+
+    /** The surface material (a ShaderMaterial; see water/material.js for its uniforms). */
+    this.material = createWaterMaterial(ctx, { waves, field: blank, level: this.level });
+    const ov = (city.manifest && city.manifest.overview) || null;
+    const b = ov || { minE: -5000, minN: -5000, maxE: 5000, maxN: 5000 };
+    const geom = gridGeometry(b.minE - MARGIN, -(b.maxN + MARGIN), b.maxE + MARGIN, -(b.minN - MARGIN), 40, 40);
+    /** The water plane. */
+    this.mesh = new Mesh(geom, this.material);
+    this.mesh.name = 'water';
+    this.mesh.position.y = this.level;
+    this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
+    // After the opaque city: most of the plane is hidden behind it and never shaded.
+    this.mesh.renderOrder = 50;
+    this.mesh.userData.noWaterReflection = true;
+    ctx.scene.add(this.mesh);
+
+    /** Planar reflection pass; `reflection.stats` has the cost of the last pass. */
+    this.reflection = new WaterReflection(ctx, this.level);
+    this._reflWanted = false;
+    this._reflFade = 0;
+    this.mesh.onBeforeRender = (renderer, scene, camera) => {
+      if (!this._reflWanted || camera !== ctx.camera) return;
+      this._reflWanted = false;
+      this.reflection.render(renderer, scene, camera, this.mesh);
+    };
+
+    this.wakes = new Wakes(ctx.env.uniforms);
+    this._ownLamps = !ctx.env.uniforms.uLampsOn;
+    this._applySettings();
+    this._loadField(ov);
+  }
+
+  _applySettings() {
+    const s = this.ctx.settings;
+    this._detail = !!s.get('water.detail');
+    this._reflections = !!s.get('water.reflections');
+    this.reflection.scale = s.get('water.reflectionScale');
+    this.reflection.distance = s.get('water.reflectionDistance');
+    this._iceMode = s.get('water.ice');
+    this._features();
+  }
+
+  _features() {
+    setWaterFeatures(this.material, { detail: this._detail, reflection: this._reflections, ice: this.ice > 0.001 });
+  }
+
+  _loadField(ov) {
+    const ctx = this.ctx;
+    if (!ov || !ov.file) return;
+    const url = new URL(ctx.city.dataUrl(ov.file), globalThis.location ? globalThis.location.href : undefined).href;
+    const p = ctx.workers.call('waterfront.field', { url }).then((res) => {
+      if (this._disposed) return;
+      const pixel = (ov.maxE - ov.minE) / res.width;
+      this.field = { data: res.data, width: res.width, height: res.height, minE: ov.minE, maxN: ov.maxN, pixel };
+      const tex = new DataTexture(res.data, res.width, res.height, RGFormat, UnsignedByteType);
+      tex.name = 'water-field';
+      tex.unpackAlignment = 1;
+      tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+      tex.minFilter = LinearMipmapLinearFilter;
+      tex.magFilter = LinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+      const u = this.material.uniforms;
+      u.uField.value = tex;
+      u.uFieldRect.value.set(ov.minE, -ov.maxN, 1 / (ov.maxE - ov.minE), 1 / (ov.maxN - ov.minN));
+      u.uFieldPixel.value = pixel;
+      u.uFieldOn.value = 1;
+      this._fieldTex.dispose();
+      this._fieldTex = tex;
+    });
+    ctx.engine.busy.track(p, 'water field').catch((err) => console.warn('[water] shore field failed:', err));
+  }
+
+  /* ------------------------------------------------------------------------------------------ queries */
+
+  /**
+   * Is there water at this point (under a bridge too)? Exact inside loaded tiles, from the shore field
+   * (2.75 m pixels) elsewhere.
+   * @param {number} x world x @param {number} z world z
+   */
+  isWater(x, z) {
+    const g = this.ctx.world.ground;
+    if (g && g.hasGround(x, z)) {
+      const s = g.surfaceAt(x, z, undefined, this._surf);
+      if (s.loaded) return s.water;
+    }
+    return this.field ? fieldShoreDistance(this.field, x, z) > 0 : false;
+  }
+
+  /**
+   * Kind of the water at a point: one of `WATER_KINDS` (`river`, `canal`, `pond`, ...) inside loaded tiles,
+   * `'water'` from the shore field elsewhere, null on land.
+   * @param {number} x @param {number} z
+   * @returns {string|null}
+   */
+  kindAt(x, z) {
+    const g = this.ctx.world.ground;
+    if (g && g.hasGround(x, z)) {
+      const s = g.surfaceAt(x, z, this.level - 0.5, this._surf);
+      if (s.loaded) return s.water ? (s.type === 'water' && s.surface) || WATER_KINDS[0] : null;
+    }
+    return this.field && fieldShoreDistance(this.field, x, z) > 0 ? WATER_KINDS[0] : null;
+  }
+
+  /**
+   * Distance to the nearest bank in metres, positive on the water and negative on land, from the shore field:
+   * accurate to about 3 m, clamped to -22 .. 118. 0 until the field is loaded.
+   */
+  shoreDistanceAt(x, z) {
+    return this.field ? fieldShoreDistance(this.field, x, z) : 0;
+  }
+
+  /** 0 on a narrow canal .. 1 on the open river: the share of the wind sea the shader draws there. */
+  opennessAt(x, z) {
+    if (!this.field) return 0.6;
+    const o = Math.min(1, Math.max(0, (fieldFetch(this.field, x, z) - 17) / 45));
+    return o * o * (3 - 2 * o);
+  }
+
+  /** Height of the surface with waves at a point, world y (still level on ice). */
+  heightAt(x, z) {
+    if (this.frozenAt(x, z)) return this.level;
+    const env = this.ctx.env;
+    return this.level + waveHeight(x, z, env.uniforms.uTime.value, this.opennessAt(x, z), env.wind.x, env.wind.z);
+  }
+
+  /** True when the water at a point is under ice that carries: canals freeze before the open river. */
+  frozenAt(x, z) {
+    if (this.ice <= 0) return false;
+    return this.ice > 0.85 - 0.35 * (1 - this.opennessAt(x, z));
+  }
+
+  /**
+   * Leave a wake puff behind a boat: call it every 2 to 4 metres of the way, at the stern.
+   * @param {number} x @param {number} z
+   * @param {{width?: number, speed?: number, strength?: number}} [opts] hull width m (3), speed m/s (3),
+   *   strength 0..1 (1)
+   */
+  addWake(x, z, opts) {
+    this.wakes.add(x, z, opts);
+  }
+
+  /* ---------------------------------------------------------------------------------------- per frame */
+
+  /** True when there is water within `r` metres of a point (coarse: nine probes of the shore field). */
+  _waterNear(x, z, r) {
+    const f = this.field;
+    if (!f) return false;
+    if (fieldShoreDistance(f, x, z) > -20) return true;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      for (let q = 1; q <= 4; q++) {
+        if (fieldShoreDistance(f, x + c * r * q * 0.25, z + s * r * q * 0.25) > -20) return true;
+      }
+    }
+    return false;
+  }
+
+  update(dt) {
+    const ctx = this.ctx;
+    const env = ctx.env;
+    const u = this.material.uniforms;
+
+    // wind
+    const ws = Math.hypot(env.wind.x, env.wind.z);
+    if (ws > 0.05) {
+      const dx = env.wind.x / ws;
+      const dz = env.wind.z / ws;
+      u.uWindDir.value.set(dx, dz);
+      // the second sea layer runs 27 degrees off the first
+      u.uWindDir2.value.set(dx * 0.891 - dz * 0.454, dx * 0.454 + dz * 0.891);
+    }
+    u.uWindAmp.value = Math.min(1.6, 0.25 + ws / 5);
+    u.uFlow.value.set(this.flow.x, this.flow.z);
+    if (this._ownLamps) u.uLampsOn.value = env.night;
+
+    // ice
+    const mode = this._iceMode;
+    const ice = mode === 'on' ? 1 : mode === 'off' ? 0 : iceForDay(env.dayOfYear);
+    if (ice !== this.ice) {
+      const had = this.ice > 0.001;
+      this.ice = ice;
+      if (had !== ice > 0.001) this._features();
+    }
+    u.uIce.value = ice;
+    // plates drift while the ice forms and breaks up, and stand still in midwinter
+    u.uIceDrift.value = ice > 0 && ice < 0.9 ? 0.8 : 0;
+
+    // wakes
+    const wakeOn = this.wakes.update(ctx.renderer, ctx.camera.position);
+    u.uWakeOn.value = wakeOn ? 1 : 0;
+    if (wakeOn) {
+      u.uWake.value = this.wakes.texture;
+      u.uWakeRect.value.copy(this.wakes.rect);
+    }
+
+    // planar reflection: only near water and not from high up
+    let refl = 0;
+    if (this._reflections) {
+      const cam = ctx.camera.position;
+      const h = cam.y - this.level;
+      if (h > 0.05 && h < REFLECTION_CEILING && this._waterNear(cam.x, cam.z, Math.min(600, 150 + h * 3))) {
+        refl = 1 - Math.min(1, Math.max(0, (h - REFLECTION_CEILING * 0.7) / (REFLECTION_CEILING * 0.3)));
+      }
+    }
+    this._reflWanted = refl > 0;
+    u.uReflOn.value = refl;
+    if (refl > 0) {
+      u.uRefl.value = this.reflection.texture;
+      u.uReflMatrix.value = this.reflection.matrix;
+      const fovY = (ctx.camera.fov * Math.PI) / 180;
+      u.uReflDistort.value.set(1 / (fovY * ctx.camera.aspect), 1 / fovY);
+    }
+  }
+
+  dispose() {
+    this._disposed = true;
+    for (const off of this._off) off();
+    this._off.length = 0;
+    this.ctx.scene.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+    this._waves.dispose();
+    this._fieldTex.dispose();
+    this.reflection.dispose();
+    this.wakes.dispose();
+  }
+}
+
+/** @type {Water|null} */
+let water = null;
+let embankments = null;
+
+export default {
+  id: 'water',
+  deps: ['tiles'],
+
+  /** @param {import('../core/engine.js').Ctx} ctx */
+  async init(ctx) {
+    defineSettings(ctx.settings);
+    water = new Water(ctx);
+    const tiles = ctx.world.tiles;
+    // The placeholder water layer of the tile system gives way to the single plane.
+    water._off.push(tiles.registerLayer({ id: 'water', lods: ['near', 'mid'], build: () => null }));
+    for (const key of ['water.detail', 'water.reflections', 'water.reflectionScale', 'water.reflectionDistance', 'water.ice']) {
+      water._off.push(ctx.settings.onChange(key, () => water && water._applySettings()));
+    }
+    ctx.world.water = water;
+
+    // The stone frame of the water. A failure here must not take the water with it.
+    try {
+      const mod = await import('./embankments/index.js');
+      embankments = await mod.initEmbankments(ctx);
+    } catch (err) {
+      embankments = null;
+      console.error('[water] embankments are off:', err);
+    }
+  },
+
+  update(dt, ctx) {
+    if (water) water.update(dt);
+    if (embankments && embankments.update) embankments.update(dt, ctx);
+  },
+
+  dispose() {
+    if (embankments && embankments.dispose) embankments.dispose();
+    embankments = null;
+    if (!water) return;
+    const ctx = water.ctx;
+    water.dispose();
+    if (ctx.world.water === water) ctx.world.water = null;
+    water = null;
+  },
+};

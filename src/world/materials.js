@@ -9,9 +9,10 @@
  * window grid from `uv` (see geom/buildings.js for what the attributes mean), light trim, plinth and cornice
  * bands, standing seams on pitched roofs, lit windows at night. A facade system is expected to replace it.
  */
-import { MeshLambertMaterial, MeshStandardMaterial } from 'three';
-import { extendMaterial, worldPosExt } from '../core/shader.js';
-import { DecalLevel, makeDecalMaterial } from '../core/decal.js';
+import { MeshStandardMaterial } from 'three';
+import { extendMaterial } from '../core/shader.js';
+import { createGroundMaterial } from './roads/groundShader.js';
+import { cityGround } from './roads/cityGround.js';
 
 const BUILDING_EXT = {
   id: 'vw-building-basic',
@@ -104,46 +105,15 @@ const BUILDING_EXT = {
   },
 };
 
-const GROUND_EXT = {
-  id: 'vw-ground-basic',
-  vertexHeader: /* glsl */ `
-    attribute vec4 aGround;
-    varying vec4 vGnd;`,
-  vertex: { begin_vertex: 'vGnd = aGround;' },
-  fragmentHeader: /* glsl */ `
-    varying vec4 vGnd;
-    varying vec3 vVwWorldPos;
-    #include <vw_noise>`,
-  fragment: {
-    color_fragment: /* glsl */ `
-      {
-        vec2 gndP = vVwWorldPos.xz;
-        float gndDist = distance(cameraPosition, vVwWorldPos);
-        float gndNear = 1.0 - smoothstep(40.0, 160.0, gndDist);
-        float gndN = vwNoise2(gndP * 0.11) * 0.6 + vwNoise2(gndP * 1.9) * 0.4 * gndNear + 0.2 * (1.0 - gndNear);
-        diffuseColor.rgb *= 0.9 + 0.2 * gndN;
-        float gndKind = floor(vGnd.x + 0.5);
-        if (gndKind < 0.5 && gndNear > 0.0) {
-          // Pavement slabs.
-          vec2 gndQ = gndP / 0.5;
-          vec2 gndF = fwidth(gndQ) + 1e-5;
-          vec2 gndE = 0.5 - abs(fract(gndQ) - 0.5);
-          float gndJoint = max(1.0 - smoothstep(0.012, 0.012 + gndF.x, gndE.x), 1.0 - smoothstep(0.012, 0.012 + gndF.y, gndE.y));
-          gndJoint *= 1.0 - clamp(max(gndF.x, gndF.y) * 3.0, 0.0, 1.0);
-          diffuseColor.rgb *= 1.0 - 0.12 * gndJoint * gndNear;
-        }
-      }`,
-  },
-};
-
 /**
  * @typedef {Object} WorldMaterials
  * @property {MeshStandardMaterial} building walls and roofs, near and mid
- * @property {MeshLambertMaterial} land raised land, kerbs, embankment walls (and the roadway at mid LOD)
- * @property {MeshLambertMaterial} road roadway at near LOD
- * @property {MeshLambertMaterial} area area overlays (a decal at `DecalLevel.AREA`)
+ * @property {MeshStandardMaterial} land the whole ground of a tile: pavements, areas, roadway, kerb faces,
+ *   embankment walls (src/world/roads/groundShader.js draws the surfaces)
+ * @property {MeshStandardMaterial} road the same object as `land` (the roadway is part of the ground mesh)
+ * @property {MeshStandardMaterial} area the same object as `land`
  * @property {MeshStandardMaterial} water placeholder water surface
- * @property {MeshLambertMaterial} bridge decks, their sides and parapets
+ * @property {MeshStandardMaterial} bridge decks, their sides and parapets (the ground shader on the deck top)
  */
 
 /**
@@ -155,21 +125,15 @@ export function createWorldMaterials(ctx) {
   building.name = 'building';
   extendMaterial(building, { ...BUILDING_EXT, uniforms: { uNight: ctx.env.uniforms.uNight } });
 
-  const ground = (name) => {
-    const m = new MeshLambertMaterial({ vertexColors: true });
-    m.name = name;
-    extendMaterial(m, worldPosExt);
-    extendMaterial(m, GROUND_EXT);
-    return m;
-  };
-  const land = ground('land');
-  const road = ground('road');
-  const area = makeDecalMaterial(ground('area'), DecalLevel.AREA);
+  const groundOpts = { uniforms: ctx.env.uniforms, plazaGlsl: cityGround(ctx.city && ctx.city.id).plazaGlsl };
+  const land = createGroundMaterial('land', groundOpts);
+  const road = land;
+  const area = land;
 
   const water = new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0 });
   water.name = 'water';
 
-  const bridge = ground('bridge');
+  const bridge = createGroundMaterial('bridge', groundOpts);
   // A deck lies in the plane of the land at its ends: let it win there instead of flickering.
   bridge.polygonOffset = true;
   bridge.polygonOffsetFactor = -1;

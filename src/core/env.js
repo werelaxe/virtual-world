@@ -15,7 +15,7 @@
  * extendMaterial(material, { id: 'wet', uniforms: { uWetness: ctx.env.uniforms.uWetness }, ... });
  * ```
  */
-import { Vector3, Color } from 'three';
+import { Vector3, Vector4, Color } from 'three';
 import { sunPosition, skyDirection, smoothstep, DEG2RAD } from './geo.js';
 
 const _pos = { azimuth: 0, altitude: 0 };
@@ -75,6 +75,19 @@ export class Env {
     this.skyHorizon = new Color(0.66, 0.78, 0.9);
     /** Fog colour (linear). */
     this.fogColor = new Color(0.66, 0.78, 0.9);
+    /** Sky colour low over the horizon on the sun's side (linear); equals `skyHorizon` under a high sun. */
+    this.skyHorizonSun = new Color(0.66, 0.78, 0.9);
+    /** Colour of the glow at the horizon under the sun: sunset, dawn, the White Nights (linear). */
+    this.skyGlow = new Color(1.0, 0.7, 0.45);
+    /**
+     * Shape of the sky gradient: x exponent of the horizon band, y exponent of the low glow band, z how
+     * tightly both keep to the sun's azimuth, w amount of the glow (0..1). See `#include <vw_sky>`.
+     */
+    this.skyShape = new Vector4(3, 6, 2, 0);
+    /** Fog colour looking towards the sun's azimuth (linear); the fog blends to it by view direction. */
+    this.fogSunColor = new Color(0.66, 0.78, 0.9);
+    /** xy: unit horizontal vector towards the sun (world x, z); z: azimuth exponent; w: amount 0..1. */
+    this.fogSun = new Vector4(0, -1, 2, 0);
     /** Wind velocity in world space, m/s (y is 0). */
     this.wind = new Vector3(2.5, 0, 1.0);
 
@@ -84,6 +97,9 @@ export class Env {
      * uSunColor, uAmbientSky, uAmbientGround, uSkyZenith, uSkyHorizon, uFogColor: linear colours.
      * uSunIntensity, uAmbientIntensity: light strengths. uNight: 0 day .. 1 night. uFogDensity: FogExp2 density.
      * uWind: wind velocity (m/s). uRain, uSnow, uWetness, uCloudCover: 0..1.
+     * uSkyDark: 0 bright sky .. 1 night sky. uLampsOn: 0..1 street lamps. uWindowLight: share of lit windows.
+     * uExposure: automatic exposure factor of the final image. uSkyHorizonSun, uSkyGlow, uSkyShape,
+     * uFogSunColor, uFogSun: see the fields of the same names.
      */
     this.uniforms = {
       uTime: { value: 0 },
@@ -105,6 +121,15 @@ export class Env {
       uSnow: { value: 0 },
       uWetness: { value: 0 },
       uCloudCover: { value: 0.3 },
+      uSkyDark: { value: 0 },
+      uLampsOn: { value: 0 },
+      uWindowLight: { value: 0 },
+      uExposure: { value: 1 },
+      uSkyHorizonSun: { value: this.skyHorizonSun },
+      uSkyGlow: { value: this.skyGlow },
+      uSkyShape: { value: this.skyShape },
+      uFogSunColor: { value: this.fogSunColor },
+      uFogSun: { value: this.fogSun },
     };
 
     this.updateSun();
@@ -182,6 +207,51 @@ export class Env {
     this.uniforms.uCloudCover.value = v;
   }
 
+  /**
+   * How dark the sky is: 0 by day and through the White Nights .. 1 at full night. It is
+   * `smoothstep(-5°, -14°, sun altitude)` (life.md §9.2): drive sky brightness, stars and exposure from this,
+   * never from `night`, which is only for switching lamps.
+   */
+  get skyDark() {
+    return this.uniforms.uSkyDark.value;
+  }
+  set skyDark(v) {
+    this.uniforms.uSkyDark.value = v;
+  }
+
+  /**
+   * Street lamps, 0 off .. 1 fully lit. They switch when the sun passes -2° and take about half a degree of
+   * sun travel (3-4 minutes) to warm up (life.md §9.1, §10.1).
+   */
+  get lampsOn() {
+    return this.uniforms.uLampsOn.value;
+  }
+  set lampsOn(v) {
+    this.uniforms.uLampsOn.value = v;
+  }
+
+  /**
+   * Share of residential windows that are lit right now, 0..0.7 (life.md §10.5: by clock hour, halved in the
+   * White Nights, zero in daylight except under a heavy winter overcast). Written by the lighting system.
+   */
+  get windowLight() {
+    return this.uniforms.uWindowLight.value;
+  }
+  set windowLight(v) {
+    this.uniforms.uWindowLight.value = v;
+  }
+
+  /**
+   * Automatic exposure factor (about 1 by day, up to about 1.8 on a dark night). The final image is
+   * `tone map(colour * render.exposure * exposure)`. Written by the lighting system.
+   */
+  get exposure() {
+    return this.uniforms.uExposure.value;
+  }
+  set exposure(v) {
+    this.uniforms.uExposure.value = v;
+  }
+
   /** Wind speed in m/s (length of `wind`). */
   get windSpeed() {
     return Math.hypot(this.wind.x, this.wind.z);
@@ -226,5 +296,7 @@ export class Env {
       this.lightDir.normalize();
     }
     this.night = 1 - smoothstep(-6 * DEG2RAD, 1 * DEG2RAD, this.sunAltitude);
+    this.skyDark = smoothstep(-5 * DEG2RAD, -14 * DEG2RAD, this.sunAltitude);
+    this.lampsOn = 1 - smoothstep(-2.5 * DEG2RAD, -2 * DEG2RAD, this.sunAltitude);
   }
 }

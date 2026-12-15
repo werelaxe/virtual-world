@@ -145,26 +145,46 @@ function jitter(rgb, r, amount) {
  * @property {number[]} court walls facing a courtyard
  * @property {number[]} party exposed party walls
  * @property {number[]} roof
+ * @property {string|null} key palette id of the wall colour (null: tagged colour or city palette)
+ * @property {string} courtKey palette id of the courtyard walls
+ * @property {string} fireKey finish of the exposed party walls (`street` = the street colour)
  */
 
 /**
  * Colours of one building volume.
  * @param {Object} b Building or Part of the data format
  * @param {Object} style `manifest.style` of the city
+ * @param {number} [rank] 0 = the building's own choice; 1, 2 = its alternatives, used when a neighbour that
+ *   shares a party wall already wears the first choice (see `tileColorRanks` in facade/colors.js)
  * @returns {BuildingColors}
  */
-export function buildingColors(b, style) {
+export function buildingColors(b, style, rank = 0) {
   // Parts share the choices of their building.
-  const r = new Rng(seedFrom('colors', b.b !== undefined ? b.b : b.id));
+  const bid = b.b !== undefined ? b.b : b.id;
+  const r = new Rng(seedFrom('colors', bid));
   const ar = b.ar;
   const era = b.era || 'historic';
   let wall;
-  const table = WALLS[ar];
-  if (table) wall = resolve(pickWeighted(table, r));
-  else {
+  let key = null;
+  const table = WALLS[ar] || (era === 'modern' ? WALLS.contemporary : era === 'soviet' ? WALLS.khrushchev : null);
+  if (table) {
+    key = pickWeighted(table, r);
+    wall = resolve(key);
+  } else {
     const pal = style && Array.isArray(style.facadePalette) && style.facadePalette.length ? style.facadePalette : null;
-    if (pal && era === 'historic') wall = hexToRgb(r.pick(pal));
-    else wall = resolve(pickWeighted(era === 'modern' ? WALLS.contemporary : era === 'soviet' ? WALLS.khrushchev : WALLS.eclectic, r));
+    if (pal) wall = hexToRgb(r.pick(pal));
+    else {
+      key = pickWeighted(WALLS.eclectic, r);
+      wall = resolve(key);
+    }
+  }
+  if (rank > 0 && key && table) {
+    // Second choice (a neighbour already wears the first): another palette id, preferably another hue family.
+    const r2 = new Rng(seedFrom('colors2', bid, rank));
+    let alt = key;
+    for (let k = 0; k < 12 && (alt === key || (k < 8 && paletteFamily(alt) === paletteFamily(key))); k++) alt = pickWeighted(table, r2);
+    key = alt;
+    wall = resolve(key);
   }
   if (!wall) wall = [200, 190, 170];
   wall = jitter(wall, r, 0.05);
@@ -193,65 +213,102 @@ export function buildingColors(b, style) {
     const rr = new Rng(seedFrom('roof', b.id));
     roof = jitter(hexToRgb(pickWeighted(t, rr)), rr, 0.04);
   }
-  return { wall, court, party, roof };
+  return { wall, court, party, roof, key: tagged ? null : key, courtKey, fireKey };
 }
 
-/** Roadway colours by surface (sRGB hex). */
+/**
+ * Palette id of the wall colour a building picks by itself (rank 0) or as its n-th alternative; null when the
+ * colour comes from a tag. Two neighbours with the same id look like one house: see facade/colors.js.
+ */
+export function wallPaletteKey(b, style, rank = 0) {
+  return buildingColors(b, style, rank).key;
+}
+
+/** Hue family of a palette id: `Y`, `R`, `G`, `B`, `N`, `W`, `M`, `L`, or the material name. */
+export function paletteFamily(key) {
+  if (!key) return '';
+  return /^[A-Z]\d$/.test(key) ? key[0] : key.replace(/[A-Z].*$/, '');
+}
+
+/** The master palette and the weight tables, for the facade system. */
+export { M as MASTER, WALLS as WALL_WEIGHTS, COURT as COURT_WEIGHTS, FIREWALL as FIREWALL_WEIGHTS, HAS_COURT_SIDE, FREE_STANDING, pickWeighted, jitter };
+
+/**
+ * Roadway colours by surface (sRGB hex): the mean colour of the material in dry, overcast daylight
+ * (docs/style/street.md 9.1 and 12). The ground shader draws its patterns around this mean, so the same
+ * colour is what the surface fades to in the distance and at the mid level.
+ */
 export const ROAD_COLORS = {
-  asphalt: '#55575a',
-  sett: '#77736c',
-  paving_stones: '#8d8a84',
-  concrete: '#8f8f8b',
-  gravel: '#9a917f',
-  ground: '#7f725f',
-  wood: '#7c654c',
+  asphalt: '#4a4c50',
+  sett: '#847c77',
+  paving_stones: '#8b8a86',
+  concrete: '#9b9a95',
+  gravel: '#b0957c',
+  ground: '#6b5e50',
+  wood: '#7a6a58',
   metal: '#5f6266',
 };
 
+/**
+ * Paving that is chosen by rule rather than read from a surface tag (docs/style/street.md 9.5, 9.6):
+ * `pavement` cast asphalt of ordinary pavements and yards, `slabs` sawn granite slabs of the parade streets,
+ * `pavers` concrete pavers, `flags` old stone flags along the canal railings, `plaza` the diabase setts of
+ * Palace Square, `steps` granite steps, `ballast` crushed stone under rails.
+ */
+export const PAVING_COLORS = {
+  pavement: '#45474a',
+  slabs: '#9a9792',
+  pavers: '#8b8a86',
+  flags: '#9a968c',
+  plaza: '#3f444b',
+  steps: '#9c9891',
+  ballast: '#6e665c',
+};
+
 /** Colour of the raised land where no area lies on it: pavement. */
-export const LAND_COLOR = '#8f8c86';
+export const LAND_COLOR = PAVING_COLORS.pavement;
 /** Kerb stones and embankment walls: grey and pink granite. */
-export const KERB_COLOR = '#9a958e';
+export const KERB_COLOR = '#9b948e';
 export const EMBANKMENT_COLOR = '#8e8580';
 export const WATER_COLOR = '#3c5260';
 export const DECK_COLOR = '#5d5e60';
 export const DECK_SIDE_COLOR = '#8a857f';
 
-/** Area overlay colours by kind; a surface `s` refines some of them (see `areaColor`). */
+/** Area colours by kind; a surface `s` refines some of them (see `areaColor`). Mean colours, as above. */
 export const AREA_COLORS = {
-  steps: '#a09c94',
-  footway: '#8a8782',
-  platform: '#8c8a86',
-  pier: '#8a8378',
-  flowerbed: '#66713f',
-  playground: '#b59a6a',
-  pitch: '#57793f',
+  steps: PAVING_COLORS.steps,
+  footway: PAVING_COLORS.pavement,
+  platform: PAVING_COLORS.pavers,
+  pier: '#857b6c',
+  flowerbed: '#5d6a3a',
+  playground: '#b89f72',
+  pitch: '#4f7f38',
   sand: '#cdb98a',
-  scrub: '#4f6539',
-  grass: '#5c773c',
-  parking: '#5c5d5f',
-  pedestrian: '#8b867d',
-  forest: '#455d35',
-  garden: '#58733b',
-  cemetery: '#576b42',
-  railway: '#6e665c',
+  scrub: '#52683a',
+  grass: '#4c7a34',
+  parking: ROAD_COLORS.asphalt,
+  pedestrian: PAVING_COLORS.slabs,
+  forest: '#40582f',
+  garden: '#4a7636',
+  cemetery: '#4a6a39',
+  railway: PAVING_COLORS.ballast,
   construction: '#8a7a64',
-  industrial: '#807c76',
-  park: '#5f7a40',
+  industrial: '#8d8c88',
+  park: '#55793a',
 };
 
 const AREA_SURFACES = {
-  asphalt: '#6a6b6d',
-  sett: '#7d786f',
-  paving_stones: '#96928b',
-  concrete: '#93928e',
-  gravel: '#a89c84',
-  ground: '#84765f',
-  wood: '#806a50',
-  metal: '#666a6e',
-  grass: '#57793f',
+  asphalt: PAVING_COLORS.pavement,
+  sett: ROAD_COLORS.sett,
+  paving_stones: PAVING_COLORS.pavers,
+  concrete: ROAD_COLORS.concrete,
+  gravel: ROAD_COLORS.gravel,
+  ground: ROAD_COLORS.ground,
+  wood: ROAD_COLORS.wood,
+  metal: ROAD_COLORS.metal,
+  grass: '#4f7f38',
   sand: '#cdb98a',
-  artificial_turf: '#4f8f52',
+  artificial_turf: '#3f8648',
   tartan: '#a5503f',
   clay: '#b0694a',
   rubber: '#7d5a4c',
@@ -260,11 +317,14 @@ const AREA_SURFACES = {
 const SURFACED_KINDS = new Set(['footway', 'pedestrian', 'steps', 'parking', 'pitch']);
 
 /**
- * Colour of an area overlay.
+ * Colour of an area.
  * @param {string} kind @param {string} [surface]
  * @returns {number[]} sRGB bytes
  */
 export function areaColor(kind, surface) {
-  if (surface && SURFACED_KINDS.has(kind) && AREA_SURFACES[surface]) return hexToRgb(AREA_SURFACES[surface]);
-  return hexToRgb(AREA_COLORS[kind] || '#8a8782');
+  if (surface && SURFACED_KINDS.has(kind) && AREA_SURFACES[surface]) {
+    if (kind === 'parking' && surface === 'asphalt') return hexToRgb(ROAD_COLORS.asphalt);
+    return hexToRgb(AREA_SURFACES[surface]);
+  }
+  return hexToRgb(AREA_COLORS[kind] || PAVING_COLORS.pavement);
 }

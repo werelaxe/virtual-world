@@ -1,0 +1,1198 @@
+/**
+ * Turns the decoded `nav.vwz` (docs/data-format.md) into the compact typed arrays the navigation runtime works
+ * on. Pure and DOM-free: it runs in a worker (`src/workers/tasks/nav.js`) and directly in the unit tests.
+ *
+ * World space throughout: `x = east`, `z = -north`, metres. A *directed edge* is `de = edge * 2 + dir`
+ * (dir 0 = a -> b). "Right" means to the right of the direction of travel.
+ */
+import { hash32 } from '../../core/rng.js';
+import {
+  NODE,
+  EDGE,
+  TRACK,
+  DE,
+  CLASS_RANK,
+  LANE_WIDTH,
+  PARKING_CLASSES,
+  PARKING_STRIP,
+  AMBER_S,
+  ALL_RED_S,
+} from './const.js';
+
+/** Cell size of the spatial index, metres. */
+export const GRID_CELL = 64;
+/** Signal nodes closer than this along the streets share one controller, metres. */
+const CLUSTER_REACH = 40;
+/** Approaches whose bearings (mod 180) differ by less than this share a signal phase, radians. */
+const GROUP_ANGLE = (35 * Math.PI) / 180;
+/** Narrowest lane the layout accepts before it gives up a lane, metres. */
+const MIN_LANE = 2.7;
+/** Narrowest channel per direction that still leaves room for a parking strip, metres. */
+const MIN_CHANNEL = 2.6;
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * @typedef {Object} GraphData the transferable form of one graph; `NavGraph` (graph.js) wraps it
+ * @property {'streets'|'tram'|'rail'|'water'} kind
+ * @property {string[]|null} classes
+ * @property {number} nodeCount @property {number} edgeCount
+ * @property {Float32Array} nodeX @property {Float32Array} nodeZ @property {Uint8Array} nodeFlags
+ * @property {Int32Array} edgeA @property {Int32Array} edgeB
+ * @property {Uint8Array} edgeClass @property {Uint16Array} edgeName
+ * @property {Uint8Array} edgeLf @property {Uint8Array} edgeLb raw lane counts of the data
+ * @property {Float32Array} edgeWidth metres @property {Float32Array} edgeSpeed m/s
+ * @property {Uint16Array} edgeBridge @property {Uint16Array} edgeFlags
+ * @property {Float32Array} edgeSl @property {Float32Array} edgeSr pavement offsets, metres (0 = none)
+ * @property {Float32Array} edgeNarrow water graph: narrowest width, metres
+ * @property {Float32Array} edgeParkL @property {Float32Array} edgeParkR centre of the parking strip, metres from
+ *   the centre line to the left / right of a -> b (0 = no strip)
+ * @property {Float32Array} edgeLen metres
+ * @property {Int32Array} edgeV0 first vertex of every edge (edgeCount + 1 entries)
+ * @property {Float32Array} vx @property {Float32Array} vz vertices @property {Float32Array} vs distance from a
+ * @property {Float32Array} vmx @property {Float32Array} vmz mitre vector to the right of a -> b
+ * @property {Uint8Array} deLanes @property {Float32Array} deLane0 @property {Float32Array} deLaneW
+ * @property {Float32Array} deTrim @property {Float32Array} deDirX @property {Float32Array} deDirZ
+ * @property {Uint8Array} deRank @property {Uint8Array} deFlags
+ * @property {Int32Array} nodeAdj0 @property {Int32Array} adj outgoing directed edges per node, clockwise
+ * @property {{minX: number, minZ: number, cell: number, cols: number, rows: number, start: Int32Array, items: Int32Array}} grid
+ * @property {Object|null} signals see `buildSignals`
+ */
+
+/**
+ * Build everything from the decoded file.
+ * @param {Object} json decoded `nav.vwz`
+ * @returns {Object} `{ format, bounds, names, streets, tram, rail, water, squares, stations, transit, stats }`
+ */
+export function buildNav(json) {
+  const t0 = now();
+  if (!json || typeof json !== 'object') throw new Error('nav: the file is empty');
+  if (json.format !== undefined && json.format !== 1) throw new Error(`nav: format ${json.format} is not supported`);
+  const scale = json.scale > 0 ? json.scale : 10;
+  const names = Array.isArray(json.names) && json.names.length ? json.names : [''];
+  const streets = buildGraph(json.streets, 'streets', scale);
+  const tram = buildGraph(json.tram, 'tram', scale);
+  const rail = buildGraph(json.rail, 'rail', scale);
+  const water = buildGraph(json.water, 'water', scale);
+  streets.signals = buildSignals(streets);
+  const squares = buildSquares(json.squares || [], streets, scale, names);
+  const transit = buildRoutes(json.routes || [], streets, tram, scale, names);
+  const stations = ((json.rail && json.rail.stations) || []).map((s) => ({
+    name: names[s.n] || '',
+    x: s.x / scale,
+    z: 0 - s.y / scale,
+  }));
+  const b = json.bounds || [0, 0, 0, 0];
+  return {
+    format: 1,
+    bounds: { minE: b[0], minN: b[1], maxE: b[2], maxN: b[3] },
+    names,
+    streets,
+    tram,
+    rail,
+    water,
+    squares,
+    stations,
+    transit,
+    stats: {
+      ms: now() - t0,
+      nodes: streets.nodeCount,
+      edges: streets.edgeCount,
+      vertices: streets.vx.length,
+      controllers: streets.signals.count,
+      routes: transit.routes.length,
+      stops: transit.stopX.length,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------ graph */
+
+/**
+ * @param {Object} src Graph of the data format
+ * @param {'streets'|'tram'|'rail'|'water'} kind
+ * @param {number} scale
+ * @returns {GraphData}
+ */
+export function buildGraph(src, kind, scale) {
+  src = src || {};
+  const nodes = src.nodes || {};
+  const nx = nodes.x || [];
+  const ny = nodes.y || [];
+  const nf = nodes.f || [];
+  const ed = src.edges || {};
+  const ea = ed.a || [];
+  const eb = ed.b || [];
+  const pn = ed.pn || [];
+  const pl = src.pl || [];
+  const classes = Array.isArray(src.classes) ? src.classes : null;
+  const N = nx.length;
+  const E = ea.length;
+  const inv = 1 / scale;
+
+  const nodeX = new Float32Array(N);
+  const nodeZ = new Float32Array(N);
+  const nodeFlags = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    nodeX[i] = nx[i] * inv;
+    nodeZ[i] = 0 - ny[i] * inv;
+    nodeFlags[i] = nf[i] | 0;
+  }
+
+  /* ---- polylines */
+  let total = 0;
+  for (let k = 0; k < E; k++) total += (pn[k] | 0) + 2;
+  let vx = new Float32Array(total);
+  let vz = new Float32Array(total);
+  let vs = new Float32Array(total);
+  const edgeA = new Int32Array(E);
+  const edgeB = new Int32Array(E);
+  const edgeV0 = new Int32Array(E + 1);
+  const edgeLen = new Float32Array(E);
+  let o = 0;
+  let v = 0;
+  for (let k = 0; k < E; k++) {
+    const a = ea[k];
+    const b = eb[k];
+    if (!(a >= 0 && a < N && b >= 0 && b < N)) throw new Error(`nav: ${kind} edge ${k} refers to a missing node`);
+    edgeA[k] = a;
+    edgeB[k] = b;
+    edgeV0[k] = v;
+    let x = nx[a];
+    let y = ny[a];
+    let px = x;
+    let py = y;
+    let len = 0;
+    vx[v] = x * inv;
+    vz[v] = 0 - y * inv;
+    vs[v] = 0;
+    v++;
+    const n = pn[k] | 0;
+    for (let q = 0; q < n; q++) {
+      x += pl[o++];
+      y += pl[o++];
+      if (x === px && y === py) continue; // repeated point
+      len += Math.hypot(x - px, y - py) * inv;
+      vx[v] = x * inv;
+      vz[v] = 0 - y * inv;
+      vs[v] = len;
+      v++;
+      px = x;
+      py = y;
+    }
+    x = nx[b];
+    y = ny[b];
+    if (x !== px || y !== py || v - edgeV0[k] < 2) {
+      len += Math.hypot(x - px, y - py) * inv;
+      vx[v] = x * inv;
+      vz[v] = 0 - y * inv;
+      vs[v] = len;
+      v++;
+    }
+    edgeLen[k] = len;
+  }
+  if (o !== pl.length && pl.length) throw new Error(`nav: ${kind} polyline data does not match the edges (${o} of ${pl.length})`);
+  edgeV0[E] = v;
+  if (v < total) {
+    vx = vx.slice(0, v);
+    vz = vz.slice(0, v);
+    vs = vs.slice(0, v);
+  }
+
+  /* ---- mitre vectors: where the line offset by 1 m to the right passes each vertex */
+  const vmx = new Float32Array(v);
+  const vmz = new Float32Array(v);
+  for (let k = 0; k < E; k++) {
+    const v0 = edgeV0[k];
+    const v1 = edgeV0[k + 1];
+    let pdx = 0;
+    let pdz = 0;
+    let have = false;
+    for (let i = v0; i < v1; i++) {
+      let ndx = 0;
+      let ndz = 0;
+      let next = false;
+      if (i + 1 < v1) {
+        const dx = vx[i + 1] - vx[i];
+        const dz = vz[i + 1] - vz[i];
+        const l = Math.hypot(dx, dz);
+        if (l > 0) {
+          ndx = dx / l;
+          ndz = dz / l;
+          next = true;
+        }
+      }
+      if (have && next) {
+        // right normal of (dx, dz) is (-dz, dx)
+        const dot = pdx * ndx + pdz * ndz;
+        const s = 1 / Math.max(1 + dot, 0.5);
+        vmx[i] = (-pdz - ndz) * s;
+        vmz[i] = (pdx + ndx) * s;
+      } else if (next) {
+        vmx[i] = -ndz;
+        vmz[i] = ndx;
+      } else if (have) {
+        vmx[i] = -pdz;
+        vmz[i] = pdx;
+      } else {
+        vmx[i] = 0;
+        vmz[i] = 1;
+      }
+      if (next) {
+        pdx = ndx;
+        pdz = ndz;
+        have = true;
+      }
+    }
+  }
+
+  /* ---- edge columns */
+  const col = (name) => ed[name] || null;
+  const ck = col('k');
+  const cn = col('n');
+  const clf = col('lf');
+  const clb = col('lb');
+  const cw = col('w');
+  const csp = col('sp');
+  const cbr = col('br');
+  const cf = col('f');
+  const csl = col('sl');
+  const csr = col('sr');
+  const cwn = col('wn');
+  const edgeClass = new Uint8Array(E);
+  const edgeName = new Uint16Array(E);
+  const edgeLf = new Uint8Array(E);
+  const edgeLb = new Uint8Array(E);
+  const edgeWidth = new Float32Array(E);
+  const edgeSpeed = new Float32Array(E);
+  const edgeBridge = new Uint16Array(E);
+  const edgeFlags = new Uint16Array(E);
+  const edgeSl = new Float32Array(E);
+  const edgeSr = new Float32Array(E);
+  const edgeNarrow = new Float32Array(E);
+  const edgeParkL = new Float32Array(E);
+  const edgeParkR = new Float32Array(E);
+  for (let k = 0; k < E; k++) {
+    if (ck) edgeClass[k] = ck[k];
+    if (cn) edgeName[k] = cn[k];
+    if (clf) edgeLf[k] = Math.min(255, clf[k]);
+    if (clb) edgeLb[k] = Math.min(255, clb[k]);
+    if (cw) edgeWidth[k] = cw[k] * 0.1;
+    if (csp) edgeSpeed[k] = csp[k] / 3.6;
+    if (cbr) edgeBridge[k] = cbr[k];
+    if (cf) edgeFlags[k] = cf[k];
+    if (csl) edgeSl[k] = csl[k] * 0.1;
+    if (csr) edgeSr[k] = csr[k] * 0.1;
+    if (cwn) edgeNarrow[k] = cwn[k] * 0.1;
+  }
+
+  /* ---- directed edges: lanes */
+  const D = E * 2;
+  const deLanes = new Uint8Array(D);
+  const deLane0 = new Float32Array(D);
+  const deLaneW = new Float32Array(D);
+  const deFlags = new Uint8Array(D);
+  const classRank = new Uint8Array(classes ? classes.length : 1);
+  const classLaneW = new Float32Array(classes ? classes.length : 1);
+  const classPark = new Uint8Array(classes ? classes.length : 1);
+  if (classes) {
+    for (let c = 0; c < classes.length; c++) {
+      classRank[c] = CLASS_RANK[classes[c]] || 0;
+      const base = classes[c].endsWith('_link') ? classes[c].slice(0, -5) : classes[c];
+      classLaneW[c] = LANE_WIDTH[base] || 3.1;
+      classPark[c] = PARKING_CLASSES.includes(classes[c]) ? 1 : 0;
+    }
+  }
+  if (kind === 'streets') {
+    const noPark = EDGE.TUNNEL | EDGE.PASSAGE | EDGE.ROUNDABOUT | EDGE.PRIVATE;
+    for (let k = 0; k < E; k++) {
+      const lf = edgeLf[k];
+      const lb = edgeLb[k];
+      const n = lf + lb;
+      if (n === 0) continue;
+      const w = edgeWidth[k] > 0 ? edgeWidth[k] : n * 3;
+      const c = edgeClass[k];
+      const dirs = (lf > 0 ? 1 : 0) + (lb > 0 ? 1 : 0);
+      let rows = 0;
+      if (classPark[c] && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
+        if ((w - 2 * PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 2;
+        else if ((w - PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 1;
+      }
+      let parkLeft = rows === 2;
+      let parkRight = rows === 2;
+      if (rows === 1) {
+        // One row: the same compass side along the whole street, chosen from the street's name.
+        const v0 = edgeV0[k];
+        const v1 = edgeV0[k + 1] - 1;
+        const dx = vx[v1] - vx[v0];
+        const dz = vz[v1] - vz[v0];
+        const flip = Math.abs(dx) >= Math.abs(dz) ? dx < 0 : dz < 0;
+        const bit = (hash32(edgeName[k] * 7919 + c) & 1) === 1;
+        if (bit !== flip) parkRight = true;
+        else parkLeft = true;
+      }
+      const band = w - rows * PARKING_STRIP;
+      const nfw = lf > 0 ? Math.max(1, Math.min(lf, Math.floor((band * lf) / n / MIN_LANE))) : 0;
+      const nbw = lb > 0 ? Math.max(1, Math.min(lb, Math.floor((band * lb) / n / MIN_LANE))) : 0;
+      const lw = Math.min(classLaneW[c], band / (nfw + nbw));
+      const centre = ((parkLeft ? 1 : 0) - (parkRight ? 1 : 0)) * PARKING_STRIP * 0.5; // to the right of a -> b
+      const d0 = centre + ((nbw - nfw) * lw) / 2; // the line between the two directions
+      deLanes[2 * k] = nfw;
+      deLanes[2 * k + 1] = nbw;
+      deLane0[2 * k] = d0 + 0.5 * lw;
+      deLane0[2 * k + 1] = -d0 + 0.5 * lw;
+      deLaneW[2 * k] = deLaneW[2 * k + 1] = lw;
+      if (parkLeft) edgeParkL[k] = w / 2 - PARKING_STRIP / 2;
+      if (parkRight) edgeParkR[k] = w / 2 - PARKING_STRIP / 2;
+      const pub = !(edgeFlags[k] & (EDGE.PRIVATE | EDGE.GATED | EDGE.PSV));
+      if (nfw) deFlags[2 * k] |= DE.DRIVE | (pub ? DE.PUBLIC : 0);
+      if (nbw) deFlags[2 * k + 1] |= DE.DRIVE | (pub ? DE.PUBLIC : 0);
+    }
+  } else {
+    for (let k = 0; k < E; k++) {
+      const oneway = kind === 'tram' && edgeFlags[k] & TRACK.ONEWAY;
+      const service = kind !== 'water' && edgeFlags[k] & TRACK.SERVICE;
+      // Boats keep to the right of the fairway: a fifth of the narrowest width off the centre line.
+      const off = kind === 'water' ? Math.min(12, Math.max(0, edgeNarrow[k] * 0.2)) : 0;
+      deLanes[2 * k] = 1;
+      deLanes[2 * k + 1] = oneway ? 0 : 1;
+      deLane0[2 * k] = deLane0[2 * k + 1] = off;
+      deLaneW[2 * k] = deLaneW[2 * k + 1] = kind === 'water' ? Math.max(2, edgeNarrow[k] * 0.4) : 2.6;
+      deFlags[2 * k] |= DE.DRIVE | (service ? 0 : DE.PUBLIC);
+      if (!oneway) deFlags[2 * k + 1] |= DE.DRIVE | (service ? 0 : DE.PUBLIC);
+    }
+  }
+
+  /* ---- directions leaving each node */
+  const deDirX = new Float32Array(D);
+  const deDirZ = new Float32Array(D);
+  for (let k = 0; k < E; k++) {
+    const v0 = edgeV0[k];
+    const v1 = edgeV0[k + 1] - 1;
+    const reach = Math.min(6, edgeLen[k] * 0.5);
+    // from a
+    let i = v0 + 1;
+    while (i < v1 && vs[i] < reach) i++;
+    let dx = vx[i] - vx[v0];
+    let dz = vz[i] - vz[v0];
+    let l = Math.hypot(dx, dz);
+    if (!(l > 1e-6)) {
+      dx = 1;
+      dz = 0;
+      l = 1;
+    }
+    deDirX[2 * k] = dx / l;
+    deDirZ[2 * k] = dz / l;
+    // from b
+    i = v1 - 1;
+    while (i > v0 && edgeLen[k] - vs[i] < reach) i--;
+    dx = vx[i] - vx[v1];
+    dz = vz[i] - vz[v1];
+    l = Math.hypot(dx, dz);
+    if (!(l > 1e-6)) {
+      dx = -1;
+      dz = 0;
+      l = 1;
+    }
+    deDirX[2 * k + 1] = dx / l;
+    deDirZ[2 * k + 1] = dz / l;
+  }
+
+  /* ---- adjacency: outgoing directed edges of every node, clockwise from north */
+  const nodeAdj0 = new Int32Array(N + 1);
+  for (let k = 0; k < E; k++) {
+    nodeAdj0[edgeA[k] + 1]++;
+    nodeAdj0[edgeB[k] + 1]++;
+  }
+  for (let i = 0; i < N; i++) nodeAdj0[i + 1] += nodeAdj0[i];
+  const adj = new Int32Array(D);
+  const fill = new Int32Array(N);
+  for (let k = 0; k < E; k++) {
+    adj[nodeAdj0[edgeA[k]] + fill[edgeA[k]]++] = 2 * k;
+    adj[nodeAdj0[edgeB[k]] + fill[edgeB[k]]++] = 2 * k + 1;
+  }
+  const bearing = (de) => {
+    const b = Math.atan2(deDirX[de], -deDirZ[de]);
+    return b < 0 ? b + Math.PI * 2 : b;
+  };
+  for (let i = 0; i < N; i++) {
+    const a0 = nodeAdj0[i];
+    const a1 = nodeAdj0[i + 1];
+    for (let p = a0 + 1; p < a1; p++) {
+      const de = adj[p];
+      const bd = bearing(de);
+      let q = p - 1;
+      while (q >= a0 && (bearing(adj[q]) > bd || (bearing(adj[q]) === bd && adj[q] > de))) {
+        adj[q + 1] = adj[q];
+        q--;
+      }
+      adj[q + 1] = de;
+    }
+  }
+
+  /** @type {GraphData} */
+  const g = {
+    kind,
+    classes,
+    classRank,
+    nodeCount: N,
+    edgeCount: E,
+    nodeX,
+    nodeZ,
+    nodeFlags,
+    edgeA,
+    edgeB,
+    edgeClass,
+    edgeName,
+    edgeLf,
+    edgeLb,
+    edgeWidth,
+    edgeSpeed,
+    edgeBridge,
+    edgeFlags,
+    edgeSl,
+    edgeSr,
+    edgeNarrow,
+    edgeParkL,
+    edgeParkR,
+    edgeLen,
+    edgeV0,
+    vx,
+    vz,
+    vs,
+    vmx,
+    vmz,
+    deLanes,
+    deLane0,
+    deLaneW,
+    deTrim: new Float32Array(D),
+    deDirX,
+    deDirZ,
+    deRank: new Uint8Array(D),
+    deFlags,
+    nodeAdj0,
+    adj,
+    grid: null,
+    signals: null,
+  };
+  computeTrims(g);
+  computeRanks(g);
+  computeThrough(g);
+  computeBridgeEnds(g);
+  g.grid = buildGrid(g, GRID_CELL);
+  return g;
+}
+
+/**
+ * How far before its end node the lanes of every directed edge stop (`deTrim`): the junction area, where the
+ * carriageways of the other streets overlap this one. Vehicles cross it on a connection curve.
+ * @param {GraphData} g
+ */
+function computeTrims(g) {
+  const { nodeCount: N, nodeAdj0, adj, deFlags, deDirX, deDirZ, edgeWidth, edgeLen, deTrim } = g;
+  const streets = g.kind === 'streets';
+  for (let n = 0; n < N; n++) {
+    const a0 = nodeAdj0[n];
+    const a1 = nodeAdj0[n + 1];
+    let legs = 0;
+    for (let p = a0; p < a1; p++) if ((deFlags[adj[p]] | deFlags[adj[p] ^ 1]) & DE.DRIVE) legs++;
+    if (legs < 2) continue;
+    for (let p = a0; p < a1; p++) {
+      const o = adj[p];
+      if (!((deFlags[o] | deFlags[o ^ 1]) & DE.DRIVE)) continue;
+      const e = o >> 1;
+      const len = edgeLen[e];
+      let trim = streets ? Math.min(2.5, len * 0.3) : Math.min(1.5, len * 0.25);
+      if (streets) {
+        const hw = edgeWidth[e] * 0.5;
+        for (let q = a0; q < a1; q++) {
+          if (q === p) continue;
+          const o2 = adj[q];
+          if (!((deFlags[o2] | deFlags[o2 ^ 1]) & DE.DRIVE)) continue;
+          const cos = deDirX[o] * deDirX[o2] + deDirZ[o] * deDirZ[o2];
+          if (cos < -0.866) continue; // the street simply goes on (more than 150 degrees apart)
+          const sin = Math.max(0.34, Math.sqrt(Math.max(0, 1 - cos * cos)));
+          const d = (edgeWidth[o2 >> 1] * 0.5 + hw * Math.max(cos, -0.5)) / sin;
+          if (d > trim) trim = d;
+        }
+        trim = Math.min(trim, 22, len * 0.45);
+      }
+      deTrim[o ^ 1] = trim; // of the direction that arrives at n
+    }
+  }
+}
+
+/**
+ * Priority of every approach at its end node (`deRank`): 0 behind a stop sign, 1 behind a give-way sign,
+ * 4 + class rank otherwise, 40 on a roundabout. Signs are looked for up to 45 m back along the approach.
+ * @param {GraphData} g
+ */
+function computeRanks(g) {
+  if (g.kind !== 'streets') {
+    for (let de = 0; de < g.deRank.length; de++) g.deRank[de] = g.deFlags[de] & DE.DRIVE ? 10 : 0;
+    return;
+  }
+  const { edgeCount: E, edgeA, edgeB, edgeClass, edgeFlags, edgeLen, nodeFlags, nodeAdj0, adj, deFlags, deRank, classRank } = g;
+  for (let de = 0; de < E * 2; de++) {
+    if (!(deFlags[de] & DE.DRIVE)) continue;
+    const e = de >> 1;
+    let rank = 4 + classRank[edgeClass[e]];
+    if (edgeFlags[e] & EDGE.ROUNDABOUT) rank = 40;
+    else {
+      // walk back along the approach
+      let cur = de;
+      let dist = 0;
+      for (let hop = 0; hop < 5; hop++) {
+        const ce = cur >> 1;
+        const dir = cur & 1;
+        const start = dir ? edgeB[ce] : edgeA[ce];
+        dist += edgeLen[ce];
+        const f = nodeFlags[start];
+        if (f & (NODE.GIVE_WAY | NODE.STOP)) {
+          const applies = !(f & (NODE.FORWARD | NODE.BACKWARD)) || (dir === 0 ? f & NODE.FORWARD : f & NODE.BACKWARD);
+          if (applies) {
+            rank = f & NODE.STOP ? 0 : 1;
+            deFlags[de] |= f & NODE.STOP ? DE.STOP : DE.YIELD;
+            break;
+          }
+        }
+        if (dist > 45) break;
+        // the only other drivable edge at `start` that arrives there
+        let prev = -1;
+        let count = 0;
+        for (let p = nodeAdj0[start]; p < nodeAdj0[start + 1]; p++) {
+          const o = adj[p];
+          if (o === cur) continue;
+          if ((deFlags[o] | deFlags[o ^ 1]) & DE.DRIVE) {
+            count++;
+            if (deFlags[o ^ 1] & DE.DRIVE) prev = o ^ 1;
+          }
+        }
+        if (count !== 1 || prev < 0) break;
+        cur = prev;
+      }
+    }
+    deRank[de] = rank;
+  }
+}
+
+/**
+ * `DE.THROUGH`: public directed edges from which a vehicle can go on for ever without a U-turn (or leave the
+ * city at a BORDER node). Ambient traffic keeps to these, so it never drives into a cul-de-sac.
+ * @param {GraphData} g
+ */
+function computeThrough(g) {
+  const { edgeCount: E, edgeA, edgeB, nodeFlags, nodeAdj0, adj, deFlags } = g;
+  const D = E * 2;
+  const alive = new Uint8Array(D);
+  const succ = new Uint8Array(D);
+  const queue = new Int32Array(D);
+  let qn = 0;
+  for (let de = 0; de < D; de++) alive[de] = deFlags[de] & DE.PUBLIC ? 1 : 0;
+  for (let de = 0; de < D; de++) {
+    if (!alive[de]) continue;
+    const end = de & 1 ? edgeA[de >> 1] : edgeB[de >> 1];
+    if (nodeFlags[end] & NODE.BORDER) {
+      succ[de] = 255;
+      continue;
+    }
+    let c = 0;
+    for (let p = nodeAdj0[end]; p < nodeAdj0[end + 1]; p++) {
+      const o = adj[p];
+      if (alive[o] && o !== (de ^ 1) && c < 250) c++;
+    }
+    succ[de] = c;
+    if (c === 0) queue[qn++] = de;
+  }
+  for (let qi = 0; qi < qn; qi++) {
+    const de = queue[qi];
+    alive[de] = 0;
+    const start = de & 1 ? edgeB[de >> 1] : edgeA[de >> 1];
+    for (let p = nodeAdj0[start]; p < nodeAdj0[start + 1]; p++) {
+      const pred = adj[p] ^ 1; // arrives at `start`
+      if (pred === (de ^ 1) || !alive[pred] || succ[pred] === 255) continue;
+      if (--succ[pred] === 0) queue[qn++] = pred;
+    }
+  }
+  for (let de = 0; de < D; de++) if (alive[de]) deFlags[de] |= DE.THROUGH;
+}
+
+/** `DE.BRIDGE_START` / `DE.BRIDGE_END`: where an edge on a bridge meets edges that are not on that bridge. */
+function computeBridgeEnds(g) {
+  const { edgeCount: E, edgeA, edgeB, edgeBridge, nodeAdj0, adj, deFlags } = g;
+  const endAt = (node, br) => {
+    let other = false;
+    for (let p = nodeAdj0[node]; p < nodeAdj0[node + 1]; p++) if (edgeBridge[adj[p] >> 1] !== br) other = true;
+    // the last edge of a bridge that leads nowhere still ends at the abutment
+    return other || nodeAdj0[node + 1] - nodeAdj0[node] === 1;
+  };
+  for (let k = 0; k < E; k++) {
+    const br = edgeBridge[k];
+    if (!br) continue;
+    if (endAt(edgeA[k], br)) {
+      deFlags[2 * k] |= DE.BRIDGE_START;
+      deFlags[2 * k + 1] |= DE.BRIDGE_END;
+    }
+    if (endAt(edgeB[k], br)) {
+      deFlags[2 * k] |= DE.BRIDGE_END;
+      deFlags[2 * k + 1] |= DE.BRIDGE_START;
+    }
+  }
+}
+
+/**
+ * Uniform grid over the edges: every cell lists the edges that pass through it (or brush it).
+ * @param {GraphData} g @param {number} cell
+ */
+function buildGrid(g, cell) {
+  const { edgeCount: E, edgeV0, vx, vz } = g;
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < vx.length; i++) {
+    if (vx[i] < minX) minX = vx[i];
+    if (vx[i] > maxX) maxX = vx[i];
+    if (vz[i] < minZ) minZ = vz[i];
+    if (vz[i] > maxZ) maxZ = vz[i];
+  }
+  if (!(maxX >= minX)) {
+    minX = minZ = 0;
+    maxX = maxZ = 1;
+  }
+  const cols = Math.max(1, Math.ceil((maxX - minX + 0.01) / cell));
+  const rows = Math.max(1, Math.ceil((maxZ - minZ + 0.01) / cell));
+  const start = new Int32Array(cols * rows + 1);
+  const last = new Int32Array(cols * rows).fill(-1);
+  let items = null;
+  const visit = (e, x0, z0, x1, z1, write) => {
+    // split long segments so that the bounding box of a piece never covers more than a few cells
+    const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)) / cell));
+    for (let s = 0; s < pieces; s++) {
+      const ax = x0 + ((x1 - x0) * s) / pieces;
+      const az = z0 + ((z1 - z0) * s) / pieces;
+      const bx = x0 + ((x1 - x0) * (s + 1)) / pieces;
+      const bz = z0 + ((z1 - z0) * (s + 1)) / pieces;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - minX) / cell));
+      const i1 = Math.min(cols - 1, Math.floor((Math.max(ax, bx) - minX) / cell));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - minZ) / cell));
+      const j1 = Math.min(rows - 1, Math.floor((Math.max(az, bz) - minZ) / cell));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const c = j * cols + i;
+          if (last[c] === e) continue;
+          last[c] = e;
+          if (write) items[start[c] + fillCount[c]++] = e;
+          else start[c + 1]++;
+        }
+      }
+    }
+  };
+  let fillCount = null;
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass === 1) {
+      for (let c = 0; c < cols * rows; c++) start[c + 1] += start[c];
+      items = new Int32Array(start[cols * rows]);
+      fillCount = new Int32Array(cols * rows);
+      last.fill(-1);
+    }
+    for (let e = 0; e < E; e++) {
+      for (let i = edgeV0[e]; i < edgeV0[e + 1] - 1; i++) visit(e, vx[i], vz[i], vx[i + 1], vz[i + 1], pass === 1);
+    }
+  }
+  return { minX, minZ, cell, cols, rows, start, items };
+}
+
+/* ---------------------------------------------------------------------------------------------- signals */
+
+/**
+ * Signal controllers of the street graph: every node with SIGNAL or CROSSING_SIGNALS belongs to one controller;
+ * nodes within 40 m of each other along the streets share it (the two carriageways of an avenue, the stop
+ * lines mapped before a junction, the crossings around it).
+ *
+ * A controller runs a fixed cycle. Its vehicle approaches are sorted into groups by the bearing of travel
+ * (mod 180 degrees): a group is one phase, phases follow each other separated by amber and all-red, a
+ * controller with a single group gets a pedestrian phase. The offset of the cycle grows with the position of
+ * the junction along the main street, which gives a green wave in the direction of the group-0 bearing.
+ *
+ * @param {GraphData} g
+ * @returns {{count: number, cycle: Float32Array, offset: Float32Array, phase0: Int32Array, phases: Uint8Array,
+ *   x: Float32Array, z: Float32Array, node: Int32Array, phStart: Float32Array, phGreen: Float32Array,
+ *   phBearing: Float32Array, deCtl: Int32Array, deGroup: Uint8Array, deLeg: Uint8Array, nodeCtl: Int32Array}}
+ *   `deCtl[de]`: controller at the END node of `de` (or -1); `deGroup[de]`: phase index of the vehicle approach
+ *   `de`, 255 when the lights do not apply to it; `deLeg[de]`: phase index of the leg for pedestrians crossing
+ *   it, 255 when the node has no controller.
+ */
+export function buildSignals(g) {
+  const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
+  const D = E * 2;
+  const deCtl = new Int32Array(D).fill(-1);
+  const deGroup = new Uint8Array(D).fill(255);
+  const deLeg = new Uint8Array(D).fill(255);
+  const nodeCtl = new Int32Array(N).fill(-1);
+  const drivable = (e) => ((deFlags[2 * e] | deFlags[2 * e + 1]) & DE.DRIVE) !== 0;
+  const controlled = new Uint8Array(N);
+  let any = 0;
+  for (let n = 0; n < N; n++) {
+    if (!(nodeFlags[n] & (NODE.SIGNAL | NODE.CROSSING_SIGNALS))) continue;
+    for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+      if (drivable(adj[p] >> 1)) {
+        controlled[n] = 1;
+        any++;
+        break;
+      }
+    }
+  }
+  const empty = {
+    count: 0,
+    cycle: new Float32Array(0),
+    offset: new Float32Array(0),
+    phase0: new Int32Array(1),
+    phases: new Uint8Array(0),
+    x: new Float32Array(0),
+    z: new Float32Array(0),
+    node: new Int32Array(0),
+    phStart: new Float32Array(0),
+    phGreen: new Float32Array(0),
+    phBearing: new Float32Array(0),
+    deCtl,
+    deGroup,
+    deLeg,
+    nodeCtl,
+  };
+  if (!any) return empty;
+
+  /* ---- clusters: union-find over controlled nodes that are close along the streets */
+  const parent = new Int32Array(N);
+  for (let n = 0; n < N; n++) parent[n] = n;
+  const find = (n) => {
+    while (parent[n] !== n) {
+      parent[n] = parent[parent[n]];
+      n = parent[n];
+    }
+    return n;
+  };
+  const seenAt = new Float32Array(N).fill(-1);
+  const seenBy = new Int32Array(N).fill(-1);
+  const stackN = new Int32Array(512);
+  const stackD = new Float32Array(512);
+  for (let n = 0; n < N; n++) {
+    if (!controlled[n]) continue;
+    let sp = 0;
+    stackN[sp] = n;
+    stackD[sp++] = CLUSTER_REACH;
+    seenBy[n] = n;
+    seenAt[n] = CLUSTER_REACH;
+    while (sp > 0) {
+      const cur = stackN[--sp];
+      const left = stackD[sp];
+      for (let p = nodeAdj0[cur]; p < nodeAdj0[cur + 1]; p++) {
+        const o = adj[p];
+        const e = o >> 1;
+        if (!drivable(e) && !(edgeFlags[e] & EDGE.CROSSING)) continue;
+        const rest = left - edgeLen[e];
+        if (rest < 0) continue;
+        const other = o & 1 ? edgeA[e] : edgeB[e];
+        if (seenBy[other] === n && seenAt[other] >= rest) continue;
+        seenBy[other] = n;
+        seenAt[other] = rest;
+        if (controlled[other]) {
+          const ra = find(n);
+          const rb = find(other);
+          if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+        }
+        if (sp < stackN.length) {
+          stackN[sp] = other;
+          stackD[sp++] = rest;
+        }
+      }
+    }
+  }
+
+  /* ---- one controller per cluster */
+  const ctlOf = new Map();
+  const members = [];
+  for (let n = 0; n < N; n++) {
+    if (!controlled[n]) continue;
+    const r = find(n);
+    let c = ctlOf.get(r);
+    if (c === undefined) {
+      c = members.length;
+      ctlOf.set(r, c);
+      members.push([]);
+    }
+    members[c].push(n);
+    nodeCtl[n] = c;
+  }
+  const C = members.length;
+  const cycle = new Float32Array(C);
+  const offset = new Float32Array(C);
+  const phase0 = new Int32Array(C + 1);
+  const phases = new Uint8Array(C);
+  const cx = new Float32Array(C);
+  const cz = new Float32Array(C);
+  const cnode = new Int32Array(C);
+  const phStart = [];
+  const phGreen = [];
+  const phBearing = [];
+  const LOST = AMBER_S + ALL_RED_S;
+  const modPi = (a) => {
+    a %= Math.PI;
+    return a < 0 ? a + Math.PI : a;
+  };
+  const diffPi = (a, b) => {
+    const d = Math.abs(modPi(a) - modPi(b));
+    return d > Math.PI / 2 ? Math.PI - d : d;
+  };
+
+  for (let c = 0; c < C; c++) {
+    const nodes = members[c];
+    let sx = 0;
+    let sz = 0;
+    for (const n of nodes) {
+      sx += nodeX[n];
+      sz += nodeZ[n];
+    }
+    cx[c] = sx / nodes.length;
+    cz[c] = sz / nodes.length;
+    cnode[c] = nodes[0];
+
+    // approaches: directed edges arriving at a controlled node from outside the cluster
+    const appr = [];
+    let widest = 0;
+    for (const n of nodes) {
+      const f = nodeFlags[n];
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const out = adj[p];
+        const e = out >> 1;
+        if (!drivable(e)) continue;
+        const de = out ^ 1; // arrives at n
+        deCtl[de] = c;
+        if (edgeWidth[e] > widest) widest = edgeWidth[e];
+        if (!(deFlags[de] & DE.DRIVE)) continue;
+        if (f & NODE.SIGNAL && f & (NODE.FORWARD | NODE.BACKWARD)) {
+          if (!((de & 1) === 0 ? f & NODE.FORWARD : f & NODE.BACKWARD)) continue;
+        }
+        const from = de & 1 ? edgeB[e] : edgeA[e];
+        if (from !== n && nodeCtl[from] === c) continue; // a link inside the junction
+        if (from !== n && controlled[from] && find(from) === find(n)) continue;
+        appr.push({ de, rank: classRank[edgeClass[e]], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
+      }
+    }
+    appr.sort((a, b) => b.rank - a.rank || a.de - b.de);
+    const groups = [];
+    for (const a of appr) {
+      let best = -1;
+      let bestD = Infinity;
+      for (let k = 0; k < groups.length; k++) {
+        const d = diffPi(a.bearing, groups[k].bearing);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+      if (best < 0 || (bestD > GROUP_ANGLE && groups.length < 4)) {
+        groups.push({ bearing: modPi(a.bearing), rank: a.rank, speed: a.speed });
+        best = groups.length - 1;
+      } else {
+        groups[best].rank = Math.max(groups[best].rank, a.rank);
+        groups[best].speed = Math.max(groups[best].speed, a.speed);
+      }
+      deGroup[a.de] = best;
+    }
+    if (groups.length === 0) groups.push({ bearing: 0, rank: 0, speed: 11 });
+
+    const top = groups.reduce((m, q) => Math.max(m, q.rank), 0);
+    let cyc = top >= 7 ? 100 : top >= 6 ? 90 : top >= 5 ? 80 : 70;
+    const n = groups.length;
+    const green = new Array(n);
+    if (n === 1) {
+      // vehicles, then a pedestrian phase long enough to cross the widest carriageway (20 to 30 s on avenues)
+      const ped = Math.max(18, Math.min(30, 8 + widest * 1.2));
+      green[0] = cyc - 2 * LOST - ped;
+    } else {
+      cyc += 10 * (n - 2);
+      const low = groups.reduce((m, q) => Math.min(m, q.rank), 99);
+      const weight = groups.map((q) => 1 + Math.min(2, 0.5 * (q.rank - low)));
+      const avail = cyc - n * LOST;
+      const total = weight.reduce((s, w) => s + w, 0);
+      let short = 0;
+      let longW = 0;
+      for (let k = 0; k < n; k++) {
+        green[k] = (avail * weight[k]) / total;
+        if (green[k] < 15) short += 15 - green[k];
+        else longW += green[k] - 15;
+      }
+      if (short > 0) {
+        const f = longW > 0 ? Math.max(0, 1 - short / longW) : 0;
+        for (let k = 0; k < n; k++) green[k] = green[k] < 15 ? 15 : 15 + (green[k] - 15) * f;
+        const sum = green.reduce((s, w) => s + w, 0);
+        if (sum > avail) cyc = sum + n * LOST;
+      }
+    }
+    cycle[c] = cyc;
+    phase0[c] = phStart.length;
+    phases[c] = n;
+    let t = 0;
+    for (let k = 0; k < n; k++) {
+      phStart.push(t);
+      phGreen.push(green[k]);
+      phBearing.push(groups[k].bearing);
+      t += green[k] + LOST;
+    }
+    // green wave along the main street: the cycle starts later the further along the axis the junction lies
+    const ux = Math.sin(groups[0].bearing);
+    const uz = -Math.cos(groups[0].bearing);
+    const wave = Math.max(8, 0.75 * (groups[0].speed || 11));
+    const jitter = (hash32(nodes[0] * 31 + 7) / 4294967296 - 0.5) * 4;
+    let off = ((cx[c] * ux + cz[c] * uz) / wave + jitter) % cyc;
+    if (off < 0) off += cyc;
+    offset[c] = off;
+
+    // pedestrians: every drivable leg of a controlled node belongs to the phase whose bearing is nearest
+    for (const node of nodes) {
+      for (let p = nodeAdj0[node]; p < nodeAdj0[node + 1]; p++) {
+        const out = adj[p];
+        if (!drivable(out >> 1)) continue;
+        const b = Math.atan2(deDirX[out], -deDirZ[out]);
+        let best = 0;
+        let bestD = Infinity;
+        for (let k = 0; k < n; k++) {
+          const d = diffPi(b, groups[k].bearing);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
+        }
+        deLeg[out ^ 1] = best;
+      }
+    }
+  }
+  phase0[C] = phStart.length;
+  return {
+    count: C,
+    cycle,
+    offset,
+    phase0,
+    phases,
+    x: cx,
+    z: cz,
+    node: cnode,
+    phStart: Float32Array.from(phStart),
+    phGreen: Float32Array.from(phGreen),
+    phBearing: Float32Array.from(phBearing),
+    deCtl,
+    deGroup,
+    deLeg,
+    nodeCtl,
+  };
+}
+
+/* ---------------------------------------------------------------------------------------------- squares */
+
+function inRing(x, z, ring) {
+  let inside = false;
+  for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+    const zi = ring[i + 1];
+    const zj = ring[j + 1];
+    if (zi > z !== zj > z && x < ((ring[j] - ring[i]) * (z - zi)) / (zj - zi) + ring[i]) inside = !inside;
+  }
+  return inside;
+}
+
+function distToRing(x, z, ring) {
+  let best = Infinity;
+  for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+    const ax = ring[j];
+    const az = ring[j + 1];
+    const dx = ring[i] - ax;
+    const dz = ring[i + 1] - az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Pedestrian squares in world coordinates, with their *gates*: the street-graph nodes that carry something
+ * walkable and lie in the square or on its edge. A pedestrian route may walk straight from gate to gate.
+ */
+function buildSquares(src, g, scale, names) {
+  const out = [];
+  const walkNode = new Uint8Array(g.nodeCount);
+  for (let e = 0; e < g.edgeCount; e++) {
+    if (g.edgeFlags[e] & EDGE.WALK || g.edgeSl[e] > 0 || g.edgeSr[e] > 0) {
+      walkNode[g.edgeA[e]] = 1;
+      walkNode[g.edgeB[e]] = 1;
+    }
+  }
+  for (const sq of src) {
+    const poly = sq && sq.p;
+    if (!Array.isArray(poly) || !poly.length || !poly[0] || poly[0].length < 6) continue;
+    const rings = poly.map((r) => {
+      const f = new Float32Array(r.length);
+      for (let i = 0; i < r.length; i += 2) {
+        f[i] = r[i] / scale;
+        f[i + 1] = 0 - r[i + 1] / scale;
+      }
+      return f;
+    });
+    const outer = rings[0];
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    let area = 0;
+    for (let i = 0, n = outer.length, j = n - 2; i < n; j = i, i += 2) {
+      minX = Math.min(minX, outer[i]);
+      maxX = Math.max(maxX, outer[i]);
+      minZ = Math.min(minZ, outer[i + 1]);
+      maxZ = Math.max(maxZ, outer[i + 1]);
+      area += outer[j] * outer[i + 1] - outer[i] * outer[j + 1];
+    }
+    const gates = [];
+    for (let n = 0; n < g.nodeCount; n++) {
+      if (!walkNode[n]) continue;
+      const x = g.nodeX[n];
+      const z = g.nodeZ[n];
+      if (x < minX - 3 || x > maxX + 3 || z < minZ - 3 || z > maxZ + 3) continue;
+      let inside = inRing(x, z, outer);
+      for (let h = 1; inside && h < rings.length; h++) if (inRing(x, z, rings[h])) inside = false;
+      if (inside || distToRing(x, z, outer) < 3) gates.push(n);
+    }
+    out.push({
+      name: names[sq.n] || '',
+      rings,
+      bbox: [minX, minZ, maxX, maxZ],
+      area: Math.abs(area) / 2,
+      gates: Int32Array.from(gates),
+    });
+  }
+  return out;
+}
+
+/* ----------------------------------------------------------------------------------------------- routes */
+
+/**
+ * Transit routes as directed-edge sequences with distances, the stops as typed arrays, and the index
+ * "which routes pass this edge" for both graphs.
+ */
+function buildRoutes(src, streets, tram, scale, names) {
+  const routes = [];
+  const sRoute = [];
+  const sRun = [];
+  const sIndex = [];
+  const sD = [];
+  const sAlong = [];
+  const sName = [];
+  const sPX = [];
+  const sPZ = [];
+  const sX = [];
+  const sZ = [];
+  const perEdge = { streets: [], tram: [] }; // pairs (edge, route * 2 + dir)
+  for (const r of src) {
+    if (!r || !Array.isArray(r.runs)) continue;
+    const kind = r.t === 'tram' ? 'tram' : 'streets';
+    const g = kind === 'tram' ? tram : streets;
+    const runs = [];
+    let length = 0;
+    const index = routes.length;
+    for (const refs of r.runs) {
+      const des = new Int32Array(refs.length);
+      const cum = new Float32Array(refs.length + 1);
+      let ok = true;
+      for (let i = 0; i < refs.length; i++) {
+        const ref = refs[i];
+        const e = Math.abs(ref) - 1;
+        if (!(e >= 0 && e < g.edgeCount)) {
+          ok = false;
+          break;
+        }
+        des[i] = e * 2 + (ref < 0 ? 1 : 0);
+        cum[i + 1] = cum[i] + g.edgeLen[e];
+        perEdge[kind].push(e, index * 2 + (ref < 0 ? 1 : 0));
+      }
+      if (!ok) continue;
+      runs.push({ des, cum, length: cum[refs.length], start: length });
+      length += cum[refs.length];
+    }
+    if (!runs.length) continue;
+    const stop0 = sRoute.length;
+    for (const s of r.stops || []) {
+      const run = runs[s[0]];
+      if (!run || !(s[1] >= 0 && s[1] < run.des.length)) continue;
+      const de = run.des[s[1]];
+      const e = de >> 1;
+      const d = Math.max(0, Math.min(g.edgeLen[e], s[2] * 0.1));
+      // position on the centre line
+      const along = de & 1 ? g.edgeLen[e] - d : d;
+      let i = g.edgeV0[e] + 1;
+      const v1 = g.edgeV0[e + 1] - 1;
+      while (i < v1 && g.vs[i] < along) i++;
+      const seg = g.vs[i] - g.vs[i - 1];
+      const t = seg > 0 ? Math.max(0, Math.min(1, (along - g.vs[i - 1]) / seg)) : 0;
+      sRoute.push(index);
+      sRun.push(s[0]);
+      sIndex.push(s[1]);
+      sD.push(d);
+      sAlong.push(run.cum[s[1]] + d);
+      sName.push(s[3] | 0);
+      sPX.push(s[4] / scale);
+      sPZ.push(0 - s[5] / scale);
+      sX.push(g.vx[i - 1] + (g.vx[i] - g.vx[i - 1]) * t);
+      sZ.push(g.vz[i - 1] + (g.vz[i] - g.vz[i - 1]) * t);
+    }
+    routes.push({
+      index,
+      id: r.id,
+      type: r.t || 'bus',
+      ref: r.ref || '',
+      name: r.n || '',
+      from: r.from || '',
+      to: r.to || '',
+      color: r.c || '',
+      master: r.m || 0,
+      graph: kind,
+      runs,
+      length,
+      stop0,
+      stopCount: sRoute.length - stop0,
+    });
+  }
+  const csr = (g, pairs) => {
+    const start = new Int32Array(g.edgeCount + 1);
+    // drop repeats of the same (edge, route and direction)
+    const seen = new Set();
+    const keep = [];
+    for (let i = 0; i < pairs.length; i += 2) {
+      const key = pairs[i] * 4096 + pairs[i + 1];
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keep.push(pairs[i], pairs[i + 1]);
+      start[pairs[i] + 1]++;
+    }
+    for (let e = 0; e < g.edgeCount; e++) start[e + 1] += start[e];
+    const items = new Int32Array(keep.length / 2);
+    const fill = new Int32Array(g.edgeCount);
+    for (let i = 0; i < keep.length; i += 2) items[start[keep[i]] + fill[keep[i]]++] = keep[i + 1];
+    return { start, items };
+  };
+  return {
+    routes,
+    stopRoute: Int32Array.from(sRoute),
+    stopRun: Uint8Array.from(sRun),
+    stopIndex: Int32Array.from(sIndex),
+    stopD: Float32Array.from(sD),
+    stopAlong: Float32Array.from(sAlong),
+    stopName: Int32Array.from(sName),
+    stopPX: Float32Array.from(sPX),
+    stopPZ: Float32Array.from(sPZ),
+    stopX: Float32Array.from(sX),
+    stopZ: Float32Array.from(sZ),
+    onStreets: csr(streets, perEdge.streets),
+    onTram: csr(tram, perEdge.tram),
+  };
+}

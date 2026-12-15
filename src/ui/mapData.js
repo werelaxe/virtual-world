@@ -164,6 +164,63 @@ export class MapData {
     return this._loading;
   }
 
+  /**
+   * True when a world point lies inside a building footprint. False while the footprints have not loaded.
+   * @param {number} x @param {number} z
+   */
+  insideBuilding(x, z) {
+    const fp = this.fp;
+    if (!fp) return false;
+    const T = this.ctx.city.tileSize;
+    const ti = Math.floor(x / T);
+    const tj = Math.floor(-z / T);
+    const { tileStart, polyStart, coords } = fp;
+    // A footprint is filed under one tile but may reach into its neighbours.
+    for (let i = ti - 1; i <= ti + 1; i++) {
+      for (let j = tj - 1; j <= tj + 1; j++) {
+        const t = this._tileIndex.get(`${i}_${j}`);
+        if (t === undefined) continue;
+        for (let p = tileStart[t]; p < tileStart[t + 1]; p++) {
+          const a = polyStart[p];
+          const b = polyStart[p + 1];
+          let inside = false;
+          for (let q = a, prev = b - 1; q < b; prev = q++) {
+            const xq = coords[2 * q];
+            const zq = coords[2 * q + 1];
+            const xp = coords[2 * prev];
+            const zp = coords[2 * prev + 1];
+            if (zq > z !== zp > z && x < ((xp - xq) * (z - zq)) / (zp - zq) + xq) inside = !inside;
+          }
+          if (inside) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The point itself when it is in the open, else the nearest open spot found on rings around it (a street
+   * or a courtyard), so that a traveller on foot does not arrive inside a wall.
+   * @param {number} x @param {number} z @param {number} [maxRadius] metres
+   * @returns {{x: number, z: number, moved: boolean}}
+   */
+  freeSpotNear(x, z, maxRadius = 90) {
+    if (!this.insideBuilding(x, z)) return { x, z, moved: false };
+    for (let r = 3; r <= maxRadius; r += 3) {
+      const n = Math.max(8, Math.round(r * 1.2));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const px = x + Math.sin(a) * r;
+        const pz = z - Math.cos(a) * r;
+        // A little clearance, so that the spot is not a sliver between two walls.
+        if (this.insideBuilding(px, pz)) continue;
+        if (this.insideBuilding(px + 1.2, pz) || this.insideBuilding(px - 1.2, pz) || this.insideBuilding(px, pz + 1.2) || this.insideBuilding(px, pz - 1.2)) continue;
+        return { x: px, z: pz, moved: true };
+      }
+    }
+    return { x, z, moved: false };
+  }
+
   async _loadImage(url) {
     // fetch + createImageBitmap keeps canvases untainted in a sandboxed frame and decodes off the main thread.
     if (typeof createImageBitmap === 'function') {
