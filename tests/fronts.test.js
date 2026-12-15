@@ -275,3 +275,61 @@ describe('fronts: shadow casters are culled by their box in light space', async 
     expect(outsideShadowBox(null, c)).toBe(false);
   });
 });
+
+describe('fronts: relief quarters in parts for the shadow passes (geom/buildings.js)', () => {
+  const CHUNK = `${ROOT}public/data/spb/chunks/0_-1.vwz`;
+  it.skipIf(!existsSync(CHUNK))('writes each quarter as 16 contiguous index ranges with bounds that hold them', async () => {
+    const { buildBuildings } = await import('../src/world/geom/buildings.js');
+    const manifest = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8'));
+    const chunk = JSON.parse(gunzipSync(readFileSync(CHUNK)));
+    let used = 0;
+    for (let c = 0; c < 4; c++) {
+      const tile = JSON.parse(JSON.stringify(chunk.tiles['2_-2']));
+      const out = buildBuildings(tile, { lod: 'near', relief: c, style: manifest.style, tileSize: 250 });
+      const sh = out.shell;
+      if (!sh) continue;
+      expect(out.detail).toBe(null);
+      expect(sh.parts.length).toBe(32);
+      expect(sh.partBounds.length).toBe(96);
+      let at = 0;
+      for (let k = 0; k < 16; k++) {
+        const start = sh.parts[2 * k];
+        const n = sh.parts[2 * k + 1];
+        expect(start).toBe(at);
+        at += n;
+        if (!n) continue;
+        used++;
+        const b = sh.partBounds.subarray(6 * k, 6 * k + 6);
+        const P = sh.attributes.position;
+        for (let i = start; i < start + n; i++) {
+          const v = sh.index[i] * 3;
+          for (let a = 0; a < 3; a++) {
+            expect(P[v + a]).toBeGreaterThanOrEqual(b[a] - 1e-3);
+            expect(P[v + a]).toBeLessThanOrEqual(b[a + 3] + 1e-3);
+          }
+        }
+        // a part is a 31 m square of the quarter (walls that run on past it a little more)
+        expect(b[3] - b[0]).toBeLessThan(125);
+      }
+      expect(at).toBe(sh.index.length);
+      // the same walls as the quarter written in one piece
+      const one = buildBuildings(JSON.parse(JSON.stringify(chunk.tiles['2_-2'])), { lod: 'near', relief: c, style: manifest.style, tileSize: 250, split: true });
+      expect(sh.triangles).toBe(one.shell.triangles + (one.detail ? one.detail.triangles : 0));
+    }
+    expect(used).toBeGreaterThan(8);
+  }, 60000);
+});
+
+describe('fronts: a part of a relief quarter is culled on its own', async () => {
+  const { outsideShadowBox } = await import('../src/world/layers/buildings.js');
+  const { OrthographicCamera } = await import('three');
+  it('reads the box at an offset', () => {
+    const c = new OrthographicCamera(-40, 40, 40, -40, 1, 600);
+    c.position.set(0, 300, 0);
+    c.lookAt(0, 0, 0);
+    c.updateMatrixWorld(true);
+    const boxes = new Float32Array([200, 0, 0, 210, 10, 10, -5, 0, -5, 5, 10, 5]);
+    expect(outsideShadowBox(boxes, c, 0)).toBe(true);
+    expect(outsideShadowBox(boxes, c, 6)).toBe(false);
+  });
+});

@@ -29,11 +29,14 @@ from vwe_common import STYLES, City, load_json, log, save_json  # noqa: E402
 from vwe_dates import facade_phase, osm_date_constraint, parse_heritage, parse_osm_date  # noqa: E402
 from vwe_people import NameIndex, norm_list, people_in_prose  # noqa: E402
 from vwe_style import (ERA_OF, HISTORIC, INDUSTRIAL_TYPES, RESIDENTIAL, SACRED_TYPES, STYLE_YEARS,  # noqa: E402
-                       UTILITY_TYPES, WD_STYLE, brick_hint, pick, series_says_pre1917, style_from_osm_tag,
+                       UTILITY_TYPES, WD_STYLE, brick_hint, fits, pick, series_says_pre1917, style_from_osm_tag,
                        style_from_series, style_from_wd, style_from_wv, style_from_year, unit)
 
 # Register years that are fillers, not dates (measured: under 25 % of them fall within 5 years of the heritage dating).
-GKH_PLACEHOLDER_YEARS = {1798, 1828, 1846, 1916, 1917}
+# 1756, 1777 and 1806 added after the second fact check (sources.md 5.4): 26, 22 and 24 rows against a mean of 0.1,
+# 0.6 and 3.8 in the 7 years on either side; 2 of 14, 1 of 10 and 8 of 15 agree with a heritage phase within 5
+# years, against 80 % for an ordinary year of 1840-1914.
+GKH_PLACEHOLDER_YEARS = {1756, 1777, 1798, 1806, 1828, 1846, 1916, 1917}
 NEIGH_RADIUS = 250.0       # m: sourced buildings further away do not vote
 KERNEL = 40.0              # m: distance at which a vote halves
 W_SAME_PLOT = 8.0          # same street and house number (a courtyard wing of a dated front house)
@@ -108,6 +111,13 @@ def heritage_architects(phases, chosen, names, author='', limit: int = 3) -> str
     order = ([chosen] if chosen is not None else []) + [p for p in phases if p is not chosen and p.kind != 'skip'
                                                         and p.y0 < 1918]
     people = [x for ph in order for x in ph.architects]
+    if chosen is not None and not chosen.architects and chosen in phases:
+        # the dated front names nobody: an architect the record dates to a later phase altered it and did not
+        # design it (Sampsonievsky Cathedral, 1728-1740: Aplaksin and Lanceray are named for 1909; second fact
+        # check, 5.4). An architect named before any date may belong to any phase and stays.
+        k = phases.index(chosen)
+        people = [x for ph in order for x in ph.architects
+                  if ph not in phases[k + 1:] or any(x is g for g in ph.guessed)]
     if not phases:                        # an undated record: every architect it names
         people = [x for x in people_in_prose(author) if x.role == 'arch']
     out = []
@@ -227,6 +237,13 @@ def sourced_facts(b, j, items, labels, landmark, names=None):
     if wv:
         f, sure = facade_phase(phases, wv['name'], wv['protection'], want, lv)
         out['listed'] = True
+
+    def first_phase_style(y):
+        # a style claim that does not come from the register's phase list: an unambiguous OSM tag, or the Wikidata
+        # style word read at the exact OSM / Wikidata year
+        if named and not ambiguous_word:
+            return named
+        return style_from_wd(wd_qs, y) if wd_qs else None
     for key in ('start_date', 'building:year_built', 'year_of_construction', 'year_built', 'date_start'):
         v = tags.get(key)
         if not v:
@@ -242,6 +259,11 @@ def sourced_facts(b, j, items, labels, landmark, names=None):
         if not it.get('inception') or not wd_building_date(it):
             continue                      # an organisation's founding date is not the building's date
         y, prec = it['inception'][0]
+        # several inceptions: the one inside a register phase is the building's, an earlier one is the founding of
+        # the institution or a predecessor (Tuchkov Buyan: 1726 and 1763, register 1763-1772)
+        inside = [v for v in it['inception'] if v[1] >= 9 and any(p.y0 - 2 <= v[0] <= p.y1 + 2 for p in live)]
+        if len(it['inception']) > 1 and inside:
+            y, prec = inside[0]
         if not 1700 <= y <= 2030:
             continue
         if prec >= 9:
@@ -280,10 +302,25 @@ def sourced_facts(b, j, items, labels, landmark, names=None):
             if f in hit:
                 sure = True
                 break
+            first_only = hit == [live[0]]
             hit = [p for p in hit if p.y0 > live[0].y1]
             if hit:
                 f, sure = hit[-1], True
                 break
+            if first_only and f is not live[0]:
+                # the year falls into the first phase only and a style named outside the register fits that phase
+                # and not the guessed later one: the first building stands, the later phases added a storey or a
+                # porch (Assignation Bank: OSM 1783..1790, Wikidata classicism, Bertels' storey of 1903-1904;
+                # second fact check of sources.md 5.4)
+                s1 = first_phase_style(c[1])
+                if s1 and fits(s1, live[0].rep) and not fits(s1, f.rep):
+                    f, sure = live[0], True
+                    break
+    if f is not None and f.century and lv is not None and lv >= TALL_OLD and f.rep < OLD_MAX:
+        # "кон. XVIII в." on a house of five storeys or more dates a predecessor, like the century of an OSM date:
+        # it says "before 1917" and gives no year and no style (second fact check of sources.md 5.4)
+        out['pre1917'] = True
+        f = None
     if f is not None:
         later = f is not live[0] and f.y0 > live[0].y1
         if f.exact and sure:
@@ -305,6 +342,13 @@ def sourced_facts(b, j, items, labels, landmark, names=None):
         # of the phase was a guess, only a year a generation older than it gives way.
         gap = 2 if sure else REBUILD_GAP
         cand = [(c[0] + 10 if (not c[3].startswith('heritage') and c[1] < f.y0 - gap) else c[0],) + c[1:] for c in cand]
+    if live and f is not None:
+        # a year from OSM or Wikidata a generation before every phase of the register dates a predecessor or the
+        # founding of the institution, not this building (Academy printing house: Wikidata 1727, register
+        # 1808-1810; second fact check of sources.md 5.4)
+        y_first = min(p.y0 for p in live)
+        cand = [(c[0] + 10 if (c[0] < 10 and not c[3].startswith('heritage') and c[1] < y_first - REBUILD_GAP)
+                 else c[0],) + c[1:] for c in cand]
     yr = None
     if cand:
         cand.sort()
@@ -372,6 +416,8 @@ def sourced_facts(b, j, items, labels, landmark, names=None):
         for k in ('yr', 'ar', 'c', 'rc', 'h', 'lv', 'architect'):
             if k in landmark:
                 out[k] = landmark[k]
+        if not out.get('architect'):
+            out.pop('architect', None)        # "architect": "" in the table: nobody is known to have designed it
         if landmark.get('n') and not tags.get('name'):
             out['n'] = landmark['n']          # OSM's own name stays when there is one
         if 'ar' in landmark:

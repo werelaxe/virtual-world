@@ -243,6 +243,24 @@ describe('modern classes: geometry', () => {
     expect(s.get(SURF_SHEET) || 0).toBeGreaterThanOrEqual(4 * 8);
     expect(s.get(SURF_WINDOW) || 0).toBe(0);
   });
+
+  it('gives a substation a louvre over each door, so that its door wall is no blank cube face', () => {
+    const tile = { i: 0, j: 0, ways: WAYS, buildings: [{ id: 16, k: 'transformer_tower', h: 4.2, lv: 1, rs: 'flat', rh: 0, era: 'soviet', ar: 'utility', p: [rc(210, 120, 217, 126)], wf: [[2, 2, 2, 2]] }] };
+    const plan = planTile(tile, STYLE);
+    const vp = plan.volumes.find((v) => v.bid === 16);
+    expect(vp && vp.util).toBeTruthy();
+    const front = vp.util.open.get(vp.util.front.index);
+    const doors = front.filter((o) => o.pat !== undefined && !o.louvre);
+    const louvres = front.filter((o) => o.louvre);
+    expect(doors.length).toBeGreaterThan(0);
+    expect(louvres.length).toBe(doors.length);
+    for (const d of doors) {
+      const l = louvres.find((o) => o.x0 > d.x0 && o.x1 < d.x1);
+      expect(l).toBeTruthy();
+      expect(l.y0).toBeGreaterThan(d.y1);
+      expect(l.y1).toBeLessThan(vp.H);
+    }
+  });
 });
 
 describe('present-day layer (architecture.md 7)', () => {

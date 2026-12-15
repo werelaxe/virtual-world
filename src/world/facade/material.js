@@ -160,7 +160,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
       c = mix(c, vec3(dot(c, vec3(0.33))) * 0.85, smoothstep(0.3, 0.2, pch) * (mat == 13 ? 0.55 : 0.3));
     }
     // a carriage passage: a dark tunnel lit only from its two ends (no sky, no sun inside), worn and sooty
-    if (mat == 14) c *= 0.62 * mix(0.72, 1.0, smoothstep(1.5, 1.56, wp.y));
+    if (mat == 14) c = mix(c, vec3(dot(c, vec3(0.33))), 0.4) * 0.62 * mix(0.72, 1.0, smoothstep(1.5, 1.56, wp.y));
     if (mat == 1 || mat == 2) {
       // rustication: grooves every 0.42 m, bevelled; blocks staggered for the block kind
       float gh = 0.42;
@@ -362,8 +362,9 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float dayShop = lit == 2 ? 1.0 - clamp(uNight * 2.5, 0.0, 1.0) : 0.0;
   // at night too a shop shows its goods lit and in colour in front of a dimmer room, never black cut-outs; under
   // their spots the goods keep their full colour (the glass greys them only by day)
-  vec3 gT = mix(goodsTint * goodsTint * 1.6, goodsTint, dayShop);
-  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.55 + 0.45 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
+  vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 2.0), vec3(0.05));
+  vec3 gT = mix(gN * gN * 1.7, goodsTint, dayShop);
+  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.45 + 0.55 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
   emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * roomLight);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
@@ -626,17 +627,19 @@ if (facOn) {
     if (vFacCell.y > 0.5) {
       // flat level (far): the handrail, the bottom rail and the posts; the fine bars are not resolved there
       a = max(facLine(abs(m.y - 0.96), 0.04, px), facLine(abs(m.y - 0.08), 0.035, px));
-      a = max(a, facLine(abs(fract(m.x / 0.55) - 0.5) * 0.55, 0.018, px));
+      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, 0.018, px));
     }
     else if (pat == 4) {
-      // a cast console: a solid web between the wall bar, the strap under the slab and the strut, pierced by a
-      // scroll and a small eye (an outline of thin bars read as a wireframe triangle, and broke into dots far away)
-      float web = step(m.x * 0.6, m.y + 0.015);
-      float scroll = 1.0 - step(0.055, length(m - vec2(0.15, 0.36)));
-      float eye = 1.0 - step(0.03, length(m - vec2(0.31, 0.44)));
-      a = web * (1.0 - scroll * (1.0 - facLine(abs(length(m - vec2(0.15, 0.36)) - 0.022), 0.012, px))) * (1.0 - eye);
+      // a cast console: the wall bar, the strap under the slab and a web between them whose lower edge curves
+      // in (a quarter ellipse from the foot on the wall to the tip under the slab), with a scroll cut through it
+      // as a thin C that closes up with distance. (An outline of thin bars read as a wireframe triangle, a solid
+      // straight web as a black pennant with a hole.)
+      float web = step(1.0, length(vec2(m.x / 0.8 - 1.0, m.y / 0.5)));
+      vec2 sc = m - vec2(0.115, 0.395);
+      float slit = facLine(abs(length(sc) - 0.045), 0.009, px) * (1.0 - step(0.0, sc.x) * step(sc.y, 0.0));
+      a = web * (1.0 - slit);
       a = max(a, facLine(abs(m.x), 0.035, px));
-      a = max(a, step(0.46, m.y));
+      a = max(a, step(0.465, m.y));
     } else if (pat == 5) {
       // a gate leaf: frame, bars, a rail in the middle
       float bx = abs(fract(m.x / 0.13) - 0.5) * 0.13;
@@ -649,6 +652,9 @@ if (facOn) {
       a = max(a, facLine(abs(m.y - 0.97), 0.025, px));
       a = max(a, facLine(abs(m.y - 0.08), 0.02, px));
       a = max(a, facLine(abs(m.y - 0.8), 0.012, px));
+      // every fourth bar a heavier post, as at the flat level: when the fine bars drop out with distance the
+      // railing keeps its rails and posts instead of thinning to two lines (and does not change at the swap)
+      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, 0.016, px));
       if (pat == 1) {
         vec2 c = vec2(fract(m.x / 0.24) * 0.24 - 0.12, m.y - 0.885);
         a = max(a, facLine(abs(length(c) - 0.07), 0.009, px));

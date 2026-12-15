@@ -23,6 +23,9 @@ class Phase:
     kind: str = ''        # '' build, 'rebuild', 'extend', 'skip' (restoration, pedestal, design date ...)
     note: str = ''
     people: list = field(default_factory=list)   # vwe_people.Person named for this phase (parse_heritage only)
+    century: bool = False  # dated by a part of a century ("сер. XVIII в.", "кон. XIX в."), not by years
+    decade: bool = False   # dated by a decade ("1730-е гг.", "1720-1730-е гг."), not by years
+    guessed: list = field(default_factory=list)  # people of `people` named before any date: their phase is a guess
 
     @property
     def architects(self):
@@ -103,6 +106,8 @@ def parse_heritage(year: str, author: str):
             target = before[-1] if before else (lead if lead is not None else (spans[0][2] if spans else None))
             if target is not None:
                 target.people.append(p)
+                if not before:
+                    target.guessed.append(p)
     return [ph for _, _, ph in ys] + [ph for _, _, ph in au]
 
 
@@ -124,7 +129,7 @@ def _scan(text: str):
                 q = rng
                 break
         y0, y1 = _century_range(CENT[m.group('c')], q)
-        found.append([m.start(), m.end(), y0, y1])
+        found.append([m.start(), m.end(), y0, y1, 'century'])
     # join "кон. XVIII - нач. XIX вв." into one period
     found.sort()
     merged = []
@@ -136,7 +141,7 @@ def _scan(text: str):
             merged.append(f)
     found = merged
     for m in _TOKEN.finditer(s):
-        if any(a <= m.start() < b for a, b, _, _ in found):
+        if any(a <= m.start() < b for a, b, _, _, _ in found):
             continue
         before = s[max(0, m.start() - 12):m.start()]
         if re.search(r'(?:№|n|д\.|дом|кв\.)\s*$', before):
@@ -156,10 +161,10 @@ def _scan(text: str):
             e = int(t) if len(t) == 4 else (int(m.group('y1')) // 100) * 100 + int(t)
             if e >= int(m.group('y1')):
                 y1 = e + (9 if m.group('d2') else 0)
-        found.append([m.start(), m.end(), y0, y1])
+        found.append([m.start(), m.end(), y0, y1, 'decade' if (m.group('d1') or m.group('d2')) else ''])
     found.sort()
     out = []
-    for i, (a, b, y0, y1) in enumerate(found):
+    for i, (a, b, y0, y1, vague) in enumerate(found):
         nxt = found[i + 1][0] if i + 1 < len(found) else len(s)
         after = masked[b:min(nxt, b + 70)]
         pm = re.match(r'\s*(?:гг?\.?|в\.?|вв\.?|года?)?\s*\(([^)]*)\)', after)
@@ -175,7 +180,8 @@ def _scan(text: str):
             kind = 'extend'
         if re.search(r'(?:ранее|до)\s*$', pre):
             y0 = y0 - 20
-        out.append((a, b, Phase(y0, y1, kind, re.sub(r'\s+', ' ', note).strip())))
+        out.append((a, b, Phase(y0, y1, kind, re.sub(r'\s+', ' ', note).strip(), century=vague == 'century',
+                                 decade=vague == 'decade')))
     return out
 
 
@@ -200,7 +206,8 @@ def facade_phase(phases, name: str = '', protection: str = '', want_years=None, 
     4. One phase before 1918: that one (sure).
     5. An explicit rebuild ("перестройка", "переделка фасада", "реконструкция") before 1918: the last one (sure).
     6. Minor phases do not make a front: a phase whose only named people are engineers, sculptors or craftsmen,
-       and a one-year phase that follows a campaign of several years (an alteration: 1912 after 1891-1896).
+       and a one-year phase that follows a campaign of several years (an alteration: 1912 after 1891-1896). A
+       century or decade phrase is no campaign ("сер. XVIII в., 1862 г.": 1862 is the house that stands).
     7. Five storeys or more cannot be an 18th or early 19th century front: the last major phase from 1850 on.
     8. Monumental buildings (palace, church, theatre, museum, station, staff ..., read from the name outside
        brackets: "Дом Волконских (Музей-квартира Пушкина)" is a house that holds a museum) take the first phase
@@ -246,7 +253,10 @@ def facade_phase(phases, name: str = '', protection: str = '', want_years=None, 
 def _minor(p, earlier) -> bool:
     if p.technical:
         return True
-    return p.span == 0 and any(q.span >= 1 for q in earlier)
+    # a one-year phase after a building campaign of several years is an alteration; a century or decade phrase
+    # before it ("сер. XVIII в., 1862 г.", "1730-е гг. | 1864 г., арх. Л.Ф. Фонтана") is no campaign: it is the
+    # vague date of the first building (second fact check, 5.4)
+    return p.span == 0 and any(q.span >= 1 and not (q.century or q.decade) for q in earlier)
 
 
 def parse_osm_date(v: str):

@@ -5,8 +5,8 @@ Written for the person who turns these values into facades.
 
 Every number below is marked by its origin:
 
-- **measured**: counted by the scripts in `tools/enrich/` on the run of 2026-12-15, after the fixes of 5.4 (where a
-  number changed, the value of the 2026-12-14 run is sometimes given as "was");
+- **measured**: counted by the scripts in `tools/enrich/` on the last run of 2026-12-15, after the fixes of 5.4 and
+  of its second check (where a number changed, the value of an earlier run is sometimes given as "was");
 - **sourced**: taken from a register or a tag;
 - **own estimate**: a constant or a table chosen by the author of the scripts. Change these freely.
 
@@ -19,12 +19,12 @@ negated relation id for a multipolygon, as a string. All 25,192 buildings that t
 | key | type | present on | meaning |
 |---|---|---:|---|
 | `ar` | string | 25,192 | style class, one of the 14 below. Always present |
-| `arSrc` | string | 25,192 | origin of `ar`: `tag`, `source`, `year`, `estimate` (section 6). `source` includes the 92 buildings of the hand-made landmark table that it gives a style (the 4 museum ships are `estimate`) |
-| `yr` | int | 9,677 | best known year of the present street front; for `gkh` the register's construction year (section 5) |
-| `yrSrc` | string | 9,677 | origin of `yr`. **Not in the original field list**: an extra key, ignore it if not wanted |
+| `arSrc` | string | 25,192 | origin of `ar`: `tag`, `source`, `year`, `estimate` (section 6). `source` includes the 100 buildings of the hand-made landmark table that it gives a style (the 4 museum ships are `estimate`) |
+| `yr` | int | 9,647 | best known year of the present street front; for `gkh` the register's construction year (section 5) |
+| `yrSrc` | string | 9,647 | origin of `yr`. **Not in the original field list**: an extra key, ignore it if not wanted |
 | `n` | string | 3,302 | name from the heritage list or Wikidata, only where OSM has no `name` |
-| `architect` | string | 3,914 | architects only (no sculptors, engineers, restorers), nominative, one format «И. О. Фамилия», `; ` separated, at most three, the architect of the dated front first (section 5.4, fault 9) |
-| `c` | `#rrggbb` | 64 | wall colour. Only from the landmark table: the colours of `landmarks.md` where it gives one, otherwise **own estimate from memory** (section 8) |
+| `architect` | string | 3,913 | architects only (no sculptors, engineers, restorers), nominative, one format «И. О. Фамилия», `; ` separated, at most three, the architect of the dated front first (section 5.4, fault 9) |
+| `c` | `#rrggbb` | 65 | wall colour. Only from the landmark table: the colours of `landmarks.md` where it gives one, otherwise **own estimate from memory** (section 8) |
 | `rc` | `#rrggbb` | 1 | roof colour, same origin |
 
 `lv` and `h` are never written: no open source reached from this machine gives storeys or heights that OSM lacks.
@@ -42,7 +42,7 @@ Style vocabulary: `petrine_baroque`, `baroque`, `classicism`, `eclectic`, `brick
 several construction phases), `osm`, `osm~` (approximate tag such as `~1730` or `1860s`), `wikidata`, `wikidata~`
 (decade precision), `gkh` (housing register), `landmark` (hand table). A `~` means "within about 25 years".
 
-How to read the pair `yr` + `ar`: **`ar` decides the look.** In 52 buildings (measured; was 66) the year lies more than
+How to read the pair `yr` + `ar`: **`ar` decides the look.** In 45 buildings (measured; was 66, then 52) the year lies more than
 10 years outside the range of the style, because the only known year is the first construction and the style comes
 from a tag or a register that describes the later front. Do not derive a style from `yr` when `ar` is there.
 
@@ -51,23 +51,25 @@ from a tag or a register that describes the later front. Do not derive a style f
 | | buildings | share | share of footprint area |
 |---|---:|---:|---:|
 | all buildings in the rectangle | 25,192 | 100 % | 100 % |
-| with a sourced year | 9,677 | 38.4 % | |
-| style from an OSM tag (`tag`) | 803 | 3.2 % | 4.9 % |
-| style named by a register (`source`) | 1,034 | 4.1 % | 9.0 % |
-| style from a sourced year (`year`) | 8,085 | 32.1 % | 42.5 % |
-| style estimated (`estimate`) | 15,270 | 60.6 % | 43.6 % |
-| of these: by a rule on building type or land use | 6,187 | 24.6 % | |
-| of these: from dated neighbours | 9,083 | 36.1 % | |
+| with a sourced year | 9,647 | 38.3 % | |
+| style from an OSM tag (`tag`) | 802 | 3.2 % | 4.9 % |
+| style named by a register (`source`) | 1,040 | 4.1 % | 9.0 % |
+| style from a sourced year (`year`) | 8,050 | 32.0 % | 42.4 % |
+| style estimated (`estimate`) | 15,300 | 60.7 % | 43.7 % |
+| of these: by a rule on building type or land use | 6,185 | 24.6 % | |
+| of these: from dated neighbours | 9,115 | 36.2 % | |
 
 The fixes of 5.4 cost 50 sourced years (9,727 before): 67 first-construction years below 1840 on buildings of five
 storeys or more (66 of them from the housing register), 18 heritage records refused on new buildings, and
-institution founding dates from Wikidata are no longer used as years; 40 buildings gained a year.
+institution founding dates from Wikidata are no longer used as years; 40 buildings gained a year. The second check
+(5.4) cost 30 more (9,647): 32 housing-register years of the filler years 1756, 1777 and 1806 and one century phrase on
+a five-storey house were dropped, three landmark buildings gained a year.
 
 Before this work OSM alone gave a year for 698 buildings (2.8 %) and a style for 776 (3.1 %).
 
 What the registers change (measured by running the same chain with no register configured): from OSM tags alone
 the estimator spreads the 406 `stalinist_neoclassicism` tags over the city and returns 3,051 Stalinist and 3,584
-eclectic buildings; with the registers it returns 932 and 8,254 (2026-12-14 run, before 5.4: 925 and 8,115).
+eclectic buildings; with the registers it returns 934 and 8,424 (2026-12-14 run, before 5.4: 925 and 8,115).
 
 The estimated share is large by count and smaller by area because most undated buildings are courtyard wings,
 sheds, garages and works buildings. Share of buildings with a sourced style (measured):
@@ -86,8 +88,8 @@ sheds, garages and works buildings. Share of buildings with a sourced style (mea
 | front houses on набережная реки Фонтанки | 160 | 76.9 % |
 | front houses on Садовая улица | 157 | 52.2 % |
 
-(Re-measured 2026-12-15 with one script on the old and the new file; the old file gives the earlier column within
-0.7 points. The small losses are five-storey houses whose only year was a pre-1840 housing-register year: they keep
+(Re-measured on the first run of 2026-12-15 with one script on the old and the new file; the old file gives the
+earlier column within 0.7 points. Not re-measured after the second check, which changed 188 sourced values. The small losses are five-storey houses whose only year was a pre-1840 housing-register year: they keep
 "before 1917" and their style is now estimated.)
 
 So a walk along a main street of the centre meets a sourced front four times out of five; the courtyards behind
@@ -225,13 +227,22 @@ Checks added after the fact check of 5.4 (`build.py`, `sourced_facts`):
 - five storeys or more: a year before 1840 from OSM, Wikidata or the housing register is dropped and the building
   keeps only "before 1917" (fault 1). A heritage phase before 1840 on such a building stays: the register chose it
   with the storeys in view (rule 7 of 5.3), and houses of five and six storeys from the 1820s and 1830s exist
-  (Nevsky 30, 1829-1831). 47 buildings remain with a year before 1840 at five storeys or more, all from the
-  heritage list (was 105, 67 of them from the housing register);
+  (Nevsky 30, 1829-1831). 33 buildings remain with a year before 1840 at five storeys or more, all from the
+  heritage list (was 105, 67 of them from the housing register; 47 after the first fixes);
 - every phase of the heritage record lies before 1918: a year from 1918 on from another source is the founding of
   the institution or a repair, and is dropped (BDT: Wikidata 1919, the year of the theatre company);
 - a Wikidata inception is used only when the item's class is a building, never for an institution that is not
   also classed as a building;
 - a century (`C18`, `late C18`) is not a year: it says "before 1917" and gives no style (fault 6).
+
+Added after the second check (5.4):
+
+- an OSM or Wikidata year more than 20 years before every phase of the heritage record ranks after the register: it
+  dates a predecessor or the founding of the institution (Academy printing house: Wikidata 1727, register 1808-1810);
+- a Wikidata item with several inceptions gives the one that falls into a register phase (Tuchkov Buyan: 1726 and
+  1763, register 1763-1772);
+- a heritage phase dated only by a part of a century ("кон. XVIII в.") before 1840 on a building of five storeys or
+  more says "before 1917" and gives no year, like the century of an OSM date.
 
 Agreement between sources on the same building, share within 5 years (measured):
 
@@ -245,9 +256,12 @@ Agreement between sources on the same building, share within 5 years (measured):
 
 ### 5.3 Traps in the year data
 
-**Filler years in the housing register.** 1917, 1916, 1798, 1828 and 1846 are entered when the real year is
+**Filler years in the housing register.** 1917, 1916, 1798, 1828, 1846, 1756, 1777 and 1806 are entered when the real year is
 unknown. Measured against the heritage list: 1917 agrees within 5 years in 12 % of 648 rows, 1798 in 4 % of 108,
-1916 in 21 % of 189, 1828 in 25 % of 82 (a normal year such as 1910 agrees in 93 %). These five years are never
+1916 in 21 % of 189, 1828 in 25 % of 82 (a normal year such as 1910 agrees in 93 %). The last three were found by
+the second check: 26, 22 and 24 rows in one year against a mean of 0.1, 0.6 and 3.8 in the seven years on either
+side; within 5 years of any heritage phase 2 of 14, 1 of 10 and 8 of 15 agree (an ordinary year of 1840-1914: 80 %
+by the same count; 1806 is the weakest case). These eight years are never
 used as a year. They still say "built before 1917", which the estimator uses.
 
 **The housing register gives the first construction.** Zakharyevskaya 23 is 1832 there and "1832, 1911-1913" in
@@ -267,7 +281,8 @@ phase (`facade_phase`):
 5. an explicit rebuild ("перестройка", "переделка фасада") before 1918 by an architect: the last one (a rebuild by
    an engineer alone is a repair: Peter and Paul Cathedral 1857-1858, Zhuravsky);
 6. minor phases make no front: one whose only named people are engineers, sculptors or craftsmen, and a one-year
-   phase after a campaign of several years;
+   phase after a campaign of several years. A phase dated only by a part of a century or a decade ("сер. XVIII в.",
+   "1730-е гг.") is no campaign: "1730-е гг. | 1864 г., арх. Л.Ф. Фонтана" is Fontana's house of 1864 (second check);
 7. five storeys or more: the last major phase from 1850 on;
 8. a palace, church, theatre, museum, station (read from the name outside brackets) takes the first phase that
    names an architect before 1900; the choice is sure only when no later major phase names an architect, otherwise
@@ -277,15 +292,20 @@ phase (`facade_phase`):
 
 A guessed phase that an exact OSM or Wikidata year falls into (± 2 years) becomes sure; a year that falls into a
 later phase moves the choice there (Mariinsky Palace: register "1762-1768, 1839-1844", Wikidata 1839). A year that
-falls only into the first phase settles nothing, since OSM and Wikidata usually give the first construction.
+falls only into the first phase settles nothing, since OSM and Wikidata usually give the first construction, unless
+a style named outside the register (an unambiguous OSM tag, or the Wikidata style word read at that year) fits the
+first phase and not the guessed one: then the first phase stands and the later ones added a storey or a porch
+(Assignation Bank: OSM 1783..1790, Wikidata classicism, Bertels' storey of 1903-1904; second check).
 
 No rule for step 9 agrees with OSM dates in more than 50 to 64 % of cases (measured before 5.4), so these years are
-ranked below exact OSM and Wikidata years. 1,098 buildings carry a `heritage~` year (was 975).
+ranked below exact OSM and Wikidata years. 1,080 buildings carry a `heritage~` year (was 975, then 1,098).
 
 Scored on two truth sets with the landmark table switched off (`yr` within 5 years, `ar` equal; measured): the
-years and styles that the landmark table gives by hand, 46 of 82 years and 67 of 92 styles right (old rules: 38 and
-62); the examples of 5.4, 19 of 19 years and 17 of 19 styles (old rules: 5 and 2; the two left are the random draw of
-6.1, fixed in the landmark table).
+years and styles that the landmark table gives by hand, 46 of 90 years and 68 of 100 styles right (first fixes, on
+the smaller table: 46 of 82 and 67 of 92; old rules: 38 and 62); the examples of 5.4, 18 of 19 years and 16 of 19
+styles (old rules: 5 and 2). Two misses are the random draw of 6.1 and the third is the Vorontsov Palace, whose
+footprint the first check had confused with its services (see the second check below); all three are fixed in the
+landmark table.
 
 **Wikidata inception is sometimes the institution's.** The Philharmonia hall had 1921, Petrischule 1709. Only
 items whose class is a building are used; the remaining cases are repaired in the landmark table.
@@ -355,6 +375,56 @@ classicism 1,735 → 1,580 (6.9 % → 6.3 %), eclectic 8,115 → 8,254 (32.2 % �
 and their estimated neighbours) and eclectic → classicism (150). The leave-one-out check of the estimator did not get
 worse: style 58.7 % → 58.9 %, era 86.9 % → 87.0 % (on 9,685 instead of 9,738 known buildings).
 
+**Correction to row 3.** `66519293` is not the Vorontsov Palace: it is the L-shaped services along улица Ломоносова
+(the register's «Службы (три корпуса)», нач. XIX в., 1831-1834, А. К. Кавос, whose point lies inside it). The palace
+is `-1809856` (Садовая 26 литД, with the Maltese chapel at its back; the register's «Дворец» point lies inside it). The
+ensemble rule of fault 3 gave the palace record to the services and the chapel record (1800, Quarenghi) to the
+palace. Both footprints are now in the landmark table: the palace 1757 `baroque` Rastrelli, the services 1834
+`classicism` Cavos.
+
+#### Second check (2026-12-15)
+
+A second independent reader checked 145 buildings after the fixes above: the 25 keys of the table above (24 right),
+the 1,205 distinct architect names (no oblique form left), and about 120 buildings across all eras, districts and
+styles. 10 of those 120 buildings (12 footprints, about 8 %) were wrong, against 19 of 76 in the first check; the
+Petrischule `-1453595` stays open (1915 `art_nouveau` from Collins's phase of 1913-1915, which may only have added a
+storey; not settled). Fixed the same day, in the rules where
+the fault is systematic and in the landmark table otherwise (tests: `test_faults.py`, `test_check2_*`):
+
+| key | the file said | truth | fix | now |
+|---|---|---|---|---|
+| `-349265` Assignation Bank | 1904 `heritage~` `neoclassical_revival` | Quarenghi 1783-1790, classicism; Bertels added a storey | rule: a first phase confirmed by an exact year and a style word (5.3) | 1790 `heritage` `classicism` |
+| `-19826133` South warehouse of the Exchange | 1915 `heritage~` `neoclassical_revival` | Luchini 1826-1832, classicism | the same rule | 1832 `heritage` `classicism` |
+| `-1426086` Rumyantsev mansion | 1886 `heritage~` `eclectic` | Glinka's front of 1824-1827, classicism | landmark table | 1827 `classicism` |
+| `115428587` Gostiny Dvor, outer segment | 1757 `heritage` `baroque` (Rastrelli's unbuilt project) | Vallin de la Mothe 1761-1785 | landmark table (Gostiny Dvor entry) | 1785 `classicism` |
+| `79639194` Academy printing house | 1727 `wikidata` `petrine_baroque` | Porto 1808-1810 | rule: a year a generation before every phase ranks after the register (5.2) | 1810 `heritage` `classicism` |
+| `30352025` Tuchkov Buyan | 1726 `wikidata` | Rinaldi 1763-1772 | rule: the inception inside a register phase (5.2) | 1763 `wikidata` `classicism` |
+| `-6702553` Sea Terminal | 1982 `contemporary` (OSM `postmodern`) | 1977-1982, late Soviet modernism | rule: `postmodern` before 1991 is `soviet_modernism` (6) | 1982 `soviet_modernism` |
+| `222751438` Alexandrinsky New Stage | estimate `classicism` | 2010-2013, Yavein | landmark table (Wikidata has only the opening date, which the cache does not hold) | 2013 `contemporary` |
+| `100016301`, `102048766` General Staff arches | estimate `utility` | Rossi 1819-1829 | landmark table | 1829 `classicism` |
+| `99677590` Anglican church | ~1730 `osm~` | Quarenghi's rebuild of 1814-1815 | landmark table | 1815 `classicism` |
+| `-9907863` Sampsonievsky Cathedral | architect Aplaksin; Lanceray (of 1909) | no generally named architect | rule: an architect the record dates to a later phase is dropped when the front names nobody; table `"architect": ""` | no architect |
+
+Patterns the check measured without verifying single houses, both fixed by rule: the filler years 1756 and 1777 of
+the housing register (11 houses `baroque`, 12 `classicism`; 1806 was reviewed and added too, 9 houses; 5.3), and
+«сер. XVIII в.» becoming 1750 `baroque` on 8 houses, some of five storeys, because a one-year rebuild after a century
+phrase counted as a minor alteration (rule 6 of 5.3). No house has a `heritage~` year of 1750 or a housing-register
+year of 1756, 1777 or 1806 now.
+
+**Wrong after the fix: 0 of the 10** (12 footprints) on the keys checked. Doubtful, not counted: the pass office
+`635547761` (53 m², it shares the bank's record and stays 1904 `neoclassical_revival`), the Botanical Garden
+greenhouses `-1920691` (now 1954 `stalinist` from the joined record «Ботанический музей», 1950-е гг., probably the
+record of another building; was 1823 from Wikidata) and the Pavlovsky Institute `57383938` (now the register's 1849
+`eclectic`; was Wikidata 1807).
+
+Over the whole file, against the file of the first fixes: `ar` changed on 271 buildings (147 of them sourced, the
+rest estimates that follow their neighbours), `yr` on 187 (33 lost a year, 3 gained one), `architect` on 71. Styles:
+classicism 1,580 → 1,443, eclectic 8,254 → 8,424, petrine baroque 67 → 44, baroque 43 → 22, the others within ± 10.
+Most of the flow (classicism → eclectic 150, Petrine Baroque → eclectic 19, Baroque → eclectic 16) comes from rule 6:
+houses whose register gives the first building only a century or a decade ("кон. XVIII в., 1877 г., арх. Ф.Л.
+Миллер") now take the dated rebuild by the named architect, as rule 9 intends. Leave-one-out: style 58.9 % → 59.6 %,
+era 87.0 % → 86.9 % (9,654 known buildings).
+
 ## 6. The style
 
 Order of evidence, first hit wins. The value of `arSrc` is in brackets.
@@ -363,7 +433,8 @@ Order of evidence, first hit wins. The value of `arSrc` is in brackets.
 2. OSM `building:architecture` (`tag`). 776 buildings have the tag; the value table is `OSM_ARCH` in
    `vwe_style.py` (47 spellings). Ambiguous words are settled by the year: `neoclassicism` means classicism before
    1880, the revival up to 1925, Stalinist after; with no year, five storeys or more mean the revival. `modern`
-   means Art Nouveau before 1918. `baroque` at or before 1740 means Petrine Baroque.
+   means Art Nouveau before 1918. `baroque` at or before 1740 means Petrine Baroque. `postmodern` before 1991
+   means late Soviet modernism (the Sea Terminal of 1977-1982; second check of 5.4).
 3. A style named by a register (`source`): the heritage list marks three styles (`модерн` 611 buildings,
    `конструктивизм` 116, `совмод` 8, measured); Wikidata P149 is mapped through `WD_STYLE` (49 items; "baroque" with
    a year from 1771 to 1840 is read as classicism, after 1840 as eclectic). Revival words (neo-Renaissance,
@@ -418,13 +489,13 @@ table; a street has the right mix.
 
 ## 7. The estimate
 
-For 15,270 buildings no register and no tag says anything. `build.py` decides in this order.
+For 15,300 buildings no register and no tag says anything. `build.py` decides in this order.
 
-Rules that need no neighbour (6,187 buildings; the rules are own estimates, the counts measured):
+Rules that need no neighbour (6,185 buildings; the rules are own estimates, the counts measured):
 
 | condition | style | buildings |
 |---|---|---:|
-| `building=` garage, garages, shed, kiosk, service, roof, guardhouse, toilets, carport, greenhouse, container ... (32 values, `UTILITY_TYPES`), or an untyped building with a `power` tag | `utility` | 3,943 with the next row |
+| `building=` garage, garages, shed, kiosk, service, roof, guardhouse, toilets, carport, greenhouse, container ... (32 values, `UTILITY_TYPES`), or an untyped building with a `power` tag | `utility` | 3,941 with the next row |
 | `building=` industrial, warehouse, factory, manufacture, depot, hangar ... (12 values, `INDUSTRIAL_TYPES`) | `industrial`; `brick_style` if a register says pre-1917 | |
 | untyped, footprint under 30 m², no address, no name | `utility` | 781 |
 | untyped on `landuse=garages` | `utility` | 20 |
@@ -435,7 +506,7 @@ Rules that need no neighbour (6,187 buildings; the rules are own estimates, the 
 | large modern building with no documenting tag (`wikidata`, `heritage`, `start_date`, `architect` ...) and no sign of pre-1917: a shopping centre of 1,500 m² or more | `contemporary` | 14 |
 | the same: a hotel of 1,500 m² and 6 storeys or more, or an office or commercial building of 8 storeys or more | the better of `soviet_modernism` and `contemporary` in the neighbour vote | 9 + 50 |
 
-Neighbour vote (9,083 buildings). Every building whose style is sourced votes for buildings within 250 m:
+Neighbour vote (9,115 buildings). Every building whose style is sourced votes for buildings within 250 m:
 
 ```
 weight = 1 / (1 + (distance / 40 m)^2)
@@ -463,27 +534,28 @@ multiplied by how common the building's storey bucket and type bucket are within
 
 All constants are own estimates and sit at the top of `build.py`.
 
-How good it is (measured, leave-one-out: each of the 9,685 buildings with a sourced style is estimated as if it had
-none; 2026-12-14, before 5.4: 9,738 buildings, 58.7 %, 86.9 %, 43.2 %):
+How good it is (measured, leave-one-out: each of the 9,654 buildings with a sourced style is estimated as if it had
+none; 2026-12-14, before 5.4: 9,738 buildings, 58.7 %, 86.9 %, 43.2 %; after the first fixes: 9,685, 58.9 %, 87.0 %,
+43.5 %):
 
 | | value |
 |---|---:|
-| same style class | 58.9 % |
-| same era | 87.0 % |
-| baseline, always `eclectic` | 43.5 % |
+| same style class | 59.6 % |
+| same era | 86.9 % |
+| baseline, always `eclectic` | 44.4 % |
 
 Where it fails (rows: sourced style, columns: estimate; the main cells only):
 
 | sourced | eclectic | classicism | art_nouveau | neoclassical_revival | brick_style | own class correct |
 |---|---:|---:|---:|---:|---:|---:|
-| eclectic (4,211) | 3,217 | 252 | 409 | 91 | 126 | 76 % |
-| art_nouveau (1,347) | 697 | 36 | 446 | 56 | 42 | 33 % |
-| classicism (835) | 422 | 319 | 25 | 8 | 39 | 38 % |
-| neoclassical_revival (387) | 193 | 13 | 92 | 38 | 17 | 10 % |
-| brick_style (358) | 62 | 10 | 11 | 6 | 244 | 68 % |
-| stalinist (618) | 143 | 9 | 55 | 14 | 8 | 52 % |
+| eclectic (4,286) | 3,317 | 224 | 410 | 92 | 127 | 77 % |
+| art_nouveau (1,354) | 709 | 29 | 446 | 57 | 43 | 33 % |
+| classicism (757) | 406 | 261 | 20 | 9 | 39 | 34 % |
+| neoclassical_revival (391) | 199 | 13 | 93 | 37 | 16 | 9 % |
+| brick_style (361) | 65 | 9 | 11 | 6 | 245 | 68 % |
+| stalinist (619) | 146 | 8 | 54 | 14 | 8 | 52 % |
 | khrushchev (713) | 64 | 2 | 34 | 6 | 10 | 73 % |
-| contemporary (641) | 110 | 8 | 63 | 11 | 7 | 59 % |
+| contemporary (641) | 110 | 9 | 63 | 10 | 7 | 59 % |
 
 Read it this way: an estimated building is in the right era six times out of seven; which of the pre-1917 styles it
 gets is right for the district as a mix and often wrong for the individual house. Treat `arSrc: "estimate"` as
@@ -491,7 +563,7 @@ gets is right for the district as a mix and often wrong for the individual house
 
 ## 8. The landmark table
 
-`tools/enrich/cities/spb_landmarks.json`: 86 entries, 98 footprints (measured; was 80 and 89). It overrides everything for the
+`tools/enrich/cities/spb_landmarks.json`: 91 entries, 104 footprints (measured; was 80 and 89, then 86 and 98). It overrides everything for the
 buildings a visitor recognises: year of the present front, style, architect and a wall colour.
 
 - Year, style, architect: textbook facts **written from memory by the author, not fetched**. They repair register
@@ -499,7 +571,7 @@ buildings a visitor recognises: year of the present front, style, architect and 
   to the Old Hermitage record, built 1842-1851), City Duma (1752, the present building 1847-1852), Kunstkamera
   (1887), Philharmonia (1921), Cossack Cathedral of the Exaltation (1749, built 1848-1851), Finland Station (1870,
   the present building 1960), Yubileyny Sports Palace (estimated as classicism).
-- Colours (`c`, 64 buildings; `rc`, 1): the wall colour of `landmarks.md` where the dossier gives one (many of
+- Colours (`c`, 65 buildings; `rc`, 1): the wall colour of `landmarks.md` where the dossier gives one (many of
   those are marked [E] there), otherwise **own estimate from memory of the present paint scheme, not measured.**
   Good enough to tell the pale green Winter Palace from the yellow Admiralty; not good enough to match a
   photograph. OSM tags the Winter Palace `building:colour=aquamarine`, which as a CSS keyword is `#7fffd4`, a neon
@@ -520,6 +592,11 @@ buildings a visitor recognises: year of the present front, style, architect and 
     `#a69c88`, St Isaac's `#9a9c98`, Petrikirche `#e6ddbe` (and `eclectic`);
   - architect names in one format («Ф.-Б. Растрелли», «Ж.-Ф. Тома де Томон», «Б. де Симон», «П. П. Жако»,
     «В. Ф. Бренна»).
+- Changes of the second check of 5.4: added the Vorontsov Palace `-1809856` (1757, `baroque`, Rastrelli) and its
+  services `66519293` (1834, `classicism`, Cavos), the Rumyantsev mansion (1827, Glinka), the Anglican church (1815,
+  Quarenghi), the Alexandrinsky New Stage (2013, `contemporary`, Н. И. Явейн), the outer segment `115428587` to the
+  Gostiny Dvor entry, year, style and architect to the General Staff arches; the Sampsonievsky Cathedral has
+  `"architect": ""` (nobody known; the names of other phases and of Wikidata are dropped).
 - Buildings near Palace Square, the Admiralty, Senate Square and the first blocks of Nevsky that still have no
   colour in the data and get a palette guess that may be wrong (measured 2026-12-15; not set, because neither the
   dossier nor a certain memory gives their colour): Nevsky 13 `-419768` (green), Nevsky 11 `-7087430` (green),
@@ -540,44 +617,47 @@ Styles, with the origin of each:
 
 | `ar` | buildings | share | tag | source | year | estimate |
 |---|---:|---:|---:|---:|---:|---:|
-| petrine_baroque | 67 | 0.3 % | 0 | 13 | 54 | 0 |
-| baroque | 43 | 0.2 % | 1 | 11 | 31 | 0 |
-| classicism | 1,580 | 6.3 % | 25 | 165 | 676 | 714 |
-| eclectic | 8,254 | 32.8 % | 52 | 74 | 4,129 | 3,999 |
-| brick_style | 1,681 | 6.7 % | 38 | 24 | 367 | 1,252 |
-| art_nouveau | 2,158 | 8.6 % | 109 | 578 | 676 | 795 |
-| neoclassical_revival | 613 | 2.4 % | 34 | 46 | 313 | 220 |
+| petrine_baroque | 44 | 0.2 % | 0 | 13 | 31 | 0 |
+| baroque | 22 | 0.1 % | 1 | 10 | 11 | 0 |
+| classicism | 1,443 | 5.7 % | 26 | 172 | 591 | 654 |
+| eclectic | 8,424 | 33.4 % | 52 | 74 | 4,203 | 4,095 |
+| brick_style | 1,683 | 6.7 % | 38 | 24 | 371 | 1,250 |
+| art_nouveau | 2,166 | 8.6 % | 109 | 578 | 683 | 796 |
+| neoclassical_revival | 610 | 2.4 % | 32 | 45 | 320 | 213 |
 | constructivism | 543 | 2.2 % | 95 | 76 | 82 | 290 |
-| stalinist | 932 | 3.7 % | 407 | 10 | 209 | 306 |
+| stalinist | 934 | 3.7 % | 407 | 10 | 210 | 307 |
 | khrushchev | 802 | 3.2 % | 25 | 1 | 687 | 89 |
-| soviet_modernism | 468 | 1.9 % | 12 | 35 | 195 | 226 |
-| contemporary | 1,064 | 4.2 % | 5 | 1 | 654 | 404 |
+| soviet_modernism | 472 | 1.9 % | 13 | 35 | 195 | 229 |
+| contemporary | 1,064 | 4.2 % | 4 | 2 | 654 | 404 |
 | industrial | 2,868 | 11.4 % | 0 | 0 | 12 | 2,856 |
-| utility | 4,119 | 16.4 % | 0 | 0 | 0 | 4,119 |
+| utility | 4,117 | 16.3 % | 0 | 0 | 0 | 4,117 |
 
-Change against the run of 2026-12-14 (before the fixes of 5.4): classicism −155 (6.9 % → 6.3 %), eclectic +139
-(32.2 % → 32.8 %), neoclassical revival +33, contemporary +10, industrial −18, baroque −8, the others within ± 7.
+Change against the run of 2026-12-14 (before the fixes of 5.4): classicism −292 (6.9 % → 5.7 %), eclectic +309
+(32.2 % → 33.4 %), neoclassical revival +30, petrine baroque −26, baroque −29, industrial −18, contemporary +10, the
+others within ± 7. Of these, the second check moved classicism −137, eclectic +170, petrine baroque −23 and baroque
+−21 (5.4).
 
 ![One map per style class](enrich-spb-styles.png)
 
-Sourced years by decade (9,677 buildings):
+Sourced years by decade (9,647 buildings):
 
 | decade | buildings | decade | buildings | decade | buildings |
 |---|---:|---|---:|---|---:|
-| 1700s | 0 | 1810s | 87 | 1920s | 58 |
-| 1710s | 4 | 1820s | 146 | 1930s | 269 |
-| 1720s | 34 | 1830s | 261 | 1940s | 63 |
-| 1730s | 26 | 1840s | 318 | 1950s | 476 |
-| 1740s | 12 | 1850s | 387 | 1960s | 538 |
-| 1750s | 30 | 1860s | 455 | 1970s | 153 |
-| 1760s | 14 | 1870s | 781 | 1980s | 77 |
-| 1770s | 26 | 1880s | 653 | 1990s | 54 |
-| 1780s | 50 | 1890s | 970 | 2000s | 219 |
-| 1790s | 103 | 1900s | 1,779 | 2010s | 239 |
-| 1800s | 107 | 1910s | 1,136 | 2020s | 152 |
+| 1700s | 0 | 1810s | 79 | 1920s | 58 |
+| 1710s | 4 | 1820s | 149 | 1930s | 269 |
+| 1720s | 23 | 1830s | 265 | 1940s | 63 |
+| 1730s | 12 | 1840s | 333 | 1950s | 477 |
+| 1740s | 12 | 1850s | 392 | 1960s | 538 |
+| 1750s | 9 | 1860s | 468 | 1970s | 153 |
+| 1760s | 12 | 1870s | 798 | 1980s | 77 |
+| 1770s | 13 | 1880s | 668 | 1990s | 54 |
+| 1780s | 47 | 1890s | 975 | 2000s | 219 |
+| 1790s | 73 | 1900s | 1,789 | 2010s | 240 |
+| 1800s | 76 | 1910s | 1,150 | 2020s | 152 |
 
-Origin of the years: housing register 4,781; heritage list 2,926 exact and 1,098 approximate; Wikidata 334 and 30;
-OSM 425 and 1; landmark table 82 (2026-12-14: 4,850; 2,734 and 975; 590 and 34; 460 and 5; 79). Wikidata lost most:
+Origin of the years: housing register 4,749; heritage list 2,943 exact and 1,080 approximate; Wikidata 331 and 30;
+OSM 424 and 0; landmark table 90 (2026-12-14: 4,850; 2,734 and 975; 590 and 34; 460 and 5; 79; after the first fixes:
+4,781; 2,926 and 1,098; 334 and 30; 425 and 1; 82). Wikidata lost most:
 250 of its 590 years gave way to a heritage phase (a dated rebuild, or the phase that the Wikidata year falls into),
 10 were dropped (items of an institution or not classed as a building, and one pre-1840 year at five storeys).
 
@@ -588,16 +668,16 @@ Neva and the Fontanka and on the eastern end of Vasilyevsky Island (see the `cla
 ## 10. Known weaknesses
 
 1. **61 % of buildings are estimated** (44 % of the footprint area). Where the answer is known the estimator picks
-   the right class 59 % of the time; Art Nouveau is under-estimated (33 % found) and the neoclassical revival nearly
-   lost (10 %), both absorbed by `eclectic`.
+   the right class 60 % of the time; Art Nouveau is under-estimated (33 % found) and the neoclassical revival nearly
+   lost (9 %), both absorbed by `eclectic`; classicism is found in 34 %.
 2. **The housing register covers apartment buildings only** and dates them by first construction. Where the
    heritage list dates a rebuild, the rebuild now wins (5.2), and at five storeys or more a pre-1840 register year
    is dropped; but a house of 1830 refaced in 1905 that is not listed is still `classicism` here. Likely effect (own
    estimate, not measured): the centre looks somewhat older and plainer than it is.
-3. **Filler years** other than the five removed may exist. A spike in a single year of the decade table is the
+3. **Filler years** other than the eight removed may exist. A spike in a single year of the decade table is the
    sign to look for.
-4. **1,098 `heritage~` years are approximate**: a span of up to 25 years, or a choice between construction phases
-   (on the 82 hand-dated landmarks the rules alone get 46 years within 5 years, 5.3). A phase that only adds a
+4. **1,080 `heritage~` years are approximate**: a span of up to 25 years, or a choice between construction phases
+   (on the 90 hand-dated landmarks the rules alone get 46 years within 5 years, 5.3). A phase that only adds a
    storey ("надстройка") is not told from a refacing: the Petrischule (`-1453595`, five storeys) takes Collins's
    1913-1915 phase and an Art Nouveau draw, though its front is probably of the 1870s.
 5. **The 1898-1917 draw is random per building.** Singer-class landmarks are fixed by the table; an ordinary Art
@@ -605,7 +685,7 @@ Neva and the Fontanka and on the eastern end of Vasilyevsky Island (see the `cla
 6. **No dated neighbour within 250 m** (1,280 buildings, mostly works land in the south-east and north-east):
    the style falls back to type and storeys, and for untyped buildings outside mapped industrial land that means
    `eclectic`. The green patches in the `eclectic` panel of the style map show them.
-7. **Colours are missing.** 64 landmark colours (the dossier's where it has one, else from memory), nothing else.
+7. **Colours are missing.** 65 landmark colours (the dossier's where it has one, else from memory), nothing else.
    OSM has `building:colour` on 464 buildings. A colour per style and street still has to come from the facade
    generator, and its guess can be wrong for a known building (section 8 lists the ones seen around Palace Square).
 8. **Storeys and heights are not improved.** `building:levels` is missing on 41 % of buildings; no reachable open

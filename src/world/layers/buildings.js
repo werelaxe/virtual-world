@@ -116,19 +116,22 @@ export function compactIndex(src, dst, cells, mask) {
 }
 
 /**
- * Half-size of a shadow camera (metres) above which a cascade is too coarse for the relief (texels over ~20 cm):
- * there the relief quarters cast nothing and the flat mesh casts all its walls instead.
+ * Half-size of a shadow camera (metres) above which a cascade is too coarse for the relief: there the relief
+ * quarters cast nothing and the flat mesh casts all its walls instead (its cornices, belts, balconies and bays are
+ * real; window reveals and surrounds are not). At 100 only the 40 m cascade (4 cm texels) gets the relief: in the
+ * 160 m one (16 cm texels) a 30 cm reveal or a 15 cm surround is one or two texels, and the relief cost as many
+ * shadow triangles as the whole main pass. `layer.coarseCascade` changes it at run time (200: both near ones).
  */
-const COARSE_CASCADE = 200;
+let COARSE_CASCADE = 100;
 
 /**
- * True when a world box `[minX, minY, minZ, maxX, maxY, maxZ]` lies wholly outside the box of an orthographic
+ * True when a world box `[minX, minY, minZ, maxX, maxY, maxZ]` (at offset `o`) lies wholly outside the box of an orthographic
  * shadow camera: its eight corners in the light's view, against the four sides and the depth range. Tighter than
  * three.js' sphere test, which lets every quarter within ~130 m into the 40 m cascade.
  * @param {ArrayLike<number>} box
  * @param {import('three').OrthographicCamera} cam with its matrices up to date
  */
-export function outsideShadowBox(box, cam) {
+export function outsideShadowBox(box, cam, o = 0) {
   if (!box) return false;
   const e = cam.matrixWorldInverse.elements;
   let x0 = Infinity;
@@ -138,9 +141,9 @@ export function outsideShadowBox(box, cam) {
   let z0 = Infinity;
   let z1 = -Infinity;
   for (let k = 0; k < 8; k++) {
-    const x = k & 1 ? box[3] : box[0];
-    const y = k & 2 ? box[4] : box[1];
-    const z = k & 4 ? box[5] : box[2];
+    const x = k & 1 ? box[o + 3] : box[o];
+    const y = k & 2 ? box[o + 4] : box[o + 1];
+    const z = k & 4 ? box[o + 5] : box[o + 2];
     const vx = e[0] * x + e[4] * y + e[8] * z + e[12];
     const vy = e[1] * x + e[5] * y + e[9] * z + e[13];
     const vz = e[2] * x + e[6] * y + e[10] * z + e[14];
@@ -184,17 +187,39 @@ function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   geometry.drawRange.count = st.shadowCount;
   st.shadowCount = -1;
 }
-/** Relief in a coarse cascade, or outside the cascade: nothing (an empty draw). */
+/**
+ * Relief in a shadow pass: nothing in a coarse cascade or outside the cascade; otherwise the one index range from
+ * the first to the last of its parts (geom/buildings.js, 31 m each along a Hilbert curve) that the cascade touches.
+ */
 function reliefBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
-  if (!(shadowCamera.right > COARSE_CASCADE) && !outsideShadowBox(object.userData.box, shadowCamera)) return;
-  object.userData.shadowCount = geometry.drawRange.count;
-  geometry.drawRange.count = 0;
+  const u = object.userData;
+  let start = -1;
+  let end = -1;
+  if (!(shadowCamera.right > COARSE_CASCADE) && !outsideShadowBox(u.box, shadowCamera)) {
+    const parts = u.parts;
+    if (!parts) return;
+    for (let k = 0; k < parts.length; k += 2) {
+      const n = parts[k + 1];
+      if (!n || outsideShadowBox(u.partBox, shadowCamera, k * 3)) continue;
+      if (start < 0) start = parts[k];
+      end = parts[k] + n;
+    }
+    if (start === geometry.drawRange.start && end - start === geometry.drawRange.count) return;
+  }
+  u.shadowStart = geometry.drawRange.start;
+  u.shadowCount = geometry.drawRange.count;
+  if (start < 0) geometry.drawRange.count = 0;
+  else {
+    geometry.drawRange.start = start;
+    geometry.drawRange.count = end - start;
+  }
 }
 function reliefAfterShadow(renderer, object, camera, shadowCamera, geometry) {
-  const k = object.userData.shadowCount;
-  if (k === undefined) return;
-  geometry.drawRange.count = k;
-  object.userData.shadowCount = undefined;
+  const u = object.userData;
+  if (u.shadowCount === undefined) return;
+  geometry.drawRange.start = u.shadowStart;
+  geometry.drawRange.count = u.shadowCount;
+  u.shadowCount = undefined;
 }
 
 function staticMesh(geometry, material, name, castShadow) {
@@ -321,6 +346,18 @@ export function buildingsLayer(ctx, tiles) {
       q.shell.onBeforeShadow = reliefBeforeShadow;
       q.shell.onAfterShadow = reliefAfterShadow;
       q.shell.userData.box = worldBox(q.shell.geometry, st.tile);
+      if (res.shell.parts && res.shell.partBounds) {
+        // parts of the quarter for the shadow passes (world boxes; an empty part has an infinite box)
+        const pb = Float32Array.from(res.shell.partBounds);
+        for (let k = 0; k < pb.length; k += 6) {
+          pb[k] += st.tile.origin.x;
+          pb[k + 3] += st.tile.origin.x;
+          pb[k + 2] += st.tile.origin.z;
+          pb[k + 5] += st.tile.origin.z;
+        }
+        q.shell.userData.parts = res.shell.parts;
+        q.shell.userData.partBox = pb;
+      }
       st.group.add(q.shell);
       q.shell.updateMatrixWorld(true);
     }
@@ -437,6 +474,12 @@ export function buildingsLayer(ctx, tiles) {
     id: 'buildings',
     lods: ['near', 'mid'],
     stats,
+    get coarseCascade() {
+      return COARSE_CASCADE;
+    },
+    set coarseCascade(v) {
+      COARSE_CASCADE = Number(v) || 0;
+    },
 
     async build(tile, lod, env) {
       if (!tile.bytes) return null;

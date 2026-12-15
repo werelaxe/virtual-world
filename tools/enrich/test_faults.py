@@ -139,7 +139,8 @@ def test_fault3_annex_names():
 
 
 def test_fault3_main_record_to_the_big_footprint():
-    # 66519293 Vorontsov Palace was given «Службы (три корпуса)» of 1807
+    # The rule on a synthetic pair. (In the data, 66519293 is the services themselves: the record's point lies in it.
+    # The palace is -1809856, which holds the Maltese chapel record; the landmark table dates both, see below.)
     palace = rec('Дворец М.И. Воронцова (Пажеский корпус)', knid='K1')
     services = rec('Службы (три корпуса)', knid='K2', year='нач. XIX в.')
     largest = {'C1': 6000.0}
@@ -260,3 +261,91 @@ def test_fault9_architect_field_of_a_record():
     f = facts({'architect': 'Мариан Станиславович Лялевич'},
               wv=('Торговый дом Мертенса', '1911-1912 гг.', 'арх. М.С. Лялевич, ск. В.В. Кузнецов'))
     assert f['architect'] == 'М. С. Лялевич'
+
+
+# ---- the second fact check (sources.md 5.4, 145 buildings)
+
+def test_check2_first_phase_when_an_exact_year_and_a_style_word_agree():
+    # -349265 Assignation Bank: OSM 1783..1790, Wikidata classicism; Bertels only added a storey in 1903-1904
+    f = facts({'building:levels': '3', 'start_date': '1783..1790', 'building:architecture': 'neoclassicism'},
+              wv=('Банк', '1783-1790 гг.', 'арх. Д. Кваренги, 1817-1818 гг., арх. Л. Руска, 1865-1869 гг., '
+                  'арх.-худ. И.И. Климов, 1903-1904 гг., арх. А.А. Бертельс', 'Ф'),
+              wd=(None, HOUSE, ['Q170292']))
+    assert (f['yr'], f['yrSrc'], f['ar']) == (1790, 'heritage', 'classicism')
+    # without a style word the year inside the first phase still settles nothing (Nevsky 30, fault 1)
+    f = facts({'building:levels': '3', 'start_date': '1783..1790'},
+              wv=('Банк', '1783-1790 гг.', 'арх. Д. Кваренги, 1903-1904 гг., арх. А.А. Бертельс', 'Ф'))
+    assert f['yr'] == 1904
+
+
+def test_check2_the_inception_inside_a_register_phase():
+    # 30352025 Tuchkov Buyan: Wikidata inceptions 1726 and 1763, the register 1763-1772
+    j = {'wv': {'score': 5, 'name': '«Тучков буян» (склады пеньки)', 'year': '1763-1772 гг., инж. М.А. Деденев',
+                'author': 'арх. А. Ринальди, 1931-1933 гг.', 'style': '', 'protection': 'Ф'},
+         'wd': [{'q': 'Q1', 'via': 'osm tag'}]}
+    items = {'Q1': {'inception': [[1726, 9], [1763, 9]], 'p31': ['Q41176'], 'style': []}}
+    f = build.sourced_facts({'id': 1, 'tags': {'building:levels': '4'}}, j, items, {}, None)
+    assert f['yr'] == 1763 and f['ar'] == 'classicism'
+
+
+def test_check2_a_year_a_generation_before_every_phase_ranks_after_the_register():
+    # 79639194 Academy printing house: Wikidata 1727 (the press), the register 1808-1810 (Porto)
+    f = facts({'building:levels': '2'},
+              wv=('Типография Академии наук', '1808-1810 гг.', 'арх. А. Порто, 1829-1830 гг., арх. Д.Е. Филиппов', 'Ф'),
+              wd=(1727, HOUSE, []))
+    assert 1808 <= f['yr'] <= 1810 and f['ar'] == 'classicism'
+
+
+def test_check2_postmodern_before_1991_is_soviet_modernism():
+    from vwe_style import style_from_osm_tag
+    assert style_from_osm_tag('postmodern', 1982, None) == 'soviet_modernism'      # -6702553 Sea Terminal
+    assert style_from_osm_tag('postmodern', 2005, None) == 'contemporary'
+    assert style_from_osm_tag('postmodern', None, None) == 'contemporary'
+
+
+def test_check2_more_filler_years_in_the_housing_register():
+    for y in (1756, 1777, 1806):
+        f = facts({'building:levels': '3'}, gkh=y)
+        assert 'yr' not in f and f['pre1917'], y
+
+
+def test_check2_a_century_phrase_is_no_campaign():
+    # -1257266 Schlatter house: «сер. XVIII в., 1862 г.», Kolb's storey; five storeys
+    ps = parse_heritage('сер. XVIII в., 1862 г.', 'арх. А.Х. Кольб (надстройка)')
+    assert ps[0].century and not ps[1].century
+    f = facts({'building:levels': '5'}, wv=('Дом И.И. Шлаттера', 'сер. XVIII в., 1862 г.',
+                                             'арх. А.Х. Кольб (надстройка)', 'Ц'), gkh=1860)
+    assert f['yr'] == 1862 and f['ar'] == 'eclectic'
+    # a century phrase before 1840 on a house of five storeys or more: "before 1917", no year
+    f = facts({'building:levels': '5'}, wv=('Жилой дом', 'кон. XVIII в., 1899 г.',
+                                             'воен. инж. Н.А. Архангельский', 'В'))
+    assert 'yr' not in f and f['pre1917']
+    # on a low house it stays the year (a late 18th century house of two storeys)
+    f = facts({'building:levels': '2'}, wv=('Жилой дом', 'кон. XVIII в.', '', 'В'))
+    assert f['yr'] == 1792 and f['yrSrc'] == 'heritage~'
+
+
+def test_check2_architect_of_a_front_that_names_nobody():
+    # -9907863 Sampsonievsky Cathedral: the 1728-1740 church names nobody; Aplaksin and Lanceray are of 1909
+    f = facts({'building:levels': '2', 'start_date': '1728..1733'},
+              wv=('Сампсониевский собор', 'XVIII - XIX вв., 1728-1740 гг., 1761 г., 1885 г. (надгробие), '
+                  'ск. А.М. Опекушин', 'арх. М.А. Щурупов, 1909 г., гражд. инж. А.П. Аплаксин, арх.-худ. Н.Е. Лансере',
+                  'Ф'))
+    assert 'architect' not in f
+
+
+def test_check2_landmark_table():
+    lm = json.load(open(os.path.join(HERE, 'cities', 'spb_landmarks.json'), encoding='utf-8'))['landmarks']
+    by_osm = {}
+    for e in lm:
+        for o in (e['osm'] if isinstance(e['osm'], list) else [e['osm']]):
+            by_osm[o] = e
+    assert by_osm[115428587] is by_osm[-1147588]                               # a segment of Gostiny Dvor
+    assert (by_osm[100016301]['yr'], by_osm[100016301]['ar']) == (1829, 'classicism')   # General Staff arches
+    assert by_osm[99677590]['yr'] == 1815                                      # Anglican church, Quarenghi
+    assert by_osm[222751438]['ar'] == 'contemporary'                           # Alexandrinsky New Stage
+    assert by_osm[-1426086]['ar'] == 'classicism'                              # Rumyantsev mansion
+    assert by_osm[-1809856]['ar'] == 'baroque' and by_osm[66519293]['ar'] == 'classicism'   # Vorontsov Palace
+    assert by_osm[66519293]['n'] == 'Службы Воронцовского дворца'              # not the palace record's name
+    f = build.sourced_facts({'id': 1, 'tags': {}}, {}, {}, {}, by_osm[-9907863])
+    assert 'architect' not in f                                                # "" = nobody known

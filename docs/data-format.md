@@ -291,8 +291,8 @@ The pipeline takes the codes from `yrSrc` / `arSrc` of enrich.json when enrich.j
 style read from the building's own OSM tags gets 3 / 7 and 1. An enrich.json fact without a source label keeps
 the tag's code when it equals the tag's value and is unknown otherwise.
 
-Saint Petersburg (bake of 2026-12-15): 9 867 of 26 330 buildings have a year: `ys` 1: 80, 2: 2 785, 3: 583,
-4: 310, 5: 4 823, 6: 1 252, 7: 4, 8: 30. 25 385 have a style: `as` 1: 845, 2: 1 041, 3: 8 247, 4: 15 252. The codes
+Saint Petersburg (last bake of 2026-12-15): 9 835 of 26 330 buildings have a year: `ys` 1: 90, 2: 2 946, 3: 564,
+4: 330, 5: 4 789, 6: 1 083, 7: 3, 8: 30. 25 385 have a style: `as` 1: 844, 2: 1 038, 3: 8 217, 4: 15 286. The codes
 on buildings and parts add 43 kB (0.22 %) to the chunks.
 
 The part `min_height` given in levels (`building:min_level`) is converted with the storey height of the part's
@@ -372,8 +372,8 @@ sets `hp`. In detail:
   are lower than 3.2 m, buildings that already start at 2.4 m or higher, corridors that only graze the footprint
   (less than 2 m² cut), and buildings with parts none of which the corridor crosses at ground level. A passage
   way with less than 1.5 m (or 60 % of its length) inside a building does not count as passing through it.
-- Saint Petersburg: 8213 passage ways through 5642 buildings; 5567 of them carved (828 with parts) into
-  11 357 lower and 5 912 upper parts, 18 551 passage mouths.
+- Saint Petersburg: 8213 passage ways through 5642 buildings; 5566 of them carved (827 with parts) into
+  11 356 lower and 5 911 upper parts, 18 550 passage mouths.
 
 ### Way
 

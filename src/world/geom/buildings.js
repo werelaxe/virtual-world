@@ -123,6 +123,15 @@ const lin3 = (c) => [srgbToLinearByte(c[0]), srgbToLinearByte(c[1]), srgbToLinea
  * @property {import('./grid.js').ItemGrid|null} triGrid
  */
 
+/**
+ * The relief of a quarter is written in SUB x SUB parts (31 m at 250 m tiles), in the order of a Hilbert curve,
+ * with an index range and bounds per part (`shell.parts`, `shell.partBounds`): a shadow cascade draws the one
+ * range from the first to the last part it touches (layers/buildings.js), and neighbouring parts stay together.
+ */
+const SUB = 4;
+/** Part (x east, y north, 0..3) -> place on the curve. */
+const HILBERT4 = [0, 3, 4, 5, 1, 2, 7, 6, 14, 13, 8, 9, 15, 12, 11, 10];
+
 /** Join mesh buffers into one mesh; `ranges` receives `[indexStart, indexCount]` per buffer. */
 function concat(bufs, layout, ranges) {
   let count = 0;
@@ -210,8 +219,16 @@ export function buildBuildings(tile, opts = {}) {
   const cells = level === LEVEL_FLAT ? [W.buffer(2048), W.buffer(2048), W.buffer(2048), W.buffer(2048)] : null;
   const shell = level === LEVEL_RELIEF ? W.buffer(8192) : null;
   const detail = level === LEVEL_RELIEF ? (opts.split ? W.buffer(8192) : shell) : null;
+  const parts = level === LEVEL_RELIEF && !opts.split ? Array.from({ length: SUB * SUB }, () => W.buffer(1024)) : null;
   const E = { W, vp: null, level, lin: null, shell: base, detail: base };
   const cellOf = (seg) => ((seg.ax + seg.bx) / 2 >= half ? 1 : 0) + ((seg.ay + seg.by) / 2 >= half ? 2 : 0);
+  const partOf = (seg) => {
+    const x = (seg.ax + seg.bx) / 2;
+    const y = (seg.ay + seg.by) / 2;
+    const px = Math.min(SUB - 1, Math.max(0, Math.floor(((x >= half ? x - half : x) / half) * SUB)));
+    const py = Math.min(SUB - 1, Math.max(0, Math.floor(((y >= half ? y - half : y) / half) * SUB)));
+    return HILBERT4[py * SUB + px];
+  };
 
   for (const vp of plan.volumes) {
     let ok = false;
@@ -230,14 +247,20 @@ export function buildBuildings(tile, opts = {}) {
       for (const seg of vp.segs) {
         if (level === LEVEL_RELIEF) {
           if (cellOf(seg) !== reliefCell) continue;
-          E.shell = shell;
-          E.detail = detail;
+          E.shell = parts ? parts[partOf(seg)] : shell;
+          E.detail = parts ? E.shell : detail;
         } else if (level === LEVEL_FLAT) E.shell = E.detail = cells[cellOf(seg)];
         else E.shell = E.detail = base;
         emitSegment(E, seg);
       }
       if (level !== LEVEL_RELIEF) addTop(base, vp, lin, seedAttr, surfW, near, wantSolids ? segs : null, wantSolids ? tris : null, stats);
-      else addDrainpipes(shell, vp, { cell: (s) => cellOf(s) === reliefCell, seed: seedAttr, surfW, color: lin.wall, stats });
+      else if (!parts) addDrainpipes(shell, vp, { cell: (s) => cellOf(s) === reliefCell, seed: seedAttr, surfW, color: lin.wall, stats });
+      else {
+        // the pipes of each part with its walls (a pipe belongs to one wall run, whatever else is filtered out)
+        const used = new Set();
+        for (const seg of vp.segs) if (cellOf(seg) === reliefCell) used.add(partOf(seg));
+        for (const k of used) addDrainpipes(parts[k], vp, { cell: (s) => cellOf(s) === reliefCell && partOf(s) === k, seed: seedAttr, surfW, color: lin.wall, stats });
+      }
       ok = true;
     } catch (err) {
       // One broken footprint must not cost the whole tile.
@@ -248,7 +271,16 @@ export function buildBuildings(tile, opts = {}) {
   stats.skipped = Math.max(0, total - stats.volumes);
 
   if (level === LEVEL_RELIEF) {
-    return { mesh: null, solids: null, shell: shell.finish(), detail: detail !== shell ? detail.finish() : null, stats };
+    if (!parts) return { mesh: null, solids: null, shell: shell.finish(), detail: detail !== shell ? detail.finish() : null, stats };
+    const ranges = [];
+    const one = concat(parts, W.layout, ranges);
+    if (one) {
+      one.parts = new Uint32Array(ranges);
+      const pb = new Float32Array(SUB * SUB * 6);
+      for (let k = 0; k < parts.length; k++) pb.set(boundsOf(parts[k]), k * 6);
+      one.partBounds = pb;
+    }
+    return { mesh: null, solids: null, shell: one, detail: null, stats };
   }
   let solids = null;
   if (wantSolids) {

@@ -138,6 +138,10 @@ def style_from_osm_tag(value: str, year, levels):
     v = (value or '').strip().lower().replace('​', '')
     if not v:
         return None
+    if v == 'postmodern' and year and year < 1991:
+        # Soviet buildings of the 1970s-1980s that mappers call postmodern are late Soviet modernism (Sea Terminal,
+        # 1977-1982, register "совмод"; second fact check of sources.md 5.4)
+        return 'soviet_modernism'
     if v in OSM_ARCH:
         return OSM_ARCH[v]
     if v in ('neoclassicism', 'neoclassical', 'neo-classicism'):
