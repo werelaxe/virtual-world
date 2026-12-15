@@ -553,6 +553,12 @@ export class Baskets {
       this._dirty = true;
       return;
     }
+    // the lamp system places its posts tile by tile: look again when that changes
+    const pv = this.posts && this.posts.version;
+    if (pv !== this._postsVersion) {
+      this._postsVersion = pv;
+      this._dirty = true;
+    }
     if (this._dirty || this._last.distanceToSquared(cam) > 40 * 40) {
       this._dirty = false;
       this._last.copy(cam);
@@ -565,6 +571,8 @@ export class Baskets {
           const dx = b[o] - cam.x;
           const dz = b[o + 2] - cam.z;
           if (dx * dx + dz * dz > reach * reach) continue;
+          // only where a post really stands (a wall lamp has none)
+          if (typeof this.posts.has === 'function' && !this.posts.has(b[o], b[o + 2], 1.0)) continue;
           if (c >= this.capacity) {
             const old = this.data;
             this.capacity *= 2;

@@ -373,6 +373,8 @@ class Leg {
     this.err = 0;
     /** Slip of the planted point since touchdown (tests), metres. */
     this.slip = 0;
+    /** Seconds since the last touchdown (a hoof re-planted out of reach makes no second sound). */
+    this.since = 1;
   }
 }
 
@@ -537,6 +539,7 @@ export class HorseGait {
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 8);
 
     for (const L of this.legs) {
+      L.since += dt;
       const u = frac(ph - legOffset(L.i, g));
       const inStance = !moving && !busy ? true : u < beta;
       // body-frame coordinates of the planted point
@@ -566,7 +569,8 @@ export class HorseGait {
         L.wy = ground ? ground(L.wx, L.wz) : this.y;
         L.hy = L.wy - this.y;
         L.slip = 0;
-        this.contacts |= 1 << L.i;
+        if (L.since > 0.2) this.contacts |= 1 << L.i;
+        L.since = 0;
       }
       let swingW = 0;
       let flexH = 0;

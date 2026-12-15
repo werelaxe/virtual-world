@@ -7,7 +7,9 @@
  *   brackets, pedestrian-street lanterns, the Nevsky twin post, crook posts on the squares and the Neva
  *   embankments, wire poles with a lamp on the trolleybus and tram streets, modern masts, cable-hung pendants
  *   across the narrow streets (anchored on the facades of both sides through src/world/facade/zones.js), Soviet
- *   concrete masts in the Soviet districts. Lamps on bridge decks are left to the bridges layer.
+ *   concrete masts in the Soviet districts. Lamps on bridge decks are left to the bridges layer; the lanterns it
+ *   draws on the bridge railings (bridges/types.js `lamp`, `lampPitch`) only get their light from here.
+ *   Tier A stations also carry a festive light string (`WIRE.GARLAND`), shown in its season by the wires.
  * - Courtyards get one bare flood over the stair doors (tier D).
  * - Span wires cross the street every 25-35 m where trolleybus or tram contact wires run (the wire lines come
  *   from the navigation data, `opts.wires`): from a pole (a lamp pole of the street, moved opposite its partner
@@ -36,6 +38,8 @@ import {
 } from './catalog.js';
 import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
 import { hashFloat } from '../../core/rng.js';
+import { bridgeStyle } from '../bridges/types.js';
+import { POST } from '../embankments/rules.js';
 
 const PAVE = 0.15;
 const DEG = Math.PI / 180;
@@ -605,6 +609,7 @@ class Placer {
     props.forEach((p, idx) => this._lamp(p, idx));
     this._pairs();
     if (this.opts.floods !== false) this._floods();
+    this._bridgeLights();
     this._overhead();
     if ((this.opts.cableDensity ?? 1) > 0) this._dataCables(this.opts.cableDensity ?? 1);
     return this._finish();
@@ -1035,6 +1040,13 @@ class Placer {
         this.addSpan(x, y, ySpan - 0.005, x, y, c.h + 0.01, 0, WIRE.DROPPER);
       }
     }
+    // tier A streets: a festive light string under the span (shown in its season by the wire renderer)
+    const way = this.nearestWay(fx, fy, (w) => !w.br && !w.foot);
+    if ((pole && pole.type === TYPE.NEVSKY) || (way && way.d < 20 && way.way.tier === 'A')) {
+      const L = Math.hypot(B.x - A.x, B.y - A.y);
+      this.addSpan(A.x, A.y, A.h - 0.25, B.x, B.y, B.h - 0.25, 0.45 + 0.03 * L, WIRE.GARLAND);
+      this.stats.garlands = (this.stats.garlands || 0) + 1;
+    }
     spans.push({ ax: A.x, ay: A.y, bx: B.x, by: B.y });
     this.stats.spanWires++;
     return true;
@@ -1215,6 +1227,69 @@ class Placer {
 
   /* ------------------------------------------------------------------------------------------- finishing */
 
+  /**
+   * The lanterns of the bridges are drawn by the bridges layer (bridges/build.js); here they only get their light:
+   * one source per lamp column of the bridge style, on both railings, every `lampPitch` metres along the part of
+   * the axis that is over the water, at the lantern height above the deck profile of docs/data-format.md.
+   */
+  _bridgeLights() {
+    this.bridgeLights = [];
+    const HEADS = { [POST.NEVALAMP]: [5.35, 270, 26], [POST.CANDELABRA]: [5.5, 320, 28], [POST.TORCHERE]: [3.6, 80, 18] };
+    for (const poly of this.bridges) {
+      const b = poly.item;
+      if (!b || !Array.isArray(b.ax) || b.ax.length < 4 || !(b.L > 0) || b.of) continue;
+      let st;
+      try {
+        st = bridgeStyle(b, undefined, b.wt ? b.L : 0, 20);
+      } catch {
+        continue;
+      }
+      const head = HEADS[st.lamp];
+      if (!head) continue;
+      const pitch = Math.max(10, st.lampPitch || 30);
+      const on = this._onOf(`bridge:${b.id}`);
+      const ax = b.ax;
+      let seg = 0;
+      let segS = 0;
+      for (let s = pitch / 2, k = 0; s < b.L - 2; s += pitch, k++) {
+        // the point of the axis polyline at length s
+        let dx = 0;
+        let dy = 0;
+        let len = 0;
+        for (;;) {
+          dx = ax[seg * 2 + 2] - ax[seg * 2];
+          dy = ax[seg * 2 + 3] - ax[seg * 2 + 1];
+          len = Math.hypot(dx, dy);
+          if (segS + len >= s || seg * 2 + 4 >= ax.length) break;
+          segS += len;
+          seg++;
+        }
+        if (!(len > 1e-6)) continue;
+        const f = Math.min(1, (s - segS) / len);
+        const px = ax[seg * 2] + dx * f - this.ox;
+        const py = ax[seg * 2 + 1] + dy * f - this.j * this.T;
+        if (!this.inTile(px, py) || !inPoly(poly.rings, px, py) || this.onLand(px, py)) continue;
+        const tx = dx / len;
+        const ty = dy / len;
+        const t = Math.min(s / b.L, 1 - s / b.L);
+        const ramp = b.ramp > 0 ? b.ramp : 0.5;
+        const u = Math.max(0, Math.min(1, t / ramp));
+        const deck = PAVE + (b.rise || 0) * u * u * (3 - 2 * u);
+        for (const side of [-1, 1]) {
+          // walk out to the edge of the deck
+          let d = 0;
+          while (d < 40 && inPoly(poly.rings, px - ty * side * (d + 0.25), py + tx * side * (d + 0.25))) d += 0.25;
+          if (d < 2) continue;
+          const lx = px - ty * side * (d - 0.6);
+          const ly = py + tx * side * (d - 0.6);
+          const flags = hashFloat('bridge-light', b.id, k, side) * 0.99;
+          this.bridgeLights.push({ x: lx, y: ly, h: deck + head[0], R: head[2], I: head[1], light: LIGHT.WARM, on, flags });
+        }
+      }
+    }
+    this.stats.bridgeLights = this.bridgeLights.length;
+  }
+
   _finish() {
     const nL = this.lamps.length;
     const lamps = new Float32Array(nL * LAMP_STRIDE);
@@ -1253,6 +1328,7 @@ class Placer {
       const n = T.heads.length;
       lightRecs.push({ x: sx / n, y: sz / n, h: sy / n, R: T.light.R, I: T.light.I * n, light: l.light, on: l.on, flags: l.flags });
     }
+    for (const r of this.bridgeLights || []) lightRecs.push(r);
     const nLi = lightRecs.length;
     const lights = new Float32Array(nLi * LIGHT_STRIDE);
     const rays = new Uint8Array(nLi * RAYS);

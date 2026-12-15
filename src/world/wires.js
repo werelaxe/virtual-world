@@ -8,6 +8,8 @@
  *   their droppers, the steel cables of the cable-hung lamps and the black data cables slung from roof to roof
  *   (tier C streets: 4-6 per 100 m), all placed by the lamp placement (`ctx.world.lamps.tiles[].spans`).
  *
+ * - from 1 December to 15 January, the festive light strings under the span wires of the tier A streets.
+ *
  * Two instanced draws (wires/batch.js): straight pieces of the contact wires, and sagging spans. Only what is
  * within the draw distance (`wires.distance`) is drawn, fading out before it; `wires.density` keeps a share of
  * the data cables.
@@ -15,7 +17,7 @@
 import { Group, Vector2 } from 'three';
 import { WireBatch } from './wires/batch.js';
 import { contactLines, contactWires } from './wires/contact.js';
-import { WIRE } from './wires/kinds.js';
+import { WIRE, festive } from './wires/kinds.js';
 import { SPAN_STRIDE } from './lamps/catalog.js';
 import { hashFloat } from '../core/rng.js';
 
@@ -84,8 +86,9 @@ const sys = {
       lastZ: 1e9,
       lampsVersion: -1,
       dirty: true,
+      festive: false,
       off: [],
-      stats: { contact: 0, spans: 0, data: 0, tris: 0, calls: 0 },
+      stats: { contact: 0, spans: 0, data: 0, garlands: 0, festive: false, tris: 0, calls: 0 },
     };
     if (ctx.world.nav) {
       try {
@@ -119,6 +122,11 @@ const sys = {
       LL.apply(S.lines.material);
       LL.apply(S.spans.material);
     }
+    const fest0 = festive(ctx.env.dayOfYear || 172);
+    if (fest0 !== S.festive) {
+      S.festive = fest0;
+      S.dirty = true;
+    }
     const lamps = ctx.world.lamps;
     const lv = lamps ? lamps.version : 0;
     const moved = Math.abs(cam.x - S.lastX) + Math.abs(cam.z - S.lastZ) + Math.abs(cam.y - S.lastY) > REBUILD_STEP;
@@ -129,6 +137,7 @@ const sys = {
     const D = S.distance;
     S.lines.setView(ppu, D * 0.7, D);
     S.spans.setView(ppu, D * 0.7, D);
+    S.spans.uniforms.uWireFestive.value = S.festive ? 1 : 0;
   },
 
   dispose() {
@@ -174,6 +183,7 @@ function rebuild(cam, lamps, lv) {
   }
   let nS = 0;
   let nD = 0;
+  let nG = 0;
   if (lamps && lamps.tiles) {
     const dens = S.density;
     for (const rec of lamps.tiles.values()) {
@@ -185,6 +195,10 @@ function rebuild(cam, lamps, lv) {
         const mz = (sp[o + 2] + sp[o + 5]) * 0.5 - cam.z;
         if (mx * mx + my * my + mz * mz > D2) continue;
         const kind = sp[o + 7];
+        if (kind === WIRE.GARLAND) {
+          if (!S.festive) continue;
+          nG++;
+        }
         if (kind === WIRE.DATA) {
           if (dens < 1 && hashFloat('data-cable', Math.round(sp[o] * 10), Math.round(sp[o + 2] * 10)) >= dens) continue;
           nD++;
@@ -200,6 +214,8 @@ function rebuild(cam, lamps, lv) {
   st.contact = nC;
   st.spans = nS;
   st.data = nD;
+  st.garlands = nG;
+  st.festive = S.festive;
   st.tris = lines.triangles() + spans.triangles();
   st.calls = (lines.count ? 1 : 0) + (spans.count ? 1 : 0);
 }

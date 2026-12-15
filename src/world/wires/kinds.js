@@ -20,9 +20,11 @@ export const WIRE = Object.freeze({
   CONTACT: 4,
   /** Pull-off wire at curves and the extra wires of junctions. */
   PULL: 5,
+  /** Festive light string slung under the span wires of the tier A streets, 1 December to 15 January (street.md 6.3). */
+  GARLAND: 6,
 });
 
-export const WIRE_KIND_COUNT = 6;
+export const WIRE_KIND_COUNT = 7;
 
 /**
  * Look of each kind: `radius` metres (the renderer keeps every wire at least one pixel wide), sRGB `color`.
@@ -35,7 +37,13 @@ export const WIRE_STYLE = Object.freeze([
   { radius: 0.003, color: 0x2e2e2e },
   { radius: 0.006, color: 0x2b2622 },
   { radius: 0.004, color: 0x3c3f42 },
+  { radius: 0.012, color: 0x24261f },
 ]);
+
+/** Days of the year (non-leap) with the festive light strings: 1 December .. 15 January (life.md 10.3). */
+export function festive(dayOfYear) {
+  return dayOfYear >= 335 || dayOfYear <= 15;
+}
 
 /** Height of the contact wires above the roadway (street.md 6.5). */
 export const CONTACT_HEIGHT = 5.8;

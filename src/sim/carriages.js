@@ -55,6 +55,9 @@ const BOARD_RADIUS = 4.2;
 /** Turnouts with sound of every hoof; the wheels loops. */
 const SOUND_TURNOUTS = 3;
 const SOUND_RANGE = 70;
+/** Triangles of all the turnouts drawn; beyond `BUDGET_FROM` metres the farthest are left out to keep it. */
+const TRI_BUDGET = 90000;
+const BUDGET_FROM = 120;
 
 function defineSettings(settings) {
   const def = (d) => settings.define({ category: CATEGORY, ...d });
@@ -520,6 +523,9 @@ export default {
       const hb = isNear ? s.horsesNear : s.horsesFar;
       const vb = isNear ? s.vehNear : s.vehFar;
       if (hb.count + t.n > hb.capacity || vb.count >= vb.capacity) continue;
+      const cost = t.n * hb.triangles + vb.packed.counts[t.type] / 3;
+      // a crowd far off (a full stand and more passing) stays within the triangle budget
+      if (!isNear && d > BUDGET_FROM && tris + cost > TRI_BUDGET) continue;
       t.pack({ lamps: t.state.lamps });
       for (let h = 0; h < t.n; h++) copy(t.hpose, h * POSE, hb.data, hb.slot(), POSE);
       const o = vb.slot(t.type);
@@ -528,7 +534,7 @@ export default {
       copy(t.vpose, 0, vb.data, o, VPOSE);
       vb.data[o + VP.ROW] = row;
       vb.data[o + VP.COUNT] = cnt;
-      tris += t.n * hb.triangles + vb.packed.counts[t.type] / 3;
+      tris += cost;
       if (isNear) near++;
       else far++;
     }
@@ -605,8 +611,9 @@ function seatOf(s, c) {
   const T = c.t.T;
   const eye = s.ctx.player && s.ctx.player.eyeHeight ? s.ctx.player.eyeHeight : 1.7;
   if (c.spec.type === VTYPE.COACH) return { x: -0.48, y: T.seat[1] + 0.8 - eye, z: T.seat[2] - 0.05 };
+  // the right end of the rear seat: from there the horse's head shows past the driver's back
   const p = T.pass[1];
-  return { x: p[0], y: p[1] + 0.8 - eye, z: p[2] + 0.05 };
+  return { x: p[0] - 0.18, y: p[1] + 0.8 - eye, z: p[2] + 0.05 };
 }
 
 function board(s) {
@@ -622,6 +629,8 @@ function board(s) {
   s.riding = c;
   placeAnchor(s, c);
   pl.attachTo(s.anchor, seatOf(s, c), { turn: true });
+  // sit down facing the way the carriage goes
+  if (typeof pl.setLook === 'function') pl.setLook(Math.PI - c.t.byaw, -0.06);
   const what = c.spec.type === VTYPE.COACH ? 'на козлах кареты, рядом с кучером' : c.spec.type === VTYPE.SLEIGH ? 'в санях' : 'в коляске';
   toast(s, `Вы едете ${what}: круг по центру минут на 10–15. E — попросить остановиться`, 5500);
   return true;

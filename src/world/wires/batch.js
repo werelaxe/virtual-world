@@ -10,7 +10,8 @@
  * without depth writes.
  *
  * Instance layout (`add`): `x0, y0, z0, x1, y1, z1` world metres of the two ends, `sag` metres, `kind`
- * (wires/kinds.js `WIRE`, which picks colour and radius).
+ * (wires/kinds.js `WIRE`, which picks colour and radius). The festive light strings (`WIRE.GARLAND`) glow in
+ * warm bulbs every 0.45 m at night while `uniforms.uWireFestive.value` is 1.
  */
 import {
   InstancedBufferGeometry,
@@ -26,7 +27,7 @@ import {
   Color,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
-import { WIRE_STYLE, WIRE_KIND_COUNT } from './kinds.js';
+import { WIRE, WIRE_STYLE, WIRE_KIND_COUNT } from './kinds.js';
 
 const VERTEX = /* glsl */ `
 attribute vec2 aWire;   // along the span 0..1, across -1..1
@@ -38,6 +39,8 @@ uniform float uWireMinPx;
 uniform vec2 uWireFade;
 varying vec3 vWireColor;
 varying float vWireAlpha;
+varying float vWireGlow;
+varying float vWireBulb;
 void wirePlace(out vec3 P, out vec3 N) {
   float t = aWire.x;
   vec3 a = iWA.xyz;
@@ -74,6 +77,10 @@ void wirePlace(out vec3 P, out vec3 N) {
   n0 = nl > 1e-5 ? n0 / nl : vec3(0.0, 1.0, 0.0);
   N = normalize(n0 * sqrt(max(0.0, 1.0 - s * s)) + side * s * 0.9);
   vWireColor = st.rgb;
+  // a light string keeps more of its line far away: it glows
+  vWireGlow = k == ${WIRE.GARLAND} ? 1.0 : 0.0;
+  if (k == ${WIRE.GARLAND}) cover = max(cover, 0.55);
+  vWireBulb = t * length(b - a) / 0.45;
   vWireAlpha = cover * (1.0 - smoothstep(uWireFade.x, uWireFade.y, dist));
 }
 `;
@@ -81,6 +88,19 @@ void wirePlace(out vec3 P, out vec3 N) {
 const FRAGMENT = /* glsl */ `
 varying vec3 vWireColor;
 varying float vWireAlpha;
+varying float vWireGlow;
+varying float vWireBulb;
+uniform float uWireFestive;
+uniform float uLampsOn;
+uniform float uTime;
+vec3 wireGlow() {
+  if (vWireGlow < 0.5 || uWireFestive < 0.5) return vec3(0.0);
+  float on = smoothstep(0.05, 0.3, uLampsOn);
+  float i = floor(vWireBulb);
+  float bulb = smoothstep(0.42, 0.1, abs(fract(vWireBulb) - 0.5));
+  float tw = 0.65 + 0.35 * sin(uTime * 1.7 + i * 2.39);
+  return vec3(1.0, 0.82, 0.55) * (on * (0.35 + 3.2 * bulb) * tw);
+}
 `;
 
 /** The ribbon: `segments + 1` rows of three vertices (`aWire = (t, across)`). */
@@ -137,6 +157,9 @@ export class WireBatch {
       uWirePx: { value: 800 },
       uWireMinPx: { value: o.minPx || 1.15 },
       uWireFade: { value: new Vector2(150, 200) },
+      uWireFestive: { value: 0 },
+      uLampsOn: (env && env.uniforms && env.uniforms.uLampsOn) || { value: 0 },
+      uTime: (env && env.uniforms && env.uniforms.uTime) || { value: 0 },
     };
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.35, transparent: true, depthWrite: false });
     m.name = `wires-${o.name || 'spans'}`;
@@ -151,6 +174,7 @@ export class WireBatch {
       },
       fragment: {
         color_fragment: 'diffuseColor.rgb = vWireColor; diffuseColor.a *= vWireAlpha;',
+        emissivemap_fragment: 'totalEmissiveRadiance += wireGlow();',
       },
     });
     this.material = m;
