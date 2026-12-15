@@ -266,11 +266,14 @@ export class FacadeWriter {
     this.mb.quad(a, b, c, d);
   }
 
+  /** Triangle through three frame points (counter-clockwise seen from the side of the normal). Side faces
+   * (normal along u) take uv = (w, v), everything else (u, v). */
   tri(p, n) {
     const l = Math.hypot(n[0], n[1], n[2]) || 1;
-    const a = this.vert(p[0], p[1], p[2], n[0] / l, n[1] / l, n[2] / l, p[0], p[1]);
-    const b = this.vert(p[3], p[4], p[5], n[0] / l, n[1] / l, n[2] / l, p[3], p[4]);
-    const c = this.vert(p[6], p[7], p[8], n[0] / l, n[1] / l, n[2] / l, p[6], p[7]);
+    const s = Math.abs(n[0]) > 0.9 * l ? 2 : 0;
+    const a = this.vert(p[0], p[1], p[2], n[0] / l, n[1] / l, n[2] / l, p[s], p[1]);
+    const b = this.vert(p[3], p[4], p[5], n[0] / l, n[1] / l, n[2] / l, p[3 + s], p[4]);
+    const c = this.vert(p[6], p[7], p[8], n[0] / l, n[1] / l, n[2] / l, p[6 + s], p[7]);
     this.mb.tri(a, b, c);
   }
 
@@ -375,7 +378,14 @@ export class FacadeWriter {
         const wb = prof[2 * i + 2];
         const vb = prof[2 * i + 3];
         if (vb - va < 1e-4 || (wa < 1e-4 && wb < 1e-4)) continue;
-        if (e === 0) this.quad([u, va, 0, u, va, wa, u, vb, wb, u, vb, 0], [-1, 0, 0], [0, va, wa, va, wb, vb, 0, vb]);
+        // A profile point on the wall plane turns the quad into a triangle: never write a zero-area half.
+        if (wa < 1e-4) {
+          if (e === 0) this.tri([u, va, 0, u, vb, wb, u, vb, 0], [-1, 0, 0]);
+          else this.tri([u, va, 0, u, vb, 0, u, vb, wb], [1, 0, 0]);
+        } else if (wb < 1e-4) {
+          if (e === 0) this.tri([u, va, 0, u, va, wa, u, vb, 0], [-1, 0, 0]);
+          else this.tri([u, va, wa, u, va, 0, u, vb, 0], [1, 0, 0]);
+        } else if (e === 0) this.quad([u, va, 0, u, va, wa, u, vb, wb, u, vb, 0], [-1, 0, 0], [0, va, wa, va, wb, vb, 0, vb]);
         else this.quad([u, va, wa, u, va, 0, u, vb, 0, u, vb, wb], [1, 0, 0], [wa, va, 0, va, 0, vb, wb, vb]);
       }
     }
