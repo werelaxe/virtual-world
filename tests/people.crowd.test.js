@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
-import { Crowd, MODE } from '../src/sim/people/crowd.js';
+import { Crowd, MODE, WHY } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
 
@@ -216,5 +216,24 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     const day = makeCrowd(59.9305, 30.3445, 18, 340).crowd;
     for (let s = 0; s < 60; s++) day.update(1 / 30);
     expect(a.stats().expected).toBeLessThan(day.stats().expected * 0.4);
+  }, 60000);
+
+  it('leans on the Fontanka railings facing the water on a warm evening, not on a winter one', () => {
+    const run = (day, temperature) => {
+      const { crowd, places } = makeCrowd(59.93562, 30.34358, 20, day, {}, { env: { time: 20, dayOfYear: day, temperature } });
+      for (let s = 0; s < 120; s++) crowd.update(1 / 30);
+      let n = 0;
+      for (let i = 0; i < crowd.cap; i++) {
+        if (crowd.mode[i] === MODE.FREE || crowd.why[i] !== WHY.RAIL) continue;
+        n++;
+        expect(places.blockedAt(crowd.x[i], crowd.z[i])).toBe(BLOCK.FREE);
+        // the water just ahead, over the railing
+        expect(places.blockedAt(crowd.x[i] + crowd.hx[i] * 0.6, crowd.z[i] + crowd.hz[i] * 0.6)).toBe(BLOCK.WATER);
+      }
+      crowd.dispose();
+      return n;
+    };
+    expect(run(175, 22)).toBeGreaterThan(15);
+    expect(run(15, -6)).toBe(0);
   }, 60000);
 });

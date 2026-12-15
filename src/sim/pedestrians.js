@@ -139,6 +139,9 @@ function lineupRecord(ctx, e, out, o, info) {
   out[o + L.SIT] = pose === 'sit' ? 1 : 0;
   out[o + L.HEAD] = e.head || 0;
   if (e.arms !== undefined) out[o + L.ARMS] = e.arms;
+  // a phone held up or at the ear is in the right hand (as in the crowd)
+  const ra = out[o + L.ARMS] & 15;
+  if (ra === ARM.PHONE || ra === ARM.EAR || ra === ARM.PHOTO) out[o + L.FLAGS] = out[o + L.FLAGS] | FEAT.PHONE;
   if (e.flags !== undefined) out[o + L.FLAGS] = e.flags;
   if (e.height !== undefined) out[o + L.H] = e.height;
   return info;

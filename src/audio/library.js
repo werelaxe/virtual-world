@@ -173,7 +173,7 @@ export const LIBRARY = {
   ),
   'player.land': { kind: 'buffer', group: 'steps', recipe: land, sr: LOW, variants: 3, level: 58, ref: 1, desc: 'landing thump' },
   'player.splash': { kind: 'buffer', group: 'steps', recipe: splash, sr: SR, variants: 2, level: 70, ref: 1, desc: 'falling into water' },
-  'flight.rush': { kind: 'live', group: 'steps', create: L.flightRush, loop: true, level: 68, ref: 1, desc: 'rush of air in flight, set("speed", m/s)' },
+  'flight.rush': { kind: 'live', group: 'steps', create: L.flightRush, loop: true, level: 68, cal: 6, ref: 1, desc: 'rush of air in flight, set("speed", m/s)' },
 
   /* ---- road traffic (group traffic; muffled behind walls) */
   'car.engine': { kind: 'live', group: 'traffic', create: L.carEngine, loop: true, level: 68, ref: 7.5, street: true, doppler: true, desc: 'car engine and tyre roar, setRate(0.6 + v/12)' },
@@ -187,7 +187,7 @@ export const LIBRARY = {
   'trolleybus.whine': { kind: 'live', group: 'traffic', create: L.trolleyWhine, loop: true, level: 68, ref: 7.5, street: true, doppler: true, desc: 'trolleybus drive, setRate 1..3 = 400..1200 Hz' },
   'trolley.tick': { kind: 'buffer', group: 'traffic', recipe: V.trolleyTick, sr: SR, variants: 3, level: 45, ref: 10, street: true, desc: 'trolley shoes passing a span wire' },
   'tram.joints': { kind: 'buffer', group: 'traffic', recipe: V.tramJoints, sr: LOW, variants: 1, loop: true, level: 72, ref: 7.5, street: true, desc: 'rail joints at 10 m/s (rate = v/10)' },
-  'tram.rumble': { kind: 'live', group: 'traffic', create: L.tramRumble, loop: true, level: 76, ref: 7.5, street: true, doppler: true, desc: 'tram rumble, roar and joints, set("speed", m/s)' },
+  'tram.rumble': { kind: 'live', group: 'traffic', create: L.tramRumble, loop: true, level: 76, cal: 3, ref: 7.5, street: true, doppler: true, desc: 'tram rumble, roar and joints, set("speed", m/s)' },
   'tram.squeal': { kind: 'live', group: 'traffic', create: L.tramSqueal, loop: true, level: 80, ref: 7.5, street: true, maxDistance: 400, desc: 'flange squeal on a curve' },
   'tram.bell': { kind: 'buffer', group: 'traffic', recipe: V.tramBell, sr: SR, variants: 3, level: 80, ref: 10, street: true, maxDistance: 300, desc: 'tram bell, two strikes' },
   siren: { kind: 'buffer', group: 'traffic', recipe: V.siren, sr: SR, variants: 2, level: 105, ref: 10, street: true, far: true, maxDistance: 900, desc: 'siren wail (8 s)' },
@@ -220,7 +220,7 @@ export const LIBRARY = {
   /* ---- water and weather (group nature) */
   'water.lap': { kind: 'buffer', group: 'nature', recipe: N.waterLap, sr: LOW, variants: 1, loop: true, level: 52, ref: 3, desc: 'water lapping at granite (stereo loop)' },
   'water.slap': { kind: 'buffer', group: 'nature', recipe: N.waterSlap, sr: LOW, variants: 4, level: 52, ref: 3, desc: 'one wave on the wall' },
-  wind: { kind: 'live', group: 'nature', create: L.wind, loop: true, level: 58, ref: 1, desc: 'wind bed, set("speed", m/s)', env: (inst, e, t) => inst.set && inst.set('speed', e.windSpeed, t) },
+  wind: { kind: 'live', group: 'nature', create: L.wind, loop: true, level: 58, cal: 6, ref: 1, desc: 'wind bed, set("speed", m/s)', env: (inst, e, t) => inst.set && inst.set('speed', e.windSpeed, t) },
   rain: { kind: 'buffer', group: 'nature', recipe: N.rain, sr: SR, variants: 1, loop: true, level: 55, ref: 1, desc: 'rain on the pavement (stereo loop)' },
   'rain.roof': { kind: 'buffer', group: 'nature', recipe: N.rainRoof, sr: SR, variants: 1, loop: true, level: 60, ref: 1, desc: 'rain on tin sills and roofs (stereo loop)' },
   thunder: { kind: 'buffer', group: 'nature', recipe: N.thunder, sr: 16000, variants: 4, level: 90, ref: 300, far: true, maxDistance: 20000, desc: 'distant thunder (5-8 s)' },
@@ -241,15 +241,15 @@ export const LIBRARY = {
   'cannon.street': { kind: 'buffer', group: 'bells', recipe: (sr, r) => B.cannon(sr, r, { muffled: true }), sr: LOW, variants: 1, level: 104, ref: 100, far: true, maxDistance: 6000, desc: 'the noon gun heard inside streets' },
 
   /* ---- beds of the place (group ambience; follow the listener) */
-  'amb.city': { kind: 'live', group: 'ambience', create: L.cityHum, loop: true, level: 60, ref: 1, street: true, desc: 'far traffic of the city, set("night", 0..1)', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
-  'amb.traffic': { kind: 'live', group: 'traffic', create: L.cityHum, loop: true, level: 72, ref: 1, street: true, desc: 'far traffic bed driven by the traffic system', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
+  'amb.city': { kind: 'live', group: 'ambience', create: L.cityHum, loop: true, level: 60, cal: 4, ref: 1, street: true, desc: 'far traffic of the city, set("night", 0..1)', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
+  'amb.traffic': { kind: 'live', group: 'traffic', create: L.cityHum, loop: true, level: 72, cal: 4, ref: 1, street: true, desc: 'far traffic bed driven by the traffic system', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
   'amb.crowd': { kind: 'buffer', group: 'ambience', recipe: N.crowd, sr: LOW, variants: 1, loop: true, level: 64, ref: 1, street: true, desc: 'crowd murmur (stereo loop)' },
   'amb.courtyard': { kind: 'buffer', group: 'ambience', recipe: N.courtyard, sr: 16000, variants: 1, loop: true, level: 40, ref: 1, desc: 'room tone of a closed yard' },
   'amb.leaves': { kind: 'buffer', group: 'ambience', recipe: N.leaves, sr: SR, variants: 1, loop: true, level: 48, ref: 1, desc: 'leaves of a garden in the wind' },
   'amb.birds': { kind: 'buffer', group: 'nature', recipe: N.gardenBirds, sr: SR, variants: 1, loop: true, level: 50, ref: 1, desc: 'garden chorus of small birds' },
   'amb.water': { kind: 'buffer', group: 'nature', recipe: N.waterLap, sr: LOW, variants: 1, loop: true, level: 52, ref: 1, desc: 'water at the embankment wall' },
-  'amb.air': { kind: 'live', group: 'ambience', create: L.openAir, loop: true, level: 50, ref: 1, desc: 'open air above the roofs' },
-  'amb.night': { kind: 'live', group: 'ambience', create: L.nightHum, loop: true, level: 40, ref: 1, street: true, desc: 'what is left of the city at 03:00' },
+  'amb.air': { kind: 'live', group: 'ambience', create: L.openAir, loop: true, level: 50, cal: 10, ref: 1, desc: 'open air above the roofs' },
+  'amb.night': { kind: 'live', group: 'ambience', create: L.nightHum, loop: true, level: 40, cal: 2, ref: 1, street: true, desc: 'what is left of the city at 03:00' },
 };
 
 /** Names other systems call, mapped onto the library (with extra options). */

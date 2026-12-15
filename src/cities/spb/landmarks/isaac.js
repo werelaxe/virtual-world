@@ -98,10 +98,12 @@ function materials(k) {
     marble: k.withPattern(M.marble, 'ashlar', 80), // grey Ruskeala marble slabs, darkened: not white
     marbleTrim: k.mat(k.KIND.marble, '#A3A5A0'),
     socle: k.mat(k.KIND.stone, '#857671', { pattern: k.PATTERN.ashlar, param: 55 }),
-    steps: k.mat(k.KIND.stone, '#94645C'), // red granite steps
-    column: M.granitePolished, // polished red rapakivi granite, #8E4A45
+    steps: k.mat(k.KIND.stone, '#8C7570'), // red granite steps, weathered and dusty
+    // polished red rapakivi granite: the dossier's #8E4A45 reads salmon under the sky light, darkened here
+    column: k.mat(k.KIND.polished, '#6F3D39'),
     bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors, statues: dark, never gilded
-    statue: k.mat(k.KIND.bronze, '#3E3D33'),
+    statue: k.mat(k.KIND.bronze, '#4A4838'),
+    tympanum: k.mat(k.KIND.bronze, '#34332C'), // the ground of the bronze high reliefs
     roof: M.roof('#6B7570'),
     gold: M.gold,
     goldRibs: M.goldRibs(24),
@@ -126,7 +128,7 @@ function sidePortico(g, k, S, Q) {
     pilasterMat: Q.marbleTrim,
     entablature: { h: ENT_H, proj: 1.15, dentils: true, modillions: true, beams: deep },
     ceilingMat: k.withPattern(Q.marbleTrim, 'coffers', 14),
-    pediment: { rise: 4.6, tympanumMat: Q.marbleTrim },
+    pediment: { rise: 4.6, tympanumMat: Q.tympanum },
     roofMat: Q.roof,
   });
   // the inscription in gilded bronze letters on the frieze
@@ -134,7 +136,7 @@ function sidePortico(g, k, S, Q) {
   // the bronze high relief of the tympanum
   g.mat(Q.statue).flood(1.15);
   tympanum(g, k, {
-    w: p.xr - p.xl - 1.2, rise: p.rise - 0.35, x: 0, y: p.entTop + 0.05, z: p.zf - 0.1, seed: S.seed, figures: 11,
+    w: p.xr - p.xl - 1.0, rise: p.rise - 0.25, x: 0, y: p.entTop + 0.05, z: p.zf - 0.1, seed: S.seed, figures: 15,
     centre: S.centre.lift ? { ...S.centre, h: S.centre.h } : S.centre,
   });
   // statues: an apostle on the apex and one on each lower corner
@@ -191,7 +193,7 @@ function belfry(g, k, Q, x, z) {
     // columns flanking each arch
     const col = g.part((p) => {
       p.cur = g.cur.slice();
-      k.column(p, { order: 'corinthian', h: ch, d: 0.82, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze });
+      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: ch, d: 0.82, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze }));
     });
     for (let i = 0; i < 4; i++) {
       g.push().rotY(i * 90);
@@ -236,14 +238,15 @@ function drumAndDome(g, k, Q) {
   // the drum base: a plain marble cylinder rising out of the roof to the colonnade floor (43 m)
   const RB = 18.3;
   g.mat(Q.marble).flood(1);
-  g.lathe({ profile: [[RB + 0.3, 26.5], [RB + 0.3, 28.6], [RB, 29.0], [RB, 41.6]], segments: segs, crease: 40 });
+  // a wider lower ring with its own cornice, then the cylinder that carries the platform
+  g.lathe({ profile: [[RB + 1.6, 26.5], [RB + 1.6, 32.6], [RB + 1.9, 32.8], [RB + 2.0, 33.3], [RB + 1.2, 33.5], [RB, 33.6], [RB, 41.6]], segments: segs, crease: 40 });
   g.mat(Q.marbleTrim);
   g.lathe({ profile: [[RB, 41.6], [RB + 0.25, 41.8], [RB + 0.55, 42.3], [RB + 0.65, 42.85], [RB + 0.65, 43.0], [13.6, 43.0]], segments: segs, crease: 40 });
   if (!g.far) {
     // panels on the drum base
     for (let i = 0; i < 24; i++) {
       g.push().rotY(i * 15 + 7.5);
-      g.box({ w: 3.0, h: 0.18, d: 0.12, y: 33.6, z: RB });
+      g.box({ w: 0.9, h: 7.6, d: 0.16, y: 33.7, z: RB });
       g.pop();
     }
   }
@@ -311,8 +314,7 @@ function drumAndDome(g, k, Q) {
     g.part((p) => {
       p.cur = g.cur.slice();
       const fig = () => p.figure({ h: 3.5, robe: 'long', female: true, wings: { span: 0.5, raise: 30, sweep: 55 }, pose: v ? { base: 'stand', armR: [70, 30, 70], armL: [70, 30, 70], bow: 12 } : { base: 'contrapposto', armR: [110, 30, 30], armL: [30, 40, 60] }, holdR: v ? undefined : 'wreath' });
-      if (p.near) p.withLod('mid', fig);
-      else fig();
+      p.withLod(p.near ? 'mid' : 'far', fig);
     }),
   );
   for (let i = 0; i < 24; i++) {
@@ -346,7 +348,7 @@ function drumAndDome(g, k, Q) {
   } else {
     const lc = g.part((p) => {
       p.cur = g.cur.slice();
-      k.column(p, { order: 'corinthian', h: LC, d: 0.46, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze });
+      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: LC, d: 0.46, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze }));
     });
     for (let i = 0; i < 8; i++) {
       const a = ((i * 45 + 22.5) * Math.PI) / 180;
@@ -370,9 +372,85 @@ function drumAndDome(g, k, Q) {
 
 /* ------------------------------------------------------------------------------------------- build */
 
+/**
+ * The far level (2–12 km, the skyline): the block, the porticos as solids with their pediments, the corner
+ * towers, the red colonnade, the drum and the gilded dome with lantern and cross. About 2 000 triangles.
+ */
+function buildFar(g, k, Q) {
+  const ring = mainRing();
+  g.mat(Q.marble).flood(1);
+  g.prism({ pts: ring, y0: 0, y1: WALL_TOP + ENT_H });
+  g.mat(Q.marbleTrim);
+  g.prism({ pts: k.offsetPath(ring, true, 0.9), y0: WALL_TOP + ENT_H - 1.4, y1: WALL_TOP + ENT_H, bottom: false });
+  g.mat(Q.marble);
+  g.prism({ pts: ring, y0: WALL_TOP + ENT_H, y1: ATTIC_TOP, bottom: false });
+  for (const S of SIDES) {
+    const depth = S.deep ? 13.1 : 6.6;
+    g.push().rotY(S.rot);
+    const zf = S.wall + depth + 0.8, hw = SPAN / 2 + 1.6;
+    g.mat(Q.steps);
+    g.box({ w: hw * 2 + 3, h: PODIUM, d: zf - S.wall + 5.5, z: S.wall + (zf - S.wall + 5.5) / 2, open: 'bk' });
+    g.mat(Q.column);
+    const xs = [];
+    for (let i = 0; i < 8; i++) xs.push(-SPAN / 2 + (SPAN * i) / 7);
+    const cols = xs.map((x) => [x, S.wall + depth]);
+    if (S.deep) for (const dz of [5.15, 10.3]) for (const i of [0, 7]) cols.push([xs[i], S.wall + depth - dz]);
+    for (const [x, z] of cols) g.box({ w: COL_D, h: COL_H, d: COL_D, x, y: PODIUM, z, open: 'tb' });
+    g.mat(Q.marbleTrim);
+    g.box({ w: hw * 2, h: ENT_H, d: zf - S.wall, y: WALL_TOP, z: S.wall + (zf - S.wall) / 2, open: 'k' });
+    g.mat(Q.roof);
+    g.push().at(0, WALL_TOP + ENT_H, S.wall + (zf - S.wall) / 2);
+    g.wedge({ w: hw * 2, h: 4.6, d: zf - S.wall, open: 'b' });
+    g.pop();
+    g.mat(Q.marbleTrim);
+    g.face([[-hw, WALL_TOP + ENT_H, zf + 0.02], [hw, WALL_TOP + ENT_H, zf + 0.02], [0, WALL_TOP + ENT_H + 4.6, zf + 0.02]]);
+    g.pop();
+  }
+  // corner towers
+  const bx = (A + B) / 2, bz = HZ + 0.4;
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) {
+    g.push().at(sx * bx, ATTIC_TOP - 0.4, sz * bz);
+    g.mat(Q.marble);
+    g.box({ w: 10, h: 13.5, d: 10, open: 'b' });
+    g.cyl({ r: 3.7, h: 2.6, y: 13.5, segments: 8, caps: false });
+    g.mat(Q.gold).flood(1.7);
+    g.lathe({ profile: [[3.9, 16.1], [3.3, 18.2], [1.8, 19.8], [0.3, 20.4]], segments: 8 });
+    g.box({ w: 0.25, h: 3.2, d: 0.25, y: 20.4 });
+    g.box({ w: 1.4, h: 0.25, d: 0.25, y: 22.3 });
+    g.pop();
+  }
+  // drum base, colonnade, drum, dome
+  g.mat(Q.marble).flood(1);
+  g.cyl({ r: 18.3, h: 43 - 26.5, y: 26.5, segments: 16, caps: false });
+  g.lathe({ profile: [[18.9, 42.5], [18.9, 43], [13.8, 43]], segments: 16 });
+  g.mat(Q.column).flood(0.7);
+  for (let i = 0; i < 24; i++) {
+    const a = ((i + 0.5) * 15 * Math.PI) / 180;
+    g.box({ w: 1.4, h: 14, d: 1.4, x: 16 * Math.sin(a), y: 43, z: 16 * Math.cos(a), open: 'tb' });
+  }
+  g.mat({ ...Q.marble, rgb: [62, 64, 66] });
+  g.cyl({ r: 13.8, h: 14, y: 43, segments: 16, caps: false });
+  g.mat(Q.marbleTrim).flood(1);
+  g.lathe({ profile: [[13.8, 57], [17.1, 57], [17.1, 60.4], [13.4, 60.4]], segments: 16 });
+  g.mat(Q.marble);
+  g.cyl({ r: 13.4, h: 8.2, y: 60.4, segments: 16, caps: false });
+  g.mat(Q.goldRibs).flood(2.1);
+  g.push().at(0, 68.6, 0);
+  const dm = g.dome({ type: 'hemisphere', r: 13.1, h: 17.4, top: 2.9, segments: 16, rings: 6 });
+  g.pop();
+  g.mat(Q.marbleTrim).flood(1.3);
+  g.cyl({ r: 3.1, h: 6.2, y: dm.top, segments: 8, caps: false });
+  g.mat(Q.gold).flood(2.1);
+  g.lathe({ profile: [[3.3, dm.top + 6.2], [2.6, dm.top + 7.8], [1.2, dm.top + 8.8], [0.2, dm.top + 9.2]], segments: 8 });
+  g.box({ w: 0.45, h: 101.5 - dm.top - 9.2, d: 0.45, y: dm.top + 9.2 });
+  g.box({ w: 2.4, h: 0.4, d: 0.45, y: 99.2 });
+  return g;
+}
+
 export function build(k, env) {
   const g = k.geo(env);
   const Q = materials(k);
+  if (g.far) return buildFar(g, k, Q);
   const ring = mainRing();
 
   /* walls: socle, one tall storey of huge windows, the entablature of the order all round */
@@ -425,7 +503,7 @@ export function build(k, env) {
       g.mat(Q.gold).flood(1.4);
       g.lathe({ profile: [[0.3, 4.0], [0.36, 4.4], [0.18, 4.9], [0.02, 5.3]], segments: g.seg(10, 6) });
       g.mat(Q.statue).flood(1.1);
-      g.withLod(g.near ? 'mid' : g.lod, () => {
+      g.withLod(g.near ? 'mid' : 'far', () => {
         for (const m of [false, true]) {
           g.push().at(m ? 1.05 : -1.05, 0, 0.2).rotY(m ? -35 : 35);
           kneelingAngel(g, { h: 4.6, mirror: m });

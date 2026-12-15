@@ -42,6 +42,8 @@ import { seedFrom } from '../core/rng.js';
  * @property {'buffer'|'live'|'sequence'} kind
  * @property {string} group one of `ambience`, `traffic`, `nature`, `steps`, `bells`
  * @property {number} level dB(A) at `ref` metres
+ * @property {number} [cal] dB added to the output: a live sound whose raw output sits below the convention (beds
+ *   about -13 dBFS RMS, one-shots about -6 dBFS peak) because its crest factor leaves no room
  * @property {number} [ref] reference distance, metres (default 1)
  * @property {boolean} [loop] a loop (else a one-shot)
  * @property {(sr: number, rng: Rng, opts: Object) => (Float32Array|Float32Array[])} [recipe] kind `buffer`: renders
@@ -699,7 +701,7 @@ export class AudioEngine {
   _audibility(h) {
     const def = h.def;
     if (!this.config.groups[def.group]) return 0;
-    let a = dbToGain(def.level) * h.gain;
+    let a = dbToGain(def.level + (def.cal || 0)) * h.gain;
     if (h.spatial) {
       const d = h.dist;
       const max = h.o.maxDistance ?? def.maxDistance ?? Infinity;

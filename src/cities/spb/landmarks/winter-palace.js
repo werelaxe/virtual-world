@@ -16,7 +16,7 @@
  * Local frame: +z = the Palace Square front (144°), +x = towards the Hermitage (54°). The column stands on the
  * gate axis at x ≈ −4, z ≈ 189.
  */
-import { column, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, area2 } from '../../../world/landmark/ext/palace-square/classic.js';
+import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, vasePart, area2 } from '../../../world/landmark/ext/palace-square/classic.js';
 import { windowParts, gate, chimney } from './winter-palace/parts.js';
 
 /** A run of the outer ring the public never sees from the ground: the east front behind the Small Hermitage. */
@@ -179,7 +179,7 @@ export function build(k, env) {
       g.push().mat(mat.trim);
       colParts[key] = g.part((p) => {
         if (kind === 'flat') {
-          p.pilaster({ order: spec.order, h: spec.h, w: spec.d, proj: spec.d * 0.16, capMat });
+          pilaster(k, p, { h: spec.h, w: spec.d, proj: spec.d * 0.16, leafy: spec.order !== 'ionic', capMat });
         } else {
           column(k, p, { ...spec, stand: spec.d * 0.3, capMat });
         }
@@ -202,14 +202,7 @@ export function build(k, env) {
       })();
   const bal = g.near ? balusterPart(k, g, 0.8) : null;
   const statues = g.far ? [] : roofStatues(k, g, 3.0, mat.statue);
-  const vase = g.far
-    ? null
-    : g.part((p) => {
-        p.mat(mat.statue);
-        p.withLod('mid', () => {
-          k.vase(p, { h: 2.3, type: 'urn' });
-        });
-      });
+  const vase = g.far ? null : vasePart(k, g, 2.3, mat.statue);
 
   const lowProf = entProfile(H.e1 - H.g1, 0.42, g.mid);
   const upProf = entProfile(H.cor - H.top, 1.0, g.mid);

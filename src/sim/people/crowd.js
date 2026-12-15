@@ -28,13 +28,14 @@ import { WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../nav/cursor.js';
 import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from './look.js';
+import { FEAT } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
 
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
-const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12 };
+export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12 };
 /** Most people leaning on the railings and parapets of the embankments at once. */
 const RAIL_MAX = 90;
 
@@ -55,6 +56,8 @@ const DEG = Math.PI / 180;
 
 /** Squares where the tourists of 6.2 crowd (people per 1 000 m2 at the peak). */
 const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
+/** Squares known by the landmark standing on them (their outline often has no name): people per 1 000 m². */
+const BUSY_SQUARE_LM = { 'alexander-column': 15, 'bronze-horseman': 10, isaac: 8, kazan: 15 };
 /** Costumed pairs: landmark id -> pairs (life.md 6.5). */
 const COSTUMES = { 'alexander-column': 3, kazan: 1, isaac: 1, 'bronze-horseman': 1 };
 
@@ -459,7 +462,8 @@ export class Crowd {
       let e = 0;
       if (dd < this.radius) {
         const name = (sq[i].name || '').toLowerCase();
-        const per = BUSY_SQUARES[name] || 3;
+        const lm = this._squareLandmark(i);
+        const per = BUSY_SQUARES[name] || (lm && BUSY_SQUARE_LM[lm.id]) || 3;
         // the share of the square inside the circle, roughly
         const sw = b[2] - b[0];
         const sh = b[3] - b[1];
@@ -1201,6 +1205,18 @@ export class Crowd {
         want(`q${i}:${m}:${slot >> 3}`, () => {
           const r = reseed(this._lookRng, seedFrom('square', i, m, slot >> 3));
           let ok = false;
+          // a ring round the monument of the square (life.md 6.2: 80-150 round the Alexander Column), the rest
+          // scattered
+          const ring = this._squareLandmark(i);
+          if (ring && r.next() < 0.22) {
+            for (let t = 0; t < 4 && !ok; t++) {
+              const a = r.next() * Math.PI * 2;
+              const rr = 15 + r.next() * r.next() * 22;
+              _pt.x = ring.x + Math.cos(a) * rr;
+              _pt.z = ring.z + Math.sin(a) * rr;
+              ok = this.walk.inSquare(i, _pt.x, _pt.z) && (!this.places || this.places.blockedAt(_pt.x, _pt.z) === BLOCK.FREE);
+            }
+          }
           for (let t = 0; t < 4 && !ok; t++) {
             this.walk.randomPoint(i, () => r.next(), _pt);
             ok = this.places ? !this.places.landmarkNear(_pt.x, _pt.z, 14) : true;
@@ -1307,6 +1323,7 @@ export class Crowd {
   _railSpots(id, back) {
     let out = this._railCache.get(id);
     if (out !== undefined) return out;
+    if (this._railCache.size > 4000) this._railCache.clear(); // a long walk: forget the far ones
     const P = this.places;
     const e = (id / 3) | 0;
     const len = this.g.edgeLen[e];
@@ -1356,6 +1373,30 @@ export class Crowd {
     }
     this._railCache.set(id, out);
     return out;
+  }
+
+  /** The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null; looked up once. */
+  _squareLandmark(i) {
+    const sq = this.walk.squares;
+    if (!this._sqLm || this._sqLm.length !== sq.length) this._sqLm = new Array(sq.length).fill(undefined);
+    let lm = this._sqLm[i];
+    if (lm === undefined) {
+      lm = null;
+      const P = this.places;
+      const q = sq[i];
+      const b = q.bbox;
+      // a big square round the landmark: the monument itself often stands in a hole of the outline (its fence)
+      if (P && P.landmarks && q.area > 4000) {
+        for (const l of P.landmarks) {
+          if (BUSY_SQUARE_LM[l.id] && l.x > b[0] && l.x < b[2] && l.z > b[1] && l.z < b[3] && (this.walk.inSquare(i, l.x, l.z) || this.walk.squareAt(l.x, l.z) !== i)) {
+            lm = l;
+            break;
+          }
+        }
+      }
+      this._sqLm[i] = lm;
+    }
+    return lm;
   }
 
   /** Fill the fixed spots that have nobody, where it cannot be seen. */
@@ -2539,7 +2580,11 @@ export class Crowd {
       out[p + L.SPEED] = this.mode[i] === MODE.SIT ? 0 : this.v[i];
       out[p + L.SIT] = this.mode[i] === MODE.SIT ? this.sit[i] : 0;
       out[p + L.HEAD] = this.head[i];
-      out[p + L.ARMS] = this.arms[i];
+      const arms = this.arms[i];
+      out[p + L.ARMS] = arms;
+      // a phone held up or at the ear is drawn in the right hand, whatever the look said
+      const ra = arms & 15;
+      if (ra === ARM.PHONE || ra === ARM.EAR || ra === ARM.PHOTO) out[p + L.FLAGS] = rec[o + L.FLAGS] | FEAT.PHONE;
       out[p + L.FADE] = d > D - 15 ? Math.max(0, (D - d) / 15) : 1;
       l.count++;
       drawn++;

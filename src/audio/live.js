@@ -13,12 +13,14 @@
 const TAU = Math.PI * 2;
 
 /**
- * Output trims: every live loop comes out at about -13 dBFS RMS at gain 1 (the RMS of the buffer beds, so that a
- * sound's `level` means the same for both kinds), one-shots peak about -6 dBFS. Measured with `audio.measure`.
+ * Output trims: live loops come out at about -13 dBFS RMS at gain 1 (the RMS of the buffer beds, so that a
+ * sound's `level` means the same for both kinds) where their crest factor allows it without clipping; the
+ * quieter noise beds carry a `cal` correction in library.js instead. One-shots peak about -6 dBFS. Measured with
+ * `audio.measure` (tests/audio.test.js and .shots/audio).
  */
-const TRIM = { car: 0.45, bus: 0.6, trolley: 0.33, boat: 0.55, squeal: 0.6, city: 0.75, horn: 0.45 };
+const TRIM = { car: 0.45, bus: 0.6, trolley: 0.33, boat: 0.55, squeal: 0.6, city: 0.6, horn: 0.45 };
 /** Gain of the wet-road hiss of the tyres. */
-const WET = 0.5;
+const WET = 0.3;
 
 /** Bookkeeping of one live instance: its sources (to stop) and its parameter setters. */
 export class Live {
@@ -379,7 +381,7 @@ export function cityHum(ac, out, o, kit) {
   noise(L, kit, 'brown', lp, { stereo: true });
   const pg = gain(ac, 0.32, g);
   noise(L, kit, 'pink', filt(ac, 'bandpass', 800, 0.5, pg), { stereo: true });
-  wobble(L, kit, g.gain, 0.1, 0.23);
+  wobble(L, kit, g.gain, 0.1, 0.23 * TRIM.city);
   const apply = (n, t) => {
     setp(lp.frequency, 250 - 100 * n, t, 1);
     setp(pg.gain, 0.32 * (1 - 0.8 * n), t, 1);

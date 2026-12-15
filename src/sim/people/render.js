@@ -107,21 +107,32 @@ vec4 pedFootPath(float p, float S, float D, float lift, float toe) {
 vec4 pedArm(int code, float sw, float amp, float run, float t, float bulk) {
   float abd0 = 0.07 + 0.1 * bulk;
   vec4 swing = vec4(amp * sw + 0.03, 0.16 + amp * 0.7 * max(0.0, sw) + run * 1.25, abd0, 0.1);
-  if (code == 1) return vec4(0.42, 1.5, -0.12, 0.25);            // phone in front
-  if (code == 2) return vec4(0.12, 2.55, 0.42, 0.2);             // phone at the ear
+  if (code == 1) return vec4(0.15, 2.1, 0.05, 0.25);             // phone in front of the chest
+  if (code == 2) return vec4(1.15, 2.75, 0.2, 0.2);              // phone at the ear
   if (code == 3) return vec4(0.55, 1.05, -0.06, 0.0);            // umbrella
   if (code == 4) return vec4(0.06, 0.32, 0.2 + 0.08 * bulk, 0.0); // hands in pockets
   if (code == 5) return vec4(0.35 * amp * sw, 0.06, 0.14 + 0.08 * bulk, 0.0); // a heavy bag
   if (code == 6) return vec4(0.12 + 0.3 * amp * sw, 0.22, 0.33, 0.1); // holding hands
   if (code == 7) return vec4(2.8, 0.25, 0.18, 0.0);              // raised (a guide's flag)
-  if (code == 8) return vec4(1.2, 1.75, -0.28, 0.2);             // taking a photograph
-  if (code == 9) return vec4(0.35, 2.05, -0.38, 0.0);            // arms crossed
+  if (code == 8) return vec4(1.1, 1.75, 0.7, 0.2);               // taking a photograph, both hands before the face
+  if (code == 9) return vec4(0.35 + 0.25 * bulk, 2.75, 0.1, 0.0); // arms crossed over the chest (and the coat)
   if (code == 10) return vec4(-0.42, 0.75, 0.12, 0.0);           // hands behind the back
   if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping
-  if (code == 12) return vec4(0.25, 1.45, 0.02, 0.0);            // a cup
+  if (code == 12) return vec4(0.1, 2.0, 0.1, 0.0);               // a cup
   if (code == 13) return vec4(0.03, 0.14, abd0, 0.05);           // hanging, at rest
   if (code == 14) return vec4(0.6 + 0.08 * sin(t * 3.0), 1.1, 0.1, 0.0); // gesturing
   return swing;
+}
+
+// How far the forearm turns in towards the body, out of the plane of the upper arm (radians, negative = in):
+// crossed arms, a phone before the chest or the face, a cup, the hand at the ear
+float pedFin(int code) {
+  if (code == 1) return -0.85;
+  if (code == 2) return -0.1;
+  if (code == 8) return -1.1;
+  if (code == 9) return -1.4;
+  if (code == 12) return -0.6;
+  return 0.0;
 }
 
 // The pose of every bone; returns the frame of 'bone' (R, T in the body frame) and the scale of its geometry.
@@ -298,7 +309,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
     sc = vec3(limb * mix(1.0, 0.88, fem), armS, limb * mix(1.0, 0.88, fem));
     return;
   }
-  mat3 Rfa = Rua * pedRx(a.y) * pedRy(-side * 0.25 * clamp(a.y, 0.0, 1.0));
+  mat3 Rfa = Rua * pedRz(-side * pedFin(code)) * pedRx(a.y) * pedRy(-side * 0.25 * clamp(a.y, 0.0, 1.0));
   vec3 elbow = sh + Rua * vec3(0.0, -${SKEL.uarm} * armS, 0.0);
   if (bone == ${BONE.FARM_L} || bone == ${BONE.FARM_R}) {
     R = Rfa;

@@ -55,7 +55,7 @@ export function column(k, g, o) {
   const capH = tuscan ? 0.5 * d : name === 'ionic' ? 0.42 * d : 1.12 * d;
   const shaftH = h - baseH - capH;
   const abacus = (tuscan ? 1.3 : name === 'ionic' ? 1.28 : 1.42) * d;
-  const segsFull = o.segments || (g.near ? Math.max(8, Math.round(11 * g.quality)) : g.mid ? 5 : 4);
+  const segsFull = o.segments || (g.near ? Math.max(7, Math.round(9.5 * g.quality)) : g.mid ? 5 : 4);
   const segs = Math.max(3, Math.round((segsFull * sweep) / 360));
   const L = { sweep, start, segments: segs, z: stand };
   const abD = free ? abacus : abacus / 2 + stand; // depth of the abacus from the wall
@@ -78,7 +78,7 @@ export function column(k, g, o) {
   // base: square plinth, torus, scotia, torus
   if (o.plinth !== false) k.box(g, { w: d * 1.32, h: baseH * 0.32, d: free ? d * 1.32 : stand + d * 0.66, z: free ? stand : (stand + d * 0.66) / 2, open: free ? 'b' : 'kb' });
   const b0 = baseH * 0.32, b = baseH - b0;
-  k.lathe(g, { profile: [[R * 1.3, b0], [R * 1.3, b0 + b * 0.38], [R * 1.1, b0 + b * 0.62], [R, baseH]], ...L, crease: 50 });
+  k.lathe(g, { profile: [[R * 1.3, b0], [R * 1.28, b0 + b * 0.45], [R, baseH]], ...L, crease: 50 });
   // shaft with entasis
   if (o.fluted) g.mat({ pattern: k.PATTERN.flutes, param: 24 });
   k.lathe(g, { profile: [0, 0.45, 1].map((t) => [ent(R, rTop, t), baseH + shaftH * t]), ...L, crease: 60 });
@@ -98,7 +98,7 @@ export function column(k, g, o) {
       g.push().at(s * vx, y + capH * 0.48, z0).rotX(90);
       k.cyl(g, { r: vr, h: z1 - z0 + 0.02, segments: 7, caps: false });
       // the spiral read as a rolled rim and a sunk eye on the front face
-      k.lathe(g, { profile: [[vr, z1 - z0 + 0.02], [vr * 0.45, z1 - z0 - 0.01], [0, z1 - z0 + 0.03]], segments: 7 });
+      k.lathe(g, { profile: [[vr, z1 - z0 + 0.02], [0, z1 - z0 - 0.03]], segments: 7 });
       g.pop();
     }
     k.box(g, { w: abacus * 0.92, h: capH * 0.14, d: free ? abacus * 0.92 : abD, y: y + capH * 0.86, z: abZ, open: free ? 'b' : 'kb' });
@@ -120,7 +120,7 @@ export function column(k, g, o) {
       }
     }
     const big = name === 'composite';
-    if (big) k.lathe(g, { profile: [[rb * 0.95, y + bell * 0.68], [rb * 1.12, y + bell * 0.8], [rb * 0.98, y + bell * 0.9]], ...L, lobes: 10, lobeDepth: 0.06 });
+    if (big) k.lathe(g, { profile: [[rb * 0.95, y + bell * 0.7], [rb * 1.12, y + bell * 0.86]], ...L, lobes: 10, lobeDepth: 0.06 });
     const vr = capH * (big ? 0.17 : 0.11);
     for (let i = 0; i < 4; i++) {
       const a = 45 + i * 90;
@@ -247,7 +247,7 @@ export function ressaut(k, g, o) {
  */
 export function balusterPart(k, g, h) {
   return g.part((p) => {
-    k.lathe(p, { profile: [[h * 0.11, 0], [h * 0.15, h * 0.32], [h * 0.07, h * 0.82], [h * 0.1, h]], segments: 4, start: 45, crease: 80 });
+    k.lathe(p, { profile: [[h * 0.12, 0], [h * 0.16, h * 0.34], [h * 0.07, h]], segments: 4, start: 45, crease: 80 });
   });
 }
 
@@ -374,27 +374,104 @@ export function ringEdges(ring, minLen = 5.5) {
 /* ------------------------------------------------------------------------------------- roof sculpture */
 
 /**
- * The statues of a roofline: a few poses drawn once at the mid level (nobody climbs the roof) and returned as
- * parts; `vase` a part of an urn. `h` = figure height.
+ * A cheap statue `h` high standing on the origin and facing +z, after landmarks.md §1.4: drapery cone, torso,
+ * head, two arms (one raised by `raise` degrees), an attribute (`'spear'`, `'wreath'`, `'torch'`, `'shield'` or
+ * none), `wings` for a Glory. About 110 triangles near, 40 mid.
+ */
+export function statue(k, g, h, o = {}) {
+  const s = g.near ? 6 : 4;
+  const lean = o.lean || 0;
+  g.push().rotZ(lean);
+  // drapery: a fluted cone to the waist (lobes = folds), the torso, the head
+  k.lathe(g, { profile: [[h * 0.16, 0], [h * 0.15, h * 0.06], [h * 0.12, h * 0.38], [h * 0.095, h * 0.56], [0.0, h * 0.58]], segments: s, lobes: g.near ? 6 : 0, lobeDepth: 0.12 });
+  k.ball(g, { rx: h * 0.12, ry: h * 0.15, rz: h * 0.085, y: h * 0.68, segments: s, rings: 3 });
+  k.ball(g, { r: h * 0.062, y: h * 0.875, z: h * 0.01, segments: s, rings: 3 });
+  // arms: the right raised, the left down or holding the attribute
+  const sh = h * 0.79, ax = h * 0.13;
+  const raise = (o.raise === undefined ? 120 : o.raise) * DEG;
+  const hand = [-ax - Math.sin(raise) * h * 0.1, sh - Math.cos(raise) * h * 0.36, h * 0.06];
+  k.capsule(g, [-ax, sh, 0], hand, h * 0.035, h * 0.03, { segments: g.near ? 5 : 3, caps: false });
+  const handL = [ax + h * 0.06, sh - h * 0.3, h * 0.08];
+  k.capsule(g, [ax, sh, 0], handL, h * 0.035, h * 0.03, { segments: g.near ? 5 : 3, caps: false });
+  const t = o.hold;
+  if (t === 'spear') k.box(g, { w: h * 0.025, h: h * 1.1, d: h * 0.025, x: handL[0], y: 0.02, z: handL[2] });
+  else if (t === 'torch') k.lathe(g, { profile: [[h * 0.02, 0], [h * 0.05, h * 0.16], [0, h * 0.22]], x: hand[0], y: hand[1] - h * 0.05, z: hand[2], segments: 4 });
+  else if (t === 'wreath') {
+    g.push().at(hand[0], hand[1] + h * 0.05, hand[2]).rotX(90);
+    k.torus(g, { R: h * 0.06, r: h * 0.014, segments: 6, tube: 3 });
+    g.pop();
+  } else if (t === 'shield') {
+    g.push().at(handL[0] + h * 0.03, handL[1] + h * 0.05, handL[2] + h * 0.02).rotZ(-90);
+    k.cyl(g, { r: h * 0.13, h: h * 0.03, segments: 7, caps: true });
+    g.pop();
+  }
+  if (o.helmet) k.lathe(g, { profile: [[h * 0.066, h * 0.87], [h * 0.03, h * 0.97], [0, h * 0.99]], segments: s });
+  if (o.wings) {
+    // a wing is a thin triangle seen from both sides
+    for (const sx of [-1, 1]) {
+      const r = [sx * h * 0.06, h * 0.8, -h * 0.07], t = [sx * h * 0.5, h * 1.05, -h * 0.25], f = [sx * h * 0.32, h * 0.55, -h * 0.15];
+      g.face([r, t, f]);
+      g.face([r, f, t]);
+    }
+  }
+  g.pop();
+}
+
+/**
+ * The statues of a roofline: four poses as parts (on a low square plinth); `h` = figure height.
  */
 export function roofStatues(k, g, h, mat) {
   const poses = [
-    { pose: { base: 'contrapposto', armR: [150, 25, 25], armL: [20, 20, 30] }, holdR: 'wreath', robe: 'long', female: true },
-    { pose: { base: 'stand', armL: [70, 30, 70], armR: [10, 15, 20] }, holdL: 'shield', holdR: 'spear', robe: 'short', helmet: true, cloak: true },
-    { pose: { base: 'contrapposto', armR: [100, 60, 40], armL: [40, 10, 60] }, holdR: 'torch', robe: 'long', female: true },
-    { pose: { base: 'stand', armR: [60, 10, 90], armL: [15, 10, 20] }, holdR: 'branch', robe: 'long', cloak: true },
+    { raise: 150, hold: 'wreath' },
+    { raise: 30, hold: 'spear', helmet: true },
+    { raise: 100, hold: 'torch' },
+    { raise: 60, hold: 'shield', helmet: true },
   ];
   return poses.map((p) =>
     g.part((q) => {
       q.mat(mat);
-      q.withLod(q.near ? 'mid' : 'far', () => {
-        k.box(q, { w: h * 0.3, h: h * 0.06, d: h * 0.3, open: 'b' });
-        q.push().at(0, h * 0.06, 0);
-        k.figure(q, { h, ...p });
-        q.pop();
-      });
+      k.box(q, { w: h * 0.3, h: h * 0.06, d: h * 0.3, open: 'b' });
+      q.push().at(0, h * 0.06, 0);
+      statue(k, q, h, p);
+      q.pop();
     }),
   );
+}
+
+/** A cheap urn `h` high (foot, belly, neck, lid with a knob), as a part. */
+export function vasePart(k, g, h, mat) {
+  return g.part((q) => {
+    q.mat(mat);
+    k.box(q, { w: h * 0.34, h: h * 0.1, d: h * 0.34, open: 'b' });
+    k.lathe(q, {
+      profile: [[h * 0.12, h * 0.1], [h * 0.08, h * 0.2], [h * 0.22, h * 0.42], [h * 0.2, h * 0.62], [h * 0.12, h * 0.72], [h * 0.16, h * 0.8], [h * 0.06, h * 0.92], [0, h]],
+      segments: q.near ? 7 : 4,
+      crease: 60,
+    });
+  });
+}
+
+/**
+ * A flat pilaster on the wall plane z = 0 (facing +z), `w` wide, `h` high, standing on y = 0: a moulded base, the
+ * shaft, a flared capital (`leafy` for Corinthian / Composite) under an abacus. About 40 triangles.
+ */
+export function pilaster(k, g, o) {
+  const w = o.w, h = o.h, pj = o.proj || w * 0.16, x = o.x || 0;
+  const bh = w * 0.45, ch = o.leafy ? w * 1.0 : w * 0.45;
+  const three = (hw, p) => [[x - hw, 0], [x - hw, p], [x + hw, p], [x + hw, 0]];
+  g.push();
+  if (g.far) {
+    k.box(g, { w, h, d: pj, x, z: pj / 2, open: 'kb' });
+    g.pop();
+    return;
+  }
+  k.sweep(g, { path: three(w / 2, pj), profile: [[w * 0.14, 0], [w * 0.14, bh * 0.4], [0, bh]], caps: false });
+  g.quad([x - w / 2, bh, 0], [x - w / 2, bh, pj], [x - w / 2, h - ch, pj], [x - w / 2, h - ch, 0]);
+  g.quad([x + w / 2, bh, pj], [x + w / 2, bh, 0], [x + w / 2, h - ch, 0], [x + w / 2, h - ch, pj]);
+  g.quad([x - w / 2, bh, pj], [x + w / 2, bh, pj], [x + w / 2, h - ch, pj], [x - w / 2, h - ch, pj]);
+  if (o.capMat) g.mat(o.capMat);
+  k.sweep(g, { y: h - ch, path: three(w / 2, pj), profile: [[0, 0], [w * 0.05, ch * 0.45], [w * 0.2, ch * 0.8], [w * 0.2, ch], [0, ch]], caps: false });
+  g.pop();
 }
 
 export { DEG, ent };

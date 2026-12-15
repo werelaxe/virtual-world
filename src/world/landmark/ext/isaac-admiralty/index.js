@@ -142,7 +142,7 @@ export function tympanum(g, k, o) {
   for (let i = 0; i < n; i++) {
     const off = i - mid;
     const side = Math.sign(off);
-    const fx = (off / (mid + 0.6)) * hw * 0.93;
+    const fx = (off / (mid + 0.5)) * hw * 0.95;
     const room = rise * (1 - Math.abs(fx) / hw) - 0.1;
     if (room < 0.45) continue;
     let fo, fh, reclining = false;
@@ -155,8 +155,8 @@ export function tympanum(g, k, o) {
       fh = Math.min(room * 2.3, hw * 0.3);
       fo = { h: fh, robe: R() > 0.5 ? 'long' : 'short', pose: 'sit', female: R() > 0.5 };
     } else {
-      const kneel = room < rise * 0.62;
-      fh = Math.min(room * (kneel ? 1.18 : 0.9), rise * 0.8);
+      const kneel = room < rise * 0.6;
+      fh = Math.min(room * (kneel ? 1.22 : 0.97), rise * 0.82);
       fo = {
         h: fh,
         robe: R() > 0.35 ? 'long' : 'short',
@@ -183,12 +183,12 @@ export function tympanum(g, k, o) {
 
 /**
  * A standing robed statue for a roofline or a pediment: `h`, a pose, a cloak, an attribute; on a low plinth.
- * Drawn at the mid level of detail when `cheap` (statues nobody walks up to).
+ * `cheap`: one level coarser than the model (statues nobody walks up to: mid figures at near, silhouettes at mid).
  * @param {Object} g @param {Object} o figure options plus `plinth`, `cheap`
  */
 export function statue(g, o) {
   const draw = () => g.figure({ robe: 'long', cloak: true, ...o });
-  if (o.cheap && g.near) g.withLod('mid', draw);
+  if (o.cheap && !g.far) g.withLod(g.near ? 'mid' : 'far', draw);
   else draw();
 }
 
