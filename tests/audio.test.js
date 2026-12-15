@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { PerspectiveCamera } from 'three';
 import { LIBRARY, ALIASES, DISPATCH, GROUPS, stepName, scoreQuarter, scoreHour, scoreBlagovest, scoreTrezvon, scoreCarillon } from '../src/audio/library.js';
 import { AudioEngine, renderData, dbToGain, airCutoff } from '../src/audio/engine.js';
 import { analyze as measureData, Rng, Biquad, seamless } from '../src/audio/dsp.js';
@@ -642,7 +643,12 @@ describe('audio system (src/audio/audio.js)', () => {
       events,
       settings,
       env: { time: 11.99, dayOfYear: 150, night: 0, sunAltitude: 0.8, rain: 0, snow: 0, wetness: 0, windSpeed: 3, timeScale: 1 },
-      camera: camera(100, 1.7, -100),
+      camera: (() => {
+        const c = new PerspectiveCamera();
+        c.position.set(100, 1.7, -100);
+        c.updateMatrixWorld();
+        return c;
+      })(),
       city: { id: 'spb', tileSize: 250, waterLevel: -2.6, landmarks: [], toWorld: (lat, lon) => ({ x: (lon - 30.3) * 56000, y: 0, z: -(lat - 59.94) * 111000 }) },
       world: {
         tiles: { get: (i, j) => (i === 0 && j === 0 ? { lod: 'near', bytes: new Uint8Array(1), data: yard } : null) },
@@ -695,6 +701,7 @@ describe('audio system (src/audio/audio.js)', () => {
     ctx.settings.set('audio.bells', 0);
     expect(A.config.groups.bells).toBe(0);
     expect(A.counters.errors).toBe(0);
+    expect(A.parts).toEqual({ ambience: true, body: true, schedule: true });
     system.dispose();
     vi.unstubAllGlobals();
   });

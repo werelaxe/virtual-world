@@ -1782,8 +1782,16 @@ export class Crowd {
     if (m === MODE.IDLE || m === MODE.JOIN || m === MODE.LEAVE) {
       const l = hyp(px, pz);
       const k = Math.min(lim, l) / l;
-      this.x[i] += px * k;
-      this.z[i] += pz * k;
+      const nx = this.x[i] + px * k;
+      const nz = this.z[i] + pz * k;
+      // someone standing is not pushed off the pavement: into the canal over the railing, into a wall
+      const P = this.places;
+      if (m === MODE.IDLE && P) {
+        const b = P.blockedAt(nx, nz);
+        if (b !== BLOCK.FREE && b !== BLOCK.PASSAGE && b !== BLOCK.UNKNOWN && P.blockedAt(xi, zi) === BLOCK.FREE) return;
+      }
+      this.x[i] = nx;
+      this.z[i] = nz;
       return;
     }
     const c = this.cursors[i];
@@ -2046,9 +2054,9 @@ export class Crowd {
     if (ld >= 0 && vCap > target) vCap = 9;
     // held up by someone (not by a kerb) for a while
     this.blocked[i] = this.vCap[i] < 0.1 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
-    // two people nose to nose on the curve between two paths cannot turn round: after 5 s they edge past each
-    // other slowly (the separation pushes them apart sideways)
-    if (c.onStep && this.blocked[i] > 5 && vCap < 0.4) vCap = 0.4;
+    // two people nose to nose on the curve between two paths cannot turn round: after a few seconds they edge
+    // past each other slowly (the separation pushes them apart sideways)
+    if (c.onStep && this.blocked[i] > (this.headOn[i] ? 2.5 : 5) && vCap < 0.4) vCap = 0.4;
     // nose to nose on a path too narrow to pass: both step onto its edges for a few seconds and squeeze by
     if (!c.onStep && this.headOn[i] === 1 && this.blocked[i] > 1.5 && this._hi - this._lo < 1.5) this.squeezeT[i] = 3;
     const squeeze = !c.onStep && this.squeezeT[i] > 0;

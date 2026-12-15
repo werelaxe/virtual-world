@@ -216,6 +216,45 @@ export class Motion {
     return !!s && s.type === 'deck' && s.y > reach + 0.01 && s.y - DECK_THICKNESS < head;
   }
 
+  /**
+   * True when the topmost surface at a point is a roof standing at least a storey above the ground under it: the
+   * point is inside a building (low roofs, steps and landings, also reported as `roof`, do not count).
+   */
+  insideBuilding(x, z) {
+    const s = this.surface(x, z);
+    if (!s || s.type !== 'roof') return false;
+    const top = s.y;
+    return top - this.height(x, z, top - 2.4) >= 2.4;
+  }
+
+  /**
+   * Move the feet to the nearest point outside buildings (searching up to 80 m around) where the body fits, and
+   * stand there. Used after a teleport that ended inside a building. Leaves the body alone when nothing is found.
+   * @returns {boolean} true when the body was moved
+   */
+  moveToStreet() {
+    const p = this.player;
+    const pos = p.position;
+    const c = this.collision;
+    for (let r = 1; r <= 80; r += r < 10 ? 1 : 2) {
+      const n = Math.max(8, Math.round((2 * Math.PI * r) / 1.5));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * 2 * Math.PI;
+        const x = pos.x + Math.sin(a) * r;
+        const z = pos.z - Math.cos(a) * r;
+        if (this.insideBuilding(x, z)) continue;
+        const y = this.height(x, z);
+        if (c && typeof c.blocked === 'function' && c.blocked(x, z, p.radius + 0.1, y, p.height)) continue;
+        if (this.ledgeAt(x, z, y)) continue;
+        pos.set(x, y, z);
+        p.velocity.set(0, 0, 0);
+        this.smoothY = y;
+        return true;
+      }
+    }
+    return false;
+  }
+
   /* ------------------------------------------------------------------------------------------ walk */
 
   /**
@@ -247,6 +286,8 @@ export class Motion {
       this.smoothY = pos.y;
       if (this.groundFinal(pos.x, pos.z)) {
         this.snap = false;
+        // A point inside a building (the topmost surface is its roof): a walker belongs on the street.
+        if (this.insideBuilding(pos.x, pos.z)) this.moveToStreet();
         this._sampleSurface(pos.x, pos.z, pos.y + STEP_UP);
         // Teleported onto water (a point of the map in the river): swim.
         if (this.surfaceType === 'water' && pos.y < this.waterLevel) pos.y = this._floatFeet(pos.y);
@@ -317,6 +358,18 @@ export class Motion {
       }
     } else if (this.jumpBuffer > 0 && (p.grounded || this.coyote > 0) && !this.inWater) {
       vel.y = Math.sqrt(2 * GRAVITY * Math.max(0.05, params.jumpHeight));
+      // Push off towards where one wants to go: a jump from a standstill against a railing carries over it.
+      const wl = Math.hypot(wishX, wishZ);
+      if (wl > 0.1) {
+        const ux = wishX / wl;
+        const uz = wishZ / wl;
+        const along = vel.x * ux + vel.z * uz;
+        const want = speed * wl;
+        if (along < want) {
+          vel.x += ux * (want - along);
+          vel.z += uz * (want - along);
+        }
+      }
       p.grounded = false;
       this.coyote = 0;
       this.jumpBuffer = 0;
@@ -396,8 +449,9 @@ export class Motion {
     pos.x = _out.x;
     pos.z = _out.z;
     // Keep only the velocity that was realised, so the body slides instead of pressing into the wall. Never
-    // faster than it was (a push out of a wall that just loaded is not a launch).
-    if (dt > 0) {
+    // faster than it was (a push out of a wall that just loaded is not a launch). In the air the push is kept: a
+    // jump against a railing carries over it once the feet are high enough.
+    if (dt > 0 && (p.grounded || this.inWater)) {
       const before = Math.hypot(vel.x, vel.z);
       let rx = (pos.x - _from.x) / dt;
       let rz = (pos.z - _from.z) / dt;

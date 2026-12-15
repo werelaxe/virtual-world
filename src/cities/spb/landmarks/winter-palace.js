@@ -113,7 +113,7 @@ function cutRing(ring, edgeIndex, gaps) {
 /** The front polygon of a wall panel from y0 to y1 with arched notches rising from its foot. */
 function notchedPanel(k, g, x0, x1, y0, y1, arches, holes) {
   const pts = [[x0, y0]];
-  for (const a of arches) {
+  for (const a of [...arches].sort((p, q) => p.x - q.x)) {
     const l = a.x - a.w / 2, r = a.x + a.w / 2, spring = a.top - a.w / 2;
     pts.push([l, y0], [l, spring]);
     for (const p of k.archPoints(a.w, a.w / 2, g.seg(10, 6))) pts.push([a.x + p[0], spring + p[1]]);
@@ -211,6 +211,9 @@ export function build(k, env) {
   const upRes = entProfile(H.cor - H.top, 1.0, true);
   let statueN = 0;
 
+  /** world x of the three gate arches, on the square front and on the courtyard side of the passage */
+  const gateX = { outer: [], court: [] };
+
   /* ------------------------------------------------------------------------------- a ring of facades */
   const facadeRing = (ring, isCourt) => {
     const edges = ringEdges(ring);
@@ -226,7 +229,11 @@ export function build(k, env) {
       const L = layout(e, side, special);
       if (special === 'gate') {
         gateEdge = e.i;
-        for (const b of L.bays) if (b.kind === 'gate') gaps.push([b.x - GATE.w / 2, b.x + GATE.w / 2]);
+        for (const b of L.bays) {
+          if (b.kind !== 'gate') continue;
+          gaps.push([b.x - GATE.w / 2, b.x + GATE.w / 2]);
+          (isCourt ? gateX.court : gateX.outer).push(e.a[0] + ((e.b[0] - e.a[0]) * b.x) / e.len);
+        }
       }
       drawEdge(e, L, isCourt, side);
       g.pop();
@@ -409,15 +416,17 @@ export function build(k, env) {
     // the vaulted passage from the gates to the Great Courtyard: x −16 .. 5.5, z 63.7 .. 88 (OSM ground part)
     const xl = -16, xr = 5.5, zf = 88 - 1.4, zb = 63.7 + 1.4, top = 6.6;
     g.push().mat(mat.wall).flood(0.5);
-    g.quad([xl, 0, zb], [xl, 0, zf], [xl, top, zf], [xl, top, zb]);
-    g.quad([xr, 0, zf], [xr, 0, zb], [xr, top, zb], [xr, top, zf]);
+    // the side walls face into the passage
+    g.quad([xl, 0, zf], [xl, 0, zb], [xl, top, zb], [xl, top, zf]);
+    g.quad([xr, 0, zb], [xr, 0, zf], [xr, top, zf], [xr, top, zb]);
     g.mat(k.withPattern(mat.trim, 'coffers', 12));
     k.vault(g, { w: xr - xl, rise: 1.2, z0: zf, z1: zb, x: (xl + xr) / 2, y: top });
     g.pop();
     // the inner faces of the two arcaded walls
-    for (const [zz, ry] of [[zf, 180], [zb, 0]]) {
-      g.push().at((xl + xr) / 2, 0, zz).rotY(ry).mat(mat.wall);
-      const ax = [-GATE.bay, 0, GATE.bay];
+    const cx = (xl + xr) / 2, def = [cx - GATE.bay, cx, cx + GATE.bay];
+    for (const [zz, ry, xs] of [[zf, 180, gateX.outer], [zb, 0, gateX.court]]) {
+      g.push().at(cx, 0, zz).rotY(ry).mat(mat.wall);
+      const ax = (xs.length === 3 ? xs : def).map((x) => x - cx);
       notchedPanel(k, g, -(xr - xl) / 2, (xr - xl) / 2, 0, top + 1.2, ax.map((x) => ({ x: ry ? -x : x, w: GATE.w, top: GATE.h })));
       g.pop();
     }

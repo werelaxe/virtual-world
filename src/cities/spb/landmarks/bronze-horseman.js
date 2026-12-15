@@ -3,7 +3,7 @@
  * docs/style/landmarks.md §3.6.
  *
  * Local frame: origin = the mapped point of the monument (node «Петру Великому») on the ground of the lawn,
- * +z = where the horse looks: the Neva (324°); +x = towards the Admiralty (54°), −x = towards the Senate (234°).
+ * +z = where the horse looks: the Neva (324°); +x = towards the Senate (234°), −x = towards the Admiralty (54°).
  *
  * The Thunder Stone: one granite boulder shaped as a breaking wave, 14 m long and 6 m wide at the foot [K]: a ramp
  * 1.5 m high at the back rising at about 20° to a crest 5.1 m high that overhangs the front. On it the horse
@@ -25,17 +25,18 @@ export const meta = {
   height: 10.4,
   clear: [{ x: 0, z: -1.5, r: 9.5, props: true, barriers: true }],
   flood: { color: '#FFE2B8', strength: 1.15 },
-  studio: { detail: [0, 7.2, 1.2, 9, 40, 8] },
+  studio: { detail: [0, 7.4, 3.6, 9, 40, 8] },
 };
 
-const L0 = -8.9, L1 = 5.2; // the rock from the back to the tip of the crest
+const L0 = -8.9, L1 = 5.6; // the rock from the back to the tip of the overhanging crest
+const CREST = 3.0; // where the top reaches its full height
 
 /** Height of the top of the rock along its length (z), the wave profile. */
 function topAt(z) {
   if (z < L0) return 0;
-  const t = (z - L0) / (3.6 - L0); // 0 at the back, 1 at the crest
-  if (t <= 1) return 1.5 + 3.6 * Math.pow(Math.max(0, t), 1.15);
-  return 5.1 + 0.05 * Math.sin((z - 3.6) * 2);
+  const t = (z - L0) / (CREST - L0); // 0 at the back, 1 at the crest
+  if (t <= 1) return 1.4 + 3.7 * Math.pow(Math.max(0, t), 1.25);
+  return 5.1 + 0.08 * Math.sin((z - CREST) * 2.4);
 }
 
 /** Integer hash of a lattice point to 0..1 (deterministic, no Math.random). */
@@ -77,13 +78,15 @@ function thunderStone(g, k, M) {
   const rings = [];
   for (let j = 0; j <= nz; j++) {
     const z = L0 + ((L1 - L0) * j) / nz;
-    const top = j === 0 ? 1.1 : Math.max(1.2, topAt(Math.min(z, 4.4)));
+    const top = j === 0 ? 1.0 : Math.max(1.2, topAt(Math.min(z, 4.9)));
     // width: 6 m at the foot, narrowing a little to the crest; the nose of the wave is thinner
-    const nose = z > 3.2 ? (z - 3.2) / (L1 - 3.2) : 0;
-    const wb = (j === 0 ? 4.6 : 6.0) * (1 - 0.25 * nose);
-    const wt = wb * (0.72 - 0.12 * nose);
+    const nose = z > 3.4 ? (z - 3.4) / (L1 - 3.4) : 0;
+    const back = Math.min(1, (z - L0) / 3);
+    const wb = (4.4 + 1.6 * back) * (1 - 0.3 * nose);
+    // a ridge rather than a loaf: the top is much narrower than the foot, the crest a sharp wave
+    const wt = wb * (0.42 - 0.12 * nose);
     // the undercut: the front of the crest overhangs, its underside lifts off the ground
-    const yb = z > 3.4 ? Math.min(top - 0.6, (z - 3.4) * 1.9) : 0;
+    const yb = z > 3.9 ? Math.min(top - 0.7, (z - 3.9) * 2.6) : 0;
     const end = j === 0 || j === nz ? 0.35 : 1;
     const ring = [];
     for (let i = 0; i < np; i++) {
@@ -95,7 +98,7 @@ function thunderStone(g, k, M) {
       const w = wb + (wt - wb) * ((ey + 1) / 2);
       let x = (ex * w) / 2, y = yy;
       // the hooves stand on a calmer top; elsewhere the granite is torn and stepped
-      const calm = ey > 0.5 && z > 0.4 && z < 4.2 && Math.abs(x) < 1.3 ? 0.25 : 1;
+      const calm = ey > 0.5 && z > 2.2 && z < 4.9 && Math.abs(x) < 1.1 ? 0.2 : 1;
       const d = amp * end * calm * rough(x, y, z);
       x += ex * d;
       if (ey > -0.6) y += Math.max(-0.5, ey * d * 0.8);
@@ -120,14 +123,15 @@ function thunderStone(g, k, M) {
   }
 }
 
-/** The bronze inscription on one flank (x > 0 when `side` = 1), on a smoothed band of the rock. */
+/** The bronze inscription on one flank (x > 0, the Senate side, when `side` = 1), on a smoothed band of the rock. */
 function inscription(g, k, side, text) {
-  g.push().rotY(side * 90).at(0, 0, 0);
-  // in this frame +z points out of the flank, x runs along the rock (towards the front for side −1)
-  const x = side * -1.6;
-  g.mat(k.mat(k.KIND.stone, '#9A938D'));
-  g.box({ w: 5.6, h: 1.55, d: 0.2, x, y: 1.0, z: 2.62 });
-  g.text({ text, h: 0.3, w: 5.2, x, y: 2.08, z: 2.74, mat: k.mat(k.KIND.bronze, '#5A5238'), font: 'serif', spacing: 0.06 });
+  g.push().rotY(side * 90);
+  // in this frame +z points out of the flank and x runs along the rock; the band leans back with the flank
+  const x = side * -1.2;
+  g.at(x, 0, 2.2).rotX(-14);
+  g.mat(k.mat(k.KIND.stone, '#97908A'));
+  g.box({ w: 4.2, h: 1.35, d: 0.9, y: 1.35, z: -0.5 });
+  g.text({ text, h: 0.26, w: 3.9, x: 0, y: 2.27, z: -0.04, mat: k.mat(k.KIND.bronze, '#5A5238'), font: 'serif', spacing: 0.06 });
   g.pop();
 }
 
@@ -136,20 +140,18 @@ export function build(k, env) {
   const M = k.M;
   const bronze = k.mat(k.KIND.patina, '#3F4A40'); // dark bronze, greener in the folds
 
-  // a low granite kerb round the foot of the rock
-  g.mat(M.granitePink).flood(0.5);
-  if (!g.far) g.prism({ pts: k.rectPath(7.6, 15.4, 0, (L0 + L1) / 2), y0: 0, y1: 0.18, bottom: false });
   thunderStone(g, k, M);
   if (!g.far) {
-    inscription(g, k, -1, 'ПЕТРУ перьвому\nЕКАТЕРИНА вторая\nлѣта 1782');
-    inscription(g, k, 1, 'PETRO primo\nCATHARINA secunda\nMDCCLXXXII');
+    inscription(g, k, 1, 'ПЕТРУ перьвому\nЕКАТЕРИНА вторая\nлѣта 1782');
+    inscription(g, k, -1, 'PETRO primo\nCATHARINA secunda\nMDCCLXXXII');
   }
 
   /* the horseman, rearing on the crest */
-  const hy = topAt(2.2) - 0.05;
+  const HZ = 4.35; // the horse's origin: the hind hooves stand on the crest, the forelegs over the drop
   g.mat(bronze).flood(1.6);
-  g.push().at(0, hy, 2.6);
   const H = 2.85; // withers: the group is 5.35 m high over the crest [S]
+  const hy = topAt(HZ - 0.36 * H) - 0.08;
+  g.push().at(0, hy, HZ);
   const horseman = () =>
     g.rider({
       h: H,
@@ -168,7 +170,7 @@ export function build(k, env) {
   g.pop();
   // the long tail sweeping down to the rock behind the hind hooves, the third support
   if (g.near) {
-    const tz = 2.6 - 0.36 * H; // the hind hips
+    const tz = HZ - 0.36 * H; // the hind hips
     const path = [[0, hy + 1.85, tz - 0.55], [0, hy + 1.45, tz - 1.0], [0.05, hy + 0.8, tz - 1.35], [0.12, hy + 0.15, tz - 1.6], [0.1, topAt(tz - 1.8) - 0.1, tz - 1.85]];
     g.tube({ path, radii: [0.12, 0.16, 0.17, 0.15, 0.12], segments: g.seg(8, 5) });
     // the serpent writhing under the hind hooves and the tail, about 3 m

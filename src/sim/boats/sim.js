@@ -61,6 +61,8 @@ export class BoatSim {
     this.stations = o.stations || [];
     this.meteorRoute = o.meteor || null;
     this.meteorFoilAt = o.meteorFoilAt ?? 600;
+    /** fixed things on the water: `{ x, z, hx, hz, length, beam, landing? }` (pontoons, moored ships) */
+    this.obstacles = o.obstacles || [];
     this.rng = new Rng(o.seed ?? 1);
     /** @type {Boat[]} */
     this.boats = [];
@@ -370,6 +372,7 @@ export class BoatSim {
     if (cmax > 1e-4) vt = Math.min(vt, Math.sqrt((b.t.canal ? 0.35 : 0.2) / cmax));
     // bridges ahead: slow down under canal bridges, move across into the high part, take turns
     let dTarget = 0;
+    let ilo = -Infinity, ihi = Infinity, inZone = false, nearBridge = false;
     const vc = vesselClass(b.t);
     for (const c of R.crossings) {
       const ahead = R.wrap(c.s - b.s + R.length / 2) - R.length / 2;
@@ -382,14 +385,24 @@ export class BoatSim {
       }
       const want = Math.max(iv[0], Math.min(iv[1], 0));
       if (Math.abs(want) > Math.abs(dTarget)) dTarget = want;
+      nearBridge = true;
+      if (Math.abs(ahead) < c.reach + L * 0.6 + 4) {
+        inZone = true;
+        ilo = Math.max(ilo, iv[0]);
+        ihi = Math.min(ihi, iv[1]);
+      }
       const narrow = R.half[i] * 2 < 40;
       if (narrow) vt = Math.min(vt, 1.4 + Math.max(0, ahead - c.reach) * 0.04);
       // a passage that needs the middle of the water is taken one boat at a time
       if (Math.abs(want) > 0.8) {
         const holder = this.reserved.get(c.bridge);
-        if (holder && holder !== b.id && this._alive(holder)) {
-          if (ahead > 0) vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6 - 12) * 0.25));
-        } else if (ahead < 70) {
+        const hb = holder && holder !== b.id ? this._byId(holder) : null;
+        if (hb && hb.stall < 8) {
+          if (ahead > 0) {
+            vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6 - 12) * 0.25));
+            b.why = 'res:' + holder;
+          }
+        } else if (ahead < 40 + L) {
           this.reserved.set(c.bridge, b.id);
           b.heldBy = c.bridge;
         }
@@ -407,11 +420,11 @@ export class BoatSim {
         this.landingBusy.set(c.landing.key, b.id);
         const vStop = Math.sqrt(2 * 0.12 * Math.max(0, ahead - 0.5));
         vt = Math.min(vt, vStop + 0.05);
-        if (ahead < 60) dTarget = c.delta * Math.min(1, (60 - ahead) / 45);
+        if (ahead < 60) dTarget = (c.edge - b.t.beam * 0.5 - 0.2) * Math.min(1, (60 - ahead) / 45);
         if (ahead < 1.2 && b.v < 0.35) {
           b.mode = MODE.MOORED;
           b.wait = b.rng.range(45, 120);
-          b.d = c.delta;
+          b.d = c.edge - b.t.beam * 0.5 - 0.2;
           b.s = c.s;
           b.v = 0;
         }
@@ -419,7 +432,7 @@ export class BoatSim {
     }
     if (b.mode === MODE.MOORED) {
       vt = 0;
-      dTarget = b.stop ? b.stop.delta : b.d;
+      dTarget = b.stop ? b.stop.edge - b.t.beam * 0.5 - 0.2 : b.d;
       if (b.hold) b.wait = Math.max(b.wait, 2);
       else b.wait -= dt;
       if (b.wait <= 0) {
@@ -433,7 +446,10 @@ export class BoatSim {
       }
     }
     // other boats: follow the one ahead, give way to the one coming
-    if (b.mode === MODE.RUN) vt = this._traffic(b, vt, dTarget);
+    if (b.mode === MODE.RUN) {
+      if (vt > 0.2) b.why = '';
+      vt = this._traffic(b, vt, dTarget);
+    }
     // speed
     const acc = b.t.accel * (vt > b.v ? 1 : 1.6);
     b.v += Math.max(-acc * dt, Math.min(acc * dt, vt - b.v));
@@ -441,7 +457,7 @@ export class BoatSim {
     b.vt = vt;
     if (b.mode === MODE.RUN) {
       b.stall = b.v < 0.05 ? b.stall + dt : 0;
-      if (b.stall > 90) {
+      if (b.stall > 40) {
         // a jam that does not clear: the boat leaves (out of sight only)
         this.stats.stalls++;
         b.stall = 0;
@@ -449,13 +465,15 @@ export class BoatSim {
       }
     }
     // lateral
-    if (b.mode === MODE.RUN) b.dt = dTarget + (b.dodge || 0);
+    if (b.mode === MODE.RUN && !nearBridge) b.dt = b.pass < Infinity ? Math.min(dTarget, b.pass) : dTarget + (b.dodge || 0);
     else b.dt = dTarget;
     const lat = Math.min(1.2, 0.25 + b.v * 0.35) * dt;
     b.d += Math.max(-lat, Math.min(lat, b.dt - b.d));
     const bounds = R.bounds(i, (this._bb || (this._bb = [0, 0])));
     const m = b.t.beam * 0.5 + 0.5;
     b.d = Math.max(bounds[0] + m, Math.min(bounds[1] - m, b.d));
+    // under a bridge the boat is always where the span is high enough for it (life.md 8.4)
+    if (inZone && ilo <= ihi) b.d = Math.max(ilo, Math.min(ihi, b.d));
     // advance
     const ds = b.v * dt;
     b.s = R.wrap(b.s + ds);
@@ -474,6 +492,11 @@ export class BoatSim {
     }
   }
 
+  _byId(id) {
+    for (const o of this.boats) if (o.id === id && !o.dead) return o;
+    return null;
+  }
+
   _alive(id) {
     for (const o of this.boats) if (o.id === id && !o.dead) return true;
     return false;
@@ -486,37 +509,84 @@ export class BoatSim {
   _traffic(b, vt, dTarget) {
     const L = b.t.length;
     const look = Math.max(35, b.v * 14) + L;
-    b.dodge = 0;
+    let right = 0, block = false;
+    const R = b.r.route;
+    const bounds = R.bounds(R.sample(b.s, 0, _o2).i, (this._bb2 || (this._bb2 = [0, 0])));
+    const m = b.t.beam * 0.5 + 0.5;
+    const wide = R.half[_o2.i] * 2 > 50;
+    let passD = Infinity;
+    const test = (ox, oz, ohx, ohz, olen, obeam, ov, ovx, ovz, moving, oid) => {
+      const dx = ox - b.x, dz = oz - b.z;
+      const along = dx * b.hx + dz * b.hz;
+      if (along < -(L + olen) * 0.5 - 3 || along > look + olen / 2) return;
+      const lat = -dx * b.hz + dz * b.hx;
+      const room = (b.t.beam + obeam) * 0.5 + 1.2;
+      if (Math.abs(lat) > room + 6) return;
+      const dot = b.hx * ohx + b.hz * ohz;
+      const gap = along - (L + olen) * 0.5;
+      if (!moving || dot > 0.3) {
+        // pass it on the left where the water allows (a pontoon, a moored boat, a slower boat on wide water)
+        if (lat > -room && (!moving || (wide && ov < b.v * 0.8 + 0.2))) {
+          const target = b.d + lat - room - 0.3;
+          if (target >= bounds[0] + m) {
+            passD = Math.min(passD, target);
+            if (!moving && Math.abs(lat) < room) vt = Math.min(vt, b.t.canal ? 1.8 : 3.5);
+            return;
+          }
+        }
+        if (along <= 0 || Math.abs(lat) > room) return;
+        // never two boats waiting for each other: on one route the order along it decides, otherwise the
+        // one that already follows me is not followed back
+        const ob = oid ? this._byId(oid) : null;
+        if (ob && ob.r === b.r && b.r) {
+          const ds = R.wrap(ob.s - b.s + R.length / 2) - R.length / 2;
+          if (ds < 0) return;
+        } else if (ob && ob.why === 'follow:' + b.id && b.id < oid) return;
+        const safe = 5 + b.v * 2;
+        const lim = (moving ? ov * Math.max(0, dot) : 0) + (gap - safe) * 0.25;
+        if (lim < vt) b.why = 'follow:' + oid;
+        vt = Math.min(vt, Math.max(0, lim));
+        if (gap < 3) block = true;
+        return;
+      }
+      // coming towards or crossing: closest approach of the two tracks
+      const rvx = ovx - b.hx * b.v, rvz = ovz - b.hz * b.v;
+      const rv2 = rvx * rvx + rvz * rvz;
+      const tc = rv2 > 1e-4 ? -(dx * rvx + dz * rvz) / rv2 : 0;
+      if (tc < 0 || tc > 25) return;
+      const cx = dx + rvx * tc, cz = dz + rvz * tc;
+      const miss = Math.hypot(cx, cz);
+      const need = dot < -0.3 ? room : (L + olen) * 0.5 + 2;
+      if (miss > need) return;
+      if (dot < -0.3) {
+        // head on: both keep right; where there is no room the smaller (or later) one waits
+        const shift = need - miss + 0.5;
+        if (b.d + shift <= bounds[1] - m) right = Math.max(right, shift);
+        const mine = L * 1000 + (1000 - (b.id % 1000));
+        const theirs = olen * 1000 + (1000 - (oid % 1000));
+        if (b.d + shift > bounds[1] - m && mine < theirs && gap < 60) {
+          vt = Math.min(vt, Math.max(0, (gap - 15) * 0.15));
+          b.why = 'yield:' + oid;
+        }
+      } else if (lat > 0 || (Math.abs(lat) < 2 && b.id > oid)) {
+        // crossing: the one that has the other on its starboard side gives way
+        vt = Math.min(vt, Math.max(0, (gap - 6) * 0.12));
+        b.why = 'cross:' + oid;
+      }
+    };
     for (const o of this.boats) {
       if (o === b || o.dead) continue;
-      const dx = o.x - b.x, dz = o.z - b.z;
-      const along = dx * b.hx + dz * b.hz;
-      if (along <= 0 || along > look + o.t.length / 2) continue;
-      const lat = -dx * b.hz + dz * b.hx;
-      const room = (b.t.beam + o.t.beam) * 0.5 + 1.4;
-      if (Math.abs(lat) > room + 4) continue;
-      const dot = b.hx * o.hx + b.hz * o.hz;
-      const gap = along - (L + o.t.length) * 0.5;
-      if (dot > 0.3 || o.mode !== MODE.RUN) {
-        // ahead in the same direction, or stopped: follow / stop behind
-        if (Math.abs(lat) > room) continue;
-        const safe = 5 + b.v * 2;
-        const lim = o.v * Math.max(0, dot) + (gap - safe) * 0.25;
-        vt = Math.min(vt, Math.max(0, lim));
-        if (gap < 3) vt = 0;
-      } else if (dot < -0.3) {
-        // coming towards: keep right; if the water is too narrow, the smaller (or later) one waits
-        if (Math.abs(lat) > room) continue;
-        b.dodge = Math.max(b.dodge, Math.min(3, room - Math.abs(lat) + 0.5));
-        const mine = L * 1000 + (1000 - (b.id % 1000));
-        const theirs = o.t.length * 1000 + (1000 - (o.id % 1000));
-        if (mine < theirs && gap < 40) vt = Math.min(vt, Math.max(0, (gap - 12) * 0.15));
-      } else {
-        // crossing: the one from the right has way (simplified: the later id slows)
-        if (Math.abs(lat) > room || gap > 30) continue;
-        if (b.id > o.id) vt = Math.min(vt, Math.max(0, (gap - 8) * 0.2));
-      }
+      const mv = o.mode === MODE.RUN || o.mode === MODE.METEOR;
+      test(o.x, o.z, o.hx, o.hz, o.t.length, o.t.beam, o.v, o.hx * o.v, o.hz * o.v, mv, o.id);
     }
+    for (const o of this.obstacles) {
+      if (b.stop && b.stop.landing === o.landing && R.wrap(b.stop.s - b.s) < 170) continue;
+      if (b.lastStop && b.lastStop.landing === o.landing && R.wrap(b.s - b.lastStop.s) < 60) continue;
+      test(o.x, o.z, o.hx, o.hz, o.length, o.beam, 0, 0, 0, false, 0);
+    }
+    b.pass = passD;
+    b.dodge = right;
+    if (block) vt = 0;
     void dTarget;
     return vt;
   }

@@ -69,6 +69,13 @@ let body = null;
 let schedule = null;
 let cleanup = [];
 const ear = { x: 0, y: 0, z: 0 };
+/** Parts still running (a part that throws is switched off, the others go on). */
+const parts = { ambience: true, body: true, schedule: true };
+
+function fail(part, err) {
+  parts[part] = false;
+  console.warn(`[audio] ${part} disabled:`, err && err.stack ? err.stack : err);
+}
 
 function defineSettings(settings) {
   const cat = 'Звук';
@@ -206,7 +213,9 @@ export default {
       space: () => (ambience ? ambience.space : 'open'),
       openToGun: () => !!(ambience && ambience.place && ambience.place.neva && ambience.place.water < 60),
     });
+    parts.ambience = parts.body = parts.schedule = true;
     engine.ambience = ambience;
+    engine.parts = parts;
     engine.body = body;
     engine.schedule = schedule;
   },
@@ -215,11 +224,33 @@ export default {
     if (!engine) return;
     const cam = ctx.camera;
     engine.update(dt, cam, ctx.env);
-    cam.getWorldPosition ? cam.getWorldPosition(ear) : Object.assign(ear, cam.position);
-    const feet = ctx.player ? ctx.player.position : ear;
-    ambience.update(dt, ear, feet);
-    body.update(dt);
-    schedule.update(ctx.env, ear);
+    const L = engine.listener; // the camera's world position (engine.update read it from matrixWorld)
+    ear.x = L.x;
+    ear.y = L.y;
+    ear.z = L.z;
+    const feet = ctx.player && ctx.player.position ? ctx.player.position : ear;
+    // the parts fail alone: a broken one is switched off, the rest of the sound goes on
+    if (parts.ambience) {
+      try {
+        ambience.update(dt, ear, feet);
+      } catch (err) {
+        fail('ambience', err);
+      }
+    }
+    if (parts.body) {
+      try {
+        body.update(dt);
+      } catch (err) {
+        fail('body', err);
+      }
+    }
+    if (parts.schedule) {
+      try {
+        schedule.update(ctx.env, ear);
+      } catch (err) {
+        fail('schedule', err);
+      }
+    }
   },
 
   dispose() {
