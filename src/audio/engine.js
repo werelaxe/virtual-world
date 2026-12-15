@@ -33,7 +33,7 @@
  * (life.md §11.4).
  */
 import { GROUPS, LIBRARY, ALIASES, DISPATCH } from './library.js';
-import { Rng, analyze, fillNoise, drift, seamless, len } from './dsp.js';
+import { Rng, Biquad, analyze, fillNoise, drift, seamless, len } from './dsp.js';
 import { makeImpulse, REVERB } from './reverb.js';
 import { seedFrom } from '../core/rng.js';
 
@@ -1085,12 +1085,14 @@ export class AudioEngine {
     b = ac.createBuffer(ch, len(sr, 4), sr);
     for (let c = 0; c < ch; c++) {
       const a = fillNoise(new Float32Array(n), colour, new Rng(seedFrom('noise', colour, c)));
-      // brown noise wanders: remove its DC and keep it in range
+      // brown noise wanders: remove its DC and the sub-audio drift (it only eats headroom)
       if (colour === 'brown') {
         let m = 0;
         for (let i = 0; i < n; i++) m += a[i];
         m /= n;
         for (let i = 0; i < n; i++) a[i] -= m;
+        const hp = new Biquad('highpass', 35, 0.7, sr);
+        for (let i = 0; i < n; i++) a[i] = hp.run(a[i]);
       }
       const s = seamless(a, sr, 0.4);
       b.copyToChannel(s.subarray(0, b.length), c);

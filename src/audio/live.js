@@ -12,6 +12,14 @@
  */
 const TAU = Math.PI * 2;
 
+/**
+ * Output trims: every live loop comes out at about -13 dBFS RMS at gain 1 (the RMS of the buffer beds, so that a
+ * sound's `level` means the same for both kinds), one-shots peak about -6 dBFS. Measured with `audio.measure`.
+ */
+const TRIM = { car: 0.45, bus: 0.6, trolley: 0.33, boat: 0.55, squeal: 0.6, city: 0.75, horn: 0.45 };
+/** Gain of the wet-road hiss of the tyres. */
+const WET = 0.5;
+
 /** Bookkeeping of one live instance: its sources (to stop) and its parameter setters. */
 export class Live {
   /** @param {BaseAudioContext} ac @param {number} when start time */
@@ -129,6 +137,7 @@ function setp(param, v, t, tau = 0.08) {
  */
 export function carEngine(ac, out, o, kit) {
   const L = new Live(ac, o.when);
+  out = gain(ac, TRIM.car, out);
   const r0 = o.rate ?? 1;
   const lp = filt(ac, 'lowpass', 300 + 150 * r0, 1.5, out);
   const eg = gain(ac, 0.5, lp);
@@ -163,16 +172,16 @@ export function carEngine(ac, out, o, kit) {
 export function carTyres(ac, out, o, kit) {
   const L = new Live(ac, o.when);
   const wet0 = o.wet ? 1 : o.wetness ?? 0;
-  const dg = gain(ac, 0.7, out);
+  const dg = gain(ac, 1.6, out);
   const df = filt(ac, 'bandpass', 900 * (o.rate ?? 1), 0.7, dg);
   noise(L, kit, 'pink', df);
-  const wg = gain(ac, 1.6 * wet0, out);
+  const wg = gain(ac, WET * wet0, out);
   const wf = filt(ac, 'highpass', 2000, 0.7, wg);
   const wl = filt(ac, 'lowpass', 9000, 0.7, wf);
   noise(L, kit, 'white', wl);
   wobble(L, kit, wg.gain, 1.5, 0.15 * wet0);
   L.onRate((r, t) => setp(df.frequency, 700 + 200 * r, t));
-  L.on('wet', (v, t) => setp(wg.gain, 1.6 * v, t, 0.3));
+  L.on('wet', (v, t) => setp(wg.gain, WET * v, t, 0.3));
   return L;
 }
 
@@ -182,6 +191,7 @@ export function carTyres(ac, out, o, kit) {
  */
 export function trolleyWhine(ac, out, o, kit) {
   const L = new Live(ac, o.when);
+  out = gain(ac, TRIM.trolley, out);
   const r0 = o.rate ?? 1;
   const bp = filt(ac, 'bandpass', 400 * r0, 4, gain(ac, 1.2, out));
   const a = osc(ac, 'sawtooth', 400 * r0, bp);
@@ -203,6 +213,7 @@ export function trolleyWhine(ac, out, o, kit) {
 /** Bus engine: as a car, an octave lower and louder, with the knock of the cylinders gating a band of noise. */
 export function busDiesel(ac, out, o, kit) {
   const L = new Live(ac, o.when);
+  out = gain(ac, TRIM.bus, out);
   const r0 = o.rate ?? 1;
   const lp = filt(ac, 'lowpass', 260, 1.2, out);
   const a = osc(ac, 'sawtooth', 26 * r0, gain(ac, 0.6, lp));
@@ -263,6 +274,7 @@ export function tramRumble(ac, out, o, kit) {
 /** Flange squeal on a tight curve: `sine` 2.2-3.5 kHz wobbling +-3 % at 6 Hz. */
 export function tramSqueal(ac, out, o, kit) {
   const L = new Live(ac, o.when);
+  out = gain(ac, TRIM.squeal, out);
   const f = 2200 + 1300 * kit.random();
   const g = gain(ac, 0.5, out);
   const a = osc(ac, 'sine', f, g);
@@ -281,6 +293,7 @@ export function tramSqueal(ac, out, o, kit) {
 /** Canal boat: `saw` at 30-40 Hz -> lp(200) and the exhaust burble (noise gated at the firing rate). */
 export function boatEngine(ac, out, o, kit) {
   const L = new Live(ac, o.when);
+  out = gain(ac, TRIM.boat, out);
   const r0 = o.rate ?? 1;
   const f0 = 32 + 8 * kit.random();
   const lp = filt(ac, 'lowpass', 200, 1, out);
@@ -361,7 +374,7 @@ export function flightRush(ac, out, o, kit) {
  */
 export function cityHum(ac, out, o, kit) {
   const L = new Live(ac, o.when);
-  const g = gain(ac, 1, out);
+  const g = gain(ac, TRIM.city, out);
   const lp = filt(ac, 'lowpass', 250, 0.7, gain(ac, 1.6, g));
   noise(L, kit, 'brown', lp, { stereo: true });
   const pg = gain(ac, 0.32, g);
@@ -410,9 +423,10 @@ export function carHorn(ac, out, o) {
   L.src(a);
   L.src(b);
   const t0 = o.when;
+  const top = 0.5 * TRIM.horn;
   g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(0.5, t0 + 0.01);
-  g.gain.setValueAtTime(0.5, t0 + d - 0.02);
+  g.gain.linearRampToValueAtTime(top, t0 + 0.01);
+  g.gain.setValueAtTime(top, t0 + d - 0.02);
   g.gain.linearRampToValueAtTime(0, t0 + d);
   a.stop(t0 + d + 0.02);
   b.stop(t0 + d + 0.02);

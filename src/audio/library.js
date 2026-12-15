@@ -153,6 +153,7 @@ export function scoreTrezvon(o, r) {
     t0 += dur + 5 + 5 * r.next();
   }
   notes.sort((a, b) => a[0] - b[0]);
+  for (const n of notes) n[3] *= 0.75; // all bells together: keep the sum of the strokes under full scale
   return notes;
 }
 

@@ -772,6 +772,8 @@ export class Crowd {
           if (d2 === -2) return this._roomLater(lane);
           near = d1 + 0.15;
           far = d2 < 0 ? d1 + Math.min(ROOM_MAX, 2 * hw) : d2 - 0.5;
+          // a strip of paving before an arcade (Gostiny Dvor): the walk goes on under it
+          if (d2 >= 0 && this._scanKind === BLOCK.PASSAGE) far = Math.max(far, d2 + 1.2);
           // a strip narrower than a person: walk along the kerb
           if (far - near < 0.6) far = near + 0.6;
         } else if (k1 === BLOCK.PASSAGE) {

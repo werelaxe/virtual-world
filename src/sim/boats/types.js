@@ -35,7 +35,7 @@ export const TYPE_LIST = [
     length: 21,
     beam: 5.2,
     height: 2.3,
-    top: 1.35,
+    top: 1.1,
     draught: 0.8,
     speed: [1.9, 2.9, 3.8],
     seats: 64,
