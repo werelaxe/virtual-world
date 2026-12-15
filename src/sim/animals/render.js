@@ -310,7 +310,7 @@ const FRAG_COLOR = /* glsl */ `
       col = mix(col, cW.rgb, white);
       col *= 1.0 - uAnFur.x * 0.5 + uAnFur.x * grain;
     } else if (region < 1.5) {
-      col = mix(vec3(0.62, 0.27, 0.27), vec3(0.025, 0.022, 0.022), cE.a);
+      col = mix(vec3(0.36, 0.15, 0.14), vec3(0.025, 0.022, 0.022), cE.a);
     } else if (region < 2.5) {
       col = mix(vec3(0.55, 0.32, 0.3), cB.rgb, 0.35) * 0.8;
     } else if (region < 3.5) {

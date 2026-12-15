@@ -36,6 +36,12 @@ import { PLACE, BLOCK, createPlaceHit } from './places.js';
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
 export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12 };
+/** Ground underfoot by zone, for the footsteps (the names of the audio library's surfaces). */
+const STEP_SURFACE = [];
+STEP_SURFACE[ZONE.N1] = STEP_SURFACE[ZONE.N2] = STEP_SURFACE[ZONE.N3] = STEP_SURFACE[ZONE.A] = 'granite';
+STEP_SURFACE[ZONE.P] = STEP_SURFACE[ZONE.PEDESTRIAN] = STEP_SURFACE[ZONE.NEVA] = STEP_SURFACE[ZONE.GRIB] = 'granite';
+STEP_SURFACE[ZONE.SQUARE] = 'setts';
+STEP_SURFACE[ZONE.GARDEN] = 'gravel';
 /** Most people leaning on the railings and parapets of the embankments at once. */
 const RAIL_MAX = 90;
 
@@ -238,7 +244,7 @@ export class Crowd {
     this._ear = { x: 0, y: 0, z: 0 };
     this._earFn = () => this._ear;
     this._stepAt = { x: 0, y: 0, z: 0 };
-    this._stepOpt = { gain: 0, volume: 0, wet: false, snow: false };
+    this._stepOpt = { gain: 0, volume: 0, wet: false, snow: false, surface: 'asphalt' };
     this._offs = [];
     if (ctx.events && typeof ctx.events.on === 'function') {
       this._offs.push(ctx.events.on('player:teleport', () => this.reset()));
@@ -2507,6 +2513,10 @@ export class Crowd {
               o.gain = o.volume = 0.25 + 0.15 * Math.min(1, this.v[i] / 1.6);
               o.wet = this.weather.rain > 0.05;
               o.snow = this.weather.snow > 0.1;
+              // what is underfoot, by the kind of place (granite slabs of the main streets, gravel in the
+              // gardens, setts and stone of the squares, asphalt elsewhere)
+              const zl = this.lane[i] >= 0 ? this.laneZone[this.lane[i]] : ZONE.NONE;
+              o.surface = this.cursors[i].onStep ? 'asphalt' : STEP_SURFACE[zl] || 'asphalt';
               A.playAt('people.step', at, o);
             }
           }

@@ -328,6 +328,66 @@ describe('walking: bridges and water', () => {
     expect(log.some((l) => l[0] === 'player:climb')).toBe(true);
   });
 
+  // A granite descent by the east bank (x = 140): a landing at x 136..141, z 50..51 just above the water, and a
+  // flight of stairs rising south to the pavement at z 56. The stairs reach 1 m under the bank's land (x 140..141),
+  // as the real data does: the rim of the stairwell must neither lift the walker nor let him into the bank.
+  const descent = (x, z) => {
+    if (x < 136 || x > 141 || z < 50 || z > 56) return null;
+    const y = z <= 51 ? WATER + 0.4 : WATER + 0.4 + ((z - 51) / 5) * (0.15 - WATER - 0.4);
+    return { y, type: 'roof', material: 'metal' };
+  };
+  const maxEyeStep = (player, run, seconds) => {
+    let prev = player.position.y + player.eyeOffset;
+    let max = 0;
+    run(seconds, () => {
+      const eye = player.position.y + player.eyeOffset;
+      max = Math.max(max, Math.abs(eye - prev));
+      prev = eye;
+    });
+    return max;
+  };
+
+  it('a swimmer reaching a landing pulls himself up onto it (a climb, no jump of the eye)', () => {
+    const { player, intent, run, log, motion } = setup({ extra: descent, x: 132, y: WATER, z: 50.5, yaw: 90 });
+    player.grounded = false;
+    run(2);
+    expect(motion.swimming).toBe(true);
+    intent.moveY = 1;
+    const jump = maxEyeStep(player, run, 6);
+    expect(motion.swimming).toBe(false);
+    expect(player.grounded).toBe(true);
+    expect(player.position.y).toBeCloseTo(WATER + 0.4, 3);
+    expect(log.some((l) => l[0] === 'player:climb')).toBe(true);
+    expect(jump).toBeLessThan(0.2);
+  });
+
+  it('the rim of a stairwell over the stairs is neither a lift onto the bank nor a way into it', () => {
+    const { player, intent, run, motion } = setup({ extra: descent, x: 139, y: descent(139, 51.5).y, z: 51.5, yaw: 90 });
+    intent.moveY = 1;
+    let jump = maxEyeStep(player, run, 4);
+    expect(player.position.x).toBeLessThanOrEqual(141.01);
+    expect(player.position.y).toBeLessThan(-1.5);
+    expect(jump).toBeLessThan(0.2);
+    // half way up, the head above the pavement: still against the bank
+    player.position.set(139, descent(139, 54.2).y, 54.2);
+    player.velocity.set(0, 0, 0);
+    player.grounded = true;
+    motion.reset(false);
+    run(3);
+    expect(player.position.x).toBeLessThanOrEqual(141.01);
+    expect(player.position.y).toBeLessThan(-0.3);
+    // up the stairs, then off their top onto the bank
+    player.setLook(Math.PI, 0);
+    jump = maxEyeStep(player, run, 0.9);
+    expect(player.position.z).toBeGreaterThan(55);
+    expect(player.position.y).toBeGreaterThan(-0.3);
+    player.setLook(Math.PI / 2, 0);
+    jump = Math.max(jump, maxEyeStep(player, run, 2));
+    expect(player.position.x).toBeGreaterThan(141);
+    expect(player.position.y).toBeCloseTo(0.15, 3);
+    expect(jump).toBeLessThan(0.2);
+  });
+
   it('while the ground is still loading an airborne body waits instead of falling', () => {
     let loaded = false;
     const { player, run } = setup({ x: -50, y: 30, z: 20, loaded: () => loaded });

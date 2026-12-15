@@ -39,12 +39,12 @@ export const RIGS = Object.freeze({
     shoulder: [0.21, 0.1],
     neck: [0.272, 0.192],
     tailBase: [0.222, -0.198],
-    legX: [0.034, 0.04],
+    legX: [0.034, 0.045],
     front: [0.098, 0.092, 0.034],
     hind: [0.1, 0.104, 0.066],
     tail: { length: 0.3, r0: 0.0185, r1: 0.0125 },
-    ear: [0.024, 0.317, 0.204],
-    eye: [0.0185, 0.288, 0, 0.0092],
+    ear: [0.026, 0.318, 0.202],
+    eye: [0.0195, 0.291, 0, 0.0092],
     body: [
       // z, centre y, half width, top radius, bottom radius, head weight
       [-0.222, 0.212, 0, 0, 0, 0],
@@ -64,15 +64,15 @@ export const RIGS = Object.freeze({
     ],
     head: [
       [0.176, 0.293, 0, 0, 0],
-      [0.183, 0.293, 0.026, 0.024, 0.024],
-      [0.196, 0.294, 0.038, 0.034, 0.034],
-      [0.212, 0.292, 0.044, 0.036, 0.038],
-      [0.23, 0.288, 0.043, 0.032, 0.037],
-      [0.245, 0.282, 0.035, 0.026, 0.032],
-      [0.258, 0.275, 0.025, 0.019, 0.026],
-      [0.268, 0.272, 0.018, 0.014, 0.02],
-      [0.275, 0.272, 0.011, 0.009, 0.013],
-      [0.279, 0.273, 0, 0, 0],
+      [0.181, 0.293, 0.028, 0.026, 0.026],
+      [0.192, 0.294, 0.04, 0.035, 0.035],
+      [0.207, 0.293, 0.046, 0.037, 0.039],
+      [0.224, 0.29, 0.046, 0.035, 0.039],
+      [0.238, 0.285, 0.04, 0.03, 0.034],
+      [0.249, 0.279, 0.03, 0.017, 0.028],
+      [0.257, 0.276, 0.024, 0.013, 0.022],
+      [0.263, 0.276, 0.017, 0.01, 0.016],
+      [0.266, 0.277, 0, 0, 0],
     ],
     // radii [rx, rz] at the rings of each segment, top to bottom: front upper, front lower, front paw, hind ...
     frontR: [
@@ -86,7 +86,7 @@ export const RIGS = Object.freeze({
       [[0.0105, 0.012], [0.013, 0.017]],
     ],
     toe: [0.012, 0.011],
-    earShape: { w: 0.034, h: 0.036, round: 0, thick: 0.004, tilt: 0.32, lean: -0.12 },
+    earShape: { w: 0.038, h: 0.041, round: 0, thick: 0.004, tilt: 0.34, lean: -0.12 },
     sides: { body: 12, head: 12, leg: 6, tail: 6 },
     tailRings: 12,
   },
@@ -312,7 +312,7 @@ function head(b, R, rat) {
         const front = sstep(0.62, 0.9, f);
         let region = 0;
         // nose leather: the top of the very tip
-        if (f > 0.93 && (rx === 0 || Math.cos(phi) > -0.2)) region = 1;
+        if (f > 0.94 && (rx === 0 || Math.cos(phi) > 0.35)) region = 1;
         const p = clamp01(0.08 + 0.5 * v + 0.35 * front * v + 0.28 * front);
         return [region, p, z * (rat ? 0 : 85) + Math.abs(Math.sin(phi)) * 0.8, 0.82 + 0.18 * (1 - v)];
       },

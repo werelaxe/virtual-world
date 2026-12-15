@@ -38,12 +38,14 @@ import {
   NearestFilter,
   RGBADepthPacking,
   RGBAFormat,
+  Vector2,
   Vector3,
   Vector4,
 } from 'three';
 import { extendMaterial, defineChunk } from '../../core/shader.js';
 import { SPECIES, SPECIES_COUNT, foliage, summerColor } from './species.js';
 import { ATLAS_GRID } from './textures.js';
+import { IMPOSTOR_MARGIN, IMPOSTOR_TOP } from './impostor.js';
 
 /** Texels per species row of the species texture. */
 export const SPECIES_TEXELS = 8;
@@ -430,7 +432,6 @@ defineChunk(
   /* glsl */ `
 #include <vw_veg_common>
 #include <vw_veg_vertex>
-uniform vec4 uVegImp[5]; // per family: canonical radius, canonical crown base, -, -
 varying vec4 vVegA; // -, -, top view weight, species
 varying vec4 vVegI; // atlas cell origin of the family (x, y), quad uv
 varying vec3 vVegN;
@@ -455,12 +456,14 @@ void vegImpostor(vec3 p, out vec3 op, out vec3 on) {
   vVegA.z = top;
   vec3 right = normalize(vec3(camR.x, 0.0, camR.z) + vec3(0.0001, 0.0, 0.0));
   vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), camU, top));
-  vec2 half = mix(vec2(cr, h * 0.5), vec2(cr, cr), top);
-  vec3 centre = iPos.xyz + vec3(0.0, mix(h * 0.5, h * 0.62, top), 0.0);
+  float mg = ${IMPOSTOR_MARGIN.toFixed(3)};
+  float ty = ${IMPOSTOR_TOP.toFixed(3)};
+  vec2 hs2 = mix(vec2(cr * mg, h * 0.5 * ty), vec2(cr * mg), top);
+  vec3 centre = iPos.xyz + vec3(0.0, mix(h * 0.5 * ty, h * 0.62, top), 0.0);
   vec2 wd;
   float wn;
   vec2 bend = vegBend(p.y, h, wd, wn);
-  op = centre + right * p.x * 2.0 * half.x + up * (p.y - 0.5) * 2.0 * half.y;
+  op = centre + right * p.x * 2.0 * hs2.x + up * (p.y - 0.5) * 2.0 * hs2.y;
   op.xz += bend * (1.0 - top);
   vec3 back = normalize(camF + vec3(0.0, 0.0001, 0.0));
   on = normalize(right * p.x * 1.4 + up * (p.y - 0.4) * 1.1 + back * 0.75 + vec3(0.0, 0.35, 0.0));
@@ -522,7 +525,7 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
 /**
  * Material and shadow material of the impostors.
  * @param {Object} shared createSharedUniforms
- * @param {{atlas: import('three').Texture, cols: number, rows: number, families: Vector4[]}} imp impostor.js
+ * @param {{atlas: import('three').Texture, cols: number, rows: number}} imp impostor.js
  * @returns {TreeMaterialSet}
  */
 export function createImpostorMaterial(shared, imp) {
@@ -531,11 +534,8 @@ export function createImpostorMaterial(shared, imp) {
     ...shared,
     uVegBand: band,
     uVegImpAtlas: { value: imp.atlas },
-    uVegImpGrid: { value: new Vector4(imp.cols, imp.rows, 0, 0) },
-    uVegImp: { value: imp.families },
+    uVegImpGrid: { value: new Vector2(imp.cols, imp.rows) },
   };
-  // a vec2 uniform: three uploads the first two components of a Vector4 into a vec2 only for Vector2, so keep it exact
-  uniforms.uVegImpGrid = { value: { x: imp.cols, y: imp.rows, isVector2: true } };
   const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: DoubleSide });
   material.name = 'vegetation-impostor';
   extendMaterial(material, {

@@ -16,7 +16,7 @@
  * Local frame: +z = the Palace Square front (144°), +x = towards the Hermitage (54°). The column stands on the
  * gate axis at x ≈ −4, z ≈ 189.
  */
-import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, vasePart, area2 } from '../../../world/landmark/ext/palace-square/classic.js';
+import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, vasePart, area2, cutRing, notchedPanel, archReveal, inside } from '../../../world/landmark/ext/palace-square/classic.js';
 import { windowParts, gate, chimney } from './winter-palace/parts.js';
 
 /** A run of the outer ring the public never sees from the ground: the east front behind the Small Hermitage. */
@@ -94,54 +94,6 @@ function layout(e, court, special) {
     if (e.convexB && (front || e.cls === 'step')) cols.push({ x: len - 0.62, kind: 'full', corner: true });
   }
   return { bays, cols };
-}
-
-/** Open paths along `ring` that leave out the gaps `[edge index, x0, x1]` (all on one edge, sorted). */
-function cutRing(ring, edgeIndex, gaps) {
-  const n = ring.length;
-  const a = ring[edgeIndex], b = ring[(edgeIndex + 1) % n];
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const P = (x) => [a[0] + ((b[0] - a[0]) * x) / len, a[1] + ((b[1] - a[1]) * x) / len];
-  const main = [P(gaps[gaps.length - 1][1])];
-  for (let i = 1; i <= n; i++) main.push(ring[(edgeIndex + i) % n]);
-  main.push(P(gaps[0][0]));
-  const paths = [main];
-  for (let i = 0; i + 1 < gaps.length; i++) paths.push([P(gaps[i][1]), P(gaps[i + 1][0])]);
-  return paths;
-}
-
-/** The front polygon of a wall panel from y0 to y1 with arched notches rising from its foot. */
-function notchedPanel(k, g, x0, x1, y0, y1, arches, holes) {
-  const pts = [[x0, y0]];
-  for (const a of [...arches].sort((p, q) => p.x - q.x)) {
-    const l = a.x - a.w / 2, r = a.x + a.w / 2, spring = a.top - a.w / 2;
-    pts.push([l, y0], [l, spring]);
-    for (const p of k.archPoints(a.w, a.w / 2, g.seg(10, 6))) pts.push([a.x + p[0], spring + p[1]]);
-    pts.push([r, spring], [r, y0]);
-  }
-  pts.push([x1, y0], [x1, y1], [x0, y1]);
-  const hs = (holes || []).map((h) => k.openingOutline(h, g.seg(10, 6, 3)).map((p) => [p[0], p[1], 0]));
-  g.face(pts.map((p) => [p[0], p[1], 0]), { concave: true, holes: hs.length ? hs : undefined });
-}
-
-/** Reveals (jambs and soffit) of an arched opening from its foot `y0`, `depth` into the wall. */
-function archReveal(k, g, x, y0, w, top, depth) {
-  const out = k.openingOutline({ x, y: y0, w, h: top - y0, head: 'round' }, g.seg(10, 6));
-  for (let i = 1; i < out.length; i++) {
-    const a = out[i], b = out[(i + 1) % out.length];
-    if (i === out.length - 1) break;
-    g.quad([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], -depth], [a[0], a[1], -depth]);
-  }
-}
-
-/** Point in a plan ring (even-odd). */
-function inside(p, ring) {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i], b = ring[j];
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
-  }
-  return c;
 }
 
 /* ----------------------------------------------------------------------------------------------- build */

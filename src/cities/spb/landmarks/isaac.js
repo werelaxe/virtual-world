@@ -26,6 +26,8 @@ export const meta = {
   ground: 'curb',
   radius: 62,
   height: 101.5,
+  // the OSM plaque "traces of shells" stands on the west steps as a generic prop: the marks are on the columns
+  clear: [{ x: -49, z: -9.5, r: 3, props: true }],
   // life.md §10.2: the gilded dome the brightest object of the night skyline; porticos and drum washed, 3000 K
   flood: { color: '#FFE2B8', strength: 1.1 },
   studio: { detail: [0, 21, 40, 26, 20, 8] },

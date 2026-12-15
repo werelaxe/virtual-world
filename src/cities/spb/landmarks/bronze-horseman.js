@@ -74,7 +74,7 @@ function thunderStone(g, k, M) {
   const R = rng(1782);
   const nz = g.near ? 52 : g.mid ? 12 : 6;
   const np = g.near ? 34 : g.mid ? 10 : 6;
-  const amp = g.near ? 0.55 : g.mid ? 0.3 : 0;
+  const amp = g.near ? 0.7 : g.mid ? 0.3 : 0;
   const rings = [];
   for (let j = 0; j <= nz; j++) {
     const z = L0 + ((L1 - L0) * j) / nz;
@@ -110,20 +110,8 @@ function thunderStone(g, k, M) {
   }
   g.mat(k.mat(k.KIND.stone, '#8E8782')).flood(0.85);
   g.loft({ rings, closed: true, smooth: !g.far, capStart: true, capEnd: true });
-  // a few broken-off blocks on the flanks and the ramp
-  if (!g.far) {
-    for (let i = 0; i < (g.near ? 16 : 4); i++) {
-      const z = L0 + 1 + R() * 11;
-      const side = R() > 0.5 ? 1 : -1;
-      const y = 0.4 + R() * (topAt(z) - 1.2);
-      g.push().at(side * (2.55 - y * 0.12), y, z).rotY(R() * 40 - 20).rotZ(side * (R() * 20));
-      g.box({ w: 0.5 + R() * 0.5, h: 0.4 + R() * 0.6, d: 0.8 + R() * 1.2 });
-      g.pop();
-    }
-  }
 }
 
-/** The bronze inscription on one flank (x > 0, the Senate side, when `side` = 1), on a smoothed band of the rock. */
 /** The flank of the rock without its roughness: |x| of the surface at (y, z) (the inscriptions sit on it). */
 function flankX(z, y) {
   const top = Math.max(1.2, topAt(Math.min(z, 4.9)));
@@ -139,6 +127,7 @@ function flankX(z, y) {
 /** Where the inscriptions are: along the flank (z) and their middle height. */
 const INSCR = { z: -1.4, y: 2.0, w: 4.0, h: 1.25 };
 
+/** The bronze inscription on one flank (x > 0, the Senate side, when `side` = 1), on a smoothed band of the rock. */
 function inscription(g, k, side, text) {
   // a smoothed band of the flank with the letters, leaning back with the rock; +z out of the flank
   const xs = flankX(INSCR.z, INSCR.y) + 0.06;

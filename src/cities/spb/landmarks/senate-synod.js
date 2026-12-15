@@ -252,9 +252,8 @@ function arch(g, k, Q) {
       g.mat(Q.dark);
       g.face(k.openingOutline({ x: sx, y: PLINTH, w: ARCH.w, h: AH, head: 'round' }).map((p) => [p[0], p[1], 0.05]));
     } else {
-      g.wallOpenings({ x0: -W / 2, y0: 0, w: W, h: FLOOR2, z: 0, holes: [{ x: sx, y: PLINTH, w: ARCH.w, h: FLOOR2 - PLINTH + 0.01 }], depth: 0 });
-      g.mat(Q.wall);
-      g.wallOpenings({ x0: -W / 2, y0: FLOOR2, w: W, h: WALL_TOP - FLOOR2, z: 0, holes: [{ x: sx, y: FLOOR2 - 0.01, w: ARCH.w, h: AH - (FLOOR2 - PLINTH) + 0.01, head: 'round' }], depth: 0 });
+      // the arch face rusticated from the ground to the entablature, the opening cut through it
+      g.wallOpenings({ x0: -W / 2, y0: 0, w: W, h: WALL_TOP, z: 0, holes: [{ x: sx, y: PLINTH, w: ARCH.w, h: AH, head: 'round' }], depth: 0 });
       g.mat(Q.trim);
       g.arch({ w: ARCH.w, rise: ARCH.w / 2, thick: 0.7, depth: 0.2, x: sx, y: ARCH.spring, z: 0.2, faces: 'fe' });
       g.box({ w: 0.9, h: 1.2, d: 0.4, x: sx, y: ARCH.crown - 0.3 });

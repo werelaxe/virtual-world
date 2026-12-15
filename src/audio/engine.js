@@ -83,7 +83,7 @@ import { seedFrom } from '../core/rng.js';
 const DB0 = 75;
 const SPEED_OF_SOUND = 340;
 /** Mix level in front of the limiter: 75 dB(A) at gain 1 sits at about -18 dBFS RMS for a bed. */
-const MIX = 0.5;
+const MIX = 0.7;
 const SILENT = 1e-4;
 /** How much of each group goes to the reverb (times the place's wet level). */
 const SEND = { ambience: 0.25, traffic: 0.5, nature: 0.6, steps: 1, bells: 0.35 };

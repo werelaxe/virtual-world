@@ -49,6 +49,9 @@ const FLY_STEPS_MAX = 64;
 /** Longest move handed to one `collision.resolve` call in flight, metres. */
 const FLY_CHUNK = 12;
 const FLY_CHUNKS_MAX = 8;
+/** A surface found inside the body (a tile finished loading around it) lifts the feet onto it only up to this
+ * height above them, metres; a deeper one is the rim of a stairwell or a bank and is left to the ledge test. */
+const POP_MAX = 1.0;
 /** Seconds a jump press is remembered before landing, and a jump is still allowed after walking off an edge. */
 const JUMP_BUFFER = 0.13;
 const COYOTE = 0.12;
@@ -424,7 +427,10 @@ export class Motion {
     if (mx === 0 && mz === 0) return;
     _to.set(pos.x + mx, feet, pos.z + mz);
     this._resolveWalls(_from, _to, feet, _out);
-    if (this.ledgeAt(_out.x, _out.z, feet, reach) && !this.ledgeAt(_from.x, _from.z, feet, reach)) {
+    // Already standing in a ledge (a surface loaded around the body, the rim of a stairwell over the stairs): any
+    // move that keeps a floor under the feet is allowed, so the body can get out, but not one into solid ground.
+    const inLedge = this.ledgeAt(_from.x, _from.z, feet, reach);
+    if (this._barred(_out.x, _out.z, feet, reach, inLedge)) {
       // A ledge wall: try the move turned away from it, shortened by the cosine (a slide).
       let found = false;
       const len = Math.hypot(mx, mz);
@@ -438,7 +444,7 @@ export class Motion {
           if (Math.hypot(cx, cz) < len * 0.05) continue;
           _to.set(_from.x + cx, feet, _from.z + cz);
           this._resolveWalls(_from, _to, feet, _out2);
-          if (!this.ledgeAt(_out2.x, _out2.z, feet, reach)) {
+          if (!this._barred(_out2.x, _out2.z, feet, reach, inLedge)) {
             _out.copy(_out2);
             found = true;
           }
@@ -463,6 +469,12 @@ export class Motion {
       vel.x = rx;
       vel.z = rz;
     }
+  }
+
+  /** True when the ground keeps the body out of (x, z); see `_moveHorizontal` for `inLedge`. */
+  _barred(x, z, feet, reach, inLedge) {
+    if (!this.ledgeAt(x, z, feet, reach)) return false;
+    return !inLedge || this.height(x, z, reach) > reach + 0.01;
   }
 
   /** `collision.resolve` with the feet at a height; copies `to` when there is no collision system. */
@@ -495,8 +507,9 @@ export class Motion {
     const reach = this._reach(top);
     let ground = this.height(pos.x, pos.z, reach);
     if (ground <= reach + 0.01) {
-      const above = this.height(pos.x, pos.z, top + p.height);
-      if (above > reach + 0.01 && above <= top + p.height) ground = above;
+      const lift = top + Math.min(p.height, POP_MAX);
+      const above = this.height(pos.x, pos.z, lift);
+      if (above > reach + 0.01 && above <= lift) ground = above;
     }
     this._sampleSurface(pos.x, pos.z, ground + 0.01);
     const water = this.surfaceType === 'water' && ground < this.waterLevel;
@@ -538,6 +551,14 @@ export class Motion {
     }
     if (this.inWater) {
       // left the water (onto a landing, a step or the bank)
+      if (ground - pos.y > 0.6) {
+        // a swimmer pulls himself up onto the landing: the short climb, not a jump of the eye
+        this.climb = { t: 0, dur: 0.35 + 0.16 * (ground - pos.y), from: new Vector3(_from.x, pos.y, _from.z), to: new Vector3(pos.x, ground, pos.z) };
+        pos.set(_from.x, pos.y, _from.z);
+        vel.set(0, 0, 0);
+        this.emit('player:climb', { x: this.climb.to.x, y: ground, z: this.climb.to.z, height: ground - this.climb.from.y });
+        return;
+      }
       this.inWater = false;
       this._setSwimming(false);
       if (vel.y < 0) vel.y = 0;
