@@ -93,6 +93,9 @@ listed systems (plus their deps) — use it to test your system in isolation.
   `ctx.world.bridges` (src/world/bridgesLayer.js: `get`, `list`, spans and piers for boat clearances, drawbridge
   `opening(name)`, sculpture pedestals `anchors(kind)` with event `bridges:anchors`). Bridge ids change with every
   bake: key bridges on their name `n`.
+- Anything mounted on a facade (signs, plates, lamps, drainpipes, plaques) places itself through
+  `src/world/facade/zones.js` (`facadeZones(tile).forBuilding/forEdge`: sign band, plate height, piers, `isFree`),
+  never by guessing wall heights.
 - Contract already used by traffic (headlight pools), to be provided by the street-lamp system:
   `ctx.world.lampLight.addSource({x, y, z, dx, dy, dz, color, intensity, range, angle, kind})` returns a handle
   with `set`/`update` and `remove`.
