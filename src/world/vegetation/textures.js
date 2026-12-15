@@ -205,6 +205,7 @@ function drawLeaf(ctx, lf, fillMode) {
     return;
   }
   const L = lf.L;
+  // canvas y grows away from the attachment edge: rotate so that +y of the leaf points along its angle
   const style = (paint) => {
     if (fillMode === 'grow') {
       const g = ctx.createLinearGradient(0, 0, 0, L);
@@ -254,13 +255,15 @@ function drawLeaf(ctx, lf, fillMode) {
     return;
   }
   const w = k === LEAF.PALMATE ? 0.75 : 1;
+  ctx.save();
   ctx.scale(L * w, L * (k === LEAF.PALMATE ? 0.8 : 1));
   leafPath(ctx, k, null);
-  ctx.restore();
+  ctx.restore(); // the path stays; the fill (and its gradient) is in leaf space without the scale
   style((p) => {
     ctx.fillStyle = p;
     ctx.fill();
   });
+  ctx.restore();
 }
 
 function grey(v) {
