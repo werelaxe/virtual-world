@@ -120,17 +120,19 @@ describe('landmarks system', () => {
     expect(api.get('alexander-column').shown).toBe('near');
     let st = api.stats();
     expect(st.near).toBeGreaterThanOrEqual(1);
-    expect(st.shownTriangles).toBeLessThan(300000);
-    // the near mesh does not cast; the mid level does it on the shadow layer
-    expect(st.shadowProxies).toBe(1);
+    // the whole Palace Square ensemble is near here (the README budgets ~900k triangles for it)
+    expect(st.shownTriangles).toBeLessThan(1200000);
+    // the near mesh does not cast; the mid level does it on the shadow layer (one proxy per near model)
+    expect(st.shadowProxies).toBe(st.near);
     const casters = [];
     api.root.traverse((o) => {
       if (o.isMesh && o.visible && o.castShadow) casters.push(o.name);
     });
-    expect(casters).toEqual(['alexander-column:shadow']);
+    expect(casters).toContain('alexander-column:shadow');
+    expect(casters.filter((n) => n.includes(':near'))).toEqual([]);
     // other views (the water reflection) get the mid level: the near meshes skip them, the stand-in skips the
     // player's camera; a draw range of -1 makes three skip the draw, and it is put back after
-    expect(st.standIns).toBe(1);
+    expect(st.standIns).toBe(st.near);
     const near = [], alt = [];
     api.root.traverse((o) => {
       if (!o.isMesh || !o.visible) return;
@@ -159,8 +161,11 @@ describe('landmarks system', () => {
     moveCamera(ctx, col.x, 1.7, col.z + 1200);
     await settle(ctx);
     expect(api.get('alexander-column').shown).toBe('mid');
-    st = api.stats();
-    expect(st.near).toBe(0);
+    let colNear = 0;
+    api.root.traverse((o) => {
+      if (o.isMesh && o.name.startsWith('alexander-column:near')) colNear++;
+    });
+    expect(colNear).toBe(0); // other models may still hold theirs (General Staff by hysteresis, Nicholas I)
     // 5 km: far, mid freed
     moveCamera(ctx, col.x, 1.7, col.z + 5000);
     await settle(ctx);

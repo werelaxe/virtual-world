@@ -396,7 +396,9 @@ export function extractSites(tile, opts = {}) {
 
   // ---- banks of canals and rivers
   const bankRec = [];
-  const onBorder = (x, y) => x < 0.05 || y < 0.05 || x > T - 0.05 || y > T - 0.05;
+  // an edge of the clip along the tile's own border is no bank (both ends on the same side)
+  const side = (x, y) => (x < 0.05 ? 1 : 0) | (y < 0.05 ? 2 : 0) | (x > T - 0.05 ? 4 : 0) | (y > T - 0.05 ? 8 : 0);
+  const onBorder = (ax, ay, bx, by) => (side(ax, ay) & side(bx, by)) !== 0;
   for (const w of water) {
     if (!w || !w.p) continue;
     const river = w.k === 'river' ? 1 : 0;
@@ -410,7 +412,7 @@ export function extractSites(tile, opts = {}) {
         const ay = r[2 * e + 1];
         const bx = r[2 * e1];
         const by = r[2 * e1 + 1];
-        if (onBorder(ax, ay) && onBorder(bx, by)) continue;
+        if (onBorder(ax, ay, bx, by)) continue;
         const L = Math.hypot(bx - ax, by - ay);
         if (L < 3) continue;
         const dx = (bx - ax) / L;

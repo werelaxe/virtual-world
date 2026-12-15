@@ -3,13 +3,30 @@
  * lights, poles, the people at its doors) and `drawVehicle`, which writes it into the section and part
  * batches (render.js). Used by the service simulation (sim.js) and the inspection line-up (transit.js).
  */
-import { MODELS, PART, WIRE, modelInfo, pickLivery, hexToLinear, routeLamps } from './catalog.js';
-import { Trail, VehiclePose, placeVehicle, sectionToWorld, poleTips } from './trail.js';
-import { PANTO_HEIGHT } from './build.js';
-import { TLIGHTS } from './render.js';
-import { mulberry32 } from '../../core/rng.js';
+import {
+  MODELS,
+  PART,
+  WIRE,
+  modelInfo,
+  pickLivery,
+  hexToLinear,
+  routeLamps,
+} from "./catalog.js";
+import {
+  Trail,
+  VehiclePose,
+  placeVehicle,
+  sectionToWorld,
+  poleTips,
+} from "./trail.js";
+import { PANTO_HEIGHT } from "./build.js";
+import { TLIGHTS } from "./render.js";
+import { mulberry32 } from "../../core/rng.js";
 
-const COATS = [0x1b1b1e, 0x23283a, 0x3a3a3c, 0x4a3426, 0x2e3a2a, 0x6b5a48, 0x7a1f26, 0x2c4a6e, 0x8a8478, 0x1e2a44, 0x5a2e3a, 0xb8a890];
+const COATS = [
+  0x1b1b1e, 0x23283a, 0x3a3a3c, 0x4a3426, 0x2e3a2a, 0x6b5a48, 0x7a1f26,
+  0x2c4a6e, 0x8a8478, 0x1e2a44, 0x5a2e3a, 0xb8a890,
+];
 const TROUSERS = [0x15161a, 0x1d2233, 0x2a2a2e, 0x34302a, 0x3a4458];
 const COAT_LIN = COATS.map((h) => hexToLinear(h, new Float32Array(3)));
 const TROUSER_LIN = TROUSERS.map((h) => hexToLinear(h, new Float32Array(3)));
@@ -54,7 +71,7 @@ export class TransitVehicle {
     this.lights = 0;
     /** board atlas cell, -1 none */
     this.cell = -1;
-    this.cellKey = '';
+    this.cellKey = "";
     /** route lamps (trams): 0 none, else 1 + left + 5 * right */
     this.lamps = 0;
     /** wheel turn, radians */
@@ -65,6 +82,8 @@ export class TransitVehicle {
     this.wireY = WIRE.height;
     /** @type {DoorPerson[]} */
     this.people = [];
+    /** @type {DoorPerson[]|null} people inside, drawn while the player rides */
+    this.inner = null;
     /** bounding sphere for culling */
     this.cx = 0;
     this.cy = 0;
@@ -74,7 +93,7 @@ export class TransitVehicle {
 
   /** Route lamps of a tram route number. */
   setRouteLamps(ref) {
-    if (this.def.mode !== 'tram') {
+    if (this.def.mode !== "tram") {
       this.lamps = 0;
       return;
     }
@@ -110,7 +129,7 @@ const _w2 = new Float64Array(3);
  */
 export function updatePoles(v) {
   const m = v.def;
-  if (m.mode !== 'trolleybus') return;
+  if (m.mode !== "trolleybus") return;
   const si = m.sections.findIndex((s) => s.pole !== undefined);
   if (si < 0) return;
   const s = m.sections[si];
@@ -119,7 +138,17 @@ export function updatePoles(v) {
   // arc distance of the base behind the trail front: from the section's front reference
   const sec = v.info.sections[si];
   const baseBack = v.pose.backA[si] + (lz - sec.refA);
-  poleTips(v.trail, baseBack, _w[0], _w[1], _w[2], v.wireY, WIRE.poleLength, WIRE.maxSide, v.tip);
+  poleTips(
+    v.trail,
+    baseBack,
+    _w[0],
+    _w[1],
+    _w[2],
+    v.wireY,
+    WIRE.poleLength,
+    WIRE.maxSide,
+    v.tip,
+  );
 }
 
 /**
@@ -136,7 +165,14 @@ export function drawVehicle(S, P, v, lod, plod) {
   const secs = v.info.sections;
   const bits = v.lights | (v.whiteLed ? TLIGHTS.WHITE_LED : 0);
   for (let i = 0; i < secs.length; i++) {
-    const k = S.place(lod, pose.sx[i], pose.sy[i], pose.sz[i], pose.yaw[i], pose.pitch[i]);
+    const k = S.place(
+      lod,
+      pose.sx[i],
+      pose.sy[i],
+      pose.sz[i],
+      pose.yaw[i],
+      pose.pitch[i],
+    );
     if (k < 0) return false;
     S.set(lod, k, 0, secs[i].type, v.livery, v.seed, v.load);
     S.set(lod, k, 1, v.c1[0], v.c1[1], v.c1[2], v.door);
@@ -145,11 +181,26 @@ export function drawVehicle(S, P, v, lod, plod) {
   }
   if (plod < 0) return true;
   // bellows
-  const tram = m.mode === 'tram';
+  const tram = m.mode === "tram";
   for (let j = 0; j < v.info.joints.length; j++) {
-    const k = P.place(plod, pose.jx[j], pose.jy[j], pose.jz[j], pose.jyaw[j], 0.5 * (pose.pitch[j] + pose.pitch[j + 1]));
+    const k = P.place(
+      plod,
+      pose.jx[j],
+      pose.jy[j],
+      pose.jz[j],
+      pose.jyaw[j],
+      0.5 * (pose.pitch[j] + pose.pitch[j + 1]),
+    );
     if (k < 0) break;
-    P.set(plod, k, 0, tram ? PART.BELLOWS : PART.BELLOWS_LOW, v.livery, v.seed, 0);
+    P.set(
+      plod,
+      k,
+      0,
+      tram ? PART.BELLOWS : PART.BELLOWS_LOW,
+      v.livery,
+      v.seed,
+      0,
+    );
     P.set(plod, k, 1, v.c1[0], v.c1[1], v.c1[2], 0);
     P.set(plod, k, 2, v.c2[0], v.c2[1], v.c2[2], 0);
     P.set(plod, k, 3, 0, 0, 0, pose.jbend[j]);
@@ -157,7 +208,14 @@ export function drawVehicle(S, P, v, lod, plod) {
   if (tram) {
     // bogies on the rails
     for (let b = 0; b < v.info.bogies.length; b++) {
-      const k = P.place(plod, pose.bx[b], pose.by[b], pose.bz[b], pose.byaw[b], 0);
+      const k = P.place(
+        plod,
+        pose.bx[b],
+        pose.by[b],
+        pose.bz[b],
+        pose.byaw[b],
+        0,
+      );
       if (k < 0) break;
       P.set(plod, k, 0, PART.BOGIE, 0, v.seed, 0);
       P.set(plod, k, 1, 0, 0, 0, 0);
@@ -168,15 +226,34 @@ export function drawVehicle(S, P, v, lod, plod) {
     for (let i = 0; i < m.sections.length; i++) {
       if (!m.sections[i].panto) continue;
       sectionToWorld(pose, i, 0, m.H + 0.2, 0, _w);
-      const sy = Math.max(0.3, Math.min(1.4, (pose.sy[i] + v.wireY - _w[1]) / PANTO_HEIGHT));
-      const k = P.place(plod, _w[0], _w[1], _w[2], pose.yaw[i], pose.pitch[i], sy);
+      const sy = Math.max(
+        0.3,
+        Math.min(1.4, (pose.sy[i] + v.wireY - _w[1]) / PANTO_HEIGHT),
+      );
+      const k = P.place(
+        plod,
+        _w[0],
+        _w[1],
+        _w[2],
+        pose.yaw[i],
+        pose.pitch[i],
+        sy,
+      );
       if (k < 0) break;
-      P.set(plod, k, 0, m.retro || m.floor > 0.5 ? PART.PANTO_DIAMOND : PART.PANTO, 0, v.seed, 0);
+      P.set(
+        plod,
+        k,
+        0,
+        m.retro || m.floor > 0.5 ? PART.PANTO_DIAMOND : PART.PANTO,
+        0,
+        v.seed,
+        0,
+      );
       P.set(plod, k, 1, 0, 0, 0, 0);
       P.set(plod, k, 2, 0, 0, 0, 0);
       P.set(plod, k, 3, 0, 0, 0, 0);
     }
-  } else if (m.mode === 'trolleybus') {
+  } else if (m.mode === "trolleybus") {
     const si = m.sections.findIndex((s) => s.pole !== undefined);
     if (si >= 0) {
       const s = m.sections[si];
@@ -217,19 +294,23 @@ export function drawVehicle(S, P, v, lod, plod) {
       }
     }
   }
-  // people at the doors
-  for (const p of v.people) {
-    if (!p.active) continue;
-    const k = P.place(plod, p.x, p.y, p.z, p.yaw, 0);
-    if (k < 0) break;
-    const ci = Math.floor(p.seed * 997) % COAT_LIN.length;
-    const ti = Math.floor(p.seed * 7919) % TROUSER_LIN.length;
-    const c = COAT_LIN[ci];
-    const t = TROUSER_LIN[ti];
-    P.set(plod, k, 0, PART.FIGURE, 0, p.seed, 0);
-    P.set(plod, k, 1, c[0], c[1], c[2], p.phase);
-    P.set(plod, k, 2, t[0], t[1], t[2], 0);
-    P.set(plod, k, 3, 0, 0, 0, p.stride);
+  // people at the doors (and inside the vehicle the player rides)
+  const lists = v.inner ? 2 : 1;
+  for (let li = 0; li < lists; li++) {
+    const list = li === 0 ? v.people : v.inner;
+    for (const p of list) {
+      if (!p.active) continue;
+      const k = P.place(plod, p.x, p.y, p.z, p.yaw, 0);
+      if (k < 0) break;
+      const ci = Math.floor(p.seed * 997) % COAT_LIN.length;
+      const ti = Math.floor(p.seed * 7919) % TROUSER_LIN.length;
+      const c = COAT_LIN[ci];
+      const t = TROUSER_LIN[ti];
+      P.set(plod, k, 0, PART.FIGURE, 0, p.seed, 0);
+      P.set(plod, k, 1, c[0], c[1], c[2], p.phase);
+      P.set(plod, k, 2, t[0], t[1], t[2], 0);
+      P.set(plod, k, 3, 0, 0, 0, p.stride);
+    }
   }
   return true;
 }

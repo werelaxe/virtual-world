@@ -100,7 +100,8 @@ const _sphere = new Sphere(new Vector3(), 1);
 const _eyeR = { x: 0, y: 0, z: 0 };
 const _eyeL = { x: 0, y: 0, z: 0 };
 const _dir = { x: 0, z: 0 };
-const _holes = Array.from({ length: 160 }, () => ({ kind: 0, x: 0, y: 0, z: 0, nx: 0, nz: 1, size: 0.2, d2: 0, ground: true }));
+const _holes = Array.from({ length: 160 }, () => ({ kind: 0, x: 0, y: 0, z: 0, nx: 0, nz: 1, size: 0.2, d2: 0, ground: true, wy: 0 }));
+const byD2 = (a, b) => a.d2 - b.d2;
 
 export default {
   id: 'animals',
@@ -360,6 +361,8 @@ export default {
     const t0 = performance.now();
     const env = ctx.env;
     const cam = ctx.camera;
+    // the camera's matrices are refreshed by the render; a frame stepped without one must not cull with stale ones
+    cam.updateMatrixWorld();
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_m);
     this._flushT -= dt;
@@ -441,8 +444,13 @@ export default {
       this._holeT = 0.5;
       const n = sim.holesNear(cx, cz, 32, _holes, _holes.length);
       this._holeList.length = 0;
-      for (let k = 0; k < n; k++) this._holeList.push(_holes[k]);
-      this._holeList.sort((a, b) => a.d2 - b.d2);
+      for (let k = 0; k < n; k++) {
+        const h = _holes[k];
+        // vents sit on the plinth above the ground at the wall; drains are at a fixed height above the water
+        h.wy = h.ground ? this._W.ground(h.x + h.nx * 0.4, h.z + h.nz * 0.4) + h.y : h.y;
+        this._holeList.push(h);
+      }
+      this._holeList.sort(byD2);
     }
     for (const h of this._holeList) {
       const o = renderer.take(decal);
@@ -459,10 +467,8 @@ export default {
         a[o + 7] = DECAL.SHADOW;
         continue;
       }
-      // vents sit on the plinth above the ground at the wall; drains are at a fixed height above the water
-      const y = h.ground ? this._W.ground(h.x + h.nx * 0.4, h.z + h.nz * 0.4) + h.y : h.y;
       a[o] = h.x;
-      a[o + 1] = y;
+      a[o + 1] = h.wy;
       a[o + 2] = h.z;
       a[o + 3] = h.kind === HOLE.VENT ? h.size : h.size * 0.9;
       a[o + 4] = h.kind === HOLE.VENT ? h.size * 0.55 : h.size * 1.6;

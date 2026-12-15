@@ -112,9 +112,9 @@ const KEYS = {
  */
 const GAITS = {
   cat: [
-    { legs: [0.25, 0.75, 0, 0.5], duty: 0.62, lift: 0.03, reach: 0.095, freq: (v) => 1.1 + v * 0.75, bob: 0.004, flex: 0 },
-    { legs: [0, 0.5, 0.5, 0], duty: 0.45, lift: 0.042, reach: 0.11, freq: (v) => 1.8 + v * 0.55, bob: 0.008, flex: 0 },
-    { legs: [0.58, 0.68, 0, 0.1], duty: 0.3, lift: 0.06, reach: 0.13, freq: (v) => 2.6 + v * 0.18, bob: 0.016, flex: 0.08 },
+    { legs: [0.25, 0.75, 0, 0.5], duty: 0.62, lift: 0.03, reach: 0.11, freq: (v) => 1.1 + v * 0.75, bob: 0.004, flex: 0 },
+    { legs: [0, 0.5, 0.5, 0], duty: 0.45, lift: 0.042, reach: 0.12, freq: (v) => 1.8 + v * 0.55, bob: 0.008, flex: 0 },
+    { legs: [0.58, 0.68, 0, 0.1], duty: 0.24, lift: 0.06, reach: 0.15, freq: (v) => 2.6 + v * 0.18, bob: 0.016, flex: 0.08 },
   ],
   rat: [
     { legs: [0.25, 0.75, 0, 0.5], duty: 0.6, lift: 0.012, reach: 0.028, freq: (v) => 3 + v * 3, bob: 0.002, flex: 0.02 },
@@ -131,6 +131,15 @@ export function keyPoses(kind) {
 /** Gait table of a species. */
 export function gaits(kind) {
   return GAITS[kind];
+}
+
+/**
+ * Cycle frequency of a gait at a speed (Hz): the table's cadence, raised when the stride would need a longer
+ * stance than the legs reach, so a planted foot never slides over the ground.
+ * @param {{duty: number, reach: number, freq: (v: number) => number}} G @param {number} v m/s
+ */
+export function cycleFreq(G, v) {
+  return Math.max(G.freq(v), (v * G.duty) / (2 * G.reach));
 }
 
 /** Which gait a speed asks for (m/s), as target weights `[walk, trot, gallop]`. */
@@ -253,7 +262,7 @@ export class Poser {
     let f = 0;
     let gw = 0;
     for (let k = 0; k < 3; k++) {
-      f += this.g[k] * this.gaits[k].freq(this._v);
+      f += this.g[k] * cycleFreq(this.gaits[k], this._v);
       gw += this.g[k];
     }
     if (gw > 1e-3) this.phase += (f / gw) * dt * Math.min(1, gw * 3);
@@ -321,7 +330,7 @@ export class Poser {
       const gw = this.g[gk] * stand;
       if (gw < 1e-3) continue;
       const G = this.gaits[gk];
-      const f = G.freq(v);
+      const f = cycleFreq(G, v);
       const stride = v / Math.max(0.1, f);
       const A = Math.min(G.reach, (stride * G.duty) / 2);
       const amp = Math.min(1, A / (G.reach * 0.35));

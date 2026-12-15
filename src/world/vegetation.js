@@ -174,7 +174,9 @@ export default {
         c.calls++;
         c.triangles += mesh.geometry.instanceCount * per;
       };
-      mesh.onBeforeShadow = () => {
+      const before = mesh.onBeforeShadow;
+      mesh.onBeforeShadow = function (...args) {
+        before.apply(this, args);
         if (!mesh.geometry.instanceCount) return;
         c.shadowCalls++;
         c.triangles += mesh.geometry.instanceCount * per;

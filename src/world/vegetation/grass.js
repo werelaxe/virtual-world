@@ -281,7 +281,7 @@ export class Grass {
     const inner = Math.min(R, 7);
     const specs = [
       { size: 2 * inner + 1, step: 0.26 / Math.sqrt(dens), radius: inner, fade: inner * 0.55, blades: 7, spread: 0.1, seed: 11 },
-      { size: 2 * R + 2, step: 0.6 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 5, spread: 0.2, seed: 12 },
+      { size: 2 * R + 2, step: 0.6 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 4, spread: 0.2, seed: 12 },
     ];
     for (const s of specs) {
       const t = tuftGeometry(s.blades, s.spread, s.seed);

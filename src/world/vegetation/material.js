@@ -317,7 +317,7 @@ bool vegSurface(out vec3 col, out float kind) {
     vec4 aa = vegSp(2, sp);
     vec3 aut = fract(order * 7.31) < 0.35 ? ab.rgb : aa.rgb;
     float turn = smoothstep(vVegC.y + 0.12, vVegC.y, order) * smoothstep(0.0, 0.04, vVegC.y);
-    col = mix(summer, aut, turn) * (0.78 + 0.42 * fract(order * 17.3));
+    col = mix(summer, aut, turn) * (0.78 + 0.42 * fract(order * 17.3)) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
     if (fract(order * 13.7) < aa.w * 0.45) col = vegSp(5, sp).rgb;
     kind = 2.0;
     return true;
@@ -446,7 +446,8 @@ void vegImpostor(vec3 p, out vec3 op, out vec3 on) {
   vegSeason();
   float sp = iShp.w;
   float fam = vegSp(5, sp).w;
-  vVegI = vec4(0.0, fam, uv);
+  // every other tree shows the picture mirrored: a far row of one species does not repeat one crown
+  vVegI = vec4(0.0, fam, iShp.z > 0.5 ? 1.0 - uv.x : uv.x, uv.y);
   op = iPos.xyz;
   on = vec3(0.0, 1.0, 0.0);
   vVegA = vec4(0.0, 0.0, 0.0, sp);
@@ -509,7 +510,7 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
     vec4 aa = vegSp(2, sp);
     vec3 aut = fract(order * 7.31) < 0.35 ? vegSp(3, sp).rgb : aa.rgb;
     float turn = smoothstep(vVegC.y + 0.12, vVegC.y, order) * smoothstep(0.0, 0.04, vVegC.y);
-    col = mix(summer, aut, turn) * (0.8 + 0.4 * fract(order * 17.3));
+    col = mix(summer, aut, turn) * (0.8 + 0.4 * fract(order * 17.3)) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
     if (fract(order * 13.7) < aa.w * 0.45) col = vegSp(5, sp).rgb;
     ao = l.b / max(l.r, 0.004);
     kind = 2.0;

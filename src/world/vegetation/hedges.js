@@ -65,6 +65,9 @@ export function hedgeBox(nx, ny, nz) {
   return { position: Float32Array.from(pos), normal: Float32Array.from(nrm), index: Uint16Array.from(idx), triangles: idx.length / 3 };
 }
 
+/** The hedge list is rebuilt when the camera has moved this far (metres). */
+const HEDGE_REBUILD = 20;
+
 const HEDGE_VERT = /* glsl */ `
 #include <vw_noise>
 attribute vec4 iHA; // x0, z0, x1, z1
@@ -235,6 +238,29 @@ export class Hedges {
     this.mesh.castShadow = true;
     this.mesh.visible = false;
     this.mesh.userData.vegetation = true;
+    this._cand = [];
+    /** distance of each piece from the camera at the last rebuild, ascending */
+    this.dist = new Float32Array(512);
+    // shadow cascades (render/sky/cascades.js): the 40 m one draws the pieces whose shadows can reach it, the
+    // 160 m one all of them, the far ones none (a hedge's shadow is not seen from there)
+    this.mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry) => {
+      const r = shadowCamera.right;
+      if (r >= 400) geometry.instanceCount = 0;
+      else if (r < 70) {
+        const lim = r * 1.6 + HEDGE_REBUILD;
+        let lo = 0;
+        let hi = this.count;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (this.dist[mid] <= lim) lo = mid + 1;
+          else hi = mid;
+        }
+        geometry.instanceCount = lo;
+      }
+    };
+    this.mesh.onAfterShadow = (renderer, object, camera, shadowCamera, geometry) => {
+      geometry.instanceCount = this.count;
+    };
     this._alloc(512);
     this.parent.add(this.mesh);
     this._dirty = true;
@@ -273,7 +299,7 @@ export class Hedges {
    */
   update(tiles, cam, day, snow) {
     const far = this.hedge.value.z;
-    if (this._dirty || this._last.distanceToSquared(cam) > 50 * 50) {
+    if (this._dirty || this._last.distanceToSquared(cam) > HEDGE_REBUILD * HEDGE_REBUILD) {
       this._dirty = false;
       this._last.copy(cam);
       const reach = far + 30;
@@ -284,8 +310,9 @@ export class Hedges {
         n += e.hedges.length / HEDGE_STRIDE;
       }
       if (n > this.capacity) this._alloc(Math.max(n, this.capacity * 2));
-      let c = 0;
-      const out = this.data;
+      // pieces sorted near to far, so that a near shadow cascade draws only the first ones
+      const cand = this._cand;
+      cand.length = 0;
       for (const e of tiles.values()) {
         const h = e.hedges;
         if (!h || !h.length) continue;
@@ -293,11 +320,21 @@ export class Hedges {
         for (let o = 0; o < h.length; o += HEDGE_STRIDE) {
           const mx = (h[o] + h[o + 2]) / 2 - cam.x;
           const mz = (h[o + 1] + h[o + 3]) / 2 - cam.z;
-          if (mx * mx + mz * mz > reach * reach) continue;
-          for (let k = 0; k < HEDGE_STRIDE; k++) out[c * HEDGE_STRIDE + k] = h[o + k];
-          c++;
+          const d2 = mx * mx + mz * mz;
+          if (d2 > reach * reach) continue;
+          cand.push({ d: Math.sqrt(d2), h, o });
         }
       }
+      cand.sort((a, b) => a.d - b.d);
+      if (cand.length > this.dist.length) this.dist = new Float32Array(cand.length * 2);
+      let c = 0;
+      const out = this.data;
+      for (const q of cand) {
+        for (let k = 0; k < HEDGE_STRIDE; k++) out[c * HEDGE_STRIDE + k] = q.h[q.o + k];
+        this.dist[c] = q.d;
+        c++;
+      }
+      cand.length = 0;
       this.count = c;
       this.mesh.geometry.instanceCount = c;
       this.mesh.visible = c > 0;

@@ -282,6 +282,12 @@ export default {
       visible: true,
     };
     state = s;
+    // in sight: inside the view and close enough to notice a vehicle appear or vanish
+    s.inView = (x, y, z, r) => {
+      const cp = ctx.camera.position;
+      if (Math.hypot(x - cp.x, y - cp.y, z - cp.z) - r > Math.min(450, s.drawDist)) return false;
+      return inPlanes(_planes, x, y, z, r + 2);
+    };
     s.off.push(set.onChange('transit.shadows', (v) => (sections.levels[0].mesh.castShadow = !!v)));
 
     // the service simulation (optional: without it the system still shows line-ups)

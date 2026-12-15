@@ -640,7 +640,7 @@ void ttSurface() {
           if (P.x > 0.0 && P.y > winT - 0.25 && !depot) {
             float bz = T8.x;
             if (P.z > bz && P.z < bz + 0.92) {
-              vec2 uv = vec2((P.z - bz) / 0.92, (winT - 0.035 - P.y) / 0.2);
+              vec2 uv = vec2((bz + 0.92 - P.z) / 0.92, (winT - 0.035 - P.y) / 0.2);
               if (uv.y < 1.0) {
                 float m = ttLed(vec2(uv.x, uv.y), cell, vec2(0.0, 1.0), vec2(160.0, 26.0), 0.0058, dist);
                 ttAlbedo = vec3(0.004);
@@ -664,7 +664,7 @@ void ttSurface() {
       if (P.y > ws && P.y < H - 0.12 && ax < hw - 0.06) {
         // the LED board behind the top of the windscreen
         if (P.y > T3.y && P.y < T3.z && ax < T3.w) {
-          vec2 uv = vec2((P.x + T3.w) / (2.0 * T3.w), (T3.z - P.y) / (T3.z - T3.y));
+          vec2 uv = vec2((T3.w - P.x) / (2.0 * T3.w), (T3.z - P.y) / (T3.z - T3.y));
           float m = depot ? 0.0 : ttLed(uv, cell, vec2(0.0, 1.0), vec2(256.0, 32.0), 2.0 * T3.w / 256.0, dist);
           ttAlbedo = vec3(0.004);
           ttRough = 0.2;
