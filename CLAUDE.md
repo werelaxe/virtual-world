@@ -80,6 +80,14 @@ listed systems (plus their deps) — use it to test your system in isolation.
   `ctx.world.collision`. Materials of the built-in layers: `ctx.world.tiles.materials`.
 - Every building carries a style class `ar` (14 classes, see `docs/style/sources.md`) and often a year `yr`;
   use `ar` as given, never re-derive it. Landmark card texts: `data/<city>/landmarks-info.json`.
+- Hand-built landmark models (`src/world/landmarks.js`, guide `src/world/landmark/README.md`, models in
+  `src/cities/<id>/landmarks/<id>.js`) replace the generic OSM building and its parts. **Anything that draws
+  buildings by OSM id (far skyline, collision extras, info lookups) must skip `ctx.world.landmarks.isReplaced(id)`
+  and list `landmarks` in its deps.** A NaN in any shader output blacks out the whole frame through bloom on
+  SwiftShader: normalise normals and guard divisions.
+- Shared runtime services, read their file headers before use: `ctx.world.nav` (src/sim/nav.js: lanes, routing,
+  occupancy registry, signals, transit routes), `ctx.world.weather` (src/render/weather.js), `ctx.ui`
+  (src/ui/ui.js: hints, cards), `ctx.world.landmarks`.
 - `ctx.env`: time of day, sun/moon direction, light colours, `night` 0..1, fog, wind, rain, wetness, plus
   `ctx.env.uniforms` (shared uniform objects for shaders). The core creates defaults; the sky system drives it.
 - `ctx.settings.define({...})`: every system declares its own settings; the menu is generated from them.
