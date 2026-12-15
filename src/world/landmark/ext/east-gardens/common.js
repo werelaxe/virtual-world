@@ -120,23 +120,31 @@ export function pedestal(g, o) {
 }
 
 /**
- * A straight flight of steps climbing towards −z from `z0` (its foot) to `z0 - n * run`, `w` wide, centred on
- * `x`, with a solid cheek wall on each side (`cheek` wide, its top following the flight + `cheekH`).
- * @param {*} g @param {{x?: number, z0: number, y?: number, w: number, n: number, rise: number, run: number, cheek?: number, cheekH?: number, cheekMat?: Object, mat?: Object}} o
+ * A straight flight of steps, `w` wide, centred on `x`, its foot on the line `z0`, climbing `n` steps of
+ * `rise` x `run` towards −z (`dir: -1`, default) or towards +z (`dir: 1`); with a solid cheek wall on each side
+ * (`cheek` wide, its top following the flight + `cheekH`) that also closes the space under the flight.
+ * @param {*} g @param {{x?: number, z0: number, y?: number, w: number, n: number, rise: number, run: number, dir?: number, cheek?: number, cheekH?: number, cheekMat?: Object, mat?: Object}} o
  */
 export function flight(g, o) {
-  const x = o.x || 0, y = o.y || 0;
-  g.push();
+  g.push().at(o.x || 0, o.y || 0, o.z0);
+  if (o.dir > 0) g.rotY(180);
   if (o.mat) g.mat(o.mat);
-  g.stairs({ w: o.w, n: o.n, rise: o.rise, run: o.run, x, y, z: o.z0 });
+  if (g.far) {
+    const L = o.n * o.run, H = o.n * o.rise;
+    g.push().at(-o.w / 2 - (o.cheek || 0), 0, 0).rotY(90);
+    g.extrude({ pts: [[0, 0], [L, 0], [L, H], [0, 0.01]], z0: 0, z1: o.w + 2 * (o.cheek || 0) });
+    g.pop();
+    g.pop();
+    return;
+  }
+  g.stairs({ w: o.w, n: o.n, rise: o.rise, run: o.run, x: 0, y: 0, z: 0, sides: !o.cheek });
   if (o.cheek) {
     if (o.cheekMat) g.mat(o.cheekMat);
     const L = o.n * o.run, H = o.n * o.rise, ch = o.cheekH === undefined ? 0.9 : o.cheekH;
     for (const sx of [-1, 1]) {
-      const cx = x + sx * (o.w / 2 + o.cheek / 2);
-      // side profile in the plane x = cx: a parallelogram from the foot to the top
-      g.push().at(cx, y, 0).rotY(90);
-      g.extrude({ pts: [[-o.z0, 0], [-o.z0 + L, 0], [-o.z0 + L, H + ch], [-o.z0, ch]], z0: -o.cheek / 2, z1: o.cheek / 2 });
+      // side profile: local u = −z (up the flight), v = up
+      g.push().at(sx * (o.w / 2 + o.cheek / 2), 0, 0).rotY(90);
+      g.extrude({ pts: [[0, 0], [L, 0], [L, H + ch], [0, ch]], z0: -o.cheek / 2, z1: o.cheek / 2 });
       g.pop();
     }
   }
