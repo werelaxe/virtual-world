@@ -80,6 +80,9 @@ export class Geo {
     this.quality = opts.quality > 0 ? opts.quality : 1;
     this.seed = opts.seed >>> 0 || 1;
     this._stamps = 0;
+    this._panes = 0;
+    /** Inside a part: probability (0..255) that pane number i is lit. */
+    this.paneP = new Uint8Array(256);
     /** Text and clock items for the main thread (see kit/text.js). */
     this.items = opts.items || [];
     /** Geometry of the text quads (a `Geo` sharing `items`), created on first use. @type {Geo|null} */
@@ -271,13 +274,18 @@ export class Geo {
   }
 
   /**
-   * The `aux` value of a window pane that is lit at night with probability `p` (0 = always dark). Inside a
-   * part it stores the probability, and every `stamp` of the part draws its own seed.
+   * The `aux` value of a window pane that is lit at night with probability `p` (0 = always dark): write it to
+   * every vertex of the pane (`g.mat({ ...M.glass, aux: g.litAux(0.4) })`). Inside a part it is a pane number,
+   * and every `stamp` of the part draws a new random number per pane, so copies do not light up together.
    */
   litAux(p) {
     if (!(p > 0)) return 0;
     const byte = Math.max(1, Math.min(255, Math.round(p * 255)));
-    if (this.isPart) return byte;
+    if (this.isPart) {
+      const id = (this._panes++ % 255) + 1;
+      this.paneP[id] = byte;
+      return id;
+    }
     const h = hash32((this.seed ^ Math.imul(++this._stamps, 0x9e3779b1)) >>> 0);
     return (h & 255) < byte ? 1 + ((h >>> 8) % 255) : 0;
   }
@@ -533,23 +541,30 @@ export class Geo {
     this.uvs.set(part.uvs.subarray(0, n * 2), v0 * 2);
     this.col.set(part.col.subarray(0, n * 4), v0 * 4);
     this.mt.set(part.mt.subarray(0, n * 4), v0 * 4);
-    // windows: the part stores the probability of being lit; every copy draws its own seed
-    const stampId = ++this._stamps;
-    const mt = this.mt;
-    let run = -1;
-    let last = -2;
-    let paneAux = 0;
-    for (let i = 0; i < n; i++) {
-      const k = (v0 + i) * 4;
-      if (mt[k] !== KIND.glass || mt[k + 3] === 0) continue;
-      // a pane is four vertices written one after another: one draw per pane
-      if (run < 0 || i !== last + 1 || i - run >= 4) {
-        run = i;
-        const h = hash32((this.seed ^ Math.imul(stampId, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0);
-        paneAux = this.isPart ? mt[k + 3] : (h & 255) < mt[k + 3] ? 1 + ((h >>> 8) % 255) : 0;
+    // windows: the part stores pane numbers; every copy draws its own random number per pane
+    if (part._panes) {
+      const stampId = ++this._stamps;
+      const mt = this.mt;
+      const map = new Uint8Array(256);
+      const done = new Uint8Array(256);
+      for (let i = 0; i < n; i++) {
+        const k = (v0 + i) * 4;
+        const id = mt[k + 3];
+        if (mt[k] !== KIND.glass || id === 0) continue;
+        if (!done[id]) {
+          done[id] = 1;
+          const prob = part.paneP[id] || 0;
+          if (this.isPart) {
+            const nid = (this._panes++ % 255) + 1;
+            this.paneP[nid] = prob;
+            map[id] = nid;
+          } else {
+            const h = hash32((this.seed ^ Math.imul(stampId, 0x9e3779b1) ^ Math.imul(id, 0x85ebca6b)) >>> 0);
+            map[id] = (h & 255) < prob ? 1 + ((h >>> 8) % 255) : 0;
+          }
+        }
+        mt[k + 3] = map[id];
       }
-      last = i;
-      mt[k + 3] = paneAux;
     }
     this.nv += n;
     const si = part.idx;

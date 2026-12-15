@@ -7,6 +7,7 @@
  */
 import { shoreField } from '../../world/water/field.js';
 import { buildEmbankments } from '../../world/embankments/build.js';
+import { buildKit } from '../../world/embankments/patterns.js';
 import { buildBridges } from '../../world/bridges/build.js';
 
 const decoder = new TextDecoder();
@@ -75,4 +76,12 @@ export function bridges(args) {
   const out = buildBridges(parseTile(args), args);
   out.stats.ms = performance.now() - t0;
   return out;
+}
+
+/**
+ * Geometry of the railing patterns and pedestals (src/world/embankments/patterns.js), built once.
+ * @returns {{rails: Object, posts: Object}}
+ */
+export function kit() {
+  return buildKit();
 }

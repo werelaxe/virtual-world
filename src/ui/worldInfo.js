@@ -453,9 +453,10 @@ export class WorldInfo {
    * The place worth a hint: one the player stands next to, or one near the centre of the view.
    * @param {{x: number, y: number, z: number}} eye @param {{x: number, y: number, z: number}} dir unit view direction
    * @param {number} near metres: closer than this always counts
+   * @param {number} [far] metres: how far a place in the centre of the view still counts (default 250)
    * @returns {{place: Place, dist: number}|null}
    */
-  hintPlace(eye, dir, near) {
+  hintPlace(eye, dir, near, far = 250) {
     let best = null;
     let bestScore = Infinity;
     let bestDist = 0;
@@ -464,15 +465,15 @@ export class WorldInfo {
       const vy = 14 - eye.y;
       const vz = p.z - eye.z;
       const d = Math.hypot(vx, vy, vz);
-      if (d > 700) continue;
+      if (d > Math.max(far, near)) continue;
       const flat = Math.hypot(vx, vz);
       let score;
       if (flat < near) {
         score = flat * 0.5;
       } else {
         const cos = (vx * dir.x + vy * dir.y + vz * dir.z) / (d || 1);
-        if (cos < 0.978) continue; // more than 12 degrees off the centre
-        const off = Math.acos(Math.min(1, cos)) / 0.21; // 0..1 across those 12 degrees
+        if (cos < 0.9848) continue; // more than 10 degrees off the centre
+        const off = Math.acos(Math.min(1, cos)) / 0.175; // 0..1 across those 10 degrees
         score = near * 0.5 + d * (0.4 + off);
       }
       if (score < bestScore) {

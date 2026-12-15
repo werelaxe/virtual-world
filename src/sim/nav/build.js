@@ -29,6 +29,10 @@ const GROUP_ANGLE = (35 * Math.PI) / 180;
 const MIN_LANE = 2.7;
 /** Narrowest channel per direction that still leaves room for a parking strip, metres. */
 const MIN_CHANNEL = 2.6;
+/** Setback of the lane ends from the crossing carriageway: the kerb return, so that turns have a radius. */
+const CORNER = 2.5;
+/** Clear distance kept behind the line along which people cross on the pavement of the other street. */
+const PAVEMENT_CLEAR = 2.5;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -485,11 +489,12 @@ export function buildGraph(src, kind, scale) {
 
 /**
  * How far before its end node the lanes of every directed edge stop (`deTrim`): the junction area, where the
- * carriageways of the other streets overlap this one. Vehicles cross it on a connection curve.
+ * carriageways (and pavement lines) of the other streets overlap this one, plus the kerb return. Vehicles
+ * cross it on a connection curve.
  * @param {GraphData} g
  */
 function computeTrims(g) {
-  const { nodeCount: N, nodeAdj0, adj, deFlags, deDirX, deDirZ, edgeWidth, edgeLen, deTrim } = g;
+  const { nodeCount: N, nodeAdj0, adj, deFlags, deDirX, deDirZ, edgeWidth, edgeLen, edgeSl, edgeSr, deTrim } = g;
   const streets = g.kind === 'streets';
   for (let n = 0; n < N; n++) {
     const a0 = nodeAdj0[n];
@@ -512,7 +517,11 @@ function computeTrims(g) {
           const cos = deDirX[o] * deDirX[o2] + deDirZ[o] * deDirZ[o2];
           if (cos < -0.866) continue; // the street simply goes on (more than 150 degrees apart)
           const sin = Math.max(0.34, Math.sqrt(Math.max(0, 1 - cos * cos)));
-          const d = (edgeWidth[o2 >> 1] * 0.5 + hw * Math.max(cos, -0.5)) / sin;
+          // the other carriageway, or its pavement line where it has one (people cross along that line)
+          const e2 = o2 >> 1;
+          const pave = Math.max(edgeSl[e2], edgeSr[e2]);
+          const reach = Math.max(edgeWidth[e2] * 0.5 + CORNER, pave > 0 ? pave + PAVEMENT_CLEAR : 0);
+          const d = (reach + hw * Math.max(cos, -0.5)) / sin;
           if (d > trim) trim = d;
         }
         trim = Math.min(trim, 22, len * 0.45);

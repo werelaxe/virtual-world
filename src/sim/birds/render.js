@@ -252,7 +252,7 @@ const FRAG_COLOR = /* glsl */ `
   }
   if (vBirdFx.x > 0.001) {
     float bf = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 1.3);
-    birdCol = mix(birdCol, mix(uBirdIridA, uBirdIridB, clamp(bf * 1.6, 0.0, 1.0)), vBirdFx.x * 0.8);
+    birdCol = mix(birdCol, mix(uBirdIridA, uBirdIridB, clamp(bf * 1.6, 0.0, 1.0)), vBirdFx.x * 0.7);
   }
   diffuseColor.rgb = birdCol;
 `;
@@ -414,7 +414,7 @@ export class BirdRenderer {
         begin_vertex: /* glsl */ `
           float bsc = cos(iT.y); float bss = sin(iT.y);
           vec2 bsp = vec2(position.x * iS.w, position.z * iS.w * iT.z);
-          transformed = vec3(iS.x + bsc * bsp.x + bss * bsp.y, iS.y, iS.z + bss * bsp.x - bsc * bsp.y);
+          transformed = vec3(iS.x + bsc * bsp.x - bss * bsp.y, iS.y, iS.z + bss * bsp.x + bsc * bsp.y);
           vBirdSh = vec3(position.xz, iT.x);`,
       },
       fragmentHeader: 'varying vec3 vBirdSh;',

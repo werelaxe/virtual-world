@@ -90,7 +90,9 @@ const COLOR = /* glsl */ `
     float gN2 = vwNoise2(gPl * 0.31 + 17.0);
     float gFine = 1.0 - smoothstep(0.015, 0.07, gFw);
     float gMid = 1.0 - smoothstep(0.12, 0.6, gFw);
-    float gGrain = gFine > 0.0 ? vwNoise2(gPl * 43.0) : 0.5;
+    float gGrain = gFine > 0.0 ? vwNoise2(gPl * 71.0) : 0.5;
+    float gFiner = 1.0 - smoothstep(0.004, 0.014, gFw);
+    float gGrit = gFiner > 0.0 ? vwNoise2(gPl * 173.0 + 5.0) : 0.5;
     float gRough = 0.93;
     float gPor = 1.0;   // how much the surface darkens when wet
     float gPud = 1.0;   // how readily puddles stand on it
@@ -100,7 +102,7 @@ const COLOR = /* glsl */ `
     if (gMat == ${MAT.ASPHALT} || gMat == ${MAT.PAVEMENT} || gMat == ${MAT.YARD} || gMat == ${MAT.RUBBER}) {
       bool gRoad = gMat == ${MAT.ASPHALT};
       gCol *= 1.0 + (gN1 - 0.5) * 0.22 + (gN2 - 0.5) * 0.14 * gMid;
-      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.42 : 0.3) * gFine;
+      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.26 : 0.18) * gFine + (gGrit - 0.5) * (gRoad ? 0.3 : 0.2) * gFiner;
       // patches of repair: rectangles along the street, fresh and dark or old and pale
       vec2 pc = gL / (gRoad ? vec2(11.0, 3.4) : vec2(6.0, 2.2));
       vec2 pid = floor(pc);
@@ -118,17 +120,17 @@ const COLOR = /* glsl */ `
       float pSeam = pOn * (1.0 - smoothstep(0.0, 0.03, min(abs(pe.x) * (gRoad ? 11.0 : 6.0), abs(pe.y) * (gRoad ? 3.4 : 2.2)))) * gMid * step(-0.01, min(pe.x, pe.y));
       gCol *= 1.0 - 0.4 * pSeam;
       // cracks: the contour lines of a noise field, in the tired stretches only
-      float cn = vwNoise2(gPl * 0.55 + 40.0);
+      float cn = vwNoise2(gL * vec2(0.21, 0.8) + 40.0);
       float cf = fwidth(cn) + 1e-5;
-      float cMask = smoothstep(0.5, 0.68, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm);
-      float crack = (1.0 - smoothstep(0.006, 0.006 + cf, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.09, cf));
-      gCol *= 1.0 - 0.55 * crack * cMask;
+      float cMask = smoothstep(0.56, 0.7, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm) * smoothstep(0.45, 0.6, vwNoise2(gL * vec2(0.5, 0.25) + 77.0));
+      float crack = (1.0 - smoothstep(0.003, 0.003 + cf, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.09, cf));
+      gCol *= 1.0 - 0.4 * crack * cMask;
       gRough = gRoad ? 0.9 : 0.94;
       gSnowKeep = gRoad ? 0.5 : 0.85;
       if (gMat == ${MAT.YARD}) {
         // courtyard: the asphalt is broken through to earth, here and there old cobbles show
         float yb = vwFbm2(gPl * 0.11 + 5.0);
-        float yEarth = smoothstep(0.5, 0.58, yb + (gGrain - 0.5) * 0.08 * gFine);
+        float yEarth = smoothstep(0.6, 0.67, yb + (gGrain - 0.5) * 0.08 * gFine);
         vec3 yCol = ${cEarth} * (0.8 + 0.4 * gN2) * (1.0 + (gGrain - 0.5) * 0.5 * gFine);
         vec2 cq = gPl / vec2(0.16, 0.13);
         vec2 cfw = fwidth(cq);
@@ -136,7 +138,7 @@ const COLOR = /* glsl */ `
         float cVis = gndCells(cfw);
         float cStone = smoothstep(0.5, 0.3, length(fract(cq) - 0.5)) * cVis + 0.6 * (1.0 - cVis);
         float cTone = mix(0.5, vwHash12(floor(cq)), cVis);
-        float yCob = smoothstep(0.6, 0.66, vwNoise2(gPl * 0.09 + 23.0));
+        float yCob = smoothstep(0.7, 0.75, vwNoise2(gPl * 0.09 + 23.0));
         yCol = mix(yCol, mix(${cEarth} * 0.6, ${cCobble} * (0.75 + 0.5 * cTone), cStone), yCob);
         gCol = mix(gCol, yCol, max(yEarth, yCob * 0.9));
         gPud = 1.6;
@@ -158,10 +160,11 @@ const COLOR = /* glsl */ `
         base = mix(${cDiabase}, ${cStrip}, strip);
       } else if (gPav) {
         // bands of red pavers: a frame every few metres
-        vec2 bq = gL / 3.2;
-        vec2 bf = fwidth(bq);
-        float band = gndJoint(bq, vec2(0.0625), bf);
-        base = mix(base, ${cRed}, band * 0.85);
+        float bq = gL.x / 4.8;
+        float bf = fwidth(bq);
+        float be = 0.5 - abs(fract(bq) - 0.5);
+        float band = mix(1.0 - smoothstep(0.0208 - 0.5 * bf, 0.0208 + 0.5 * bf + 1e-4, be), 0.0416, smoothstep(0.2, 0.7, bf));
+        base = mix(base, ${cRed}, band * 0.6);
       }
       gCol = base * (gPav ? 0.93 + 0.14 * h : 0.84 + 0.32 * h);
       gCol *= 1.0 - (gPav ? 0.3 : 0.5) * jt * (1.0 - 0.5 * strip);
@@ -192,7 +195,7 @@ const COLOR = /* glsl */ `
       float h = mix(0.5, vwHash12(id), vis);
       float h2 = vwHash12(id + 31.0);
       float jt = gndJoint(q, jw / sz, f);
-      if (gMat == ${MAT.SLABS}) gCol = mix(gCol, ${cPink}, step(h2, 0.15) * vis * 0.8);
+      if (gMat == ${MAT.SLABS}) gCol = mix(gCol, ${cPink}, step(h2, 0.15) * vis * 0.5);
       gCol *= 1.0 - tone * 0.5 + tone * h;
       // the speckle of granite, the pores of limestone
       float sp = gFine > 0.0 ? vwNoise2(gPl * 97.0) : 0.5;
@@ -222,23 +225,25 @@ const COLOR = /* glsl */ `
       gRough = gMat == ${MAT.CONCRETE} ? 0.93 : 0.8;
     } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED}) {
       float g1 = vwFbm2(gPl * 0.085 + 2.0);
-      gCol *= 0.74 + 0.52 * g1;
+      gCol *= 0.82 + 0.3 * g1;
       // sun-bleached and clover patches, bare earth where people cut the corner
-      gCol = mix(gCol, gCol * vec3(1.32, 1.14, 0.62), smoothstep(0.5, 0.8, gN2) * 0.4 * gMid);
-      float bare = smoothstep(0.6, 0.7, vwNoise2(gPl * 0.19 + 31.0) * 0.72 + gN2 * 0.28);
+      gCol = mix(gCol, gCol * vec3(1.16, 1.06, 0.7), smoothstep(0.5, 0.8, gN2) * 0.4 * gMid);
+      float bare = smoothstep(0.7, 0.78, vwNoise2(gPl * 0.19 + 31.0) * 0.72 + gN2 * 0.28);
       float blade = gFine > 0.0 ? vwNoise2(gPl * vec2(31.0, 67.0) + gN2 * 3.0) : 0.5;
       float clump = vwNoise2(gPl * 5.3);
       gCol *= 1.0 + (clump - 0.5) * 0.34 * (1.0 - smoothstep(0.05, 0.3, gFw)) + (blade - 0.5) * 0.6 * gFine;
-      if (gMat == ${MAT.GRASS}) gCol = mix(gCol, ${cEarth} * (0.85 + 0.3 * gGrain), bare * 0.75);
+      if (gMat == ${MAT.GRASS}) gCol = mix(gCol, ${cEarth} * (0.85 + 0.3 * gGrain), bare * 0.6);
       else if (gMat == ${MAT.FOREST}) gCol = mix(gCol, ${cEarth} * 0.8, smoothstep(0.35, 0.7, clump) * 0.45);
       else {
         // flowers: dots of colour over dark earth and leaves
-        vec2 fq = gPl / 0.22;
+        vec2 fq = gPl / 0.11;
         float fv = gndCells(fwidth(fq));
         vec2 fh = vwHash22(floor(fq));
-        float dot1 = smoothstep(0.42, 0.25, length(fract(fq) - 0.5 - (fh - 0.5) * 0.4)) * step(fh.x, 0.55);
-        vec3 fc = fh.y < 0.33 ? vec3(0.75, 0.08, 0.1) : fh.y < 0.66 ? vec3(0.85, 0.6, 0.05) : vec3(0.8, 0.75, 0.8);
-        gCol = mix(gCol, mix(gCol, fc, 0.3), 1.0 - fv);
+        // beds are planted in drifts of one colour
+        float drift = vwNoise2(gPl * 0.6 + 5.0);
+        vec3 fc = drift < 0.4 ? vec3(0.5, 0.05, 0.07) : drift < 0.62 ? vec3(0.62, 0.42, 0.04) : vec3(0.55, 0.5, 0.56);
+        float dot1 = smoothstep(0.4, 0.2, length(fract(fq) - 0.5 - (fh - 0.5) * 0.5)) * step(fh.x, 0.4);
+        gCol = mix(gCol * 0.7, fc, 0.14 * (1.0 - fv));
         gCol = mix(gCol, fc, dot1 * fv);
       }
       gRough = 0.96;

@@ -265,6 +265,7 @@ const TONE = {
   granite: [0.4, 0.33, 0.3], // #A89C92-ish, linear
   pink: [0.45, 0.3, 0.25],
   iron: [0.012, 0.013, 0.014],
+  white: [1, 1, 1],
   gold: [0.66, 0.43, 0.04], // #D4AF37
   glass: [0.9, 0.75, 0.45],
 };
@@ -358,7 +359,8 @@ export function postGeometry(type) {
     s.box(-0.4, 0.4, 0.2, 1.08, -0.4, 0.4, G, KIND.PLAIN, 0, false);
     s.box(-0.44, 0.44, 1.08, 1.2, -0.44, 0.44, G, KIND.PLAIN, 0.06);
   } else if (type === POST.BRG) {
-    const I = TONE.iron;
+    // white: the iron colour comes per instance
+    const I = TONE.white;
     s.box(-0.07, 0.07, 0, 1.14, -0.07, 0.07, I, KIND.IRON, 0, false);
     s.box(-0.09, 0.09, 1.14, 1.2, -0.09, 0.09, I, KIND.IRON, 0.05);
     s.box(-0.09, 0.09, 0, 0.1, -0.09, 0.09, I, KIND.IRON);
@@ -387,7 +389,7 @@ export function postGeometry(type) {
     s.box(-0.21, 0.21, 3.85, 3.98, -0.21, 0.21, TONE.iron, KIND.IRON, 0.16);
   } else if (type === POST.RING) {
     // a mooring ring hanging from a staple in the wall face: origin at the staple, +z out of the wall
-    const I = TONE.iron;
+    const I = TONE.white;
     const r = 0.13;
     const n = 10;
     for (let k = 0; k < n; k++) {

@@ -73,8 +73,8 @@ const COLOR = /* glsl */ `
     sWetDark = 0.68;
   } else if (sT == ${DECAL.GUTTER}) {
     float d = 1.0 - sUv.y;
-    float dirt = d * d * (0.25 + 0.5 * vwNoise2(vec2(sUv.x * 0.35, sSeed)));
-    sCol = vec3(0.03, 0.027, 0.022);
+    float dirt = d * d * d * (0.1 + 0.5 * vwNoise2(vec2(sUv.x * 0.35, sSeed)));
+    sCol = vec3(0.05, 0.045, 0.038);
     sA = dirt * (0.6 + 0.4 * sG);
     // rain runs along the kerb
     float water = uWetness * smoothstep(0.25, 0.75, d + (vwNoise2(vec2(sUv.x * 0.6, sSeed + 9.0)) - 0.5) * 0.7);

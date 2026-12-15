@@ -353,7 +353,7 @@ function planBalconies(vp, seg, main, focus) {
       const k = N >= 9 ? 2 : 1;
       cols.push(k, N - 1 - k);
     } else cols.push(B.bayVar === 0 ? 1 : N - 2);
-    const f1 = lv - 1 - (B.bayVar % 2 ? 0 : 1);
+    const f1 = lv - 2; // a bay stops under the top floor and carries a little roof (or a balcony) there
     for (const k of cols) {
       if (seg.ris[k] || k < 0 || k >= N) continue;
       const x0 = cellX(seg, k) + 0.12;
@@ -613,6 +613,10 @@ function composeVolume(vp, ctx) {
     if (s.front) planFront(vp, s, ctx, s === main);
     else planCourt(vp, s);
     for (const o of s.open) if (o.type === COL_ARCH && o.y1 > s.archTop) s.archTop = o.y1;
+    if (s.bays.length) {
+      const bays = s.bays;
+      s.bayAt = (fi, k) => bays.some((b) => b.k === k && fi >= b.f0 && fi <= b.f1);
+    }
     if (s.balc.length) {
       const set = new Set();
       for (const b of s.balc) for (let k = b.k0; k <= b.k1; k++) set.add(b.fi * 4096 + k);
@@ -768,8 +772,8 @@ export function planTile(tile, cityStyle) {
         const dx = ring[2 * e1] / 100 - ax;
         const dy = ring[2 * e1 + 1] / 100 - ay;
         const l = Math.hypot(dx, dy) || 1;
-        const p0 = onSegment(vp, ax + (dx * m[2]) / 100 / l, ay + (dy * m[2]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT]);
-        const p1 = onSegment(vp, ax + (dx * m[3]) / 100 / l, ay + (dy * m[3]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT]);
+        const p0 = onSegment(vp, ax + (dx * m[2]) / 100 / l, ay + (dy * m[2]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT, KIND_PARTY]);
+        const p1 = onSegment(vp, ax + (dx * m[3]) / 100 / l, ay + (dy * m[3]) / 100 / l, 0.08, [KIND_STREET, KIND_COURT, KIND_PARTY]);
         if (!p0 || !p1 || p0.seg !== p1.seg) continue;
         const seg = p0.seg;
         const x0 = Math.max(0, Math.min(p0.s, p1.s));

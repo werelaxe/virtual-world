@@ -457,7 +457,7 @@ export function buildEmbankments(tile, opts) {
     /* ---- where a descent goes (decided first: parapets and railings leave a gap for it) */
     let gap = null;
     if (near && !s.covered && (s.wall === WALL.CANAL || s.wall === WALL.NEVA) && (s.rail !== RAIL.NONE || s.parapet)) {
-      gap = planDescent(s, length, seed, si, tile, T);
+      gap = planDescent(s, length, seed, si, tile, T, waterLevel);
     }
 
     /* ---- walls */
@@ -483,8 +483,8 @@ export function buildEmbankments(tile, opts) {
             pointAt(pts, at, P);
             const drop = W.ringDrop + (neva ? 0.2 : 0);
             const off = f0 + W.batter * (drop - W.crownH) + 0.01;
-            // the ring's +z looks out of the wall: its "along" direction is the bank direction reversed
-            posts.push(P.x + P.dy * off, top - drop, -(P.y - P.dx * off), -P.dx, P.dy, POST.RING, IRON_COLOR, 1);
+            // the ring's +z looks out of the wall when its x runs along the bank
+            posts.push(P.x + P.dy * off, top - drop, -(P.y - P.dx * off), P.dx, -P.dy, POST.RING, IRON_COLOR, 1);
           }
         }
       }
@@ -523,7 +523,7 @@ export function buildEmbankments(tile, opts) {
 
     /* ---- the solid parapet of the Neva */
     if (s.parapet) {
-      const pieces = gap ? cutLine(pts, gap.from, gap.to) : [pts];
+      const pieces = gap ? cutLine(pts, gap.gaps) : [pts];
       for (const piece of pieces) {
         if (lineLength(piece) < 0.4) continue;
         parapet(st, piece, top, rnd, near, segs);
@@ -532,7 +532,7 @@ export function buildEmbankments(tile, opts) {
         const count = Math.floor(length / W.pierPitch);
         for (let k = 1; k <= count; k++) {
           const at = (length * k) / (count + 1);
-          if (gap && at > gap.from - 1.5 && at < gap.to + 1.5) continue;
+          if (gap && at > gap.at - 1.5 && at < gap.at + gap.total + 1.5) continue;
           pointAt(pts, at, P);
           st.block(P.x - P.dy * (W.parapetW / 2), P.y + P.dx * (W.parapetW / 2), P.dx, P.dy, W.pierL / 2, W.pierW / 2, top, top + W.pierH - 0.06, C_NEVA, KIND.ASHLAR, rnd, 0, false);
           st.block(P.x - P.dy * (W.parapetW / 2), P.y + P.dx * (W.parapetW / 2), P.dx, P.dy, W.pierL / 2 + 0.04, W.pierW / 2 + 0.04, top + W.pierH - 0.06, top + W.pierH + 0.04, C_NEVA, KIND.PLAIN, rnd, 0.03);
@@ -568,10 +568,11 @@ export function buildEmbankments(tile, opts) {
           const dy = (y1 - y0) / l;
           const s0 = run + (len * k) / count;
           const s1 = run + (len * (k + 1)) / count;
-          const inGap = gap && s1 > gap.from + 0.05 && s0 < gap.to - 0.05;
+          let inGap = false;
+          if (gap) for (const g of gap.gaps) if (s1 > g[0] + 0.05 && s0 < g[1] - 0.05) inGap = true;
           // the pedestal at the start of the bay
           const firstOfAll = pi === 0 && k === 0;
-          if (def.post !== POST.NONE && !(firstOfAll && s.startJoin === 1 && false)) {
+          if (def.post !== POST.NONE) {
             const corner = firstOfAll && s.startJoin === 2;
             posts.push(x0, top, -y0, dx, -dy, corner ? POST.CORNER : def.post, 0xffffff, 1);
           }
@@ -617,8 +618,8 @@ export function buildEmbankments(tile, opts) {
   };
 }
 
-/** The parts of a polyline outside the interval [from, to] of its length. */
-function cutLine(pts, from, to) {
+/** The parts of a polyline outside the intervals `[from, to]` of its length (sorted, not overlapping). */
+function cutLine(pts, gaps) {
   const out = [];
   const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
   const L = lineLength(pts);
@@ -635,8 +636,12 @@ function cutLine(pts, from, to) {
     piece.push(P.x, P.y);
     out.push(piece);
   };
-  part(0, Math.max(0, from));
-  part(Math.min(L, to), L);
+  let a = 0;
+  for (const g of gaps) {
+    part(a, Math.max(a, g[0]));
+    a = Math.min(L, g[1]);
+  }
+  part(a, L);
   return out;
 }
 
@@ -706,13 +711,13 @@ const DESCENTS = {
  * Decide whether a stretch gets a descent and where: at a mapped `steps` area that touches the bank, else by
  * a seeded draw that gives about one per 260 m of canal bank and one per 320 m of the Neva (street.md 7.4).
  * It needs a straight piece of wall away from corners, bridges and the tile border.
- * @returns {{from: number, to: number, spec: Object, at: number}|null} `from`..`to`: the opening in the parapet
- *   (metres along the stretch); `at`: where the structure begins
+ * @returns {{gaps: number[][], at: number, total: number, spec: Object}|null} `gaps`: the openings in the parapet
+ *   as `[from, to]` in metres along the stretch; `at`: where the structure begins, `total` its length
  */
-function planDescent(s, length, seed, si, tile, T) {
+function planDescent(s, length, seed, si, tile, T, waterLevel) {
   const neva = s.wall === WALL.NEVA;
   const spec = neva ? DESCENTS.neva : DESCENTS.canal;
-  const steps = Math.ceil((s.top - (-2.6 + spec.above)) / spec.rise);
+  const steps = Math.ceil((s.top - (waterLevel + spec.above)) / spec.rise);
   const flight = steps * spec.tread;
   const total = spec.double ? 2 * (spec.entry + flight) + spec.landing : spec.entry + flight + spec.landing;
   const margin = 5;
@@ -729,10 +734,8 @@ function planDescent(s, length, seed, si, tile, T) {
       cx += ring[k];
       cy += ring[k + 1];
     }
-    cx /= ring.length / 2 / 0.01 / 100;
-    cy /= ring.length / 2 / 0.01 / 100;
-    cx /= 100;
-    cy /= 100;
+    cx /= (ring.length / 2) * 100;
+    cy /= (ring.length / 2) * 100;
     // project on the stretch
     let best = Infinity;
     let bs = 0;
@@ -784,8 +787,13 @@ function planDescent(s, length, seed, si, tile, T) {
   ]) {
     if (x < pad || y < pad || x > T - pad || y > T - pad) return null;
   }
-  const gaps = spec.double ? { from: at, to: at + total } : { from: at, to: at + spec.entry };
-  return { ...gaps, at, total, spec, steps, flight, ax, ay, bx, by };
+  const gaps = spec.double
+    ? [
+        [at, at + spec.entry],
+        [at + total - spec.entry, at + total],
+      ]
+    : [[at, at + spec.entry]];
+  return { gaps, at, total, spec, steps, flight, ax, ay, bx, by };
 }
 
 /**
@@ -824,16 +832,8 @@ function descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris) {
     st.quad(o0, o1, up(o1, balH), up(o0, balH), px, 0, -py, col, a0, a1, KIND.ASHLAR, rnd);
     st.quad(i0, i1, up(i1, balH), up(i0, balH), -px, 0, py, col, a0, a1, KIND.ASHLAR, rnd);
     st.quad(up(o0, balH), up(o1, balH), up(i1, balH), up(i0, balH), 0, 1, 0, col, a0, a1, KIND.PLAIN, rnd);
-    segs.push(i0[0], i0[2], i1[0], i1[2], Math.min(y0, y1), Math.max(y0, y1) + balH);
-    // which side blocks? the stair side: make sure by orientation (solid side is the right of the direction in
-    // plan, see collision.js), so run the segment against the bank direction when the water is on the right
-    const k = segs.length - 6;
-    const sx = segs[k];
-    const sz = segs[k + 1];
-    segs[k] = segs[k + 2];
-    segs[k + 1] = segs[k + 3];
-    segs[k + 2] = sx;
-    segs[k + 3] = sz;
+    // a0 < a1 always: a segment against the direction of the bank blocks the side of the wall (the stair)
+    segs.push(i1[0], i1[2], i0[0], i0[2], Math.min(y0, y1), Math.max(y0, y1) + balH);
   };
   const endCap = (a, y0, y1, sgn) => {
     st.quad(at(a, 0, y0), at(a, w, y0), at(a, w, y1), at(a, 0, y1), dx * sgn, 0, -dy * sgn, col, 0, w, KIND.ASHLAR, rnd);
@@ -847,6 +847,14 @@ function descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris) {
     st.quad(at(lo, 0, top), at(hi, 0, top), at(hi, w, top), at(lo, w, top), 0, 1, 0, col, lo, hi, KIND.STEP, rnd);
     st.quad(at(lo, w, bed), at(hi, w, bed), at(hi, w, top), at(lo, w, top), px, 0, -py, col, lo, hi, KIND.CANAL + (neva ? 1 : 0), rnd);
     endCap(a0, bed, top + balH, -sgn);
+    st.quad(at(a0, 0, top), at(a0, w, top), at(a0, w, top + balH), at(a0, 0, top + balH), dx * sgn, 0, -dy * sgn, col, 0, w, KIND.ASHLAR, rnd);
+    {
+      // nobody walks off the far end of the platform
+      const c0 = at(a0, 0, top);
+      const c1 = at(a0, w, top);
+      if (sgn > 0) segs.push(c1[0], c1[2], c0[0], c0[2], top, top + balH);
+      else segs.push(c0[0], c0[2], c1[0], c1[2], top, top + balH);
+    }
     walk(lo, top, hi, top);
     guard(lo, top, hi, top);
     // the end of the platform's balustrade towards the entry stays open: people come from the pavement side

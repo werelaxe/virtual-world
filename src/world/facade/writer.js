@@ -17,9 +17,10 @@
  * - `aSeed` Float32: per-building random number, a multiple of 1/1024 (hash `floor(aSeed * 1024.0 + 0.5)`);
  * - `aTrim` Uint8 x4, normalised, linear: `rgb` second colour (the relief colour of the house), `a` condition
  *   (0 fresh .. 1 tired);
- * - `aCell` Uint8 x4 and `aWin` Uint8 x4: per-surface parameters, see below;
- * - `aWall` Uint16 x4 (near and relief only), centimetres: distance along the wall segment, length of the
- *   segment, height above the wall base, wall height. On roofs: along the eaves, 0, above the eaves, roof height.
+ * - `aCell` Uint8 x4 and `aWin` Uint8 x4: per-surface parameters, see below.
+ *
+ * (The former `aWall` attribute is gone: nothing read it. Metres along and up a wall are in `uv` on the plain
+ * surfaces; the shader takes everything else from the world position.)
  *
  * ## Surface codes (`aSurf.x`); the facade system owns 16..63, the roof system 64..127
  *
@@ -75,11 +76,10 @@ const BASE_LAYOUT = {
   aCell: [Uint8Array, 4],
   aWin: [Uint8Array, 4],
 };
-export const MID_LAYOUT = BASE_LAYOUT;
-export const NEAR_LAYOUT = { ...BASE_LAYOUT, aWall: [Uint16Array, 4] };
+export const FACADE_LAYOUT = BASE_LAYOUT;
 
 /** Item sizes and integer normalisation of the attributes, for `geometryFromMeshData`. */
-export const FACADE_ITEM_SIZES = { aTrim: 4, aCell: 4, aWin: 4, aWall: 4 };
+export const FACADE_ITEM_SIZES = { aTrim: 4, aCell: 4, aWin: 4 };
 export const FACADE_NORMALIZED = { aTrim: true };
 
 const q8 = (v) => {
@@ -87,13 +87,10 @@ const q8 = (v) => {
   return r < -127 ? -127 : r > 127 ? 127 : r;
 };
 const b8 = (v) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
-const cm = (v) => (v < 0 ? 0 : v > 655 ? 65500 : Math.round(v * 100));
 
 export class FacadeWriter {
-  /** @param {boolean} near with `aWall` */
-  constructor(near) {
-    this.near = near;
-    this.layout = near ? NEAR_LAYOUT : MID_LAYOUT;
+  constructor() {
+    this.layout = FACADE_LAYOUT;
     /** Current target buffer. @type {MeshBuf} */
     this.mb = null;
     // frame
@@ -237,12 +234,6 @@ export class FacadeWriter {
     a.aWin[q + 1] = this.w1;
     a.aWin[q + 2] = this.w2;
     a.aWin[q + 3] = this.w3;
-    if (this.near) {
-      a.aWall[q] = cm(u);
-      a.aWall[q + 1] = cm(this.L);
-      a.aWall[q + 2] = cm(v);
-      a.aWall[q + 3] = cm(this.H);
-    }
     return i;
   }
 

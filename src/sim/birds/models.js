@@ -443,6 +443,8 @@ function buildPigeon() {
     [0.134, 0.011, 0.0065, 0.006, 0.005],
     [0.155, 0.006, 0.001, 0.001, 0.001],
   ];
+  const DROP = 0.022; // short legs: the body rides low
+  for (const st of stand) st[1] -= DROP;
   const headW = [0, 0, 0, 0, 0.05, 0.35, 0.75, 1, 1, 1, 1];
   loft(b, fly, stand, 8, (k, phi) => {
     const v = ventral(phi);
@@ -454,7 +456,7 @@ function buildPigeon() {
     else if (k === 4) region = v > 0.45 ? R.BREAST : R.BODY;
     else if (k === 5 || k === 6) {
       region = R.NECK;
-      irid = k === 5 ? 0.85 : 1;
+      irid = k === 5 ? 0.4 : 0.9;
     } else if (k === 7 || k === 8) region = R.HEAD;
     else if (k === 9) region = v < 0.5 ? R.CERE : R.BILL;
     else region = R.BILL;
@@ -480,7 +482,7 @@ function buildPigeon() {
         if (c > 0.9) return [R.BAR, R.UNDERWING];
         return [R.WING, R.UNDERWING];
       },
-      rest: { o: [0.158, 0.052], rear: [-0.078, -0.168], down: [-0.07, 0.022], pad: 0.006 },
+      rest: { o: [0.158 - DROP, 0.052], rear: [-0.078, -0.168], down: [-0.07, 0.022], pad: 0.006 },
     },
     stand,
   );
@@ -492,11 +494,11 @@ function buildPigeon() {
   tail(b, {
     n: 4,
     fly: { base: [0.004, -0.088], len: 0.1, spread: 0.5, width: 0.022 },
-    stand: { base: [0.08, -0.07], dir: [-0.42, -0.907], len: 0.1, spread: 0.2, width: 0.02 },
+    stand: { base: [0.08 - DROP, -0.07], dir: [-0.42, -0.907], len: 0.092, spread: 0.26, width: 0.024 },
     paint: (u) => [u > 0.85 ? R.TAILBAND : u > 0.6 ? R.TAILBAND : R.TAIL, undefined, u > 0.85 ? 1 : 1],
   });
-  legs(b, { hip: [0.022, 0.066, 0.004], foot: [0, 0.0], r: 0.0042, toe: 0.03, tuck: [0.018, -0.03, -0.05], region: R.FEET });
-  eyes(b, { fly: [0.0195, 0.02, 0.112], stand: [0.0195, 0.194, 0.079], r: 0.0045, region: R.EYE });
+  legs(b, { hip: [0.022, 0.066 - DROP, 0.004], foot: [0, 0.0], r: 0.0042, toe: 0.03, tuck: [0.018, -0.03, -0.05], region: R.FEET });
+  eyes(b, { fly: [0.0195, 0.02, 0.112], stand: [0.0195, 0.194 - DROP, 0.079], r: 0.0045, region: R.EYE });
   const g = b.finish();
   return {
     ...g,
@@ -506,19 +508,19 @@ function buildPigeon() {
     wing: { amp: 1.0, dihedral: 0.42, outer: 0.35, droop: 0.0, pivot: [0.03, 0.02] },
     // stride (m per cycle of both legs), head bob amplitude (m), hop height (m), body roll (rad), kind 0 walk / 1 hop
     gait: { stride: 0.09, bob: 0.03, hop: 0, roll: 0.05, kind: 0, lift: 0.014 },
-    hip: [0.07, 0.004],
-    headPivot: [0.16, 0.064],
+    hip: [0.07 - DROP, 0.004],
+    headPivot: [0.16 - DROP, 0.064],
     peck: 1.25,
     swimDrop: 0.05,
     irid: ['#3f8a6a', '#8a4f9a'],
     mottleFreq: 95,
     palettes: [
       // BODY HEAD NECK BREAST WING BAR PRIMARY UNDERWING RUMP TAIL TAILBAND BILL CERE EYE FEET BELLY  (hex, or [hex, mottle])
-      ['#7F8791', '#4F5661', '#4b5560', '#6c6f80', '#A3ABB5', '#23252a', '#555b65', '#d6dade', '#e6e6e3', '#6f7781', '#2a2c31', '#2b2b2e', '#e6e3de', '#d9702b', '#B0403A', '#8a9099'],
-      ['#757c86', '#4a505a', '#48515b', '#666a7a', ['#7d848d', 0.6], '#23252a', '#4a4f58', '#c9ced3', '#7b828b', '#69717a', '#2a2c31', '#2b2b2e', '#e6e3de', '#d9702b', '#B0403A', '#7f868f'],
+      ['#7F8791', '#4F5661', '#4b5560', '#6c6f80', '#A3ABB5', '#23252a', '#555b65', '#d6dade', '#e6e6e3', '#6f7781', '#2a2c31', '#2b2b2e', '#e6e3de', '#d9702b', '#a8544c', '#8a9099'],
+      ['#757c86', '#4a505a', '#48515b', '#666a7a', ['#7d848d', 0.6], '#23252a', '#4a4f58', '#c9ced3', '#7b828b', '#69717a', '#2a2c31', '#2b2b2e', '#e6e3de', '#d9702b', '#a8544c', '#7f868f'],
       ['#2e3036', '#25272c', '#2c3238', '#2f3038', '#2c2e33', '#1c1d20', '#222326', '#55585e', '#30323a', '#26282c', '#1b1c1f', '#232325', '#cfccc7', '#d9702b', '#9c3a35', '#33353b'],
-      ['#8a5a45', '#7a4a3a', '#7a5050', '#8a5648', '#cdbfb3', '#7a4633', '#d8cfc6', '#e2dcd6', '#d8cfc6', '#cfc4ba', '#b39a8a', '#4a3a34', '#e6e3de', '#d9702b', '#B0403A', '#a37a66'],
-      [['#9aa0a8', 0.0], '#e4e3df', '#6b7480', '#8c8f9c', ['#dfe1e3', 0.35], '#3a3c42', '#ecece8', '#e9e9e6', '#ecece8', '#8c929a', '#3a3c42', '#3a3432', '#e6e3de', '#d9702b', '#B0403A', '#e6e6e2'],
+      ['#8a5a45', '#7a4a3a', '#7a5050', '#8a5648', '#cdbfb3', '#7a4633', '#d8cfc6', '#e2dcd6', '#d8cfc6', '#cfc4ba', '#b39a8a', '#4a3a34', '#e6e3de', '#d9702b', '#a8544c', '#a37a66'],
+      [['#9aa0a8', 0.0], '#e4e3df', '#6b7480', '#8c8f9c', ['#dfe1e3', 0.35], '#3a3c42', '#ecece8', '#e9e9e6', '#ecece8', '#8c929a', '#3a3c42', '#3a3432', '#e6e3de', '#d9702b', '#a8544c', '#e6e6e2'],
     ],
   };
 }

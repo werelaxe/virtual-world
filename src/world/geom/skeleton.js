@@ -71,7 +71,7 @@ export function straightSkeleton(rings, weights) {
 
   let alive = [];
   const newVert = (x, y, t0, el, er, start) => {
-    const v = { x, y, t0, vx: 0, vy: 0, el, er, prev: null, next: null, start, alive: true, instant: false, reflex: false };
+    const v = { x, y, t0, vx: 0, vy: 0, el, er, prev: null, next: null, start, alive: true, instant: false, sweep: 0, reflex: false };
     alive.push(v);
     return v;
   };
@@ -81,6 +81,7 @@ export function straightSkeleton(rings, weights) {
     const b = E[v.er];
     const det = a.nx * b.ny - a.ny * b.nx;
     v.instant = false;
+    v.sweep = 0;
     v.reflex = det < -1e-9;
     if (Math.abs(det) > DET_EPS) {
       v.vx = (a.w * b.ny - b.w * a.ny) / det;
@@ -91,6 +92,16 @@ export function straightSkeleton(rings, weights) {
       v.vx = a.nx * w;
       v.vy = a.ny * w;
       v.reflex = false;
+      if (Math.abs(a.w - b.w) > RATE_EPS) {
+        // ... unless one is faster: two parallel lines that move apart have no common point, so no vertex can
+        // stay between them. The faster edge overtakes the slower one along its whole length at this instant
+        // (`settle` runs the vertex to the far end of the slower edge). Moving the vertex with the faster edge
+        // instead would drag the slower edge off its own line, and every later event on it would be wrong.
+        v.vx = 0;
+        v.vy = 0;
+        v.instant = true;
+        v.sweep = a.w < b.w ? -1 : 1;
+      }
     } else {
       // Edges facing each other on one line: the strip between them has just collapsed.
       v.vx = 0;
@@ -127,7 +138,9 @@ export function straightSkeleton(rings, weights) {
       vs[k].prev = vs[(k + n - 1) % n];
       vs[k].next = vs[(k + 1) % n];
       setVelocity(vs[k]);
-      if (vs[k].instant) return null; // a spike in the outline
+      // A spike in the outline, or one straight wall whose two halves move at different speeds: not a polygon
+      // this simulation can start from.
+      if (vs[k].instant) return null;
     }
   }
   const total = alive.length;
@@ -166,7 +179,8 @@ export function straightSkeleton(rings, weights) {
       }
       setVelocity(w);
       if (!w.instant) return true;
-      // The strip between w.el and w.er has zero width now: run along it to the nearer neighbour.
+      // The strip between w.el and w.er has zero width now: run along it to the nearer neighbour. Collinear
+      // edges of different speeds (`sweep`): run to the far end of the slower one, which the faster one covers.
       const K = w.prev;
       const M = w.next;
       const kx = K.x + K.vx * (t - K.t0);
@@ -176,7 +190,7 @@ export function straightSkeleton(rings, weights) {
       const dK = Math.hypot(kx - w.x, ky - w.y);
       const dM = Math.hypot(mx - w.x, my - w.y);
       let nv;
-      if (dM <= dK) {
+      if (w.sweep ? w.sweep > 0 : dM <= dK) {
         const node = addNode(mx, my, t);
         arc(w.start, node, w.el, w.er);
         arc(M.start, node, M.el, M.er);

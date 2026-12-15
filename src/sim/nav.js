@@ -106,7 +106,7 @@ function defineSettings(settings) {
  * Wrap the result of `buildNav` into the published object.
  * Exported for tests and tools: `createNav(buildNav(json))` gives the same services without the engine.
  * @param {Object} data result of `buildNav`
- * @param {{curb?: number, ground?: Object|null}} [opts]
+ * @param {{curb?: number, waterLevel?: number, ground?: Object|null}} [opts]
  * @returns {Object} the value of `ctx.world.nav` (without `debug`)
  */
 export function createNav(data, opts = {}) {
@@ -115,7 +115,8 @@ export function createNav(data, opts = {}) {
   const streets = new NavGraph(data.streets, { heights, names });
   const tram = new NavGraph(data.tram, { heights, names });
   const rail = new NavGraph(data.rail, { heights, names });
-  const water = new NavGraph(data.water, { names }); // the water is flat: FLAT_HEIGHTS, sampled with mode 0
+  const wl = opts.waterLevel !== undefined ? opts.waterLevel : -2.6;
+  const water = new NavGraph(data.water, { names, heights: { curb: wl, road: () => wl, walk: () => wl } });
   const signals = new Signals(streets);
   const walk = new WalkNet(streets, data.squares);
   return {
@@ -147,6 +148,8 @@ export function createNav(data, opts = {}) {
     heights,
     /** Debug overlay (`NavDebug`), null outside the engine. */
     debug: null,
+    /** Mover id of the player in `occupancy` while on foot (kind `MOVER.OTHER`), else -1. */
+    playerMover: -1,
     /** Numbers of the build: `{ ms, nodes, edges, vertices, controllers, routes, stops, loadMs }`. */
     stats: { ...data.stats },
 
@@ -261,7 +264,7 @@ export default {
       }
     }
     if (!data) data = buildNav({ format: 1 });
-    const nav = createNav(data, { curb: city.curbHeight, ground: ctx.world.ground || null });
+    const nav = createNav(data, { curb: city.curbHeight, waterLevel: city.waterLevel, ground: ctx.world.ground || null });
     nav.stats.loadMs = performance.now() - t0;
     nav.error = error;
 
@@ -284,6 +287,7 @@ export default {
     off.push(ctx.settings.onChange('nav.debug', (v) => nav.debug.setEnabled(!!v)));
 
     state = {
+      ctx,
       nav,
       off,
       prev: ctx.world.nav,
@@ -309,12 +313,12 @@ export default {
     const player = ctx.player;
     const occ = nav.occupancy;
     if (player && player.mode === 'walk' && ctx.settings.get('nav.playerBlocks')) {
-      if (s.playerId < 0) s.playerId = occ.add(K.MOVER.OTHER, 0.8, 0.8);
+      if (s.playerId < 0) nav.playerMover = s.playerId = occ.add(K.MOVER.OTHER, 0.8, 0.8);
       const p = player.position;
       occ.updateAt(s.playerId, p.x, p.z, 0, 0, 0, false, 1.6);
     } else if (s.playerId >= 0) {
       occ.remove(s.playerId);
-      s.playerId = -1;
+      nav.playerMover = s.playerId = -1;
     }
 
     s.headClock -= dt;
@@ -331,10 +335,6 @@ export default {
     state = null;
     for (const fn of s.off) if (typeof fn === 'function') fn();
     if (s.nav.debug) s.nav.debug.dispose();
+    if (s.ctx.world.nav === s.nav) s.ctx.world.nav = s.prev || null;
   },
 };
-
-/** The mover id under which the player is registered in `nav.occupancy` (-1 while not on foot). */
-export function playerMover() {
-  return state ? state.playerId : -1;
-}

@@ -205,15 +205,18 @@ export const CSS = /* css */ `
   top: calc(50% + 1.5em);
   transform: translateX(-50%);
   max-width: min(34em, 92vw);
+  padding: 0.3em 0.9em 0.25em;
+  border-radius: 0.3em;
+  background: rgba(14, 18, 32, 0.46);
   text-align: center;
-  text-shadow: var(--vw-shadow);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
   opacity: 0;
   transition: opacity 0.3s;
 }
 .vw-target.vw-on { opacity: 1; }
 .vw-target-title { font: 400 1.08em/1.3 var(--vw-serif); }
 .vw-target-sub { font-size: 0.82em; color: var(--vw-ink-2); }
-.vw-target-hint { margin-top: 0.35em; font-size: 0.76em; color: var(--vw-ink-2); }
+.vw-target-hint { margin-top: 0.2em; font-size: 0.76em; color: var(--vw-ink-2); }
 .vw-target-hint .vw-kbd { margin-right: 0.45em; background: rgba(16, 20, 36, 0.6); text-shadow: none; }
 .vw-target-hint button { pointer-events: auto; border: 0; background: none; padding: 0.3em 0.4em; text-shadow: inherit; color: inherit; }
 
@@ -372,6 +375,7 @@ export const CSS = /* css */ `
 .vw-set-nav { display: flex; flex-wrap: wrap; gap: 0.4em; padding: 0.8em 0 0.2em; position: sticky; top: 0; z-index: 2; background: linear-gradient(to bottom, rgb(20, 25, 43) 80%, rgba(20, 25, 43, 0)); }
 .vw-set-nav button { padding: 0.25em 0.75em; border: 1px solid var(--vw-line); border-radius: 2em; background: none; color: var(--vw-ink-2); font-size: 0.84em; }
 .vw-set-nav button:hover { color: var(--vw-ink); border-color: var(--vw-line-2); }
+.vw-set-group h3 { scroll-margin-top: 3.2em; }
 .vw-set-group h3 { margin: 1.5em 0 0.3em; font: 400 1.12em/1.3 var(--vw-serif); color: var(--vw-gold-2); letter-spacing: 0.02em; }
 .vw-set-row {
   display: grid;

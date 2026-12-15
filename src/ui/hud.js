@@ -212,7 +212,8 @@ export function createHud(app) {
       next = place ? { kind: 'place', place, building: b, dist: hit.dist, key: `p:${place.id}` } : { kind: 'building', building: b, dist: hit.dist, key: `b:${b.id}` };
     }
     if (!next) {
-      const near = info.hintPlace(_eye, _dir, settings.get('ui.hintDistance'));
+      // From the air a landmark is recognised from afar; in the street only what is close.
+      const near = info.hintPlace(_eye, _dir, settings.get('ui.hintDistance'), flying ? 900 : 250);
       if (near) next = { kind: 'place', place: near.place, dist: near.dist, key: `p:${near.place.id}`, near: true };
     }
     aim = next;
@@ -262,6 +263,7 @@ export function createHud(app) {
   const mmView = { x: 0, z: 0, scale: 0.4, w: 160, h: 160, rot: 0 };
   let mmAt = 0;
   let mmSig = '';
+  let mmDim = '1.00';
 
   function drawMinimap(now) {
     const on = settings.get('ui.minimap');
@@ -353,6 +355,12 @@ export function createHud(app) {
         clockAt = now + 500;
         setText(clockTime, fmtClock(env.time));
         setText(clockDate, fmtDate(env.dayOfYear));
+        // The plan is paper-bright: at night it steps back.
+        const dim = (1 - 0.4 * Math.max(0, Math.min(1, env.night || 0))).toFixed(2);
+        if (dim !== mmDim) {
+          mmDim = dim;
+          mmCanvas.style.filter = dim === '1.00' ? '' : `brightness(${dim})`;
+        }
       }
 
       if (now >= streetAt) {
