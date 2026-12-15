@@ -81,7 +81,7 @@ export const RIGS = Object.freeze({
       [[0.013, 0.014], [0.0145, 0.018]],
     ],
     hindR: [
-      [[0.036, 0.058], [0.03, 0.046], [0.019, 0.023]],
+      [[0.036, 0.056], [0.028, 0.04], [0.019, 0.023]],
       [[0.021, 0.027], [0.016, 0.02], [0.012, 0.014]],
       [[0.0105, 0.012], [0.013, 0.017]],
     ],
@@ -460,8 +460,8 @@ function ears(b, R, rat) {
     const centreF = [];
     for (const [u, v, t] of out) {
       const h = v / E.h;
-      front.push(b.vert(place(u, v, E.thick * 0.5 * (1 - h)), [1, side, h], [rat ? 5 : 2, 0.05, 0, 0.75]));
-      back.push(b.vert(place(u, v, -E.thick * 0.5 * (1 - h)), [1, side, h], [rat ? 5 : 0, 0.05, 0, 0.9]));
+      front.push(b.vert(place(u, v, E.thick * 0.5 * (1 - h)), [1, side, h], [rat ? 5 : 2, rat ? 0.9 : 0.05, 0, 0.75]));
+      back.push(b.vert(place(u, v, -E.thick * 0.5 * (1 - h)), [1, side, h], [rat ? 5 : 0, rat ? 0.6 : 0.05, 0, 0.9]));
     }
     // the hollow: a centre point set back, so the inner face is a shallow cup
     centreF.push(b.vert(place(0, E.h * 0.33, -E.thick * 0.2), [1, side, 0.33], [rat ? 5 : 2, 0.05, 0, 0.55]));
@@ -508,7 +508,7 @@ function legs(b, R, rat, white) {
         // weight of the segment above (body for segment 0) at this ring
         let w = 0;
         if (k === 0) w = s === 0 ? 0.92 : 0.5;
-        else if (k === 1 && s === 0) w = 0.25;
+        else if (k === 1 && s === 0) w = front ? 0.25 : 0.4;
         const depth = (joint[0] - y) / total;
         const skin = rat && s === 2;
         rings.push({
@@ -573,7 +573,7 @@ function tail(b, R, rat) {
       rig: () => [3, k === 0 ? 0 : u],
       paint: (phi) => {
         const v = (1 - Math.cos(phi)) / 2;
-        return [rat ? 5 : 0, rat ? 0 : clamp01(0.1 + 0.22 * u), u * T.length * (rat ? 160 : 30), 0.85 + 0.15 * (1 - v)];
+        return [rat ? 5 : 0, rat ? v * 0.8 : clamp01(0.1 + 0.22 * u), u * T.length * (rat ? 160 : 30), 0.85 + 0.15 * (1 - v)];
       },
     });
   }

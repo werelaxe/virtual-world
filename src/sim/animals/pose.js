@@ -82,7 +82,7 @@ const KEYS = {
   ],
   rat: [
     // STAND: low and hunched, nose down
-    { hip: [0.04, -0.062], sh: [0.036, 0.044], neck: [0.05, 0.082], feet: [...both(0, 0.052), ...both(0, -0.03)], paws: [0.8, 0.8, 1.3, 1.3], head: -0.12, tail: [-0.12, 0.05, 0, 0.12], arch: 0.06 },
+    { hip: [0.04, -0.062], sh: [0.036, 0.044], neck: [0.05, 0.082], feet: [...both(0, 0.052), ...both(0, -0.03)], paws: [0.8, 0.8, 1.3, 1.3], head: -0.12, tail: [-0.12, 0.05, 0.35, 0.12], arch: 0.09 },
     // SITUP: on the haunches, fore paws off the ground, nose up
     {
       hip: [0.03, -0.042],
@@ -113,7 +113,7 @@ const GAITS = {
   cat: [
     { legs: [0.25, 0.75, 0, 0.5], duty: 0.62, lift: 0.03, reach: 0.095, freq: (v) => 1.1 + v * 0.75, bob: 0.004, flex: 0 },
     { legs: [0, 0.5, 0.5, 0], duty: 0.45, lift: 0.042, reach: 0.11, freq: (v) => 1.8 + v * 0.55, bob: 0.008, flex: 0 },
-    { legs: [0.58, 0.68, 0, 0.1], duty: 0.3, lift: 0.07, reach: 0.15, freq: (v) => 2.6 + v * 0.18, bob: 0.02, flex: 0.11 },
+    { legs: [0.58, 0.68, 0, 0.1], duty: 0.3, lift: 0.06, reach: 0.13, freq: (v) => 2.6 + v * 0.18, bob: 0.016, flex: 0.08 },
   ],
   rat: [
     { legs: [0.25, 0.75, 0, 0.5], duty: 0.6, lift: 0.012, reach: 0.028, freq: (v) => 3 + v * 3, bob: 0.002, flex: 0.02 },

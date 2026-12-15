@@ -12,7 +12,9 @@
  * in all [K], the statue 6 m [S:W]. The tiers' heights and plan sizes are estimates fitted to that total and to
  * the railing mapped round the monument (a ring of 10.7 m radius). The reliefs are drawn as generic figure
  * friezes, not their real compositions; the order of the four virtues round the pedestal is not known here.
+ * At the near level the horse is the extension's `fineHorse`; the mid and far levels use the kit's cheapest.
  */
+import { fineRider } from '../../../world/landmark/ext/isaac-admiralty/index.js';
 
 export const meta = {
   id: 'nicholas-monument',
@@ -217,7 +219,7 @@ export function build(k, env) {
   g.box({ w: 1.4, h: 0.12, d: 2.6, z: -0.7 });
   const H = 3.5;
   const statue = () =>
-    g.rider({
+    fineRider(g, {
       h: H,
       pose: { pitch: 24, FL: [62, -105], FR: [40, -80], HL: [12, -18], HR: [2, -6], neck: 22 },
       rider: { pose: { base: 'ride', armR: [30, 25, 75], armL: [40, 20, 65], lean: -4 }, helmet: true, cloak: false, robe: 'short', h: H * 1.12 },

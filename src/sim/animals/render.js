@@ -344,7 +344,8 @@ const FRAG_COLOR = /* glsl */ `
       col = vec3(0.16, 0.11, 0.1);
     } else {
       // bare skin of the rat: tail scales in rings, feet, ears
-      col = cE.rgb * (0.82 + 0.18 * step(0.5, fract(vAnPaint.z))) * (0.9 + 0.2 * grain);
+      // (the tail is dark grey on top and pale below: paint y)
+      col = mix(cE.rgb * 0.42 + cB.rgb * 0.18, cE.rgb, vAnPaint.y) * (0.84 + 0.16 * step(0.5, fract(vAnPaint.z))) * (0.9 + 0.2 * grain);
     }
     diffuseColor.rgb = col * vAnPaint.w;
   }

@@ -11,6 +11,8 @@
  * sits upright, bareheaded with a laurel wreath, the right arm stretched forward, palm down. Total 10.4 m [S].
  * Inscriptions in bronze letters on the long sides [S:W for the texts; which side holds which is not confirmed,
  * the dossier's table is followed: Russian towards the Senate, Latin towards the Admiralty].
+ * At the near level the horse is the extension's `fineHorse` (lofted body, arched neck, modelled head, jointed
+ * legs); the mid and far levels use the kit's cheapest horseman.
  */
 import { rng, fineRider } from '../../../world/landmark/ext/isaac-admiralty/index.js';
 
@@ -151,7 +153,7 @@ export function build(k, env) {
 
   /* the horseman, rearing on the crest */
   const HZ = 4.35; // the horse's origin: the hind hooves stand on the crest, the forelegs over the drop
-  g.mat(bronze).flood(1.6);
+  g.mat(bronze).flood(1.3);
   const H = 2.85; // withers: the group is 5.35 m high over the crest [S]
   const hy = topAt(HZ - 0.36 * H) - 0.08;
   g.push().at(0, hy, HZ);

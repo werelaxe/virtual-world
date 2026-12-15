@@ -1,0 +1,547 @@
+/**
+ * Hedges and hanging flower baskets.
+ *
+ * Hedges (classify.js `hedges`, from the mapped `barrier=hedge`): straight pieces of at most 12 m, one instanced
+ * subdivided box shaped in the vertex shader. Styles (classify.js `HEDGE_STYLE`):
+ * - CLIPPED: privet and hawthorn cut to a box with softened top edges;
+ * - TRELLIS: the Summer Garden's tall clipped walls (street.md §11.4, landmarks.md 3.16) with the green-painted
+ *   lattice of the treillage showing through;
+ * - LILAC: the loose, lumpy lilac walls of the Field of Mars and of the squares, in flower in late May and June.
+ * Deciduous: bare and see-through twigs in winter, snow on top.
+ *
+ * Baskets (street.md §6.3): one or two per street lamp on the parade streets, at about 3 m on a short bracket,
+ * from late May to the end of September.
+ */
+import {
+  BufferAttribute,
+  DoubleSide,
+  DynamicDrawUsage,
+  InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
+  Mesh,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  RGBADepthPacking,
+  Sphere,
+  Vector3,
+  Vector4,
+} from 'three';
+import { extendMaterial } from '../../core/shader.js';
+import { HEDGE_STRIDE } from './classify.js';
+import { foliage, bedFlowers, SP } from './species.js';
+
+/**
+ * A box subdivided for the hedge shader: x along 0..1, y up 0..1, z across -0.5..0.5.
+ * @param {number} nx segments along @param {number} ny segments up @param {number} nz segments across
+ */
+export function hedgeBox(nx, ny, nz) {
+  const pos = [];
+  const nrm = [];
+  const idx = [];
+  const face = (origin, du, dv, nu, nv, n) => {
+    const v0 = pos.length / 3;
+    for (let j = 0; j <= nv; j++) {
+      for (let i = 0; i <= nu; i++) {
+        pos.push(origin[0] + du[0] * (i / nu) + dv[0] * (j / nv), origin[1] + du[1] * (i / nu) + dv[1] * (j / nv), origin[2] + du[2] * (i / nu) + dv[2] * (j / nv));
+        nrm.push(n[0], n[1], n[2]);
+      }
+    }
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const a = v0 + j * (nu + 1) + i;
+        const b = a + 1;
+        const c = a + nu + 1;
+        const d = c + 1;
+        idx.push(a, b, d, a, d, c);
+      }
+    }
+  };
+  face([0, 0, 0.5], [1, 0, 0], [0, 1, 0], nx, ny, [0, 0, 1]); // front
+  face([1, 0, -0.5], [-1, 0, 0], [0, 1, 0], nx, ny, [0, 0, -1]); // back
+  face([0, 1, 0.5], [1, 0, 0], [0, 0, -1], nx, nz, [0, 1, 0]); // top
+  face([0, 0, -0.5], [0, 0, 1], [0, 1, 0], nz, ny, [-1, 0, 0]); // west end
+  face([1, 0, 0.5], [0, 0, -1], [0, 1, 0], nz, ny, [1, 0, 0]); // east end
+  return { position: Float32Array.from(pos), normal: Float32Array.from(nrm), index: Uint16Array.from(idx), triangles: idx.length / 3 };
+}
+
+const HEDGE_VERT = /* glsl */ `
+#include <vw_noise>
+attribute vec4 iHA; // x0, z0, x1, z1
+attribute vec4 iHB; // height, width, style, seed
+uniform vec4 uHedge; // ground y, fade start, fade end, -
+uniform vec3 uVegCam;
+varying vec4 vHedge; // along (m), up (m), style, seed
+varying vec3 vHedgeN;
+varying vec3 vHedgeW;
+void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
+  vec2 a = iHA.xy;
+  vec2 b = iHA.zw;
+  vec2 dv = b - a;
+  float L = max(length(dv), 0.01);
+  vec2 t = dv / L;
+  vec2 s = vec2(-t.y, t.x);
+  float h = iHB.x;
+  float w = iHB.y;
+  float style = iHB.z;
+  float along = p.x * L;
+  float seed = iHB.w * 97.0;
+  vec2 mid = 0.5 * (a + b);
+  float dist = distance(vec3(mid.x, uHedge.x + h * 0.5, mid.y), uVegCam);
+  vHedge = vec4(along + iHB.w * 50.0, p.y * h, style, iHB.w);
+  op = vec3(mid.x, -100.0, mid.y);
+  on = n;
+  if (dist > uHedge.z) return;
+  float across = p.z * w;
+  float up = p.y * h;
+  // ends of a piece overlap the next one a little: no seams at corners
+  along += (p.x - 0.5) * 0.3;
+  float bump;
+  if (style > 1.5) {
+    // lilac: loose and lumpy, uneven top
+    bump = (vwNoise2(vec2(along * 0.9 + seed, up * 0.9)) - 0.5) * 0.7;
+    up += (vwNoise2(vec2(along * 0.35 + seed, 3.0)) - 0.5) * 0.9 * p.y * p.y + 0.25 * p.y;
+    across *= 1.0 - 0.35 * smoothstep(0.6, 1.0, p.y);
+  } else {
+    // clipped: small leafy relief, softened top edges
+    bump = (vwNoise2(vec2(along * 3.0 + seed, up * 3.0)) - 0.5) * 0.06;
+    float r = 0.18 * min(h, w);
+    float e = smoothstep(h - r, h, up);
+    across *= 1.0 - 0.25 * e * e;
+  }
+  float side = sign(p.z + 1e-4);
+  vec2 xz = a + t * along + s * (across + bump * side * step(0.01, abs(p.z)));
+  op = vec3(xz.x, uHedge.x + up, xz.y);
+  vec3 nw = vec3(t.x * n.x + s.x * n.z, n.y, t.y * n.x + s.y * n.z);
+  on = normalize(nw + vec3(0.0, 0.15, 0.0));
+  vHedgeN = on;
+  vHedgeW = op;
+}
+`;
+
+const HEDGE_FRAG = /* glsl */ `
+#include <vw_noise>
+uniform vec4 uHedgeSeason; // leaves (0 bare .. 1 full), turned, lilac flowers, snow
+uniform vec4 uHedge;
+uniform vec3 uVegCam;
+varying vec4 vHedge;
+varying vec3 vHedgeN;
+varying vec3 vHedgeW;
+float vHedgeDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+bool hedgeSurface(out vec3 col) {
+  float d = distance(vHedgeW, uVegCam);
+  if (vHedgeDither(gl_FragCoord.xy) < smoothstep(uHedge.y, uHedge.z, d)) return false;
+  vec3 wp = vHedgeW;
+  float n1 = vwNoise3(wp * 5.5);
+  float n2 = vwNoise3(wp * 17.0 + 3.0);
+  float leafy = n1 * 0.6 + n2 * 0.4;
+  float style = vHedge.z;
+  vec3 green = style > 1.5 ? vec3(0.07, 0.12, 0.04) : vec3(0.05, 0.1, 0.03);
+  vec3 autumn = vec3(0.35, 0.22, 0.04);
+  vec3 twig = vec3(0.09, 0.075, 0.06);
+  float leaves = uHedgeSeason.x;
+  // bare twigs show through first where the relief is deep
+  bool leaf = leafy > 1.0 - leaves * 1.05;
+  if (leaf) {
+    col = mix(green, autumn, uHedgeSeason.y * step(fract(n2 * 7.0), 0.8)) * (0.55 + 0.9 * leafy);
+    // lilac panicles in late May and June
+    if (style > 1.5 && uHedgeSeason.z > 0.0 && vwNoise3(wp * 3.2 + 7.0) > 1.0 - 0.45 * uHedgeSeason.z && vHedge.y > 0.9)
+      col = vec3(0.3, 0.17, 0.42) * (0.7 + 0.6 * n2);
+  } else {
+    // twigs: a see-through tangle in winter
+    if (leaves < 0.5 && n2 < 0.42) return false;
+    col = twig * (0.6 + 0.8 * n1);
+  }
+  // the green lattice of the Summer Garden's treillage
+  if (style > 0.5 && style < 1.5) {
+    vec2 q = vec2(vHedge.x, vHedge.y) / 0.42;
+    float l1 = abs(fract(q.x + q.y) - 0.5);
+    float l2 = abs(fract(q.x - q.y) - 0.5);
+    float lath = 1.0 - smoothstep(0.035, 0.06, min(l1, l2));
+    col = mix(col, vec3(0.03, 0.09, 0.05), lath * step(0.3, abs(vHedgeN.x) + abs(vHedgeN.z)));
+  }
+  float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
+  col = mix(col, vec3(0.86, 0.88, 0.92), snow * 0.9);
+  return true;
+}
+`;
+
+/** Hedges of the loaded tiles around the camera. */
+export class Hedges {
+  /**
+   * @param {Object} o
+   * @param {import('three').Object3D} o.parent
+   * @param {Object} o.shared createSharedUniforms (material.js): uVegCam
+   * @param {number} o.groundY
+   */
+  constructor(o) {
+    this.parent = o.parent;
+    const box = hedgeBox(10, 4, 2);
+    this.trianglesPer = box.triangles;
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', new BufferAttribute(box.position, 3));
+    g.setAttribute('normal', new BufferAttribute(box.normal, 3));
+    g.setIndex(new BufferAttribute(box.index, 1));
+    this.base = g;
+    this.hedge = { value: new Vector4(o.groundY, 300, 380, 0) };
+    this.season = { value: new Vector4(1, 0, 0, 0) };
+    const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uVegCam: o.shared.uVegCam };
+    this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: DoubleSide });
+    this.material.name = 'vegetation-hedge';
+    extendMaterial(this.material, {
+      id: 'vegetation-hedge',
+      uniforms,
+      vertexHeader: HEDGE_VERT + '\nvec3 hedgeP; vec3 hedgeN;',
+      vertex: {
+        beginnormal_vertex: { after: 'hedgePlace(position, objectNormal, hedgeP, hedgeN); objectNormal = hedgeN;' },
+        begin_vertex: { after: 'transformed = hedgeP;' },
+      },
+      fragmentHeader: HEDGE_FRAG,
+      fragment: {
+        map_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; diffuseColor.rgb = hc; }' },
+        normal_fragment_begin: { after: 'normal *= faceDirection;' },
+      },
+    });
+    this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
+    extendMaterial(this.depth, {
+      id: 'vegetation-hedge-depth',
+      uniforms,
+      vertexHeader: HEDGE_VERT + '\nvec3 hedgeP; vec3 hedgeN;',
+      vertex: { begin_vertex: { after: 'hedgePlace(position, normal, hedgeP, hedgeN); transformed = hedgeP;' } },
+      fragmentHeader: HEDGE_FRAG,
+      fragment: { clipping_planes_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; }' } },
+    });
+    this.capacity = 0;
+    this.count = 0;
+    this.sphere = new Sphere(new Vector3(), 1);
+    this.mesh = new Mesh(g, this.material);
+    this.mesh.name = 'hedges';
+    this.mesh.customDepthMaterial = this.depth;
+    this.mesh.receiveShadow = true;
+    this.mesh.castShadow = true;
+    this.mesh.visible = false;
+    this._alloc(512);
+    this.parent.add(this.mesh);
+    this._dirty = true;
+    this._last = new Vector3(1e9, 0, 0);
+  }
+
+  _alloc(n) {
+    this.capacity = n;
+    this.data = new Float32Array(n * HEDGE_STRIDE);
+    const g = new InstancedBufferGeometry();
+    for (const k in this.base.attributes) g.setAttribute(k, this.base.attributes[k]);
+    g.setIndex(this.base.index);
+    this.buffer = new InstancedInterleavedBuffer(this.data, HEDGE_STRIDE, 1);
+    this.buffer.setUsage(DynamicDrawUsage);
+    g.setAttribute('iHA', new InterleavedBufferAttribute(this.buffer, 4, 0));
+    g.setAttribute('iHB', new InterleavedBufferAttribute(this.buffer, 4, 4));
+    g.boundingSphere = this.sphere;
+    g.instanceCount = 0;
+    const prev = this.mesh && this.mesh.geometry;
+    if (this.mesh) this.mesh.geometry = g;
+    else this._g = g;
+    if (prev && prev !== this.base) prev.dispose();
+    return g;
+  }
+
+  tilesChanged() {
+    this._dirty = true;
+  }
+
+  setShadows(on) {
+    this.mesh.castShadow = on;
+  }
+
+  /**
+   * @param {Map<any, Object>} tiles @param {Vector3} cam @param {number} day
+   * @param {number} snow 0..1
+   */
+  update(tiles, cam, day, snow) {
+    if (this._g) {
+      this.mesh.geometry = this._g;
+      this._g = null;
+    }
+    const far = this.hedge.value.z;
+    if (this._dirty || this._last.distanceToSquared(cam) > 50 * 50) {
+      this._dirty = false;
+      this._last.copy(cam);
+      const reach = far + 60;
+      let n = 0;
+      for (const e of tiles.values()) {
+        if (!e.hedges || !e.hedges.length) continue;
+        if (Math.abs(e.cx - cam.x) > reach + 180 || Math.abs(e.cz - cam.z) > reach + 180) continue;
+        n += e.hedges.length / HEDGE_STRIDE;
+      }
+      if (n > this.capacity) this._alloc(Math.max(n, this.capacity * 2));
+      let c = 0;
+      const out = this.data;
+      for (const e of tiles.values()) {
+        const h = e.hedges;
+        if (!h || !h.length) continue;
+        if (Math.abs(e.cx - cam.x) > reach + 180 || Math.abs(e.cz - cam.z) > reach + 180) continue;
+        for (let o = 0; o < h.length; o += HEDGE_STRIDE) {
+          const mx = (h[o] + h[o + 2]) / 2 - cam.x;
+          const mz = (h[o + 1] + h[o + 3]) / 2 - cam.z;
+          if (mx * mx + mz * mz > reach * reach) continue;
+          for (let k = 0; k < HEDGE_STRIDE; k++) out[c * HEDGE_STRIDE + k] = h[o + k];
+          c++;
+        }
+      }
+      this.count = c;
+      this.mesh.geometry.instanceCount = c;
+      this.mesh.visible = c > 0;
+      this.sphere.center.copy(cam);
+      this.sphere.radius = reach + 20;
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, c * HEDGE_STRIDE);
+      this.buffer.needsUpdate = true;
+    }
+    // privet follows the lime's calendar closely enough; lilac flowers from the species table
+    const f = foliage(SP.shrub, day);
+    const l = foliage(SP.lilac, day);
+    this.season.value.set((1 - f.fallen) * (0.55 + 0.45 * f.grow), f.turned, l.flower, snow);
+  }
+
+  triangles() {
+    return this.mesh.visible ? this.count * this.trianglesPer : 0;
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.base.dispose();
+    this.material.dispose();
+    this.depth.dispose();
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- baskets */
+
+/** One lamp's pair of baskets: bowl, flower mound and bracket per side; `aSide` -1 / +1. */
+export function basketModel() {
+  const pos = [];
+  const nrm = [];
+  const info = []; // side, part (0 bowl, 1 flowers, 2 bracket), -, -
+  const idx = [];
+  const sphere = (cx, cy, cz, rx, ry, rz, lat0, lat1, segU, segV, side, part) => {
+    const v0 = pos.length / 3;
+    for (let j = 0; j <= segV; j++) {
+      const la = lat0 + (lat1 - lat0) * (j / segV);
+      for (let i = 0; i <= segU; i++) {
+        const lo = (i / segU) * Math.PI * 2;
+        const nx = Math.cos(la) * Math.cos(lo);
+        const ny = Math.sin(la);
+        const nz = Math.cos(la) * Math.sin(lo);
+        pos.push(cx + nx * rx, cy + ny * ry, cz + nz * rz);
+        nrm.push(nx, ny, nz);
+        info.push(side, part, i / segU, j / segV);
+      }
+    }
+    for (let j = 0; j < segV; j++) {
+      for (let i = 0; i < segU; i++) {
+        const a = v0 + j * (segU + 1) + i;
+        idx.push(a, a + segU + 1, a + 1, a + 1, a + segU + 1, a + segU + 2);
+      }
+    }
+  };
+  for (const side of [-1, 1]) {
+    const x = side * 0.62;
+    // bowl hangs below the bracket, flowers spill over and down
+    sphere(x, 0, 0, 0.26, 0.24, 0.26, -Math.PI / 2, 0, 10, 3, side, 0);
+    sphere(x, 0.02, 0, 0.36, 0.3, 0.36, -Math.PI / 2.6, Math.PI / 2, 10, 5, side, 1);
+    // bracket: a thin bar from the post
+    const v0 = pos.length / 3;
+    const y = 0.5;
+    const quad = [
+      [0, y, -0.015],
+      [x, y, -0.015],
+      [x, y, 0.015],
+      [0, y, 0.015],
+    ];
+    for (const q of quad) {
+      pos.push(q[0], q[1], q[2]);
+      nrm.push(0, 1, 0);
+      info.push(side, 2, 0, 0);
+    }
+    idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+  }
+  return { position: Float32Array.from(pos), normal: Float32Array.from(nrm), info: Float32Array.from(info), index: Uint16Array.from(idx), triangles: idx.length / 3 };
+}
+
+const BASKET_VERT = /* glsl */ `
+#include <vw_noise>
+attribute vec4 aBasket;
+attribute vec4 iBA; // x, y, z, count
+attribute vec2 iBB; // direction (rad), seed
+uniform vec4 uBasket; // flowers 0..1, draw distance, height of the bowl, -
+uniform vec3 uVegCam;
+uniform vec3 uWind;
+uniform float uTime;
+varying vec4 vBasket;
+varying vec3 vBasketW;
+void basketPlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
+  op = vec3(iBA.x, -100.0, iBA.z);
+  on = n;
+  vBasket = aBasket;
+  float d = distance(iBA.xyz, uVegCam);
+  if (uBasket.x < 0.02 || d > uBasket.y || (iBA.w < 1.5 && aBasket.x > 0.0)) return;
+  vec3 q = p;
+  if (aBasket.y > 0.5 && aBasket.y < 1.5) {
+    // trailing petunias: lumpy, spilling down
+    float bump = vwNoise3(p * 9.0 + iBB.y * 40.0);
+    q += n * (bump - 0.4) * 0.12 * uBasket.x;
+    q.y -= 0.18 * smoothstep(0.0, -0.3, p.y) * bump;
+    q *= mix(0.5, 1.0, uBasket.x);
+  }
+  // a gentle swing in the wind
+  float sw = sin(uTime * 1.7 + iBB.y * 30.0) * 0.03 * (0.3 + length(uWind) * 0.08);
+  if (aBasket.y < 1.5) q.x += sw * (0.5 - q.y);
+  float c = cos(iBB.x);
+  float s = sin(iBB.x);
+  vec3 r = vec3(q.x * c - q.z * s, q.y, q.x * s + q.z * c);
+  on = vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+  op = vec3(iBA.x, iBA.y + uBasket.z, iBA.z) + r;
+  vBasketW = op;
+}
+`;
+
+const BASKET_FRAG = /* glsl */ `
+#include <vw_noise>
+varying vec4 vBasket;
+varying vec3 vBasketW;
+`;
+
+/** Hanging baskets on the lamp posts of the parade streets. */
+export class Baskets {
+  /**
+   * @param {Object} o
+   * @param {import('three').Object3D} o.parent
+   * @param {Object} o.shared createSharedUniforms (material.js)
+   */
+  constructor(o) {
+    const m = basketModel();
+    this.trianglesPer = m.triangles;
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', new BufferAttribute(m.position, 3));
+    g.setAttribute('normal', new BufferAttribute(m.normal, 3));
+    g.setAttribute('aBasket', new BufferAttribute(m.info, 4));
+    g.setIndex(new BufferAttribute(m.index, 1));
+    this.base = g;
+    this.basket = { value: new Vector4(1, 220, 3.1, 0) };
+    this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0 });
+    this.material.name = 'vegetation-baskets';
+    extendMaterial(this.material, {
+      id: 'vegetation-baskets',
+      uniforms: { uBasket: this.basket, uVegCam: o.shared.uVegCam, uWind: o.shared.uWind, uTime: o.shared.uTime },
+      vertexHeader: BASKET_VERT + '\nvec3 basketP; vec3 basketN;',
+      vertex: {
+        beginnormal_vertex: { after: 'basketPlace(position, objectNormal, basketP, basketN); objectNormal = basketN;' },
+        begin_vertex: { after: 'transformed = basketP;' },
+      },
+      fragmentHeader: BASKET_FRAG,
+      fragment: {
+        map_fragment: {
+          after: /* glsl */ `
+          {
+            vec3 col;
+            if (vBasket.y < 0.5) col = vec3(0.025, 0.035, 0.03); // dark green steel bowl
+            else if (vBasket.y > 1.5) col = vec3(0.02, 0.02, 0.022);
+            else {
+              float n = vwNoise3(vBasketW * 22.0);
+              float n2 = vwNoise3(vBasketW * 7.0 + 5.0);
+              vec3 leaf = vec3(0.05, 0.12, 0.03);
+              // petunias and geraniums: magenta, red, white
+              vec3 fl = n2 < 0.45 ? vec3(0.62, 0.05, 0.3) : n2 < 0.75 ? vec3(0.7, 0.04, 0.05) : vec3(0.8, 0.78, 0.8);
+              col = mix(leaf, fl, smoothstep(0.45, 0.6, n));
+            }
+            diffuseColor.rgb = col;
+          }`,
+        },
+      },
+    });
+    this.capacity = 256;
+    this.data = new Float32Array(this.capacity * 6);
+    this.sphere = new Sphere(new Vector3(), 1);
+    this.mesh = new Mesh(this._geometry(), this.material);
+    this.mesh.name = 'baskets';
+    this.mesh.receiveShadow = true;
+    this.mesh.visible = false;
+    o.parent.add(this.mesh);
+    this._dirty = true;
+    this._last = new Vector3(1e9, 0, 0);
+    this.count = 0;
+  }
+
+  _geometry() {
+    const g = new InstancedBufferGeometry();
+    for (const k in this.base.attributes) g.setAttribute(k, this.base.attributes[k]);
+    g.setIndex(this.base.index);
+    this.buffer = new InstancedInterleavedBuffer(this.data, 6, 1);
+    this.buffer.setUsage(DynamicDrawUsage);
+    g.setAttribute('iBA', new InterleavedBufferAttribute(this.buffer, 4, 0));
+    g.setAttribute('iBB', new InterleavedBufferAttribute(this.buffer, 2, 4));
+    g.boundingSphere = this.sphere;
+    g.instanceCount = 0;
+    return g;
+  }
+
+  tilesChanged() {
+    this._dirty = true;
+  }
+
+  update(tiles, cam, day) {
+    const f = bedFlowers(day).annuals;
+    this.basket.value.x = f;
+    const far = this.basket.value.y;
+    if (f < 0.02) {
+      this.mesh.visible = false;
+      return;
+    }
+    if (this._dirty || this._last.distanceToSquared(cam) > 40 * 40) {
+      this._dirty = false;
+      this._last.copy(cam);
+      const reach = far + 50;
+      let c = 0;
+      for (const e of tiles.values()) {
+        const b = e.baskets;
+        if (!b || !b.length) continue;
+        for (let o = 0; o < b.length; o += 6) {
+          const dx = b[o] - cam.x;
+          const dz = b[o + 2] - cam.z;
+          if (dx * dx + dz * dz > reach * reach) continue;
+          if (c >= this.capacity) {
+            const old = this.data;
+            this.capacity *= 2;
+            this.data = new Float32Array(this.capacity * 6);
+            this.data.set(old);
+            const prev = this.mesh.geometry;
+            this.mesh.geometry = this._geometry();
+            prev.dispose();
+          }
+          for (let k = 0; k < 6; k++) this.data[c * 6 + k] = b[o + k];
+          c++;
+        }
+      }
+      this.count = c;
+      this.mesh.geometry.instanceCount = c;
+      this.sphere.center.copy(cam);
+      this.sphere.radius = reach + 10;
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, c * 6);
+      this.buffer.needsUpdate = true;
+    }
+    this.mesh.visible = this.count > 0 && cam.y < 120;
+  }
+
+  triangles() {
+    return this.mesh.visible ? this.count * this.trianglesPer : 0;
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.base.dispose();
+    this.material.dispose();
+  }
+}

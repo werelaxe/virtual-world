@@ -641,8 +641,8 @@ function lakhta(mb, base) {
       const st = 4.2;
       for (let q = 0; q < 4; q++) put(mb, v + q, P[q][0], P[q][1], P[q][2], nx, ny, nz, c, (s + (q === 1 || q === 2 ? 1 : 0)) * 20, (P[q][1] - base) / st, KIND_GLASS, 87, seed, FLAG_MODERN | FLAG_LANDMARK);
       // counter-clockwise from outside: a, b, c, d go round the ring counter-clockwise seen from above
-      mb.tri(v, v + 2, v + 1);
-      mb.tri(v, v + 3, v + 2);
+      mb.tri(v, v + 1, v + 2);
+      mb.tri(v, v + 2, v + 3);
     }
   }
 }

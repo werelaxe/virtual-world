@@ -177,10 +177,10 @@ export class Soup {
       for (let k = 0; k < segs; k++) {
         const [p0] = ring(a, r, k);
         const [p1] = ring(a, r, k + 1);
-        this.tri(a, p1, p0, mat, aux);
+        this.tri(a, p1, p0, mat, aux, [-t[0], -t[1], -t[2]]);
         const [q0] = ring(b, r2, k);
         const [q1] = ring(b, r2, k + 1);
-        this.tri(b, q0, q1, mat, aux);
+        this.tri(b, q0, q1, mat, aux, t);
       }
     }
   }
@@ -389,10 +389,11 @@ export function buildSection(m, si, lod) {
   rows.push(ys);
   rows.sort((a, b) => a - b);
   for (let i = rows.length - 1; i > 0; i--) if (rows[i] - rows[i - 1] < 0.03) rows.splice(i, 1);
-  const rakeAt = (y, p) => {
-    const f = g.rake * p.front * smooth(g.ws, ys + rr, y) - g.rakeRear * p.rear * smooth(m.winB, ys + rr, y);
-    return f;
-  };
+  // the windscreen rake is a shear of the nose: everything ahead of the end of the corner moves back with height,
+  // fading out along the first metre of the sides (the leaning A-pillar)
+  const wF = (z) => 1 - smooth(z0 + g.rf, z0 + g.rf + 1.1, z);
+  const wR = (z) => smooth(z1 - g.rb - 0.8, z1 - g.rb, z);
+  const rakeAt = (y, p) => g.rake * wF(p.z) * smooth(g.ws, ys + rr, y) - g.rakeRear * wR(p.z) * smooth(m.winB, ys + rr, y);
   const P = (p, y, inset = 0) => [p.x - p.nx * inset, y, p.z + rakeAt(y, p) - p.nz * inset];
   // normal of the wall at a point: tilted back by the rake
   const N = (p, y) => {
@@ -435,8 +436,8 @@ export function buildSection(m, si, lod) {
       const y0 = rows[r];
       const y1 = rows[r + 1];
       if (y1 <= Math.min(cutA, cutB) + 1e-4) continue;
-      const ya = Math.max(y0, cutA);
-      const yb2 = Math.max(y0, cutB);
+      const ya = Math.min(y1, Math.max(y0, cutA));
+      const yb2 = Math.min(y1, Math.max(y0, cutB));
       if (ya >= y1 && yb2 >= y1) continue;
       S.quadN(P(a, ya), N(a, ya), P(b, yb2), N(b, yb2), P(b, y1), N(b, y1), P(a, y1), N(a, y1), mat);
     }
@@ -474,13 +475,13 @@ export function buildSection(m, si, lod) {
     const b = ol[(i + 1) % n];
     const pa = [a.x - a.nx * top.inset, H, a.z + rakeTop(a) - a.nz * top.inset];
     const pb = [b.x - b.nx * top.inset, H, b.z + rakeTop(b) - b.nz * top.inset];
-    S.tri([0, H, zc], pb, pa, MAT.BODY);
+    S.tri([0, H, zc], pb, pa, MAT.BODY, 0, [0, 1, 0]);
   }
   // underside
   for (let i = 0; i < n; i++) {
     const a = ol[i];
     const b = ol[(i + 1) % n];
-    S.tri([0, yb, (z0 + z1) / 2], [a.x, yb, a.z + rakeAt(yb, a)], [b.x, yb, b.z + rakeAt(yb, b)], MAT.UNDER);
+    S.tri([0, yb, (z0 + z1) / 2], [a.x, yb, a.z + rakeAt(yb, a)], [b.x, yb, b.z + rakeAt(yb, b)], MAT.UNDER, 0, [0, -1, 0]);
   }
 
   // door portals and leaves (right side)
@@ -573,7 +574,7 @@ export function buildSection(m, si, lod) {
         S.box(sx > 0 ? hw - 0.02 : -hw - 0.22, 2.18, z0 + g.rf * 0.6 + 0.2, sx > 0 ? hw + 0.22 : -hw + 0.02, 2.24, z0 + g.rf * 0.6 + 0.26, MAT.TRIM);
         S.box(sx > 0 ? hw + 0.14 : -hw - 0.24, 2.02, z0 + g.rf * 0.6 + 0.16, sx > 0 ? hw + 0.24 : -hw - 0.14, 2.26, z0 + g.rf * 0.6 + 0.3, MAT.TRIM);
       } else {
-        const zA = z0 + rakeAt(H, { front: 1, rear: 0 }) * 0.4 + 0.05;
+        const zA = z0 + g.rake * 0.4 + 0.05;
         // arm forward and out from the roof corner, head hanging down in front of the windscreen corner
         S.box(sx > 0 ? hw - 0.25 : -hw + 0.05, H - 0.32, zA - 0.42, sx > 0 ? hw - 0.05 : -hw + 0.25, H - 0.27, zA, MAT.TRIM);
         S.box(sx > 0 ? hw - 0.15 : -hw - 0.02, H - 0.32, zA - 0.46, sx > 0 ? hw + 0.02 : -hw + 0.15, H - 0.28, zA - 0.38, MAT.TRIM);
@@ -619,17 +620,17 @@ function roofBox(S, za, zb, w, y0, h, mat, chamfer) {
   }
   const c = Math.min(0.1, h * 0.4);
   const y1 = y0 + h;
-  // sides
-  S.quad([w, y0, zb], [w, y0, za], [w, y1 - c, za + c], [w, y1 - c, zb - c], mat);
-  S.quad([-w, y0, za], [-w, y0, zb], [-w, y1 - c, zb - c], [-w, y1 - c, za + c], mat);
-  S.quad([-w, y0, za], [-w, y1 - c, za + c], [w, y1 - c, za + c], [w, y0, za], mat);
-  S.quad([w, y0, zb], [w, y1 - c, zb - c], [-w, y1 - c, zb - c], [-w, y0, zb], mat);
+  // sides (the ends lean in to meet the chamfers)
+  S.quad([w, y0, zb], [w, y0, za], [w, y1 - c, za + c], [w, y1 - c, zb - c], mat, 0, [1, 0, 0]);
+  S.quad([-w, y0, za], [-w, y0, zb], [-w, y1 - c, zb - c], [-w, y1 - c, za + c], mat, 0, [-1, 0, 0]);
+  S.quad([-w, y0, za], [-w, y1 - c, za + c], [w, y1 - c, za + c], [w, y0, za], mat, 0, [0, 0, -1]);
+  S.quad([w, y0, zb], [w, y1 - c, zb - c], [-w, y1 - c, zb - c], [-w, y0, zb], mat, 0, [0, 0, 1]);
   // chamfers and top
-  S.quad([w, y1 - c, zb - c], [w, y1 - c, za + c], [w - c, y1, za + c], [w - c, y1, zb - c], mat);
-  S.quad([-w, y1 - c, za + c], [-w, y1 - c, zb - c], [-w + c, y1, zb - c], [-w + c, y1, za + c], mat);
-  S.quad([-w, y1 - c, za + c], [-w + c, y1, za + c], [w - c, y1, za + c], [w, y1 - c, za + c], mat);
-  S.quad([w, y1 - c, zb - c], [w - c, y1, zb - c], [-w + c, y1, zb - c], [-w, y1 - c, zb - c], mat);
-  S.quad([-w + c, y1, zb - c], [w - c, y1, zb - c], [w - c, y1, za + c], [-w + c, y1, za + c], mat);
+  S.quad([w, y1 - c, zb - c], [w, y1 - c, za + c], [w - c, y1, za + c], [w - c, y1, zb - c], mat, 0, [1, 1, 0]);
+  S.quad([-w, y1 - c, za + c], [-w, y1 - c, zb - c], [-w + c, y1, zb - c], [-w + c, y1, za + c], mat, 0, [-1, 1, 0]);
+  S.quad([-w, y1 - c, za + c], [-w + c, y1, za + c], [w - c, y1, za + c], [w, y1 - c, za + c], mat, 0, [0, 1, -1]);
+  S.quad([w, y1 - c, zb - c], [w - c, y1, zb - c], [-w + c, y1, zb - c], [-w, y1 - c, zb - c], mat, 0, [0, 1, 1]);
+  S.quad([-w + c, y1, zb - c], [w - c, y1, zb - c], [w - c, y1, za + c], [-w + c, y1, za + c], mat, 0, [0, 1, 0]);
 }
 
 /** The far level: a box with bevelled vertical corners and the roof equipment as one block. */
@@ -653,7 +654,9 @@ function buildBox(S, g, m, s) {
     const b = pts[(i + 1) % n];
     const ka = a[1] < z0 + c + 0.01 ? k : 0;
     const kb = b[1] < z0 + c + 0.01 ? k : 0;
-    S.quad([a[0], yb, a[1]], [b[0], yb, b[1]], [b[0], H, b[1] + kb], [a[0], H, a[1] + ka], MAT.BODY);
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2 - (z0 + z1) / 2;
+    S.quad([a[0], yb, a[1]], [b[0], yb, b[1]], [b[0], H, b[1] + kb], [a[0], H, a[1] + ka], MAT.BODY, 0, [mx, 0, mz]);
   }
   for (let i = 1; i < n - 1; i++) {
     const a = pts[0];
@@ -662,7 +665,7 @@ function buildBox(S, g, m, s) {
     const ka = k;
     const kb = b[1] < z0 + c + 0.01 ? k : 0;
     const kd = d[1] < z0 + c + 0.01 ? k : 0;
-    S.tri([a[0], H, a[1] + ka], [d[0], H, d[1] + kd], [b[0], H, b[1] + kb], MAT.BODY);
+    S.tri([a[0], H, a[1] + ka], [d[0], H, d[1] + kd], [b[0], H, b[1] + kb], MAT.BODY, 0, [0, 1, 0]);
   }
   const roof = s.roof || [];
   if (roof.length >= 5) {

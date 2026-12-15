@@ -950,3 +950,23 @@ export function drawPanelNumber(gw, m, f, o) {
   const l = layout(m, o.text, { face: FACE.condBold, cap: o.cap });
   gw.line(f, l, -l.w / 2, 0, 0.004, { col: o.col });
 }
+
+/**
+ * A small enamel service plate (street.md 10.14): the hydrant sign `ПГ` with its distances, the yellow gas mark.
+ * Frame origin: bottom centre. `lines`: [{text, cap, face?}] from the top.
+ */
+export function drawServicePlate(bw, gw, m, f, o) {
+  const P = roundRect(o.w, o.h, 0.008);
+  bw.frame(f).color(shade(o.bg, 0.8)).info(MAT.ENAMEL);
+  bw.prism(P, 0.004, 0.01, { front: false });
+  bw.color(o.bg);
+  bw.prism(P, 0.01, 0.01, { sides: false });
+  const total = o.lines.reduce((s, ln, i) => s + ln.cap + (i ? ln.cap * 0.6 : 0), 0);
+  let y = o.h / 2 + total / 2;
+  o.lines.forEach((ln, i) => {
+    if (i) y -= ln.cap * 0.6;
+    y -= ln.cap;
+    const l = fitLine(m, ln.text, { face: ln.face === undefined ? FACE.sansBold : ln.face, cap: ln.cap, maxW: o.w - 0.03, minCap: ln.cap * 0.5 });
+    if (l) gw.line(f, l, -l.w / 2, y, 0.012, { col: o.fg });
+  });
+}

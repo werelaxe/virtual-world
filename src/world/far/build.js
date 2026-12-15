@@ -35,6 +35,7 @@ export const KIND_BLIND = 2; // wall without windows: firewalls, gables, towers,
 export const KIND_ROOF = 3; // painted sheet metal, membrane
 export const KIND_GOLD = 4; // gilding: metal that mirrors the sky
 export const KIND_GLASS = 5; // glass curtain wall of a modern building
+export const KIND_MAST = 6; // a lattice mast (the TV tower): steel, red and white bands at the top
 /** Bits of `aFar.w`. */
 export const FLAG_MODERN = 1; // era modern
 export const FLAG_SOVIET = 2; // era soviet
@@ -437,8 +438,10 @@ export function buildFarGroup(opts) {
       let rings = v.rings;
       if (det.simplify > 0 && !v.radial) {
         const out = [];
+        // never more than a fraction of the footprint's size, so a small tower keeps its shape
+        const tol = Math.min(det.simplify, 0.15 * Math.sqrt(v.area));
         for (let r = 0; r < rings.length; r++) {
-          const s = simplifyRing(rings[r], det.simplify);
+          const s = simplifyRing(rings[r], tol);
           if (s && Math.abs(signedArea(s)) > (r === 0 ? 0.5 : 60)) out.push(s);
           else if (r === 0) break;
         }
@@ -495,7 +498,73 @@ function streetFront(ground, ax, ay, bx, by, nx, ny, oe, on) {
   return false;
 }
 
+/**
+ * A lattice mast: a volume far taller than wide (the TV tower, landmarks.md 2: 326 m, open steel lattice,
+ * tapering, red-and-white top third). Its parts (the mast and the platforms on it) are drawn as tapering
+ * prisms of `KIND_MAST`; the shader paints the bands by height.
+ */
+export function isMast(b, area, mh = 0) {
+  const h = Number(b.h) || 0;
+  return h > 150 && area < 1200 && (h - mh > 120 || mh > 100) && b.rs !== 'dome' && b.rs !== 'onion';
+}
+
+function emitMast(mb, v, stats) {
+  const ring = v.emit[0];
+  const n = ring.length >> 1;
+  const [cx, cy] = centroid(ring);
+  const y0 = v.mh > 0 ? v.mh : -SINK;
+  const y1 = v.h;
+  // the mast itself tapers to a third of its base; a platform keeps its width
+  const taper = v.mh > 100 ? 1 : 0.33;
+  const c = lin([200, 203, 205]);
+  const seed = seedFrom('far', v.b.id) & 255;
+  const flags = FLAG_SOVIET | FLAG_LANDMARK;
+  let along = 0;
+  for (let k = 0; k < n; k++) {
+    const k1 = (k + 1) % n;
+    const ax = ring[2 * k], ay = ring[2 * k + 1];
+    const bx = ring[2 * k1], by = ring[2 * k1 + 1];
+    const tx0 = cx + (ax - cx) * taper, ty0 = cy + (ay - cy) * taper;
+    const tx1 = cx + (bx - cx) * taper, ty1 = cy + (by - cy) * taper;
+    const L = Math.hypot(bx - ax, by - ay);
+    if (L < 0.05) continue;
+    // face normal of the slanted quad (world: x = plan x, z = -plan y)
+    const ux = bx - ax, uz = -(by - ay);
+    const wx = tx0 - ax, wy = y1 - y0, wz = -(ty0 - ay);
+    let nx = 0 * wz - uz * wy;
+    let ny = uz * wx - ux * wz;
+    let nz = ux * wy - 0 * wx;
+    const NL = Math.hypot(nx, ny, nz) || 1;
+    nx /= NL;
+    ny /= NL;
+    nz /= NL;
+    const vi = mb.vertices(4);
+    put(mb, vi, ax, y0, -ay, nx, ny, nz, c, along, y0, KIND_MAST, 0, seed, flags);
+    put(mb, vi + 1, bx, y0, -by, nx, ny, nz, c, along + L, y0, KIND_MAST, 0, seed, flags);
+    put(mb, vi + 2, tx1, y1, -ty1, nx, ny, nz, c, along + L, y1, KIND_MAST, 0, seed, flags);
+    put(mb, vi + 3, tx0, y1, -ty0, nx, ny, nz, c, along, y1, KIND_MAST, 0, seed, flags);
+    mb.tri(vi, vi + 1, vi + 2);
+    mb.tri(vi, vi + 2, vi + 3);
+    along += L;
+    stats.walls++;
+  }
+  // the cap
+  const top = new Float64Array(n * 2);
+  for (let k = 0; k < n; k++) {
+    top[2 * k] = cx + (ring[2 * k] - cx) * taper;
+    top[2 * k + 1] = cy + (ring[2 * k + 1] - cy) * taper;
+  }
+  const { verts, tris } = triangulate([top]);
+  const base = mb.vertices(verts.length >> 1);
+  for (let k = 0; k < verts.length >> 1; k++) put(mb, base + k, verts[2 * k], y1, -verts[2 * k + 1], 0, 1, 0, c, 0, y1, KIND_MAST, 0, seed, flags);
+  for (let t = 0; t < tris.length; t += 3) mb.tri(base + tris[t], base + tris[t + 1], base + tris[t + 2]);
+}
+
 function emitVolume(mb, v, style, ranks, det, ground, oe, on, stats) {
+  if (isMast(v.b, v.area, v.mh)) {
+    emitMast(mb, v, stats);
+    return;
+  }
   const b = v.b;
   const col = farColors(b, style, ranks.get(b.id) || 0);
   const seed = seedFrom('far', b.id) & 255;
