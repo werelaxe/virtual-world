@@ -19,6 +19,9 @@
 import { column, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, area2 } from '../../../world/landmark/ext/palace-square/classic.js';
 import { windowParts, gate, chimney } from './winter-palace/parts.js';
 
+/** A run of the outer ring the public never sees from the ground: the east front behind the Small Hermitage. */
+const hiddenRun = (mx, mz, deg) => mx > 66 && mz > -80 && mz < 78 && Math.abs(deg) > 30;
+
 export const meta = {
   id: 'winter-palace',
   name: 'Зимний дворец',
@@ -166,7 +169,8 @@ export function build(k, env) {
   const capMat = { ...mat.orn };
 
   /* parts drawn once */
-  const win = g.far ? null : windowParts(k, g, W, mat);
+  const winShow = g.far ? null : windowParts(k, g, W, mat, false);
+  const winSide = g.far ? null : windowParts(k, g, W, mat, true);
   const colParts = {};
   const colPart = (tier, kind) => {
     const key = tier + kind;
@@ -177,7 +181,7 @@ export function build(k, env) {
         if (kind === 'flat') {
           p.pilaster({ order: spec.order, h: spec.h, w: spec.d, proj: spec.d * 0.16, capMat });
         } else {
-          column(k, p, { ...spec, stand: spec.d * 0.62, capMat });
+          column(k, p, { ...spec, stand: spec.d * 0.3, capMat });
         }
       });
       g.pop();
@@ -209,6 +213,8 @@ export function build(k, env) {
 
   const lowProf = entProfile(H.e1 - H.g1, 0.42, g.mid);
   const upProf = entProfile(H.cor - H.top, 1.0, g.mid);
+  const lowRes = entProfile(H.e1 - H.g1, 0.42, true);
+  const upRes = entProfile(H.cor - H.top, 1.0, true);
   let statueN = 0;
 
   /* ------------------------------------------------------------------------------- a ring of facades */
@@ -222,14 +228,16 @@ export function build(k, env) {
       let special = null;
       if (e.cls !== 'return' && e.len > 60 && Math.abs(mx + 5) < 8 && (mz > 60 || (!isCourt && mz > 80))) special = 'gate';
       if (!isCourt && e.cls === 'front' && e.len > 18 && e.len < 30 && mz < -85) special = 'jordan';
-      const L = layout(e, isCourt, special);
+      const side = isCourt || hiddenRun(mx, mz, e.deg);
+      const L = layout(e, side, special);
       if (special === 'gate') {
         gateEdge = e.i;
         for (const b of L.bays) if (b.kind === 'gate') gaps.push([b.x - GATE.w / 2, b.x + GATE.w / 2]);
       }
-      drawEdge(e, L, isCourt, special);
+      drawEdge(e, L, isCourt, side);
       g.pop();
     }
+    if (g.far) return;
     /* continuous mouldings along the ring */
     g.push().mat(mat.plinth);
     const plinthProf = g.far ? [[0.12, 0], [0.12, H.plinth], [0, H.plinth]] : [[0.12, 0], [0.12, H.plinth - 0.2], [0.18, H.plinth - 0.12], [0.18, H.plinth], [0, H.plinth]];
@@ -240,14 +248,14 @@ export function build(k, env) {
     } else k.sweep(g, { path: ringE, closed: true, profile: plinthProf });
     g.pop();
     g.push().mat(mat.trim);
-    k.sweep(g, { path: ringE, closed: true, y: H.g1, profile: g.far ? [[0, 0], [0.3, 0.6], [0.4, H.e1 - H.g1], [0, H.e1 - H.g1]] : lowProf });
-    if (!g.far) k.sweep(g, { path: ringE, closed: true, y: H.band - 0.22, profile: [[0, 0], [0.08, 0], [0.08, 0.16], [0.12, 0.22], [0, 0.22]] });
-    k.sweep(g, { path: ringE, closed: true, y: H.top, profile: g.far ? [[0, 0], [0.6, 1.4], [1.0, H.cor - H.top], [0, H.cor - H.top]] : upProf });
+    k.sweep(g, { path: ringE, closed: true, y: H.g1, profile: lowProf });
+    if (g.near) k.sweep(g, { path: ringE, closed: true, y: H.band - 0.22, profile: [[0, 0], [0.08, 0], [0.08, 0.16], [0.12, 0.22], [0, 0.22]] });
+    k.sweep(g, { path: ringE, closed: true, y: H.top, profile: upProf });
     g.pop();
   };
 
   /* --------------------------------------------------------------------------------------- one run */
-  const drawEdge = (e, L, isCourt, special) => {
+  const drawEdge = (e, L, isCourt, side) => {
     const len = e.len;
     const holesOf = (sill, wd, ht, head, rise) => L.bays.filter((b) => b.kind === 'win').map((b) => ({ x: b.x, y: sill, w: wd, h: ht, head, rise }));
     /* walls */

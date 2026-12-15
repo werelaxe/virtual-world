@@ -387,8 +387,8 @@ export function roofStatues(k, g, h, mat) {
   return poses.map((p) =>
     g.part((q) => {
       q.mat(mat);
-      q.withLod('mid', () => {
-        k.box(q, { w: h * 0.3, h: h * 0.06, d: h * 0.3 });
+      q.withLod(q.near ? 'mid' : 'far', () => {
+        k.box(q, { w: h * 0.3, h: h * 0.06, d: h * 0.3, open: 'b' });
         q.push().at(0, h * 0.06, 0);
         k.figure(q, { h, ...p });
         q.pop();
