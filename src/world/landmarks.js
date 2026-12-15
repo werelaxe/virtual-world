@@ -25,6 +25,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Sphere,
   SphereGeometry,
@@ -39,6 +40,12 @@ const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
 const FADE_S = 0.45;
 const QUALITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.4 };
+/**
+ * Layer of the shadow proxies: the mid level standing in for the near one in the shadow maps only. The camera
+ * does not see this layer; the shadow cameras of the sun and its cascades are given it (three.js draws a shadow
+ * map with the shadow camera's layers when it has any besides 0).
+ */
+const SHADOW_LAYER = 11;
 
 const _cam = new Vector3();
 
@@ -96,6 +103,15 @@ function defineSettings(settings) {
     ],
     default: 'high',
     presets: { low: 'low', medium: 'medium', high: 'high', ultra: 'ultra' },
+  });
+  settings.define({
+    key: 'landmarks.shadowProxy',
+    label: 'Упрощённые тени памятников',
+    description: 'Вблизи тень отбрасывает упрощённая модель: карты теней рисуют в несколько раз меньше треугольников',
+    category: 'Графика',
+    type: 'bool',
+    default: true,
+    presets: { low: true, medium: true, high: true, ultra: false },
   });
 }
 
@@ -195,6 +211,8 @@ class Model {
     this.fadeT = 1;
     this.distance = Infinity;
     this.collision = null;
+    /** @type {Mesh|null} shadow proxy (see SHADOW_LAYER) */
+    this.proxy = null;
     this.updateCentre();
   }
 
@@ -235,8 +253,12 @@ class Landmarks {
     this.buildMs = 0;
     this.failed = 0;
     this.fadeToken = null;
+    this.frame = 0;
     this.studioId = null;
     this.studioLod = null;
+    this.useProxy = !!ctx.settings.get('landmarks.shadowProxy');
+    /** Drawn only into shadow maps (three uses its own depth material there). */
+    this.proxyMat = new MeshBasicMaterial();
     this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
   }
 
@@ -344,6 +366,7 @@ class Landmarks {
   update(dt) {
     const ctx = this.ctx;
     this.mats.update();
+    if (this.useProxy && (this.frame++ % 30 === 0)) this.shadowLayers();
     ctx.camera.getWorldPosition(_cam);
     const hours = ctx.env.time;
     let fading = false;
@@ -376,7 +399,7 @@ class Landmarks {
         if (m.fadeT >= 1) {
           if (a) {
             a.setFade(1, 0);
-            a.setShadow(true);
+            a.setShadow(this.casts(m.shown));
           }
           if (b) b.setVisible(false);
           m.leaving = null;
@@ -392,10 +415,14 @@ class Landmarks {
         if (!lv || lod === m.shown || lod === m.leaving) continue;
         // a failed level stays (as a marker, so it is not asked for again) until the camera has gone away
         if (!this.keep(lod, d)) {
+          if (lod === 'mid') this.setProxy(m, false);
           lv.dispose(this.mats);
           m.levels[lod] = null;
         }
       }
+      // near on screen: the mid level throws its shadow
+      const proxy = this.useProxy && (m.shown === 'near' || m.leaving === 'near') && m.levels.mid && m.levels.mid.state === 'ready';
+      this.setProxy(m, proxy);
       // clocks
       const shown = m.shown && m.levels[m.shown];
       if (shown && shown.atlas) shown.atlas.update(hours);
@@ -408,6 +435,40 @@ class Landmarks {
     }
   }
 
+  /** Does a level on screen cast its own shadow? (not near when the mid level stands in for it) */
+  casts(lod) {
+    return !(lod === 'near' && this.useProxy);
+  }
+
+  /** Show or hide the shadow proxy of a model (the mid geometry on the shadow layer). */
+  setProxy(m, on) {
+    if (on && !m.proxy) {
+      const mid = m.levels.mid;
+      if (!mid || !mid.mesh) return;
+      const p = new Mesh(mid.mesh.geometry, this.proxyMat);
+      p.name = `${m.id}:shadow`;
+      p.layers.set(SHADOW_LAYER);
+      p.castShadow = true;
+      p.receiveShadow = false;
+      p.matrixAutoUpdate = false;
+      m.object.add(p);
+      p.updateMatrixWorld(true);
+      m.proxy = p;
+    } else if (!on && m.proxy) {
+      m.proxy.removeFromParent();
+      m.proxy = null; // the geometry belongs to the mid level
+    }
+  }
+
+  /** Give the shadow cameras of the sun and its cascades the proxy layer (cheap: a few top-level lights). */
+  shadowLayers() {
+    const ch = this.ctx.scene.children;
+    for (let i = 0; i < ch.length; i++) {
+      const l = ch[i];
+      if (l.isDirectionalLight && l.castShadow && l.shadow) l.shadow.camera.layers.enable(SHADOW_LAYER);
+    }
+  }
+
   switchTo(m, lod) {
     const from = m.shown;
     // a fade still running: finish it at once
@@ -417,7 +478,7 @@ class Landmarks {
     const prev = from ? m.levels[from] : null;
     if (next) {
       next.setVisible(true);
-      next.setShadow(true);
+      next.setShadow(this.casts(lod));
     }
     if (prev && next && !this.studioId) {
       m.leaving = from;
@@ -441,6 +502,7 @@ class Landmarks {
     for (const m of this.models) {
       if (m.leaving && m.levels[m.leaving]) m.levels[m.leaving].setVisible(false);
       m.leaving = null;
+      this.setProxy(m, false);
       for (const lod of ['near', 'mid']) {
         if (!m.levels[lod]) continue;
         m.levels[lod].dispose(this.mats);
@@ -454,7 +516,7 @@ class Landmarks {
   }
 
   stats() {
-    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live };
+    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live, shadowProxies: 0 };
     for (const m of this.models) {
       for (const lod of LODS) {
         const lv = m.levels[lod];
@@ -467,6 +529,7 @@ class Landmarks {
           out.shownTriangles += lv.tris;
           out.drawCalls += (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0);
         }
+        if (lod === 'mid' && m.proxy) out.shadowProxies++;
       }
     }
     return out;
@@ -474,11 +537,13 @@ class Landmarks {
 
   dispose() {
     for (const m of this.models) {
+      this.setProxy(m, false);
       for (const lod of LODS) if (m.levels[lod]) m.levels[lod].dispose(this.mats);
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
     this.root.removeFromParent();
     this.mats.dispose();
+    this.proxyMat.dispose();
     if (this.fadeToken !== null) this.ctx.engine.busy.end(this.fadeToken);
   }
 }
@@ -550,7 +615,13 @@ class Studio {
     m.leaving = null;
     lv.setVisible(true);
     lv.setFade(1, 0);
-    lv.setShadow(true);
+    lv.setShadow(sys.casts(lod));
+    // as in the city: near throws the shadow of the mid level
+    if (lod === 'near' && sys.useProxy) {
+      if (!m.levels.mid) await sys.request(m, 'mid');
+      if (m.levels.mid) m.levels.mid.setVisible(false);
+      sys.setProxy(m, true);
+    } else sys.setProxy(m, false);
     this.placePerson();
     return { lod, triangles: lv.tris, ms: Math.round(lv.ms), bytes: lv.bytes, drawCalls: (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0) };
   }
@@ -756,6 +827,15 @@ export default {
       return;
     }
     ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
+    ctx.settings.onChange('landmarks.shadowProxy', (v) => {
+      if (!sys) return;
+      sys.useProxy = !!v;
+      for (const m of sys.models) {
+        const lv = m.shown && m.levels[m.shown];
+        if (lv && !m.leaving) lv.setShadow(sys.casts(m.shown));
+        if (!v) sys.setProxy(m, false);
+      }
+    });
   },
 
   update(dt) {

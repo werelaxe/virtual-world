@@ -362,3 +362,18 @@ describe.skipIf(!existsSync(CHUNK))('real tile 2_-2 (Nevsky at the Kazan Cathedr
     expect(len / doors).toBeGreaterThan(20);
   });
 });
+
+describe('near mesh index compaction (layers/buildings.js)', async () => {
+  const { compactIndex } = await import('../src/world/layers/buildings.js');
+  it('keeps the non-wall range and the quarters not shown as relief, in order', () => {
+    const src = Uint16Array.from({ length: 30 }, (_, i) => i);
+    const dst = new Uint16Array(30);
+    const cells = [0, 6, 6, 6, 12, 6, 18, 6, 24, 6];
+    expect(compactIndex(src, dst, cells, 0)).toBe(30);
+    expect(Array.from(dst)).toEqual(Array.from(src));
+    const n = compactIndex(src, dst, cells, 0b0101);
+    expect(n).toBe(18);
+    expect(Array.from(dst.subarray(0, n))).toEqual([0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 24, 25, 26, 27, 28, 29]);
+    expect(compactIndex(src, dst, cells, 0b1111)).toBe(6);
+  });
+});

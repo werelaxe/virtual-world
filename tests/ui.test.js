@@ -26,7 +26,7 @@ import {
   windName,
 } from '../src/ui/text.js';
 import { indexTileData, pickBuilding, WorldInfo } from '../src/ui/worldInfo.js';
-import { toScreen, toWorld, MapData } from '../src/ui/mapData.js';
+import { toScreen, toWorld, MapData, drawPlaces } from '../src/ui/mapData.js';
 import { weatherLine } from '../src/ui/panels/time.js';
 
 describe('ui/text: numbers, dates, keys', () => {
@@ -375,5 +375,39 @@ describe('ui/mapData', () => {
     expect(spot.moved).toBe(true);
     expect(map.insideBuilding(spot.x, spot.z)).toBe(false);
     expect(Math.hypot(spot.x - 25, spot.z + 35)).toBeLessThan(12);
+  });
+
+  it('writes place names where they cover neither another name nor a marker', () => {
+    const texts = [];
+    const g = {
+      save() {},
+      restore() {},
+      beginPath() {},
+      arc() {},
+      fill() {},
+      stroke() {},
+      strokeText() {},
+      fillText(t, x, y) {
+        texts.push({ t, x, y });
+      },
+      measureText: (t) => ({ width: t.length * 7 }),
+    };
+    const v = { x: 0, z: 0, scale: 1, w: 600, h: 300, rot: 0 };
+    const places = [
+      { id: 'a', label: 'Большой Гостиный двор', x: -100, z: 0, inCity: true },
+      { id: 'b', label: 'Аничков мост', x: 0, z: 0, inCity: true }, // its dot sits where a's name would go
+      { id: 'c', label: 'Остров', x: 280, z: 0, inCity: true }, // at the right edge: the name flips left
+    ];
+    const marks = drawPlaces(g, v, places);
+    expect(marks.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    const byId = Object.fromEntries(texts.map((t) => [t.t, t]));
+    // a's name would run over b's dot: it goes to the left of a's own dot
+    expect(byId['Большой Гостиный двор'].x + 21 * 7).toBeLessThan(200);
+    expect(byId['Аничков мост'].x).toBeGreaterThan(300);
+    expect(byId['Остров'].x + 6 * 7).toBeLessThan(580);
+    // a highlighted place is named even where nothing fits
+    texts.length = 0;
+    drawPlaces(g, { ...v, w: 60 }, [{ id: 'x', label: 'Очень длинное название места', x: 0, z: 0 }], { active: 'x' });
+    expect(texts.length).toBe(1);
   });
 });

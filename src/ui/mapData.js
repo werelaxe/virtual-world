@@ -404,35 +404,54 @@ export function drawPlaces(g, v, places, opts = {}) {
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
   const maxLabels = opts.maxLabels || 40;
-  let drawn = 0;
+  // Markers first, all of them, so that no dot is painted over a name; then the names, each where it hits
+  // neither another name nor another dot (right of its dot by preference, else left).
+  const shown = [];
   for (const place of places) {
     toScreen(v, place.x, place.z, p);
     if (p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
     const active = opts.active === place.id;
     const r = active ? 5.5 : place.inCity ? 4 : 3;
+    shown.push({ place, x: p.x, y: p.y, r, active });
+    out.push({ id: place.id, x: p.x, y: p.y });
+  }
+  for (const m of shown) {
     g.beginPath();
-    g.arc(p.x, p.y, r, 0, Math.PI * 2);
-    g.fillStyle = active ? '#fff3d0' : GOLD;
+    g.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+    g.fillStyle = m.active ? '#fff3d0' : GOLD;
     g.fill();
     g.lineWidth = 1.5;
     g.strokeStyle = 'rgba(28, 24, 18, 0.9)';
     g.stroke();
-    out.push({ id: place.id, x: p.x, y: p.y });
-    if (!labels || (drawn >= maxLabels && !active)) continue;
-    const text = place.label;
-    const tw = g.measureText(text).width;
-    // Prefer the right side; flip to the left near the edge.
-    let lx = p.x + r + 5;
-    if (lx + tw > v.w - 4) lx = p.x - r - 5 - tw;
-    const box = { x0: lx - 3, y0: p.y - 9, x1: lx + tw + 3, y1: p.y + 9 };
-    if (!active && boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
-    boxes.push(box);
-    g.lineWidth = 3.5;
-    g.strokeStyle = 'rgba(22, 24, 34, 0.88)';
-    g.strokeText(text, lx, p.y + 0.5);
-    g.fillStyle = active ? '#fff7dd' : '#f6f0e1';
-    g.fillText(text, lx, p.y + 0.5);
-    drawn++;
+  }
+  if (labels) {
+    const hits = (box, self) =>
+      boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0) ||
+      shown.some((d) => d !== self && box.x0 < d.x + d.r && box.x1 > d.x - d.r && box.y0 < d.y + d.r && box.y1 > d.y - d.r);
+    let drawn = 0;
+    // The highlighted place gets its name first, whatever its rank.
+    const order = shown.filter((m) => m.active).concat(shown.filter((m) => !m.active));
+    for (const m of order) {
+      if (drawn >= maxLabels && !m.active) continue;
+      const text = m.place.label;
+      const tw = g.measureText(text).width;
+      const right = { x0: m.x + m.r + 2, y0: m.y - 8, x1: m.x + m.r + 8 + tw, y1: m.y + 8 };
+      const left = { x0: m.x - m.r - 8 - tw, y0: m.y - 8, x1: m.x - m.r - 2, y1: m.y + 8 };
+      const fitsR = right.x1 <= v.w - 2;
+      let box = null;
+      if (fitsR && !hits(right, m)) box = right;
+      else if (left.x0 >= 2 && !hits(left, m)) box = left;
+      else if (m.active) box = fitsR ? right : left;
+      if (!box) continue;
+      boxes.push(box);
+      const lx = box.x0 + 3;
+      g.lineWidth = 3.5;
+      g.strokeStyle = 'rgba(22, 24, 34, 0.88)';
+      g.strokeText(text, lx, m.y + 0.5);
+      g.fillStyle = m.active ? '#fff7dd' : '#f6f0e1';
+      g.fillText(text, lx, m.y + 0.5);
+      drawn++;
+    }
   }
   g.restore();
   return out;

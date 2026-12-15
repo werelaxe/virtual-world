@@ -68,6 +68,26 @@ function geometryOf(data) {
 
 let depthMaterial = null;
 
+/**
+ * Copy the index ranges of a near building mesh that stay drawn to the front of `dst`.
+ * @param {Uint16Array|Uint32Array} src the original sorted index
+ * @param {Uint16Array|Uint32Array} dst the index that is drawn (same length)
+ * @param {number[]} cells `mesh.cells`: `[start, count]` of everything but walls, then of quarters 0..3
+ * @param {number} mask bit `c` set: quarter `c` is shown as relief, its walls are left out
+ * @returns {number} number of indices to draw
+ */
+export function compactIndex(src, dst, cells, mask) {
+  let n = 0;
+  const put = (s, count) => {
+    if (count <= 0) return;
+    dst.set(src.subarray(s, s + count), n);
+    n += count;
+  };
+  put(cells[0], cells[1]);
+  for (let c = 0; c < 4; c++) if (!(mask & (1 << c))) put(cells[2 + 2 * c], cells[3 + 2 * c]);
+  return n;
+}
+
 function staticMesh(geometry, material, name, castShadow) {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
@@ -117,17 +137,8 @@ export function buildingsLayer(ctx, tiles) {
     for (let c = 0; c < 4; c++) if (st.q[c].state === SHOWN) mask |= 1 << c;
     if (mask === st.mask) return;
     st.mask = mask;
-    const src = st.index0;
     const attr = g.index;
-    const dst = attr.array;
-    let n = 0;
-    const put = (s, count) => {
-      if (count <= 0) return;
-      dst.set(src.subarray(s, s + count), n);
-      n += count;
-    };
-    put(cells[0], cells[1]);
-    for (let c = 0; c < 4; c++) if (!(mask & (1 << c))) put(cells[2 + 2 * c], cells[3 + 2 * c]);
+    const n = compactIndex(st.index0, attr.array, cells, mask);
     g.setDrawRange(0, n);
     if (attr.clearUpdateRanges) {
       attr.clearUpdateRanges();

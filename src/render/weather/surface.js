@@ -104,8 +104,9 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     vec3 wxSlushC = vec3(0.15, 0.13, 0.105) * (0.8 + 0.45 * wxN2);
     vec3 wxHeapC = vec3(0.34, 0.33, 0.31) * (0.8 + 0.35 * wxN2);
     vec3 wxCol = mix(mix(wxBlack, wxSlushC, wxSl), wxHeapC, wxHeap);
-    // fresh snow: the whole roadway white, the wheel tracks the first to show through again
-    float wxNew = smoothstep(0.0, 0.25, uWxSnow.x * 1.4 - wxT * 0.45 - wxN2 * 0.25);
+    // fresh snow: the whole roadway white at night (uWxSnow.x near 1); by day under traffic (about 0.7) the wheel
+    // tracks are black slush and only the strips between them stay white; below 0.3 white is left in patches
+    float wxNew = smoothstep(0.0, 0.2, uWxSnow.x * 1.5 - 0.35 - wxT * 0.75 - wxN2 * 0.2);
     wxCol = mix(wxCol, vec3(0.78, 0.81, 0.86) * (0.94 + 0.08 * wxN2), wxNew);
     float wxSoft = max(max(wxSl, wxHeap), wxNew);
     diffuseColor.rgb = mix(diffuseColor.rgb, wxCol, wxCov);
@@ -136,12 +137,19 @@ if (gndRough >= 0.0 && uWetness > 0.002) {
     float wxGut = 0.0;
     float wxOk = wxCoverValid(wxP);
     if (wxUp > 0.5 && floor(vGnd.x + 0.5) == 1.0 && wxOk > 0.0) {
-      // the roadway within a metre of raised ground: the gutter, where the water runs and stands
-      float wxL = max(max(wxCoverSample(wxP + vec2(0.55, 0.0)).g, wxCoverSample(wxP - vec2(0.55, 0.0)).g),
-                      max(wxCoverSample(wxP + vec2(0.0, 0.55)).g, wxCoverSample(wxP - vec2(0.0, 0.55)).g));
-      float wxN = vwNoise2(wxP * 0.23 + 31.0) * 0.7 + vwNoise2(wxP * 1.7 + 3.0) * 0.3;
-      float wxBand = smoothstep(0.05, 0.5, wxL);
-      wxGut = wxOk * (1.0 - wxRoadSnow) * smoothstep(0.0, 0.07, wxBand * (0.5 + 0.65 * uWetness) - 0.33 - 0.42 * wxN);
+      // the roadway within a metre of raised ground: the gutter, where the water runs and stands (§9.8: 0.3-0.8
+      // wide, broken at the gratings). The share of land on a circle of 0.85 m: 0.46 at the kerb, 0.39 at 0.3 m
+      // out, 0.11 at 0.8 m; eight taps also smooth away the 1 m steps of the map.
+      float wxL = 0.0;
+      for (int k = 0; k < 8; k++) {
+        float a = float(k) * 0.785398 + 0.39;
+        wxL += wxCoverSample(wxP + vec2(cos(a), sin(a)) * 0.85).g;
+      }
+      wxL *= 0.125;
+      float wxN = vwNoise2(wxP * 0.31 + 31.0) * 0.75 + vwNoise2(wxP * 1.9 + 3.0) * 0.25;
+      float wxGap = smoothstep(0.6, 0.68, vwNoise2(wxP * 0.07 + 57.0));
+      float wxTh = 0.24 + 0.45 * (1.0 - uWetness) + (wxN - 0.5) * 0.32 + wxGap;
+      wxGut = wxOk * (1.0 - wxRoadSnow) * smoothstep(0.0, 0.05, wxL - wxTh) * step(0.02, wxL);
     }
     diffuseColor.rgb *= mix(1.0, 0.6, wxGut * (1.0 - wxTheirs));
     gndRough = mix(gndRough, 0.04, wxGut);

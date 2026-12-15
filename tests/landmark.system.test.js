@@ -121,6 +121,13 @@ describe('landmarks system', () => {
     let st = api.stats();
     expect(st.near).toBeGreaterThanOrEqual(1);
     expect(st.shownTriangles).toBeLessThan(300000);
+    // the near mesh does not cast; the mid level does it on the shadow layer
+    expect(st.shadowProxies).toBe(1);
+    const casters = [];
+    api.root.traverse((o) => {
+      if (o.isMesh && o.visible && o.castShadow) casters.push(o.name);
+    });
+    expect(casters).toEqual(['alexander-column:shadow']);
     // 1200 m: mid; the near level is freed
     moveCamera(ctx, col.x, 1.7, col.z + 1200);
     await settle(ctx);
@@ -148,6 +155,7 @@ describe('landmarks system', () => {
     const after = api.stats();
     expect(after.near).toBe(0);
     expect(after.mid).toBe(0);
+    expect(after.shadowProxies).toBe(0);
     expect(after.far).toBe(before.far);
     expect(after.materials).toBe(before.materials);
     expect(after.bytes).toBe(before.bytes);

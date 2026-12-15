@@ -175,7 +175,7 @@ export const LOOKS = Object.freeze([
   look('drake', SP.MALLARD, 0, ['#B9B9B4', '#1F5A3A', '#8a8580', '#4a4640'], DUCK_SHAPE),
   look('duck', SP.MALLARD, 1, ['#7A6248', '#8a7256', '#6f5a43', '#4a3e30'], DUCK_SHAPE),
   look('drake_eclipse', SP.MALLARD, 2, ['#7A6248', '#6f5c46', '#6f5a43', '#4a3e30'], DUCK_SHAPE),
-  look('duckling', SP.MALLARD, 3, ['#bfa650', '#cdb45c', '#5b4a32', '#5b4a32'], { ...DUCK_SHAPE, size: 0.3 }),
+  look('duckling', SP.MALLARD, 3, ['#a8914c', '#b39b52', '#4f3f2b', '#4f3f2b'], { ...DUCK_SHAPE, size: 0.3 }),
   look('mandarin', SP.MALLARD, 4, ['#c9954a', '#c8702a', '#d98a2f', '#3a3a52'], { ...DUCK_SHAPE, size: 0.8 }),
 ]);
 

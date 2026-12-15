@@ -223,7 +223,7 @@ void main() {
   float shown = max(size, px * 1.6);
   mv.xy += position.xy * shown;
   vUv = uv;
-  vAlpha = alive * uWxSnowP.w * max(size * size / (shown * shown), 0.35) * smoothstep(0.25, 0.8, dist);
+  vAlpha = alive * uWxSnowP.w * max(size * size / (shown * shown), 0.5) * smoothstep(0.25, 0.8, dist);
   vLamp = wxLampLight(p);
   gl_Position = alive > 0.002 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
 }
@@ -288,11 +288,15 @@ void main() {
 const SPLASH_FRAG = /* glsl */ `
 ${FRAG_COMMON}
 void main() {
-  // a crown seen from the side: two jets leaning apart, and the drop of the middle
-  float x = abs(vUv.x - 0.5);
-  float jets = 1.0 - smoothstep(0.0, 0.11, abs(x - vUv.y * 0.36));
-  float mid = (1.0 - smoothstep(0.0, 0.09, x)) * (1.0 - smoothstep(0.2, 0.75, vUv.y));
-  float a = vAlpha * max(jets * (1.0 - vUv.y * vUv.y), mid);
+  // a crown seen from the side: a soft cup whose rim is brightest, a film at its foot and the drop that jumps
+  // up from its middle; a few pixels at most, so soft shapes rather than lines
+  float x = abs(vUv.x - 0.5) * 2.0;
+  float y = vUv.y;
+  float rim = smoothstep(0.25, 0.75, x) * (1.0 - smoothstep(0.75, 1.0, x));
+  float wall = rim * (1.0 - smoothstep(0.1, 0.8, y));
+  float foot = (1.0 - smoothstep(0.0, 0.2, y)) * (1.0 - x * x) * 0.6;
+  float drop = (1.0 - smoothstep(0.0, 0.3, x)) * smoothstep(0.3, 0.45, y) * (1.0 - smoothstep(0.55, 0.75, y)) * 0.8;
+  float a = vAlpha * max(max(wall, foot), drop);
   if (a < 0.004) discard;
   gl_FragColor = vec4(uWxColor + vLamp, min(1.0, a * (1.0 + 2.0 * dot(vLamp, vec3(0.33)))));
   #include <tonemapping_fragment>
@@ -504,7 +508,7 @@ export class WeatherParticles {
         // splashes are seen near: the two inner boxes only
         this._place(s, Math.min(R, 22), cam, 0, 0, 0, dt);
         su.uWxLayers.value.set(0.55, 1);
-        su.uWxSplash.value.set(0.04 + 0.07 * heavy, 0.04 + 0.04 * heavy, 0.38 + 0.3 * heavy, 2.2);
+        su.uWxSplash.value.set(0.035 + 0.055 * heavy, 0.04 + 0.03 * heavy, 0.3 + 0.22 * heavy, 2.2);
         su.uWxColor.value.copy(f.light).multiplyScalar(1.05);
         const sn = Math.min(this.max.splash, Math.round(this.max.splash * Math.min(1, (r - 0.15) / 0.6) * f.amount));
         s.mesh.geometry.instanceCount = sn;
@@ -527,7 +531,7 @@ export class WeatherParticles {
       const windSpeed = Math.hypot(f.windX, f.windZ);
       const swirl = (0.16 + 0.05 * Math.min(8, windSpeed)) * (1 - 0.5 * wet);
       // flakes of 3-8 mm read as nothing on a screen: drawn two to three times their size; wet clumps 10-20 mm
-      u.uWxSnowP.value.set(0.009 + 0.012 * wet, 0.024 + 0.022 * wet, swirl, 0.92);
+      u.uWxSnowP.value.set(0.012 + 0.01 * wet, 0.03 + 0.018 * wet, swirl, 1);
       u.uWxColor.value.copy(f.snowLight || f.light);
       const share = Math.min(1, 0.25 + 0.95 * s);
       const n = Math.min(this.max.snow, Math.round(this.max.snow * share * f.amount));

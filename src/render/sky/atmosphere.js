@@ -279,6 +279,8 @@ const _t0 = [0, 0, 0];
 const _t1 = [0, 0, 0];
 const _t2 = [0, 0, 0];
 const MOON = hex('C8D4E8');
+/** Light thrown back by sunlit plaster is a little warmer than the sun. */
+const WALL_TINT = [1, 0.93, 0.82];
 
 /**
  * Pure model: the atmosphere for a sun elevation, a date, an hour and a cloud cover.
@@ -403,7 +405,7 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   for (let c = 0; c < 3; c++) {
     const sunSide = lerp(out.effHorizonSun[c], out.effGlow[c], 0.45 * out.effGlowAmount);
     out.sideSun[c] = Math.max(0, (sunSide - out.effHorizon[c]) * wSide) * gain;
-    out.sideAnti[c] = (TUNE.wallBounce * direct * cosAlt * k.s[c] * [1, 0.93, 0.82][c]) / Math.PI * 3;
+    out.sideAnti[c] = ((TUNE.wallBounce * direct * cosAlt * k.s[c] * WALL_TINT[c]) / Math.PI) * 1.2;
   }
   desat3(out.sideSun, out.sideSun, 0.25);
 
