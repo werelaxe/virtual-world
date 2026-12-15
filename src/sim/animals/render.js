@@ -77,7 +77,23 @@ void vwAnSpine(float s, out vec2 C, out vec2 T) {
   float a = iI.x * L * 4.0;
   C = H + D * sc + up * (a * sc * (1.0 - sc));
   T = normalize(D + up * (a * (1.0 - 2.0 * sc)));
-  C += T * ((s - sc) * L);
+  if (s >= 0.0) {
+    C += T * ((s - sc) * L);
+  } else {
+    // behind the hip the rump turns towards the level when the spine is steep (sitting): it rests on the
+    // ground instead of digging into it
+    float e0 = atan(T.x, T.y);
+    float beta = max(e0, 0.0) * 0.85;
+    float Lr = 0.4 * L;
+    float d = -s * L;
+    float f = min(d, Lr) / Lr;
+    float em = e0 - beta * f * 0.5;
+    C -= vec2(sin(em), cos(em)) * min(d, Lr);
+    float e1 = e0 - beta * f;
+    vec2 T1 = vec2(sin(e1), cos(e1));
+    C -= T1 * max(d - Lr, 0.0);
+    T = T1;
+  }
 }
 
 void vwAnBody(vec3 p, vec3 n, out vec3 q, out vec3 qn) {

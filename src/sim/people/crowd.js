@@ -1375,28 +1375,27 @@ export class Crowd {
     return out;
   }
 
-  /** The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null; looked up once. */
+  /**
+   * The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null. Each such landmark goes to
+   * the largest square round it (the monument itself often stands in a hole of the outline, its fence).
+   */
   _squareLandmark(i) {
     const sq = this.walk.squares;
-    if (!this._sqLm || this._sqLm.length !== sq.length) this._sqLm = new Array(sq.length).fill(undefined);
-    let lm = this._sqLm[i];
-    if (lm === undefined) {
-      lm = null;
+    if (!this._sqLm || this._sqLm.length !== sq.length) {
+      this._sqLm = new Array(sq.length).fill(null);
       const P = this.places;
-      const q = sq[i];
-      const b = q.bbox;
-      // a big square round the landmark: the monument itself often stands in a hole of the outline (its fence)
-      if (P && P.landmarks && q.area > 4000) {
-        for (const l of P.landmarks) {
-          if (BUSY_SQUARE_LM[l.id] && l.x > b[0] && l.x < b[2] && l.z > b[1] && l.z < b[3] && (this.walk.inSquare(i, l.x, l.z) || this.walk.squareAt(l.x, l.z) !== i)) {
-            lm = l;
-            break;
-          }
+      for (const l of (P && P.landmarks) || []) {
+        if (!BUSY_SQUARE_LM[l.id]) continue;
+        let best = -1;
+        for (let k = 0; k < sq.length; k++) {
+          const b = sq[k].bbox;
+          if (sq[k].area < 4000 || l.x < b[0] || l.x > b[2] || l.z < b[1] || l.z > b[3]) continue;
+          if (best < 0 || sq[k].area > sq[best].area) best = k;
         }
+        if (best >= 0) this._sqLm[best] = l;
       }
-      this._sqLm[i] = lm;
     }
-    return lm;
+    return this._sqLm[i];
   }
 
   /** Fill the fixed spots that have nobody, where it cannot be seen. */

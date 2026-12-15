@@ -149,7 +149,7 @@ export function build(k, env) {
   const hy = topAt(2.2) - 0.05;
   g.mat(bronze).flood(1.6);
   g.push().at(0, hy, 2.6);
-  const H = 2.6; // withers, 1.6x life size
+  const H = 2.85; // withers: the group is 5.35 m high over the crest [S]
   const horseman = () =>
     g.rider({
       h: H,
