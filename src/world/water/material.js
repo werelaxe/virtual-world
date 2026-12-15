@@ -216,14 +216,14 @@ void main() {
 
   vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y));
   float nv = max(dot(N, V), 0.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - max(nv, 1.25 * rms), 5.0);
+  float fres = 0.02 + 0.98 * pow(max(1.0 - max(nv, 1.25 * rms), 0.0), 5.0);
 
   // ---- what the surface reflects
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
   R = normalize(R + vec3(0.0, 1.2 * rms, 0.0));
   vec3 L = uLightDir;
-  float skyT = pow(1.0 - R.y, 3.2);
+  float skyT = pow(max(1.0 - R.y, 0.0), 3.2);
   vec3 sky = mix(uSkyZenith, uSkyHorizon, skyT);
   float sd = max(dot(R, L), 0.0);
   sky += uSunColor * (uSunIntensity / 3.0) * (1.0 - uNight) * pow(sd, 6.0) * 0.2 * (0.35 + skyT);
@@ -264,7 +264,7 @@ void main() {
   float haze = smoothstep(30.0, 500.0, dist);
   float dNear = glitter(max(dot(N, H), 0.0), 0.02 + 0.25 * rms);
   float dFar = glitter(max(H.y, 0.0), 0.012 + 1.1 * rms);
-  float spec = mix(dNear, dFar, haze) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
+  float spec = mix(dNear, dFar, haze) * (0.02 + 0.98 * pow(max(1.0 - dot(V, H), 0.0), 5.0));
   spec /= 4.0 * max(nv, 0.08) * max(L.y, 0.12);
   col += uSunColor * uSunIntensity * sunVis * min(spec, 12.0) * (1.0 - iceCover);
 

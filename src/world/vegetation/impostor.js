@@ -67,7 +67,9 @@ void main() {
       float id = t.g / max(t.r, 0.004);
       gl_FragColor = vec4(1.0, fract(id * 0.731 + vInfo.w * 0.618), vInfo.y, 1.0);
     } else {
-      if (t.a < 0.5) discard;
+      // the twigs of a card are a few pixels here: keep their coverage as a dither the atlas mips average
+      float nz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (t.a * 2.2 < 0.1 + 0.8 * nz) discard;
       gl_FragColor = vec4(1.0, 0.0, vInfo.y * 0.85, 1.0);
     }
   } else {

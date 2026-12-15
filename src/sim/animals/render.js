@@ -249,7 +249,8 @@ void vwAnimal(out vec3 wp, out vec3 wn) {
       if (ua >= u) break;
       float du = min(0.125, u - ua);
       P += vwAnTailDir(ua + du * 0.5, ph) * (du * uAnTail.x);
-      P.y = max(P.y, mix(uAnTail.y, uAnTail.z, ua + du) * 0.95);
+      // on the ground the tail lies on it; a perched animal (waterline < 0) lets it hang
+      if (iI.z >= 0.0) P.y = max(P.y, mix(uAnTail.y, uAnTail.z, ua + du) * 0.95);
     }
     vec3 D = vwAnTailDir(u, ph);
     vec3 ax = abs(D.y) < 0.85 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);

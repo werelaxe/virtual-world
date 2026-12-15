@@ -5,6 +5,7 @@
 import { KIND_STREET, KIND_COURT } from '../segments.js';
 import { srgbToLinearByte, hexToRgb } from '../../palette.js';
 import { hashFloat } from '../../../core/rng.js';
+import { STYLES } from '../styles.js';
 
 /** Linear colour bytes (what the writer takes) of sRGB bytes or a `#rrggbb` string. */
 export function lin(c) {
@@ -127,6 +128,26 @@ export function restoreColour(E) {
     E.lin = E._linSave;
     E._linSave = null;
   }
+}
+
+/**
+ * Share of pre-1917 houses among the buildings of the tile being planned (the old core and the old factory
+ * districts have most), cached on the plan context.
+ */
+export function historicShare(ctx) {
+  if (!ctx || !ctx.buildings) return 0.5;
+  if (ctx._histShare === undefined) {
+    let h = 0;
+    let n = 0;
+    for (const b of ctx.buildings) {
+      const ar = b.arData !== undefined && b.arData !== null ? b.arData : b.ar;
+      if (!ar || ar === 'utility' || ar === 'industrial') continue;
+      n++;
+      if (STYLES[ar] && STYLES[ar].pre1917) h++;
+    }
+    ctx._histShare = n ? h / n : 0.5;
+  }
+  return ctx._histShare;
 }
 
 export { KIND_STREET, KIND_COURT };

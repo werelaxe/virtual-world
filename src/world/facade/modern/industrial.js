@@ -15,7 +15,7 @@ import {
   COL_WIN, COL_DOOR, LIT_NEVER, LIT_STAIR, LEAF_GARAGE, LEAF_SHUTTER, LEAF_SECTIONAL, LEAF_STEEL_PLAIN,
   MAT_PANEL_PAINT, MAT_SANDWICH,
 } from './consts.js';
-import { ownStyle, seeded, rgb, lin, axisX, addOpen, longest, KIND_STREET } from './util.js';
+import { ownStyle, seeded, rgb, lin, axisX, addOpen, longest, historicShare, KIND_STREET } from './util.js';
 import { strips, band, canopy } from '../elements/modern.js';
 import { hashFloat } from '../../../core/rng.js';
 
@@ -26,8 +26,8 @@ const SANDWICH = ['#dcdcd6', '#c9ccce', '#b7c3cc', '#d8d2c2'];
 const CONCRETE = ['#a9a7a0', '#9e9a91', '#b3b0a7'];
 const GATES = ['#3f5a48', '#5f4a3c', '#4d4f52', '#6b3a2e'].map(lin);
 
-export function prepare(vp) {
-  const gen = industrialGeneration(vp.v, vp.house);
+export function prepare(vp, ctx) {
+  const gen = industrialGeneration(vp.v, vp.house, historicShare(ctx));
   vp.gen = gen;
   if (gen === 'mill') ownStyle(vp, { f: [4.2, 5.4], pitch: [4.2, 5.6], winW: [1.9, 2.5], winH: [2.4, 3.2], cornice: [['brick', 1]], plinth: [0.5, 0.9] });
   else if (gen === 'frame') ownStyle(vp, { f: [4.2, 6.0], pitch: [6.0, 6.0], winW: [4.6, 5.0], winH: [1.8, 2.4], cornice: [['slab', 1]], plinth: [0.3, 0.6], corH: 0.3 });

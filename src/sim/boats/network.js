@@ -207,7 +207,9 @@ export class WaterNet {
       else mid = this._split(best.e, best.s);
       const m = this.nodes[mid];
       const pts = new Float64Array([m.x, m.z, node.x, node.z]);
-      this._addEdge(mid, v, pts, E0.name, E0.cls, E0.w, E0.wn, true);
+      // the connector runs over open river: wide enough for two boats to pass (the lanes narrow down to the
+      // canal's own gradually, routes.js limits how fast a lane may change)
+      this._addEdge(mid, v, pts, E0.name, E0.cls, Math.max(E0.w, Math.min(40, E.w * 0.5)), E0.wn, true);
       added++;
     }
     return added;

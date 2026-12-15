@@ -1,0 +1,309 @@
+/**
+ * Materials and meshes of the signage layer (main thread). Two lit materials shared by every tile:
+ *
+ * - **body**: plates, lanterns, boards, brackets, awnings, flags, plaques. MeshStandardMaterial with the vertex
+ *   colour (sRGB bytes, converted here), roughness and metalness by material class, light by light class
+ *   (`uLampsOn`), the flag cloth waving in the wind, awnings shown open or rolled up and holiday flags shown or not
+ *   (`uSigAwning`, `uSigFlags`), and a dithered fade towards the draw distance (`uSigFade`).
+ * - **glyphs**: every letter and pictogram as an instanced quad on the SDF atlas. MeshStandardMaterial,
+ *   alpha-blended, the edge cut from the distance field with a screen-space width so letters stay crisp at
+ *   every distance; modes for the sides of volumetric letters, halos, neon tubes and engraved letters.
+ *
+ * Attribute layouts: see writer.js. A NaN would black out the frame through bloom: normals are normalised with
+ * a floor and every division is guarded.
+ */
+import {
+  MeshStandardMaterial, DoubleSide, FrontSide, DataTexture, RedFormat, UnsignedByteType, LinearFilter, LinearMipmapLinearFilter,
+  ClampToEdgeWrapping, InstancedBufferGeometry, InstancedBufferAttribute, BufferAttribute, Mesh, Box3, Sphere, Vector3, Vector2,
+} from 'three';
+import { extendMaterial, defineChunk } from '../../core/shader.js';
+import { geometryFromMeshData } from '../meshdata.js';
+
+defineChunk(
+  'vw_signage',
+  /* glsl */ `
+vec3 sigLinear(vec3 c) {
+  vec3 lo = c / 12.92;
+  vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), c));
+}
+float sigDither(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+float sigFade(vec3 world, vec2 fade) {
+  float d = length(world - cameraPosition);
+  return 1.0 - clamp((d - fade.x) / max(fade.y - fade.x, 1.0), 0.0, 1.0);
+}
+`,
+);
+
+/**
+ * Uniforms shared by both materials (one object per system).
+ * @param {Object} envUniforms `ctx.env.uniforms`
+ */
+export function makeUniforms(envUniforms) {
+  const u = envUniforms || {};
+  return {
+    uSigFade: { value: new Vector2(120, 150) },
+    uSigAwning: { value: 0 },
+    uSigFlags: { value: 0 },
+    uSigAtlas: { value: null },
+    uSigAtlasInfo: { value: new Vector3(32, 1 / 32, 1 / 36) },
+    uLampsOn: u.uLampsOn || u.uNight || { value: 0 },
+    uTime: u.uTime || { value: 0 },
+    uWind: u.uWind || { value: new Vector3() },
+  };
+}
+
+/**
+ * The body material.
+ * @param {ReturnType<typeof makeUniforms>} U
+ */
+export function makeBodyMaterial(U) {
+  const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, side: DoubleSide });
+  mat.name = 'signage.body';
+  extendMaterial(mat, {
+    id: 'signage-body',
+    uniforms: { uSigFade: U.uSigFade, uSigAwning: U.uSigAwning, uSigFlags: U.uSigFlags, uLampsOn: U.uLampsOn, uTime: U.uTime, uWind: U.uWind },
+    vertexHeader: /* glsl */ `
+attribute vec4 aInfo;
+uniform float uSigAwning;
+uniform float uSigFlags;
+uniform float uTime;
+uniform vec3 uWind;
+varying vec4 vSigInfo;
+varying vec3 vSigWorld;`,
+    vertex: {
+      begin_vertex: /* glsl */ `
+vSigInfo = aInfo;
+{
+  float vis = aInfo.w;
+  float keep = 1.0;
+  if (vis > 0.5 && vis < 1.5) keep = uSigAwning;
+  else if (vis > 1.5 && vis < 2.5) keep = 1.0 - uSigAwning;
+  else if (vis > 2.5) keep = uSigFlags;
+  float wave = aInfo.z / 255.0;
+  if (wave > 0.0) {
+    float wind = min(length(uWind), 12.0);
+    float ph = dot(position, vec3(0.37, 0.0, 0.61));
+    float amp = wave * (0.05 + 0.02 * wind);
+    transformed += objectNormal * amp * sin(uTime * (2.2 + 0.25 * wind) - wave * 5.0 + ph);
+  }
+  if (keep < 0.5) transformed = vec3(0.0);
+}`,
+      project_vertex: 'vSigWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    },
+    fragmentHeader: /* glsl */ `
+uniform vec2 uSigFade;
+uniform float uLampsOn;
+varying vec4 vSigInfo;
+varying vec3 vSigWorld;
+#include <vw_signage>`,
+    fragment: {
+      clipping_planes_fragment: /* glsl */ `
+if (sigFade(vSigWorld, uSigFade) < sigDither(gl_FragCoord.xy)) discard;`,
+      color_fragment: 'diffuseColor.rgb = sigLinear(clamp(diffuseColor.rgb, 0.0, 1.0));',
+      roughnessmap_fragment: /* glsl */ `
+{
+  float m = vSigInfo.x;
+  roughnessFactor = m < 0.5 ? 0.32 : m < 1.5 ? 0.5 : m < 2.5 ? 0.3 : m < 3.5 ? 0.42 : m < 4.5 ? 0.12 : m < 5.5 ? 0.92 : m < 6.5 ? 0.45 : m < 7.5 ? 0.3 : m < 8.5 ? 0.5 : 0.78;
+}`,
+      metalnessmap_fragment: /* glsl */ `
+{
+  float m = vSigInfo.x;
+  metalnessFactor = (m > 2.5 && m < 3.5) ? 0.55 : (m > 5.5 && m < 6.5) ? 0.35 : (m > 6.5 && m < 7.5) ? 0.7 : 0.0;
+}`,
+      emissivemap_fragment: /* glsl */ `
+{
+  float lit = vSigInfo.y;
+  float lamps = clamp(uLampsOn, 0.0, 1.0);
+  vec3 c = diffuseColor.rgb;
+  if (lit > 0.5 && lit < 1.5) totalEmissiveRadiance += c * 1.6 * lamps;
+  else if (lit > 1.5 && lit < 2.5) totalEmissiveRadiance += c * (0.35 + 1.4 * lamps);
+}`,
+    },
+  });
+  return mat;
+}
+
+/**
+ * The glyph material.
+ * @param {ReturnType<typeof makeUniforms>} U
+ */
+export function makeGlyphMaterial(U) {
+  const mat = new MeshStandardMaterial({
+    roughness: 0.55, metalness: 0, transparent: true, depthWrite: false, side: FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+  mat.name = 'signage.glyphs';
+  extendMaterial(mat, {
+    id: 'signage-glyphs',
+    uniforms: { uSigFade: U.uSigFade, uSigAwning: U.uSigAwning, uLampsOn: U.uLampsOn, uSigAtlas: U.uSigAtlas, uSigAtlasInfo: U.uSigAtlasInfo },
+    vertexHeader: /* glsl */ `
+attribute vec3 iPos;
+attribute vec3 iRight;
+attribute vec3 iUp;
+attribute float iCell;
+attribute vec4 iColor;
+attribute vec4 iInfo;
+uniform float uSigAwning;
+uniform vec3 uSigAtlasInfo;
+varying vec2 vSigUv;
+varying vec4 vSigColor;
+varying vec4 vSigInfo;
+varying vec3 vSigWorld;`,
+    vertex: {
+      beginnormal_vertex: {
+        replace: /* glsl */ `
+vec3 sigN = cross(iRight, iUp);
+vec3 objectNormal = sigN * inversesqrt(max(dot(sigN, sigN), 1e-12));
+#ifdef USE_TANGENT
+  vec3 objectTangent = vec3(1.0, 0.0, 0.0);
+#endif`,
+      },
+      begin_vertex: {
+        replace: /* glsl */ `
+vec3 transformed = iPos + iRight * position.x + iUp * position.y;
+{
+  float cell = floor(iCell + 0.5);
+  float cx = mod(cell, uSigAtlasInfo.x);
+  float cy = floor(cell / uSigAtlasInfo.x + 1e-4);
+  vSigUv = vec2((cx + position.x) * uSigAtlasInfo.y, (cy + 1.0 - position.y) * uSigAtlasInfo.z);
+  vSigColor = iColor;
+  vSigInfo = iInfo;
+  if (iInfo.w > 0.5 && iInfo.w < 1.5 && uSigAwning < 0.5) transformed = vec3(0.0);
+}`,
+      },
+      project_vertex: 'vSigWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    },
+    fragmentHeader: /* glsl */ `
+uniform sampler2D uSigAtlas;
+uniform vec2 uSigFade;
+uniform float uLampsOn;
+varying vec2 vSigUv;
+varying vec4 vSigColor;
+varying vec4 vSigInfo;
+varying vec3 vSigWorld;
+#include <vw_signage>`,
+    fragment: {
+      color_fragment: /* glsl */ `
+float sigAlpha;
+float sigGlow = 0.0;
+{
+  float d = texture2D(uSigAtlas, vSigUv).r;
+  float t = 0.5 - (vSigInfo.z - 128.0) / 256.0;
+  float w = max(fwidth(d) * 0.75, 1e-3);
+  float mode = vSigInfo.x;
+  vec3 c = sigLinear(vSigColor.rgb);
+  float lamps = clamp(uLampsOn, 0.0, 1.0);
+  if (mode > 1.5 && mode < 2.5) {
+    // halo: a soft glow on the wall behind the letters, only after dark
+    sigAlpha = smoothstep(t - 0.32, t + 0.02, d) * 0.7 * lamps;
+    sigGlow = 1.0;
+  } else {
+    sigAlpha = smoothstep(t - w, t + w, d);
+    if (mode > 3.5) c *= 0.72 + 0.28 * smoothstep(t + w, t + 0.1, d);
+    if (mode > 2.5 && mode < 3.5) c = mix(c, vec3(1.0), 0.35 * (1.0 - lamps));
+  }
+  sigAlpha *= vSigColor.a * sigFade(vSigWorld, uSigFade);
+  if (sigAlpha < 0.01) discard;
+  diffuseColor.rgb = c;
+  diffuseColor.a = sigAlpha;
+}`,
+      roughnessmap_fragment: 'if (vSigInfo.x > 3.5) roughnessFactor = 0.3;',
+      metalnessmap_fragment: 'if (vSigInfo.x > 3.5) metalnessFactor = 0.25;',
+      emissivemap_fragment: /* glsl */ `
+{
+  float lit = vSigInfo.y;
+  float lamps = clamp(uLampsOn, 0.0, 1.0);
+  vec3 c = diffuseColor.rgb;
+  float k = 0.0;
+  if (lit > 0.5 && lit < 1.5) k = 2.0 * lamps;
+  else if (lit > 1.5 && lit < 2.5) k = 0.5 + 1.6 * lamps;
+  else if (lit > 2.5 && lit < 3.5) k = 0.5 + 3.0 * lamps;
+  else if (lit > 3.5 && lit < 4.5) k = 1.8 * lamps;
+  else if (lit > 4.5) k = 1.5 * lamps;
+  totalEmissiveRadiance += c * k;
+  if (sigGlow > 0.5) diffuseColor.rgb *= 0.15;
+}`,
+    },
+  });
+  return mat;
+}
+
+/**
+ * The atlas as a texture (one channel, mipmapped).
+ * @param {{metrics: Object, data: Uint8Array}} atlas
+ * @returns {DataTexture}
+ */
+export function makeAtlasTexture(atlas) {
+  const m = atlas.metrics;
+  const tex = new DataTexture(atlas.data, m.width, m.height, RedFormat, UnsignedByteType);
+  tex.flipY = false;
+  tex.generateMipmaps = true;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.wrapS = ClampToEdgeWrapping;
+  tex.wrapT = ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.unpackAlignment = 1;
+  tex.name = 'signage.atlas';
+  tex.needsUpdate = true;
+  return tex;
+}
+
+let quad = null;
+function quadPositions() {
+  if (!quad) quad = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
+  return quad;
+}
+
+/**
+ * The body mesh of a tile from the worker's MeshData.
+ * @param {Object} data
+ * @param {import('three').Material} material
+ * @returns {Mesh}
+ */
+export function bodyMesh(data, material) {
+  const g = geometryFromMeshData(data, { aInfo: 4 });
+  const mesh = new Mesh(g, material);
+  mesh.name = 'signage.body';
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
+/**
+ * The glyph mesh of a tile: one instanced quad per letter.
+ * @param {Object} data GlyphWriter data
+ * @param {import('three').Material} material
+ * @returns {Mesh}
+ */
+export function glyphMesh(data, material) {
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new BufferAttribute(quadPositions(), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setAttribute('iPos', new InstancedBufferAttribute(data.iPos, 3));
+  g.setAttribute('iRight', new InstancedBufferAttribute(data.iRight, 3));
+  g.setAttribute('iUp', new InstancedBufferAttribute(data.iUp, 3));
+  g.setAttribute('iCell', new InstancedBufferAttribute(data.iCell, 1));
+  g.setAttribute('iColor', new InstancedBufferAttribute(data.iColor, 4, true));
+  g.setAttribute('iInfo', new InstancedBufferAttribute(data.iInfo, 4, false));
+  g.instanceCount = data.count;
+  const b = data.bounds;
+  const min = new Vector3(b[0], b[1], b[2]);
+  const max = new Vector3(b[3], b[4], b[5]);
+  g.boundingBox = new Box3(min, max);
+  const c = min.clone().add(max).multiplyScalar(0.5);
+  g.boundingSphere = new Sphere(c, c.distanceTo(max) + 0.5);
+  g.userData.bytes = data.iPos.byteLength * 3 + data.iCell.byteLength + data.iColor.byteLength * 2;
+  const mesh = new Mesh(g, material);
+  mesh.name = 'signage.glyphs';
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+

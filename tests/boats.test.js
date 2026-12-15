@@ -251,11 +251,35 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     const sim = new BoatSim({ routes: set.routes, stops: calls, seed: 3, obstacles });
     const P = toWorld(59.9395, 30.32);
     const doy = dayOfYear(7, 10);
-    let low = 0, maxBoats = 0, moored = 0;
+    let low = 0, maxBoats = 0, moored = 0, pairs = 0, touching = 0, bothWays = 0;
+    // two hulls touch: points along each axis closer than their half beams
+    const touch = (A, B) => {
+      if (Math.hypot(A.x - B.x, A.z - B.z) > (A.t.length + B.t.length) / 2) return false;
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        const ax = A.x + A.hx * A.t.length * 0.2 * i, az = A.z + A.hz * A.t.length * 0.2 * i;
+        const bx = B.x + B.hx * B.t.length * 0.2 * j, bz = B.z + B.hz * B.t.length * 0.2 * j;
+        if (Math.hypot(ax - bx, az - bz) < (A.t.beam + B.t.beam) * 0.45) return true;
+      }
+      return false;
+    };
     for (let k = 0; k < 3000; k++) {
       sim.update(0.2, { hours: 15 + k * 0.2 / 3600, doy, px: P.x, pz: P.z, fx: 0, fz: -1, radius: 1000, density: 1, warm: k === 0 });
       maxBoats = Math.max(maxBoats, sim.boats.length);
       if (k % 5) continue;
+      for (let a = 0; a < sim.boats.length; a++) for (let c = a + 1; c < sim.boats.length; c++) {
+        pairs++;
+        if (touch(sim.boats[a], sim.boats[c])) touching++;
+      }
+      // the Winter Canal is taken one way at a time
+      for (const st of sim.oneWay.values()) {
+        const dirs = new Set();
+        for (const id of st.boats) {
+          const b = sim.boats.find((o) => o.id === id);
+          const g = b && b.r._oneWay.find((q) => q.st === st);
+          if (g) dirs.add(g.dir);
+        }
+        if (dirs.size > 1) bothWays++;
+      }
       for (const b of sim.boats) {
         if (b.mode === MODE.MOORED) moored++;
         const R = b.r.route;
@@ -276,6 +300,9 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
       }
     }
     expect(low).toBe(0);
+    expect(bothWays).toBe(0);
+    // boats keep clear of each other: a touch now and then at a busy junction at most
+    expect(touching / Math.max(1, pairs)).toBeLessThan(2e-4);
     expect(maxBoats).toBeGreaterThan(15);
     expect(moored).toBeGreaterThan(0);
     // 23:30: canal boats leave, only Neva ships remain

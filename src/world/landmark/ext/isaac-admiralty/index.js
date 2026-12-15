@@ -221,8 +221,9 @@ function section(n, cx, cy, z, rx, ry, e = 2.4, belly = 1) {
  * A finer horse for the near level of a hero monument: a lofted body with croup, barrel, shoulders and breast,
  * a deep arched neck with a crest and mane, a modelled head with jaw, muzzle and ears, muscled legs with joints.
  * Same frame, proportions and pose options as the kit's `horse` (`h` at the withers, `pose: { pitch, FL, FR,
- * HL, HR, neck }`, standing on the origin facing +z; it turns about the hind hips when it rears), so that a
- * rider placed as `rider` places it sits in the saddle. Below the near level it draws the kit's horse.
+ * HL, HR, neck }`, standing on the origin facing +z; it turns about the hind hips when it rears), so that a rider
+ * placed as `rider` places it sits in the saddle; one more pose option, `turn`: degrees by which the neck and
+ * head turn, + to the horse's left (+x). Below the near level it draws the kit's horse.
  * @param {Object} g @param {{h: number, pose: Object, tail?: boolean}} o
  */
 export function fineHorse(g, o) {
@@ -268,6 +269,8 @@ export function fineHorse(g, o) {
   const n0 = B(h * 0.86, h * 0.36), n1 = B(h * (1.2 + 0.04 * Math.sin(nk)), h * (0.6 + 0.06 * Math.sin(nk)));
   const dy = n1[1] - n0[1], dz = n1[2] - n0[2], nl = Math.hypot(dy, dz);
   const ang = Math.atan2(dy, dz) / DEG; // above the horizontal
+  // neck and head turn together about the root of the neck (`pose.turn`, degrees, + = to the horse's left)
+  g.push().at(0, n0[1], n0[2]).rotY(P.turn || 0).at(0, -n0[1], -n0[2]);
   g.push().at(0, n0[1], n0[2]).rotX(-ang);
   const neck = [
     [-0.06, 0.0, 0.12, 0.2],
@@ -302,6 +305,7 @@ export function fineHorse(g, o) {
     g.pop();
     g.ball({ r: h * 0.016, x: s * h * 0.03, y: -h * 0.01, z: hl * 0.96, segments: 6, rings: 4 });
   }
+  g.pop();
   g.pop();
   // legs: the kit's construction with joints and more sides
   const pr = (P.pitch || 0) * DEG;

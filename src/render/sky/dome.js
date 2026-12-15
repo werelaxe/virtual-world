@@ -22,7 +22,8 @@ export const HAZE_HEIGHT = 700;
 const SKY_CHUNK = /* glsl */ `
 vec3 vwSkyGradient( vec3 d, vec3 zen, vec3 hor, vec3 horSun, vec3 glow, vec4 shape, vec3 sunDir ) {
 	float y = clamp( d.y, 0.0, 1.0 );
-	float az = dot( normalize( d.xz + vec2( 1e-5 ) ), normalize( sunDir.xz + vec2( 1e-5 ) ) ) * 0.5 + 0.5;
+	// clamped: opposite the sun the rounded dot can be a hair under -1, and pow() of a negative is NaN on Metal/D3D
+	float az = clamp( dot( normalize( d.xz + vec2( 1e-5 ) ), normalize( sunDir.xz + vec2( 1e-5 ) ) ) * 0.5 + 0.5, 0.0, 1.0 );
 	float azw = pow( az, shape.z );
 	vec3 c = mix( zen, mix( hor, horSun, azw ), pow( 1.0 - y, shape.x ) );
 	return mix( c, glow, pow( 1.0 - y, shape.y ) * azw * azw * shape.w );
@@ -111,7 +112,7 @@ float skyFbm3( vec2 p ) {
 }
 
 vec3 skyFog( vec3 d ) {
-	float az = dot( normalize( d.xz + vec2( 1e-4 ) ), uVwFogC.xy ) * 0.5 + 0.5;
+	float az = clamp( dot( normalize( d.xz + vec2( 1e-4 ) ), uVwFogC.xy ) * 0.5 + 0.5, 0.0, 1.0 );
 	return mix( uVwFogA.rgb, uVwFogB.rgb, pow( az, uVwFogB.a ) * uVwFogC.z );
 }
 
@@ -216,11 +217,11 @@ void main() {
 
 	// Noctilucent clouds: electric-blue threads low over the glow on some White Nights.
 	if ( uHaze.w > 0.003 ) {
-		float az = dot( normalize( d.xz + vec2( 1e-4 ) ), normalize( sunH.xz + vec2( 1e-4 ) ) ) * 0.5 + 0.5;
+		float az = clamp( dot( normalize( d.xz + vec2( 1e-4 ) ), normalize( sunH.xz + vec2( 1e-4 ) ) ) * 0.5 + 0.5, 0.0, 1.0 );
 		float band = smoothstep( 0.04, 0.1, y ) * ( 1.0 - smoothstep( 0.2, 0.36, y ) ) * pow( az, 3.0 );
 		vec2 pn = vec2( atan( d.x, -d.z ) * 9.0, y * 46.0 );
 		float r1 = 1.0 - abs( 2.0 * skyFbm3( pn + vec2( 0.0, skyFbm3( pn * 0.4 ) * 3.0 ) ) - 1.0 );
-		col += vec3( 0.5, 0.72, 1.0 ) * 0.34 * pow( r1, 5.0 ) * band * uHaze.w * clearView;
+		col += vec3( 0.5, 0.72, 1.0 ) * 0.34 * pow( max( r1, 0.0 ), 5.0 ) * band * uHaze.w * clearView;
 	}
 
 	// The sun: disc and aureole, dimmed by what is in front of them.

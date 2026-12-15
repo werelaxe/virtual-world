@@ -15,6 +15,7 @@
 import {
   BufferAttribute,
   CanvasTexture,
+  DynamicDrawUsage,
   Color,
   DoubleSide,
   InstancedBufferAttribute,
@@ -133,13 +134,13 @@ void grassPlace(inout vec3 p, inout vec3 n) {
   vec4 m = texture2D(uGrassMaskTex, muv);
   float inside = step(0.0, muv.x) * step(muv.x, 1.0) * step(0.0, muv.y) * step(muv.y, 1.0);
   float lawn = m.r * inside;
-  float bed = m.b * inside;
+  float bed = m.b * inside * (1.0 - uGrassSeason.z); // beds are dug over and empty in winter
   float present = max(lawn, bed);
   float dens = uGrassCam.w;
   float snow = uGrassSeason.w;
   vGrass = vec4(aBlade.w, m.g, bed, iGrass.z);
   vGrassW = wp;
-  if (iGrass.w > keep || iGrass.z > present * min(1.0, dens) || iGrass.z < snow * 1.3 - 0.3 || d > R) {
+  if (iGrass.w > keep || iGrass.z > present * min(1.0, dens) || iGrass.z < snow * 2.0 - 0.15 || d > R) {
     p = vec3(wp.x, -100.0, wp.y);
     return;
   }
@@ -197,7 +198,7 @@ export class Grass {
     this.distance = 30;
     this.density = 1;
     this.canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(MASK_PX, MASK_PX) : Object.assign(document.createElement('canvas'), { width: MASK_PX, height: MASK_PX });
-    this.g2d = this.canvas.getContext('2d');
+    this.g2d = this.canvas.getContext('2d', { willReadFrequently: true });
     this.maskTex = new CanvasTexture(this.canvas);
     this.maskTex.flipY = false;
     this.maskTex.generateMipmaps = false;
@@ -279,8 +280,8 @@ export class Grass {
     const dens = Math.max(0.2, this.density);
     const inner = Math.min(R, 7);
     const specs = [
-      { size: 2 * inner + 1, step: 0.24 / Math.sqrt(dens), radius: inner, fade: inner * 0.55, blades: 7, spread: 0.1, seed: 11 },
-      { size: 2 * R + 2, step: 0.5 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 6, spread: 0.18, seed: 12 },
+      { size: 2 * inner + 1, step: 0.26 / Math.sqrt(dens), radius: inner, fade: inner * 0.55, blades: 7, spread: 0.1, seed: 11 },
+      { size: 2 * R + 2, step: 0.6 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 5, spread: 0.2, seed: 12 },
     ];
     for (const s of specs) {
       const t = tuftGeometry(s.blades, s.spread, s.seed);
@@ -289,9 +290,12 @@ export class Grass {
       g.setAttribute('normal', new BufferAttribute(t.normal, 3));
       g.setAttribute('aBlade', new BufferAttribute(t.blade, 4));
       g.setIndex(new BufferAttribute(t.index, 1));
-      const inst = ringInstances(s.size, s.step, s.seed * 7);
-      g.setAttribute('iGrass', new InstancedBufferAttribute(inst, 4));
-      g.instanceCount = inst.length / 4;
+      // all the tufts of the ring; only those on a lawn near the camera are uploaded (see _compact)
+      const all = ringInstances(s.size, s.step, s.seed * 7);
+      const attr = new InstancedBufferAttribute(new Float32Array(all.length), 4);
+      attr.setUsage(DynamicDrawUsage);
+      g.setAttribute('iGrass', attr);
+      g.instanceCount = 0;
       g.boundingSphere = new Sphere(new Vector3(), s.radius + 2);
       // each ring has its own material (same program) so that its wrap size and radius are its own uniforms
       const ring = { value: new Vector4(s.size, s.radius, s.fade, 0) };
@@ -301,7 +305,7 @@ export class Grass {
       mesh.castShadow = false;
       mesh.userData.vegetation = true;
       this.parent.add(mesh);
-      this.rings.push({ mesh, ring, triangles: t.triangles * g.instanceCount, spec: s });
+      this.rings.push({ mesh, ring, trianglesPer: t.triangles, spec: s, all, attr });
     }
   }
 
@@ -406,16 +410,56 @@ export class Grass {
       g.fill('nonzero');
     }
     this.maskTex.needsUpdate = true;
+    this._compact(g.getImageData(0, 0, N, N).data, cx, cz, x0, z0, M);
+  }
+
+  /**
+   * Upload the tufts of each ring that stand on a lawn (or a bed) of the mask, at their place for a camera at
+   * (cx, cz). The camera may then walk a little: tufts only change place where they wrap, at the edge of the
+   * ring, where they have shrunk into the ground.
+   */
+  _compact(px, cx, cz, x0, z0, M) {
+    const N = MASK_PX;
+    const k = N / M;
+    for (const r of this.rings) {
+      const W = r.spec.size;
+      const R = r.spec.radius + 14;
+      const all = r.all;
+      const out = r.attr.array;
+      let c = 0;
+      for (let i = 0; i < all.length; i += 4) {
+        let ox = all[i] - cx + 0.5 * W;
+        let oz = all[i + 1] - cz + 0.5 * W;
+        ox = ox - Math.floor(ox / W) * W - 0.5 * W;
+        oz = oz - Math.floor(oz / W) * W - 0.5 * W;
+        if (ox * ox + oz * oz > R * R) continue;
+        const u = Math.floor((cx + ox - x0) * k);
+        const v = Math.floor((cz + oz - z0) * k);
+        if (u < 0 || v < 0 || u >= N || v >= N) continue;
+        const p = (v * N + u) * 4;
+        if (px[p] < 8 && px[p + 2] < 8) continue;
+        out[c * 4] = all[i];
+        out[c * 4 + 1] = all[i + 1];
+        out[c * 4 + 2] = all[i + 2];
+        out[c * 4 + 3] = all[i + 3];
+        c++;
+      }
+      r.mesh.geometry.instanceCount = c;
+      r.count = c;
+      r.attr.clearUpdateRanges();
+      r.attr.addUpdateRange(0, c * 4);
+      r.attr.needsUpdate = true;
+    }
   }
 
   triangles() {
     let t = 0;
-    for (const r of this.rings) if (r.mesh.visible) t += r.triangles;
+    for (const r of this.rings) if (r.mesh.visible) t += (r.count || 0) * r.trianglesPer;
     return t;
   }
 
   stats() {
-    return { rings: this.rings.length, instances: this.rings.reduce((a, r) => a + r.mesh.geometry.instanceCount, 0), triangles: this.triangles() };
+    return { rings: this.rings.length, instances: this.rings.reduce((a, r) => a + (r.count || 0), 0), triangles: this.triangles() };
   }
 
   dispose() {

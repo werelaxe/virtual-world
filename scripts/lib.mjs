@@ -312,6 +312,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {string} [o.evalJs] body of an async function `(ctx, vw) => ...` run in the page before the screenshot
  * @param {number} [o.timeout] seconds to wait for ready and for idle, default 180
  * @param {number} [o.settle] milliseconds the engine must stay idle, default 500
+ * @param {string} [o.initScript] code run in the page before any of its scripts (Playwright `addInitScript`)
  * @returns {Promise<PoseResult>}
  */
 export async function runPose(browser, url, o = {}) {
@@ -336,6 +337,7 @@ export async function runPose(browser, url, o = {}) {
     viewport: { width: o.width || 1280, height: o.height || 720 },
     deviceScaleFactor: 1,
   });
+  if (o.initScript) await context.addInitScript(o.initScript);
   const page = await context.newPage();
   page.on('pageerror', (err) => result.pageErrors.push(String(err.stack || err.message || err)));
   page.on('console', (msg) => {

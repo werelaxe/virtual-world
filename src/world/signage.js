@@ -1,0 +1,305 @@
+/**
+ * Signage (system `signage`, `ctx.world.signage`): everything written on or hung from the walls — address plates
+ * of every addressed building (the navy arched pair, the Leningrad lantern, Soviet enamel, district and owner's
+ * plates), street-name plates at corners, shop and cafe signs from the Poi data (separate letters in the sign band,
+ * boards, painted fascias, neon survivors), bracket signs and pharmacy crosses, awnings, memorial and heritage
+ * plaques, the wartime inscription on Nevsky 14, metro signs, flag brackets and holiday flags, hydrant plates,
+ * intercoms and stair plates in the yards. Rules: docs/style/street.md 2-5, 10.5, 10.14.
+ *
+ * Per near tile two meshes: one merged body (plates, boards, brackets...) and one instanced list of glyph quads
+ * on a shared signed-distance-field atlas drawn at start from the system fonts. Both are built in a worker
+ * (`signage.tile`), both fade out with distance (setting `signage.distance`); `signage.density` scales the
+ * optional things.
+ *
+ * ## Writing your own lettering with the atlas
+ *
+ *     const sg = ctx.world.signage;
+ *     await sg.ready;                                      // the atlas exists
+ *     const mesh = sg.makeText('ВХОД', { cap: 0.12, color: '#1F6B3A', face: sg.FACE.sansBold, align: 'center' });
+ *     mesh.position.set(x, y, z); mesh.rotation.y = a;   // text in the local x-y plane, facing +z
+ *     scene.add(mesh); ... mesh.geometry.dispose();       // the material is shared: do not dispose it
+ *
+ * For text built in a worker: import `layout`/`fitLine` (signage/text.js) and `GlyphWriter` (signage/writer.js),
+ * get the metrics from `sg.metrics`, and turn the writer's data into a mesh with `sg.glyphMesh(data)`.
+ *
+ * `sg.items(key)` lists what hangs on tile `key` (`{k, id, x, y, z, t}`, tile-local; ids are building ids or
+ * `poi:<tile>:<index>`), `sg.itemsNear(x, z, r)` searches the shown tiles in world coordinates.
+ */
+import { buildAtlas, defaultMetrics, FACE, ICONS } from './signage/glyphs.js';
+import { layout, fitLine } from './signage/text.js';
+import { GlyphWriter, Frame, hex } from './signage/writer.js';
+import { makeUniforms, makeBodyMaterial, makeGlyphMaterial, makeAtlasTexture, bodyMesh, glyphMesh } from './signage/material.js';
+import { Group, Vector2 } from 'three';
+
+/** Holidays with flags on the facades (street.md 5.4): day of year ranges, non-leap year. */
+const HOLIDAYS = [[121, 129], [147, 147], [163, 163], [308, 308]];
+
+const sys = {
+  id: 'signage',
+  deps: ['tiles', 'landmarks'],
+
+  /** @param {import('../core/engine.js').Ctx} ctx */
+  async init(ctx) {
+    const { settings, events } = ctx;
+    const tiles = ctx.world.tiles;
+    settings.define({
+      key: 'signage.distance',
+      label: 'Дальность табличек и вывесок',
+      description: 'До какого расстояния видны адресные таблички, вывески, мемориальные доски и флаги',
+      category: 'Графика',
+      type: 'range',
+      min: 40,
+      max: 300,
+      step: 10,
+      unit: 'м',
+      default: 150,
+      presets: { low: 60, medium: 100, high: 150, ultra: 250 },
+    });
+    settings.define({
+      key: 'signage.density',
+      label: 'Доля необязательных вывесок',
+      description: 'Сколько вешать того, чего нет в данных: вывески без точки на карте, консоли, маркизы, флаги, охранные доски, таблички во дворах',
+      category: 'Графика',
+      type: 'range',
+      min: 0,
+      max: 1,
+      step: 0.05,
+      default: 1,
+      presets: { low: 0.4, medium: 0.7, high: 1, ultra: 1 },
+    });
+
+    this._ctx = ctx;
+    this._density = settings.get('signage.density');
+    this._meshes = new Set();
+    this._items = new Map();
+    this._timer = 0;
+    this._stats = { tiles: 0, triangles: 0, glyphs: 0, ms: 0, builds: 0, counts: {} };
+    this.U = makeUniforms(ctx.env.uniforms);
+    this._setDistance(settings.get('signage.distance'));
+
+    // The atlas: drawn in a worker with OffscreenCanvas, on the main thread when that fails.
+    const t0 = performance.now();
+    let atlas = null;
+    try {
+      atlas = await ctx.workers.call('signage.atlas', {}, { priority: 100 });
+      this._atlasWhere = 'worker';
+    } catch (err) {
+      console.warn('signage: atlas in a worker failed, drawing it here', err && err.message);
+      try {
+        atlas = buildAtlas((w, h) => {
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          return c;
+        });
+        this._atlasWhere = 'main';
+      } catch (err2) {
+        console.warn('signage: no atlas', err2 && err2.message);
+        atlas = { metrics: defaultMetrics(), data: new Uint8Array(defaultMetrics().width * defaultMetrics().height) };
+        this._atlasWhere = 'none';
+      }
+    }
+    this._atlasMs = Math.round(performance.now() - t0);
+    this.metrics = atlas.metrics;
+    this.texture = makeAtlasTexture(atlas);
+    this.U.uSigAtlas.value = this.texture;
+    this.U.uSigAtlasInfo.value.set(this.metrics.cols, this.metrics.cell / this.metrics.width, this.metrics.cell / this.metrics.height);
+    this.bodyMaterial = makeBodyMaterial(this.U);
+    this.glyphMaterial = makeGlyphMaterial(this.U);
+    this._plainGlyphMaterial = null;
+
+    await ctx.workers.broadcast('signage.setup', { metrics: this.metrics, style: ctx.city.style, tileSize: ctx.city.tileSize });
+
+    const self = this;
+    const T = ctx.city.tileSize;
+    const layer = {
+      id: 'signage',
+      lods: ['near'],
+      async build(tile, lod, env) {
+        if (!tile.bytes) return null;
+        const bytes = tile.bytes.slice();
+        const res = await ctx.workers.call(
+          'signage.tile',
+          { bytes, i: tile.i, j: tile.j, density: self._density },
+          { transfer: [bytes.buffer], priority: env.priority - 1, signal: env.signal },
+        );
+        if (!res || (!res.body && !res.glyphs)) return null;
+        const group = new Group();
+        group.name = 'signage';
+        group.matrixAutoUpdate = false;
+        let tris = 0;
+        let glyphs = 0;
+        if (res.body) {
+          group.add(bodyMesh(res.body, self.bodyMaterial));
+          tris = res.body.triangles;
+        }
+        if (res.glyphs) {
+          group.add(glyphMesh(res.glyphs, self.glyphMaterial));
+          glyphs = res.glyphs.count;
+        }
+        for (const c of group.children) c.updateMatrix();
+        group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats };
+        self._items.set(tile.key, res.items || []);
+        self._meshes.add(group);
+        self._stats.triangles += tris;
+        self._stats.glyphs += glyphs;
+        self._stats.ms += res.ms || 0;
+        self._stats.builds++;
+        for (const k in res.stats) if (typeof res.stats[k] === 'number') self._stats.counts[k] = (self._stats.counts[k] || 0) + res.stats[k];
+        group.visible = self._near(group, ctx.camera.position);
+        return group;
+      },
+      dispose(object) {
+        if (self._meshes.delete(object)) {
+          self._stats.triangles -= object.userData.tris || 0;
+          self._stats.glyphs -= object.userData.glyphs || 0;
+          const cs = object.userData.counts || {};
+          for (const k in cs) if (typeof cs[k] === 'number' && self._stats.counts[k] !== undefined) self._stats.counts[k] -= cs[k];
+          if (self._items.get(object.userData.key)) self._items.delete(object.userData.key);
+        }
+        for (const c of object.children) c.geometry.dispose();
+      },
+    };
+    this._layer = layer;
+    this._off = tiles.registerLayer(layer);
+    this._unsub = events.on('settings:changed', (e) => {
+      if (e.key === 'signage.distance') this._setDistance(e.value);
+      else if (e.key === 'signage.density' && e.value !== this._density) {
+        this._density = e.value;
+        tiles.registerLayer(layer); // registering again rebuilds the tiles that are shown
+      }
+    });
+
+    this.ready = Promise.resolve(true);
+    ctx.world.signage = this._api();
+  },
+
+  _setDistance(d) {
+    const D = Math.max(20, Number(d) || 150);
+    this._distance = D;
+    this.U.uSigFade.value.set(D * 0.75, D);
+  },
+
+  _near(group, cam) {
+    const reach = this._distance + this._ctx.city.tileSize * 0.75;
+    const dx = group.userData.cx - cam.x;
+    const dz = group.userData.cz - cam.z;
+    return dx * dx + dz * dz < reach * reach;
+  },
+
+  update(dt, ctx) {
+    const env = ctx.env;
+    // awnings open by day from May to September; flags on the holidays
+    const day = env.dayOfYear || 172;
+    const summer = day >= 121 && day <= 273;
+    const target = summer && (env.night || 0) < 0.5 ? 1 : 0;
+    this.U.uSigAwning.value = target;
+    let hol = 0;
+    for (const [a, b] of HOLIDAYS) if (day >= a && day <= b) hol = 1;
+    this.U.uSigFlags.value = hol;
+    this._timer -= dt;
+    if (this._timer > 0) return;
+    this._timer = 0.25;
+    const cam = ctx.camera.position;
+    for (const g of this._meshes) g.visible = this._near(g, cam);
+  },
+
+  dispose() {
+    if (this._unsub) this._unsub();
+    if (this._off) this._off();
+    if (this.bodyMaterial) this.bodyMaterial.dispose();
+    if (this.glyphMaterial) this.glyphMaterial.dispose();
+    if (this._plainGlyphMaterial) this._plainGlyphMaterial.dispose();
+    if (this.texture) this.texture.dispose();
+    if (this._ctx && this._ctx.world.signage) delete this._ctx.world.signage;
+  },
+
+  /** The public object at `ctx.world.signage`. */
+  _api() {
+    const self = this;
+    return {
+      FACE,
+      ICONS,
+      ready: this.ready,
+      get metrics() {
+        return self.metrics;
+      },
+      get texture() {
+        return self.texture;
+      },
+      get glyphMaterial() {
+        return self.glyphMaterial;
+      },
+      /** Lay out a line on the atlas (see signage/text.js `layout`). */
+      layout: (text, opts) => layout(self.metrics, text, opts),
+      /** Lay out a line that must fit `maxW` (see signage/text.js `fitLine`); null when it cannot. */
+      fitLine: (text, opts) => fitLine(self.metrics, text, opts),
+      /**
+       * A mesh of one line of text in its own frame: x right, y up, facing +z, baseline at y = 0.
+       * @param {string} text
+       * @param {{cap?: number, face?: number, color?: string|number[], align?: 'left'|'center'|'right',
+       *   maxW?: number, lit?: number, fade?: boolean, depth?: number, layers?: number, side?: string|number[]}} [o]
+       *   `lit`: light class of writer.js `LIT` (1 lit after dark, 2 always); `fade: false` keeps the text at every
+       *   distance (it uses its own material then)
+       * @returns {import('three').Mesh|null}
+       */
+      makeText(text, o = {}) {
+        const cap = o.cap || 0.1;
+        const face = o.face === undefined ? FACE.sansBold : o.face;
+        const l = o.maxW ? fitLine(self.metrics, text, { face, cap, maxW: o.maxW, minCap: cap * 0.5 }) : layout(self.metrics, text, { face, cap });
+        if (!l || !l.cells.length) return null;
+        const gw = new GlyphWriter(self.metrics);
+        const a = o.align === 'center' ? -l.w / 2 : o.align === 'right' ? -l.w : 0;
+        const col = typeof o.color === 'string' ? hex(o.color) : o.color || [240, 240, 236];
+        const side = typeof o.side === 'string' ? hex(o.side) : o.side;
+        gw.line(new Frame([0, 0, 0], [1, 0, 0], [0, 0, 1]), l, a, 0, 0, { col, lit: o.lit || 0, layers: o.layers, depth: o.depth, side });
+        return glyphMesh(gw.data(), o.fade === false ? self._plainMaterial() : self.glyphMaterial);
+      },
+      /** A glyph mesh from a `GlyphWriter`'s data (built anywhere, e.g. in a worker). */
+      glyphMesh: (data, opts = {}) => glyphMesh(data, opts.fade === false ? self._plainMaterial() : self.glyphMaterial),
+      /** What hangs on a tile: `[{k, id, x, y, z, t}]`, tile-local. */
+      items: (key) => self._items.get(key) || [],
+      /** Items within `r` metres of world point (x, z), with world positions. */
+      itemsNear(x, z, r = 20) {
+        const T = self._ctx.city.tileSize;
+        const out = [];
+        for (const [key, list] of self._items) {
+          const [i, j] = key.split('_').map(Number);
+          const ox = i * T;
+          const oz = -j * T;
+          if (x < ox - r || x > ox + T + r || z > oz + r || z < oz - T - r) continue;
+          for (const it of list) {
+            const wx = ox + it.x;
+            const wz = oz + it.z;
+            if ((wx - x) ** 2 + (wz - z) ** 2 <= r * r) out.push({ ...it, x: wx, z: wz, tile: key });
+          }
+        }
+        return out;
+      },
+      /** Counters: tiles, triangles, glyph instances, what was placed, atlas size and time. */
+      stats() {
+        return {
+          tiles: self._meshes.size,
+          drawCalls: [...self._meshes].reduce((s, g) => s + (g.visible ? g.children.length : 0), 0),
+          triangles: self._stats.triangles,
+          glyphs: self._stats.glyphs,
+          glyphTriangles: self._stats.glyphs * 2,
+          workerMsPerTile: self._stats.builds ? Math.round(self._stats.ms / self._stats.builds) : 0,
+          counts: { ...self._stats.counts },
+          atlas: { width: self.metrics.width, height: self.metrics.height, bytes: self.metrics.width * self.metrics.height, gpuBytesWithMips: Math.round(self.metrics.width * self.metrics.height * 4 / 3), ms: self._atlasMs, where: self._atlasWhere },
+          distance: self._distance,
+          density: self._density,
+        };
+      },
+    };
+  },
+
+  _plainMaterial() {
+    if (!this._plainGlyphMaterial) {
+      this._plainGlyphMaterial = makeGlyphMaterial({ ...this.U, uSigFade: { value: new Vector2(1e6, 1e6 + 10) } });
+    }
+    return this._plainGlyphMaterial;
+  },
+};
+
+export default sys;

@@ -43,7 +43,6 @@ export const ATLAS_COLS = 32;
 const STACK_SANS = '"Helvetica Neue", Helvetica, Arial, "Liberation Sans", Inter, "DejaVu Sans", sans-serif';
 const STACK_SERIF = '"Times New Roman", Times, "Liberation Serif", "DejaVu Serif", "PT Serif", serif';
 const STACK_SCRIPT = '"Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", "Liberation Serif", serif';
-const STACK_COND = '"Arial Narrow", "Liberation Sans Narrow", "Roboto Condensed", "DejaVu Sans Condensed", Arial, "Liberation Sans", sans-serif';
 
 /** Faces of the atlas, in cell order. `css(px)` is the canvas font. */
 export const FACES = Object.freeze([
@@ -52,7 +51,8 @@ export const FACES = Object.freeze([
   { name: 'serif', css: (px) => `400 ${px}px ${STACK_SERIF}` },
   { name: 'serifBold', css: (px) => `700 ${px}px ${STACK_SERIF}` },
   { name: 'script', css: (px) => `italic 400 ${px}px ${STACK_SCRIPT}` },
-  { name: 'condBold', css: (px) => `700 ${px}px ${STACK_COND}` },
+  // condensed capitals: the bold grotesque drawn 80 % wide (a narrow system face is rarely installed)
+  { name: 'condBold', css: (px) => `700 ${px}px ${STACK_SANS}`, sx: 0.8 },
 ]);
 export const FACE = Object.freeze({ sansBold: 0, sans: 1, serif: 2, serifBold: 3, script: 4, condBold: 5 });
 
@@ -266,11 +266,18 @@ export function buildAtlas(makeCanvas) {
     if (xBox.actualBoundingBoxAscent > 0) face.xh = xBox.actualBoundingBoxAscent / EM_PX;
     for (let k = 0; k < n; k++) {
       const ch = CHARSET[k];
-      face.adv[k] = g.measureText(ch).width / EM_PX;
+      const sx = FACES[fi].sx || 1;
+      face.adv[k] = (g.measureText(ch).width * sx) / EM_PX;
       if (ch === ' ') continue;
       g.clearRect(0, 0, CELL, CELL);
       g.fillStyle = '#fff';
-      g.fillText(ch, baseX, baseY);
+      if (sx !== 1) {
+        g.save();
+        g.translate(baseX, baseY);
+        g.scale(sx, 1);
+        g.fillText(ch, 0, 0);
+        g.restore();
+      } else g.fillText(ch, baseX, baseY);
       blit(fi * n + k);
     }
   }

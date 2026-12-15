@@ -1,8 +1,8 @@
 /**
  * The last step of the image: exposure, tone mapping, a restrained grade and a faint vignette, as one
- * `postprocessing` Effect (merged into the same shader as the bloom that comes before it).
+ * `postprocessing` Effect (in the same pass as the bloom, whose glow it adds itself, see below).
  *
- * Input: linear, scene-referred colour (the half-float frame of the composer, bloom already added).
+ * Input: linear, scene-referred colour (the half-float frame of the composer, sanitized before the bloom).
  * Output: linear display-referred colour in 0..1; the composer's last pass encodes it to sRGB and dithers.
  *
  * - exposure: `uExposure` = the user's `render.exposure` x the automatic `env.exposure` (post.js smooths it);
@@ -12,16 +12,51 @@
  * - grade (`uGrade` 0..1): a gentle S-curve around middle grey, slightly cooler shadows and warmer highlights,
  *   and the night vision of the eye: under a dark sky the dim parts of the picture lose colour and drift
  *   towards blue (Purkinje shift) while lamps and lit windows keep theirs;
- * - vignette (`uVignette`): darkens the corners by a few per cent, like a lens.
+ * - vignette (`uVignette`): darkens the corners by a few per cent, like a lens;
+ * - bloom: with a bloom map (`new FinalEffect({ bloom })`) the glow is added here, cleaned per pixel, instead of
+ *   by the BloomEffect's own blend (post.js sets that to `DST`), so that even a NaN made inside the bloom's mip
+ *   chain only takes the glow away and can never paint a black block over the picture.
+ *
+ * NaN and infinity: one bad pixel in the bloom input becomes a black rectangle over a quarter of the screen (the
+ * bloom's lowest mip level). `SanitizeEffect` cleans the frame before the bloom; the test is on the bits of each
+ * channel (`floatBitsToUint`), because fast-math GPU compilers (Metal on macOS, ANGLE on D3D) may fold isnan()
+ * and isinf() to false. Both effects use `BlendFunction.SRC`: postprocessing's default blend, `mix(input, output,
+ * opacity)`, gives NaN * 0 = NaN back for a NaN input, which is what defeated the old guard everywhere.
  */
-import { Effect } from 'postprocessing';
+import { Effect, BlendFunction } from 'postprocessing';
 import { Uniform, Vector3 } from 'three';
 
 /** Tone mapping curves by name; the values are the `uMode` of the shader. */
 export const TONE_MODES = Object.freeze({ none: 0, neutral: 1, aces: 2, agx: 3 });
 
-const FRAG = /* glsl */ `
-uniform float exposure;
+/**
+ * GLSL: a colour made safe. NaN and -inf become 0, +inf becomes `hi` (a blown highlight stays white), negative
+ * becomes 0. The test is on the bits (exponent all ones = NaN or infinite), which a fast-math compiler cannot fold
+ * away; isnan()/isinf() are kept only as an extra. Exported for the unit test (tests/post-sanitize.test.js).
+ */
+export const CLEAN_GLSL = /* glsl */ `
+float vwClean1( float x, float hi ) {
+	uint b = floatBitsToUint( x );
+	if ( ( b & 0x7f800000u ) == 0x7f800000u || isnan( x ) || isinf( x ) ) return b == 0x7f800000u ? hi : 0.0;
+	return max( x, 0.0 );
+}
+vec3 vwClean( vec3 c, float hi ) {
+	return vec3( vwClean1( c.r, hi ), vwClean1( c.g, hi ), vwClean1( c.b, hi ) );
+}
+`;
+
+/** Largest finite half float: the most a pixel of the half-float frame can hold. */
+const HALF_MAX = '65504.0';
+
+/** @param {boolean} bloom */
+const frag = (bloom) => /* glsl */ `
+${bloom ? `#ifdef FRAMEBUFFER_PRECISION_HIGH
+uniform mediump sampler2D bloomMap;
+#else
+uniform lowp sampler2D bloomMap;
+#endif
+uniform float bloomIntensity;
+` : ''}uniform float exposure;
 uniform float mode;
 uniform float grade;
 uniform float night;
@@ -115,9 +150,15 @@ float gradeLuma( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
+${CLEAN_GLSL}
+
 void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) {
 
-	vec3 c = max( inputColor.rgb, vec3( 0.0 ) ) * exposure;
+	// The frame was sanitized before the bloom; this keeps anything that got past it (or a bad value made by the
+	// bloom's own chain) to its own pixel instead of passing NaN on to the tone curve, SMAA and the canvas.
+	vec3 c = vwClean( inputColor.rgb, ${HALF_MAX} );
+${bloom ? `	c += vwClean( texture2D( bloomMap, uv ).rgb, ${HALF_MAX} ) * bloomIntensity;
+` : ''}	c *= exposure;
 
 	// Night vision, before the curve: dim light loses its colour and turns bluish; lit things keep theirs.
 	if ( night > 0.001 ) {
@@ -161,13 +202,11 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
 
 const SANITIZE = /* glsl */ `
 uniform float maxValue;
-
+${CLEAN_GLSL}
 void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) {
 
-	vec3 c = inputColor.rgb;
-	// One NaN or infinite pixel from any material would be spread over the whole frame by the bloom.
-	if ( any( isnan( c ) ) || any( isinf( c ) ) ) c = vec3( 0.0 );
-	c = max( c, vec3( 0.0 ) );
+	// One NaN or infinite pixel from any material would be spread over a quarter of the frame by the bloom.
+	vec3 c = vwClean( inputColor.rgb, maxValue );
 	// Nothing needs to be brighter than this to read as white after tone mapping; capping it keeps a
 	// single over-bright emitter (a signal, a lamp seen from below) from flooding its surroundings with bloom.
 	float m = max( c.r, max( c.g, c.b ) );
@@ -178,20 +217,39 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
 `;
 
 /**
- * Cleans the HDR frame before bloom and ambient occlusion read it: NaN and infinities become black, and the
- * brightest channel is capped at `maxValue` (in scene units; post.js sets it to 16 / exposure).
+ * Cleans the HDR frame before bloom and ambient occlusion read it: NaN and -inf become black, +inf and the
+ * brightest channel are capped at `maxValue` (in scene units; post.js sets it to 16 / exposure). Its output
+ * replaces the input (`BlendFunction.SRC`): a blend that mixes the input back in would bring the NaN back.
  */
 export class SanitizeEffect extends Effect {
   constructor() {
-    super('VwSanitizeEffect', SANITIZE, { uniforms: new Map([['maxValue', new Uniform(16)]]) });
+    super('VwSanitizeEffect', SANITIZE, {
+      blendFunction: BlendFunction.SRC,
+      uniforms: new Map([['maxValue', new Uniform(16)]]),
+    });
   }
 }
 
-/** Exposure, tone mapping, grade, vignette. */
+/**
+ * Exposure, tone mapping, grade, vignette; with `bloom` (a BloomEffect whose own blend is `DST`) also the glow.
+ */
 export class FinalEffect extends Effect {
-  constructor() {
-    super('VwFinalEffect', FRAG, {
+  /**
+   * @param {Object} [o]
+   * @param {import('postprocessing').BloomEffect|null} [o.bloom] add this bloom's map (`bloomIntensity` sets its strength)
+   */
+  constructor(o = {}) {
+    const bloom = o.bloom || null;
+    const extra = bloom
+      ? [
+          ['bloomMap', new Uniform(bloom.texture)],
+          ['bloomIntensity', new Uniform(1)],
+        ]
+      : [];
+    super('VwFinalEffect', frag(!!bloom), {
+      blendFunction: BlendFunction.SRC,
       uniforms: new Map([
+        ...extra,
         ['exposure', new Uniform(1)],
         ['mode', new Uniform(TONE_MODES.neutral)],
         ['grade', new Uniform(1)],

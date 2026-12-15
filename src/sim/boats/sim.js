@@ -26,6 +26,8 @@ const NIGHT_TYPES = new Set(['neva', 'banquet']);
 export const ONE_WAY = new Set(['Зимняя канавка']);
 /** where a boat waits for a one-way stretch to clear: bow this far before its mouth, m */
 const ONE_WAY_HOLD = 38;
+/** Who gives way to whom at a crossing: small craft, canal boats, river ships (by length). */
+const rank = (len) => (len >= 25 ? 2 : len >= 15 ? 1 : 0);
 /** Types that call at the landings. */
 const STOPPING = { fontanka: 0.45, moika: 0.45, neva: 0.35, banquet: 0.15, taxi: 0.3 };
 
@@ -73,6 +75,8 @@ export class BoatSim {
     this._id = 1;
     /** bridge id -> boat id holding a narrow passage */
     this.reserved = new Map();
+    /** bridge -> { id, seen }: the boat that has waited for it longest goes next */
+    this.resQueue = new Map();
     /** landing key -> boat id moored or approaching */
     this.landingBusy = new Map();
     /** landing keys where the player waits: boats call there */
@@ -98,15 +102,16 @@ export class BoatSim {
       e._oneWay = [];
       let start = -1;
       for (let k = 0; k <= R.n; k++) {
-        const nm = k < R.n ? R.net.edges[R.edge[k]].name : '';
-        const on = ONE_WAY.has(nm);
+        const ed = k < R.n ? R.net.edges[R.edge[k]] : null;
+        // (the connector out to the middle of the river is open water: the boats wait on it)
+        const on = ed !== null && ONE_WAY.has(ed.name) && !ed.connector;
         if (on && start < 0) start = k;
         if (!on && start >= 0) {
           const name = R.net.edges[R.edge[start]].name;
           const a = start, b = k - 1;
           let st = this.oneWay.get(name);
           if (!st) {
-            st = { ax: R.x[b] - R.x[a], az: R.z[b] - R.z[a], dir: 0, boats: new Set() };
+            st = { ax: R.x[b] - R.x[a], az: R.z[b] - R.z[a], dir: 0, boats: new Set(), waitDir: 0, waitT: 0 };
             this.oneWay.set(name, st);
           }
           const dir = (R.x[b] - R.x[a]) * st.ax + (R.z[b] - R.z[a]) * st.az >= 0 ? 1 : -1;
@@ -118,7 +123,7 @@ export class BoatSim {
   }
 
   /** Speed limit at the mouth of a one-way stretch; registers the boat inside it. */
-  _oneWayLimit(b, vt) {
+  _oneWayLimit(b, vt, dt) {
     b.owAhead = Infinity;
     const segs = b.r._oneWay;
     if (!segs || !segs.length) return vt;
@@ -148,8 +153,15 @@ export class BoatSim {
         else if (id !== b.id && st.dir !== g.dir) against = true;
       }
       if (!st.boats.size) st.dir = 0;
-      if (against) {
+      // a convoy one way does not starve the far end: after a long wait there, no one else goes in
+      const starved = !against && st.boats.size > 0 && !st.boats.has(b.id) && st.waitDir === -g.dir && st.waitT > 50;
+      if (against || starved) {
         st.boats.delete(b.id);
+        if (against) {
+          if (st.waitDir !== g.dir) st.waitT = 0;
+          st.waitDir = g.dir;
+          st.waitT += dt;
+        }
         // wait well back from the mouth: the boat coming out swings wide when it turns
         vt = Math.min(vt, Math.max(0, (ahead - ONE_WAY_HOLD) * 0.2));
         b.why = 'oneway';
@@ -160,6 +172,7 @@ export class BoatSim {
         if (ahead < ONE_WAY_HOLD + 8) {
           st.boats.add(b.id);
           st.dir = g.dir;
+          if (st.waitDir === g.dir) (st.waitDir = 0), (st.waitT = 0);
         }
       }
     }
@@ -447,6 +460,8 @@ export class BoatSim {
     const L = b.t.length;
     R.sample(b.s, b.d, _o);
     const i = _o.i;
+    b.why = '';
+    b.queued = false;
     let vt = this._cruise(b, i);
     // bends: lateral acceleration limit over the way ahead
     const look = Math.max(20, b.v * 8) + L * 0.5;
@@ -459,6 +474,7 @@ export class BoatSim {
     // bridges ahead: slow down under canal bridges, move across into the high part, take turns
     let dTarget = 0;
     let ilo = -Infinity, ihi = Infinity, inZone = false, nearBridge = false;
+    let alo = -Infinity, ahi = Infinity;
     const vc = vesselClass(b.t);
     for (const c of R.crossings) {
       const ahead = R.wrap(c.s - b.s + R.length / 2) - R.length / 2;
@@ -472,6 +488,8 @@ export class BoatSim {
       const want = Math.max(iv[0], Math.min(iv[1], 0));
       if (Math.abs(want) > Math.abs(dTarget)) dTarget = want;
       nearBridge = true;
+      alo = Math.max(alo, iv[0]);
+      ahi = Math.min(ahi, iv[1]);
       if (Math.abs(ahead) < c.reach + L * 0.6 + 4) {
         inZone = true;
         ilo = Math.max(ilo, iv[0]);
@@ -483,14 +501,19 @@ export class BoatSim {
       if (Math.abs(want) > 0.8) {
         const holder = this.reserved.get(c.bridge);
         const hb = holder && holder !== b.id ? this._byId(holder) : null;
-        if (hb && hb.stall < 8) {
+        const q = this.resQueue.get(c.bridge);
+        const queued = q && q.id !== b.id && this.time - q.seen < 1 && holder !== b.id;
+        if ((hb && hb.stall < 8) || (queued && ahead > 0)) {
           if (ahead > 0) {
-            vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6 - 12) * 0.25));
-            b.why = 'res:' + holder;
+            vt = Math.min(vt, Math.max(0, (ahead - c.reach - L * 0.6 - 22) * 0.25));
+            b.why = 'res:' + (hb ? holder : q.id);
+            // the first to wait goes next, so a file of boats one way does not shut out the other way
+            if (!q || this.time - q.seen >= 1 || q.id === b.id) this.resQueue.set(c.bridge, { id: b.id, seen: this.time });
           }
         } else if (ahead < 40 + L) {
           this.reserved.set(c.bridge, b.id);
           b.heldBy = c.bridge;
+          if (q && q.id === b.id) this.resQueue.delete(c.bridge);
         }
       }
       if (ahead < -(c.reach + L * 0.55) && this.reserved.get(c.bridge) === b.id) this.reserved.delete(c.bridge);
@@ -533,8 +556,7 @@ export class BoatSim {
     }
     // other boats: follow the one ahead, give way to the one coming
     if (b.mode === MODE.RUN) {
-      b.why = '';
-      vt = this._oneWayLimit(b, vt);
+      vt = this._oneWayLimit(b, vt, dt);
       vt = this._traffic(b, vt, dTarget);
     }
     // speed
@@ -544,7 +566,8 @@ export class BoatSim {
     b.vt = vt;
     if (b.mode === MODE.RUN) {
       b.stall = b.v < 0.05 ? b.stall + dt : 0;
-      if (b.stall > 40) {
+      // (waiting for a one-way canal is no jam: a file of boats there takes minutes)
+      if (b.stall > (b.why === 'oneway' || (b.queued && b.why.startsWith('follow')) ? 240 : 40)) {
         // a jam that does not clear: the boat leaves (out of sight only)
         this.stats.stalls++;
         b.stall = 0;
@@ -552,8 +575,15 @@ export class BoatSim {
       }
     }
     // lateral
-    if (b.mode === MODE.RUN && !nearBridge) b.dt = b.pass < Infinity ? Math.min(dTarget, b.pass) : dTarget + (b.dodge || 0);
-    else b.dt = dTarget;
+    if (b.mode === MODE.RUN) {
+      b.dt = b.pass < Infinity ? Math.min(dTarget, b.pass) : dTarget + (b.dodge || 0);
+      // never move across into a boat alongside
+      const sl = b.sideLo ?? -Infinity, sh = b.sideHi ?? Infinity;
+      if (sl <= sh) b.dt = Math.max(sl, Math.min(sh, b.dt));
+      else b.dt = (sl + sh) * 0.5;
+      // before a bridge the way across leads into the part of the span that is high enough
+      if (nearBridge && alo <= ahi) b.dt = Math.max(alo, Math.min(ahi, b.dt));
+    } else b.dt = dTarget;
     const lat = Math.min(1.2, 0.25 + b.v * 0.35) * dt;
     b.d += Math.max(-lat, Math.min(lat, b.dt - b.d));
     const bounds = R.bounds(i, (this._bb || (this._bb = [0, 0])));
@@ -602,29 +632,40 @@ export class BoatSim {
     const m = b.t.beam * 0.5 + 0.5;
     const wide = R.half[_o2.i] * 2 > 50;
     let passD = Infinity;
+    let sideLo = -Infinity, sideHi = Infinity;
     const test = (ox, oz, ohx, ohz, olen, obeam, ov, ovx, ovz, moving, oid, ob) => {
       const dx = ox - b.x, dz = oz - b.z;
-      const room = (b.t.beam + obeam) * 0.5 + 1.2;
+      const along = dx * b.hx + dz * b.hz;
+      if (along < -(L + olen) * 0.5 - 3 || along > look + olen / 2 + 30) return;
+      const lat = -dx * b.hz + dz * b.hx;
+      const dot = b.hx * ohx + b.hz * ohz;
+      // its half extent across my heading and along it (a boat lying across my way is as wide as it is long)
+      const ca = Math.abs(dot), sa = Math.abs(b.hx * ohz - b.hz * ohx);
+      const latExt = olen * 0.5 * sa + obeam * 0.5 * ca;
+      const alongExt = olen * 0.5 * ca + obeam * 0.5 * sa;
+      const room = b.t.beam * 0.5 + latExt + 1.2;
+      // alongside (not crossing): the side it is on is closed to me
+      if (ca > 0.3 && Math.abs(along) < L * 0.5 + alongExt + 2 && Math.abs(lat) < room + 1.5) {
+        if (lat > 0) sideHi = Math.min(sideHi, b.d + lat - room);
+        else sideLo = Math.max(sideLo, b.d + lat + room);
+      }
       if (ob !== null && ob.r === b.r && moving && Math.abs(ob.d - b.d) < room) {
         // the same route: the order and the distance along it decide, which also holds in sharp bends
-        if (dx * dx + dz * dz > (look + olen) * (look + olen)) return;
         const ds = R.wrap(ob.s - b.s + R.length / 2) - R.length / 2;
         if (ds <= 0) return;
         const gs = ds - (L + olen) * 0.5;
         if (gs > look) return;
         const lim = ov + (gs - 5 - b.v * 2) * 0.25;
-        if (lim < vt) b.why = 'follow:' + oid;
+        if (lim < vt) (b.why = 'follow:' + oid), (b.queued = ob.why === 'oneway' || ob.queued);
         vt = Math.min(vt, Math.max(0, lim));
         if (gs < 3) block = true;
         return;
       }
-      const along = dx * b.hx + dz * b.hz;
-      if (along < -(L + olen) * 0.5 - 3 || along > look + olen / 2) return;
-      const lat = -dx * b.hz + dz * b.hx;
-      if (Math.abs(lat) > room + 6) return;
-      const dot = b.hx * ohx + b.hz * ohz;
-      const gap = along - (L + olen) * 0.5;
-      if (!moving || dot > 0.3) {
+      if (along > look + olen / 2) return;
+      const gap = along - L * 0.5 - alongExt;
+      // the same way, or standing still across it: follow it or pass it
+      if (!moving || dot > 0.6 || (ov < 0.3 && dot > -0.85)) {
+        if (Math.abs(lat) > room + 6) return;
         // a boat waiting at the mouth of a one-way canal I do not enter is passed like a moored one
         const parked = ob !== null && ob.why === 'oneway' && ov < 0.15 && !(b.owAhead < 150);
         // pass it on the left where the water allows (a pontoon, a moored boat, a slower boat on wide water)
@@ -633,7 +674,8 @@ export class BoatSim {
           if (target >= bounds[0] + m) {
             passD = Math.min(passD, target);
             if (!moving && Math.abs(lat) < room) vt = Math.min(vt, b.t.canal ? 1.8 : 3.5);
-            return;
+            // overtaking: keep the distance until out beside it
+            if (!moving || Math.abs(lat) >= room) return;
           }
         }
         if (along <= 0 || Math.abs(lat) > room) return;
@@ -647,15 +689,16 @@ export class BoatSim {
         return;
       }
       // coming towards or crossing: closest approach of the two tracks
+      if (Math.abs(lat) > look) return;
       const rvx = ovx - b.hx * b.v, rvz = ovz - b.hz * b.v;
       const rv2 = rvx * rvx + rvz * rvz;
       const tc = rv2 > 1e-4 ? -(dx * rvx + dz * rvz) / rv2 : 0;
       if (tc < 0 || tc > 25) return;
       const cx = dx + rvx * tc, cz = dz + rvz * tc;
       const miss = Math.hypot(cx, cz);
-      const need = dot < -0.3 ? room : (L + olen) * 0.5 + 2;
+      const need = dot < -0.85 ? room : (L + olen) * 0.5 + 2;
       if (miss > need) return;
-      if (dot < -0.3) {
+      if (dot < -0.85) {
         // head on: both keep right; where there is no room the smaller (or later) one waits
         const shift = need - miss + 0.5;
         if (b.d + shift <= bounds[1] - m) right = Math.max(right, shift);
@@ -665,9 +708,14 @@ export class BoatSim {
           vt = Math.min(vt, Math.max(0, (gap - 15) * 0.15));
           b.why = 'yield:' + oid;
         }
-      } else if (lat > 0 || (Math.abs(lat) < 2 && b.id > oid)) {
-        // crossing: the one that has the other on its starboard side gives way
-        vt = Math.min(vt, Math.max(0, (gap - 6) * 0.12));
+      } else if (rank(L) < rank(olen) || (rank(L) === rank(olen) && (lat > 0 || (Math.abs(lat) < 2 && b.id > oid)))) {
+        // crossing: small craft keep out of the way of the big ships; between equals the one that has the
+        // other on its starboard side gives way. It stops short of where the two tracks cross until the
+        // other is through
+        const cr = b.hx * ohz - b.hz * ohx;
+        let stopAt = gap - 6;
+        if (Math.abs(cr) > 0.2) stopAt = (dx * ohz - dz * ohx) / cr - (obeam + L) * 0.5 - 4;
+        vt = Math.min(vt, Math.max(0, stopAt * 0.15));
         b.why = 'cross:' + oid;
       }
     };
@@ -683,6 +731,8 @@ export class BoatSim {
     }
     b.pass = passD;
     b.dodge = right;
+    b.sideLo = sideLo;
+    b.sideHi = sideHi;
     if (block) vt = 0;
     void dTarget;
     return vt;

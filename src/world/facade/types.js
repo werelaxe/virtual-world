@@ -174,21 +174,30 @@ export function seriesOf(b, box, house) {
 
 /**
  * Generation of an industrial building (3.14): `mill` red-brick works before 1917, `frame` Soviet concrete
- * frame with strip glazing, `shed` 1990s+ sandwich panels.
+ * frame with strip glazing, `shed` 1990s+ sandwich panels. The data gives most factories no year and the era
+ * `soviet` by default, so without a year the material and the neighbourhood decide: a district of pre-1917
+ * houses (`prior`, the share of them around) is a district of red-brick mills.
  * @param {Object} b Building or Part
  * @param {Object} [house]
- * @param {string} [colorKey] palette id of the wall colour (a brick colour keeps a building a mill)
+ * @param {number} [prior] share 0..1 of pre-1917 houses around the building
  */
-export function industrialGeneration(b, house, colorKey) {
+export function industrialGeneration(b, house, prior = 0.5) {
   const yr = Number(b.yr || (house && house.yr)) || 0;
-  const era = b.era || (house && house.era) || 'historic';
   const from = b.arData !== undefined ? b.arData : house && house.arData;
+  const m = String(b.m || (house && house.m) || '');
+  const bid = b.b !== undefined ? b.b : b.id;
   if (yr && yr < 1918) return 'mill';
   if (from && /baroque|classicism|eclectic|brick_style|art_nouveau|neoclassical/.test(from)) return 'mill';
-  if (yr >= 1992 || era === 'modern') return 'shed';
-  if (yr >= 1918 || era === 'soviet') return 'frame';
-  if (colorKey && /brick/.test(colorKey)) return 'mill';
-  return hashFloat('industrial-gen', b.b !== undefined ? b.b : b.id) < 0.55 ? 'mill' : 'frame';
+  if (yr >= 1992) return 'shed';
+  if (yr >= 1918) return 'frame';
+  if (/metal|sandwich|steel/.test(m)) return 'shed';
+  if (/concrete|panel|glass/.test(m)) return 'frame';
+  const u = hashFloat('industrial-gen', bid);
+  if (/brick/.test(m)) return u < 0.8 ? 'mill' : 'frame';
+  if ((b.era || (house && house.era)) === 'modern') return 'shed';
+  const pMill = 0.3 + 0.55 * Math.max(0, Math.min(1, prior));
+  if (u < pMill) return 'mill';
+  return u < pMill + (1 - pMill) * 0.85 ? 'frame' : 'shed';
 }
 
 /**

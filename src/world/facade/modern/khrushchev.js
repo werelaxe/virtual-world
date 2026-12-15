@@ -160,7 +160,7 @@ export function compose(vp) {
 }
 
 /** Entrances every section of the yard side: stair column, steel door, canopy (3.11). */
-function planEntrances(vp, seg, sectionLen) {
+export function planEntrances(vp, seg, sectionLen) {
   const n = seg.N;
   if (!n) return 0;
   const mapped = (seg.entrances || []).filter((e) => e.type !== 'shop').map((e) => e.s);

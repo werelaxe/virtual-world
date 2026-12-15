@@ -10,7 +10,7 @@ import { srgbToLinearByte, hexToRgb } from '../../palette.js';
 import { hashFloat } from '../../../core/rng.js';
 import {
   SURF_SHEET, SHEET_DOOR, SHEET_RIBS, SHEET_PANEL, SHEET_GARAGE, SHEET_SHUTTER, SHEET_SECTIONAL, MARK_INTERCOM,
-  LEAF_STEEL, LEAF_STEEL_PLAIN, LEAF_GARAGE, LEAF_SHUTTER, LEAF_SECTIONAL, LEAF_GLASS, LIT_HOME, LIT_NEVER, LIT_SHOP,
+  LEAF_STEEL, LEAF_STEEL_PLAIN, LEAF_GARAGE, LEAF_SHUTTER, LEAF_SECTIONAL, LEAF_GLASS, LEAF_OPEN, LIT_HOME, LIT_NEVER, LIT_SHOP,
   MAT_PANEL_PAINT,
 } from '../modern/consts.js';
 
@@ -76,7 +76,7 @@ export function sheetLeaf(E, seg, op, w, leaf) {
     W.surf(SURF_DOOR, 0, 2).col(lin('#2b2d2f'));
     W.cell(6, (x1 - x0) / 0.02, (y1 - y0) / 0.04, h).win(0, LIT_SHOP << 2, 0, 0);
     W.face(x0, y0, x1, y1, w, 0, 0, 1, 1);
-  } else return false;
+  } else if (leaf !== LEAF_OPEN) return false;
   return true;
 }
 

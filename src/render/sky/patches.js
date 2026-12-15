@@ -152,7 +152,9 @@ function patchFog() {
 	uniform vec4 uVwFogC;
 	#define VW_FOG_PARS
 	vec3 vwFogColor( vec3 ray ) {
-		float az = dot( normalize( ray.xz + vec2( 1e-4 ) ), uVwFogC.xy ) * 0.5 + 0.5;
+		// clamped: exactly away from the sun the rounded dot goes a hair under -1, and pow() of a negative is NaN
+		// on Metal and D3D (a black rectangle through the bloom); SwiftShader happens to return a number
+		float az = clamp( dot( normalize( ray.xz + vec2( 1e-4 ) ), uVwFogC.xy ) * 0.5 + 0.5, 0.0, 1.0 );
 		return mix( uVwFogA.rgb, uVwFogB.rgb, pow( az, uVwFogB.a ) * uVwFogC.z );
 	}`,
   );

@@ -182,7 +182,7 @@ export function buildBlock(k, g, env, spec) {
             g.face(k.openingOutline({ x, y: s.sill, w: s.w, h: s.h, head: 'round' }, 4).map((p) => [p[0], p[1], 0.03]));
           }
           g.pop();
-          if (statueParts) g.put(nicheStatue, x, s.sill + 0.05, g.near ? -s.w * 0.22 : 0.05, 0, Math.min(1, (s.h * 0.78) / 2.4));
+          if (statueParts && g.near) g.put(nicheStatue, x, s.sill + 0.05, -s.w * 0.22, 0, Math.min(1, (s.h * 0.78) / 2.4));
         }
       });
     });

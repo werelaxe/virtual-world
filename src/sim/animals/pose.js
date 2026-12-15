@@ -22,7 +22,8 @@
  * iF  paw angles FL, FR, HL, HR
  * iG  tail: pitch at the base, curl (pitch change base to tip), side (yaw change base to tip), wave amplitude
  * iH  look (coat), scale, ears flattened 0..1, eyes open 0..1
- * iI  arch of the back, random seed 0..1, waterline (model y; 0 = not swimming), sniffing 0..1
+ * iI  arch of the back, random seed 0..1, waterline (model y; 0 = not swimming; < 0 perched: the tail may
+ *     hang below the feet), sniffing 0..1
  * ```
  */
 

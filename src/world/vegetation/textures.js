@@ -14,7 +14,9 @@ import { Rng } from '../../core/rng.js';
 import { LEAF } from './species.js';
 
 export const ATLAS_GRID = 4;
-const CELL = 256;
+/** Pixels of one atlas cell. */
+export const LEAF_CELL_PX = 256;
+const CELL = LEAF_CELL_PX;
 
 function makeCanvas(w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);

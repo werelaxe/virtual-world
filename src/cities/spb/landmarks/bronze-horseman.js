@@ -160,7 +160,7 @@ export function build(k, env) {
   const horseman = () =>
     fineRider(g, {
       h: H,
-      pose: { base: 'rear', pitch: 38, FL: [72, -115], FR: [55, -100], HL: [16, -22], HR: [6, -8], neck: 24 },
+      pose: { base: 'rear', pitch: 38, FL: [72, -115], FR: [55, -100], HL: [16, -22], HR: [6, -8], neck: 24, turn: 7 },
       tail: false,
       rider: {
         pose: { base: 'command', armR: [84, 22, 4], armL: [30, 15, 70], look: -6, lean: -4 },

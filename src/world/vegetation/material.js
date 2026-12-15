@@ -44,7 +44,7 @@ import {
 } from 'three';
 import { extendMaterial, defineChunk } from '../../core/shader.js';
 import { SPECIES, SPECIES_COUNT, foliage, summerColor } from './species.js';
-import { ATLAS_GRID } from './textures.js';
+import { ATLAS_GRID, LEAF_CELL_PX } from './textures.js';
 import { IMPOSTOR_MARGIN, IMPOSTOR_TOP } from './impostor.js';
 
 /** Texels per species row of the species texture. */
@@ -131,7 +131,7 @@ vec3 vegFoliage(vec4 ph, float d) {
   if (ph.x < -500.0) return vec3(0.0, 0.0, 1.0);
   float fall0 = ph.y + (ph.z - ph.y) * 0.6;
   if (d < 200.0) {
-    return vec3(1.0 - smoothstep(ph.x - 8.0, ph.x + 4.0, d), 0.0, 0.25 + 0.75 * smoothstep(ph.x - 6.0, ph.x + 20.0, d));
+    return vec3(1.0 - smoothstep(ph.x - 12.0, ph.x + 2.0, d), 0.0, 0.4 + 0.6 * smoothstep(ph.x - 8.0, ph.x + 16.0, d));
   }
   return vec3(smoothstep(fall0, ph.w, d), smoothstep(ph.y, ph.z, d), 1.0);
 }
@@ -292,7 +292,7 @@ bool vegSurface(out vec3 col, out float kind) {
     vec4 t = texture2D(uVegBarkTex, vec2(vVegUv.x, vVegUv.y * 0.6));
     float st = bark.w;
     vec3 b = bark.rgb;
-    if (st < 0.5) col = b * (0.5 + 0.65 * t.r);
+    if (st < 0.5) col = b * (0.62 + 0.6 * t.r);
     else if (st < 1.5) {
       col = mix(vec3(0.03, 0.03, 0.028), b, t.g);
       col = mix(b * (0.35 + 0.4 * t.r), col, smoothstep(0.6, 2.2, vVegB.z)); // dark, cracked foot of a birch
@@ -323,7 +323,12 @@ bool vegSurface(out vec3 col, out float kind) {
     return true;
   }
   float tw = inside > 0.5 && vVegC.z > 0.99 ? t.a : texture2D(uVegLeaves, (c0 + clamp(uv, 0.004, 0.996)) / ${ATLAS_GRID}.0).a;
-  if (tw > 0.45) {
+  // fine twigs melt away down the mip chain: once the cell is minified, test their coverage stochastically, so a
+  // bare crown keeps its grey haze of twigs at any distance instead of turning into a few sticks
+  vec2 fw = fwidth(vVegUv) * ${LEAF_CELL_PX}.0;
+  float mip = clamp(log2(max(max(fw.x, fw.y), 1.0)) * 0.5, 0.0, 1.0);
+  float thr = mix(0.45, 0.04 + 0.5 * vegDither(gl_FragCoord.yx + 5.3), mip);
+  if (tw * (1.0 + 0.8 * mip) > thr) {
     col = bark.rgb * 0.7;
     kind = 1.0;
     return true;
@@ -395,7 +400,7 @@ export function createTreeMaterial(shared, fam, lod) {
           float snow = uSnow * up * (vegKind < 1.5 ? 1.0 : evergreen * 0.85);
           if (vegKind < 1.5) vc *= 1.0 - 0.35 * uWetness;
           vc = mix(vc, vec3(0.86, 0.88, 0.92), clamp(snow, 0.0, 0.92));
-          diffuseColor.rgb = vc * mix(0.42, 1.0, vVegA.y);
+          diffuseColor.rgb = vc * mix(vegKind < 0.5 ? 0.62 : 0.42, 1.0, vVegA.y);
         }`,
       },
       roughnessmap_fragment: { after: 'roughnessFactor = vegKind > 1.5 ? 0.78 - 0.3 * vegSp(1, vVegA.w).w : 0.92;' },
@@ -511,7 +516,8 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
     return true;
   }
   vec4 w = mix(vegImpCell(2.0, uv), vegImpCell(3.0, uv), top);
-  if (w.r > 0.4) {
+  // the wood cells hold the twigs as a coverage: a dithered test keeps the haze of a bare crown
+  if (w.r > 0.12 + 0.6 * vegDither(gl_FragCoord.yx + 5.3)) {
     col = vegSp(4, sp).rgb * 0.75;
     ao = w.b / max(w.r, 0.004);
     kind = 1.0;

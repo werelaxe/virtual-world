@@ -5,9 +5,16 @@
  *
  *   RenderPass (optionally multisampled)
  *   -> sanitize: NaN and infinities out, values capped at 16 (exposed), so no pixel can flood the bloom
- *   -> N8AO ambient occlusion (optional, `post.ao`)
- *   -> EffectPass [ bloom (added in HDR), final (exposure, tone mapping, grade, vignette: post/final.js) ]
+ *   -> N8AO ambient occlusion (optional, `post.ao`) -> sanitize again (what the AO pass made or let through)
+ *   -> EffectPass [ bloom (its mip chain only), final (bloom added in HDR, exposure, tone mapping, grade,
+ *      vignette: post/final.js) ]
  *   -> EffectPass [ SMAA ] (optional, `post.aa`), dithered to hide banding in the sky and in soft shadows
+ *
+ * NaN: one bad pixel in what the bloom reads becomes a black rectangle over a quarter of the screen (its lowest
+ * mip level). So the bloom's input is always the output of a sanitize pass, whatever the settings; the sanitize
+ * tests the bits of every channel (fast-math GPU compilers, Metal and D3D, may compile isnan() away) and replaces
+ * its input (blend SRC); and the final effect adds the bloom map cleaned per pixel, so even a NaN made inside the
+ * bloom chain only takes the glow away. `scripts/nan-scan.mjs` checks a pose.
  *
  * The chain owns tone mapping (`ownsToneMapping`): the renderer stays at NoToneMapping and the final effect
  * applies `render.toneMapping` and `render.exposure` x `env.exposure`. With `post.enabled` off (the low preset)
@@ -105,7 +112,8 @@ const state = {
   /** @type {EffectComposer|null} */ composer: null,
   /** @type {BloomEffect|null} */ bloom: null,
   /** @type {FinalEffect|null} */ final: null,
-  /** @type {SanitizeEffect|null} */ sanitize: null,
+  /** Sanitize effects of the chain (before the AO, and after it when AO is on). @type {SanitizeEffect[]} */
+  sanitizers: [],
   ao: null,
   /** Structure the composer was built for, to know when to rebuild. */
   built: '',
@@ -136,7 +144,7 @@ function disposeChain() {
   state.composer = null;
   state.bloom = null;
   state.final = null;
-  state.sanitize = null;
+  state.sanitizers = [];
   state.ao = null;
   state.built = '';
 }
@@ -153,8 +161,8 @@ function buildChain(ctx) {
     stencilBuffer: false,
   });
   composer.addPass(new RenderPass(scene, camera));
-  const sanitize = new SanitizeEffect();
-  composer.addPass(new EffectPass(camera, sanitize));
+  const sanitizers = [new SanitizeEffect()];
+  composer.addPass(new EffectPass(camera, sanitizers[0]));
 
   if (settings.get('post.ao') && state.aoModule) {
     try {
@@ -173,17 +181,22 @@ function buildChain(ctx) {
       c.screenSpaceRadius = false;
       composer.addPass(ao);
       state.ao = ao;
+      // the bloom reads this pass's output directly: clean it again (a NaN made by N8AO, or let through by it)
+      const again = new SanitizeEffect();
+      composer.addPass(new EffectPass(camera, again));
+      sanitizers.push(again);
     } catch (err) {
       console.warn('[post] ambient occlusion unavailable:', err && err.message);
       state.ao = null;
     }
   }
 
-  // Without bloom its mip chain is not built at all.
+  // Without bloom its mip chain is not built at all. With it, the bloom effect only runs its mip chain (blend
+  // DST: not in the shader); the final effect adds the result, cleaned per pixel.
   const bloom =
     settings.get('post.bloom') > 0.001
       ? new BloomEffect({
-          blendFunction: BlendFunction.ADD,
+          blendFunction: BlendFunction.DST,
           luminanceThreshold: BLOOM_THRESHOLD,
           luminanceSmoothing: BLOOM_SMOOTHING,
           mipmapBlur: true,
@@ -192,7 +205,7 @@ function buildChain(ctx) {
           levels: 7,
         })
       : null;
-  const final = new FinalEffect();
+  const final = new FinalEffect({ bloom });
   const main = bloom ? new EffectPass(camera, bloom, final) : new EffectPass(camera, final);
   composer.addPass(main);
   let last = main;
@@ -205,7 +218,7 @@ function buildChain(ctx) {
   composer.setSize();
 
   state.composer = composer;
-  state.sanitize = sanitize;
+  state.sanitizers = sanitizers;
   state.bloom = bloom;
   state.final = final;
   state.built = structureKey(settings);
@@ -302,7 +315,10 @@ export default {
     // Exposure: the user's value times the automatic one, eased like an eye (a few seconds), but a jump of
     // the clock or a teleport snaps.
     const auto = settings.get('post.autoExposure') ? env.exposure : 1;
-    const target = (settings.get('render.exposure') || 1) * (auto > 0 ? auto : 1);
+    const user = settings.get('render.exposure');
+    // a NaN or infinite exposure would reach every shader uniform below: never let one in
+    const target = (Number.isFinite(user) && user > 0 ? user : 1) * (Number.isFinite(auto) && auto > 0 ? auto : 1);
+    if (!(state.exposure > 0) || !Number.isFinite(state.exposure)) state.exposureInit = false;
     if (!state.exposureInit || ctx.engine.shot || Math.abs(Math.log(target / state.exposure)) > 0.35) {
       state.exposure = target;
       state.exposureInit = true;
@@ -315,7 +331,8 @@ export default {
 
     const final = state.final;
     if (!final) return;
-    state.sanitize.uniforms.get('maxValue').value = MAX_EXPOSED / Math.max(state.exposure, 0.05);
+    const maxValue = MAX_EXPOSED / Math.max(state.exposure, 0.05);
+    for (const s of state.sanitizers) s.uniforms.get('maxValue').value = maxValue;
     const u = final.uniforms;
     u.get('exposure').value = state.exposure;
     const tm = TONE_MODES[settings.get('render.toneMapping')];
@@ -324,13 +341,16 @@ export default {
     u.get('grade').value = grading;
     u.get('vignette').value = 0.11 * grading;
     // The black offset of the neutral curve eases off as the sky darkens (the night lives in the low values).
-    u.get('toe').value = 0.04 - 0.025 * clamp(env.skyDark, 0, 1);
+    const skyDark = Number.isFinite(env.skyDark) ? clamp(env.skyDark, 0, 1) : 0;
+    u.get('toe').value = 0.04 - 0.025 * skyDark;
     // Night vision only once the sky is truly dark (not in the White Nights).
-    u.get('night').value = grading * clamp(env.skyDark, 0, 1) * smoothstep(0.2, 0.9, env.night);
+    u.get('night').value = grading * skyDark * (Number.isFinite(env.night) ? smoothstep(0.2, 0.9, env.night) : 0);
 
     const bloom = state.bloom;
     if (bloom) {
       bloom.intensity = BLOOM_BASE * settings.get('post.bloom');
+      u.get('bloomIntensity').value = bloom.intensity;
+      u.get('bloomMap').value = bloom.texture;
       bloom.luminanceMaterial.threshold = BLOOM_THRESHOLD / Math.max(state.exposure, 0.05);
       bloom.luminanceMaterial.smoothing = BLOOM_SMOOTHING / Math.max(state.exposure, 0.05);
     }

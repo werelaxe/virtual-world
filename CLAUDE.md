@@ -85,6 +85,8 @@ listed systems (plus their deps) — use it to test your system in isolation.
   buildings by OSM id (far skyline, collision extras, info lookups) must skip `ctx.world.landmarks.isReplaced(id)`
   and list `landmarks` in its deps.** A NaN in any shader output blacks out the whole frame through bloom on
   SwiftShader: normalise normals and guard divisions.
+  On Metal and D3D (fast math) `isnan()`/`isinf()` can be compiled away and `pow(x<0, y)` is NaN: guard with
+  `floatBitsToUint` bit tests, never feed a pass output into bloom without the sanitize pass (`scripts/nan-scan.mjs`).
 - Shared runtime services, read their file headers before use: `ctx.world.nav` (src/sim/nav.js: lanes, routing,
   occupancy registry, signals, transit routes), `ctx.world.weather` (src/render/weather.js), `ctx.ui`
   (src/ui/ui.js: hints, cards), `ctx.world.landmarks`, `ctx.audio` (src/audio/engine.js: `playAt`, `loopOn`),

@@ -244,7 +244,7 @@ function growPath(family, start, d, maxLen, steps, bend, rng, reach = 0.95) {
   let dd = d;
   const step = maxLen / steps;
   for (let k = 0; k < steps; k++) {
-    dd = norm(add(dd, add(bend, [(rng.next() - 0.5) * 0.25, (rng.next() - 0.5) * 0.15, (rng.next() - 0.5) * 0.25])));
+    dd = norm(add(dd, add(bend, [(rng.next() - 0.5) * 0.38, (rng.next() - 0.5) * 0.2, (rng.next() - 0.5) * 0.38])));
     const q = add(p, mul(dd, step));
     const r = envelope(family, q[1]);
     const inside = Math.hypot(q[0], q[2]) <= r * reach && q[1] < FAMILY_SHAPE[family].top * 0.99;
@@ -314,7 +314,7 @@ function broadleaf(family, lod, rng) {
     }
     const trunkR = trunkPath.map((p, k) => girth * (1.25 - 0.55 * (k / tSteps)) * (k === 0 ? 1.18 : 1));
     if (leader) for (let k = 0; k < trunkR.length; k++) trunkR[k] = girth * (1.2 - 1.0 * (k / tSteps)) + 0.002;
-    tube(b, trunkPath, trunkR, full ? 9 : 5, { pivot: [0, 0, 0], level: 0, ao: barkAo, phase: 0, vScale: 6 });
+    tube(b, trunkPath, trunkR, full ? 7 : 4, { pivot: [0, 0, 0], level: 0, ao: barkAo, phase: 0, vScale: 6 });
 
     // limbs
     const nLimb = leader ? (full ? 8 : 5) : family === FAMILY.DOME ? (full ? 6 : 4) : full ? 5 : 3;
@@ -356,14 +356,14 @@ function broadleaf(family, lod, rng) {
   const branches = [];
   for (const L of limbs) {
     const n = L.path.length;
-    const radii = L.path.map((p, k) => L.radius * (1 - 0.75 * (k / (n - 1))) + 0.0015);
-    tube(b, L.path, radii, full ? 6 : 4, { pivot: L.pivot, level: 1, ao: (p) => 0.5 + 0.3 * depthIn(family, p), phase: L.phase, vScale: 6 });
+    const radii = L.path.map((p, k) => L.radius * (1 - 0.86 * Math.pow(k / (n - 1), 0.8)) + 0.0006);
+    tube(b, L.path, radii, full ? 5 : 3, { pivot: L.pivot, level: 1, ao: (p) => 0.5 + 0.3 * depthIn(family, p), phase: L.phase, vScale: 6 });
     branches.push({ path: L.path, pivot: L.pivot, phase: L.phase, radius: L.radius });
     if (!full) continue;
     // branches off the limb
-    const nb = family === FAMILY.SHRUB ? 2 : 3 + Math.floor(rng.next() * 2);
+    const nb = family === FAMILY.SHRUB ? 2 : 4 + Math.floor(rng.next() * 2);
     for (let q = 0; q < nb; q++) {
-      const t = 0.3 + 0.55 * ((q + rng.next() * 0.5) / nb);
+      const t = 0.28 + 0.62 * ((q + rng.next() * 0.5) / nb);
       const p0 = pointAlong(L.path, t);
       const tg = tangentAlong(L.path, t);
       const side = norm(cross(tg, [0, 1, 0]));
@@ -373,8 +373,8 @@ function broadleaf(family, lod, rng) {
       const lenB = (family === FAMILY.SHRUB ? 0.35 : 0.5) * len(sub(L.path[L.path.length - 1], L.path[0])) * (0.6 + 0.5 * rng.next());
       const path = growPath(family, p0, d, lenB, 3, [0, family === FAMILY.NARROW ? 0.08 : 0.02, 0], rng, 1.0);
       if (path.length < 2) continue;
-      const r0 = L.radius * (1 - 0.75 * t) * 0.6 + 0.001;
-      tube(b, path, path.map((p, k) => r0 * (1 - 0.8 * (k / (path.length - 1))) + 0.0008), 4, {
+      const r0 = L.radius * (1 - 0.8 * t) * 0.55 + 0.0008;
+      tube(b, path, path.map((p, k) => r0 * (1 - 0.85 * (k / (path.length - 1))) + 0.0004), 3, {
         pivot: L.pivot,
         level: 2,
         ao: (p) => 0.5 + 0.35 * depthIn(family, p),
@@ -386,13 +386,31 @@ function broadleaf(family, lod, rng) {
   }
 
   // leaf cards on the skin of the crown, each tied by a twig to the nearest branch
-  const cardsN = family === FAMILY.SHRUB ? (full ? 70 : 22) : family === FAMILY.NARROW ? (full ? 120 : 30) : full ? 130 : 30;
-  const sizeBase = (family === FAMILY.NARROW ? 0.42 : family === FAMILY.SHRUB ? 0.42 : 0.4) * s.radius * (full ? 1 : 1.75);
+  const cardsN = family === FAMILY.SHRUB ? (full ? 70 : 22) : family === FAMILY.NARROW ? (full ? 130 : 30) : full ? 150 : 30;
+  const sizeBase = (family === FAMILY.NARROW ? 0.38 : family === FAMILY.SHRUB ? 0.42 : 0.35) * s.radius * (full ? 1 : 1.95);
   const samples = [];
   for (const B of branches) {
     for (let k = 0; k <= 8; k++) samples.push({ p: pointAlong(B.path, k / 8), B });
   }
   let made = 0;
+  for (const B of branches) {
+    if (made >= cardsN * 0.45) break;
+    const n = B.path.length;
+    if (n < 2) continue;
+    const tip = B.path[n - 1];
+    const tg = norm(sub(tip, B.path[n - 2]));
+    const size = sizeBase * (0.85 + 0.3 * rng.next());
+    // the full model hangs the cluster past the tip, the cheap one (bigger cards) a little inside it
+    const c = full ? add(tip, mul(tg, size * 0.3)) : pointAlong(B.path, 0.8);
+    c[1] = Math.min(Math.max(c[1], size * 0.72), s.top + 0.1 - size * 0.5);
+    const outv = norm([c[0] + 1e-4, (c[1] - centre[1]) * 0.6 + 0.12, c[2]]);
+    let nn = norm(add(outv, [(rng.next() - 0.5) * 1.2, (rng.next() - 0.5) * 0.8, (rng.next() - 0.5) * 1.2]));
+    if (family === FAMILY.NARROW) nn = norm([nn[0], nn[1] * 0.5, nn[2]]);
+    let up = norm(add(tg, [0, 0.2, 0]));
+    if (Math.abs(dot(up, nn)) > 0.95) up = [0, 1, 0];
+    card(b, c, nn, up, size, { centre, sphere: 0.7, pivot: B.pivot, phase: B.phase, id: rng.next(), ao, aspect: 1 });
+    made++;
+  }
   let tries = 0;
   while (made < cardsN && tries < cardsN * 40) {
     tries++;
@@ -416,7 +434,7 @@ function broadleaf(family, lod, rng) {
     }
     if (!best) break;
     const size = sizeBase * (0.75 + 0.5 * rng.next()) * (0.8 + 0.3 * dn);
-    c[1] = Math.max(c[1], size * 0.42); // no card under the ground
+    c[1] = Math.max(c[1], size * 0.72); // no card under the ground, however it is turned
     // orientation: outwards from the crown, randomly tilted
     const out = norm([c[0] + (rng.next() - 0.5) * 0.2, (c[1] - centre[1]) * 0.6 + 0.12, c[2] + (rng.next() - 0.5) * 0.2]);
     let n = norm(add(out, [(rng.next() - 0.5) * 1.4, (rng.next() - 0.5) * 1.0, (rng.next() - 0.5) * 1.4]));
@@ -434,7 +452,7 @@ function broadleaf(family, lod, rng) {
     });
     // a short twig from the card towards its branch (full model only), so that a bare crown is joined up;
     // long ones would read as straight wires
-    if (full && bd > size * 0.4 && bd < size * 1.8 && family !== FAMILY.SHRUB && rng.next() < 0.6) {
+    if (full && bd > size * 0.4 && bd < size * 1.8 && family !== FAMILY.SHRUB && rng.next() < 0.45) {
       const toward = norm(sub(best.p, c));
       const from = add(c, mul(toward, size * 0.25));
       const to = add(c, mul(toward, Math.min(bd, size * 1.1)));

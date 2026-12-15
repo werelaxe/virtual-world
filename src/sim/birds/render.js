@@ -143,7 +143,7 @@ void vwBird(out vec3 wp, out vec3 wn) {
   qn.xz = vec2(qn.x * cl + qn.z * sl, qn.z * cl - qn.x * sl);
   // pecking: the body tips about the hips and the neck reaches down
   float tp = uTime * 2.3 + phase * 31.0;
-  float pulse = step(0.42, vwBirdHash(floor(tp) + phase * 7.0)) * pow(sin(fract(tp) * 3.14159265), 2.0);
+  float pulse = step(0.42, vwBirdHash(floor(tp) + phase * 7.0)) * pow(max(sin(fract(tp) * 3.14159265), 0.0), 2.0);
   float pk = iC.w * pulse * uBirdGait2.z;
   float a1 = pk * 0.42 * notLeg;
   float c1 = cos(a1); float s1 = sin(a1);
@@ -251,7 +251,7 @@ const FRAG_COLOR = /* glsl */ `
     birdCol *= 1.0 - birdMottle * smoothstep(0.38, 0.62, bn);
   }
   if (vBirdFx.x > 0.001) {
-    float bf = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 1.3);
+    float bf = pow(max(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0), 1.3);
     birdCol = mix(birdCol, mix(uBirdIridA, uBirdIridB, clamp(bf * 1.6, 0.0, 1.0)), vBirdFx.x * 0.7);
   }
   diffuseColor.rgb = birdCol;

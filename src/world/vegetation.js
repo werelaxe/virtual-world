@@ -57,8 +57,8 @@ const SETTINGS = [
     max: 120,
     step: 5,
     unit: 'м',
-    default: 45,
-    presets: { low: 25, medium: 35, high: 45, ultra: 70 },
+    default: 38,
+    presets: { low: 20, medium: 30, high: 38, ultra: 60 },
   },
   {
     key: 'vegetation.modelDistance',
@@ -95,8 +95,8 @@ const SETTINGS = [
     max: 80,
     step: 5,
     unit: 'м',
-    default: 30,
-    presets: { low: 0, medium: 18, high: 30, ultra: 45 },
+    default: 25,
+    presets: { low: 0, medium: 15, high: 25, ultra: 40 },
   },
   {
     key: 'vegetation.grassDensity',

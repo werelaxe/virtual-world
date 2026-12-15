@@ -24,7 +24,7 @@
 import { MODELS, SECTION_TYPES, MAT, PART, PART_COUNT, WIRE } from './catalog.js';
 
 /** Texels (vec4) of shader parameters per section type. */
-export const PARAM_TEXELS = 10;
+export const PARAM_TEXELS = 11;
 
 /** Levels of detail of the sections. */
 export const SECTION_LODS = Object.freeze([
@@ -289,7 +289,9 @@ export function sectionParams(m, si) {
   set(8, sideBoard, si, m.sections.length, g.rr);
   // pillar phase: a pillar just behind the cab window; interior from behind the cab to the rear
   const cabEnd = g.cab ? g.z0 + Math.max(1.3, g.rf + 0.9) : g.z0 + 0.12;
-  set(9, (g.cab ? g.z0 + 1.0 : g.z0 + 0.45) + (s.L % m.pillar) * 0.0, cabEnd, g.z1 - 0.12, s.pole !== undefined ? s.pole + g.z0 : 99);
+  set(9, g.cab ? g.z0 + 1.0 : g.z0 + 0.45, cabEnd, g.z1 - 0.12, s.pole !== undefined ? s.pole + g.z0 : 99);
+  // wheel radius; z of the rear window end of the interior; does the section end in a rear window; mode bits
+  set(10, m.rw || 0.47, g.rearEnd ? g.z1 - 0.12 : g.z1 + 1, m.retro ? 1 : 0, m.floor > 0.5 ? 1 : 0);
   return out;
 }
 

@@ -48,14 +48,14 @@ export const LEAF = Object.freeze({
 
 /** @type {Species[]} */
 export const SPECIES = [
-  { id: 'lime', ru: 'липа', family: FAMILY.EGG, leaf: LEAF.HEART, width: 0.6, base: 0.3, trunk: 0.5, bark: '#4a4844', barkStyle: 0, tint: [1, 1, 1], autA: '#d9b63a', autB: '#c9a83a', pheno: [135, 258, 282, 302], gloss: 0.2, flower: ['#c8c86a', 183, 197] },
+  { id: 'lime', ru: 'липа', family: FAMILY.EGG, leaf: LEAF.HEART, width: 0.6, base: 0.3, trunk: 0.5, bark: '#58534b', barkStyle: 0, tint: [1, 1, 1], autA: '#d9b63a', autB: '#c9a83a', pheno: [135, 258, 282, 302], gloss: 0.2, flower: ['#c8c86a', 183, 197] },
   { id: 'poplar', ru: 'тополь', family: FAMILY.NARROW, leaf: LEAF.OVATE, width: 0.4, base: 0.35, trunk: 0.85, bark: '#6a645a', barkStyle: 0, tint: [0.88, 0.96, 0.9], autA: '#a9a848', autB: '#c4b048', pheno: [135, 268, 292, 304], gloss: 0.7, flower: null },
-  { id: 'maple', ru: 'клён', family: FAMILY.DOME, leaf: LEAF.PALMATE, width: 0.8, base: 0.25, trunk: 0.45, bark: '#57534c', barkStyle: 0, tint: [1.04, 1.02, 0.96], autA: '#e0a030', autB: '#c9552a', pheno: [125, 262, 280, 298], gloss: 0.3, flower: ['#b8c83a', 118, 130] },
+  { id: 'maple', ru: 'клён', family: FAMILY.DOME, leaf: LEAF.PALMATE, width: 0.8, base: 0.25, trunk: 0.45, bark: '#625d55', barkStyle: 0, tint: [1.04, 1.02, 0.96], autA: '#e0a030', autB: '#c9552a', pheno: [125, 262, 280, 298], gloss: 0.3, flower: ['#b8c83a', 118, 130] },
   { id: 'boxelder', ru: 'клён ясенелистный', family: FAMILY.DOME, leaf: LEAF.PINNATE, width: 0.75, base: 0.2, trunk: 0.3, bark: '#6b6658', barkStyle: 0, tint: [1.08, 1.06, 0.9], autA: '#c9b040', autB: '#a8a440', pheno: [128, 258, 278, 296], gloss: 0.2, flower: null },
-  { id: 'elm', ru: 'вяз', family: FAMILY.DOME, leaf: LEAF.SMALL, width: 0.7, base: 0.4, trunk: 0.7, bark: '#4c463e', barkStyle: 0, tint: [0.95, 0.98, 0.92], autA: '#c8a838', autB: '#b09a3a', pheno: [130, 262, 284, 300], gloss: 0.15, flower: null },
+  { id: 'elm', ru: 'вяз', family: FAMILY.DOME, leaf: LEAF.SMALL, width: 0.7, base: 0.4, trunk: 0.7, bark: '#59524a', barkStyle: 0, tint: [0.95, 0.98, 0.92], autA: '#c8a838', autB: '#b09a3a', pheno: [130, 262, 284, 300], gloss: 0.15, flower: null },
   { id: 'ash', ru: 'ясень', family: FAMILY.EGG, leaf: LEAF.PINNATE, width: 0.6, base: 0.4, trunk: 0.55, bark: '#6a6860', barkStyle: 2, tint: [1.0, 1.0, 0.9], autA: '#b0a848', autB: '#c8b04a', pheno: [145, 258, 272, 286], gloss: 0.25, flower: null },
   { id: 'chestnut', ru: 'каштан', family: FAMILY.DOME, leaf: LEAF.CHESTNUT, width: 0.8, base: 0.22, trunk: 0.55, bark: '#5a5048', barkStyle: 3, tint: [0.92, 1.0, 0.92], autA: '#9a6a30', autB: '#c08a38', pheno: [128, 236, 278, 292], gloss: 0.3, flower: ['#efe8dc', 145, 160] },
-  { id: 'oak', ru: 'дуб', family: FAMILY.DOME, leaf: LEAF.OAK, width: 0.9, base: 0.25, trunk: 1.0, bark: '#3e3a35', barkStyle: 0, tint: [0.9, 0.95, 0.85], autA: '#8a5a2c', autB: '#9c6a34', pheno: [145, 270, 290, 322], gloss: 0.35, flower: null },
+  { id: 'oak', ru: 'дуб', family: FAMILY.DOME, leaf: LEAF.OAK, width: 0.9, base: 0.25, trunk: 1.0, bark: '#4c4740', barkStyle: 0, tint: [0.9, 0.95, 0.85], autA: '#8a5a2c', autB: '#9c6a34', pheno: [145, 270, 290, 322], gloss: 0.35, flower: null },
   { id: 'birch', ru: 'берёза', family: FAMILY.NARROW, leaf: LEAF.SMALL, width: 0.42, base: 0.35, trunk: 0.32, bark: '#dcd8cc', barkStyle: 1, tint: [1.08, 1.06, 0.9], autA: '#d8b83a', autB: '#e0c448', pheno: [125, 250, 270, 292], gloss: 0.3, flower: null },
   { id: 'willow', ru: 'ива', family: FAMILY.DOME, leaf: LEAF.NARROW, width: 0.85, base: 0.2, trunk: 0.6, bark: '#5c5648', barkStyle: 0, tint: [1.0, 1.04, 0.95], autA: '#a8a848', autB: '#c0b44a', pheno: [122, 272, 296, 312], gloss: 0.2, flower: null },
   { id: 'larch', ru: 'лиственница', family: FAMILY.CONIFER, leaf: LEAF.LARCH, width: 0.35, base: 0.25, trunk: 0.5, bark: '#6a4a3a', barkStyle: 3, tint: [1.12, 1.12, 0.92], autA: '#d8a030', autB: '#c89030', pheno: [128, 280, 292, 305], gloss: 0.1, flower: null },
@@ -169,7 +169,7 @@ export function seasonOf(day) {
 /**
  * State of a species' foliage on a day (street.md §11.6).
  * - `fallen`: share of the leaves that are not on the tree (1 = bare). Leaves fall in the order they turn.
- * - `grow`: size of the young leaves, 0.25 .. 1 (they unfold over three weeks in May).
+ * - `grow`: size of the young leaves, 0.4 .. 1 (they unfold over three weeks in May).
  * - `turned`: share of the leaves that have their autumn colour.
  * - `flower`: 0..1 how much of the crown is in flower (lilac, chestnut candles, lime blossom, rowan berries).
  * @param {number} speciesIndex
@@ -184,8 +184,8 @@ export function foliage(speciesIndex, day) {
   if (s.pheno) {
     const [out, t0, t1, bare] = s.pheno;
     const fall0 = t0 + (t1 - t0) * 0.6;
-    fallen = day < 200 ? 1 - smooth(out - 8, out + 4, day) : smooth(fall0, bare, day);
-    grow = day < 200 ? 0.25 + 0.75 * smooth(out - 6, out + 20, day) : 1;
+    fallen = day < 200 ? 1 - smooth(out - 12, out + 2, day) : smooth(fall0, bare, day);
+    grow = day < 200 ? 0.4 + 0.6 * smooth(out - 8, out + 16, day) : 1;
     turned = day < 200 ? 0 : smooth(t0, t1, day);
   }
   let flower = 0;

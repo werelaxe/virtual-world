@@ -210,7 +210,7 @@ export function parseAddress(ad) {
  */
 
 const ABBR = /^[А-ЯЁ]\.[А-ЯЁ]\.$/;
-const upperName = (s) => s.toUpperCase().replace(/(\d)-Я\b/g, '$1-я').replace(/(\d)-Й\b/g, '$1-й').replace(/(\d)-Е\b/g, '$1-е');
+const upperName = (s) => s.toUpperCase().replace(/(\d)-([ЯЙЕ])(?=\s|$)/g, (_, d, e) => `${d}-${e.toLowerCase()}`);
 
 /**
  * How a street name is set on a plate (street.md 3.2: "which word goes large: the proper name").

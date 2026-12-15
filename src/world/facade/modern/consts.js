@@ -61,3 +61,4 @@ export const LEAF_GARAGE = 12;
 export const LEAF_SHUTTER = 13;
 export const LEAF_SECTIONAL = 14;
 export const LEAF_GLASS = 15; // aluminium glazed door of an office or a shop
+export const LEAF_OPEN = 16; // no leaf: an open mouth (a parking ramp), drawn by the module
