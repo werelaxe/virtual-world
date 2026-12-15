@@ -11,10 +11,17 @@ at least 3 vertices, outer ring counter-clockwise, holes clockwise, valid and si
 the tile; land + roads + water covering each tile within 0.5 % without overlapping; areas disjoint and on
 land; required fields and value ranges of buildings, parts, ways, rails, bridges, barriers, props, pois;
 wall flag shape; parts and their parents; bridge parameters consistent across pieces; way `br` references;
-carved passages (`tn` parts in pairs, PASSAGE flags, mouths `ao`); synthesised trees and lamps off the roadway,
-out of the water and out of buildings; far.vwz (every building present, valid footprints); nav.vwz (column
-lengths, node and name references, polylines inside the bounds, bridge ids, routes as connected runs of edges,
-stops); overview.png (size, alpha, manifest block); cities.json next to a bake in public/data.
+carved passages (`tn` parts in pairs, PASSAGE flags, mouths `ao` 2.4 .. 6 m high); entrances on the outline;
+synthesised trees, lamps and signals off the roadway, out of the water and out of buildings; prop and poi
+positions in [0, tile) and bearings in [0, 360) ([0, 180) for road-axis props); far.vwz (every building present,
+valid footprints); nav.vwz (column lengths, node and name references, polylines inside the bounds, bridge ids,
+routes as connected runs of edges with at least 2 stops, border nodes flagged); overview.png (size, alpha,
+manifest block); cities.json next to a bake in public/data.
+
+Cross-layer checks with a budget (BUDGETS: a known residual is tolerated and printed as "tolerated", the check
+fails only when it grows past its share): passage ways running through a ground-level solid (blocked passages),
+steps of more than 0.3 m / 3 m where a way leaves a bridge deck onto another deck or the ground, mapped lamps,
+trees and stops standing inside the roadway.
 """
 from __future__ import annotations
 
@@ -1045,7 +1052,16 @@ def main(argv=None) -> int:
     print(f"  ground partition: worst tile is off by {wp[0]:.5%} ({wp[1]}); tolerance {TOL_PARTITION:.1%}")
     print(f"  passages: {rep.counts['carved buildings']} carved buildings, {rep.counts['passage lower parts']} lower and "
           f"{rep.counts['passage upper parts']} upper parts, {rep.counts['passage mouths']} mouths; synthesised: "
-          f"{rep.counts['synthesised trees']} trees, {rep.counts['synthesised lamps']} lamps")
+          f"{rep.counts['synthesised trees']} trees, {rep.counts['synthesised lamps']} lamps, "
+          f"{rep.counts['synthesised signals']} signals")
+    print(f"  cross-layer: {rep.counts['passage way pieces']} passage way pieces, {rep.counts['bridge joints']} "
+          f"bridge joints (way ends where a deck meets another deck or the ground)")
+    for code, n_warn in rep.warnings.most_common():
+        base, share = BUDGETS.get(code, (None, 0.0))
+        total = rep.counts.get(base, 0) if base else 0
+        print(f"  tolerated: {n_warn} x {code} ({n_warn / max(1, total):.2%} of {total} {base}; budget {share:.0%})")
+        for ex in rep.examples[code][:min(3, args.max_messages)]:
+            print(f"            {ex}")
     total = size
     if far:
         total += far["bytes"]
