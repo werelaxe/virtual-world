@@ -1,0 +1,111 @@
+/**
+ * Named gardens and avenues of the city whose planting the style bible describes (street.md §11.1, §11.4;
+ * landmarks.md §3.16, §3.17). Plain data in planar metres (east, north of the city origin), so that it can be
+ * handed to the workers as it is.
+ *
+ * - `gardens`: a polygon, the species mix of its trees and the style of its mapped hedges
+ *   (`clipped` box hedges, `trellis` the green walls of the Summer Garden, `lilac` unclipped lilac banks).
+ * - `boulevards`: street names whose trees are old lindens with the lower crown lifted over the road.
+ * - `clippedRows`: street names whose mapped tree rows are clipped lindens (Nevsky before Gostiny Dvor).
+ */
+
+/** Rectangle around a centre: half-lengths along a compass bearing and across it. */
+function rect(e, n, bearingDeg, halfLong, halfWide) {
+  const b = (bearingDeg * Math.PI) / 180;
+  const u = [Math.sin(b), Math.cos(b)];
+  const v = [-u[1], u[0]];
+  const at = (a, c) => [e + u[0] * a + v[0] * c, n + u[1] * a + v[1] * c];
+  return [...at(-halfLong, -halfWide), ...at(halfLong, -halfWide), ...at(halfLong, halfWide), ...at(-halfLong, halfWide)];
+}
+
+/** Regular polygon (a round garden). */
+function disc(e, n, r, sides = 12) {
+  const out = [];
+  for (let k = 0; k < sides; k++) {
+    const a = (k / sides) * Math.PI * 2;
+    out.push(e + Math.cos(a) * r, n + Math.sin(a) * r);
+  }
+  return out;
+}
+
+/**
+ * @typedef {Object} GardenRule
+ * @property {string} id
+ * @property {string} name
+ * @property {number[]} ring planar metres, counter-clockwise or not (even-odd test)
+ * @property {Object<string, number>} [mix] species id -> weight for broad-leaved trees
+ * @property {'clipped'|'trellis'|'lilac'} [hedge] style of the mapped hedges inside
+ * @property {number} [hedgeHeight] height of those hedges, metres (overrides the data's default 1.2)
+ * @property {number} [minHeight] the old trees of the garden are at least this tall (the data's synthesised
+ *   heights are generic)
+ */
+
+/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[]}>} */
+export const CITY_GARDENS = {
+  spb: {
+    gardens: [
+      {
+        // landmarks.md §3.16: old lindens 20-26 m closing overhead, trellis walls about 3 m round the bosquets
+        id: 'summer-garden',
+        name: 'Летний сад',
+        ring: [927, 859, 1137, 945, 1223, 376, 1103, 368],
+        mix: { lime: 0.82, oak: 0.07, maple: 0.07, elm: 0.04 },
+        hedge: 'trellis',
+        hedgeHeight: 2.9,
+        minHeight: 17,
+      },
+      {
+        // street.md §11.4: clumps of very old oaks and lindens round a great lawn
+        id: 'mikhailovsky-garden',
+        name: 'Михайловский сад',
+        ring: disc(965, 60, 175, 14),
+        mix: { lime: 0.45, oak: 0.3, maple: 0.12, elm: 0.08, ash: 0.05 },
+        hedge: 'clipped',
+        minHeight: 14,
+      },
+      {
+        // street.md §11.4: old oaks and lindens, lawns, rose beds
+        id: 'alexander-garden',
+        name: 'Александровский сад',
+        ring: [-640, -60, -330, 120, -200, -110, -330, -300, -560, -330],
+        mix: { lime: 0.45, oak: 0.25, maple: 0.14, elm: 0.1, chestnut: 0.06 },
+        hedge: 'clipped',
+      },
+      {
+        // landmarks.md §3.17: lawn panels, gravel, lilac in masses, few tall trees
+        id: 'field-of-mars',
+        name: 'Марсово поле',
+        ring: rect(894, 520, 70, 215, 115),
+        mix: { lime: 0.45, maple: 0.25, ash: 0.1, birch: 0.1, rowan: 0.1 },
+        hedge: 'lilac',
+        hedgeHeight: 2.8,
+      },
+      {
+        // street.md §11.4: a lawn in the hemicycle, banks of lilac at the sides
+        id: 'kazan-square',
+        name: 'Казанская площадь',
+        ring: disc(486, -462, 75, 10),
+        hedge: 'lilac',
+        hedgeHeight: 2.6,
+      },
+    ],
+    boulevards: [
+      'Конногвардейский бульвар',
+      'Большая Конюшенная улица',
+      'Фурштатская улица',
+      'улица Чернышевского',
+      'Большой проспект В.О.',
+      'Большой проспект Васильевского острова',
+      'Адмиралтейский проспект',
+    ],
+    clippedRows: ['Невский проспект'],
+  },
+};
+
+/**
+ * Rules of a city (empty for a city without any).
+ * @param {string} cityId
+ */
+export function cityGardens(cityId) {
+  return CITY_GARDENS[cityId] || { gardens: [], boulevards: [], clippedRows: [] };
+}
