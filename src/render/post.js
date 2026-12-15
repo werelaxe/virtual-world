@@ -161,9 +161,10 @@ function buildChain(ctx) {
       const size = renderer.getDrawingBufferSize(new Vector2());
       const ao = new state.aoModule.N8AOPostPass(scene, camera, size.x || 1, size.y || 1);
       const c = ao.configuration;
-      c.aoRadius = 3.2;
-      c.distanceFalloff = 1.2;
-      c.intensity = 2.2;
+      // street scale: contact shade in window reveals, under cornices and along the foot of the walls
+      c.aoRadius = 2.0;
+      c.distanceFalloff = 1.0;
+      c.intensity = 2.0;
       c.aoSamples = 12;
       c.denoiseSamples = 6;
       c.denoiseRadius = 10;

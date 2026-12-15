@@ -908,7 +908,11 @@ export class Flocks {
     const asleep = this.pres.asleep;
     for (let i = g.birds.length - 1; i >= 0; i--) {
       const b = g.birds[i];
-      if (b.state === ST.FLY) this._fly(g, b, dt);
+      if (b.state === ST.FLY) {
+        this._fly(g, b, dt);
+        // a bird on its way out is gone as soon as nobody can see it any more
+        if (b.next === NX.REMOVE && b.ft > 2 && this._outOfSight(b, cam)) b.state = ST.GONE;
+      }
       b.fade += Math.sign(b.fadeTo - b.fade) * Math.min(Math.abs(b.fadeTo - b.fade), dt * (b.state === ST.HIDDEN ? 4 : 0.8));
       b.still = b.state === ST.PERCH || b.state === ST.SWIM || b.state === ST.GROUND ? (asleep > 0.5 && b.u < asleep ? 1 : 0) : 0;
       if (b.state === ST.GONE) {
@@ -922,6 +926,20 @@ export class Flocks {
       b.call -= dt;
       if (b.call <= 0) this._call(g, b);
     }
+  }
+
+  /** Beyond the sky distance, or more than 60 m off and outside the view cone. */
+  _outOfSight(b, cam) {
+    const dx = b.x - cam.x;
+    const dy = b.y - cam.y;
+    const dz = b.z - cam.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 > this.draw.sky * this.draw.sky) return true;
+    if (d2 < 60 * 60 || cam.fx === undefined) return false;
+    const along = dx * cam.fx + dy * cam.fy + dz * cam.fz;
+    if (along <= 0) return true;
+    const side = Math.sqrt(Math.max(0, d2 - along * along));
+    return side > along * (cam.tan || 1.3) + 3;
   }
 
   /** One bird too many: it leaves (flies off when it can be seen, else it just goes). */
@@ -1141,7 +1159,8 @@ export class Flocks {
         const W = this.world;
         const v = this._view;
         const near = v !== null && Math.abs(b.x - v.x) + Math.abs(b.z - v.z) < 120;
-        b.gT = near ? 0.12 : 0.3;
+        // each bird on its own beat, so that a flock that took off together does not query in the same frame
+        b.gT = (near ? 0.12 : 0.3) * (0.7 + 0.6 * b.u);
         b.gy = Math.max(
           W.top(b.x, b.z),
           W.top(b.x + b.vx * 0.35, b.z + b.vz * 0.35),
@@ -1319,10 +1338,12 @@ export class Flocks {
     b.act = 0;
     b.gT -= dt;
     if (b.gT <= 0) {
-      b.gT = 0.3;
+      b.gT = 0.12;
       b.gy = this.world.ground(b.x, b.z, g.y + 1);
     }
-    b.y += (b.gy + b.lift - b.y) * Math.min(1, dt * 10);
+    // up a kerb at once (feet never sink into it), down it with a small drop
+    const yw = b.gy + b.lift;
+    b.y += (yw - b.y) * Math.min(1, dt * (yw > b.y ? 30 : 10));
     return d;
   }
 
@@ -1484,9 +1505,12 @@ export class Flocks {
     }
     // the best three looked at closely: the band the birds fly in (each keeps its offset from the flock), every
     // 6 m, so that a column or a spire is not missed; the circle goes over the highest thing in it
+    // (in score order, stopping as soon as the next one cannot beat the best: its score2 is never below its score)
     _cands.sort((a, b) => a.score - b.score);
+    let pick = null;
     for (let k = 0; k < 3; k++) {
       const q = _cands[k];
+      if (pick !== null && q.score >= pick.score2) break;
       let roof = 0;
       for (let ring = -1; ring <= 1; ring++) {
         const rr = R0 + ring * (g.r + 4);
@@ -1499,9 +1523,8 @@ export class Flocks {
       }
       q.H = Math.max(q.H, roof + 5);
       q.score2 = q.score + Math.max(0, q.H - H0) * 2;
+      if (pick === null || q.score2 < pick.score2) pick = q;
     }
-    let pick = _cands[0];
-    for (let k = 1; k < 3; k++) if (_cands[k].score2 < pick.score2) pick = _cands[k];
     c.cx = pick.cx;
     c.cz = pick.cz;
     c.cy = g.y;
@@ -1738,9 +1761,16 @@ export class Flocks {
       }
       for (let i = 0; i < g.birds.length; i++) {
         const b = g.birds[i];
-        if (b.state === ST.FLY && b.fm === FM.ORBIT && b.next !== NX.REMOVE) {
+        if (b.state === ST.FLY && b.fm === FM.ORBIT && b.next === NX.ORBIT) {
           b.timer -= dt;
-          if (b.timer <= 0) this._soarTarget(g, b);
+          if (b.timer <= 0) {
+            // nightfall over the Neva: the herring gulls come down to sleep on the water in a raft
+            if (g.site.big && this.pres.gullRaft > b.u) {
+              this._settleOnWater(g, b);
+              continue;
+            }
+            this._soarTarget(g, b);
+          }
           // the circle drifts towards its wanted centre, radius and height
           const k = 1 - Math.exp(-dt * 0.25);
           const mx = (b.tcx - b.ocx) * k;
@@ -1871,6 +1901,22 @@ export class Flocks {
     b.tcz = cz;
     b.tR = R0;
     b.tH = H;
+  }
+
+  /** A soaring gull glides down from its circle onto the water by one of the group's points. */
+  _settleOnWater(g, b) {
+    const R = g.rng;
+    const W = this.world;
+    const pts = g.site.pts;
+    const k = (R.int(0, (pts.length >> 1) - 1) << 1) | 0;
+    b.hx = pts[k] + R.range(-4, 4);
+    b.hz = pts[k + 1] + R.range(-4, 4);
+    if (!W.isWater(b.hx, b.hz)) {
+      b.hx = pts[k];
+      b.hz = pts[k + 1];
+    }
+    b.hy = W.waterY(b.hx, b.hz) + b.lift;
+    this._landFrom(b, NX.SWIM);
   }
 
   /** The highest roof on a circle and at its centre (12 points). */

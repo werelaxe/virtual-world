@@ -1,0 +1,886 @@
+/**
+ * Road traffic (system `traffic`, `ctx.world.traffic`): the moving cars near the player and the parked cars that
+ * line every street (life.md §3, street.md §2.2, README rule 20). The parts live in src/sim/traffic/ and
+ * src/sim/vehicles/:
+ *
+ * - vehicles/catalog.js  body types, shares, colours and liveries (life.md §3.1-3.3);
+ * - vehicles/build.js    procedural bodies at three levels of detail (built in a worker, `vehicles.build`);
+ * - vehicles/batch.js    one instanced draw per level for every body type (vertex-texture geometry), lamps,
+ *                        plates, liveries and dirt in the shader;
+ * - traffic/clock.js     street tiers, lane densities, hour / month / weather factors, kerb occupancy;
+ * - traffic/sim.js       the moving cars on the street graph of `ctx.world.nav`;
+ * - traffic/parked.js    the parked rows, deterministic per street.
+ *
+ * Moving and parked cars share one `VehicleBatch`: the parked cars are its static range (rebuilt when the camera
+ * has moved a few metres or turned a few degrees), the moving ones its dynamic range (every frame). Three draw
+ * calls plus the shadow pass of the nearest level.
+ *
+ * Settings (`Движение`): `traffic.enabled`, `traffic.density`, `traffic.distance`, `traffic.drawDistance`,
+ * `traffic.max`, `traffic.parkedDensity`, `traffic.parkedDistance`, `traffic.lodNear`, `traffic.lodMid`,
+ * `traffic.shadows`, `traffic.sound`, `traffic.headlights`.
+ *
+ * ```js
+ * const T = ctx.world.traffic;
+ * T.stats();            // { moving, drawn, parked, parkedDrawn, lod: [n0, n1, n2], triangles, ms, ... }
+ * T.sim.cars            // the moving cars: { x, y, z, yaw, v, look, lights, why, ... } (traffic/sim.js)
+ * T.lineup([{ x, z, yaw: 45, type: 'sedan', colour: 0x2a4a8a, lights: T.LIGHTS.LOW }]);   // inspection; null ends
+ * ```
+ *
+ * Hooks used when present (checked at every call): `ctx.audio.loopOn / playAt` (engines of the nearest cars,
+ * tyre hiss on a wet road, the far traffic bed, horns), `ctx.world.lampLight.addSource` (headlight pools on the
+ * road at night; see `HeadlightPools` below for the contract).
+ */
+import { Matrix4, Vector3 } from 'three';
+import { VehicleBatch, LIGHTS, linearColours, makePlateAtlas } from './vehicles/batch.js';
+import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
+import { buildAllLods, packLod } from './vehicles/build.js';
+import { TrafficSim, WHY } from './traffic/sim.js';
+import { parkedOnEdge, stopGrid, REC, P } from './traffic/parked.js';
+import { seedFrom } from '../core/rng.js';
+
+const CATEGORY = 'Движение';
+
+/** Instances per level of the shared batch: the nearest level is the expensive one (about 3 000 triangles). */
+const CAPACITY = [96, 900, 3200];
+/** Slots of the nearest level kept for moving cars when the parked rows are laid out. */
+const LOD0_RESERVE = 24;
+/** The parked layout is rebuilt when the camera has moved this far (m) or turned this much (radians). */
+const STATIC_MOVE = 5;
+const STATIC_TURN = (8 * Math.PI) / 180;
+/** Frustum margin of the parked layout: tan of the turn it must survive, per metre of distance. */
+const STATIC_MARGIN = 0.2;
+/** Parked edges generated per frame at most (each is a few dozen records). */
+const PARK_EDGES_PER_FRAME = 40;
+const PARK_TMP = 600;
+
+function defineSettings(settings) {
+  const def = (d) => settings.define({ category: CATEGORY, ...d });
+  def({
+    key: 'traffic.enabled',
+    label: 'Машины на улицах',
+    description: 'Движущиеся и припаркованные автомобили',
+    type: 'bool',
+    default: true,
+  });
+  def({
+    key: 'traffic.density',
+    label: 'Машины: плотность движения',
+    description: 'Доля настоящего числа машин на улицах (1 — как в жизни в этот час)',
+    type: 'range',
+    min: 0,
+    max: 1.5,
+    step: 0.05,
+    default: 0.8,
+    presets: { low: 0.4, medium: 0.6, high: 0.8, ultra: 1 },
+  });
+  def({
+    key: 'traffic.distance',
+    label: 'Машины: радиус движения',
+    description: 'В этом радиусе вокруг вас машины ездят по улицам',
+    type: 'range',
+    min: 100,
+    max: 700,
+    step: 10,
+    unit: 'м',
+    default: 400,
+    presets: { low: 220, medium: 300, high: 400, ultra: 500 },
+  });
+  def({
+    key: 'traffic.drawDistance',
+    label: 'Машины: дальность прорисовки',
+    description: 'Дальше этого расстояния машины не рисуются',
+    type: 'range',
+    min: 100,
+    max: 1500,
+    step: 50,
+    unit: 'м',
+    default: 500,
+    presets: { low: 300, medium: 400, high: 500, ultra: 700 },
+  });
+  def({
+    key: 'traffic.max',
+    label: 'Машины: не больше',
+    description: 'Предел одновременно едущих машин вокруг вас',
+    type: 'range',
+    min: 20,
+    max: 400,
+    step: 10,
+    default: 250,
+    presets: { low: 100, medium: 170, high: 250, ultra: 320 },
+  });
+  def({
+    key: 'traffic.parkedDensity',
+    label: 'Машины: сколько припарковано',
+    description: 'Доля занятых мест у тротуаров (1 — как в жизни)',
+    type: 'range',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    default: 1,
+    presets: { low: 0.5, medium: 0.8, high: 1, ultra: 1 },
+  });
+  def({
+    key: 'traffic.parkedDistance',
+    label: 'Машины: дальность припаркованных',
+    description: 'До этого расстояния видны машины у тротуаров',
+    type: 'range',
+    min: 40,
+    max: 600,
+    step: 10,
+    unit: 'м',
+    default: 300,
+    presets: { low: 120, medium: 200, high: 300, ultra: 450 },
+  });
+  def({
+    key: 'traffic.lodNear',
+    label: 'Машины: полная детализация до',
+    description: 'Ближе этого расстояния у машин зеркала, ручки, диски и номера',
+    type: 'range',
+    min: 5,
+    max: 100,
+    step: 5,
+    unit: 'м',
+    default: 45,
+    presets: { low: 25, medium: 35, high: 45, ultra: 60 },
+  });
+  def({
+    key: 'traffic.lodMid',
+    label: 'Машины: средняя детализация до',
+    description: 'Дальше этого расстояния машины рисуются коробками с огнями',
+    type: 'range',
+    min: 20,
+    max: 400,
+    step: 10,
+    unit: 'м',
+    default: 150,
+    presets: { low: 90, medium: 120, high: 150, ultra: 220 },
+  });
+  def({
+    key: 'traffic.shadows',
+    label: 'Машины: тени',
+    description: 'Ближние машины отбрасывают тени от солнца',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+  def({
+    key: 'traffic.sound',
+    label: 'Машины: звук',
+    description: 'Моторы ближних машин, шум шин на мокрой дороге, гудки',
+    type: 'bool',
+    default: true,
+  });
+  def({
+    key: 'traffic.headlights',
+    label: 'Машины: свет фар на дороге',
+    description: 'Ночью фары ближних машин освещают асфальт',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+}
+
+/* ------------------------------------------------------------------------------------------- helpers */
+
+const _proj = new Matrix4();
+const _inv = new Matrix4();
+const _dir = new Vector3();
+/** Frustum planes as 24 floats (nx, ny, nz, d), filled from the camera every frame. */
+const _planes = new Float32Array(24);
+/** Frustum the parked layout was built for (planes at build time). */
+const _staticPlanes = new Float32Array(24);
+
+function framePlanes(cam, out) {
+  cam.updateMatrixWorld();
+  _inv.copy(cam.matrixWorld).invert();
+  _proj.multiplyMatrices(cam.projectionMatrix, _inv);
+  const m = _proj.elements;
+  const me0 = m[0], me1 = m[1], me2 = m[2], me3 = m[3];
+  const me4 = m[4], me5 = m[5], me6 = m[6], me7 = m[7];
+  const me8 = m[8], me9 = m[9], me10 = m[10], me11 = m[11];
+  const me12 = m[12], me13 = m[13], me14 = m[14], me15 = m[15];
+  setPlane(out, 0, me3 - me0, me7 - me4, me11 - me8, me15 - me12);
+  setPlane(out, 1, me3 + me0, me7 + me4, me11 + me8, me15 + me12);
+  setPlane(out, 2, me3 + me1, me7 + me5, me11 + me9, me15 + me13);
+  setPlane(out, 3, me3 - me1, me7 - me5, me11 - me9, me15 - me13);
+  setPlane(out, 4, me3 - me2, me7 - me6, me11 - me10, me15 - me14);
+  setPlane(out, 5, me3 + me2, me7 + me6, me11 + me10, me15 + me14);
+}
+
+function setPlane(out, i, x, y, z, w) {
+  const l = Math.hypot(x, y, z) || 1;
+  out[i * 4] = x / l;
+  out[i * 4 + 1] = y / l;
+  out[i * 4 + 2] = z / l;
+  out[i * 4 + 3] = w / l;
+}
+
+/** Sphere against the frustum (the far plane is ignored: distances are tested separately). */
+function inPlanes(pl, x, y, z, r) {
+  for (let i = 0; i < 24; i += 4) {
+    if (i === 16) continue;
+    if (pl[i] * x + pl[i + 1] * y + pl[i + 2] * z + pl[i + 3] < -r) return false;
+  }
+  return true;
+}
+
+function setGain(h, v) {
+  if (!h) return;
+  if (typeof h.setGain === 'function') h.setGain(v);
+  else if (typeof h.setVolume === 'function') h.setVolume(v);
+  else if (h.gain && typeof h.gain.setTargetAtTime === 'function') h.gain.setTargetAtTime(v, 0, 0.2);
+  else if (h.gain && 'value' in h.gain) h.gain.value = v;
+}
+
+function stopHandle(h) {
+  if (!h) return;
+  if (typeof h.stop === 'function') h.stop();
+  else if (typeof h === 'function') h();
+}
+
+function srgbToLinear(c) {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+/* -------------------------------------------------------------------------------------- parked rows */
+
+/**
+ * The parked cars around the camera: records per edge of the street graph, generated as the player moves
+ * (a few dozen edges per frame) and laid out into the batch's static range.
+ */
+class ParkedRows {
+  constructor(nav) {
+    this.nav = nav;
+    this.g = nav.streets;
+    /** @type {Map<number, {n: number, recs: Float32Array, x: number, z: number, r: number}>} */
+    this.edges = new Map();
+    this._q = new Int32Array(8192);
+    this._tmp = new Float32Array(PARK_TMP * REC);
+    this._pending = [];
+    this._seen = new Uint32Array(this.g.edgeCount);
+    this._stamp = 0;
+    this._at = { x: Infinity, z: Infinity, r: 0 };
+    this.stops = stopGrid(nav.transit);
+    this.density = 1;
+    this.dayOfYear = 172;
+    this.count = 0;
+    /** Set when records were added or dropped: the static layout must be rebuilt. */
+    this.dirty = true;
+  }
+
+  clear() {
+    this.edges.clear();
+    this._pending.length = 0;
+    this._at.x = Infinity;
+    this.count = 0;
+    this.dirty = true;
+  }
+
+  /** Keep the edges within `r` of (x, z); generate a few missing ones. */
+  update(x, z, r) {
+    const g = this.g;
+    if (!g.edgeCount) return;
+    const at = this._at;
+    if (Math.hypot(x - at.x, z - at.z) > 15 || at.r !== r) {
+      at.x = x;
+      at.z = z;
+      at.r = r;
+      const n = g.edgesInRadius(x, z, r + 40, this._q, 1);
+      const stamp = ++this._stamp;
+      this._pending.length = 0;
+      for (let k = 0; k < n; k++) {
+        const e = this._q[k];
+        this._seen[e] = stamp;
+        if (!this.edges.has(e)) this._pending.push(e);
+      }
+      for (const [e, rec] of this.edges) {
+        if (this._seen[e] !== stamp) {
+          this.edges.delete(e);
+          this.count -= rec.n;
+          this.dirty = true;
+        }
+      }
+      // nearest first
+      const vx = g.nodeX;
+      const vz = g.nodeZ;
+      this._pending.sort((a, b) => {
+        const da = (vx[g.edgeA[a]] - x) ** 2 + (vz[g.edgeA[a]] - z) ** 2;
+        const db = (vx[g.edgeA[b]] - x) ** 2 + (vz[g.edgeA[b]] - z) ** 2;
+        return db - da;
+      });
+    }
+    let budget = PARK_EDGES_PER_FRAME;
+    while (this._pending.length && budget-- > 0) this._make(this._pending.pop());
+  }
+
+  _make(e) {
+    const g = this.g;
+    const n = parkedOnEdge(g, e, { stops: this.stops, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
+    if (n === 0) {
+      this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
+      return;
+    }
+    const recs = this._tmp.slice(0, n * REC);
+    let mx = 0;
+    let mz = 0;
+    for (let k = 0; k < n; k++) {
+      const o = k * REC;
+      mx += recs[o + P.X];
+      mz += recs[o + P.Z];
+      // linear colours once, here
+      for (let c = 0; c < 3; c++) {
+        recs[o + P.PAINT + c] = srgbToLinear(recs[o + P.PAINT + c]);
+        recs[o + P.ACCENT + c] = srgbToLinear(recs[o + P.ACCENT + c]);
+      }
+    }
+    mx /= n;
+    mz /= n;
+    let r = 0;
+    for (let k = 0; k < n; k++) r = Math.max(r, Math.hypot(recs[k * REC + P.X] - mx, recs[k * REC + P.Z] - mz));
+    this.edges.set(e, { n, recs, x: mx, z: mz, r: r + 4 });
+    this.count += n;
+    this.dirty = true;
+  }
+}
+
+/* ------------------------------------------------------------------------------------ headlight pools */
+
+/**
+ * Pools of headlight on the road in front of the nearest moving cars at night, through the lamp-light system
+ * when there is one. Contract used (all optional, checked at every call):
+ * `lampLight.addSource({ x, y, z, dx, dy, dz, color, intensity, range, angle, kind: 'headlight' }) -> handle`;
+ * the handle is moved with `handle.set(params)` or `handle.update(params)` (or `lampLight.updateSource(handle,
+ * params)`) and dropped with `handle.remove()` (or `lampLight.removeSource(handle)`).
+ */
+class HeadlightPools {
+  constructor(ctx, n = 4) {
+    this.ctx = ctx;
+    this.slots = [];
+    for (let i = 0; i < n; i++) this.slots.push({ h: null, p: { x: 0, y: 0.7, z: 0, dx: 0, dy: -0.12, dz: -1, color: 0xfff0d8, intensity: 0, range: 28, angle: 0.55, kind: 'headlight' } });
+    this.failed = false;
+    this._near = [];
+  }
+
+  update(cars, cam, on) {
+    const LL = this.ctx.world && this.ctx.world.lampLight;
+    if (this.failed || !LL || typeof LL.addSource !== 'function') return;
+    try {
+      const near = this._near;
+      near.length = 0;
+      if (on) {
+        for (const c of cars) {
+          if (c.tunnel || !(c.lights & LIGHTS.LOW)) continue;
+          const d2 = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2;
+          if (d2 > 90 * 90) continue;
+          c._d2 = d2;
+          near.push(c);
+        }
+        near.sort((a, b) => a._d2 - b._d2);
+      }
+      for (let i = 0; i < this.slots.length; i++) {
+        const s = this.slots[i];
+        const c = near[i];
+        if (!c) {
+          if (s.h) this._drop(LL, s);
+          continue;
+        }
+        const p = s.p;
+        p.x = c.fx + c.bx * 0.2;
+        p.y = c.y + 0.7;
+        p.z = c.fz + c.bz * 0.2;
+        p.dx = c.bx;
+        p.dz = c.bz;
+        p.intensity = 1;
+        if (!s.h) s.h = LL.addSource(p) || null;
+        else if (typeof s.h.set === 'function') s.h.set(p);
+        else if (typeof s.h.update === 'function') s.h.update(p);
+        else if (typeof LL.updateSource === 'function') LL.updateSource(s.h, p);
+      }
+    } catch (err) {
+      this.failed = true;
+      console.warn('[traffic] headlight pools disabled:', err && err.message);
+    }
+  }
+
+  _drop(LL, s) {
+    if (typeof s.h.remove === 'function') s.h.remove();
+    else if (typeof LL.removeSource === 'function') LL.removeSource(s.h);
+    s.h = null;
+  }
+
+  dispose() {
+    const LL = this.ctx.world && this.ctx.world.lampLight;
+    for (const s of this.slots) {
+      try {
+        if (s.h && LL) this._drop(LL, s);
+      } catch (err) {
+        /* ignore */
+      }
+      s.h = null;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- sound */
+
+/** Engines of the nearest few cars, tyre hiss on a wet road, the far traffic bed and horns (life.md §12). */
+class TrafficSound {
+  constructor(ctx, n = 3) {
+    this.ctx = ctx;
+    this.slots = [];
+    for (let i = 0; i < n; i++) {
+      const pos = { x: 0, y: 0.5, z: 0 };
+      this.slots.push({ pos, get: () => pos, engine: null, tyres: null, ge: 0, gt: 0, car: null });
+    }
+    this.bed = null;
+    this.bedLevel = 0;
+    this.failed = false;
+    this._near = [];
+    this._horns = [];
+    this._hornBudget = 2;
+  }
+
+  update(dt, sim, cam, enabled, wetness) {
+    const A = this.ctx.audio;
+    if (!A || this.failed) return;
+    try {
+      if (!enabled) {
+        this.stopAll();
+        sim.takeHorns(this._horns);
+        this._horns.length = 0;
+        return;
+      }
+      const near = this._near;
+      near.length = 0;
+      let within300 = 0;
+      for (const c of sim.cars) {
+        const d2 = (c.x - cam.x) ** 2 + (c.y - cam.y) ** 2 + (c.z - cam.z) ** 2;
+        if (d2 < 90000 && c.v > 1) within300++;
+        if (d2 < 60 * 60 && !c.tunnel) {
+          c._d2 = d2;
+          near.push(c);
+        }
+      }
+      near.sort((a, b) => a._d2 - b._d2);
+      if (typeof A.loopOn === 'function') {
+        for (let i = 0; i < this.slots.length; i++) {
+          const s = this.slots[i];
+          const c = near[i] || null;
+          s.car = c;
+          const ge = c ? 0.12 + 0.88 * Math.min(1, c.v / 14) : 0;
+          const gt = c ? Math.min(1, wetness * 1.2) * Math.min(1, c.v / 8) : 0;
+          if (c) {
+            s.pos.x = c.x;
+            s.pos.y = c.y + 0.5;
+            s.pos.z = c.z;
+          }
+          if (!s.engine && ge > 0.01) s.engine = A.loopOn('traffic.engine', s.get, { gain: 0, volume: 0 }) || null;
+          if (s.engine) {
+            if (Math.abs(ge - s.ge) > 0.02) {
+              s.ge = ge;
+              setGain(s.engine, ge);
+            }
+            if (c && typeof s.engine.setRate === 'function') s.engine.setRate(0.6 + c.v / 12);
+            if (ge <= 0.01 && s.ge <= 0.03) {
+              stopHandle(s.engine);
+              s.engine = null;
+              s.ge = 0;
+            }
+          }
+          if (!s.tyres && gt > 0.02) s.tyres = A.loopOn('traffic.tyres', s.get, { gain: 0, volume: 0, wet: true }) || null;
+          if (s.tyres) {
+            if (Math.abs(gt - s.gt) > 0.02) {
+              s.gt = gt;
+              setGain(s.tyres, gt);
+            }
+            if (gt <= 0.01 && s.gt <= 0.03) {
+              stopHandle(s.tyres);
+              s.tyres = null;
+              s.gt = 0;
+            }
+          }
+        }
+        // the far bed: 45 + 10 log10(N) dB, at most 72 (life.md §12); as a 0..1 gain over 40..72 dB
+        const db = within300 > 0 ? Math.min(72, 45 + 10 * Math.log10(within300)) : 40;
+        const level = Math.max(0.05, (db - 40) / 32);
+        if (!this.bed) this.bed = A.loopOn('traffic.bed', () => cam, { gain: 0, volume: 0, follow: true }) || null;
+        if (this.bed && Math.abs(level - this.bedLevel) > 0.02) {
+          this.bedLevel = level;
+          setGain(this.bed, level);
+        }
+      }
+      // horns (rare: the simulation only hoots at a player standing in the way, and only after a while)
+      this._hornBudget = Math.min(2, this._hornBudget + dt * 0.2);
+      const horns = sim.takeHorns(this._horns);
+      for (const c of horns) {
+        if (typeof A.playAt !== 'function' || this._hornBudget < 1) break;
+        this._hornBudget--;
+        A.playAt('traffic.horn', { x: c.fx, y: c.y + 0.8, z: c.fz }, { gain: 0.9, volume: 0.9, duration: 0.2 + c.seed * 0.3 });
+      }
+      horns.length = 0;
+    } catch (err) {
+      this.failed = true;
+      console.warn('[traffic] sound disabled:', err && err.message);
+    }
+  }
+
+  stopAll() {
+    for (const s of this.slots) {
+      try {
+        stopHandle(s.engine);
+        stopHandle(s.tyres);
+      } catch (err) {
+        /* ignore */
+      }
+      s.engine = s.tyres = null;
+      s.ge = s.gt = 0;
+    }
+    try {
+      stopHandle(this.bed);
+    } catch (err) {
+      /* ignore */
+    }
+    this.bed = null;
+    this.bedLevel = 0;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------- system */
+
+let state = null;
+
+async function buildGeometry(ctx) {
+  try {
+    const r = await ctx.workers.call('vehicles.build', { width: 1024 }, { timeout: 120000, priority: 2 });
+    if (r && r.lods && r.lods.length === 3) return { lods: r.lods, ms: r.ms, where: 'worker' };
+  } catch (err) {
+    console.warn('[traffic] worker build failed, building on the main thread:', err && err.message);
+  }
+  const t0 = performance.now();
+  const lods = buildAllLods(BODY).map((l) => packLod(l, 1024));
+  return { lods, ms: performance.now() - t0, where: 'main' };
+}
+
+const _look = { type: 0, colour: 0, accent: 0, livery: 0, metallic: false, dirt: 0 };
+const _lin = new Float32Array(6);
+
+export default {
+  id: 'traffic',
+  deps: ['nav'],
+  after: ['tiles', 'player'],
+
+  async init(ctx) {
+    defineSettings(ctx.settings);
+    const set = ctx.settings;
+    const geo = await buildGeometry(ctx);
+    const batch = new VehicleBatch(ctx, geo.lods, {
+      name: 'cars',
+      capacity: CAPACITY,
+      atlas: makePlateAtlas(seedFrom('plates', ctx.city.id || 'city')),
+      shadows: true,
+    });
+    for (const m of batch.meshes) ctx.scene.add(m);
+    batch.lods[0].mesh.castShadow = !!set.get('traffic.shadows');
+
+    const nav = ctx.world.nav;
+    const hasNav = !!(nav && !nav.empty && nav.streets && nav.streets.edgeCount > 0);
+    const sim = hasNav ? new TrafficSim(nav, { seed: seedFrom('traffic', ctx.city.id || 'city'), capacity: set.get('traffic.max') }) : null;
+    if (sim) {
+      sim.onSpawn = (c) => {
+        c.lin = linearColours(c.look, c.lin || new Float32Array(6));
+      };
+    }
+    const parked = hasNav ? new ParkedRows(nav) : null;
+    const s = {
+      ctx,
+      batch,
+      sim,
+      parked,
+      geo,
+      sound: new TrafficSound(ctx),
+      pools: new HeadlightPools(ctx),
+      off: [],
+      ms: 0,
+      msMax: 0,
+      drawn: 0,
+      parkedDrawn: 0,
+      lastStatic: { x: Infinity, y: 0, z: 0, dx: 0, dy: 0, dz: -1, n: -1 },
+      staticDirty: true,
+      lineup: null,
+      visible: true,
+      wasEnabled: true,
+      prevWorld: ctx.world.traffic,
+      drawDist: set.get('traffic.drawDistance'),
+      visDist: 150,
+      lodNear: set.get('traffic.lodNear'),
+      lodMid: set.get('traffic.lodMid'),
+    };
+    state = s;
+    if (sim) {
+      sim.isVisible = (x, y, z) => {
+        const cam = ctx.camera.position;
+        const d2 = (x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2;
+        if (d2 > s.visDist * s.visDist) return false;
+        return inPlanes(_planes, x, y + 0.8, z, 4);
+      };
+    }
+    const restatic = () => {
+      s.staticDirty = true;
+    };
+    s.off.push(set.onChange('traffic.shadows', (v) => (batch.lods[0].mesh.castShadow = !!v)));
+    s.off.push(
+      set.onChange('traffic.parkedDensity', () => {
+        if (parked) parked.clear();
+      }),
+    );
+    for (const k of ['traffic.parkedDistance', 'traffic.lodNear', 'traffic.lodMid', 'traffic.drawDistance']) s.off.push(set.onChange(k, restatic));
+    s.off.push(
+      set.onChange('traffic.enabled', (v) => {
+        if (!v && sim) sim.clear();
+        restatic();
+      }),
+    );
+    s.off.push(
+      ctx.events.on('player:teleport', () => {
+        if (parked) parked._at.x = Infinity;
+        restatic();
+      }),
+    );
+
+    const api = {
+      LIGHTS,
+      WHY,
+      LIVERY,
+      BODY,
+      sim,
+      batch,
+      parked,
+      /** The moving cars (empty without a street graph). */
+      get cars() {
+        return sim ? sim.cars : [];
+      },
+      /** Numbers for the debug overlay, the budget and the tests. */
+      stats() {
+        const counts = batch.counts();
+        return {
+          moving: sim ? sim.cars.length : 0,
+          target: sim ? Math.round(sim.target) : 0,
+          drawn: s.drawn,
+          parked: parked ? parked.count : 0,
+          parkedDrawn: s.parkedDrawn,
+          lod: counts,
+          triangles: Math.round(batch.triangles()),
+          drawCalls: counts.filter((n) => n > 0).length,
+          ms: Math.round(s.ms * 1000) / 1000,
+          msMax: Math.round(s.msMax * 1000) / 1000,
+          geometryMs: Math.round(geo.ms),
+          geometryBuiltIn: geo.where,
+          sim: sim ? { ...sim.stats, effRadius: Math.round(sim.effRadius), time: Math.round(sim.time) } : null,
+        };
+      },
+      /**
+       * Show posed vehicles instead of the traffic, for looking at the models (null restores the traffic).
+       * Entry: `{ x, z, y?, yaw (compass degrees), type: id or index, colour, accent, livery, metallic, dirt,
+       * lights, steer, spin, seed, lod }`.
+       */
+      lineup(list) {
+        s.lineup = list ? list.map((e) => ({ ...e, type: typeof e.type === 'string' ? BODY_INDEX[e.type] : e.type || 0 })) : null;
+        s.staticDirty = true;
+        return s.lineup ? s.lineup.length : 0;
+      },
+    };
+    ctx.world.traffic = api;
+  },
+
+  update(dt, ctx) {
+    const s = state;
+    if (!s) return;
+    const t0 = performance.now();
+    const set = ctx.settings;
+    const batch = s.batch;
+    const enabled = !!set.get('traffic.enabled');
+    if (enabled !== s.visible) {
+      s.visible = enabled;
+      for (const m of batch.meshes) m.visible = enabled;
+    }
+    if (!enabled) {
+      if (s.wasEnabled) {
+        s.sound.stopAll();
+        s.pools.dispose();
+        s.wasEnabled = false;
+      }
+      return;
+    }
+    s.wasEnabled = true;
+    const cam = ctx.camera;
+    const cp = cam.position;
+    framePlanes(cam, _planes);
+    s.drawDist = set.get('traffic.drawDistance');
+    s.visDist = Math.max(150, 0.5 * s.drawDist);
+    s.lodNear = set.get('traffic.lodNear');
+    s.lodMid = Math.max(s.lodNear, set.get('traffic.lodMid'));
+
+    if (s.lineup) {
+      writeLineup(s, cp);
+      finish(s, t0);
+      return;
+    }
+
+    // ---- moving cars
+    const env = ctx.env;
+    const sim = s.sim;
+    if (sim) {
+      const p = ctx.player && ctx.player.position ? ctx.player.position : cp;
+      sim.capacity = set.get('traffic.max');
+      sim.setArea(p.x, p.z, set.get('traffic.distance'));
+      const rain = env.rain || 0;
+      sim.setClock(env.time, env.dayOfYear, { rain, snow: env.snow || 0, fog: typeof env.fog === 'number' ? env.fog : 0 }, set.get('traffic.density'), {
+        lowBeams: env.night > 0.15 || rain > 0.3 || !!env.lampsOn,
+        wetness: env.wetness || 0,
+      });
+      sim.setPlayer(p.x, p.y, p.z, !!(ctx.player && ctx.player.mode === 'walk'));
+      sim.step(dt);
+    }
+
+    // ---- parked rows
+    const parked = s.parked;
+    if (parked) {
+      parked.density = set.get('traffic.parkedDensity');
+      parked.dayOfYear = env.dayOfYear || 172;
+      parked.update(cp.x, cp.z, set.get('traffic.parkedDistance'));
+    }
+    cam.getWorldDirection(_dir);
+    const ls = s.lastStatic;
+    const turn = Math.acos(Math.max(-1, Math.min(1, _dir.x * ls.dx + _dir.y * ls.dy + _dir.z * ls.dz)));
+    if (s.staticDirty || (parked && parked.dirty) || Math.hypot(cp.x - ls.x, cp.y - ls.y, cp.z - ls.z) > STATIC_MOVE || turn > STATIC_TURN) {
+      ls.x = cp.x;
+      ls.y = cp.y;
+      ls.z = cp.z;
+      ls.dx = _dir.x;
+      ls.dy = _dir.y;
+      ls.dz = _dir.z;
+      _staticPlanes.set(_planes);
+      layoutParked(s, cp, set.get('traffic.parkedDistance'));
+      s.staticDirty = false;
+      if (parked) parked.dirty = false;
+    }
+
+    // ---- moving cars into the dynamic range
+    batch.beginDynamic();
+    let drawn = 0;
+    if (sim) {
+      const D2 = s.drawDist * s.drawDist;
+      const n0 = s.lodNear * s.lodNear;
+      const n1 = s.lodMid * s.lodMid;
+      for (const c of sim.cars) {
+        if (c.tunnel) continue;
+        const d2 = (c.x - cp.x) ** 2 + (c.y - cp.y) ** 2 + (c.z - cp.z) ** 2;
+        if (d2 > D2) continue;
+        if (!inPlanes(_planes, c.x, c.y + 0.9, c.z, c.L * 0.5 + 0.6)) continue;
+        let lod = d2 < n0 ? 0 : d2 < n1 ? 1 : 2;
+        while (lod < 3 && !batch.add(lod, c.x, c.y, c.z, c.yaw, c.pitch, 0, c.look, c.seed, c.spin, c.steer, c.lights, c.lin)) lod++;
+        if (lod < 3) drawn++;
+      }
+    }
+    batch.endDynamic();
+    s.drawn = drawn;
+
+    // ---- sound and light
+    if (sim) {
+      s.sound.update(dt, sim, cp, !!set.get('traffic.sound'), env.wetness || 0);
+      s.pools.update(sim.cars, cp, !!set.get('traffic.headlights') && env.night > 0.3);
+    }
+    finish(s, t0);
+  },
+
+  dispose() {
+    const s = state;
+    if (!s) return;
+    state = null;
+    for (const fn of s.off) if (typeof fn === 'function') fn();
+    s.sound.stopAll();
+    s.pools.dispose();
+    if (s.sim) s.sim.dispose();
+    for (const m of s.batch.meshes) if (m.parent) m.parent.remove(m);
+    s.batch.dispose();
+    const w = s.ctx.world;
+    if (w.traffic && w.traffic.batch === s.batch) w.traffic = s.prevWorld || null;
+  },
+};
+
+function finish(s, t0) {
+  const ms = performance.now() - t0;
+  s.ms = s.ms * 0.95 + ms * 0.05;
+  s.msMax = Math.max(s.msMax * 0.995, ms);
+}
+
+/** The parked rows within the distance and (generously) in view, into the static range. */
+function layoutParked(s, cp, dist) {
+  const batch = s.batch;
+  batch.beginStatic();
+  let n = 0;
+  const parked = s.parked;
+  if (parked) {
+    const D2 = dist * dist;
+    const n0 = s.lodNear * s.lodNear;
+    const n1 = s.lodMid * s.lodMid;
+    const reserve = Math.min(LOD0_RESERVE, CAPACITY[0] >> 1);
+    for (const ent of parked.edges.values()) {
+      if (!ent.n) continue;
+      const de = Math.hypot(ent.x - cp.x, ent.z - cp.z) - ent.r;
+      if (de > dist) continue;
+      if (!inPlanes(_staticPlanes, ent.x, 1, ent.z, ent.r + 3 + Math.max(0, de) * STATIC_MARGIN)) continue;
+      const R = ent.recs;
+      for (let k = 0; k < ent.n; k++) {
+        const o = k * REC;
+        const x = R[o + P.X];
+        const y = R[o + P.Y];
+        const z = R[o + P.Z];
+        const d2 = (x - cp.x) ** 2 + (y - cp.y) ** 2 + (z - cp.z) ** 2;
+        if (d2 > D2) continue;
+        const type = R[o + P.TYPE];
+        const b = BODY[type];
+        if (!inPlanes(_staticPlanes, x, y + 0.9, z, b.L * 0.5 + 0.6 + Math.sqrt(d2) * STATIC_MARGIN)) continue;
+        let lod = d2 < n0 ? 0 : d2 < n1 ? 1 : 2;
+        if (lod === 0 && batch.room(0) <= reserve) lod = 1;
+        _look.type = type;
+        _look.livery = R[o + P.LIVERY];
+        _look.dirt = R[o + P.DIRT];
+        _look.metallic = R[o + P.METALLIC] > 0.5;
+        for (let c = 0; c < 3; c++) {
+          _lin[c] = R[o + P.PAINT + c];
+          _lin[3 + c] = R[o + P.ACCENT + c];
+        }
+        while (lod < 3 && !batch.add(lod, x, y, z, R[o + P.YAW], R[o + P.PITCH], R[o + P.ROLL], _look, R[o + P.SEED], R[o + P.SPIN], R[o + P.STEER], R[o + P.LIGHTS], _lin)) lod++;
+        if (lod < 3) n++;
+      }
+    }
+  }
+  batch.endStatic();
+  s.parkedDrawn = n;
+}
+
+/** The inspection line-up: every entry posed where it was asked, at the level its distance asks for. */
+function writeLineup(s, cp) {
+  const batch = s.batch;
+  batch.beginStatic();
+  batch.endStatic();
+  batch.beginDynamic();
+  const g = s.ctx.world.ground;
+  for (const e of s.lineup) {
+    const y = e.y !== undefined ? e.y : g && typeof g.heightAt === 'function' ? g.heightAt(e.x, e.z) : 0;
+    const d = Math.hypot(e.x - cp.x, y - cp.y, e.z - cp.z);
+    let lod = e.lod !== undefined ? e.lod : d < s.lodNear ? 0 : d < s.lodMid ? 1 : 2;
+    _look.type = e.type;
+    _look.colour = e.colour !== undefined ? e.colour : 0x8a8d90;
+    _look.accent = e.accent || 0;
+    _look.livery = e.livery || 0;
+    _look.metallic = e.metallic !== undefined ? !!e.metallic : true;
+    _look.dirt = e.dirt || 0;
+    const yaw = (-(e.yaw || 0) * Math.PI) / 180;
+    while (lod < 3 && !batch.add(lod, e.x, y, e.z, yaw, e.pitch || 0, e.roll || 0, _look, e.seed !== undefined ? e.seed : 0.37, e.spin || 0, e.steer || 0, e.lights || 0)) lod++;
+  }
+  batch.endDynamic();
+  s.drawn = s.lineup.length;
+  s.parkedDrawn = 0;
+}

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { ShaderChunk } from 'three';
+import { ShaderChunk, Scene, DirectionalLight, PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { computeAtmosphere, whiteNight, windowLightAt } from '../src/render/sky/atmosphere.js';
 import { applyShaderPatches, patchState } from '../src/render/sky/patches.js';
 import { Env } from '../src/core/env.js';
+import { Cascades } from '../src/render/sky/cascades.js';
 import { sunPosition, RAD2DEG } from '../src/core/geo.js';
 
 const LAT = 59.94;
@@ -117,5 +118,45 @@ describe('shader patches', () => {
     const before = ShaderChunk.lights_fragment_begin;
     applyShaderPatches();
     expect(ShaderChunk.lights_fragment_begin).toBe(before);
+  });
+});
+
+describe('shadow cascades', () => {
+  it('move by whole texels only, so shadow edges do not crawl while the player walks or turns', () => {
+    const scene = new Scene();
+    const sun = new DirectionalLight(0xffffff, 1);
+    const cascades = new Cascades(scene, sun);
+    cascades.configure({ enabled: true, count: 4, mapSize: 2048, farMapSize: 2048 });
+    const cam = new PerspectiveCamera(60, 16 / 9, 0.2, 25000);
+    const dir = new Vector3(-0.458, 0.743, 0.488).normalize();
+    const point = new Vector4(13.7, 0.15, -21.3, 1);
+    const fractions = [[], []];
+    for (let k = 0; k < 24; k++) {
+      cam.position.set(10 + k * 0.013, 1.7, 20 - k * 0.021);
+      cam.rotation.set(0, 0.4 + k * 0.01, 0);
+      cam.updateMatrixWorld();
+      cascades.update(dir, cam, 0, 1 / 60);
+      for (let i = 0; i < 2; i++) {
+        const light = cascades.lights[i];
+        light.shadow.updateMatrices(light);
+        const q = point.clone().applyMatrix4(light.shadow.matrix);
+        const u = q.x * 2048;
+        const v = q.y * 2048;
+        fractions[i].push([u - Math.floor(u), v - Math.floor(v)]);
+      }
+    }
+    for (const list of fractions) {
+      for (const f of list) {
+        expect(Math.abs(f[0] - list[0][0])).toBeLessThan(2e-3);
+        expect(Math.abs(f[1] - list[0][1])).toBeLessThan(2e-3);
+      }
+    }
+    // the near cascade is 40 m wide around a walker and widens with height
+    expect(cascades.lights[0].shadow.camera.right).toBe(40);
+    cam.position.y = 400;
+    cam.updateMatrixWorld();
+    for (let k = 0; k < 4; k++) cascades.update(dir, cam, 0, 1 / 60);
+    expect(cascades.lights[0].shadow.camera.right).toBeGreaterThan(40);
+    cascades.dispose();
   });
 });

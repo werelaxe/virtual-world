@@ -35,6 +35,7 @@ REACH = 4.0              # an end inside the building is prolonged up to this fa
 MIN_INSIDE = 1.5         # m of passage way inside a footprint for it to count
 MIN_CUT = 2.0            # m² the corridor must remove
 MIN_LEFT = 0.12          # share of the footprint that must remain at ground level
+MOUTH_DEPTH = 0.6        # m: depth of the strip behind a mouth that must be at least half open
 #: volumes that are open underneath anyway
 CANOPIES = {"roof", "carport", "canopy", "porch", "balcony", "bridge", "tent"}
 
@@ -207,10 +208,20 @@ def carve(B: list[dict], P: list[dict], children: dict[int, list[int]], net: lis
             if not done:
                 st["skipped: no part to cut"] += 1
                 continue
+            # parts that still stand on the ground where the corridor runs (too low to carve, canopies excepted):
+            # a mouth in front of them opens into a wall
+            solid = [P[pi]["g"] for pi in kids if not P[pi].get("drop") and P[pi]["vol"]["mh"] < MIN_HEIGHT
+                     and P[pi]["k"] not in CANOPIES and P[pi]["tags"].get("building:part") not in CANOPIES
+                     and P[pi]["g"].intersects(C)]
             children[bi] = [pi for pi in kids if not P[pi].get("drop")] + list(range(len(P), len(P) + len(new)))
             P.extend(new)
             st["carved buildings"] += 1
             st["carved buildings that had parts"] += 1
+            if solid:
+                b["carve"] = (C, ph, zones, unary_union(solid))
+                st["lower parts"] += sum(1 for x in new if x["tn"] == 1)
+                st["upper parts"] += sum(1 for x in new if x["tn"] == 2)
+                continue
         b["carve"] = (C, ph, zones)
         st["lower parts"] += sum(1 for x in new if x["tn"] == 1)
         st["upper parts"] += sum(1 for x in new if x["tn"] == 2)
@@ -241,16 +252,24 @@ def mark_passage_walls(part: dict) -> int:
     return n
 
 
-def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = None) -> list[list[int]]:
+def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = None, solid=None) -> list[list[int]]:
     """Where the corridor crosses the outline: [[ring, edge, c0, c1, h]], centimetres along the edge from its
-    first vertex and the passage height in centimetres. Openings narrower than 0.8 m are left out.
+    first vertex and the passage height in centimetres. Openings narrower than 0.8 m are left out, and so are
+    openings with a wall behind them: less than half of the strip `MOUTH_DEPTH` deep inside the outline behind
+    the opening is open corridor (the corridor only grazes the wall at a corner, or `solid`, the parts that
+    still stand on the ground there, fills it).
 
     `zones`: [(footprint, passage height)] of the carved parts of a building that has parts; a mouth gets the
     lowest height of the carved parts it opens into (a low wing may hold the passage lower than `ph`), or of the
     nearest one within 5 m when the parts stop short of the outline."""
     out = []
-    shapely.prepare(cor)
     zones = zones or []
+    fp = Polygon(rings[0], [r for r in rings[1:]]) if rings else None
+    if fp is not None and not fp.is_valid:
+        fp = shapely.make_valid(fp)
+    opening = shapely.difference(cor, solid) if solid is not None else cor
+    shapely.prepare(cor)
+    shapely.prepare(opening)
     for ri, ring in enumerate(rings):
         m = len(ring)
         for k in range(m):
@@ -269,6 +288,10 @@ def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = 
                     continue
                 ts = sorted(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ln for x, y in (l.coords[0], l.coords[-1]))
                 c0, c1 = int(round(max(0.0, ts[0]) * 100)), int(round(min(ln, ts[1]) * 100))
+                if c1 - c0 >= 80 and fp is not None:
+                    behind = shapely.intersection(l.buffer(MOUTH_DEPTH, cap_style="flat"), fp)
+                    if behind.area > 1e-6 and shapely.intersection(behind, opening).area < 0.5 * behind.area:
+                        continue
                 if c1 - c0 >= 80:
                     h = ph
                     if zones:

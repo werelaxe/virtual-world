@@ -283,7 +283,7 @@ export function buildBridges(tile, opts) {
       }
     }
     // from afar small bridges are a few pixels: leave them out (fewer draw calls for the tiles of the mid ring)
-    if (!near && L * (dl + dr) < (b.k === 'foot' ? 600 : 250)) continue;
+    if (!near && L * (dl + dr) < (b.k === 'foot' ? 1500 : 600)) continue;
     const st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
     const { spans, piers } = runs.length ? layoutSpans(st, runs) : { spans: [], piers: [] };
     const under = undersideFn(prof, st, spans, curb, waterLevel, piers);

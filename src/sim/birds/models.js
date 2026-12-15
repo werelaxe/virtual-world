@@ -331,11 +331,22 @@ function fingers(b, w, side, tip) {
     const at = (c, sx) => ({ wing: side * (1 + sx), aux: c, region: a[0], under: a[1], shade: a[2] !== undefined ? a[2] : 1 });
     const A = b.vert(V(side * x0, y0, zc(ca)), foldAt(ca), at(ca, s0));
     const B = b.vert(V(side * x0, y0, zc(cb)), foldAt(cb), at(cb, s0));
+    // a blunt end, half as wide as the base, across the feather's own direction
+    const hw = (0.25 * F.fill * (te - le)) / n;
+    const ty = y0 - (0.004 * len) / 0.08;
     const tipFold = foldAt(cm);
     tipFold[1] -= 0.002;
-    const C = b.vert(V(side * ax, y0 - 0.004 * len / 0.08, az), tipFold, at(cm, sa));
-    if (side > 0) b.tri(A, C, B);
-    else b.tri(A, B, C);
+    const tipFold2 = foldAt(cm);
+    tipFold2[1] -= 0.003;
+    const C = b.vert(V(side * (ax + Math.sin(ang) * hw), ty, az + Math.cos(ang) * hw), tipFold, at(ca, sa));
+    const D = b.vert(V(side * (ax - Math.sin(ang) * hw), ty, az - Math.cos(ang) * hw), tipFold2, at(cb, sa));
+    if (side > 0) {
+      b.tri(A, C, B);
+      b.tri(B, C, D);
+    } else {
+      b.tri(A, B, C);
+      b.tri(B, D, C);
+    }
   }
 }
 
@@ -752,7 +763,7 @@ function buildCrow() {
         [1, 0.036, -0.098],
       ],
       // the broad, blunt hand ends in five slotted primaries spread like fingers, the corvid silhouette
-      fingers: { len: [0.045, 0.075, 0.085, 0.075, 0.05], fan: [-0.3, 0.5], fill: 0.62 },
+      fingers: { len: [0.04, 0.065, 0.075, 0.068, 0.05], fan: [-0.25, 0.45], fill: 0.72 },
       paint: (s, c) => [R.WING, R.UNDERWING, 0.92 + 0.08 * (1 - c)],
       rest: { o: [0.238 - DROP, 0.095], rear: [-0.125, -0.3], down: [-0.095, 0.03], pad: 0.007 },
     },

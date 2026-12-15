@@ -268,12 +268,16 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   float shelf = 0.0;
   if (lit == 2) {
     // a shop: goods on display in the lower part, shelves and a counter further in, a sign or a blind on top
-    float col = floor(p.x / 0.32 + h.x * 7.0);
-    float top = 0.12 + 0.3 * vwHash12(vec2(col, h.y * 13.0 + 0.5));
-    float goods = step(q.y, top) * step(0.06, fract(p.x / 0.32 + h.x * 7.0));
+    // two rows of things of uneven width (two column grids of different pitch), low at the glass
+    float ca = floor(p.x / 0.29 + h.x * 7.0), cb = floor(p.x / 0.47 + h.y * 5.0);
+    float ta = 0.05 + 0.22 * vwHash12(vec2(ca, h.y * 13.0 + 0.5));
+    float tb = 0.08 + 0.3 * vwHash12(vec2(cb + 3.1, h.x * 11.0 + 1.5)) * step(0.35, vwHash12(vec2(cb, 7.7)));
+    float goods = max(step(q.y, ta) * step(0.1, fract(p.x / 0.29 + h.x * 7.0)), step(q.y, tb) * 0.7);
     float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * 0.55;
     shelf = max(goods, shelves);
-    room = mix(room, vec3(0.07, 0.06, 0.05), shelf);
+    // things inside are not lit by the sun: by day they barely show behind the reflection, at night they stand
+    // dark against the lit room
+    room = mix(room, vec3(0.03, 0.027, 0.024), shelf);
   }
   vec3 inside = mix(room, curCol * 0.22, cur);
   // lamp light

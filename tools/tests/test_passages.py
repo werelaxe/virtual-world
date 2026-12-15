@@ -154,3 +154,32 @@ def test_passage_walls_and_mouths():
     assert passages.arch_openings(outline, cor, 4.0) == [[0, 0, 1780, 2220, 400], [0, 2, 3780, 4220, 400]]
     # a corridor that only clips a corner by half a metre makes no mouth
     assert passages.arch_openings(outline, box(-1, -1, 0.5, 0.5), 4.0) == []
+
+
+def test_mouth_with_a_wall_behind_it_is_left_out():
+    # the review found mouths that open into a solid: the corridor's square end only grazes a wall at a corner
+    outline = [np.array([(0.0, 0.0), (60.0, 0.0), (60.0, 10.0), (0.0, 10.0)])]
+    # the corridor ends 0.2 m inside the south wall: 1.5 m of the wall lies in it, but there is no opening
+    graze = box(10.0, -3.0, 11.5, 0.2)
+    assert passages.arch_openings(outline, graze, 4.0) == []
+    # a passage that crosses the building is kept, also when it crosses obliquely
+    oblique = LineString([(15.0, -2.0), (25.0, 12.0)]).buffer(1.25, cap_style="flat")
+    mouths = passages.arch_openings(outline, oblique, 4.0)
+    assert [(m[0], m[1]) for m in mouths] == [(0, 0), (0, 2)]
+
+
+def test_mouth_in_front_of_a_part_too_low_to_carve_is_left_out():
+    b = _building(box(0, 0, 60, 10))
+    part = lambda pid, g, **vol: {"id": pid, "tags": {"building:part": "yes"}, "parent": 0, "k": "yes", "tag": "yes",  # noqa: E731
+                                  "era": "historic", "common": {}, "g": g,
+                                  "vol": {"h": 16.0, "mh": 0.0, "lv": 4, "rs": "flat", "rh": 0.0, **vol}}
+    # the passage runs from the north wall through the tall wing (carved) and on through a 3 m shed (too low)
+    P = [part(11, box(0, 4, 60, 10)), part(12, box(0, 0, 60, 4), h=3.0, lv=1)]
+    children = {0: [0, 1]}
+    st = passages.carve([b], P, children, _net((PASSAGE, [(20, -2), (20, 12)])), lambda poly, vol: False, lambda *_: None)
+    assert st["parts left alone: too low"] == 1 and P[0].get("drop") and not P[1].get("drop")
+    C, ph, zones, solid = b["carve"]
+    assert solid.equals(box(0, 0, 60, 4))
+    outline = [np.array([(0.0, 0.0), (60.0, 0.0), (60.0, 10.0), (0.0, 10.0)])]
+    mouths = passages.arch_openings(outline, C, ph, zones, solid)
+    assert [(m[0], m[1]) for m in mouths] == [(0, 2)]          # the north mouth only: the shed walls the south one

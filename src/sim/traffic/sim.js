@@ -50,6 +50,8 @@ const B_COMF = 2.2; // comfortable deceleration, m/s²
 const A_MIN = -9; // emergency
 const LOOK = 70; // metres ahead at which the next edge is chosen
 const LANE_FREE_AHEAD = 5;
+/** Seconds a car waits for another one in its way (outside the lane order) before it drives through it. */
+const GEO_GIVE_UP = 12;
 const STUCK_S = 150; // a car not visible that has stood this long is taken away
 /** Lateral acceleration in turns, m/s². */
 const A_LAT = 2.6;
@@ -66,7 +68,7 @@ function hashCell(i, j) {
  * Does the body of `c` stretched `ext` metres forwards overlap the body of `o`? Separating-axis test of two
  * oriented rectangles; the probe is 0.1 m narrower than the car, so neighbours in their own lanes never hit.
  */
-function probeHits(c, ext, o) {
+export function probeHits(c, ext, o) {
   const ax = c.bx;
   const az = c.bz;
   const bx = o.bx;
@@ -169,6 +171,8 @@ class Car {
     this._idx = -1;
     this.why = 0;
     this.blockedBy = -1;
+    this.geoWait = 0;
+    this.next2 = -1;
   }
 }
 
@@ -237,6 +241,7 @@ export class TrafficSim {
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
     this.roomRule = true;
+    this.geoSkipWaiting = false;
     this._hHead = new Int32Array(HASH);
     this._hNext = new Int32Array(512);
     this._geoSpeed = 0;
@@ -244,6 +249,7 @@ export class TrafficSim {
     this._setbacks = new Float32Array(this.g.edgeCount * 2).fill(-1);
     this._conn = createConnection();
     this._pts = new Float32Array(8192);
+    this._probe = { x: 0, z: 0, bx: 0, bz: -1, L: 4, W: 2 };
   }
 
   /* ------------------------------------------------------------------------------------------- inputs */
@@ -397,6 +403,25 @@ export class TrafficSim {
       const rear = _info.gap + (s - back);
       if (rear < s + 8) return false;
     }
+    // and no car of mine (other edges, other lanes) where its body would stand
+    {
+      const hx = _S.hx;
+      const hz = _S.hz;
+      const x = _S.x - hx * (L / 2);
+      const z = _S.z - hz * (L / 2);
+      const probe = this._probe;
+      probe.x = x;
+      probe.z = z;
+      probe.bx = hx;
+      probe.bz = hz;
+      probe.L = L + 4;
+      probe.W = body.W + 0.6;
+      for (let i = 0; i < this.cars.length; i++) {
+        const o = this.cars[i];
+        if (Math.abs(o.x - x) > 12 || Math.abs(o.z - z) > 12) continue;
+        if (carsOverlap(probe, o, 0)) return false;
+      }
+    }
     const c = this._alloc();
     c.look = look;
     c.type = look.type;
@@ -429,6 +454,8 @@ export class TrafficSim {
     c.hornT = 0;
     c.held = 0;
     c.age = 0;
+    c.geoWait = 0;
+    c.next2 = -1;
     c.steer = 0;
     c.spin = r.next() * 6.28;
     // starting speed: what the gap ahead allows
@@ -504,13 +531,23 @@ export class TrafficSim {
     a.cx = this.cx;
     a.cz = this.cz;
     a.radius = this.pull ? this.effRadius * 3 : 0;
-    const nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+    let nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+    // no U-turns across a dual carriageway unless there is nothing else
+    for (let k = 0; k < 3 && nx >= 0 && Math.abs(this.g.turn(cur.de, nx)) > 2.5; k++) nx = this.router.nextRandom(cur.de, this.rng.next(), a);
     if (nx < 0) {
       c.leaving = true;
       return;
     }
     cur.setNext(nx);
     this._planLane(c);
+    // an edge too short to wait on: choose the move beyond it now, so that the car enters only when it can
+    // drive through both junctions
+    c.next2 = -1;
+    if (this._short(nx, c.L) && !(g.nodeFlags[g.endNode(nx)] & NODE.BORDER)) {
+      let n2 = this.router.nextRandom(nx, this.rng.next(), a);
+      for (let k = 0; k < 3 && n2 >= 0 && Math.abs(g.turn(nx, n2)) > 2.5; k++) n2 = this.router.nextRandom(nx, this.rng.next(), a);
+      c.next2 = n2;
+    }
   }
 
   _planLane(c) {
@@ -619,7 +656,7 @@ export class TrafficSim {
     if (!why && this.roomRule) {
       const ls = g.laneStart(nx);
       let limit = Infinity;
-      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info)) {
+      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && !this._waitsForMe(_info.id, c)) {
         // where the last car beyond will stand at the latest if it brakes now
         const vl = _info.speed;
         limit = _info.gap - 1e6 - 1 + (vl * vl) / 6;
@@ -635,6 +672,27 @@ export class TrafficSim {
       }
       if (limit - ls < c.L + 0.3) why = WHY.ROOM;
       else by = -1;
+      // through a short edge: the junction at its end must be free too, and there must be room beyond it
+      if (!why && c.next2 >= 0 && this._short(nx, c.L)) {
+        const n2 = c.next2;
+        const lane2 = g.laneInto(nx, cur.nextLane, n2);
+        const eta2 = (Math.max(0, dStop) + g.laneEnd(nx) - ls + c.L) / Math.max(v, 3);
+        const b = this._junctionBlocked(c, nx, n2, eta2);
+        if (b >= 0) {
+          why = WHY.JUNCTION;
+          by = b;
+        } else if (occ.leader(n2, lane2, -1e6, c.id, _info)) {
+          const vl = _info.speed;
+          if (_info.gap - 1e6 - 1 + (vl * vl) / 6 - g.laneStart(n2) < c.L + 0.3) {
+            why = WHY.ROOM;
+            by = _info.id;
+          }
+        }
+        if (!why && sig && sig.controls(nx)) {
+          const st2 = sig.vehicle(nx);
+          if (st2 === LIGHT.RED || st2 === LIGHT.RED_AMBER || st2 === LIGHT.AMBER) why = WHY.ROOM;
+        }
+      }
     }
     if (!why && !committed) {
       const o = this._mergeYield(c);
@@ -651,6 +709,18 @@ export class TrafficSim {
     }
     if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
     return Infinity;
+  }
+
+  /** Is mover `id` a car of mine that stands still because the body of `c` is in its way? */
+  _waitsForMe(id, c) {
+    const o = this._byId[id];
+    return !!o && o.id === id && o.why === WHY.GEO && o.blockedBy === c.id;
+  }
+
+  /** True when a car of length `L` cannot stand on `de` without reaching back into the junction behind. */
+  _short(de, L) {
+    const g = this.g;
+    return g.stopS(de) - this._setback(de) - g.laneStart(de) < L + 0.3;
   }
 
   /**
@@ -675,8 +745,8 @@ export class TrafficSim {
           if (o === (inc ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !g.deLanes[o]) continue;
           g.connectLanes(inc, li, o, g.laneInto(inc, li, o), conn);
           const c = conn.p;
-          for (let k = 0; k <= 12 && n < P.length - 2; k++) {
-            const t = k / 12;
+          for (let k = 0; k <= 16 && n < P.length - 2; k++) {
+            const t = k / 16;
             const u = 1 - t;
             const b0 = u * u * u;
             const b1 = 3 * u * u * t;
@@ -694,16 +764,17 @@ export class TrafficSim {
       let k = 0;
       for (; k <= 12; k++) {
         g.sample(de, stop - k * 0.5, g.laneOffset(de, l), _S, 0);
-        // the front 1.8 m of a waiting car against a passing car (half width 0.9) on each curve
+        // the front 1.8 m of a waiting car (a box) against a passing car (a disc of 1.05 m round each point
+        // of its curve)
         const cx = _S.x - _S.hx * 0.9;
         const cz = _S.z - _S.hz * 0.9;
         let hit = false;
         for (let i = 0; i < n && !hit; i += 2) {
           const dx = P[i] - cx;
           const dz = P[i + 1] - cz;
-          const a = dx * _S.hx + dz * _S.hz;
-          const b = -dx * _S.hz + dz * _S.hx;
-          if (Math.abs(a) < 1.2 && Math.abs(b) < 1.8) hit = true;
+          const a = Math.max(0, Math.abs(dx * _S.hx + dz * _S.hz) - 0.9);
+          const b = Math.max(0, Math.abs(-dx * _S.hz + dz * _S.hx) - 0.95);
+          if (a * a + b * b < 1.05 * 1.05) hit = true;
         }
         if (!hit) break;
       }
@@ -849,6 +920,8 @@ export class TrafficSim {
    * this one has to give way to it; Infinity when none. Sets `_geoSpeed`.
    */
   _geoLeader(c, v) {
+    // the last resort against a lock: after standing this long for a car in the way, drive through it
+    if (c.geoWait > GEO_GIVE_UP) return Infinity;
     const ext = Math.max(1.2, v * 1.1 + 0.6);
     const committed = c.cur.onConn || c.commitDe === c.cur.de;
     const cars = this.cars;
@@ -860,20 +933,29 @@ export class TrafficSim {
       for (let dj = -1; dj <= 1; dj++) {
         for (let k = this._hHead[hashCell(ix + di, iz + dj)]; k >= 0; k = this._hNext[k]) {
           const o = cars[k];
-          if (o === c || o._idx !== k || o.blockedBy === c.id) continue;
+          if (o === c || o._idx !== k) continue;
           // a car standing at its own stop line waits outside the junction: one already crossing goes on
-          // (where the graph puts a stop line a little inside another approach's curve, waiting for it would
-          // lock both)
-          if (committed && o.v < 0.5 && !o.cur.onConn && o.cur.toStop() < 2.5 && o.commitDe !== o.cur.de) continue;
+          // unless the waiting car's nose is really in its way (the graph's stop line a little inside another
+          // approach's curve); a lock of the two is broken by `geoWait` below
+          if (this.geoSkipWaiting && committed && o.v < 0.5 && !o.cur.onConn && o.cur.toStop() < 2.5 && o.commitDe !== o.cur.de) continue;
           const dx = o.x - c.x;
           const dz = o.z - c.z;
           if (dx * dx + dz * dz > 225 || Math.abs(o.y - c.y) > 2.5) continue;
           const fwd = dx * c.bx + dz * c.bz;
           if (fwd <= 0) continue;
           if (!probeHits(c, ext, o)) continue;
-          // both in each other's way (converging): the one further behind gives way
+          // both in each other's way (converging): the one whose very next step is free goes first; when
+          // that does not decide, the one further behind gives way
           const fwdO = -dx * o.bx - dz * o.bz;
-          if (fwdO > 0 && probeHits(o, Math.max(1.2, o.v * 1.1 + 0.6), c) && (fwdO > fwd || (fwdO === fwd && o.serial > c.serial))) continue;
+          if (fwdO > 0 && probeHits(o, Math.max(1.2, o.v * 1.1 + 0.6), c)) {
+            // what each would hit within the next half second
+            const mine = probeHits(c, Math.max(0.4, v * 0.6), o);
+            const theirs = probeHits(o, Math.max(0.4, o.v * 0.6), c);
+            if (!mine && theirs) continue;
+            if (mine && theirs) {
+              if (o.serial > c.serial) continue;
+            } else if (!mine && !theirs && (fwdO > fwd || (fwdO === fwd && o.serial > c.serial))) continue;
+          }
           const along = (o.L / 2) * Math.abs(o.bx * c.bx + o.bz * c.bz) + (o.W / 2) * Math.abs(-o.bz * c.bx + o.bx * c.bz);
           const gap = fwd - c.L / 2 - along;
           if (gap < best) {
@@ -935,7 +1017,10 @@ export class TrafficSim {
     c.blockedBy = -1;
     let why = WHY.FREE;
     let by = -1;
-    if (cur.leader(occ, c.id, range, _lead)) {
+    // the leader in the register, unless it is a car of mine that stands waiting for this one's body to get
+    // out of its way (two that merge into one lane at a junction): then this one goes first
+    const lo = cur.leader(occ, c.id, range, _lead) ? this._byId[_lead.id] : undefined;
+    if (lo !== undefined && !(_lead.gap < 4 && this._waitsForMe(_lead.id, c))) {
       const al = aFree + this._idm(c, v, _lead.gap - 0.5, _lead.speed);
       if (al < a) {
         a = al;
@@ -991,6 +1076,8 @@ export class TrafficSim {
     } else c.playerWait = 0;
     c.why = why;
     c.blockedBy = by;
+    if (why === WHY.GEO && v < 0.3) c.geoWait += dt;
+    else if (v > 2 || why !== WHY.GEO) c.geoWait = c.geoWait > GEO_GIVE_UP ? (v > 2 ? 0 : c.geoWait) : 0;
     if (a < A_MIN) a = A_MIN;
     let v2 = v + a * dt;
     if (v2 < 0) v2 = 0;
@@ -1011,8 +1098,19 @@ export class TrafficSim {
       if (!cur.onConn && cur.toStop() < 3) c.stoppedAt = cur.de;
     } else c.wait = 0;
     const prevYaw = c.yaw;
+    const prevDe = cur.de;
     const ev = ds > 0 ? cur.advance(ds) : 0;
     if (ev === EV_HELD) c.held += dt;
+    // an edge too short to wait on (between two close junctions) is crossed in one go: its end is part of
+    // the junction just entered, so only a leader or the room beyond can stop the car there
+    if (cur.de !== prevDe && !cur.onConn) {
+      if (this._short(cur.de, c.L)) c.commitDe = cur.de;
+      if (c.next2 >= 0 && cur.next < 0 && g.endNode(cur.de) === g.startNode(c.next2)) {
+        cur.setNext(c.next2);
+        this._planLane(c);
+      }
+      c.next2 = -1;
+    }
     cur.report(occ, c.id, c.v);
     if (!cur.onConn && c.commitDe >= 0 && c.commitDe !== cur.de) c.commitDe = -1;
     this._pose(c, ds, dt);
@@ -1197,4 +1295,27 @@ export function explainCar(sim, c) {
     parts.push(`merge=${sim._mergeYield(c)} deg=${g.degree(g.endNode(cur.de))}`);
   }
   return parts.join(' ');
+}
+
+/**
+ * How deep two cars' footprints overlap: the smallest push, metres, that would separate them (0 when apart).
+ */
+export function overlapDepth(a, b) {
+  const ax = a.bx;
+  const az = a.bz;
+  const bx = b.bx;
+  const bz = b.bz;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  let best = Infinity;
+  for (let k = 0; k < 4; k++) {
+    const ux = k === 0 ? ax : k === 1 ? -az : k === 2 ? bx : -bz;
+    const uz = k === 0 ? az : k === 1 ? ax : k === 2 ? bz : bx;
+    const ra = (a.L / 2) * Math.abs(ax * ux + az * uz) + (a.W / 2) * Math.abs(-az * ux + ax * uz);
+    const rb = (b.L / 2) * Math.abs(bx * ux + bz * uz) + (b.W / 2) * Math.abs(-bz * ux + bx * uz);
+    const o = ra + rb - Math.abs(dx * ux + dz * uz);
+    if (o <= 0) return 0;
+    if (o < best) best = o;
+  }
+  return best;
 }

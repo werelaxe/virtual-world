@@ -204,6 +204,39 @@ describe('plan', () => {
   });
 });
 
+describe('plan: special kinds and streets', () => {
+  it('draws a roof on open sides as a fascia under the roof, not a box', () => {
+    const t = { i: 0, j: 0, ways: [], buildings: [{ id: 8, k: 'roof', h: 4, lv: 1, rs: 'flat', rh: 0, era: 'soviet', ar: 'utility', p: [rc(10, 150, 20, 160)], wf: [[0, 0, 0, 0]] }] };
+    const vp = planTile(t, STYLE).volumes[0];
+    expect(vp.base).toBeCloseTo(3.6, 6);
+    expect(vp.blank).toBe(true);
+    const near = buildBuildings(t, { lod: 'near', style: STYLE });
+    // the collision walls start under the fascia: one can walk under the roof
+    for (let k = 0; k < near.solids.segs.length; k += 6) expect(near.solids.segs[k + 4]).toBeGreaterThan(3.5);
+  });
+
+  it('gives a low sacral volume (a colonnade, a porch) no row of windows', () => {
+    const t = { i: 0, j: 0, ways: [], buildings: [{ id: 9, k: 'cathedral', h: 4.5, lv: 1, rs: 'flat', rh: 0, era: 'historic', ar: 'classicism', p: [rc(10, 120, 40, 130)], wf: [[2, 0, 0, 0]] }] };
+    expect(planTile(t, STYLE).volumes[0].blank).toBe(true);
+  });
+
+  it('opens shops along an avenue but hardly along an embankment', () => {
+    const fronts = (ways) => {
+      let shops = 0;
+      for (let k = 0; k < 40; k++) {
+        const t = { i: 0, j: 0, ways, buildings: [house(1000 + k, 40, 70, { wf: [[2, 0, 0, 0]] })] };
+        const seg = planTile(t, STYLE).volumes[0].segs.find((s) => s.kind === KIND_STREET);
+        if (seg.shops) shops++;
+      }
+      return shops;
+    };
+    const avenue = fronts([{ k: 'primary', n: 'Невский проспект', pl: [0, 10700, 25000, 10700] }]);
+    const quay = fronts([{ k: 'primary', n: 'набережная реки Фонтанки', pl: [0, 10700, 25000, 10700] }]);
+    expect(avenue).toBeGreaterThan(25);
+    expect(quay).toBeLessThan(15);
+  });
+});
+
 describe('colours (architecture.md 5)', () => {
   it('never gives two party-wall neighbours the same palette id', () => {
     const buildings = [];

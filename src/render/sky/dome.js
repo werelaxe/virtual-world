@@ -166,10 +166,14 @@ void main() {
 			// Sides that fall away towards the sun are lit; the thick middle is seen from below, in shade.
 			float lit = clamp( 0.5 + ( n - n2 ) * 4.5, 0.0, 1.0 );
 			lit = mix( lit, 0.35, thick * 0.55 );
-			// A deck has no sides: slow swells of lighter and darker grey instead.
-			float swell = skyFbm3( pl * 0.33 + 5.0 );
-			lit = mix( lit, 0.15 + 0.85 * smoothstep( 0.25, 0.75, swell ) * ( 0.55 + 0.45 * ( 1.0 - thick ) ), uCloud.y );
+			// A deck has no sides: slow swells and soft rolls (stretched across the wind) of lighter and darker
+			// grey instead, and it is darker overhead than towards the horizon (life.md §9.3: #A9AEB4 / #C2C5C8).
+			float swell = skyFbm3( pl * 0.8 + 5.0 );
+			float rolls = skyFbm3( mat2( 0.8, 0.6, - 0.6, 0.8 ) * pl * vec2( 2.6, 0.8 ) + 11.0 );
+			float deck = smoothstep( 0.22, 0.78, swell * 0.62 + rolls * 0.38 );
+			lit = mix( lit, 0.12 + 0.88 * deck * ( 0.55 + 0.45 * ( 1.0 - thick ) ), uCloud.y );
 			lowCol = mix( uCloudShade, uCloudLit, lit );
+			lowCol *= 1.0 - 0.36 * smoothstep( 0.08, 0.85, yy ) * uCloud.y;
 			// Thin edges let the sun through: the silver lining, and the bright patch where the sun stands.
 			lowCol += uSunAureole * ( 1.6 * sd8 * ( 1.0 - thick ) + 0.5 * sd2 * sd2 * uCloud.y ) * uCloud.w;
 

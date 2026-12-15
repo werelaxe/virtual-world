@@ -315,7 +315,9 @@ sets `hp`. In detail:
   and edge index into `p` (edge `k` runs from vertex `k` to vertex `k + 1`), `c0 < c1` are centimetres along that
   edge from its first vertex, `h` is the passage height in centimetres: `ph`, or in a building with parts the
   height of the carved part the mouth opens into (the lowest one within 0.5 m, else the nearest within 5 m), so
-  the arch drawn in the outline matches the corridor behind it (240 … 600). Openings narrower than 0.8 m are not listed. A facade
+  the arch drawn in the outline matches the corridor behind it (240 … 600). Openings narrower than 0.8 m are not listed,
+  nor are openings with a wall behind them: less than half of the 0.6 m deep strip inside the outline behind the
+  opening is open corridor (the corridor only grazes the wall at a corner, or a part too low to carve stands there). A facade
   generator can thus either draw the `tn` parts as they are, or draw the whole outline and cut an arch into every
   mouth. Anything that uses the outline for collision must let the player through the mouths (below `h`), or
   collide with the `tn` parts instead of the outline.
@@ -325,7 +327,7 @@ sets `hp`. In detail:
   (less than 2 m² cut), and buildings with parts none of which the corridor crosses at ground level. A passage
   way with less than 1.5 m (or 60 % of its length) inside a building does not count as passing through it.
 - Saint Petersburg: 8213 passage ways through 5642 buildings; 5567 of them carved (828 with parts) into
-  11 357 lower and 5 912 upper parts, 18 579 passage mouths.
+  11 357 lower and 5 912 upper parts, 18 551 passage mouths.
 
 ### Way
 

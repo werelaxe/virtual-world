@@ -76,10 +76,12 @@ function freeAtEnd(g, e, node, de) {
  * @returns {{cell: number, map: Map<number, number[]>}|null}
  */
 export function stopGrid(transit) {
-  if (!transit || !transit.stopCount) return null;
+  if (!transit || !transit.stopPX) return null;
+  const count = transit.stopCount !== undefined ? transit.stopCount : transit.stopPX.length;
+  if (!count) return null;
   const cell = 32;
   const map = new Map();
-  for (let k = 0; k < transit.stopCount; k++) {
+  for (let k = 0; k < count; k++) {
     const x = transit.stopPX[k];
     const z = transit.stopPZ[k];
     const key = Math.floor(x / cell) * 65536 + Math.floor(z / cell);

@@ -518,15 +518,15 @@
   "water": 1018,
   "pois": 28312,
   "parts": 22492,
-  "chunkBytes": 19478534,
+  "chunkBytes": 19478350,
   "tiles": 1665,
   "maxOverhang": 292.4,
   "maxOverhangId": -2154833,
   "farBytes": 1489285,
   "navBytes": 2311096,
   "overviewBytes": 2948217,
-  "totalBytes": 26227132
+  "totalBytes": 26226948
  },
- "generated": "2026-12-15T06:33:26Z",
+ "generated": "2026-12-15T06:55:17Z",
  "attribution": "© OpenStreetMap contributors, ODbL"
 }
