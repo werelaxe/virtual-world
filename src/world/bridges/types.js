@@ -52,12 +52,15 @@ const NAMED = {
   },
   'Благовещенский мост': {
     type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.BRG, railColor: IRON_COLOR, steel: 0x7f8f86, lamp: POST.NEVALAMP,
-    spans: [37, 40, 42, 44, 44, 42, 40, 37], piers: [6, 6, 6, 10, 6, 6, 6], draw: 3, leaves: 2, footway: 3, lampPitch: 30,
+    // the two piers of the opening span carry the operators' pavilions on round platforms in the baked outline, at
+    // 126.2 and 177.1 m of 332.3 from the south end (landmark model blagoveshchensky-bridge): spans sized to put them there
+    spans: [35.2, 36.5, 38, 41.9, 37.2, 34.4, 31.8, 29], piers: [6, 6, 9, 9, 6, 6, 6], draw: 3, leaves: 2, footway: 3, lampPitch: 30,
   },
   'Биржевой мост': { type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.BRG, steel: 0x8a8f92, lamp: POST.NEVALAMP, nSpans: 6, draw: 3, leaves: 2, footway: 3, lampPitch: 30 },
   'Тучков мост': { type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.BRG, steel: 0x8a8f92, lamp: POST.NEVALAMP, nSpans: 5, draw: 2, leaves: 2, footway: 3, lampPitch: 30 },
+  // through-arches: the trusses stand above the deck (landmark model bolsheokhtinsky-bridge), so no arch under it
   'Большеохтинский мост': {
-    type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.BRG, steel: 0x8c9296, lamp: POST.NEVALAMP,
+    type: BRIDGE.NEVA, struct: STRUCT.BEAM, rail: RAIL.BRG, steel: 0x8c9296, fascia: 0x8c9296, lamp: POST.NEVALAMP,
     spans: [136, 48, 136], piers: [10, 10], draw: 1, leaves: 2, footway: 3, lampPitch: 30,
   },
   'Аничков мост': {

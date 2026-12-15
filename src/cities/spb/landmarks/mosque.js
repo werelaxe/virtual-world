@@ -221,6 +221,21 @@ function portal(g, k, Q) {
         }
       }
     }
+  } else {
+    // from afar: the white border, the turquoise pointed niche and the dark door painted on the block, so the
+    // portal still reads as a pishtaq and not as a blue slab
+    g.mat(Q.tileWhite);
+    const t = 0.45;
+    g.extrude({
+      pts: [[-W / 2 + 0.25, 0], [W / 2 - 0.25, 0], [W / 2 - 0.25, H - 0.25], [-W / 2 + 0.25, H - 0.25]],
+      holes: [[[-W / 2 + 0.25 + t, 0.01], [W / 2 - 0.25 - t, 0.01], [W / 2 - 0.25 - t, H - 0.25 - t], [-W / 2 + 0.25 + t, H - 0.25 - t]]],
+      z0: P, z1: P + 0.06, back: false,
+    });
+    g.extrude({ pts: pointedOutline(nw + 0.7, nh + 0.45, 4), z0: P, z1: P + 0.05, back: false, sides: false });
+    g.mat(Q.tileTurq);
+    g.extrude({ pts: pointedOutline(nw, nh, 4), z0: P, z1: P + 0.09, back: false, sides: false });
+    g.mat(Q.door);
+    g.extrude({ pts: pointedOutline(2.8, 5.2, 3), z0: P, z1: P + 0.12, back: false, sides: false });
   }
   // the crown: a band of script and small crenels
   g.mat(Q.tileWhite);
@@ -235,30 +250,30 @@ function dome(g, k, Q) {
   g.mat(Q.granite);
   g.cyl({ r: DR + 0.2, h: 2.0, y: WALL - 1.0, segments: seg, caps: false });
   g.mat(Q.tileBlue);
-  g.cyl({ r: DR, h: 6.5, y: WALL + 1.0, segments: seg, caps: false });
+  g.cyl({ r: DR, h: 5.0, y: WALL + 1.0, segments: seg, caps: false });
   if (g.near) {
     g.mat(Q.tileWhite);
-    g.cyl({ r: DR + 0.05, h: 0.9, y: WALL + 4.4, segments: seg, caps: false });
+    g.cyl({ r: DR + 0.05, h: 0.8, y: WALL + 3.9, segments: seg, caps: false });
     g.mat(Q.tileTurq);
     g.cyl({ r: DR + 0.08, h: 0.35, y: WALL + 1.2, segments: seg, caps: false });
     // windows round the drum
     g.mat(Q.glass);
     for (let i = 0; i < 16; i++) {
       g.push().rotY(i * 22.5 + 11.25).at(0, 0, DR + 0.06);
-      g.extrude({ pts: pointedOutline(1.0, 2.0, 3).map(([x, y]) => [x, y + WALL + 1.8]), z0: 0, z1: 0.02, back: false, sides: false });
+      g.extrude({ pts: pointedOutline(1.0, 2.0, 3).map(([x, y]) => [x, y + WALL + 1.6]), z0: 0, z1: 0.02, back: false, sides: false });
       g.pop();
     }
   }
   g.mat(Q.tileTurq);
-  g.cyl({ r: DR + 0.35, r2: DR + 0.1, h: 0.5, y: WALL + 7.5, segments: seg });
+  g.cyl({ r: DR + 0.35, r2: DR + 0.1, h: 0.5, y: WALL + 6.0, segments: seg });
   // the ribbed bulb: slightly wider than the drum, drawn up to a point
-  const y0 = WALL + 8.0, H = 39 - y0;
+  const y0 = WALL + 6.5, H = 39 - y0; // a tall bulb (dossier §3.27): 11.5 m over a 5 m drum
   const prof = [];
   const n = g.seg(16, 7, 6);
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     // a melon: bulges to 1.08 DR low down, then curves in to the tip
-    const r = DR * (0.98 + 0.12 * Math.sin(Math.min(1, t * 1.6) * Math.PI) * (t < 0.6 ? 1 : 0.5)) * Math.cos(t ** 1.6 * Math.PI * 0.5) ** 0.85;
+    const r = DR * (0.98 + 0.16 * Math.sin(Math.min(1, t * 1.6) * Math.PI) * (t < 0.6 ? 1 : 0.5)) * Math.cos(t ** 1.6 * Math.PI * 0.5) ** 0.85;
     prof.push([Math.max(0.15, r), y0 + H * (1 - (1 - t) ** 1.35) * 0.98]);
   }
   prof.push([0, 39]);

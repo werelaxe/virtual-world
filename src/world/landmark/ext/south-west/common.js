@@ -166,12 +166,19 @@ export function circle(r, n, x = 0, z = 0, start = 0) {
  *   onion: {r: number, h: number}, cross: number, gold: Object, ribGold?: Object, lanternMat: Object,
  *   trimMat: Object, lanternWindows?: number}} o
  */
+/** A Latin cross of the far level: two thin open boxes, 16 triangles, standing on its foot at `y` = 0. */
+export function farCross(g, h) {
+  const t = Math.max(0.08, h * 0.07);
+  g.box({ w: t, h, d: t, open: 'bt' });
+  g.box({ w: h * 0.55, h: t, d: t, y: h * 0.66, open: 'lr' });
+}
+
 export function baroqueCupola(g, o) {
   const x = o.x || 0, z = o.z || 0;
   g.push().at(x, 0, z);
   g.flood(1.6);
   g.mat(o.ribGold || o.gold);
-  const d = g.dome({ type: 'baroque', r: o.r, h: o.h, y: o.y, top: o.lantern.r * 0.9, segments: g.seg(32, 16, 10) });
+  const d = g.dome({ type: 'baroque', r: o.r, h: o.h, y: o.y, top: o.lantern.r * 0.9, segments: g.seg(32, 16, 8), rings: g.seg(12, 7, 4) });
   // the lantern: a little drum with round-headed windows
   const L = o.lantern;
   g.flood(1.1);
@@ -197,9 +204,65 @@ export function baroqueCupola(g, o) {
   const oy = ly + L.h + (g.far ? 0 : L.h * 0.14);
   const od = g.dome({ type: 'onion', r: on.r, h: on.h, y: oy, bulge: 1.55, segments: g.seg(16, 10, 6) });
   g.push().at(0, od.top - 0.05, 0);
-  g.cross({ h: o.cross, type: 'latin', ball: o.cross * 0.07 });
+  if (g.far) farCross(g, o.cross);
+  else g.cross({ h: o.cross, type: 'latin', ball: o.cross * 0.07 });
   g.pop();
   g.flood(1);
   g.pop();
   return od.top - 0.05 + o.cross;
+}
+
+/**
+ * Gilded stars on a dome in a regular diagonal grid (Trinity-Izmailovsky, by order of Nicholas I): the dome is the
+ * ellipsoid of a kit `'hemisphere'` dome `r` wide and `h` high standing on `y` at `x, z`, cut at the radius
+ * `top`. Stars `size` metres across, `spacing` metres apart along the rows and between them, every other row
+ * shifted by half a step. Near: five-pointed stars; mid: diamonds; far: none.
+ * @param {import('../../kit/geo.js').Geo} g
+ * @param {{r: number, h: number, y: number, x?: number, z?: number, top?: number, size?: number, spacing?: number, mat: Object}} o
+ */
+export function domeStars(g, o) {
+  if (g.far) return;
+  const r = o.r, h = o.h, size = o.size || 0.55, sp = o.spacing || 2.2;
+  const tTop = o.top > 0 ? Math.acos(Math.min(1, o.top / r)) : Math.PI / 2;
+  // arc length along the profile, to space the rows evenly over the surface
+  const N = 96;
+  const arc = [0];
+  for (let i = 1; i <= N; i++) {
+    const t0 = ((i - 1) / N) * tTop, t1 = (i / N) * tTop;
+    arc.push(arc[i - 1] + Math.hypot(r * (Math.cos(t1) - Math.cos(t0)), h * (Math.sin(t1) - Math.sin(t0))));
+  }
+  const L = arc[N];
+  const rows = Math.max(1, Math.floor((L - sp * 0.6) / sp));
+  const R = size / 2, Ri = R * 0.42;
+  const star = [];
+  if (g.near) for (let i = 0; i < 10; i++) {
+    const a = (i * 36 + 90) * DEG, rr = i % 2 ? Ri : R;
+    star.push([Math.cos(a) * rr, -Math.sin(a) * rr]);
+  }
+  else star.push([0, -R], [R * 0.55, 0], [0, R], [-R * 0.55, 0]);
+  g.push().at(o.x || 0, o.y, o.z || 0);
+  g.mat(o.mat);
+  for (let i = 0; i < rows; i++) {
+    const s = sp * (0.6 + i);
+    let j = 1;
+    while (j < N && arc[j] < s) j++;
+    const f = (s - arc[j - 1]) / Math.max(1e-6, arc[j] - arc[j - 1]);
+    const t = ((j - 1 + f) / N) * tTop;
+    const rr = r * Math.cos(t), yy = h * Math.sin(t);
+    if (rr < size) break;
+    const n = Math.max(3, Math.round((2 * Math.PI * rr) / sp));
+    let nr = Math.cos(t) / r, ny = Math.sin(t) / h;
+    const nl = Math.hypot(nr, ny);
+    nr /= nl;
+    ny /= nl;
+    for (let k = 0; k < n; k++) {
+      const a = ((k + (i % 2 ? 0.5 : 0)) / n) * 2 * Math.PI;
+      const sx = Math.sin(a), cz = Math.cos(a);
+      // +z radially out, then +y tipped onto the normal: the top point of every star (local -z) points up the dome
+      g.push().at(sx * (rr + nr * 0.02), yy + ny * 0.02, cz * (rr + nr * 0.02)).rotY(a / DEG).rotX(Math.atan2(nr, ny) / DEG);
+      g.prism({ pts: star, y0: 0, y1: 0.025, sides: false, bottom: false });
+      g.pop();
+    }
+  }
+  g.pop();
 }

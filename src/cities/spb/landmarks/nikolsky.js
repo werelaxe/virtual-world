@@ -19,7 +19,7 @@
  * railing. The central drum (12 m across) on a pedestal over the crossing, paired columns at its eight piers,
  * the gilded Baroque dome, a lantern, a small onion and the cross at 52.6 m; four smaller gilded cupolas on
  * drums over the corner blocks, to 38 m (OSM parts), crosses to 40. Walls light blue, columns and ornament
- * white, domes gilded, roofs grey (the dossier's three colours).
+ * white, domes gilded (the dossier's three colours); the roofs green as mapped (OSM roof:colour).
  */
 import { ironRail, cherub, cartouche, onRun, rot, circle, baroqueCupola } from '../../../world/landmark/ext/south-west/common.js';
 
@@ -31,7 +31,7 @@ const P = 0.8; // projection of a pier
 const BAY = 4.65, MID = 6.3; // window bays of an arm end: two side bays and the middle one
 const PL = 1.0, T0 = 9.0, T1 = 21.0, ENT = 2.4, TOP = T1 + ENT; // plinth, lower church, upper church, entablature
 const PED_RISE = 4.1; // rise of the arm pediments
-const DR = { r: 6.0, base: TOP, y0: 28.6, h: 8.4 }; // the central drum
+const DR = { r: 6.0, base: TOP, y0: 27.9, h: 8.0 }; // the central drum
 const CD = { at: 15.6, r: 2.3, y0: 25.2, h: 5.0 }; // the corner drums
 const COL_D = 1.05, COL_S = 0.14; // column diameter, axis distance from the face of its pier
 const DOORS = [0, 90, 270]; // arms with a door and a balcony (not the altar arm at 180)
@@ -41,7 +41,7 @@ export const meta = {
   name: 'Никольский морской собор',
   replaces: [-3290873],
   at: { e: -873.79, n: -1839.36 },
-  facing: 245.7,
+  facing: 246.35,
   ground: 'curb',
   radius: 40,
   height: 52.6,
@@ -58,7 +58,8 @@ function palette(k) {
     rustic: k.mat(K.plaster, '#86BFE0', { pattern: k.PATTERN.rustic, param: 48 }),
     white: k.mat(K.plaster, '#F4F1E8'),
     plinth: k.mat(K.stone, '#8E8B86', { pattern: k.PATTERN.ashlar, param: 36 }),
-    roof: k.M.roof('#6E7478'),
+    // OSM gives the roof as green (roof:colour #4f7750); the dossier's grey is an estimate
+    roof: k.M.roof('#5B7560'),
     gold: k.M.gold,
     goldRibs: k.M.goldRibs(16),
     iron: k.M.iron,
@@ -84,15 +85,27 @@ function plan() {
   return { ring: out.map((r) => r.p), kinds: out.map((r) => r.kind), arms: out.map((r) => r.arm), xa, xb };
 }
 
+/** The plan ring of the far level: every arm a plain end and sides, the corner blocks square. */
+function farPlan() {
+  const arm = [[-A, Z - SIDE, 'side'], [-A, Z, 'end'], [A, Z, 'side'], [A, Z - SIDE, 'block'], [A + SIDE, Z - SIDE, 'block']];
+  const out = [];
+  for (const deg of [0, 90, 180, 270]) for (const [x, z, kind] of arm) out.push({ p: rot([x, z], deg), kind, arm: deg });
+  return { ring: out.map((r) => r.p), kinds: out.map((r) => r.kind), arms: out.map((r) => r.arm) };
+}
+
 export function build(k, env) {
   const g = k.geo(env);
   const m = palette(k);
-  const { ring, kinds, arms, xa, xb } = plan();
+  const full = plan();
+  const { xa, xb } = full;
+  // far: the cross without the piers and returns (the windows are drawn by the shader anyway)
+  const { ring, kinds, arms } = g.far ? farPlan() : full;
 
   /* -------------------------------------------------------------- walls, windows, belt, entablature */
   const segments = {};
   kinds.forEach((kind, i) => {
-    if (kind === 'bay' || kind === 'block') segments[i] = { bays: 1, margin: 0 };
+    if (kind === 'end') segments[i] = { bays: 3, margin: W };
+    else if (kind === 'bay' || kind === 'block') segments[i] = { bays: 1, margin: 0 };
     else if (kind === 'mid') segments[i] = { bays: 1, margin: 0 };
     else segments[i] = { bays: 0, blank: true };
   });
@@ -267,7 +280,7 @@ function centre(k, g, m) {
     }
   }
   return baroqueCupola(g, {
-    r: DR.r + 0.35, h: 8.2, y: d.top, lantern: { r: 1.25, h: 2.4 }, onion: { r: 0.62, h: 2.0 }, cross: 2.9,
+    r: DR.r + 0.35, h: 9.0, y: d.top, lantern: { r: 1.25, h: 2.0 }, onion: { r: 0.62, h: 1.8 }, cross: 2.7,
     gold: m.gold, ribGold: m.goldRibs, lanternMat: m.wall, trimMat: m.white, lanternWindows: 8,
   });
 }

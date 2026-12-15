@@ -225,8 +225,22 @@ function armillary(g, Q, y) {
   const R = 1.25, cy = y + 0.75 + R;
   g.mat(Q.sphere);
   g.cyl({ r: 0.12, r2: 0.07, h: 0.75 + 0.1, y, segments: 6 });
+  if (g.far) {
+    g.ball({ r: R * 0.8, y: cy, segments: 6, rings: 4 });
+    return;
+  }
   if (!g.near) {
-    g.ball({ r: R, y: cy, segments: 8, rings: 5 });
+    // from the far bank: still an open globe of rings, not a dark ball
+    for (const deg of [0, 90]) {
+      g.push().at(0, cy, 0).rotY(deg).rotX(90);
+      g.torus({ R, r: 0.08, segments: 10, tube: 3 });
+      g.pop();
+    }
+    g.mat(Q.gold);
+    g.torus({ R: R * 1.01, r: 0.1, y: cy, segments: 10, tube: 3 });
+    g.push().at(0, cy, 0).rotX(23.5);
+    g.torus({ R: R * 0.99, r: 0.12, segments: 10, tube: 3 });
+    g.pop();
     return;
   }
   const seg = g.seg(28, 14, 8), tube = g.near ? 4 : 3;

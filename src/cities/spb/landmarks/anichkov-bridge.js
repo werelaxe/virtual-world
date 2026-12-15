@@ -70,7 +70,7 @@ export const meta = {
     // the OSM statue nodes, 4 to 7.5 m off the pedestals: their generic statue props go too
     ...OSM_STATUES.map(([e, n]) => ({ x: n - N0, z: e - E0, r: 1.2, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 1.1 },
+  flood: { color: '#FFE4C0', strength: 0.75 },
   studio: { detail: [26.2, 4.6, -24.7, 9, 150, 8] },
 };
 

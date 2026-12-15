@@ -89,6 +89,18 @@ export function wetRuns(ax, L, hwL, hwR, isWater, step = 2) {
 }
 
 /**
+ * Whether a bridge axis (flat absolute [e, n, ...]) starts on the left bank: the south end of a bridge that runs
+ * mostly north-south, the east end of one that runs mostly east-west (the order of the named span schemes).
+ * @param {ArrayLike<number>} ax
+ */
+export function startsOnLeftBank(ax) {
+  const m = ax.length;
+  const de = ax[m - 2] - ax[0];
+  const dn = ax[m - 1] - ax[1];
+  return Math.abs(dn) >= Math.abs(de) ? dn > 0 : de < 0;
+}
+
+/**
  * Spans and piers of a bridge along its axis.
  * @param {import('./types.js').BridgeStyle} st @param {Array<[number, number]>} runs
  * @returns {{spans: Array<{a: number, b: number}>, piers: Array<{a: number, b: number}>}}
@@ -284,7 +296,12 @@ export function buildBridges(tile, opts) {
     }
     // from afar small bridges are a few pixels: leave them out (fewer draw calls for the tiles of the mid ring)
     if (!near && L * (dl + dr) < (b.k === 'foot' ? 1500 : 600)) continue;
-    const st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
+    let st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
+    // a named scheme runs from the left (south or east) bank: mirror it when the axis starts on the right bank
+    // (Trinity Bridge is mapped from the Petrograd end: without this its opening span stood at the wrong bank)
+    if (st.spans && !startsOnLeftBank(b.ax)) {
+      st = { ...st, spans: st.spans.slice().reverse(), piers: st.piers && st.piers.slice().reverse(), draw: st.draw >= 0 ? st.spans.length - 1 - st.draw : st.draw };
+    }
     const { spans, piers } = runs.length ? layoutSpans(st, runs) : { spans: [], piers: [] };
     const under = undersideFn(prof, st, spans, curb, waterLevel, piers);
     /** Underside approached from the side of `toward` (the function jumps at the span ends). */

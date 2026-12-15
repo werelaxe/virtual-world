@@ -55,7 +55,12 @@ function materials(k) {
     plinth: k.mat(k.KIND.stone, '#B8AD98'),
     roof: M.roof('#9FA8B4'),
     gold: M.gold,
-    goldSeams: k.mat(k.KIND.gold, '#D4AF37', { pattern: k.PATTERN.seams, param: 45, flood: 1.6 }),
+    // The gilded copper of the tower. Pure gilding (metal 1) on near-vertical faces mirrors only the pale sky at
+    // the horizon and reads olive (studio, December 2026); a burnished gold with some diffuse keeps the needle
+    // the bright gold line of "must get right" 1, the same answer as the Admiralty spire.
+    gilt: k.mat(k.KIND.bronze, '#F0C454', { flood: 1.6 }),
+    goldSeams: k.mat(k.KIND.bronze, '#ECC052', { pattern: k.PATTERN.seams, param: 45, flood: 1.6 }),
+    needle: k.mat(k.KIND.bronze, '#F2C658', { pattern: k.PATTERN.ribs, param: 8, flood: 1.6 }),
     dark: M.flat('#24221E'),
     steps: k.mat(k.KIND.stone, '#9C918A'),
     door: M.wood('#4A3426'),
@@ -174,7 +179,7 @@ function eastGable(g, k, Q) {
       }
     }
     // a gilded cross on the pediment
-    g.mat(Q.gold).flood(1.4);
+    g.mat(Q.gilt).flood(1.4);
     g.push().at(0, fh + 1.9, -0.2);
     g.cross({ h: 1.6, type: 'latin', ball: 0.1 });
     g.pop();
@@ -404,15 +409,14 @@ function gildedTop(g, k, Q) {
   g.mat(Q.goldSeams).flood(1.6);
   g.cyl({ r: 1.62, h: 0.9, y: 69.6, sides: 8 });
   // 9: the needle, 40 m, octagonal, gilded copper, with two bands
-  g.mat(Q.goldSeams).flood(2);
-  g.mat(k.mat(k.KIND.gold, '#D4AF37', { pattern: k.PATTERN.ribs, param: 8, flood: 1.6 })).flood(2);
+  g.mat(Q.needle).flood(2);
   g.lathe({ profile: [[1.5, 70.5], [1.38, 74.5], [1.1, 82.5], [0.78, 90.5], [0.47, 98.5], [0.24, 105.5], [0.13, 110.5]], segments: g.seg(24, 12, 8), crease: 20 });
   g.mat(Q.goldSeams).flood(2);
   if (!g.far) {
     for (const [y, r] of [[75, 1.44], [90.5, 0.84]]) g.cyl({ r, h: 0.35, y, sides: 8 });
   }
   // 10: the ball, the cross and the flying angel (top 122.5)
-  g.mat(Q.gold).flood(2);
+  g.mat(Q.gilt).flood(2);
   g.ball({ r: 0.8, y: 111.2, segments: g.seg(16, 10, 6), rings: g.seg(10, 6, 4) });
   g.push().at(0, 112.0, 0);
   flyingAngel(g, { h: 3.2, crossH: 6.5, crossY: 4.0 });
@@ -443,7 +447,7 @@ function eastDome(g, k, Q) {
   // the dome, roof colour, and the lantern, gilded
   g.mat(Q.roof).flood(0.6);
   g.lathe({ profile: [[3.3, 29.3], [3.15, 30.6], [2.6, 32.0], [1.6, 33.3], [0.75, 33.8]], sides: 8 });
-  g.mat(Q.gold).flood(1.6);
+  g.mat(Q.gilt).flood(1.6);
   g.cyl({ r: 0.75, h: 1.5, y: 33.6, sides: 8 });
   g.lathe({ profile: [[0.8, 35.1], [1.05, 35.6], [0.9, 36.3], [0.35, 36.9], [0.12, 37.3]], segments: g.seg(14, 8, 6) });
   g.push().at(0, 37.3, 0);

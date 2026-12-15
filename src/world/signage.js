@@ -36,6 +36,13 @@ import { Group, Vector2 } from 'three';
 
 /** Holidays with flags on the facades (street.md 5.4): day of year ranges, non-leap year. */
 const HOLIDAYS = [[121, 129], [147, 147], [163, 163], [308, 308]];
+/**
+ * Light of the lit shop windows on the pavement (life.md 10.3: 3-4 m in front): a point source of the lamp light
+ * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`). `I` per 2.5 m of
+ * glass at the share of shops that are lit (the facade shader picks which; the pavement gets the mean), `R` its
+ * pool. A lamp pool on the ground is about 2.5; this gives about 0.5 at the glass.
+ */
+const SPILL = { I: 2.2, R: 4.5, color: 0xffe2bc };
 
 const sys = {
   id: 'signage',
@@ -163,6 +170,12 @@ const sys = {
         }
         for (const c of group.children) c.updateMatrix();
         group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats, close };
+        if (res.spill && res.spill.length) {
+          group.userData.spill = res.spill;
+          group.userData.ox = tile.origin.x;
+          group.userData.oz = tile.origin.z;
+          group.userData.spillH = null;
+        }
         self._items.set(tile.key, res.items || []);
         self._meshes.add(group);
         self._stats.triangles += tris;
@@ -174,6 +187,7 @@ const sys = {
         return group;
       },
       dispose(object) {
+        self._spillDrop(object);
         if (self._meshes.delete(object)) {
           self._stats.triangles -= object.userData.tris || 0;
           self._stats.glyphs -= object.userData.glyphs || 0;
@@ -249,10 +263,60 @@ const sys = {
     this._timer = 0.25;
     const cam = ctx.camera.position;
     for (const g of this._meshes) this._show(g, cam);
+    this._spillUpdate(ctx);
+  },
+
+  /** Shop spill lights of the shown tiles, at the share of shops lit now (SPILL). */
+  _spillUpdate(ctx) {
+    const LL = ctx.world.lampLight || null;
+    if (LL !== this._spillLL) {
+      // the lamp light came, went or was made again: its sources went with it
+      for (const g of this._meshes) if (g.userData.spillH) g.userData.spillH = null;
+      this._spillLL = LL;
+    }
+    const share = ctx.env.windowLight || 0;
+    // as the facade shader: shops lit until 22-23 h, a third all night (material.js, LIT_SHOP)
+    const lit = share >= 0.04 ? Math.min(0.85, Math.max(0.33, (share - 0.1) / 0.35)) : 0;
+    const level = Math.round(lit * 20) / 20;
+    let n = 0;
+    for (const g of this._meshes) {
+      const u = g.userData;
+      if (!u.spill) continue;
+      const want = LL && level > 0 && g.visible;
+      if (!want) {
+        this._spillDrop(g);
+        continue;
+      }
+      const s = u.spill;
+      if (!u.spillH) {
+        u.spillH = [];
+        for (let k = 0; k < s.length; k += 4) {
+          u.spillH.push(LL.addSource({ x: u.ox + s[k], y: s[k + 1], z: u.oz + s[k + 2], color: SPILL.color, radius: SPILL.R, intensity: 0 }));
+        }
+        u.spillLevel = -1;
+      }
+      if (u.spillLevel !== level) {
+        for (let k = 0; k < u.spillH.length; k++) {
+          const w = Math.min(Math.max(s[k * 4 + 3], 1), 4);
+          u.spillH[k].update({ intensity: SPILL.I * (w / 2.5) * level });
+        }
+        u.spillLevel = level;
+      }
+      n += u.spillH.length;
+    }
+    this._stats.spill = n;
+  },
+
+  _spillDrop(g) {
+    const u = g && g.userData;
+    if (!u || !u.spillH) return;
+    for (const h of u.spillH) h.remove();
+    u.spillH = null;
   },
 
   dispose() {
     if (this._unsub) this._unsub();
+    if (this._meshes) for (const g of this._meshes) this._spillDrop(g);
     if (this._off) this._off();
     if (this.bodyMaterial) this.bodyMaterial.dispose();
     if (this.glyphMaterial) this.glyphMaterial.dispose();

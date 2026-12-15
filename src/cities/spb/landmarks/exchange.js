@@ -16,7 +16,7 @@
  */
 
 const ID = -3084726;
-const PODIUM = 3.0, COL_H = 11.35, COL_D = 1.8, ENT_Y = 14.35, ENT_TOP = 17.7, ATTIC = 19.6;
+const PODIUM = 3.0, COL_H = 11.35, COL_D = 2.0, ENT_Y = 14.35, ENT_TOP = 17.7, ATTIC = 19.6;
 const CX = 22.2, CZ = 34.4; // half sizes of the cella
 const PX = 28.1, PZ = 40.3; // half sizes of the peristyle (outer face of the entablature)
 const EAVE = 24.8, RIDGE = 31.9;
@@ -184,7 +184,7 @@ function cella(g, k, Q, cols) {
 function endWall(g, k, Q, t) {
   g.push().rotY(t > 0 ? 0 : 180);
   const r = 10, spring = 19.8, zf = CZ;
-  const n = g.seg(24, 12, 6);
+  const n = g.far ? 10 : g.seg(24, 12, 6);
   const hole = [];
   for (let i = 0; i <= n; i++) {
     const a = Math.PI * (1 - i / n);

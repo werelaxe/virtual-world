@@ -25,6 +25,9 @@ import {
 
 import { TIER_A_NAMES, VOSSTANIYA_E } from '../facade/streets.js';
 const PAVE = 0.15;
+/** Shop spill lights: metres in front of the glass, and at most this many per tile. */
+const SPILL_OUT = 0.9;
+const SPILL_MAX = 240;
 const DEG = Math.PI / 180;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -192,6 +195,8 @@ class Placer {
       return c;
     });
     this.items = [];
+    /** shop spill lights, 4 floats each (spillOf) */
+    this.spill = [];
     this.stats = { plates: 0, lanterns: 0, names: 0, signs: 0, invented: 0, brackets: 0, crosses: 0, awnings: 0, plaques: 0, heritage: 0, blockade: 0, metro: 0, flags: 0, hydrants: 0, stair: 0, intercoms: 0, panels: 0, skipped: 0 };
     /** @type {Map<Object, Array>} */
     this.occ = new Map();
@@ -284,7 +289,9 @@ class Placer {
     this.stats.glyphs = glyphs ? glyphs.count : 0;
     this.stats.closeTriangles = closeTris;
     this.stats.closeGlyphs = closeGlyphs;
+    this.stats.spill = this.spill.length / 4;
     const out = { body, glyphs, close, items: this.items, stats: this.stats };
+    if (this.spill.length) out.spill = Float32Array.from(this.spill);
     if (this.rects) out.rects = this.rects;
     return out;
   }
@@ -917,6 +924,21 @@ class Placer {
         this.stats.skipped++;
         this.stats.error = String(err && err.message);
       }
+      this.spillOf(w);
+    }
+  }
+
+  /**
+   * The light a lit shop window throws on the pavement (life.md 10.3: 3-4 m in front of it): one source per shop
+   * window of a street front, `SPILL_OUT` in front of the glass at the height of its sill, as `x, y, z, width` in
+   * tile-local three.js coordinates (`result().spill`).
+   */
+  spillOf(w) {
+    for (const o of w.ground) {
+      if (o.type !== 'shop' || this.spill.length >= SPILL_MAX * 4) continue;
+      const u = (o.u0 + o.u1) / 2;
+      const f = this.frameAt(w, u, Math.max(w.base, o.y0) + 0.3, SPILL_OUT);
+      this.spill.push(f.o[0], f.o[1], f.o[2], o.u1 - o.u0);
     }
   }
 

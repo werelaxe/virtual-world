@@ -28,9 +28,8 @@ const FOOT = -3, WALK = 10.9, TOP = 12.0, BATTER = 0.45, STRING = 8.8;
 const NEVSKY = { x: 57.1, z: 133.6, w: 4.4, h: 7.0 };
 const PETROVSKY = { x: 229.2, z: 23.9, w: 4.0, h: 6.4 };
 const IOANNOVSKY = { x: 335.9, z: 2.5, w: 3.4, h: 5.0 };
-/** The noon guns on the Naryshkin Bastion (OSM cannon nodes) and the way they point (south, over the Neva). */
+/** The noon guns on the Naryshkin Bastion (OSM cannon nodes); `gunSpots` sets them on the parapet, facing out. */
 const GUNS = [[-48.8, 166.4], [-36.2, 172.5]];
-const GUN_DEG = -36;
 
 export const meta = {
   id: 'peter-paul-fortress',
@@ -169,13 +168,43 @@ export function build(k, env) {
   /* ---------------------------------------------------------------------------- the Naryshkin Bastion */
   flagTower(g, Q, env);
   if (g.near) {
-    for (const [x, z] of GUNS) {
-      g.push().at(x, WALK, z).rotY(GUN_DEG);
+    for (const s of gunSpots(R)) {
+      g.push().at(s.x, WALK, s.z).rotY(s.deg);
       g.withLod('mid', () => fieldGun(g, { l: 2.5, mat: Q.gun, woodMat: Q.carriage }));
       g.pop();
     }
   }
   return g;
+}
+
+/**
+ * The noon guns stand on the walk of the Naryshkin Bastion behind the parapet, muzzles over the Neva. The OSM
+ * cannon nodes lie in the open gorge of the bastion (the yard, 11 m below the walk), so each is moved to the
+ * nearest point of the parapet line and 3.2 m back from it onto the walk, turned to face out of the wall.
+ */
+function gunSpots(R) {
+  const pin = R.pin, n = pin.length;
+  const out = [];
+  for (const [gx, gz] of GUNS) {
+    let best = null;
+    for (let i = 0; i < n; i++) {
+      const a = pin[i], b = pin[(i + 1) % n];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 1) continue;
+      const t = Math.max(0.15, Math.min(0.85, ((gx - a[0]) * dx + (gz - a[1]) * dz) / l2));
+      const px = a[0] + dx * t, pz = a[1] + dz * t;
+      const d = Math.hypot(gx - px, gz - pz);
+      if (!best || d < best.d) {
+        const l = Math.sqrt(l2);
+        best = { d, px, pz, nx: -dz / l, nz: dx / l };
+      }
+    }
+    if (!best) continue;
+    // the normal of the parapet line points out of the fortress (the rings are in kit order)
+    out.push({ x: best.px - best.nx * 3.2, z: best.pz - best.nz * 3.2, deg: (Math.atan2(best.nx, best.nz) * 180) / Math.PI });
+  }
+  return out;
 }
 
 /* ============================================================================================ parts */

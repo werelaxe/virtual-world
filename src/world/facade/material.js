@@ -623,11 +623,17 @@ if (facOn) {
     vec2 m = vFacUv;
     vec2 pxv = fwidth(m) + 1e-5;
     float px = max(pxv.x, pxv.y);
+    // The rails and posts are measured along their own axis (a front seen along the street is foreshortened in
+    // x only: with the larger of the two footprints its handrail dropped out as well) and never get thinner
+    // than about a pixel, so that a railing far away still reads as rails and posts. The fine bars and the
+    // ornament drop out with distance instead of turning into a screen of black dots.
+    float hrX = 0.6 * pxv.x;
+    float hrY = 0.6 * pxv.y;
     float a;
     if (vFacCell.y > 0.5) {
       // flat level (far): the handrail, the bottom rail and the posts; the fine bars are not resolved there
-      a = max(facLine(abs(m.y - 0.96), 0.04, px), facLine(abs(m.y - 0.08), 0.035, px));
-      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, 0.018, px));
+      a = max(facLine(abs(m.y - 0.96), max(0.04, hrY), pxv.y), facLine(abs(m.y - 0.08), max(0.035, hrY), pxv.y));
+      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, max(0.018, hrX), pxv.x));
     }
     else if (pat == 4) {
       // a cast console: the wall bar, the strap under the slab and a web between them whose lower edge curves
@@ -648,13 +654,13 @@ if (facOn) {
       a = max(a, step(m.y, 0.5) * 0.9);
     } else {
       float bx = abs(fract(m.x / 0.12) - 0.5) * 0.12;
-      a = facLine(bx, 0.009, px);
-      a = max(a, facLine(abs(m.y - 0.97), 0.025, px));
-      a = max(a, facLine(abs(m.y - 0.08), 0.02, px));
-      a = max(a, facLine(abs(m.y - 0.8), 0.012, px));
-      // every fourth bar a heavier post, as at the flat level: when the fine bars drop out with distance the
-      // railing keeps its rails and posts instead of thinning to two lines (and does not change at the swap)
-      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, 0.016, px));
+      a = facLine(bx, 0.009, pxv.x);
+      a = max(a, facLine(abs(m.y - 0.97), max(0.025, hrY), pxv.y));
+      a = max(a, facLine(abs(m.y - 0.08), max(0.02, hrY), pxv.y));
+      a = max(a, facLine(abs(m.y - 0.8), 0.012, pxv.y));
+      // every fourth bar a heavier post, as at the flat level, so the railing keeps rails and posts when its
+      // fine bars drop out (and does not change at the swap)
+      a = max(a, facLine(abs(fract((m.x - 0.06) / 0.48) - 0.5) * 0.48, max(0.016, hrX), pxv.x));
       if (pat == 1) {
         vec2 c = vec2(fract(m.x / 0.24) * 0.24 - 0.12, m.y - 0.885);
         a = max(a, facLine(abs(length(c) - 0.07), 0.009, px));
@@ -670,7 +676,7 @@ if (facOn) {
       }
     }
     // A hard threshold, not a dither: a bar thinner than half a pixel drops out cleanly far away instead of
-    // turning into a screen of black dots; the rails, which are thicker, stay.
+    // turning into a screen of black dots; the rails and posts, held at a pixel or more, stay.
     if (a < 0.5) discard;
     fCol = fBase;
     fR = 0.6;

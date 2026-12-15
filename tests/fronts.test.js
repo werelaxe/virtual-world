@@ -171,6 +171,44 @@ describe('fronts: close-only signage', () => {
     // the main writers keep only the far-reading things
     const vis = out.body.attributes.aInfo;
     for (let k = 3; k < vis.length; k += 4) expect(vis[k]).toBeLessThan(8);
+
+    // shop spill lights (life.md 10.3): one per shop window of a street front, low, just in front of the glass
+    const S = out.spill;
+    expect(S).toBeInstanceOf(Float32Array);
+    expect(S.length % 4).toBe(0);
+    let shops = 0;
+    for (const w of zones.walls) if (w.kind === 'street' && !w.blank) for (const o of w.ground) if (o.type === 'shop') shops++;
+    expect(S.length / 4).toBe(Math.min(shops, 240));
+    expect(out.stats.spill).toBe(S.length / 4);
+    expect(S.length / 4).toBeGreaterThan(20);
+    for (let k = 0; k < S.length; k += 4) {
+      expect(S[k]).toBeGreaterThan(-30);
+      expect(S[k]).toBeLessThan(280);
+      expect(-S[k + 2]).toBeGreaterThan(-30);
+      expect(-S[k + 2]).toBeLessThan(280);
+      expect(S[k + 1]).toBeGreaterThan(0.2);
+      expect(S[k + 1]).toBeLessThan(2.5);
+      expect(S[k + 3]).toBeGreaterThan(0.3);
+      // in front of its wall: the nearest street wall is about SPILL_OUT (0.9 m) away, never behind it
+      let best = Infinity;
+      let side = 0;
+      for (const w of zones.walls) {
+        if (w.kind !== 'street' || w.blank) continue;
+        const px = S[k] - w.a[0];
+        const pn = -S[k + 2] - w.a[1];
+        const u = px * w.dir[0] + pn * w.dir[1];
+        const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+        if (u < -0.5 || u > L + 0.5) continue;
+        const d = px * w.normal[0] + pn * w.normal[1];
+        if (Math.abs(d) < Math.abs(best)) {
+          best = d;
+          side = Math.sign(d);
+        }
+      }
+      expect(side).toBe(1);
+      expect(best).toBeGreaterThan(0.5);
+      expect(best).toBeLessThan(2.5);
+    }
   }, 30000);
 });
 
