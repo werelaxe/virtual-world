@@ -1,0 +1,1213 @@
+/**
+ * The audio engine (`ctx.audio`): one AudioContext, created or resumed from the first user gesture, a mixer with
+ * a volume per group, a listener that follows the camera, spatial one-shots and loops with distance attenuation,
+ * air absorption, stereo panning and Doppler, a voice limit, culling by hearing distance, and a convolution
+ * reverb for the space the listener stands in. Every sound is synthesised (library.js); nothing is downloaded.
+ *
+ * Until the first gesture (or when the browser refuses audio, or there is no WebAudio at all) every call is
+ * harmless: one-shots are dropped, loops wait as virtual voices and start when the context runs.
+ *
+ * ```js
+ * const A = ctx.audio;                                   // may be undefined: the audio system is optional
+ * A.playAt('tram.bell', tram.position);                  // a one-shot at a point (x, y, z world metres)
+ * const h = A.loopOn('tram.rumble', tram.mesh);          // a loop on an Object3D, a {x,y,z} or a getter () => {x,y,z}
+ * h.set('speed', 8);  h.setGain(0.8);  h.setRate(1.1);  h.stop();
+ * A.play('step.slabs', { gain: 0.7 });                   // non-spatial, at the listener
+ * A.loopOn('amb.city', null, { gain: 0.5 });             // a bed that follows the listener
+ * A.define('kiosk.beep', { kind: 'buffer', group: 'ambience', level: 55, ref: 2,
+ *   recipe: (sr, rng) => { const a = new Float32Array(sr * 0.2); ...; return a; } });
+ * A.define('my.hum', (ac, out, o, kit) => { ...; return { stop(t) {} } });   // a live graph, shorthand
+ * const m = await A.measure('tram.bell');                // offline render: { peakDb, rmsDb, duration, centroid, ... }
+ * ```
+ *
+ * Options of `playAt` / `play` / `loopOn` (all optional):
+ * `gain` (alias `volume`) linear 0..1+ on top of the sound's level · `rate` playback rate / tempo / pitch ratio ·
+ * `freq` pitch in Hz for sounds with a `baseFreq` (bells) · `delay` seconds from now · `travel: true` adds the
+ * time sound takes to cover the distance (d / 340 s) · `variant` index · `follow: true` non-spatial (at the
+ * listener) · `maxDistance` metres · any option of the sound itself (`wet`, `speed`, `count`, `hours`,
+ * `duration`, `surface`, `snow`, ...). A handle: `setGain(g)`, `setVolume(g)`, `setRate(r)`, `set(key, value)`,
+ * `setPosition(p)`, `stop(fade = 0.15)`, `.playing` (audible right now), `.alive`.
+ *
+ * Levels: a sound's `level` is dB(A) at `ref` metres; 75 dB(A) (the kerb of Nevsky) is gain 1 (life.md §11.1).
+ * A point source falls 6 dB per doubling of distance and loses its treble as `lp(20000 / (1 + d / 60))`
+ * (life.md §11.4).
+ */
+import { GROUPS, LIBRARY, ALIASES, DISPATCH } from './library.js';
+import { Rng, analyze, fillNoise, drift, seamless, len } from './dsp.js';
+import { makeImpulse, REVERB } from './reverb.js';
+import { seedFrom } from '../core/rng.js';
+
+/**
+ * @typedef {Object} SoundDef
+ * @property {'buffer'|'live'|'sequence'} kind
+ * @property {string} group one of `ambience`, `traffic`, `nature`, `steps`, `bells`
+ * @property {number} level dB(A) at `ref` metres
+ * @property {number} [ref] reference distance, metres (default 1)
+ * @property {boolean} [loop] a loop (else a one-shot)
+ * @property {(sr: number, rng: Rng, opts: Object) => (Float32Array|Float32Array[])} [recipe] kind `buffer`: renders
+ *   one variant in plain JavaScript (mono, or `[left, right]`), once; peak about 0.5
+ * @property {number} [sr] kind `buffer`: sample rate of the rendering (default 32000)
+ * @property {number} [variants] kind `buffer`: seeded variants (default 1); a random one plays unless `variant`
+ * @property {Object} [opts] default options (passed to the recipe and to `create`)
+ * @property {(ac: BaseAudioContext, out: AudioNode, o: Object, kit: SoundKit) => SoundInstance} [create] kind `live`
+ * @property {(o: Object, rng: Rng) => Array<[number, string, number, number]>} [score] kind `sequence`: strokes
+ *   `[t seconds, buffer sound name, freq Hz, gain]`
+ * @property {boolean} [far] ignores the hearing-distance setting (bells, the gun, sirens, thunder)
+ * @property {number} [maxDistance] never played beyond this, metres
+ * @property {boolean} [street] a street sound: muffled when the listener is in a closed yard
+ * @property {boolean} [doppler] loops: the pitch follows the radial speed
+ * @property {number} [baseFreq] kind `buffer`: pitch of the rendering, Hz, for the `freq` option
+ * @property {(inst: SoundInstance, env: Object, t: number) => void} [env] called twice a second with `ctx.env`
+ * @property {string} [desc]
+ */
+
+/**
+ * @typedef {Object} SoundInstance what a `create` factory returns
+ * @property {(t: number) => void} stop stop every source at audio time t
+ * @property {(rate: number, t: number) => void} [setRate]
+ * @property {(key: string, value: any, t: number) => void} [set]
+ * @property {(until: number) => void} [tick] schedule events up to audio time `until` (called every frame)
+ * @property {number} [duration] seconds, for one-shots
+ */
+
+/**
+ * @typedef {Object} SoundKit helpers handed to `create` factories
+ * @property {(colour: 'white'|'pink'|'brown', stereo?: boolean) => AudioBuffer} noise a 4 s seamless noise loop
+ * @property {() => AudioBuffer} control smoothed random values in [-1, 1] changing once a second at rate 1
+ * @property {(name: string, variant?: number) => AudioBuffer|null} buffer the rendering of a `buffer` sound
+ * @property {() => number} random a seeded random number in [0, 1)
+ */
+
+const DB0 = 75;
+const SPEED_OF_SOUND = 340;
+/** Mix level in front of the limiter: 75 dB(A) at gain 1 sits at about -18 dBFS RMS for a bed. */
+const MIX = 0.5;
+const SILENT = 1e-4;
+/** How much of each group goes to the reverb (times the place's wet level). */
+const SEND = { ambience: 0.25, traffic: 0.5, nature: 0.6, steps: 1, bells: 0.35 };
+
+/** Gain of a level in dB(A) (life.md §11.1: 75 dB is 1.0). */
+export function dbToGain(db) {
+  return Math.pow(10, (db - DB0) / 20);
+}
+
+/** Cut-off of the air absorption for a distance (life.md §11.4). */
+export function airCutoff(d) {
+  return Math.max(500, Math.min(20000, 20000 / (1 + d / 60)));
+}
+
+/** Rendered buffer data shared by every engine (and every context: AudioBuffers are context-free). */
+const DATA = new Map();
+
+/**
+ * Render (or fetch) the data of a buffer sound.
+ * @param {string} name @param {SoundDef} def @param {number} variant
+ * @returns {{channels: Float32Array[], sr: number}}
+ */
+export function renderData(name, def, variant = 0) {
+  const key = `${name}#${variant}`;
+  let d = DATA.get(key);
+  if (!d) {
+    const sr = def.sr || 32000;
+    const out = def.recipe(sr, new Rng(seedFrom('sound', name, variant)), def.opts || {});
+    d = { channels: Array.isArray(out) ? out : [out], sr };
+    DATA.set(key, d);
+  }
+  return d;
+}
+
+function finite(v, fallback) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** No-op handle returned when nothing can play. */
+const DEAD = Object.freeze({
+  name: '',
+  alive: false,
+  playing: false,
+  setGain() {},
+  setVolume() {},
+  setRate() {},
+  set() {},
+  setPosition() {},
+  stop() {},
+});
+
+/** A sound playing (or waiting to play) somewhere. Created by the engine; see the header for the API. */
+export class SoundHandle {
+  constructor(engine, name, def, o, target, loop) {
+    this._e = engine;
+    /** Library name of the sound (after aliases). */
+    this.name = name;
+    this.def = def;
+    this.o = o;
+    this.loop = loop;
+    this.gain = finite(o.gain, finite(o.volume, 1));
+    this.rate = finite(o.rate, 1);
+    this.params = new Map();
+    this.target = target;
+    this.spatial = !!target && !o.follow;
+    this.pos = { x: 0, y: 0, z: 0 };
+    this.alive = true;
+    /** Realised voice (nodes) or null while virtual. */
+    this.voice = null;
+    this.dist = 0;
+    this.audibility = 0;
+    this._prevDist = -1;
+    this._vr = 0;
+    this.doppler = 1;
+    this.variant = o.variant;
+  }
+  /** True while the sound is audible (realised). */
+  get playing() {
+    return !!this.voice;
+  }
+  setGain(g) {
+    this.gain = Math.max(0, finite(g, this.gain));
+    if (this.voice) this._e._applyGain(this, 0.08);
+  }
+  setVolume(g) {
+    this.setGain(g);
+  }
+  setRate(r) {
+    this.rate = Math.max(0.01, finite(r, this.rate));
+    if (this.voice) this._e._applyRate(this);
+  }
+  set(key, value) {
+    this.params.set(key, value);
+    const v = this.voice;
+    if (v && v.inst && typeof v.inst.set === 'function') {
+      try {
+        v.inst.set(key, value, this._e.ac.currentTime);
+      } catch {
+        /* a sound without that parameter */
+      }
+    }
+  }
+  setPosition(p) {
+    this.target = p;
+    this.spatial = !!p && !this.o.follow;
+  }
+  stop(fade = 0.15) {
+    this._e._stop(this, fade);
+  }
+}
+
+export class AudioEngine {
+  /**
+   * @param {Object} [opts]
+   * @param {Function|null} [opts.AudioContext] constructor to use (tests pass a fake; null: no audio)
+   * @param {Function|null} [opts.OfflineAudioContext] constructor for `measure`
+   */
+  constructor(opts = {}) {
+    const g = globalThis;
+    this.AC = opts.AudioContext !== undefined ? opts.AudioContext : g.AudioContext || g.webkitAudioContext || null;
+    this.OAC = opts.OfflineAudioContext !== undefined ? opts.OfflineAudioContext : g.OfflineAudioContext || g.webkitOfflineAudioContext || null;
+    /** @type {AudioContext|null} */
+    this.ac = null;
+    /** Why the context could not be created, if it could not. */
+    this.error = this.AC ? null : 'no WebAudio';
+    /** Settings in effect (the audio system writes them with `configure`). */
+    this.config = { enabled: true, master: 0.8, groups: Object.fromEntries(GROUPS.map((k) => [k, 1])), distance: 150, voices: 24, reverb: true };
+    /** Listener pose, world space: position and unit right / forward vectors. */
+    this.listener = { x: 0, y: 0, z: 0, rx: 1, ry: 0, rz: 0, fx: 0, fy: 0, fz: -1 };
+    /** Latest environment (`ctx.env`) for sounds with an `env` hook. */
+    this.env = null;
+    /** The space the listener is in (set by the ambience): reverb preset, wet level, muffling of the street. */
+    this.place = { reverb: 'open', wet: 0, muffle: 0, snow: false };
+    /** @type {Map<string, SoundDef>} */
+    this.library = new Map();
+    /** @type {Map<string, [string, Object]>} */
+    this.aliases = new Map();
+    this.dispatch = new Map();
+    /** @type {Set<SoundHandle>} */
+    this.loops = new Set();
+    /** @type {Set<SoundHandle>} realised voices (loops and one-shots) */
+    this.active = new Set();
+    this.rng = new Rng(seedFrom('audio-engine'));
+    this.counters = { played: 0, dropped: 0, culled: 0, stolen: 0, errors: 0 };
+    this._abuf = new Map();
+    this._noise = new Map();
+    this._ir = new Map();
+    this._reselectAt = 0;
+    this._envAt = 0;
+    this._verb = null;
+    this._warm = [];
+    this.disposed = false;
+    this.kit = {
+      noise: (c, st) => this._noiseBuffer(this.ac, c, st),
+      control: () => this._controlBuffer(this.ac),
+      buffer: (name, v = 0) => this._buffer(this.ac, name, v),
+      random: () => this.rng.next(),
+    };
+    for (const [name, def] of Object.entries(LIBRARY)) this.define(name, def);
+    for (const [name, [target, o]] of Object.entries(ALIASES)) this.alias(name, target, o);
+    for (const [name, d] of Object.entries(DISPATCH)) this.dispatch.set(name, d);
+  }
+
+  /* ------------------------------------------------------------------------------------ library */
+
+  /**
+   * Add or replace a sound. `def` is a SoundDef, or a bare live factory `(ac, out, o, kit) => instance`
+   * (then: group `ambience`, level 60 dB at 1 m, one-shot unless `extra.loop`).
+   * @param {string} name
+   * @param {SoundDef|Function} def
+   * @param {Partial<SoundDef>} [extra] fields merged over a bare factory's defaults
+   */
+  define(name, def, extra) {
+    if (typeof def === 'function') def = { kind: 'live', group: 'ambience', level: 60, ref: 1, ...extra, create: def };
+    if (!def || typeof def !== 'object') throw new Error(`audio.define(${name}): bad definition`);
+    if (!def.kind) def = { ...def, kind: def.recipe ? 'buffer' : def.score ? 'sequence' : 'live' };
+    if (!GROUPS.includes(def.group)) def = { ...def, group: 'ambience' };
+    if (typeof def.level !== 'number') def = { ...def, level: 60 };
+    this.library.set(name, def);
+    for (const k of [...DATA.keys()]) if (k.startsWith(`${name}#`)) DATA.delete(k);
+    for (const k of [...this._abuf.keys()]) if (k.startsWith(`${name}#`)) this._abuf.delete(k);
+    return this;
+  }
+
+  /** Another name for a sound, with options merged under the caller's. */
+  alias(name, target, opts) {
+    this.aliases.set(name, [target, opts || null]);
+    return this;
+  }
+
+  /** True when the name (or an alias of it) can be played. */
+  has(name) {
+    return this.library.has(name) || this.aliases.has(name) || this.dispatch.has(name);
+  }
+
+  /** Names of all sounds of the library (without aliases). */
+  names() {
+    return [...this.library.keys()];
+  }
+
+  /**
+   * Resolve aliases and dispatchers.
+   * @returns {{name: string, def: SoundDef, o: Object}|null}
+   */
+  resolve(name, o = {}) {
+    let level;
+    for (let hop = 0; hop < 4; hop++) {
+      const d = this.dispatch.get(name);
+      if (d) {
+        if (d.level !== undefined) level = d.level;
+        name = d.pick(o);
+        continue;
+      }
+      const a = this.aliases.get(name);
+      if (a) {
+        name = a[0];
+        if (a[1]) o = { ...a[1], ...o };
+        continue;
+      }
+      break;
+    }
+    let def = this.library.get(name);
+    if (!def) return null;
+    if (level !== undefined) def = { ...def, level };
+    return { name, def, o };
+  }
+
+  /* -------------------------------------------------------------------------------------- context */
+
+  /** `locked` (no gesture yet), `running`, `suspended`, `unavailable`, `closed`. */
+  get state() {
+    if (!this.ac) return this.AC && !this._failed ? 'locked' : 'unavailable';
+    return this.ac.state === 'interrupted' ? 'suspended' : this.ac.state;
+  }
+
+  /** True when sound comes out. */
+  get running() {
+    return !!this.ac && this.ac.state === 'running' && this.config.enabled;
+  }
+
+  /**
+   * Create or resume the AudioContext. Call it from inside a user gesture (click, key, touch). Never throws.
+   * @returns {boolean} true when a context exists (it may still be starting)
+   */
+  unlock() {
+    if (this.disposed || !this.AC || this._failed) return false;
+    try {
+      if (!this.ac) {
+        this.ac = new this.AC({ latencyHint: 'interactive' });
+        this._build();
+      }
+      if (this.ac.state !== 'running' && this.ac.state !== 'closed' && this.config.enabled) {
+        const p = this.ac.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      return true;
+    } catch (err) {
+      this._failed = true;
+      this.error = String((err && err.message) || err);
+      this.ac = null;
+      return false;
+    }
+  }
+
+  /** Pause all sound (the page is hidden). */
+  suspend() {
+    if (!this.ac || this.ac.state !== 'running') return;
+    try {
+      const p = this.ac.suspend();
+      if (p && p.catch) p.catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Resume after `suspend` (no gesture needed once one has happened). */
+  resume() {
+    if (!this.ac || this.ac.state === 'closed' || !this.config.enabled) return;
+    try {
+      const p = this.ac.resume();
+      if (p && p.catch) p.catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Apply settings: `{ enabled, master, groups: {ambience, ...}, distance, voices, reverb }` (any subset).
+   * @param {Object} c
+   */
+  configure(c) {
+    const cfg = this.config;
+    if (c.enabled !== undefined) cfg.enabled = !!c.enabled;
+    if (c.master !== undefined) cfg.master = Math.max(0, finite(c.master, cfg.master));
+    if (c.distance !== undefined) cfg.distance = Math.max(10, finite(c.distance, cfg.distance));
+    if (c.voices !== undefined) cfg.voices = Math.max(1, Math.round(finite(c.voices, cfg.voices)));
+    if (c.reverb !== undefined) cfg.reverb = !!c.reverb;
+    if (c.groups) for (const k of GROUPS) if (c.groups[k] !== undefined) cfg.groups[k] = Math.max(0, finite(c.groups[k], cfg.groups[k]));
+    if (this.ac && this._bus) {
+      const t = this.ac.currentTime;
+      this._ramp(this._master.gain, cfg.enabled ? cfg.master : 0, t, 0.05);
+      for (const k of GROUPS) this._ramp(this._bus[k].gain.gain, cfg.groups[k], t, 0.05);
+      this._applyPlace(0.1);
+      if (!cfg.enabled) this.suspend();
+      else if (this.ac.state === 'suspended' && this._wanted) this.resume();
+    }
+    this._reselectAt = 0;
+    return this;
+  }
+
+  /** Build the mixer on a fresh context. */
+  _build() {
+    const ac = this.ac;
+    this._wanted = true;
+    this._pre = ac.createGain();
+    this._pre.gain.value = MIX;
+    const lim = ac.createDynamicsCompressor();
+    lim.threshold.value = -8;
+    lim.knee.value = 4;
+    lim.ratio.value = 16;
+    lim.attack.value = 0.003;
+    lim.release.value = 0.25;
+    this._master = ac.createGain();
+    this._master.gain.value = this.config.enabled ? this.config.master : 0;
+    this._pre.connect(lim);
+    lim.connect(this._master);
+    this._master.connect(ac.destination);
+    // reverb: two convolvers, cross-faded when the place changes
+    const verbIn = ac.createGain();
+    const mk = () => {
+      const c = ac.createConvolver();
+      const g = ac.createGain();
+      g.gain.value = 0;
+      verbIn.connect(c);
+      c.connect(g);
+      g.connect(this._pre);
+      return { conv: c, gain: g, preset: null };
+    };
+    this._verb = { input: verbIn, slots: [mk(), mk()], active: 0, busyUntil: 0, want: null };
+    this._bus = {};
+    for (const k of GROUPS) {
+      const gain = ac.createGain();
+      gain.gain.value = this.config.groups[k];
+      gain.connect(this._pre);
+      const send = ac.createGain();
+      send.gain.value = 0;
+      gain.connect(send);
+      send.connect(verbIn);
+      const street = ac.createGain();
+      const slp = ac.createBiquadFilter();
+      slp.type = 'lowpass';
+      slp.frequency.value = 20000;
+      street.connect(slp);
+      slp.connect(gain);
+      this._bus[k] = { gain, send, street, streetLp: slp };
+    }
+    this._applyPlace(0.01);
+  }
+
+  _ramp(param, v, t, tau) {
+    try {
+      param.setTargetAtTime(v, t, tau);
+    } catch {
+      param.value = v;
+    }
+  }
+
+  /* ---------------------------------------------------------------------------------------- space */
+
+  /**
+   * Set the acoustic space of the listener (cross-fades, never clicks).
+   * @param {{reverb?: string, wet?: number, muffle?: number, snow?: boolean}} p `reverb` a preset of reverb.js,
+   *   `wet` 0..1 (default the preset's), `muffle` 0..1 how closed off the street is (a yard: 1)
+   */
+  setPlace(p) {
+    const pl = this.place;
+    if (p.reverb && REVERB[p.reverb]) pl.reverb = p.reverb;
+    pl.wet = p.wet !== undefined ? Math.max(0, Math.min(1, p.wet)) : REVERB[pl.reverb].wet;
+    if (p.muffle !== undefined) pl.muffle = Math.max(0, Math.min(1, p.muffle));
+    if (p.snow !== undefined) pl.snow = !!p.snow;
+    this._applyPlace(0.4);
+  }
+
+  _applyPlace(tau) {
+    if (!this.ac || !this._bus) return;
+    const t = this.ac.currentTime;
+    const pl = this.place;
+    const wet = this.config.reverb ? pl.wet : 0;
+    for (const k of GROUPS) {
+      const b = this._bus[k];
+      this._ramp(b.send.gain, wet * SEND[k], t, tau);
+      // a yard: the street beyond the block -20 to -25 dB and lp(400) (life.md §11.4)
+      this._ramp(b.streetLp.frequency, 20000 * Math.pow(400 / 20000, pl.muffle), t, tau);
+      this._ramp(b.street.gain, Math.pow(10, (-22 * pl.muffle) / 20), t, tau);
+    }
+    if (wet > 0.001) this._wantReverb(pl.reverb, pl.snow);
+  }
+
+  _wantReverb(preset, snow) {
+    const v = this._verb;
+    const key = `${preset}${snow ? '+snow' : ''}`;
+    if (v.slots[v.active].preset === key) {
+      v.want = null;
+      return;
+    }
+    v.want = key;
+    this._switchReverb();
+  }
+
+  _switchReverb() {
+    const v = this._verb;
+    if (!v || !v.want || !this.ac) return;
+    const t = this.ac.currentTime;
+    if (t < v.busyUntil) return; // finish the running cross-fade first (update() retries)
+    const key = v.want;
+    v.want = null;
+    let ir = this._ir.get(key);
+    const sr = this.ac.sampleRate;
+    if (!ir) {
+      const [preset, snow] = key.split('+');
+      const data = makeImpulse(sr, preset, { snow: !!snow });
+      ir = this.ac.createBuffer(2, data[0].length, sr);
+      ir.copyToChannel(data[0], 0);
+      ir.copyToChannel(data[1], 1);
+      this._ir.set(key, ir);
+    }
+    const from = v.slots[v.active];
+    const to = v.slots[1 - v.active];
+    try {
+      if (to.conv.buffer !== ir) to.conv.buffer = ir;
+    } catch {
+      return;
+    }
+    to.preset = key;
+    this._ramp(from.gain.gain, 0, t, 0.25);
+    this._ramp(to.gain.gain, 1, t, 0.25);
+    v.active = 1 - v.active;
+    v.busyUntil = t + 1.5;
+  }
+
+  /* ------------------------------------------------------------------------------------- playing */
+
+  /**
+   * Play a one-shot at a world position.
+   * @param {string} name
+   * @param {{x: number, y: number, z: number}|import('three').Object3D|(() => {x: number, y: number, z: number})|null} pos
+   *   null plays it at the listener
+   * @param {Object} [o] see the header
+   * @returns {SoundHandle|typeof DEAD}
+   */
+  playAt(name, pos, o = {}) {
+    if (!this.running) return DEAD;
+    try {
+      const r = this.resolve(name, o || {});
+      if (!r) {
+        this.counters.dropped++;
+        return DEAD;
+      }
+      const target = pos && typeof pos === 'object' && !pos.isObject3D ? { x: pos.x, y: pos.y, z: pos.z } : pos || null;
+      const h = new SoundHandle(this, r.name, r.def, r.o, target, false);
+      this._locate(h);
+      h.audibility = this._audibility(h);
+      if (h.audibility <= SILENT) {
+        this.counters.culled++;
+        return DEAD;
+      }
+      if (h.spatial && !this._makeRoom(h)) {
+        this.counters.dropped++;
+        return DEAD;
+      }
+      let delay = Math.max(0, finite(h.o.delay, 0));
+      if (h.o.travel && h.spatial) delay += h.dist / SPEED_OF_SOUND;
+      const when = h.o.when !== undefined ? Math.max(this.ac.currentTime, h.o.when) : this.ac.currentTime + delay;
+      this._realize(h, when, 0);
+      this.counters.played++;
+      return h.voice ? h : DEAD;
+    } catch (err) {
+      this._error(err);
+      return DEAD;
+    }
+  }
+
+  /** Play a one-shot at the listener (non-spatial). */
+  play(name, o = {}) {
+    return this.playAt(name, null, o);
+  }
+
+  /**
+   * Start a loop on an object. The handle exists at once, also before the first gesture: the loop becomes
+   * audible when the context runs and it is among the loudest `voices` within hearing distance.
+   * @param {string} name
+   * @param {import('three').Object3D|{x: number, y: number, z: number}|(() => {x: number, y: number, z: number})|null} target
+   *   null (or `follow: true`): a bed at the listener
+   * @param {Object} [o]
+   * @returns {SoundHandle|typeof DEAD}
+   */
+  loopOn(name, target, o = {}) {
+    if (this.disposed) return DEAD;
+    try {
+      const r = this.resolve(name, o || {});
+      if (!r) {
+        this.counters.dropped++;
+        return DEAD;
+      }
+      const h = new SoundHandle(this, r.name, r.def, r.o, target || null, true);
+      this.loops.add(h);
+      this._reselectAt = 0;
+      return h;
+    } catch (err) {
+      this._error(err);
+      return DEAD;
+    }
+  }
+
+  /** Stop everything (loops end; their handles die). */
+  stopAll(fade = 0.2) {
+    for (const h of [...this.loops]) h.stop(fade);
+    for (const h of [...this.active]) h.stop(fade);
+  }
+
+  /* -------------------------------------------------------------------------------------- update */
+
+  /**
+   * Once per frame: follow the listener, update the voices, choose which loops are audible.
+   * @param {number} dt seconds
+   * @param {import('three').Camera} [camera]
+   * @param {Object} [env] ctx.env
+   */
+  update(dt, camera, env) {
+    if (camera) this._listen(camera);
+    if (env) this.env = env;
+    if (!this.ac || this.ac.state !== 'running') return;
+    const t = this.ac.currentTime;
+    try {
+      this._switchReverb();
+      if (t >= this._reselectAt) {
+        this._reselect();
+        this._reselectAt = t + 0.25;
+      }
+      const doEnv = this.env && t >= this._envAt;
+      if (doEnv) this._envAt = t + 0.5;
+      for (const h of this.active) {
+        const v = h.voice;
+        if (!v) {
+          this.active.delete(h);
+          continue;
+        }
+        if (t >= v.killAt) {
+          this._release(h);
+          continue;
+        }
+        if (h.spatial) this._spatial(h, dt, t);
+        if (v.inst && typeof v.inst.tick === 'function') v.inst.tick(t + 0.3);
+        if (doEnv && h.def.env && v.inst) {
+          try {
+            h.def.env(v.inst, this.env, t);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      this._warmOne();
+    } catch (err) {
+      this._error(err);
+    }
+  }
+
+  /** Listener pose from the camera's world matrix. */
+  _listen(camera) {
+    const e = camera.matrixWorld && camera.matrixWorld.elements;
+    const L = this.listener;
+    if (!e) return;
+    L.x = e[12];
+    L.y = e[13];
+    L.z = e[14];
+    L.rx = e[0];
+    L.ry = e[1];
+    L.rz = e[2];
+    L.fx = -e[8];
+    L.fy = -e[9];
+    L.fz = -e[10];
+  }
+
+  _locate(h) {
+    const t = h.target;
+    const p = h.pos;
+    if (!h.spatial || !t) {
+      h.dist = 0;
+      return true;
+    }
+    let q = t;
+    if (typeof t === 'function') q = t();
+    else if (t.isObject3D) {
+      const e = t.matrixWorld.elements;
+      p.x = e[12];
+      p.y = e[13];
+      p.z = e[14];
+      q = null;
+    }
+    if (q) {
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.z)) {
+        h.dist = Infinity;
+        return false;
+      }
+      p.x = q.x;
+      p.y = finite(q.y, this.listener.y);
+      p.z = q.z;
+    }
+    const L = this.listener;
+    h.dist = Math.hypot(p.x - L.x, p.y - L.y, p.z - L.z);
+    return true;
+  }
+
+  /** Linear gain the sound would have at the listener (0 when out of range). */
+  _audibility(h) {
+    const def = h.def;
+    if (!this.config.groups[def.group]) return 0;
+    let a = dbToGain(def.level) * h.gain;
+    if (h.spatial) {
+      const d = h.dist;
+      const max = h.o.maxDistance ?? def.maxDistance ?? Infinity;
+      if (d > max) return 0;
+      if (!def.far && d > Math.min(max, this.config.distance)) return 0;
+      const ref = def.ref || 1;
+      a *= ref / Math.max(ref, d);
+    }
+    return a;
+  }
+
+  /** Make room for a spatial one-shot under the voice limit. */
+  _makeRoom(h) {
+    let n = 0;
+    let quiet = null;
+    for (const x of this.active) {
+      if (!x.spatial || !x.voice || x.voice.dying) continue;
+      n++;
+      if (!quiet || x.audibility < quiet.audibility) quiet = x;
+    }
+    if (n < this.config.voices) return true;
+    if (quiet && quiet.audibility < h.audibility * 0.7) {
+      this.counters.stolen++;
+      if (quiet.loop) this._virtualize(quiet, 0.05);
+      else this._stop(quiet, 0.05);
+      return true;
+    }
+    return false;
+  }
+
+  /** Choose the loops to realise: beds always, spatial loops the loudest `voices` minus the one-shots. */
+  _reselect() {
+    const spatial = [];
+    let oneShots = 0;
+    for (const x of this.active) if (x.spatial && !x.loop && x.voice && !x.voice.dying) oneShots++;
+    for (const h of this.loops) {
+      if (!h.alive) {
+        this.loops.delete(h);
+        continue;
+      }
+      this._locate(h);
+      h.audibility = this._audibility(h);
+      if (!h.spatial) {
+        if (!h.voice && h.audibility > SILENT * 2) this._realize(h, this.ac.currentTime, 0.3);
+        else if (h.voice && !h.voice.dying && h.audibility <= SILENT) this._virtualize(h, 0.3);
+        continue;
+      }
+      spatial.push(h);
+    }
+    spatial.sort((a, b) => b.audibility - a.audibility);
+    const slots = Math.max(0, this.config.voices - oneShots);
+    for (let i = 0; i < spatial.length; i++) {
+      const h = spatial[i];
+      const keep = i < slots && h.audibility > SILENT;
+      if (keep && !h.voice) this._realize(h, this.ac.currentTime, 0.2);
+      else if (!keep && h.voice && !h.voice.dying) this._virtualize(h, 0.2);
+    }
+  }
+
+  /** Per-frame spatial update of a realised voice. */
+  _spatial(h, dt, t) {
+    const v = h.voice;
+    if (!this._locate(h)) return;
+    const L = this.listener;
+    const d = h.dist;
+    // Doppler from the change of distance (teleports and first frames ignored)
+    if (h.def.doppler && h._prevDist >= 0 && dt > 0 && Math.abs(d - h._prevDist) < 30) {
+      const vr = (d - h._prevDist) / dt;
+      h._vr += (vr - h._vr) * Math.min(1, dt * 6);
+      const dop = Math.max(0.8, Math.min(1.25, SPEED_OF_SOUND / (SPEED_OF_SOUND + h._vr)));
+      if (Math.abs(dop - h.doppler) > 0.004) {
+        h.doppler = dop;
+        this._applyRate(h);
+      }
+    }
+    h._prevDist = d;
+    if (v.dying) return;
+    h.audibility = this._audibility(h);
+    this._applyGain(h, 0.05);
+    if (v.lp) {
+      const f = airCutoff(d);
+      if (Math.abs(f - v.lpF) > v.lpF * 0.03) {
+        v.lpF = f;
+        this._ramp(v.lp.frequency, f, t, 0.05);
+      }
+    }
+    if (v.pan) {
+      const dx = h.pos.x - L.x;
+      const dy = h.pos.y - L.y;
+      const dz = h.pos.z - L.z;
+      const inv = 1 / Math.max(1, d);
+      const pan = Math.max(-1, Math.min(1, (dx * L.rx + dy * L.ry + dz * L.rz) * inv * 0.85));
+      if (Math.abs(pan - v.panV) > 0.02) {
+        v.panV = pan;
+        this._ramp(v.pan.pan, pan, t, 0.05);
+      }
+    }
+  }
+
+  _targetGain(h) {
+    let g = h.audibility;
+    if (h.spatial) {
+      // a sound behind the listener is a little quieter (the head shadows it)
+      const L = this.listener;
+      const dz = (h.pos.x - L.x) * L.fx + (h.pos.y - L.y) * L.fy + (h.pos.z - L.z) * L.fz;
+      if (dz < 0 && h.dist > 1) g *= 1 + 0.2 * (dz / h.dist);
+    }
+    return g;
+  }
+
+  _applyGain(h, tau) {
+    const v = h.voice;
+    if (!v || v.dying) return;
+    if (!h.spatial) h.audibility = this._audibility(h);
+    const g = this._targetGain(h);
+    if (Math.abs(g - v.g) > Math.max(1e-5, v.g * 0.02)) {
+      v.g = g;
+      this._ramp(v.gain.gain, g, this.ac.currentTime, tau);
+    }
+  }
+
+  _applyRate(h) {
+    const v = h.voice;
+    if (!v || !v.inst || typeof v.inst.setRate !== 'function') return;
+    try {
+      v.inst.setRate(h.rate * h.doppler, this.ac.currentTime);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Create the nodes of a voice and start it.
+   * @param {SoundHandle} h @param {number} when audio time @param {number} fadeIn seconds (0: at once)
+   */
+  _realize(h, when, fadeIn) {
+    const ac = this.ac;
+    const def = h.def;
+    const gainNode = ac.createGain();
+    gainNode.gain.value = 0;
+    let node = gainNode;
+    const v = { gain: gainNode, lp: null, pan: null, inst: null, g: 0, lpF: 20000, panV: 0, killAt: Infinity, dying: false };
+    if (h.spatial) {
+      v.lp = ac.createBiquadFilter();
+      v.lp.type = 'lowpass';
+      v.lpF = airCutoff(h.dist);
+      v.lp.frequency.value = v.lpF;
+      node.connect(v.lp);
+      node = v.lp;
+      if (typeof ac.createStereoPanner === 'function') {
+        v.pan = ac.createStereoPanner();
+        node.connect(v.pan);
+        node = v.pan;
+      }
+    }
+    const bus = this._bus[def.group];
+    node.connect(def.street ? bus.street : bus.gain);
+    v.out = node;
+    try {
+      const o = h.params.size ? { ...h.o, ...Object.fromEntries(h.params) } : h.o;
+      v.inst = this._instantiate(ac, h.name, def, { ...o, rate: h.rate * h.doppler, variant: h.variant }, gainNode, when);
+    } catch (err) {
+      try {
+        node.disconnect();
+        gainNode.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this._error(err);
+      if (h.loop) h.alive = false;
+      return;
+    }
+    h.voice = v;
+    this.active.add(h);
+    if (h.spatial && h.pos) {
+      const L = this.listener;
+      const inv = 1 / Math.max(1, h.dist);
+      v.panV = Math.max(-1, Math.min(1, ((h.pos.x - L.x) * L.rx + (h.pos.y - L.y) * L.ry + (h.pos.z - L.z) * L.rz) * inv * 0.85));
+      if (v.pan) v.pan.pan.value = v.panV;
+    }
+    v.g = this._targetGain(h);
+    if (fadeIn > 0) {
+      gainNode.gain.setValueAtTime(0, when);
+      this._ramp(gainNode.gain, v.g, when, fadeIn / 3);
+    } else {
+      gainNode.gain.value = v.g;
+    }
+    if (!h.loop) {
+      const dur = finite(v.inst && v.inst.duration, 2);
+      v.killAt = when + dur + 0.1;
+    }
+  }
+
+  /**
+   * Build a sound into `out` (a node of `ac`, which may be an OfflineAudioContext).
+   * @returns {SoundInstance}
+   */
+  _instantiate(ac, name, def, o, out, when) {
+    o = def.opts ? { ...def.opts, ...o } : o;
+    if (def.kind === 'live') return def.create(ac, out, { ...o, when }, this._kitFor(ac));
+    if (def.kind === 'sequence') return this._sequence(ac, def, o, out, when);
+    // buffer
+    const nv = def.variants || 1;
+    const variant = Number.isInteger(o.variant) ? ((o.variant % nv) + nv) % nv : Math.floor(this.rng.next() * nv);
+    const buf = this._buffer(ac, name, variant);
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    src.loop = !!def.loop;
+    const pitch = o.freq && def.baseFreq ? o.freq / def.baseFreq : 1;
+    const rate = Math.max(0.05, finite(o.rate, 1)) * pitch;
+    src.playbackRate.value = rate;
+    src.connect(out);
+    src.start(when, def.loop ? this.rng.next() * buf.duration * 0.9 : 0);
+    const ramp = (p, v, t) => this._ramp(p, v, t, 0.1);
+    return {
+      duration: buf.duration / rate,
+      stop(t) {
+        try {
+          src.stop(t);
+        } catch {
+          /* already stopped */
+        }
+      },
+      setRate(r, t) {
+        ramp(src.playbackRate, Math.max(0.05, r) * pitch, t);
+      },
+    };
+  }
+
+  /** A sequence voice: strokes of buffer sounds scheduled 0.3 s ahead (`tick`). */
+  _sequence(ac, def, o, out, when) {
+    const rng = new Rng(seedFrom('seq', o.seed ?? Math.floor(this.rng.next() * 1e9)));
+    const notes = def.score(o, rng) || [];
+    const offset = Math.max(0, finite(o.offset, 0));
+    let i = 0;
+    while (i < notes.length && notes[i][0] < offset) i++;
+    const live = new Set();
+    let tail = 0;
+    for (const n of notes) {
+      const d = this.library.get(n[1]);
+      if (d) tail = Math.max(tail, n[0] + (d.kind === 'buffer' ? this._buffer(ac, n[1], 0).duration * ((d.baseFreq || n[2]) / (n[2] || 1)) : 2));
+    }
+    const engine = this;
+    let stopAt = Infinity;
+    const inst = {
+      duration: Math.max(0.1, tail - offset),
+      tick(until) {
+        while (i < notes.length) {
+          const [t, name, freq, g] = notes[i];
+          const at = when + t - offset;
+          if (at > until || at >= stopAt) break;
+          i++;
+          const d = engine.library.get(name);
+          if (!d || d.kind !== 'buffer') continue;
+          const src = ac.createBufferSource();
+          src.buffer = engine._buffer(ac, name, Math.floor(engine.rng.next() * (d.variants || 1)));
+          src.playbackRate.value = freq && d.baseFreq ? freq / d.baseFreq : 1;
+          const gn = ac.createGain();
+          gn.gain.value = finite(g, 1);
+          src.connect(gn);
+          gn.connect(out);
+          src.start(Math.max(at, ac.currentTime));
+          live.add(src);
+          src.onended = () => {
+            live.delete(src);
+            try {
+              gn.disconnect();
+            } catch {
+              /* ignore */
+            }
+          };
+        }
+      },
+      stop(t) {
+        stopAt = t;
+        for (const s of live) {
+          try {
+            s.stop(t);
+          } catch {
+            /* ignore */
+          }
+        }
+      },
+    };
+    inst.tick(when + 0.3);
+    return inst;
+  }
+
+  /** Fade a voice out and stop it; the handle dies. */
+  _stop(h, fade = 0.15) {
+    if (!h || !h.alive) return;
+    h.alive = false;
+    this.loops.delete(h);
+    if (h.voice) this._fadeOut(h, fade);
+  }
+
+  /** Fade a loop out and drop its nodes; the handle stays alive (virtual) and may come back. */
+  _virtualize(h, fade) {
+    if (h.voice) this._fadeOut(h, fade);
+  }
+
+  _fadeOut(h, fade) {
+    const v = h.voice;
+    if (!v || v.dying || !this.ac) return;
+    const t = this.ac.currentTime;
+    v.dying = true;
+    fade = Math.max(0.01, fade);
+    try {
+      v.gain.gain.cancelScheduledValues(t);
+      v.gain.gain.setValueAtTime(v.gain.gain.value, t);
+    } catch {
+      /* ignore */
+    }
+    this._ramp(v.gain.gain, 0, t, fade / 4);
+    try {
+      if (v.inst) v.inst.stop(t + fade + 0.05);
+    } catch {
+      /* ignore */
+    }
+    v.killAt = t + fade + 0.1;
+  }
+
+  /** Disconnect a finished voice. */
+  _release(h) {
+    const v = h.voice;
+    this.active.delete(h);
+    if (!v) return;
+    h.voice = null;
+    try {
+      if (v.inst && !v.dying) v.inst.stop(this.ac.currentTime);
+    } catch {
+      /* ignore */
+    }
+    for (const n of [v.gain, v.lp, v.pan]) {
+      if (!n) continue;
+      try {
+        n.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!h.loop) h.alive = false;
+    h._prevDist = -1;
+  }
+
+  /* ------------------------------------------------------------------------------------- buffers */
+
+  _kitFor(ac) {
+    if (ac === this.ac) return this.kit;
+    return {
+      noise: (c, st) => this._noiseBuffer(ac, c, st),
+      control: () => this._controlBuffer(ac),
+      buffer: (name, v = 0) => this._buffer(ac, name, v),
+      random: () => this.rng.next(),
+    };
+  }
+
+  /** The AudioBuffer of a buffer sound (rendered on first use). */
+  _buffer(ac, name, variant = 0) {
+    const key = `${name}#${variant}`;
+    let b = this._abuf.get(key);
+    if (b) return b;
+    const def = this.library.get(name);
+    if (!def || !def.recipe) return null;
+    const d = renderData(name, def, variant);
+    b = ac.createBuffer(d.channels.length, d.channels[0].length, d.sr);
+    for (let c = 0; c < d.channels.length; c++) b.copyToChannel(d.channels[c], c);
+    this._abuf.set(key, b);
+    return b;
+  }
+
+  _noiseBuffer(ac, colour, stereoWanted) {
+    const key = `${colour}${stereoWanted ? '2' : '1'}`;
+    let b = this._noise.get(key);
+    if (b) return b;
+    const sr = Math.min(48000, ac.sampleRate || 44100);
+    const ch = stereoWanted ? 2 : 1;
+    const n = len(sr, 4.4);
+    b = ac.createBuffer(ch, len(sr, 4), sr);
+    for (let c = 0; c < ch; c++) {
+      const a = fillNoise(new Float32Array(n), colour, new Rng(seedFrom('noise', colour, c)));
+      // brown noise wanders: remove its DC and keep it in range
+      if (colour === 'brown') {
+        let m = 0;
+        for (let i = 0; i < n; i++) m += a[i];
+        m /= n;
+        for (let i = 0; i < n; i++) a[i] -= m;
+      }
+      const s = seamless(a, sr, 0.4);
+      b.copyToChannel(s.subarray(0, b.length), c);
+    }
+    this._noise.set(key, b);
+    return b;
+  }
+
+  _controlBuffer(ac) {
+    let b = this._noise.get('control');
+    if (b) return b;
+    const sr = 8000;
+    const seconds = 64;
+    const n = sr * seconds;
+    b = ac.createBuffer(1, n, sr);
+    const a = new Float32Array(n);
+    const d = drift(new Rng(seedFrom('control')), 1, sr);
+    for (let i = 0; i < n; i++) a[i] = d();
+    b.copyToChannel(seamless(a, sr, 1).subarray(0, n), 0);
+    this._noise.set('control', b);
+    return b;
+  }
+
+  /**
+   * Render buffer sounds ahead of time, one per frame (so the first footstep or the noon gun never stalls a
+   * frame). Names that are not buffer sounds are ignored.
+   * @param {string[]} names
+   */
+  warm(names) {
+    for (const n of names) {
+      const r = this.resolve(n, {});
+      if (!r || r.def.kind !== 'buffer') continue;
+      for (let v = 0; v < (r.def.variants || 1); v++) this._warm.push([r.name, v]);
+    }
+  }
+
+  _warmOne() {
+    const job = this._warm.shift();
+    if (job && this.ac) this._buffer(this.ac, job[0], job[1]);
+  }
+
+  /* --------------------------------------------------------------------------------- measurement */
+
+  /**
+   * Render a sound offline (OfflineAudioContext) and measure it: is it silent, does it clip, how long does it
+   * last, where is its spectral centroid. The level of the library is not applied (the raw sound at gain 1).
+   * @param {string} name
+   * @param {Object} [o] options of the sound, plus `seconds` (render length; default: the one-shot's duration
+   *   + 0.5 s, 4 s for loops) and `sampleRate` (default 44100)
+   * @returns {Promise<(import('./dsp.js').SoundMetrics & {name: string})|null>} null without OfflineAudioContext
+   */
+  async measure(name, o = {}) {
+    if (!this.OAC) return null;
+    const r = this.resolve(name, o);
+    if (!r) throw new Error(`no sound "${name}"`);
+    const sr = o.sampleRate || 44100;
+    let seconds = o.seconds;
+    if (!seconds) {
+      if (r.def.loop) seconds = 4;
+      else {
+        // a first pass on a short context to learn the duration
+        const probe = new this.OAC(2, sr, sr);
+        const inst = this._instantiate(probe, r.name, r.def, { ...r.o }, probe.destination, 0);
+        seconds = Math.min(30, finite(inst.duration, 2) + 0.5);
+      }
+    }
+    const oac = new this.OAC(2, Math.ceil(sr * seconds), sr);
+    const inst = this._instantiate(oac, r.name, r.def, { ...r.o }, oac.destination, 0);
+    if (inst && typeof inst.tick === 'function') inst.tick(Infinity);
+    const buf = await oac.startRendering();
+    const chans = [];
+    for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+    return { name: r.name, ...analyze(chans, sr) };
+  }
+
+  /* ---------------------------------------------------------------------------------------- misc */
+
+  _error(err) {
+    this.counters.errors++;
+    if (this.counters.errors <= 5) console.warn('[audio]', err && err.message ? err.message : err);
+  }
+
+  /** JSON-safe state for the debug overlay and tests. */
+  stats() {
+    let spatial = 0;
+    let beds = 0;
+    for (const h of this.active) {
+      if (!h.voice) continue;
+      if (h.spatial) spatial++;
+      else beds++;
+    }
+    let virtual = 0;
+    for (const h of this.loops) if (!h.voice) virtual++;
+    return {
+      state: this.state,
+      error: this.error,
+      voices: spatial,
+      beds,
+      loops: this.loops.size,
+      virtual,
+      buffers: this._abuf.size,
+      place: { ...this.place },
+      ...this.counters,
+    };
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.stopAll(0.05);
+    for (const h of [...this.active]) this._release(h);
+    this.loops.clear();
+    if (this.ac) {
+      try {
+        const p = this.ac.close();
+        if (p && p.catch) p.catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+    this.ac = null;
+  }
+}
+
+export { DEAD };

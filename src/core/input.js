@@ -251,7 +251,10 @@ export class Input {
       if (actions) for (const a of actions) this._released.add(a);
     });
 
-    this._on(window, 'blur', () => this._down.clear());
+    this._on(window, 'blur', () => {
+      this._down.clear();
+      this.mouse.buttons = 0;
+    });
 
     this._on(window, 'beforeunload', (e) => {
       // Ctrl+W while flying down and forward would close the tab: ask first.
@@ -272,6 +275,8 @@ export class Input {
     this._on(document, 'mousemove', (e) => {
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
+      // The button went up outside the page (a frame loses the mouseup): stop dragging.
+      if (typeof e.buttons === 'number' && (e.buttons & 1) === 0) this.mouse.buttons &= ~1;
       if (this._blocks.size > 0) return;
       if (this.locked || (this.mouse.buttons & 1) !== 0) {
         this.mouse.dx += e.movementX || 0;
