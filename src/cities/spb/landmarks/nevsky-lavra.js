@@ -95,7 +95,8 @@ export function build(k, env) {
       { h: F2 - F1, mat: m.wall, window: win1 },
     ],
     trimMat: m.white,
-    orders: g.far ? [] : [{ order: 'doric', from: 0, to: 1, type: 'pilaster', d: 1.0, mat: m.white, where: (j, n) => j === 0 || j === n }],
+    // Doric pilasters: at every bay near, at the ends of the runs mid
+    orders: g.far ? [] : [{ order: 'doric', from: 0, to: 1, type: 'pilaster', d: 1.0, mat: m.white, where: (j, n) => g.near || j === 0 || j === n }],
     cornice: { h: ENT, proj: 0.8, entablature: true, triglyphs: true, order: 'doric', mat: m.white },
     each: ({ seg, bay, bays, storey }) => {
       const p = ring[seg], q = ring[(seg + 1) % ring.length];
@@ -115,7 +116,9 @@ export function build(k, env) {
   g.wedge({ w: PWALL - CZ + 4, h: 4.2, d: 31.6, open: 'b' });
   g.pop();
   g.wedge({ w: 44.6, h: 4.2, d: 18.8, y: TOP, z: -13.5, open: 'b' });
-  g.lathe({ profile: [[APSE.r, TOP], [0.5, TOP + 4.0], [0.01, TOP + 4.1]], x: 0, z: APSE.z, sweep: 180, start: 90, segments: g.seg(16, 8, 4) });
+  g.push().at(0, 0, APSE.z).scale(1, 1, 0.68);
+  g.lathe({ profile: [[APSE.r, TOP], [0.5, TOP + 4.0], [0.01, TOP + 4.1]], sweep: 180, start: 90, segments: g.seg(16, 8, 4) });
+  g.pop();
   g.flood(1);
   // pediments over the transept ends
   for (const s of [-1, 1]) {
@@ -135,7 +138,7 @@ export function build(k, env) {
 function portico(k, g, m) {
   const w = 2 * PX, colH = 12.4, D = 1.3, y0 = 1.2, cz = PZ - 0.9;
   g.mat(m.steps).flood(0.7);
-  g.stylobate({ w: w + 1.6, d: PZ - PWALL + 1.8, n: 7, rise: y0 / 7, run: 0.35, sides: 'fkl r', x: 0, z: (PZ + PWALL) / 2 + 0.6 });
+  g.stylobate({ w: w + 1.6, d: PZ - PWALL + 1.8, n: 7, rise: y0 / 7, run: 0.35, sides: 'flr', x: 0, z: (PZ + PWALL) / 2 + 0.6 });
   g.flood(1);
   g.colonnade({ w: w - 0.6, x: 0, z: cz, y: y0, n: 6, order: 'doric', h: colH, d: D, mat: m.column, capMat: m.column, baseMat: m.column, entablature: false });
   const ez = cz + D * 0.55;
@@ -173,8 +176,17 @@ function tower(k, g, m, s) {
 
 /** A square tier `a` wide from `y` up `h`: walls with an arch on every side, pilasters, a cornice. */
 function belfry(g, m, a, y, h, ow) {
-  if (g.far) {
+  if (!g.near) {
     g.box({ w: a, h, d: a, y });
+    if (g.mid) {
+      // the arches as dark panels
+      g.mat({ kind: 9, rgb: [24, 28, 34], pattern: 0, aux: 0 });
+      for (let i = 0; i < 4; i++) {
+        g.push().rotY(i * 90);
+        g.quad([-ow / 2, y + h * 0.18, a / 2 + 0.02], [ow / 2, y + h * 0.18, a / 2 + 0.02], [ow / 2, y + h * 0.8, a / 2 + 0.02], [-ow / 2, y + h * 0.8, a / 2 + 0.02]);
+        g.pop();
+      }
+    }
   } else {
     for (let i = 0; i < 4; i++) {
       g.push().rotY(i * 90);
@@ -184,7 +196,12 @@ function belfry(g, m, a, y, h, ow) {
     g.mat({ kind: 9, rgb: [24, 28, 34], pattern: 0, aux: 0 });
     g.box({ w: a - 1.0, h: h - 0.2, d: a - 1.0, y: y + 0.1 });
     g.mat(m.white);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.box({ w: 0.7, h, d: 0.7, x: sx * (a / 2 - 0.25), y, z: sz * (a / 2 - 0.25) });
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      // near: an Ionic column standing free at every corner; mid: a pier
+      if (g.near) {
+        for (const [dx, dz] of [[0, 0.75], [0.75, 0]]) g.column({ order: 'ionic', h: h - 0.1, d: 0.55, x: sx * (a / 2 + dx * 0.6), y, z: sz * (a / 2 + dz * 0.6), mat: m.white, capMat: m.white, baseMat: m.white });
+      } else g.box({ w: 0.7, h, d: 0.7, x: sx * (a / 2 - 0.25), y, z: sz * (a / 2 - 0.25) });
+    }
   }
   g.mat(m.white);
   g.box({ w: a + 0.8, h: 0.9, d: a + 0.8, y: y + h });

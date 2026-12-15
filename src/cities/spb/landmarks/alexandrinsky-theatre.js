@@ -35,6 +35,8 @@ const W = 21.33, D = 38.45, P = 28.08, PZ0 = -15.68, PZ1 = 16.52;
 const G = 6.8; // top of the rusticated ground floor = floor of the loggias
 const COL_H = 10.6, COL_D = 1.06;
 const ENT_Y = 18.2, ENT_H = 2.7, EAVES = ENT_Y + ENT_H; // 20.9 = the OSM height
+/** Withers height of the chariot horses [E]: the group spans about a third of the loggia. */
+const QH = 3.3;
 /** Front loggia: the opening between the side sections, the recess, the column axes. */
 const LOG = { half: 11.9, recess: 3.4, axis: 0.7 };
 
@@ -186,30 +188,30 @@ function lyre(g, p, h) {
 
 /** The attic over the front loggia and Apollo's chariot on it. */
 function attic(g, k, M) {
-  const aw = 2 * LOG.half + 1.6, ah = 2.6, ad = 4.4;
+  const aw = 2 * LOG.half + 1.6, ah = 2.6, ad = 8.6;
   g.mat(M.wall);
   g.box({ w: aw, h: ah, d: ad, y: EAVES, z: D - ad / 2 - 0.35, open: 'b' });
   g.mat(M.trim);
   g.box({ w: aw + 0.3, h: 0.35, d: ad + 0.3, y: EAVES + ah, z: D - ad / 2 - 0.35 });
   // the pedestal of the group
   g.mat(M.wall);
-  g.box({ w: 9.6, h: 1.1, d: 6.2, y: EAVES + ah + 0.35, z: D - 3.6, open: 'b' });
+  g.box({ w: 10.6, h: 1.1, d: 7.4, y: EAVES + ah + 0.35, z: D - 4.4, open: 'b' });
   g.mat(M.trim);
-  g.box({ w: 9.9, h: 0.25, d: 6.5, y: EAVES + ah + 1.45, z: D - 3.6 });
+  g.box({ w: 10.9, h: 0.25, d: 7.7, y: EAVES + ah + 1.45, z: D - 4.4 });
   const y0 = EAVES + ah + 1.7;
   g.mat(M.copper);
-  g.push().at(0, y0, D - 4.6);
-  g.quadriga({
-    h: 2.7,
+  g.push().at(0, y0, D - 5.2);
+  const group = () => g.quadriga({
+    h: QH,
     horses: 4,
     spread: 6,
     figure: { pose: { base: 'drive', armR: [150, 25, 20] }, robe: 'long', cloak: true },
   });
+  // beyond the near level the far silhouette of the group is enough (seen from 600 m and more)
+  if (g.near) group();
+  else g.withLod('far', group);
   // the lyre raised in Apollo's right hand
-  if (g.near) {
-    const hr = [-0.75, 2.7 * 0.48 + 2.7 * 1.5 * 0.98, -2.7 * 0.58];
-    lyre(g, hr, 0.7);
-  }
+  if (g.near) lyre(g, [-0.28 * QH, QH * 0.48 + QH * 1.5 * 0.98, -QH * 0.58], 0.26 * QH);
   g.pop();
 }
 
