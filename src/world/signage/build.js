@@ -74,18 +74,20 @@ export function plateOutline(W, H, arch, r = 0.03) {
   const hw = W / 2;
   const P = [];
   P.push([-hw + r, 0]);
-  arcPts(P, hw, 0, r, r, Math.PI, Math.PI / 2, 4); // bottom right corner
-  arcPts(P, hw, H, r, r, (3 * Math.PI) / 2, Math.PI, 4); // top right
+  // two steps per corner of 3 cm and eight over the arch: the outline is drawn three times (edge, face, white
+  // line), so its point count sets the cost of every plate in the city
+  arcPts(P, hw, 0, r, r, Math.PI, Math.PI / 2, 2); // bottom right corner
+  arcPts(P, hw, H, r, r, (3 * Math.PI) / 2, Math.PI, 2); // top right
   if (arch) {
     const s = 0.18;
     const sr = 0.03;
     P.push([s, H]);
-    arcPts(P, s, H + sr, sr, sr, (3 * Math.PI) / 2, Math.PI, 3); // right shoulder
-    arcPts(P, 0, H + sr, s - sr, 0.06 - sr, 0, Math.PI, 10); // the arch
-    arcPts(P, -s, H + sr, sr, sr, 0, -Math.PI / 2, 3); // left shoulder
+    arcPts(P, s, H + sr, sr, sr, (3 * Math.PI) / 2, Math.PI, 2); // right shoulder
+    arcPts(P, 0, H + sr, s - sr, 0.06 - sr, 0, Math.PI, 8); // the arch
+    arcPts(P, -s, H + sr, sr, sr, 0, -Math.PI / 2, 2); // left shoulder
   }
-  arcPts(P, -hw, H, r, r, 0, -Math.PI / 2, 4); // top left
-  arcPts(P, -hw, 0, r, r, Math.PI / 2, 0, 4); // bottom left
+  arcPts(P, -hw, H, r, r, 0, -Math.PI / 2, 2); // top left
+  arcPts(P, -hw, 0, r, r, Math.PI / 2, 0, 2); // bottom left
   return clean(P);
 }
 
@@ -216,7 +218,8 @@ export function drawPlateA(bw, gw, m, f, o) {
   const ship = m.icons.ship;
   const es = 0.05 / ship.adv;
   gw.icon(f, ship.cell, -0.025, b + H - 0.022, cg, es, { col: white });
-  const l2 = o.street.type ? fitLine(m, o.street.type, { face: FACE.sans, cap: 0.038, maxW: W - 0.1, minCap: 0.025 }) : null;
+  // the kind line (ПЕРЕУЛОК, УЛИЦА) in bold capitals: the regular face at this size thinned out to a faint grey
+  const l2 = o.street.type ? fitLine(m, o.street.type, { face: FACE.sansBold, cap: 0.04, maxW: W - 0.1, minCap: 0.026 }) : null;
   const l3 = o.street.latin ? fitLine(m, o.street.latin, { face: FACE.sans, cap: 0.02, maxW: W - 0.1, minCap: 0.014 }) : null;
   const cap1 = l1 ? l1.cap : 0.085;
   const block = cap1 + (l2 ? 0.02 + l2.cap : 0) + (l3 ? 0.015 + l3.cap : 0);
@@ -225,7 +228,7 @@ export function drawPlateA(bw, gw, m, f, o) {
   if (l1) gw.line(f, l1, centred(l1, 0), base, cg, { col: white });
   if (l2) {
     base -= 0.02 + l2.cap;
-    gw.line(f, l2, centred(l2, 0), base, cg, { col: white });
+    gw.line(f, l2, centred(l2, 0), base, cg, { col: white, bias: 6 });
   }
   if (l3) {
     base -= 0.015 + l3.cap;
@@ -301,7 +304,7 @@ function slab(bw, f, outline, c0, c1, body, line, b) {
 
 function rosettes(bw, f, W, H, b, c) {
   bw.frame(f).color(COLORS.steel).info(MAT.STEEL);
-  for (const [sa, sb] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) bw.puck(sa * (W / 2 - 0.035), b + (sb ? H - 0.035 : 0.035), c, c + 0.004, 0.009, 6);
+  for (const [sa, sb] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) bw.puck(sa * (W / 2 - 0.035), b + (sb ? H - 0.035 : 0.035), c, c + 0.004, 0.009, 4);
 }
 
 /**

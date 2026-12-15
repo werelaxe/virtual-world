@@ -16,7 +16,7 @@
  * 0–1.2; rusticated grey ground floor to 6.3; main floor to 14.3 (tall windows under sandriks); upper floor to
  * 20.5; entablature to 23; hipped roof to 26.2; the spire 64 m [S:W].
  */
-import { path, ringRoof, deck, obelisk, pedestal, flight } from '../../../world/landmark/ext/east-gardens/common.js';
+import { path, ringRoof, deck, obelisk, pedestal, flight, statues } from '../../../world/landmark/ext/east-gardens/common.js';
 
 const X0 = -46.2, X1 = 60.5, Z0 = -51.1, Z1 = 55.95, RC = 7.5;
 const XC = (X0 + X1) / 2; // 7.15: the axis of the square body
@@ -87,6 +87,7 @@ function mats(k) {
     greyMarble: k.mat(K.marble, '#8E8782'),
     greyRustic: k.mat(K.marble, '#8E8782', { pattern: 'rustic', param: 60 }),
     capital: k.mat(K.marble, '#CFC9BE'),
+    obelisk: k.mat(K.marble, '#A39E98'),
     statue: k.M.marbleOf('#E4E0D6'),
     roof: k.M.roof('#6E7478'),
     metal: k.M.metal('#6E7478'),
@@ -172,7 +173,6 @@ export function build(k, env) {
     { h: F1 - G1, mat: m.wall, window: { ...win1, pediment: false, surround: { type: 'band', w: 0.16 } } },
     { h: F2 - F1, mat: m.wall, window: { ...win2 } },
   ];
-  if (g.far) g.wall({ path: COURT, closed: true, h: TOP, mat: m.wall });
   g.facade({
     path: COURT,
     closed: true,
@@ -197,19 +197,12 @@ export function build(k, env) {
   ringRoof(k, g, { outer: roofRing(g.far ? 2 : 4), courts: [courtRoof], y: TOP, h: ROOF, run: 7.2, mat: m.roof });
   g.flood(1);
 
-  const probe = globalThis.__lmProbe ? (l) => globalThis.__lmProbe(env.lod, l, g.tris) : () => {};
-  probe('body');
   frontispiece(k, g, m);
-  probe('front');
   northTerrace(k, g, m);
-  probe('north');
   churchApse(k, g, m);
-  probe('apse');
   spire(k, g, m);
-  probe('spire');
   eastTurret(k, g, m);
   courtMonument(k, g, m);
-  probe('rest');
   return g;
 }
 
@@ -250,6 +243,11 @@ function frontispiece(k, g, m) {
   // four pairs of Ionic columns in pink marble over two floors
   const colH = F2 - G1, D = 1.45, stand = 1.4;
   for (let j = 1; j <= 4; j++) {
+    if (g.far) {
+      g.mat(m.pinkMarble);
+      g.box({ w: D * 2.4, h: colH, d: D, x: xs(j), y: G1, z: FZ + stand });
+      continue;
+    }
     for (const s of [-1, 1]) {
       g.column({ order: 'ionic', h: colH, d: D, x: xs(j) + s * D * 0.68, y: G1, z: FZ + stand, mat: m.pinkMarble, capMat: m.capital, baseMat: m.capital });
     }
@@ -294,7 +292,7 @@ function frontispiece(k, g, m) {
     g.push().at(0, 0.8, 0.2);
     g.eagle({ h: 1.6, heads: 2, crown: true, spread: 1 });
     g.pop();
-    g.withLod('mid', () => {
+    statues(g, () => {
       for (const s of [-1, 1]) {
         g.push().at(s * 1.6, 0.8, 0).rotY(-s * 35);
         g.figure({ h: 2.4, female: true, robe: 'long', wings: { span: 0.5, raise: 35, sweep: 10 }, pose: s < 0 ? { base: 'stand', armL: [110, 30, 20] } : { base: 'stand', armR: [110, 30, 20] } });
@@ -308,17 +306,18 @@ function frontispiece(k, g, m) {
   for (const j of [1, 3]) {
     const x = xs(j) + bw / 2;
     g.push().at(x, 0, FZ + 1.15);
-    const bh = obelisk(g, { h: 13, w: 1.25, baseH: 3.4, baseMat: m.granite, mat: m.greyMarble });
+    const bh = obelisk(g, { h: 13, w: 1.6, baseH: 3.2, baseMat: m.granite, mat: m.obelisk });
     if (!g.far) {
       g.mat(m.bronze).flood(1.1);
-      g.push().at(0, bh + 1.6, 0.66).scale(0.9, 0.9, 0.35);
-      g.trophy({ h: 2.6 });
-      g.pop();
       g.mat(m.gold).flood(1.3);
-      g.push().at(0, bh + 5.4, 0.55);
-      g.wreath({ r: 0.38, thick: 0.06 });
+      g.push().at(0, bh + 1.2, 0.82).scale(1.05, 1.05, 0.35);
+      g.trophy({ h: 3.0 });
       g.pop();
-      g.text({ text: 'П', h: 0.42, x: 0, y: bh + 5.2, z: 0.6, mat: m.gold, font: 'serif', bold: true });
+      g.push().at(0, bh + 5.6, 0.68);
+      g.wreath({ r: 0.46, thick: 0.08 });
+      g.pop();
+      g.text({ text: 'П', h: 0.5, x: 0, y: bh + 5.35, z: 0.72, mat: m.gold, font: 'serif', bold: true });
+      g.garland([-0.62, bh + 7.4, 0.7], [0.62, bh + 7.4, 0.7], 0.5, 0.07);
     }
     g.pop();
   }
@@ -337,11 +336,12 @@ function northTerrace(k, g, m) {
   const cz = TZ + 0.7;
   const pairs = [NX0 + 1.0, NX0 + 4.6, NXC - 4.2, NXC + 4.2, NX1 - 4.6, NX1 - 1.0];
   g.mat(m.pinkMarble);
-  for (const px of pairs) {
+  if (g.far) g.box({ w: W - 0.4, h: T - 0.35, d: NZR - TZ - 0.4, x: NXC, z: (NZR + TZ) / 2 });
+  for (const px of g.far ? [] : pairs) {
     for (const s of [-1, 1]) g.column({ order: 'tuscan', h: colH, d: 0.78, x: px + s * 0.55, y: 0, z: cz, mat: m.pinkMarble, capMat: m.greyMarble, baseMat: m.greyMarble });
   }
   // the returns towards the risalits
-  for (const x of [NX0 + 1.0, NX1 - 1.0]) g.column({ order: 'tuscan', h: colH, d: 0.78, x, y: 0, z: NZR - 0.9, mat: m.pinkMarble, capMat: m.greyMarble, baseMat: m.greyMarble });
+  for (const x of g.far ? [] : [NX0 + 1.0, NX1 - 1.0]) g.column({ order: 'tuscan', h: colH, d: 0.78, x, y: 0, z: NZR - 0.9, mat: m.pinkMarble, capMat: m.greyMarble, baseMat: m.greyMarble });
   g.mat(m.greyMarble);
   g.entablature({ path: [[NX0, NZR], [NX0, TZ], [NX1, TZ], [NX1, NZR]], y: colH, h: entH, order: 'tuscan', depth: 0.9, proj: 0.25 });
   // balustrade round the terrace, open where the staircase arrives
@@ -361,7 +361,8 @@ function northTerrace(k, g, m) {
     pedestal(g, { w: 2.0, h: 2.6, mat: m.granite });
     g.mat(m.bronze).flood(1.2);
     g.push().at(0, 2.6, 0).rotY(s * 15);
-    if (s < 0) {
+    if (!g.near) g.withLod('far', () => g.figure({ h: 3.1, robe: s < 0 ? 'none' : 'long' }));
+    else if (s < 0) {
       // the Farnese Hercules: a heavy nude leaning on his club, weight on the right leg
       g.figure({ h: 3.1, robe: 'none', pose: { base: 'contrapposto', armL: [30, 30, 80], armR: [10, 25, 40], bow: 12 }, holdL: { type: 'staff', h: 0.7 } });
     } else {
@@ -379,8 +380,8 @@ function northTerrace(k, g, m) {
   g.box({ w: W + 0.5, h: 0.45, d: 3.6, x: NXC, y: TOP + 3.6, z: az - 1.6 });
   g.box({ w: W + 0.3, h: 0.35, d: 3.5, x: NXC, y: TOP, z: az - 1.6 });
   g.mat(m.statue);
-  g.relief({ w: 11, h: 2.2, x: NXC, y: TOP + 0.75, z: az + 0.01, seed: 7, frame: 0.18 });
-  g.withLod('mid', () => {
+  if (!g.far) g.relief({ w: 11, h: 2.2, x: NXC, y: TOP + 0.75, z: az + 0.01, seed: 7, frame: 0.18 });
+  statues(g, () => {
     g.mat(m.statue);
     for (const x of [NX0 + 1.2, NX0 + 6.2, NX1 - 6.2, NX1 - 1.2]) {
       g.push().at(x, TOP + 4.05, az - 0.8);
@@ -396,7 +397,7 @@ function churchApse(k, g, m) {
   // engaged Corinthian columns at the joints of the facets, over the two upper floors
   const R = AP.r + 0.5;
   g.mat(m.grey);
-  for (let i = 0; i <= n; i++) {
+  for (let i = 0; i <= (g.far ? -1 : n); i++) {
     const a = 180 + (180 * i) / n;
     const x = AP.x + R * Math.sin((a * Math.PI) / 180), z = AP.z + R * Math.cos((a * Math.PI) / 180);
     g.column({ order: 'corinthian', h: F2 - G1, d: 0.9, x, y: G1, z, capMat: m.grey });
@@ -428,7 +429,7 @@ function churchApse(k, g, m) {
     g.box({ w: 1.3, h: 0.35, d: 0.6, y: 0.45, z: 0.3 });
     g.mat(m.statue);
     g.push().at(0, 0.8, 0.32);
-    g.figure({ h: 2.5, female: true, robe: 'long', pose: s < 0 ? 'blessing' : 'orant', holdL: s < 0 ? 'cross' : undefined });
+    if (!g.far) g.figure({ h: 2.5, female: true, robe: 'long', pose: s < 0 ? 'blessing' : 'orant', holdL: s < 0 ? 'cross' : undefined });
     g.pop();
     g.pop();
   }
@@ -442,7 +443,7 @@ function churchApse(k, g, m) {
   g.mat(m.metal).flood(0.3);
   g.lathe({ profile: [[AP.r - 0.5, TOP], [AP.r * 0.6, TOP + 2.0], [0.01, TOP + 2.8]], x: AP.x, z: AP.z, sweep: 180, start: 180, segments: g.seg(16, 8, 5) });
   g.flood(1);
-  g.withLod('mid', () => {
+  statues(g, () => {
     g.mat(m.statue);
     for (const a of [225, 315]) {
       const x = AP.x + AP.r * 0.8 * Math.sin((a * Math.PI) / 180), z = AP.z + AP.r * 0.8 * Math.cos((a * Math.PI) / 180);
@@ -465,7 +466,8 @@ function spire(k, g, m) {
   g.mat(m.metal).flood(0.6);
   const dm = g.dome({ type: 'hemisphere', r: 3.75, h: 3.0, y: d.top, top: 0.8 });
   g.mat(m.grey).flood(1);
-  g.lantern({ r: 0.85, h: 1.6, n: 6, y: dm.top - 0.1, mat: m.wall, domeMat: m.gold, finial: false });
+  if (g.far) g.cyl({ r: 0.85, h: 2.2, y: dm.top - 0.1, segments: 4 });
+  else g.lantern({ r: 0.85, h: 1.6, n: 6, y: dm.top - 0.1, mat: m.wall, domeMat: m.gold, finial: false });
   g.mat(m.gold).flood(2);
   const base = dm.top + 2.4;
   g.spire({ r: 0.95, h: 64 - base - 3.0, y: base, sides: 8, ball: 0.38, bands: [0.12, 0.45], finial: 'cross', finialH: 2.3, mat: m.gold, finialMat: m.gold });
@@ -477,11 +479,11 @@ function spire(k, g, m) {
 function eastTurret(k, g, m) {
   g.push().at(X1 + 0.6, TOP, BUMP.z);
   g.mat(m.wall);
-  g.cyl({ r: 4.4, h: 2.8, segments: g.seg(24, 12, 8) });
+  g.cyl({ r: 4.4, h: 2.8, segments: g.seg(24, 12, 6) });
   g.mat(m.grey);
-  g.lathe({ profile: [[4.4, 2.8], [4.75, 3.05], [4.75, 3.35], [4.3, 3.4]], segments: g.seg(24, 12, 8) });
+  if (!g.far) g.lathe({ profile: [[4.4, 2.8], [4.75, 3.05], [4.75, 3.35], [4.3, 3.4]], segments: g.seg(24, 12, 6) });
   g.mat(m.metal).flood(0.4);
-  g.dome({ type: 'hemisphere', r: 4.3, h: 1.6, y: 3.4, top: 0.3 });
+  g.dome({ type: 'hemisphere', r: 4.3, h: 1.6, y: g.far ? 2.8 : 3.4, top: 0.3, rings: g.far ? 2 : undefined, segments: g.far ? 6 : undefined });
   g.mat(m.iron).flood(0.5);
   g.cyl({ r: 0.09, r2: 0.05, h: 9.5, y: 4.8, segments: 6 });
   g.mat(m.gold);

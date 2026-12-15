@@ -34,6 +34,10 @@ float sigFade(vec3 world, vec2 fade) {
   float d = length(world - cameraPosition);
   return 1.0 - clamp((d - fade.x) / max(fade.y - fade.x, 1.0), 0.0, 1.0);
 }
+// the visibility byte carries the fade class in its eights: 0 the draw distance, 1 a close thing
+float sigClass(float vis) {
+  return floor(vis / 8.0 + 0.01);
+}
 `,
 );
 
@@ -45,6 +49,8 @@ export function makeUniforms(envUniforms) {
   const u = envUniforms || {};
   return {
     uSigFade: { value: new Vector2(120, 150) },
+    /** Fade of the close things (stair plates, intercoms, service plates). */
+    uSigFadeClose: { value: new Vector2(40, 52) },
     uSigAwning: { value: 0 },
     uSigFlags: { value: 0 },
     uSigAtlas: { value: null },
@@ -64,7 +70,7 @@ export function makeBodyMaterial(U) {
   mat.name = 'signage.body';
   extendMaterial(mat, {
     id: 'signage-body',
-    uniforms: { uSigFade: U.uSigFade, uSigAwning: U.uSigAwning, uSigFlags: U.uSigFlags, uLampsOn: U.uLampsOn, uTime: U.uTime, uWind: U.uWind },
+    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uSigFlags: U.uSigFlags, uLampsOn: U.uLampsOn, uTime: U.uTime, uWind: U.uWind },
     vertexHeader: /* glsl */ `
 attribute vec4 aInfo;
 uniform float uSigAwning;
@@ -77,7 +83,7 @@ varying vec3 vSigWorld;`,
       begin_vertex: /* glsl */ `
 vSigInfo = aInfo;
 {
-  float vis = aInfo.w;
+  float vis = aInfo.w - 8.0 * floor(aInfo.w / 8.0 + 0.01);
   float keep = 1.0;
   if (vis > 0.5 && vis < 1.5) keep = uSigAwning;
   else if (vis > 1.5 && vis < 2.5) keep = 1.0 - uSigAwning;
@@ -95,13 +101,14 @@ vSigInfo = aInfo;
     },
     fragmentHeader: /* glsl */ `
 uniform vec2 uSigFade;
+uniform vec2 uSigFadeClose;
 uniform float uLampsOn;
 varying vec4 vSigInfo;
 varying vec3 vSigWorld;
 #include <vw_signage>`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
-if (sigFade(vSigWorld, uSigFade) < sigDither(gl_FragCoord.xy)) discard;`,
+if (sigFade(vSigWorld, sigClass(vSigInfo.w) > 0.5 ? uSigFadeClose : uSigFade) < sigDither(gl_FragCoord.xy)) discard;`,
       color_fragment: 'diffuseColor.rgb = sigLinear(clamp(diffuseColor.rgb, 0.0, 1.0));',
       roughnessmap_fragment: /* glsl */ `
 {
@@ -138,7 +145,7 @@ export function makeGlyphMaterial(U) {
   mat.name = 'signage.glyphs';
   extendMaterial(mat, {
     id: 'signage-glyphs',
-    uniforms: { uSigFade: U.uSigFade, uSigAwning: U.uSigAwning, uLampsOn: U.uLampsOn, uSigAtlas: U.uSigAtlas, uSigAtlasInfo: U.uSigAtlasInfo },
+    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uLampsOn: U.uLampsOn, uSigAtlas: U.uSigAtlas, uSigAtlasInfo: U.uSigAtlasInfo },
     vertexHeader: /* glsl */ `
 attribute vec3 iPos;
 attribute vec3 iRight;
@@ -171,7 +178,8 @@ vec3 transformed = iPos + iRight * position.x + iUp * position.y;
   vSigUv = vec2((cx + position.x) * uSigAtlasInfo.y, (cy + 1.0 - position.y) * uSigAtlasInfo.z);
   vSigColor = iColor;
   vSigInfo = iInfo;
-  if (iInfo.w > 0.5 && iInfo.w < 1.5 && uSigAwning < 0.5) transformed = vec3(0.0);
+  float gVis = iInfo.w - 8.0 * floor(iInfo.w / 8.0 + 0.01);
+  if (gVis > 0.5 && gVis < 1.5 && uSigAwning < 0.5) transformed = vec3(0.0);
 }`,
       },
       project_vertex: 'vSigWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
@@ -179,6 +187,7 @@ vec3 transformed = iPos + iRight * position.x + iUp * position.y;
     fragmentHeader: /* glsl */ `
 uniform sampler2D uSigAtlas;
 uniform vec2 uSigFade;
+uniform vec2 uSigFadeClose;
 uniform float uLampsOn;
 varying vec2 vSigUv;
 varying vec4 vSigColor;
@@ -205,7 +214,7 @@ float sigGlow = 0.0;
     if (mode > 3.5) c *= 0.72 + 0.28 * smoothstep(t + w, t + 0.1, d);
     if (mode > 2.5 && mode < 3.5) c = mix(c, vec3(1.0), 0.35 * (1.0 - lamps));
   }
-  sigAlpha *= vSigColor.a * sigFade(vSigWorld, uSigFade);
+  sigAlpha *= vSigColor.a * sigFade(vSigWorld, sigClass(vSigInfo.w) > 0.5 ? uSigFadeClose : uSigFade);
   if (sigAlpha < 0.01) discard;
   diffuseColor.rgb = c;
   diffuseColor.a = sigAlpha;

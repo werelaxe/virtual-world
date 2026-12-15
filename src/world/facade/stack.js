@@ -42,10 +42,17 @@ export function solveStack(st, H, lv, o = {}) {
   const t = o.t === undefined ? 0.5 : o.t;
   const raised = !!o.raised;
   lv = Math.max(1, Math.round(lv) || 1);
+  // Per-house jitter of the old classes (architecture.md 10): each owner chose his own ground floor, principal
+  // floor and crown, so that belts, sills and window heads never line up across a party line, and two
+  // neighbours of the same height still show cornices of different depth. Derived from `t`, so it is stable.
+  const old = !!(st.pre1917 || st.housePlan) && o.t !== undefined;
+  const jg = old ? 0.92 + 0.36 * ((t * 9.73 + 0.31) % 1) : 1;
+  const jb = old ? 0.96 + 0.12 * ((t * 17.29 + 0.57) % 1) : 1;
+  const jc = old ? 0.82 + 0.4 * ((t * 5.37 + 0.13) % 1) : 1;
   // The crown shrinks on low houses and never eats more than a sixth of the wall.
   const k = clamp(H / 15, 0.4, 1.15);
-  let corH = st.corH * k;
-  let frieze = st.frieze * k;
+  let corH = st.corH * k * jc;
+  let frieze = st.frieze * k * (old ? 0.75 + 0.5 * ((t * 23.1 + 0.71) % 1) : 1);
   if (o.plain) {
     corH = Math.min(corH, 0.25);
     frieze = Math.min(frieze, 0.15);
@@ -63,8 +70,8 @@ export function solveStack(st, H, lv, o = {}) {
   const weights = (n) => {
     if (raised) return new Array(n).fill(1);
     if (n === 1) return [1];
-    if (n === 2) return [st.g, Math.max(1, st.b)];
-    const w = [st.g, st.b];
+    if (n === 2) return [st.g * jg, Math.max(1, st.b * jb)];
+    const w = [st.g * jg, st.b * jb];
     for (let i = 2; i < n - 1; i++) w.push(1);
     w.push(st.t);
     return w;

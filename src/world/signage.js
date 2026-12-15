@@ -126,7 +126,7 @@ const sys = {
           { bytes, i: tile.i, j: tile.j, density: self._density },
           { transfer: [bytes.buffer], priority: env.priority - 1, signal: env.signal },
         );
-        if (!res || (!res.body && !res.glyphs)) return null;
+        if (!res || (!res.body && !res.glyphs && !(res.close && res.close.length))) return null;
         const group = new Group();
         group.name = 'signage';
         group.matrixAutoUpdate = false;
@@ -140,8 +140,29 @@ const sys = {
           group.add(glyphMesh(res.glyphs, self.glyphMaterial));
           glyphs = res.glyphs.count;
         }
+        // Small things (stair plates, intercoms, service plates) per quarter of the tile, shown only close by.
+        const close = [];
+        for (const c of res.close || []) {
+          const sub = new Group();
+          sub.name = `signage close ${c.q}`;
+          sub.matrixAutoUpdate = false;
+          if (c.body) {
+            sub.add(bodyMesh(c.body, self.bodyMaterial));
+            tris += c.body.triangles;
+          }
+          if (c.glyphs) {
+            sub.add(glyphMesh(c.glyphs, self.glyphMaterial));
+            glyphs += c.glyphs.count;
+          }
+          for (const m of sub.children) m.updateMatrix();
+          const x0 = tile.i * T + (c.q & 1 ? T / 2 : 0);
+          const z1 = -tile.j * T - (c.q & 2 ? T / 2 : 0);
+          sub.userData = { x0, x1: x0 + T / 2, z0: z1 - T / 2, z1 };
+          group.add(sub);
+          close.push(sub);
+        }
         for (const c of group.children) c.updateMatrix();
-        group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats };
+        group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats, close };
         self._items.set(tile.key, res.items || []);
         self._meshes.add(group);
         self._stats.triangles += tris;
@@ -149,7 +170,7 @@ const sys = {
         self._stats.ms += res.ms || 0;
         self._stats.builds++;
         for (const k in res.stats) if (typeof res.stats[k] === 'number') self._stats.counts[k] = (self._stats.counts[k] || 0) + res.stats[k];
-        group.visible = self._near(group, ctx.camera.position);
+        self._show(group, ctx.camera.position);
         return group;
       },
       dispose(object) {
@@ -160,7 +181,9 @@ const sys = {
           for (const k in cs) if (typeof cs[k] === 'number' && self._stats.counts[k] !== undefined) self._stats.counts[k] -= cs[k];
           if (self._items.get(object.userData.key)) self._items.delete(object.userData.key);
         }
-        for (const c of object.children) c.geometry.dispose();
+        object.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+        });
       },
     };
     this._layer = layer;
@@ -180,7 +203,24 @@ const sys = {
   _setDistance(d) {
     const D = Math.max(20, Number(d) || 150);
     this._distance = D;
+    // stair plates, intercoms and service plates are a few pixels beyond this
+    this._closeDistance = Math.min(D, Math.max(30, D * 0.35));
     this.U.uSigFade.value.set(D * 0.75, D);
+    this.U.uSigFadeClose.value.set(this._closeDistance * 0.7, this._closeDistance);
+  },
+
+  /** Visibility of a tile's group and of its close quarters for camera position `cam`. */
+  _show(group, cam) {
+    const on = this._near(group, cam);
+    group.visible = on;
+    if (!on) return;
+    const r = this._closeDistance;
+    for (const sub of group.userData.close) {
+      const u = sub.userData;
+      const dx = Math.max(u.x0 - cam.x, 0, cam.x - u.x1);
+      const dz = Math.max(u.z0 - cam.z, 0, cam.z - u.z1);
+      sub.visible = dx * dx + dz * dz < r * r;
+    }
   },
 
   _near(group, cam) {
@@ -204,7 +244,7 @@ const sys = {
     if (this._timer > 0) return;
     this._timer = 0.25;
     const cam = ctx.camera.position;
-    for (const g of this._meshes) g.visible = this._near(g, cam);
+    for (const g of this._meshes) this._show(g, cam);
   },
 
   dispose() {
@@ -283,7 +323,14 @@ const sys = {
       stats() {
         return {
           tiles: self._meshes.size,
-          drawCalls: [...self._meshes].reduce((s, g) => s + (g.visible ? g.children.length : 0), 0),
+          drawCalls: [...self._meshes].reduce((s, g) => {
+            if (!g.visible) return s;
+            let n = 0;
+            g.traverseVisible((o) => {
+              if (o.isMesh) n++;
+            });
+            return s + n;
+          }, 0),
           triangles: self._stats.triangles,
           glyphs: self._stats.glyphs,
           glyphTriangles: self._stats.glyphs * 2,
@@ -299,7 +346,8 @@ const sys = {
 
   _plainMaterial() {
     if (!this._plainGlyphMaterial) {
-      this._plainGlyphMaterial = makeGlyphMaterial({ ...this.U, uSigFade: { value: new Vector2(1e6, 1e6 + 10) } });
+      const far = { value: new Vector2(1e6, 1e6 + 10) };
+      this._plainGlyphMaterial = makeGlyphMaterial({ ...this.U, uSigFade: far, uSigFadeClose: far });
     }
     return this._plainGlyphMaterial;
   },

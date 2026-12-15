@@ -104,6 +104,8 @@ export class BodyWriter {
     this.idx = new Grow(Uint32Array, 8192);
     this.c = [255, 255, 255];
     this.i = [0, 0, 0, 0];
+    /** Fade class added to the visibility byte as `8 * fadeClass`: 1 = a close thing (material `uSigFadeClose`). */
+    this.fadeClass = 0;
     /** @type {Frame} */
     this.f = null;
     this.min = [Infinity, Infinity, Infinity];
@@ -160,7 +162,7 @@ export class BodyWriter {
     I[this.inf.n++] = this.i[0];
     I[this.inf.n++] = this.i[1];
     I[this.inf.n++] = this.i[2];
-    I[this.inf.n++] = this.i[3];
+    I[this.inf.n++] = this.i[3] + 8 * this.fadeClass;
     return k;
   }
   /** Add a vertex at local (a, b, c) with a local normal. */
@@ -325,6 +327,8 @@ export class GlyphWriter {
     this.col = new Grow(Uint8Array, 2048 * 4);
     this.inf = new Grow(Uint8Array, 2048 * 4);
     this.count = 0;
+    /** Fade class added to the visibility byte as `8 * fadeClass` (see BodyWriter). */
+    this.fadeClass = 0;
     this.min = [Infinity, Infinity, Infinity];
     this.max = [-Infinity, -Infinity, -Infinity];
   }
@@ -357,7 +361,7 @@ export class GlyphWriter {
     this.inf.a[this.inf.n++] = info[0] || 0;
     this.inf.a[this.inf.n++] = info[1] || 0;
     this.inf.a[this.inf.n++] = info[2] === undefined ? 128 : info[2];
-    this.inf.a[this.inf.n++] = info[3] || 0;
+    this.inf.a[this.inf.n++] = (info[3] || 0) + 8 * this.fadeClass;
     this.count++;
   }
   /**

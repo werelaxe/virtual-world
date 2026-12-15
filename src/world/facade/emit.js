@@ -10,7 +10,7 @@
  * The element modules in `elements/` each draw one kind of thing; this file only walks the plan.
  */
 import { KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE } from './segments.js';
-import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, LIT_SHOP } from './plan.js';
+import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, COL_STAIR, LIT_SHOP } from './plan.js';
 import {
   SURF_WALL, SURF_PANEL, SURF_PLAIN, SURF_STONE, SURF_TRIM, SURF_WINDOW, SURF_DOOR, TRIM_PLAIN, TRIM_PANEL, wallAround,
 } from './writer.js';
@@ -62,7 +62,8 @@ export function emitSegment(E, seg) {
   const { W, vp, level } = E;
   if (seg.L < 0.02 || vp.H < 0.02) return;
   W.frame(seg.ax, seg.ay, seg.tx, seg.ty, vp.base, seg.L, vp.H);
-  W.flagBits = seg.flag | (vp.blank ? 8 : 0);
+  // 64: a floodlit front (life.md 10.2), lit by the material after dark
+  W.flagBits = seg.flag | (vp.blank ? 8 : 0) | (seg.flood && seg.front && !vp.blank && !vp.v.nw ? 64 : 0);
   W.target(E.shell);
   W.cell().win();
   if (seg.kind === KIND_PASSAGE) {
@@ -101,6 +102,32 @@ function blankWall(E, seg) {
   wallAround(0, seg.L, 0, vp.H, open, (xa, xb, y0, y1) => W.face(xa, y0, xb, y1, 0));
 }
 
+/**
+ * `aWin.x` of a mid-level wall: bit 0 the house has no ground floor of its own (raised); bits 1-4 the first stair
+ * axis + 1 (0: none, axes 0..14), bits 5-7 the distance to the second stair axis (0: none, 1..7). The material
+ * lights these columns all night like the stair windows of the near levels (life.md 10.5), so that they do not
+ * appear and vanish at the swap between the levels.
+ * @param {Object} vp volume plan @param {Object} seg planned segment @param {number} N axes drawn
+ * @returns {number} 0..255
+ */
+export function midStairBits(vp, seg, N) {
+  let bits = vp.raised ? 1 : 0;
+  if (!seg.cols || vp.raised) return bits;
+  let s0 = -1;
+  for (let k = 0; k < N && k < seg.cols.length; k++) {
+    if (seg.cols[k] !== COL_STAIR) continue;
+    if (s0 < 0) {
+      if (k > 14) break;
+      s0 = k;
+      bits |= (k + 1) << 1;
+    } else {
+      if (k - s0 <= 7) bits |= (k - s0) << 5;
+      break;
+    }
+  }
+  return bits;
+}
+
 function midWall(E, seg) {
   const { W, vp, lin } = E;
   const st = vp.stack;
@@ -115,7 +142,7 @@ function midWall(E, seg) {
     const fh = fl.y1 - fl.y0;
     const w = Math.min(ref.w, seg.a - 0.75, seg.a * 0.56);
     W.cell((w / seg.a) * 255, ((ref.y0 - fl.y0) / fh) * 255, ((ref.y1 - fl.y0) / fh) * 255, segHash(seg));
-    W.win(vp.raised ? 1 : 0, winBits(ref.head, 0, seg.front ? ref.treat : T_NONE), vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0), Math.min(255, N));
+    W.win(midStairBits(vp, seg, N), winBits(ref.head, 0, seg.front ? ref.treat : T_NONE), vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0), Math.min(255, N));
   } else W.cell().win();
   const u0 = N > 0 ? -seg.m0 / seg.a : -1;
   const u1 = N > 0 ? (seg.L - seg.m0) / seg.a : -1;

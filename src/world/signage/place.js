@@ -23,6 +23,7 @@ import {
   drawAwning, drawFlag, drawPlaque, drawBlockade, drawMetro, drawStairPlate, drawIntercom, drawPanelNumber, drawServicePlate,
 } from './build.js';
 
+import { TIER_A_NAMES, VOSSTANIYA_E } from '../facade/streets.js';
 const PAVE = 0.15;
 const DEG = Math.PI / 180;
 
@@ -31,19 +32,8 @@ const DEG = Math.PI / 180;
 
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
-/** Tier A names (street.md 2.1). */
-export const TIER_A_NAMES = new Set(
-  [
-    'Невский проспект', 'Дворцовая площадь', 'Дворцовый проезд', 'Дворцовая набережная', 'Адмиралтейская набережная',
-    'Английская набережная', 'Университетская набережная', 'Адмиралтейский проспект', 'Большая Морская улица',
-    'Малая Морская улица', 'Большая Конюшенная улица', 'Малая Конюшенная улица', 'Малая Садовая улица', 'Михайловская улица',
-    'Итальянская улица', 'площадь Искусств', 'Инженерная улица', 'Исаакиевская площадь', 'Сенатская площадь',
-    'площадь Островского', 'улица Зодчего Росси', 'Казанская площадь', 'Миллионная улица', 'Биржевая площадь',
-    'Соляной переулок', 'набережная канала Грибоедова', 'Конногвардейский бульвар',
-  ].map(norm),
-);
-/** Planar east coordinate of площадь Восстания: Nevsky is tier A west of it, B east of it. */
-const VOSSTANIYA_E = 2470;
+/** Tier A names (street.md 2.1); shared with the facades (facade/streets.js). */
+export { TIER_A_NAMES };
 const MAIN = new Set(['primary', 'secondary', 'trunk', 'primary_link', 'secondary_link', 'trunk_link', 'motorway', 'motorway_link']);
 const ORDINARY = new Set(['tertiary', 'tertiary_link', 'residential', 'unclassified', 'road']);
 const LANE = new Set(['service', 'living_street', 'track']);
@@ -191,6 +181,16 @@ class Placer {
     this.n0 = tile.j * this.T;
     this.bw = new BodyWriter();
     this.gw = new GlyphWriter(this.m);
+    /**
+     * Small things that read only from close by (stair plates, intercoms, service plates): their own writers per
+     * quarter of the tile (`q = (x >= T/2) + 2 * (north >= T/2)`), shown by the system only near the camera.
+     */
+    this.close = [0, 1, 2, 3].map(() => {
+      const c = { bw: new BodyWriter(), gw: new GlyphWriter(this.m) };
+      c.bw.fadeClass = 1;
+      c.gw.fadeClass = 1;
+      return c;
+    });
     this.items = [];
     this.stats = { plates: 0, lanterns: 0, names: 0, signs: 0, invented: 0, brackets: 0, crosses: 0, awnings: 0, plaques: 0, heritage: 0, blockade: 0, metro: 0, flags: 0, hydrants: 0, stair: 0, intercoms: 0, panels: 0, skipped: 0 };
     /** @type {Map<Object, Array>} */
@@ -236,20 +236,55 @@ class Placer {
   run() {
     const steps = ['plates', 'memorials', 'blockade', 'metro', 'signs', 'heritage', 'flags', 'service', 'yards', 'panels'];
     const ms = {};
+    // triangles of the body and glyph quads added by each step (budget accounting)
+    const tris = {};
     for (const s of steps) {
       const t0 = now();
+      const b0 = this.bodyTriangles();
+      const g0 = this.glyphCount();
       this[s]();
       ms[s] = Math.round((now() - t0) * 10) / 10;
+      tris[s] = this.bodyTriangles() - b0 + 2 * (this.glyphCount() - g0);
     }
     this.stats.ms = ms;
+    this.stats.tris = tris;
+  }
+
+  bodyTriangles() {
+    return this.close.reduce((s, c) => s + c.bw.triangles, this.bw.triangles);
+  }
+
+  glyphCount() {
+    return this.close.reduce((s, c) => s + c.gw.count, this.gw.count);
+  }
+
+  /** The writers of the close things at wall `w`, `u` metres along it. */
+  closeAt(w, u) {
+    const x = w.a[0] + w.dir[0] * u;
+    const n = w.a[1] + w.dir[1] * u;
+    const h = this.T / 2;
+    return this.close[(x >= h ? 1 : 0) + (n >= h ? 2 : 0)];
   }
 
   result() {
     const body = this.bw.data();
     const glyphs = this.gw.data();
+    const close = [];
+    let closeTris = 0;
+    let closeGlyphs = 0;
+    this.close.forEach((c, q) => {
+      const cb = c.bw.data();
+      const cg = c.gw.data();
+      if (!cb && !cg) return;
+      closeTris += cb ? cb.triangles : 0;
+      closeGlyphs += cg ? cg.count : 0;
+      close.push({ q, body: cb, glyphs: cg });
+    });
     this.stats.triangles = body ? body.triangles : 0;
     this.stats.glyphs = glyphs ? glyphs.count : 0;
-    const out = { body, glyphs, items: this.items, stats: this.stats };
+    this.stats.closeTriangles = closeTris;
+    this.stats.closeGlyphs = closeGlyphs;
+    const out = { body, glyphs, close, items: this.items, stats: this.stats };
     if (this.rects) out.rects = this.rects;
     return out;
   }
@@ -1277,7 +1312,8 @@ class Placer {
       ? { w: W, h: H, bg: r.chance(0.6) ? hex('#C8202E') : hex('#F2F2EE'), fg: null, lines: [{ text: 'ПГ', cap: 0.05 }, { text: `К-${r.pick(['100', '150', '200'])}`, cap: 0.022 }, { text: `${num(r.range(0.5, 3))}  ${num(d)}`, cap: 0.022 }] }
       : { w: W, h: H, bg: hex('#E8C21A'), fg: hex('#1D1D1D'), lines: [{ text: 'Г', cap: 0.06 }, { text: num(d), cap: 0.025 }] };
     if (!o.fg) o.fg = lum(o.bg) > 150 ? hex('#C8202E') : hex('#F2F2EE');
-    drawServicePlate(this.bw, this.gw, this.m, this.frameAt(w, uc, y0), o);
+    const cw = this.closeAt(w, uc);
+    drawServicePlate(cw.bw, cw.gw, this.m, this.frameAt(w, uc, y0), o);
     this.addOcc(w, uc - W / 2, uc + W / 2, y0, y0 + H, 'misc');
     this.stats.hydrants++;
     if (hyd) this.item('hydrant', id, this.pos(w, uc, y0 + H / 2), 'ПГ', w);
@@ -1309,7 +1345,8 @@ class Placer {
               const uc = (g.u0 + g.u1) / 2;
               const up = w.floors[1] && w.floors[1].win ? w.floors[1].win.y0 - 0.15 : g.y1 + 1;
               if (yp + 0.2 < up && this.clear(w, uc - 0.16, uc + 0.16, yp, yp + 0.2, 'misc', false)) {
-                drawStairPlate(this.bw, this.gw, this.m, this.frameAt(w, uc, yp, 0.03), { n: stair, inverse: r.chance(0.3) });
+                const cw = this.closeAt(w, uc);
+                drawStairPlate(cw.bw, cw.gw, this.m, this.frameAt(w, uc, yp, 0.03), { n: stair, inverse: r.chance(0.3) });
                 this.addOcc(w, uc - 0.16, uc + 0.16, yp, yp + 0.2, 'misc');
                 this.stats.stair++;
                 this.item('stair', b.id, this.pos(w, uc, yp + 0.1), `Парадная № ${stair}`, w);
@@ -1321,7 +1358,7 @@ class Placer {
           const c = y - 0.13 < w.plinthTop + 0.05 ? 0.07 : 0;
           for (const ue of [g.u1 + 0.28, g.u0 - 0.28]) {
             if (this.clear(w, ue - 0.07, ue + 0.07, y - 0.13, y + 0.13, 'misc', false) && !w.ground.some((o) => o !== g && ue + 0.07 > o.u0 - 0.05 && ue - 0.07 < o.u1 + 0.05)) {
-              drawIntercom(this.bw, this.frameAt(w, ue, y, c));
+              drawIntercom(this.closeAt(w, ue).bw, this.frameAt(w, ue, y, c));
               this.addOcc(w, ue - 0.07, ue + 0.07, y - 0.13, y + 0.13, 'misc');
               this.stats.intercoms++;
               break;

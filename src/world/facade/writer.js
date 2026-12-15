@@ -12,7 +12,7 @@
  * - `color` Uint8 x3, normalised, linear: base colour of the surface (shading of recesses is baked in);
  * - `uv` Float32 x2: local coordinates of the surface, see the surface codes below;
  * - `aSurf` Uint8 x4: `x` surface code, `y` levels (codes 0..3) or wall material `MAT_*` (codes 16+),
- *   `z` wall flags (1 PARTY, 2 STREET, 4 PASSAGE, 8 no windows) + frame colour index * 16,
+ *   `z` wall flags (1 PARTY, 2 STREET, 4 PASSAGE, 8 no windows, 64 floodlit at night) + frame colour index * 16,
  *   `w` style class index 1..14 + era index * 16;
  * - `aSeed` Float32: per-building random number, a multiple of 1/1024 (hash `floor(aSeed * 1024.0 + 0.5)`);
  * - `aTrim` Uint8 x4, normalised, linear: `rgb` second colour (the relief colour of the house), `a` condition
@@ -174,7 +174,7 @@ export class FacadeWriter {
   surf(code, y = 0, zHigh = 0) {
     this.s0 = code;
     this.s1 = y;
-    this.s2 = (this.flagBits & 15) | (zHigh << 4);
+    this.s2 = (this.flagBits & 15) | (zHigh << 4) | (this.flagBits & 64);
     return this;
   }
 

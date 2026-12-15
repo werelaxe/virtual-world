@@ -272,11 +272,14 @@ export const MODERN_SHEET = /* glsl */ `
     } else if (pat == 8) {
       // green scaffold net: open weave, sagging folds, a tear here and there; cut out by the dither
       float fold = vwNoise2(vec2(p.x * 0.9 + hsh * 7.0, p.y * 0.08));
-      float a = 0.72 + 0.2 * fold;
+      // nearly opaque: a sparse dither read as a screen of bright green dots from across the street
+      float a = 0.9 + 0.1 * fold;
       float tear = smoothstep(0.84, 0.86, vwNoise2(p * vec2(0.4, 0.25) + hsh * 13.0));
       a *= 1.0 - tear;
       if (a < facDither(gl_FragCoord.xy) * 0.98 + 0.01) discard;
-      c = vec3(0.07, 0.24, 0.1) * (0.75 + 0.45 * fold) * (0.9 + 0.2 * vwNoise2(p * 40.0));
+      // dusty, faded green; one net in four is grey-blue
+      vec3 netCol = hsh > 0.75 ? vec3(0.07, 0.085, 0.095) : vec3(0.045, 0.11, 0.06);
+      c = netCol * (0.75 + 0.45 * fold) * (0.9 + 0.2 * vwNoise2(p * 40.0));
       rough = 0.95;
     } else if (pat == 9) {
       // front of an air conditioner: a round fan grille, louvres, grime

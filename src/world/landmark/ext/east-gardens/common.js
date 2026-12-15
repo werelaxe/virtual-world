@@ -153,7 +153,8 @@ export function flight(g, o) {
   g.push().at(o.x || 0, o.y || 0, o.z0);
   if (o.dir > 0) g.rotY(180);
   if (o.mat) g.mat(o.mat);
-  if (g.far) {
+  if (!g.near) {
+    // mid and far: one sloping solid
     const L = o.n * o.run, H = o.n * o.rise;
     g.push().at(-o.w / 2 - (o.cheek || 0), 0, 0).rotY(90);
     g.extrude({ pts: [[0, 0], [L, 0], [L, H], [0, 0.01]], z0: 0, z1: o.w + 2 * (o.cheek || 0) });
@@ -173,6 +174,14 @@ export function flight(g, o) {
     }
   }
   g.pop();
+}
+
+/**
+ * Draw small statues one level coarser than the model: near gets the kit's mid figures, mid and far its
+ * silhouettes. For statues on attics and pedestals that nobody sees at arm's length.
+ */
+export function statues(g, fn) {
+  g.withLod(g.near ? 'mid' : 'far', fn);
 }
 
 /**

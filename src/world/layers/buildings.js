@@ -28,7 +28,7 @@
 import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
-import { facadeDepthMaterial } from '../facade/material.js';
+import { facadeDepthMaterial, FACADE_UNIFORMS } from '../facade/material.js';
 
 const NONE = 0;
 const LOADING = 1;
@@ -68,8 +68,32 @@ function geometryOf(data) {
 
 let depthMaterial = null;
 
+const DEG = Math.PI / 180;
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Copy the index ranges of a near building mesh that stay drawn to the front of `dst`.
+ * Architectural lighting of the parade fronts, 0..1 (life.md 10.1): it comes on as the sun passes −3° to −4° in the
+ * evening and goes off at about 01:00; it does not come back before sunrise.
+ * @param {{sunAltitude?: number, time?: number}} env
+ * @returns {number}
+ */
+export function floodLevel(env) {
+  if (!env || !Number.isFinite(env.sunAltitude)) return 0;
+  const dark = smooth(-2.8 * DEG, -4.2 * DEG, env.sunAltitude);
+  if (dark <= 0) return 0;
+  const h = (((env.time || 0) % 24) + 24) % 24;
+  // evening and night until 01:00: on; from 01:00 to noon: off (a short fade at 01:00)
+  const gate = h >= 12 ? 1 : 1 - smooth(0.92, 1.08, h);
+  return dark * gate;
+}
+
+/**
+ * Copy the index ranges of a near building mesh that stay drawn to the front of `dst`; the walls of the quarters
+ * shown as relief follow them, so that `dst` stays a permutation of `src` and drawing all of it draws every wall
+ * (the far shadow cascades do that, where the relief is left out).
  * @param {Uint16Array|Uint32Array} src the original sorted index
  * @param {Uint16Array|Uint32Array} dst the index that is drawn (same length)
  * @param {number[]} cells `mesh.cells`: `[start, count]` of everything but walls, then of quarters 0..3
@@ -85,7 +109,41 @@ export function compactIndex(src, dst, cells, mask) {
   };
   put(cells[0], cells[1]);
   for (let c = 0; c < 4; c++) if (!(mask & (1 << c))) put(cells[2 + 2 * c], cells[3 + 2 * c]);
-  return n;
+  const shown = n;
+  for (let c = 0; c < 4; c++) if (mask & (1 << c)) put(cells[2 + 2 * c], cells[3 + 2 * c]);
+  return shown;
+}
+
+/**
+ * Half-size of a shadow camera (metres) above which a cascade is too coarse for the relief (texels over ~20 cm):
+ * there the relief quarters cast nothing and the flat mesh casts all its walls instead.
+ */
+const COARSE_CASCADE = 200;
+
+/** Flat mesh in a coarse cascade: draw the whole index (the walls hidden behind relief come last). */
+function flatBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
+  const st = object.userData.facade;
+  if (!st || !st.mask || !(shadowCamera.right > COARSE_CASCADE)) return;
+  st.shadowCount = geometry.drawRange.count;
+  geometry.drawRange.count = st.index0.length;
+}
+function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
+  const st = object.userData.facade;
+  if (!st || st.shadowCount < 0) return;
+  geometry.drawRange.count = st.shadowCount;
+  st.shadowCount = -1;
+}
+/** Relief in a coarse cascade: nothing (an empty draw). */
+function reliefBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
+  if (!(shadowCamera.right > COARSE_CASCADE)) return;
+  object.userData.shadowCount = geometry.drawRange.count;
+  geometry.drawRange.count = 0;
+}
+function reliefAfterShadow(renderer, object, camera, shadowCamera, geometry) {
+  const k = object.userData.shadowCount;
+  if (k === undefined) return;
+  geometry.drawRange.count = k;
+  object.userData.shadowCount = undefined;
 }
 
 function staticMesh(geometry, material, name, castShadow) {
@@ -140,10 +198,8 @@ export function buildingsLayer(ctx, tiles) {
     const attr = g.index;
     const n = compactIndex(st.index0, attr.array, cells, mask);
     g.setDrawRange(0, n);
-    if (attr.clearUpdateRanges) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, n);
-    }
+    // the whole buffer changes order (the hidden walls follow the shown ones)
+    if (attr.clearUpdateRanges) attr.clearUpdateRanges();
     attr.needsUpdate = true;
   }
 
@@ -163,6 +219,8 @@ export function buildingsLayer(ctx, tiles) {
     const shadows = !!ctx.settings.get('facade.reliefShadows');
     if (res.shell) {
       q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c}`, shadows);
+      q.shell.onBeforeShadow = reliefBeforeShadow;
+      q.shell.onAfterShadow = reliefAfterShadow;
       st.group.add(q.shell);
       q.shell.updateMatrixWorld(true);
     }
@@ -212,6 +270,40 @@ export function buildingsLayer(ctx, tiles) {
     if (!st.disposed) applyGroups(st);
   }
 
+  /**
+   * Relief quarters back from the workers, waiting for their upload: `{st, c, ac, res, bytes}`. Each frame the
+   * nearest are swapped in by scheduler jobs while the frame's upload allowance lasts; the allowance is the one the
+   * tile system admits whole tiles against (`tiles._bytesThisFrame`, scheduler budget x 768 KB), so that a tile and
+   * a few quarters never land on the GPU in the same frame.
+   */
+  const arrived = [];
+  function admit() {
+    const budget = Math.max(1, ctx.scheduler.budgetMs) * 768 * 1024;
+    const shared = Number.isFinite(tiles._bytesThisFrame);
+    let used = shared ? tiles._bytesThisFrame : 0;
+    if (arrived.length > 1) arrived.sort((a, b) => a.st.tile.distance - b.st.tile.distance);
+    let k = 0;
+    for (; k < arrived.length; k++) {
+      const a = arrived[k];
+      const { st, c, ac, res } = a;
+      const q = st.q[c];
+      if (st.disposed || q.ac !== ac || ac.signal.aborted) continue; // dropped meanwhile
+      if (used > 0 && used + a.bytes > budget) break;
+      used += a.bytes;
+      q.job = ctx.scheduler.add(
+        () => {
+          q.job = null;
+          if (st.disposed || q.ac !== ac) return;
+          release(q);
+          attach(st, c, res);
+        },
+        { priority: -st.tile.distance, label: `relief ${st.tile.key}/${c}` },
+      );
+    }
+    arrived.splice(0, k);
+    if (shared) tiles._bytesThisFrame = used;
+  }
+
   /** Start the relief of a quarter of a tile that is on screen; it is swapped in by a scheduler job. */
   function start(st, c) {
     const q = st.q[c];
@@ -222,15 +314,14 @@ export function buildingsLayer(ctx, tiles) {
     request(st, c, { priority: -st.tile.distance, signal: ac.signal }).then(
       (res) => {
         if (st.disposed || q.ac !== ac || ac.signal.aborted) return;
-        q.job = ctx.scheduler.add(
-          () => {
-            q.job = null;
-            if (st.disposed || q.ac !== ac) return;
-            release(q);
-            attach(st, c, res);
-          },
-          { priority: -st.tile.distance, label: `relief ${st.tile.key}/${c}` },
-        );
+        // swapped in by `update`, against the upload allowance of the frame
+        let bytes = 0;
+        for (const m of [res.shell, res.detail]) {
+          if (!m) continue;
+          bytes += m.index ? m.index.byteLength : 0;
+          for (const k in m.attributes) bytes += m.attributes[k].byteLength || 0;
+        }
+        arrived.push({ st, c, ac, res, bytes });
       },
       (err) => {
         if (q.ac !== ac) return;
@@ -274,6 +365,8 @@ export function buildingsLayer(ctx, tiles) {
       group.name = 'buildings';
       group.matrixAutoUpdate = false;
       const flat = staticMesh(geometryOf(res.mesh), mat, 'buildings flat', true);
+      flat.onBeforeShadow = flatBeforeShadow;
+      flat.onAfterShadow = flatAfterShadow;
       group.add(flat);
       const st = {
         tile,
@@ -281,12 +374,14 @@ export function buildingsLayer(ctx, tiles) {
         flat,
         index0: flat.geometry.index.array.slice(),
         mask: 0,
+        shadowCount: -1,
         cells: res.mesh.cells,
         bounds: res.mesh.cellBounds,
         disposed: false,
         q: [0, 1, 2, 3].map(() => ({ state: NONE, shell: null, detail: null, ac: null, job: null, token: 0, triangles: 0, bytes: 0 })),
       };
       group.userData.facade = st;
+      flat.userData.facade = st;
       applyGroups(st);
       // A tile that appears next to the camera comes with its relief: no swap in front of the player.
       const dist = ctx.settings.get('facade.reliefDistance');
@@ -303,6 +398,8 @@ export function buildingsLayer(ctx, tiles) {
 
     /** Called by the tile system every frame: keep the relief ring around the camera. */
     update() {
+      FACADE_UNIFORMS.uFacFlood.value = floodLevel(ctx.env);
+      if (arrived.length) admit();
       if (!live.size) return;
       const dist = ctx.settings.get('facade.reliefDistance');
       const keep = dist > 0 ? dist * 1.15 + 15 : 0;

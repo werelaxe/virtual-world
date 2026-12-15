@@ -102,6 +102,32 @@ describe('height solver (architecture.md 2.1)', () => {
     const s = solveStack(STYLES.classicism, 10, 3, { raised: true });
     expect(s.plinth).toBe(0);
   });
+
+  it('jitters storeys and crown per house so that equal neighbours do not line up (architecture.md 10)', () => {
+    // two old houses of the same class, height and storey count, with different seeds
+    const ts = [0.05, 0.17, 0.29, 0.41, 0.53, 0.66, 0.78, 0.9];
+    for (const name of ['eclectic', 'classicism', 'art_nouveau']) {
+      const st = STYLES[name];
+      const s = ts.map((t) => solveStack(st, 20.3, 5, { t }));
+      const belt = s.map((x) => (x.beltA ? x.beltA.y0 : x.floors[0].y1));
+      const second = s.map((x) => x.floors[1].y1);
+      const crown = s.map((x) => x.friezeY); // the foot of the crown
+      let sameBelt = 0, sameSecond = 0, sameCrown = 0, pairs = 0;
+      for (let a = 0; a < s.length; a++) {
+        for (let b = a + 1; b < s.length; b++) {
+          pairs++;
+          if (Math.abs(belt[a] - belt[b]) < 0.15) sameBelt++;
+          if (Math.abs(second[a] - second[b]) < 0.15) sameSecond++;
+          if (Math.abs(crown[a] - crown[b]) < 0.08) sameCrown++;
+        }
+      }
+      expect(sameBelt / pairs, name).toBeLessThan(0.35);
+      expect(sameSecond / pairs, name).toBeLessThan(0.35);
+      expect(sameCrown / pairs, name).toBeLessThan(0.4);
+      // stable: the same seed gives the same house
+      expect(solveStack(st, 20.3, 5, { t: 0.41 }).floors[1].y1).toBe(s[3].floors[1].y1);
+    }
+  });
 });
 
 describe('segments', () => {
