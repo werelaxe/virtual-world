@@ -11,6 +11,11 @@
  * Settings: `birds.density`, `birds.distance` (birds on the ground and on perches), `birds.skyDistance`
  * (birds in the air; gulls a third further).
  *
+ * City tables in species.js: `FEEDING` (pigeon feeding spots at hand-built monuments), `NOON_GUN`, `ROOSTS`
+ * (the gardens where the winter crow flocks settle at dusk). Hooks set here from other systems: cars and trams
+ * (`flocks.vehicles`, from ctx.world.nav) flush roadside pigeons; boats (`flocks.boats`, ctx.world.boats.near or
+ * the nav water register) draw black-headed gulls behind the stern and send ducks to the wall.
+ *
  * ```js
  * const B = ctx.world.birds;
  * B.stats();                       // { birds, groups, active, flying, sky, triangles, draws, ... }
@@ -21,7 +26,7 @@
 import { Vector3 } from 'three';
 import { BirdRenderer } from './birds/render.js';
 import { Lineup } from './birds/lineup.js';
-import { LOOK, LOOKS, SP, SPECIES, NOON_GUN, FEEDING, presence } from './birds/species.js';
+import { LOOK, LOOKS, SP, SPECIES, NOON_GUN, FEEDING, ROOSTS, MANDARIN, presence } from './birds/species.js';
 import { seedFrom } from '../core/rng.js';
 import { Flocks, ST } from './birds/flocks.js';
 import { SkyBirds } from './birds/sky.js';
@@ -223,6 +228,10 @@ export default {
 
     flocks = new Flocks(W, { sound });
     sky = new SkyBirds(W);
+    sky.roosts = (ROOSTS[city.id] || []).map((r) => {
+      const p = city.toWorld(r.lat, r.lon);
+      return { x: p.x, z: p.z, r: r.r };
+    });
     const spots = FEEDING[city.id];
     if (spots) {
       flocks.addTile(
@@ -232,6 +241,11 @@ export default {
           return { kind: KIND.PIGEON, x: p.x, z: p.z, r: s.r, n: s.n, seed: seedFrom('birds-feeding', city.id, k), pts: [] };
         }),
       );
+    }
+    const mandarin = MANDARIN[city.id];
+    if (mandarin) {
+      const p = city.toWorld(mandarin.lat, mandarin.lon);
+      flocks.mandarinAt = { x: p.x, z: p.z, water: mandarin.water };
     }
     const gun = NOON_GUN[city.id];
     if (gun) {

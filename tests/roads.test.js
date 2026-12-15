@@ -6,6 +6,7 @@ import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPo
 import { classify } from '../src/world/geom/grid.js';
 import { QueryStore } from '../src/world/query.js';
 import { Ground } from '../src/world/ground.js';
+import { hashFloat } from '../src/core/rng.js';
 import { tileCrossings, crossingRamps, rampHeight, rampPolygons, segmentSteps, densifyNearRamps, rampBoxes, RAMP_LOW, RAMP_DEPTH, RAMP_FLARE, RAMP_STRIDE } from '../src/world/roads/ramps.js';
 
 /** Rectangle ring in tile centimetres from metres, counter-clockwise. */
@@ -565,5 +566,29 @@ describe('kerb stones, inlets at the crossings, worn lawn edges', () => {
     const mid = buildTerrain(t, { lod: 'mid', i: 0, j: 0, ...CITY });
     const gm = mid.land.attributes.aGround;
     for (let v = 0; v < mid.land.count; v++) expect(gm[v * 4 + 2]).not.toBe(MAT.WORN);
+  });
+
+  it('paints the warning triangle before an unsignalled crossing of a main street in each approaching lane', () => {
+    const t = streetTile();
+    const main = t.ways.find((w) => w.id === 1);
+    // a way id whose crossing at s = 90 draws the sign (p = 0.2)
+    let id = 100;
+    while (hashFloat(id, 'sign', 90) >= 0.2) id++;
+    main.id = id;
+    t.props.find((p) => p.k === 'crossing').sg = 0;
+    const r = buildStreet(t, { i: 0, j: 0, ...CITY });
+    // two lanes each way on the four-lane street
+    expect(r.stats.signs).toBe(4);
+    const red = [];
+    const P = r.mesh.attributes;
+    for (let v = 0; v < r.mesh.count; v++) {
+      if (P.aGround[v * 4] !== DECAL.PAINT) continue;
+      const c = [P.color[v * 3], P.color[v * 3 + 1], P.color[v * 3 + 2]];
+      if (c[0] > 120 && c[1] < 40) red.push([P.position[v * 3], -P.position[v * 3 + 2]]);
+    }
+    expect(red.length).toBe(4 * 3);
+    // 14 m before the zebra (6 m wide crossing at e = 90) on both sides: base towards the driver, apex 4 m on
+    const xs = [...new Set(red.map((p) => Math.round(p[0])))].sort((a, b) => a - b);
+    expect(xs).toEqual([73, 77, 103, 107]);
   });
 });

@@ -965,7 +965,7 @@ export class WeatherCalendar {
  * Fresh snow that falls in an hour at intensity 1, cm. §9.7 gives 1-2 cm/h for a proper snowfall; over all
  * the hours §9.4 counts as snow the winter's 170 mm of water make about a third of that.
  */
-const SNOW_RATE = 1.0;
+const SNOW_RATE = 0.8;
 
 /**
  * One step of the snow depth model. Fresh snow is mostly air: 30 % of a fall stays as the pack, the rest
@@ -982,7 +982,9 @@ export function stepSnow(snow, s, hours) {
   snow.pack += fall * (wet ? 0.6 : 0.3);
   snow.fluff += fall * (wet ? 0 : 0.7);
   snow.fluff -= (snow.fluff * hours) / 48;
-  let melt = ((s.temp > 0 ? 0.028 * s.temp : 0) + 0.4 * s.rain + 0.0008 * snow.pack) * hours;
+  // fitted to the monthly depths of §9.5 (25 / 31 / 30 / 10 cm from January to April): about 0.3 cm a day per
+  // degree above zero, rain on a frozen pack mostly freezes into it, and the pack settles slowly
+  let melt = ((s.temp > 0 ? 0.012 * s.temp : 0) + 0.4 * s.rain * (s.temp > 0 ? 1 : 0.3) + 0.0004 * snow.pack) * hours;
   const fromFluff = Math.min(snow.fluff, melt * 2); // loose snow goes twice as fast
   snow.fluff -= fromFluff;
   melt -= fromFluff / 2;

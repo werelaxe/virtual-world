@@ -509,8 +509,9 @@ def check_chunk(args) -> Report:
                     rep.err("bridge: L is not the length of ax", w + f" L={b['L']} ax={length:.2f}")
             if not (b["L"] > 0 and b["rise"] >= 0 and 0 < b["ramp"] <= 0.5 and b["th"] > 0 and b["wt"] in (0, 1)):
                 rep.err("bridge: L / rise / ramp / th / wt out of range", w)
-            elif b["rise"] > 0 and 1.5 * b["rise"] / (b["ramp"] * b["L"]) > 0.75:
-                rep.err("bridge: steeper than 75 %", w)
+            elif b["rise"] > 0 and 1.5 * b["rise"] / (b["ramp"] * b["L"]) > (
+                    1.2 if "of" in b and b["k"] == "foot" else 0.75):
+                rep.err("bridge: steeper than 75 % (120 % for a foot side ramp: stairs)", w)
             bridges[b["id"]].append((b["k"], tuple(ax), b["L"], b["rise"], b["ramp"], b["th"], b["wt"], b.get("n"),
                                      b.get("of")))
 

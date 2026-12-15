@@ -1,0 +1,394 @@
+/**
+ * Places that people come from, go to and stop at, read from the near tiles (docs/data-format.md): benches,
+ * public-transport stops, metro entrances, building entrances (doors and shop doors), passage mouths (the arches
+ * into the yards), shop windows, memorials and fountains, and park areas. The crowd asks for them by position.
+ *
+ * ```js
+ * const places = new Places(ctx);
+ * const off = places.attach();                 // listens to tile:loaded / tile:unloaded
+ * places.nearest(PLACE.DOOR, x, z, 30, hit);   // hit.x hit.z hit.nx hit.nz hit.d hit.yaw hit.n (name or '')
+ * places.forEach(PLACE.BENCH, x, z, r, fn);    // fn(x, z, yaw, tileKey, index) for every bench within r
+ * places.inPark(x, z)                          // inside a park, garden or square overlay of a loaded tile
+ * ```
+ * Coordinates are world metres. Doors and arches carry the outward normal of the wall (`nx`, `nz`).
+ */
+
+/** Kinds of places. */
+export const PLACE = Object.freeze({
+  BENCH: 0, // x z yaw(compass deg the sitter faces)
+  STOP: 1, // x z d(bearing of the passing traffic)
+  SUBWAY: 2, // x z
+  DOOR: 3, // x z nx nz (entrances of buildings)
+  SHOPDOOR: 4, // x z nx nz
+  ARCH: 5, // x z nx nz (passage mouths)
+  SHOP: 6, // x z (shop windows: the POI inside the building)
+  SIGHT: 7, // x z (memorials, statues, fountains)
+});
+const KINDS = 8;
+const STRIDE = 4;
+
+const T = 250;
+const PARK_KINDS = new Set(['park', 'garden', 'grass', 'pedestrian', 'square', 'playground']);
+const DOOR_TYPES = new Set(['main', 'staircase', 'home', 'yes', 'secondary', 'office']);
+
+/** @returns {{x: number, z: number, nx: number, nz: number, a: number, d: number, n: string, key: string, i: number}} */
+export function createPlaceHit() {
+  return { x: 0, z: 0, nx: 0, nz: 0, a: 0, d: Infinity, n: '', key: '', i: -1 };
+}
+
+/** The places of one tile. */
+class TilePlaces {
+  constructor(key, i, j) {
+    this.key = key;
+    this.i = i;
+    this.j = j;
+    /** @type {Float32Array[]} per kind, STRIDE floats per item */
+    this.items = [];
+    /** @type {Array<string[]>} names per kind (stops and metro) */
+    this.names = [];
+    /** Park polygons: { minX, minZ, maxX, maxZ, rings: Float32Array[] } (world x, z pairs). */
+    this.parks = [];
+    /** Bench seats taken (bit per seat, 3 seats). */
+    this.taken = null;
+  }
+}
+
+/** Point in polygon (even-odd over all rings), world coordinates. */
+function inRings(rings, x, z) {
+  let inside = false;
+  for (const r of rings) {
+    const n = r.length >> 1;
+    for (let a = 0, b = n - 1; a < n; b = a++) {
+      const ax = r[a * 2];
+      const az = r[a * 2 + 1];
+      const bx = r[b * 2];
+      const bz = r[b * 2 + 1];
+      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Read the places of a decoded tile.
+ * @param {Object} data decoded tile @param {number} i @param {number} j
+ * @returns {{items: Float32Array[], names: string[][], parks: Object[]}}
+ */
+export function readTilePlaces(data, i, j) {
+  const ox = i * T;
+  const oz = -j * T;
+  const lists = [];
+  const names = [];
+  for (let k = 0; k < KINDS; k++) {
+    lists.push([]);
+    names.push([]);
+  }
+  const add = (kind, x, z, a, b, name) => {
+    lists[kind].push(x, z, a, b);
+    if (name !== undefined) names[kind].push(name);
+  };
+  const W = (qx) => ox + qx / 100;
+  const Z = (qy) => oz - qy / 100;
+  for (const p of data.props || []) {
+    if (!p || typeof p.x !== 'number') continue;
+    const x = W(p.x);
+    const z = Z(p.y);
+    switch (p.k) {
+      case 'bench':
+        add(PLACE.BENCH, x, z, typeof p.d === 'number' ? p.d : -1, 0);
+        break;
+      case 'stop':
+        add(PLACE.STOP, x, z, typeof p.d === 'number' ? p.d : -1, p.sh ? 1 : 0, p.n || '');
+        break;
+      case 'subway':
+        add(PLACE.SUBWAY, x, z, 0, 0, p.n || '');
+        break;
+      case 'memorial':
+      case 'fountain':
+      case 'artwork':
+        if (p.k !== 'memorial' || p.t !== 'plaque') add(PLACE.SIGHT, x, z, 0, 0);
+        break;
+      default:
+    }
+  }
+  for (const poi of data.pois || []) {
+    if (!poi || typeof poi.k !== 'string') continue;
+    if (poi.k.startsWith('shop:') || poi.k === 'amenity:cafe' || poi.k === 'amenity:pharmacy') add(PLACE.SHOP, W(poi.x), Z(poi.y), 0, 0);
+  }
+  for (const b of data.buildings || []) {
+    if (!b || !b.p || !b.p[0]) continue;
+    const ring = b.p[0];
+    const n = ring.length >> 1;
+    if (n < 3) continue;
+    if (b.en) {
+      for (const en of b.en) {
+        const qx = en[0];
+        const qy = en[1];
+        const type = en[2];
+        const shop = type === 'shop';
+        if (!shop && !DOOR_TYPES.has(type)) continue;
+        // the outward normal of the nearest outline edge (outer ring counter-clockwise in e, n)
+        let best = Infinity;
+        let nx = 0;
+        let ny = 0;
+        for (let a = 0; a < n; a++) {
+          const b2 = (a + 1) % n;
+          const ax = ring[a * 2];
+          const ay = ring[a * 2 + 1];
+          const dx = ring[b2 * 2] - ax;
+          const dy = ring[b2 * 2 + 1] - ay;
+          const l2 = dx * dx + dy * dy;
+          if (!(l2 > 0)) continue;
+          let t = ((qx - ax) * dx + (qy - ay) * dy) / l2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const d = Math.hypot(ax + dx * t - qx, ay + dy * t - qy);
+          if (d < best) {
+            best = d;
+            const l = Math.sqrt(l2);
+            nx = dy / l;
+            ny = -dx / l;
+          }
+        }
+        // world: x = e, z = -n
+        add(shop ? PLACE.SHOPDOOR : PLACE.DOOR, W(qx), Z(qy), nx, -ny);
+      }
+    }
+    if (b.ao) {
+      for (const m of b.ao) {
+        const r = b.p[m[0]];
+        if (!r) continue;
+        const rn = r.length >> 1;
+        const a = m[1];
+        const b2 = (a + 1) % rn;
+        const ax = r[a * 2];
+        const ay = r[a * 2 + 1];
+        const dx = r[b2 * 2] - ax;
+        const dy = r[b2 * 2 + 1] - ay;
+        const l = Math.hypot(dx, dy);
+        if (!(l > 0)) continue;
+        const c = (m[2] + m[3]) * 0.5;
+        const qx = ax + (dx / l) * c;
+        const qy = ay + (dy / l) * c;
+        // outer ring CCW: outward = right of the edge; a hole is clockwise, its "outward" points into the yard
+        add(PLACE.ARCH, W(qx), Z(qy), dy / l, dx / l);
+      }
+    }
+  }
+  const parks = [];
+  for (const a of data.areas || []) {
+    if (!a || !PARK_KINDS.has(a.k) || !a.p) continue;
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    const rings = a.p.map((r) => {
+      const out = new Float32Array(r.length);
+      for (let q = 0; q < r.length; q += 2) {
+        const x = W(r[q]);
+        const z = Z(r[q + 1]);
+        out[q] = x;
+        out[q + 1] = z;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      return out;
+    });
+    parks.push({ k: a.k, minX, minZ, maxX, maxZ, rings });
+  }
+  return { items: lists.map((l) => new Float32Array(l)), names, parks };
+}
+
+export class Places {
+  /** @param {Object} ctx engine context (`events`, `world.tiles`, `city`) */
+  constructor(ctx) {
+    this.ctx = ctx;
+    /** @type {Map<string, TilePlaces>} */
+    this.tiles = new Map();
+    /** Increases whenever tiles come or go (the crowd re-reads what it caches). */
+    this.version = 0;
+    /** City landmarks: `{ id, name, x, z }`. */
+    this.landmarks = ((ctx.city && ctx.city.landmarks) || []).map((l) => ({ id: l.id, name: l.name, x: l.x, z: l.z }));
+  }
+
+  /** Listen to the tiles; returns the function that stops listening. */
+  attach() {
+    const ctx = this.ctx;
+    const offs = [];
+    if (ctx.events) {
+      offs.push(
+        ctx.events.on('tile:loaded', (e) => {
+          if (e.lod === 'near') this.addTile(e.key, e.i, e.j, e.tile ? e.tile.data : e.data);
+        }),
+      );
+      offs.push(
+        ctx.events.on('tile:unloaded', (e) => {
+          if (e.lod === 'near' && e.nextLod !== 'near') this.removeTile(e.key);
+        }),
+      );
+    }
+    const tiles = ctx.world && ctx.world.tiles;
+    if (tiles && typeof tiles.forEach === 'function') {
+      tiles.forEach((t) => {
+        if (t.lod === 'near') this.addTile(t.key, t.i, t.j, t.data);
+      });
+    }
+    return () => {
+      for (const f of offs) if (typeof f === 'function') f();
+    };
+  }
+
+  /** Read a tile (also for tests). */
+  addTile(key, i, j, data) {
+    if (!data) return;
+    let r;
+    try {
+      r = readTilePlaces(data, i, j);
+    } catch (err) {
+      console.warn('[pedestrians] places of tile', key, 'not read:', err && err.message);
+      return;
+    }
+    const t = new TilePlaces(key, i, j);
+    t.items = r.items;
+    t.names = r.names;
+    t.parks = r.parks;
+    t.taken = new Uint8Array(r.items[PLACE.BENCH].length / STRIDE);
+    this.tiles.set(`${i},${j}`, t);
+    this.version++;
+  }
+
+  removeTile(key) {
+    for (const [k, t] of this.tiles) {
+      if (t.key === key) {
+        this.tiles.delete(k);
+        this.version++;
+        return;
+      }
+    }
+  }
+
+  /** Is the tile under a point read? */
+  hasTile(x, z) {
+    return this.tiles.has(`${Math.floor(x / T)},${Math.floor(-z / T)}`);
+  }
+
+  _tile(i, j) {
+    return this.tiles.get(`${i},${j}`);
+  }
+
+  /**
+   * Call `fn(x, z, a, b, tile, index)` for every place of a kind within `r` of a point.
+   * @returns {number} how many were visited
+   */
+  forEach(kind, x, z, r, fn) {
+    const i0 = Math.floor((x - r) / T);
+    const i1 = Math.floor((x + r) / T);
+    const j0 = Math.floor((-z - r) / T);
+    const j1 = Math.floor((-z + r) / T);
+    const r2 = r * r;
+    let n = 0;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const t = this._tile(i, j);
+        if (!t) continue;
+        const a = t.items[kind];
+        for (let q = 0, k = 0; q < a.length; q += STRIDE, k++) {
+          const dx = a[q] - x;
+          const dz = a[q + 1] - z;
+          if (dx * dx + dz * dz > r2) continue;
+          n++;
+          if (fn(a[q], a[q + 1], a[q + 2], a[q + 3], t, k) === false) return n;
+        }
+      }
+    }
+    return n;
+  }
+
+  /**
+   * The nearest place of a kind.
+   * @param {number} kind @param {number} x @param {number} z @param {number} r
+   * @param {ReturnType<typeof createPlaceHit>} out
+   * @returns {boolean} found
+   */
+  nearest(kind, x, z, r, out) {
+    out.d = Infinity;
+    out.i = -1;
+    const i0 = Math.floor((x - r) / T);
+    const i1 = Math.floor((x + r) / T);
+    const j0 = Math.floor((-z - r) / T);
+    const j1 = Math.floor((-z + r) / T);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const t = this._tile(i, j);
+        if (!t) continue;
+        const a = t.items[kind];
+        for (let q = 0, k = 0; q < a.length; q += STRIDE, k++) {
+          const d = Math.hypot(a[q] - x, a[q + 1] - z);
+          if (d < r && d < out.d) {
+            out.d = d;
+            out.x = a[q];
+            out.z = a[q + 1];
+            out.nx = a[q + 2];
+            out.nz = a[q + 3];
+            out.a = a[q + 2];
+            out.key = t.key;
+            out.i = k;
+            out.n = t.names[kind][k] || '';
+          }
+        }
+      }
+    }
+    return out.i >= 0;
+  }
+
+  /** Inside a park, garden, lawn or pedestrian area of a loaded tile? */
+  inPark(x, z) {
+    const t = this._tile(Math.floor(x / T), Math.floor(-z / T));
+    if (!t) return false;
+    for (const p of t.parks) {
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      if (p.k === 'pedestrian') continue;
+      if (inRings(p.rings, x, z)) return true;
+    }
+    return false;
+  }
+
+  /** The nearest landmark of the city within `r` (or null). */
+  landmarkNear(x, z, r) {
+    let best = null;
+    let bd = r;
+    for (const l of this.landmarks) {
+      const d = Math.hypot(l.x - x, l.z - z);
+      if (d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+
+  /** Seats of benches (3 per bench): take one; returns the seat index or -1. */
+  takeSeat(tile, bench, seat) {
+    const m = 1 << seat;
+    if (tile.taken[bench] & m) return -1;
+    tile.taken[bench] |= m;
+    return seat;
+  }
+
+  freeSeat(tileKeyOrTile, bench, seat) {
+    const t = typeof tileKeyOrTile === 'object' ? tileKeyOrTile : null;
+    if (t && t.taken && bench < t.taken.length) t.taken[bench] &= ~(1 << seat);
+  }
+
+  /** Counts per kind over the loaded tiles (for the debug overlay and the tests). */
+  counts() {
+    const c = new Array(KINDS).fill(0);
+    for (const t of this.tiles.values()) for (let k = 0; k < KINDS; k++) c[k] += t.items[k].length / STRIDE;
+    return { tiles: this.tiles.size, bench: c[0], stop: c[1], subway: c[2], door: c[3], shopdoor: c[4], arch: c[5], shop: c[6], sight: c[7] };
+  }
+
+  dispose() {
+    this.tiles.clear();
+  }
+}

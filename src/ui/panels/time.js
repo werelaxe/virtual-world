@@ -311,8 +311,12 @@ export function createTimePanel(app) {
 
   const off = [
     events.on('settings:changed', (e) => {
-      if (e.key === 'weather.mode') forecastAt = 0;
+      // The weather system takes a new mode on its next frame: ask for the forecast a little later.
+      if (e.key === 'weather.mode') forecastAt = performance.now() + 300;
       for (const r of rows) if (r.key === e.key) r.sync();
+    }),
+    events.on('weather:changed', () => {
+      forecastAt = 0;
     }),
     events.on('settings:preset', () => {
       for (const r of rows) r.sync();

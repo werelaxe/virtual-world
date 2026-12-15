@@ -94,7 +94,19 @@ export function createMapPanel(app) {
     map.draw(g, view);
     // Names appear as the map is zoomed in: the famous ones first.
     const maxLabels = view.scale < 0.12 ? 10 : view.scale < 0.3 ? 22 : 80;
-    markers = drawPlaces(g, view, info.places, { maxLabels, active: pin && pin.place ? pin.place.id : null, font: `600 ${view.scale < 0.12 ? 11 : 12}px system-ui, sans-serif` });
+    // Names keep clear of the buttons, the attribution and the scale bar.
+    const br = box.getBoundingClientRect();
+    const avoid = [];
+    for (const e of [tools, note, scaleEl]) {
+      const r = e.getBoundingClientRect();
+      if (r.width && r.height) avoid.push({ x0: r.left - br.left - 4, y0: r.top - br.top - 4, x1: r.right - br.left + 4, y1: r.bottom - br.top + 4 });
+    }
+    markers = drawPlaces(g, view, info.places, {
+      maxLabels,
+      avoid,
+      active: pin && pin.place ? pin.place.id : null,
+      font: `600 ${view.scale < 0.12 ? 11 : 12}px system-ui, sans-serif`,
+    });
     const p = ctx.player;
     drawPlayer(g, view, p.position.x, p.position.z, p.yaw, 10);
     lastPlayer = { x: p.position.x, z: p.position.z, yaw: p.yaw };

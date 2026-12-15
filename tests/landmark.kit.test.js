@@ -103,6 +103,8 @@ describe('landmark kit: every element faces outwards and thins out by level', ()
     pediment: (g) => g.pediment({ w: 12, depth: 3 }),
     pedimentSeg: (g) => g.pediment({ w: 4, type: 'segment' }),
     colonnade: (g) => g.colonnade({ w: 20, n: 6, order: 'doric', h: 7 }),
+    colonnadeRing: (g) => g.colonnade({ path: k.arcPath({ r: 10, n: 32 }), closed: true, n: 12, order: 'ionic', h: 8 }),
+    colonnadeArc: (g) => g.colonnade({ path: k.arcPath({ r: 30, from: -60, to: 60, n: 24 }), n: 14, order: 'corinthian', h: 10 }),
     portico: (g) => g.portico({ n: 6, order: 'ionic', h: 9, steps: 5 }),
     arcade: (g) => g.arcade({ w: 12, h: 6, n: 3, archivolt: {}, keystones: true, imposts: true, through: true }),
     balustrade: (g) => g.balustrade({ path: [[0, 0], [8, 0], [8, -5]] }),
@@ -186,6 +188,46 @@ describe('landmark kit: every element faces outwards and thins out by level', ()
     expect(counts.column.far).toBeLessThan(40);
     expect(counts.figure.far).toBeLessThan(80);
     expect(counts.facade.far).toBeLessThan(counts.facade.near / 20);
+  });
+});
+
+describe('landmark kit: curved colonnades', () => {
+  it('arcPath runs left to right seen from outside', () => {
+    const ring = k.arcPath({ r: 5, n: 16 });
+    expect(ring.length).toBe(16);
+    // outside on the side of (-dz, dx): for every edge the normal points away from the centre
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const nx = -(b[1] - a[1]), nz = b[0] - a[0];
+      expect(nx * (a[0] + b[0]) + nz * (a[1] + b[1])).toBeGreaterThan(0);
+    }
+    const arc = k.arcPath({ r: 5, from: -90, to: 90, n: 6 });
+    expect(arc.length).toBe(7);
+    expect(arc[0][0]).toBeCloseTo(-5);
+    expect(arc[6][0]).toBeCloseTo(5);
+  });
+
+  it('a ring of columns stands on the circle with its entablature over the axes', () => {
+    const g = geo('near');
+    g.mat(M.trim);
+    const r = g.colonnade({ path: k.arcPath({ r: 10, n: 48 }), closed: true, n: 16, order: 'ionic', h: 8, entablature: { h: 1.2 } });
+    expect(r.n).toBe(16);
+    expect(r.xs.length).toBe(16);
+    // every vertex near the ring: columns between r - d and r + d, the entablature reaches a little further
+    let min = Infinity, max = 0, top = 0;
+    for (let i = 0; i < g.nv; i++) {
+      const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2];
+      const rr = Math.hypot(x, z);
+      if (y < 7) {
+        min = Math.min(min, rr);
+        max = Math.max(max, rr);
+      }
+      top = Math.max(top, y);
+    }
+    expect(min).toBeGreaterThan(10 - r.d);
+    expect(max).toBeLessThan(10 + r.d);
+    expect(top).toBeGreaterThan(9);
+    expect(top).toBeLessThan(9.6);
   });
 });
 

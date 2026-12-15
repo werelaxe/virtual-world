@@ -308,7 +308,8 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     `storey`: floor-to-floor height of the parent building (see `storey_height`), for a part: its levels and
     its `building:min_level` are counted in the parent's storeys, so that a bay window that starts on level 2
     starts where the parent's second floor does.
-    `religious`: a church, or a part of one (default: by `k`): its `lv` counts tall window tiers, not storeys.
+    `religious`: a church or another place of worship, or a part of one (default: by `k`): its `lv` counts tall
+    window tiers (1..3), not storeys, even where levels are tagged.
     """
     ar = a.get("ar")
     if religious is None:
@@ -394,7 +395,9 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
         lv = int(math.floor(lv_raw - min_level + 0.5))
     else:
         lv = int(round((h - rh - mh - pl) / part_lh))
-        if religious:
-            lv = min(lv, max(1, min(3, int(round((h - rh - mh) / 9.0)))))   # tall window tiers, not storeys
+    if religious:
+        # tall window tiers, not storeys, also where building:levels is tagged (mappers count galleries, bell
+        # tiers or the storeys of a neighbour): 1..3
+        lv = min(lv, max(1, min(3, int(round((h - rh - mh) / 9.0)))))
     lv = max(1, lv)
     return {"h": round(h, 2), "mh": round(mh, 2), "lv": lv, "rs": rs, "rh": round(rh, 2)}

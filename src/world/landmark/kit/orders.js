@@ -488,10 +488,57 @@ export function pediment(g, o = {}) {
 }
 
 /**
+ * Points on a circle or an arc, in plan, listed left to right as seen from outside (ready for `colonnade`,
+ * `entablature`, `sweep`, `balustrade`). Angles in degrees from local +z (the front) towards +x.
+ * A full circle leaves out the repeated end point: pass `closed: true` with it.
+ * @param {{r: number, n?: number, from?: number, to?: number, x?: number, z?: number}} o
+ * @returns {number[][]}
+ */
+export function arcPath(o) {
+  const r = o.r, x = o.x || 0, z = o.z || 0;
+  const from = o.from || 0, to = o.to === undefined ? 360 : o.to;
+  const full = Math.abs(to - from) >= 359.999;
+  const n = Math.max(2, o.n || Math.ceil(Math.abs(to - from) / 10));
+  const out = [];
+  const count = full ? n : n + 1;
+  for (let i = 0; i < count; i++) {
+    const a = (from + ((to - from) * i) / n) * DEG;
+    out.push([x + r * Math.sin(a), z + r * Math.cos(a)]);
+  }
+  return out;
+}
+
+/** A plan path moved sideways by `dist` (positive = outwards), mitred. */
+function offsetLine(path, closed, dist) {
+  const n = path.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p = path[i];
+    const prev = closed ? path[(i - 1 + n) % n] : path[Math.max(0, i - 1)];
+    const next = closed ? path[(i + 1) % n] : path[Math.min(n - 1, i + 1)];
+    let ax = p[0] - prev[0], az = p[1] - prev[1], bx = next[0] - p[0], bz = next[1] - p[1];
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    if (la < 1e-9) (ax = bx), (az = bz);
+    if (lb < 1e-9) (bx = ax), (bz = az);
+    const l1 = Math.hypot(ax, az) || 1, l2 = Math.hypot(bx, bz) || 1;
+    const n1x = -az / l1, n1z = ax / l1, n2x = -bz / l2, n2z = bx / l2;
+    let mx = n1x + n2x, mz = n1z + n2z;
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml;
+    mz /= ml;
+    const k = Math.min(4, 1 / Math.max(0.25, mx * n1x + mz * n1z));
+    out.push([p[0] + mx * dist * k, p[1] + mz * dist * k]);
+  }
+  return out;
+}
+
+/**
  * A row of columns with its entablature.
  *
  * - the line: `path: [[x, z], [x, z]]` (left to right seen from outside) or `w` centred on `x` in the plane `z`
  *   (`z` = axis of the columns); `y` = the floor they stand on;
+ * - a curved or bent row: a `path` of more points (`arcPath` for a circle or an arc), `closed: true` for a ring
+ *   (a peristyle round a drum, a rotunda): the columns are spaced evenly along it and face outwards;
  * - `n` columns (or `spacing` between axes); `inset`: distance of the end columns from the ends of the line
  *   (default half a column);
  * - `order`, `h` (column height), `d`, `fluted`, `mat`, `capMat`, `baseMat` as for `column`;
@@ -504,6 +551,7 @@ export function pediment(g, o = {}) {
  */
 export function colonnade(g, o = {}) {
   const path = pathOf(o);
+  if (path.length > 2 || o.closed) return colonnadeAlong(g, o, path, !!o.closed);
   const a = path[0], b = path[path.length - 1];
   const dx = b[0] - a[0], dz = b[1] - a[1];
   const len = Math.hypot(dx, dz);
@@ -532,6 +580,50 @@ export function colonnade(g, o = {}) {
     entTop = y + h + eh;
   }
   g.pop();
+  return { xs, top: y + h, d, entTop, n };
+}
+
+/** `colonnade` along a polyline or a ring: columns evenly spaced by length, each turned to face outwards. */
+function colonnadeAlong(g, o, path, closed) {
+  const O = orderOf(o.order);
+  const h = o.h || 6;
+  const d = o.d || h / O.ratio;
+  const L = pathLength(path, closed);
+  const inset = closed ? 0 : o.inset === undefined ? (O.capW * d) / 2 : o.inset;
+  const span = L - 2 * inset;
+  const n = o.n || Math.max(2, Math.round(span / (o.spacing || d * 3)) + (closed ? 0 : 1));
+  const y = o.y || 0;
+  const segs = [];
+  let cum = 0;
+  eachSegment(path, closed, (a, len, deg, i, b) => {
+    segs.push({ a, b, len, deg, s0: cum });
+    cum += len;
+  });
+  const one = g.part((p) => column(p, { order: o.order, h, d, fluted: o.fluted, mat: o.mat, capMat: o.capMat, baseMat: o.baseMat, base: o.base, segments: o.segments }));
+  const xs = [];
+  const step = closed ? L / n : n === 1 ? 0 : span / (n - 1);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const s = closed ? i * step + (o.offset || 0) * step : n === 1 ? L / 2 : inset + i * step;
+    if (o.skip && o.skip(i, n)) continue;
+    while (k + 1 < segs.length && segs[k].s0 + segs[k].len < s - 1e-9) k++;
+    const sg = segs[k];
+    const t = Math.min(1, Math.max(0, (s - sg.s0) / sg.len));
+    const px = sg.a[0] + (sg.b[0] - sg.a[0]) * t, pz = sg.a[1] + (sg.b[1] - sg.a[1]) * t;
+    g.push().at(px, 0, pz).rotY(sg.deg);
+    g.put(one, 0, y, 0);
+    g.pop();
+    xs.push(s);
+  }
+  let entTop = y + h;
+  if (o.entablature !== false) {
+    const e = o.entablature || {};
+    const eh = e.h || h * O.ent;
+    const dep = e.depth === undefined ? d * 0.85 : e.depth;
+    if (o.mat && !e.mat) g.mat(o.mat);
+    entablature(g, { order: o.order, ...e, h: eh, depth: dep, y: y + h, path: offsetLine(path, closed, dep / 2), closed });
+    entTop = y + h + eh;
+  }
   return { xs, top: y + h, d, entTop, n };
 }
 

@@ -52,11 +52,12 @@ export function dryingHours(temp, sunshine, sunAltitude, wind) {
 
 /**
  * How wet the roadway is kept by lying snow: melt water in a thaw (0.85), salted slush down to about -3 °C
- * (§9.7: 0.6), nearly dry in hard frost.
+ * (§9.7: 0.6), nearly dry in hard frost. In the mild days of spring the last snow lies in yards, parks and
+ * heaps only: the cleared streets dry above about 7 °C.
  * @param {number} temp °C
  */
 export function slushWetness(temp) {
-  if (temp > 0.3) return 0.85;
+  if (temp > 0.3) return 0.85 * (1 - sstep((temp - 3) / 4));
   return 0.6 - 0.5 * sstep((-temp - 1) / 5);
 }
 
@@ -104,7 +105,9 @@ export function stepGround(g, s, sunAltitude, depthCm, hour, dtHours) {
   // Under snow the roadway is salted and wet (§9.7: 0.6); in a thaw melt water is everywhere; hard frost dries it.
   // Under the low grey cloud of the cold months the air is saturated and nothing dries: the asphalt stays damp
   // (life.md §14.20: "for half the year the asphalt is wet").
-  const floor = Math.max(cover * slushWetness(s.temp), dampFloor(s));
+  // The last thin snow of spring lies in yards and heaps, off the cleared streets: no slush from it.
+  const slush = cover * slushWetness(s.temp) * sstep((depthCm - 4) / 10);
+  const floor = Math.max(slush, dampFloor(s));
   if (w < floor) w += (floor - w) * (1 - Math.exp(-dtHours / 0.4));
   g.wetness = w > 1 ? 1 : w;
 
@@ -333,8 +336,12 @@ export class WeatherModel {
     this.truthDepth = depth;
     const cover = snowCoverOf(depth);
     const dry = s.rain < 0.02 && s.temp < 0.8;
-    g.wetness = Math.max(s.wetTarget, cover * slushWetness(s.temp), dampFloor(s));
-    g.road = s.snow > 0 && dry ? Math.min(1, 0.55 + 0.5 * s.snow) : 0;
+    g.wetness = Math.max(s.wetTarget, cover * slushWetness(s.temp) * sstep((depth - 4) / 10), dampFloor(s));
+    // fresh snow on the roadway: the balance of stepGround between the fall and the traffic of the hour
+    const hour = ((t % 24) + 24) % 24;
+    const traffic = sstep((hour - 5.5) / 2.5) * (1 - sstep((hour - 22) / 2));
+    const gain = s.snow * 5;
+    g.road = s.snow > 0 && dry ? gain / (gain + 1 / (2.6 - 1.7 * traffic)) : 0;
     g.pave = s.snow > 0 ? (dry ? 1 : 0.5) : cover * 0.15;
   }
 

@@ -13,7 +13,8 @@
  * costs the newly uncovered rows; cells are refreshed nearest first, a bounded number per frame.
  *
  * Texel layout (RGBA8): R height in steps of 0.5 m from -8 m (linear filtering is meaningful); B the rest of
- * the height (exact to 2 mm, for `texelFetch`); G 255 on raised land, 0 on roadway and water; A 0 unknown,
+ * the height (exact to 2 mm, for `texelFetch`); G 255 on raised land and under roofs, 0 on roadway, bridge decks
+ * and water; A 0 unknown,
  * 127 water, 255 known. GLSL helpers: `#include <vw_weather_cover>`.
  */
 import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector4 } from 'three';
@@ -221,7 +222,8 @@ export class CoverMap {
       const s = ground.surfaceAt(wx, wz);
       const loaded = s.loaded;
       const water = s.type === 'water';
-      const land = s.type === 'land';
+      // raised ground beside the roadway: a pavement, a square, a lawn, or a house standing right on the street
+      const land = s.type === 'land' || s.type === 'roof';
       let top = s.y;
       if (water && top < waterLevel) top = waterLevel;
       const enc = encodeHeight(top);

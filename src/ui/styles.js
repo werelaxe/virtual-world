@@ -392,8 +392,8 @@ export const CSS = /* css */ `
 .vw-set-val { flex: none; min-width: 4.6em; text-align: right; color: var(--vw-ink); font-size: 0.92em; white-space: nowrap; }
 .vw-set-reset { padding: 0.25em; border: 0; background: none; color: var(--vw-ink-3); line-height: 0; visibility: hidden; }
 .vw-set-row.vw-changed .vw-set-reset { visibility: visible; }
-.vw-set-row.vw-mark { animation: vw-mark 1.8s ease-out; }
-@keyframes vw-mark { from { background: rgba(220, 189, 116, 0.22); } to { background: transparent; } }
+.vw-set-row.vw-mark { animation: vw-mark 3s ease-out; }
+@keyframes vw-mark { 0%, 50% { background: rgba(220, 189, 116, 0.2); box-shadow: inset 3px 0 0 var(--vw-gold); } 100% { background: transparent; box-shadow: inset 3px 0 0 transparent; } }
 .vw-link { padding: 0; border: 0; background: none; color: var(--vw-gold-2); text-decoration: underline; text-decoration-color: rgba(241, 219, 160, 0.4); text-underline-offset: 0.2em; }
 .vw-link:hover { text-decoration-color: currentColor; }
 .vw-set-reset:hover { color: var(--vw-gold-2); }

@@ -43,12 +43,17 @@ const mat3 VW_SRGB_TO_REC2020 = mat3(
 
 // Khronos PBR Neutral with an adjustable black offset ('toe'; 0.04 is the published curve). The stock toe
 // crushes everything under 0.08 quadratically, which turns a lamp-lit street into black: the night uses less.
+// The published curve subtracts the offset from every channel, which multiplies the hue of dark colours
+// (slightly cool asphalt in the shade turns navy): in the dark range the offset is taken in proportion to each
+// channel instead. Greys and bright colours follow the published curve exactly.
 vec3 tmNeutral( vec3 color, float toe ) {
 	const float startCompression = 0.8 - 0.04;
 	const float desaturation = 0.15;
 	float x = min( color.r, min( color.g, color.b ) );
 	float offset = x < 2.0 * toe ? x - x * x / ( 4.0 * toe ) : toe;
-	color -= offset;
+	float top = max( color.r, max( color.g, color.b ) );
+	float keepHue = 1.0 - smoothstep( toe, 4.0 * toe, top );
+	color -= offset * mix( vec3( 1.0 ), color / max( top, 1e-6 ), keepHue );
 	float peak = max( color.r, max( color.g, color.b ) );
 	if ( peak < startCompression ) return color;
 	float d = 1.0 - startCompression;

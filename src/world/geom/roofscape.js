@@ -4,16 +4,18 @@
  *
  * docs/style/architecture.md 2.5 ("Roofscape", "Drainpipes"), 5.4 (roof colours), 6.4 (firewalls), 7 (mansards):
  * chimney stacks along the ridges and on the firewalls, dormers, firewall crests, the roof-edge rail, ridge and
- * hip caps, aerials, snow guards, ladders and walkways; parapets, lift machine rooms and vents on the flat
- * roofs of Soviet and modern blocks; drainpipes with funnels and outlets on the street fronts.
+ * hip caps, exit hatches, aerials, snow guards, ladders and walkways; parapets, lift machine rooms and vents on
+ * the flat roofs of Soviet and modern blocks; drainpipes with funnels and outlets on the street fronts and in the
+ * yards (`addDrainpipes`, drawn with the relief of the facades).
  *
- * Two calls hook it into geom/buildings.js:
+ * Three calls hook it into geom/buildings.js:
  *
  * ```js
- * roofscapeTile(tile, opts);                              // once per tile, before its volumes are built
+ * roofscapeTile(tile, opts);                              // once per tile (every level), before its volumes
  * const roof = buildRoof(rings, { ..., b });              // roofs.js decides the shape
  * ...the volume writes its walls and the roof triangles (aSurf.x = 1)...
- * addRoofscape(mb, b, rings, flags, roof, { lod, top, base, stats });   // once per volume, after its roof
+ * addRoofscape(mb, b, rings, flags, roof, { lod, top, base, stats, vp });   // near and mid, after its roof
+ * addDrainpipes(shell, vp, { cell, seed, surfW, color, stats });            // the relief of one quarter
  * ```
  *
  * `addRoofscape` does two things.
@@ -53,6 +55,8 @@
 import { Rng, seedFrom, hashFloat } from '../../core/rng.js';
 import { pointInRings } from './poly.js';
 import { PARTY, STREET, LINE_RIDGE, LINE_HIP, LINE_VERGE, LINE_STRIDE, EAVE_STRIDE, ROOF_STRIDE } from './roofs.js';
+import { ringSegments, KIND_STREET, KIND_COURT } from '../facade/segments.js';
+import { segmentZones } from '../facade/zones.js';
 
 /** Surface codes written to `aSurf.x` (64..127 are reserved for roofs). */
 export const ROOF_SURF = Object.freeze({
@@ -695,6 +699,8 @@ class Emitter {
  * @property {number[]} [tris] walkable triangles of the tile: stacks and machine rooms add their tops
  *   (nine numbers per triangle, world frame)
  * @property {Object} [stats] counters are added to `stats.roofscape` (triangles per feature, item counts)
+ * @property {Object} [vp] the volume plan of the facade (src/world/facade/plan.js) this volume was drawn from:
+ *   drainpipes then go on the piers of the drawn facade (facade/zones.js), round its belts, under its cornice
  */
 
 /**
@@ -967,7 +973,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
     const pitch0 = chimneyStyle === 0 ? 4 : chimneyStyle === 1 ? 6.5 : industrial ? 22 : 11;
     const pitch1 = chimneyStyle === 0 ? 6 : chimneyStyle === 1 ? 9 : industrial ? 34 : 15;
     const finishes = [lin(C_CEMENT), lin(C_OCHRE), lin(C_BRICK), lin(C_BRICK_OLD), lin(C_SILICATE)];
-    const fin0 = chimneyStyle === 2 ? (r.next() < 0.5 ? 4 : 0) : r.weighted([0.5, 0.2, 0.18, 0.12, 0]);
+    const fin0 = chimneyStyle === 2 ? (r.next() < 0.5 ? 4 : 0) : r.weighted([0.34, 0.18, 0.28, 0.2, 0]);
     const side0 = r.next() < 0.5 ? 1 : -1;
     const alternate = r.next() < 0.3;
     const make = (x, y, ux, uy, ridgeH, wallSide) => {
@@ -1306,6 +1312,63 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
       }
       count('access', t1, 1);
     }
+    // exit hatches from the attic stairs: a low box with a lid parallel to the slope, on the yard side under the
+    // ridge, one per 18-28 m of the longest ridge on 60 % of the roofs (near only)
+    if (near && longest >= 0 && longLen > 6 && r.next() < 0.6) {
+      const t1 = em.tris;
+      let n = 0;
+      const i = longest;
+      const ax = lines[i + 1];
+      const ay = lines[i + 2];
+      const ux = (lines[i + 4] - ax) / longLen;
+      const uy = (lines[i + 5] - ay) / longLen;
+      const m = Math.max(1, Math.round(longLen / r.range(18, 28)));
+      const cHatch = look.metal ? [Math.max(0, look.color[0] - 6), Math.max(0, look.color[1] - 6), Math.max(0, look.color[2] - 6)] : lin(C_ZINC);
+      for (let k = 0; k < m; k++) {
+        const sm = ((k + 0.5 + (r.next() - 0.5) * 0.5) / m) * longLen;
+        const down = 0.9 + 0.8 * r.next();
+        // the yard side: the slope whose eave is not on the street
+        let best = null;
+        for (let side = -1; side <= 1; side += 2) {
+          const px = -uy * side;
+          const py = ux * side;
+          const x = ax + ux * sm + px * down;
+          const y = ay + uy * sm + py * down;
+          const street = nearestEaveFlag(eaves, edgeFlag, x, y) & STREET;
+          if (!best || (best.street && !street)) best = { x, y, px, py, street };
+        }
+        const { x, y, px, py } = best;
+        const hl = 0.4 + 0.1 * r.next();
+        const hw = 0.45 + 0.1 * r.next();
+        // corners: along the ridge +-hl, down the slope +-hw
+        const cs = [];
+        for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          const qx = x + ux * a * hl + px * c * hw;
+          const qy = y + uy * a * hl + py * c * hw;
+          cs.push([qx, qy, surf.at(qx, qy)]);
+        }
+        if (cs.some((c) => !(c[2] === c[2]))) continue;
+        if (Math.abs(cs[0][2] + cs[2][2] - cs[1][2] - cs[3][2]) > 0.06) continue; // not on one plane
+        if (!free(x, y, Math.max(cs[0][2], cs[3][2]) + 0.6)) continue;
+        // the corners run b (-,-), (+,-), (+,+), (-,+): uphill side first; px points downhill
+        const up = 0.42;
+        const lo = (c) => c[2] - 0.04;
+        const hi = (c) => c[2] + up;
+        em.mat(ROOF_SURF.SHEET, cHatch, 0, 0);
+        // counter-clockwise seen from above, so the lid faces up and the sides out
+        const ccw = (cs[1][0] - cs[0][0]) * (cs[3][1] - cs[0][1]) - (cs[1][1] - cs[0][1]) * (cs[3][0] - cs[0][0]) > 0;
+        const q4 = ccw ? cs : [cs[0], cs[3], cs[2], cs[1]];
+        const [c0, c1, c2, c3] = q4;
+        em.quad(c0[0], c0[1], hi(c0), c1[0], c1[1], hi(c1), c2[0], c2[1], hi(c2), c3[0], c3[1], hi(c3), 0, 0, 2 * hl, 2 * hw);
+        for (let q = 0; q < 4; q++) {
+          const a = q4[q];
+          const b = q4[(q + 1) % 4];
+          em.quad(a[0], a[1], lo(a), b[0], b[1], lo(b), b[0], b[1], hi(b), a[0], a[1], hi(a), 0, 0, Math.hypot(b[0] - a[0], b[1] - a[1]), up);
+        }
+        n++;
+      }
+      count('hatch', t1, n);
+    }
   }
 
   // --------------------------------------------------------------- roof-edge rail and snow guards (2.5)
@@ -1394,7 +1457,7 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
   // ----------------------------------------------------------------------------------- drainpipes (2.5)
   // Street fronts and courtyard walls of houses with an outside gutter; flat roofs of later blocks drain inside.
   const innerDrain = isFlat && (sovietBlock || modern || industrial);
-  if (!radial && !innerDrain && H >= 3.2 && (base < 0.5 || b.tn === 2)) {
+  if (opts.pipes && !radial && !innerDrain && H >= 3.2 && (base < 0.5 || b.tn === 2)) {
     const t0 = em.tris;
     const n = drainpipes(em, rnd.fork('pipes'), b, rings, flags, opts.vp, {
       top, base, own, old: old || stalin, sovietBlock, cStreet: cStreet || lin(C_CEMENT), st,
@@ -1403,6 +1466,27 @@ function dress(mb, b, rings, flags, roof, opts, from, st) {
   }
 
   return em.tris;
+}
+
+/** Wall flags of the eave nearest to the plan point (x, y). */
+function nearestEaveFlag(eaves, edgeFlag, x, y) {
+  let best = Infinity;
+  let flag = 0;
+  for (let i = 0; i < eaves.length; i += EAVE_STRIDE) {
+    const ax = eaves[i + 1];
+    const ay = eaves[i + 2];
+    const dx = eaves[i + 3] - ax;
+    const dy = eaves[i + 4] - ay;
+    const l2 = dx * dx + dy * dy || 1;
+    let t = ((x - ax) * dx + (y - ay) * dy) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - ax - dx * t, y - ay - dy * t);
+    if (d < best) {
+      best = d;
+      flag = edgeFlag[eaves[i]] | 0;
+    }
+  }
+  return flag;
 }
 
 /**
@@ -1434,4 +1518,343 @@ function flatFrame(ring) {
     if (v > v1) v1 = v;
   }
   return { ux, uy, u0, u1, v0, v1 };
+}
+
+/* ------------------------------------------------------------------------------------------- drainpipes */
+
+/**
+ * Into how many equal intervals a stretch of `len` metres is cut so that each is `lo..hi` long: a seeded
+ * choice among the counts that fit, else the fewest intervals that are not longer than `hi`.
+ * @param {number} len
+ * @param {number} lo
+ * @param {number} hi
+ * @param {{next(): number}} r
+ * @returns {number} at least 1
+ */
+export function intervals(len, lo, hi, r) {
+  if (!(len > hi)) return 1;
+  const nMin = Math.ceil(len / hi - 1e-9);
+  const nMax = Math.floor(len / lo + 1e-9);
+  if (nMax < nMin) return nMin;
+  return nMin + Math.min(nMax - nMin, Math.floor(r.next() * (nMax - nMin + 1)));
+}
+
+/** Air between a pipe and the wall, metres (2.5: 0.10-0.15). */
+const PIPE_GAP = 0.12;
+/** Height of the pavement above the roadway (README 4.1). */
+const PAVEMENT = 0.15;
+
+/**
+ * The drainpipes of one volume (architecture.md 2.5 "Drainpipes", 6.2; README rule 12).
+ *
+ * Street fronts: a pipe at each end of every front 0.3-0.6 m from the party line, beside every outer corner (both
+ * sides of a chamfer), then every 12-20 m; Ø 0.20; bare galvanised 55 %, the wall colour 30 %, brown or dark
+ * 15 %. Courtyard walls: every 10-15 m and in every inner corner, Ø 0.16, bare zinc, 6 sides. A conical funnel just
+ * under the cornice fed by a branch through it, an S-bend round every belt that stands out further than the
+ * pipe's clearance, an angled outlet 0.2-0.4 above the pavement.
+ *
+ * With the volume plan of the facade (`vp`, src/world/facade/plan.js) every pipe is moved to the nearest pier
+ * that is free from the outlet to the funnel (`segmentZones(...).isFree`): never across a window, a door, a
+ * shop window or an arch, never on the middle of a risalit, at the risalit's depth when it stands on one.
+ * Without the plan the pipes follow the party-line rule alone and keep clear of carved passages.
+ * @returns {number} pipes drawn
+ */
+function drainpipes(em, r, b, rings, flags, vp, P) {
+  const top = P.top;
+  let runs = null;
+  /** @type {(i: number) => Object|null} */
+  let zoneOf = () => null;
+  if (vp && Array.isArray(vp.segs) && vp.segs.length && vp.segs[0].N !== undefined) {
+    runs = vp.segs;
+    const cache = new Map();
+    zoneOf = (i) => {
+      if (!cache.has(i)) {
+        let z = null;
+        try {
+          z = segmentZones(vp, runs[i]);
+        } catch {
+          z = null;
+        }
+        cache.set(i, z);
+      }
+      return cache.get(i);
+    };
+  } else {
+    runs = ringSegments(rings, flags);
+  }
+  const mouths = tileCtx ? tileCtx.mouths.get(P.own) : null;
+  const pipeKind = (run) => (run.kind === KIND_STREET ? 1 : run.kind === KIND_COURT ? 2 : 0);
+
+  // colours: one choice for the street pipes of the house, bare zinc in the yard
+  const u = r.next();
+  const cFront = u < 0.55 ? jitter(hexRgb('#9aa0a3'), r, 0.05) : u < 0.85 ? null : hexRgb(r.next() < 0.5 ? '#4a3a30' : '#3a3c3e');
+  const colFront = cFront ? toLinear(cFront) : P.cStreet;
+  const paintedFront = u >= 0.55;
+  const colCourt = toLinear(jitter(hexRgb('#8f9599'), r, 0.06));
+
+  let drawn = 0;
+  // chains of runs of one kind, ring by ring
+  const byRing = new Map();
+  for (let i = 0; i < runs.length; i++) {
+    const ri = runs[i].ring;
+    if (!byRing.has(ri)) byRing.set(ri, []);
+    byRing.get(ri).push(i);
+  }
+  for (const list of byRing.values()) {
+    const m = list.length;
+    for (const kind of [1, 2]) {
+      const kAt = (q) => pipeKind(runs[list[((q % m) + m) % m]]);
+      let start = -1;
+      for (let q = 0; q < m; q++) {
+        if (kAt(q) === kind && kAt(q - 1) !== kind) {
+          start = q;
+          break;
+        }
+      }
+      const closed = start < 0 && kAt(0) === kind;
+      if (start < 0 && !closed) continue;
+      let q = closed ? 0 : start;
+      let visited = 0;
+      while (visited < m) {
+        if (kAt(q) !== kind) {
+          q++;
+          visited++;
+          continue;
+        }
+        const chain = [];
+        do {
+          chain.push(list[((q % m) + m) % m]);
+          q++;
+          visited++;
+        } while (visited < m && kAt(q) === kind);
+        drawn += chainPipes(chain, closed, kind === 1);
+        if (closed) break;
+      }
+    }
+  }
+  return drawn;
+
+  function chainPipes(chain, closed, street) {
+    const offs = [];
+    let Lc = 0;
+    for (const i of chain) {
+      offs.push(Lc);
+      Lc += runs[i].L;
+    }
+    if (Lc < 2.5) return 0;
+    const lo = street ? 12 : 10;
+    const hi = street ? 20 : 15;
+    /** candidates: chain distance, how far it may move and in which direction (+1 forward, -1 back, 0 both), role */
+    const cand = [];
+    if (closed) {
+      const cnt = Math.max(2, intervals(Lc, lo, hi, r));
+      const s0 = r.next();
+      for (let j = 0; j < cnt; j++) cand.push({ s: ((j + s0) / cnt) * Lc, shift: 2.5, dir: 0, fixed: false });
+    } else {
+      const e0 = 0.3 + 0.3 * r.next();
+      const e1 = 0.3 + 0.3 * r.next();
+      if (Lc < 6) {
+        if (r.next() < 0.5) cand.push({ s: e0, shift: 1.2, dir: 1, fixed: true });
+        else cand.push({ s: Lc - e1, shift: 1.2, dir: -1, fixed: true });
+      } else {
+        cand.push({ s: e0, shift: 1.2, dir: 1, fixed: true });
+        cand.push({ s: Lc - e1, shift: 1.2, dir: -1, fixed: true });
+      }
+    }
+    // corners inside the chain: outer ones on the street, inner ones in the yard
+    for (let k = 0; k + 1 < chain.length || (closed && k < chain.length); k++) {
+      const a = runs[chain[k]];
+      const nb = runs[chain[(k + 1) % chain.length]];
+      const turn = a.turn1;
+      const at = k + 1 < chain.length ? offs[k + 1] : Lc;
+      if (street ? turn > 0.3 && a.L >= 1.2 && nb.L >= 1.2 : turn < -0.5) {
+        const fwd = nb.L >= a.L;
+        cand.push({ s: fwd ? at + 0.45 : at - 0.45, shift: 1.0, dir: fwd ? 1 : -1, fixed: true });
+      }
+    }
+    // then every lo..hi metres between them
+    const fixedS = cand.filter((c) => c.fixed).map((c) => c.s);
+    if (!closed) {
+      const pts = [0, ...fixedS, Lc].sort((x, y) => x - y);
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const gap = pts[k + 1] - pts[k];
+        const cnt = intervals(gap, lo, hi, r);
+        for (let j = 1; j < cnt; j++) cand.push({ s: pts[k] + (gap * j) / cnt, shift: 2.5, dir: 0, fixed: false });
+      }
+    }
+    const near = street ? 4 : 3;
+    let n = 0;
+    const mine = [];
+    cand.sort((x, y) => (x.fixed === y.fixed ? x.s - y.s : x.fixed ? -1 : 1));
+    for (const c of cand) {
+      if (!c.fixed && fixedS.some((s) => Math.abs(s - c.s) < near)) continue;
+      // the run that carries the candidate
+      let k = 0;
+      while (k + 1 < chain.length && c.s > offs[k] + runs[chain[k]].L) k++;
+      const ri = chain[k];
+      const run = runs[ri];
+      if (run.L < 0.6) continue;
+      // a run lies in one quarter, and nothing below looks at other runs: skip what another quarter draws
+      if (P.cell && !P.cell(run)) continue;
+      const u0 = Math.min(run.L - 0.25, Math.max(0.25, c.s - offs[k]));
+      const z = zoneOf(ri);
+      const yTop = z ? z.cornice.y0 - 0.08 : top - (street && P.old ? 0.9 : 0.35);
+      const ok = (uu) => {
+        if (uu < 0.25 || uu > run.L - 0.25) return false;
+        for (const p of mine) if (p.run === ri && Math.abs(p.u - uu) < 1.2) return false;
+        // a wall against another volume (the next part of the same building) has nothing hanging on it
+        const qx = run.ax + run.tx * uu + run.ty * 0.5;
+        const qy = run.ay + run.ty * uu - run.tx * 0.5;
+        if (insideOther(b, qx, qy, top - 1.5) || insideOther(b, qx, qy, PAVEMENT + 2.5)) return false;
+        // nor where the wall goes on up as another volume: its funnel would hang in the middle of the wall
+        const ix = run.ax + run.tx * uu - run.ty * 0.3;
+        const iy = run.ay + run.ty * uu + run.tx * 0.3;
+        if (insideOther(b, ix, iy, top + 0.8)) return false;
+        if (z) {
+          if (!z.isFree(uu - 0.14, uu + 0.14, PAVEMENT + 0.25, yTop)) return false;
+          for (const rs of z.risalits) {
+            if (Math.abs(uu - rs.u0) < 0.3 || Math.abs(uu - rs.u1) < 0.3) return false;
+            const w = rs.u1 - rs.u0;
+            if (!c.fixed && uu > rs.u0 + 0.3 * w && uu < rs.u1 - 0.3 * w) return false;
+          }
+          return true;
+        }
+        if (mouths) {
+          const px = run.ax + run.tx * uu;
+          const py = run.ay + run.ty * uu;
+          for (let q = 0; q < mouths.length; q += 4) {
+            const mx = mouths[q + 2] - mouths[q];
+            const my = mouths[q + 3] - mouths[q + 1];
+            const ml = mx * mx + my * my || 1;
+            let t = ((px - mouths[q]) * mx + (py - mouths[q + 1]) * my) / ml;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            if (Math.hypot(px - mouths[q] - mx * t, py - mouths[q + 1] - my * t) < 0.6) return false;
+          }
+        }
+        return true;
+      };
+      let uu = NaN;
+      for (let d = 0; d <= c.shift + 1e-6; d += 0.1) {
+        if ((c.dir >= 0 || d === 0) && ok(u0 + d)) {
+          uu = u0 + d;
+          break;
+        }
+        if (c.dir <= 0 && d > 0 && ok(u0 - d)) {
+          uu = u0 - d;
+          break;
+        }
+      }
+      if (!(uu === uu)) continue;
+      mine.push({ run: ri, u: uu });
+      pipeAt(run, uu, z, street, yTop);
+      n++;
+      if (P.st) {
+        const key = street ? 'pipeStreetN' : 'pipeCourtN';
+        P.st[key] = (P.st[key] || 0) + 1;
+      }
+    }
+    return n;
+  }
+
+  function pipeAt(run, uu, z, street, yTop) {
+    const R = street ? 0.1 : 0.08;
+    const ox = run.ty;
+    const oy = -run.tx;
+    const depth = z ? z.depthAt(uu) : 0;
+    const wx = run.ax + run.tx * uu + ox * depth;
+    const wy = run.ay + run.ty * uu + oy * depth;
+    const o0 = PIPE_GAP + R;
+    const h = (y) => y - top;
+    // funnel just under the cornice, outlet 0.2-0.4 above the pavement
+    const yF1 = yTop;
+    const yF0 = yF1 - (street ? 0.4 : 0.32);
+    const ys = PAVEMENT + 0.55;
+    if (yF0 - ys < 1.5) return;
+    // the route: straight up, with an S-bend round every line that stands out further than the clearance
+    const pts = [[ys, o0]];
+    const lines = z ? z.lines : [];
+    for (const L of lines) {
+      if (!(L.proj > PIPE_GAP - 0.015) || L.y1 >= yF0 - 0.3 || L.y0 <= ys + 0.3) continue;
+      const o1 = L.proj + 0.04 + R;
+      const a0 = L.y0 - 0.38;
+      const a1 = L.y0 - 0.1;
+      const b0 = L.y1 + 0.1;
+      const b1 = L.y1 + 0.38;
+      const last = pts[pts.length - 1];
+      if (a0 <= last[0] + 0.05) continue;
+      pts.push([a0, o0], [a1, o1], [b0, o1], [b1, o0]);
+    }
+    pts.push([yF0, o0]);
+    em.mat(ROOF_SURF.PIPE, street ? colFront : colCourt, street && paintedFront ? 1 : 0, 0);
+    let v = 0;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [y0, a] = pts[k];
+      const [y1, c] = pts[k + 1];
+      const sides = (a === c ? 8 : 6) - (street ? 0 : 2);
+      em.tube(wx + ox * a, wy + oy * a, h(y0), wx + ox * c, wy + oy * c, h(y1), R, R, sides, v);
+      v += Math.hypot(y1 - y0, c - a);
+    }
+    // the funnel and the branch through the cornice from the gutter at the eave
+    const fr = street ? 0.2 : 0.15;
+    em.tube(wx + ox * o0, wy + oy * o0, h(yF0), wx + ox * o0, wy + oy * o0, h(yF1), R, fr, 6, v);
+    const proj = z ? Math.max(0.15, z.cornice.proj - 0.3) : street && P.old ? 0.25 : 0.1;
+    em.tube(wx + ox * (o0 - 0.02), wy + oy * (o0 - 0.02), h(yF1) - 0.04, wx + ox * proj, wy + oy * proj, -0.05, 0.07, 0.07, 4, 0);
+    // the outlet, pointing to the street
+    em.tube(wx + ox * o0, wy + oy * o0, h(ys) + 0.06, wx + ox * (o0 + 0.3), wy + oy * (o0 + 0.3), h(PAVEMENT + 0.27), R, R, 6, 0);
+  }
+}
+
+/**
+ * Drainpipes of one volume, for the relief of the facade: pipes are tubes only near the player (architecture.md
+ * 2.7, priority 8), so they are drawn with the walls of the quarter that is shown as relief, not with the roof.
+ * A wall run lies in one quarter and the pipes of a run depend on that run alone (the random choices are made
+ * for the whole volume first), so each quarter draws the pipes of the runs that pass `cell`, the same ones
+ * whichever quarters are built, each once.
+ * Call `roofscapeTile(tile)` for the tile first (pipes keep out of other volumes and carved passages).
+ * @param {import('./meshbuf.js').MeshBuf} mb the relief mesh of the quarter (facade layout)
+ * @param {Object} vp the volume plan (src/world/facade/plan.js), planned
+ * @param {Object} [opts]
+ * @param {(seg: Object) => boolean} [opts.cell] which wall runs belong to this mesh (default all)
+ * @param {number} [opts.seed] `aSeed` of the volume (default from the building id)
+ * @param {number} [opts.surfW] `aSurf.w` of the volume
+ * @param {number[]} [opts.color] wall colour of the street front, linear bytes (painted pipes)
+ * @param {Object} [opts.stats] counters are added to `stats.roofscape`
+ * @returns {number} triangles added
+ */
+export function addDrainpipes(mb, vp, opts = {}) {
+  if (!enabled || !vp || !vp.v) return 0;
+  const b = vp.v;
+  if (b.nw || BARE_KINDS.has(b.k) || vp.passageOnly || vp.drum) return 0;
+  const shape = vp.shape || 'flat';
+  if (RADIAL.has(shape)) return 0;
+  const isFlat = shape === 'flat' || !(vp.rh >= 0.05);
+  const era = b.era || 'historic';
+  const sovietBlock = b.ar === 'khrushchev' || b.ar === 'soviet_modernism' || (!b.ar && era === 'soviet');
+  const modern = b.ar === 'contemporary' || (!b.ar && era === 'modern');
+  const industrial = b.ar === 'industrial' || b.ar === 'utility';
+  if (isFlat && (sovietBlock || modern || industrial)) return 0;
+  const base = vp.base;
+  if (!(vp.H >= 3.2) || !(base < 0.5 || b.tn === 2)) return 0;
+  if (opts.cell && Array.isArray(vp.segs) && !vp.segs.some(opts.cell)) return 0;
+  const own = b.b !== undefined ? b.b : b.id;
+  const st = opts.stats ? opts.stats.roofscape || (opts.stats.roofscape = {}) : null;
+  const seed = opts.seed !== undefined ? opts.seed : Math.floor(hashFloat('bld', own) * 1024) / 1024;
+  const em = new Emitter(mb, vp.top, seed, opts.surfW || 0);
+  const rnd = new Rng(seedFrom('roofscape', own, b.id === own ? 0 : b.id));
+  const old = PRE_1917.has(b.ar) || (!b.ar && era === 'historic') || b.ar === 'stalinist' || b.ar === 'constructivism';
+  try {
+    const n = drainpipes(em, rnd.fork('pipes'), b, vp.rings, vp.flags, vp, {
+      top: vp.top, base, own, old, sovietBlock, cStreet: opts.color || lin(C_CEMENT), st, cell: opts.cell,
+    });
+    if (st) {
+      st.pipe = (st.pipe || 0) + em.tris;
+      st.pipeN = (st.pipeN || 0) + n;
+    }
+  } catch (err) {
+    if (st) {
+      st.errors = (st.errors || 0) + 1;
+      st.error = String(err && err.message);
+    }
+  }
+  return em.tris;
 }

@@ -419,6 +419,61 @@ describe('cover map', () => {
       expect(Math.abs(decodeHeight(e >> 8, e & 255) - h)).toBeLessThan(0.003);
     }
   });
+
+  it('maps roofs, decks, pavements, roadway and water around the camera', () => {
+    // a strip city along x: water x < -20, a bridge deck -20..-10 (y 4), roadway -10..0, pavement 0..4,
+    // a house 4..20 (roof at 22 m), roadway again beyond
+    const info = { type: 'none', y: 0, loaded: true };
+    const ground = {
+      store: { version: 1 },
+      calls: 0,
+      surfaceAt(x) {
+        this.calls++;
+        if (x < -20) Object.assign(info, { type: 'water', y: -2.6 });
+        else if (x < -10) Object.assign(info, { type: 'deck', y: 4 });
+        else if (x < 0) Object.assign(info, { type: 'road', y: 0 });
+        else if (x < 4) Object.assign(info, { type: 'land', y: 0.15 });
+        else if (x < 20) Object.assign(info, { type: 'roof', y: 22 });
+        else Object.assign(info, { type: 'road', y: 0 });
+        return info;
+      },
+      heightAt(x, z) {
+        return this.surfaceAt(x, z).y;
+      },
+    };
+    const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
+    for (let i = 0; i < 100 && (cover.pending || i === 0); i++) cover.update(0, 0, 4000);
+    expect(cover.pending).toBe(false);
+    const at = (x, z) => {
+      const ix = ((Math.floor(x) % 256) + 256) % 256;
+      const iz = ((Math.floor(z) % 256) + 256) % 256;
+      const o = (ix + iz * 256) * 4;
+      const d = cover.data;
+      return { h: decodeHeight(d[o], d[o + 2]), land: d[o + 1], known: d[o + 3] };
+    };
+    expect(at(-30.5, 3).known).toBe(127); // water
+    expect(at(-15.5, 3).h).toBeCloseTo(4, 2);
+    expect(at(-15.5, 3).land).toBe(0); // a deck is roadway
+    expect(at(-5.5, 3).land).toBe(0);
+    expect(at(2.5, 3).land).toBe(255);
+    expect(at(10.5, 3).land).toBe(255); // a house standing at the roadway is raised ground too
+    expect(at(10.5, 3).h).toBeCloseTo(22, 2);
+    // shelter: under the deck and under the roof, not in the open street
+    expect(cover.coveredAt(-15.5, 1.7, 3)).toBe(true);
+    expect(cover.coveredAt(10.5, 1.7, 3)).toBe(true);
+    expect(cover.coveredAt(-5.5, 1.7, 3)).toBe(false);
+    expect(cover.coveredAt(2.5, 1.7, 3)).toBe(false);
+    // nothing to do while the camera stands still; a tile event refreshes only its own cells
+    const before = ground.calls;
+    cover.update(0, 0, 4000);
+    expect(ground.calls).toBe(before);
+    cover.invalidateRect(0, 0, 10, 10);
+    ground.store.version++;
+    for (let i = 0; i < 10 && cover.pending; i++) cover.update(0, 0, 4000);
+    expect(ground.calls - before).toBeLessThan(200);
+    expect(ground.calls - before).toBeGreaterThan(80);
+    cover.dispose();
+  });
 });
 
 /* ------------------------------------------------------------------------------------- the system itself */

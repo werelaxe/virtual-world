@@ -108,6 +108,7 @@ describe('shader patches', () => {
     expect(s.cascades).toBe(true);
     expect(s.fog).toBe(true);
     expect(s.noIblDiffuse).toBe(true);
+    expect(s.neutralToe).toBe(true);
     expect(patchState.applied).toBe(true);
     expect(ShaderChunk.lights_fragment_begin).toContain('vwCascadeShadow');
     expect(ShaderChunk.tonemapping_fragment).toContain('vwFogColor');

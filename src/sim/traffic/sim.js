@@ -1,0 +1,1131 @@
+/**
+ * `TrafficSim`: the moving cars near the player on the street graph of `ctx.world.nav` (life.md §3.4).
+ *
+ * Pure: no three.js, no DOM. The traffic system (src/sim/traffic.js) feeds it the player, the clock and the
+ * weather, steps it every frame and draws its cars; the tests drive it headless on the real graph.
+ *
+ * ```js
+ * const sim = new TrafficSim(nav, { seed: 1, capacity: 250 });
+ * sim.setArea(x, z, radius);                       // around the player
+ * sim.setClock(hour, dayOfYear, { rain, snow, fog }, density);
+ * sim.setPlayer(x, y, z, onFoot);
+ * sim.isVisible = (x, y, z) => inViewAndNear;      // spawning and despawning avoid what the player sees
+ * sim.step(dt);
+ * for (const c of sim.cars) draw(c.x, c.y, c.z, c.yaw, c.pitch, c.look, c.spin, c.steer, c.lights);
+ * ```
+ *
+ * Driving: the Intelligent Driver Model (Treiber) towards the leader of the occupancy register (cars of every
+ * system: buses, trams, the player on foot), towards the stop line when the light is red or amber, the
+ * junction is not free (`occupancy.junctionBlocked`: priority to the right, main roads, left turns give way),
+ * pedestrians are on or (at a zebra) waiting at the crossing, or there is no room beyond the junction. Every
+ * step is clamped to the gap, so two cars never overlap. Cars keep to their lane, change lanes to reach the
+ * lane of their next turn (and leave a bus lane), slow down for turns, signal, brake (brake lamps) and hoot
+ * at a player who stands in their way.
+ *
+ * The body follows the cursor like a trailer: the front bumper is on the lane line, the rear axle is pulled
+ * after it, so the car cuts a corner the way a real one does and the front wheels steer by the curvature.
+ */
+import { LaneCursor, EV_HELD } from '../nav/cursor.js';
+import { createLeaderInfo, createBlockInfo } from '../nav/occupancy.js';
+import { LIGHT, MOVER, DE, EDGE, NODE } from '../nav/const.js';
+import { Rng, seedFrom } from '../../core/rng.js';
+import { BODY, pickMovingVehicle, rearAxleZ } from '../vehicles/catalog.js';
+import { laneDensity, streetTier, carFactor, weatherFactor } from './clock.js';
+
+/** Light bits (same values as vehicles/batch.js `LIGHTS`). */
+const L_LOW = 1;
+const L_BRAKE = 2;
+const L_LEFT = 4;
+const L_RIGHT = 8;
+const L_BEACON = 16;
+const L_TAXI = 64;
+
+/** Why a car brakes or stands (`car.why`), for the debug view and the tests. */
+export const WHY = Object.freeze({ FREE: 0, LEADER: 1, LIGHT: 2, JUNCTION: 3, ROOM: 4, MERGE: 5, GEO: 6, PEDS: 7, PLAYER: 8, HELD: 9, SIGN: 10 });
+
+/** IDM parameters (life.md §3.4: urban driving, 0.9..1.5 s headways). */
+const S0 = 2.0; // jam distance, metres
+const B_COMF = 2.2; // comfortable deceleration, m/s²
+const A_MIN = -9; // emergency
+const LOOK = 70; // metres ahead at which the next edge is chosen
+const LANE_FREE_AHEAD = 5;
+const STUCK_S = 150; // a car not visible that has stood this long is taken away
+/** Lateral acceleration in turns, m/s². */
+const A_LAT = 2.6;
+
+/** Spatial hash of the cars: cell size, metres, and bucket count. */
+const CELL = 10;
+const HASH = 1024;
+
+function hashCell(i, j) {
+  return (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) & (HASH - 1);
+}
+
+/**
+ * Does the body of `c` stretched `ext` metres forwards overlap the body of `o`? Separating-axis test of two
+ * oriented rectangles; the probe is 0.1 m narrower than the car, so neighbours in their own lanes never hit.
+ */
+function probeHits(c, ext, o) {
+  const ax = c.bx;
+  const az = c.bz;
+  const bx = o.bx;
+  const bz = o.bz;
+  const cx = c.x + ax * (ext / 2);
+  const cz = c.z + az * (ext / 2);
+  const dx = o.x - cx;
+  const dz = o.z - cz;
+  const aL = c.L / 2 + ext / 2;
+  const aW = c.W / 2 - 0.05;
+  const bL = o.L / 2;
+  const bW = o.W / 2;
+  // axis 1: c forward
+  let ra = aL;
+  let rb = bL * Math.abs(bx * ax + bz * az) + bW * Math.abs(-bz * ax + bx * az);
+  if (Math.abs(dx * ax + dz * az) > ra + rb) return false;
+  // axis 2: c right
+  ra = aW;
+  rb = bL * Math.abs(-bx * az + bz * ax) + bW * Math.abs(bz * az + bx * ax);
+  if (Math.abs(-dx * az + dz * ax) > ra + rb) return false;
+  // axis 3: o forward
+  ra = aL * Math.abs(ax * bx + az * bz) + aW * Math.abs(-az * bx + ax * bz);
+  if (Math.abs(dx * bx + dz * bz) > ra + bL) return false;
+  // axis 4: o right
+  ra = aL * Math.abs(-ax * bz + az * bx) + aW * Math.abs(az * bz + ax * bx);
+  if (Math.abs(-dx * bz + dz * bx) > ra + bW) return false;
+  return true;
+}
+
+const _S = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
+const _lead = createLeaderInfo();
+const _info = createLeaderInfo();
+const _block = createBlockInfo();
+
+/**
+ * @typedef {Object} TrafficCar
+ * @property {number} id occupancy mover id
+ * @property {LaneCursor} cur
+ * @property {{type: number, colour: number, accent: number, livery: number, metallic: boolean, dirt: number, beacon: boolean}} look
+ * @property {number} x @property {number} y @property {number} z centre of the footprint on the ground (world)
+ * @property {number} yaw radians (0 faces -Z) @property {number} pitch nose up @property {number} v speed m/s
+ * @property {number} spin wheel angle @property {number} steer front wheel angle (right positive)
+ * @property {number} lights `LIGHTS.*` bits @property {number} seed 0..1
+ * @property {boolean} tunnel on a tunnel edge: simulate, do not draw
+ */
+
+class Car {
+  constructor(g) {
+    this.cur = new LaneCursor(g);
+    this.id = -1;
+    this.serial = 0;
+    this.look = null;
+    this.type = 0;
+    this.L = 4.5;
+    this.W = 1.8;
+    this.wb = 2.7;
+    this.rw = 0.32;
+    /** Front bumper to rear axle, metres. */
+    this.dRA = 3.5;
+    this.v = 0;
+    this.acc = 0;
+    this.v0f = 1;
+    this.T = 1.2;
+    this.aMax = 1.6;
+    this.fx = 0;
+    this.fy = 0;
+    this.fz = 0;
+    this.rx = 0;
+    this.rz = 0;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.hx = 0;
+    this.hz = -1;
+    /** Unit heading of the body (front minus rear axle). */
+    this.bx = 0;
+    this.bz = -1;
+    this.spin = 0;
+    this.steer = 0;
+    this.lights = 0;
+    this.seed = 0;
+    this.wantLane = -1;
+    this.laneT = 0;
+    this.commitDe = -1;
+    this.stoppedAt = -1;
+    this.zebraYield = true;
+    this.vTurn = 99;
+    this.turnSign = 0;
+    this.leaving = false;
+    this.wait = 0;
+    this.playerWait = 0;
+    this.hornT = 0;
+    this.tunnel = false;
+    this.cls = 0;
+    this.lin = null;
+    this.held = 0;
+    this.age = 0;
+    this._idx = -1;
+    this.why = 0;
+    this.blockedBy = -1;
+  }
+}
+
+export class TrafficSim {
+  /**
+   * @param {Object} nav `ctx.world.nav` (or `createNav(...)`): streets, occupancy, signals, router
+   * @param {{seed?: number, capacity?: number}} [opts]
+   */
+  constructor(nav, opts = {}) {
+    this.nav = nav;
+    this.g = nav.streets;
+    this.occ = nav.occupancy;
+    this.signals = nav.signals;
+    this.router = nav.router;
+    /** Hard cap of moving cars. */
+    this.capacity = opts.capacity || 250;
+    this.rng = new Rng(seedFrom('traffic', opts.seed || 1));
+    /** @type {TrafficCar[]} active cars */
+    this.cars = [];
+    this._pool = [];
+    this._byId = [];
+    this._serial = 0;
+    this.time = 0;
+    // area
+    this.cx = 0;
+    this.cz = 0;
+    this.radius = 350;
+    /** Radius actually filled (shrunk when the target would exceed the cap). */
+    this.effRadius = 350;
+    this._areaX = Infinity;
+    this._areaZ = Infinity;
+    this._areaR = 0;
+    this._cand = new Int32Array(4096);
+    this._candDe = new Int32Array(8192);
+    this._candW = new Float64Array(8192);
+    this._candN = 0;
+    this._candTotal = 0;
+    this._laneMetres = 0;
+    // clock
+    this.hour = 13;
+    this.dayOfYear = 172;
+    this.weather = { rain: 0, snow: 0, fog: 0 };
+    this.density = 1;
+    this.speedFactor = 1;
+    this.lowBeams = false;
+    this.wetness = 0;
+    /** Target number of moving cars right now. */
+    this.target = 0;
+    // player
+    this.px = 0;
+    this.py = 0;
+    this.pz = 0;
+    this.playerOn = false;
+    /** `(x, y, z) => boolean`: would a car appearing or vanishing here be seen? Default: never. */
+    this.isVisible = null;
+    /** Called when a car appears (`(car) => void`), e.g. to cache colours. */
+    this.onSpawn = null;
+    /** Called when a car is removed. */
+    this.onRemove = null;
+    /** Horns since the last `takeHorns`: car objects (at most 8). */
+    this.horns = [];
+    this._initial = true;
+    this._clockT = 0;
+    this.stats = { spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0 };
+    this._areaCb = { cx: 0, cz: 0, radius: 0 };
+    /** Pull the traffic gently back towards the area (only a wide circle). */
+    this.pull = true;
+    this.roomRule = true;
+    this._hHead = new Int32Array(HASH);
+    this._hNext = new Int32Array(512);
+    this._geoSpeed = 0;
+    this._geoId = -1;
+  }
+
+  /* ------------------------------------------------------------------------------------------- inputs */
+
+  /** Centre and radius of the simulated area (the player). A jump of more than a radius refills the area. */
+  setArea(x, z, radius) {
+    if (Math.hypot(x - this.cx, z - this.cz) > Math.max(250, radius)) this._initial = true;
+    this.cx = x;
+    this.cz = z;
+    this.radius = radius;
+  }
+
+  /**
+   * The master clock and the density setting.
+   * @param {number} hour @param {number} dayOfYear @param {{rain?: number, snow?: number, fog?: number}} weather
+   * @param {number} density setting multiplier (1 = life.md numbers)
+   * @param {{lowBeams?: boolean, wetness?: number}} [env]
+   */
+  setClock(hour, dayOfYear, weather, density, env) {
+    this.hour = hour;
+    this.dayOfYear = dayOfYear;
+    this.weather.rain = weather.rain || 0;
+    this.weather.snow = weather.snow || 0;
+    this.weather.fog = weather.fog || 0;
+    this.density = density;
+    if (env) {
+      this.lowBeams = !!env.lowBeams;
+      this.wetness = env.wetness || 0;
+    }
+  }
+
+  /** Where the player is; `onFoot` false (flying, in a vehicle) makes the cars ignore them. */
+  setPlayer(x, y, z, onFoot) {
+    this.px = x;
+    this.py = y;
+    this.pz = z;
+    this.playerOn = onFoot;
+  }
+
+  /** Horns sounded since the last call (cars), and clear the list. */
+  takeHorns(out) {
+    for (const c of this.horns) out.push(c);
+    this.horns.length = 0;
+    return out;
+  }
+
+  /* --------------------------------------------------------------------------------------------- area */
+
+  _refreshArea() {
+    const g = this.g;
+    const R = this.radius;
+    const n = g.edgesInRadius(this.cx, this.cz, R, this._cand, 3);
+    let laneM = 0;
+    let k = 0;
+    let total = 0;
+    // weights: moving cars per metre of lane x lane metres; the target is their sum (x the clock)
+    for (let i = 0; i < n; i++) {
+      const e = this._cand[i];
+      if (g.edgeFlags[e] & (EDGE.PRIVATE | EDGE.GATED)) continue;
+      const dens = laneDensity(g, e) / 100;
+      if (dens <= 0) continue;
+      const len = g.edgeLen[e];
+      for (let dir = 0; dir < 2; dir++) {
+        const de = 2 * e + dir;
+        if (!(g.deFlags[de] & DE.PUBLIC) || !(g.deFlags[de] & DE.DRIVE)) continue;
+        const lanes = g.carLanes(de);
+        const usable = g.laneEnd(de) - g.laneStart(de);
+        if (lanes <= 0 || usable < 8) continue;
+        // only the part of the edge inside the circle counts (roughly: the edge's midpoint distance)
+        const w = lanes * usable * dens;
+        if (k >= this._candDe.length) break;
+        this._candDe[k] = de;
+        total += w;
+        this._candW[k] = total;
+        laneM += lanes * usable;
+        k++;
+      }
+    }
+    this._candN = k;
+    this._candTotal = total;
+    this._laneMetres = laneM;
+    this._areaX = this.cx;
+    this._areaZ = this.cz;
+    this._areaR = R;
+  }
+
+  _updateTarget() {
+    const f = carFactor(this.hour, this.dayOfYear, this.weather) * this.density;
+    this.speedFactor = weatherFactor(this.weather).speed;
+    // the edges are cut by the circle only roughly: scale by the share of the area really inside
+    let t = this._candTotal * f;
+    this.effRadius = this.radius;
+    if (t > this.capacity) {
+      // fill a smaller circle at the true density rather than a thin crowd everywhere
+      this.effRadius = this.radius * Math.sqrt(this.capacity / t);
+      t = this.capacity;
+    }
+    this.target = Math.round(t);
+  }
+
+  /* ------------------------------------------------------------------------------------------- spawning */
+
+  _pickCandidate(u) {
+    const W = this._candW;
+    const n = this._candN;
+    if (n === 0) return -1;
+    const x = u * this._candTotal;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (W[mid] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return this._candDe[lo];
+  }
+
+  _alloc() {
+    const c = this._pool.pop() || new Car(this.g);
+    return c;
+  }
+
+  /** Try to put one car somewhere in the area. @returns {boolean} */
+  _spawnOne(initial) {
+    const g = this.g;
+    const r = this.rng;
+    const de = this._pickCandidate(r.next());
+    if (de < 0) return false;
+    const lanes = g.carLanes(de);
+    const lane = lanes > 1 ? r.int(0, lanes - 1) : 0;
+    const look = pickMovingVehicle(r, {
+      hour: this.hour,
+      dayOfYear: this.dayOfYear,
+      wetness: this.wetness,
+      tier: streetTier(g, de >> 1),
+      nevsky: g.nameOf(de >> 1) === 'Невский проспект',
+    });
+    const body = BODY[look.type];
+    const L = body.L;
+    const s0 = g.laneStart(de) + L + 1;
+    const s1 = g.stopS(de) - 4;
+    if (s1 <= s0) return false;
+    const s = r.range(s0, s1);
+    g.sample(de, s, g.laneOffset(de, lane), _S, 1);
+    const d = Math.hypot(_S.x - this.cx, _S.z - this.cz);
+    if (d > this.effRadius) return false;
+    if (!initial && this.isVisible && this.isVisible(_S.x, _S.y, _S.z)) return false;
+    // room: nobody from L + 8 m behind to 8 m ahead, in this lane
+    const back = L + 8;
+    if (this.occ.leader(de, lane, s - back, -1, _info)) {
+      const rear = _info.gap + (s - back);
+      if (rear < s + 8) return false;
+    }
+    const c = this._alloc();
+    c.look = look;
+    c.type = look.type;
+    c.L = L;
+    c.W = body.W;
+    c.wb = body.wb;
+    c.rw = body.rw;
+    c.cls = body.cls === 'car' ? 0 : body.cls === 'van' ? 1 : 2;
+    c.dRA = L / 2 + rearAxleZ(body);
+    c.serial = ++this._serial;
+    c.seed = r.next();
+    // drivers differ: desired speed, headway, acceleration (vans and trucks are slower)
+    c.v0f = r.range(0.88, 1.12) * (c.cls === 2 ? 0.85 : 1);
+    c.T = r.range(0.9, 1.5);
+    c.aMax = (c.cls === 0 ? r.range(1.4, 2.2) : r.range(1.0, 1.4));
+    c.zebraYield = r.next() < 0.85;
+    c.id = this.occ.add(MOVER.CAR, L, body.W);
+    this._byId[c.id] = c;
+    c.cur.place(de, lane, s);
+    c.cur.ahead = null;
+    c.wantLane = -1;
+    c.laneT = r.range(0, 2);
+    c.commitDe = -1;
+    c.stoppedAt = -1;
+    c.vTurn = 99;
+    c.turnSign = 0;
+    c.leaving = false;
+    c.wait = 0;
+    c.playerWait = 0;
+    c.hornT = 0;
+    c.held = 0;
+    c.age = 0;
+    c.steer = 0;
+    c.spin = r.next() * 6.28;
+    // starting speed: what the gap ahead allows
+    const vmax = this._vmax(c);
+    let v = vmax * r.range(0.5, 0.9);
+    if (this.occ.leader(de, lane, s, c.id, _info)) v = Math.min(v, Math.max(0, (_info.gap - S0) / 2));
+    c.v = initial ? v : Math.min(v, 6);
+    c.acc = 0;
+    c.cur.report(this.occ, c.id, c.v);
+    c.cur.sample(_S);
+    c.fx = _S.x;
+    c.fy = _S.y;
+    c.fz = _S.z;
+    c.hx = _S.hx;
+    c.hz = _S.hz;
+    c.rx = _S.x - _S.hx * c.dRA;
+    c.rz = _S.z - _S.hz * c.dRA;
+    this._pose(c, 0, 0);
+    this.cars.push(c);
+    this.stats.spawned++;
+    if (this.onSpawn) this.onSpawn(c);
+    return true;
+  }
+
+  _remove(i) {
+    const c = this.cars[i];
+    if (this.onRemove) this.onRemove(c);
+    this.occ.remove(c.id);
+    this._byId[c.id] = null;
+    c.id = -1;
+    const last = this.cars.pop();
+    if (i < this.cars.length) this.cars[i] = last;
+    this._pool.push(c);
+    this.stats.removed++;
+  }
+
+  /** Remove every car (settings change, dispose). */
+  clear() {
+    while (this.cars.length) this._remove(this.cars.length - 1);
+    this._initial = true;
+  }
+
+  /* -------------------------------------------------------------------------------------------- driving */
+
+  _vmax(c) {
+    const g = this.g;
+    const de = c.cur.onConn ? c.cur.next : c.cur.de;
+    let v = g.edgeSpeed[de >> 1] || 8.3;
+    const k = g.className(de >> 1);
+    if (k === 'living_street') v = Math.min(v, 5.5);
+    else if (k === 'service') v = Math.min(v, 6);
+    else if (k === 'residential' || k === 'unclassified') v = Math.min(v, 11);
+    v *= c.v0f * this.speedFactor;
+    if (c.cur.onConn) v = Math.min(v, c.vTurn);
+    return v;
+  }
+
+  /** The interaction term of the IDM for an obstacle `gap` metres ahead moving at `vl` (add the free term). */
+  _idm(c, v, gap, vl) {
+    const dv = v - vl;
+    const sStar = S0 + Math.max(0, v * c.T + (v * dv) / (2 * Math.sqrt(c.aMax * B_COMF)));
+    const s = Math.max(gap, 0.05);
+    return -c.aMax * (sStar / s) * (sStar / s);
+  }
+
+  /** Choose where to go at the end of the edge, and the lane for it. */
+  _choose(c) {
+    const g = this.g;
+    const cur = c.cur;
+    // no pull back into the area: a pull concentrates the flows on the middle, where the player is, and jams
+    // it; cars that drive out are recycled into the area instead (at the true density, out of sight)
+    const a = this._areaCb;
+    a.cx = this.cx;
+    a.cz = this.cz;
+    a.radius = this.pull ? this.effRadius * 3 : 0;
+    const nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+    if (nx < 0) {
+      c.leaving = true;
+      return;
+    }
+    cur.setNext(nx);
+    this._planLane(c);
+  }
+
+  _planLane(c) {
+    const g = this.g;
+    const cur = c.cur;
+    const de = cur.de;
+    const nx = cur.next;
+    const t = g.turn(de, nx);
+    c.turnSign = t > 0.5 ? 1 : t < -0.5 ? -1 : 0;
+    // speed through the turn from the curve's radius (the legs to and from the node)
+    const at = Math.abs(t);
+    if (at < 0.2) c.vTurn = 99;
+    else {
+      const leg = Math.max(2, 0.5 * (g.deTrim[de] + g.laneStart(nx)));
+      const R = Math.max(3.5, leg / Math.tan(Math.min(at, 2.6) / 2));
+      c.vTurn = Math.max(2.5, Math.sqrt(A_LAT * R));
+    }
+    // the lane for the move, keeping out of a bus lane unless turning right from it
+    let mask = g.lanesToward(de, nx);
+    if (g.busLane(de) && c.turnSign <= 0) {
+      const m2 = mask & ~(1 << (g.deLanes[de] - 1));
+      if (m2) mask = m2;
+    }
+    if ((mask >> cur.lane) & 1) c.wantLane = -1;
+    else {
+      // nearest lane of the mask
+      let best = -1;
+      for (let k = 0; k < g.deLanes[de]; k++) if ((mask >> k) & 1 && (best < 0 || Math.abs(k - cur.lane) < Math.abs(best - cur.lane))) best = k;
+      c.wantLane = best;
+    }
+  }
+
+  /** Re-choose a move the current lane allows (too late to change lanes). */
+  _rechoose(c) {
+    const g = this.g;
+    const cur = c.cur;
+    const node = g.endNode(cur.de);
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      if (o === (cur.de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !(g.deFlags[o] & DE.PUBLIC)) continue;
+      if ((g.lanesToward(cur.de, o) >> cur.lane) & 1) {
+        cur.setNext(o);
+        this._planLane(c);
+        c.wantLane = -1;
+        return;
+      }
+    }
+    c.wantLane = -1; // keep the move; the curve crosses the lanes
+  }
+
+  /** Is a lane change into `lane` safe now? */
+  _laneFree(c, lane) {
+    const cur = c.cur;
+    const back = c.L + Math.max(5, c.v * 1.2);
+    const from = cur.s - back;
+    if (!this.occ.leader(cur.de, lane, from, c.id, _info)) return true;
+    const rear = _info.gap + from;
+    return rear > cur.s + Math.max(LANE_FREE_AHEAD, c.v * 0.8);
+  }
+
+  /**
+   * Distance to where the car must stop for the junction ahead (Infinity when it may go). Sets `c.why` (a
+   * `WHY` code) and `c.blockedBy` (the mover it waits for, -1 none).
+   */
+  _stopDistance(c) {
+    const g = this.g;
+    const cur = c.cur;
+    if (cur.onConn) return Infinity;
+    const de = cur.de;
+    const dStop = cur.toStop();
+    const v = c.v;
+    if (dStop > Math.max(45, (v * v) / (2 * B_COMF) + 25)) return Infinity;
+    if (c.commitDe === de) return Infinity;
+    const nx = cur.next;
+    if (nx < 0) {
+      c.why = WHY.HELD;
+      return Math.max(0, cur.toEnd());
+    }
+    if (dStop < -0.5) {
+      c.commitDe = de;
+      return Infinity;
+    }
+    const node = g.endNode(de);
+    let why = 0;
+    let by = -1;
+    const sig = this.signals;
+    const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+    if (st === LIGHT.RED || st === LIGHT.RED_AMBER) why = WHY.LIGHT;
+    else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
+    const occ = this.occ;
+    if (!why && occ.pedsCrossing(de, nx) > 0) why = WHY.PEDS;
+    if (!why && st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && c.zebraYield && occ.pedsWaiting(de, nx) > 0) why = WHY.PEDS;
+    // a stop sign: stand once
+    if (!why && g.deFlags[de] & DE.STOP && c.stoppedAt !== de) why = WHY.SIGN;
+    if (!why && g.degree(node) >= 3) {
+      const eta = Math.max(0, cur.toEnd()) / Math.max(v, 2);
+      const b = this._junctionBlocked(c, de, nx, eta);
+      if (b >= 0) {
+        why = WHY.JUNCTION;
+        by = b;
+      }
+    }
+    // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
+    // edge, and on a short edge between two close junctions the light at its end)
+    if (!why && this.roomRule) {
+      const ls = g.laneStart(nx);
+      let limit = Infinity;
+      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && _info.speed < 3) {
+        limit = _info.gap - 1e6 - 1;
+        by = _info.id;
+      }
+      if (sig && g.stopS(nx) - ls < c.L + 12 && sig.controls(nx)) {
+        const st2 = sig.vehicle(nx);
+        const need = (Math.max(0, dStop) + g.stopS(nx) - ls + c.L + 6) / Math.max(v, 4);
+        if (!(st2 === LIGHT.GREEN && sig.greenLeft(nx) > need) && g.stopS(nx) < limit) {
+          limit = g.stopS(nx);
+          by = -1;
+        }
+      }
+      if (limit - ls < c.L + 0.3) why = WHY.ROOM;
+      else by = -1;
+    }
+    if (!why) {
+      const o = this._mergeYield(c);
+      if (o) {
+        why = WHY.MERGE;
+        by = o.id;
+      }
+    }
+    if (why) {
+      c.why = why;
+      c.blockedBy = by;
+      return Math.max(0, dStop);
+    }
+    if (dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
+    return Infinity;
+  }
+
+  /**
+   * `occupancy.junctionBlocked` with what this system knows about its own cars: one of them that stands at
+   * (or brakes for) its line for another reason (a red light, no room beyond the junction, a queue) is not
+   * coming, so nobody waits for it; two that wait only for each other are untangled by who waited longer.
+   * Movers of other systems (buses, trams) follow the register's own rules.
+   * @returns {number} the mover to wait for, -1 when the way is clear
+   */
+  _junctionBlocked(c, deIn, deOut, eta) {
+    const g = this.g;
+    const occ = this.occ;
+    const node = g.endNode(deIn);
+    const sig = this.signals;
+    const lights = !!sig && sig.controller(deIn) >= 0;
+    const S = occ.s;
+    const LEN = occ.len;
+    const SP = occ.speed;
+    const head = occ._head;
+    const nextEnt = occ._next;
+    const time = occ.time;
+    const myWait = c.wait;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      // inside the junction on a path that crosses mine
+      const start = g.laneStart(o);
+      for (let ent = head[o]; ent >= 0; ent = nextEnt[ent]) {
+        if (ent & 1) continue;
+        const m = ent >> 1;
+        if (m === c.id || S[m] - LEN[m] >= start) continue;
+        const from = occ.from[m];
+        if (from < 0 || from === deIn || g.endNode(from) !== node) continue;
+        if (!g.conflicts(deIn, deOut, from, o)) continue;
+        return m;
+      }
+      // approaching on another leg with the right of way
+      const inc = o ^ 1;
+      if (inc === deIn || head[inc] < 0) continue;
+      if (lights) {
+        const st = sig.vehicle(inc);
+        if (st === LIGHT.RED || st === LIGHT.RED_AMBER) continue;
+      }
+      const end = g.laneEnd(inc);
+      for (let ent = head[inc]; ent >= 0; ent = nextEnt[ent]) {
+        if (ent & 1) continue;
+        const m = ent >> 1;
+        if (m === c.id) continue;
+        const dist = end - S[m];
+        if (dist < -1) continue;
+        const v = SP[m];
+        if (dist / Math.max(v, 1.5) > eta + 4) continue;
+        const mc = this._byId[m];
+        if (mc && mc.id === m) {
+          const stops = mc.why >= WHY.LIGHT && mc.why !== WHY.GEO && mc.why !== WHY.PLAYER && (mc.v * mc.v) / 6 < mc.cur.toStop() + 0.5;
+          if (mc.why === WHY.JUNCTION && mc.blockedBy === c.id) {
+            if (myWait > mc.wait + 0.5 || (Math.abs(myWait - mc.wait) <= 0.5 && c.serial < mc.serial)) continue;
+          } else if (stops || (mc.v < 0.3 && mc.why !== WHY.FREE)) continue;
+        } else if (v < 0.3) {
+          const wait = time - occ.still[m];
+          if (dist > 4 && wait > 2) continue;
+          if (wait > 3 && (myWait > wait || (myWait > 3 && c.id < m))) continue;
+        }
+        let to = occ.next[m];
+        if (to < 0) to = this._straight(inc);
+        if (to < 0 || !g.conflicts(deIn, deOut, inc, to)) continue;
+        if (!this._givesWay(deIn, deOut, inc, to, lights)) continue;
+        return m;
+      }
+    }
+    return -1;
+  }
+
+  /** The exit a vehicle arriving on `inc` takes when it does not say: the straightest one. */
+  _straight(inc) {
+    const g = this.g;
+    const node = g.endNode(inc);
+    let best = -1;
+    let bestT = Infinity;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      if (o === (inc ^ 1) || !g.deLanes[o]) continue;
+      const t = Math.abs(g.turn(inc, o));
+      if (t < bestT) {
+        bestT = t;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  /** Must `in1 -> out1` give way to `in2 -> out2`? (occupancy.js rules: lights or `graph.yields`). */
+  _givesWay(in1, out1, in2, out2, lights) {
+    const g = this.g;
+    if (!lights) return g.yields(in1, out1, in2, out2);
+    const t1 = g.turn(in1, out1);
+    const t2 = g.turn(in2, out2);
+    if (t1 < -0.5 && t2 >= -0.5) return true;
+    if (t2 < -0.5 && t1 >= -0.5) return false;
+    if (out1 === out2) return Math.abs(t1) > Math.abs(t2) + 0.3 || (Math.abs(Math.abs(t1) - Math.abs(t2)) <= 0.3 && in1 > in2);
+    return g.yields(in1, out1, in2, out2);
+  }
+
+  /** Another of my cars alongside, from another lane of the same edge, makes the same move into the same lane. */
+  _mergeYield(c) {
+    const cur = c.cur;
+    if (cur.toEnd() > 25) return null;
+    for (let i = 0; i < this.cars.length; i++) {
+      const o = this.cars[i];
+      if (o === c) continue;
+      const oc = o.cur;
+      if (oc.onConn || oc.de !== cur.de || oc.lane === cur.lane || oc.next !== cur.next || oc.nextLane !== cur.nextLane) continue;
+      const ds = oc.s - cur.s;
+      if (ds > c.L + 2 || ds < -o.L) continue;
+      if (ds > 0.5 || (Math.abs(ds) <= 0.5 && o.serial < c.serial)) return o;
+    }
+    return null;
+  }
+
+  /** Put every car into the spatial hash (once per step, before driving). */
+  _hashCars() {
+    const head = this._hHead;
+    head.fill(-1);
+    const cars = this.cars;
+    if (this._hNext.length < cars.length) this._hNext = new Int32Array(cars.length * 2);
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      c._idx = i;
+      const b = hashCell(Math.floor(c.x / CELL), Math.floor(c.z / CELL));
+      this._hNext[i] = head[b];
+      head[b] = i;
+    }
+  }
+
+  /**
+   * The nearest of my cars whose body is in the way of this one's next metres (an oriented-box test), when
+   * this one has to give way to it; Infinity when none. Sets `_geoSpeed`.
+   */
+  _geoLeader(c, v) {
+    const ext = Math.max(1.2, v * 1.1 + 0.6);
+    const committed = c.cur.onConn || c.commitDe === c.cur.de;
+    const cars = this.cars;
+    const ix = Math.floor(c.x / CELL);
+    const iz = Math.floor(c.z / CELL);
+    let best = Infinity;
+    this._geoSpeed = 0;
+    for (let di = -1; di <= 1; di++) {
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let k = this._hHead[hashCell(ix + di, iz + dj)]; k >= 0; k = this._hNext[k]) {
+          const o = cars[k];
+          if (o === c || o._idx !== k || o.blockedBy === c.id) continue;
+          // a car standing at its own stop line waits outside the junction: one already crossing goes on
+          // (where the graph puts a stop line a little inside another approach's curve, waiting for it would
+          // lock both)
+          if (committed && o.v < 0.5 && !o.cur.onConn && o.cur.toStop() < 2.5 && o.commitDe !== o.cur.de) continue;
+          const dx = o.x - c.x;
+          const dz = o.z - c.z;
+          if (dx * dx + dz * dz > 225 || Math.abs(o.y - c.y) > 2.5) continue;
+          const fwd = dx * c.bx + dz * c.bz;
+          if (fwd <= 0) continue;
+          if (!probeHits(c, ext, o)) continue;
+          // both in each other's way (converging): the one further behind gives way
+          const fwdO = -dx * o.bx - dz * o.bz;
+          if (fwdO > 0 && probeHits(o, Math.max(1.2, o.v * 1.1 + 0.6), c) && (fwdO > fwd || (fwdO === fwd && o.serial > c.serial))) continue;
+          const along = (o.L / 2) * Math.abs(o.bx * c.bx + o.bz * c.bz) + (o.W / 2) * Math.abs(-o.bz * c.bx + o.bx * c.bz);
+          const gap = fwd - c.L / 2 - along;
+          if (gap < best) {
+            best = gap;
+            this._geoId = o.id;
+            this._geoSpeed = Math.max(0, o.v * (o.bx * c.bx + o.bz * c.bz));
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Gap to the player standing in front of the car (Infinity when not in the way). */
+  _playerGap(c) {
+    if (!this.playerOn) return Infinity;
+    const dx = this.px - c.fx;
+    const dz = this.pz - c.fz;
+    if (dx * dx + dz * dz > 45 * 45) return Infinity;
+    if (Math.abs(this.py - c.fy) > 2.2) return Infinity;
+    const fwd = dx * c.hx + dz * c.hz;
+    const lat = -dx * c.hz + dz * c.hx;
+    if (fwd < -0.3 || fwd > 40 || Math.abs(lat) > c.W / 2 + 0.55) return Infinity;
+    return Math.max(0, fwd - 0.7);
+  }
+
+  _drive(c, dt) {
+    const g = this.g;
+    const cur = c.cur;
+    const occ = this.occ;
+    c.age += dt;
+    if (c.laneT > 0) c.laneT -= dt;
+    if (c.hornT > 0) c.hornT -= dt;
+    // the next move
+    if (!cur.onConn && cur.next < 0 && !c.leaving && cur.toEnd() < Math.max(LOOK, c.v * 6)) this._choose(c);
+    // lanes: to the lane of the move, out of a bus lane
+    if (!cur.onConn && cur.shift === 0 && c.laneT <= 0) {
+      let want = c.wantLane;
+      if (want < 0 && g.busLane(cur.de) && cur.lane === g.deLanes[cur.de] - 1 && c.turnSign <= 0 && g.carLanes(cur.de) > 0) want = g.carLanes(cur.de) - 1;
+      if (want >= 0 && want !== cur.lane) {
+        const toEnd = cur.toEnd();
+        const tl = cur.lane + (want > cur.lane ? 1 : -1);
+        if (toEnd > 10 && this._laneFree(c, tl)) {
+          cur.changeLane(tl, Math.min(28, Math.max(10, Math.min(toEnd - 4, 6 + c.v * 1.6))));
+          c.laneT = 1.5;
+          if (cur.lane === want) c.wantLane = -1;
+        } else if (toEnd < 12 && cur.next >= 0) this._rechoose(c);
+        else c.laneT = 0.4;
+      } else if (want === cur.lane) c.wantLane = -1;
+    }
+    // acceleration
+    const v = c.v;
+    const vmax = this._vmax(c);
+    const aFree = c.aMax * (1 - Math.pow(Math.min(v / Math.max(vmax, 0.5), 1.5), 4));
+    let a = aFree;
+    let hard = Infinity;
+    const range = Math.max(50, v * 5);
+    c.why = WHY.FREE;
+    c.blockedBy = -1;
+    let why = WHY.FREE;
+    let by = -1;
+    if (cur.leader(occ, c.id, range, _lead)) {
+      const al = aFree + this._idm(c, v, _lead.gap - 0.5, _lead.speed);
+      if (al < a) {
+        a = al;
+        why = WHY.LEADER;
+        by = _lead.id;
+      }
+      hard = Math.min(hard, _lead.gap - 0.6);
+    }
+    const dStop = this._stopDistance(c);
+    if (dStop < Infinity) {
+      const as = aFree + this._idm(c, v, dStop + S0 * 0.75, 0);
+      if (as < a) {
+        a = as;
+        why = c.why;
+        by = c.blockedBy;
+      }
+      hard = Math.min(hard, dStop);
+    }
+    // slow down for the turn ahead
+    if (!cur.onConn && cur.next >= 0 && v > c.vTurn) {
+      const d = Math.max(1, cur.toEnd());
+      a = Math.min(a, -(v * v - c.vTurn * c.vTurn) / (2 * d));
+    }
+    // anything of mine in front of the body, whatever lane or edge it is on (merges, crossing curves, edges
+    // that run close together): the last guard against overlaps
+    const geo = this._geoLeader(c, v);
+    if (geo < Infinity) {
+      const ag = aFree + this._idm(c, v, geo, this._geoSpeed);
+      if (ag < a) {
+        a = ag;
+        why = WHY.GEO;
+        by = this._geoId;
+      }
+      hard = Math.min(hard, geo - 0.15);
+    }
+    const pg = this._playerGap(c);
+    if (pg < Infinity) {
+      const ap = aFree + this._idm(c, v, pg + S0 * 0.5, 0);
+      if (ap < a) {
+        a = ap;
+        why = WHY.PLAYER;
+        by = -1;
+      }
+      hard = Math.min(hard, pg);
+      if (v < 0.3) {
+        c.playerWait += dt;
+        if (c.playerWait > 3 + c.seed * 4 && c.hornT <= 0) {
+          c.hornT = 5 + this.rng.next() * 6;
+          if (this.horns.length < 8) this.horns.push(c);
+        }
+      }
+      this.stats.blockedByPlayer++;
+    } else c.playerWait = 0;
+    c.why = why;
+    c.blockedBy = by;
+    if (a < A_MIN) a = A_MIN;
+    let v2 = v + a * dt;
+    if (v2 < 0) v2 = 0;
+    let ds = 0.5 * (v + v2) * dt;
+    if (hard < Infinity) {
+      const lim = Math.max(0, hard);
+      if (ds > lim) {
+        ds = lim;
+        v2 = Math.min(v2, lim / Math.max(dt, 1e-3));
+      }
+    }
+    c.acc = dt > 0 ? (v2 - v) / dt : 0;
+    c.v = v2;
+    // the car stands: count the wait, remember a stop sign served
+    if (v2 < 0.3) {
+      c.wait += dt;
+      if (!cur.onConn && cur.toStop() < 3) c.stoppedAt = cur.de;
+    } else c.wait = 0;
+    const prevYaw = c.yaw;
+    const ev = ds > 0 ? cur.advance(ds) : 0;
+    if (ev === EV_HELD) c.held += dt;
+    cur.report(occ, c.id, c.v);
+    if (!cur.onConn && c.commitDe >= 0 && c.commitDe !== cur.de) c.commitDe = -1;
+    this._pose(c, ds, dt);
+    // steering from the change of heading per metre
+    if (ds > 1e-3) {
+      let dy = c.yaw - prevYaw;
+      if (dy > Math.PI) dy -= 2 * Math.PI;
+      else if (dy < -Math.PI) dy += 2 * Math.PI;
+      const target = Math.max(-0.6, Math.min(0.6, -Math.atan((c.wb * dy) / ds)));
+      c.steer += (target - c.steer) * Math.min(1, dt * 6);
+    }
+    c.spin = (c.spin + ds / c.rw) % (Math.PI * 2);
+    // lights
+    let L = this.lowBeams ? L_LOW : 0;
+    if (c.acc < -0.8 || c.v < 0.25) L |= L_BRAKE;
+    let ind = 0;
+    if (cur.shift !== 0) ind = cur.shift < 0 ? 1 : -1;
+    else if (c.turnSign !== 0 && (cur.onConn || (cur.next >= 0 && cur.toEnd() < 35))) ind = c.turnSign;
+    if (ind > 0) L |= L_RIGHT;
+    else if (ind < 0) L |= L_LEFT;
+    if (c.look.beacon) L |= L_BEACON;
+    if ((c.look.livery === 1 || c.look.livery === 2 || c.look.livery === 3) && c.seed < 0.45) L |= L_TAXI;
+    c.lights = L;
+    if (!cur.onConn && cur.next < 0 && c.turnSign !== 0 && cur.toEnd() > 40) c.turnSign = 0;
+  }
+
+  /** Body pose from the cursor: front bumper on the lane line, rear axle trailing. */
+  _pose(c, ds, dt) {
+    const cur = c.cur;
+    cur.sample(_S);
+    c.fx = _S.x;
+    c.fy = _S.y;
+    c.fz = _S.z;
+    let dx = c.fx - c.rx;
+    let dz = c.fz - c.rz;
+    let d = Math.hypot(dx, dz);
+    if (d < 1e-3) {
+      dx = _S.hx;
+      dz = _S.hz;
+      d = 1;
+    }
+    const hx = dx / d;
+    const hz = dz / d;
+    c.rx = c.fx - hx * c.dRA;
+    c.rz = c.fz - hz * c.dRA;
+    c.hx = _S.hx;
+    c.hz = _S.hz;
+    const L2 = c.L / 2;
+    c.x = c.fx - hx * L2;
+    c.z = c.fz - hz * L2;
+    const slope = _S.slope || 0;
+    c.y = c.fy - slope * L2;
+    c.pitch = Math.atan(slope);
+    c.yaw = Math.atan2(-hx, -hz);
+    c.bx = hx;
+    c.bz = hz;
+    const e = cur.onConn ? cur.next >> 1 : cur.de >> 1;
+    c.tunnel = (this.g.edgeFlags[e] & EDGE.TUNNEL) !== 0;
+  }
+
+  /* ----------------------------------------------------------------------------------------------- step */
+
+  /**
+   * Advance the simulation.
+   * @param {number} dt seconds (clamped to 0.1)
+   */
+  step(dt) {
+    if (!(dt > 0)) return;
+    if (dt > 0.1) dt = 0.1;
+    this.time += dt;
+    if (this.g.edgeCount === 0) return;
+    // the area and the target, a few times a second
+    this._clockT -= dt;
+    const moved = Math.hypot(this.cx - this._areaX, this.cz - this._areaZ);
+    if (moved > 30 || this._areaR !== this.radius || this._clockT <= 0 || this._initial) {
+      if (moved > 30 || this._areaR !== this.radius || this._initial) this._refreshArea();
+      this._updateTarget();
+      this._clockT = 0.5;
+    }
+    if (this._initial) {
+      // a fresh area: drop what is far away, fill everything at once
+      for (let i = this.cars.length - 1; i >= 0; i--) {
+        const c = this.cars[i];
+        if (Math.hypot(c.x - this.cx, c.z - this.cz) > this.effRadius * 1.2) this._remove(i);
+      }
+      let tries = 0;
+      while (this.cars.length < this.target && tries < this.target * 6) {
+        tries++;
+        this._spawnOne(true);
+      }
+      this._initial = false;
+    }
+    this._hashCars();
+    for (let i = 0; i < this.cars.length; i++) this._drive(this.cars[i], dt);
+    // despawn: far away, leaving the city, stuck; never in sight
+    let stuck = 0;
+    let maxWait = 0;
+    let held = 0;
+    const R = this.effRadius;
+    const excess = this.cars.length - Math.round(this.target * 1.08 + 2);
+    let toDrop = excess > 0 ? Math.min(excess, 2) : 0;
+    for (let i = this.cars.length - 1; i >= 0; i--) {
+      const c = this.cars[i];
+      const d = Math.hypot(c.x - this.cx, c.z - this.cz);
+      if (c.wait > maxWait) maxWait = c.wait;
+      if (c.wait > STUCK_S) stuck++;
+      if (c.held > 0) held++;
+      const seen = this.isVisible ? this.isVisible(c.x, c.y, c.z) : false;
+      if (seen && !c.tunnel) continue;
+      if (d > R * 1.25 + 30 || (c.leaving && c.cur.toEnd() < 3) || c.wait > STUCK_S || (c.held > 20 && c.wait > 20)) {
+        this._remove(i);
+        continue;
+      }
+      if (toDrop > 0 && d > R * 0.7) {
+        this._remove(i);
+        toDrop--;
+      }
+    }
+    this.stats.stuck = stuck;
+    this.stats.maxWait = maxWait;
+    this.stats.held = held;
+    // spawn towards the target, a few per frame, out of sight
+    let n = Math.min(4, this.target - this.cars.length);
+    for (let k = 0; k < n * 3 && n > 0; k++) {
+      if (this._spawnOne(false)) n--;
+      else this.stats.failedSpawns++;
+    }
+  }
+
+  /** Remove everything and free the movers. */
+  dispose() {
+    this.clear();
+  }
+}
+
+/**
+ * Do two cars' footprints overlap? Oriented rectangles (centre, heading, length, width), shrunk by `margin`.
+ * For tests and the debug counters.
+ */
+export function carsOverlap(a, b, margin = 0.1) {
+  const ax = a.bx;
+  const az = a.bz;
+  const bx = b.bx;
+  const bz = b.bz;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const ha = [a.L / 2 - margin, a.W / 2 - margin];
+  const hb = [b.L / 2 - margin, b.W / 2 - margin];
+  // axes: a forward, a right, b forward, b right
+  const axes = [ax, az, -az, ax, bx, bz, -bz, bx];
+  for (let k = 0; k < 8; k += 2) {
+    const ux = axes[k];
+    const uz = axes[k + 1];
+    const ra = ha[0] * Math.abs(ax * ux + az * uz) + ha[1] * Math.abs(-az * ux + ax * uz);
+    const rb = hb[0] * Math.abs(bx * ux + bz * uz) + hb[1] * Math.abs(-bz * ux + bx * uz);
+    if (Math.abs(dx * ux + dz * uz) > ra + rb) return false;
+  }
+  return true;
+}
+
+/**
+ * Why a car stands (debugging): the light, the junction, the leader, the player.
+ * @param {TrafficSim} sim @param {TrafficCar} c @returns {string}
+ */
+export function explainCar(sim, c) {
+  const g = sim.g;
+  const cur = c.cur;
+  const parts = [`#${c.serial} de=${cur.de} lane=${cur.lane}/${g.deLanes[cur.de]} s=${cur.s.toFixed(1)} toEnd=${cur.toEnd().toFixed(1)} toStop=${cur.toStop().toFixed(1)} next=${cur.next} nl=${cur.nextLane} conn=${cur.onConn} v=${c.v.toFixed(2)} wait=${c.wait.toFixed(0)} want=${c.wantLane} leaving=${c.leaving} commit=${c.commitDe} held=${c.held.toFixed(0)}`];
+  if (sim.signals) parts.push(`light=${sim.signals.vehicle(cur.de)}`);
+  if (cur.leader(sim.occ, c.id, 60, _lead)) {
+    const o = sim._byId[_lead.id];
+    parts.push(`leader=${_lead.id}${o ? '#' + o.serial : ''} kind=${_lead.kind} gap=${_lead.gap.toFixed(1)} lv=${_lead.speed.toFixed(1)}`);
+  }
+  if (!cur.onConn && cur.next >= 0) {
+    const blocked = sim.occ.junctionBlocked(c.id, cur.de, cur.next, 1, _block);
+    if (blocked) {
+      const o = sim._byId[_block.id];
+      parts.push(`junction by ${_block.id}${o ? '#' + o.serial + ' de=' + o.cur.de + ' next=' + o.cur.next + ' wait=' + o.wait.toFixed(0) : ''} reason=${_block.reason}`);
+    }
+    parts.push(`peds=${sim.occ.pedsCrossing(cur.de, cur.next)}`);
+    if (sim.occ.leader(cur.next, cur.nextLane, -1e6, c.id, _info)) parts.push(`room rear=${(_info.gap - 1e6).toFixed(1)} ls=${g.laneStart(cur.next).toFixed(1)} v=${_info.speed.toFixed(1)}`);
+    parts.push(`merge=${sim._mergeYield(c)} deg=${g.degree(g.endNode(cur.de))}`);
+  }
+  return parts.join(' ');
+}

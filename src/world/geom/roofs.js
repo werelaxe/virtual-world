@@ -90,7 +90,7 @@ const WING_DEPTH = 10.5;
  */
 export const MIN_PITCH = Math.tan((15 * Math.PI) / 180);
 const FLAT_PITCH = [Math.tan((18 * Math.PI) / 180), Math.tan((24 * Math.PI) / 180)];
-/** Kinds whose roofs get the flat top when they are too flat (the houses of the city rules, and sheds of them). */
+/** Shapes whose roof gets the flat top when it would be too flat (straight slopes of an ordinary house). */
 const LINEAR = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox']);
 
 const SKELETON_SHAPES = new Set(['hipped', 'gabled', 'half-hipped', 'saltbox', 'mansard', 'gambrel', 'round']);

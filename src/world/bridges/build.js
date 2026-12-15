@@ -725,7 +725,8 @@ export function buildBridges(tile, opts) {
         else stone.mb.tri(base, ib, ia);
       }
     }
-    for (const r of runs) {
+    // abutment faces where a vault springs from the bank (a flat deck needs none: the bank wall is under it)
+    for (const r of st.struct === STRUCT.BEAM ? [] : runs) {
       for (const [sEnd, into] of [
         [r[0], 1],
         [r[1], -1],

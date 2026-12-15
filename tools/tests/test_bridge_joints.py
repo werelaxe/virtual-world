@@ -90,8 +90,12 @@ def test_the_stairs_get_a_side_ramp_that_starts_at_the_deck_edge_and_ends_at_ker
     assert not ramp["g"].contains(main["g"].representative_point())
     assert ramp["g"].distance(main["g"]) < 0.05
     assert shapely.intersection(ramp["g"], main["g"]).area < 0.01
-    # it carries the stairs from the node on the bridge way, so no foot area is baked under the main deck
-    assert [m[0] for m in ramp["members"]] == [4] and ramp["members"][0][1] == 0.0
+    # the stairs from the node on the bridge way to the deck's edge lie on the main deck; the ramp carries the rest
+    sE = E[0] - 250.0
+    assert [4, 0.0, pytest.approx(sE, abs=0.01)] in main["members"]
+    assert [m[0] for m in ramp["members"]] == [4] and ramp["members"][0][1] == pytest.approx(sE, abs=0.01)
+    # where the main deck's stretch of the stairs ends, the ramp starts at the same height
+    assert _h(main, *E) == pytest.approx(_h(ramp, *E), abs=0.02)
 
 
 def test_the_axis_of_a_side_ramp_mirrors_through_the_deck_edge(town):
@@ -117,3 +121,23 @@ def test_free_ends_skip_ends_that_another_stretch_continues():
     # way 1 from 30 m to its end, way 2 from its start to 40 m: free ends at 30 m on way 1 and 40 m on way 2
     ends = B._free_ends(net, [(k1, 30.0, 100.0), (k2, 0.0, 40.0)])
     assert sorted(ends) == sorted([(k1, 30.0, -1), (k2, 40.0, 1)])
+
+
+def test_bridge_tagged_stairs_that_leave_the_deck_sideways_are_not_part_of_it():
+    br = {"bridge": "yes", "layer": "1"}
+    ways = [{"id": 1, "tags": {**br, "highway": "footway"}, "nd": [1, 2], "xy": [0, 0, 100, 0]},
+            # stairs down from the deck at right angles: a side ramp of their own
+            {"id": 2, "tags": {**br, "highway": "steps"}, "nd": [3, 4], "xy": [50, 0, 50, -12]},
+            # stairs that continue the deck at its end: part of it
+            {"id": 3, "tags": {**br, "highway": "steps"}, "nd": [2, 5], "xy": [100, 0, 112, 1]}]
+    net = load_network(ways)
+    got = B._side_stairs(net, [k for k, s in enumerate(net) if s.bridge])
+    assert sorted(net[k].id for k in got) == [2]
+
+
+def test_inside_length_measures_from_the_start_to_where_the_line_leaves_the_area():
+    from shapely.geometry import LineString
+    area = box(0, -5, 10, 5)
+    assert B._inside_length(LineString([(2, 0), (20, 0)]), area) == pytest.approx(8.0)
+    assert B._inside_length(LineString([(-2, 0), (20, 0)]), area) == 0.0
+    assert B._inside_length(LineString([(2, 0), (8, 0)]), area) == pytest.approx(6.0)

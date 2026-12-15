@@ -165,3 +165,11 @@ def test_tagged_height_that_disagrees_with_the_storeys_is_shared_between_the_lev
 def test_church_parts_count_window_tiers():
     v = volume({"building:part": "yes", "height": "40", "min_height": "10"}, k="church", is_part=True, religious=True)
     assert 1 <= v["lv"] <= 3
+
+
+def test_church_window_tiers_are_capped_even_where_levels_are_tagged():
+    v = volume({"building": "yes", "building:levels": "5", "height": "25"}, k="yes", religious=True)
+    assert v["lv"] <= 3 and v["h"] == 25.0
+    v = volume({"building:part": "yes", "building:levels": "5", "height": "26"}, k="church", is_part=True,
+               religious=True)
+    assert v["lv"] <= 3

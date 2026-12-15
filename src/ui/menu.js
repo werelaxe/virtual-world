@@ -122,6 +122,14 @@ export function createMenu(app) {
       q._tab.setAttribute('aria-selected', q === p ? 'true' : 'false');
       q._tab.tabIndex = q === p ? 0 : -1;
     }
+    // On a phone the tabs are one row that scrolls sideways: bring the chosen one into sight.
+    const strip = p._tab && p._tab.parentElement;
+    if (open && strip && strip.scrollWidth > strip.clientWidth + 1) {
+      const sr = strip.getBoundingClientRect();
+      const tr = p._tab.getBoundingClientRect();
+      if (tr.left < sr.left) strip.scrollLeft -= sr.left - tr.left + 16;
+      else if (tr.right > sr.right) strip.scrollLeft += tr.right - sr.right + 16;
+    }
     if (open && (changed || silent)) hook(p, 'onShow');
     if (open && changed && !silent) app.emit('ui:menu', { open: true, panel: p.id });
   }

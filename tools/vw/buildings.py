@@ -553,7 +553,8 @@ def run(city: City, cache: Cache, log=print) -> None:
                             slab=m["slab"], area=m["area"], ar=tg.get("ar"))
         b["era"] = era
         b["vol"] = resolve_volume(tg, b["k"], era, style, depth=m["depth"], area=m["area"], compact=m["compact"],
-                                  oid=b["id"], is_part=False, neighbour_levels=nb_lv)
+                                  oid=b["id"], is_part=False, neighbour_levels=nb_lv,
+                                  religious=b["k"] in RELIGIOUS or b["tags"].get("amenity") == "place_of_worship")
         b["solid"] = _solid_by_tags(b["tags"], b["k"], False)
         b["nw"] = b["solid"] or _too_thin_for_windows(b["g"], b["vol"])
 

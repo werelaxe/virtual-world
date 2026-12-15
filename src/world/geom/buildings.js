@@ -23,7 +23,7 @@
  * x east, y up, z south; the tile's south-west corner is the origin.
  */
 import { buildRoof, PARTY, STREET, ROOF_STRIDE } from './roofs.js';
-import { addRoofscape, roofscapeTile } from './roofscape.js';
+import { addRoofscape, addDrainpipes, roofscapeTile } from './roofscape.js';
 import { triangulate } from './poly.js';
 import { buildItemGrid } from './grid.js';
 import { srgbToLinearByte, styleIndex, ERAS } from '../palette.js';
@@ -196,7 +196,7 @@ export function buildBuildings(tile, opts = {}) {
   const segs = [];
   const tris = [];
 
-  if (reliefCell < 0) roofscapeTile(tile, opts); // the relief of a quarter has walls only
+  roofscapeTile(tile, opts); // roofs at near and mid, drainpipes with the relief (geom/roofscape.js)
   const plan = planTile(tile, opts.style);
   stats.plan = plan.stats;
   let total = 0;
@@ -235,6 +235,7 @@ export function buildBuildings(tile, opts = {}) {
         emitSegment(E, seg);
       }
       if (level !== LEVEL_RELIEF) addTop(base, vp, lin, seedAttr, surfW, near, wantSolids ? segs : null, wantSolids ? tris : null, stats);
+      else addDrainpipes(shell, vp, { cell: (s) => cellOf(s) === reliefCell, seed: seedAttr, surfW, color: lin.wall, stats });
       ok = true;
     } catch (err) {
       // One broken footprint must not cost the whole tile.
@@ -429,7 +430,7 @@ function addTop(mb, vp, lin, seedAttr, surfW, near, segs, tris, stats) {
   // Chimneys, dormers, crests, rails, drainpipes and the covering of the roof (geom/roofscape.js).
   if (!hidden) {
     addRoofscape(mb, b, rings, flags, roof, {
-      lod: near ? 'near' : 'mid', top, base, segs, tris, stats, from,
+      lod: near ? 'near' : 'mid', top, base, segs, tris, stats, from, vp,
       colors: { street: lin.wall, court: lin.court, party: lin.party },
     });
   }

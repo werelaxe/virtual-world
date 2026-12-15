@@ -3,7 +3,7 @@ import { SP, SPECIES, LOOK, LOOKS, FAMILIES, presence, pickLook, inSeason, STRID
 import { familyModel, farModel, spriteModel } from '../src/sim/birds/models.js';
 import { startCurve, startOrbit, flightPoint, landOrbit, orbitPoint, attitude } from '../src/sim/birds/flight.js';
 import { Flocks, Bird, ST, writeBird } from '../src/sim/birds/flocks.js';
-import { SkyBirds } from '../src/sim/birds/sky.js';
+import { SkyBirds, SKY } from '../src/sim/birds/sky.js';
 import { extractSites, KIND } from '../src/sim/birds/sites.js';
 
 /* ------------------------------------------------------------------------------------ a little world */
@@ -373,6 +373,78 @@ describe('birds: flocks', () => {
     expect(gull.state).toBe(ST.FLY);
   });
 
+  it('ducks paddle over to someone standing still at the railing and wait a few metres off', () => {
+    const pts = [];
+    for (let z = -40; z <= 40; z += 4) pts.push(-38, z, -44, z);
+    const F = newFlocks([{ kind: KIND.DUCK, x: -41, z: 0, r: 16, n: 8, seed: 11, pts }]);
+    const th = threatAt(-29.5, 18, 0);
+    for (let k = 0; k < 10 * 30; k++) F.update(1 / 30, th, cam(-29.5, 18));
+    const g = F.active.find((q) => q.kind === KIND.DUCK);
+    const ds = () => g.birds.filter((b) => b.state === ST.SWIM && b.lead < 0).map((b) => Math.hypot(b.x - th.x, b.z - th.z));
+    // the player has walked up and now stands still: within half a minute those of the nearer 20 m are there
+    const before = ds();
+    th.still = 0;
+    for (let k = 0; k < 30 * 30; k++) {
+      th.still += 1 / 30;
+      F.update(1 / 30, th, cam(-29.5, 18));
+    }
+    const after = ds();
+    const nearBefore = before.map((d, i) => i).filter((i) => before[i] < 20);
+    expect(nearBefore.length).toBeGreaterThan(2);
+    for (const i of nearBefore) {
+      expect(after[i]).toBeLessThan(4.5);
+      expect(after[i]).toBeGreaterThan(1.2);
+    }
+    for (const b of g.birds) expect(b.x).toBeLessThan(WATER_X);
+  });
+
+  it('ducks paddle to the wall when a boat comes', () => {
+    const pts = [];
+    for (let z = -40; z <= 40; z += 4) pts.push(-34, z, -38, z);
+    const F = newFlocks([{ kind: KIND.DUCK, x: -36, z: 0, r: 16, n: 8, seed: 12, pts }]);
+    const th = threatAt(60, 60, 0);
+    for (let k = 0; k < 10 * 30; k++) F.update(1 / 30, th, cam(-10, 0));
+    const g = F.active.find((q) => q.kind === KIND.DUCK);
+    const boat = { x: -40, z: 60, hx: 0, hz: -1, speed: 3 };
+    F.boats = (x, z, r, out) => {
+      out[0] = boat;
+      return Math.hypot(boat.x - x, boat.z - z) < r ? 1 : 0;
+    };
+    const wallSide = g.birds.filter((b) => b.state === ST.SWIM && b.lead < 0 && b.x > -39 && Math.abs(b.z - 10) < 30);
+    expect(wallSide.length).toBeGreaterThan(1);
+    for (let k = 0; k < 20 * 30; k++) {
+      boat.z -= 3 / 30;
+      F.update(1 / 30, th, cam(-10, 0));
+    }
+    for (const b of wallSide) {
+      expect(b.x).toBeLessThan(WATER_X);
+      expect(b.x).toBeGreaterThan(-32);
+    }
+  });
+
+  it('one mandarin drake, in the duck group of the Лебяжья канавка nearest its point', () => {
+    const pts = (z0) => {
+      const p = [];
+      for (let z = z0 - 12; z <= z0 + 12; z += 4) p.push(-36, z, -40, z);
+      return p;
+    };
+    const name = 'Лебяжья канавка';
+    const F = new Flocks(makeWorld());
+    F.pres = DAY;
+    F.density = 1;
+    F.mandarinAt = { x: -38, z: 50, water: /Лебяжья/ };
+    F.addTile('0_0', [
+      { kind: KIND.DUCK, x: -38, z: 0, r: 16, n: 8, seed: 21, pts: pts(0), name },
+      { kind: KIND.DUCK, x: -38, z: 45, r: 16, n: 8, seed: 22, pts: pts(45), name },
+      { kind: KIND.DUCK, x: -38, z: 60, r: 16, n: 8, seed: 23, pts: pts(60), name: 'Мойка' },
+    ]);
+    for (let k = 0; k < 5 * 30; k++) F.update(1 / 30, threatAt(-10, 30, 0), cam(-10, 30));
+    const ducks = F.active.filter((g) => g.kind === KIND.DUCK).sort((a, b) => a.site.z - b.site.z);
+    expect(ducks.length).toBe(3);
+    const mandarins = ducks.map((g) => g.birds.filter((b) => b.look === LOOK.MANDARIN).length);
+    expect(mandarins).toEqual([0, 1, 0]);
+  });
+
   it('the noon gun lifts the pigeons within range', () => {
     const F = newFlocks([pigeonSite(0, 0, 20)]);
     F.gun = { x: 340, z: 0, range: 1500 };
@@ -419,6 +491,32 @@ describe('birds: drawing', () => {
     for (let k = 0; k < 30 * 20; k++) S.update(1 / 30, { x: 0, y: 1.7, z: 0 }, 600);
     expect(S.counts.flocks).toBeGreaterThan(0);
     for (const f of S.flocks.values()) expect(Math.hypot(f.cx, f.cz)).toBeGreaterThan(150);
+  });
+
+  it('winter dusk: the crows wheel over their roost garden, then drop into its trees before going out of sight', () => {
+    const W = makeWorld();
+    W.isWater = () => false;
+    const S = new SkyBirds(W);
+    S.roosts = [{ x: 400, z: -300, r: 60 }];
+    S.density = 1;
+    S.day = 340;
+    S.pres = presence({ day: 340, hour: 16.2, sunAlt: -2 });
+    expect(S.pres.crowRoost).toBeGreaterThan(0.5);
+    for (let k = 0; k < 30 * 30; k++) S.update(1 / 30, { x: 0, y: 1.7, z: 0 }, 900);
+    const crows = [...S.flocks.values()].filter((f) => f.kind === SKY.CROWS);
+    expect(crows.length).toBe(1);
+    const f = crows[0];
+    expect(f.birds.length).toBeGreaterThan(20);
+    for (const b of f.birds) expect(Math.hypot(b.x - 400, b.z + 300)).toBeLessThan(60 * 1.15 + 25 + 20 + 1);
+    // night falls: nobody fades while still high over the roofs
+    S.pres = presence({ day: 340, hour: 17, sunAlt: -9 });
+    let highFading = 0;
+    for (let k = 0; k < 30 * 90; k++) {
+      S.update(1 / 30, { x: 0, y: 1.7, z: 0 }, 900);
+      for (const b of f.birds) if (b.fadeTo === 0 && b.fade < 0.95 && b.y > 32) highFading++;
+    }
+    expect(highFading).toBe(0);
+    expect(S.flocks.has(f.key)).toBe(false);
   });
 
   it('far flocks keep above a cathedral under their circle', () => {

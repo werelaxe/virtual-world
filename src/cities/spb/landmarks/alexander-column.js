@@ -55,7 +55,9 @@ function reliefPanel(g, k, side, M, env) {
     }
   }
   if (g.near) {
-    // flattened figures: the depth of a high relief
+    // flattened figures: the depth of a high relief. Their raised surfaces are worn lighter than the dark
+    // ground of the panel, which is what makes a dark bronze relief readable from the square
+    g.mat(k.mat(k.KIND.bronze, '#5E5544'));
     const fig = (x, y, o, rot = 0, lean = 0) => {
       g.push().at(x, y, 0.07).scale(1, 1, 0.32).rotY(rot).rotZ(lean);
       const r = g.figure(o);
@@ -329,7 +331,7 @@ export function build(k, env) {
     h: 4.26,
     pose: 'pointUp',
     robe: 'long',
-    wings: { span: 0.62, raise: -58, sweep: 62 },
+    wings: { span: 0.56, raise: -62, sweep: 76 },
     holdL: { type: 'cross', h: 6.4 / 4.26, w: 0.44 },
   });
   if (g.far) {

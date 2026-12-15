@@ -29,6 +29,28 @@ export const FEEDING = Object.freeze({
   ]),
 });
 
+/**
+ * Winter roosts of the crows (life.md 7.1: "from October to March they gather at dusk, wheeling and calling for
+ * 20–30 min before dropping into park trees"): the densest stands of tall trees of the big gardens, found in the
+ * baked props with tools/dump_area.py (mean tree height 17–20 m). `r` radius of the wheeling flock, metres.
+ */
+export const ROOSTS = Object.freeze({
+  spb: Object.freeze([
+    Object.freeze({ lat: 59.944, lon: 30.3357, r: 70 }), // Летний сад
+    Object.freeze({ lat: 59.94, lon: 30.3335, r: 60 }), // Михайловский сад
+    Object.freeze({ lat: 59.9455, lon: 30.3722, r: 70 }), // Таврический сад
+    Object.freeze({ lat: 59.936, lon: 30.3065, r: 50 }), // Александровский сад
+  ]),
+});
+
+/**
+ * The easter egg with a source (life.md 7.1, [S:DPB]): one mandarin drake among the mallards of the Лебяжья
+ * канавка. A point on the canal (checked in the baked water, which names it) and a pattern for the water's name.
+ */
+export const MANDARIN = Object.freeze({
+  spb: Object.freeze({ lat: 59.9449, lon: 30.3333, water: /Лебяжья/ }),
+});
+
 /** Speed of sound, m/s. */
 export const SOUND_SPEED = 340;
 

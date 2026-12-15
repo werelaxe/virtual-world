@@ -97,6 +97,7 @@ export function createKit() {
     profiles: solids.profiles,
     entasis: orders.entasis,
     eachSegment: orders.eachSegment,
+    arcPath: orders.arcPath,
     archPoints: solids.archPoints,
     openingOutline: solids.openingOutline,
     domeProfile: domes.domeProfile,

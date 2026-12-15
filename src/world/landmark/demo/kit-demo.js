@@ -75,7 +75,7 @@ export function build(k, env) {
   g.mat(M.plaster('#EDE6D6'));
   g.stylobate({ w: 22, d: 22, n: 3, rise: 0.18, run: 0.4 });
   g.cyl({ r: 9, h: 9, y: 1.1, segments: g.seg(48, 24, 12) });
-  g.colonnade({ path: circle(10.6, 16), closed: true, n: 16, order: 'ionic', h: 8, y: 1.1, entablature: { h: 1.3 }, mat: M.trim });
+  g.colonnade({ path: k.arcPath({ r: 10.6, n: 32 }), closed: true, n: 16, order: 'ionic', h: 8, y: 1.1, entablature: { h: 1.3 }, mat: M.trim });
   const dr = g.drum({ r: 7, h: 5, n: 12, y: 10.4, mat: M.plaster('#EDE6D6'), trimMat: M.trim, pilasters: { order: 'tuscan', w: 0.6 } });
   g.push().at(0, dr.top, 0);
   const d = g.dome({ type: 'hemisphere', r: 7.4, h: 7, mat: M.goldRibs(24), top: 1.5 });
@@ -197,13 +197,4 @@ export function build(k, env) {
   g.wall({ path: [[-8, -3.2], [8, -3.2]], h: 6 });
   g.pop();
   return g;
-}
-
-function circle(r, n) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const a = (-i / n) * 2 * Math.PI;
-    out.push([r * Math.sin(a), r * Math.cos(a)]);
-  }
-  return out;
 }

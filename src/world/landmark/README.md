@@ -142,7 +142,10 @@ by the shader, fades out with distance so it never shimmers): `flutes` (param = 
 and volutes) → `{ d, h, top, abacus }`. `pilaster({ w, proj, half })` on a wall plane.
 `entablature({ path | w, closed, y, h, order, proj, depth, dentils, modillions, triglyphs, mat })`.
 `pediment({ w, rise, x, y, z, recess, depth, roofMat, type: 'triangle'|'segment' })` → `{ apex, tympanum }`.
-`colonnade({ path | w, n | spacing, order, h, d, y, entablature, skip })`.
+`colonnade({ path | w, closed, n | spacing, order, h, d, y, entablature, skip })`: a straight row, or curved
+along a longer path: `k.arcPath({ r, n, from, to, x, z })` gives a circle or an arc (degrees from +z towards +x,
+listed the right way round), e.g. a drum peristyle `colonnade({ path: k.arcPath({ r: 14, n: 48 }), closed: true,
+n: 24, order: 'corinthian', h: 14 })`, or a semicircular colonnade with `from: -90, to: 90`.
 `portico({ x, y, z, w, n, depth, order, h, steps, sideColumns, pilasters, entablature, pediment, attic })`.
 `arcade({ w, h, n, pier, openH, head, depth, archivolt, imposts, keystones, through })`.
 `balustrade({ path | w, closed, y, h, spacing, pedestals, thick })` → `{ posts }` (stand vases on them).
@@ -198,6 +201,11 @@ Your `build` runs three times, `env.lod` = `'near'`, `'mid'`, `'far'`. The kit l
 All landmarks together with Palace Square in view: about 900 000 triangles and 40 draw calls. Smaller monuments
 far less (the column: 125 000 / 10 000 / 900). The far level must keep the silhouette that identifies the
 building from across the river: domes, spires, crosses, the angel's cross. `npm run lm` prints the numbers.
+
+Shadows: while the near level is on screen, the **mid level throws the shadow** (setting «Упрощённые тени
+памятников», on in every preset but ultra), so the shadow maps draw a tenth of the triangles. Keep the mid
+level's volumes where the near ones are (same outline, heights, cornices, column axes): a mid volume that
+sticks out of the near one shades it wrongly.
 
 ## 5. Night
 

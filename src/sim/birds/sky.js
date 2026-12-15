@@ -44,6 +44,10 @@ class SkyFlock {
     this.floor = -Infinity;
     this.floorS = -Infinity;
     this.floorT = 0;
+    /** Crows: radius over their roost garden (0: no roost); settling into its trees, and for how long. */
+    this.roost = 0;
+    this.settling = false;
+    this.settleT = 0;
   }
 }
 
@@ -64,6 +68,18 @@ export class SkyBirds {
     this.counts = { flocks: 0, birds: 0 };
     this._scanT = 0;
     this._keys = new Set();
+    /**
+     * Winter roosts of the crows, world `{x, z, r}`: the dusk flocks wheel over these gardens and drop into
+     * their trees. Empty: any cell may host one.
+     * @type {{x: number, z: number, r: number}[]}
+     */
+    this.roosts = [];
+  }
+
+  /** @returns {{x: number, z: number, r: number}|null} the roost whose centre lies in cell (i, j) */
+  _roostIn(i, j) {
+    for (const r of this.roosts) if (Math.floor(r.x / CELL) === i && Math.floor(-r.z / CELL) === j) return r;
+    return null;
   }
 
   /**
@@ -125,10 +141,14 @@ export class SkyBirds {
           share = 0.55 * Math.max(P.gullHerring, P.gullBh, P.gullCommon) * (1 - 0.4 * P.gullRaft);
         } else {
           const v = (seed >>> 8) / 16777216;
-          if (swiftOut > 0 && v < 0.35) {
+          const roost = P.crowRoost > 0 && this.roosts.length > 0 ? this._roostIn(i, j) : null;
+          if (roost !== null) {
+            kind = SKY.CROWS;
+            share = 0.9 * P.crowRoost;
+          } else if (swiftOut > 0 && v < 0.35) {
             kind = SKY.SWIFTS;
             share = 0.5 * swiftOut;
-          } else if (P.crowRoost > 0 && v > 0.8) {
+          } else if (P.crowRoost > 0 && v > 0.8 && this.roosts.length === 0) {
             kind = SKY.CROWS;
             share = 0.6 * P.crowRoost;
           } else {
@@ -141,8 +161,11 @@ export class SkyBirds {
         const f = this.flocks.get(key);
         if (want) {
           keys.add(key);
-          if (!f && d > 150) this._make(kind, key, cx, cz, seed);
-          else if (f && f.dying && f.kind === kind) {
+          if (!f && d > 150) {
+            const roost = kind === SKY.CROWS ? this._roostIn(i, j) : null;
+            if (roost !== null) this._make(kind, key, roost.x, roost.z, seed, roost.r);
+            else this._make(kind, key, cx, cz, seed);
+          } else if (f && f.dying && f.kind === kind && !f.settling) {
             f.dying = false;
             for (const b of f.birds) b.fadeTo = 1;
           }
@@ -155,12 +178,15 @@ export class SkyBirds {
       if (d > (f.kind === SKY.GULLS ? far : range) + CELL) this._drop(f);
       else if (!f.dying) {
         f.dying = true;
-        for (const b of f.birds) b.fadeTo = 0;
+        // a roost flock does not fade in the air: it spirals down and drops into the trees (see _move)
+        if (f.roost > 0) f.settling = true;
+        else for (const b of f.birds) b.fadeTo = 0;
       }
     }
   }
 
-  _make(kind, key, cx, cz, seed) {
+  /** @param {number} [roost] radius over a roost garden, or 0 */
+  _make(kind, key, cx, cz, seed, roost = 0) {
     const W = this.world;
     const f = new SkyFlock(kind, key, cx, cz, seed);
     const R = f.rng;
@@ -192,9 +218,10 @@ export class SkyBirds {
       case SKY.CROWS:
         n = R.int(40, 120);
         sp = SP.CROW;
-        f.R = R.range(40, 90);
+        f.R = roost > 0 ? roost * R.range(0.8, 1.15) : R.range(40, 90);
         f.H = roof + R.range(10, 35);
         f.v = R.range(10, 13);
+        f.roost = roost;
         break;
       default:
         break;
@@ -272,7 +299,7 @@ export class SkyBirds {
     // the circle wanders over its cell and drifts with the wind; screaming parties of swifts race along the
     // streets and over the roofs far beyond their cell
     const sw = f.kind === SKY.SWIFTS;
-    const A = sw ? 170 : 60;
+    const A = sw ? 170 : f.roost > 0 ? 25 : 60;
     const wf = sw ? 2.6 : 1;
     const wx = Math.sin(t * 0.011 * wf + f.wander) * A + this.wind.x * 4;
     const wz = Math.cos(t * 0.013 * wf + f.wander * 1.7) * A + this.wind.z * 4;
@@ -285,8 +312,11 @@ export class SkyBirds {
       const W = this.world;
       // a ring a little wider than the circle, so the flock is up before it gets there
       let top = W.top(cx, cz);
-      for (let ring = 0; ring < 3; ring++) {
-        const r = (f.R + (f.kind === SKY.GULLS ? 0.5 * f.R : 15)) * (ring ? 1 : 0.5) + ring * ring * 25;
+      const rings = f.settling ? 2 : 3;
+      for (let ring = 0; ring < rings; ring++) {
+        const r = f.settling
+          ? f.R * (ring ? 1.25 : 0.5)
+          : (f.R + (f.kind === SKY.GULLS ? 0.5 * f.R : 15)) * (ring ? 1 : 0.5) + ring * ring * 25;
         const n = 6 + ring * 8;
         for (let k = 0; k < n; k++) {
           const a = ((k + ring * 0.5) / n) * TAU;
@@ -295,6 +325,14 @@ export class SkyBirds {
       }
       f.floor = top + 8;
       if (f.floorS === -Infinity) f.floorS = f.floor;
+    }
+    if (f.settling) {
+      // the roost at nightfall: the flock spirals down over the garden into the crowns (about 20 m), and only
+      // there, among the branches, do the birds go out of sight
+      f.settleT += dt;
+      f.H = Math.max(18, f.H - dt * 1.5);
+      f.R = Math.max(25, f.R - dt * 4);
+      if (f.H <= 22 || f.settleT > 45) for (const b of f.birds) b.fadeTo = 0;
     }
     f.floorS += Math.max(-dt * 2, Math.min(dt * 8, f.floor - f.floorS));
     const w = (f.v / f.R) * f.dir;

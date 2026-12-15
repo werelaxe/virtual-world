@@ -588,10 +588,11 @@ def _chains(ks: list[int], net: list[Seg]) -> list[tuple[tuple[int, bool], tuple
 
 
 def _extend(net: list[Seg], node_ends: dict, k_end: int, at_end: bool, need: float, kind: str,
-            stop_at_bridge: bool = False):
+            stop_at_bridge: bool = False, max_turn: float = 50.0):
     """Walk outwards from a chain end along the straightest continuation for `need` metres.
 
-    Stops at a dead end, at a sharp turn, at another bridge way or (roads) at a junction with another street.
+    Stops at a dead end, at a turn sharper than `max_turn` degrees, at another bridge way or (roads) at a
+    junction with another street.
     Returns (length gained, [(way index, s0, s1)], polyline points starting at the chain end, hit) where `hit`
     is the index of the bridge way that ended the walk (only reported with `stop_at_bridge`, and then the
     pieces are whole ways: the gap between two bridges).
@@ -617,7 +618,7 @@ def _extend(net: list[Seg], node_ends: dict, k_end: int, at_end: bool, need: flo
                 continue
             d = _dir_at(s, e)                    # direction pointing out of s at this node, i.e. back at us
             cos = -(d[0] * out_dir[0] + d[1] * out_dir[1])
-            if cos > math.cos(math.radians(50)) and (best is None or cos > best[0]):
+            if cos > math.cos(math.radians(max_turn)) and (best is None or cos > best[0]):
                 best = (cos, k, e)
         if best is None:
             break
@@ -913,15 +914,26 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
                     continue      # the deck is low enough where the way leaves it
             fam = _ramp_family(w)
             want = min(RAMP_MAX, 1.5 * H / RAMP_SLOPE[fam])
-            pieces, pts = _walk_from(net, node_ends, kw, sE, sign, want)
+            # stairs and paths turn at landings and at their foot: their ramp may follow them round corners
+            pieces, pts = _walk_from(net, node_ends, kw, sE, sign, want,
+                                     max_turn=110.0 if fam in ("steps", "foot") else 50.0)
+            # the walk stops where another deck or ramp already carries the way (two ramps walking one path
+            # towards each other from both ends)
+            for q, (kk, a2, c2) in enumerate(pieces):
+                if any(min(c2, y) - max(a2, x) > 0.05 for x, y in claimed.get(kk, ())):
+                    keep = sum(c3 - a3 for _, a3, c3 in pieces[:q])
+                    pieces = pieces[:q]
+                    pts = line_substring(pts, 0.0, keep) if keep > 0.05 else pts[:1]
+                    break
             if not pieces:
                 continue
             line = LineString(pts)
             Lw = line.length
             if Lw < 1.0:
                 continue
-            # stairs mapped too short for their height: as steep as a deck may be (75 %); the rest stays a step at E
-            H = min(H, 0.5 * Lw)
+            # a way mapped too short for the height: as steep as a deck may be (75 % at the steepest point, 120 %
+            # for stairs: 80 % on average, about 39 degrees); the rest stays a step at E
+            H = min(H, (0.8 if fam == "steps" else 0.5) * Lw)
             if H <= END_STEP:
                 continue
             (x0, y0), (x1, y1) = pts[0], pts[1]
@@ -955,7 +967,8 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
     return n
 
 
-def _walk_from(net: list[Seg], node_ends: dict, k: int, s: float, sign: int, need: float):
+def _walk_from(net: list[Seg], node_ends: dict, k: int, s: float, sign: int, need: float,
+               max_turn: float = 50.0):
     """Walk `need` metres from position `s` of way `k` in direction `sign` (+1 forward), then on along the
     straightest continuation of the same family. Returns ([(way index, s0, s1)], polyline points)."""
     seg = net[k]
@@ -977,7 +990,8 @@ def _walk_from(net: list[Seg], node_ends: dict, k: int, s: float, sign: int, nee
             pts += sub[1:]
         got, reached = s - s0, s0 <= 1e-6
     if got < need and reached and pieces:
-        g2, p2, pts2, _ = _extend(net, node_ends, k, sign > 0, need - got, _fam_group(seg.fam))
+        g2, p2, pts2, _ = _extend(net, node_ends, k, sign > 0, need - got, _fam_group(seg.fam),
+                                  max_turn=max_turn)
         pieces += p2
         pts += pts2[1:]
     return pieces, pts

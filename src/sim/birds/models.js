@@ -293,6 +293,49 @@ function wings(b, w, stand) {
         }
       }
     }
+    if (w.fingers) fingers(b, w, side, cols[cols.length - 1]);
+  }
+}
+
+/**
+ * The slotted primaries of a broad wing (crows): narrow feathers fanned out beyond the last station, with gaps
+ * between them, the corvid's "fingers". Folded, each collapses onto the tip of the folded wing.
+ * @param {Builder} b @param {Object} w wing description with `fingers` `{len: number[], fan: [front, back]
+ *   (rad, positive sweeps back), fill: 0..1 share of the tip chord under feathers}`
+ * @param {number} side @param {number[]} tip vertex indices of the tip column at chord 0, 0.42, 1
+ */
+function fingers(b, w, side, tip) {
+  const F = w.fingers;
+  const n = F.len.length;
+  const [s0, le, te] = w.st[w.st.length - 1];
+  const f = b.fold;
+  const foldAt = (c) => {
+    const i = c < 0.42 ? tip[0] : tip[1];
+    const j = c < 0.42 ? tip[1] : tip[2];
+    const t = c < 0.42 ? c / 0.42 : (c - 0.42) / 0.58;
+    return V(f[i * 3] + (f[j * 3] - f[i * 3]) * t, f[i * 3 + 1] + (f[j * 3 + 1] - f[i * 3 + 1]) * t, f[i * 3 + 2] + (f[j * 3 + 2] - f[i * 3 + 2]) * t);
+  };
+  const x0 = w.shoulder[0] + s0 * w.half;
+  const y0 = w.shoulder[1];
+  for (let k = 0; k < n; k++) {
+    const cm = (k + 0.5) / n;
+    const ca = cm - (0.5 * F.fill) / n;
+    const cb = cm + (0.5 * F.fill) / n;
+    const zc = (c) => w.shoulder[2] + le + (te - le) * c;
+    const ang = F.fan[0] + (F.fan[1] - F.fan[0]) * cm;
+    const len = F.len[k];
+    const ax = x0 + len * Math.cos(ang);
+    const az = zc(cm) - len * Math.sin(ang);
+    const sa = s0 + (ax - x0) / w.half;
+    const a = w.paint(1, cm);
+    const at = (c, sx) => ({ wing: side * (1 + sx), aux: c, region: a[0], under: a[1], shade: a[2] !== undefined ? a[2] : 1 });
+    const A = b.vert(V(side * x0, y0, zc(ca)), foldAt(ca), at(ca, s0));
+    const B = b.vert(V(side * x0, y0, zc(cb)), foldAt(cb), at(cb, s0));
+    const tipFold = foldAt(cm);
+    tipFold[1] -= 0.002;
+    const C = b.vert(V(side * ax, y0 - 0.004 * len / 0.08, az), tipFold, at(cm, sa));
+    if (side > 0) b.tri(A, C, B);
+    else b.tri(A, B, C);
   }
 }
 
@@ -698,16 +741,18 @@ function buildCrow() {
     b,
     {
       shoulder: [0.045, 0.025, 0.06],
-      half: 0.455,
+      half: 0.4,
       camber: 0.018,
       st: [
         [0, 0.06, -0.14],
-        [0.25, 0.075, -0.142],
-        [0.5, 0.08, -0.128],
-        [0.75, 0.055, -0.112],
-        [0.92, 0.012, -0.088],
-        [1, -0.04, -0.072],
+        [0.28, 0.075, -0.142],
+        [0.56, 0.08, -0.128],
+        [0.8, 0.066, -0.116],
+        [0.93, 0.05, -0.106],
+        [1, 0.036, -0.098],
       ],
+      // the broad, blunt hand ends in five slotted primaries spread like fingers, the corvid silhouette
+      fingers: { len: [0.045, 0.075, 0.085, 0.075, 0.05], fan: [-0.3, 0.5], fill: 0.62 },
       paint: (s, c) => [R.WING, R.UNDERWING, 0.92 + 0.08 * (1 - c)],
       rest: { o: [0.238 - DROP, 0.095], rear: [-0.125, -0.3], down: [-0.095, 0.03], pad: 0.007 },
     },

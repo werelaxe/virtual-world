@@ -26,7 +26,7 @@
 import { SP, SPECIES, LOOK, LOOKS, STRIDE, pickLook } from './species.js';
 import { KIND } from './sites.js';
 import { Rng, seedFrom } from '../../core/rng.js';
-import { FM, startOrbit, flightPoint, landOrbit, startCurve, attitude, orbitPoint } from './flight.js';
+import { FM, startOrbit, flightPoint, landOrbit, startCurve, curveAt, attitude, orbitPoint } from './flight.js';
 
 /**
  * What the birds ask the world.
@@ -66,6 +66,9 @@ const smooth = (a, b, x) => {
 const wrap = (a) => (a > Math.PI ? a - TAU : a < -Math.PI ? a + TAU : a);
 const _p = { x: 0, y: 0, z: 0 };
 const _q = { x: 0, y: 0, z: 0 };
+const _c = { x: 0, y: 0, z: 0 };
+/** Candidate circuits of `_planCircuit`. */
+const _cands = Array.from({ length: 10 }, () => ({ score: 0, score2: 0, cx: 0, cz: 0, H: 0, climb: 0, th0: 0, w: 0 }));
 
 let _serial = 0;
 
@@ -145,6 +148,14 @@ export class Bird {
     this.tcz = 0;
     this.tR = 30;
     this.tH = 15;
+    // a route of several curves that keeps clear of the roofs (Flocks._route): legs still to fly after this one,
+    // the index of the current leg, the second waypoint, the destination with its h2, the speed
+    this.rl = 0;
+    this.leg = 0;
+    this.w2x = this.w2y = this.w2z = 0;
+    this.dx3 = this.dy3 = this.dz3 = 0;
+    this.rh2 = 0;
+    this.rv = 12;
     return this;
   }
 }
@@ -167,6 +178,8 @@ const KIND_SP = {
 
 /** Kinds that live in the air or over water: simulated and drawn to the sky distance. */
 const AIRY = new Set([KIND.GULL_AIR]);
+/** Groups that live on the ground (their centre must be open ground). */
+const GROUNDED = new Set([KIND.PIGEON, KIND.CROW, KIND.SPARROW, KIND.JACKDAW]);
 /** Ground groups that a passing car or tram sends up (the `vehicles` hook). */
 const ROADSIDE = new Set([KIND.PIGEON, KIND.CROW, KIND.SPARROW]);
 
@@ -216,6 +229,8 @@ export class Group {
     /** The nearest moving vehicle, as a threat (`Flocks.vehicles`); refreshed a few times a second. */
     this.veh = null;
     this.vehT = 0;
+    /** Ducks: seconds to the next look for a passing boat. */
+    this.boatT = 0;
   }
 }
 
@@ -258,6 +273,12 @@ export class Flocks {
     this.draw = { distance: 150, sky: 600, full: 60, sprite: 200 };
     /** Noon gun: world position and range, or null. */
     this.gun = null;
+    /**
+     * Where the one mandarin drake of the city swims (life.md 7.1: the Лебяжья канавка): `{x, z, water}` with a
+     * pattern for the name of the water, or null. It joins the duck group of that water nearest to the point.
+     * @type {{x: number, z: number, water: RegExp}|null}
+     */
+    this.mandarinAt = null;
     /** Boats near a point, for gulls to follow: `(x, z, r, out[]) => count` with out entries `{x, z, hx, hz, speed}`. */
     this.boats = null;
     this._boatList = [];
@@ -419,6 +440,7 @@ export class Flocks {
   _activate(g) {
     const W = this.world;
     g.active = true;
+    if (GROUNDED.has(g.kind)) this._openGround(g);
     g.y = W.ground(g.x, g.z, 6);
     if (g.kind === KIND.DUCK || g.kind === KIND.GULL_AIR) g.y = W.waterY(g.x, g.z);
     g.yOk = true;
@@ -435,12 +457,37 @@ export class Flocks {
     }
     if (g.kind === KIND.DUCK) {
       g.ducklings = g.u < 0.35;
-      g.mandarin = /Лебяжья/.test(g.site.name || '') && g.u < 0.8;
+      g.mandarin = this._mandarinGroup(g);
     }
     // populate in place: the group is at the edge of the draw distance (or the player has just arrived)
     const n = this._target(g);
     g.target = n;
     for (let k = 0; k < n; k++) this._spawn(g, false);
+  }
+
+  /**
+   * A ground group whose centre the site finder put under a house of the next tile (a tile only knows its own
+   * buildings) moves to the nearest open ground within 20 m.
+   */
+  _openGround(g) {
+    const W = this.world;
+    const ok = (x, z) => {
+      const y = W.ground(x, z, 6);
+      return W.top(x, z) < y + 1.5 && !W.isWater(x, z);
+    };
+    if (ok(g.x, g.z)) return;
+    for (let r = 2; r <= 20; r += 2) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * TAU + r;
+        const x = g.x + Math.cos(a) * r;
+        const z = g.z + Math.sin(a) * r;
+        if (ok(x, z)) {
+          g.x = x;
+          g.z = z;
+          return;
+        }
+      }
+    }
   }
 
   _deactivate(g) {
@@ -674,7 +721,13 @@ export class Flocks {
       b.ocy = sy - b.oH;
       return;
     }
-    startCurve(b, sx, sy, sz, b.hx, b.hy, b.hz, 0, 6, b.speedAir);
+    // already under way towards its place, over the roofs
+    const l = Math.hypot(b.hx - sx, b.hz - sz) || 1;
+    b.vx = ((b.hx - sx) / l) * b.speedAir;
+    b.vy = 0;
+    b.vz = ((b.hz - sz) / l) * b.speedAir;
+    b.fm = FM.CURVE;
+    this._route(b, b.hx, b.hy, b.hz, 0, 6, b.speedAir, 2, b.next);
     b.yaw = Math.atan2(b.hx - sx, -(b.hz - sz));
   }
 
@@ -908,8 +961,150 @@ export class Flocks {
     const ty = Math.max(b.y + 25, this.world.top(tx, tz) + 25);
     this._releasePerch(g, b);
     this._takeoff(b);
-    startCurve(b, b.x, b.y, b.z, tx, ty, tz, 3, 0, b.speedAir, 1);
-    b.next = NX.REMOVE;
+    this._route(b, tx, ty, tz, 3, 0, b.speedAir, 1, NX.REMOVE);
+  }
+
+  /**
+   * Fly along a curve to a point, keeping clear of the roofs: one curve when it is clear, else up over the
+   * highest roof on the way, across, and down (two or three curves joined without a kink in speed).
+   * Call after `_takeoff`; sets `b.next`.
+   */
+  _route(b, x3, y3, z3, h1, h2, speed, ease, next) {
+    const W = this.world;
+    const x0 = b.x;
+    const y0 = b.y;
+    const z0 = b.z;
+    const flying = b.fm !== FM.NONE && Math.hypot(b.vx, b.vy, b.vz) > 2;
+    b.next = next;
+    b.rl = 0;
+    b.leg = 0;
+    const lands = ease === 0 || ease === 2;
+    startCurve(b, x0, y0, z0, x3, y3, z3, h1, h2, speed, ease);
+    if (flying) this._carryOn(b, lands);
+    if (this._curveClear(b)) return;
+    const dx = x3 - x0;
+    const dz = z3 - z0;
+    const L = Math.hypot(dx, dz);
+    if (L < 2) return;
+    const ux = dx / L;
+    const uz = dz / L;
+    // the highest roof along the way, away from the two ends (every 3 m: a lane between two houses is 6 m wide)
+    const n = Math.min(320, Math.max(4, Math.ceil(L / 3)));
+    let M = -Infinity;
+    for (let k = 1; k < n; k++) {
+      const d = (k / n) * L;
+      if (d < 1.5 || L - d < 3) continue;
+      const t = W.top(x0 + ux * d, z0 + uz * d);
+      if (t > M) M = t;
+    }
+    const H = Math.max(M + 6, Math.min(y0, y3) + 1);
+    const v = Math.max(3, speed);
+    b.rv = v;
+    b.dx3 = x3;
+    b.dy3 = y3;
+    b.dz3 = z3;
+    b.rh2 = h2;
+    // climb and descend as steeply as the houses next to the two ends require
+    let a1 = Math.min(0.4 * L, Math.max(4, Math.abs(H - y0) * 0.9));
+    const down = y3 < H - 2;
+    let a2 = down ? Math.min(0.4 * L, Math.max(4, (H - y3) * 0.9)) : 0;
+    for (let k = 1; k < n; k++) {
+      const d = (k / n) * L;
+      if (d > a1 && L - d > a2) continue;
+      const t = W.top(x0 + ux * d, z0 + uz * d) + 2;
+      if (d <= a1 && d >= 1.5 && t > y0 && H > t) a1 = Math.max(1.5, Math.min(a1, (d * (H - y0)) / (t - y0)));
+      const e = L - d;
+      if (down && e <= a2 && e >= 3 && t > y3 && H > t) a2 = Math.max(1.5, Math.min(a2, (e * (H - y3)) / (t - y3)));
+    }
+    if (a1 + a2 > L * 0.9) {
+      a1 = L * 0.5;
+      a2 = down ? L * 0.5 : 0;
+    }
+    // first leg: up to the cruising height
+    const w1x = x0 + ux * a1;
+    const w1z = z0 + uz * a1;
+    startCurve(b, x0, y0, z0, w1x, H, w1z, 0, 0.3 * (H - y0), v, flying ? 3 : 1);
+    if (flying) this._carryOn(b, false);
+    else b.bT = Math.max(0.6, (2 * Math.hypot(a1, H - y0)) / v);
+    if (down) {
+      b.w2x = x3 - ux * a2;
+      b.w2y = H;
+      b.w2z = z3 - uz * a2;
+      b.rl = 2;
+    } else b.rl = 1;
+  }
+
+  /** The next leg of a route. */
+  _nextLeg(b) {
+    b.rl--;
+    b.leg++;
+    const x0 = b.x;
+    const y0 = b.y;
+    const z0 = b.z;
+    const v = b.rv;
+    if (b.rl > 0) {
+      // across, level
+      startCurve(b, x0, y0, z0, b.w2x, b.w2y, b.w2z, 0, 0, v, 3);
+      b.bT = Math.max(0.3, Math.hypot(b.w2x - x0, b.w2z - z0) / v);
+    } else {
+      // down to the destination, slowing (or on, at speed, when the route goes on beyond it)
+      const land = b.next !== NX.REMOVE && b.next !== NX.ORBIT;
+      startCurve(b, x0, y0, z0, b.dx3, b.dy3, b.dz3, 0.3 * (y0 - b.dy3), b.rh2, v, land ? 2 : 3);
+      const len = Math.hypot(b.dx3 - x0, b.dy3 - y0, b.dz3 - z0);
+      b.bT = Math.max(0.5, ((land ? 2 : 1) * len) / v);
+    }
+  }
+
+  /**
+   * Start the curve in the direction the bird is already flying, at its speed (no kink when a route begins);
+   * `lands`: slowing down to the end of it.
+   */
+  _carryOn(b, lands) {
+    const v = Math.hypot(b.vx, b.vy, b.vz);
+    const len = Math.hypot(b.lx - b.p0x, b.ly - b.p0y, b.lz - b.p0z);
+    b.bT = Math.max(0.4, ((lands ? 2 : 1) * len) / Math.max(3, v));
+    b.bEase = lands ? 2 : 3;
+    const k = b.bT / (lands ? 6 : 3);
+    b.b1x = b.p0x + b.vx * k;
+    b.b1y = b.p0y + b.vy * k;
+    b.b1z = b.p0z + b.vz * k;
+  }
+
+  /**
+   * Leave the circle for the place in (hx, hy, hz): a glide off the circle when the way there is clear of the
+   * roofs, else a route over them.
+   */
+  _landFrom(b, next) {
+    const W = this.world;
+    const dx = b.hx - b.x;
+    const dz = b.hz - b.z;
+    const L = Math.hypot(dx, dz);
+    let clear = true;
+    for (let k = 1; k < 12 && clear; k++) {
+      const s = k / 12;
+      if ((1 - s) * L < 3) break;
+      const y = b.y + (b.hy - b.y) * s;
+      if (y < W.top(b.x + dx * s, b.z + dz * s) + 1) clear = false;
+    }
+    if (clear) {
+      landOrbit(b, b.ft, b.hx, b.hy, b.hz, b.speedAir);
+      b.next = next;
+    } else this._route(b, b.hx, b.hy, b.hz, 0, 2, b.speedAir, 0, next);
+  }
+
+  /** Does the current curve keep clear of the roofs (away from its two ends)? */
+  _curveClear(b) {
+    const W = this.world;
+    const len = Math.hypot(b.lx - b.p0x, b.lz - b.p0z);
+    const n = Math.min(240, Math.max(20, Math.ceil(len / 3)));
+    for (let k = 1; k < n; k++) {
+      curveAt(b, k / n, _c);
+      const d0 = Math.hypot(_c.x - b.p0x, _c.z - b.p0z);
+      const d3 = Math.hypot(_c.x - b.lx, _c.z - b.lz);
+      if (d0 < 1.5 || d3 < 3) continue;
+      if (_c.y < W.top(_c.x, _c.z) + 1) return false;
+    }
+    return true;
   }
 
   _takeoff(b) {
@@ -942,13 +1137,22 @@ export class Flocks {
     if (b.fm === FM.ORBIT && b.ft > 0.5 && (b.T2 === Infinity || b.ft < b.T2 + b.T3 * 0.6)) {
       b.gT -= dt;
       if (b.gT <= 0) {
-        b.gT = 0.25;
-        b.gy = this.world.top(b.x, b.z);
+        // what is under the bird and what it flies into in the next two seconds
+        const W = this.world;
+        const v = this._view;
+        const near = v !== null && Math.abs(b.x - v.x) + Math.abs(b.z - v.z) < 120;
+        b.gT = near ? 0.12 : 0.3;
+        b.gy = Math.max(
+          W.top(b.x, b.z),
+          W.top(b.x + b.vx * 0.35, b.z + b.vz * 0.35),
+          W.top(b.x + b.vx, b.z + b.vz),
+          W.top(b.x + b.vx * 2, b.z + b.vz * 2),
+        );
       }
       const floor = b.gy + 1.5;
       if (b.y < floor) {
-        b.ocy += Math.min(floor - b.y, 6 * dt + (floor - b.y) * 0.2);
-        b.y = Math.max(b.y, floor - 0.5);
+        b.ocy += Math.min(floor - b.y, 12 * dt);
+        b.y = Math.max(b.y, Math.min(floor - 0.5, this.world.top(b.x, b.z) + 1));
       }
     }
     const k = dt > 0 ? 1 - Math.exp(-dt * 12) : 0;
@@ -963,7 +1167,8 @@ export class Flocks {
     let fold = 0;
     if (b.fm === FM.CURVE) {
       const u = b.bT > 0 ? b.ft / b.bT : 1;
-      fold = Math.max(1 - b.ft / 0.22, b.next === NX.REMOVE || b.next === NX.ORBIT ? 0 : smooth(0.88, 1, u));
+      const last = b.rl === 0 && b.next !== NX.REMOVE && b.next !== NX.ORBIT;
+      fold = Math.max(b.leg === 0 ? 1 - b.ft / 0.22 : 0, last ? smooth(0.88, 1, u) : 0);
     } else if (b.fm === FM.ORBIT) {
       fold = Math.max(1 - b.ft / 0.22, b.T2 === Infinity ? 0 : smooth(0.86, 1, (b.ft - b.T2) / Math.max(0.1, b.T3)));
     }
@@ -976,7 +1181,7 @@ export class Flocks {
       const wave = Math.sin(this.time * (0.35 + b.u * 0.3) + b.u * 40);
       want = wave > 1 - 2 * gl ? 0.08 : 1;
     }
-    if (b.ft < 1.2 || b.fold > 0.3) want = 1;
+    if ((b.ft < 1.2 && b.leg === 0) || b.fold > 0.3) want = 1;
     if (g.kind === KIND.GULL_AIR && this.wind) {
       // soaring on the wind: gulls beat less the stronger it blows
       const w = Math.hypot(this.wind.x, this.wind.z);
@@ -988,6 +1193,11 @@ export class Flocks {
 
   /** The path has ended. */
   _arrived(g, b) {
+    if (b.rl > 0) {
+      this._nextLeg(b);
+      return;
+    }
+    b.leg = 0;
     switch (b.next) {
       case NX.REMOVE:
         b.state = ST.GONE;
@@ -1154,8 +1364,7 @@ export class Flocks {
           if (g.kind === KIND.PIGEON && Math.hypot(threat.x - g.x, threat.z - g.z) > g.r + 6) {
             this._groundSpot(g, b, g.r * 0.8, _p);
             this._takeoff(b);
-            startCurve(b, b.x, b.y, b.z, _p.x, _p.y + b.lift, _p.z, 1.5, 3, b.speedAir * 0.7);
-            b.next = NX.GROUND;
+            this._route(b, _p.x, _p.y + b.lift, _p.z, 1.5, 3, b.speedAir * 0.7, 0, NX.GROUND);
             this._releaseRoof(g, b);
           } else {
             b.yaw = wrap(b.hyaw + R.range(-0.5, 0.5));
@@ -1232,7 +1441,6 @@ export class Flocks {
     const v = R.range(10, 14);
     const R0 = R.range(30, 60);
     const H0 = R.range(15, 30);
-    let best = Infinity;
     for (let sgn = -1; sgn <= 1; sgn += 2) {
       for (let r = 0; r < 5; r++) {
         const rot = [0, 0.6, -0.6, 1.3, -1.3][r];
@@ -1264,20 +1472,45 @@ export class Flocks {
           if (top > y) hit += top - y;
         }
         const score = hit * 10 + roof + Math.abs(rot) * 3;
-        if (score < best) {
-          best = score;
-          c.cx = cx;
-          c.cz = cz;
-          c.cy = g.y;
-          c.R = R0;
-          c.H = H;
-          c.climb = climb;
-          // the circle passes through the flock at angle th0, turning so that the flock leaves along (dx, dz)
-          c.th0 = Math.atan2(g.z - cz, g.x - cx);
-          c.w = (sgn > 0 ? -1 : 1) * (v / R0);
-        }
+        const q = _cands[sgn > 0 ? 5 + r : r];
+        q.score = score;
+        q.cx = cx;
+        q.cz = cz;
+        q.H = H;
+        q.climb = climb;
+        q.th0 = Math.atan2(g.z - cz, g.x - cx);
+        q.w = (sgn > 0 ? -1 : 1) * (v / R0);
       }
     }
+    // the best three looked at closely: the band the birds fly in (each keeps its offset from the flock), every
+    // 6 m, so that a column or a spire is not missed; the circle goes over the highest thing in it
+    _cands.sort((a, b) => a.score - b.score);
+    for (let k = 0; k < 3; k++) {
+      const q = _cands[k];
+      let roof = 0;
+      for (let ring = -1; ring <= 1; ring++) {
+        const rr = R0 + ring * (g.r + 4);
+        const m = Math.max(12, Math.ceil((TAU * rr) / 6));
+        for (let s = 0; s < m; s++) {
+          const a = (s / m) * TAU;
+          const h = W.top(q.cx + Math.cos(a) * rr, q.cz + Math.sin(a) * rr) - g.y;
+          if (h > roof) roof = h;
+        }
+      }
+      q.H = Math.max(q.H, roof + 5);
+      q.score2 = q.score + Math.max(0, q.H - H0) * 2;
+    }
+    let pick = _cands[0];
+    for (let k = 1; k < 3; k++) if (_cands[k].score2 < pick.score2) pick = _cands[k];
+    c.cx = pick.cx;
+    c.cz = pick.cz;
+    c.cy = g.y;
+    c.R = R0;
+    c.H = pick.H;
+    c.climb = Math.min(10, Math.max(pick.climb, pick.H / 3.5));
+    // the circle passes through the flock at angle th0, turning so that the flock leaves along (dx, dz)
+    c.th0 = pick.th0;
+    c.w = pick.w;
     c.dur = dur;
   }
 
@@ -1317,8 +1550,7 @@ export class Flocks {
         this._leave(g, b, { x: g.x, y: g.y, z: g.z });
         return;
       }
-      landOrbit(b, b.ft, b.hx, b.hy, b.hz, b.speedAir);
-      b.next = NX.PERCH;
+      this._landFrom(b, NX.PERCH);
       return;
     }
     const roof = g.roofline && g.roofline.active && g.roofline.perches ? g.roofline : null;
@@ -1335,8 +1567,7 @@ export class Flocks {
       b.hyaw = yaw;
       b.perch = k;
       P[k * 5 + 4] += 1;
-      landOrbit(b, b.ft, b.hx, b.hy, b.hz, b.speedAir);
-      b.next = NX.PERCH;
+      this._landFrom(b, NX.PERCH);
       return;
     }
     if (crowded) {
@@ -1353,8 +1584,7 @@ export class Flocks {
     b.hx = _p.x;
     b.hz = _p.z;
     b.hy = W.ground(_p.x, _p.z, g.y + 1) + b.lift;
-    landOrbit(b, b.ft, b.hx, b.hy, b.hz, b.speedAir);
-    b.next = NX.GROUND;
+    this._landFrom(b, NX.GROUND);
   }
 
   _threatNear(g) {
@@ -1415,8 +1645,7 @@ export class Flocks {
   /** A short flight from where the bird is to a point. */
   _hop(b, x, y, z, h1, h2, next) {
     this._takeoff(b);
-    startCurve(b, b.x, b.y, b.z, x, y, z, h1, h2, b.speedAir * 0.75);
-    b.next = next;
+    this._route(b, x, y, z, h1, h2, b.speedAir * 0.75, 0, next);
   }
 
   /* -------------------------------------------------------------------------------------- sparrows */
@@ -1545,8 +1774,7 @@ export class Flocks {
           const wz = g.az + R.range(-4, 4);
           const wy = W.waterY(wx, wz) + R.range(3, 6);
           this._takeoff(b);
-          startCurve(b, b.x, b.y, b.z, wx, wy, wz, -0.6, 0, b.speedAir * 0.8, 1);
-          b.next = NX.ORBIT;
+          this._route(b, wx, wy, wz, -0.6, 0, b.speedAir * 0.8, 1, NX.ORBIT);
           b.timer = R.range(30, 90);
           if (R.chance(0.6)) this._emit(b.sp === SP.GULL_BH ? 'gull_bh' : 'gull', b, 1);
         } else {
@@ -1562,8 +1790,7 @@ export class Flocks {
           const P = g.perches;
           const clear = P && Math.hypot(P[0] - threat.x, P[2] - threat.z) > 12;
           if (clear && this._freePerch(g, b)) {
-            landOrbit(b, b.ft, b.hx, b.hy, b.hz, b.speedAir);
-            b.next = NX.PERCH;
+            this._landFrom(b, NX.PERCH);
           } else b.timer = R.range(10, 30);
         }
       }
@@ -1585,7 +1812,8 @@ export class Flocks {
     }
     const wy = W.waterY(cx, cz);
     const R0 = R.range(14, 40);
-    const H = R.range(5, 22);
+    // over the houses of the banks when the circle reaches them
+    const H = Math.max(R.range(5, 22), this._roofAround(cx, cz, R0 + 6) - wy + 5);
     const c = { cx, cy: wy, cz, R: R0, w: (R.chance(0.5) ? 1 : -1) * (b.speedAir / R0), th0: R.range(-Math.PI, Math.PI), H, climb: fresh ? 0.01 : 6 };
     if (fresh) {
       startOrbit(b, 0, 0, 0, 0, 0, 0, c, 0, 0, 0, 0);
@@ -1631,22 +1859,30 @@ export class Flocks {
     }
     let R0 = R.range(12, g.site.big ? 45 : 28);
     let H = R.range(5, g.site.big ? 30 : 20);
-    // keep clear of the houses along the banks
+    // keep clear of the houses along the banks: a smaller circle, or over them
     const wy = W.waterY(cx, cz);
-    let roof = 0;
-    for (let s = 0; s < 8; s++) {
-      const a = (s / 8) * TAU;
-      const h = W.top(cx + Math.cos(a) * R0, cz + Math.sin(a) * R0) - wy;
-      if (h > roof) roof = h;
+    let roof = this._roofAround(cx, cz, R0 + 6) - wy;
+    if (roof > H - 3 && roof >= 32) {
+      R0 *= 0.6;
+      roof = this._roofAround(cx, cz, R0 + 6) - wy;
     }
-    if (roof > H - 3) {
-      if (roof < 32) H = roof + 4;
-      else R0 *= 0.6;
-    }
+    if (roof > H - 4) H = roof + 5;
     b.tcx = cx;
     b.tcz = cz;
     b.tR = R0;
     b.tH = H;
+  }
+
+  /** The highest roof on a circle and at its centre (12 points). */
+  _roofAround(cx, cz, r) {
+    const W = this.world;
+    let top = W.top(cx, cz);
+    for (let s = 0; s < 11; s++) {
+      const a = (s / 11) * TAU;
+      const t = W.top(cx + Math.cos(a) * r, cz + Math.sin(a) * r);
+      if (t > top) top = t;
+    }
+    return top;
   }
 
   /* ----------------------------------------------------------------------------------------- ducks */
@@ -1670,11 +1906,65 @@ export class Flocks {
           }
         }
         g.approach = bd < 15 * 15 ? 1 : -1;
+        if (g.approach > 0) {
+          // from there straight towards the player as far as the water goes, then a metre back from the wall
+          const L = Math.sqrt(bd);
+          if (L > 0.5) {
+            const ux = (threat.x - g.ax) / L;
+            const uz = (threat.z - g.az) / L;
+            let t = 0;
+            while (t + 0.5 < L && W.isWater(g.ax + ux * (t + 0.5), g.az + uz * (t + 0.5))) t += 0.5;
+            t = Math.max(0, t - 1.2);
+            g.ax += ux * t;
+            g.az += uz * t;
+          }
+        }
+        // they notice at once: everyone paddling about turns towards the railing within a second or so
+        if (g.approach > 0) {
+          for (const b of g.birds) if (b.state === ST.SWIM && b.lead < 0) b.wait = R.range(0.2, 1.5);
+        }
       }
     } else g.approach = 0;
+    // a boat coming: everyone near its track paddles hard to the nearest wall on their side
+    g.boatT -= dt;
+    if (this.boats !== null && g.boatT <= 0) {
+      g.boatT = 1.5 + g.u;
+      const list = this._boatList;
+      if (this.boats(g.x, g.z, g.r + 40, list) > 0) this._duckWall(g, list[0]);
+    }
     for (let i = 0; i < g.birds.length; i++) {
       const b = g.birds[i];
       if (b.state === ST.SWIM) this._paddle(g, b, dt, threat, g.approach > 0);
+    }
+  }
+
+  /** @param {Group} g @param {{x: number, z: number, hx: number, hz: number}} bt the boat */
+  _duckWall(g, bt) {
+    const W = this.world;
+    for (const b of g.birds) {
+      if (b.state !== ST.SWIM || b.lead >= 0) continue;
+      const rx = b.x - bt.x;
+      const rz = b.z - bt.z;
+      const along = rx * bt.hx + rz * bt.hz;
+      if (along < -8 || along > 40) continue;
+      let px = rx - along * bt.hx;
+      let pz = rz - along * bt.hz;
+      let pl = Math.hypot(px, pz);
+      if (pl > 12) continue;
+      if (pl < 0.3) {
+        px = -bt.hz;
+        pz = bt.hx;
+        pl = 1;
+      }
+      px /= pl;
+      pz /= pl;
+      let t = 0;
+      while (t < 20 && W.isWater(b.x + px * (t + 0.5), b.z + pz * (t + 0.5))) t += 0.5;
+      t = t >= 20 ? 6 : Math.max(0, t - 0.6);
+      b.tx = b.x + px * t;
+      b.tz = b.z + pz * t;
+      b.spd = 1.2;
+      b.wait = 0;
     }
   }
 
@@ -1705,11 +1995,12 @@ export class Flocks {
         let tx;
         let tz;
         if (beg) {
-          // wait 2-4 m from the player, on the water
-          const a = R.range(-Math.PI, Math.PI);
-          tx = g.ax + Math.cos(a) * R.range(0.5, 2.5);
-          tz = g.az + Math.sin(a) * R.range(0.5, 2.5);
-          b.spd = SPECIES[b.sp].walk[1] * 1.4;
+          // wait 2-4 m from the player, on the water: a fan opening away from the wall
+          const a = Math.atan2(g.az - threat.z, g.ax - threat.x) + R.range(-1.3, 1.3);
+          const r = R.range(0.3, 2.4);
+          tx = g.ax + Math.cos(a) * r;
+          tz = g.az + Math.sin(a) * r;
+          b.spd = SPECIES[b.sp].walk[1] * 1.8; // a hurried paddle, short of the 1.2 m/s sprint
         } else {
           const k = R.int(0, (pts.length >> 1) - 1) << 1;
           tx = pts[k] + R.range(-2.5, 2.5);
@@ -1767,6 +2058,23 @@ export class Flocks {
     return false;
   }
 
+  /** @param {Group} g @returns {boolean} the duck group nearest to `mandarinAt` on its water, within 80 m */
+  _mandarinGroup(g) {
+    const M = this.mandarinAt;
+    if (M === null || !M.water.test(g.site.name || '')) return false;
+    let best = null;
+    let bd = 80 * 80;
+    for (const q of this.groups) {
+      if (q.kind !== KIND.DUCK || !M.water.test(q.site.name || '')) continue;
+      const d = (q.site.x - M.x) ** 2 + (q.site.z - M.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    return best === g;
+  }
+
   /* ------------------------------------------------------------------------------------ noon gun */
 
   _noon() {
@@ -1791,8 +2099,7 @@ export class Flocks {
         const wx = g.ax;
         const wz = g.az;
         this._takeoff(b);
-        startCurve(b, b.x, b.y, b.z, wx, this.world.waterY(wx, wz) + 6, wz, -0.5, 0, b.speedAir * 0.8, 1);
-        b.next = NX.ORBIT;
+        this._route(b, wx, this.world.waterY(wx, wz) + 6, wz, -0.5, 0, b.speedAir * 0.8, 1, NX.ORBIT);
         b.timer = R.range(30, 60);
       } else if (this._freePerch(g, b, b.x, b.z)) this._hop(b, b.hx, b.hy, b.hz, 4, 2, NX.PERCH);
     }

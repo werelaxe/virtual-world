@@ -80,21 +80,23 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
   // the roadway, roadway seen from a pavement) lies to both sides, across the street. Doubled angles, so that
   // the two sides add up instead of cancelling.
   float wxAng = vGnd.w * (3.14159265 / 256.0);
-  if (wxCoverValid(vVwWorldPos.xz) > 0.5) {
+  if (wxCoverValid(vVwWorldPos.xz) > 0.5 && (wxKind == 1.0 || wxMat < 6.5 || wxMat == 13.0)) {
     vec2 q = vVwWorldPos.xz;
-    float wxHere = step(0.5, wxCoverSample(q).g);
+    // what this pixel is, from its own kind (a sample of the map would blur across the kerb)
+    float wxHere = wxKind == 1.0 ? 0.0 : 1.0;
     vec2 wxAx = vec2(0.0);
     float wxSum = 0.0;
     for (int k = 0; k < 4; k++) {
       float a = float(k) * 0.785398;
       vec2 d = vec2(cos(a), sin(a));
-      float l = abs(wxCoverSample(q + d * 5.5).g - wxHere) + abs(wxCoverSample(q - d * 5.5).g - wxHere)
-              + 0.7 * (abs(wxCoverSample(q + d * 12.0).g - wxHere) + abs(wxCoverSample(q - d * 12.0).g - wxHere));
+      // 6 m finds the near kerb, 14 m both sides of a roadway up to 28 m wide
+      float l = abs(wxCoverSample(q + d * 6.0).g - wxHere) + abs(wxCoverSample(q - d * 6.0).g - wxHere)
+              + 0.8 * (abs(wxCoverSample(q + d * 14.0).g - wxHere) + abs(wxCoverSample(q - d * 14.0).g - wxHere));
       wxAx += l * vec2(cos(2.0 * a), sin(2.0 * a));
       wxSum += l;
     }
     // world xz -> planar (east, north): the across angle a in xz is -a in the plane; along is a quarter turn on
-    if (length(wxAx) > 0.3 * wxSum && wxSum > 0.5) wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
+    if (length(wxAx) > 0.25 * wxSum && wxSum > 0.4) wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
   }
   vec2 wxDir = vec2(cos(wxAng), sin(wxAng));
   vec2 wxAcr = vec2(-wxDir.y, wxDir.x);

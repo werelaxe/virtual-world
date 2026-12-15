@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildRoof, roofDefects, ROOF_STRIDE, PARTY } from '../src/world/geom/roofs.js';
+import { buildRoof, roofDefects, ROOF_STRIDE, PARTY, MIN_PITCH, LINE_HIP, LINE_STRIDE } from '../src/world/geom/roofs.js';
 import { rng } from '../src/core/rng.js';
 import { straightSkeleton, skeletonArea } from '../src/world/geom/skeleton.js';
 import { clipTrianglesByLevels } from '../src/world/geom/clip.js';
@@ -209,6 +209,36 @@ describe('buildRoof', () => {
     expect(openEdges(res, rect)).toBe(0);
     // without the rule it is an ordinary hipped roof
     expect(buildRoof(rect, { shape: 'hipped', rh: 3, flags, partyGables: false }).wall.length).toBe(0);
+  });
+
+  it('a house roof never pitches under 15 degrees: too deep a body gets a flat top at the height of the data', () => {
+    // 30 x 24 m, rh 3: the plain hip would rise at 14 degrees
+    const deep = [[0, 0, 30, 0, 30, 24, 0, 24]];
+    const b = { id: 4242, k: 'apartments', h: 20, rs: 'hipped', rh: 3, era: 'historic', ar: 'eclectic' };
+    for (let id = 4242; id < 4262; id++) {
+      const res = buildRoof(deep, { shape: 'hipped', rh: 3, b: { ...b, id } });
+      expect(res.flatTop).toBe(true);
+      expect(res.pitch).toBeGreaterThanOrEqual(MIN_PITCH);
+      expect(res.pitch).toBeLessThanOrEqual(Math.tan((24.01 * Math.PI) / 180));
+      const st = stats(res);
+      expect(st.maxH).toBeCloseTo(3, 6);
+      expect(st.down).toBe(0);
+      expect(st.planArea).toBeCloseTo(polygonArea(deep), 3);
+      expect(openEdges(res, deep)).toBe(0);
+      expect(roofDefects(deep, res).outside).toBeLessThan(1e-3);
+      // the slopes end at the flat: no hip line runs across it
+      for (let i = 0; i < res.lines.length; i += LINE_STRIDE) {
+        if (res.lines[i] !== LINE_HIP) continue;
+        expect(Math.min(res.lines[i + 3], res.lines[i + 6])).toBeLessThan(3 - 1e-6);
+      }
+    }
+    // a steep enough roof keeps its ridge; without the city rules the data is built as given
+    const narrow = buildRoof(rect, { shape: 'hipped', rh: 3, b });
+    expect(narrow.flatTop).toBe(false);
+    expect(narrow.pitch).toBeGreaterThan(MIN_PITCH);
+    expect(buildRoof(deep, { shape: 'hipped', rh: 3 }).flatTop).toBe(false);
+    // and a church keeps the roof it was mapped with
+    expect(buildRoof(deep, { shape: 'hipped', rh: 3, b: { ...b, k: 'church' } }).flatTop).toBe(false);
   });
 
   it('a skillion falls in the given direction', () => {

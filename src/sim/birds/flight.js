@@ -99,7 +99,8 @@ const _o = { x: 0, y: 0, z: 0 };
 export function flightPoint(b, t, out) {
   if (b.fm === 2) {
     const u = b.bT > 0 ? Math.min(1, t / b.bT) : 1;
-    const s = b.bEase === 1 ? u * u : smooth01(u);
+    const e = b.bEase;
+    const s = e === 1 ? u * u : e === 2 ? 1 - (1 - u) * (1 - u) : e === 3 ? u : smooth01(u);
     const r = 1 - s;
     const k0 = r * r * r;
     const k1 = 3 * r * r * s;
@@ -172,7 +173,8 @@ export function landOrbit(b, t, x, y, z, speed) {
  * @param {number} h1 how far the path rises above the start at its first third
  * @param {number} h2 the same above the end, at its last third
  * @param {number} speed m/s along the way (sets the duration)
- * @param {number} [ease] 0 eased in and out (lands), 1 eased in only (keeps flying)
+ * @param {number} [ease] 0 eased in and out (lands), 1 eased in only (keeps flying), 2 eased out only (comes in flying
+ *   and lands), 3 not eased (a leg in the middle of a route)
  */
 export function startCurve(b, x0, y0, z0, x3, y3, z3, h1, h2, speed, ease = 0) {
   b.fm = 2;
@@ -193,9 +195,25 @@ export function startCurve(b, x0, y0, z0, x3, y3, z3, h1, h2, speed, ease = 0) {
   b.b2y = y3 - (y3 - y0) * 0.3 + h2;
   const len = Math.hypot(dx, dz) + Math.abs(y3 - y0) * 0.6 + (Math.abs(h1) + Math.abs(h2)) * 0.5;
   // an eased curve averages 2/3 of its peak speed
-  b.bT = Math.max(0.5, (len / Math.max(0.5, speed)) * (ease === 1 ? 1.15 : 1.4));
+  b.bT = Math.max(0.5, (len / Math.max(0.5, speed)) * (ease === 3 ? 1 : ease === 1 || ease === 2 ? 1.15 : 1.4));
   b.bEase = ease;
   b.T2 = Infinity;
+}
+
+/**
+ * A point of the current curve at the curve parameter `s` (0..1, before easing): for checking a path.
+ * @param {FlightState} b @param {number} s @param {{x: number, y: number, z: number}} out
+ */
+export function curveAt(b, s, out) {
+  const r = 1 - s;
+  const k0 = r * r * r;
+  const k1 = 3 * r * r * s;
+  const k2 = 3 * r * s * s;
+  const k3 = s * s * s;
+  out.x = k0 * b.p0x + k1 * b.b1x + k2 * b.b2x + k3 * b.lx;
+  out.y = k0 * b.p0y + k1 * b.b1y + k2 * b.b2y + k3 * b.ly;
+  out.z = k0 * b.p0z + k1 * b.b1z + k2 * b.b2z + k3 * b.lz;
+  return out;
 }
 
 /**

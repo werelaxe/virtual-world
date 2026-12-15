@@ -246,7 +246,8 @@ def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = 
     first vertex and the passage height in centimetres. Openings narrower than 0.8 m are left out.
 
     `zones`: [(footprint, passage height)] of the carved parts of a building that has parts; a mouth gets the
-    lowest height of the carved parts it opens into (a low wing may hold the passage lower than `ph`)."""
+    lowest height of the carved parts it opens into (a low wing may hold the passage lower than `ph`), or of the
+    nearest one within 5 m when the parts stop short of the outline."""
     out = []
     shapely.prepare(cor)
     zones = zones or []
@@ -273,6 +274,10 @@ def arch_openings(rings: list[np.ndarray], cor, ph: float, zones: list | None = 
                     if zones:
                         mid = l.interpolate(0.5, normalized=True)
                         hs = [pv for g, pv in zones if g.distance(mid) < 0.5]
+                        if not hs:
+                            # parts drawn a little inside the outline: the nearest carved part within 5 m
+                            d, pv = min((g.distance(mid), pv) for g, pv in zones)
+                            hs = [pv] if d < 5.0 else []
                         if hs:
                             h = min(hs)
                     out.append([ri, k, c0, c1, int(round(h * 100))])

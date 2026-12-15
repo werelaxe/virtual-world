@@ -1,8 +1,11 @@
 /**
  * Everything that lies flat on the ground of a street, for one tile, as ONE decal mesh (DOM-free: runs in a
- * worker and in node): kerb stones and gutters, the paved bed and the rails of tram tracks, painted markings
- * (lane and centre lines, zebras, stop lines, arrows, the letter of a bus lane, parking bays, the zigzag of a
- * stop, speed bumps), tactile paving, manhole covers, hatches and storm gratings, oil stains.
+ * worker and in node): kerb stones (dropped at the crossings, see ramps.js) and gutters, the paved bed and the
+ * rails of tram tracks (ballast and plain rails where a track leaves the roadway), points, painted markings
+ * (lane and centre lines, zebras, stop lines, arrows, the letter of a bus lane, give-way triangles, yellow boxes,
+ * yellow kerb lines, warning signs painted before crossings, parking bays, the zigzag of a stop, speed bumps),
+ * wheel tracks and the oil band of each lane, tactile paving, manhole covers, hatches, storm gratings (also at
+ * the low point beside every dropped kerb), oil stains.
  *
  * All of it is derived from the baked data (docs/data-format.md): `ways` (class, lanes, width, one-way),
  * `rails`, `props` (`crossing`, `signal`, `stop`, `bump`, `manhole`), the kerb lines of the land, and from the
@@ -27,7 +30,10 @@ import { tileCrossings, crossingRamps, rampHeight, rampBoxes, densifyNearRamps, 
  * @enum {number}
  */
 export const DECAL = Object.freeze({
-  /** Top of the kerb stones. uv: metres along, 0 (roadway edge) .. 1 across. */
+  /**
+   * Top of the kerb stones. uv: metres along, 0 (roadway edge) .. 1 across. Variant: direction of the kerb edge as
+   * `angleByte`; the stones (1.15 m) are counted along it in world space, as on the kerb face (MAT.KERB).
+   */
   KERB: 1,
   /** Dirt (and rain water) in the gutter. uv: metres along, 0 (kerb) .. 1. */
   GUTTER: 2,
@@ -51,7 +57,10 @@ export const DECAL = Object.freeze({
   BALLAST: 11,
   /** Speed bump. uv: metres across the road, 0..1 along. */
   BUMP: 12,
-  /** Wheel track worn into the asphalt: polished when dry, holding water when wet. uv: metres along, -1..1 across. */
+  /**
+   * Wheel track worn into the asphalt: polished when dry, holding water when wet. uv: metres along, -1..1 across.
+   * Variant 1: the dark band of oil drips down the middle of a lane.
+   */
   RUT: 13,
 });
 

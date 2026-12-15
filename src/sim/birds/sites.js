@@ -48,6 +48,7 @@ export const ROOF_N = 16;
  *   GULL_AIR, DUCK: water points `x, z`
  * @property {number} [wide] GULL_AIR: share of the water that is open (30 m of water all round)
  * @property {number} [big] 1 = the Neva (herring gulls, no ducks)
+ * @property {string} [name] DUCK: name of the water (the mandarin of the Лебяжья канавка, life.md 7.1)
  */
 
 const CAFE = /^(amenity:(cafe|fast_food|restaurant|ice_cream|food_court)|shop:bakery)$/;
@@ -415,13 +416,21 @@ export function extractSites(tile, opts = {}) {
       const big = NEVA.test(name) ? 1 : 0;
       const wp = body.mid.length >= 8 ? body.mid : body.mid.concat(body.bank);
       if (wp.length >= 6 && gulls < 15) {
+        // circles over open water and, a third of them, along the banks: herring gulls soar on the updraught of
+        // the embankment fronts (life.md 7.1)
         const pts = [];
-        const pick = Math.min(24, wp.length / 2);
-        const stride = wp.length / 2 / pick;
-        for (let q = 0; q < pick; q++) {
-          const s = Math.floor(q * stride) * 2;
-          pts.push(wx(wp[s]), wz(wp[s + 1]));
-        }
+        const take = (list, want) => {
+          const m = Math.min(want, list.length / 2);
+          const stride = list.length / 2 / Math.max(1, m);
+          for (let q = 0; q < m; q++) {
+            const s = Math.floor(q * stride) * 2;
+            pts.push(wx(list[s]), wz(list[s + 1]));
+          }
+        };
+        if (wp === body.mid && body.bank.length >= 4) {
+          take(body.mid, 16);
+          take(body.bank, 8);
+        } else take(wp, 24);
         let cx = 0;
         let cy = 0;
         for (let q = 0; q < wp.length; q += 2) {
@@ -454,7 +463,7 @@ export function extractSites(tile, opts = {}) {
           }
           if (pts.length < 6) continue;
           anchors.push(c);
-          push(KIND.DUCK, c.x, c.y, 16, R.int(5, 12), pts);
+          push(KIND.DUCK, c.x, c.y, 16, R.int(5, 12), pts, name ? { name } : null);
         }
       }
     }

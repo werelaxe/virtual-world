@@ -295,7 +295,7 @@ const COLOR_FRAGMENT = /* glsl */ `
       float rl = length(rad);
       vec2 out2 = rl > 0.05 ? rad / rl : vec2(0.0, 1.0);
       vec3 toLamp = normalize(vec3(out2.x, -0.6, out2.y));
-      float lam = max(dot(normalize(vLmON), toLamp), 0.0);
+      float lam = max(dot(vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12)), toLamp), 0.0);
       face = mix(face, 0.25 + 1.0 * lam, 0.8);
     }
     lmEmit += lmAlbedo * uLmFloodCol * (aux / 127.5) * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
@@ -303,16 +303,22 @@ const COLOR_FRAGMENT = /* glsl */ `
 }`;
 
 const NORMAL_FRAGMENT = /* glsl */ `
-if (lmGrad.x != 0.0 || lmGrad.y != 0.0) {
-  // bump mapping from the slope of the relief along uv (after three's perturbNormalArb)
+{
+  // bump mapping from the slope of the relief along uv (after three's perturbNormalArb). The derivatives are
+  // taken outside the branch: inside it (non-uniform control flow) they are undefined, and SwiftShader gives
+  // zeros there, which made normalize(0) = NaN and blacked out the whole post-processed frame.
   vec3 lmSp = -vViewPosition;
   vec3 lmSx = dFdx(lmSp), lmSy = dFdy(lmSp);
   vec2 lmUx = dFdx(vLmUv), lmUy = dFdy(vLmUv);
-  vec2 lmDH = vec2(dot(lmGrad, lmUx), dot(lmGrad, lmUy));
-  vec3 lmR1 = cross(lmSy, normal), lmR2 = cross(normal, lmSx);
-  float lmDet = dot(lmSx, lmR1) * faceDirection;
-  vec3 lmG = sign(lmDet) * (lmDH.x * lmR1 + lmDH.y * lmR2);
-  normal = normalize(abs(lmDet) * normal - lmG);
+  if (lmGrad.x != 0.0 || lmGrad.y != 0.0) {
+    vec2 lmDH = vec2(dot(lmGrad, lmUx), dot(lmGrad, lmUy));
+    vec3 lmR1 = cross(lmSy, normal), lmR2 = cross(normal, lmSx);
+    float lmDet = dot(lmSx, lmR1) * faceDirection;
+    vec3 lmG = (lmDet < 0.0 ? -1.0 : 1.0) * (lmDH.x * lmR1 + lmDH.y * lmR2);
+    vec3 lmNb = abs(lmDet) * normal - lmG;
+    float lmL2 = dot(lmNb, lmNb);
+    if (lmL2 > 1e-30) normal = lmNb * inversesqrt(lmL2);
+  }
 }`;
 
 /**

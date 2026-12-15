@@ -10,7 +10,12 @@
  * - `y` = index of the road surface (SURFACES) on roads, of the area kind (AREA_KINDS) on areas;
  * - `z` = material code (`MAT` of src/world/roads/surfaces.js): which procedural surface the shader draws;
  * - `w` = lay direction of oriented paving as a byte, `angle / pi * 256` with the angle measured in the plan
- *   from east towards north: the street axis for slabs and setts, the edge direction on kerbs.
+ *   from east towards north: the street axis for slabs and setts, the edge direction on kerbs; on worn lawn
+ *   (`MAT.WORN`) how worn it is (230 next to the path, 100 further out).
+ *
+ * Near tiles only: the land behind each crossing slopes down to `RAMP_LOW` over the dropped kerb
+ * (GROUND_KIND.RAMP, src/world/roads/ramps.js; the kerb face comes down with it), the asphalt of yard lanes is
+ * told apart from the street roadway (`MAT.YARD`), and lawns along paths are trodden to earth (`MAT.WORN`).
  *
  * Land, areas and roadway are one mesh without coplanar faces: the areas are cut out of the land
  * (src/world/roads/clipping.js), so nothing has to be drawn as a decal and a tile is one draw call.

@@ -203,7 +203,7 @@ if (roofOn) {
 
     roofRough = rFresh ? 0.5 : rPaint ? 0.72 : 0.62;
     roofF0 = vec3(rFresh ? 0.14 : rPaint ? 0.04 : 0.09);
-    roofEnv = rFresh ? 0.75 : rPaint ? 0.4 : 0.55;
+    roofEnv = rFresh ? 0.62 : rPaint ? 0.3 : 0.42;
 
     if ((rF & 8) != 0) {
       // roof windows of a present-day mansard, in the steep slope
@@ -482,7 +482,7 @@ if (roofOn) {
 // With a reflection environment three.js reflects it with roofF0 and roofRough: scale it per surface.
 const FRAGMENT_IBL = /* glsl */ `
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-if (roofOn) radiance *= roofEnv * 1.3;
+if (roofOn) radiance *= roofEnv * 1.15;
 #endif`;
 
 const FRAGMENT_OPAQUE = /* glsl */ `

@@ -265,8 +265,10 @@ const COLOR = /* glsl */ `
         // the edge of a lawn along a path: trodden to earth, tufts surviving further out
         float wv = vGnd.w / 255.0;
         float wn = vwNoise2(gPl * 1.7 + 17.0) * 0.6 + vwNoise2(gPl * 6.0 + 3.0) * 0.4;
-        float wa = smoothstep(0.2, 0.8, wv * 1.05 + (wn - 0.5) * 0.8);
-        gCol = mix(gCol, ${cEarth} * (0.78 + 0.3 * gGrain + 0.1 * wn), wa * 0.9);
+        // patches of bare earth: a quarter of the outer band, three quarters of the inner one, ragged edges
+        float wth = 0.7 - 0.32 * wv;
+        float wa = smoothstep(wth - 0.05, wth + 0.05, wn) * (1.0 - smoothstep(0.3, 1.2, gFw)) + 0.5 * wv * smoothstep(0.3, 1.2, gFw);
+        gCol = mix(gCol, ${cEarth} * (0.82 + 0.3 * gGrain + 0.1 * wn), wa * 0.92);
       }
       else if (gMat == ${MAT.FOREST}) gCol = mix(gCol, ${cEarth} * 0.8, smoothstep(0.35, 0.7, clump) * 0.45);
       else {

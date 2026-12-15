@@ -168,8 +168,9 @@ Building = {
   "h": 21.5,           // height of the top of the roof above the ground, metres (resolved, always present)
   "mh": 0,             // min height: the volume starts here (default 0; a bottom face is needed when > 0)
   "lv": 5,             // levels above ground (resolved, >= 1): number of window rows. For a volume that starts at
-                       // mh > 0 it counts the rows of that volume only. Churches without tagged levels get 1..3
-                       // (tall window tiers).
+                       // mh > 0 it counts the rows of that volume only. Churches and other places of worship
+                       // (also building=yes + amenity=place_of_worship) and their parts get 1..3 (tall window
+                       // tiers), even where building:levels is tagged.
   "rs": "hipped",      // resolved roof shape: flat | gabled | hipped | half-hipped | pyramidal | dome | onion |
                        // cone | round | skillion | mansard | gambrel | saltbox
   "rh": 2.5,           // roof height in metres, included in h (0 for flat). Walls end at h − rh.
@@ -251,7 +252,8 @@ minaret) stays a part of its building.
 The part `min_height` given in levels (`building:min_level`) is converted with the storey height of the part's
 parent (its wall height over its levels, when that is 2.4 … 6.5 m), not with a fixed 3 m: the upper floors of a
 15-storey block with storeys of 2.8 m start at 39.2 m, not 42 m. Church volumes get at most 3 levels (tall window
-tiers), parts of churches as well.
+tiers), parts of churches as well, whatever `building:levels` says; a `building=yes` with
+`amenity=place_of_worship` counts as a church.
 
 #### Volume overrides (`cities/<id>/volumes.json`)
 
@@ -312,8 +314,8 @@ sets `hp`. In detail:
 - **Mouths** `ao` on the Building: where the passage breaks through the outline. `[ring, edge, c0, c1, h]`: ring
   and edge index into `p` (edge `k` runs from vertex `k` to vertex `k + 1`), `c0 < c1` are centimetres along that
   edge from its first vertex, `h` is the passage height in centimetres: `ph`, or in a building with parts the
-  height of the carved part the mouth opens into (the lowest one within 0.5 m), so the arch drawn in the outline
-  matches the corridor behind it (240 … 600). Openings narrower than 0.8 m are not listed. A facade
+  height of the carved part the mouth opens into (the lowest one within 0.5 m, else the nearest within 5 m), so
+  the arch drawn in the outline matches the corridor behind it (240 … 600). Openings narrower than 0.8 m are not listed. A facade
   generator can thus either draw the `tn` parts as they are, or draw the whole outline and cut an arch into every
   mouth. Anything that uses the outline for collision must let the player through the mouths (below `h`), or
   collide with the `tn` parts instead of the outline.
@@ -322,7 +324,8 @@ sets `hp`. In detail:
   are lower than 3.2 m, buildings that already start at 2.4 m or higher, corridors that only graze the footprint
   (less than 2 m² cut), and buildings with parts none of which the corridor crosses at ground level. A passage
   way with less than 1.5 m (or 60 % of its length) inside a building does not count as passing through it.
-- Saint Petersburg: 8213 passage ways, 5381 carved buildings out of 5645 that have a passage.
+- Saint Petersburg: 8213 passage ways through 5642 buildings; 5567 of them carved (828 with parts) into
+  11 357 lower and 5 912 upper parts, 18 579 passage mouths.
 
 ### Way
 
@@ -392,7 +395,8 @@ Deck surface height at a planar point: project the point onto the axis, `t = s /
 (markings, lamps, vehicles, the player) uses this one function.
 
 - "Project onto the axis" means the nearest point of the axis polyline; `s` is the distance along the axis to it.
-  The steepest gradient of the profile is `1.5 · rise / (ramp · L)`.
+  The steepest gradient of the profile is `1.5 · rise / (ramp · L)`: at most 0.75, except a side ramp of
+  `k: "foot"` (stairs leading off a deck), at most 1.2.
 - `rise` may be 0 (boardwalks, decks lying on the ground). `0 < ramp ≤ 0.5`; with `ramp < 0.5` the middle
   `1 − 2·ramp` of the bridge is level at `curbHeight + rise`.
 - Bridges over water get their profile from their length: a steepest gradient of 5.5 % for river bridges (rise
@@ -421,17 +425,21 @@ Deck surface height at a planar point: project the point onto the axis, `t = s /
     beyond E (on the far side, over the main deck, as far from E as G is) and runs M → E → G with `ramp: 0.5`,
     `L = 2·|EG|` and `rise` = the main deck's height above kerb level at E: the profile peaks at E and reaches
     kerb level at G. Only the part from E to G has a deck polygon. A runtime draws a side ramp like any deck but
-    should not repeat the main bridge's piers, arches or name plates on it. Stairs mapped so short that the
-    ramp would be steeper than the 75 % limit from E start at J instead (their top hides under the main deck).
-    A way that branches off a side ramp gets a side ramp of its own; its `of` is still the main bridge.
+    should not repeat the main bridge's piers, arches or name plates on it. The stretch of the way from J to E
+    lies on the main deck and belongs to it. A way mapped too short for the height gets a ramp as steep as
+    allowed (the steepest point of a deck at most 75 %; of a foot side ramp, i.e. stairs, at most 120 %, about
+    39° on average) and keeps the rest as a step at E. The ramp's walk follows the way round turns of up to
+    110° (foot) or 50° (roads, rails) and stops where another deck or ramp already carries the way. A way that
+    branches off a side ramp gets a side ramp of its own; its `of` is still the main bridge.
   - Stairs (`highway=steps`) never lie flat on a deck: they always get a side ramp. Bridge-tagged stairs that
     run more than 45° off the longest bridge way within 12 m (stairs from a bridge down to an embankment or to a
     street passing under it, often drawn inside the `man_made=bridge` outline) are not part of the deck either:
     they are side ramps, and their footprint is cut out of the outline.
-  - Saint Petersburg: of 1 583 joints between a deck and another deck or the ground, 17 still step more than
-    0.3 m (8 more than 3 m): rail yards south of the Obvodny Canal, the Tsarskoselsky railway viaduct and a few
-    stairs meeting footbridges, where tracks fan out in ways the profile model cannot follow.
-    `tools/validate.py` tolerates up to 2 % of the joints.
+  - Saint Petersburg: of 1 685 joints between a deck and another deck or the ground, 24 still step more than
+    0.3 m (7 more than 3 m): the rail yards at the American bridges and the Tsarskoselsky railway viaduct, where
+    tracks fan out in ways the profile model cannot follow; the covered stair hall under the Betancourt bridge;
+    slip roads whose ramps merge (prospekt KIMa, the Bolsheokhtinsky bridge); stairs and paths mapped too short
+    for the deck's height. `tools/validate.py` tolerates up to 2 % of the joints (and 1 % above 3 m).
 - `k: "rail"` covers railway and tram-only bridges. The deck `p` includes sidewalks: mapped `man_made=bridge`
   outlines where they exist, otherwise the member ways buffered by their width (plus 2 m each side for a road
   bridge that has no separately mapped sidewalks).
@@ -537,7 +545,7 @@ building, and never where a mapped prop of its kind already stands.
   `features`; nothing is synthesised. The crossing nodes without a prop are footways crossing a tram track and
   crossings of foot-only ways, which have no zebra.
 - Saint Petersburg: 66 460 synthesised trees next to 14 162 mapped ones (10 001 single trees, 4 161 in rows),
-  26 183 synthesised lamps (21 416 street, 4 767 park, 342 of them on walls) next to 3 254 mapped ones.
+  26 143 synthesised lamps (21 375 street, 4 768 park, 342 of them on walls) next to 3 254 mapped ones.
 
 ### Poi
 
@@ -737,7 +745,8 @@ Route = {
   where passengers wait (the platform or pole, decimetres, absolute). Only stops inside `bounds`. Every Route has
   at least 2 stops: one with fewer inside `bounds` carries nobody anywhere and is not written.
 - One relation is one direction of a line; the opposite direction is another Route with the same `ref` and `m`.
-- Saint Petersburg: 262 routes (181 bus, 46 trolleybus, 35 tram) with 4 065 stops; 226 routes are a single run.
+- Saint Petersburg: 248 routes (169 bus, 44 trolleybus, 35 tram) with 4 052 stops; 212 routes are a single run;
+  14 relations with fewer than 2 stops in the baked area and 47 with no edge in it are not written.
 
 Size: 2.3 MB for Saint Petersburg (137 000 nodes and 185 000 edges in `streets`, 4 665 km).
 

@@ -405,6 +405,13 @@ describe('ui/mapData', () => {
     expect(byId['Большой Гостиный двор'].x + 21 * 7).toBeLessThan(200);
     expect(byId['Аничков мост'].x).toBeGreaterThan(300);
     expect(byId['Остров'].x + 6 * 7).toBeLessThan(580);
+    // nor over the buttons of the map, nor for a dot just off the edge
+    texts.length = 0;
+    drawPlaces(g, v, places, { avoid: [{ x0: 250, y0: 140, x1: 600, y1: 160 }] });
+    expect(texts.map((t) => t.t)).toEqual(['Большой Гостиный двор']);
+    texts.length = 0;
+    drawPlaces(g, v, [{ id: 'e', label: 'За краем', x: 310, z: 0 }]);
+    expect(texts.length).toBe(0);
     // a highlighted place is named even where nothing fits
     texts.length = 0;
     drawPlaces(g, { ...v, w: 60 }, [{ id: 'x', label: 'Очень длинное название места', x: 0, z: 0 }], { active: 'x' });

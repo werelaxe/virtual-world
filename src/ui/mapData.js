@@ -391,6 +391,7 @@ const GOLD = '#e2c377';
  * @param {number} [opts.maxLabels]
  * @param {string|null} [opts.active] id of the highlighted place
  * @param {string} [opts.font]
+ * @param {Array<{x0: number, y0: number, x1: number, y1: number}>} [opts.avoid] screen boxes names keep clear of
  * @returns {Array<{id: string, x: number, y: number}>} screen positions of the visible markers
  */
 export function drawPlaces(g, v, places, opts = {}) {
@@ -425,6 +426,8 @@ export function drawPlaces(g, v, places, opts = {}) {
     g.stroke();
   }
   if (labels) {
+    // Screen parts that are not to be written over (the buttons on the map).
+    if (opts.avoid) for (const b of opts.avoid) boxes.push(b);
     const hits = (box, self) =>
       boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0) ||
       shown.some((d) => d !== self && box.x0 < d.x + d.r && box.x1 > d.x - d.r && box.y0 < d.y + d.r && box.y1 > d.y - d.r);
@@ -433,6 +436,8 @@ export function drawPlaces(g, v, places, opts = {}) {
     const order = shown.filter((m) => m.active).concat(shown.filter((m) => !m.active));
     for (const m of order) {
       if (drawn >= maxLabels && !m.active) continue;
+      // A dot just off the edge still shows its rim, but its name would be cut.
+      if (!m.active && (m.x < 0 || m.y < 8 || m.x > v.w || m.y > v.h - 8)) continue;
       const text = m.place.label;
       const tw = g.measureText(text).width;
       const right = { x0: m.x + m.r + 2, y0: m.y - 8, x1: m.x + m.r + 8 + tw, y1: m.y + 8 };

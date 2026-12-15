@@ -19,6 +19,9 @@
  * 3. **No diffuse light from `scene.environment`.** The environment cube only feeds reflections; diffuse
  *    ambient light comes from the hemisphere lights, which follow the clock every frame.
  *
+ * 4. **Neutral tone mapping keeps the hue of dark colours** (used only without the post chain, the low preset;
+ *    the post chain has the same curve in post/final.js).
+ *
  * Every patch checks that the stock text it replaces is really there (the three.js version is pinned, but if
  * it ever changes the patch reports `false` and the lighting system falls back to stock behaviour).
  */
@@ -38,7 +41,7 @@ export const fogUniforms = {
 };
 
 /** What was applied; filled by `applyShaderPatches`. */
-export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false };
+export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false };
 
 /** Where a cascade starts to fade into the next one, as a share of its half-size. */
 const FADE_START = '0.84';
@@ -201,6 +204,24 @@ function patchFog() {
   return true;
 }
 
+/**
+ * Without the post chain (the low preset) the renderer's own Neutral curve is used: give it the same dark-hue
+ * fix as post/final.js (the stock offset, subtracted from every channel, turns cool dark asphalt navy).
+ */
+function patchNeutralToe() {
+  const src = ShaderChunk.tonemapping_pars_fragment;
+  const re = /float offset = x < 0\.08 \? x - 6\.25 \* x \* x : 0\.04;\s*color -= offset;/;
+  if (!re.test(src)) return false;
+  ShaderChunk.tonemapping_pars_fragment = src.replace(
+    re,
+    /* glsl */ `float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+	float vwTop = max( color.r, max( color.g, color.b ) );
+	float vwKeepHue = 1.0 - smoothstep( 0.04, 0.16, vwTop );
+	color -= offset * mix( vec3( 1.0 ), color / max( vwTop, 1e-6 ), vwKeepHue );`,
+  );
+  return true;
+}
+
 function patchIbl() {
   const src = ShaderChunk.lights_fragment_maps;
   const line = 'iblIrradiance += getIBLIrradiance( geometryNormal );';
@@ -211,7 +232,7 @@ function patchIbl() {
 
 /**
  * Apply the patches (idempotent). Call before the first frame.
- * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean}}
+ * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean}}
  */
 export function applyShaderPatches() {
   if (patchState.applied) return patchState;
@@ -230,6 +251,11 @@ export function applyShaderPatches() {
     patchState.noIblDiffuse = patchIbl();
   } catch (err) {
     patchState.noIblDiffuse = false;
+  }
+  try {
+    patchState.neutralToe = patchNeutralToe();
+  } catch (err) {
+    patchState.neutralToe = false;
   }
   if (!patchState.cascades) console.warn('[lighting] the light loop of this three.js version is not the expected one: single shadow map only');
   if (!patchState.fog) console.warn('[lighting] the fog chunks of this three.js version are not the expected ones: stock fog');

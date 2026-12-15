@@ -40,6 +40,9 @@ export const LIT_NEVER = 3;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (range, t) => range[0] + (range[1] - range[0]) * t;
 const RUST_MAT = { none: MAT_PLASTER, banded: MAT_RUST_BANDED, block: MAT_RUST_BLOCK, rock: MAT_RUST_ROCK };
+/** Kinds that are a roof on open sides. */
+const OPEN_KINDS = new Set(['roof', 'carport', 'canopy']);
+const FASCIA = 0.4;
 const NO_DOOR_TYPES = new Set(['garage', 'emergency', 'exit', 'basement', 'parking']);
 /** Mapped entrance types that are the front door of a staircase (arch.md 2.2). */
 const FRONT_DOOR_TYPES = new Set(['main', 'staircase', 'home']);
@@ -297,7 +300,8 @@ function planFront(vp, seg, ctx, main) {
   // on a trading front the untyped ones, are shop doors; an untyped one is the front door of a front without one.
   const ents = seg.entrances || [];
   const axisOf = (s) => clamp(Math.floor((s - seg.m0) / a), 0, N - 1);
-  const trading = !vp.noShops && (seg.pois > 0 || (st.shops && seg.street >= 2));
+  // Avenues trade along their whole length; embankments hardly (their ground floors are flats and offices).
+  const trading = !vp.noShops && (seg.pois > 0 || (st.shops && seg.street >= 2 && !seg.quay));
   const maxDoors = Math.max(1, Math.round(seg.L / 18));
   seg.shopDoorK = new Set();
   let doors = 0;
@@ -326,7 +330,7 @@ function planFront(vp, seg, ctx, main) {
 
   // 5. Shop fronts.
   const shopY1 = groundTop - 0.4;
-  const thr = vp.noShops ? 0 : seg.pois > 0 || seg.shopDoorK.size ? 1.01 : !st.shops ? 0 : seg.street >= 2 ? 0.85 : seg.street === 1 ? 0.4 : 0.15;
+  const thr = vp.noShops ? 0 : seg.pois > 0 || seg.shopDoorK.size ? 1.01 : !st.shops ? 0 : seg.quay ? 0.15 : seg.street >= 2 ? 0.85 : seg.street === 1 ? 0.4 : 0.15;
   if (B.shopT < thr && shopY1 - 0.55 >= 2.1 && seg.kind === KIND_STREET) {
     let run = 0;
     for (let k = 0; k <= N; k++) {
@@ -534,17 +538,19 @@ function planVolumeShape(vol, ctx) {
   if (!fp) return null;
   const h = Number(v.h);
   if (!(h > 0)) return null;
-  const base = v.mh > 0 ? Number(v.mh) : 0;
+  let base = v.mh > 0 ? Number(v.mh) : 0;
   if (h - base < 0.02) return null;
   const shape = v.rs || 'flat';
   let rh = shape === 'flat' ? 0 : Math.max(0, Number(v.rh) || 0);
   if (rh > h - base) rh = h - base;
   const top = h - rh;
+  const house = vol.house || v;
+  const kind = v.k && v.k !== 'yes' ? v.k : house.k;
+  // A roof on open sides (`building=roof`, carports, canopies): only a fascia under the roof, no walls.
+  if (OPEN_KINDS.has(kind) && top - base > 0.6) base = top - FASCIA;
   const H = top - base;
   const bid = v.b !== undefined ? v.b : v.id;
   const st = styleOf(v);
-  const house = vol.house || v;
-  const kind = v.k && v.k !== 'yes' ? v.k : house.k;
   const area = Math.abs(polygonArea(fp.rings));
   const sacral = SACRAL_KINDS.has(kind);
   const palace = PALACE_KINDS.has(kind) || FREE_STANDING.has(kind);
@@ -580,6 +586,7 @@ function planVolumeShape(vol, ctx) {
     s.bays = [];
     s.pois = 0;
     s.street = 0;
+    s.quay = false;
     s.front = false;
     s.archTop = 0;
   }
@@ -661,6 +668,7 @@ function streetClass(seg, ways) {
   const ny = -seg.tx;
   let best = 60;
   let cls = 0;
+  seg.quay = false;
   for (const w of ways) {
     const pl = w.pl;
     for (let k = 0; k + 3 < pl.length; k += 2) {
@@ -676,6 +684,7 @@ function streetClass(seg, ways) {
       if (d < best && qx * nx + qy * ny > 0.3 * d) {
         best = d;
         cls = w.cls;
+        seg.quay = w.quay;
       }
     }
   }
@@ -837,7 +846,7 @@ export function planTile(tile, cityStyle) {
   for (const w of tile.ways || []) {
     const cls = w && WAY_CLASS[w.k];
     if (!cls || !Array.isArray(w.pl) || w.tn) continue;
-    ways.push({ cls, pl: w.pl.map((c) => c / 100) });
+    ways.push({ cls, quay: /набережн/i.test(w.n || ''), pl: w.pl.map((c) => c / 100) });
   }
   const onSegment = (vp, x, y, tol, kinds) => {
     let best = null;

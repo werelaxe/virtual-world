@@ -1,0 +1,690 @@
+/**
+ * Drawing the people: one draw call per level of detail however many there are, plus umbrellas and soft
+ * contact shadows.
+ *
+ * - three instanced figure meshes (model.js levels 0, 1, 2) sharing one vertex shader: it builds the
+ *   skeleton of every instance from its body (height, build, sex, age), poses it (walking, running,
+ *   standing with weight shifts and a turning head, sitting; arm poses for phones, umbrellas, bags, flags)
+ *   and moves each vertex with its bone; colours come from sixteen per-instance slots;
+ * - one instanced umbrella (only the people holding one pay for it);
+ * - one instanced soft shadow disc under every figure (a decal), which grounds the crowd at any distance.
+ *
+ * The simulation writes `STRIDE` floats per figure (look.js `LAYOUT`) into the arrays of `lods[i]` and calls
+ * `commit()`. Lit materials (Lambert) extended through core/shader.js: fog, received shadows and tone mapping
+ * apply; the close level casts shadows into the sun's cascades when `castShadows` is on.
+ */
+import {
+  DynamicDrawUsage,
+  InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
+  BufferAttribute,
+  Mesh,
+  MeshLambertMaterial,
+  MeshBasicMaterial,
+  MeshDepthMaterial,
+  RGBADepthPacking,
+  DoubleSide,
+} from 'three';
+import { extendMaterial } from '../../core/shader.js';
+import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
+import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
+import { STRIDE, UMB_STRIDE } from './look.js';
+
+/** GLSL shared by the figure materials (colour, depth). */
+export const FIGURE_VERT_HEADER = /* glsl */ `
+attribute vec4 aInfo;
+attribute vec3 aMorph;
+attribute vec3 aHeavy;
+attribute vec4 iA;
+attribute vec4 iB;
+attribute vec4 iC;
+attribute vec4 iD;
+attribute vec4 iE;
+attribute vec4 iF0;
+attribute vec4 iF1;
+attribute vec4 iF2;
+attribute vec4 iF3;
+uniform float uTime;
+varying vec3 vPedCol;
+
+mat3 pedRx(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
+mat3 pedRy(float a) { float c = cos(a); float s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
+mat3 pedRz(float a) { float c = cos(a); float s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
+
+vec3 pedUnpack(float f) {
+  float v = floor(f + 0.5);
+  float r = floor(v / 65536.0);
+  float g = floor((v - r * 65536.0) / 256.0);
+  float b = v - r * 65536.0 - g * 256.0;
+  vec3 c = vec3(r, g, b) / 255.0;
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+float pedSlot(int i) {
+  int q = i / 4;
+  int k = i - q * 4;
+  vec4 v = q == 0 ? iF0 : q == 1 ? iF1 : q == 2 ? iF2 : iF3;
+  return k == 0 ? v.x : k == 1 ? v.y : k == 2 ? v.z : v.w;
+}
+
+// Two-bone leg in the plane of walking: hip above the ankle by dy, ankle f metres in front of the hip.
+// th: thigh angle from straight down (forward positive), kn: knee flexion (>= 0).
+void pedIK(float f, float dy, float Lt, float Ls, out float th, out float kn) {
+  float d = clamp(length(vec2(f, dy)), 0.05, (Lt + Ls) * 0.9995);
+  float al = atan(f, dy);
+  float cb = clamp((Lt * Lt + d * d - Ls * Ls) / (2.0 * Lt * d), -1.0, 1.0);
+  float ck = clamp((Lt * Lt + Ls * Ls - d * d) / (2.0 * Lt * Ls), -1.0, 1.0);
+  th = al + acos(cb);
+  kn = 3.14159265 - acos(ck);
+}
+
+// Where the ankle of a leg is at phase p (0 = heel strike): x forward of the hip, y above its standing height;
+// z: the pitch of the foot (toe up positive); w: 1 while the foot carries weight.
+vec4 pedFootPath(float p, float S, float D, float lift, float toe) {
+  float reach = S * D;
+  if (p < D) {
+    float u = p / D;
+    float heel = 1.0 - smoothstep(0.0, 0.18, u);
+    float rise = smoothstep(0.5, 1.0, u);
+    float ang = 0.78 * rise * rise;
+    float f = reach * (0.44 - u) + toe * (1.0 - cos(ang));
+    float y = toe * sin(ang);
+    return vec4(f, y, 0.3 * heel - ang, 1.0);
+  }
+  float w = (p - D) / (1.0 - D);
+  float e = w * w * (3.0 - 2.0 * w);
+  float f0 = reach * (0.44 - 1.0) + toe * (1.0 - cos(0.78));
+  float f1 = reach * 0.44;
+  float f = mix(f0, f1, e);
+  float y = toe * sin(0.78) * (1.0 - w) * (1.0 - w) + lift * sin(3.14159265 * pow(w, 0.7));
+  float pitch = mix(-0.78, 0.3, smoothstep(0.0, 0.75, w));
+  return vec4(f, y, pitch, 0.0);
+}
+
+// Arm pose for a code: x shoulder flexion, y elbow flexion, z abduction (outwards positive), w wrist.
+// sw: the walking swing of this arm (-1 back .. 1 forward), amp: its amplitude, t: time.
+vec4 pedArm(int code, float sw, float amp, float run, float t, float bulk) {
+  float abd0 = 0.07 + 0.1 * bulk;
+  vec4 swing = vec4(amp * sw + 0.03, 0.16 + amp * 0.7 * max(0.0, sw) + run * 1.25, abd0, 0.1);
+  if (code == 1) return vec4(0.42, 1.5, -0.12, 0.25);            // phone in front
+  if (code == 2) return vec4(0.12, 2.55, 0.42, 0.2);             // phone at the ear
+  if (code == 3) return vec4(0.55, 1.05, -0.06, 0.0);            // umbrella
+  if (code == 4) return vec4(0.06, 0.32, 0.2 + 0.08 * bulk, 0.0); // hands in pockets
+  if (code == 5) return vec4(0.35 * amp * sw, 0.06, 0.14 + 0.08 * bulk, 0.0); // a heavy bag
+  if (code == 6) return vec4(0.12 + 0.3 * amp * sw, 0.22, 0.33, 0.1); // holding hands
+  if (code == 7) return vec4(2.8, 0.25, 0.18, 0.0);              // raised (a guide's flag)
+  if (code == 8) return vec4(1.2, 1.75, -0.28, 0.2);             // taking a photograph
+  if (code == 9) return vec4(0.35, 2.05, -0.38, 0.0);            // arms crossed
+  if (code == 10) return vec4(-0.42, 0.75, 0.12, 0.0);           // hands behind the back
+  if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping
+  if (code == 12) return vec4(0.25, 1.45, 0.02, 0.0);            // a cup
+  if (code == 13) return vec4(0.03, 0.14, abd0, 0.05);           // hanging, at rest
+  if (code == 14) return vec4(0.6 + 0.08 * sin(t * 3.0), 1.1, 0.1, 0.0); // gesturing
+  return swing;
+}
+
+// The pose of every bone; returns the frame of 'bone' (R, T in the body frame) and the scale of its geometry.
+void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float skirtA) {
+  float H = iC.x;
+  float build = iC.y;
+  float fem = iC.z;
+  float child = iC.w;
+  float old = iE.x;
+  float seed = iE.y;
+  float kH = H / 1.75;
+  float headS = mix(pow(kH, 0.5), pow(kH, 0.3), child);
+  float ankle = ${SKEL.ankle} * kH;
+  float hipY0 = H * mix(${(SKEL.hip / SKEL.height).toFixed(4)}, 0.47, child);
+  float legS = (hipY0 - ankle) / ${(SKEL.thigh + SKEL.shin).toFixed(3)};
+  float Lt = ${SKEL.thigh} * legS;
+  float Ls = ${SKEL.shin} * legS;
+  float headLen = ${SKEL.head} * headS;
+  float trunkS = (H - hipY0 - headLen) / ${(SKEL.waist + SKEL.torso).toFixed(3)};
+  float wid = kH * (1.0 - 0.12 * child);
+  float thin = min(build, 1.0);
+  float hv = clamp((build - 1.0) / 0.35, 0.0, 1.0);
+  float limb = kH * (1.0 - 0.1 * child) * mix(1.0, build, 0.5);
+  float armS = kH * mix(1.0, 0.94, child);
+  float bulk = iD.w;
+  float t = uTime + seed * 61.0;
+
+  float spd = iB.y;
+  float sitW = iB.z;
+  float walk = smoothstep(0.04, 0.5, spd) * (1.0 - sitW);
+  float run = smoothstep(2.3, 3.0, spd);
+  float ph = iB.x;
+  float S = H * mix(0.48 + 0.25 * min(spd, 2.2), 0.55 + 0.25 * spd, run);
+  float D = mix(0.61, 0.4, run);
+  float lift = mix(0.05 + 0.035 * spd, 0.26, run) * legS;
+  float toe = 0.13 * kH;
+
+  vec4 fl = pedFootPath(fract(ph), S, D, lift, toe);
+  vec4 fr = pedFootPath(fract(ph + 0.5), S, D, lift, toe);
+  // standing: the weight moves slowly from foot to foot, one knee a little bent
+  float shift = sin(t * 0.37) * 0.7 + sin(t * 0.13 + 1.7) * 0.3;
+  vec4 sl = vec4(0.02 * kH + 0.02 * shift * kH, 0.0, 0.0, 1.0);
+  vec4 sr = vec4(-0.015 * kH - 0.02 * shift * kH, 0.0, 0.0, 1.0);
+  fl = mix(sl, fl, walk);
+  fr = mix(sr, fr, walk);
+  float L2 = (Lt + Ls) * (Lt + Ls) * 0.997;
+  float hipTop = ankle + (Lt + Ls) * mix(0.993, 0.985, walk) - (1.0 - walk) * (0.006 + 0.006 * abs(shift)) * kH;
+  float hipL = ankle + fl.y + sqrt(max(L2 - fl.x * fl.x, 0.0));
+  float hipR = ankle + fr.y + sqrt(max(L2 - fr.x * fr.x, 0.0));
+  float hipY = hipTop;
+  if (fl.w > 0.5) hipY = min(hipY, hipL);
+  if (fr.w > 0.5) hipY = min(hipY, hipR);
+  hipY = max(hipY, hipTop - (0.045 + 0.06 * run) * legS);
+  // running: the body is highest in flight
+  hipY += run * 0.03 * legS * sin(6.2831853 * (ph - D * 0.5) * 2.0 + 1.57);
+
+  // sitting
+  float seat = 0.45 * mix(1.0, 0.85, child) + 0.06 * kH;
+  float sitTh = 1.48;
+  float sitKn = 1.5;
+  hipY = mix(hipY, seat, sitW);
+
+  float sway = walk * (1.0 - run) * 0.022 * kH * sin(6.2831853 * ph) + (1.0 - walk) * (1.0 - sitW) * 0.018 * shift * kH;
+  float pelYaw = -walk * (0.07 + 0.04 * run) * cos(6.2831853 * ph);
+  float pelRoll = walk * (1.0 - run) * 0.035 * sin(6.2831853 * ph);
+  float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w) + sitW * 0.08;
+  vec3 pelvisPos = vec3(sway, hipY, sitW * 0.02);
+  mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
+  mat3 Rt = Rp * pedRy(-pelYaw * 1.6) * pedRz(-pelRoll * 1.4) * pedRx(lean);
+  vec3 waist = pelvisPos + Rp * vec3(0.0, ${SKEL.waist} * trunkS, 0.0);
+  skirtA = 0.0;
+  sc = vec3(1.0);
+
+  // thigh angles of both legs (the skirt follows them)
+  float thL; float knL; float thR; float knR;
+  pedIK(fl.x, hipY - ankle - fl.y, Lt, Ls, thL, knL);
+  pedIK(fr.x, hipY - ankle - fr.y, Lt, Ls, thR, knR);
+  thL = mix(thL, sitTh, sitW);
+  thR = mix(thR, sitTh, sitW);
+  knL = mix(knL, sitKn, sitW);
+  knR = mix(knR, sitKn, sitW);
+
+  if (bone == ${BONE.PELVIS}) {
+    R = Rp * pedRx(lean * 0.3);
+    T = pelvisPos;
+    sc = vec3(wid * thin, p0.y > 0.0 ? trunkS : legS, wid * thin);
+    return;
+  }
+  if (bone == ${BONE.TORSO}) {
+    R = Rt;
+    T = waist;
+    sc = vec3(wid * thin, trunkS, wid * thin);
+    return;
+  }
+  if (bone == ${BONE.HEAD}) {
+    float look = iB.w + (1.0 - walk) * 0.12 * sin(t * 0.21);
+    float code = mod(iD.z, 16.0);
+    float down = (code > 0.5 && code < 1.5) ? 0.42 : 0.0;
+    float pitch = old * 0.17 - down + walk * 0.04 - sitW * 0.05;
+    R = Rt * pedRy(look - pelYaw * 0.3) * pedRx(pitch - lean * 0.6);
+    T = waist + Rt * vec3(0.0, ${SKEL.torso} * trunkS, 0.0);
+    sc = vec3(headS);
+    return;
+  }
+  if (bone == ${BONE.SKIRT}) {
+    R = Rp;
+    T = pelvisPos;
+    float len = iD.y / 0.4;
+    sc = vec3(wid * thin, p0.y < 0.0 ? len * kH : trunkS, wid * thin);
+    float wr = clamp(0.5 + p0.x / 0.3, 0.0, 1.0);
+    float tt = clamp(-p0.y / 0.4, 0.0, 1.0);
+    skirtA = mix(thL, thR, wr) * tt * 0.85;
+    if ((int(iD.x + 0.5) & ${FEAT.WIG}) != 0) {
+      // the hooped gown: 1.3 m across at the hem, barely moved by the legs
+      sc.x *= 1.0 + 2.6 * tt * tt;
+      sc.z *= 1.0 + 1.9 * tt * tt;
+      skirtA *= 0.15;
+    }
+    return;
+  }
+  if (bone >= ${BONE.THIGH_L} && bone <= ${BONE.FOOT_R}) {
+    bool left = bone == ${BONE.THIGH_L} || bone == ${BONE.SHIN_L} || bone == ${BONE.FOOT_L};
+    float side = left ? -1.0 : 1.0;
+    float th = left ? thL : thR;
+    float kn = left ? knL : knR;
+    vec4 fp = left ? fl : fr;
+    float pitch = mix(fp.z, 0.0, sitW);
+    float splay = side * (0.02 + 0.03 * sitW);
+    vec3 hip = pelvisPos + Rp * vec3(side * ${SKEL.hipHalf} * wid * mix(1.0, 1.12, fem), 0.0, 0.0);
+    mat3 Rth = Rp * pedRz(splay) * pedRx(th);
+    if (bone == ${BONE.THIGH_L} || bone == ${BONE.THIGH_R}) {
+      R = Rth;
+      T = hip;
+      sc = vec3(limb, legS, limb);
+      return;
+    }
+    mat3 Rsh = Rth * pedRx(-kn);
+    vec3 knee = hip + Rth * vec3(0.0, -Lt, 0.0);
+    if (bone == ${BONE.SHIN_L} || bone == ${BONE.SHIN_R}) {
+      R = Rsh;
+      T = knee;
+      sc = vec3(limb * 0.95, legS, limb * 0.95);
+      return;
+    }
+    R = Rp * pedRz(splay) * pedRy(-side * 0.08) * pedRx(pitch);
+    T = knee + Rsh * vec3(0.0, -Ls, 0.0);
+    sc = vec3(kH * (1.0 - 0.08 * child) * (1.0 - 0.06 * fem));
+    return;
+  }
+  // arms
+  bool left = bone == ${BONE.UARM_L} || bone == ${BONE.FARM_L} || bone == ${BONE.HAND_L};
+  float side = left ? -1.0 : 1.0;
+  float codeF = left ? floor(iD.z / 16.0) : mod(iD.z, 16.0);
+  int code = int(codeF + 0.5);
+  float opp = left ? fract(ph + 0.5) : fract(ph);
+  float sw = cos(6.2831853 * opp);
+  float amp = walk * mix(0.16 + 0.12 * min(spd, 2.0), 0.55, run);
+  vec4 a = pedArm(code, sw, amp, run, t, bulk);
+  // sitting: hands on the lap unless the pose says otherwise
+  if (code == 0) a = mix(a, vec4(0.45, 1.0, -0.05, 0.1), sitW);
+  // standing still: let the swinging arms hang
+  if (code == 0) a = mix(vec4(0.03, 0.14, 0.07 + 0.1 * bulk, 0.05), a, max(walk, sitW));
+  float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
+  vec3 sh = waist + Rt * vec3(side * shX, ${SKEL.shoulderY} * trunkS, 0.0);
+  mat3 Rua = Rt * pedRz(side * a.z) * pedRx(a.x);
+  if (bone == ${BONE.UARM_L} || bone == ${BONE.UARM_R}) {
+    R = Rua;
+    T = sh;
+    sc = vec3(limb * mix(1.0, 0.88, fem), armS, limb * mix(1.0, 0.88, fem));
+    return;
+  }
+  mat3 Rfa = Rua * pedRx(a.y) * pedRy(-side * 0.25 * clamp(a.y, 0.0, 1.0));
+  vec3 elbow = sh + Rua * vec3(0.0, -${SKEL.uarm} * armS, 0.0);
+  if (bone == ${BONE.FARM_L} || bone == ${BONE.FARM_R}) {
+    R = Rfa;
+    T = elbow;
+    sc = vec3(limb * mix(1.0, 0.88, fem), armS, limb * mix(1.0, 0.88, fem));
+    return;
+  }
+  R = Rfa * pedRx(a.w);
+  T = elbow + Rfa * vec3(0.0, -${SKEL.farm} * armS, 0.0);
+  sc = vec3(kH * (1.0 - 0.1 * fem));
+}
+
+vec3 pedFixed(int region, vec3 skin, vec3 hair, vec3 bag) {
+  if (region == ${REGION.EYE}) return vec3(0.012, 0.01, 0.009);
+  if (region == ${REGION.PHONE}) return vec3(0.012);
+  if (region == ${REGION.CUP}) return vec3(0.75, 0.72, 0.68);
+  if (region == ${REGION.LIP}) return skin * vec3(0.72, 0.42, 0.4);
+  if (region == ${REGION.WHITE}) return vec3(0.75);
+  if (region == ${REGION.WOOD}) return vec3(0.12, 0.07, 0.035);
+  if (region == ${REGION.STRAP}) return bag * 0.55;
+  return hair * 0.6;
+}
+`;
+
+/**
+ * The body of the vertex extension: computes `transformed`, `objectNormal` and `vPedCol`.
+ * @param {number} lod
+ */
+function poseCode(lod) {
+  return /* glsl */ `
+  int pedBone = int(aInfo.x + 0.5);
+  int pedRegion = int(aInfo.y + 0.5);
+  int pedMask = int(aInfo.z + 0.5);
+  int pedFlags = int(iD.x + 0.5);
+  ${lod > 0 ? `if ((pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
+  bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
+  vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
+  mat3 pedR; vec3 pedT; vec3 pedSc; float pedSkirt;
+  pedPose(pedBone, pedP, pedR, pedT, pedSc, pedSkirt);
+  vec3 pedN = normalize(normal / pedSc);
+  vec3 pedLocal = pedP * pedSc;
+  // clothing bulk: winter coats are thicker than shirts
+  float pedInfl = 0.0;
+  if (pedRegion == ${REGION.TOP} || pedRegion == ${REGION.INNER} || pedRegion == ${REGION.UARM} || pedRegion == ${REGION.FARM} || pedRegion == ${REGION.HIPS} || pedRegion == ${REGION.SKIRT}) pedInfl = 0.032;
+  else if (pedRegion == ${REGION.THIGH} || pedRegion == ${REGION.SHIN}) pedInfl = 0.006;
+  if (pedBone == ${BONE.HEAD} || pedMask != 0) pedInfl = 0.0;
+  pedLocal += normal * pedInfl * iD.w * iC.x / 1.75;
+  if (pedBone == ${BONE.SKIRT}) {
+    mat3 pedSr = pedRx(pedSkirt);
+    pedLocal = pedSr * pedLocal;
+    pedN = pedSr * pedN;
+  }
+  vec3 pedBody = pedR * pedLocal + pedT;
+  pedN = pedR * pedN;
+  float pedFade = iE.z;
+  mat3 pedYaw = pedRy(iA.w);
+  vec3 pedTransformed = pedHidden ? iA.xyz : iA.xyz + pedYaw * (pedBody * pedFade);
+  vec3 objectNormal = pedYaw * pedN;
+  // colour
+  vec3 pedSkin = pedUnpack(iF0.x);
+  vec3 pedHair = pedUnpack(iF0.y);
+  vec3 pedBag = pedUnpack(iF2.w);
+  vec3 pedCol = pedRegion < 16 ? pedUnpack(pedSlot(pedRegion)) : pedFixed(pedRegion, pedSkin, pedHair, pedBag);
+  vPedCol = pedCol * aInfo.w;
+`;
+}
+
+function figureExtension(lod, uniforms) {
+  return {
+    id: 'vw-people-' + lod,
+    uniforms,
+    vertexHeader: FIGURE_VERT_HEADER,
+    vertex: {
+      beginnormal_vertex: { replace: poseCode(lod) },
+      begin_vertex: { replace: 'vec3 transformed = pedTransformed;' },
+    },
+    fragmentHeader: 'varying vec3 vPedCol;',
+    fragment: { color_fragment: 'diffuseColor.rgb *= vPedCol;' },
+  };
+}
+
+/** Depth material for shadows: the same vertex code, no colour. */
+function depthExtension(lod, uniforms) {
+  return {
+    id: 'vw-people-depth-' + lod,
+    uniforms,
+    vertexHeader: FIGURE_VERT_HEADER,
+    vertex: {
+      begin_vertex: { replace: poseCode(lod) + '\n  vec3 transformed = pedTransformed;' },
+    },
+  };
+}
+
+/** Geometry with the instanced, interleaved per-figure attributes. */
+function figureGeometry(fig, capacity) {
+  const g = new InstancedBufferGeometry();
+  g.setIndex(new BufferAttribute(fig.index, 1));
+  g.setAttribute('position', new BufferAttribute(fig.position, 3));
+  g.setAttribute('normal', new BufferAttribute(fig.normal, 3));
+  g.setAttribute('aInfo', new BufferAttribute(fig.info, 4));
+  g.setAttribute('aMorph', new BufferAttribute(fig.morph, 3));
+  g.setAttribute('aHeavy', new BufferAttribute(fig.heavy, 3));
+  const data = new Float32Array(capacity * STRIDE);
+  const buf = new InstancedInterleavedBuffer(data, STRIDE, 1);
+  buf.setUsage(DynamicDrawUsage);
+  const names = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF0', 'iF1', 'iF2', 'iF3'];
+  names.forEach((n, k) => g.setAttribute(n, new InterleavedBufferAttribute(buf, 4, k * 4)));
+  g.instanceCount = 0;
+  return { geometry: g, buffer: buf, data };
+}
+
+/** One level of detail: its mesh and the array the simulation fills. */
+class FigureLod {
+  constructor(lod, capacity, uniforms, scene) {
+    this.lod = lod;
+    this.fig = buildFigure(lod);
+    this.triangles = this.fig.triangles;
+    this.capacity = capacity;
+    const { geometry, buffer, data } = figureGeometry(this.fig, capacity);
+    this.geometry = geometry;
+    this.buffer = buffer;
+    /** Float32Array of `capacity * STRIDE`: write figures here, then set `count`. */
+    this.data = data;
+    this.count = 0;
+    const mat = new MeshLambertMaterial({ color: 0xffffff });
+    extendMaterial(mat, figureExtension(lod, uniforms));
+    this.material = mat;
+    const mesh = new Mesh(geometry, mat);
+    mesh.name = `people lod${lod}`;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+    extendMaterial(depth, depthExtension(lod, uniforms));
+    mesh.customDepthMaterial = depth;
+    this.depth = depth;
+    this.mesh = mesh;
+    scene.add(mesh);
+  }
+
+  /** Make room for `n` figures (keeps nothing: called before filling). */
+  reserve(n) {
+    if (n <= this.capacity) return;
+    let cap = this.capacity;
+    while (cap < n) cap *= 2;
+    this.capacity = cap;
+    const old = this.geometry;
+    const { geometry, buffer, data } = figureGeometry(this.fig, cap);
+    this.geometry = geometry;
+    this.buffer = buffer;
+    this.data = data;
+    this.mesh.geometry = geometry;
+    old.dispose();
+  }
+
+  commit() {
+    const n = this.count;
+    this.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    if (n > 0) {
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, n * STRIDE);
+      this.buffer.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+    this.depth.dispose();
+  }
+}
+
+const UMB_VERT = /* glsl */ `
+attribute vec4 aInfo;
+attribute vec4 iU0;
+attribute vec4 iU1;
+varying vec3 vUmbCol;
+vec3 umbUnpack(float f) {
+  float v = floor(f + 0.5);
+  float r = floor(v / 65536.0);
+  float g = floor((v - r * 65536.0) / 256.0);
+  float b = v - r * 65536.0 - g * 256.0;
+  vec3 c = vec3(r, g, b) / 255.0;
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+`;
+
+/** Umbrellas: x y z yaw | tilt-forward, tilt-right, colour, scale. */
+class Umbrellas {
+  constructor(capacity, uniforms, scene) {
+    this.capacity = capacity;
+    this.fig = buildUmbrella();
+    this.triangles = this.fig.triangles;
+    this._make(capacity);
+    const mat = new MeshLambertMaterial({ color: 0xffffff, side: DoubleSide });
+    extendMaterial(mat, {
+      id: 'vw-people-umbrella',
+      uniforms,
+      vertexHeader: UMB_VERT,
+      vertex: {
+        begin_vertex: { replace: 'vec3 transformed = umbT;' },
+        beginnormal_vertex: {
+          replace: /* glsl */ `
+  float uc = cos(iU0.w); float us = sin(iU0.w);
+  mat3 uYaw = mat3(uc, 0.0, -us, 0.0, 1.0, 0.0, us, 0.0, uc);
+  float tc = cos(iU1.x); float ts = sin(iU1.x);
+  mat3 uTilt = mat3(1.0, 0.0, 0.0, 0.0, tc, ts, 0.0, -ts, tc);
+  float rc = cos(iU1.y); float rs = sin(iU1.y);
+  mat3 uRoll = mat3(rc, rs, 0.0, -rs, rc, 0.0, 0.0, 0.0, 1.0);
+  mat3 uR = uYaw * uRoll * uTilt;
+  vec3 umbT = iU0.xyz + uR * (position * iU1.w);
+  vec3 objectNormal = uR * normal;
+  vec3 uCol = umbUnpack(iU1.z);
+  vUmbCol = aInfo.y > 1.5 ? vec3(0.02) : uCol * aInfo.w;`,
+        },
+      },
+      fragmentHeader: 'varying vec3 vUmbCol;',
+      fragment: { color_fragment: 'diffuseColor.rgb *= vUmbCol;' },
+    });
+    this.material = mat;
+    this.mesh = new Mesh(this.geometry, mat);
+    this.mesh.name = 'people umbrellas';
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+    this.count = 0;
+  }
+
+  _make(cap) {
+    const g = new InstancedBufferGeometry();
+    g.setIndex(new BufferAttribute(this.fig.index, 1));
+    g.setAttribute('position', new BufferAttribute(this.fig.position, 3));
+    g.setAttribute('normal', new BufferAttribute(this.fig.normal, 3));
+    g.setAttribute('aInfo', new BufferAttribute(this.fig.info, 4));
+    this.data = new Float32Array(cap * UMB_STRIDE);
+    this.buffer = new InstancedInterleavedBuffer(this.data, UMB_STRIDE, 1);
+    this.buffer.setUsage(DynamicDrawUsage);
+    g.setAttribute('iU0', new InterleavedBufferAttribute(this.buffer, 4, 0));
+    g.setAttribute('iU1', new InterleavedBufferAttribute(this.buffer, 4, 4));
+    g.instanceCount = 0;
+    if (this.geometry) this.geometry.dispose();
+    this.geometry = g;
+    if (this.mesh) this.mesh.geometry = g;
+  }
+
+  reserve(n) {
+    if (n <= this.capacity) return;
+    let cap = this.capacity;
+    while (cap < n) cap *= 2;
+    this.capacity = cap;
+    this._make(cap);
+  }
+
+  commit() {
+    const n = this.count;
+    this.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    if (n > 0) {
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, n * UMB_STRIDE);
+      this.buffer.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+/** Soft contact shadows: x y z radius per figure. */
+class Shadows {
+  constructor(capacity, scene) {
+    this.capacity = capacity;
+    this._make(capacity);
+    const mat = makeDecalMaterial(new MeshBasicMaterial({ color: 0x000000, transparent: true, fog: true }), DecalLevel.STAIN);
+    extendMaterial(mat, {
+      id: 'vw-people-shadow',
+      vertexHeader: 'attribute vec4 iS;\nvarying vec2 vShUv;',
+      vertex: {
+        begin_vertex: {
+          replace: /* glsl */ `
+  vec3 transformed = vec3(iS.x + position.x * iS.w * 1.2, iS.y, iS.z + position.z * iS.w);
+  vShUv = position.xz;`,
+        },
+      },
+      fragmentHeader: 'varying vec2 vShUv;',
+      fragment: { color_fragment: 'float shR = dot(vShUv, vShUv); diffuseColor.a *= 0.42 * (1.0 - smoothstep(0.15, 1.0, shR));' },
+    });
+    this.material = mat;
+    this.mesh = setupDecalMesh(new Mesh(this.geometry, mat), DecalLevel.STAIN, 5);
+    this.mesh.name = 'people shadows';
+    this.mesh.frustumCulled = false;
+    this.mesh.receiveShadow = false;
+    this.mesh.userData.noShadow = true;
+    scene.add(this.mesh);
+    this.count = 0;
+  }
+
+  _make(cap) {
+    const g = new InstancedBufferGeometry();
+    g.setIndex(new BufferAttribute(new Uint16Array([0, 2, 1, 0, 3, 2]), 1));
+    g.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1]), 3));
+    this.data = new Float32Array(cap * 4);
+    this.buffer = new InstancedInterleavedBuffer(this.data, 4, 1);
+    this.buffer.setUsage(DynamicDrawUsage);
+    g.setAttribute('iS', new InterleavedBufferAttribute(this.buffer, 4, 0));
+    g.instanceCount = 0;
+    if (this.geometry) this.geometry.dispose();
+    this.geometry = g;
+    if (this.mesh) this.mesh.geometry = g;
+  }
+
+  reserve(n) {
+    if (n <= this.capacity) return;
+    let cap = this.capacity;
+    while (cap < n) cap *= 2;
+    this.capacity = cap;
+    this._make(cap);
+  }
+
+  commit() {
+    const n = this.count;
+    this.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    if (n > 0) {
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, n * 4);
+      this.buffer.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+export class PeopleRenderer {
+  /**
+   * @param {import('three').Scene} scene
+   * @param {Object} uniforms shared uniforms (`uTime` from `ctx.env.uniforms`)
+   * @param {number} [capacity]
+   */
+  constructor(scene, uniforms, capacity = 256) {
+    const u = { uTime: uniforms.uTime };
+    /** @type {FigureLod[]} */
+    this.lods = [0, 1, 2].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));
+    this.umbrellas = new Umbrellas(64, u, scene);
+    this.shadows = new Shadows(capacity, scene);
+  }
+
+  /** Cast shadows from the close level (costs one draw call per shadow cascade). */
+  setCastShadows(on) {
+    this.lods[0].mesh.castShadow = !!on;
+    this.lods[1].mesh.castShadow = false;
+  }
+
+  commit() {
+    for (const l of this.lods) l.commit();
+    this.umbrellas.commit();
+    this.shadows.commit();
+  }
+
+  /** Draw calls and triangles of the last commit. */
+  stats() {
+    let draws = 0;
+    let tris = 0;
+    for (const l of this.lods) {
+      if (l.count > 0) {
+        draws++;
+        tris += l.count * l.triangles;
+      }
+    }
+    if (this.umbrellas.count) {
+      draws++;
+      tris += this.umbrellas.count * this.umbrellas.triangles;
+    }
+    if (this.shadows.count) {
+      draws++;
+      tris += this.shadows.count * 2;
+    }
+    return { draws, triangles: tris, lod0: this.lods[0].count, lod1: this.lods[1].count, lod2: this.lods[2].count, umbrellas: this.umbrellas.count };
+  }
+
+  dispose() {
+    for (const l of this.lods) l.dispose();
+    this.umbrellas.dispose();
+    this.shadows.dispose();
+  }
+}
