@@ -78,8 +78,9 @@ varying vec3 vFacWPos;
 float facEnvK = 1.0;
 #define FAC_FLOOD_GAIN 0.6
 // Lamp light inside a lit room. The night exposure is about 1.7 and bloom starts at 1.25 exposed: a room at
-// about 1.5-2.4 exposed keeps the colour of its lamp (life.md 10.5) and glows a little, instead of burning white.
-#define FAC_ROOM_GAIN 1.05
+// about 0.9-1.6 exposed keeps the colour of its lamp (life.md 10.5) and its ceiling glows a little, instead of
+// burning white.
+#define FAC_ROOM_GAIN 0.75
 
 // Coverage of a line of half width hw at distance d from its axis, px = units per pixel: a line thinner than a
 // pixel keeps a pixel of width and loses strength instead of flickering.
@@ -319,12 +320,15 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     // a dim bulb on each landing, yellowish or cold
     lamp = mix(vec3(0.95, 0.85, 0.6), vec3(0.78, 0.86, 1.0), step(0.6, h.x)) * 0.5;
   } else if (lit == 2) {
-    on = step(0.04, share) * step(h.y, 0.85);
+    // lit until 22:00-23:00, a third all night (life.md 10.3): fewer as the windows of the flats go dark
+    on = step(0.04, share) * step(h.y, clamp((share - 0.1) / 0.35, 0.33, 0.85));
     // open by day: the shop is lit inside, dimmer than the sunlit street, so the window shows a room, not a hole
     float day = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
     // at night as bright as a lit room, by day dimmer than the street
-    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * mix(0.95, 0.842, day);
-    on = max(on, day * step(h.y, 0.9) * 0.55);
+    lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * mix(0.75, 1.18, day);
+    // (a room lit by lamps is several times darker than a sunlit street: the goods show, the window stays darker
+    // than the wall)
+    on = max(on, day * step(h.y, 0.9) * 0.2);
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
@@ -724,9 +728,20 @@ if (facOn) {
         vec3 R = reflect(-fV, fN);
         float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(fV, fN), 0.0, 1.0), 5.0);
         float on = step(0.03, max(uWindowLight, uNight * 0.5)) * step(hsh, 0.8);
+        // an open shop by day: its door shows the lit room like its windows (facWindow), dimmer than the street
+        if (variant == 6) on = max(on, 0.2 * (1.0 - clamp(uNight * 2.5, 0.0, 1.0)));
         vec3 lampC = variant == 6 ? vec3(1.0, 0.92, 0.8) * 1.1 : vec3(0.9, 0.75, 0.5) * 0.6;
         fCol = mix(fCol, vec3(0.015), glassA);
-        facEmis = glassA * (facSky(R) * (0.3 + fres) * 0.5 + on * lampC);
+        // the glass of a door at eye level mirrors the houses across the street, not the sky (as facWindow)
+        float skyVis = smoothstep(0.35, 0.75, R.y);
+        vec3 across = mix(uAmbientGround, vec3(dot(uAmbientGround, vec3(0.33))), 0.5) * 0.32;
+#ifdef USE_ENVMAP
+        facEnvK = mix(1.0, 0.18 + 0.62 * skyVis, glassA);
+        vec3 skyR = across * (1.0 - skyVis) * (0.4 + fres);
+#else
+        vec3 skyR = mix(across, facSky(R) * 0.8, skyVis) * (0.4 + fres);
+#endif
+        facEmis = glassA * (skyR * 0.5 + on * lampC);
         facGloss = glassA;
         fR = mix(fR, 0.1, glassA);
       }

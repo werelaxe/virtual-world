@@ -45,10 +45,10 @@ export function build(k, env) {
   g.box({ w: 2.9, h: 0.5, d: 2.9, y: 0.6 });
   if (g.far) g.box({ w: 2.3, h: TOP - 1.1, d: 2.3, y: 1.1 });
   else {
-    g.lathe({ profile: [[1.45 * Math.SQRT2, 1.1], [1.25 * Math.SQRT2, 1.25], [1.15 * Math.SQRT2, 1.3]], sides: 4, start: 45, crease: 20 });
+    g.lathe({ profile: [[1.45 * Math.SQRT2, 1.1], [1.25 * Math.SQRT2, 1.25], [1.15 * Math.SQRT2, 1.3]], sides: 4, crease: 20 });
     // the die, a little narrower at the top
-    g.lathe({ profile: [[1.15 * Math.SQRT2, 1.3], [1.06 * Math.SQRT2, TOP - 0.45]], sides: 4, start: 45, crease: 20 });
-    g.lathe({ profile: [[1.06 * Math.SQRT2, TOP - 0.45], [1.2 * Math.SQRT2, TOP - 0.3], [1.3 * Math.SQRT2, TOP - 0.15], [1.3 * Math.SQRT2, TOP], [0, TOP]], sides: 4, start: 45, crease: 20 });
+    g.lathe({ profile: [[1.15 * Math.SQRT2, 1.3], [1.06 * Math.SQRT2, TOP - 0.45]], sides: 4, crease: 20 });
+    g.lathe({ profile: [[1.06 * Math.SQRT2, TOP - 0.45], [1.2 * Math.SQRT2, TOP - 0.3], [1.3 * Math.SQRT2, TOP - 0.15], [1.3 * Math.SQRT2, TOP], [0, TOP]], sides: 4, crease: 20 });
   }
   // the inscription on the front of the die
   if (!g.far) g.text({ text: 'АЛЕКСАНДРУ\nСЕРГЕЕВИЧУ\nПУШКИНУ', h: 0.17, w: 2.0, x: 0, y: 2.55, z: 1.13, mat: gilt, font: 'serif', spacing: 0.06 });

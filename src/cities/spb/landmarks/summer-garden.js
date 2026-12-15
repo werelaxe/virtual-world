@@ -101,12 +101,22 @@ function fence(k, g, m) {
       p.box({ w: 1.15, h: 1.25, d: 1.15, open: 'b' });
       if (p.far) p.box({ w: 0.8, h: COL_H - 1.25, d: 0.8, y: 1.25, open: 'b' });
       else {
-        p.lathe({ profile: [[0.5, 1.25], [0.5, 1.35], [0.42, 1.45], [0.4, 4.45], [0.46, 4.55]], segments: p.seg(16, 8), crease: 40 });
+        if (p.near) p.lathe({ profile: [[0.5, 1.25], [0.5, 1.35], [0.42, 1.45], [0.4, 4.45], [0.46, 4.55]], segments: 16, crease: 40 });
+        else p.lathe({ profile: [[0.42, 1.25], [0.4, 4.45], [0.46, 4.55]], sides: 6, crease: 20 });
         p.box({ w: 1.0, h: 0.45, d: 1.0, y: 4.55 });
       }
       p.push().at(0, COL_H, 0);
-      if (tall) p.vase({ type: 'amphora', h: 1.25 });
-      else p.vase({ type: 'urn', h: 0.85 });
+      if (p.near) {
+        if (tall) p.vase({ type: 'amphora', h: 1.25 });
+        else p.vase({ type: 'urn', h: 0.85 });
+      } else {
+        // the same outlines as six-sided lathes: at 600 m and more only the silhouette is left
+        const prof = tall
+          ? [[0.16, 0], [0.3, 0.12], [0.38, 0.55], [0.26, 0.95], [0.13, 1.05], [0.2, 1.18], [0, 1.25]]
+          : [[0.16, 0], [0.3, 0.1], [0.4, 0.42], [0.34, 0.66], [0.2, 0.74], [0, 0.85]];
+        if (p.far) p.lathe({ profile: [[0.3, 0], [0.38, 0.5], [0, tall ? 1.25 : 0.85]], sides: 4, crease: 20 });
+        else p.lathe({ profile: prof, sides: 6, crease: 20 });
+      }
       p.pop();
     });
   const tall = col(true), squat = col(false);
@@ -204,8 +214,8 @@ function statues(k, g, m) {
       g.pop();
     });
   };
+  // from 600 m on (the mid level) the statues under the trees are a pixel or two: only the near level has them
   if (g.near) draw();
-  else g.withLod('far', draw);
 }
 
 export function collision(c) {

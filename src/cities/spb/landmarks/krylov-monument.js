@@ -68,8 +68,9 @@ export function build(k, env) {
 
   /* Krylov, seated on a rock, the open book on his knees */
   g.mat(bronze).flood(1.25);
-  g.box({ w: 1.6, h: 0.65, d: 1.5, y: TOP, z: -0.2 });
-  g.push().at(0, TOP + 0.1, 0.05);
+  // the rock under him and under his feet; the figure is set so the feet rest on it (hip 0.77 m above them)
+  g.box({ w: 1.6, h: 0.65, d: 2.2, y: TOP, z: 0.1 });
+  g.push().at(0, TOP - 0.23, -0.05);
   const f = g.figure({ h: 3.3, robe: 'short', cloak: false, pose: { base: 'sit', armR: [35, 20, 75], armL: [30, 25, 70], look: 10, bow: 6 } });
   if (!g.far) {
     // the long coat over the knees and the book

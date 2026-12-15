@@ -559,7 +559,7 @@ export function generals(g, k, Q, side) {
 /** The anchor and facing of the cathedral frame (the dome axis on the ground, +z = 17° towards Nevsky). */
 export const KAZAN_AT = { e: 490.84, n: -535.53 };
 export const KAZAN_FACING = 17;
-const FLOOD = { color: '#FFE2B8', strength: 1.05 }; // life.md §10.2: each column lit from its base, 3000 K
+const FLOOD = { color: '#FFE2B8', strength: 0.8 }; // life.md §10.2: each column lit from its base, 3000 K (0.8: the pale Pudost stone washes out at 1)
 
 const SAINTS = [
   { pose: 'blessing', robe: 'long', cloak: true, holdL: 'cross' }, // St Vladimir

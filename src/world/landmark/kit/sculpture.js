@@ -150,7 +150,9 @@ export function figure(g, o = {}) {
     const th = norm([side * Math.sin((L[2] || 0) * DEG), -Math.cos(L[0] * DEG) * Math.cos((L[2] || 0) * DEG), Math.sin(L[0] * DEG)]);
     const hip = [side * hipW, hipY, 0];
     const knee = add(hip, th, H * 0.235);
-    const sh = bend(th, [0, 0.15, -1], L[1]);
+    // the knee folds back in the leg's own plane; a near-level thigh (sitting) is antiparallel to the fixed
+    // backward hint, which would fold the shin up, so it takes the thigh turned 90° down about x instead
+    const sh = bend(th, L[0] > 65 ? [0, -th[2], th[1]] : [0, 0.15, -1], L[1]);
     const ankle = add(knee, sh, H * 0.225);
     // keep the standing foot on the ground: feet never sink below it
     if (ankle[1] < footY) ankle[1] = footY;

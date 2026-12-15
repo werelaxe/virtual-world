@@ -36,7 +36,7 @@ export const meta = {
   radius: 56,
   height: 71.5,
   // life.md §10.2: each column lit from its base, the dome washed; 3000 K
-  flood: { color: '#FFE2B8', strength: 1.05 },
+  flood: { color: '#FFE2B8', strength: 0.8 },
   studio: { detail: [-16, 9, 44, 30, 20, 8] },
 };
 

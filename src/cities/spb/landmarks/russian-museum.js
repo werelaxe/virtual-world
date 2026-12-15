@@ -299,7 +299,8 @@ function fence(k, g, m) {
     }
     // the trophy of armour on top: helmet, cuirass, shields and spears
     p.push().at(0, PH, 0);
-    p.trophy({ h: 1.6 });
+    if (p.near) p.trophy({ h: 1.6 });
+    else p.lathe({ profile: [[0.32, 0], [0.42, 0.55], [0.26, 1.1], [0.12, 1.6], [0, 1.6]], sides: 4, crease: 20 }); // its outline from 600 m on
     p.pop();
   });
   for (const x of xs) g.put(pillar, x, 0, FZ);

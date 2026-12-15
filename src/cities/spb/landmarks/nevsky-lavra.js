@@ -190,7 +190,7 @@ function belfry(g, m, a, y, h, ow) {
   } else {
     for (let i = 0; i < 4; i++) {
       g.push().rotY(i * 90);
-      g.wallOpenings({ x0: -a / 2, y0: y, w: a, h, holes: [{ x: 0, y: h * 0.18, w: ow, h: h * 0.62, head: 'round' }], depth: 0.6, z: a / 2 });
+      g.wallOpenings({ x0: -a / 2, y0: y, w: a, h, holes: [{ x: 0, y: y + h * 0.18, w: ow, h: h * 0.62, head: 'round' }], depth: 0.6, z: a / 2 });
       g.pop();
     }
     g.mat({ kind: 9, rgb: [24, 28, 34], pattern: 0, aux: 0 });
