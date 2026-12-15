@@ -642,8 +642,6 @@ function canalFontanka(g, t, lod, rng) {
     rail(g, [[hw + 0.1, 1.5], [hw + 0.1, L / 2 - 0.8], [-hw - 0.1, L / 2 - 0.8], [-hw - 0.1, 1.5]], fb, 0.35, 1.6);
     fenders(g, hl, [-6, -2, 2, 6], fb);
     flag(g, 0, fb, L / 2 - 0.4, 0.55, t.height - fb - 0.08);
-    g.set(0xcfcfcf, CODE.METAL);
-    g.beam(0, t.height - 0.05, -L / 2 + 2.8, 0, t.height + 0.4, -L / 2 + 2.8, 0.03); // pennant staff, folds
   }
   names(g, hl, -L / 2 + 1.3, 3.2, fb - 0.28, 0.24);
   navLights(g, hw + 0.05, 1.9, -0.3, fb + 1.2, L / 2 - 0.4);
@@ -830,10 +828,10 @@ function taxi(g, t, lod, rng) {
     flag(g, 0, fb, L / 2 - 0.25, 0.4, 0.9);
     // the taxi sign on the roof
     g.set(0xf2c21b, CODE.CLOTH);
-    g.box(-0.35, t.height - 0.12, -0.5, 0.35, t.height + 0.08, -0.2, 'b');
+    g.box(-0.4, 1.72, -L / 2 + 2.62, 0.4, t.height - 0.04, -L / 2 + 2.74, '');
   }
   names(g, hl, -L / 2 + 0.9, 1.8, fb - 0.2, 0.16);
-  navLights(g, B / 2 - 0.25, 1.6, -L / 2 + 2.2, t.height - 0.05, L / 2 - 1.2);
+  navLights(g, B / 2 - 0.25, 1.6, -L / 2 + 2.2, t.height - 0.15, L / 2 - 1.2);
   return { deck, ride: [0.65, deck + 0.42 + 0.75, 2.7] };
 }
 
@@ -862,7 +860,7 @@ function nevaShip(g, t, lod, rng) {
   }
   // blue band carries the name
   names(g, hl, -L / 2 + 2.5, 4.5, fb - 0.3, 0.27);
-  navLights(g, 1.45, yu + 1.1, -L / 2 + 5.0, yu + 1.0, L / 2 - 2.6, [t.height - 0.05, -L / 2 + 6.0]);
+  navLights(g, 1.45, yu + 1.1, -L / 2 + 5.0, yu + 1.0, L / 2 - 2.6, [t.height - 0.15, -L / 2 + 6.0]);
   return { deck: yu, ride: [1.6, yu + 0.45 + 0.75, -L / 2 + 10.4] };
 }
 
@@ -972,13 +970,13 @@ function cargo(g, t, lod) {
   }
   // wheelhouse wings, funnel, foremast
   g.set(0xf0f0ec, CODE.PLAIN);
-  g.box(-B / 2, fb + 10.4, z0 + 1, B / 2, fb + 10.6, z0 + 4, '');
+  g.box(-B / 2, fb + 10.2, z0 + 1, B / 2, fb + 10.4, z0 + 4, "");
   g.set(0x222222, CODE.PLAIN);
   g.box(-1.2, fb + 10.4, z1 - 3, 1.2, t.height, z1 - 0.5, 'b');
   g.set(0xd8d8d4, CODE.METAL);
   g.beam(0, fb + 0.5, -L / 2 + 6, 0, fb + 8, -L / 2 + 6, 0.3);
-  navLights(g, B / 2, fb + 10.5, z0 + 2.5, fb + 3, L / 2 - 2, [fb + 8.1, -L / 2 + 6]);
-  g.lamp(CODE.WHITE, 0, t.height - 1, z0 + 2.5, 0.3);
+  navLights(g, B / 2, fb + 10.0, z0 + 2.5, fb + 3, L / 2 - 2, [fb + 8.1, -L / 2 + 6]);
+  g.lamp(CODE.WHITE, 0, t.height - 1.2, z0 + 2.5, 0.3);
   return { deck: fb };
 }
 

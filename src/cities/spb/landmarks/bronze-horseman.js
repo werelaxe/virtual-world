@@ -12,7 +12,7 @@
  * Inscriptions in bronze letters on the long sides [S:W for the texts; which side holds which is not confirmed,
  * the dossier's table is followed: Russian towards the Senate, Latin towards the Admiralty].
  */
-import { rng } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { rng, fineRider } from '../../../world/landmark/ext/isaac-admiralty/index.js';
 
 export const meta = {
   id: 'bronze-horseman',
@@ -156,7 +156,7 @@ export function build(k, env) {
   const hy = topAt(HZ - 0.36 * H) - 0.08;
   g.push().at(0, hy, HZ);
   const horseman = () =>
-    g.rider({
+    fineRider(g, {
       h: H,
       pose: { base: 'rear', pitch: 38, FL: [72, -115], FR: [55, -100], HL: [16, -22], HR: [6, -8], neck: 24 },
       tail: false,

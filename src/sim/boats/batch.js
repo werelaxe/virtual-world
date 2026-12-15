@@ -125,9 +125,9 @@ vec3 vbEmit = vec3(0.0);
     vbRough = 0.38;
   } else if (code < 3.5) {
     // glazing: dark and glossy by day; the saloon glows warm when lit
-    diffuseColor.rgb = vec3(0.025, 0.032, 0.04);
-    vbRough = 0.06;
-    vbMetal = 0.7;
+    diffuseColor.rgb = vec3(0.03, 0.045, 0.06);
+    vbRough = 0.08;
+    vbMetal = 0.1;
     float lit = saloon * smoothstep(0.15, 0.6, night);
     vbEmit += vec3(1.0, 0.72, 0.42) * lit * 0.9;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35, 0.28, 0.2), lit * 0.5);
@@ -154,9 +154,9 @@ vec3 vbEmit = vec3(0.0);
     vbRough = 0.8;
   } else if (code < 9.5) {
     // windows of moored ships and kiosks: some panes lit in the evening
-    diffuseColor.rgb = vec3(0.03, 0.035, 0.045);
+    diffuseColor.rgb = vec3(0.035, 0.04, 0.05);
     vbRough = 0.1;
-    vbMetal = 0.5;
+    vbMetal = 0.1;
     vec2 cell = floor(vBLocal.xz * vec2(0.9, 0.9)) + floor(vBLocal.y * 0.5) * 7.0;
     float on = step(0.3, vbHashF(cell + vBData.z));
     float lit = on * smoothstep(0.2, 0.6, night);
@@ -291,7 +291,14 @@ export class BoatBatch {
         color_fragment: SURFACE,
         roughnessmap_fragment: 'roughnessFactor = vbRough;',
         metalnessmap_fragment: 'metalnessFactor = vbMetal;',
-        emissivemap_fragment: 'totalEmissiveRadiance += vbEmit;',
+        emissivemap_fragment: `totalEmissiveRadiance += vbEmit;
+  if ((vBCode > 2.5 && vBCode < 3.5) || (vBCode > 8.5 && vBCode < 9.5)) {
+    // glazing reflects the sky: a fresnel sheen that does not depend on an environment map
+    vec3 vv = normalize(vViewPosition);
+    float fr = pow(1.0 - clamp(abs(dot(normal, vv)), 0.0, 1.0), 3.0);
+    float day = 1.0 - smoothstep(0.2, 0.8, uNight);
+    totalEmissiveRadiance += vec3(0.30, 0.36, 0.44) * (0.10 + 0.7 * fr) * day;
+  }`,
       },
     });
     mat.envMapIntensity = 1.0;

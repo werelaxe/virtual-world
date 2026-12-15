@@ -107,6 +107,45 @@ function paths(edges) {
   return out.filter((p) => p.pts.length > 1);
 }
 
+/** Centre, long axis `u`, cross axis `v` and the extent along `u` of a plan polygon (principal axes). */
+function axisOf(pts) {
+  let cx = 0, cz = 0;
+  for (const p of pts) (cx += p[0]), (cz += p[1]);
+  cx /= pts.length;
+  cz /= pts.length;
+  let sxx = 0, szz = 0, sxz = 0;
+  for (const p of pts) {
+    const dx = p[0] - cx, dz = p[1] - cz;
+    sxx += dx * dx;
+    szz += dz * dz;
+    sxz += dx * dz;
+  }
+  const a = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+  const u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]];
+  let t0 = Infinity, t1 = -Infinity;
+  for (const p of pts) {
+    const t = (p[0] - cx) * u[0] + (p[1] - cz) * u[1];
+    t0 = Math.min(t0, t);
+    t1 = Math.max(t1, t);
+  }
+  return [[cx, cz], u, v, t0, t1];
+}
+
+/** Where the line through `o` along `d` crosses the polygon: `[min, max]` along `d`, or null. */
+function chord(pts, o, d) {
+  const ts = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const ex = b[0] - a[0], ez = b[1] - a[1];
+    const den = d[0] * ez - d[1] * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const wx = a[0] - o[0], wz = a[1] - o[1];
+    const t = (wx * ez - wz * ex) / den, s = (wx * d[1] - wz * d[0]) / den;
+    if (s >= 0 && s <= 1) ts.push(t);
+  }
+  return ts.length >= 2 ? [Math.min(...ts), Math.max(...ts)] : null;
+}
+
 /* ----------------------------------------------------------------------------------------------- build */
 
 export function build(k, env) {
@@ -256,9 +295,23 @@ export function build(k, env) {
   // the glass roofs over the east wing's courtyards
   const east = outlines.find((o) => o.id === 309796655);
   if (east && !g.far) {
+    // the space inside the wings, split by four cross wings into five glazed courtyards
     const glass = k.offsetPath(east.ring, true, -17);
+    const yG = H.cor + 1.75;
     g.push().mat({ kind: K.glass, rgb: [58, 72, 80], pattern: k.PATTERN.seams, param: 120, aux: g.litAux(0) }).flood(0);
-    g.face(glass.map((p) => [p[0], H.cor + 1.75, p[1]]), { concave: true });
+    g.face(glass.map((p) => [p[0], yG, p[1]]), { concave: true });
+    g.mat(mat.roof);
+    const [c, u, v, t0, t1] = axisOf(glass);
+    for (let i = 1; i < 5; i++) {
+      const t = t0 + ((t1 - t0) * i) / 5;
+      const o = [c[0] + u[0] * t, c[1] + u[1] * t];
+      const span = chord(glass, o, v);
+      if (!span) continue;
+      const hw = 6;
+      const P = (s, d) => [o[0] + v[0] * s + u[0] * d, yG + 0.5, o[1] + v[1] * s + u[1] * d];
+      g.quad(P(span[0], -hw), P(span[1], -hw), P(span[1], hw), P(span[0], hw));
+      g.quad(P(span[0], hw), P(span[1], hw), P(span[1], -hw), P(span[0], -hw));
+    }
     g.pop();
   }
 

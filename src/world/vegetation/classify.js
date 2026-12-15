@@ -580,8 +580,22 @@ export function classifyTile(tile, opts) {
     else if (a.k === 'scrub') k = LAWN.SCRUB;
     else if (a.k === 'forest') k = LAWN.WILD;
     if (!k) continue;
-    lawns.push({ k, rings: a.rings.map((r) => Float32Array.from(r)) });
+    lawns.push({ k, rings: a.rings.map((r) => Float32Array.from(r)), box: a.box });
   }
+  // areas are not cut by buildings: the pavilions and palaces that stand on a lawn are holes in it
+  const holes = [];
+  if (lawns.length) {
+    for (const b of f.buildings) {
+      const bb = b.box;
+      for (const l of lawns) {
+        const lb = l.box;
+        if (bb[0] > lb[2] || bb[2] < lb[0] || bb[1] > lb[3] || bb[3] < lb[1]) continue;
+        holes.push(Float32Array.from(b.rings[0]));
+        break;
+      }
+    }
+  }
+  for (const l of lawns) delete l.box;
 
-  return { trees, shrubs, hedges, baskets, lawns, stats };
+  return { trees, shrubs, hedges, baskets, lawns, holes, stats };
 }

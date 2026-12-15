@@ -22,6 +22,8 @@ export const MODE = Object.freeze({ RUN: 0, MOORED: 1, STATION: 2, METEOR: 3, PI
 
 /** Types allowed at night on the Neva (small craft are banned 23:00-05:00, life.md 8.4). */
 const NIGHT_TYPES = new Set(['neva', 'banquet']);
+/** Waters taken one direction at a time (life.md 8.3: the Winter Canal; boats wait at either mouth). */
+export const ONE_WAY = new Set(['Зимняя канавка']);
 /** Types that call at the landings. */
 const STOPPING = { fontanka: 0.45, moika: 0.45, neva: 0.35, banquet: 0.15, taxi: 0.3 };
 
@@ -76,12 +78,77 @@ export class BoatSim {
     this.time = 0;
     this.stats = { spawned: 0, despawned: 0, overlaps: 0, underLow: 0, stalls: 0 };
     this._prepareDensity();
+    this._prepareOneWay();
     /** flotilla station -> boat */
     this._station = new Array(this.stations.length).fill(null);
     this._meteorCycle = -1;
     /** called with (boat) when a boat is added or removed: the renderer hooks these */
     this.onAdd = null;
     this.onRemove = null;
+  }
+
+  /** One-way stretches of each route: `{ name, s0, s1, dir }` (dir: +1 / -1 along the water's own axis). */
+  _prepareOneWay() {
+    /** name -> { ax, az, dir, boats: Set<boat id> } */
+    this.oneWay = new Map();
+    for (const e of this.routes) {
+      const R = e.route;
+      e._oneWay = [];
+      let start = -1;
+      for (let k = 0; k <= R.n; k++) {
+        const nm = k < R.n ? R.net.edges[R.edge[k]].name : '';
+        const on = ONE_WAY.has(nm);
+        if (on && start < 0) start = k;
+        if (!on && start >= 0) {
+          const name = R.net.edges[R.edge[start]].name;
+          const a = start, b = k - 1;
+          let st = this.oneWay.get(name);
+          if (!st) {
+            st = { ax: R.x[b] - R.x[a], az: R.z[b] - R.z[a], dir: 0, boats: new Set() };
+            this.oneWay.set(name, st);
+          }
+          const dir = (R.x[b] - R.x[a]) * st.ax + (R.z[b] - R.z[a]) * st.az >= 0 ? 1 : -1;
+          e._oneWay.push({ name, s0: a * R.step, s1: b * R.step, dir, st });
+          start = -1;
+        }
+      }
+    }
+  }
+
+  /** Speed limit at the mouth of a one-way stretch; registers the boat inside it. */
+  _oneWayLimit(b, vt) {
+    const segs = b.r._oneWay;
+    if (!segs || !segs.length) return vt;
+    const R = b.r.route;
+    const L = b.t.length;
+    for (const g of segs) {
+      const st = g.st;
+      const len = R.wrap(g.s1 - g.s0);
+      const into = R.wrap(b.s - g.s0 + L * 0.5);
+      const inside = into <= len + L;
+      if (inside) {
+        st.boats.add(b.id);
+        st.dir = g.dir;
+        continue;
+      }
+      st.boats.delete(b.id);
+      const ahead = R.wrap(g.s0 - b.s) - L * 0.5;
+      if (ahead > 60 + L) continue;
+      // anyone inside coming the other way?
+      let against = false;
+      for (const id of st.boats) {
+        const o = this._byId(id);
+        if (!o) st.boats.delete(id);
+        else if (st.dir !== g.dir) against = true;
+      }
+      if (!st.boats.size) st.dir = 0;
+      if (against) {
+        vt = Math.min(vt, Math.max(0, (ahead - 10) * 0.2));
+        b.why = 'oneway';
+        if (ahead < 25 && !b.hornedAt) (b.horn = 1), (b.hornedAt = 1);
+      } else b.hornedAt = 0;
+    }
+    return vt;
   }
 
   /** Share of each route of the boats of every waterway it uses, per route sample. */
@@ -208,7 +275,10 @@ export class BoatSim {
       const dx = b.x - w.px, dz = b.z - w.pz;
       if (dx * dx + dz * dz > out2) b.dead = true;
       // the canals empty after 23:00; small craft leave the Neva at night
-      if (night && b.mode === MODE.RUN && !NIGHT_TYPES.has(b.t.id) && (dx * dx + dz * dz > 250 * 250 || w.warm)) b.dead = true;
+      // out of the navigation season (life.md 8.6) everything leaves
+      const season = inSeason(b.t.canal ? 'canal' : 'river', w.doy);
+      if (!season && !b.ridden && (w.warm || dx * dx + dz * dz > 250 * 250)) b.dead = true;
+      if (night && (b.mode === MODE.RUN || b.mode === MODE.MOORED) && !NIGHT_TYPES.has(b.t.id) && (dx * dx + dz * dz > 250 * 250 || w.warm)) b.dead = true;
     }
   }
 
@@ -314,6 +384,7 @@ export class BoatSim {
     for (const [id, bid] of this.reserved) if (bid === b.id) this.reserved.delete(id);
     for (const [key, bid] of this.landingBusy) if (bid === b.id) this.landingBusy.delete(key);
     for (let i = 0; i < this._station.length; i++) if (this._station[i] === b) this._station[i] = null;
+    for (const st of this.oneWay.values()) st.boats.delete(b.id);
     this.boats[k] = this.boats[this.boats.length - 1];
     this.boats.pop();
     this.stats.despawned++;
@@ -448,6 +519,7 @@ export class BoatSim {
     // other boats: follow the one ahead, give way to the one coming
     if (b.mode === MODE.RUN) {
       if (vt > 0.2) b.why = '';
+      vt = this._oneWayLimit(b, vt);
       vt = this._traffic(b, vt, dTarget);
     }
     // speed

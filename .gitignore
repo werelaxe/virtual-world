@@ -9,3 +9,4 @@ __pycache__/
 .vite/
 *.log
 dist-host/
+dist-bundle/

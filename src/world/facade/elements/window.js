@@ -37,7 +37,7 @@ export function windowRelief(E, seg, w, fi, ya, yb) {
   const mat = vp.wallMat === MAT_PLASTER ? MAT_PLASTER : vp.wallMat;
   const dressed = front && w.treat >= T_BAND;
   const beltSill = front && B.beltSill && fi > 0;
-  const glz = w.stair ? GLZ_STAIR : vp.st.glz;
+  const glz = w.glz !== undefined ? w.glz : w.stair ? GLZ_STAIR : vp.st.glz;
   const flags = (w.door ? 2 : 0) | (front ? 0 : 4);
 
   // Glass and frame.

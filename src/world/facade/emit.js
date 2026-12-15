@@ -19,6 +19,7 @@ import { windowRelief } from './elements/window.js';
 import { crownCornice, courtCornice, beltCourse, sillBelt, plinthSlab, pilasters } from './elements/cornice.js';
 import { doorRelief, archRelief, shopRelief, flatOpening } from './elements/openings.js';
 import { balcony, bayWindow } from './elements/balcony.js';
+import { todayDecorate } from './today.js';
 
 export const LEVEL_MID = 0;
 export const LEVEL_FLAT = 1;
@@ -39,6 +40,7 @@ const mitre = (seg, end, other) => {
 
 function wallMatOf(vp, seg, fi) {
   if (!seg.front) return vp.courtMat;
+  if (vp.groundMat !== undefined && fi === 0 && !vp.raised) return vp.groundMat; // e.g. a granite ground floor
   if (vp.wallMat !== MAT_PLASTER) return vp.wallMat;
   if (!vp.raised && (fi === 0 || (fi === 1 && vp.B.rust2 && vp.stack.lv > 3))) return vp.B.rust;
   return MAT_PLASTER;
@@ -46,6 +48,7 @@ function wallMatOf(vp, seg, fi) {
 function wallColOf(E, seg, fi) {
   const { vp, lin } = E;
   if (!seg.front) return lin.court;
+  if (!vp.raised && vp.groundMat !== undefined && fi === 0) return lin.ground;
   if (!vp.raised && vp.wallMat === MAT_PLASTER && (fi === 0 || (fi === 1 && vp.B.rust2 && vp.stack.lv > 3))) return lin.ground;
   return lin.wall;
 }
@@ -69,9 +72,17 @@ export function emitSegment(E, seg) {
   }
   if (vp.passageOnly) return; // the outer walls of a carved building are drawn by the whole outline
   if (seg.kind === KIND_PARTY) return firewall(E, seg);
-  if (vp.blank || (!seg.N && !seg.open.length)) return blankWall(E, seg);
-  if (level === LEVEL_MID) return midWall(E, seg);
-  rows(E, seg);
+  // The programme of a modern class (modern/*.js) may draw the wall itself and add to it; then the present day.
+  const mod = vp.mod;
+  if (!(mod && mod.emit && mod.emit(E, seg))) {
+    if (vp.blank || (!seg.N && !seg.open.length)) blankWall(E, seg);
+    else if (level === LEVEL_MID) midWall(E, seg);
+    else rows(E, seg);
+  }
+  if (mod && mod.decorate) mod.decorate(E, seg);
+  if (level !== LEVEL_MID) todayDecorate(E, seg);
+  W.wOff = 0;
+  W.target(E.shell);
 }
 
 function firewall(E, seg) {
@@ -197,7 +208,7 @@ function emitBayFace(E, face, f0, f1) {
 
 function panelParams(E, seg, win, fi, ya) {
   const { W, vp } = E;
-  const glz = win.stair ? GLZ_STAIR : seg.front ? vp.st.glz : vp.st.glz;
+  const glz = win.glz !== undefined ? win.glz : win.stair ? GLZ_STAIR : vp.st.glz;
   const flags = (seg.front && vp.B.beltSill && fi > 0 && !win.door ? 1 : 0) | (win.door ? 2 : 0) | (seg.front ? 0 : 4);
   W.cell(((win.x1 - win.x0) / seg.a) * 255, (win.y0 - ya) / 0.04, (win.y1 - ya) / 0.04, segHash(seg));
   W.win(fi, winBits(win.head, win.lit, win.treat), glz | (flags << 3), seg.a / 0.02);
@@ -252,7 +263,8 @@ function floorRow(E, seg, sp, fi, ya, yb) {
       flush();
       continue;
     }
-    if (run && run.k1 === k - 1 && Math.abs(run.w.y0 - w.y0) < 1e-3 && Math.abs(run.w.y1 - w.y1) < 1e-3 && run.w.treat === w.treat && run.w.lit === w.lit) run.k1 = k;
+    if (run && run.k1 === k - 1 && Math.abs(run.w.y0 - w.y0) < 1e-3 && Math.abs(run.w.y1 - w.y1) < 1e-3 && run.w.treat === w.treat && run.w.lit === w.lit &&
+      Math.abs(run.w.x1 - run.w.x0 - (w.x1 - w.x0)) < 1e-3 && run.w.glz === w.glz) run.k1 = k;
     else {
       flush();
       run = { k0: k, k1: k, w };

@@ -21,6 +21,8 @@ import {
 } from './styles.js';
 import { pointInRings, polygonArea } from '../geom/poly.js';
 import { FREE_STANDING } from '../palette.js';
+import { applyTypeOverrides } from './types.js';
+import { modernPrepare, modernDress, modernFinish } from './modern/index.js';
 
 /** Column types of a segment: what stands on the ground floor of an axis. */
 export const COL_WIN = 0;
@@ -479,6 +481,11 @@ function planCourt(vp, seg) {
  * @returns {{x0: number, x1: number, y0: number, y1: number, head: number, treat: number, key: boolean, lit: number, door: boolean, stair: boolean}|null}
  */
 export function windowAt(vp, seg, k, fi) {
+  const w = baseWindowAt(vp, seg, k, fi);
+  return vp.mod && vp.mod.window ? vp.mod.window(vp, seg, k, fi, w) : w;
+}
+
+function baseWindowAt(vp, seg, k, fi) {
   const col = seg.cols[k];
   if (col === COL_BLIND) return null;
   const fl = vp.stack.floors[fi];
@@ -631,6 +638,7 @@ function bridgeHost(vp, buildings) {
 }
 
 function composeVolume(vp, ctx) {
+  modernPrepare(vp, ctx);
   const { v, st, B, segs } = vp;
   const rank = ctx.ranks.get(vp.bid) || 0;
   let avenue = false;
@@ -653,6 +661,7 @@ function composeVolume(vp, ctx) {
   if (st.name === 'industrial' && vp.colors.key && !/brick/i.test(vp.colors.key)) vp.wallMat = MAT_CONCRETE;
   if (st.name === 'utility' && vp.colors.key && /brick/i.test(vp.colors.key)) vp.wallMat = MAT_BRICK;
   vp.courtMat = st.wallMat === MAT_BRICK || vp.allFront ? vp.wallMat : MAT_COURT;
+  modernDress(vp, ctx);
   if (vp.blank) return;
 
   vp.rowsS = makeRows(vp, true);
@@ -689,6 +698,7 @@ function composeVolume(vp, ctx) {
       s.balcAt = (fi, k) => set.has(fi * 4096 + k);
     }
   }
+  modernFinish(vp, ctx);
 }
 
 /** Nearest street in front of a segment: 0 none, 1 ordinary street, 2 avenue, embankment drive or pedestrian street. */
@@ -806,6 +816,7 @@ const WAY_CLASS = {
  * @returns {{volumes: VolumePlan[], stats: Object}}
  */
 export function planTile(tile, cityStyle) {
+  applyTypeOverrides(tile);
   const buildings = (tile.buildings || []).filter(Boolean);
   const parts = (tile.parts || []).filter(Boolean);
   const byId = new Map();
@@ -964,3 +975,5 @@ export function planTile(tile, cityStyle) {
 }
 
 export { KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE, T_NONE, T_BAND, T_ARCH, T_SANDRIK, T_PED, T_ROUND, GLZ_SHOP, GLZ_STAIR, GLZ_PLASTIC };
+/** For the modern style modules (modern/*.js), which re-plan parts of a front with the same rules. */
+export { layAxes, makeRows, coverCells, addOpening, planBalconies };

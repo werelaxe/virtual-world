@@ -22,6 +22,7 @@
  */
 import { MeshDepthMaterial, RGBADepthPacking } from 'three';
 import { extendMaterial } from '../../core/shader.js';
+import { MODERN_HEADER, MODERN_SHEET } from './modern/glsl.js';
 
 export const FACADE_EXT_ID = 'vw-facade';
 
@@ -83,10 +84,11 @@ vec3 facSky(vec3 d) {
   vec3 city = uAmbientGround * 0.5 + uSkyHorizon * 0.1;
   return mix(city, c, smoothstep(-0.02, 0.22, d.y));
 }
-
+${MODERN_HEADER}
 // ---------------------------------------------------------------------------------------------- wall finishes
 // m: metres along the wall and up; returns the colour, sets the roughness.
 vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float px, out float rough) {
+  if (mat >= 16) return modWall(mat, base, m, wp, seed, cond, px, rough);
   rough = 0.92;
   vec3 c = base;
   float far = clamp(px * 6.0 - 0.3, 0.0, 1.0); // 1 where a decimetre is under a pixel
@@ -211,6 +213,8 @@ float facBars(vec2 p, vec2 size, int glz, float px) {
     float ty = size.y * (size.y > 1.7 ? 0.7 : 1.5);
     f = max(f, facLine(abs(p.y - ty), 0.03, px));
     f = max(f, facLine(cx, 0.028, px) * step(p.y, ty));
+    // a low window (courtyards, Soviet houses) has a fortochka in its left leaf instead of a transom
+    if (glz == 0 && size.y <= 1.75) f = max(f, facLine(abs(p.y - size.y * 0.68), 0.026, px) * step(p.x, 0.5 * size.x));
     if (glz == 2 && p.y > ty) {
       vec2 g = vec2(p.x / (size.x / 4.0), (p.y - ty) / max(0.2, (size.y - ty) / 2.0));
       vec2 gf = abs(fract(g) - 0.5);
@@ -228,6 +232,7 @@ float facBars(vec2 p, vec2 size, int glz, float px) {
     if (size.x > 2.4) f = max(f, facLine(cx, 0.03, px));
   } else if (glz == 5) {
     f = max(f, facLine(abs(cx - size.x * 0.22), 0.03, px));
+    f = max(f, facLine(abs(p.y - size.y * 0.68), 0.026, px) * step(p.x, 0.28 * size.x));
   } else {
     vec2 g = abs(fract(p / 0.42) - 0.5);
     f = max(f, max(facLine((0.5 - g.x) * 0.42, 0.012, px), facLine((0.5 - g.y) * 0.42, 0.012, px)));
@@ -238,12 +243,12 @@ float facBars(vec2 p, vec2 size, int glz, float px) {
 // Returns the surface colour; emis receives lamp light and the mirrored sky, gloss the amount of glass.
 vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 wallCol, vec3 V, vec3 N, float px, out vec3 emis, out float gloss) {
   vec2 p = q * size;
-  float era = floor(vFacSurf.w / 16.0 + 0.01);
-  // plastic replacements, window by window
-  bool plastic = glz == 3 || (glz < 3 && h.z < (era < 0.5 ? 0.5 : era < 1.5 ? 0.65 : 1.0) && lit != 1);
+  // plastic replacements, window by window, in the share of this building (modern/glsl.js)
+  bool plastic = glz == 3 || ((glz < 3 || glz == 5) && h.z < facPlasticShare() && lit != 1 && facKeepJoinery == 0);
   int g = plastic ? 3 : glz;
   vec3 frameCol = plastic ? vec3(0.86, 0.87, 0.86) : glz == 4 ? vec3(0.05, 0.045, 0.04) : glz == 7 ? vec3(0.06, 0.07, 0.07) : facFrameCol(frameIdx);
   float bars = facBars(p, size, g, px);
+  vec2 pane = g == 7 ? modPaneState(p, h) : vec2(0.0);
   // the room: dark, with curtains
   float kind = h.x;
   vec3 room = vec3(0.012, 0.014, 0.017);
@@ -307,12 +312,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 R = reflect(-V, Nw);
   float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(V, Nw), 0.0, 1.0), 5.0);
   vec3 sky = facSky(R) * (0.55 + fres * 0.9);
-  float glass = 1.0 - bars;
+  float glass = (1.0 - bars) * (1.0 - pane.y);
   // the reveal keeps the upper edge of the glass in shadow
   float recess = 1.0 - 0.35 * smoothstep(size.y - 0.22, size.y, p.y);
-  emis = glass * (sky * recess * 0.5 + on * lampCol * glow * 2.6 * (1.0 - 0.6 * shelf));
-  gloss = glass;
-  return mix(inside * recess, frameCol, bars);
+  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * lampCol * glow * 2.6 * (1.0 - 0.6 * shelf));
+  gloss = glass * (1.0 - pane.x);
+  vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
+  return mix(mix(inside * recess, painted, pane.y), frameCol, bars);
 }
 vec3 facWinHash(float k, float fl, float sh, float seed) {
   vec2 a = vwHash22(vec2(k * 1.31 + sh * 17.0 + 0.5, fl * 2.17 + seed * 0.731 + 0.5));
@@ -408,6 +414,7 @@ if (facOn) {
     float inside = has ? inX * inY * facArch(p, size, shape, rise, px) : 0.0;
     // the wall around
     vec3 wall = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
+    if (!mid && fMat >= 16 && fMat <= 18) wall = modPanelJoints(wall, cx, vFacUv.y, cw, pxU, pxV);
     if (mid) {
       // plinth, belt over the ground floor, frieze and cornice as bands of colour
       float fwY = fwidth(vFacUv.y) + 1e-5;
@@ -471,6 +478,7 @@ if (facOn) {
     vec3 h = facWinHash(vFacCell.z, vFacWin.x, vFacCell.w, fSeed);
     vec3 em;
     float gl;
+    facKeepJoinery = (wz / 64) % 2;
     fCol = facWindow(vFacUv, size, wz % 8, fFrame, (bits / 4) % 4, h, fBase, fV, fN, max(pxv.x, pxv.y), em, gl);
     facEmis = em;
     facGloss = gl;
@@ -669,6 +677,9 @@ if (facOn) {
       facEmis = facSky(R) * fres * 0.6;
       fR = 0.12;
     }
+  } else if (fcode == 25) {
+    // ---- sheet steel, louvres, shutters, garage doors, glass blocks, nets, air conditioners (modern/glsl.js)
+${MODERN_SHEET}
   } else if (fcode == 2) {
     fCol = fBase * (0.9 + 0.2 * vwNoise2(vFacWPos.xz * 0.7));
   } else {
@@ -689,6 +700,7 @@ if (facOn) {
       fR = 0.12;
     } else {
       fCol = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
+      if (fcode == 20) fCol = modGraffiti(fCol, fMat, vFacUv, fSeed, fCond);
     }
   }
   // rain: wet walls are darker and shinier (glass stays as it is)

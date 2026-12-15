@@ -336,9 +336,16 @@ export function build(k, env) {
     for (const L of LOGGIAS) loggia(g, k, Q, L);
     corner(g, k, Q);
   } else {
-    // far: the loggias and the corner as solids in the colour of the columns
-    g.mat(Q.trim);
-    for (const L of LOGGIAS) g.box({ w: LOGGIA_W + 1.2, h: CORNICE + 3.2, d: 3.4, x: L.x, z: L.z + 1.6 });
+    // far: each loggia as its podium, a white colonnade with dark slots between the columns, the attic
+    for (const L of LOGGIAS) {
+      g.mat(Q.rustic).flood(1);
+      g.box({ w: LOGGIA_W + 2.4, h: FLOOR2, d: 3.4, x: L.x, z: L.z + 1.55 });
+      g.mat(Q.trim);
+      g.facade({ path: [[L.x - LOGGIA_W / 2 - 0.6, L.z + 3.2], [L.x + LOGGIA_W / 2 + 0.6, L.z + 3.2]], y: FLOOR2, bay: 3.05, margin: 0.4, storeys: [{ h: COL_H, mat: Q.trim, window: { w: 1.9, h: COL_H - 0.6, sill: 0.3 } }], trimMat: Q.trim, cornice: { h: ENT, proj: 0.6 } });
+      g.box({ w: LOGGIA_W + 1.2, h: COL_H + ENT, d: 3.0, x: L.x, y: FLOOR2, z: L.z + 1.6, open: 'f' });
+      g.mat(Q.wall);
+      g.box({ w: LOGGIA_W - 2, h: 3.0, d: 2.4, x: L.x, y: CORNICE, z: L.z + 1.6 });
+    }
   }
   arch(g, k, Q);
   return g;

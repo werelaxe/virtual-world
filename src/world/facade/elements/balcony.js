@@ -7,6 +7,7 @@ import { IRON, ZINC } from '../colors.js';
 import { hashFloat } from '../../../core/rng.js';
 import { COL_WIN } from '../plan.js';
 import { KIND_STREET } from '../segments.js';
+import { modernBalcony } from './modern.js';
 
 const lin = (c) => c.map((v) => Math.round(Math.pow(v / 255, 2.2) * 255));
 const IRON_LIN = lin(IRON);
@@ -20,6 +21,8 @@ const SCREENS = [[159, 183, 198], [169, 192, 166], [217, 207, 154], [201, 199, 1
  *   consoles, 1 stone balustrade, 2 slab with a screen, 3 slab with glass
  */
 export function balcony(E, seg, b) {
+  // Soviet and contemporary balconies and loggias, with what the present day did to them: elements/modern.js.
+  if (b.kind >= 2 && modernBalcony(E, seg, b)) return;
   const { W, vp, level } = E;
   const fl = vp.stack.floors[b.fi];
   if (!fl) return;

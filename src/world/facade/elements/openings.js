@@ -7,6 +7,7 @@ import { SURF_WINDOW, SURF_PLAIN, SURF_TRIM, SURF_STONE, SURF_DOOR, SURF_CUT, SU
 import { MAT_PLASTER, MAT_PASSAGE, GLZ_SHOP, HEAD_FLAT } from '../styles.js';
 import { COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, LIT_SHOP } from '../plan.js';
 import { IRON } from '../colors.js';
+import { sheetLeaf } from './modern.js';
 
 const segHash = (seg) => (seg.key * 37 + 11) & 255;
 const IRON_LIN = IRON.map((v) => Math.round(Math.pow(v / 255, 2.2) * 255));
@@ -27,6 +28,8 @@ function reveals(E, x0, x1, y0, y1, depth, col, shade) {
 }
 
 function doorLeaf(E, seg, op, w, variant) {
+  // Steel, garage, shutter and glazed doors of the modern kinds and the present day (elements/modern.js).
+  if (op.o && op.o.leaf >= 10 && sheetLeaf(E, seg, op, w, op.o.leaf)) return;
   const { W, vp, lin } = E;
   const { x0, x1, y0, y1 } = op;
   W.target(E.shell);
