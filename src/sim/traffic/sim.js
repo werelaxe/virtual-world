@@ -614,8 +614,10 @@ export class TrafficSim {
     if (!why && this.roomRule) {
       const ls = g.laneStart(nx);
       let limit = Infinity;
-      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && _info.speed < 3) {
-        limit = _info.gap - 1e6 - 1;
+      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info)) {
+        // where the last car beyond will stand at the latest if it brakes now
+        const vl = _info.speed;
+        limit = _info.gap - 1e6 - 1 + (vl * vl) / 6;
         by = _info.id;
       }
       if (sig && g.stopS(nx) - ls < c.L + 12 && sig.controls(nx)) {
