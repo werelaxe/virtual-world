@@ -219,7 +219,9 @@ const COLOR_FRAGMENT = /* glsl */ `
   lmEmit = vec3(0.0);
   vec2 lmFw = max(fwidth(vLmUv), vec2(1e-6));
   float lmFp = length(fwidth(vLmPos));
-  vec3 lmGN = normalize(inverseTransformDirection(vNormal, viewMatrix));
+  vec3 lmGN = (vec4(vNormal, 0.0) * viewMatrix).xyz;
+  float lmGl = dot(lmGN, lmGN);
+  lmGN = lmGl > 1e-12 ? lmGN * inversesqrt(lmGl) : vec3(0.0, 1.0, 0.0);
   lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
   if (lmPat > 10.5) {
     // far level: dark window openings (uv.x = bays, uv.y = storeys), lit at night
@@ -310,6 +312,11 @@ const NORMAL_FRAGMENT = /* glsl */ `
   vec3 lmSp = -vViewPosition;
   vec3 lmSx = dFdx(lmSp), lmSy = dFdy(lmSp);
   vec2 lmUx = dFdx(vLmUv), lmUy = dFdy(vLmUv);
+  // a vertex without a normal (the kit fixes them, this is the last guard): the flat normal of the face
+  if (!(dot(vNormal, vNormal) > 1e-12)) {
+    vec3 lmF = cross(lmSx, lmSy);
+    normal = dot(lmF, lmF) > 1e-30 ? normalize(lmF) : vec3(0.0, 0.0, 1.0);
+  }
   if (lmGrad.x != 0.0 || lmGrad.y != 0.0) {
     vec2 lmDH = vec2(dot(lmGrad, lmUx), dot(lmGrad, lmUy));
     vec3 lmR1 = cross(lmSy, normal), lmR2 = cross(normal, lmSx);

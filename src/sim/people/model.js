@@ -17,8 +17,9 @@
  * `aMorph` = displacement towards the female shape (xyz) and `aHeavy` = towards the heavy build (xyz).
  * A vertex with a non-zero mask is only drawn when the instance has that feature bit (hair style, hat, bag...).
  *
- * Three levels: 0 close (about 1 900 triangles with every optional piece), 1 middle (about 500), 2 far (about
- * 90: still with moving legs, which is what makes a far crowd read as people).
+ * Three levels: 0 close (about 2 800 triangles with every optional piece, 1 700 to 1 900 shown for a typical
+ * person), 1 middle (about 880 / 600 to 700), 2 far (about 210 / 150: still with moving legs, which is what
+ * makes a far crowd read as people).
  */
 
 /** Bones. L is the figure's left (x < 0). */

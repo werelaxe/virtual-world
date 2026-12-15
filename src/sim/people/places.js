@@ -200,6 +200,66 @@ export function readTilePlaces(data, i, j) {
   return { items: lists.map((l) => new Float32Array(l)), names, parks };
 }
 
+/** What a person does not walk on: `blockedAt` answers one of these. */
+export const BLOCK = Object.freeze({ UNKNOWN: -1, FREE: 0, BUILDING: 1, ROADWAY: 2, WATER: 3, LAWN: 4 });
+/** Area kinds one keeps off (lawns, beds, pitches, fenced land). */
+const LAWN_KINDS = new Set(['grass', 'flowerbed', 'scrub', 'forest', 'pitch', 'playground', 'sand', 'construction', 'railway', 'cemetery', 'industrial']);
+const BCELLS = 10; // blocker grid of a tile: 10 x 10 cells of 25 m
+const BCELL = (T * 100) / BCELLS; // in centimetres
+
+/**
+ * Index the ground a person cannot walk on (building outlines, the roadway, water, lawns) of a decoded tile.
+ * Keeps references to the tile's own polygon arrays (tile centimetres), no copies.
+ * @param {Object} data decoded tile
+ * @returns {{polys: Array<{p: number[][], kind: number, x0: number, y0: number, x1: number, y1: number}>, cells: Int32Array[]}}
+ */
+export function indexBlockers(data) {
+  const polys = [];
+  const add = (p, kind) => {
+    if (!p || !p[0] || p[0].length < 6) return;
+    const r = p[0];
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let q = 0; q < r.length; q += 2) {
+      if (r[q] < x0) x0 = r[q];
+      if (r[q] > x1) x1 = r[q];
+      if (r[q + 1] < y0) y0 = r[q + 1];
+      if (r[q + 1] > y1) y1 = r[q + 1];
+    }
+    polys.push({ p, kind, x0, y0, x1, y1 });
+  };
+  for (const b of data.buildings || []) if (b && !(b.mh > 1.5)) add(b.p, BLOCK.BUILDING);
+  for (const r of data.roads || []) if (r) add(r.p, BLOCK.ROADWAY);
+  for (const w of data.water || []) if (w) add(w.p, BLOCK.WATER);
+  for (const a of data.areas || []) if (a && LAWN_KINDS.has(a.k)) add(a.p, BLOCK.LAWN);
+  const lists = [];
+  for (let c = 0; c < BCELLS * BCELLS; c++) lists.push([]);
+  const cl = (v) => Math.max(0, Math.min(BCELLS - 1, Math.floor(v / BCELL)));
+  polys.forEach((P, k) => {
+    for (let b = cl(P.y0); b <= cl(P.y1); b++) for (let a = cl(P.x0); a <= cl(P.x1); a++) lists[b * BCELLS + a].push(k);
+  });
+  return { polys, cells: lists.map((l) => Int32Array.from(l)) };
+}
+
+/** Even-odd point in polygon over all rings of a tile polygon (centimetres). */
+function inPolygon(p, qx, qy) {
+  let inside = false;
+  for (const r of p) {
+    const n = r.length >> 1;
+    for (let a = 0, b = n - 1; a < n; b = a++) {
+      const ay = r[a * 2 + 1];
+      const by = r[b * 2 + 1];
+      if (ay > qy !== by > qy) {
+        const ax = r[a * 2];
+        if (qx < ((r[b * 2] - ax) * (qy - ay)) / (by - ay) + ax) inside = !inside;
+      }
+    }
+  }
+  return inside;
+}
+
 export class Places {
   /** @param {Object} ctx engine context (`events`, `world.tiles`, `city`) */
   constructor(ctx) {
@@ -254,6 +314,11 @@ export class Places {
     t.names = r.names;
     t.parks = r.parks;
     t.taken = new Uint8Array(r.items[PLACE.BENCH].length / STRIDE);
+    try {
+      t.blockers = indexBlockers(data);
+    } catch (err) {
+      t.blockers = null;
+    }
     this.tiles.set(`${i},${j}`, t);
     this.version++;
   }

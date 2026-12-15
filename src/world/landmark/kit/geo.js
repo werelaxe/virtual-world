@@ -343,8 +343,11 @@ export class Geo {
       ay = -ay;
       az = -az;
     }
-    if (!this.rigid) {
-      const l = Math.hypot(ax, ay, az) || 1;
+    // always unit length: some primitives hand in normals scaled with their size, which in a rigid frame used
+    // to stay unscaled (a small eagle came out with zero normals: NaN in the shader, a black frame after post)
+    const l2 = ax * ax + ay * ay + az * az;
+    if (l2 > 1e-24 && (l2 < 0.9999 || l2 > 1.0001)) {
+      const l = Math.sqrt(l2);
       ax /= l;
       ay /= l;
       az /= l;
@@ -544,8 +547,9 @@ export class Geo {
       let ax = (q[0] * nx + q[1] * ny + q[2] * nz) * sg;
       let ay = (q[3] * nx + q[4] * ny + q[5] * nz) * sg;
       let az = (q[6] * nx + q[7] * ny + q[8] * nz) * sg;
-      if (norm) {
-        const l = Math.hypot(ax, ay, az) || 1;
+      const l2 = ax * ax + ay * ay + az * az;
+      if (l2 > 1e-24 && (norm || l2 < 0.9999 || l2 > 1.0001)) {
+        const l = Math.sqrt(l2);
         ax /= l;
         ay /= l;
         az /= l;
@@ -655,6 +659,52 @@ export class Geo {
   }
 
   /**
+   * Vertices left without a normal (a primitive that handed in a zero vector) take the normal of a triangle
+   * they belong to, or "up" when every one of their triangles is degenerate: a zero normal is NaN in the shader.
+   * @returns {number} how many were fixed
+   */
+  _fixNormals() {
+    const n = this.nv, q = this.nrm;
+    let missing = null, count = 0;
+    for (let v = 0; v < n; v++) {
+      const x = q[v * 3], y = q[v * 3 + 1], z = q[v * 3 + 2];
+      if (x * x + y * y + z * z < 1e-6) {
+        if (!missing) missing = new Uint8Array(n);
+        missing[v] = 1;
+        count++;
+      }
+    }
+    if (!missing) return 0;
+    const P = this.pos, I = this.idx;
+    for (let t = 0; t < this.ni; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      if (missing[a] !== 1 && missing[b] !== 1 && missing[c] !== 1) continue;
+      const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+      const wx = P[c * 3] - P[a * 3], wy = P[c * 3 + 1] - P[a * 3 + 1], wz = P[c * 3 + 2] - P[a * 3 + 2];
+      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (l < 1e-12) continue;
+      nx /= l;
+      ny /= l;
+      nz /= l;
+      for (const v of [a, b, c]) {
+        if (missing[v] !== 1) continue;
+        q[v * 3] = nx;
+        q[v * 3 + 1] = ny;
+        q[v * 3 + 2] = nz;
+        missing[v] = 2;
+      }
+    }
+    for (let v = 0; v < n; v++) {
+      if (missing[v] !== 1) continue;
+      q[v * 3] = 0;
+      q[v * 3 + 1] = 1;
+      q[v * 3 + 2] = 0;
+    }
+    return count;
+  }
+
+  /**
    * Trimmed typed arrays, ready to cross the worker boundary.
    * @returns {import('../../geom/meshbuf.js').MeshData|null} null when nothing was drawn
    */
@@ -663,6 +713,7 @@ export class Geo {
     const n = this.nv;
     const normal = new Int8Array(n * 3);
     const q = this.nrm;
+    this._fixNormals();
     for (let i = 0; i < n * 3; i++) {
       const r = Math.round(q[i] * 127);
       normal[i] = r < -127 ? -127 : r > 127 ? 127 : r;

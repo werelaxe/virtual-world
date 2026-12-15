@@ -14,8 +14,7 @@
  *
  * Texel layout (RGBA8): R height in steps of 0.5 m from -8 m (linear filtering is meaningful); B the rest of
  * the height (exact to 2 mm, for `texelFetch`); G 255 on raised land and under roofs, 0 on roadway, bridge decks
- * and water; A 0 unknown,
- * 127 water, 255 known. GLSL helpers: `#include <vw_weather_cover>`.
+ * and water; A 0 unknown, 127 water, 255 known. GLSL helpers: `#include <vw_weather_cover>`.
  */
 import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector4 } from 'three';
 import { defineChunk } from '../../core/shader.js';

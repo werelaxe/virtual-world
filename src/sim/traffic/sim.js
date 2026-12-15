@@ -1146,7 +1146,7 @@ export class TrafficSim {
     c.fz = _S.z;
     let dx = c.fx - c.rx;
     let dz = c.fz - c.rz;
-    let d = Math.hypot(dx, dz);
+    let d = Math.sqrt(dx * dx + dz * dz);
     if (d < 1e-3) {
       dx = _S.hx;
       dz = _S.hz;
@@ -1214,7 +1214,7 @@ export class TrafficSim {
     let toDrop = excess > 0 ? Math.min(excess, 2) : 0;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
-      const d = Math.hypot(c.x - this.cx, c.z - this.cz);
+      const d = Math.sqrt((c.x - this.cx) * (c.x - this.cx) + (c.z - this.cz) * (c.z - this.cz));
       if (c.wait > maxWait) maxWait = c.wait;
       if (c.wait > STUCK_S) stuck++;
       if (c.held > 0) held++;

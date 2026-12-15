@@ -277,7 +277,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     shelf = max(goods, shelves);
     // things inside are not lit by the sun: by day they barely show behind the reflection, at night they stand
     // dark against the lit room
-    room = mix(room, vec3(0.03, 0.027, 0.024), shelf);
+    room = mix(room, vec3(0.024, 0.022, 0.02), shelf);
   }
   vec3 inside = mix(room, curCol * 0.22, cur);
   // lamp light

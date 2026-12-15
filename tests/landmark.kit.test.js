@@ -174,6 +174,18 @@ describe('landmark kit: every element faces outwards and thins out by level', ()
         expect(r.bad / Math.max(1, r.tris)).toBeLessThan(0.002);
         expect(Number.isFinite(r.volume)).toBe(true);
         for (let i = 0; i < g.nv * 3; i++) if (!Number.isFinite(g.pos[i]) || !Number.isFinite(g.nrm[i])) throw new Error(`${name} ${lod}: NaN`);
+        // unit normals at any size (small copies used to come out with zero normals)
+        for (const s of [0.2, 1]) {
+          const h = geo(lod);
+          h.mat(M.trim);
+          h.push().scale(s);
+          elements[name](h);
+          h.pop();
+          for (let v = 0; v < h.nv; v++) {
+            const l = Math.hypot(h.nrm[v * 3], h.nrm[v * 3 + 1], h.nrm[v * 3 + 2]);
+            if (Math.abs(l - 1) > 0.01) throw new Error(`${name} ${lod} x${s}: normal of length ${l}`);
+          }
+        }
         n[lod] = g.tris;
       }
       counts[name] = n;
@@ -189,6 +201,29 @@ describe('landmark kit: every element faces outwards and thins out by level', ()
     expect(counts.figure.far).toBeLessThan(80);
     expect(counts.facade.far).toBeLessThan(counts.facade.near / 20);
   });
+});
+
+describe('landmark kit: small sculpture keeps unit normals', () => {
+  // a 26 cm fence eagle once came out with zero normals: NaN in the shader, a black post-processed frame
+  const small = {
+    eagle: (g) => g.eagle({ h: 0.26, heads: 2, crown: true }),
+    eagle3: (g) => g.eagle({ h: 3, heads: 3 }),
+    figure: (g) => g.figure({ h: 0.3, wings: true }),
+    lion: (g) => g.lion({ h: 0.3 }),
+    cross: (g) => g.cross({ h: 0.2 }),
+    finial: (g) => g.finial({ h: 0.2 }),
+    vase: (g) => g.vase({ h: 0.25 }),
+  };
+  for (const name in small) {
+    it(name, () => {
+      const g = geo('near');
+      g.mat(M.gold);
+      small[name](g);
+      let bad = 0;
+      for (let v = 0; v < g.nv; v++) if (Math.abs(Math.hypot(g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]) - 1) > 0.01) bad++;
+      expect(bad).toBe(0);
+    });
+  }
 });
 
 describe('landmark kit: curved colonnades', () => {

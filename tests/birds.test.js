@@ -76,6 +76,9 @@ describe('birds: species and calendar', () => {
     const wet = presence({ day: 172, hour: 13, sunAlt: 50, rain: 1 });
     expect(wet.pigeonGround).toBeLessThan(0.2);
     expect(wet.asleep).toBeGreaterThan(0.5);
+    // gulls: half of them stay up, the rest sit it out on the water
+    expect(wet.gullHerring).toBeLessThan(0.6);
+    expect(wet.gullRaft).toBeGreaterThan(0.4);
   });
 
   it('swifts only from 15 May to 15 August, the hood of the black-headed gull April to July', () => {

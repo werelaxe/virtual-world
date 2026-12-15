@@ -13,7 +13,9 @@
  *   its side along the sun's azimuth: the brighter half of the sky on one side, the light thrown back by
  *   sunlit walls on the other. Together they keep the shaded side of a street readable and neutral.
  * - `scene.fog` is a FogExp2 whose density is `env.fogDensity` times the «Дымка» setting. The fog colour
- *   comes from the sky and depends on the direction (patches.js).
+ *   comes from the sky and depends on the direction (patches.js). The weather system drives `env.fogDensity`;
+ *   when it does not (absent, or in the mode «как задано небом») this system does: 16 km visibility in clear
+ *   air, about 10 km under a closed deck, less in rain.
  * - Without a post chain the automatic exposure (`env.exposure`) goes into `renderer.toneMappingExposure`.
  *
  * Settings: `sky.time`, `sky.day`, `sky.timeSpeed`, `sky.cloudCover`, `sky.haze` (world); `sky.shadows`,
@@ -348,7 +350,13 @@ export default {
     const cover = settings.get('sky.cloudCover');
     if (cover !== 'auto' && CLOUD_VALUES[cover] !== undefined) env.cloudCover = CLOUD_VALUES[cover];
     const weatherRuns = engine && engine.systems && engine.systems.isReady && engine.systems.isReady('weather');
-    if (!weatherRuns) env.fogDensity = BASE_FOG;
+    // Nobody else drives the fog (no weather system, or its mode «как задано небом»): clear air on a clear day,
+    // hazier under a closed deck (visibility about 10 km instead of 16) and in rain.
+    if (!weatherRuns || (settings.has('weather.mode') && settings.get('weather.mode') === 'sky')) {
+      const cc = env.cloudCover;
+      const damp = cc <= 0.6 ? 0 : cc >= 1 ? 1 : ((cc - 0.6) / 0.4) ** 2 * (3 - (2 * (cc - 0.6)) / 0.4);
+      env.fogDensity = BASE_FOG * (1 + 0.6 * damp + 1.5 * Math.min(Math.max(env.rain || 0, 0), 1));
+    }
 
     /* ---- lights ---- */
     const a = updateAtmosphere(ctx);

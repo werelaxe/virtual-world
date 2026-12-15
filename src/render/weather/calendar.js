@@ -963,7 +963,8 @@ export class WeatherCalendar {
 
 /**
  * Fresh snow that falls in an hour at intensity 1, cm. §9.7 gives 1-2 cm/h for a proper snowfall; over all
- * the hours §9.4 counts as snow the winter's 170 mm of water make about a third of that.
+ * the hours §9.4 counts as snow the winter's 170 mm of water make less than half of that. Fitted, with the melt
+ * of `stepSnow`, to the monthly depths of §9.5.
  */
 const SNOW_RATE = 0.8;
 

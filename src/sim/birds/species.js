@@ -260,7 +260,7 @@ export const DAYS = Object.freeze({
  * @property {number} swift @property {number} swiftLow 1: racing at roof height, 0: high over the city
  * @property {number} gullBh @property {number} gullCommon @property {number} gullHerring gulls in the air
  * @property {number} gullPerch gulls standing on parapets, lamps, roofs
- * @property {number} gullRaft herring gulls asleep on the water (the night roost on the Neva)
+ * @property {number} gullRaft gulls sitting on the big water (the night roost on the Neva, or riding out rain)
  * @property {number} duck ducks on the water
  * @property {number} asleep 0..1: birds that are present sit still (night, hard rain)
  * @property {boolean} hood black-headed gulls wear the chocolate hood
@@ -290,7 +290,10 @@ export function presence(c, out = /** @type {any} */ ({})) {
   out.pigeonAir = light * (1 - rain) * calm;
   out.crowGround = light * (1 - 0.6 * rain);
   out.crowPerch = 0.6 + 0.4 * (1 - out.crowGround);
-  const dusk = smooth(-7, -4, c.sunAlt) * (1 - smooth(1.5, 4, c.sunAlt));
+  // Life.md 7.1: they wheel for 20-30 min before dropping into the trees. In December the sun sinks about
+  // 4.5 degrees an hour at sunset, so the window from 0 to -3.5 degrees gives a flock 30-45 min, its gathering
+  // included.
+  const dusk = smooth(-3.5, -2.5, c.sunAlt) * (1 - smooth(-1, 0, c.sunAlt));
   out.crowRoost = inSeason(day, DAYS.ROOST_FROM, DAYS.ROOST_TO) && c.hour > 12 ? dusk * (1 - 0.5 * rain) : 0;
   out.jackdaw = light * (1 - 0.6 * rain);
   out.sparrow = light * (1 - 0.7 * rain) * snowing;
@@ -299,15 +302,16 @@ export function presence(c, out = /** @type {any} */ ({})) {
   out.swift = swifts * light * (1 - rain);
   // Dawn, and from two hours before sunset: low over the roofs. The sun is then below about 12 degrees.
   out.swiftLow = 1 - smooth(10, 16, c.sunAlt);
-  // Gulls fly through the white nights; in real darkness they sit on the water.
+  // Gulls fly through the white nights; in real darkness they sit on the water. Rain grounds about half of
+  // them; on the big water they ride it out in a raft (estimate).
   const gullLight = smooth(-12, -5, c.sunAlt);
-  const gullWx = 1 - 0.3 * rain;
+  const gullWx = 1 - 0.5 * rain;
   out.gullBh = (inSeason(day, DAYS.BH_GULL_FROM, DAYS.BH_GULL_TO) ? 1 : 0.15) * gullLight * gullWx;
   out.gullCommon = gullLight * gullWx;
   out.ice = inSeason(day, DAYS.ICE_FROM, DAYS.ICE_TO);
   out.gullHerring = (out.ice ? 0.6 : 1) * gullLight * gullWx;
   out.gullPerch = 0.35 + 0.65 * gullLight;
-  out.gullRaft = (1 - gullLight) * (out.ice ? 0.3 : 1);
+  out.gullRaft = Math.max(1 - gullLight, 0.5 * rain) * (out.ice ? 0.3 : 1);
   out.duck = out.ice ? 0.5 : 1;
   out.asleep = Math.max(1 - light, smooth(0.6, 0.9, rain) * 0.6);
   out.hood = inSeason(day, DAYS.BH_HOOD_FROM, DAYS.BH_HOOD_TO);

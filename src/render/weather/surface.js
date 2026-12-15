@@ -80,6 +80,9 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
   // the roadway, roadway seen from a pavement) lies to both sides, across the street. Doubled angles, so that
   // the two sides add up instead of cancelling.
   float wxAng = vGnd.w * (3.14159265 / 256.0);
+  // how sure the axis is: at crossings and on squares the ground all around tells nothing, and lanes drawn
+  // the wrong way would be worse than none
+  float wxConf = 0.3;
   if (wxCoverValid(vVwWorldPos.xz) > 0.5 && (wxKind == 1.0 || wxMat < 6.5 || wxMat == 13.0)) {
     vec2 q = vVwWorldPos.xz;
     // what this pixel is, from its own kind (a sample of the map would blur across the kerb)
@@ -96,7 +99,10 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
       wxSum += l;
     }
     // world xz -> planar (east, north): the across angle a in xz is -a in the plane; along is a quarter turn on
-    if (length(wxAx) > 0.25 * wxSum && wxSum > 0.4) wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
+    if (wxSum > 0.4) {
+      wxAng = -0.5 * atan(wxAx.y, wxAx.x) + 1.5707963;
+      wxConf = smoothstep(0.15, 0.35, length(wxAx) / wxSum);
+    }
   }
   vec2 wxDir = vec2(cos(wxAng), sin(wxAng));
   vec2 wxAcr = vec2(-wxDir.y, wxDir.x);
@@ -112,7 +118,7 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     float wxL = fract(wxW / 3.5);
     float wxTw = 0.11 + 0.5 * wxFw / 3.5;
     float wxT = max(1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.27)), 1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.73)));
-    wxT = mix(wxT, 0.5, smoothstep(0.1, 0.6, wxFw));
+    wxT = mix(0.5, mix(wxT, 0.5, smoothstep(0.1, 0.6, wxFw)), wxConf);
     float wxSl = (1.0 - wxT) * smoothstep(0.3, 0.62, wxN1 * 0.55 + wxN2 * 0.3 + vwNoise2(vec2(wxAl * 0.4, wxAc * 3.0)) * 0.15);
     // heaps of grey snow along the kerb, broken where cars park and people cross
     float wxHeap = 0.0;
@@ -138,7 +144,7 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     wxRoadSnow = wxCov;
   } else if (wxMat < 6.5 || wxMat == 13.0) {
     // pavements and squares: trodden paths along the way, grey, with streaks of sand
-    float wxPath = smoothstep(0.4, 0.75, vwNoise2(vec2(wxAl * 0.05, wxAc * 0.5) + 13.0) * 0.75 + wxN2 * 0.25);
+    float wxPath = smoothstep(0.4, 0.75, vwNoise2(vec2(wxAl * 0.05, wxAc * 0.5) + 13.0) * 0.75 + wxN2 * 0.25) * mix(0.4, 1.0, wxConf);
     float wxSand = smoothstep(0.62, 0.8, vwNoise2(vec2(wxAl * 0.08, wxAc * 0.9) + 41.0)) * wxPath;
     float wxTrod = wxCov * (1.0 - 0.8 * uWxSnow.y);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.26, 0.245) * (0.85 + 0.3 * wxN2), wxPath * wxTrod * 0.75);

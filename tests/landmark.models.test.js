@@ -116,6 +116,11 @@ describe('landmark models', () => {
         for (const v of r.main.attributes.position) if (!Number.isFinite(v)) badPos++;
         expect(badKind).toBe(0);
         expect(badPos).toBe(0);
+        // no vertex without a normal (it is NaN in the shader and blacks out the post-processed frame)
+        const nrm = r.main.attributes.normal;
+        let zero = 0;
+        for (let i = 0; i < nrm.length; i += 3) if (nrm[i] === 0 && nrm[i + 1] === 0 && nrm[i + 2] === 0) zero++;
+        expect(zero).toBe(0);
       }
       // budgets: near up to 300k, mid about a tenth of near, far 1-2k
       expect(out.near.tris).toBeLessThan(300000);
