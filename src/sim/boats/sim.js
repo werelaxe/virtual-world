@@ -406,6 +406,10 @@ export class BoatSim {
       rng,
       heldBy: 0,
       stall: 0,
+      flo: -Infinity,
+      fhi: Infinity,
+      plo: -Infinity,
+      phi: Infinity,
       sp: 0,
     };
     this.boats.push(b);
@@ -540,6 +544,8 @@ export class BoatSim {
         if (ahead < 60) dTarget = (c.edge - b.t.beam * 0.5 - 0.2) * Math.min(1, (60 - ahead) / 45);
         if (ahead < 1.2 && b.v < 0.35) {
           b.mode = MODE.MOORED;
+          // a boat lying at a pontoon keeps no passage under a bridge for itself
+          for (const [k, v] of this.reserved) if (v === b.id) this.reserved.delete(k);
           b.wait = b.rng.range(45, 120);
           b.d = c.edge - b.t.beam * 0.5 - 0.2;
           b.s = c.s;
@@ -561,6 +567,25 @@ export class BoatSim {
         this._nextStop(b, w);
         b.horn = 1;
       }
+    }
+    // the band of water over the way just ahead, the narrowest of it (_traffic passes inside it)
+    {
+      const fb = this._fb || (this._fb = [0, 0]);
+      R.bounds(i, fb);
+      let flo = fb[0], fhi = fb[1];
+      // near: where the boat must already be; far: the water it may pass something in
+      const na = Math.ceil((L * 0.6 + b.v * 6 + 8) / R.step);
+      const nf = Math.ceil((Math.max(35, b.v * 14) + L * 1.5 + 30) / R.step);
+      for (let a = 1; a <= nf; a++) {
+        const k = R.closed ? (i + a) % R.n : Math.min(R.n - 1, i + a);
+        R.bounds(k, fb);
+        if (fb[0] > flo) flo = fb[0];
+        if (fb[1] < fhi) fhi = fb[1];
+        if (a === na) (b.flo = flo), (b.fhi = fhi);
+      }
+      if (na > nf) (b.flo = flo), (b.fhi = fhi);
+      b.plo = flo;
+      b.phi = fhi;
     }
     // other boats: follow the one ahead, give way to the one coming
     if (b.mode === MODE.RUN) {
@@ -593,10 +618,12 @@ export class BoatSim {
       // before a bridge the way across leads into the part of the span that is high enough
       if (nearBridge && alo <= ahi) b.dt = Math.max(alo, Math.min(ahi, b.dt));
     } else b.dt = dTarget;
-    const lat = Math.min(1.2, 0.25 + b.v * 0.35) * dt;
-    b.d += Math.max(-lat, Math.min(lat, b.dt - b.d));
     const bounds = R.bounds(i, (this._bb || (this._bb = [0, 0])));
     const m = b.t.beam * 0.5 + 0.5;
+    // the water narrows ahead (a canal mouth off a river): steer into the narrower band in good time
+    if (b.mode === MODE.RUN && b.flo + m <= b.fhi - m) b.dt = Math.max(b.flo + m, Math.min(b.fhi - m, b.dt));
+    const lat = Math.min(1.2, 0.25 + b.v * 0.35) * dt;
+    b.d += Math.max(-lat, Math.min(lat, b.dt - b.d));
     b.d = Math.max(bounds[0] + m, Math.min(bounds[1] - m, b.d));
     // under a bridge the boat is always where the span is high enough for it (life.md 8.4)
     if (inZone && ilo <= ihi) b.d = Math.max(ilo, Math.min(ihi, b.d));
@@ -638,6 +665,9 @@ export class BoatSim {
     let right = 0, block = false;
     const R = b.r.route;
     const bounds = R.bounds(R.sample(b.s, 0, _o2).i, (this._bb2 || (this._bb2 = [0, 0])));
+    // pass inside the narrowest water just ahead, not only the water here
+    if (b.plo > bounds[0]) bounds[0] = b.plo;
+    if (b.phi < bounds[1]) bounds[1] = b.phi;
     const m = b.t.beam * 0.5 + 0.5;
     const wide = R.half[_o2.i] * 2 > 50;
     let passD = Infinity, passLo = -Infinity;
@@ -683,8 +713,14 @@ export class BoatSim {
         if (still || (wide && ov < b.v * 0.8 + 0.2)) {
           const tl = b.d + lat - room - 0.3;
           const tr = b.d + lat + room + 0.3;
-          const okL = lat > -room && tl >= bounds[0] + m;
-          const okR = still && lat < room && tr <= bounds[1] - m;
+          // what lies at a bank (a pontoon, a boat moored at it) is passed on its open-water side only, so
+          // no boat squeezes in between a moored boat and its landing
+          const moored = ob === null || (ob.mode !== MODE.RUN && ob.mode !== MODE.METEOR);
+          const od = b.d + lat;
+          const atRight = moored && od > (bounds[0] + bounds[1]) * 0.5;
+          const atLeft = moored && !atRight;
+          const okL = !atLeft && lat > -room && tl >= bounds[0] + m;
+          const okR = still && !atRight && lat < room && tr <= bounds[1] - m;
           const side = okL && okR ? (b.d - tl <= tr - b.d ? -1 : 1) : okL ? -1 : okR ? 1 : 0;
           if (side !== 0) {
             if (side < 0) passD = Math.min(passD, tl);

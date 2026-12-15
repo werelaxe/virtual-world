@@ -151,7 +151,9 @@ bool hedgeSurface(out vec3 col) {
   // bare twigs show through first where the relief is deep
   bool leaf = leafy > 1.0 - leaves * 1.05;
   if (leaf) {
-    col = mix(green, autumn, uHedgeSeason.y * step(fract(n2 * 7.0), 0.8)) * (0.5 + 0.75 * leafy) * (0.7 + 0.6 * n3);
+    // leaves turn patch by patch as autumn advances (no banded contour pattern)
+    float turned = smoothstep(-0.05, 0.05, uHedgeSeason.y * 1.1 - vwNoise3(wp * 9.0 + 1.7));
+    col = mix(green, autumn, turned) * (0.5 + 0.75 * leafy) * (0.7 + 0.6 * n3);
     // lilac panicles in late May and June
     if (style > 1.5 && uHedgeSeason.z > 0.0 && vwNoise3(wp * 3.2 + 7.0) > 1.0 - 0.45 * uHedgeSeason.z && vHedge.y > 0.9)
       col = vec3(0.3, 0.17, 0.42) * (0.7 + 0.6 * n2);

@@ -300,9 +300,21 @@ describe.skipIf(!existsSync(CHUNK))('signage: a real tile (Nevsky at the Kazan C
     for (const r of out.rects) {
       if (r.k !== 'plate' && r.k !== 'plaque' && r.k !== 'heritage') continue;
       const w = zones.walls[r.wi];
-      expect(w.isFree(r.u0 + 0.04, r.u1 - 0.04, r.y0 + 0.01, r.y1 - 0.01)).toBe(true);
-      expect(r.y0).toBeGreaterThan(0.15 + (r.k === 'plate' ? 2.9 : 1.0));
+      // the last-resort pier may overlap the surrounds of the openings beside it by 0.15
+      const m = r.k === 'plate' ? 0.2 : 0.04;
+      expect(w.isFree(r.u0 + m, r.u1 - m, r.y0 + 0.01, r.y1 - 0.01)).toBe(true);
+      expect(r.y0).toBeGreaterThan(0.15 + (r.k === 'plate' ? 2.4 : 1.0));
     }
+  });
+  it('never hangs a plate set across belt A (the belt would hide the number)', () => {
+    let n = 0;
+    for (const r of out.rects) {
+      if (r.k !== 'plate') continue;
+      const b = zones.walls[r.wi].beltA;
+      if (b) expect(r.y0 >= b.y1 - 0.011 || r.y1 <= b.y0 + 0.011).toBe(true);
+      n++;
+    }
+    expect(n).toBeGreaterThan(10);
   });
   it('keeps signs in the sign band and out of each other', () => {
     const signs = out.rects.filter((r) => r.k === 'sign');

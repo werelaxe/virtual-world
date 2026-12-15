@@ -46,9 +46,9 @@ vec3 modWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     c = mix(c, base * 0.72, joint * 0.6);
     c = mix(c, base * 0.9, far * 0.1);
     // (small patches, rarer on fresh fronts; the concrete under them is a lighter grey than the joints)
-    float lostZone = smoothstep(0.6, 0.8, vwNoise2(m * vec2(0.09, 0.12) + seed * 1.7));
-    float lost = smoothstep(0.8, 0.84, vwNoise2(m * vec2(1.4, 1.9) + seed * 5.3)) * lostZone * (0.3 + 0.7 * cond) * (1.0 - far * 0.6);
-    c = mix(c, base * 0.7 + vec3(0.06, 0.06, 0.055), lost);
+    float lostZone = smoothstep(0.7, 0.86, vwNoise2(m * vec2(0.08, 0.11) + seed * 1.7));
+    float lost = smoothstep(0.82, 0.85, vwNoise2(m * vec2(1.8, 2.4) + seed * 5.3)) * lostZone * (0.3 + 0.7 * cond) * (1.0 - far * 0.6);
+    c = mix(c, base * 0.78 + vec3(0.05, 0.05, 0.045), lost);
     c *= 1.0 - (0.04 + 0.1 * cond) * smoothstep(0.55, 0.95, streak);
     rough = mix(0.5, 0.92, lost);
   } else if (mat == 18) {
@@ -89,9 +89,13 @@ vec3 modWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     rough = 0.5;
   } else if (mat == 22) {
     // worn cement render, the brick showing where it spalled
-    c *= 1.0 + 1.6 * (0.11 * (blot - 0.5) + 0.04 * (fine - 0.5) * (1.0 - far));
+    c *= 1.0 + 1.1 * (0.11 * (blot - 0.5) + 0.04 * (fine - 0.5) * (1.0 - far));
     c *= 1.0 - (0.08 + 0.2 * cond) * smoothstep(0.45, 0.95, streak);
-    float spall = smoothstep(0.73, 0.77, vwNoise2(m * vec2(0.5, 0.7) + seed * 4.1)) * (0.4 + 0.6 * cond);
+    // spalls: small (0.3-0.8 m), in a few zones of a tired front, more of them low on the wall; large blobs
+    // all over read as camouflage paint, not as wear
+    float spZone = smoothstep(0.68, 0.82, vwNoise2(m * vec2(0.07, 0.1) + seed * 2.3)) * (0.15 + 0.85 * cond);
+    spZone = max(spZone, (1.0 - smoothstep(0.4, 2.2, wp.y)) * 0.8 * cond);
+    float spall = smoothstep(0.8, 0.83, vwNoise2(m * vec2(1.5, 2.1) + seed * 4.1)) * spZone;
     float ch = 0.077;
     float brow = floor(m.y / ch);
     vec2 bq = vec2(m.x / 0.26 + 0.5 * mod(brow, 2.0), m.y / ch);

@@ -16,7 +16,9 @@
  * A.stats();                                         // { rats, cats, drawnRats, drawnCats, triangles, draws, ms, ... }
  * A.lineup([{ kind: 'cat', look: A.COAT.tabby, x, y, z, yaw, pose: 'sit' }]);   // inspection; [] ends
  * A.rats() / A.cats()                                // the live agents (read only)
- * A.bins(x, z, r)                                    // container spots of the yards near a point
+ * A.bins(x, z, r)                                    // container spots of the yards near a point (the rows of
+ *                                                    // containers are drawn here until a props system sets
+ *                                                    // `ctx.world.props.drawsBins`)
  * ```
  *
  * Settings (category «Жизнь города»): `animals.ratDensity`, `animals.catDensity`, `animals.ratDistance`,
@@ -33,6 +35,7 @@ import { COAT, CAT_COATS, RAT_LOOKS } from './animals/species.js';
 import { eyesWorld } from './animals/pose.js';
 import { animalModel } from './animals/models.js';
 import { HOLE, S as SITE } from './animals/sites.js';
+import { BIN_LAYOUT_STRIDE, layoutBins } from './animals/bins.js';
 
 let renderer = null;
 let lineup = null;
@@ -117,6 +120,8 @@ export default {
     this._holeT = 0;
     this._holeN = 0;
     this._holeList = [];
+    /** @type {Map<string, Float32Array>} the garbage containers of each near tile (bins.js layout records) */
+    this._containers = new Map();
 
     // parked cars (cats on bonnets): the record layout of the traffic system, imported defensively
     let parkedFmt = null;
@@ -285,6 +290,7 @@ export default {
           if (!sim || !res || !res.yards) return;
           const [i, j] = tile.key.split('_').map(Number);
           sim.addTile(tile.key, res, { x0: i * T, x1: (i + 1) * T, z0: -(j + 1) * T, z1: -j * T });
+          this._layoutContainers(tile.key, res.bins);
           this._holeT = 0;
         })
         .catch((err) => {
@@ -299,6 +305,7 @@ export default {
         pending.delete(key);
       }
       if (sim) sim.removeTile(key);
+      this._containers.delete(key);
       this._holeT = 0;
     };
     const tiles = ctx.world.tiles;
@@ -477,9 +484,51 @@ export default {
       a[o + 6] = 1;
       a[o + 7] = h.kind === HOLE.VENT ? DECAL.VENT : DECAL.DRAIN;
     }
+    this._drawContainers(cx, cz, Math.max(60, dc + 20));
     lineup.write(renderer, dt);
     renderer.commit();
     this._ms += (performance.now() - t0 - this._ms) * 0.05;
+  },
+
+  /**
+   * Rows of wheeled containers at the yard container spots of a tile (bins.js `layoutBins`), kept per tile. Only
+   * the footprint clear of walls and water is used.
+   */
+  _layoutContainers(key, bins) {
+    const W = this._W;
+    if (!W || !bins || !bins.length) return;
+    const out = [];
+    const free = (x, z) => !W.water(x, z) && !W.blocked(x, z, 0.5, W.ground(x, z) + 0.3);
+    for (let k = 0; k < bins.length; k += SITE.BIN) layoutBins(bins[k], bins[k + 1], bins[k + 2], free, W.ground, out);
+    this._containers.set(key, Float32Array.from(out));
+  },
+
+  /** The containers near the camera into their bucket, while no props system draws the yard furniture. */
+  _drawContainers(cx, cz, range) {
+    const ctx = this._ctx;
+    const props = ctx && ctx.world.props;
+    if (props && props.drawsBins) return;
+    const B = renderer.bins;
+    const r2 = range * range;
+    for (const rec of this._containers.values()) {
+      for (let k = 0; k < rec.length; k += BIN_LAYOUT_STRIDE) {
+        const x = rec[k];
+        const z = rec[k + 2];
+        if ((x - cx) ** 2 + (z - cz) ** 2 > r2) continue;
+        if (!this._W.inView(x, rec[k + 1] + 0.65, z, 1)) continue;
+        const o = renderer.take(B);
+        if (o < 0) return;
+        const a = B.array;
+        a[o] = x;
+        a[o + 1] = rec[k + 1];
+        a[o + 2] = z;
+        a[o + 3] = rec[k + 3];
+        a[o + 4] = rec[k + 4];
+        a[o + 5] = (k / BIN_LAYOUT_STRIDE) * 0.37 + x * 0.013;
+        a[o + 6] = 0;
+        a[o + 7] = 0;
+      }
+    }
   },
 
   /** Soft dark ellipse under an animal. */

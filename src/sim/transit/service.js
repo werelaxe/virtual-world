@@ -91,6 +91,60 @@ class Service {
     this._ride(dt);
     this._hints();
     this._sound(dt);
+    this._lamps(low);
+  }
+
+  /**
+   * Headlight pools on the road in front of the two nearest vehicles at night, through `ctx.world.lampLight`
+   * when it exists (the contract the traffic system uses: addSource(params) -> handle with set/update/remove).
+   */
+  _lamps(on) {
+    const LL = this.ctx.world && this.ctx.world.lampLight;
+    if (this._lampFail || !LL || typeof LL.addSource !== 'function') return;
+    if (!this._pools) {
+      this._pools = [];
+      for (let i = 0; i < 2; i++) {
+        this._pools.push({ h: null, p: { x: 0, y: 0, z: 0, dx: 0, dy: -0.12, dz: -1, color: 0xfff0d8, intensity: 1, range: 30, angle: 0.6, kind: 'headlight' } });
+      }
+    }
+    try {
+      const cam = this.ctx.camera.position;
+      _near.length = 0;
+      if (on) {
+        for (const v of this.sim.vehicles) {
+          if (v.hidden || !v.trail || v.trail.head < 0) continue;
+          v._d2 = (v.cx - cam.x) ** 2 + (v.cz - cam.z) ** 2;
+          if (v._d2 < 100 * 100) _near.push(v);
+        }
+        _near.sort((a, b) => a._d2 - b._d2);
+      }
+      for (let i = 0; i < this._pools.length; i++) {
+        const s = this._pools[i];
+        const v = _near[i];
+        if (!v) {
+          if (s.h) {
+            if (typeof s.h.remove === 'function') s.h.remove();
+            else if (typeof LL.removeSource === 'function') LL.removeSource(s.h);
+            s.h = null;
+          }
+          continue;
+        }
+        const t = v.trail;
+        const p = s.p;
+        p.x = t.x[t.head] + v.headingX * (v.def.frontRef + 0.3);
+        p.y = v.pose.sy[0] + 0.9;
+        p.z = t.z[t.head] + v.headingZ * (v.def.frontRef + 0.3);
+        p.dx = v.headingX;
+        p.dz = v.headingZ;
+        if (!s.h) s.h = LL.addSource(p) || null;
+        else if (typeof s.h.set === 'function') s.h.set(p);
+        else if (typeof s.h.update === 'function') s.h.update(p);
+        else if (typeof LL.updateSource === 'function') LL.updateSource(s.h, p);
+      }
+    } catch (err) {
+      this._lampFail = true;
+      console.warn('[transit] headlight pools off:', err && err.message);
+    }
   }
 
   /* ------------------------------------------------------------------------------- people at the doors */
@@ -493,6 +547,7 @@ class Service {
   dispose() {
     this.clear();
     for (const v of [...this._snd.keys()]) this._stopSound(v);
+    if (this._pools) this._lamps(false);
     for (const off of this._off) if (typeof off === 'function') off();
     if (this._unclaim) this._unclaim();
     if (this._mat) this._mat.dispose();

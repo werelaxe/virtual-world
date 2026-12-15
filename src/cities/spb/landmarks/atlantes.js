@@ -10,6 +10,7 @@
  */
 import { buildBlock, blockCollision } from '../../../world/landmark/ext/palace-square/block.js';
 import { entProfile, balustradeRun, balusterPart } from '../../../world/landmark/ext/palace-square/classic.js';
+import { atlas } from '../../../world/landmark/ext/palace-square/atlas.js';
 
 export const meta = {
   id: 'atlantes',
@@ -90,29 +91,28 @@ function portico(k, g, cx, mat) {
     for (const [x, z] of all) k.box(g, { w: 1.2, h: P.h, d: 0.9, x, y: P.ped, z, open: 'b' });
     g.pop();
   } else {
-    const giant = g.part((q) => {
-      q.mat(granite);
-      let r = null;
-      if (q.near) r = k.figure(q, { h: P.h * 0.93, pose: 'atlas', robe: 'none' });
-      else q.withLod('far', () => (r = k.figure(q, { h: P.h * 0.93, pose: 'atlas', robe: 'none' })));
-      // the load on the forearms: a block from the hands to the architrave
-      const hy = r && r.handR ? Math.max(r.handR[1], r.handL[1]) : P.h * 0.95;
-      const top = P.ent - P.ped;
-      const hz = r && r.handR ? r.handR[2] : 0.9;
-      k.box(q, { w: 1.3, h: Math.max(0.2, top - hy + 0.08), d: hz + 0.35, y: hy - 0.08, z: (hz + 0.35) / 2 - 0.1, open: 'b' });
-      // the fur cloth round the hips
-      k.lathe(q, { profile: [[P.h * 0.11, P.h * 0.44], [P.h * 0.1, P.h * 0.52], [P.h * 0.09, P.h * 0.56]], segments: q.near ? 9 : 5, lobes: q.near ? 9 : 0, lobeDepth: 0.15 });
-      if (q.near) {
-        // the polished big toes
-        q.mat({ kind: K.polished, rgb: [196, 192, 184], pattern: 0, param: 0 });
-        for (const s of [-1, 1]) k.box(q, { w: 0.09, h: 0.07, d: 0.1, x: s * P.h * 0.05, y: 0.0, z: P.h * 0.07, open: 'b' });
-      }
-    });
-    for (const [x, z] of all) {
+    // two casts with the relaxed leg on either side, so that neighbours are not clones
+    const giants = [-1, 1].map((free) =>
+      g.part((q) => {
+        q.mat(granite);
+        const r = atlas(k, q, { h: 4.65, free });
+        // the load on the hands: a granite block with a moulded lip from the hands to the architrave
+        const top = P.ent - P.ped;
+        const hy = r.hands - 0.04;
+        k.box(q, { w: 0.95, h: Math.max(0.2, top - hy), d: 0.85, y: hy, z: 0, open: 'b' });
+        if (q.near) k.box(q, { w: 1.1, h: 0.14, d: 1.0, y: top - 0.14, z: 0, open: 'b' });
+        if (q.near) {
+          // the big toes, polished bright by the hands of visitors
+          q.mat({ kind: K.polished, rgb: [196, 192, 184], pattern: 0, param: 0 });
+          for (const t of r.toes) k.ball(q, { rx: 0.05, ry: 0.045, rz: 0.06, x: t[0], y: t[1] + 0.005, z: t[2] - 0.035, segments: 7, rings: 4 });
+        }
+      }),
+    );
+    all.forEach(([x, z], i) => {
       // on the returns they face outwards along the street
       const ry = z < zf - 2.5 ? (x < cx ? -90 : 90) : 0;
-      g.put(giant, x, P.ped, z, ry);
-    }
+      g.put(giants[i % 2], x, P.ped, z, ry);
+    });
   }
   // the entablature round the three open sides, the coffered ceiling, the balcony and its balustrade
   g.push().mat(mat.trim);

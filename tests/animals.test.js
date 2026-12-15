@@ -159,12 +159,12 @@ describe('who is out', () => {
   it('ratsOut is deterministic and matches the sortie rate', () => {
     expect(ratsOut('c1', 7000.3, 0.3)).toBe(ratsOut('c1', 7000.3, 0.3));
     expect(ratsOut('c1', 7000.3, 0)).toBe(0);
-    // share of time with rats out ~ p x mean duration (25 min)
+    // share of time with rats out ~ p x mean duration (52.5 min)
     let out = 0;
     const n = 40000;
     for (let k = 0; k < n; k++) if (ratsOut('colony-x', 5000 + k * 0.137, 0.25) > 0) out++;
-    expect(out / n).toBeGreaterThan(0.25 * (25 / 60) * 0.75);
-    expect(out / n).toBeLessThan(0.25 * (25 / 60) * 1.25);
+    expect(out / n).toBeGreaterThan(0.25 * (52.5 / 60) * 0.75);
+    expect(out / n).toBeLessThan(0.25 * (52.5 / 60) * 1.25);
     for (let k = 0; k < 200; k++) expect(ratsOut('c2', 9000 + k * 0.31, 0.9)).toBeLessThanOrEqual(3);
   });
 

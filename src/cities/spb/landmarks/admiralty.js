@@ -59,6 +59,10 @@ function materials(k) {
     roof: M.roof('#6B7570'),
     gold: M.gold,
     goldRibs: M.goldRibs(16),
+    // the spire: a near-vertical needle never catches the sun's highlight and mirrors only the pale sky at
+    // the horizon, so pure gilding (metal 1) reads olive; a burnished gold with a little diffuse and a broader
+    // highlight keeps it the bright gold needle seen down Nevsky (must get right 1)
+    spire: k.mat(k.KIND.bronze, '#F0C454', { flood: 1.6 }),
     granite: M.graniteGreyRough,
     dark: k.mat(k.KIND.flat, '#262422'),
   };
@@ -456,7 +460,7 @@ function tower(g, k, Q) {
 
   // the spire 49–72: a gilded octagonal needle with bands, the crown, the ball and the ship
   const SY = LY + 2.3;
-  g.mat(Q.gold).flood(2.2);
+  g.mat(Q.spire).flood(2.2);
   const sp = g.spire({ r: 1.45, h: 72 - SY - 3.2, y: SY, sides: 8, rTop: 0.12, ball: 0, bands: [0.12, 0.3, 0.55], finial: false });
   // the crown and the ball near the top
   g.lathe({ profile: [[0.12, sp.top - 0.05], [0.3, sp.top + 0.1], [0.36, sp.top + 0.35], [0.22, sp.top + 0.5], [0.08, sp.top + 0.6]], segments: g.seg(12, 8, 6) });
@@ -586,7 +590,7 @@ function buildFar(g, k, Q, P) {
   g.lathe({ profile: [[4.4, 43], [3.8, 45.2], [2.4, 46.6], [1.5, 47]], segments: 8 });
   g.mat(Q.trim);
   g.cyl({ r: 1.7, h: 2.3, y: 47, sides: 8, caps: false });
-  g.mat(Q.gold);
+  g.mat(Q.spire);
   g.lathe({ profile: [[1.45, 49.3], [0.12, 68.8], [0.38, 69.5], [0.05, 70.1]], sides: 8 });
   g.box({ w: 1.9, h: 1.4, d: 0.1, y: 70.4 });
   return g;

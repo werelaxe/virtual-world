@@ -100,11 +100,16 @@ describe('vessel models (life.md 8.1)', () => {
         expect(m.triangles, t.id).toBeGreaterThan(100);
         expect(m.position.length).toBe(m.triangles * 9);
         let ymax = -Infinity;
-        for (let i = 0; i < m.position.length; i++) expect(Number.isFinite(m.position[i])).toBe(true);
+        // plain loops, one assertion each: an expect per float takes seconds
+        let nonFinite = 0;
+        for (let i = 0; i < m.position.length; i++) if (!Number.isFinite(m.position[i])) nonFinite++;
+        expect(nonFinite, t.id).toBe(0);
+        let worstNormal = 0;
         for (let i = 0; i < m.normal.length; i += 3) {
           const l = Math.hypot(m.normal[i], m.normal[i + 1], m.normal[i + 2]);
-          expect(Math.abs(l - 1)).toBeLessThan(1e-3);
+          worstNormal = Math.max(worstNormal, Math.abs(l - 1));
         }
+        expect(worstNormal, t.id).toBeLessThan(1e-3);
         for (let i = 1; i < m.position.length; i += 3) ymax = Math.max(ymax, m.position[i]);
         // nothing of a moving vessel stands above the height it is checked against under bridges
         if (!t.moored) expect(ymax, t.id).toBeLessThanOrEqual(t.height + 0.02);

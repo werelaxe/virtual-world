@@ -211,7 +211,7 @@ async function pageScan(ctx, opts) {
      matrices, zero normals (normalize(0) = NaN), lit meshes without a normal attribute (it reads as 0) */
   {
     const LIT = /Standard|Physical|Lambert|Phong|Toon/;
-    const geo = { meshes: 0, badPosition: [], badNormal: [], zeroNormal: [], missingNormal: [], badInstance: [] };
+    const geo = { meshes: 0, released: 0, badPosition: [], badNormal: [], zeroNormal: [], missingNormal: [], badInstance: [] };
     const nameOf = (o) => {
       const parts = [];
       for (let p = o; p && p !== scene && parts.length < 3; p = p.parent) parts.push(p.name || p.type);
@@ -220,6 +220,12 @@ async function pageScan(ctx, opts) {
     const check = (attr, zero) => {
       let bad = 0;
       let zeros = 0;
+      // the data of an attribute can be released after upload (array = null): nothing to read on this side
+      const data = attr.isInterleavedBufferAttribute ? attr.data && attr.data.array : attr.array;
+      if (!data) {
+        geo.released++;
+        return { bad, zeros };
+      }
       const n = attr.count;
       const plain = !attr.isInterleavedBufferAttribute && attr.array && attr.itemSize >= 3;
       const a = plain ? attr.array : null;

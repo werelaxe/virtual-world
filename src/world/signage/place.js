@@ -569,28 +569,26 @@ class Placer {
    * `yWant`: the height of the set on the other front of a corner (street.md 3.5: both at the same height).
    */
   hangPlate(w, u, dir, half, h, type, o, wear, b, maxDist, yWant = null) {
-    const ys = [];
-    if (yWant !== null) ys.push(yWant);
-    ys.push(w.plateY);
-    if (w.beltA && w.beltA.y1 > 2.9 && w.beltA.y1 < 4.7) ys.push(w.beltA.y1);
-    if (w.groundTop > 2.9 && w.groundTop < 4.7) ys.push(w.groundTop + 0.05);
+    const ys = plateHeights(w, h, yWant);
     let uc = null;
     let y = null;
-    for (const yy of ys) {
-      uc = this.scan(w, u, dir, half, yy, yy + h, 'plate', maxDist);
-      if (uc !== null) {
-        y = yy;
-        break;
-      }
-    }
-    if (uc === null) {
-      // anywhere on the front
-      for (const yy of ys) {
-        uc = this.scan(w, w.L / 2, 0, half, yy, yy + h, 'plate', w.L / 2);
+    // near the wanted end first, then anywhere on the front (street.md 3.5: height and pier beat the exact spot)
+    for (const [from, d, dist] of [[u, dir, maxDist], [w.L / 2, 0, w.L / 2]]) {
+      for (const c of ys) {
+        uc = this.scan(w, from, d, half, c.y, c.top, 'plate', dist);
         if (uc !== null) {
-          y = yy;
+          y = c.y;
           break;
         }
+      }
+      if (uc !== null) break;
+    }
+    if (uc === null) {
+      // last resort: the widest ground-floor pier, ignoring the surrounds of the openings beside it
+      const p = groundPierFor(w, half, h, u);
+      if (p && this.clear(w, p.u - half, p.u + half, p.y, p.y + h, 'plate', false)) {
+        uc = p.u;
+        y = p.y;
       }
     }
     if (uc === null) {
@@ -1071,9 +1069,13 @@ class Placer {
           const standoff = r.chance(0.5) ? 0.03 : 0;
           let lg = null;
           if (logo) {
-            const lcols = LOGO_COLORS.filter((c) => Math.abs(lum(c) - lum(wall)) > 40);
+            const letter = text.replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '').charAt(0).toUpperCase();
+            const icon = iconFor(k);
+            // a white P (or Р) on blue reads as a parking sign: no blue behind those letters
+            const parking = !icon && (letter === 'P' || letter === 'Р');
+            const lcols = LOGO_COLORS.filter((c) => Math.abs(lum(c) - lum(wall)) > 40 && !(parking && c[2] > c[0] + 40));
             const lc = lcols.length ? r.pick(lcols) : LOGO_COLORS[0];
-            lg = { shape: r.chance(0.6) ? 'disc' : 'square', col: lc, fg: lum(lc) > 150 ? hex('#1D1D1D') : WHITE, icon: iconFor(k), letter: text.replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '').charAt(0).toUpperCase() };
+            lg = { shape: r.chance(0.6) ? 'disc' : 'square', col: lc, fg: lum(lc) > 150 ? hex('#1D1D1D') : WHITE, icon, letter };
           }
           const total = l.w + (lg ? cap * 1.15 + cap * 0.35 : 0) + (kind === 'panel' ? 2 * Math.max(0.15, cap * 0.6) : kind === 'fascia' ? 2 * Math.max(0.2, cap * 0.8) : 0.1);
           const half = total / 2;
@@ -1362,6 +1364,79 @@ class Placer {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Heights to try for an address-plate set of height `h` on wall `w`, best first (street.md 3.5): the height of the
+ * set on the other front of a corner, the zones' plate height, just under belt A, then on belt A beside a
+ * first-floor window. A set never straddles belt A (it would hide the number plate). Above the ground floor the
+ * rectangle to keep free (`top`) reaches the first-floor sill, so the set lands on a pier beside the window, not on
+ * the apron under it; the last entries drop that rule.
+ * @param {import('../facade/zones.js').WallZones} w
+ * @param {number} h height of the set
+ * @param {number|null} [yWant]
+ * @returns {Array<{y: number, top: number}>}
+ */
+export function plateHeights(w, h, yWant = null) {
+  const belt = w.beltA;
+  const out = [];
+  const late = [];
+  const sillAbove = (yy) => {
+    for (const f of w.floors) if (f.role !== 'g' && f.win && f.win.y0 > yy + 0.05) return f.win.y0;
+    return null;
+  };
+  const add = (yy) => {
+    if (!Number.isFinite(yy) || yy < PAVE + 2.9 || yy > PAVE + 5.0) return;
+    if (belt && yy < belt.y1 - 0.01 && yy + h > belt.y0 + 0.01) return;
+    if (out.some((c) => Math.abs(c.y - yy) < 0.02)) return;
+    let top = yy + h;
+    if (yy >= w.groundTop - 0.1) {
+      const s = sillAbove(yy);
+      if (s !== null && s < yy + h + 1.2 && s + 0.05 > top) {
+        late.push({ y: yy, top });
+        top = s + 0.05;
+      }
+    }
+    out.push({ y: yy, top });
+  };
+  if (yWant !== null) add(yWant);
+  add(w.plateY);
+  if (belt) add(belt.y0 - h - 0.02);
+  if (belt && belt.y1 > 2.9 && belt.y1 < 4.9) add(belt.y1);
+  else if (w.groundTop > 2.9 && w.groundTop < 4.7) add(w.groundTop + 0.05);
+  return out.concat(late);
+}
+
+/**
+ * Last resort for a plate set: the ground-floor pier nearest `u` that is at least about as wide as the set (it may
+ * overlap the surrounds of the openings beside it by 0.15), at the zones' plate height or just under belt A.
+ * @param {import('../facade/zones.js').WallZones} w
+ * @param {number} half half width of the set with its margin
+ * @param {number} h height of the set
+ * @param {number} u wanted centre
+ * @returns {{u: number, y: number}|null}
+ */
+export function groundPierFor(w, half, h, u) {
+  const ceil = (w.beltA ? w.beltA.y0 : w.groundTop) - 0.02;
+  const y = Math.min(w.plateY, ceil - h);
+  if (y < PAVE + 2.6) return null;
+  const ops = w.ground.filter((g) => g.y1 > y && g.y0 < y + h).sort((p, q) => p.u0 - q.u0);
+  let best = null;
+  let bs = Infinity;
+  let x = 0.15;
+  for (let k = 0; k <= ops.length; k++) {
+    const e = k < ops.length ? ops[k].u0 : w.L - 0.15;
+    if (e - x >= 2 * half - 0.3) {
+      const c = (x + e) / 2;
+      const s = Math.abs(c - u) - 2 * (e - x);
+      if (s < bs) {
+        bs = s;
+        best = { u: c, y };
+      }
+    }
+    if (k < ops.length) x = Math.max(x, ops[k].u1);
+  }
+  return best;
+}
 
 /** Horizontal clearance between two kinds of things on a wall (street.md 3.5, 4.1, 5.1). */
 function gapOf(a, b) {

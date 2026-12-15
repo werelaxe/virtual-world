@@ -56,7 +56,7 @@ const yawOf = (dx, dz) => Math.atan2(dx, -dz);
 
 /**
  * How many rats of a colony are out at an absolute hour (`day * 24 + hour`): each hour of the colony's life has
- * its own draw; a sortie starts at a random minute of the hour and lasts 15-35 minutes, with 1-3 rats.
+ * its own draw; a sortie starts at a random minute of the hour and lasts 30-75 minutes, with 1-3 rats.
  * @param {string} key colony id
  * @param {number} abs absolute time in hours
  * @param {number} p sortie probability for this hour (rate x activity x density)
@@ -64,10 +64,12 @@ const yawOf = (dx, dz) => Math.atan2(dx, -dz);
  */
 export function ratsOut(key, abs, p) {
   const h = Math.floor(abs);
-  for (let s = h - 1; s <= h; s++) {
+  // a sortie lasts 30-75 min [E: life.md gives the rate, not the length; long enough that a yard at night
+  // has its rats out about one visit in four to five, the October-November peak one in two or three]
+  for (let s = h - 2; s <= h; s++) {
     if (hashFloat('rat-sortie', key, s) >= p) continue;
     const start = s + hashFloat('rat-start', key, s);
-    const dur = (15 + 20 * hashFloat('rat-dur', key, s)) / 60;
+    const dur = (30 + 45 * hashFloat('rat-dur', key, s)) / 60;
     if (abs >= start && abs < start + dur) {
       const u = hashFloat('rat-n', key, s);
       return u < 0.5 ? 1 : u < 0.82 ? 2 : 3;

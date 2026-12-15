@@ -127,7 +127,12 @@ if (farKind <= 1 || farKind == 5) {
   float onCell = step(h.y, share) * step(0.1, h.z);
   // windows smaller than a pixel: the average of the wall instead of a flickering pick
   float sub = smoothstep(0.25, 0.8, max(wu * (1.0 / max(dx, 0.1)), ws * 2.0));
-  float on = mix(onCell, share * 0.9, sub);
+  // The average is taken before tone mapping, the eye averages after it: near windows are points that clip to
+  // white over a dark wall, so their linear mean would read as a floodlit facade. A quarter of it matches the
+  // look of the tiles at the hand-over (estimate, tuned on night shots); each building gets its own share so
+  // the far city at night is a field of lights over dark masses, not an even glow.
+  float bldShare = 0.35 + 1.3 * vwHash12(vec2(farSeed * 0.37 + 1.3, farSeed * 0.011 + 7.1));
+  float on = mix(onCell, share * 0.9 * 0.25 * bldShare, sub);
   float tone = fract(h.x * 13.7 + h.y * 3.1);
   vec3 lamp = vec3(1.0, 0.71, 0.36);
   if (tone > 0.95) lamp = vec3(0.45, 0.6, 1.0);
