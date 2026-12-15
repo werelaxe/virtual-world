@@ -43,7 +43,7 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     landmarks = JSON.parse(readFileSync(DATA + 'manifest.json', 'utf8')).landmarks.map((l) => ({ ...l, x: l.e, z: -l.n }));
   }, 60000);
 
-  /** A crowd round a place, with the tiles within two tiles read. */
+  /** A crowd round a place, with the tiles within two tiles read (`extra.noTiles`: none yet). */
   function makeCrowd(lat, lon, hour, day, settings = {}, extra = {}) {
     const p = world(lat, lon);
     const S = { 'pedestrians.density': 0.6, 'pedestrians.distance': 160, 'pedestrians.max': 500, 'pedestrians.lodNear': 18, 'pedestrians.lodMid': 60, ...settings };
@@ -60,13 +60,16 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     const places = new Places(ctx);
     const ti = Math.floor(p.x / 250);
     const tj = Math.floor(-p.z / 250);
-    for (let j = tj - 2; j <= tj + 2; j++) {
-      for (let i = ti - 2; i <= ti + 2; i++) {
-        const d = tileData(i, j);
-        if (d) places.addTile(`${i}_${j}`, i, j, d);
+    const addTiles = () => {
+      for (let j = tj - 2; j <= tj + 2; j++) {
+        for (let i = ti - 2; i <= ti + 2; i++) {
+          const d = tileData(i, j);
+          if (d) places.addTile(`${i}_${j}`, i, j, d);
+        }
       }
-    }
-    return { crowd: new Crowd(ctx, places), places, p };
+    };
+    if (!extra.noTiles) addTiles();
+    return { crowd: new Crowd(ctx, places), places, p, addTiles };
   }
 
   it('fills Nevsky at rush hour, keeps the count steady, keeps people off walls, roadway and water', () => {
@@ -183,6 +186,19 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     expect(calls.steps).toBeLessThan(10 * 8 + 10);
     crowd.dispose();
     expect(calls.stopped).toBe(1);
+  }, 60000);
+
+  it('waits for the ground round a jump before the first fill, then fills at once', () => {
+    const { crowd, addTiles } = makeCrowd(59.9356, 30.3255, 18, 172, {}, { noTiles: true });
+    for (let s = 0; s < 30; s++) crowd.update(1 / 30);
+    expect(crowd.count).toBe(0);
+    addTiles();
+    crowd.update(1 / 30);
+    expect(crowd.count).toBeGreaterThan(crowd.stats().expected * 0.85);
+    // without tiles for long (out of the data, say), it fills after 8 s anyway
+    const late = makeCrowd(59.9356, 30.3255, 18, 172, {}, { noTiles: true }).crowd;
+    for (let s = 0; s < 9 * 30; s++) late.update(1 / 30);
+    expect(late.count).toBeGreaterThan(0);
   }, 60000);
 
   it('is deterministic and quiet at night', () => {

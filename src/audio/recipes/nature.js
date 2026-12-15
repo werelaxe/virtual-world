@@ -24,6 +24,27 @@ function bed(sr, seconds, fn) {
   return [seamless(ch[0], sr, 0.6), seamless(ch[1], sr, 0.6)];
 }
 
+/**
+ * Highpass a seamless loop in place without a click at the joint: the filter is primed with the loop's end, so
+ * the start continues it. Takes the sub-audio rumble out of brown noise (it only eats headroom).
+ */
+function hpLoop(chans, sr, f = 45) {
+  for (const a of chans) {
+    const hp = new Biquad('highpass', f, 0.7, sr);
+    const n = a.length;
+    for (let i = Math.max(0, n - Math.round(sr * 1.5)); i < n; i++) hp.run(a[i]);
+    for (let i = 0; i < n; i++) a[i] = hp.run(a[i]);
+  }
+  return chans;
+}
+
+/** Highpass a one-shot in place (the rumble of thunder below hearing). */
+function hpShot(a, sr, f) {
+  const hp = new Biquad('highpass', f, 0.7, sr);
+  for (let i = 0; i < a.length; i++) a[i] = hp.run(a[i]);
+  return a;
+}
+
 /** Water lapping at an embankment wall: slaps 0.3-1 a second, the slow heave of the river under them. */
 export function waterLap(sr, r) {
   const L = 12;
@@ -39,7 +60,7 @@ export function waterLap(sr, r) {
       mixInto(chans[c], waterSlapGrain(sr, r), t * sr, 0.25 + 0.35 * r.next(), true);
     }
   }
-  return normalizeRms(chans, BED_RMS * 0.8);
+  return normalizeRms(hpLoop(chans, sr, 70), BED_RMS * 0.8);
 }
 
 /** One slap of a wave against the wall (one-shot). */
@@ -72,7 +93,7 @@ export function rain(sr, r) {
       mixInto(a, noiseGrain(sr, r, { f: 3500, q: 4, a: 0.0005, d: 0.0015, dur: 0.008 }), t * sr, 0.2 + 0.3 * r.next(), true);
     }
   }
-  return normalizeRms(chans, BED_RMS);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS);
 }
 
 /** Rain on the tin of window sills and roofs (and on a bridge deck overhead): dense 5 ms grains bp(3500, 4). */
@@ -95,7 +116,7 @@ export function rainRoof(sr, r) {
       mixInto(a, partials(sr, [[1100 * (0.9 + 0.2 * r.next()), 0.6, 0.05], [2350, 0.3, 0.03]], 0.06, r), t * sr, 0.12 * r.next(), true);
     }
   }
-  return normalizeRms(chans, BED_RMS);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS);
 }
 
 /** Distant thunder: `noise(brown) -> lp(200)` rolling in 3-6 swells over 3-8 s; one variant in four cracks first. */
@@ -104,8 +125,8 @@ export function thunder(sr, r) {
   const n = len(sr, d + 0.5);
   const out = new Float32Array(n);
   const ns = noiseFn('brown', r);
-  const lp = new Biquad('lowpass', 200, 0.8, sr);
-  const lp2 = new Biquad('lowpass', 120, 0.7, sr);
+  const lp = new Biquad('lowpass', 320, 0.8, sr);
+  const lp2 = new Biquad('lowpass', 190, 0.7, sr);
   const swells = [];
   const count = 3 + Math.floor(r.next() * 4);
   for (let k = 0; k < count; k++) swells.push([0.1 + (d * 0.6 * k) / count + 0.4 * r.next(), 0.4 + 0.6 * r.next(), 0.4 + 0.8 * r.next()]);
@@ -121,6 +142,7 @@ export function thunder(sr, r) {
     if (crack) v += cf.run(ws()) * ar(t, 0.003, 0.12) * 0.6;
     out[i] = v;
   }
+  hpShot(out, sr, 35);
   fadeEnds(out, sr, 0.01, 0.5);
   return normalize(out, 0.5);
 }
@@ -169,7 +191,7 @@ export function gardenBirds(sr, r) {
     chans[0][i] += v;
     chans[1][(i + 777) % n] += v;
   }
-  return normalizeRms(chans, BED_RMS * 0.6);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS * 0.6);
 }
 
 const VOWELS = [
@@ -235,7 +257,7 @@ export function crowd(sr, r) {
   }
   // distance: the murmur is heard through the air of a street, its top rolled off
   for (const c of chans) new Biquad('lowpass', 3500, 0.7, sr).process(c);
-  return normalizeRms(chans, BED_RMS);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS);
 }
 
 /** Leaves of a garden in the wind: pink noise bp(2500) rustling in gusts; 12 s stereo loop. */
@@ -252,7 +274,7 @@ export function leaves(sr, r) {
       return hp.run(bp.run(ns())) * g * g * (0.75 + 0.25 * flutter());
     };
   });
-  return normalizeRms(chans, BED_RMS);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS);
 }
 
 /** Room tone of a closed yard: a low, faint hum of the city through four walls; 10 s stereo loop. */
@@ -266,5 +288,5 @@ export function courtyard(sr, r) {
     const d = drift(r, 0.1, sr);
     return () => lp.run(ns()) * (0.8 + 0.2 * d()) + 0.08 * bp.run(pn());
   });
-  return normalizeRms(chans, BED_RMS);
+  return normalizeRms(hpLoop(chans, sr), BED_RMS);
 }
