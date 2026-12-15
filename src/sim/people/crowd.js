@@ -34,7 +34,9 @@ import { PLACE, BLOCK, createPlaceHit } from './places.js';
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
-const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11 };
+const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12 };
+/** Most people leaning on the railings and parapets of the embankments at once. */
+const RAIL_MAX = 90;
 
 const L = LAYOUT;
 const CELL = 3;
@@ -193,6 +195,8 @@ export class Crowd {
     this.fixed = new Map();
     this._fixedList = [];
     this._fixedN = 0;
+    /** Lane id -> spots by the water along it ([x, z, yaw] each, NaN where none), or null. */
+    this._railCache = new Map();
     // camera
     this._frustum = new Frustum();
     this._m = new Matrix4();
@@ -1136,6 +1140,37 @@ export class Crowd {
           }
         });
       }
+      // leaning on the canal railings and the parapets of the Neva, facing the water (life.md 6.5): warm dry
+      // days, most on summer evenings; 1 per 8 m of railing and 1 per 5 m of parapet at the peak
+      const railP = this._railShare(hour) * Math.min(1.2, dens * 1.6);
+      if (railP > 0.002) {
+        const R2 = this.radius * this.radius;
+        let nRail = 0;
+        for (let l = 0; l < this.nLanes && nRail < RAIL_MAX; l++) {
+          const zn = this.laneZone[l];
+          if (zn !== ZONE.EMB && zn !== ZONE.NEVA && zn !== ZONE.GRIB) continue;
+          const id = this.laneId[l];
+          const spots = this._railSpots(id, zn === ZONE.NEVA ? 0.85 : 0.5);
+          if (!spots) continue;
+          const per = zn === ZONE.NEVA ? 1 : 0.62;
+          for (let k = 0; k < spots.length && nRail < RAIL_MAX; k += 3) {
+            const x = spots[k];
+            const z = spots[k + 1];
+            if (!(x === x)) continue;
+            const dx = x - this.cx;
+            const dz = z - this.cz;
+            if (dx * dx + dz * dz > R2) continue;
+            if (hashFloat('rail', id, k, slot >> 3) >= railP * per) continue;
+            nRail++;
+            want(`r${id}:${k}:${slot >> 3}`, () => {
+              const u = hashFloat('rail-k', id, k, slot >> 3);
+              const kind = u < this.demand.tourists[zn] * 0.8 ? KIND.TOURIST : u < 0.7 ? KIND.RESIDENT : KIND.STUDENT;
+              return { type: WHY.RAIL, x, z, yaw: spots[k + 2] + (hashFloat('rail-y', id, k) - 0.5) * 0.6, kind, life: 90 + hashFloat('rail-l', id, k, slot) * 900 };
+            });
+          }
+        }
+        this.expectedFixed += nRail;
+      }
       // benches: only when something draws them
       if (this.benches) {
         const garden = hour >= 9 && hour < 21 ? 0.7 : hour >= 21 || hour < 1 ? 0.35 : 0.03;
@@ -1248,6 +1283,81 @@ export class Crowd {
     this._fixedN = wantedN;
   }
 
+  /**
+   * The share of the railing and parapet spots taken at this hour and weather (life.md 6.5, "people sitting",
+   * whose numbers are for a warm summer evening).
+   */
+  _railShare(hour) {
+    const W = this.weather;
+    if (W.rain > 0.1 || W.snow > 0.1) return 0;
+    const warm = W.temp >= 18 ? 1 : W.temp >= 12 ? 0.6 : W.temp >= 6 ? 0.15 : 0;
+    if (warm === 0) return 0;
+    const white = this.demand.month === 5 || this.demand.month === 6; // the White Nights
+    const h = hour < 5 ? hour + 24 : hour;
+    const t = h >= 18 && h < 23 ? 1 : h >= 23 && h < 26 ? (white ? 0.9 : 0.4) : h >= 12 && h < 18 ? 0.35 : h >= 9 && h < 12 ? 0.12 : white ? 0.3 : 0.02;
+    return warm * t;
+  }
+
+  /**
+   * Places along a lane where someone can lean on the railing (every 5 m where the free ground of the lane
+   * runs to the water within 7 m): `back` metres in from the water's edge, facing the water. Measured once
+   * per lane; undefined while its tiles are not read.
+   * @returns {Float32Array|null|undefined} [x, z, yaw] per place (NaN where there is none)
+   */
+  _railSpots(id, back) {
+    let out = this._railCache.get(id);
+    if (out !== undefined) return out;
+    const P = this.places;
+    const e = (id / 3) | 0;
+    const len = this.g.edgeLen[e];
+    const n = Math.floor(len / 5);
+    out = null;
+    if (n >= 1 && P && typeof P.blockedAt === 'function') {
+      const wd0 = id << 1;
+      const spots = new Float32Array(n * 3).fill(NaN);
+      let any = false;
+      for (let k = 0; k < n; k++) {
+        this.walk.sample(wd0, ((k + 0.5) * len) / n, 0, _sample, 0);
+        const x = _sample.x;
+        const z = _sample.z;
+        const b0 = P.blockedAt(x, z);
+        if (b0 === BLOCK.UNKNOWN) return undefined;
+        if (b0 === BLOCK.WATER || b0 === BLOCK.BUILDING) continue; // a bridge, a passage
+        for (let sg = -1; sg <= 1 && !(spots[k * 3] === spots[k * 3]); sg += 2) {
+          const dx = -_sample.hz * sg;
+          const dz = _sample.hx * sg;
+          let hit = -1;
+          for (let d = 0.4; d <= 7.01; d += 0.4) {
+            const b = P.blockedAt(x + dx * d, z + dz * d);
+            if (b === BLOCK.UNKNOWN) return undefined;
+            if (b === BLOCK.WATER) hit = d;
+            if (b !== BLOCK.FREE) break;
+          }
+          if (hit < 0) continue;
+          // the water's edge to a few centimetres
+          let a0 = hit - 0.4;
+          let a1 = hit;
+          for (let it = 0; it < 4; it++) {
+            const m = (a0 + a1) / 2;
+            if (P.blockedAt(x + dx * m, z + dz * m) === BLOCK.WATER) a1 = m;
+            else a0 = m;
+          }
+          const d = a0 - back;
+          const px = x + dx * d;
+          const pz = z + dz * d;
+          if (P.blockedAt(px, pz) !== BLOCK.FREE) continue;
+          spots[k * 3] = px;
+          spots[k * 3 + 1] = pz;
+          spots[k * 3 + 2] = Math.atan2(dx, -dz);
+          any = true;
+        }
+      }
+      if (any) out = spots;
+    }
+    this._railCache.set(id, out);
+    return out;
+  }
+
   /** Fill the fixed spots that have nobody, where it cannot be seen. */
   _fillFixed(initial, budget) {
     let made = 0;
@@ -1289,6 +1399,11 @@ export class Crowd {
         if (f.type === WHY.COSTUME) arms = this.armsWalk[i];
         else if (f.type === WHY.LEAFLET) arms = ARM.HOLD + 16 * ARM.HANG; // a leaflet held out
         else if (f.type === WHY.SMOKE) arms = (this.rng.next() < 0.5 ? ARM.EAR : ARM.PHONE) + 16 * (this.rng.next() < 0.5 ? ARM.CROSSED : ARM.POCKETS);
+        else if (f.type === WHY.RAIL) {
+          // elbows on the rail, a phone held over the water, hands in pockets
+          const u = this.rng.next();
+          arms = u < 0.45 ? ARM.CROSSED + 16 * ARM.CROSSED : u < 0.65 ? ARM.PHONE + 16 * ARM.HANG : u < 0.75 && this.kind[i] === KIND.TOURIST ? ARM.PHOTO + 16 * ARM.PHOTO : ARM.POCKETS + 16 * ARM.POCKETS;
+        }
         this.arms[i] = arms;
       }
       made++;

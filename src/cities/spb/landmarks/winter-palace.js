@@ -257,37 +257,36 @@ export function build(k, env) {
   /* --------------------------------------------------------------------------------------- one run */
   const drawEdge = (e, L, isCourt, side) => {
     const len = e.len;
-    const holesOf = (sill, wd, ht, head, rise) => L.bays.filter((b) => b.kind === 'win').map((b) => ({ x: b.x, y: sill, w: wd, h: ht, head, rise }));
+    const win = side ? winSide : winShow;
     /* walls */
     if (g.far) {
-      g.push().mat(mat.plinth);
-      g.quad([0, 0, 0], [len, 0, 0], [len, H.plinth, 0], [0, H.plinth, 0]);
-      g.pop();
+      // two bands of shader windows and the white cornice
       const nb = L.bays.length;
-      const storey = (k0, y0, y1, w, m) => {
+      const storey = (k0, y0, y1, rows, w, m) => {
         g.push().mat(m);
         if (nb > 0) {
-          const bw = (L.bays[nb - 1].x + L.bays[nb - 1].w / 2 - (L.bays[0].x - L.bays[0].w / 2)) / nb;
-          const x0 = L.bays[0].x - L.bays[0].w / 2, x1 = x0 + nb * bw;
-          const hs = (y1 - y0), wsh = Math.min(0.9, w.w / bw), hsh = Math.min(0.9, w.h / hs), sill = Math.min(0.9, (w.sill - y0) / hs);
+          const x0 = L.bays[0].x - L.bays[0].w / 2, x1 = L.bays[nb - 1].x + L.bays[nb - 1].w / 2;
+          const bw = (x1 - x0) / nb;
+          const hs = (y1 - y0) / rows, wsh = Math.min(0.9, w.w / bw), hsh = Math.min(0.9, w.h / hs), sill = Math.min(0.9, (w.sill - y0) / hs);
           if (x0 > 0.01) g.quad([0, y0, 0], [x0, y0, 0], [x0, y1, 0], [0, y1, 0]);
           if (x1 < len - 0.01) g.quad([x1, y0, 0], [len, y0, 0], [len, y1, 0], [x1, y1, 0]);
           g.mat({ pattern: k.PATTERN.windows, param: Math.round(wsh * 15) * 16 + Math.round(hsh * 15) });
-          const v0 = k0 * 4 + Math.max(0, Math.min(0.4, 0.5 - sill - hsh / 2)), v1 = v0 + 1;
+          const v0 = k0 * 4 + Math.max(0, Math.min(0.4, 0.5 - sill - hsh / 2)), v1 = v0 + rows;
           g.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [[0, v0], [nb, v0], [nb, v1], [0, v1]]);
         } else g.quad([0, y0, 0], [len, y0, 0], [len, y1, 0], [0, y1, 0]);
         g.pop();
       };
-      storey(0, H.plinth, H.g1, W.g, mat.rustic);
-      storey(1, H.e1, H.band, W.f, mat.wall);
-      storey(2, H.band, H.top, W.s, mat.wall);
+      storey(0, 0, H.e1, 1, { w: W.g.w, h: W.g.h, sill: W.g.sill }, mat.rustic);
+      storey(1, H.e1, H.top, 2, { w: W.f.w, h: 3.6, sill: W.f.sill }, mat.wall);
       g.push().mat(mat.trim);
-      g.quad([0, H.cor, -0.2], [len, H.cor, -0.2], [len, H.bal, -0.2], [0, H.bal, -0.2]);
+      g.quad([0, H.top, 0], [len, H.top, 0], [len, H.cor - 0.6, 0.9], [0, H.cor - 0.6, 0.9]);
+      g.quad([0, H.cor - 0.6, 0.9], [len, H.cor - 0.6, 0.9], [len, H.bal, -0.2], [0, H.bal, -0.2]);
       g.pop();
       return;
     }
     const arches = L.bays.filter((b) => b.kind === 'gate').map((b) => ({ x: b.x, w: GATE.w, top: GATE.h }));
     const doors = L.bays.filter((b) => b.kind === 'door').map((b) => ({ x: b.x, w: 2.6, top: H.plinth + 5.4 }));
+    const winBays = L.bays.filter((b) => b.kind === 'win');
     // plinth panel
     g.push().mat(mat.plinth);
     if (arches.length) {
@@ -302,28 +301,25 @@ export function build(k, env) {
     // ground floor
     g.push().mat(mat.rustic);
     if (arches.length) {
-      notchedPanel(k, g, 0, len, H.plinth, H.g1, arches.map((a) => ({ ...a, top: a.top - H.plinth + H.plinth })));
+      notchedPanel(k, g, 0, len, H.plinth, H.g1, arches);
       // the arches cut through the plinth too: their reveals run from the ground
       g.mat(mat.trim);
       for (const a of arches) archReveal(k, g, a.x, 0, a.w, a.top, 1.4);
+      g.mat(mat.rustic);
     } else if (doors.length) {
       notchedPanel(k, g, 0, len, H.plinth, H.g1, doors);
-      for (const d of doors) {
-        g.push().mat(mat.trim);
-        archReveal(k, g, d.x, H.plinth, d.w, d.top, 0.5);
-        g.pop();
-      }
-    } else if (g.near) k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.g1 - H.plinth, holes: holesOf(W.g.sill, W.g.w, W.g.h, 'segment', 0.32), depth: 0 });
-    else g.quad([0, H.plinth, 0], [len, H.plinth, 0], [len, H.g1, 0], [0, H.g1, 0]);
+      g.mat(mat.trim);
+      for (const d of doors) archReveal(k, g, d.x, H.plinth, d.w, d.top, 0.5);
+      g.mat(mat.rustic);
+    }
+    const near = g.near;
+    const holes = (sill, wd, ht, head, rise, bays) => (near ? bays.map((b) => ({ x: b.x, y: sill, w: wd, h: ht, head, rise })) : []);
+    if (!arches.length && !doors.length) k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.g1 - H.plinth, holes: holes(W.g.sill, W.g.w, W.g.h, 'segment', 0.32, winBays), depth: 0 });
     g.pop();
     // upper floors
     g.push().mat(mat.wall);
-    if (g.near) {
-      k.wallOpenings(g, { x0: 0, y0: H.e1, w: len, h: H.band - H.e1, holes: L.bays.map((b) => ({ x: b.x, y: W.f.sill, w: W.f.w, h: W.f.h, head: 'round' })), depth: 0 });
-      k.wallOpenings(g, { x0: 0, y0: H.band, w: len, h: H.top - H.band, holes: L.bays.map((b) => ({ x: b.x, y: W.s.sill, w: W.s.w, h: W.s.h, head: 'segment', rise: 0.45 })), depth: 0 });
-    } else {
-      g.quad([0, H.e1, 0], [len, H.e1, 0], [len, H.top, 0], [0, H.top, 0]);
-    }
+    k.wallOpenings(g, { x0: 0, y0: H.e1, w: len, h: H.band - H.e1, holes: holes(W.f.sill, W.f.w, W.f.h, 'round', 0, L.bays), depth: 0 });
+    k.wallOpenings(g, { x0: 0, y0: H.band, w: len, h: H.top - H.band, holes: holes(W.s.sill, W.s.w, W.s.h, 'segment', 0.45, L.bays), depth: 0 });
     g.pop();
     /* windows, doors */
     for (const b of L.bays) {
@@ -334,48 +330,51 @@ export function build(k, env) {
     for (const d of doors) {
       g.push().mat(mat.wall);
       k.door(g, { w: d.w, h: d.top - H.plinth, head: 'round', x: d.x, y: H.plinth, z: -0.5, reveal: 0, leaves: 2, panels: [2, 4], transom: 1.3, surround: false });
-      g.mat(mat.orn);
-      if (g.near) k.ball(g, { rx: 0.3, ry: 0.36, rz: 0.14, x: d.x, y: d.top + 0.35, z: 0.1, segments: 7, rings: 4 });
       g.pop();
-      if (!isCourt) {
-        g.push().mat(M.granitePink).flood(0.4);
-        k.stairs(g, { w: d.w + 1.6, n: 4, rise: H.plinth / 4, run: 0.36, x: d.x, y: 0, z: 4 * 0.36 });
+      if (g.near) {
+        g.push().mat(mat.orn);
+        k.ball(g, { rx: 0.3, ry: 0.36, rz: 0.14, x: d.x, y: d.top + 0.35, z: 0.1, segments: 7, rings: 4 });
         g.pop();
       }
+      g.push().mat(M.granitePink).flood(0.4);
+      k.stairs(g, { w: d.w + 1.6, n: 4, rise: H.plinth / 4, run: 0.36, x: d.x, y: 0, z: 4 * 0.36 });
+      g.pop();
     }
     for (const a of arches) {
       g.push().at(a.x, 0, -0.7);
       if (!isCourt) gate(k, g, M, a.w, a.top, Math.abs(a.x - len / 2) < 1);
       g.pop();
-      // keystone mask over the gate
-      g.push().mat(mat.orn);
-      if (g.near) k.ball(g, { rx: 0.4, ry: 0.5, rz: 0.18, x: a.x, y: a.top + 0.15, z: 0.12, segments: 8, rings: 5 });
-      g.pop();
+      if (g.near) {
+        // keystone mask over the gate
+        g.push().mat(mat.orn);
+        k.ball(g, { rx: 0.4, ry: 0.5, rz: 0.18, x: a.x, y: a.top + 0.15, z: 0.12, segments: 8, rings: 5 });
+        g.pop();
+      }
     }
     /* the order */
-    const lowD = LOW.d * 0.62 + LOW.d * 0.43, upD = UP.d * 0.62 + UP.d * 0.43;
+    const lowD = LOW.d * 0.3 + LOW.d * 0.43, upD = UP.d * 0.3 + UP.d * 0.43;
     for (const c of L.cols) {
       g.put(colPart('low', c.kind), c.x, H.plinth, 0);
       g.put(colPart('up', c.kind), c.x, H.e1, 0);
       if (c.kind === 'full') {
         if (pedestalPart) g.put(pedestalPart, c.x, 0, 0);
-        g.push().mat(mat.trim);
-        if (!g.mid || !isCourt) {
-          ressaut(k, g, { x: c.x, w: LOW.d * 1.28 + 0.24, dz: lowD, y: H.g1, prof: lowProf });
-          ressaut(k, g, { x: c.x, w: UP.d * 1.42 + 0.24, dz: upD, y: H.top, prof: upProf });
+        if (g.near) {
+          g.push().mat(mat.trim);
+          ressaut(k, g, { x: c.x, w: LOW.d * 1.28 + 0.24, dz: lowD, y: H.g1, prof: lowRes });
+          ressaut(k, g, { x: c.x, w: UP.d * 1.42 + 0.24, dz: upD, y: H.top, prof: upRes });
+          g.pop();
         }
-        g.pop();
       }
     }
     /* balustrade, statues and vases */
-    const posts = L.cols.filter((c) => c.kind === 'full' || !isCourt).map((c) => c.x);
+    const posts = L.cols.filter((c) => c.kind === 'full').map((c) => c.x);
     g.push().mat(mat.trim);
-    balustradeRun(k, g, { x0: 0, x1: len, y: H.cor, h: H.bal - H.cor, posts: isCourt ? [] : posts, bal, inset: 0.05, pitch: 0.38, postZ: 0.45, postD: 1.3 });
+    balustradeRun(k, g, { x0: 0, x1: len, y: H.cor, h: H.bal - H.cor, posts: isCourt ? [] : posts, bal: side ? null : bal, inset: 0.05, pitch: 0.42, postZ: 0.45, postD: 1.3 });
     g.pop();
     if (!isCourt) {
       for (const c of L.cols) {
         if (c.kind !== 'full') continue;
-        const useStatue = e.cls === 'front' ? !c.corner : statueN % 2 === 0;
+        const useStatue = !side && (e.cls === 'front' ? !c.corner : statueN % 2 === 0);
         statueN++;
         if (useStatue) g.put(statues[(statueN * 7 + Math.round(c.x)) % statues.length], c.x, H.bal + 0.18, 0.45, 0, 1);
         else g.put(vase, c.x, H.bal + 0.18, 0.45, 0, 1);
@@ -466,19 +465,12 @@ export function build(k, env) {
   }
   g.pop();
   g.mat(M.goldRibs(16)).flood(1.8);
-  g.push().at(0, 6.0, 0);
-  const dm = k.dome(g, { type: 'baroque', r: 4.15, h: 4.6, top: 0.9, mat: M.goldRibs(16) });
-  g.pop();
-  g.push().at(0, dm.top - roofTop, 0);
+  // dome functions return the absolute y of their top in the frame they are drawn in
+  const dm = k.dome(g, { type: 'baroque', r: 4.15, h: 4.6, top: 0.9, y: 6.0, mat: M.goldRibs(16) });
   g.mat(M.gold);
-  k.cyl(g, { r: 0.9, h: 1.3, sides: 8, caps: false });
-  g.push().at(0, 1.3, 0);
-  const on = k.dome(g, { type: 'onion', r: 0.75, h: 2.1, mat: M.gold });
-  g.pop();
-  g.push().at(0, on.top - dm.top + roofTop, 0);
-  k.cross(g, { h: 2.0, type: 'latin', ball: 0.18 });
-  g.pop();
-  g.pop();
+  k.cyl(g, { r: 0.9, h: 1.3, y: dm.top, sides: 8, caps: false });
+  const on = k.dome(g, { type: 'onion', r: 0.75, h: 2.1, y: dm.top + 1.3, mat: M.gold });
+  k.cross(g, { h: 2.0, type: 'latin', ball: 0.18, y: on.top });
   g.pop();
   // the belfry cupola of the church, nearer the square front
   g.push().at(DX - 9, roofTop, DZ + 6);
@@ -490,7 +482,7 @@ export function build(k, env) {
   g.push().at(0, 2.7, 0);
   const bc = k.dome(g, { type: 'onion', r: 1.3, h: 3.4, bulge: 1.25, mat: M.gold });
   g.pop();
-  k.cross(g, { h: 1.4, type: 'latin', ball: 0.12, y: bc.top - roofTop });
+  k.cross(g, { h: 1.4, type: 'latin', ball: 0.12, y: bc.top + 2.7 });
   g.pop();
 
   return g;
