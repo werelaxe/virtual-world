@@ -287,8 +287,9 @@ export class SkyBirds {
       let top = W.top(cx, cz);
       for (let ring = 0; ring < 3; ring++) {
         const r = (f.R + (f.kind === SKY.GULLS ? 0.5 * f.R : 15)) * (ring ? 1 : 0.5) + ring * ring * 25;
-        for (let k = 0; k < 8; k++) {
-          const a = ((k + ring * 0.5) / 8) * TAU;
+        const n = 6 + ring * 8;
+        for (let k = 0; k < n; k++) {
+          const a = ((k + ring * 0.5) / n) * TAU;
           top = Math.max(top, W.top(cx + Math.cos(a) * r, cz + Math.sin(a) * r));
         }
       }
