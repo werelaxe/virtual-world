@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { normName, isTierA, isFloodlit, VOSSTANIYA_E, TIER_A_NAMES } from '../src/world/facade/streets.js';
+import { normName, isTierA, isFloodlit, floodKind, VOSSTANIYA_E, TIER_A_NAMES } from '../src/world/facade/streets.js';
 import { floodLevel, compactIndex } from '../src/world/layers/buildings.js';
 import { BodyWriter, GlyphWriter, Frame, MAT, VIS } from '../src/world/signage/writer.js';
 import { defaultMetrics } from '../src/world/signage/glyphs.js';
@@ -58,6 +58,20 @@ describe('fronts: floodlight clock (life.md 10.1)', () => {
     expect(at(-30, 1.2)).toBe(0);
     expect(at(-30, 3)).toBe(0);
     expect(at(-8, 8)).toBe(0); // a dark December morning
+  });
+  it('keeps the Neva fronts lit to sunrise in the navigation season only (life.md 10.1)', () => {
+    const neva = (sunDeg, time, dayOfYear) => floodLevel({ sunAltitude: sunDeg * DEG, time, dayOfYear }, true);
+    expect(neva(-6, 2, 250)).toBe(1); // a September night, the bridges open
+    expect(neva(-6, 2, 345)).toBe(0); // December: off at 01:00 like the rest
+    expect(neva(-6, 2, 90)).toBe(0); // March, before the bridges open
+    expect(neva(-6, 23.5, 175)).toBe(1); // a White Night
+    expect(neva(-1, 3.5, 175)).toBe(0); // dawn
+    expect(neva(-30, 21, 345)).toBe(1);
+    expect(floodLevel({ sunAltitude: -6 * DEG, time: 2, dayOfYear: 250 })).toBe(0); // other fronts
+    expect(floodKind('Дворцовая набережная', 0)).toBe(2);
+    expect(floodKind('набережная Кутузова', 1500)).toBe(2);
+    expect(floodKind('Невский проспект', 1200)).toBe(1);
+    expect(floodKind('улица Рубинштейна', 2000)).toBe(0);
   });
   it('never returns NaN', () => {
     expect(floodLevel(null)).toBe(0);
@@ -137,7 +151,7 @@ describe('fronts: close-only signage', () => {
   });
 
   const CHUNK = `${ROOT}public/data/spb/chunks/0_-1.vwz`;
-  it.skipIf(!existsSync(CHUNK))('puts the stair plates and intercoms of a real tile in quarter writers', async () => {
+  it.skipIf(!existsSync(CHUNK))('puts the stair plates and intercoms of a real tile after the far things, by quarter', async () => {
     const { facadeZones } = await import('../src/world/facade/zones.js');
     const manifest = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8'));
     const chunk = JSON.parse(gunzipSync(readFileSync(CHUNK)));
@@ -145,32 +159,40 @@ describe('fronts: close-only signage', () => {
     const zones = facadeZones(tile, manifest.style);
     const out = placeTile(tile, zones, { metrics: defaultMetrics(), tileSize: 250, density: 1 });
     expect(out.stats.stair + out.stats.intercoms).toBeGreaterThan(20);
-    expect(out.close.length).toBeGreaterThan(0);
     expect(out.stats.closeTriangles).toBeGreaterThan(0);
-    let tris = 0;
-    for (const c of out.close) {
-      expect(c.q).toBeGreaterThanOrEqual(0);
-      expect(c.q).toBeLessThan(4);
-      if (!c.body) continue;
-      tris += c.body.triangles;
-      // tile-local positions in the quarter (planar x east, world z = -north); a wall of a house of this tile
-      // may run some metres past the tile edge
-      const P = c.body.attributes.position;
-      const xr = c.q & 1 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
-      const nr = c.q & 2 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
-      for (let k = 0; k < P.length; k += 3) {
-        expect(P[k]).toBeGreaterThan(xr[0]);
-        expect(P[k]).toBeLessThan(xr[1]);
-        expect(-P[k + 2]).toBeGreaterThan(nr[0]);
-        expect(-P[k + 2]).toBeLessThan(nr[1]);
-      }
-      const vis = c.body.attributes.aInfo;
-      for (let k = 3; k < vis.length; k += 4) expect(vis[k] >= 8).toBe(true);
+    const be = out.body.ends;
+    const ge = out.glyphs.ends;
+    expect(be.length).toBe(5);
+    expect(ge.length).toBe(5);
+    expect(be[0]).toBe(out.stats.triangles * 3);
+    expect(be[4]).toBe(out.body.index.length);
+    expect(be[4] - be[0]).toBe(out.stats.closeTriangles * 3);
+    expect(ge[0]).toBe(out.stats.glyphs);
+    expect(ge[4]).toBe(out.glyphs.count);
+    for (let q = 0; q < 4; q++) {
+      expect(be[q + 1]).toBeGreaterThanOrEqual(be[q]);
+      expect(ge[q + 1]).toBeGreaterThanOrEqual(ge[q]);
     }
-    expect(tris).toBe(out.stats.closeTriangles);
-    // the main writers keep only the far-reading things
+    const P = out.body.attributes.position;
     const vis = out.body.attributes.aInfo;
-    for (let k = 3; k < vis.length; k += 4) expect(vis[k]).toBeLessThan(8);
+    const I = out.body.index;
+    // the far part reads from afar; the close part of quarter q lies in that quarter (tile-local, world z = -north;
+    // a wall of a house of this tile may run some metres past the tile edge)
+    for (let k = 0; k < be[0]; k++) expect(vis[I[k] * 4 + 3]).toBeLessThan(8);
+    for (let q = 0; q < 4; q++) {
+      const xr = q & 1 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
+      const nr = q & 2 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
+      for (let k = be[q]; k < be[q + 1]; k++) {
+        const v = I[k];
+        expect(vis[v * 4 + 3] >= 8).toBe(true);
+        expect(P[v * 3]).toBeGreaterThan(xr[0]);
+        expect(P[v * 3]).toBeLessThan(xr[1]);
+        expect(-P[v * 3 + 2]).toBeGreaterThan(nr[0]);
+        expect(-P[v * 3 + 2]).toBeLessThan(nr[1]);
+      }
+    }
+    for (let k = ge[0]; k < ge[4]; k++) expect(out.glyphs.iInfo[k * 4 + 3] >= 8).toBe(true);
+    for (let k = 0; k < ge[0]; k++) expect(out.glyphs.iInfo[k * 4 + 3]).toBeLessThan(8);
 
     // shop spill lights (life.md 10.3): one per shop window of a street front, low, just in front of the glass
     const S = out.spill;
@@ -369,5 +391,167 @@ describe('fronts: a part of a relief quarter is culled on its own', async () => 
     const boxes = new Float32Array([200, 0, 0, 210, 10, 10, -5, 0, -5, 5, 10, 5]);
     expect(outsideShadowBox(boxes, c, 0)).toBe(true);
     expect(outsideShadowBox(boxes, c, 6)).toBe(false);
+  });
+});
+
+describe('fronts: the night clock of the lit windows (life.md 10.5)', async () => {
+  const { nightClock } = await import('../src/world/layers/buildings.js');
+  it('numbers the nights from noon to noon', () => {
+    const a = Math.floor(nightClock({ dayOfYear: 340, time: 18 }));
+    expect(Math.floor(nightClock({ dayOfYear: 340, time: 23.9 }))).toBe(a);
+    expect(Math.floor(nightClock({ dayOfYear: 341, time: 3 }))).toBe(a); // after midnight: the same night
+    expect(Math.floor(nightClock({ dayOfYear: 341, time: 11.9 }))).toBe(a);
+    expect(Math.floor(nightClock({ dayOfYear: 341, time: 18 }))).toBe(a + 1);
+    // a flat changes over within 0.1 day after noon (the shader adds 0.1 x its hash)
+    expect(nightClock({ dayOfYear: 341, time: 12 + 2.4 }) - nightClock({ dayOfYear: 341, time: 12 })).toBeCloseTo(0.1, 6);
+    expect(Number.isFinite(nightClock({}))).toBe(true);
+    expect(Number.isFinite(nightClock(null))).toBe(true);
+  });
+});
+
+describe('fronts: a skipped draw issues no draw call', async () => {
+  const { skipDraw } = await import('../src/world/layers/buildings.js');
+  const { BufferGeometry, BufferAttribute } = await import('three');
+  it('puts the range past the end of the index (three.js returns before drawing a negative count)', () => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(30), 3));
+    g.setIndex(new BufferAttribute(new Uint16Array(27), 1));
+    skipDraw(g);
+    // as WebGLRenderer.renderBufferDirect clamps it
+    const start = Math.max(g.drawRange.start, 0);
+    const end = Math.min(g.drawRange.start + g.drawRange.count, g.index.count);
+    expect(end - start).toBeLessThan(0);
+  });
+});
+
+describe('fronts: small roof detail first in the near mesh, for the coarse shadow cascades', async () => {
+  const { shadowSplit } = await import('../src/world/geom/buildings.js');
+  it('moves the triangles of small codes to the front of the range and keeps the rest in order', () => {
+    // 5 vertices, codes: 64, 73, 1, 76, 72
+    const surf = new Uint8Array([64, 0, 0, 0, 73, 0, 0, 0, 1, 0, 0, 0, 76, 0, 0, 0, 72, 0, 0, 0]);
+    const index = new Uint16Array([0, 2, 4, 1, 2, 3, 3, 0, 1, 2, 4, 0, 9, 9, 9]);
+    const n = shadowSplit(index, 12, surf);
+    expect(n).toBe(6);
+    expect(Array.from(index)).toEqual([1, 2, 3, 3, 0, 1, 0, 2, 4, 2, 4, 0, 9, 9, 9]);
+  });
+  const CHUNK = `${ROOT}public/data/spb/chunks/0_-1.vwz`;
+  it.skipIf(!existsSync(CHUNK))('marks where the shadow range starts on a real tile', async () => {
+    const { buildBuildings } = await import('../src/world/geom/buildings.js');
+    const manifest = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8'));
+    const chunk = JSON.parse(gunzipSync(readFileSync(CHUNK)));
+    const out = buildBuildings(chunk.tiles['2_-2'], { lod: 'near', style: manifest.style, tileSize: 250 });
+    const m = out.mesh;
+    const small = new Set([73, 75, 76, 77]);
+    expect(m.shadowFrom % 3).toBe(0);
+    expect(m.shadowFrom).toBeGreaterThan(0);
+    expect(m.shadowFrom).toBeLessThan(m.cells[1]);
+    const S = m.attributes.aSurf;
+    for (let k = 0; k < m.cells[1]; k += 3) expect(small.has(S[m.index[k] * 4])).toBe(k < m.shadowFrom);
+  }, 60000);
+});
+
+describe('fronts: the far shadow cascade leaves out what the cascade before it covers alone', async () => {
+  const THREE = await import('three');
+  const { trackCascades, needlessIn, insideCascade, hideNeedless, restoreInstances } = await import('../src/world/facade/shadowCull.js');
+  function rig() {
+    const scene = new THREE.Scene();
+    const dir = new THREE.Vector3(0.3, 0.8, 0.2).normalize();
+    const make = (r, every) => {
+      const l = new THREE.DirectionalLight(0xffffff, 0);
+      l.castShadow = true;
+      l.shadow.mapSize.set(2048, 2048);
+      const c = l.shadow.camera;
+      c.left = -r;
+      c.right = r;
+      c.top = r;
+      c.bottom = -r;
+      c.near = 1;
+      c.far = 6000;
+      c.updateProjectionMatrix();
+      l.shadow.radius = 1.1;
+      l.shadow.normalBias = (2 * r) / 2048;
+      l.shadow.autoUpdate = every;
+      l.target.position.set(0, 0, 0);
+      l.position.copy(dir).multiplyScalar(2000);
+      scene.add(l, l.target);
+      l.target.updateMatrixWorld();
+      l.updateMatrixWorld();
+      l.shadow.updateMatrices(l);
+      return l;
+    };
+    const lights = [make(40, true), make(160, true), make(640, false), make(2560, false)];
+    trackCascades(scene);
+    return { scene, lights, dir };
+  }
+  const tile = (x, z) => [x, 0, z, x + 250, 60, z + 250];
+
+  it('drops a near tile from the 2.5 km cascade only', () => {
+    const { lights } = rig();
+    const near = tile(-125, -125);
+    expect(needlessIn(near, lights[3].shadow.camera)).toBe(true);
+    expect(needlessIn(near, lights[2].shadow.camera)).toBe(false); // the 160 m cascade is drawn every frame
+    expect(needlessIn(near, lights[1].shadow.camera)).toBe(false);
+    expect(needlessIn(tile(560, -125), lights[3].shadow.camera)).toBe(false); // reaches the fade of the 640 m one
+    expect(needlessIn([0, 0, 0, NaN, 1, 1], lights[3].shadow.camera)).toBe(false);
+  });
+  it('keeps the margin of the lookups at the edge', () => {
+    const { lights } = rig();
+    const cam = lights[2].shadow.camera;
+    expect(insideCascade([-1, 0, -1, 1, 1, 1], cam, 0)).toBe(true);
+    expect(insideCascade([-1, 0, -1, 1, 1, 1], cam, 640 * 0.84)).toBe(false);
+  });
+  it('asks for the far map again when the cascade before it moved after it left something out', () => {
+    const { scene, lights, dir } = rig();
+    expect(needlessIn(tile(-125, -125), lights[3].shadow.camera)).toBe(true);
+    lights[3].shadow.needsUpdate = false;
+    trackCascades(scene);
+    expect(lights[3].shadow.needsUpdate).toBe(false); // nothing moved
+    lights[2].target.position.set(128, 0, 0);
+    lights[2].position.copy(dir).multiplyScalar(2000).add(lights[2].target.position);
+    lights[2].target.updateMatrixWorld();
+    lights[2].updateMatrixWorld();
+    trackCascades(scene);
+    expect(lights[3].shadow.needsUpdate).toBe(true);
+    // until three moves the inner camera to its light, nothing is left out
+    expect(needlessIn(tile(-125, -125), lights[3].shadow.camera)).toBe(false);
+    lights[2].shadow.updateMatrices(lights[2]);
+    expect(needlessIn(tile(-125, -125), lights[3].shadow.camera)).toBe(true);
+  });
+  it('hides batch instances for one pass and gives them back', () => {
+    const { lights } = rig();
+    const mat = new THREE.MeshBasicMaterial();
+    const b = new THREE.BatchedMesh(4, 64, 96, mat);
+    const g = new THREE.BoxGeometry(250, 60, 250).translate(125, 30, 125);
+    const id = b.addGeometry(g);
+    const a0 = b.addInstance(id);
+    const a1 = b.addInstance(id);
+    b.setMatrixAt(a0, new THREE.Matrix4().makeTranslation(-125, 0, -125));
+    b.setMatrixAt(a1, new THREE.Matrix4().makeTranslation(1500, 0, 0));
+    const out = [];
+    hideNeedless(b, lights[3].shadow.camera, out);
+    expect(out).toEqual([a0]);
+    expect(b.getVisibleAt(a0)).toBe(false);
+    expect(b.getVisibleAt(a1)).toBe(true);
+    restoreInstances(b, out);
+    expect(b.getVisibleAt(a0)).toBe(true);
+    hideNeedless(b, lights[1].shadow.camera, out);
+    expect(out.length).toBe(0);
+  });
+});
+
+describe('fronts: the flood flags survive the frame colour in aSurf.z', async () => {
+  const { FacadeWriter } = await import('../src/world/facade/writer.js');
+  it('keeps flags 64 and 128 beside a frame colour index of 0..3', () => {
+    const W = new FacadeWriter();
+    for (const fb of [0, 64, 64 | 128]) {
+      for (let fr = 0; fr < 4; fr++) {
+        W.flagBits = 2 | fb;
+        W.surf(16, 0, fr);
+        expect(W.s2).toBe(2 | (fr << 4) | fb);
+        expect(Math.floor(W.s2 / 16) % 4).toBe(fr); // the shader's frame index
+        expect(Math.floor(W.s2 / 64) % 2).toBe(fb ? 1 : 0);
+        expect(Math.floor(W.s2 / 128) % 2).toBe(fb & 128 ? 1 : 0);
+      }
+    }
   });
 });

@@ -34,6 +34,9 @@ How the pipeline uses the file (`tools/vw/buildings.py`, as read on 2026-12-15):
 the building record (docs/data-format.md, "Fact sources"), so the runtime can tell a sourced fact from an estimate;
 `architect` is ignored, so plaques cannot name the architect.
 
+The committed city `public/data/spb/` was rebaked from this file (whole city, swapped in on 2026-12-16; `validate.py`
+OK): every baked building with an entry here carries exactly its `yr` and `ar` (checked on all 26,152 building ids).
+
 Style vocabulary: `petrine_baroque`, `baroque`, `classicism`, `eclectic`, `brick_style`, `art_nouveau`,
 `neoclassical_revival`, `constructivism`, `stalinist`, `khrushchev`, `soviet_modernism`, `contemporary`,
 `industrial`, `utility`.

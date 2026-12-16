@@ -176,6 +176,10 @@ describe('landmarks system', () => {
   it('does not leak over repeated trips (levels, materials, collision)', async () => {
     const api = ctx.world.landmarks;
     const col = api.get('alexander-column');
+    // the baseline at the same spot as the end of each trip (5 km south, where the last test left the camera,
+    // has the south-west landmarks at mid, so the counts differ there without any leak)
+    moveCamera(ctx, col.x, 1.7, col.z + 6000);
+    await settle(ctx);
     const before = api.stats();
     for (let i = 0; i < 6; i++) {
       moveCamera(ctx, col.x + (i % 2) * 20, 1.7, col.z + 50);

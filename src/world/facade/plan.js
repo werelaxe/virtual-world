@@ -23,7 +23,7 @@ import { pointInRings, polygonArea } from '../geom/poly.js';
 import { FREE_STANDING } from '../palette.js';
 import { applyTypeOverrides } from './types.js';
 import { modernPrepare, modernDress, modernFinish } from './modern/index.js';
-import { isFloodlit } from './streets.js';
+import { floodKind } from './streets.js';
 
 /** Column types of a segment: what stands on the ground floor of an axis. */
 export const COL_WIN = 0;
@@ -713,7 +713,7 @@ function streetClass(seg, ways) {
   let best = 60;
   let cls = 0;
   seg.quay = false;
-  seg.flood = false;
+  seg.flood = 0;
   for (const w of ways) {
     const pl = w.pl;
     for (let k = 0; k + 3 < pl.length; k += 2) {
@@ -894,8 +894,8 @@ export function planTile(tile, cityStyle) {
   for (const w of tile.ways || []) {
     const cls = w && WAY_CLASS[w.k];
     if (!cls || !Array.isArray(w.pl) || w.tn) continue;
-    // fronts on the parade streets and the Neva embankments are floodlit at night (life.md 10.2)
-    const flood = !!w.n && isFloodlit(w.n, (tile.i || 0) * (tile.size || 250) + w.pl[0] / 100);
+    // fronts on the parade streets and the Neva embankments are floodlit at night (life.md 10.2): 1, 2 on the Neva
+    const flood = w.n ? floodKind(w.n, (tile.i || 0) * (tile.size || 250) + w.pl[0] / 100) : 0;
     ways.push({ cls, quay: /набережн/i.test(w.n || ''), flood, pl: w.pl.map((c) => c / 100) });
   }
   const onSegment = (vp, x, y, tol, kinds) => {

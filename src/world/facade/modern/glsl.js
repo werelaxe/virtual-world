@@ -270,16 +270,16 @@ export const MODERN_SHEET = /* glsl */ `
       facEmis += (1.0 - j) * vec3(0.9, 0.85, 0.65) * 0.35 * step(0.02, max(uWindowLight, uNight)) * step(0.15, hsh);
       rough = 0.2;
     } else if (pat == 8) {
-      // green scaffold net: open weave, sagging folds, a tear here and there; cut out by the dither
+      // green scaffold net: a dense weave hung in sagging vertical folds, seen as one dull sheet from across the
+      // street (a dither read as a screen of bright dots, big tears as holes cut by a cookie cutter); now and
+      // then a small torn corner
       float fold = vwNoise2(vec2(p.x * 0.9 + hsh * 7.0, p.y * 0.08));
-      // nearly opaque: a sparse dither read as a screen of bright green dots from across the street
-      float a = 0.9 + 0.1 * fold;
-      float tear = smoothstep(0.84, 0.86, vwNoise2(p * vec2(0.4, 0.25) + hsh * 13.0));
-      a *= 1.0 - tear;
-      if (a < facDither(gl_FragCoord.xy) * 0.98 + 0.01) discard;
-      // dusty, faded green; one net in four is grey-blue
-      vec3 netCol = hsh > 0.75 ? vec3(0.07, 0.085, 0.095) : vec3(0.045, 0.11, 0.06);
-      c = netCol * (0.75 + 0.45 * fold) * (0.9 + 0.2 * vwNoise2(p * 40.0));
+      float tear = step(0.965, vwNoise2(p * vec2(0.9, 0.6) + hsh * 13.0)) * step(0.5, fract(hsh * 31.0));
+      if (tear > 0.5) discard;
+      // dusty, faded green; one net in four is grey-blue; the scaffold behind shows through as darker bands
+      vec3 netCol = hsh > 0.75 ? vec3(0.07, 0.085, 0.095) : vec3(0.05, 0.1, 0.062);
+      float tube = facLine(abs(fract(p.y / 2.0) - 0.5) * 2.0, 0.03, 0.02) + facLine(abs(fract(p.x / 2.5 + 0.5) - 0.5) * 2.5, 0.03, 0.02);
+      c = netCol * (0.75 + 0.45 * fold) * (0.92 + 0.12 * vwNoise2(p * 40.0)) * (1.0 - 0.25 * min(1.0, tube));
       rough = 0.95;
     } else if (pat == 9) {
       // front of an air conditioner: a round fan grille, louvres, grime

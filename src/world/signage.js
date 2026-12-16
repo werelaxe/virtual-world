@@ -9,8 +9,9 @@
  * Per near tile two meshes: one merged body (plates, boards, brackets...) and one instanced list of glyph quads
  * on a shared signed-distance-field atlas drawn at start from the system fonts. Both are built in a worker
  * (`signage.tile`), both fade out with distance (setting `signage.distance`); `signage.density` scales the
- * optional things. Stair plates, intercoms and service plates are drawn per quarter of a tile and only within
- * `closeDistance` (a third of the draw distance). After dark every shop window of the tiles in range adds a point
+ * optional things. Stair plates, intercoms and service plates come last in both meshes, quarter by quarter, and
+ * the length of the draw takes them in only within `closeDistance` (a third of the draw distance) of their quarter,
+ * so they cost triangles near the camera and no draw call of their own. After dark every shop window of the tiles in range adds a point
  * source to the lamp light (`ctx.world.lampLight.addSource`, when the lamps system runs): the warm band its
  * light throws on the pavement (life.md 10.3, `SPILL`).
  *
@@ -39,6 +40,12 @@ import { Group, Vector2 } from 'three';
 
 /** Holidays with flags on the facades (street.md 5.4): day of year ranges, non-leap year. */
 const HOLIDAYS = [[121, 129], [147, 147], [163, 163], [308, 308]];
+/** @param {number} day day of the year */
+function isHoliday(day) {
+  const d = Number.isFinite(day) ? day : 172;
+  for (const [a, b] of HOLIDAYS) if (d >= a && d <= b) return true;
+  return false;
+}
 /**
  * Light of the lit shop windows on the pavement (life.md 10.3: 3-4 m in front): a point source of the lamp light
  * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`). `I` per 2.5 m of
@@ -83,6 +90,7 @@ const sys = {
 
     this._ctx = ctx;
     this._density = settings.get('signage.density');
+    this._holiday = isHoliday(ctx.env.dayOfYear);
     this._meshes = new Set();
     this._items = new Map();
     this._timer = 0;
@@ -133,43 +141,29 @@ const sys = {
         const bytes = tile.bytes.slice();
         const res = await ctx.workers.call(
           'signage.tile',
-          { bytes, i: tile.i, j: tile.j, density: self._density },
+          { bytes, i: tile.i, j: tile.j, density: self._density, holiday: self._holiday },
           { transfer: [bytes.buffer], priority: env.priority - 1, signal: env.signal },
         );
-        if (!res || (!res.body && !res.glyphs && !(res.close && res.close.length))) return null;
+        if (!res || (!res.body && !res.glyphs)) return null;
         const group = new Group();
         group.name = 'signage';
         group.matrixAutoUpdate = false;
         let tris = 0;
         let glyphs = 0;
+        // Small things (stair plates, intercoms, service plates) come after the far-reading ones in both meshes,
+        // quarter by quarter; the length of the draw shows them only close by (`_show`).
+        const close = { body: null, be: null, glyph: null, ge: null, x0: tile.i * T, z1: -tile.j * T };
         if (res.body) {
-          group.add(bodyMesh(res.body, self.bodyMaterial));
+          close.body = bodyMesh(res.body, self.bodyMaterial);
+          close.be = res.body.ends || null;
+          group.add(close.body);
           tris = res.body.triangles;
         }
         if (res.glyphs) {
-          group.add(glyphMesh(res.glyphs, self.glyphMaterial));
+          close.glyph = glyphMesh(res.glyphs, self.glyphMaterial);
+          close.ge = res.glyphs.ends || null;
+          group.add(close.glyph);
           glyphs = res.glyphs.count;
-        }
-        // Small things (stair plates, intercoms, service plates) per quarter of the tile, shown only close by.
-        const close = [];
-        for (const c of res.close || []) {
-          const sub = new Group();
-          sub.name = `signage close ${c.q}`;
-          sub.matrixAutoUpdate = false;
-          if (c.body) {
-            sub.add(bodyMesh(c.body, self.bodyMaterial));
-            tris += c.body.triangles;
-          }
-          if (c.glyphs) {
-            sub.add(glyphMesh(c.glyphs, self.glyphMaterial));
-            glyphs += c.glyphs.count;
-          }
-          for (const m of sub.children) m.updateMatrix();
-          const x0 = tile.i * T + (c.q & 1 ? T / 2 : 0);
-          const z1 = -tile.j * T - (c.q & 2 ? T / 2 : 0);
-          sub.userData = { x0, x1: x0 + T / 2, z0: z1 - T / 2, z1 };
-          group.add(sub);
-          close.push(sub);
         }
         for (const c of group.children) c.updateMatrix();
         group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats, close };
@@ -226,17 +220,35 @@ const sys = {
     this.U.uSigFadeClose.value.set(this._closeDistance * 0.7, this._closeDistance);
   },
 
-  /** Visibility of a tile's group and of its close quarters for camera position `cam`. */
+  /**
+   * Visibility of a tile's group for camera position `cam`, and how much of its meshes is drawn: the far-reading
+   * part, and the close part up to the last quarter of the tile within the close distance.
+   */
   _show(group, cam) {
     const on = this._near(group, cam);
     group.visible = on;
     if (!on) return;
+    const c = group.userData.close;
+    if (!c) return;
     const r = this._closeDistance;
-    for (const sub of group.userData.close) {
-      const u = sub.userData;
-      const dx = Math.max(u.x0 - cam.x, 0, cam.x - u.x1);
-      const dz = Math.max(u.z0 - cam.z, 0, cam.z - u.z1);
-      sub.visible = dx * dx + dz * dz < r * r;
+    const h = this._ctx.city.tileSize / 2;
+    let last = -1;
+    for (let q = 0; q < 4; q++) {
+      const x0 = c.x0 + (q & 1 ? h : 0);
+      const z1 = c.z1 - (q & 2 ? h : 0);
+      const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - h);
+      const dz = Math.max(z1 - h - cam.z, 0, cam.z - z1);
+      if (dx * dx + dz * dz < r * r) last = q;
+    }
+    if (c.body && c.be) {
+      const n = c.be[last + 1];
+      c.body.geometry.drawRange.count = n;
+      c.body.visible = n > 0; // a draw of nothing still costs a draw call
+    }
+    if (c.glyph && c.ge) {
+      const n = c.ge[last + 1];
+      c.glyph.geometry.instanceCount = n;
+      c.glyph.visible = n > 0;
     }
   },
 
@@ -258,9 +270,13 @@ const sys = {
     const summer = day >= 121 && day <= 273;
     const target = summer && (env.night || 0) < 0.5 ? 1 : 0;
     this.U.uSigAwning.value = target;
-    let hol = 0;
-    for (const [a, b] of HOLIDAYS) if (day >= a && day <= b) hol = 1;
-    this.U.uSigFlags.value = hol;
+    const hol = isHoliday(day);
+    this.U.uSigFlags.value = hol ? 1 : 0;
+    if (hol !== this._holiday) {
+      // the flags of ordinary houses are only built for the holidays: build the shown tiles again
+      this._holiday = hol;
+      ctx.world.tiles.registerLayer(this._layer);
+    }
     this._timer -= dt;
     if (this._timer > 0) return;
     this._timer = 0.25;

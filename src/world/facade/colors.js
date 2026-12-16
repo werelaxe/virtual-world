@@ -48,14 +48,31 @@ export const ZINC = [154, 160, 163];
 const mix = (a, b, t) => [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
 const scale = (a, k) => [Math.min(255, Math.round(a[0] * k)), Math.min(255, Math.round(a[1] * k)), Math.min(255, Math.round(a[2] * k))];
 
-/** Pull saturation and value under the ceiling of 5.6 (0.55 and 0.92). */
-function ceiling(c, satK) {
+/**
+ * Plaster saturation is compressed above this knee (slope `SAT_SLOPE`). The noon sun is warm (FFF5E4), the bounce
+ * off the street warmer still, and the tone curve's black offset takes the little blue a yellow has: on screen a
+ * plaster wall gains about 0.15-0.2 of HSV saturation, so a palette Y4 (0.62, capped 0.55) read as egg yolk and a
+ * salmon R2 as terracotta. The knee keeps pale paints as they are and brings the strong ones to what a photograph
+ * shows (Y3 renders about 0.6 in the sun). Estimates, tuned on the day shots (architecture.md 5.6: "if a street
+ * looks like a postcard of Burano, halve the saturation").
+ */
+const SAT_KNEE = 0.36;
+const SAT_SLOPE = 0.55;
+
+/**
+ * Pull saturation and value under the ceiling of 5.6 (0.55 and 0.92).
+ * @param {number[]} c
+ * @param {number} satK condition factor of the saturation
+ * @param {boolean} [paint] plaster paint: also compress above `SAT_KNEE` (not brick, stone or metal)
+ */
+function ceiling(c, satK, paint = false) {
   let mx = Math.max(c[0], c[1], c[2]);
   const mn = Math.min(c[0], c[1], c[2]);
   let out = c;
   if (mx > 0) {
     const sat = (mx - mn) / mx;
-    const want = Math.min(0.55, sat * satK);
+    let want = Math.min(0.55, sat * satK);
+    if (paint && want > SAT_KNEE) want = SAT_KNEE + (want - SAT_KNEE) * SAT_SLOPE;
     if (Math.abs(want - sat) > 1e-3 && sat > 0) {
       const k = want / sat;
       out = c.map((v) => Math.round(mx - (mx - v) * k));
@@ -103,7 +120,10 @@ export function facadeColors(b, cityStyle, opts = {}) {
   const cr = r.next();
   const cond = cr < fresh ? 0 : cr < fresh + 0.5 ? 0.5 : 1;
   const tagged = hexToRgb(b.c);
-  let wall = tagged ? base.wall : ceiling(base.wall, cond === 0 ? 1.05 : cond === 1 ? 0.8 : 1);
+  // plaster: a palette paint (`Y3`, `C1`...), or a tagged colour on a plastered style
+  const paintKey = (k) => /^[A-Z]\d$/.test(k || '');
+  const plastered = !!RELIEF[ar] && ar !== 'brick_style';
+  let wall = tagged ? ceiling(base.wall, 1, plastered) : ceiling(base.wall, cond === 0 ? 1.05 : cond === 1 ? 0.8 : 1, paintKey(base.key));
 
   const relKey = pickWeighted(RELIEF[ar] || { D4: 1 }, r);
   let trim;
@@ -135,8 +155,8 @@ export function facadeColors(b, cityStyle, opts = {}) {
   const partyBrick = base.fireKey === 'brickDark' && !tagged ? 1 : 0;
   // Courtyard ochre and the yellow of firewalls are faded, sooty paint: under the sun and the tone curve the
   // palette's #d9b45f read as egg yolk, so they keep 80 % of their saturation (architecture.md 6.2, an estimate).
-  const court = tagged ? base.court : ceiling(base.court, 0.8);
-  const party = tagged || partyBrick ? base.party : ceiling(base.party, 0.8);
+  const court = tagged ? wall : ceiling(base.court, 0.8, paintKey(base.courtKey));
+  const party = partyBrick ? base.party : tagged ? wall : ceiling(base.party, 0.8, paintKey(base.fireKey === 'street' ? base.key : base.fireKey));
   return {
     wall, trim, ground, plinth, court, courtPlinth, party, partyBrick, roof: base.roof,
     door, frame, cond, key: base.key,

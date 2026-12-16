@@ -40,6 +40,8 @@ const BACK = [D, [-15.72, -26.21], [-14.85, -17.48], [-14.54, -12.7], [-16.44, -
 const RING = [A, ...CORNER, ...BACK.slice(0, -1)];
 const T = [12.88, 20.39]; // axis of the tower
 const G1 = 8.5, CORN = 23.5, MANS = 29;
+/** Top of the corner drum, where the glass dome springs. */
+const DRUM = MANS + 3.0;
 const FLOORS = [8.5, 12.17, 15.83]; // floors 3 to 5
 const PIER = 2.2;
 
@@ -48,7 +50,7 @@ const PIER = 2.2;
 function materials(k) {
   const K = k.KIND, P = k.PATTERN;
   return {
-    red: k.mat(K.polished, '#7B4A45', { pattern: P.ashlar, param: 60 }),
+    red: k.mat(K.polished, '#5C3833', { pattern: P.ashlar, param: 60 }),
     grey: k.mat(K.polished, '#8E8A84', { pattern: P.ashlar, param: 55 }),
     greyPlain: k.mat(K.polished, '#8E8A84'),
     greyDark: k.mat(K.stone, '#77736D'),
@@ -60,7 +62,7 @@ function materials(k) {
     glass: k.M.glass,
     domeGlass: k.mat(K.glass, '#5E8C82'),
     frame: k.mat(K.patina, '#6E8F84'),
-    globe: k.mat(K.lamp, '#DFF3E4', { flood: 1.2 }),
+    globe: k.mat(K.glass, '#6E9C92'),
     gold: k.M.gold,
     letters: k.mat(K.gold, '#D4AF37'),
     signBoard: k.mat(K.flat, '#1E2422'),
@@ -298,8 +300,8 @@ function corner(g, k, Q) {
     g.mat({ ...Q.glass, aux: g.litAux(0.9) });
     g.quad([L / 2 - 0.85, 0.4, 0.44], [L / 2 + 0.85, 0.4, 0.44], [L / 2 + 0.85, 4.3, 0.44], [L / 2 - 0.85, 4.3, 0.44]);
     g.mat(Q.signBoard);
-    g.box({ w: L + 0.6, h: 1.0, d: 0.12, x: L / 2, y: 5.4, z: 0.6, open: 'k' });
-    g.text({ text: 'ДОМ\nКНИГИ', h: 0.34, w: L, x: L / 2, y: 6.05, z: 0.67, mat: Q.letters, font: 'sans', bold: true });
+    g.box({ w: L + 1.2, h: 1.5, d: 0.12, x: L / 2, y: 5.2, z: 0.6, open: 'k' });
+    g.text({ text: 'ДОМ\nКНИГИ', h: 0.5, w: L + 1.0, x: L / 2, y: 6.15, z: 0.67, mat: Q.letters, font: 'sans', bold: true });
   }
   g.pop();
 }
@@ -358,19 +360,21 @@ function tower(g, k, Q) {
   g.push().at(T[0], 0, T[1]).rotY(az);
   // the drum on the corner, round arched windows
   g.mat(Q.grey).flood(1.0);
-  g.cyl({ r: 3.2, h: MANS + 0.6 - CORN + 0.5, y: CORN - 0.5, segments: g.seg(24, 12, 8), caps: false });
+  g.cyl({ r: 3.4, h: DRUM - CORN + 0.5, y: CORN - 0.5, segments: g.seg(24, 12, 8), caps: false });
   if (!g.far) {
     for (let i = 0; i < 8; i++) {
       g.push().rotY(i * 45);
-      glazing(g, Q, 0, CORN + 1.6, 1.0, 2.4, 3.21, { lit: 0.5, frame: Q.bronze, cols: 1, rows: [0.6] });
+      glazing(g, Q, 0, MANS + 0.45, 1.0, 2.2, 3.41, { lit: 0.5, frame: Q.bronze, cols: 1, rows: [0.6] });
       g.pop();
     }
     g.mat(Q.grey);
-    g.lathe({ profile: [[3.2, MANS + 0.3], [3.55, MANS + 0.5], [3.55, MANS + 0.9], [3.0, MANS + 1.0]], segments: g.seg(24, 12) });
+    // a moulded base where the drum leaves the roof, and its cornice
+    if (g.near) g.lathe({ profile: [[3.4, MANS - 0.1], [3.6, MANS + 0.05], [3.6, MANS + 0.3], [3.4, MANS + 0.35]], segments: g.seg(24, 12) });
+    g.lathe({ profile: [[3.4, DRUM - 0.5], [3.75, DRUM - 0.3], [3.75, DRUM - 0.05], [3.2, DRUM]], segments: g.seg(24, 12) });
   }
   // the glass dome: elongated, ribbed, oval in plan (narrower across the diagonal)
-  const y0 = MANS + 1.0;
-  const prof = [[3.0, 0], [3.12, 1.6], [3.05, 3.8], [2.75, 6.2], [2.2, 8.4], [1.5, 10.3], [0.85, 11.6], [0.55, 12.0]];
+  const y0 = DRUM;
+  const prof = [[3.2, 0], [3.32, 1.6], [3.22, 3.6], [2.9, 5.8], [2.3, 7.9], [1.55, 9.6], [0.85, 10.7], [0.55, 11.0]];
   g.push().scale(0.82, 1, 1);
   g.mat({ ...Q.domeGlass, aux: g.litAux(1) });
   g.lathe({ y: y0, profile: prof, segments: g.seg(28, 14, 8), crease: 60 });
@@ -386,11 +390,11 @@ function tower(g, k, Q) {
   g.pop();
   // the eagle at the foot of the dome, facing the corner
   g.mat(Q.patina).flood(1.6);
-  g.push().at(0, MANS + 1.0, 3.35);
+  g.push().at(0, DRUM, 3.55);
   g.eagle({ h: 2.3, heads: 1, spread: 0.9 });
   g.pop();
   // the crown: three bronze women hold the glass globe
-  const yt = y0 + 12.0;
+  const yt = y0 + 11.0;
   g.mat(Q.patina);
   g.cyl({ r: 0.75, h: 0.5, y: yt - 0.1, segments: g.seg(12, 8, 6) });
   if (g.near) {
@@ -407,10 +411,17 @@ function tower(g, k, Q) {
     }
   }
   const gy = yt + 0.4 + 2.2 + 1.4 - 0.75;
-  g.mat(Q.globe).flood(1.2);
+  g.mat({ ...Q.globe, aux: g.litAux(1) }).flood(1.2);
   g.ball({ r: 1.4, y: gy, segments: g.seg(20, 12, 8), rings: g.seg(12, 8, 5) });
-  g.mat(Q.patina);
-  g.cyl({ r: 1.44, h: 0.36, y: gy - 0.18, segments: g.seg(20, 12, 8), caps: false });
+  // meridians of the globe's frame and the gilded band with the name
+  g.mat(Q.frame);
+  if (g.near) for (let i = 0; i < 4; i++) {
+    g.push().at(0, gy, 0).rotY(i * 45).rotX(90);
+    g.torus({ R: 1.42, r: 0.035, y: 0, tube: 3 });
+    g.pop();
+  }
+  g.mat(Q.gold);
+  g.cyl({ r: 1.46, h: 0.42, y: gy - 0.21, segments: g.seg(20, 12, 8), caps: false });
   if (g.near) {
     // «ЗИНГЕРЪ» round the band, letter by letter, facing the corner
     const word = 'ЗИНГЕРЪ';
@@ -443,5 +454,5 @@ export function collision(c) {
   const ring = kitOrder(RING);
   c.ring(ring, 0, MANS);
   c.floor(ring, MANS);
-  c.cylinder({ x: T[0], z: T[1], r: 3.3, n: 8, y0: MANS, y1: 43 });
+  c.cylinder({ x: T[0], z: T[1], r: 3.5, n: 8, y0: MANS, y1: 43 });
 }

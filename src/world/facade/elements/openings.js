@@ -8,6 +8,7 @@ import { MAT_PLASTER, MAT_PASSAGE, GLZ_SHOP, HEAD_FLAT } from '../styles.js';
 import { COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, LIT_SHOP } from '../plan.js';
 import { IRON } from '../colors.js';
 import { sheetLeaf } from './modern.js';
+import { LEAF_STEEL } from '../modern/consts.js';
 
 const segHash = (seg) => (seg.key * 37 + 11) & 255;
 const IRON_LIN = IRON.map((v) => Math.round(Math.pow(v / 255, 2.2) * 255));
@@ -36,6 +37,21 @@ function doorLeaf(E, seg, op, w, variant) {
   W.surf(SURF_DOOR, 0, vp.colors.frame).col(variant === DOOR_BACK ? [40, 36, 33] : lin.door);
   W.cell(variant, (x1 - x0) / 0.02, (y1 - y0) / 0.04, (segHash(seg) + Math.round(x0 * 7)) & 255).win(0, variant === DOOR_SHOP ? LIT_SHOP << 2 : 0, 0, 0);
   W.face(x0, y0, x1, y1, w, 0, 0, 1, 1);
+}
+
+/**
+ * A door to a back stair in a side wall of a carriage passage (architecture.md 2.4, "passage inside": doors to
+ * the stairs p = 0.3): a steel door with an intercom in a shallow reveal of the passage plaster. The caller
+ * leaves the hole in the wall.
+ */
+export function passageDoor(E, seg, x0, x1, y1) {
+  const { W, lin } = E;
+  W.target(E.detail);
+  W.surf(SURF_PLAIN, MAT_PASSAGE).cell().win().col(lin.court, 0.7);
+  W.side(x0, 0, y1, -0.14, 0, 1);
+  W.side(x1, 0, y1, -0.14, 0, -1);
+  W.flat(x0, x1, y1, -0.14, 0, -1);
+  doorLeaf(E, seg, { x0, x1, y0: 0, y1, o: { leaf: LEAF_STEEL } }, -0.14, DOOR_BACK);
 }
 
 export function doorRelief(E, seg, op, gTop) {

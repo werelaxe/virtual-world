@@ -576,9 +576,10 @@ describe('palette', () => {
   it('is deterministic and prefers tagged colours', () => {
     const b = { id: 12345, ar: 'classicism', era: 'historic', rs: 'hipped', rh: 3 };
     expect(buildingColors(b, {})).toEqual(buildingColors(b, {}));
-    const tagged = buildingColors({ ...b, c: '#112233', rc: '#445566' }, {});
-    expect(tagged.wall).toEqual([0x11, 0x22, 0x33]);
-    expect(tagged.court).toEqual([0x11, 0x22, 0x33]);
+    // (a tagged wall within the saturation ceiling of architecture.md 5.6 is used as it is)
+    const tagged = buildingColors({ ...b, c: '#8e8a84', rc: '#445566' }, {});
+    expect(tagged.wall).toEqual([0x8e, 0x8a, 0x84]);
+    expect(tagged.court).toEqual([0x8e, 0x8a, 0x84]);
     expect(tagged.roof).toEqual([0x44, 0x55, 0x66]);
     // parts take the wall colour of their building
     expect(buildingColors({ id: 1, b: 12345, ar: 'classicism', era: 'historic' }, {}).wall).toEqual(buildingColors(b, {}).wall);

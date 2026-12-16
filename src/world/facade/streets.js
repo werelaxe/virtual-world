@@ -43,3 +43,26 @@ export function isTierA(name, e) {
 export function isFloodlit(name, e) {
   return isTierA(name, e) || FLOOD_EXTRA.has(normName(name));
 }
+
+/**
+ * The Neva fronts of the ensemble, whose architectural lighting stays on after 01:00 while the bridges are open in
+ * the navigation season (life.md 10.1: "except the Neva ensemble and the bridges").
+ */
+const NEVA_FRONTS = new Set(
+  [
+    'Дворцовая набережная', 'Адмиралтейская набережная', 'Английская набережная', 'Университетская набережная',
+    'набережная Кутузова', 'Петровская набережная',
+  ].map(normName),
+);
+
+/**
+ * How the fronts on a way of this name are floodlit: 0 not, 1 until about 01:00, 2 a Neva front (to sunrise in the
+ * navigation season).
+ * @param {string} name
+ * @param {number} e planar east metres
+ * @returns {0|1|2}
+ */
+export function floodKind(name, e) {
+  if (!isFloodlit(name, e)) return 0;
+  return NEVA_FRONTS.has(normName(name)) ? 2 : 1;
+}

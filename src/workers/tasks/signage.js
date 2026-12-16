@@ -36,7 +36,7 @@ export function atlas() {
 
 /**
  * Signage of one tile.
- * @param {{bytes: Uint8Array, i: number, j: number, density?: number}} args
+ * @param {{bytes: Uint8Array, i: number, j: number, density?: number, holiday?: boolean}} args
  * @returns {{body: Object|null, glyphs: Object|null, items: Object[], stats: Object, ms: number}}
  */
 export function tile(args) {
@@ -50,6 +50,7 @@ export function tile(args) {
     metrics: state.metrics || defaultMetrics(),
     tileSize: state.tileSize,
     density: args.density,
+    holiday: args.holiday,
     isReplaced: (id) => isReplaced(id),
   });
   out.stats.zonesMs = Math.round(t1 - t0);

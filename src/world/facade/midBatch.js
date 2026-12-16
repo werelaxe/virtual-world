@@ -18,6 +18,7 @@
  * Pure bookkeeping (`SlotPool`) is separate from three.js so that it can be tested in node.
  */
 import { BatchedMesh, Matrix4 } from 'three';
+import { hideNeedless, restoreInstances } from './shadowCull.js';
 
 /** Vertices of one batch (about 13 MB with the building vertex layout). */
 export const BATCH_VERTICES = 262144;
@@ -251,6 +252,14 @@ export class MidBatches {
         if (camera !== main) this._multiDrawCount = 0;
       };
     }
+    // the far shadow cascade leaves out the tiles that the cascade before it covers alone (shadowCull.js)
+    const shadow = mesh.onBeforeShadow;
+    const hidden = [];
+    mesh.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry, depthMaterial, group) {
+      hideNeedless(this, shadowCamera, hidden);
+      shadow.call(this, renderer, object, camera, shadowCamera, geometry, depthMaterial, group);
+      if (hidden.length) restoreInstances(this, hidden);
+    };
     const b = { mesh, pool: new SlotPool(this.capacity, maxI) };
     this.batches.push(b);
     this.parent.add(mesh);

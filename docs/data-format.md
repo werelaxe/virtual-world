@@ -640,7 +640,7 @@ FarBuilding = { "id": 123456, "h": 21.5, "mh": 0, "lv": 5, "rs": "hipped", "rh":
   parts only because a passage was carved is written as its outline, and the two halves of a carved part are
   written as the one part they were cut from.
 - Every building of the chunks is present, either itself or through at least one of its parts
-  (`tools/validate.py` checks this). Saint Petersburg: 30 582 volumes, 220 000 vertices, 1.5 MB.
+  (`tools/validate.py` checks this). Saint Petersburg: 30 517 volumes, 220 000 vertices, 1.5 MB.
 
 ## nav.vwz
 

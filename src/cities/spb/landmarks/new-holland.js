@@ -143,15 +143,28 @@ export function build(k, env) {
   /* the lunette over the entablature: a round-headed recess with a dark window, and the attic band */
   if (!g.far) {
     const lw = 4.6, ly = yA + 0.5, lh = 4.2;
-    g.mat(m.dark);
-    g.quad([-lw / 2, ly, 0.02], [lw / 2, ly, 0.02], [lw / 2, ly + lh - lw / 2, 0.02], [-lw / 2, ly + lh - lw / 2, 0.02]);
+    const yc = ly + lh - lw / 2; // centre of the round head
     const arc = [];
     const n = g.seg(12, 6);
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI;
-      arc.push([Math.cos(a) * lw / 2, ly + lh - lw / 2 + Math.sin(a) * lw / 2, 0.02]);
+      arc.push([Math.cos(a) * lw / 2, yc + Math.sin(a) * lw / 2, 0.02]);
     }
-    g.face([[lw / 2, ly + lh - lw / 2, 0.02], ...arc.slice(1, -1), [-lw / 2, ly + lh - lw / 2, 0.02]]);
+    // the glazed lunette: dark glass (never lit: a store behind it), a fan of iron glazing bars, a sill
+    g.mat({ ...k.M.glass, aux: g.litAux(0) });
+    g.quad([-lw / 2, ly, 0.02], [lw / 2, ly, 0.02], [lw / 2, yc, 0.02], [-lw / 2, yc, 0.02]);
+    g.face([[lw / 2, yc, 0.02], ...arc.slice(1, -1), [-lw / 2, yc, 0.02]]);
+    if (g.near) {
+      g.mat(k.M.iron);
+      for (let i = 1; i < 6; i++) {
+        const a = Math.PI - (i / 6) * Math.PI;
+        g.push().at(0, yc, 0.05).rotZ(a / (Math.PI / 180) - 90);
+        g.box({ w: 0.07, h: lw / 2 - 0.05, d: 0.06, open: 'bk' });
+        g.pop();
+      }
+      g.box({ w: lw, h: 0.08, d: 0.06, y: yc - 0.04, z: 0.05, open: 'k' });
+      for (const x of [-lw / 4, 0, lw / 4]) g.box({ w: 0.07, h: yc - ly, d: 0.06, x, y: ly, z: 0.05, open: 'k' });
+    }
     g.mat(m.pink);
     const rim = arc.map((p) => [p[0] * 1.06, ly + lh - lw / 2 + (p[1] - (ly + lh - lw / 2)) * 1.06]);
     g.sweepV({ path: [[-lw / 2 - 0.15, ly], ...rim, [lw / 2 + 0.15, ly]], profile: [[0, 0], [0.12, 0], [0.12, 0.3], [0, 0.3]], z: 0 });
@@ -159,7 +172,7 @@ export function build(k, env) {
     g.mat(m.grey);
     g.box({ w: 2 * hw + 0.2, h: 0.35, d: 0.25, y: A.top - 1.6, z: 0.12, open: 'b' });
   } else {
-    g.mat(m.dark);
+    g.mat({ ...k.M.glass, aux: g.litAux(0) });
     g.quad([-2.3, yA + 0.5, 0.03], [2.3, yA + 0.5, 0.03], [2.3, yA + 4.2, 0.03], [-2.3, yA + 4.2, 0.03]);
   }
   return g;

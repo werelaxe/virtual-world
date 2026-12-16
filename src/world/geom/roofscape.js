@@ -264,17 +264,29 @@ export function roofLook(b, roof) {
     let k = r.weighted(weights);
     const mansardAdded = roof.mansard && PRE_1917.has(b.ar) && b.ar !== 'petrine_baroque' && b.rs !== 'mansard' && b.rs !== 'gambrel';
     if (mansardAdded && k > 1 && r.next() < 0.7) k = r.next() < 0.6 ? 0 : 4; // present-day mansards are grey sheet metal (7)
-    set(ROOF_SURF.METAL, jitter(hexRgb(METALS[k][0]), r, 0.08), pitchCm, metalFlags(k, r));
+    // oxide red fades towards #9a5f4c (5.4): from the air a city of fresh minium reads as a field of brick red
+    const base = k === 2 ? fadeRed(r.next()) : hexRgb(METALS[k][0]);
+    set(ROOF_SURF.METAL, jitter(base, r, 0.08), pitchCm, metalFlags(k, r));
     look.fresh = k === 0;
     // One house may have two colours: a re-roofed half (5.4, p = 0.15).
     if (rPart.next() < 0.15) {
       let k2 = rPart.weighted(weights);
       if (k2 === k) k2 = k === 0 ? 1 : 0;
-      look.color2 = toLinear(jitter(hexRgb(METALS[k2][0]), rPart, 0.05));
+      look.color2 = toLinear(jitter(k2 === 2 ? fadeRed(rPart.next()) : hexRgb(METALS[k2][0]), rPart, 0.05));
       look.z2 = metalFlags(k2, rPart);
     }
   }
   return look;
+}
+
+/** Oxide red after `t` of its fading (0.3..1 of the way from #8a4636 to the faded #9a5f4c, and a little greyer). */
+function fadeRed(t) {
+  const a = hexRgb('#8a4636');
+  const b = hexRgb('#9a5f4c');
+  const k = 0.3 + 0.7 * t;
+  const c = a.map((v, i) => v + (b[i] - v) * k);
+  const g = (c[0] + c[1] + c[2]) / 3;
+  return c.map((v) => Math.round(g + (v - g) * (0.92 - 0.12 * t)));
 }
 
 function metalFlags(k, r) {

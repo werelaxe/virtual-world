@@ -52,6 +52,12 @@ class Grow {
   view() {
     return this.a.slice(0, this.n);
   }
+  /** Append the contents of another Grow of the same type. */
+  push(o) {
+    this.ensure(o.n);
+    this.a.set(o.a.subarray(0, o.n), this.n);
+    this.n += o.n;
+  }
 }
 
 /** A local frame. */
@@ -305,6 +311,21 @@ export class BodyWriter {
     this.prism(pts, c0, c1);
   }
   /** @returns {Object|null} MeshData (see src/world/meshdata.js) */
+  /** Append everything another body writer wrote (after what this one holds). */
+  append(o) {
+    const base = this.vertices;
+    this.pos.push(o.pos);
+    this.nrm.push(o.nrm);
+    this.col.push(o.col);
+    this.inf.push(o.inf);
+    this.idx.ensure(o.idx.n);
+    for (let k = 0; k < o.idx.n; k++) this.idx.a[this.idx.n++] = o.idx.a[k] + base;
+    for (let q = 0; q < 3; q++) {
+      this.min[q] = Math.min(this.min[q], o.min[q]);
+      this.max[q] = Math.max(this.max[q], o.max[q]);
+    }
+    return this;
+  }
   data() {
     if (!this.idx.n) return null;
     return {
@@ -428,6 +449,21 @@ export class GlyphWriter {
     }
   }
   /** @returns {Object|null} */
+  /** Append every glyph another glyph writer wrote (after the glyphs of this one). */
+  append(o) {
+    this.pos.push(o.pos);
+    this.rgt.push(o.rgt);
+    this.up.push(o.up);
+    this.cell.push(o.cell);
+    this.col.push(o.col);
+    this.inf.push(o.inf);
+    this.count += o.count;
+    for (let q = 0; q < 3; q++) {
+      this.min[q] = Math.min(this.min[q], o.min[q]);
+      this.max[q] = Math.max(this.max[q], o.max[q]);
+    }
+    return this;
+  }
   data() {
     if (!this.count) return null;
     return {

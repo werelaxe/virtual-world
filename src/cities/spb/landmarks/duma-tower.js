@@ -74,15 +74,15 @@ function materials(k) {
   const K = k.KIND;
   return {
     wall: k.mat(K.plaster, '#B3564A'),
-    rustic: k.mat(K.plaster, '#A84F44', { pattern: k.PATTERN.rustic, param: 0.6 }),
+    rustic: k.mat(K.plaster, '#A84F44', { pattern: k.PATTERN.rustic, param: 60 }),
     trim: k.mat(K.plaster, '#F0EDE4'),
-    granite: k.mat(K.stone, '#8E837C', { pattern: k.PATTERN.ashlar, param: 1 }),
-    roof: k.mat(K.roof, '#55606A', { pattern: k.PATTERN.seams, param: 0.5 }),
+    granite: k.mat(K.stone, '#A0968D', { pattern: k.PATTERN.ashlar, param: 40 }),
+    roof: k.mat(K.roof, '#55606A', { pattern: k.PATTERN.seams, param: 50 }),
     iron: k.mat(K.iron, '#2E3436'),
     gold: k.M.gold,
     glass: k.M.glass,
     dark: k.mat(K.flat, '#2A2522'),
-    door: k.mat(K.wood, '#4A3426', { pattern: k.PATTERN.planks, param: 0.2 }),
+    door: k.mat(K.wood, '#4A3426', { pattern: k.PATTERN.planks, param: 20 }),
   };
 }
 
@@ -163,13 +163,29 @@ function staircase(g, M) {
     g.push().at(s * (1.6 + n * run), 0, ap + 0.75).rotY(s * 90);
     g.stairs({ w: 1.5, n, rise, run });
     g.pop();
-    // the parapet on the street side of the flight, sloping with it
+    // the granite cheek on the street side of the flight, a hand above the nosings, so the steps show over it
     const xo = s * (1.6 + n * run + 0.2);
-    g.extrude({ pts: [[xo, 0], [s * 1.6, 0], [s * 1.6, top + 0.9], [xo, 0.9]], z0: ap + 1.5, z1: ap + 1.72 });
+    g.extrude({ pts: [[xo, 0], [s * 1.6, 0], [s * 1.6, top + CHEEK], [xo, CHEEK]], z0: ap + 1.5, z1: ap + 1.72 });
   }
   // and before the landing
-  g.box({ w: 3.2, h: top + 0.9, d: 0.22, x: 0, y: 0, z: ap + 1.5, open: 'b' });
+  g.box({ w: 3.2, h: top + CHEEK, d: 0.22, x: 0, y: 0, z: ap + 1.5, open: 'b' });
+  // the iron railing on the cheeks: balusters near, the handrail from mid on
+  const zc = ap + 1.61, xo = 1.6 + n * run + 0.2, hr = 0.85;
+  g.mat(M.iron);
+  if (g.near) {
+    for (const s of [-1, 1]) {
+      for (let q = 0; q <= 2 * n; q++) {
+        const x = xo - 0.1 - q * (xo - 1.7) / (2 * n);
+        const y = CHEEK + top * (xo - x) / (xo - 1.6);
+        g.box({ w: 0.035, h: hr, d: 0.035, x: s * x, y, z: zc });
+      }
+    }
+    for (let q = 1; q < 16; q++) g.box({ w: 0.035, h: hr, d: 0.035, x: -1.6 + q * 0.2, y: top + CHEEK, z: zc });
+  }
+  g.tube({ path: [[-xo, CHEEK + hr, zc], [-1.6, top + CHEEK + hr, zc], [1.6, top + CHEEK + hr, zc], [xo, CHEEK + hr, zc]], r: 0.035, segments: g.seg(6, 4, 3) });
 }
+/** Height of the stair cheeks above the nosings. */
+const CHEEK = 0.3;
 
 function arches(g, k, M) {
   const T = TIERS[1];
@@ -236,10 +252,11 @@ function belvedere(g, k, M) {
   g.mat(M.iron);
   g.cyl({ r: 0.16, r2: 0.09, h: MAST.top - MAST.y0 - 0.25, y: MAST.y0 - 0.2, segments: g.seg(8, 5, 3) });
   if (!g.far) {
-    // the crossarm of the optical telegraph and its stays
-    g.box({ w: 2.4, h: 0.12, d: 0.12, y: 45.0 });
-    g.box({ w: 0.12, h: 0.9, d: 0.12, x: -1.15, y: 44.6 });
-    g.box({ w: 0.12, h: 0.9, d: 0.12, x: 1.15, y: 44.6 });
+    // the iron collars of the old telegraph mast (its signal arms are long gone: a symmetric crossarm here read
+    // as a cross from the street)
+    for (const [y, r] of [[MAST.y0 + 0.5, 0.26], [44.2, 0.2], [45.6, 0.17]]) {
+      g.torus({ R: r, r: 0.05, y, segments: g.seg(12, 8, 6), tube: 4 });
+    }
   }
   g.mat(M.gold);
   g.ball({ r: 0.22, y: MAST.top - 0.22, segments: g.seg(10, 6, 4) });

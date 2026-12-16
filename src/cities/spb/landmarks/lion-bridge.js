@@ -18,6 +18,7 @@
  * y), facing 90: +z = east, +x = north.
  */
 import { centreOf, frameOf, sidesOf, sideChains, chain, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /** The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth of the axis away from the middle. */
 export const PEDESTALS = Object.freeze([
@@ -30,8 +31,11 @@ export const PEDESTALS = Object.freeze([
 const PED = { top: 1.4, along: 2.0, across: 1.1 };
 /** Roadway y of the bridges layer at the pedestals and at mid-span. */
 const DECK = { end: 0.154, mid: 1.05 };
-/** Lion height at the shoulder (kit `lion`, pose 'sit': 1.57 h to the top of the mane). */
-const H = 1.4;
+/** Lion height to the crown of the head (`ext/south-west/beasts.js` `seatedLion`), and its shift forward on the
+ * pedestal that centres its footprint (rump −0.47 h to the forepaws +0.29 h). */
+const H = 2.1, SHIFT = 0.09 * H;
+/** The mouth of the lion in its own frame (`seatedLion` returns it): where the chains start. */
+const MOUTH = [0, 0.8 * H, 0.37 * H + SHIFT];
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Лев». */
 const OSM_STATUES = [[-805.4, -1336.7], [-807.46, -1337.54], [-797.21, -1360.28], [-795.17, -1359.33]];
 
@@ -93,7 +97,11 @@ export function build(k, env) {
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, M.granite, PED));
     g.mat(M.white);
-    g.lion({ h: H, pose: 'sit' });
+    // the two lions of an end curl their tails outwards, away from the deck
+    const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
+    g.push().at(0, 0, SHIFT);
+    seatedLion(g, { h: H, tail: side });
+    g.pop();
     g.pop();
   }
   const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t);
@@ -103,7 +111,7 @@ export function build(k, env) {
     if (!g.far) {
       g.mat(M.chain);
       const beam = (t) => deck(t) - 0.12;
-      for (const p of sideChains({ fa, fb, mouth: [0, H * 1.18, H * 0.5], out: s.out, step: step + 0.12, deck: beam, reach: 0.3, sag: 0.25 })) chain(g, p, { link: 0.26, wire: 0.018 });
+      for (const p of sideChains({ fa, fb, mouth: MOUTH, out: s.out, step: step + 0.12, deck: beam, reach: 0.3, sag: 0.25 })) chain(g, p, { link: 0.26, wire: 0.018 });
     }
     lantern(g, M, (fa.x + fb.x) / 2 + s.out[0] * step, deck(0.5), (fa.z + fb.z) / 2 + s.out[1] * step);
   }

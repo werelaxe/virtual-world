@@ -96,7 +96,8 @@ describe('roofLook', () => {
   });
 
   it('untagged roofs of old houses keep to the sheet-metal palette of 5.4', () => {
-    const palette = ['#a7adb0', '#8b9195', '#8a4636', '#6e4b3b', '#5a5e61', '#4f6b57'].map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)));
+    // (oxide red fades to #9a5f4c, 5.4: both ends count as the red)
+    const palette = ['#a7adb0', '#8b9195', '#8a4636', '#6e4b3b', '#5a5e61', '#4f6b57', '#9a5f4c'].map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)));
     const used = new Set();
     for (let id = 1; id <= 300; id++) {
       const b = house(id);
@@ -111,7 +112,7 @@ describe('roofLook', () => {
         if (d < best) [best, k] = [d, i];
       });
       expect(best).toBeLessThan(40);
-      used.add(k);
+      used.add(k === 6 ? 2 : k);
     }
     expect(used.size).toBe(6);
   });

@@ -157,11 +157,13 @@ const MODERN_NAME = /бизнес|центр|отель|hotel|офис|офис�
  * Place every sign of a tile and build its meshes.
  * @param {Object} tile decoded Tile (data-format.md)
  * @param {import('../facade/zones.js').FacadeZones} zones
- * @param {{metrics: import('./glyphs.js').AtlasMetrics, tileSize?: number, density?: number,
+ * @param {{metrics: import('./glyphs.js').AtlasMetrics, tileSize?: number, density?: number, holiday?: boolean,
  *   isReplaced?: (id: number) => boolean, debug?: boolean}} opts `density` 0..1 scales the optional things
- *   (invented tenants, brackets, awnings, flags, heritage plaques, yard plates, service plates); `debug` adds
- *   `rects`, every placed rectangle in wall coordinates
- * @returns {{body: Object|null, glyphs: Object|null, items: SignItem[], stats: Object}}
+ *   (invented tenants, brackets, awnings, flags, heritage plaques, yard plates, service plates); `holiday` false
+ *   leaves the flags out of the holders of ordinary houses (default true: drawn, shown by the material on the
+ *   holidays); `debug` adds `rects`, every placed rectangle in wall coordinates
+ * @returns {{body: Object|null, glyphs: Object|null, items: SignItem[], stats: Object, spill?: Float32Array}}
+ *   `body.ends`, `glyphs.ends`: where the far-reading part and the close part of each quarter end (see `result`)
  */
 export function placeTile(tile, zones, opts) {
   const C = new Placer(tile, zones, opts);
@@ -176,6 +178,8 @@ class Placer {
     this.m = opts.metrics;
     this.T = opts.tileSize || 250;
     this.density = opts.density === undefined ? 1 : Math.max(0, Math.min(1, opts.density));
+    /** draw the holiday flags in their holders (`opts.holiday`, default true); public buildings fly theirs always */
+    this.holiday = opts.holiday === undefined ? true : !!opts.holiday;
     this.isReplaced = opts.isReplaced || (() => false);
     /** with `opts.debug`: every placed rectangle as `{wi, u0, u1, y0, y1, k}` (`wi` index into zones.walls) */
     this.rects = opts.debug ? [] : null;
@@ -186,7 +190,9 @@ class Placer {
     this.gw = new GlyphWriter(this.m);
     /**
      * Small things that read only from close by (stair plates, intercoms, service plates): their own writers per
-     * quarter of the tile (`q = (x >= T/2) + 2 * (north >= T/2)`), shown by the system only near the camera.
+     * quarter of the tile (`q = (x >= T/2) + 2 * (north >= T/2)`), appended after the far-reading things by
+     * `result`, so that the system draws them only near the camera by the length of the draw (no draw call of their
+     * own).
      */
     this.close = [0, 1, 2, 3].map(() => {
       const c = { bw: new BodyWriter(), gw: new GlyphWriter(this.m) };
@@ -271,26 +277,31 @@ class Placer {
     return this.close[(x >= h ? 1 : 0) + (n >= h ? 2 : 0)];
   }
 
+  /**
+   * The meshes of the tile: in each, the far-reading things first, then the close ones of quarters 0..3; `ends`
+   * gives the end of each part (`[far, q0, q1, q2, q3]`, cumulative: index count of the body, glyph count).
+   */
   result() {
+    const farTris = this.bw.triangles;
+    const farGlyphs = this.gw.count;
+    const be = [farTris * 3];
+    const ge = [farGlyphs];
+    for (const c of this.close) {
+      this.bw.append(c.bw);
+      this.gw.append(c.gw);
+      be.push(this.bw.idx.n);
+      ge.push(this.gw.count);
+    }
     const body = this.bw.data();
     const glyphs = this.gw.data();
-    const close = [];
-    let closeTris = 0;
-    let closeGlyphs = 0;
-    this.close.forEach((c, q) => {
-      const cb = c.bw.data();
-      const cg = c.gw.data();
-      if (!cb && !cg) return;
-      closeTris += cb ? cb.triangles : 0;
-      closeGlyphs += cg ? cg.count : 0;
-      close.push({ q, body: cb, glyphs: cg });
-    });
-    this.stats.triangles = body ? body.triangles : 0;
-    this.stats.glyphs = glyphs ? glyphs.count : 0;
-    this.stats.closeTriangles = closeTris;
-    this.stats.closeGlyphs = closeGlyphs;
+    if (body) body.ends = be;
+    if (glyphs) glyphs.ends = ge;
+    this.stats.triangles = farTris;
+    this.stats.glyphs = farGlyphs;
+    this.stats.closeTriangles = this.bw.triangles - farTris;
+    this.stats.closeGlyphs = this.gw.count - farGlyphs;
     this.stats.spill = this.spill.length / 4;
-    const out = { body, glyphs, close, items: this.items, stats: this.stats };
+    const out = { body, glyphs, items: this.items, stats: this.stats };
     if (this.spill.length) out.spill = Float32Array.from(this.spill);
     if (this.rects) out.rects = this.rects;
     return out;
@@ -1289,7 +1300,8 @@ class Placer {
       for (const u of count === 1 ? [spots[r.int(0, 1)]] : spots) {
         const uc = this.scan(w, u, 0, 0.08, y - 0.14, y + 0.14, 'flag', 1.2);
         if (uc === null) continue;
-        drawFlag(this.bw, this.frameAt(w, uc, y), { flag: true, vis: pub ? VIS.ALWAYS : VIS.HOLIDAY });
+        // outside the holidays an empty holder (its flag would cost 150 triangles that the shader hides)
+        drawFlag(this.bw, this.frameAt(w, uc, y), { flag: pub || this.holiday, vis: pub ? VIS.ALWAYS : VIS.HOLIDAY });
         this.addOcc(w, uc - 0.08, uc + 0.08, y - 0.14, y + 0.14, 'flag');
         n++;
       }

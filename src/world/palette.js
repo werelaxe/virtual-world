@@ -161,6 +161,8 @@ const TAG_FAMILIES = {
   L: ['L1', 'R6', 'B2'],
 };
 const DULL = ['M1', 'M2', 'M4', 'G5'];
+/** The paint a pure web colour of each family stands for: [light, dark (value under 0.6)]. */
+const WEB_PAINT = { R: ['R4', 'R5'], Y: ['Y4', 'G5'], G: ['G2', 'G3'], B: ['B3', 'B2'], L: ['L1', 'L1'] };
 const tagPaintCache = new Map();
 
 /**
@@ -175,14 +177,12 @@ export function tagPaint(c) {
   const key = (c[0] << 16) | (c[1] << 8) | c[2];
   let out = tagPaintCache.get(key);
   if (out) return out;
-  let [h, s, v] = hsvOf(c);
-  if (s > 0.55) {
-    // a pure web colour names a hue only: look for a middling paint of that hue
-    if (s >= 0.85) {
-      s = 0.62;
-      v = Math.min(v, 0.72);
-    }
-    const fam = s < 0.12 ? 'N' : h < 20 || h >= 330 ? 'R' : h < 70 ? 'Y' : h < 175 ? 'G' : h < 260 ? 'B' : 'L';
+  const [h, s, v] = hsvOf(c);
+  const fam = s < 0.12 ? 'N' : h < 20 || h >= 330 ? 'R' : h < 70 ? 'Y' : h < 175 ? 'G' : h < 260 ? 'B' : 'L';
+  if (s >= 0.85 && fam !== 'N') {
+    // a pure web colour (`red`, `yellow`, `olive`, `blue`) names a hue only: the usual paint of that hue
+    out = resolve(v >= 0.6 ? WEB_PAINT[fam][0] : WEB_PAINT[fam][1]);
+  } else if (s > 0.55) {
     const cands = v < 0.6 && fam !== 'N' ? TAG_FAMILIES[fam].concat(DULL) : TAG_FAMILIES[fam];
     let best = null;
     let bd = Infinity;
@@ -201,7 +201,7 @@ export function tagPaint(c) {
     out = best;
   } else if (v > 0.92) {
     const k = 0.92 / v;
-    out = c.map((x) => Math.round(x * k));
+    out = c.map((x) => Math.floor(x * k));
   } else out = c;
   tagPaintCache.set(key, out);
   return out;
@@ -280,7 +280,16 @@ export function buildingColors(b, style, rank = 0) {
     else t = ROOF_PITCHED;
     // The roof is chosen per volume, so wings of one building may differ as re-roofed halves do.
     const rr = new Rng(seedFrom('roof', b.id));
-    roof = jitter(hexToRgb(pickWeighted(t, rr)), rr, 0.04);
+    const pick = pickWeighted(t, rr);
+    roof = jitter(hexToRgb(pick), rr, 0.04);
+    // oxide red fades towards #9a5f4c and greys a little, as on the near roofs (geom/roofscape.js `fadeRed`)
+    if (pick === '#8a4636') {
+      const f = 0.3 + 0.7 * rr.next();
+      const to = [0x9a, 0x5f, 0x4c];
+      const c = roof.map((v, i) => v + (to[i] - v) * f);
+      const g = (c[0] + c[1] + c[2]) / 3;
+      roof = c.map((v) => Math.round(g + (v - g) * (0.92 - 0.12 * f)));
+    }
   }
   return { wall, court, party, roof, key: tagged ? null : key, courtKey, fireKey };
 }

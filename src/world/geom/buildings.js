@@ -132,6 +132,34 @@ const SUB = 4;
 /** Part (x east, y north, 0..3) -> place on the curve. */
 const HILBERT4 = [0, 3, 4, 5, 1, 2, 7, 6, 14, 13, 8, 9, 15, 12, 11, 10];
 
+/**
+ * Surface codes of roof detail that a coarse shadow cascade (16 cm texels or more) does not resolve: ridge and hip
+ * caps, hoods, hatches and dormer roofs (73), dormer fronts (75), edge rails, snow guards and aerials (76), ladders
+ * and walkway boards (77). See `shadowSplit`.
+ */
+const SHADOW_SMALL = new Set([73, 75, 76, 77]);
+
+/**
+ * Move the triangles of `SHADOW_SMALL` codes in the index range `[0, n)` to its front, keeping the order otherwise.
+ * The coarse shadow cascades draw the near mesh from the returned offset on (layers/buildings.js), so they skip the
+ * small roof detail while the main pass and the fine cascade draw everything.
+ * @param {Uint16Array|Uint32Array} index
+ * @param {number} n indices of the range (a multiple of 3), starting at 0
+ * @param {Uint8Array} surf `aSurf` (4 per vertex)
+ * @returns {number} indices of small triangles now at the front
+ */
+export function shadowSplit(index, n, surf) {
+  const small = [];
+  const rest = [];
+  for (let k = 0; k < n; k += 3) {
+    const t = SHADOW_SMALL.has(surf[index[k] * 4]) ? small : rest;
+    t.push(index[k], index[k + 1], index[k + 2]);
+  }
+  index.set(small, 0);
+  index.set(rest, small.length);
+  return small.length;
+}
+
 /** Join mesh buffers into one mesh; `ranges` receives `[indexStart, indexCount]` per buffer. */
 function concat(bufs, layout, ranges) {
   let count = 0;
@@ -193,7 +221,8 @@ function boundsOf(mb) {
  * @returns {{mesh: import('./meshbuf.js').MeshData|null, solids: BuildingSolids|null, stats: Object,
  *   shell?: import('./meshbuf.js').MeshData|null, detail?: import('./meshbuf.js').MeshData|null}}
  *   At near the mesh also carries `cells` (index ranges `[start, count]` of: everything but walls, then the walls
- *   of quarters 0..3) and `cellBounds` (6 numbers per quarter, Infinity when empty). With `relief` the result is
+ *   of quarters 0..3), `cellBounds` (6 numbers per quarter, Infinity when empty) and `shadowFrom` (the first
+ *   index after the small roof detail at the front of the first range, see `shadowSplit`). With `relief` the result is
  *   `{ shell, detail, stats }` (`detail` is null unless `opts.split`).
  */
 export function buildBuildings(tile, opts = {}) {
@@ -298,6 +327,8 @@ export function buildBuildings(tile, opts = {}) {
   const mesh = concat([base, ...cells], W.layout, ranges);
   if (mesh) {
     mesh.cells = new Uint32Array(ranges);
+    // the walls of the quarters follow the rest (roofs and roof detail): its small detail goes first
+    mesh.shadowFrom = shadowSplit(mesh.index, ranges[1], mesh.attributes.aSurf);
     const cb = new Float32Array(24);
     for (let c = 0; c < 4; c++) cb.set(boundsOf(cells[c]), c * 6);
     mesh.cellBounds = cb;

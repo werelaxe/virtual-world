@@ -292,9 +292,16 @@ describe('colours (architecture.md 5)', () => {
   });
 
   it('keeps the mapped colour', () => {
+    // a CSS name (`red`) becomes the red paint of the palette (5.6 saturation ceiling, palette.js tagPaint)
     const c = facadeColors(house(7, 0, 10, { c: '#ff0000' }), STYLE);
     expect(c.wall[0]).toBeGreaterThan(150);
-    expect(c.wall[1]).toBeLessThan(40);
+    expect(c.wall[0]).toBeGreaterThan(c.wall[1] + 40);
+    // a believable pale paint is kept as tagged; a strong one keeps its hue and value, with less saturation
+    expect(facadeColors(house(7, 0, 10, { c: '#b08a7a' }), STYLE).wall).toEqual([0xb0, 0x8a, 0x7a]);
+    const strong = facadeColors(house(7, 0, 10, { c: '#b0645a' }), STYLE).wall;
+    expect(strong[0]).toBe(0xb0);
+    expect((strong[0] - strong[2]) / strong[0]).toBeLessThan(0.45);
+    expect(strong[1] - strong[2]).toBeGreaterThan(5);
   });
 
   it('fades the courtyard ochre and the painted firewalls to faded paint (6.2, 6.4)', () => {

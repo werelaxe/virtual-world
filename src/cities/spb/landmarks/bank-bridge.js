@@ -21,6 +21,7 @@
  * y), facing 90: +z = east, +x = north.
  */
 import { centreOf, frameOf, sidesOf, sideChains, chain, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /**
  * The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth (degrees clockwise from
@@ -36,8 +37,11 @@ export const PEDESTALS = Object.freeze([
 const PED = { top: 1.5, along: 1.7, across: 1.2 };
 /** Deck of the bridges layer: roadway y at the pedestals and at mid-span (the plank deck is humped). */
 const DECK = { end: 0.154, mid: 0.97 };
-/** Griffin height at the shoulder (kit `griffin`): 2.02 h to the wing tips. */
-const H = 1.3;
+/** Griffin height to the crown of the head (`ext/south-west/beasts.js` `seatedLion` with wings: the tips reach
+ * ≈ 1.48 H, 2.7 m), and its shift forward on the pedestal that centres its footprint. */
+const H = 1.85, SHIFT = 0.09 * H;
+/** Mouth (start of the chains) and crown of the head (foot of the lamp bracket) in the griffin's frame. */
+const MOUTH = [0, 0.8 * H, 0.37 * H + SHIFT], CROWN = [0, 0.96 * H, 0.2 * H + SHIFT];
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Крылатый лев»: the props layer would draw a statue on each. */
 const OSM_STATUES = [[504.38, -753.41], [502.41, -755.02], [517.41, -771.73], [519.25, -770.19]];
 
@@ -75,7 +79,7 @@ function materials(k) {
 /** Lamp over the head: a curved rod from the crown of the head, a milk-glass globe with a bronze cap. */
 function lamp(g, M) {
   if (g.far) return;
-  const y0 = H * 1.42, z0 = H * 0.2;
+  const y0 = CROWN[1] - 0.04, z0 = CROWN[2] - 0.05;
   g.mat(M.rod);
   g.tube({ path: [[0, y0, z0], [0, y0 + 0.28, z0 - 0.04], [0, y0 + 0.5, z0 + 0.04], [0, y0 + 0.6, z0 + 0.16]], r: 0.022, segments: g.seg(5, 3) });
   const gy = y0 + 0.74, gz = z0 + 0.16;
@@ -96,7 +100,13 @@ export function build(k, env) {
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, M.granite, PED));
     g.mat(M.iron);
-    g.griffin({ h: H, wingMat: M.gold });
+    const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
+    g.push().at(0, 0, SHIFT);
+    // the wings are gilded copper: an aimed spot at night (life.md §10.2 keeps them the brightest thing here)
+    g.flood(1.3);
+    seatedLion(g, { h: H, tail: side, wingMat: M.gold });
+    g.flood(1);
+    g.pop();
     lamp(g, M);
     g.pop();
   }
@@ -106,7 +116,7 @@ export function build(k, env) {
     g.mat(M.chain);
     const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t) - 0.12;
     for (const s of sidesOf(PEDESTALS)) {
-      const paths = sideChains({ fa: frames[s.a], fb: frames[s.b], mouth: [0, H * 1.18, H * 0.5], out: s.out, step: PED.across / 2 - 0.3 + 0.12, deck, reach: 0.3, sag: 0.25 });
+      const paths = sideChains({ fa: frames[s.a], fb: frames[s.b], mouth: MOUTH, out: s.out, step: PED.across / 2 - 0.3 + 0.12, deck, reach: 0.3, sag: 0.25 });
       for (const p of paths) chain(g, p, { link: 0.26, wire: 0.018 });
     }
   }
@@ -117,6 +127,6 @@ export function collision(c) {
   for (const p of PEDESTALS) {
     const f = frameOf(p, C);
     // the griffin on the top of the pedestal (the pedestal itself is the bridges layer's)
-    c.box({ x: f.x, z: f.z, w: 1.0, d: 1.5, deg: f.ry, y0: f.y, y1: f.y + 2.0 });
+    c.box({ x: f.x, z: f.z, w: 1.0, d: 1.5, deg: f.ry, y0: f.y, y1: f.y + 2.2 });
   }
 }

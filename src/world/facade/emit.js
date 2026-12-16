@@ -17,7 +17,8 @@ import {
 import { MAT_PLASTER, MAT_FIREWALL, MAT_PASSAGE, MAT_BRICK, MAT_COURT, GLZ_SHOP, GLZ_STAIR, HEAD_FLAT, T_NONE } from './styles.js';
 import { windowRelief } from './elements/window.js';
 import { crownCornice, courtCornice, beltCourse, sillBelt, plinthSlab, pilasters } from './elements/cornice.js';
-import { doorRelief, archRelief, shopRelief, flatOpening } from './elements/openings.js';
+import { doorRelief, archRelief, shopRelief, flatOpening, passageDoor } from './elements/openings.js';
+import { hashFloat } from '../../core/rng.js';
 import { balcony, bayWindow } from './elements/balcony.js';
 import { todayDecorate } from './today.js';
 
@@ -62,13 +63,22 @@ export function emitSegment(E, seg) {
   const { W, vp, level } = E;
   if (seg.L < 0.02 || vp.H < 0.02) return;
   W.frame(seg.ax, seg.ay, seg.tx, seg.ty, vp.base, seg.L, vp.H);
-  // 64: a floodlit front (life.md 10.2), lit by the material after dark
-  W.flagBits = seg.flag | (vp.blank ? 8 : 0) | (seg.flood && seg.front && !vp.blank && !vp.v.nw ? 64 : 0);
+  // 64: a floodlit front (life.md 10.2), lit by the material after dark; 128 besides: a Neva front, lit after 01:00
+  // in the navigation season
+  const flood = seg.flood && seg.front && !vp.blank && !vp.v.nw ? 64 | (seg.flood === 2 ? 128 : 0) : 0;
+  W.flagBits = seg.flag | (vp.blank ? 8 : 0) | flood;
   W.target(E.shell);
   W.cell().win();
   if (seg.kind === KIND_PASSAGE) {
     W.surf(SURF_PLAIN, MAT_PASSAGE).col(E.lin.court, 0.8);
-    W.face(0, 0, seg.L, vp.H, 0);
+    // a door to a back stair in one wall out of three (near levels; architecture.md 2.4 "passage inside")
+    if (level !== LEVEL_MID && seg.L > 5 && vp.H > 2.6 && hashFloat('passage-door', vp.bid, seg.key) < 0.3) {
+      const xc = seg.L * (0.35 + 0.3 * hashFloat('passage-door-x', vp.bid, seg.key));
+      const d = { x0: xc - 0.5, x1: xc + 0.5, y0: 0, y1: Math.min(2.15, vp.H - 0.45) };
+      wallAround(0, seg.L, 0, vp.H, [d], (xa, xb, ya, yb) => W.face(xa, ya, xb, yb, 0));
+      passageDoor(E, seg, d.x0, d.x1, d.y1);
+      W.target(E.shell);
+    } else W.face(0, 0, seg.L, vp.H, 0);
     return;
   }
   if (vp.passageOnly) return; // the outer walls of a carved building are drawn by the whole outline

@@ -28,9 +28,13 @@ export const FACADE_EXT_ID = 'vw-facade';
 
 /**
  * Uniforms of the facade shading driven by the buildings layer every frame (src/world/layers/buildings.js):
- * `uFacFlood` 0..1, the architectural lighting of the parade fronts (life.md 10.1: on at a sun of −3°, off at 01:00).
+ * `uFacFlood` 0..1, the architectural lighting of the parade fronts (life.md 10.1: on at a sun of −3°, off at 01:00);
+ * `uFacFloodNeva` 0..1, the same on the Neva fronts (flag 128), which stay lit to sunrise in the navigation season;
+ * `uFacNights`, the night clock in days (layers/buildings.js `nightClock`: day of the year + hours from noon / 24),
+ * so that the flats that light up are not the same every night (life.md 10.5: the state of a window is seeded with
+ * the day of the year).
  */
-export const FACADE_UNIFORMS = { uFacFlood: { value: 0 } };
+export const FACADE_UNIFORMS = { uFacFlood: { value: 0 }, uFacFloodNeva: { value: 0 }, uFacNights: { value: 172 } };
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aSurf;
@@ -65,6 +69,8 @@ const FRAGMENT_HEADER = /* glsl */ `
 uniform float uNight;
 uniform float uWindowLight;
 uniform float uFacFlood;
+uniform float uFacFloodNeva;
+uniform float uFacNights;
 uniform float uWetness;
 uniform float uTime;
 uniform vec3 uSkyZenith;
@@ -247,8 +253,15 @@ float facBars(vec2 p, vec2 size, int glz, float px) {
   } else if (glz == 3) {
     f = max(f, facLine(abs(p.x - size.x * (size.x > 1.5 ? 0.36 : 0.5)), 0.04, px));
   } else if (glz == 4) {
-    f = max(f, facLine(abs(p.y - (size.y - 0.55)), 0.03, px) * step(2.3, size.y));
-    if (size.x > 2.4) f = max(f, facLine(cx, 0.03, px));
+    // plate glass: a transom light over the door height, mullions about every 2 m on a wide front
+    float ty = max(size.y * 0.74, size.y - 0.75);
+    f = max(f, facLine(abs(p.y - ty), 0.035, px) * step(1.9, size.y));
+    float nm = floor(size.x / 2.0);
+    if (nm >= 1.0) {
+      float pw = size.x / (nm + 1.0);
+      float mx = abs(fract(p.x / pw + 0.5) - 0.5) * pw;
+      f = max(f, facLine(mx, 0.032, px) * step(0.5 * pw, p.x) * step(p.x, size.x - 0.5 * pw));
+    }
   } else if (glz == 5) {
     f = max(f, facLine(abs(cx - size.x * 0.22), 0.03, px));
     f = max(f, facLine(abs(p.y - size.y * 0.68), 0.026, px) * step(p.x, 0.28 * size.x));
@@ -290,6 +303,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     }
   }
   float shelf = 0.0;
+  float spots = 0.0;
   vec3 goodsTint = vec3(1.0);
   if (lit == 2) {
     // a shop: goods on display in the lower part, shelves and a counter further in, a sign or a blind on top
@@ -298,14 +312,20 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     float ta = 0.05 + 0.22 * vwHash12(vec2(ca, h.y * 13.0 + 0.5));
     float tb = 0.08 + 0.3 * vwHash12(vec2(cb + 3.1, h.x * 11.0 + 1.5)) * step(0.35, vwHash12(vec2(cb, 7.7)));
     float goods = max(step(q.y, ta) * step(0.1, fract(p.x / 0.29 + h.x * 7.0)), step(q.y, tb) * 0.7);
-    float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * 0.55;
-    shelf = max(goods, shelves);
+    // by day the shelves further in hardly show behind the glass (as stripes over the whole window they read as a
+    // pattern printed on it)
+    float dayIn = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
+    float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * mix(0.55, 0.18, dayIn);
+    shelf = max(goods * mix(1.0, 0.6, dayIn), shelves);
+    // the spotlights under the ceiling, seen through the transom light: the cue of an open shop by day
+    vec2 sp = vec2((fract(p.x / 0.85 + h.y * 3.0) - 0.5) * 0.85, (q.y - 0.9) * size.y * 2.2);
+    spots = (1.0 - smoothstep(0.03, 0.055, length(sp))) * (1.0 - smoothstep(0.025, 0.06, px)) * mix(0.5, 1.0, dayIn);
     // things inside are not lit by the sun: by day they barely show behind the reflection, at night they stand
     // dark against the lit room
     room = mix(room, vec3(0.024, 0.022, 0.02), shelf);
     // by day the lit room shows its goods in their own colours (packs, clothes, bottles), greyed by the glass
     goodsTint = 0.3 + 0.7 * vec3(vwHash12(vec2(ca, 1.7 + h.z)), vwHash12(vec2(ca + cb * 0.37, 2.9)), vwHash12(vec2(cb, 4.1 + h.x)));
-    goodsTint = mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 0.55);
+    goodsTint = mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, mix(0.55, 0.35, dayIn));
   }
   vec3 inside = mix(room, curCol * 0.22, cur);
   // lamp light
@@ -350,6 +370,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   // more or less of it. The houses across: a greyed mix of the ground light, darker than the wall.
   float skyVis = smoothstep(0.32 + 0.2 * h.y, 0.72 + 0.12 * h.x, R.y);
   vec3 across = mix(uAmbientGround, vec3(dot(uAmbientGround, vec3(0.33))), 0.5) * (0.42 + 0.2 * h.z);
+  // the fronts across the street as the glass sees them: their windows darker than their walls, the pavement and
+  // the parked cars darker still under the horizon. Read through the reflected ray, so it moves as one walks.
+  float rAz = atan(R.x, R.z) * 7.0 + h.x * 3.0;
+  float rEl = R.y * 5.0 + h.z;
+  float rWin = step(0.35, fract(rAz)) * step(fract(rAz), 0.75) * step(0.3, fract(rEl)) * step(fract(rEl), 0.85);
+  rWin = mix(rWin, 0.22, smoothstep(0.12, 0.45, fwidth(rAz) + fwidth(rEl)));
+  across *= mix(0.6, 1.0 - 0.5 * rWin, smoothstep(-0.06, 0.02, R.y));
 #ifdef USE_ENVMAP
   // three.js mirrors the environment (the sky) itself: scale it down where the houses across are seen instead
   facEnvK = mix(1.0, (0.18 + 0.62 * skyVis) * (1.0 - 0.9 * pane.x), glass);
@@ -365,7 +392,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 2.0), vec3(0.05));
   vec3 gT = mix(gN * gN * 1.7, goodsTint, dayShop);
   vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.45 + 0.55 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
-  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * roomLight);
+  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * roomLight + step(0.01, on) * spots * lampCol * 1.6);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
   return mix(mix(inside * recess, painted, pane.y), frameCol, bars);
@@ -377,8 +404,13 @@ vec3 facWinHash(float k, float fl, float sh, float seed) {
   // lit windows come in rooms of a flat, not as an even sprinkle; still uniform over the facade (life.md 10.5)
   float fw = 2.0 + floor(fract(sh * 7.31 + seed * 3.7) * 2.99);
   float fo = floor(fract(sh * 3.17 + seed * 1.9) * fw);
-  float fh = vwHash12(vec2(floor((k + fo) / fw) * 1.73 + sh * 11.0 + 0.5, fl * 3.1 + seed * 0.37 + 0.5));
-  a.y = fract(fh + 0.22 * a.y);
+  float fid = floor((k + fo) / fw) * 1.73 + sh * 11.0 + 0.5;
+  float fh = vwHash12(vec2(fid, fl * 3.1 + seed * 0.37 + 0.5));
+  // and the night: most households keep their hours, some are out or up late tonight (life.md 10.5); a flat takes
+  // up the next night's habits at its own moment after noon, never all windows at once
+  float night = floor(uFacNights + 0.1 * fh);
+  float fn = vwHash12(vec2(fid + fract(night * 0.618034) * 97.0, fl * 1.7 + seed * 0.53 + 3.5));
+  a.y = fract(fh + 0.22 * a.y + 0.45 * fn);
   return vec3(a, b);
 }
 `;
@@ -693,13 +725,53 @@ if (facOn) {
     fCol = wood;
     fR = 0.55;
     if (variant >= 8) {
-      // a gate: planks or riveted sheet, a wicket in one leaf
-      float pl = abs(fract(p.x / 0.16) - 0.5) * 0.16;
-      fCol = (variant == 8 ? wood : fBase * vec3(0.5, 0.55, 0.5)) * (1.0 - 0.35 * facLine(0.08 - pl, 0.006, px));
-      fCol *= 1.0 - 0.5 * facLine(abs(p.x - 0.5 * size.x), 0.012, px);
-      vec2 wk = vec2(abs(p.x - 0.27 * size.x) - 0.42, p.y - 1.95);
-      fCol *= 1.0 - 0.4 * facLine(abs(max(wk.x, wk.y)), 0.012, px) * step(p.y, 1.97);
+      // A shut gate in a carriage arch, as Petersburg has them: an iron frame, boards (8) or sheet steel (9) welded
+      // on below, and above it open bars against the dark of the passage; a meeting stile and a wicket in one leaf.
+      // Frame, rails and bars are held at about a pixel, so from across the street the leaf keeps its drawing
+      // instead of reading as one flat brown plank.
+      float hp = 0.5 * px;
+      float lx = abs(p.x - 0.5 * size.x);
+      float edge = min(min(p.x, size.x - p.x), size.y - p.y);
+      float solidTop = variant == 8 ? max(0.62 * size.y, size.y - 1.0) : min(2.1, 0.62 * size.y);
+      vec3 paint = variant == 8 ? fBase * 0.8 : fBase * vec3(0.5, 0.55, 0.5);
+      vec3 lower;
+      if (variant == 8) {
+        float bi = floor(p.x / 0.16);
+        float pl = abs(fract(p.x / 0.16) - 0.5) * 0.16;
+        lower = wood * (0.86 + 0.24 * vwHash12(vec2(bi, hsh * 31.0 + 7.0)));
+        lower *= 1.0 - 0.45 * facLine(0.08 - pl, max(0.006, 0.3 * px), px);
+      } else {
+        lower = paint * (0.9 + 0.14 * vwNoise2(p * vec2(0.8, 2.3) + hsh * 5.0));
+        // two pressed panels per leaf, their lower edges in shadow and the upper ones catching the light
+        float pw = 0.5 * size.x;
+        vec2 pp = vec2(fract(p.x / pw) * pw, p.y);
+        float ph = 0.5 * solidTop;
+        vec2 pc = vec2(pp.x - 0.18, fract(p.y / ph) * ph - 0.14);
+        vec2 pz = vec2(pw - 0.36, ph - 0.28);
+        float ein = min(min(pc.x, pz.x - pc.x), min(pc.y, pz.y - pc.y));
+        lower *= 1.0 - 0.32 * facLine(abs(ein), max(0.014, 0.4 * px), px) * step(0.0, pc.y + 0.02) + 0.06 * step(0.02, ein);
+      }
+      // the open part: bars every 12 cm, a twisted collar band, on the dark passage (a little light from the top)
+      float bx = abs(fract((lx + 0.06) / 0.12) - 0.5) * 0.12;
+      float bar = facLine(bx, max(0.011, 0.42 * px), px);
+      bar = max(bar, facLine(abs(p.y - mix(solidTop, size.y, 0.55)), max(0.02, hp), px));
+      vec3 dark = vec3(0.016, 0.015, 0.014) * (1.0 + 1.5 * smoothstep(solidTop, size.y + 0.5, p.y));
+      fCol = p.y < solidTop ? lower : mix(dark, paint * 0.75, bar);
+      // frame, meeting stile, the rail over the solid part and the one in its middle
+      float fm = facLine(edge, max(0.07, hp), px);
+      fm = max(fm, facLine(lx, max(0.05, hp), px));
+      fm = max(fm, facLine(abs(p.y - solidTop), max(0.05, hp), px));
+      fm = max(fm, facLine(abs(p.y - 0.5 * solidTop), max(0.035, hp), px) * step(p.y, solidTop));
+      fCol = mix(fCol, paint * 0.82, fm);
+      // the shadow line inside the frame and along the meeting stile
+      fCol *= 1.0 - 0.35 * facLine(abs(edge - 0.085), max(0.012, 0.4 * px), px) * step(p.y, solidTop);
+      // a wicket in the left leaf
+      float wh = min(1.95, solidTop - 0.08);
+      vec2 wk = vec2(abs(p.x - 0.27 * size.x) - 0.42, p.y - wh);
+      fCol *= 1.0 - 0.45 * facLine(abs(max(wk.x, wk.y)), max(0.014, 0.4 * px), px) * step(p.y, wh + 0.02);
+      fCol = mix(fCol, vec3(0.55, 0.5, 0.42), facLine(length(vec2(p.x - 0.27 * size.x - 0.3, (p.y - 1.0) * 0.5)), 0.02, px));
       fCol *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.5, p.y));
+      fR = 0.5;
     } else if (variant == 7) {
       fCol = fBase * (0.9 + 0.2 * vwNoise2(p * 3.0 + hsh));
       fCol *= 1.0 - 0.4 * facLine(min(p.x, size.x - p.x), 0.03, px);
@@ -781,7 +853,10 @@ if (facOn) {
     // ---- sheet steel, louvres, shutters, garage doors, glass blocks, nets, air conditioners (modern/glsl.js)
 ${MODERN_SHEET}
   } else if (fcode == 2) {
-    fCol = fBase * (0.9 + 0.2 * vwNoise2(vFacWPos.xz * 0.7));
+    // an underside: the ceiling of a carriage passage or the soffit of a volume over the ground. Only the light
+    // thrown up from the ground reaches it, and in a passage hardly that: sooty, darker than the walls around
+    fCol = mix(fBase, vec3(dot(fBase, vec3(0.33))), 0.35) * 0.5 * (0.9 + 0.2 * vwNoise2(vFacWPos.xz * 0.7));
+    fR = 0.95;
   } else {
     // ---- plain wall (20), wall above the eaves (3)
     if (fMat == 10) {
@@ -809,7 +884,8 @@ ${MODERN_SHEET}
   fR = mix(fR, fR * 0.55, fWet);
   // Floodlit fronts after dark (life.md 10.2): small floods on the first-floor belt shine up, others on the main
   // cornice shine down, 3 000 K #FFE2B8; each storey gets a soft gradient, ledges catch the light, glass stays dark.
-  if (uFacFlood > 0.001 && (fFlags / 64) % 2 == 1 && fcode != 17) {
+  float fFlood = (fFlags / 128) % 2 == 1 ? uFacFloodNeva : uFacFlood;
+  if (fFlood > 0.001 && (fFlags / 64) % 2 == 1 && fcode != 17) {
     float fy = vFacWPos.y;
     float upL = smoothstep(0.6, 4.8, fy) * exp(-max(fy - 4.8, 0.0) * 0.22);
     float dnL = smoothstep(9.0, 19.5, fy) * (1.0 - smoothstep(23.5, 27.0, fy));
@@ -817,7 +893,7 @@ ${MODERN_SHEET}
     fl *= 1.0 + 1.1 * max(-fN.y, 0.0) * (upL + 0.3) + 0.35 * max(fN.y, 0.0) * dnL;
     // one flood every 3-4 m along the front
     fl *= 0.84 + 0.16 * cos(fM.x * 1.75 + fSeed);
-    facEmis += fCol * (1.0 - 0.92 * facGlassK) * vec3(1.0, 0.76, 0.48) * (fl * uFacFlood * FAC_FLOOD_GAIN);
+    facEmis += fCol * (1.0 - 0.92 * facGlassK) * vec3(1.0, 0.76, 0.48) * (fl * fFlood * FAC_FLOOD_GAIN);
   }
   diffuseColor.rgb = fCol;
   facRough = fR;
@@ -865,6 +941,8 @@ export function applyFacadeMaterial(material, ctx) {
       // The sky system drives the share of lit windows; without it the windows follow the darkness.
       uWindowLight: u.uWindowLight || night,
       uFacFlood: FACADE_UNIFORMS.uFacFlood,
+      uFacFloodNeva: FACADE_UNIFORMS.uFacFloodNeva,
+      uFacNights: FACADE_UNIFORMS.uFacNights,
       uWetness: u.uWetness || { value: 0 },
       uTime: u.uTime || { value: 0 },
       uSkyZenith: u.uSkyZenith || { value: [0.25, 0.45, 0.8] },

@@ -20,6 +20,7 @@
  * y), facing 90: +z = east, +x = north.
  */
 import { centreOf, frameOf, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { sphinx } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /** The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth of the axis away from the middle. */
 export const PEDESTALS = Object.freeze([
@@ -30,7 +31,7 @@ export const PEDESTALS = Object.freeze([
 ]);
 /** Pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_SPHINX]`). */
 const PED = { top: 1.25, along: 3.0, across: 1.3 };
-/** Sphinx length (kit `sphinx`: height of the head 0.62 l, with the crown 0.84 l). */
+/** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: top of the crown at 0.76 l). */
 const L = 2.5;
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Сфинкс» (NE, NW, SE, SW). */
 const OSM_STATUES = [[-1013.4, -2420.29], [-1056.86, -2440.58], [-1006.74, -2483.09], [-1050.77, -2503.04]];
@@ -58,23 +59,17 @@ export function build(k, env) {
   const g = k.geo(env);
   const iron = k.M.iron, gold = k.M.gold;
   const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
-  const h = L / 2.1; // the kit's height unit for a sphinx of length L
   for (const p of PEDESTALS) {
     const f = frameOf(p, C);
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, granite, PED));
     g.mat(iron);
-    // beyond the near level (600 m and more) a sphinx is a pair of blocks
-    g.withLod(g.near ? 'near' : 'far', () => g.sphinx({ l: L }));
-    if (g.near) {
-      // the gilded head-dress over the iron one of the kit (the same nemes, a shade larger) and a low crown
-      g.mat(gold);
-      g.push().at(0, 0, L * 0.215).scale(1.04, 1.01, 1.04);
-      g.lathe({ profile: [[h * 0.3, h * 0.78], [h * 0.26, h * 1.0], [h * 0.19, h * 1.22], [0, h * 1.3]], sides: 4, start: 45 });
-      g.pop();
-      g.lathe({ profile: [[h * 0.12, h * 1.27], [h * 0.15, h * 1.45], [h * 0.11, h * 1.5], [h * 0.07, h * 1.58], [0, h * 1.6]], z: L * 0.23, segments: g.seg(8, 5) });
-      g.tube({ path: [[0, h * 1.18, L * 0.215 + h * 0.2], [0, h * 1.26, L * 0.215 + h * 0.25], [0, h * 1.33, L * 0.215 + h * 0.22]], r: h * 0.025, segments: 4 });
-    }
+    // the cast-iron lion body and the woman's face; the head-cloth and the crown gilded
+    g.push().at(0, 0, 0.04 * L);
+    g.flood(1.2);
+    sphinx(g, { l: L, dress: gold, tail: Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1 });
+    g.flood(1);
+    g.pop();
     g.pop();
   }
   return g;

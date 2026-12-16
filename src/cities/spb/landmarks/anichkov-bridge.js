@@ -30,7 +30,7 @@
  * life (2.0 m at the withers), group ≈ 3.4 m. The bronze plaque about the 1941 shell (1972) on the NW pedestal is
  * drawn without its text: the wording is not verified.
  */
-import { fineHorse } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { klodtHorse, athlete, horseSection } from '../../../world/landmark/ext/nevsky/sculpt.js';
 import { hash01 } from '../../../world/landmark/ext/nevsky/russian.js';
 
 const DEG = Math.PI / 180;
@@ -86,64 +86,66 @@ const HORSE_H = 2.0; // at the withers
 const YOUTH_H = 2.2;
 
 /**
- * The four compositions in the group frame: origin = the middle of the pedestal top, +z = where the horse
- * looks (the middle of the bridge), the youth on the +x side. `horse`: place and pose (see the kit's `horse`);
- * `youth`: place, turn, `drop` (how far the figure sinks: kneeling, lying), `roll` (degrees about its own
- * forward axis), pose of the kit's `figure`; `cloth`: where the cloth lies.
+ * The four compositions in the group frame: origin = the middle of the pedestal top, +z = where the horse looks
+ * (the middle of the bridge), the youth on the +x side. `horse`: where the horse stands and its pose (see
+ * `klodtHorse`); `youth`: the pose of `athlete`, with the hands given relative to the bit (`grip`: offsets in
+ * metres from the bit ring on the youth's side, `pole`: where the elbow points); `cloth`: where the cloth lies.
  */
 const GROUPS = {
+  // NW: the horse rears, the youth strides beside its head holding the bridle short with both hands
   walk: {
-    horse: { x: -0.32, z: -0.25, pose: { pitch: 30, FL: [64, -104], FR: [36, -66], HL: [12, -16], HR: [-3, 1], neck: 20 } },
-    youth: { x: 0.5, z: 0.62, ry: -22, drop: 0, roll: 0, pose: { base: 'stride', armR: [118, 38, 30], armL: [112, -22, 34], legR: [-20, 10, 4], legL: [26, 22, 4], lean: 4, look: -28, bow: -14 } },
-    cloth: 'back',
+    horse: { x: -0.3, z: -0.55, pose: { pitch: 26, drop: 0.02, FL: [100, -112, 30], FR: [46, -70, 30], HL: [-0.28, -8], HR: [-0.42, 2], neck: 60, arch: 0.05, turn: 12, head: 24, ears: 0.6, mouth: 10, tail: { ground: false, lift: 10 } } },
+    youth: {
+      pelvis: { p: [0.62, 1.04, 0.62], yaw: -28, lean: -6, roll: -4 },
+      spine: { bend: -6, twist: -18, side: 6 },
+      head: { yaw: -20, nod: -14 },
+      grip: { R: [0.05, -0.05, -0.18], L: [0.1, -0.34, -0.3] },
+      poles: { R: [1, -0.6, -0.4], L: [1, -0.8, 0.2] },
+      feet: { R: { at: [0.82, 0.07, 0.05], pole: [0.2, 0, 1], dir: [-0.2, 0, 1], toe: 30 }, L: { at: [0.5, 0.07, 1.12], pole: [0, 0.2, 1], dir: [-0.3, 0, 1] } },
+    },
+    cloth: 'ground',
   },
+  // SW: the horse rears higher, head thrown back; the youth, feet braced wide, hauls on the rein with his weight
   haul: {
-    horse: { x: -0.3, z: -0.55, pose: { pitch: 47, FL: [80, -118], FR: [54, -98], HL: [14, -18], HR: [-5, 2], neck: 34 } },
-    youth: { x: 0.42, z: 1.12, ry: 205, drop: 0.04, roll: 0, pose: { base: 'stand', armR: [104, 8, 14], armL: [98, 22, 22], legR: [26, 10, 15], legL: [-26, 16, 13], lean: -16, twist: -8, look: 8, bow: -18 } },
+    horse: { x: -0.3, z: -0.7, pose: { pitch: 44, drop: 0.07, FL: [108, -128, 40], FR: [86, -112, 36], HL: [-0.22, -20], HR: [-0.38, -14], neck: 74, arch: 0.02, turn: 18, head: 92, ears: -0.6, mouth: 24, tail: { ground: true, swing: 10 } } },
+    youth: {
+      pelvis: { p: [0.5, 0.94, 1.15], yaw: 196, lean: -24, roll: 6 },
+      spine: { bend: 10, twist: 12, side: -4 },
+      head: { yaw: 10, nod: -24 },
+      grip: { R: [0.05, -0.12, 0.05], L: [0.12, -0.32, 0.2] },
+      poles: { R: [1, -0.5, 0.3], L: [1, -1, 0.4] },
+      feet: { R: { at: [0.18, 0.07, 1.62], pole: [0, 0.3, -1], dir: [0.1, 0, -1], toe: 0 }, L: { at: [0.86, 0.07, 0.52], pole: [0.2, 0.2, -1], dir: [0.3, 0, -1], toe: 18 } },
+    },
     cloth: 'ground',
   },
+  // SE: the youth thrown to the ground on one hip, propped on one arm, the other still gripping the rein
   thrown: {
-    horse: { x: -0.2, z: -0.7, pose: { pitch: 44, FL: [70, -112], FR: [40, -86], HL: [12, -16], HR: [-6, 2], neck: 24 } },
-    youth: { x: 0.36, z: 0.95, ry: 160, drop: 0.43, roll: 16, pose: { base: 'stand', armR: [150, 18, 16], armL: [-34, 30, 8], legR: [88, 4, 10], legL: [118, -100, 14], lean: -40, look: -16, bow: -24 } },
+    horse: { x: -0.25, z: -0.85, pose: { pitch: 48, drop: 0.08, FL: [96, -120, 36], FR: [120, -136, 30], HL: [-0.2, -22], HR: [-0.34, -16], neck: 64, arch: 0.06, turn: 22, head: 52, ears: -0.8, mouth: 20, tail: { ground: true, swing: -12 } } },
+    youth: {
+      pelvis: { p: [0.42, 0.2, 1.0], yaw: 170, lean: -52, roll: 14 },
+      spine: { bend: 18, twist: -16, side: -6 },
+      head: { yaw: -16, nod: -18, tilt: 8 },
+      grip: { R: [0.06, -0.15, -0.02], L: null },
+      poles: { R: [1, -0.4, 0.2], L: [0.6, 0.4, 1] },
+      handL: [0.92, 0.12, 1.5],
+      feet: { R: { at: [0.05, 0.07, 1.82], pole: [0, 0.6, -0.4], dir: [0, 0, -1], toe: -30 }, L: { at: [0.78, 0.07, 1.95], pole: [0.4, 1, 0], dir: [0.2, 0, -1], toe: -10 } },
+    },
     cloth: 'ground',
   },
+  // NE: the youth kneels on one knee holding the rein with both hands; the horse is nearly mastered
   kneel: {
-    horse: { x: -0.25, z: -0.5, pose: { pitch: 18, FL: [52, -88], FR: [14, -22], HL: [6, -8], HR: [-6, 2], neck: -4 } },
-    youth: { x: 0.48, z: 0.98, ry: 208, drop: 0.235, roll: 0, pose: { base: 'stand', armR: [86, 10, 30], armL: [80, 28, 38], legR: [86, -86, 8], legL: [-6, 94, 6], lean: -6, look: 4, bow: -12 } },
-    cloth: 'back',
+    horse: { x: -0.32, z: -0.5, pose: { pitch: 14, drop: 0.01, FL: [62, -84, 30], FR: [12, -10, 28], HL: [-0.3, -2], HR: [-0.44, 4], neck: 36, arch: 0.07, turn: 24, head: 18, ears: 0.2, mouth: 12, tail: { ground: false, lift: -10, swing: 8 } } },
+    youth: {
+      pelvis: { p: [0.5, 0.66, 1.2], yaw: 200, lean: -10, roll: 0 },
+      spine: { bend: 8, twist: 10 },
+      head: { yaw: 8, nod: -10 },
+      grip: { R: [0.06, -0.14, 0.05], L: [0.1, -0.38, 0.22] },
+      poles: { R: [1, -0.6, 0.2], L: [1, -0.8, 0.2] },
+      feet: { R: { at: [0.32, 0.07, 1.68], pole: [0, -0.3, -1], dir: [0, 0, 1], toe: 50 }, L: { at: [0.72, 0.07, 0.66], pole: [0, 0.3, -1], dir: [0.1, 0, -1] } },
+    },
+    cloth: 'ground',
   },
 };
-
-/**
- * Where the bit of `fineHorse` is (the horse's frame: standing on the origin, facing +z), so that the reins
- * meet the mouth. Mirrors the construction of the neck and head in `fineHorse`.
- */
-function mouthOf(h, P) {
-  const hipY = h * 0.66, hipZ = -h * 0.36;
-  const nk = (P.neck || 0) * DEG;
-  const n1y = h * (1.2 + 0.04 * Math.sin(nk)) - hipY, n1z = h * (0.6 + 0.06 * Math.sin(nk)) - hipZ;
-  const a0y = n1y + h * 0.03, a0z = n1z - h * 0.01;
-  const my = a0y + 0.82 * (-h * 0.27) - h * 0.02, mz = a0z + 0.82 * (h * 0.22);
-  const p = (P.pitch || 0) * DEG;
-  return [0, hipY + Math.cos(p) * my + Math.sin(p) * mz, hipZ - Math.sin(p) * my + Math.cos(p) * mz];
-}
-
-/**
- * The hoof soles of the front legs of `fineHorse` (pitched hip frame), with their direction, for horseshoes.
- * Mirrors the leg construction in `fineHorse`.
- */
-function frontSoles(h, P) {
-  const pr = (P.pitch || 0) * DEG;
-  const dirAt = (a) => [0, -Math.cos(a - pr), Math.sin(a - pr)];
-  const out = [];
-  for (const [x, A] of [[-h * 0.1, P.FR], [h * 0.1, P.FL]]) {
-    const p0 = [x, h * 0.62 - h * 0.66, h * 0.3 + h * 0.36];
-    const d1 = dirAt(A[0] * DEG), d2 = dirAt((A[0] + A[1]) * DEG);
-    const end = [x, p0[1] + d1[1] * h * 0.3 + d2[1] * h * 0.26, p0[2] + d1[2] * h * 0.3 + d2[2] * h * 0.26];
-    out.push({ p: [x, end[1] + d2[1] * h * 0.067, end[2] + d2[2] * h * 0.067], d: d2 });
-  }
-  return out;
-}
 
 /** A sheet through a grid of points `rows[i][j]` (both faces), for cloths. */
 function sheet(g, rows) {
@@ -163,35 +165,33 @@ function upQuad(g, a, b, c, d) {
   else g.quad(d, c, b, a);
 }
 
-/** Body of `fineHorse` round its back (z, centre y, half width, half height; in h, horse frame). */
-const BACK = [[-0.2, 0.755, 0.19, 0.215], [-0.04, 0.745, 0.2, 0.225], [0.12, 0.755, 0.205, 0.23], [0.26, 0.785, 0.185, 0.225]];
-
 /**
- * The cloth thrown over the horse's back (pitched hip frame of `fineHorse`): it follows the barrel over the top
- * and falls in two flaps down the flanks.
+ * The cloth thrown over the horse's back: it follows the barrel of `klodtHorse` over the top and falls in two
+ * flaps down the flanks. `H` is the horse's returned `body(x, y, z)` (rest coordinates in h → current frame).
  */
-function backCloth(g, h, seed) {
+function backCloth(g, h, body, seed) {
   const cols = g.near ? 12 : 6;
-  const e = 2 / 2.3; // the superellipse of the body sections
+  const e = 2 / 2.3;
   const rows = [];
-  for (let i = 0; i < BACK.length; i++) {
-    const [z, yc, rx, ry] = BACK[i];
+  for (const z of [-0.22, -0.08, 0.06, 0.18]) {
+    const s = horseSection(z);
     const row = [];
     for (let j = 0; j <= cols; j++) {
-      const s = (j / cols) * 2 - 1;
-      const a = (Math.max(-1, Math.min(1, s / 0.62)) * 82) * DEG;
+      const u = (j / cols) * 2 - 1;
+      const a = (Math.max(-1, Math.min(1, u / 0.62)) * 84) * DEG;
       const sx = Math.sign(Math.sin(a)) * Math.pow(Math.abs(Math.sin(a)), e), sy = Math.pow(Math.abs(Math.cos(a)), e);
-      const off = h * 0.018;
-      let x = sx * (rx * h + off), y = yc * h + sy * (ry * h + off);
-      const flap = Math.max(0, Math.abs(s) - 0.62) / 0.38; // 0 on the back, 1 at the hem
-      const wob = (hash01(seed + i, j) - 0.5) * h * 0.025;
-      x += Math.sign(s) * flap * h * 0.02 + (flap ? wob * 0.5 : 0);
-      y -= flap * h * 0.2 + (flap ? Math.abs(wob) : 0);
-      row.push([x, y - h * 0.66, z * h + h * 0.36 + flap * wob]);
+      const off = 0.018;
+      let x = sx * (s.w + off), y = s.y + sy * (s.hh + off);
+      const flap = Math.max(0, Math.abs(u) - 0.62) / 0.38; // 0 on the back, 1 at the hem
+      const wob = (hash01(seed + Math.round(z * 100), j) - 0.5) * 0.03;
+      x += Math.sign(u) * flap * 0.025 + (flap ? wob * 0.5 : 0);
+      y -= flap * 0.2 + (flap ? Math.abs(wob) : 0);
+      row.push(body(x, y, z + flap * wob));
     }
     rows.push(row);
   }
-  sheet(g, rows);
+  // one smooth skin, its outer side out (the underside of the flaps faces the flank)
+  g.loft({ rings: rows, closed: false, smooth: true });
 }
 
 /** A cloth lying crumpled on the pedestal top round (x, z): an irregular patch with a fold or two. */
@@ -218,40 +218,33 @@ function groundCloth(g, x, z, R, seed) {
   }
 }
 
-/** A horseshoe on the sole `s` (pitched hip frame), near level only. */
-function shoe(g, s, h) {
-  g.push().at(s.p[0], s.p[1], s.p[2]).aim(s.d[0], s.d[1], s.d[2]);
-  const r = h * 0.007;
-  const prof = [];
-  for (let i = 0; i <= 4; i++) {
-    const t = (-90 + 45 * i) * DEG;
-    prof.push([h * 0.04 + r * Math.cos(t), r * Math.sin(t)]);
-  }
-  g.lathe({ profile: prof, segments: 10, sweep: 250, start: -35 });
-  g.pop();
+/** Noseband and cheek straps of the bridle, from the head frame that `klodtHorse` returns (near). */
+function bridle(g, K, h) {
+  const at = (t, up, side) => [
+    K.poll[0] + K.headDir[0] * t * K.headLen + K.headUp[0] * up * h + K.headSide[0] * side * h,
+    K.poll[1] + K.headDir[1] * t * K.headLen + K.headUp[1] * up * h + K.headSide[1] * side * h,
+    K.poll[2] + K.headDir[2] * t * K.headLen + K.headUp[2] * up * h + K.headSide[2] * side * h,
+  ];
+  const ringAt = (t, w, d, up) => {
+    const pts = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      pts.push(at(t, up + Math.sin(a) * (d + 0.008), Math.cos(a) * (w + 0.008)));
+    }
+    return pts;
+  };
+  g.tube({ path: ringAt(0.7, 0.05, 0.064, -0.002), r: 0.012, segments: 4, closed: true });
+  g.tube({ path: ringAt(0.04, 0.056, 0.075, 0.0), r: 0.012, segments: 4, closed: true });
+  for (const s of [-1, 1]) g.tube({ path: [at(0.06, 0.0, s * 0.066), at(0.4, -0.01, s * 0.056), at(0.7, -0.005, s * 0.058)], r: 0.011, segments: 4 });
+  // the bit rings
+  for (const p of K.bit) g.ball({ r: 0.03, x: p[0], y: p[1], z: p[2], segments: 6, rings: 4 });
 }
 
-/** Noseband, browband and cheek straps of the bridle (pitched hip frame of `fineHorse`). */
-function bridle(g, h, P, M) {
-  const hipY = h * 0.66, hipZ = -h * 0.36;
-  const nk = (P.neck || 0) * DEG;
-  const n1 = [h * (1.2 + 0.04 * Math.sin(nk)) - hipY, h * (0.6 + 0.06 * Math.sin(nk)) - hipZ];
-  const a0 = [n1[0] + h * 0.03, n1[1] - h * 0.01];
-  const d = [-h * 0.27, h * 0.22];
-  const at = (t) => [0, a0[0] + d[0] * t, a0[1] + d[1] * t];
-  const len = Math.hypot(d[0], d[1]);
-  g.mat(M.bronzeDark);
-  for (const [t, R, rr] of [[0.12, 0.075, 0.009], [0.72, 0.06, 0.01]]) {
-    const p = at(t);
-    g.push().at(p[0], p[1], p[2]).aim(0, d[0] / len, d[1] / len);
-    g.torus({ R: R * h, r: rr * h, tube: 4, segments: 12 });
-    g.pop();
-  }
-  // cheek straps down both sides of the face from the browband to the noseband
-  for (const s of [-1, 1]) {
-    const p0 = at(0.12), p1 = at(0.72);
-    g.tube({ path: [[s * h * 0.07, p0[1], p0[2]], [s * h * 0.06, p1[1], p1[2]]], r: h * 0.008, segments: 4 });
-  }
+/** A horseshoe on a hoof sole (near level): a thin arc round the toe. */
+function shoe(g, tip, h) {
+  g.push().at(tip[0], tip[1] - 0.012 * h, tip[2]);
+  g.torus({ R: 0.042 * h, r: 0.007 * h, segments: 10, tube: 4, half: true });
+  g.pop();
 }
 
 /**
@@ -260,54 +253,61 @@ function bridle(g, h, P, M) {
  */
 function tamer(g, o, M) {
   const G = GROUPS[o.kind];
-  const h = HORSE_H, H = YOUTH_H;
-  const mG = g.m;
+  const h = HORSE_H;
   g.mat(M.bronze);
+  if (!g.near) {
+    // beyond the near distance (600 m) the kit's horse and figure keep the silhouette, the shadow and the
+    // reflection at a tenth of the triangles
+    const HP = G.horse.pose;
+    g.push().at(G.horse.x, 0, G.horse.z);
+    g.horse({ h, pose: { pitch: HP.pitch, FL: HP.FL.slice(0, 2), FR: HP.FR.slice(0, 2) } });
+    g.pop();
+    const Y = G.youth;
+    const s = Math.min(1, Y.pelvis.p[1] / 1.1);
+    g.push().at(Y.pelvis.p[0], 0, Y.pelvis.p[2]).rotY(Y.pelvis.yaw).rotX(Y.pelvis.lean * 0.5).scale(1, s, 1);
+    g.figure({ h: YOUTH_H, pose: 'stand', robe: 'none' });
+    g.pop();
+    return;
+  }
   // the horse
-  const P = G.horse.pose;
   g.push().at(G.horse.x, 0, G.horse.z);
-  if (g.near) fineHorse(g, { h, pose: P });
-  else g.horse({ h, pose: P });
-  const mouth = g.local(g.point(...mouthOf(h, P)), mG);
-  if (!g.far && G.cloth === 'back') {
-    g.push().at(0, h * 0.66, -h * 0.36).rotX(-P.pitch);
-    backCloth(g, h, o.seed);
-    g.pop();
-  }
-  if (g.near && o.shod) {
-    g.push().at(0, h * 0.66, -h * 0.36).rotX(-P.pitch);
-    for (const s of frontSoles(h, P)) shoe(g, s, h);
-    g.pop();
-  }
-  // the bridle: the noseband and the browband round the head (near)
+  const mH = g.m;
+  const K = klodtHorse(g, { h, pose: G.horse.pose, seed: o.seed });
+  if (G.cloth === 'back') backCloth(g, h, K.body, o.seed);
   if (g.near) {
-    g.push().at(0, h * 0.66, -h * 0.36).rotX(-P.pitch);
-    bridle(g, h, P, M);
-    g.pop();
+    g.mat(M.bronzeDark);
+    bridle(g, K, h);
+    if (o.shod) for (const t of [K.hoofL, K.hoofR]) shoe(g, t, h);
+    g.mat(M.bronze);
   }
+  // the bit rings in the group frame
+  const toGroup = (p) => [p[0] + G.horse.x, p[1], p[2] + G.horse.z];
+  const bitY = toGroup(K.bit[0]); // the ring on the horse's left (+x), the youth's side
+  const bitF = toGroup(K.bit[1]);
+  void mH;
   g.pop();
   // the youth
   const Y = G.youth;
-  g.push().at(Y.x, 0, Y.z).rotY(Y.ry);
-  if (Y.roll) g.rotZ(Y.roll);
-  if (Y.drop) g.at(0, -Y.drop * H, 0);
-  // Klodt's youths are athletes: a broader, deeper build than the kit's figure
-  g.scale(1.16, 1, 1.12);
-  const f = g.figure({ h: H, pose: Y.pose, robe: 'none' });
-  const hr = g.local(g.point(...f.handR), mG), hl = g.local(g.point(...f.handL), mG);
-  g.pop();
+  const hands = {};
+  for (const k of ['R', 'L']) {
+    if (Y.grip[k]) hands[k] = { at: [bitY[0] + Y.grip[k][0], bitY[1] + Y.grip[k][1], bitY[2] + Y.grip[k][2]], pole: Y.poles[k] };
+  }
+  if (Y.handL) hands.L = { at: Y.handL, pole: Y.poles.L, dir: [0.3, -1, 0.2] };
+  const f = athlete(g, { h: YOUTH_H, pelvis: Y.pelvis, spine: Y.spine, head: Y.head, hands, feet: Y.feet });
   if (G.cloth === 'ground' && g.near) {
-    // under the fallen youth; behind the youth who hauls, where it slid off the horse
-    const at = o.kind === 'thrown' ? [Y.x - 0.15, Y.z - 0.25] : [0.55, -1.2];
+    const at = o.kind === 'thrown' ? [Y.pelvis.p[0] - 0.1, Y.pelvis.p[2] - 0.35] : [0.6, -1.3];
     groundCloth(g, at[0], at[1], 0.5, o.seed);
   }
-  // the reins: from the bit on both sides of the mouth to the hands, with a little sag (near: thin at a distance)
+  // the reins: from the bit rings to the fists, with a little sag
   if (g.near) {
     g.mat(M.bronzeDark);
-    for (const [hand, sx] of [[hr, -1], [hl, 1]]) {
-      const a = [mouth[0] + sx * h * 0.045, mouth[1], mouth[2]];
-      const mid = [(a[0] + hand[0]) / 2, (a[1] + hand[1]) / 2 - 0.08, (a[2] + hand[2]) / 2];
-      g.tube({ path: [a, mid, hand], r: 0.018, segments: 5 });
+    const grips = [];
+    if (Y.grip.R) grips.push([bitY, f.handR]);
+    if (Y.grip.L) grips.push([bitY, f.handL]);
+    if (!Y.grip.L) grips.push([bitF, f.handR]);
+    for (const [a, hand] of grips) {
+      const mid = [(a[0] + hand[0]) / 2, (a[1] + hand[1]) / 2 - 0.06, (a[2] + hand[2]) / 2];
+      g.tube({ path: [a, mid, hand], r: 0.016, segments: 5 });
     }
   }
 }
@@ -327,7 +327,7 @@ function shellScars(g, M, side) {
   for (let i = 0; i < pts.length; i++) {
     const r = 0.035 + hash01(i, 19) * 0.05;
     g.push().at(pts[i][0], pts[i][1], 0.004).rotX(90);
-    g.cyl({ r, r2: r * 0.7, h: 0.012, segments: 6 });
+    g.cyl({ r, r2: r * 0.7, h: 0.005, segments: 6 });
     g.pop();
   }
   g.pop();
@@ -347,7 +347,7 @@ function materials(k) {
   return {
     bronze: k.mat(k.KIND.bronze, '#3B3A33'),
     bronzeDark: k.mat(k.KIND.bronze, '#2E2D27'),
-    scar: k.mat(k.KIND.stone, '#5E4B47'),
+    scar: k.mat(k.KIND.stone, "#4A3C39"),
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 1 }),
   };
 }

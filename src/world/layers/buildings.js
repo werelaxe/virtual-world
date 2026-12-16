@@ -30,6 +30,7 @@ import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
 import { facadeDepthMaterial, FACADE_UNIFORMS } from '../facade/material.js';
 import { MidBatches } from '../facade/midBatch.js';
+import { needlessIn, trackCascades } from '../facade/shadowCull.js';
 
 const NONE = 0;
 const LOADING = 1;
@@ -77,14 +78,17 @@ const smooth = (a, b, x) => {
 
 /**
  * Architectural lighting of the parade fronts, 0..1 (life.md 10.1): it comes on as the sun passes −3° to −4° in the
- * evening and goes off at about 01:00; it does not come back before sunrise.
- * @param {{sunAltitude?: number, time?: number}} env
+ * evening and goes off at about 01:00; it does not come back before sunrise. On the Neva fronts (`neva`) it stays on
+ * to sunrise while the bridges open, in the navigation season (10 April to 30 November, life.md 10.4, §4.10).
+ * @param {{sunAltitude?: number, time?: number, dayOfYear?: number}} env
+ * @param {boolean} [neva]
  * @returns {number}
  */
-export function floodLevel(env) {
+export function floodLevel(env, neva = false) {
   if (!env || !Number.isFinite(env.sunAltitude)) return 0;
   const dark = smooth(-2.8 * DEG, -4.2 * DEG, env.sunAltitude);
   if (dark <= 0) return 0;
+  if (neva && env.dayOfYear >= 100 && env.dayOfYear <= 334) return dark;
   const h = (((env.time || 0) % 24) + 24) % 24;
   // evening and night until 01:00: on; from 01:00 to noon: off (a short fade at 01:00)
   const gate = h >= 12 ? 1 : 1 - smooth(0.92, 1.08, h);
@@ -168,6 +172,20 @@ function worldBox(geometry, tile) {
 }
 
 /**
+ * The night clock of the lit windows, in days: the day of the year plus the hours from noon (life.md 10.5: the state
+ * of a window is seeded with the day of the year). Its whole part numbers the night from noon to noon, so the
+ * windows of one night keep their order from dusk to dawn; the facade shader lets each flat take up the next
+ * night's habits at its own moment within 2.4 hours after noon, so that no window changes with all the others.
+ * @param {{dayOfYear?: number, time?: number}} env
+ * @returns {number}
+ */
+export function nightClock(env) {
+  const day = Number.isFinite(env && env.dayOfYear) ? env.dayOfYear : 172;
+  const h = Number.isFinite(env && env.time) ? env.time : 12;
+  return day + (h - 12) / 24;
+}
+
+/**
  * Make the coming draw of an indexed geometry no draw at all: three.js skips a range that starts past the end of the
  * index without issuing anything, while a range of count 0 is still issued (and costs a draw call with its state
  * changes). The caller restores the range afterwards.
@@ -180,20 +198,29 @@ export function skipDraw(geometry) {
 }
 
 /**
- * Flat mesh in a shadow pass: nothing when the tile is outside the cascade; in a coarse cascade the whole index
- * (the walls hidden behind relief come last).
+ * Flat mesh in a shadow pass: nothing when the tile is outside the cascade or inside the part of the cascade before
+ * that decides alone (facade/shadowCull.js); in a coarse cascade the whole index
+ * (the walls hidden behind relief come last) but for the small roof detail at its front (`shadowFrom`: caps,
+ * hatches, dormers, rails, ladders, a texel or less there).
  */
 function flatBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
   const st = object.userData.facade;
   if (!st) return;
+  let s = 0;
   let n = -1;
-  if (outsideShadowBox(st.box, shadowCamera)) n = 0;
-  else if (st.mask && shadowCamera.right > COARSE_CASCADE) n = st.index0.length;
+  if (outsideShadowBox(st.box, shadowCamera) || needlessIn(st.box, shadowCamera)) n = 0;
+  else if (shadowCamera.right > COARSE_CASCADE && (st.mask || st.shadowFrom)) {
+    s = st.shadowFrom;
+    n = st.index0.length - s;
+  }
   if (n < 0) return;
   st.shadowStart = geometry.drawRange.start;
   st.shadowCount = geometry.drawRange.count;
   if (n === 0) skipDraw(geometry);
-  else geometry.drawRange.count = n;
+  else {
+    geometry.drawRange.start = s;
+    geometry.drawRange.count = n;
+  }
 }
 function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   const st = object.userData.facade;
@@ -534,6 +561,7 @@ export function buildingsLayer(ctx, tiles) {
         group,
         flat,
         index0: flat.geometry.index.array.slice(),
+        shadowFrom: res.mesh.shadowFrom || 0,
         box: worldBox(flat.geometry, tile),
         mask: 0,
         shadowCount: -1,
@@ -561,6 +589,9 @@ export function buildingsLayer(ctx, tiles) {
     /** Called by the tile system every frame: keep the relief ring around the camera. */
     update() {
       FACADE_UNIFORMS.uFacFlood.value = floodLevel(ctx.env);
+      FACADE_UNIFORMS.uFacFloodNeva.value = floodLevel(ctx.env, true);
+      FACADE_UNIFORMS.uFacNights.value = nightClock(ctx.env);
+      trackCascades(ctx.scene);
       if (arrived.length) admit();
       if (!live.size) return;
       const dist = ctx.settings.get('facade.reliefDistance');
