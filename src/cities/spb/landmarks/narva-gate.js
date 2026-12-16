@@ -59,9 +59,10 @@ function face(k, g, M, colPart, back) {
   const { hw, span, spring, ped } = G;
   // the face of the core: from the ground to the entablature, the arch cut through it
   g.mat(M.copper);
-  const arch = { x: 0, y: 0, w: span, h: spring + span / 2, head: 'round' };
+  // the opening (and the face) go 0.3 m under the road so that the bottom reveal of the passage is buried
+  const arch = { x: 0, y: -0.3, w: span, h: spring + span / 2 + 0.3, head: 'round' };
   const niches = g.near ? [-1, 1].map((s) => ({ x: s * WARRIOR_X, y: ped + 2.0, w: 2.0, h: 5.6, head: 'round' })) : [];
-  k.wallOpenings(g, { x0: -hw, y0: 0, w: hw * 2, h: G.colTop, holes: [arch, ...niches], depth: back ? 0 : G.hd * 2, z: 0 });
+  k.wallOpenings(g, { x0: -hw, y0: -0.3, w: hw * 2, h: G.colTop + 0.3, holes: [arch, ...niches], depth: back ? 0 : G.hd * 2, z: 0 });
   if (back) {
     // the vault's soffit coffers seen from below belong to the front's reveal; nothing more here
   }

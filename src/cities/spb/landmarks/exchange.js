@@ -30,7 +30,7 @@ export const meta = {
   ground: 'curb',
   radius: 72,
   height: 32,
-  flood: { color: '#FFE2B8', strength: 1.0 },
+  flood: { color: '#FFE2B8', strength: 0.72 },
   studio: { detail: [0, 22, 40, 34, 20, 8] },
 };
 

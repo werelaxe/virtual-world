@@ -647,10 +647,11 @@ if (facOn) {
       a = max(a, facLine(abs(m.x), 0.035, px));
       a = max(a, step(0.465, m.y));
     } else if (pat == 5) {
-      // a gate leaf: frame, bars, a rail in the middle
+      // a gate leaf: frame, bars, a rail in the middle. The bars are held at about a pixel (they broke into
+      // dashes near the threshold): far away the leaf reads as a dense dark grating, as a real one does.
       float bx = abs(fract(m.x / 0.13) - 0.5) * 0.13;
-      a = facLine(bx, 0.011, px);
-      a = max(a, facLine(abs(fract(m.y / 1.4) - 0.5) * 1.4, 0.03, px));
+      a = facLine(bx, max(0.011, hrX), pxv.x);
+      a = max(a, facLine(abs(fract(m.y / 1.4) - 0.5) * 1.4, max(0.03, hrY), pxv.y));
       a = max(a, step(m.y, 0.5) * 0.9);
     } else {
       float bx = abs(fract(m.x / 0.12) - 0.5) * 0.12;

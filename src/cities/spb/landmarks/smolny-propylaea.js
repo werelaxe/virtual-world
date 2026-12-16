@@ -76,7 +76,7 @@ export function build(k, env) {
     for (const x of xs) {
       for (const z of zs) {
         g.push().at(x, sty, z);
-        column(k, g, { order: 'doric', h: LV.colH, d: LV.colD, stand: 0, capMat: m.col });
+        column(k, g, { order: 'doric', h: LV.colH, d: LV.colD, stand: 0, capMat: m.col, segments: g.near ? 16 : undefined });
         g.pop();
       }
     }
@@ -87,9 +87,26 @@ export function build(k, env) {
     g.box({ w: b.w + 0.3, d: b.d + 0.3, h: LV.ent - 1.35, x: b.cx, z: b.cz, y: yE + 1.35 });
     g.box({ w: b.w - 0.2, d: b.d - 0.2, h: LV.parapet, x: b.cx, z: b.cz, y: yE + LV.ent, open: 'b' });
     if (g.near) {
-      // a fillet under the cornice and guttae-less triglyph blocks would be too fine: a fillet and a band
+      // a fillet under the cornice and one over the architrave
       g.box({ w: b.w - 0.15, d: b.d - 0.15, h: 0.12, x: b.cx, z: b.cz, y: yE + 1.23, open: 'b' });
       g.box({ w: b.w - 0.32, d: b.d - 0.32, h: 0.1, x: b.cx, z: b.cz, y: yE + 0.6, open: 'b' });
+      // triglyphs on the frieze of the outer face and the ends (the face to the avenue carries the inscription)
+      const runs = [
+        [p.side < 0 ? b.x1 - 0.15 : b.x0 + 0.15, b.d - 0.3, p.side < 0 ? 90 : -90],
+        [b.z1 - 0.15, b.w - 0.3, 0],
+        [b.z0 + 0.15, b.w - 0.3, 180],
+      ];
+      for (const [off, len, ry] of runs) {
+        const n = Math.max(2, Math.round(len / 1.05));
+        g.push().at(ry === 90 || ry === -90 ? off : b.cx, 0, ry === 90 || ry === -90 ? b.cz : off).rotY(ry);
+        for (let i = 0; i <= n; i++) {
+          const x = -len / 2 + 0.22 + (i * (len - 0.44)) / n;
+          g.box({ w: 0.42, h: 0.6, d: 0.06, x, y: yE + 0.72, z: 0.02, open: 'kb' });
+          // the two glyphs: dark grooves
+          for (const gx of [-0.07, 0.07]) g.box({ w: 0.05, h: 0.5, d: 0.02, x: x + gx, y: yE + 0.76, z: 0.085, open: 'k' });
+        }
+        g.pop();
+      }
     }
     // the inscription on the frieze of the face towards the avenue
     if (!g.far) {

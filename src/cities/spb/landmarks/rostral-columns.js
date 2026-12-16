@@ -21,6 +21,12 @@ const COLS = [
   { id: -3084697, x: -101.7, z: -0.18, rot: 180, woman: 'Neva', man: 'Volkhov' },
 ];
 
+/**
+ * The granite spheres at the foot of the two ramps of the quay (dossier 59.94467, 30.30666 and 59.94383, 30.30767
+ * [M]), ≈ 2 m across on cubic pedestals; set 1.6 m back from the baked water edge, which runs through them.
+ */
+const SPHERES = [{ x: 54.6, z: 76.6 }, { x: -54.5, z: 76.7 }];
+
 /** Heights, metres. */
 const BASE = 1.8, SLAB = 2.2, PED = 6.0, SHAFT0 = 6.7, SHAFT1 = 26.2, CAP = 27.35, PLAT = 28.3, BOWL = 31.1;
 const R0 = 1.9, R1 = 1.65;
@@ -54,6 +60,7 @@ function palette(k) {
     greenIron: k.mat(KIND.iron, '#2F4339'),
     statue: k.mat(KIND.porous, '#A69C88'),
     door: k.M.wood('#3A2A20'),
+    ball: k.mat(KIND.polished, '#9E7468'),
   };
 }
 
@@ -65,7 +72,29 @@ export function build(k, env) {
     column(g, k, Q, c);
     g.pop();
   }
+  for (const sp of SPHERES) sphere(g, Q, sp);
   return g;
+}
+
+/**
+ * A granite sphere of the quay on its cubic pedestal, where a ramp of the Strelka meets the water. The pedestal is
+ * carried down to the water so that it never floats over the embankment edge.
+ */
+function sphere(g, Q, { x, z }) {
+  const PW = 2.3, PH = 1.35, R = 1.0; // pedestal width and height above the quay, sphere radius [E]
+  g.flood(1);
+  g.mat(Q.granite);
+  g.box({ w: PW + 0.5, h: 0.3, d: PW + 0.5, x, z, y: -0.15 });
+  g.box({ w: PW, h: PH - 0.25 + 2.9, d: PW, x, z, y: -2.9, open: 'b' });
+  g.mat(Q.granitePlain);
+  g.box({ w: PW + 0.24, h: 0.25, d: PW + 0.24, x, z, y: PH - 0.25 });
+  if (g.near) g.box({ w: PW - 0.3, h: 0.08, d: PW - 0.3, x, z, y: PH });
+  // the polished ball on a short neck
+  g.mat(Q.ball);
+  g.cyl({ r: 0.32, r2: 0.45, h: 0.2, x, z, y: PH, segments: g.seg(16, 8, 6) });
+  g.push().at(x, PH + 0.1 + R, z);
+  g.ball({ r: R, y: 0, segments: g.seg(24, 12, 8), rings: g.seg(14, 7, 5) });
+  g.pop();
 }
 
 /** One column in its own frame: +x = outwards (away from the other column), +z = towards the river. */
@@ -255,6 +284,7 @@ function anchor(g, Q, rf) {
 }
 
 export function collision(c) {
+  for (const sp of SPHERES) c.box({ x: sp.x, z: sp.z, w: 2.4, d: 2.4, y0: -0.2, y1: 3.4 });
   for (const col of COLS) {
     c.box({ x: col.x, z: col.z, w: 11.6, d: 11.3, y0: 0, y1: SLAB });
     c.box({ x: col.x, z: col.z, w: 6.1, d: 6.1, y0: SLAB, y1: SHAFT1 });

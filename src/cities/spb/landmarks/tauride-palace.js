@@ -6,9 +6,11 @@
  * a flat green dome on a low drum; one-storey galleries lead to two-storey wings that enclose a wide forecourt
  * towards Shpalernaya Street. Wall `#ECD484`.
  *
- * A blocked-out model on the OSM outline `-3801092` (243 × 166 m, one height of 13.1 m for the whole: so the
- * galleries are drawn two storeys high like the rest, which they are not). The portico stands on the outline's
- * projection in the middle of the north front (25.6 × 5.7 m), the dome over the hall behind it.
+ * A blocked-out model on the OSM outline `-3801092` (243 × 166 m, one height of 13.1 m for the whole). The
+ * outline is cut into pieces by axis-aligned rectangles (`PIECES`): the centre block and the two wings keep the
+ * full height, the two gallery strips that join them along the forecourt (≈ 40 × 14 m each) are drawn one storey
+ * high [E: 7.4 m]. The portico stands on the outline's projection in the middle of the north front
+ * (25.6 × 5.7 m), the dome over the hall behind it.
  *
  * Estimated [E]: storey heights, the portico (six columns at 3.7 m, 10.4 m high, pediment 3.2 m), the drum (r 10 m,
  * 13.1–15.6 m) and the dome (5 m, `#5C7A68`), its place (13 m behind the portico).
@@ -38,6 +40,93 @@ const COLORS = { wall: '#ECD484', trim: '#F4F1E8', plinth: '#8D918C', roof: '#6E
 /** The portico on the projection of the north front: its x range, the wall behind, the front. */
 const POR = { x0: -17.7, x1: 7.9, back: 23.5, front: 29.1, n: 6, step: 3.7, d: 1.1, h: 10.4 };
 const DOME = { x: -4.9, z: 10.5, r: 10.0, y0: LV.top, y1: 15.6, h: 5.0 };
+
+/** Gallery levels: one tall storey under a plain cornice [E]. */
+const LV_GAL = { plinth: 0.8, base: 0, cornice: 6.2, entH: 0.9, top: 7.4 };
+const INF = 1e6;
+/**
+ * The pieces of the outline in the model frame, as rectangles [x0, x1, z0, z1]: `low` = a gallery. The cut lines
+ * keep clear of the real walls (the centre's side walls at x −35.4…−35.1 and 26.4…26.6, the side wings' walls at
+ * x −86.0 and 71.4…71.6) so that no piece gets a sliver of wall.
+ */
+const PIECES = [
+  { r: [-INF, -85.8, -INF, INF] }, // west wing
+  { r: [-85.8, -35.45, 24.6, INF] }, // west wing, its arm along the forecourt
+  { r: [-85.8, -35.45, -INF, 0] }, // the south-west annex of the centre
+  { r: [-85.8, -35.45, 0, 24.6], low: true }, // west gallery
+  { r: [-35.45, 26.7, -INF, INF] }, // the centre with the portico and the dome
+  { r: [26.7, 71.3, -INF, 0] }, // the east bulge of the centre
+  { r: [26.7, 71.3, 0, 24.6], low: true }, // east gallery
+  { r: [26.7, 71.3, 24.6, INF] }, // east wing, its arm along the forecourt
+  { r: [71.3, INF, -INF, INF] }, // east wing
+];
+
+/** Sutherland–Hodgman: the part of a ring inside the rectangle `[x0, x1, z0, z1]`. */
+function clipRect(ring, [x0, x1, z0, z1]) {
+  let pts = ring;
+  const planes = [[0, x0, 1], [0, x1, -1], [1, z0, 1], [1, z1, -1]];
+  for (const [ax, v, sg] of planes) {
+    if (Math.abs(v) >= INF) continue;
+    const out = [];
+    const ins = (p) => sg * (p[ax] - v) >= 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const ia = ins(a), ib = ins(b);
+      if (ia) out.push(a);
+      if (ia !== ib) {
+        const t = (v - a[ax]) / (b[ax] - a[ax]);
+        const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        q[ax] = v;
+        out.push(q);
+      }
+    }
+    pts = out;
+    if (pts.length < 3) return null;
+  }
+  return pts;
+}
+
+/** The outline cut into its pieces: `[{ low, env, ring }]` with an env whose `outline(ID)` is the piece. */
+function pieces(env) {
+  const o = env.outline(ID);
+  if (!o) return [];
+  const inR = (h, [x0, x1, z0, z1]) => {
+    const cx = h.reduce((a, p) => a + p[0], 0) / h.length, cz = h.reduce((a, p) => a + p[1], 0) / h.length;
+    return cx >= x0 && cx < x1 && cz >= z0 && cz < z1;
+  };
+  const out = [];
+  for (const P of PIECES) {
+    const ring = clipRect(o.ring, P.r);
+    if (!ring) continue;
+    const e = Object.create(env);
+    const piece = { ...o, ring, holes: o.holes.filter((h) => inR(h, P.r)) };
+    e.outline = (id) => (id === ID ? piece : env.outline(id));
+    out.push({ low: !!P.low, env: e, ring });
+  }
+  return out;
+}
+
+/** Specs of every piece: tall pieces see the other tall ones as neighbours (their cuts are party walls and get no
+ * facade), so a tall wall over a gallery roof keeps its windows; a gallery sees every other piece. */
+function pieceSpecs(env) {
+  const ps = pieces(env);
+  return ps.map((p) => ({
+    env: p.env,
+    spec: {
+      ...(p.low ? galSpec() : spec()),
+      neighbours: ps.filter((q) => q !== p && (p.low || !q.low)).map((q) => q.ring),
+    },
+  }));
+}
+
+const galSpec = () => ({
+  ids: [ID],
+  colors: COLORS,
+  levels: LV_GAL,
+  storeys: [{ sill: 1.3, w: 1.8, h: 3.8, head: 'round', sw: 0.14 }],
+  bay: 4.4,
+  courtMin: 12,
+});
 
 const inPortico = (e) => e.mid[1] > POR.back + 0.3 && e.mid[0] > POR.x0 - 0.5 && e.mid[0] < POR.x1 + 0.5;
 
@@ -125,13 +214,13 @@ export function build(k, env) {
     glass: k.M.glass,
     dark: k.mat(k.KIND.flat, '#3B3A36'),
   };
-  buildBlock(k, g, env, spec());
+  for (const p of pieceSpecs(env)) buildBlock(k, g, p.env, p.spec);
   portico(k, g, M);
   dome(k, g, M);
   return g;
 }
 
 export function collision(c, env) {
-  blockCollision(c, env, spec());
+  for (const p of pieceSpecs(env)) blockCollision(c, p.env, p.spec);
   c.cylinder({ x: DOME.x, z: DOME.z, r: DOME.r, n: 16, y0: LV.top, y1: DOME.y1 + DOME.h });
 }

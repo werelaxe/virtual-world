@@ -9,7 +9,10 @@
  * Per near tile two meshes: one merged body (plates, boards, brackets...) and one instanced list of glyph quads
  * on a shared signed-distance-field atlas drawn at start from the system fonts. Both are built in a worker
  * (`signage.tile`), both fade out with distance (setting `signage.distance`); `signage.density` scales the
- * optional things.
+ * optional things. Stair plates, intercoms and service plates are drawn per quarter of a tile and only within
+ * `closeDistance` (a third of the draw distance). After dark every shop window of the tiles in range adds a point
+ * source to the lamp light (`ctx.world.lampLight.addSource`, when the lamps system runs): the warm band its
+ * light throws on the pavement (life.md 10.3, `SPILL`).
  *
  * ## Writing your own lettering with the atlas
  *
@@ -40,9 +43,9 @@ const HOLIDAYS = [[121, 129], [147, 147], [163, 163], [308, 308]];
  * Light of the lit shop windows on the pavement (life.md 10.3: 3-4 m in front): a point source of the lamp light
  * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`). `I` per 2.5 m of
  * glass at the share of shops that are lit (the facade shader picks which; the pavement gets the mean), `R` its
- * pool. A lamp pool on the ground is about 2.5; this gives about 0.5 at the glass.
+ * pool. The ground under a street lamp gets about 2.5; this gives about 1 at the foot of the glass, 0.3 at 3 m.
  */
-const SPILL = { I: 2.2, R: 4.5, color: 0xffe2bc };
+const SPILL = { I: 5, R: 5, color: 0xffd9a8 };
 
 const sys = {
   id: 'signage',
