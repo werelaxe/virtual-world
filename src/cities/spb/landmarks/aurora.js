@@ -34,7 +34,7 @@ export const meta = {
   ground: -2.6,
   radius: 66,
   height: 41,
-  flood: { color: '#FFF4E0', strength: 0.8 },
+  flood: { color: '#FFF4E0', strength: 0.55 },
   studio: { detail: [0, 10, 40, 34, 60, 14] },
 };
 
@@ -117,7 +117,8 @@ function hullSkin(g, zs, ya, yb, closeEnd) {
 export function build(k, env) {
   const g = k.geo(env);
   const Q = palette(k);
-  g.flood(0.9);
+  // the floodlights from the quay graze the grey hull; at 0.9 it burned to white at night (c-aurora-night)
+  g.flood(0.5);
   hull(g, Q);
   superstructure(g, Q);
   funnels(g, Q);
