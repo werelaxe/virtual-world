@@ -175,8 +175,13 @@ export function tagPaint(c) {
   const key = (c[0] << 16) | (c[1] << 8) | c[2];
   let out = tagPaintCache.get(key);
   if (out) return out;
-  const [h, s, v] = hsvOf(c);
+  let [h, s, v] = hsvOf(c);
   if (s > 0.55) {
+    // a pure web colour names a hue only: look for a middling paint of that hue
+    if (s >= 0.85) {
+      s = 0.62;
+      v = Math.min(v, 0.72);
+    }
     const fam = s < 0.12 ? 'N' : h < 20 || h >= 330 ? 'R' : h < 70 ? 'Y' : h < 175 ? 'G' : h < 260 ? 'B' : 'L';
     const cands = v < 0.6 && fam !== 'N' ? TAG_FAMILIES[fam].concat(DULL) : TAG_FAMILIES[fam];
     let best = null;
