@@ -358,6 +358,21 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
   vec3 lampCol = mix(lamp, lamp * curCol * 1.6, cur * 0.6);
+  // life.md 10.5: from the pavement one looks up at the ceiling and the lamp under it. In a third of the lit flats
+  // a chandelier, in a quarter a pendant or a bare bulb hangs in sight near the top of the window; tulle veils it.
+  // Smaller than a pixel it gives its average and no sparkle.
+  float bulb = 0.0;
+  if (lit == 0) {
+    float u = fract(h.x * 7.31 + h.z * 3.17);
+    if (u < 0.58) {
+      bool chand = u < 0.33;
+      float r = chand ? 0.085 : 0.04;
+      vec2 c = vec2((0.5 + 0.2 * (h.y - 0.5)) * size.x, size.y - 0.2 - 0.22 * fract(u * 9.7));
+      vec2 d = (p - c) * vec2(chand ? 0.7 : 1.0, 1.0);
+      float pr = max(px, 1e-4);
+      bulb = (1.0 - smoothstep(r - pr, r + pr, length(d))) * min(1.0, (r * r) / (pr * pr)) * (1.0 - 0.65 * cur);
+    }
+  }
   // glass: mirror of the sky, a little different in every pane of old glass
   vec3 Nw = normalize(N + 0.02 * vec3(h.x - 0.5, h.y - 0.5, h.z - 0.5));
   vec3 R = reflect(-V, Nw);
@@ -392,7 +407,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 2.0), vec3(0.05));
   vec3 gT = mix(gN * gN * 1.7, goodsTint, dayShop);
   vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.45 + 0.55 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
-  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * roomLight + step(0.01, on) * spots * lampCol * 1.6);
+  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * (roomLight + bulb * lampCol * 1.8) + step(0.01, on) * spots * lampCol * 1.6);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
   return mix(mix(inside * recess, painted, pane.y), frameCol, bars);
