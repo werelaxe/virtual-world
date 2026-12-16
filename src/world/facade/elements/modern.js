@@ -20,7 +20,7 @@ export const lin = (c) => {
   return [srgbToLinearByte(v[0]), srgbToLinearByte(v[1]), srgbToLinearByte(v[2])];
 };
 const segHash = (seg) => (seg.key * 37 + 11) & 255;
-const winBits = (head, lit, treat) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4);
+const winBits = (head, lit, treat, office = false) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4) | (office && (lit & 3) === 0 ? 128 : 0);
 
 const SLAB = lin('#a9a7a0');
 const STEEL = lin('#5d6164');
@@ -179,7 +179,7 @@ export function roundTower(E, seg, xc, r, y0, y1, col, mat, glass) {
       }
       for (const g of glass.wins) {
         W.surf(SURF_WINDOW, 0, vp.colors.frame).col(col);
-        W.cell(len / 0.02, (g.y1 - g.y0) / 0.04, i, segHash(seg)).win(g.fi, winBits(0, g.lit, 0), glass.glz, 0);
+        W.cell(len / 0.02, (g.y1 - g.y0) / 0.04, i, segHash(seg)).win(g.fi, winBits(0, g.lit, 0, vp.office), glass.glz, 0);
         W.quad([ua, g.y0, wa - 0.03, ub, g.y0, wb - 0.03, ub, g.y1, wb - 0.03, ua, g.y1, wa - 0.03], [nu, 0, nw], [0, 0, 1, 0, 1, 1, 0, 1]);
       }
     } else {
@@ -272,7 +272,7 @@ export function modernBalcony(E, seg, b) {
     const flags = keep ? 8 : 0; // bit 6 of aWin.z: the shader keeps this joinery as it is
     W.target(E.shell);
     W.surf(SURF_WINDOW, 0, frame).col(screenCol);
-    W.cell(wd / 0.02, (gy1 - gy0) / 0.04, b.k0 * 2 + 1, segHash(seg)).win(b.fi, winBits(0, lit, 0), glz | (flags << 3), 0);
+    W.cell(wd / 0.02, (gy1 - gy0) / 0.04, b.k0 * 2 + 1, segHash(seg)).win(b.fi, winBits(0, lit, 0, vp.office), glz | (flags << 3), 0);
     W.face(x0, gy0, x1, gy1, d, 0, 0, 1, 1);
     if (relief || d > 0.7) {
       W.cell(d / 0.02, (gy1 - gy0) / 0.04, b.k0 * 2, segHash(seg));
@@ -303,7 +303,7 @@ export function modernBalcony(E, seg, b) {
       const wy1 = Math.min(capY - 0.25, wy0 + 0.9);
       if (wy1 - wy0 > 0.4) {
         W.surf(SURF_WINDOW, 0, 0).col(pc);
-        W.cell((wx1 - wx0) / 0.02, (wy1 - wy0) / 0.04, b.k0 * 2 + 1, segHash(seg)).win(b.fi, winBits(0, LIT_HOME, 0), GLZ_PLASTIC, 0);
+        W.cell((wx1 - wx0) / 0.02, (wy1 - wy0) / 0.04, b.k0 * 2 + 1, segHash(seg)).win(b.fi, winBits(0, LIT_HOME, 0, vp.office), GLZ_PLASTIC, 0);
         W.face(wx0, wy0, wx1, wy1, d + 0.005, 0, 0, 1, 1);
       }
       if (!b.capped) {

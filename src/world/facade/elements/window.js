@@ -8,7 +8,7 @@ import { MAT_PLASTER, HEAD_ROUND, HEAD_SEG, HEAD_FLAT, T_BAND, T_ARCH, T_SANDRIK
 import { ZINC } from '../colors.js';
 
 const segHash = (seg) => (seg.key * 37 + 11) & 255;
-const winBits = (head, lit, treat) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4);
+const winBits = (head, lit, treat, office = false) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4) | (office && (lit & 3) === 0 ? 128 : 0);
 
 /** Rise of the arched part of a window head. */
 export function headRise(head, width, height) {
@@ -43,7 +43,7 @@ export function windowRelief(E, seg, w, fi, ya, yb) {
   // Glass and frame.
   W.target(E.shell);
   W.surf(SURF_WINDOW, 0, vp.colors.frame).col(lin.wall);
-  W.cell(wd / 0.02, ht / 0.04, w.k, segHash(seg)).win(fi, winBits(w.head, w.lit, w.treat), glz | (flags << 3), rise / 0.02);
+  W.cell(wd / 0.02, ht / 0.04, w.k, segHash(seg)).win(fi, winBits(w.head, w.lit, w.treat, vp.office), glz | (flags << 3), rise / 0.02);
   W.face(x0, y0, x1, y1, -d, 0, 0, 1, 1);
   if (rise > 0) {
     W.surf(SURF_CUT, mat).col(front ? (fi === 0 && vp.wallMat === MAT_PLASTER ? lin.ground : lin.wall) : lin.court);

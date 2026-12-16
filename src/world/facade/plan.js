@@ -39,6 +39,14 @@ export const LIT_HOME = 0;
 export const LIT_STAIR = 1;
 export const LIT_SHOP = 2;
 export const LIT_NEVER = 3;
+/**
+ * Kinds whose windows keep office hours (life.md 10.5): lit 08:00-19:00 in the dark season, then dark but for a
+ * guard's window and a cleaner going up floor by floor until 21:00. Their home windows carry bit 128 of `aWin.y`.
+ */
+export const OFFICE_KINDS = new Set([
+  'office', 'commercial', 'government', 'civic', 'public', 'school', 'kindergarten', 'college', 'university',
+  'museum', 'library', 'research',
+]);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (range, t) => range[0] + (range[1] - range[0]) * t;
@@ -540,6 +548,7 @@ function baseWindowAt(vp, seg, k, fi) {
  * @property {number[][]} rings @property {number[][]} flags
  * @property {Object[]} segs planned segments (see `ringSegments`, plus `N`, `a`, `m0`, `cols`, `open`, `balc`, `bays`)
  * @property {boolean} blank no windows at all
+ * @property {boolean} office its home windows keep office hours (`OFFICE_KINDS`)
  */
 
 function planVolumeShape(vol, ctx) {
@@ -604,7 +613,7 @@ function planVolumeShape(vol, ctx) {
   }
   const B = ctx.params(bid, st, house);
   return {
-    v, vol, bid, st, B, house, kind, area, sacral, palace, blank, drum,
+    v, vol, bid, st, B, house, kind, area, sacral, palace, blank, drum, office: OFFICE_KINDS.has(kind),
     rings: fp.rings, flags: fp.flags, segs, base, top, H, h, rh, shape, lvData,
     bbox: [xmin, ymin, xmax, ymax],
     raised: base > 0.5, passageOnly: !!vol.passageOnly, ph: vol.ph || 0, bridge,

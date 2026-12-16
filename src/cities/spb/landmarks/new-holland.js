@@ -167,7 +167,9 @@ export function build(k, env) {
     }
     g.mat(m.pink);
     const rim = arc.map((p) => [p[0] * 1.06, ly + lh - lw / 2 + (p[1] - (ly + lh - lw / 2)) * 1.06]);
-    g.sweepV({ path: [[-lw / 2 - 0.15, ly], ...rim, [lw / 2 + 0.15, ly]], profile: [[0, 0], [0.12, 0], [0.12, 0.3], [0, 0.3]], z: 0 });
+    // the frame: up the left jamb, over the head from left to right, down the right jamb (`arc` runs right to left)
+    rim.reverse();
+    g.sweepV({ path: [[rim[0][0], ly], ...rim, [rim[rim.length - 1][0], ly]], profile: [[0, 0], [0.12, 0], [0.12, 0.3], [0, 0.3]], z: 0 });
     g.box({ w: lw + 0.6, h: 0.3, d: 0.35, y: ly - 0.3, z: 0.17, open: 'b' });
     g.mat(m.grey);
     g.box({ w: 2 * hw + 0.2, h: 0.35, d: 0.25, y: A.top - 1.6, z: 0.12, open: 'b' });

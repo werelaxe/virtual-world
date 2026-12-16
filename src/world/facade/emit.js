@@ -10,7 +10,7 @@
  * The element modules in `elements/` each draw one kind of thing; this file only walks the plan.
  */
 import { KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE } from './segments.js';
-import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, COL_STAIR, LIT_SHOP } from './plan.js';
+import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, COL_STAIR, LIT_SHOP, LIT_HOME } from './plan.js';
 import {
   SURF_WALL, SURF_PANEL, SURF_PLAIN, SURF_STONE, SURF_TRIM, SURF_WINDOW, SURF_DOOR, TRIM_PLAIN, TRIM_PANEL, wallAround,
 } from './writer.js';
@@ -29,8 +29,8 @@ export const LEVEL_RELIEF = 2;
 /** One byte that tells the walls of a building apart in the shader's hashes. */
 export const segHash = (seg) => (seg.key * 37 + 11) & 255;
 
-/** `aWin.y`: head shape, lit class, treatment. */
-export const winBits = (head, lit, treat) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4);
+/** `aWin.y`: head shape, lit class, treatment, and 128 for a home window that keeps office hours (`vp.office`). */
+export const winBits = (head, lit, treat, office = false) => (head & 3) | ((lit & 3) << 2) | ((treat & 7) << 4) | (office && (lit & 3) === LIT_HOME ? 128 : 0);
 
 const mitre = (seg, end, other) => {
   // A cornice turns the corner with the wall when the next wall carries the same cornice, else it stops square.
@@ -70,15 +70,15 @@ export function emitSegment(E, seg) {
   W.target(E.shell);
   W.cell().win();
   if (seg.kind === KIND_PASSAGE) {
-    W.surf(SURF_PLAIN, MAT_PASSAGE).col(E.lin.court, 0.8);
+    W.surf(SURF_PLAIN, MAT_PASSAGE);
     // a door to a back stair in one wall out of three (near levels; architecture.md 2.4 "passage inside")
     if (level !== LEVEL_MID && seg.L > 5 && vp.H > 2.6 && hashFloat('passage-door', vp.bid, seg.key) < 0.3) {
       const xc = seg.L * (0.35 + 0.3 * hashFloat('passage-door-x', vp.bid, seg.key));
       const d = { x0: xc - 0.5, x1: xc + 0.5, y0: 0, y1: Math.min(2.15, vp.H - 0.45) };
-      wallAround(0, seg.L, 0, vp.H, [d], (xa, xb, ya, yb) => W.face(xa, ya, xb, yb, 0));
+      wallAround(0, seg.L, 0, vp.H, [d], (xa, xb, ya, yb) => passageFace(W, E.lin.court, seg.L, xa, xb, ya, yb));
       passageDoor(E, seg, d.x0, d.x1, d.y1);
       W.target(E.shell);
-    } else W.face(0, 0, seg.L, vp.H, 0);
+    } else passageFace(W, E.lin.court, seg.L, 0, seg.L, 0, vp.H);
     return;
   }
   if (vp.passageOnly) return; // the outer walls of a carved building are drawn by the whole outline
@@ -94,6 +94,34 @@ export function emitSegment(E, seg) {
   if (level !== LEVEL_MID) todayDecorate(E, seg);
   W.wOff = 0;
   W.target(E.shell);
+}
+
+/**
+ * A piece of a passage wall that darkens into the tunnel: the mouths take the light of the street and of the yard,
+ * a few metres in gets about 0.4 of it (architecture.md 2.4: the arch reads as a dark hole with
+ * the bright yard at its end). The shade is a vertex colour ramp, split where the ramp bends.
+ */
+function passageFace(W, c, L, xa, xb, ya, yb) {
+  if (xb - xa < 1e-4 || yb - ya < 1e-4) return;
+  const D = Math.min(4, L / 2);
+  const k = (x) => {
+    const t = Math.min(1, Math.max(0, Math.min(x, L - x) / D));
+    return 0.75 - 0.45 * t * t * (3 - 2 * t);
+  };
+  const cuts = [xa];
+  for (const x of [D * 0.5, D, L - D, L - D * 0.5]) if (x > xa + 1e-3 && x < xb - 1e-3 && x > cuts[cuts.length - 1] + 1e-3) cuts.push(x);
+  cuts.push(xb);
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const u0 = cuts[i];
+    const u1 = cuts[i + 1];
+    W.col(c, k(u0));
+    const a = W.vert(u0, ya, 0, 0, 0, 1, u0, ya);
+    const d = W.vert(u0, yb, 0, 0, 0, 1, u0, yb);
+    W.col(c, k(u1));
+    const b = W.vert(u1, ya, 0, 0, 0, 1, u1, ya);
+    const e = W.vert(u1, yb, 0, 0, 0, 1, u1, yb);
+    W.mb.quad(a, b, e, d);
+  }
 }
 
 function firewall(E, seg) {
@@ -152,7 +180,7 @@ function midWall(E, seg) {
     const fh = fl.y1 - fl.y0;
     const w = Math.min(ref.w, seg.a - 0.75, seg.a * 0.56);
     W.cell((w / seg.a) * 255, ((ref.y0 - fl.y0) / fh) * 255, ((ref.y1 - fl.y0) / fh) * 255, segHash(seg));
-    W.win(midStairBits(vp, seg, N), winBits(ref.head, 0, seg.front ? ref.treat : T_NONE), vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0), Math.min(255, N));
+    W.win(midStairBits(vp, seg, N), winBits(ref.head, LIT_HOME, seg.front ? ref.treat : T_NONE, vp.office), vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0), Math.min(255, N));
   } else W.cell().win();
   const u0 = N > 0 ? -seg.m0 / seg.a : -1;
   const u1 = N > 0 ? (seg.L - seg.m0) / seg.a : -1;
@@ -248,7 +276,7 @@ function panelParams(E, seg, win, fi, ya) {
   const glz = win.glz !== undefined ? win.glz : win.stair ? GLZ_STAIR : vp.st.glz;
   const flags = (seg.front && vp.B.beltSill && fi > 0 && !win.door ? 1 : 0) | (win.door ? 2 : 0) | (seg.front ? 0 : 4);
   W.cell(((win.x1 - win.x0) / seg.a) * 255, (win.y0 - ya) / 0.04, (win.y1 - ya) / 0.04, segHash(seg));
-  W.win(fi, winBits(win.head, win.lit, win.treat), glz | (flags << 3), seg.a / 0.02);
+  W.win(fi, winBits(win.head, win.lit, win.treat, vp.office), glz | (flags << 3), seg.a / 0.02);
 }
 
 function floorRow(E, seg, sp, fi, ya, yb) {

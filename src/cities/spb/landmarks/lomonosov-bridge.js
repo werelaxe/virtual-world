@@ -105,7 +105,7 @@ export const meta = {
   radius: 21,
   height: 7,
   clear: LOCAL.map((p) => ({ x: p.x, z: p.z, r: 2.1, props: true })),
-  flood: { color: '#FFE2BC', strength: 0.7 },
+  flood: { color: '#FFE2BC', strength: 0.5 },
   studio: { detail: [LOCAL[0].x, 3, LOCAL[0].z, 10, 30, 8] },
 };
 

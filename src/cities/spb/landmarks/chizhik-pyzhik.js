@@ -13,6 +13,9 @@
  * The parapet top is ≈ 1.0 above the pavement, so the ledge top is at y = −1.0.
  */
 const LEDGE = { y: -1.0, w: 0.5, d: 0.3, h: 0.14 };
+/** In the studio (no embankment there) the ledge would lie under the floor: the model is lifted onto a piece of
+ * the wall, from the floor up to the parapet top. */
+const STUDIO_LIFT = 2.5;
 
 export const meta = {
   id: 'chizhik-pyzhik',
@@ -24,7 +27,8 @@ export const meta = {
   radius: 1.5,
   height: 0.2,
   clear: [{ x: 0, z: 0.3, r: 0.6, props: ['artwork'] }],
-  studio: { detail: [0, -0.9, 0.15, 0.5, 20, 12] },
+  // the studio lifts the model by STUDIO_LIFT onto a piece of the wall (see `build`)
+  studio: { detail: [0, 1.6, 0.15, 0.5, 20, 12] },
 };
 
 /** The siskin, 0.11 m tall, perched on the ledge looking out over the water, slightly turned. */
@@ -64,10 +68,18 @@ export function build(k, env) {
   const granite = k.mat(k.KIND.stone, '#8F7F78');
   const coin = k.mat(k.KIND.gold, '#B9A66A');
   const silver = k.mat(k.KIND.bronze, '#8D8C86');
+  if (env.studio) {
+    g.push().at(0, STUDIO_LIFT, 0);
+    g.mat(k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 }));
+    g.box({ w: 2.0, h: STUDIO_LIFT + 1.0, d: 0.6, y: -STUDIO_LIFT, z: -0.3 });
+  }
   // the ledge: a granite block let into the wall, its front edge chamfered
   g.mat(granite);
   g.box({ w: LEDGE.w, h: LEDGE.h, d: LEDGE.d + 0.05, y: LEDGE.y - LEDGE.h, z: (LEDGE.d - 0.05) / 2 });
-  if (!g.near) return g;
+  if (!g.near) {
+    if (env.studio) g.pop();
+    return g;
+  }
   g.push().at(0, LEDGE.y, 0.15);
   siskin(g, k);
   g.pop();
@@ -77,6 +89,7 @@ export function build(k, env) {
     g.mat(gold ? coin : silver);
     g.cyl({ r, h: 0.0018, x, y: LEDGE.y, z, sides: 8 });
   }
+  if (env.studio) g.pop();
   return g;
 }
 

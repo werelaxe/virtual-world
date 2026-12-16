@@ -61,7 +61,7 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.8 },
-  studio: { detail: [4.6, 2.6, 7.8, 5, 200, 8] },
+  studio: { detail: [-8.7, 2.8, 9.6, 5.5, 30, 8] },
 };
 
 function materials(k) {

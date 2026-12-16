@@ -27,12 +27,12 @@
  *
  * | code | surface | uv | aCell | aWin |
  * |---|---|---|---|---|
- * | 0 `SURF_WALL` | whole wall at mid: windows drawn by the shader | cell coordinate, floor coordinate | window width / cell * 255, sill / floor * 255, head / floor * 255, segment hash | first floor index, shape + lit * 4 + treatment * 16, glazing, number of cells |
+ * | 0 `SURF_WALL` | whole wall at mid: windows drawn by the shader | cell coordinate, floor coordinate | window width / cell * 255, sill / floor * 255, head / floor * 255, segment hash | first floor index, shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing, number of cells |
  * | 1 `SURF_ROOF` | roof | metres along the eaves, up the slope | | |
  * | 2 `SURF_UNDERSIDE` | bottom of a raised volume | | | |
  * | 3 `SURF_GABLE` | wall above the eaves | metres | | |
- * | 16 `SURF_PANEL` | one floor of a wall, windows drawn by the shader | cell coordinate, metres above the panel bottom | window width / cell * 255, sill in 4 cm, head in 4 cm, segment hash | floor index, shape + lit * 4 + treatment * 16, glazing + flags * 8, cell width in 2 cm |
- * | 17 `SURF_WINDOW` | glass and frame of one window | 0..1 | width in 2 cm, height in 4 cm, cell index, segment hash | floor index, shape + lit * 4, glazing + flags * 8, arch rise in 2 cm |
+ * | 16 `SURF_PANEL` | one floor of a wall, windows drawn by the shader | cell coordinate, metres above the panel bottom | window width / cell * 255, sill in 4 cm, head in 4 cm, segment hash | floor index, shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing + flags * 8, cell width in 2 cm |
+ * | 17 `SURF_WINDOW` | glass and frame of one window | 0..1 | width in 2 cm, height in 4 cm, cell index, segment hash | floor index, shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing + flags * 8, arch rise in 2 cm |
  * | 18 `SURF_TRIM` | plaster ornament | metres | pattern `TRIM_*` | |
  * | 19 `SURF_STONE` | plinth, steps, stone balconies | metres | stone kind | |
  * | 20 `SURF_PLAIN` | wall without windows | metres | | |

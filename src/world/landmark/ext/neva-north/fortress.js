@@ -157,6 +157,7 @@ export function planRampart(o) {
  * (top of the band), `top` (top of the parapet), `thick` (parapet), `batter` (metres the outer face leans back
  * between `foot` and `top`); materials `faceMat(e)` (outer face of edge `e`, `e.n` = outward normal), `capMat(e)`
  * (parapet), `innerMat` (faces of the holes), `topMat` (turf); `stringY`, `stringMat(e)`: the string course;
+ * `footY`, `footMat(e)`: a darker band of the outer face from the foot up to `footY` (null: none on that edge);
  * `gates`: `[{ x, z, w, h, floorMat, passMat }]` with `(x, z)` on or near the outer outline: a round-headed
  * passage `w` x `h` is cut straight through the band at the nearest outer edge.
  *
@@ -202,7 +203,16 @@ export function rampart(g, o) {
     if (cut) for (const gt of cut) hs.push(outline(gt).map(([x, y]) => P(gt, x, y, -tan * (y - foot))));
     if (back) for (const gt of back) hs.push(outline(gt).map(([x, y]) => P(gt, x, y, -depthAt(gt, x))));
     if (hs.length) g.face(quad, { holes: hs });
-    else g.face(quad);
+    else if (o.footMat && o.footY > foot && o.footY < top && o.footMat(e)) {
+      // a darker, water-stained band at the foot of the face, up to `footY` (the face is battered: interpolate)
+      const t = (o.footY - foot) / (top - foot);
+      const lerp = (p, q) => [p[0] + (q[0] - p[0]) * t, o.footY, p[2] + (q[2] - p[2]) * t];
+      const ma = lerp(quad[0], quad[3]), mb = lerp(quad[1], quad[2]);
+      g.mat(o.footMat(e));
+      g.face([quad[0], quad[1], mb, ma]);
+      g.mat(o.faceMat(e));
+      g.face([ma, mb, quad[2], quad[3]]);
+    } else g.face(quad);
     g.pop();
   }
 

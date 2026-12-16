@@ -31,8 +31,9 @@ export const PEDESTALS = Object.freeze([
 ]);
 /** Pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_SPHINX]`). */
 const PED = { top: 1.25, along: 3.0, across: 1.3 };
-/** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: top of the crown at 0.76 l). */
-const L = 2.5;
+/** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: top of the crown at 0.645 l), sized to
+ * fill the 3 m top of the pedestal. */
+const L = 2.8;
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Сфинкс» (NE, NW, SE, SW). */
 const OSM_STATUES = [[-1013.4, -2420.29], [-1056.86, -2440.58], [-1006.74, -2483.09], [-1050.77, -2503.04]];
 
@@ -52,12 +53,13 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 1.5, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.75 },
-  studio: { detail: [33.0, 2.2, 13.2, 6, 250, 8] },
+  studio: { detail: [35.0, 2.1, 16.0, 5, 250, 8] },
 };
 
 export function build(k, env) {
   const g = k.geo(env);
-  const iron = k.M.iron, gold = k.M.gold;
+  // black cast iron, given dull highlights so that the modelling reads against the light
+  const iron = k.mat(k.KIND.bronze, '#3A3C3A'), gold = k.M.gold;
   const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
   for (const p of PEDESTALS) {
     const f = frameOf(p, C);
@@ -78,6 +80,6 @@ export function build(k, env) {
 export function collision(c) {
   for (const p of PEDESTALS) {
     const f = frameOf(p, C);
-    c.box({ x: f.x, z: f.z, w: 1.0, d: 2.5, deg: f.ry, y0: f.y, y1: f.y + 1.6 });
+    c.box({ x: f.x, z: f.z, w: 1.0, d: 2.6, deg: f.ry, y0: f.y, y1: f.y + 1.85 });
   }
 }

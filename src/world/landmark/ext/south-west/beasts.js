@@ -149,14 +149,15 @@ function lionHead(g, c, u, o = {}) {
 function lionMane(g, c, u, o = {}) {
   const [x, y, z] = c;
   const sp = o.spread || 1;
-  // the mass behind the face, over the neck and the withers
-  egg(g, [x, y - u * 0.03, z - u * 0.06], [u * 0.15 * sp, u * 0.16 * sp, u * 0.15], { rx: 20 });
-  egg(g, [x, y - u * 0.12, z - u * 0.12], [u * 0.15 * sp, u * 0.15, u * 0.15], { rx: 35 });
-  // the ruff: a lobed collar round the face, its axis along +z
+  // the mass behind the face, over the neck and the withers, falling on the shoulders and the chest
+  egg(g, [x, y - u * 0.05, z - u * 0.08], [u * 0.16 * sp, u * 0.17 * sp, u * 0.15], { rx: 20 });
+  egg(g, [x, y - u * 0.15, z - u * 0.1], [u * 0.165 * sp, u * 0.16, u * 0.16], { rx: 35 });
+  egg(g, [x, y - u * 0.2, z + u * 0.01], [u * 0.13 * sp, u * 0.17, u * 0.1], { rx: -10 });
+  // the ruff: a deep hood of tufts round the face, its axis along +z
   g.push().at(x, y, z + u * 0.03).rotX(90);
   g.lathe({
-    profile: [[u * 0.06, -u * 0.1], [u * 0.17 * sp, -u * 0.06], [u * 0.19 * sp, -u * 0.01], [u * 0.165 * sp, u * 0.035], [u * 0.07, u * 0.06]],
-    segments: g.seg(22, 9, 6), lobes: g.far ? 0 : 11, lobeDepth: 0.16, crease: 70,
+    profile: [[u * 0.1, -u * 0.17], [u * 0.16 * sp, -u * 0.11], [u * 0.172 * sp, -u * 0.04], [u * 0.15 * sp, u * 0.025], [u * 0.085, u * 0.06]],
+    segments: g.seg(28, 10, 6), lobes: g.far ? 0 : 14, lobeDepth: 0.09, crease: 70,
   });
   g.pop();
   if (!g.near) return;
@@ -166,9 +167,9 @@ function lionMane(g, c, u, o = {}) {
     const a = ((i + 0.5) / locks) * Math.PI * 2;
     const ca = Math.cos(a), sa = Math.sin(a);
     if (ca < -0.6) continue; // under the chin: the chest locks take over
-    const r = u * 0.18 * sp;
+    const r = u * 0.16 * sp;
     g.push().at(x + sa * r, y + ca * r, z + u * 0.0).rotZ((-a / DEG)).rotX(-25);
-    g.ball({ rx: u * 0.04, ry: u * 0.065, rz: u * 0.04, segments: 7, rings: 4 });
+    g.ball({ rx: u * 0.038, ry: u * 0.06, rz: u * 0.035, segments: 7, rings: 4 });
     g.pop();
   }
   for (let i = 0; i < 5; i++) {
@@ -222,6 +223,8 @@ export function seatedLion(g, o = {}) {
     limb(g, [s * u * 0.17, u * 0.07, -u * 0.36], [s * u * 0.18, u * 0.05, u * 0.02], u * 0.05, u * 0.042);
     paw(g, s * u * 0.18, u * 0.07, u * 0.065);
   }
+  // the chest between the forelegs
+  egg(g, [0, u * 0.5, u * 0.11], [u * 0.12, u * 0.17, u * 0.1], { rx: 8 });
   // the forelegs, straight and a little apart, the shoulders over them
   for (const s of [-1, 1]) {
     egg(g, [s * u * 0.11, u * 0.57, u * 0.07], [u * 0.07, u * 0.13, u * 0.1], { rx: 10 });
@@ -239,7 +242,7 @@ export function seatedLion(g, o = {}) {
   // head and mane, turned if asked
   g.push().at(head[0], head[1], head[2]).rotY(turn).at(-head[0], -head[1], -head[2]);
   lionMane(g, head, u, { spread: o.mane || 1 });
-  const mouth0 = lionHead(g, head, u, { open: o.open !== false });
+  const mouth0 = lionHead(g, head, u * 1.12, { open: o.open !== false });
   if (g.near) {
     // ears in the mane
     for (const s of [-1, 1]) egg(g, [s * u * 0.075, head[1] + u * 0.085, head[2] - u * 0.015], [u * 0.03, u * 0.035, u * 0.018], { rz: s * -20, seg: 7, rings: 4 });
@@ -271,7 +274,7 @@ export function wing(g, o) {
   g.push().at(o.root[0], o.root[1], o.root[2]);
   if (s < 0) g.mirrorX();
   // the plane of the wing: square to x after a splay outwards and a sweep back
-  g.rotZ(-16).rotY(-14);
+  g.rotZ(-24).rotY(-26);
   const th = Math.max(0.012, L * 0.018);
   // leading edge: up and a little forward, then curling back at the tip
   const edge = [[0, 0, 0], [0, L * 0.34, L * 0.07], [0, L * 0.66, L * 0.05], [0, L * 0.9, -L * 0.08], [0, L * 1.0, -L * 0.26]];
@@ -326,26 +329,30 @@ export function wing(g, o) {
 export function sphinx(g, o = {}) {
   const L = o.l || 2.5;
   const t = o.tail || 1;
-  const head = [0, L * 0.5, L * 0.17];
+  const head = [0, L * 0.47, L * 0.16];
   if (g.far) {
     g.box({ w: L * 0.28, h: L * 0.3, d: L * 0.9, y: 0, z: -L * 0.02 });
-    g.box({ w: L * 0.22, h: L * 0.3, d: L * 0.2, y: L * 0.3, z: L * 0.16 });
+    g.box({ w: L * 0.24, h: L * 0.26, d: L * 0.2, y: L * 0.24, z: L * 0.14 });
     if (o.dress) g.push().mat(o.dress);
-    g.box({ w: L * 0.16, h: L * 0.16, d: L * 0.16, y: L * 0.6, z: L * 0.16 });
+    g.box({ w: L * 0.2, h: L * 0.14, d: L * 0.14, y: L * 0.38, z: L * 0.13 });
+    g.box({ w: L * 0.12, h: L * 0.14, d: L * 0.12, y: L * 0.52, z: L * 0.15 });
     if (o.dress) g.pop();
-    return { crown: [0, L * 0.76, L * 0.16] };
+    return { crown: [0, L * 0.645, L * 0.15] };
   }
-  // the body: rump at the back on the plinth, the chest raised at the front
+  // the body: rump at the back on the plinth, broad raised forequarters at the front (the head-cloth covers the
+  // neck: no neck shows)
   body(g, [
     { p: [0, L * 0.12, -L * 0.47], w: L * 0.03, h: L * 0.03 },
     { p: [0, L * 0.15, -L * 0.43], w: L * 0.115, up: L * 0.1, lo: L * 0.12 },
     { p: [0, L * 0.165, -L * 0.3], w: L * 0.13, up: L * 0.1, lo: L * 0.145 },
-    { p: [0, L * 0.175, -L * 0.12], w: L * 0.115, up: L * 0.085, lo: L * 0.15 },
-    { p: [0, L * 0.2, L * 0.02], w: L * 0.125, up: L * 0.1, lo: L * 0.19 },
-    { p: [0, L * 0.29, L * 0.11], w: L * 0.115, up: L * 0.08, lo: L * 0.15 },
-    { p: [0, L * 0.38, L * 0.15], w: L * 0.07, up: L * 0.06, lo: L * 0.08 },
-    { p: [0, L * 0.42, L * 0.16], w: L * 0.03, h: L * 0.03 },
+    { p: [0, L * 0.175, -L * 0.12], w: L * 0.12, up: L * 0.09, lo: L * 0.15 },
+    { p: [0, L * 0.2, 0], w: L * 0.135, up: L * 0.11, lo: L * 0.18 },
+    { p: [0, L * 0.25, L * 0.08], w: L * 0.13, up: L * 0.11, lo: L * 0.16 },
+    { p: [0, L * 0.3, L * 0.13], w: L * 0.1, up: L * 0.09, lo: L * 0.13 },
+    { p: [0, L * 0.33, L * 0.15], w: L * 0.03, h: L * 0.03 },
   ], { sq: 0.3 });
+  // the breast under the lappets
+  egg(g, [0, L * 0.28, L * 0.15], [L * 0.1, L * 0.11, L * 0.07]);
   // haunches folded under, hind paws by the belly
   for (const s of [-1, 1]) {
     egg(g, [s * L * 0.115, L * 0.13, -L * 0.3], [L * 0.065, L * 0.12, L * 0.17], { rx: -6 });
@@ -399,7 +406,7 @@ export function sphinx(g, o = {}) {
   }
   // the crown: a flaring cylinder with a moulded rim and a disc on top
   const cy = y + L * 0.075;
-  g.lathe({ profile: [[L * 0.045, cy], [L * 0.05, cy + L * 0.02], [L * 0.058, cy + L * 0.1], [L * 0.07, cy + L * 0.11], [L * 0.07, cy + L * 0.125], [L * 0.03, cy + L * 0.13], [0, cy + L * 0.13]], z: z - L * 0.01, segments: g.seg(14, 8) });
+  g.lathe({ profile: [[L * 0.04, cy], [L * 0.044, cy + L * 0.015], [L * 0.054, cy + L * 0.075], [L * 0.064, cy + L * 0.083], [L * 0.064, cy + L * 0.095], [L * 0.028, cy + L * 0.1], [0, cy + L * 0.1]], z: z - L * 0.01, segments: g.seg(14, 8) });
   if (o.dress) g.pop();
-  return { crown: [x, cy + L * 0.13, z - L * 0.01] };
+  return { crown: [x, cy + L * 0.1, z - L * 0.01] };
 }

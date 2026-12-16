@@ -52,7 +52,11 @@ export const meta = {
 function palette(k) {
   const { KIND, PATTERN } = k;
   return {
-    granite: k.mat(KIND.stone, '#A8938B', { pattern: PATTERN.ashlar, param: 60 }),
+    // The Neva facing: big blocks in ≈ 0.5 m courses, each block its own shade. The kit's ashlar joints are 4 mm
+    // and vanish beyond a few metres, which left the wall a smooth pink plane from the beach and the pier; the
+    // brick bond at its largest course (param 255 = 0.51 m courses, 1.76 m blocks) varies the tone block by block.
+    granite: k.mat(KIND.stone, '#AC978E', { pattern: PATTERN.brick, param: 255 }),
+    graniteFoot: k.mat(KIND.stone, '#857069', { pattern: PATTERN.brick, param: 255 }),
     graniteRough: k.mat(KIND.stone, '#9C8981', { pattern: PATTERN.rustic, param: 50 }),
     granitePlain: k.mat(KIND.stone, '#AE9A92'),
     graniteLight: k.mat(KIND.stone, '#B9A79F'),
@@ -133,6 +137,9 @@ export function build(k, env) {
     faceMat: (e) => (isGranite(e) ? Q.granite : Q.brick),
     capMat: (e) => (isGranite(e) ? Q.granitePlain : Q.brick),
     stringMat: (e) => (isGranite(e) ? Q.granitePlain : Q.white),
+    // the granite darkened by the river and the wet sand up to ≈ 0.6 m above the beach
+    footY: 0.6,
+    footMat: (e) => (isGranite(e) ? Q.graniteFoot : null),
     innerMat: Q.inner,
     topMat: Q.turf,
     gates: plan.gates.map((gt) => ({ ...gt, floorMat: Q.sett, passMat: gt.id === 'nevsky' ? Q.granitePlain : Q.vault })),

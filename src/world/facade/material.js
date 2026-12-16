@@ -12,7 +12,7 @@
  *   (T-shaped, small panes, fine upper panes, white plastic replacements chosen per window), glass that mirrors
  *   the sky by day over a dark room with curtains, and lit after dark: each window has its own seeded state
  *   (warm, neutral or cold lamp, tinted curtains, the flicker of a television, never lit), stair windows burn
- *   all night, shop windows in the evening. The share of lit windows follows `uWindowLight`;
+ *   all night, shop windows in the evening, offices in office hours. The share of lit windows follows `uWindowLight`;
  * - at the flat and mid levels the dressing of a window (band, sandrik, pediment, sill) is painted where the
  *   relief level builds it;
  * - plaster ornament patterns (dentils, mouldings, balusters, flutes), granite, cast-iron railings and gates cut
@@ -32,9 +32,17 @@ export const FACADE_EXT_ID = 'vw-facade';
  * `uFacFloodNeva` 0..1, the same on the Neva fronts (flag 128), which stay lit to sunrise in the navigation season;
  * `uFacNights`, the night clock in days (layers/buildings.js `nightClock`: day of the year + hours from noon / 24),
  * so that the flats that light up are not the same every night (life.md 10.5: the state of a window is seeded with
- * the day of the year).
+ * the day of the year); `uFacOffice` 0..0.85, the share of lit windows in buildings that keep office hours (bit 128 of
+ * `aWin.y`, layers/buildings.js `officeLight`), and `uFacCleaner`, -1 or 0..1 from 19:00 to 21:00, the floor the
+ * cleaner is on.
  */
-export const FACADE_UNIFORMS = { uFacFlood: { value: 0 }, uFacFloodNeva: { value: 0 }, uFacNights: { value: 172 } };
+export const FACADE_UNIFORMS = {
+  uFacFlood: { value: 0 },
+  uFacFloodNeva: { value: 0 },
+  uFacNights: { value: 172 },
+  uFacOffice: { value: 0 },
+  uFacCleaner: { value: -1 },
+};
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aSurf;
@@ -71,6 +79,8 @@ uniform float uWindowLight;
 uniform float uFacFlood;
 uniform float uFacFloodNeva;
 uniform float uFacNights;
+uniform float uFacOffice;
+uniform float uFacCleaner;
 uniform float uWetness;
 uniform float uTime;
 uniform vec3 uSkyZenith;
@@ -86,6 +96,8 @@ varying vec3 vFacWPos;
 #include <vw_noise>
 // scale of the environment (sky) reflection of three.js on this fragment, set by facWindow on glass
 float facEnvK = 1.0;
+// set by the caller of facWindow: an office window (lit class 4) on the floor the cleaner is on (uFacCleaner)
+bool facClean = false;
 #define FAC_FLOOD_GAIN 0.45
 // Lamp light inside a lit room. The night exposure is about 1.7 and bloom starts at 1.25 exposed: a room at
 // about 0.9-1.6 exposed keeps the colour of its lamp (life.md 10.5) and its ceiling glows a little, instead of
@@ -301,6 +313,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
       cur = 0.7 * (0.6 + 0.4 * step(0.5, fract(p.y / 0.05)));
       curCol = vec3(0.62, 0.6, 0.55);
     }
+  } else if (lit == 4) {
+    // an office: grey slat blinds half down in half of the windows, bare glass in the rest
+    cur = step(0.5, kind) * step(1.0 - (0.3 + 0.5 * h.y), q.y) * 0.75 * mix(0.6 + 0.4 * step(0.5, fract(p.y / 0.05)), 0.8, smoothstep(0.015, 0.04, px));
+    curCol = vec3(0.66, 0.66, 0.63);
   }
   float shelf = 0.0;
   float spots = 0.0;
@@ -316,6 +332,27 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     // pattern printed on it)
     float dayIn = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
     float shelves = step(0.45, q.y) * step(q.y, 0.85) * step(0.5, fract(p.y / 0.42 + h.z)) * mix(0.55, 0.18, dayIn);
+    // at night the shelves are the content of the lit room: on each shelf things of its own width, each of its own
+    // height and colour (one colour per column over all the shelves reads as a bar chart); things narrower than
+    // two pixels give their average, so nothing shimmers as one walks
+    float sy = p.y / 0.42 + h.z;
+    float rw = floor(sy);
+    float rh = vwHash12(vec2(rw + 0.5, h.x * 9.0 + 2.5));
+    float iw = 0.07 + 0.12 * rh;
+    float ix = p.x / iw + rh * 13.0;
+    // two cells in five make one wide, low box; one thing in eight is missing
+    float c2 = floor(ix * 0.5);
+    bool wide = vwHash12(vec2(c2, rw + 7.7)) > 0.6;
+    float ci = wide ? c2 * 2.0 + 0.5 : floor(ix);
+    float fx = wide ? fract(ix * 0.5) : fract(ix);
+    float ih = vwHash12(vec2(ci + 0.5, rw * 1.3 + h.y * 5.0));
+    float fine = smoothstep(0.5, 1.0, 2.0 * px / iw);
+    float top = wide ? 0.25 + 0.3 * ih : 0.3 + 0.45 * ih;
+    float there = step(0.125, vwHash12(vec2(ci + 3.3, rw + 0.7)));
+    float item = mix(step(wide ? 0.05 : 0.1, fx) * step(0.04, fract(sy)) * step(fract(sy), top) * there, 0.3, fine);
+    // the front edge of the shelf board under them
+    float board = step(fract(sy), 0.035) * (1.0 - fine);
+    shelves = mix(step(0.45, q.y) * step(q.y, 0.85) * max(item * 0.6, board * 0.8), shelves, dayIn);
     shelf = max(goods * mix(1.0, 0.6, dayIn), shelves);
     // the spotlights under the ceiling, seen through the transom light: the cue of an open shop by day
     vec2 sp = vec2((fract(p.x / 0.85 + h.y * 3.0) - 0.5) * 0.85, (q.y - 0.9) * size.y * 2.2);
@@ -326,6 +363,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     // by day the lit room shows its goods in their own colours (packs, clothes, bottles), greyed by the glass
     goodsTint = 0.3 + 0.7 * vec3(vwHash12(vec2(ca, 1.7 + h.z)), vwHash12(vec2(ca + cb * 0.37, 2.9)), vwHash12(vec2(cb, 4.1 + h.x)));
     goodsTint = mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, mix(0.55, 0.35, dayIn));
+    // at night: things lit from above (their tops brighter), the shelf edges darker, the things at the glass in the
+    // shade of their own tops toward the floor
+    vec3 nT = vec3(vwHash12(vec2(ci, rw + 1.3)), vwHash12(vec2(ci + 0.37 * rw, 5.9)), vwHash12(vec2(rw * 1.7 + 0.5, ci + 8.3)));
+    nT = (0.25 + 0.75 * nT) * (0.55 + 0.45 * ih) * (0.7 + 0.3 * clamp(fract(sy) / top, 0.0, 1.0));
+    nT = mix(mix(vec3(0.6), nT, 1.0 - fine), vec3(0.3, 0.28, 0.26), board);
+    vec3 lowT = goodsTint * (0.5 + 0.4 * clamp(q.y / max(max(ta, tb), 0.05), 0.0, 1.0));
+    goodsTint = mix(mix(lowT, nT, step(0.45, q.y)), goodsTint, dayIn);
   }
   vec3 inside = mix(room, curCol * 0.22, cur);
   // lamp light
@@ -354,6 +398,11 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     // (a room lit by lamps is several times darker than a sunlit street: the goods show, the window stays darker
     // than the wall)
     on = max(on, day * step(h.y, 0.9) * 0.11);
+  } else if (lit == 4) {
+    // offices, schools, museums (life.md 10.5): lit in office hours, then a guard's window or two, and from 19:00 to
+    // 21:00 the cleaner's floor; cold white tubes and panels, some warm
+    on = max(step(h.y, uFacOffice / 0.95) * step(0.05, h.z), facClean ? step(0.3, h.z) * step(0.015, uFacOffice) : 0.0);
+    lamp = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.9, 0.74), step(0.8, h.x)) * 1.05;
   }
   // inside a lit room the ceiling is brighter than the floor; curtains tint and dim it
   float glow = (0.55 + 0.6 * q.y) * (1.0 - 0.45 * cur) * (0.75 + 0.5 * h.z);
@@ -372,6 +421,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
       float pr = max(px, 1e-4);
       bulb = (1.0 - smoothstep(r - pr, r + pr, length(d))) * min(1.0, (r * r) / (pr * pr)) * (1.0 - 0.65 * cur);
     }
+  } else if (lit == 4) {
+    // an office ceiling: a row of tubes or panels across the top of the window
+    float ty = size.y - 0.12 - 0.1 * h.y;
+    bulb = facLine(abs(p.y - ty), 0.018, px) * step(0.12 * size.x, p.x) * step(p.x, 0.88 * size.x) * 0.8 * (1.0 - 0.65 * cur);
   }
   // glass: mirror of the sky, a little different in every pane of old glass
   vec3 Nw = normalize(N + 0.02 * vec3(h.x - 0.5, h.y - 0.5, h.z - 0.5));
@@ -403,9 +456,9 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
 #endif
   float dayShop = lit == 2 ? 1.0 - clamp(uNight * 2.5, 0.0, 1.0) : 0.0;
   // at night too a shop shows its goods lit and in colour in front of a dimmer room, never black cut-outs; under
-  // their spots the goods keep their full colour (the glass greys them only by day)
-  vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 2.0), vec3(0.05));
-  vec3 gT = mix(gN * gN * 1.7, goodsTint, dayShop);
+  // their spots the goods keep their full colour (the glass greys them only by day), not a poster's
+  vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 1.5), vec3(0.05));
+  vec3 gT = mix(gN * 1.2, goodsTint, dayShop);
   vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.45 + 0.55 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
   emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * (roomLight + bulb * lampCol * 1.8) + step(0.01, on) * spots * lampCol * 1.6);
   gloss = glass * (1.0 - pane.x);
@@ -463,6 +516,7 @@ if (facOn) {
     int bits = int(vFacWin.y + 0.5);
     int shape = bits % 4;
     int lit = (bits / 4) % 4;
+    if (lit == 0 && bits >= 128) lit = 4; // office hours
     int treat = (bits / 16) % 8;
     int wz = int(vFacWin.z + 0.5);
     int glz = wz % 8;
@@ -573,6 +627,7 @@ if (facOn) {
       vec3 h = facWinHash(k, fl, vFacCell.w, fSeed);
       vec3 em;
       float gl;
+      facClean = lit == 4 && uFacCleaner >= 0.0 && abs(mod(floor(uFacCleaner * 6.0 + fSeed * 7.0), 6.0) + 1.0 - fl) < 0.5;
       vec3 win = facWindow(clamp(p / size, 0.0, 1.0), size, glz, fFrame, lit, h, wall, fV, fN, px, em, gl);
       // the reveal: the glass sits back, so its upper and one side edge lie in shadow
       float rv = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.16, size.y - p.y - rise * 0.5));
@@ -594,7 +649,10 @@ if (facOn) {
     vec3 em;
     float gl;
     facKeepJoinery = (wz / 64) % 2;
-    fCol = facWindow(vFacUv, size, wz % 8, fFrame, (bits / 4) % 4, h, fBase, fV, fN, max(pxv.x, pxv.y), em, gl);
+    int lit = (bits / 4) % 4;
+    if (lit == 0 && bits >= 128) lit = 4; // office hours
+    facClean = lit == 4 && uFacCleaner >= 0.0 && abs(mod(floor(uFacCleaner * 6.0 + fSeed * 7.0), 6.0) + 1.0 - vFacWin.x) < 0.5;
+    fCol = facWindow(vFacUv, size, wz % 8, fFrame, lit, h, fBase, fV, fN, max(pxv.x, pxv.y), em, gl);
     facEmis = em;
     facGloss = gl;
     fR = mix(0.6, 0.1, gl);
@@ -958,6 +1016,8 @@ export function applyFacadeMaterial(material, ctx) {
       uFacFlood: FACADE_UNIFORMS.uFacFlood,
       uFacFloodNeva: FACADE_UNIFORMS.uFacFloodNeva,
       uFacNights: FACADE_UNIFORMS.uFacNights,
+      uFacOffice: FACADE_UNIFORMS.uFacOffice,
+      uFacCleaner: FACADE_UNIFORMS.uFacCleaner,
       uWetness: u.uWetness || { value: 0 },
       uTime: u.uTime || { value: 0 },
       uSkyZenith: u.uSkyZenith || { value: [0.25, 0.45, 0.8] },

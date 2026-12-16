@@ -186,6 +186,37 @@ export function nightClock(env) {
 }
 
 /**
+ * Share of lit windows in the buildings that keep office hours (offices, schools, museums: plan.js `OFFICE_KINDS`),
+ * life.md 10.5: lit 08:00-19:00 in the dark season, then dark but for a guard's window or two (2 %). Shown, like the
+ * windows of the flats, only with the sun under +3° or, from November to January, under a heavy overcast all day.
+ * The share moves over half an hour at 08:00 and 19:00, so the windows go out one by one.
+ * @param {{sunAltitude?: number, time?: number, dayOfYear?: number, cloudCover?: number}} env
+ * @returns {number} 0..0.85
+ */
+export function officeLight(env) {
+  if (!env || !Number.isFinite(env.sunAltitude)) return 0;
+  let gate = 1 - smooth(1.5 * DEG, 3 * DEG, env.sunAltitude);
+  const day = env.dayOfYear;
+  if (day >= 305 || day <= 31) gate = Math.max(gate, smooth(0.8, 0.95, env.cloudCover || 0));
+  if (gate <= 0) return 0;
+  const h = (((env.time || 0) % 24) + 24) % 24;
+  const work = smooth(7.75, 8.25, h) * (1 - smooth(18.75, 19.25, h));
+  return gate * Math.max(0.02, 0.85 * work);
+}
+
+/**
+ * Where the cleaner of an office is: -1 outside 19:00-21:00 and in daylight, else 0..1 along those two hours (the
+ * shader turns it into a floor that changes every 20 minutes, a different one in each building).
+ * @param {{sunAltitude?: number, time?: number}} env
+ * @returns {number}
+ */
+export function cleanerAt(env) {
+  if (!env || !Number.isFinite(env.sunAltitude) || env.sunAltitude > 3 * DEG) return -1;
+  const h = (((env.time || 0) % 24) + 24) % 24;
+  return h >= 19 && h < 21 ? (h - 19) / 2 : -1;
+}
+
+/**
  * Make the coming draw of an indexed geometry no draw at all: three.js skips a range that starts past the end of the
  * index without issuing anything, while a range of count 0 is still issued (and costs a draw call with its state
  * changes). The caller restores the range afterwards.
@@ -591,6 +622,8 @@ export function buildingsLayer(ctx, tiles) {
       FACADE_UNIFORMS.uFacFlood.value = floodLevel(ctx.env);
       FACADE_UNIFORMS.uFacFloodNeva.value = floodLevel(ctx.env, true);
       FACADE_UNIFORMS.uFacNights.value = nightClock(ctx.env);
+      FACADE_UNIFORMS.uFacOffice.value = officeLight(ctx.env);
+      FACADE_UNIFORMS.uFacCleaner.value = cleanerAt(ctx.env);
       trackCascades(ctx.scene);
       if (arrived.length) admit();
       if (!live.size) return;

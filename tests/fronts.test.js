@@ -555,3 +555,74 @@ describe('fronts: the flood flags survive the frame colour in aSurf.z', async ()
     }
   });
 });
+
+describe('fronts: offices keep office hours (life.md 10.5)', async () => {
+  const { officeLight, cleanerAt } = await import('../src/world/layers/buildings.js');
+  const { winBits } = await import('../src/world/facade/emit.js');
+  const { LIT_HOME, LIT_STAIR, LIT_SHOP } = await import('../src/world/facade/plan.js');
+  const D = Math.PI / 180;
+  it('lights the offices in the dark hours of the working day, then leaves a guard', () => {
+    expect(officeLight({ sunAltitude: -2 * D, time: 9, dayOfYear: 350, cloudCover: 0 })).toBeCloseTo(0.85, 3);
+    expect(officeLight({ sunAltitude: -20 * D, time: 17, dayOfYear: 350, cloudCover: 0 })).toBeCloseTo(0.85, 3);
+    expect(officeLight({ sunAltitude: -25 * D, time: 20, dayOfYear: 350, cloudCover: 0 })).toBeCloseTo(0.02, 3);
+    expect(officeLight({ sunAltitude: -40 * D, time: 3, dayOfYear: 350, cloudCover: 0 })).toBeCloseTo(0.02, 3);
+    // by day nothing shows, unless the winter overcast is heavy
+    expect(officeLight({ sunAltitude: 8 * D, time: 12, dayOfYear: 350, cloudCover: 0.2 })).toBe(0);
+    expect(officeLight({ sunAltitude: 8 * D, time: 12, dayOfYear: 350, cloudCover: 1 })).toBeCloseTo(0.85, 3);
+    expect(officeLight({ sunAltitude: 40 * D, time: 12, dayOfYear: 172, cloudCover: 1 })).toBe(0);
+    // the share moves over half an hour, so the windows go out one by one
+    const a = officeLight({ sunAltitude: -20 * D, time: 19, dayOfYear: 350 });
+    expect(a).toBeGreaterThan(0.02);
+    expect(a).toBeLessThan(0.85);
+    expect(officeLight({})).toBe(0);
+  });
+  it('sends the cleaner up the floors from 19:00 to 21:00', () => {
+    expect(cleanerAt({ sunAltitude: -25 * D, time: 18.5 })).toBe(-1);
+    expect(cleanerAt({ sunAltitude: -25 * D, time: 19 })).toBe(0);
+    expect(cleanerAt({ sunAltitude: -25 * D, time: 20 })).toBeCloseTo(0.5, 6);
+    expect(cleanerAt({ sunAltitude: -25 * D, time: 21 })).toBe(-1);
+    expect(cleanerAt({ sunAltitude: 10 * D, time: 20 })).toBe(-1); // a white night: no window light
+  });
+  it('marks only the home windows of an office with bit 128', () => {
+    expect(winBits(1, LIT_HOME, 2, true)).toBe(1 | (2 << 4) | 128);
+    expect(winBits(1, LIT_HOME, 2, false)).toBe(1 | (2 << 4));
+    expect(winBits(0, LIT_STAIR, 0, true)).toBe(LIT_STAIR << 2);
+    expect(winBits(0, LIT_SHOP, 0, true)).toBe(LIT_SHOP << 2);
+  });
+  it('writes the bit at every level of an office and at none of a block of flats', async () => {
+    const { buildBuildings } = await import('../src/world/geom/buildings.js');
+    const STYLE = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8')).style;
+    const rc = (x0, y0, x1, y1) => [x0 * 100, y0 * 100, x1 * 100, y0 * 100, x1 * 100, y1 * 100, x0 * 100, y1 * 100];
+    const tileOf = (k) => ({
+      i: 0, j: 0, ways: [{ id: 1, n: 'Тестовая улица', k: 'residential', p: [10000, 11500, 17000, 11500] }],
+      buildings: [{ id: 7, k, h: 18, lv: 5, rs: 'flat', rh: 0, era: 'historic', ar: 'eclectic', yr: 1880, p: [rc(110, 120, 160, 135)] }],
+      parts: [],
+    });
+    // codes 0 (mid wall), 16 (a floor panel), 17 (a relief window) carry the window bits in aWin.y
+    const count = (mesh) => {
+      let office = 0;
+      let wins = 0;
+      const S = mesh.attributes.aSurf;
+      const W = mesh.attributes.aWin;
+      for (let v = 0; v < S.length / 4; v++) {
+        const c = S[v * 4];
+        if (c !== 0 && c !== 16 && c !== 17) continue;
+        wins++;
+        if (W[v * 4 + 1] >= 128) office++;
+      }
+      return { office, wins };
+    };
+    for (const k of ['office', 'apartments']) {
+      const levels = [buildBuildings(tileOf(k), { lod: 'mid', style: STYLE }).mesh, buildBuildings(tileOf(k), { lod: 'near', style: STYLE }).mesh];
+      const relief = buildBuildings(tileOf(k), { lod: 'near', relief: 1, style: STYLE }).shell;
+      expect(relief).toBeTruthy();
+      levels.push(relief);
+      for (const m of levels) {
+        const { office, wins } = count(m);
+        expect(wins).toBeGreaterThan(0);
+        if (k === 'office') expect(office).toBeGreaterThan(0);
+        else expect(office).toBe(0);
+      }
+    }
+  });
+});

@@ -39,7 +39,7 @@ export const meta = {
   // the generic statue of the Lenin node (44.6 m west, 4 m south of the anchor)
   clear: [{ x: 4.0, z: 44.5, r: 3, props: true }],
   flood: { color: '#FFF1DC', strength: 1.0 },
-  studio: { detail: [0, 10, 60, 50, 0, 10] },
+  studio: { detail: [2.5, 9, 24, 45, 10, 8] },
 };
 
 const INST = {
@@ -89,13 +89,15 @@ function halfEnv(env, sign) {
   return e;
 }
 
-/** The longest run of a ring whose outward normal looks to +z (the west front), in the model frame. */
-function westFront(ring) {
+/** The westmost long run of a ring whose outward normal looks to +z (the west front) and which spans `lx` (the axis
+ * of the avenue: the central projection, not the ends of the wings, which reach further west), in the model frame. */
+function westFront(ring, lx) {
   let best = null;
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i], b = ring[(i + 1) % ring.length];
     const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
     if (len < 30 || dx / len < 0.95) continue;
+    if (lx < Math.min(a[0], b[0]) || lx > Math.max(a[0], b[0])) continue;
     if (!best || a[1] + b[1] > best.z2 + 2 || (Math.abs(a[1] + b[1] - best.z2) <= 2 && len > best.len)) best = { a, b, len, z2: a[1] + b[1], deg: (Math.atan2(-dz, dx) * 180) / Math.PI };
   }
   return best;
@@ -174,10 +176,10 @@ export function build(k, env) {
     trim: k.mat(k.KIND.plaster, INST.colors.trim),
     plinth: k.mat(k.KIND.stone, INST.colors.plinth),
   };
-  const run = westFront(oi.ring);
+  // the portico on the axis of the avenue, where Lenin stands
+  const [lx] = toLocal(env.frame, LENIN.e, LENIN.n);
+  const run = westFront(oi.ring, lx);
   if (run) {
-    // the portico on the axis of the avenue, where Lenin stands
-    const [lx] = toLocal(env.frame, LENIN.e, LENIN.n);
     const ux = (run.b[0] - run.a[0]) / run.len;
     const cx = Math.min(run.len - 16, Math.max(16, (lx - run.a[0]) / ux));
     portico(k, g, M, INST.levels, run, cx);
