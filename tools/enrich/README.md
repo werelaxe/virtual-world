@@ -16,7 +16,7 @@ From the repository root. `-I` is required: the OSM extract and every downloaded
 .venv/bin/python -I tools/enrich/join.py             cities/spb   #  3 s  registers -> buildings
 .venv/bin/python -I tools/enrich/build.py            cities/spb   #  6 s  writes cities/spb/enrich.json
 .venv/bin/python -I tools/enrich/report.py           cities/spb   #  8 s  maps into docs/style/, tables into the cache
-.venv/bin/python -I -m pytest tools/enrich -q -p no:cacheprovider #       34 tests: addresses, datings, names, the faults of sources.md 5.4
+.venv/bin/python -I -m pytest tools/enrich -q -p no:cacheprovider #       42 tests: addresses, datings, names, the faults of sources.md 5.4
 ```
 
 Times are from a warm cache. The order matters only left to right: `fetch_wikidata.py` reads the Wikidata ids found

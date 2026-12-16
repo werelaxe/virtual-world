@@ -168,6 +168,18 @@ function worldBox(geometry, tile) {
 }
 
 /**
+ * Make the coming draw of an indexed geometry no draw at all: three.js skips a range that starts past the end of the
+ * index without issuing anything, while a range of count 0 is still issued (and costs a draw call with its state
+ * changes). The caller restores the range afterwards.
+ * @param {import('three').BufferGeometry} geometry
+ */
+export function skipDraw(geometry) {
+  const n = geometry.index ? geometry.index.count : geometry.attributes.position ? geometry.attributes.position.count : 0;
+  geometry.drawRange.start = n + 1;
+  geometry.drawRange.count = 0;
+}
+
+/**
  * Flat mesh in a shadow pass: nothing when the tile is outside the cascade; in a coarse cascade the whole index
  * (the walls hidden behind relief come last).
  */
@@ -178,12 +190,15 @@ function flatBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
   if (outsideShadowBox(st.box, shadowCamera)) n = 0;
   else if (st.mask && shadowCamera.right > COARSE_CASCADE) n = st.index0.length;
   if (n < 0) return;
+  st.shadowStart = geometry.drawRange.start;
   st.shadowCount = geometry.drawRange.count;
-  geometry.drawRange.count = n;
+  if (n === 0) skipDraw(geometry);
+  else geometry.drawRange.count = n;
 }
 function flatAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   const st = object.userData.facade;
   if (!st || st.shadowCount < 0) return;
+  geometry.drawRange.start = st.shadowStart;
   geometry.drawRange.count = st.shadowCount;
   st.shadowCount = -1;
 }
@@ -208,7 +223,7 @@ function reliefBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
   }
   u.shadowStart = geometry.drawRange.start;
   u.shadowCount = geometry.drawRange.count;
-  if (start < 0) geometry.drawRange.count = 0;
+  if (start < 0) skipDraw(geometry);
   else {
     geometry.drawRange.start = start;
     geometry.drawRange.count = end - start;

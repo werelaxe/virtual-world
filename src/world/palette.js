@@ -139,6 +139,69 @@ function jitter(rgb, r, amount) {
   return [f(rgb[0]), f(rgb[1]), f(rgb[2])];
 }
 
+const hsvOf = (c) => {
+  const mx = Math.max(c[0], c[1], c[2]);
+  const mn = Math.min(c[0], c[1], c[2]);
+  const d = mx - mn;
+  let h = 0;
+  if (d > 0) {
+    if (mx === c[0]) h = ((c[1] - c[2]) / d + 6) % 6;
+    else if (mx === c[1]) h = (c[2] - c[0]) / d + 2;
+    else h = (c[0] - c[1]) / d + 4;
+  }
+  return [h * 60, mx ? d / mx : 0, mx / 255];
+};
+/** Plaster paints of the master palette (5.2) a tagged colour can stand for, by hue family. */
+const TAG_FAMILIES = {
+  N: ['W1', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6'],
+  Y: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y7', 'Y8', 'W2', 'W3'],
+  R: ['R1', 'R2', 'R3', 'R4', 'R5', 'R6'],
+  G: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
+  B: ['B1', 'B2', 'B3'],
+  L: ['L1', 'R6', 'B2'],
+};
+const DULL = ['M1', 'M2', 'M4', 'G5'];
+const tagPaintCache = new Map();
+
+/**
+ * The paint a tagged wall colour stands for (architecture.md 5.6: no wall above HSV saturation 0.55 or value
+ * 0.92). OpenStreetMap colours are often CSS names (`red` #ff0000, `yellow` #ffff00, `olive`, `blue`): they say
+ * which family the paint belongs to, not its shade. A colour over the saturation ceiling becomes the nearest
+ * master paint of its hue family; one that is only too bright is dimmed to the value ceiling; the rest is kept.
+ * @param {number[]} c sRGB bytes
+ * @returns {number[]} sRGB bytes
+ */
+export function tagPaint(c) {
+  const key = (c[0] << 16) | (c[1] << 8) | c[2];
+  let out = tagPaintCache.get(key);
+  if (out) return out;
+  const [h, s, v] = hsvOf(c);
+  if (s > 0.55) {
+    const fam = s < 0.12 ? 'N' : h < 20 || h >= 330 ? 'R' : h < 70 ? 'Y' : h < 175 ? 'G' : h < 260 ? 'B' : 'L';
+    const cands = v < 0.6 && fam !== 'N' ? TAG_FAMILIES[fam].concat(DULL) : TAG_FAMILIES[fam];
+    let best = null;
+    let bd = Infinity;
+    for (const k of cands) {
+      const p = resolve(k);
+      const [ph, ps, pv] = hsvOf(p);
+      let dh = Math.abs(ph - h);
+      if (dh > 180) dh = 360 - dh;
+      const dw = (dh / 60) * Math.min(s, ps);
+      const d = (pv - v) * (pv - v) + 0.25 * (ps - s) * (ps - s) + dw * dw;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    out = best;
+  } else if (v > 0.92) {
+    const k = 0.92 / v;
+    out = c.map((x) => Math.round(x * k));
+  } else out = c;
+  tagPaintCache.set(key, out);
+  return out;
+}
+
 /**
  * @typedef {Object} BuildingColors
  * @property {number[]} wall street front, sRGB bytes
@@ -190,7 +253,8 @@ export function buildingColors(b, style, rank = 0) {
   wall = jitter(wall, r, 0.05);
   const courtKey = pickWeighted(COURT, r);
   const fireKey = pickWeighted(FIREWALL, r);
-  const tagged = hexToRgb(b.c);
+  const tagC = hexToRgb(b.c);
+  const tagged = tagC && tagPaint(tagC);
   let court = wall;
   let party = wall;
   if (tagged) {
