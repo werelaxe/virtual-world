@@ -9,7 +9,7 @@ import { BodyWriter, GlyphWriter, Frame, MAT, VIS } from '../src/world/signage/w
 import { defaultMetrics } from '../src/world/signage/glyphs.js';
 import { layout } from '../src/world/signage/text.js';
 import { placeTile, TIER_A_NAMES as SIGNAGE_TIER_A } from '../src/world/signage/place.js';
-import { midStairBits } from '../src/world/facade/emit.js';
+import { midStairBits, midStairStrips, MID_STAIR_STRIP } from '../src/world/facade/emit.js';
 import { COL_WIN, COL_STAIR, COL_DOOR } from '../src/world/facade/plan.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -117,9 +117,9 @@ describe('fronts: stair columns at the mid level', () => {
     expect(decode(midStairBits({ raised: false }, seg(3), 20))).toEqual({ raised: 0, s0: 3, sd: 0 });
     expect(decode(midStairBits({ raised: false }, seg(2, 8, 15), 20))).toEqual({ raised: 0, s0: 2, sd: 6 });
     expect(decode(midStairBits({ raised: false }, seg(0, 9), 20))).toEqual({ raised: 0, s0: 0, sd: 0 }); // too far apart
-    expect(decode(midStairBits({ raised: false }, seg(15), 20)).s0).toBe(-1); // past the 4 bits
+    expect(decode(midStairBits({ raised: false }, seg(14), 20)).s0).toBe(-1); // past the 4 bits (15 marks a strip)
     expect(decode(midStairBits({ raised: false }, seg(6), 5)).s0).toBe(-1); // not among the axes drawn
-    for (let a = 0; a < 15; a++) for (let d = 1; d < 5 && a + d < 20; d++) {
+    for (let a = 0; a < 14; a++) for (let d = 1; d < 5 && a + d < 20; d++) {
       const b = midStairBits({ raised: false }, seg(a, a + d), 20);
       expect(b).toBeLessThan(256);
       expect(decode(b)).toEqual({ raised: 0, s0: a, sd: d });
@@ -130,6 +130,57 @@ describe('fronts: stair columns at the mid level', () => {
     cols[5] = COL_DOOR;
     expect(decode(midStairBits({ raised: false }, { cols, front: true }, 12))).toEqual({ raised: 0, s0: 5, sd: 0 });
     expect(midStairBits({ raised: false }, { cols, front: false }, 12)).toBe(0);
+  });
+  it('cuts the stair axes the bits cannot hold out of the wall as strips', () => {
+    const strips = (vp, s, N) => midStairStrips(vp, s, N, midStairBits(vp, s, N));
+    expect(strips({ raised: false }, seg(), 20)).toEqual([]);
+    expect(strips({ raised: false }, seg(3, 6), 20)).toEqual([]);
+    expect(strips({ raised: false }, seg(3, 6, 11, 15), 20)).toEqual([11, 15]);
+    expect(strips({ raised: false }, seg(0, 9), 20)).toEqual([9]); // too far apart for the bits
+    expect(strips({ raised: false }, seg(16), 20)).toEqual([16]); // past the 4 bits
+    expect(strips({ raised: false }, seg(3, 16), 12)).toEqual([]); // 16 is not drawn
+    expect(strips({ raised: true }, seg(3, 6, 11), 20)).toEqual([]); // no stairs at the foot of a raised house
+    expect(MID_STAIR_STRIP).toBe(15);
+  });
+  const CHUNK = `${ROOT}public/data/spb/chunks/0_-1.vwz`;
+  // the stair axes (building seed, wall hash, axis) lit all night at the flat level and at the mid level
+  async function stairAxes() {
+    const { buildBuildings } = await import('../src/world/geom/buildings.js');
+    const manifest = JSON.parse(readFileSync(`${ROOT}public/data/spb/manifest.json`, 'utf8'));
+    const chunk = JSON.parse(gunzipSync(readFileSync(CHUNK)));
+    const build = (lod) => buildBuildings(JSON.parse(JSON.stringify(chunk.tiles['2_-2'])), { lod, style: manifest.style, tileSize: 250 }).mesh;
+    const flat = new Set();
+    const mid = new Set();
+    const lit = (bits) => ((bits >> 2) & 3) === 1;
+    for (const [m, out, code] of [[build('near'), flat, 16], [build('mid'), mid, 0]]) {
+      const A = m.attributes;
+      for (let q = 0; q < m.index.length; q += 3) {
+        const a = m.index[q];
+        if (A.aSurf[a * 4] !== code) continue;
+        const key = (k) => `${A.aSeed[a]}:${A.aCell[a * 4 + 3]}:${k}`;
+        const u = (A.uv[a * 2] + A.uv[m.index[q + 1] * 2] + A.uv[m.index[q + 2] * 2]) / 3;
+        if (code === 16) {
+          if (lit(A.aWin[a * 4 + 1]) && A.aWin[a * 4] >= 1) out.add(key(Math.floor(u)));
+          continue;
+        }
+        const sx = A.aWin[a * 4];
+        const s0 = ((sx >> 1) & 15) - 1;
+        const sd = sx >> 5;
+        if (s0 === MID_STAIR_STRIP - 1) out.add(key(Math.floor(u)));
+        else if (s0 >= 0) {
+          out.add(key(s0));
+          if (sd > 0) out.add(key(s0 + sd));
+        }
+      }
+    }
+    return { flat, mid };
+  }
+  it.skipIf(!existsSync(CHUNK))('lights every stair axis of a real tile at the mid level as the flat level does', async () => {
+    const { flat, mid } = await stairAxes();
+    expect(flat.size).toBeGreaterThan(20);
+    let missing = 0;
+    for (const key of flat) if (!mid.has(key)) missing++;
+    expect(missing / flat.size).toBeLessThan(0.02);
   });
 });
 

@@ -12,7 +12,7 @@
  * of its two faces and the outer pair of each group reaches past its ends, so the gate is 25 m wide over the
  * columns. Estimated [E]: how the twelve columns group (on each face, one by the arch and a coupled pair at each
  * outer corner, the warrior in a niche between), the storey heights (pedestals 3.4, columns 16, entablature 3,
- * attic 5, the chariot group 5), and which way the chariot looks (+z, south-south-east, down Stachek Prospekt;
+ * attic 5, the chariot group 6, its horses 3.1 m at the withers and fanned across half the attic), and which way the chariot looks (+z, south-south-east, down Stachek Prospekt;
  * not verified). The inscription is drawn on both faces; in life its two faces may differ (not verified).
  *
  * Local frame: facing 155 (the outline's long faces look to 155° and 335°), the arch runs along z; origin = the
@@ -28,7 +28,7 @@ export const meta = {
   facing: 155,
   ground: 'curb',
   radius: 22,
-  height: 33.5,
+  height: 34.5,
   clear: [{ x: 0, z: 0, r: 13, props: true }],
   flood: { color: '#FFE8C8', strength: 1.2 },
   studio: { detail: [0, 16, 20, 20, 10, 10] },
@@ -139,12 +139,12 @@ export function build(k, env) {
   // the attic and the plinth of the group
   g.mat(M.copper);
   g.box({ w: G.hw * 2, h: G.attic, d: G.hd * 2, y: G.entTop });
-  g.box({ w: 9.0, h: 1.0, d: 6.0, y: G.top });
+  g.box({ w: 12.0, h: 1.0, d: 7.0, y: G.top });
   // Victory in the chariot of six horses
   g.mat(M.statue);
   g.push().at(0, G.top + 1.0, -1.0);
   // beyond the near level the team is the kit's far silhouette (the mid level stays under a fifth of the near)
-  g.withLod(g.near ? 'near' : 'far', () => g.quadriga({ h: 2.4, horses: 6, spread: 9 }));
+  g.withLod(g.near ? 'near' : 'far', () => g.quadriga({ h: 3.1, horses: 6, spread: 11 }));
   g.pop();
   return g;
 }

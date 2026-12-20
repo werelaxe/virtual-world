@@ -142,9 +142,9 @@ function blankWall(E, seg) {
 
 /**
  * `aWin.x` of a mid-level wall: bit 0 the house has no ground floor of its own (raised); bits 1-4 the first stair
- * axis + 1 (0: none, axes 0..14), bits 5-7 the distance to the second stair axis (0: none, 1..7). The material
- * lights these columns all night like the stair windows of the near levels (life.md 10.5), so that they do not
- * appear and vanish at the swap between the levels.
+ * axis + 1 (0: none, axes 0..13; 15: the face is a strip of one stair axis, see `midStairStrips`), bits 5-7 the
+ * distance to the second stair axis (0: none, 1..7). The material lights these columns all night like the stair
+ * windows of the near levels (life.md 10.5), so that they do not appear and vanish at the swap between the levels.
  * @param {Object} vp volume plan @param {Object} seg planned segment @param {number} N axes drawn
  * @returns {number} 0..255
  */
@@ -155,7 +155,7 @@ export function midStairBits(vp, seg, N) {
   for (let k = 0; k < N && k < seg.cols.length; k++) {
     if (seg.cols[k] !== COL_STAIR && !(seg.front && seg.cols[k] === COL_DOOR)) continue;
     if (s0 < 0) {
-      if (k > 14) break;
+      if (k > 13) break;
       s0 = k;
       bits |= (k + 1) << 1;
     } else {
@@ -164,6 +164,29 @@ export function midStairBits(vp, seg, N) {
     }
   }
   return bits;
+}
+
+/** Value of `aWin.x` bits 1-4 that marks a strip of one stair axis cut out of a mid wall. */
+export const MID_STAIR_STRIP = 15;
+
+/**
+ * The stair axes of a mid wall that `midStairBits` cannot pack (a third one and on, one past axis 13 or more than 7
+ * axes after the first): the wall is cut at their edges and each strip carries `MID_STAIR_STRIP`, so that every
+ * landing lit all night at the near levels is lit at the mid level too.
+ * @param {Object} vp volume plan @param {Object} seg planned segment @param {number} N axes drawn
+ * @param {number} bits the wall's `midStairBits` @returns {number[]} axes, ascending
+ */
+export function midStairStrips(vp, seg, N, bits) {
+  if (!seg.cols || vp.raised) return [];
+  const s0 = ((bits >> 1) & 15) - 1;
+  const sd = bits >> 5;
+  const out = [];
+  for (let k = 0; k < N && k < seg.cols.length; k++) {
+    if (seg.cols[k] !== COL_STAIR && !(seg.front && seg.cols[k] === COL_DOOR)) continue;
+    if (k === s0 || (sd > 0 && k === s0 + sd)) continue;
+    out.push(k);
+  }
+  return out;
 }
 
 function midWall(E, seg) {
@@ -175,19 +198,48 @@ function midWall(E, seg) {
   const topY = st.floors[st.lv - 1].y1;
   const fAvg = (topY - st.plinth) / st.lv;
   W.surf(SURF_WALL, Math.min(255, st.lv), vp.colors.frame).col(seg.front ? lin.wall : lin.court);
+  let strips = [];
+  let wb = 0;
+  let wc = 0;
+  let sBits = 0;
   if (N > 0) {
     const fl = st.floors[Math.min(st.lv - 1, 1)] || st.floors[0];
     const fh = fl.y1 - fl.y0;
     const w = Math.min(ref.w, seg.a - 0.75, seg.a * 0.56);
     W.cell((w / seg.a) * 255, ((ref.y0 - fl.y0) / fh) * 255, ((ref.y1 - fl.y0) / fh) * 255, segHash(seg));
-    W.win(midStairBits(vp, seg, N), winBits(ref.head, LIT_HOME, seg.front ? ref.treat : T_NONE, vp.office), vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0), Math.min(255, N));
+    sBits = midStairBits(vp, seg, N);
+    wb = winBits(ref.head, LIT_HOME, seg.front ? ref.treat : T_NONE, vp.office);
+    wc = vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0);
+    W.win(sBits, wb, wc, Math.min(255, N));
+    strips = midStairStrips(vp, seg, N, sBits);
   } else W.cell().win();
   const u0 = N > 0 ? -seg.m0 / seg.a : -1;
   const u1 = N > 0 ? (seg.L - seg.m0) / seg.a : -1;
   const open = seg.open.filter((o) => o.type === COL_ARCH && o.real);
   const sAt = (x) => (N > 0 ? u0 + ((u1 - u0) * x) / seg.L : -1);
   const tAt = (y) => (y - st.plinth) / fAvg;
-  wallAround(0, seg.L, 0, vp.H, open, (xa, xb, y0, y1) => W.face(xa, y0, xb, y1, 0, sAt(xa), tAt(y0), sAt(xb), tAt(y1)));
+  const face = (xa, xb, y0, y1) => W.face(xa, y0, xb, y1, 0, sAt(xa), tAt(y0), sAt(xb), tAt(y1));
+  if (!strips.length) {
+    wallAround(0, seg.L, 0, vp.H, open, face);
+    return;
+  }
+  // cut the faces at the edges of the extra stair axes; the strips carry their own `aWin.x`
+  const stripBits = (MID_STAIR_STRIP << 1) | (sBits & 1);
+  const nWin = Math.min(255, N);
+  wallAround(0, seg.L, 0, vp.H, open, (xa, xb, y0, y1) => {
+    let x = xa;
+    for (const k of strips) {
+      const sa = Math.max(x, seg.m0 + k * seg.a);
+      const sb = Math.min(xb, seg.m0 + (k + 1) * seg.a);
+      if (sb - sa < 1e-3) continue;
+      if (sa - x > 1e-3) face(x, sa, y0, y1);
+      W.win(stripBits, wb, wc, nWin);
+      face(sa, sb, y0, y1);
+      W.win(sBits, wb, wc, nWin);
+      x = sb;
+    }
+    if (xb - x > 1e-3) face(x, xb, y0, y1);
+  });
 }
 
 /** Stretches of a wall that stand at one depth: the risalits step forward at both near levels (flat and relief),

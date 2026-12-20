@@ -93,7 +93,7 @@ function church(k, g, m, c) {
     base: { h: 0.9, proj: 0.3 },
   });
   g.mat(m.dome).flood(0.55);
-  const dm = g.dome({ type: 'baroque', r: 4.2, h: 6.9, y: d.top, top: 0.9, sides: 8, ribs: g.far ? 0 : 8, ribMat: m.white });
+  const dm = g.dome({ type: 'baroque', r: 4.2, h: 6.9, y: d.top, top: 0.9, sides: 8, ribs: g.far ? 0 : 8, ribMat: m.gold, ribW: 0.14 });
   g.flood(1);
   // four oval lucarnes on the dome's lower slope
   if (!g.far) {

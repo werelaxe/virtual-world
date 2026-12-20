@@ -440,7 +440,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   // grey from the street, the sign of a lived-in Petersburg window (at 0.22 every window read as a black hole).
   // At night the room lamp lights it instead (emis below).
   float curDay = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
-  vec3 inside = mix(room, curCol * mix(0.22, 0.62, curDay), cur);
+  vec3 inside = mix(room, curCol * mix(0.22, 0.8, curDay), cur);
   // pot plants and the odd cat on the sill, in front of the curtains (flats only)
   vec3 sillCol = vec3(0.0);
   float sill = lit == 0 ? facSill(p, size, fract(h.x * 31.7 + h.z * 13.1), px, sillCol) * (1.0 - bars) : 0.0;
@@ -618,10 +618,11 @@ if (facOn) {
       front = (wz / 16) % 2 == 1;
       // x: raised + stair columns (emit.js midStairBits): a door at the foot, a landing window lit all night above
       int sx = int(vFacWin.x + 0.5);
+      // (15 in bits 1-4: this face is a strip of one more stair axis cut out of the wall, emit.js midStairStrips)
       int s0 = (sx / 2) % 16 - 1;
       int sd = sx / 32;
       int ki = int(k);
-      if (s0 >= 0 && (ki == s0 || (sd > 0 && ki == s0 + sd))) {
+      if (s0 == 14 || (s0 >= 0 && (ki == s0 || (sd > 0 && ki == s0 + sd)))) {
         if (fl < 0.5) has = false;
         else lit = 1;
       }
