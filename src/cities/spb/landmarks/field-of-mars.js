@@ -16,7 +16,7 @@
 const S = 23.8, T = 3.6, ARM = 18.0;
 // the steps of every arm, from the corner towards the opening: [distance from the corner where it ends, height]
 const STEPS = [[9.6, 3.0], [11.8, 2.6], [13.9, 2.2], [16.0, 1.75], [ARM, 1.25]];
-const SHADES = ['#A8938B', '#8E8782', '#9A7F78'];
+const SHADES = ['#A08C86', '#8E8782', '#977F79'];
 
 export const meta = {
   id: 'field-of-mars',
@@ -60,7 +60,12 @@ function arms() {
 export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
-  const mats = SHADES.map((h) => k.mat(K.stone, h));
+  // the stacks read as dressed granite: one solid body per step with the ashlar joints of big blocks drawn by
+  // the shader (they fade out with distance, so nothing shimmers from the air), the shades alternating from step
+  // to step as the "ready stones" of several quarries do, a projecting footing course and a capping course
+  const body = SHADES.map((h) => k.mat(K.stone, h, { pattern: 'ashlar', param: 68 }));
+  const caps = ['#8C8580', '#968681', '#86807C'].map((h) => k.mat(K.stone, h));
+  const foot = k.mat(K.stone, '#7E7874', { pattern: 'ashlar', param: 45 });
   g.flood(0.7);
   let seed = 1;
   for (const [x, z, deg, dir] of arms()) {
@@ -68,30 +73,38 @@ export function build(k, env) {
     if (dir < 0) g.mirrorX();
     // the corner block is the full thickness; the arm runs along x with its outer face on z = 0
     let u0 = 0;
-    for (const [u1, h] of STEPS) {
+    // the footing course under the whole arm, a little proud of both faces (near: separate long blocks)
+    if (g.near) {
+      let u = -0.25, j = 0;
+      while (u < ARM - 0.05) {
+        const len = Math.min(ARM - u, 1.9 + hash(seed + 11, j) * 1.2);
+        g.mat(foot);
+        g.box({ w: len - 0.015, h: 0.42, d: T + 0.5, x: u + len / 2, z: -T / 2, open: 'b' });
+        u += len;
+        j++;
+      }
+    }
+    STEPS.forEach(([u1, h], si) => {
+      const shade = Math.floor(hash(seed, si * 7 + 3) * 3);
+      g.mat(body[shade]);
+      const ch = g.near ? 0.28 : 0; // the capping course
+      g.box({ w: u1 - u0, h: h - ch, d: T, x: (u0 + u1) / 2, z: -T / 2, open: 'b' });
       if (g.near) {
-        // courses of big blocks of mixed shades
-        const courses = Math.max(2, Math.round(h / 0.62));
-        const ch = h / courses;
-        for (let c = 0; c < courses; c++) {
-          let u = u0;
-          let j = 0;
-          while (u < u1 - 0.05) {
-            const len = Math.min(u1 - u, 1.4 + hash(seed, c * 31 + j) * 1.6);
-            g.mat(mats[Math.floor(hash(seed + 7, c * 17 + j) * 3)]);
-            const inset = hash(seed + 3, c * 13 + j) * 0.05;
-            g.box({ w: len - 0.04, h: ch - 0.03, d: T - inset * 2, x: u + len / 2, y: c * ch, z: -T / 2, open: c ? 'b' : '' });
-            u += len;
-            j++;
-          }
+        // the capping slabs, each a separate stone of its own shade, overhanging both faces and the riser
+        const last = si === STEPS.length - 1;
+        const end = u1 + (last ? 0.12 : 0.06);
+        let u = u0, j = 0;
+        while (u < end - 0.05) {
+          const len = Math.min(end - u, 1.3 + hash(seed + 5, si * 31 + j) * 0.8);
+          g.mat(caps[Math.floor(hash(seed + 9, si * 17 + j) * caps.length)]);
+          g.box({ w: len - 0.012, h: ch, d: T + 0.14, x: u + len / 2, y: h - ch, z: -T / 2, open: 'b' });
+          u += len;
+          j++;
         }
-      } else {
-        g.mat(mats[seed % 3]);
-        g.box({ w: u1 - u0, h, d: T, x: (u0 + u1) / 2, z: -T / 2, open: 'b' });
       }
       u0 = u1;
-      seed++;
-    }
+    });
+    seed++;
     g.pop();
   }
   // the return arms of each corner (along the other side) are the next side's first arm: the corners close
@@ -115,16 +128,22 @@ export function build(k, env) {
         g.mat(carved);
         for (let i = 0; i < 5; i++) {
           const w = i === 4 ? 1.1 : 2.2 - (i % 2) * 0.3;
-          g.quad([-w / 2, 0.98 - i * 0.12, 0.005], [w / 2, 0.98 - i * 0.12, 0.005], [w / 2, 1.04 - i * 0.12, 0.005], [-w / 2, 1.04 - i * 0.12, 0.005]);
+          g.quad([-w / 2, 0.84 - i * 0.12, 0.005], [w / 2, 0.84 - i * 0.12, 0.005], [w / 2, 0.9 - i * 0.12, 0.005], [-w / 2, 0.9 - i * 0.12, 0.005]);
         }
       }
       g.pop();
     }
-    // the grave slabs, three along each inner face
-    g.mat(k.mat(K.polished, '#6E5E5A')).flood(0.4);
+  }
+  if (g.near) {
+    // the grave slabs, three along each inner face: a low polished stone with a raised name plate
     for (let side = 0; side < 4; side++) {
       g.push().rotY(side * 90);
-      for (const x of [-12, 0, 12]) g.box({ w: 2.4, h: 0.16, d: 1.3, x, z: S - T - 2.4 });
+      for (const x of [-12, 0, 12]) {
+        g.mat(k.mat(K.polished, '#6E5E5A')).flood(0.4);
+        g.box({ w: 2.4, h: 0.14, d: 1.3, x, z: S - T - 2.4 });
+        g.mat(k.mat(K.polished, '#5E5452'));
+        g.box({ w: 1.6, h: 0.05, d: 0.7, x, y: 0.14, z: S - T - 2.4 });
+      }
       g.pop();
     }
   }

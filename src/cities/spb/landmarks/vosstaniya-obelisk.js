@@ -11,8 +11,14 @@
  *
  * Local frame: origin = the centroid of the OSM pentagon on the pavement, facing 175.7: +z = out of the face
  * that looks towards the station (the faces look 31.8°, 103.5°, 175.7°, 248.7°, 320.2°).
+ *
+ * The model also carries the rooftop letters «ГОРОД-ГЕРОЙ ЛЕНИНГРАД» on the Oktyabrskaya Hotel (dossier §3.24,
+ * "Vosstaniya Square"): the hotel is a generic OSM building (-1598177, wall top 23.5 m = 27.6 − roof 4.1 [S:O]);
+ * the letters stand on an iron frame 2 m behind the middle of its 96 m front on the square, so they read from
+ * the square and from Nevsky. Letter height 2.4 m and the gilt colour are [E].
  */
 import { kitOrder } from '../../../world/landmark/ext/nevsky/common.js';
+import { toLocal } from '../../../world/landmark/frame.js';
 
 export const meta = {
   id: 'vosstaniya-obelisk',
@@ -21,7 +27,7 @@ export const meta = {
   at: { e: 2570.641, n: -900.465 },
   facing: 175.7,
   ground: 'curb',
-  radius: 10,
+  radius: 100, // the hotel letters stand 80 m away
   height: 36.3,
   flood: { color: '#FFF1E0', strength: 1.2 },
   studio: { detail: [0, 5, 0, 14, 20, 10] },
@@ -151,7 +157,31 @@ export function build(k, env) {
     star(g, STAR.y, STAR.r, 0.22);
     g.pop();
   }
+  hotelLetters(g, k, env);
   return g;
+}
+
+/** The front of the Oktyabrskaya Hotel on the square, planar (e, n), left to right seen from the square. */
+const HOTEL_FRONT = [[2569.03, -818.86], [2646.53, -875.46]];
+const HOTEL_WALL = 23.5;
+
+function hotelLetters(g, k, env) {
+  if (g.far || !env.frame) return;
+  const a = toLocal(env.frame, HOTEL_FRONT[0][0], HOTEL_FRONT[0][1]);
+  const b = toLocal(env.frame, HOTEL_FRONT[1][0], HOTEL_FRONT[1][1]);
+  const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+  // outward normal: towards the obelisk
+  let nx = -dz / len, nz = dx / len;
+  const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+  if (nx * -mx + nz * -mz < 0) { nx = -nx; nz = -nz; }
+  const back = 2.0, w = 42, h = 2.4, y0 = HOTEL_WALL + 1.6;
+  g.push().at(mx - nx * back, 0, mz - nz * back).rotY(Math.atan2(nx, nz) / DEG);
+  // the iron frame: posts down into the roof, a rail under the letters
+  g.mat(k.mat(k.KIND.iron, '#2E3030'));
+  if (g.near) for (let i = 0; i <= 14; i++) g.box({ w: 0.12, h: y0 - HOTEL_WALL + 0.5, d: 0.12, x: -w / 2 + (i * w) / 14, y: HOTEL_WALL - 0.5, z: -0.15 });
+  g.box({ w: w + 0.4, h: 0.16, d: 0.16, y: y0 - 0.2, z: -0.15 });
+  g.text({ text: 'ГОРОД-ГЕРОЙ ЛЕНИНГРАД', h, w, x: 0, y: y0, z: 0, mat: k.M.gold, font: 'sans', bold: true, spacing: 0.04 });
+  g.pop();
 }
 
 export function collision(c) {

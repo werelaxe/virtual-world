@@ -9,8 +9,9 @@
  *
  * Façade [S:W, levels E]: about 95 m on the square, slightly bent to follow the building line. Ground floor
  * 0–7.5 m rusticated, a run of round-arched openings between engaged Doric columns; first floor 7.5–15 m, a
- * round-headed window per bay between engaged Corinthian columns (the paired windows under one arch are read as
- * one arched window with a mullion), 21 bays; cornice and attic to 17 m. The middle three bays stand forward and
+ * round-headed opening per bay between engaged Corinthian columns, filled with the paired round-headed windows
+ * under one arch (a colonnette, two small arches and a roundel in the tympanum, near and mid), 21 bays; cornice
+ * and attic to 17 m. The middle three bays stand forward and
  * carry the clock tower on the centre axis: two square tiers, the lower with a clock face ≈ 2.5 m on each side,
  * the upper an open belvedere with arches under a small hipped cap and a flagpole, to ≈ 34 m. Wall `#E2C58E`,
  * columns and trim `#F4F1E8`, roof `#6E7478`.
@@ -83,17 +84,57 @@ function kitRing(pts) {
   return a < 0 ? pts : pts.slice().reverse();
 }
 
+/** The first-floor openings: width, height, sill above the storey floor. */
+const BIFORA = { w: 2.3, h: 4.2, sill: 1.0 };
+
+/**
+ * The Venetian motif inside one first-floor opening (frame of the wall: x along it, z out): a colonnette on the
+ * middle mullion, two small round arches and the tympanum under the big arch with a roundel, set just inside
+ * the wall plane in front of the glass.
+ */
+function bifora(g, cx, sill) {
+  const w = BIFORA.w, h = BIFORA.h, R = w / 2, ys = sill + h - R; // spring line of the big arch
+  const r = w / 4, yk = ys - r; // spring line of the two small arches
+  const z = -0.1;
+  const n = g.seg(10, 5), m = g.seg(6, 3);
+  const pts = [[cx - R, yk]];
+  for (const c of [cx - r, cx + r]) for (let i = 0; i <= m; i++) {
+    const a = Math.PI - (Math.PI * i) / m;
+    pts.push([c + r * Math.cos(a), yk + r * Math.sin(a)]);
+  }
+  pts.push([cx + R, ys]);
+  for (let i = 1; i < n; i++) {
+    const a = (Math.PI * i) / n;
+    pts.push([cx + R * Math.cos(a), ys + R * Math.sin(a)]);
+  }
+  pts.push([cx - R, ys]);
+  const ro = 0.26, oc = [cx, ys + R * 0.45], hole = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -(2 * Math.PI * i) / 10;
+    hole.push([oc[0] + ro * Math.cos(a), oc[1] + ro * Math.sin(a), z]);
+  }
+  g.face(pts.map(([x, y]) => [x, y, z]), { concave: true, holes: [hole] });
+  // the colonnette with a little capital and base
+  g.cyl({ r: 0.075, h: yk - sill - 0.3, x: cx, y: sill + 0.15, z: z - 0.02, segments: g.seg(8, 5) });
+  g.box({ w: 0.26, h: 0.15, d: 0.2, x: cx, y: yk - 0.15, z: z - 0.02 });
+  g.box({ w: 0.24, h: 0.15, d: 0.2, x: cx, y: sill, z: z - 0.02 });
+  if (g.near) {
+    // archivolts of the small arches
+    for (const c of [cx - r, cx + r]) g.arch({ w: 2 * r, rise: r, thick: 0.07, depth: 0.05, x: c, y: yk, z: z + 0.02 });
+  }
+}
+
 /** The two-storey façade of the main block on the square. */
 function front(g, k, M) {
   g.mat(M.wall);
-  g.facade({
+  const f = g.facade({
     path: FRONT,
     y: 0,
     bay: 4.4,
     plinth: { h: 0.5, proj: 0.1, mat: M.granite },
     storeys: [
       { h: 7.0, mat: M.rustic, window: { w: 2.3, h: 4.9, sill: 0.4, head: 'round', keystone: true, bars: [2, 4], lit: 0.5 }, belt: { h: 0.6, proj: 0.25, entablature: true } },
-      { h: 7.2, mat: M.wall, window: { w: 2.2, h: 4.1, sill: 1.0, head: 'round', surround: 'band', keystone: true, bars: [2, 4], lit: 0.4 } },
+      { h: 7.2, mat: M.wall, window: { w: BIFORA.w, h: BIFORA.h, sill: BIFORA.sill, head: 'round', surround: 'band', keystone: true, bars: [2, 4], lit: 0.4 } },
     ],
     trimMat: M.trim,
     orders: [
@@ -106,6 +147,17 @@ function front(g, k, M) {
     // the doors of the station in the forward middle bays
     each: ({ seg, storey }) => (seg === 4 && storey === 0 ? { door: { w: 2.4, h: 5.2, head: 'round', mat: M.door, transom: 1.6 } } : undefined),
   });
+  // the paired windows under one arch in every first-floor opening
+  if (!g.far) {
+    const sill = f.levels[1].y + BIFORA.sill;
+    for (const sg of f.segments) {
+      if (!sg || !sg.bays) continue;
+      sg.frame(() => {
+        g.mat(M.trim);
+        for (const cx of sg.centres) bifora(g, cx, sill);
+      });
+    }
+  }
   // sides and back: plain walls with the window pattern, a cornice band
   g.mat(M.plain);
   for (let i = 0; i + 1 < BACK.length; i++) {

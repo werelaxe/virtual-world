@@ -110,7 +110,8 @@ export function onion(g, o) {
  * `r` (radius to the corners at the foot) and `rTop`, one face towards +z. `y` = foot, `h` = height.
  * `mats`: four tile colours in a rotated chequer, `edgeMat`: rolls on the hips (near and mid).
  * `cols` x `rows` cells a face near (8 x 10), half of each mid, one quad a face far (in `farMat`, default
- * `mats[0]`: give the average colour of the tiles).
+ * `mats[0]`: give the average colour of the tiles), or with `farRows` one column of that many cells a face far
+ * (a flat average reads grey on the skyline where the tiles read red and white).
  * @param {import('../../kit/geo.js').Geo} g
  * @param {Object} o
  */
@@ -119,7 +120,9 @@ export function tiledTent(g, o) {
   const n = o.sides || 4;
   const mats = o.mats;
   const C = o.cols || 8, R = o.rows || 10;
-  const cols = g.far ? 1 : g.mid ? Math.max(1, Math.round(C / 2)) : C, rows = g.far ? 1 : g.mid ? Math.max(2, Math.round(R / 2)) : R;
+  // far: one quad a face, or with `farRows` a coarse lattice so a patterned tent keeps its colours on the skyline
+  const farPat = g.far && o.farRows > 0;
+  const cols = g.far ? 1 : g.mid ? Math.max(1, Math.round(C / 2)) : C, rows = farPat ? o.farRows : g.far ? 1 : g.mid ? Math.max(2, Math.round(R / 2)) : R;
   g.push().at(o.x || 0, 0, o.z || 0);
   const keep = g.cur.slice();
   let B, T;
@@ -145,7 +148,7 @@ export function tiledTent(g, o) {
     const A = [B[f][0], y, B[f][1]], Bb = [B[(f + 1) % n][0], y, B[(f + 1) % n][1]];
     const Cc = [T[(f + 1) % n][0], y + h, T[(f + 1) % n][1]], D = [T[f][0], y + h, T[f][1]];
     const P = (u, v) => lerp(lerp(A, Bb, u), lerp(D, Cc, u), v);
-    if (g.far) {
+    if (g.far && !farPat) {
       g.mat(o.farMat || mats[0]);
       g.quad(A, Bb, Cc, D);
       continue;

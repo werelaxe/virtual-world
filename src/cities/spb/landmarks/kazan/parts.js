@@ -497,7 +497,8 @@ export function dome(g, k, Q) {
   g.ball({ r: 0.42, y: cu.top + 0.3 });
   const crossH = 71.5 - (d.top - 0.15 + cu.top + 0.7);
   g.push().at(0, cu.top + 0.7, 0);
-  g.cross({ h: crossH, type: 'latin', ball: 0 });
+  // a gilded cross with members thick enough to read from Nevsky and across the city (0.12 m vanished)
+  g.cross({ h: crossH, type: 'latin', ball: 0, thick: Math.max(0.22, crossH * 0.065) });
   g.pop();
   g.pop();
 }

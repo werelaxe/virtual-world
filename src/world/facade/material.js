@@ -224,6 +224,62 @@ vec3 facFrameCol(int idx) {
   if (idx == 3) return vec3(0.03, 0.07, 0.045);
   return vec3(0.82, 0.81, 0.76);
 }
+// Colour of a thing on display in a lit shop at night (linear), from one random number: half pale packaging (white,
+// grey, kraft), half a hue of the wheel at a middle value and saturation.
+vec3 facPackCol(float k) {
+  vec3 pale = mix(vec3(0.74, 0.73, 0.7), vec3(0.5, 0.38, 0.24), step(0.72, fract(k * 5.3)));
+  pale *= 0.75 + 0.25 * fract(k * 11.7);
+  vec3 hue = clamp(abs(fract(k * 3.7 + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+  vec3 col = mix(vec3(0.42), hue * 0.62, 0.62 + 0.25 * fract(k * 7.1));
+  return k < 0.5 ? pale : col;
+}
+// Things on the inner sill of a flat's window, seen against the room (life.md 10.5): pot plants in a quarter of the
+// windows, a cat in one in sixty. p: metres from the lower left corner of the opening; k: a random number of the
+// window. Returns how much of the room they hide (0..1) and their colour; a few pixels wide they give their average,
+// so nothing shimmers.
+float facSill(vec2 p, vec2 size, float k, float px, out vec3 col) {
+  col = vec3(0.02, 0.032, 0.016);
+  if (k >= 0.25 && k < 0.9833) return 0.0;
+  float pr = max(px, 1e-4);
+  float far = smoothstep(0.02, 0.06, pr);
+  if (k >= 0.25) {
+    // a cat sitting on the sill, side on: body, head and two ears
+    col = vec3(0.012, 0.011, 0.01);
+    float dir = fract(k * 517.0) < 0.5 ? -1.0 : 1.0;
+    float cx = size.x * (0.3 + 0.4 * fract(k * 211.0));
+    vec2 b = (p - vec2(cx, 0.12)) / vec2(0.15, 0.12);
+    float dB = (length(b) - 1.0) * 0.12;
+    vec2 hc = vec2(cx + 0.09 * dir, 0.27);
+    float dH = length(p - hc) - 0.065;
+    float ey = p.y - (hc.y + 0.035);
+    float dE = 1.0;
+    for (int s = 0; s < 2; s++) {
+      float ex = hc.x + (s == 0 ? -0.035 : 0.035);
+      dE = min(dE, max(max(-ey, ey - 0.06), abs(p.x - ex) - (0.06 - ey) * 0.45));
+    }
+    float cat = 1.0 - smoothstep(-pr, pr, min(min(dB, dH), dE));
+    return mix(cat, 0.12 * step(p.y, 0.34) * step(abs(p.x - cx), 0.2), far);
+  }
+  // one to three pots along the sill, leaves over each
+  float n = 1.0 + floor(fract(k * 13.7) * 2.99);
+  float slot = size.x / n;
+  float i = floor(p.x / slot);
+  float cx = (i + 0.5) * slot + (fract(k * 29.3 + i * 0.37) - 0.5) * slot * 0.35;
+  float r = 0.06 + 0.05 * fract(k * 7.9 + i * 0.61);
+  float x = p.x - cx;
+  float dP = max(abs(x) - (0.8 * r + 0.25 * p.y), p.y - 0.13);
+  float hgt = 0.16 + 0.3 * fract(k * 41.1 + i * 0.73);
+  vec2 rad = vec2(r * (1.6 + 0.8 * fract(k * 3.1 + i)), hgt * 0.55);
+  vec2 d = vec2(x, p.y - 0.12 - 0.75 * rad.y) / rad;
+  // leaves poke out of the crown (a smooth ball over a pot read as a head)
+  float ang = atan(d.y, d.x);
+  float leaf = 0.45 * pow(abs(sin(ang * (2.5 + 2.0 * fract(k * 5.7 + i)) + k * 40.0 + i)), 6.0) * smoothstep(-0.3, 0.4, d.y);
+  float lump = 0.4 * (vwNoise2(p * 30.0 + k * 50.0 + i * 3.1) - 0.5);
+  float dL = (length(d) + lump - 1.0 - leaf) * min(rad.x, rad.y);
+  float plant = 1.0 - smoothstep(-pr, pr, min(dP, dL));
+  col = mix(vec3(0.02, 0.032, 0.016), vec3(0.06, 0.035, 0.025), step(dP, 0.0));
+  return mix(plant, 0.3 * step(p.y, 0.12 + 2.0 * rad.y) * step(abs(x), rad.x), far);
+}
 // 1 inside an opening with an arched head. p: metres from the lower left corner of its bounding box.
 float facArch(vec2 p, vec2 size, int shape, float rise, float px) {
   if (shape == 0 || rise < 0.02) return 1.0;
@@ -352,7 +408,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     float item = mix(step(wide ? 0.05 : 0.1, fx) * step(0.04, fract(sy)) * step(fract(sy), top) * there, 0.3, fine);
     // the front edge of the shelf board under them
     float board = step(fract(sy), 0.035) * (1.0 - fine);
-    shelves = mix(step(0.45, q.y) * step(q.y, 0.85) * max(item * 0.6, board * 0.8), shelves, dayIn);
+    shelves = mix(step(0.3, q.y) * step(q.y, 0.88) * max(item * 0.6, board * 0.8), shelves, dayIn);
     shelf = max(goods * mix(1.0, 0.6, dayIn), shelves);
     // the spotlights under the ceiling, seen through the transom light: the cue of an open shop by day
     vec2 sp = vec2((fract(p.x / 0.85 + h.y * 3.0) - 0.5) * 0.85, (q.y - 0.9) * size.y * 2.2);
@@ -365,13 +421,30 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     goodsTint = mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, mix(0.55, 0.35, dayIn));
     // at night: things lit from above (their tops brighter), the shelf edges darker, the things at the glass in the
     // shade of their own tops toward the floor
-    vec3 nT = vec3(vwHash12(vec2(ci, rw + 1.3)), vwHash12(vec2(ci + 0.37 * rw, 5.9)), vwHash12(vec2(rw * 1.7 + 0.5, ci + 8.3)));
-    nT = (0.25 + 0.75 * nT) * (0.55 + 0.45 * ih) * (0.7 + 0.3 * clamp(fract(sy) / top, 0.0, 1.0));
-    nT = mix(mix(vec3(0.6), nT, 1.0 - fine), vec3(0.3, 0.28, 0.26), board);
-    vec3 lowT = goodsTint * (0.5 + 0.4 * clamp(q.y / max(max(ta, tb), 0.05), 0.0, 1.0));
-    goodsTint = mix(mix(lowT, nT, step(0.45, q.y)), goodsTint, dayIn);
+    // Packaging, not a paint chart: half the things pale (white, grey, kraft), the rest in a colour of the hue wheel
+    // at a middle value; random RGB in 0.25..1 read as pastel bars under the shop light.
+    float nk = vwHash12(vec2(ci + 1.9, rw * 2.3 + h.y * 3.0));
+    vec3 nT = facPackCol(nk) * (0.6 + 0.4 * ih) * (0.62 + 0.38 * clamp(fract(sy) / top, 0.0, 1.0));
+    nT = mix(mix(vec3(0.45), nT, 1.0 - fine), vec3(0.3, 0.28, 0.26), board);
+    // the bigger things at the glass: the same palette, mostly in colour, darker toward the floor
+    // stacked in boxes of their own height and colour, a dark seam between them (one slab per column read as a bar)
+    float lc = q.y < ta ? ca : cb + 17.0;
+    float bh = 0.14 + 0.16 * vwHash12(vec2(lc, 5.3 + h.y));
+    float by = q.y * size.y / bh;
+    float lk = 0.3 + 0.7 * vwHash12(vec2(lc + floor(by) * 0.71, h.z * 7.0 + 0.3));
+    float seam = 1.0 - 0.45 * step(fract(by), 0.08) * (1.0 - smoothstep(0.02, 0.05, px));
+    vec3 lowT = facPackCol(lk) * (0.42 + 0.38 * fract(by)) * seam * (0.55 + 0.45 * clamp(q.y / max(max(ta, tb), 0.05), 0.0, 1.0));
+    goodsTint = mix(mix(nT, lowT, step(0.01, goods)), goodsTint, dayIn);
   }
-  vec3 inside = mix(room, curCol * 0.22, cur);
+  // By day the fabric hangs right behind the glass in the daylight that comes through it: white tulle reads light
+  // grey from the street, the sign of a lived-in Petersburg window (at 0.22 every window read as a black hole).
+  // At night the room lamp lights it instead (emis below).
+  float curDay = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
+  vec3 inside = mix(room, curCol * mix(0.22, 0.62, curDay), cur);
+  // pot plants and the odd cat on the sill, in front of the curtains (flats only)
+  vec3 sillCol = vec3(0.0);
+  float sill = lit == 0 ? facSill(p, size, fract(h.x * 31.7 + h.z * 13.1), px, sillCol) * (1.0 - bars) : 0.0;
+  inside = mix(inside, sillCol, sill);
   // lamp light
   float share = clamp(uWindowLight, 0.0, 1.0);
   float on = 0.0;
@@ -455,12 +528,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 sky = mix(across, skyC * 0.8, skyVis) * (0.4 + fres * 0.9);
 #endif
   float dayShop = lit == 2 ? 1.0 - clamp(uNight * 2.5, 0.0, 1.0) : 0.0;
-  // at night too a shop shows its goods lit and in colour in front of a dimmer room, never black cut-outs; under
-  // their spots the goods keep their full colour (the glass greys them only by day), not a poster's
-  vec3 gN = max(mix(vec3(dot(goodsTint, vec3(0.33))), goodsTint, 1.5), vec3(0.05));
-  vec3 gT = mix(gN * 1.2, goodsTint, dayShop);
-  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.45 + 0.55 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
-  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * (roomLight + bulb * lampCol * 1.8) + step(0.01, on) * spots * lampCol * 1.6);
+  // at night a shop is a lit room (its walls and ceiling about as bright as its pale packs) with its goods in their
+  // own colours, never black cut-outs and never brighter than the room, which made them read as a bar chart; the
+  // palette (facPackCol) sets their saturation, the glass greys them only by day
+  vec3 gN = max(goodsTint, vec3(0.04));
+  vec3 gT = mix(gN * 1.15, goodsTint, dayShop);
+  vec3 roomLight = lampCol * glow * FAC_ROOM_GAIN * mix(lit == 2 ? 0.4 + 0.6 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
+  emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * (roomLight * (1.0 - 0.92 * sill) + bulb * lampCol * 1.8) + step(0.01, on) * spots * lampCol * 1.6);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
   return mix(mix(inside * recess, painted, pane.y), frameCol, bars);

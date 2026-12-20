@@ -378,7 +378,7 @@ function tent(g, k, Q) {
   // the tent: brick with white rolls on its edges and rows of little kokoshnik dormers
   const y0 = 39.4, h = 30.2, r0 = 6.1, r1 = 1.45;
   // brick faced with a harlequin of glazed tiles, white rolls on the edges
-  tiledTent(g, { sides: 8, r: r0, rTop: r1, y: y0, h, cols: 3, rows: 16, mats: [Q.brick, Q.white, Q.green, Q.brick], farMat: Q.tentFar, edgeMat: Q.trim, edgeR: 0.14 });
+  tiledTent(g, { sides: 8, r: r0, rTop: r1, y: y0, h, cols: 3, rows: 16, mats: [Q.brick, Q.white, Q.green, Q.brick], farMat: Q.tentFar, farRows: 4, edgeMat: Q.trim, edgeR: 0.14 });
   if (g.far) {
     g.mat(Q.brick);
     g.lathe({ profile: [[r1, y0 + h], [0, y0 + h + 0.01]], sides: 8 });
@@ -757,7 +757,7 @@ function porch(g, k, Q, s) {
     }
   }
   g.flood(1.2);
-  const tt = tiledTent(g, { x: xc + 0.15, z: zc + 0.15, w: dx + 0.2, d: dz + 0.2, y: POR.top + 0.45, h: 7.8, top: 0.25, mats: [Q.green, Q.yellow, Q.blue, Q.white], farMat: Q.porchFar, edgeMat: Q.gold });
+  const tt = tiledTent(g, { x: xc + 0.15, z: zc + 0.15, w: dx + 0.2, d: dz + 0.2, y: POR.top + 0.45, h: 7.8, top: 0.25, mats: [Q.green, Q.yellow, Q.blue, Q.white], farMat: Q.porchFar, farRows: 2, edgeMat: Q.gold });
   g.mat(Q.gold).flood(1.6);
   g.push().at(xc + 0.15, tt.top, zc + 0.15).rotY(90);
   g.finial({ type: 'eagle', h: 1.8 });

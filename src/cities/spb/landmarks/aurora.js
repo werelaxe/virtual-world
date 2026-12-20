@@ -62,9 +62,10 @@ function palette(k) {
 /** Half-width of the deck edge at `z` (fitted to the OSM outline). */
 function halfDeck(z) {
   if (z >= 30) {
-    // the bow: from 7.6 at z = 30 to the stem
+    // the bow: from 7.6 at z = 30 to a sharp stem (a fine cruiser entrance, ≈ 20° each side at the stem; the
+    // elliptical plan of the first build read as a blunt barge nose from the quay)
     const t = Math.min(1, (z - 30) / (L_BOW - 30));
-    return 7.6 * Math.sqrt(Math.max(0, 1 - t ** 2.2));
+    return 7.6 * Math.max(0, 1 - t ** 1.7);
   }
   if (z <= -36) {
     const t = Math.min(1, (-36 - z) / (-36 - L_STERN));

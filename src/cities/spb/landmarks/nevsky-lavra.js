@@ -1,7 +1,7 @@
 /**
  * Троицкий собор Александро-Невской лавры (Ivan Starov, 1776–1790), early classicism. Dossier:
- * docs/style/landmarks.md §3.25. The red-and-white Baroque ranges of the monastery round it are the generic
- * buildings (their `ar` class and the facade layer give them their colours).
+ * docs/style/landmarks.md §3.25. The red-and-white Baroque ranges of the monastery round it are the model
+ * `lavra-ranges`, the gate church `lavra-gate-church`.
  *
  * Local frame: origin = the centre of the mapped outline of way 28808840 (76.8 x 44.4 m [M]), +z = azimuth 248°,
  * the west front into the courtyard; −z = the apse.

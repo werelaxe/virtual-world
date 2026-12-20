@@ -67,7 +67,7 @@ function mats(k) {
   const K = k.KIND;
   return {
     granite: k.mat(K.polished, '#A8938B'),
-    plinth: k.mat(K.stone, '#A0685E', { pattern: 'ashlar', param: 60 }),
+    plinth: k.mat(K.stone, '#98736B', { pattern: 'ashlar', param: 60 }),
     iron: k.mat(K.iron, '#1C1E1F'),
     gold: k.M.gold,
     marble: k.M.marbleOf('#ECE8DF'),
@@ -154,27 +154,52 @@ function section(g, m, a, b, gate) {
     const u0 = a + (i * L2) / nsw, u1 = a + ((i + 1) * L2) / nsw;
     g.garland([u0, top - 0.38, 0.04], [u1, top - 0.38, 0.04], 0.14, 0.02);
   }
-  // a rosette in a square frame in the middle of the section, on the band
+  // a rosette in a square frame in the middle of the section, on the band: a gilded flower of eight lobed petals
+  // round a boss, held in an open iron square (the pickets run on behind it), with a gilded bead at each corner
   const rose = (x, y, r) => {
     for (const s of [-1, 1]) {
-      g.push().at(x, y, s * 0.04).rotY(s > 0 ? 0 : 180);
-      g.wreath({ r, thick: r * 0.18 });
+      g.push().at(x, y, s * 0.035).rotX(s * 90);
+      g.lathe({ profile: [[0.001, -0.07], [r * 0.95, -0.06], [r, -0.03], [r * 0.55, 0], [0.001, 0]], segments: g.seg(24, 12), lobes: 8, lobeDepth: 0.32 });
+      g.lathe({ profile: [[0.001, -0.01], [r * 0.38, 0], [r * 0.3, 0.035], [0.001, 0.05]], segments: g.seg(12, 8), lobes: 12, lobeDepth: 0.12 });
       g.pop();
     }
-    g.ball({ r: r * 0.35, x, y, z: 0, segments: 8, rings: 4 });
   };
   g.mat(m.iron).flood(0.6);
-  g.box({ w: 1.0, h: 1.0, d: 0.05, x: xc, y: band - 0.5, open: 'k' });
+  const fr = 0.5, ft = 0.05;
+  for (const sy of [-1, 1]) g.box({ w: 2 * fr, h: ft, d: 0.05, x: xc, y: band + sy * fr - ft / 2 });
+  for (const sx of [-1, 1]) g.box({ w: ft, h: 2 * fr, d: 0.05, x: xc + sx * fr, y: band - fr });
   g.mat(m.gold).flood(0.9);
-  rose(xc, band, 0.38);
+  rose(xc, band, 0.34);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) g.ball({ r: 0.05, x: xc + sx * fr, y: band + sy * fr, z: 0, segments: 6, rings: 4 });
   if (gate) {
-    // the gates: scrolls and garlands, rosettes on both leaves, a crowning cartouche
-    for (const t of [0.25, 0.75]) rose(a + L2 * t, y0 + (top - y0) * 0.35, 0.32);
-    g.garland([a + 0.15, top - 0.9, 0.05], [b - 0.15, top - 0.9, 0.05], 0.55, 0.05);
-    g.garland([a + 0.15, top - 0.9, -0.05], [b - 0.15, top - 0.9, -0.05], 0.55, 0.05);
-    g.push().at(xc, top + 0.15, 0);
-    g.wreath({ r: gate.main ? 0.55 : 0.4, thick: 0.08 });
-    g.ball({ r: 0.16, y: (gate.main ? 0.55 : 0.4) + 0.2, segments: 8, rings: 4 });
+    // the gates: rosettes on both leaves, two light garlands per face, and over the middle a crowning medallion
+    // between two C-scrolls (gilded); the leaves meet in a heavier middle stile
+    for (const t of [0.25, 0.75]) rose(a + L2 * t, y0 + (top - y0) * 0.35, 0.3);
+    g.mat(m.iron).flood(0.6);
+    g.box({ w: 0.08, h: top - y0, d: 0.08, x: xc, y: y0 });
+    g.mat(m.gold).flood(0.9);
+    for (const sz of [0.05, -0.05]) {
+      g.garland([a + 0.15, top - 0.75, sz], [xc - 0.08, top - 0.75, sz], 0.32, 0.035);
+      g.garland([xc + 0.08, top - 0.75, sz], [b - 0.15, top - 0.75, sz], 0.32, 0.035);
+    }
+    const R = gate.main ? 0.42 : 0.32;
+    g.push().at(xc, top + 0.12 + R, 0);
+    g.ball({ rx: R * 0.78, ry: R, rz: 0.05, segments: g.seg(16, 8), rings: g.seg(8, 4) });
+    g.push().scale(0.86, 1.1, 1);
+    g.wreath({ r: R, thick: 0.045 });
+    g.pop();
+    g.ball({ r: 0.09, y: R * 1.1 + 0.12, segments: 8, rings: 4 });
+    // the C-scrolls either side of the medallion, standing on the top rail
+    for (const sx of [-1, 1]) {
+      const pts = [];
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10;
+        const ang = Math.PI * (0.2 + 1.5 * t);
+        const rr = R * (1.0 - 0.55 * t);
+        pts.push([sx * (R * 0.9 + R * 0.9 + rr * Math.cos(ang) * -1), -R + 0.05 + R * 0.9 + rr * Math.sin(ang) * -0.9, 0]);
+      }
+      g.tube({ path: pts, r: 0.028 });
+    }
     g.pop();
   }
 }

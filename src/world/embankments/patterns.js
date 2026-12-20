@@ -107,25 +107,70 @@ export function railingPattern(type) {
       ring(p, x, H - 0.11, 0.062, 0.014, 8);
     }
   } else if (type === RAIL.ANI) {
-    // Anichkov Bridge: tridents between mirrored scrolls (a plain reading of the mermaids and sea horses)
+    // Anichkov Bridge (Schinkel's Berlin design, landmarks.md 3.23): the left half of the bay a pair of
+    // seahorses (horse front, fish tail) rearing towards a trident, the right half a pair of mermaids back to
+    // back with their tails crossed; a frieze of small rings under the handrail. Drawn as thick strokes so the
+    // figures read as cast silhouettes. The real panels alternate the two motifs; one bay carries both.
     bar(p, 0, 0.06, L, 0.06, 0.04, 0.05);
     bar(p, 0, H - 0.025, L, H - 0.025, 0.05, 0.08);
     bar(p, 0, H - 0.2, L, H - 0.2, 0.024, 0.03);
-    const n = 4;
-    const cw = L / n;
-    for (let k = 0; k < n; k++) {
-      const c = (k + 0.5) * cw;
-      bar(p, c, 0.06, c, H - 0.2, 0.026);
-      arc(p, c, H - 0.36, 0.09, 0.12, PI, TAU, 0.018, 6);
-      for (const sgn of [-1, 1]) {
-        const x = c + sgn * 0.2;
-        arc(p, x, 0.26, 0.1, 0.16, sgn > 0 ? PI / 2 : -PI / 2, sgn > 0 ? PI * 2.2 : PI * 1.2, 0.02, 9);
-        arc(p, x - sgn * 0.02, 0.6, 0.09, 0.15, sgn > 0 ? -PI * 0.6 : PI * 0.4, sgn > 0 ? PI * 0.9 : PI * 1.9, 0.02, 9);
-        ring(p, c + sgn * 0.16, H - 0.11, 0.05, 0.014, 6);
+    bar(p, 0.012, 0.06, 0.012, H - 0.2, 0.024);
+    bar(p, L - 0.012, 0.06, L - 0.012, H - 0.2, 0.024);
+    bar(p, L / 2, 0.06, L / 2, H - 0.2, 0.02);
+    for (let k = 0; k < 8; k++) ring(p, (L * (k + 0.5)) / 8, H - 0.11, 0.05, 0.016, 6);
+    const s = L / 2.6; // the drawing below is for a 2.6 m bay, 1.2 m of iron
+    const v = (H - 0.2) / 1.0;
+    // a smooth stroke through [x, y, w] points (x in the half bay, mirrored by `mx`): a Catmull-Rom curve cut
+    // into short bars that overlap at the joints, so a cast curve does not read as a chain of planks
+    const chain = (pts, x0, mx) => {
+      const P = pts.map((q) => [(x0 + mx * q[0]) * s, q[1] * v, q[2]]);
+      const at = (i) => P[Math.max(0, Math.min(P.length - 1, i))];
+      const sub = P.length > 2 ? 3 : 1;
+      let prev = P[0];
+      for (let i = 0; i + 1 < P.length; i++) {
+        const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+        for (let j = 1; j <= sub; j++) {
+          const t = j / sub, t2 = t * t, t3 = t2 * t;
+          const cr = (k) => 0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t3);
+          const q = [cr(0), cr(1), p1[2] + (p2[2] - p1[2]) * t];
+          const w = (prev[2] + q[2]) / 2;
+          const dx = q[0] - prev[0], dy = q[1] - prev[1], len = Math.hypot(dx, dy) || 1;
+          const e = Math.min(w * 0.35, len * 0.5); // overlap at both ends
+          bar(p, prev[0] - (dx / len) * e, prev[1] - (dy / len) * e, q[0] + (dx / len) * e, q[1] + (dy / len) * e, w, 0.035);
+          prev = q;
+        }
       }
-      bar(p, Math.min(L - 0.012, (k + 1) * cw), 0.06, Math.min(L - 0.012, (k + 1) * cw), H - 0.2, 0.02);
+    };
+    for (const mx of [1, -1]) {
+      // seahorse, facing the trident in the middle of the left half (x0 = 0 or 1.3 mirrored)
+      const x0 = mx > 0 ? 0 : 1.3;
+      chain([[0.28, 0.5, 0.12], [0.33, 0.66, 0.095], [0.4, 0.78, 0.07], [0.44, 0.84, 0.075], [0.5, 0.87, 0.09], [0.555, 0.81, 0.065], [0.575, 0.75, 0.04]], x0, mx); // chest, neck, wedge of the head
+      chain([[0.47, 0.9, 0.03], [0.45, 0.97, 0.014]], x0, mx); // ear
+      for (const [ax, ay, bx, by] of [[0.31, 0.68, 0.25, 0.7], [0.34, 0.75, 0.28, 0.79], [0.39, 0.82, 0.34, 0.87]]) chain([[ax, ay, 0.035], [bx, by, 0.012]], x0, mx); // mane, swept back
+      chain([[0.37, 0.62, 0.045], [0.48, 0.67, 0.035], [0.5, 0.57, 0.03], [0.56, 0.55, 0.025]], x0, mx); // raised forelegs
+      chain([[0.33, 0.53, 0.045], [0.44, 0.49, 0.035], [0.45, 0.39, 0.03], [0.51, 0.36, 0.025]], x0, mx);
+      chain([[0.28, 0.5, 0.12], [0.22, 0.38, 0.1], [0.2, 0.27, 0.075], [0.24, 0.18, 0.055], [0.31, 0.15, 0.04]], x0, mx); // fish body
+      chain([[0.23, 0.46, 0.055], [0.15, 0.5, 0.032], [0.1, 0.56, 0.01]], x0, mx); // fins
+      chain([[0.21, 0.35, 0.045], [0.13, 0.36, 0.022], [0.09, 0.4, 0.008]], x0, mx);
+      arc(p, (x0 + mx * 0.31) * s, 0.22 * v, 0.07 * s, 0.07 * v, -PI / 2, mx > 0 ? PI * 0.9 : -PI * 1.9, 0.035, 9); // tail curl
+      // mermaid, back to back with her sister in the middle of the right half (x0 = 1.95)
+      const m0 = 1.95;
+      arc(p, (m0 - mx * 0.11) * s, 0.86 * v, 0.024 * s, 0.03 * v, 0, TAU, 0.045, 8); // head
+      chain([[0.09, 0.88, 0.035], [0.05, 0.76, 0.03], [0.04, 0.66, 0.02]], m0, -mx); // hair down the back
+      chain([[0.1, 0.8, 0.07], [0.085, 0.67, 0.08], [0.07, 0.56, 0.075]], m0, -mx); // torso
+      chain([[0.13, 0.76, 0.03], [0.21, 0.84, 0.027], [0.24, 0.95, 0.022]], m0, -mx); // raised arm
+      chain([[0.125, 0.71, 0.03], [0.21, 0.65, 0.025], [0.27, 0.68, 0.02]], m0, -mx); // other arm, holding a shell
+      arc(p, (m0 - mx * 0.29) * s, 0.69 * v, 0.03 * s, 0.035 * v, 0, TAU, 0.03, 6);
+      chain([[0.07, 0.56, 0.075], [0.03, 0.44, 0.065], [-0.05, 0.33, 0.055], [-0.14, 0.25, 0.045], [-0.22, 0.21, 0.035], [-0.28, 0.24, 0.025]], m0, -mx); // tail, crossing her sister's
+      chain([[-0.28, 0.24, 0.025], [-0.36, 0.32, 0.02]], m0, -mx); // fluke
+      chain([[-0.28, 0.24, 0.025], [-0.35, 0.15, 0.02]], m0, -mx);
     }
-    bar(p, 0.012, 0.06, 0.012, H - 0.2, 0.02);
+    // the trident between the seahorses
+    const tx = 0.65 * s;
+    bar(p, tx, 0.08, tx, 0.94 * v, 0.024);
+    bar(p, tx - 0.07 * s, 0.82 * v, tx + 0.07 * s, 0.82 * v, 0.02);
+    for (const dx of [-0.07, 0.07]) bar(p, tx + dx * s, 0.82 * v, tx + dx * s, 0.93 * v, 0.018);
+    bar(p, tx - 0.025, 0.94 * v, tx + 0.025, 0.94 * v, 0.03);
   } else if (type === RAIL.PAL) {
     // Palace Bridge: a framed lattice of diagonals with a wreath in the middle
     bar(p, 0, 0.08, L, 0.08, 0.04, 0.05);

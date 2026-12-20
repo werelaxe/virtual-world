@@ -15,22 +15,26 @@ function smooth(t) {
 /**
  * A scroll console (volute) seen from the front, in the x-y plane, extruded from `z0` to `z1`: it falls from the
  * inner top `(0, h)` to the outer foot `(w, 0)` in an ogee curve, the space under the curve filled, with a rolled
- * eye at the foot and a smaller one at the top. Mirror the frame for the left-hand one.
+ * eye at the foot and a smaller one at the top. Mirror the frame for the left-hand one. `curve: 'concave'` makes the
+ * curve fall steeply from the top and sweep out to a bigger roll at the foot (the tower volutes of Peter and Paul,
+ * which must read as scrolls, not as a straight gable, from across the river).
  * `mat` the body, `rollMat` the rolls and the moulded edge (default the current material).
  * @param {import('../../kit/geo.js').Geo} g
- * @param {{w: number, h: number, z0?: number, z1?: number, eye?: number, mat?: Object, rollMat?: Object}} o
+ * @param {{w: number, h: number, z0?: number, z1?: number, eye?: number, curve?: 'ogee'|'concave', mat?: Object, rollMat?: Object}} o
  */
 export function volute(g, o) {
   const w = o.w, h = o.h;
   const z0 = o.z0 === undefined ? -0.6 : o.z0, z1 = o.z1 === undefined ? 0.6 : o.z1;
-  const r = o.eye || Math.min(w, h) * 0.17;
-  const n = g.near ? 16 : g.mid ? 8 : 3;
+  const concave = o.curve === 'concave';
+  const r = o.eye || Math.min(w, h) * (concave ? 0.2 : 0.17);
+  const n = g.near ? 16 : g.mid ? 8 : concave ? 5 : 3;
   g.push();
   if (o.mat) g.mat(o.mat);
   const curve = [];
   for (let i = 0; i <= n; i++) {
     const s = i / n;
-    curve.push([(w - r) * s, h - (h - 2 * r) * smooth(s)]);
+    // ogee: flat at both ends; concave: falls steeply from the upper tier and sweeps out to the big roll at the foot
+    curve.push([(w - r) * s, concave ? 2 * r + (h - 2 * r) * Math.pow(1 - s, 2.2) : h - (h - 2 * r) * smooth(s)]);
   }
   const pts = [[0, 0], [w - r, 0]];
   for (let i = n; i >= 0; i--) pts.push(curve[i]);

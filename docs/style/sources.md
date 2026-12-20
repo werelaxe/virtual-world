@@ -36,6 +36,9 @@ the building record (docs/data-format.md, "Fact sources"), so the runtime can te
 
 The committed city `public/data/spb/` was rebaked from this file (whole city, swapped in on 2026-12-16; `validate.py`
 OK): every baked building with an entry here carries exactly its `yr` and `ar` (checked on all 26,152 building ids).
+Re-checked on 2026-12-20: `build.py` rewrites this file byte for byte (same SHA-1), and a fresh whole-city bake into a
+staging directory is byte-identical to the committed files except the `generated` time in `manifest.json`; `yr`,
+`ar`, `c`, `rc` and the `ys`/`as` codes agree with this file on every baked building that has an entry.
 
 Style vocabulary: `petrine_baroque`, `baroque`, `classicism`, `eclectic`, `brick_style`, `art_nouveau`,
 `neoclassical_revival`, `constructivism`, `stalinist`, `khrushchev`, `soviet_modernism`, `contemporary`,

@@ -77,7 +77,11 @@ export function build(k, env) {
 
   /* granite: the footing in the water, the impost band at the springing, the archivolt and the keystone */
   g.mat(m.pinkRough);
-  g.box({ w: 2 * hw + 0.2, h: 1.0 - wl + 0.05, d: 0.5, y: wl, z: 0.05, open: 'bk' });
+  // the footing runs along the front either side of the opening: the canal passes through the arch
+  for (const s of [-1, 1]) {
+    const fw = hw + 0.1 - A.span / 2;
+    g.box({ w: fw, h: 1.0 - wl + 0.05, d: 0.5, x: s * (A.span / 2 + fw / 2), y: wl, z: 0.05, open: 'bk' });
+  }
   if (!g.far) {
     for (const s of [-1, 1]) {
       g.box({ w: 0.6, h: 1.0 - wl, d: A.depth, x: s * (A.span / 2 + 0.3), y: wl, z: -A.depth / 2, open: 'b' });

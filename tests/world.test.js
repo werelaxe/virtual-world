@@ -542,7 +542,10 @@ describe('buildBuildings', () => {
       expect(a.aCell[v * 4]).toBeGreaterThan(0);
       expect(a.aCell[v * 4 + 1]).toBeLessThan(a.aCell[v * 4 + 2]);
     }
-    expect(party).toBe(4 * 4); // two party walls and two passage walls
+    // two party walls (one quad each) and two passage walls; a passage wall is cut into a few quads where its
+    // shade ramps into the tunnel (facade/emit.js passageFace)
+    expect(party).toBeGreaterThanOrEqual(4 * 4);
+    expect(party % 4).toBe(0);
   });
 
   it('parts of one building share the seed; buildings differ', () => {

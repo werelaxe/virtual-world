@@ -75,7 +75,9 @@ export function build(k, env) {
   /* ------------------------------------------------------------------ the body: two tiers of the order */
   const segments = {};
   kinds.forEach((kind, i) => {
-    if (kind === 'return') segments[i] = { bays: 0, blank: true };
+    const a = path[i], b = path[(i + 1) % path.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (kind === 'return') segments[i] = len > 8 ? { bays: 1, margin: 1.6 } : { bays: 0, blank: true };
     else if (kind === 'arm') segments[i] = { bays: 3, margin: 0.9 };
     else if (kind === 'porch') segments[i] = { bays: 3, margin: 0.9 };
     else if (kind === 'apse' || kind === 'chamfer') segments[i] = { bays: 1, margin: 0.6 };
@@ -84,9 +86,9 @@ export function build(k, env) {
   const win0 = { w: 2.0, h: 6.2, sill: 2.6, head: 'segment', surround: { type: 'eared', w: 0.3, proj: 0.1 }, pediment: 'segment', keystone: true, bars: [2, 6], lit: 0.5 };
   const win1 = { w: 1.8, h: 4.4, sill: 1.6, head: 'round', surround: { type: 'architrave', w: 0.26, proj: 0.08 }, keystone: true, bars: [2, 4], lit: 0.5 };
   // half-columns near; from 600 m on (mid) the same rhythm as pilasters, which read alike at that distance
-  const tier = (from, d, ped) => ({ order: 'corinthian', from, to: from, type: g.near ? 'half' : 'pilaster', d, pair: true, pedestal: ped, mat: m.white, capMat: m.white, baseMat: m.white });
+  const tier = (from, d, ped) => ({ order: 'corinthian', from, to: from, type: g.near ? 'column' : 'pilaster', stand: d * 0.42, d, pair: true, pedestal: ped, mat: m.white, capMat: m.white, baseMat: m.white });
   g.flood(1);
-  g.facade({
+  const fr = g.facade({
     path,
     closed: true,
     y: 0,
@@ -109,6 +111,48 @@ export function build(k, env) {
       return undefined;
     },
   });
+
+  /* ------------------------------------------------------------------ ressauts over every pair of columns */
+  // Rastrelli breaks the entablatures forward over every pair of columns: the light and shadow of these breaks,
+  // tier above tier, is what makes the walls ripple from the square. The kit's facade runs its entablatures
+  // straight, so the breaks are added over the pairs it placed (same boundaries: margin + j * bay).
+  if (g.far) {
+    // far: the white of the column pairs as flat strips, so the walls stay half white from across the river
+    g.mat(m.white);
+    fr.segments.forEach((sg) => {
+      if (!sg || !(sg.bays > 0) || !sg.centres || !sg.centres.length) return;
+      const m0 = sg.centres[0] - sg.bw / 2;
+      sg.frame(() => {
+        for (let j = 0; j <= sg.bays; j++) {
+          const px = Math.min(Math.max(m0 + j * sg.bw, 1.2), sg.len - 1.2);
+          g.quad([px - 1.15, PL, 0.12], [px + 1.15, PL, 0.12], [px + 1.15, TOP - ENT, 0.12], [px - 1.15, TOP - ENT, 0.12]);
+        }
+      });
+    });
+  }
+  if (!g.far) {
+    const tiers = [
+      { y: T1 - 1.6, h: 1.6, d: 0.95, top: false },
+      { y: TOP - ENT, h: ENT, d: 0.8, top: true },
+    ];
+    fr.segments.forEach((sg, i) => {
+      if (!sg || !(sg.bays > 0) || !sg.centres || !sg.centres.length) return;
+      const m0 = sg.centres[0] - sg.bw / 2;
+      sg.frame(() => {
+        for (const t of tiers) {
+          const gap = t.d * 0.85, half = t.d * 0.75;
+          const front = t.d * 0.92 + 0.06;
+          for (let j = 0; j <= sg.bays; j++) {
+            let px = m0 + j * sg.bw;
+            px = Math.min(Math.max(px, half), sg.len - half);
+            const w = 2 * gap + t.d * 1.35;
+            g.mat(m.white);
+            g.entablature({ w, x: px, y: t.y, z: front, h: t.h, order: 'corinthian', depth: front, proj: t.top ? 0.75 : 0.45, modillions: t.top && g.near });
+          }
+        }
+      });
+    });
+  }
 
   /* ------------------------------------------------------------------ roofs, curved pediments over the arms */
   g.mat(m.roof).flood(0.3);

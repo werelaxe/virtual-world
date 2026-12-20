@@ -320,7 +320,7 @@ function volutes(g, Q, { inner, outer, y, h, thick }) {
       g.push().at(0, y, zf - thick / 2);
       if (m < 0) g.mirrorX();
       g.at(inner, 0, 0);
-      volute(g, { w: outer - inner, h, z0: -thick / 2, z1: thick / 2, mat: Q.wall, rollMat: Q.trim });
+      volute(g, { w: outer - inner, h, z0: -thick / 2, z1: thick / 2, curve: 'concave', mat: Q.wall, rollMat: Q.trim });
       g.pop();
     }
   }

@@ -64,8 +64,8 @@ varying vec3 vLmON;
 #include <vw_noise>
 
 //                                  plas  ston  poli  poro  marb  bron  pati  roof  gold  glas  iron  lamp  glaz  wood  bric  flat
-const float LM_ROUGH[16] = float[16](0.92, 0.82, 0.24, 0.95, 0.52, 0.48, 0.70, 0.50, 0.30, 0.05, 0.55, 0.25, 0.28, 0.80, 0.90, 0.72);
-const float LM_METAL[16] = float[16](0.00, 0.00, 0.00, 0.00, 0.00, 0.80, 0.30, 0.55, 1.00, 0.35, 0.55, 0.00, 0.00, 0.00, 0.00, 0.10);
+const float LM_ROUGH[16] = float[16](0.92, 0.82, 0.24, 0.95, 0.52, 0.48, 0.70, 0.64, 0.30, 0.05, 0.55, 0.25, 0.28, 0.80, 0.90, 0.72);
+const float LM_METAL[16] = float[16](0.00, 0.00, 0.00, 0.00, 0.00, 0.80, 0.30, 0.15, 1.00, 0.35, 0.55, 0.00, 0.00, 0.00, 0.00, 0.10);
 const float LM_PORE[16]  = float[16](0.35, 0.30, 0.08, 0.45, 0.20, 0.08, 0.12, 0.04, 0.00, 0.00, 0.04, 0.00, 0.04, 0.30, 0.40, 0.08);
 
 float lmKind;
