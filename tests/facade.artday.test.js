@@ -93,3 +93,31 @@ describe('carriage passages', () => {
     expect(withDoor).toBeLessThan(N - 2);
   });
 });
+
+describe('floor lines across party walls (README §3 rule 7)', () => {
+  it('part belt A of neighbours of one height, so that no floor line runs on into the next house', async () => {
+    const { planTile } = await import('../src/world/facade/plan.js');
+    const STYLE = (await import('../public/data/spb/manifest.json', { with: { type: 'json' } })).default.style;
+    const rc = (x0, y0, x1, y1) => [x0 * 100, y0 * 100, x1 * 100, y0 * 100, x1 * 100, y1 * 100, x0 * 100, y1 * 100];
+    // a row of 16 houses 14 m wide with one wall height and storey count, touching through party walls
+    const buildings = [];
+    for (let i = 0; i < 16; i++) {
+      buildings.push({ id: 5100 + i * 7, k: 'apartments', h: 20.3, lv: 5, rs: 'flat', rh: 0, era: 'historic', ar: 'eclectic', p: [rc(10 + i * 14, 120, 24 + i * 14, 140)], wf: [[2, 1, 0, 1]] });
+    }
+    const plan = planTile({ i: 0, j: 0, ways: [{ k: 'primary', pl: [0, 10700, 25000, 10700] }], buildings, parts: [] }, STYLE);
+    const vs = plan.volumes.slice().sort((a, b) => a.bbox[0] - b.bbox[0]);
+    expect(vs.length).toBe(16);
+    let close = 0;
+    for (let i = 1; i < vs.length; i++) {
+      const a = vs[i - 1].stack, b = vs[i].stack;
+      expect(a.beltA && b.beltA).toBeTruthy();
+      expect(b.lv).toBe(5);
+      if (Math.abs(a.beltA.y0 - b.beltA.y0) < 0.3) close++;
+      // the ground storey stays a ground storey (architecture.md 2.1: 3.9-4.7 m and the like)
+      const g = b.floors[0].y1 - b.floors[0].y0;
+      expect(g).toBeGreaterThan(3.2);
+      expect(g).toBeLessThan(5.8);
+    }
+    expect(close).toBe(0);
+  });
+});

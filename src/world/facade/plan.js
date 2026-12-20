@@ -649,6 +649,49 @@ function bridgeHost(vp, buildings) {
   return best;
 }
 
+// Floor lines never continue across a party line (docs/style/README.md §3 rule 7, architecture.md §10). The seeded
+// jitter of solveStack alone lets a quarter of the neighbours of one height keep belt A within 0.15 m of each
+// other, which reads as one long house. So when belt A of an old house lands within LINE_GAP of the belt of a
+// neighbour composed before it (in this tile, touching through a party segment), its ground storey is made a
+// little taller or lower until the belts part. Deterministic: the tile is composed in data order.
+const LINE_GAP = 0.35;
+const BELT_STEPS = [1.1, 0.9, 1.2, 0.82];
+
+function partyTouch(a, b) {
+  const ba = a.bbox, bb = b.bbox;
+  if (ba[0] > bb[2] + 0.5 || bb[0] > ba[2] + 0.5 || ba[1] > bb[3] + 0.5 || bb[1] > ba[3] + 0.5) return false;
+  for (const s of a.segs) {
+    if (s.kind !== KIND_PARTY) continue;
+    const mx = s.ax + (s.tx * s.L) / 2, my = s.ay + (s.ty * s.L) / 2;
+    for (const t of b.segs) {
+      if (t.kind !== KIND_PARTY) continue;
+      const dx = mx - t.ax, dy = my - t.ay;
+      const along = dx * t.tx + dy * t.ty;
+      if (along > -0.2 && along < t.L + 0.2 && Math.abs(dx * t.ty - dy * t.tx) < 0.5) return true;
+    }
+  }
+  return false;
+}
+
+function partBelts(vp, ctx, lv) {
+  const done = ctx.belts || (ctx.belts = []);
+  const st = vp.st;
+  if (!vp.stack.beltA || vp.raised || vp.blank || !(st.pre1917 || st.housePlan)) return;
+  const near = [];
+  for (const o of done) if (partyTouch(vp, o)) near.push(o.y);
+  const clash = (s) => !s.beltA || near.some((y) => Math.abs(vp.base + s.beltA.y0 - y) < LINE_GAP);
+  if (near.length && clash(vp.stack)) {
+    for (const k of BELT_STEPS) {
+      const s = solveStack(st, vp.H, lv, { t: vp.B.t, jg: k });
+      if (s.lv === vp.stack.lv && !clash(s)) {
+        vp.stack = s;
+        break;
+      }
+    }
+  }
+  done.push({ bbox: vp.bbox, segs: vp.segs, y: vp.base + vp.stack.beltA.y0 });
+}
+
 function composeVolume(vp, ctx) {
   modernPrepare(vp, ctx);
   const { v, st, B, segs } = vp;
@@ -662,6 +705,7 @@ function composeVolume(vp, ctx) {
   vp.seed = hashFloat('bld', vp.bid);
   const lv = vp.sacral ? 1 : vp.lvData;
   vp.stack = solveStack(st, vp.H, lv, { t: B.t, raised: vp.raised, plain: vp.blank });
+  partBelts(vp, ctx, lv);
   // Which sides are fronts: plastered houses keep a bare courtyard side, everything else is alike all round.
   vp.allFront = !!st.freeStanding || vp.sacral || vp.palace || st.name === 'contemporary' || st.name === 'industrial' || st.name === 'utility' || st.name === 'soviet_modernism';
   vp.noArch = vp.sacral || vp.palace || !!st.freeStanding;

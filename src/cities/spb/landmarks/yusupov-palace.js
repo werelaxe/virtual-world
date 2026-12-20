@@ -92,9 +92,16 @@ export function build(k, env) {
     if (o) {
       const run = longestFacing(o.ring);
       if (run) {
+        // the rusticated base, the columns as a fluted white screen, the entablature and the yellow attic
         g.push().at(run.a[0], 0, run.a[1]).rotY(run.deg);
+        const cx = run.len / 2, w = 17.6, d = 3.4;
+        g.mat(k.mat(k.KIND.plaster, COLORS.wall));
+        g.box({ w, h: LV.base, d, x: cx, z: d / 2, open: 'bk' });
+        g.box({ w: w + 0.2, h: LV.top - LV.cornice - LV.entH, d, x: cx, y: LV.cornice + LV.entH, z: d / 2, open: 'k' });
+        g.mat(k.withPattern(k.M.trim, k.PATTERN.flutes, POR.n * 2));
+        g.box({ w: w - 1.2, h: LV.cornice - LV.base, d: d - 0.6, x: cx, y: LV.base, z: (d - 0.6) / 2, open: 'bkt' });
         g.mat(k.M.trim);
-        g.box({ w: 17.6, h: LV.top, d: 3.4, x: run.len / 2, z: 1.7, open: 'b' });
+        g.box({ w: w + 0.4, h: LV.entH, d: d + 0.3, x: cx, y: LV.cornice, z: (d + 0.3) / 2, open: 'k' });
         g.pop();
       }
     }

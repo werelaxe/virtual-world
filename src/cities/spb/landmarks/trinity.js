@@ -176,15 +176,20 @@ function portico(k, g, m) {
     // the attic's coping and a gilded cross in a wreath over the middle
     g.mat(m.white);
     g.box({ w: PORT.w + 2.0, d: PORT.depth + 1.5, h: 0.35, y: PL + ORD + ENT + 2.6, z: ZB + (PORT.depth + 1.5) / 2 - 0.1, open: 'b' });
-    // bronze angels in niches beside the door
+    // bronze angels in niches beside the door. The arm's wall is not cut, so each niche is sunk into a shallow
+    // pier standing out from it between the pilasters (a niche behind the wall face would hide the angel)
     for (const sx of [-1, 1]) {
-      const x = sx * 4.9;
+      const x = sx * 4.9, D = 0.55, zf = ZB + D;
+      const nw = 1.8, nh = 4.6, ny = PL + 2.4, pw = 2.5, ph = ny + nh + 0.6 - PL;
       g.mat(m.wall);
-      g.niche({ w: 1.8, h: 4.6, depth: 0.6, x, y: PL + 2.4, z: ZB + 0.01 });
+      k.wallOpenings(g, { x0: x - pw / 2, y0: PL, w: pw, h: ph, z: zf, holes: [{ x, y: ny, w: nw, h: nh, head: 'round' }], depth: 0 });
+      g.box({ w: pw, h: ph, d: D, x, y: PL, z: ZB + D / 2, open: 'fkb' });
+      g.niche({ w: nw, h: nh, depth: D, x, y: ny, z: zf });
       g.mat(m.white);
-      g.box({ w: 2.0, h: 0.3, d: 0.5, x, y: PL + 2.1, z: ZB + 0.2 });
+      g.box({ w: pw + 0.2, h: 0.3, d: 0.3, x, y: ny - 0.3, z: zf + 0.15 });
+      g.box({ w: pw + 0.2, h: 0.25, d: D + 0.2, x, y: PL + ph, z: ZB + (D + 0.2) / 2, open: 'kb' });
       g.mat(m.bronze).flood(1.2);
-      g.push().at(x, PL + 2.4, ZB - 0.25);
+      g.push().at(x, ny, zf - 0.26);
       g.figure({ h: 3.2, pose: sx < 0 ? 'orant' : 'blessing', robe: 'long', wings: { span: 0.5, raise: 35, sweep: 20 }, holdR: sx < 0 ? undefined : 'staff' });
       g.pop();
       g.flood(1);

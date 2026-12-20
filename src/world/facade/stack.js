@@ -36,6 +36,8 @@ const lerp = (range, t) => range[0] + (range[1] - range[0]) * t;
  * @param {number} [o.t] seeded number 0..1 that picks inside the style's ranges (one per building)
  * @param {boolean} [o.raised] the volume starts above the ground: no plinth, no ground floor
  * @param {boolean} [o.plain] no crown: a courtyard wing, a shed, a firewall
+ * @param {number} [o.jg] extra factor on the ground storey of an old house (plan.js moves a belt that would
+ *   continue the belt of the neighbour across the party line)
  * @returns {Stack}
  */
 export function solveStack(st, H, lv, o = {}) {
@@ -46,7 +48,7 @@ export function solveStack(st, H, lv, o = {}) {
   // floor and crown, so that belts, sills and window heads never line up across a party line, and two
   // neighbours of the same height still show cornices of different depth. Derived from `t`, so it is stable.
   const old = !!(st.pre1917 || st.housePlan) && o.t !== undefined;
-  const jg = old ? 0.92 + 0.36 * ((t * 9.73 + 0.31) % 1) : 1;
+  const jg = old ? (0.92 + 0.36 * ((t * 9.73 + 0.31) % 1)) * (o.jg || 1) : 1;
   const jb = old ? 0.96 + 0.12 * ((t * 17.29 + 0.57) % 1) : 1;
   const jc = old ? 0.82 + 0.4 * ((t * 5.37 + 0.13) % 1) : 1;
   // the top storey too, so that the upper floor lines of two neighbours of one height part as well

@@ -105,7 +105,7 @@ export const meta = {
   radius: 21,
   height: 7,
   clear: LOCAL.map((p) => ({ x: p.x, z: p.z, r: 2.1, props: true })),
-  flood: { color: '#FFE2BC', strength: 0.5 },
+  flood: { color: '#FFE2BC', strength: 0.32 }, // low: the pale granite pavilions glow white at night above this
   studio: { detail: [LOCAL[0].x, 3, LOCAL[0].z, 10, 30, 8] },
 };
 

@@ -98,8 +98,20 @@ function raisedCentre(k, g, M) {
   const A = FC.arch;
   if (g.far) {
     g.box({ w: half * 2, h: top - LV.plinth, d: z - back, y: LV.plinth, z: (z + back) / 2, open: 'b' });
+    // the portal as a dark horseshoe-headed face in its terracotta archivolt, and the two corner turrets
+    const arch = (w, h, dz) => k.openingOutline({ x: 0, y: A.y, w, h, head: 'round' }, 6).map((p) => [p[0], p[1], z + dz]);
+    g.mat(M.terra);
+    g.face(arch(A.w + 1.3, A.h + 0.65, 0.02));
     g.mat(M.dark);
-    g.box({ w: A.w, h: A.h, d: 0.2, y: A.y, z: z + 0.02, open: 'b' });
+    g.face(arch(A.w, A.h, 0.04));
+    for (const s of [-1, 1]) {
+      g.push().at(s * (half - 0.2), 0, z - 0.3);
+      g.mat(M.wall);
+      g.lathe({ profile: [[0.95, 0], [0.95, top + 2.2], [0, top + 2.2]], sides: 6 });
+      g.mat(M.dome);
+      g.lathe({ profile: [[1.05, top + 2.2], [0.7, top + 3.8], [0, top + 4.6]], sides: 6 });
+      g.pop();
+    }
     g.pop();
     return;
   }
