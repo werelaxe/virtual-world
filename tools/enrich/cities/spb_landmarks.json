@@ -100,6 +100,9 @@
     {"n": "Особняк Румянцева", "osm": -1426086, "yr": 1827, "ar": "classicism", "architect": "В. А. Глинка"},
     {"n": "Англиканская церковь Иисуса Христа", "osm": 99677590, "yr": 1815, "ar": "classicism", "architect": "Дж. Кваренги"},
     {"n": "Новая сцена Александринского театра", "osm": 222751438, "yr": 2013, "ar": "contemporary", "architect": "Н. И. Явейн"},
+    {"n": "Консерватория", "osm": -1083410, "c": "#e4d7b8", "comment": "colour only (2026-12-21): light beige, the colour restored in 2014-2024 (RBC Realty 2024-04-10; Rossiyskaya Gazeta 2023-10-29); see docs/style/sources.md 8"},
+    {"n": "Азовско-Донской коммерческий банк", "osm": -20271182, "c": "#bcb9b1", "comment": "colour only (2026-12-21): faced with light grey granite (ru.wikipedia, the bank's article); see docs/style/sources.md 8"},
+    {"n": "Мало-Михайловский дворец", "osm": 33112677, "c": "#ab968b", "comment": "colour only (2026-12-21): faced with grey and dark pink sandstone (ru.wikipedia, Дворец Михаила Михайловича); see docs/style/sources.md 8"},
     {"comment": "museum ships and submarines that OSM maps as buildings: no architectural style applies", "osm": [-3272566, -3283438, -14595064, 133084707], "ar": "industrial", "arSrc": "estimate"}
   ]
 }

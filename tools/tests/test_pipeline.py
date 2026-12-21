@@ -248,7 +248,7 @@ def test_buildings_parts_and_enrichment(baked):
     assert "architect" not in a
     assert a["en"] == [[8000, 14000, "main"]]
     assert "hp" not in a
-    assert b[1002]["hp"] == 1 and b[1002]["h"] == 30.0 and b[1002]["c"] == "#ff0000"
+    assert b[1002]["hp"] == 1 and b[1002]["h"] == 30.0 and b[1002]["c"] == "#a9503f"   # OSM `red` baked as the Pompeian red paint R4
     # fact sources (docs/data-format.md "Fact sources"): codes from enrich.json yrSrc / arSrc
     assert (a["ys"], a["as"]) == (6, 2)                  # heritage~, source
     assert (b[1002]["yr"], b[1002]["ys"], b[1002]["ar"], b[1002]["as"]) == (1890, 5, "eclectic", 3)
@@ -263,7 +263,7 @@ def test_buildings_parts_and_enrichment(baked):
     assert set(by_id) == {2001, 2002, 1002}              # two mapped parts + the uncovered remainder
     assert len(by_id[1002]) == 2 and all(p["h"] == 12.0 for p in by_id[1002])
     tower = by_id[2002][0]
-    assert tower["h"] == 30.0 and tower["rs"] == "pyramidal" and tower["rh"] == 8.0 and tower["c"] == "#ff0000"
+    assert tower["h"] == 30.0 and tower["rs"] == "pyramidal" and tower["rh"] == 8.0 and tower["c"] == "#a9503f"
     # a part inherits a fact together with its source; its own tag brings its own source
     assert (tower["yr"], tower["ys"], tower["ar"], tower["as"]) == (1890, 5, "eclectic", 3)
     assert all((r["yr"], r["ys"]) == (1890, 5) for r in by_id[1002])
@@ -419,7 +419,7 @@ def test_far_has_every_building_once(baked):
     assert f4["h"] == 16.0 and "mh" not in f4 and f4["lv"] == 4 and "tn" not in f4
     assert sorted(zip(f4["p"][0][0::2], f4["p"][0][1::2])) == [(16000, 11000), (16000, 14000), (20000, 11000), (20000, 14000)]
     tower = next(o for o in objs if o["id"] == 2002)
-    assert tower["rs"] == "pyramidal" and tower["rh"] == 8.0 and tower["h"] == 30.0 and tower["c"] == "#ff0000"
+    assert tower["rs"] == "pyramidal" and tower["rh"] == 8.0 and tower["h"] == 30.0 and tower["c"] == "#a9503f"
     f1 = next(o for o in objs if o["id"] == 1001)
     assert f1["ar"] == "art_nouveau" and f1["era"] == "historic" and "n" not in f1 and "wf" not in f1
     garage = far["tiles"]["1_1"][0]

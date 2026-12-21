@@ -28,7 +28,7 @@ import shapely
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
-from .colors import normalize_color
+from .colors import normalize_color, wall_paint
 from .config import TILE_SIZE, City
 from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, inset, pairs, polygonal, polygons, thinner_than
 from .heights import (POINTED, RELIGIOUS, STYLE_SOURCES, YEAR_SOURCES, canonical_style, era_from, guess_era,
@@ -112,12 +112,21 @@ def _too_thin_for_windows(poly: Polygon, vol: dict) -> bool:
     return max(math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), math.hypot(c[2][0] - c[1][0], c[2][1] - c[1][1])) < 2.4
 
 
-def _common(tags: dict) -> dict:
-    """Optional descriptive attributes shared by buildings and parts."""
+def _common(tags: dict, part: bool = False, stats: dict | None = None) -> dict:
+    """Optional descriptive attributes shared by buildings and parts.
+
+    The wall colour of the tags becomes a facade paint (`colors.wall_paint`: a CSS keyword is the palette paint of
+    its hue, a hex value is clamped to the plaster range); on a part a gilded colour is kept. `stats` counts the
+    walls whose colour that changed."""
     a: dict = {}
-    c = normalize_color(tags.get("building:colour") or tags.get("building:color") or tags.get("colour"))
+    raw = tags.get("building:colour") or tags.get("building:color") or tags.get("colour")
+    c = wall_paint(raw, gilt_ok=part)
     if c:
         a["c"] = c
+        if stats is not None:
+            stats["tagged"] += 1
+            if c != normalize_color(raw):
+                stats["changed"] += 1
     rc = normalize_color(tags.get("roof:colour") or tags.get("roof:color"))
     if rc:
         a["rc"] = rc
@@ -490,6 +499,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         f"footprints ({n_both} of them also tagged as buildings) ({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ 2. tag attributes (+ enrich)
+    paint_b: dict[str, int] = defaultdict(int)     # tagged wall colours, and those wall_paint changed
+    paint_p: dict[str, int] = defaultdict(int)
     n_enriched = 0
     unknown_src: dict[str, int] = defaultdict(int)
     for b in B:
@@ -497,7 +508,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         k = t.get("building", "yes")
         b["k"] = "yes" if k in ("yes", "true", "1", "") else k
         b["tag"] = read_tags(t)
-        b["common"] = _common(t)
+        b["common"] = _common(t, stats=paint_b)
         en = enrich.get(str(b["id"]))
         if en:
             n_enriched += 1
@@ -547,6 +558,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         b["metrics"] = _shape_metrics(b["g"])
     if enrich:
         log(f"  enrich.json applied to {n_enriched} footprints")
+    log(f"  wall colours of the tags: {paint_b['tagged']} building footprints, {paint_b['changed']} of them mapped to "
+        f"a facade paint (colors.wall_paint)")
     if unknown_src:
         log(f"  warning: enrich.json source labels without a code (left unknown): {dict(unknown_src)}")
 
@@ -603,7 +616,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         k = t.get("building:part", "yes")
         p["k"] = (par["k"] if par else "yes") if k in ("yes", "true", "1", "") else k
         tg = read_tags(t)
-        common = _common(t)
+        common = _common(t, part=True, stats=paint_p)
         common.pop("ad", None)
         if par:
             for key in ("c", "rc", "m", "rm"):
@@ -658,6 +671,8 @@ def run(city: City, cache: Cache, log=print) -> None:
                       "era": b["era"], "vol": vol, "remainder": True,
                       "nw": b["solid"] or _too_thin_for_windows(piece, vol)})
     P_alive = sum(1 for p in P if not p.get("drop"))
+    log(f"  wall colours of the tags on parts: {paint_p['tagged']} part footprints, {paint_p['changed']} of them mapped "
+        f"to a facade paint")
     log(f"  volumes resolved; {sum(1 for k in children.values() if k)} buildings have parts, {n_rem} remainder parts "
         f"({n_crown} crowning parts stand on them), {n_cut} overlapping siblings cut, {n_over} volume overrides, "
         f"{sum(1 for p in P if p['parent'] < 0)} parts without a building, {P_alive} parts in all "

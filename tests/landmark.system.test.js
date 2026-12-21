@@ -1,7 +1,8 @@
 // The landmark system on node: real settings, env, inline worker pool, collision store; a stub engine.
 // Checks the start-up contract (replaced ids and the far level of every model ready after init, collision
-// registered), the LOD choice by distance with cross-fades, and that repeated trips free what they built.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// registered), the LOD choice by distance with cross-fades, the near choice by size on screen and the triangle
+// budget, and that repeated trips free what they built.
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { Scene, PerspectiveCamera } from 'three';
 import { Settings } from '../src/core/settings.js';
 import { Env } from '../src/core/env.js';
@@ -61,9 +62,19 @@ async function settle(ctx, frames = 400) {
   return -1;
 }
 
-function moveCamera(ctx, x, y, z) {
+/** Put the camera at (x, y, z) looking along a compass bearing (0 = north, the default -z), level. */
+function moveCamera(ctx, x, y, z, yawDeg = 0) {
   ctx.camera.position.set(x, y, z);
+  ctx.camera.rotation.set(0, (-yawDeg * Math.PI) / 180, 0, 'YXZ');
   ctx.camera.updateMatrixWorld(true);
+}
+
+/** Names of the models shown at the near level and in the camera's view. */
+function nearInView(api) {
+  return api.ids.filter((id) => {
+    const m = api.get(id);
+    return m.shown === 'near' && m.inView;
+  });
 }
 
 describe('landmarks system', () => {
@@ -75,6 +86,10 @@ describe('landmarks system', () => {
   }, 60000);
   afterAll(() => {
     system.dispose();
+  });
+  beforeEach(() => {
+    // each test starts from the preset values, whatever the one before it changed or where it stopped
+    for (const k of ['landmarks.budget', 'landmarks.minSize', 'landmarks.detail', 'landmarks.quality']) ctx.settings.reset(k);
   });
 
   it('publishes the API synchronously after init, with the replaced ids', () => {
@@ -120,10 +135,19 @@ describe('landmarks system', () => {
     expect(api.get('alexander-column').shown).toBe('near');
     let st = api.stats();
     expect(st.near).toBeGreaterThanOrEqual(1);
-    // the whole Palace Square ensemble is near here (the README budgets ~900k triangles for it)
-    expect(st.shownTriangles).toBeLessThan(1200000);
-    // the near mesh does not cast; the mid level does it on the shadow layer (one proxy per near model)
-    expect(st.shadowProxies).toBe(st.near);
+    // looking north from the column: the Palace Square ensemble in view is near (the README budgets ~900k
+    // triangles for it). What the camera draws is what is in its view (three culls the rest by bounding sphere),
+    // so the cap is on that; the near levels in view stay inside the budget of the preset (high: 850k).
+    expect(nearInView(api)).toEqual(expect.arrayContaining(['winter-palace', 'alexander-column']));
+    expect(st.viewTriangles).toBeLessThan(1200000);
+    expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
+    // models out of view are not made near: the Admiralty (west, behind the left edge) and the Kazan colonnade
+    // (south, behind) stay at mid
+    expect(api.get('admiralty').inView).toBe(false);
+    expect(api.get('admiralty').shown).toBe('mid');
+    expect(api.get('kazan-colonnade-west').shown).toBe('mid');
+    // the near mesh does not cast; the mid level does it on the shadow layer (one proxy per near model shown)
+    expect(st.shadowProxies).toBe(st.shownNear);
     const casters = [];
     api.root.traverse((o) => {
       if (o.isMesh && o.visible && o.castShadow) casters.push(o.name);
@@ -132,7 +156,7 @@ describe('landmarks system', () => {
     expect(casters.filter((n) => n.includes(':near'))).toEqual([]);
     // other views (the water reflection) get the mid level: the near meshes skip them, the stand-in skips the
     // player's camera; a draw range of -1 makes three skip the draw, and it is put back after
-    expect(st.standIns).toBe(st.near);
+    expect(st.standIns).toBe(st.shownNear);
     const near = [], alt = [];
     api.root.traverse((o) => {
       if (!o.isMesh || !o.visible) return;
@@ -173,14 +197,72 @@ describe('landmarks system', () => {
     expect(api.stats().mid).toBe(0);
   }, 120000);
 
+  it('keeps the near levels in view inside the triangle budget, the biggest on screen first', async () => {
+    const api = ctx.world.landmarks;
+    const col = api.get('alexander-column');
+    moveCamera(ctx, col.x, 1.7, col.z + 60);
+    await settle(ctx);
+    const full = nearInView(api);
+    expect(full.length).toBeGreaterThanOrEqual(4);
+    // a budget a little over the Winter Palace alone: it stays near (biggest on screen), the smaller ones go mid
+    const wp = api.get('winter-palace');
+    expect(wp.nearTris).toBeGreaterThan(0);
+    ctx.settings.set('landmarks.budget', Math.ceil(wp.nearTris / 1000 + 10));
+    await settle(ctx);
+    let st = api.stats();
+    const tight = nearInView(api);
+    expect(tight).toContain('winter-palace');
+    expect(tight.length).toBeLessThan(full.length);
+    expect(st.demoted).toBeGreaterThan(0);
+    expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
+    // what was demoted is smaller on screen than the Winter Palace, and shows its mid level
+    for (const id of full) {
+      if (tight.includes(id)) continue;
+      const m = api.get(id);
+      expect(m.demoted).toBe(true);
+      expect(m.shown).toBe('mid');
+      expect(m.px).toBeLessThan(wp.px);
+    }
+    // the same frames again change nothing (no flicker at the edge of the budget)
+    await settle(ctx);
+    expect(nearInView(api)).toEqual(tight);
+    // a size threshold of 200 px (the most the setting takes): what is smaller on screen goes mid, whatever the
+    // budget (the smaller ones are mid already, so they are held to the full threshold)
+    ctx.settings.set('landmarks.budget', 3000);
+    ctx.settings.set('landmarks.minSize', 200);
+    await settle(ctx);
+    const big = nearInView(api);
+    expect(big).toContain('winter-palace');
+    expect(big.length).toBeLessThan(full.length);
+    for (const id of full) {
+      const m = api.get(id);
+      expect(big.includes(id)).toBe(m.px >= 200);
+    }
+    // back to the preset: everything near again
+    ctx.settings.reset('landmarks.minSize');
+    ctx.settings.reset('landmarks.budget');
+    await settle(ctx);
+    expect(nearInView(api).sort()).toEqual([...full].sort());
+    // turned round (south, towards the General Staff): the Winter Palace is behind the camera and is not counted
+    moveCamera(ctx, col.x, 1.7, col.z + 60, 180);
+    await settle(ctx);
+    expect(api.get('winter-palace').inView).toBe(false);
+    expect(nearInView(api)).toContain('general-staff');
+    st = api.stats();
+    expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
+  }, 120000);
+
   it('does not leak over repeated trips (levels, materials, collision)', async () => {
     const api = ctx.world.landmarks;
     const col = api.get('alexander-column');
-    // the baseline at the same spot as the end of each trip (5 km south, where the last test left the camera,
-    // has the south-west landmarks at mid, so the counts differ there without any leak)
+    // the baseline at the same spot as the end of each trip, settled twice so that whatever the test before
+    // left behind (levels, fades) is gone first; nothing within the mid range there
     moveCamera(ctx, col.x, 1.7, col.z + 6000);
     await settle(ctx);
+    await settle(ctx);
     const before = api.stats();
+    expect(before.near).toBe(0);
+    expect(before.loading).toBe(0);
     for (let i = 0; i < 6; i++) {
       moveCamera(ctx, col.x + (i % 2) * 20, 1.7, col.z + 50);
       await settle(ctx);

@@ -194,12 +194,21 @@ Your `build` runs three times, `env.lod` = `'near'`, `'mid'`, `'far'`. The kit l
 
 | level | when (high preset) | budget for one large palace or cathedral | draw calls |
 |---|---|---|---|
-| near | within `landmarks.detail` (600 m) | ≤ 300 000 triangles | ≤ 2 (model + text) |
+| near | within `landmarks.detail` (600 m), in view, ≥ 38 px on screen, within the budget (below) | ≤ 300 000 triangles | ≤ 2 (model + text) |
 | mid | to `landmarks.mid` (2 km) | about a tenth of near | 1–2 |
 | far | to `landmarks.far` (12 km), always kept: the skyline | 1 000–2 000 triangles | 1 |
 
 All landmarks together with Palace Square in view: about 900 000 triangles and 40 draw calls. Smaller monuments
-far less (the column: 125 000 / 10 000 / 900). The far level must keep the silhouette that identifies the
+far less (the column: 125 000 / 10 000 / 900).
+
+The near level is not given by distance alone. A model within `landmarks.detail` is near only when it is in
+the camera's view (with a margin; one out of view keeps what it has but is not made near), when its bounding
+sphere is at least `landmarks.minSize` pixels in radius on screen (setting «Порог подробных памятников»: low
+110, medium 66, high 38, ultra 22 px), and when it fits `landmarks.budget` (setting «Бюджет подробных
+памятников», thousands of near triangles in view: low 450, medium 650, high 850, ultra 1500). Over budget, the
+models smallest on screen show their mid level; the biggest in view is always near. So a model's mid level is
+what the player sees of it on a square full of landmarks from 100–600 m, not only beyond 600 m: give it the
+right silhouette, colours and cornices. `stats()` has `viewTriangles`, `nearViewTriangles` and `demoted`. The far level must keep the silhouette that identifies the
 building from across the river: domes, spires, crosses, the angel's cross. `npm run lm` prints the numbers.
 
 Shadows: while the near level is on screen, the **mid level throws the shadow** (setting «Упрощённые тени
@@ -270,8 +279,9 @@ model's ground. A step the walker climbs is at most 0.55 m.
 
 `ctx.world.landmarks` (synchronous after the `landmarks` init): `ids`, `replaced` (Set of OSM building and part
 ids), `isReplaced(id)`, `zones` (clear circles in planar metres), `get(id)` → `{ meta, frame, x, z, radius,
-height, shown, distance }`, `toLocal(id, e, n)`, `stats()` (levels built, triangles and draw calls on screen,
-bytes, worker build time), `studio` (only in the studio). A system that draws OSM volumes from `far.vwz` must
+height, shown, distance, px, inView, demoted, nearTris }`, `toLocal(id, e, n)`, `stats()` (levels built,
+triangles and draw calls shown and in view, near triangles in view against the budget, bytes, worker build
+time), `studio` (only in the studio). A system that draws OSM volumes from `far.vwz` must
 skip `isReplaced(id)`, and should list `after: ['landmarks']` so the set exists when it builds. Worker code can
 import `isReplaced` from `src/world/landmark/replace.js` (the `landmark.setup` broadcast fills it in every
 worker before any other task).

@@ -12,6 +12,20 @@
  *   built in a worker on demand and freed when the camera is far again. A model always shows the best level it
  *   has; a change of level is a short screen-door cross-fade (complementary pixel sets), so nothing pops and
  *   there is never a frame with both or neither.
+ * - Near only where it shows (`measure`, `choose`): a model within the near distance is near only if
+ *   1. it is in view: its bounding sphere touches the camera frustum, grown by 10° (25° to stay near). A model
+ *      out of view keeps the level it has (three culls it, so it costs nothing, and it is ready when the view
+ *      turns back), but nothing new is built for it and it does not count in the budget;
+ *   2. it is big enough on screen: the radius of its sphere in pixels (radius / distance to the centre, against
+ *      the vertical field of view and the viewport height), times the share of the sphere ahead of the camera,
+ *      is at least `landmarks.minSize` (high: 38 px; a near model stays near down to 0.8 of it);
+ *   3. it fits the budget: the near models in view are ranked by that size (a near one ×1.2, one only in the
+ *      margin of the view ×0.5) and take their near triangles from `landmarks.budget` (high: 850 thousand)
+ *      biggest first; from the first that does not fit on, the rest show their mid level, so the demoted are
+ *      always the smallest on screen (a model not yet near needs 5% headroom; one that misses only that is
+ *      skipped). The biggest in view is always near. Unknown near triangles are guessed as 5× the mid ones.
+ *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
+ *   (`viewTriangles`, `nearViewTriangles`, `demoted`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
  *   `landmarks.shadowProxy`) and in every view other than the player's camera (the water reflection), so the
  *   near triangles are drawn once a frame.
@@ -26,12 +40,15 @@ import {
   Box3,
   CircleGeometry,
   CylinderGeometry,
+  Frustum,
   Group,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Sphere,
   SphereGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import { loadAll } from './landmark/registry.js';
@@ -51,6 +68,34 @@ const QUALITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.4 };
 const SHADOW_LAYER = 11;
 
 const _cam = new Vector3();
+const _pv = new Matrix4();
+const _frustum = new Frustum();
+const _sphere = new Sphere();
+const _size = new Vector2();
+const _fwd = new Vector3();
+
+/*
+ * Near only where it shows (see the file header): the knobs of the choice.
+ * - VIEW_MARGIN_IN / _KEEP: a model counts as in view while its sphere, grown by its distance times the sine of
+ *   this angle, touches the frustum: a model about to come into view is near already when it does, and one that
+ *   was near stays so while the view swings a little (hysteresis).
+ * - MIN_SIZE_KEEP: a near model stays near down to this share of the size threshold.
+ * - RANK_KEEP: a near model's rank in the budget is raised by this factor, a model only in the margin of the view
+ *   ranks at RANK_MARGIN of its size, so two models of about the same size do not take turns.
+ * - FIT_PROMOTE: a model that is not near yet is let in only if the sum stays under this share of the budget.
+ * - NEAR_PER_MID: the near triangles of a model are guessed as this many times its mid ones until its near level
+ *   has been built once (the models measure 5..25, most 6..9). The guess is kept low on purpose: a guess too high
+ *   would keep a model from ever being built and measured, one too low corrects itself once the level is built
+ *   (it then keeps its place by its size on screen and a smaller model makes room).
+ */
+const VIEW_MARGIN_IN = Math.sin((10 * Math.PI) / 180);
+const VIEW_MARGIN_KEEP = Math.sin((25 * Math.PI) / 180);
+const MIN_SIZE_KEEP = 0.8;
+const RANK_KEEP = 1.2;
+const RANK_MARGIN = 0.5;
+const FIT_PROMOTE = 0.95;
+const NEAR_PER_MID = 5;
+const NEAR_GUESS = 60000;
 
 /*
  * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
@@ -99,6 +144,32 @@ function defineSettings(settings) {
     unit: 'м',
     default: 600,
     presets: { low: 250, medium: 400, high: 600, ultra: 900 },
+  });
+  settings.define({
+    key: 'landmarks.minSize',
+    label: 'Порог подробных памятников',
+    description: 'Памятник показывается со всеми подробностями, только если на экране он не меньше этого размера (радиус в пикселях)',
+    category: 'Графика',
+    type: 'range',
+    min: 0,
+    max: 200,
+    step: 2,
+    unit: 'пикс.',
+    default: 38,
+    presets: { low: 110, medium: 66, high: 38, ultra: 22 },
+  });
+  settings.define({
+    key: 'landmarks.budget',
+    label: 'Бюджет подробных памятников',
+    description: 'Сколько тысяч треугольников могут занять подробные модели памятников в кадре; сверх этого самые мелкие на экране показываются упрощёнными',
+    category: 'Графика',
+    type: 'range',
+    min: 100,
+    max: 3000,
+    step: 50,
+    unit: 'тыс. треуг.',
+    default: 850,
+    presets: { low: 450, medium: 650, high: 850, ultra: 1500 },
   });
   settings.define({
     key: 'landmarks.mid',
@@ -249,6 +320,19 @@ class Model {
     this.leaving = null;
     this.fadeT = 1;
     this.distance = Infinity;
+    /** Radius of the bounding sphere on screen, pixels, times the share of it ahead of the camera. */
+    this.px = 0;
+    /** The bounding sphere touches the camera's frustum (strictly), and with the margin. */
+    this.inView = false;
+    this.nearView = false;
+    /** Level asked for this frame (after the size, view and budget rules). @type {string|null} */
+    this.want = null;
+    /** Near by distance but shown mid because of the size threshold or the budget. */
+    this.demoted = false;
+    /** Rank among the near candidates in view (see `Landmarks.choose`). */
+    this.rank = 0;
+    /** Triangles of the near level once built at the current quality (0 = not known yet). */
+    this.nearTris = 0;
     this.collision = null;
     /** @type {Mesh|null} shadow proxy (see SHADOW_LAYER) */
     this.proxy = null;
@@ -300,6 +384,10 @@ class Landmarks {
     this.studioId = null;
     this.studioLod = null;
     this.useProxy = !!ctx.settings.get('landmarks.shadowProxy');
+    /** Near candidates in view, ranked (reused every frame). @type {Model[]} */
+    this.cands = [];
+    /** Near triangles in view taken from `landmarks.budget` in the last frame (estimates for unbuilt levels). */
+    this.nearBudgetUsed = 0;
     /** Drawn only into shadow maps (three uses its own depth material there). */
     this.proxyMat = new MeshBasicMaterial();
     this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
@@ -384,6 +472,7 @@ class Landmarks {
       lv.bytes += geo.userData.bytes + atlas.bytes;
       model.object.add(mesh);
     }
+    if (near) model.nearTris = lv.tris;
     model.object.updateMatrixWorld(true);
     lv.state = 'ready';
     if (lv.lod === 'far') model.updateCentre();
@@ -418,17 +507,109 @@ class Landmarks {
     return d <= s.get('landmarks.mid') * 1.2;
   }
 
+  /**
+   * Where every model is on screen: distance to its bounding sphere, the sphere's radius in pixels (against the
+   * camera's vertical field of view and the viewport height) and whether it touches the view frustum.
+   */
+  measure() {
+    const ctx = this.ctx;
+    const cam = ctx.camera;
+    cam.getWorldPosition(_cam); // also brings matrixWorldInverse up to date
+    _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    const r = ctx.renderer;
+    const h = r && typeof r.getSize === 'function' ? r.getSize(_size).y : 0;
+    const halfH = (h > 0 ? h : 1080) / 2;
+    const k = halfH / Math.tan(((cam.fov || 70) * Math.PI) / 360);
+    // the view direction (the camera looks down its local -z)
+    const e = cam.matrixWorld.elements;
+    _fwd.set(-e[8], -e[9], -e[10]).normalize();
+    for (const m of this.models) {
+      const dc = _cam.distanceTo(m.centre);
+      m.distance = Math.max(0, dc - m.radius);
+      // the share of the sphere's depth that lies ahead of the camera: 1 in front, 0 behind; a big sphere round
+      // the camera (the General Staff arc seen from the square) counts by its part ahead, not as the whole screen
+      const depth = (m.centre.x - _cam.x) * _fwd.x + (m.centre.y - _cam.y) * _fwd.y + (m.centre.z - _cam.z) * _fwd.z;
+      const ahead = Math.min(1, Math.max(0, (depth + m.radius) / (2 * m.radius)));
+      m.px = (m.radius / Math.max(dc, m.radius, 1e-3)) * k * ahead;
+      _sphere.center.copy(m.centre);
+      _sphere.radius = m.radius;
+      m.inView = _frustum.intersectsSphere(_sphere);
+      _sphere.radius = m.radius + dc * (m.shown === 'near' ? VIEW_MARGIN_KEEP : VIEW_MARGIN_IN);
+      m.nearView = m.inView || _frustum.intersectsSphere(_sphere);
+    }
+  }
+
+  /**
+   * The level every model asks for this frame. By distance first (`wanted`); then a model that would be near
+   * has to be at least `landmarks.minSize` pixels on screen, and the near models in view share
+   * `landmarks.budget`: ranked by their size on screen, the biggest first, each takes its near triangles from
+   * the budget; from the first that does not fit on, they show their mid level. The biggest in view is always
+   * near. A model out of view keeps the level it has (it is not drawn, and it is ready when the view turns back)
+   * but is not made near, and does not count. Deterministic: the order of `models` (sorted ids) breaks ties.
+   */
+  choose() {
+    const s = this.ctx.settings;
+    const minPx = s.get('landmarks.minSize');
+    const budget = s.get('landmarks.budget') * 1000;
+    const cands = this.cands;
+    cands.length = 0;
+    for (const m of this.models) {
+      const base = this.wanted(m.distance, m.shown);
+      m.want = base;
+      m.demoted = false;
+      if (base !== 'near' || this.studioId) continue;
+      const isNear = m.shown === 'near';
+      if (!m.nearView) {
+        // out of view: no change (it is not drawn, and it is ready when the view turns back), nothing new is built
+        m.want = isNear ? 'near' : 'mid';
+        continue;
+      }
+      if (m.px < minPx * (isNear ? MIN_SIZE_KEEP : 1)) {
+        m.want = 'mid';
+        m.demoted = true;
+        continue;
+      }
+      m.rank = m.px * (m.inView ? 1 : RANK_MARGIN) * (isNear ? RANK_KEEP : 1);
+      // insertion sort by rank, highest first (stable: equal ranks keep the order of the models)
+      let i = cands.length;
+      cands.push(m);
+      while (i > 0 && cands[i - 1].rank < m.rank) {
+        cands[i] = cands[i - 1];
+        i--;
+      }
+      cands[i] = m;
+    }
+    // the biggest first; from the first that does not fit on, all are mid, so every model demoted is smaller on
+    // screen than every one kept (one that misses only the headroom of a newcomer is skipped, not a stop)
+    let sum = 0;
+    let full = false;
+    for (let i = 0; i < cands.length; i++) {
+      const m = cands[i];
+      const mid = m.levels.mid;
+      const t = m.nearTris || (mid && mid.state === 'ready' ? mid.tris * NEAR_PER_MID : NEAR_GUESS);
+      const room = m.shown === 'near' ? budget : budget * FIT_PROMOTE;
+      if (i === 0 || (!full && sum + t <= room)) sum += t;
+      else {
+        m.want = 'mid';
+        m.demoted = true;
+        if (sum + t > budget) full = true;
+      }
+    }
+    this.nearBudgetUsed = sum;
+  }
+
   update(dt) {
     const ctx = this.ctx;
     this.mats.update();
     if (this.useProxy && (this.frame++ % 30 === 0)) this.shadowLayers();
-    ctx.camera.getWorldPosition(_cam);
+    this.measure();
+    this.choose();
     const hours = ctx.env.time;
     let fading = false;
     for (const m of this.models) {
-      const d = Math.max(0, _cam.distanceTo(m.centre) - m.radius);
-      m.distance = d;
-      const want = this.wanted(d, m.shown);
+      const d = m.distance;
+      const want = m.want;
       // ask for what is wanted (mid as a stand-in while near loads)
       if (want === 'near') {
         if (!m.levels.near) this.request(m, 'near');
@@ -587,6 +768,7 @@ class Landmarks {
   rebuild() {
     this.quality = QUALITY[this.ctx.settings.get('landmarks.quality')] || 1;
     for (const m of this.models) {
+      m.nearTris = 0;
       if (m.leaving && m.levels[m.leaving]) m.levels[m.leaving].setVisible(false);
       m.leaving = null;
       this.setProxy(m, false);
@@ -604,8 +786,36 @@ class Landmarks {
   }
 
   stats() {
-    const out = { models: this.models.length, near: 0, mid: 0, far: 0, loading: 0, shownTriangles: 0, drawCalls: 0, bytes: 0, builds: this.builds, buildMs: Math.round(this.buildMs), failed: this.failed, materials: this.mats.live, shadowProxies: 0, standIns: 0 };
+    const out = {
+      models: this.models.length,
+      near: 0,
+      mid: 0,
+      far: 0,
+      loading: 0,
+      shownTriangles: 0,
+      drawCalls: 0,
+      viewTriangles: 0,
+      viewDrawCalls: 0,
+      shownNear: 0,
+      nearView: 0,
+      nearViewTriangles: 0,
+      demoted: 0,
+      budget: this.ctx.settings.get('landmarks.budget') * 1000,
+      bytes: 0,
+      builds: this.builds,
+      buildMs: Math.round(this.buildMs),
+      failed: this.failed,
+      materials: this.mats.live,
+      shadowProxies: 0,
+      standIns: 0,
+    };
     for (const m of this.models) {
+      if (m.demoted) out.demoted++;
+      if (m.shown === 'near') out.shownNear++;
+      if (m.inView && m.shown === 'near' && m.levels.near && m.levels.near.state === 'ready') {
+        out.nearView++;
+        out.nearViewTriangles += m.levels.near.tris;
+      }
       for (const lod of LODS) {
         const lv = m.levels[lod];
         if (!lv) continue;
@@ -614,8 +824,13 @@ class Landmarks {
         out[lod]++;
         out.bytes += lv.bytes;
         if (lod === m.shown || lod === m.leaving) {
+          const calls = (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0);
           out.shownTriangles += lv.tris;
-          out.drawCalls += (lv.mesh ? 1 : 0) + (lv.text ? 1 : 0);
+          out.drawCalls += calls;
+          if (m.inView) {
+            out.viewTriangles += lv.tris;
+            out.viewDrawCalls += calls;
+          }
         }
         if (lod === 'mid' && m.proxy) out.shadowProxies++;
         if (lod === 'mid' && m.alt) out.standIns++;
@@ -894,7 +1109,7 @@ export default {
       get(id) {
         const m = sys && sys.models.find((x) => x.id === id);
         if (!m) return null;
-        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, collision: m.collision };
+        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, inView: m.inView, demoted: m.demoted, nearTris: m.nearTris, collision: m.collision };
       },
       /** Local `[x, z]` of a planar point in a model's frame. */
       toLocal(id, e, n) {
