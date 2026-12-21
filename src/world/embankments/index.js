@@ -13,6 +13,7 @@
 import { Mesh, Group } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { getRailings } from './railings.js';
+import { stoneBatches, midStoneObject, disposeMidStone } from './midBatch.js';
 
 function defineSettings(settings) {
   settings.define({
@@ -81,7 +82,12 @@ export async function initEmbankments(ctx) {
         );
         if (!res || (!res.mesh && !res.bays.length && !res.posts.length)) return null;
         let obj;
-        if (res.mesh) {
+        if (res.mesh && lod === 'mid') {
+          // the mid ring: drawn in batches, not one call per tile (midBatch.js)
+          obj = midStoneObject(stoneBatches(ctx, railings.stone, false), geometryFromMeshData(res.mesh, { aEmb: 3 }), tile.origin, { name: 'embankments', castShadow: false });
+          obj.userData.stats = res.stats;
+          return obj;
+        } else if (res.mesh) {
           obj = new Mesh(geometryFromMeshData(res.mesh, { aEmb: 3 }), railings.stone);
           obj.castShadow = lod === 'near';
           obj.receiveShadow = true;
@@ -105,6 +111,7 @@ export async function initEmbankments(ctx) {
           railings.removeSource(id);
           tiles.query.removeSolids(id);
         }
+        if (object.userData.midStone) disposeMidStone(object, stoneBatches(ctx, railings.stone, false));
         if (object.geometry) object.geometry.dispose();
       },
     }),

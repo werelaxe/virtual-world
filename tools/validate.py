@@ -228,6 +228,8 @@ def check_volume(b: dict, rep: Report, where: str, is_part: bool, tmax: int):
             rep.err(f"volume: {key} without {fact}", where)
     if is_part and "hp" in b:
         rep.err("part: has hp", where)
+    if "arc" in b and (is_part or not isinstance(b["arc"], str) or not b["arc"].strip() or len(b["arc"]) > 200):
+        rep.err("volume: arc only on buildings, a non-empty name of at most 200 characters", where)
     poly = to_polygon(b["p"], rep, where, False, tmax)
     if "wf" in b:
         wf = b["wf"]
@@ -404,6 +406,8 @@ def check_chunk(args) -> Report:
                 rep.counts["year " + YEAR_SOURCES.get(b.get("ys"), "unknown")] += 1
             if "ar" in b:
                 rep.counts["style " + STYLE_SOURCES.get(b.get("as"), "unknown")] += 1
+            if "arc" in b:
+                rep.counts["architect"] += 1
             ids_here.add(b.get("id"))
             building_ids.add(b.get("id"))
             if b.get("hp"):

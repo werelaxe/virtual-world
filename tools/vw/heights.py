@@ -64,6 +64,19 @@ YEAR_SOURCES = {"landmark": 1, "heritage": 2, "osm": 3, "wikidata": 4, "gkh": 5,
 #: `as` codes: where the style `ar` comes from. Keys are the `arSrc` labels of enrich.json.
 STYLE_SOURCES = {"tag": 1, "source": 2, "year": 3, "estimate": 4}
 HISTORIC_CORNICE_MAX = 23.5      # m: the pre-1917 building code capped the cornice; a 7th level is a mansard
+#: middle floor-to-floor height of each style class, min .. max (docs/style/architecture.md section 3.0, [E]); the
+#: era values are for a building without a style class. Bounds the cornice step of `cornice_step`.
+STOREY_RANGE = {
+    "petrine_baroque": (3.6, 4.2), "baroque": (4.0, 4.8), "classicism": (3.6, 4.2), "eclectic": (3.7, 4.2),
+    "brick_style": (3.5, 4.0), "art_nouveau": (3.5, 4.0), "neoclassical_revival": (3.6, 4.1),
+    "constructivism": (3.1, 3.4), "stalinist": (3.3, 3.6), "khrushchev": (2.7, 2.8), "soviet_modernism": (2.8, 2.8),
+    "contemporary": (3.0, 3.3), "industrial": (4.5, 6.0), "utility": (2.4, 3.5),
+    "historic": (3.6, 4.2), "soviet": (2.7, 3.6), "modern": (3.0, 3.3),
+}
+#: the cornice step of a wall whose height is counted from its storeys: one of these, by the OSM id. Spaced 0.5 m
+#: apart, so that two neighbours with the same storeys either coincide (the same step, p = 1/3) or differ by a
+#: step of at least 0.5 m (docs/style/README.md section 3, rule 2: coincide with p = 0.15, else 0.5 .. 4.5 m).
+CORNICE_STEPS = (-0.5, 0.0, 0.5)
 
 
 def canonical_style(ar, yr: int | None = None) -> str | None:
@@ -300,6 +313,22 @@ def read_tags(tags: dict) -> dict:
     return a
 
 
+def cornice_step(oid: int, lv: float, lh: float, ar: str | None, era: str, capped: bool) -> float:
+    """Metres added to a wall height counted from its storeys (`lv` x `lh` + plinth), so that neighbours with the
+    same storey count do not share one cornice line. Deterministic from the OSM id; never changes the storey count
+    (at most 1 m on storeys of at least 2.4 m). The mean storey stays within the style's range (`STOREY_RANGE`):
+    a step that would leave it is shortened to the edge of the range, and a style whose range does not hold `lh`
+    gets none. A wall at the pre-1917 cap (`capped`) only steps down: 0, 0.5 or 1 m below it."""
+    s = CORNICE_STEPS[stable_hash("cornice", oid) % len(CORNICE_STEPS)]
+    if capped:
+        return s - max(CORNICE_STEPS)
+    lo_f, hi_f = STOREY_RANGE.get(ar) or STOREY_RANGE.get(era) or (lh, lh)
+    if lv < 1 or not (lo_f - 1e-9 <= lh <= hi_f + 1e-9):
+        return 0.0
+    lo, hi = lv * (lo_f - lh), lv * (hi_f - lh)
+    return round(min(hi, max(lo, s)), 2)
+
+
 def storey_height(vol: dict, religious: bool = False) -> float | None:
     """Floor-to-floor height of a resolved volume (wall height / levels), None when that is not a storey:
     churches count window tiers, and anything outside 2.4 .. 6.5 m is a hall, a shed or a tagging slip."""
@@ -373,6 +402,9 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
             walls = lv_total * part_lh + (pl if lv_total > 0 else 0.0)
             if capped:
                 walls = HISTORIC_CORNICE_MAX
+            if lv_total >= 1 and ordinary and not is_part and not religious and k != "roof":
+                # counted, not measured: give each house its own cornice (README section 3, rule 2)
+                walls += cornice_step(oid, lv_total, part_lh, ar, era, capped)
             if lv_total == 0:
                 walls = 0.0 if rh > 0 else 2.5
             h = walls + rh

@@ -406,6 +406,17 @@ export function buildingLabel(b) {
 }
 
 /**
+ * The architects of a building, from the data field `arc` («И. О. Фамилия; …», docs/data-format.md).
+ * @param {string} [arc] @returns {string[]}
+ */
+export function architects(arc) {
+  return String(arc || '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
  * Rows of the information card of an ordinary building: what the data knows, worded with the right
  * degree of certainty.
  * @param {Object} b indexed building
@@ -423,6 +434,8 @@ export function buildingCard(b) {
   } else if (STYLE_PERIOD[b.ar]) {
     rows.push(['Время постройки', `предположительно ${STYLE_PERIOD[b.ar]}`]);
   }
+  const arcs = architects(b.arc);
+  if (arcs.length) rows.push([arcs.length > 1 ? 'Архитекторы' : 'Архитектор', arcs.join(', ')]);
   const style = STYLE_NAMES[b.ar];
   if (style) rows.push([isStructural(b.ar) ? 'Тип' : 'Стиль', f.style === 'sure' ? style : `вероятно, ${style}`]);
   if (b.lv && !b.nw) rows.push(['Этажей', String(b.lv)]);

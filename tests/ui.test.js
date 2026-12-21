@@ -18,6 +18,7 @@ import {
   factCertainty,
   buildingLabel,
   buildingCard,
+  architects,
   placeGroup,
   placeFacts,
   PLACE_GROUPS,
@@ -26,7 +27,7 @@ import {
   fmtTemp,
   windName,
 } from '../src/ui/text.js';
-import { indexTileData, pickBuilding, WorldInfo } from '../src/ui/worldInfo.js';
+import { edgePoint, indexTileData, pickBuilding, WorldInfo } from '../src/ui/worldInfo.js';
 import { toScreen, toWorld, MapData, drawPlaces } from '../src/ui/mapData.js';
 import { weatherLine } from '../src/ui/panels/time.js';
 
@@ -157,6 +158,16 @@ describe('ui/text: what is said about a building', () => {
     expect(rows['Адрес']).toBe('Литейный проспект, 24');
   });
 
+  it('names the architects the data gives', () => {
+    expect(architects('Г. М. Барч; А. И. Лидериц;  П. И. Габерцетель ')).toEqual(['Г. М. Барч', 'А. И. Лидериц', 'П. И. Габерцетель']);
+    expect(architects(undefined)).toEqual([]);
+    const one = Object.fromEntries(buildingCard({ id: 4, n: 'Дом Лидваля', yr: 1904, ys: 2, ar: 'art_nouveau', arc: 'Ф. И. Лидваль' }).rows);
+    expect(one['Архитектор']).toBe('Ф. И. Лидваль');
+    const two = Object.fromEntries(buildingCard({ id: 5, n: 'Дом', arc: 'В. О. Мунц; Л. Е. Асс' }).rows);
+    expect(two['Архитекторы']).toBe('В. О. Мунц, Л. Е. Асс');
+    expect(buildingCard({ id: 6, n: 'Дом' }).rows.some((r) => /Архитектор/.test(r[0]))).toBe(false);
+  });
+
   it('words each fact by its source code (ys, as) when the tile has one', () => {
     const house = { id: 5, ad: 'улица Рубинштейна, 20', k: 'apartments', lv: 4, h: 18 };
     // a heritage-list year (ys 2) and a style derived from it (as 3) outside 1898..1917: both plain
@@ -278,6 +289,26 @@ describe('ui/worldInfo: the index of a tile', () => {
     expect(byPos.buildings[0].landmark).toBe('p');
   });
 
+  it('links by the osm ids of a card first, then by the point, then by the name', () => {
+    const named = { id: 'named', name: 'Тестовый собор', label: 'Собор', x: 1000, z: 1000 };
+    const pointed = { id: 'pointed', name: 'Другое', label: 'Другое', x: 65, z: -35 };
+    // the point inside the outline beats a place of the same name listed earlier
+    expect(indexTileData(TILE, 0, 0, [named, pointed]).buildings[1].landmark).toBe('pointed');
+    // a card's osm list beats both, and links a twin that has neither the name nor the point
+    const listed = { id: 'listed', name: 'Склады', label: 'Склады', x: 5000, z: 5000, osm: [8, 7] };
+    const idx = indexTileData(TILE, 0, 0, [named, pointed, listed]);
+    expect(idx.buildings.map((b) => b.landmark)).toEqual(['listed', 'listed']);
+    // a far place (beyond the city) links nothing, whatever its name or point
+    const far = { ...pointed, id: 'far', far: true };
+    expect(indexTileData(TILE, 0, 0, [far]).buildings[1].landmark).toBe(null);
+    expect(indexTileData(TILE, 0, 0, [{ ...named, far: true }]).buildings[1].landmark).toBe(null);
+  });
+
+  it('keeps the architects of a building', () => {
+    const t = { buildings: [{ ...TILE.buildings[0], arc: 'Ф. И. Лидваль' }] };
+    expect(indexTileData(t, 0, 0).buildings[0].arc).toBe('Ф. И. Лидваль');
+  });
+
   it('finds the building a ray looks at', () => {
     // from the street, looking north (−z) and slightly up: the south wall of the house, 20 m away
     const hit = pickBuilding([idx], 25, 1.7, -10, 0, 0.05, -0.99875, 150);
@@ -374,6 +405,76 @@ describe('ui/worldInfo: queries around the player', () => {
     expect(info.streetAt(50, -12)).not.toBe(null);
     ctx.events.emit('tile:unloaded', { key: '0_0', nextLod: null });
     expect(info.streetAt(50, -12)).toBe(null);
+  });
+
+  /* A card 3 km north-west of a 250 m city, as Лахта-центр is to the centre. */
+  const FAR_CARDS = {
+    tower: { name: 'Башня', year: '2019', lat: 1, lon: 1 },
+    nothing: { name: 'Пустырь', lat: 2, lon: 2 },
+    inside: { name: 'Склады', lat: 0, lon: 0, osm: [7] },
+  };
+  function farCtx(landmarks) {
+    const ctx = fakeCtx();
+    ctx.city.toWorld = (lat) => (lat === 0 ? { x: 25, z: -35 } : { x: -2000, z: -2300 });
+    ctx.city.inBounds = (x, z, m = 0) => x >= -m && x <= 250 + m && z >= -250 - m && z <= m;
+    if (landmarks !== undefined) ctx.world.landmarks = landmarks;
+    return ctx;
+  }
+  const tower = { get: (id) => (id === 'tower' ? { id, height: 400, meta: {} } : null), isReplaced: () => false };
+
+  it('shows a place beyond the city only when a model draws it, pinned to the edge of the map', () => {
+    const info = new WorldInfo(farCtx(tower));
+    info._setPlaces(FAR_CARDS);
+    expect(info.places.map((p) => p.id)).toEqual(['a', 'tower', 'inside']);
+    const p = info.placeById.get('tower');
+    expect(p.far).toBe(true);
+    expect(p.height).toBe(400);
+    expect(info.placeById.get('inside').osm).toEqual([7]);
+    // on the edge of the city (120 m inside it), on the line from its middle towards the place
+    expect(p.mapZ).toBeCloseTo(-250 + 120, 5);
+    expect(p.mapX).toBeGreaterThan(0);
+    expect(p.mapX).toBeLessThan(125);
+    expect(p.label).toMatch(/^Башня ↖\u00a0\d/);
+    // seen from afar, aimed at the middle of its height; a sight line 30 times its height long
+    const eye = { x: 125, y: 1.7, z: -125 };
+    const d = { x: -2125, y: 200, z: -2175 };
+    const len = Math.hypot(d.x, d.y, d.z);
+    const hit = info.hintPlace(eye, { x: d.x / len, y: d.y / len, z: d.z / len }, 60);
+    expect(hit.place.id).toBe('tower');
+    expect(info.hintPlace(eye, { x: -d.x / len, y: 0, z: -d.z / len }, 60)).toBe(null);
+    // travelled to from inside the city, looking at it
+    const pose = info.placePose('tower');
+    expect(info.ctx.city.inBounds(pose.x, pose.z)).toBe(true);
+    expect(pose.alt).toBeGreaterThan(50);
+    expect(pose.yaw).toBeGreaterThan(270);
+    expect(pose.yaw).toBeLessThan(360);
+  });
+
+  it('leaves out a far place without a model, and waits for the landmarks system when it is not there yet', () => {
+    const none = new WorldInfo(farCtx({ get: () => null }));
+    none._setPlaces(FAR_CARDS);
+    expect(none.places.map((p) => p.id)).toEqual(['a', 'inside']);
+    const ctx = farCtx();
+    const info = new WorldInfo(ctx);
+    info._setPlaces(FAR_CARDS);
+    expect(info.placeById.has('tower')).toBe(false);
+    ctx.world.landmarks = tower;
+    info.hintPlace({ x: 0, y: 2, z: 0 }, { x: 0, y: 0, z: 1 }, 10);
+    expect(info.placeById.get('tower').far).toBe(true);
+  });
+
+  it('finds where a line from the middle of the city leaves it', () => {
+    const b = { minE: 0, maxE: 1000, minN: 0, maxN: 500 };
+    const a = edgePoint(b, 5000, -250);
+    expect([a.x, a.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([1000, -250]);
+    const n = edgePoint(b, 500, -5000, 100);
+    expect([n.x, n.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([500, -400]);
+    // an inset larger than the city is cut down to a quarter of it
+    const s = edgePoint(b, 500, -5000, 1000);
+    expect(s.z).toBeCloseTo(-375, 6);
+    const c = edgePoint(b, -1500, 1750);
+    expect(c.x).toBeCloseTo(250, 6);
+    expect(c.z).toBeCloseTo(0, 6);
   });
 });
 

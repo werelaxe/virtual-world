@@ -7,7 +7,10 @@
  * - tiles farther than `distance` from the camera are hidden, and so are the flat layers of nearer tiles
  *   (ground, area overlays, road markings): seen from under the water plane they face away;
  * - any object with `userData.noWaterReflection = true` is skipped (set it on things that are small, flat or
- *   far from any water: decals, pedestrians, particles);
+ *   far from any water: decals, pedestrians, particles, street furniture). It is read on the children of the scene,
+ *   on their children, and on the tile layer objects;
+ * - a child of the scene with `userData.reflectionCull(x, z, distance, hide)` decides itself which of its parts
+ *   are left out: it calls `hide(object)` for each (the landmarks leave out the models beyond `distance`);
  * - shadows are not re-rendered, the existing shadow maps are reused.
  * The sky is part of the picture, so beyond `distance` the water mirrors the real sky.
  */
@@ -57,6 +60,11 @@ export class WaterReflection {
     this._cx = 0;
     this._cz = 0;
     this._d2 = 0;
+    this._hideOne = (o) => {
+      if (!o.visible) return;
+      o.visible = false;
+      this._hidden.push(o);
+    };
   }
 
   get texture() {
@@ -154,9 +162,24 @@ export class WaterReflection {
     const kids = scene.children;
     for (let k = 0; k < kids.length; k++) {
       const o = kids[k];
-      if (o.visible && o.userData.noWaterReflection) {
+      if (!o.visible) continue;
+      const u = o.userData;
+      if (u.noWaterReflection) {
         o.visible = false;
         hidden.push(o);
+        continue;
+      }
+      if (typeof u.reflectionCull === 'function') {
+        u.reflectionCull(this._cx, this._cz, this.distance, this._hideOne);
+        continue;
+      }
+      const sub = o.children;
+      for (let n = 0; n < sub.length; n++) {
+        const c = sub[n];
+        if (c.visible && c.userData.noWaterReflection) {
+          c.visible = false;
+          hidden.push(c);
+        }
       }
     }
     const waterWas = waterMesh.visible;

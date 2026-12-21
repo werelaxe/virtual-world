@@ -1416,8 +1416,8 @@ class Placer {
    */
   _bridgeLights() {
     this.bridgeLights = [];
-    // height of the lantern above the deck, intensity (a pool of about 2 on the footway, as a street post), radius
-    const HEADS = { [POST.NEVALAMP]: [5.35, 107, 26], [POST.CANDELABRA]: [5.5, 115, 28], [POST.TORCHERE]: [3.6, 55, 18] };
+    // height of the lantern above the deck, intensity (a pool of about 1.7 on the footway, as a street post), radius
+    const HEADS = { [POST.NEVALAMP]: [5.35, 155, 26], [POST.CANDELABRA]: [5.5, 165, 28], [POST.TORCHERE]: [3.6, 93, 18] };
     for (const poly of this.bridges) {
       const b = poly.item;
       if (!b || !Array.isArray(b.ax) || b.ax.length < 4 || !(b.L > 0) || b.of) continue;

@@ -77,23 +77,25 @@ const SPLAT_SCALE = 1 / 16;
 const H0SQ = 9;
 /**
  * `d0²`: the softening of the distance falloff (`I / (d² + d0²)`), metres². Large enough that nothing next to a
- * globe is blown out (a wall bracket's own wall, a tree crown under a post): the pool keeps a soft top.
+ * head is blown out (the wall behind a mast 3 m from the facade, a wall bracket's own wall, a tree crown under a
+ * post): the pool keeps a soft top, the light falls off like a source of about 6 m across.
  */
-const D0SQ = 16;
+const D0SQ = 36;
 
 /**
  * Light distribution of the street luminaires (street.md 6.4, life.md 10.1; the numbers are [E], tuned on the
- * night pictures): relative intensity by the cosine `c` of the angle from straight down. A cone that pools on the
- * pavement under the post (full to about 30° from the vertical, half at 45°), little sideways (`side`: the facade
- * next to a post gets its ground and first floor, not a white patch at the height of the globe) and, above the
- * lamp, a quarter of that again, gone `upFade` metres above it, so that the top floors stay dark.
+ * night pictures): relative intensity by the cosine `c` of the angle from straight down. A wide cone that pools
+ * on the pavement (full to about 25° from the vertical, half at about 55°) and still reaches the ground floor of
+ * the facade behind the pavement, little sideways (`side`: the walls at the height of the heads get no white
+ * patch) and, above the lamp, a fifth of that again, gone `upFade` metres above it, so that the top floors stay
+ * dark.
  */
-export const LAMP_PROFILE = Object.freeze({ side: 0.07, c0: 0.5, c1: 0.97, up: 0.25, upFade: 8 });
+export const LAMP_PROFILE = Object.freeze({ side: 0.1, c0: 0.2, c1: 0.9, up: 0.2, upFade: 6 });
 /**
- * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 2, nothing near a
- * source gets much beyond this (`E / sqrt(1 + (E / cap)²)`).
+ * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 1.7, and nothing near a
+ * source gets beyond the pool of its own post (`E / sqrt(1 + (E / cap)²)`).
  */
-export const LAMP_CAP = 3.0;
+export const LAMP_CAP = 2.2;
 /**
  * Point sources of `addSource` (shop windows, carriage lanterns) are small and low; the luminaire profile above
  * would keep their light off the pavement in front of them. They are drawn into the map as if hung `POINT_LIFT`
@@ -101,7 +103,7 @@ export const LAMP_CAP = 3.0;
  * of a lit shop window, a third of that 2 m out) and keeps the wall above them dark.
  */
 export const POINT_LIFT = 2.5;
-export const POINT_GAIN = 6.5;
+export const POINT_GAIN = 11;
 
 /**
  * The lamp light the material extension computes, on the CPU (the same formula as `llSample`, for one light):

@@ -516,6 +516,7 @@ export class Baskets {
     this.sphere = new Sphere(new Vector3(), 1);
     this.mesh = new Mesh(this._geometry(), this.material);
     this.mesh.name = 'baskets';
+    this.mesh.userData.noWaterReflection = true; // small, high on the posts: not worth a reflection pass draw
     this.mesh.receiveShadow = true;
     this.mesh.visible = false;
     o.parent.add(this.mesh);

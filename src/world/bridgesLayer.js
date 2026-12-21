@@ -25,6 +25,7 @@
 import { Mesh, Group } from 'three';
 import { geometryFromMeshData } from './meshdata.js';
 import { getRailings } from './embankments/railings.js';
+import { stoneBatches, midStoneObject, disposeMidStone } from './embankments/midBatch.js';
 import { drawOpening, LEAF_ANGLE } from './bridges/schedule.js';
 
 /** Metres of shore field sent around a tile: enough for the far end of the longest bridge. */
@@ -215,7 +216,10 @@ export default {
           );
           if (!res || (!res.mesh && !res.bays.length && !res.posts.length)) return null;
           let obj;
-          if (res.mesh) {
+          if (res.mesh && lod === 'mid') {
+            // the mid ring: drawn in batches, not one call per tile (embankments/midBatch.js)
+            obj = midStoneObject(stoneBatches(ctx, railings.stone, true), geometryFromMeshData(res.mesh, { aEmb: 3 }), tile.origin, { name: 'bridges', castShadow: true });
+          } else if (res.mesh) {
             obj = new Mesh(geometryFromMeshData(res.mesh, { aEmb: 3 }), railings.stone);
             obj.castShadow = true;
             obj.receiveShadow = true;
@@ -242,6 +246,7 @@ export default {
             tiles.query.removeSolids(id);
             api._remove(id);
           }
+          if (object.userData.midStone) disposeMidStone(object, stoneBatches(ctx, railings.stone, true));
           if (object.geometry) object.geometry.dispose();
         },
       }),

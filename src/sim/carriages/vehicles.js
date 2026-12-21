@@ -87,8 +87,9 @@ export const VP = Object.freeze({
 
 /**
  * Dimensions of each type. `hitch`: from the front unit's origin to the middle of the horse (pair: to the
- * middle of each horse), `pairX`: lateral offset of each horse of a pair; `hands`: the driver's left hand in B;
- * `seat` the driver's seat; `pass`: passenger seats `[x, y, z, facing]` in B (y = the top of the cushion);
+ * middle of each horse), `pairX`: lateral offset of each horse of a pair; `hands`: the driver's left hand in B
+ * (x from the middle of his seat); `seat` the driver's seat: on the open carriage and the sleigh he sits on the
+ * left half of the box, so that a rider on the right-hand rear seat sees the horse past his shoulder; `pass`: passenger seats `[x, y, z, facing]` in B (y = the top of the cushion);
  * `ride`: where a rider sits (feet, B frame) and looks; `trace`: the swingletree ends in A for a single horse
  * (left), `traceP`: for each horse of a pair (left end of the left horse's bar; mirror for the right).
  */
@@ -105,7 +106,7 @@ export const TYPES = [
     pairX: 0.72,
     length: 2.9,
     width: 1.6,
-    seat: [0, 1.35, 1.82],
+    seat: [0.18, 1.35, 1.82],
     hands: [0.09, 1.71, 2.18],
     pass: [
       [0.32, 1.0, -0.25, 1],
@@ -151,7 +152,7 @@ export const TYPES = [
     pairX: 0.72,
     length: 2.8,
     width: 1.3,
-    seat: [0, 0.98, 0.5],
+    seat: [0.18, 0.98, 0.5],
     hands: [0.09, 1.34, 0.86],
     pass: [
       [0.27, 0.72, -0.55, 1],
@@ -1127,7 +1128,7 @@ export function buildVehicle(type, o = {}) {
   else buildSleigh(m, T, detail);
   // the driver on the box, his whip
   person(m, { at: T.seat, facing: 1, driver: true, part: VPART.BODY, group: VGROUP.DRIVER, detail, drop: type === VTYPE.COACH ? 0.5 : 0.4 });
-  whip(m, [-0.26, T.seat[1] + 0.05, T.seat[2] + 0.18]);
+  whip(m, [T.seat[0] - 0.26, T.seat[1] + 0.05, T.seat[2] + 0.18]);
   // passengers
   T.pass.forEach((p, i) => {
     person(m, { at: p.slice(0, 3), facing: p[3], driver: false, part: VPART.BODY, group: VGROUP.PASS0 + i, index: i, detail, drop: type === VTYPE.SLEIGH ? 0.3 : 0.32 });

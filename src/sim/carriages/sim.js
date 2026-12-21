@@ -300,20 +300,27 @@ export class CarriageSim {
     const duty = onDuty(env);
     let id = 0;
     const season = { snow: (env.snowCover || 0) > 0.3, winter };
+    const st0open = this.stands.length ? this.stands[0].open : 0;
     for (let k = 0; k < this.stands.length; k++) {
       for (let j = 0; j < homes[k]; j++) {
         const seed = (this.seed * 1000 + id * 97.13 + k * 13.7) % 9973;
         const c = this._make(id++, seed, k, season);
         this.carriages.push(c);
         if (!duty) continue;
-        if (r() < 0.6 && this._freePlace(k) >= 0) this._toPlace(c, k, this._freePlace(k));
+        // the first stand starts with two waiting, so that one of them leaves soon and one stays
+        const first = k === 0 && j < 2 && st0open > 1;
+        if ((first || r() < 0.6) && this._freePlace(k) >= 0) this._toPlace(c, k, this._freePlace(k));
         else if (!this._spawnOnRide(c, r(), null)) {
           const p = this._freePlace(k);
           if (p >= 0) this._toPlace(c, k, p);
         }
       }
     }
-    for (const st of this.stands) st.nextDepart = this.time + 60 + r() * 400;
+    // staggered first departures: one leaves Palace Square within half a minute, the other stands follow one
+    // after another, so that soon after a reset some carriages are on the move near the centre
+    this.stands.forEach((st, k) => {
+      st.nextDepart = this.time + (k === 0 ? 8 + r() * 14 : 40 + 45 * k + r() * 90);
+    });
     this._duty = duty;
     this._warm = true;
   }
@@ -694,10 +701,13 @@ export class CarriageSim {
           // keep one waiting at a stand of more than one place
           let waiting = 0;
           for (const c of st.at) if (c) waiting++;
+          let gone = false;
           if (front && (waiting > 1 || st.open === 1 || st.rules.wait[winter ? 2 : 0] === 0)) {
-            this.depart(front);
+            gone = !!this.depart(front);
           }
-          st.nextDepart = this.time + (600 + 600 * rand(this.seed + k + this.time)()) * (st.open === 1 ? 1.5 : 1);
+          const u = rand(this.seed + k + this.time)();
+          // nobody could leave (the last one waiting, or no route): look again in a minute or two
+          st.nextDepart = this.time + (gone ? (600 + 600 * u) * (st.open === 1 ? 1.5 : 1) : 60 + 60 * u);
         }
       } else if (this.time >= st.nextHome) {
         // the end of the day: one after another they leave (or vanish when nobody sees them)

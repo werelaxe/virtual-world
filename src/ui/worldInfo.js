@@ -11,7 +11,7 @@
  * hand-made tiles through `indexTileData`.
  */
 import { distSqToSegment, pointInRing } from '../core/geo.js';
-import { placeGroup } from './text.js';
+import { fmtDist, NBSP, placeGroup } from './text.js';
 
 /**
  * @typedef {Object} Place a landmark of the city, with its card text when there is one
@@ -21,7 +21,13 @@ import { placeGroup } from './text.js';
  * @property {number} x world x @property {number} z world z
  * @property {number} lat @property {number} lon
  * @property {boolean} inCity true when the manifest lists it (`ctx.player.teleportToLandmark(id)` works)
- * @property {string} [year] @property {string} [architect] @property {string} [style] @property {string} [text]
+ * @property {boolean} [far] outside the baked city: shown only because a hand-built model draws it (a skyline far
+ *   off, like Лахта-центр). Hinted from as far as it can be seen, travelled to from the nearest edge of the city.
+ * @property {number} [mapX] @property {number} [mapZ] where the map draws a far place: on the edge of the city,
+ *   in its direction (its `label` then says how much farther it is)
+ * @property {number} [height] metres, of a far place (its model's height): how far off it is still recognised
+ * @property {number[]} [osm] OSM ids of the buildings of the place (card field `osm`): they link to it whatever
+ *   their name or the position of the place point
  * @property {string} group key of `PLACE_GROUPS`
  * @property {number} order position in the list of the source (famous first)
  */
@@ -31,6 +37,7 @@ import { placeGroup } from './text.js';
  * @property {number} id OSM id
  * @property {string} [n] name @property {string} [ad] address @property {number} [yr] year
  * @property {string} [ar] style class @property {string} k building kind
+ * @property {string} [arc] architect(s), «И. О. Фамилия; …» (docs/data-format.md Building `arc`)
  * @property {number} [ys] source code of `yr` @property {number} [as] source code of `ar`
  *   (docs/data-format.md "Fact sources"; missing = unknown)
  * @property {number} h top of the roof, metres @property {number} mh bottom of the volume
@@ -44,12 +51,24 @@ const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/
 
 /**
  * Index one decoded tile (docs/data-format.md `Tile`).
+ *
+ * Which place a building belongs to (its `landmark`), the first rule that applies:
+ * 1. its id is in a place's `osm` list (card field `osm`: twins and wings that carry another name);
+ * 2. the point of a place lies inside its outline (the first such place in the list);
+ * 3. its name is the name or the label of a place.
+ * The point beats the name, so that the Trinity Cathedral of the Lavra is not taken for the Trinity Cathedral
+ * of the Izmailovsky regiment (both «Троицкий собор»).
  * @param {Object} data decoded tile
  * @param {number} ox world x of the tile's south-west corner @param {number} oz world z of that corner
  * @param {Place[]} [places] to mark the buildings that are landmarks
  * @returns {{buildings: BuildingInfo[], ways: Object[], water: Object[]}}
  */
 export function indexTileData(data, ox, oz, places = []) {
+  let byOsm = null;
+  for (const p of places) {
+    if (!Array.isArray(p.osm)) continue;
+    for (const id of p.osm) if (!(byOsm || (byOsm = new Map())).has(id)) byOsm.set(id, p.id);
+  }
   const toWorld = (flat) => {
     const out = new Float32Array(flat.length);
     for (let k = 0; k < flat.length; k += 2) {
@@ -95,15 +114,27 @@ export function indexTileData(data, ox, oz, places = []) {
       lv: b.lv,
       nw: b.nw,
       wd: b.wd,
+      arc: b.arc,
       landmark: null,
       ring,
     });
-    const bn = norm(b.n);
-    for (const p of places) {
-      const inside = p.x >= info.minX && p.x <= info.maxX && p.z >= info.minZ && p.z <= info.maxZ && pointInRing(p.x, p.z, info.ring);
-      if (inside || (bn && (bn === norm(p.name) || bn === norm(p.label)))) {
-        info.landmark = p.id;
-        break;
+    info.landmark = (byOsm && byOsm.get(b.id)) || null;
+    if (!info.landmark) {
+      for (const p of places) {
+        if (p.far) continue;
+        if (p.x >= info.minX && p.x <= info.maxX && p.z >= info.minZ && p.z <= info.maxZ && pointInRing(p.x, p.z, info.ring)) {
+          info.landmark = p.id;
+          break;
+        }
+      }
+    }
+    const bn = !info.landmark && norm(b.n);
+    if (bn) {
+      for (const p of places) {
+        if (!p.far && (bn === norm(p.name) || bn === norm(p.label))) {
+          info.landmark = p.id;
+          break;
+        }
       }
     }
     buildings.push(info);
@@ -183,6 +214,40 @@ export function pickBuilding(tiles, ox, oy, oz, dx, dy, dz, maxDist) {
   return hit ? { building: hit, dist: best } : null;
 }
 
+/** Numeric OSM ids of a card's `osm` field (a number or a list), or undefined. */
+function osmList(v) {
+  const list = (Array.isArray(v) ? v : [v]).map(Number).filter((x) => Number.isInteger(x) && x !== 0);
+  return list.length ? list : undefined;
+}
+
+/**
+ * Where the segment from the middle of the city to a point outside it crosses the city's edge, `inset` metres
+ * inside (at most a quarter of the city's size). @param {{minE: number, maxE: number, minN: number, maxN: number}} b city bounds (planar metres)
+ */
+export function edgePoint(b, x, z, inset = 0) {
+  inset = Math.max(0, Math.min(inset, (b.maxE - b.minE) / 4, (b.maxN - b.minN) / 4));
+  const minX = b.minE + inset;
+  const maxX = b.maxE - inset;
+  const minZ = -(b.maxN - inset);
+  const maxZ = -(b.minN + inset);
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const dx = x - cx;
+  const dz = z - cz;
+  let t = 1;
+  if (dx > 0) t = Math.min(t, (maxX - cx) / dx);
+  if (dx < 0) t = Math.min(t, (minX - cx) / dx);
+  if (dz > 0) t = Math.min(t, (maxZ - cz) / dz);
+  if (dz < 0) t = Math.min(t, (minZ - cz) / dz);
+  return { x: cx + dx * t, z: cz + dz * t };
+}
+
+/** An arrow pointing along a world direction (x east, z south) on a north-up map. */
+function arrowTo(dx, dz) {
+  const k = Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) / 45) % 8;
+  return ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][k];
+}
+
 export class WorldInfo {
   /** @param {import('../core/engine.js').Ctx} ctx */
   constructor(ctx) {
@@ -220,6 +285,20 @@ export class WorldInfo {
       const k = this._listeners.indexOf(fn);
       if (k >= 0) this._listeners.splice(k, 1);
     };
+  }
+
+  /**
+   * The model that draws a place outside the city: `{height}`, `false` when there is none, `null` while the
+   * landmark system is not there yet (the places are then set again once it is).
+   * @param {string} id
+   */
+  _farModel(id) {
+    const lm = this.ctx.world && this.ctx.world.landmarks;
+    if (!lm || typeof lm.get !== 'function') return null;
+    const m = lm.get(id);
+    if (!m) return false;
+    const h = Number(m.height || (m.meta && m.meta.height)) || 0;
+    return { height: h > 0 ? h : 60 };
   }
 
   /**
@@ -268,18 +347,28 @@ export class WorldInfo {
         architect: card ? card.architect : undefined,
         style: card ? card.style : undefined,
         text: card ? card.text : undefined,
+        osm: card ? osmList(card.osm) : undefined,
         group: '',
         order: order++,
       };
       p.group = placeGroup({ name: p.name, group: card && card.group });
       places.push(p);
     }
+    this._farPending = false;
     if (info) {
       for (const id of Object.keys(info)) {
         const card = info[id];
         if (seen.has(id) || !card || !Number.isFinite(card.lat) || !Number.isFinite(card.lon)) continue;
         const w = city.toWorld(card.lat, card.lon);
-        if (!city.inBounds(w.x, w.z, 500)) continue;
+        // Beyond the city a place is shown only when a model draws it on the horizon.
+        let far = null;
+        if (!city.inBounds(w.x, w.z, 500)) {
+          far = this._farModel(id);
+          if (!far) {
+            if (far === null) this._farPending = true;
+            continue;
+          }
+        }
         const p = {
           id,
           name: card.name || id,
@@ -293,13 +382,24 @@ export class WorldInfo {
           architect: card.architect,
           style: card.style,
           text: card.text,
+          osm: osmList(card.osm),
           group: '',
           order: order++,
         };
+        if (far) {
+          p.far = true;
+          p.height = far.height;
+          const pin = edgePoint(city.bounds, w.x, w.z, 120);
+          p.mapX = pin.x;
+          p.mapZ = pin.z;
+          const d = Math.hypot(w.x - pin.x, w.z - pin.z);
+          p.label = `${p.name} ${arrowTo(w.x - pin.x, w.z - pin.z)}${NBSP}${fmtDist(d)}`;
+        }
         p.group = placeGroup({ name: p.name, group: card.group });
         places.push(p);
       }
     }
+    this._info = info;
     this.places = places;
     this.placeById = new Map(places.map((p) => [p.id, p]));
     this._index.clear(); // buildings carry links to places
@@ -324,6 +424,15 @@ export class WorldInfo {
     const p = this.placeById.get(id);
     if (!p) return city.landmarkPose(id);
     if (p.inCity) return city.landmarkPose(id);
+    if (p.far) {
+      // From the edge of the city, high enough to look over the roofs, the model ahead.
+      const pin = edgePoint(city.bounds, p.x, p.z, 400);
+      const alt = 120;
+      const d = Math.hypot(p.x - pin.x, p.z - pin.z);
+      const yaw = (((Math.atan2(p.x - pin.x, -(p.z - pin.z)) * 180) / Math.PI) + 360) % 360;
+      const pitch = (Math.atan2(p.height * 0.4 - alt, d) * 180) / Math.PI;
+      return { x: pin.x, z: pin.z, alt, yaw, pitch };
+    }
     const bearing = (135 * Math.PI) / 180;
     const dist = 170;
     const alt = 70;
@@ -462,15 +571,20 @@ export class WorldInfo {
    * @returns {{place: Place, dist: number}|null}
    */
   hintPlace(eye, dir, near, far = 250) {
+    if (this._farPending && this._info) {
+      const lm = this.ctx.world && this.ctx.world.landmarks;
+      if (lm && typeof lm.get === 'function') this._setPlaces(this._info);
+    }
     let best = null;
     let bestScore = Infinity;
     let bestDist = 0;
     for (const p of this.places) {
       const vx = p.x - eye.x;
-      const vy = 14 - eye.y;
+      // A far place is aimed at the middle of its height and recognised from 30 times its height (at most 15 km).
+      const vy = (p.far ? p.height * 0.5 : 14) - eye.y;
       const vz = p.z - eye.z;
       const d = Math.hypot(vx, vy, vz);
-      if (d > Math.max(far, near)) continue;
+      if (d > (p.far ? Math.min(15000, p.height * 30) : Math.max(far, near))) continue;
       const flat = Math.hypot(vx, vz);
       let score;
       if (flat < near) {

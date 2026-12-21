@@ -409,7 +409,7 @@ export function drawPlaces(g, v, places, opts = {}) {
   // neither another name nor another dot (right of its dot by preference, else left).
   const shown = [];
   for (const place of places) {
-    toScreen(v, place.x, place.z, p);
+    toScreen(v, place.mapX ?? place.x, place.mapZ ?? place.z, p); // a far place is pinned to the edge of the city
     if (p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
     const active = opts.active === place.id;
     const r = active ? 5.5 : place.inCity ? 4 : 3;

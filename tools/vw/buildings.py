@@ -46,7 +46,7 @@ MAN_MADE_VOLUMES = {"chimney", "tower", "water_tower", "storage_tank", "gasomete
 ENTRANCE_TYPES = {"main", "staircase", "service", "shop", "home", "garage", "emergency", "exit", "secondary",
                   "basement", "parking", "office"}
 #: enrich.json keys the bake reads (yrSrc and arSrc become the `ys` and `as` codes of the record)
-ENRICH_KEYS = ("yr", "yrSrc", "ar", "arSrc", "n", "c", "rc", "lv", "h")
+ENRICH_KEYS = ("yr", "yrSrc", "ar", "arSrc", "n", "c", "rc", "lv", "h", "architect")
 #: volumes that are solid: the runtime must not put windows, doors or shop fronts on them (`nw: 1`)
 SOLID_BUILDINGS = {"roof", "carport", "column", "monument", "ruins", "silo", "storage_tank", "gasometer", "chimney",
                    "bridge", "triumphal_arch", "city_gate", "wall", "bunker", "tank", "water_tower", "cooling_tower",
@@ -142,6 +142,9 @@ def _common(tags: dict, part: bool = False, stats: dict | None = None) -> dict:
     wd = tags.get("wikidata")
     if wd and wd.startswith("Q"):
         a["wd"] = wd
+    arc = tags.get("architect")
+    if arc and not part:
+        a["arc"] = " ".join(str(arc).split())[:120]
     hn = tags.get("addr:housenumber")
     if hn:
         st = tags.get("addr:street") or tags.get("addr:place")
@@ -168,6 +171,108 @@ def load_enrich(city: City, log=print) -> dict:
             out[str(key)] = {k: val[k] for k in ENRICH_KEYS if val.get(k) is not None}
     log(f"  enrich.json: {len(out)} buildings")
     return out
+
+
+def _apply_facts(b: dict, en: dict, unknown_src: dict, has_enrich: bool) -> None:
+    """Apply the facts of an enrich.json entry (or of a `split` piece of volumes.json, same keys) to a building:
+    `yr` with `yrSrc`, `ar` with `arSrc`, `n`, `c`, `rc`, `lv`, `h`, `architect`."""
+    tg = b["tag"]
+    if "yr" in en:
+        try:
+            yr = int(en["yr"])
+        except (TypeError, ValueError):
+            yr = None
+        if yr is not None:
+            ys = YEAR_SOURCES.get(en.get("yrSrc")) if isinstance(en.get("yrSrc"), str) else None
+            if ys:
+                tg["ys"] = ys
+            elif tg.get("yr") != yr:     # an unlabelled year that is not the tag's: source unknown
+                tg.pop("ys", None)
+            if "yrSrc" in en and not ys:
+                unknown_src[f"yrSrc={en['yrSrc']}"] += 1
+            tg["yr"] = yr
+    if "ar" in en:
+        ar = canonical_style(en["ar"], tg.get("yr"))
+        if ar:
+            st = STYLE_SOURCES.get(en.get("arSrc")) if isinstance(en.get("arSrc"), str) else None
+            if st:
+                tg["as"] = st
+            elif tg.get("ar") != ar:
+                tg.pop("as", None)
+            if "arSrc" in en and not st:
+                unknown_src[f"arSrc={en['arSrc']}"] += 1
+            tg["ar"] = ar
+    if "n" in en:
+        b["common"]["n"] = str(en["n"])
+    for key in ("c", "rc"):
+        col = normalize_color(en.get(key))
+        if col:
+            b["common"][key] = col
+    if has_enrich:
+        # enrich.json decides about the architect: its names are cleaned (no sculptors, one format), and an
+        # empty value means that nobody is known for the present front (docs/style/sources.md 1, 5.4)
+        arc = " ".join(str(en.get("architect") or "").split())
+        if arc:
+            b["common"]["arc"] = arc
+        else:
+            b["common"].pop("arc", None)
+    if "lv" in en:
+        try:
+            tg["lv_raw"] = float(en["lv"])
+            tg.pop("min_level", None)
+        except (TypeError, ValueError):
+            pass
+    if "h" in en:
+        try:
+            tg["h"] = float(en["h"])
+        except (TypeError, ValueError):
+            pass
+
+
+def _split_by_overrides(city: City, B: list[dict], log=print) -> int:
+    """Cut buildings by the `split` pieces of volumes.json: one OSM outline that holds two buildings (the Smolny
+    convent ring and the Smolny Institute are one relation). The part of the outline inside a piece's polygon
+    becomes a building of its own, with the same id, its own facts (`n`, `yr`/`yrSrc`, `ar`/`arSrc`, `architect`,
+    `c`, `rc`) and its own volume keys; the rest keeps the outline's tags. Returns pieces made."""
+    ovs = load_volume_overrides(city, log=lambda *_: None)
+    made = 0
+    for oid, ov in ovs.items():
+        specs = ov.get("split") or ()
+        if not specs:
+            continue
+        for spec in specs:
+            try:
+                pts = [city.proj.to_en(float(lon), float(lat)) for lat, lon in spec["poly"]]
+                cut = shapely.set_precision(Polygon(pts).buffer(0), GRID)
+            except (KeyError, TypeError, ValueError):
+                log(f"  warning: volumes.json {oid}: a split piece without a valid poly; ignored")
+                continue
+            out, hit = [], 0
+            for b in B:
+                if b["id"] != oid or b.get("split"):
+                    out.append(b)
+                    continue
+                inside = [q for q in polygons(polygonal(shapely.intersection(b["g"], cut, grid_size=GRID)))
+                          if q.area >= MIN_AREA and not thinner_than(q, 0.8)]
+                rest = [q for q in polygons(polygonal(shapely.difference(b["g"], cut, grid_size=GRID)))
+                        if q.area >= MIN_AREA and not thinner_than(q, 0.8)]
+                if not inside:
+                    out.append(b)
+                    continue
+                tags = {k: v for k, v in b["tags"].items() if not k.startswith(("addr:", "name", "wikipedia",
+                                                                                  "wikidata"))}
+                if spec.get("k"):
+                    tags["building"] = str(spec["k"])
+                for q in rest:
+                    out.append({**b, "g": q})
+                for q in inside:
+                    out.append({"id": oid, "tags": tags, "g": q, "split": spec})
+                    hit += 1
+            B[:] = out
+            made += hit
+            if not hit:
+                log(f"  warning: volumes.json {oid}: the split piece cuts nothing")
+    return made
 
 
 def _split_double_tagged(raw_b: list[dict], raw_p: list[dict]) -> tuple[list[dict], list[dict], int]:
@@ -372,7 +477,7 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
     n = 0
     seen = set()
     for bi, b in enumerate(B):
-        ov = ovs.get(b["id"])
+        ov = b["split"] if b.get("split") else ovs.get(b["id"])
         if not ov:
             continue
         seen.add(b["id"])
@@ -381,7 +486,7 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
         if "nw" in ov:
             b["nw"] = bool(ov["nw"])
         n += 1
-        for spec in ov.get("add", ()):
+        for spec in ov.get("add", ()) if not b.get("split") else ():
             g = _added_footprint(city, spec)
             if g is not None:
                 # an added part never reaches beyond the outline of its building
@@ -491,11 +596,13 @@ def run(city: City, cache: Cache, log=print) -> None:
     if dup:
         B = [b for k, b in enumerate(B) if k not in dup]
     B, n_cont = _drop_containers(B)
+    n_split = _split_by_overrides(city, B, log)
     P: list[dict] = []
     for r in raw_p:
         for poly in _footprints(r["g"]):
             P.append({"id": r["id"], "tags": r["tags"], "g": poly})
-    log(f"  {len(B)} building footprints ({len(dup)} duplicates and {n_cont} containers dropped), {len(P)} part "
+    log(f"  {len(B)} building footprints ({len(dup)} duplicates and {n_cont} containers dropped, {n_split} split "
+        f"off by volumes.json), {len(P)} part "
         f"footprints ({n_both} of them also tagged as buildings) ({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ 2. tag attributes (+ enrich)
@@ -510,51 +617,11 @@ def run(city: City, cache: Cache, log=print) -> None:
         b["tag"] = read_tags(t)
         b["common"] = _common(t, stats=paint_b)
         en = enrich.get(str(b["id"]))
-        if en:
+        if en and not b.get("split"):
             n_enriched += 1
-            tg = b["tag"]
-            if "yr" in en:
-                try:
-                    yr = int(en["yr"])
-                except (TypeError, ValueError):
-                    yr = None
-                if yr is not None:
-                    ys = YEAR_SOURCES.get(en.get("yrSrc")) if isinstance(en.get("yrSrc"), str) else None
-                    if ys:
-                        tg["ys"] = ys
-                    elif tg.get("yr") != yr:     # an unlabelled year that is not the tag's: source unknown
-                        tg.pop("ys", None)
-                    if "yrSrc" in en and not ys:
-                        unknown_src[f"yrSrc={en['yrSrc']}"] += 1
-                    tg["yr"] = yr
-            if "ar" in en:
-                ar = canonical_style(en["ar"], tg.get("yr"))
-                if ar:
-                    st = STYLE_SOURCES.get(en.get("arSrc")) if isinstance(en.get("arSrc"), str) else None
-                    if st:
-                        tg["as"] = st
-                    elif tg.get("ar") != ar:
-                        tg.pop("as", None)
-                    if "arSrc" in en and not st:
-                        unknown_src[f"arSrc={en['arSrc']}"] += 1
-                    tg["ar"] = ar
-            if "n" in en:
-                b["common"]["n"] = str(en["n"])
-            for key in ("c", "rc"):
-                col = normalize_color(en.get(key))
-                if col:
-                    b["common"][key] = col
-            if "lv" in en:
-                try:
-                    b["tag"]["lv_raw"] = float(en["lv"])
-                    b["tag"].pop("min_level", None)
-                except (TypeError, ValueError):
-                    pass
-            if "h" in en:
-                try:
-                    b["tag"]["h"] = float(en["h"])
-                except (TypeError, ValueError):
-                    pass
+            _apply_facts(b, en, unknown_src, bool(enrich))
+        elif b.get("split"):
+            _apply_facts(b, b["split"], unknown_src, True)
         b["metrics"] = _shape_metrics(b["g"])
     if enrich:
         log(f"  enrich.json applied to {n_enriched} footprints")
@@ -810,6 +877,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         for key in ("n", "wd", "ad"):
             if key in c:
                 o[key] = c[key]
+        if "arc" in c and not is_part:
+            o["arc"] = c["arc"]
         if is_part:
             if x["parent"] >= 0:
                 o["b"] = B[x["parent"]]["id"]

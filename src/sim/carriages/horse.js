@@ -178,6 +178,9 @@ const HIND_RINGS = [
   [2, 0.82, 0.045, 0.058, -0.006, 0],
   [2, 0.97, 0.054, 0.068, -0.012, 0.15],
 ];
+/** The far model's leg rings: the joints, the top and the bottom, one ring in the middle of each bone. */
+const FORE_FAR = [0, 1, 2, 4, 7, 10, 12, 14].map((k) => FORE_RINGS[k]);
+const HIND_FAR = [0, 1, 4, 6, 9, 11, 13].map((k) => HIND_RINGS[k]);
 
 const TAU = Math.PI * 2;
 
@@ -285,7 +288,9 @@ export function buildHorse(o = {}) {
   const far = o.detail === false;
   const m = new MeshBuilder();
   tune(m, far);
-  const N = o.sides || (far ? 9 : 16);
+  const N = o.sides || (far ? 7 : 16);
+  // the far model keeps the stations that carry the silhouette and the joints, and drops the ones between
+  const pick = (list, keep) => (far ? list.filter((_, k) => keep(k, list.length - 1)) : list);
   const tmp = [0, 0, 0];
 
   // ---- barrel
@@ -293,8 +298,9 @@ export function buildHorse(o = {}) {
     const rings = [];
     const zs = [];
     for (let k = 0; k < BARREL.length; k++) {
+      if (far && k % 2 === 1 && k < BARREL.length - 1 && k > 1) continue;
       zs.push(BARREL[k][0]);
-      if (k < BARREL.length - 1 && BARREL[k + 1][0] - BARREL[k][0] > 0.1) zs.push((BARREL[k][0] + BARREL[k + 1][0]) / 2);
+      if (!far && k < BARREL.length - 1 && BARREL[k + 1][0] - BARREL[k][0] > 0.1) zs.push((BARREL[k][0] + BARREL[k + 1][0]) / 2);
     }
     for (const z of zs) {
       const st = barrelAt(z);
@@ -326,7 +332,8 @@ export function buildHorse(o = {}) {
   // ---- neck
   {
     const rings = [];
-    for (const sec of NECK) {
+    const secs = pick(NECK, (k, last) => k <= 2 || k === last || k % 2 === 0);
+    for (const sec of secs) {
       const ring = [];
       for (let j = 0; j < N; j++) {
         neckPoint(sec, (j / N) * TAU, tmp);
@@ -337,8 +344,8 @@ export function buildHorse(o = {}) {
     m.loft(rings, {
       attr: (k, j, a, b) => {
         a[0] = PART.NECK;
-        a[1] = NECK[k][3];
-        a[2] = NECK[k][4];
+        a[1] = secs[k][3];
+        a[2] = secs[k][4];
         b[0] = REGION.COAT;
         b[1] = 0;
         b[2] = 0;
@@ -352,7 +359,7 @@ export function buildHorse(o = {}) {
   const headStart = m.count;
   {
     const ts = [];
-    for (const st of HEAD) ts.push(st[0]);
+    for (const st of pick(HEAD, (k, last) => k % 2 === 0 || k === last)) ts.push(st[0]);
     const rings = [];
     for (const t of ts) {
       const st = headStation(t);
@@ -384,10 +391,12 @@ export function buildHorse(o = {}) {
       const e0 = m.count;
       m.ellipsoid(c, 0.026, 0.022, 0.03, 10, 6);
       // brow: a small arch above the eye
-      m.setB(REGION.COAT, 0.3, 0, 0.9);
-      const bc = [0, 0, 0];
-      headPoint(0.185, 0.07, side * st[3] * 0.86, bc);
-      m.ellipsoid(bc, 0.022, 0.016, 0.04, 8, 4);
+      if (!far) {
+        m.setB(REGION.COAT, 0.3, 0, 0.9);
+        const bc = [0, 0, 0];
+        headPoint(0.185, 0.07, side * st[3] * 0.86, bc);
+        m.ellipsoid(bc, 0.022, 0.016, 0.04, 8, 4);
+      }
       void e0;
     }
   }
@@ -397,7 +406,7 @@ export function buildHorse(o = {}) {
     const [ex, ey, ez] = RIG.ear;
     const rings = [];
     const H = 0.165;
-    const K = 7;
+    const K = far ? 3 : 7;
     for (let k = 0; k <= K; k++) {
       const u = k / K;
       const w = 0.038 * Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.95)) * (1 - 0.25 * u) + 0.002;
@@ -406,7 +415,7 @@ export function buildHorse(o = {}) {
       const z = ez + 0.02 * u - 0.012 * u * u;
       const x = side * (ex + 0.025 * u);
       const ring = [];
-      const M = far ? 5 : 8;
+      const M = far ? 4 : 8;
       for (let j = 0; j < M; j++) {
         const th = (j / M) * TAU;
         // a cup: the front face is hollow
@@ -439,8 +448,8 @@ export function buildHorse(o = {}) {
     const side = leg % 2 === 0 ? 1 : -1;
     const x0 = side * L.x;
     const J = fore ? [L.A, L.E, L.K, L.F] : [L.P, L.S, L.T, L.F];
-    const RINGS = fore ? FORE_RINGS : HIND_RINGS;
-    const M = far ? 5 : 8;
+    const RINGS = fore ? (far ? FORE_FAR : FORE_RINGS) : far ? HIND_FAR : HIND_RINGS;
+    const M = far ? 4 : 8;
     const rings = [];
     const meta = [];
     for (const [seg, along, rx, rz, off, w] of RINGS) {
@@ -500,8 +509,8 @@ export function buildHorse(o = {}) {
       [lerp(F[0], hz - 0.012, 0.35), lerp(F[1], 0.08, 0.35), 0.05, 0.056, 0.25],
       [lerp(F[0], hz - 0.012, 0.75), lerp(F[1], 0.08, 0.75), 0.047, 0.052, 0.55],
       [hz - 0.012, 0.085, 0.052, 0.058, 0.8],
-    ];
-    const M2 = far ? 6 : 9;
+    ].filter((_, k) => !far || k !== 0 && k !== 3);
+    const M2 = far ? 4 : 9;
     for (const [z, y, rx, rz, u] of PR) {
       const ring = [];
       for (let j = 0; j < M2; j++) {
@@ -530,12 +539,12 @@ export function buildHorse(o = {}) {
     });
     // the hoof: wall from the coronet (front high, heels low) to the ground, then the sole
     const hr = [];
-    const HM = far ? 7 : 11;
+    const HM = far ? 5 : 11;
     const levels = [
       [0.0, 0.054, 0.058, -0.016], // coronet
       [0.5, 0.064, 0.072, -0.006],
       [1.0, 0.07, 0.082, 0.0], // ground
-    ];
+    ].filter((_, k) => !far || k !== 1);
     for (const [u, rx, rz, dzc] of levels) {
       const ring = [];
       for (let j = 0; j < HM; j++) {
@@ -560,7 +569,7 @@ export function buildHorse(o = {}) {
         b[0] = REGION.HOOF;
         b[1] = 1;
         b[2] = 0;
-        b[3] = k === 2 ? 0.7 : 1;
+        b[3] = k === hr.length - 1 ? 0.7 : 1;
       },
     });
   }
@@ -583,14 +592,14 @@ export function buildHorse(o = {}) {
       [T[0] - 0.13, T[1] - 0.82, 0.075, 0.058],
       [T[0] - 0.12, T[1] - 0.9, 0.055, 0.042],
       [T[0] - 0.11, T[1] - 0.95, 0.025, 0.02],
-    ];
+    ].filter((_, k) => !far || k % 2 === 0);
     let len = 0;
     for (let k = 0; k < path.length; k++) {
       if (k > 0) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
       us.push(len);
     }
     const rings = [];
-    const M = far ? 6 : 9;
+    const M = far ? 5 : 9;
     for (let k = 0; k < path.length; k++) {
       const [z, y, rx, rz] = path[k];
       const q0 = path[Math.max(0, k - 1)];
@@ -629,7 +638,7 @@ export function buildHorse(o = {}) {
   {
     const rings = [];
     const meta = [];
-    const K = 12;
+    const K = far ? 6 : 12;
     for (let k = 0; k <= K; k++) {
       const u = k / K; // 0 at the withers, 1 at the poll
       const f = 1 + u * (NECK.length - 2);
@@ -675,7 +684,7 @@ export function buildHorse(o = {}) {
     // forelock: a tuft from between the ears down the forehead
     const fr = [];
     const FK = 5;
-    for (let k = 0; k <= FK; k++) {
+    for (let k = 0; k <= FK && !far; k++) {
       const u = k / FK;
       const t = -0.03 + u * 0.2;
       const st = headStation(Math.max(-0.02, t));
@@ -688,7 +697,7 @@ export function buildHorse(o = {}) {
       headPoint(t, st[1] + 0.012 + 0.012 * (1 - u), w, p2);
       fr.push([...p0, ...p1, ...p2]);
     }
-    m.loft(fr, {
+    if (!far) m.loft(fr, {
       closed: false,
       attr: (k, j, a, b) => {
         a[0] = PART.HEAD;
@@ -741,7 +750,7 @@ function tune(m, far) {
  */
 function band(m, pointAt, nu, nv, lift, thick) {
   if (m.far) {
-    nu = Math.max(1, Math.ceil(nu / 2));
+    nu = Math.max(1, Math.ceil(nu / 3));
     nv = Math.max(1, Math.ceil(nv / 2));
   }
   const P = (u, v) => pointAt(u, v);
@@ -798,8 +807,8 @@ function buildHarness(m, headStart) {
     ];
     const wn = COLLAR_WEIGHT;
     const rings = [];
-    const K = m.far ? 10 : 16;
-    const M = m.far ? 5 : 7;
+    const K = m.far ? 8 : 16;
+    const M = m.far ? 4 : 7;
     for (let k = 0; k <= K; k++) {
       const th = (k / K) * TAU;
       neckPoint([sec[0], sec[1], sec[2] + 0.02], th, tmp);
@@ -834,7 +843,7 @@ function buildHarness(m, headStart) {
       },
     });
     // hames: brass-capped bars along the sides of the collar, with knobs above it
-    for (const side of [1, -1]) {
+    for (const side of m.far ? [] : [1, -1]) {
       const pts = [];
       for (let k = 0; k <= 8; k++) {
         const th = 0.25 + (k / 8) * 2.3;
@@ -868,7 +877,7 @@ function buildHarness(m, headStart) {
       return [tmp[0], tmp[1] + lift, tmp[2]];
     };
     m.setA(PART.BODY).setB(REGION.CLOTH, 0, 0, 1);
-    band(m, (u, v) => {
+    if (!m.far) band(m, (u, v) => {
       const z = lerp(z0 - 0.04, z1 + 0.04, u);
       const st = barrelAt(z);
       barrelPoint(st, lerp(-1.05, 1.05, v), tmp);
@@ -897,7 +906,7 @@ function buildHarness(m, headStart) {
       return [tmp[0], tmp[1], tmp[2]];
     }, 12, 1, 0.006, 0.008);
     // backstrap along the spine to the crupper under the tail
-    band(m, (u, v) => {
+    if (!m.far) band(m, (u, v) => {
       const z = lerp(z1, -0.93, u);
       const st = barrelAt(z);
       barrelPoint(st, lerp(-0.07, 0.07, v), tmp);
@@ -905,8 +914,9 @@ function buildHarness(m, headStart) {
     }, 14, 1, 0.004, 0.008);
   }
 
-  // ---- breeching (for a horse in shafts): round the hindquarters, held up by a hip strap
-  {
+  // ---- breeching (for a horse in shafts): round the hindquarters, held up by a hip strap (not in the far
+  // model, where it is a few pixels, like the bridle)
+  if (!m.far) {
     const g = GROUP.BREECHING;
     m.setA(PART.BODY).setB(REGION.LEATHER, 0, g, 1);
     const yb = 1.08;
@@ -934,7 +944,7 @@ function buildHarness(m, headStart) {
   }
 
   // ---- bridle
-  {
+  if (!m.far) {
     const headBand = (t0, t1, th0, th1, lift = 0.006, thick = 0.007, region = REGION.LEATHER, group = 0) => {
       m.setA(PART.HEAD).setB(region, 0, group, 1);
       band(m, (u, v) => {
@@ -995,7 +1005,8 @@ function buildHarness(m, headStart) {
   {
     const base = [0, RIG.poll[1] + 0.07, RIG.poll[0] - 0.02];
     const rings = [];
-    const K = 6;
+    const K = m.far ? 3 : 6;
+    const S = m.far ? 5 : 9;
     const us = [];
     for (let k = 0; k <= K; k++) {
       const u = k / K;
@@ -1003,8 +1014,8 @@ function buildHarness(m, headStart) {
       const y = base[1] + u * 0.34;
       const z = base[2] - 0.12 * u * u;
       const ring = [];
-      for (let j = 0; j < 9; j++) {
-        const a = (j / 9) * TAU;
+      for (let j = 0; j < S; j++) {
+        const a = (j / S) * TAU;
         const rag = 1 + 0.18 * Math.sin(a * 4 + k * 2.1);
         ring.push(Math.sin(a) * r * rag, y + Math.cos(a) * r * 0.3, z + Math.cos(a) * r * rag);
       }

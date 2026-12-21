@@ -84,6 +84,8 @@ export default {
     this.T = T;
     this.root = new Group();
     this.root.name = 'barriers';
+    // yard fences, walls and gates stand away from the water (the embankment railings are the railing set's)
+    this.root.userData.noWaterReflection = true;
     ctx.scene.add(this.root);
 
     const ground = cityGround(ctx.city.id).ground;

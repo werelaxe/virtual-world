@@ -222,7 +222,7 @@ export class Turnout {
         vp[q + 4] = _b[0];
         vp[q + 5] = _b[1];
         vp[q + 6] = _b[2];
-        const hx = side * T.hands[0];
+        const hx = T.seat[0] + side * T.hands[0];
         const hy = T.hands[1] + this.sway[0];
         const hz = T.hands[2];
         vp[q + 8] = this.rx + hx * cb + hz * sb;

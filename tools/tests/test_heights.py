@@ -1,8 +1,9 @@
 import pytest
 
 from vw.colors import normalize_color
-from vw.heights import (HISTORIC_CORNICE_MAX, ROOF_SHAPES, STYLE_SOURCES, YEAR_SOURCES, canonical_style,
-                        default_roof_height, era_from, normalize_roof_shape, read_tags, resolve_volume)
+from vw.heights import (CORNICE_STEPS, HISTORIC_CORNICE_MAX, ROOF_SHAPES, STOREY_RANGE, STYLE_SOURCES, YEAR_SOURCES,
+                        canonical_style, cornice_step, default_roof_height, era_from, normalize_roof_shape, read_tags,
+                        resolve_volume)
 from vw.tags import is_yes, parse_direction, parse_float, parse_length, parse_levels, parse_year, year_is_approximate
 
 STYLE = {"levelHeight": {"historic": 3.9, "modern": 2.9, "default": 3.3},
@@ -89,6 +90,65 @@ def test_levels_give_height_with_historic_floor_and_roof():
     assert v["lv"] == 4
     assert v["rs"] == "hipped" and 1.5 <= v["rh"] <= 4.5
     assert v["h"] - v["rh"] == pytest.approx(4 * 3.9, abs=1.5)      # four historic storeys plus a plinth
+
+
+# ----------------------------------------------------------------------------- cornice steps (README §3 rule 2)
+
+def walls(tags, oid, **kw):
+    v = volume(tags, oid=oid, **kw)
+    return round(v["h"] - v["rh"], 2), v
+
+
+def test_counted_walls_step_by_the_osm_id_and_keep_their_storeys():
+    """Five tagged storeys no longer give every house 20.3 m: one of three cornices 0.5 m apart, by the id."""
+    seen = {}
+    for oid in range(1, 301):
+        top, v = walls({"building": "apartments", "building:levels": "5"}, oid, k="apartments")
+        assert v["lv"] == 5
+        seen.setdefault(top, 0)
+        seen[top] += 1
+        assert top == walls({"building": "apartments", "building:levels": "5"}, oid, k="apartments")[0]  # stable
+    base = 5 * 3.9 + 0.8
+    assert sorted(seen) == [round(base + s, 2) for s in CORNICE_STEPS]
+    assert all(60 <= n <= 140 for n in seen.values()), seen          # each step for about a third of the houses
+
+
+def test_untagged_levels_step_too_without_changing_the_level_count():
+    for oid in range(1, 60):
+        top, v = walls({"building": "yes"}, oid, area=900.0)
+        assert top - 0.8 == pytest.approx(v["lv"] * 3.9, abs=0.51)
+
+
+def test_measured_heights_parts_and_churches_do_not_step():
+    for oid in range(1, 40):
+        assert walls({"building": "yes", "height": "21", "roof:shape": "flat"}, oid)[0] == 21.0
+        assert walls({"building:part": "yes", "building:levels": "5", "roof:shape": "flat"}, oid, is_part=True)[0] \
+            == pytest.approx(5 * 3.9)
+        assert walls({"building": "church", "building:levels": "2", "roof:shape": "flat"}, oid, k="church")[0] \
+            == walls({"building": "church", "building:levels": "2", "roof:shape": "flat"}, 1, k="church")[0]
+
+
+def test_capped_walls_only_step_down():
+    tops = set()
+    for oid in range(1, 100):
+        top, v = walls({"building": "apartments", "building:levels": "6"}, oid, k="apartments")
+        assert HISTORIC_CORNICE_MAX - 1.0 - 1e-9 <= top <= HISTORIC_CORNICE_MAX
+        assert v["lv"] == 6
+        tops.add(top)
+    assert tops == {23.5, 23.0, 22.5}
+
+
+def test_the_step_keeps_the_mean_storey_inside_the_style():
+    for ar, (lo, hi) in STOREY_RANGE.items():
+        for lh in (2.75, 3.0, 3.25, 3.5, 3.9, 4.3, 5.0):
+            for lv in (1, 2, 3, 5, 9):
+                for oid in range(12):
+                    s = cornice_step(oid, lv, lh, ar, "historic", False)
+                    if not lo <= lh <= hi:
+                        assert s == 0.0
+                    else:
+                        assert lo - 1e-6 <= lh + s / lv <= hi + 1e-6, (ar, lh, lv, s)
+                        assert abs(s) <= max(abs(x) for x in CORNICE_STEPS)
 
 
 def test_flat_roof_never_has_a_roof_height():

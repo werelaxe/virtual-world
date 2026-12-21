@@ -586,6 +586,7 @@ export class AnimalRenderer {
     dMesh.matrixAutoUpdate = false;
     setupDecalMesh(dMesh, DecalLevel.STAIN, 6);
     dMesh.visible = false;
+    dMesh.userData.noWaterReflection = true;
     ctx.scene.add(dMesh);
     this.meshes.push(dMesh);
     this._materials.push(dMat);
@@ -684,6 +685,7 @@ export class AnimalRenderer {
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.visible = false;
+    mesh.userData.noWaterReflection = true; // rats and cats are a few pixels: no draw call in the water reflection
     this.ctx.scene.add(mesh);
     this.meshes.push(mesh);
     if (!this._materials.includes(material)) this._materials.push(material);

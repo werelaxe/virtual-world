@@ -268,17 +268,17 @@ describe('lamps: light distribution', () => {
   // height of the light above the pavement and the intensity of the whole post
   const post = (t) => ({ H: TYPES[t].heads[0][1], I: TYPES[t].light.I * TYPES[t].heads.length });
 
-  it('makes a pool of about 2 under every street post', () => {
+  it('makes a pool of about 1.7 under every street post', () => {
     for (const t of [TYPE.NEVSKY, TYPE.CROOK, TYPE.MAST, TYPE.MAST2, TYPE.POLE, TYPE.CONCRETE]) {
       const { H, I } = post(t);
       const peak = lampIrradiance(I, 0, H);
-      expect(peak).toBeGreaterThan(1.5);
-      expect(peak).toBeLessThan(2.4);
+      expect(peak).toBeGreaterThan(1.4);
+      expect(peak).toBeLessThan(2.0);
     }
     for (const t of [TYPE.PARK, TYPE.GLOBE, TYPE.TORCH]) {
       const { H, I } = post(t);
       expect(lampIrradiance(I, 0, H)).toBeGreaterThan(1.0);
-      expect(lampIrradiance(I, 0, H)).toBeLessThan(2.2);
+      expect(lampIrradiance(I, 0, H)).toBeLessThan(2.0);
     }
   });
 
@@ -292,20 +292,27 @@ describe('lamps: light distribution', () => {
   });
 
   it('lights a facade on its ground and first floor and fades above the lamp', () => {
-    const { H, I } = post(TYPE.NEVSKY);
-    const peak = lampIrradiance(I, 0, H);
-    for (const r of [3, 6, 9]) {
-      // the pavement at the foot of the wall (horizontal) and the wall facing the post at height y
-      const foot = lampIrradiance(I, r, H) * (H / Math.hypot(r, H));
-      const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
-      for (let y = 0.5; y <= 20; y += 0.5) {
-        // nothing on the wall outshines the pool under the post (3 m from the post is the worst case: about 0.73)
-        expect(wall(y)).toBeLessThan((r <= 3 ? 0.8 : 0.6) * peak);
-        // the top floor at most a fifth of the pavement in front of it
-        if (y >= 17) expect(wall(y)).toBeLessThan(0.2 * foot);
+    for (const t of [TYPE.NEVSKY, TYPE.CROOK, TYPE.MAST, TYPE.CONCRETE]) {
+      const { H, I } = post(t);
+      const peak = lampIrradiance(I, 0, H);
+      for (let r = 1.5; r <= 12; r += 0.5) {
+        // the pavement at the foot of the wall (horizontal) and the wall facing the post at height y
+        const foot = lampIrradiance(I, r, H) * (H / Math.hypot(r, H));
+        const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
+        for (let y = 0.5; y <= 20; y += 0.5) {
+          // nothing on the wall outshines the pool under the post
+          expect(wall(y)).toBeLessThanOrEqual(1.02 * peak);
+          // the top floor at most a fifth of the pavement in front of it (or of a weak fifth of the pool far out)
+          if (y >= 17) expect(wall(y)).toBeLessThan(0.2 * Math.max(foot, 0.2 * peak));
+        }
       }
-      // the ground floor is lit
-      expect(wall(1.5)).toBeGreaterThan(0.2 * foot);
+      // a facade 6-9 m from the heads (behind the pavement of a narrow street) has its ground floor lit: at least
+      // about a third of the pool, and the floor above the heads not more than a third of its ground floor
+      for (const r of [6, 7.5, 9]) {
+        const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
+        expect(Math.min(wall(1), wall(2), wall(3), wall(4))).toBeGreaterThan(0.3 * peak);
+        expect(wall(H + 4)).toBeLessThan(0.34 * wall(1.5));
+      }
     }
     // a wall bracket lights the pavement more than its own wall
     const wb = TYPES[TYPE.WALL];

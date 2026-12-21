@@ -301,6 +301,8 @@ export class Grass {
       const ring = { value: new Vector4(s.size, s.radius, s.fade, 0) };
       const mesh = new Mesh(g, this._material(this.envUniforms, ring));
       mesh.name = 'grass';
+      // tufts at one's feet: nothing of them would show in the rippled reflection (water/reflection.js)
+      mesh.userData.noWaterReflection = true;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.userData.vegetation = true;

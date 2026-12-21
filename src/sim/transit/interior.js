@@ -34,6 +34,7 @@ const C = {
   amber: [1, 0.45, 0.05],
   duct: [0.4, 0.4, 0.39],
   strap: [0.02, 0.02, 0.022],
+  cardFrame: [0.7, 0.7, 0.68],
 };
 
 /** Advertising cards above the windows: muted print colours. */
@@ -226,12 +227,21 @@ export function buildInterior(mi, si) {
     for (let z = zs; z < z1 - 0.1; z += pillar) {
       if (z < z0 + 0.05 || (sx > 0 && inDoor(z))) continue;
       T.box(x - sx * 0.03 - 0.035, wb, z - 0.055, x - sx * 0.03 + 0.035, wt, z + 0.055, C.pillar);
-      // an advertising card in the panel above every other window
+      // an advertising card above every other window: in the wall panel where there is room (trams), else in
+      // a frame on the sloping face of the air duct, tilted down to the passengers (buses, trolleybuses)
       const zn = z + pillar;
-      if (top - wt > 0.18 && zn < z1 - 0.1 && !(sx > 0 && (inDoor(zn) || inDoor(z + pillar / 2))) && (card++ + mi + si) % 2 === 0) {
-        const col = ADS[(Math.floor(z * 7 + 100) + mi * 3 + (sx > 0 ? 1 : 0)) % ADS.length];
-        const xc = x - sx * 0.004;
-        T.quad([xc, wt + 0.05, z + 0.12], [xc, wt + 0.05, zn - 0.12], [xc, top - 0.02, zn - 0.12], [xc, top - 0.02, z + 0.12], col, want);
+      if (zn < z1 - 0.1 && !(sx > 0 && (inDoor(zn) || inDoor(z + pillar / 2))) && (card++ + mi + si) % 2 === 0) {
+        const k = Math.floor(z * 7 + 100) + mi * 3 + (sx > 0 ? 1 : 0);
+        if (top - wt > 0.18) {
+          const xc = x - sx * 0.004;
+          adCard(T, [xc, wt + 0.05, z + 0.12], [0, 0, zn - z - 0.24], [0, top - wt - 0.07, 0], want, k);
+        } else {
+          // the duct runs from (xi, ceil - 0.2) up and in to (xi - 0.26, ceil - 0.02); lift the card off it
+          const nx = -sx * 0.18 / 0.316;
+          const ny = -0.26 / 0.316;
+          const o = [x - sx * 0.26 * 0.1 + nx * 0.006, ceil - 0.2 + 0.18 * 0.1 + ny * 0.006, z + 0.12];
+          adCard(T, o, [0, 0, zn - z - 0.24], [-sx * 0.26 * 0.8, 0.18 * 0.8, 0], [nx, ny, 0], k);
+        }
       }
     }
     // seats along the side, facing forward, away from the doors and the cab
@@ -291,35 +301,101 @@ export function buildInterior(mi, si) {
 }
 
 /**
- * A double seat facing forward (-z) with its front edge at `z`: a moulded plastic shell, fabric cushion and
- * back, a chrome grab handle on the aisle corner of the back, a pedestal (none on an arch podium).
+ * A double seat facing forward (-z) with its front edge at `z`: two moulded plastic shells side by side, each
+ * with a fabric cushion and a fabric insert in its back; the back is concave across, bulges at the small of
+ * the back, leans back and has rounded shoulders. A chrome grab handle on the aisle corner, a pedestal (none on
+ * an arch podium).
  */
 function seat(T, sx, xi, y, z, podium) {
   const xa = sx > 0 ? xi - 0.9 : -xi + 0.05;
   const xb = sx > 0 ? xi - 0.05 : -xi + 0.9;
   const h = 0.42;
-  // the shell: the seat pan and the back in one, the back leaning back
+  const xm = (xa + xb) / 2;
   const pan = (x0, x1, y0, y1f, y1b, za, zb) => [
     [[x0, y0, za], [x1, y0, za], [x1, y0, zb], [x0, y0, zb]],
     [[x0, y1f, za], [x1, y1f, za], [x1, y1b, zb], [x0, y1b, zb]],
   ];
-  const [pa, pb] = pan(xa, xb, y + h - 0.04, y + h, y + h - 0.02, z + 0.02, z + 0.44);
-  T.prism(pa, pb, C.shell);
-  const back = (x0, x1, d, yb0, yb1, zb0, lean) => [
-    [[x0, yb0, zb0], [x1, yb0, zb0], [x1, yb0, zb0 + d], [x0, yb0, zb0 + d]],
-    [[x0, yb1, zb0 + lean], [x1, yb1, zb0 + lean], [x1, yb1, zb0 + lean + d], [x0, yb1, zb0 + lean + d]],
-  ];
-  const [ba, bb] = back(xa, xb, 0.05, y + h - 0.03, y + h + 0.6, z + 0.42, 0.1);
-  T.prism(ba, bb, C.shell);
-  // fabric: the cushion on the pan, the pad on the back
-  const [ca, cb] = pan(xa + 0.03, xb - 0.03, y + h, y + h + 0.07, y + h + 0.04, z + 0.03, z + 0.41);
-  T.prism(ca, cb, C.seat);
-  const [fa, fb] = back(xa + 0.04, xb - 0.04, 0.03, y + h + 0.05, y + h + 0.54, z + 0.395, 0.09);
-  T.prism(fa, fb, C.seat);
-  // the grab handle on the aisle corner of the back
-  const xg = sx > 0 ? xa + 0.04 : xb - 0.16;
-  T.box(xg, y + h + 0.6, z + 0.5, xg + 0.12, y + h + 0.64, z + 0.55, C.chrome);
-  if (!podium) T.box((xa + xb) / 2 - 0.05, y, z + 0.18, (xa + xb) / 2 + 0.05, y + h - 0.04, z + 0.3, C.seatFrame);
+  for (const [x0, x1] of [[xa, xm - 0.012], [xm + 0.012, xb]]) {
+    // the pan of the shell, a crowned cushion on it, the back
+    const [pa, pb] = pan(x0, x1, y + h - 0.04, y + h, y + h - 0.02, z + 0.02, z + 0.44);
+    T.prism(pa, pb, C.shell);
+    const [ca, cb] = pan(x0 + 0.035, x1 - 0.035, y + h, y + h + 0.06, y + h + 0.035, z + 0.035, z + 0.4);
+    T.prism(ca, cb, C.seat);
+    seatBack(T, x0, x1, y + h - 0.02, z + 0.4);
+  }
+  // the grab handle on the aisle corner of the back: a bar standing on the shell's shoulder
+  const xg = sx > 0 ? xa + 0.05 : xb - 0.17;
+  T.box(xg, y + h + 0.555, z + 0.5, xg + 0.12, y + h + 0.585, z + 0.54, C.chrome);
+  T.box(xg, y + h + 0.5, z + 0.505, xg + 0.02, y + h + 0.56, z + 0.535, C.chrome);
+  T.box(xg + 0.1, y + h + 0.5, z + 0.505, xg + 0.12, y + h + 0.56, z + 0.535, C.chrome);
+  if (!podium) T.box(xm - 0.05, y, z + 0.18, xm + 0.05, y + h - 0.04, z + 0.3, C.seatFrame);
+}
+
+/** Heights, lean (+z: back) and shoulder inset of the rows of a seat back, from the pan up. */
+const BACK = [
+  [0, 0, 0],
+  [0.1, -0.012, 0],
+  [0.24, 0.012, 0],
+  [0.38, 0.05, 0.008],
+  [0.5, 0.085, 0.03],
+  [0.58, 0.11, 0.075],
+];
+
+/** One seat back from x0 to x1, its foot at height y and depth z: shell behind, fabric insert in front. */
+function seatBack(T, x0, x1, y, z) {
+  const NU = 6;
+  const NV = BACK.length;
+  const front = [];
+  const rear = [];
+  for (let v = 0; v < NV; v++) {
+    const [hv, dz, inset] = BACK[v];
+    const fr = [];
+    const rr = [];
+    for (let u = 0; u < NU; u++) {
+      const t = u / (NU - 1);
+      const c = 2 * t - 1;
+      const x = x0 + inset + (x1 - x0 - 2 * inset) * t;
+      // rounded top corners; concave across (the middle sits further back than the side bolsters)
+      const yy = y + hv - (v === NV - 1 ? 0.03 * c * c : 0);
+      const zz = z + dz + 0.03 * (1 - c * c);
+      fr.push([x, yy, zz]);
+      rr.push([x, yy, zz + 0.035 + 0.01 * (1 - c * c)]);
+    }
+    front.push(fr);
+    rear.push(rr);
+  }
+  for (let v = 0; v < NV - 1; v++) {
+    for (let u = 0; u < NU - 1; u++) {
+      const insert = u > 0 && u < NU - 2 && v > 0 && v < NV - 2;
+      T.quad(front[v][u], front[v][u + 1], front[v + 1][u + 1], front[v + 1][u], insert ? C.seat : C.shell, [0, 0.2, -1]);
+      T.quad(rear[v][u], rear[v][u + 1], rear[v + 1][u + 1], rear[v + 1][u], C.shell, [0, 0, 1]);
+    }
+    T.quad(front[v][0], front[v + 1][0], rear[v + 1][0], rear[v][0], C.shell, [-1, 0, 0]);
+    T.quad(front[v][NU - 1], front[v + 1][NU - 1], rear[v + 1][NU - 1], rear[v][NU - 1], C.shell, [1, 0, 0]);
+  }
+  for (let u = 0; u < NU - 1; u++) T.quad(front[NV - 1][u], front[NV - 1][u + 1], rear[NV - 1][u + 1], rear[NV - 1][u], C.shell, [0, 1, 0]);
+}
+
+/**
+ * An advertising card: a white frame, a coloured picture with a lighter block, three lines of print. `o` is a
+ * corner, `u` and `v` the edges (along and up the card), `want` the side it faces.
+ */
+function adCard(T, o, u, v, want, k) {
+  const at = (a, b) => [o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b, o[2] + u[2] * a + v[2] * b];
+  const lift = (p, d) => [p[0] + want[0] * d, p[1] + want[1] * d, p[2] + want[2] * d];
+  const rect = (a0, b0, a1, b1, col, d) => T.quad(lift(at(a0, b0), d), lift(at(a1, b0), d), lift(at(a1, b1), d), lift(at(a0, b1), d), col, want);
+  const col = ADS[k % ADS.length];
+  const light = [Math.min(1, col[0] * 1.6 + 0.12), Math.min(1, col[1] * 1.6 + 0.12), Math.min(1, col[2] * 1.6 + 0.12)];
+  rect(0, 0, 1, 1, C.cardFrame, 0);
+  rect(0.03, 0.07, 0.97, 0.93, col, 0.002);
+  // a picture block at one end, print at the other
+  const left = k % 3 !== 0;
+  rect(left ? 0.06 : 0.6, 0.14, left ? 0.4 : 0.94, 0.86, light, 0.004);
+  const a0 = left ? 0.46 : 0.07;
+  const a1 = left ? 0.93 : 0.54;
+  rect(a0, 0.62, a1, 0.78, C.cardFrame, 0.004);
+  rect(a0, 0.4, a0 + (a1 - a0) * 0.8, 0.5, C.cardFrame, 0.004);
+  rect(a0, 0.22, a0 + (a1 - a0) * 0.55, 0.3, C.cardFrame, 0.004);
 }
 
 /** Every section of a model. */

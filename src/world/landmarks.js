@@ -18,7 +18,9 @@
  *      turns back), but nothing new is built for it and it does not count in the budget;
  *   2. it is big enough on screen: the radius of its sphere in pixels (radius / distance to the centre, against
  *      the vertical field of view and the viewport height), times the share of the sphere ahead of the camera,
- *      is at least `landmarks.minSize` (high: 38 px; a near model stays near down to 0.8 of it);
+ *      but no more than 1.5 times the radius of a disc with the area its bounding box covers in the viewport
+ *      (landmark/screenSize.js: a long model far away, end-on or mostly out of view is small), is at least
+ *      `landmarks.minSize` (high: 38 px; a near model stays near down to 0.8 of it);
  *   3. it fits the budget: the near models in view are ranked by that size (a near one ×1.2, one only in the
  *      margin of the view ×0.5) and take their near triangles from `landmarks.budget` (high: 850 thousand)
  *      biggest first; from the first that does not fit on, the rest show their mid level, so the demoted are
@@ -58,6 +60,7 @@ import { loadAll } from './landmark/registry.js';
 import { frameOf, toLocal } from './landmark/frame.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
+import { projectedBoxRadius } from './landmark/screenSize.js';
 
 const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
@@ -76,6 +79,7 @@ const _frustum = new Frustum();
 const _sphere = new Sphere();
 const _size = new Vector2();
 const _fwd = new Vector3();
+const _mvp = new Matrix4();
 
 /*
  * Near only where it shows (see the file header): the knobs of the choice.
@@ -108,6 +112,18 @@ const PROMOTE_HOLD_S = 1.5;
  * screen height or more) is near whatever the budget: what fills the view is never shown simplified.
  */
 const MUST_NEAR_SHARE = 0.5;
+/**
+ * Beyond the reflection distance a model is still mirrored in the water when it is at least this tall for its
+ * distance (height / distance; 0.05 is about 3 degrees: St Isaac's from 2 km, the Saviour from 1.6 km).
+ */
+const REFLECT_TALL = 0.05;
+/**
+ * The size on screen is the smaller of the sphere's radius in pixels and this many times the radius of the disc
+ * with the area of the projected bounding box (landmark/screenSize.js). The box measures 0.65-0.75 of the sphere for
+ * a compact model, so those keep the sphere's size; a long model seen from afar, end-on or mostly outside the view
+ * measures a third of its sphere or less and no longer ranks as big.
+ */
+const BOX_GAIN = 1.5;
 
 /*
  * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
@@ -348,6 +364,10 @@ class Model {
     /** Triangles of the near level once built at the current quality (0 = not known yet). */
     this.nearTris = 0;
     this.collision = null;
+    /** Bounds in the model's frame once the far level is built (see `updateCentre`). */
+    this.box = null;
+    /** Size on screen of the projected box (pixels, disc of the same area); 0 until the box is known. */
+    this.boxPx = 0;
     /** @type {Mesh|null} shadow proxy (see SHADOW_LAYER) */
     this.proxy = null;
     /** @type {Mesh|null} the mid level standing in for the near one in other views (see `nearBefore`) */
@@ -364,6 +384,8 @@ class Model {
       const s = far.mesh.geometry.boundingSphere;
       this.centre.copy(s.center).applyMatrix4(this.object.matrixWorld);
       this.radius = Math.max(this.radius, s.radius);
+      /** Bounds in the model's frame (from the far level) for the size on screen. @type {import('three').Box3|null} */
+      this.box = far.mesh.geometry.boundingBox || null;
     } else {
       this.centre.set(this.object.position.x, this.object.position.y + this.height / 2, this.object.position.z);
     }
@@ -388,6 +410,17 @@ class Landmarks {
     this.root.name = 'landmarks';
     /** @type {Model[]} */
     this.models = [];
+    // The water reflection (src/world/water/reflection.js) mirrors the models within its distance, and beyond it
+    // only the tall ones (a dome or a spire at the end of a canal): low and small models far away cost a draw call
+    // each for a few pixels of rippled water.
+    this.root.userData.reflectionCull = (x, z, distance, hide) => {
+      for (const m of this.models) {
+        const o = m.object;
+        if (!o.visible) continue;
+        const d = Math.hypot(m.centre.x - x, m.centre.z - z) - m.radius;
+        if (d > distance && m.height < REFLECT_TALL * (d + m.radius)) hide(o);
+      }
+    };
     this.mats = new LandmarkMaterials(ctx);
     this.quality = QUALITY[ctx.settings.get('landmarks.quality')] || 1;
     this.builds = 0;
@@ -527,7 +560,8 @@ class Landmarks {
 
   /**
    * Where every model is on screen: distance to its bounding sphere, the sphere's radius in pixels (against the
-   * camera's vertical field of view and the viewport height) and whether it touches the view frustum.
+   * camera's vertical field of view and the viewport height, capped by the projected bounding box: BOX_GAIN) and
+   * whether it touches the view frustum.
    */
   measure() {
     const ctx = this.ctx;
@@ -538,6 +572,7 @@ class Landmarks {
     const r = ctx.renderer;
     const h = r && typeof r.getSize === 'function' ? r.getSize(_size).y : 0;
     const halfH = (h > 0 ? h : 1080) / 2;
+    const halfW = h > 0 ? _size.x / 2 : halfH * (cam.aspect || 16 / 9);
     this.mustPx = halfH * MUST_NEAR_SHARE;
     const k = halfH / Math.tan(((cam.fov || 70) * Math.PI) / 360);
     // the view direction (the camera looks down its local -z)
@@ -551,6 +586,12 @@ class Landmarks {
       const depth = (m.centre.x - _cam.x) * _fwd.x + (m.centre.y - _cam.y) * _fwd.y + (m.centre.z - _cam.z) * _fwd.z;
       const ahead = Math.min(1, Math.max(0, (depth + m.radius) / (2 * m.radius)));
       m.px = (m.radius / Math.max(dc, m.radius, 1e-3)) * k * ahead;
+      if (m.box && !this.studioId) {
+        // a long model (General Staff, the Fortress, Smolny Institute) by what of its box is in view (BOX_GAIN)
+        _mvp.multiplyMatrices(_pv, m.object.matrixWorld);
+        m.boxPx = projectedBoxRadius(m.box, _mvp.elements, halfW, halfH, cam.near || 0.2);
+        m.px = Math.min(m.px, m.boxPx * BOX_GAIN);
+      }
       _sphere.center.copy(m.centre);
       _sphere.radius = m.radius;
       m.inView = _frustum.intersectsSphere(_sphere);
@@ -1139,7 +1180,7 @@ export default {
       get(id) {
         const m = sys && sys.models.find((x) => x.id === id);
         if (!m) return null;
-        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, inView: m.inView, demoted: m.demoted, nearTris: m.nearTris, collision: m.collision };
+        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, boxPx: m.boxPx, inView: m.inView, demoted: m.demoted, nearTris: m.nearTris, collision: m.collision };
       },
       /** Local `[x, z]` of a planar point in a model's frame. */
       toLocal(id, e, n) {

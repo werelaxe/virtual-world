@@ -1239,7 +1239,7 @@ class Placer {
       for (const g of w.ground) if ((g.type === 'door' || g.type === 'arch') && (!door || Math.abs((g.u0 + g.u1) / 2 - w.L / 2) < Math.abs((door.u0 + door.u1) / 2 - w.L / 2))) door = g;
       const kind = ['info', 'marble', 'iron'][r.weighted([0.35, 0.25, 0.1])];
       const name = b.n.replace(/\s+/g, ' ').trim();
-      const century = b.yr > 1600 && b.yr < 2000 ? `${roman(Math.floor((b.yr - 1) / 100) + 1)} ВЕКА` : '';
+      const { year, century, arcs } = plaqueFacts(b);
       let lines;
       let W = 0.6;
       let H = 0.4;
@@ -1248,12 +1248,19 @@ class Placer {
         lines = [
           { text: 'ОБЪЕКТ КУЛЬТУРНОГО НАСЛЕДИЯ', cap: 0.024, face: FACE.sans },
           ...nm.map((t) => ({ text: t, cap: 0.026, face: FACE.sansBold })),
-          ...(b.yr ? [{ text: `${b.yr} г.`, cap: 0.022, face: FACE.sans }] : []),
+          ...plaqueDateLine(year, arcs).map((t) => ({ text: t, cap: 0.022, face: FACE.sans })),
           { text: 'ПОДЛЕЖИТ ГОСУДАРСТВЕННОЙ ОХРАНЕ', cap: 0.02, face: FACE.sans },
         ];
       } else {
         const nm = wrap(name.toUpperCase(), 24).slice(0, 2);
-        lines = [{ text: 'ПАМЯТНИК АРХИТЕКТУРЫ', cap: 0.03 }, ...(century ? [{ text: century, cap: 0.026 }] : []), ...nm.map((t) => ({ text: t, cap: 0.026 })), { text: 'ОХРАНЯЕТСЯ ГОСУДАРСТВОМ', cap: 0.026 }];
+        const arcLine = arcs.length ? `${arcs.length > 1 ? 'АРХИТЕКТОРЫ' : 'АРХИТЕКТОР'} ${arcs[0].toUpperCase()}${arcs.length > 1 ? ' И ДР.' : ''}` : '';
+        lines = [
+          { text: 'ПАМЯТНИК АРХИТЕКТУРЫ', cap: 0.03 },
+          ...(century ? [{ text: `${century} ВЕКА`, cap: 0.026 }] : []),
+          ...nm.map((t) => ({ text: t, cap: 0.026 })),
+          ...(arcLine ? [{ text: arcLine, cap: 0.022 }] : []),
+          { text: 'ОХРАНЯЕТСЯ ГОСУДАРСТВОМ', cap: 0.026 },
+        ];
         W = kind === 'iron' ? 0.55 : 0.6;
       }
       const yc = PAVE + r.range(2.2, 2.7);
@@ -1557,6 +1564,36 @@ function ringCentre(ring) {
 
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * What a heritage plaque may say about when and by whom a building was built (street.md 5.2), from its data
+ * (docs/data-format.md Building `yr`, `ys`, `arc`). An exact year (`ys` 1..4, or none) is printed as it is. An
+ * approximate one (`ys` >= 5: a registry year or one derived from a range) is never printed: the plaque gives
+ * only its century, and only when the year lies 25 years or more from the turn of a century, so that the
+ * estimate cannot fall into the next one.
+ * @param {{yr?: number, ys?: number, arc?: string}} b
+ * @returns {{year: string, century: string, arcs: string[]}} `year` «1834 г.» or «XIX в.» or '', `century`
+ *   the Roman numeral or '', `arcs` the architects, first named first
+ */
+export function plaqueFacts(b) {
+  const yr = b.yr > 0 ? b.yr : 0;
+  const approx = b.ys >= 5;
+  const pos = (yr - 1) % 100;
+  const century = yr > 1600 && yr < 2000 && (!approx || (pos >= 25 && pos <= 74)) ? roman(Math.floor((yr - 1) / 100) + 1) : '';
+  const year = !yr ? '' : approx ? (century ? `${century} в.` : '') : `${yr} г.`;
+  const arcs = String(b.arc || '')
+    .split(';')
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return { year, century, arcs };
+}
+
+/** The date line of an info plaque: «1900 г., арх. Ф. М. Вержбицкий», «арх. И. И. Цим и др.», or none. */
+export function plaqueDateLine(year, arcs) {
+  const arc = arcs.length ? `арх. ${arcs[0]}${arcs.length > 1 ? ' и др.' : ''}` : '';
+  const t = [year, arc].filter(Boolean).join(', ');
+  return t ? [t] : [];
+}
 
 function roman(n) {
   const R = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];

@@ -77,7 +77,7 @@ function linear(hex, out, o) {
 }
 
 /** Texels (vec4) of shader parameters per body type in the type texture (`TYPE_GLSL` names them). */
-export const TYPE_TEXELS = 9;
+export const TYPE_TEXELS = 11;
 
 /** Unrolled horizontal coordinate (front or rear face, then round the plan corner of radius r) of |x| = ax. */
 function unrollAt(ax, hw, r) {
@@ -119,6 +119,10 @@ export function typeParams(bodies) {
     put(6, b.nose, b.tail, info.cowl - L2, info.wsEnd - L2);
     put(7, b.side[0] - L2, b.side[1] - L2, bp.length > 0 ? bp[0][0] - L2 : -99, bp.length > 1 ? bp[1][0] - L2 : -99);
     put(8, info.rgStart > 0 ? info.rgStart - L2 : 99, info.rgEnd > 0 ? info.rgEnd - L2 : 99, hwF, b.gc);
+    // wheel arches: axle z (front, rear), arch radius, cladding (1: black plastic flares and sills)
+    put(9, frontAxleZ(b), rearAxleZ(b), info.archR, b.cladding ? 1 : 0);
+    // the cargo box of a truck: its floor and its top
+    put(10, b.bottom ? b.bottom[b.bottom.length - 1][1] : 0, b.H, 0, 0);
   });
   return { wheels, data, types: bodies.length };
 }
@@ -426,6 +430,96 @@ vec3 vvCabin(vec3 P, vec3 D, float seed, bool occupied, out float outside) {
 }
 #endif
 
+/* The box body of a GAZelle or a truck (body coordinates; z0 the front of the box): aluminium corner profiles
+   and rails, the side panels with their joints (or a ribbed sheet), the rear doors with their centre seam,
+   hinges, lock rods, keepers and handles, contour marking on some, road grime low down and streaks from the
+   roof edge. Works on vvAlbedo, vvRough, vvMetal set by the caller. */
+void vvCargo(vec3 P, vec3 N, float seed, float dirt, float L2, float hw, float z0) {
+  vec4 T10 = vvT(10);
+  float yb = T10.x;
+  float yt = T10.y;
+  float ax = abs(P.x);
+  bool sideF = abs(N.x) > 0.55;
+  bool rearF = N.z > 0.55;
+  bool topF = N.y > 0.55;
+  vvRough = 0.36;
+  float alu = 0.0;
+  float seam = 0.0;
+  float shade = 1.0;
+  float hinge = 0.0;
+  if (!topF) {
+    if (P.y > yt - 0.075 || P.y < yb + 0.1) alu = 1.0;
+    if (sideF && (P.z < z0 + 0.065 || P.z > L2 - 0.065)) alu = 1.0;
+    if (rearF && ax > hw - 0.065) alu = 1.0;
+    if (abs(N.z) > 0.55 && !rearF && ax > hw - 0.065) alu = 1.0;
+  }
+  if (sideF && alu < 0.5) {
+    // panel joints every 1.15 m, or a ribbed sheet with a raised rib every 0.42 m
+    bool ribbed = fract(seed * 7.7) > 0.55;
+    float pitch = ribbed ? 0.42 : 1.15;
+    float f = fract((P.z - z0) / pitch);
+    float d = min(f, 1.0 - f) * pitch;
+    if (ribbed) {
+      if (d < 0.02) shade = 1.07;
+      else if (d < 0.03) shade = f < 0.5 ? 0.78 : 0.9;
+    } else {
+      seam = vvLine(d, 0.0025);
+      if (d < 0.03) shade = 0.96;
+    }
+  }
+  if (rearF && alu < 0.5) {
+    float h = yt - yb - 0.175;
+    float yy = (P.y - yb - 0.1) / h;
+    // the two leaves: centre seam, the gaps along the corner profiles
+    seam = max(vvLine(P.x, 0.004), vvLine(ax - (hw - 0.08), 0.003));
+    // three hinges on the outer edge of each leaf
+    for (int k = 0; k < 3; k++) {
+      float hy = k == 0 ? 0.1 : k == 1 ? 0.5 : 0.9;
+      if (abs(yy - hy) * h < 0.035 && ax > hw - 0.25 && ax < hw - 0.07) hinge = 1.0;
+      if (abs(yy - hy) * h < 0.022 && ax > hw - 0.27 && ax < hw - 0.07) hinge = max(hinge, 0.6);
+    }
+    // the lock rods: two on each leaf, with keepers top and bottom and a handle on the inner one
+    for (int k = 0; k < 2; k++) {
+      float rx = k == 0 ? 0.17 : hw - 0.36;
+      float dr = abs(ax - rx);
+      if (dr < 0.013 && yy > 0.01 && yy < 0.99) { alu = 1.0; shade = 1.1; }
+      if (dr < 0.032 && (abs(yy - 0.04) * h < 0.03 || abs(yy - 0.96) * h < 0.03)) hinge = 1.0;
+      if (k == 0 && abs(yy - 0.45) * h < 0.02 && ax > rx && ax < rx + 0.22) hinge = 1.0;
+      if (k == 0 && dr < 0.03 && abs(yy - 0.45) * h < 0.045) hinge = 1.0;
+    }
+  }
+  vec3 c = vvAlbedo * shade;
+  if (alu > 0.5) {
+    c = vec3(0.56, 0.57, 0.58) * shade;
+    vvMetal = 0.75;
+    vvRough = 0.32;
+  }
+  if (hinge > 0.5) {
+    c = vec3(0.09, 0.09, 0.095) * hinge + vec3(0.25) * (1.0 - hinge);
+    vvMetal = 0.6;
+    vvRough = 0.45;
+  }
+  c *= 1.0 - 0.8 * seam;
+  // contour marking (red and white reflective tape) along the bottom rail on half of the boxes
+  if (fract(seed * 3.9) > 0.5 && !topF && P.y > yb + 0.11 && P.y < yb + 0.16 && alu < 0.5) {
+    float u = sideF ? P.z : P.x;
+    c = fract(u * 3.3) < 0.5 ? vvLin(vec3(0.75, 0.08, 0.06)) : vec3(0.8);
+    vvRough = 0.3;
+  }
+  // grime: road spray on the lowest half metre (worst at the rear), streaks down from the roof edge
+  if (!topF) {
+    float u = sideF ? P.z : P.x;
+    float sn = fract(sin(floor(u * 7.0) * 37.1 + seed * 91.0) * 4375.5);
+    float low = clamp(1.0 - (P.y - yb) / 0.6, 0.0, 1.0);
+    float g = low * low * (0.22 + 0.2 * sn) * (rearF ? 1.4 : 1.0);
+    g += 0.07 * sn * smoothstep(yt - 0.7, yt - 0.1, P.y) * step(0.4, fract(u * 2.3 + sn));
+    g *= 0.6 + 0.8 * dirt;
+    c = mix(c, vec3(0.16, 0.145, 0.12), clamp(g, 0.0, 0.7));
+    vvRough = mix(vvRough, 0.85, clamp(g * 1.5, 0.0, 1.0));
+  }
+  vvAlbedo = c;
+}
+
 void vvSurface() {
   vec3 P = vVLocal;
   vec3 N = normalize(vVNrmL);
@@ -515,6 +609,24 @@ void vvSurface() {
       }
       if (abs(livery - 8.0) < 0.5 && side && P.y > belt - 0.06 && P.y < belt + 0.14) vvAlbedo = accent;
     }
+    if (abs(mat - 9.0) < 0.5) vvCargo(P, N, seed, dirt, L2, hw, T5.x);
+    if (mat < 0.5 && side) {
+      // a crossover's wheel-arch flares: a band of grained black plastic round each arch, with a lip along its
+      // outer edge (the rocker below the doors is black trim geometry)
+      vec4 T9 = vvT(9);
+      if (T9.w > 0.5) {
+        float wc = T9.z - 0.07;
+        float dA = min(length(vec2(P.z - T9.x, P.y - wc)), length(vec2(P.z - T9.y, P.y - wc)));
+        float band = dA - T9.z;
+        if (band < 0.075 && P.y > wc - 0.2) {
+          float grain = fract(sin(dot(floor(P.zy * 260.0), vec2(12.9898, 78.233))) * 43758.5453);
+          vvAlbedo = vec3(0.028 + 0.01 * grain);
+          vvMetal = 0.0;
+          vvRough = 0.78;
+          if (band > 0.06) vvAlbedo = vec3(0.05);
+        }
+      }
+    }
     if (mat < 0.5) {
       // shut lines: door gaps (and the window frames above them), bonnet, boot or tailgate, the fuel flap
       float gap = 0.0;
@@ -575,8 +687,10 @@ void vvSurface() {
       vvEmit = vec3(1.0, 0.02, 0.02) * 4.0 * brake;
     }
   } else if (mat < 2.5) {
-    vvAlbedo = vec3(0.02);
-    vvRough = 0.55;
+    // black plastic trim, lightly grained so that it does not read as a hole
+    float grain = fract(sin(dot(floor(P.zy * 260.0 + P.x * 31.0), vec2(12.9898, 78.233))) * 43758.5453);
+    vvAlbedo = vec3(0.024 + 0.008 * grain);
+    vvRough = 0.62;
   } else if (mat < 3.5) {
     vvAlbedo = vec3(0.5);
     vvMetal = 1.0;
@@ -669,34 +783,50 @@ void vvSurface() {
       if (din < 0.0 && onNose) {
         float warm = step(0.5, fract(seed * 5.3));
         vec3 beam = mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.88, 0.69), warm);
-        // chrome reflectors under a clear cover: silver by day (the cover catches the sky)
-        vvAlbedo = vec3(0.55, 0.56, 0.58);
-        vvMetal = 0.9;
-        vvRough = 0.2;
-        vvEmit += vec3(0.05, 0.052, 0.056) * (1.0 - uNight);
-        // the projector lens and its ring, a smaller reflector beside it
+        // under the clear cover: a dark housing with chrome reflector bowls, each a set of rings that catch the
+        // sky by day; the cover itself only adds a glossy sheen (the environment reflection)
         float lx = Hd.z + (Hd.w - Hd.z) * 0.3;
-        float d1 = length(vec2(s - lx, P.y - (Hd.x + Hd.y * 0.15)));
+        float ly = Hd.x + Hd.y * 0.15;
         float lr = min(hh * 0.85, 0.05);
-        if (d1 < lr) {
-          vvAlbedo = vec3(0.04);
-          vvRough = 0.03;
-          vvEmit += beam * lowBeam * 9.0;
-          if (d1 < lr * 0.55) vvEmit += beam * lowBeam * 6.0;
-        } else if (d1 < lr + 0.008) {
-          vvAlbedo = vec3(0.08);
+        float d1 = length(vec2(s - lx, P.y - ly));
+        float lx2 = lx + 2.3 * lr;
+        float d2 = length(vec2(s - lx2, P.y - (Hd.x + Hd.y * 0.3)));
+        vvAlbedo = vec3(0.045, 0.047, 0.05);
+        vvMetal = 0.6;
+        vvRough = 0.12;
+        float bowl = d1 < lr * 1.9 ? d1 / (lr * 1.9) : d2 < lr * 1.5 ? d2 / (lr * 1.5) : 2.0;
+        if (bowl < 1.0) {
+          // a reflector bowl: chrome, darker towards its rim, with faint facet rings
+          vvAlbedo = vec3(0.34, 0.35, 0.37) * (1.0 - 0.45 * bowl) * (0.85 + 0.15 * step(0.5, fract(bowl * 5.0)));
+          vvMetal = 1.0;
+          vvRough = 0.14;
         }
-        float d2 = length(vec2(s - (lx + 2.3 * lr), P.y - (Hd.x + Hd.y * 0.3)));
-        if (d2 < lr * 0.8) { vvAlbedo = vec3(0.45); vvEmit += beam * lowBeam * 3.0; }
-        // the whole reflector glows when the dipped beam is on
-        vvEmit += beam * lowBeam * 1.8;
-        // the daytime running light: a thin LED strip along the top edge, bent down at the outer end
+        // the projector lens: dark glass in a chrome ring; at night a bright core that falls off to its rim
+        // (values kept within what the bloom handles: a point of light in the lamp, not a white disc)
+        if (d1 < lr) {
+          float k = 1.0 - d1 / lr;
+          vvAlbedo = vec3(0.025, 0.027, 0.03);
+          vvRough = 0.03;
+          vvMetal = 0.2;
+          vvEmit += beam * lowBeam * (0.9 + 2.6 * k * k);
+        } else if (d1 < lr + 0.007) {
+          vvAlbedo = vec3(0.5);
+          vvMetal = 1.0;
+          vvRough = 0.1;
+        }
+        if (d2 < lr * 0.55) { vvAlbedo = vec3(0.06); vvRough = 0.05; vvEmit += beam * lowBeam * 0.9; }
+        // the bowls and the housing catch some of the light at night
+        vvEmit += beam * lowBeam * (bowl < 1.0 ? 0.22 * (1.0 - bowl) + 0.06 : 0.035);
+        // the daytime running light: a thin LED strip along the top edge, bent down at the outer end; dimmed to a
+        // position light when the dipped beam is on
         float drlOn = parked ? 0.0 : 1.0;
         float top = yc + hh - 0.018;
-        bool strip = abs(P.y - top) < 0.013 && t > 0.04 && t < 0.95;
+        bool strip = abs(P.y - top) < 0.011 && t > 0.04 && t < 0.95;
         if (strip || (t > 0.86 && t < 0.95 && P.y > yc - hh * 0.4)) {
-          vvAlbedo = vec3(0.7);
-          vvEmit = beam * drlOn * (4.5 + 2.0 * lowBeam);
+          vvAlbedo = vec3(0.55);
+          vvMetal = 0.0;
+          vvRough = 0.2;
+          vvEmit = beam * drlOn * (2.2 - 1.0 * lowBeam);
         }
         // indicators: the outer end of the lamp
         if (t > 0.95) {
@@ -745,7 +875,7 @@ void vvSurface() {
           vvAlbedo = fd < 0.03 ? vec3(0.35) : vec3(0.01);
           vvMetal = 0.6;
           vvRough = 0.08;
-          vvEmit += vec3(1.0, 0.9, 0.75) * step(fd, 0.03) * lowBeam * uNight * 2.0;
+          vvEmit += vec3(1.0, 0.9, 0.75) * step(fd, 0.03) * lowBeam * uNight * 1.2;
         }
       }
     }

@@ -488,10 +488,20 @@ vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
         vec4 p = ttPerson(q, zc + 0.06, fl, 1.18 + 0.12 * fract(h * 13.0), 1.0, h);
         if (p.a > 0.5) return p.rgb;
       }
-      // the seat: back at the rear of the cell, cushion
-      float back = step(abs(q.x - (zc + 0.24)), 0.05) * step(fl + 0.42, q.y) * step(q.y, fl + 1.12);
-      float cush = step(abs(q.x - zc), 0.24) * step(abs(q.y - (fl + 0.44)), 0.06);
-      if (back + cush > 0.5) return vec3(0.025, 0.035, 0.07);
+      // the seat, a moulded shell: the back leans back with a rounded top (fabric in front, grey plastic
+      // behind), a crowned cushion on a plastic pan
+      float sy = q.y - (fl + 0.42);
+      float sv = clamp(sy / 0.6, 0.0, 1.0);
+      float bz = zc + 0.2 + 0.11 * sv * sv - 0.012 * sin(sv * 3.1416);
+      float bd = q.x - bz;
+      float topY = 0.6 - 0.04 * (bd / 0.035) * (bd / 0.035);
+      if (abs(bd) < 0.035 && sy > 0.0 && sy < topY) return bd < 0.0 && sy > 0.06 && sy < 0.52 ? vec3(0.025, 0.035, 0.07) : vec3(0.1, 0.105, 0.11);
+      float cu = (q.x - zc) / 0.23;
+      if (abs(cu) < 1.0) {
+        float cy = q.y - (fl + 0.44);
+        if (cy > -0.02 && cy < 0.045 + 0.02 * (1.0 - cu * cu)) return vec3(0.025, 0.035, 0.07);
+        if (cy > -0.05 && cy <= -0.02) return vec3(0.1, 0.105, 0.11);
+      }
     } else if (!seatRow || atDoor) {
       // standing people, closer together by the doors
       float cw = atDoor ? 0.55 : 0.7;
@@ -727,8 +737,10 @@ void ttSurface() {
         }
         if (P.y < T3.y - 0.03) {
           ttGlass(P, bits, 0.7);
-          // wipers parked at the bottom
-          if (P.y < ws + 0.05 && abs(fract(P.x * 0.8) - 0.5) < 0.4) { ttAlbedo = vec3(0.01); ttRough = 0.6; ttEmit *= 0.0; }
+          // two wipers parked along the bottom of the glass: the blade, and the arm a little above it
+          float wy = P.y - ws;
+          bool span = (P.x > -hw + 0.2 && P.x < -0.07) || (P.x > 0.07 && P.x < hw - 0.28);
+          if (span && ((wy > 0.018 && wy < 0.032) || (wy > 0.036 && wy < 0.044))) { ttAlbedo = vec3(0.01); ttRough = 0.6; ttMetal = 0.0; ttEmit *= 0.0; }
           return;
         }
         if (P.y > T3.y - 0.03 && P.y < T3.z + 0.03) { ttAlbedo = vec3(0.01); ttRough = 0.4; }
@@ -828,6 +840,27 @@ void ttSurface() {
         ttAlbedo = mix(vec3(0.82), vec3(0.015), ink);
         ttRough = 0.35;
         return;
+      }
+      // buses and trolleybuses: the front is a moulded mask, not a flat wall: a shadow line where the painted
+      // panel overhangs the black bumper and the panel darker at its foot, black sockets round the lamps, a
+      // badge, a rubbing strip and a slatted grille in the bumper
+      if (mode < 1.5) {
+        float yk = T5.z + 0.3;
+        if (P.y > yk && P.y < yk + 0.016) ttAlbedo *= 0.22;
+        else if (P.y >= yk + 0.016) ttAlbedo *= 0.8 + 0.2 * smoothstep(yk, yk + 0.16, P.y);
+        else {
+          if (abs(P.y - (T5.z + 0.07)) < 0.018) { ttAlbedo = vec3(0.07); ttRough = 0.5; }
+          float gy = T5.z + 0.2;
+          if (ax > 0.33 && ax < T4.z - 0.05 && abs(P.y - gy) < 0.07) {
+            ttAlbedo = mix(vec3(0.004), vec3(0.032), step(0.5, fract((P.y - gy) / 0.022)));
+            ttRough = 0.45;
+          }
+        }
+        float by = 0.5 * (yk + T3.x);
+        vec2 bq = vec2(P.x / 0.075, (P.y - by) / 0.03);
+        float bd = dot(bq, bq);
+        if (bd < 1.0) { ttAlbedo = vec3(bd > 0.6 ? 0.45 : 0.7); ttMetal = 1.0; ttRough = 0.15; }
+        if (ax > T4.z - 0.03 && ax < T4.w + 0.03 && abs(P.y - T4.x) < T4.y + 0.03) { ttAlbedo = vec3(0.012); ttRough = 0.3; ttMetal = 0.0; }
       }
       // trams: the four-digit fleet number painted under the windscreen
       if (mode > 1.5) {

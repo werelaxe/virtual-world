@@ -9,6 +9,11 @@
     {"lat": 59.9488245, "lon": 30.3953558, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7},
     {"lat": 59.9489772, "lon": 30.3953664, "d": 6.5, "sides": 8, "mh": 28, "h": 70, "rs": "onion", "rh": 7}
   ]},
+  "-2133719": {"_": "One OSM outline holds the Smolny Institute and the ring of the convent cells round Smolny Cathedral (30,618 m2). The convent, north of the narrow block that joins them (the cut of src/cities/spb/landmarks/smolny-institute.js), becomes its own building: Rastrelli's ranges, blue and white like the cathedral (docs/style/sources.md section 8), two storeys, top 15 m [E, as the landmark model]", "split": [
+    {"poly": [[59.947434, 30.404216], [59.947698, 30.389161], [59.951468, 30.389424], [59.951205, 30.404478]],
+     "n": "Корпуса Смольного монастыря", "k": "university", "yr": 1769, "yrSrc": "landmark", "ar": "baroque", "arSrc": "source",
+     "architect": "Ф.-Б. Растрелли", "c": "#86b6dc", "h": 15, "rs": "hipped", "rh": 1.6, "lv": 2}
+  ]},
   "-11763697": {"_": "Kazan Cathedral, landmarks.md 3.7: body to the 22 m cornice", "h": 25.5, "rs": "gabled", "rh": 3.5},
   "827660972": {"_": "Kazan: drum 30-50 and dome 50-62, started inside the base roof", "mh": 25, "h": 62, "rs": "dome", "rh": 12},
   "1042588710": {"_": "Kazan: finial and cross to 71.5", "mh": 61.5, "h": 71.5, "rs": "onion", "rh": 8},

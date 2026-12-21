@@ -104,6 +104,8 @@ export default {
     this.T = T;
     this.root = new Group();
     this.root.name = 'props';
+    // small things on the pavement: a draw call per model in the water reflection for a few rippled pixels
+    this.root.userData.noWaterReflection = true;
     ctx.scene.add(this.root);
 
     const lm = ctx.world.landmarks;

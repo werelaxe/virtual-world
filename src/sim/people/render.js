@@ -625,6 +625,7 @@ class FigureLod {
     this.material = mat;
     const mesh = new Mesh(geometry, mat);
     mesh.name = `people lod${lod}`;
+    mesh.userData.noWaterReflection = true; // water/reflection.js: pedestrians are left out of the mirror pass
     mesh.frustumCulled = false;
     mesh.castShadow = false;
     mesh.receiveShadow = true;
@@ -720,6 +721,7 @@ class Umbrellas {
     this.material = mat;
     this.mesh = new Mesh(this.geometry, mat);
     this.mesh.name = 'people umbrellas';
+    this.mesh.userData.noWaterReflection = true;
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     this.count = 0;
@@ -790,6 +792,7 @@ class Shadows {
     this.material = mat;
     this.mesh = setupDecalMesh(new Mesh(this.geometry, mat), DecalLevel.STAIN, 5);
     this.mesh.name = 'people shadows';
+    this.mesh.userData.noWaterReflection = true;
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = false;
     this.mesh.userData.noShadow = true;

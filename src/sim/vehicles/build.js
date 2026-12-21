@@ -25,8 +25,8 @@ import { roundedBox } from './shapes.js';
  * keeps the corners of the near one (bottom, sill, shoulder, belt, roof rail, crown) so the switch does not pop.
  */
 export const LOD_DEFS = Object.freeze([
-  Object.freeze({ name: 'near', step: 0.42, merge: 0.03, nose: [0, 0.2, 0.42, 0.64, 0.84, 1], arch: 8, wheelSegs: 14, mirrors: true, extras: true, details: true, ring: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }),
-  Object.freeze({ name: 'mid', step: 1.8, merge: 0.1, nose: [0, 1], arch: 3, wheelSegs: 7, mirrors: false, extras: true, details: false, ring: [0, 1, 2, 5, 6, 8, 11] }),
+  Object.freeze({ name: 'near', step: 0.55, merge: 0.035, nose: [0, 0.15, 0.3, 0.45, 0.6, 0.74, 0.87, 1], arch: 8, wheelSegs: 14, mirrors: true, extras: true, details: true, round: true, ring: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] }),
+  Object.freeze({ name: 'mid', step: 1.8, merge: 0.1, nose: [0, 1], arch: 3, wheelSegs: 7, mirrors: false, extras: true, details: false, ring: [0, 1, 2, 5, 7, 9, 13] }),
   Object.freeze({ name: 'far', box: true }),
 ]);
 
@@ -35,9 +35,14 @@ export const LOD_DEFS = Object.freeze([
  * belt, 5 side glass, 6 roof rail and pillars, 7 roof, windscreen, bonnet). A merged segment of a coarser
  * level takes the highest meaning it spans.
  */
-const SEG_MEANING = [0, 1, 2, 3, 3, 4, 5, 5, 6, 6, 7];
-/** Smoothing group of each meaning (segments of one group share normals across their joint). */
-const SEG_GROUP = [0, 1, 2, 2, 5, 3, 4, 4];
+const SEG_MEANING = [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7];
+/**
+ * Normals are shared between neighbouring quads of one smoothing class (paint, glass, black trim, underside)
+ * whose faces turn less than this (cosine of about 48 degrees) and never across a crease station: the body
+ * reads as one smooth skin, the glass and the trim keep crisp edges.
+ */
+const SMOOTH_COS = 0.67;
+const smoothClass = (mat) => (mat === MAT.GLASS ? 1 : mat === MAT.TRIM ? 2 : mat === MAT.UNDER ? 3 : 0);
 
 /** Growing triangle soup: positions, normals, codes (one per vertex). */
 class Soup {
@@ -219,11 +224,49 @@ function bottomAt(b, u) {
 }
 
 /**
- * The half cross-section at `u` (9 points from the bottom centre round the right side to the top centre).
+ * Half length (metres along the body) of the rounding at each point of the silhouette: none at a crease, at the
+ * ends or where the profile hardly bends; otherwise up to 0.2 m, at most 40 % of the shorter neighbouring run.
+ * @returns {number[]}
+ */
+function topRounding(b) {
+  const top = b.top;
+  return top.map((p, i) => {
+    if (p[2] === 1 || i === 0 || i === top.length - 1) return 0;
+    const a = top[i - 1];
+    const c = top[i + 1];
+    const s1 = (p[1] - a[1]) / Math.max(1e-6, p[0] - a[0]);
+    const s2 = (c[1] - p[1]) / Math.max(1e-6, c[0] - p[0]);
+    if (Math.abs(s2 - s1) < 0.3) return 0;
+    return Math.min(0.2, 0.4 * (p[0] - a[0]), 0.4 * (c[0] - p[0]));
+  });
+}
+
+/**
+ * Height of the silhouette at `u`: the polyline of `top` with its bends rounded off (a quadratic arc over
+ * `topRounding` either side of a point), so the windscreen header, the nose and the tail do not show as kinks.
+ */
+function topAt(b, u, rounds) {
+  const top = b.top;
+  for (let i = 1; i < top.length - 1; i++) {
+    const w = rounds[i];
+    if (w <= 0) continue;
+    const p = top[i];
+    if (u > p[0] - w && u < p[0] + w) {
+      const y0 = interp(top, p[0] - w);
+      const y2 = interp(top, p[0] + w);
+      const t = (u - (p[0] - w)) / (2 * w);
+      return (1 - t) * (1 - t) * y0 + 2 * t * (1 - t) * p[1] + t * t * y2;
+    }
+  }
+  return interp(top, u);
+}
+
+/**
+ * The half cross-section at `u` (14 points from the bottom centre round the right side to the top centre).
  * @returns {{ring: number[][], g: number, yt: number, yb: number, hw: number}}
  */
 function section(b, info, u) {
-  const yt = interp(b.top, u);
+  const yt = info.rounds ? topAt(b, u, info.rounds) : interp(b.top, u);
   const yb = Math.min(bottomAt(b, u), yt - 0.2);
   const hw = halfWidth(b, u);
   const t = clamp01((u - info.cowl) / Math.max(0.1, b.L - info.cowl));
@@ -261,18 +304,23 @@ function section(b, info, u) {
   const p7 = [p7r[0], Math.max(p7r[1], p6[1] + 0.005)];
   // the door skin is barrel-shaped: widest a little below the shoulder line, tucked in at the sill
   const yMid = ySide0 + (yShoulder - ySide0) * 0.5;
+  const pShoulder = [hw - 0.003, yShoulder];
+  // the crown of the roof, bonnet and boot lid: an arc from p7 to the centre line, not one flat strip
+  const pCrown = [p7[0] * 0.5, p7[1] + crown * 0.78];
   const ring = [
     [0, yb],
     [Math.max(0.05, hw - 0.3), yb],
     [hw - 0.035, ySill],
     [hw - 0.014, ySide0],
     [hw, yMid],
-    [hw - 0.003, yShoulder],
+    pShoulder,
+    bulge(pShoulder, pBelt, 0.5, 0.004),
     pBelt,
     bulge(pBelt, p6, 0.5, 0.012 * g),
     p6,
     bulge(p6, p7, 0.4, 0.008 + 0.016 * g),
     p7,
+    pCrown,
     [0, p7[1] + crown],
   ];
   return { ring, g, yt, yb, hw, belt };
@@ -284,7 +332,15 @@ function stations(b, info, lod) {
   const add = (u) => {
     if (u >= 0 && u <= b.L) set.push(u);
   };
-  for (const p of b.top) add(p[0]);
+  b.top.forEach((p, i) => {
+    add(p[0]);
+    // the rounded bends of the silhouette get a station at each end of their arc (the point itself is the middle)
+    const w = info.rounds ? info.rounds[i] : 0;
+    if (w > 0.05) {
+      add(p[0] - w);
+      add(p[0] + w);
+    }
+  });
   if (b.width) for (const p of b.width) add(p[0]);
   if (b.bottom) for (const p of b.bottom) add(p[0]);
   for (const f of lod.nose) {
@@ -349,10 +405,10 @@ function quadMat(b, info, u, g, k) {
       for (const a of info.axles) if (Math.abs(u - a) < info.archR + 0.04) nearArch = true;
       return nearArch ? MAT.TRIM : cargo ? MAT.UNDER : MAT.PAINT;
     }
-    case 3: {
-      if (b.cladding) for (const a of info.axles) if (Math.abs(u - a) < info.archR + 0.08) return MAT.TRIM;
+    case 3:
+      // a crossover's arch cladding is painted by the shader as a band round the arch (batch.js), not as
+      // whole black quads of the door skin
       return body;
-    }
     case 4:
       return body;
     case 5: {
@@ -426,9 +482,27 @@ function loftBody(soup, b, info, lod) {
   // check orientation once with a side quad (should point +x)
   const probe = fn[Math.floor((S - 1) / 2)][ko.indexOf(4) >= 0 ? ko.indexOf(4) : 2];
   const flip = probe[0] < 0 ? -1 : 1;
+  // material and smoothing class of every quad
+  const qm = [];
+  const qc = [];
+  for (let i = 0; i < S - 1; i++) {
+    const um = (us[i] + us[i + 1]) / 2;
+    const gm = (secs[i].g + secs[i + 1].g) / 2;
+    const rm = [];
+    const rc = [];
+    for (let k = 0; k < NS - 1; k++) {
+      const mat = quadMat(b, info, um, gm, ko[k]);
+      rm.push(mat);
+      rc.push(smoothClass(mat));
+    }
+    qm.push(rm);
+    qc.push(rc);
+  }
   const vnorm = (i, j, qi, qk) => {
-    // normal at grid vertex (i, j) for quad (qi, qk): average quads sharing the vertex in the same group
-    const grp = SEG_GROUP[ko[qk]];
+    // normal at grid vertex (i, j) for quad (qi, qk): the average of the quads sharing the vertex that are of the
+    // same smoothing class and turn less than SMOOTH_COS from this one (never across a crease station)
+    const own = fn[qi][qk];
+    const cls = qc[qi][qk];
     let nx = 0;
     let ny = 0;
     let nz = 0;
@@ -436,8 +510,9 @@ function loftBody(soup, b, info, lod) {
       if (ii < 0 || ii >= S - 1) continue;
       if (crease[i] && ii !== qi) continue;
       for (let kk = j - 1; kk <= j; kk++) {
-        if (kk < 0 || kk >= NS - 1 || SEG_GROUP[ko[kk]] !== grp) continue;
+        if (kk < 0 || kk >= NS - 1 || qc[ii][kk] !== cls) continue;
         const n = fn[ii][kk];
+        if (n[0] * own[0] + n[1] * own[1] + n[2] * own[2] < SMOOTH_COS) continue;
         nx += n[0];
         ny += n[1];
         nz += n[2];
@@ -448,10 +523,8 @@ function loftBody(soup, b, info, lod) {
   };
   const start = soup.tris;
   for (let i = 0; i < S - 1; i++) {
-    const um = (us[i] + us[i + 1]) / 2;
-    const gm = (secs[i].g + secs[i + 1].g) / 2;
     for (let k = 0; k < NS - 1; k++) {
-      const mat = quadMat(b, info, um, gm, ko[k]);
+      const mat = qm[i][k];
       const a = P(i, k);
       const bq = P(i + 1, k);
       const c = P(i + 1, k + 1);
@@ -756,6 +829,7 @@ function farBox(soup, b, info) {
  */
 export function buildBody(b, lod) {
   const info = bodyInfo(b);
+  if (lod.round) info.rounds = topRounding(b);
   const soup = new Soup();
   if (lod.box) {
     farBox(soup, b, info);

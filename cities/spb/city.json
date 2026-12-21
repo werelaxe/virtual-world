@@ -46,8 +46,8 @@
     { "id": "aurora", "name": "Крейсер «Аврора»", "lat": 59.9555, "lon": 30.3378 },
     { "id": "anichkov-bridge", "name": "Аничков мост", "lat": 59.9333, "lon": 30.3434 },
     { "id": "moskovsky-station", "name": "Московский вокзал", "lat": 59.9300, "lon": 30.3622 },
-    { "id": "nevsky-lavra", "name": "Александро-Невская лавра", "lat": 59.9210, "lon": 30.3882 },
-    { "id": "new-holland", "name": "Новая Голландия", "lat": 59.9296, "lon": 30.2871 },
+    { "id": "nevsky-lavra", "name": "Александро-Невская лавра", "lat": 59.92114, "lon": 30.38877, "comment": "in the outline of its Trinity Cathedral (28808840), which the model draws" },
+    { "id": "new-holland", "name": "Новая Голландия", "lat": 59.93007, "lon": 30.29005, "comment": "the lawn in the middle of the island (was inside a 31 m2 pavilion, 507817409)" },
     { "id": "mosque", "name": "Соборная мечеть", "lat": 59.9552, "lon": 30.3239 }
   ],
   "sim": {

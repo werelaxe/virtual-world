@@ -430,6 +430,7 @@ export class BirdRenderer {
     shadowMesh.matrixAutoUpdate = false;
     setupDecalMesh(shadowMesh, DecalLevel.STAIN, 5);
     shadowMesh.visible = false;
+    shadowMesh.userData.noWaterReflection = true;
     ctx.scene.add(shadowMesh);
     this.meshes.push(shadowMesh);
     this._materials.push(shadowMaterial);
@@ -449,6 +450,8 @@ export class BirdRenderer {
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.visible = false;
+    // a bird is a few pixels: not worth a draw call in the water reflection (water/reflection.js)
+    mesh.userData.noWaterReflection = true;
     this.ctx.scene.add(mesh);
     this.meshes.push(mesh);
     if (!this._materials.includes(material)) this._materials.push(material);
