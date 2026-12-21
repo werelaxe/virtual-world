@@ -374,8 +374,20 @@ function poseCode(lod) {
   bool pedLong = ${lod < 3 ? 'true' : 'false'} && (pedFlags & ${FEAT.SKIRT}) == 0 && pedSlot(${REGION.HIPS}) == pedSlot(${REGION.TOP});
   if (pedLong && pedBone == ${BONE.TORSO} && pedRegion == ${REGION.TOP} && pedMask == 0 && position.y < -0.05) {
     pedP.y -= 0.11;
-    pedP.x *= 1.08;
-    pedP.z = 0.006 + (pedP.z - 0.006) * 1.1;
+    pedP.x *= 1.1;
+    pedP.z = 0.006 + (pedP.z - 0.006) * 1.14;
+  }
+  if (pedLong && pedBone == ${BONE.PELVIS} && pedRegion == ${REGION.HIPS}) {
+    // the hips under the jacket give a little, so they stay inside its hem as they swing
+    float pedK = 1.0 - 0.14 * smoothstep(-0.085, -0.03, position.y);
+    pedP.x *= pedK;
+    pedP.z = 0.012 + (pedP.z - 0.012) * pedK;
+  }
+  if (pedLong && (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R}) && position.y > -0.08) {
+    // so do the tops of the thighs (they reach above the hip joints and would poke out behind)
+    float pedK = 1.0 - 0.2 * smoothstep(-0.08, 0.03, position.y);
+    pedP.x *= pedK;
+    pedP.z = 0.004 + (pedP.z - 0.004) * pedK;
   }
   mat3 pedR; vec3 pedT; vec3 pedSc; float pedSkirt;
   pedPose(pedBone, pedP, pedR, pedT, pedSc, pedSkirt);
@@ -389,9 +401,14 @@ function poseCode(lod) {
   else if (pedRegion == ${REGION.THIGH} || pedRegion == ${REGION.SHIN}) pedInfl = 0.006 * iD.w;
   if (pedBone == ${BONE.TORSO} && pedMask != 0 && pedMask != ${FEAT.COLLAR}) {
     // straps, bags and the scarf's end lie on the clothes: they move out with them, along the body's normal
-    vec2 pedOut = vec2(pedP.x * 34.6, pedP.z * 69.4);
-    pedOut /= max(length(pedOut), 1e-4);
-    pedLocal.xz += pedOut * (0.032 * iD.w + 0.012 * pedQuilt) * iC.x / 1.75;
+    // (a strap is a single face whose normal is the body's: over the shoulder it rises with the cloth)
+    float pedLay = (0.032 * iD.w + 0.012 * pedQuilt) * iC.x / 1.75;
+    if (pedRegion == ${REGION.STRAP}) pedLocal += normal * (pedLay + 0.002);
+    else {
+      vec2 pedOut = vec2(pedP.x * 34.6, pedP.z * 69.4);
+      pedOut /= max(length(pedOut), 1e-4);
+      pedLocal.xz += pedOut * pedLay;
+    }
   }
   if (pedBone == ${BONE.HEAD} || (pedMask != 0 && pedMask != ${FEAT.COLLAR} && pedMask != ${FEAT.SKIRT})) pedInfl = 0.0;
   pedLocal += normal * pedInfl * iC.x / 1.75;

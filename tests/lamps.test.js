@@ -4,9 +4,9 @@ import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderLib } from 'three';
 import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometry.js';
 import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT } from '../src/world/lamps/catalog.js';
-import { placeTile, castRays, buildingEdges, wayTier } from '../src/world/lamps/place.js';
+import { placeTile, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
-import { LampLight, MAX_SPOTS } from '../src/world/lamps/light.js';
+import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { cityGardens } from '../src/world/vegetation/gardens.js';
 import { WIRE } from '../src/world/wires/kinds.js';
@@ -237,6 +237,94 @@ describe('lamps: light rays', () => {
     expect(out[RAYS / 4]).toBe(255);
     expect(out[(3 * RAYS) / 4]).toBe(255);
   });
+
+  it('stops a pool at a house of the next tile too', () => {
+    // tile (2, -2): a light 5 m west of its east border; the house beyond the border belongs to tile (3, -2)
+    const T = 250;
+    const lights = new Float32Array(LIGHT_STRIDE);
+    lights.set([2 * T + 245, 8.6, 2 * T - 100, 25, 200, 0, 0.1, 0]);
+    const rays = new Uint8Array(RAYS).fill(255);
+    const cm = (a) => a.map((v) => Math.round(v * 100));
+    const next = { buildings: [{ id: 5, p: [cm([5, 80, 60, 80, 60, 120, 5, 120])], h: 20 }] };
+    const E = buildingEdges(next, () => false);
+    const border = borderEdges(E, T, 3 * T, 2 * T);
+    expect(border.e.length / 4).toBe(3); // the edges that come within reach of the border, not the far east wall
+    const n = clipRays(lights, rays, border);
+    expect(n).toBeGreaterThan(0);
+    // ray 8 points east: the house wall 10 m away
+    expect((rays[RAYS / 4] / 255) * 25).toBeCloseTo(10, 0);
+    // west and north stay free, and a second pass changes nothing
+    expect(rays[(3 * RAYS) / 4]).toBe(255);
+    expect(rays[0]).toBe(255);
+    expect(clipRays(lights, rays, border)).toBe(0);
+    // a house in the middle of a tile is no neighbour's business
+    const mid = buildingEdges({ buildings: [{ id: 6, p: [cm([100, 100, 140, 100, 140, 140, 100, 140])], h: 20 }] }, () => false);
+    expect(borderEdges(mid, T, 0, 0).e.length).toBe(0);
+    expect(BORDER_REACH).toBeGreaterThanOrEqual(Math.max(...TYPES.map((t) => t.light.R)));
+  });
+});
+
+describe('lamps: light distribution', () => {
+  // height of the light above the pavement and the intensity of the whole post
+  const post = (t) => ({ H: TYPES[t].heads[0][1], I: TYPES[t].light.I * TYPES[t].heads.length });
+
+  it('makes a pool of about 2 under every street post', () => {
+    for (const t of [TYPE.NEVSKY, TYPE.CROOK, TYPE.MAST, TYPE.MAST2, TYPE.POLE, TYPE.CONCRETE]) {
+      const { H, I } = post(t);
+      const peak = lampIrradiance(I, 0, H);
+      expect(peak).toBeGreaterThan(1.5);
+      expect(peak).toBeLessThan(2.4);
+    }
+    for (const t of [TYPE.PARK, TYPE.GLOBE, TYPE.TORCH]) {
+      const { H, I } = post(t);
+      expect(lampIrradiance(I, 0, H)).toBeGreaterThan(1.0);
+      expect(lampIrradiance(I, 0, H)).toBeLessThan(2.2);
+    }
+  });
+
+  it('leaves darker gaps between the posts of Nevsky', () => {
+    const { H, I } = post(TYPE.NEVSKY);
+    const peak = lampIrradiance(I, 0, H);
+    // posts 32 m apart along the kerb: the ground half way gets light from both at 16 m
+    const d = Math.hypot(16, H);
+    const gap = 2 * lampIrradiance(I, 16, H) * (H / d);
+    expect(gap).toBeLessThan(0.3 * peak);
+  });
+
+  it('lights a facade on its ground and first floor and fades above the lamp', () => {
+    const { H, I } = post(TYPE.NEVSKY);
+    const peak = lampIrradiance(I, 0, H);
+    for (const r of [3, 6, 9]) {
+      // the pavement at the foot of the wall (horizontal) and the wall facing the post at height y
+      const foot = lampIrradiance(I, r, H) * (H / Math.hypot(r, H));
+      const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
+      for (let y = 0.5; y <= 20; y += 0.5) {
+        // nothing on the wall outshines the pool under the post (3 m from the post is the worst case: about 0.73)
+        expect(wall(y)).toBeLessThan((r <= 3 ? 0.8 : 0.6) * peak);
+        // the top floor at most a fifth of the pavement in front of it
+        if (y >= 17) expect(wall(y)).toBeLessThan(0.2 * foot);
+      }
+      // the ground floor is lit
+      expect(wall(1.5)).toBeGreaterThan(0.2 * foot);
+    }
+    // a wall bracket lights the pavement more than its own wall
+    const wb = TYPES[TYPE.WALL];
+    const h = 7.25 + wb.heads[0][1] - 0.15;
+    const own = (y) => lampIrradiance(wb.light.I, 1.42, h - y) * (1.42 / Math.hypot(1.42, h - y));
+    for (let y = 0.5; y <= 20; y += 0.5) expect(own(y)).toBeLessThan(lampIrradiance(wb.light.I, 0, h));
+  });
+
+  it('caps the light next to a source and keeps the shop windows pool', () => {
+    expect(lampIrradiance(1e6, 0, 0.3)).toBeLessThanOrEqual(LAMP_CAP + 1e-9);
+    expect(lampIrradiance(1e6, 0.5, -0.5)).toBeLessThanOrEqual(LAMP_CAP + 1e-9);
+    expect(Number.isFinite(lampIrradiance(0, 0, 0))).toBe(true);
+    expect(LAMP_PROFILE.side).toBeLessThan(0.15);
+    // a lit shop window (signage SPILL: I 5, 0.9 m in front of the glass at about 0.8 m): about 1 at its foot
+    const foot = lampIrradiance(5 * POINT_GAIN, 0.9, 0.8 + POINT_LIFT);
+    expect(foot).toBeGreaterThan(0.6);
+    expect(foot).toBeLessThan(1.6);
+    expect(lampIrradiance(5 * POINT_GAIN, 2.1, 0.8 + POINT_LIFT)).toBeLessThan(foot);
+  });
 });
 
 /* ---------------------------------------------------------------------------------------- real tiles */
@@ -282,6 +370,46 @@ describe.runIf(hasData)('lamps: real tiles', () => {
     expect(north).toBeGreaterThanOrEqual(3);
     expect(south).toBeGreaterThanOrEqual(3);
     expect(out.stats.floods).toBeLessThanOrEqual(48);
+    // opposite pairs (street.md 6.3 L1), not the staggered rows of the data: count the south-kerb posts that have
+    // a north-kerb post straight across the avenue (within 1 m along it)
+    for (const key of ['2_-2', '3_-2']) {
+      const o2 = key === '2_-2' ? out : place(key);
+      const L = o2.lamps;
+      const posts = [];
+      for (let o = 0; o < L.length; o += LAMP_STRIDE) if (L[o + 4] === TYPE.NEVSKY) posts.push({ x: L[o], z: L[o + 2], yaw: L[o + 3] });
+      let pairs = 0;
+      for (const s of posts) {
+        if (Math.cos(s.yaw) < 0) continue;
+        const tx = Math.cos(s.yaw);
+        const tz = Math.sin(s.yaw); // world tangent of the kerb: plan (cos, -sin) -> world (cos, sin)
+        for (const n of posts) {
+          if (Math.cos(n.yaw) >= 0) continue;
+          const along = (n.x - s.x) * tx + (n.z - s.z) * tz;
+          const dist = Math.hypot(n.x - s.x, n.z - s.z);
+          if (Math.abs(along) < 1 && dist > 12 && dist < 70) pairs++;
+        }
+      }
+      expect(pairs).toBeGreaterThanOrEqual(2);
+      expect(o2.stats.aligned).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('puts a two-armed mast on the median of a dual carriageway', () => {
+    // Liteyny prospekt by Nevsky (tile 7, -3): the data has a row of lamps between its two carriageways
+    const out = place('7_-3');
+    expect(out.stats.median).toBeGreaterThanOrEqual(2);
+    let two = 0;
+    for (let o = 0; o < out.lamps.length; o += LAMP_STRIDE) if (out.lamps[o + 4] === TYPE.MAST2) two++;
+    expect(two).toBeGreaterThanOrEqual(out.stats.median);
+  });
+
+  it('shortens the rays of neighbouring tiles against each other only where a house stands', () => {
+    const a = place('5_-2');
+    const b = place('5_-1');
+    const before = Uint8Array.from(a.rays);
+    const n = clipRays(a.lights, a.rays, b.border) + clipRays(b.lights, b.rays, a.border);
+    expect(n).toBeGreaterThan(0);
+    for (let k = 0; k < before.length; k++) expect(a.rays[k]).toBeLessThanOrEqual(before[k]);
   });
 
   it('hangs cable lamps over a narrow old lane (pereulok Grivtsova)', () => {

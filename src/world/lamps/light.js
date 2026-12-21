@@ -14,9 +14,12 @@
  *
  * One shader extension (`apply(material)`) adds that light to a lit material: from the world position of the
  * fragment it reads the map (two texture reads), turns the stored ground-level irradiance into the irradiance at
- * the fragment's height (`(r² + h0²) / (r² + v² + d0²)`, little light sideways at the lamp's own height, a fifth
- * above it), builds the mean direction to the lamps and hands it to three.js' own `RE_Direct`, so every material
- * keeps its BRDF, its roughness, its wet look. Pools overlap along the street; a facade is lit 2-3 storeys up.
+ * the fragment's height (`(r² + h0²) / (r² + v² + d0²)`) through the light distribution of the luminaires
+ * (`LAMP_PROFILE`: a cone down onto the pavement, little sideways, almost nothing above the lamp) and a soft cap
+ * (`LAMP_CAP`), builds the mean direction to the lamps and hands it to three.js' own `RE_Direct`, so every
+ * material keeps its BRDF, its roughness, its wet look. A post makes a warm pool with darker gaps to the next one;
+ * a facade gets its ground and first floor and fades above the lamp to a few per cent at the top floor
+ * (`lampIrradiance` is the same formula on the CPU).
  *
  * Moving sources (car headlights) are evaluated analytically as up to `MAX_SPOTS` cones in the same extension.
  *
@@ -72,8 +75,54 @@ const RAY_PER_ROW = 8;
 const SPLAT_SCALE = 1 / 16;
 /** `h0²`: the softening of the ground-level weight. */
 const H0SQ = 9;
-/** `d0²`: the softening of the height falloff. */
-const D0SQ = 4;
+/**
+ * `d0²`: the softening of the distance falloff (`I / (d² + d0²)`), metres². Large enough that nothing next to a
+ * globe is blown out (a wall bracket's own wall, a tree crown under a post): the pool keeps a soft top.
+ */
+const D0SQ = 16;
+
+/**
+ * Light distribution of the street luminaires (street.md 6.4, life.md 10.1; the numbers are [E], tuned on the
+ * night pictures): relative intensity by the cosine `c` of the angle from straight down. A cone that pools on the
+ * pavement under the post (full to about 30° from the vertical, half at 45°), little sideways (`side`: the facade
+ * next to a post gets its ground and first floor, not a white patch at the height of the globe) and, above the
+ * lamp, a quarter of that again, gone `upFade` metres above it, so that the top floors stay dark.
+ */
+export const LAMP_PROFILE = Object.freeze({ side: 0.07, c0: 0.5, c1: 0.97, up: 0.25, upFade: 8 });
+/**
+ * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 2, nothing near a
+ * source gets much beyond this (`E / sqrt(1 + (E / cap)²)`).
+ */
+export const LAMP_CAP = 3.0;
+/**
+ * Point sources of `addSource` (shop windows, carriage lanterns) are small and low; the luminaire profile above
+ * would keep their light off the pavement in front of them. They are drawn into the map as if hung `POINT_LIFT`
+ * metres higher and `POINT_GAIN` times stronger, which gives the same pool on the pavement (about 1 at the foot
+ * of a lit shop window, a third of that 2 m out) and keeps the wall above them dark.
+ */
+export const POINT_LIFT = 2.5;
+export const POINT_GAIN = 6.5;
+
+/**
+ * The lamp light the material extension computes, on the CPU (the same formula as `llSample`, for one light):
+ * irradiance at a point `v` metres below the source and `r` metres from it horizontally, before the cosine of the
+ * surface. Tests and tuning use it.
+ * @param {number} I intensity @param {number} r horizontal distance @param {number} v height of the source above
+ *   the point (negative above it)
+ * @returns {number}
+ */
+export function lampIrradiance(I, r, v) {
+  const P = LAMP_PROFILE;
+  const d2 = r * r + v * v;
+  const c = v / Math.sqrt(d2 + 1e-4);
+  const ss = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const prof = v >= 0 ? P.side + (1 - P.side) * ss(P.c0, P.c1, c) : P.side * (1 + (P.up - 1) * ss(0, P.upFade, -v));
+  const e = (I * prof) / (d2 + D0SQ);
+  return e / Math.sqrt(1 + (e / LAMP_CAP) ** 2);
+}
 
 const SPLAT_VERT = /* glsl */ `
 in vec4 aL0;   // world x, y, z of the light, pool radius R
@@ -176,13 +225,18 @@ bool llSample(vec3 wp, out vec3 E, out vec3 L) {
   float Ym = B.z / W;
   float r2m = max(B.w / W, 0.0);
   float v = Ym - wp.y;
-  float k = (r2m + uLampLightParams.y) / (r2m + v * v + uLampLightParams.z);
-  float dist = sqrt(r2m + v * v) + 1e-3;
-  // street optics: more light to the oblique than straight down (an even street, not a spot under each post),
-  // little sideways at their own height and a tenth of it upwards
-  float c = v / dist;
-  float prof = v >= 0.0 ? mix(0.35, 1.0, smoothstep(0.05, 0.3, c)) * (1.0 + 0.9 * (1.0 - c)) : mix(0.35, 0.1, smoothstep(0.0, 5.0, -v));
-  E = A.rgb * (k * prof * uLampLightParams.w);
+  float d2 = r2m + v * v;
+  float k = (r2m + uLampLightParams.y) / (d2 + uLampLightParams.z);
+  // the luminaires (LAMP_PROFILE): a cone that pools on the pavement under the post, little sideways, so that a
+  // facade gets its ground and first floor and fades above the lamp instead of washing out round it
+  float c = v * inversesqrt(d2 + 1e-4);
+  float prof = v >= 0.0
+    ? mix(${LAMP_PROFILE.side.toFixed(3)}, 1.0, smoothstep(${LAMP_PROFILE.c0.toFixed(3)}, ${LAMP_PROFILE.c1.toFixed(3)}, c))
+    : ${LAMP_PROFILE.side.toFixed(3)} * mix(1.0, ${LAMP_PROFILE.up.toFixed(3)}, smoothstep(0.0, ${LAMP_PROFILE.upFade.toFixed(1)}, -v));
+  E = min(A.rgb * (k * prof * uLampLightParams.w), vec3(1e4));
+  // intensity cap (LAMP_CAP), soft and on the luminance: nothing near a source outshines its pool
+  float lum = dot(E, vec3(0.2126, 0.7152, 0.0722));
+  E *= inversesqrt(1.0 + lum * lum * ${(1 / (LAMP_CAP * LAMP_CAP)).toFixed(5)});
   float rm = sqrt(r2m);
   vec2 hd = m / max(length(m), 0.3 * rm + 1e-3) * rm;
   L = normalize(vec3(hd.x, v, hd.y) + vec3(0.0, 1e-3, 0.0));
@@ -561,7 +615,7 @@ export class LampLight {
         const R = p.radius || p.range || 15;
         if (p.x + R < x0 || p.x - R > x1 || p.z + R < z0 || p.z - R > z1) continue;
         linear(p.color, _c);
-        put(p.x, p.y, p.z, R, p.intensity, _c.r, _c.g, _c.b, null, 0);
+        put(p.x, p.y + POINT_LIFT, p.z, R, p.intensity * POINT_GAIN, _c.r, _c.g, _c.b, null, 0);
       }
     }
     const g = this.splatGeom;

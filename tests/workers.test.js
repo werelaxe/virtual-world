@@ -317,6 +317,21 @@ describe('WorkerPool (with workers)', () => {
     }
   });
 
+  it('keeps the time of every task name from hand-over to answer', async () => {
+    const { pool, workers } = fakePool({ size: 1, taskTimeout: 1000 });
+    await pool.call('core.ping', 0);
+    workers[0].delay = 30;
+    await Promise.all([pool.call('core.ping', 1), pool.call('core.noise', { count: 4, seed: 1 })]);
+    const t = pool.taskStats();
+    expect(t['core.ping'].n).toBe(2);
+    expect(t['core.noise'].n).toBe(1);
+    // the second task waited in the queue for the first: that time is not counted
+    expect(t['core.noise'].max).toBeGreaterThanOrEqual(25);
+    expect(t['core.noise'].max).toBeLessThan(200);
+    expect(t['core.ping'].avg).toBe(Math.round(t['core.ping'].ms / 2));
+    pool.dispose();
+  });
+
   it('dispose rejects what is queued and running', async () => {
     const { pool, workers } = fakePool({ size: 1, taskTimeout: 1000 });
     await pool.call('core.ping', 0);

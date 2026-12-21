@@ -9,8 +9,10 @@
  * - Placement runs in a worker per tile (`lamps.tile`, src/workers/tasks/lamps.js -> lamps/place.js) from the
  *   tile data, the facade plan (src/world/facade/zones.js) and the trolleybus and tram lines of the nav data
  *   (wires/contact.js). It returns lamp records (catalog.js `LAMP_STRIDE`), light records with their rays to the
- *   first wall (`LIGHT_STRIDE`, `RAYS`), wire spans (`SPAN_STRIDE`, wires/kinds.js) and the posts the flower
- *   baskets may hang on.
+ *   first wall (`LIGHT_STRIDE`, `RAYS`), wire spans (`SPAN_STRIDE`, wires/kinds.js), the posts the flower
+ *   baskets may hang on and the house edges near its border; when a tile arrives, its rays and those of its
+ *   placed neighbours are shortened against each other's border edges (place.js `clipRays`), so that no pool
+ *   leaks through a house of the next tile.
  * - Drawing (lamps/batch.js): two levels of detail, each a handful of instanced meshes whose vertices come from
  *   a texture (one draw call per size class), plus one batch of glow sprites for the lit heads. Heads glow
  *   through `uLampsOn`, each street at its own moment (life.md 10.1).
@@ -34,6 +36,7 @@ import { LampLevel, HaloBatch, lampUniforms } from './lamps/batch.js';
 import { LampLight } from './lamps/light.js';
 import { LAMP_STRIDE, TYPES } from './lamps/catalog.js';
 import { contactLines, linesForTile } from './wires/contact.js';
+import { clipRays } from './lamps/place.js';
 import { cityGardens } from './vegetation/gardens.js';
 
 /** Light map sizes (fine, coarse texels) of the setting `lamps.light`. */
@@ -366,8 +369,19 @@ function add(key, i, j, gen, res) {
     rays: res.rays,
     spans: res.spans,
     posts: res.posts,
+    border: res.border || null,
     stats: res.stats,
   };
+  // the pools stop at the houses of the neighbouring tiles too (place.js clipRays), both ways
+  for (let di = -1; di <= 1; di++) {
+    for (let dj = -1; dj <= 1; dj++) {
+      if (!di && !dj) continue;
+      const nb = S.records.get(`${i + di}_${j + dj}`);
+      if (!nb || nb === old) continue;
+      clipRays(rec.lights, rec.rays, nb.border);
+      clipRays(nb.lights, nb.rays, rec.border);
+    }
+  }
   S.records.set(key, rec);
   S.list.push(rec);
   const st = S.stats;

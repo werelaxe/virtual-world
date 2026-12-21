@@ -54,7 +54,10 @@ export function groundLayers(ctx, tiles) {
       async build(tile, lod, env) {
         const res = await groundTask(ctx, tile, lod, env);
         if (!res || !res.land) return null;
-        return meshFromData(res.land, tiles.materials.land, { name: 'land', slot: 'land', receiveShadow: true });
+        // nothing reads the arrays again (heights come from `query`): only the GPU keeps them; a second build
+        // of the level that is shown (its arrays gone) keeps the mesh on screen
+        if (!res.land.index) return tile.objects.get('ground') || null;
+        return meshFromData(res.land, tiles.materials.land, { name: 'land', slot: 'land', receiveShadow: true, release: true });
       },
     },
     {
@@ -63,7 +66,8 @@ export function groundLayers(ctx, tiles) {
       async build(tile, lod, env) {
         const res = await groundTask(ctx, tile, lod, env);
         if (!res || !res.water) return null;
-        return meshFromData(res.water, tiles.materials.water, { name: 'water', slot: 'water' });
+        if (!res.water.index) return tile.objects.get('water') || null;
+        return meshFromData(res.water, tiles.materials.water, { name: 'water', slot: 'water', release: true });
       },
     },
   ];

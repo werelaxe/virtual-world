@@ -83,6 +83,8 @@ export class WorkerPool {
     this.completed = 0;
     /** Tasks that failed since start. */
     this.failed = 0;
+    /** Per task name: `{ n, ms, max }` answered tasks and milliseconds from hand-over to answer (see `taskStats`). */
+    this._timings = new Map();
     this._disposed = false;
   }
 
@@ -172,6 +174,18 @@ export class WorkerPool {
     };
   }
 
+  /**
+   * Time the workers spent per task name since start: `{ [name]: { n, ms, max, avg } }`, milliseconds from the
+   * moment a task was handed to a worker to its answer (a worker shares the cores with everything else, so this
+   * is wall time). For finding the task that holds the streaming up.
+   * @returns {Object<string, {n: number, ms: number, max: number, avg: number}>}
+   */
+  taskStats() {
+    const out = {};
+    for (const [name, t] of this._timings) out[name] = { n: t.n, ms: Math.round(t.ms), max: Math.round(t.max), avg: Math.round(t.ms / Math.max(1, t.n)) };
+    return out;
+  }
+
   /** Terminate every worker and reject everything that is pending. */
   dispose() {
     this._disposed = true;
@@ -225,6 +239,7 @@ export class WorkerPool {
         this._settle(job, false, err);
         continue;
       }
+      job.t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (job.timeout > 0 && Number.isFinite(job.timeout)) job.timer = setTimeout(() => this._onTimeout(slot, job), job.timeout);
     }
   }
@@ -308,6 +323,14 @@ export class WorkerPool {
       job.timer = null;
     }
     if (slot.job === job) slot.job = null;
+    if (job.t0 !== undefined) {
+      const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - job.t0;
+      let t = this._timings.get(job.name);
+      if (!t) this._timings.set(job.name, (t = { n: 0, ms: 0, max: 0 }));
+      t.n++;
+      t.ms += ms;
+      if (ms > t.max) t.max = ms;
+    }
     if (msg.ok) this._settle(job, true, msg.result);
     else this._settle(job, false, reviveError(msg.error, job.name));
     this._pump();

@@ -68,6 +68,44 @@ function geometryOf(data) {
   return g;
 }
 
+/**
+ * Let go of the CPU copy of a building geometry once three.js has uploaded it (each array on its own upload), in
+ * the geometry and in the worker result `data` it was made from (the tile keeps that in `tile.results`). Nothing
+ * reads these arrays again: collision and roofs use `solids`, the info cards the tile data, the shadow passes and
+ * the relief swap only draw ranges. With `keepIndex` the index stays (the flat mesh rewrites it when relief
+ * quarters come and go; `st.index0` is its copy). When every array of `data` is gone it is marked `released`, so
+ * that a later build of the same tile and level asks the worker again instead of using it.
+ * @param {import('three').BufferGeometry} geometry
+ * @param {Object} [data] the MeshData of the worker
+ * @param {boolean} [keepIndex]
+ * @returns {import('three').BufferGeometry} the same geometry
+ */
+export function releaseArrays(geometry, data, keepIndex = false) {
+  const attrs = data && data.attributes;
+  let left = 0;
+  const done = () => {
+    if (--left === 0 && data) data.released = true;
+  };
+  for (const name in geometry.attributes) {
+    left++;
+    geometry.attributes[name].onUpload(function () {
+      this.array = null;
+      if (attrs && name in attrs) attrs[name] = null;
+      done();
+    });
+  }
+  if (geometry.index && !keepIndex) {
+    left++;
+    geometry.index.onUpload(function () {
+      this.array = null;
+      if (data) data.index = null;
+      done();
+    });
+  }
+  geometry.userData.releasesArrays = true;
+  return geometry;
+}
+
 let depthMaterial = null;
 
 const DEG = Math.PI / 180;
@@ -359,7 +397,7 @@ export function buildingsLayer(ctx, tiles) {
       data.released = true;
       return;
     }
-    m.mesh = staticMesh(m.geometry, tiles.materials.building, 'buildings', true);
+    m.mesh = staticMesh(releaseArrays(m.geometry, m.res.mesh), tiles.materials.building, 'buildings', true);
     obj.add(m.mesh);
     m.mesh.updateMatrixWorld(true);
   }
@@ -415,7 +453,7 @@ export function buildingsLayer(ctx, tiles) {
     const mat = tiles.materials.building;
     const shadows = !!ctx.settings.get('facade.reliefShadows');
     if (res.shell) {
-      q.shell = staticMesh(geometryOf(res.shell), mat, `relief ${c}`, shadows);
+      q.shell = staticMesh(releaseArrays(geometryOf(res.shell), res.shell), mat, `relief ${c}`, shadows);
       q.shell.onBeforeShadow = reliefBeforeShadow;
       q.shell.onAfterShadow = reliefAfterShadow;
       q.shell.userData.box = worldBox(q.shell.geometry, st.tile);
@@ -435,7 +473,7 @@ export function buildingsLayer(ctx, tiles) {
       q.shell.updateMatrixWorld(true);
     }
     if (res.detail) {
-      q.detail = staticMesh(geometryOf(res.detail), mat, `relief ${c} detail`, false);
+      q.detail = staticMesh(releaseArrays(geometryOf(res.detail), res.detail), mat, `relief ${c} detail`, false);
       st.group.add(q.detail);
       q.detail.updateMatrixWorld(true);
     }
@@ -578,12 +616,13 @@ export function buildingsLayer(ctx, tiles) {
       }
       const mat = tiles.materials.building;
       if (lod === 'mid') return midObject(tile, res);
-      if (!res.mesh.cells) return staticMesh(geometryOf(res.mesh), mat, 'buildings', true);
+      if (!res.mesh.cells) return staticMesh(releaseArrays(geometryOf(res.mesh), res.mesh), mat, 'buildings', true);
 
       const group = new Group();
       group.name = 'buildings';
       group.matrixAutoUpdate = false;
-      const flat = staticMesh(geometryOf(res.mesh), mat, 'buildings flat', true);
+      // the index stays: it is rewritten when relief quarters come and go (applyGroups)
+      const flat = staticMesh(releaseArrays(geometryOf(res.mesh), res.mesh, true), mat, 'buildings flat', true);
       flat.onBeforeShadow = flatBeforeShadow;
       flat.onAfterShadow = flatAfterShadow;
       group.add(flat);

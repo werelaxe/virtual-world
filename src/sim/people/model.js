@@ -1068,20 +1068,20 @@ function arm(b, lod, side) {
   if (lod < 2) b.weld(w0);
   if (lod === 0) {
     // the elbow: a cap round the joint keeps a bent arm closed
-    b.ellipsoid({ bone: fa, region: F, c: [0, 0, 0.004], r: [0.039, 0.041, 0.042], su: 8, sv: 6, mf: () => [-0.004, 0, 0], mh: () => [0.008, 0, 0] });
+    b.ellipsoid({ bone: fa, region: F, c: [0, 0, 0], r: [0.032, 0.034, 0.034], su: 8, sv: 6, mf: () => [-0.004, 0, 0], mh: () => [0.008, 0, 0] });
   }
   // (the levels without a hand close the wrist: rings from the wrist up, capped at the first)
   const farm =
       lod === 0
         ? [
-            { y: 0.02, rx: 0.039, rz: 0.041, f: [-0.004, -0.004, 0], h: [0.008, 0.008, 0] },
+            { y: 0.02, rx: 0.034, rz: 0.036, f: [-0.004, -0.004, 0], h: [0.007, 0.007, 0] },
             { y: -0.07, rx: 0.043, rz: 0.046, f: [-0.005, -0.004, 0], h: [0.009, 0.009, 0] },
             { y: -0.16, rx: 0.035, rz: 0.04, f: [-0.004, -0.003, 0], h: [0.006, 0.006, 0] },
             { y: -S.farm, rx: 0.026, rz: 0.032, f: [-0.003, -0.003, 0] },
           ]
         : lod === 1
         ? [
-            { y: 0.02, rx: 0.039, rz: 0.041, f: [-0.004, -0.004, 0], h: [0.008, 0.008, 0] },
+            { y: 0.02, rx: 0.035, rz: 0.037, f: [-0.004, -0.004, 0], h: [0.007, 0.007, 0] },
             { y: -S.farm * 0.3, rx: 0.04, rz: 0.044, f: [-0.005, -0.004, 0], h: [0.008, 0.008, 0] },
             { y: -S.farm, rx: 0.027, rz: 0.033, f: [-0.003, -0.003, 0] },
           ]
@@ -1529,14 +1529,18 @@ function skirt(b, lod) {
  * female and heavy shapes.
  */
 function ribbon(b, mask, pts, width) {
+  // the body's normal at a point: the gradient of the torso's ring function (x/rx(y))^2 + ((z-cz(y))/rz(y))^2, so it
+  // tilts up over the shoulder; a point above the ring's outline lies on top of the shoulder
+  const F = (x, y, z) => {
+    const [rx, rz, cz] = torsoAt(y);
+    return (x / rx) ** 2 + ((z - cz) / rz) ** 2;
+  };
   const nrm = (p) => {
-    const [rx, rz, cz] = torsoAt(p[1]);
-    // a point above the ring's outline lies on top of the shoulder
-    const q = (p[0] / rx) ** 2 + ((p[2] - cz) / rz) ** 2;
-    if (q < 0.9) return [0, 1, 0];
-    const n = [p[0] / (rx * rx), 0, (p[2] - cz) / (rz * rz)];
-    const l = Math.hypot(n[0], n[2]) || 1;
-    return [n[0] / l, 0, n[2] / l];
+    if (F(p[0], p[1], p[2]) < 0.9) return [0, 1, 0];
+    const e = 0.004;
+    const n = [F(p[0] + e, p[1], p[2]) - F(p[0] - e, p[1], p[2]), F(p[0], p[1] + e, p[2]) - F(p[0], p[1] - e, p[2]), F(p[0], p[1], p[2] + e) - F(p[0], p[1], p[2] - e)];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    return [n[0] / l, n[1] / l, n[2] / l];
   };
   for (let i = 0; i < pts.length - 1; i++) {
     const p = pts[i];
@@ -1562,6 +1566,15 @@ function ribbon(b, mask, pts, width) {
       skip: [0, 1, 2, 3, 5],
       morph: torsoMorph,
     });
+    // smooth normals: each corner takes the body's normal at its end of the piece, so neighbouring pieces meet
+    // (the shader lifts straps along the normal, with the cloth under them)
+    for (let v = b.count - 4; v < b.count; v++) {
+      const k = (b.pos[v * 3] - p[0]) * ay[0] + (b.pos[v * 3 + 1] - p[1]) * ay[1] + (b.pos[v * 3 + 2] - p[2]) * ay[2];
+      const n = k < len / 2 ? n0 : n1;
+      b.nrm[v * 3] = n[0];
+      b.nrm[v * 3 + 1] = n[1];
+      b.nrm[v * 3 + 2] = n[2];
+    }
   }
 }
 
@@ -1581,7 +1594,11 @@ function accessories(b, lod) {
     b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.13, 0.252], s: [0.2, 0.15, 0.04], sq: 4, segs: 10, mf: BACK, mh: BACKH });
     // straps over the shoulders, lying on the body
     for (const sd of [-1, 1]) {
-      ribbon(b, FEAT.BACKPACK | FEAT.CHILD_BAG, [onTorso(sd * 0.085, 0.34, 1), onTorso(sd * 0.105), onTorso(sd * 0.105, 0.35, -1), onTorso(sd * 0.112, 0.25, -1), onTorso(sd * 0.13, 0.14, -1)], 0.036);
+      // ... and from the chest round the side under the arm to the bottom of the pack
+      const side = (y) => { const [rx, , cz] = torsoAt(y); return [sd * (rx + 0.006), y, cz]; };
+      // (points close together over the shoulder, so the straight pieces follow its curve)
+      const over = [0.375, 0.4, 0.416].map((y) => (sd2) => onTorso(sd * (0.105 - (sd2 > 0 ? (0.416 - y) * 0.2 : 0)), y, sd2));
+      ribbon(b, FEAT.BACKPACK | FEAT.CHILD_BAG, [onTorso(sd * 0.085, 0.34, 1), ...over.map((f) => f(1)), onTorso(sd * 0.105), ...over.reverse().map((f) => f(-1)), onTorso(sd * 0.11, 0.34, -1), onTorso(sd * 0.125, 0.29, -1), onTorso(sd * 0.15, 0.25, -1), side(0.22), onTorso(sd * 0.155, 0.15, 1), onTorso(sd * 0.115, 0.075, 1)], 0.036);
     }
   } else {
     b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.21, 0.177], s: [0.27, 0.34, 0.13], top: [0.9, 0.8] });
@@ -1598,7 +1615,7 @@ function accessories(b, lod) {
   else b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.SHOULDERBAG, c: [-0.214, -0.04, -0.01], s: [0.065, 0.2, 0.25], top: [0.9, 0.95] });
   if (near) {
     const top = onTorso(0.125);
-    const tail = (sd) => [top, onTorso(0.11, 0.37, sd), onTorso(0.06, 0.3, sd), onTorso(0.0, 0.22, sd), onTorso(-0.07, 0.14, sd), onTorso(-0.13, 0.07, sd), onTorso(-0.17, 0.03, sd)];
+    const tail = (sd) => [top, onTorso(0.122, 0.414, sd), onTorso(0.117, 0.396, sd), onTorso(0.11, 0.37, sd), onTorso(0.06, 0.3, sd), onTorso(0.0, 0.22, sd), onTorso(-0.07, 0.14, sd), onTorso(-0.13, 0.07, sd), onTorso(-0.17, 0.03, sd)];
     ribbon(b, FEAT.SHOULDERBAG, tail(-1), 0.034);
     ribbon(b, FEAT.SHOULDERBAG, tail(1), 0.034);
   }

@@ -17,7 +17,8 @@
  *   contact wires, with a dropper to each wire.
  * - Roof-to-roof data cables cross the streets at the density of street.md 2.2.
  * - Every lamp gives one light (its heads merged) with the free distance in `RAYS` directions, so that its pool
- *   stops at the walls of the houses and the courtyards stay dark.
+ *   stops at the walls of the houses and the courtyards stay dark. The houses of the neighbouring tiles come in
+ *   on the main thread: `border` lists this tile's edges they can reach, `clipRays` shortens the rays.
  *
  * Coordinates: plan metres inside the tile (x east, y north from the south-west corner) while working; the
  * outputs are WORLD metres (x east, y up, z south) so that the main thread uses them as they are.
@@ -290,6 +291,103 @@ export function castRays(E, x, y, R, out, o, scratch) {
   }
 }
 
+/** Metres round a tile in which the lights of a neighbour can reach its houses (the largest pool radius, plus). */
+export const BORDER_REACH = 34;
+
+/**
+ * The building edges of a tile that the lights of its neighbours can reach: every edge that comes within
+ * `BORDER_REACH` of the tile's border or lies beyond it (footprints are not clipped to their tile), in world
+ * metres `ax, az, bx, bz`, followed by nothing else; with its bounding box. A light near a tile border casts its
+ * rays against its own tile's houses in the worker (`castRays`); the main thread then shortens them against
+ * these edges of the neighbours (`clipRays`), so that its pool stops at a house of the next tile too.
+ * @param {Object} E building edges (`buildingEdges`) @param {number} T tile size
+ * @param {number} ox @param {number} oz world position of the tile's south-west corner (x, z)
+ * @returns {{e: Float32Array, x0: number, z0: number, x1: number, z1: number}}
+ */
+export function borderEdges(E, T, ox, oz) {
+  const M = BORDER_REACH;
+  const out = [];
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < E.n; k++) {
+    const ax = E.ax[k];
+    const ay = E.ay[k];
+    const bx = E.bx[k];
+    const by = E.by[k];
+    if (Math.min(ax, bx) > M && Math.max(ax, bx) < T - M && Math.min(ay, by) > M && Math.max(ay, by) < T - M) continue;
+    const wax = ox + ax;
+    const waz = oz - ay;
+    const wbx = ox + bx;
+    const wbz = oz - by;
+    out.push(wax, waz, wbx, wbz);
+    x0 = Math.min(x0, wax, wbx);
+    x1 = Math.max(x1, wax, wbx);
+    z0 = Math.min(z0, waz, wbz);
+    z1 = Math.max(z1, waz, wbz);
+  }
+  return { e: Float32Array.from(out), x0, z0, x1, z1 };
+}
+
+/**
+ * Shorten the rays of a set of lights (`LIGHT_STRIDE` records and their `RAYS` bytes, world metres) where they
+ * meet one of the given edges first (`borderEdges` of a neighbouring tile). Only ever shortens.
+ * @param {Float32Array} lights @param {Uint8Array} rays
+ * @param {{e: Float32Array, x0: number, z0: number, x1: number, z1: number}} edges
+ * @returns {number} rays shortened
+ */
+export function clipRays(lights, rays, edges) {
+  const E = edges && edges.e;
+  if (!E || !E.length || !lights || !rays) return 0;
+  const n = lights.length / LIGHT_STRIDE;
+  const near = [];
+  let changed = 0;
+  for (let k = 0; k < n; k++) {
+    const o = k * LIGHT_STRIDE;
+    const x = lights[o];
+    const z = lights[o + 2];
+    const R = lights[o + 3];
+    if (!(R > 0) || x + R < edges.x0 || x - R > edges.x1 || z + R < edges.z0 || z - R > edges.z1) continue;
+    near.length = 0;
+    for (let q = 0; q < E.length; q += 4) {
+      if (Math.max(E[q], E[q + 2]) < x - R || Math.min(E[q], E[q + 2]) > x + R) continue;
+      if (Math.max(E[q + 1], E[q + 3]) < z - R || Math.min(E[q + 1], E[q + 3]) > z + R) continue;
+      near.push(q);
+    }
+    if (!near.length) continue;
+    for (let r = 0; r < RAYS; r++) {
+      const a = (r / RAYS) * TAU;
+      // compass bearing a: plan (sin a, cos a), world (sin a, -cos a)
+      const dx = Math.sin(a);
+      const dz = -Math.cos(a);
+      const old = rays[k * RAYS + r];
+      let t = (old / 255) * R;
+      let hit = false;
+      for (const q of near) {
+        const ex = E[q + 2] - E[q];
+        const ez = E[q + 3] - E[q + 1];
+        const den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const qx = E[q] - x;
+        const qz = E[q + 1] - z;
+        const tt = (qx * ez - qz * ex) / den;
+        const ss = (qx * dz - qz * dx) / den;
+        if (tt < 0 || ss < 0 || ss > 1 || tt >= t) continue;
+        t = tt;
+        hit = true;
+      }
+      if (!hit) continue;
+      const b = Math.max(0, Math.min(255, Math.round((t / R) * 255)));
+      if (b < old) {
+        rays[k * RAYS + r] = b;
+        changed++;
+      }
+    }
+  }
+  return changed;
+}
+
 /* ---------------------------------------------------------------------------------------- the placement */
 
 /**
@@ -318,6 +416,8 @@ export function castRays(E, x, y, R, out, o, scratch) {
  * @property {Float32Array} spans `SPAN_STRIDE` floats per wire span, world metres
  * @property {Float32Array} posts world `x, z` of the lamp props that stand where the data put them as a post (the
  *   flower baskets of the vegetation hang only on these)
+ * @property {{e: Float32Array, x0: number, z0: number, x1: number, z1: number}} border the building edges the
+ *   lights of the neighbouring tiles can reach (`borderEdges`)
  * @property {Object} stats
  */
 
@@ -675,6 +775,9 @@ class Placer {
     }
 
     const wire = this.wires.length ? this.nearestWire(x, y, way ? way.w / 2 + 6 : 12) : null;
+    // a lamp on the median of a dual carriageway (the data puts one row there) gets a mast with two arms
+    const median = !!way && tier !== 'A' && tier !== 'D' && this._onMedian(x, y, d, way);
+    if (median) this.stats.median = (this.stats.median || 0) + 1;
     let type;
     if (tier === 'A') {
       if (way && way.name === 'невский проспект') type = TYPE.NEVSKY;
@@ -692,14 +795,14 @@ class Placer {
       type = TYPE.CONCRETE;
     } else if (tier === 'B') {
       // a narrow lane classed secondary (переулок Гривцова, street.md P10) is lit like tier C
-      if (!wire && way && way.w < 11 && this._narrowLamp(near, x, y, d, on, flags, street, 16)) return;
-      type = wire ? TYPE.POLE : way && way.w >= 16 ? TYPE.MAST2 : TYPE.MAST;
+      if (!wire && !median && way && way.w < 11 && this._narrowLamp(near, x, y, d, on, flags, street, 16)) return;
+      type = wire ? TYPE.POLE : median || (way && way.w >= 16) ? TYPE.MAST2 : TYPE.MAST;
     } else if (tier === 'E') {
-      type = wire ? TYPE.POLE : hashFloat('lamps-e', street) < 0.6 ? TYPE.MAST : TYPE.CONCRETE;
+      type = wire ? TYPE.POLE : median ? TYPE.MAST2 : hashFloat('lamps-e', street) < 0.6 ? TYPE.MAST : TYPE.CONCRETE;
     } else {
       // tier C: cables or wall brackets in the narrow streets, masts elsewhere
-      if (near && this._narrowLamp(near, x, y, d, on, flags, street, 18)) return;
-      type = wire ? TYPE.POLE : TYPE.MAST;
+      if (!median && near && this._narrowLamp(near, x, y, d, on, flags, street, 18)) return;
+      type = wire ? TYPE.POLE : median ? TYPE.MAST2 : TYPE.MAST;
     }
     this.addLamp(type, x, y, PAVE, d, this._colour(type, tier, street), on, flags, {
       synth,
@@ -710,23 +813,22 @@ class Placer {
   }
 
   /**
-   * Nevsky's posts stand in opposite pairs on both kerbs (street.md 6.3); where the data has a post on one kerb
-   * only, its partner is added across the avenue, as far from the opposite facade as the post is from its own.
+   * Nevsky's posts stand in opposite pairs on both kerbs (street.md 6.3). The synthesised rows of the data are
+   * staggered by half a step (docs/data-format.md, "Synthesised trees and lamps"), so first the posts facing each
+   * other are matched and one of each pair walks along its kerb to stand opposite the other (`_align`); where
+   * the data has a post on one kerb only, its partner is then added on the other
+   * kerb, mirrored across the centre line of the avenue (never onto the far side of a canal or a square).
    */
   _pairs() {
+    this._align();
     const own = this.lamps.filter((l) => l.type === TYPE.NEVSKY);
     const margin = 10;
     for (const l of own) {
-      const dx = Math.sin(l.yaw);
-      const dy = Math.cos(l.yaw);
-      const across = this.castWall(l.x, l.y, dx, dy, 90);
-      if (!across) continue;
-      const back = this.castWall(l.x, l.y, -dx, -dy, 25);
-      const a = back ? back.t : 4.5;
-      const m = across.t - a;
-      if (m < 12) continue;
-      const x = l.x + dx * m;
-      const y = l.y + dy * m;
+      // the mirror image across the centre line of the avenue: the rows stand `w / 2 + 0.6` from it on both sides
+      const near = this.nearestWay(l.x, l.y, (w) => w.name === 'невский проспект' && !w.br && !w.foot);
+      if (!near || near.d < 6 || near.d > 30) continue;
+      const x = 2 * near.fx - l.x;
+      const y = 2 * near.fy - l.y;
       if (x < margin || y < margin || x > this.T - margin || y > this.T - margin) continue;
       if (!this.onLand(x, y) || inAny(this.bridges, x, y)) continue;
       let free = true;
@@ -745,6 +847,86 @@ class Placer {
       this.posts.push(x, y);
       this.stats.paired = (this.stats.paired || 0) + 1;
     }
+  }
+
+  /**
+   * Opposite pairs out of two staggered rows: every post of one kerb is matched with the nearest post facing it
+   * from the other kerb within half a step along the avenue (closest pairs first), and one of the two walks along
+   * its own kerb to stand opposite the other: a synthesised post rather than a mapped one (mapped beats
+   * generated), of two synthesised ones the post of the kerb facing north (the south kerb of Nevsky: the same
+   * choice in every tile). Two mapped posts stay as they are; a post that would leave the pavement or the tile, or
+   * come within 3 m of another lamp, stays too. A moved post leaves its prop spot, so `posts` drops it (`moved`).
+   */
+  _align() {
+    const own = this.lamps.filter((l) => l.type === TYPE.NEVSKY && !l.paired);
+    const cand = [];
+    for (const a of own) {
+      if (Math.cos(a.yaw) >= 0) continue; // a: faces south (north kerb)
+      const fx = Math.sin(a.yaw);
+      const fy = Math.cos(a.yaw);
+      for (const b of own) {
+        if (Math.cos(b.yaw) < 0) continue;
+        if (fx * Math.sin(b.yaw) + fy * Math.cos(b.yaw) > -0.9) continue; // facing each other
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const across = dx * fx + dy * fy;
+        const along = dx * fy - dy * fx;
+        if (across < 12 || across > 70 || Math.abs(along) > 17) continue;
+        cand.push({ a, b, along });
+      }
+    }
+    cand.sort((p, q) => Math.abs(p.along) - Math.abs(q.along));
+    const used = new Set();
+    for (const { a, b, along } of cand) {
+      if (used.has(a) || used.has(b)) continue;
+      if (Math.abs(along) < 0.3 || (!a.synth && !b.synth)) {
+        used.add(a);
+        used.add(b);
+        continue;
+      }
+      const [mover, fixed] = b.synth ? [b, a] : [a, b];
+      // walk along the mover's kerb (tangent (cos, -sin) of its yaw) onto the normal line of the fixed post
+      const tx = Math.cos(fixed.yaw);
+      const ty = -Math.sin(fixed.yaw);
+      const ltx = Math.cos(mover.yaw);
+      const lty = -Math.sin(mover.yaw);
+      const off = (mover.x - fixed.x) * tx + (mover.y - fixed.y) * ty;
+      const den = ltx * tx + lty * ty;
+      if (Math.abs(den) < 0.5) continue;
+      const x = mover.x - (ltx * off) / den;
+      const y = mover.y - (lty * off) / den;
+      if (!this.inTile(x, y) || !this.onLand(x, y) || inAny(this.bridges, x, y)) continue;
+      let free = true;
+      for (const o of this.lamps) {
+        if (o === mover || o.type === TYPE.ANCHOR) continue;
+        if ((o.x - x) ** 2 + (o.y - y) ** 2 < 9) {
+          free = false;
+          break;
+        }
+      }
+      if (!free) continue;
+      used.add(a);
+      used.add(b);
+      mover.origX = mover.x;
+      mover.origY = mover.y;
+      mover.x = x;
+      mover.y = y;
+      mover.moved = true;
+      if (this.wires.length) mover.wire = this.nearestWire(x, y, 20) || mover.wire;
+      this.stats.aligned = (this.stats.aligned || 0) + 1;
+    }
+  }
+
+  /**
+   * True when the lamp at `(x, y)` facing bearing `d` stands on the median of a dual carriageway: behind it, within
+   * half its width and 4 m, runs the other carriageway of the same street (docs/data-format.md: the data puts one
+   * row of lamps on such a median). street.md 6.3: tier B without wires, "a single row on a central reserve".
+   */
+  _onMedian(x, y, d, way) {
+    if (!way.name) return false;
+    const back = this.nearestWay(x, y, (w) => w !== way && w.name === way.name && !w.foot && !w.br, d + Math.PI);
+    if (!back || back.d > back.way.w / 2 + 4) return false;
+    return (back.fx - x) * Math.sin(d) + (back.fy - y) * Math.cos(d) < 0;
   }
 
   /** Switching threshold of a street on `uLampsOn` (street.md 6.4: all at once along a street). */
@@ -1234,7 +1416,8 @@ class Placer {
    */
   _bridgeLights() {
     this.bridgeLights = [];
-    const HEADS = { [POST.NEVALAMP]: [5.35, 270, 26], [POST.CANDELABRA]: [5.5, 320, 28], [POST.TORCHERE]: [3.6, 80, 18] };
+    // height of the lantern above the deck, intensity (a pool of about 2 on the footway, as a street post), radius
+    const HEADS = { [POST.NEVALAMP]: [5.35, 107, 26], [POST.CANDELABRA]: [5.5, 115, 28], [POST.TORCHERE]: [3.6, 55, 18] };
     for (const poly of this.bridges) {
       const b = poly.item;
       if (!b || !Array.isArray(b.ax) || b.ax.length < 4 || !(b.L > 0) || b.of) continue;
@@ -1358,7 +1541,9 @@ class Placer {
     this.stats.lamps = nL;
     this.stats.lights = nLi;
     this.stats.spans = this.spans.length / SPAN_STRIDE;
-    return { lamps, lights, rays, spans: new Float32Array(this.spans), posts: new Float32Array(posts), stats: this.stats };
+    const border = borderEdges(this.E, this.T, this.ox, this.oz);
+    this.stats.borderEdges = border.e.length / 4;
+    return { lamps, lights, rays, spans: new Float32Array(this.spans), posts: new Float32Array(posts), border, stats: this.stats };
   }
 }
 

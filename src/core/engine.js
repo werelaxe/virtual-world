@@ -138,6 +138,17 @@ export class Busy {
   }
 }
 
+/**
+ * Screenshot mode while the world is loading (not idle): nobody looks at these frames, and with the software renderer
+ * (SwiftShader runs in the GPU process, at a higher priority than the page) every frame drawn takes the cores from
+ * the workers that build the tiles: a city pose took 10-15 minutes, mostly spent drawing pictures of half a city.
+ * So the frame loop then steps at most every SHOT_BUSY_STEP_MS (systems, streaming and the upload scheduler go on)
+ * and draws one frame every SHOT_BUSY_RENDER_MS (programs compile and buffers upload along the way, not all at the end).
+ * Once idle it runs and draws every frame again, so the picture is taken from frames drawn as usual.
+ */
+const SHOT_BUSY_STEP_MS = 50;
+const SHOT_BUSY_RENDER_MS = 4000;
+
 const TONE_MAPPINGS = {
   none: NoToneMapping,
   aces: ACESFilmicToneMapping,
@@ -250,6 +261,10 @@ export class Engine {
     this._overrideStreak = 0;
     this._size = { w: 0, h: 0, pr: 0 };
     this._last = 0;
+    this._lastRender = 0;
+    /** Frames drawn and frames stepped without drawing (screenshot mode while loading). */
+    this.renders = 0;
+    this.skippedRenders = 0;
     this._raf = 0;
     this._onFrame = (now) => this._loop(now);
     this._fallbackLights = null;
@@ -353,13 +368,17 @@ export class Engine {
     const t0 = performance.now();
     const ctx = this.ctx;
     this._checkSize();
-    this.renderer.info.reset();
+    // a step without drawing keeps the counters of the last frame drawn
+    if (render) this.renderer.info.reset();
     this.dt = dt;
     this.time += dt;
     ctx.env.advance(dt);
     this.systems.update(dt, ctx);
     this.scheduler.tick();
-    if (render) this._render(dt);
+    if (render) {
+      this._render(dt);
+      this.renders++;
+    }
     ctx.input.endFrame();
     this.frame++;
 
@@ -432,6 +451,7 @@ export class Engine {
       ready: this.isReady,
       idle: this.idle,
       frame: this.frame,
+      renders: this.renders,
       time: r2(this.time),
       fps: r2(this.stats.fps),
       frameMs: r2(this.stats.frameMs),
@@ -597,6 +617,13 @@ export class Engine {
   _loop(now) {
     if (!this.running) return;
     this._raf = requestAnimationFrame(this._onFrame);
+    let render = true;
+    if (this.shot && this.isReady && !this.idle) {
+      if (now - this._last < SHOT_BUSY_STEP_MS) return;
+      render = now - this._lastRender >= SHOT_BUSY_RENDER_MS;
+    }
+    if (render) this._lastRender = now;
+    else this.skippedRenders++;
     const elapsed = now - this._last;
     this._last = now;
     const s = this.stats;
@@ -606,7 +633,7 @@ export class Engine {
     }
     const dt = this.shot ? 1 / 60 : Math.min(this.maxDt, Math.max(0, elapsed / 1000));
     try {
-      this.step(dt);
+      this.step(dt, render);
     } catch (err) {
       // Nothing in step() should throw (systems and overrides are guarded); if the renderer itself does,
       // keep the loop alive and report once per distinct message.

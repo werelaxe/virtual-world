@@ -167,3 +167,59 @@ describe('Busy and Engine.idle', () => {
     expect(busy.count).toBe(0);
   });
 });
+
+describe('Engine frame loop in screenshot mode', () => {
+  const realRaf = globalThis.requestAnimationFrame;
+  afterEach(() => {
+    if (realRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = realRaf;
+  });
+
+  function loopStandIn(shot) {
+    globalThis.requestAnimationFrame = () => 1;
+    const steps = [];
+    const e = {
+      running: true,
+      shot,
+      isReady: true,
+      busyNow: true,
+      get idle() {
+        return !this.busyNow;
+      },
+      maxDt: 0.1,
+      _last: 0,
+      _lastRender: 0,
+      _loopErrors: null,
+      skippedRenders: 0,
+      stats: { frameMs: 0, fps: 0 },
+      step(dt, render) {
+        steps.push(render);
+      },
+    };
+    e._onFrame = (now) => Engine.prototype._loop.call(e, now);
+    return { e, steps };
+  }
+
+  it('while the world loads it steps at most every 50 ms and draws one frame in 4 s; once idle, every frame', () => {
+    const { e, steps } = loopStandIn(true);
+    for (let t = 1000; t <= 9000; t += 1000 / 60) e._onFrame(t);
+    // 8 s at 60 Hz: about 20 steps a second, 2 or 3 of them drawn
+    expect(steps.length).toBeGreaterThan(130);
+    expect(steps.length).toBeLessThan(170);
+    expect(steps.filter(Boolean).length).toBeGreaterThanOrEqual(2);
+    expect(steps.filter(Boolean).length).toBeLessThanOrEqual(3);
+    expect(e.skippedRenders).toBe(steps.filter((r) => !r).length);
+    steps.length = 0;
+    e.busyNow = false;
+    for (let k = 0; k < 30; k++) e._onFrame(9100 + (k * 1000) / 60);
+    expect(steps.length).toBe(30);
+    expect(steps.every(Boolean)).toBe(true);
+  });
+
+  it('a page that is not in screenshot mode always steps and draws', () => {
+    const { e, steps } = loopStandIn(false);
+    for (let k = 0; k < 30; k++) e._onFrame(1000 + (k * 1000) / 60);
+    expect(steps.length).toBe(30);
+    expect(steps.every(Boolean)).toBe(true);
+  });
+});
