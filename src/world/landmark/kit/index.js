@@ -43,6 +43,7 @@ const FUNCS = {
   figure: sculpture.figure, wings: sculpture.wings, horse: sculpture.horse, rider: sculpture.rider, lion: sculpture.lion,
   sphinx: sculpture.sphinx, griffin: sculpture.griffin, eagle: sculpture.eagle, vase: sculpture.vase, wreath: sculpture.wreath,
   garland: sculpture.garland, trophy: sculpture.trophy, quadriga: sculpture.quadriga, relief: sculpture.relief,
+  bust: sculpture.bust,
   // text
   text: texts.text, plaque: texts.plaque, clock: texts.clock,
 };

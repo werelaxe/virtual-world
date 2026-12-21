@@ -19,10 +19,10 @@ import {
  * roof and attic statues), 2 = medium, 3 = high (statues people walk up to).
  */
 const RES = [
-  { torsoY: [0.47, 0.56, 0.66, 0.76, 0.81, 0.85], tU: 8, headU: 7, headV: 5, limbU: 5, armSt: 0, legSt: 0, hand: 0, foot: 0, hair: 0, skirtU: 10, skirtV: 3, face: 0 },
+  { torsoY: [0.47, 0.56, 0.66, 0.76, 0.81, 0.85], tU: 8, headU: 6, headV: 5, limbU: 5, armSt: 0, legSt: 0, hand: 0, foot: 0, hair: 0, skirtU: 10, skirtV: 3, face: 0 },
   { torsoY: [0.47, 0.53, 0.6, 0.68, 0.75, 0.8, 0.845], tU: 10, headU: 9, headV: 7, limbU: 6, armSt: 1, legSt: 1, hand: 1, foot: 1, hair: 1, skirtU: 16, skirtV: 5, face: 1 },
   { torsoY: [0.465, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.71, 0.74, 0.77, 0.79, 0.81, 0.83, 0.85], tU: 16, headU: 16, headV: 12, limbU: 9, armSt: 2, legSt: 2, hand: 2, foot: 2, hair: 2, skirtU: 40, skirtV: 12, face: 2 },
-  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 26, headV: 20, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 22, face: 3 },
+  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 26, headV: 26, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 22, face: 3 },
 ];
 
 /** Detail step for a level of the Geo: `detail` 'low' (default) | 'medium' | 'high' ('full'). -1 = far. */
@@ -54,12 +54,12 @@ function bend(d, b0, deg) {
 const TORSO = {
   y: [0.46, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.72, 0.76, 0.79, 0.81, 0.83, 0.85, 0.87],
   m: {
-    a: [0.03, 0.07, 0.09, 0.09, 0.082, 0.077, 0.082, 0.092, 0.1, 0.104, 0.098, 0.076, 0.044, 0.037],
+    a: [0.03, 0.082, 0.095, 0.092, 0.082, 0.077, 0.082, 0.092, 0.1, 0.104, 0.1, 0.082, 0.046, 0.037],
     f: [0.03, 0.05, 0.06, 0.066, 0.066, 0.062, 0.064, 0.07, 0.071, 0.063, 0.052, 0.042, 0.035, 0.033],
     b: [0.03, 0.055, 0.068, 0.07, 0.06, 0.054, 0.057, 0.062, 0.066, 0.064, 0.058, 0.048, 0.036, 0.033],
   },
   w: {
-    a: [0.03, 0.077, 0.098, 0.097, 0.082, 0.069, 0.072, 0.081, 0.087, 0.089, 0.084, 0.064, 0.037, 0.032],
+    a: [0.03, 0.085, 0.1, 0.098, 0.082, 0.069, 0.072, 0.081, 0.087, 0.089, 0.086, 0.069, 0.039, 0.032],
     f: [0.03, 0.05, 0.058, 0.062, 0.06, 0.054, 0.055, 0.058, 0.056, 0.05, 0.045, 0.037, 0.031, 0.029],
     b: [0.03, 0.06, 0.076, 0.075, 0.058, 0.05, 0.052, 0.055, 0.057, 0.055, 0.049, 0.041, 0.031, 0.029],
   },
@@ -85,9 +85,11 @@ function interp(ys, vs, y) {
 export function skeleton(H, P, o) {
   const fem = !!o.female;
   const child = !!o.child;
+  // build: 'heroic' (Hercules, the Dioscuri) broadens the chest and thickens the limbs, 'slender' thins them
+  const brawn = o.build === 'heroic' ? 1.12 : o.build === 'slender' ? 0.93 : 1;
   const astride = P.astride || (P.legR[0] > 40 && P.legR[2] > 15);
-  const hipW = H * (astride ? (fem ? 0.092 : 0.082) : fem ? 0.072 : 0.066);
-  const shW = H * (fem ? 0.1 : 0.112);
+  const hipW = H * (astride ? (fem ? 0.092 : 0.082) : fem ? 0.066 : 0.06);
+  const shW = H * (fem ? 0.1 : 0.112) * (1 + (brawn - 1) * 0.6);
   const footY = H * 0.035;
   let hipY = H * 0.5;
   const sitting = P.legR[0] > 50 && P.legL[0] > 50;
@@ -183,39 +185,73 @@ export function skeleton(H, P, o) {
     arms[side] = { sh, el, wr, hand, up, fo, pn, A };
   }
   return {
-    H, fem, child, astride, hipW, shW, footY, hipY, pivot, sitting, standing, ws, contra, hipRoll, shRoll,
+    H, fem, child, brawn, astride, hipW, shW, footY, hipY, pivot, sitting, standing, ws, contra, hipRoll, shRoll,
     lean, twist, rotAt, spine, Rc, Rh, neck, headC, legs, arms, P,
   };
 }
 
 /* ------------------------------------------------------------------------------------------ torso */
 
-/** Bumps of the torso surface: [x, y, side ('f' front | 'b' back), sigma x, sigma y above, below, amplitude]. */
-function torsoBumps(fem, clothed, r) {
+/**
+ * Bumps of the torso surface: [x, y, side ('f' front | 'b' back), sigma x, sigma y above, below, amplitude];
+ * `b` scales the pectorals and the shoulder blades (the build).
+ */
+function torsoBumps(fem, clothed, r, b = 1) {
   const B = [];
   if (fem) {
     for (const s of [-1, 1]) B.push([s * 0.047, 0.737, 'f', 0.036, 0.05, 0.03, clothed ? 0.026 : 0.031]);
     B.push([0, 0.585, 'f', 0.06, 0.04, 0.05, 0.008]);
     for (const s of [-1, 1]) B.push([s * 0.046, 0.515, 'b', 0.045, 0.05, 0.03, 0.03]);
   } else {
-    for (const s of [-1, 1]) B.push([s * 0.05, 0.75, 'f', 0.048, 0.045, 0.022, clothed ? 0.006 : 0.013]);
+    // the pectorals: a full shelf with a firm lower edge
+    for (const s of [-1, 1]) B.push([s * 0.05, 0.748, 'f', 0.045, 0.04, clothed ? 0.022 : 0.016, (clothed ? 0.006 : 0.016) * b]);
     if (!clothed) B.push([0, 0.6, 'f', 0.04, 0.06, 0.05, 0.007]);
     for (const s of [-1, 1]) B.push([s * 0.045, 0.515, 'b', 0.042, 0.05, 0.03, 0.024]);
   }
   if (r >= 2) {
-    for (const s of [-1, 1]) B.push([s * 0.055, 0.77, 'b', 0.035, 0.035, 0.035, 0.006]);
+    for (const s of [-1, 1]) B.push([s * 0.055, 0.77, 'b', 0.035, 0.035, 0.035, 0.006 * b]);
     if (!clothed) B.push([0, 0.615, 'f', 0.007, 0.007, 0.007, -0.004]);
+    if (!clothed && !fem) {
+      // the obliques swelling over the hip bones, the rectus between them
+      for (const s of [-1, 1]) B.push([s * 0.074, 0.565, 'f', 0.022, 0.03, 0.018, 0.007 * b]);
+      for (const s of [-1, 1]) B.push([s * 0.024, 0.655, 'f', 0.016, 0.03, 0.04, 0.004 * b]);
+    }
   }
   return B;
+}
+
+/**
+ * Carved grooves of a bare torso (high detail): [x0, y0, x1, y1, width, depth (negative), side]. The groove of
+ * the groin running from the hip bone to the pubis (the "belt" of classical statues), the lower edge of the
+ * pectorals, the arch of the ribs, the line down the middle of the belly, the furrow of the spine.
+ */
+function torsoLines(fem, b = 1) {
+  const L = [];
+  for (const s of [-1, 1]) {
+    L.push([s * 0.088, 0.55, s * 0.02, 0.478, 0.007, -0.006 * b, 'f']);
+    if (!fem) {
+      L.push([s * 0.012, 0.708, s * 0.088, 0.738, 0.007, -0.006 * b, 'f']);
+      L.push([s * 0.012, 0.69, s * 0.072, 0.632, 0.008, -0.0028 * b, 'f']);
+    }
+  }
+  if (!fem) {
+    L.push([0, 0.625, 0, 0.705, 0.005, -0.003 * b, 'f']);
+    L.push([-0.036, 0.664, 0.036, 0.664, 0.005, -0.002 * b, 'f']);
+  }
+  L.push([0, 0.53, 0, 0.8, 0.008, -0.005, 'b']);
+  return L;
 }
 
 /**
  * Upright torso point at angle `a` (0 = front, towards +x) and height `y` (figure heights), relative to the
  * spine axis, before the bumps: `[x, z]`.
  */
-export function torsoShape(fem, a, y) {
+export function torsoShape(fem, a, y, b = 1) {
   const T = fem ? TORSO.w : TORSO.m;
-  const A = interp(TORSO.y, T.a, y), F = interp(TORSO.y, T.f, y), Bk = interp(TORSO.y, T.b, y), cz = interp(TORSO.y, TORSO.cz, y);
+  // a heroic build broadens the chest and the back, not the waist and the hips
+  const bw = 1 + (b - 1) * smooth(0.6, 0.74, y) * (1 - smooth(0.82, 0.86, y));
+  const A = interp(TORSO.y, T.a, y) * bw, F = interp(TORSO.y, T.f, y) * (1 + (bw - 1) * 0.5), Bk = interp(TORSO.y, T.b, y) * (1 + (bw - 1) * 0.6);
+  const cz = interp(TORSO.y, TORSO.cz, y);
   const s = Math.sin(a), c = Math.cos(a);
   // a superellipse: squarer chest and shoulders than an ellipse
   const p = y > 0.66 && y < 0.82 ? 0.82 : 0.92;
@@ -227,8 +263,8 @@ export function torsoShape(fem, a, y) {
  * Torso point with its bumps and drapery folds, upright, in figure heights relative to the pivot (x) and the
  * ground (y): `[x, y, z]`. `folds(a, y)` adds cloth.
  */
-function torsoPoint(fem, bumps, a, y, extra) {
-  const [x0, z0] = torsoShape(fem, a, y);
+function torsoPoint(fem, bumps, a, y, extra, lines, bw = 1) {
+  const [x0, z0] = torsoShape(fem, a, y, bw);
   const c = Math.cos(a);
   let d = 0;
   for (const b of bumps) {
@@ -237,6 +273,19 @@ function torsoPoint(fem, bumps, a, y, extra) {
     const sy = y > b[1] ? b[4] : b[5];
     const e = ((x0 - b[0]) / b[3]) ** 2 + ((y - b[1]) / sy) ** 2;
     if (e < 9) d += b[6] * Math.exp(-e) * Math.sqrt(fw);
+  }
+  if (lines) {
+    for (const l of lines) {
+      const fw = l[6] === 'f' ? c : -c;
+      if (fw <= 0.2) continue;
+      // distance to the segment in the (x, y) plane of the front (or the back)
+      const ex = l[2] - l[0], ey = l[3] - l[1];
+      const t = clamp(((x0 - l[0]) * ex + (y - l[1]) * ey) / (ex * ex + ey * ey || 1e-9), 0, 1);
+      const q = Math.hypot(x0 - l[0] - ex * t, y - l[1] - ey * t) / l[4];
+      // the groove fades out towards both of its ends
+      const endF = smooth(0, 0.15, t) * smooth(1, 0.85, t);
+      if (q < 3) d += l[5] * Math.exp(-q * q) * smooth(0.2, 0.6, fw) * (0.3 + 0.7 * endF);
+    }
   }
   d += extra;
   // push along the outward direction of the section
@@ -252,24 +301,38 @@ function torsoPoint(fem, bumps, a, y, extra) {
 export function torso(g, F, S, R, o) {
   const H = S.H;
   const clothed = !!o.cloth;
-  const bumps = torsoBumps(S.fem, clothed && !o.coat, R.r);
+  const bw = S.brawn || 1;
+  const bumps = o.coat ? [] : torsoBumps(S.fem, clothed, R.r, bw);
+  // a bare torso at high detail is sampled finer, and carved with grooves
+  const bare = !clothed && !o.coat && R.r >= 3;
+  const lines = bare ? torsoLines(S.fem, bw) : null;
   const y0 = o.y0 || 0.46;
-  const ys = R.torsoY.filter((y) => y >= y0 - 1e-6);
+  let ys = R.torsoY;
+  if (bare) {
+    ys = ys.filter((y) => y < 0.475 || y > 0.8);
+    for (let y = 0.48; y < 0.8; y += 0.0125) ys.push(y);
+    ys.sort((p, q) => p - q);
+  }
+  ys = ys.filter((y) => y >= y0 - 1e-6);
   if (ys[0] > y0 + 1e-6) ys.unshift(y0);
-  const U = R.k(R.tU);
+  const U = R.k(bare ? 32 : R.tU);
   const rows = [], cav = [];
   if (y0 < 0.47) {
     // the crotch closes in a point
     const p = S.spine([S.pivot[0], H * 0.455, 0]);
     rows.push(new Array(U).fill(p));
     cav.push(new Array(U).fill(0.5));
+  } else if (o.capBottom) {
+    // a bust: the cut under the chest is closed flat
+    rows.push(new Array(U).fill(S.spine([S.pivot[0], ys[0] * H, interp(TORSO.y, TORSO.cz, ys[0]) * H])));
+    cav.push(new Array(U).fill(0.3));
   }
   for (const y of ys) {
     const row = [], cr = [];
     for (let j = 0; j < U; j++) {
       const a = (j / U) * TAU;
       const cl = o.cloth ? o.cloth(a, y) : null;
-      const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : 0);
+      const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : 0, lines, bw);
       // between the arms and the flanks, and under the breasts, less light reaches
       const side = Math.abs(Math.sin(a));
       let cv = (cl ? cl[1] : 0) + (y > 0.68 && y < 0.79 ? 0.25 * smooth(0.8, 1, side) : 0);
@@ -287,8 +350,8 @@ export function torso(g, F, S, R, o) {
 }
 
 /** Outer radius of the bare torso along angle `a` at height `y` (figure heights, from the spine axis). */
-export function torsoRadius(fem, a, y) {
-  const [x, z] = torsoShape(fem, a, y);
+export function torsoRadius(fem, a, y, b = 1) {
+  const [x, z] = torsoShape(fem, a, y, b);
   return Math.hypot(x, z);
 }
 
@@ -309,22 +372,22 @@ export function neck(g, F, S, R, o) {
 export function arm(g, F, S, R, side, o) {
   const H = S.H;
   const A = S.arms[side];
-  const k = (S.fem ? 0.86 : 1) * (S.child ? 1.15 : 1);
+  const k = (S.fem ? 0.86 : 1) * (S.child ? 1.15 : 1) * (S.brawn || 1);
   const sl = o.sleeve || 0; // extra radius of a sleeve, figure heights
   const slEnd = o.sleeveTo === undefined ? 3 : o.sleeveTo;
   const r = (u, v) => (v + (u <= slEnd ? sl : 0)) * H;
-  const inward = norm(sub(S.neck, A.sh));
-  const s0 = madd(A.sh, inward, H * 0.025);
+  // the chain starts a little above the shoulder joint, in line with the upper arm: a bend at the shoulder
+  // would fold the rings over each other; the rounded start is the deltoid
+  const s0 = madd(A.sh, A.up, -H * 0.012);
   const pts = [s0, A.sh, A.el, A.wr];
   // stations: [u, across, front-back, shift, bulge, lobes]
   const lob = o.sleeveFolds ? { n: 5, a: 0.12 } : null;
   let st;
   if (R.r >= 2) {
     st = [
-      [0.15, r(0, 0.036 * k), r(0, 0.036 * k)],
-      [0.7, r(0.7, 0.042 * k), r(0.7, 0.043 * k)],
-      [1.0, r(1, 0.042 * k), r(1, 0.043 * k), 0, null, lob],
-      [1.35, r(1.35, 0.037 * k), r(1.35, 0.039 * k), 0, null, lob],
+      [0.75, r(0.75, 0.036 * k), r(0.75, 0.038 * k)],
+      [1.0, r(1, 0.042 * k), r(1, 0.043 * k), 0, sl ? null : [-side * 90, 0.005 * H * k, 70], lob],
+      [1.35, r(1.35, 0.037 * k), r(1.35, 0.039 * k), 0, sl ? null : [0, 0.005 * H * k, 65], lob],
       [1.65, r(1.65, 0.033 * k), r(1.65, 0.036 * k), 0.002 * H, [0, 0.004 * H * k, 70], lob],
       [2.0, r(2, 0.029 * k), r(2, 0.028 * k), 0, null, o.coat ? lob : null],
       [2.25, r(2.25, 0.031 * k), r(2.25, 0.029 * k)],
@@ -332,19 +395,31 @@ export function arm(g, F, S, R, side, o) {
       [2.92, r(2.92, 0.021 * k), r(2.92, 0.015 * k)],
       [3.0, r(3, 0.02 * k), r(3, 0.014 * k)],
     ];
-    if (o.cuff) st.splice(st.length - 1, 0, [2.86, (0.021 * k + sl + o.cuff) * H, (0.016 * k + sl + o.cuff) * H]);
+    if (o.cuff) st.splice(st.length - 2, 0, [2.86, (0.021 * k + sl + o.cuff) * H, (0.016 * k + sl + o.cuff) * H]);
   } else if (R.r === 1) {
-    st = [[0.3, r(0, 0.038 * k), r(0, 0.038 * k)], [1.0, r(1, 0.04 * k), r(1, 0.04 * k)], [1.6, r(1.6, 0.034 * k), r(1.6, 0.035 * k)], [2.0, r(2, 0.029 * k), r(2, 0.029 * k)], [2.4, r(2.4, 0.03 * k), r(2.4, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.016 * k)]];
+    st = [[0.6, r(0.6, 0.039 * k), r(0.6, 0.039 * k)], [1.0, r(1, 0.04 * k), r(1, 0.04 * k)], [1.6, r(1.6, 0.034 * k), r(1.6, 0.035 * k)], [2.0, r(2, 0.029 * k), r(2, 0.029 * k)], [2.4, r(2.4, 0.03 * k), r(2.4, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.016 * k)]];
   } else {
-    st = [[0.5, r(0, 0.04 * k), r(0, 0.04 * k)], [1.7, r(1.7, 0.034 * k), r(1.7, 0.034 * k)], [2.2, r(2.2, 0.029 * k), r(2.2, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.017 * k)]];
+    st = [[0.8, r(0.8, 0.04 * k), r(0.8, 0.04 * k)], [1.7, r(1.7, 0.034 * k), r(1.7, 0.034 * k)], [2.2, r(2.2, 0.029 * k), r(2.2, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.017 * k)]];
+  }
+  // the front of the upper arm turns into the palm side of the forearm gradually: a sudden change of the ring's
+  // reference would twist the tube at the elbow
+  // a sharply bent elbow folds rings that sit close to it on the inside of the bend: at low resolution keep only
+  // the ring at the joint itself
+  if (R.r <= 1 && dot(A.up, A.fo) < 0.5) {
+    st = st.filter((x) => Math.abs(x[0] - 2) > 0.45);
+    st.push([2.0, r(2, 0.03 * k), r(2, 0.03 * k)]);
+    st.sort((a, b) => a[0] - b[0]);
   }
   const front = mv(S.Rc, [0, 0, 1]);
-  const refAt = (u) => (u < 1.9 ? perp(front, A.up, A.pn) : A.pn);
+  const ref1 = perp(front, A.up, A.pn);
+  const ref2 = dot(ref1, A.pn) < 0 ? mul(A.pn, -1) : A.pn;
+  const refAt = (u) => norm(add(mul(ref1, 1 - smooth(1.5, 2.4, u)), mul(ref2, smooth(1.5, 2.4, u))), ref2);
   tube(g, F, pts, st, {
     seg: R.k(R.limbU),
     refAt,
     startCap: true,
-    endCap: 'pole',
+    capRings: R.r >= 2 ? 2 : R.r === 1 ? 1 : 0,
+    endCap: R.r <= 0 ? true : 'pole',
     cav: (u, a) => (u < 1.2 ? 0.25 * smooth(0.3, 1, -Math.sin(a) * side) : 0) + (Math.abs(u - 2) < 0.15 ? 0.2 : 0),
   });
 }
@@ -353,7 +428,7 @@ export function arm(g, F, S, R, side, o) {
 export function leg(g, F, S, R, side, o) {
   const H = S.H;
   const l = S.legs[side];
-  const k = S.child ? 1.2 : 1;
+  const k = (S.child ? 1.2 : 1) * (1 + ((S.brawn || 1) - 1) * 0.7);
   const fem = S.fem;
   const tr = o.trousers || 0;
   const from = o.from === undefined ? 0 : o.from; // start station (a tunic hides the top of the thigh)
@@ -363,12 +438,12 @@ export function leg(g, F, S, R, side, o) {
   const T = (u, rx, rz, off, bulge) => [u, (rx * k + tr) * H, (rz * k + tr) * H, (off || 0) * H * (tr ? 0.3 : 1), tr ? null : bulge];
   if (R.r >= 2) {
     st = fem
-      ? [T(0, 0.066, 0.066), T(0.25, 0.062, 0.063), T(0.55, 0.054, 0.055, 0.002), T(0.85, 0.042, 0.043), T(1.0, 0.037, 0.039, 0, [0, 0.006 * H, 55]), T(1.15, 0.035, 0.037, -0.005), T(1.38, 0.036, 0.04, -0.01), T(1.62, 0.03, 0.031, -0.005), T(1.86, 0.021, 0.023), T(2.0, 0.019, 0.022)]
-      : [T(0, 0.062, 0.062), T(0.25, 0.059, 0.061), T(0.55, 0.052, 0.055, 0.003), T(0.85, 0.042, 0.044), T(1.0, 0.038, 0.04, 0, [0, 0.007 * H, 55]), T(1.15, 0.036, 0.039, -0.006), T(1.38, 0.039, 0.044, -0.012), T(1.62, 0.032, 0.034, -0.006), T(1.86, 0.023, 0.025), T(2.0, 0.021, 0.024)];
+      ? [T(0, 0.036, 0.036), T(0.12, 0.06, 0.062), T(0.25, 0.061, 0.062), T(0.55, 0.054, 0.055, 0.002), T(0.85, 0.042, 0.043), T(1.0, 0.037, 0.039, 0, [0, 0.006 * H, 55]), T(1.15, 0.035, 0.037, -0.005), T(1.38, 0.036, 0.04, -0.01), T(1.62, 0.03, 0.031, -0.005), T(1.86, 0.021, 0.023), T(2.0, 0.019, 0.022)]
+      : [T(0, 0.032, 0.032), T(0.12, 0.056, 0.058), T(0.25, 0.057, 0.06), T(0.55, 0.052, 0.055, 0.003), T(0.85, 0.042, 0.044), T(1.0, 0.038, 0.04, 0, [0, 0.007 * H, 55]), T(1.15, 0.036, 0.039, -0.006), T(1.38, 0.039, 0.044, -0.012), T(1.62, 0.032, 0.034, -0.006), T(1.86, 0.023, 0.025), T(2.0, 0.021, 0.024)];
   } else if (R.r === 1) {
-    st = [T(0, 0.06, 0.06), T(0.5, 0.052, 0.054), T(1.0, 0.038, 0.04), T(1.35, 0.038, 0.042, -0.01), T(1.75, 0.026, 0.028), T(2.0, 0.021, 0.023)];
+    st = [T(0, 0.036, 0.036), T(0.15, 0.056, 0.056), T(0.5, 0.051, 0.053), T(1.0, 0.038, 0.04), T(1.35, 0.038, 0.042, -0.01), T(1.75, 0.026, 0.028), T(2.0, 0.021, 0.023)];
   } else {
-    st = [T(0, 0.058, 0.058), T(1.0, 0.04, 0.04), T(1.4, 0.037, 0.04, -0.008), T(2.0, 0.022, 0.024)];
+    st = [T(0, 0.045, 0.045), T(1.0, 0.04, 0.04), T(1.4, 0.037, 0.04, -0.008), T(2.0, 0.022, 0.024)];
   }
   st = st.filter((s) => s[0] >= from - 1e-6);
   tube(g, F, pts, st, {
@@ -562,8 +637,9 @@ function headDims(S) {
 }
 
 /** Monotone row mapping: more rows across the face. */
-function phiOf(t) {
-  const ks = [[0, -Math.PI / 2], [0.12, -1.12], [0.72, 0.4], [1, Math.PI / 2]];
+function phiOf(t, face = 0) {
+  // with a carved face, the rows crowd between the chin and the eyes (lips, nostrils, the sockets)
+  const ks = face >= 2 ? [[0, -Math.PI / 2], [0.1, -1.15], [0.22, -0.95], [0.6, -0.2], [0.78, 0.45], [1, Math.PI / 2]] : [[0, -Math.PI / 2], [0.12, -1.12], [0.72, 0.4], [1, Math.PI / 2]];
   for (let i = 1; i < ks.length; i++) if (t <= ks[i][0]) return ks[i - 1][1] + ((t - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0])) * (ks[i][1] - ks[i - 1][1]);
   return Math.PI / 2;
 }
@@ -601,11 +677,15 @@ function beardAt(th, Y, curl) {
   const at = Math.abs(th);
   if (at > 1.9) return 0;
   const below = smooth(-0.05, -0.3, Y) * smooth(1.9, 1.3, at); // cheeks and jaw
-  const lips = at < 0.32 && Y < -0.42 && Y > -0.66 ? 1 : 0; // the mouth stays free
-  const mous = at < 0.36 && Y > -0.52 && Y < -0.36 ? 0.06 : 0;
+  // the lips stay free in a small soft window (a deep square hole reads as a shouting mouth); the moustache
+  // covers the upper lip
+  const lips = smooth(0.22, 0.1, at) * smooth(-0.7, -0.64, Y) * smooth(-0.48, -0.53, Y);
+  // the beard thins round the mouth, so the opening has no deep walls
+  const near = smooth(0.45, 0.2, at) * smooth(-0.82, -0.66, Y) * smooth(-0.42, -0.5, Y);
+  const mous = at < 0.36 && Y > -0.5 && Y < -0.36 ? 0.06 * smooth(0.36, 0.2, at) + 0.02 : 0;
   if (below <= 0 && !mous) return 0;
   const c = curl ? 0.5 + 0.5 * Math.sin(th * 13 + Y * 7) * Math.sin(Y * 17) : 0.5;
-  return Math.max(below * (1 - lips) * (0.09 + 0.05 * c), mous);
+  return Math.max(below * (1 - lips) * (1 - 0.85 * near) * (0.09 + 0.05 * c), mous);
 }
 
 /**
@@ -624,7 +704,7 @@ export function head(g, F, S, R, o) {
   const face = R.face;
   const rows = [], cav = [];
   for (let i = 0; i <= V; i++) {
-    const ph = phiOf(i / V);
+    const ph = phiOf(i / V, face);
     const cp = Math.cos(ph), Y = Math.sin(ph);
     const row = [], cr = [];
     for (let j = 0; j < U; j++) {
@@ -648,17 +728,21 @@ export function head(g, F, S, R, o) {
         const nose = 0.0105 * ramp * ex(th, mix(0.085, 0.14, smooth(-0.1, -0.36, Y)));
         d += nose;
         if (face >= 2) {
-          const brow = 0.0032 * ex(Y - 0.17, 0.07) * smooth(0.8, 0.3, at);
-          const sock = -0.0046 * Math.exp(-(((at - 0.33) / 0.17) ** 2 + ((Y - 0.03) / 0.12) ** 2));
-          const ball = 0.0024 * Math.exp(-(((at - 0.33) / 0.09) ** 2 + ((Y - 0.02) / 0.065) ** 2));
+          // the brow overhangs deep sockets (what makes a face read from the street), the lips are one soft
+          // mound with a thin line across it, the chin is firm
+          const brow = 0.004 * ex(Y - 0.17, 0.075) * smooth(0.8, 0.3, at);
+          const sock = -0.006 * Math.exp(-(((at - 0.33) / 0.16) ** 2 + ((Y - 0.03) / 0.12) ** 2));
+          const ball = 0.0026 * Math.exp(-(((at - 0.33) / 0.09) ** 2 + ((Y - 0.02) / 0.07) ** 2));
           const cheek = 0.0024 * Math.exp(-(((at - 0.56) / 0.2) ** 2 + ((Y + 0.17) / 0.15) ** 2));
-          const lipU = 0.0026 * Math.exp(-((th / 0.2) ** 2 + ((Y + 0.5) / 0.05) ** 2));
-          const lipL = 0.0028 * Math.exp(-((th / 0.17) ** 2 + ((Y + 0.6) / 0.05) ** 2));
-          const mouth = -0.0019 * Math.exp(-((th / 0.19) ** 2 + ((Y + 0.552) / 0.022) ** 2));
-          const chin = 0.0042 * Math.exp(-((th / 0.23) ** 2 + ((Y + 0.8) / 0.12) ** 2));
+          const lipU = 0.0018 * Math.exp(-((th / 0.22) ** 2 + ((Y + 0.5) / 0.07) ** 2));
+          const lipL = 0.0022 * Math.exp(-((th / 0.18) ** 2 + ((Y + 0.6) / 0.06) ** 2));
+          const mouth = -0.0008 * Math.exp(-((th / 0.17) ** 2 + ((Y + 0.552) / 0.03) ** 2));
+          const chin = 0.0045 * Math.exp(-((th / 0.23) ** 2 + ((Y + 0.8) / 0.12) ** 2));
           const temple = -0.002 * Math.exp(-(((at - 0.95) / 0.2) ** 2 + ((Y - 0.2) / 0.2) ** 2));
           d += brow + sock + ball + cheek + lipU + lipL + mouth + chin + temple;
-          cv += clamp(-sock / 0.0046, 0, 1) * 0.55 + clamp(-mouth / 0.0019, 0, 1) * 0.4 + (Y < -0.36 && Y > -0.46 && at < 0.2 ? 0.35 : 0);
+          // the shade of the sockets under the brow, a thin line between the lips, the nostrils: a dark patch under
+          // the nose would read as an open mouth from the street
+          cv += clamp(-sock / 0.006, 0, 1) * 0.5 + (Math.abs(Y + 0.552) < 0.03 && at < 0.15 ? 0.25 : 0) + (Y < -0.4 && Y > -0.44 && at < 0.12 ? 0.12 : 0);
         } else {
           d += 0.0025 * ex(Y + 0.78, 0.14) * ex(th, 0.25) - 0.002 * Math.exp(-(((at - 0.33) / 0.18) ** 2 + ((Y - 0.03) / 0.14) ** 2));
         }
@@ -721,9 +805,11 @@ export function hair(g, F, S, R, o) {
         const x = rx * X * jaw, y = ry * Y, z = rz * Zf * (Zf < 0 ? 1.08 : 1) + rz * 0.16 * smooth(-0.35, -1, Y) * (Zf > -0.2 ? 1 : 0.4);
         const nl = norm([x / (rx * rx), y / (ry * ry), z / (rz * rz)]);
         const t = fn(th, Y, X, Zf);
-        const d = t * ry;
+        // where there is no hair the shell sinks under the skin: lying on the bare ellipsoid it would fill the
+        // eye sockets and cover the lips with a dark film
+        const d = (t > 0.005 ? t : -0.13) * ry;
         row.push(add(C, mv(M, [(x + nl[0] * d) * H, (y + nl[1] * d) * H, (z + nl[2] * d) * H])));
-        cr.push(t > 0.02 ? 0.35 * clamp(1 - (t - 0.06) / 0.1, 0, 1) : 0.6);
+        cr.push(t > 0.02 ? 0.35 * clamp(1 - (t - 0.06) / 0.1, 0, 1) : 0.35);
       }
       if (Math.abs(Math.abs(ph) - Math.PI / 2) < 1e-6) for (let j = 1; j < U; j++) row[j] = row[0];
       rows.push(row);
@@ -756,8 +842,16 @@ export function hair(g, F, S, R, o) {
           const sh = S.spine([S.pivot[0] + s * (0.05 + 0.012 * i) * H, H * (0.8 - 0.02 * i), H * (0.03 - 0.035 * i)]);
           const mid = add(lerpP(top, sh, 0.5), [s * H * 0.006, 0, H * 0.008]);
           const end = add(sh, [s * H * 0.004, -H * (style === 'bun' ? 0.03 : 0.05), H * 0.012]);
-          const r0 = H * 0.009;
-          tube(g, F, [top, mid, sh, end], [[0, r0, r0], [1, r0 * 1.15, r0 * 0.9, 0, null, { n: 4, a: 0.2 }], [2, r0 * 1.05, r0 * 0.85, 0, null, { n: 4, a: 0.2 }], [3, r0 * 0.45, r0 * 0.4]], { seg: 6, ref: mv(M, [0, 0, 1]), startCap: 'pole', endCap: true, capRings: 1, cav: () => 0.2 });
+          // a twisted ringlet (a smooth tube reads as a rope): a two-lobed section turning along the lock
+          const r0 = H * 0.0075;
+          const st = [];
+          const nS = R.r >= 3 ? 12 : 4;
+          for (let q = 0; q <= nS; q++) {
+            const u = (3 * q) / nS;
+            const taper = q === nS ? 0.45 : 1 - 0.25 * (u / 3);
+            st.push([u, r0 * taper * 1.1, r0 * taper * 0.85, 0, null, R.r >= 3 ? { n: 2, a: 0.3, ph: u * 2.4 + i } : { n: 4, a: 0.15 }]);
+          }
+          tube(g, F, [top, mid, sh, end], st, { seg: 6, ref: mv(M, [0, 0, 1]), startCap: 'pole', endCap: true, capRings: 1, cav: () => 0.25 });
         }
       }
     }
@@ -794,7 +888,7 @@ export function headdress(g, F, S, R, type, o = {}) {
   const lift = o.hair && o.hair !== 'short' && o.hair !== 'bald' ? 1.12 : 1.04;
   if (type === 'helmet') {
     // a classical helmet: a bowl over the skull, a brim at the brow, a crest from front to back
-    const U = R.r >= 2 ? R.k(16) : 7, V = R.r >= 2 ? 7 : 3;
+    const U = R.r >= 2 ? R.k(16) : R.r === 1 ? 7 : 6, V = R.r >= 2 ? 7 : R.r === 1 ? 3 : 2;
     const rows = [];
     for (let i = 0; i <= V; i++) {
       const ph = -0.32 + ((Math.PI / 2 + 0.32) * i) / V;
@@ -810,14 +904,15 @@ export function headdress(g, F, S, R, type, o = {}) {
       rows.push(row);
     }
     grid(g, F, rows, { closed: true });
-    // the crest
+    // the crest (at the mid level the bowl alone)
+    if (R.r <= 0) return;
     const crest = [];
-    const n = R.r >= 2 ? 8 : 4;
+    const n = R.r >= 2 ? 8 : R.r === 1 ? 4 : 3;
     for (let i = 0; i <= n; i++) {
       const a = -0.35 + (i / n) * (Math.PI + 0.5);
       crest.push(P(0, ry * 1.12 * Math.sin(Math.min(a, Math.PI - 0.2)) * 0.95 + ry * 0.35, rz * 1.15 * Math.cos(a)));
     }
-    tube(g, F, crest, crest.map((_, i) => [i, H * 0.006, H * (0.018 - 0.006 * Math.abs(i / n - 0.4)), 0]), { seg: 5, ref: mv(M, [0, 1, 0]), startCap: true, endCap: true, capRings: 1 });
+    tube(g, F, crest, crest.map((_, i) => [i, H * 0.006, H * (0.018 - 0.006 * Math.abs(i / n - 0.4)), 0]), { seg: 5, ref: mv(M, [0, 1, 0]), startCap: true, endCap: true, capRings: R.r >= 1 ? 1 : 0 });
     return;
   }
   if (R.r <= 1) {
@@ -841,7 +936,7 @@ export function headdress(g, F, S, R, type, o = {}) {
       const peak = crown ? 0.5 + 0.5 * Math.cos(a * 6) : Math.exp(-((a / 0.4) ** 2));
       pts.push([a, peak]);
     }
-    const ringAt = (h, out) => pts.map(([a, pk]) => P(rx * lift * out * Math.sin(a), ry * (0.38 + h * (crown ? 0.45 : 0.35) * (crown ? 0.4 + 0.6 * pk : pk)), rz * lift * out * Math.cos(a)));
+    const ringAt = (h, out) => pts.map(([a, pk]) => P(rx * lift * out * Math.sin(a), ry * (0.38 + h * (crown ? 0.45 : 0.35) * (crown ? 0.4 + 0.6 * pk : 0.3 + 0.7 * pk)), rz * lift * out * Math.cos(a)));
     const rows = [ringAt(0, 1.0), ringAt(0.15, 1.03), ringAt(1, 1.02), ringAt(1, 0.97), ringAt(0, 0.97)];
     if (crown) {
       for (const r of rows) r.pop();

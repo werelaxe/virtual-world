@@ -31,7 +31,7 @@ export const meta = {
   studio: { detail: [1.5, 16, 6, 62, 12, 6] },
 };
 
-const WALL = '#E8D08C', TRIM = '#F1EDE2', PLINTH = '#A8938B', ROOF = '#6E7478', COPPER = '#2B2B28';
+const WALL = '#E8D08C', TRIM = '#F1EDE2', PLINTH = '#A8938B', ROOF = '#6E7478', COPPER = '#555843';
 /** The wings and the two arches (drawn by hand). */
 const WINGS = [-1453436, 309796655, -1453435, 102253360];
 const FIRST_ARCH = 100016301, SECOND_ARCH = 102048766;
@@ -168,7 +168,9 @@ export function build(k, env) {
     rustic: M.rustic(WALL, 0.55),
     trim: k.mat(K.plaster, TRIM),
     plinth: k.mat(K.stone, PLINTH, { pattern: 'ashlar', param: 40 }),
-    copper: k.mat(K.bronze, COPPER),
+    // the hammered copper of the chariot, the Glories, the warriors and the trophies: dark green-brown patina,
+    // greener in the folds (a dull patina, not polished metal, so that it is not a black cut-out against the sky)
+    copper: k.mat(K.patina, COPPER),
     roof: M.roof(ROOF),
   };
   // the vault of the arch brighter than the walls at night (life.md §10.2) [E]

@@ -105,6 +105,7 @@ one draw call. `k.M`: `plaster(hex)`, `trim`, `yellow`, `rustic(hex, course)`, `
 `stone(hex)`, `granitePolished` `#8E4A45`, `graniteRed` `#A0685E`, `granitePink`, `granitePinkBlocks`,
 `graniteGrey`, `graniteGreyRough`, `pudost`, `limestone`, `marble`, `marbleOf(hex)`, `brick`, `brickOf(hex)`,
 `bronze` `#3B3A33`, `copperDark`, `patina`, `iron`, `roof(hex)`, `roofGrey`, `roofGreen`, `roofRed`,
+`statueMarble`, `statueBronze` (statues, §3.7),
 `metal(hex)`, `gold` (mirrors sun and sky; floodlit 1.6x), `goldRibs(n)`, `glass`, `lamp` (glows when the street
 lamps are on), `glazed(hex)`, `wood(hex)`, `flat(hex)`. Your dossier's hex wins: `M.plaster('#9CC4B4')`.
 
@@ -169,15 +170,53 @@ windows near, flat windows mid, shader windows far. Returns `{ top, wallTop, lev
 
 ### 3.7 Sculpture (kit/sculpture.js)
 
-`figure({ h, pose, robe, cloak, wings, halo, helmet, female, holdR, holdL, plinth })` → `{ handR, handL, head, top }`;
-poses in `k.POSES` (`stand contrapposto pointUp blessing orant atlas stride victory trumpet ride command sit drive`)
-or `{ base, armR: [raise, out, elbow], legL: [...], bow, lean, twist, look }`. `wings({ h, span, raise, sweep })`,
-`horse({ h, pose })` (`k.HORSE_POSES`: stand walk trot rear prance), `rider({ h, pose, rider })`,
-`lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`, `sphinx({ l, crown })`, `griffin({ h, wingMat })`,
-`eagle({ h, heads: 1|2|3, crown, spread })`, `vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`,
-`wreath({ r, thick })`, `garland(g, a, b, sag, r)`, `trophy({ h })`, `quadriga({ h, horses, figure, attendants })`,
-`relief({ w, h, x, y, z, figures, seed, frame, depth })`. Flatten a figure into a high relief with
-`g.push().scale(1, 1, 0.3)`. Statues out of reach: `g.withLod('mid', () => g.figure(...))`.
+**Figures.** `figure({ h, pose, detail, female, child, build, robe, mantle, cloak, fur, hair, beard, headdress,
+helmet, halo, wings, holdR, holdL, support, seat, plinth, seed, finish })` → `{ handR, handL, head, top }`.
+The full option list is the JSDoc of `figure` (kit/sculpture.js); the code is in kit/figure/ (`body.js` the
+skeleton, lofted torso and limbs, face, hands, feet and hair; `drapery.js` the clothes; `attributes.js` what the
+hands hold; `mesh.js` the lofting helpers). Look at `npm run lm -- sculpture-demo`: a catalogue of calls.
+
+- Body: an eight-head canon, smooth lofted torso and limbs (pecs, ribs, abdomen, spine on a nude), a face with
+  sockets, nose, lips and ears, hands with grouped fingers, feet with toes or sandals. `female`, `child` (a
+  putto), `build: 'heroic' | 'slender'`.
+- Pose: a name from `k.POSES` — `stand contrapposto allegory handOnBreast holdHip holdChest raiseArm
+  leanColumn seated striding pointUp blessing orant atlas stride victory trumpet ride command sit drive` — or
+  `{ base, armR: [raise, out, elbow] | { to, pole, hand }, legR: [forward, knee, out], lean, twist, bow, look,
+  contra, hips, shoulders, weight }`. Contrapposto follows from the legs (the straight leg carries the weight).
+- Clothes: `robe: 'long'` (the default: a chiton to the feet, folds breaking over them, girdled high),
+  `'short'` (a belted tunic), `'none'` (nude), `'coat'` (19th-century coat, trousers, shoes; `fur: true` for a
+  fur collar and edges, Krylov); `mantle: true | 'L' | 'R' | { over, hem, cascade }` (a himation across the body
+  with a pleated cascade; with `robe: 'none'` a half-draped figure); `cloak` (a monument's cloak).
+- Head: `hair: 'bun' | 'parted' | 'curls' | 'short' | 'locks' | 'long' | 'bald'`, `beard: true | 'short' |
+  'long'`, `headdress: 'diadem' | 'wreath' | 'feathers' | 'helmet' | 'crown' | 'veil' | 'cap'`, `halo`, `wings`.
+- Attributes (`holdR` / `holdL`, a name or `{ type, h, open, up, ground, ... }`): cross, staff, spear, banner,
+  trident, sword, shield, club, torch, trumpet, wreath, flowers, garland, cornucopia, branch, palm, scroll, book,
+  mirror, scales, sceptre, globe, lyre, mask, vessel, urn, jug, amphora, serpent, sickle, sheaf, lionskin, owl,
+  eagle, putto. `support: 'stump' | 'column'`, `seat: true | 'block' | 'rock'`.
+- Make statues differ: subject, pose, clothes, hair, headdress, attributes and `seed` (folds) per statue; the
+  `allegory` pose is one composition (horn of plenty at the hip, hand at the breast), not the default for all.
+- `bust({ h, socle, female, hair, beard, headdress, drape, clothed, look, detail })`: a bust on a round socle.
+
+**Detail and budget.** `detail: 'low'` (the default, so attic, roof, chariot and relief figures stay as cheap
+as before: about 700–1 200 near, 300–500 mid, 36 far), `'medium'` (about 5 500 near), `'high'` (or `'full'`:
+7 000–13 500 near; a nude or a plain robe at the low end, a mantle, a beard and two attributes at the high end).
+The mid level of a high figure is the low figure (about 700–900); far is a 36-triangle silhouette. A busy model
+stays under the 300 000 near cap only with about 20 high figures, so: `'high'` for the statues people walk up to
+(a monument, the few at a garden's main alley), `'medium'` for rows of garden statues (Summer Garden), `'low'` for
+everything above eye level. A bust: low 500, medium about 1 600, high about 3 600.
+
+**Materials.** `M.statueMarble` (warm white Carrara) and `M.statueBronze` (dark green-brown patina). The figure
+adds its own finish to the current material: cavity darkening in the folds, the eyes and under the chin, faint
+grey weathering on marble, worn highlights on bronze (`finish: false` turns it off). Figures in `M.marble` or
+`M.bronze` (older landmarks) keep their base colour and get the same finish.
+
+**Other sculpture.** `wings({ h, span, raise, sweep })`, `horse({ h, pose })` (`k.HORSE_POSES`: stand walk trot
+rear prance), `rider({ h, pose, rider })`, `lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`,
+`sphinx({ l, crown })`, `griffin({ h, wingMat })`, `eagle({ h, heads: 1|2|3, crown, spread })`,
+`vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`, `wreath({ r, thick })`, `garland(g, a, b, sag, r)`,
+`trophy({ h })`, `quadriga({ h, horses, figure, attendants })`, `relief({ w, h, x, y, z, figures, seed, frame,
+depth })`. Flatten a figure into a high relief with `g.push().scale(1, 1, 0.3)`. Statues out of reach:
+`g.withLod('mid', () => g.figure(...))`.
 
 ### 3.8 Inscriptions and clocks (kit/text.js)
 

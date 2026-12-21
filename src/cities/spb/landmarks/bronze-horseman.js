@@ -163,9 +163,16 @@ export function build(k, env) {
       pose: { base: 'rear', pitch: 38, FL: [72, -115], FR: [55, -100], HL: [16, -22], HR: [6, -8], neck: 24, turn: 7 },
       tail: false,
       rider: {
+        // Peter in a loose Russian shirt and a cloak flowing back over the croup, bareheaded with long curls under
+        // a laurel wreath; the right arm stretched out over the river, palm down; the left hand on the reins
         pose: { base: 'command', armR: [84, 22, 4], armL: [30, 15, 70], look: -6, lean: -4 },
+        handR: 'open',
         cloak: true,
         robe: 'short',
+        hair: 'curls',
+        headdress: 'wreath',
+        detail: 'high',
+        seed: 17,
         h: H * 1.16,
       },
     });

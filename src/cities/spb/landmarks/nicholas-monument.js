@@ -42,21 +42,23 @@ function tier(g, profile, kx = KX, segs = g.seg(48, 24, 10)) {
   g.pop();
 }
 
-/** A seated bronze woman at a corner of the pedestal, facing outwards. */
+/**
+ * A seated bronze woman at a corner of the pedestal, facing outwards (Zaleman's virtues, said to carry the
+ * likenesses of the empress and the daughters): each her own attribute, headdress and turn of the head.
+ */
 function virtue(g, k, i) {
-  const holds = [
-    { holdR: 'sword', holdL: 'shield' }, // Strength
-    { holdR: 'branch' }, // Wisdom
-    { holdR: 'sword' }, // Justice
-    { holdR: 'cross' }, // Faith
+  const who = [
+    // Strength: a helmet, a sword upright in the right hand, the left on a shield standing beside her
+    { holdR: { type: 'sword', up: true }, holdL: 'shield', headdress: 'helmet', hair: 'bun', mantle: 'L', armR: [62, 30, 45], armL: [28, 50, 60], look: -12 },
+    // Wisdom: a mirror held up in the right hand, a serpent coiled on the left arm, a diadem
+    { holdR: 'mirror', holdL: 'serpent', headdress: 'diadem', hair: 'parted', mantle: 'R', armR: [70, 18, 95], armL: [22, 40, 70], look: 10 },
+    // Justice: the scales raised in the left hand, a sword lowered in the right, a veil
+    { holdL: 'scales', holdR: { type: 'sword', down: true }, headdress: 'veil', hair: 'parted', mantle: 'L', armR: [22, 30, 30], armL: [80, 25, 50], look: -8 },
+    // Faith: a cross held against the shoulder, an open book on the knee, the head bowed
+    { holdR: 'cross', holdL: { type: 'book', open: true }, headdress: 'veil', hair: 'bun', mantle: 'R', armR: [75, 15, 70], armL: [25, 30, 72], look: 6, bow: 16 },
   ][i];
-  const arms = [
-    { armR: [70, 30, 40], armL: [35, 45, 70] },
-    { armR: [55, 20, 80], armL: [20, 40, 70] },
-    { armR: [80, 25, 30], armL: [25, 35, 75] },
-    { armR: [95, 15, 60], armL: [30, 45, 80] },
-  ][i];
-  g.figure({ h: 4.0, pose: { base: 'sit', ...arms, bow: 8, look: i % 2 ? 10 : -10 }, female: true, robe: 'long', cloak: true, ...holds });
+  const { armR, armL, look, bow, ...dress } = who;
+  g.figure({ h: 4.0, pose: { base: 'seated', armR, armL, bow: bow || 8, look }, female: true, robe: 'long', detail: 'high', seed: 31 + i * 7, ...dress });
 }
 
 /** One of the four reliefs, on a flat panel let into the crimson body (facing +z of the current frame). */
@@ -158,7 +160,9 @@ export function build(k, env) {
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
     crimson: k.mat(k.KIND.polished, '#7A3B3F', { flood: 0.5 }),
     marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
-    bronze: k.mat(k.KIND.bronze, '#3A3830'),
+    // dark bronze with a brown-green patina: a dull patina material, so that the statue and the virtues read as
+    // bronze, not as black cut-outs (near-black metal `#3A3830` did) [E]
+    bronze: k.mat(k.KIND.patina, '#4C4939'),
   };
 
   /* the grey Serdobol granite: three steps and the socle */
@@ -224,7 +228,8 @@ export function build(k, env) {
     fineRider(g, {
       h: H,
       pose: { pitch: 24, FL: [62, -105], FR: [40, -80], HL: [12, -18], HR: [2, -6], neck: 22 },
-      rider: { pose: { base: 'ride', armR: [30, 25, 75], armL: [40, 20, 65], lean: -4 }, helmet: true, cloak: false, robe: 'short', h: H * 1.12 },
+      // Horse Guards uniform: a tunic coat with a sash, the high helmet with the eagle crest, the sabre at the side
+      rider: { pose: { base: 'ride', armR: [30, 25, 75], armL: [40, 20, 65], lean: -4 }, helmet: true, cloak: false, robe: 'coat', coatLen: 0.3, hair: 'short', detail: 'high', seed: 5, h: H * 1.12 },
     });
   if (g.mid) g.withLod('far', statue);
   else statue();

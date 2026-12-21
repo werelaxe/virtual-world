@@ -395,6 +395,56 @@ const HEAD = [
   [1.003, 0.005, 0.007, -0.008],
 ];
 
+/** The torso table at height `y` (in H): `[half width, half depth, forward offset]`, linearly interpolated. */
+function torsoAt(y) {
+  let i = 0;
+  while (i < TORSO.length - 2 && TORSO[i + 1][0] < y) i++;
+  const a = TORSO[i], b = TORSO[i + 1];
+  const t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
+  return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
+}
+
+/**
+ * The carved anatomy of the athlete's torso (near level only): pectorals, the six blocks of the abdomen, the
+ * iliac crests over the hips ("the belt of Apollo"), the collarbones, the shoulder blades, the long back muscles
+ * either side of the spine and the buttocks. Each is a small spindle sunk into the torso skin, so that its edge
+ * makes the crease a sculptor cuts; they follow the torso into the pose (`torsoPt`, the chest and pelvis turns).
+ */
+function anatomy(g, H, torsoPt, fOf, sideAt, Rc, Rp) {
+  const front = (y) => { const t = torsoAt(y); return t[2] + t[1]; };
+  const back = (y) => { const t = torsoAt(y); return t[2] - t[1]; };
+  const bump = (c, dir, l, w, d, side) => {
+    const u = norm(dir, [0, 1, 0]);
+    organicLoft(g, [
+      sec(madd(c, u, -l), w * 0.2, d * 0.2),
+      sec(madd(c, u, -l * 0.55), w * 0.82, d * 0.8),
+      sec(c, w, d),
+      sec(madd(c, u, l * 0.55), w * 0.82, d * 0.8),
+      sec(madd(c, u, l), w * 0.2, d * 0.2),
+    ], { side, n: 10, steps: 1, e: 2 });
+  };
+  const up = mv(Rc, [0, 1, 0]);
+  for (const sx of [-1, 1]) {
+    // the pectorals: broad flat masses from the breastbone to the armpit, their lower edge a firm crease
+    const yp = 0.742;
+    bump(torsoPt(sx * 0.054, yp, front(yp) - 0.02, fOf(yp)), mv(Rc, [sx, -0.32, 0]), 0.052 * H, 0.03 * H, 0.022 * H, up);
+    // the abdomen: three pairs of blocks either side of the midline
+    for (const [y, w] of [[0.69, 0.017], [0.655, 0.018], [0.618, 0.019]]) {
+      bump(torsoPt(sx * 0.025, y, front(y) - 0.011, fOf(y)), mv(Rc, [0, 1, 0]), 0.016 * H, w * H, 0.013 * H, sideAt(y));
+    }
+    // the iliac crest and the oblique over it, running down and in towards the groin
+    bump(torsoPt(sx * 0.074, 0.565, front(0.565) - 0.026, 0), mv(Rp, [sx * 0.55, 0.8, -0.1]), 0.045 * H, 0.016 * H, 0.016 * H, mv(Rp, [0, 0, 1]));
+    // the collarbone, from the breastbone to the point of the shoulder
+    g.tube({ path: [torsoPt(sx * 0.014, 0.808, front(0.808) - 0.008, 1), torsoPt(sx * 0.06, 0.814, front(0.808) - 0.012, 1), torsoPt(sx * 0.104, 0.806, 0.004, 1)], radii: [0.006 * H, 0.007 * H, 0.008 * H], segments: 5 });
+    // the shoulder blade, its lower point towards the spine
+    bump(torsoPt(sx * 0.062, 0.75, back(0.75) + 0.016, fOf(0.75)), mv(Rc, [sx * 0.25, 1, 0]), 0.045 * H, 0.032 * H, 0.014 * H, mv(Rc, [1, 0, 0]));
+    // the long back muscles either side of the spine, so that the spine lies in a furrow
+    bump(torsoPt(sx * 0.024, 0.6, back(0.6) + 0.015, fOf(0.6)), mv(Rc, [0, 1, 0]), 0.075 * H, 0.016 * H, 0.016 * H, sideAt(0.6));
+    // the buttock
+    bump(torsoPt(sx * 0.046, 0.488, back(0.488) + 0.028, 0), mv(Rp, [sx * 0.15, 1, 0]), 0.042 * H, 0.042 * H, 0.032 * H, mv(Rp, [1, 0, 0]));
+  }
+}
+
 /**
  * A nude male figure (Klodt's youths: an athletic build, 8 heads tall). Posed by targets in the current frame:
  * `pelvis: { p: [x, y, z] (the middle of the hip joints), yaw, lean (+ forward), roll }`,
@@ -426,6 +476,7 @@ export function athlete(g, o) {
 
   // ---- torso and neck
   organicLoft(g, TORSO.map(([y, w, d, z]) => sec(torsoPt(0, y, z, fOf(y)), w * H, d * H, sideAt(y))), { n: 18, steps: 2, e: 2.15 });
+  if (near) anatomy(g, H, torsoPt, fOf, sideAt, Rc, Rp);
   // ---- head
   const hp = o.head || {};
   const neckTop = torsoPt(0, 0.85, 0, 1);

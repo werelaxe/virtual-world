@@ -1,0 +1,781 @@
+/**
+ * Attributes of the sculpted figure: what a statue holds, carries or leans on. Every item is drawn in the frame
+ * of the figure (origin between the feet, +y up, +z front, +x the figure's left) from the frame of the hand that
+ * holds it (`handFrame`): `grip` (the centre of the closed fingers, or the palm), `D` (along the fingers), `N`
+ * (out of the palm), `T` (towards the thumb). Cheap at resolution 1 and 0 (roof and attic statues), a few
+ * hundred triangles each at 2 and 3.
+ *
+ * Types: cross, staff, spear, banner, trident, sword, shield, club, torch, trumpet, wreath, flowers, garland,
+ * cornucopia, branch, palm, scroll, book, mirror, scales, sceptre, globe, lyre, mask, vessel (urn, jug,
+ * amphora), serpent, sickle, sheaf, lionskin, owl, eagle, putto (a child at the figure's side).
+ */
+import { TAU, add, sub, mul, madd, dot, cross, len, norm, perp, clamp, mix, smooth, lerp3, grid, tube, blob, prng } from './mesh.js';
+
+/** Default hand shape for an item (the hand closes round a pole, lies open under a globe, ...). */
+export function itemHand(item, arm) {
+  if (!item) return null;
+  const t = typeof item === 'string' ? item : item.type;
+  if (t === 'globe' || t === 'owl' || t === 'eagle' || (t === 'book' && item.open)) return 'up';
+  if (t === 'shield') return 'fist';
+  if (t === 'lionskin' || t === 'serpent' || t === 'putto') return 'open';
+  if (t === 'vessel' || t === 'urn' || t === 'jug' || t === 'amphora') return arm && Array.isArray(arm) && arm[0] > 100 ? 'up' : 'hold';
+  return 'hold';
+}
+
+/** The frame of hand `side` (see the file header). */
+export function handFrame(S, side, shape) {
+  const H = S.H;
+  const A = S.arms[side];
+  const D = A.fo, N = A.pn;
+  const T = norm(mul(cross(N, D), side));
+  const closed = shape === 'hold' || shape === 'fist' || shape === 'point';
+  const grip = closed ? madd(madd(A.wr, D, H * 0.044), N, H * 0.013) : madd(madd(A.wr, D, H * 0.032), N, H * 0.014);
+  return { side, H, D, N, T, grip, wr: A.wr, el: A.el, sh: A.sh, out: [side, 0, 0] };
+}
+
+/* --------------------------------------------------------------------------------------- primitives */
+
+/** A rod from `a` to `b` (radii `r0`, `r1`), closed at both ends. */
+export function rod(g, F, a, b, r0, r1, seg, o = {}) {
+  if (len(sub(b, a)) < 1e-6) return;
+  tube(g, F, [a, b], [[0, r0, (o.flat || 1) * r0], [1, r1, (o.flat || 1) * r1]], {
+    seg,
+    ref: o.ref || [0, 0, 1],
+    startCap: o.start === undefined ? 'pole' : o.start,
+    endCap: o.end === undefined ? 'pole' : o.end,
+    capRings: 1,
+    cav: o.cav,
+  });
+}
+
+/** A solid of revolution about the line from `base` along the unit `axis`: `prof` = `[[radius, height], ...]`
+ *  listed from the bottom up along the outside (a radius of 0 closes it). `sq` flattens it towards `ref`. */
+export function lathe(g, F, base, axis, prof, seg, o = {}) {
+  // a third element `true` marks a sharp edge (a rim): the surface is cut there into separate bands, so the
+  // normals do not smooth across it (a doubled ring would leave a band of zero-area triangles)
+  const chain = [base, madd(base, axis, 1)];
+  const opt = { seg, ref: o.ref || perp([0, 0, 1], axis), cav: o.cav };
+  let st = [];
+  prof.forEach(([r, y, edge], i) => {
+    st.push([y, r, r * (o.sq || 1)]);
+    if (edge && i > 0 && i < prof.length - 1) {
+      if (st.length >= 2) tube(g, F, chain, st, opt);
+      st = [[y, r, r * (o.sq || 1)]];
+    }
+  });
+  if (st.length >= 2) tube(g, F, chain, st, opt);
+}
+
+/** A box centred on `c` with half sizes along the frame `X`, `Y`, `Z`. */
+export function cuboid(g, F, c, X, Y, Z, hx, hy, hz, cav = 0) {
+  const rh = dot(cross(X, Y), Z) > 0;
+  const faces = [
+    [X, hx, Y, hy, Z, hz], [mul(X, -1), hx, Z, hz, Y, hy],
+    [Y, hy, Z, hz, X, hx], [mul(Y, -1), hy, X, hx, Z, hz],
+    [Z, hz, X, hx, Y, hy], [mul(Z, -1), hz, Y, hy, X, hx],
+  ];
+  for (const [n, hn, u0, hu, v0, hv] of faces) {
+    const u = rh ? u0 : v0, v = rh ? v0 : u0, su = rh ? hu : hv, sv = rh ? hv : hu;
+    const o = madd(c, n, hn);
+    const i0 = g.nv;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) F.vert(madd(madd(o, u, a * su), v, b * sv), n, cav);
+    g.tri(i0, i0 + 1, i0 + 2);
+    g.tri(i0, i0 + 2, i0 + 3);
+  }
+}
+
+/** A thin sheet with thickness `t`: `rows` of points; both faces are drawn (and the edges at resolution 2+). */
+function sheet(g, F, rows, t, cav, edges = true) {
+  const R = rows.length, C = rows[0].length;
+  const nrm = rows.map((row, i) => row.map((p, j) => {
+    const du = sub(row[Math.min(C - 1, j + 1)], row[Math.max(0, j - 1)]);
+    const dv = sub(rows[Math.min(R - 1, i + 1)][j], rows[Math.max(0, i - 1)][j]);
+    return norm(cross(du, dv), [0, 0, 1]);
+  }));
+  const A = rows.map((row, i) => row.map((p, j) => madd(p, nrm[i][j], t / 2)));
+  const B = rows.map((row, i) => row.map((p, j) => madd(p, nrm[i][j], -t / 2)));
+  grid(g, F, A, { closed: false, cav });
+  grid(g, F, B, { closed: false, flip: true, cav });
+  if (edges) {
+    // the rims: strips joining the two faces along the four borders
+    const rim = (pa, pb) => grid(g, F, [pa, pb], { closed: false });
+    rim(A[0], B[0]);
+    rim(B[R - 1], A[R - 1]);
+    rim(B.map((r) => r[0]), A.map((r) => r[0]));
+    rim(A.map((r) => r[C - 1]), B.map((r) => r[C - 1]));
+  }
+}
+
+/** A leaf (flattened tube) from `a` along `d`, length `l`, width `w`, facing `n`. */
+function leaf(g, F, a, d, n, l, w, seg = 4) {
+  const m = madd(madd(a, d, l * 0.5), n, l * 0.06);
+  const e = madd(madd(a, d, l), n, -l * 0.04);
+  tube(g, F, [a, m, e], [[0, w * 0.15, w * 0.05], [1, w * 0.5, w * 0.08], [2, w * 0.05, w * 0.02]], { seg, ref: n, startCap: 'pole', endCap: 'pole' });
+}
+
+const UP = [0, 1, 0];
+
+function segN(R, hi, lo) {
+  return R.r >= 3 ? hi : R.r === 2 ? Math.max(lo, Math.round(hi * 0.7)) : lo;
+}
+
+/* ------------------------------------------------------------------------------------- the items */
+
+/** Long items standing on the ground through the hand: cross, staff, spear, banner, trident. */
+function pole(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const grip = hf.grip;
+  const base = [grip[0] + s * H * 0.02, 0, grip[2] + H * 0.02];
+  const dir = norm(sub(grip, base), UP);
+  const topY = Math.max((it.h || 1.5) * H, grip[1] + 0.15 * H);
+  const top = madd(base, dir, topY / Math.max(0.2, dir[1]));
+  const pr = H * 0.011;
+  const sg = segN(R, 8, R.r === 1 ? 5 : 4);
+  const Z = perp([0, 0, 1], dir), X = norm(cross(dir, Z));
+  const type = it.type;
+  rod(g, F, base, top, pr * 1.3, pr * 1.1, sg);
+  if (type === 'cross') {
+    const cw = (it.w || 0.3) * H, t = pr * 1.3;
+    cuboid(g, F, madd(top, dir, -cw * 0.42 + t), X, dir, Z, cw / 2, t, t);
+    cuboid(g, F, madd(top, dir, -cw * 0.3), X, dir, Z, t, cw * 0.3, t);
+    if (R.r >= 2) for (const p of [madd(madd(top, dir, -cw * 0.42 + t), X, cw / 2), madd(madd(top, dir, -cw * 0.42 + t), X, -cw / 2), top]) blob(g, F, p, [t * 1.6, t * 1.6, t * 1.6], { seg: 6, rings: 3 });
+  } else if (type === 'spear') {
+    // a leaf-shaped blade with a socket
+    const blade = R.r <= 0 ? [[0, pr * 3, pr * 0.9], [1, 0, 0]] : [[0, pr * 1.4, pr * 1.4], [0.15, pr * 3.2, pr * 0.9], [0.45, pr * 2.6, pr * 0.7], [1, 0, 0]];
+    tube(g, F, [top, madd(top, dir, H * 0.14)], blade, { seg: R.r >= 2 ? 6 : 4, ref: Z, startCap: 'pole' });
+  } else if (type === 'trident') {
+    const w = H * 0.065;
+    rod(g, F, madd(top, X, -w), madd(top, X, w), pr * 1.1, pr * 1.1, R.r >= 2 ? 6 : 4, { ref: dir, start: true, end: true });
+    for (const k of [-1, 0, 1]) {
+      const a = madd(top, X, k * w);
+      const b = madd(madd(a, dir, H * (k ? 0.09 : 0.12)), X, k * w * 0.15);
+      rod(g, F, a, b, pr * 0.9, pr * 0.5, R.r >= 2 ? 5 : 3);
+      tube(g, F, [b, madd(b, dir, H * 0.03)], [[0, pr * 1.8, pr * 0.7], [1, 0, 0]], { seg: 4, ref: Z, startCap: 'pole' });
+    }
+  } else if (type === 'banner') {
+    // the cloth from the top of the pole, hanging out to the side in a few waves
+    const bw = (it.w || 0.4) * H, bh = H * 0.3;
+    const U = R.r >= 2 ? 10 : 3, V = R.r >= 2 ? 6 : 1;
+    const rows = [];
+    for (let i = 0; i <= V; i++) {
+      const v = i / V;
+      const row = [];
+      for (let j = 0; j <= U; j++) {
+        const u = j / U;
+        const wave = Math.sin(u * 7 + v * 1.5) * H * 0.02 * u;
+        row.push(madd(madd(madd(top, dir, -bh * v - bh * 0.1 * u * u), X, s * bw * u), Z, wave - bw * 0.2 * u));
+      }
+      rows.push(row);
+    }
+    sheet(g, F, rows, H * 0.006, null, R.r >= 2);
+  } else if (type === 'staff' && it.top !== false && R.r >= 2) {
+    blob(g, F, top, [pr * 2, pr * 2, pr * 2], { seg: 6, rings: 4 });
+  }
+  return { base, top };
+}
+
+function sword(g, F, S, R, hf, it) {
+  const H = S.H;
+  const dir = norm(it.dir || (it.up ? [0, 1, 0.1] : [0.05 * hf.side, -1, 0.15]));
+  const X = perp(hf.T, dir, [1, 0, 0]);
+  const Z = norm(cross(X, dir));
+  const g0 = hf.grip;
+  const sg = R.r >= 2 ? 6 : 4;
+  if (R.r >= 1) rod(g, F, madd(g0, dir, -H * 0.035), madd(g0, dir, H * 0.04), H * 0.008, H * 0.008, sg);
+  const guard = madd(g0, dir, H * 0.045);
+  cuboid(g, F, guard, X, dir, Z, H * 0.05, H * 0.006, H * 0.008);
+  const L = (it.h || 0.5) * H;
+  tube(g, F, [guard, madd(guard, dir, L)], [[0, H * 0.016, H * 0.004], [0.8, H * 0.013, H * 0.0035], [1, 0, 0]], { seg: 4, ref: Z, startCap: 'pole' });
+  if (R.r >= 2) blob(g, F, madd(g0, dir, -H * 0.042), [H * 0.012, H * 0.012, H * 0.012], { seg: 6, rings: 4 });
+}
+
+function shield(g, F, S, R, hf, it) {
+  const H = S.H;
+  const fn = norm(it.dir || mul(hf.N, -1));
+  const c = madd(lerp3(hf.el, hf.wr, 0.6), fn, H * 0.03);
+  const rr = (it.r || 0.14) * H;
+  const sg = segN(R, 24, R.r === 1 ? 10 : 8);
+  if (R.r <= 0) {
+    lathe(g, F, c, fn, [[0, -H * 0.004], [rr, -H * 0.002, true], [rr * 0.85, H * 0.014], [0, H * 0.03]], 7);
+    return;
+  }
+  lathe(g, F, c, fn, [[0, -H * 0.006], [rr * 0.95, -H * 0.006, true], [rr, 0], [rr * 0.96, H * 0.008, true], [rr * 0.6, H * 0.024], [0, H * 0.032]], sg);
+  if (R.r >= 2) {
+    const ring = [];
+    for (let i = 0; i <= sg; i++) {
+      const a = (i / sg) * TAU;
+      const Y = perp(UP, fn), X = cross(Y, fn);
+      ring.push(madd(madd(madd(c, fn, H * 0.004), X, Math.cos(a) * rr * 0.97), Y, Math.sin(a) * rr * 0.97));
+    }
+    tube(g, F, ring, ring.map((_, i) => [i, H * 0.007, H * 0.007]), { seg: 4, ref: fn });
+    blob(g, F, madd(c, fn, H * 0.03), [H * 0.022, H * 0.022, H * 0.022], { seg: 8, rings: 4, axes: [perp([1, 0, 0], fn), perp(UP, fn), fn] });
+  }
+}
+
+function club(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  // a knotty olive club, the thick end resting on the ground by the foot, the hand on its thin end
+  const top = madd(hf.grip, UP, H * 0.035);
+  const base = [hf.grip[0] + s * H * 0.035, 0, hf.grip[2] + H * 0.035];
+  const n = R.r >= 3 ? 10 : R.r === 2 ? 7 : 2;
+  const st = [];
+  const rnd = prng(17);
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const r = H * mix(0.03, 0.012, Math.pow(u, 0.7));
+    st.push([u, r, r, 0, R.r >= 2 && i > 0 && i < n ? [rnd() * 360, r * 0.45, 40] : null]);
+  }
+  tube(g, F, [base, top], st, { seg: segN(R, 9, 5), ref: [0, 0, 1], startCap: true, endCap: true, capRings: 1, cav: () => 0.15 });
+}
+
+function torch(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const dir = norm(it.dir || (it.down ? [s * 0.1, -1, 0.1] : [s * 0.15, 1, 0.1]));
+  const L = (it.h || 0.3) * H;
+  const a = madd(hf.grip, dir, -L * 0.3);
+  const sg = segN(R, 8, R.r === 1 ? 5 : 4);
+  if (R.r <= 1) {
+    lathe(g, F, a, dir, [[0, 0], [H * 0.011, 0], [H * 0.026, L], [H * 0.018, L * 1.05], [0, L * 1.4]], sg);
+    return;
+  }
+  lathe(g, F, a, dir, [[0, 0], [H * 0.009, 0, true], [H * 0.012, L * 0.6], [H * 0.016, L * 0.85], [H * 0.03, L * 0.95], [H * 0.03, L, true], [0, L]], sg, { cav: (u) => (u > L * 0.9 ? 0.3 : 0) });
+  // the flame: lobes twisting upwards
+  const f0 = madd(a, dir, L);
+  const st = [];
+  for (let i = 0; i <= 6; i++) {
+    const u = i / 6;
+    const r = H * 0.03 * Math.sin(Math.PI * Math.min(1, u * 0.95 + 0.12)) * (1 - u * 0.4);
+    st.push([u, r, r, 0, null, { n: 5, a: 0.25, ph: u * 3 }]);
+  }
+  tube(g, F, [f0, madd(f0, dir, L * 0.45)], st, { seg: 10, ref: [0, 0, 1], endCap: 'pole', cav: () => 0.1 });
+}
+
+function trumpet(g, F, S, R, hf, it, ctx) {
+  const H = S.H;
+  const L = (it.h || 0.45) * H;
+  const mouth = ctx.mouth;
+  const toHand = sub(hf.grip, mouth);
+  let a, dir;
+  if (len(toHand) < 0.2 * H && len(toHand) > 0.02 * H) {
+    a = mouth;
+    dir = norm(toHand);
+  } else {
+    dir = norm(it.dir || [0, 0.3, 1]);
+    a = madd(hf.grip, dir, -L * 0.25);
+  }
+  const sg = segN(R, 10, R.r === 1 ? 6 : 4);
+  lathe(g, F, a, dir, [[0, 0], [H * 0.006, 0, true], [H * 0.006, L * 0.7], [H * 0.012, L * 0.88], [H * 0.045, L, true], [H * 0.035, L * 0.99], [0, L * 0.93]], sg, { cav: (u) => (u > L * 0.95 ? 0.8 : 0) });
+}
+
+function wreathItem(g, F, S, R, hf, it) {
+  const H = S.H;
+  const rr = (it.r || 0.075) * H;
+  const tilt = ((it.tilt === undefined ? 20 : it.tilt) * Math.PI) / 180;
+  const Y = [0, Math.cos(tilt), -Math.sin(tilt)];
+  wreathRing(g, F, R, madd(madd(hf.grip, [0, 0, 1], 0.02 * H), Y, rr * 0.8), [1, 0, 0], Y, rr, H);
+}
+
+function wreathRing(g, F, R, c, X, Y, rr, H) {
+  const n = R.r >= 3 ? 32 : R.r === 2 ? 22 : R.r === 1 ? 8 : 6;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU;
+    pts.push(madd(madd(c, X, Math.cos(a) * rr), Y, Math.sin(a) * rr));
+  }
+  const th = rr * 0.2;
+  tube(g, F, pts, pts.map((_, i) => [i, th * (R.r >= 2 ? (i % 2 ? 1.15 : 0.75) : 1), th * (R.r >= 2 ? (i % 2 ? 0.9 : 0.6) : 0.8), 0, null, R.r >= 2 ? { n: 3, a: 0.2, ph: i * 1.3 } : null]), { seg: R.r >= 2 ? 6 : 4, ref: cross(X, Y), cav: () => 0.2 });
+}
+
+function flowers(g, F, S, R, hf, it) {
+  const H = S.H;
+  // the bouquet leans outwards and forwards, clear of the face
+  const dir = norm(add(UP, add(mul(hf.out, 0.6), [0, 0, 0.45])));
+  const a = madd(hf.grip, dir, -H * 0.06), b = madd(hf.grip, dir, H * 0.07);
+  rod(g, F, a, b, H * 0.008, H * 0.012, R.r >= 2 ? 6 : 4);
+  if (R.r <= 1) {
+    blob(g, F, madd(b, dir, H * 0.025), [H * 0.04, H * 0.03, H * 0.04], { seg: 5, rings: 3, axes: [perp([1, 0, 0], dir), dir, perp([0, 0, 1], dir)] });
+    return;
+  }
+  const rnd = prng(31);
+  const n = R.r >= 3 ? 9 : 5;
+  for (let i = 0; i < n; i++) {
+    const az = i * 2.4, el = i === 0 ? 0 : 0.5 + 0.5 * rnd();
+    const X = perp([1, 0, 0], dir), Z = cross(X, dir);
+    const d = norm(add(dir, add(mul(X, Math.sin(az) * el), mul(Z, Math.cos(az) * el))));
+    const p = madd(b, d, H * (0.03 + 0.01 * rnd()));
+    const rr = H * (0.014 + 0.006 * rnd());
+    blob(g, F, p, [rr, rr * 0.7, rr], { seg: R.r >= 3 ? 8 : 6, rings: 3, axes: [perp([1, 0, 0], d), d, perp([0, 0, 1], d)], cav: 0.15 });
+  }
+  for (let i = 0; i < 3; i++) {
+    const d = norm(add(dir, mul(perp([Math.sin(i * 2.1), 0, Math.cos(i * 2.1)], dir), 1.2)));
+    leaf(g, F, b, d, perp([0, 0, 1], d), H * 0.06, H * 0.02);
+  }
+}
+
+function garland(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const end = it.to ? it.to.map((v) => v * H) : S.spine([S.pivot[0] + s * 0.1 * H, 0.47 * H, 0.1 * H]);
+  const a = hf.grip;
+  const mid = add(lerp3(a, end, 0.5), [0, -0.12 * H, 0.05 * H]);
+  const n = R.r >= 3 ? 16 : R.r === 2 ? 10 : 4;
+  const pts = [a, mid, end];
+  const st = [];
+  for (let i = 0; i <= n; i++) {
+    const u = (2 * i) / n;
+    const r = H * 0.022 * (0.7 + 0.3 * Math.sin(Math.PI * (i / n)));
+    st.push([u, r, r, 0, null, R.r >= 2 ? { n: 5, a: 0.28, ph: i * 2.1 } : null]);
+  }
+  tube(g, F, pts, st, { seg: R.r >= 3 ? 9 : R.r === 2 ? 7 : 4, ref: [0, 0, 1], startCap: true, endCap: true, capRings: 1, cav: () => 0.25 });
+}
+
+/** The horn of plenty in the crook of the arm: point down by the hip, mouth by the shoulder, full of fruit. */
+function cornucopia(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const out = [s, 0, 0];
+  const fwd = [0, 0, 1];
+  const g0 = hf.grip;
+  const k = it.size || 1;
+  // the curled tip under the hand, the horn rising along the outside of the arm, the mouth open beside the
+  // shoulder (outwards and a little forwards, never in front of the face); held in the crook of a bent arm the
+  // hand is already near the shoulder and the horn is short
+  const sh = hf.sh;
+  const mouth0 = add(madd(madd(sh, out, 0.075 * H * k), fwd, 0.035 * H * k), [0, -0.01 * H * k, 0]);
+  const rise = clamp(mouth0[1] - g0[1], 0.1 * H * k, 0.32 * H * k);
+  const m = [mouth0[0], g0[1] + rise, mouth0[2]];
+  const tip = add(madd(madd(g0, UP, -0.1 * H * k), out, -0.03 * H * k), [0, 0, 0.03 * H * k]);
+  const pts = [
+    tip,
+    add(madd(g0, UP, -0.035 * H * k), [0, 0, 0.012 * H * k]),
+    add(lerp3(g0, m, 0.5), mul(out, 0.03 * H * k)),
+    m,
+  ];
+  const n = R.r >= 3 ? 14 : R.r === 2 ? 9 : 4;
+  const st = [];
+  for (let i = 0; i <= n; i++) {
+    const u = (3 * i) / n;
+    const r = H * k * mix(0.005, 0.042, Math.pow(i / n, 1.5));
+    st.push([u, r, r, 0, null, R.r >= 2 ? { n: 8, a: 0.07, ph: u * 2.2 } : null]);
+  }
+  // a rolled lip round the mouth
+  if (R.r >= 2) st.push([3.02, H * k * 0.044, H * k * 0.044], [3.06, H * k * 0.041, H * k * 0.041]);
+  tube(g, F, pts, st, { seg: segN(R, 14, R.r === 1 ? 6 : 5), ref: mul(out, -1), startCap: 'pole', endCap: true, capRings: R.r >= 2 ? 2 : 1, cav: (u, a) => 0.1 });
+  // fruit and flowers heaped in the mouth
+  const mouth = pts[3];
+  const md = norm(sub(pts[3], pts[2]));
+  const rnd = prng(it.seed || 23);
+  const nF = R.r >= 3 ? 11 : R.r === 2 ? 6 : 1;
+  if (R.r <= 1) {
+    blob(g, F, madd(mouth, md, 0.025 * H * k), [0.04 * H * k, 0.03 * H * k, 0.04 * H * k], { seg: 5, rings: 3 });
+    return;
+  }
+  const X = perp(out, md), Z = cross(X, md);
+  for (let i = 0; i < nF; i++) {
+    const a = i * 2.4 + rnd();
+    const rr = Math.sqrt((i + 0.5) / nF) * 0.032 * H * k;
+    const p = madd(madd(madd(mouth, X, Math.cos(a) * rr), Z, Math.sin(a) * rr), md, H * k * (0.022 + 0.012 * rnd() - 0.016 * (rr / (0.032 * H * k))));
+    const big = i < 3;
+    const q = H * k * (big ? 0.018 + 0.005 * rnd() : 0.011 + 0.004 * rnd());
+    blob(g, F, p, [q, q * 0.92, q], { seg: R.r >= 3 ? 8 : 6, rings: R.r >= 3 ? 5 : 3, cav: 0.1 });
+  }
+  // a bunch of grapes over the rim
+  const gp = madd(madd(mouth, Z, -0.04 * H * k), md, -0.01 * H * k);
+  const ng = R.r >= 3 ? 8 : 4;
+  for (let i = 0; i < ng; i++) {
+    const row = Math.floor(Math.sqrt(i * 2));
+    const p = madd(madd(gp, UP, -row * 0.012 * H * k), X, ((i % 3) - 1) * 0.01 * H * k);
+    blob(g, F, p, [0.008 * H * k, 0.008 * H * k, 0.008 * H * k], { seg: 5, rings: 3, cav: 0.25 });
+  }
+  for (let i = 0; i < (R.r >= 3 ? 4 : 2); i++) {
+    const d = norm(add(md, mul(add(mul(X, Math.cos(i * 1.7)), mul(Z, Math.sin(i * 1.7))), 1.6)));
+    leaf(g, F, madd(mouth, md, 0.01 * H * k), d, perp(UP, d), H * k * 0.055, H * k * 0.024);
+  }
+}
+
+function branch(g, F, S, R, hf, it, palm) {
+  const H = S.H, s = hf.side;
+  const L = (it.h || 0.45) * H;
+  const a = madd(hf.grip, UP, -L * 0.2);
+  const pts = palm
+    ? [a, madd(hf.grip, UP, L * 0.25), add(madd(hf.grip, UP, L * 0.6), [s * L * 0.15, 0, L * 0.08]), add(madd(hf.grip, UP, L * 0.75), [s * L * 0.4, 0, L * 0.12])]
+    : [a, add(hf.grip, [s * L * 0.1, L * 0.4, L * 0.1]), add(hf.grip, [s * L * 0.3, L * 0.8, L * 0.15])];
+  const nU = pts.length - 1;
+  if (R.r >= 1) tube(g, F, pts, [[0, H * 0.008, H * 0.008], [nU, H * 0.003, H * 0.003]], { seg: R.r >= 2 ? 5 : 4, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });
+  if (R.r <= 1) {
+    // a frond or a bunch of leaves as one flattened mass along the upper half
+    const m = palm ? pts.slice(1) : pts.slice(1);
+    tube(g, F, m, [[0, H * 0.01, H * 0.004], [m.length - 1.5, palm ? H * 0.05 : H * 0.03, H * 0.008], [m.length - 1, 0, 0]], { seg: 4, ref: [0, 0, 1], startCap: 'pole' });
+    return;
+  }
+  const n = palm ? (R.r >= 3 ? 14 : 8) : R.r >= 3 ? 10 : 6;
+  for (let i = 0; i < n; i++) {
+    const u = (palm ? 0.35 : 0.3) * nU + ((nU * 0.95 - (palm ? 0.35 : 0.3) * nU) * i) / Math.max(1, n - 1);
+    const k = Math.min(nU - 1, Math.floor(u)), t = u - k;
+    const p = lerp3(pts[k], pts[k + 1], t);
+    const tg = norm(sub(pts[k + 1], pts[k]));
+    const side = perp([1, 0, 0], tg);
+    for (const sd of palm ? [-1, 1] : [i % 2 ? -1 : 1]) {
+      const d = norm(add(mul(tg, palm ? 0.55 : 0.7), mul(side, sd)));
+      const dd = palm ? norm(add(d, [0, -0.35, 0])) : d;
+      const nl = perp([0, 0, 1], dd);
+      leaf(g, F, p, dd, nl, palm ? H * mix(0.07, 0.035, i / n) : H * 0.035, palm ? H * 0.01 : H * 0.016, 4);
+    }
+  }
+}
+
+function scroll(g, F, S, R, hf, it) {
+  const H = S.H;
+  const ax = hf.T;
+  const c = hf.grip;
+  const sg = R.r >= 2 ? 8 : 5;
+  rod(g, F, madd(c, ax, -0.065 * H), madd(c, ax, 0.065 * H), 0.014 * H, 0.014 * H, sg, { ref: hf.N, start: true, end: true });
+  if (R.r >= 2 && it.open !== false) {
+    // a sheet unrolled from it, hanging down to a second roll
+    const dn = perp([0, -1, 0], ax, mul(hf.D, -1));
+    const out = norm(cross(ax, dn));
+    const rows = [];
+    for (let i = 0; i <= 4; i++) {
+      const v = i / 4;
+      const row = [];
+      for (const u of [-1, 0, 1]) row.push(madd(madd(madd(c, ax, u * 0.058 * H), dn, 0.014 * H + v * 0.1 * H), out, 0.012 * H + 0.006 * H * Math.sin(v * 3)));
+      rows.push(row);
+    }
+    sheet(g, F, rows, 0.002 * H, null, false);
+    const e = rows[4][1];
+    rod(g, F, madd(e, ax, -0.065 * H), madd(e, ax, 0.065 * H), 0.01 * H, 0.01 * H, sg, { ref: out, start: true, end: true });
+  }
+}
+
+function book(g, F, S, R, hf, it) {
+  const H = S.H;
+  const w = 0.085 * H, h = 0.12 * H, t = 0.028 * H;
+  if (it.open) {
+    // lies on the palm, clear of the fingers
+    const c = madd(hf.grip, hf.N, 0.024 * H);
+    for (const sd of [-1, 1]) {
+      const ang = sd * 0.16;
+      const X = norm(add(mul(hf.T, Math.cos(ang)), mul(hf.N, Math.sin(ang) * sd)));
+      const Z = norm(cross(X, hf.D));
+      cuboid(g, F, madd(c, X, sd * w * 0.5), X, hf.D, mul(Z, sd), w * 0.5, h * 0.5, 0.006 * H);
+    }
+    return;
+  }
+  const c = madd(madd(hf.wr, hf.D, 0.07 * H), hf.N, 0.012 * H + t / 2);
+  cuboid(g, F, c, hf.T, hf.D, hf.N, w / 2, h / 2, t / 2);
+  if (R.r >= 2) rod(g, F, madd(madd(c, hf.T, -w / 2), hf.D, -h / 2), madd(madd(c, hf.T, -w / 2), hf.D, h / 2), t * 0.55, t * 0.55, 6, { ref: hf.N, start: true, end: true });
+}
+
+function mirror(g, F, S, R, hf, it) {
+  const H = S.H;
+  const dir = norm(add(UP, mul(hf.T, 0.4)));
+  const top = madd(hf.grip, dir, 0.06 * H);
+  rod(g, F, madd(hf.grip, dir, -0.04 * H), top, 0.007 * H, 0.008 * H, R.r >= 2 ? 6 : 4);
+  const c = madd(top, dir, 0.05 * H);
+  const fn = norm(sub(S.headC, c), [0, 0, 1]);
+  const rr = 0.05 * H, t = 0.005 * H;
+  lathe(g, F, madd(c, fn, -t), fn, [[0, 0], [rr * 0.95, 0, true], [rr, t], [rr * 0.96, t * 2, true], [rr * 0.85, t * 1.6, true], [0, t * 1.4]], segN(R, 16, 8));
+}
+
+function scales(g, F, S, R, hf, it) {
+  const H = S.H;
+  const top = madd(hf.grip, UP, -0.012 * H);
+  const by = madd(top, UP, -0.06 * H);
+  const X = [1, 0, 0];
+  const bw = 0.13 * H;
+  const sg = R.r >= 2 ? 5 : 3;
+  rod(g, F, top, by, 0.003 * H, 0.003 * H, 3);
+  rod(g, F, madd(by, X, -bw), madd(by, X, bw), 0.004 * H, 0.004 * H, sg, { start: true, end: true });
+  for (const sd of [-1, 1]) {
+    const e = madd(by, X, sd * bw);
+    const pc = madd(e, UP, -0.11 * H);
+    const cords = R.r >= 2 ? 3 : 1;
+    for (let i = 0; i < cords; i++) {
+      const a = (i / cords) * TAU;
+      const q = cords > 1 ? add(pc, [Math.cos(a) * 0.035 * H, 0, Math.sin(a) * 0.035 * H]) : pc;
+      rod(g, F, e, q, 0.0018 * H, 0.0018 * H, 3);
+    }
+    lathe(g, F, madd(pc, UP, -0.015 * H), UP, [[0, 0], [0.03 * H, 0.004 * H], [0.045 * H, 0.015 * H, true], [0.04 * H, 0.016 * H, true], [0, 0.006 * H]], segN(R, 12, 6));
+  }
+}
+
+function sceptre(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const dir = norm(it.dir || [s * 0.2, 1, 0.25]);
+  const L = (it.h || 0.4) * H;
+  const a = madd(hf.grip, dir, -0.08 * H), b = madd(hf.grip, dir, L * 0.8);
+  const sg = R.r >= 2 ? 6 : 4;
+  rod(g, F, a, b, 0.008 * H, 0.008 * H, sg);
+  blob(g, F, madd(b, dir, 0.018 * H), [0.018 * H, 0.018 * H, 0.018 * H], { seg: R.r >= 2 ? 8 : 5, rings: R.r >= 2 ? 5 : 3 });
+  if (R.r >= 2) {
+    for (const u of [0.25, 0.6]) blob(g, F, lerp3(a, b, u), [0.012 * H, 0.006 * H, 0.012 * H], { seg: 6, rings: 3, axes: [perp([1, 0, 0], dir), dir, perp([0, 0, 1], dir)] });
+    rod(g, F, madd(b, dir, 0.034 * H), madd(b, dir, 0.06 * H), 0.004 * H, 0.001 * H, 4);
+  }
+}
+
+function globe(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const rr = (it.r || 0.07) * H;
+  const c = it.ground ? [s * 0.16 * H, rr, 0.1 * H] : madd(hf.grip, norm(add(hf.N, [0, 0.3, 0])), rr + 0.004 * H);
+  blob(g, F, c, [rr, rr, rr], { seg: segN(R, 18, 8), rings: segN(R, 10, 5) });
+  if (R.r >= 2) {
+    const tilt = 0.4;
+    const A = [Math.cos(tilt), Math.sin(tilt), 0], B = [0, 0, 1], C = norm(cross(A, B));
+    for (const [X, Y] of [[A, B], [C, B]]) {
+      const pts = [];
+      for (let i = 0; i <= 20; i++) {
+        const a = (i / 20) * TAU;
+        pts.push(madd(madd(c, X, Math.cos(a) * rr * 1.01), Y, Math.sin(a) * rr * 1.01));
+      }
+      tube(g, F, pts, pts.map((_, i) => [i, 0.004 * H, 0.004 * H]), { seg: 4, ref: cross(X, Y) });
+    }
+  }
+}
+
+function lyre(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  const c = madd(hf.grip, UP, 0.02 * H);
+  const fw = [0, 0, 1], X = [1, 0, 0];
+  const P = (x, y, z = 0) => add(add(madd(c, X, x * H), [0, y * H, 0]), mul(fw, z * H));
+  blob(g, F, P(0, 0.02, 0.01), [0.06 * H, 0.035 * H, 0.022 * H], { seg: segN(R, 12, 6), rings: segN(R, 6, 3), cav: 0.1 });
+  const sg = R.r >= 2 ? 6 : 4;
+  for (const sd of [-1, 1]) {
+    const pts = [P(sd * 0.04, 0.04), P(sd * 0.075, 0.1), P(sd * 0.065, 0.16), P(sd * 0.05, 0.2), P(sd * 0.07, 0.235)];
+    tube(g, F, pts, [[0, 0.011 * H, 0.008 * H], [2, 0.009 * H, 0.007 * H], [4, 0.004 * H, 0.004 * H]], { seg: sg, ref: fw, startCap: 'pole', endCap: true, capRings: 1 });
+  }
+  rod(g, F, P(-0.055, 0.195), P(0.055, 0.195), 0.006 * H, 0.006 * H, sg, { start: true, end: true });
+  if (R.r >= 3) for (let i = 0; i < 5; i++) rod(g, F, P(-0.024 + i * 0.012, 0.045, 0.015), P(-0.024 + i * 0.012, 0.19, 0.004), 0.0014 * H, 0.0014 * H, 3);
+  void s;
+}
+
+function mask(g, F, S, R, hf, it) {
+  const H = S.H;
+  const fn = norm(it.dir || [hf.side * 0.3, 0, 1]);
+  const c = madd(madd(hf.grip, UP, 0.065 * H), fn, 0.01 * H);
+  const X = perp([1, 0, 0], fn), Y = perp(UP, fn);
+  const sg = segN(R, 14, 6);
+  blob(g, F, c, [0.05 * H, 0.065 * H, 0.03 * H], { seg: sg, rings: segN(R, 8, 4), axes: [X, Y, fn] });
+  if (R.r >= 2) {
+    // brows, nose, gaping eyes and mouth (dark)
+    blob(g, F, madd(madd(c, fn, 0.03 * H), Y, -0.005 * H), [0.008 * H, 0.02 * H, 0.01 * H], { seg: 6, rings: 3, axes: [X, Y, fn] });
+    for (const sd of [-1, 1]) {
+      blob(g, F, madd(madd(madd(c, fn, 0.022 * H), Y, 0.015 * H), X, sd * 0.02 * H), [0.011 * H, 0.008 * H, 0.008 * H], { seg: 6, rings: 3, axes: [X, Y, fn], cav: 1 });
+      blob(g, F, madd(madd(madd(c, fn, 0.024 * H), Y, 0.03 * H), X, sd * 0.02 * H), [0.016 * H, 0.005 * H, 0.008 * H], { seg: 6, rings: 3, axes: [X, Y, fn] });
+    }
+    blob(g, F, madd(madd(c, fn, 0.022 * H), Y, -0.032 * H), [0.018 * H, 0.009 * H, 0.008 * H], { seg: 6, rings: 3, axes: [X, Y, fn], cav: 1 });
+  }
+}
+
+function vessel(g, F, S, R, hf, it) {
+  const H = S.H;
+  const k = it.size || 1;
+  const h = 0.17 * H * k;
+  const raised = dot(hf.D, UP) > 0.3 || it.carry;
+  const base = raised ? madd(hf.grip, UP, 0.01 * H) : madd(hf.grip, UP, -h - 0.005 * H);
+  const shape = it.shape || it.type;
+  const prof = shape === 'jug'
+    ? [[0, 0], [0.32, 0, true], [0.38, 0.06], [0.42, 0.35], [0.34, 0.62], [0.2, 0.78], [0.22, 0.92], [0.26, 1, true], [0, 0.97]]
+    : [[0, 0], [0.18, 0, true], [0.2, 0.06], [0.36, 0.3], [0.38, 0.45], [0.3, 0.66], [0.16, 0.8], [0.13, 0.9], [0.2, 0.97], [0.18, 1, true], [0, 0.98]];
+  const sg = segN(R, 16, R.r === 1 ? 7 : 5);
+  lathe(g, F, base, UP, prof.map(([r, y, e]) => [r * h * 0.55, y * h, e]), sg, { cav: (u) => (u > h * 0.95 ? 0.4 : 0) });
+  if (R.r >= 2) {
+    for (const sd of shape === 'jug' ? [hf.side] : [-1, 1]) {
+      const pts = [madd(add(base, [0, 0.82 * h, 0]), [sd, 0, 0], 0.09 * h), madd(add(base, [0, 0.9 * h, 0]), [sd, 0, 0], 0.25 * h), madd(add(base, [0, 0.62 * h, 0]), [sd, 0, 0], 0.24 * h), madd(add(base, [0, 0.55 * h, 0]), [sd, 0, 0], 0.18 * h)];
+      tube(g, F, pts, pts.map((_, i) => [i, 0.012 * H * k, 0.008 * H * k]), { seg: 5, ref: [0, 0, 1] });
+    }
+  }
+}
+
+function serpent(g, F, S, R, hf, it) {
+  const H = S.H;
+  let a0, a1;
+  if (it.on === 'staff') {
+    const p = pole(g, F, S, R, hf, { type: 'staff', h: it.h || 1.1, top: false });
+    a0 = lerp3(p.base, p.top, 0.25);
+    a1 = lerp3(p.base, p.top, 0.85);
+  } else {
+    a0 = lerp3(hf.el, hf.wr, 0.1);
+    a1 = hf.wr;
+  }
+  const ax = norm(sub(a1, a0));
+  const X = perp(UP, ax, [1, 0, 0]), Y = cross(ax, X);
+  const turns = R.r >= 2 ? 2.5 : 1.5;
+  const n = R.r >= 3 ? 30 : R.r === 2 ? 18 : 9;
+  const rr = (it.on === 'staff' ? 0.028 : 0.04) * H;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const a = t * turns * TAU;
+    pts.push(madd(madd(lerp3(a0, a1, t), X, Math.cos(a) * rr), Y, Math.sin(a) * rr));
+  }
+  // the head rises past the hand
+  const last = pts[pts.length - 1];
+  pts.push(madd(madd(last, ax, 0.04 * H), UP, 0.02 * H), madd(madd(last, ax, 0.07 * H), UP, 0.05 * H));
+  const m = pts.length - 1;
+  tube(g, F, pts, [[0, 0.002 * H, 0.002 * H], [m * 0.3, 0.008 * H, 0.008 * H], [m - 1, 0.009 * H, 0.009 * H], [m - 0.3, 0.007 * H, 0.006 * H], [m, 0.011 * H, 0.006 * H]], { seg: R.r >= 2 ? 6 : 4, ref: UP, startCap: 'pole', endCap: true, capRings: 1 });
+}
+
+function sickle(g, F, S, R, hf, it) {
+  const H = S.H;
+  const T = hf.T;
+  const a = madd(hf.grip, T, -0.035 * H), b = madd(hf.grip, T, 0.05 * H);
+  rod(g, F, a, b, 0.007 * H, 0.007 * H, R.r >= 2 ? 6 : 4);
+  const Q = perp(UP, T, [0, 0, 1]);
+  const rr = 0.065 * H;
+  const c = madd(b, Q, rr);
+  const pts = [];
+  const n = R.r >= 2 ? 10 : 5;
+  for (let i = 0; i <= n; i++) {
+    const ang = -Math.PI / 2 + (i / n) * Math.PI * 1.15;
+    pts.push(madd(madd(c, Q, Math.sin(ang) * rr), T, Math.cos(ang) * rr));
+  }
+  tube(g, F, pts, [[0, 0.012 * H, 0.003 * H], [n * 0.5, 0.011 * H, 0.0025 * H], [n, 0, 0]], { seg: 4, refAt: () => norm(cross(Q, T)) });
+}
+
+function sheaf(g, F, S, R, hf, it) {
+  const H = S.H;
+  const dir = norm(add(UP, mul(hf.T, 0.35)));
+  const a = madd(hf.grip, dir, -0.14 * H), b = madd(hf.grip, dir, 0.1 * H);
+  const lob = R.r >= 2 ? { n: 11, a: 0.1 } : null;
+  tube(g, F, [a, b], [[0, 0.03 * H, 0.03 * H, 0, null, lob], [0.45, 0.024 * H, 0.024 * H, 0, null, lob], [1, 0.03 * H, 0.03 * H, 0, null, lob]], { seg: segN(R, 14, 6), ref: [0, 0, 1], startCap: true, endCap: false, capRings: 1, cav: () => 0.2 });
+  const top = madd(b, dir, 0.04 * H);
+  const ax = [perp([1, 0, 0], dir), dir, perp([0, 0, 1], dir)];
+  blob(g, F, top, [0.045 * H, 0.055 * H, 0.045 * H], { seg: segN(R, 12, 6), rings: segN(R, 6, 3), axes: ax, cav: 0.2 });
+  if (R.r >= 3) {
+    const rnd = prng(41);
+    for (let i = 0; i < 9; i++) {
+      const az = i * 0.7;
+      const d = norm(add(dir, add(mul(ax[0], Math.cos(az) * 0.8), mul(ax[2], Math.sin(az) * 0.8))));
+      const p = madd(top, d, 0.04 * H);
+      blob(g, F, madd(p, d, 0.018 * H), [0.006 * H, 0.02 * H, 0.006 * H], { seg: 5, rings: 3, axes: [perp([1, 0, 0], d), d, perp([0, 0, 1], d)], cav: 0.15 + 0.1 * rnd() });
+    }
+  }
+  if (R.r >= 2) {
+    const ring = [];
+    const mid = lerp3(a, b, 0.45);
+    for (let i = 0; i <= 12; i++) {
+      const ang = (i / 12) * TAU;
+      ring.push(madd(madd(mid, ax[0], Math.cos(ang) * 0.026 * H), ax[2], Math.sin(ang) * 0.026 * H));
+    }
+    tube(g, F, ring, ring.map((_, i) => [i, 0.004 * H, 0.003 * H]), { seg: 4, ref: dir });
+  }
+}
+
+function lionskin(g, F, S, R, hf, it) {
+  const H = S.H, s = hf.side;
+  // the pelt slung over the forearm: a heavy mass that wraps the arm and falls in deep twisted folds, wide along
+  // the arm, the lion's head hanging at its foot on the outer side, the forepaws dangling beside it
+  const top = madd(lerp3(hf.el, hf.wr, 0.45), UP, 0.012 * H);
+  const fa = norm([hf.wr[0] - hf.el[0], 0, hf.wr[2] - hf.el[2]], [0, 0, 1]);
+  const c = mul(norm(cross(fa, UP), [1, 0, 0]), -s);
+  const pts = [madd(top, UP, 0.02 * H), madd(madd(top, UP, -0.1 * H), c, 0.008 * H), madd(madd(madd(top, UP, -0.25 * H), c, 0.018 * H), fa, 0.012 * H)];
+  const lob = (a, ph) => (R.r >= 2 ? { n: R.r >= 3 ? 7 : 5, a, ph } : null);
+  tube(g, F, pts, [
+    [0, 0.05 * H, 0.03 * H, 0, null, lob(0.06, 0)],
+    [0.45, 0.075 * H, 0.04 * H, 0, null, lob(0.18, 0.4)],
+    [1.2, 0.085 * H, 0.042 * H, 0, null, lob(0.26, 1.1)],
+    [1.8, 0.08 * H, 0.036 * H, 0, null, lob(0.3, 1.7)],
+    [2, 0.07 * H, 0.03 * H, 0, null, lob(0.28, 2)],
+  ], { seg: segN(R, 18, 6), ref: c, startCap: true, endCap: true, capRings: 1, cav: (u, a) => 0.2 + 0.15 * Math.max(0, Math.sin(a * (R.r >= 3 ? 7 : 5))) });
+  // the head on the outer side at the foot of the pelt: the mane, the muzzle
+  const ax = [cross(UP, c), UP, c];
+  const hd = madd(madd(pts[2], c, 0.04 * H), UP, -0.01 * H);
+  blob(g, F, hd, [0.045 * H, 0.04 * H, 0.032 * H], { seg: segN(R, 10, 6), rings: segN(R, 6, 3), cav: 0.2, axes: ax });
+  if (R.r >= 2) {
+    blob(g, F, madd(madd(hd, c, 0.03 * H), UP, -0.01 * H), [0.022 * H, 0.016 * H, 0.02 * H], { seg: 7, rings: 4, axes: ax });
+    // the forepaws hanging at both ends of the arm
+    for (const d of [-1, 1]) {
+      const p0 = madd(madd(pts[1], fa, d * 0.07 * H), c, -0.01 * H);
+      rod(g, F, p0, madd(madd(p0, UP, -0.17 * H), fa, d * 0.012 * H), 0.012 * H, 0.016 * H, 5, { end: true });
+    }
+  }
+}
+
+function owl(g, F, S, R, hf, it) {
+  const H = S.H, k = it.size || 1;
+  const base = it.ground ? [hf.side * 0.16 * H, 0, 0.1 * H] : madd(hf.grip, hf.N, 0.005 * H);
+  const q = (v) => v * H * k;
+  const sg = segN(R, 10, 5), rg = segN(R, 6, 3);
+  blob(g, F, add(base, [0, q(0.045), 0]), [q(0.032), q(0.045), q(0.03)], { seg: sg, rings: rg });
+  const hc = add(base, [0, q(0.1), q(0.004)]);
+  blob(g, F, hc, [q(0.03), q(0.026), q(0.027)], { seg: sg, rings: rg });
+  if (R.r >= 2) {
+    for (const sd of [-1, 1]) {
+      blob(g, F, add(hc, [sd * q(0.012), q(0.002), q(0.022)]), [q(0.01), q(0.01), q(0.004)], { seg: 6, rings: 3, cav: 0.6 });
+      rod(g, F, add(hc, [sd * q(0.02), q(0.018), 0]), add(hc, [sd * q(0.028), q(0.04), -q(0.004)]), q(0.006), q(0.001), 4);
+      blob(g, F, add(base, [sd * q(0.028), q(0.045), -q(0.004)]), [q(0.008), q(0.035), q(0.025)], { seg: 6, rings: 3, cav: 0.2 });
+    }
+    rod(g, F, add(hc, [0, -q(0.004), q(0.024)]), add(hc, [0, -q(0.014), q(0.03)]), q(0.004), q(0.001), 4);
+  }
+}
+
+function eagle(g, F, S, R, hf, it) {
+  const H = S.H, k = it.size || 1;
+  const base = it.ground ? [hf.side * 0.18 * H, 0, 0.08 * H] : madd(hf.grip, hf.N, 0.005 * H);
+  const q = (v) => v * H * k;
+  const sg = segN(R, 10, 5), rg = segN(R, 6, 3);
+  const body = add(base, [0, q(0.05), 0]);
+  blob(g, F, body, [q(0.035), q(0.055), q(0.04)], { seg: sg, rings: rg, axes: [[1, 0, 0], norm([0, 1, -0.3]), norm([0, 0.3, 1])] });
+  const neck = add(body, [0, q(0.05), q(0.02)]);
+  const hd = add(neck, [0, q(0.025), q(0.012)]);
+  rod(g, F, add(body, [0, q(0.02), q(0.01)]), neck, q(0.02), q(0.014), R.r >= 2 ? 6 : 4);
+  blob(g, F, hd, [q(0.017), q(0.017), q(0.022)], { seg: sg, rings: rg });
+  rod(g, F, add(hd, [0, 0, q(0.016)]), add(hd, [0, -q(0.012), q(0.036)]), q(0.008), q(0.001), 4);
+  const half = it.wings === 'open' || it.wings === undefined;
+  for (const sd of [-1, 1]) {
+    const root = add(body, [sd * q(0.03), q(0.03), -q(0.005)]);
+    const pts = half ? [root, add(root, [sd * q(0.07), q(0.05), -q(0.03)]), add(root, [sd * q(0.13), q(0.02), -q(0.06)])] : [root, add(root, [sd * q(0.01), -q(0.04), -q(0.03)]), add(root, [sd * q(0.005), -q(0.08), -q(0.04)])];
+    tube(g, F, pts, [[0, q(0.01), q(0.03)], [1, q(0.008), q(0.04), 0, null, R.r >= 2 ? { n: 4, a: 0.15 } : null], [2, q(0.003), q(0.02)]], { seg: R.r >= 2 ? 6 : 4, ref: [0, 1, 0], startCap: 'pole', endCap: 'pole', cav: () => 0.15 });
+  }
+  tube(g, F, [add(body, [0, -q(0.03), -q(0.03)]), add(body, [0, -q(0.06), -q(0.07)])], [[0, q(0.02), q(0.006)], [1, q(0.03), q(0.004)]], { seg: 4, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });
+}
+
+/**
+ * Draw the item held in hand `side` (`it`: a type name or `{ type, h, w, r, dir, up, down, open, on, ground,
+ * size, shape, mat, ... }`; `h`, `w`, `r` in figure heights). `ctx`: `{ mouth, child(at, options) }`.
+ */
+export function holdItem(g, F, S, R, side, item, shape, ctx) {
+  const it = typeof item === 'string' ? { type: item } : { ...item };
+  const hf = handFrame(S, side, shape);
+  g.push();
+  if (it.mat) {
+    g.mat(it.mat);
+    F.sync();
+  }
+  const t = it.type;
+  switch (t) {
+    case 'cross': case 'staff': case 'spear': case 'banner': case 'trident': pole(g, F, S, R, hf, it); break;
+    case 'sword': sword(g, F, S, R, hf, it); break;
+    case 'shield': shield(g, F, S, R, hf, it); break;
+    case 'club': club(g, F, S, R, hf, it); break;
+    case 'torch': torch(g, F, S, R, hf, it); break;
+    case 'trumpet': trumpet(g, F, S, R, hf, it, ctx); break;
+    case 'wreath': wreathItem(g, F, S, R, hf, it); break;
+    case 'flowers': flowers(g, F, S, R, hf, it); break;
+    case 'garland': garland(g, F, S, R, hf, it); break;
+    case 'cornucopia': cornucopia(g, F, S, R, hf, it); break;
+    case 'branch': branch(g, F, S, R, hf, it, false); break;
+    case 'palm': branch(g, F, S, R, hf, it, true); break;
+    case 'scroll': scroll(g, F, S, R, hf, it); break;
+    case 'book': book(g, F, S, R, hf, it); break;
+    case 'mirror': mirror(g, F, S, R, hf, it); break;
+    case 'scales': scales(g, F, S, R, hf, it); break;
+    case 'sceptre': sceptre(g, F, S, R, hf, it); break;
+    case 'globe': globe(g, F, S, R, hf, it); break;
+    case 'lyre': lyre(g, F, S, R, hf, it); break;
+    case 'mask': mask(g, F, S, R, hf, it); break;
+    case 'vessel': case 'urn': case 'jug': case 'amphora': vessel(g, F, S, R, hf, it); break;
+    case 'serpent': serpent(g, F, S, R, hf, it); break;
+    case 'sickle': sickle(g, F, S, R, hf, it); break;
+    case 'sheaf': sheaf(g, F, S, R, hf, it); break;
+    case 'lionskin': lionskin(g, F, S, R, hf, it); break;
+    case 'owl': owl(g, F, S, R, hf, it); break;
+    case 'eagle': eagle(g, F, S, R, hf, it); break;
+    case 'putto': if (ctx && ctx.child) ctx.child(hf, it); break;
+    default: break;
+  }
+  g.pop();
+  if (it.mat) F.sync();
+  return hf;
+}
+
+/** Wreath on a ring (for headdress-free use by the figure: a wreath held up in both hands). */
+export { wreathRing };

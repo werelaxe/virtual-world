@@ -1,0 +1,576 @@
+/**
+ * Летний сад: the statues, groups, busts and vases along the alleys (91 mapped positions), each built from its own
+ * dossier record (`statues.js`) as carved in `specs.js`: a goddess is not a philosopher, Saturn is not Flora.
+ *
+ * The budget. A statue walked up to costs 7-14 thousand triangles at the near level, a bust 2-4 thousand, a group
+ * up to 30 thousand: about 650 thousand for the garden, more than the 300 000 cap of one model. So the statues are
+ * split into ten landmark models by alley (`GROUPS`, one file `summer-garden-statues-<key>.js` each), anchored at
+ * the middle of their statues with their own radius: the landmark system makes near only those close by and in
+ * view, within its budget of near triangles in view, and shows the others at their mid level. The fence stays in
+ * `summer-garden.js`.
+ *
+ * Levels: near = the carved statue (kit figure detail 'high', the drapery of carving.js, every attribute, the
+ * carved pedestal); mid = the same pose at the kit's low detail (about 700-900 triangles: the silhouette, which also
+ * throws the shadow and stands in the water mirror), the pedestal as blocks, the big attributes (supports, lion,
+ * bow); far = a pedestal block and a 36-triangle silhouette.
+ *
+ * Winter: from about 20 October to the second half of April every statue and bust stands in a grey plank case
+ * (dossier SETTING.winter). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
+ * season; the landmark system does not pass the date to a build yet (see `winterOf`).
+ *
+ * Local frame: the frame of `summer-garden.js` (same facing), shifted to the group's middle.
+ */
+import { STATUE_INFO } from './statues.js';
+import { SPECS } from './specs.js';
+import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake } from './carving.js';
+import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
+import { Finish, tube, cascade } from '../../../../world/landmark/kit/figure/mesh.js';
+import { POSES, wings, figure as kitFigure, bust as kitBust } from '../../../../world/landmark/kit/sculpture.js';
+import { frameOf, toWorld } from '../../../../world/landmark/frame.js';
+
+/** The anchor and facing of summer-garden.js (the frame the dossier's x, z are in). */
+const SG = { at: { e: 1031.27, n: 909.42 }, facing: 335.71, ground: 'curb' };
+/** STATUES yaw of every position (degrees, the turn of the figure's +z towards the alley). */
+const YAW = [90, -90, 90, -90, 90, 90, 90, -90, 90, -90, -90, 90, 90, -90, 90, 90, -90, -90, -90, -90, -90, 90, -90, -90, 90, -90, 90, -90, 90, -90, -90, 90, -90, -90, -90, 90, -90, 90, -90, -90, 90, 90, -90, 90, -90, -90, -90, -90, 90, 90, -90, 90, -90, -90, 90, -90, -90, 90, 90, -90, -90, 90, -90, 90, -90, 90, 90, -90, 90, 90, 90, -90, 90, 90, -90, 90, 90, 90, -90, -90, 0, 90, -90, 0, 0, 0, 0, 0, 90, -90, 0];
+
+/**
+ * The statue models: key, name, the dossier indices they draw. Neighbours along one alley stay together, so
+ * the near level comes in for the stretch the player walks.
+ */
+export const GROUPS = [
+  { key: 'a', name: 'Главная аллея у Невы', ids: [61, 62, 64, 65, 71, 72, 77, 78, 85, 88, 89] },
+  { key: 'b', name: 'Главная аллея у Гербового фонтана', ids: [41, 42, 43, 45, 49, 50, 54, 55, 57, 59] },
+  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 35, 36, 37, 38] },
+  { key: 'd', name: 'Главная аллея у Красного фонтана', ids: [0, 1, 2, 3, 6, 7, 10, 13, 19, 20, 24, 25] },
+  { key: 'e', name: 'Философы и Сабинянки', ids: [39, 44, 46, 47, 52, 53, 56, 60] },
+  { key: 'f', name: 'Аллея у Лебяжьей канавки, север', ids: [63, 70, 79, 80, 86] },
+  { key: 'g', name: 'Аллея у Лебяжьей канавки', ids: [40, 48, 51, 58] },
+  { key: 'h', name: 'Аллея у Лебяжьей канавки, юг', ids: [15, 17, 18, 21, 22, 23, 28, 29, 30, 33, 34] },
+  { key: 'i', name: 'У Кофейного домика', ids: [4, 5, 8, 9, 11, 12, 14, 16] },
+  { key: 'j', name: 'У Летнего дворца', ids: [66, 67, 68, 69, 73, 74, 75, 76, 81, 82, 83, 84, 87, 90] },
+];
+
+/* -------------------------------------------------------------------------------------------- season */
+
+const WINTER = { coverFrom: 297, uncoverTo: 111 };
+
+/**
+ * Whether the cases are on for a build: `env.dayOfYear` (1..365) in the cold season (cases on about 20 October,
+ * off in the second half of April: SETTING.winter of the dossier, the middle of each week of work). The landmark
+ * system does not pass the date today, so this is false and the marble shows all year; `env.winter` forces it.
+ */
+export function winterOf(env) {
+  if (env && typeof env.winter === 'boolean') return env.winter;
+  const d = env && env.dayOfYear;
+  if (!Number.isFinite(d)) return false;
+  return d >= WINTER.coverFrom || d <= WINTER.uncoverTo;
+}
+
+/* ------------------------------------------------------------------------------------------ materials */
+
+function mats(k) {
+  const K = k.KIND;
+  return {
+    marble: k.mat(K.marble, '#ECE9E1'),
+    die: k.mat(K.stone, '#D8D4CA'),
+    granite: k.mat(K.polished, '#9C847C'),
+    graniteDark: k.mat(K.polished, '#7A6460'),
+    granitePink: k.mat(K.polished, '#A07468'),
+    graniteGrey: k.mat(K.polished, '#8E8B87'),
+    iron: k.mat(K.iron, '#2A2C2B'),
+    case: k.mat(K.wood, '#9A9C98', { pattern: k.PATTERN.planks, param: 15 }),
+    caseLid: k.mat(K.wood, '#8A8C88', { pattern: k.PATTERN.planks, param: 15 }),
+  };
+}
+
+/* ------------------------------------------------------------------------------------------ pedestals */
+
+/** A square moulding (lathe with four sides) from half-width profile `[[a, y], ...]`. */
+function sq(g, prof) {
+  g.lathe({ profile: prof.map(([a, y]) => [a * Math.SQRT2, y]), sides: 4, crease: 20 });
+}
+
+/** The relief on the face of a carved die: on the front and the back. */
+function carving(g, kind, h, w) {
+  const y = h * 0.55;
+  for (const s of [1, -1]) {
+    g.push().at(0, y, s * (w / 2)).rotY(s > 0 ? 0 : 180);
+    if (kind === 'rosette' || kind === 'shell') {
+      g.push().rotX(90);
+      if (kind === 'rosette') g.lathe({ profile: [[0.001, 0], [0.13, 0.005], [0.14, 0.02], [0.08, 0.04], [0.001, 0.05]], segments: g.seg(20, 10), lobes: 10, lobeDepth: 0.25 });
+      else g.lathe({ profile: [[0.001, 0], [0.16, 0.004], [0.15, 0.025], [0.001, 0.05]], sweep: 180, start: -90, segments: g.seg(18, 8), lobes: 11, lobeDepth: 0.3 });
+      g.pop();
+    } else if (kind === 'bouquet') {
+      g.ball({ rx: 0.1, ry: 0.13, rz: 0.035, y: 0.02, segments: g.seg(10, 6), rings: g.seg(6, 4) });
+      for (const d of [-1, 1]) g.ball({ rx: 0.05, ry: 0.03, rz: 0.02, x: d * 0.1, y: -0.08, segments: 6, rings: 3 });
+    } else {
+      // a swag (fruit, garland, swag): hanging between two rosettes
+      g.garland([-0.26, 0.12, 0.02], [0.26, 0.12, 0.02], 0.2, kind === 'fruit' ? 0.05 : 0.035);
+      for (const d of [-1, 1]) g.ball({ r: 0.04, x: d * 0.27, y: 0.13, z: 0.01, segments: 8, rings: 4 });
+      if (kind === 'garland' || kind === 'fruit') for (const d of [-1, 1]) g.garland([d * 0.27, 0.1, 0.02], [d * 0.3, -0.12, 0.02], 0.01, 0.025);
+    }
+    g.pop();
+  }
+}
+
+/** Draw a pedestal on the origin; returns the height of its top. */
+function pedestal(g, m, type, h, o = {}) {
+  if (type === 'drum') {
+    g.mat(h > 1 ? m.die : m.granite).flood(0.5);
+    const r = h > 1 ? 0.5 : 0.62;
+    g.lathe({ profile: [[r + 0.06, 0], [r + 0.06, 0.08], [r, 0.12], [r - 0.02, h - 0.1], [r + 0.03, h - 0.05], [r + 0.04, h], [0, h]], segments: g.seg(24, 12, 6), crease: 40 });
+    return h;
+  }
+  if (type === 'low') {
+    g.mat(m.graniteDark).flood(0.5);
+    const w = o.w || 0.9;
+    g.box({ w: w + 0.08, d: (o.d || w) + 0.08, h: 0.08 });
+    if (g.far) g.box({ w, d: o.d || w, h: h - 0.08, y: 0.08 });
+    else sq(g, [[w / 2, 0.08], [w / 2, h - 0.06], [w / 2 + 0.02, h - 0.03], [w / 2 + 0.02, h], [0, h]]);
+    return h;
+  }
+  if (type === 'high') {
+    g.mat(m.granite).flood(0.5);
+    g.box({ w: 1.7, d: 1.15, h: 0.25 });
+    g.box({ w: 1.45, d: 0.95, h: h - 0.45, y: 0.25 });
+    g.box({ w: 1.6, d: 1.08, h: 0.2, y: h - 0.2 });
+    return h;
+  }
+  if (type === 'vase') {
+    g.mat(m.granite).flood(0.5);
+    if (g.far) g.box({ w: 0.6, d: 0.6, h });
+    else sq(g, [[0.36, 0], [0.36, 0.1], [0.3, 0.16], [0.28, h - 0.12], [0.33, h - 0.05], [0.33, h], [0, h]]);
+    return h;
+  }
+  // a square die: white marble (die, carved) or polished granite (granite)
+  g.mat(type === 'granite' ? m.granite : m.die).flood(0.5);
+  const w = 0.74;
+  if (g.far || g.mid) {
+    g.box({ w: w + 0.24, d: w + 0.24, h: 0.24 });
+    g.box({ w, d: w, h: h - 0.42, y: 0.24 });
+    g.box({ w: w + 0.18, d: w + 0.18, h: 0.18, y: h - 0.18 });
+    return h;
+  }
+  g.box({ w: w + 0.26, d: w + 0.26, h: 0.1, open: 'b' });
+  sq(g, [[w / 2 + 0.1, 0.1], [w / 2 + 0.1, 0.15], [w / 2 + 0.05, 0.2], [w / 2 + 0.02, 0.23], [w / 2, 0.25], [w / 2, h - 0.2], [w / 2 + 0.03, h - 0.17], [w / 2 + 0.03, h - 0.15], [w / 2 + 0.08, h - 0.09], [w / 2 + 0.1, h - 0.06], [w / 2 + 0.1, h], [0, h]]);
+  if (type === 'carved' && o.carve) carving(g, o.carve, h, w + 0.02);
+  return h;
+}
+
+/** The statue's own marble plinth (square or octagonal); returns its height. */
+function ownPlinth(g, kind, w) {
+  const h = 0.11;
+  if (kind === 'oct') g.lathe({ profile: [[w * 0.56, 0], [w * 0.56, h * 0.75], [w * 0.53, h], [0, h]], sides: 8, crease: 20 });
+  else sq(g, [[w / 2, 0], [w / 2, h * 0.78], [w / 2 - 0.015, h], [0, h]]);
+  return h;
+}
+
+/** A bust's pedestal: a granite block or a tall white pillar, then the white waisted socle; returns the top. */
+function bustPedestal(g, m, type, i) {
+  let top;
+  if (type === 'pillar') {
+    g.mat(m.die).flood(0.5);
+    const H = 1.6, w = 0.5;
+    if (g.near) {
+      sq(g, [[w / 2 + 0.07, 0], [w / 2 + 0.07, 0.1], [w / 2 + 0.03, 0.16], [w / 2, 0.2], [w / 2, H - 0.18], [w / 2 + 0.04, H - 0.13], [w / 2 + 0.07, H - 0.05], [w / 2 + 0.07, H], [0, H]]);
+      // the sunk panel on each face: a raised frame
+      for (let f = 0; f < 4; f++) {
+        g.push().rotY(f * 90).at(0, 0, w / 2);
+        for (const sx of [-1, 1]) g.box({ w: 0.03, h: H - 0.6, d: 0.02, x: sx * (w / 2 - 0.08), y: 0.3 });
+        for (const y of [0.3, H - 0.33]) g.box({ w: w - 0.13, h: 0.03, d: 0.02, y });
+        g.pop();
+      }
+    } else {
+      g.box({ w: w + 0.14, d: w + 0.14, h: 0.2 });
+      g.box({ w, d: w, h: H - 0.4, y: 0.2 });
+      g.box({ w: w + 0.14, d: w + 0.14, h: 0.2, y: H - 0.2 });
+    }
+    top = H;
+  } else {
+    const H = type === 'granite' ? 1.4 : 1.0;
+    g.mat(type === 'granite' ? m.granitePink : i % 3 === 1 ? m.graniteGrey : m.granitePink).flood(0.5);
+    const w = type === 'granite' ? 0.58 : 0.52;
+    if (g.near) sq(g, [[w / 2 + 0.05, 0], [w / 2 + 0.05, 0.08], [w / 2, 0.11], [w / 2, H - 0.08], [w / 2 + 0.04, H - 0.04], [w / 2 + 0.04, H], [0, H]]);
+    else g.box({ w: w + 0.06, d: w + 0.06, h: H });
+    top = H;
+  }
+  // the white waisted socle (a copy of the original)
+  g.mat(m.marble).flood(0.6);
+  g.push().at(0, top, 0);
+  if (g.near) sq(g, [[0.2, 0], [0.2, 0.06], [0.185, 0.08], [0.16, 0.1], [0.13, 0.15], [0.125, 0.2], [0.14, 0.23], [0.17, 0.25], [0.17, 0.3], [0, 0.3]]);
+  else g.box({ w: 0.36, d: 0.36, h: 0.3 });
+  g.pop();
+  return top + 0.3;
+}
+
+/* ------------------------------------------------------------------------------------------- figures */
+
+function mergedPose(pose) {
+  const p = pose || {};
+  return { ...POSES.stand, ...(p.base ? POSES[p.base] : null), ...p };
+}
+
+/** Options of kit/figure `drawFigure` from a spec. */
+function figOpts(s, H, seed) {
+  return {
+    h: H,
+    female: !!s.f,
+    robe: s.robe || 'none',
+    hem: s.hem,
+    mantle: s.mantle,
+    cloak: s.cloak,
+    hair: s.hair,
+    beard: s.beard,
+    headdress: s.hd,
+    build: s.build,
+    holdR: s.holdR,
+    holdL: s.holdL,
+    support: s.support,
+    sandals: s.sandals,
+    detail: 'high',
+    seed: s.seed || seed,
+  };
+}
+
+/** One standing (or seated) carved figure from a spec, on the origin. Returns the skeleton, or null at far. */
+function carvedFigure(g, s, H, seed) {
+  if (g.far) {
+    kitFigure(g, { h: H, female: !!s.f });
+    return null;
+  }
+  const P = mergedPose(s.pose);
+  const o = figOpts(s, H, seed);
+  const fig = drawFigure(g, o, P);
+  const S = fig.S, R = fig.R;
+  const F = new Finish(g, H, true);
+  const near = g.near;
+  if (s.wrap) hipWrap(g, F, S, R, { seed, ...s.wrap, top: s.wrap.top || (S.sitting ? S.hipY / H + 0.02 : undefined) });
+  if (near) {
+    if (s.strap) strap(g, F, S, R, s.strap);
+    if (s.belt) belt(g, F, S, R, { ...s.belt, leafy: s.belt.leafy || (s.wrap && s.wrap.leafy) });
+    if (s.stole) stole(g, F, S, R);
+    if (s.chlamys) cascade(g, F, S, R, outerOf(S), () => [S.pivot[0], 0], { a: 2.35, yTop: 0.8 * H, yEnd: 0.36 * H, seed });
+    for (const t of s.head || []) headItem(g, F, S, R, t, { tilt: s.beretTilt });
+    for (const t of s.chest || []) chestItem(g, F, S, R, t);
+    if (s.snake) snake(g, F, S, R, -0.16 * H, -0.06 * H, 0.36 * H);
+  }
+  const shapeOf = (side) => {
+    const A = side < 0 ? P.armR : P.armL;
+    const it = side < 0 ? s.holdR : s.holdL;
+    if (A && !Array.isArray(A) && A.hand) return A.hand;
+    if (it) return typeof it === 'string' && ['globe', 'owl'].includes(it) ? 'up' : 'hold';
+    return 'open';
+  };
+  for (const [side, item] of [[-1, s.itemR], [1, s.itemL]]) {
+    if (!item) continue;
+    const [type, opt] = Array.isArray(item) ? item : [item, {}];
+    if (!near && !['bow', 'baby', 'drape', 'tambourine', 'sunface'].includes(type)) continue;
+    handItem(g, F, S, R, side, shapeOf(side), type === 'flowersUp' ? 'flowersUp' : type, opt || {});
+  }
+  for (const [type, side, opt] of s.place || []) {
+    if (!near && ['flower', 'fruitHeap', 'medusa', 'moneybag', 'dragon', 'crocodile', 'cloud', 'owl'].includes(type)) continue;
+    placeItem(g, F, S, R, type, side, opt || {});
+  }
+  return S;
+}
+
+/** The radius of the body at (angle, height) round the hanging axis, for a cascade laid on it. */
+function outerOf(S) {
+  return (a, y) => {
+    const H = S.H;
+    const t = (y / H - 0.45) / 0.4;
+    return H * (0.07 + 0.03 * Math.max(0, Math.min(1, t)));
+  };
+}
+
+/** A narrow scarf looped over one forearm and down to the other hand (Beauty). */
+function stole(g, F, S, R) {
+  const H = S.H;
+  const a = S.arms[-1], b = S.arms[1];
+  const p0 = a.el, p1 = a.wr;
+  const mid = [(p1[0] + b.hand[0]) / 2, Math.min(p1[1], b.hand[1]) - 0.1 * H, 0.08 * H];
+  const pts = [p0, p1, mid, b.hand];
+  tube(g, F, pts, pts.map((_, i) => [i, 0.018 * H, 0.004 * H, 0, null, { n: 3, a: 0.3, ph: i }]), { seg: 6, ref: [0, 0, 1], startCap: true, endCap: true, capRings: 1, cav: () => 0.3 });
+}
+
+/** A statue on its pedestal. */
+function statue(g, m, s, i) {
+  const [ptype, ph] = s.ped;
+  const top = pedestal(g, m, ptype, ph, { carve: s.carve });
+  g.mat(m.marble).flood(0.75);
+  g.push().at(0, top, 0);
+  const plH = g.far ? 0 : ownPlinth(g, s.pl, Math.min(0.66, s.h * 0.3));
+  const H = s.h - 0.11;
+  g.push().at(0, plH, 0);
+  carvedFigure(g, s, H, i + 1);
+  g.pop();
+  g.pop();
+}
+
+/** A bust on its pedestal (and two-faced Janus). */
+function bustOf(g, m, s, i) {
+  const top = bustPedestal(g, m, s.ped, i);
+  g.mat(m.marble).flood(0.75);
+  const H = s.h / 0.36;
+  g.push().at(0, top, 0);
+  if (g.far) {
+    kitBust(g, { h: s.h, socle: 0 });
+    g.pop();
+    return;
+  }
+  if (s.sx && s.sx !== 1) g.scale(s.sx, 1, 1);
+  const faces = s.janus ? [0, 180] : [0];
+  for (const turn of faces) {
+    g.push().rotY(turn);
+    const mirror = s.drape === 'R';
+    if (mirror) g.mirrorX();
+    g.at(0, -0.64 * H, 0);
+    const P = { ...POSES.stand, look: (mirror ? -1 : 1) * (s.look || 0), bow: s.bow || 0 };
+    const o = { h: H, female: !!s.f, hair: s.hair, beard: turn ? 'long' : s.beard, headdress: s.hd, drape: !!s.drape, clothed: s.clothed, detail: 'high', seed: i + 1 };
+    const b = drawBust(g, o, P);
+    if (g.near) {
+      const F = new Finish(g, H, true);
+      const R = { r: 3 };
+      for (const t of s.head || []) headItem(g, F, b.S, R, t, { tilt: s.beretTilt });
+      for (const t of s.chest || []) chestItem(g, F, b.S, R, t);
+    }
+    g.pop();
+  }
+  g.pop();
+}
+
+/** A cast-iron vase of Rossi's design on its pedestal (the pair at the door of the Coffee House). */
+function vaseOf(g, m, s) {
+  const top = pedestal(g, m, 'vase', s.ped[1]);
+  g.mat(m.iron).flood(0.4);
+  g.push().at(0, top, 0);
+  g.vase({ h: 0.95, type: 'urn', handles: true });
+  g.pop();
+}
+
+/* -------------------------------------------------------------------------------------------- groups */
+
+/** A rocky oval base for a group. */
+function groupBase(g, w, d, h) {
+  g.push().scale(1, 1, d / w);
+  g.lathe({ profile: [[w / 2, 0], [w / 2, h * 0.7], [w / 2 - 0.03, h], [0, h]], segments: g.seg(20, 10, 6), crease: 40 });
+  g.pop();
+}
+
+function group(g, m, s, i) {
+  const top = pedestal(g, m, s.ped[0], s.ped[1], s.ped[0] === 'low' ? { w: 1.15, d: 0.75 } : {});
+  g.mat(m.marble).flood(0.75);
+  g.push().at(0, top, 0);
+  if (i === 30) satyrGroup(g, m);
+  else if (i === 39) sabineA(g, m);
+  else if (i === 60) sabineB(g, m);
+  else if (i === 90) peaceVictory(g, m);
+  g.pop();
+}
+
+/** Satyr and bacchante (Triscorni after the Vatican group): both seated, he reaches round her shoulders. */
+function satyrGroup(g, m) {
+  if (!g.far) groupBase(g, 0.95, 0.55, 0.08);
+  g.push().at(-0.25, 0.08, 0).rotY(22);
+  carvedFigure(g, { robe: 'none', hair: 'curls', beard: 'short', build: 'heroic', pose: { base: 'seated', armL: [82, 75, 25], armR: [35, 15, 55], look: 25, bow: -4 }, place: [['rock', -1, { h: 0.0001 }]] }, 1.5, 31);
+  g.pop();
+  g.push().at(0.22, 0.08, 0.02).rotY(-12);
+  carvedFigure(g, { f: 1, robe: 'none', hair: 'bun', wrap: { knot: 'R', long: 'L', lo: 0.06, hi: 0.14, slant: 0.02 },
+    pose: { base: 'seated', legR: [80, 70, -18], legL: [72, 90, 8], armR: [30, 70, 40], armL: [20, 40, 60], hips: 5, look: -35, lean: -4 } }, 1.45, 32);
+  g.pop();
+  // their seats: a stump under him, a rock under her
+  if (!g.far) {
+    g.ball({ rx: 0.2, ry: 0.22, rz: 0.18, x: -0.3, y: 0.26, z: -0.06, segments: g.seg(10, 6), rings: g.seg(6, 4) });
+    g.ball({ rx: 0.22, ry: 0.22, rz: 0.2, x: 0.25, y: 0.26, z: -0.08, segments: g.seg(10, 6), rings: g.seg(6, 4) });
+  }
+}
+
+/** Rape of a Sabine (Bacchus and Ariadne): he stands, carrying her high on his left shoulder. */
+function sabineA(g, m) {
+  if (!g.far) groupBase(g, 0.9, 0.75, 0.12);
+  const Hm = 1.85;
+  g.push().at(0, 0.12, 0);
+  carvedFigure(g, { robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.4, hi: 0.45, slant: 0.01 }, hair: 'curls', build: 'heroic',
+    pose: { legR: [0, 0, 4], legL: [12, 22, 6], weight: 'R', armL: [150, 60, 70], armR: [60, 30, 85], look: -30, bow: -5 },
+    support: { type: 'stump', at: [-0.13, -0.1], h: 0.32 } }, Hm, 41);
+  // she lies over his left shoulder, twisting back: hips at the shoulder, head up and out
+  g.push().at(0.22, Hm * 0.8, 0.02).rotY(10).rotZ(-58).rotX(-10);
+  g.at(0, -0.5 * 1.6, 0);
+  carvedFigure(g, { f: 1, robe: 'none', hair: 'bun', pose: { legR: [25, 40, 6], legL: [5, 15, 4], armR: [60, 80, 20], armL: [170, 30, 20], look: -40, bow: -15, twist: 15 } }, 1.6, 42);
+  g.pop();
+  g.pop();
+}
+
+/** The second Sabine group: he strides, clasping her against his chest; she twists up and back. */
+function sabineB(g, m) {
+  if (!g.far) groupBase(g, 0.9, 0.75, 0.12);
+  const Hm = 1.75;
+  g.push().at(0, 0.12, -0.05);
+  carvedFigure(g, { robe: 'none', hair: 'curls', build: 'heroic', pose: { legL: [22, 32, 4], legR: [-18, 10, 4], armR: [75, 25, 75], armL: [70, 15, 95], lean: 8, look: 15, bow: -10 },
+    support: { type: 'stump', at: [0.05, -0.16], h: 0.42 } }, Hm, 43);
+  g.push().at(-0.04, Hm * 0.5, 0.2).rotY(-20).rotZ(28).rotX(-12);
+  carvedFigure(g, { f: 1, robe: 'none', hair: 'bun', pose: { legR: [20, 35, 5], legL: [-10, 25, 5], armR: [175, 25, 10], armL: [95, 85, 15], look: 40, bow: -25, twist: -15 } }, 1.6, 44);
+  g.pop();
+  g.pop();
+  if (g.near) {
+    // a helmet and an overturned jar on the rocks
+    g.ball({ rx: 0.12, ry: 0.09, rz: 0.13, x: -0.28, y: 0.18, z: 0.18, segments: 10, rings: 5 });
+    g.push().at(0.3, 0.2, 0.15).rotZ(80);
+    g.vase({ h: 0.3, type: 'amphora' });
+    g.pop();
+  }
+}
+
+/** Peace and Victory, the allegory of the Peace of Nystad: Russia seated, Victory behind crowning her. */
+function peaceVictory(g, m) {
+  if (!g.far) {
+    groupBase(g, 1.2, 0.7, 0.14);
+    // the rock under them
+    g.ball({ rx: 0.5, ry: 0.28, rz: 0.3, x: 0.05, y: 0.18, z: -0.08, segments: g.seg(12, 6), rings: g.seg(6, 4) });
+  }
+  // Russia: seated on the rock at the front left, the torch reversed in her right hand, the horn of plenty in her left
+  g.push().at(-0.22, 0.14, 0.12).rotY(15);
+  carvedFigure(g, { f: 1, robe: 'none', hair: 'bun', hd: 'wreath', wrap: { knot: 'L', long: 'R', lo: 0.05, hi: 0.14, slant: 0.02 },
+    pose: { base: 'seated', armR: [30, 40, 30], armL: [30, 30, 110], look: 25, bow: -20 }, holdR: { type: 'torch', down: true, h: 0.32 }, holdL: 'cornucopia' }, 1.5, 51);
+  g.pop();
+  // Victory behind and higher, wings spread, the wreath over Russia's head, a palm in her left hand
+  g.push().at(0.2, 0.32, -0.16).rotY(-15);
+  const S = carvedFigure(g, { f: 1, robe: 'long', hair: 'bun', pose: { legR: [0, 0, 3], legL: [14, 24, 6], weight: 'R', armR: [140, 35, 35], armL: [20, 50, 40], look: 25, bow: 10 },
+    holdR: { type: 'wreath', r: 0.05 }, holdL: 'palm' }, 1.45, 52);
+  if (S) {
+    const w = 0.957;
+    g.push().at(S.pivot[0], S.pivot[1], S.pivot[2]).rotX(S.lean * w).rotY(S.twist * w).rotZ(S.hipRoll + (S.shRoll - S.hipRoll) * w);
+    g.at(-S.pivot[0], -S.pivot[1], -S.pivot[2]);
+    wings(g, { h: 1.45, span: 0.5, raise: 35, sweep: 30 });
+    g.pop();
+  } else wings(g, { h: 1.45, span: 0.5, raise: 35, sweep: 30 });
+  g.pop();
+  if (g.far) return;
+  // the lion of Sweden lying at the front right, the eagle at the right, trophies at the front left
+  g.push().at(0.32, 0.14, 0.18).rotY(-70);
+  g.lion({ h: 0.32, pose: 'lie' });
+  g.pop();
+  g.push().at(0.5, 0.3, -0.05).rotY(-60);
+  g.eagle({ h: 0.38, heads: 1, spread: 0.5 });
+  g.pop();
+  if (g.near) {
+    g.push().at(-0.48, 0.2, 0.22).rotY(70).rotX(-80);
+    g.cyl({ r: 0.07, r2: 0.055, h: 0.4, segments: 10 });
+    g.pop();
+    g.push().at(-0.35, 0.24, 0.3).rotX(-70);
+    g.lathe({ profile: [[0.001, 0], [0.16, 0.01], [0.15, 0.03], [0.05, 0.05], [0.001, 0.06]], segments: 16 });
+    g.pop();
+  }
+}
+
+/* ---------------------------------------------------------------------------------------- winter cases */
+
+/** The grey plank case over a statue or a bust in winter (shape and colour: an estimate of the dossier). */
+function winterCase(g, m, s) {
+  let top, w, h;
+  if (s.k === 'b') {
+    top = s.ped === 'pillar' ? 1.6 : s.ped === 'granite' ? 1.4 : 1.0;
+    g.push();
+    bustPedestal(g, m, s.ped, 0);
+    g.pop();
+    w = 0.62;
+    h = 0.3 + s.h + 0.12;
+  } else if (s.k === 'v') {
+    top = pedestal(g, m, 'vase', s.ped[1]);
+    w = 0.7;
+    h = 1.1;
+  } else {
+    const [ptype, ph] = s.ped;
+    // the lower part of the pedestal shows under the case
+    g.push();
+    pedestal(g, m, ptype, ph, ptype === 'low' && s.k === 'g' ? { w: 1.15, d: 0.75 } : {});
+    g.pop();
+    top = ph - 0.25;
+    w = s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : 1.05;
+    h = 0.25 + (s.k === 'g' ? 2.1 : s.h) + 0.15;
+  }
+  const d = s.k === 'g' ? w * 0.75 : w;
+  g.mat(m.case).flood(0.4);
+  g.box({ w, d, h, y: top });
+  if (g.near) {
+    // battens at the corners and round the middle
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box({ w: 0.06, d: 0.06, h, x: sx * (w / 2 - 0.01), z: sz * (d / 2 - 0.01), y: top });
+    g.box({ w: w + 0.03, d: d + 0.03, h: 0.07, y: top + h * 0.5 });
+  }
+  g.mat(m.caseLid);
+  g.push().at(0, top + h, 0);
+  g.wedge({ w: w + 0.08, d: d + 0.08, h: Math.min(0.28, w * 0.25), hip: 0.5 });
+  g.pop();
+}
+
+/* --------------------------------------------------------------------------------------------- model */
+
+/** One position: statue, bust, group or vase (or its winter case), in the frame turned to the alley. */
+function position(g, m, i, winter) {
+  const s = SPECS[i];
+  if (!s) return;
+  if (winter) return winterCase(g, m, s);
+  if (s.k === 'b') bustOf(g, m, s, i);
+  else if (s.k === 'v') vaseOf(g, m, s);
+  else if (s.k === 'g') group(g, m, s, i);
+  else statue(g, m, s, i);
+}
+
+/**
+ * The landmark model of one group of statues: `{ meta, build, collision }`.
+ * @param {string} key one of GROUPS
+ */
+export function statueModel(key) {
+  const grp = GROUPS.find((q) => q.key === key);
+  const recs = grp.ids.map((i) => STATUE_INFO[i]);
+  let cx = 0, cz = 0;
+  for (const r of recs) {
+    cx += r.x / recs.length;
+    cz += r.z / recs.length;
+  }
+  cx = Math.round(cx * 10) / 10;
+  cz = Math.round(cz * 10) / 10;
+  let radius = 0;
+  for (const r of recs) radius = Math.max(radius, Math.hypot(r.x - cx, r.z - cz));
+  const f = frameOf(SG, {});
+  const [X, Z] = toWorld(f, cx, cz);
+  const meta = {
+    id: `summer-garden-statues-${key}`,
+    name: `Летний сад: скульптура (${grp.name})`,
+    replaces: [],
+    at: { e: Math.round(X * 100) / 100, n: Math.round(-Z * 100) / 100 },
+    facing: SG.facing,
+    ground: 'curb',
+    radius: Math.ceil(radius + 2),
+    height: 4.2,
+    clear: recs.map((r) => ({ x: r.x - cx, z: r.z - cz, r: 1.2, props: true, barriers: false })),
+    flood: { color: '#FFE6C4', strength: 0.9 },
+    studio: { detail: [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
+  };
+  return {
+    meta,
+    build(k, env) {
+      const g = k.geo(env);
+      const m = mats(k);
+      const winter = winterOf(env);
+      for (const i of grp.ids) {
+        const r = STATUE_INFO[i];
+        g.push().at(r.x - cx, 0, r.z - cz).rotY(YAW[i]);
+        position(g, m, i, winter);
+        g.pop();
+      }
+      return g;
+    },
+    collision(c) {
+      for (const i of grp.ids) {
+        const r = STATUE_INFO[i];
+        const s = SPECS[i] || {};
+        const x = r.x - cx, z = r.z - cz;
+        if (s.k === 'b') c.box({ x, z, w: 0.66, d: 0.66, y0: 0, y1: (s.ped === 'pillar' ? 1.9 : s.ped === 'granite' ? 1.7 : 1.3) + (s.h || 0.7) });
+        else if (s.k === 'v') c.box({ x, z, w: 0.75, d: 0.75, y0: 0, y1: 1.9 });
+        else if (s.k === 'g') c.box({ x, z, w: 1.5, d: 1.1, deg: YAW[i], y0: 0, y1: (s.ped ? s.ped[1] : 0.6) + 2.0 });
+        else c.box({ x, z, w: 1.0, d: 1.0, y0: 0, y1: (s.ped ? s.ped[1] : 1.2) + (s.h || 2) });
+      }
+    },
+  };
+}

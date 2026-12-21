@@ -345,8 +345,10 @@ function studioPedestal(g, M) {
 
 function materials(k) {
   return {
-    bronze: k.mat(k.KIND.bronze, '#3B3A33'),
-    bronzeDark: k.mat(k.KIND.bronze, '#2E2D27'),
+    // Klodt's bronze: dark brown with a green patina in the hollows, dull, not polished metal; as near-black
+    // metal (`#3B3A33`) the groups read as black cut-outs [E]
+    bronze: k.mat(k.KIND.patina, '#4A463A'),
+    bronzeDark: k.mat(k.KIND.patina, '#3A372E'),
     scar: k.mat(k.KIND.stone, "#4A3C39"),
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 1 }),
   };

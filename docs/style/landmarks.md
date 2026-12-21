@@ -325,13 +325,14 @@ Alexander Column framed with the palace behind.
 - Vault: coffered, each coffer with a rosette; the arch soffit is ≈ 17 m wide, ≈ 22 m to the crown.
 - **Chariot of Glory** on top: six horses abreast fanning outwards, the outer two led by foot soldiers in Roman
   armour with spears; in the chariot a winged Victory standing upright, a laurel wreath held out in the right hand,
-  a standard with the double-headed eagle in the left. Hammered copper sheet on an iron frame, almost black
-  `#2B2B28`. It faces the Winter Palace (324°).
+  a standard with the double-headed eagle in the left. Hammered copper sheet on an iron frame with a dark
+  green-brown patina `#555843` [E] (drawn as dull patina: as near-black metal `#2B2B28` it read as a black cut-out).
+  It faces the Winter Palace (324°).
 
 **Materials.** Wall `#E8D08C`, columns and trim `#F1EDE2`, plinth granite `#A8938B`, roof `#6E7478`; the east wing's
 courtyards are roofed in glass (visible from the air).
 
-**Must get right.** (1) The curve: the wall bends around the square. (2) The huge arch with the black six-horse
+**Must get right.** (1) The curve: the wall bends around the square. (2) The huge arch with the dark six-horse
 chariot against the sky. (3) The view through the arch to the column. (4) Yellow and white, in contrast to the green
 palace opposite.
 
@@ -1051,6 +1052,66 @@ gold, nothing else. It faces 340°.
 | Carp Pond | oval ≈ 90 × 50 m at the south end, swans | [E] |
 | porphyry vase | 59.94191, 30.33672 [M]; a gift of the Swedish king, 1839; pink-red, ≈ 4.85 m with its pedestal, by the southern entrance | [S:W], height [K] |
 | south fence | on the Moika, Charlemagne, 1826: cast iron, lower and heavier, shields with a **Medusa head** on every post | [K] |
+
+**The statues one by one** (added 2026-12-21). Every statue is a different, recognisable figure: never repeat one
+model. The per-statue data is `src/cities/spb/landmarks/summer-garden/statues.js`, one record per `STATUES` entry
+of the model, same order: plate name, Russian Museum number ЛС-N, sculptor, size, pedestal, pose (weight leg, each
+arm, head, in words and rough angles), drapery, hair, attributes with the hand that holds them, group figures,
+reference photos (local, `.shots/w3h-refs/summer-garden/`, never textures) and sources. Its `SETTING` export
+holds the numbers below.
+
+| item | detail | mark |
+|---|---|---|
+| what is mapped | 91 positions: 37 statues, 4 groups, 48 busts and 2 cast-iron vases (the unnamed pair at the Coffee House door, Rossi design cast in 1827: not statues) | [M], vases [S: virtualrm.spb.ru tour] |
+| identification | 84 of the 89 sculptures matched to the museum number by name or by a garden photo; 5 by elimination: the order of the two Sabine groups, Democritus, Tiberius, the Roman woman in a turban | [S: museum, Commons], [E] |
+| not in `STATUES` | Nereid (ЛС-44, local 46.9, −68.3, tagged as a fountain too) and Cupid and Psyche (ЛС-78, 121.1, −243.4); the Bacchus herm ЛС-92 stands indoors | [S:O] |
+| plates vs museum | the garden plates often name a bust differently (museum «Агриппина» = plate «Аллегория скоротечности жизни», «Амазонка Ипполита» = «Сивилла Эритрейская», «Демокрит» = «Гераклит»): model the sculpture of the matched number | [S: Commons photos] |
+| reference photo | the photo the owner sent for the level of detail is **Ceres** (ЛС-24), main alley at local 14.2, −96.6, next to the Гербовый fountain | [S] |
+| sizes | statues 1.74–2.26 m with their own plinth (most 1.90–2.05); groups 1.14–2.10 m; busts 0.55–0.86 m high, 0.34–0.93 m wide | [S: museum] |
+| sculptors | Venetian and Paduan workshops of the 1710s–1720s: Baratta, Bonazza, Tarsia, Cabianca, Groppelli, Zorzoni, Tagliapietra, Corradini, Meyring; most busts and many statues unattributed | [S: museum] |
+
+Subjects: allegories (virtues, arts, times of day, seasons), gods (Apollo, Diana, Minerva, Bellona, Ceres, Flora,
+Pomona, Vertumnus, Saturn, Bacchus), muses (Thalia, Terpsichore, Euterpe), sibyls; busts of Roman emperors and
+matrons, philosophers, Jan Sobieski and Maria Kazimiera, Frederick I and Sophia Charlotte. Pose types seen in the
+photos [S: museum photos]:
+
+1. **Bare allegory** (about half the statues): a young woman, weight on one leg, the other knee forward; torso
+   bare, a mantle wound round the hips and falling to the plinth on one side; one hand holds the attribute, the
+   other gathers the drapery or rests on a support (stump, post, rusticated pier, rudder, obelisk, a seated lion);
+   head turned 15–30° and slightly bowed.
+2. **Robed goddess** (Ceres, Flora, Minerva, Delphic Sibyl, Nymph, Bellona): chiton to the feet, high girdle, a
+   mantle across the body in deep folds, often one shoulder slipping bare; helmet with plumes for the warriors.
+3. **Men** (Sunset, Fate, Saturn, Vertumnus, Noon, Bacchus, a youth, Antinous, Apollo): muscular bare torso, a
+   mantle over one shoulder and round the hips; the old ones with long curly beards.
+4. **Groups**: two Sabine groups ≈ 2 m (a man lifting a twisting woman), Satyr and nymph seated (1.14 m), Peace and
+   Victory (seated Russia crowned by a winged Victory standing on a lion, on a rocky base of trophies), Cupid and
+   Psyche on a carved couch.
+
+The attribute is what reads from the alley, so carry it at its real size: sword, spear, reversed torch, sun disk,
+open book, dividers, ship's rudder, fasces, sickle, tambourine, lute, owl, lion, dragon, crocodile, monkey. Many
+plinths are lettered (IVSTITIA, SATVRNO, SINCERITAS, LA BELLEZZA, SIBILLA LIBICA).
+
+| setting | detail | mark |
+|---|---|---|
+| main alley | in the statue section (local z −13 … −245) the mapped hedges stand 5.0 m apart; ≈ 16 m at the squares with the fountains; ≈ 15–16 m apart south of z −290. Statue axes 2.6–3.1 m from the alley axis, on the hedge line | [M] |
+| side alleys | 4.0 m between hedges (Дворцовая, Шкиперская, Косая, Росси); Школьная 2.8–3.0 m; surface compacted sand-gravel | [M], [S:O] |
+| hedges | clipped lime (13,020 hedge limes, 356 arch limes); ≈ 0.7 m near the Field of Mars, rising to 3 m towards the Neva as a background for the statues | [S: fontanka.ru 2012] |
+| trellis | dark-green painted wooden lattice right behind the statues: square mesh, cells ≈ 0.3 m, posts every 2–2.5 m, top ≈ 2.2–2.5 m; arched galleries of diamond lattice round some bosquets; low diamond-lattice fences ≈ 1 m round lawns | shape [S: photos], sizes [E] |
+| statue pedestals | granite pedestals were put back in their historical places. Four types: carved marble die with a relief panel ≈ 1.3 m; polished pink-grey or dark granite die ≈ 1.1–1.2 m; round drum ≈ 0.5–0.6 m (Diana, the Sabine groups) or a 1.5 m cylinder (Apollo); low granite block ≈ 0.5–0.6 m | [S:W], types [S: photos], heights [E] |
+| bust pedestals | a white waisted socle ≈ 0.3 m, often lettered (TRAIANO, AVGVSTO, CAMILLA, COPIA…), on a square polished granite block, pink-red or grey, ≈ 1.0 m; the six philosophers in the parterre west of the main alley (local x 87–104, z −79 … −97) on tall white pillars ≈ 1.6 m | shape [S: Commons photos], heights [E] |
+| the copies | artificial marble from silicone moulds since 2011 (90 copies; 152 pedestals and bust stands restored); evenly white and matte, not the grey-green of old photos; two busts have grey-blue and pink-ochre marble drapery | [S:W], colour [E] |
+| winter | each figure wrapped in cotton, then closed in its own wooden case; wooden cases since Demut-Malinovsky's proposal in the 1820s (canvas before). On from ≈ 20 October over 5–7 days; the garden closes for drying on 1 April, the cases come off in the second half of April, it reopens on 1 May | [S: fontanka.ru 2024, 2025; dp.ru 2024; igardens.ru 2022] |
+| winter case look | plain plank box, square, a little larger than the statue, low pitched lid, light grey; a squat box for busts. **No photo found** | [E] |
+
+The `female` flag of four `STATUES` entries is wrong: Закат (index 6), the Bacchus bust (9), the Apollo bust (13)
+and Noon (24) are male.
+
+Sources (read 2026-12-21): the Russian Museum catalogue of the Summer Garden sculpture,
+`https://rusmuseumvrm.ru/data/collections/sculpture/18_20/ls-N/index.php` for N = 1…92 (titles, sizes,
+attributions, descriptions, photos); Wikimedia Commons, `Category:Busts_in_Summer_Garden` and its subcategories
+(garden photos of the copies); OSM `tourism=artwork` nodes; ru.wikipedia «Летний сад»; fontanka.ru 22.05.2012,
+22.10.2024, 21.10.2025; dp.ru 23.04.2024; igardens.ru 19.10.2022; peterburg2.ru 22.10.2024;
+virtualrm.spb.ru/rmtour/kofejnyj-domik.html (the vases).
 
 **Must get right.** (1) The Neva fence: black-and-gold lace between granite columns with vases. (2) White statues
 in green shade along straight alleys. (3) It is a garden of straight lines, not a park. (4) The small yellow

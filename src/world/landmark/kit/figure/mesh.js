@@ -207,8 +207,23 @@ export function grid(g, F, P, o = {}) {
     const im = i > 0 ? i - 1 : 0, ip = i < R - 1 ? i + 1 : R - 1;
     let poleN = null;
     if (pole[i]) {
+      // the normal of the fan round the pole, oriented like its triangles (a flat disc has its pole in the plane
+      // of the next ring, so "away from the next ring" says nothing there)
       const nb = i === 0 ? 1 : R - 2;
-      poleN = norm(sub(P[i][0], cen(P[nb])));
+      const p = P[i][0], q = P[nb];
+      const fan = [0, 0, 0];
+      const m = closed ? C : C - 1;
+      for (let j = 0; j < m; j++) {
+        const c = cross(sub(q[j], p), sub(q[(j + 1) % C], p));
+        fan[0] += c[0];
+        fan[1] += c[1];
+        fan[2] += c[2];
+      }
+      const sgn = (i === 0 ? -1 : 1) * (flip ? -1 : 1);
+      const fl = len(fan);
+      let ring = 0;
+      for (const v of q) ring = Math.max(ring, len(sub(v, p)));
+      poleN = fl > 1e-6 * ring * ring ? mul(fan, sgn / fl) : norm(sub(p, cen(q)));
     }
     for (let j = 0; j < C; j++) {
       const p = P[i][j];

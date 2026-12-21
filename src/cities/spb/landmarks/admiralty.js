@@ -296,15 +296,19 @@ function nymphs(g, Q, x, z, sphere) {
   const y0 = 4.3;
   for (let i = 0; i < 3; i++) {
     g.push().at(0, y0, 0).rotY(i * 120 + 30).at(0, 0, 0.75);
-    if (g.near) g.figure({ h: 3.1, female: true, robe: 'long', pose: { base: 'stand', armR: [165, 35, 15], armL: [160, 35, 18], bow: -8 } });
+    // the nymphs people walk past at the gate: carved at the medium level, each her own hair and turn of the
+    // head, the arms raised to the sphere (the near budget of the Admiralty has no room for the high level)
+    if (g.near) g.figure({ h: 3.1, female: true, robe: 'long', mantle: i === 1 ? 'L' : false, hair: ['bun', 'parted', 'locks'][i], detail: 'medium', seed: 41 + i * 3 + Math.round(x), pose: { base: 'stand', armR: [165, 35, 15], armL: [160, 35, 18], bow: -8, look: [8, -6, 12][i], legL: [12, 18, 6] } });
     else g.figure({ h: 3.1, female: true });
     g.pop();
   }
-  // the sphere they carry: the earth with a band, the sky with the zodiac
-  g.ball({ r: 1.45, y: y0 + 3.4, segments: g.seg(20, 10, 6), rings: g.seg(12, 6, 4) });
-  if (!g.far) g.torus({ R: 1.47, r: 0.07, y: y0 + 3.4, segments: g.seg(24, 12) });
+  // the sphere they carry on their heads and raised hands (its foot at the crowns of the heads, 0.75 m off the
+  // axis): the earth with a band, the sky with the zodiac
+  const sy = y0 + 4.35;
+  g.ball({ r: 1.45, y: sy, segments: g.seg(20, 10, 6), rings: g.seg(12, 6, 4) });
+  if (!g.far) g.torus({ R: 1.47, r: 0.07, y: sy, segments: g.seg(24, 12) });
   if (sphere === 'sky' && !g.far) {
-    g.push().at(0, y0 + 3.4, 0).rotX(70);
+    g.push().at(0, sy, 0).rotX(70);
     g.torus({ R: 1.47, r: 0.06, segments: g.seg(24, 12) });
     g.pop();
   }

@@ -22,7 +22,9 @@
  * kerb seen from the pavement), B from the open ground to the nearest house or water (the far edge of a
  * pavement). The winter ground lays its wheel tracks, kerb heaps and trodden ways by these distances instead of
  * by any direction, so they follow every kerb, bend round the corners of a junction and never jump where two
- * ground polygons meet. It is recomputed a few times a second while cells change.
+ * ground polygons meet. The distances are smoothed along their own lines (a kerb at a slant to the 1 m grid is a
+ * staircase, and the wheel tracks would ripple with it) and measured to the boundary between the cells. The map
+ * is rebuilt in 13 steps of a few milliseconds, one per frame, at most every 0.7 s while cells change.
  */
 import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector4 } from 'three';
 import { defineChunk } from '../../core/shader.js';
@@ -212,6 +214,8 @@ export class CoverMap {
     this._type = new Uint8Array(N * N);
     this._kerbDirty = false;
     this._kerbAt = -1e9;
+    /** Is the kerb map wanted (snow on the ground: only the winter ground reads it)? Set by the weather system. */
+    this.kerbOn = true;
     /** Step of the kerb map build under way (0: none). */
     this._kerbStage = 0;
     this._kerbCx = 0;
@@ -366,16 +370,22 @@ export class CoverMap {
     this._kerbTick();
   }
 
+  /** Is a kerb map build under way, or one due (cells changed while it is wanted)? */
+  get kerbBusy() {
+    return this._kerbStage > 0 || (this._kerbDirty && this.kerbOn);
+  }
+
   /**
    * One step of the kerb map per frame (a whole build is some 25 ms of work, cut into 13 steps of up to 5 ms); a new
-   * build starts when cells changed, at most every KERB_EVERY ms. @private
+   * build starts when cells changed, at most every KERB_EVERY ms, and only while `kerbOn` (a build under way
+   * finishes; changed cells keep the map dirty until it is wanted again). @private
    */
   _kerbTick() {
     if (this._kerbStage > 0) {
       this._kerbStep();
       return;
     }
-    if (!this._kerbDirty) return;
+    if (!this._kerbDirty || !this.kerbOn) return;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (now - this._kerbAt < KERB_EVERY) return;
     this._kerbAt = now;

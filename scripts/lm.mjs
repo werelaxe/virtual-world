@@ -41,7 +41,7 @@ if (args.help || !id) {
   process.exit(id ? 0 : 2);
 }
 const city = typeof args.city === 'string' ? args.city : 'spb';
-const DEMOS = { 'kit-demo': 'src/world/landmark/demo/kit-demo.js' };
+const DEMOS = { 'kit-demo': 'src/world/landmark/demo/kit-demo.js', 'sculpture-demo': 'src/world/landmark/demo/sculpture-demo.js' };
 
 /* ----------------------------------------------------------------------------------- outline sidecar */
 

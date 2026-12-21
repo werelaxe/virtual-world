@@ -8,6 +8,7 @@
  * triangles; far = a silhouette of a few boxes. Put a crowd of roof statues in `g.withLod('mid', ...)`.
  */
 import { box, lathe, ball, capsule, cyl, torus, tube, extrude } from './solids.js';
+import { drawFigure, drawBust } from './figure/index.js';
 
 
 const DEG = Math.PI / 180;
@@ -52,68 +53,85 @@ export const POSES = Object.freeze({
   sit: { armR: [20, 30, 70], armL: [20, 30, 70], legR: [85, 85, 6], legL: [85, 85, 6] },
   /** Charioteer holding reins. */
   drive: { armR: [60, 15, 30], armL: [60, 15, 30], legR: [0, 0, 5], legL: [10, 10, 5], lean: 4 },
+  /**
+   * An allegory of the Summer Garden: the left arm lowered, its hand at the hip holding an attribute that rises
+   * along the arm (a horn of plenty opens beside the shoulder), the right hand at the breast.
+   */
+  allegory: { armR: { to: [-0.005, 0.735, 0.1], pole: [-0.7, -0.6, -0.2], hand: 'breast' }, armL: [14, 45, 50], legR: [0, 0, 3], legL: [10, 20, 7], look: 14, bow: 10, twist: -4 },
+  /** The right hand laid on the breast, the left arm hanging. */
+  handOnBreast: { armR: { to: [-0.005, 0.74, 0.1], pole: [-0.7, -0.6, -0.2], hand: 'breast' }, armL: [8, 70, 18], legR: [0, 0, 3], legL: [10, 18, 6], look: 10, bow: 8 },
+  /** An attribute held low by the hip in the left hand (a vessel, a mask, a wreath). */
+  holdHip: { armR: [10, 70, 20], armL: [16, 40, 60], legR: [0, 0, 3], legL: [10, 18, 6], look: -8, bow: 5 },
+  /** An attribute held up at the chest in the crook of the left arm (a horn of plenty, a sheaf, a book). */
+  holdChest: { armR: [10, 70, 20], armL: [22, 35, 118], legR: [0, 0, 3], legL: [10, 18, 6], look: 10, bow: 6 },
+  /** The right arm raised high (a torch, a wreath), the left hanging. */
+  raiseArm: { armR: [150, 35, 20], armL: [10, 75, 20], legR: [0, 0, 3], legL: [10, 18, 6], look: -10, bow: -10 },
+  /** Leaning with the left hand on a column (`support: { type: 'column', under: 'L' }`). */
+  leanColumn: { armR: [12, 60, 30], armL: { to: [0.19, 0.47, -0.02], pole: [0.5, -0.2, -0.8], hand: 'flat' }, legR: [0, 0, 3], legL: [6, 14, 2], hips: -5, shoulders: 7, look: 15, bow: 8 },
+  /** Seated (on `seat`, or on the caller's block), the hands on the knees. */
+  seated: { armR: [25, 35, 80], armL: [20, 40, 70], legR: [82, 80, 8], legL: [75, 68, 10], bow: 8, look: 10, lean: 4 },
+  /** Walking forward, the arms swinging. */
+  striding: { armR: [30, 20, 20], armL: [-20, 10, 15], legR: [-16, 8, 3], legL: [26, 24, 3], lean: 4, look: 5 },
 });
 
-function holdItem(g, item, hand, foot, H, side) {
-  const it = typeof item === 'string' ? { type: item } : item;
-  const type = it.type;
-  g.push();
-  if (it.mat) g.mat(it.mat);
-  const r = H * 0.011;
-  if (type === 'cross' || type === 'staff' || type === 'spear' || type === 'banner') {
-    // a pole standing on the ground beside the figure, passing through the hand
-    const top = foot + (it.h || 1.5) * H;
-    const base = [hand[0] + side * H * 0.02, foot, hand[2] + H * 0.02];
-    capsule(g, base, [hand[0], top, hand[2]], r * 1.3, r * 1.1, { segments: g.seg(6, 4, 3), caps: false, flatCaps: true });
-    if (type === 'cross') {
-      const cw = (it.w || 0.3) * H, t = r * 2.6;
-      box(g, { w: cw, h: t, d: t, x: hand[0], y: top - cw * 0.42, z: hand[2] });
-      box(g, { w: t, h: cw * 0.6, d: t, x: hand[0], y: top - cw * 0.6, z: hand[2] });
-    } else if (type === 'spear') {
-      lathe(g, { profile: [[r * 1.2, 0], [r * 3, H * 0.03], [0, H * 0.14]], x: hand[0], y: top, z: hand[2], sides: 4 });
-    } else if (type === 'banner') {
-      const bw = H * 0.4, bh = H * 0.3;
-      g.quad([hand[0], top - bh, hand[2]], [hand[0] + side * bw, top - bh * 1.1, hand[2] - bw * 0.2], [hand[0] + side * bw, top - bh * 0.1, hand[2] - bw * 0.2], [hand[0], top, hand[2]]);
-      g.quad([hand[0] + side * bw, top - bh * 1.1, hand[2] - bw * 0.2], [hand[0], top - bh, hand[2]], [hand[0], top, hand[2]], [hand[0] + side * bw, top - bh * 0.1, hand[2] - bw * 0.2]);
-    }
-  } else if (type === 'sword') {
-    const len = (it.h || 0.5) * H, dir = it.up ? 1 : -1;
-    box(g, { w: r * 1.6, h: len, d: r * 0.8, x: hand[0], y: dir > 0 ? hand[1] : hand[1] - len, z: hand[2] });
-    box(g, { w: r * 9, h: r * 1.4, d: r * 1.4, x: hand[0], y: hand[1] - r * 0.7, z: hand[2] });
-  } else if (type === 'wreath') {
-    g.at(hand[0], hand[1] + H * 0.06, hand[2] + H * 0.02).rotX(-(it.tilt || 20));
-    wreath(g, { r: H * 0.075, thick: H * 0.016 });
-  } else if (type === 'trumpet') {
-    const len = (it.h || 0.45) * H;
-    g.at(hand[0], hand[1], hand[2]).rotX(80);
-    lathe(g, { profile: [[r, -len * 0.25], [r * 1.2, len * 0.55], [r * 4.5, len * 0.75]], segments: g.seg(8, 5, 4) });
-  } else if (type === 'torch') {
-    const len = (it.h || 0.3) * H;
-    lathe(g, { profile: [[r, 0], [r * 2.4, len], [r * 1.6, len * 1.05], [0, len * 1.4]], x: hand[0], y: hand[1] - len * 0.3, z: hand[2], segments: g.seg(6, 4, 3) });
-  } else if (type === 'shield') {
-    g.at(hand[0] + side * H * 0.03, hand[1] + H * 0.04, hand[2]).rotZ(-side * 90);
-    lathe(g, { profile: [[H * 0.14, 0], [H * 0.12, H * 0.02], [0, H * 0.035]], segments: g.seg(12, 8, 6), capBottom: true });
-  } else if (type === 'branch') {
-    const len = (it.h || 0.45) * H;
-    tube(g, { path: [[hand[0], hand[1] - len * 0.2, hand[2]], [hand[0] + side * len * 0.1, hand[1] + len * 0.4, hand[2] + len * 0.1], [hand[0] + side * len * 0.3, hand[1] + len * 0.8, hand[2] + len * 0.15]], radii: [r, r * 2.6, r * 0.6], segments: 4 });
-  }
-  g.pop();
-}
-
 /**
- * A human figure, `h` metres tall, standing on the origin and facing +z.
+ * A human figure, `h` metres tall, standing on the origin and facing +z: a carved body (an eight-head canon,
+ * smooth lofted forms, a face, hands and feet), drapery with real folds, hair, a headdress and attributes in the
+ * hands. Statues people walk up to take `detail: 'high'` (5 to 12 thousand triangles); attic and roof statues
+ * keep the default `'low'` (under a thousand); the mid level is a quarter of that and far is a silhouette.
  *
+ * Body and pose:
  * - `pose`: a name from `POSES` or an object: `lean` (torso forward), `twist` (shoulders against hips), `bow`
  *   (head down), `look` (head turned), `armR` / `armL`: `[raise, out, elbow]` (raise 0 = hanging, 90 = level,
- *   180 = straight up; out 0 = forwards, 90 = sideways), `legR` / `legL`: `[forward, knee, out]`. A partial
- *   object overrides the named `base` pose: `{ base: 'stand', armR: [120, 20, 10] }`. Right and left are the
- *   figure's own (its right arm is on the viewer's left);
- * - `robe`: `'long'` (a gown to the ankles with folds; the default), `'short'` (tunic to the knees), `'none'`;
- *   `cloak: true` adds a cape down the back;
- * - `wings`: `true` or `{ span, raise, sweep }`, see `wings`; `halo: true`; `helmet: true`; `female: true`;
- * - `holdR` / `holdL`: `'cross' | 'staff' | 'spear' | 'banner' | 'sword' | 'wreath' | 'trumpet' | 'torch' |
- *   'shield' | 'branch'` or `{ type, h, w, mat }` (`h`, `w` in figure heights);
- * - `plinth`: height of a square block under the feet (in the current material).
+ *   180 = straight up; out 0 = forwards, 90 = sideways) or a hand target `{ to: [x, y, z], pole, hand }` (figure
+ *   heights in the upright frame, `pole` = where the elbow points, `hand` = its shape), `legR` / `legL`:
+ *   `[forward, knee, out]`. A partial object overrides the named `base` pose: `{ base: 'stand', armR: [120, 20,
+ *   10] }`. Right and left are the figure's own (its right arm is on the viewer's left). Contrapposto is
+ *   automatic when one knee is bent more than the other (the straight leg carries the weight, its hip rises,
+ *   the shoulders answer, the head turns); override with `contra` (0..1), `hips`, `shoulders` (roll, degrees),
+ *   `weight` ('R' | 'L');
+ * - `female: true`; `child: true` (a putto: big head, short limbs); `build`: `'heroic'` (broad shoulders,
+ *   heavy limbs: a Hercules) | `'slender'`;
+ * - `detail`: `'low'` (default; attic, roof, chariot, relief) | `'medium'` (about 5 thousand) | `'high'` (or
+ *   `'full'`; 7 to 13 thousand); the mid level of `'high'` is the low figure, every other mid level is a cheaper
+ *   one (about 300 triangles);
+ * - `handR` / `handL`: hand shape `'open' | 'hold' | 'fist' | 'point' | 'breast' | 'flat' | 'up'` (default from
+ *   what it holds);
+ *
+ * Clothes:
+ * - `robe`: `'long'` (a chiton to the feet with deep folds breaking over them, girdled under the breasts; the
+ *   default), `'short'` (a tunic to the knees, belted), `'none'` (nude), `'coat'` (a 19th-century coat with
+ *   trousers and shoes; `fur: true` trims the collar and the edges with fur, `coatLen` its hem in figure
+ *   heights); `hem` = hem of a short tunic (0.27);
+ * - `mantle`: `true` | `'L'` | `'R'` | `{ over, hem, cascade, cascadeTo, seed }`: a himation over the left (or
+ *   right) shoulder, across the front to the other hip, with swags and a pleated cascade down the back; over
+ *   `'none'` it makes a half-draped figure;
+ * - `cloak`: `true` | `{ to }`: a cloak from both shoulders down the back, clasped on the right shoulder;
+ * - `sandals`, `shoes`: footwear (sandals are the default under a short tunic);
+ * - `seed`: varies the folds;
+ *
+ * Head:
+ * - `hair`: `'bun' | 'parted' | 'curls' | 'short' | 'locks' | 'long' | 'bald' | 'none'` (default: bun for a
+ *   woman, curls for a man); `beard`: `true` | `'short'` | `'long'`;
+ * - `headdress`: `'diadem' | 'wreath' | 'feathers' | 'helmet' | 'crown' | 'veil' | 'cap'`; `helmet: true` is the
+ *   same as `headdress: 'helmet'`; `halo: true`;
+ * - `wings`: `true` or `{ span, raise, sweep }`, see `wings`;
+ *
+ * Attributes:
+ * - `holdR` / `holdL`: `'cross' | 'staff' | 'spear' | 'banner' | 'trident' | 'sword' | 'shield' | 'club' |
+ *   'torch' | 'trumpet' | 'wreath' | 'flowers' | 'garland' | 'cornucopia' | 'branch' | 'palm' | 'scroll' | 'book'
+ *   | 'mirror' | 'scales' | 'sceptre' | 'globe' | 'lyre' | 'mask' | 'vessel' | 'urn' | 'jug' | 'amphora' |
+ *   'serpent' | 'sickle' | 'sheaf' | 'lionskin' | 'owl' | 'eagle' | 'putto'` or `{ type, h, w, r, mat, ... }`
+ *   (`h`, `w`, `r` in figure heights; `up` / `down` / `dir` turn a sword or a torch; `open` a book or a scroll;
+ *   `ground` puts a globe, an owl or an eagle at the feet; `on: 'staff'` coils a serpent round a staff; a putto
+ *   takes `h`, `at` and `figure` options);
+ * - `support`: `'stump' | 'column'` or `{ type, at: [x, z], h, under: 'R' | 'L' }`: the tree stump of a marble
+ *   copy beside the weight leg, or a column under a hand (pose `leanColumn`);
+ * - `seat`: `true` | `'block'` | `'rock'` | `{ type, w, d }` under a seated figure;
+ * - `plinth`: height of a square block under the feet (in the current material);
+ * - `finish: false` turns off the statue finish (cavity darkening, weathering of marble, patina of bronze).
+ *
+ * The current material is used: `M.statueMarble` for garden marble, `M.statueBronze` for monuments.
  * Returns `{ handR, handL, head, top }` in the frame of the figure.
  * @param {import('./geo.js').Geo} g
  * @param {Object} o
@@ -122,7 +140,6 @@ export function figure(g, o = {}) {
   const H = o.h || 2;
   const pIn = typeof o.pose === 'string' ? POSES[o.pose] : o.pose;
   const P = { ...POSES.stand, ...(pIn && pIn.base ? POSES[pIn.base] : null), ...pIn };
-  const robe = o.robe === undefined ? 'long' : o.robe;
   let y0 = 0;
   g.push();
   const m0 = g.m;
@@ -140,131 +157,55 @@ export function figure(g, o = {}) {
     g.pop();
     return out;
   }
-  const fem = !!o.female;
-  const hipY = H * 0.5, shW = H * (fem ? 0.11 : 0.128), hipW = H * (fem ? 0.092 : 0.082);
-  // legs
-  const legs = robe !== 'long';
-  const footY = H * 0.035;
-  for (const side of [-1, 1]) {
-    const L = side < 0 ? P.legR : P.legL;
-    const th = norm([side * Math.sin((L[2] || 0) * DEG), -Math.cos(L[0] * DEG) * Math.cos((L[2] || 0) * DEG), Math.sin(L[0] * DEG)]);
-    const hip = [side * hipW, hipY, 0];
-    const knee = add(hip, th, H * 0.235);
-    // the knee folds back in the leg's own plane; a near-level thigh (sitting) is antiparallel to the fixed
-    // backward hint, which would fold the shin up, so it takes the thigh turned 90° down about x instead
-    const sh = bend(th, L[0] > 65 ? [0, -th[2], th[1]] : [0, 0.15, -1], L[1]);
-    const ankle = add(knee, sh, H * 0.225);
-    // keep the standing foot on the ground: feet never sink below it
-    if (ankle[1] < footY) ankle[1] = footY;
-    if (legs) {
-      limb(g, hip, knee, H * 0.056, H * 0.042);
-      limb(g, knee, ankle, H * 0.042, H * 0.028);
-    }
-    if (legs || robe === 'long') {
-      // foot (peeps out from under a long robe)
-      const fz = ankle[2] + H * 0.045;
-      if (legs || ankle[1] <= footY + 1e-6) ball(g, { rx: H * 0.03, ry: H * 0.028, rz: H * 0.062, x: ankle[0], y: Math.max(H * 0.028, ankle[1] - H * 0.01), z: fz, segments: g.seg(6, 4), rings: g.seg(4, 3) });
-    }
-  }
-  // robe below the waist
-  if (robe === 'long' || robe === 'short') {
-    const hem = robe === 'long' ? H * 0.03 : H * 0.27;
-    const fl = robe === 'long' ? 1 : 0.8;
-    const lead = Math.max(P.legR[0], P.legL[0]) * DEG; // the forward knee pushes the cloth out
-    g.push().at(0, 0, Math.sin(lead) * H * 0.05).scale(1, 1, 0.78);
-    lathe(g, {
-      profile: [[H * 0.145 * fl, hem], [H * 0.13 * fl, hem + (hipY - hem) * 0.45], [hipW * 1.32, hipY], [H * (fem ? 0.075 : 0.085), H * 0.6]],
-      segments: g.seg(14, 8),
-      lobes: 7,
-      lobeDepth: g.near ? 0.085 : 0.05,
-      crease: 60,
-    });
-    g.pop();
-  } else {
-    ball(g, { rx: hipW * 1.25, ry: H * 0.07, rz: H * 0.075, y: hipY, segments: g.seg(8, 5), rings: g.seg(5, 3) });
-  }
-  // torso, arms and head lean and twist about the hips
-  g.push().at(0, hipY, 0);
-  if (P.lean) g.rotX(P.lean);
-  if (P.twist) g.rotY(P.twist);
-  const T = (y) => y - hipY;
-  const segs = g.seg(9, 6);
-  g.push().scale(1, 1, 0.66);
-  lathe(g, {
-    profile: [
-      [hipW * 1.22, T(H * 0.5)], [H * (fem ? 0.07 : 0.082), T(H * 0.6)], [H * (fem ? 0.098 : 0.112), T(H * 0.72)], [shW * 0.97, T(H * 0.79)], [H * 0.05, T(H * 0.835)], [H * 0.032, T(H * 0.85)],
-    ],
-    segments: segs,
-    crease: 70,
-  });
-  g.pop();
-  // neck and head
-  g.push().at(0, T(H * 0.84), 0);
-  if (P.look) g.rotY(P.look);
-  if (P.bow) g.rotX(P.bow);
-  limb(g, [0, 0, 0], [0, H * 0.045, H * 0.005], H * 0.03, H * 0.028);
-  ball(g, { rx: H * 0.047, ry: H * 0.062, rz: H * 0.055, y: H * 0.092, z: H * 0.008, segments: g.seg(10, 6), rings: g.seg(7, 4) });
-  if (g.near) {
-    // hair or helmet, and a nose so the head has a front
-    ball(g, { rx: H * 0.051, ry: H * 0.056, rz: H * 0.056, y: H * 0.104, z: -H * 0.008, segments: 8, rings: 5 });
-    box(g, { w: H * 0.012, h: H * 0.026, d: H * 0.016, y: H * 0.076, z: H * 0.062 });
-  }
-  if (o.helmet) {
-    lathe(g, { profile: [[H * 0.056, H * 0.1], [H * 0.05, H * 0.15], [H * 0.02, H * 0.175], [0, H * 0.2]], segments: g.seg(8, 5) });
-    if (g.near) box(g, { w: H * 0.012, h: H * 0.07, d: H * 0.13, y: H * 0.15, z: -H * 0.02 });
-  }
-  if (o.halo) {
-    g.push().at(0, H * 0.1, -H * 0.05).rotX(90);
-    torus(g, { R: H * 0.09, r: H * 0.006, segments: g.seg(14, 8), tube: 4 });
+  const fig = drawFigure(g, o, P);
+  const S = fig.S;
+  if (o.wings) {
+    // rooted at the shoulder blades: follow the torso into the pose
+    const w = 0.957;
+    g.push().at(S.pivot[0], S.pivot[1], S.pivot[2]).rotX(S.lean * w).rotY(S.twist * w).rotZ(S.hipRoll + (S.shRoll - S.hipRoll) * w);
+    g.at(-S.pivot[0], -S.pivot[1], -S.pivot[2]);
+    wings(g, { h: H, ...(o.wings === true ? {} : o.wings) });
     g.pop();
   }
-  out.head = g.point(0, H * 0.092, 0);
+  // the points are in the figure frame: give them back in the caller's
+  out.handR = g.local(g.point(...fig.hands[-1]), m0);
+  out.handL = g.local(g.point(...fig.hands[1]), m0);
+  out.head = g.local(g.point(...S.headC), m0);
   g.pop();
-  // arms
-  const hands = {};
-  for (const side of [-1, 1]) {
-    const A = side < 0 ? P.armR : P.armL;
-    const th = A[0] * DEG, ph = A[1] * DEG;
-    const up = norm([side * Math.sin(th) * Math.sin(ph) + side * 0.04, -Math.cos(th), Math.sin(th) * Math.cos(ph)]);
-    const sh = [side * shW, T(H * 0.805), 0];
-    const el = add(sh, up, H * 0.17);
-    const fo = bend(up, [-side * 0.35, 0.55, 0.8], A[2]);
-    const wr = add(el, fo, H * 0.15);
-    ball(g, { r: H * 0.043, x: sh[0], y: sh[1], z: 0, segments: g.seg(6, 4), rings: g.seg(4, 3) });
-    limb(g, sh, el, H * 0.037, H * 0.03);
-    limb(g, el, wr, H * 0.03, H * 0.022);
-    const hand = add(wr, fo, H * 0.03);
-    ball(g, { rx: H * 0.02, ry: H * 0.03, rz: H * 0.024, x: hand[0], y: hand[1], z: hand[2], segments: g.seg(6, 4), rings: g.seg(4, 3) });
-    hands[side] = hand;
-    const it = side < 0 ? o.holdR : o.holdL;
-    if (it) {
-      // the foot of a staff is on the ground of the figure: express it in the torso frame
-      const ground = -hipY / Math.cos((P.lean || 0) * DEG);
-      holdItem(g, it, hand, ground, H, side);
-    }
+  return out;
+}
+
+/**
+ * A bust on a round socle, standing on the origin and facing +z: head, neck, shoulders and chest cut under the
+ * breast, carved like `figure` (and with its head options: `female`, `hair`, `beard`, `headdress`, `helmet`,
+ * `detail`, `finish`). `h`: height from the foot of the socle to the crown (0.8); `socle`: its height (0.18 h,
+ * 0 = none); `drape: true` lays a fold of a mantle over the left shoulder; `clothed: true | 'coat'` dresses the
+ * chest; `look`, `bow`: turn and bow of the head (degrees). Returns `{ head, top }` in the caller's frame.
+ * @param {import('./geo.js').Geo} g
+ * @param {Object} o
+ */
+export function bust(g, o = {}) {
+  const h = o.h || 0.8;
+  const socle = o.socle === undefined ? 0.18 * h : o.socle;
+  const H = (h - socle) / 0.36;
+  g.push();
+  const m0 = g.m;
+  const out = { head: [0, h - 0.065 * H, 0], top: h };
+  if (socle > 0) {
+    const w = 0.12 * H;
+    lathe(g, { profile: [[w, 0], [w, socle * 0.18], [w * 0.8, socle * 0.3], [w * 0.55, socle * 0.55], [w * 0.5, socle * 0.8], [w * 0.75, socle * 0.92], [w * 0.75, socle], [0, socle]], segments: g.seg(16, 8, 4) });
   }
-  out.handR = g.point(...hands[-1]);
-  out.handL = g.point(...hands[1]);
-  if (o.cloak) {
-    g.push().at(0, 0, -H * 0.02).scale(1, 1, 0.7);
-    lathe(g, {
-      profile: [[H * 0.17, T(H * 0.2)], [H * 0.15, T(H * 0.5)], [shW * 1.08, T(H * 0.8)], [H * 0.05, T(H * 0.845)]],
-      segments: g.seg(10, 6),
-      start: 100,
-      sweep: 160,
-      lobes: 9,
-      lobeDepth: 0.06,
-      crease: 60,
-    });
+  if (g.far) {
+    box(g, { w: H * 0.22, d: H * 0.13, h: H * 0.16, y: socle });
+    box(g, { w: H * 0.1, d: H * 0.11, h: H * 0.13, y: socle + H * 0.21 });
     g.pop();
+    return out;
   }
-  if (o.wings) wings(g, { h: H, y: T(0), ...(o.wings === true ? {} : o.wings) });
+  g.at(0, socle - 0.64 * H, 0);
+  const P = { ...POSES.stand, look: o.look || 0, bow: o.bow || 0 };
+  const b = drawBust(g, { ...o, h: H }, P);
+  out.head = g.local(g.point(...b.S.headC), m0);
   g.pop();
-  g.pop();
-  // the points were taken in the root frame: give them back in the caller's
-  out.handR = g.local(out.handR, m0);
-  out.handL = g.local(out.handL, m0);
-  out.head = g.local(out.head, m0);
   return out;
 }
 

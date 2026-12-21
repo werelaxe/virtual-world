@@ -144,13 +144,14 @@ function column(g, k, Q, c) {
     if (g.far) {
       g.box({ w: 2.0, h: 4.4, d: 1.6, y: H * 0.5, z: 0 });
     } else {
-      g.withLod(g.near ? 'mid' : 'far', () => g.figure({
-        h: H,
-        female: woman,
-        robe: 'long',
-        pose: { base: 'sit', armR: woman ? [35, 25, 60] : [55, 30, 75], armL: [15, 20, 40], legR: [85, 85, 6], legL: [80, 90, 8], lean: -4, look: woman ? 10 : -10 },
-        holdR: { type: 'staff', h: 0.62 },
-      }));
+      // the river gods: the men half-draped and bearded, an urn pouring water under the left hand, an oar in
+      // the right; the women robed and mantled, an oar held upright; each column's pair differs a little (the
+      // headdress, the turn of the head, the folds) [E: the attributes after the common description]
+      const north = c.x > 0;
+      const fo = woman
+        ? { female: true, robe: 'long', mantle: north ? 'L' : 'R', hair: 'parted', headdress: north ? 'diadem' : 'veil', holdR: { type: 'staff', h: 0.62 }, pose: { base: 'seated', armR: [35, 25, 60], armL: [15, 30, 45], lean: -4, look: north ? 12 : 8, bow: 6 } }
+        : { robe: 'none', mantle: { over: north ? 'L' : 'R', hem: 0.3 }, build: 'heroic', beard: 'long', hair: 'curls', holdR: { type: 'staff', h: 0.62 }, holdL: { type: 'urn', ground: true }, pose: { base: 'seated', armR: [55, 30, 75], armL: [12, 35, 30], lean: -6, look: north ? -14 : -8, bow: 8 } };
+      g.figure({ h: H, detail: 'high', seed: (north ? 11 : 23) + (woman ? 0 : 5), ...fo });
     }
     g.pop();
     g.pop();

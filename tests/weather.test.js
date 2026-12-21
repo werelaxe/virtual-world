@@ -583,6 +583,31 @@ describe('cover map', () => {
     expect(drive.ridge).toBeGreaterThan(-0.45);
   });
 
+  it('builds the kerb map only while it is wanted (snow on the ground), and catches up when it is', () => {
+    const info = { type: 'none', y: 0, loaded: true };
+    const ground = {
+      store: { version: 1 },
+      surfaceAt(x) {
+        Object.assign(info, x < 0 ? { type: 'land', y: 0.15 } : { type: 'road', y: 0 });
+        return info;
+      },
+      heightAt(x, z) {
+        return this.surfaceAt(x, z).y;
+      },
+    };
+    const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
+    cover.kerbOn = false; // rain without snow: the cover map, no kerb map
+    for (let i = 0; i < 60; i++) cover.update(0.5, 0.5, 8000);
+    expect(cover.pending).toBe(false);
+    expect(cover.kerbBuilds).toBe(0);
+    expect(cover.kerbBusy).toBe(false); // (a picture does not wait for it)
+    cover.kerbOn = true;
+    expect(cover.kerbBusy).toBe(true);
+    for (let i = 0; i < 40 && cover.kerbBuilds === 0; i++) cover.update(0.5, 0.5, 8000);
+    expect(cover.kerbBuilds).toBe(1);
+    expect(cover.kerbBusy).toBe(false);
+  });
+
   it('the distance transform is exact on a diagonal', async () => {
     const { edt2d } = await import('../src/render/weather/cover.js');
     const n = 16;

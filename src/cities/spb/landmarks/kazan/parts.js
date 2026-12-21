@@ -4,7 +4,8 @@
  * three models so that each loads its near level by its own distance: the wings reach 60 m out towards Nevsky.
  * Every function draws in the frame of the cathedral (see the header of `../kazan.js`); a wing model shifts to it.
  */
-import { onArc, arcPts, bandPoly, kitOrder, pedestal, general, frieze, nicheFront, DEG } from '../../../../world/landmark/ext/nevsky/common.js';
+import { onArc, arcPts, bandPoly, kitOrder, pedestal, frieze, nicheFront, DEG } from '../../../../world/landmark/ext/nevsky/common.js';
+import { statue, baton } from '../../../../world/landmark/ext/monuments/figures.js';
 
 /* --------------------------------------------------------------------------------------- constants */
 export const C = [0, 72.5]; // centre of the colonnade circles
@@ -48,6 +49,8 @@ export function materials(k) {
     rib: k.mat(k.KIND.roof, '#6E9D88'),
     bronze: k.mat(k.KIND.bronze, '#3B3A33'),
     statue: k.mat(k.KIND.bronze, '#44412F'),
+    // the generals: dark green-brown patina, greener in the folds (not black)
+    general: k.mat(k.KIND.patina, '#4C4A39'),
     doors: k.mat(k.KIND.bronze, '#4A4536', { pattern: k.PATTERN.coffers, param: 9 }),
     gold: M.gold,
     letters: k.mat(k.KIND.gold, '#C9A23A'),
@@ -533,9 +536,93 @@ export function sidePorticos(g, k, Q) {
 
 /** The two generals in front of the wing ends (positions from OSM, dossier §3.7): Kutuzov east, Barclay west. */
 export const GENERALS = [
-  { side: -1, x: -49.2, z: 103.6, pose: 'forward', text: 'КНЯЗЮ\nКУТУЗОВУ\nСМОЛЕНСКОМУ' },
-  { side: 1, x: 50.2, z: 104.6, pose: 'still', text: 'БАРКЛАЮ\nДЕ ТОЛЛИ' },
+  { side: -1, x: -49.2, z: 103.6, who: 'kutuzov', text: 'ФЕЛЬДМАРШАЛУ\nКНЯЗЮ\nКУТУЗОВУ СМОЛЕНСКОМУ\n1812' },
+  { side: 1, x: 50.2, z: 104.6, who: 'barclay', text: 'ФЕЛЬДМАРШАЛУ\nКНЯЗЮ\nБАРКЛАЮ ДЕ ТОЛЛИ\n1812, 1813, 1814 и 1815' },
 ];
+
+/** Figure height of the generals (about 4 m of bronze [S: visit-petersburg]). */
+const GEN_H = 3.9;
+const TAU = Math.PI * 2;
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Kutuzov (Boris Orlovsky, 1837; [S: photos of the monument, Commons]): in the uniform, the field-marshal's
+ * cloak thrown over the left shoulder, wrapped across the body and falling round him to the plinth; the right
+ * arm raised high with the bare sword, the left hanging with the baton; the right foot forward over French
+ * standards and an eagle.
+ */
+function kutuzov(g) {
+  const H = GEN_H;
+  const f = statue(g, {
+    h: H,
+    detail: 'high',
+    robe: 'coat',
+    coatLen: 0.3,
+    boots: true,
+    hair: 'short',
+    bulk: [1.1, 1.08],
+    mantle: { over: 'L', hem: 0.1, cascadeTo: 0.05, seed: 4 },
+    // the cloak: from the right side round the back and the left to across the front; open over the right leg
+    cloak2: { range: [-0.35, 4.85], top: (th) => (th < 0.9 ? mix(0.6, 0.8, smooth(-0.35, 0.9, th)) : 0.815), hem: 0.015, ease: 0.03, folds: 16, amp: 0.026, arms: [1], seed: 12 },
+    pose: { base: 'stand', armR: [150, 40, 22], armL: [8, 70, 12], legR: [12, 12, 6], legL: [0, 0, 3], look: -10, bow: -8, twist: -4 },
+    holdR: { type: 'sword', up: true, h: 0.2 },
+    seed: 21,
+  });
+  if (g.far) return;
+  // the baton in the lowered left hand, its end pointing down and a little forward
+  const hd = f.handL;
+  baton(g, [hd[0], hd[1] + 0.04 * H, hd[2] - 0.01 * H], [0.08, -0.96, 0.25], 0.14 * H, 0.011 * H);
+  if (g.near) {
+    // French standards and the eagle lying under his right foot
+    g.push().at(-0.08 * H, 0.02, 0.07 * H);
+    g.tube({ path: [[-0.22 * H, 0.015, 0.06 * H], [0.18 * H, 0.03, -0.06 * H]], r: 0.01 * H, segments: 6 });
+    g.tube({ path: [[-0.18 * H, 0.03, -0.08 * H], [0.16 * H, 0.03, 0.1 * H]], r: 0.009 * H, segments: 6 });
+    g.push().at(0.02 * H, 0.02, 0.02 * H).rotY(18);
+    g.box({ w: 0.2 * H, h: 0.012 * H, d: 0.11 * H });
+    g.pop();
+    g.push().at(0.14 * H, 0.03, 0.07 * H).rotY(-30);
+    g.eagle({ h: 0.06 * H, heads: 1, spread: 0.5 });
+    g.pop();
+    g.pop();
+  }
+}
+
+/**
+ * Barclay de Tolly (Orlovsky, 1837; [S: photos]): standing calm and straight in the uniform with epaulettes and
+ * orders, the cloak hanging from the shoulders round the back and gathered over the left forearm, falling to the
+ * plinth; the baton held across the body in the left hand, the right arm lowered; a cocked hat by his feet.
+ */
+function barclay(g) {
+  const H = GEN_H;
+  const f = statue(g, {
+    h: H,
+    detail: 'high',
+    robe: 'coat',
+    coatLen: 0.32,
+    boots: true,
+    hair: 'short',
+    bulk: [1.08, 1.06],
+    cloak2: { range: [0.95, TAU - 0.8], hem: 0.015, ease: 0.028, folds: 15, amp: 0.024, arms: [-1], seed: 5 },
+    pose: { base: 'stand', armR: [6, 70, 14], armL: [30, 40, 85], legR: [0, 0, 3], legL: [8, 12, 6], look: 6, bow: 2 },
+    seed: 33,
+  });
+  if (g.far) return;
+  const hd = f.handL;
+  baton(g, [hd[0] + 0.06 * H, hd[1], hd[2] + 0.005 * H], [-0.96, -0.05, 0.27], 0.16 * H, 0.011 * H);
+  if (g.near) {
+    // epaulettes and the stars of his orders on the breast
+    for (const s of [-1, 1]) g.ball({ rx: 0.032 * H, ry: 0.011 * H, rz: 0.03 * H, x: s * 0.118 * H, y: 0.812 * H, z: -0.004 * H });
+    for (const [x, y] of [[0.045, 0.72], [0.075, 0.695], [-0.05, 0.705]]) g.ball({ rx: 0.012 * H, ry: 0.012 * H, rz: 0.004 * H, x: x * H, y: y * H, z: 0.088 * H });
+    // the cocked hat on the plinth by the left foot
+    g.push().at(0.17 * H, 0.0, 0.06 * H).rotY(25).scale(1, 0.5, 0.45);
+    g.ball({ rx: 0.075 * H, ry: 0.06 * H, rz: 0.06 * H, y: 0.0 });
+    g.pop();
+  }
+}
 
 /** The general at the end of wing `side` on his pedestal. */
 export function generals(g, k, Q, side) {
@@ -547,12 +634,15 @@ export function generals(g, k, Q, side) {
   for (const o of GENERALS.filter((v) => v.side === side)) {
     g.push().at(o.x, 0, o.z);
     g.mat(granite);
-    const p = pedestal(g, k, { w: 2.5, d: 2.5, h: 4.4, steps: 2, mat: granite, text: { text: o.text, h: 0.2, mat: Q.letters, at: 0.5 } });
+    const p = pedestal(g, k, { w: 2.5, d: 2.5, h: 4.4, steps: 2, mat: granite, text: { text: o.text, h: 0.15, mat: Q.letters, at: 0.62 } });
     g.mat(Q.statue).flood(1.4);
     g.push().at(0, p.top, 0);
+    // the bronze plinth slab under the feet
     g.box({ w: 1.6, h: 0.18, d: 1.6 });
     g.push().at(0, 0.18, 0);
-    general(g, k, { h: 3.9, pose: o.pose });
+    g.mat(Q.general);
+    if (o.who === 'kutuzov') kutuzov(g);
+    else barclay(g);
     g.pop();
     g.pop();
     g.pop();

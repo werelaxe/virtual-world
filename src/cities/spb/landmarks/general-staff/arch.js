@@ -6,7 +6,8 @@
  * 21.4 m to the crown, coffered vault; on each pier two white Corinthian columns on tall pedestals, between them a
  * warrior in a niche over a trophy of arms; flying Glories with wreaths in the spandrels; a full entablature, an
  * attic with a band of trophies and on top the chariot of Glory with six horses abreast, led by two warriors,
- * hammered copper `#2B2B28`, facing the palace.
+ * hammered copper with a dark green-brown patina `#555843` (a dull patina material, not black metal), facing the
+ * palace.
  *
  * The second arch, 30 m behind it on Bolshaya Morskaya, is the bridge `102048766` between the wings, turned with
  * the street: a plain round opening on both faces under a flat coffered ceiling, the wings' cornice and parapet
@@ -49,7 +50,7 @@ const CORNICE = { ent: 18.5, entH: 2.5, cor: 21.0, par: 22.0 };
  * reads against the night sky instead of a black cut-out; the vault of the arch is lit brighter than the walls
  * (its coffers carry their own weight, general-staff.js). [E]
  */
-const CHARIOT_FLOOD = 1.9;
+const CHARIOT_FLOOD = 1.45;
 
 export function buildArch(k, g, mat, second) {
   firstArch(k, g, mat);

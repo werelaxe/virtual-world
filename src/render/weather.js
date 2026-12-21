@@ -409,10 +409,13 @@ export default {
     });
     state.sound = new WeatherSound(ctx);
 
-    // The cover map forgets the cells of a tile that came or went.
+    // The cover map forgets the cells of a tile that came or went, and of the strip of its neighbours that its houses
+    // reach into (a house belongs to one tile; its roof and front often stand some tens of metres into the next, and
+    // a front missed there takes the trodden way and the white rim off the pavement in front of it).
     const T = city.tileSize || 250;
+    const R = 64;
     const touch = (tile) => {
-      if (tile && tile.origin) state.cover.invalidateRect(tile.origin.x - 1, tile.origin.z - T - 1, tile.origin.x + T + 1, tile.origin.z + 1);
+      if (tile && tile.origin) state.cover.invalidateRect(tile.origin.x - R, tile.origin.z - T - R, tile.origin.x + T + R, tile.origin.z + R);
       else state.cover.invalidate();
     };
     // Lamps come from the props of the near tiles.
@@ -574,16 +577,20 @@ export default {
     // (the winter ground reads the map too: the kerbs of the snow-covered streets)
     const active = rain > 0.004 || snow > 0.004 || wetness > 0.01 || cover > 0.003;
     if (active) {
+      // the kerb map (some 30 ms of work per rebuild) only under snow: rain alone reads the cover map
+      state.cover.kerbOn = cover > 0.003;
       state.cover.update(cam.x, cam.z, engine && engine.shot ? 6000 : 1500);
-      // a picture waits for the map (bounded: tiles that keep streaming keep it busy)
-      if (state.cover.pending && state.busyFrames < 600) {
+      // a picture waits for the map, and in winter for the kerb map built from it (bounded: tiles that keep
+      // streaming keep it busy)
+      const waiting = state.cover.pending || (!!(engine && engine.shot) && state.cover.kerbBusy);
+      if (waiting && state.busyFrames < 600) {
         if (!state.busy && engine && engine.busy) state.busy = engine.busy.begin('weather cover');
         state.busyFrames++;
       } else if (state.busy) {
         engine.busy.end(state.busy);
         state.busy = 0;
       }
-      if (!state.cover.pending) state.busyFrames = 0;
+      if (!waiting) state.busyFrames = 0;
     } else if (state.busy) {
       engine.busy.end(state.busy);
       state.busy = 0;

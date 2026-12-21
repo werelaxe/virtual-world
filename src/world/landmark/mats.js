@@ -147,6 +147,10 @@ export const M = Object.freeze({
   copperDark: mat(KIND.bronze, '#2B2B28'),
   /** Bronze or copper with green patina (`#4F6F62`). */
   patina: mat(KIND.patina, '#4F6F62'),
+  /** Garden statue marble: warm white Carrara (`#E4DFD3`); kit `figure` greys its folds and weathers it. */
+  statueMarble: mat(KIND.marble, '#E4DFD3'),
+  /** Monument bronze: dark olive-brown patina (`#5A563F`), greener in the folds, rubbed brighter where it stands out. */
+  statueBronze: mat(KIND.patina, '#5A563F'),
   /** Black cast or wrought iron (`#1C1E1F`). */
   iron: mat(KIND.iron, '#1C1E1F'),
   /** Sheet-iron roof with standing seams, in any paint. */

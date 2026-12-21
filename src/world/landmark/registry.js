@@ -8,7 +8,7 @@
  */
 const modules = import.meta.glob('../../cities/*/landmarks/*.js');
 const sidecars = import.meta.glob('../../cities/*/landmarks/*.osm.json');
-const demos = { 'kit-demo': () => import('./demo/kit-demo.js') };
+const demos = { 'kit-demo': () => import('./demo/kit-demo.js'), 'sculpture-demo': () => import('./demo/sculpture-demo.js') };
 
 const cache = new Map();
 

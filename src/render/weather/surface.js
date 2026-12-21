@@ -150,12 +150,17 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     // lanes from 1.6 m off the kerb, as far as 16 m from one (the middle of a square or a wide junction has none:
     // it is driven every way), sharp near, their mean further away
     float wxLaneOn = wxK * smoothstep(1.2, 1.8, wxDr) * (1.0 - smoothstep(12.0, 17.0, wxDr));
-    float wxT = mix(0.38, wxTr, wxLaneOn * (1.0 - smoothstep(0.15, 0.5, wxLw)));
-    // the slush between the tracks: long brown ridges along the lane, broken now and then; elsewhere small clots
+    float wxLaneSharp = wxLaneOn * (1.0 - smoothstep(0.15, 0.5, wxLw));
+    float wxT = mix(0.38, wxTr, wxLaneSharp);
+    // the slush between the tracks: long brown ridges along the lane, broken now and then; elsewhere (a square, the
+    // middle of a junction, anything off the kerb map, every mid tile) clots on black. Either way half the roadway
+    // is slush on average, so no line shows where the map or the near tiles end.
     float wxStk = vwNoise3(vec3(wxU * 1.7, wxPl * 0.05));
     float wxClot = vwNoise2(wxPl * 0.6 + 11.0) * 0.6 + wxN2 * 0.4;
-    float wxSn = mix(wxClot, wxStk * 0.75 + wxN2 * 0.25, wxLaneOn);
-    float wxSl = (1.0 - wxT) * smoothstep(mix(0.3, 0.12, wxLaneOn), mix(0.6, 0.34, wxLaneOn), wxSn);
+    float wxSlLane = (1.0 - wxTr) * smoothstep(0.14, 0.38, wxStk * 0.75 + wxN2 * 0.25);
+    // (clots smaller than a pixel far off would only sparkle: there they are their mean)
+    float wxSlClot = mix(smoothstep(0.42, 0.58, wxClot), 0.5, smoothstep(0.3, 1.2, wxFoot));
+    float wxSl = mix(wxSlClot, wxSlLane, wxLaneSharp);
     // the gutter: slush pushed off the lanes
     float wxGut = wxK * (1.0 - smoothstep(1.4, 2.1, wxDr + (wxN2 - 0.5) * 0.3));
     wxSl = max(wxSl, wxGut * smoothstep(0.15, 0.4, wxN2 * 0.5 + wxClot * 0.5));
@@ -165,7 +170,7 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     float wxGap = smoothstep(0.66, 0.72, vwNoise2(wxPl * 0.06 + 57.0));
     float wxHeap = wxK * (1.0 - smoothstep(wxHw - 0.12 - wxKfw.x, wxHw + 0.12 + wxKfw.x, wxDr)) * (1.0 - wxGap);
     vec3 wxBlack = vec3(0.022, 0.024, 0.027);
-    vec3 wxSlushC = vec3(0.17, 0.145, 0.115) * (0.75 + 0.3 * wxStk + 0.3 * wxN2);
+    vec3 wxSlushC = vec3(0.2, 0.17, 0.135) * (0.75 + 0.3 * wxStk + 0.3 * wxN2);
     // the heap: grey snow, lighter on its crest by the kerb, crusted with the dirt of the road towards its foot
     float wxHf = smoothstep(0.25, 1.0, wxDr / max(wxHw, 0.3));
     vec3 wxHeapC = mix(vec3(0.62, 0.62, 0.62), vec3(0.26, 0.235, 0.2), clamp(smoothstep(0.45, 0.85, wxN1 * 0.5 + wxN2 * 0.5) * 0.35 + smoothstep(0.55, 1.0, wxHf) * 0.75, 0.0, 1.0));
@@ -209,7 +214,8 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     float wxDl = wxKd.y;
     float wxDe = wxKd.z;
     float wxMelt = uWxSnow.z * smoothstep(0.1, 0.6, uWetness);
-    vec3 wxSnowC = vec3(0.72, 0.74, 0.78) * (0.93 + 0.1 * wxN2);
+    // (a courtyard is walked less and swept never: its snow is cleaner)
+    vec3 wxSnowC = (wxYard ? vec3(0.8, 0.815, 0.85) : vec3(0.72, 0.74, 0.78)) * (0.93 + 0.1 * wxN2);
     diffuseColor.rgb = mix(diffuseColor.rgb, wxSnowC, wxCov * (1.0 - 0.7 * wxMelt));
     gndRough = mix(gndRough, 0.85, wxCov * (1.0 - wxMelt));
     gndTilt *= 1.0 - wxCov * (1.0 - wxMelt);
