@@ -18,9 +18,10 @@
  * the test city, 900 for a real city), --only=<substring of pose names>.
  *
  * Why a real city gets 900 s: a pose waits until every tile in range is on screen (spb: 29 near + ~200 mid
- * tiles, ~1250 worker tasks). On the shared 4-core container with the software renderer and three browsers at
- * once that takes ~460 s, and the tiles commit at a steady rate the whole time (measured with the near ring
- * ready at ~115 s): slow, not stuck. A pose that is really stuck still fails, only later.
+ * tiles, ~1250 worker tasks). With the streaming fix (the task queue drains, CPU copies are freed after upload)
+ * that takes about 60-85 s on the shared 4-core container with the software renderer. The rest of the 900 s is
+ * headroom for a busy container (before the fix, with three browsers at once, a pose took ~460 s while the tiles
+ * kept committing at a steady rate): slow is not stuck. A pose that is really stuck still fails, only later.
  */
 import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';

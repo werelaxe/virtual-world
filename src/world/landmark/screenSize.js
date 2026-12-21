@@ -26,6 +26,11 @@ const _ay = new Float64Array(64);
 const _bx = new Float64Array(64);
 const _by = new Float64Array(64);
 
+/** Turn of the hull's last two points towards point k (> 0: counter-clockwise); module level: no closure per call. */
+function hullCross(h, k) {
+  return (_hx[h - 1] - _hx[h - 2]) * (_py[k] - _hy[h - 2]) - (_hy[h - 1] - _hy[h - 2]) * (_px[k] - _hx[h - 2]);
+}
+
 /**
  * Radius in pixels of the disc with the area that the box covers on screen (0 when nothing of it is in view).
  * @param {{min: {x: number, y: number, z: number}, max: {x: number, y: number, z: number}}} box in model space
@@ -77,10 +82,9 @@ export function projectedBoxRadius(box, m, halfW, halfH, near = 0.2) {
     _ord[j + 1] = v;
   }
   let h = 0;
-  const cross = (k) => (_hx[h - 1] - _hx[h - 2]) * (_py[k] - _hy[h - 2]) - (_hy[h - 1] - _hy[h - 2]) * (_px[k] - _hx[h - 2]);
   for (let i = 0; i < n; i++) {
     const k = _ord[i];
-    while (h >= 2 && cross(k) <= 0) h--;
+    while (h >= 2 && hullCross(h, k) <= 0) h--;
     _hx[h] = _px[k];
     _hy[h] = _py[k];
     h++;
@@ -88,7 +92,7 @@ export function projectedBoxRadius(box, m, halfW, halfH, near = 0.2) {
   const lower = h + 1;
   for (let i = n - 2; i >= 0; i--) {
     const k = _ord[i];
-    while (h >= lower && cross(k) <= 0) h--;
+    while (h >= lower && hullCross(h, k) <= 0) h--;
     _hx[h] = _px[k];
     _hy[h] = _py[k];
     h++;
