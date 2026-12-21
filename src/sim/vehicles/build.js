@@ -18,18 +18,26 @@
  * ```
  */
 import { BODY, MAT, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
+import { roundedBox } from './shapes.js';
 
-/** Levels of detail, nearest first. */
+/**
+ * Levels of detail, nearest first. `ring` selects points of the half cross-section (`section`); the mid level
+ * keeps the corners of the near one (bottom, sill, shoulder, belt, roof rail, crown) so the switch does not pop.
+ */
 export const LOD_DEFS = Object.freeze([
-  Object.freeze({ name: 'near', step: 0.45, merge: 0.03, nose: [0, 0.22, 0.5, 0.78, 1], arch: 7, wheelSegs: 12, mirrors: true, extras: true, ring: [0, 1, 2, 3, 4, 5, 6, 7, 8] }),
-  Object.freeze({ name: 'mid', step: 1.8, merge: 0.1, nose: [0, 1], arch: 3, wheelSegs: 7, mirrors: false, extras: true, ring: [0, 1, 2, 4, 5, 6, 8] }),
+  Object.freeze({ name: 'near', step: 0.42, merge: 0.03, nose: [0, 0.2, 0.42, 0.64, 0.84, 1], arch: 8, wheelSegs: 14, mirrors: true, extras: true, details: true, ring: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }),
+  Object.freeze({ name: 'mid', step: 1.8, merge: 0.1, nose: [0, 1], arch: 3, wheelSegs: 7, mirrors: false, extras: true, details: false, ring: [0, 1, 2, 5, 6, 8, 11] }),
   Object.freeze({ name: 'far', box: true }),
 ]);
 
-/** Number of points of the half cross-section. */
-const NR = 9;
-/** Smoothing group of each ring segment (segments of one group share normals across their joint). */
-const SEG_GROUP = [0, 1, 2, 2, 2, 3, 4, 4];
+/**
+ * Meaning of each segment of the full ring (0 underside, 1 sill / arch liner, 2 rocker, 3 door, 4 shoulder to
+ * belt, 5 side glass, 6 roof rail and pillars, 7 roof, windscreen, bonnet). A merged segment of a coarser
+ * level takes the highest meaning it spans.
+ */
+const SEG_MEANING = [0, 1, 2, 3, 3, 4, 5, 5, 6, 6, 7];
+/** Smoothing group of each meaning (segments of one group share normals across their joint). */
+const SEG_GROUP = [0, 1, 2, 2, 5, 3, 4, 4];
 
 /** Growing triangle soup: positions, normals, codes (one per vertex). */
 class Soup {
@@ -237,19 +245,35 @@ function section(b, info, u) {
   yShoulder = Math.max(yShoulder, ySide0 + 0.01);
   const roofHw = hw * b.roofW;
   const lerp2 = (a, c, k) => [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k];
-  const p6 = lerp2([hw - 0.07, yt - 0.012], [roofHw, yt - 0.07], g);
-  const p7 = lerp2([hw * 0.62, yt], [roofHw - 0.1, yt], g);
-  const crown = 0.012 + 0.008 * g;
+  // a point between a and c pushed out of the chord by `d` (towards +x / up)
+  const bulge = (a, c, k, d) => {
+    const m = lerp2(a, c, k);
+    const dx = c[0] - a[0];
+    const dy = c[1] - a[1];
+    const l = Math.hypot(dx, dy) || 1;
+    return [m[0] + (dy / l) * d, m[1] - (dx / l) * d];
+  };
+  const p6r = lerp2([hw - 0.07, yt - 0.012], [roofHw, yt - 0.07], g);
+  const p7r = lerp2([hw * 0.62, yt], [roofHw - 0.1, yt], g);
+  const crown = 0.014 + 0.012 * g;
+  const pBelt = [hw - 0.025, Math.max(yBelt, yShoulder + 0.01)];
+  const p6 = [Math.min(p6r[0], hw - 0.03), Math.max(p6r[1], pBelt[1] + 0.01)];
+  const p7 = [p7r[0], Math.max(p7r[1], p6[1] + 0.005)];
+  // the door skin is barrel-shaped: widest a little below the shoulder line, tucked in at the sill
+  const yMid = ySide0 + (yShoulder - ySide0) * 0.5;
   const ring = [
     [0, yb],
     [Math.max(0.05, hw - 0.3), yb],
     [hw - 0.035, ySill],
-    [hw, ySide0],
-    [hw, yShoulder],
-    [hw - 0.025, Math.max(yBelt, yShoulder + 0.01)],
-    [Math.min(p6[0], hw - 0.03), Math.max(p6[1], yBelt + 0.01)],
-    [p7[0], Math.max(p7[1], p6[1] + 0.005)],
-    [0, Math.max(p7[1], p6[1] + 0.005) + crown],
+    [hw - 0.014, ySide0],
+    [hw, yMid],
+    [hw - 0.003, yShoulder],
+    pBelt,
+    bulge(pBelt, p6, 0.5, 0.012 * g),
+    p6,
+    bulge(p6, p7, 0.4, 0.008 + 0.016 * g),
+    p7,
+    [0, p7[1] + crown],
   ];
   return { ring, g, yt, yb, hw, belt };
 }
@@ -356,9 +380,13 @@ function loftBody(soup, b, info, lod) {
   const S = us.length;
   const sel = lod.ring;
   const NS = sel.length;
-  // original segment index (0..7) of each selected segment: the merged ones take the side / roof meaning
+  // meaning (0..7) of each selected segment: a merged one takes the highest meaning it spans
   const ko = [];
-  for (let q = 0; q < NS - 1; q++) ko.push(sel[q + 1] - sel[q] === 1 ? sel[q] : sel[q] === 2 ? 3 : sel[q] === 6 ? 7 : sel[q]);
+  for (let q = 0; q < NS - 1; q++) {
+    let m = 0;
+    for (let j = sel[q]; j < sel[q + 1]; j++) m = Math.max(m, SEG_MEANING[j]);
+    ko.push(m);
+  }
   const secs = us.map((u) => {
     const sc = section(b, info, u);
     sc.ring = sel.map((j) => sc.ring[j]);
@@ -475,13 +503,22 @@ function outTri(soup, a, na, b, nb, c, nc, code) {
   else soup.triN(a, na, b, nb, c, nc, code);
 }
 
-/** Wheel along x at (cx, cy, cz); `side` +1 right, -1 left; outward face at cx + side * w / 2. */
+/**
+ * Wheel along x at (cx, cy, cz); `side` +1 right, -1 left; outward face at cx + side * w / 2. The near wheel has
+ * a rounded tyre (tread, shoulder, sidewall), a rim lip, a dished face that rises to the hub (the spokes are
+ * painted on it by the shader, in the wheel's own coordinates so they turn) and a dark inner face.
+ */
 function wheel(soup, cx, cy, cz, r, w, segs, side, idx, simple) {
   const code = (m) => m + 16 * idx;
   const xo = cx + (side * w) / 2;
   const xi = cx - (side * w) / 2;
-  const sh = 0.025; // tyre shoulder
   const rr = r * 0.66; // rim radius
+  const T = (x, rad, c, sn) => [x, cy + rad * c, cz + rad * sn];
+  const tri = (A, nA, B, nB, C, nC, m) => {
+    if (side > 0) soup.triN(A, nA, B, nB, C, nC, code(m));
+    else soup.triN(A, nA, C, nC, B, nB, code(m));
+  };
+  const out = [side, 0, 0];
   for (let s = 0; s < segs; s++) {
     const a0 = (s / segs) * Math.PI * 2;
     const a1 = ((s + 1) / segs) * Math.PI * 2;
@@ -489,38 +526,43 @@ function wheel(soup, cx, cy, cz, r, w, segs, side, idx, simple) {
     const s0 = Math.sin(a0);
     const c1 = Math.cos(a1);
     const s1 = Math.sin(a1);
-    const Y = (rad, c) => cy + rad * c;
-    const Z = (rad, sn) => cz + rad * sn;
-    // tread (normals radial)
-    const xa = simple ? xi : xi + side * sh * 0.5;
-    const xb = simple ? xo : xo - side * sh;
     const n0 = [0, c0, s0];
     const n1 = [0, c1, s1];
-    const T = (x, rad, c, sn) => [x, Y(rad, c), Z(rad, sn)];
-    const tri = (A, nA, B, nB, C, nC, m) => {
-      if (side > 0) soup.triN(A, nA, B, nB, C, nC, code(m));
-      else soup.triN(A, nA, C, nC, B, nB, code(m));
-    };
-    // tread quad: seen from outside (radially), order so that it faces out for side +1
-    tri(T(xa, r, c0, s0), n0, T(xa, r, c1, s1), n1, T(xb, r, c1, s1), n1, MAT.TYRE);
-    tri(T(xa, r, c0, s0), n0, T(xb, r, c1, s1), n1, T(xb, r, c0, s0), n0, MAT.TYRE);
-    const out = [side, 0, 0];
     if (!simple) {
-      // shoulder: from the tread to the sidewall
-      const r2 = r * 0.93;
-      const nsh0 = [side * 0.7, c0 * 0.7, s0 * 0.7];
-      const nsh1 = [side * 0.7, c1 * 0.7, s1 * 0.7];
-      tri(T(xb, r, c0, s0), nsh0, T(xb, r, c1, s1), nsh1, T(xo, r2, c1, s1), nsh1, MAT.TYRE);
-      tri(T(xb, r, c0, s0), nsh0, T(xo, r2, c1, s1), nsh1, T(xo, r2, c0, s0), nsh0, MAT.TYRE);
-      // sidewall ring
-      tri(T(xo, r2, c0, s0), out, T(xo, r2, c1, s1), out, T(xo, rr, c1, s1), out, MAT.TYRE);
-      tri(T(xo, r2, c0, s0), out, T(xo, rr, c1, s1), out, T(xo, rr, c0, s0), out, MAT.TYRE);
-      // rim: slightly recessed disc
-      const xr = xo - side * 0.018;
-      tri(T(xo, rr, c0, s0), [side * 0.3, -c0, -s0], T(xo, rr, c1, s1), [side * 0.3, -c1, -s1], T(xr, rr * 0.97, c1, s1), [side * 0.3, -c1, -s1], MAT.RIM);
-      tri(T(xo, rr, c0, s0), [side * 0.3, -c0, -s0], T(xr, rr * 0.97, c1, s1), [side * 0.3, -c1, -s1], T(xr, rr * 0.97, c0, s0), [side * 0.3, -c0, -s0], MAT.RIM);
-      tri([xr - side * 0.01, cy, cz], out, T(xr, rr * 0.97, c0, s0), out, T(xr, rr * 0.97, c1, s1), out, MAT.RIM);
+      // tyre: tread (slightly narrower than the section), rounded shoulder, sidewall bulging out
+      const xa = xi + side * 0.02;
+      const xb = xo - side * 0.03;
+      const xw = xo - side * 0.004;
+      const r2 = r * 0.9;
+      const r3 = r * 0.78;
+      tri(T(xa, r, c0, s0), n0, T(xa, r, c1, s1), n1, T(xb, r, c1, s1), n1, MAT.TYRE);
+      tri(T(xa, r, c0, s0), n0, T(xb, r, c1, s1), n1, T(xb, r, c0, s0), n0, MAT.TYRE);
+      const ns0 = [side * 0.75, c0 * 0.66, s0 * 0.66];
+      const ns1 = [side * 0.75, c1 * 0.66, s1 * 0.66];
+      tri(T(xb, r, c0, s0), n0, T(xb, r, c1, s1), n1, T(xw, r2, c1, s1), ns1, MAT.TYRE);
+      tri(T(xb, r, c0, s0), n0, T(xw, r2, c1, s1), ns1, T(xw, r2, c0, s0), ns0, MAT.TYRE);
+      const nw0 = [side * 0.95, c0 * 0.3, s0 * 0.3];
+      const nw1 = [side * 0.95, c1 * 0.3, s1 * 0.3];
+      tri(T(xw, r2, c0, s0), ns0, T(xw, r2, c1, s1), ns1, T(xo, r3, c1, s1), nw1, MAT.TYRE);
+      tri(T(xw, r2, c0, s0), ns0, T(xo, r3, c1, s1), nw1, T(xo, r3, c0, s0), nw0, MAT.TYRE);
+      tri(T(xo, r3, c0, s0), out, T(xo, r3, c1, s1), out, T(xo, rr, c1, s1), out, MAT.TYRE);
+      tri(T(xo, r3, c0, s0), out, T(xo, rr, c1, s1), out, T(xo, rr, c0, s0), out, MAT.TYRE);
+      // rim lip: the barrel steps in from the tyre bead to the dished face
+      const xr = xo - side * 0.045;
+      const ni0 = [side * 0.25, -c0, -s0];
+      const ni1 = [side * 0.25, -c1, -s1];
+      tri(T(xo, rr, c0, s0), ni0, T(xo, rr, c1, s1), ni1, T(xr, rr * 0.95, c1, s1), ni1, MAT.RIM);
+      tri(T(xo, rr, c0, s0), ni0, T(xr, rr * 0.95, c1, s1), ni1, T(xr, rr * 0.95, c0, s0), ni0, MAT.RIM);
+      // the face rises from the barrel to the hub (spokes run out to the rim), then a flat cap
+      const xh = xo - side * 0.012;
+      const nf0 = [side, c0 * 0.25, s0 * 0.25];
+      const nf1 = [side, c1 * 0.25, s1 * 0.25];
+      tri(T(xr, rr * 0.95, c0, s0), nf0, T(xr, rr * 0.95, c1, s1), nf1, T(xh, rr * 0.3, c1, s1), nf1, MAT.RIM);
+      tri(T(xr, rr * 0.95, c0, s0), nf0, T(xh, rr * 0.3, c1, s1), nf1, T(xh, rr * 0.3, c0, s0), nf0, MAT.RIM);
+      tri([xh + side * 0.006, cy, cz], out, T(xh, rr * 0.3, c0, s0), out, T(xh, rr * 0.3, c1, s1), out, MAT.RIM);
     } else {
+      tri(T(xi, r, c0, s0), n0, T(xi, r, c1, s1), n1, T(xo, r, c1, s1), n1, MAT.TYRE);
+      tri(T(xi, r, c0, s0), n0, T(xo, r, c1, s1), n1, T(xo, r, c0, s0), n0, MAT.TYRE);
       // outer face: tyre ring and rim disc
       tri(T(xo, r, c0, s0), out, T(xo, r, c1, s1), out, T(xo, rr, c1, s1), out, MAT.TYRE);
       tri(T(xo, r, c0, s0), out, T(xo, rr, c1, s1), out, T(xo, rr, c0, s0), out, MAT.TYRE);
@@ -545,21 +587,70 @@ function addWheels(soup, b, info, segs, simple) {
   }
 }
 
+/** x of the body skin at height y on the side of a cross-section (between the rocker and the roof rail). */
+function skinX(ring, y) {
+  for (let i = 2; i < ring.length - 1; i++) {
+    const a = ring[i];
+    const c = ring[i + 1];
+    if (y >= a[1] && y <= c[1] && c[1] > a[1]) return a[0] + ((c[0] - a[0]) * (y - a[1])) / (c[1] - a[1]);
+  }
+  return ring[4][0];
+}
+
+/**
+ * Door mirrors: a black arm from the corner of the side glass and a rounded housing (body colour on cars, black
+ * on vans and trucks) whose flat back is the mirror glass.
+ */
 function mirrors(soup, b, info) {
-  const u = b.side[0] + 0.06;
+  const u = b.side[0] + 0.08;
   const z = u - b.L / 2;
   const sec = section(b, info, u);
-  const y0 = sec.belt + 0.02;
-  const x0 = sec.hw - 0.04;
   const big = b.cls !== 'car';
-  const ext = big ? 0.24 : 0.18;
-  const h = big ? 0.26 : 0.12;
-  const d = 0.08;
+  const rx = big ? 0.1 : 0.088;
+  const ry = big ? 0.15 : 0.06;
+  const rz = big ? 0.05 : 0.048;
+  const y0 = sec.belt + (big ? 0.1 : 0.05);
+  const xs = skinX(sec.ring, sec.belt - 0.02) - 0.02;
+  const cx = sec.hw + 0.02 + rx;
   const start = soup.tris;
-  // stalk and housing: the back face (towards +z) is the mirror glass
-  soup.box(x0, y0 + 0.02, z - 0.02, x0 + ext * 0.4, y0 + 0.05, z + 0.03, MAT.TRIM, 'nx');
-  soup.box(x0 + ext * 0.35, y0, z - d / 2, x0 + ext, y0 + h, z + d / 2, b.cls === 'car' ? MAT.PAINT : MAT.TRIM, '', { pz: MAT.CHROME });
+  // the arm and the sail plate where it meets the door
+  soup.box(xs, y0 - ry * 0.55 - 0.02, z - 0.035, cx - rx * 0.5, y0 - ry * 0.55 + 0.02, z + 0.02, MAT.TRIM, 'nx');
+  soup.box(xs, sec.belt - 0.03, z - 0.06, xs + 0.035, y0 - ry * 0.4, z + 0.06, MAT.TRIM, 'nx');
+  const housing = big ? MAT.TRIM : MAT.PAINT;
+  roundedBox({ c: [cx, y0, z], r: [rx, ry, rz], e: 0.5, lat: 5, lon: 9, flatBack: 0.25 }, (A, nA, B, nB, C, nC, back) =>
+    soup.triN(A, nA, B, nB, C, nC, back ? MAT.CHROME : housing),
+  );
   soup.mirrorFrom(start);
+}
+
+/** Door handles: a small rounded grip at the rear edge of each door (`MAT.HANDLE`: chrome or body colour). */
+function handles(soup, b, info) {
+  const d = b.doors || [];
+  const start = soup.tris;
+  for (let k = 1; k < d.length && k < 3; k++) {
+    const u1 = d[k] - 0.12;
+    const u0 = d[k] - 0.3;
+    if (u0 < b.side[0] - 0.1) continue;
+    const um = (u0 + u1) / 2;
+    const sec = section(b, info, um);
+    const hy = sec.belt - 0.11;
+    const xs = skinX(sec.ring, hy);
+    roundedBox({ c: [xs + 0.002, hy, um - b.L / 2], r: [0.016, 0.014, (u1 - u0) / 2], e: 0.45, lat: 3, lon: 6 }, (A, nA, B, nB, C, nC) =>
+      soup.triN(A, nA, B, nB, C, nC, MAT.HANDLE),
+    );
+  }
+  soup.mirrorFrom(start);
+}
+
+/** Number plates (life.md 3.2: 0.52 x 0.112) standing a little proud of the bumpers; the shader paints them. */
+function plates(soup, b) {
+  const l = b.lamps;
+  const w = 0.26;
+  const h = 0.056;
+  const zf = -b.L / 2;
+  soup.box(-w, l.plateF - h, zf - 0.014, w, l.plateF + h, zf + 0.004, MAT.PLATE, 'pz');
+  const zr = b.cls === 'truck' ? b.L / 2 - 0.03 : b.L / 2;
+  soup.box(-w, l.plateR - h, zr - 0.004, w, l.plateR + h, zr + 0.014, MAT.PLATE, 'nz');
 }
 
 function extras(soup, b, info) {
@@ -673,6 +764,10 @@ export function buildBody(b, lod) {
     soup.mirrorFrom(from);
     addWheels(soup, b, info, lod.wheelSegs, !lod.mirrors);
     if (lod.mirrors) mirrors(soup, b, info);
+    if (lod.details) {
+      handles(soup, b, info);
+      plates(soup, b);
+    }
     if (lod.extras) extras(soup, b, info);
   }
   underShadow(soup, b);

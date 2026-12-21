@@ -21,7 +21,7 @@
  * ```
  */
 import { PeopleRenderer } from './people/render.js';
-import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from './people/look.js';
+import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './people/look.js';
 import { Crowd } from './people/crowd.js';
 import { Places } from './people/places.js';
 import { FEAT } from './people/model.js';
@@ -267,7 +267,7 @@ function writeLineup(s, dt) {
     if (e.animate) {
       // walk on the spot (the gait cycle runs, the figure stays)
       const v = data[o + L.SPEED];
-      const S = data[o + L.H] * (0.48 + 0.25 * Math.min(v, 2.2));
+      const S = strideOf(data[o + L.H], v, data[o + L.SEED]);
       data[o + L.PHASE] = (data[o + L.PHASE] + (dt * v) / S) % 1;
     }
     const d = hyp(data[o] - cam.x, data[o + 2] - cam.z);

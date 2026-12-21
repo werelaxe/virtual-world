@@ -23,6 +23,7 @@
 /** Material codes of the vertices (build.js) read by the shaders of render.js. */
 export const MAT = Object.freeze({
   BODY: 0, // painted body; the shader turns the window band into glass and paints liveries, lamps, boards
+  MIRROR: 1, // the glass of a mirror head
   TRIM: 2, // black rubber and plastic: bumpers, arch liners, gaskets
   METAL: 3, // grey roof equipment, pole bases, pantograph, bogie frames
   UNDER: 4, // underside

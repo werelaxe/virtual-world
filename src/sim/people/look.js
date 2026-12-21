@@ -78,6 +78,24 @@ export const KIND = Object.freeze({
   CADET: 12,
 });
 
+/**
+ * Stride factor of a person (0.92 .. 1.08) from the record's seed: the vertex shader of render.js lengthens or
+ * shortens the step by it, so whoever advances the gait phase must divide by the same stride.
+ * @param {number} seed LAYOUT.SEED, 0..1
+ */
+export function strideK(seed) {
+  const x = seed * 17.31;
+  return 0.92 + 0.16 * (x - Math.floor(x));
+}
+
+/**
+ * Gait stride in metres (one full cycle, two steps) at speed v for height h and seed (render.js `S`).
+ * @param {number} h @param {number} v m/s @param {number} seed
+ */
+export function strideOf(h, v, seed) {
+  return h * (0.48 + 0.25 * Math.min(v, 2.2)) * strideK(seed);
+}
+
 /** '#RRGGBB' -> 0xRRGGBB */
 export const hex = (s) => parseInt(s.slice(1), 16);
 const H = (...a) => a.map(hex);
@@ -264,8 +282,12 @@ export function makeLook(rng, kind, w, out, o, info) {
   let hair = elderly && rng.chance(0.65) ? pick(rng, H('#A8A5A0', '#C4C1BB', '#8E8B86')) : pickCol(rng, HAIR);
   out[C + REGION.SKIN] = skin;
   out[C + REGION.HANDS] = skin;
-  if (female) flags |= rng.chance(child ? 0.6 : 0.62) ? FEAT.HAIR_LONG : rng.chance(0.4) ? FEAT.HAIR_BUN : FEAT.HAIR_SHORT;
-  else flags |= rng.chance(elderly ? 0.75 : 0.93) ? FEAT.HAIR_SHORT : 0; // bald men
+  if (female) {
+    // long hair, a ponytail, a bun or short; older women mostly short or a bun
+    const r = rng.next();
+    const [pl, pp, pb] = elderly ? [0.12, 0.16, 0.5] : child ? [0.5, 0.85, 0.92] : [0.42, 0.62, 0.76];
+    flags |= r < pl ? FEAT.HAIR_LONG : r < pp ? FEAT.PONYTAIL : r < pb ? FEAT.HAIR_BUN : FEAT.HAIR_SHORT;
+  } else flags |= rng.chance(elderly ? 0.75 : 0.93) ? FEAT.HAIR_SHORT : 0; // bald men
   if (!female && !child && rng.chance(elderly ? 0.2 : 0.14)) flags |= FEAT.BEARD;
   if (!child && rng.chance(elderly ? 0.5 : 0.12)) flags |= FEAT.GLASSES;
   if (!child && w.sun > 0.5 && summer && rng.chance(kind === KIND.TOURIST ? 0.35 : 0.2)) flags |= FEAT.GLASSES; // sunglasses
@@ -335,6 +357,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     // thin jacket, denim jacket, hoodie, trench coat, windbreaker over a shirt
     const jacket = rng.chance(0.65);
     if (jacket) {
+      if (rng.chance(0.5)) flags |= FEAT.COLLAR;
       inner = rng.chance(0.6) ? pick(rng, SHIRTS) : pickCol(rng, OUTER, 1);
       if (rng.chance(0.25)) top = uarm = farm = pick(rng, H('#4F6D93', '#3E5A80')); // denim
       if (rng.chance(0.15) && !child) {
@@ -378,7 +401,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (rng.chance(frost ? 0.75 : cold ? 0.7 : 0.4)) {
       flags |= FEAT.SCARF;
       hat = rng.chance(0.5) ? pick(rng, SCARVES) : hat;
-    }
+    } else if (!(flags & FEAT.HOOD) && rng.chance(0.75)) flags |= FEAT.COLLAR; // a turned-up collar instead
     if (rng.chance(frost ? 0.8 : cold ? 0.4 : 0.05)) out[C + REGION.HANDS] = pick(rng, GLOVES);
     if (shoes === hex('#E8E8E6') && rng.chance(cold ? 0.6 : 0.3)) {
       shoes = hex('#151515');
@@ -438,7 +461,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (hot) farm = skin;
     thigh = shin = navy;
     shoes = sole = hex('#111111');
-    flags = (flags & (FEAT.HAIR_SHORT | FEAT.HAIR_BUN)) | FEAT.CAP;
+    flags = (flags & (FEAT.HAIR_SHORT | FEAT.HAIR_BUN | FEAT.PONYTAIL)) | FEAT.CAP | (summer ? 0 : FEAT.COLLAR);
     hat = navy;
     right = left = cold ? ARM.SWING : ARM.SWING;
     phone = false;
@@ -446,7 +469,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     const black = hex('#15161A');
     top = uarm = farm = hips = thigh = shin = skirtCol = black;
     inner = hex('#E9E8E3');
-    flags = (flags & FEAT.HAIR_SHORT) | FEAT.CAP | (cold ? FEAT.SKIRT : 0);
+    flags = (flags & FEAT.HAIR_SHORT) | FEAT.CAP | (cold ? FEAT.SKIRT | FEAT.COLLAR : 0);
     coat = 0.5;
     hat = summer ? hex('#F2F2F0') : black;
     shoes = sole = hex('#0E0E0E');
@@ -465,7 +488,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     inner = dark;
     uarm = farm = dark;
     hips = thigh = shin = dark;
-    flags = (flags & ~(FEAT.BACKPACK | FEAT.SHOULDERBAG | FEAT.HANDBAG | FEAT.CUP | FEAT.SKIRT | FEAT.CAP)) | FEAT.BROOM;
+    flags = (flags & ~(FEAT.BACKPACK | FEAT.SHOULDERBAG | FEAT.HANDBAG | FEAT.CUP | FEAT.SKIRT | FEAT.CAP | FEAT.COLLAR)) | FEAT.BROOM;
     out[C + REGION.ACC] = hex('#6E5A3A');
     right = ARM.SWEEP;
     left = ARM.SWEEP;
@@ -523,6 +546,11 @@ export function makeLook(rng, kind, w, out, o, info) {
       flags |= FEAT.HOOD;
     }
   }
+
+  // what a hat or a hood leaves of the hair: a bun or a ponytail would poke through, so it falls loose
+  if (flags & FEAT.HOOD && flags & (FEAT.PONYTAIL | FEAT.HAIR_BUN)) flags = (flags & ~(FEAT.PONYTAIL | FEAT.HAIR_BUN)) | FEAT.HAIR_LONG;
+  if (flags & (FEAT.BEANIE | FEAT.HEADSCARF) && flags & FEAT.HAIR_BUN) flags = (flags & ~FEAT.HAIR_BUN) | FEAT.HAIR_LONG;
+  if (flags & (FEAT.SCARF | FEAT.HOOD)) flags &= ~FEAT.COLLAR;
 
   out[C + REGION.TOP] = top;
   out[C + REGION.INNER] = inner;

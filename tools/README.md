@@ -12,7 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python -I tools/validate.py cities/spb              # check every invariant, print a summary
 .venv/bin/python -I tools/preview.py cities/spb --landmark kazan --size 500 --labels -o .shots/pipeline/kazan.png
 .venv/bin/python -I tools/dump_area.py cities/spb --landmark isaac --radius 80 --raw --json .shots/isaac.json
-.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 154 tests, about a second
+.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 161 tests, about a second
 ```
 
 ## Как добавить новый город
@@ -193,7 +193,7 @@ tools/vw/geom.py        ring encoding (cm, winding), clipping to tiles, polyline
 tools/vw/store.py       build cache I/O (gzip JSON + hex WKB; never pickle)
 tools/vw/tiles.py       TileLayer: the per-tile output of one stage
 tools/vw/tags.py        parsing of OSM values (lengths, levels, years, directions)
-tools/vw/colors.py      colour names -> #rrggbb
+tools/vw/colors.py      colour names -> #rrggbb; wall colours of the tags mapped onto the facade palette (wall_paint)
 tools/vw/roads.py       street classes, resolved lanes / width / surface, the Seg network
 tools/vw/heights.py     resolved height / levels / roof of a volume, era and style classes
 tools/vw/wallflags.py   PARTY / STREET flags per wall edge
@@ -214,7 +214,7 @@ tools/vw/manifest.py    stage manifest (manifest.json, public/data/cities.json)
 tools/vw/stages.py      the ordered stage list
 tools/tests/            pytest: geometry helpers, bridge profile, wall flags, heights, the per-tile ground bake,
                         water reconstruction, passages, the nav graph builder, far footprints, the overview
-                        palette, and a whole synthetic town through every stage, the validator and the tools
+                        palette, the wall colour mapping, and a whole synthetic town through every stage, the validator and the tools
 tools/enrich/           (another task) builds cities/<id>/enrich.json
 ```
 

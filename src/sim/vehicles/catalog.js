@@ -44,6 +44,8 @@ export const MAT = Object.freeze({
   BEACON: 7,
   SIGN: 8,
   CARGO: 9,
+  PLATE: 10,
+  HANDLE: 11,
 });
 
 /** Liveries (life.md §3.3). Index stored per instance. */

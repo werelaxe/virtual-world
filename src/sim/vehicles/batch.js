@@ -76,31 +76,51 @@ function linear(hex, out, o) {
   out[o + 2] = _c.b;
 }
 
-/** Per-type uniforms for the shaders: wheels and the numbers the lamp masks need. */
-function typeUniforms(bodies) {
+/** Texels (vec4) of shader parameters per body type in the type texture (`TYPE_GLSL` names them). */
+export const TYPE_TEXELS = 9;
+
+/** Unrolled horizontal coordinate (front or rear face, then round the plan corner of radius r) of |x| = ax. */
+function unrollAt(ax, hw, r) {
+  const cx = hw - r;
+  if (ax <= cx || r <= 1e-3) return ax;
+  return cx + r * Math.asin(Math.min(1, (ax - cx) / r));
+}
+
+/**
+ * Per-type shader parameters: the wheels (a vertex uniform array) and a float texture of `TYPE_TEXELS` texels
+ * per type for the fragment shader (lamps, plates, grille, doors, glass, cabin), so that the fragment stage
+ * needs no large uniform arrays.
+ * @param {import('./catalog.js').BodyDef[]} bodies
+ */
+export function typeParams(bodies) {
   const wheels = [];
-  const t0 = [];
-  const t1 = [];
-  const t2 = [];
-  const t3 = [];
-  const t4 = [];
-  const t5 = [];
   for (let i = 0; i < MAX_TYPES; i++) {
     const b = bodies[Math.min(i, bodies.length - 1)];
+    wheels.push(new Vector4(wheelX(b), b.rw, frontAxleZ(b), rearAxleZ(b)));
+  }
+  const data = new Float32Array(TYPE_TEXELS * 4 * bodies.length);
+  bodies.forEach((b, i) => {
     const info = bodyInfo(b);
     const L2 = b.L / 2;
-    wheels.push(new Vector4(wheelX(b), b.rw, frontAxleZ(b), rearAxleZ(b)));
-    t0.push(new Vector4(b.L, b.hw, b.H, b.belt[0]));
     const l = b.lamps;
-    t1.push(new Vector4(l.head[0], l.head[1], l.head[2], l.head[3]));
-    t2.push(new Vector4(l.tail[0], l.tail[1], l.tail[2], l.tail[3]));
-    t3.push(new Vector4(l.plateF, l.plateR, l.grille[0], l.grille[1]));
     const d = b.doors || [];
-    t4.push(new Vector4(l.grille[2], d.length > 0 ? d[0] - L2 : -99, d.length > 1 ? d[1] - L2 : -99, d.length > 2 ? d[2] - L2 : -99));
     const cls = b.cls === 'car' ? 0 : b.cls === 'van' ? 1 : 2;
-    t5.push(new Vector4(info.cabEnd - L2, b.belt[1], info.roofY, cls + (info.rgStart > 0 ? 4 : 0)));
-  }
-  return { wheels, t0, t1, t2, t3, t4, t5 };
+    const hwF = b.width ? b.width[0][1] : b.hw;
+    const bp = b.bp || [];
+    const o = i * TYPE_TEXELS * 4;
+    const put = (k, x, y, z, w) => data.set([x, y, z, w], o + k * 4);
+    put(0, b.L, b.hw, b.H, b.belt[0]);
+    // lamps in unrolled coordinates: s0 .. s1 round the corner, the outer end wrapping onto the side
+    put(1, l.head[0], l.head[1], unrollAt(l.head[2], hwF, b.nose), unrollAt(l.head[3], hwF, b.nose) + (cls === 2 ? 0.02 : 0.09));
+    put(2, l.tail[0], l.tail[1], unrollAt(l.tail[2], b.hw, b.tail), unrollAt(l.tail[3], b.hw, b.tail) + (cls === 0 ? 0.13 : 0.03));
+    put(3, l.plateF, l.plateR, l.grille[0], l.grille[1]);
+    put(4, l.grille[2], d.length > 0 ? d[0] - L2 : -99, d.length > 1 ? d[1] - L2 : -99, d.length > 2 ? d[2] - L2 : -99);
+    put(5, info.cabEnd - L2, b.belt[1], info.roofY, cls + (info.rgStart > 0 ? 4 : 0));
+    put(6, b.nose, b.tail, info.cowl - L2, info.wsEnd - L2);
+    put(7, b.side[0] - L2, b.side[1] - L2, bp.length > 0 ? bp[0][0] - L2 : -99, bp.length > 1 ? bp[1][0] - L2 : -99);
+    put(8, info.rgStart > 0 ? info.rgStart - L2 : 99, info.rgEnd > 0 ? info.rgEnd - L2 : 99, hwF, b.gc);
+  });
+  return { wheels, data, types: bodies.length };
 }
 
 /** Number-plate and livery-text atlas drawn on a canvas (life.md §3.2 plates, §3.3 texts). */
@@ -215,6 +235,7 @@ void vvFetch(out vec3 p, out vec3 n, out float mat, out vec2 wuv) {
 `;
 
 const MAIN_VERTEX_HEADER = /* glsl */ `
+varying vec3 vVCam;
 varying vec3 vVLocal;
 varying vec3 vVNrmL;
 varying vec3 vVWheel;
@@ -227,28 +248,34 @@ const FRAGMENT_HEADER = /* glsl */ `
 varying vec3 vVLocal;
 varying vec3 vVNrmL;
 varying vec3 vVWheel;
+varying vec3 vVCam;
 flat varying vec4 vVInst0;
 flat varying vec4 vVInst1;
 flat varying vec4 vVInst2;
-uniform vec4 uVT0[${MAX_TYPES}];
-uniform vec4 uVT1[${MAX_TYPES}];
-uniform vec4 uVT2[${MAX_TYPES}];
-uniform vec4 uVT3[${MAX_TYPES}];
-uniform vec4 uVT4[${MAX_TYPES}];
-uniform vec4 uVT5[${MAX_TYPES}];
+uniform highp sampler2D uVType;
 uniform float uTime;
 uniform float uNight;
 uniform float uWetness;
+uniform vec3 uAmbientSky;
+uniform float uAmbientIntensity;
+uniform vec3 uSkyHorizon;
 uniform float uVHasAtlas;
 uniform sampler2D uVAtlas;
 vec3 vvAlbedo;
 float vvRough;
 float vvMetal;
 vec3 vvEmit;
+int vvType;
 
-float vvBit(float bits, float b) { return mod(floor(bits / b), 2.0); }
-float vvBox(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c) - h; return step(max(d.x, d.y), 0.0); }
+vec4 vvT(int k) { return texelFetch(uVType, ivec2(k, vvType), 0); }
+float vvBit(float bits, float b) { return mod(floor(bits / b + 0.001), 2.0); }
 vec3 vvLin(vec3 s) { return pow(s, vec3(2.2)); }
+float vvHash(float x) { return fract(sin(x * 91.17 + 3.1) * 43758.5453); }
+// a dark line of half width w at distance d, antialiased by the pixel footprint
+float vvLine(float d, float w) {
+  float f = max(fwidth(d), 1e-4);
+  return 1.0 - smoothstep(w, w + f * 1.5, abs(d));
+}
 
 // number plate: uv 0..1 across the plate; samples the atlas or draws a plain plate
 vec3 vvPlate(vec2 uv, float seed) {
@@ -268,11 +295,142 @@ float vvText(vec2 uv, float row) {
   return texture2D(uVAtlas, vec2(a.x, 1.0 - a.y)).r;
 }
 
+// unrolled horizontal coordinate round the plan corner (radius r) at the front (dir -1) or the rear (+1)
+float vvUnroll(vec3 P, float L2, float hw, float r, float dir) {
+  float ax = abs(P.x);
+  float cx = hw - r;
+  if (ax <= cx || r < 0.01) return ax;
+  float dz = dir * P.z - (L2 - r);
+  if (dz <= 0.0) return cx + r * 1.5708 - dz;
+  return cx + r * atan(ax - cx, dz);
+}
+
+#ifdef VV_NEAR
+// entry distance of the ray (P, 1/D) into an axis-aligned box, 1e9 when it misses
+float vvBoxT(vec3 P, vec3 iD, vec3 bmin, vec3 bmax) {
+  vec3 t1 = (bmin - P) * iD;
+  vec3 t2 = (bmax - P) * iD;
+  vec3 tn = min(t1, t2);
+  vec3 tf = max(t1, t2);
+  float a = max(max(tn.x, tn.y), tn.z);
+  float b = min(min(tf.x, tf.y), tf.z);
+  return (b >= max(a, 0.0)) ? max(a, 0.0) : 1e9;
+}
+float vvSphereT(vec3 P, vec3 D, vec3 c, float r) {
+  vec3 o = P - c;
+  float b = dot(o, D);
+  float q = dot(o, o) - r * r;
+  float h = b * b - q;
+  if (h < 0.0) return 1e9;
+  float t = -b - sqrt(h);
+  return t > 0.0 ? t : 1e9;
+}
+
+/* The cabin seen along the ray P + t D (body coordinates): dashboard, steering wheel, seats with headrests, the
+   driver (moving cars) and sometimes a passenger, door panels, headliner, and the windows on the far side, which
+   show the light outside. Returns the colour; outside = 1 where the ray leaves through a window. */
+vec3 vvCabin(vec3 P, vec3 D, float seed, bool occupied, out float outside) {
+  vec4 T0 = vvT(0);
+  vec4 T5 = vvT(5);
+  vec4 T6 = vvT(6);
+  vec4 T7 = vvT(7);
+  vec4 T8 = vvT(8);
+  float L2 = 0.5 * T0.x;
+  float cls = mod(T5.w, 4.0);
+  bool notch = T5.w > 3.5 && T8.y < L2 - 0.3 && cls < 0.5;
+  float hw = (cls > 1.5 ? T8.z : T0.y) - 0.1;
+  float belt = T0.w;
+  float z0 = T6.z + 0.12;
+  float z1 = cls > 1.5 ? T5.x - 0.06 : notch ? T8.y - 0.05 : L2 - 0.3;
+  float yb = belt - 0.55;
+  float yt = T5.z - 0.07;
+  outside = 0.0;
+  vec3 iD = 1.0 / vec3(abs(D.x) < 1e-4 ? 1e-4 : D.x, abs(D.y) < 1e-4 ? 1e-4 : D.y, abs(D.z) < 1e-4 ? 1e-4 : D.z);
+  vec3 t1 = (vec3(-hw, yb, z0) - P) * iD;
+  vec3 t2 = (vec3(hw, yt, z1) - P) * iD;
+  vec3 tf = max(t1, t2);
+  float tx = min(min(tf.x, tf.y), tf.z);
+  // the seats: front pair at the B-pillar (or a metre behind the windscreen), the rear bench further back
+  float zs1 = T7.z > -90.0 ? T7.z + 0.02 : min(z0 + 1.05, z1 - 0.15);
+  float zs2 = T7.w > -90.0 ? T7.w - 0.05 : notch ? T8.x + 0.12 : zs1 + 0.85;
+  bool rearRow = cls < 1.5 && zs2 < z1 - 0.1;
+  float tone = fract(seed * 23.7);
+  vec3 seatC = tone < 0.12 ? vec3(0.16, 0.12, 0.08) : tone < 0.35 ? vec3(0.045) : vec3(0.018);
+  float best = tx;
+  vec3 col = vec3(0.0);
+  int what = 0;
+  float t;
+  // dashboard and its top
+  t = vvBoxT(P, iD, vec3(-hw, yb, z0 - 0.1), vec3(hw, belt + 0.05, z0 + 0.42));
+  if (t < best) { best = t; what = 1; }
+  // steering wheel (left-hand drive): a ring in a plane leaning back
+  float zw = z0 + 0.6;
+  float tw = (zw - P.z) * iD.z;
+  if (tw > 0.0 && tw < best) {
+    vec3 Q = P + D * tw;
+    float r = length(vec2(Q.x + 0.37, (Q.y - (belt + 0.02)) * 1.1));
+    if (abs(r - 0.17) < 0.022 || (r < 0.05)) { best = tw; what = 2; }
+  }
+  for (int k = 0; k < 2; k++) {
+    float sx = k == 0 ? -0.37 : 0.37;
+    t = vvBoxT(P, iD, vec3(sx - 0.24, yb, zs1 - 0.06), vec3(sx + 0.24, belt + 0.18, zs1 + 0.06));
+    if (t < best) { best = t; what = 3; }
+    t = vvBoxT(P, iD, vec3(sx - 0.24, yb, zs1 - 0.5), vec3(sx + 0.24, yb + 0.14, zs1));
+    if (t < best) { best = t; what = 3; }
+    t = vvBoxT(P, iD, vec3(sx - 0.12, belt + 0.23, zs1 - 0.03), vec3(sx + 0.12, belt + 0.4, zs1 + 0.05));
+    if (t < best) { best = t; what = 3; }
+    bool sit = occupied && (k == 0 || fract(seed * 7.3) > 0.62);
+    if (sit) {
+      t = vvBoxT(P, iD, vec3(sx - 0.2, yb + 0.12, zs1 - 0.3), vec3(sx + 0.2, belt + 0.22, zs1 - 0.07));
+      if (t < best) { best = t; what = 4; }
+      t = vvSphereT(P, D, vec3(sx, belt + 0.36, zs1 - 0.17), 0.105);
+      if (t < best) { best = t; what = 5; }
+    }
+  }
+  if (rearRow) {
+    t = vvBoxT(P, iD, vec3(-hw + 0.08, yb, zs2), vec3(hw - 0.08, belt + 0.12, zs2 + 0.14));
+    if (t < best) { best = t; what = 3; }
+    for (int k = 0; k < 2; k++) {
+      float sx = k == 0 ? -0.42 : 0.42;
+      t = vvBoxT(P, iD, vec3(sx - 0.11, belt + 0.17, zs2 + 0.02), vec3(sx + 0.11, belt + 0.32, zs2 + 0.1));
+      if (t < best) { best = t; what = 3; }
+    }
+  }
+  vec3 H = P + D * best;
+  if (what == 1) return H.y > belt - 0.02 ? vec3(0.02) : vec3(0.012);
+  if (what == 2) return vec3(0.008);
+  if (what == 3) return seatC * (0.75 + 0.25 * step(0.0, H.y - belt));
+  if (what == 4) return mix(vec3(0.015, 0.018, 0.03), vec3(0.08, 0.06, 0.05), step(0.7, fract(seed * 41.0)));
+  if (what == 5) {
+    vec3 n = normalize(H - vec3(H.x < 0.0 ? -0.37 : 0.37, belt + 0.36, zs1 - 0.17));
+    vec3 skin = mix(vec3(0.42, 0.26, 0.18), vec3(0.62, 0.43, 0.33), fract(seed * 3.3));
+    // hair at the back and the top of the head
+    return n.y > 0.35 || n.z > 0.2 ? vec3(0.03, 0.022, 0.016) : skin * 0.8;
+  }
+  // the shell: which face does the ray leave through
+  if (best == tf.y) return D.y < 0.0 ? vec3(0.012) : vec3(0.3, 0.3, 0.29);
+  if (best == tf.x) {
+    // the far side: windows above the beltline (pillars dark), door panels below
+    bool pil = T7.z > -90.0 && abs(H.z - T7.z) < 0.06;
+    if (H.y > belt + 0.02 && H.y < yt - 0.04 && H.z > T7.x + 0.05 && H.z < T7.y - 0.05 && !pil) {
+      outside = 1.0;
+      return vec3(0.0);
+    }
+    return H.y > belt ? vec3(0.015) : vec3(0.035);
+  }
+  if (best == tf.z && D.z > 0.0 && H.y > belt + 0.05 && H.y < yt - 0.05 && abs(H.x) < hw - 0.12 && T5.w > 3.5) {
+    outside = 1.0;
+    return vec3(0.0);
+  }
+  return vec3(0.02);
+}
+#endif
+
 void vvSurface() {
   vec3 P = vVLocal;
   vec3 N = normalize(vVNrmL);
   float mat = floor(vVWheel.z + 0.5);
-  int t = int(vVInst0.x + 0.5);
+  vvType = int(vVInst0.x + 0.5);
   float livery = floor(vVInst0.y + 0.5);
   float seed = vVInst0.z;
   float dirt = vVInst0.w;
@@ -280,46 +438,54 @@ void vvSurface() {
   float metallic = vVInst1.a;
   vec3 accent = vVInst2.rgb;
   float bits = vVInst2.a;
-  vec4 T0 = uVT0[t];
-  vec4 T5 = uVT5[t];
+  vec4 T0 = vvT(0);
+  vec4 T4 = vvT(4);
+  vec4 T5 = vvT(5);
+  vec4 T6 = vvT(6);
   float L2 = T0.x * 0.5;
   float hw = T0.y;
   float belt = mix(T0.w, T5.y, clamp((P.z + L2) / T0.x, 0.0, 1.0));
   float ax = abs(P.x);
+  float cls = mod(T5.w, 4.0);
   bool parked = vvBit(bits, 32.0) > 0.5;
-  float lowBeam = parked ? 0.0 : max(vvBit(bits, 1.0), 0.0);
+  float lowBeam = parked ? 0.0 : vvBit(bits, 1.0);
   float brake = vvBit(bits, 2.0);
   float blink = step(0.5, fract(uTime * 1.5 + seed * 7.0));
   float indL = vvBit(bits, 4.0) * blink;
   float indR = vvBit(bits, 8.0) * blink;
+  bool side = abs(N.x) > 0.55;
   vvEmit = vec3(0.0);
   vvMetal = 0.0;
   vvRough = 0.6;
   vvAlbedo = vec3(0.05);
 
-  if (mat < 0.5 || abs(mat - 9.0) < 0.5) {
-    // paint (or the cargo box of a truck)
+  if (mat < 0.5 || abs(mat - 9.0) < 0.5 || abs(mat - 11.0) < 0.5) {
+    // paint (or the cargo box of a truck, or a door handle)
     vec3 base = paint;
-    if (mat > 8.5) {
+    if (abs(mat - 9.0) < 0.5) {
       float k = fract(seed * 13.7);
       base = livery > 6.5 && livery < 7.5 ? vec3(0.86) : livery > 7.5 ? paint : k < 0.45 ? vec3(0.82, 0.83, 0.82) : k < 0.7 ? vec3(0.56, 0.58, 0.6) : k < 0.85 ? vvLin(vec3(0.35, 0.42, 0.47)) : vvLin(vec3(0.23, 0.29, 0.24));
     }
     vvAlbedo = base;
     vvMetal = metallic > 0.5 ? 0.55 : 0.0;
-    vvRough = metallic > 0.5 ? 0.3 : 0.26;
-    bool side = abs(N.x) > 0.55;
+    vvRough = metallic > 0.5 ? 0.28 : 0.22;
+    if (abs(mat - 11.0) < 0.5 && fract(seed * 17.3) < 0.3) {
+      vvAlbedo = vec3(0.6);
+      vvMetal = 1.0;
+      vvRough = 0.12;
+    }
     // liveries
     if (livery > 0.5) {
       if (abs(livery - 1.0) < 0.5 && side && P.y > belt - 0.31 && P.y < belt - 0.13) vvAlbedo = accent;
-      if (abs(livery - 3.0) < 0.5 && side && P.z > uVT4[t].z + 0.08 && P.z < uVT4[t].z + 0.38 && P.y > belt - 0.32 && P.y < belt - 0.1) {
+      if (abs(livery - 3.0) < 0.5 && side && P.z > T4.z + 0.08 && P.z < T4.z + 0.38 && P.y > belt - 0.32 && P.y < belt - 0.1) {
         vec2 q = floor(vec2(P.z, P.y) * 18.0);
         vvAlbedo = mod(q.x + q.y, 2.0) < 0.5 ? accent : vec3(0.01);
       }
       if (abs(livery - 4.0) < 0.5) {
         if (side && P.y > belt - 0.42 && P.y < belt - 0.15) {
           vvAlbedo = accent;
-          float z0 = uVT4[t].y;
-          float z1 = uVT4[t].w > -90.0 ? uVT4[t].w : uVT4[t].z + 0.9;
+          float z0 = T4.y;
+          float z1 = T4.w > -90.0 ? T4.w : T4.z + 0.9;
           if (P.z > z0 && P.z < z1 && P.y > belt - 0.38 && P.y < belt - 0.19) {
             vec2 uv = vec2((P.z - z0) / (z1 - z0), (P.y - belt + 0.38) / 0.19);
             if (P.x > 0.0) uv.x = 1.0 - uv.x;
@@ -331,7 +497,7 @@ void vvSurface() {
       }
       if (abs(livery - 5.0) < 0.5 && side) {
         if (P.y > belt - 0.32 && P.y < belt - 0.07) vvAlbedo = accent;
-        float z0 = uVT5[t].x - 3.0 > -L2 ? -L2 + 2.3 : -L2 + 2.0;
+        float z0 = T5.x - 3.0 > -L2 ? -L2 + 2.3 : -L2 + 2.0;
         if (P.y > belt + 0.35 && P.y < belt + 0.62 && P.z > z0 && P.z < L2 - 0.4) {
           vec2 uv = vec2((P.z - z0) / (L2 - 0.4 - z0), (P.y - belt - 0.35) / 0.27);
           if (P.x < 0.0) uv.x = 1.0 - uv.x;
@@ -339,7 +505,7 @@ void vvSurface() {
         }
       }
       if (abs(livery - 6.0) < 0.5 && side) {
-        float d = (P.z - uVT4[t].z) * 0.45 + (P.y - belt + 0.25);
+        float d = (P.z - T4.z) * 0.45 + (P.y - belt + 0.25);
         if (abs(d) < 0.13 && P.y < belt - 0.02) vvAlbedo = accent;
       }
       if (abs(livery - 7.0) < 0.5 && side && P.z > -L2 + 2.1 && P.y > belt - 0.1 && P.y < T0.z - 0.35) {
@@ -349,26 +515,64 @@ void vvSurface() {
       }
       if (abs(livery - 8.0) < 0.5 && side && P.y > belt - 0.06 && P.y < belt + 0.14) vvAlbedo = accent;
     }
-    // panel gaps and handles on the doors
-    if (side && P.y < belt - 0.02 && P.y > 0.3 && mat < 0.5) {
-      vec4 D = uVT4[t];
-      float g = min(abs(P.z - D.y), min(abs(P.z - D.z), abs(P.z - D.w)));
-      vvAlbedo *= mix(0.25, 1.0, smoothstep(0.004, 0.011, g));
-      float hy = belt - 0.11;
-      if (abs(P.y - hy) < 0.018 && ((P.z > D.z - 0.3 && P.z < D.z - 0.13) || (P.z > D.w - 0.3 && P.z < D.w - 0.13))) {
-        vvAlbedo = mix(vvAlbedo, vec3(0.3), 0.6);
-        vvRough = 0.25;
+    if (mat < 0.5) {
+      // shut lines: door gaps (and the window frames above them), bonnet, boot or tailgate, the fuel flap
+      float gap = 0.0;
+      if (side && P.y > 0.26) {
+        float g = min(abs(P.z - T4.y), min(abs(P.z - T4.z), abs(P.z - T4.w)));
+        gap = max(gap, vvLine(g, 0.0035));
+        // the fuel flap above the right rear wheel
+        if (P.x > 0.0 && cls < 1.5) {
+          vec2 q = vec2(P.z - (L2 - 0.95), P.y - (belt - 0.17));
+          vec2 dq = abs(q) - vec2(0.085, 0.06);
+          float dbox = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0) - 0.02;
+          gap = max(gap, vvLine(dbox, 0.003));
+        }
       }
+      if (N.y > 0.45 && P.z < T6.z - 0.03) {
+        // bonnet: along the wings and across the front
+        gap = max(gap, vvLine(ax - (hw - 0.13), 0.003) * step(-L2 + 0.12, P.z));
+        gap = max(gap, vvLine(P.z - (-L2 + 0.16), 0.003) * step(ax, hw - 0.13));
+      }
+      bool hasRear = T5.w > 3.5;
+      bool notch = hasRear && vvT(8).y < L2 - 0.3 && cls < 0.5;
+      if (notch && N.y > 0.45 && P.z > vvT(8).y + 0.03) {
+        gap = max(gap, vvLine(ax - (hw - 0.13), 0.003));
+        gap = max(gap, vvLine(P.z - (vvT(8).y + 0.05), 0.003) * step(ax, hw - 0.13));
+      }
+      if (!notch && cls < 1.5 && N.z > 0.35 && P.z > L2 - 0.6) {
+        // tailgate: its sides and its bottom edge above the bumper
+        float yb = vvT(3).y + 0.11;
+        if (P.y > yb - 0.01) gap = max(gap, vvLine(ax - (hw - 0.16), 0.003));
+        gap = max(gap, vvLine(P.y - yb, 0.003) * step(ax, hw - 0.16));
+      }
+      vvAlbedo *= 1.0 - 0.78 * gap;
+      vvRough = mix(vvRough, 0.8, gap);
     }
   } else if (mat < 1.5) {
-    // glass: dark, glossy; the sky reflection comes from the environment
+    // glass: dark and glossy (the sky reflection comes from the environment); the cabin shows through it
     vvAlbedo = vec3(0.012, 0.015, 0.018);
     vvRough = 0.04;
     vvMetal = 0.25;
+    vec3 D = normalize(P - vVCam);
+    bool rearPart = P.z > vvT(7).z + 0.02 && vvT(7).z > -90.0;
+    bool screen = N.z < -0.3;
+    float trans = screen ? 0.7 : (rearPart && (cls > 0.5 || T0.z > 1.55)) ? 0.22 : N.z > 0.3 ? 0.4 : 0.55;
+    float fres = pow(1.0 - clamp(abs(dot(N, D)), 0.0, 1.0), 4.0);
+    trans *= 1.0 - 0.85 * fres;
+#ifdef VV_NEAR
+    float outside;
+    vec3 c = vvCabin(P + D * 0.02, D, seed, !parked, outside);
+    vec3 light = uAmbientSky * uAmbientIntensity * 0.35;
+    vec3 outC = mix(vec3(0.004, 0.005, 0.008), uSkyHorizon * 0.5, 1.0 - uNight * 0.97);
+    vvEmit += (outside > 0.5 ? outC : c * light) * trans;
+#else
+    vvEmit += uAmbientSky * uAmbientIntensity * 0.012 * trans;
+#endif
     // high-mounted stop lamp at the top of a rear window
     if (N.z > 0.2 && T5.w > 3.5 && ax < 0.2 && P.y > T5.z - 0.12 && P.y < T5.z - 0.06) {
       vvAlbedo = vec3(0.08, 0.0, 0.0);
-      vvEmit += vec3(1.0, 0.02, 0.02) * 4.0 * brake;
+      vvEmit = vec3(1.0, 0.02, 0.02) * 4.0 * brake;
     }
   } else if (mat < 2.5) {
     vvAlbedo = vec3(0.02);
@@ -376,21 +580,35 @@ void vvSurface() {
   } else if (mat < 3.5) {
     vvAlbedo = vec3(0.5);
     vvMetal = 1.0;
-    vvRough = 0.12;
+    vvRough = 0.08;
   } else if (mat < 4.5) {
+    // tyre: black rubber, the sidewall a touch lighter with a faint lettering band
     vvAlbedo = vec3(0.014);
     vvRough = 0.82;
+    float r = length(vVWheel.xy);
+    if (abs(N.x) > 0.8 && r > 0.8 && r < 0.92 && fract(atan(vVWheel.y, vVWheel.x) * 3.0) < 0.35) vvAlbedo = vec3(0.022);
   } else if (mat < 5.5) {
-    // rim: alloy with spokes, or black steel with a plastic cap
+    // rim: alloy with spokes, or black steel with a plastic cap; the brake disc shows between the spokes
     float r = length(vVWheel.xy);
     float a = atan(vVWheel.y, vVWheel.x);
     float k = fract(seed * 31.0);
     float spokes = k < 0.35 ? 5.0 : k < 0.6 ? 6.0 : k < 0.8 ? 10.0 : 0.0;
-    vvAlbedo = k < 0.9 ? vec3(0.45, 0.46, 0.47) : vec3(0.03);
-    vvMetal = k < 0.9 ? 0.85 : 0.2;
-    vvRough = 0.35;
-    if (spokes > 0.0 && r > 0.18 && r < 0.6 && cos(a * spokes) < (spokes > 8.0 ? 0.35 : 0.1)) vvAlbedo = vec3(0.015);
-    if (r < 0.1) vvAlbedo = vec3(0.04);
+    vvAlbedo = k < 0.9 ? vec3(0.5, 0.51, 0.52) : vec3(0.03);
+    vvMetal = k < 0.9 ? 0.9 : 0.2;
+    vvRough = 0.28;
+    if (spokes > 0.0 && r > 0.2 && r < 0.6) {
+      float sw = spokes > 8.0 ? 0.3 : 0.05 + 0.25 * smoothstep(0.6, 0.2, r);
+      if (cos(a * spokes) < sw) {
+        vvAlbedo = r > 0.36 ? vec3(0.09, 0.085, 0.08) : vec3(0.02);
+        vvMetal = 0.6;
+        vvRough = 0.5;
+        // the caliper behind the spokes, at the front of the disc
+        if (r > 0.38 && r < 0.56 && abs(a + 2.2) < 0.45) vvAlbedo = fract(seed * 5.1) < 0.2 ? vec3(0.4, 0.02, 0.02) : vec3(0.06);
+      }
+    }
+    if (spokes == 0.0 && k < 0.9 && abs(r - 0.42) < 0.06 && fract(a * 1.9099) < 0.3) vvAlbedo = vec3(0.02);
+    if (r < 0.12) { vvAlbedo = vec3(0.05); vvMetal = 0.3; }
+    if (r > 0.6) { vvAlbedo *= 0.8; }
   } else if (mat < 6.5) {
     vvAlbedo = vec3(0.006);
     vvRough = 1.0;
@@ -410,75 +628,176 @@ void vvSurface() {
     float lit = parked ? 0.0 : 0.25 + 0.75 * max(uNight, vvBit(bits, 64.0));
     vvEmit += vvLin(vec3(1.0, 0.75, 0.2)) * lit * 1.6;
     if (abs(N.z) > 0.3 && P.y > 0.0) {
-      float hh = P.y;
-      vec2 uv = vec2((P.x + 0.22) / 0.44, 0.5);
       float c = mod(floor(P.x * 30.0) + floor(P.y * 30.0), 2.0);
       if (abs(fract(P.y * 7.7) - 0.5) < 0.25) vvAlbedo = mix(vvAlbedo, vec3(0.01), c * 0.9);
     }
+  } else if (mat < 10.5) {
+    // number plate standing proud of the bumper: the face shows the plate, the edges a black frame
+    vec4 T3 = vvT(3);
+    vvAlbedo = vec3(0.02);
+    vvRough = 0.5;
+    if (abs(N.z) > 0.5) {
+      bool fr = P.z < 0.0;
+      float py = fr ? T3.x : T3.y;
+      // the front plate faces -z, so its left edge (as read) is at +x
+      vec2 uv = vec2(fr ? (0.26 - P.x) / 0.52 : (P.x + 0.26) / 0.52, (py + 0.056 - P.y) / 0.112);
+      vvAlbedo = vvPlate(clamp(uv, 0.0, 1.0), fr ? seed : fract(seed * 3.1 + 0.37));
+      vvRough = 0.4;
+      // the rear plate lamp lights the white field, the print stays dark
+      if (!fr) vvEmit += vvAlbedo * vec3(1.0, 0.95, 0.85) * 0.35 * lowBeam;
+    }
   }
 
-  // lamps, grille and plates on the faces looking forwards or backwards
+  // lamps, grille, intakes on the faces looking forwards or backwards (and wrapping round the corners)
   if (mat < 0.5 || (mat > 1.5 && mat < 3.5)) {
-    vec4 H = uVT1[t];
-    vec4 R = uVT2[t];
-    vec4 T3 = uVT3[t];
-    vec4 T4 = uVT4[t];
-    if (N.z < -0.25 && P.z < -L2 + 0.75) {
-      // headlamps: a lens with a rounded outer end, the DRL along its top
-      float inL = step(H.z, ax) * step(ax, H.w) * step(abs(P.y - H.x), H.y * (1.0 - 0.5 * smoothstep(H.w - 0.08, H.w, ax)));
-      if (inL > 0.5) {
-        vvAlbedo = vec3(0.55, 0.57, 0.6);
-        vvMetal = 0.6;
-        vvRough = 0.08;
+    vec4 Hd = vvT(1);
+    vec4 R = vvT(2);
+    vec4 T3 = vvT(3);
+    vec4 T8 = vvT(8);
+    float hwF = T8.z;
+    if (N.z < 0.25 && N.y < 0.75 && P.z < -L2 + 0.8) {
+      // headlamp: a swept lens from s0 (inner) to s1 (outer, round the corner); a projector, an LED daytime
+      // running light along its top edge, the indicator at the outer end
+      float s = vvUnroll(P, L2, hwF, T6.x, -1.0);
+      float t = (s - Hd.z) / max(0.05, Hd.w - Hd.z);
+      float yc = Hd.x + Hd.y * 0.5 * t;
+      float hh = Hd.y * (1.05 - 0.45 * t);
+      float din = max(abs(P.y - yc) - hh, max(-t, t - 1.0) * (Hd.w - Hd.z));
+      if (din < 0.0 && (N.z < -0.2 || t > 0.6)) {
         float warm = step(0.5, fract(seed * 5.3));
         vec3 beam = mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.88, 0.69), warm);
-        float drl = parked ? 0.0 : step(H.x + H.y * 0.45, P.y);
-        vvEmit += beam * (lowBeam * 6.0 + drl * 2.2 * (1.0 - lowBeam));
+        // chrome reflectors under a clear cover: silver by day (the cover catches the sky)
+        vvAlbedo = vec3(0.55, 0.56, 0.58);
+        vvMetal = 0.9;
+        vvRough = 0.2;
+        vvEmit += vec3(0.05, 0.052, 0.056) * (1.0 - uNight);
+        // the projector lens and its ring, a smaller reflector beside it
+        float lx = Hd.z + (Hd.w - Hd.z) * 0.3;
+        float d1 = length(vec2(s - lx, P.y - (Hd.x + Hd.y * 0.15)));
+        float lr = min(hh * 0.85, 0.05);
+        if (d1 < lr) {
+          vvAlbedo = vec3(0.04);
+          vvRough = 0.03;
+          vvEmit += beam * lowBeam * 9.0;
+          if (d1 < lr * 0.55) vvEmit += beam * lowBeam * 6.0;
+        } else if (d1 < lr + 0.008) {
+          vvAlbedo = vec3(0.08);
+        }
+        float d2 = length(vec2(s - (lx + 2.3 * lr), P.y - (Hd.x + Hd.y * 0.3)));
+        if (d2 < lr * 0.8) { vvAlbedo = vec3(0.45); vvEmit += beam * lowBeam * 3.0; }
+        // the whole reflector glows when the dipped beam is on
+        vvEmit += beam * lowBeam * 1.8;
+        // the daytime running light: a thin LED strip along the top edge, bent down at the outer end
+        float drlOn = parked ? 0.0 : 1.0;
+        float top = yc + hh - 0.018;
+        bool strip = abs(P.y - top) < 0.013 && t > 0.04 && t < 0.95;
+        if (strip || (t > 0.86 && t < 0.95 && P.y > yc - hh * 0.4)) {
+          vvAlbedo = vec3(0.7);
+          vvEmit = beam * drlOn * (4.5 + 2.0 * lowBeam);
+        }
         // indicators: the outer end of the lamp
-        if (ax > H.w - 0.09) {
+        if (t > 0.95) {
           float on = P.x < 0.0 ? indL : indR;
           vvAlbedo = vec3(0.6, 0.35, 0.05);
           vvEmit = vec3(1.0, 0.45, 0.04) * on * 6.0;
         }
-      }
-      // grille
-      if (ax < T4.x && abs(P.y - T3.z) < T3.w) {
-        vvAlbedo = vec3(0.012);
-        vvRough = 0.4;
-        if (fract((P.y - T3.z) * 22.0) < 0.22) { vvAlbedo = vec3(0.25); vvMetal = 0.8; vvRough = 0.2; }
-      }
-      // number plate
-      if (ax < 0.26 && abs(P.y - T3.x) < 0.056) {
-        vvAlbedo = vvPlate(vec2((P.x + 0.26) / 0.52, (T3.x + 0.056 - P.y) / 0.112), seed);
+      } else if (din < 0.012 && (N.z < -0.2 || t > 0.6)) {
+        // the black surround of the lamp
+        vvAlbedo = vec3(0.015);
+        vvRough = 0.2;
         vvMetal = 0.0;
-        vvRough = 0.45;
       }
-    }
-    if (N.z > 0.25 && P.z > L2 - 0.75) {
-      float inT = step(R.z, ax) * step(ax, R.w) * step(abs(P.y - R.x), R.y);
-      if (inT > 0.5) {
-        vvAlbedo = vec3(0.12, 0.004, 0.004);
-        vvMetal = 0.1;
-        vvRough = 0.1;
-        float tail = parked ? 0.0 : 0.25 + 0.75 * lowBeam;
-        vvEmit += vec3(1.0, 0.03, 0.02) * (tail * 2.2 + brake * 6.0);
-        if (ax > R.w - 0.08) {
-          float on = P.x < 0.0 ? indL : indR;
-          vvAlbedo = vec3(0.5, 0.25, 0.03);
-          vvEmit = vec3(1.0, 0.45, 0.04) * on * 6.0 + vec3(1.0, 0.03, 0.02) * tail * 1.2;
-        } else if (ax < R.z + 0.06 && abs(P.y - R.x) < R.y * 0.6) {
-          vvAlbedo = vec3(0.55);
+      if (N.z < -0.25) {
+        // grille: a trapezoid, wider at the bottom, with a mesh or bars and a chrome badge
+        float gy = (P.y - T3.z) / T3.w;
+        float gw = T4.x * (1.0 + 0.12 * (-gy));
+        if (ax < gw && abs(gy) < 1.0) {
+          vvAlbedo = vec3(0.012);
+          vvRough = 0.4;
+          vvMetal = 0.0;
+          float pat = fract(seed * 11.0);
+          if (pat < 0.5) {
+            vec2 q = fract(vec2(P.x * 30.0 + 0.5 * floor(P.y * 30.0), P.y * 30.0)) - 0.5;
+            if (length(q) > 0.32) { vvAlbedo = vec3(0.06); vvMetal = 0.5; vvRough = 0.3; }
+          } else if (fract((P.y - T3.z) * 22.0) < 0.22) {
+            vvAlbedo = vec3(0.25);
+            vvMetal = 0.8;
+            vvRough = 0.2;
+          }
+          if (abs(ax - gw) < 0.012 || abs(abs(gy) - 1.0) * T3.w < 0.012) { vvAlbedo = vec3(0.45); vvMetal = 1.0; vvRough = 0.15; }
+          vec2 bq = vec2(P.x / 0.055, (P.y - T3.z) / 0.035);
+          if (length(bq) < 1.0) { vvAlbedo = vec3(0.6); vvMetal = 1.0; vvRough = 0.1; }
+        }
+        // the lower intake under the plate and the fog lamps at its corners
+        float iy1 = T3.x - 0.075;
+        float iy0 = max(T8.w + 0.16, T3.x - 0.2);
+        if (cls < 1.5 && iy1 > iy0 + 0.03 && P.y > iy0 && P.y < iy1 && ax < hw * 0.55) {
+          vvAlbedo = vec3(0.01);
+          vvRough = 0.5;
+          vvMetal = 0.0;
+          if (fract(P.x * 26.0) < 0.15 || fract(P.y * 26.0) < 0.15) vvAlbedo = vec3(0.04);
+        }
+        float fd = length(vec2(ax - hw * 0.66, P.y - (T3.x - 0.02)));
+        if (cls < 1.5 && fd < 0.04) {
+          vvAlbedo = fd < 0.03 ? vec3(0.35) : vec3(0.01);
+          vvMetal = 0.6;
+          vvRough = 0.08;
+          vvEmit += vec3(1.0, 0.9, 0.75) * step(fd, 0.03) * lowBeam * uNight * 2.0;
         }
       }
-      if (ax < 0.26 && abs(P.y - T3.y) < 0.056) {
-        vvAlbedo = vvPlate(vec2((0.26 - P.x) / 0.52, (T3.y + 0.056 - P.y) / 0.112), fract(seed * 3.1 + 0.37));
+    }
+    if (N.z > -0.25 && N.y < 0.75 && P.z > L2 - 0.8) {
+      // tail lamp: an outer block round the corner and a slimmer inner part across the boot, an LED contour
+      // lit with the side lights, filled when braking; the indicator and the reversing lamp inside
+      float s = vvUnroll(P, L2, hw, T6.y, 1.0);
+      float t = (s - R.z) / max(0.05, R.w - R.z);
+      float hh = R.y * (t > 0.35 ? 1.0 : 0.6);
+      float yc = R.x + (t > 0.35 ? 0.0 : R.y * 0.3);
+      float din = max(abs(P.y - yc) - hh, max(-t, t - 1.0) * (R.w - R.z));
+      if (din < 0.0 && (N.z > 0.2 || t > 0.6)) {
+        float tail = parked ? 0.0 : 0.25 + 0.75 * lowBeam;
+        vvAlbedo = vec3(0.14, 0.006, 0.006);
+        vvMetal = 0.1;
+        vvRough = 0.06;
+        vvEmit += vec3(1.0, 0.03, 0.02) * (tail * 0.6 + brake * 5.0);
+        // LED contour
+        if (din > -0.016) vvEmit += vec3(1.0, 0.03, 0.02) * tail * 3.0;
+        if (t > 0.38 && t < 0.62 && abs(P.y - yc) < hh * 0.45) {
+          float on = P.x < 0.0 ? indL : indR;
+          vvAlbedo = vec3(0.5, 0.25, 0.03);
+          vvEmit = vec3(1.0, 0.45, 0.04) * on * 6.0;
+        } else if (t < 0.18 && abs(P.y - yc) < hh * 0.6) {
+          vvAlbedo = vec3(0.55);
+          vvEmit = vec3(0.0);
+        }
+      } else if (din < 0.01 && (N.z > 0.2 || t > 0.6)) {
+        vvAlbedo = vec3(0.02);
+        vvRough = 0.2;
         vvMetal = 0.0;
-        vvRough = 0.45;
-        vvEmit += vec3(1.0, 0.95, 0.85) * 0.25 * lowBeam;
+      }
+      // red reflectors low on the bumper corners, the exhaust on the left
+      if (N.z > 0.3 && cls < 1.5) {
+        if (abs(P.y - (T3.y - 0.14)) < 0.012 && ax > hw * 0.62 && ax < hw * 0.85) { vvAlbedo = vec3(0.25, 0.01, 0.01); vvRough = 0.1; }
+        float ed = length(vec2((P.x + hw * 0.55) / 1.6, P.y - (T8.w + 0.15)));
+        if (ed < 0.035) vvAlbedo = ed < 0.025 ? vec3(0.004) : vec3(0.35);
       }
     }
   }
 
+#ifndef VV_NEAR
+  // the mid level has no plate solids: paint the plates on the bumpers, so they do not vanish at the switch
+  if ((mat < 0.5 || (mat > 1.5 && mat < 3.5)) && abs(N.z) > 0.5 && ax < 0.26) {
+    vec4 T3p = vvT(3);
+    bool fr = P.z < 0.0;
+    float py = fr ? T3p.x : T3p.y;
+    if (abs(P.y - py) < 0.056) {
+      vvAlbedo = vvPlate(vec2(fr ? (0.26 - P.x) / 0.52 : (P.x + 0.26) / 0.52, (py + 0.056 - P.y) / 0.112), fr ? seed : fract(seed * 3.1 + 0.37));
+      vvRough = 0.4;
+      vvMetal = 0.0;
+      vvEmit = vec3(0.0);
+    }
+  }
+#endif
   // road dirt: worst low down and at the rear (life.md 3.2)
   if (dirt > 0.02 && (mat < 0.5 || mat > 8.5 || (mat > 1.5 && mat < 2.5) || mat > 4.5 && mat < 5.5)) {
     float low = smoothstep(belt + 0.1, 0.2, P.y);
@@ -501,7 +820,7 @@ void vvSurface() {
  */
 
 class LodMesh {
-  constructor(batch, packed, capacity, castShadow) {
+  constructor(batch, packed, capacity, castShadow, near) {
     this.capacity = capacity;
     this.packed = packed;
     const geom = new BufferGeometry();
@@ -538,8 +857,9 @@ class LodMesh {
       uVRows: { value: packed.rows },
       uVWheels: { value: batch.typeU.wheels },
     };
-    // per-level uniforms: the texture set differs, so each level has its own material (one shared program)
-    const mesh = new InstancedMesh(geom, batch.materialFor(vu), capacity);
+    // per-level uniforms: the texture set differs, so each level has its own material; the nearest level also
+    // looks into the cabin through the glass (VV_NEAR)
+    const mesh = new InstancedMesh(geom, batch.materialFor(vu, near), capacity);
     mesh.instanceMatrix = new InstancedBufferAttribute(this.matrices, 16);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.count = 0;
@@ -571,42 +891,49 @@ export class VehicleBatch {
     this.name = opts.name || 'cars';
     const bodies = opts.bodies || BODY;
     this.bodies = bodies;
-    this.typeU = typeUniforms(bodies);
+    this.typeU = typeParams(bodies);
+    const tt = new DataTexture(this.typeU.data, TYPE_TEXELS, this.typeU.types, RGBAFormat, FloatType);
+    tt.minFilter = NearestFilter;
+    tt.magFilter = NearestFilter;
+    tt.generateMipmaps = false;
+    tt.needsUpdate = true;
+    this.typeTex = tt;
     this.atlas = opts.atlas !== undefined ? opts.atlas : makePlateAtlas();
     const env = ctx.env;
+    const u = env.uniforms;
     this._shared = {
-      uVT0: { value: this.typeU.t0 },
-      uVT1: { value: this.typeU.t1 },
-      uVT2: { value: this.typeU.t2 },
-      uVT3: { value: this.typeU.t3 },
-      uVT4: { value: this.typeU.t4 },
-      uVT5: { value: this.typeU.t5 },
-      uTime: env.uniforms.uTime,
-      uNight: env.uniforms.uNight,
-      uWetness: env.uniforms.uWetness,
+      uVType: { value: tt },
+      uTime: u.uTime,
+      uNight: u.uNight,
+      uWetness: u.uWetness,
+      uAmbientSky: u.uAmbientSky || { value: new Color(0.5, 0.6, 0.75) },
+      uAmbientIntensity: u.uAmbientIntensity || { value: 1 },
+      uSkyHorizon: u.uSkyHorizon || { value: new Color(0.7, 0.75, 0.8) },
       uVHasAtlas: { value: this.atlas ? 1 : 0 },
       uVAtlas: { value: this.atlas },
     };
     const capacity = opts.capacity || [300, 800, 2000];
-    this.lods = packed.map((p, i) => new LodMesh(this, p, capacity[i] || 500, opts.shadows !== false && i === 0));
+    this.lods = packed.map((p, i) => new LodMesh(this, p, capacity[i] || 500, opts.shadows !== false && i === 0, i === 0));
     /** Objects to add to the scene. */
     this.meshes = this.lods.map((l) => l.mesh);
     this._dyn = false;
   }
 
   /** A standard material with the vehicle extension, for one level's texture set. */
-  materialFor(vu) {
+  materialFor(vu, near = false) {
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
     m.envMapIntensity = 1.0;
     extendMaterial(m, {
       id: 'vehicles',
       uniforms: { ...vu, ...this._shared },
+      defines: near ? { VV_NEAR: 1 } : {},
       vertexHeader: VERTEX_HEADER + MAIN_VERTEX_HEADER,
       fragmentHeader: FRAGMENT_HEADER,
       vertex: {
         beginnormal_vertex: {
           replace: `vec3 vvP; vec3 objectNormal; float vvMat; vec2 vvW; vvFetch(vvP, objectNormal, vvMat, vvW);
 vVLocal = vvP; vVNrmL = objectNormal; vVWheel = vec3(vvW, vvMat);
+vVCam = (cameraPosition - instanceMatrix[3].xyz) * mat3(instanceMatrix);
 vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
         },
         begin_vertex: { replace: 'vec3 transformed = vvP;' },
@@ -775,6 +1102,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
   dispose() {
     for (const l of this.lods) l.dispose();
     if (this.atlas) this.atlas.dispose();
+    this.typeTex.dispose();
   }
 }
 

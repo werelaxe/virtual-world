@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { MODELS, SECTION_TYPES, PART_COUNT, COLOURS, modelInfo, boardText, routeLamps, pickModel, pickLivery, WIRE } from '../src/sim/transit/catalog.js';
+import { MODELS, SECTION_TYPES, PART_COUNT, COLOURS, MAT, modelInfo, boardText, routeLamps, pickModel, pickLivery, WIRE } from '../src/sim/transit/catalog.js';
 import { buildSections, buildAllParts, packLod, sectionParams, PARAM_TEXELS } from '../src/sim/transit/build.js';
 import { serviceAt, headwayAt, departuresIn, peakHeadway } from '../src/sim/transit/schedule.js';
 import { Trail, VehiclePose, placeVehicle, sectionToWorld, poleTips } from '../src/sim/transit/trail.js';
@@ -109,6 +109,15 @@ describe('transit geometry', () => {
     expect(pk.pos.length).toBe(pk.width * pk.rows * pk.types * 4);
   });
 
+  it('hangs mirrors with glass on the cab sections at the near level only', () => {
+    const glass = (t) => Array.from(t.mat).some((m) => m === MAT.MIRROR);
+    SECTION_TYPES.forEach((st, i) => {
+      const cab = MODELS[st.model].sections[st.section].front === 'cab';
+      expect(glass(S[0].perType[i])).toBe(cab);
+      expect(glass(S[1].perType[i])).toBe(false);
+    });
+  });
+
   it('gives every section type its shader parameters', () => {
     for (const t of SECTION_TYPES) {
       const p = sectionParams(MODELS[t.model], t.section);
@@ -123,7 +132,9 @@ describe('transit geometry', () => {
       expect(secs.length).toBe(MODELS[mi].sections.length);
       for (const s of secs) {
         expect(s.body.pos.length / 9).toBeGreaterThan(20);
-        expect(s.body.pos.length / 9).toBeLessThan(3000);
+        // built for the one vehicle being ridden only (shaped seats, straps, poles, validators): a few thousand
+        // triangles once, not per instance
+        expect(s.body.pos.length / 9).toBeLessThan(5000);
         expect([...s.body.pos].every(Number.isFinite)).toBe(true);
       }
     }

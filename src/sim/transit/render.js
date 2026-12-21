@@ -326,6 +326,55 @@ vec3 ttCloth(float h) {
   return vec3(0.1, 0.13, 0.2);
 }
 vec3 ttSkin(float h) { return mix(vec3(0.42, 0.25, 0.17), vec3(0.62, 0.42, 0.32), h); }
+// a glyph of seven strokes in a cell q in [0,1]^2 (x right, y up); m: bits a b c d e f g
+float ttSeg(vec2 q, int m) {
+  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
+  float w = 0.17;
+  bool hx = q.x > w * 0.4 && q.x < 1.0 - w * 0.4;
+  bool up = q.y > 0.5;
+  float on = 0.0;
+  if ((m & 1) != 0 && hx && q.y > 1.0 - w) on = 1.0;
+  if ((m & 2) != 0 && up && q.x > 1.0 - w * 1.2) on = 1.0;
+  if ((m & 4) != 0 && !up && q.x > 1.0 - w * 1.2) on = 1.0;
+  if ((m & 8) != 0 && hx && q.y < w) on = 1.0;
+  if ((m & 16) != 0 && !up && q.x < w * 1.2) on = 1.0;
+  if ((m & 32) != 0 && up && q.x < w * 1.2) on = 1.0;
+  if ((m & 64) != 0 && hx && abs(q.y - 0.5) < w * 0.5) on = 1.0;
+  return on;
+}
+const int TT_DIGITS[10] = int[10](0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F);
+// the plate letters that look Latin: А В Е Н О Р С Х (seven-stroke approximations)
+const int TT_LETTERS[8] = int[8](0x77, 0x7F, 0x79, 0x76, 0x3F, 0x73, 0x39, 0x76);
+float ttDigit(vec2 q, float h) { return ttSeg(q, TT_DIGITS[int(floor(fract(h) * 9.99))]); }
+float ttLetter(vec2 q, float h) { return ttSeg(q, TT_LETTERS[int(floor(fract(h) * 7.99))]); }
+/* A Russian public-transport plate (life.md 3.6: yellow, "АВ 123 78"), uv in [0,1]^2 across the plate.
+   Returns 0 for the field, 1 for black print. */
+float ttPlate(vec2 uv, float seed) {
+  if (uv.x < 0.012 || uv.x > 0.988 || uv.y < 0.05 || uv.y > 0.95) return 1.0; // frame
+  if (abs(uv.x - 0.76) < 0.006) return 1.0; // the region divider
+  float ch = 0.0;
+  vec2 cell = vec2(0.085, 0.6);
+  float y0 = 0.2;
+  // two letters, then three digits
+  for (int k = 0; k < 5; k++) {
+    float x0 = 0.05 + float(k) * 0.098 + (k > 1 ? 0.03 : 0.0);
+    vec2 q = (uv - vec2(x0, y0)) / cell;
+    float h = fract(seed * (3.1 + float(k) * 1.7));
+    ch = max(ch, k < 2 ? ttLetter(q, h) : ttDigit(q, h));
+  }
+  // region: 78 or 98 in the upper part of the box, the flag strip below
+  vec2 cr = vec2(0.075, 0.42);
+  float reg = fract(seed * 5.3) < 0.7 ? 7.0 : 9.0;
+  ch = max(ch, ttSeg((uv - vec2(0.795, 0.44)) / cr, TT_DIGITS[int(reg)]));
+  ch = max(ch, ttSeg((uv - vec2(0.885, 0.44)) / cr, TT_DIGITS[8]));
+  if (uv.y > 0.14 && uv.y < 0.3 && uv.x > 0.79 && uv.x < 0.97) ch = max(ch, step(uv.x, 0.9) * 0.6);
+  return ch;
+}
+// a round lamp: chrome bowl, a lens in the middle; returns 0 outside, 1 bowl, 2 lens
+float ttLampDisc(vec2 q, float r) {
+  float d = length(q);
+  return d > r ? 0.0 : d > r * 0.45 ? 1.0 : 2.0;
+}
 `;
 
 const SECTION_FRAGMENT = /* glsl */ `
@@ -661,6 +710,11 @@ void ttSurface() {
     // ---- the front: windscreen, board, lamps, route lamps
     if (front && mat < 0.5) {
       float ws = T3.x;
+      // the black rubber and the bonded edge round the windscreen
+      if (P.y > ws - 0.045 && P.y < H - 0.085 && ax < hw - 0.025 && !(P.y > ws && P.y < H - 0.12 && ax < hw - 0.06)) {
+        ttAlbedo = vec3(0.012);
+        ttRough = 0.4;
+      }
       if (P.y > ws && P.y < H - 0.12 && ax < hw - 0.06) {
         // the LED board behind the top of the windscreen
         if (P.y > T3.y && P.y < T3.z && ax < T3.w) {
@@ -702,19 +756,92 @@ void ttSurface() {
       if (T5.x > 0.5) inL = step(length(vec2(ax - 0.5 * (T4.z + T4.w), P.y - ly)), lh);
       else inL = step(T4.z, ax) * step(ax, T4.w) * step(abs(P.y - ly), lh);
       if (inL > 0.5) {
-        ttAlbedo = vec3(0.5, 0.52, 0.55);
-        ttMetal = 0.5;
-        ttRough = 0.1;
-        ttEmit = vec3(1.0, 0.95, 0.88) * (lowBeam * 6.0 + 1.6);
-        if (T5.x < 0.5 && ax > T4.w - 0.08) {
-          float on = (P.x < 0.0 ? ttBit(bits, 4.0) : ttBit(bits, 8.0)) * blink;
-          ttAlbedo = vec3(0.6, 0.35, 0.05);
-          ttEmit = vec3(1.0, 0.45, 0.04) * on * 6.0;
+        // smoked housing under a clear cover
+        ttAlbedo = vec3(0.035);
+        ttMetal = 0.4;
+        ttRough = 0.06;
+        vec3 beam = mode > 1.5 && T10.z > 0.5 ? vec3(1.0, 0.89, 0.69) : vec3(0.93, 0.96, 1.0);
+        if (T5.x > 0.5) {
+          // round lamp: chrome ring, a ribbed lens with the bulb
+          float d = length(vec2(ax - 0.5 * (T4.z + T4.w), P.y - ly)) / lh;
+          ttAlbedo = vec3(0.8);
+          ttMetal = 1.0;
+          ttRough = 0.12;
+          if (d < 0.82) {
+            float rib = 0.85 + 0.15 * step(0.5, fract(d * 7.0));
+            ttAlbedo = vec3(0.55) * rib;
+            ttMetal = 0.6;
+            ttEmit = beam * (lowBeam * 6.0 + 1.2) * rib * (d < 0.3 ? 1.6 : 1.0);
+          }
+          return;
         }
+        float lw = T4.w - T4.z;
+        float u = (ax - T4.z) / lw;
+        float v = (P.y - ly) / lh;
+        // the DRL strip along the top edge, always on (life.md 3.7)
+        if (v > 0.55 && v < 0.85 && u > 0.06 && u < 0.8) {
+          ttAlbedo = vec3(0.6);
+          ttEmit = beam * (2.4 + 1.5 * lowBeam);
+          return;
+        }
+        // the indicator at the outer end
+        if (u > 0.82) {
+          float on = (P.x < 0.0 ? ttBit(bits, 4.0) : ttBit(bits, 8.0)) * blink;
+          ttAlbedo = vec3(0.55, 0.32, 0.05);
+          ttRough = 0.1;
+          ttEmit = vec3(1.0, 0.45, 0.04) * on * 6.0;
+          return;
+        }
+        // two lamps in chrome bowls: the dipped beam inside, the main beam outside
+        float rr = min(lh * 0.5, lw * 0.2);
+        float yc = ly - lh * 0.12;
+        float k1 = ttLampDisc(vec2(ax - (T4.z + lw * 0.24), P.y - yc), rr);
+        float k2 = ttLampDisc(vec2(ax - (T4.z + lw * 0.58), P.y - yc), rr);
+        if (k1 > 0.5 || k2 > 0.5) {
+          ttAlbedo = vec3(0.85);
+          ttMetal = 1.0;
+          ttRough = 0.1;
+          if (k1 > 1.5) { ttAlbedo = vec3(0.5); ttEmit = beam * (lowBeam * 8.0 + 0.3); }
+          if (k2 > 1.5) { ttAlbedo = vec3(0.6); ttMetal = 0.2; ttRough = 0.05; }
+          if (k1 > 0.5 && k1 < 1.5) ttEmit = beam * lowBeam * 2.5;
+          if (k2 > 0.5 && k2 < 1.5) ttEmit = beam * lowBeam * 0.6;
+          return;
+        }
+        // light scattered in the cover when the dipped beam is on
+        ttEmit = beam * lowBeam * 0.5;
         return;
       }
-      // fleet number plate area and the grille line on buses
-      if (mode < 1.5 && P.y < T5.z + 0.3 && P.y > T5.z + 0.08 && ax < 0.28) ttAlbedo = vec3(0.85);
+      // the yellow plate on buses (life.md 3.6), the fleet number on trolleybuses
+      float py = T5.z + 0.2;
+      if (mode < 0.5 && abs(P.y - py) < 0.056 && ax < 0.26) {
+        vec2 uv = vec2((0.26 - P.x) / 0.52, (P.y - py + 0.056) / 0.112);
+        float ink = ttPlate(uv, fract(seed * 11.3));
+        ttAlbedo = mix(vec3(0.8, 0.5, 0.0), vec3(0.01), ink);
+        ttRough = 0.35;
+        ttMetal = 0.0;
+        return;
+      }
+      if (mode > 0.5 && mode < 1.5 && abs(P.y - py) < 0.075 && ax < 0.24) {
+        vec2 uv = vec2((0.24 - P.x) / 0.48, (P.y - py + 0.075) / 0.15);
+        float ink = uv.x < 0.02 || uv.x > 0.98 || uv.y < 0.04 || uv.y > 0.96 ? 1.0 : 0.0;
+        for (int k = 0; k < 4; k++) ink = max(ink, ttDigit((uv - vec2(0.1 + float(k) * 0.215, 0.18)) / vec2(0.17, 0.64), k == 0 ? 0.12 + 0.6 * fract(seed * 1.3) : fract(seed * (2.3 + float(k) * 1.9))));
+        ttAlbedo = mix(vec3(0.82), vec3(0.015), ink);
+        ttRough = 0.35;
+        return;
+      }
+      // trams: the four-digit fleet number painted under the windscreen
+      if (mode > 1.5) {
+        float ny = T3.x - 0.2;
+        if (abs(P.y - ny) < 0.075 && ax < 0.21) {
+          vec2 uv = vec2((0.21 - P.x) / 0.42, (P.y - ny + 0.075) / 0.15);
+          float ink = 0.0;
+          for (int k = 0; k < 4; k++) ink = max(ink, ttDigit((uv - vec2(0.03 + float(k) * 0.25, 0.0)) / vec2(0.19, 1.0), fract(seed * (2.3 + float(k) * 1.9))));
+          if (ink > 0.5) {
+            ttAlbedo = livery > 6.5 || (livery > 4.5 && livery < 5.5) ? vec3(0.85, 0.8, 0.6) : vec3(0.02);
+            return;
+          }
+        }
+      }
     }
 
     // ---- the rear: window, number board, tail lamps
@@ -774,9 +901,14 @@ void ttSurface() {
     float low = smoothstep(T5.z + 0.45, T5.z, P.y);
     ttAlbedo = mix(ttAlbedo, vec3(0.16, 0.14, 0.11), low * 0.35);
     ttRough = mix(ttRough, 0.8, low * 0.5) * (1.0 - 0.4 * uWetness);
+  } else if (mat < 1.5) {
+    // mirror glass: a silvered surface reflecting the sky
+    ttAlbedo = vec3(0.75);
+    ttMetal = 1.0;
+    ttRough = 0.05;
   } else if (mat < 2.5) {
     ttAlbedo = vec3(0.018);
-    ttRough = 0.7;
+    ttRough = 0.55;
   } else if (mat < 3.5) {
     ttAlbedo = vec3(0.3, 0.31, 0.32);
     ttMetal = 0.6;

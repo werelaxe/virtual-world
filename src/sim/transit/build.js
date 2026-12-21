@@ -22,13 +22,14 @@
  * ```
  */
 import { MODELS, SECTION_TYPES, MAT, PART, PART_COUNT, WIRE } from './catalog.js';
+import { roundedBox } from '../vehicles/shapes.js';
 
 /** Texels (vec4) of shader parameters per section type. */
 export const PARAM_TEXELS = 11;
 
 /** Levels of detail of the sections. */
 export const SECTION_LODS = Object.freeze([
-  Object.freeze({ name: 'near', corner: 7, roof: 3, arch: 8, wheel: 14, leaves: true, mirrors: true, chamfer: true }),
+  Object.freeze({ name: 'near', corner: 7, roof: 3, arch: 8, wheel: 12, leaves: true, mirrors: true, chamfer: true }),
   Object.freeze({ name: 'mid', corner: 3, roof: 1, arch: 4, wheel: 8, leaves: true, mirrors: false, chamfer: false }),
   Object.freeze({ name: 'far', box: true }),
 ]);
@@ -255,7 +256,20 @@ export function sectionGeom(m, si) {
     doors: (s.doors || []).map(([a, b]) => [a + z0, b + z0]),
     axles: (s.axles || []).map((a) => a + z0),
     doorTop: doorTop(m),
+    // the front bows forward in plan (corners set back by `bow`) and carries a bumper standing proud by `bump`
+    bow: cab ? frontBow(m) : 0,
+    bowRear: rearEnd ? (m.mode === 'tram' ? 0.03 : 0.04) : 0,
+    bump: cab ? (m.mode === 'tram' ? (m.floor < 0.5 ? 0.04 : 0.03) : 0.06) : 0,
+    bumpRear: rearEnd ? (m.mode === 'tram' ? 0.025 : 0.05) : 0,
+    bumpY: m.mode === 'tram' ? (m.floor < 0.5 ? 0.5 : 0.82) : 0.62,
   };
+}
+
+/** How far the corners of the front are set back behind its middle (plan curvature of the windscreen). */
+export function frontBow(m) {
+  if (m.nose.bow !== undefined) return m.nose.bow;
+  if (m.mode === 'tram') return m.floor < 0.5 ? 0.07 : m.nose.round ? 0.05 : 0.025;
+  return 0.08;
 }
 
 /**
@@ -338,6 +352,37 @@ function outline(g, corner, breaks) {
   return out;
 }
 
+/**
+ * Bow the ends of an outline in plan: points of the front face and its corners move back by
+ * `bow * (x / hw)^2` (weighted by how much they face forward), so the middle of the windscreen leads; the rear
+ * likewise by `bowRear`. Normals of the moved points are taken again from their neighbours.
+ */
+function bowOutline(ol, g) {
+  if (!(g.bow > 0) && !(g.bowRear > 0)) return ol;
+  const n = ol.length;
+  const moved = ol.map((p) => {
+    const q = (p.x / g.hw) * (p.x / g.hw);
+    const dz = g.bow * q * Math.sqrt(p.front) - g.bowRear * q * Math.sqrt(p.rear);
+    return { ...p, z: p.z + dz, moved: Math.abs(dz) > 1e-6 || ((p.front > 0.999 || p.rear > 0.999) && Math.abs(p.x) < 1e-6) };
+  });
+  return moved.map((p, i) => {
+    if (!p.moved) return p;
+    const a = moved[(i - 1 + n) % n];
+    const b = moved[(i + 1) % n];
+    // outline runs counter-clockwise seen from above (front centre, right side, rear, left side)
+    let nx = b.z - a.z;
+    let nz = -(b.x - a.x);
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l;
+    nz /= l;
+    if (nx * p.nx + nz * p.nz < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    return { ...p, nx, nz };
+  });
+}
+
 /** Arch of a wheel at axle z: height of the cut at z (below it the side wall is open), or -1 outside. */
 function archAt(g, m, z) {
   const R = m.rw + 0.09;
@@ -380,31 +425,46 @@ export function buildSection(m, si, lod) {
   for (const d of g.doors) breaks.push(d[0], d[1]);
   const R = m.rw + 0.09;
   for (const az of g.axles) for (let k = 0; k <= lod.arch; k++) breaks.push(az - R + (2 * R * k) / lod.arch);
-  const step = lod.corner > 4 ? 1.6 : 4;
+  const step = lod.corner > 4 ? 2.6 : 4;
   for (let z = z0 + step; z < z1; z += step) if (!breaks.some((b) => Math.abs(b - z) < 0.3)) breaks.push(z);
-  const ol = outline(g, lod.corner, breaks);
+  const ol = bowOutline(outline(g, lod.corner, breaks), g);
 
-  // rows of the wall
+  // rows of the wall (the bumper top and its fillet are rows of their own)
   const rows = [yb];
+  const bY = g.bumpY;
+  const bumper = lod.corner > 4 && (g.bump > 0 || g.bumpRear > 0);
+  if (bumper) rows.push(bY - 0.04, bY + 0.03, bY + 0.1);
   if (lod.corner > 4) rows.push(0.65, g.ws, (g.ws + ys) / 2, m.winT);
   else rows.push(g.ws);
   rows.push(ys);
   rows.sort((a, b) => a - b);
   for (let i = rows.length - 1; i > 0; i--) if (rows[i] - rows[i - 1] < 0.03) rows.splice(i, 1);
+  const rowsPlain = rows.filter((y) => !(Math.abs(y - (bY - 0.04)) < 1e-6 || Math.abs(y - (bY + 0.03)) < 1e-6 || Math.abs(y - (bY + 0.1)) < 1e-6));
   // the windscreen rake is a shear of the nose: everything ahead of the end of the corner moves back with height,
   // fading out along the first metre of the sides (the leaning A-pillar)
   const wF = (z) => 1 - smooth(z0 + g.rf, z0 + g.rf + 1.1, z);
   const wR = (z) => smooth(z1 - g.rb - 0.8, z1 - g.rb, z);
   const rakeAt = (y, p) => g.rake * wF(p.z) * smooth(g.ws, ys + rr, y) - g.rakeRear * wR(p.z) * smooth(m.winB, ys + rr, y);
-  const P = (p, y, inset = 0) => [p.x - p.nx * inset, y, p.z + rakeAt(y, p) - p.nz * inset];
-  // normal of the wall at a point: tilted back by the rake
+  // the bumpers: the lower front and rear stand proud of the wall, with a fillet up to it
+  const bumpAt = (y, p) => {
+    if (!bumper || y > bY + 0.1) return 0;
+    const k = 1 - smooth(bY, bY + 0.1, y);
+    return k * (g.bump * Math.sqrt(p.front) + g.bumpRear * Math.sqrt(p.rear));
+  };
+  const P = (p, y, inset = 0) => {
+    const o = inset - bumpAt(y, p);
+    return [p.x - p.nx * o, y, p.z + rakeAt(y, p) - p.nz * o];
+  };
+  // normal of the wall at a point: tilted back by the rake and by the slope of the bumper fillet
   const N = (p, y) => {
     const dy = 0.02;
     const k = (rakeAt(y + dy, p) - rakeAt(y - dy, p)) / (2 * dy); // dz/dy
-    // tangent up: (0, 1, k); horizontal normal (nx, 0, nz); tilt so it is perpendicular to the tangent
+    const db = (bumpAt(y + dy, p) - bumpAt(y - dy, p)) / (2 * dy); // outward per metre up
+    // vertical tangent (x', 1, z') with x' = nx db, z' = k + nz db; horizontal tangent (-nz, 0, nx);
+    // the normal is their cross product
     const nx = p.nx;
     const nz = p.nz;
-    const ny = -k * nz;
+    const ny = -(nx * nx * db + nz * (k + nz * db));
     const l = Math.hypot(nx, ny, nz) || 1;
     return [nx / l, ny / l, nz / l];
   };
@@ -434,9 +494,12 @@ export function buildSection(m, si, lod) {
     // the end of a joint is a dark frame: only its rim shows round the bellows
     const endFace = (a.front > 0.7 && b.front > 0.7 && !g.cab) || (a.rear > 0.7 && b.rear > 0.7 && !g.rearEnd);
     const mat = endFace ? MAT.END : MAT.BODY;
-    for (let r = 0; r < rows.length - 1; r++) {
-      const y0 = rows[r];
-      const y1 = rows[r + 1];
+    // the bumper rows only where a bumper is (the ends and their corners)
+    const bumpy = a.front + b.front + a.rear + b.rear > 1e-3;
+    const rs = bumpy ? rows : rowsPlain;
+    for (let r = 0; r < rs.length - 1; r++) {
+      const y0 = rs[r];
+      const y1 = rs[r + 1];
       if (y1 <= Math.min(cutA, cutB) + 1e-4) continue;
       const ya = Math.min(y1, Math.max(y0, cutA));
       const yb2 = Math.min(y1, Math.max(y0, cutB));
@@ -574,25 +637,47 @@ export function buildSection(m, si, lod) {
     for (const [dx, dz] of [[-0.5, -0.45], [0.5, -0.45], [-0.5, 0.45], [0.5, 0.45]]) S.box(dx - 0.06, H - 0.02, pz + dz - 0.06, dx + 0.06, H + 0.2, pz + dz + 0.06, MAT.METAL, 'ny');
   }
 
-  // mirrors ("ears") at the front corners of buses and trolleybuses; small camera arms on new trams
+  // mirrors: "ram's horn" arms from the roof corners of buses and trolleybuses with the heads hanging in front
+  // of the windscreen pillars; short arms with small heads by the cab windows of trams
   if (lod.mirrors && g.cab) {
+    const segs = 5;
+    const emit = (A, nA, B, nB, C, nC, back) => {
+      S.v(A[0], A[1], A[2], nA[0], nA[1], nA[2], back ? MAT.MIRROR : MAT.TRIM);
+      S.v(B[0], B[1], B[2], nB[0], nB[1], nB[2], back ? MAT.MIRROR : MAT.TRIM);
+      S.v(C[0], C[1], C[2], nC[0], nC[1], nC[2], back ? MAT.MIRROR : MAT.TRIM);
+    };
     for (const sx of [1, -1]) {
       if (m.mode === 'tram') {
-        S.box(sx > 0 ? hw - 0.02 : -hw - 0.22, 2.18, z0 + g.rf * 0.6 + 0.2, sx > 0 ? hw + 0.22 : -hw + 0.02, 2.24, z0 + g.rf * 0.6 + 0.26, MAT.TRIM);
-        S.box(sx > 0 ? hw + 0.14 : -hw - 0.24, 2.02, z0 + g.rf * 0.6 + 0.16, sx > 0 ? hw + 0.24 : -hw - 0.14, 2.26, z0 + g.rf * 0.6 + 0.3, MAT.TRIM);
+        const zA = z0 + g.rf * 0.75 + 0.35;
+        const yA = m.winT - 0.2;
+        const xA = sx * (hw - 0.02);
+        const head = [sx * (hw + 0.2), yA - 0.08, zA - 0.12];
+        S.tube([xA, yA, zA], [sx * (hw + 0.12), yA + 0.02, zA - 0.08], 0.022, segs, MAT.TRIM);
+        S.tube([sx * (hw + 0.12), yA + 0.02, zA - 0.08], [head[0], head[1] + 0.06, head[2]], 0.02, segs, MAT.TRIM);
+        roundedBox({ c: head, r: [0.07, 0.11, 0.04], e: 0.45, lat: 5, lon: 8, flatBack: 0.3 }, emit);
       } else {
-        const zA = z0 + g.rake * 0.4 + 0.05;
-        // arm forward and out from the roof corner, head hanging down in front of the windscreen corner
-        S.box(sx > 0 ? hw - 0.25 : -hw + 0.05, H - 0.32, zA - 0.42, sx > 0 ? hw - 0.05 : -hw + 0.25, H - 0.27, zA, MAT.TRIM);
-        S.box(sx > 0 ? hw - 0.15 : -hw - 0.02, H - 0.32, zA - 0.46, sx > 0 ? hw + 0.02 : -hw + 0.15, H - 0.28, zA - 0.38, MAT.TRIM);
-        S.box(sx > 0 ? hw - 0.05 : -hw - 0.17, H - 0.86, zA - 0.5, sx > 0 ? hw + 0.17 : -hw + 0.05, H - 0.32, zA - 0.4, MAT.TRIM);
+        // the arm leaves the roof edge above the windscreen corner, runs forward and out, then down
+        const zR = z0 + g.rake + 0.12;
+        const base = [sx * (hw - 0.22), H - 0.04, zR];
+        const elbow = [sx * (hw + 0.06), H - 0.02, z0 + g.rake * 0.3 - 0.28];
+        const knee = [sx * (hw + 0.16), H - 0.32, z0 + g.rake * 0.2 - 0.36];
+        const head = [sx * (hw + 0.18), H - 0.62, z0 + g.rake * 0.2 - 0.36];
+        S.tube(base, elbow, 0.03, segs, MAT.TRIM);
+        S.tube(elbow, knee, 0.028, segs, MAT.TRIM);
+        S.tube(knee, [head[0], head[1] + 0.16, head[2]], 0.025, segs, MAT.TRIM);
+        // the foot of the arm on the roof edge
+        roundedBox({ c: base, r: [0.07, 0.04, 0.07], e: 0.6, lat: 3, lon: 6 }, emit);
+        roundedBox({ c: head, r: [0.115, 0.2, 0.05], e: 0.4, lat: 5, lon: 9, flatBack: 0.25 }, emit);
       }
     }
   }
   return S;
 }
 
-/** A tyre with its rim: an outer face at `xOut`, the tread to `xIn`. */
+/**
+ * A tyre with its rim: an outer face at `xOut`, the tread to `xIn`. The tyre has a rounded shoulder; the steel
+ * rim steps in at its lip, dishes in and rises again to a hub cap (the shader paints the stud holes and nuts).
+ */
 function wheel(S, xOut, xIn, r, z, segs, sx) {
   const yc = r;
   const pts = [];
@@ -600,22 +685,34 @@ function wheel(S, xOut, xIn, r, z, segs, sx) {
     const t = (k / segs) * Math.PI * 2;
     pts.push([Math.cos(t), Math.sin(t)]);
   }
+  const P = (x, rad, c, s) => [x, yc + rad * s, z + rad * c];
   for (let k = 0; k < segs; k++) {
     const [c0, s0] = pts[k];
     const [c1, s1] = pts[k + 1];
-    const a = [xOut, yc + r * s0, z + r * c0];
-    const b = [xOut, yc + r * s1, z + r * c1];
-    const c = [xIn, yc + r * s1, z + r * c1];
-    const d = [xIn, yc + r * s0, z + r * c0];
+    const xs = xOut - sx * 0.035;
+    if (segs < 10) {
+      // mid: tread, sidewall, a dished rim
+      const r3 = r * 0.64;
+      S.quadN(P(xOut, r, c0, s0), [0, s0, c0], P(xIn, r, c0, s0), [0, s0, c0], P(xIn, r, c1, s1), [0, s1, c1], P(xOut, r, c1, s1), [0, s1, c1], MAT.TYRE, z);
+      S.quad(P(xOut, r, c0, s0), P(xOut, r, c1, s1), P(xOut, r3, c1, s1), P(xOut, r3, c0, s0), MAT.TYRE, z, [sx, 0, 0]);
+      S.tri(P(xOut, r3, c0, s0), P(xOut, r3, c1, s1), [xOut - sx * 0.05, yc, z], MAT.RIM, z, [sx, 0, 0]);
+      continue;
+    }
     // tread
-    S.quadN(a, [0, s0, c0], d, [0, s0, c0], c, [0, s1, c1], b, [0, s1, c1], MAT.TYRE, z);
-    // outer sidewall ring and the rim, dished in
-    const ri = r * 0.62;
-    const e = [xOut, yc + ri * s0, z + ri * c0];
-    const f = [xOut, yc + ri * s1, z + ri * c1];
-    const cen = [xOut - sx * 0.04, yc, z];
-    S.quad(a, b, f, e, MAT.TYRE, z, [sx, 0, 0]);
-    S.tri(e, f, cen, MAT.RIM, z, [sx, 0, 0]);
+    S.quadN(P(xs, r, c0, s0), [0, s0, c0], P(xIn, r, c0, s0), [0, s0, c0], P(xIn, r, c1, s1), [0, s1, c1], P(xs, r, c1, s1), [0, s1, c1], MAT.TYRE, z);
+    // shoulder and sidewall
+    const r2 = r * 0.9;
+    const r3 = r * 0.64;
+    S.quadN(P(xs, r, c0, s0), [0, s0, c0], P(xs, r, c1, s1), [0, s1, c1], P(xOut, r2, c1, s1), [sx * 0.7, s1 * 0.7, c1 * 0.7], P(xOut, r2, c0, s0), [sx * 0.7, s0 * 0.7, c0 * 0.7], MAT.TYRE, z);
+    S.quad(P(xOut, r2, c0, s0), P(xOut, r2, c1, s1), P(xOut, r3, c1, s1), P(xOut, r3, c0, s0), MAT.TYRE, z, [sx, 0, 0]);
+    // rim: lip, dish, hub
+    const xl = xOut - sx * 0.03;
+    const xd = xOut - sx * 0.075;
+    const xh = xOut - sx * 0.04;
+    S.quad(P(xOut, r3, c0, s0), P(xOut, r3, c1, s1), P(xl, r3 * 0.94, c1, s1), P(xl, r3 * 0.94, c0, s0), MAT.RIM, z, [sx * 0.3, -s0, -c0]);
+    // the dish: down from the lip, the shader shades its slope by the radius
+    S.quad(P(xl, r3 * 0.94, c0, s0), P(xl, r3 * 0.94, c1, s1), P(xd, r3 * 0.34, c1, s1), P(xd, r3 * 0.34, c0, s0), MAT.RIM, z, [sx, 0, 0]);
+    S.tri(P(xd, r3 * 0.34, c0, s0), P(xd, r3 * 0.34, c1, s1), [xh, yc, z], MAT.RIM, z, [sx, 0, 0]);
   }
 }
 
@@ -806,24 +903,74 @@ function buildPanto(S, segs, diamond) {
  */
 function buildFigure(S, segs) {
   const lowPoly = segs < 6;
-  // legs: hip at 0.88
+  if (lowPoly) {
+    // mid: the old blocks
+    for (const sx of [1, -1]) {
+      const x = sx * 0.1;
+      S.box(x - 0.07, 0.0, -0.08, x + 0.07, 0.9, 0.08, MAT.FIGURE, 'py', sx);
+      S.box(x - 0.06, 0.0, -0.17, x + 0.06, 0.08, 0.08, MAT.TRIM, 'py', sx);
+    }
+    S.box(-0.2, 0.86, -0.12, 0.2, 1.42, 0.12, MAT.FIGURE);
+    S.box(-0.17, 1.42, -0.1, 0.17, 1.5, 0.1, MAT.FIGURE);
+    for (const sx of [1, -1]) S.box(sx > 0 ? 0.2 : -0.28, 0.82, -0.06, sx > 0 ? 0.28 : -0.2, 1.46, 0.06, MAT.FIGURE, '', sx * 2);
+    S.box(-0.05, 1.48, -0.05, 0.05, 1.55, 0.05, MAT.SKIN);
+    S.box(-0.09, 1.54, -0.1, 0.09, 1.72, 0.1, MAT.SKIN);
+    return;
+  }
+  // near: rounded limbs and body (the figure faces -z; legs swing about the hip, arms about the shoulder)
+  const n = 6;
+  const emitter = (mat, aux) => (A, nA, B, nB, C, nC) => {
+    S.v(A[0], A[1], A[2], nA[0], nA[1], nA[2], mat, aux);
+    S.v(B[0], B[1], B[2], nB[0], nB[1], nB[2], mat, aux);
+    S.v(C[0], C[1], C[2], nC[0], nC[1], nC[2], mat, aux);
+  };
   for (const sx of [1, -1]) {
-    const x = sx * 0.1;
-    S.box(x - 0.07, 0.0, -0.08, x + 0.07, 0.9, 0.08, MAT.FIGURE, 'py', sx);
-    S.box(x - 0.06, 0.0, -0.17, x + 0.06, 0.08, 0.08, MAT.TRIM, 'py', sx);
+    const x = sx * 0.095;
+    // thigh, shin, a shoe with a flat sole
+    S.tube([x, 0.9, 0], [x * 0.95, 0.48, 0.01], 0.082, n, MAT.FIGURE, false, sx, 0.064);
+    S.tube([x * 0.95, 0.48, 0.01], [x * 0.92, 0.07, 0.02], 0.064, n, MAT.FIGURE, false, sx, 0.05);
+    roundedBox({ c: [x * 0.92, 0.05, -0.04], r: [0.055, 0.05, 0.13], e: 0.5, lat: 3, lon: 6, flatBack: undefined }, emitter(MAT.TRIM, sx));
   }
-  // body (coat), shoulders, arms
-  S.box(-0.2, 0.86, -0.12, 0.2, 1.42, 0.12, MAT.FIGURE);
-  S.box(-0.17, 1.42, -0.1, 0.17, 1.5, 0.1, MAT.FIGURE);
-  for (const sx of [1, -1]) S.box(sx > 0 ? 0.2 : -0.28, 0.82, -0.06, sx > 0 ? 0.28 : -0.2, 1.46, 0.06, MAT.FIGURE, '', sx * 2);
-  // neck and head
-  S.box(-0.05, 1.48, -0.05, 0.05, 1.55, 0.05, MAT.SKIN);
-  if (lowPoly) S.box(-0.09, 1.54, -0.1, 0.09, 1.72, 0.1, MAT.SKIN);
-  else {
-    S.tube([0, 1.54, 0], [0, 1.7, 0], 0.095, segs, MAT.SKIN, true, 0, 0.085);
-    // hair or hat
-    S.tube([0, 1.66, 0.01], [0, 1.74, 0.01], 0.1, segs, MAT.TRIM, true, 0, 0.07);
+  // the body: hips, waist, chest, shoulders, lofted elliptical rings
+  const rings = [
+    [0.84, 0.17, 0.11, 0.0],
+    [1.02, 0.16, 0.1, 0.0],
+    [1.26, 0.19, 0.12, -0.005],
+    [1.42, 0.2, 0.1, 0.005],
+    [1.5, 0.09, 0.07, 0.01],
+  ];
+  const ring = (k, j) => {
+    const [y, rx, rz, dz] = rings[k];
+    const t = (j / 8) * Math.PI * 2;
+    return [rx * Math.cos(t), y, dz + rz * Math.sin(t)];
+  };
+  const rn = (k, j) => {
+    const [, rx, rz] = rings[k];
+    const t = (j / 8) * Math.PI * 2;
+    const nx = Math.cos(t) / rx;
+    const nz = Math.sin(t) / rz;
+    const l = Math.hypot(nx, nz);
+    const up = k === rings.length - 1 ? 0.8 : k === rings.length - 2 ? 0.35 : 0;
+    const L2 = Math.hypot(nx / l, up, nz / l);
+    return [nx / l / L2, up / L2, nz / l / L2];
+  };
+  for (let k = 0; k < rings.length - 1; k++) {
+    for (let j = 0; j < 8; j++) S.quadN(ring(k, j), rn(k, j), ring(k + 1, j), rn(k + 1, j), ring(k + 1, j + 1), rn(k + 1, j + 1), ring(k, j + 1), rn(k, j + 1), MAT.FIGURE);
   }
+  for (let j = 0; j < 8; j++) S.tri([0, 0.84, 0], ring(0, j + 1), ring(0, j), MAT.FIGURE, 0, [0, -1, 0]);
+  // arms: upper arm, forearm, a hand
+  for (const sx of [1, -1]) {
+    const sh = [sx * 0.2, 1.4, 0];
+    const el = [sx * 0.235, 1.12, 0.015];
+    const wr = [sx * 0.24, 0.86, -0.02];
+    S.tube(sh, el, 0.058, n, MAT.FIGURE, false, sx * 2, 0.05);
+    S.tube(el, wr, 0.05, n, MAT.FIGURE, false, sx * 2, 0.04);
+    roundedBox({ c: [wr[0], 0.8, -0.02], r: [0.03, 0.065, 0.045], e: 0.8, lat: 2, lon: 5 }, emitter(MAT.SKIN, sx * 2));
+  }
+  // neck, head, hair or a hat
+  S.tube([0, 1.48, 0.005], [0, 1.57, 0.005], 0.05, n, MAT.SKIN);
+  roundedBox({ c: [0, 1.65, -0.005], r: [0.082, 0.108, 0.098], e: 0.9, lat: 4, lon: 7 }, emitter(MAT.SKIN, 0));
+  roundedBox({ c: [0, 1.7, 0.018], r: [0.088, 0.075, 0.095], e: 0.8, lat: 3, lon: 7 }, emitter(MAT.TRIM, 0));
 }
 
 /**

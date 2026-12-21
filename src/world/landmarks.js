@@ -24,6 +24,7 @@
  *      biggest first; from the first that does not fit on, the rest show their mid level, so the demoted are
  *      always the smallest on screen (a model not yet near needs 5% headroom; one that misses only that is
  *      skipped). The biggest in view is always near. Unknown near triangles are guessed as 5× the mid ones.
+ *      A model just demoted waits 1.5 s before it may be near again (the view swinging back and forth).
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -83,6 +84,8 @@ const _fwd = new Vector3();
  * - RANK_KEEP: a near model's rank in the budget is raised by this factor, a model only in the margin of the view
  *   ranks at RANK_MARGIN of its size, so two models of about the same size do not take turns.
  * - FIT_PROMOTE: a model that is not near yet is let in only if the sum stays under this share of the budget.
+ * - PROMOTE_HOLD_S: when the view swings, models trade places in the budget; a model just demoted waits a little
+ *   before it is near again, so looking back and forth does not fade it in and out.
  * - NEAR_PER_MID: the near triangles of a model are guessed as this many times its mid ones until its near level
  *   has been built once (the models measure 5..25, most 6..9). The guess is kept low on purpose: a guess too high
  *   would keep a model from ever being built and measured, one too low corrects itself once the level is built
@@ -96,6 +99,8 @@ const RANK_MARGIN = 0.5;
 const FIT_PROMOTE = 0.95;
 const NEAR_PER_MID = 5;
 const NEAR_GUESS = 60000;
+/** A model sent from near to mid by the size or budget rule comes back only after this long (s), unless biggest. */
+const PROMOTE_HOLD_S = 1.5;
 
 /*
  * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
@@ -331,6 +336,8 @@ class Model {
     this.demoted = false;
     /** Rank among the near candidates in view (see `Landmarks.choose`). */
     this.rank = 0;
+    /** Not to be made near again before this time (s, `Landmarks.time`): it was just demoted. */
+    this.holdUntil = 0;
     /** Triangles of the near level once built at the current quality (0 = not known yet). */
     this.nearTris = 0;
     this.collision = null;
@@ -386,6 +393,8 @@ class Landmarks {
     this.useProxy = !!ctx.settings.get('landmarks.shadowProxy');
     /** Near candidates in view, ranked (reused every frame). @type {Model[]} */
     this.cands = [];
+    /** Seconds of updates so far (the clock of `PROMOTE_HOLD_S`). */
+    this.time = 0;
     /** Near triangles in view taken from `landmarks.budget` in the last frame (estimates for unbuilt levels). */
     this.nearBudgetUsed = 0;
     /** Drawn only into shadow maps (three uses its own depth material there). */
@@ -566,8 +575,7 @@ class Landmarks {
         continue;
       }
       if (m.px < minPx * (isNear ? MIN_SIZE_KEEP : 1)) {
-        m.want = 'mid';
-        m.demoted = true;
+        this.demote(m);
         continue;
       }
       m.rank = m.px * (m.inView ? 1 : RANK_MARGIN) * (isNear ? RANK_KEEP : 1);
@@ -588,21 +596,31 @@ class Landmarks {
       const m = cands[i];
       const mid = m.levels.mid;
       const t = m.nearTris || (mid && mid.state === 'ready' ? mid.tris * NEAR_PER_MID : NEAR_GUESS);
-      const room = m.shown === 'near' ? budget : budget * FIT_PROMOTE;
-      if (i === 0 || (!full && sum + t <= room)) sum += t;
+      const isNear = m.shown === 'near';
+      const room = isNear ? budget : budget * FIT_PROMOTE;
+      if (i === 0) sum += t;
+      else if (!isNear && this.time < m.holdUntil) this.demote(m); // just demoted: wait (takes nothing)
+      else if (!full && sum + t <= room) sum += t;
       else {
-        m.want = 'mid';
-        m.demoted = true;
+        this.demote(m);
         if (sum + t > budget) full = true;
       }
     }
     this.nearBudgetUsed = sum;
   }
 
+  /** Show the mid level instead of the near one (size or budget); a model leaving near is held at mid a while. */
+  demote(m) {
+    m.want = 'mid';
+    m.demoted = true;
+    if (m.shown === 'near') m.holdUntil = this.time + PROMOTE_HOLD_S;
+  }
+
   update(dt) {
     const ctx = this.ctx;
     this.mats.update();
     if (this.useProxy && (this.frame++ % 30 === 0)) this.shadowLayers();
+    this.time += dt;
     this.measure();
     this.choose();
     const hours = ctx.env.time;

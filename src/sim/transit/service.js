@@ -337,7 +337,8 @@ class Service {
     if (this.riding !== v || !data) return;
     if (!this._mat) {
       this._mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 });
-      this._lampMat = new MeshBasicMaterial({ color: new Color(1, 0.96, 0.88) });
+      // the light strips, the route display and the validator screens glow in their own colours
+      this._lampMat = new MeshBasicMaterial({ color: new Color(1, 1, 1), vertexColors: true });
     }
     const mk = (part, mat, lampsOnly) => {
       const n = part.pos.length / 3;

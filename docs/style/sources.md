@@ -24,7 +24,7 @@ negated relation id for a multipolygon, as a string. All 25,192 buildings that t
 | `yrSrc` | string | 9,647 | origin of `yr`. **Not in the original field list**: an extra key, ignore it if not wanted |
 | `n` | string | 3,302 | name from the heritage list or Wikidata, only where OSM has no `name` |
 | `architect` | string | 3,913 | architects only (no sculptors, engineers, restorers), nominative, one format «И. О. Фамилия», `; ` separated, at most three, the architect of the dated front first (section 5.4, fault 9) |
-| `c` | `#rrggbb` | 65 | wall colour. Only from the landmark table: the colours of `landmarks.md` where it gives one, otherwise **own estimate from memory** (section 8) |
+| `c` | `#rrggbb` | 68 | wall colour. Only from the landmark table: the colours of `landmarks.md` where it gives one, a cited source (three, section 8), otherwise **own estimate from memory** (section 8) |
 | `rc` | `#rrggbb` | 1 | roof colour, same origin |
 
 `lv` and `h` are never written: no open source reached from this machine gives storeys or heights that OSM lacks.
@@ -569,7 +569,7 @@ gets is right for the district as a mix and often wrong for the individual house
 
 ## 8. The landmark table
 
-`tools/enrich/cities/spb_landmarks.json`: 91 entries, 104 footprints (measured; was 80 and 89, then 86 and 98). It overrides everything for the
+`tools/enrich/cities/spb_landmarks.json`: 94 entries, 107 footprints (measured; was 80 and 89, then 86 and 98, then 91 and 104). It overrides everything for the
 buildings a visitor recognises: year of the present front, style, architect and a wall colour.
 
 - Year, style, architect: textbook facts **written from memory by the author, not fetched**. They repair register
@@ -577,7 +577,7 @@ buildings a visitor recognises: year of the present front, style, architect and 
   to the Old Hermitage record, built 1842-1851), City Duma (1752, the present building 1847-1852), Kunstkamera
   (1887), Philharmonia (1921), Cossack Cathedral of the Exaltation (1749, built 1848-1851), Finland Station (1870,
   the present building 1960), Yubileyny Sports Palace (estimated as classicism).
-- Colours (`c`, 65 buildings; `rc`, 1): the wall colour of `landmarks.md` where the dossier gives one (many of
+- Colours (`c`, 68 buildings; `rc`, 1): the wall colour of `landmarks.md` where the dossier gives one (many of
   those are marked [E] there), otherwise **own estimate from memory of the present paint scheme, not measured.**
   Good enough to tell the pale green Winter Palace from the yellow Admiralty; not good enough to match a
   photograph. OSM tags the Winter Palace `building:colour=aquamarine`, which as a CSS keyword is `#7fffd4`, a neon
@@ -603,14 +603,43 @@ buildings a visitor recognises: year of the present front, style, architect and 
   Quarenghi), the Alexandrinsky New Stage (2013, `contemporary`, Н. И. Явейн), the outer segment `115428587` to the
   Gostiny Dvor entry, year, style and architect to the General Staff arches; the Sampsonievsky Cathedral has
   `"architect": ""` (nobody known; the names of other phases and of Wikidata are dropped).
-- Buildings near Palace Square, the Admiralty, Senate Square and the first blocks of Nevsky that still have no
-  colour in the data and get a palette guess that may be wrong (measured 2026-12-15; not set, because neither the
-  dossier nor a certain memory gives their colour): Nevsky 13 `-419768` (green), Nevsky 11 `-7087430` (green),
-  Nevsky 3 `-1027336` (dark red), the Azov-Don bank B. Morskaya 3-5 `-20271182` (dark red; probably grey stone),
-  the Capella `100616697` and `100613660` (grey-green), the Malo-Mikhailovsky Palace `33112677` (grey-green), Moika
-  22 `-1437572` (green), Galernaya 4 `-1403913` (green), Galernaya 5 `-1374231` (blue), Dvortsovaya nab. 38 litБ
-  `567780996` (blue). In all, 139 footprints over 150 m² in these areas have no colour tag and no `c`; most are
-  ordinary houses whose palette guess is plausible.
+- Colours of 2026-12-21, each from a cited source (the entry's `comment` says the same; fetched 2026-12-21):
+  - Conservatory (Театральная пл. 3, `-1083410`): `#e4d7b8`, light beige. The restoration of 2014-2024 gave the
+    front back the colour it had from the reopening in the 1960s: «Стены консерватории приобрели светло-бежевый
+    цвет, в который здание было окрашено с момента открытия в 1960-х после капремонта» (RBC Realty, 2024-04-10, «Как
+    будет выглядеть консерватория в Петербурге после реставрации»); «фасадам вернули исторический цвет … немного
+    более светлый, чем привыкли петербуржцы» (Rossiyskaya Gazeta, 2023-10-29, rg.ru/2023/10/29/reg-szfo/
+    podkova-rubinshtejna.html). The hex is an own pick of a light beige, not measured.
+  - Azov-Don bank (Б. Морская 3-5, `-20271182`, Lidval, 1907-1913): `#bcb9b1`, light grey granite: «Фасады
+    облицованы светло-серым гранитом» (ru.wikipedia, «Здание Азовско-Донского коммерческого банка
+    (Санкт-Петербург)»). Before: a palette dark red.
+  - Malo-Mikhailovsky Palace (Адмиралтейская наб. 8, `33112677`, Messmacher, 1885-1891): `#ab968b`, the mean of grey
+    and dark pink sandstone: «Фасад облицован серым и темно-розовым песчаником» (ru.wikipedia, «Дворец Михаила
+    Михайловича»). Before: a palette grey-green.
+- Still without a colour, because no source was found that states one (searched 2026-12-21; they keep the palette
+  guess of their style class, which may be wrong): Nevsky 13 `-419768` (the Chaplin house; ru.wikipedia gives no
+  colour), Nevsky 11 `-7087430`, Nevsky 3 `-1027336`, the Capella `100616697` and `100613660`, Moika 22 `-1437572`,
+  Galernaya 4 `-1403913`, Galernaya 5 `-1374231`, Dvortsovaya nab. 38 litБ `567780996`. The cell ranges of the
+  Smolny convent are not set either: no source gives their present colour (ru.wikipedia «Смольный монастырь» has no
+  colour words; only the cathedral is described as blue and white), and in this OSM extract they are not separate
+  buildings: the convent ring and the Smolny Institute are one outline, `-2133719` «Смольный институт» (30,618 m²,
+  measured), so a table colour would repaint the Institute too. A fix needs the outline split (OSM or
+  `volumes.json`), not a colour. In all (measured 2026-12-15), 139 footprints over 150 m² around Palace Square, the
+  Admiralty, Senate Square and the first blocks of Nevsky have no colour tag and no `c`; most are ordinary houses
+  whose palette guess is plausible.
+- Tag colours (since 2026-12-21). `building:colour` and `building:part` colours from OSM are no longer passed
+  through as CSS colours: `tools/vw/colors.py` `wall_paint` maps them onto the facade palette of `architecture.md`
+  §5.2. A colour keyword (`yellow`, `red`, `grey`, `aqua`, also the non-CSS `rose` and `cream`) becomes the paint of
+  its family (`yellow` → Y3 `#e0bf72`, `red` → R4 `#a9503f`, `aqua` → B3 `#8db7d6`, `grey` → `#a7abac`, ...); a hex
+  value that is a pure screen colour (saturation ≥ 0.85) becomes the family paint of its hue; any other hex keeps its
+  hue and is clamped to the plaster range (saturation ≤ 0.55, value 0.35-0.92). Gilding (`gold`, `goldenrod` or a
+  gilt hex) is kept on parts, where it is a dome or a spire. Roof colours are not touched; a landmark-table `c`
+  still wins over the tag. Counted by the bake of 2026-12-21: 490 building footprints carry a tag colour, 269 of
+  them are changed; 958 part footprints carry one, 638 changed. Against the bake of 2026-12-15 the baked chunks
+  differ in the wall colour of 260 buildings (by id: 257 tag colours, the three table colours above) and of 713
+  parts; the most common changes are `#808080` → `#a7abac` (50 buildings), `#ff0000` → `#a9503f` (15),
+  `#ffff00` → `#e0bf72` (14), `#ffffff` → `#efece2` (369 parts). The runtime (`src/world/palette.js` `tagPaint`)
+  still mutes tag colours on its own; it now gets colours that are already in range.
 - `top` (height of the spire or cross: Peter and Paul 122.5 m, St Isaac's 101.5 m, Smolny 93.7 m, Savior on Blood
   81 m, Trinity 80 m, Admiralty 72.5 m, Kazan 71.5 m; from memory, the 81 m and 80 m agree with the OSM `height`
   tags) is kept in the table for reference and **not** written to `h`, because `h` raises the whole footprint.
@@ -691,8 +720,9 @@ Neva and the Fontanka and on the eastern end of Vasilyevsky Island (see the `cla
 6. **No dated neighbour within 250 m** (1,280 buildings, mostly works land in the south-east and north-east):
    the style falls back to type and storeys, and for untyped buildings outside mapped industrial land that means
    `eclectic`. The green patches in the `eclectic` panel of the style map show them.
-7. **Colours are missing.** 65 landmark colours (the dossier's where it has one, else from memory), nothing else.
-   OSM has `building:colour` on 464 buildings. A colour per style and street still has to come from the facade
+7. **Colours are missing.** 68 landmark colours (the dossier's where it has one, three from a cited source, else
+   from memory), nothing else. OSM has `building:colour` on 464 buildings; the pipeline maps those onto the facade
+   palette (section 8, "Tag colours"). A colour per style and street still has to come from the facade
    generator, and its guess can be wrong for a known building (section 8 lists the ones seen around Palace Square).
 8. **Storeys and heights are not improved.** `building:levels` is missing on 41 % of buildings; no reachable open
    source fills it (the city's technical passports would, and were unreachable).

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildFigure, buildUmbrella, visibleTriangles, BONE, FEAT, SKEL } from '../src/sim/people/model.js';
-import { makeLook, createLookInfo, STRIDE, LAYOUT, KIND, ARM, unpack } from '../src/sim/people/look.js';
+import { makeLook, createLookInfo, STRIDE, LAYOUT, KIND, ARM, unpack, strideOf, strideK } from '../src/sim/people/look.js';
 import {
   Demand,
   ZONE,
@@ -28,7 +28,9 @@ describe('figure geometry', () => {
     expect(figs[0].triangles).toBeGreaterThan(figs[1].triangles);
     expect(figs[1].triangles).toBeGreaterThan(figs[2].triangles);
     expect(figs[2].triangles).toBeGreaterThan(figs[3].triangles);
-    expect(figs[0].triangles).toBeLessThan(3500);
+    // the close level is drawn for the nearest few dozen people only (lodNear, a capped batch)
+    expect(figs[0].triangles).toBeLessThan(7500);
+    expect(figs[1].triangles).toBeLessThan(1700);
     expect(figs[2].triangles).toBeLessThan(300);
     expect(figs[3].triangles).toBeLessThan(100);
     for (const f of figs) {
@@ -76,6 +78,42 @@ describe('figure geometry', () => {
     expect(plain).toBeGreaterThan(500);
     expect(dressed).toBeGreaterThan(plain);
     expect(visibleTriangles(f, 0xffffffff)).toBe(f.triangles);
+    // the new pieces: a turned-up collar and a ponytail
+    expect(visibleTriangles(f, FEAT.COLLAR)).toBeGreaterThan(plain + 20);
+    expect(visibleTriangles(f, FEAT.PONYTAIL)).toBeGreaterThan(plain + 50);
+  });
+
+  it('keeps every mask and flag an integer a float32 holds exactly (the shader rounds without +0.5)', () => {
+    for (const v of Object.values(FEAT)) expect(v).toBeLessThan(2 ** 24);
+    let all = 0;
+    for (const v of Object.values(FEAT)) all |= v;
+    expect(Math.fround(all)).toBe(all);
+    for (const f of figs) {
+      for (let v = 0; v < f.vertices; v++) {
+        const m = f.info[v * 4 + 2];
+        expect(Number.isInteger(m) && m >= 0 && m < 2 ** 24).toBe(true);
+      }
+    }
+  });
+
+  it('builds a human head: about an eighth of the height, with a nose standing out of the face', () => {
+    const f = figs[0];
+    let top = -Infinity;
+    let chin = Infinity;
+    let nose = 0;
+    for (let v = 0; v < f.vertices; v++) {
+      if (f.info[v * 4] !== BONE.HEAD || f.info[v * 4 + 2] !== 0) continue;
+      const y = f.position[v * 3 + 1];
+      const z = f.position[v * 3 + 2];
+      top = Math.max(top, y);
+      // the face: in front of the neck
+      if (z < -0.05) chin = Math.min(chin, y);
+      nose = Math.min(nose, z);
+    }
+    const head = top - chin;
+    expect(head / SKEL.height).toBeGreaterThan(1 / 8.5);
+    expect(head / SKEL.height).toBeLessThan(1 / 6.5);
+    expect(-nose).toBeGreaterThan(0.1);
   });
 
   it('builds an umbrella of a few dozen triangles', () => {
@@ -141,6 +179,30 @@ describe('clothing', () => {
     expect(wetU / N).toBeLessThan(0.8);
     expect(dryU).toBe(0);
     expect(policeU).toBe(0);
+  });
+
+  it('varies the stride per person, deterministically, within a natural range', () => {
+    const ks = [];
+    for (let s = 0; s < 100; s++) ks.push(strideK(s / 100 + 0.0031));
+    expect(Math.min(...ks)).toBeGreaterThanOrEqual(0.92);
+    expect(Math.max(...ks)).toBeLessThanOrEqual(1.08);
+    expect(Math.max(...ks) - Math.min(...ks)).toBeGreaterThan(0.1);
+    expect(strideOf(1.75, 1.34, 0.3)).toBe(strideOf(1.75, 1.34, 0.3));
+    // a 1.75 m person at 1.34 m/s steps about 1.4 m per cycle (two steps)
+    const S = strideOf(1.75, 1.34, 0.5);
+    expect(S).toBeGreaterThan(1.2);
+    expect(S).toBeLessThan(1.7);
+  });
+
+  it('keeps hair under hats and collars under scarves and hoods', () => {
+    for (let s = 0; s < 300; s++) {
+      for (const w of [summer, winter, wet]) {
+        const f = dress(KIND.RESIDENT, w, s).out[LAYOUT.FLAGS];
+        if (f & FEAT.HOOD) expect(f & (FEAT.PONYTAIL | FEAT.HAIR_BUN)).toBe(0);
+        if (f & (FEAT.BEANIE | FEAT.HEADSCARF)) expect(f & FEAT.HAIR_BUN).toBe(0);
+        if (f & (FEAT.SCARF | FEAT.HOOD)) expect(f & FEAT.COLLAR).toBe(0);
+      }
+    }
   });
 
   it('gives children child proportions and the elderly a stoop; packs colours', () => {

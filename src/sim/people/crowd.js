@@ -27,7 +27,7 @@ import { Rng, seedFrom, hashFloat } from '../../core/rng.js';
 import { WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../nav/cursor.js';
 import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
-import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from './look.js';
+import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
 import { FEAT } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
@@ -1744,8 +1744,7 @@ export class Crowd {
       if (m2 !== MODE.FREE && !skip) {
         const v = this.v[i];
         if (v > 0.01) {
-          const H = this.rec[i * STRIDE + L.H];
-          const S = H * (0.48 + 0.25 * Math.min(v, 2.2));
+          const S = strideOf(this.rec[i * STRIDE + L.H], v, this.rec[i * STRIDE + L.SEED]);
           this.phase[i] = (this.phase[i] + (dtI * v) / S) % 1;
         }
         // head
@@ -2498,8 +2497,7 @@ export class Crowd {
         if (d2 < 144 && this.v[i] > 0.4 && nearest < 6) {
           // footsteps of the nearest walkers, on each heel strike
           const ph = this.phase[i];
-          const H = this.rec[i * STRIDE + L.H];
-          const S = H * (0.48 + 0.25 * Math.min(this.v[i], 2.2));
+          const S = strideOf(this.rec[i * STRIDE + L.H], this.v[i], this.rec[i * STRIDE + L.SEED]);
           const prev = ph - (dt * this.v[i]) / S;
           if ((prev < 0 && ph >= 0) || (prev < 0.5 && ph >= 0.5)) {
             nearest++;

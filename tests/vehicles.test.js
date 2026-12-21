@@ -155,6 +155,20 @@ describe('vehicle geometry', () => {
     }
   });
 
+  it('gives the near level its close-up parts (plates, door handles, mirror glass), the others none', () => {
+    const has = (t, m) => t.code.some((c) => c % 16 === m);
+    for (let k = 0; k < BODY.length; k++) {
+      const near = lods[0].perType[k];
+      expect(has(near, MAT.PLATE)).toBe(true);
+      expect(has(near, MAT.HANDLE)).toBe(true);
+      expect(has(near, MAT.CHROME)).toBe(true);
+      for (const li of [1, 2]) {
+        expect(has(lods[li].perType[k], MAT.PLATE)).toBe(false);
+        expect(has(lods[li].perType[k], MAT.HANDLE)).toBe(false);
+      }
+    }
+  });
+
   it('keeps every body inside its footprint, on the ground, with finite unit normals', () => {
     BODY.forEach((b, k) => {
       for (const lod of lods) {

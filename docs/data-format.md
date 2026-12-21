@@ -176,8 +176,12 @@ Building = {
   "rh": 2.5,           // roof height in metres, included in h (0 for flat). Walls end at h − rh.
   "rd": 135,           // optional roof:direction, compass degrees
   "ro": "along",       // optional roof:orientation: along | across
-  "c": "#e8d9a0",      // optional wall colour from tags, normalised to #rrggbb
-  "rc": "#555555",     // optional roof colour from tags
+  "c": "#e8d9a0",      // optional wall colour, #rrggbb. A hand-set colour (enrich.json `c`, volumes.json) as given;
+                       // else building:colour mapped onto the facade palette (tools/vw/colors.py `wall_paint`:
+                       // keywords to the palette paint of their family, pure screen colours to the paint of
+                       // their hue, other hex clamped to saturation <= 0.55, value 0.35..0.92; gilding kept
+                       // on parts only). docs/style/sources.md section 8, "Tag colours"
+  "rc": "#555555",     // optional roof colour from tags, normalised to #rrggbb (not mapped)
   "m": "plaster",      // optional building:material
   "rm": "metal",       // optional roof:material
   "yr": 1834,          // optional year built (from start_date or an external source)

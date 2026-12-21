@@ -17,9 +17,17 @@
  * `aMorph` = displacement towards the female shape (xyz) and `aHeavy` = towards the heavy build (xyz).
  * A vertex with a non-zero mask is only drawn when the instance has that feature bit (hair style, hat, bag...).
  *
- * Four levels: 0 close (about 2 800 triangles with every optional piece, 1 700 to 1 900 shown for a typical
- * person), 1 middle (about 880 / 600 to 700), 2 far (about 210 / 150: still with moving legs, which is what
- * makes a far crowd read as people), 3 very far: a tinted capsule of about 75.
+ * The close level is sculpted to be read as a person at 2 to 6 m: rounded, tapered sections; shoulders that
+ * the arm's deltoid rolls out of (no balls at the joints); elbow and knee caps that keep bent joints closed;
+ * a face with a brow ridge, eye sockets (baked into the ambient occlusion), a nose, cheekbones and a chin (the
+ * eyes, brows and lips themselves are painted by the fragment shader of render.js); hair as a mass in five
+ * styles (short, long, ponytail, bun, bald) and hats, hoods and collars with an inside. A sleeve or a leg of
+ * shorts ends on a seam: the lower part of the upper arm takes the forearm's colour (skin under a T-shirt),
+ * the lower thigh the shin's.
+ *
+ * Four levels: 0 close (about 7 000 triangles with every optional piece, the count the GPU draws; 3 400 to
+ * 4 300 shown for a typical person), 1 middle (about 1 500 / 760 to 1 000), 2 far (about 230 / 160: still with
+ * moving legs, which is what makes a far crowd read as people), 3 very far: a tinted capsule of about 75.
  */
 
 /** Bones. L is the figure's left (x < 0). */
@@ -51,10 +59,10 @@ export const REGION = Object.freeze({
   TOP: 2, // outer layer on the torso: jacket, coat, shirt, dress
   INNER: 3, // what shows at the open front and the collar
   UARM: 4, // upper arm: sleeve or skin
-  FARM: 5, // forearm: sleeve or skin
+  FARM: 5, // forearm: sleeve or skin (and the lower upper arm: a short sleeve ends above the elbow)
   HIPS: 6, // upper pelvis: jacket hem or trousers
   THIGH: 7, // trousers, shorts, tights, skin
-  SHIN: 8,
+  SHIN: 8, // (and the lower thigh: shorts end above the knee)
   SHOES: 9,
   HAT: 10, // hat, cap, scarf
   BAG: 11, // backpack, bags
@@ -97,6 +105,8 @@ export const FEAT = Object.freeze({
   CHILD_BAG: 524288,
   HEADSCARF: 1048576,
   WIG: 2097152,
+  COLLAR: 4194304, // the turned-up collar of a jacket or a coat
+  PONYTAIL: 8388608, // the last bit a float32 holds exactly
 });
 
 /** Canonical skeleton (man 1.75 m), metres. The shader rescales it per instance. */
@@ -120,6 +130,8 @@ export const SKEL = Object.freeze({
 });
 
 /* ------------------------------------------------------------------------------------------ the builder */
+
+const TAU = Math.PI * 2;
 
 class Builder {
   constructor() {
@@ -223,15 +235,50 @@ class Builder {
   }
 
   /**
+   * Average the normals of vertices from `from` on that share a bone and a position: the seams of a piece
+   * split for colour (a sleeve's end, the open front of a jacket) then shade as one smooth surface.
+   */
+  weld(from) {
+    const P = this.pos;
+    const N = this.nrm;
+    const groups = new Map();
+    for (let v = from; v < this.count; v++) {
+      const k = `${this.info[v * 4]}:${Math.round(P[v * 3] * 2e4)},${Math.round(P[v * 3 + 1] * 2e4)},${Math.round(P[v * 3 + 2] * 2e4)}`;
+      const g = groups.get(k);
+      if (g) g.push(v);
+      else groups.set(k, [v]);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (const v of g) {
+        x += N[v * 3];
+        y += N[v * 3 + 1];
+        z += N[v * 3 + 2];
+      }
+      const l = Math.hypot(x, y, z);
+      if (l < 1e-9) continue;
+      for (const v of g) {
+        N[v * 3] = x / l;
+        N[v * 3 + 1] = y / l;
+        N[v * 3 + 2] = z / l;
+      }
+    }
+  }
+
+  /**
    * A tube along y through elliptical rings, optionally capped. Each ring:
-   * `{ y, rx, rz, cx?, cz?, f?: [drx, drz, dcz], h?: [drx, drz, dcz], r?: region, ao? }`.
+   * `{ y, rx, rz, cx?, cz?, f?: [drx, drz, dcz], h?: [drx, drz, dcz], r?: region, ao?, mask?,
+   *    a0?, arc? (this ring's own start angle and arc), sq? (squareness: 2 an ellipse, 4..10 a rounded box),
+   *    inward? (an inner wall: faces the axis), ny? (tilts the provisional normal up or down: edges and rims) }`.
    * @param {Object} o
    * @param {number} o.bone @param {number} o.region @param {number} [o.mask]
    * @param {Object[]} o.rings @param {number} o.segs
    * @param {boolean} [o.capTop] @param {boolean} [o.capBottom]
    * @param {number} [o.a0] start angle (radians) of the first ring vertex
    * @param {number} [o.arc] 2*PI for a closed tube; less for an open shell (no caps then)
-   * @param {number} [o.flatBack] 0..1 flattens the back (z > 0) side
    */
   loft(o) {
     this.begin();
@@ -246,27 +293,36 @@ class Builder {
       let rx = r.rx;
       let rz = r.rz;
       let cz = r.cz || 0;
-      const cx = r.cx || 0;
+      let cx = r.cx || 0;
       const d = which === 1 ? r.f : which === 2 ? r.h : null;
       if (d) {
         rx += d[0] || 0;
         rz += d[1] || 0;
         cz += d[2] || 0;
+        cx += d[3] || 0;
       }
-      const c = Math.cos(ang);
-      const s = Math.sin(ang);
+      let c = Math.cos(ang);
+      let s = Math.sin(ang);
+      if (r.sq) {
+        const e = 2 / r.sq;
+        c = Math.sign(c) * Math.abs(c) ** e;
+        s = Math.sign(s) * Math.abs(s) ** e;
+      }
       // positive z (the back) of a ring may be flattened; the front keeps its curve
       const bz = s > 0 && r.flat ? 1 - r.flat * 0.35 : 1;
       return [cx + rx * c, r.y, cz + rz * s * bz];
     };
     for (let k = 0; k < rings.length; k++) {
       const r = rings[k];
+      const ra0 = r.a0 !== undefined ? r.a0 : a0;
+      const rarc = r.arc !== undefined ? r.arc : arc;
+      const sg = r.inward ? -1 : 1;
       for (let j = 0; j < cols; j++) {
-        const ang = a0 + (arc * j) / segs;
+        const ang = ra0 + (rarc * j) / segs;
         const p = ringPos(r, ang, 0);
         const pf = ringPos(r, ang, 1);
         const ph = ringPos(r, ang, 2);
-        const n = [Math.cos(ang) / Math.max(r.rx, 1e-3), 0, Math.sin(ang) / Math.max(r.rz, 1e-3)];
+        const n = [(sg * Math.cos(ang)) / Math.max(r.rx, 1e-3), (r.ny || 0) * 40, (sg * Math.sin(ang)) / Math.max(r.rz, 1e-3)];
         const mask = r.mask !== undefined ? r.mask : o.mask || 0;
         this.vert(
           p,
@@ -327,28 +383,100 @@ class Builder {
   }
 
   /**
+   * A tube along a path of points `[x, y, z, radius]`, its ends closed by domes: thumbs, ponytails, handles.
+   * @param {Object} o @param {number} o.bone @param {number} o.region @param {number} [o.mask]
+   * @param {number[][]} o.path @param {number} o.segs @param {number} [o.bulge] dome height / radius
+   * @param {boolean} [o.open] leave the ends open
+   */
+  tube(o) {
+    this.begin();
+    const pts = o.path;
+    const segs = o.segs;
+    const base = this.count;
+    const mask = o.mask || 0;
+    const ao = o.ao !== undefined ? o.ao : 1;
+    let ref = [1, 0, 0];
+    const tan = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[Math.max(0, i - 1)];
+      const q = pts[Math.min(pts.length - 1, i + 1)];
+      const t = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      const l = Math.hypot(t[0], t[1], t[2]) || 1;
+      tan.push([t[0] / l, t[1] / l, t[2] / l]);
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const t = tan[i];
+      // a frame perpendicular to the path, carried along it
+      let u = [t[1] * ref[2] - t[2] * ref[1], t[2] * ref[0] - t[0] * ref[2], t[0] * ref[1] - t[1] * ref[0]];
+      let ul = Math.hypot(u[0], u[1], u[2]);
+      if (ul < 1e-6) {
+        ref = [0, 0, 1];
+        u = [t[1] * ref[2] - t[2] * ref[1], t[2] * ref[0] - t[0] * ref[2], t[0] * ref[1] - t[1] * ref[0]];
+        ul = Math.hypot(u[0], u[1], u[2]) || 1;
+      }
+      u = [u[0] / ul, u[1] / ul, u[2] / ul];
+      const w = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+      ref = w;
+      const [x, y, z, r] = pts[i];
+      for (let j = 0; j < segs; j++) {
+        const a = (TAU * j) / segs;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        const n = [u[0] * c + w[0] * s, u[1] * c + w[1] * s, u[2] * c + w[2] * s];
+        this.vert([x + n[0] * r, y + n[1] * r, z + n[2] * r], n, [o.bone, o.region, mask, ao]);
+      }
+    }
+    for (let k = 0; k < pts.length - 1; k++) {
+      for (let j = 0; j < segs; j++) {
+        const j1 = (j + 1) % segs;
+        this.quad(base + k * segs + j, base + k * segs + j1, base + (k + 1) * segs + j1, base + (k + 1) * segs + j);
+      }
+    }
+    if (!o.open) {
+      for (const [k, dir] of [
+        [0, -1],
+        [pts.length - 1, 1],
+      ]) {
+        const t = tan[k];
+        const [x, y, z, r] = pts[k];
+        const bl = (o.bulge !== undefined ? o.bulge : 0.7) * r * dir;
+        const c = this.vert([x + t[0] * bl, y + t[1] * bl, z + t[2] * bl], [t[0] * dir, t[1] * dir, t[2] * dir], [o.bone, o.region, mask, ao]);
+        for (let j = 0; j < segs; j++) this.tri(c, base + k * segs + j, base + k * segs + ((j + 1) % segs));
+      }
+    }
+    this.smooth();
+  }
+
+  /**
    * An ellipsoid (UV sphere) with an optional per-vertex deformation and a filter on which latitude/longitude
    * cells to keep (for hair caps and hoods).
    * @param {Object} o
    * @param {number[]} o.c centre @param {number[]} o.r radii
    * @param {number} o.su segments around @param {number} o.sv segments from top to bottom
+   * @param {number[]} [o.rows] explicit latitudes v (0 top .. 1 bottom) instead of `sv` equal bands
+   * @param {number} [o.warp] 0..0.9: crowd the columns towards the front (u = 0.75), for faces
+   * @param {boolean} [o.inward] an inside surface (faces the centre): hoods, hats seen from below
    * @param {(p: number[], n: number[], u: number, v: number) => void} [o.deform] u around 0..1 (0 = right,
-   *   0.25 = back, 0.75 = front), v from the top 0..1
+   *   0.25 = back, 0.5 = left, 0.75 = front), v from the top 0..1
    * @param {(u: number, v: number) => boolean} [o.keep] keep the cell whose centre is at (u, v)
-   * @param {(u: number, v: number) => number} [o.regionAt] region per vertex
-   * @param {(u: number, v: number) => number} [o.aoAt]
+   * @param {(u: number, v: number, p: number[]) => number} [o.regionAt] region per vertex
+   * @param {(u: number, v: number, p: number[], n: number[]) => number} [o.aoAt]
    */
   ellipsoid(o) {
     this.begin();
-    const { c, r, su, sv } = o;
-    const base = this.count;
+    const { c, r, su } = o;
+    const rows = o.rows || Array.from({ length: o.sv + 1 }, (_, i) => i / o.sv);
+    const sv = rows.length - 1;
+    const k = o.warp || 0;
+    const uOf = (t) => t - (k * Math.sin(TAU * (t - 0.75))) / TAU;
+    const sg = o.inward ? -1 : 1;
     const grid = [];
     for (let i = 0; i <= sv; i++) {
-      const v = i / sv;
+      const v = rows[i];
       const th = v * Math.PI;
       const row = [];
       for (let j = 0; j <= su; j++) {
-        const u = j / su;
+        const u = uOf(j / su);
         const ph = u * Math.PI * 2;
         const n = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
         const p = [c[0] + r[0] * n[0], c[1] + r[1] * n[1], c[2] + r[2] * n[2]];
@@ -363,8 +491,9 @@ class Builder {
       let id = used.get(key);
       if (id !== undefined) return id;
       const g = grid[i][j];
-      const region = o.regionAt ? o.regionAt(g.u, g.v) : o.region;
-      const ao = o.aoAt ? o.aoAt(g.u, g.v) : 1;
+      const region = o.regionAt ? o.regionAt(g.u, g.v, g.p) : o.region;
+      const ao = o.aoAt ? o.aoAt(g.u, g.v, g.p, g.n) : 1;
+      const nn = [g.n[0] * sg, g.n[1] * sg, g.n[2] * sg];
       // seam: the last column repeats the first one; reuse it so that normals are smooth across it
       if (j === su) {
         id = vid(i, 0);
@@ -379,20 +508,20 @@ class Builder {
           used.set(key, pid);
           return pid;
         }
-        id = this.vert(g.p, g.n, [o.bone, region, o.mask || 0, ao], o.mf ? o.mf(g.p, g.u, g.v) : null, o.mh ? o.mh(g.p, g.u, g.v) : null);
+        id = this.vert(g.p, nn, [o.bone, region, o.mask || 0, ao], o.mf ? o.mf(g.p, g.u, g.v) : null, o.mh ? o.mh(g.p, g.u, g.v) : null);
         used.set(pk, id);
         used.set(key, id);
         return id;
       }
-      id = this.vert(g.p, g.n, [o.bone, region, o.mask || 0, ao], o.mf ? o.mf(g.p, g.u, g.v) : null, o.mh ? o.mh(g.p, g.u, g.v) : null);
+      id = this.vert(g.p, nn, [o.bone, region, o.mask || 0, ao], o.mf ? o.mf(g.p, g.u, g.v) : null, o.mh ? o.mh(g.p, g.u, g.v) : null);
       used.set(key, id);
       return id;
     };
     for (let i = 0; i < sv; i++) {
       for (let j = 0; j < su; j++) {
-        const uc = (j + 0.5) / su;
-        const vc = (i + 0.5) / sv;
-        if (o.keep && !o.keep(uc, vc)) continue;
+        const uc = uOf((j + 0.5) / su);
+        const vc = (rows[i] + rows[i + 1]) / 2;
+        if (o.keep && !o.keep(((uc % 1) + 1) % 1, vc)) continue;
         const a = vid(i, j);
         const b = vid(i, j + 1);
         const cc = vid(i + 1, j + 1);
@@ -402,7 +531,6 @@ class Builder {
         else this.quad(a, b, cc, d);
       }
     }
-    void base;
     if (o.smooth !== false) this.smooth();
   }
 
@@ -411,6 +539,7 @@ class Builder {
    * @param {Object} o @param {number[]} o.c centre @param {number[]} o.s full size
    * @param {number[]} [o.top] x and z scale of the top face (default 1, 1)
    * @param {number[][]} [o.axes] rotate: rows are the box's x, y, z axes in the bone frame
+   * @param {(p: number[]) => (number[][]|null)} [o.morph] female and heavy deltas of a corner (things lying on the body)
    */
   box(o) {
     this.begin();
@@ -450,11 +579,44 @@ class Builder {
       if (skip.includes(fi)) return;
       const n = D(f[0][0], f[0][1], f[0][2]);
       const region = o.faceRegion ? o.faceRegion(fi) : o.region;
-      const ids = f.slice(1).map((q) => this.vert(P(q[0], q[1], q[2]), n, [o.bone, region, o.mask || 0, o.ao !== undefined ? o.ao : 1]));
+      const ids = f.slice(1).map((q) => {
+        const p = P(q[0], q[1], q[2]);
+        const m = o.morph ? o.morph(p) : null;
+        return this.vert(p, n, [o.bone, region, o.mask || 0, o.ao !== undefined ? o.ao : 1], m && m[0], m && m[1]);
+      });
       this.quad(ids[0], ids[1], ids[2], ids[3]);
     });
     // flat normals: tapered sides are close enough to their provisional normals
     if (o.top) this.smooth();
+  }
+
+  /**
+   * A rounded box (a loft of superellipses with domed ends): bags, backpacks, the courier's cube.
+   * @param {Object} o @param {number[]} o.c centre @param {number[]} o.s full size @param {number} [o.sq] 4 soft .. 10 boxy
+   * @param {number} [o.segs] @param {number[]} [o.top] x and z scale at the top
+   * @param {number[]} [o.mf] @param {number[]} [o.mh] female and heavy shift of the whole piece ([0, 0, dz] moves it back)
+   * @param {(p: number[]) => number[][]} [o.ringMorph] or per ring: female and heavy deltas at the ring's centre
+   */
+  rbox(o) {
+    const [sx, sy, sz] = o.s;
+    const sq = o.sq || 4;
+    const tx = o.top ? o.top[0] : 1;
+    const tz = o.top ? o.top[1] : 1;
+    const y0 = o.c[1] - sy / 2;
+    const e = Math.min(sx, sz) * 0.18;
+    const rings = [0, e / sy, 0.5, 1 - e / sy, 1].map((t, i) => {
+      const k = i === 0 || i === 4 ? 0.82 : 1;
+      const y = y0 + sy * t;
+      let f = o.mf;
+      let h = o.mh;
+      if (o.ringMorph) {
+        const m = o.ringMorph([o.c[0], y, o.c[2]]);
+        f = [0, 0, m[0][2], m[0][0]];
+        h = [0, 0, m[1][2], m[1][0]];
+      }
+      return { y, rx: (sx / 2) * k * (1 + (tx - 1) * t), rz: (sz / 2) * k * (1 + (tz - 1) * t), cx: o.c[0], cz: o.c[2], sq, f, h };
+    });
+    this.loft({ bone: o.bone, region: o.region, mask: o.mask, segs: o.segs || 12, rings, capTop: true, capBottom: true, capBulge: 0.12 });
   }
 
   /** A flat quad facing `n` (two triangles), for eyes, brows, mouths, flags. */
@@ -484,77 +646,202 @@ class Builder {
 /* ------------------------------------------------------------------------------------------- the figure */
 
 const S = SKEL;
-const TAU = Math.PI * 2;
+const PI = Math.PI;
+const gs = (t) => Math.exp(-t * t);
+const sstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 /** Segment counts per level. */
 const SEGS = [
-  { torso: 14, pelvis: 14, limb: 9, arm: 8, head: [14, 10], hair: [14, 10], foot: 8, skirt: 14, hand: 6 },
-  { torso: 8, pelvis: 8, limb: 6, arm: 5, head: [8, 6], hair: [8, 6], foot: 5, skirt: 8, hand: 4 },
-  { torso: 4, pelvis: 4, limb: 3, arm: 3, head: [4, 3], hair: [4, 3], foot: 4, skirt: 5, hand: 3 },
+  { torso: 18, pelvis: 16, limb: 12, arm: 10, head: 24, hair: 18, foot: 8, skirt: 18, hand: 8 },
+  { torso: 10, pelvis: 9, limb: 7, arm: 6, head: 10, hair: 10, foot: 6, skirt: 9, hand: 4 },
+  { torso: 4, pelvis: 4, limb: 3, arm: 3, head: 4, hair: 4, foot: 4, skirt: 5, hand: 3 },
 ];
+
+/** The head ellipsoid (head frame: centre and radii). */
+const HC = [0, 0.18, -0.008];
+const HR = [0.077, 0.113, 0.094];
+/** Latitudes of the close head: dense over the face. */
+const HEAD_ROWS0 = [0, 0.07, 0.14, 0.21, 0.27, 0.33, 0.38, 0.43, 0.475, 0.52, 0.565, 0.61, 0.66, 0.71, 0.77, 0.84, 0.92, 1];
+const headGrid = (lod) =>
+  lod === 0 ? { su: SEGS[0].head, rows: HEAD_ROWS0, warp: 0.55 } : lod === 1 ? { su: SEGS[1].head, sv: 8, warp: 0.25 } : { su: 4, sv: 3 };
+/** Hair and hats need no face: a coarser grid. */
+const hatGrid = (lod) => (lod === 0 ? { su: SEGS[0].hair, sv: 12, warp: 0.3 } : headGrid(lod));
+
+/**
+ * The skull and face: an ellipsoid shaped into a head. u: 0 right, 0.25 back, 0.5 left, 0.75 front; v from
+ * the top; n is the point on the unit sphere (its -z is how much it faces forward).
+ */
+function headDeform(p, n, u, v) {
+  const C = HC;
+  const dy = p[1] - C[1];
+  const front = Math.max(0, -Math.sin(u * TAU)); // 1 facing forward
+  const back = Math.max(0, Math.sin(u * TAU));
+  // the jaw narrows and the chin comes forward
+  if (dy < -0.02) {
+    const t = Math.min(1, (-0.02 - dy) / 0.09);
+    p[0] = C[0] + (p[0] - C[0]) * (1 - 0.28 * t);
+    p[2] = C[2] + (p[2] - C[2]) * (1 - 0.22 * t * back) - 0.012 * t * front;
+  }
+  // the back of the skull is fuller, the face flatter
+  if (dy > -0.03) p[2] += 0.012 * back * (1 - Math.abs(dy) / 0.12);
+  p[2] += 0.01 * front * front * (dy > -0.02 && dy < 0.05 ? 1 : 0.4);
+  // cheekbones
+  if (Math.abs(dy) < 0.03) p[0] += Math.sign(p[0] - C[0]) * 0.004 * front;
+  // the features of the face (forward is -z)
+  const fz = sstep(0.5, 0.9, -n[2]);
+  if (fz > 0) {
+    const x = p[0];
+    const ax = Math.abs(x);
+    let dz = 0;
+    dz -= 0.0055 * gs((dy - 0.03) / 0.011) * gs(x / 0.05); // brow ridge
+    dz += 0.0085 * gs(Math.hypot((ax - 0.031) / 0.015, (dy - 0.011) / 0.011)); // eye sockets
+    dz -= 0.005 * gs(x / 0.01) * sstep(-0.03, -0.012, dy) * (1 - sstep(0.022, 0.036, dy)); // bridge of the nose
+    dz -= 0.004 * gs(x / 0.028) * gs((dy + 0.05) / 0.02); // the mouth
+    dz -= 0.006 * gs(x / 0.024) * gs((dy + 0.089) / 0.014); // chin
+    dz -= 0.003 * gs((ax - 0.045) / 0.018) * gs((dy + 0.01) / 0.02); // cheeks
+    p[2] += dz * fz;
+  }
+}
+
+/** Ambient occlusion of the face: the eye sockets, under the nose, the line of the mouth, under the jaw. */
+function headAO(u, v, p, n) {
+  let ao = v > 0.84 ? 0.85 : 1;
+  const fz = sstep(0.5, 0.9, -n[2]);
+  if (fz > 0) {
+    const dy = p[1] - HC[1];
+    const x = p[0];
+    const ax = Math.abs(x);
+    ao -= fz * 0.3 * gs(Math.hypot((ax - 0.03) / 0.017, (dy - 0.012) / 0.012));
+    ao -= fz * 0.1 * gs(x / 0.03) * gs((dy + 0.034) / 0.008);
+    ao -= fz * 0.1 * gs(x / 0.02) * gs((dy + 0.053) / 0.006);
+  }
+  return ao;
+}
+
+/** The female head: a narrower jaw and a softer brow. */
+function headFem(p) {
+  const dy = p[1] - HC[1];
+  const t = dy < -0.02 ? Math.min(1, (-0.02 - dy) / 0.08) : 0;
+  return [-(p[0] - HC[0]) * 0.07 * t, 0, (p[2] < HC[2] - 0.06 ? 0.002 : 0) * (1 - t)];
+}
+
+/** A point of the face surface at (x, dy above the head centre), for placing the nose and the glasses. */
+function faceAt(x, dy) {
+  const nx = x / HR[0];
+  const ny = dy / HR[1];
+  const nz = -Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+  const n = [nx, ny, nz];
+  const p = [HC[0] + HR[0] * nx, HC[1] + HR[1] * ny, HC[2] + HR[2] * nz];
+  const u = (((Math.atan2(nz, nx) / TAU) % 1) + 1) % 1;
+  headDeform(p, n, u, Math.acos(Math.max(-1, Math.min(1, ny))) / PI);
+  return p;
+}
+
+/**
+ * Torso rings of the close level: [y, rx, rz, cz, female, heavy, half-angle of the open front, ao].
+ * The shoulders roll over above the arm joints (y 0.37, x 0.19) into the slope of the trapezius.
+ */
+const TORSO0 = [
+  [-0.075, 0.174, 0.118, 0.006, [0.024, 0.006, 0.004], [0.05, 0.055, -0.032], 0, 0.85],
+  [-0.03, 0.162, 0.11, 0.002, [-0.004, 0.0, 0.002], [0.048, 0.054, -0.036], 0, 0.95],
+  [0.05, 0.156, 0.106, -0.003, [-0.026, -0.004, 0], [0.05, 0.058, -0.043], 0],
+  [0.12, 0.16, 0.11, -0.006, [-0.024, 0.004, -0.006], [0.05, 0.055, -0.04], 0],
+  [0.19, 0.167, 0.116, -0.009, [-0.02, 0.016, -0.014], [0.045, 0.045, -0.03], 0.05],
+  [0.25, 0.175, 0.12, -0.01, [-0.02, 0.022, -0.02], [0.035, 0.03, -0.012], 0.14],
+  [0.3, 0.184, 0.117, -0.006, [-0.022, 0.01, -0.012], [0.03, 0.022, -0.004], 0.22],
+  [0.34, 0.194, 0.108, 0, [-0.026, -0.002, -0.002], [0.027, 0.015, 0], 0.3],
+  [0.37, 0.206, 0.1, 0.004, [-0.028, -0.006, 0], [0.025, 0.012, 0], 0.36],
+  [0.392, 0.2, 0.09, 0.008, [-0.028, -0.006, 0], [0.022, 0.01, 0], 0.42],
+  [0.408, 0.165, 0.08, 0.01, [-0.022, -0.005, 0], [0.018, 0.009, 0], 0.55],
+  [0.424, 0.11, 0.07, 0.012, [-0.014, -0.004, 0], [0.012, 0.008, 0], 0.75],
+  [0.44, 0.058, 0.054, 0.013, [-0.006, -0.003, 0], [0.008, 0.006, 0], 1.1],
+];
+const TORSO1 = [TORSO0[0], TORSO0[3], TORSO0[5], TORSO0[7], TORSO0[8], TORSO0[9], TORSO0[11], TORSO0[12]];
+
+/** The close torso ring at height y (linear between rows): [rx, rz, cz, female delta, heavy delta]. */
+function torsoAt(y) {
+  let k = 0;
+  while (k < TORSO0.length - 2 && TORSO0[k + 1][0] < y) k++;
+  const a = TORSO0[k];
+  const b = TORSO0[k + 1];
+  const t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
+  const l = (i) => a[i] + (b[i] - a[i]) * t;
+  const ld = (i) => [0, 1, 2].map((j) => a[i][j] + (b[i][j] - a[i][j]) * t);
+  return [l(1), l(2), l(3), ld(4), ld(5)];
+}
+
+/** Female and heavy deltas of a point lying on the torso (things strapped to it follow the body). */
+function torsoMorph(p) {
+  const [rx, rz, cz, f, h] = torsoAt(p[1]);
+  const c = p[0] / rx;
+  const sn = (p[2] - cz) / rz;
+  return [
+    [c * f[0], 0, sn * f[1] + f[2]],
+    [c * h[0], 0, sn * h[1] + h[2]],
+  ];
+}
+
+/**
+ * A point on the torso surface: lateral x and height y on the front (side -1) or the back (side 1), or on top of
+ * the shoulder when y is omitted (the highest y whose ring still holds x at depth z = the ring centre).
+ */
+function onTorso(x, y, side, lift = 0.005) {
+  if (y === undefined) {
+    let yy = TORSO0[TORSO0.length - 1][0];
+    for (; yy > 0.2; yy -= 0.002) if (torsoAt(yy)[0] >= Math.abs(x)) break;
+    return [x, yy + lift, torsoAt(yy)[2]];
+  }
+  const [rx, rz, cz] = torsoAt(y);
+  const xc = Math.max(-0.96 * rx, Math.min(0.96 * rx, x));
+  const sn = Math.sqrt(Math.max(0, 1 - (xc / rx) ** 2));
+  const ex = (xc / rx) * lift;
+  return [xc + ex, y, cz + side * (rz * sn + lift)];
+}
 
 function torso(b, lod) {
   const s = SEGS[lod].torso;
-  // rings from the waist (y = 0, relative to the waist pivot) to the base of the neck
-  // f: female deltas [rx, rz, cz], h: heavy deltas
-  const rings =
-    lod === 1
-      ? [
-          { y: -0.03, rx: 0.152, rz: 0.104, f: [-0.022, -0.004, 0], h: [0.045, 0.05, -0.035], r: 2, ao: 0.9 },
-          { y: 0.12, rx: 0.162, rz: 0.112, cz: -0.006, f: [-0.024, 0.004, -0.006], h: [0.05, 0.055, -0.04], r: 2 },
-          { y: 0.27, rx: 0.18, rz: 0.12, cz: -0.008, f: [-0.022, 0.02, -0.018], h: [0.033, 0.026, -0.008], r: 2 },
-          { y: 0.36, rx: 0.2, rz: 0.1, cz: 0.004, f: [-0.028, -0.006, 0], h: [0.025, 0.012, 0], r: 2 },
-          { y: 0.412, rx: 0.07, rz: 0.06, cz: 0.012, f: [-0.008, -0.004, 0], h: [0.01, 0.008, 0], r: 3 },
-        ]
-      : lod === 0
-      ? [
-          { y: -0.03, rx: 0.152, rz: 0.104, cz: 0.0, f: [-0.022, -0.004, 0], h: [0.045, 0.05, -0.035], r: 2, ao: 0.9 },
-          { y: 0.07, rx: 0.157, rz: 0.108, cz: -0.004, f: [-0.026, -0.004, 0], h: [0.05, 0.06, -0.045], r: 2 },
-          { y: 0.17, rx: 0.166, rz: 0.115, cz: -0.008, f: [-0.02, 0.012, -0.012], h: [0.045, 0.045, -0.03], r: 2 },
-          { y: 0.25, rx: 0.176, rz: 0.12, cz: -0.01, f: [-0.02, 0.022, -0.02], h: [0.035, 0.03, -0.012], r: 2 },
-          { y: 0.315, rx: 0.188, rz: 0.115, cz: -0.004, f: [-0.024, 0.004, -0.008], h: [0.03, 0.02, 0], r: 2 },
-          { y: 0.36, rx: 0.2, rz: 0.1, cz: 0.004, f: [-0.028, -0.006, 0], h: [0.025, 0.012, 0], r: 2 },
-          { y: 0.39, rx: 0.15, rz: 0.08, cz: 0.012, f: [-0.02, -0.006, 0], h: [0.02, 0.01, 0], r: 2 },
-          { y: 0.412, rx: 0.068, rz: 0.06, cz: 0.012, f: [-0.008, -0.004, 0], h: [0.01, 0.008, 0], r: 3 },
-        ]
-      : [
-          { y: -0.03, rx: 0.152, rz: 0.104, f: [-0.022, 0, 0], h: [0.045, 0.05, -0.03], r: 2 },
-          { y: 0.2, rx: 0.17, rz: 0.12, cz: -0.01, f: [-0.02, 0.02, -0.015], h: [0.04, 0.04, -0.02], r: 2 },
-          { y: 0.36, rx: 0.2, rz: 0.1, f: [-0.028, 0, 0], h: [0.025, 0.012, 0], r: 2 },
-          { y: 0.41, rx: 0.07, rz: 0.06, cz: 0.01, r: 2 },
-        ];
-  b.loft({ bone: BONE.TORSO, region: REGION.TOP, rings, segs: s, a0: Math.PI / 2, capTop: true, capBottom: false });
+  const ring = (row, extra) => ({ y: row[0], rx: row[1], rz: row[2], cz: row[3], f: row[4], h: row[5], r: REGION.TOP, ao: row[7] !== undefined ? row[7] : 1, ...extra });
   if (lod === 0) {
-    // the open front of a jacket: a strip of the inner layer down the chest
-    b.loft({
-      bone: BONE.TORSO,
-      region: REGION.INNER,
-      segs: 2,
-      arc: 0.5,
-      a0: -Math.PI / 2 - 0.25,
-      rings: [
-        { y: 0.0, rx: 0.155, rz: 0.11, cz: -0.0045, f: [-0.026, -0.004, 0], h: [0.05, 0.06, -0.045], ao: 0.9 },
-        { y: 0.17, rx: 0.167, rz: 0.1165, cz: -0.0085, f: [-0.02, 0.012, -0.012], h: [0.045, 0.045, -0.03] },
-        { y: 0.3, rx: 0.184, rz: 0.1185, cz: -0.007, f: [-0.023, 0.01, -0.012], h: [0.03, 0.022, 0] },
-        { y: 0.395, rx: 0.12, rz: 0.083, cz: 0.006, f: [-0.016, -0.004, 0], h: [0.016, 0.01, 0] },
-      ],
-    });
+    const w0 = b.count;
+    // the outer layer around the back, and the open front (the shirt under a jacket) between its edges
+    b.loft({ bone: BONE.TORSO, region: REGION.TOP, segs: s, arc: TAU - 1e-4, rings: TORSO0.map((r) => ring(r, { a0: -PI / 2 + r[6], arc: TAU - 2 * r[6] })) });
+    const first = TORSO0.findIndex((r) => r[6] > 0) - 1;
+    b.loft({ bone: BONE.TORSO, region: REGION.INNER, segs: 4, arc: 1, rings: TORSO0.slice(first).map((r) => ring(r, { r: REGION.INNER, a0: -PI / 2 - r[6], arc: 2 * r[6] })) });
+    b.weld(w0);
+  } else if (lod === 1) {
+    b.loft({ bone: BONE.TORSO, region: REGION.TOP, segs: s, a0: PI / 2, rings: TORSO1.map((r) => ring(r)) });
+  } else {
+    const rings = [
+      { y: -0.07, rx: 0.172, rz: 0.116, cz: 0.006, f: [0.022, 0.006, 0.004], h: [0.05, 0.055, -0.03] },
+      { y: 0.2, rx: 0.17, rz: 0.12, cz: -0.01, f: [-0.02, 0.02, -0.015], h: [0.04, 0.04, -0.02] },
+      { y: 0.375, rx: 0.206, rz: 0.1, f: [-0.028, 0, 0], h: [0.025, 0.012, 0] },
+      { y: 0.43, rx: 0.075, rz: 0.06, cz: 0.01 },
+    ];
+    b.loft({ bone: BONE.TORSO, region: REGION.TOP, rings, segs: s, a0: PI / 2, capTop: true });
   }
-  // shoulders: balls at the joints so that the arm meets the torso
-  if (lod < 2) {
-    for (const side of [-1, 1]) {
-      b.ellipsoid({
-        bone: BONE.TORSO,
-        region: REGION.UARM,
-        c: [side * (S.shoulderHalf - 0.005), S.shoulderY - 0.005, 0.004],
-        r: [0.062, 0.058, 0.06],
-        su: lod === 0 ? 8 : 4,
-        sv: lod === 0 ? 6 : 3,
-        mf: (p) => [-side * 0.024, 0, 0],
-        mh: (p) => [side * 0.025, 0, 0],
-      });
-    }
-  }
+}
+
+/** The turned-up collar of a jacket or a coat (with an inside), open at the throat. */
+function collar(b, lod) {
+  if (lod > 1) return;
+  const gap = 1.0;
+  b.loft({
+    bone: BONE.TORSO,
+    region: REGION.TOP,
+    mask: FEAT.COLLAR,
+    segs: lod === 0 ? 14 : 6,
+    a0: -PI / 2 + gap / 2,
+    arc: TAU - gap,
+    rings: [
+      { y: 0.4, rx: 0.104, rz: 0.086, cz: 0.012, f: [-0.008, -0.004, 0], h: [0.018, 0.012, 0] },
+      { y: 0.47, rx: 0.088, rz: 0.077, cz: 0.018, f: [-0.008, -0.004, 0], h: [0.012, 0.01, 0], ny: 1 },
+      { y: 0.47, rx: 0.078, rz: 0.067, cz: 0.018, f: [-0.008, -0.004, 0], h: [0.012, 0.01, 0], ny: 1, inward: true, ao: 0.75 },
+      { y: 0.415, rx: 0.082, rz: 0.069, cz: 0.014, f: [-0.008, -0.004, 0], h: [0.014, 0.01, 0], inward: true, ao: 0.55 },
+    ],
+  });
 }
 
 function pelvis(b, lod) {
@@ -570,8 +857,9 @@ function pelvis(b, lod) {
       : lod === 0
       ? [
           { y: -0.135, rx: 0.06, rz: 0.06, cz: 0.0, r: 7, ao: 0.6 },
-          { y: -0.09, rx: 0.15, rz: 0.1, cz: 0.008, f: [0.012, 0.002, 0.004], h: [0.03, 0.03, 0], r: 7, ao: 0.8 },
-          { y: -0.02, rx: 0.172, rz: 0.11, cz: 0.012, f: [0.024, 0.006, 0.006], h: [0.04, 0.04, -0.01], r: 6 },
+          { y: -0.1, rx: 0.14, rz: 0.094, cz: 0.008, f: [0.01, 0.002, 0.004], h: [0.028, 0.028, 0], r: 7, ao: 0.8 },
+          { y: -0.05, rx: 0.166, rz: 0.108, cz: 0.012, f: [0.022, 0.006, 0.006], h: [0.038, 0.04, -0.008], r: 6 },
+          { y: 0.0, rx: 0.172, rz: 0.11, cz: 0.012, f: [0.024, 0.006, 0.006], h: [0.04, 0.04, -0.01], r: 6 },
           { y: 0.06, rx: 0.164, rz: 0.106, cz: 0.006, f: [0.016, 0.0, 0.0], h: [0.045, 0.05, -0.03], r: 6 },
           { y: S.waist - 0.03, rx: 0.152, rz: 0.104, cz: 0.0, f: [-0.022, 0, 0], h: [0.045, 0.05, -0.035], r: 6 },
         ]
@@ -580,10 +868,10 @@ function pelvis(b, lod) {
           { y: 0.0, rx: 0.17, rz: 0.11, f: [0.02, 0.006, 0], h: [0.04, 0.04, 0], r: 6 },
           { y: S.waist - 0.03, rx: 0.152, rz: 0.104, f: [-0.022, 0, 0], h: [0.045, 0.05, -0.03], r: 6 },
         ];
-  b.loft({ bone: BONE.PELVIS, region: REGION.HIPS, rings, segs: s, a0: Math.PI / 2, capBottom: true });
+  b.loft({ bone: BONE.PELVIS, region: REGION.HIPS, rings, segs: s, a0: PI / 2, capBottom: true });
 }
 
-/** Thigh, shin and foot of one leg. */
+/** Thigh, knee, shin and foot of one leg. */
 function leg(b, lod, side) {
   const s = SEGS[lod].limb;
   const ox = side * 0.006;
@@ -591,36 +879,60 @@ function leg(b, lod, side) {
   const shin = side < 0 ? BONE.SHIN_L : BONE.SHIN_R;
   const foot = side < 0 ? BONE.FOOT_L : BONE.FOOT_R;
   const L = S.thigh;
+  const T = REGION.THIGH;
+  const N = REGION.SHIN;
+  const w0 = b.count;
+  // the leg of a pair of shorts ends above the knee: the lower thigh takes the shin's colour
   b.loft({
     bone: thigh,
-    region: REGION.THIGH,
+    region: T,
     segs: s,
-    a0: Math.PI / 2,
-    rings:
-      lod < 2
-        ? [
-            { y: 0.05, rx: 0.08, rz: 0.088, cx: ox, cz: 0.006, f: [0.008, 0.006, 0.004], h: [0.02, 0.02, 0], ao: 0.85 },
-            { y: -L * 0.3, rx: 0.077, rz: 0.083, cx: ox, cz: -0.004, f: [0.006, 0.004, 0], h: [0.018, 0.018, 0] },
-            { y: -L * 0.68, rx: 0.062, rz: 0.068, cx: ox * 0.5, cz: -0.006, f: [0.002, 0.002, 0], h: [0.012, 0.012, 0] },
-            { y: -L * 1.02, rx: 0.052, rz: 0.056, cz: -0.004, h: [0.006, 0.006, 0] },
-          ]
-        : [
-            { y: 0.04, rx: 0.078, rz: 0.085, cx: ox, f: [0.008, 0.006, 0], h: [0.02, 0.02, 0] },
-            { y: -L * 1.02, rx: 0.052, rz: 0.056, h: [0.006, 0.006, 0] },
-          ],
-  });
-  const Ls = S.shin;
-  b.loft({
-    bone: shin,
-    region: REGION.SHIN,
-    segs: s,
-    a0: Math.PI / 2,
+    a0: PI / 2,
     rings:
       lod === 0
         ? [
-            { y: 0.02, rx: 0.052, rz: 0.055, cz: -0.004, h: [0.006, 0.006, 0] },
-            { y: -Ls * 0.28, rx: 0.054, rz: 0.06, cz: 0.012, f: [-0.002, -0.002, 0], h: [0.008, 0.008, 0] },
-            { y: -Ls * 0.7, rx: 0.04, rz: 0.042, cz: 0.004 },
+            { y: 0.05, rx: 0.08, rz: 0.088, cx: ox, cz: 0.006, f: [0.008, 0.006, 0.004], h: [0.02, 0.02, 0], ao: 0.85 },
+            { y: -0.1, rx: 0.079, rz: 0.085, cx: ox, cz: -0.002, f: [0.007, 0.005, 0], h: [0.019, 0.019, 0] },
+            { y: -0.22, rx: 0.071, rz: 0.076, cx: ox * 0.7, cz: -0.005, f: [0.004, 0.003, 0], h: [0.015, 0.015, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, cx: ox * 0.5, cz: -0.006, f: [0.002, 0.002, 0], h: [0.012, 0.012, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, cx: ox * 0.5, cz: -0.006, f: [0.002, 0.002, 0], h: [0.012, 0.012, 0], r: N },
+            { y: -0.36, rx: 0.057, rz: 0.062, cz: -0.005, h: [0.009, 0.009, 0], r: N },
+            { y: -L * 1.02, rx: 0.052, rz: 0.056, cz: -0.004, h: [0.006, 0.006, 0], r: N },
+          ]
+        : lod === 1
+        ? [
+            { y: 0.05, rx: 0.08, rz: 0.088, cx: ox, cz: 0.006, f: [0.008, 0.006, 0.004], h: [0.02, 0.02, 0], ao: 0.85 },
+            { y: -0.15, rx: 0.076, rz: 0.082, cx: ox, cz: -0.004, f: [0.006, 0.004, 0], h: [0.018, 0.018, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, cx: ox * 0.5, cz: -0.006, f: [0.002, 0.002, 0], h: [0.012, 0.012, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, cx: ox * 0.5, cz: -0.006, f: [0.002, 0.002, 0], h: [0.012, 0.012, 0], r: N },
+            { y: -L * 1.02, rx: 0.052, rz: 0.056, cz: -0.004, h: [0.006, 0.006, 0], r: N },
+          ]
+        : [
+            { y: 0.04, rx: 0.078, rz: 0.085, cx: ox, f: [0.008, 0.006, 0], h: [0.02, 0.02, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, h: [0.012, 0.012, 0] },
+            { y: -0.3, rx: 0.064, rz: 0.069, h: [0.012, 0.012, 0], r: N },
+            { y: -L * 1.02, rx: 0.052, rz: 0.056, h: [0.006, 0.006, 0], r: N },
+          ],
+  });
+  if (lod < 2) b.weld(w0);
+  const Ls = S.shin;
+  if (lod === 0) {
+    // the knee: a cap round the joint keeps a bent knee closed
+    b.ellipsoid({ bone: shin, region: N, c: [0, -0.004, -0.004], r: [0.052, 0.05, 0.056], su: 10, sv: 6, mh: () => [0.006, 0, 0] });
+  }
+  b.loft({
+    bone: shin,
+    region: N,
+    segs: s,
+    a0: PI / 2,
+    rings:
+      lod === 0
+        ? [
+            { y: 0.02, rx: 0.051, rz: 0.054, cz: -0.004, h: [0.006, 0.006, 0] },
+            { y: -0.08, rx: 0.053, rz: 0.059, cz: 0.008, f: [-0.002, -0.002, 0], h: [0.008, 0.008, 0] },
+            { y: -0.17, rx: 0.051, rz: 0.057, cz: 0.012, f: [-0.002, -0.002, 0], h: [0.008, 0.008, 0] },
+            { y: -0.28, rx: 0.043, rz: 0.046, cz: 0.006 },
+            { y: -0.36, rx: 0.038, rz: 0.04, cz: 0.002 },
             { y: -Ls - 0.01, rx: 0.036, rz: 0.038, cz: 0.0 },
           ]
         : lod === 1
@@ -645,13 +957,15 @@ function leg(b, lod, side) {
     lod === 0
       ? [
           // [z, half width, bottom, top]
-          [0.06, 0.036, sole + 0.004, 0.01],
-          [0.04, 0.043, sole, 0.03],
-          [-0.02, 0.046, sole, 0.03],
-          [-0.09, 0.05, sole, -0.008],
+          [0.062, 0.032, sole + 0.006, 0.0],
+          [0.05, 0.04, sole, 0.03],
+          [0.0, 0.045, sole, 0.032],
+          [-0.05, 0.048, sole, 0.008],
+          [-0.1, 0.05, sole, -0.014],
           [-0.15, 0.049, sole, -0.03],
-          [-0.19, 0.04, sole + 0.002, -0.042],
-          [-0.205, 0.022, sole + 0.006, -0.05],
+          [-0.183, 0.043, sole + 0.002, -0.04],
+          [-0.2, 0.032, sole + 0.005, -0.047],
+          [-0.21, 0.016, sole + 0.008, -0.052],
         ]
       : [
           [0.06, 0.04, sole, 0.02],
@@ -665,7 +979,7 @@ function leg(b, lod, side) {
     const cy = (y0 + y1) / 2;
     const hy = (y1 - y0) / 2;
     for (let j = 0; j < cols; j++) {
-      const a = (TAU * j) / cols + Math.PI / cols;
+      const a = (TAU * j) / cols + PI / cols;
       const c = Math.cos(a);
       const sn = Math.sin(a);
       // a rounded rectangle: superellipse
@@ -706,35 +1020,66 @@ function leg(b, lod, side) {
   b.smooth();
 }
 
-/** Upper arm, forearm and hand of one side. */
+/** Upper arm (its deltoid rolls the shoulder), elbow, forearm and hand of one side. */
 function arm(b, lod, side) {
   const s = SEGS[lod].arm;
   const ua = side < 0 ? BONE.UARM_L : BONE.UARM_R;
   const fa = side < 0 ? BONE.FARM_L : BONE.FARM_R;
   const hd = side < 0 ? BONE.HAND_L : BONE.HAND_R;
+  const U = REGION.UARM;
+  const F = REGION.FARM;
+  const fd = [-0.008, -0.006, 0];
+  const hv = [0.014, 0.012, 0];
+  const w0 = b.count;
+  // a short sleeve ends above the elbow: the lower upper arm takes the forearm's colour
   b.loft({
     bone: ua,
-    region: REGION.UARM,
+    region: U,
     segs: s,
+    capTop: lod < 2,
+    capBulge: 0.25,
     rings:
-      lod < 2
+      lod === 0
         ? [
-            { y: 0.02, rx: 0.052, rz: 0.054, f: [-0.008, -0.006, 0], h: [0.014, 0.012, 0] },
-            { y: -S.uarm * 0.45, rx: 0.046, rz: 0.05, f: [-0.008, -0.006, 0], h: [0.014, 0.012, 0] },
-            { y: -S.uarm - 0.01, rx: 0.038, rz: 0.04, f: [-0.005, -0.004, 0], h: [0.008, 0.008, 0] },
+            { y: -S.uarm - 0.01, rx: 0.038, rz: 0.04, f: [-0.005, -0.004, 0], h: [0.008, 0.008, 0], r: F },
+            { y: -0.2, rx: 0.044, rz: 0.047, f: fd, h: hv, r: F },
+            { y: -0.12, rx: 0.048, rz: 0.051, f: fd, h: hv, r: F },
+            { y: -0.12, rx: 0.048, rz: 0.051, f: fd, h: hv },
+            { y: -0.06, rx: 0.052, rz: 0.055, f: fd, h: hv },
+            { y: 0.0, rx: 0.052, rz: 0.055, f: [-0.009, -0.007, 0], h: [0.015, 0.013, 0] },
+            { y: 0.012, rx: 0.044, rz: 0.048, f: [-0.008, -0.006, 0], h: [0.013, 0.011, 0] },
+            { y: 0.02, rx: 0.028, rz: 0.032, f: [-0.005, -0.004, 0], h: [0.008, 0.007, 0] },
+          ]
+        : lod === 1
+        ? [
+            { y: -S.uarm - 0.01, rx: 0.038, rz: 0.04, h: [0.008, 0.008, 0], r: F },
+            { y: -0.12, rx: 0.048, rz: 0.051, f: fd, h: hv, r: F },
+            { y: -0.12, rx: 0.048, rz: 0.051, f: fd, h: hv },
+            { y: 0.0, rx: 0.052, rz: 0.055, f: fd, h: hv },
+            { y: 0.017, rx: 0.034, rz: 0.038, f: fd, h: hv },
           ]
         : [
-            { y: 0.02, rx: 0.05, rz: 0.052, f: [-0.008, -0.006, 0], h: [0.014, 0.012, 0] },
-            { y: -S.uarm - 0.01, rx: 0.038, rz: 0.04, h: [0.008, 0.008, 0] },
+            { y: -S.uarm - 0.01, rx: 0.038, rz: 0.04, h: [0.008, 0.008, 0], r: F },
+            { y: -0.12, rx: 0.046, rz: 0.049, f: fd, h: hv, r: F },
+            { y: -0.12, rx: 0.046, rz: 0.049, f: fd, h: hv },
+            { y: 0.02, rx: 0.05, rz: 0.052, f: fd, h: hv },
           ],
   });
-  b.loft({
-    bone: fa,
-    region: REGION.FARM,
-    segs: s,
-    capBottom: lod > 0,
-    rings:
-      lod < 2
+  if (lod < 2) b.weld(w0);
+  if (lod === 0) {
+    // the elbow: a cap round the joint keeps a bent arm closed
+    b.ellipsoid({ bone: fa, region: F, c: [0, 0, 0.004], r: [0.039, 0.041, 0.042], su: 8, sv: 6, mf: () => [-0.004, 0, 0], mh: () => [0.008, 0, 0] });
+  }
+  // (the levels without a hand close the wrist: rings from the wrist up, capped at the first)
+  const farm =
+      lod === 0
+        ? [
+            { y: 0.02, rx: 0.039, rz: 0.041, f: [-0.004, -0.004, 0], h: [0.008, 0.008, 0] },
+            { y: -0.07, rx: 0.043, rz: 0.046, f: [-0.005, -0.004, 0], h: [0.009, 0.009, 0] },
+            { y: -0.16, rx: 0.035, rz: 0.04, f: [-0.004, -0.003, 0], h: [0.006, 0.006, 0] },
+            { y: -S.farm, rx: 0.026, rz: 0.032, f: [-0.003, -0.003, 0] },
+          ]
+        : lod === 1
         ? [
             { y: 0.02, rx: 0.039, rz: 0.041, f: [-0.004, -0.004, 0], h: [0.008, 0.008, 0] },
             { y: -S.farm * 0.3, rx: 0.04, rz: 0.044, f: [-0.005, -0.004, 0], h: [0.008, 0.008, 0] },
@@ -743,26 +1088,36 @@ function arm(b, lod, side) {
         : [
             { y: 0.02, rx: 0.039, rz: 0.041 },
             { y: -S.farm, rx: 0.028, rz: 0.033 },
-          ],
-  });
+          ];
+  b.loft({ bone: fa, region: F, segs: s, capBottom: lod > 0, rings: lod > 0 ? farm.reverse() : farm });
   if (lod === 0) {
-    // a mitten hand with a thumb; the palm faces the body (thin along x), the thumb points forward
+    // the hand: palm towards the body (thin along x), the fingers a little curled in, a thumb in front
+    const k = -side;
     b.loft({
       bone: hd,
       region: REGION.HANDS,
-      segs: SEGS[lod].hand,
-      a0: 0,
-      capTop: false,
+      segs: SEGS[0].hand,
       capBottom: true,
-      capBulge: 0.6,
+      capBulge: 0.5,
       rings: [
-        { y: 0.01, rx: 0.022, rz: 0.03 },
-        { y: -0.06, rx: 0.022, rz: 0.043 },
-        { y: -0.12, rx: 0.016, rz: 0.04 },
-        { y: -0.165, rx: 0.011, rz: 0.028 },
+        { y: 0.012, rx: 0.019, rz: 0.027 },
+        { y: -0.03, rx: 0.022, rz: 0.04 },
+        { y: -0.075, rx: 0.023, rz: 0.045 },
+        { y: -0.11, rx: 0.019, rz: 0.043, cx: k * 0.003 },
+        { y: -0.145, rx: 0.014, rz: 0.036, cx: k * 0.007 },
+        { y: -0.168, rx: 0.01, rz: 0.024, cx: k * 0.009, cz: 0.002 },
       ],
     });
-    b.box({ bone: hd, region: REGION.HANDS, c: [side * -0.004, -0.06, -0.045], s: [0.02, 0.07, 0.022], axes: [[1, 0, 0], [0, 0.94, -0.34], [0, 0.34, 0.94]] });
+    b.tube({
+      bone: hd,
+      region: REGION.HANDS,
+      segs: 6,
+      path: [
+        [k * 0.004, -0.028, -0.026, 0.012],
+        [k * 0.009, -0.06, -0.046, 0.0105],
+        [k * 0.012, -0.09, -0.052, 0.0085],
+      ],
+    });
   } else if (lod === 1) {
     b.box({ bone: hd, region: REGION.HANDS, c: [0, -0.07, -0.004], s: [0.038, 0.15, 0.085], top: [1.1, 0.9] });
   }
@@ -770,48 +1125,34 @@ function arm(b, lod, side) {
 
 /** The head: neck, skull, face, ears; hair, hats and hoods as masked pieces. */
 function head(b, lod) {
-  const [su, sv] = SEGS[lod].head;
-  const C = [0, 0.18, -0.008];
-  const R = [0.077, 0.113, 0.094];
+  const G = headGrid(lod);
+  const C = HC;
+  const R = HR;
   // neck
-  if (lod < 2) b.loft({
-    bone: BONE.HEAD,
-    region: REGION.SKIN,
-    segs: lod === 0 ? 8 : 5,
-    rings: [
-      { y: -0.02, rx: 0.058, rz: 0.056, cz: 0.012, f: [-0.008, -0.006, 0], h: [0.012, 0.012, 0], ao: 0.75 },
-      { y: 0.08, rx: 0.05, rz: 0.05, cz: 0.006, f: [-0.008, -0.006, 0], h: [0.01, 0.01, 0], ao: 0.85 },
-      { y: 0.12, rx: 0.048, rz: 0.048, cz: 0.004 },
-    ],
-  });
-  // the skull and face: a deformed ellipsoid. u: 0 right, 0.25 back, 0.5 left, 0.75 front; v from the top
-  const deform = (p, n, u, v) => {
-    const dy = p[1] - C[1];
-    const front = Math.max(0, -Math.sin(u * TAU)); // 1 facing forward
-    const back = Math.max(0, Math.sin(u * TAU));
-    // the jaw narrows and the chin comes forward
-    if (dy < -0.02) {
-      const t = Math.min(1, (-0.02 - dy) / 0.09);
-      p[0] = C[0] + (p[0] - C[0]) * (1 - 0.28 * t);
-      p[2] = C[2] + (p[2] - C[2]) * (1 - 0.22 * t * back) - 0.012 * t * front;
-    }
-    // the back of the skull is fuller, the face flatter
-    if (dy > -0.03) p[2] += 0.012 * back * (1 - Math.abs(dy) / 0.12);
-    p[2] += 0.01 * front * front * (dy > -0.02 && dy < 0.05 ? 1 : 0.4);
-    // cheekbones
-    if (Math.abs(dy) < 0.03) p[0] += Math.sign(p[0] - C[0]) * 0.004 * front;
-  };
+  if (lod < 2)
+    b.loft({
+      bone: BONE.HEAD,
+      region: REGION.SKIN,
+      segs: lod === 0 ? 12 : 6,
+      rings: [
+        { y: -0.03, rx: 0.058, rz: 0.056, cz: 0.012, f: [-0.008, -0.006, 0], h: [0.012, 0.012, 0], ao: 0.7 },
+        { y: 0.04, rx: 0.052, rz: 0.052, cz: 0.008, f: [-0.008, -0.006, 0], h: [0.011, 0.011, 0], ao: 0.8 },
+        { y: 0.09, rx: 0.049, rz: 0.049, cz: 0.006, f: [-0.008, -0.006, 0], h: [0.01, 0.01, 0], ao: 0.9 },
+        { y: 0.125, rx: 0.047, rz: 0.047, cz: 0.004 },
+      ],
+    });
   b.ellipsoid({
     bone: BONE.HEAD,
     region: REGION.SKIN,
     c: C,
     r: R,
-    su,
-    sv,
-    deform,
-    aoAt: (u, v) => (v > 0.8 ? 0.85 : 1),
+    ...G,
+    deform: headDeform,
+    aoAt: lod === 0 ? headAO : (u, v) => (v > 0.8 ? 0.85 : 1),
+    mf: lod < 2 ? headFem : null,
   });
-  if (lod < 2) {
+  if (lod === 0) nose(b);
+  else if (lod === 1) {
     // nose: a small wedge
     b.begin();
     const tip = b.vert([0, C[1] - 0.008, C[2] - R[2] - 0.026], [0, -0.2, -1], [BONE.HEAD, REGION.SKIN, 0, 1]);
@@ -827,23 +1168,23 @@ function head(b, lod) {
   if (lod === 0) {
     // ears
     for (const side of [-1, 1]) {
-      b.ellipsoid({ bone: BONE.HEAD, region: REGION.SKIN, c: [side * (R[0] - 0.002), C[1] - 0.004, C[2] + 0.012], r: [0.012, 0.028, 0.018], su: 6, sv: 4, aoAt: () => 0.85 });
+      b.ellipsoid({ bone: BONE.HEAD, region: REGION.SKIN, c: [side * (R[0] - 0.003), C[1] - 0.006, C[2] + 0.014], r: [0.011, 0.029, 0.018], su: 8, sv: 5, aoAt: (u) => (Math.cos(u * TAU) * side < 0 ? 0.7 : 0.9) });
     }
-    // eyes, brows and the mouth: small plates in front of the face
-    const zf = C[2] - R[2] - 0.0005;
+    // glasses: two thin frames (the painted eyes show through) on a bridge, the arms reaching back into the head
     for (const side of [-1, 1]) {
-      const x = side * 0.03;
-      const zz = zf + 0.012;
-      b.plate(BONE.HEAD, REGION.EYE, 0, [x, C[1] + 0.012, zz], [0.0105, 0, side * -0.003], [0, 0.0055, 0], [0, 0, -1]);
-      b.plate(BONE.HEAD, REGION.BROW, 0, [x, C[1] + 0.031, zz - 0.003], [0.014, 0.001 * side, side * -0.004], [0, 0.0032, 0], [0, 0.3, -1]);
+      const e = faceAt(side * 0.031, 0.012);
+      const x = side * 0.031;
+      const y = C[1] + 0.012;
+      const z = e[2] - 0.011;
+      const g = { bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES };
+      b.box({ ...g, c: [x, y + 0.0095, z], s: [0.036, 0.0035, 0.004] });
+      b.box({ ...g, c: [x, y - 0.0095, z], s: [0.034, 0.0022, 0.004] });
+      b.box({ ...g, c: [x + 0.0165, y, z], s: [0.0025, 0.02, 0.004] });
+      b.box({ ...g, c: [x - 0.0165, y, z], s: [0.0025, 0.02, 0.004] });
+      b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [side * 0.057, C[1] + 0.017, e[2] + 0.01], s: [0.005, 0.005, 0.04] });
     }
-    b.plate(BONE.HEAD, REGION.LIP, 0, [0, C[1] - 0.052, zf + 0.009], [0.017, 0, 0], [0, 0.0045, 0.001], [0, -0.1, -1]);
-    // glasses: two dark lenses on a bridge, the hinges reaching back into the head (no bar across the face)
-    for (const side of [-1, 1]) {
-      b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [side * 0.03, C[1] + 0.013, zf + 0.008], s: [0.034, 0.021, 0.004] });
-      b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [side * 0.056, C[1] + 0.018, zf + 0.026], s: [0.012, 0.005, 0.03] });
-    }
-    b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [0, C[1] + 0.018, zf + 0.004], s: [0.028, 0.005, 0.004] });
+    const nb = faceAt(0, 0.018);
+    b.box({ bone: BONE.HEAD, region: REGION.PHONE, mask: FEAT.GLASSES, c: [0, C[1] + 0.018, nb[2] - 0.006], s: [0.03, 0.004, 0.004] });
     // beard
     b.ellipsoid({
       bone: BONE.HEAD,
@@ -851,95 +1192,267 @@ function head(b, lod) {
       mask: FEAT.BEARD,
       c: C,
       r: [R[0] + 0.006, R[1] + 0.006, R[2] + 0.007],
-      su,
-      sv,
-      deform,
+      ...G,
+      deform: headDeform,
       keep: (u, v) => v > 0.6 && v < 0.95 && Math.sin(u * TAU) < 0.2,
     });
   }
-  // hair: the upper part of a slightly larger head, cut along a hairline
-  const hairLine = (u, v) => {
-    const front = -Math.sin(u * TAU); // 1 at the face
-    // forehead line high in front, down to the nape behind, above the ears at the sides
-    const limit = front > 0.3 ? 0.36 - 0.06 * front : front > -0.4 ? 0.52 : 0.68;
-    return v < limit;
+  hair(b, lod, hatGrid(lod));
+  hats(b, lod, hatGrid(lod));
+}
+
+/** The nose: a ridge from between the eyes to a rounded tip with wings, set into the face. */
+function nose(b) {
+  b.begin();
+  // rows from the root to the base: [dy, [x, z-offset] for left wing, middle, right wing]; z-offset is
+  // relative to the face surface (negative stands out)
+  const rows = [
+    [0.024, 0.007, 0.001, -0.002],
+    [0.008, 0.009, 0.001, -0.008],
+    [-0.008, 0.012, 0.0, -0.016],
+    [-0.018, 0.016, -0.001, -0.021],
+    [-0.026, 0.017, 0.001, -0.016],
+    [-0.031, 0.009, 0.002, -0.004],
+  ];
+  const ids = [];
+  for (const [dy, hx, zs, zm] of rows) {
+    const row = [];
+    for (const x of [-hx, 0, hx]) {
+      const f = faceAt(x, dy);
+      const z = f[2] + (x === 0 ? zm : zs);
+      const n = x === 0 ? [0, dy < -0.024 ? -1 : 0.1, -1] : [Math.sign(x), dy < -0.02 ? -0.6 : 0, -0.5];
+      const ao = dy < -0.022 && x !== 0 ? 0.82 : 1;
+      row.push(b.vert([x, HC[1] + dy, z], n, [BONE.HEAD, REGION.SKIN, 0, ao]));
+    }
+    ids.push(row);
+  }
+  for (let k = 0; k < rows.length - 1; k++) {
+    b.quad(ids[k][0], ids[k][1], ids[k + 1][1], ids[k + 1][0]);
+    b.quad(ids[k][1], ids[k][2], ids[k + 1][2], ids[k + 1][1]);
+  }
+  b.smooth();
+}
+
+/** Hair: short (with volume on top), long (a thick mass to the shoulder blades), ponytail, bun; bald is none. */
+function hair(b, lod, G) {
+  const C = HC;
+  const R = HR;
+  const grow = (dr, top = 0.6) => [R[0] + dr, R[1] + dr * top, R[2] + dr];
+  const front = (u) => -Math.sin(u * TAU);
+  if (lod === 2) {
+    const hairLine = (u, v) => v < (front(u) > 0.3 ? 0.33 : front(u) > -0.4 ? 0.52 : 0.68);
+    b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_SHORT | FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL, c: C, r: grow(0.012), ...G, deform: headDeform, keep: hairLine });
+    b.loft({
+      bone: BONE.HEAD,
+      region: REGION.HAIR,
+      mask: FEAT.HAIR_LONG,
+      segs: 4,
+      arc: PI * 1.15,
+      a0: -0.08 * PI,
+      rings: [
+        { y: C[1] + 0.03, rx: R[0] + 0.014, rz: R[2] + 0.012, cz: C[2] + 0.004 },
+        { y: C[1] - 0.08, rx: R[0] + 0.012, rz: R[2] + 0.004, cz: C[2] + 0.015 },
+        { y: C[1] - 0.2, rx: 0.088, rz: 0.06, cz: C[2] + 0.045 },
+      ],
+    });
+    return;
+  }
+  // short: a fringe line over the forehead, above the ears, down to the nape; volume on top
+  const shortLine = (u, v) => {
+    const f = front(u);
+    const lim = f > 0.4 ? 0.37 - 0.05 * f : f > 0.1 ? 0.53 : f > -0.35 ? 0.5 : 0.68;
+    return v < lim;
   };
-  const [hu, hv] = SEGS[lod].hair;
-  const grow = (dr) => [R[0] + dr, R[1] + dr * 0.6, R[2] + dr];
-  b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_SHORT | FEAT.HAIR_LONG | FEAT.HAIR_BUN, c: C, r: grow(0.011), su: hu, sv: hv, deform, keep: hairLine });
-  // long hair: a shell behind the head down to the shoulders
-  b.loft({
+  b.ellipsoid({
     bone: BONE.HEAD,
     region: REGION.HAIR,
-    mask: FEAT.HAIR_LONG,
-    segs: lod === 0 ? 8 : 4,
-    arc: Math.PI * 1.15,
-    a0: -0.08 * Math.PI,
-    rings: [
-      { y: C[1] + 0.03, rx: R[0] + 0.014, rz: R[2] + 0.012, cz: C[2] + 0.004 },
-      { y: C[1] - 0.06, rx: R[0] + 0.012, rz: R[2] + 0.004, cz: C[2] + 0.012 },
-      { y: C[1] - 0.16, rx: 0.085, rz: 0.075, cz: C[2] + 0.03 },
-      { y: C[1] - 0.25, rx: 0.08, rz: 0.06, cz: C[2] + 0.05 },
-    ].slice(0, lod === 2 ? 3 : 4),
+    mask: FEAT.HAIR_SHORT,
+    c: C,
+    r: grow(0.014),
+    ...G,
+    deform: (p, n, u, v) => {
+      headDeform(p, n, u, v);
+      if (v < 0.46) p[1] += 0.018 * (1 - v / 0.46);
+      const f = front(u);
+      if (f > 0.3 && v < 0.4) p[2] -= 0.008 * (f - 0.3);
+    },
+    keep: shortLine,
+    aoAt: (u, v) => (v > 0.4 ? 0.85 : 1),
   });
-  if (lod === 0) {
-    // bun
-    b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_BUN, c: [0, C[1] + 0.07, C[2] + 0.085], r: [0.034, 0.03, 0.032], su: lod === 0 ? 8 : 5, sv: lod === 0 ? 5 : 3 });
+  // long hair, ponytail and bun: a close cap over the forehead and the tops of the ears
+  const longLine = (u, v) => {
+    const f = front(u);
+    const lim = f > 0.45 ? 0.28 - 0.03 * f : f > -0.3 ? 0.56 : 0.71;
+    return v < lim;
+  };
+  b.ellipsoid({
+    bone: BONE.HEAD,
+    region: REGION.HAIR,
+    mask: FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL,
+    c: C,
+    r: grow(0.009),
+    ...G,
+    deform: (p, n, u, v) => {
+      headDeform(p, n, u, v);
+      if (v < 0.35) p[1] += 0.005 * (1 - v / 0.35);
+    },
+    keep: longLine,
+  });
+  // the long mass: an outer surface from the temples to the shoulder blades and an inner one back up, open
+  // for the face (wider below, where the hair falls behind the shoulders)
+  const outer = [
+    // y, rx, rz, cz, half-width of the face opening
+    [C[1] + 0.045, R[0] + 0.012, R[2] + 0.01, C[2] + 0.006, 1.05],
+    [C[1] - 0.015, R[0] + 0.017, R[2] + 0.012, C[2] + 0.01, 0.95],
+    [C[1] - 0.075, 0.09, 0.09, C[2] + 0.02, 1.05],
+    [C[1] - 0.14, 0.094, 0.074, C[2] + 0.038, 1.4],
+    [C[1] - 0.205, 0.1, 0.058, C[2] + 0.058, 1.62],
+    [C[1] - 0.25, 0.096, 0.047, C[2] + 0.066, 1.72],
+  ];
+  const pick = lod === 0 ? outer : [outer[0], outer[2], outer[3], outer[5]];
+  const thick = (k) => 0.016 - 0.009 * (k / (pick.length - 1));
+  const rings = [];
+  pick.forEach((r, k) => rings.push({ y: r[0], rx: r[1], rz: r[2], cz: r[3], a0: -PI / 2 + r[4], arc: TAU - 2 * r[4], ny: k === pick.length - 1 ? -1 : 0 }));
+  for (let k = pick.length - 1; k >= 0; k--) {
+    const r = pick[k];
+    const t = thick(k);
+    rings.push({ y: r[0], rx: r[1] - t, rz: r[2] - t, cz: r[3], a0: -PI / 2 + r[4], arc: TAU - 2 * r[4], inward: true, ao: 0.7, ny: k === pick.length - 1 ? -1 : 0 });
   }
-  // knitted hat: covers the top down to the ears
-  const hatLine = (u, v) => v < (-Math.sin(u * TAU) > 0.3 ? 0.4 : 0.5);
+  b.loft({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_LONG, segs: lod === 0 ? 14 : 6, arc: 5, rings });
+  // ponytail: a band at the back of the crown and a tapering tail
+  const tz = C[2] + R[2];
+  b.tube({
+    bone: BONE.HEAD,
+    region: REGION.HAIR,
+    mask: FEAT.PONYTAIL,
+    segs: lod === 0 ? 8 : 4,
+    bulge: 0.5,
+    path:
+      lod === 0
+        ? [
+            [0, C[1] + 0.05, tz - 0.012, 0.02],
+            [0, C[1] + 0.035, tz + 0.016, 0.024],
+            [0, C[1] - 0.01, tz + 0.036, 0.027],
+            [0, C[1] - 0.08, tz + 0.046, 0.024],
+            [0, C[1] - 0.15, tz + 0.044, 0.017],
+            [0, C[1] - 0.2, tz + 0.036, 0.008],
+          ]
+        : [
+            [0, C[1] + 0.045, tz - 0.006, 0.022],
+            [0, C[1] - 0.03, tz + 0.04, 0.026],
+            [0, C[1] - 0.19, tz + 0.04, 0.01],
+          ],
+  });
+  if (lod === 0) b.ellipsoid({ bone: BONE.HEAD, region: REGION.BROW, mask: FEAT.PONYTAIL, c: [0, C[1] + 0.043, tz + 0.006], r: [0.021, 0.014, 0.017], su: 8, sv: 4 });
+  // bun
+  b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_BUN, c: [0, C[1] + 0.068, C[2] + 0.086], r: [0.04, 0.034, 0.037], su: lod === 0 ? 10 : 5, sv: lod === 0 ? 6 : 3 });
+}
+
+/** Knitted hats, headscarves, caps, hoods (with an inside), the tricorn and scarves. */
+function hats(b, lod, G) {
+  const C = HC;
+  const R = HR;
+  const grow = (dr, top = 0.6) => [R[0] + dr, R[1] + dr * top, R[2] + dr];
+  const front = (u) => -Math.sin(u * TAU);
+  // knitted hat: covers the top down to the ears, a turned-up cuff at the edge
+  const hatLine = (u, v) => v < (front(u) > 0.3 ? 0.4 : 0.5);
   b.ellipsoid({
     bone: BONE.HEAD,
     region: REGION.HAT,
     mask: FEAT.BEANIE,
-    c: [C[0], C[1] + 0.012, C[2]],
-    r: grow(0.02),
-    su: hu,
-    sv: hv,
+    c: [C[0], C[1] + 0.004, C[2]],
+    r: grow(0.024, 0.9),
+    ...G,
     keep: hatLine,
     deform: (p, n, u, v) => {
-      if (v < 0.25) p[1] += 0.018 * (1 - v / 0.25); // a little slouch on top
+      // hugs the skull (brow, back of the head); a little slouch on top, rounded (no peak at the pole)
+      headDeform(p, n, u, v);
+      if (v < 0.3) p[1] += 0.012 * (1 - (v / 0.3) ** 2) ** 2;
+      if (v > 0.33) {
+        // the turned-up cuff, its lower edge tucked in against the head
+        const k = 0.006 * sstep(0.33, 0.37, v) - 0.014 * sstep(0.38, 0.5, v);
+        p[0] += n[0] * k;
+        p[1] += n[1] * k;
+        p[2] += n[2] * k;
+      }
     },
-    aoAt: (u, v) => (v > 0.36 ? 0.8 : 1),
+    aoAt: (u, v) => (v > 0.31 && v < 0.36 ? 0.72 : v > 0.42 ? 0.85 : 1),
   });
   // headscarf (elderly women): covers the head and the nape (a beanie further away, see render.js)
-  if (lod === 0) b.ellipsoid({
-    bone: BONE.HEAD,
-    region: REGION.HAT,
-    mask: FEAT.HEADSCARF,
-    c: C,
-    r: grow(0.016),
-    su: hu,
-    sv: hv,
-    deform,
-    keep: (u, v) => v < (-Math.sin(u * TAU) > 0.45 ? 0.33 : 0.8),
-  });
+  if (lod === 0)
+    b.ellipsoid({
+      bone: BONE.HEAD,
+      region: REGION.HAT,
+      mask: FEAT.HEADSCARF,
+      c: C,
+      r: grow(0.016),
+      ...G,
+      deform: headDeform,
+      keep: (u, v) => v < (front(u) > 0.45 ? 0.33 : 0.8),
+    });
   // baseball cap: a tight dome and a visor (a beanie further away)
-  if (lod === 0) b.ellipsoid({
-    bone: BONE.HEAD,
-    region: REGION.HAT,
-    mask: FEAT.CAP,
-    c: [C[0], C[1] + 0.02, C[2]],
-    r: grow(0.014),
-    su: hu,
-    sv: hv,
-    keep: (u, v) => v < 0.36,
-  });
   if (lod === 0) {
-    b.box({ bone: BONE.HEAD, region: REGION.HAT, mask: FEAT.CAP, c: [0, C[1] + 0.06, C[2] - R[2] - 0.035], s: [0.15, 0.008, 0.08], top: [1, 1], axes: [[1, 0, 0], [0, 0.97, 0.24], [0, -0.24, 0.97]] });
+    b.ellipsoid({
+      bone: BONE.HEAD,
+      region: REGION.HAT,
+      mask: FEAT.CAP,
+      c: [C[0], C[1] + 0.02, C[2]],
+      r: grow(0.014),
+      ...G,
+      keep: (u, v) => v < 0.37,
+    });
+    b.loft({
+      bone: BONE.HEAD,
+      region: REGION.HAT,
+      mask: FEAT.CAP,
+      segs: 8,
+      a0: -PI / 2 - 1.1,
+      arc: 2.2,
+      rings: [
+        { y: C[1] + 0.066, rx: R[0] + 0.012, rz: R[2] + 0.012, cz: C[2], ny: 0.8 },
+        { y: C[1] + 0.058, rx: R[0] + 0.03, rz: R[2] + 0.066, cz: C[2] - 0.004, ny: 1 },
+      ],
+    });
+    // the underside of the visor (seen from below the eyes)
+    b.loft({
+      bone: BONE.HEAD,
+      region: REGION.HAT,
+      mask: FEAT.CAP,
+      segs: 8,
+      a0: -PI / 2 - 1.1,
+      arc: 2.2,
+      rings: [
+        { y: C[1] + 0.061, rx: R[0] + 0.012, rz: R[2] + 0.012, cz: C[2], ny: -1, ao: 0.6 },
+        { y: C[1] + 0.054, rx: R[0] + 0.03, rz: R[2] + 0.066, cz: C[2] - 0.004, ny: -1, ao: 0.75 },
+      ],
+    });
   }
-  // hood (up): a larger shell open at the face
+  // hood (up): a larger shell open at the face, and its darker inside
+  const hoodKeep = (u, v) => !(front(u) > 0.55 && v > 0.22) && v < 0.86;
   b.ellipsoid({
     bone: BONE.HEAD,
     region: REGION.TOP,
     mask: FEAT.HOOD,
     c: [C[0], C[1] - 0.004, C[2] + 0.012],
     r: [R[0] + 0.035, R[1] + 0.03, R[2] + 0.03],
-    su: hu,
-    sv: hv,
-    keep: (u, v) => !(-Math.sin(u * TAU) > 0.55 && v > 0.22) && v < 0.86,
-    aoAt: (u, v) => (-Math.sin(u * TAU) > 0.3 ? 0.7 : 1),
+    su: lod === 0 ? 16 : G.su,
+    sv: lod === 0 ? 10 : G.sv || 3,
+    keep: hoodKeep,
+    aoAt: (u) => (front(u) > 0.3 ? 0.75 : 1),
   });
+  if (lod < 2)
+    b.ellipsoid({
+      bone: BONE.HEAD,
+      region: REGION.TOP,
+      mask: FEAT.HOOD,
+      c: [C[0], C[1] - 0.004, C[2] + 0.012],
+      r: [R[0] + 0.022, R[1] + 0.02, R[2] + 0.02],
+      su: lod === 0 ? 16 : G.su,
+      sv: lod === 0 ? 10 : G.sv || 3,
+      inward: true,
+      keep: hoodKeep,
+      aoAt: () => 0.45,
+    });
   // tricorn of "Peter I": a flat crown with three upturned brims
   if (lod < 2) {
     b.loft({
@@ -947,7 +1460,7 @@ function head(b, lod) {
       region: REGION.HAT,
       mask: FEAT.TRICORN | FEAT.WIG,
       segs: 3,
-      a0: Math.PI / 2,
+      a0: PI / 2,
       capTop: true,
       rings: [
         { y: C[1] + 0.075, rx: 0.2, rz: 0.2, cz: C[2], mask: FEAT.TRICORN },
@@ -961,17 +1474,19 @@ function head(b, lod) {
       bone: BONE.HEAD,
       region: REGION.HAT,
       mask: FEAT.SCARF,
-      segs: lod === 0 ? 10 : 5,
+      segs: lod === 0 ? 14 : 6,
       capTop: lod === 0,
       capBottom: lod === 0,
       rings: [
-        { y: -0.03, rx: 0.088, rz: 0.084, cz: 0.012 },
-        { y: 0.02, rx: 0.08, rz: 0.078, cz: 0.008 },
-        { y: 0.065, rx: 0.068, rz: 0.066, cz: 0.006 },
+        { y: -0.03, rx: 0.09, rz: 0.086, cz: 0.012, ao: 0.85 },
+        { y: 0.005, rx: 0.088, rz: 0.084, cz: 0.01 },
+        { y: 0.04, rx: 0.08, rz: 0.078, cz: 0.008 },
+        { y: 0.07, rx: 0.068, rz: 0.066, cz: 0.006, ao: 0.9 },
       ],
     });
     // the scarf's hanging end in front
-    b.box({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, c: [-0.05, 0.3, -0.115], s: [0.06, 0.2, 0.014] });
+    if (lod === 0) b.rbox({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, c: [-0.05, 0.3, -0.128], s: [0.065, 0.2, 0.016], sq: 5, segs: 8, ringMorph: torsoMorph });
+    else b.box({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, c: [-0.05, 0.3, -0.128], s: [0.06, 0.2, 0.014], morph: torsoMorph });
   }
 }
 
@@ -983,14 +1498,23 @@ function skirt(b, lod) {
     region: REGION.SKIRT,
     mask: FEAT.SKIRT,
     segs: s,
-    a0: Math.PI / 2,
+    a0: PI / 2,
     capBottom: false,
     rings:
-      lod < 2
+      lod === 0
         ? [
-            { y: 0.08, rx: 0.17, rz: 0.112, cz: 0.006, f: [0.018, 0.002, 0], h: [0.045, 0.05, -0.03] },
-            { y: -0.02, rx: 0.183, rz: 0.122, cz: 0.012, f: [0.024, 0.006, 0.004], h: [0.045, 0.045, -0.01] },
-            { y: -0.2, rx: 0.195, rz: 0.14, cz: 0.01, f: [0.018, 0.006, 0], h: [0.04, 0.04, 0] },
+            { y: 0.08, rx: 0.17, rz: 0.112, cz: 0.006, f: [0.018, 0.002, 0], h: [0.045, 0.05, -0.03], sq: 2.2 },
+            { y: -0.02, rx: 0.184, rz: 0.126, cz: 0.01, f: [0.024, 0.006, 0.004], h: [0.045, 0.045, -0.01], sq: 2.7 },
+            { y: -0.12, rx: 0.19, rz: 0.134, cz: 0.01, f: [0.021, 0.006, 0.002], h: [0.042, 0.042, -0.004], sq: 2.7 },
+            { y: -0.22, rx: 0.196, rz: 0.14, cz: 0.01, f: [0.018, 0.006, 0], h: [0.04, 0.04, 0], sq: 2.5 },
+            { y: -0.32, rx: 0.201, rz: 0.146, cz: 0.008, f: [0.015, 0.005, 0], h: [0.037, 0.037, 0], sq: 2.3 },
+            { y: -0.4, rx: 0.206, rz: 0.151, cz: 0.006, f: [0.012, 0.004, 0], h: [0.035, 0.035, 0], ao: 0.9, sq: 2.2 },
+          ]
+        : lod === 1
+        ? [
+            { y: 0.08, rx: 0.17, rz: 0.112, cz: 0.006, f: [0.018, 0.002, 0], h: [0.045, 0.05, -0.03], sq: 2.2 },
+            { y: -0.02, rx: 0.184, rz: 0.126, cz: 0.01, f: [0.024, 0.006, 0.004], h: [0.045, 0.045, -0.01], sq: 2.7 },
+            { y: -0.2, rx: 0.195, rz: 0.14, cz: 0.01, f: [0.018, 0.006, 0], h: [0.04, 0.04, 0], sq: 2.5 },
             { y: -0.4, rx: 0.205, rz: 0.15, cz: 0.006, f: [0.012, 0.004, 0], h: [0.035, 0.035, 0] },
           ]
         : [
@@ -1000,6 +1524,47 @@ function skirt(b, lod) {
   });
 }
 
+/**
+ * A strap lying on the torso: flat strips between points from `onTorso`, facing away from the body, following its
+ * female and heavy shapes.
+ */
+function ribbon(b, mask, pts, width) {
+  const nrm = (p) => {
+    const [rx, rz, cz] = torsoAt(p[1]);
+    // a point above the ring's outline lies on top of the shoulder
+    const q = (p[0] / rx) ** 2 + ((p[2] - cz) / rz) ** 2;
+    if (q < 0.9) return [0, 1, 0];
+    const n = [p[0] / (rx * rx), 0, (p[2] - cz) / (rz * rz)];
+    const l = Math.hypot(n[0], n[2]) || 1;
+    return [n[0] / l, 0, n[2] / l];
+  };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const q = pts[i + 1];
+    const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const len = Math.hypot(d[0], d[1], d[2]) || 1e-3;
+    const ay = d.map((x) => x / len);
+    const n0 = nrm(p);
+    const n1 = nrm(q);
+    let az = [n0[0] + n1[0], n0[1] + n1[1], n0[2] + n1[2]];
+    const dp = az[0] * ay[0] + az[1] * ay[1] + az[2] * ay[2];
+    az = [az[0] - dp * ay[0], az[1] - dp * ay[1], az[2] - dp * ay[2]];
+    const zl = Math.hypot(az[0], az[1], az[2]) || 1;
+    az = az.map((x) => x / zl);
+    const ax = [ay[1] * az[2] - ay[2] * az[1], ay[2] * az[0] - ay[0] * az[2], ay[0] * az[1] - ay[1] * az[0]];
+    b.box({
+      bone: BONE.TORSO,
+      region: REGION.STRAP,
+      mask,
+      c: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2],
+      s: [width, len + 0.012, 0.004],
+      axes: [ax, ay, az],
+      skip: [0, 1, 2, 3, 5],
+      morph: torsoMorph,
+    });
+  }
+}
+
 /** Bags, backpacks, phones, cups, flags. */
 function accessories(b, lod) {
   if (lod === 2) {
@@ -1007,60 +1572,53 @@ function accessories(b, lod) {
     b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CUBE, c: [0, 0.27, 0.33], s: [0.42, 0.42, 0.4] });
     return;
   }
-  // backpack, with a softer top
-  b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.21, 0.175], s: [0.27, 0.34, 0.13], top: [0.9, 0.8] });
-  if (lod === 0) {
-    b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.12, 0.25], s: [0.2, 0.14, 0.04], ao: 0.85 });
-    // straps over the shoulders
-    for (const side of [-1, 1]) {
-      b.box({ bone: BONE.TORSO, region: REGION.STRAP, mask: FEAT.BACKPACK, c: [side * 0.095, 0.3, -0.118], s: [0.035, 0.16, 0.012], axes: [[1, 0, 0], [0, 0.97, -0.24], [0, 0.24, 0.97]] });
-      b.box({ bone: BONE.TORSO, region: REGION.STRAP, mask: FEAT.BACKPACK, c: [side * 0.1, 0.4, 0.0], s: [0.04, 0.012, 0.2] });
+  const near = lod === 0;
+  // backpack: a soft rounded body with a front pocket
+  const BACK = [0, 0, 0.003];
+  const BACKH = [0, 0, 0.016];
+  if (near) {
+    b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.21, 0.18], s: [0.27, 0.34, 0.13], top: [0.9, 0.8], sq: 4, segs: 14, mf: BACK, mh: BACKH });
+    b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.13, 0.252], s: [0.2, 0.15, 0.04], sq: 4, segs: 10, mf: BACK, mh: BACKH });
+    // straps over the shoulders, lying on the body
+    for (const sd of [-1, 1]) {
+      ribbon(b, FEAT.BACKPACK | FEAT.CHILD_BAG, [onTorso(sd * 0.085, 0.34, 1), onTorso(sd * 0.105), onTorso(sd * 0.105, 0.35, -1), onTorso(sd * 0.112, 0.25, -1), onTorso(sd * 0.13, 0.14, -1)], 0.036);
     }
+  } else {
+    b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.21, 0.177], s: [0.27, 0.34, 0.13], top: [0.9, 0.8] });
   }
   // a child's school backpack, smaller and higher
-  b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CHILD_BAG, c: [0, 0.23, 0.165], s: [0.24, 0.26, 0.11] });
+  if (near) b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CHILD_BAG, c: [0, 0.23, 0.17], s: [0.24, 0.26, 0.11], sq: 5, segs: 12, mf: BACK, mh: BACKH });
+  else b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CHILD_BAG, c: [0, 0.23, 0.167], s: [0.24, 0.26, 0.11] });
   // the courier's cube backpack
-  b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CUBE, c: [0, 0.27, 0.33], s: [0.44, 0.44, 0.42], faceRegion: (fi) => (fi === 2 ? REGION.BAG : REGION.BAG) });
-  // shoulder bag on the left hip, strap across the chest from the right shoulder
-  b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.SHOULDERBAG, c: [-0.2, -0.04, -0.01], s: [0.065, 0.2, 0.25], top: [0.9, 0.95] });
-  if (lod === 0) {
-    const strap = [
-      [0.16, 0.38, 0.0],
-      [0.12, 0.33, -0.106],
-      [0.0, 0.2, -0.124],
-      [-0.13, 0.07, -0.112],
-      [-0.2, 0.06, -0.02],
-    ];
-    for (let i = 0; i < strap.length - 1; i++) {
-      const p = strap[i];
-      const q = strap[i + 1];
-      const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-      const len = Math.hypot(d[0], d[1], d[2]);
-      const ay = d.map((x) => x / len);
-      // the strap lies on the body: its normal points away from the torso axis
-      let nx = (p[0] + q[0]) / 2;
-      let nz = (p[2] + q[2]) / 2;
-      const nl = Math.hypot(nx, nz) || 1;
-      nx /= nl;
-      nz /= nl;
-      // x axis of the box = normal x y
-      const ax = [ay[1] * nz - ay[2] * 0, ay[2] * nx - ay[0] * nz, ay[0] * 0 - ay[1] * nx];
-      const al = Math.hypot(ax[0], ax[1], ax[2]) || 1;
-      b.box({
-        bone: BONE.TORSO,
-        region: REGION.STRAP,
-        mask: FEAT.SHOULDERBAG,
-        c: [(p[0] + q[0]) / 2 + nx * 0.004, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 + nz * 0.004],
-        s: [0.035, len + 0.01, 0.006],
-        axes: [[ax[0] / al, ax[1] / al, ax[2] / al], ay, [nx, 0, nz]],
-        skip: [0, 1, 2, 3, 5],
-      });
-    }
+  if (near) b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CUBE, c: [0, 0.27, 0.332], s: [0.44, 0.44, 0.42], sq: 10, segs: 16, mf: BACK, mh: BACKH });
+  else b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.CUBE, c: [0, 0.27, 0.332], s: [0.44, 0.44, 0.42] });
+  // shoulder bag on the left hip (clear of the hem, which is wider on women and heavy people), strap across the
+  // chest and the back from the right shoulder
+  if (near) b.rbox({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.SHOULDERBAG, c: [-0.214, -0.04, -0.01], s: [0.065, 0.2, 0.25], top: [0.9, 0.95], sq: 5, segs: 12, mf: [0, 0, 0, -0.024], mh: [0, 0, 0, -0.05] });
+  else b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.SHOULDERBAG, c: [-0.214, -0.04, -0.01], s: [0.065, 0.2, 0.25], top: [0.9, 0.95] });
+  if (near) {
+    const top = onTorso(0.125);
+    const tail = (sd) => [top, onTorso(0.11, 0.37, sd), onTorso(0.06, 0.3, sd), onTorso(0.0, 0.22, sd), onTorso(-0.07, 0.14, sd), onTorso(-0.13, 0.07, sd), onTorso(-0.17, 0.03, sd)];
+    ribbon(b, FEAT.SHOULDERBAG, tail(-1), 0.034);
+    ribbon(b, FEAT.SHOULDERBAG, tail(1), 0.034);
   }
-  // a bag held in the left hand
-  b.box({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.2, 0.0], s: [0.1, 0.26, 0.32], top: [0.85, 0.95] });
-  if (lod === 0) {
-    b.box({ bone: BONE.HAND_L, region: REGION.STRAP, mask: FEAT.HANDBAG, c: [0, -0.06, 0], s: [0.015, 0.08, 0.12] });
+  // a bag held in the left hand, by its handles
+  if (near) {
+    b.rbox({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.2, 0.0], s: [0.1, 0.26, 0.32], top: [0.85, 0.95], sq: 5, segs: 12 });
+    b.tube({
+      bone: BONE.HAND_L,
+      region: REGION.STRAP,
+      mask: FEAT.HANDBAG,
+      segs: 5,
+      open: true,
+      path: [
+        [0, -0.075, -0.07, 0.007],
+        [0, -0.035, -0.045, 0.007],
+        [0, -0.015, 0, 0.007],
+        [0, -0.035, 0.045, 0.007],
+        [0, -0.075, 0.07, 0.007],
+      ],
+    });
     // phone in the right hand, screen towards the face
     b.box({ bone: BONE.HAND_R, region: REGION.PHONE, mask: FEAT.PHONE, c: [0.004, -0.1, -0.02], s: [0.008, 0.15, 0.072] });
     // paper cup in the left hand
@@ -1077,12 +1635,14 @@ function accessories(b, lod) {
         { y: -0.02, rx: 0.036, rz: 0.036, cz: -0.04 },
       ],
     });
+  } else {
+    b.box({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.2, 0.0], s: [0.1, 0.26, 0.32], top: [0.85, 0.95] });
   }
   // guide's flag on a stick in the right hand, past the fingers (-y), so up when the arm is raised
   b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.FLAG, c: [0, -0.24, -0.04], s: [0.014, 0.56, 0.014] });
   b.box({ bone: BONE.HAND_R, region: REGION.ACC, mask: FEAT.FLAG, c: [0.0, -0.42, -0.17], s: [0.006, 0.18, 0.25] });
   // broom: a long handle with a bundle of twigs
-  if (lod === 0) {
+  if (near) {
     b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.BROOM, c: [0, -0.35, 0.02], s: [0.025, 1.3, 0.025] });
     b.box({ bone: BONE.HAND_R, region: REGION.ACC, mask: FEAT.BROOM, c: [0, -1.08, 0.02], s: [0.07, 0.4, 0.2], top: [0.3, 0.3] });
   }
@@ -1098,7 +1658,7 @@ function capsule(b) {
     bone: BONE.PELVIS,
     region: REGION.TOP,
     segs: 6,
-    a0: Math.PI / 2,
+    a0: PI / 2,
     capTop: true,
     capBottom: true,
     rings: [
@@ -1133,6 +1693,7 @@ export function buildFigure(lod) {
   }
   pelvis(b, lod);
   torso(b, lod);
+  collar(b, lod);
   head(b, lod);
   for (const side of [-1, 1]) {
     leg(b, lod, side);
