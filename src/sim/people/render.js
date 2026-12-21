@@ -377,13 +377,16 @@ function poseCode(lod) {
   int pedFlags = int(round(iD.x));
   // the peaked cap is CAP and TRICORN together (model.js pieceShown): then neither the baseball cap nor the tricorn
   bool pedPeak = (pedFlags & ${FEAT.PEAKED}) == ${FEAT.PEAKED};
-  ${lod > 0 ? `if (pedPeak) pedFlags = (pedFlags & ~${FEAT.TRICORN}) | ${FEAT.BEANIE}; else if ((pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
+  // further away the headscarf and the baseball cap are a knitted hat; the peaked cap has its own far shape
+  ${lod > 0 ? `if (!pedPeak && (pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
   bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
   if (pedMask == ${FEAT.PEAKED}) pedHidden = !pedPeak;
   else if (pedPeak && (pedMask == ${FEAT.CAP} || (pedMask & ${FEAT.TRICORN}) != 0)) pedHidden = true;
   // a headscarf covers all the hair
   if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;
   vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
+  // under the peaked service cap the bun is worn low, at the nape (look.js serviceHair)
+  if (pedPeak && pedMask == ${FEAT.HAIR_BUN}) pedP += vec3(0.0, -0.112, 0.018);
   // a jacket that covers the hips (the hips slot carries the top's colour and there is no coat tail): its hem
   // drops over the tops of the thighs, and the pelvis under it shows the trousers
   bool pedLong = ${lod < 3 ? 'true' : 'false'} && (pedFlags & ${FEAT.SKIRT}) == 0 && pedSlot(${REGION.HIPS}) == pedSlot(${REGION.TOP});
@@ -429,12 +432,38 @@ function poseCode(lod) {
   pedLocal += normal * pedInfl * iC.x / 1.75;
   if (pedBone == ${BONE.SKIRT}) {
     // a sitter's coat or skirt lies along the thighs and falls from the knees over the shins
-    if (pedSkirt.z < 0.0 && pedLocal.y < -pedSkirt.y) {
-      mat3 pedKr = pedRx(pedSkirt.z);
-      // the hem gathers round the shins instead of flaring out like a bell
-      float pedHem = clamp((-pedSkirt.y - pedLocal.y) / 0.3, 0.0, 1.0);
-      pedLocal = vec3(pedLocal.x * (1.0 - 0.25 * pedHem), -pedSkirt.y, 0.0) + pedKr * vec3(0.0, pedLocal.y + pedSkirt.y, pedLocal.z * (1.0 - 0.15 * pedHem));
-      pedN = pedKr * pedN;
+    if (pedSkirt.z < 0.0) {
+      // on the lap the cloth lies on the thighs: its front (on top once turned along them) follows the two of them,
+      // dipping between them, down to the hem, which closes on them; its back, sat on, is pressed flat. Without
+      // this the bell turned forward is a round cushion over the lap, open at the knees
+      float pedLap = clamp(-pedSkirt.z / 1.5, 0.0, 1.0) * clamp(-pedP.y / 0.15, 0.0, 1.0);
+      float pedKh2 = iC.x / 1.75;
+      float pedU = clamp(-pedLocal.y / pedSkirt.y, 0.0, 1.0);
+      // the thigh under this point (pose: hip joints apart by the hips, splayed a little; model.js leg): its axis
+      // from the middle and its radius with the trousers and this cloth's thickness
+      float pedXt = (0.088 * mix(1.0, 1.12, iC.z) + 0.02 * pedU) * pedKh2;
+      float pedRt = (mix(0.096, 0.062, pedU) + 0.018 * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0) * (1.0 - pedU)) * pedKh2 + 0.046 + 0.03 * iD.w;
+      // the cloth bridges the gap between the thighs, falls round their outer sides
+      float pedDx = max(abs(pedLocal.x) - pedXt, 0.0);
+      float pedTop = sqrt(max(pedRt * pedRt - pedDx * pedDx, 0.0)) - 0.006 * (1.0 - smoothstep(0.0, pedXt, abs(pedLocal.x)));
+      float pedKx = 1.0 - 0.06 * pedLap;
+      pedLocal.x *= pedKx;
+      if (pedLocal.z < 0.0) pedLocal.z = mix(pedLocal.z, -max(pedTop, -0.3 * pedLocal.z), pedLap);
+      else {
+        pedLocal.z *= 1.0 - 0.6 * pedLap;
+        pedN = normalize(pedN / vec3(pedKx, 1.0, 1.0 - 0.6 * pedLap));
+      }
+      if (pedLocal.y < -pedSkirt.y) {
+        mat3 pedKr = pedRx(pedSkirt.z);
+        // beyond the knees the hem falls as a sheet before the shins, gathered to the width of the knees, instead
+        // of a bell round them
+        float pedOver = -pedSkirt.y - pedLocal.y;
+        float pedHem = clamp(pedOver / 0.3, 0.0, 1.0);
+        float pedFall = smoothstep(0.0, 0.12, pedOver) * pedLap;
+        float pedZ = mix(pedLocal.z, -0.085 * iC.x / 1.75 + 0.35 * pedLocal.z, pedFall);
+        pedLocal = vec3(pedLocal.x * (1.0 - 0.25 * pedHem), -pedSkirt.y, 0.0) + pedKr * vec3(0.0, pedLocal.y + pedSkirt.y, pedZ);
+        pedN = pedKr * normalize(pedN / vec3(1.0, 1.0, mix(1.0, 0.35, pedFall)));
+      }
     }
     mat3 pedSr = pedRx(pedSkirt.x);
     pedLocal = pedSr * pedLocal;
@@ -449,7 +478,7 @@ function poseCode(lod) {
     // a sitter puts the bag held in the hand on the seat beside the left hip (the hand goes to the lap)
     float pedKs = smoothstep(0.35, 0.9, iB.z);
     float pedKh = iC.x / 1.75;
-    vec3 pedOn = vec3(-0.3 * pedKh, 0.45 * mix(1.0, 0.85, iC.w) + 0.33 * pedSc.y, 0.02);
+    vec3 pedOn = vec3(-0.3 * pedKh, 0.45 * mix(1.0, 0.85, iC.w) + 0.28 * pedSc.y, 0.02);
     pedBody = mix(pedBody, pedLocal + pedOn, pedKs);
     pedN = normalize(mix(pedN, pedN0, pedKs));
   }

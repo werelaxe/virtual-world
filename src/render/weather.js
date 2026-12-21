@@ -571,7 +571,8 @@ export default {
 
     /* ---- what is overhead; lamps ---- */
     const cam = camera.position;
-    const active = rain > 0.004 || snow > 0.004 || wetness > 0.01;
+    // (the winter ground reads the map too: the kerbs of the snow-covered streets)
+    const active = rain > 0.004 || snow > 0.004 || wetness > 0.01 || cover > 0.003;
     if (active) {
       state.cover.update(cam.x, cam.z, engine && engine.shot ? 6000 : 1500);
       // a picture waits for the map (bounded: tiles that keep streaming keep it busy)

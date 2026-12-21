@@ -1469,6 +1469,61 @@ function hair(b, lod, G) {
   b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_BUN, c: [0, C[1] + 0.068, C[2] + 0.086], r: [0.04, 0.034, 0.037], su: lod === 0 ? 8 : 5, sv: lod === 0 ? 5 : 3 });
 }
 
+/**
+ * The peaked cap of the middle and far levels (18 m and beyond), the silhouette of the close one in a few dozen
+ * triangles: the black band round the head a finger above the brows, the crown flaring out wider than the head to
+ * a flat top raised at the front (the hat colour: navy, or the cadets' white summer top) and the black peak tipped
+ * down over the eyes. Columns start straight ahead, so the peak sits on them.
+ */
+function peakedFar(b, lod) {
+  const C = HC;
+  const su = lod === 1 ? 8 : 6;
+  const front = (u) => -Math.sin(u * TAU);
+  const uAt = (j) => 0.75 + j / su;
+  const vb = 0.375;
+  // over the hair (the coarse shells sag between their columns: a little more room than the close cap)
+  const tb = (u) => 0.0135 - 0.0065 * sstep(0.3, 0.6, front(u));
+  const cz = C[2] + 0.004;
+  const yTop = headAt(0, vb, tb(0))[1] + 0.04;
+  const bot = [];
+  const top = [];
+  const rim = [];
+  for (let j = 0; j < su; j++) {
+    const u = uAt(j);
+    const p = headAt(u, vb, tb(u));
+    bot.push(p);
+    top.push([C[0] + (p[0] - C[0]) * 1.07, p[1] + 0.04, cz + (p[2] - cz) * 1.07]);
+    const a = u * TAU;
+    rim.push([C[0] + 0.12 * Math.cos(a), yTop + 0.034 + 0.014 * front(u), cz + 0.01 + 0.133 * Math.sin(a)]);
+  }
+  const mf = lod < 2 ? headFem : null;
+  const flat = (p) => [p[0] - C[0], 0, p[2] - C[2]];
+  const cap = { bone: BONE.HEAD, mask: FEAT.PEAKED, closed: true, mf };
+  strips(b, { ...cap, region: REGION.EYE, out: flat, rows: [{ pts: bot, ao: 0.85 }, { pts: top }] });
+  strips(b, { ...cap, region: REGION.HAT, out: (p) => [p[0] - C[0], -0.05, p[2] - cz], rows: [{ pts: top, ao: 0.62 }, { pts: rim, ao: 0.85 }] });
+  strips(b, { ...cap, region: REGION.HAT, out: () => [0, 1, 0], rows: [{ pts: rim }, { pts: [[C[0], yTop + 0.05, cz + 0.012]] }] });
+  // the peak over the three front columns, 38 degrees below the level, its top and its underside
+  const root = [];
+  const tip = [];
+  const under = [];
+  for (let k = -1; k <= 1; k++) {
+    const p = bot[(k + su) % su];
+    const s = k * 0.8;
+    let dx = (p[0] - C[0]) * 0.45;
+    let dz = (p[2] - C[2]) * 0.45 - 0.06;
+    const l = Math.hypot(dx, dz);
+    dx /= l;
+    dz /= l;
+    const L = 0.058 * Math.sqrt(1 - 0.7 * s * s);
+    root.push([p[0], p[1] + 0.003, p[2]]);
+    tip.push([p[0] + dx * L * 0.79, p[1] + 0.003 - L * 0.62, p[2] + dz * L * 0.79]);
+    under.push([p[0] - dx * 0.002, p[1] - 0.001, p[2] - dz * 0.002]);
+  }
+  const peak = { bone: BONE.HEAD, mask: FEAT.PEAKED, region: REGION.EYE, mf };
+  strips(b, { ...peak, out: () => [0, 1, -0.4], rows: [{ pts: root }, { pts: tip }] });
+  strips(b, { ...peak, out: () => [0, -1, 0.3], rows: [{ pts: under, ao: 0.5 }, { pts: tip.map((p) => [p[0], p[1] - 0.004, p[2]]), ao: 0.62 }] });
+}
+
 /** Knitted hats, headscarves, caps, hoods (with an inside), the tricorn and scarves. */
 function hats(b, lod, G) {
   const C = HC;
@@ -1509,7 +1564,7 @@ function hats(b, lod, G) {
       deform: headDeform,
       keep: (u, v) => v < (front(u) > 0.45 ? 0.33 : 0.8),
     });
-  // (both caps are a beanie further away, see render.js)
+  // (the baseball cap is a beanie further away, see render.js; the peaked cap keeps its shape: peakedFar)
   if (lod === 0) {
     const su = 16;
     const FRONT = 12; // the column at u = 0.75, straight ahead
@@ -1595,7 +1650,7 @@ function hats(b, lod, G) {
       punder.push([p[0] - dx * 0.002, p[1], p[2] - dz * 0.002]);
     }
     visor(b, { root: proot, tip: ptip, under: punder, thick: 0.003, arch: 0, centre: C, region: REGION.EYE, mask: FEAT.PEAKED });
-  }
+  } else peakedFar(b, lod);
   // hood (up): a roomy shell with a peak at the back, closed under the chin (the jacket zipped up to it),
   // open round the face, which a thick rolled rim frames (fur on the coldest days: render.js), and its dark
   // inside; its lower edge flares onto the collar and the shoulders, so no neck shows between hood and coat
@@ -1861,9 +1916,9 @@ function accessories(b, lod) {
     ribbon(b, FEAT.SHOULDERBAG, tail(-1), 0.034);
     ribbon(b, FEAT.SHOULDERBAG, tail(1), 0.034);
   }
-  // a bag held in the left hand, by its handles
+  // a bag held in the left hand, by its handles: a handbag of about 27 x 21 x 9 cm
   if (near) {
-    b.rbox({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.2, 0.0], s: [0.1, 0.26, 0.32], top: [0.85, 0.95], sq: 5, segs: 12 });
+    b.rbox({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.175, 0.0], s: [0.09, 0.21, 0.27], top: [0.85, 0.95], sq: 5, segs: 12 });
     b.tube({
       bone: BONE.HAND_L,
       region: REGION.STRAP,
@@ -1895,7 +1950,7 @@ function accessories(b, lod) {
       ],
     });
   } else {
-    b.box({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.2, 0.0], s: [0.1, 0.26, 0.32], top: [0.85, 0.95] });
+    b.box({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.175, 0.0], s: [0.09, 0.21, 0.27], top: [0.85, 0.95] });
   }
   // guide's flag on a stick in the right hand, past the fingers (-y), so up when the arm is raised
   b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.FLAG, c: [0, -0.24, -0.04], s: [0.014, 0.56, 0.014] });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { MAT, MAT_COUNT, GROUND_MATERIALS, materialName, roadMat, areaMat, wayTier, dominantAngle, angleByte } from '../src/world/roads/surfaces.js';
 import { difference, intersection, union, bufferLines, bufferPolygons } from '../src/world/roads/clipping.js';
 import { buildTerrain, kerbLines, GROUND_KIND } from '../src/world/geom/terrain.js';
-import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPolyline } from '../src/world/roads/street.js';
+import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPolyline, trackNeighbours } from '../src/world/roads/street.js';
 import { classify } from '../src/world/geom/grid.js';
 import { QueryStore } from '../src/world/query.js';
 import { Ground } from '../src/world/ground.js';
@@ -347,6 +347,43 @@ describe('buildStreet', () => {
     expect(more.covers).toBeGreaterThan(stats.covers);
     // deterministic
     expect(buildStreet(tile, { i: 0, j: 0, ...CITY }).stats).toEqual(stats);
+  });
+});
+
+describe('double tram lines', () => {
+  it('finds the other track beside a track, only when it runs alongside', () => {
+    const pts = [0, 0, 10, 0, 20, 0];
+    const nb = trackNeighbours(pts, [[0, 3.6, 25, 3.6], [0, -12, 25, -12], [5, -1, 5, -4]], 2.4, 5.2);
+    expect(Array.from(nb.left)).toEqual([3.6, 3.6, 3.6].map((v) => Math.fround(v)));
+    // the far track is beyond reach, the one that crosses at a right angle is a junction
+    expect(Array.from(nb.right)).toEqual([0, 0, 0]);
+  });
+
+  it('paves the strip between the two tracks of a double line, without a gap down the middle', () => {
+    const tile = streetTile();
+    // a second track 3.6 m north of the first (axes at n = 105.5 and 109.1)
+    tile.rails = [...tile.rails, { id: 10, k: 'tram', s0: 0, pl: [0, 10910, 25000, 10910] }];
+    const { mesh } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+    const A = mesh.attributes;
+    let fill = 0;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.TRACKBED || A.aGround[v * 4 + 1] !== 1) continue;
+      fill++;
+      const n = -A.position[v * 3 + 2];
+      lo = Math.min(lo, n);
+      hi = Math.max(hi, n);
+    }
+    expect(fill).toBeGreaterThan(0);
+    // the beds reach 1.1 m from each axis; the fills cover from there to just past the middle (107.3)
+    expect(lo).toBeCloseTo(105.5 + 1.1, 3);
+    expect(hi).toBeCloseTo(109.1 - 1.1, 3);
+    // a single track gets no fill
+    const single = buildStreet(streetTile(), { i: 0, j: 0, ...CITY }).mesh;
+    for (let v = 0; v < single.count; v++) {
+      if (single.attributes.aGround[v * 4] === DECAL.TRACKBED) expect(single.attributes.aGround[v * 4 + 1]).toBe(0);
+    }
   });
 });
 

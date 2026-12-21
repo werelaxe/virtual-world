@@ -92,6 +92,19 @@ describe('figure geometry', () => {
     expect(visibleTriangles(f, FEAT.PONYTAIL)).toBeGreaterThan(plain + 50);
   });
 
+  it('keeps the peaked service cap a cap further away (not a beanie): its own piece at levels 1 and 2', () => {
+    for (const l of [1, 2]) {
+      const f = figs[l];
+      const plain = visibleTriangles(f, 0);
+      const peaked = visibleTriangles(f, FEAT.PEAKED) - plain;
+      // crown, dark band and peak: a few dozen triangles, shown only for the peaked cap
+      expect(peaked).toBeGreaterThan(20);
+      expect(peaked).toBeLessThan(l === 1 ? 160 : 60);
+      expect(visibleTriangles(f, FEAT.CAP) - plain).toBe(0);
+      expect(visibleTriangles(f, FEAT.TRICORN) - plain).toBe(0);
+    }
+  });
+
   it('keeps every mask and flag an integer a float32 holds exactly (the shader rounds without +0.5)', () => {
     for (const v of Object.values(FEAT)) expect(v).toBeLessThan(2 ** 24);
     let all = 0;
@@ -212,6 +225,28 @@ describe('clothing', () => {
         if (f & (FEAT.SCARF | FEAT.HOOD)) expect(f & FEAT.COLLAR).toBe(0);
       }
     }
+  });
+
+  it('ties hair back under the peaked service cap: a low bun or short hair, never loose long hair', () => {
+    let women = 0;
+    let buns = 0;
+    for (let s = 0; s < 400; s++) {
+      for (const kind of [KIND.POLICE, KIND.CADET]) {
+        for (const w of [summer, winter]) {
+          const out = dress(kind, w, s).out;
+          const f = out[LAYOUT.FLAGS];
+          expect(f & FEAT.PEAKED).toBe(FEAT.PEAKED);
+          expect(f & (FEAT.HAIR_LONG | FEAT.PONYTAIL)).toBe(0);
+          if (out[LAYOUT.FEM] > 0.5) {
+            women++;
+            expect(f & (FEAT.HAIR_BUN | FEAT.HAIR_SHORT)).not.toBe(0);
+            if (f & FEAT.HAIR_BUN) buns++;
+          }
+        }
+      }
+    }
+    expect(women).toBeGreaterThan(50);
+    expect(buns).toBeGreaterThan(women * 0.3);
   });
 
   it('gives children child proportions and the elderly a stoop; packs colours', () => {

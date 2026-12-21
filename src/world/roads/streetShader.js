@@ -129,9 +129,11 @@ const COLOR = /* glsl */ `
     // rust and dirt along the rails
     float byRail = 1.0 - smoothstep(0.0, 0.22, abs(ax - 0.77));
     sCol = mix(sCol, vec3(0.06, 0.04, 0.03), byRail * 0.55);
-    sA = 1.0 - smoothstep(1.12, 1.3, ax + (sN - 0.5) * 0.25);
+    // variant 1 paves the strip between the two tracks of a double line: no ragged edge of its own
+    sA = sV == 1 ? 1.0 : 1.0 - smoothstep(1.12, 1.3, ax + (sN - 0.5) * 0.25);
     stRough = setts ? 0.75 : 0.9;
     sWetDark = 0.66;
+    sSnowHide = 0.0;
   } else if (sT == ${DECAL.RAIL}) {
     float y = sUv.y;
     float head = sV == 1 ? 1.0 : smoothstep(-0.38, -0.3 + sF.y, y);
@@ -239,6 +241,15 @@ const COLOR = /* glsl */ `
   stRough = mix(stRough, min(stRough, 0.3), uWetness * (1.0 - step(0.99, sWetDark)) );
   stSky = max(stSky, 0.5 * uWetness);
   float sSnow = smoothstep(0.15, 0.6, uSnow * 1.3 - sN * 0.3);
+  if (sT == ${DECAL.TRACKBED}) {
+    // winter (street.md 9.10): the trams keep their tracks swept, dark and wet, the rails shining; slush lies in
+    // a ridge between the rails and on the strip between two tracks
+    float sRidge = sV == 1 ? 0.7 : 1.0 - smoothstep(0.3, 0.55, abs(sUv.y));
+    float sSl = sRidge * smoothstep(0.38, 0.62, vwNoise2(vec2(sUv.x * 0.45, sUv.y * 2.5) + sSeed) * 0.7 + sN * 0.3);
+    sCol = mix(sCol, mix(sCol * 0.32, vec3(0.16, 0.14, 0.115) * (0.8 + 0.4 * sN), sSl), sSnow);
+    stRough = mix(stRough, mix(0.25, 0.8, sSl), sSnow);
+    stSky = max(stSky, 0.5 * sSnow * (1.0 - sSl));
+  }
   if (sT == ${DECAL.KERB}) {
     sCol = mix(sCol, vec3(0.82, 0.85, 0.9), sSnow);
     stRough = mix(stRough, 0.85, sSnow);

@@ -23,10 +23,33 @@ import {
 export const GRID_CELL = 64;
 /** Signal nodes closer than this along the streets share one controller, metres. */
 const CLUSTER_REACH = 40;
+/**
+ * Controllers whose ways out meet at one node within this distance downstream (a junction drawn as several
+ * parts, like площадь Восстания) share one controller, so that their crossing streams never have green at once.
+ */
+const MERGE_REACH = 45;
+/** An approach that starts within this distance downstream of a node of its own controller is a link inside the junction: no light of its own, metres. */
+const INTERNAL_REACH = 40;
 /** Approaches whose bearings (mod 180) all differ by less than this may share a signal phase, radians. */
 const GROUP_ANGLE = (25 * Math.PI) / 180;
 /** Most phases a controller can have. */
 const MAX_GROUPS = 6;
+/**
+ * Common cycle of the controllers on the main streets (life.md §3.4: 70-110 s on tier A/B, 90-110 on Nevsky),
+ * seconds: one cycle lets consecutive lights keep their offsets, which makes the green wave.
+ */
+const MAIN_CYCLE = 100;
+/** Lowest class rank (tertiary) whose controllers run the common cycle. */
+const MAIN_RANK = 5;
+/** Shortest green of a phase, seconds. */
+const MIN_GREEN = 15;
+/**
+ * Share of the green time the main road gets, by how many class ranks it is above the strongest crossing road
+ * (0, 1, 2, 3+): an avenue against a side street gets about 70 % [E].
+ */
+const MAIN_SHARE = [0.54, 0.6, 0.66, 0.7];
+/** The green wave travels at this share of the main road's speed limit (cruise between signals, life.md §3.4). */
+const WAVE_SPEED = 0.8;
 /** Narrowest lane the layout accepts before it gives up a lane, metres. */
 const MIN_LANE = 2.7;
 /** Narrowest channel per direction that still leaves room for a parking strip, metres. */
@@ -864,11 +887,21 @@ function buildGrid(g, cell) {
  * nodes within 40 m of each other along the streets share it (the two carriageways of an avenue, the stop
  * lines mapped before a junction, the crossings around it).
  *
+ * Controllers whose ways out meet within 45 m downstream (one junction drawn as several parts) are merged too,
+ * and an approach that starts downstream of a node of its own controller (a link inside the junction) gets no
+ * light: a car that entered on green is not stopped again inside the box.
+ *
  * A controller runs a fixed cycle. Its vehicle approaches are sorted into groups: approaches that run parallel
  * or opposite to each other (bearings within 25 degrees mod 180) and whose ways straight on do not cross. A
  * group is one phase, phases follow each other separated by amber and all-red, a controller with a single
- * group gets a pedestrian phase. The offset of the cycle grows with the position of
- * the junction along the main street, which gives a green wave in the direction of the group-0 bearing.
+ * group gets a pedestrian phase. Group 0 is the main road (highest class, then widest); it gets the larger
+ * share of the green by how far its class is above the crossing roads (`MAIN_SHARE`), the crossing phases get
+ * at least 15 s each.
+ *
+ * Controllers on tertiary roads and above run one common cycle (`MAIN_CYCLE`), and the consecutive lights along
+ * a named main street (a *corridor*: Nevsky, Sadovaya, Liteyny, the embankments...) are offset by the distance
+ * along the street over the cruise speed: a green wave in the direction of travel of a one-way street, towards
+ * the centre on a two-way one. Other controllers take their offset from the position along their main bearing.
  *
  * @param {GraphData} g
  * @returns {{count: number, cycle: Float32Array, offset: Float32Array, phase0: Int32Array, phases: Uint8Array,
@@ -879,7 +912,7 @@ function buildGrid(g, cell) {
  *   it, 255 when the node has no controller.
  */
 export function buildSignals(g) {
-  const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
+  const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeName, edgeBridge, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
   const D = E * 2;
   const deCtl = new Int32Array(D).fill(-1);
   const deGroup = new Uint8Array(D).fill(255);
@@ -964,6 +997,55 @@ export function buildSignals(g) {
     }
   }
 
+  /* ---- clusters whose ways out converge: forwards along the traffic, up to MERGE_REACH, never through the
+     lights of another cluster; an uncontrolled junction reached from two clusters merges them */
+  const legs = (n) => {
+    let k = 0;
+    for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) if (drivable(adj[p] >> 1)) k++;
+    return k;
+  };
+  const reachBy = new Int32Array(N).fill(-1);
+  seenBy.fill(-1);
+  for (let n = 0; n < N; n++) {
+    if (!controlled[n]) continue;
+    const root = find(n);
+    let sp = 0;
+    stackN[sp] = n;
+    stackD[sp++] = MERGE_REACH;
+    seenBy[n] = n;
+    seenAt[n] = MERGE_REACH;
+    while (sp > 0) {
+      const cur = stackN[--sp];
+      const left = stackD[sp];
+      for (let p = nodeAdj0[cur]; p < nodeAdj0[cur + 1]; p++) {
+        const o = adj[p];
+        if (!(deFlags[o] & DE.DRIVE)) continue;
+        const e = o >> 1;
+        const rest = left - edgeLen[e];
+        if (rest < 0) continue;
+        const other = o & 1 ? edgeA[e] : edgeB[e];
+        if (seenBy[other] === n && seenAt[other] >= rest) continue;
+        seenBy[other] = n;
+        seenAt[other] = rest;
+        if (controlled[other]) {
+          if (find(other) !== find(root)) continue; // the lights of the next junction
+        } else if (legs(other) >= 3) {
+          const r0 = reachBy[other];
+          if (r0 < 0) reachBy[other] = root;
+          else {
+            const ra = find(r0);
+            const rb = find(root);
+            if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+          }
+        }
+        if (sp < stackN.length) {
+          stackN[sp] = other;
+          stackD[sp++] = rest;
+        }
+      }
+    }
+  }
+
   /* ---- one controller per cluster */
   const ctlOf = new Map();
   const members = [];
@@ -990,6 +1072,9 @@ export function buildSignals(g) {
   const phStart = [];
   const phGreen = [];
   const phBearing = [];
+  const mainName = new Int32Array(C);
+  const mainSpeed = new Float32Array(C);
+  const mainAppr = new Array(C);
   const LOST = AMBER_S + ALL_RED_S;
   const modPi = (a) => {
     a %= Math.PI;
@@ -1034,6 +1119,42 @@ export function buildSignals(g) {
     return (c2 - a + M) % M < span !== (d - a + M) % M < span;
   };
 
+  // is `node` (not controlled) reached from a node of controller `c` within INTERNAL_REACH, backwards along the
+  // traffic, not through other lights and not over the approach `skip` itself? Then the approach that starts
+  // there is a link inside the junction
+  const visit = new Int32Array(N).fill(-1);
+  let stamp = 0;
+  const insideOf = (node, c, skip) => {
+    stamp++;
+    let sp = 0;
+    stackN[sp] = node;
+    stackD[sp++] = INTERNAL_REACH;
+    visit[node] = stamp;
+    while (sp > 0) {
+      const cur = stackN[--sp];
+      const left = stackD[sp];
+      for (let p = nodeAdj0[cur]; p < nodeAdj0[cur + 1]; p++) {
+        const o = adj[p];
+        const e = o >> 1;
+        if (e === skip || !(deFlags[o ^ 1] & DE.DRIVE)) continue; // arrives at cur
+        const rest = left - edgeLen[e];
+        if (rest < 0) continue;
+        const other = o & 1 ? edgeA[e] : edgeB[e];
+        if (controlled[other]) {
+          if (nodeCtl[other] === c) return true;
+          continue;
+        }
+        if (visit[other] === stamp) continue;
+        visit[other] = stamp;
+        if (sp < stackN.length) {
+          stackN[sp] = other;
+          stackD[sp++] = rest;
+        }
+      }
+    }
+    return false;
+  };
+
   for (let c = 0; c < C; c++) {
     const nodes = members[c];
     let sx = 0;
@@ -1065,12 +1186,13 @@ export function buildSignals(g) {
         const from = de & 1 ? edgeB[e] : edgeA[e];
         if (from !== n && nodeCtl[from] === c) continue; // a link inside the junction
         if (from !== n && controlled[from] && find(from) === find(n)) continue;
-        appr.push({ de, rank: classRank[edgeClass[e]], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
+        if (from !== n && !controlled[from] && insideOf(from, c, e)) continue; // ... that starts between its nodes
+        appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
       }
     }
     // Phases: an approach joins a group only when it runs parallel (or opposite) to every member and its way
-    // straight on crosses none of theirs; the main street seeds group 0.
-    appr.sort((a, b) => b.rank - a.rank || a.de - b.de);
+    // straight on crosses none of theirs; the main street (highest class, then the widest) seeds group 0.
+    appr.sort((a, b) => b.rank - a.rank || b.width - a.width || a.de - b.de);
     const groups = [];
     for (const a of appr) {
       a.node = a.de & 1 ? edgeA[a.de >> 1] : edgeB[a.de >> 1];
@@ -1114,7 +1236,8 @@ export function buildSignals(g) {
     if (groups.length === 0) groups.push({ bearing: 0, rank: 0, speed: 11, members: [] });
 
     const top = groups.reduce((m, q) => Math.max(m, q.rank), 0);
-    let cyc = top >= 7 ? 100 : top >= 6 ? 90 : top >= 5 ? 80 : 70;
+    const main = top >= MAIN_RANK;
+    let cyc = main ? MAIN_CYCLE : top >= 4 ? 80 : 70;
     const n = groups.length;
     const green = new Array(n);
     if (n === 1) {
@@ -1122,24 +1245,42 @@ export function buildSignals(g) {
       const ped = Math.max(18, Math.min(30, 8 + widest * 1.2));
       green[0] = cyc - 2 * LOST - ped;
     } else {
-      cyc += 10 * (n - 2);
-      const low = groups.reduce((m, q) => Math.min(m, q.rank), 99);
-      const weight = groups.map((q) => 1 + Math.min(2, 0.5 * (q.rank - low)));
+      if (!main) cyc += 10 * (n - 2);
       const avail = cyc - n * LOST;
-      const total = weight.reduce((s, w) => s + w, 0);
+      // the main road takes its share by how far its class is above the strongest crossing road, the crossing
+      // phases share the rest by their classes, each at least MIN_GREEN
+      let other = 0;
+      let low = 99;
+      for (let k = 1; k < n; k++) {
+        other = Math.max(other, groups[k].rank);
+        low = Math.min(low, groups[k].rank);
+      }
+      const share = MAIN_SHARE[Math.max(0, Math.min(3, groups[0].rank - other))];
+      // ... but people must still get across it: the crossing phases last at least the walk over its width
+      const wide0 = groups[0].members.reduce((m, a) => Math.max(m, a.width), 0);
+      const ped = Math.max(18, Math.min(30, 8 + wide0 * 1.2));
+      green[0] = Math.min(avail * share, cyc - ped - LOST - ALL_RED_S);
+      const rest = avail - green[0];
+      let wsum = 0;
+      const weight = new Array(n).fill(0);
+      for (let k = 1; k < n; k++) wsum += weight[k] = 1 + Math.min(2, 0.5 * (groups[k].rank - low));
+      for (let k = 1; k < n; k++) green[k] = (rest * weight[k]) / wsum;
+      // phases below the minimum take their time from the others, the main road last
       let short = 0;
-      let longW = 0;
-      for (let k = 0; k < n; k++) {
-        green[k] = (avail * weight[k]) / total;
-        if (green[k] < 15) short += 15 - green[k];
-        else longW += green[k] - 15;
-      }
+      for (let k = 1; k < n; k++) if (green[k] < MIN_GREEN) short += MIN_GREEN - green[k];
       if (short > 0) {
-        const f = longW > 0 ? Math.max(0, 1 - short / longW) : 0;
-        for (let k = 0; k < n; k++) green[k] = green[k] < 15 ? 15 : 15 + (green[k] - 15) * f;
-        const sum = green.reduce((s, w) => s + w, 0);
-        if (sum > avail) cyc = sum + n * LOST;
+        let spare = 0;
+        for (let k = 1; k < n; k++) if (green[k] > MIN_GREEN) spare += green[k] - MIN_GREEN;
+        const take = Math.min(short, spare);
+        for (let k = 1; k < n; k++) {
+          if (green[k] < MIN_GREEN) green[k] = MIN_GREEN;
+          else if (spare > 0) green[k] -= ((green[k] - MIN_GREEN) / spare) * take;
+        }
+        green[0] = Math.max(MIN_GREEN, green[0] - (short - take));
       }
+      const sum = green.reduce((s, w) => s + w, 0);
+      if (sum > avail + 1e-6) cyc = sum + n * LOST; // too many phases for the common cycle
+      else green[0] += avail - sum;
     }
     cycle[c] = cyc;
     phase0[c] = phStart.length;
@@ -1151,14 +1292,20 @@ export function buildSignals(g) {
       phBearing.push(groups[k].bearing);
       t += green[k] + LOST;
     }
-    // green wave along the main street: the cycle starts later the further along the axis the junction lies
+    // offset along the main bearing (the corridors below replace it by the distance along the street)
     const ux = Math.sin(groups[0].bearing);
     const uz = -Math.cos(groups[0].bearing);
-    const wave = Math.max(8, 0.75 * (groups[0].speed || 11));
+    const wave = Math.max(8, WAVE_SPEED * (groups[0].speed || 11));
     const jitter = (hash32(nodes[0] * 31 + 7) / 4294967296 - 0.5) * 4;
     let off = ((cx[c] * ux + cz[c] * uz) / wave + jitter) % cyc;
     if (off < 0) off += cyc;
     offset[c] = off;
+    // the main street of the controller: the name of the widest approach of the highest class in group 0
+    let best = null;
+    for (const a of groups[0].members) if (!best || a.rank > best.rank || (a.rank === best.rank && a.width > best.width)) best = a;
+    mainName[c] = best ? edgeName[best.de >> 1] : 0;
+    mainSpeed[c] = best ? best.speed : 0;
+    mainAppr[c] = groups[0].members.map((a) => a.de);
 
     // pedestrians: a drivable leg of a controlled node belongs to the phase of the vehicles that arrive on it,
     // and else to the phase whose bearing is nearest (the vehicles that leave over it)
@@ -1185,6 +1332,7 @@ export function buildSignals(g) {
     }
   }
   phase0[C] = phStart.length;
+  corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup);
   return {
     count: C,
     cycle,
@@ -1202,6 +1350,168 @@ export function buildSignals(g) {
     deLeg,
     nodeCtl,
   };
+}
+
+/**
+ * Green waves: the controllers on the common cycle whose main street has one name (a corridor) are offset by the
+ * distance along that street over the cruise speed. Distances come from a Dijkstra over the edges of that name
+ * and the bridges that carry it, from one end of every connected piece. The wave runs in the direction of travel
+ * of a one-way street and towards the centre (the origin of the city) on a two-way one.
+ */
+function corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup) {
+  const { nodeCount: N, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeName, edgeBridge, edgeClass, classRank, deFlags } = g;
+  const C = members.length;
+  const byName = new Map();
+  for (let c = 0; c < C; c++) {
+    if (cycle[c] !== MAIN_CYCLE || !mainName[c]) continue;
+    let list = byName.get(mainName[c]);
+    if (!list) byName.set(mainName[c], (list = []));
+    list.push(c);
+  }
+  const dist = new Float64Array(N).fill(Infinity);
+  const touched = [];
+  const hn = [];
+  const hd = [];
+  const push = (n, d) => {
+    let i = hn.length;
+    hn.push(n);
+    hd.push(d);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (hd[p] <= d) break;
+      hn[i] = hn[p];
+      hd[i] = hd[p];
+      i = p;
+    }
+    hn[i] = n;
+    hd[i] = d;
+  };
+  const pop = () => {
+    const n = hn[0];
+    const ln = hn.pop();
+    const ld = hd.pop();
+    if (hn.length) {
+      let i = 0;
+      const L = hn.length;
+      for (;;) {
+        let m = 2 * i + 1;
+        if (m >= L) break;
+        if (m + 1 < L && hd[m + 1] < hd[m]) m++;
+        if (hd[m] >= ld) break;
+        hn[i] = hn[m];
+        hd[i] = hd[m];
+        i = m;
+      }
+      hn[i] = ln;
+      hd[i] = ld;
+    }
+    return n;
+  };
+  const along = (name, e) =>
+    ((deFlags[2 * e] | deFlags[2 * e + 1]) & DE.DRIVE) !== 0 && (edgeName[e] === name || (edgeBridge[e] !== 0 && classRank[edgeClass[e]] >= MAIN_RANK));
+  const dijkstra = (name, src) => {
+    for (const k of touched) dist[k] = Infinity;
+    touched.length = 0;
+    hn.length = hd.length = 0;
+    dist[src] = 0;
+    touched.push(src);
+    push(src, 0);
+    while (hn.length) {
+      const d0 = hd[0];
+      const n = pop();
+      if (d0 > dist[n]) continue;
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const o = adj[p];
+        const e = o >> 1;
+        if (!along(name, e)) continue;
+        const other = o & 1 ? edgeA[e] : edgeB[e];
+        const nd = d0 + edgeLen[e];
+        if (nd < dist[other]) {
+          if (dist[other] === Infinity) touched.push(other);
+          dist[other] = nd;
+          push(other, nd);
+        }
+      }
+    }
+  };
+  const sOf = (c) => {
+    let m = Infinity;
+    for (const k of members[c]) if (dist[k] < m) m = dist[k];
+    return m;
+  };
+  for (const [name, list] of byName) {
+    if (list.length < 2) continue;
+    // every controller starts from a node of its own on the street (a crossing light on a side street is not)
+    const left = new Set();
+    const seed = new Map();
+    for (const c of list) {
+      for (const k of members[c]) {
+        let on = false;
+        for (let p = nodeAdj0[k]; p < nodeAdj0[k + 1] && !on; p++) on = along(name, adj[p] >> 1);
+        if (on) {
+          seed.set(c, k);
+          left.add(c);
+          break;
+        }
+      }
+    }
+    while (left.size >= 2) {
+      const first = left.values().next().value;
+      dijkstra(name, seed.get(first));
+      const comp = [];
+      let far = first;
+      let farD = -1;
+      for (const c of left) {
+        const d = sOf(c);
+        if (d === Infinity) continue;
+        comp.push(c);
+        if (d > farD) {
+          farD = d;
+          far = c;
+        }
+      }
+      for (const c of comp) left.delete(c);
+      if (comp.length < 2) continue;
+      // from the far end of the piece
+      let farNode = seed.get(far);
+      for (const k of members[far]) if (dist[k] < Infinity && !(dist[k] <= dist[farNode])) farNode = k;
+      dijkstra(name, farNode);
+      const s = comp.map(sOf);
+      let sMax = 0;
+      let end = far;
+      comp.forEach((c, i) => {
+        if (s[i] < Infinity && s[i] > sMax) {
+          sMax = s[i];
+          end = c;
+        }
+      });
+      // direction: the main-street approaches vote with their direction of travel
+      let vote = 0;
+      let votes = 0;
+      let speed = 0;
+      for (const c of comp) {
+        speed += mainSpeed[c];
+        for (const de of mainAppr[c]) {
+          const e = de >> 1;
+          if (edgeName[e] !== name || deGroup[de] !== 0) continue;
+          const a = de & 1 ? edgeB[e] : edgeA[e];
+          const b = de & 1 ? edgeA[e] : edgeB[e];
+          if (dist[a] === Infinity || dist[b] === Infinity || dist[a] === dist[b]) continue;
+          vote += dist[b] > dist[a] ? 1 : -1;
+          votes++;
+        }
+      }
+      let dir;
+      if (votes > 0 && Math.abs(vote) >= 0.6 * votes) dir = Math.sign(vote);
+      else dir = Math.hypot(cx[far], cz[far]) >= Math.hypot(cx[end], cz[end]) ? 1 : -1;
+      const v = Math.max(8, (WAVE_SPEED * speed) / comp.length);
+      comp.forEach((c, i) => {
+        if (s[i] === Infinity) return;
+        const x = dir > 0 ? s[i] : sMax - s[i];
+        offset[c] = (x / v) % MAIN_CYCLE;
+      });
+    }
+  }
 }
 
 /* ---------------------------------------------------------------------------------------------- squares */

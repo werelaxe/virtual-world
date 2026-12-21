@@ -474,6 +474,64 @@ describe('cover map', () => {
     expect(ground.calls - before).toBeGreaterThan(80);
     cover.dispose();
   });
+
+  it('measures the kerb map: roadway to kerb, pavement to kerb, open ground to the houses', () => {
+    // a street along z: houses x < -8, pavement -8..-3, roadway -3..9 (12 m), pavement 9..13, water x > 13
+    const info = { type: 'none', y: 0, loaded: true };
+    const ground = {
+      store: { version: 1 },
+      surfaceAt(x) {
+        if (x < -8) Object.assign(info, { type: 'roof', y: 20 });
+        else if (x < -3) Object.assign(info, { type: 'land', y: 0.15 });
+        else if (x < 9) Object.assign(info, { type: 'road', y: 0 });
+        else if (x < 13) Object.assign(info, { type: 'land', y: 0.15 });
+        else Object.assign(info, { type: 'water', y: -2.6 });
+        return info;
+      },
+      heightAt(x, z) {
+        return this.surfaceAt(x, z).y;
+      },
+    };
+    const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
+    for (let i = 0; i < 100 && (cover.pending || i === 0); i++) cover.update(0.5, 0.5, 8000);
+    expect(cover.pending).toBe(false);
+    expect(cover.kerbBuilds).toBeGreaterThan(0);
+    // what the shader reads at a cell centre: byte * 0.1 - 0.5 metres
+    const at = (x, z) => {
+      const ix = ((Math.floor(x) % 256) + 256) % 256;
+      const iz = ((Math.floor(z) % 256) + 256) % 256;
+      const o = (ix + iz * 256) * 4;
+      const d = cover.kerbData;
+      return [d[o] * 0.1 - 0.5, d[o + 1] * 0.1 - 0.5, d[o + 2] * 0.1 - 0.5];
+    };
+    // the roadway: distance to the nearer kerb, the same at every z (no direction involved)
+    expect(at(-2.5, 0)[0]).toBeCloseTo(0.5, 5);
+    expect(at(0.5, 7)[0]).toBeCloseTo(3.5, 5);
+    expect(at(2.5, -40)[0]).toBeCloseTo(5.5, 5);
+    expect(at(6.5, 30)[0]).toBeCloseTo(2.5, 5);
+    // the pavements: to the kerb, and to the house front or the water
+    expect(at(-3.5, 0)[1]).toBeCloseTo(0.5, 5);
+    expect(at(-7.5, 0)[1]).toBeCloseTo(4.5, 5);
+    expect(at(-7.5, 0)[2]).toBeCloseTo(0.5, 5);
+    expect(at(-5.5, 0)[2]).toBeCloseTo(2.5, 5);
+    expect(at(12.5, 0)[2]).toBeCloseTo(0.5, 5);
+    expect(at(10.5, 0)[1]).toBeCloseTo(1.5, 5);
+    // far from anything (the roadway is 12 m wide, nothing is further than 25 m): never more than the byte holds
+    expect(Math.max(...at(-60.5, 0))).toBeLessThanOrEqual(25.5);
+    cover.dispose();
+  });
+
+  it('the distance transform is exact on a diagonal', async () => {
+    const { edt2d } = await import('../src/render/weather/cover.js');
+    const n = 16;
+    const g = new Float32Array(n * n).fill(1e10);
+    g[3 + 4 * n] = 0;
+    const tmp = { f: new Float32Array(n), d: new Float32Array(n), v: new Int32Array(n), z: new Float32Array(n + 1) };
+    edt2d(g, n, tmp);
+    expect(g[3 + 4 * n]).toBe(0);
+    expect(g[6 + 8 * n]).toBeCloseTo(25, 5); // 3, 4, 5
+    expect(g[15 + 15 * n]).toBeCloseTo(12 * 12 + 11 * 11, 5);
+  });
 });
 
 /* ------------------------------------------------------------------------------------- the system itself */
@@ -641,18 +699,34 @@ describe('weather surfaces', () => {
     return getExtensions(material).find((e) => e.id === WX_EXT_ID);
   }
 
-  it('the winter ground reads no per-pixel angle and no atan, and knows the tile size', async () => {
+  it('the winter ground is laid by the kerb map, takes its derivatives in uniform control flow, no atan', async () => {
     const ext = await groundVariant();
     const color = ext.fragment.color_fragment;
     expect(color).not.toMatch(/VW_TILE/);
-    expect(color).toMatch(/250\.0/);
-    // the frame is one of the two axes of the polygon's lay angle: atan of a per-pixel estimate once swung the
-    // noise of the pavements into contour lines (and atan(0, 0) is NaN on fast-math GPUs)
+    expect(ext.fragmentHeader).toMatch(/#include <vw_weather_kerb>/);
+    expect(color).toMatch(/wxKerbDist\(/);
+    // no frame from the polygon's lay angle any more: lanes counted from the kerb do not jump at polygon joints
+    expect(color).not.toMatch(/vGnd\.w/);
+    // atan of a per-pixel estimate once swung the noise of the pavements into contour lines (and atan(0, 0) is NaN
+    // on fast-math GPUs)
     expect(color).not.toMatch(/atan\(/);
-    expect(color).toMatch(/wxAng = wxLay \+ 1\.5707963 \* wxSide/);
+    // dFdx / dFdy / fwidth only before the first branch that depends on the pixel; the only branch they sit in is
+    // the uniform test of the snow cover
+    const firstPixelBranch = color.indexOf('if (gndRough >= 0.0');
+    expect(firstPixelBranch).toBeGreaterThan(0);
+    const derivs = [...color.matchAll(/\b(dFdx|dFdy|fwidth)\s*\(/g)].map((m) => m.index);
+    expect(derivs.length).toBeGreaterThan(0);
+    for (const at of derivs) expect(at).toBeLessThan(firstPixelBranch);
+    const before = color.slice(0, firstPixelBranch);
+    const ifs = [...before.matchAll(/\bif\s*\(([^)]*)\)\s*\{/g)].map((m) => m[1].trim());
+    expect(ifs).toEqual(['uWxState.z > 0.003']);
     // balanced braces: the code is spliced into three.js's shader as it is
     const count = (s, c) => s.split(c).length - 1;
     expect(count(color, '{')).toBe(count(color, '}'));
     expect(count(ext.fragmentHeader, '{')).toBe(count(ext.fragmentHeader, '}'));
+    const lights = ext.fragment.lights_fragment_end.after;
+    expect(lights).not.toMatch(/\b(dFdx|dFdy|fwidth)\s*\(/);
+    // the kerb map reaches the shader
+    expect(ext.uniforms.uWxKerb.value.isDataTexture).toBe(true);
   });
 });

@@ -15,6 +15,14 @@
  * Texel layout (RGBA8): R height in steps of 0.5 m from -8 m (linear filtering is meaningful); B the rest of
  * the height (exact to 2 mm, for `texelFetch`); G 255 on raised land and under roofs, 0 on roadway, bridge decks
  * and water; A 0 unknown, 127 water, 255 known. GLSL helpers: `#include <vw_weather_cover>`.
+ *
+ * A second texture of the same window, the kerb map (`uWxKerb`, `#include <vw_weather_kerb>`), holds distances in
+ * metres (0.1 m steps, up to 25.5 m), from an exact Euclidean distance transform of the map: R from the roadway
+ * to the nearest raised land (the kerb seen from the road), G from raised land to the nearest roadway or deck (the
+ * kerb seen from the pavement), B from the open ground to the nearest house or water (the far edge of a
+ * pavement). The winter ground lays its wheel tracks, kerb heaps and trodden ways by these distances instead of
+ * by any direction, so they follow every kerb, bend round the corners of a junction and never jump where two
+ * ground polygons meet. It is recomputed a few times a second while cells change.
  */
 import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector4 } from 'three';
 import { defineChunk } from '../../core/shader.js';
@@ -25,6 +33,11 @@ export const COVER_SIZE = 256;
 export const COVER_CELL = 1;
 const H_MIN = -8;
 const H_STEP = 0.5;
+/** Kerb map: metres per step of a byte. */
+export const KERB_STEP = 0.1;
+/** The kerb map is recomputed at most this often while cells change, milliseconds. */
+const KERB_EVERY = 300;
+const INF = 1e10;
 
 /** Encode a height into the R and B bytes. @returns {number} R * 256 + B */
 export function encodeHeight(h) {
@@ -65,6 +78,80 @@ vec4 wxCoverFetch(vec2 xz) {
 }
 `,
 );
+
+defineChunk(
+  'vw_weather_kerb',
+  /* glsl */ `
+uniform sampler2D uWxKerb;
+// Distances (m) at a world point, bilinear over the cells: x from the roadway to the kerb, y from the pavement to
+// the kerb, z from open ground to the nearest house front or water. 0 inside what they are measured to; up to 25 m.
+vec3 wxKerbDist(vec2 xz) {
+  return max(textureLod(uWxKerb, xz * uWxCoverInfo.x, 0.0).rgb * ${(255 * KERB_STEP).toFixed(1)} - 0.5, 0.0);
+}
+`,
+);
+
+/**
+ * Exact squared Euclidean distance transform of one line (Felzenszwalb and Huttenlocher): `f` holds 0 at the
+ * seeds and INF elsewhere (or the squared distances of an earlier pass); the result is written to `d`.
+ * @param {Float32Array} f @param {Float32Array} d @param {number} n @param {Int32Array} v @param {Float32Array} z
+ */
+export function edt1d(f, d, n, v, z) {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -INF;
+  z[1] = INF;
+  for (let q = 1; q < n; q++) {
+    let s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k] && k > 0) {
+      k--;
+      s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    }
+    if (s <= z[k]) {
+      // k == 0: the new parabola is lower everywhere it matters
+      v[0] = q;
+      z[0] = -INF;
+      z[1] = INF;
+      continue;
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = INF;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    const t = q - v[k];
+    d[q] = t * t + f[v[k]];
+  }
+}
+
+/**
+ * Squared Euclidean distance transform of an n x n grid in place (rows, then columns).
+ * @param {Float32Array} g n * n, 0 at the seeds, INF elsewhere
+ * @param {number} n
+ * @param {{f: Float32Array, d: Float32Array, v: Int32Array, z: Float32Array}} tmp scratch of n (+1) entries
+ */
+export function edt2d(g, n, tmp) {
+  const { f, d, v, z } = tmp;
+  for (let r = 0; r < n; r++) {
+    const o = r * n;
+    let any = false;
+    for (let c = 0; c < n; c++) {
+      f[c] = g[o + c];
+      if (f[c] < INF) any = true;
+    }
+    if (!any) continue;
+    edt1d(f, d, n, v, z);
+    for (let c = 0; c < n; c++) g[o + c] = d[c];
+  }
+  for (let c = 0; c < n; c++) {
+    for (let r = 0; r < n; r++) f[r] = g[r * n + c];
+    edt1d(f, d, n, v, z);
+    for (let r = 0; r < n; r++) g[r * n + c] = d[r];
+  }
+}
 
 // Offsets of the cells of the window, nearest first (built once).
 let ORDER = null;
@@ -110,7 +197,24 @@ export class CoverMap {
     this.texture.needsUpdate = true;
     /** `uWxCoverInfo`. */
     this.info = new Vector4(1 / (N * COVER_CELL), 0, 0, 0);
-    this.uniforms = { uWxCover: { value: this.texture }, uWxCoverInfo: { value: this.info } };
+    // the kerb map (see the header); 255 = far from everything until it is first computed
+    this.kerbData = new Uint8Array(N * N * 4).fill(255);
+    this.kerb = new DataTexture(this.kerbData, N, N, RGBAFormat, UnsignedByteType);
+    this.kerb.name = 'weather-kerb';
+    this.kerb.magFilter = LinearFilter;
+    this.kerb.minFilter = LinearFilter;
+    this.kerb.wrapS = RepeatWrapping;
+    this.kerb.wrapT = RepeatWrapping;
+    this.kerb.generateMipmaps = false;
+    this.kerb.needsUpdate = true;
+    this.uniforms = { uWxCover: { value: this.texture }, uWxCoverInfo: { value: this.info }, uWxKerb: { value: this.kerb } };
+    /** Surface type of every cell (see `surfaceAt`): 0 unknown, 1 land, 2 roadway, 3 water, 4 deck, 5 roof. */
+    this._type = new Uint8Array(N * N);
+    this._kerbDirty = false;
+    this._kerbAt = -1e9;
+    /** Times the kerb map was computed. */
+    this.kerbBuilds = 0;
+    this._grids = null;
     this._cellX = new Int16Array(N * N).fill(-32768);
     this._cellZ = new Int16Array(N * N).fill(-32768);
     this._stamp = new Uint16Array(N * N);
@@ -231,6 +335,8 @@ export class CoverMap {
       data[o + 1] = land ? 255 : 0;
       data[o + 2] = enc & 255;
       data[o + 3] = !loaded ? 0 : water ? 127 : 255;
+      const t = s.type;
+      this._type[idx] = !loaded ? 0 : t === 'land' ? 1 : t === 'road' ? 2 : water ? 3 : t === 'deck' ? 4 : t === 'roof' ? 5 : 0;
       cellX[idx] = ix;
       cellZ[idx] = iz;
       stamp[idx] = version;
@@ -245,7 +351,77 @@ export class CoverMap {
     }
     this.info.w = Math.max(0, this._valid) * COVER_CELL;
     this.sampled = done;
-    if (done > 0) this.texture.needsUpdate = true;
+    if (done > 0) {
+      this.texture.needsUpdate = true;
+      this._kerbDirty = true;
+    }
+    if (this._kerbDirty) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (!this.pending || now - this._kerbAt >= KERB_EVERY) {
+        this._kerbAt = now;
+        this.buildKerb();
+      }
+    }
+  }
+
+  /**
+   * Compute the kerb map (see the header) over the whole window from the cells known now.
+   */
+  buildKerb() {
+    const N = COVER_SIZE;
+    const half = N / 2;
+    const NN = N * N;
+    if (!this._grids) {
+      this._grids = {
+        road: new Float32Array(NN),
+        pave: new Float32Array(NN),
+        edge: new Float32Array(NN),
+        tmp: { f: new Float32Array(N), d: new Float32Array(N), v: new Int32Array(N), z: new Float32Array(N + 1) },
+      };
+    }
+    const { road, pave, edge, tmp } = this._grids;
+    const cx = this._cx;
+    const cz = this._cz;
+    const cellX = this._cellX;
+    const cellZ = this._cellZ;
+    const stamp = this._stamp;
+    const version = this._version;
+    const type = this._type;
+    // logical grid: (lx, lz) is the world cell (cx - half + lx, cz - half + lz)
+    for (let lz = 0; lz < N; lz++) {
+      const iz = cz - half + lz;
+      const row = (((iz % N) + N) % N) * N;
+      for (let lx = 0; lx < N; lx++) {
+        const ix = cx - half + lx;
+        const idx = (((ix % N) + N) % N) + row;
+        const li = lx + lz * N;
+        const t = cellX[idx] === ix && cellZ[idx] === iz && stamp[idx] === version ? type[idx] : 0;
+        road[li] = t === 1 || t === 5 ? 0 : INF; // seeds of the distance from the roadway: raised land, houses
+        pave[li] = t === 2 || t === 4 ? 0 : INF; // from the pavement: roadway and decks
+        edge[li] = t === 3 || t === 5 ? 0 : INF; // from open ground: houses and water
+      }
+    }
+    edt2d(road, N, tmp);
+    edt2d(pave, N, tmp);
+    edt2d(edge, N, tmp);
+    const out = this.kerbData;
+    const k = 1 / KERB_STEP;
+    for (let lz = 0; lz < N; lz++) {
+      const iz = cz - half + lz;
+      const row = (((iz % N) + N) % N) * N;
+      for (let lx = 0; lx < N; lx++) {
+        const ix = cx - half + lx;
+        const o = ((((ix % N) + N) % N) + row) * 4;
+        const li = lx + lz * N;
+        out[o] = Math.min(255, Math.round(Math.sqrt(road[li]) * k));
+        out[o + 1] = Math.min(255, Math.round(Math.sqrt(pave[li]) * k));
+        out[o + 2] = Math.min(255, Math.round(Math.sqrt(edge[li]) * k));
+        out[o + 3] = 255;
+      }
+    }
+    this.kerb.needsUpdate = true;
+    this._kerbDirty = false;
+    this.kerbBuilds++;
   }
 
   /**
@@ -262,5 +438,6 @@ export class CoverMap {
 
   dispose() {
     this.texture.dispose();
+    this.kerb.dispose();
   }
 }

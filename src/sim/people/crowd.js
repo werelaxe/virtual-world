@@ -95,6 +95,9 @@ const CAR_HOLD = 0.8;
 /** A walker may leave its lane's band by this much to pass a parked car where the ground is free. */
 const CAR_EXT = 0.9;
 const _car = { x: 0, z: 0, fx: 0, fz: 1, hl: 0, hw: 0, px: 0, pz: 0 };
+/** The player's personal space: nobody stands or walks closer than this (m); nobody appears closer than SPAWN_CLEAR. */
+const PLAYER_SPACE = 0.72;
+const SPAWN_CLEAR2 = 2.5 * 2.5;
 
 function reseed(r, seed) {
   r.seed = seed >>> 0;
@@ -1025,6 +1028,10 @@ export class Crowd {
       const dx = _sample.x - this.cx;
       const dz = _sample.z - this.cz;
       if (dx * dx + dz * dz > this.radius * this.radius) continue;
+      // nobody appears at the player's (or the camera's) elbow
+      const ex = _sample.x - this.px;
+      const ez = _sample.z - this.pz;
+      if (ex * ex + ez * ez < SPAWN_CLEAR2) continue;
       if (!initial && this._occupied(_sample.x, _sample.z, 1.5)) continue;
       if (!initial && this.visible(_sample.x, _sample.y, _sample.z)) {
         // in view: come out of a door, an arch or the metro next to this lane instead
@@ -1046,6 +1053,7 @@ export class Crowd {
     // the source must itself lie out of the light of the camera's view only if it is not a doorway: doors are fine
     const sx = _phit.x - (kind === PLACE.SUBWAY ? 0 : _phit.nx * 0.45);
     const sz = _phit.z - (kind === PLACE.SUBWAY ? 0 : _phit.nz * 0.45);
+    if ((sx - this.px) ** 2 + (sz - this.pz) ** 2 < SPAWN_CLEAR2) return false;
     const lane = this.walk.nearest(sx, sz, 12, _whit);
     if (lane < 0) return false;
     if (!this._laneOf || this._laneOf[lane >> 1] < 0) return false;
@@ -1478,6 +1486,9 @@ export class Crowd {
       const dx = f.x - this.cx;
       const dz = f.z - this.cz;
       if (dx * dx + dz * dz > this.radius * this.radius) continue;
+      const ex = f.x - this.px;
+      const ez = f.z - this.pz;
+      if (ex * ex + ez * ez < PLAYER_SPACE * PLAYER_SPACE * 4) continue;
       const y = this._heightAt(f.x, f.z);
       if (!initial && this.visible(f.x, y, f.z)) continue;
       const i = this._alloc();
@@ -1857,6 +1868,18 @@ export class Crowd {
         }
       }
     }
+    // the player's personal space (a little wider than shoulder to shoulder): people move off, never stay in it
+    if (this._hasPlayer) {
+      const dx = xi - this.px;
+      const dz = zi - this.pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < PLAYER_SPACE * PLAYER_SPACE) {
+        const d = Math.sqrt(d2);
+        const k = (PLAYER_SPACE - d) / (d > 1e-3 ? d : 1);
+        px += (d > 1e-3 ? dx : (i & 1) - 0.5) * k;
+        pz += (d > 1e-3 ? dz : ((i >> 1) & 1) - 0.5) * k;
+      }
+    }
     if (px === 0 && pz === 0) return;
     const m = this.mode[i];
     const lim = 0.35 * dt;
@@ -2009,7 +2032,10 @@ export class Crowd {
           }
           if (room && ahead < bestA + 1) shift = want;
           if (!room || ahead < 1.0) {
-            const cap = (ahead - 0.75) * 1.2;
+            // stop short of the player's personal space (0.75 m); one who is already beside the player at a polite
+            // distance (0.6 m and more to the side) goes on past slowly instead of freezing at their elbow
+            const c2 = c * c;
+            const cap = c2 > 0.36 ? 0.5 : (ahead - Math.sqrt(0.5625 - c2)) * 1.2;
             if (cap < vCap) vCap = cap;
           }
         }
@@ -2215,7 +2241,8 @@ export class Crowd {
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
       this.nudge[i] = 0;
     } else {
-      // on a step: sidestep off the curve (tapered to nothing at its ends)
+      // on a step: sidestep off the curve (tapered to nothing at its ends), away from a parked car on it
+      if (this._park) this._carsStep(i);
       const sh = this.shift[i];
       const nT = sh > NUDGE ? NUDGE : sh < -NUDGE ? -NUDGE : sh;
       const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
@@ -2251,6 +2278,25 @@ export class Crowd {
       this.blocked[i] = 0;
       this._turnBack(i, c);
     }
+  }
+
+  /**
+   * On a step (a corner curve, a kerb ramp; no band to keep to) a car parked over the curve just ahead: the
+   * sidestep goes to the side away from the car's middle, as far as a step allows, and the walker slows while it
+   * is close. One probe every 4th frame. Allocation-free.
+   */
+  _carsStep(i) {
+    if (((this._frame + i) & 3) !== 0) return;
+    const T = this._park;
+    const hx = this.hx[i];
+    const hz = this.hz[i];
+    this.carProbes++;
+    if (!T.parkedAt(this.x[i] + hx * 1.1, this.z[i] + hz * 1.1, CAR_PAD + 0.1, _car)) return;
+    const oc = (_car.x - this.x[i]) * -hz + (_car.z - this.z[i]) * hx;
+    const want = oc > 0 ? -NUDGE : NUDGE;
+    if (this.shift[i] !== want) this.carSteps++;
+    this.shift[i] = want;
+    if (this.v[i] > 0.6) this.v[i] = Math.max(0.6, this.v[i] - 0.25);
   }
 
   /**

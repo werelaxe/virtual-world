@@ -20,6 +20,7 @@
 import { Color, Vector4 } from 'three';
 import { extendMaterial, getExtensions, worldPosExt } from '../../core/shader.js';
 import { MAX_LAMPS } from './particles.js';
+import { MAT } from '../../world/roads/surfaces.js';
 import './cover.js'; // registers the vw_weather_cover chunk
 
 /** Id of the extension on a material. */
@@ -43,29 +44,24 @@ varying vec3 vVwWorldPos;
 varying vec3 vVwWorldNormal;
 #include <vw_noise>
 #include <vw_weather_cover>
+#include <vw_weather_kerb>
 float wxPud = 0.0;
 
-// 1 where the map shows ground of the other kind at a world point. From the roadway (road true): raised land, a
-// pavement or a house. From a pavement: the roadway or water, or a wall rising above y. Unknown cells: nothing.
-float wxOther(vec2 xz, float y, bool road) {
-  vec4 c = wxCoverSample(xz);
-  float o = road ? c.g : max(1.0 - c.g, smoothstep(1.0, 2.5, wxCoverHeight(c) - y));
-  return o * smoothstep(0.2, 0.45, c.a);
-}
-
 // Footprints of one grid (pavements in snow): p planar metres in the grid's own frame, cell its size, dens the
-// share of cells with a print, way the direction of walking in that frame, spread the scatter of the turn.
+// share of cells with a print, way the unit direction of walking in that frame, spread the scatter of the turn.
 // Returns how deep the print is at p, 0..1. A print 0.26 x 0.11 m always fits its cell (no cut edges).
-float wxPrintGrid(vec2 p, float cell, float seed, float dens, float way, float spread) {
+float wxPrintGrid(vec2 p, float cell, float seed, float dens, vec2 way, float spread) {
   vec2 q = p / cell;
   vec2 h = vwHash22(floor(q) + seed);
   float h3 = fract(h.x * 13.7 + h.y * 7.3);
   if (h3 > dens) return 0.0;
   float sc = 0.85 + 0.25 * fract(h.y * 5.17);
   vec2 o = (fract(q) - 0.5 - (h - 0.5) * 0.24) * cell;
-  float a = way + (h.x - 0.5) * spread;
-  float c = cos(a);
-  float s = sin(a);
+  float a = (h.x - 0.5) * spread;
+  float ca = cos(a);
+  float sa = sin(a);
+  float c = way.x * ca - way.y * sa;
+  float s = way.y * ca + way.x * sa;
   vec2 r = vec2(c * o.x + s * o.y, -s * o.x + c * o.y) / (vec2(0.13, 0.055) * sc);
   return (0.45 + 0.55 * fract(h3 * 31.1)) * (1.0 - smoothstep(0.4, 1.0, dot(r, r)));
 }
@@ -93,87 +89,82 @@ vec2 wxRings(vec2 p, float rate) {
 `;
 
 const GROUND_COLOR = /* glsl */ `
-// ---- winter (street.md §9.10, life.md §9.9): the roadway black and wet between brown slush ridges, heaps
-// along the kerb, white only for the first hours of a snowfall; pavements trodden grey with sanded streaks.
+// ---- derivatives, all taken here in uniform control flow: inside the branches below, which depend on the pixel
+// (the kind of ground, its normal, the weather of the moment), dFdx and fwidth are undefined.
+vec2 wxPl = vec2(vVwWorldPos.x, -vVwWorldPos.z);
+vec2 wxDpx = dFdx(wxPl);
+vec2 wxDpy = dFdy(wxPl);
+vec2 wxFwP = abs(wxDpx) + abs(wxDpy);   // fwidth of the planar position
+float wxFoot = max(wxFwP.x, wxFwP.y);   // the footprint of the pixel on the ground, metres
+// The kerb map (cover.js): metres from the roadway to the kerb (x), from the pavement to the kerb (y), from open
+// ground to the house fronts or the water (z). The winter patterns are laid by these distances, never by a
+// direction: they follow every kerb, bend round the corners of a junction and do not jump where two ground
+// polygons meet. Out of the map (beyond some 100 m, so also on every mid tile) they fade into their mean.
+vec3 wxKd = vec3(30.0);
+vec3 wxKfw = vec3(1.0);
+vec2 wxKw = vec2(1.0, 0.0);   // along the kerb (unit, world planar), from the gradient of y
+float wxKwSure = 0.0;
+float wxKv = 0.0;
+if (uWxState.z > 0.003) {
+  wxKd = wxKerbDist(vVwWorldPos.xz);
+  vec3 wxKx = dFdx(wxKd);
+  vec3 wxKy = dFdy(wxKd);
+  wxKfw = abs(wxKx) + abs(wxKy);
+  vec2 wxKdd = abs(vVwWorldPos.xz - uWxCoverInfo.yz);
+  wxKv = 1.0 - smoothstep(uWxCoverInfo.w - 34.0, uWxCoverInfo.w - 4.0, max(wxKdd.x, wxKdd.y));
+  // the gradient of the distance to the kerb on the ground: [dpx; dpy] g = [dx; dy]
+  float wxDet = wxDpx.x * wxDpy.y - wxDpx.y * wxDpy.x;
+  float wxDs = abs(wxDet) > 1e-9 ? 1.0 / wxDet : 0.0;
+  vec2 wxGr = vec2(wxKx.y * wxDpy.y - wxDpx.y * wxKy.y, wxDpx.x * wxKy.y - wxKx.y * wxDpy.x) * wxDs;
+  float wxGl = length(wxGr);
+  if (wxGl > 1e-4) wxKw = vec2(-wxGr.y, wxGr.x) / wxGl;
+  wxKwSure = smoothstep(0.4, 0.8, wxGl) * (1.0 - smoothstep(1.3, 2.0, wxGl));
+}
+
+// ---- winter (street.md §9.10, life.md §9.9): the roadway black and wet in the wheel tracks between brown slush
+// ridges, grey heaps along the kerb, white only for the first hours of a snowfall; pavements trodden grey down the
+// middle with a sanded streak, white along the kerb and the house fronts; courtyards packed white with ruts.
 float wxRoadSnow = 0.0;
 if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
   float wxKind = floor(vGnd.x + 0.5);
   float wxMat = floor(vGnd.z + 0.5);
-  vec2 wxPl = vec2(vVwWorldPos.x, -vVwWorldPos.z);
-  // The frame of the street. Lanes and trodden paths are laid along one of the two axes of the polygon's lay
-  // family (vGnd.w, the same over the whole polygon), never along an angle estimated per pixel: the patterns are
-  // read at world coordinates of up to kilometres, and there the smallest wobble of a per-pixel angle swings the
-  // noise by metres and draws contour lines. The map only says which of the two axes the street runs along and
-  // how sure that is.
-  float wxLay = vGnd.w * (3.14159265 / 256.0);
-  float wxSide = 0.0;   // 1: the street runs across the lay axis
-  // how well the frame fits the street: at crossings and on squares the ground all around tells nothing, and a
-  // street at a slant to its polygon's axes gets no lanes at all, since lanes drawn the wrong way would be worse
-  float wxConf = 0.3;   // roadway lanes
-  float wxConfP = 0.3;  // pavement paths (soft, so a looser fit will do)
-  if (wxCoverValid(vVwWorldPos.xz) > 0.5 && (wxKind == 1.0 || wxMat < 6.5 || wxMat == 13.0)) {
-    // Look along both axes for ground of the other kind (land seen from the roadway; roadway, water or a wall
-    // seen from a pavement): along the street it stays away, across it comes at once. A street at a slant to
-    // the axes, a crossing or a square finds it along both, or along neither, and gets no frame.
-    vec2 q = vVwWorldPos.xz;
-    bool wxRd = wxKind == 1.0;
-    float wxY = vVwWorldPos.y;
-    vec2 wxD0 = vec2(cos(wxLay), -sin(wxLay)); // the lay axis in world xz
-    vec2 wxD1 = vec2(-wxD0.y, wxD0.x);         // the other axis
-    // 6 m finds the near kerb, 14 m and 24 m both sides of a roadway up to 28 m wide and a slant of the street
-    float wxL0 = wxOther(q + wxD0 * 6.0, wxY, wxRd) + wxOther(q - wxD0 * 6.0, wxY, wxRd)
-               + 0.8 * (wxOther(q + wxD0 * 14.0, wxY, wxRd) + wxOther(q - wxD0 * 14.0, wxY, wxRd))
-               + 0.6 * (wxOther(q + wxD0 * 24.0, wxY, wxRd) + wxOther(q - wxD0 * 24.0, wxY, wxRd));
-    float wxL1 = wxOther(q + wxD1 * 6.0, wxY, wxRd) + wxOther(q - wxD1 * 6.0, wxY, wxRd)
-               + 0.8 * (wxOther(q + wxD1 * 14.0, wxY, wxRd) + wxOther(q - wxD1 * 14.0, wxY, wxRd))
-               + 0.6 * (wxOther(q + wxD1 * 24.0, wxY, wxRd) + wxOther(q - wxD1 * 24.0, wxY, wxRd));
-    float wxHi = max(wxL0, wxL1);
-    float wxRatio = min(wxL0, wxL1) / max(wxHi, 1e-3);
-    // the street runs along the axis that stays clear (the side flips where both are equal, and there both
-    // confidences below are 0, so the flip is never seen)
-    wxSide = step(wxL1 + 1e-3, wxL0);
-    wxConf = smoothstep(0.6, 1.4, wxHi) * (1.0 - smoothstep(0.1, 0.35, wxRatio));
-    wxConfP = smoothstep(0.5, 1.2, wxHi) * (1.0 - smoothstep(0.2, 0.6, wxRatio));
-  }
-  // Two polygons whose lay axes are a quarter turn apart give the same frame (taken modulo a half turn), so a
-  // street made of both shows no seam. Polygons whose axes differ by a degree do not agree that way: lanes would
-  // jump where they meet, which is mostly at the tile edges, so the lanes and the directed noise of the pavements
-  // fade out for a few metres there (the trodden way itself is read from the map and runs on).
-  float wxAng = wxLay + 1.5707963 * wxSide;
-  if (wxAng >= 3.1415926) wxAng -= 3.1415926;
-  vec2 wxTq = abs(mod(vVwWorldPos.xz, VW_TILE) - 0.5 * VW_TILE);
-  float wxTile = smoothstep(1.0, 7.0, 0.5 * VW_TILE - max(wxTq.x, wxTq.y));
-  wxConf *= wxTile;
-  vec2 wxDir = vec2(cos(wxAng), sin(wxAng));
-  vec2 wxAcr = vec2(-wxDir.y, wxDir.x);
-  float wxAl = dot(wxPl, wxDir);
-  float wxAc = dot(wxPl, wxAcr);
-  float wxFw = max(fwidth(wxAc), 1e-4);
+  bool wxDeck = wxKind == 6.0;
   float wxCov = smoothstep(0.05, 0.5, uWxState.z);
   float wxN1 = vwNoise2(wxPl * 0.35 + 7.0);
   float wxN2 = vwNoise2(wxPl * 2.3 + 1.0);
-  if (wxKind == 1.0) {
-    // lanes of 3.5 m that wander a little; two wheel tracks in each, worn black and wet, slush between them
-    float wxW = wxAc + (vwNoise2(vec2(wxAl * 0.025, 5.0)) - 0.5) * 1.4;
-    float wxL = fract(wxW / 3.5);
-    float wxTw = 0.11 + 0.5 * wxFw / 3.5;
-    float wxT = max(1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.27)), 1.0 - smoothstep(0.05, wxTw, abs(wxL - 0.73)));
-    wxT = mix(0.5, mix(wxT, 0.5, smoothstep(0.1, 0.6, wxFw)), wxConf);
-    // the streaky part of the slush follows the lanes only where they are sure (where the side flips it is 0)
-    float wxStk = wxConf > 0.01 ? (vwNoise2(vec2(wxAl * 0.4, wxAc * 3.0)) - 0.5) * wxConf + 0.5 : 0.5;
-    float wxSl = (1.0 - wxT) * smoothstep(0.3, 0.62, wxN1 * 0.55 + wxN2 * 0.3 + wxStk * 0.15);
-    // heaps of grey snow along the kerb, broken where cars park and people cross (round breaks of some
-    // metres: the band is a metre wide, so it needs no direction)
-    float wxHeap = 0.0;
-    if (wxCoverValid(vVwWorldPos.xz) > 0.0) {
-      vec2 q = vVwWorldPos.xz;
-      float wxLand = max(max(wxCoverSample(q + vec2(1.1, 0.0)).g, wxCoverSample(q - vec2(1.1, 0.0)).g),
-                         max(wxCoverSample(q + vec2(0.0, 1.1)).g, wxCoverSample(q - vec2(0.0, 1.1)).g));
-      wxHeap = smoothstep(0.15, 0.55, wxLand) * smoothstep(0.38, 0.5, vwNoise2(wxPl * 0.12 + 9.0) * 0.7 + wxN2 * 0.3);
-    }
+  bool wxYard = wxMat == ${MAT.YARD}.0;
+  if ((wxKind == 1.0 && !wxYard) || (wxDeck && wxMat == ${MAT.ASPHALT}.0)) {
+    // ---- the roadway: lanes of 3.5 m counted from the kerb, two wheel tracks in each, worn black and wet,
+    // slush between them; a band of slush in the gutter and grey heaps along the kerb, broken where cars park and
+    // people cross. A bridge deck has no kerb map of its own (the decks are all one in it): no lanes there.
+    float wxK = wxDeck ? 0.0 : wxKv;
+    float wxDr = wxKd.x;
+    float wxU = wxDr + (vwNoise2(wxPl * 0.045 + 3.0) - 0.5) * 0.9;
+    float wxLane = (wxU - 1.6) / 3.5;
+    float wxLf = fract(wxLane);
+    float wxLw = wxKfw.x / 3.5;
+    float wxTw = 0.1 + 0.5 * wxLw;
+    float wxTr = max(1.0 - smoothstep(0.04, wxTw, abs(wxLf - 0.27)), 1.0 - smoothstep(0.04, wxTw, abs(wxLf - 0.73)));
+    // lanes from 1.6 m off the kerb, as far as 16 m from one (the middle of a square or a wide junction has none:
+    // it is driven every way), sharp near, their mean further away
+    float wxLaneOn = wxK * smoothstep(1.2, 1.8, wxDr) * (1.0 - smoothstep(12.0, 17.0, wxDr));
+    float wxT = mix(0.28, wxTr, wxLaneOn * (1.0 - smoothstep(0.12, 0.5, wxLw)));
+    // the slush between the tracks lies in streaks along the kerb; elsewhere in small clots
+    float wxStk = vwNoise3(vec3(wxU * 2.2, wxPl * 0.18));
+    float wxClot = vwNoise2(wxPl * 0.6 + 11.0) * 0.6 + wxN2 * 0.4;
+    float wxSn = mix(wxClot, wxStk * 0.7 + wxN2 * 0.3, wxLaneOn);
+    float wxSl = (1.0 - wxT) * smoothstep(0.3, 0.6, wxSn);
+    // the gutter: slush pushed off the lanes
+    float wxGut = wxK * (1.0 - smoothstep(1.3, 1.9, wxDr + (wxN2 - 0.5) * 0.3));
+    wxSl = max(wxSl, wxGut * smoothstep(0.2, 0.5, wxN2 * 0.6 + wxClot * 0.4));
+    // heaps along the kerb, 0.7-1.2 m wide, broken by gaps of some metres
+    float wxHw = 0.8 + 0.35 * vwNoise2(wxPl * 0.21 + 9.0) + (wxN2 - 0.5) * 0.18;
+    float wxGap = smoothstep(0.6, 0.68, vwNoise2(wxPl * 0.07 + 57.0));
+    float wxHeap = wxK * (1.0 - smoothstep(wxHw - 0.1 - wxKfw.x, wxHw + 0.1 + wxKfw.x, wxDr)) * (1.0 - wxGap);
     vec3 wxBlack = vec3(0.022, 0.024, 0.027);
-    vec3 wxSlushC = vec3(0.15, 0.13, 0.105) * (0.8 + 0.45 * wxN2);
-    vec3 wxHeapC = vec3(0.34, 0.33, 0.31) * (0.8 + 0.35 * wxN2);
+    vec3 wxSlushC = vec3(0.16, 0.14, 0.115) * (0.8 + 0.45 * wxN2);
+    // the heap: grey snow crusted with the dirt of the road, darker towards its foot on the roadway
+    vec3 wxHeapC = mix(vec3(0.5, 0.5, 0.49), vec3(0.24, 0.22, 0.19), smoothstep(0.35, 0.75, wxN1 * 0.5 + wxN2 * 0.5) * 0.7 + 0.3 * smoothstep(0.2, 1.0, wxDr / max(wxHw, 0.3)));
     vec3 wxCol = mix(mix(wxBlack, wxSlushC, wxSl), wxHeapC, wxHeap);
     // fresh snow: the whole roadway white at night (uWxSnow.x near 1); by day under traffic (about 0.7) the wheel
     // tracks are black slush and only the strips between them stay white; below 0.3 white is left in patches
@@ -185,70 +176,87 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     gndSky = mix(gndSky, 0.6 * (1.0 - wxSoft), wxCov);
     gndTilt *= 1.0 - wxCov;
     wxRoadSnow = wxCov;
-  } else if (wxMat < 6.5 || wxMat == 13.0) {
-    // pavements and squares: trodden paths along the way, grey, with streaks of sand. Where the frame does not
-    // fit (squares, crossings, a pavement at a slant to its polygon) the paths wander without a direction.
-    float wxK = wxConfP;
-    float wxKn = wxConfP * wxTile;
-    float wxPa = 0.5;
-    float wxSa = 0.5;
-    if (wxKn > 0.01) {
-      wxPa = vwNoise2(vec2(wxAl * 0.05, wxAc * 0.5) + 13.0);
-      wxSa = vwNoise2(vec2(wxAl * 0.08, wxAc * 0.9) + 41.0);
-    }
-    float wxPi = 0.5;
-    float wxSi = 0.5;
-    if (wxKn < 0.99) {
-      wxPi = vwNoise2(wxPl * 0.17 + 13.0);
-      wxSi = vwNoise2(wxPl * 0.3 + 41.0);
-    }
-    // the mix of two unrelated noises is flatter than either: give it its contrast back
-    float wxGain = inversesqrt(wxKn * wxKn + (1.0 - wxKn) * (1.0 - wxKn));
-    float wxPn = 0.5 + (mix(wxPi, wxPa, wxKn) - 0.5) * wxGain;
-    float wxSn = 0.5 + (mix(wxSi, wxSa, wxKn) - 0.5) * wxGain;
-    float wxPath = smoothstep(0.4, 0.75, wxPn * 0.75 + wxN2 * 0.25) * mix(0.6, 1.0, wxKn);
-    // The trodden way down the middle of a pavement (street.md §9.10): a metre or more clear of the kerb and of
-    // the house fronts, which keep a white rim of snow nobody walks on. Read across the street from the map:
-    // the roadway (or water) on one side, a wall on the other.
-    if (wxK > 0.05 && wxCoverValid(vVwWorldPos.xz) > 0.5) {
-      vec2 q = vVwWorldPos.xz;
-      vec2 wxX = vec2(wxAcr.x, -wxAcr.y); // across, in world xz
-      float wxY = vVwWorldPos.y;
-      float wxE1 = max(wxOther(q + wxX * 1.15, wxY, false), wxOther(q - wxX * 1.15, wxY, false));
-      float wxE0 = max(wxOther(q + wxX * 0.5, wxY, false), wxOther(q - wxX * 0.5, wxY, false));
-      float wxWay = (1.0 - wxE1) * smoothstep(0.25, 0.5, wxPn * 0.4 + wxN1 * 0.3 + 0.3);
-      wxPath = mix(wxPath, max(wxPath * 0.5, wxWay) * (1.0 - 0.85 * wxE0), wxK);
-    }
-    float wxSand = smoothstep(0.62, 0.8, wxSn) * wxPath;
+  } else if (wxKind == 1.0 && wxYard) {
+    // ---- the drive of a courtyard or a lane: packed snow, white-grey, two brown ruts a car width apart counted
+    // from either side of it; heaps along its edges
+    float wxK = wxKv;
+    float wxDr = wxKd.x;
+    float wxU = wxDr + (vwNoise2(wxPl * 0.11 + 5.0) - 0.5) * 0.5;
+    float wxRw = 0.2 + 0.5 * wxKfw.x;
+    float wxRut = max(1.0 - smoothstep(0.08, wxRw, abs(wxU - 1.05)), 1.0 - smoothstep(0.08, wxRw, abs(wxU - 2.65)));
+    float wxRutOn = wxK * (1.0 - smoothstep(4.0, 6.0, wxDr)) * (1.0 - smoothstep(0.2, 0.8, wxKfw.x));
+    wxRut = mix(0.12, wxRut * smoothstep(0.25, 0.5, vwNoise2(wxPl * 0.3 + 2.0) * 0.7 + wxN2 * 0.3), wxRutOn);
+    float wxBank = wxK * (1.0 - smoothstep(0.35, 0.8, wxDr + (wxN2 - 0.5) * 0.3));
+    vec3 wxPack = vec3(0.5, 0.5, 0.51) * (0.86 + 0.24 * wxN2) * (0.9 + 0.2 * wxN1);
+    vec3 wxRutC = vec3(0.17, 0.15, 0.13) * (0.8 + 0.4 * wxN2);
+    vec3 wxCol = mix(mix(wxPack, wxRutC, wxRut), vec3(0.72, 0.73, 0.76), wxBank * 0.8);
+    float wxNew = smoothstep(0.0, 0.25, max(uWxSnow.x, uWxSnow.y) * 1.4 - 0.3 - wxRut * 0.6);
+    wxCol = mix(wxCol, vec3(0.78, 0.81, 0.86) * (0.94 + 0.08 * wxN2), wxNew);
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxCol, wxCov);
+    gndRough = mix(gndRough, mix(0.45, 0.85, 1.0 - wxRut), wxCov);
+    gndSky = mix(gndSky, 0.25 * wxRut, wxCov);
+    gndTilt *= 1.0 - wxCov;
+    wxRoadSnow = wxCov;
+  } else if (wxYard || wxMat < 6.5 || wxMat == ${MAT.PLAZA}.0) {
+    // ---- pavements, squares and courtyards: snow over the whole of it first (whatever the stone underneath,
+    // so a joint between two kinds of paving shows no step), then the trodden ways
+    bool wxOnMap = !wxDeck && wxKind != 1.0;
+    float wxK = wxOnMap ? wxKv : 0.0;
+    float wxDl = wxKd.y;
+    float wxDe = wxKd.z;
+    float wxMelt = uWxSnow.z * smoothstep(0.1, 0.6, uWetness);
+    vec3 wxSnowC = vec3(0.72, 0.74, 0.78) * (0.93 + 0.1 * wxN2);
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxSnowC, wxCov * (1.0 - 0.7 * wxMelt));
+    gndRough = mix(gndRough, 0.85, wxCov * (1.0 - wxMelt));
+    gndTilt *= 1.0 - wxCov * (1.0 - wxMelt);
+    float wxEdgeN = (vwNoise2(wxPl * 1.3 + 5.0) - 0.5) * 0.4 + (wxN2 - 0.5) * 0.15;
+    // paths that wander without a direction (squares, wide yards, anything off the map)
+    float wxPi = vwNoise2(wxPl * 0.17 + 13.0);
+    float wxSi = vwNoise2(wxPl * 0.3 + 41.0);
+    float wxPath = smoothstep(0.4, 0.75, wxPi * 0.75 + wxN2 * 0.25) * 0.6;
+    float wxSand = smoothstep(0.62, 0.8, wxSi) * wxPath;
+    // a pavement along a street (narrower than some 10 m between the kerb and the houses): the trodden way down
+    // the middle, a metre clear of the kerb and half a metre of the house fronts, which keep a white rim nobody
+    // walks on; a sanded streak where people walk most
+    float wxPave = wxYard ? 0.0 : wxK * (1.0 - smoothstep(8.0, 12.0, wxDl + wxDe));
+    float wxRimK = 1.0 - smoothstep(0.5, 1.05, wxDl + wxEdgeN);
+    float wxRimH = 1.0 - smoothstep(0.3, 0.75, wxDe + wxEdgeN);
+    float wxStk = vwNoise3(vec3((wxDl - wxDe) * 0.8, wxPl * 0.06 + 3.0));
+    float wxWay = (1.0 - wxRimK) * (1.0 - wxRimH) * smoothstep(0.2, 0.45, wxStk * 0.5 + wxN1 * 0.3 + 0.25);
+    float wxMid = abs(wxDl - wxDe) + (vwNoise3(vec3((wxDl - wxDe) * 1.6, wxPl * 0.11)) - 0.5) * 0.9;
+    float wxSandW = (1.0 - smoothstep(0.3, 0.8, wxMid)) * wxWay * smoothstep(0.35, 0.55, wxStk);
+    wxPath = mix(wxPath, wxWay, wxPave);
+    wxSand = mix(wxSand, wxSandW, wxPave);
+    // courtyards: packed snow, a path from every door, a white drift along the walls
+    if (wxYard) wxPath *= 1.0 - (1.0 - smoothstep(0.4, 1.1, wxDe + wxEdgeN)) * wxK;
     float wxTrod = wxCov * (1.0 - 0.8 * uWxSnow.y);
     float wxTr = wxPath * wxTrod;
-    // Footprints, seen from close by: two scattered grids of prints, turned against each other so that no row
-    // shows; along the way where it is sure, any way where not. Many and overlapping in the trodden way, single
-    // prints in the white snow beside it; further away they fade into the mean they make. The grids are laid on
-    // the lay axis itself, so they never jump where the way turns a quarter.
-    float wxLc = cos(wxLay);
-    float wxLs = sin(wxLay);
-    vec2 wxF1 = vec2(dot(wxPl, vec2(wxLc, wxLs)), dot(wxPl, vec2(-wxLs, wxLc)));
-    vec2 wxFw2 = fwidth(wxF1);
-    float wxNear = 1.0 - smoothstep(0.05, 0.16, max(wxFw2.x, wxFw2.y));
+    // Footprints, seen from close by: two scattered grids of prints in world axes, turned against each other so
+    // that no row shows; along the kerb on a pavement where its direction is sure, any way elsewhere. Many and
+    // overlapping in the trodden way, single prints in the white snow beside it; further away they fade into
+    // the mean they make.
+    float wxNear = 1.0 - smoothstep(0.05, 0.16, wxFoot);
     float wxPrint = 0.0;
     float wxStep = 0.5;
     if (wxNear > 0.0) {
-      float wxWay = 1.5707963 * wxSide;
-      float wxSpread = mix(3.14159, 0.6, wxK);
+      float wxSure = wxPave * wxKwSure;
+      float wxSpread = mix(3.14159, 0.6, wxSure);
       float wxDens = 0.08 + 0.45 * smoothstep(0.05, 0.6, wxPath);
-      // (square cells, the second grid shifted by half a cell: a quarter turn of the frame maps each grid onto itself)
-      vec2 wxF2 = vec2(0.825 * wxF1.x - 0.565 * wxF1.y, 0.565 * wxF1.x + 0.825 * wxF1.y) + 0.22;
-      wxPrint = max(wxPrintGrid(wxF1, 0.5, 19.0, wxDens, wxWay, wxSpread),
-                    wxPrintGrid(wxF2, 0.44, 47.0, wxDens, wxWay - 0.6, wxSpread));
+      // grid 1 turned by 18 degrees, grid 2 by 52 and shifted by half a cell
+      vec2 wxF1 = vec2(0.951 * wxPl.x + 0.309 * wxPl.y, -0.309 * wxPl.x + 0.951 * wxPl.y);
+      vec2 wxW1 = vec2(0.951 * wxKw.x + 0.309 * wxKw.y, -0.309 * wxKw.x + 0.951 * wxKw.y);
+      vec2 wxF2 = vec2(0.616 * wxPl.x + 0.788 * wxPl.y, -0.788 * wxPl.x + 0.616 * wxPl.y) + 0.22;
+      vec2 wxW2 = vec2(0.616 * wxKw.x + 0.788 * wxKw.y, -0.788 * wxKw.x + 0.616 * wxKw.y);
+      wxPrint = max(wxPrintGrid(wxF1, 0.5, 19.0, wxDens, wxW1, wxSpread),
+                    wxPrintGrid(wxF2, 0.44, 47.0, wxDens, wxW2, wxSpread));
       wxStep = vwNoise2(wxPl * vec2(2.6, 3.3) + 77.0) * 0.6 + vwNoise2(wxPl * 7.1 + 5.0) * 0.4;
     }
     // the mean darkening of the prints where single ones are too small; in the trodden way they run together
     float wxPrints = mix(0.06 * (0.25 + 0.75 * wxPath), wxPrint * (1.0 - 0.45 * wxPath), wxNear);
-    // in a thaw the trodden snow is grey-brown slush, dark and wet, and shines under the lamps (life.md §9.9)
-    float wxMelt = uWxSnow.z * smoothstep(0.1, 0.6, uWetness);
-    vec3 wxTrodC = mix(vec3(0.27, 0.26, 0.245), vec3(0.11, 0.1, 0.088), wxMelt) * (0.85 + 0.3 * wxN2) * (1.0 + (wxStep - 0.5) * 0.4 * wxNear);
-    diffuseColor.rgb = mix(diffuseColor.rgb, wxTrodC, wxTr * 0.75);
+    // trodden snow is grey, packed; in a thaw grey-brown slush, dark and wet, shining under the lamps (life.md §9.9)
+    vec3 wxTrodC = mix(wxYard ? vec3(0.36, 0.355, 0.345) : vec3(0.27, 0.26, 0.245), vec3(0.11, 0.1, 0.088), wxMelt)
+                 * (0.85 + 0.3 * wxN2) * (1.0 + (wxStep - 0.5) * 0.4 * wxNear);
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxTrodC, wxTr * 0.78);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.135, 0.08) * (1.0 - 0.4 * wxMelt), wxSand * wxTrod * 0.6);
     // a print is a dent of packed snow in shade, greyer than what is round it; in slush it holds water
     diffuseColor.rgb *= 1.0 - wxPrints * wxCov * mix(0.22, 0.35, wxMelt);
@@ -292,8 +300,7 @@ if (gndRough >= 0.0 && uWetness > 0.002) {
     gndSky = max(gndSky, wxGut);
     wxPud = max(wxTheirs, wxGut);
     if (uWxState.x > 0.02 && wxPud > 0.02) {
-      vec2 wxFw = fwidth(wxP);
-      float wxNear = 1.0 - smoothstep(0.015, 0.07, max(wxFw.x, wxFw.y));
+      float wxNear = 1.0 - smoothstep(0.015, 0.07, wxFoot);
       if (wxNear > 0.0) gndTilt += wxRings(wxP, 0.25 + 0.75 * uWxState.x) * (wxPud * wxNear * (0.22 + 0.3 * uWxState.x));
       // further away the rings are smaller than a pixel: the water only looks ruffled
       gndRough = max(gndRough, 0.11 * wxPud * (1.0 - wxNear) * uWxState.x);
@@ -492,6 +499,7 @@ export class WeatherSurfaces {
       uWxWall: { value: this.wall },
       uWxCover: parts.cover.uniforms.uWxCover,
       uWxCoverInfo: parts.cover.uniforms.uWxCoverInfo,
+      uWxKerb: parts.cover.uniforms.uWxKerb,
       uTime: eu.uTime,
       uWetness: eu.uWetness,
     };
@@ -530,12 +538,10 @@ export class WeatherSurfaces {
       key = 'ground';
       ext = this._variants.get(key);
       if (!ext) {
-        const city = this.ctx.city;
-        const tile = Number((city && city.tileSize) || 250).toFixed(1);
         ext = {
           id: WX_EXT_ID,
           fragmentHeader: GROUND_HEADER,
-          fragment: { color_fragment: GROUND_COLOR.replace(/VW_TILE/g, tile), lights_fragment_end: { after: GROUND_LIGHTS } },
+          fragment: { color_fragment: GROUND_COLOR, lights_fragment_end: { after: GROUND_LIGHTS } },
         };
         this._variants.set(key, ext);
       }

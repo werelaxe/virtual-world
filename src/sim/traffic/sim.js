@@ -354,6 +354,8 @@ export class TrafficSim {
     this._geoSpeed = 0;
     this._geoId = -1;
     this._setbacks = new Float32Array(this.g.edgeCount * 2).fill(-1);
+    /** Per node: 1 when standing in it is in someone's way (`_boxNode`), 0 not, -1 not worked out yet. */
+    this._box = new Int8Array(this.g.nodeCount).fill(-1);
     this._conn = createConnection();
     this._pts = new Float32Array(8192);
     this._probe = { x: 0, z: 0, bx: 0, bz: -1, L: 4, W: 2 };
@@ -1157,10 +1159,12 @@ export class TrafficSim {
       }
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
-    // edge, and on a short edge between two close junctions the light at its end)
+    // edge, and on a short edge between two close junctions the light at its end). Only where the box is in
+    // anyone's way: a node where streams cross or a zebra; at a bend, a merge or a fork inside a junction drawn
+    // as several nodes the queue just closes up (else every short link holds one car and the junction locks)
     const patience = this.patience * (0.8 + 0.4 * c.seed);
     if (why === WHY.JUNCTION && this.patienceJunction && c.stall > patience * 1.5) why = 0;
-    if (!why && this.roomRule) {
+    if (!why && this.roomRule && this._boxNode(node)) {
       // an impatient driver (standing longer than their patience) squeezes in with half the body beyond the
       // junction and no longer looks two junctions ahead
       const impatient = this.patienceRoom && c.stall > patience;
@@ -1219,6 +1223,27 @@ export class TrafficSim {
     }
     if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
     return Infinity;
+  }
+
+  /**
+   * Is standing in `node` in someone's way: at least two ways in and two ways out (streams that cross), or a
+   * pedestrian crossing? Cached per node.
+   */
+  _boxNode(node) {
+    let v = this._box[node];
+    if (v < 0) {
+      const g = this.g;
+      let inn = 0;
+      let out = 0;
+      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+        const o = g.adj[p];
+        if (g.deFlags[o] & DE.DRIVE) out++;
+        if (g.deFlags[o ^ 1] & DE.DRIVE) inn++;
+      }
+      v = (inn >= 2 && out >= 2) || g.nodeFlags[node] & (NODE.CROSSING | NODE.CROSSING_SIGNALS) ? 1 : 0;
+      this._box[node] = v;
+    }
+    return v === 1;
   }
 
   /** Is mover `id` a car of mine that stands still because the body of `c` is in its way? */
@@ -1348,6 +1373,9 @@ export class TrafficSim {
           const stops = mc.why >= WHY.LIGHT && mc.why !== WHY.GEO && mc.why !== WHY.PLAYER && (mc.v * mc.v) / 6 < mc.cur.toStop() + 0.5;
           if (mc.why === WHY.JUNCTION && mc.blockedBy === c.id) {
             if (myWait > mc.wait + 0.5 || (Math.abs(myWait - mc.wait) <= 0.5 && c.serial < mc.serial)) continue;
+          } else if (mc.why === WHY.JUNCTION && dist < 3 && mc.wait > myWait) {
+            // it stands at its line only until the box is clear, and has waited longer: if it has the right of
+            // way it goes first (else a stream without priority starves it, every newcomer taking it for parked)
           } else if (stops || (mc.v < 0.3 && mc.why !== WHY.FREE)) continue;
         } else if (v < 0.3) {
           const wait = time - occ.still[m];

@@ -210,6 +210,57 @@ export function pointAt(pl, cum, s) {
 }
 
 /**
+ * For each point of a track (flat `pts`), the distance to the nearest other track beside it, on its left (`left`)
+ * and on its right (`right`), measured along the normal of the track; 0 where no other track lies within
+ * `lo`..`hi` metres. Used to pave the strip between the two tracks of a double line (the beds of the two tracks
+ * alone leave a strip of bare roadway between them).
+ * @param {number[]} pts flat points of the track
+ * @param {number[][]} others flat polylines of the other tracks of the tile (metres)
+ * @param {number} lo @param {number} hi
+ * @returns {{left: Float32Array, right: Float32Array}}
+ */
+export function trackNeighbours(pts, others, lo, hi) {
+  const n = pts.length >> 1;
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  const nrm = offsetPolyline(pts, 1);
+  for (let k = 0; k < n; k++) {
+    const px = pts[2 * k];
+    const py = pts[2 * k + 1];
+    let nx = nrm[2 * k] - px;
+    let ny = nrm[2 * k + 1] - py;
+    const l = Math.hypot(nx, ny) || 1;
+    nx /= l;
+    ny /= l;
+    let bestL = Infinity;
+    let bestR = Infinity;
+    for (const o of others) {
+      for (let i = 0; i + 3 < o.length; i += 2) {
+        // where the normal line p + t n crosses the segment a-b
+        const ax = o[i] - px;
+        const ay = o[i + 1] - py;
+        const ex = o[i + 2] - o[i];
+        const ey = o[i + 3] - o[i + 1];
+        const den = nx * ey - ny * ex;
+        if (Math.abs(den) < 1e-6) continue;
+        const t = (ax * ey - ay * ex) / den;
+        const u = (ax * ny - ay * nx) / den;
+        if (u < 0 || u > 1) continue;
+        // nearly parallel only: a track that crosses at an angle is a junction, not a double line
+        if (Math.abs(den) / (Math.hypot(ex, ey) || 1) < 0.94) continue;
+        const a = Math.abs(t);
+        if (a < lo || a > hi) continue;
+        if (t > 0 && a < bestL) bestL = a;
+        if (t < 0 && a < bestR) bestR = a;
+      }
+    }
+    left[k] = bestL < Infinity ? bestL : 0;
+    right[k] = bestR < Infinity ? bestR : 0;
+  }
+  return { left, right };
+}
+
+/**
  * A polyline moved sideways: positive `off` to the left of its direction. Corners are mitred (the mitre is
  * capped at 2.5 times the offset).
  * @param {number[]} pts flat @param {number} off @param {boolean} [closed]
@@ -371,6 +422,36 @@ export function buildStreet(tile, opts) {
       out.v(b[2 * k], b[2 * k + 1], hb, s, v1, c, type, variant, wear, seed);
       // counter-clockwise seen from above when o0 is to the left of o1
       if (prev >= 0) out.quad(level, prev, prev + 1, i0 + 1, i0);
+      prev = i0;
+    }
+  };
+  /**
+   * The paving between two tram tracks: a TRACKBED strip of variant 1 (not cut by the ragged edge of a single bed)
+   * on one side (`side` 1 left, -1 right) of the track `pts`, from `inner[k]` to `outer[k]` metres off its axis at
+   * each point (a strip of no width where the other track is not beside it). uv.y is the offset itself, so the
+   * pattern runs on from the track's own bed.
+   */
+  const stripRibbon = (pts, s0, side, inner, outer, hOf, seed) => {
+    const n = pts.length >> 1;
+    if (n < 2) return;
+    const nrm = offsetPolyline(pts, 1);
+    let s = s0;
+    let prev = -1;
+    for (let k = 0; k < n; k++) {
+      if (k > 0) s += Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
+      const nx = nrm[2 * k] - pts[2 * k];
+      const ny = nrm[2 * k + 1] - pts[2 * k + 1];
+      // the left edge first, so that the triangles face up
+      const oa = side > 0 ? outer[k] : -inner[k];
+      const ob = side > 0 ? inner[k] : -outer[k];
+      const ax = pts[2 * k] + nx * oa;
+      const ay = pts[2 * k + 1] + ny * oa;
+      const bx = pts[2 * k] + nx * ob;
+      const by = pts[2 * k + 1] + ny * ob;
+      const fn = typeof hOf === 'function';
+      const i0 = out.v(ax, ay, fn ? hOf(ax, ay) : hOf, s, oa, BED, DECAL.TRACKBED, 1, 0, seed);
+      out.v(bx, by, fn ? hOf(bx, by) : hOf, s, ob, BED, DECAL.TRACKBED, 1, 0, seed);
+      if (prev >= 0 && (outer[k] > inner[k] || outer[k - 1] > inner[k - 1])) out.quad(0, prev, prev + 1, i0 + 1, i0);
       prev = i0;
     }
   };
@@ -935,6 +1016,8 @@ export function buildStreet(tile, opts) {
       railNodes.set(key, (railNodes.get(key) || 0) + (k === 0 || k === n - 1 ? 1 : 2));
     }
   }
+  const tramLines = new Map();
+  for (const r of rails) if (r.k === 'tram') tramLines.set(r, r.pl.map((v) => v / 100));
   for (const r of rails) {
     const pl = r.pl.map((v) => v / 100);
     const cum = cumulative(pl);
@@ -974,6 +1057,19 @@ export function buildStreet(tile, opts) {
           stats.railsOnLand = (stats.railsOnLand || 0) + 1;
         } else {
           ribbon(0, run.pts, run.s0, 1.3, -1.3, 1.3, -1.3, hOf, BED, DECAL.TRACKBED, 0, 0, seed);
+          // the strip between the two tracks of a double line is paved too, each track's bed reaching halfway
+          // (the two beds alone left a strip of bare roadway down the middle of the street)
+          const others = [];
+          for (const [o, opl] of tramLines) if (o !== r) others.push(opl);
+          if (others.length) {
+            const nb = trackNeighbours(run.pts, others, 2.4, 5.2);
+            for (const [side, dist] of [[1, nb.left], [-1, nb.right]]) {
+              if (!dist.some((d) => d > 0)) continue;
+              const inner = Array.from(dist, () => 1.1);
+              const outer = Array.from(dist, (d) => (d > 0 ? d / 2 + 0.06 : 1.1));
+              stripRibbon(run.pts, run.s0, side, inner, outer, hOf, seed);
+            }
+          }
           for (const side of [1, -1]) {
             const c = side * (GAUGE / 2 + 0.008);
             // the groove is on the inner side of the head
