@@ -251,7 +251,7 @@ export default {
       if (e.key === 'vegetation.detailDistance' || e.key === 'vegetation.modelDistance' || e.key === 'vegetation.treeDistance') applyBands();
       else if (e.key === 'vegetation.treeDensity') {
         this.trees.setDensity(e.value);
-        tiles.registerLayer(layer); // the verge rows are made in the worker at this density
+        this._off = tiles.registerLayer(layer); // the verge rows are made in the worker at this density
       } else if (e.key === 'vegetation.shadows') {
         this.trees.setShadows(!!e.value);
         this.hedges.setShadows(!!e.value);
@@ -265,7 +265,8 @@ export default {
       const lm = ctx.world.landmarks;
       const keepOut = keepOutOf(lm && typeof lm.anchors === 'function' ? lm.anchors('statue') : []);
       return ctx.workers.broadcast('vegetation.setup', { rules: { ...rules, keepOut } }).then(() => {
-        if (this._tiles.size) tiles.registerLayer(layer);
+        // registering again replaces the layer: keep the handle of the new one for dispose()
+        if (this._tiles.size) this._off = tiles.registerLayer(layer);
       });
     };
     this._unAnchors = events.on('landmarks:anchors', () => sendStatues());
