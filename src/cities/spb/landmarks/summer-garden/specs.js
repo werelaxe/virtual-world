@@ -107,15 +107,19 @@ export const SPECS = {
     pose: { ...W('R'), armR: A(15, 10, 30), armL: { to: [0.1, 0.8, 0.045], pole: [1, -0.6, -0.2], hand: 'open' }, ...head(-25, 5) }, place: [['fruitHeap', -1], ['trunkVine', 1, { h: 0.74, at: [0.17, -0.07] }]], ped: ['carved', 1.3], carve: 'fruit' },
   // Ceres: the statue of the owner's photograph
   43: { k: 's', f: 1, h: 1.91, pl: 'sq', robe: 'long', mantle: { over: 'L', hem: 0.3 }, hair: 'bun', head: ['wheat'],
-    pose: { ...W('L'), armR: A(25, 60, 100), armL: breast('L'), ...head(15, 10) }, holdR: 'sickle', itemR: ['flowersUp'], ped: ['die', 1.2], seed: 3 },
+    // the right hand at the waist, the bunch rising to the breast (the photographs; the dossier's elbow 100 put
+    // the bunch beside the face, where it read as a second head)
+    pose: { ...W('L'), armR: { to: [-0.075, 0.55, 0.1], pole: [-0.45, -0.8, -0.3], hand: 'hold' }, armL: breast('L'), ...head(15, 10) }, holdR: 'sickle', itemR: ['flowersUp'], ped: ['die', 1.2], seed: 3 },
   44: { k: 'b', h: 0.72, hair: 'short', beard: 'long', head: ['beret'], clothed: 'coat', drape: 'L', ped: 'pillar' },
   45: { k: 'b', f: 1, h: 0.75, hair: 'bun', head: ['topknot'], drape: 'R', look: 20, ped: 'block' },
   46: { k: 'b', h: 0.745, hair: 'curls', beard: 'short', head: ['beret'], drape: 'L', clothed: true, bow: 5, ped: 'pillar' },
   47: { k: 'b', h: 0.715, hair: 'bald', drape: 'R', look: 15, bow: -20, sx: 0.94, ped: 'pillar' },
   48: { k: 's', f: 1, h: 2.05, pl: 'sq', robe: 'none', mantle: { over: 'R', hem: 0.28 }, hair: 'bun', sandals: true,
     pose: { ...W('L'), armR: A(20, 10, 20), armL: A(60, 60, 130), ...head(-30, -20) }, holdL: { type: 'garland', to: [0.13, 0.5, 0.08] }, place: [['post', -1]], ped: ['die', 1.2] },
+  // Flora: the right hand lifts the skirt at the hip with the flowers heaped in its fold, the left holds a small
+  // bunch at the shoulder (the photographs)
   49: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'long', hair: 'curls', hd: 'wreath',
-    pose: { ...W('L'), armR: A(25, 60, 70), armL: A(40, 60, 130), ...head(-25, 5) }, itemR: ['apron'], holdL: 'flowers', ped: ['carved', 1.3], carve: 'garland' },
+    pose: { ...W('L'), armR: { to: [-0.07, 0.53, 0.085], pole: [-0.55, -0.7, -0.3], hand: 'hold' }, armL: A(30, 60, 112), ...head(-25, 5) }, itemR: ['apron'], holdL: 'flowers', ped: ['carved', 1.3], carve: 'garland' },
   50: { k: 'b', f: 1, h: 0.74, hair: 'locks', hd: 'wreath', drape: 'L', look: 20, bow: 10, ped: 'block' },
   51: { k: 's', h: 2.0, pl: 'oct', robe: 'none', mantle: { over: 'R', hem: 0.32 }, hair: 'short',
     pose: { ...W('R'), armR: A(80, 10, 20), armL: A(30, 10, 30), ...head(-30, 0) }, holdR: { type: 'scroll', open: false }, support: { type: 'stump', under: 'L' }, ped: ['die', 1.2] },

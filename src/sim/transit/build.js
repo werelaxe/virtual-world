@@ -674,7 +674,8 @@ export function buildSection(m, si, lod) {
         const zR = z0 + g.rake + 0.12;
         const base = [sx * (hw - 0.22), H - 0.04, zR];
         const head = [sx * (hw + 0.2), H - 0.6, z0 + g.rake * 0.2 - 0.38];
-        const top = [head[0], head[1] + 0.2, head[2]];
+        // (the arm ends a little inside the top of the housing, which reaches head + 0.185: no gap shows)
+        const top = [head[0], head[1] + 0.16, head[2]];
         // a cubic curve: out of the roof forwards, then round and down into the top of the head
         const c1 = [sx * (hw + 0.02), H + 0.02, z0 + g.rake * 0.4 - 0.2];
         const c2 = [sx * (hw + 0.22), H - 0.02, z0 + g.rake * 0.2 - 0.42];
@@ -709,6 +710,8 @@ export function buildSection(m, si, lod) {
         // the small wide-angle glass under it, in a housing of its own
         const low = [head[0] - sx * 0.01, head[1] - 0.24, head[2] + 0.01];
         roundedBox({ c: low, r: [0.095, 0.06, 0.06], e: 0.6, lat: 3, lon: 8, flatBack: 0.45 }, headEmit(low));
+        // the stem that carries it from the main housing (without it the small head floats 4 cm below)
+        S.tube([head[0], head[1] - 0.12, head[2]], [low[0], low[1] + 0.03, low[2]], 0.013, segs, MAT.TRIM);
       }
     }
   }
