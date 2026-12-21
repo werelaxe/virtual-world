@@ -16,7 +16,7 @@ signs have to be right for this city. §3 lists the rules that decide that, most
 | `landmarks.md` | one modelling dossier per famous building, monument, bridge and ship; the skyline | 1 840 lines |
 | `life.md` | everything that moves or changes: clock, vehicles, transport, carriages, people, animals, boats, sky, weather, night, sound | 1 600 lines |
 | `sources.md` | what `cities/spb/enrich.json` holds (year, style, architect per building), how sure it is, known errors | 490 lines |
-| `cities/spb/landmarks-info.json` | texts of the in-game information cards, keyed by the landmark ids of `landmarks.md` | 77 entries |
+| `cities/spb/landmarks-info.json` | texts of the in-game information cards, keyed by the landmark ids of `landmarks.md` | 103 entries |
 
 Data contract (field names used below): `docs/data-format.md`. City constants: `cities/spb/city.json`.
 

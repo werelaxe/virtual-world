@@ -206,7 +206,9 @@ describe('landmarks system', () => {
     await settle(ctx);
     const full = nearInView(api);
     expect(full.length).toBeGreaterThanOrEqual(4);
-    // a budget a little over the Winter Palace alone: it stays near (biggest on screen), the smaller ones go mid
+    // a budget a little over the Winter Palace alone: it stays near (biggest on screen), and so do the models
+    // that span half the screen height or more (the column, the General Staff seen from inside its arc), budget
+    // or not; the smaller ones go mid
     const wp = api.get('winter-palace');
     expect(wp.nearTris).toBeGreaterThan(0);
     ctx.settings.set('landmarks.budget', Math.ceil(wp.nearTris / 1000 + 10));
@@ -216,14 +218,18 @@ describe('landmarks system', () => {
     expect(tight).toContain('winter-palace');
     expect(tight.length).toBeLessThan(full.length);
     expect(st.demoted).toBeGreaterThan(0);
-    expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
-    // what was demoted is smaller on screen than the Winter Palace, and shows its mid level
+    let must = 0;
+    for (const id of tight) if (api.get(id).px >= st.mustPx || id === 'winter-palace') must += api.get(id).nearTris;
+    expect(st.nearViewTriangles).toBeLessThanOrEqual(Math.max(st.budget, must));
+    // what was demoted is smaller on screen than every model kept, and shows its mid level
+    const smallestKept = Math.min(...tight.map((id) => api.get(id).px));
     for (const id of full) {
       if (tight.includes(id)) continue;
       const m = api.get(id);
       expect(m.demoted).toBe(true);
       expect(m.shown).toBe('mid');
-      expect(m.px).toBeLessThan(wp.px);
+      expect(m.px).toBeLessThan(smallestKept);
+      expect(m.px).toBeLessThan(st.mustPx);
     }
     // the same frames again change nothing (no flicker at the edge of the budget)
     await settle(ctx);

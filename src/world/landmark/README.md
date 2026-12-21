@@ -206,7 +206,8 @@ the camera's view (with a margin; one out of view keeps what it has but is not m
 sphere is at least `landmarks.minSize` pixels in radius on screen (setting «Порог подробных памятников»: low
 110, medium 66, high 38, ultra 22 px), and when it fits `landmarks.budget` (setting «Бюджет подробных
 памятников», thousands of near triangles in view: low 450, medium 650, high 850, ultra 1500). Over budget, the
-models smallest on screen show their mid level; the biggest in view is always near. So a model's mid level is
+models smallest on screen show their mid level; the biggest in view, and any model whose bounding sphere spans
+half the screen height or more, is always near. So a model's mid level is
 what the player sees of it on a square full of landmarks from 100–600 m, not only beyond 600 m: give it the
 right silhouette, colours and cornices. `stats()` has `viewTriangles`, `nearViewTriangles` and `demoted`. The far level must keep the silhouette that identifies the
 building from across the river: domes, spires, crosses, the angel's cross. `npm run lm` prints the numbers.
