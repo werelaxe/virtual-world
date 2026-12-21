@@ -108,16 +108,15 @@ export class Occlusion {
     let t0 = 0;
     let t1 = 1;
     if (dx !== 0) {
-      let ta = (x0 - ax) / dx;
-      let tb = (x1 - ax) / dx;
-      if (ta > tb) [ta, tb] = [tb, ta];
+      // (min/max, not a destructuring swap: that may allocate an array per call in the unoptimised tiers)
+      const ta = Math.min((x0 - ax) / dx, (x1 - ax) / dx);
+      const tb = Math.max((x0 - ax) / dx, (x1 - ax) / dx);
       if (ta > t0) t0 = ta;
       if (tb < t1) t1 = tb;
     } else if (ax < x0 || ax > x1) return false;
     if (dz !== 0) {
-      let ta = (z0 - az) / dz;
-      let tb = (z1 - az) / dz;
-      if (ta > tb) [ta, tb] = [tb, ta];
+      const ta = Math.min((z0 - az) / dz, (z1 - az) / dz);
+      const tb = Math.max((z0 - az) / dz, (z1 - az) / dz);
       if (ta > t0) t0 = ta;
       if (tb < t1) t1 = tb;
     } else if (az < z0 || az > z1) return false;
