@@ -15,6 +15,7 @@ import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
 import { CROSS, WALK } from '../src/sim/nav/const.js';
 import { STRIDE, LAYOUT } from '../src/sim/people/look.js';
+import { ParkedRows } from '../src/sim/traffic.js';
 
 const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');
@@ -274,6 +275,46 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     expect(n).toBeGreaterThan(2);
     crowd.dispose();
   }, 60000);
+
+  it('steps round the cars parked on Rubinsteina instead of walking through them', () => {
+    const p = world(59.93, 30.3445);
+    const rows = new ParkedRows(nav);
+    rows.dayOfYear = 290;
+    for (let i = 0; i < 400 && (i === 0 || rows._pending.length); i++) rows.update(p.x, p.z, 200);
+    expect(rows.count).toBeGreaterThan(50);
+    const traffic = { parkedAt: (x, z, pad = 0, out = null) => rows.at(x, z, pad, out) };
+    // the same crowd with and without the parked cars to step round (counted against the same rows)
+    const run = (withCars) => {
+      const { crowd } = makeCrowd(59.93, 30.3445, 13, 290, { 'pedestrians.distance': 120 });
+      if (withCars) crowd.ctx.world.traffic = traffic;
+      const dt = 1 / 30;
+      let samples = 0;
+      let inside = 0;
+      let touch = 0;
+      for (let s = 0; s < 40 * 30; s++) {
+        crowd.update(dt);
+        if (s < 150 || s % 10 !== 0) continue;
+        for (let i = 0; i < crowd.cap; i++) {
+          if (crowd.mode[i] === MODE.FREE || crowd.mode[i] === MODE.SIT) continue;
+          samples++;
+          if (rows.at(crowd.x[i], crowd.z[i], 0.15)) touch++;
+          if (rows.at(crowd.x[i], crowd.z[i], 0)) inside++;
+        }
+      }
+      const st = crowd.stats();
+      crowd.dispose();
+      return { samples, inside, touch, probes: st.carProbes, steps: st.carSteps };
+    };
+    const off = run(false);
+    const on = run(true);
+    expect(off.samples).toBeGreaterThan(5000);
+    expect(off.touch).toBeGreaterThan(20); // the rows do overlap the walking lines here
+    expect(on.steps).toBeGreaterThan(5);
+    // cheap: a few probes per walker per second at most
+    expect(on.probes / on.samples).toBeLessThan(10);
+    expect(on.touch).toBeLessThan(off.touch * 0.25);
+    expect(on.inside).toBeLessThan(Math.max(3, off.inside * 0.15));
+  }, 120000);
 
   it('runs a red light only over a narrow carriageway, never over an avenue', () => {
     const { crowd } = makeCrowd(59.9375, 30.3482, 13, 172);

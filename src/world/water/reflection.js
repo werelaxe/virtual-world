@@ -12,7 +12,10 @@
  *   is skipped in tiles farther than that from the camera;
  * - a child of the scene with `userData.reflectionCull(x, z, distance, hide)` decides itself which of its parts
  *   are left out: it calls `hide(object)` for each (the landmarks leave out the models beyond `distance`);
- * - shadows are not re-rendered, the existing shadow maps are reused.
+ * - shadows are not re-rendered, the existing shadow maps are reused;
+ * - an object may draw a cheaper level of itself here: the camera of this pass carries
+ *   `camera.userData.waterReflection = true` (its `onBeforeRender` can test it). The near buildings draw their flat
+ *   level instead of the relief (src/world/layers/buildings.js), the landmarks their mid level (src/world/landmarks.js).
  * The sky is part of the picture, so beyond `distance` the water mirrors the real sky.
  */
 import { PerspectiveCamera, WebGLRenderTarget, Matrix4, Vector3, Vector4, Plane, LinearFilter, SRGBColorSpace } from 'three';
@@ -44,6 +47,7 @@ export class WaterReflection {
     this.scale = 0.5;
     this.camera = new PerspectiveCamera();
     this.camera.matrixAutoUpdate = false;
+    this.camera.userData.waterReflection = true;
     this.target = new WebGLRenderTarget(4, 4, { depthBuffer: true, stencilBuffer: false, samples: 0 });
     this.target.texture.name = 'water-reflection';
     this.target.texture.colorSpace = SRGBColorSpace;

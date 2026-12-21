@@ -147,7 +147,9 @@ float pedFin(int code) {
 }
 
 // The pose of every bone; returns the frame of 'bone' (R, T in the body frame) and the scale of its geometry.
-void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float skirtA) {
+// skirtA (the skirt bone only): x its turn with the legs, y the length of the thigh and z the bend at the knee of a
+// sitter (the tail lies on the thighs and falls over the knees)
+void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 skirtA) {
   float H = iC.x;
   float build = iC.y;
   float fem = iC.z;
@@ -218,7 +220,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
   mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
   mat3 Rt = Rp * pedRy(-pelYaw * 1.6) * pedRz(-pelRoll * 1.4) * pedRx(lean);
   vec3 waist = pelvisPos + Rp * vec3(0.0, ${SKEL.waist} * trunkS, 0.0);
-  skirtA = 0.0;
+  skirtA = vec3(0.0);
   sc = vec3(1.0);
 
   // thigh angles of both legs (the skirt follows them)
@@ -272,12 +274,13 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
     // behind (th > 0 swings forward), so no knee comes through the skirt or the coat
     float fb = clamp(-p0.z / 0.09, -1.0, 1.0);
     float ext = fb > 0.0 ? max(thL, thR) : min(thL, thR);
-    skirtA = mix(mix(thL, thR, wr), ext, abs(fb)) * tt;
+    skirtA = vec3(mix(mix(thL, thR, wr), ext, abs(fb)) * tt, Lt, -sitKn * sitW);
     if ((int(round(iD.x)) & ${FEAT.WIG}) != 0) {
       // the hooped gown: 1.3 m across at the hem, barely moved by the legs
       sc.x *= 1.0 + 2.6 * tt * tt;
       sc.z *= 1.0 + 1.9 * tt * tt;
-      skirtA *= 0.15;
+      skirtA.x *= 0.15;
+      skirtA.z *= 0.15;
     }
     return;
   }
@@ -322,7 +325,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
   vec4 a = pedArm(code, sw, swl, amp, run, t, bulk, 0.1 + 0.16 * fract(seed * 11.3));
   // sitting: hands on the lap unless the pose says otherwise
   // (the upper arm a little forward, the forearm along the thigh: the hands rest on the lap, over the knees' half)
-  if (code == 0 || code == 13) a = mix(a, vec4(0.17, 0.97, -0.05, 0.1), sitW);
+  // (a bag held in the hand is put on the seat: render the hand on the lap too)
+  if (code == 0 || code == 13 || code == 5) a = mix(a, vec4(0.17, 0.97, -0.05, 0.1), sitW);
   // standing still: let the swinging arms hang
   if (code == 0) a = mix(vec4(0.03, 0.14, 0.07 + 0.1 * bulk, 0.05), a, max(walk, sitW));
   float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
@@ -369,8 +373,12 @@ function poseCode(lod) {
   int pedRegion = int(aInfo.y + 0.5);
   int pedMask = int(round(aInfo.z));
   int pedFlags = int(round(iD.x));
-  ${lod > 0 ? `if ((pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
+  // the peaked cap is CAP and TRICORN together (model.js pieceShown): then neither the baseball cap nor the tricorn
+  bool pedPeak = (pedFlags & ${FEAT.PEAKED}) == ${FEAT.PEAKED};
+  ${lod > 0 ? `if (pedPeak) pedFlags = (pedFlags & ~${FEAT.TRICORN}) | ${FEAT.BEANIE}; else if ((pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
   bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
+  if (pedMask == ${FEAT.PEAKED}) pedHidden = !pedPeak;
+  else if (pedPeak && (pedMask == ${FEAT.CAP} || (pedMask & ${FEAT.TRICORN}) != 0)) pedHidden = true;
   // a headscarf covers all the hair
   if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;
   vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
@@ -394,7 +402,7 @@ function poseCode(lod) {
     pedP.x *= pedK;
     pedP.z = 0.004 + (pedP.z - 0.004) * pedK;
   }
-  mat3 pedR; vec3 pedT; vec3 pedSc; float pedSkirt;
+  mat3 pedR; vec3 pedT; vec3 pedSc; vec3 pedSkirt;
   pedPose(pedBone, pedP, pedR, pedT, pedSc, pedSkirt);
   vec3 pedN = normalize(normal / pedSc);
   vec3 pedLocal = pedP * pedSc;
@@ -418,12 +426,31 @@ function poseCode(lod) {
   if (pedBone == ${BONE.HEAD} || (pedMask != 0 && pedMask != ${FEAT.COLLAR} && pedMask != ${FEAT.SKIRT})) pedInfl = 0.0;
   pedLocal += normal * pedInfl * iC.x / 1.75;
   if (pedBone == ${BONE.SKIRT}) {
-    mat3 pedSr = pedRx(pedSkirt);
+    // a sitter's coat or skirt lies along the thighs and falls from the knees over the shins
+    if (pedSkirt.z < 0.0 && pedLocal.y < -pedSkirt.y) {
+      mat3 pedKr = pedRx(pedSkirt.z);
+      // the hem gathers round the shins instead of flaring out like a bell
+      float pedHem = clamp((-pedSkirt.y - pedLocal.y) / 0.3, 0.0, 1.0);
+      pedLocal = vec3(pedLocal.x * (1.0 - 0.25 * pedHem), -pedSkirt.y, 0.0) + pedKr * vec3(0.0, pedLocal.y + pedSkirt.y, pedLocal.z * (1.0 - 0.15 * pedHem));
+      pedN = pedKr * pedN;
+    }
+    mat3 pedSr = pedRx(pedSkirt.x);
     pedLocal = pedSr * pedLocal;
     pedN = pedSr * pedN;
   }
+  // a sitter's shoulder bag rests on the seat at the hip, clear of the lap
+  if (pedMask == ${FEAT.SHOULDERBAG} && pedRegion == ${REGION.BAG}) pedLocal += vec3(-0.012, -0.035, 0.035) * iB.z * iC.x / 1.75;
   vec3 pedBody = pedR * pedLocal + pedT;
+  vec3 pedN0 = pedN;
   pedN = pedR * pedN;
+  if (pedMask == ${FEAT.HANDBAG} && iB.z > 0.0) {
+    // a sitter puts the bag held in the hand on the seat beside the left hip (the hand goes to the lap)
+    float pedKs = smoothstep(0.35, 0.9, iB.z);
+    float pedKh = iC.x / 1.75;
+    vec3 pedOn = vec3(-0.3 * pedKh, 0.45 * mix(1.0, 0.85, iC.w) + 0.33 * pedSc.y, 0.02);
+    pedBody = mix(pedBody, pedLocal + pedOn, pedKs);
+    pedN = normalize(mix(pedN, pedN0, pedKs));
+  }
   float pedFade = iE.z;
   mat3 pedYaw = pedRy(iA.w);
   vec3 pedTransformed = pedHidden ? iA.xyz : iA.xyz + pedYaw * (pedBody * pedFade);
@@ -496,14 +523,14 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN}) {
       float dy = q.y - 0.18;
       float ax = abs(q.x);
-      float fr = smoothstep(-0.035, -0.07, q.z);
+      float fr = 1.0 - smoothstep(-0.07, -0.035, q.z);
       // living skin: warmer cheeks, nose, lips and ears, a little shade under the jaw
       vec2 ck = vec2((ax - 0.04) / 0.022, (dy + 0.024) / 0.02);
       vec2 nk = vec2(q.x / 0.011, (dy + 0.014) / 0.02);
       float ear = smoothstep(0.066, 0.076, ax) * (1.0 - smoothstep(0.018, 0.04, abs(dy + 0.006)));
       float warm = clamp(0.75 * exp(-dot(ck, ck)) * fr + 0.55 * exp(-dot(nk, nk)) * fr + 0.45 * ear, 0.0, 1.0);
       col *= mix(vec3(1.0), vec3(1.06, 0.9, 0.86), warm * midK);
-      col *= 1.0 - 0.12 * smoothstep(-0.07, -0.1, dy) * midK;
+      col *= 1.0 - 0.12 * (1.0 - smoothstep(-0.1, -0.07, dy)) * midK;
       // the features seen from afar: eye sockets, the line of the brows and the mouth as soft shadows, as
       // broad as a pixel at least (the close level paints them sharp below)
       float farF = (1.0 - nearK) * midK * fr;

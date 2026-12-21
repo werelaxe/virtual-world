@@ -13,9 +13,13 @@ import {
   BoxGeometry,
   MeshBasicMaterial,
 } from 'three';
-import { projectedBoxRadius } from '../src/world/landmark/screenSize.js';
+import { projectedBoxRadius, lineBlocked, boxHidden } from '../src/world/landmark/screenSize.js';
 import { Cascades, nearShadowsOnly, castsFarShadow } from '../src/render/sky/cascades.js';
-import { WaterVisibility } from '../src/world/water/reflection.js';
+import { WaterVisibility, WaterReflection } from '../src/world/water/reflection.js';
+import { QueryStore } from '../src/world/query.js';
+import { buildItemGrid } from '../src/world/geom/grid.js';
+import { groundLayers } from '../src/world/layers/ground.js';
+import { Group, BatchedMesh } from 'three';
 
 /* -------------------------------------------------------------------------- landmark size on screen */
 
@@ -195,5 +199,121 @@ describe('WaterVisibility (reflection only while water shows)', () => {
     v.update(1);
     expect(v.visible).toBe(true);
     expect(v.hiddenFor).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------------------ landmarks behind houses */
+
+describe('lineBlocked / boxHidden (landmark occlusion)', () => {
+  // two 20 m walls across the view, 60 and 70 m north of the eye (world z = -60, -70), x 40..80
+  const store = new QueryStore(250);
+  const segs = Float32Array.from([40, -60, 80, -60, 0, 20, 40, -70, 80, -70, 0, 20]);
+  store.addSolids('b:0_0', 0, 0, segs, buildItemGrid(segs, 2, 6, 0, 1, 2, 2, 8), null, null);
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+  it('a wall cuts a line through it, not one over it, beside it or of a set left out', () => {
+    expect(lineBlocked(store, 60, 1.7, 0, 60, 10, -100)).toBe(true);
+    expect(lineBlocked(store, 0, 1.7, 0, 120, 10, -120)).toBe(true); // diagonal, crosses x = 60 at z = -60
+    expect(lineBlocked(store, 60, 1.7, 0, 60, 60, -100)).toBe(false); // over the eaves
+    expect(lineBlocked(store, 20, 1.7, 0, 20, 10, -100)).toBe(false);
+    expect(lineBlocked(store, 60, 1.7, 0, 60, 10, -100, segs)).toBe(false);
+    expect(lineBlocked(store, 60, 1.7, 0, 60, 10, -50)).toBe(false); // ends before the wall
+  });
+
+  it('a box is hidden only when every line to it is cut', () => {
+    const low = { min: { x: 50, y: 0, z: -95 }, max: { x: 70, y: 15, z: -80 } };
+    expect(boxHidden(store, low, I, 60, 1.7, 0)).toBe(true);
+    // a dome over the houses, or the same box seen from the air or from the side, is seen
+    expect(boxHidden(store, { min: low.min, max: { x: 70, y: 45, z: -80 } }, I, 60, 1.7, 0)).toBe(false);
+    expect(boxHidden(store, low, I, 60, 90, 0)).toBe(false);
+    expect(boxHidden(store, low, I, -60, 1.7, -88)).toBe(false);
+    // the model's matrix moves the box: 100 m east it is clear of the walls
+    const east = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 100, 0, 0, 1];
+    expect(boxHidden(store, low, east, 60, 1.7, 0)).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------------- the mirror's camera */
+
+describe('WaterReflection camera', () => {
+  it('marks its camera, so that objects can draw a cheaper level in the mirror', () => {
+    const r = new WaterReflection({ world: {} }, -2.6);
+    expect(r.camera.userData.waterReflection).toBe(true);
+    r.dispose();
+  });
+});
+
+/* ------------------------------------------------------------------------------- mid ground in batches */
+
+describe('ground layer: mid tiles in batches', () => {
+  /** A worker result of a flat square of ground (layout of geom/terrain.js). */
+  const landData = (n) => {
+    const v = n * 4;
+    const position = new Float32Array(v * 3);
+    for (let k = 0; k < n; k++) {
+      const o = k * 12;
+      position.set([k, 0.15, 0, k + 1, 0.15, 0, k + 1, 0.15, -1, k, 0.15, -1], o);
+    }
+    const index = new Uint32Array(n * 6);
+    for (let k = 0; k < n; k++) index.set([k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3], k * 6);
+    return {
+      attributes: { position, normal: new Int8Array(v * 3).fill(127), color: new Uint8Array(v * 3).fill(128), aGround: new Uint8Array(v * 4) },
+      index,
+      bounds: [0, 0.15, -1, n, 0.15, 0],
+      triangles: n * 2,
+    };
+  };
+  const setup = () => {
+    const root = new Group();
+    const land = new MeshBasicMaterial();
+    const tiles = { root, materials: { land, water: new MeshBasicMaterial() } };
+    const ctx = { camera: new PerspectiveCamera(), city: { id: 'spb' }, workers: {} };
+    const [ground] = groundLayers(ctx, tiles);
+    const tile = (i, j, lod) => {
+      const group = new Group();
+      group.position.set(i * 250, 0, -j * 250);
+      root.add(group);
+      const res = { land: landData(50), water: null };
+      return { i, j, bytes: new Uint8Array(1), origin: { x: i * 250, z: -j * 250 }, group, objects: new Map(), share: () => Promise.resolve(res), lod };
+    };
+    return { root, land, ground, tile };
+  };
+
+  it('draws the mid tiles in one batch (no shadows, slot of the land material) and the near ones as meshes', async () => {
+    const { root, land, ground, tile } = setup();
+    const a = tile(1, 2, 'mid');
+    const b = tile(2, 2, 'mid');
+    const oa = await ground.build(a, 'mid', {});
+    const ob = await ground.build(b, 'mid', {});
+    // built, not shown: the hidden mesh under it carries the bytes for the upload allowance
+    expect(oa.isGroup).toBe(true);
+    expect(oa.children.length).toBe(1);
+    expect(oa.children[0].visible).toBe(false);
+    a.group.add(oa);
+    b.group.add(ob);
+    const batches = root.children.filter((o) => o instanceof BatchedMesh);
+    expect(batches.length).toBe(1);
+    const bm = batches[0];
+    expect(bm.instanceCount).toBe(2);
+    expect(bm.material).toBe(land);
+    expect(bm.castShadow).toBe(false);
+    expect(bm.receiveShadow).toBe(true);
+    expect(bm.userData.materialSlot).toBe('land');
+    expect(oa.children.length).toBe(0); // the batch has its copy
+    const m = new (bm.matrixWorld.constructor)();
+    bm.getMatrixAt(ob.userData.midGround.handle.instance, m);
+    expect([m.elements[12], m.elements[14]]).toEqual([500, -500]);
+    // a tile that leaves gives its slot back; the last one takes the batch with it
+    a.group.remove(oa);
+    ground.dispose(oa);
+    expect(bm.instanceCount).toBe(1);
+    b.group.remove(ob);
+    ground.dispose(ob);
+    expect(root.children.filter((o) => o instanceof BatchedMesh).length).toBe(0);
+    // the near level is a mesh of its own, as before
+    const n = tile(3, 3, 'near');
+    const on = await ground.build(n, 'near', {});
+    expect(on.isMesh).toBe(true);
+    expect(on.userData.materialSlot).toBe('land');
   });
 });

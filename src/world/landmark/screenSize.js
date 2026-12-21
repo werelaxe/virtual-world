@@ -142,3 +142,163 @@ export function projectedBoxRadius(box, m, halfW, halfH, near = 0.2) {
   area = Math.abs(area) * 0.5 * halfW * halfH;
   return Math.sqrt(area / Math.PI);
 }
+
+/* --------------------------------------------------------------------------------------------- occlusion */
+
+/** Solid sets met by one ray (deduplicated: a set is listed under every tile it touches). */
+const _sets = [];
+
+/**
+ * Does the straight line from a to b (world metres) pass through a wall of the solid sets of a query store
+ * (src/world/query.js: the walls of the buildings of the near tiles, bridge parapets, the landmarks)? A wall is a
+ * vertical quad: a segment `x1, z1, x2, z2` of its set (local metres) from height `y0` to `y1`; it blocks from both
+ * sides. Roofs above the eaves are not solid, so a line over the eaves of a pitched roof passes.
+ * @param {{T: number, reach: Map<number, Object[]>}} store
+ * @param {number} ax @param {number} ay @param {number} az
+ * @param {number} bx @param {number} by @param {number} bz
+ * @param {ArrayLike<number>|null} [skipSegs] the `segs` of a set to leave out (the landmark's own walls)
+ * @returns {boolean}
+ */
+export function lineBlocked(store, ax, ay, az, bx, by, bz, skipSegs = null) {
+  const T = store.T;
+  const i0 = Math.floor(Math.min(ax, bx) / T);
+  const i1 = Math.floor(Math.max(ax, bx) / T);
+  const j0 = Math.floor(-Math.max(az, bz) / T);
+  const j1 = Math.floor(-Math.min(az, bz) / T);
+  _sets.length = 0;
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const list = store.reach.get((i + 32768) * 65536 + (j + 32768));
+      if (!list) continue;
+      for (let k = 0; k < list.length; k++) {
+        const s = list[k];
+        if (s.segGrid && s.segs !== skipSegs && _sets.indexOf(s) < 0) _sets.push(s);
+      }
+    }
+  }
+  for (let k = 0; k < _sets.length; k++) {
+    const s = _sets[k];
+    if (gridBlocked(s.segGrid, s.segs, ax - s.ox, ay, az - s.oz, bx - s.ox, by, bz - s.oz)) {
+      _sets.length = 0;
+      return true;
+    }
+  }
+  _sets.length = 0;
+  return false;
+}
+
+/** Liang-Barsky: the part `[_clip[0], _clip[1]]` of a line inside one side `p t <= q`; false when none is left. */
+const _clip = new Float64Array(2);
+function clipSide(p, q) {
+  if (p === 0) return q >= 0;
+  const r = q / p;
+  if (p < 0) {
+    if (r > _clip[1]) return false;
+    if (r > _clip[0]) _clip[0] = r;
+  } else {
+    if (r < _clip[0]) return false;
+    if (r < _clip[1]) _clip[1] = r;
+  }
+  return true;
+}
+
+/** One set: walk the cells of its grid along the line (local metres) and test their walls. */
+function gridBlocked(g, segs, ax, ay, az, bx, by, bz) {
+  const cell = g.cell;
+  const w = g.cols * cell;
+  const h = g.rows * cell;
+  // clip the line to the grid's rectangle (Liang-Barsky), in grid units
+  const x0 = (ax - g.minX) / cell;
+  const z0 = (az - g.minZ) / cell;
+  const dx = (bx - ax) / cell;
+  const dz = (bz - az) / cell;
+  _clip[0] = 0;
+  _clip[1] = 1;
+  if (!(w > 0 && h > 0) || !clipSide(-dx, x0) || !clipSide(dx, g.cols - x0) || !clipSide(-dz, z0) || !clipSide(dz, g.rows - z0)) return false;
+  const t0 = _clip[0];
+  const t1 = _clip[1];
+  // walk the cells from t0 to t1 (Amanatides-Woo)
+  const sx = x0 + dx * t0;
+  const sz = z0 + dz * t0;
+  let cx = Math.min(g.cols - 1, Math.max(0, Math.floor(sx)));
+  let cz = Math.min(g.rows - 1, Math.max(0, Math.floor(sz)));
+  const ex = Math.min(g.cols - 1, Math.max(0, Math.floor(x0 + dx * t1)));
+  const ez = Math.min(g.rows - 1, Math.max(0, Math.floor(z0 + dz * t1)));
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+  const tdx = stepX ? Math.abs(1 / dx) : Infinity;
+  const tdz = stepZ ? Math.abs(1 / dz) : Infinity;
+  let tmx = stepX > 0 ? (cx + 1 - x0) / dx : stepX < 0 ? (cx - x0) / dx : Infinity;
+  let tmz = stepZ > 0 ? (cz + 1 - z0) / dz : stepZ < 0 ? (cz - z0) / dz : Infinity;
+  const lx = bx - ax;
+  const lz = bz - az;
+  const ly = by - ay;
+  for (let n = g.cols + g.rows + 2; n > 0; n--) {
+    const ci = cz * g.cols + cx;
+    for (let k = g.start[ci], e = g.start[ci + 1]; k < e; k++) {
+      const o = g.items[k] * 6;
+      const x1 = segs[o];
+      const z1 = segs[o + 1];
+      const wx = segs[o + 2] - x1;
+      const wz = segs[o + 3] - z1;
+      const den = lx * wz - lz * wx;
+      if (den === 0) continue;
+      const rx = x1 - ax;
+      const rz = z1 - az;
+      const t = (rx * wz - rz * wx) / den; // along the line
+      if (t < 0 || t > 1) continue;
+      const u = (rx * lz - rz * lx) / den; // along the wall
+      if (u < 0 || u > 1) continue;
+      const y = ay + ly * t;
+      if (y >= segs[o + 4] && y <= segs[o + 5]) return true;
+    }
+    if (cx === ex && cz === ez) break;
+    if (tmx < tmz) {
+      if (tmx > t1) break;
+      cx += stepX;
+      tmx += tdx;
+    } else {
+      if (tmz > t1) break;
+      cz += stepZ;
+      tmz += tdz;
+    }
+    if (cx < 0 || cz < 0 || cx >= g.cols || cz >= g.rows) break;
+  }
+  return false;
+}
+
+/** Points of a box tried by `boxHidden`, as fractions of its size: a 5 x 5 grid on the top and at 60 % height. */
+const BOX_SAMPLES = (() => {
+  const f = [0.5, 0, 1, 0.25, 0.75];
+  const out = [];
+  for (const fy of [1, 0.6]) for (const fx of f) for (const fz of f) out.push(fx, fy, fz);
+  return Float64Array.from(out);
+})();
+
+/**
+ * Is a model hidden behind walls from a point of view? Lines from the eye to 50 points of its box (a 5 x 5 grid on
+ * its top and another at 60 % of its height, the centre first) are tested with `lineBlocked`; the model is hidden
+ * when every one of them is cut. Conservative: a line between the points may still be free (a narrow gap), a line over
+ * a pitched roof passes, and only the walls of loaded near tiles count.
+ * @param {{T: number, reach: Map<number, Object[]>}} store the query store
+ * @param {{min: {x: number, y: number, z: number}, max: {x: number, y: number, z: number}}} box in model space
+ * @param {ArrayLike<number>} m column-major 4x4: model -> world
+ * @param {number} ex @param {number} ey @param {number} ez the eye, world metres
+ * @param {ArrayLike<number>|null} [skipSegs] the model's own walls (`segs` of its collision set)
+ * @returns {boolean}
+ */
+export function boxHidden(store, box, m, ex, ey, ez, skipSegs = null) {
+  const sx = box.max.x - box.min.x;
+  const sy = box.max.y - box.min.y;
+  const sz = box.max.z - box.min.z;
+  for (let k = 0; k < BOX_SAMPLES.length; k += 3) {
+    const x = box.min.x + sx * BOX_SAMPLES[k];
+    const y = box.min.y + sy * BOX_SAMPLES[k + 1];
+    const z = box.min.z + sz * BOX_SAMPLES[k + 2];
+    const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+    if (!lineBlocked(store, ex, ey, ez, wx, wy, wz, skipSegs)) return false;
+  }
+  return true;
+}

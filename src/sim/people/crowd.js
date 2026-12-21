@@ -86,6 +86,13 @@ const _opts = { cx: 0, cz: 0, radius: 250, crossing: 1 };
 const _xs = createWalkStep();
 const _optWd = new Int32Array(32);
 const _optKind = new Uint8Array(32);
+/** Parked cars: a car within `CAR_PAD` of the walking line is passed `CAR_CLEAR` from its side (body centre). */
+const CAR_PAD = 0.35;
+const CAR_CLEAR = 0.45;
+const CAR_HOLD = 0.8;
+/** A walker may leave its lane's band by this much to pass a parked car where the ground is free. */
+const CAR_EXT = 0.9;
+const _car = { x: 0, z: 0, fx: 0, fz: 1, hl: 0, hw: 0, px: 0, pz: 0 };
 
 function reseed(r, seed) {
   r.seed = seed >>> 0;
@@ -171,6 +178,15 @@ export class Crowd {
     this.nudge = new Float32Array(cap);
     /** A follower held up beside its leader falls into file for this many seconds. */
     this.file = new Float32Array(cap);
+    /** Parked cars beside the line: seconds left of looking closely (`carNear`), of keeping to the lateral
+     * `carLat` that passes the car ahead (`carHold`), and whether to slow down while stepping aside. */
+    this.carNear = new Float32Array(cap);
+    this.carHold = new Float32Array(cap);
+    this.carLat = new Float32Array(cap);
+    this.carSlow = new Uint8Array(cap);
+    /** For the stats and the tests: parked-car probes made and lines changed because of a parked car. */
+    this.carProbes = 0;
+    this.carSteps = 0;
     this.serial = 0;
     /** Instance records (static look + dynamic pose), `STRIDE` floats per agent. */
     this.rec = new Float32Array(cap * STRIDE);
@@ -594,6 +610,7 @@ export class Crowd {
     this.key1[i] = this.key2[i] = this.waitKey[i] = NONE;
     this.nudge[i] = 0;
     this.file[i] = 0;
+    this.carNear[i] = this.carHold[i] = 0;
     if (this.seatTile[i] && this.places) this.places.freeSeat(this.seatTile[i], this.seat[i] >> 2, this.seat[i] & 3);
     this.seatTile[i] = null;
     this.seat[i] = NONE;
@@ -1621,6 +1638,9 @@ export class Crowd {
     dt = Math.min(dt, 0.1);
     this._time += dt;
     this._frame++;
+    // parked cars (traffic is optional and may load later): walkers step round them
+    const tr = this.ctx.world && this.ctx.world.traffic;
+    this._park = tr && typeof tr.parkedAt === 'function' ? tr : null;
     this._readSettings();
     this._readCamera();
     const pl = this.ctx.player;
@@ -1866,7 +1886,7 @@ export class Crowd {
       this._band(c.wd);
       dl += (c.lateral - this._lo > this._hi - c.lateral ? -0.8 : 0.8) * pl;
     }
-    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), this.squeezeT[i] > 0 ? 0.5 : 0);
+    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), this.squeezeT[i] > 0 ? 0.5 : this.carHold[i] > 0 ? CAR_EXT : 0);
     if (m === MODE.WALK) {
       const sh = this.shift[i] + (dl > 0 ? Math.min(dl, 0.15) : Math.max(dl, -0.15));
       this.shift[i] = sh > 1.5 ? 1.5 : sh < -1.5 ? -1.5 : sh;
@@ -2115,6 +2135,8 @@ export class Crowd {
     }
     let vCap = Math.min(this.vCap[i], kerbCap);
     if (ld >= 0 && vCap > target) vCap = 9;
+    // stepping aside round a parked car just ahead: slower until clear of it
+    if (this.carSlow[i] && this.carHold[i] > 0 && !c.onStep && vCap > 0.5) vCap = 0.5;
     // held up by someone (not by a kerb) for a while
     this.blocked[i] = this.vCap[i] < 0.1 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
     // two people nose to nose on the curve between two paths cannot turn round: after a few seconds they edge
@@ -2183,7 +2205,10 @@ export class Crowd {
           if (d > 0 ? this.shift[i] < 0 : this.shift[i] > 0) this.shift[i] = 0;
         }
       }
-      const rate = (off ? 0.3 + 0.8 * Math.min(1, v) : 0.18 + 0.35 * Math.min(1, v)) * dt;
+      // a parked car on the line: keep to a lateral that passes it, stepping aside briskly
+      latT = this._cars(i, c, latT, dt);
+      const hold = this.carHold[i] > 0;
+      const rate = (hold ? 0.45 + 0.6 * Math.min(1, v) : off ? 0.3 + 0.8 * Math.min(1, v) : 0.18 + 0.35 * Math.min(1, v)) * dt;
       const dl = latT - c.lateral;
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
       this.nudge[i] = 0;
@@ -2224,6 +2249,92 @@ export class Crowd {
       this.blocked[i] = 0;
       this._turnBack(i, c);
     }
+  }
+
+  /**
+   * Parked cars on a walker's line (a parking lane inside a pavement's band, a yard, a lane shared with cars):
+   * when a car stands on the line it wants (`latT`), it keeps for a while to a lateral that passes the car: the
+   * side nearer that line, inside the band, or up to `CAR_EXT` beyond it where the ground is free and no other
+   * car stands. Returns the lateral target. Cheap: one wide probe every 8th frame; three close ones every 2nd
+   * frame only while a car is near. Allocation-free.
+   */
+  _cars(i, c, latT, dt) {
+    const T = this._park;
+    const holding = this.carHold[i] > 0;
+    if (holding) this.carHold[i] -= dt;
+    if (!T) return latT;
+    const keep = holding ? this.carLat[i] : latT;
+    const f = this._frame + i;
+    const hx = this.hx[i];
+    const hz = this.hz[i];
+    const rx = -hz;
+    const rz = hx;
+    const xi = this.x[i];
+    const zi = this.z[i];
+    if (this.carNear[i] > 0) {
+      this.carNear[i] -= dt;
+      if (f % 2 !== 0) return keep;
+    } else {
+      if (f % 8 !== 0) return keep;
+      this.carProbes++;
+      if (!T.parkedAt(xi + hx * 1.5, zi + hz * 1.5, 1.6, null)) return keep;
+      this.carNear[i] = 1.5;
+    }
+    // look along the line this walker wants, not the one it keeps while passing (that would weave)
+    const ox = xi + rx * (latT - c.lateral);
+    const oz = zi + rz * (latT - c.lateral);
+    let hit = false;
+    let a0 = 0;
+    for (let k = 0; k < 3 && !hit; k++) {
+      a0 = k === 0 ? 0.2 : k === 1 ? 1.3 : 2.5;
+      this.carProbes++;
+      hit = T.parkedAt(ox + hx * a0, oz + hz * a0, CAR_PAD, _car);
+    }
+    if (!hit) return keep;
+    this.carNear[i] = 1.5;
+    // the car's extent across this walker's line, as laterals
+    const fr = _car.fx * rx + _car.fz * rz;
+    const ec = _car.hl * Math.abs(fr) + _car.hw * Math.sqrt(Math.max(0, 1 - fr * fr));
+    const oc = c.lateral + (_car.x - xi) * rx + (_car.z - zi) * rz;
+    const left = oc - ec - CAR_CLEAR;
+    const right = oc + ec + CAR_CLEAR;
+    // still passing it on the side taken so far: keep to it
+    if (holding) {
+      const cl = this.carLat[i];
+      if (cl <= left + 0.05 || cl >= right - 0.05) {
+        this.carHold[i] = CAR_HOLD;
+        return cl;
+      }
+    }
+    this._band(c.wd);
+    let lo = this._lo + 0.3;
+    let hi = this._hi - 0.3;
+    if (lo > hi) lo = hi = (lo + hi) * 0.5;
+    const first = Math.abs(left - latT) <= Math.abs(right - latT) ? left : right;
+    const second = first === left ? right : left;
+    let pick = NaN;
+    for (let k = 0; k < 2 && pick !== pick; k++) {
+      const cand = k === 0 ? first : second;
+      if (cand < lo - CAR_EXT || cand > hi + CAR_EXT) continue;
+      const d = cand - c.lateral;
+      const px = xi + rx * d + hx * 1.3;
+      const pz = zi + rz * d + hz * 1.3;
+      // another car there (both sides of a yard lane): not this way
+      this.carProbes++;
+      if (T.parkedAt(px, pz, CAR_PAD - 0.1, null)) continue;
+      // beyond the band only where the ground is free (not a wall, the water, a lawn)
+      if ((cand < lo || cand > hi) && this.places) {
+        const b = this.places.blockedAt(px, pz);
+        if (b === BLOCK.BUILDING || b === BLOCK.WATER || b === BLOCK.LAWN) continue;
+      }
+      pick = cand;
+    }
+    if (pick !== pick) return keep;
+    if (!holding || Math.abs(pick - this.carLat[i]) > 0.1) this.carSteps++;
+    this.carLat[i] = pick;
+    this.carHold[i] = CAR_HOLD;
+    this.carSlow[i] = Math.abs(pick - c.lateral) > 0.35 && a0 < 1.5 ? 1 : 0;
+    return pick;
   }
 
   /**
@@ -2417,6 +2528,8 @@ export class Crowd {
   _startStand(i, why, t, fx, fz) {
     const c = this.cursors[i];
     if (c.onStep) return;
+    // nobody stops pressed against a parked car
+    if (this._park && this._park.parkedAt(this.x[i], this.z[i], CAR_PAD, null)) return;
     // nobody stops where someone else already stands (a group stops together)
     if (this.leader[i] < 0 && this._crowded(i, 0.75)) return;
     this.mode[i] = MODE.STAND;
@@ -2709,6 +2822,8 @@ export class Crowd {
       crossed: this.crossed.join('/'),
       crossedOnRed: this.crossedOnRed,
       decidedGreenRed: this.decided.join('/'),
+      carProbes: this.carProbes,
+      carSteps: this.carSteps,
       ...this.statsN,
     };
   }

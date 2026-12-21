@@ -29,7 +29,7 @@ describe('figure geometry', () => {
     expect(figs[1].triangles).toBeGreaterThan(figs[2].triangles);
     expect(figs[2].triangles).toBeGreaterThan(figs[3].triangles);
     // the close level is drawn for the nearest few dozen people only (lodNear, a capped batch)
-    expect(figs[0].triangles).toBeLessThan(7500);
+    expect(figs[0].triangles).toBeLessThan(7350);
     expect(figs[1].triangles).toBeLessThan(1700);
     expect(figs[2].triangles).toBeLessThan(300);
     expect(figs[3].triangles).toBeLessThan(100);
@@ -77,7 +77,16 @@ describe('figure geometry', () => {
     const dressed = visibleTriangles(f, FEAT.SCARF | FEAT.BACKPACK | FEAT.HAIR_LONG | FEAT.SKIRT);
     expect(plain).toBeGreaterThan(500);
     expect(dressed).toBeGreaterThan(plain);
-    expect(visibleTriangles(f, 0xffffffff)).toBe(f.triangles);
+    // every piece shows for some flags; CAP and TRICORN together are the peaked cap (police, cadets), which
+    // hides the baseball cap and the tricorn
+    const cap = visibleTriangles(f, FEAT.CAP) - plain;
+    const tricorn = visibleTriangles(f, FEAT.TRICORN) - plain;
+    const peaked = visibleTriangles(f, FEAT.PEAKED) - plain;
+    expect(cap).toBeGreaterThan(100);
+    expect(tricorn).toBeGreaterThan(5);
+    expect(peaked).toBeGreaterThan(100);
+    expect(visibleTriangles(f, 0xffffff) + cap + tricorn).toBe(f.triangles);
+    expect(visibleTriangles(f, 0xffffff & ~FEAT.TRICORN)).toBe(f.triangles - tricorn - peaked);
     // the new pieces: a turned-up collar and a ponytail
     expect(visibleTriangles(f, FEAT.COLLAR)).toBeGreaterThan(plain + 20);
     expect(visibleTriangles(f, FEAT.PONYTAIL)).toBeGreaterThan(plain + 50);

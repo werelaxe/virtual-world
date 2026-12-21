@@ -29,8 +29,12 @@
  *      height or more, budget or not (what fills the view is never simplified; the budget can then be exceeded
  *      by those alone). Unknown near triangles are guessed as 5× the mid ones. A model just demoted waits 1.5 s
  *      before it may be near again (the view swinging back and forth).
+ *   4. it is not hidden behind houses (setting `landmarks.occlusion`): lines from the eye to 50 points of its box
+ *      are tested against the walls of the near tiles (landmark/screenSize.js `boxHidden`, the collision solids),
+ *      one model a frame and each at most every 0.25 s; a model all of whose lines are cut twice running shows its
+ *      mid level, and the first free line brings it back (no hold). A model that fills the view is not tested.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
- *   (`viewTriangles`, `nearViewTriangles`, `demoted`) beside the totals.
+ *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
  *   `landmarks.shadowProxy`) and in every view other than the player's camera (the water reflection), so the
  *   near triangles are drawn once a frame.
@@ -60,7 +64,7 @@ import { loadAll } from './landmark/registry.js';
 import { frameOf, toLocal } from './landmark/frame.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
-import { projectedBoxRadius } from './landmark/screenSize.js';
+import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
 
 const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
@@ -124,6 +128,9 @@ const REFLECT_TALL = 0.05;
  * measures a third of its sphere or less and no longer ranks as big.
  */
 const BOX_GAIN = 1.5;
+/** Occlusion test of one model at most this often (s); it is hidden after this many hidden answers in a row. */
+const OCC_EVERY_S = 0.25;
+const OCC_HITS = 2;
 
 /*
  * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
@@ -249,6 +256,14 @@ function defineSettings(settings) {
     default: true,
     presets: { low: true, medium: true, high: true, ultra: false },
   });
+  settings.define({
+    key: 'landmarks.occlusion',
+    label: 'Скрытые памятники упрощать',
+    description: 'Памятник, целиком заслонённый домами, рисуется упрощённой моделью, пока его не видно',
+    category: 'Графика',
+    type: 'bool',
+    default: true,
+  });
 }
 
 /** BufferGeometry from the MeshData of a build (kit/geo.js `finish`). */
@@ -368,6 +383,11 @@ class Model {
     this.box = null;
     /** Size on screen of the projected box (pixels, disc of the same area); 0 until the box is known. */
     this.boxPx = 0;
+    /** Hidden behind houses (`Landmarks.occlusion`): answers in a row, time of the last test, own walls. */
+    this.occluded = false;
+    this.occHits = 0;
+    this.occAt = -Infinity;
+    this.colSegs = null;
     /** @type {Mesh|null} shadow proxy (see SHADOW_LAYER) */
     this.proxy = null;
     /** @type {Mesh|null} the mid level standing in for the near one in other views (see `nearBefore`) */
@@ -441,6 +461,8 @@ class Landmarks {
     this.nearBudgetUsed = 0;
     /** Drawn only into shadow maps (three uses its own depth material there). */
     this.proxyMat = new MeshBasicMaterial();
+    /** Unsubscribes the `player:teleport` listener (it resets the occlusion answers). */
+    this.offTeleport = null;
     this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
   }
 
@@ -535,6 +557,7 @@ class Landmarks {
     if (!tiles || !tiles.query) return;
     if (!col.segGrid && !col.triGrid) return;
     tiles.query.addSolids(`lm:${model.id}`, model.frame.x, model.frame.z, col.segs, col.segGrid, col.tris.length ? col.tris : null, col.triGrid);
+    model.colSegs = col.segs; // left out of its own occlusion test
     model.collision = { segs: col.segs.length / 6, tris: col.tris.length / 9 };
   }
 
@@ -630,6 +653,12 @@ class Landmarks {
         this.demote(m);
         continue;
       }
+      if (m.occluded && m.px < this.mustPx) {
+        // hidden behind houses: mid, without the hold of a demotion (back as soon as a line of sight is free)
+        m.want = 'mid';
+        m.demoted = true;
+        continue;
+      }
       m.rank = m.px * (m.inView ? 1 : RANK_MARGIN) * (isNear ? RANK_KEEP : 1);
       // insertion sort by rank, highest first (stable: equal ranks keep the order of the models)
       let i = cands.length;
@@ -661,6 +690,45 @@ class Landmarks {
     this.nearBudgetUsed = sum;
   }
 
+  /**
+   * Which models are hidden behind houses (rule 4 of the header): one model a frame, the one tested longest ago among
+   * those that are near by distance and in view, at most every OCC_EVERY_S; `boxHidden` against the collision solids
+   * of the tile query store, the model's own walls left out. Hidden after OCC_HITS hidden answers in a row, seen
+   * again at the first answer with a free line.
+   */
+  occlusion() {
+    const store = this.ctx.world.tiles && this.ctx.world.tiles.query;
+    const on = !!store && !this.studioId && !!this.ctx.settings.get('landmarks.occlusion');
+    let pick = null;
+    for (const m of this.models) {
+      if (!on || !m.box || !m.nearView || m.distance <= 0 || this.wanted(m.distance, m.shown) !== 'near') {
+        m.occluded = false;
+        m.occHits = 0;
+        continue;
+      }
+      if (this.time - m.occAt < OCC_EVERY_S) continue;
+      if (!pick || m.occAt < pick.occAt) pick = m;
+    }
+    if (!pick) return;
+    pick.occAt = this.time;
+    if (boxHidden(store, pick.box, pick.object.matrixWorld.elements, _cam.x, _cam.y, _cam.z, pick.colSegs)) {
+      pick.occHits++;
+      pick.occluded = pick.occHits >= OCC_HITS;
+    } else {
+      pick.occHits = 0;
+      pick.occluded = false;
+    }
+  }
+
+  /** Forget what the occlusion tests found (after a teleport: everything counts as seen until tested again). */
+  resetOcclusion() {
+    for (const m of this.models) {
+      m.occluded = false;
+      m.occHits = 0;
+      m.occAt = -Infinity;
+    }
+  }
+
   /** Show the mid level instead of the near one (size or budget); a model leaving near is held at mid a while. */
   demote(m) {
     m.want = 'mid';
@@ -674,6 +742,7 @@ class Landmarks {
     if (this.useProxy && (this.frame++ % 30 === 0)) this.shadowLayers();
     this.time += dt;
     this.measure();
+    this.occlusion();
     this.choose();
     const hours = ctx.env.time;
     let fading = false;
@@ -870,6 +939,7 @@ class Landmarks {
       nearView: 0,
       nearViewTriangles: 0,
       demoted: 0,
+      occluded: 0,
       budget: this.ctx.settings.get('landmarks.budget') * 1000,
       mustPx: Math.round(this.mustPx),
       bytes: 0,
@@ -882,6 +952,7 @@ class Landmarks {
     };
     for (const m of this.models) {
       if (m.demoted) out.demoted++;
+      if (m.occluded) out.occluded++;
       if (m.shown === 'near') out.shownNear++;
       if (m.inView && m.shown === 'near' && m.levels.near && m.levels.near.state === 'ready') {
         out.nearView++;
@@ -920,6 +991,7 @@ class Landmarks {
     this.root.removeFromParent();
     this.mats.dispose();
     this.proxyMat.dispose();
+    if (typeof this.offTeleport === 'function') this.offTeleport();
     if (this.fadeToken !== null) this.ctx.engine.busy.end(this.fadeToken);
   }
 }
@@ -1180,7 +1252,7 @@ export default {
       get(id) {
         const m = sys && sys.models.find((x) => x.id === id);
         if (!m) return null;
-        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, boxPx: m.boxPx, inView: m.inView, demoted: m.demoted, nearTris: m.nearTris, collision: m.collision };
+        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, boxPx: m.boxPx, inView: m.inView, demoted: m.demoted, occluded: m.occluded, nearTris: m.nearTris, collision: m.collision };
       },
       /** Local `[x, z]` of a planar point in a model's frame. */
       toLocal(id, e, n) {
@@ -1203,6 +1275,7 @@ export default {
       return;
     }
     ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
+    sys.offTeleport = ctx.events.on('player:teleport', () => sys && sys.resetOcclusion());
     ctx.settings.onChange('landmarks.shadowProxy', (v) => {
       if (!sys) return;
       sys.useProxy = !!v;

@@ -333,6 +333,43 @@ function reliefAfterShadow(renderer, object, camera, shadowCamera, geometry) {
   u.shadowCount = undefined;
 }
 
+/*
+ * The water reflection (src/world/water/reflection.js: its camera has `userData.waterReflection`) mirrors the near
+ * tiles at their flat level: the relief quarters draw nothing there and the flat mesh draws all its walls (the walls
+ * hidden behind relief follow the shown ones in its index) but not the small roof detail at its front, as in a coarse
+ * shadow cascade. At half resolution and through the ripples reveals and surrounds do not read, and at a canal they
+ * cost 200-300 thousand triangles in the mirror.
+ */
+function flatBeforeMirror(renderer, scene, camera, geometry) {
+  const st = this.userData.facade;
+  if (!st || !camera.userData.waterReflection) return;
+  st.mirrorStart = geometry.drawRange.start;
+  st.mirrorCount = geometry.drawRange.count;
+  geometry.drawRange.start = st.shadowFrom;
+  geometry.drawRange.count = st.index0.length - st.shadowFrom;
+}
+function flatAfterMirror(renderer, scene, camera, geometry) {
+  const st = this.userData.facade;
+  if (!st || !(st.mirrorCount >= 0)) return;
+  geometry.drawRange.start = st.mirrorStart;
+  geometry.drawRange.count = st.mirrorCount;
+  st.mirrorCount = -1;
+}
+function reliefBeforeMirror(renderer, scene, camera, geometry) {
+  if (!camera.userData.waterReflection) return;
+  const u = this.userData;
+  u.mirrorStart = geometry.drawRange.start;
+  u.mirrorCount = geometry.drawRange.count;
+  skipDraw(geometry);
+}
+function reliefAfterMirror(renderer, scene, camera, geometry) {
+  const u = this.userData;
+  if (!(u.mirrorCount >= 0)) return;
+  geometry.drawRange.start = u.mirrorStart;
+  geometry.drawRange.count = u.mirrorCount;
+  u.mirrorCount = -1;
+}
+
 function staticMesh(geometry, material, name, castShadow) {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
@@ -456,6 +493,8 @@ export function buildingsLayer(ctx, tiles) {
       q.shell = staticMesh(releaseArrays(geometryOf(res.shell), res.shell), mat, `relief ${c}`, shadows);
       q.shell.onBeforeShadow = reliefBeforeShadow;
       q.shell.onAfterShadow = reliefAfterShadow;
+      q.shell.onBeforeRender = reliefBeforeMirror;
+      q.shell.onAfterRender = reliefAfterMirror;
       q.shell.userData.box = worldBox(q.shell.geometry, st.tile);
       if (res.shell.parts && res.shell.partBounds) {
         // parts of the quarter for the shadow passes (world boxes; an empty part has an infinite box)
@@ -474,6 +513,8 @@ export function buildingsLayer(ctx, tiles) {
     }
     if (res.detail) {
       q.detail = staticMesh(releaseArrays(geometryOf(res.detail), res.detail), mat, `relief ${c} detail`, false);
+      q.detail.onBeforeRender = reliefBeforeMirror;
+      q.detail.onAfterRender = reliefAfterMirror;
       st.group.add(q.detail);
       q.detail.updateMatrixWorld(true);
     }
@@ -625,6 +666,8 @@ export function buildingsLayer(ctx, tiles) {
       const flat = staticMesh(releaseArrays(geometryOf(res.mesh), res.mesh, true), mat, 'buildings flat', true);
       flat.onBeforeShadow = flatBeforeShadow;
       flat.onAfterShadow = flatAfterShadow;
+      flat.onBeforeRender = flatBeforeMirror;
+      flat.onAfterRender = flatAfterMirror;
       group.add(flat);
       const st = {
         tile,
@@ -635,6 +678,7 @@ export function buildingsLayer(ctx, tiles) {
         box: worldBox(flat.geometry, tile),
         mask: 0,
         shadowCount: -1,
+        mirrorCount: -1,
         cells: res.mesh.cells,
         bounds: res.mesh.cellBounds,
         disposed: false,
