@@ -655,15 +655,18 @@ void vvSurface() {
     vec4 T3 = vvT(3);
     vec4 T8 = vvT(8);
     float hwF = T8.z;
-    if (N.z < 0.25 && N.y < 0.75 && P.z < -L2 + 0.8) {
+    if (N.z < 0.25 && N.y < 0.97 && P.z < -L2 + 0.8) {
       // headlamp: a swept lens from s0 (inner) to s1 (outer, round the corner); a projector, an LED daytime
-      // running light along its top edge, the indicator at the outer end
+      // running light along its top edge, the indicator at the outer end. The lamps sit where the nose rounds
+      // over into the bonnet (normals up to 0.95 upwards), so only the first 0.42 m of the nose carry them,
+      // except at the outer end that wraps onto the wing.
       float s = vvUnroll(P, L2, hwF, T6.x, -1.0);
       float t = (s - Hd.z) / max(0.05, Hd.w - Hd.z);
       float yc = Hd.x + Hd.y * 0.5 * t;
       float hh = Hd.y * (1.05 - 0.45 * t);
       float din = max(abs(P.y - yc) - hh, max(-t, t - 1.0) * (Hd.w - Hd.z));
-      if (din < 0.0 && (N.z < -0.2 || t > 0.6)) {
+      bool onNose = (N.z < -0.2 || t > 0.6) && (P.z < -L2 + 0.42 || t > 0.6);
+      if (din < 0.0 && onNose) {
         float warm = step(0.5, fract(seed * 5.3));
         vec3 beam = mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.88, 0.69), warm);
         // chrome reflectors under a clear cover: silver by day (the cover catches the sky)
@@ -701,7 +704,7 @@ void vvSurface() {
           vvAlbedo = vec3(0.6, 0.35, 0.05);
           vvEmit = vec3(1.0, 0.45, 0.04) * on * 6.0;
         }
-      } else if (din < 0.012 && (N.z < -0.2 || t > 0.6)) {
+      } else if (din < 0.012 && onNose) {
         // the black surround of the lamp
         vvAlbedo = vec3(0.015);
         vvRough = 0.2;
