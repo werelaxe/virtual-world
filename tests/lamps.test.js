@@ -401,6 +401,55 @@ describe.runIf(hasData)('lamps: real tiles', () => {
     }
   });
 
+  it('gives a street lamp the type of its street, not of the sidewalk footway beside it', () => {
+    // Nevsky 26 (tile 2, -2): the synthesised post at (42.7, 119.0) stands 1.2 m from a footway and 9.3 m from
+    // the carriageway; it is one of Nevsky's twin posts, not a park lantern
+    const t = tileOf('2_-2');
+    const out = place('2_-2');
+    const at = (x, y) => {
+      for (let o = 0; o < out.lamps.length; o += LAMP_STRIDE) {
+        if (Math.hypot(out.lamps[o] - 500 - x, -out.lamps[o + 2] + 500 - y) < 0.5) return out.lamps[o + 4];
+      }
+      return -1;
+    };
+    expect(at(42.68, 118.96)).toBe(TYPE.NEVSKY);
+    // the park lanterns left in the tile stand on Malaya Konyushennaya (a pedestrian street) or by footways
+    // alone: none has a carriageway within 12 m nearer than a pedestrian street
+    const FOOTK = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
+    const distTo = (w, px, py) => {
+      const p = w.pl;
+      let best = Infinity;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ax = p[k] / 100;
+        const ay = p[k + 1] / 100;
+        const ex = p[k + 2] / 100 - ax;
+        const ey = p[k + 3] / 100 - ay;
+        const L2 = ex * ex + ey * ey || 1e-9;
+        const u = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / L2));
+        best = Math.min(best, Math.hypot(px - ax - ex * u, py - ay - ey * u));
+      }
+      return best;
+    };
+    let wrong = 0;
+    let park = 0;
+    for (let o = 0; o < out.lamps.length; o += LAMP_STRIDE) {
+      if (out.lamps[o + 4] !== TYPE.PARK) continue;
+      park++;
+      const x = out.lamps[o] - 500;
+      const y = -out.lamps[o + 2] + 500;
+      let road = Infinity;
+      let ped = Infinity;
+      for (const w of t.ways) {
+        if (w.br || !Array.isArray(w.pl)) continue;
+        if (w.k === 'pedestrian') ped = Math.min(ped, distTo(w, x, y));
+        else if (!FOOTK.has(w.k)) road = Math.min(road, distTo(w, x, y));
+      }
+      if (road < 12 && road < ped) wrong++;
+    }
+    expect(park).toBeGreaterThan(0);
+    expect(wrong).toBe(0);
+  });
+
   it('puts a two-armed mast on the median of a dual carriageway', () => {
     // Liteyny prospekt by Nevsky (tile 7, -3): the data has a row of lamps between its two carriageways
     const out = place('7_-3');

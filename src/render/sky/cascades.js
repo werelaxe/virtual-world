@@ -16,9 +16,12 @@
  * a coarse grid), which keeps shadow edges still while the camera moves and turns.
  *
  * Budget notes: only the "every frame" cascades cost draw calls each frame; the far ones re-render a few
- * times a minute while walking.
+ * times a minute while walking. While the light is too faint to cast a visible shadow (the sun just under the
+ * horizon before the moon takes over, about -1.5 to -4 degrees) no map is drawn at all; they are all drawn again
+ * in the first frame the light is back. Small things (street furniture, railings, pedestals) mark their meshes
+ * with `nearShadowsOnly(mesh)`: they cast into cascade 0 only, where their shadow is more than a few pixels.
  */
-import { DirectionalLight, Vector3 } from 'three';
+import { DirectionalLight, Object3D, Vector3 } from 'three';
 import { clamp } from '../../core/geo.js';
 
 const UP = new Vector3(0, 1, 0);
@@ -30,6 +33,80 @@ const _f = new Vector3();
 
 /** Tallest thing that must still cast a shadow, metres above the receiver. */
 const CASTER_HEIGHT = 140;
+/**
+ * Below this intensity of light 0 the shadow maps are not drawn (noon sun about 3, the moon 0.2, the sun at the
+ * horizon 1.1): what the map would darken is lit by the sky alone anyway (src/render/sky/atmosphere.js).
+ */
+const FAINT_LIGHT = 0.02;
+
+/** Shadow camera of cascade 0 (light 0), the only map that `nearShadowsOnly` meshes are drawn into. */
+let nearShadowCamera = null;
+
+function skipFarShadow(renderer, object, camera, shadowCamera, geometry) {
+  if (nearShadowCamera === null || shadowCamera === nearShadowCamera) return;
+  const u = object.userData;
+  u._farShadowSkip = true;
+  if (object.isInstancedMesh) {
+    u._farShadowHeld = object.count;
+    object.count = 0; // renderInstances() issues nothing for zero instances
+  } else {
+    u._farShadowHeld = geometry.drawRange.count;
+    geometry.drawRange.count = -1; // a negative range ends renderBufferDirect() before the draw
+  }
+}
+
+function restoreFarShadow(renderer, object, camera, shadowCamera, geometry) {
+  const u = object.userData;
+  if (!u._farShadowSkip) return;
+  u._farShadowSkip = false;
+  if (object.isInstancedMesh) object.count = u._farShadowHeld;
+  else geometry.drawRange.count = u._farShadowHeld;
+}
+
+/**
+ * Is a caster big enough to draw into the wide cascades too? The tall or the big ones (masts, clock posts,
+ * shelters, walls, obelisks) are; benches, bollards, railing bays and pedestals are not (`nearShadowsOnly`).
+ * @param {number[]|undefined} b bounds `[minX, minY, minZ, maxX, maxY, maxZ]`, metres
+ */
+export function castsFarShadow(b) {
+  if (!b) return true;
+  const h = b[4] - b[1];
+  const w = Math.max(b[3] - b[0], b[5] - b[2]);
+  return h >= 2.35 || (h >= 1.9 && w >= 2.4);
+}
+
+/**
+ * Let a small shadow caster draw into cascade 0 only (the box of 2 x 40 m around the eye on foot, wider in
+ * flight), not into the wider maps: beyond cascade 0 the shadow of a bench, a bollard or a railing bay is a few
+ * pixels, and every wider map would draw it again (a draw call and its triangles per map and frame).
+ * Works on a Mesh (also with an InstancedBufferGeometry) or an InstancedMesh; shadow hooks already set on it
+ * still run (before the skip and after the restore). Idempotent.
+ * @template {import('three').Mesh} T
+ * @param {T} mesh
+ * @returns {T}
+ */
+export function nearShadowsOnly(mesh) {
+  if (mesh.userData.nearShadowsOnly) return mesh;
+  mesh.userData.nearShadowsOnly = true;
+  const before = mesh.onBeforeShadow;
+  const after = mesh.onAfterShadow;
+  const proto = Object3D.prototype;
+  mesh.onBeforeShadow =
+    before === proto.onBeforeShadow
+      ? skipFarShadow
+      : function (renderer, object, camera, shadowCamera, geometry, depthMaterial, group) {
+          before.call(this, renderer, object, camera, shadowCamera, geometry, depthMaterial, group);
+          skipFarShadow(renderer, object, camera, shadowCamera, geometry);
+        };
+  mesh.onAfterShadow =
+    after === proto.onAfterShadow
+      ? restoreFarShadow
+      : function (renderer, object, camera, shadowCamera, geometry, depthMaterial, group) {
+          restoreFarShadow(renderer, object, camera, shadowCamera, geometry);
+          after.call(this, renderer, object, camera, shadowCamera, geometry, depthMaterial, group);
+        };
+  return mesh;
+}
 
 /**
  * @typedef {Object} CascadeOptions
@@ -60,8 +137,11 @@ export class Cascades {
     this.scale = 1;
     /** Number of cascade shadow maps rendered in the last frame (for the debug overlay). */
     this.rendered = 0;
+    /** The light was too faint for shadows in the last frame: no map was drawn (FAINT_LIGHT). */
+    this.faint = false;
     scene.add(sun.target);
     this._makeState(sun);
+    nearShadowCamera = sun.shadow.camera;
   }
 
   _makeState(light) {
@@ -111,6 +191,12 @@ export class Cascades {
     }
   }
 
+  /** Every cascade has a shadow map already (a map never drawn would be bound as an empty texture). */
+  _allMapped() {
+    for (let i = 0; i < this.lights.length; i++) if (!this.lights[i].shadow.map) return false;
+    return true;
+  }
+
   /** Ask for a refresh of the on-demand cascades (new geometry arrived). */
   invalidate() {
     for (let i = 0; i < this.state.length; i++) this.state[i].dirty = true;
@@ -130,6 +216,18 @@ export class Cascades {
 
     // Light 0 always needs a direction, shadows or not.
     _z.copy(lightDir).normalize();
+    if (this.enabled && !(this.sun.intensity >= FAINT_LIGHT) && this._allMapped()) {
+      // too faint to show a shadow: keep the maps as they are and draw none (FAINT_LIGHT)
+      for (let i = 0; i < n; i++) {
+        const sh = this.lights[i].shadow;
+        sh.autoUpdate = false;
+        sh.needsUpdate = false;
+        this.state[i].dirty = true;
+      }
+      this.faint = true;
+      return;
+    }
+    this.faint = false;
     if (!this.enabled) {
       this.sun.position.copy(camera.position).addScaledVector(_z, 1000);
       this.sun.target.position.copy(camera.position);
@@ -252,5 +350,6 @@ export class Cascades {
     this.lights.length = 1;
     this.state.length = 1;
     this.scene.remove(this.sun.target);
+    if (nearShadowCamera === this.sun.shadow.camera) nearShadowCamera = null;
   }
 }

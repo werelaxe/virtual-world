@@ -481,6 +481,8 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
         if not ov:
             continue
         seen.add(b["id"])
+        if not b.get("split") and all(k == "split" or k.startswith("_") for k in ov):
+            continue                       # an entry that only splits the outline: the rest keeps its volume
         b["vol"] = _override_volume(b["vol"], ov)
         b["vol_override"] = True
         if "nw" in ov:
@@ -621,7 +623,9 @@ def run(city: City, cache: Cache, log=print) -> None:
             n_enriched += 1
             _apply_facts(b, en, unknown_src, bool(enrich))
         elif b.get("split"):
-            _apply_facts(b, b["split"], unknown_src, True)
+            # the piece's facts; its `lv` and `h` are volume keys, applied after the volumes are resolved, so that
+            # they do not count as tagged storeys for the default storeys of its neighbours
+            _apply_facts(b, {k: v for k, v in b["split"].items() if k not in ("lv", "h")}, unknown_src, True)
         b["metrics"] = _shape_metrics(b["g"])
     if enrich:
         log(f"  enrich.json applied to {n_enriched} footprints")

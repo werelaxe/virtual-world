@@ -439,18 +439,20 @@
   {
    "id": "nevsky-lavra",
    "name": "Александро-Невская лавра",
-   "lat": 59.921,
-   "lon": 30.3882,
-   "e": 4038.86,
-   "n": -2007.09
+   "lat": 59.92114,
+   "lon": 30.38877,
+   "comment": "in the outline of its Trinity Cathedral (28808840), which the model draws",
+   "e": 4070.65,
+   "n": -1991.51
   },
   {
    "id": "new-holland",
    "name": "Новая Голландия",
-   "lat": 59.9296,
-   "lon": 30.2871,
-   "e": -1598.71,
-   "n": -1049.74
+   "lat": 59.93007,
+   "lon": 30.29005,
+   "comment": "the lawn in the middle of the island (was inside a 31 m2 pavilion, 507817409)",
+   "e": -1434.21,
+   "n": -997.42
   },
   {
    "id": "mosque",
@@ -506,7 +508,7 @@
   "boats": true
  },
  "stats": {
-  "buildings": 26330,
+  "buildings": 26331,
   "land": 21981,
   "roads": 13253,
   "areas": 73832,
@@ -518,15 +520,15 @@
   "water": 1018,
   "pois": 28312,
   "parts": 22491,
-  "chunkBytes": 19528029,
+  "chunkBytes": 19613919,
   "tiles": 1665,
   "maxOverhang": 292.4,
   "maxOverhangId": -2154833,
-  "farBytes": 1488917,
+  "farBytes": 1496468,
   "navBytes": 2311096,
   "overviewBytes": 2948217,
-  "totalBytes": 26276259
+  "totalBytes": 26369700
  },
- "generated": "2026-12-21T00:21:48Z",
+ "generated": "2026-12-21T03:43:49Z",
  "attribution": "© OpenStreetMap contributors, ODbL"
 }

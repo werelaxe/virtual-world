@@ -138,7 +138,8 @@ describe('vehicle geometry', () => {
 
   it('builds every type at every level within the triangle budget', () => {
     expect(lods.length).toBe(LOD_DEFS.length);
-    const limits = [3400, 900, 120];
+    // near: the rounded, auto-smoothed body of the second pass (about 3 600 at most; a near car is within 45 m)
+    const limits = [3700, 900, 120];
     lods.forEach((lod, li) => {
       lod.perType.forEach((t) => {
         expect(t.tris).toBeGreaterThan(li === 2 ? 10 : 300);

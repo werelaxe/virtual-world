@@ -1258,7 +1258,7 @@ class Placer {
           { text: 'ПАМЯТНИК АРХИТЕКТУРЫ', cap: 0.03 },
           ...(century ? [{ text: `${century} ВЕКА`, cap: 0.026 }] : []),
           ...nm.map((t) => ({ text: t, cap: 0.026 })),
-          ...(arcLine ? [{ text: arcLine, cap: 0.022 }] : []),
+          ...(arcLine ? [{ text: arcLine, cap: 0.024 }] : []),
           { text: 'ОХРАНЯЕТСЯ ГОСУДАРСТВОМ', cap: 0.026 },
         ];
         W = kind === 'iron' ? 0.55 : 0.6;

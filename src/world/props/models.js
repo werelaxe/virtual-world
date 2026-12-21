@@ -1448,6 +1448,8 @@ function subwayStair(b) {
  * @property {string} id
  * @property {(b: Builder) => void} build
  * @property {boolean} [shadow] casts shadows when the setting allows it
+ * @property {boolean} [farShadow] casts into the wide shadow cascades too (default: by size, castsFarShadow() of
+ *   src/render/sky/cascades.js; small things cast into cascade 0 only)
  * @property {number} [reach] share of the furniture draw distance at which the model is still drawn
  * @property {boolean} [water] drawn with the water material
  */

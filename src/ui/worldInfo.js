@@ -579,8 +579,10 @@ export class WorldInfo {
     let bestScore = Infinity;
     let bestDist = 0;
     for (const p of this.places) {
+      // A far place is hinted from above the roofs (from the street it is mostly hidden), aimed at the middle of
+      // its height and recognised from 30 times its height (at most 15 km).
+      if (p.far && eye.y < 20) continue;
       const vx = p.x - eye.x;
-      // A far place is aimed at the middle of its height and recognised from 30 times its height (at most 15 km).
       const vy = (p.far ? p.height * 0.5 : 14) - eye.y;
       const vz = p.z - eye.z;
       const d = Math.hypot(vx, vy, vz);

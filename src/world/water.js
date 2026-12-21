@@ -7,7 +7,8 @@
  * surface to the horizon. The placeholder `water` layer of the tile system is switched off.
  *
  * The look is in water/material.js; this file feeds it: wind, ice by the day of the year, the planar
- * reflection of the banks (water/reflection.js), boat wakes (water/wakes.js).
+ * reflection of the banks (water/reflection.js; rendered only while an occlusion query around a probe draw says
+ * that some water within reach shows on the screen, `w.seen`), boat wakes (water/wakes.js).
  *
  * ```js
  * const w = ctx.world.water;
@@ -40,10 +41,10 @@ import {
   Sphere,
   Vector3,
 } from 'three';
-import { createWaterMaterial, setWaterFeatures } from './water/material.js';
+import { createWaterMaterial, createWaterProbeMaterial, setWaterFeatures } from './water/material.js';
 import { makeWaveData, waveHeight } from './water/waves.js';
 import { fieldShoreDistance, fieldFetch } from './water/field.js';
-import { WaterReflection } from './water/reflection.js';
+import { WaterReflection, WaterVisibility } from './water/reflection.js';
 import { Wakes } from './water/wakes.js';
 import { iceForDay } from './water/ice.js';
 import { WATER_KINDS } from './geom/terrain.js';
@@ -52,6 +53,11 @@ import { WATER_KINDS } from './geom/terrain.js';
 const MARGIN = 25000;
 /** Above this height over the water the planar reflection is not rendered (it fades out below it). */
 const REFLECTION_CEILING = 260;
+/**
+ * The reflection is drawn on while water was seen within this many seconds, so that it does not blink off
+ * between two cars or at the edge of the view.
+ */
+const REFLECTION_HOLD = 1.5;
 
 function defineSettings(settings) {
   settings.define({
@@ -202,6 +208,23 @@ class Water {
       this._reflWanted = false;
       this.reflection.render(renderer, scene, camera, this.mesh);
     };
+    /** Whether water showed in the main pass lately: an occlusion query around the probe (water/material.js). */
+    this.seen = new WaterVisibility();
+    this.probe = new Mesh(geom, createWaterProbeMaterial(this.material));
+    this.probe.name = 'water-probe';
+    this.probe.position.y = this.level;
+    this.probe.frustumCulled = false;
+    this.probe.matrixAutoUpdate = false;
+    this.probe.updateMatrix();
+    this.probe.renderOrder = 51; // right after the water, still in the opaque list
+    this.probe.userData.noWaterReflection = true;
+    this.probe.onBeforeRender = (renderer, scene, camera) => {
+      if (camera === ctx.camera) this.seen.begin(renderer);
+    };
+    this.probe.onAfterRender = (renderer, scene, camera) => {
+      if (camera === ctx.camera) this.seen.end();
+    };
+    ctx.scene.add(this.probe);
 
     this.wakes = new Wakes(ctx.env.uniforms);
     this._ownLamps = !ctx.env.uniforms.uLampsOn;
@@ -256,6 +279,10 @@ class Water {
     this._reflections = !!s.get('water.reflections');
     this.reflection.scale = s.get('water.reflectionScale');
     this.reflection.distance = s.get('water.reflectionDistance');
+    // only water this near counts as "seen" (farther off the mirror shows little beyond the sky anyway)
+    this.probe.material.uniforms.uProbeReach.value = Math.max(300, this.reflection.distance) + 200;
+    this.probe.visible = this._reflections;
+    if (!this._reflections) this.seen.visible = true;
     this._iceMode = s.get('water.ice');
     this._features();
   }
@@ -420,9 +447,11 @@ class Water {
       u.uWakeRect.value.copy(this.wakes.rect);
     }
 
-    // planar reflection: only near water and not from high up
+    // planar reflection: only near water, not from high up, and only while some water shows on the screen
+    // (the frame water comes into view it has the modelled sky; the mirror follows from the next one)
+    this.seen.update(dt);
     let refl = 0;
-    if (this._reflections) {
+    if (this._reflections && this.seen.hiddenFor < REFLECTION_HOLD) {
       const cam = ctx.camera.position;
       const h = cam.y - this.level;
       if (h > 0.05 && h < REFLECTION_CEILING && this._waterNear(cam.x, cam.z, Math.min(600, 150 + h * 3))) {
@@ -444,11 +473,14 @@ class Water {
     for (const off of this._off) off();
     this._off.length = 0;
     this.ctx.scene.remove(this.mesh);
+    this.ctx.scene.remove(this.probe);
+    this.probe.material.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();
     this._waves.dispose();
     this._fieldTex.dispose();
     this.reflection.dispose();
+    this.seen.dispose();
     this.wakes.dispose();
   }
 }

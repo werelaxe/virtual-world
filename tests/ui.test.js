@@ -430,18 +430,20 @@ describe('ui/worldInfo: queries around the player', () => {
     expect(p.far).toBe(true);
     expect(p.height).toBe(400);
     expect(info.placeById.get('inside').osm).toEqual([7]);
-    // on the edge of the city (120 m inside it), on the line from its middle towards the place
-    expect(p.mapZ).toBeCloseTo(-250 + 120, 5);
+    // on the edge of the city (120 m inside it, cut to a quarter of this small city), on the line from its middle
+    // towards the place
+    expect(p.mapZ).toBeCloseTo(-250 + 62.5, 5);
     expect(p.mapX).toBeGreaterThan(0);
     expect(p.mapX).toBeLessThan(125);
     expect(p.label).toMatch(/^Башня ↖\u00a0\d/);
-    // seen from afar, aimed at the middle of its height; a sight line 30 times its height long
-    const eye = { x: 125, y: 1.7, z: -125 };
-    const d = { x: -2125, y: 200, z: -2175 };
+    // seen from above the roofs, aimed at the middle of its height; a sight line 30 times its height long
+    const eye = { x: 125, y: 100, z: -125 };
+    const d = { x: -2125, y: 100, z: -2175 };
     const len = Math.hypot(d.x, d.y, d.z);
     const hit = info.hintPlace(eye, { x: d.x / len, y: d.y / len, z: d.z / len }, 60);
     expect(hit.place.id).toBe('tower');
     expect(info.hintPlace(eye, { x: -d.x / len, y: 0, z: -d.z / len }, 60)).toBe(null);
+    expect(info.hintPlace({ ...eye, y: 1.7 }, { x: d.x / len, y: d.y / len, z: d.z / len }, 60)).toBe(null); // street
     // travelled to from inside the city, looking at it
     const pose = info.placePose('tower');
     expect(info.ctx.city.inBounds(pose.x, pose.z)).toBe(true);

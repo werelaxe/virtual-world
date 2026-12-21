@@ -328,7 +328,8 @@ describe('WorkerPool (with workers)', () => {
     // the second task waited in the queue for the first: that time is not counted
     expect(t['core.noise'].max).toBeGreaterThanOrEqual(25);
     expect(t['core.noise'].max).toBeLessThan(200);
-    expect(t['core.ping'].avg).toBe(Math.round(t['core.ping'].ms / 2));
+    // avg and ms are rounded separately
+    expect(Math.abs(t['core.ping'].avg - t['core.ping'].ms / 2)).toBeLessThanOrEqual(1);
     pool.dispose();
   });
 

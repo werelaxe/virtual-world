@@ -397,6 +397,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
         rh = 0.0                               # format: rh is 0 for flat; a tagged parapet height stays in h
 
     # --- total height
+    step = 0.0                                 # the cornice step: it moves the cornice, never the window rows
     if h is None:
         if lv_total is not None:
             walls = lv_total * part_lh + (pl if lv_total > 0 else 0.0)
@@ -404,7 +405,8 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
                 walls = HISTORIC_CORNICE_MAX
             if lv_total >= 1 and ordinary and not is_part and not religious and k != "roof":
                 # counted, not measured: give each house its own cornice (README section 3, rule 2)
-                walls += cornice_step(oid, lv_total, part_lh, ar, era, capped)
+                step = cornice_step(oid, lv_total, part_lh, ar, era, capped)
+                walls += step
             if lv_total == 0:
                 walls = 0.0 if rh > 0 else 2.5
             h = walls + rh
@@ -437,7 +439,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     if lv_raw is not None:
         lv = int(math.floor(lv_raw - min_level + 0.5))
     else:
-        lv = int(round((h - rh - mh - pl) / part_lh))
+        lv = int(round((h - step - rh - mh - pl) / part_lh))
     if religious:
         # tall window tiers, not storeys, also where building:levels is tagged (mappers count galleries, bell
         # tiers or the storeys of a neighbour): 1..3

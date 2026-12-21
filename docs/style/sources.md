@@ -32,7 +32,8 @@ negated relation id for a multipolygon, as a string. All 25,192 buildings that t
 How the pipeline uses the file (`tools/vw/buildings.py`, as read on 2026-12-15): `yr`, `ar`, `n`, `c`, `rc` from
 `enrich.json` replace the value from OSM tags; `yrSrc` and `arSrc` are baked as the integer codes `ys` and `as` of
 the building record (docs/data-format.md, "Fact sources"), so the runtime can tell a sourced fact from an estimate;
-`architect` is ignored, so plaques cannot name the architect.
+`architect` is baked as `arc` since 2026-12-21 (an empty value drops the OSM `architect` tag; 3,912 buildings carry
+one) and shown on the information card of a building («Архитектор») and on its heritage plaque («арх. …»).
 
 The committed city `public/data/spb/` was rebaked from this file (whole city, swapped in on 2026-12-16; `validate.py`
 OK): every baked building with an entry here carries exactly its `yr` and `ar` (checked on all 26,152 building ids).
@@ -619,14 +620,22 @@ buildings a visitor recognises: year of the present front, style, architect and 
 - Still without a colour, because no source was found that states one (searched 2026-12-21; they keep the palette
   guess of their style class, which may be wrong): Nevsky 13 `-419768` (the Chaplin house; ru.wikipedia gives no
   colour), Nevsky 11 `-7087430`, Nevsky 3 `-1027336`, the Capella `100616697` and `100613660`, Moika 22 `-1437572`,
-  Galernaya 4 `-1403913`, Galernaya 5 `-1374231`, Dvortsovaya nab. 38 litБ `567780996`. The cell ranges of the
-  Smolny convent are not set either: no source gives their present colour (ru.wikipedia «Смольный монастырь» has no
-  colour words; only the cathedral is described as blue and white), and in this OSM extract they are not separate
-  buildings: the convent ring and the Smolny Institute are one outline, `-2133719` «Смольный институт» (30,618 m²,
-  measured), so a table colour would repaint the Institute too. A fix needs the outline split (OSM or
-  `volumes.json`), not a colour. In all (measured 2026-12-15), 139 footprints over 150 m² around Palace Square, the
+  Galernaya 4 `-1403913`, Galernaya 5 `-1374231`, Dvortsovaya nab. 38 litБ `567780996`. In all (measured 2026-12-15), 139 footprints over 150 m² around Palace Square, the
   Admiralty, Senate Square and the first blocks of Nevsky have no colour tag and no `c`; most are ordinary houses
   whose palette guess is plausible.
+- The cell ranges of the Smolny convent (since 2026-12-21). In this OSM extract the convent ring and the Smolny
+  Institute are one outline, `-2133719` «Смольный институт» (30,618 m², measured), so a colour in this table would
+  repaint the Institute too. `cities/spb/volumes.json` now splits the outline (docs/data-format.md, "Volume
+  overrides", `split`) where the landmark model `smolny-institute.js` cuts it: the Institute keeps 13,058 m² and
+  its table entry; the convent ranges become «Корпуса Смольного монастыря», 17,561 m², `#86b6dc` and white, 1769,
+  `baroque`, «Ф.-Б. Растрелли», two storeys and 15 m (the storeys and the height are the model's estimate).
+  Colour: Saint Petersburg State University, which holds the ranges (Смольный-2), calls them blue and white:
+  «…события, оставившие свой след в бело-голубых стенах» (creative.spbu.ru/smolny-history, «Смольный. Столетия в
+  сердце Петербурга», read 2026-12-21). It gives no shade, so the hex is the cathedral's blue of the landmark dossier
+  (`landmarks.md`, Smolny; the model draws the same `#86B6DC`). ru.wikipedia «Смольный монастырь» has no colour words
+  for the ranges; it dates them: the convent was built by 1769. Tourist pages that say «бело-голубая гамма» of the
+  ranges were not taken as a source. The card «Угловые церкви Смольного монастыря» now links to these ranges (where the landmark models
+  are not drawn; the models replace both pieces, and the card then comes from its point).
 - Tag colours (since 2026-12-21). `building:colour` and `building:part` colours from OSM are no longer passed
   through as CSS colours: `tools/vw/colors.py` `wall_paint` maps them onto the facade palette of `architecture.md`
   §5.2. A colour keyword (`yellow`, `red`, `grey`, `aqua`, also the non-CSS `rose` and `cream`) becomes the paint of

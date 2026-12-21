@@ -19,6 +19,7 @@
 import { InstancedMesh, BufferGeometry, BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute } from 'three';
 import { createStoneMaterial, createIronMaterial, createCardTexture, createCardMaterial } from './materials.js';
 import { BAY_STRIDE, POST_STRIDE } from './build.js';
+import { nearShadowsOnly, castsFarShadow } from '../../render/sky/cascades.js';
 
 const _c = new Color();
 
@@ -74,6 +75,7 @@ class Pool {
     mesh.instanceColor.setUsage(DynamicDrawUsage);
     if (this.opts.renderOrder) mesh.renderOrder = this.opts.renderOrder;
     if (this.opts.noReflection) mesh.userData.noWaterReflection = true;
+    if (this.opts.nearShadow) nearShadowsOnly(mesh);
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, this.count * 16));
       mesh.instanceColor.array.set(old.instanceColor.array.subarray(0, this.count * 3));
@@ -132,7 +134,8 @@ export class Railings {
     for (const key of Object.keys(kit.rails)) {
       const type = Number(key);
       const r = kit.rails[key];
-      this.detail.set(type, new Pool(ctx.scene, geometryOf(r, false), this.iron, `railing-${type}`, { castShadow: true, noReflection: true }));
+      // the ironwork is real geometry only within the detail distance: cascade 0 covers it
+      this.detail.set(type, new Pool(ctx.scene, geometryOf(r, false), this.iron, `railing-${type}`, { castShadow: true, noReflection: true, nearShadow: true }));
       const tex = createCardTexture(r);
       const mat = createCardMaterial(tex);
       this._textures.push(tex);
@@ -143,7 +146,12 @@ export class Railings {
     }
     for (const key of Object.keys(kit.posts)) {
       const type = Number(key);
-      this.posts.set(type, new Pool(ctx.scene, geometryOf(kit.posts[key], true), this.stone, `pedestal-${type}`, { castShadow: true }));
+      const g = geometryOf(kit.posts[key], true);
+      g.computeBoundingBox();
+      const bb = g.boundingBox;
+      // parapet pedestals and mooring rings cast into cascade 0 only, obelisks and lanterns into all
+      const nearShadow = !castsFarShadow([bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]);
+      this.posts.set(type, new Pool(ctx.scene, g, this.stone, `pedestal-${type}`, { castShadow: true, nearShadow }));
     }
     /** @type {Map<string, {ox: number, oz: number, bays: Float32Array, posts: Float32Array, group: string, cx: number, cz: number, r: number}>} */
     this.sources = new Map();

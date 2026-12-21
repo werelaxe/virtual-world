@@ -6,7 +6,7 @@ import { defaultMetrics, CHARSET, FACES, ICONS, cellUv } from '../src/world/sign
 import { layout, fitLine, wrap, translit, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, charIndex, SIGN_POI } from '../src/world/signage/text.js';
 import { Frame, BodyWriter, GlyphWriter, MAT, VIS } from '../src/world/signage/writer.js';
 import { plateOutline, plateSize, drawPlateA, drawLanternB, drawPlateC, drawFlag, drawAwning, COLORS } from '../src/world/signage/build.js';
-import { wayTier, plateType, onPetrogradSide, placeTile } from '../src/world/signage/place.js';
+import { wayTier, plateType, onPetrogradSide, placeTile, plaqueFacts, plaqueDateLine } from '../src/world/signage/place.js';
 import { rng } from '../src/core/rng.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -346,5 +346,29 @@ describe.skipIf(!existsSync(CHUNK))('signage: a real tile (Nevsky at the Kazan C
     expect(lean.stats.invented).toBe(0);
     expect(lean.stats.stair).toBe(0);
     expect(lean.body.triangles).toBeLessThan(out.body.triangles);
+  });
+});
+
+describe('signage: heritage plaques (street.md 5.2)', () => {
+  it('prints an exact year as it is and never an approximate one', () => {
+    expect(plaqueFacts({ yr: 1834, ys: 2 })).toEqual({ year: '1834 г.', century: 'XIX', arcs: [] });
+    expect(plaqueFacts({ yr: 1834 }).year).toBe('1834 г.'); // a named building without a source code
+    expect(plaqueFacts({ yr: 1834, ys: 4 }).year).toBe('1834 г.');
+    // a registry year or one taken from a range: only its century, and only far from the turn of one
+    expect(plaqueFacts({ yr: 1860, ys: 5 })).toEqual({ year: 'XIX в.', century: 'XIX', arcs: [] });
+    expect(plaqueFacts({ yr: 1795, ys: 6 })).toEqual({ year: '', century: '', arcs: [] });
+    expect(plaqueFacts({ yr: 1910, ys: 8 }).century).toBe('');
+    expect(plaqueFacts({ yr: 1826, ys: 7 }).century).toBe('XIX');
+    expect(plaqueFacts({ yr: 1880, ys: 5 }).century).toBe('');
+    expect(plaqueFacts({}).year).toBe('');
+  });
+
+  it('names the architect, the first one when there are several', () => {
+    const f = plaqueFacts({ yr: 1900, ys: 2, arc: 'Ф. М. Вержбицкий' });
+    expect(plaqueDateLine(f.year, f.arcs)).toEqual(['1900 г., арх. Ф. М. Вержбицкий']);
+    const g = plaqueFacts({ yr: 1795, ys: 5, arc: 'Г. М. Барч; А. И. Лидериц' });
+    expect(g.arcs).toEqual(['Г. М. Барч', 'А. И. Лидериц']);
+    expect(plaqueDateLine(g.year, g.arcs)).toEqual(['арх. Г. М. Барч и др.']);
+    expect(plaqueDateLine('', [])).toEqual([]);
   });
 });

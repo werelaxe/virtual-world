@@ -165,7 +165,8 @@ Building = {
   "k": "apartments",   // value of building=* ("yes" when untyped); for man_made volumes without a building tag
                        // the man_made value: chimney | tower | water_tower | storage_tank | gasometer | silo |
                        // communications_tower | cooling_tower | lighthouse
-  "h": 21.5,           // height of the top of the roof above the ground, metres (resolved, always present)
+  "h": 21.5,           // height of the top of the roof above the ground, metres (resolved, always present; a
+                       // height counted from storeys carries a cornice step, see "Heights counted from storeys")
   "mh": 0,             // min height: the volume starts here (default 0; a bottom face is needed when > 0)
   "lv": 5,             // levels above ground (resolved, >= 1): number of window rows. For a volume that starts at
                        // mh > 0 it counts the rows of that volume only. Churches and other places of worship
@@ -201,6 +202,8 @@ Building = {
                        // exit | secondary | basement | parking | office | yes
   "n": "Зимний дворец", // optional name
   "wd": "Q182147",     // optional wikidata id
+  "arc": "Г. М. Барч; А. И. Лидериц", // optional, buildings only: the architects of the present building, «И. О.
+                       // Фамилия» separated by "; ", first named first (see "Fact sources"), at most 200 characters
   "ad": "Невский проспект, 28", // optional address: "street, housenumber"
   "hp": 1,             // optional. Present when building:part volumes replace this outline:
                        // do not draw the outline at near/mid LOD (draw the parts). Its h is the top of the
@@ -299,6 +302,27 @@ Saint Petersburg (last bake of 2026-12-15): 9 835 of 26 330 buildings have a yea
 4: 330, 5: 4 789, 6: 1 083, 7: 3, 8: 30. 25 385 have a style: `as` 1: 844, 2: 1 038, 3: 8 217, 4: 15 286. The codes
 on buildings and parts add 43 kB (0.22 %) to the chunks.
 
+**Architect (`arc`).** enrich.json `architect` when enrich.json has an entry for the building (its names are
+cleaned: architects only, no sculptors or engineers, one format; an empty value there means nobody is known for
+the present building and drops the tag); otherwise the OSM `architect` tag, whitespace collapsed, at most 120
+characters. It has no source code: enrich.json takes it from the same heritage register as `ys` 2 / 6. Buildings
+only: parts and the far LOD do not carry it. Saint Petersburg (bake of 2026-12-21): 3 920 building records (3 912
+buildings), chunks +86 kB (0.44 %) together with the cornice steps.
+
+#### Heights counted from storeys
+
+When neither a height nor a hand-set volume gives `h`, the pipeline counts it from the storeys (tagged
+`building:levels`, else a default from the kind, the size and the attached neighbours): `lv` × the storey height
+of the style + plinth + roof, a pre-1917 house capped at the 23.5 m cornice (docs/style/architecture.md §3.0). Such
+a wall top then moves by a cornice step chosen by the OSM id, −0.5, 0 or +0.5 m (a capped wall only steps down:
+−1, −0.5 or 0 m), clamped so that its mean storey stays inside the style's storey range of architecture.md §3.0.
+Neighbours with the same storeys coincide for one pair in three and otherwise differ by 0.5 or 1 m
+(docs/style/README.md §3 rule 2). The step never changes `lv`: rows counted from the height are counted before the
+step. Measured heights, parts, churches, industrial and utility volumes and roof-only volumes do not step. Saint
+Petersburg (bake of 2026-12-21): the step moved the top of 10 834 of 26 152 buildings (by id) and changed no `lv`;
+of 7 523 pairs of touching historic neighbours, 14.4 % share a cornice within 0.3 m (was 37.7 %), 37 % of those
+with the same storeys (was 97 %).
+
 The part `min_height` given in levels (`building:min_level`) is converted with the storey height of the part's
 parent (its wall height over its levels, when that is 2.4 … 6.5 m), not with a fixed 3 m: the upper floors of a
 15-storey block with storeys of 2.8 m start at 39.2 m, not 42 m. Church volumes get at most 3 levels (tall window
@@ -319,6 +343,12 @@ estimates):
     "nw": true,                  // optional
     "c": "#rrggbb", "rc": "#rrggbb",   // optional, parts only
     "drop": true,                // a mapped part only: remove it (a stub replaced by added parts)
+    "split": [                   // a building only: pieces of one OSM outline that are two buildings
+      { "poly": [[59.9474, 30.4042], [59.9477, 30.3892], [59.9515, 30.3894], [59.9512, 30.4045]],  // lat, lon
+        "n": "Корпуса Смольного монастыря", "k": "university",     // the piece's own name and kind
+        "yr": 1769, "yrSrc": "landmark", "ar": "baroque", "arSrc": "source", "architect": "Ф.-Б. Растрелли",
+        "c": "#86b6dc", "h": 15, "rs": "hipped", "rh": 1.6, "lv": 2 }   // and its own volume fields
+    ],
     "add": [                     // a building only: extra parts (drums, domes, spires the map does not have)
       { "lat": 59.94889, "lon": 30.39551, "d": 18, "sides": 24,          // a regular polygon of diameter d m
         "mh": 28, "h": 80, "rs": "dome", "rh": 18, "rc": "#c9a648" },
@@ -334,6 +364,15 @@ than 5 cm becomes flat). Added parts are clipped to the building's outline, carr
 `era`, colours and materials, and have `nw` unless the entry says otherwise. An added part that starts at the
 top of the walls crowns the remainder; one that starts on the ground is cut out of it like any part. The bake
 warns about ids it did not find.
+
+A `split` piece cuts the outline: what lies inside `poly` becomes a building of its own with the same `id` (the
+id is not a key, see above), the OSM tags of the outline minus its name, address and wiki links, and the facts of
+the piece (the enrich.json keys `n`, `yr`/`yrSrc`, `ar`/`arSrc`, `architect`, `c`, `rc`; enrich.json's own entry
+for the id applies to the rest only) and its volume fields, applied like an override after the volumes are resolved
+(so its `lv` does not count as tagged storeys for the default storeys of its neighbours). The rest of the outline
+keeps everything else; an entry with nothing but `split` leaves its volume alone. Saint Petersburg has one: relation 2133719, the Smolny Institute (13 058 m²) and the convent cells round
+Smolny Cathedral (17 561 m²), cut where `src/cities/spb/landmarks/smolny-institute.js` cuts its model. The
+landmark models replace both pieces by id; the pieces matter where the models are not drawn, and for the cards.
 
 #### Building passages
 
@@ -831,3 +870,31 @@ north-west corner of `manifest.overview` bounds.
   blends towards a water colour rather than black.
 - Stored as an 8-bit palette PNG with per-entry alpha, which every browser decodes to RGBA: opaque pixels are
   exactly alpha 255.
+
+## landmarks-info.json
+
+The texts of the information cards of the places, hand-written in `cities/<id>/landmarks-info.json` and copied
+next to the manifest as they are (not made by the pipeline: copy it after a bake into a fresh directory). Keyed by
+the landmark ids of the manifest and of docs/style/landmarks.md:
+
+```jsonc
+{
+  "smolny-propylaea": {
+    "name": "Пропилеи Смольного",          // the full name (the manifest's name stays the short map label)
+    "year": "1923–1924",                   // free text, shown as given
+    "architect": "Владимир Щуко, Владимир Гельфрейх",  // free text: architects, sculptors, engineers
+    "style": "неоклассицизм",              // free text
+    "text": "Два портика-павильона …",      // the card's text
+    "group": "ensemble",                   // optional, the group of the «Места» list (src/ui/text.js PLACE_GROUPS)
+    "lat": 59.94629, "lon": 30.39152,      // for a place that is not in the manifest: where it is
+    "osm": [30121247, 30121249]            // optional: OSM ids of its buildings (see below)
+  }
+}
+```
+
+A building belongs to a place (its card opens when the player looks at it; src/ui/worldInfo.js `indexTileData`)
+when, in this order: its `id` is in the place's `osm`; the point of the place lies inside its outline; its name is
+the place's name or map label. `osm` names twins and wings that carry another name or no name, and settles names
+that two places share. A place outside the city bounds (plus 500 m) is shown only when a hand-built model draws it
+(`src/cities/<id>/landmarks/<id>.js`, Лахта-центр): the map pins it to the edge of the city with an arrow and its
+distance, and it links no building.

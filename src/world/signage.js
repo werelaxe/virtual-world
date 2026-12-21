@@ -148,7 +148,6 @@ const sys = {
         const group = new Group();
         group.name = 'signage';
         group.matrixAutoUpdate = false;
-        group.userData.noWaterReflection = true; // flat on the walls: a few rippled pixels in the water reflection
         let tris = 0;
         let glyphs = 0;
         // Small things (stair plates, intercoms, service plates) come after the far-reading ones in both meshes,
@@ -168,6 +167,7 @@ const sys = {
         }
         for (const c of group.children) c.updateMatrix();
         group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats, close };
+        group.userData.noWaterReflection = true; // flat on the walls: a few rippled pixels in the water reflection
         if (res.spill && res.spill.length) {
           group.userData.spill = res.spill;
           group.userData.ox = tile.origin.x;

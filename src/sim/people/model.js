@@ -459,6 +459,8 @@ class Builder {
    * @param {(p: number[], n: number[], u: number, v: number) => void} [o.deform] u around 0..1 (0 = right,
    *   0.25 = back, 0.5 = left, 0.75 = front), v from the top 0..1
    * @param {(u: number, v: number) => boolean} [o.keep] keep the cell whose centre is at (u, v)
+   * @param {(a: Object, b: Object, c: Object, d: Object) => boolean} [o.keepCell] keep the cell by its corners
+   *   (`{p, n, u, v}` each, after `deform`)
    * @param {(u: number, v: number, p: number[]) => number} [o.regionAt] region per vertex
    * @param {(u: number, v: number, p: number[], n: number[]) => number} [o.aoAt]
    */
@@ -522,6 +524,7 @@ class Builder {
         const uc = uOf((j + 0.5) / su);
         const vc = (rows[i] + rows[i + 1]) / 2;
         if (o.keep && !o.keep(((uc % 1) + 1) % 1, vc)) continue;
+        if (o.keepCell && !o.keepCell(grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j])) continue;
         const a = vid(i, j);
         const b = vid(i, j + 1);
         const cc = vid(i + 1, j + 1);
@@ -656,7 +659,7 @@ const sstep = (a, b, x) => {
 /** Segment counts per level. */
 const SEGS = [
   { torso: 18, pelvis: 16, limb: 12, arm: 10, head: 24, hair: 18, foot: 8, skirt: 18, hand: 8 },
-  { torso: 10, pelvis: 9, limb: 7, arm: 6, head: 10, hair: 10, foot: 6, skirt: 9, hand: 4 },
+  { torso: 10, pelvis: 9, limb: 7, arm: 6, head: 10, hair: 10, foot: 6, skirt: 10, hand: 4 },
   { torso: 4, pelvis: 4, limb: 3, arm: 3, head: 4, hair: 4, foot: 4, skirt: 5, hand: 3 },
 ];
 
@@ -664,7 +667,9 @@ const SEGS = [
 const HC = [0, 0.18, -0.008];
 const HR = [0.077, 0.113, 0.094];
 /** Latitudes of the close head: dense over the face. */
-const HEAD_ROWS0 = [0, 0.07, 0.14, 0.21, 0.27, 0.33, 0.38, 0.43, 0.475, 0.52, 0.565, 0.61, 0.66, 0.71, 0.77, 0.84, 0.92, 1];
+const HEAD_ROWS0 = [0, 0.1, 0.19, 0.27, 0.33, 0.38, 0.43, 0.475, 0.52, 0.565, 0.61, 0.66, 0.71, 0.77, 0.84, 0.92, 1];
+/** Latitudes of the shells over the close head (hair, knitted hat): every row of the head but two of the face's. */
+const SHELL_ROWS0 = [0, 0.1, 0.19, 0.27, 0.33, 0.38, 0.43, 0.52, 0.61, 0.66, 0.71, 0.77, 0.84, 0.92, 1];
 const headGrid = (lod) =>
   lod === 0 ? { su: SEGS[0].head, rows: HEAD_ROWS0, warp: 0.55 } : lod === 1 ? { su: SEGS[1].head, sv: 8, warp: 0.25 } : { su: 4, sv: 3 };
 /** Hair and hats need no face: a coarser grid. */
@@ -1233,6 +1238,63 @@ function nose(b) {
   b.smooth();
 }
 
+/** Piecewise-linear table lookup: `tab` is [[x, y], ...] sorted by x. */
+function lerpTab(tab, x) {
+  if (x <= tab[0][0]) return tab[0][1];
+  for (let k = 1; k < tab.length; k++) {
+    if (x <= tab[k][0]) {
+      const a = tab[k - 1];
+      const b = tab[k];
+      return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+    }
+  }
+  return tab[tab.length - 1][1];
+}
+
+/**
+ * Hairlines and hat lines: the latitude v (0 top .. 1 bottom of the head ellipsoid) where a shell ends, by how
+ * much the direction faces forward (front = -sin(2 pi u): 1 the face, 0 the ears, -1 the nape).
+ */
+const LINE_SHORT = [[-1, 0.69], [-0.6, 0.67], [-0.36, 0.56], [-0.22, 0.44], [0.05, 0.41], [0.2, 0.46], [0.3, 0.52], [0.38, 0.5], [0.46, 0.42], [0.55, 0.33], [0.64, 0.28], [0.75, 0.262], [0.87, 0.272], [1, 0.278]];
+const LINE_LONG = [[-1, 0.72], [-0.5, 0.7], [-0.2, 0.61], [0.1, 0.56], [0.3, 0.53], [0.42, 0.43], [0.5, 0.33], [0.65, 0.272], [0.85, 0.258], [1, 0.262]];
+const LINE_BEANIE = [[-1, 0.62], [-0.4, 0.57], [0, 0.5], [0.3, 0.46], [0.6, 0.375], [1, 0.36]];
+
+/**
+ * A shell over the skull on the head's own grid: each vertex is the head's vertex moved out along the sphere
+ * normal by `thick(u, v)` metres. Where `thick` turns negative the shell dips under the skin, so the edge is a
+ * smooth line that melts into the head, with no rim (hairlines; the edge of a knitted hat sits on the head).
+ * Cells entirely below `cut` (as `line(front) - v`) are left out.
+ */
+function headShell(b, lod, o) {
+  const front = (u) => -Math.sin(u * TAU);
+  b.ellipsoid({
+    bone: BONE.HEAD,
+    region: o.region,
+    mask: o.mask,
+    c: HC,
+    r: HR,
+    ...(lod === 0 ? { su: SEGS[0].head, rows: SHELL_ROWS0, warp: 0.55 } : headGrid(lod)),
+    deform: (p, n, u, v) => {
+      headDeform(p, n, u, v);
+      const t = o.thick(u, v, lerpTab(o.line, front(u)) - v);
+      p[0] += n[0] * t;
+      p[1] += n[1] * t;
+      p[2] += n[2] * t;
+    },
+    // a cell is kept when one of its corners is above the skin
+    keepCell: (a, b2, c, d) => {
+      const cut = o.cut !== undefined ? o.cut : -0.004;
+      for (const g of [a, b2, c, d]) if (lerpTab(o.line, front(g.u)) - g.v > cut) return true;
+      return false;
+    },
+    aoAt: o.aoAt ? (u, v) => o.aoAt(u, v, lerpTab(o.line, front(u)) - v) : undefined,
+    mf: lod < 2 ? headFem : null,
+  });
+}
+
+/** Thickness that rises from under the skin at the line (d = 0) to `t` within about a centimetre inside it. */
+const edgeIn = (d, t, a = -0.004, w = 0.045) => -0.0035 + (t + 0.0035) * sstep(a, w, d);
+
 /** Hair: short (with volume on top), long (a thick mass to the shoulder blades), ponytail, bun; bald is none. */
 function hair(b, lod, G) {
   const C = HC;
@@ -1257,46 +1319,27 @@ function hair(b, lod, G) {
     });
     return;
   }
-  // short: a fringe line over the forehead, above the ears, down to the nape; volume on top
-  const shortLine = (u, v) => {
-    const f = front(u);
-    const lim = f > 0.4 ? 0.37 - 0.05 * f : f > 0.1 ? 0.53 : f > -0.35 ? 0.5 : 0.68;
-    return v < lim;
-  };
-  b.ellipsoid({
-    bone: BONE.HEAD,
+  // short: close at the back and the sides, fuller on top, a fringe line at the top of the forehead with the
+  // temples a little receded, sideburns before the ears, round the ears to the nape; the edge melts into the skin
+  headShell(b, lod, {
     region: REGION.HAIR,
     mask: FEAT.HAIR_SHORT,
-    c: C,
-    r: grow(0.014),
-    ...G,
-    deform: (p, n, u, v) => {
-      headDeform(p, n, u, v);
-      if (v < 0.46) p[1] += 0.018 * (1 - v / 0.46);
+    line: LINE_SHORT,
+    thick: (u, v, d) => {
       const f = front(u);
-      if (f > 0.3 && v < 0.4) p[2] -= 0.008 * (f - 0.3);
+      const top = 1 - sstep(0.06, 0.42, v);
+      const t = 0.0052 + 0.0085 * top + 0.0018 * Math.max(0, f) * (1 - sstep(0.2, 0.34, v)) + 0.0012 * Math.max(0, -f);
+      return edgeIn(d, t);
     },
-    keep: shortLine,
-    aoAt: (u, v) => (v > 0.4 ? 0.85 : 1),
+    aoAt: (u, v, d) => 0.9 + 0.1 * sstep(0.0, 0.08, d),
   });
   // long hair, ponytail and bun: a close cap over the forehead and the tops of the ears
-  const longLine = (u, v) => {
-    const f = front(u);
-    const lim = f > 0.45 ? 0.28 - 0.03 * f : f > -0.3 ? 0.56 : 0.71;
-    return v < lim;
-  };
-  b.ellipsoid({
-    bone: BONE.HEAD,
+  headShell(b, lod, {
     region: REGION.HAIR,
     mask: FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL,
-    c: C,
-    r: grow(0.009),
-    ...G,
-    deform: (p, n, u, v) => {
-      headDeform(p, n, u, v);
-      if (v < 0.35) p[1] += 0.005 * (1 - v / 0.35);
-    },
-    keep: longLine,
+    line: LINE_LONG,
+    thick: (u, v, d) => edgeIn(d, 0.0072 + 0.0032 * (1 - sstep(0.08, 0.4, v))),
+    aoAt: (u, v, d) => 0.88 + 0.12 * sstep(0.0, 0.07, d),
   });
   // the long mass: an outer surface from the temples to the shoulder blades and an inner one back up, open
   // for the face (wider below, where the hair falls behind the shoulders)
@@ -1354,38 +1397,35 @@ function hats(b, lod, G) {
   const R = HR;
   const grow = (dr, top = 0.6) => [R[0] + dr, R[1] + dr * top, R[2] + dr];
   const front = (u) => -Math.sin(u * TAU);
-  // knitted hat: covers the top down to the ears, a turned-up cuff at the edge
-  const hatLine = (u, v) => v < (front(u) > 0.3 ? 0.4 : 0.5);
-  b.ellipsoid({
-    bone: BONE.HEAD,
-    region: REGION.HAT,
-    mask: FEAT.BEANIE,
-    c: [C[0], C[1] + 0.004, C[2]],
-    r: grow(0.024, 0.9),
-    ...G,
-    keep: hatLine,
-    deform: (p, n, u, v) => {
-      // hugs the skull (brow, back of the head); a little slouch on top, rounded (no peak at the pole)
-      headDeform(p, n, u, v);
-      if (v < 0.3) p[1] += 0.012 * (1 - (v / 0.3) ** 2) ** 2;
-      if (v > 0.33) {
-        // the turned-up cuff, its lower edge tucked in against the head
-        const k = 0.006 * sstep(0.33, 0.37, v) - 0.014 * sstep(0.38, 0.5, v);
-        p[0] += n[0] * k;
-        p[1] += n[1] * k;
-        p[2] += n[2] * k;
-      }
-    },
-    aoAt: (u, v) => (v > 0.31 && v < 0.36 ? 0.72 : v > 0.42 ? 0.85 : 1),
-  });
-  // headscarf (elderly women): covers the head and the nape (a beanie further away, see render.js)
+  // knitted hat: hugs the skull from the middle of the forehead to the tops of the ears, a turned-up cuff
+  // (thicker, with a fold line) at its edge, which sits on the head; a little slack at the crown
+  if (lod < 2) {
+    headShell(b, lod, {
+      region: REGION.HAT,
+      mask: FEAT.BEANIE,
+      line: LINE_BEANIE,
+      thick: (u, v, d) => {
+        const f = front(u);
+        const crown = 0.0075 * (1 - sstep(0.0, 0.3, v)) + 0.0055 * Math.max(0, -f) * (1 - sstep(0.08, 0.34, v));
+        const cuff = 0.0038 * (1 - sstep(0.058, 0.07, d));
+        return edgeIn(d, 0.0158 + crown + cuff, -0.006, 0.014);
+      },
+      cut: -0.006,
+      aoAt: (u, v, d) => (d > 0.056 && d < 0.074 ? 0.74 : d < 0.012 ? 0.86 : 1),
+    });
+  } else {
+    const hatLine = (u, v) => v < (front(u) > 0.3 ? 0.4 : 0.5);
+    b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAT, mask: FEAT.BEANIE, c: [C[0], C[1] + 0.004, C[2]], r: grow(0.02, 0.9), ...G, keep: hatLine, deform: headDeform });
+  }
+  // headscarf (elderly women): covers the head and the nape (a beanie further away, see render.js); the hair
+  // under it is hidden by the shader
   if (lod === 0)
     b.ellipsoid({
       bone: BONE.HEAD,
       region: REGION.HAT,
       mask: FEAT.HEADSCARF,
       c: C,
-      r: grow(0.016),
+      r: grow(0.017),
       ...G,
       deform: headDeform,
       keep: (u, v) => v < (front(u) > 0.45 ? 0.33 : 0.8),
@@ -1427,32 +1467,91 @@ function hats(b, lod, G) {
       ],
     });
   }
-  // hood (up): a larger shell open at the face, and its darker inside
-  const hoodKeep = (u, v) => !(front(u) > 0.55 && v > 0.22) && v < 0.86;
-  b.ellipsoid({
-    bone: BONE.HEAD,
-    region: REGION.TOP,
-    mask: FEAT.HOOD,
-    c: [C[0], C[1] - 0.004, C[2] + 0.012],
-    r: [R[0] + 0.035, R[1] + 0.03, R[2] + 0.03],
-    su: lod === 0 ? 16 : G.su,
-    sv: lod === 0 ? 10 : G.sv || 3,
-    keep: hoodKeep,
-    aoAt: (u) => (front(u) > 0.3 ? 0.75 : 1),
-  });
-  if (lod < 2)
+  // hood (up): a roomy shell with a peak at the back, closed under the chin (the jacket zipped up to it),
+  // open round the face, which a thick rolled rim frames (fur on the coldest days: render.js), and its dark
+  // inside; its lower edge flares onto the collar and the shoulders, so no neck shows between hood and coat
+  const HO = [C[0], C[1] - 0.006, C[2] + 0.016];
+  const HRr = [R[0] + 0.042, R[1] + 0.034, R[2] + 0.04];
+  const faceE = { ax: 0.071, ay: 0.094, y0: C[1] - 0.012 };
+  const inFace = (u, v, k = 1) => {
+    const th = v * PI;
+    const ph = u * TAU;
+    const nx = Math.sin(th) * Math.cos(ph);
+    const ny = Math.cos(th);
+    const nz = Math.sin(th) * Math.sin(ph);
+    if (-nz < 0.25) return false;
+    const x = HRr[0] * nx;
+    const y = HO[1] + HRr[1] * ny;
+    return (x / (faceE.ax * k)) ** 2 + ((y - faceE.y0) / (faceE.ay * k)) ** 2 < 1;
+  };
+  const hoodDeform = (s) => (p, n, u, v) => {
+    const back = Math.max(0, Math.sin(u * TAU));
+    // the peak: the crown-back stands up and out
+    const pk = back * (1 - sstep(0.12, 0.45, v)) * (1 - sstep(0.0, 0.05, Math.abs(Math.cos(u * TAU)) - 0.75));
+    p[1] += 0.012 * pk * s;
+    p[2] += 0.02 * pk * s;
+    // the flare below the jaw onto the collar
+    const fl = sstep(0.66, 1.0, v);
+    p[0] += (p[0] - HO[0]) * 0.55 * fl;
+    p[2] += (p[2] - HO[2]) * 0.45 * fl * (back > 0 ? 1 : 0.6) + 0.012 * fl * back;
+    p[1] -= 0.03 * fl;
+  };
+  const hoodKeep = (u, v) => !inFace(u, v) && v < 0.97;
+  const hsu = lod === 0 ? 16 : G.su;
+  const hsv = lod === 0 ? 10 : G.sv || 3;
+  b.ellipsoid({ bone: BONE.HEAD, region: REGION.TOP, mask: FEAT.HOOD, c: HO, r: HRr, su: hsu, sv: hsv, warp: lod === 0 ? 0.3 : 0, keep: hoodKeep, deform: hoodDeform(1), aoAt: (u, v) => (inFace(u, v, 1.25) ? 0.8 : 1) });
+  if (lod < 2) {
     b.ellipsoid({
       bone: BONE.HEAD,
       region: REGION.TOP,
       mask: FEAT.HOOD,
-      c: [C[0], C[1] - 0.004, C[2] + 0.012],
-      r: [R[0] + 0.022, R[1] + 0.02, R[2] + 0.02],
-      su: lod === 0 ? 16 : G.su,
-      sv: lod === 0 ? 10 : G.sv || 3,
+      c: HO,
+      r: [HRr[0] - 0.012, HRr[1] - 0.012, HRr[2] - 0.012],
+      su: hsu,
+      sv: hsv,
+      warp: lod === 0 ? 0.3 : 0,
       inward: true,
-      keep: hoodKeep,
-      aoAt: () => 0.45,
+      keep: (u, v) => hoodKeep(u, v) && v < 0.8 && inFace(u, v, 1.7),
+      deform: hoodDeform(0.9),
+      aoAt: () => 0.42,
     });
+    // the rolled rim round the face (region ACC: the coat's colour, or fur): a torus along an ellipse in front
+    // of the face, its section turned in the plane of the opening (no twisting frame)
+    const n = lod === 0 ? 16 : 8;
+    const segs = lod === 0 ? 6 : 4;
+    const rr = 0.0115;
+    b.begin();
+    const base = b.count;
+    for (let k = 0; k < n; k++) {
+      const a = (TAU * k) / n;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const x = faceE.ax * 1.03 * ca;
+      const y = faceE.y0 + faceE.ay * 1.03 * sa;
+      const ny = (y - HO[1]) / HRr[1];
+      const nx = x / HRr[0];
+      const z = HO[2] - HRr[2] * Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny)) + 0.006;
+      // outward in the plane of the face, and forward (-z)
+      const ox = ca / faceE.ax;
+      const oy = sa / faceE.ay;
+      const ol = Math.hypot(ox, oy);
+      for (let j = 0; j < segs; j++) {
+        const t = (TAU * j) / segs;
+        const cr = Math.cos(t);
+        const sr = Math.sin(t);
+        const dn = [(ox / ol) * cr, (oy / ol) * cr, -sr];
+        b.vert([x + dn[0] * rr, y + dn[1] * rr, z + dn[2] * rr], dn, [BONE.HEAD, REGION.ACC, FEAT.HOOD, sr > 0.3 ? 1 : 0.8]);
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      const k1 = (k + 1) % n;
+      for (let j = 0; j < segs; j++) {
+        const j1 = (j + 1) % segs;
+        b.quad(base + k * segs + j, base + k * segs + j1, base + k1 * segs + j1, base + k1 * segs + j);
+      }
+    }
+    b.smooth();
+  }
   // tricorn of "Peter I": a flat crown with three upturned brims
   if (lod < 2) {
     b.loft({
@@ -1484,9 +1583,23 @@ function hats(b, lod, G) {
         { y: 0.07, rx: 0.068, rz: 0.066, cz: 0.006, ao: 0.9 },
       ],
     });
-    // the scarf's hanging end in front
-    if (lod === 0) b.rbox({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, c: [-0.05, 0.3, -0.128], s: [0.065, 0.2, 0.016], sq: 5, segs: 8, ringMorph: torsoMorph });
-    else b.box({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, c: [-0.05, 0.3, -0.128], s: [0.06, 0.2, 0.014], morph: torsoMorph });
+    // the scarf's two hanging ends in front, lying on the chest: knitted bands with rounded edges, the longer
+    // one over the shorter, a little wider at the fringed end
+    const end = (x0, len, w, th, lift) => {
+      const rings = [];
+      const nr = lod === 0 ? 5 : 3;
+      for (let k = 0; k < nr; k++) {
+        const t = k / (nr - 1);
+        const y = 0.385 - len * t;
+        const x = x0 + 0.012 * t;
+        const pz = onTorso(x, y, -1, 0.004 + lift)[2];
+        const m = torsoMorph([x, y, pz]);
+        rings.push({ y, rx: (w / 2) * (0.85 + 0.15 * t), rz: th / 2, cx: x, cz: pz - th / 2, sq: 3, f: [0, 0, m[0][2], m[0][0]], h: [0, 0, m[1][2], m[1][0]], ao: k === 0 ? 0.8 : 1 });
+      }
+      b.loft({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, segs: lod === 0 ? 6 : 4, rings, capBottom: true, capBulge: 0.2 });
+    };
+    end(-0.068, 0.17, 0.07, 0.016, 0);
+    end(-0.04, 0.24, 0.075, 0.018, 0.012);
   }
 }
 
@@ -1598,7 +1711,7 @@ function accessories(b, lod) {
       const side = (y) => { const [rx, , cz] = torsoAt(y); return [sd * (rx + 0.006), y, cz]; };
       // (points close together over the shoulder, so the straight pieces follow its curve)
       const over = [0.375, 0.4, 0.416].map((y) => (sd2) => onTorso(sd * (0.105 - (sd2 > 0 ? (0.416 - y) * 0.2 : 0)), y, sd2));
-      ribbon(b, FEAT.BACKPACK | FEAT.CHILD_BAG, [onTorso(sd * 0.085, 0.34, 1), ...over.map((f) => f(1)), onTorso(sd * 0.105), ...over.reverse().map((f) => f(-1)), onTorso(sd * 0.11, 0.34, -1), onTorso(sd * 0.125, 0.29, -1), onTorso(sd * 0.15, 0.25, -1), side(0.22), onTorso(sd * 0.155, 0.15, 1), onTorso(sd * 0.115, 0.075, 1)], 0.036);
+      ribbon(b, FEAT.BACKPACK | FEAT.CHILD_BAG | FEAT.CUBE, [onTorso(sd * 0.085, 0.34, 1), ...over.map((f) => f(1)), onTorso(sd * 0.105), ...over.reverse().map((f) => f(-1)), onTorso(sd * 0.11, 0.34, -1), onTorso(sd * 0.125, 0.29, -1), onTorso(sd * 0.15, 0.25, -1), side(0.22), onTorso(sd * 0.155, 0.15, 1), onTorso(sd * 0.115, 0.075, 1)], 0.036);
     }
   } else {
     b.box({ bone: BONE.TORSO, region: REGION.BAG, mask: FEAT.BACKPACK, c: [0, 0.21, 0.177], s: [0.27, 0.34, 0.13], top: [0.9, 0.8] });

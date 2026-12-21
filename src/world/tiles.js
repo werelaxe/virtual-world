@@ -41,6 +41,10 @@
  *   object is always disposed by the layer that built it.
  * - A per-tile layer costs one draw call per visible tile and level: about 30 tiles at `near`, but around 100
  *   visible (up to 220 from the air) at `mid`. Register at `near` only unless the mid ring really needs it.
+ * - A built tile is shown whole, in one frame, against an upload allowance of 768 KB per millisecond of the
+ *   scheduler budget (`perf.uploadBudget`): small tiles share a frame, a bigger one goes alone and the frames
+ *   after it show nothing new until its bytes are paid off. Everything a tile shows is uploaded with it, so keep
+ *   per-tile objects lean; a listener of `tile:loaded` runs in that same frame and must stay cheap (a few ms).
  *
  * ## Tiles that cannot be loaded
  *
@@ -236,6 +240,7 @@ export class Tiles {
     this._evalPos = new Vector3(Infinity, 0, 0);
     this._evalDir = new Vector3();
     this._dirty = true;
+    /** Upload bytes handed to the scheduler and not yet paid off by the per-frame allowance (see `_pump`). */
     this._bytesThisFrame = 0;
     this._t0 = this._now();
     this._wasPending = false;
@@ -406,7 +411,7 @@ export class Tiles {
     const cam = ctx.camera.position;
     const now = this._now();
     ctx.camera.getWorldDirection(_dir);
-    this._bytesThisFrame = 0;
+    this._bytesThisFrame = Math.max(0, this._bytesThisFrame - this._uploadBudget());
     if (
       this._dirty ||
       now - this._evalAt > 250 ||
@@ -549,8 +554,10 @@ export class Tiles {
   _pump(now) {
     this._startLoads(now);
 
-    // Show what is ready: scheduler jobs, admitted against a per-frame upload allowance.
-    const budget = Math.max(1, this.ctx.scheduler.budgetMs) * 768 * 1024;
+    // Show what is ready: scheduler jobs, admitted against a per-frame upload allowance. A tile bigger than the
+    // allowance still goes alone, and the frames after it pay it back before the next one is admitted: a 15 MB
+    // near tile is followed by a few frames without tile uploads, not by another big tile in the next frame.
+    const budget = this._uploadBudget();
     let ready = null;
     for (const tile of this._tiles.values()) if (tile._ready && !tile._job) (ready || (ready = [])).push(tile);
     if (ready) {
@@ -561,6 +568,11 @@ export class Tiles {
         tile._job = this.ctx.scheduler.add(() => this._commit(tile), { priority: tile.priority, label: `tile ${tile.key}` });
       }
     }
+  }
+
+  /** Bytes of new geometry the tiles may hand to the GPU per frame: 768 KB per millisecond of the scheduler budget. */
+  _uploadBudget() {
+    return Math.max(1, this.ctx.scheduler.budgetMs) * 768 * 1024;
   }
 
   /* ---------------------------------------------------------------------------------------- loading */

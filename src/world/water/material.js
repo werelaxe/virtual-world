@@ -369,6 +369,49 @@ export function createWaterMaterial(ctx, opts) {
   return material;
 }
 
+const PROBE_FRAG = /* glsl */ `
+varying vec3 vWorld;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform sampler2D uField;
+uniform vec4 uFieldRect;
+uniform float uFieldOn;
+uniform float uFieldPixel;
+uniform float uProbeReach;
+void main() {
+  #include <logdepthbuf_fragment>
+  vec2 d = vWorld.xz - cameraPosition.xz;
+  if (dot(d, d) > uProbeReach * uProbeReach) discard;
+  float shore = 40.0;
+  if (uFieldOn > 0.5) shore = (texture2D(uField, (vWorld.xz - uFieldRect.xy) * uFieldRect.zw).r * 255.0 - 40.0) * 0.2 * uFieldPixel;
+  // land by the overview (a pixel's slack at the bank): a crack between two road meshes there is no water
+  if (shore < -uFieldPixel) discard;
+  gl_FragColor = vec4(0.0);
+}
+`;
+
+/**
+ * The water probe: the water plane drawn once more without colour or depth writes, only where the shore field
+ * has water within `uProbeReach` metres of the camera. An occlusion query around it tells whether real water shows
+ * (src/world/water/reflection.js `WaterVisibility`); the plane itself also passes the depth test in sub-pixel
+ * cracks between the road and pavement meshes far down a street, which would keep the reflection on for nothing.
+ * Shares the field uniforms of the water material.
+ * @param {ShaderMaterial} water the water material
+ * @returns {ShaderMaterial}
+ */
+export function createWaterProbeMaterial(water) {
+  const u = water.uniforms;
+  return new ShaderMaterial({
+    name: 'water-probe',
+    uniforms: { uField: u.uField, uFieldRect: u.uFieldRect, uFieldOn: u.uFieldOn, uFieldPixel: u.uFieldPixel, uProbeReach: { value: 600 } },
+    vertexShader: VERT,
+    fragmentShader: PROBE_FRAG,
+    colorWrite: false,
+    depthWrite: false,
+    fog: false,
+  });
+}
+
 /**
  * Switch shader features. Only recompiles when something changed.
  * @param {ShaderMaterial} material

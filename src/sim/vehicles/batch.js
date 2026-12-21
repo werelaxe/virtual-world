@@ -788,9 +788,12 @@ void vvSurface() {
         float lx = Hd.z + (Hd.w - Hd.z) * 0.3;
         float ly = Hd.x + Hd.y * 0.15;
         float lr = min(hh * 0.85, 0.05);
-        float d1 = length(vec2(s - lx, P.y - ly));
+        // heights measured along the surface: where the lamp rounds over into the bonnet a few millimetres of
+        // height are centimetres of lamp, and a strip or a lens drawn in plain height would spread into a sheet
+        float sl = max(0.25, sqrt(max(0.0, 1.0 - N.y * N.y)));
+        float d1 = length(vec2(s - lx, (P.y - ly) / sl));
         float lx2 = lx + 2.3 * lr;
-        float d2 = length(vec2(s - lx2, P.y - (Hd.x + Hd.y * 0.3)));
+        float d2 = length(vec2(s - lx2, (P.y - (Hd.x + Hd.y * 0.3)) / sl));
         vvAlbedo = vec3(0.045, 0.047, 0.05);
         vvMetal = 0.6;
         vvRough = 0.12;
@@ -808,25 +811,30 @@ void vvSurface() {
           vvAlbedo = vec3(0.025, 0.027, 0.03);
           vvRough = 0.03;
           vvMetal = 0.2;
-          vvEmit += beam * lowBeam * (0.9 + 2.6 * k * k);
+          vvEmit += beam * lowBeam * (0.35 + 3.2 * k * k * k);
         } else if (d1 < lr + 0.007) {
           vvAlbedo = vec3(0.5);
           vvMetal = 1.0;
           vvRough = 0.1;
         }
-        if (d2 < lr * 0.55) { vvAlbedo = vec3(0.06); vvRough = 0.05; vvEmit += beam * lowBeam * 0.9; }
-        // the bowls and the housing catch some of the light at night
-        vvEmit += beam * lowBeam * (bowl < 1.0 ? 0.22 * (1.0 - bowl) + 0.06 : 0.035);
+        if (d2 < lr * 0.55) { vvAlbedo = vec3(0.06); vvRough = 0.05; vvEmit += beam * lowBeam * 0.55; }
+        // the bowls catch a little of the light at night, the housing stays dark (night exposure is high: more
+        // here fills the whole lamp with white again)
+        if (bowl < 1.0) {
+          vvEmit += beam * lowBeam * 0.05 * (1.0 - bowl);
+          // a glowing bowl does not mirror the street as well
+          vvMetal = mix(vvMetal, 0.4, lowBeam);
+        }
         // the daytime running light: a thin LED strip along the top edge, bent down at the outer end; dimmed to a
         // position light when the dipped beam is on
         float drlOn = parked ? 0.0 : 1.0;
         float top = yc + hh - 0.018;
-        bool strip = abs(P.y - top) < 0.011 && t > 0.04 && t < 0.95;
-        if (strip || (t > 0.86 && t < 0.95 && P.y > yc - hh * 0.4)) {
+        bool strip = abs(P.y - top) < 0.011 * sl && t > 0.04 && t < 0.95;
+        if (strip || (t > 0.885 && t < 0.925 && P.y > yc - hh * 0.4)) {
           vvAlbedo = vec3(0.55);
           vvMetal = 0.0;
           vvRough = 0.2;
-          vvEmit = beam * drlOn * (2.2 - 1.0 * lowBeam);
+          vvEmit = beam * drlOn * (2.2 - 1.5 * lowBeam);
         }
         // indicators: the outer end of the lamp
         if (t > 0.95) {

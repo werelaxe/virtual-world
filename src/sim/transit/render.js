@@ -847,7 +847,14 @@ void ttSurface() {
       if (mode < 1.5) {
         float yk = T5.z + 0.3;
         if (P.y > yk && P.y < yk + 0.016) ttAlbedo *= 0.22;
-        else if (P.y >= yk + 0.016) ttAlbedo *= 0.8 + 0.2 * smoothstep(yk, yk + 0.16, P.y);
+        else if (P.y >= yk + 0.016) {
+          ttAlbedo *= 0.8 + 0.2 * smoothstep(yk, yk + 0.16, P.y);
+          // the mask is moulded round to the sides: darker towards the corners, a soft crease of light across it
+          float cu = ax / hw;
+          ttAlbedo *= 1.0 - 0.3 * cu * cu * cu;
+          float cy = (P.y - mix(yk, T3.x, 0.62)) / 0.045;
+          ttAlbedo += vec3(0.05) * exp(-cy * cy) * (1.0 - cu * cu);
+        }
         else {
           if (abs(P.y - (T5.z + 0.07)) < 0.018) { ttAlbedo = vec3(0.07); ttRough = 0.5; }
           float gy = T5.z + 0.2;

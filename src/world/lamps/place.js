@@ -755,7 +755,14 @@ class Placer {
       return;
     }
 
-    const near = this.nearestWay(x, y, (w) => !w.br, d);
+    // A street lamp belongs to the street it was set out along: a carriageway or a pedestrian street, not the
+    // sidewalk or crossing footway drawn a metre from it (that made Nevsky's own posts into park lanterns).
+    // Footways and paths decide only where no street is near (a mapped lamp on a footway in a square).
+    let near = this.nearestWay(x, y, (w) => !w.br && (!w.foot || w.ped), d);
+    if (!near || near.d > (p.t === 'street' ? 30 : 12)) {
+      const any = this.nearestWay(x, y, (w) => !w.br, d);
+      if (any && (!near || any.d < near.d)) near = any;
+    }
     const way = near && near.d < 40 ? near.way : null;
     let tier = way ? way.tier : 'C';
     if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';

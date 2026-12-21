@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { Group, PerspectiveCamera, Scene } from 'three';
+import { BufferGeometry, Group, Mesh, PerspectiveCamera, Scene } from 'three';
 import { Tiles, LOD_NEAR, LOD_MID } from '../src/world/tiles.js';
 import { Events } from '../src/core/events.js';
 import { Busy } from '../src/core/engine.js';
@@ -279,6 +279,60 @@ describe('Tiles: streaming', () => {
     expect(h.shown()).toEqual(h.expected());
     expect(a.made.length - a.disposed.length).toBe(h.inScene('a').length);
     expect(h.inScene('a').length).toBe(h.expected().size);
+  });
+});
+
+describe('Tiles: upload allowance', () => {
+  it('a tile bigger than one frame of upload goes alone, and the next frames pay it back before another is shown', async () => {
+    const h = harness();
+    const allowance = 768 * 1024; // scheduler budget 1 ms
+    h.ctx.scheduler.budgetMs = 1;
+    // every tile hands over 2.5 frames of upload
+    h.tiles.registerLayer({
+      id: 'big',
+      lods: [LOD_NEAR, LOD_MID],
+      build(tile) {
+        const g = new BufferGeometry();
+        g.userData.bytes = 2.5 * allowance;
+        const m = new Mesh(g);
+        m.userData.layer = 'big';
+        return m;
+      },
+      dispose() {},
+    });
+    const loadedAt = [];
+    let frame = 0;
+    h.ctx.events.on('tile:loaded', () => loadedAt.push(frame));
+    for (; frame < 400 && (h.tiles.stats.pending + h.tiles._inflight > 0 || frame < 2); frame++) await h.frame();
+    expect(h.shown()).toEqual(h.expected());
+    const n = h.expected().size;
+    expect(loadedAt.length).toBe(n);
+    // one tile per frame at most, and two frames without a tile after each (2.5 frames of upload each)
+    for (let k = 1; k < loadedAt.length; k++) expect(loadedAt[k] - loadedAt[k - 1]).toBeGreaterThanOrEqual(3);
+    // ... but not slower than that: the allowance is paid off frame by frame
+    expect(loadedAt[n - 1] - loadedAt[0]).toBeLessThanOrEqual(3 * (n - 1) + 2);
+  });
+
+  it('small tiles share a frame up to the allowance', async () => {
+    const h = harness();
+    const allowance = 768 * 1024;
+    h.ctx.scheduler.budgetMs = 1;
+    h.tiles.registerLayer({
+      id: 'small',
+      lods: [LOD_NEAR, LOD_MID],
+      build() {
+        const g = new BufferGeometry();
+        g.userData.bytes = allowance / 4;
+        return new Mesh(g);
+      },
+      dispose() {},
+    });
+    const perFrame = new Map();
+    let frame = 0;
+    h.ctx.events.on('tile:loaded', () => perFrame.set(frame, (perFrame.get(frame) || 0) + 1));
+    for (; frame < 200 && (h.tiles.stats.pending + h.tiles._inflight > 0 || frame < 2); frame++) await h.frame();
+    expect(h.shown()).toEqual(h.expected());
+    expect(Math.max(...perFrame.values())).toBe(4);
   });
 });
 

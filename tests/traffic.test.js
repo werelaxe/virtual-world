@@ -15,6 +15,7 @@ import { BODY } from '../src/sim/vehicles/catalog.js';
 import { hourFactor, carFactor, weatherFactor, kerbOccupancy, dayOfWeek, monthOf, streetTier, laneDensity } from '../src/sim/traffic/clock.js';
 import { parkedOnEdge, parkingRows, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 import { TrafficSim, carsOverlap, overlapDepth, WHY } from '../src/sim/traffic/sim.js';
+import { ParkedRows } from '../src/sim/traffic.js';
 
 describe('traffic clock', () => {
   it('knows the days of 2026', () => {
@@ -187,6 +188,47 @@ describe.skipIf(!have)('traffic on the real city', () => {
       if (row.side > 0) expect(inner).toBeGreaterThanOrEqual(outer - 0.05);
       expect(de >= 0).toBe(true);
     }
+  }, 30000);
+
+  it('answers walkers where the parked cars stand', () => {
+    const p = at(59.9305, 30.3445);
+    const rows = new ParkedRows(nav);
+    rows.dayOfYear = 290;
+    for (let i = 0; i < 400 && (i === 0 || rows._pending.length); i++) rows.update(p.x, p.z, 150);
+    expect(rows.count).toBeGreaterThan(10);
+    const out = {};
+    let checked = 0;
+    let side = 0;
+    for (const ent of rows.edges.values()) {
+      for (let k = 0; k < ent.n; k += 3) {
+        const o = k * REC;
+        const x = ent.recs[o + P.X];
+        const z = ent.recs[o + P.Z];
+        const b = BODY[ent.recs[o + P.TYPE]];
+        expect(rows.at(x, z, 0, out)).toBe(true);
+        expect(Math.hypot(out.x - x, out.z - z)).toBeLessThan(1e-3);
+        expect(Math.hypot(out.fx, out.fz)).toBeCloseTo(1, 4);
+        expect(out.hl).toBeCloseTo(b.L / 2, 4);
+        // the heading follows the record's yaw: a point just inside the bumper is inside
+        const bx = x + out.fx * (b.L / 2 - 0.3);
+        const bz = z + out.fz * (b.L / 2 - 0.3);
+        expect(rows.at(bx, bz, 0)).toBe(true);
+        // the push takes the point out of the padded footprint (it may land on the next car of the row)
+        const q = {};
+        expect(rows.at(bx, bz, 0.4, q)).toBe(true);
+        const r2 = {};
+        const again = rows.at(bx + q.px, bz + q.pz, 0.4, r2);
+        expect(!again || Math.hypot(r2.x - q.x, r2.z - q.z) > 0.5).toBe(true);
+        // just beside the car (kerb side or lane side) is free
+        const sx = -out.fz * (out.hw + 0.3);
+        const sz = out.fx * (out.hw + 0.3);
+        if (!rows.at(x + sx, z + sz, 0) || !rows.at(x - sx, z - sz, 0)) side++;
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(3);
+    expect(side).toBeGreaterThanOrEqual(checked * 0.8);
+    expect(rows.at(p.x + 5000, p.z, 0)).toBe(false);
   }, 30000);
 
   it('faces the parked cars the way their kerb drives', () => {

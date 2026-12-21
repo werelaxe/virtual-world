@@ -24,7 +24,10 @@
  * T.stats();            // { moving, drawn, parked, parkedDrawn, lod: [n0, n1, n2], triangles, ms, ... }
  * T.sim.cars            // the moving cars: { x, y, z, yaw, v, look, lights, why, ... } (traffic/sim.js)
  * T.lineup([{ x, z, yaw: 45, type: 'sedan', colour: 0x2a4a8a, lights: T.LIGHTS.LOW }]);   // inspection; null ends
+ * T.parkedAt(x, z, 0.3, out)   // walkers: is (x, z) within 0.3 m of a parked car? out: centre, heading, push out
  * ```
+ * The moving cars are in `ctx.world.nav.occupancy` (lanes, junctions, crossings); the parked ones are not movers
+ * and are answered by `parkedAt` (a hashed grid of the rows kept around the player).
  *
  * Hooks used when present (checked at every call): `ctx.audio.loopOn / playAt` (engines of the nearest cars,
  * tyre hiss on a wet road, the far traffic bed, horns), `ctx.world.lampLight.addSource` (headlight pools on the
@@ -246,11 +249,19 @@ function srgbToLinear(c) {
 
 /* -------------------------------------------------------------------------------------- parked rows */
 
+/** Floats per car in the walkers' obstacle grid, its cell size (m) and hash size. */
+const OBS = 6;
+const OBS_CELL = 12;
+const OBS_HASH = 4096;
+function obsHash(ix, iz) {
+  return ((ix * 73856093) ^ (iz * 19349663)) & (OBS_HASH - 1);
+}
+
 /**
  * The parked cars around the camera: records per edge of the street graph, generated as the player moves
  * (a few dozen edges per frame) and laid out into the batch's static range.
  */
-class ParkedRows {
+export class ParkedRows {
   constructor(nav) {
     this.nav = nav;
     this.g = nav.streets;
@@ -268,6 +279,97 @@ class ParkedRows {
     this.count = 0;
     /** Set when records were added or dropped: the static layout must be rebuilt. */
     this.dirty = true;
+    /** Bumped with every change of the records (the obstacle grid follows it). */
+    this.version = 0;
+    // obstacle grid for walkers: per car x z fx fz hl hw, chained per hashed cell
+    this._gridVer = -1;
+    this._obs = new Float32Array(OBS * 512);
+    this._next = new Int32Array(512);
+    this._head = new Int32Array(OBS_HASH).fill(-1);
+  }
+
+  /**
+   * True when (x, z) lies within `pad` metres of a parked car's footprint (an oriented rectangle). With `out`
+   * the car is written there: `{ x, z, fx, fz, hl, hw, px, pz }`, the centre, the unit heading, the half length
+   * and half width (without pad) and the shortest move (px, pz) that takes the point out of the grown footprint.
+   * @param {number} x @param {number} z @param {number} [pad] @param {object|null} [out]
+   */
+  at(x, z, pad = 0, out = null) {
+    if (!this.count) return false;
+    if (this._gridVer !== this.version) this._grid();
+    const O = this._obs;
+    const cx = Math.floor(x / OBS_CELL);
+    const cz = Math.floor(z / OBS_CELL);
+    // a car is filed under the cell of its centre; a footprint (half length <= 6.5 m) plus pad reaches one cell over
+    const reach = pad > OBS_CELL - 7 ? 2 : 1;
+    for (let iz = cz - reach; iz <= cz + reach; iz++) {
+      for (let ix = cx - reach; ix <= cx + reach; ix++) {
+        for (let k = this._head[obsHash(ix, iz)]; k >= 0; k = this._next[k]) {
+          const o = k * OBS;
+          const dx = x - O[o];
+          const dz = z - O[o + 1];
+          const hl = O[o + 4] + pad;
+          const hw = O[o + 5] + pad;
+          if (dx * dx + dz * dz > hl * hl + hw * hw) continue;
+          const fx = O[o + 2];
+          const fz = O[o + 3];
+          const a = dx * fx + dz * fz; // along the car
+          const c = dx * -fz + dz * fx; // across (right of the heading)
+          if (Math.abs(a) > hl || Math.abs(c) > hw) continue;
+          if (out) {
+            out.x = O[o];
+            out.z = O[o + 1];
+            out.fx = fx;
+            out.fz = fz;
+            out.hl = O[o + 4];
+            out.hw = O[o + 5];
+            const ea = hl - Math.abs(a);
+            const ec = hw - Math.abs(c);
+            if (ec <= ea) {
+              const m = (c < 0 ? -ec : ec) + (c < 0 ? -0.01 : 0.01);
+              out.px = -fz * m;
+              out.pz = fx * m;
+            } else {
+              const m = (a < 0 ? -ea : ea) + (a < 0 ? -0.01 : 0.01);
+              out.px = fx * m;
+              out.pz = fz * m;
+            }
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  _grid() {
+    this._gridVer = this.version;
+    this._head.fill(-1);
+    if (this._next.length < this.count) {
+      const cap = Math.max(this.count, this._next.length * 2);
+      this._obs = new Float32Array(OBS * cap);
+      this._next = new Int32Array(cap);
+    }
+    const O = this._obs;
+    let k = 0;
+    for (const ent of this.edges.values()) {
+      const R = ent.recs;
+      for (let j = 0; j < ent.n && k < this._next.length; j++, k++) {
+        const r = j * REC;
+        const b = BODY[R[r + P.TYPE]] || BODY[0];
+        const yaw = R[r + P.YAW];
+        const o = k * OBS;
+        O[o] = R[r + P.X];
+        O[o + 1] = R[r + P.Z];
+        O[o + 2] = -Math.sin(yaw);
+        O[o + 3] = -Math.cos(yaw);
+        O[o + 4] = b.L * 0.5;
+        O[o + 5] = b.W * 0.5 + 0.1; // mirrors
+        const h = obsHash(Math.floor(O[o] / OBS_CELL), Math.floor(O[o + 1] / OBS_CELL));
+        this._next[k] = this._head[h];
+        this._head[h] = k;
+      }
+    }
   }
 
   clear() {
@@ -276,6 +378,7 @@ class ParkedRows {
     this._at.x = Infinity;
     this.count = 0;
     this.dirty = true;
+    this.version++;
   }
 
   /** Keep the edges within `r` of (x, z); generate a few missing ones. */
@@ -300,6 +403,7 @@ class ParkedRows {
           this.edges.delete(e);
           this.count -= rec.n;
           this.dirty = true;
+          this.version++;
         }
       }
       // nearest first
@@ -347,6 +451,7 @@ class ParkedRows {
     this.edges.set(e, { n, recs, x: mx, z: mz, r: r + 4 });
     this.count += n;
     this.dirty = true;
+    this.version++;
   }
 }
 
@@ -662,6 +767,17 @@ export default {
       sim,
       batch,
       parked,
+      /**
+       * Parked cars as obstacles for walkers (pedestrians, animals): nav.occupancy holds only what moves on the
+       * lanes. True when (x, z) is within `pad` metres of a parked car's footprint; with `out` it receives
+       * `{ x, z, fx, fz, hl, hw, px, pz }` (centre, unit heading, half length and width, and the shortest move
+       * out of the padded footprint). Only the rows kept around the player exist (`traffic.parkedDistance`).
+       * Allocation-free, a hashed grid of 12 m cells.
+       * @param {number} x @param {number} z @param {number} [pad] @param {object|null} [out]
+       */
+      parkedAt(x, z, pad = 0, out = null) {
+        return !!parked && !s.lineup && parked.at(x, z, pad, out);
+      },
       /** The moving cars (empty without a street graph). */
       get cars() {
         return sim ? sim.cars : [];

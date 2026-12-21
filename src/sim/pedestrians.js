@@ -38,7 +38,7 @@ function defineSettings(settings) {
   settings.define({
     key: 'pedestrians.density',
     label: 'Прохожие: сколько их',
-    description: 'Доля настоящего числа людей на улицах (1 — как в жизни)',
+    description: 'Доля настоящего числа людей на улицах (1 — как в жизни; вблизи — ближе к жизни)',
     category: CATEGORY,
     type: 'range',
     min: 0,

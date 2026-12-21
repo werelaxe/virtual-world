@@ -4,19 +4,22 @@
  *
  * - **How many**: every walk lane near the player expects `demand.density(zone) x length / 100` people (zone from
  *   its street, the street it runs beside, the square or park it lies in; Nevsky's sunny side x 1.3, metro
- *   entrances x 2.5, a per-street lump factor). New people are put on the lanes that miss the most, at a point
+ *   entrances x 2.5, a per-street lump factor), times the density setting, which is raised by up to 45 %
+ *   (never above life) within ~80 m of the player. New people are put on the lanes that miss the most, at a point
  *   the camera cannot see (behind the player, round a corner, beyond the draw distance), or come out of a door,
  *   an arch or the metro; surplus people are taken away where nobody looks.
  * - **How they walk**: a `WalkCursor` each; keep right at a personal distance from the line; slow behind slower
  *   people or overtake on the left; sidestep oncoming people to the right; stop rather than walk through anyone
  *   (the player included). Lateral moves are rate-limited, so nothing jitters.
  * - **Crossings**: stop at the kerb, register as waiting (`occupancy.crossWait`, cars stop at zebras), cross on
- *   the pedestrian green (90 % comply on the main streets, 60 % on quiet ones when the road is empty), at zebras
- *   and on quiet streets when `occupancy.crossingClear`; `crossEnter` / `crossLeave` while on the carriageway.
+ *   the pedestrian green (90 % comply on the main streets, 60 % on quiet ones when the road is empty, and only over
+ *   a carriageway of two lanes or so: nobody runs the red over Liteyny or Nevsky), at zebras and on quiet streets
+ *   when `occupancy.crossingClear` for as long as crossing takes; `crossEnter` / `crossLeave` on the carriageway.
  * - **Groups**: pairs and threes abreast, families with children, students, guided groups behind a guide with a
  *   flag, police pairs; followers copy the leader's turns and keep their slot.
  * - **Stops**: shop windows (3-8 s), tourists' photographs towards the nearest landmark, phone checks; people
- *   waiting at public-transport stops; bench sitters (when a props system draws benches); people standing on the
+ *   waiting at public-transport stops; bench sitters on the seats `ctx.world.props.benches` draws (their place,
+ *   facing and height); people standing on the
  *   squares; the costumed pairs of Palace Square and the other sights.
  *
  * Nothing allocates per frame. The crowd works without three.js objects except the camera frustum, so it runs
@@ -59,6 +62,11 @@ const SCAN_OFFROAD = 2;
 const isBlocked = (b) => b === BLOCK.ROADWAY || b === BLOCK.BUILDING || b === BLOCK.WATER || b === BLOCK.LAWN;
 const NONE = -1;
 const DEG = Math.PI / 180;
+/** The share of the real crowd is raised by this factor close to the player (capped at 1, life). */
+const NEAR_BOOST = 1.45;
+/** Benches are filled within this distance of the player (m). */
+const BENCH_R = 120;
+const _seats = [];
 
 /** Squares where the tourists of 6.2 crowd (people per 1 000 m2 at the peak). */
 const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
@@ -414,6 +422,9 @@ export class Crowd {
     const dens = this.density;
     const subway = this.places;
     const dB = this.demand.density(ZONE.B);
+    // round the player the street comes nearer its real crowd (the density setting thins the city to save the
+    // frame; within ~80 m, where every face is seen, the share is raised by up to 45 %, never above life)
+    const boost = dens > 0 ? Math.min(Math.max(dens, 1), dens * NEAR_BOOST) / dens : 1;
     for (let q = 0; q < n && nl < this.laneId.length; q++) {
       const e = this._edgeBuf[q];
       const f = g.edgeFlags[e];
@@ -441,13 +452,15 @@ export class Crowd {
       // metro entrances (life.md 4.7, 6.2): tier B x 2.5 within 80 m
       if (subway && subway.nearest(PLACE.SUBWAY, mx, mz, 150, _phit)) d = Math.max(d, dB * metroFactor(_phit.d) * (zone === ZONE.D || zone === ZONE.GARDEN ? 0.3 : 1));
       const lump = 0.5 + hashFloat('ped-lump', e) * 1.0;
+      const dm = hyp(mx - this.cx, mz - this.cz);
+      const near = boost > 1 ? 1 + (boost - 1) * (1 - Math.max(0, Math.min(1, (dm - 70) / 60))) : 1;
       for (let side = 0; side < 3; side++) {
         if (!w.walkable(e, side)) continue;
         const id = e * 3 + side;
         laneOf[id] = nl;
         this.laneId[nl] = id;
         this.laneZone[nl] = zone;
-        const exp = (d * this.edgeSideK[id] * lump * dens * len * inside) / 500;
+        const exp = (d * this.edgeSideK[id] * lump * dens * near * len * inside) / 500;
         this.laneExp[nl] = exp;
         this.laneCnt[nl] = 0;
         total += exp;
@@ -1185,7 +1198,40 @@ export class Crowd {
       if (this.benches) {
         const garden = hour >= 9 && hour < 21 ? 0.7 : hour >= 21 || hour < 1 ? 0.35 : 0.03;
         const p = garden * Math.min(1.2, this.demand.sitting) * (this.weather.temp > 10 ? 1 : this.weather.temp > 0 ? 0.25 : 0.06) * (this.weather.rain > 0.1 ? 0.1 : 1);
-        P.forEach(PLACE.BENCH, this.cx, this.cz, this.radius, (x, z, d, b, t, k) => {
+        const props = this.ctx.world.props;
+        if (typeof props.benches === 'function') {
+          // the seats the props system draws (src/world/props.js): their own place, facing, length and height,
+          // so the sitters sit on the drawn slats
+          const ns = props.benches(this.cx, this.cz, Math.min(this.radius, BENCH_R), _seats);
+          const pOcc = p * Math.min(1, dens * 1.5);
+          for (let k = 0; k < ns; k++) {
+            const s = _seats[k];
+            const ix = Math.round(s.x * 10);
+            const iz = Math.round(s.z * 10);
+            if (hashFloat('bench', ix, iz, slot >> 3) >= pOcc) continue;
+            // 1-2 people on a short bench, up to 3 on a long one, spread along it with room between
+            const L = Math.max(0.9, s.length || 2);
+            const n = 1 + Math.floor(hashFloat('bench-n', ix, iz, slot >> 3) * Math.min(2.2, L / 0.62 - 0.8));
+            const span = Math.max(0, L - 0.62);
+            const fx = s.fx;
+            const fz = s.fz;
+            const yaw = Math.atan2(fx, -fz);
+            const sx = s.x;
+            const sz = s.z;
+            const sy = s.y;
+            for (let m = 0; m < n; m++) {
+              want(`b${ix}:${iz}:${m}`, () => {
+                const j = (hashFloat('bench-o', ix, iz, m) - 0.5) * 0.16;
+                const off = n === 1 ? (hashFloat('bench-1', ix, iz) - 0.5) * span * 0.7 : ((m + 0.5) / n - 0.5) * span + j;
+                // the hips a little behind the middle of the seat (the sitter faces the front of the bench); the
+                // bench runs along (-fz, fx)
+                const x = sx - fx * 0.08 - fz * off;
+                const z = sz - fz * 0.08 + fx * off;
+                return { type: WHY.NONE, sit: true, x, z, yaw, seatY: sy, kind: hashFloat('bench-k', ix, iz, m) < 0.35 ? KIND.ELDERLY : KIND.RESIDENT, tile: null };
+              });
+            }
+          }
+        } else P.forEach(PLACE.BENCH, this.cx, this.cz, this.radius, (x, z, d, b, t, k) => {
           const occ = hashFloat('bench', t.key, k, slot >> 3) < p * Math.min(1, dens * 1.5);
           if (!occ) return;
           const n = 1 + Math.floor(hashFloat('bench-n', t.key, k, slot >> 3) * 2.2);
@@ -1421,6 +1467,13 @@ export class Crowd {
       this.x[i] = f.x;
       this.z[i] = f.z;
       this.y[i] = y;
+      if (f.seatY !== undefined) {
+        // on a drawn seat: the figure's ground is set so that its hips (render.js: 0.45 m and a little more
+        // for the tall, lower for children) come 8-9 cm over the slats
+        const o = i * STRIDE;
+        const kH = this.rec[o + L.H] / 1.75;
+        this.y[i] = f.seatY + 0.085 * kH - (0.45 * (1 - 0.15 * this.rec[o + L.CHILD]) + 0.06 * kH);
+      }
       this.yaw[i] = -f.yaw;
       this.tyaw[i] = -f.yaw;
       this.hx[i] = Math.sin(f.yaw);
@@ -1433,8 +1486,10 @@ export class Crowd {
         this.mode[i] = MODE.SIT;
         this.sit[i] = 1;
         this.seatTile[i] = f.tile;
-        this.seat[i] = (f.bench << 2) | f.seat;
-        this.places.takeSeat(f.tile, f.bench, f.seat);
+        if (f.tile) {
+          this.seat[i] = (f.bench << 2) | f.seat;
+          this.places.takeSeat(f.tile, f.bench, f.seat);
+        }
         this.arms[i] = this.kind[i] === KIND.ELDERLY ? ARM.HANG + 16 * ARM.HANG : this.rng.next() < 0.4 ? ARM.PHONE + 16 * ARM.HANG : ARM.HANG + 16 * ARM.HANG;
       } else {
         this.mode[i] = MODE.IDLE;
@@ -2003,21 +2058,25 @@ export class Crowd {
     if (c.next < 0 && !c.onStep && c.toEnd() < 15 && ld < 0) this._chooseNext(i, c);
     // a crossing ahead: decide at the kerb
     let kerbCap = 9;
-    if (ld >= 0 && !this.go[i] && (this.go[ld] || this.key1[ld] >= 0)) this.go[i] = 1; // the group crosses together
+    // the group crosses together; one who lags behind a leader already out on the carriageway follows only while
+    // the lights still let them (nobody steps out over Liteyny on red to catch up)
+    if (ld >= 0 && !this.go[i] && (this.go[ld] || (this.key1[ld] >= 0 && (c.next < 0 || c.step.cross !== CROSS.SIGNAL || sig.pedestrian(c.step.key) !== WALK.STOP)))) this.go[i] = 1;
     if (c.next >= 0 && !c.onStep && !this.go[i]) {
       let cross = c.step.cross;
       let key = c.step.key;
       let key2 = c.step.key2;
+      let width = c.step.width;
       // a mapped crossing (a footway over the carriageway) is decided before stepping onto it, on the pavement
       if (cross === CROSS.NONE && this.g.edgeFlags[wdEdge(c.next)] & EDGE.CROSSING && this._crossPlan(i, c.next)) {
         cross = _xs.cross;
         key = _xs.key;
         key2 = _xs.key2;
+        width = _xs.width;
       }
       if (cross !== CROSS.NONE) {
         const toEnd = c.toEnd();
         if (toEnd < 1.6) {
-          if (this._mayCross(i, cross, key, key2, sig, occ)) {
+          if (this._mayCross(i, cross, key, key2, sig, occ, width)) {
             this.go[i] = 1;
             if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
             this.waitKey[i] = NONE;
@@ -2191,8 +2250,10 @@ export class Crowd {
     return true;
   }
 
-  /** May agent i step onto the carriageway now? */
-  _mayCross(i, cross, key, key2, sig, occ) {
+  /**
+   * May agent i step onto the carriageway now? `width` is the widest carriageway crossed (m).
+   */
+  _mayCross(i, cross, key, key2, sig, occ, width = 0) {
     const zone = this.lane[i] >= 0 ? this.laneZone[this.lane[i]] : ZONE.C;
     if (cross === CROSS.SIGNAL) {
       const a = sig.pedestrian(key);
@@ -2202,14 +2263,20 @@ export class Crowd {
         return true;
       }
       // a few cross on red when the road is empty: 10 % on Nevsky and the main streets, 40 % on quiet ones
-      const comply = zone === ZONE.C || zone === ZONE.D || zone === ZONE.NIGHT || zone === ZONE.E ? 0.6 : 0.9;
-      if (this.jay[i] > comply && occ.crossingClear(key, 9) && (key2 < 0 || occ.crossingClear(key2, 9))) {
+      // (life.md 6.3 crossing). Nobody runs the red over a broad avenue (Liteyny, Nevsky: 4-6 lanes and the
+      // tram tracks), where the cars would come before they are over: only over a carriageway of two lanes
+      const quiet = zone === ZONE.C || zone === ZONE.D || zone === ZONE.NIGHT || zone === ZONE.E;
+      const comply = quiet ? 0.6 : 0.9;
+      if (width > (quiet ? 14 : 9.5)) return false;
+      const horizon = 4 + width / 1.2;
+      if (this.jay[i] > comply && occ.crossingClear(key, horizon) && (key2 < 0 || occ.crossingClear(key2, horizon))) {
         this.decided[1]++;
         return true;
       }
       return false;
     }
-    const horizon = cross === CROSS.ZEBRA ? 3.5 : 5.5;
+    // over an unmarked street: only when no car would come before they are over (at about 1.2 m/s)
+    const horizon = cross === CROSS.ZEBRA ? 3.5 : Math.max(5.5, 2.5 + width / 1.2);
     return occ.crossingClear(key, horizon) && (key2 < 0 || occ.crossingClear(key2, horizon));
   }
 

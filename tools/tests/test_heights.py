@@ -119,6 +119,26 @@ def test_untagged_levels_step_too_without_changing_the_level_count():
         assert top - 0.8 == pytest.approx(v["lv"] * 3.9, abs=0.51)
 
 
+def test_the_step_never_changes_the_window_rows(monkeypatch):
+    """Untagged houses count their rows from the height: the step must not tip that count (a capped sports
+    centre of 23.5 m, its storeys taken from its neighbours, stepped down by 1 m once lost a row)."""
+    import vw.heights as H
+    kinds = ("yes", "apartments", "sports_centre", "office", "commercial", "school", "hotel")
+    styles = (None, "eclectic", "classicism", "art_nouveau", "stalinist", "brick_style")
+    def run():
+        out = {}
+        for k in kinds:
+            for ar in styles:
+                for nb in ([], [3], [5], [6], [7], [8]):
+                    for oid in range(1, 13):
+                        tags = {"building": k, **({"building:architecture": ar} if ar else {})}
+                        out[(k, ar, tuple(nb), oid)] = volume(tags, oid=oid, k=k, area=900.0, neighbour_levels=nb)["lv"]
+        return out
+    rows = run()
+    monkeypatch.setattr(H, "cornice_step", lambda *a, **kw: 0.0)
+    assert run() == rows
+
+
 def test_measured_heights_parts_and_churches_do_not_step():
     for oid in range(1, 40):
         assert walls({"building": "yes", "height": "21", "roof:shape": "flat"}, oid)[0] == 21.0

@@ -217,3 +217,94 @@ export class WaterReflection {
     this.target.dispose();
   }
 }
+
+/**
+ * Was any water pixel visible in the last frames? An occlusion query (`ANY_SAMPLES_PASSED`)
+ * around the draw of the water plane in the main pass: the plane is drawn after the opaque city, so it passes
+ * the depth test only where water shows. The answer arrives a frame or two later (WebGL never returns a query
+ * result in the frame that issued it). Water hidden behind parapets, bridge decks and houses, or out of view,
+ * needs no reflection, and that pass costs about as much as the shadow maps: the water system skips it then.
+ *
+ * ```js
+ * mesh.onBeforeRender = (r) => { ...; seen.begin(r); };   // after any nested render
+ * mesh.onAfterRender = (r) => seen.end(r);
+ * if (seen.visible) ...;
+ * ```
+ */
+export class WaterVisibility {
+  constructor() {
+    /** Water was visible in the newest answered query (true until the first answer). */
+    this.visible = true;
+    /** Seconds since water was last seen (0 while it shows). */
+    this.hiddenFor = 0;
+    this._gl = null;
+    this._active = null;
+    this._pending = [];
+    this._free = [];
+    this._ok = true;
+    /** Query target: exact `ANY_SAMPLES_PASSED` (true) or the conservative variant (false). */
+    this.exact = true;
+    this._target = 0;
+  }
+
+  /** Start the query; call right before the water draw, after any nested render. */
+  begin(renderer) {
+    if (!this._ok || this._active) return;
+    const gl = renderer.getContext();
+    if (this._gl !== gl) {
+      this._gl = gl;
+      this._pending.length = 0;
+      this._free.length = 0;
+      if (typeof gl.createQuery !== 'function' || gl.ANY_SAMPLES_PASSED === undefined) {
+        this._ok = false;
+        this.visible = true;
+        return;
+      }
+    }
+    this._poll(gl);
+    if (this._pending.length >= 4) return;
+    const q = this._free.pop() || gl.createQuery();
+    if (!q) return;
+    this._target = this.exact ? gl.ANY_SAMPLES_PASSED : gl.ANY_SAMPLES_PASSED_CONSERVATIVE;
+    gl.beginQuery(this._target, q);
+    this._active = q;
+  }
+
+  /** End the query; call right after the water draw. */
+  end() {
+    const q = this._active;
+    if (!q) return;
+    this._gl.endQuery(this._target);
+    this._active = null;
+    this._pending.push(q);
+  }
+
+  /** Advance the clock and read the answered queries; call once a frame. */
+  update(dt) {
+    if (this._gl && this._ok) this._poll(this._gl);
+    this.hiddenFor = this.visible ? 0 : this.hiddenFor + dt;
+  }
+
+  _poll(gl) {
+    const p = this._pending;
+    while (p.length) {
+      const q = p[0];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      this.visible = !!gl.getQueryParameter(q, gl.QUERY_RESULT);
+      p.shift();
+      this._free.push(q);
+    }
+  }
+
+  dispose() {
+    const gl = this._gl;
+    if (gl && this._ok) {
+      if (this._active) gl.endQuery(this._target);
+      for (const q of this._pending) gl.deleteQuery(q);
+      for (const q of this._free) gl.deleteQuery(q);
+    }
+    this._active = null;
+    this._pending.length = 0;
+    this._free.length = 0;
+  }
+}

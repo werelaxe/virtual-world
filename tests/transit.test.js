@@ -132,9 +132,9 @@ describe('transit geometry', () => {
       expect(secs.length).toBe(MODELS[mi].sections.length);
       for (const s of secs) {
         expect(s.body.pos.length / 9).toBeGreaterThan(20);
-        // built for the one vehicle being ridden only (shaped seats, straps, poles, validators): a few thousand
-        // triangles once, not per instance
-        expect(s.body.pos.length / 9).toBeLessThan(5000);
+        // built for the one vehicle being ridden only (shaped seat shells with curved backs, straps, poles,
+        // validators, ad cards): up to about 13 000 triangles a section, once, not per instance
+        expect(s.body.pos.length / 9).toBeLessThan(15000);
         expect([...s.body.pos].every(Number.isFinite)).toBe(true);
       }
     }

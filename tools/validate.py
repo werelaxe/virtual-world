@@ -1088,6 +1088,7 @@ def main(argv=None) -> int:
         by = sorted(((k[len(fact) + 1:], v) for k, v in rep.counts.items() if k.startswith(fact + " ")),
                     key=lambda kv: -kv[1])
         print(f"  buildings with a {fact}: {sum(v for _, v in by)}, by source: " + ", ".join(f"{k} {v}" for k, v in by))
+    print(f"  buildings with an architect: {rep.counts.get('architect', 0)}")
     props = sorted(((k[5:], v) for k, v in rep.counts.items() if k.startswith("prop:")), key=lambda kv: -kv[1])
     print("  props: " + ", ".join(f"{k} {v}" for k, v in props))
     wp = rep.info.get("worst_partition", (0.0, ""))

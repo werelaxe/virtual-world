@@ -1,7 +1,8 @@
 /**
  * The crowd on the real city (public/data/spb nav.vwz and chunk files): counts settle on the expected numbers,
  * Nevsky is far busier than the yards, nobody stands in a wall, on the roadway away from a crossing or in the
- * water, and nobody stays inside anybody else. Skipped when the baked data is not there.
+ * water, and nobody stays inside anybody else; sitters take the drawn benches; nobody runs the red over an avenue.
+ * Skipped when the baked data is not there.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
@@ -12,6 +13,8 @@ import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE, WHY } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
+import { CROSS, WALK } from '../src/sim/nav/const.js';
+import { STRIDE, LAYOUT } from '../src/sim/people/look.js';
 
 const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');
@@ -235,5 +238,56 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     };
     expect(run(175, 22)).toBeGreaterThan(15);
     expect(run(15, -6)).toBe(0);
+  }, 60000);
+
+  it('sits people on the benches the props system draws, facing their front, on the slats', () => {
+    // six garden benches 2.7 m long in a row round the player, facing east, the slats 0.455 m over the pavement
+    const p0 = world(59.9389, 30.3317);
+    const seats = [];
+    for (let k = 0; k < 6; k++) seats.push({ x: p0.x + 4, y: 0.15 + 0.455, z: p0.z - 15 + k * 6, yaw: Math.PI / 2, length: 2.7, fx: 1, fz: 0 });
+    const props = {
+      benches(x, z, r, out = []) {
+        let n = 0;
+        for (const s of seats) if ((s.x - x) ** 2 + (s.z - z) ** 2 <= r * r) out[n++] = s;
+        out.length = n;
+        return n;
+      },
+    };
+    const { crowd } = makeCrowd(59.9389, 30.3317, 15, 190, {}, { world: { nav, props }, env: { time: 15, dayOfYear: 190, temperature: 22 } });
+    for (let s = 0; s < 60; s++) crowd.update(1 / 30);
+    let n = 0;
+    for (let i = 0; i < crowd.cap; i++) {
+      if (crowd.mode[i] !== MODE.SIT) continue;
+      // on one of the drawn benches: a little behind its middle line, within its length, facing its front
+      const s = seats.find((b) => Math.abs(crowd.z[i] - b.z) < b.length / 2 && Math.abs(crowd.x[i] - b.x) < 0.2);
+      if (!s) continue;
+      n++;
+      expect(crowd.x[i]).toBeLessThan(s.x);
+      expect(crowd.hx[i]).toBeCloseTo(1, 3);
+      expect(Math.abs(crowd.hz[i])).toBeLessThan(1e-3);
+      // the hips (render.js: 0.45 m and a little over the figure's ground) 5-12 cm over the slats
+      const kH = crowd.rec[i * STRIDE + LAYOUT.H] / 1.75;
+      const hip = crowd.y[i] + 0.45 * (1 - 0.15 * crowd.rec[i * STRIDE + LAYOUT.CHILD]) + 0.06 * kH;
+      expect(hip - s.y).toBeGreaterThan(0.05);
+      expect(hip - s.y).toBeLessThan(0.12);
+    }
+    expect(n).toBeGreaterThan(2);
+    crowd.dispose();
+  }, 60000);
+
+  it('runs a red light only over a narrow carriageway, never over an avenue', () => {
+    const { crowd } = makeCrowd(59.9375, 30.3482, 13, 172);
+    for (let s = 0; s < 30; s++) crowd.update(1 / 30);
+    let i = -1;
+    for (let k = 0; k < crowd.cap; k++) if (crowd.mode[k] === MODE.WALK && crowd.lane[k] >= 0 && crowd.laneZone[crowd.lane[k]] === ZONE.B) i = k;
+    expect(i).toBeGreaterThanOrEqual(0);
+    crowd.jay[i] = 0.99; // the least patient
+    const sig = { pedestrian: () => WALK.STOP };
+    const occ = { crossingClear: () => true };
+    expect(crowd._mayCross(i, CROSS.SIGNAL, 1, -1, sig, occ, 7)).toBe(true);
+    expect(crowd._mayCross(i, CROSS.SIGNAL, 1, -1, sig, occ, 20)).toBe(false);
+    crowd.jay[i] = 0.5; // most wait whatever the width
+    expect(crowd._mayCross(i, CROSS.SIGNAL, 1, -1, sig, occ, 7)).toBe(false);
+    crowd.dispose();
   }, 60000);
 });

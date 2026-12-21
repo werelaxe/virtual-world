@@ -126,6 +126,8 @@ const SHOES = [
   [12, H('#4A3324', '#5C3E2A')],
   [8, H('#7D8086', '#2B3A5A', '#8A2A2A')],
 ];
+/** Fur trims of hoods [E]. */
+const FUR = H('#B9A88C', '#8E867A', '#6B5B4A', '#D6CDBE', '#4A4038');
 const HAIR = [
   [35, H('#3B2A20', '#33241B')],
   [35, H('#6B4E37', '#7A5A40')],
@@ -550,6 +552,8 @@ export function makeLook(rng, kind, w, out, o, info) {
   // what a hat or a hood leaves of the hair: a bun or a ponytail would poke through, so it falls loose
   if (flags & FEAT.HOOD && flags & (FEAT.PONYTAIL | FEAT.HAIR_BUN)) flags = (flags & ~(FEAT.PONYTAIL | FEAT.HAIR_BUN)) | FEAT.HAIR_LONG;
   if (flags & (FEAT.BEANIE | FEAT.HEADSCARF) && flags & FEAT.HAIR_BUN) flags = (flags & ~FEAT.HAIR_BUN) | FEAT.HAIR_LONG;
+  // a scarf under a raised hood shows only its two ends, a patch on the chest: the hood is worn without one
+  if (flags & FEAT.HOOD) flags &= ~FEAT.SCARF;
   if (flags & (FEAT.SCARF | FEAT.HOOD)) flags &= ~FEAT.COLLAR;
 
   out[C + REGION.TOP] = top;
@@ -564,6 +568,8 @@ export function makeLook(rng, kind, w, out, o, info) {
   if (kind !== KIND.COURIER) out[C + REGION.BAG] = bag;
   out[C + REGION.SKIRT] = skirtCol;
   if (kind !== KIND.CLEANER && kind !== KIND.GUIDE) out[C + REGION.ACC] = pick(rng, H('#C22A2A', '#E8C21E', '#2E6C54'));
+  // the rim of a raised hood (model.js): the coat's own cloth, or fur on the coldest days (life.md 6.4)
+  if (flags & FEAT.HOOD) out[C + REGION.ACC] = frost && rng.chance(0.55) ? pick(rng, FUR) : shade(top, 0.92);
   out[C + REGION.SOLE] = sole;
   out[C + REGION.HANDS] = out[C + REGION.HANDS] || skin;
   out[o + L.FLAGS] = flags;

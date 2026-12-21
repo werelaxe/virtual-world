@@ -32,6 +32,7 @@ import {
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
+import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
 import { STRIDE, UMB_STRIDE } from './look.js';
 
@@ -55,6 +56,7 @@ varying vec3 vPedLoc;
 flat varying vec4 vPedTag;
 flat varying vec3 vPedSkin;
 flat varying vec3 vPedHair;
+flat varying vec3 vPedMF;
 
 mat3 pedRx(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 pedRy(float a) { float c = cos(a); float s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -319,7 +321,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out float s
   float amp = walk * mix((0.16 + 0.12 * min(spd, 2.0)) * gArm, 0.55, run);
   vec4 a = pedArm(code, sw, swl, amp, run, t, bulk, 0.1 + 0.16 * fract(seed * 11.3));
   // sitting: hands on the lap unless the pose says otherwise
-  if (code == 0) a = mix(a, vec4(0.45, 1.0, -0.05, 0.1), sitW);
+  // (the upper arm a little forward, the forearm along the thigh: the hands rest on the lap, over the knees' half)
+  if (code == 0 || code == 13) a = mix(a, vec4(0.17, 0.97, -0.05, 0.1), sitW);
   // standing still: let the swinging arms hang
   if (code == 0) a = mix(vec4(0.03, 0.14, 0.07 + 0.1 * bulk, 0.05), a, max(walk, sitW));
   float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
@@ -368,6 +371,8 @@ function poseCode(lod) {
   int pedFlags = int(round(iD.x));
   ${lod > 0 ? `if ((pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
   bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
+  // a headscarf covers all the hair
+  if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;
   vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
   // a jacket that covers the hips (the hips slot carries the top's colour and there is no coat tail): its hem
   // drops over the tops of the thighs, and the pelvis under it shows the trousers
@@ -429,11 +434,15 @@ function poseCode(lod) {
   vec3 pedBag = pedUnpack(iF2.w);
   int pedSlotR = (pedLong && pedRegion == ${REGION.HIPS}) ? ${REGION.THIGH} : pedRegion;
   vec3 pedCol = pedRegion < 16 ? pedUnpack(pedSlot(pedSlotR)) : pedFixed(pedRegion, pedSkin, pedHair, pedBag);
-  vPedCol = pedCol * aInfo.w;
+  // the shade of a jacket's hem is not there on a coat: its tail (the skirt piece) carries on below the waist
+  float pedAo = aInfo.w;
+  if ((pedFlags & ${FEAT.SKIRT}) != 0 && pedBone == ${BONE.TORSO} && pedRegion == ${REGION.TOP} && pedMask == 0 && position.y < 0.0) pedAo = 1.0;
+  vPedCol = pedCol * pedAo;
   vPedLoc = pedP;
   vPedTag = vec4(float(pedBone), float(pedRegion), iD.w + 4.0 * pedQuilt, iE.y);
   vPedSkin = pedSkin;
   vPedHair = pedHair;
+  vPedMF = vec3(float(pedMask), float(pedFlags), pedLong ? 1.0 : 0.0);
 `;
 }
 
@@ -444,6 +453,7 @@ varying vec3 vPedLoc;
 flat varying vec4 vPedTag;
 flat varying vec3 vPedSkin;
 flat varying vec3 vPedHair;
+flat varying vec3 vPedMF;
 
 // Bump from a height's screen derivatives turned into a slope per metre (so the relief does not grow with
 // distance); guarded against degenerate derivatives (a NaN here would black out the frame through bloom).
@@ -471,14 +481,44 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
   {
     int pb = int(vPedTag.x + 0.5);
     int pr = int(vPedTag.y + 0.5);
+    int pmask = int(vPedMF.x + 0.5);
+    int pflags = int(vPedMF.y + 0.5);
     float quilt = step(2.0, vPedTag.z);
     float bulk = vPedTag.z - 4.0 * quilt;
     vec3 q = vPedLoc;
+    // the size of a pixel on the figure (metres): painted features never get finer than it (no flicker)
+    float px = length(fwidth(q));
     float dist = length(vViewPosition);
     float nearK = 1.0 - smoothstep(9.0, 16.0, dist);
     float midK = 1.0 - smoothstep(30.0, 50.0, dist);
     vec3 col = diffuseColor.rgb;
     bool cloth = pr == ${REGION.TOP} || pr == ${REGION.UARM} || pr == ${REGION.FARM} || pr == ${REGION.HIPS} || pr == ${REGION.SKIRT};
+    if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN}) {
+      float dy = q.y - 0.18;
+      float ax = abs(q.x);
+      float fr = smoothstep(-0.035, -0.07, q.z);
+      // living skin: warmer cheeks, nose, lips and ears, a little shade under the jaw
+      vec2 ck = vec2((ax - 0.04) / 0.022, (dy + 0.024) / 0.02);
+      vec2 nk = vec2(q.x / 0.011, (dy + 0.014) / 0.02);
+      float ear = smoothstep(0.066, 0.076, ax) * (1.0 - smoothstep(0.018, 0.04, abs(dy + 0.006)));
+      float warm = clamp(0.75 * exp(-dot(ck, ck)) * fr + 0.55 * exp(-dot(nk, nk)) * fr + 0.45 * ear, 0.0, 1.0);
+      col *= mix(vec3(1.0), vec3(1.06, 0.9, 0.86), warm * midK);
+      col *= 1.0 - 0.12 * smoothstep(-0.07, -0.1, dy) * midK;
+      // the features seen from afar: eye sockets, the line of the brows and the mouth as soft shadows, as
+      // broad as a pixel at least (the close level paints them sharp below)
+      float farF = (1.0 - nearK) * midK * fr;
+      if (farF > 0.0) {
+        float pw = 0.35 * px;
+        vec2 ee = vec2((ax - 0.031) / (0.0125 + pw), (dy - 0.0115) / (0.0055 + pw));
+        float eyeF = (1.0 - smoothstep(0.3, 1.0, dot(ee, ee))) * min(1.0, 0.0075 / max(pw, 0.0075));
+        vec2 bb = vec2((ax - 0.032) / (0.017 + pw), (dy - 0.029) / (0.0035 + pw));
+        float browF = (1.0 - smoothstep(0.3, 1.0, dot(bb, bb))) * min(1.0, 0.005 / max(pw, 0.005));
+        vec2 mm = vec2(q.x / (0.016 + pw), (dy + 0.052) / (0.0035 + pw));
+        float mouthF = (1.0 - smoothstep(0.3, 1.0, dot(mm, mm))) * min(1.0, 0.005 / max(pw, 0.005));
+        col *= 1.0 - farF * (0.62 * eyeF + 0.32 * mouthF);
+        col = mix(col, vPedHair * 0.4, farF * 0.6 * browF);
+      }
+    }
 #if PED_DETAIL > 1
     if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN} && q.z < -0.05 && nearK > 0.0) {
       float dy = q.y - 0.18;
@@ -489,35 +529,79 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
       vec2 ir = vec2((ax - 0.0305) / 0.0053, (dy - 0.011) / 0.0055);
       float iris = 1.0 - smoothstep(0.5, 1.0, dot(ir, ir));
       vec3 eyeCol = mix(vec3(0.42, 0.4, 0.38) * (0.4 + dot(vPedSkin, vec3(0.3, 0.5, 0.2))), vec3(0.025, 0.018, 0.014), iris);
-      // the upper lid: a dark line over the eye
-      float lid = (1.0 - smoothstep(0.0011, 0.0021, abs(dy - 0.0115 - 0.0046 * (1.0 - min(e.x * e.x, 1.0))))) * (1.0 - smoothstep(0.9, 1.15, abs(e.x)));
+      // the upper lid: a dark line over the eye, and a soft shadow of the lid fold above it
+      float lid = (1.0 - smoothstep(0.0011, 0.0021 + px, abs(dy - 0.0115 - 0.0046 * (1.0 - min(e.x * e.x, 1.0))))) * (1.0 - smoothstep(0.9, 1.15, abs(e.x)));
+      vec2 fo = vec2((ax - 0.031) / 0.014, (dy - 0.0185) / 0.004);
+      float fold = 1.0 - smoothstep(0.3, 1.0, dot(fo, fo));
       col = mix(col, eyeCol, eye * nearK);
-      col *= 1.0 - 0.55 * lid * nearK;
-      // brows: hair colour, darker, arched
+      col *= 1.0 - (0.55 * lid + 0.12 * fold) * nearK;
+      // brows: hair colour, darker, arched, thinning towards the temples
       float bx = (ax - 0.032) / 0.018;
       float by = dy - 0.0305 - 0.0045 * (1.0 - bx * bx);
-      float brow = (1.0 - smoothstep(0.7, 1.0, abs(bx))) * (1.0 - smoothstep(0.0017, 0.0032, abs(by)));
+      float brow = (1.0 - smoothstep(0.7, 1.0, abs(bx))) * (1.0 - smoothstep(0.0013 + 0.0007 * (1.0 - bx), 0.0032 + px, abs(by)));
       col = mix(col, vPedHair * 0.5, brow * 0.85 * nearK);
-      // lips and the line of the mouth
+      // lips: the upper one darker, the lower one catching the light, and the line between them
       vec2 lp = vec2(q.x / 0.019, (dy + 0.0525) / 0.0062);
       float lip = 1.0 - smoothstep(0.55, 1.0, dot(lp, lp));
-      col *= mix(vec3(1.0), vec3(0.82, 0.58, 0.55), lip * nearK);
-      col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.0005, 0.0013, abs(dy + 0.052))) * (1.0 - smoothstep(0.014, 0.018, ax));
+      col *= mix(vec3(1.0), dy > -0.052 ? vec3(0.78, 0.55, 0.52) : vec3(0.88, 0.66, 0.62), lip * nearK);
+      col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.0005, 0.0013 + px, abs(dy + 0.052))) * (1.0 - smoothstep(0.014, 0.018, ax));
       // nostrils
       vec2 ns = vec2((ax - 0.0075) / 0.0035, (dy + 0.0285) / 0.0022);
       col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.4, 1.0, dot(ns, ns)));
     }
-    if (pr == ${REGION.HAIR}) {
-      // strands along the meridians of the head, a little wavy
-      vec2 hq = q.xz - vec2(0.0, -0.008);
+    if (pr == ${REGION.HAIR} && pmask != ${FEAT.BEARD}) {
+      // strands radiating from the whorl of the crown (a little behind the top): up and back from the hairline
+      // of the forehead, down at the sides and the nape; a little wavy
+      vec2 hq = q.xz - vec2(0.0, 0.022);
       if (dot(hq, hq) > 1e-8) {
         float ang = atan(hq.x, hq.y);
         float st = sin(ang * 55.0 + sin(q.y * 70.0 + ang * 3.0) * 1.6);
         float st2 = sin(ang * 131.0 - q.y * 40.0);
         col *= mix(1.0, 0.9 + 0.08 * st + 0.04 * st2, max(nearK, 0.35 * midK));
       }
+      // a parting: scalp showing along a fine line from the forehead back towards the crown (on one side, or in
+      // the middle for some long hair)
+      float sd = vPedTag.w * 7.31;
+      float pp = (pmask == ${FEAT.HAIR_SHORT} ? 0.022 : fract(sd) < 0.4 ? 0.0 : 0.02) * (fract(sd * 3.1) < 0.5 ? 1.0 : -1.0);
+      float part = (1.0 - smoothstep(0.0008, 0.0018 + px, abs(q.x - pp))) * smoothstep(0.05, 0.075, q.y - 0.18) * (1.0 - smoothstep(-0.01, 0.03, q.z)) * step(fract(sd * 1.7), 0.7);
+      col = mix(col, vPedSkin * 0.7, part * 0.75 * nearK);
+    }
+    if (pmask == ${FEAT.BEANIE} || pmask == ${FEAT.SCARF}) {
+      // knitting: ribs round the hat (up the crown) and along the scarf
+      float rib;
+      if (pmask == ${FEAT.BEANIE}) {
+        // (no atan at the very crown, where it is undefined: a NaN would black out the frame through bloom)
+        vec2 bq = vec2(q.x, q.z + 0.008);
+        float br = length(bq);
+        rib = br > 1e-4 ? sin(atan(bq.x, bq.y) * 72.0) * smoothstep(0.004, 0.02, br) : 0.0;
+      }
+      else if (pb == ${BONE.HEAD}) rib = sin(q.y * 430.0);
+      else rib = sin(q.x * 430.0);
+      float k = nearK * (1.0 - smoothstep(0.002, 0.004, px));
+      col *= 1.0 + 0.07 * rib * k;
+      pedBumpH += 0.0007 * rib * k;
+    }
+    if (pr == ${REGION.ACC} && pmask == ${FEAT.HOOD}) {
+      // the rim of the hood: soft pile (fur on cold days, fleece on others)
+      float pile = sin(q.x * 900.0 + sin(q.y * 700.0) * 2.0) * sin(q.y * 820.0 + q.z * 610.0);
+      col *= 1.0 + 0.12 * pile * nearK;
     }
 #endif
+    if (pmask == ${FEAT.CUBE}) {
+      // the courier's cube: a lid seam, piping on the edges, a reflective band and an emblem on the back and sides
+      vec3 c = q - vec3(0.0, 0.27, 0.332);
+      float w = 0.0015 + px;
+      float seam = 1.0 - smoothstep(0.0, w, abs(c.y - 0.17));
+      float edge = (1.0 - smoothstep(0.012, 0.012 + w, 0.205 - abs(c.x))) * (1.0 - smoothstep(0.012, 0.012 + w, 0.195 - abs(c.z)));
+      col *= 1.0 - 0.4 * max(seam, edge) * midK;
+      float band = (1.0 - smoothstep(0.011, 0.011 + w, abs(c.y + 0.11))) * step(-0.17, c.z);
+      col = mix(col, vec3(0.55, 0.56, 0.58), band * midK);
+      vec2 em = abs(c.z) > 0.19 ? vec2(c.x, c.y - 0.02) : vec2(c.z + 0.01, c.y - 0.02);
+      float r = length(em);
+      float ring = (1.0 - smoothstep(0.072, 0.072 + w, r)) * smoothstep(0.052, 0.052 + w, r);
+      float dot0 = 1.0 - smoothstep(0.03, 0.03 + w, r);
+      col = mix(col, col * 0.22, (ring + dot0) * midK * step(0.0, c.z + 0.19));
+    }
     // the open front of a down jacket keeps the relief of its edges (no seam of the bump at the border)
     bool innerQ = pr == ${REGION.INNER} && quilt > 0.5;
     if ((cloth || innerQ) && midK > 0.0) {
@@ -535,8 +619,9 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
         col *= 1.0 - 0.35 * zl * midK;
         pedBumpH = -0.002 * zl * midK;
       }
-      // the hem of a jacket at the waist and the cuffs of long sleeves
-      if (pb == ${BONE.TORSO} && pr == ${REGION.TOP} && q.y < -0.045) col *= mix(1.0, 0.86, midK);
+      // the hem of a jacket and the cuffs of long sleeves; a coat (its tail is the skirt piece) has its hem
+      // lower down, so the waist shows no step of tone
+      if (pb == ${BONE.TORSO} && pr == ${REGION.TOP} && (pflags & ${FEAT.SKIRT}) == 0 && q.y < (vPedMF.z > 0.5 ? -0.168 : -0.05)) col *= mix(1.0, 0.88, midK);
       if (pb == ${BONE.FARM_L} || pb == ${BONE.FARM_R}) {
         float sleeve = step(0.06, length(vPedCol - vPedSkin));
         float cuff = (1.0 - smoothstep(-0.236, -0.228, q.y)) * sleeve;
@@ -545,6 +630,19 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
       }
     }
     diffuseColor.rgb = col;
+  }
+#endif
+`;
+
+/** Skin catches light softly: warmer, lighter shade (light scattered under the skin). After the lights. */
+const FIGURE_FRAG_SKIN = /* glsl */ `
+#if PED_DETAIL > 0
+  {
+    int ps = int(vPedTag.y + 0.5);
+    if (ps == ${REGION.SKIN} || (ps == ${REGION.HANDS} && length(vPedCol - vPedSkin) < 0.06)) {
+      reflectedLight.indirectDiffuse *= vec3(1.22, 1.07, 0.97);
+      reflectedLight.directDiffuse *= vec3(1.02, 0.99, 0.97);
+    }
   }
 #endif
 `;
@@ -573,7 +671,7 @@ function figureExtension(lod, uniforms) {
       begin_vertex: { replace: 'vec3 transformed = pedTransformed;' },
     },
     fragmentHeader: FIGURE_FRAG_HEADER,
-    fragment: { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP },
+    fragment: { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP, lights_fragment_end: FIGURE_FRAG_SKIN },
   };
 }
 
@@ -625,7 +723,12 @@ class FigureLod {
     this.material = mat;
     const mesh = new Mesh(geometry, mat);
     mesh.name = `people lod${lod}`;
-    mesh.userData.noWaterReflection = true; // water/reflection.js: pedestrians are left out of the mirror pass
+    // the close level (within ~18 m, in view) stands on one's own bank, behind the parapet in the mirror, and
+    // wholly inside shadow cascade 0: no reflection pass, no wider shadow map (src/render/sky/cascades.js)
+    if (lod === 0) {
+      mesh.userData.noWaterReflection = true;
+      nearShadowsOnly(mesh);
+    }
     mesh.frustumCulled = false;
     mesh.castShadow = false;
     mesh.receiveShadow = true;
@@ -721,7 +824,6 @@ class Umbrellas {
     this.material = mat;
     this.mesh = new Mesh(this.geometry, mat);
     this.mesh.name = 'people umbrellas';
-    this.mesh.userData.noWaterReflection = true;
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     this.count = 0;

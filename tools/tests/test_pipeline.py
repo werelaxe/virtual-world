@@ -43,9 +43,15 @@ def baked(tmp_path_factory):
     (city_dir / "city.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     (city_dir / "enrich.json").write_text(json.dumps(
         {"1001": {"yr": 1905, "yrSrc": "heritage~", "ar": "art_nouveau", "arSrc": "source", "c": "#AABBCC",
-                  "n": "Дом А", "architect": "ignored"},
+                  "n": "Дом А", "architect": "А. Б.  Зодчий"},
          "1002": {"yr": 1890, "yrSrc": "gkh", "ar": "eclectic", "arSrc": "year"},
          "1003": {"yr": 1975, "yrSrc": "guess"}},
+        ensure_ascii=False), encoding="utf-8")
+    # one outline that holds two buildings: the east half is split off with its own facts (volumes.json `split`)
+    split_poly = [list(reversed(proj.to_lonlat(e, n))) for e, n in ((50, 30), (100, 30), (100, 80), (50, 80))]
+    (city_dir / "volumes.json").write_text(json.dumps({"volumes": {"1005": {"_": "test", "split": [
+        {"poly": split_poly, "n": "Корпус Б", "k": "university", "yr": 1769, "yrSrc": "landmark", "ar": "baroque",
+         "arSrc": "source", "architect": "В. Г. Строитель", "c": "#86b6dc", "h": 15, "lv": 2}]}}},
         ensure_ascii=False), encoding="utf-8")
     city = load_city(city_dir, out_dir=out_dir)
     city.cache_dir = cache_dir
@@ -108,6 +114,8 @@ def baked(tmp_path_factory):
         {"id": 1003, "tags": {"building": "garage"}, "g": box(470, 470, 510, 510)},      # sticks out of tile 1_1
         {"id": 1004, "tags": {"building": "apartments", "building:levels": "4", "height": "16", "roof:shape": "flat"},
          "g": box(160, 110, 200, 140)},                                                   # way 10 passes through it
+        {"id": 1005, "tags": {"building": "government", "name": "Институт", "architect": "Д. Е. Тагов",
+                              "addr:street": "Мостовая улица", "addr:housenumber": "3"}, "g": box(20, 40, 80, 70)},
     ]
     parts = [
         {"id": 2001, "tags": {"building:part": "yes", "height": "12", "start_date": "1910s"},
@@ -239,13 +247,13 @@ def test_ground_layers(baked):
 
 
 def test_buildings_parts_and_enrichment(baked):
-    b = {x["id"]: x for x in every(baked, "buildings")}
+    b = {x["id"]: x for x in every(baked, "buildings") if x["id"] != 1005}
     assert set(b) == {1001, 1002, 1003, 1004}
     a = b[1001]
     assert a["k"] == "apartments" and a["lv"] == 5 and a["era"] == "historic"
     assert a["yr"] == 1905 and a["ar"] == "art_nouveau" and a["c"] == "#aabbcc" and a["n"] == "Дом А"
     assert a["ad"] == "Набережная, 1"
-    assert "architect" not in a
+    assert "architect" not in a and a["arc"] == "А. Б. Зодчий"      # enrich.json decides, whitespace collapsed
     assert a["en"] == [[8000, 14000, "main"]]
     assert "hp" not in a
     assert b[1002]["hp"] == 1 and b[1002]["h"] == 30.0 and b[1002]["c"] == "#a9503f"   # OSM `red` baked as the Pompeian red paint R4
@@ -272,6 +280,22 @@ def test_buildings_parts_and_enrichment(baked):
     # a building is stored whole in the tile of its bbox centre, even when it straddles tiles
     garage = next(x for x in baked["tiles"]["1_1"]["buildings"] if x["id"] == 1003)
     assert max(garage["p"][0]) == 26000 and min(garage["p"][0]) == 22000        # not clipped: it leaves the tile
+
+
+def test_a_split_outline_is_two_buildings(baked):
+    """volumes.json `split` (docs/data-format.md "Volume overrides"): the piece inside the polygon is a building of
+    its own, same id, its own facts; the rest keeps the outline's tags (here the OSM architect tag)."""
+    pieces = [x for x in every(baked, "buildings") if x["id"] == 1005]
+    assert len(pieces) == 2
+    piece = next(x for x in pieces if x.get("n") == "Корпус Б")
+    rest = next(x for x in pieces if x is not piece)
+    assert (piece["k"], piece["yr"], piece["ys"], piece["ar"], piece["as"]) == ("university", 1769, 1, "baroque", 2)
+    assert (piece["c"], piece["h"], piece["lv"], piece["arc"]) == ("#86b6dc", 15.0, 2, "В. Г. Строитель")
+    assert "ad" not in piece                                   # the address stays with the rest
+    assert (rest["n"], rest["k"], rest["arc"], rest["ad"]) == ("Институт", "government", "Д. Е. Тагов", "Мостовая улица, 3")
+    xs = lambda x: (min(x["p"][0][0::2]), max(x["p"][0][0::2]))
+    assert xs(piece)[0] == xs(rest)[1] == 5000                 # they meet at e = 50 m
+    assert not any("arc" in p for p in every(baked, "parts"))  # buildings only
 
 
 def test_wall_flags_party_and_street(baked):
@@ -413,8 +437,8 @@ def test_far_has_every_building_once(baked):
     objs = [o for t in far["tiles"].values() for o in t]
     ids = [o["id"] for o in objs]
     # 1001 as its outline; 1002 through its parts (two mapped ones and the two pieces of the remainder);
-    # 1004 as its outline again: the carved passage does not exist in the far LOD
-    assert sorted(ids) == [1001, 1002, 1002, 1003, 1004, 2001, 2002]
+    # 1004 as its outline again: the carved passage does not exist in the far LOD; 1005 as its two split pieces
+    assert sorted(ids) == [1001, 1002, 1002, 1003, 1004, 1005, 1005, 2001, 2002]
     f4 = next(o for o in objs if o["id"] == 1004)
     assert f4["h"] == 16.0 and "mh" not in f4 and f4["lv"] == 4 and "tn" not in f4
     assert sorted(zip(f4["p"][0][0::2], f4["p"][0][1::2])) == [(16000, 11000), (16000, 14000), (20000, 11000), (20000, 14000)]

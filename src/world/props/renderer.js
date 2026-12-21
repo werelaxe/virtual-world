@@ -12,6 +12,7 @@ import { ITEM_SIZES } from './geom.js';
 import { MODELS } from './models.js';
 import { STRIDE, I, FACE, TEXT_BASE, FACE_FLAG } from './kinds.js';
 import { cloneExtended } from '../../core/shader.js';
+import { nearShadowsOnly, castsFarShadow } from '../../render/sky/cascades.js';
 
 /** Face reach (share of the draw distance) by face id. */
 function propFaceReach(id) {
@@ -58,6 +59,7 @@ export class PropRenderer {
     this.defs.forEach((def, k) => {
       const geo = geometryFromMeshData(o.models[k], ITEM_SIZES);
       const pool = { mesh: null, geo, cap: 0, reach: def.reach || 1, tris: o.models[k].triangles || (o.models[k].count || 0) / 3, def, count: 0 };
+      pool.farShadow = def.farShadow !== undefined ? !!def.farShadow : castsFarShadow(o.models[k].bounds);
       // each pool its own copy of the material (one shared program): three uploads a material's uniforms only
       // when the material changes between draws, and the fade distance (uPropFade) differs per pool
       if (def.water) pool.material = o.water;
@@ -91,6 +93,7 @@ export class PropRenderer {
       geo.setAttribute('aState', new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage));
       mesh.castShadow = !!pool.def.shadow && this.shadows;
       mesh.receiveShadow = true;
+      if (!pool.farShadow) nearShadowsOnly(mesh);
       if (pool.def.water) mesh.renderOrder = 2;
     }
     const U = this.U;
