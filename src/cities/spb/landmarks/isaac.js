@@ -94,6 +94,34 @@ const SIDES = [
   },
 ];
 
+/**
+ * The three statues of each pediment: [apex, left corner, right corner] (seen from outside). Evangelists with the
+ * Gospel, John with his eagle; Peter with the keys (drawn as a short staff), Paul with the sword, Andrew with his
+ * cross. The assignment to sides is an estimate.
+ */
+const PEDIMENT_STATUES = {
+  south: [
+    { pose: 'blessing', holdL: { type: 'book', open: true } },
+    { pose: 'contrapposto', holdR: { type: 'staff', h: 0.3 }, holdL: 'book' },
+    { pose: 'stride', holdL: 'sword', holdR: 'book' },
+  ],
+  east: [
+    { pose: { base: 'stand', armR: [60, 25, 70], armL: [40, 30, 80], look: 6 }, holdL: { type: 'book', open: true }, holdR: { type: 'eagle', ground: true } },
+    { pose: 'contrapposto', holdL: 'cross' },
+    { pose: 'handOnBreast', holdL: 'book' },
+  ],
+  north: [
+    { pose: 'blessing', holdL: 'book' },
+    { pose: 'stride', holdR: 'sword', holdL: 'book' },
+    { pose: 'contrapposto', holdR: { type: 'staff', h: 0.3 }, holdL: 'scroll' },
+  ],
+  west: [
+    { pose: { base: 'stand', armR: [70, 20, 60], armL: [40, 35, 80], look: -6 }, holdL: { type: 'book', open: true } },
+    { pose: 'handOnBreast', holdL: 'scroll' },
+    { pose: 'contrapposto', holdL: 'cross' },
+  ],
+};
+
 function materials(k) {
   const M = k.M;
   return {
@@ -103,9 +131,11 @@ function materials(k) {
     steps: k.mat(k.KIND.stone, '#8C7570'), // red granite steps, weathered and dusty
     // polished red rapakivi granite: the dossier's #8E4A45 reads salmon under the sky light, darkened here
     column: k.mat(k.KIND.polished, '#6A4A45'),
-    bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors, statues: dark, never gilded
-    statue: k.mat(k.KIND.bronze, '#4A4838'),
-    tympanum: k.mat(k.KIND.bronze, '#34332C'), // the ground of the bronze high reliefs
+    bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors: dark, never gilded
+    // the statues and the high reliefs: cast bronze gone dark brown-green, greener in the folds (a dull patina, not
+    // polished metal: as metal they read as black cut-outs against the sky)
+    statue: k.mat(k.KIND.patina, '#55533F'),
+    tympanum: k.mat(k.KIND.patina, '#3E3D33'), // the ground of the bronze high reliefs
     roof: M.roof('#6B7570'),
     gold: M.gold,
     goldRibs: M.goldRibs(24),
@@ -141,18 +171,21 @@ function sidePortico(g, k, S, Q) {
     w: p.xr - p.xl - 1.0, rise: p.rise - 0.25, x: 0, y: p.entTop + 0.05, z: p.zf - 0.1, seed: S.seed, figures: 15,
     centre: S.centre.lift ? { ...S.centre, h: S.centre.h } : S.centre,
   });
-  // statues: an apostle on the apex and one on each lower corner
+  // statues (Vitali): an evangelist on the apex and an apostle on each lower corner, bearded, in long robes with
+  // a mantle, each with his own attribute (which saint stands where is an estimate). They stand 28 m up and are seen
+  // from the square, so they keep the kit's low detail at near (faces, beards, hands) rather than a cheap mid figure.
   const sh = 4.4;
+  const [apex, left, right] = PEDIMENT_STATUES[S.key];
   g.push().at(0, p.apex - 0.15, p.zf - 0.6);
   g.box({ w: 1.6, h: 0.5, d: 1.4, open: 'b' });
   g.at(0, 0.5, 0);
-  statue(g, { h: sh, pose: 'blessing', holdL: 'staff', cheap: true });
+  statue(g, { h: sh, hair: 'curls', beard: 'long', mantle: 'L', seed: S.seed, ...apex });
   g.pop();
   for (const sx of [-1, 1]) {
     g.push().at(sx * (p.xr - p.xl - 1.4) / 2, p.entTop - 0.05, p.zf - 0.7);
     g.box({ w: 1.5, h: 0.45, d: 1.4, open: 'b' });
     g.at(0, 0.45, 0).rotY(-sx * 18);
-    statue(g, { h: sh * 0.94, pose: sx < 0 ? 'contrapposto' : 'stride', holdR: sx < 0 ? 'sword' : undefined, holdL: sx > 0 ? 'cross' : 'branch', cheap: true });
+    statue(g, { h: sh * 0.94, hair: 'curls', beard: 'long', mantle: sx < 0 ? 'R' : 'L', seed: S.seed + (sx < 0 ? 3 : 5), ...(sx < 0 ? left : right) });
     g.pop();
   }
   // the bronze door (5 × 9.5 m) with its relief panels and a marble surround
@@ -505,13 +538,16 @@ export function build(k, env) {
       g.mat(Q.gold).flood(1.4);
       g.lathe({ profile: [[0.3, 4.0], [0.36, 4.4], [0.18, 4.9], [0.02, 5.3]], segments: g.seg(10, 6) });
       g.mat(Q.statue).flood(1.1);
-      g.withLod(g.near ? 'mid' : 'far', () => {
+      // the eight kneeling angels stand at the corners right above the street: the kit's low detail at near
+      const pair = () => {
         for (const m of [false, true]) {
           g.push().at(m ? 1.05 : -1.05, 0, 0.2).rotY(m ? -35 : 35);
           kneelingAngel(g, { h: 4.6, mirror: m });
           g.pop();
         }
-      });
+      };
+      if (g.near) pair();
+      else g.withLod('far', pair);
       g.pop();
       g.pop();
     }

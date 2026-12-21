@@ -588,6 +588,32 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
       }
       break;
     }
+    case 'flowersUp': {
+      // a bunch of flowers and ears held in the fist, rising past the shoulder (Ceres): stems, then blossoms
+      const d = norm(o.dir || [-side * 0.12, 1, 0.12]);
+      const top = madd(c, d, 0.2 * H);
+      const rnd = prng(71);
+      const X = perp([1, 0, 0], d), Z = norm(cross(X, d));
+      rod(g, F, madd(c, d, -0.04 * H), madd(c, d, 0.12 * H), 0.012 * H, 0.016 * H, sg - 1);
+      blob(g, F, top, [0.045 * H, 0.06 * H, 0.04 * H], { seg: sg + 2, rings: 5, cav: 0.25 });
+      if (r >= 2) {
+        const n = r >= 3 ? 11 : 6;
+        for (let i = 0; i < n; i++) {
+          const a = i * 2.4;
+          const rr = 0.035 * H * (0.6 + 0.4 * rnd());
+          const p = madd(madd(madd(top, X, Math.cos(a) * rr), Z, Math.sin(a) * rr), d, (rnd() - 0.2) * 0.04 * H);
+          blob(g, F, p, [0.016 * H, 0.013 * H, 0.016 * H], { seg: 6, rings: 3, cav: 0.3 });
+        }
+        // two ears of wheat leaning out of the bunch
+        for (const s of [-1, 1]) {
+          const e0 = madd(top, X, s * 0.02 * H);
+          const ed = norm(madd(d, X, s * 0.35));
+          rod(g, F, e0, madd(e0, ed, 0.07 * H), 0.002 * H, 0.002 * H, 3);
+          blob(g, F, madd(e0, ed, 0.09 * H), [0.008 * H, 0.025 * H, 0.008 * H], { seg: 5, rings: 3, axes: [X, ed, Z], cav: 0.3 });
+        }
+      }
+      break;
+    }
     case 'flame': {
       const b = madd(c, UP, 0.03 * H);
       tube(g, F, [b, madd(b, UP, 0.06 * H)], [[0, 0.012 * H, 0.012 * H], [0.4, 0.018 * H, 0.018 * H, 0, null, { n: 5, a: 0.3 }], [1, 0.001 * H, 0.001 * H]], { seg: 8, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });

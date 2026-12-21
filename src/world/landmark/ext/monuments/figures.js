@@ -97,7 +97,8 @@ function wig(g, F, S, R) {
  * gap between a1 and a0 + 2π is the opening), `top(th)` / `hem(th)` heights in figure heights (numbers or
  * functions of the angle), `ease` (figure heights; the fullness), `folds` (count), `amp` (fold depth, figure
  * heights), `seed`, `arms: [-1, 1]` (the arms it covers), `flare` (the hem spreads on the plinth), `fur` (a
- * rolled fur edge on the hem and the fronts: Catherine's ermine), `collar` (a turned-down collar round the top).
+ * rolled fur edge on the hem and the fronts: Catherine's ermine), `collar` (a turned-down collar round the top),
+ * `roll` (the thickness of the gathered top edge, figure heights; default 0.008).
  * Returns the rows drawn.
  */
 export function cloakDrape(g, F, S, R, o) {
@@ -217,7 +218,8 @@ export function cloakDrape(g, F, S, R, o) {
       tube(g, F, e, e.map((_, i) => [i, H * 0.007 * k * (fur ? 1.3 : 1), H * 0.005 * k, 0, null, fur && r >= 2 ? { n: 5, a: 0.18, ph: i * 1.3 } : null]), { seg: segE, ref: [0, 0, 1], cav: () => 0.25 });
     }
     const top = rows[0];
-    tube(g, F, top, top.map((_, i) => [i, H * (o.collar ? 0.016 : 0.008) * k, H * (o.collar ? 0.01 : 0.006) * k, 0, null, fur && r >= 2 ? { n: 6, a: 0.2, ph: i * 0.7 } : null]), { seg: segE, ref: [0, 1, 0], startCap: true, endCap: true, capRings: 1, cav: () => 0.25 });
+    const rl = o.roll ? o.roll / 0.008 : 1;
+    tube(g, F, top, top.map((_, i) => [i, H * (o.collar ? 0.016 : 0.008) * k * rl, H * (o.collar ? 0.01 : 0.006) * k * rl, 0, null, fur && r >= 2 ? { n: 6, a: 0.2, ph: i * 0.7 } : null]), { seg: segE, ref: [0, 1, 0], startCap: true, endCap: true, capRings: 1, cav: () => 0.25 });
   }
   return rows;
 }

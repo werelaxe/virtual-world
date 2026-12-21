@@ -32,7 +32,8 @@ export function build(k, env) {
   const K = k.KIND;
   const pink = k.mat(K.polished, '#A0685E');
   const grey = k.mat(K.stone, '#7E7A76');
-  const bronze = k.M.bronze;
+  // the cast bronze: dark olive-brown patina, greener in the folds (as polished metal it read as a black cut-out)
+  const bronze = k.M.statueBronze;
   const seg = g.seg(28, 12, 8);
 
   /* the round pedestal: a square granite step, a round base, the drum, a cornice */
@@ -55,7 +56,7 @@ export function build(k, env) {
     g.text({ text: 'КНЯЗЬ ИТАЛІЙСКОЙ\nГРАФЪ СУВОРОВЪ\nРЫМНИКСКОЙ\n1801 г.', h: 0.085, w: 1.35, x: 0, y: 0.68, z: 0.04, mat: k.M.gold, font: 'serif', spacing: 0.03 });
     for (const s of [-1, 1]) {
       g.push().at(s * 1.0, -0.6, -0.15).rotY(-s * 25).scale(1, 1, 0.55);
-      g.figure({ h: 1.3, robe: 'short', wings: { span: 0.45, raise: 30, sweep: 10 }, pose: { base: 'stand', armR: s < 0 ? [100, 30, 30] : [20, 20, 20], armL: s > 0 ? [100, 30, 30] : [20, 20, 20] } });
+      g.figure({ h: 1.3, robe: 'short', hair: 'curls', seed: 3 + s, wings: { span: 0.45, raise: 30, sweep: 10 }, pose: { base: 'stand', armR: s < 0 ? [100, 30, 30] : [20, 20, 20], armL: s > 0 ? [100, 30, 30] : [20, 20, 20] } });
       g.pop();
     }
   }
@@ -74,7 +75,8 @@ export function build(k, env) {
     g.flood(1);
     return g;
   }
-  const f = g.figure({ h: FIG, robe: 'short', cloak: true, helmet: true, pose: { base: 'stride', armR: [150, 35, 25], armL: [45, 55, 70], legR: [-12, 6, 3], legL: [22, 20, 4], look: 8, twist: -10 }, holdR: { type: 'sword', h: 0.35, up: true } });
+  // a young beardless god, athletic, in a short belted tunic under the cloak, sandals; the walk-up detail level
+  const f = g.figure({ h: FIG, detail: 'high', build: 'heroic', seed: 9, robe: 'short', hem: 0.3, cloak: true, helmet: true, hair: 'short', pose: { base: 'stride', armR: [150, 35, 25], armL: [45, 55, 70], legR: [-12, 6, 3], legL: [22, 20, 4], look: 8, twist: -10 }, holdR: { type: 'sword', h: 0.35, up: true } });
   if (!g.far) {
     // the plume on the helmet
     g.ball({ rx: 0.07, ry: 0.16, rz: 0.22, x: f.head[0], y: f.head[1] + 0.22, z: f.head[2] - 0.08, segments: 8, rings: 5 });

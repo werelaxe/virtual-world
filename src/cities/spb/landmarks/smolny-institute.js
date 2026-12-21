@@ -139,9 +139,13 @@ function lenin(k, g, env) {
   g.box({ w: 2.6, h: 0.5, d: 2.6 });
   g.box({ w: 1.9, h: 2.6, d: 1.9, y: 0.5 });
   g.box({ w: 2.2, h: 0.3, d: 2.2, y: 3.1 });
-  g.mat(k.M.bronze);
+  // Lenin (V. Kozlov, 1927): in an open coat, trousers and shoes, bald with a short beard, the right arm stretched
+  // forward with the palm open, the left hand gripping the coat at the waist [E]; dull olive bronze
+  g.mat(k.M.statueBronze);
   g.push().at(0, 3.4, 0);
-  g.withLod(g.near ? 'near' : 'far', () => g.figure({ h: 3.6, pose: { base: 'stand', armR: [80, 10, 0], armL: [10, 10, 40], legR: [12, 0, 0] }, robe: 'long' }));
+  const pose = { base: 'stand', armR: [80, 10, 0], armL: [14, 12, 60], legR: [12, 0, 0], look: 4 };
+  if (g.near) g.figure({ h: 3.6, detail: 'high', seed: 27, robe: 'coat', coatLen: 0.34, hair: 'bald', beard: 'short', handR: 'open', handL: 'fist', pose });
+  else g.withLod('far', () => g.figure({ h: 3.6, robe: 'coat', pose }));
   g.pop();
   g.pop();
 }

@@ -50,7 +50,9 @@ export function materials(k) {
     bronze: k.mat(k.KIND.bronze, '#3B3A33'),
     statue: k.mat(k.KIND.bronze, '#44412F'),
     // the generals: dark green-brown patina, greener in the folds (not black)
-    general: k.mat(k.KIND.patina, '#4C4A39'),
+    general: k.mat(k.KIND.patina, '#433F33'),
+    // the generals' pedestals: polished dark red granite [S: photos]
+    genGranite: k.mat(k.KIND.polished, '#6C4741'),
     doors: k.mat(k.KIND.bronze, '#4A4536', { pattern: k.PATTERN.coffers, param: 9 }),
     gold: M.gold,
     letters: k.mat(k.KIND.gold, '#C9A23A'),
@@ -549,11 +551,24 @@ const smooth = (e0, e1, x) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Epaulettes with a fringe on both shoulders, and a high standing collar. */
+function uniform(g, f, H) {
+  if (!g.near || !f.S) return;
+  const S = f.S;
+  for (const side of [-1, 1]) {
+    const c = f.scale(S.spine([S.pivot[0] + side * S.shW * 1.02, H * 0.818, -0.004 * H]));
+    g.ball({ rx: 0.026 * H, ry: 0.008 * H, rz: 0.024 * H, x: c[0], y: c[1], z: c[2] });
+    g.lathe({ profile: [[0.023 * H, -0.024 * H], [0.026 * H, -0.01 * H], [0.023 * H, 0]], x: c[0], y: c[1], z: c[2], segments: 12, lobes: 12, lobeDepth: 0.12 });
+  }
+  const n = f.scale(S.spine([S.pivot[0], H * 0.835, 0.004 * H]));
+  g.lathe({ profile: [[0.042 * H, -0.012 * H], [0.041 * H, 0.016 * H], [0.036 * H, 0.02 * H]], x: n[0], y: n[1], z: n[2], segments: 14 });
+}
+
 /**
- * Kutuzov (Boris Orlovsky, 1837; [S: photos of the monument, Commons]): in the uniform, the field-marshal's
- * cloak thrown over the left shoulder, wrapped across the body and falling round him to the plinth; the right
- * arm raised high with the bare sword, the left hanging with the baton; the right foot forward over French
- * standards and an eagle.
+ * Kutuzov (Boris Orlovsky, 1837; [S: photos of the monument, Commons; visit-petersburg]): in the uniform with the
+ * field-marshal's cloak over the left shoulder, wrapped across the body and falling round him to the plinth; the
+ * left arm raised forward with the baton, the bare sword lowered in the right hand that comes out from under the
+ * cloak; the left foot forward over French standards and an eagle; the head turned to his right.
  */
 function kutuzov(g) {
   const H = GEN_H;
@@ -565,26 +580,27 @@ function kutuzov(g) {
     boots: true,
     hair: 'short',
     bulk: [1.1, 1.08],
-    mantle: { over: 'L', hem: 0.1, cascadeTo: 0.05, seed: 4 },
-    // the cloak: from the right side round the back and the left to across the front; open over the right leg
-    cloak2: { range: [-0.35, 4.85], top: (th) => (th < 0.9 ? mix(0.6, 0.8, smooth(-0.35, 0.9, th)) : 0.815), hem: 0.015, ease: 0.03, folds: 16, amp: 0.026, arms: [1], seed: 12 },
-    pose: { base: 'stand', armR: [150, 40, 22], armL: [8, 70, 12], legR: [12, 12, 6], legL: [0, 0, 3], look: -10, bow: -8, twist: -4 },
-    holdR: { type: 'sword', up: true, h: 0.2 },
+    // the cloak: gathered diagonally across the chest from the left shoulder to the right hip, round the back
+    // behind the lowered right arm; it covers the legs in front and falls in folds to the plinth
+    cloak2: { range: [-0.9, 4.35], top: (th) => (th < 0.9 ? mix(0.5, 0.815, smooth(-0.9, 0.9, th)) : 0.815), hem: 0.012, ease: 0.034, folds: 17, amp: 0.026, arms: [], seed: 12, flare: 0.12, roll: 0.02 },
+    pose: { base: 'stand', armL: [128, 30, 26], armR: [14, 40, 22], legL: [14, 14, 7], legR: [0, 0, 3], look: -22, bow: -6, twist: 5 },
+    holdR: { type: 'sword', dir: [-0.12, -1, 0.42], h: 0.34 },
     seed: 21,
   });
   if (g.far) return;
-  // the baton in the lowered left hand, its end pointing down and a little forward
+  // the baton raised in the left hand, pointing up and forward
   const hd = f.handL;
-  baton(g, [hd[0], hd[1] + 0.04 * H, hd[2] - 0.01 * H], [0.08, -0.96, 0.25], 0.14 * H, 0.011 * H);
+  baton(g, [hd[0] - 0.01 * H, hd[1] - 0.035 * H, hd[2] - 0.02 * H], [0.18, 0.85, 0.5], 0.14 * H, 0.011 * H);
+  uniform(g, f, H);
   if (g.near) {
-    // French standards and the eagle lying under his right foot
-    g.push().at(-0.08 * H, 0.02, 0.07 * H);
+    // French standards and the eagle lying under his left foot
+    g.push().at(0.06 * H, 0.02, 0.08 * H);
     g.tube({ path: [[-0.22 * H, 0.015, 0.06 * H], [0.18 * H, 0.03, -0.06 * H]], r: 0.01 * H, segments: 6 });
     g.tube({ path: [[-0.18 * H, 0.03, -0.08 * H], [0.16 * H, 0.03, 0.1 * H]], r: 0.009 * H, segments: 6 });
     g.push().at(0.02 * H, 0.02, 0.02 * H).rotY(18);
     g.box({ w: 0.2 * H, h: 0.012 * H, d: 0.11 * H });
     g.pop();
-    g.push().at(0.14 * H, 0.03, 0.07 * H).rotY(-30);
+    g.push().at(-0.12 * H, 0.03, 0.08 * H).rotY(30);
     g.eagle({ h: 0.06 * H, heads: 1, spread: 0.5 });
     g.pop();
     g.pop();
@@ -593,8 +609,9 @@ function kutuzov(g) {
 
 /**
  * Barclay de Tolly (Orlovsky, 1837; [S: photos]): standing calm and straight in the uniform with epaulettes and
- * orders, the cloak hanging from the shoulders round the back and gathered over the left forearm, falling to the
- * plinth; the baton held across the body in the left hand, the right arm lowered; a cocked hat by his feet.
+ * orders; the cloak hangs from the shoulders round the back, covers the lowered right arm and is drawn across
+ * the hips to the left forearm, falling to the plinth; the baton held low across the body in the left hand; the
+ * weight on the right leg; a cocked hat by his feet.
  */
 function barclay(g) {
   const H = GEN_H;
@@ -606,19 +623,21 @@ function barclay(g) {
     boots: true,
     hair: 'short',
     bulk: [1.08, 1.06],
-    cloak2: { range: [0.95, TAU - 0.8], hem: 0.015, ease: 0.028, folds: 15, amp: 0.024, arms: [-1], seed: 5 },
-    pose: { base: 'stand', armR: [6, 70, 14], armL: [30, 40, 85], legR: [0, 0, 3], legL: [8, 12, 6], look: 6, bow: 2 },
+    // the cloak: over both shoulders and round the back, off the right shoulder and drawn across the front at the
+    // waist to the left forearm; it covers the legs in front and falls to the plinth
+    cloak2: { range: [1.0, TAU + 0.55], top: (th) => (th < TAU - 1.1 ? 0.815 : mix(0.815, 0.53, smooth(TAU - 1.1, TAU - 0.2, th))), hem: 0.012, ease: 0.03, folds: 17, amp: 0.024, arms: [-1], seed: 5, flare: 0.12, roll: 0.018 },
+    pose: { base: 'stand', armR: [12, 18, 72], armL: [30, 30, 84], legR: [0, 0, 3], legL: [10, 14, 7], look: 8, bow: 3 },
     seed: 33,
   });
   if (g.far) return;
   const hd = f.handL;
-  baton(g, [hd[0] + 0.06 * H, hd[1], hd[2] + 0.005 * H], [-0.96, -0.05, 0.27], 0.16 * H, 0.011 * H);
+  baton(g, [hd[0] - 0.05 * H, hd[1] - 0.01 * H, hd[2] - 0.015 * H], [0.88, -0.2, 0.45], 0.16 * H, 0.011 * H);
+  uniform(g, f, H);
   if (g.near) {
-    // epaulettes and the stars of his orders on the breast
-    for (const s of [-1, 1]) g.ball({ rx: 0.032 * H, ry: 0.011 * H, rz: 0.03 * H, x: s * 0.118 * H, y: 0.812 * H, z: -0.004 * H });
-    for (const [x, y] of [[0.045, 0.72], [0.075, 0.695], [-0.05, 0.705]]) g.ball({ rx: 0.012 * H, ry: 0.012 * H, rz: 0.004 * H, x: x * H, y: y * H, z: 0.088 * H });
+    // the stars of his orders on the breast
+    for (const [x, y] of [[0.045, 0.72], [0.075, 0.695], [-0.05, 0.705]]) g.ball({ rx: 0.013 * H, ry: 0.013 * H, rz: 0.004 * H, x: x * H * 1.08, y: y * H, z: 0.092 * H });
     // the cocked hat on the plinth by the left foot
-    g.push().at(0.17 * H, 0.0, 0.06 * H).rotY(25).scale(1, 0.5, 0.45);
+    g.push().at(0.19 * H, 0.0, 0.08 * H).rotY(25).scale(1, 0.5, 0.45);
     g.ball({ rx: 0.075 * H, ry: 0.06 * H, rz: 0.06 * H, y: 0.0 });
     g.pop();
   }
@@ -630,7 +649,7 @@ export function generals(g, k, Q, side) {
   // Night (life.md §10.2): pedestal() sets its own material, so a `.flood()` before it was lost and the red granite
   // took the full wash: a flat salmon block (sRGB 0.68 0.40 0.26) brighter than the bronze. The weight lives in the
   // material; about half keeps it a dark polished red under the colonnade's light. [E], tuned on the night picture.
-  const granite = { ...Q.graniteRed, aux: Math.round(0.5 * 127.5) };
+  const granite = { ...Q.genGranite, aux: Math.round(0.5 * 127.5) };
   for (const o of GENERALS.filter((v) => v.side === side)) {
     g.push().at(o.x, 0, o.z);
     g.mat(granite);

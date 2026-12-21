@@ -38,7 +38,8 @@ export function build(k, env) {
   const K = k.KIND;
   const granite = k.mat(K.polished, '#5E5953');
   const rough = k.mat(K.stone, '#6C665F', { pattern: k.PATTERN.ashlar, param: 40 });
-  const bronze = k.M.bronze;
+  // the cast bronze: dark olive-brown patina, greener in the folds (as polished metal it read as a black cut-out)
+  const bronze = k.M.statueBronze;
   g.flood(1);
   const y0 = B.step * B.n;
   // the stepped granite platform
@@ -71,7 +72,9 @@ export function build(k, env) {
   g.push().at(0, CAR.top + TUR.h, TUR.z + 0.15);
   if (g.far) g.box({ w: 0.9, h: FIG, d: 0.6 });
   // beyond the near level the figure is drawn at the far detail of the kit
-  else g.withLod(g.near ? 'near' : 'far', () => g.figure({ h: FIG, robe: 'short', pose: { base: 'stand', armR: [112, 22, 8], armL: [35, 25, 110], legL: [16, 10, 4], lean: 7, look: -6 } }));
+  // (open coat, trousers and shoes, the bald head with the short beard; the walk-up detail level at near)
+  else if (g.near) g.figure({ h: FIG, detail: 'high', seed: 26, robe: 'coat', coatLen: 0.36, hair: 'bald', beard: 'short', handR: 'open', pose: { base: 'stand', armR: [112, 22, 8], armL: { to: [0.05, 0.73, 0.11], pole: [0.7, -0.6, -0.2], hand: 'breast' }, legL: [16, 10, 4], lean: 7, look: -6 } });
+  else g.withLod('far', () => g.figure({ h: FIG, robe: 'coat', pose: { base: 'stand', armR: [112, 22, 8], armL: [35, 25, 110], legL: [16, 10, 4], lean: 7, look: -6 } }));
   g.pop();
   return g;
 }
