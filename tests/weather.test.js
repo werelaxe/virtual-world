@@ -493,9 +493,19 @@ describe('cover map', () => {
       },
     };
     const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
-    for (let i = 0; i < 100 && (cover.pending || i === 0); i++) cover.update(0.5, 0.5, 8000);
+    // update() builds the kerb map in steps, one per call, the first as soon as cells are known
+    cover.update(0.5, 0.5, 8000);
+    let calls = 1;
+    while (cover.kerbBuilds === 0 && calls < 40) {
+      cover.update(0.5, 0.5, 8000);
+      calls++;
+    }
+    expect(cover.kerbBuilds).toBe(1);
+    expect(calls).toBeGreaterThan(8);
+    for (let i = 0; i < 100 && cover.pending; i++) cover.update(0.5, 0.5, 8000);
     expect(cover.pending).toBe(false);
-    expect(cover.kerbBuilds).toBeGreaterThan(0);
+    cover.buildKerb(); // all at once, from the whole map
+    expect(cover.kerbBuilds).toBe(2);
     // what the shader reads at a cell centre: byte * 0.1 - 0.5 metres
     const at = (x, z) => {
       const ix = ((Math.floor(x) % 256) + 256) % 256;
@@ -519,6 +529,58 @@ describe('cover map', () => {
     // far from anything (the roadway is 12 m wide, nothing is further than 25 m): never more than the byte holds
     expect(Math.max(...at(-60.5, 0))).toBeLessThanOrEqual(25.5);
     cover.dispose();
+  });
+
+  it('keeps the kerb map straight along a kerb at a slant to the grid, and the middle of a narrow drive', () => {
+    // A roadway at 50 degrees to the map: between cell centres its kerbs are staircases, and the distance to them
+    // ripples by 0.2 m every few metres. Along the kerb the map must not ripple; across, the profile is kept.
+    const check = (deg, width) => {
+      const nx = Math.cos((deg * Math.PI) / 180);
+      const nz = Math.sin((deg * Math.PI) / 180);
+      const info = { type: 'none', y: 0, loaded: true };
+      const ground = {
+        store: { version: 1 },
+        surfaceAt(x, z) {
+          const d = width / 2 - Math.abs(x * nx + z * nz);
+          return Object.assign(info, d > 0 ? { type: 'road', y: 0 } : { type: 'land', y: 0.15 });
+        },
+        heightAt(x, z) {
+          return this.surfaceAt(x, z).y;
+        },
+      };
+      const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
+      for (let i = 0; i < 100 && (cover.pending || i === 0); i++) cover.update(0.5, 0.5, 80000);
+      cover.buildKerb();
+      // the spread of (map - true distance) among the cells at the same true distance, in bins of 0.5 m
+      const bins = new Map();
+      for (let z = -60; z < 60; z++) {
+        for (let x = -60; x < 60; x++) {
+          const t = width / 2 - Math.abs((x + 0.5) * nx + (z + 0.5) * nz);
+          if (t < -3 || t > width / 2) continue;
+          const o = ((((x % 256) + 256) % 256) + (((z % 256) + 256) % 256) * 256) * 4;
+          const v = t > 0 ? cover.kerbData[o] * 0.1 - 0.5 : 0.5 - cover.kerbData[o + 1] * 0.1;
+          const k = Math.floor(t * 2);
+          if (!bins.has(k)) bins.set(k, []);
+          bins.get(k).push(v - t);
+        }
+      }
+      let ripple = 0;
+      let ridge = 0;
+      for (const [k, a] of bins) {
+        const m = a.reduce((p, q) => p + q, 0) / a.length;
+        const sd = Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / a.length);
+        if (k / 2 < width / 2 - 1.5) ripple = Math.max(ripple, sd);
+        else ridge = Math.min(ridge, m);
+      }
+      cover.dispose();
+      return { ripple, ridge };
+    };
+    const wide = check(50, 18);
+    expect(wide.ripple).toBeLessThan(0.08); // 0.21 between the cell centres
+    expect(wide.ridge).toBeGreaterThan(-0.5); // a blur of the same strength lowers it by 1.1 m
+    const drive = check(33, 4);
+    expect(drive.ripple).toBeLessThan(0.08);
+    expect(drive.ridge).toBeGreaterThan(-0.45);
   });
 
   it('the distance transform is exact on a diagonal', async () => {

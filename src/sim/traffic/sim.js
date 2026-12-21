@@ -17,7 +17,9 @@
  * Driving: the Intelligent Driver Model (Treiber) towards the leader of the occupancy register (cars of every
  * system: buses, trams, the player on foot), towards the stop line when the light is red or amber, the
  * junction is not free (`occupancy.junctionBlocked`: priority to the right, main roads, left turns give way),
- * pedestrians are on or (at a zebra) waiting at the crossing, or there is no room beyond the junction. Every
+ * pedestrians are on or (at a zebra) waiting at the crossing, or there is no room beyond a junction where
+ * standing would block someone (streams that cross, a zebra; not the bends and merges of a junction drawn as
+ * several nodes, where the queue just closes up). Every
  * step is clamped to the gap, so two cars never overlap. Cars keep to their lane, change lanes to reach the
  * lane of their next turn (and leave a bus lane), slow down for turns, signal, brake (brake lamps) and hoot
  * at a player who stands in their way.
@@ -1373,9 +1375,6 @@ export class TrafficSim {
           const stops = mc.why >= WHY.LIGHT && mc.why !== WHY.GEO && mc.why !== WHY.PLAYER && (mc.v * mc.v) / 6 < mc.cur.toStop() + 0.5;
           if (mc.why === WHY.JUNCTION && mc.blockedBy === c.id) {
             if (myWait > mc.wait + 0.5 || (Math.abs(myWait - mc.wait) <= 0.5 && c.serial < mc.serial)) continue;
-          } else if (mc.why === WHY.JUNCTION && dist < 3 && mc.wait > myWait) {
-            // it stands at its line only until the box is clear, and has waited longer: if it has the right of
-            // way it goes first (else a stream without priority starves it, every newcomer taking it for parked)
           } else if (stops || (mc.v < 0.3 && mc.why !== WHY.FREE)) continue;
         } else if (v < 0.3) {
           const wait = time - occ.still[m];

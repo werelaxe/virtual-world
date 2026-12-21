@@ -35,8 +35,8 @@ const H_MIN = -8;
 const H_STEP = 0.5;
 /** Kerb map: metres per step of a byte. */
 export const KERB_STEP = 0.1;
-/** The kerb map is recomputed at most this often while cells change, milliseconds. */
-const KERB_EVERY = 300;
+/** The kerb map is recomputed at most this often while cells change, milliseconds (the first time at once). */
+const KERB_EVERY = 700;
 const INF = 1e10;
 
 /** Encode a height into the R and B bytes. @returns {number} R * 256 + B */
@@ -212,6 +212,10 @@ export class CoverMap {
     this._type = new Uint8Array(N * N);
     this._kerbDirty = false;
     this._kerbAt = -1e9;
+    /** Step of the kerb map build under way (0: none). */
+    this._kerbStage = 0;
+    this._kerbCx = 0;
+    this._kerbCz = 0;
     /** Times the kerb map was computed. */
     this.kerbBuilds = 0;
     this._grids = null;
@@ -240,6 +244,7 @@ export class CoverMap {
     this._version = (this._version % 65535) + 1;
     this._scan = 0;
     this.pending = true;
+    this._kerbAt = -1e9;
   }
 
   /**
@@ -298,7 +303,10 @@ export class CoverMap {
     }
     this.info.y = (cx + 0.5) * COVER_CELL;
     this.info.z = (cz + 0.5) * COVER_CELL;
-    if (!this.pending) return;
+    if (!this.pending) {
+      this._kerbTick();
+      return;
+    }
 
     const { dx, dz, ring } = ORDER;
     const data = this.data;
@@ -355,33 +363,116 @@ export class CoverMap {
       this.texture.needsUpdate = true;
       this._kerbDirty = true;
     }
-    if (this._kerbDirty) {
-      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      if (!this.pending || now - this._kerbAt >= KERB_EVERY) {
-        this._kerbAt = now;
-        this.buildKerb();
-      }
-    }
+    this._kerbTick();
   }
 
   /**
-   * Compute the kerb map (see the header) over the whole window from the cells known now.
+   * One step of the kerb map per frame (a whole build is some 25 ms of work, cut into 13 steps of up to 5 ms); a new
+   * build starts when cells changed, at most every KERB_EVERY ms. @private
+   */
+  _kerbTick() {
+    if (this._kerbStage > 0) {
+      this._kerbStep();
+      return;
+    }
+    if (!this._kerbDirty) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._kerbAt < KERB_EVERY) return;
+    this._kerbAt = now;
+    this._kerbStep();
+  }
+
+  /**
+   * Compute the kerb map (see the header) over the whole window from the cells known now, all at once (`update`
+   * does the same in steps, one per frame).
    */
   buildKerb() {
+    if (this._kerbStage === 0) this._kerbStep();
+    while (this._kerbStage > 0) this._kerbStep();
+  }
+
+  /** The next step of a kerb map build; the first one starts it. @private */
+  _kerbStep() {
     const N = COVER_SIZE;
-    const half = N / 2;
     const NN = N * N;
     if (!this._grids) {
       this._grids = {
         road: new Float32Array(NN),
         pave: new Float32Array(NN),
         edge: new Float32Array(NN),
+        inner: new Float32Array(NN),
+        jxx: new Float32Array(NN),
+        jxz: new Float32Array(NN),
+        jzz: new Float32Array(NN),
+        blur: new Float32Array(NN),
         tmp: { f: new Float32Array(N), d: new Float32Array(N), v: new Int32Array(N), z: new Float32Array(N + 1) },
       };
     }
-    const { road, pave, edge, tmp } = this._grids;
+    const G = this._grids;
+    const stage = this._kerbStage;
+    this._kerbStage = stage + 1;
+    switch (stage) {
+      case 0:
+        this._kerbDirty = false;
+        this._kerbGather();
+        break;
+      case 1:
+        edt2d(G.road, N, G.tmp);
+        break;
+      case 2:
+        edt2d(G.pave, N, G.tmp);
+        break;
+      case 3:
+        edt2d(G.edge, N, G.tmp);
+        break;
+      case 4:
+        edt2d(G.inner, N, G.tmp);
+        break;
+      case 5: {
+        // Signed distances to the boundary between the cells (half a cell less than between their centres): the
+        // kerb field is + on the roadway and - on the land, the edge field + on open ground and - in a house or
+        // the water. A signed field is a plane across a straight kerb, which the smoothing below keeps.
+        const { road, pave, edge, inner } = G;
+        for (let i = 0; i < NN; i++) {
+          const r = Math.sqrt(road[i]);
+          const p = Math.sqrt(pave[i]);
+          road[i] = r === 0 ? 0.5 - p : p === 0 ? r - 0.5 : (r - p) * 0.5;
+          const e = Math.sqrt(edge[i]);
+          edge[i] = e === 0 ? 0.5 - Math.sqrt(inner[i]) : e - 0.5;
+        }
+        break;
+      }
+      case 6:
+        this._kerbTensor(G.road);
+        break;
+      case 7:
+      case 8:
+        this._kerbAlong(G.road, G.pave, (stage - 7) * (N >> 1), (stage - 6) * (N >> 1));
+        break;
+      case 9:
+        this._kerbTensor(G.edge);
+        break;
+      case 10:
+      case 11:
+        this._kerbAlong(G.edge, G.inner, (stage - 10) * (N >> 1), (stage - 9) * (N >> 1));
+        break;
+      default:
+        this._kerbWrite(G.pave, G.inner);
+        this._kerbStage = 0;
+        this.kerb.needsUpdate = true;
+        this.kerbBuilds++;
+    }
+  }
+
+  /** Copy the surface types of the window into the seed grids. @private */
+  _kerbGather() {
+    const N = COVER_SIZE;
+    const half = N / 2;
+    const { road, pave, edge, inner } = this._grids;
     const cx = this._cx;
     const cz = this._cz;
+    this._kerbCx = cx;
+    this._kerbCz = cz;
     const cellX = this._cellX;
     const cellZ = this._cellZ;
     const stamp = this._stamp;
@@ -399,11 +490,124 @@ export class CoverMap {
         road[li] = t === 1 || t === 5 ? 0 : INF; // seeds of the distance from the roadway: raised land, houses
         pave[li] = t === 2 || t === 4 ? 0 : INF; // from the pavement: roadway and decks
         edge[li] = t === 3 || t === 5 ? 0 : INF; // from open ground: houses and water
+        inner[li] = t === 3 || t === 5 ? INF : 0; // and back out of them (the inside of the edge)
       }
     }
-    edt2d(road, N, tmp);
-    edt2d(pave, N, tmp);
-    edt2d(edge, N, tmp);
+  }
+
+  /**
+   * The direction of a field (its structure tensor: the gradients squared, blurred), so that the smoothing can
+   * run along its lines; squared, the gradients of the two slopes of a ridge (the middle of a street) agree. @private
+   */
+  _kerbTensor(g) {
+    const N = COVER_SIZE;
+    const { jxx, jxz, jzz } = this._grids;
+    jxx.fill(0);
+    jxz.fill(0);
+    jzz.fill(0);
+    for (let z = 1; z < N - 1; z++) {
+      for (let x = 1; x < N - 1; x++) {
+        const i = z * N + x;
+        const gx = g[i + 1] - g[i - 1];
+        const gz = g[i + N] - g[i - N];
+        jxx[i] = gx * gx;
+        jxz[i] = gx * gz;
+        jzz[i] = gz * gz;
+      }
+    }
+    this._blur(jxx);
+    this._blur(jxz);
+    this._blur(jzz);
+  }
+
+  /**
+   * Smooth a field along its own lines (the kerbs, the house fronts), into `out`. Measured between cell centres,
+   * a kerb at a slant to the grid is a staircase and the distance to it ripples by some decimetres every few
+   * metres, which the long straight lines of the wheel tracks would show as waves. An average over 11 m along the
+   * line takes the ripple out (0.2 m to 0.04, tests/weather.test.js) and leaves the profile across it, the middle
+   * of a street included, as it is; a blur would round the middle of a narrow drive by most of a metre. Rows
+   * `zFrom` to `zTo` (the work is cut in two). @private
+   */
+  _kerbAlong(g, out, zFrom, zTo) {
+    const N = COVER_SIZE;
+    const M = N - 1;
+    const { jxx, jxz, jzz } = this._grids;
+    for (let z = zFrom; z < zTo; z++) {
+      for (let x = 0; x < N; x++) {
+        const i = z * N + x;
+        const a = jxx[i];
+        const b = jxz[i];
+        const c = jzz[i];
+        const r = Math.sqrt((a - c) * (a - c) + 4 * b * b);
+        if (!(r > 1e-6)) {
+          out[i] = g[i];
+          continue;
+        }
+        // the major axis (across the lines) at half the angle of (a - c, 2b); the lines run across it
+        const c2 = (a - c) / r;
+        const ct = Math.sqrt(Math.max(0, (1 + c2) * 0.5));
+        const st = (b < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (1 - c2) * 0.5));
+        const tx = -st;
+        const tz = ct;
+        let acc = 6 * g[i];
+        for (let k = 1; k <= 5; k++) {
+          const w = 6 - k;
+          for (let sgn = -1; sgn <= 1; sgn += 2) {
+            let px = x + sgn * k * tx;
+            let pz = z + sgn * k * tz;
+            px = px < 0 ? 0 : px > M ? M : px;
+            pz = pz < 0 ? 0 : pz > M ? M : pz;
+            const x0 = px | 0;
+            const z0 = pz | 0;
+            const fx = px - x0;
+            const fz = pz - z0;
+            const x1 = x0 < M ? x0 + 1 : x0;
+            const o0 = z0 * N;
+            const o1 = (z0 < M ? z0 + 1 : z0) * N;
+            const top = g[o0 + x0] + (g[o0 + x1] - g[o0 + x0]) * fx;
+            const bot = g[o1 + x0] + (g[o1 + x1] - g[o1 + x0]) * fx;
+            acc += w * (top + (bot - top) * fz);
+          }
+        }
+        out[i] = acc / 36;
+      }
+    }
+  }
+
+  /** Two passes of a 1-4-6-4-1 blur along both axes of the window (sigma 1.4 cells), edges clamped. @private */
+  _blur(g) {
+    const N = COVER_SIZE;
+    const b = this._grids.blur;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let z = 0; z < N; z++) {
+        const o = z * N;
+        for (let x = 0; x < N; x++) {
+          const x1 = x > 0 ? x - 1 : 0;
+          const x2 = x > 1 ? x - 2 : x1;
+          const x3 = x < N - 1 ? x + 1 : x;
+          const x4 = x < N - 2 ? x + 2 : x3;
+          b[o + x] = (g[o + x2] + g[o + x4] + 4 * (g[o + x1] + g[o + x3]) + 6 * g[o + x]) * 0.0625;
+        }
+      }
+      for (let z = 0; z < N; z++) {
+        const z1 = (z > 0 ? z - 1 : 0) * N;
+        const z2 = z > 1 ? (z - 2) * N : z1;
+        const z3 = (z < N - 1 ? z + 1 : z) * N;
+        const z4 = z < N - 2 ? (z + 2) * N : z3;
+        const o = z * N;
+        for (let x = 0; x < N; x++) {
+          g[o + x] = (b[z2 + x] + b[z4 + x] + 4 * (b[z1 + x] + b[z3 + x]) + 6 * b[o + x]) * 0.0625;
+        }
+      }
+    }
+  }
+
+  /** Write the smoothed signed fields into the texture (+ 0.5 m: the shader takes it off and clamps at 0). @private */
+  _kerbWrite(kerb, edge) {
+    const N = COVER_SIZE;
+    const half = N / 2;
+    const cx = this._kerbCx;
+    const cz = this._kerbCz;
     const out = this.kerbData;
     const k = 1 / KERB_STEP;
     for (let lz = 0; lz < N; lz++) {
@@ -413,15 +617,13 @@ export class CoverMap {
         const ix = cx - half + lx;
         const o = ((((ix % N) + N) % N) + row) * 4;
         const li = lx + lz * N;
-        out[o] = Math.min(255, Math.round(Math.sqrt(road[li]) * k));
-        out[o + 1] = Math.min(255, Math.round(Math.sqrt(pave[li]) * k));
-        out[o + 2] = Math.min(255, Math.round(Math.sqrt(edge[li]) * k));
+        const s = kerb[li];
+        out[o] = Math.max(0, Math.min(255, Math.round((s + 0.5) * k)));
+        out[o + 1] = Math.max(0, Math.min(255, Math.round((0.5 - s) * k)));
+        out[o + 2] = Math.max(0, Math.min(255, Math.round((edge[li] + 0.5) * k)));
         out[o + 3] = 255;
       }
     }
-    this.kerb.needsUpdate = true;
-    this._kerbDirty = false;
-    this.kerbBuilds++;
   }
 
   /**

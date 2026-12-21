@@ -159,6 +159,50 @@ describe.skipIf(!have)('nav on the real city', () => {
     }
   });
 
+  it('runs a green wave along Nevsky and one plan for each junction drawn as several nodes', () => {
+    const d = nav.signals.data;
+    // the lights of Nevsky, east to west: one common cycle, the greens following a car at about 48 km/h
+    // toward the Admiralty (two-way avenues: the wave runs toward the centre)
+    const seen = new Map();
+    for (let de = 0; de < g.edgeCount * 2; de++) {
+      if (d.deGroup[de] !== 0 || g.nameOf(de >> 1) !== 'Невский проспект') continue;
+      const n = g.endNode(de);
+      if (!seen.has(d.deCtl[de])) seen.set(d.deCtl[de], { c: d.deCtl[de], x: g.nodeX[n], z: g.nodeZ[n] });
+    }
+    const list = [...seen.values()].sort((a, b) => b.x - a.x);
+    expect(list.length).toBeGreaterThan(15);
+    let onWave = 0;
+    for (let i = 0; i + 1 < list.length; i++) {
+      const a = list[i];
+      const b = list[i + 1];
+      expect(d.cycle[a.c]).toBe(100);
+      const dist = Math.hypot(a.x - b.x, a.z - b.z);
+      const dt = (((d.offset[b.c] - d.offset[a.c]) % 100) + 100) % 100;
+      if (dt > 0 && dist / dt > 10 && dist / dt < 16) onWave++;
+    }
+    expect(onWave / (list.length - 1)).toBeGreaterThan(0.8);
+    // Vosstaniya square: Ligovsky northbound crosses Nevsky eastbound between the two carriageways of Nevsky;
+    // its light belongs to the plan of the square, and the link between the carriageways has no light of its own
+    const ctlNear = (x, z) => {
+      for (let n = 0; n < g.nodeCount; n++) if (Math.hypot(g.nodeX[n] - x, g.nodeZ[n] - z) < 4 && d.nodeCtl[n] >= 0) return d.nodeCtl[n];
+      return -1;
+    };
+    const square = ctlNear(2498, 876);
+    expect(square).toBeGreaterThanOrEqual(0);
+    expect(ctlNear(2525, 914)).toBe(square);
+    expect(ctlNear(2464, 852)).toBe(square);
+    let inner = 0;
+    for (let de = 0; de < g.edgeCount * 2; de++) {
+      if (!(g.deFlags[de] & DE.DRIVE) || g.nameOf(de >> 1) !== 'Невский проспект' || d.deCtl[de] !== square) continue;
+      const a = g.startNode(de);
+      if (d.nodeCtl[a] === square || Math.hypot(g.nodeX[a] - 2517, g.nodeZ[a] - 877) < 4) {
+        inner++;
+        expect(d.deGroup[de]).toBe(255);
+      }
+    }
+    expect(inner).toBeGreaterThan(0);
+  });
+
   it('finds vehicle routes that obey the rules', () => {
     const rng = new Rng(2024);
     const through = [];

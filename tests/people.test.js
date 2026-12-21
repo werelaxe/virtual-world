@@ -100,8 +100,8 @@ describe('figure geometry', () => {
       // crown, dark band and peak: a few dozen triangles, shown only for the peaked cap
       expect(peaked).toBeGreaterThan(20);
       expect(peaked).toBeLessThan(l === 1 ? 160 : 60);
+      // the baseball cap alone has no piece here (the shader draws it as a beanie)
       expect(visibleTriangles(f, FEAT.CAP) - plain).toBe(0);
-      expect(visibleTriangles(f, FEAT.TRICORN) - plain).toBe(0);
     }
   });
 

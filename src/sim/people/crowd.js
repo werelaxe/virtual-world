@@ -97,7 +97,11 @@ const CAR_EXT = 0.9;
 const _car = { x: 0, z: 0, fx: 0, fz: 1, hl: 0, hw: 0, px: 0, pz: 0 };
 /** The player's personal space: nobody stands or walks closer than this (m); nobody appears closer than SPAWN_CLEAR. */
 const PLAYER_SPACE = 0.72;
+/** ... and an open umbrella keeps its canopy (about 0.5 m round the hand) out of the player's face. */
+const UMB_SPACE = 0.36;
 const SPAWN_CLEAR2 = 2.5 * 2.5;
+/** Nobody stops to look or photograph within this of the player (squared, m²). */
+const STOP_CLEAR2 = 2.2 * 2.2;
 
 function reseed(r, seed) {
   r.seed = seed >>> 0;
@@ -1873,9 +1877,10 @@ export class Crowd {
       const dx = xi - this.px;
       const dz = zi - this.pz;
       const d2 = dx * dx + dz * dz;
-      if (d2 < PLAYER_SPACE * PLAYER_SPACE) {
+      const ps = this.umb[i] >= 0 ? PLAYER_SPACE + UMB_SPACE : PLAYER_SPACE;
+      if (d2 < ps * ps) {
         const d = Math.sqrt(d2);
-        const k = (PLAYER_SPACE - d) / (d > 1e-3 ? d : 1);
+        const k = (ps - d) / (d > 1e-3 ? d : 1);
         px += (d > 1e-3 ? dx : (i & 1) - 0.5) * k;
         pz += (d > 1e-3 ? dz : ((i >> 1) & 1) - 0.5) * k;
       }
@@ -2022,7 +2027,8 @@ export class Crowd {
       const ahead = dx * hx + dz * hz;
       if (ahead > 0 && ahead < look + 1) {
         const c = dx * rx + dz * rz;
-        const Wp = 0.7;
+        const u = this.umb[i] >= 0 ? UMB_SPACE : 0;
+        const Wp = 0.7 + u;
         if (c < Wp && c > -Wp) {
           let want = c > 0 ? c - Wp - 0.05 : c + Wp + 0.05;
           let room = lat + want < bHi - 0.1 && lat + want > bLo + 0.1;
@@ -2035,7 +2041,8 @@ export class Crowd {
             // stop short of the player's personal space (0.75 m); one who is already beside the player at a polite
             // distance (0.6 m and more to the side) goes on past slowly instead of freezing at their elbow
             const c2 = c * c;
-            const cap = c2 > 0.36 ? 0.5 : (ahead - Math.sqrt(0.5625 - c2)) * 1.2;
+            const r = 0.75 + u;
+            const cap = c2 > (0.6 + u) * (0.6 + u) ? 0.5 : (ahead - Math.sqrt(r * r - c2)) * 1.2;
             if (cap < vCap) vCap = cap;
           }
         }
@@ -2585,6 +2592,8 @@ export class Crowd {
     if (this._park && this._park.parkedAt(this.x[i], this.z[i], CAR_PAD, null)) return;
     // nobody stops where someone else already stands (a group stops together)
     if (this.leader[i] < 0 && this._crowded(i, 0.75)) return;
+    // nor right at the player (a photograph taken over their shoulder, a stop at their elbow)
+    if (this._hasPlayer && (this.x[i] - this.px) ** 2 + (this.z[i] - this.pz) ** 2 < STOP_CLEAR2) return;
     this.mode[i] = MODE.STAND;
     this.why[i] = why;
     this.timer[i] = t;

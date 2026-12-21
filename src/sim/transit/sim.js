@@ -643,6 +643,14 @@ export class TransitSim {
         vA = 0;
         why = WHY.LEADER;
       }
+    } else if (!cur.onConn && v.idx + 2 < run.des.length) {
+      // and one edge further when the next one is short (a link inside a junction drawn as several nodes): a
+      // queue standing in the junction reaches back over it
+      const de2 = run.des[v.idx + 2];
+      const d0 = run.cum[v.idx + 2] + g.laneStart(de2) - v.runS - v.def.frontRef;
+      if (d0 < 60 && v.occ.leader(de2, tram ? -1 : this._kerbLane(g, de2), g.laneStart(de2) - 0.01, v.id, _lead)) {
+        lim(_lead.speed, d0 + _lead.gap - 2.5 - 0.9 * v.v, WHY.LEADER);
+      }
     }
     if (tram && v.streetDe >= 0 && this.occStreets.leader(v.streetDe, v.streetLane, v.streetS, v.sid, _lead2)) {
       lim(_lead2.speed, _lead2.gap - 3 - 0.9 * v.v, WHY.LEADER);

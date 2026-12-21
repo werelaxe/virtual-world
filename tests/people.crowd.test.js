@@ -316,6 +316,48 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     expect(on.inside).toBeLessThan(Math.max(3, off.inside * 0.25));
   }, 120000);
 
+  it('keeps out of the personal space of a player standing on the Nevsky pavement at rush hour', () => {
+    const { crowd } = makeCrowd(59.9356, 30.3255, 18, 172);
+    const pl = crowd.ctx.player.position;
+    let near = 0;
+    let under = 0;
+    let minD = 9;
+    let stuck = 0;
+    for (let s = 0; s < 40 * 30; s++) {
+      if (s === 30) {
+        // the player steps right up to the nearest walker (0.3 m away): they must part, not walk through
+        let best = -1;
+        let bd = 1e9;
+        for (let i = 0; i < crowd.cap; i++) {
+          if (crowd.mode[i] !== MODE.WALK) continue;
+          const d = Math.hypot(crowd.x[i] - pl.x, crowd.z[i] - pl.z);
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        }
+        pl.x = crowd.x[best] + 0.3;
+        pl.z = crowd.z[best];
+      }
+      crowd.update(1 / 30);
+      if (s < 90) continue;
+      for (let i = 0; i < crowd.cap; i++) {
+        if (crowd.mode[i] === MODE.FREE) continue;
+        const d = Math.hypot(crowd.x[i] - pl.x, crowd.z[i] - pl.z);
+        if (d < 3) near++;
+        if (d < minD) minD = d;
+        if (d < 0.5) under++;
+        // nobody freezes at the player's elbow for long
+        if (d < 0.7 && crowd.mode[i] === MODE.WALK && crowd.blocked[i] > 6) stuck++;
+      }
+    }
+    crowd.dispose();
+    expect(near).toBeGreaterThan(500);
+    expect(under).toBe(0);
+    expect(minD).toBeGreaterThan(0.5);
+    expect(stuck).toBe(0);
+  }, 120000);
+
   it('runs a red light only over a narrow carriageway, never over an avenue', () => {
     const { crowd } = makeCrowd(59.9375, 30.3482, 13, 172);
     for (let s = 0; s < 30; s++) crowd.update(1 / 30);

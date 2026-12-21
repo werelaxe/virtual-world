@@ -454,6 +454,49 @@ describe.skipIf(!have)('traffic on the real city', () => {
     sim.dispose();
   }, 60000);
 
+  it('drains Vosstaniya square at the evening peak: no gridlock in the junction drawn as several nodes', () => {
+    const x = 2469;
+    const z = 1004;
+    const sig = nav.signals;
+    const d = sig.data;
+    let square = -1;
+    for (let n = 0; n < g.nodeCount && square < 0; n++) if (Math.hypot(g.nodeX[n] - 2498, g.nodeZ[n] - 876) < 4 && d.nodeCtl[n] >= 0) square = d.nodeCtl[n];
+    expect(square).toBeGreaterThanOrEqual(0);
+    const sim = new TrafficSim(nav, { seed: 5, capacity: 300 });
+    sim.isVisible = () => false;
+    sim.setClock(18, 349, { rain: 0 }, 1, {});
+    sim.setArea(x, z, 400);
+    sim.setPlayer(x, 0.15, z, false);
+    sig.time = 18 * 3600;
+    const dt = 1 / 20;
+    const prev = new Map();
+    const standing = new Map();
+    let passed = 0;
+    let greenWait = 0;
+    const into = (de) => d.deCtl[de] === square && (g.deFlags[de] & DE.DRIVE) !== 0;
+    for (let k = 0; k < 360 / dt; k++) {
+      sig.time += dt;
+      nav.occupancy.time += dt;
+      sim.step(dt);
+      if (k * dt < 60) continue;
+      for (const c of sim.cars) {
+        const p = prev.get(c.id);
+        if (p !== undefined && into(p) && c.cur.de !== p) passed++;
+        prev.set(c.id, c.cur.de);
+        // standing on an approach of the square while it shows green: the box ahead is full
+        if (into(c.cur.de) && !c.cur.onConn && c.v < 0.3 && sig.vehicle(c.cur.de) === LIGHT.GREEN) {
+          const w = (standing.get(c.id) || 0) + dt;
+          standing.set(c.id, w);
+          greenWait = Math.max(greenWait, w);
+        } else standing.set(c.id, 0);
+      }
+    }
+    sim.dispose();
+    // before the square was one plan with links that hold no car each: ~1900 cars an hour, 50 s on green
+    expect((passed * 3600) / 300).toBeGreaterThan(2300);
+    expect(greenWait).toBeLessThan(45);
+  }, 120000);
+
   it('is quiet at night and full at the peak', () => {
     const c = at(59.9356, 30.3255);
     const count = (hour) => {

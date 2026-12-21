@@ -80,8 +80,8 @@ function defineSettings(settings) {
     min: 0,
     max: 1.5,
     step: 0.05,
-    default: 0.8,
-    presets: { low: 0.4, medium: 0.6, high: 0.8, ultra: 1 },
+    default: 1,
+    presets: { low: 0.5, medium: 0.75, high: 1, ultra: 1 },
   });
   def({
     key: 'traffic.distance',
@@ -115,8 +115,8 @@ function defineSettings(settings) {
     min: 20,
     max: 400,
     step: 10,
-    default: 250,
-    presets: { low: 100, medium: 170, high: 250, ultra: 320 },
+    default: 300,
+    presets: { low: 100, medium: 200, high: 300, ultra: 380 },
   });
   def({
     key: 'traffic.parkedDensity',

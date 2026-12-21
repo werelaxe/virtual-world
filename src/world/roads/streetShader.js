@@ -244,8 +244,10 @@ const COLOR = /* glsl */ `
   if (sT == ${DECAL.TRACKBED}) {
     // winter (street.md 9.10): the trams keep their tracks swept, dark and wet, the rails shining; slush lies in
     // a ridge between the rails and on the strip between two tracks
-    float sRidge = sV == 1 ? 0.7 : 1.0 - smoothstep(0.3, 0.55, abs(sUv.y));
-    float sSl = sRidge * smoothstep(0.38, 0.62, vwNoise2(vec2(sUv.x * 0.45, sUv.y * 2.5) + sSeed) * 0.7 + sN * 0.3);
+    // (variant 1, the strip between two tracks, starts 1.1 m off the axis: its ridge is the middle of the strip)
+    float sAy = abs(sUv.y);
+    float sRidge = sV == 1 ? smoothstep(1.1, 1.45, sAy) : max(1.0 - smoothstep(0.3, 0.5, sAy), 0.6 * smoothstep(1.0, 1.25, sAy));
+    float sSl = sRidge * smoothstep(0.24, 0.46, vwNoise2(vec2(sUv.x * 0.07, sUv.y * 1.6) + sSeed) * 0.75 + sN * 0.25);
     sCol = mix(sCol, mix(sCol * 0.32, vec3(0.16, 0.14, 0.115) * (0.8 + 0.4 * sN), sSl), sSnow);
     stRough = mix(stRough, mix(0.25, 0.8, sSl), sSnow);
     stSky = max(stSky, 0.5 * sSnow * (1.0 - sSl));
