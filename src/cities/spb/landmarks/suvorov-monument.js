@@ -86,7 +86,8 @@ export function build(k, env) {
     g.lathe({ profile: [[0.12, 1.08], [0.13, 1.25], [0.1, 1.4], [0.04, 1.5], [0, 1.52]], segments: 8 });
     g.lathe({ profile: [[0.16, 1.08], [0.17, 1.18], [0, 1.18]], segments: 10, x: 0.22, z: -0.15 });
     g.pop();
-    g.push().at(f.handL[0] + 0.05, f.handL[1] - 0.1, f.handL[2] + 0.05).rotY(70).rotX(-12);
+    // the round shield stands up at his left side, its face turned out over the altar
+    g.push().at(f.handL[0] + 0.12, f.handL[1] - 0.1, f.handL[2] + 0.05).rotY(-15).rotZ(-72);
     g.lathe({ profile: [[0, 0.09], [0.45, 0.06], [0.58, 0.0], [0.6, -0.04], [0, -0.04]], segments: g.seg(18, 10), x: 0, y: 0, z: 0 });
     g.pop();
   }

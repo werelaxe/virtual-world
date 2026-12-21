@@ -98,7 +98,8 @@ function wig(g, F, S, R) {
  * functions of the angle), `ease` (figure heights; the fullness), `folds` (count), `amp` (fold depth, figure
  * heights), `seed`, `arms: [-1, 1]` (the arms it covers), `flare` (the hem spreads on the plinth), `fur` (a
  * rolled fur edge on the hem and the fronts: Catherine's ermine), `collar` (a turned-down collar round the top),
- * `roll` (the thickness of the gathered top edge, figure heights; default 0.008).
+ * `roll` (the thickness of the gathered top edge, figure heights; default 0.008), `neck: false` (no cloth over
+ * the shoulders up to the neck), `neckR` (figure heights).
  * Returns the rows drawn.
  */
 export function cloakDrape(g, F, S, R, o) {
@@ -204,6 +205,25 @@ export function cloakDrape(g, F, S, R, o) {
     }
     rows.push(row);
     cav.push(cr);
+  }
+  // where the cloak hangs from the shoulders the cloth lies over them up to the neck: one more row above the
+  // first, drawn in to the neck (a small lip where the top edge is lower, never a zero-area strip)
+  if (o.neck !== false) {
+    const row0 = rows[0], lip = [], lipCav = [];
+    for (let j = 0; j <= U; j++) {
+      const th = ths[j];
+      const w = smooth(0.7, 0.8, topF(th));
+      const y = row0[j][1] + mix(0.004, 0.03, w) * H;
+      const ax = axis(y);
+      const rr0 = Math.hypot(row0[j][0] - axis(row0[j][1])[0], row0[j][2] - axis(row0[j][1])[1]);
+      const rr = mix(rr0 - 0.008 * H, (o.neckR || 0.058) * H, w);
+      let p = [ax[0] + rr * Math.sin(th), y, ax[1] + rr * Math.cos(th)];
+      p = lerp3(p, S.spine(p), smooth(H * 0.5, H * 0.72, p[1]));
+      lip.push(p);
+      lipCav.push(0.1);
+    }
+    rows.unshift(lip);
+    cav.unshift(lipCav);
   }
   grid(g, F, rows, { closed: false, flip: true, cav });
   if (r >= 1) {
