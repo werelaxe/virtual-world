@@ -21,8 +21,8 @@ import {
 const RES = [
   { torsoY: [0.47, 0.56, 0.66, 0.76, 0.81, 0.85], tU: 8, headU: 6, headV: 5, limbU: 5, armSt: 0, legSt: 0, hand: 0, foot: 0, hair: 0, skirtU: 10, skirtV: 3, face: 0 },
   { torsoY: [0.47, 0.53, 0.6, 0.68, 0.75, 0.8, 0.845], tU: 10, headU: 9, headV: 7, limbU: 6, armSt: 1, legSt: 1, hand: 1, foot: 1, hair: 1, skirtU: 16, skirtV: 5, face: 1 },
-  { torsoY: [0.465, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.71, 0.74, 0.77, 0.79, 0.81, 0.83, 0.85], tU: 16, headU: 16, headV: 12, limbU: 9, armSt: 2, legSt: 2, hand: 2, foot: 2, hair: 2, skirtU: 40, skirtV: 12, face: 2 },
-  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 26, headV: 26, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 22, face: 3 },
+  { torsoY: [0.465, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.71, 0.74, 0.77, 0.79, 0.81, 0.83, 0.85], tU: 16, headU: 24, headV: 20, limbU: 9, armSt: 2, legSt: 2, hand: 2, foot: 2, hair: 2, skirtU: 40, skirtV: 12, face: 2 },
+  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 44, headV: 40, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 22, face: 3 },
 ];
 
 /** Detail step for a level of the Geo: `detail` 'low' (default) | 'medium' | 'high' ('full'). -1 = far. */
@@ -639,7 +639,8 @@ function headDims(S) {
 /** Monotone row mapping: more rows across the face. */
 function phiOf(t, face = 0) {
   // with a carved face, the rows crowd between the chin and the eyes (lips, nostrils, the sockets)
-  const ks = face >= 2 ? [[0, -Math.PI / 2], [0.1, -1.15], [0.22, -0.95], [0.6, -0.2], [0.78, 0.45], [1, Math.PI / 2]] : [[0, -Math.PI / 2], [0.12, -1.12], [0.72, 0.4], [1, Math.PI / 2]];
+  // (two thirds of the rows between the chin and the brow: a row every 5 mm of a 2 m figure at the high detail)
+  const ks = face >= 2 ? [[0, -Math.PI / 2], [0.07, -1.2], [0.14, -1.0], [0.72, 0.3], [0.84, 0.7], [1, Math.PI / 2]] : [[0, -Math.PI / 2], [0.12, -1.12], [0.72, 0.4], [1, Math.PI / 2]];
   for (let i = 1; i < ks.length; i++) if (t <= ks[i][0]) return ks[i - 1][1] + ((t - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0])) * (ks[i][1] - ks[i - 1][1]);
   return Math.PI / 2;
 }
@@ -688,6 +689,61 @@ function beardAt(th, Y, curl) {
   return Math.max(below * (1 - lips) * (1 - 0.85 * near) * (0.09 + 0.05 * c), mous);
 }
 
+const gs = (dx, sx, dy, sy) => Math.exp(-((dx / sx) ** 2 + (dy / sy) ** 2));
+
+/**
+ * The carved face (medium and high detail): displacement `d` (figure heights, along the skull normal) and cavity
+ * `cv` at (`th` angle from the front, `at` = |th|, `Y` -1 chin .. 1 crown). A classical face: the brow ridge
+ * arching over sockets cut deep at their inner upper corner, an eyeball with the upper lid as a ridge and its
+ * crease, a straight Greek nose from the brow without a dip, its wings and nostrils, a short upper lip with a
+ * cupid's bow, the mouth line, a full lower lip over a groove, a firm round chin, cheekbones with a soft hollow
+ * under them. `cv` above 1 darkens the stone itself (the sockets, the nostrils, the mouth line): carved marble
+ * keeps these in shade even in the sun, which is what makes a face read at 8 m.
+ */
+function carvedFace(th, at, Y) {
+  // the brow: an arch over each eye, lower over the root of the nose, fading at the temples
+  const browY = 0.15 + 0.045 * smooth(0.05, 0.34, at) - 0.07 * smooth(0.42, 0.75, at);
+  const brow = 0.0052 * Math.exp(-(((Y - browY) / 0.065) ** 2)) * smooth(0.78, 0.42, at) * (0.75 + 0.25 * smooth(0.04, 0.2, at));
+  // the socket under it: deepest at the inner upper corner, by the root of the nose
+  const sock = -0.0078 * gs(at - 0.31, 0.15, Y - 0.04, 0.1) - 0.0032 * gs(at - 0.19, 0.06, Y - 0.08, 0.06);
+  // the eyeball, the upper lid over it as a ridge, the crease above the lid, the lower lid soft
+  const ball = 0.0042 * gs(at - 0.32, 0.085, Y - 0.025, 0.055);
+  const lidU = 0.0011 * gs(at - 0.32, 0.1, Y - 0.06, 0.022);
+  const crease = -0.001 * gs(at - 0.32, 0.11, Y - 0.095, 0.02);
+  const lidL = 0.0005 * gs(at - 0.32, 0.09, Y + 0.025, 0.02);
+  // the nose: straight from the brow (no dip at the root), the ridge narrow, the tip rounder, the underside cut back
+  // to the lip; the wings and the nostrils under them
+  const ridge = Y > 0.14 ? 0 : Y > -0.31 ? mix(0.36, 1, (0.14 - Y) / 0.45) : Y > -0.4 ? Math.cos(((Y + 0.31) / -0.09) * Math.PI * 0.5) : 0;
+  const nose = 0.0118 * ridge * Math.exp(-((th / mix(0.06, 0.105, smooth(0.0, -0.33, Y))) ** 2));
+  const wings = 0.0042 * gs(at - 0.115, 0.05, Y + 0.345, 0.045);
+  const nostril = -0.0016 * gs(at - 0.07, 0.03, Y + 0.39, 0.02);
+  // the furrow from the wing of the nose to the corner of the mouth
+  const furrow = -0.0012 * gs(at - mix(0.17, 0.25, clamp((-0.38 - Y) / 0.18, 0, 1)), 0.035, Y + 0.47, 0.09);
+  // the lips: a short upper lip with a cupid's bow, the mouth line, a full lower lip, the groove under it
+  const bow = 1 - 0.35 * Math.exp(-((th / 0.045) ** 2));
+  const lipU = 0.0032 * gs(th, 0.2, Y + 0.505, 0.045) * bow;
+  const mouth = -0.0018 * gs(th, 0.19, Y + 0.552, 0.018);
+  const corner = -0.0014 * gs(at - 0.2, 0.035, Y + 0.55, 0.035);
+  const lipL = 0.0036 * gs(th, 0.16, Y + 0.605, 0.045);
+  const groove = -0.0016 * gs(th, 0.2, Y + 0.685, 0.035);
+  const chin = 0.0058 * gs(th, 0.22, Y + 0.8, 0.1);
+  // cheekbones high and outward, the cheek soft under them
+  const cheek = 0.0034 * gs(at - 0.6, 0.18, Y + 0.1, 0.13) - 0.0012 * gs(at - 0.55, 0.15, Y + 0.42, 0.12);
+  const temple = -0.002 * gs(at - 0.95, 0.2, Y - 0.2, 0.2);
+  const d = brow + sock + ball + lidU + crease + lidL + nose + wings + nostril + furrow + lipU + mouth + corner + lipL + groove + chin + cheek + temple;
+  // the shade: in the socket round the eyeball (not on it), in the crease, the nostrils, the mouth line, the
+  // corners of the mouth and under the lower lip
+  const shade = clamp(-sock / 0.0078, 0, 1) * (1 - 0.65 * clamp(ball / 0.003, 0, 1));
+  const cv = 1.55 * shade
+    + 0.9 * clamp(-crease / 0.001, 0, 1)
+    + 1.5 * clamp(-nostril / 0.0016, 0, 1)
+    + 1.45 * clamp(-mouth / 0.0018, 0, 1)
+    + 0.7 * clamp(-corner / 0.0014, 0, 1)
+    + 0.5 * clamp(-groove / 0.0016, 0, 1)
+    + 0.35 * clamp(-furrow / 0.0012, 0, 1);
+  return { d, cv };
+}
+
 /**
  * The head: an oval with a face (brow, eye sockets and eyeballs, nose, cheekbones, lips, chin), ears, and at low
  * resolution the hair on the same surface. Returns the hair style it drew (or null).
@@ -710,7 +766,7 @@ export function head(g, F, S, R, o) {
     for (let j = 0; j < U; j++) {
       const u = j / U;
       // more columns across the face
-      let th = TAU * u - (face >= 2 ? 0.62 : 0.4) * Math.sin(TAU * u);
+      let th = TAU * u - (face >= 3 ? 0.76 : face >= 2 ? 0.68 : 0.4) * Math.sin(TAU * u);
       if (th > Math.PI) th -= TAU;
       const X = Math.sin(th) * cp, Zf = Math.cos(th) * cp;
       // base: jaw narrows, chin forward, the back of the skull fuller
@@ -723,27 +779,14 @@ export function head(g, F, S, R, o) {
       if (face >= 1 && fw > 0) {
         const at = Math.abs(th);
         const ex = (a, s) => Math.exp(-(a * a) / (s * s));
-        // nose: from the bridge to the tip, cut off under the tip
-        const ramp = Y > 0.16 ? 0 : Y > -0.32 ? mix(0.28, 1, (0.16 - Y) / 0.48) : Y > -0.42 ? ((Y + 0.42) / 0.1) * 0.9 : 0;
-        const nose = 0.0105 * ramp * ex(th, mix(0.085, 0.14, smooth(-0.1, -0.36, Y)));
-        d += nose;
         if (face >= 2) {
-          // the brow overhangs deep sockets (what makes a face read from the street), the lips are one soft
-          // mound with a thin line across it, the chin is firm
-          const brow = 0.004 * ex(Y - 0.17, 0.075) * smooth(0.8, 0.3, at);
-          const sock = -0.006 * Math.exp(-(((at - 0.33) / 0.16) ** 2 + ((Y - 0.03) / 0.12) ** 2));
-          const ball = 0.0026 * Math.exp(-(((at - 0.33) / 0.09) ** 2 + ((Y - 0.02) / 0.07) ** 2));
-          const cheek = 0.0024 * Math.exp(-(((at - 0.56) / 0.2) ** 2 + ((Y + 0.17) / 0.15) ** 2));
-          const lipU = 0.0018 * Math.exp(-((th / 0.22) ** 2 + ((Y + 0.5) / 0.07) ** 2));
-          const lipL = 0.0022 * Math.exp(-((th / 0.18) ** 2 + ((Y + 0.6) / 0.06) ** 2));
-          const mouth = -0.0008 * Math.exp(-((th / 0.17) ** 2 + ((Y + 0.552) / 0.03) ** 2));
-          const chin = 0.0045 * Math.exp(-((th / 0.23) ** 2 + ((Y + 0.8) / 0.12) ** 2));
-          const temple = -0.002 * Math.exp(-(((at - 0.95) / 0.2) ** 2 + ((Y - 0.2) / 0.2) ** 2));
-          d += brow + sock + ball + cheek + lipU + lipL + mouth + chin + temple;
-          // the shade of the sockets under the brow, a thin line between the lips, the nostrils: a dark patch under
-          // the nose would read as an open mouth from the street
-          cv += clamp(-sock / 0.006, 0, 1) * 0.5 + (Math.abs(Y + 0.552) < 0.03 && at < 0.15 ? 0.25 : 0) + (Y < -0.4 && Y > -0.44 && at < 0.12 ? 0.12 : 0);
+          const f = carvedFace(th, at, Y);
+          d += f.d;
+          cv += f.cv;
         } else {
+          // nose: from the bridge to the tip, cut off under the tip
+          const ramp = Y > 0.16 ? 0 : Y > -0.32 ? mix(0.28, 1, (0.16 - Y) / 0.48) : Y > -0.42 ? ((Y + 0.42) / 0.1) * 0.9 : 0;
+          d += 0.0105 * ramp * ex(th, mix(0.085, 0.14, smooth(-0.1, -0.36, Y)));
           d += 0.0025 * ex(Y + 0.78, 0.14) * ex(th, 0.25) - 0.002 * Math.exp(-(((at - 0.33) / 0.18) ** 2 + ((Y - 0.03) / 0.14) ** 2));
         }
         d *= fw;

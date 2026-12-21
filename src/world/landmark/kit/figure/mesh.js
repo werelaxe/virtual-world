@@ -140,14 +140,17 @@ export class Finish {
     let occ = clamp(cav, 0, 1) * 0.62 + (up < 0 ? -up * 0.14 : 0);
     const ao = clamp(this.ao * (1 - occ), 0.18, 1);
     c[7] = Math.round(ao * 255);
-    const rgb = this.rgb;
+    // a cavity above 1 (the eye sockets, the nostrils, the mouth line of a carved face) is also kept in shade in
+    // direct light: it darkens the stone itself, not only the ambient light
+    const deep = cav > 1 ? 1 - 0.5 * clamp(cav - 1, 0, 1) : 1;
+    const rgb = deep < 1 ? [this.rgb[0] * deep, this.rgb[1] * deep, this.rgb[2] * deep] : this.rgb;
     if (this.stone) {
       // faint grey weathering: streaks run down, deeper in the cavities and on what faces the sky
       const nz = noise3(p[0] * this.s, p[1] * this.s * 0.35, p[2] * this.s);
       const w = clamp(0.1 * nz + 0.3 * cav + 0.05 * (up > 0 ? up : 0), 0, 0.42);
-      c[4] = Math.round(rgb[0] + (128 - rgb[0]) * w);
-      c[5] = Math.round(rgb[1] + (127 - rgb[1]) * w);
-      c[6] = Math.round(rgb[2] + (120 - rgb[2]) * w);
+      c[4] = Math.round(rgb[0] + (128 * deep - rgb[0]) * w);
+      c[5] = Math.round(rgb[1] + (127 * deep - rgb[1]) * w);
+      c[6] = Math.round(rgb[2] + (120 * deep - rgb[2]) * w);
     } else if (this.metal) {
       // bronze: green-dark in the cavities, rubbed brighter where it stands out and faces up
       const nz = noise3(p[0] * this.s, p[1] * this.s, p[2] * this.s);
@@ -156,6 +159,10 @@ export class Finish {
       c[4] = Math.round(clamp(rgb[0] * (1 - 0.35 * green) + 46 * worn, 0, 255));
       c[5] = Math.round(clamp(rgb[1] * (1 - 0.12 * green) + 8 * green + 38 * worn, 0, 255));
       c[6] = Math.round(clamp(rgb[2] * (1 - 0.18 * green) + 22 * worn, 0, 255));
+    } else if (deep < 1) {
+      c[4] = Math.round(rgb[0]);
+      c[5] = Math.round(rgb[1]);
+      c[6] = Math.round(rgb[2]);
     }
     const i = g.vert(p[0], p[1], p[2], n[0], n[1], n[2], u, v);
     c[4] = r0;

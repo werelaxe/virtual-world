@@ -338,8 +338,10 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
     yBot,
     range: coat ? [0.27, TAU - 0.27] : null,
     ease: (coat ? 0.012 : long ? 0.008 : 0.006) * H,
-    fall: long ? 0.22 : 0.3,
-    hullK: long ? 0.85 : 0.6,
+    // a long gown hangs as one skirt: it bridges between the legs completely and falls almost plumb from the
+    // hips and from the advanced knee (a cloth that comes back in round the shins reads as trousers)
+    fall: long ? 0.06 : 0.3,
+    hullK: long ? 1 : 0.6,
     flare: long ? 0.12 : coat ? 0.04 : 0.08,
     folds,
     hemWave: long ? 0.014 * H : 0.008 * H,
