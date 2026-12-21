@@ -154,8 +154,10 @@ export function build(k, env) {
   const Q = {
     grey: k.mat(k.KIND.polished, '#5C6064'),
     greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55 }),
-    crimson: k.mat(k.KIND.polished, '#7A3B3F'),
-    marble: k.mat(k.KIND.marble, '#E6E2D8'),
+    // night (life.md §10.2): the dark crimson quartzite stays a deep red under the wash; at the full weight it
+    // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
+    crimson: k.mat(k.KIND.polished, '#7A3B3F', { flood: 0.5 }),
+    marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
     bronze: k.mat(k.KIND.bronze, '#3A3830'),
   };
 
@@ -166,7 +168,7 @@ export function build(k, env) {
   tier(g, [[5.5, 0.9], [5.5, 1.1], [5.35, 1.2], [5.3, 2.1], [5.45, 2.2], [5.5, T1], [4.4, T1]]);
 
   /* the crimson Shoksha quartzite: the body with the reliefs, and the plinths of the four virtues */
-  g.mat(Q.crimson).flood(1);
+  g.mat(Q.crimson);
   tier(g, [[4.4, T1], [4.35, T1 + 0.25], [4.2, T1 + 0.4], [4.15, T1 + 0.55], [4.15, T2 - 0.6], [4.35, T2 - 0.35], [4.55, T2 - 0.12], [4.55, T2], [3.4, T2]]);
   // four reliefs: the square in December 1825 (front, to the cathedral), the cholera riot of 1831, the code of
   // laws of 1832, the railway bridge of 1851 [S:W]
@@ -196,7 +198,7 @@ export function build(k, env) {
   }
 
   /* the white marble: the upper oval with a bronze garland band, its cornice, the plinth of the statue */
-  g.mat(Q.marble).flood(1.1);
+  g.mat(Q.marble);
   tier(g, [[3.4, T2], [3.3, T2 + 0.25], [3.15, T2 + 0.4], [3.1, TOP - 1.15], [3.22, TOP - 0.95], [3.22, TOP - 0.85], [3.1, TOP - 0.8], [3.1, TOP - 0.55], [3.4, TOP - 0.35], [3.55, TOP - 0.12], [3.55, TOP], [0, TOP]], 0.66);
   if (!g.far) {
     g.mat(Q.bronze).flood(1.3);

@@ -58,6 +58,10 @@ SOLID_MAN_MADE = {"chimney", "obelisk", "column", "flagpole", "mast", "monument"
 SOLID_HISTORIC = {"monument", "memorial", "column", "obelisk", "city_gate", "triumphal_arch", "ruins", "ship", "tomb",
                   "wayside_cross", "wayside_shrine", "cannon"}
 FOOTPRINT_SIMPLIFY = 0.03
+#: amenities whose untyped building (`building=yes`) is sized like that building kind: a public toilet is a
+#: one-storey pavilion, not the 3..5 storeys of an untyped town house (way 684995898 on Senate Square, 188 m2,
+#: rose to an 18.5 m black box). Only the volume follows; the stored `k` stays the building tag.
+AMENITY_VOLUME_KINDS = {"toilets": "toilets"}
 
 
 def _footprints(geom) -> list[Polygon]:
@@ -84,6 +88,14 @@ def _shape_metrics(poly: Polygon) -> dict:
     depth = w if fill > 0.7 else min(w, 2.3 * area / max(per, 1e-6))
     return {"area": area, "depth": depth, "compact": (h / max(w, 1e-6)) < 1.6 and fill > 0.6,
             "slab": fill > 0.85 and h / max(w, 1e-6) >= 2.5 and not poly.interiors, "courtyard": bool(poly.interiors)}
+
+
+def _volume_kind(b: dict) -> str:
+    """The kind whose defaults size the volume of building `b`: its building tag, or for an untyped building
+    with an amenity of `AMENITY_VOLUME_KINDS` that amenity's kind."""
+    if b["k"] == "yes":
+        return AMENITY_VOLUME_KINDS.get(b["tags"].get("amenity"), "yes")
+    return b["k"]
 
 
 def _solid_by_tags(tags: dict, k: str, is_part: bool) -> bool:
@@ -660,8 +672,8 @@ def run(city: City, cache: Cache, log=print) -> None:
             era = guess_era(b["k"], lv_hint, style, attached=bool(neigh[k]), courtyard=m["courtyard"],
                             slab=m["slab"], area=m["area"], ar=tg.get("ar"))
         b["era"] = era
-        b["vol"] = resolve_volume(tg, b["k"], era, style, depth=m["depth"], area=m["area"], compact=m["compact"],
-                                  oid=b["id"], is_part=False, neighbour_levels=nb_lv,
+        b["vol"] = resolve_volume(tg, _volume_kind(b), era, style, depth=m["depth"], area=m["area"],
+                                  compact=m["compact"], oid=b["id"], is_part=False, neighbour_levels=nb_lv,
                                   religious=b["k"] in RELIGIOUS or b["tags"].get("amenity") == "place_of_worship")
         b["solid"] = _solid_by_tags(b["tags"], b["k"], False)
         b["nw"] = b["solid"] or _too_thin_for_windows(b["g"], b["vol"])

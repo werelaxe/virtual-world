@@ -29,8 +29,9 @@
  * would drain (its cars drive off, the ones that should replace them start far away and turn off on the way).
  * Twice a second the sim compares the cars on each stretch within `NEAR_R` of the player with the life.md
  * density of that stretch, and feeds the stretches that lack cars: a car appears on the stretch itself when
- * that spot is out of sight, else upstream of it on the straight way in (behind the player, or beyond the
- * visible distance ahead), so that it drives into the empty stretch. A stretch within `INNER_R` that has drained
+ * that spot is out of sight and the car then drives into sight, else upstream of it (the ways in, nearest and
+ * straightest first: behind the player, round the corner, or beyond the visible distance ahead), so that it
+ * drives into the empty stretch. A stretch within `INNER_R` that has drained
  * (beyond a red light) is fed even while queues elsewhere hold the near stretches' share (up to DRAINED_OVER
  * times it), preferably by a turn in from an approach that has green. The extra cars are balanced by taking
  * away unseen ones far from the player (the ordinary excess rule; at the cap a fed car takes the place of the
@@ -68,10 +69,14 @@ export const WHY = Object.freeze({ FREE: 0, LEADER: 1, LIGHT: 2, JUNCTION: 3, RO
 const NEAR_R = 220;
 /** ... and this inner part is checked on its own, so that a queue further off does not hide an empty street. */
 const INNER_R = 100;
-/** Feeding spawns: never closer to the player than this, at most this many hops / metres upstream. */
+/**
+ * Feeding spawns: never closer to the player than this, at most this many hops / metres upstream, and at most
+ * this many ways in tried for one car (a square or a roundabout upstream is a tangle of short edges in sight).
+ */
 const FEED_MIN_D = 30;
-const FEED_HOPS = 5;
+const FEED_HOPS = 7;
 const FEED_UPSTREAM = 420;
+const FEED_EDGES = 32;
 /**
  * A drained stretch within INNER_R is fed while all near stretches hold less than this times their share (the
  * queues at red lights near the player hold the rest of it).
@@ -286,6 +291,7 @@ export class TrafficSim {
     this._isNear = new Uint8Array(8192);
     /** While filling an arrival at random: leave the near stretches (`_fillNear` did them) alone. */
     this._skipNear = false;
+    this._drainFeed = false;
     this._defW = new Float64Array(1024);
     this._defTotal = 0;
     this._netMissing = 0;
@@ -319,8 +325,12 @@ export class TrafficSim {
     this._occBudget = 0;
     /** The next step is an arrival (`arrive()`): the near stretches are filled afresh. */
     this._arrive = false;
-    /** Upstream chain of the current feed (see `_feed`). */
-    this._chain = new Int32Array(FEED_HOPS + 1);
+    /** The ways upstream of the current feed, breadth first (see `_feed`): edge, parent entry, hops, metres. */
+    this._fqDe = new Int32Array(FEED_EDGES);
+    this._fqPar = new Int16Array(FEED_EDGES);
+    this._fqHop = new Uint8Array(FEED_EDGES);
+    this._fqDist = new Float32Array(FEED_EDGES);
+    this._fqScore = new Float32Array(FEED_EDGES);
     /** Called when a car appears (`(car) => void`), e.g. to cache colours. */
     this.onSpawn = null;
     /** Called when a car is removed. */
@@ -485,7 +495,15 @@ export class TrafficSim {
     let standing = 0;
     for (const c of this.cars) {
       const k = this._candIdx[c.cur.de];
-      if (c.fed && this.time - c.fedT > 40) c.fed = false;
+      // (a car fed along a way keeps counting while it is on that way, up to two minutes: else the feeding goes
+      // on behind a jam upstream and only lengthens it)
+      const routed = c.route !== null && c.routeI < c.routeN;
+      if (c.fed && this.time - c.fedT > (routed ? 120 : 40)) c.fed = false;
+      if (c.fed && routed) {
+        // still on its way to the stretch it was fed for (not counted for the ones it passes)
+        inFlight++;
+        continue;
+      }
       if (k < 0) {
         if (c.fed) inFlight++;
         continue;
@@ -534,9 +552,12 @@ export class TrafficSim {
     // ... those are fed as well, up to DRAINED_OVER times the share of the near stretches as a whole; cars
     // standing in the queues are not counted there (a queue packs a stretch's cars many times denser than
     // moving traffic does, and the cross street that has green turns cars into the drained stretch)
+    // ... and the cars already on their way there cover what they lack (also when a jam holds them up)
     const moving = have - standing + inFlight;
-    const drained = net < 1 && innerMiss >= 1.5 && moving < wantAll * DRAINED_OVER;
-    if (drained) net = Math.min(innerMiss, wantAll * DRAINED_OVER - moving);
+    const drained = net < 1 && innerMiss - inFlight >= 1.5 && moving < wantAll * DRAINED_OVER;
+    if (drained) net = Math.min(innerMiss - inFlight, wantAll * DRAINED_OVER - moving);
+    // (fed then only by ways that have green now: a car fed behind a red light would only join the queue)
+    this._drainFeed = drained;
     const innerOnly = netIn >= 1 || drained;
     let total = 0;
     for (let i = 0; i < N; i++) {
@@ -576,9 +597,9 @@ export class TrafficSim {
 
   /**
    * Try to put one car somewhere in the area (or on `forceDe`, out of sight and at least `minD` from the
-   * player). @returns {boolean}
+   * player; with `ahead`, only where the way on along that stretch comes into sight). @returns {boolean}
    */
-  _spawnOne(initial, forceDe = -1, minD = 0) {
+  _spawnOne(initial, forceDe = -1, minD = 0, ahead = false) {
     const g = this.g;
     const r = this.rng;
     const de = forceDe >= 0 ? forceDe : this._pickCandidate(r.next());
@@ -604,11 +625,16 @@ export class TrafficSim {
     if (d > (forceDe >= 0 ? this.effRadius * 1.2 : this.effRadius)) return false;
     if (minD > 0 && Math.hypot(_S.x - this.px, _S.z - this.pz) < minD) return false;
     if (!initial && this.isVisible && this.isVisible(_S.x, _S.y, _S.z) && !this._hidden(_S.x - _S.hx * (L / 2), _S.y, _S.z - _S.hz * (L / 2), _S.hx, _S.hz, L)) return false;
+    // fed for the part of the stretch in sight: a car put down beyond that part (behind the player, say) would
+    // count for the stretch and drive away unseen
+    if (ahead && !this._seenAhead(de, lane, s, s1 + 4)) return false;
     // room: nobody from L + 8 m behind to 8 m ahead, in this lane
     const back = L + 8;
     if (this.occ.leader(de, lane, s - back, -1, _info)) {
       const rear = _info.gap + (s - back);
       if (rear < s + 8) return false;
+      // a car fed for a drained stretch does not join a standing queue: it would not get there
+      if (this._drainFeed && forceDe >= 0 && rear < s + 40 && _info.speed < 1.5) return false;
     }
     // and no car of mine (other edges, other lanes) where its body would stand
     {
@@ -638,6 +664,18 @@ export class TrafficSim {
     c.cur.report(this.occ, c.id, c.v);
     if (this.onSpawn) this.onSpawn(c);
     return true;
+  }
+
+  /** True when some point of lane `lane` of `de` from `s0` on to `s1` is in sight (sampled every 12 m). */
+  _seenAhead(de, lane, s0, s1) {
+    if (!this.isVisible) return false;
+    const g = this.g;
+    const off = g.laneOffset(de, lane);
+    for (let q = s0 + 6; q <= s1; q += 12) {
+      g.sample(de, q, off, _S2, 1);
+      if (this.isVisible(_S2.x, _S2.y, _S2.z)) return true;
+    }
+    return false;
   }
 
   /**
@@ -816,31 +854,40 @@ export class TrafficSim {
       if (this._defW[mid] < x) lo = mid + 1;
       else hi = mid;
     }
-    let de = this._candDe[this._nearC[lo]];
-    let dist = 0;
-    const chain = this._chain;
-    for (let hop = 0; hop <= FEED_HOPS && dist < FEED_UPSTREAM; hop++) {
-      chain[hop] = de;
-      for (let t = 0; t < 2; t++) {
-        if (!this._spawnOne(false, de, FEED_MIN_D)) continue;
-        // the way to the stretch it was fed for: the edges of the chain after this one
+    const de0 = this._candDe[this._nearC[lo]];
+    // a stretch partly in sight is fed where its cars then drive into sight
+    const ahead0 = this._seenAhead(de0, 0, g.laneStart(de0) - 6, g.stopS(de0));
+    for (let t = 0; t < 2; t++) if (this._spawnOne(false, de0, FEED_MIN_D, ahead0)) return true;
+    // upstream: the drivable ways into it, breadth first, at each node the straightest first; at lights an
+    // approach that has green now comes first (a turn in from the cross street while the avenue behind waits at
+    // red: else the car would only join that queue)
+    const qDe = this._fqDe;
+    const qPar = this._fqPar;
+    const qHop = this._fqHop;
+    const qDist = this._fqDist;
+    const qScore = this._fqScore;
+    const sig = this.signals;
+    qDe[0] = de0;
+    qPar[0] = -1;
+    qHop[0] = 0;
+    qDist[0] = 0;
+    let tail = 1;
+    for (let head = 0; head < tail; head++) {
+      const de = qDe[head];
+      if (head > 0 && this._spawnOne(false, de, FEED_MIN_D)) {
+        // the way to the stretch it was fed for: the edges after this one, up to the stretch
         const c = this.cars[this.cars.length - 1];
-        if (hop > 0) {
-          if (!c.route || c.route.length < FEED_HOPS + 1) c.route = new Int32Array(FEED_HOPS + 1);
-          for (let h = hop - 1, q = 0; h >= 0; h--, q++) c.route[q] = chain[h];
-          c.routeN = hop;
-          c.routeI = 0;
-        }
+        const n = qHop[head];
+        if (!c.route || c.route.length < FEED_HOPS) c.route = new Int32Array(FEED_HOPS);
+        for (let k = qPar[head], q = 0; k >= 0; k = qPar[k], q++) c.route[q] = qDe[k];
+        c.routeN = n;
+        c.routeI = 0;
         return true;
       }
-      // upstream: the drivable way into the start of this stretch that runs straightest into it; at lights an
-      // approach that has green now comes first (a turn in from the cross street while the avenue behind
-      // waits at red: else the car would only join that queue)
+      if (qHop[head] >= FEED_HOPS || qDist[head] >= FEED_UPSTREAM) continue;
       const node = g.startNode(de);
-      const sig = this.signals;
-      let best = -1;
-      let bestScore = Infinity;
-      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const first = tail;
+      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1] && tail < FEED_EDGES; p++) {
         const inc = g.adj[p] ^ 1;
         if (inc === (de ^ 1) || inc === de) continue;
         const f = g.deFlags[inc];
@@ -849,16 +896,27 @@ export class TrafficSim {
         const tn = Math.abs(g.turn(inc, de));
         const st = sig ? sig.vehicle(inc) : LIGHT.NONE;
         const stop = st === LIGHT.RED || st === LIGHT.RED_AMBER || st === LIGHT.AMBER;
-        if (tn > (st === LIGHT.GREEN ? 2.2 : 0.9)) continue;
+        if (tn > 2.2) continue;
+        if (stop && this._drainFeed) continue;
+        let seen = false;
+        for (let k = 0; k < tail && !seen; k++) seen = qDe[k] === inc;
+        if (seen) continue;
+        // in order of score (insertion among this node's ways in)
         const score = tn + (stop ? 3 : 0);
-        if (score < bestScore) {
-          bestScore = score;
-          best = inc;
+        let k = tail++;
+        while (k > first && qScore[k - 1] > score) {
+          qDe[k] = qDe[k - 1];
+          qScore[k] = qScore[k - 1];
+          k--;
         }
+        qDe[k] = inc;
+        qScore[k] = score;
       }
-      if (best < 0) break;
-      dist += g.edgeLen[de >> 1];
-      de = best;
+      for (let k = first; k < tail; k++) {
+        qPar[k] = head;
+        qHop[k] = qHop[head] + 1;
+        qDist[k] = qDist[head] + g.edgeLen[qDe[k] >> 1];
+      }
     }
     return false;
   }

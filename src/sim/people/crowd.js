@@ -10,7 +10,9 @@
  *   an arch or the metro; surplus people are taken away where nobody looks.
  * - **How they walk**: a `WalkCursor` each; keep right at a personal distance from the line; slow behind slower
  *   people or overtake on the left; sidestep oncoming people to the right; stop rather than walk through anyone
- *   (the player included). Lateral moves are rate-limited, so nothing jitters.
+ *   (the player included). Lateral moves are rate-limited, so nothing jitters. Cars parked on the walking line
+ *   (a parking lane inside the pavement's band, yards, lanes shared with cars) are passed at the side through
+ *   `ctx.world.traffic.parkedAt` when the traffic system is there (`_cars`).
  * - **Crossings**: stop at the kerb, register as waiting (`occupancy.crossWait`, cars stop at zebras), cross on
  *   the pedestrian green (90 % comply on the main streets, 60 % on quiet ones when the road is empty, and only over
  *   a carriageway of two lanes or so: nobody runs the red over Liteyny or Nevsky), at zebras and on quiet streets
@@ -2310,7 +2312,10 @@ export class Crowd {
     let lo = this._lo + 0.3;
     let hi = this._hi - 0.3;
     if (lo > hi) lo = hi = (lo + hi) * 0.5;
-    const first = Math.abs(left - latT) <= Math.abs(right - latT) ? left : right;
+    // the side inside the band first (else the nearer one)
+    const inL = left >= lo && left <= hi;
+    const inR = right >= lo && right <= hi;
+    const first = inL !== inR ? (inL ? left : right) : Math.abs(left - latT) <= Math.abs(right - latT) ? left : right;
     const second = first === left ? right : left;
     let pick = NaN;
     for (let k = 0; k < 2 && pick !== pick; k++) {
@@ -2322,10 +2327,12 @@ export class Crowd {
       // another car there (both sides of a yard lane): not this way
       this.carProbes++;
       if (T.parkedAt(px, pz, CAR_PAD - 0.1, null)) continue;
-      // beyond the band only where the ground is free (not a wall, the water, a lawn)
+      // beyond the band only where the ground is free (not a wall, the water, a lawn; not out onto the carriageway
+      // from a pavement)
       if ((cand < lo || cand > hi) && this.places) {
         const b = this.places.blockedAt(px, pz);
         if (b === BLOCK.BUILDING || b === BLOCK.WATER || b === BLOCK.LAWN) continue;
+        if (b === BLOCK.ROADWAY && this.places.blockedAt(xi, zi) === BLOCK.FREE) continue;
       }
       pick = cand;
     }

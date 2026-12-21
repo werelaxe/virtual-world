@@ -50,12 +50,20 @@ function pent(r) {
   return kitOrder(pts);
 }
 
+/**
+ * Night (life.md §10.2): the needle is grey granite and must read a step darker than the pale plaster of the
+ * station and the hotel round the square, not white. Under the full floodlight weight it rose to the soft cap of
+ * the plaster walls (luma 0.70 against 0.68 for the station); the granite takes about a third of it (the gilded
+ * star keeps the kit's spot). [E], tuned on the night pictures.
+ */
+const FLOOD = { needle: 0.3, granite: 0.38, steps: 0.32 };
+
 function materials(k) {
   const K = k.KIND;
   return {
-    granite: k.mat(K.polished, '#7B7E80', { pattern: k.PATTERN.ashlar, param: 60 }),
-    steps: k.mat(K.stone, '#6E7173'),
-    needle: k.mat(K.polished, '#868A8C', { pattern: k.PATTERN.ashlar, param: 180 }),
+    granite: k.mat(K.polished, '#7B7E80', { pattern: k.PATTERN.ashlar, param: 60, flood: FLOOD.granite }),
+    steps: k.mat(K.stone, '#6E7173', { flood: FLOOD.steps }),
+    needle: k.mat(K.polished, '#868A8C', { pattern: k.PATTERN.ashlar, param: 180, flood: FLOOD.needle }),
     bronze: k.mat(K.bronze, '#4A4433'),
     gold: k.M.gold,
   };

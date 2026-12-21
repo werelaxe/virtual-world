@@ -540,10 +540,14 @@ export const GENERALS = [
 /** The general at the end of wing `side` on his pedestal. */
 export function generals(g, k, Q, side) {
   if (g.far) return;
+  // Night (life.md §10.2): pedestal() sets its own material, so a `.flood()` before it was lost and the red granite
+  // took the full wash: a flat salmon block (sRGB 0.68 0.40 0.26) brighter than the bronze. The weight lives in the
+  // material; about half keeps it a dark polished red under the colonnade's light. [E], tuned on the night picture.
+  const granite = { ...Q.graniteRed, aux: Math.round(0.5 * 127.5) };
   for (const o of GENERALS.filter((v) => v.side === side)) {
     g.push().at(o.x, 0, o.z);
-    g.mat(Q.graniteRed).flood(0.9);
-    const p = pedestal(g, k, { w: 2.5, d: 2.5, h: 4.4, steps: 2, mat: Q.graniteRed, text: { text: o.text, h: 0.2, mat: Q.letters, at: 0.5 } });
+    g.mat(granite);
+    const p = pedestal(g, k, { w: 2.5, d: 2.5, h: 4.4, steps: 2, mat: granite, text: { text: o.text, h: 0.2, mat: Q.letters, at: 0.5 } });
     g.mat(Q.statue).flood(1.4);
     g.push().at(0, p.top, 0);
     g.box({ w: 1.6, h: 0.18, d: 1.6 });

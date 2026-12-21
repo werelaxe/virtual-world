@@ -799,10 +799,12 @@ void vvSurface() {
         vvRough = 0.12;
         float bowl = d1 < lr * 1.9 ? d1 / (lr * 1.9) : d2 < lr * 1.5 ? d2 / (lr * 1.5) : 2.0;
         if (bowl < 1.0) {
-          // a reflector bowl: chrome, darker towards its rim, with faint facet rings
-          vvAlbedo = vec3(0.34, 0.35, 0.37) * (1.0 - 0.45 * bowl) * (0.85 + 0.15 * step(0.5, fract(bowl * 5.0)));
-          vvMetal = 1.0;
-          vvRough = 0.14;
+          // a reflector bowl: chrome, darker towards its rim, with faint facet rings. Seen through the cover
+          // and its own facets it mirrors a blur of sky, street and housing, not the clear blue sky: a little
+          // rougher, partly diffuse, with a warm grey that offsets the blue of the sky reflection
+          vvAlbedo = vec3(0.33, 0.315, 0.29) * (1.0 - 0.45 * bowl) * (0.85 + 0.15 * step(0.5, fract(bowl * 5.0)));
+          vvMetal = 0.75;
+          vvRough = 0.3;
         }
         // the projector lens: dark glass in a chrome ring; at night a bright core that falls off to its rim
         // (values kept within what the bloom handles: a point of light in the lamp, not a white disc)
@@ -813,9 +815,9 @@ void vvSurface() {
           vvMetal = 0.2;
           vvEmit += beam * lowBeam * (0.35 + 3.2 * k * k * k);
         } else if (d1 < lr + 0.007) {
-          vvAlbedo = vec3(0.5);
-          vvMetal = 1.0;
-          vvRough = 0.1;
+          vvAlbedo = vec3(0.46, 0.44, 0.41);
+          vvMetal = 0.85;
+          vvRough = 0.26;
         }
         if (d2 < lr * 0.55) { vvAlbedo = vec3(0.06); vvRough = 0.05; vvEmit += beam * lowBeam * 0.55; }
         // the bowls catch a little of the light at night, the housing stays dark (night exposure is high: more
@@ -865,7 +867,8 @@ void vvSurface() {
             vvMetal = 0.8;
             vvRough = 0.2;
           }
-          if (abs(ax - gw) < 0.012 || abs(abs(gy) - 1.0) * T3.w < 0.012) { vvAlbedo = vec3(0.45); vvMetal = 1.0; vvRough = 0.15; }
+          // the chrome surround: brushed a little, else it draws a bright blue frame of mirrored sky by day
+          if (abs(ax - gw) < 0.012 || abs(abs(gy) - 1.0) * T3.w < 0.012) { vvAlbedo = vec3(0.44, 0.425, 0.4); vvMetal = 0.85; vvRough = 0.27; }
           vec2 bq = vec2(P.x / 0.055, (P.y - T3.z) / 0.035);
           if (length(bq) < 1.0) { vvAlbedo = vec3(0.6); vvMetal = 1.0; vvRough = 0.1; }
         }

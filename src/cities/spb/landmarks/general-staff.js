@@ -22,7 +22,12 @@ export const meta = {
   ground: 'curb',
   radius: 290,
   height: 36,
-  flood: { color: '#FFE2B8', strength: 1.0 },
+  // life.md §10.2 (facade washed, warm). The yellow wall under the full 3000 K light rose to the soft cap with
+  // its blue all but gone (sRGB 0.92 0.75 0.44): a neon yellow beside the cream and grey-green Winter Palace.
+  // The yellow of the paint is warm enough by itself: a neutral 4000 K light (the column's, still in the city's
+  // 3000-4000 K) and a lower wash keep it a warm yellow a step under the palace. [E], tuned on the night
+  // pictures.
+  flood: { color: '#FFF1DC', strength: 0.6 },
   studio: { detail: [1.5, 16, 6, 62, 12, 6] },
 };
 
@@ -166,7 +171,8 @@ export function build(k, env) {
     copper: k.mat(K.bronze, COPPER),
     roof: M.roof(ROOF),
   };
-  mat.coffers = k.withPattern(mat.trim, 'coffers', 14);
+  // the vault of the arch brighter than the walls at night (life.md §10.2) [E]
+  mat.coffers = { ...k.withPattern(mat.trim, 'coffers', 14), aux: Math.round(1.35 * 127.5) };
 
   const win = g.far
     ? null

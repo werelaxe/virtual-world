@@ -229,7 +229,10 @@ export function build(k, env) {
   // the four granite blocks at the corners of the second step (mapped as parts)
   if (!g.far) for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) g.box({ w: 0.95, h: 0.75, d: 0.95, x: sx * 4.58, y: 1.066, z: sz * 4.58 });
 
-  g.mat(M.graniteRed).flood(1);
+  // the pedestal is the same red granite, unpolished: under the full wash it read a pale salmon pink brighter
+  // than the shaft; a little less light keeps it the warm red of the stone (night only) [E]
+  const graniteRed = { ...M.graniteRed, aux: Math.round(0.75 * 127.5) };
+  g.mat(graniteRed);
   // plinth 6.3 m square
   g.box({ w: 6.3, h: 1.0, d: 6.3, y: 1.6, open: 'b' });
   // bronze base moulding: torus and cavetto, from 3.0 to 2.75 m half width
@@ -237,7 +240,7 @@ export function build(k, env) {
   if (g.far) g.box({ w: 6.0, h: 0.6, d: 6.0, y: 2.6, open: 'b' });
   else squareMould(g, [[3.0, 2.6], [3.0, 2.68], [3.06, 2.78], [3.04, 2.88], [2.92, 2.95], [2.82, 3.02], [2.78, 3.12], [2.75, 3.2]]);
   // the die
-  g.mat(M.graniteRed);
+  g.mat(graniteRed);
   g.box({ w: 5.5, h: 3.8, d: 5.5, y: 3.2, open: 'tb' });
   // the reliefs on the four faces (palace, right = 53.5°, arch, left = 233.5°)
   const sides = ['palace', 'right', 'arch', 'left'];
@@ -247,7 +250,7 @@ export function build(k, env) {
     g.pop();
   }
   // cornice 7.0 to 7.7 m, projecting to 6.3 m
-  g.mat(M.graniteRed);
+  g.mat(graniteRed);
   if (g.far) g.box({ w: 6.3, h: 0.7, d: 6.3, y: 7.0 });
   else squareMould(g, [[2.75, 7.0], [2.82, 7.06], [2.86, 7.16], [2.98, 7.3], [3.1, 7.44], [3.15, 7.52], [3.15, 7.7], [2.86, 7.7]]);
   // attic: two steps to 8.6 m
@@ -286,8 +289,12 @@ export function build(k, env) {
   }
 
   // the polished monolith: smooth, tapering with entasis, no flutes
-  // life.md §10.2: four narrow beams, the angel (weight 2, below) the brightest thing on the square
-  g.mat(M.granitePolished).flood(0.6);
+  // life.md §10.2: four narrow beams, the angel (weight 2, below) the brightest thing on the square. The beams
+  // rise from the corners of the square round the column (where the candelabra stand, 45° + 90° i): each paints
+  // a soft vertical band of warm light up the red granite, strongest at the foot; between the bands the stone
+  // stays a deep polished red. One even weight made the shaft a flat painted red. Weights [E], tuned on the
+  // night pictures.
+  g.mat(M.granitePolished).flood(0.45);
   const shaft = [];
   const R0 = 1.83, R1 = 1.585, y0 = 10.0, H = 25.6;
   const nProf = g.far ? 3 : 12;
@@ -295,7 +302,13 @@ export function build(k, env) {
     const t = i / nProf;
     shaft.push([k.entasis(R0, R1, t), y0 + t * H]);
   }
-  g.lathe({ profile: shaft, segments: g.seg(64, 28, 8), crease: 60 });
+  const beamW = (a01, t) => {
+    const m = (((a01 * 360 - 45) % 90) + 90) % 90;
+    const d = Math.min(m, 90 - m); // degrees from the nearest beam axis
+    const beam = Math.exp(-((d / 17) ** 2));
+    return { aux: Math.round((0.22 + 0.6 * beam) * (1.12 - 0.42 * t) * 127.5) };
+  };
+  g.lathe({ profile: shaft, segments: g.seg(96, 32, 8), crease: 60, paint: g.far ? undefined : beamW });
   // astragal
   g.mat(M.bronze).flood(1.1);
   g.torus({ R: R1 + 0.02, r: 0.1, y: 35.5, segments: g.seg(48, 24, 8), tube: g.seg(6, 4, 3) });

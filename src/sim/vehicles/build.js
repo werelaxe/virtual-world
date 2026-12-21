@@ -232,13 +232,27 @@ function topRounding(b) {
   const top = b.top;
   return top.map((p, i) => {
     if (p[2] === 1 || i === 0 || i === top.length - 1) return 0;
-    const a = top[i - 1];
-    const c = top[i + 1];
-    const s1 = (p[1] - a[1]) / Math.max(1e-6, p[0] - a[0]);
-    const s2 = (c[1] - p[1]) / Math.max(1e-6, c[0] - p[0]);
-    if (Math.abs(s2 - s1) < 0.3) return 0;
-    return Math.min(0.2, 0.4 * (p[0] - a[0]), 0.4 * (c[0] - p[0]));
+    const bend = topBend(b, i);
+    // a gentle bend (a few degrees: the bonnet falling to the nose) is rounded too, else it shows as a band
+    // across the reflections; it gets no stations of its own (see `stations`), the ones there sample the arc
+    if (bend < GENTLE_BEND) return 0;
+    return Math.min(0.2, 0.4 * (p[0] - top[i - 1][0]), 0.4 * (top[i + 1][0] - p[0]));
   });
+}
+
+/** Slope bends below this are left as they are; from it up to `STATION_BEND` they are rounded without stations. */
+const GENTLE_BEND = 0.05;
+const STATION_BEND = 0.3;
+
+/** How much the silhouette's slope changes at point `i` of `top`. */
+function topBend(b, i) {
+  const top = b.top;
+  const a = top[i - 1];
+  const p = top[i];
+  const c = top[i + 1];
+  const s1 = (p[1] - a[1]) / Math.max(1e-6, p[0] - a[0]);
+  const s2 = (c[1] - p[1]) / Math.max(1e-6, c[0] - p[0]);
+  return Math.abs(s2 - s1);
 }
 
 /**
@@ -307,6 +321,19 @@ function section(b, info, u) {
   const pShoulder = [hw - 0.003, yShoulder];
   // the crown of the roof, bonnet and boot lid: an arc from p7 to the centre line, not one flat strip
   const pCrown = [p7[0] * 0.5, p7[1] + crown * 0.78];
+  let p67 = bulge(p6, p7, 0.4, 0.008 + 0.016 * g);
+  if (g < 1) {
+    // over the bonnet and the boot lid (g = 0) the top from p6 to the centre line is one parabola: the bulge of
+    // the roof edge would ripple it there (a flat step and a dip), and the paint mirrors every ripple
+    const yC = p7[1] + crown;
+    const par = (q) => {
+      const k = clamp01(q[0] / p6[0]);
+      return yC - (yC - p6[1]) * k * k;
+    };
+    pCrown[1] += (par(pCrown) - pCrown[1]) * (1 - g);
+    p7[1] += (par(p7) - p7[1]) * (1 - g);
+    p67 = [p67[0], p67[1] + (par(p67) - p67[1]) * (1 - g)];
+  }
   const ring = [
     [0, yb],
     [Math.max(0.05, hw - 0.3), yb],
@@ -318,7 +345,7 @@ function section(b, info, u) {
     pBelt,
     bulge(pBelt, p6, 0.5, 0.012 * g),
     p6,
-    bulge(p6, p7, 0.4, 0.008 + 0.016 * g),
+    p67,
     p7,
     pCrown,
     [0, p7[1] + crown],
@@ -336,7 +363,7 @@ function stations(b, info, lod) {
     add(p[0]);
     // the rounded bends of the silhouette get a station at each end of their arc (the point itself is the middle)
     const w = info.rounds ? info.rounds[i] : 0;
-    if (w > 0.05) {
+    if (w > 0.05 && topBend(b, i) >= STATION_BEND) {
       add(p[0] - w);
       add(p[0] + w);
     }
@@ -518,6 +545,8 @@ function loftBody(soup, b, info, lod) {
         nz += n[2];
       }
     }
+    // on the centre line the mirrored half must get the same normal: no crease down the middle of the bonnet
+    if (secs[i].ring[j][0] === 0) nx = 0;
     const l = Math.hypot(nx, ny, nz) || 1;
     return [(flip * nx) / l, (flip * ny) / l, (flip * nz) / l];
   };

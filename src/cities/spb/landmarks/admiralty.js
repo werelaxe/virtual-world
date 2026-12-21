@@ -68,6 +68,20 @@ function materials(k) {
   };
 }
 
+/**
+ * The materials of the wings and their porticos at night: life.md §10.2 wants the spire and the tower colonnade
+ * brilliantly lit and the wings dim. At the full weight the yellow wings rose to the soft cap of the floodlight
+ * and read a neon orange (sRGB 0.89 0.69 0.34) as bright as the tower. The cap and the night exposure flatten the
+ * wash (a third of it still left them at 0.61 luma against 0.70), so the wings take an eighth: a dim warm ochre
+ * (luma 0.44) under the tower (0.69). Night only: the weight is the floodlight's. [E], tuned on the night pictures.
+ */
+const WING_FLOOD = 0.12;
+
+function wingMats(Q) {
+  const dim = (m, w) => ({ ...m, aux: Math.round(w * 127.5) });
+  return { ...Q, wall: dim(Q.wall, WING_FLOOD), rustic: dim(Q.rustic, WING_FLOOD), trim: dim(Q.trim, WING_FLOOD * 1.3), sculpt: dim(Q.sculpt, WING_FLOOD * 1.5), plinth: dim(Q.plinth, WING_FLOOD) };
+}
+
 /** The outline in kit order, the portico runs found, the wall moved back behind each portico. */
 function plan(env) {
   const o = env.outline();
@@ -151,7 +165,7 @@ function groupsOf(P) {
 function wings(g, k, Q, P) {
   // outer and yard runs as separate open paths, so the yards get cheap windows
   const groups = groupsOf(P);
-  g.mat(Q.wall).flood(1).ao(1);
+  g.mat(Q.wall).ao(1);
   for (const grp of groups) {
     const draw = () =>
       g.facade({
@@ -225,7 +239,7 @@ function porticos(g, k, Q, P) {
     // the frame: x along the run, +z out of the risalit front (the OSM line), the wall at z = -set
     const set = p.set;
     // podium: the ground storey brought forward under the columns
-    g.mat(Q.rustic).flood(0.9);
+    g.mat(Q.rustic);
     g.facade({
       path: [[-len / 2, 0], [len / 2, 0]],
       y: 0,
@@ -241,7 +255,7 @@ function porticos(g, k, Q, P) {
     g.mat(Q.plinth);
     g.box({ w: len - 0.1, h: 0.05, d: set, y: GROUND + 0.4 - 0.05, z: -set / 2, open: 'b' });
     // the columns and the pediment
-    g.mat(Q.trim).flood(1);
+    g.mat(Q.trim);
     const w = len - 2.4;
     const pr = portico(g, k, {
       x: 0, z: -set, w, n: p.n, depth: set - 0.95, order: 'doric', h: COL_H, d: COL_D, floor: GROUND + 0.4,
@@ -252,7 +266,7 @@ function porticos(g, k, Q, P) {
     });
     // a relief in the tympanum of the big porticos
     if (p.n === 12 && g.near) {
-      g.mat(Q.sculpt).flood(1.1);
+      g.mat(Q.sculpt);
       g.push().at(0, pr.entTop + 0.05, pr.zf - 0.08);
       g.withLod('mid', () => {
         const R = rng(Math.round(Math.abs(r.mid[0] * 7 + r.mid[1] * 3)));
@@ -522,8 +536,10 @@ function pavilionMarks(g, k, Q) {
 
 /* ----------------------------------------------------------------------------------------- far level */
 
-function buildFar(g, k, Q, P) {
-  g.mat(Q.wall).flood(1);
+function buildFar(g, k, Q0, P) {
+  // the wings and porticos dim (wingMats), the tower below in the full light
+  let Q = wingMats(Q0);
+  g.mat(Q.wall);
   // the city faces with shader windows, the yard walls plain
   for (const grp of groupsOf(P)) {
     if (grp.o) {
@@ -575,6 +591,7 @@ function buildFar(g, k, Q, P) {
     g.pop();
   }
   // the tower as solids: cube, attic, colonnade, clock storey, gilded dome, lantern, spire with the ship
+  Q = Q0;
   const W = 30.2, D = 23.7, ZF = 11.9;
   g.mat(Q.wall);
   g.box({ w: W, h: 18, d: D, x: 0.1, z: ZF - D / 2, open: 'b' });
@@ -603,9 +620,10 @@ export function build(k, env) {
   const Q = materials(k);
   const P = plan(env);
   if (g.far) return buildFar(g, k, Q, P);
-  wings(g, k, Q, P);
+  const Qw = wingMats(Q);
+  wings(g, k, Qw, P);
   roofs(g, Q);
-  porticos(g, k, Q, P);
+  porticos(g, k, Qw, P);
   tower(g, k, Q);
   pavilionMarks(g, k, Q);
   return g;

@@ -44,6 +44,13 @@ const CORNICE = { ent: 18.5, entH: 2.5, cor: 21.0, par: 22.0 };
  * @param {Object} mat `{ wall, rustic, trim, plinth, copper, roof, coffers }`
  * @param {{ring: number[][]}|null} second outline of the second arch (`102048766`), kit order
  */
+/**
+ * Night (life.md §10.2): the chariot on top is lit from below by its own spots, so that the dark copper group
+ * reads against the night sky instead of a black cut-out; the vault of the arch is lit brighter than the walls
+ * (its coffers carry their own weight, general-staff.js). [E]
+ */
+const CHARIOT_FLOOD = 1.9;
+
 export function buildArch(k, g, mat, second) {
   firstArch(k, g, mat);
   if (second) secondArch(k, g, mat, second.ring);
@@ -69,7 +76,7 @@ function firstArch(k, g, mat) {
     g.mat(mat.trim);
     k.box(g, { w: A.x1 - A.x0 + 0.6, h: A.entH, d: 0.8, x: (A.x0 + A.x1) / 2, y: A.ent, z: A.zf + 0.3, open: 'kb' });
     for (const pc of piers) for (const s of [-1, 1]) k.box(g, { w: A.colD, h: A.colH, d: A.colD, x: pc + s * colOff, y: A.ped, z: A.zf + A.colZ, open: 'b' });
-    g.mat(mat.copper);
+    g.mat(mat.copper).flood(CHARIOT_FLOOD);
     g.push().at(A.cx, A.attic, 0.4);
     k.quadriga(g, { h: 3.1, horses: 6, spread: 9, attendants: true });
     g.pop();
@@ -227,7 +234,7 @@ function firstArch(k, g, mat) {
     g.pop();
   }
   // the chariot of Glory facing the palace
-  g.push().mat(mat.copper).at(A.cx, A.attic, 0.4);
+  g.push().mat(mat.copper).flood(CHARIOT_FLOOD).at(A.cx, A.attic, 0.4);
   k.box(g, { w: 12.5, h: 0.5, d: 7.5, y: 0, z: 1.2, open: 'b' });
   g.push().at(0, 0.5, 0);
   k.quadriga(g, {

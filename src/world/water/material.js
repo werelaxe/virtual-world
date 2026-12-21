@@ -269,7 +269,12 @@ void main() {
   float dFar = glitter(max(H.y, 0.0), 0.012 + 1.1 * rms);
   float spec = mix(dNear, dFar, haze) * (0.02 + 0.98 * pow(max(1.0 - dot(V, H), 0.0), 5.0));
   spec /= 4.0 * max(nv, 0.08) * max(L.y, 0.12);
-  col += uSunColor * uSunIntensity * sunVis * min(spec, 12.0) * (1.0 - iceCover);
+  // At night the light is the moon, which the night exposure lifts so that moonlit streets read; its glitter
+  // then came out as a flat white plate (the ceiling of 12) as bright as the floodlit palaces. In life the moon's
+  // path on the Neva is a faint silver band, many times dimmer than a floodlit facade: a lower ceiling and
+  // strength at night. [E], tuned on the August night picture over the Strelka.
+  float specMax = mix(12.0, 2.0, uNight);
+  col += uSunColor * uSunIntensity * sunVis * min(spec, specMax) * mix(1.0, 0.3, uNight) * (1.0 - iceCover);
 
   // ---- lamps of the embankments shimmering along the banks
   float lampBand = uLampsOn * exp(-max(shore, 0.0) / 7.0) * (1.0 - iceCover);

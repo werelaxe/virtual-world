@@ -16,6 +16,10 @@ import { hourFactor, carFactor, weatherFactor, kerbOccupancy, dayOfWeek, monthOf
 import { parkedOnEdge, parkingRows, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 import { TrafficSim, carsOverlap, overlapDepth, WHY } from '../src/sim/traffic/sim.js';
 import { ParkedRows } from '../src/sim/traffic.js';
+import { Occlusion } from '../src/sim/traffic/occlusion.js';
+import { QueryStore } from '../src/world/query.js';
+import { buildItemGrid } from '../src/world/geom/grid.js';
+import { LIGHT } from '../src/sim/nav/const.js';
 
 describe('traffic clock', () => {
   it('knows the days of 2026', () => {
@@ -61,6 +65,45 @@ describe('traffic clock', () => {
     expect(carsOverlap(a, { x: 0, z: -2.5, bx: 1, bz: 0, L: 4.4, W: 1.8 })).toBe(true);
     expect(carsOverlap(a, { x: 0, z: -3.5, bx: 1, bz: 0, L: 4.4, W: 1.8 })).toBe(false);
     expect(overlapDepth(a, { ...a, z: -4.0 })).toBeGreaterThan(0.2);
+  });
+});
+
+describe('traffic occlusion', () => {
+  // a 20 x 20 m house 15 m high, a second one in another tile, and a 1.2 m railing
+  const store = new QueryStore(250);
+  const box = (id, ox, oz, x0, z0, x1, z1, foot = 0, top = 15) => {
+    const s = new Float32Array([x0, z0, x1, z0, foot, top, x1, z0, x1, z1, foot, top, x1, z1, x0, z1, foot, top, x0, z1, x0, z0, foot, top]);
+    store.addSolids(id, ox, oz, s, buildItemGrid(s, 4, 6, 0, 1, 2, 2, 8), null, null);
+  };
+  box('b:1', 0, 0, 100, -50, 120, -30);
+  box('b:2', 500, -500, 0, 0, 30, 10);
+  box('rail', 0, 0, 0, 10, 50, 10.1, 0, 1.2);
+  const occ = new Occlusion(() => store);
+
+  it('hides behind a house, not beside it, over it or behind a railing', () => {
+    expect(occ.blocked(90, 1.7, -40, 130, 1, -40)).toBe(true);
+    expect(occ.blocked(90, 1.7, -60, 130, 1, -60)).toBe(false);
+    expect(occ.blocked(90, 40, -40, 130, 30, -40)).toBe(false); // over the roof from the air
+    expect(occ.blocked(90, 40, -40, 130, 0.5, -40)).toBe(true); // down through it
+    expect(occ.blocked(25, 1.7, 0, 25, 1, 20)).toBe(false); // a railing is no wall
+  });
+
+  it('follows a ray across tiles', () => {
+    expect(occ.blocked(515, 1.7, -520, 515, 1.0, -480)).toBe(true);
+    expect(occ.blocked(480, 1.7, -520, 560, 1.0, -470)).toBe(true);
+    expect(occ.blocked(-100, 1.7, 100, 400, 1, -400)).toBe(false);
+    expect(occ.blocked(300, 1.7, -300, 515, 1, -495)).toBe(true);
+  });
+
+  it('calls a car hidden only when all of its body is', () => {
+    const cam = { x: 90, y: 1.7, z: -40 };
+    expect(occ.bodyHidden(cam, 130, 0, -40, 0, -1, 4.5)).toBe(true);
+    expect(occ.bodyHidden(cam, 130, 0, -90, 0, -1, 4.5)).toBe(false);
+    // its rear in the shadow of the house, its front out beyond the corner
+    expect(occ.blocked(cam.x, cam.y, cam.z, 130, 1.35, -77.75)).toBe(true);
+    expect(occ.bodyHidden(cam, 130, 0, -80, 0, -1, 4.5)).toBe(false);
+    // no collision data yet: nothing is hidden
+    expect(new Occlusion(() => null).bodyHidden(cam, 130, 0, -40, 0, -1, 4.5)).toBe(false);
   });
 });
 
@@ -292,7 +335,124 @@ describe.skipIf(!have)('traffic on the real city', () => {
     // rare, shallow overlaps where the graph's junction geometry is tight (known issue): bounded
     expect(overlaps / samples).toBeLessThan(1.5);
     expect(deep / samples).toBeLessThan(0.6);
+    sim.dispose();
   }, 120000);
+
+  /** The cars on the stretches within the inner ring and what those stretches should hold (sim internals). */
+  function innerRing(sim, f) {
+    let want = 0;
+    let n = 0;
+    for (let i = 0; i < sim._nearN; i++) {
+      if (!sim._nearInner[i]) continue;
+      const k = sim._nearC[i];
+      const de = sim._candDe[k];
+      want += (sim._candW[k] - (k > 0 ? sim._candW[k - 1] : 0)) * f;
+      n += sim.cars.filter((c) => c.cur.de === de).length;
+    }
+    return { want, n };
+  }
+
+  it('fills the street round the player at once on arrival: lanes, queues at red, room for everybody', () => {
+    const p = at(59.9356, 30.3255); // Nevsky at the Kazan Cathedral
+    const sim = new TrafficSim(nav, { seed: 11, capacity: 250 });
+    sim.setClock(13, 290, { rain: 0 }, 0.8, { lowBeams: false });
+    sim.setArea(p.x, p.z, 400);
+    sim.setPlayer(p.x, 0.15, p.z, true);
+    nav.signals.time += 0.05;
+    const t0 = nav.signals.time;
+    sim.step(0.05);
+    expect(sim.stats.filled).toBeGreaterThan(20);
+    const f = carFactor(13, 290, { rain: 0 }) * 0.8;
+    const ring = innerRing(sim, f);
+    expect(ring.want).toBeGreaterThan(10);
+    expect(ring.n).toBeGreaterThan(ring.want * 0.6);
+    expect(ring.n).toBeLessThan(ring.want * 1.6 + 3);
+    const cs = sim.cars;
+    for (let i = 0; i < cs.length; i++) {
+      const A = cs[i];
+      // not in the player
+      expect(Math.hypot(A.x - p.x, A.z - p.z)).toBeGreaterThan(A.L / 2 + 1);
+      for (let j = i + 1; j < cs.length; j++) {
+        const B = cs[j];
+        if (Math.abs(A.x - B.x) > 12 || Math.abs(A.z - B.z) > 12 || Math.abs(A.y - B.y) > 3) continue;
+        expect(overlapDepth(A, B) > 0.3 && carsOverlap(A, B, 0)).toBe(false);
+      }
+    }
+    // at a red light near the player the filled cars stand, the first one at the stop line
+    let queues = 0;
+    for (let i = 0; i < sim._nearN; i++) {
+      const de = sim._candDe[sim._nearC[i]];
+      const st = nav.signals.vehicle(de);
+      if (st !== LIGHT.RED) continue;
+      const on = cs.filter((c) => c.cur.de === de && !c.cur.onConn);
+      if (!on.length) continue;
+      queues++;
+      for (const c of on) expect(c.v).toBeLessThan(0.5);
+      const front = Math.max(...on.map((c) => c.cur.s));
+      expect(g.stopS(de) - front).toBeLessThan(6);
+    }
+    expect(queues).toBeGreaterThan(0);
+    // deterministic: the same seed, place and time give the same cars
+    const snap = sim.cars.map((c) => `${c.type}:${c.x.toFixed(2)},${c.z.toFixed(2)}`).join();
+    sim.dispose();
+    nav.signals.time = t0;
+    const again = new TrafficSim(nav, { seed: 11, capacity: 250 });
+    again.setClock(13, 290, { rain: 0 }, 0.8, { lowBeams: false });
+    again.setArea(p.x, p.z, 400);
+    again.setPlayer(p.x, 0.15, p.z, true);
+    again.step(0.05);
+    expect(again.cars.map((c) => `${c.type}:${c.x.toFixed(2)},${c.z.toFixed(2)}`).join()).toBe(snap);
+    // a teleport: the new place is full at once too
+    const q = at(59.9435, 30.3483); // Liteyny
+    again.setArea(q.x, q.z, 400);
+    again.setPlayer(q.x, 0.15, q.z, true);
+    again.arrive();
+    nav.signals.time += 0.05;
+    again.step(0.05);
+    const ring2 = innerRing(again, f);
+    expect(ring2.want).toBeGreaterThan(3);
+    expect(ring2.n).toBeGreaterThan(ring2.want * 0.6);
+    expect(again.cars.every((c) => Math.hypot(c.x - q.x, c.z - q.z) < 400 * 1.3)).toBe(true);
+    again.dispose();
+  }, 60000);
+
+  it('keeps the street in view fed at the cap, from upstream, without overfeeding', () => {
+    // the evening peak on Ligovsky at the Vosstaniya square: the target is the cap there
+    const p = at(59.93045, 30.36031);
+    const sim = new TrafficSim(nav, { seed: 7, capacity: 250 });
+    // a camera looking north-north-east: cars appear and go only out of its view
+    const yaw = (15 * Math.PI) / 180;
+    const fx = Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    sim.isVisible = (x, y, z) => {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 250) return false;
+      const al = dx * fx + dz * fz;
+      return al > -4 && Math.abs(-dx * fz + dz * fx) < al * 1.25 + 5;
+    };
+    sim.setClock(18, 330, { rain: 0 }, 0.8, { lowBeams: true });
+    sim.setArea(p.x, p.z, 400);
+    sim.setPlayer(p.x, 0.15, p.z, true);
+    const dt = 0.1;
+    for (let k = 0; k < 600; k++) {
+      nav.signals.time += dt;
+      nav.occupancy.time += dt;
+      sim.step(dt);
+      expect(sim.cars.length).toBeLessThanOrEqual(250);
+    }
+    expect(sim.target).toBe(250);
+    // at the cap a fed car takes the place of a far one
+    expect(sim.stats.fed).toBeGreaterThan(10);
+    expect(sim.stats.swapped).toBeGreaterThan(0);
+    // fed cars on their way are counted: the feeding does not pour cars into the jam at the square
+    expect(sim.stats.fed).toBeLessThan(400);
+    const near = sim.cars.filter((c) => Math.hypot(c.x - p.x, c.z - p.z) < 150).length;
+    expect(near).toBeGreaterThan(40);
+    expect(near).toBeLessThan(200);
+    sim.dispose();
+  }, 60000);
 
   it('is quiet at night and full at the peak', () => {
     const c = at(59.9356, 30.3255);

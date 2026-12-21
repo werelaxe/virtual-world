@@ -28,7 +28,11 @@ export const meta = {
   ground: 'curb',
   radius: 112,
   height: 29.5,
-  flood: { color: '#FFE9C8', strength: 1.05 },
+  // life.md §10.2 (facade washed, warm). The yellow wall (#ECD484, more saturated than the General Staff's) under
+  // the full warm wash reached the soft cap as a neon yellow (sRGB 0.87 0.75 0.49). Like the General Staff: a
+  // neutral 4000 K light and a lower wash keep it a warm yellow beside the cream Manege. [E], tuned on the night
+  // pictures.
+  flood: { color: '#FFF1DC', strength: 0.65 },
   studio: { detail: [0, 14, 0, 40, 10, 8] },
 };
 

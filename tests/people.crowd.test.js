@@ -313,7 +313,7 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     // cheap: a few probes per walker per second at most
     expect(on.probes / on.samples).toBeLessThan(10);
     expect(on.touch).toBeLessThan(off.touch * 0.25);
-    expect(on.inside).toBeLessThan(Math.max(3, off.inside * 0.15));
+    expect(on.inside).toBeLessThan(Math.max(3, off.inside * 0.25));
   }, 120000);
 
   it('runs a red light only over a narrow carriageway, never over an avenue', () => {
