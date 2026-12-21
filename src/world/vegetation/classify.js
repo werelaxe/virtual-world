@@ -3,8 +3,9 @@
  *
  * `classifyTile(tile, opts)` returns compact typed arrays for the vegetation system:
  * - `trees`, `shrubs`: instances, `INSTANCE_STRIDE` floats each (see `INST`), world coordinates;
- * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each; the trellis walls of the Summer Garden go round
- *   a niche behind every statue of `rules.keepOut` (`routeRoundNiches`);
+ * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each; the trellis walls of the Summer Garden are set
+ *   back behind the statues of `rules.keepOut`, one run behind a row, splayed returns (`setbacksNear`,
+ *   `setBackLine`; a niche, `routeRoundNiches`, for a statue with no main wall near);
  * - `baskets`: hanging flower baskets on the lamp posts of the parade streets;
  * - `lawns`: the lawn, bed and scrub polygons in tile metres, for the grass field near the player.
  *
@@ -291,6 +292,7 @@ function nichesNear(keep, i0, j0, T, hw) {
     fy /= fl;
     const w = keep[k + 4] > 0 ? keep[k + 4] : 1, d = keep[k + 5] > 0 ? keep[k + 5] : 1;
     out.push({
+      k: k / KEEP_STRIDE,
       c: [x, y],
       f: [fx, fy],
       r: [fy, -fx],
@@ -458,16 +460,276 @@ export function routeRoundNiches(pts, niches) {
 }
 
 /**
- * Hedges of a tile from the mapped barriers. Trellis walls make a niche round every statue in `keepOut`.
+ * The set-back of the trellis walls behind the statues (landmarks.md §3.16: the statues stand on the alley side,
+ * in front of the lattice). The mapped lines often wrap a box round each statue, which leaves it recessed behind
+ * the face of its wall and hidden from along the alley. Instead the wall behind a statue is set back: its face
+ * SET_AIR behind the pedestal over the pedestal plus NICHE_SIDE on either side (at least NICHE_MIN_WIDTH clear),
+ * with returns splayed at 45° back to the wall line, so the statue reads from along the lane. Statues on one wall
+ * and one side less than RUN_GAP apart share one continuous set-back (a row of statues stands in front of one
+ * straight run of lattice, not each in a box). Only the wall's own band is moved (up to SET_BAND in front of its
+ * face), never towards the alley.
+ */
+const SET_AIR = 0.3;
+/** Thickness of a trellis wall (lattice and the clipped linden behind it), m. */
+const TRELLIS_WIDTH = 0.9;
+const RUN_GAP = 22;
+const SET_BAND = 0.75;
+/** A main wall: a straight piece at least MAIN_MIN_LEN long whose centre line passes within MAIN_REACH of the statue. */
+const MAIN_MIN_LEN = 2.5;
+const MAIN_REACH = 2.6;
+
+/**
+ * The set-backs the statues near a tile ask of its trellis lines, in tile metres: a frame on the main wall (`o`
+ * a point of its centre line, `t` along it, `n` towards the alley) and the profile of the new centre line: `vb`
+ * (negative: behind the old line) over `u0..u1` along `t`, rising at 45° outside, applied up to `vlim`.
+ * Statues the walls do not reach get no set-back; the ones with no main wall near are left to `nichesNear`.
+ * @param {number[]} keep `KEEP_STRIDE` floats per statue, planar
+ * @param {number[][][]} lines trellis lines of the tile, `[[x, y], ...]` tile metres
+ * @param {number} hw half width of the wall
+ * @returns {{runs: Object[], handled: Set<number>}} `handled`: indices (k / KEEP_STRIDE) of the statues a main
+ *   wall took care of
+ */
+export function setbacksNear(keep, lines, i0, j0, T, hw) {
+  const runs = [];
+  const handled = new Set();
+  if (!keep || !keep.length || !lines.length) return { runs, handled };
+  const segs = [];
+  const all = [];
+  for (const ln of lines) {
+    for (let k = 0; k + 1 < ln.length; k++) {
+      const p = ln[k], q = ln[k + 1];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 1e-6) continue;
+      const s = { p, q, len, t: [(q[0] - p[0]) / len, (q[1] - p[1]) / len] };
+      all.push(s);
+      if (len >= MAIN_MIN_LEN) segs.push(s);
+    }
+  }
+  // first hit of a ray (from `a` along unit `d`, up to `max`) on any wall centre line widened by hw
+  const ray = (a, d, max) => {
+    let best = Infinity;
+    for (const s of all) {
+      const n = [-s.t[1], s.t[0]];
+      const den = d[0] * n[0] + d[1] * n[1];
+      if (Math.abs(den) < 1e-9) continue;
+      for (const off of [-hw, hw]) {
+        const tt = ((s.p[0] - a[0]) * n[0] + (s.p[1] - a[1]) * n[1] + off) / den;
+        if (tt < 0 || tt > max || tt >= best) continue;
+        const u = (a[0] + d[0] * tt - s.p[0]) * s.t[0] + (a[1] + d[1] * tt - s.p[1]) * s.t[1];
+        if (u >= 0 && u <= s.len) best = tt;
+      }
+    }
+    return best;
+  };
+  // does a wall piece (parallel to `s`, or any with `anyDir`) cross the box u0..u1 (along `s`), v0..v1 (across,
+  // towards side `sd`)?
+  const parallelIn = (s, sd, u0, u1, v0, v1, anyDir = false) => {
+    const n = [-s.t[1] * sd, s.t[0] * sd];
+    const uv = (p) => [(p[0] - s.p[0]) * s.t[0] + (p[1] - s.p[1]) * s.t[1], (p[0] - s.p[0]) * n[0] + (p[1] - s.p[1]) * n[1]];
+    for (const q of all) {
+      if (q === s || (!anyDir && Math.abs(q.t[0] * s.t[0] + q.t[1] * s.t[1]) < 0.9)) continue;
+      const [a0, b0] = uv(q.p), [a1, b1] = uv(q.q);
+      let t0 = 0, t1 = 1;
+      let ok = true;
+      for (const [pp, qq] of [[-(a1 - a0), a0 - u0], [a1 - a0, u1 - a0], [-(b1 - b0), b0 - v0], [b1 - b0, v1 - b0]]) {
+        if (Math.abs(pp) < 1e-12) {
+          if (qq < 0) ok = false;
+          continue;
+        }
+        const r = qq / pp;
+        if (pp < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+      }
+      if (ok && t0 <= t1) return true;
+    }
+    return false;
+  };
+  const att = [];
+  for (let k = 0; k + KEEP_STRIDE <= keep.length; k += KEEP_STRIDE) {
+    const c = [keep[k] - i0, keep[k + 1] - j0];
+    if (c[0] < -8 || c[1] < -8 || c[0] > T + 8 || c[1] > T + 8) continue;
+    let fx = keep[k + 2], fy = keep[k + 3];
+    const fl = Math.hypot(fx, fy) || 1;
+    fx /= fl;
+    fy /= fl;
+    const w = keep[k + 4] > 0 ? keep[k + 4] : 1, d = keep[k + 5] > 0 ? keep[k + 5] : 1;
+    // the main wall: near, long, and preferably behind the statue rather than beside it
+    let best = null;
+    for (const s of segs) {
+      const along = (c[0] - s.p[0]) * s.t[0] + (c[1] - s.p[1]) * s.t[1];
+      const n = [-s.t[1], s.t[0]];
+      const fn = fx * n[0] + fy * n[1];
+      // a wall behind the statue may stop just short of it (a mapped box round the statue, the wall going on
+      // beyond); one beside it must run past it (not the other wall of a corner)
+      if (Math.abs(fn) >= 0.5 ? along < -2 || along > s.len + 2 : along < 0.5 || along > s.len - 0.5) continue;
+      const off = (c[0] - s.p[0]) * n[0] + (c[1] - s.p[1]) * n[1];
+      const tc = Math.max(0, Math.min(s.len, along));
+      const dist = Math.hypot(c[0] - s.p[0] - s.t[0] * tc, c[1] - s.p[1] - s.t[1] * tc);
+      if (dist > MAIN_REACH) continue;
+      // a statue past the end of its wall: only where the wall goes on beyond it (a mapped box round it), not at
+      // a corner or a wall's end
+      const sd = fn < 0 ? -1 : 1;
+      if (along < 0 && !parallelIn(s, sd, along - 3, along, -0.4, 0.4)) continue;
+      if (along > s.len && !parallelIn(s, sd, along, along + 3, -0.4, 0.4)) continue;
+      // a statue behind the line it looks at: only inside a mapped box (wall behind it or going back beside it),
+      // not a statue that faces a wall
+      const sv = sd * off;
+      if (Math.abs(fn) >= 0.5 && sv < -0.1 && !parallelIn(s, sd, along - 1.2, along + 1.2, sv - 1.6, sv - 0.2, true)) continue;
+      const score = ((Math.abs(fn) + 0.25) * Math.min(s.len, 8)) / (0.5 + dist);
+      if (!best || score > best.score) best = { s, n, off, fn, along, score };
+    }
+    if (!best) continue;
+    handled.add(k / KEEP_STRIDE);
+    const { s } = best;
+    let n = best.n, off = best.off;
+    // the alley side: where the statue looks; for one that looks along its wall, the side its centre stands on,
+    // or when it stands on the line, the side of the nearer wall across (an alley is narrower than a bosquet)
+    let side = Math.sign(best.fn);
+    if (Math.abs(best.fn) < 0.5 && Math.abs(off) > 0.25) side = Math.sign(off);
+    else if (Math.abs(best.fn) < 0.5) {
+      const q = [c[0] - n[0] * off, c[1] - n[1] * off];
+      const plus = ray([q[0] + n[0] * 2, q[1] + n[1] * 2], n, 14);
+      const minus = ray([q[0] - n[0] * 2, q[1] - n[1] * 2], [-n[0], -n[1]], 14);
+      side = plus < minus ? 1 : minus < plus ? -1 : Math.sign(off) || Math.sign(best.fn) || 1;
+    }
+    if (side < 0) {
+      n = [-n[0], -n[1]];
+      off = -off;
+    }
+    const t = s.t;
+    // the pedestal's half extents along the wall and across it
+    const rx = fy, ry = -fx;
+    const eu = Math.abs(fx * t[0] + fy * t[1]) * (d / 2) + Math.abs(rx * t[0] + ry * t[1]) * (w / 2);
+    const ev = Math.abs(fx * n[0] + fy * n[1]) * (d / 2) + Math.abs(rx * n[0] + ry * n[1]) * (w / 2);
+    let vb = off - ev - SET_AIR - hw;
+    // proud of the wall with air behind already: nothing to do
+    if (vb >= -0.08) continue;
+    const a = Math.max(NICHE_MIN_WIDTH / 2, eu + NICHE_SIDE) + hw;
+    // a mapped box a little deeper than the set-back is flattened with it, not left behind as a double wall
+    let deep = vb;
+    for (const q of all) {
+      const ends = [q.p, q.q].map((p) => [(p[0] - s.p[0]) * t[0] + (p[1] - s.p[1]) * t[1], (p[0] - s.p[0]) * n[0] + (p[1] - s.p[1]) * n[1]]);
+      const [[ua, va], [ub, vq]] = ends;
+      for (const [u, v] of [[ua, va], [ub, vq]]) if (u >= best.along - a && u <= best.along + a && v < vb && v >= vb - 0.8) deep = Math.min(deep, v);
+    }
+    if (deep < vb) vb = deep - 0.02;
+    att.push({ o: s.p, t, n, uc: best.along, a, vb, id: k / KEEP_STRIDE });
+  }
+  // rows: statues on one wall line and one side, close along it, share a run (in the frame of the first)
+  att.sort((p, q) => p.o[0] - q.o[0] || p.o[1] - q.o[1] || p.uc - q.uc);
+  const used = new Array(att.length).fill(false);
+  for (let i = 0; i < att.length; i++) {
+    if (used[i]) continue;
+    const A = att[i];
+    const members = [{ uc: A.uc, a: A.a, vb: A.vb, id: A.id }];
+    used[i] = true;
+    for (let j = i + 1; j < att.length; j++) {
+      if (used[j]) continue;
+      const B = att[j];
+      if (B.t[0] * A.t[0] + B.t[1] * A.t[1] < 0.985 && B.t[0] * A.t[0] + B.t[1] * A.t[1] > -0.985) continue;
+      if (B.n[0] * A.n[0] + B.n[1] * A.n[1] < 0.98) continue;
+      // the same line: B's frame origin lies on A's line
+      if (Math.abs((B.o[0] - A.o[0]) * A.n[0] + (B.o[1] - A.o[1]) * A.n[1]) > 0.4) continue;
+      const bo = (B.o[0] - A.o[0]) * A.t[0] + (B.o[1] - A.o[1]) * A.t[1];
+      const buc = bo + B.uc * (B.t[0] * A.t[0] + B.t[1] * A.t[1]);
+      members.push({ uc: buc, a: B.a, vb: B.vb, id: B.id, j });
+    }
+    // chain the members along the line: neighbours less than RUN_GAP apart
+    members.sort((p, q) => p.uc - q.uc);
+    const start = members.findIndex((m) => m.j === undefined);
+    let lo = start, hi = start;
+    while (lo > 0 && members[lo].uc - members[lo].a - (members[lo - 1].uc + members[lo - 1].a) < RUN_GAP) lo--;
+    while (hi + 1 < members.length && members[hi + 1].uc - members[hi + 1].a - (members[hi].uc + members[hi].a) < RUN_GAP) hi++;
+    let u0 = Infinity, u1 = -Infinity, vb = 0;
+    const ids = [];
+    for (let m = lo; m <= hi; m++) {
+      const M = members[m];
+      ids.push(M.id);
+      if (M.j !== undefined) used[M.j] = true;
+      u0 = Math.min(u0, M.uc - M.a);
+      u1 = Math.max(u1, M.uc + M.a);
+      vb = Math.min(vb, M.vb);
+    }
+    runs.push({ o: A.o, t: A.t, n: A.n, u0, u1, vb, vlim: hw + SET_BAND, ids });
+  }
+  return { runs, handled };
+}
+
+/**
+ * Set a line back by one run of `setbacksNear`: every point of the line within the wall's band that lies in
+ * front of the run's profile moves straight back onto it (so a straight wall gets a flat set-back with 45°
+ * returns, a mapped box round a statue is flattened, a wall end is pulled back). Points behind the profile or in
+ * front of the band stay.
+ * @param {number[][]} pts `[[x, y], ...]` tile metres
+ * @param {{o: number[], t: number[], n: number[], u0: number, u1: number, vb: number, vlim: number}} R
+ * @returns {number[][]}
+ */
+export function setBackLine(pts, R) {
+  const P = (u) => (u < R.u0 ? R.vb + (R.u0 - u) : u > R.u1 ? R.vb + (u - R.u1) : R.vb);
+  const loc = (p) => {
+    const dx = p[0] - R.o[0], dy = p[1] - R.o[1];
+    return [dx * R.t[0] + dy * R.t[1], dx * R.n[0] + dy * R.n[1]];
+  };
+  const glob = (u, v) => [R.o[0] + R.t[0] * u + R.n[0] * v, R.o[1] + R.t[1] * u + R.n[1] * v];
+  const moved = (u, v) => v <= R.vlim + 1e-9 && v > P(u);
+  const out = [];
+  const push = (u, v) => {
+    const g = glob(u, v);
+    const l = out[out.length - 1];
+    if (!l || Math.hypot(g[0] - l[0], g[1] - l[1]) > 1e-4) out.push(g);
+  };
+  const L = pts.map(loc);
+  if (!L.length) return [];
+  for (let k = 0; k < L.length; k++) {
+    const [ua, va] = L[k];
+    if (k === 0) {
+      push(ua, moved(ua, va) ? P(ua) : va);
+      continue;
+    }
+    const [u0, v0] = L[k - 1];
+    const du = ua - u0, dv = va - v0;
+    // where the segment crosses a corner of the profile, the profile itself, or the edge of the band
+    const ts = [];
+    if (Math.abs(du) > 1e-12) for (const uu of [R.u0, R.u1]) ts.push((uu - u0) / du);
+    // v - P(u) on each straight piece of the profile: left splay (u < u0), flat, right splay (u > u1)
+    for (const [cu, c0] of [[1, -R.vb - R.u0], [0, -R.vb], [-1, -R.vb + R.u1]]) {
+      // g(t) = v0 + dv t + cu (u0 + du t) + c0
+      const g0 = v0 + cu * u0 + c0, g1 = dv + cu * du;
+      if (Math.abs(g1) > 1e-12) ts.push(-g0 / g1);
+    }
+    if (Math.abs(dv) > 1e-12) ts.push((R.vlim - v0) / dv);
+    const inner = ts.filter((x) => x > 1e-9 && x < 1 - 1e-9).sort((x, y) => x - y);
+    for (const tt of [...inner, 1]) {
+      const u = u0 + du * tt, v = v0 + dv * tt;
+      const at = Math.abs(v - R.vlim) < 1e-7 && v > P(u);
+      if (at && tt < 1) {
+        // leaving or entering the band: both the moved and the unmoved point, in order
+        if (dv > 0) {
+          push(u, P(u));
+          push(u, v);
+        } else {
+          push(u, v);
+          push(u, P(u));
+        }
+      } else push(u, moved(u, v) ? P(u) : v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Hedges of a tile from the mapped barriers. Trellis walls are set back behind the statues of `keepOut`
+ * (`setbacksNear`); a statue with no main wall near gets a niche (`routeRoundNiches`).
  * @returns {number[]}
  */
 function hedgesOf(tile, f, ox, oz, rules, toPlanar, T) {
   const out = [];
   const o0 = toPlanar(0, 0);
-  let niches = null;
+  const keep = rules && rules.keepOut && rules.keepOut.length ? rules.keepOut : null;
+  const walls = [];
   for (const b of tile.barriers || []) {
     if (b.k !== 'hedge' || !b.pl) continue;
-    let pl = toMetres(b.pl);
+    const pl = toMetres(b.pl);
     // the garden of the first vertex decides the style
     const g = gardenAt(...toPlanar(pl[0], pl[1]), rules);
     let style = HEDGE_STYLE.CLIPPED;
@@ -476,21 +738,37 @@ function hedgesOf(tile, f, ox, oz, rules, toPlanar, T) {
     else if (g && g.hedge === 'lilac') style = HEDGE_STYLE.LILAC;
     if (g && g.hedgeHeight && !(b.h > 0 && b.h !== 1.2)) h = g.hedgeHeight;
     if (style === HEDGE_STYLE.CLIPPED) h = Math.min(Math.max(h, 0.5), 2.2);
-    const width = style === HEDGE_STYLE.TRELLIS ? 0.9 : style === HEDGE_STYLE.LILAC ? 2.4 : Math.min(1.2, 0.5 + h * 0.3);
-    const seed0 = seedFrom('hedge', ox, oz, pl[0], pl[1]);
-    let lines = [pl];
-    if (style === HEDGE_STYLE.TRELLIS && rules && rules.keepOut && rules.keepOut.length) {
-      if (!niches) niches = nichesNear(rules.keepOut, o0[0], o0[1], T, width / 2);
-      if (niches.length) {
-        const pts = [];
-        for (let k = 0; k + 1 < pl.length; k += 2) pts.push([pl[k], pl[k + 1]]);
-        lines = routeRoundNiches(pts, niches).map((ln) => ln.flat());
-      }
+    const width = style === HEDGE_STYLE.TRELLIS ? TRELLIS_WIDTH : style === HEDGE_STYLE.LILAC ? 2.4 : Math.min(1.2, 0.5 + h * 0.3);
+    walls.push({ pl, style, h, width, seed0: seedFrom('hedge', ox, oz, pl[0], pl[1]) });
+  }
+  // the trellis walls: set back behind the statues on them, a niche round a statue with no main wall near
+  let setbacks = null;
+  let niches = null;
+  if (keep) {
+    const lines = [];
+    for (const W of walls) {
+      if (W.style !== HEDGE_STYLE.TRELLIS) continue;
+      W.pts = [];
+      for (let k = 0; k + 1 < W.pl.length; k += 2) W.pts.push([W.pl[k], W.pl[k + 1]]);
+      lines.push(W.pts);
+    }
+    if (lines.length) {
+      setbacks = setbacksNear(keep, lines, o0[0], o0[1], T, TRELLIS_WIDTH / 2);
+      niches = nichesNear(keep, o0[0], o0[1], T, TRELLIS_WIDTH / 2).filter((N) => !setbacks.handled.has(N.k));
+    }
+  }
+  for (const W of walls) {
+    let lines = [W.pl];
+    if (W.pts && setbacks) {
+      let pts = W.pts;
+      for (const R of setbacks.runs) pts = setBackLine(pts, R);
+      let ls = pts.length >= 2 ? [pts] : [];
+      if (niches.length) ls = ls.flatMap((ln) => routeRoundNiches(ln, niches));
+      lines = ls.map((ln) => ln.flat());
     }
     for (let li = 0; li < lines.length; li++) {
-      pl = lines[li];
-      const seedL = li ? (seed0 + li * 15485863) % 100000 : seed0;
-      hedgePieces(out, pl, ox, oz, h, width, style, seedL);
+      const seedL = li ? (W.seed0 + li * 15485863) % 100000 : W.seed0;
+      hedgePieces(out, lines[li], ox, oz, W.h, W.width, W.style, seedL);
     }
   }
   return out;
@@ -674,7 +952,7 @@ function scrubShrubs(f, key, maxCount) {
  * @param {number} [opts.tileSize] metres, default 250
  * @param {number} [opts.curbHeight] default 0.15
  * @param {{gardens: Object[], boulevards: string[], clippedRows: string[], keepOut?: number[]}|null} [opts.rules]
- *   gardens.js; `keepOut`: the statues the trellis walls make a niche round (`KEEP_STRIDE` floats each, gardens.js
+ *   gardens.js; `keepOut`: the statues the trellis walls are set back behind (`KEEP_STRIDE` floats each, gardens.js
  *   `keepOutOf`)
  * @param {Array<number[]>} [opts.parade] parade lines `[halfWidth, e0, n0, e1, n1, ...]` (planar metres)
  * @param {number} [opts.synth] density of the tier E verge trees (0 = none), default 1

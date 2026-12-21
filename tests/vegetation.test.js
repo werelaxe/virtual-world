@@ -14,7 +14,7 @@ import {
   seasonOf,
 } from '../src/world/vegetation/species.js';
 import { buildTreeGeometry, FAMILY_SHAPE, envelope } from '../src/world/vegetation/treegeom.js';
-import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN, KEEP_STRIDE, routeRoundNiches } from '../src/world/vegetation/classify.js';
+import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN, KEEP_STRIDE, routeRoundNiches, setBackLine } from '../src/world/vegetation/classify.js';
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
 import { tuftGeometry, ringInstances } from '../src/world/vegetation/grass.js';
 import { hedgeBox, basketModel } from '../src/world/vegetation/hedges.js';
@@ -282,6 +282,78 @@ describe('classifyTile', () => {
     // all inside: gone; far away: as it was
     expect(routeRoundNiches([[-0.5, -0.5], [0.5, -0.5]], [N]).length).toBe(0);
     expect(routeRoundNiches([[-5, -3], [5, -3]], [N])).toEqual([[[-5, -3], [5, -3]]]);
+  });
+
+  it('sets the trellis back behind the statues: one run behind a row, splayed returns, seen from the lane', () => {
+    // a wall along y = 150 (tile 4_2, Summer Garden), the alley to the north; the mapped line wraps a box round
+    // each statue (as the OSM lines do), leaving the busts recessed behind the face; a pair 10 m apart and a
+    // single bust 30 m further, all looking north at the alley
+    const box = (x) => [x - 0.8, 150, x - 0.8, 149, x + 0.8, 149, x + 0.8, 150];
+    const wall = { k: 'hedge', pl: cm([10, 150, ...box(30), ...box(40), ...box(70), 90, 150]) };
+    const at = (x) => [4 * 250 + x, 2 * 250 + 149.6, 0, 1, 0.66, 0.66];
+    const opts = { ...base, i: 4, j: 2, rules: { ...rules, keepOut: [...at(30), ...at(40), ...at(70)] } };
+    const r = classifyTile({ barriers: [wall] }, opts);
+    const pieces = [];
+    for (let o = 0; o < r.hedges.length; o += HEDGE_STRIDE) pieces.push(Array.from(r.hedges.subarray(o, o + HEDGE_STRIDE)));
+    // tile coordinates (x east, y north) of the pieces' ends
+    const segs = pieces.map((p) => [p[0] - 1000, -p[1] - 500, p[2] - 1000, -p[3] - 500, p[5] / 2]);
+    const face = (x, y) => {
+      let best = Infinity;
+      for (const [x0, y0, x1, y1, hw] of segs) {
+        const dx = x1 - x0, dy = y1 - y0, L = dx * dx + dy * dy || 1e-9;
+        const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / L));
+        best = Math.min(best, Math.hypot(x - x0 - t * dx, y - y0 - t * dy) - hw);
+      }
+      return best;
+    };
+    // the pedestals stand clear of the lattice with air behind
+    for (const x of [30, 40, 70]) for (const sx of [-0.33, 0.33]) for (const sy of [-0.33, 0.33]) expect(face(x + sx, 149.6 + sy)).toBeGreaterThan(0.25);
+    // nothing moved towards the alley, and the wall still spans its stretch
+    expect(Math.max(...segs.flatMap((s) => [s[1], s[3]]))).toBeLessThanOrEqual(150 + 1e-4);
+    expect(Math.min(...segs.flatMap((s) => [s[0], s[2]]))).toBeCloseTo(10, 3);
+    expect(Math.max(...segs.flatMap((s) => [s[0], s[2]]))).toBeCloseTo(90, 3);
+    // the pair shares one straight set-back: between them the wall's face is behind the pedestals' backs
+    const across = (x) => segs.filter(([x0, , x1]) => Math.min(x0, x1) <= x && Math.max(x0, x1) >= x);
+    for (const x of [31.5, 35, 38.5]) {
+      const c = across(x);
+      expect(c.length).toBe(1);
+      const [x0, y0, x1, y1, hw] = c[0];
+      const y = y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1e-9);
+      expect(y + hw).toBeLessThanOrEqual(149.6 - 0.33 - 0.29);
+    }
+    // the single bust: splayed returns at about 45 degrees, no wall across x = 70 in front of the bust
+    const splay = segs.filter(([x0, y0, x1, y1]) => Math.abs(x0 - 70) < 4 && Math.abs(Math.abs(x1 - x0) - Math.abs(y1 - y0)) < 0.05 * Math.hypot(x1 - x0, y1 - y0));
+    expect(splay.length).toBeGreaterThanOrEqual(2);
+    // every bust reads from along the lane: no lattice between its front and points 3 and 6 m along, 1.5 m out
+    const blocked = (ax, ay, bx, by) => {
+      for (let k = 0; k <= 60; k++) {
+        const t = k / 60;
+        if (face(ax + (bx - ax) * t, ay + (by - ay) * t) < 0) return true;
+      }
+      return false;
+    };
+    for (const x of [30, 40, 70]) for (const s of [-6, -3, 3, 6]) expect(blocked(x + s, 151.5, x, 149.6 + 0.23)).toBe(false);
+    // the mapped boxes alone (no statues) hid them from the lane
+    const bare = classifyTile({ barriers: [wall] }, { ...base, i: 4, j: 2, rules });
+    segs.length = 0;
+    for (let o = 0; o < bare.hedges.length; o += HEDGE_STRIDE) {
+      const p = bare.hedges.subarray(o, o + HEDGE_STRIDE);
+      segs.push([p[0] - 1000, -p[1] - 500, p[2] - 1000, -p[3] - 500, p[5] / 2]);
+    }
+    expect(blocked(70 + 3, 151.5, 70, 149.6 + 0.23)).toBe(true);
+  });
+
+  it('a set-back moves only the wall band, straight back onto the profile', () => {
+    const R = { o: [0, 0], t: [1, 0], n: [0, 1], u0: -1, u1: 1, vb: -1, vlim: 1.2 };
+    const l = setBackLine([[-5, 0], [5, 0]], R);
+    expect(l).toEqual([[-5, 0], [-2, 0], [-1, -1], [1, -1], [2, 0], [5, 0]].map(([x, y]) => [expect.closeTo(x, 9), expect.closeTo(y, 9)]));
+    // a wall across the alley, beyond the band, and one behind the profile stay where they are
+    for (const y of [3, -2]) {
+      const k = setBackLine([[-5, y], [5, y]], R);
+      expect(k[0]).toEqual([-5, y]);
+      expect(k[k.length - 1]).toEqual([5, y]);
+      for (const p of k) expect(p[1]).toBeCloseTo(y, 9);
+    }
   });
 
   it('the keep-outs come from the statue anchors of the landmark system', () => {

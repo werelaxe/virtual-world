@@ -105,8 +105,8 @@ export const CITY_GARDENS = {
 /**
  * The keep-outs of the trellis walls (classify.js: `KEEP_STRIDE` floats each, e, n, front e, front n, width,
  * depth, planar metres) from the statue anchors of the landmark system (`ctx.world.landmarks.anchors('statue')`,
- * world metres, `yaw` radians from north, clockwise). The walls make a niche round each (landmarks.md §3.16: the
- * statues stand on the alley side, in front of the lattice).
+ * world metres, `yaw` radians from north, clockwise). The walls are set back behind them (landmarks.md §3.16: the
+ * statues stand on the alley side, in front of the lattice; classify.js `setbacksNear`).
  * @param {{x: number, z: number, yaw: number, w: number, d: number}[]} anchors
  * @returns {number[]}
  */
