@@ -167,7 +167,7 @@ const sys = {
         }
         for (const c of group.children) c.updateMatrix();
         group.userData = { cx: (tile.i + 0.5) * T, cz: -(tile.j + 0.5) * T, tris, glyphs, key: tile.key, counts: res.stats, close };
-        group.userData.noWaterReflection = true; // flat on the walls: a few rippled pixels in the water reflection
+        group.userData.reflectionReach = 150; // water/reflection.js: flat on the walls, mirrored only from near tiles
         if (res.spill && res.spill.length) {
           group.userData.spill = res.spill;
           group.userData.ox = tile.origin.x;

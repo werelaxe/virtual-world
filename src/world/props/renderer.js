@@ -114,6 +114,20 @@ export class PropRenderer {
     this.root.add(mesh);
   }
 
+  /**
+   * Hide, through `hide(mesh)`, the pools that the water reflection leaves out: the small models (the ones that
+   * cast into shadow cascade 0 only, `castsFarShadow`) and the faces. For `userData.reflectionCull` of the
+   * system root (src/world/water/reflection.js).
+   * @param {(o: import('three').Object3D) => void} hide
+   */
+  hideSmall(hide) {
+    for (let k = 0; k < this.pools.length; k++) {
+      const p = this.pools[k];
+      if (p.mesh && !p.farShadow) hide(p.mesh);
+    }
+    if (this.facePool.mesh) hide(this.facePool.mesh);
+  }
+
   setShadows(on) {
     this.shadows = !!on;
     for (const p of this.pools) if (p.mesh) p.mesh.castShadow = !!p.def.shadow && this.shadows;

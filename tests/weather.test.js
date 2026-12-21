@@ -623,3 +623,36 @@ describe('weather system', () => {
     expect(env.uniforms.uSnowfall).toBeUndefined();
   });
 });
+
+describe('weather surfaces', () => {
+  /** The ground variant of the extension, applied to a material that carries the ground shader. */
+  async function groundVariant() {
+    const { MeshStandardMaterial } = await import('three');
+    const { extendMaterial, getExtensions } = await import('../src/core/shader.js');
+    const { groundExtension } = await import('../src/world/roads/groundShader.js');
+    const { WeatherSurfaces, WX_EXT_ID } = await import('../src/render/weather/surface.js');
+    const env = new Env();
+    const ctx = { env, city: { tileSize: 250 }, world: {}, scene: null };
+    const cover = new CoverMap({ world: {}, city: { waterLevel: -2.6 } });
+    const surfaces = new WeatherSurfaces(ctx, { cover, lamps: [], lampColor: env.sunColor.clone() });
+    const material = new MeshStandardMaterial();
+    extendMaterial(material, groundExtension({ uniforms: env.uniforms }));
+    surfaces.apply(material);
+    return getExtensions(material).find((e) => e.id === WX_EXT_ID);
+  }
+
+  it('the winter ground reads no per-pixel angle and no atan, and knows the tile size', async () => {
+    const ext = await groundVariant();
+    const color = ext.fragment.color_fragment;
+    expect(color).not.toMatch(/VW_TILE/);
+    expect(color).toMatch(/250\.0/);
+    // the frame is one of the two axes of the polygon's lay angle: atan of a per-pixel estimate once swung the
+    // noise of the pavements into contour lines (and atan(0, 0) is NaN on fast-math GPUs)
+    expect(color).not.toMatch(/atan\(/);
+    expect(color).toMatch(/wxAng = wxLay \+ 1\.5707963 \* wxSide/);
+    // balanced braces: the code is spliced into three.js's shader as it is
+    const count = (s, c) => s.split(c).length - 1;
+    expect(count(color, '{')).toBe(count(color, '}'));
+    expect(count(ext.fragmentHeader, '{')).toBe(count(ext.fragmentHeader, '}'));
+  });
+});

@@ -26,7 +26,9 @@
  * ctx.world.lampLight.apply(material);          // add the lamp light to a lit material (idempotent)
  * const h = ctx.world.lampLight.addSource({ x, y, z, color: 0xffd9a0, intensity: 200, radius: 18 });
  * h.set({ x, y, z }); h.remove();               // see lamps/light.js for cones (headlights)
- * ctx.world.lampPosts.has(x, z);                // a lamp post stands at this world point (flower baskets)
+ * ctx.world.lampPosts.has(x, z);                // a lamp post stands at this world point
+ * ctx.world.lampPosts.at(x, z);                 // where the post of the lamp prop at (x, z) stands now ({x, z}
+ *                                               // or null): posts moved off their prop spot (flower baskets)
  * ctx.world.lamps.tiles;                        // Map key -> {lamps, lights, rays, spans, posts, stats}
  * ctx.world.lamps.version;                      // changes whenever a tile's lamps come or go
  * ```
@@ -36,7 +38,7 @@ import { LampLevel, HaloBatch, lampUniforms } from './lamps/batch.js';
 import { LampLight } from './lamps/light.js';
 import { LAMP_STRIDE, TYPES } from './lamps/catalog.js';
 import { contactLines, linesForTile } from './wires/contact.js';
-import { clipRays } from './lamps/place.js';
+import { clipRays, POST_STRIDE } from './lamps/place.js';
 import { cityGardens } from './vegetation/gardens.js';
 
 /** Light map sizes (fine, coarse texels) of the setting `lamps.light`. */
@@ -258,11 +260,39 @@ const sys = {
       /** True when a lamp post stands within `r` metres of a world point (false while its tile is not placed). */
       has(x, z, r = 0.6) {
         if (!S) return false;
-        const rec = S.records.get(`${Math.floor(x / T)}_${Math.floor(-z / T)}`);
-        if (!rec) return false;
-        const p = rec.posts;
-        for (let k = 0; k < p.length; k += 2) if (Math.abs(p[k] - x) < r && Math.abs(p[k + 1] - z) < r) return true;
+        for (let di = -1; di <= 1; di++) {
+          for (let dj = -1; dj <= 1; dj++) {
+            const rec = S.records.get(`${Math.floor(x / T) + di}_${Math.floor(-z / T) + dj}`);
+            if (!rec) continue;
+            const p = rec.posts;
+            for (let k = 0; k < p.length; k += POST_STRIDE) if (Math.abs(p[k + 2] - x) < r && Math.abs(p[k + 3] - z) < r) return true;
+          }
+        }
         return false;
+      },
+      /**
+       * Where the post of the lamp prop at a world point stands now: the placement moves some posts off their prop
+       * spot (Nevsky's twin posts walk along the kerb to face their partner, a pole walks to its span wire), and
+       * whatever hangs on a post (flower baskets) goes with it. Null when no post belongs to a prop within `r`
+       * metres (a wall lamp, a cable pendant, a tile not placed yet).
+       * @param {number} x @param {number} z world metres of the prop
+       * @param {number} [r]
+       * @param {{x: number, z: number}} [out]
+       * @returns {{x: number, z: number} | null}
+       */
+      at(x, z, r = 0.6, out = { x: 0, z: 0 }) {
+        if (!S) return null;
+        const rec = S.records.get(`${Math.floor(x / T)}_${Math.floor(-z / T)}`);
+        if (!rec) return null;
+        const p = rec.posts;
+        for (let k = 0; k < p.length; k += POST_STRIDE) {
+          if (Math.abs(p[k] - x) < r && Math.abs(p[k + 1] - z) < r) {
+            out.x = p[k + 2];
+            out.z = p[k + 3];
+            return out;
+          }
+        }
+        return null;
       },
     };
     ctx.world.lamps = {

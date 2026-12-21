@@ -10,7 +10,10 @@
  * intensity `I` (irradiance `I / (d² + 36)` straight below at `d` metres, in the display-referred units of the
  * sky: a white wall in the noon sun gets about 3.6) and the radius `R` of its pool on the ground. The intensities
  * [E] give each post a pool of about 1.7 on the pavement under it (the heads of a post together; lamps/light.js
- * `LAMP_PROFILE` spreads it and `LAMP_CAP` softens its top), the low garden lanterns a little less.
+ * `LAMP_PROFILE` spreads it and `LAMP_CAP` softens its top), the low garden lanterns a little less. The tall road
+ * luminaires (L11, L11d, L12, L13, street.md 6.2-6.4) light a carriageway of 15-30 m from 30-40 m apart: they are
+ * stronger and reach further (about 1.9 under the head, the pool still a third of that 12 m out), so that the dark
+ * asphalt of a wide avenue shows warm pools with darker gaps; their top is held by `LAMP_CAP` like any other.
  */
 
 /** Lamp types. The comment names the id of street.md 6.2. */
@@ -122,10 +125,10 @@ export const TYPES = [
   },
   { name: 'L9', heads: [[0, -0.52, 1.42]], light: { I: 186, R: 22 }, halo: 0.85, height: 0.4, light0: LIGHT.WARM, wall: true },
   { name: 'L10', heads: [[0, -0.34, 0]], light: { I: 282, R: 25 }, halo: 0.75, height: 0.1, light0: LIGHT.SODIUM, hung: true },
-  { name: 'L11', heads: [[0, 9.92, 2.05]], light: { I: 323, R: 32 }, halo: 0.8, height: 10.2, light0: LIGHT.NEUTRAL },
-  { name: 'L11d', heads: [[0, 9.92, 2.05], [0, 9.92, -2.05]], light: { I: 170, R: 32 }, halo: 0.8, height: 10.2, light0: LIGHT.NEUTRAL },
-  { name: 'L12', heads: [[0, 9.45, 1.85]], light: { I: 309, R: 30 }, halo: 0.8, height: 10.6, light0: LIGHT.SODIUM },
-  { name: 'L13', heads: [[0, 8.62, 1.55]], light: { I: 275, R: 29 }, halo: 0.85, height: 9.1, light0: LIGHT.SODIUM },
+  { name: 'L11', heads: [[0, 9.92, 2.05]], light: { I: 560, R: 34 }, halo: 0.8, height: 10.2, light0: LIGHT.NEUTRAL },
+  { name: 'L11d', heads: [[0, 9.92, 2.05], [0, 9.92, -2.05]], light: { I: 300, R: 34 }, halo: 0.8, height: 10.2, light0: LIGHT.NEUTRAL },
+  { name: 'L12', heads: [[0, 9.45, 1.85]], light: { I: 540, R: 34 }, halo: 0.8, height: 10.6, light0: LIGHT.SODIUM },
+  { name: 'L13', heads: [[0, 8.62, 1.55]], light: { I: 500, R: 33 }, halo: 0.85, height: 9.1, light0: LIGHT.SODIUM },
   { name: 'flood', heads: [[0, -0.14, 0.27]], light: { I: 54, R: 9 }, halo: 0.45, height: 0.15, light0: LIGHT.NEUTRAL, wall: true },
   { name: 'anchor', heads: [], light: { I: 0, R: 0 }, halo: 0, height: 0.2, light0: LIGHT.WARM, wall: true },
   { name: 'wirepole', heads: [], light: { I: 0, R: 0 }, halo: 0, height: 10.6, light0: LIGHT.WARM },

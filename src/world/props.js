@@ -104,8 +104,9 @@ export default {
     this.T = T;
     this.root = new Group();
     this.root.name = 'props';
-    // small things on the pavement: a draw call per model in the water reflection for a few rippled pixels
-    this.root.userData.noWaterReflection = true;
+    // the water reflection draws only the tall furniture (masts, clock posts, shelters): the small things on the
+    // pavement would cost a draw call per model for a few rippled pixels behind the mirrored parapet
+    this.root.userData.reflectionCull = (x, z, distance, hide) => this.renderer && this.renderer.hideSmall(hide);
     ctx.scene.add(this.root);
 
     const lm = ctx.world.landmarks;

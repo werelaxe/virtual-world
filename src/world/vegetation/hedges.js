@@ -572,8 +572,12 @@ export class Baskets {
           const dx = b[o] - cam.x;
           const dz = b[o + 2] - cam.z;
           if (dx * dx + dz * dz > reach * reach) continue;
-          // only where a post really stands (a wall lamp has none)
-          if (typeof this.posts.has === 'function' && !this.posts.has(b[o], b[o + 2], 1.0)) continue;
+          // only where a post really stands (a wall lamp has none), and where it stands now (lamps.js `at`)
+          let at = null;
+          if (typeof this.posts.at === 'function') {
+            at = this.posts.at(b[o], b[o + 2], 1.0, this._at || (this._at = { x: 0, z: 0 }));
+            if (!at) continue;
+          } else if (typeof this.posts.has === 'function' && !this.posts.has(b[o], b[o + 2], 1.0)) continue;
           if (c >= this.capacity) {
             const old = this.data;
             this.capacity *= 2;
@@ -584,6 +588,10 @@ export class Baskets {
             prev.dispose();
           }
           for (let k = 0; k < 6; k++) this.data[c * 6 + k] = b[o + k];
+          if (at) {
+            this.data[c * 6] = at.x;
+            this.data[c * 6 + 2] = at.z;
+          }
           c++;
         }
       }

@@ -99,8 +99,10 @@ function defineSettings(settings) {
     max: 1500,
     step: 50,
     unit: 'м',
-    default: 400,
-    presets: { low: 200, medium: 300, high: 400, ultra: 800 },
+    // tiles are tested by their nearest edge, so 300 m mirrors houses up to 300-550 m off; from the pavement the
+    // houses beyond fill a few pixels at the far end of the water (the tall landmarks stay: landmarks.js)
+    default: 300,
+    presets: { low: 200, medium: 250, high: 300, ultra: 800 },
   });
   settings.define({
     key: 'water.ice',
@@ -279,8 +281,6 @@ class Water {
     this._reflections = !!s.get('water.reflections');
     this.reflection.scale = s.get('water.reflectionScale');
     this.reflection.distance = s.get('water.reflectionDistance');
-    // only water this near counts as "seen" (farther off the mirror shows little beyond the sky anyway)
-    this.probe.material.uniforms.uProbeReach.value = Math.max(300, this.reflection.distance) + 200;
     this.probe.visible = this._reflections;
     if (!this._reflections) this.seen.visible = true;
     this._iceMode = s.get('water.ice');
@@ -450,10 +450,14 @@ class Water {
     // planar reflection: only near water, not from high up, and only while some water shows on the screen
     // (the frame water comes into view it has the modelled sky; the mirror follows from the next one)
     this.seen.update(dt);
+    // Only water within the reflection distance counts as seen (farther off the mirror holds no houses, only
+    // the sky and the tallest landmarks, and the shader's own sky stands in); in flight the reach grows.
+    const camH = ctx.camera.position.y - this.level;
+    this.probe.material.uniforms.uProbeReach.value = Math.max(300, this.reflection.distance) + 3 * Math.max(0, camH - 5);
     let refl = 0;
     if (this._reflections && this.seen.hiddenFor < REFLECTION_HOLD) {
       const cam = ctx.camera.position;
-      const h = cam.y - this.level;
+      const h = camH;
       if (h > 0.05 && h < REFLECTION_CEILING && this._waterNear(cam.x, cam.z, Math.min(600, 150 + h * 3))) {
         refl = 1 - Math.min(1, Math.max(0, (h - REFLECTION_CEILING * 0.7) / (REFLECTION_CEILING * 0.3)));
       }

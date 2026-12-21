@@ -1030,17 +1030,26 @@ ${MODERN_SHEET}
   float fWet = clamp(uWetness, 0.0, 1.0) * (1.0 - facGloss);
   fCol *= 1.0 - 0.3 * fWet * (0.6 + 0.4 * vwNoise2(fM * vec2(1.7, 0.25) + fSeed));
   fR = mix(fR, fR * 0.55, fWet);
-  // Floodlit fronts after dark (life.md 10.2): small floods on the first-floor belt shine up, others on the main
-  // cornice shine down, 3 000 K #FFE2B8; each storey gets a soft gradient, ledges catch the light, glass stays dark.
+  // Floodlit fronts after dark (life.md 10.2): a row of small floods on the first-floor belt shines up and another
+  // on the main cornice shines down, 3 000 K #FFE2B8. Not an even wash: the storey over the belt is brightest at its
+  // foot, each flood's cone a soft fan, and fades upwards; the frieze and the top storey glow under the cornice and
+  // fade down; the storeys between stay dim. Ledges catch the light, glass and window reveals stay dark, and the
+  // ground floor is left to its shop windows and the street lamps. The heights of the belt and of the cornice are
+  // not in the vertex data: they are taken per building in the usual range [E] (tier-A fronts are 16-23 m high
+  // between the quartiles of the data, the belt over the shops at 4.4-5.4 m).
   float fFlood = (fFlags / 128) % 2 == 1 ? uFacFloodNeva : uFacFlood;
   if (fFlood > 0.001 && (fFlags / 64) % 2 == 1 && fcode != 17) {
     float fy = vFacWPos.y;
-    float upL = smoothstep(0.6, 4.8, fy) * exp(-max(fy - 4.8, 0.0) * 0.22);
-    float dnL = smoothstep(9.0, 19.5, fy) * (1.0 - smoothstep(23.5, 27.0, fy));
-    float fl = 0.08 + upL + 0.55 * dnL;
-    fl *= 1.0 + 1.1 * max(-fN.y, 0.0) * (upL + 0.3) + 0.35 * max(fN.y, 0.0) * dnL;
-    // one flood every 3-4 m along the front
-    fl *= 0.84 + 0.16 * cos(fM.x * 1.75 + fSeed);
+    float fBelt = 4.4 + fract(fSeed * 0.618034);
+    float fCorn = 17.5 + 3.0 * fract(fSeed * 0.381966 + 0.27);
+    float fOver = max(fy - fBelt - 0.4, 0.0);
+    float upL = smoothstep(fBelt - 0.3, fBelt + 0.4, fy) * exp(-fOver * 0.36);
+    // one flood every 3.5 m along the belt: close over it the cones are separate fans, higher up they merge
+    upL *= 1.0 + 0.5 * cos(fM.x * 1.795 + fSeed) * exp(-fOver * 0.55);
+    // the cornice band is wide: with the height unknown it has to reach under the cornice of a 15 m house and of a 25 m one
+    float dnL = smoothstep(fCorn - 5.0, fCorn, fy) * (1.0 - smoothstep(fCorn + 3.5, fCorn + 6.0, fy));
+    float fl = 0.035 + 1.15 * upL + 0.75 * dnL;
+    fl *= 1.0 + 1.1 * max(-fN.y, 0.0) * (upL + 0.15) + 0.5 * max(fN.y, 0.0) * dnL;
     facEmis += fCol * (1.0 - 0.92 * facGlassK) * vec3(1.0, 0.76, 0.48) * (fl * fFlood * FAC_FLOOD_GAIN);
   }
   diffuseColor.rgb = fCol;

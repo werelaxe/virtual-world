@@ -17,7 +17,8 @@
  *   a fallback to `uNight` when no system drives the lamps), warm 3000 K `#FFE2B8` by default, with a colour and
  *   strength per model (`meta.flood`) and a weight per surface (`aux`: `g.flood(v)`); light from below, so the
  *   wash is strongest near the foot and on walls, weakest on what faces the sky; a weight above 1 is an aimed
- *   spot (no fall-off with height, up to 3.5x at weight 2); sculpture is modelled by lamps standing round the
+ *   spot (no fall-off with height, up to 3.5x at weight 2); a soft cap on the luminance of the light
+ *   (`FLOOD_CAP`) keeps a pale wall from burning white; sculpture is modelled by lamps standing round the
  *   model; lanterns glow; window panes
  *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises.
  *
@@ -31,6 +32,16 @@ export const LANDMARK_EXT_ID = 'vw-landmark';
 
 /** Default floodlight colour (3000 K) and strength. */
 export const FLOOD_DEFAULT = Object.freeze({ color: '#FFE2B8', strength: 1 });
+
+/**
+ * Soft cap of the floodlight's own luminance on a surface (display units, before the night exposure): `wash` for
+ * the walls a model floods evenly, `spot` for what it aims a spot at (a weight above 1). A pale wall in the
+ * floodlight reads about twice as bright as a pale pavement in the pool of a street lamp (lamps/light.js: about 1.7
+ * x 0.4 / pi), warm and modelled, not white; dark stone and bronze stay under the cap and keep their contrast; the
+ * gilded spire or the angel on its column still outshines the walls. [E], tuned on the night pictures
+ * (life.md 10.2).
+ */
+export const FLOOD_CAP = Object.freeze({ wash: 0.38, spot: 1.4 });
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aCol;
@@ -307,7 +318,11 @@ const COLOR_FRAGMENT = /* glsl */ `
       float lam = max(dot(vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12)), toLamp), 0.0);
       face = mix(face, 0.25 + 1.0 * lam, 0.8);
     }
-    lmEmit += lmAlbedo * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
+    vec3 lmFl = lmAlbedo * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
+    // the soft cap (FLOOD_CAP): a pale wall in the floodlight glows, it does not burn white at close range
+    float lmFlL = dot(lmFl, vec3(0.2126, 0.7152, 0.0722));
+    float lmFlCap = mix(${FLOOD_CAP.wash.toFixed(3)}, ${FLOOD_CAP.spot.toFixed(3)}, spot);
+    lmEmit += lmFl * inversesqrt(1.0 + lmFlL * lmFlL * (1.0 / (lmFlCap * lmFlCap)));
   }
 }`;
 

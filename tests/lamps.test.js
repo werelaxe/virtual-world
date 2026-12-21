@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderLib } from 'three';
 import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometry.js';
 import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT } from '../src/world/lamps/catalog.js';
-import { placeTile, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH } from '../src/world/lamps/place.js';
+import { placeTile, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
 import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
@@ -178,8 +178,12 @@ describe('lamps: placement', () => {
     expect(out.lights.length / LIGHT_STRIDE).toBe(types.length);
     expect(out.rays.length).toBe((out.lights.length / LIGHT_STRIDE) * RAYS);
     expect(finite(out.lamps) && finite(out.lights)).toBe(true);
-    // the posts the baskets hang on
-    expect(out.posts.length).toBe(6);
+    // the posts the baskets hang on: prop spot and post position, the same where nothing moved
+    expect(out.posts.length).toBe(3 * POST_STRIDE);
+    for (let k = 0; k < out.posts.length; k += POST_STRIDE) {
+      expect(out.posts[k + 2]).toBe(out.posts[k]);
+      expect(out.posts[k + 3]).toBe(out.posts[k + 1]);
+    }
   });
 
   it('gives a quieter street masts or poles, and the Field of Mars its torchères', () => {
@@ -291,6 +295,21 @@ describe('lamps: light distribution', () => {
     expect(gap).toBeLessThan(0.3 * peak);
   });
 
+  it('lights the carriageway of a wide avenue from its tall masts, with darker gaps between them', () => {
+    // street.md 6.2-6.4: 15-30 m of asphalt lit from masts 30-40 m apart
+    const ground = (I, r, H) => lampIrradiance(I, r, H) * (H / Math.hypot(r, H));
+    for (const t of [TYPE.MAST, TYPE.MAST2, TYPE.POLE, TYPE.CONCRETE]) {
+      const { H, I } = post(t);
+      const peak = lampIrradiance(I, 0, H);
+      // the pool reaches the middle of the road: a third of the peak 12 m out
+      expect(ground(I, 12, H)).toBeGreaterThan(0.3 * peak);
+      // half way between masts 35 m apart it is clearly darker than under them
+      expect(2 * ground(I, 17.5, H)).toBeLessThan(0.3 * peak);
+      // and stronger than the 8.5 m posts of Nevsky, which light a sidewalk and a narrower roadway
+      expect(I).toBeGreaterThan(post(TYPE.NEVSKY).I);
+    }
+  });
+
   it('lights a facade on its ground and first floor and fades above the lamp', () => {
     for (const t of [TYPE.NEVSKY, TYPE.CROOK, TYPE.MAST, TYPE.CONCRETE]) {
       const { H, I } = post(t);
@@ -398,6 +417,17 @@ describe.runIf(hasData)('lamps: real tiles', () => {
       }
       expect(pairs).toBeGreaterThanOrEqual(2);
       expect(o2.stats.aligned).toBeGreaterThanOrEqual(2);
+      // a post that walked to face its partner reports where it stands now, so its flower baskets go with it
+      // (vegetation reads `ctx.world.lampPosts.at`): every moved post record points at a Nevsky post
+      let moved = 0;
+      const P = o2.posts;
+      for (let k = 0; k < P.length; k += POST_STRIDE) {
+        if (Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]) < 0.01) continue;
+        moved++;
+        const on = posts.some((q) => Math.hypot(q.x - P[k + 2], q.z - P[k + 3]) < 0.01);
+        expect(on).toBe(true);
+      }
+      expect(moved).toBeGreaterThanOrEqual(o2.stats.aligned);
     }
   });
 

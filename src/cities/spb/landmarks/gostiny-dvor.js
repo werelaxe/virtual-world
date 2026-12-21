@@ -94,8 +94,9 @@ function materials(k) {
     gallery: k.mat(K.plaster, '#E6D18E', { ao: 0.8 }),
     ceiling: k.mat(K.plaster, '#EFE8D4', { ao: 0.7 }),
     roof: k.mat(K.roof, '#6B726C', { pattern: P.seams, param: 55 }),
-    court: k.mat(K.plaster, '#E2CD92'),
-    courtRoof: k.mat(K.roof, '#686D6C', { pattern: P.seams, param: 60 }),
+    // the courtyards are not floodlit (life.md 10.2: the fronts are): their walls stay dark round the lit windows
+    court: k.mat(K.plaster, '#E2CD92', { flood: 0 }),
+    courtRoof: k.mat(K.roof, '#686D6C', { pattern: P.seams, param: 60, flood: 0 }),
     shade: k.mat(K.flat, '#2A2C2B'),
     shopFrame: k.mat(K.wood, '#3A2E26'),
     metro: k.mat(K.flat, '#1F57A8'),

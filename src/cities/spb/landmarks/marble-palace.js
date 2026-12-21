@@ -26,7 +26,7 @@ export const meta = {
   radius: 62,
   height: 26,
   clear: [{ x: ALEX.x, z: ALEX.z, r: 5, props: true }],
-  flood: { color: '#FFF0DC', strength: 1.0 },
+  flood: { color: '#FFF0DC', strength: 0.65 }, // unpainted grey stone, not one of the brilliantly lit (life.md 10.2): at 1 it read white
   studio: { detail: [-45.6, 4, 4, 16, 80, 8] },
 };
 

@@ -217,7 +217,10 @@ export class Cascades {
     // Light 0 always needs a direction, shadows or not.
     _z.copy(lightDir).normalize();
     if (this.enabled && !(this.sun.intensity >= FAINT_LIGHT) && this._allMapped()) {
-      // too faint to show a shadow: keep the maps as they are and draw none (FAINT_LIGHT)
+      // too faint to show a shadow: keep the maps as they are and draw none (FAINT_LIGHT); the light still
+      // turns with the sun (the maps keep the matrices they were drawn with)
+      this.sun.position.copy(this.sun.target.position).addScaledVector(_z, Math.max(this.state[0].back, 100));
+      this.sun.updateMatrixWorld();
       for (let i = 0; i < n; i++) {
         const sh = this.lights[i].shadow;
         sh.autoUpdate = false;

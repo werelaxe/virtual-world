@@ -8,7 +8,8 @@
  *   (ground, area overlays, road markings): seen from under the water plane they face away;
  * - any object with `userData.noWaterReflection = true` is skipped (set it on things that are small, flat or
  *   far from any water: decals, pedestrians, particles, street furniture). It is read on the children of the scene,
- *   on their children, and on the tile layer objects;
+ *   on their children, and on the tile layer objects; a tile layer object with `userData.reflectionReach` (metres)
+ *   is skipped in tiles farther than that from the camera;
  * - a child of the scene with `userData.reflectionCull(x, z, distance, hide)` decides itself which of its parts
  *   are left out: it calls `hide(object)` for each (the landmarks leave out the models beyond `distance`);
  * - shadows are not re-rendered, the existing shadow maps are reused.
@@ -84,9 +85,11 @@ export class WaterReflection {
       return;
     }
     this.stats.tiles++;
+    const far2 = dx * dx + dz * dz;
     for (const [id, obj] of tile.objects) {
       if (!obj.visible) continue;
-      if (FLAT_LAYERS.has(id) || obj.userData.noWaterReflection || obj.renderOrder >= 100) {
+      const u = obj.userData;
+      if (FLAT_LAYERS.has(id) || u.noWaterReflection || obj.renderOrder >= 100 || (u.reflectionReach !== undefined && far2 > u.reflectionReach * u.reflectionReach)) {
         obj.visible = false;
         hidden.push(obj);
       }
@@ -219,16 +222,19 @@ export class WaterReflection {
 }
 
 /**
- * Was any water pixel visible in the last frames? An occlusion query (`ANY_SAMPLES_PASSED`)
- * around the draw of the water plane in the main pass: the plane is drawn after the opaque city, so it passes
- * the depth test only where water shows. The answer arrives a frame or two later (WebGL never returns a query
- * result in the frame that issued it). Water hidden behind parapets, bridge decks and houses, or out of view,
- * needs no reflection, and that pass costs about as much as the shadow maps: the water system skips it then.
+ * Was any water pixel visible in the last frames? An occlusion query (`ANY_SAMPLES_PASSED`) around a draw in
+ * the main pass that passes the depth test only where water shows: the water system's probe, the plane drawn
+ * once more after the opaque city without colour or depth writes and cut to the water of the shore field near
+ * the camera (water/material.js `createWaterProbeMaterial`; the plane itself also shows through sub-pixel cracks
+ * between road meshes). The answer arrives a frame or two later (WebGL never returns a query result in the frame
+ * that issued it). Water hidden behind parapets, bridge decks and houses, or out of view, needs no reflection,
+ * and that pass costs about as much as the shadow maps: the water system skips it then.
  *
  * ```js
- * mesh.onBeforeRender = (r) => { ...; seen.begin(r); };   // after any nested render
- * mesh.onAfterRender = (r) => seen.end(r);
- * if (seen.visible) ...;
+ * probe.onBeforeRender = (r) => seen.begin(r);
+ * probe.onAfterRender = () => seen.end();
+ * seen.update(dt);   // once a frame
+ * if (seen.hiddenFor < 1.5) ...;
  * ```
  */
 export class WaterVisibility {

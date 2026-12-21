@@ -43,6 +43,8 @@ import { bridgeStyle } from '../bridges/types.js';
 import { POST } from '../embankments/rules.js';
 
 const PAVE = 0.15;
+/** Floats per record of `TilePlacement.posts`: prop `x, z`, post `x, z` (world metres). */
+export const POST_STRIDE = 4;
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
 
@@ -414,8 +416,10 @@ export function clipRays(lights, rays, edges) {
  * @property {Float32Array} lights `LIGHT_STRIDE` floats per light, world metres
  * @property {Uint8Array} rays `RAYS` bytes per light
  * @property {Float32Array} spans `SPAN_STRIDE` floats per wire span, world metres
- * @property {Float32Array} posts world `x, z` of the lamp props that stand where the data put them as a post (the
- *   flower baskets of the vegetation hang only on these)
+ * @property {Float32Array} posts `POST_STRIDE` floats per lamp post (the flower baskets of the vegetation hang on
+ *   these): world `x, z` of the lamp prop where the data put it, then world `x, z` where the post stands (the same
+ *   unless the post was moved: `_align`, a pole walking to its span wire); posts added without a prop (the
+ *   partners of `_pairs`) carry their own position twice
  * @property {{e: Float32Array, x0: number, z0: number, x1: number, z1: number}} border the building edges the
  *   lights of the neighbouring tiles can reach (`borderEdges`)
  * @property {Object} stats
@@ -862,7 +866,8 @@ class Placer {
    * its own kerb to stand opposite the other: a synthesised post rather than a mapped one (mapped beats
    * generated), of two synthesised ones the post of the kerb facing north (the south kerb of Nevsky: the same
    * choice in every tile). Two mapped posts stay as they are; a post that would leave the pavement or the tile, or
-   * come within 3 m of another lamp, stays too. A moved post leaves its prop spot, so `posts` drops it (`moved`).
+   * come within 3 m of another lamp, stays too. A moved post leaves its prop spot: `posts` reports where it stands now
+   * (`moved`, `origX`, `origY`), so that its flower baskets go with it.
    */
   _align() {
     const own = this.lamps.filter((l) => l.type === TYPE.NEVSKY && !l.paired);
@@ -1535,14 +1540,23 @@ class Placer {
       lights[o + 7] = r.flags;
       castRays(this.E, r.x, r.y, r.R, rays, k * RAYS, this.scratch);
     }
-    // the posts the flower baskets may hang on: props that kept their spot
+    // the posts the flower baskets hang on: the prop spot and where the post stands now (a Nevsky post that
+    // walked to face its partner, `_align`, or a pole that walked to its span wire stands elsewhere)
     const posts = [];
-    for (let k = 0; k < this.posts.length; k += 2) posts.push(this.ox + this.posts[k], this.oz - this.posts[k + 1]);
+    for (let k = 0; k < this.posts.length; k += 2) {
+      const x = this.ox + this.posts[k];
+      const z = this.oz - this.posts[k + 1];
+      posts.push(x, z, x, z);
+    }
     for (const l of this.lamps) {
       if (!l.moved) continue;
-      // a moved pole no longer stands at its prop
-      for (let k = 0; k < posts.length; k += 2) {
-        if (Math.abs(posts[k] - (this.ox + l.origX)) < 0.01 && Math.abs(posts[k + 1] - (this.oz - l.origY)) < 0.01) posts.splice(k, 2);
+      const px = this.ox + l.origX;
+      const pz = this.oz - l.origY;
+      for (let k = 0; k < posts.length; k += POST_STRIDE) {
+        if (Math.abs(posts[k] - px) < 0.01 && Math.abs(posts[k + 1] - pz) < 0.01) {
+          posts[k + 2] = this.ox + l.x;
+          posts[k + 3] = this.oz - l.y;
+        }
       }
     }
     this.stats.lamps = nL;
