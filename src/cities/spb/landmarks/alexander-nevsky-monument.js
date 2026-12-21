@@ -32,7 +32,8 @@ export function build(k, env) {
   const K = k.KIND;
   const grey = k.mat(K.stone, '#857F7A');
   const pink = k.mat(K.stone, '#B27A6C');
-  const bronze = k.M.bronze;
+  // the cast bronze: dark olive-brown patina, greener in the folds (as polished metal it read as a black cut-out)
+  const bronze = k.M.statueBronze;
   const gilt = k.mat(K.bronze, '#9C8A5C');
 
   /* the pedestal: two granite steps, a pink die narrowing a little, a cornice and a top slab */
@@ -57,7 +58,7 @@ export function build(k, env) {
   }
 
   /* the rider: a horse standing square, the prince upright in mail and helmet, cloak, the spear upright */
-  g.mat(bronze).flood(1.3);
+  g.mat(bronze).flood(1.05); // dull patina takes the floodlight more than polished metal did (1.3)
   g.push().at(0, TOP, -0.1).scale(1.08, 1, 1);
   // from 600 m on (the mid level) the rider is a few pixels: its silhouette is enough
   const rider = () => fineRider(g, {
@@ -67,6 +68,9 @@ export function build(k, env) {
       robe: 'short',
       cloak: true,
       helmet: true,
+      beard: 'short',
+      detail: 'high',
+      seed: 19,
       pose: { base: 'ride', armR: [32, 28, 70], armL: [35, 15, 60], look: 0 },
       holdR: { type: 'spear', h: 1.35 },
     },

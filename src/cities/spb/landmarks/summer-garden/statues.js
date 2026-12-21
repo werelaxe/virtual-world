@@ -1,7 +1,8 @@
 /**
- * Летний сад: a dossier of the sculptures, one record per entry of `STATUES` in `../summer-garden.js` and in the
+ * Летний сад: a dossier of the sculptures, one record per entry of `STATUES` in `./statuary.js` and in the
  * same order, so that a model can build each statue roughly as it really is instead of one generic figure.
- * Data only: nothing imports it yet and it draws nothing. Summary and sources: docs/style/landmarks.md §3.16.
+ * Data only: `./statuary.js` (with the carving in `./specs.js`) builds the statues from it. Summary and sources:
+ * docs/style/landmarks.md §3.16.
  *
  * Where it comes from:
  * - position and plate name: the OSM `tourism=artwork` node (every STATUES entry matched to a node within 0.14 m);

@@ -127,14 +127,15 @@ function alexander(g, k) {
   g.push().at(ALEX.x, 0, ALEX.z).rotY(-90);
   g.mat(k.mat(k.KIND.polished, '#8E4A45'));
   g.box({ w: 2.6, h: 2.4, d: 5.6 });
-  g.mat(k.M.bronze);
+  g.mat(k.M.statueBronze);
   g.push().at(0, 2.4, 0);
   if (g.far) {
     g.box({ w: 1.0, h: 2.2, d: 3.6 });
     g.box({ w: 0.8, h: 1.4, d: 0.8, y: 2.2, z: -0.2 });
   } else {
     g.scale(1.25, 1, 1.0);
-    g.rider({ h: 2.0, pose: { base: 'stand', neck: -25 }, rider: { robe: 'short', cloak: true } });
+    // the emperor heavy and still, in the long uniform coat with the fur cap, the full beard
+    g.rider({ h: 2.0, pose: { base: 'stand', neck: -25 }, rider: { robe: 'coat', coatLen: 0.32, fur: true, headdress: 'cap', beard: 'long', hair: 'short', build: 'heroic', detail: 'high', seed: 29 } });
   }
   g.pop();
   g.pop();

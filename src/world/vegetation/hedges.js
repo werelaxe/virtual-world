@@ -9,8 +9,8 @@
  * - LILAC: the loose, lumpy lilac walls of the Field of Mars and of the squares, in flower in late May and June.
  * Deciduous: bare and see-through twigs in winter, snow on top.
  *
- * Baskets (street.md §6.3): one or two per street lamp on the parade streets, at about 3 m on a short bracket,
- * from late May to the end of September. They hang on the lamp posts only: until a system draws the posts of the
+ * Baskets (street.md §6.3): one or two per street lamp on the parade streets, at about 3 m, each hanging on three
+ * rods from the arm of a bracket clamped round the post, from late May to the end of September. They hang on the lamp posts only: until a system draws the posts of the
  * mapped `lamp` props and says so with `ctx.world.lampPosts` (any truthy value), no basket is drawn, so that none
  * floats in the air (`Baskets.posts`).
  */
@@ -32,6 +32,10 @@ import {
 import { extendMaterial } from '../../core/shader.js';
 import { HEDGE_STRIDE } from './classify.js';
 import { foliage, bedFlowers, SP } from './species.js';
+import { hashFloat } from '../../core/rng.js';
+
+/** Height of the pavement the partner posts of Nevsky stand on (classify.js puts the data's baskets there too). */
+const BASKET_CURB = 0.15;
 
 /**
  * A box subdivided for the hedge shader: x along 0..1, y up 0..1, z across -0.5..0.5.
@@ -369,11 +373,17 @@ export class Hedges {
 
 /* ---------------------------------------------------------------------------------------------- baskets */
 
-/** One lamp's pair of baskets: bowl, flower mound and bracket per side; `aSide` -1 / +1. */
+/**
+ * One lamp's pair of baskets (street.md §6.3: a ring bracket at about 3 m carries one or two round baskets 0.6
+ * across): per side `aSide` -1 / +1 a bowl (part 0), the flower mound (1), the bracket (2: a collar clamped on the
+ * post, an arm out over the basket with a scrolled strut under it) and three hanger rods from the end of the arm
+ * to the rim of the bowl (3: they swing with the bowl about the end of the arm). Origin: the axis of the post at
+ * the centre height of the bowls.
+ */
 export function basketModel() {
   const pos = [];
   const nrm = [];
-  const info = []; // side, part (0 bowl, 1 flowers, 2 bracket), -, -
+  const info = []; // side, part (0 bowl, 1 flowers, 2 bracket, 3 hangers), -, -
   const idx = [];
   const sphere = (cx, cy, cz, rx, ry, rz, lat0, lat1, segU, segV, side, part) => {
     const v0 = pos.length / 3;
@@ -396,26 +406,71 @@ export function basketModel() {
       }
     }
   };
+  // a flat quad a-b-c-d facing `n` (wound counter-clockwise seen from that side)
+  const quad = (a, b, c, d, n, side, part) => {
+    const v0 = pos.length / 3;
+    for (const q of [a, b, c, d]) {
+      pos.push(q[0], q[1], q[2]);
+      nrm.push(n[0], n[1], n[2]);
+      info.push(side, part, 0, 0);
+    }
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const vx = c[0] - a[0];
+    const vy = c[1] - a[1];
+    const vz = c[2] - a[2];
+    const g = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
+    if (g >= 0) idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+    else idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+  };
+  // a straight bar of `sides` flat faces from a to b
+  const bar = (a, b, r, sides, side, part, rot = Math.PI / 4) => {
+    const ax = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const al = Math.hypot(ax[0], ax[1], ax[2]) || 1;
+    ax[0] /= al;
+    ax[1] /= al;
+    ax[2] /= al;
+    const up = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let e1 = [ax[1] * up[2] - ax[2] * up[1], ax[2] * up[0] - ax[0] * up[2], ax[0] * up[1] - ax[1] * up[0]];
+    const l1 = Math.hypot(e1[0], e1[1], e1[2]);
+    e1 = [e1[0] / l1, e1[1] / l1, e1[2] / l1];
+    const e2 = [ax[1] * e1[2] - ax[2] * e1[1], ax[2] * e1[0] - ax[0] * e1[2], ax[0] * e1[1] - ax[1] * e1[0]];
+    const dir = (t) => [e1[0] * Math.cos(t) + e2[0] * Math.sin(t), e1[1] * Math.cos(t) + e2[1] * Math.sin(t), e1[2] * Math.cos(t) + e2[2] * Math.sin(t)];
+    for (let k = 0; k < sides; k++) {
+      const t0 = rot + (k / sides) * Math.PI * 2;
+      const t1 = rot + ((k + 1) / sides) * Math.PI * 2;
+      const o0 = dir(t0);
+      const o1 = dir(t1);
+      const n = dir(0.5 * (t0 + t1));
+      const P = (p, o) => [p[0] + o[0] * r, p[1] + o[1] * r, p[2] + o[2] * r];
+      quad(P(a, o0), P(b, o0), P(b, o1), P(a, o1), n, side, part);
+    }
+  };
+  const ARM_Y = 0.5; // the arm runs level at the pivot of the swing (BASKET_VERT)
+  // the collar clamped round the post (shaft radius about 0.095 at 3.6 m, street.md §6.2 L1)
+  bar([0, ARM_Y - 0.06, 0], [0, ARM_Y + 0.06, 0], 0.12, 8, 0, 2, Math.PI / 8);
   for (const side of [-1, 1]) {
     const x = side * 0.62;
     // bowl hangs below the bracket, flowers spill over and down
     sphere(x, 0, 0, 0.26, 0.24, 0.26, -Math.PI / 2, 0, 10, 3, side, 0);
     sphere(x, 0.02, 0, 0.36, 0.3, 0.36, -Math.PI / 2.6, Math.PI / 2, 10, 5, side, 1);
-    // bracket: a thin bar from the post
-    const v0 = pos.length / 3;
-    const y = 0.5;
-    const quad = [
-      [0, y, -0.015],
-      [x, y, -0.015],
-      [x, y, 0.015],
-      [0, y, 0.015],
+    // the arm from the collar out over the basket, a knob at its end
+    bar([side * 0.1, ARM_Y, 0], [side * 0.66, ARM_Y, 0], 0.017, 4, side, 2);
+    bar([side * 0.66, ARM_Y - 0.025, 0], [side * 0.7, ARM_Y + 0.025, 0], 0.024, 4, side, 2);
+    // the scrolled strut under the arm, from the shaft up to the middle of the arm
+    const strut = [
+      [0.1, ARM_Y - 0.42],
+      [0.17, ARM_Y - 0.2],
+      [0.29, ARM_Y - 0.07],
+      [0.46, ARM_Y - 0.01],
     ];
-    for (const q of quad) {
-      pos.push(q[0], q[1], q[2]);
-      nrm.push(0, 1, 0);
-      info.push(side, 2, 0, 0);
+    for (let k = 0; k + 1 < strut.length; k++) bar([side * strut[k][0], strut[k][1], 0], [side * strut[k + 1][0], strut[k + 1][1], 0], 0.011, 4, side, 2);
+    // three hanger rods from the end of the arm to the rim of the bowl
+    for (let k = 0; k < 3; k++) {
+      const a = Math.PI / 2 + (k * Math.PI * 2) / 3;
+      bar([x, ARM_Y - 0.01, 0], [x + Math.cos(a) * 0.25, 0.0, Math.sin(a) * 0.25], 0.007, 3, side, 3, 0);
     }
-    idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
   }
   return { position: Float32Array.from(pos), normal: Float32Array.from(nrm), info: Float32Array.from(info), index: Uint16Array.from(idx), triangles: idx.length / 3 };
 }
@@ -447,7 +502,7 @@ void basketPlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   }
   // a gentle swing in the wind
   float sw = sin(uTime * 1.7 + iBB.y * 30.0) * 0.03 * (0.3 + length(uWind) * 0.08);
-  if (aBasket.y < 1.5) q.x += sw * (0.5 - q.y);
+  if (aBasket.y < 1.5 || aBasket.y > 2.5) q.x += sw * (0.5 - q.y); // bowl, flowers and hangers swing on the arm
   float c = cos(iBB.x);
   float s = sin(iBB.x);
   vec3 r = vec3(q.x * c - q.z * s, q.y, q.x * s + q.z * c);
@@ -544,6 +599,17 @@ export class Baskets {
     this._dirty = true;
   }
 
+  /** Double the instance buffer (keeping what is in it). */
+  _grow() {
+    const old = this.data;
+    this.capacity *= 2;
+    this.data = new Float32Array(this.capacity * 6);
+    this.data.set(old);
+    const prev = this.mesh.geometry;
+    this.mesh.geometry = this._geometry();
+    prev.dispose();
+  }
+
   update(tiles, cam, day) {
     const f = bedFlowers(day).annuals;
     this.basket.value.x = f;
@@ -578,15 +644,7 @@ export class Baskets {
             at = this.posts.at(b[o], b[o + 2], 1.0, this._at || (this._at = { x: 0, z: 0 }));
             if (!at) continue;
           } else if (typeof this.posts.has === 'function' && !this.posts.has(b[o], b[o + 2], 1.0)) continue;
-          if (c >= this.capacity) {
-            const old = this.data;
-            this.capacity *= 2;
-            this.data = new Float32Array(this.capacity * 6);
-            this.data.set(old);
-            const prev = this.mesh.geometry;
-            this.mesh.geometry = this._geometry();
-            prev.dispose();
-          }
+          if (c >= this.capacity) this._grow();
           for (let k = 0; k < 6; k++) this.data[c * 6 + k] = b[o + k];
           if (at) {
             this.data[c * 6] = at.x;
@@ -594,6 +652,22 @@ export class Baskets {
           }
           c++;
         }
+      }
+      // Nevsky's partner posts (lamps place.js `_pairs`) stand where the data has no lamp prop and so no basket:
+      // they carry one or two like every other post of the parade street
+      if (typeof this.posts.partners === 'function') {
+        this.posts.partners(cam.x, cam.z, reach, (x, z, yaw) => {
+          if (c >= this.capacity) this._grow();
+          const o = c * 6;
+          const r = hashFloat('basket-partner', Math.round(x * 10), Math.round(z * 10));
+          this.data[o] = x;
+          this.data[o + 1] = BASKET_CURB;
+          this.data[o + 2] = z;
+          this.data[o + 3] = r < 0.6 ? 2 : 1;
+          this.data[o + 4] = yaw;
+          this.data[o + 5] = hashFloat('basket-partner-seed', Math.round(x * 10), Math.round(z * 10));
+          c++;
+        });
       }
       this.count = c;
       this.mesh.geometry.instanceCount = c;

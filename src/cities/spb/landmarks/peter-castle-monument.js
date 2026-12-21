@@ -36,7 +36,8 @@ export function build(k, env) {
   const pink = k.mat(K.marble, '#C08A80');
   const white = k.mat(K.marble, '#E6E2D8');
   const green = k.mat(K.marble, '#7F8C80');
-  const bronze = k.M.bronze;
+  // the cast bronze: dark olive-brown patina, greener in the folds (as polished metal it read as a black cut-out)
+  const bronze = k.M.statueBronze;
   const gilt = k.mat(K.bronze, '#9C8A5C');
 
   /* the pedestal: granite step, grey-green socle, a die in bands of pink and white, white cornice */
@@ -73,13 +74,15 @@ export function build(k, env) {
   g.pop();
 
   /* the rider: a heavy horse at a walk, the left foreleg raised; Peter upright in armour, baton held out */
-  g.mat(bronze).flood(1.3);
+  g.mat(bronze).flood(1.05); // dull patina takes the floodlight more than polished metal did (1.3)
   // a heavy, broad horse: widened a fifth
   g.push().at(0, TOP, -0.2).scale(1.2, 1, 1);
   fineRider(g, {
     h: 2.55,
     pose: { base: 'walk', FL: [42, -62], neck: 2 },
-    rider: { robe: 'short', cloak: true, pose: { base: 'ride', armR: [82, 35, 8], armL: [35, 15, 60], look: -8 }, holdR: { type: 'sword', h: 0.16, up: true } },
+    // Peter as a Roman emperor: armour over a short tunic, the mantle from the shoulders over the croup, the long
+    // curls of the wig under a laurel wreath, the marshal's baton held out in the right hand
+    rider: { robe: 'short', cloak: true, hair: 'curls', headdress: 'wreath', detail: 'high', seed: 13, pose: { base: 'ride', armR: [82, 35, 8], armL: [35, 15, 60], look: -8 }, holdR: { type: 'staff', h: 0.14 } },
   });
   g.pop();
   return g;

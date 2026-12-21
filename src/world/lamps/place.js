@@ -43,8 +43,11 @@ import { bridgeStyle } from '../bridges/types.js';
 import { POST } from '../embankments/rules.js';
 
 const PAVE = 0.15;
-/** Floats per record of `TilePlacement.posts`: prop `x, z`, post `x, z` (world metres). */
-export const POST_STRIDE = 4;
+/**
+ * Floats per record of `TilePlacement.posts`: prop `x, z`, post `x, z` (world metres), `partner` (1 for a post
+ * added without a prop by `_pairs`, else 0) and the compass yaw of that partner lamp (radians; 0 for the others).
+ */
+export const POST_STRIDE = 6;
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
 
@@ -419,7 +422,7 @@ export function clipRays(lights, rays, edges) {
  * @property {Float32Array} posts `POST_STRIDE` floats per lamp post (the flower baskets of the vegetation hang on
  *   these): world `x, z` of the lamp prop where the data put it, then world `x, z` where the post stands (the same
  *   unless the post was moved: `_align`, a pole walking to its span wire); posts added without a prop (the
- *   partners of `_pairs`) carry their own position twice
+ *   partners of `_pairs`) carry their own position twice, the flag `partner` and their yaw (`POST_STRIDE`)
  * @property {{e: Float32Array, x0: number, z0: number, x1: number, z1: number}} border the building edges the
  *   lights of the neighbouring tiles can reach (`borderEdges`)
  * @property {Object} stats
@@ -710,6 +713,8 @@ class Placer {
   run() {
     const props = (this.tile.props || []).filter((p) => p && p.k === 'lamp' && Number.isFinite(p.x) && Number.isFinite(p.y));
     this.posts = [];
+    /** Partner posts of `_pairs`: index into `posts` -> yaw. */
+    this.partners = new Map();
     props.forEach((p, idx) => this._lamp(p, idx));
     this._pairs();
     if (this.opts.floods !== false) this._floods();
@@ -855,6 +860,8 @@ class Placer {
       const flags = (seed < 0.025 ? FLAG.DEAD : 0) + hashFloat('lamp-pair-seed', this.key, Math.round(x)) * 0.99;
       const wire = this.wires.length ? this.nearestWire(x, y, 20) : null;
       this.addLamp(TYPE.NEVSKY, x, y, PAVE, l.yaw + Math.PI, l.light, l.on, flags, { synth: true, paired: true, wire });
+      // no prop stands here, so no flower basket of the data either: the post says so (vegetation hangs its own)
+      this.partners.set(this.posts.length, l.yaw + Math.PI);
       this.posts.push(x, y);
       this.stats.paired = (this.stats.paired || 0) + 1;
     }
@@ -1546,7 +1553,8 @@ class Placer {
     for (let k = 0; k < this.posts.length; k += 2) {
       const x = this.ox + this.posts[k];
       const z = this.oz - this.posts[k + 1];
-      posts.push(x, z, x, z);
+      const pyaw = this.partners.get(k);
+      posts.push(x, z, x, z, pyaw === undefined ? 0 : 1, pyaw === undefined ? 0 : pyaw);
     }
     for (const l of this.lamps) {
       if (!l.moved) continue;

@@ -735,6 +735,17 @@ void ttSurface() {
           ttEmit = ttLedColour(bits) * m * 2.8;
           return;
         }
+        // buses and trolleybuses: a number-only LED box behind the lower corner of the windscreen on the door
+        // side, as the stop sees the bus come in
+        if (mode < 1.5 && !depot && P.x > hw - 0.5 && P.x < hw - 0.14 && P.y > ws + 0.07 && P.y < ws + 0.29) {
+          vec2 uv = vec2((hw - 0.14 - P.x) / 0.36, (ws + 0.29 - P.y) / 0.22);
+          float m = ttLed(uv, cell, vec2(0.0, 0.25), vec2(48.0, 32.0), 0.0075, dist);
+          bool rim = uv.x < 0.04 || uv.x > 0.96 || uv.y < 0.06 || uv.y > 0.94;
+          ttAlbedo = rim ? vec3(0.03) : vec3(0.004);
+          ttRough = 0.2;
+          ttEmit = rim ? vec3(0.0) : ttLedColour(bits) * m * 2.6;
+          return;
+        }
         if (P.y < T3.y - 0.03) {
           ttGlass(P, bits, 0.7);
           // two wipers parked along the bottom of the glass: the blade, and the arm a little above it
@@ -761,12 +772,27 @@ void ttSurface() {
           return;
         }
       }
-      // headlamps (round on the retro cars) with the indicators at the outer end
+      // headlamps (round on the retro cars) with the indicators at the outer end; on buses and trolleybuses a
+      // cluster that sweeps up towards the corner and wraps round it, its inner end rounded
       float ly = T4.x;
       float lh = T4.y;
+      float lx0 = T4.z;
+      float lx1 = T4.w;
+      if (mode < 1.5) {
+        lh *= 1.3;
+        lx0 -= 0.04;
+        lx1 = hw + 0.05;
+      }
+      float lu = clamp((ax - lx0) / (lx1 - lx0), 0.0, 1.0);
+      if (mode < 1.5) ly += 0.5 * lh * (lu - 0.45);
       float inL = 0.0;
       if (T5.x > 0.5) inL = step(length(vec2(ax - 0.5 * (T4.z + T4.w), P.y - ly)), lh);
-      else inL = step(T4.z, ax) * step(ax, T4.w) * step(abs(P.y - ly), lh);
+      else {
+        inL = step(lx0, ax) * step(ax, lx1) * step(abs(P.y - ly), lh);
+        float ue = (0.12 - lu) / 0.12;
+        float ve = (P.y - ly) / lh;
+        if (mode < 1.5 && ue > 0.0 && ue * ue + ve * ve > 1.0) inL = 0.0;
+      }
       if (inL > 0.5) {
         // smoked housing under a clear cover
         ttAlbedo = vec3(0.035);
@@ -787,8 +813,8 @@ void ttSurface() {
           }
           return;
         }
-        float lw = T4.w - T4.z;
-        float u = (ax - T4.z) / lw;
+        float lw = lx1 - lx0;
+        float u = lu;
         float v = (P.y - ly) / lh;
         // the DRL strip along the top edge, always on (life.md 3.7)
         if (v > 0.55 && v < 0.85 && u > 0.06 && u < 0.8) {
@@ -807,8 +833,8 @@ void ttSurface() {
         // two lamps in chrome bowls: the dipped beam inside, the main beam outside
         float rr = min(lh * 0.5, lw * 0.2);
         float yc = ly - lh * 0.12;
-        float k1 = ttLampDisc(vec2(ax - (T4.z + lw * 0.24), P.y - yc), rr);
-        float k2 = ttLampDisc(vec2(ax - (T4.z + lw * 0.58), P.y - yc), rr);
+        float k1 = ttLampDisc(vec2(ax - (lx0 + lw * 0.24), P.y - yc), rr);
+        float k2 = ttLampDisc(vec2(ax - (lx0 + lw * 0.58), P.y - yc), rr);
         if (k1 > 0.5 || k2 > 0.5) {
           ttAlbedo = vec3(0.85);
           ttMetal = 1.0;
@@ -867,7 +893,7 @@ void ttSurface() {
         vec2 bq = vec2(P.x / 0.075, (P.y - by) / 0.03);
         float bd = dot(bq, bq);
         if (bd < 1.0) { ttAlbedo = vec3(bd > 0.6 ? 0.45 : 0.7); ttMetal = 1.0; ttRough = 0.15; }
-        if (ax > T4.z - 0.03 && ax < T4.w + 0.03 && abs(P.y - T4.x) < T4.y + 0.03) { ttAlbedo = vec3(0.012); ttRough = 0.3; ttMetal = 0.0; }
+        if (ax > lx0 - 0.03 && ax < lx1 + 0.03 && abs(P.y - ly) < lh + 0.03) { ttAlbedo = vec3(0.012); ttRough = 0.3; ttMetal = 0.0; }
       }
       // trams: the four-digit fleet number painted under the windscreen
       if (mode > 1.5) {
@@ -968,6 +994,12 @@ void ttSurface() {
     ttRough = 0.4;
     if (r < 0.1) ttAlbedo = vec3(0.05);
     if (r > 0.12 && r < 0.17 && fract(a * 1.5915) < 0.2) ttAlbedo = vec3(0.02);
+  } else if (abs(mat - ${MAT.HOUSING}.0) < 0.5) {
+    // mirror housing: black moulded plastic with a satin sheen, so that its rounded shape reads
+    ttAlbedo = vec3(0.045, 0.047, 0.05);
+    ttRough = 0.24;
+    // the parting line of the moulding round the rim of the glass
+    if (N.z > 0.2 && N.z < 0.55) ttAlbedo = vec3(0.012);
   } else if (mat < 8.5) {
     // the open door: the interior from the step up
     ttGlass(P, bits, 1.0);

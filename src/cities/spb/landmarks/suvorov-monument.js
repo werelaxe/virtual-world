@@ -63,7 +63,7 @@ export function build(k, env) {
   g.pop();
 
   /* Mars: armour, cloak, plumed helmet, the sword raised, the shield over the altar */
-  g.mat(bronze).flood(1.3);
+  g.mat(bronze).flood(1.05); // dull patina takes the floodlight more than polished metal did (1.3)
   g.push().at(0, TOP, 0);
   g.lathe({ profile: [[0.75, 0], [0.75, 0.12], [0, 0.12]], segments: g.seg(16, 8, 6) });
   g.push().at(0, 0.12, 0);

@@ -20,11 +20,15 @@
  * metres (0.1 m steps, up to 25.5 m), from an exact Euclidean distance transform of the map: R from the roadway
  * to the nearest raised land (the kerb seen from the road), G from raised land to the nearest roadway or deck (the
  * kerb seen from the pavement), B from the open ground to the nearest house or water (the far edge of a
- * pavement). The winter ground lays its wheel tracks, kerb heaps and trodden ways by these distances instead of
- * by any direction, so they follow every kerb, bend round the corners of a junction and never jump where two
- * ground polygons meet. The distances are smoothed along their own lines (a kerb at a slant to the 1 m grid is a
- * staircase, and the wheel tracks would ripple with it) and measured to the boundary between the cells. The map
- * is rebuilt in 13 steps of a few milliseconds, one per frame, at most every 0.7 s while cells change.
+ * pavement), A the bend of the kerb field on the roadway (its Laplacian, blurred: about 1 / r on the arcs round
+ * the corner of a junction at r metres from the corner, strongly negative along the middle of a street, where the
+ * distances from the two kerbs meet; 0 along a straight kerb; `BEND_SCALE` per step from 128). The winter ground
+ * lays its wheel tracks, kerb heaps and trodden ways by these distances instead of by any direction, so they follow
+ * every kerb and never jump where two ground polygons meet; by the bend it lets the lanes go where they would
+ * only swirl round a junction and lays a slush ridge down the middle of a street. The distances are smoothed
+ * along their own lines (a kerb at a slant to the 1 m grid is a staircase, and the wheel tracks would ripple with
+ * it) and measured to the boundary between the cells. The map is rebuilt in 14 steps of a few milliseconds, one
+ * per frame, at most every 0.7 s while cells change.
  */
 import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector4 } from 'three';
 import { defineChunk } from '../../core/shader.js';
@@ -37,6 +41,8 @@ const H_MIN = -8;
 const H_STEP = 0.5;
 /** Kerb map: metres per step of a byte. */
 export const KERB_STEP = 0.1;
+/** Kerb map, channel A: steps of a byte per unit of bend (1 / m), from 128. */
+export const BEND_SCALE = 250;
 /** The kerb map is recomputed at most this often while cells change, milliseconds (the first time at once). */
 const KERB_EVERY = 700;
 const INF = 1e10;
@@ -89,6 +95,11 @@ uniform sampler2D uWxKerb;
 // the kerb, z from open ground to the nearest house front or water. 0 inside what they are measured to; up to 25 m.
 vec3 wxKerbDist(vec2 xz) {
   return max(textureLod(uWxKerb, xz * uWxCoverInfo.x, 0.0).rgb * ${(255 * KERB_STEP).toFixed(1)} - 0.5, 0.0);
+}
+// The same distances (xyz) and the bend of the kerb field on the roadway (w, 1 / m; see cover.js), in one fetch.
+vec4 wxKerbAll(vec2 xz) {
+  vec4 t = textureLod(uWxKerb, xz * uWxCoverInfo.x, 0.0);
+  return vec4(max(t.rgb * ${(255 * KERB_STEP).toFixed(1)} - 0.5, 0.0), (t.a * 255.0 - 128.0) / ${BEND_SCALE.toFixed(1)});
 }
 `,
 );
@@ -199,8 +210,9 @@ export class CoverMap {
     this.texture.needsUpdate = true;
     /** `uWxCoverInfo`. */
     this.info = new Vector4(1 / (N * COVER_CELL), 0, 0, 0);
-    // the kerb map (see the header); 255 = far from everything until it is first computed
+    // the kerb map (see the header); 255 = far from everything (and no bend) until it is first computed
     this.kerbData = new Uint8Array(N * N * 4).fill(255);
+    for (let i = 3; i < this.kerbData.length; i += 4) this.kerbData[i] = 128;
     this.kerb = new DataTexture(this.kerbData, N, N, RGBAFormat, UnsignedByteType);
     this.kerb.name = 'weather-kerb';
     this.kerb.magFilter = LinearFilter;
@@ -376,7 +388,7 @@ export class CoverMap {
   }
 
   /**
-   * One step of the kerb map per frame (a whole build is some 25 ms of work, cut into 13 steps of up to 5 ms); a new
+   * One step of the kerb map per frame (a whole build is some 27 ms of work, cut into 14 steps of up to 5 ms); a new
    * build starts when cells changed, at most every KERB_EVERY ms, and only while `kerbOn` (a build under way
    * finishes; changed cells keep the map dirty until it is wanted again). @private
    */
@@ -466,8 +478,11 @@ export class CoverMap {
       case 11:
         this._kerbAlong(G.edge, G.inner, (stage - 10) * (N >> 1), (stage - 9) * (N >> 1));
         break;
+      case 12:
+        this._kerbBend(G.pave, G.jxx);
+        break;
       default:
-        this._kerbWrite(G.pave, G.inner);
+        this._kerbWrite(G.pave, G.inner, G.jxx);
         this._kerbStage = 0;
         this.kerb.needsUpdate = true;
         this.kerbBuilds++;
@@ -612,8 +627,31 @@ export class CoverMap {
     }
   }
 
+  /**
+   * The bend of the smoothed signed kerb field (see the header): its Laplacian, blurred. Along a straight kerb the
+   * field is a plane (0); round the corner of a junction it is the distance from the corner (1 / r); down the
+   * middle of a street the slopes from the two kerbs meet in a ridge (two cells of -1 before the blur, a band of
+   * about -0.45 at the middle to -0.1 two metres off it after). @private
+   */
+  _kerbBend(kerb, out) {
+    const N = COVER_SIZE;
+    const M = N - 1;
+    for (let z = 0; z < N; z++) {
+      const zm = (z > 0 ? z - 1 : 0) * N;
+      const zp = (z < M ? z + 1 : M) * N;
+      const o = z * N;
+      for (let x = 0; x < N; x++) {
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < M ? x + 1 : M;
+        const c = kerb[o + x];
+        out[o + x] = kerb[o + xm] + kerb[o + xp] + kerb[zm + x] + kerb[zp + x] - 4 * c;
+      }
+    }
+    this._blur(out);
+  }
+
   /** Write the smoothed signed fields into the texture (+ 0.5 m: the shader takes it off and clamps at 0). @private */
-  _kerbWrite(kerb, edge) {
+  _kerbWrite(kerb, edge, bend) {
     const N = COVER_SIZE;
     const half = N / 2;
     const cx = this._kerbCx;
@@ -631,7 +669,7 @@ export class CoverMap {
         out[o] = Math.max(0, Math.min(255, Math.round((s + 0.5) * k)));
         out[o + 1] = Math.max(0, Math.min(255, Math.round((0.5 - s) * k)));
         out[o + 2] = Math.max(0, Math.min(255, Math.round((edge[li] + 0.5) * k)));
-        out[o + 3] = 255;
+        out[o + 3] = bend ? Math.max(0, Math.min(255, Math.round(128 + bend[li] * BEND_SCALE))) : 128;
       }
     }
   }

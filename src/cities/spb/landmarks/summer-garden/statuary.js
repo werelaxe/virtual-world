@@ -22,7 +22,7 @@
  */
 import { STATUE_INFO } from './statues.js';
 import { SPECS } from './specs.js';
-import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake } from './carving.js';
+import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
 import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
 import { Finish, tube } from '../../../../world/landmark/kit/figure/mesh.js';
 import { cascade, hangAxis } from '../../../../world/landmark/kit/figure/drapery.js';
@@ -79,7 +79,7 @@ function mats(k) {
     die: k.mat(K.stone, '#D8D4CA'),
     granite: k.mat(K.polished, '#9C847C'),
     graniteDark: k.mat(K.polished, '#7A6460'),
-    granitePink: k.mat(K.polished, '#A07468'),
+    granitePink: k.mat(K.polished, '#9A7A70'),
     graniteGrey: k.mat(K.polished, '#8E8B87'),
     iron: k.mat(K.iron, '#2A2C2B'),
     case: k.mat(K.wood, '#9A9C98', { pattern: k.PATTERN.planks, param: 15 }),
@@ -330,11 +330,12 @@ function bustOf(g, m, s, i) {
     if (mirror) g.mirrorX();
     g.at(0, -0.64 * H, 0);
     const P = { ...POSES.stand, look: (mirror ? -1 : 1) * (s.look || 0), bow: s.bow || 0 };
-    const o = { h: H, female: !!s.f, hair: s.hair, beard: turn ? 'long' : s.beard, headdress: s.hd, drape: !!s.drape, clothed: s.clothed, detail: 'high', seed: i + 1 };
+    const o = { h: H, female: !!s.f, hair: s.hair, beard: turn ? 'long' : s.beard, headdress: s.hd, clothed: s.clothed, detail: 'high', seed: i + 1 };
     const b = drawBust(g, o, P);
+    const F = new Finish(g, H, true);
+    const R = { r: g.near ? 3 : 1 };
+    if (s.drape) bustMantle(g, F, b.S, R, { brooch: !s.f && s.clothed !== 'coat', ease: s.clothed ? 0.008 : 0, wide: s.f ? 0.35 : 0.6, seed: i + 1 });
     if (g.near) {
-      const F = new Finish(g, H, true);
-      const R = { r: 3 };
       for (const t of s.head || []) headItem(g, F, b.S, R, t, { tilt: s.beretTilt });
       for (const t of s.chest || []) chestItem(g, F, b.S, R, t);
     }
@@ -398,7 +399,7 @@ function sabineA(g, m) {
     pose: { legR: [0, 0, 4], legL: [12, 22, 6], weight: 'R', armL: [150, 60, 70], armR: [60, 30, 85], look: -30, bow: -5 },
     support: { type: 'stump', at: [-0.13, -0.1], h: 0.32 } }, Hm, 41);
   // she lies over his left shoulder, twisting back: hips at the shoulder, head up and out
-  g.push().at(0.22, Hm * 0.8, 0.02).rotY(10).rotZ(-58).rotX(-10);
+  g.push().at(0.22, Hm * 0.8, 0.02).rotY(10).rotZ(-34).rotX(-10);
   g.at(0, -0.5 * 1.6, 0);
   carvedFigure(g, { f: 1, robe: 'none', hair: 'bun', pose: { legR: [25, 40, 6], legL: [5, 15, 4], armR: [60, 80, 20], armL: [170, 30, 20], look: -40, bow: -15, twist: 15 } }, 1.6, 42);
   g.pop();

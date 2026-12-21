@@ -119,7 +119,8 @@ export function hipWrap(g, F, S, R, o = {}) {
       const rel = ref > 1e-6 ? best / ref : 1;
       const y = ys[j] + (i === V ? H * 0.008 * (1 - rel) : 0);
       row.push([ax[0] + rr * Math.sin(th), y, ax[1] + rr * Math.cos(th)]);
-      cr.push(ref > 1e-6 ? clamp(1 - rel, 0, 1) * 0.85 : 0);
+      // the trough between two folds is in shade; cloth lying flat away from the folds is not
+      cr.push(ref > 1e-6 ? clamp(1 - rel, 0, 1) * 0.35 * smooth(0.0, 0.5, t) : 0);
     }
     rows.push(row);
     cav.push(cr);
@@ -169,6 +170,86 @@ export function hipWrap(g, F, S, R, o = {}) {
     cascade(g, F, S, R, outer, axis, { a: thL, yTop: hemY(thL) + 0.09 * H, yEnd: Math.max(0.03 * H, o.fallTo === undefined ? 0.03 * H : o.fallTo * H), seed: o.seed });
   }
   return { outer, axis };
+}
+
+/**
+ * The mantle of a bust (a paludamentum or a himation): a sheet of cloth thrown over the left shoulder (mirror
+ * the bust for the right), covering the shoulder and the left of the chest down to the cut, its edge running
+ * diagonally from behind the neck across the breast in a soft roll, with folds fanning down from the shoulder.
+ * `o.brooch` pins it on the shoulder with a round fibula, `o.ease` lifts it off a tunic, `o.wide` (0..1) how far
+ * across the chest it reaches. Drawn in the bust's figure frame (the cut at 0.64 h).
+ */
+export function bustMantle(g, F, S, R, o = {}) {
+  const H = S.H;
+  const r = R.r;
+  if (r < 0) return;
+  const px = S.pivot[0];
+  const k = S.shW / H / 0.106;
+  const wd = o.wide === undefined ? 0.5 : o.wide;
+  // the edge (rolled) and the outer boundary (the cut and the arm), from the back round the shoulder to the front
+  const C = [[0.035, 0.7, -0.085], [0.075, 0.8, -0.06], [0.098, 0.856, -0.005], [0.07, 0.82, 0.062], [0.01, 0.74, 0.09], [-0.05 - 0.04 * wd, 0.66, 0.08]];
+  const E = [[0.1, 0.645, -0.07], [0.135, 0.7, -0.05], [0.145, 0.75, 0.0], [0.135, 0.7, 0.05], [0.105, 0.645, 0.08], [0.03, 0.645, 0.092]];
+  const sup = bodySupport(S, { shoulders: true, torsoEase: 0.004 });
+  const ease = (o.ease || 0) + 0.006;
+  const nV = r >= 3 ? 22 : r === 2 ? 14 : 8;
+  const nT = r >= 3 ? 7 : r === 2 ? 5 : 3;
+  const n = C.length - 1;
+  const at = (L, v) => {
+    const u = v * n, i = Math.min(n - 1, Math.floor(u)), f = u - i;
+    // Catmull-Rom through the list
+    const p0 = L[Math.max(0, i - 1)], p1 = L[i], p2 = L[i + 1], p3 = L[Math.min(n, i + 2)];
+    const out = [];
+    for (let c = 0; c < 3; c++) {
+      const a = p1[c], b = p2[c];
+      const m1 = (p2[c] - p0[c]) / 2, m2 = (p3[c] - p1[c]) / 2;
+      const f2 = f * f, f3 = f2 * f;
+      out.push((2 * f3 - 3 * f2 + 1) * a + (f3 - 2 * f2 + f) * m1 + (-2 * f3 + 3 * f2) * b + (f3 - f2) * m2);
+    }
+    return out;
+  };
+  const rnd = prng((o.seed || 1) * 13 + 5);
+  const folds = [];
+  for (let i = 0; i < (r >= 3 ? 5 : 3); i++) folds.push({ v: 0.42 + (i + rnd() * 0.6) * 0.12, w: 0.05 + 0.03 * rnd(), a: (0.006 + 0.005 * rnd()) * H });
+  // a point of the sheet in the upright frame, pushed out onto the body, then into the pose
+  const place = (v, t, lift) => {
+    const a = at(C, v), b = at(E, v);
+    const p = [px + mix(a[0], b[0], t) * k * H, mix(a[1], b[1], t) * H, mix(a[2], b[2], t) * H];
+    const d = norm([p[0] - px, 0, p[2]], [0, 0, 1]);
+    const rr = sup(p[1])(px, 0, d[0], d[2]);
+    const cur = Math.hypot(p[0] - px, p[2]);
+    const want = Math.max(cur, rr) + (ease + lift) * H;
+    // over the top of the shoulder lift it up as well as out
+    const up = smooth(0.79, 0.85, p[1] / H) * (1 - t) * 0.01 * H;
+    return S.spine([px + d[0] * want, p[1] + up, d[2] * want]);
+  };
+  const rows = [], cav = [];
+  for (let i = 0; i <= nT; i++) {
+    const t = i / nT;
+    const row = [], cr = [];
+    for (let j = 0; j <= nV; j++) {
+      const v = j / nV;
+      let lift = 0, c = 0.1;
+      for (const f of folds) {
+        const d = (v - f.v) / f.w;
+        const crest = Math.exp(-d * d * 2.5);
+        lift += f.a * crest * smooth(0.0, 0.5, t) / H;
+        c = Math.max(c, 0.45 * (1 - crest) * smooth(0.1, 0.6, t) * Math.exp(-d * d * 0.4));
+      }
+      row.push(place(v, t, 0.004 + lift));
+      cr.push(c);
+    }
+    rows.push(row);
+    cav.push(cr);
+  }
+  grid(g, F, rows, { closed: false, cav, flip: !!o.flip });
+  // the rolled edge
+  const edge = rows[0];
+  tube(g, F, edge, edge.map((_, i) => [i, 0.0065 * H, 0.0055 * H, 0, null, r >= 2 ? { n: 3, a: 0.25, ph: i * 0.8 } : null]), { seg: r >= 3 ? 7 : 5, ref: [0, 0, 1], startCap: true, endCap: true, capRings: 1, cav: () => 0.2 });
+  if (o.brooch && r >= 1) {
+    const b = place(0.62, 0.15, 0.012);
+    const nrm = norm([0.35, 0.25, 1]);
+    lathe(g, F, b, nrm, [[0, 0], [0.02 * H, 0.002 * H], [0.019 * H, 0.008 * H], [0.008 * H, 0.012 * H], [0, 0.013 * H]], r >= 3 ? 14 : 8);
+  }
 }
 
 /** A strap or sash across the torso from shoulder `from` ('L' | 'R') to the other hip. */
@@ -591,11 +672,11 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
     case 'flowersUp': {
       // a bunch of flowers and ears held in the fist, rising past the shoulder (Ceres): stems, then blossoms
       const d = norm(o.dir || [-side * 0.12, 1, 0.12]);
-      const top = madd(c, d, 0.2 * H);
+      const top = madd(c, d, 0.115 * H);
       const rnd = prng(71);
       const X = perp([1, 0, 0], d), Z = norm(cross(X, d));
-      rod(g, F, madd(c, d, -0.04 * H), madd(c, d, 0.12 * H), 0.012 * H, 0.016 * H, sg - 1);
-      blob(g, F, top, [0.045 * H, 0.06 * H, 0.04 * H], { seg: sg + 2, rings: 5, cav: 0.25 });
+      rod(g, F, madd(c, d, -0.04 * H), madd(c, d, 0.07 * H), 0.011 * H, 0.015 * H, sg - 1);
+      blob(g, F, top, [0.04 * H, 0.05 * H, 0.036 * H], { seg: sg + 2, rings: 5, cav: 0.25 });
       if (r >= 2) {
         const n = r >= 3 ? 11 : 6;
         for (let i = 0; i < n; i++) {
@@ -646,13 +727,13 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
       break;
     }
     case 'baby': {
-      // a child held across the chest towards the mouth (Saturn)
-      const other = handFrame(S, -side, shape).grip;
-      const m = lerp3(c, other, 0.5);
+      // a child held across the chest, its breast at the mouth (Saturn): diagonal from the shoulder of the
+      // other side down to the hip of this one, the legs dangling over the hand that carries it
       const Hc = 0.42 * H;
+      const T = add(S.headC, mv(S.Rh, [0, -0.075 * H, 0.085 * H]));
       g.push();
-      g.at(m[0], m[1] + 0.03 * H, m[2] + 0.02 * H).rotZ(side * 80).rotX(10);
-      g.at(0, -Hc * 0.55, 0);
+      g.at(T[0], T[1], T[2]).rotZ(side * 55).rotY(side * 15);
+      g.at(0, -0.72 * Hc, 0);
       drawFigure(g, { h: Hc, child: true, robe: 'none', hair: 'curls', detail: r >= 3 ? 'medium' : 'low' }, { ...POSES.stand, armR: [100, 40, 60], armL: [120, 60, 40], legR: [30, 50, 10], legL: [10, 30, 5] });
       g.pop();
       break;
@@ -764,7 +845,8 @@ export function placeItem(g, F, S, R, type, side, o = {}) {
       const hp = S.arms[s].hand;
       const x = at ? at[0] : hp[0] + s * 0.01 * H, z = at ? at[1] : hp[2] - 0.02 * H;
       const top = o.h ? o.h * H : handY(s) - 0.025 * H;
-      const w = (type === 'altar' ? 0.11 : type === 'pier' ? 0.1 : 0.065) * H;
+      // half the width
+      const w = (type === 'altar' ? 0.1 : type === 'pier' ? 0.072 : 0.06) * H;
       const X = [1, 0, 0], Y = UP, Z = [0, 0, 1];
       if (type === 'obelisk') {
         const bh = top * 0.38;

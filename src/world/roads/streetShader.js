@@ -43,7 +43,9 @@ const COLOR = /* glsl */ `
   int sT = int(vGnd.x + 0.5);
   int sV = int(vGnd.y + 0.5);
   float sWear = vGnd.z / 255.0;
-  float sSeed = vGnd.w;
+  // the strip between the two tracks of a double line is two ribbons, one from each track, meeting on the midline:
+  // one seed for both, or their tone, paving and slush would not agree across it
+  float sSeed = sT == ${DECAL.TRACKBED} && sV == 1 ? 61.0 : vGnd.w;
   vec2 sUv = vStUv;
   vec2 sF = fwidth(sUv) + 1e-5;
   vec2 sP = vec2(vVwWorldPos.x, -vVwWorldPos.z);
@@ -247,7 +249,11 @@ const COLOR = /* glsl */ `
     // (variant 1, the strip between two tracks, starts 1.1 m off the axis: its ridge is the middle of the strip)
     float sAy = abs(sUv.y);
     float sRidge = sV == 1 ? smoothstep(1.1, 1.45, sAy) : max(1.0 - smoothstep(0.3, 0.5, sAy), 0.6 * smoothstep(1.0, 1.25, sAy));
-    float sSl = sRidge * smoothstep(0.24, 0.46, vwNoise2(vec2(sUv.x * 0.07, sUv.y * 1.6) + sSeed) * 0.75 + sN * 0.25);
+    // the strip is two ribbons, one from each track, meeting on the midline; each counts uv.x from its own track:
+    // a noise by uv would not agree across that line, so the strip takes the distance off the axis (the same on
+    // both sides of it) and the world position
+    float sSlN = sV == 1 ? vwNoise2(vec2(sAy * 1.6, 0.0) + sP * 0.07 + 5.0) : vwNoise2(vec2(sUv.x * 0.07, sUv.y * 1.6) + sSeed);
+    float sSl = sRidge * smoothstep(0.24, 0.46, sSlN * 0.75 + sN * 0.25);
     sCol = mix(sCol, mix(sCol * 0.32, vec3(0.16, 0.14, 0.115) * (0.8 + 0.4 * sN), sSl), sSnow);
     stRough = mix(stRough, mix(0.25, 0.8, sSl), sSnow);
     stSky = max(stSky, 0.5 * sSnow * (1.0 - sSl));

@@ -29,6 +29,7 @@
  * ctx.world.lampPosts.has(x, z);                // a lamp post stands at this world point
  * ctx.world.lampPosts.at(x, z);                 // where the post of the lamp prop at (x, z) stands now ({x, z}
  *                                               // or null): posts moved off their prop spot (flower baskets)
+ * ctx.world.lampPosts.partners(x, z, r, (x, z, yaw) => {}); // posts added without a prop (Nevsky's pairs)
  * ctx.world.lamps.tiles;                        // Map key -> {lamps, lights, rays, spans, posts, stats}
  * ctx.world.lamps.version;                      // changes whenever a tile's lamps come or go
  * ```
@@ -293,6 +294,31 @@ const sys = {
           }
         }
         return null;
+      },
+      /**
+       * The posts added without a lamp prop (Nevsky's partners across the avenue, place.js `_pairs`) within `r`
+       * metres of a world point: `fn(x, z, yaw)` for each. They have no prop of the data to hang flower baskets
+       * on, so the vegetation asks for them here.
+       * @param {number} x @param {number} z @param {number} r
+       * @param {(x: number, z: number, yaw: number) => void} fn
+       * @returns {number} how many
+       */
+      partners(x, z, r, fn) {
+        if (!S) return 0;
+        let n = 0;
+        const r2 = r * r;
+        for (const rec of S.records.values()) {
+          const p = rec.posts;
+          for (let k = 0; k < p.length; k += POST_STRIDE) {
+            if (!p[k + 4]) continue;
+            const dx = p[k + 2] - x;
+            const dz = p[k + 3] - z;
+            if (dx * dx + dz * dz > r2) continue;
+            fn(p[k + 2], p[k + 3], p[k + 5]);
+            n++;
+          }
+        }
+        return n;
       },
     };
     ctx.world.lamps = {

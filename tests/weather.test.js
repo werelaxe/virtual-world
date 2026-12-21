@@ -18,7 +18,7 @@ import {
 } from '../src/render/weather/calendar.js';
 import { MODES, WeatherModel, dampFloor, dryingHours, gustAt, lookSample, populationFactors, snowCoverOf, stepGround } from '../src/render/weather/model.js';
 import { LAYERS, WeatherParticles, layerBox, layerShares, rainLook } from '../src/render/weather/particles.js';
-import { CoverMap, decodeHeight, encodeHeight } from '../src/render/weather/cover.js';
+import { BEND_SCALE, CoverMap, decodeHeight, encodeHeight } from '../src/render/weather/cover.js';
 import weather, { PARTICLE_BASE, waterMistAt } from '../src/render/weather.js';
 import { Env } from '../src/core/env.js';
 import { Events } from '../src/core/events.js';
@@ -531,6 +531,43 @@ describe('cover map', () => {
     cover.dispose();
   });
 
+  it('measures the bend of the kerb field: round the corner of a junction, along the middle of a street', () => {
+    // a crossing of two roadways 16 m wide (|x| < 8 or |z| < 8); land in the four corners
+    const info = { type: 'none', y: 0, loaded: true };
+    const ground = {
+      store: { version: 1 },
+      surfaceAt(x, z) {
+        if (Math.abs(x) < 8 || Math.abs(z) < 8) Object.assign(info, { type: 'road', y: 0 });
+        else Object.assign(info, { type: 'land', y: 0.15 });
+        return info;
+      },
+      heightAt(x, z) {
+        return this.surfaceAt(x, z).y;
+      },
+    };
+    const cover = new CoverMap({ world: { ground }, city: { waterLevel: -2.6 } });
+    for (let i = 0; i < 100 && (i === 0 || cover.pending); i++) cover.update(0.5, 0.5, 70000);
+    cover.buildKerb();
+    const bend = (x, z) => {
+      const ix = ((Math.floor(x) % 256) + 256) % 256;
+      const iz = ((Math.floor(z) % 256) + 256) % 256;
+      return (cover.kerbData[(ix + iz * 256) * 4 + 3] - 128) / BEND_SCALE;
+    };
+    // along a straight kerb, away from the crossing: none
+    expect(Math.abs(bend(5.5, 60.5))).toBeLessThan(0.01);
+    expect(Math.abs(bend(4.5, -40.5))).toBeLessThan(0.01);
+    // round the corner of the crossing, 2-3 m off the kerbs and 4-5 m off their corner (8, 8): enough to drop the
+    // lanes (the shader lets them go from 0.022 to 0.05)
+    expect(bend(5.5, 3.5)).toBeGreaterThan(0.05);
+    expect(bend(6.5, 3.5)).toBeGreaterThan(0.05);
+    // the middle of a street, where the distances from its two kerbs meet: strongly negative (the slush ridge from
+    // -0.25 to -0.45), and only within some 2 m of it
+    expect(bend(0.5, 60.5)).toBeLessThan(-0.45);
+    expect(bend(-0.5, 60.5)).toBeLessThan(-0.45);
+    expect(bend(2.5, 60.5)).toBeGreaterThan(-0.25);
+    cover.dispose();
+  });
+
   it('keeps the kerb map straight along a kerb at a slant to the grid, and the middle of a narrow drive', () => {
     // A roadway at 50 degrees to the map: between cell centres its kerbs are staircases, and the distance to them
     // ripples by 0.2 m every few metres. Along the kerb the map must not ripple; across, the profile is kept.
@@ -813,7 +850,15 @@ describe('weather surfaces', () => {
     expect(count(ext.fragmentHeader, '{')).toBe(count(ext.fragmentHeader, '}'));
     const lights = ext.fragment.lights_fragment_end.after;
     expect(lights).not.toMatch(/\b(dFdx|dFdy|fwidth)\s*\(/);
-    // the kerb map reaches the shader
+    // the kerb map reaches the shader, with the bend of its field (lanes let go round a junction, a slush ridge
+    // down the middle of a street)
     expect(ext.uniforms.uWxKerb.value.isDataTexture).toBe(true);
+    expect(color).toMatch(/wxKerbAll\(/);
+    expect(color).toMatch(/wxRidge/);
+    // the kerb heaps carry relief: the slope of their profile tilts the normal, on the roadway and on the pavement
+    expect(color).toMatch(/gndTilt \+= wxHg/);
+    expect(color).toMatch(/gndTilt -= wxHg/);
+    // the trodden way is laid from the house fronts, not halfway to the kerb (which drew arcs across a corner)
+    expect(color).not.toMatch(/abs\(wxDl - wxDe\)/);
   });
 });

@@ -143,7 +143,9 @@ function atlantes(g, k, M, seg) {
       g.box({ w: 0.7, h: 2.6, d: 0.5, x, y: G + 0.45, z: 0.25 });
       g.mat(M.stucco);
       g.push().at(x, G + 0.45 + 2.6 - 1.65, 0.38).scale(1, 1, 0.55);
-      g.withLod('mid', () => g.figure({ h: 3.3, pose: 'atlas', robe: 'none' }));
+      // a bearded, muscular atlas at eye level from the pavement: the kit's low detail at near (faces, beards,
+      // hands), its cheap figure from the mid level on
+      g.figure({ h: 3.3, pose: 'atlas', robe: 'none', build: 'heroic', hair: 'curls', beard: 'short', seed: 3 + Math.round(x) });
       g.pop();
       // the bracket block over the hands, under the belt of the first floor
       g.mat(M.trim);

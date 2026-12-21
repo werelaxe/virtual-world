@@ -68,7 +68,9 @@ function dioscurus(g, k, Q, side) {
     else horse();
     g.pop();
     g.push().at(side * 1.0, 0, 0.6).rotY(-side * 30);
-    const youth = () => g.figure({ h: 2.5, robe: 'none', pose: { base: 'stride', armR: side > 0 ? [130, 40, 15] : [30, 40, 30], armL: side > 0 ? [30, 40, 30] : [130, 40, 15], lean: -8 } });
+    // the Quirinal Dioscuri (marble copies by Triscorni): nude athletic youths with short curls, one arm up at the
+    // bridle; walk-up figures, so the high detail at near
+    const youth = () => g.figure({ h: 2.5, robe: 'none', build: 'heroic', hair: 'curls', detail: g.near ? 'high' : 'low', seed: side > 0 ? 7 : 8, pose: { base: 'stride', armR: side > 0 ? [130, 40, 15] : [30, 40, 30], armL: side > 0 ? [30, 40, 30] : [130, 40, 15], lean: -8 } });
     if (g.mid) g.withLod('far', youth);
     else youth();
     g.pop();

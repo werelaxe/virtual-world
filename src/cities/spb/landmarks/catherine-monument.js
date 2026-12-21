@@ -1,23 +1,25 @@
 /**
  * Памятник Екатерине II in the garden of Ostrovsky Square (1873; M. Mikeshin, M. Chizhov, A. Opekushin). Dossier:
- * docs/style/landmarks.md §4.3 (row `catherine-monument`): a bell-shaped pedestal of grey and red granite on a
- * round base ⌀ ≈ 13.8 m [M]; on top the empress, 4.35 m [S:W], in an ermine mantle with the sceptre in her right
- * hand and the laurel wreath in her left, facing Nevsky (≈ 13°); round the pedestal, on a ledge at ≈ 4 m [K], nine
- * bronze courtiers of ≈ 3 m [K]: facing Nevsky Rumyantsev, Potemkin and Suvorov, then Derzhavin with Dashkova,
- * Bezborodko with Betskoy, Chichagov with Orlov. ≈ 15 m in all [K]. Dark bronze.
- *
- * Built [E for every size the dossier does not give]: two grey granite steps on the 13.8 m circle, the grey
- * granite drum to the ledge with its cornice, the red granite bell from the ledge to 10.6 m with bronze garlands,
- * a bronze cartouche on the front (no text: the wording is not verified), the bronze cornice and the empress with
- * a crown and the mantle falling onto the pedestal. The courtiers' poses are estimates, all standing: the three
- * marshals and Orlov in field-marshal cloaks, Dashkova in a long gown, Derzhavin declaiming, Bezborodko with a
- * paper, Betskoy on a cane, Chichagov with a hand on his hip, in long coats.
+ * docs/style/landmarks.md §4.3 (row `catherine-monument`); [S: ru.wikipedia «Памятник Екатерине II
+ * (Санкт-Петербург)»; photos of the monument, Commons «Ploschad_Ostrovskogo_2010_3069…3071»]:
+ * - a round stepped base ⌀ ≈ 13.8 m [M]; a dark granite drum with a bronze plaque on the front; a grey cornice
+ *   that makes the ledge for the courtiers' feet, a round step behind it they sit on; the bell of dark granite
+ *   drawing in above them, with bronze garlands and a cartouche, the bronze cornice under the empress;
+ * - the empress, 4.35 m [S:W], in a long gown with the ermine mantle falling round her onto the cornice, the
+ *   sceptre in her right hand, the laurel wreath in her left, the sash and star of St Andrew; the crown lies at her
+ *   feet on a cushion (not on her head) [S:W];
+ * - round the pedestal the nine courtiers of her reign, ≈ 3 m [K], in 18th-century coats, waistcoats and wigs,
+ *   most of them SEATED on the ledge, close round the bell [S: photos]: facing Nevsky Rumyantsev (seated),
+ *   Potemkin (seated, in the middle), Suvorov (standing, the sword); then Derzhavin (standing, a paper in his
+ *   hand) and Dashkova (seated, a wide gown); Bezborodko (seated, a paper) and Betskoy (seated, a cane); Chichagov
+ *   (standing) and Orlov (seated) [E: the last two poses];
+ * ≈ 15 m in all [K]. Dark green-brown bronze. Sizes from the photos against the total and the empress [E].
  *
  * Local frame: origin = the OSM memorial node (planar 1181.74, −631.19) on the garden ground; +z = 13° (towards
  * Nevsky, where the empress looks). The generic memorial prop on the node is cleared; the park lamps and benches
  * of the garden (≈ 20 m out) are left to their systems.
  */
-import { general } from '../../../world/landmark/ext/nevsky/common.js';
+import { statue, baton } from '../../../world/landmark/ext/monuments/figures.js';
 
 export const meta = {
   id: 'catherine-monument',
@@ -34,40 +36,45 @@ export const meta = {
 };
 
 const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
 const STEPS = [[6.9, 0.25], [6.4, 0.5], [5.9, 0.75]]; // radius, top
-const DRUM = { r: 5.1, y0: 0.75, y1: 3.6 };
-const LEDGE = { r: 5.45, y: 4.0 };
-const BELL = { y0: LEDGE.y, y1: 10.65 };
+const DRUM = { r: 3.9, y0: 0.75, y1: 5.0 };
+const LEDGE = { r: 4.25, y: 5.4 }; // the courtiers' feet
+const COURTIER_H = 3.4;
+const SINK = 0.205 * COURTIER_H; // a seated kit figure's feet lie this far above its origin
+const SEAT = { r: 3.45, y: LEDGE.y + (0.445 - 0.205) * COURTIER_H }; // the round step they sit on
+const BELL = { y0: SEAT.y, y1: 10.65 };
 const EMPRESS_H = 4.35;
-const COURTIER_H = 3.0;
-/** Bronze figures read heavier than the kit's slim figure: widen them (x, z). */
-const BULK = [1.3, 1.25];
-const RING = 4.4; // radius of the courtiers' feet
+const R_SIT = 3.0; // radius of a seated courtier's hips
+const R_STAND = 3.65; // radius of a standing courtier's feet
 
 /**
  * The nine courtiers: angle round the pedestal (degrees from the front towards +x, i.e. towards the empress's
- * left), who, and how they are shown. `kind`: 'marshal' (the field-marshal's cloak, kit `general`), 'coat'
- * (a long coat, pose by `seed` from `COAT_POSES`), 'lady' (Dashkova).
+ * left), who, seated or standing, and how.
  */
 const COURTIERS = [
-  { a: -38, who: 'Румянцев', kind: 'marshal', pose: 'rest' },
-  { a: 0, who: 'Потёмкин', kind: 'marshal', pose: 'rest' },
-  { a: 38, who: 'Суворов', kind: 'marshal', pose: 'forward' },
-  { a: 82, who: 'Державин', kind: 'coat', seed: 3 },
-  { a: 112, who: 'Дашкова', kind: 'lady' },
-  { a: 165, who: 'Безбородко', kind: 'coat', seed: 5 },
-  { a: 195, who: 'Бецкой', kind: 'coat', seed: 6 },
-  { a: 248, who: 'Чичагов', kind: 'coat', seed: 7 },
-  { a: 278, who: 'Орлов', kind: 'marshal', pose: 'rest' },
+  { a: -36, who: 'Румянцев', sit: true, cloak: true, look: 18, armR: [28, 22, 64], armL: [18, 40, 58], baton: 'R' },
+  { a: 0, who: 'Потёмкин', sit: true, cloak: true, look: -8, armR: [36, 18, 84], armL: [22, 44, 66], legL: [74, 70, 16] },
+  { a: 36, who: 'Суворов', cloak: true, look: -16, armR: [46, 34, 24], armL: [10, 30, 26], legL: [14, 16, 7], sword: true, boots: true },
+  { a: 76, who: 'Державин', look: -18, armR: [18, 24, 40], armL: [52, 26, 96], legR: [10, 12, 5], paper: 'R' },
+  { a: 108, who: 'Дашкова', sit: true, lady: true, look: -12, armR: { to: [0.0, 0.6, 0.2] }, armL: { to: [0.04, 0.6, 0.2] } },
+  { a: 160, who: 'Безбородко', sit: true, look: 10, armR: [26, 22, 70], armL: [44, 22, 92], paper: 'L' },
+  { a: 200, who: 'Бецкой', sit: true, look: -6, armR: [34, 14, 46], armL: [20, 40, 64], cane: true },
+  { a: 246, who: 'Чичагов', look: 12, armR: [10, 20, 18], armL: [38, 44, 88], legL: [10, 12, 6], boots: true },
+  { a: 282, who: 'Орлов', sit: true, cloak: true, look: 14, armR: [30, 20, 70], armL: [26, 30, 80] },
 ];
 
 function materials(k) {
   const K = k.KIND;
   return {
-    grey: k.mat(K.stone, '#8F8B86', { pattern: k.PATTERN.ashlar, param: 40 }),
-    greyPol: k.mat(K.polished, '#9A958F'),
-    red: k.mat(K.polished, '#6F5049'),
-    bronze: k.mat(K.bronze, '#4C4738'),
+    // night (life.md §10.2): the floodlights wash the granite out to white at full weight; about half keeps the
+    // dark drum and bell dark under them and the bronze in front of them reads [E, tuned on the night picture]
+    grey: k.mat(K.stone, '#8F8B86', { pattern: k.PATTERN.ashlar, param: 40, flood: 0.5 }),
+    greyPol: k.mat(K.polished, '#9A958F', { flood: 0.45 }),
+    drum: k.mat(K.polished, '#56514C', { flood: 0.55 }),
+    // the bell: dark granite (it reads near the bronze in the photos, not salmon)
+    red: k.mat(K.stone, '#51484A', { flood: 0.6 }),
+    bronze: k.mat(K.patina, '#433F33'),
     bronzeLight: k.mat(K.bronze, '#5C5644'),
   };
 }
@@ -91,16 +98,22 @@ function pedestal(g, M) {
     g.cyl({ r, h: top - y, y, segments: seg });
     y = top;
   }
-  // the drum: a base moulding, the shaft, the cornice that makes the courtiers' ledge
+  // the drum: a base moulding, the dark shaft, the grey cornice that makes the courtiers' ledge
+  g.mat(M.greyPol);
+  g.lathe({ profile: [[DRUM.r + 0.25, DRUM.y0], [DRUM.r + 0.25, DRUM.y0 + 0.3], [DRUM.r + 0.05, DRUM.y0 + 0.45], [0, DRUM.y0 + 0.45]], segments: seg });
+  g.mat(M.drum);
+  g.cyl({ r: DRUM.r, h: DRUM.y1 - DRUM.y0 - 0.45, y: DRUM.y0 + 0.45, segments: seg });
   g.mat(M.greyPol);
   g.lathe({
-    profile: [[DRUM.r + 0.18, DRUM.y0], [DRUM.r + 0.18, DRUM.y0 + 0.25], [DRUM.r, DRUM.y0 + 0.4], [DRUM.r, DRUM.y1], [DRUM.r + 0.12, DRUM.y1 + 0.05], [LEDGE.r, LEDGE.y - 0.15], [LEDGE.r, LEDGE.y], [0, LEDGE.y]],
+    profile: [[DRUM.r, DRUM.y1], [DRUM.r + 0.12, DRUM.y1 + 0.06], [LEDGE.r, LEDGE.y - 0.2], [LEDGE.r, LEDGE.y], [0, LEDGE.y]],
     segments: seg,
   });
-  // the bell: wide at the ledge, drawing in, a bronze band at the top, the cornice under the empress
+  // the round step behind the ledge the courtiers sit on
+  g.lathe({ profile: [[SEAT.r, LEDGE.y], [SEAT.r, SEAT.y - 0.12], [SEAT.r - 0.08, SEAT.y], [0, SEAT.y]], segments: seg });
+  // the bell: wide behind the courtiers, drawing in, a bronze band at the top, the cornice under the empress
   g.mat(M.red);
   g.lathe({
-    profile: [[3.15, BELL.y0], [3.1, BELL.y0 + 0.35], [2.85, BELL.y0 + 1.2], [2.45, BELL.y0 + 2.4], [2.1, BELL.y0 + 3.8], [1.9, BELL.y0 + 5.0], [1.82, BELL.y1 - 0.85]],
+    profile: [[2.65, BELL.y0], [2.55, BELL.y0 + 0.6], [2.3, BELL.y0 + 1.6], [2.02, BELL.y0 + 2.6], [1.84, BELL.y1 - 0.85]],
     segments: seg,
     crease: 50,
   });
@@ -117,10 +130,13 @@ function pedestal(g, M) {
       const r = 1.93;
       g.garland([r * Math.sin(a0), yS, r * Math.cos(a0)], [r * Math.sin(a1), yS, r * Math.cos(a1)], 0.32, 0.07);
     }
-    g.lathe({ profile: [[3.2, BELL.y0], [3.22, BELL.y0 + 0.12], [3.16, BELL.y0 + 0.22]], segments: seg });
-    // the cartouche on the front of the bell, between the courtiers
-    const zc = 2.32;
-    g.push().at(0, BELL.y0 + 3.1, zc).rotX(-21);
+    g.lathe({ profile: [[2.7, BELL.y0], [2.72, BELL.y0 + 0.12], [2.66, BELL.y0 + 0.22]], segments: seg });
+    // the bronze plaque on the front of the drum
+    g.box({ w: 2.4, h: 1.2, d: 0.1, y: 2.3, z: DRUM.r - 0.02 });
+    if (g.near) g.box({ w: 2.6, h: 0.08, d: 0.14, y: 3.5, z: DRUM.r - 0.02 });
+    // the cartouche on the front of the bell, above Potemkin
+    const zc = 1.98;
+    g.push().at(0, BELL.y0 + 3.05, zc).rotX(-14);
     g.box({ w: 1.5, h: 1.0, d: 0.12, y: -0.5, z: 0 });
     if (g.near) {
       g.mat(M.bronzeLight);
@@ -132,84 +148,100 @@ function pedestal(g, M) {
   }
 }
 
-/** The empress: crown, mantle, sceptre and wreath. */
+/** The empress: the gown, the ermine mantle, the sceptre and the wreath, the sash; the crown at her feet. */
 function empress(g, M) {
   const H = EMPRESS_H;
-  g.mat(M.bronze);
-  g.push().at(0, BELL.y1, 0).scale(1.22, 1, 1.18);
-  const f = g.figure({
+  g.mat(M.bronze).flood(1.2);
+  g.push().at(0, BELL.y1, 0);
+  const f = statue(g, {
     h: H,
     female: true,
+    detail: g.near ? 'high' : 'low',
     robe: 'long',
-    cloak: true,
-    pose: { base: 'stand', armR: [18, 22, 26], armL: [34, 34, 58], legL: [8, 8, 4], legR: [0, 0, 3], look: 0, bow: 6 },
+    hair: 'bun',
+    bulk: [1.18, 1.12],
+    // the ermine mantle from the shoulders round the back, its train spreading on the cornice
+    cloak2: { range: [0.85, TAU - 0.85], top: 0.81, hem: 0.0, ease: 0.03, folds: 18, amp: 0.022, fur: true, collar: true, roll: 0.012, flare: 0.3, seed: 17, arms: [] },
+    pose: { base: 'stand', armR: [22, 24, 30], armL: [30, 36, 62], legL: [8, 8, 4], legR: [0, 0, 3], look: 0, bow: 5 },
+    holdR: { type: 'sceptre', dir: [-0.1, 1, 0.15], h: 0.34 },
     holdL: { type: 'wreath', h: 0.1 },
+    seed: 1873,
   });
+  if (g.near && f.S) {
+    const S = f.S;
+    // the sash of St Andrew from the right shoulder to the left hip, the star on the breast
+    const sash = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      const a = -1.0 + 2.0 * t, y = (0.8 - 0.22 * t) * H;
+      sash.push(f.scale(S.spine([S.pivot[0] + Math.sin(a) * 0.105 * H, y, Math.cos(a) * 0.098 * H + 0.012 * H])));
+    }
+    g.tube({ path: sash, r: 0.008 * H, segments: 5 });
+    const st = f.scale(S.spine([S.pivot[0] + 0.04 * H, 0.72 * H, 0.106 * H]));
+    g.ball({ rx: 0.016 * H, ry: 0.016 * H, rz: 0.005 * H, x: st[0], y: st[1], z: st[2] });
+  }
   if (!g.far) {
-    // the ermine mantle: from the shoulders round the back, spreading onto the cornice
-    g.push().at(0, 0, -H * 0.04).scale(1, 1, 0.9);
-    g.lathe({
-      profile: [[H * 0.34, 0.02], [H * 0.3, H * 0.08], [H * 0.21, H * 0.35], [H * 0.16, H * 0.65], [H * 0.12, H * 0.8], [H * 0.06, H * 0.83]],
-      segments: g.seg(18, 9),
-      start: 85,
-      sweep: 190,
-      lobes: 13,
-      lobeDepth: 0.06,
-      crease: 60,
-    });
+    // the crown of the Empire on a cushion at her feet, to her right
+    g.push().at(-0.55, 0, 0.95);
+    g.ball({ rx: 0.34, ry: 0.1, rz: 0.26, y: 0.08 });
+    if (g.near) {
+      g.lathe({ profile: [[0.13, 0.15], [0.15, 0.2], [0.13, 0.27], [0.02, 0.41]], segments: 14, lobes: 2, lobeDepth: 0.25 });
+      g.ball({ rx: 0.035, ry: 0.035, rz: 0.035, y: 0.44 });
+      g.box({ w: 0.012, h: 0.08, d: 0.012, y: 0.46 });
+      g.box({ w: 0.05, h: 0.012, d: 0.012, y: 0.5 });
+    }
     g.pop();
-    // the ermine collar over the shoulders
-    g.push().at(0, H * 0.79, -H * 0.01).scale(1, 0.5, 0.85);
-    g.torus({ R: H * 0.1, r: H * 0.03, segments: g.seg(14, 8), tube: g.seg(6, 4), lobes: 9, lobeDepth: 0.15 });
-    g.pop();
-    // the small imperial crown
-    // the sceptre, held low in the right hand, with a ball at its head
-    const [sx, sy, sz] = f.handR;
-    g.capsule([sx, sy + H * 0.05, sz - H * 0.01], [sx, sy - H * 0.13, sz + H * 0.04], H * 0.008, H * 0.006, { segments: g.seg(6, 4, 3) });
-    g.ball({ rx: H * 0.016, ry: H * 0.016, rz: H * 0.016, x: sx, y: sy + H * 0.06, z: sz - H * 0.012 });
-    const [hx, hy, hz] = f.head;
-    g.lathe({ profile: [[H * 0.04, hy + H * 0.04], [H * 0.045, hy + H * 0.065], [H * 0.032, hy + H * 0.085], [0, hy + H * 0.095]], x: hx, z: hz, segments: g.seg(10, 6) });
-    g.ball({ rx: H * 0.008, ry: H * 0.008, rz: H * 0.008, x: hx, y: hy + H * 0.102, z: hz });
   }
   g.pop();
 }
 
-/**
- * Civilian poses of the courtiers in long coats (arms `[raise, out, elbow]`), by `seed`: Derzhavin declaiming,
- * Bezborodko with a paper, Betskoy leaning on a cane, Chichagov with a hand on his hip.
- */
-const COAT_POSES = {
-  3: { armR: [78, 34, 46], armL: [24, 30, 60], legL: [12, 12, 4], look: -12, bow: -6 },
-  5: { armR: [62, 18, 70], armL: [20, 25, 30], legL: [10, 10, 4], lean: 4, look: -6 },
-  6: { armR: [30, 16, 34], armL: [16, 40, 95], legL: [8, 14, 5], lean: 7, look: 8, bow: 10 },
-  7: { armR: [20, 25, 40], armL: [40, 40, 85], legL: [10, 10, 4], look: 12 },
-};
-
-/** One courtier on the ledge, facing out of the pedestal. */
-function courtier(g, M, k, c) {
+/** One courtier on the ledge, facing out of the pedestal: seated on the round step or standing in front of it. */
+function courtier(g, M, c) {
   const H = COURTIER_H;
   const a = c.a * DEG;
-  g.push().at(RING * Math.sin(a), LEDGE.y, RING * Math.cos(a)).rotY(c.a).scale(BULK[0], 1, BULK[1]);
-  g.mat(M.bronze);
-  if (c.kind === 'marshal') {
-    general(g, k, { h: H, pose: c.pose === 'forward' ? 'forward' : 'rest' });
-  } else if (c.kind === 'lady') {
-    g.figure({ h: H * 0.95, female: true, robe: 'long', cloak: true, pose: { base: 'stand', armR: [40, 20, 70], armL: [15, 30, 20], legL: [8, 6, 4], look: -10 }, holdR: { type: 'branch', h: 0.2 } });
-  } else {
-    const f = g.figure({
-      h: H,
-      robe: 'short',
-      cloak: true,
-      pose: { base: 'stand', ...COAT_POSES[c.seed] },
-      holdR: c.seed === 6 ? { type: 'staff', h: 0.5 } : undefined,
-    });
-    // Bezborodko's paper
-    if (c.seed === 5 && !g.far) g.box({ w: H * 0.06, h: H * 0.08, d: H * 0.008, x: f.handL[0], y: f.handL[1] - H * 0.03, z: f.handL[2] + H * 0.01 });
-    // the long skirts of the coat, opened at the front
-    if (!g.far) g.lathe({ profile: [[H * 0.12, H * 0.2], [H * 0.11, H * 0.36], [H * 0.095, H * 0.52], [H * 0.085, H * 0.57]], segments: g.seg(12, 7), start: 30, sweep: 300, lobes: 5, lobeDepth: 0.06 });
+  const r = c.sit ? R_SIT : R_STAND;
+  const y = c.sit ? LEDGE.y - SINK : LEDGE.y;
+  g.push().at(r * Math.sin(a), y, r * Math.cos(a)).rotY(c.a);
+  g.mat(M.bronze).flood(1.1);
+  const pose = c.sit
+    ? { base: 'seated', armR: c.armR, armL: c.armL, legR: c.legR || [80, 82, 10], legL: c.legL || [78, 78, 10], look: c.look, bow: 6, lean: 3 }
+    : { base: 'stand', armR: c.armR, armL: c.armL, legR: c.legR || [0, 0, 3], legL: c.legL || [0, 0, 3], look: c.look, bow: -2 };
+  const near = g.near;
+  const f = statue(g, {
+    h: H,
+    detail: near ? 'medium' : 'low',
+    female: !!c.lady,
+    robe: c.lady ? 'long' : 'coat',
+    coatLen: c.sit ? 0.12 : 0.27,
+    hair: c.lady ? 'bun' : 'short',
+    wig: !c.lady,
+    boots: !!c.boots,
+    bulk: c.lady ? [1.12, 1.08] : [1.12, 1.1],
+    cloak2: c.cloak
+      ? c.sit
+        ? { range: [1.0, TAU - 1.0], top: 0.81, hem: 0.3, ease: 0.026, folds: 10, amp: 0.02, seed: Math.round(c.a) + 400 }
+        : { range: [0.9, TAU - 0.6], top: (th) => (th < TAU - 1.3 ? 0.81 : mix(0.81, 0.55, (th - TAU + 1.3) / 0.7)), hem: 0.012, ease: 0.03, folds: 12, amp: 0.022, flare: 0.1, seed: Math.round(c.a) + 400 }
+      : undefined,
+    lap: c.sit && !c.lady ? { to: 0.8, seed: Math.round(c.a) + 7 } : c.sit ? { to: 1.0, over: 0.09, amp: 0.016, seed: 3 } : undefined,
+    pose,
+    holdR: c.sword ? { type: 'sword', dir: [0.15, -1, 0.5], h: 0.28 } : undefined,
+    seed: Math.round(c.a) + 1000,
+  });
+  if (!g.far) {
+    if (c.paper) {
+      const hd = c.paper === 'R' ? f.handR : f.handL;
+      g.push().at(hd[0], hd[1] - 0.03 * H, hd[2] + 0.02 * H).rotX(-25);
+      g.box({ w: 0.075 * H, h: 0.004 * H, d: 0.1 * H });
+      g.pop();
+    }
+    if (c.baton) baton(g, f.handR, [0.1, -0.15, 1], 0.13 * H, 0.01 * H);
+    // Betskoy's cane, from the hand to the ledge in front of his feet
+    if (c.cane) g.capsule([f.handR[0], f.handR[1] + 0.03 * H, f.handR[2]], [f.handR[0] - 0.02 * H, SINK + 0.004, f.handR[2] + 0.09 * H], 0.008 * H, 0.007 * H, { segments: 6 });
   }
   g.pop();
 }
+
+const mix = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -218,8 +250,8 @@ export function build(k, env) {
   empress(g, M);
   // beyond the near range a 3 m figure is a few pixels: the courtiers are silhouettes there
   for (const c of COURTIERS) {
-    if (g.near) courtier(g, M, k, c);
-    else g.withLod('far', () => courtier(g, M, k, c));
+    if (g.near) courtier(g, M, c);
+    else g.withLod('far', () => courtier(g, M, c));
   }
   return g;
 }
@@ -233,6 +265,8 @@ export function collision(c) {
   }
   c.ring(circle(DRUM.r + 0.1, 24), DRUM.y0, LEDGE.y);
   c.floor(circle(LEDGE.r, 24), LEDGE.y);
-  c.ring(circle(2.9, 16), LEDGE.y, BELL.y1);
+  c.ring(circle(SEAT.r, 24), LEDGE.y, SEAT.y);
+  c.floor(circle(SEAT.r, 24), SEAT.y);
+  c.ring(circle(2.5, 16), SEAT.y, BELL.y1);
   c.floor(circle(2.12, 16), BELL.y1);
 }

@@ -625,7 +625,7 @@ function barclay(g) {
     bulk: [1.08, 1.06],
     // the cloak: over both shoulders and round the back, off the right shoulder and drawn across the front at the
     // waist to the left forearm; it covers the legs in front and falls to the plinth
-    cloak2: { range: [1.0, TAU + 0.55], top: (th) => (th < TAU - 1.1 ? 0.815 : mix(0.815, 0.53, smooth(TAU - 1.1, TAU - 0.2, th))), hem: 0.012, ease: 0.03, folds: 17, amp: 0.024, arms: [-1], seed: 5, flare: 0.12, roll: 0.018 },
+    cloak2: { range: [1.2, TAU + 0.95], top: (th) => (th < TAU - 1.1 ? 0.815 : th < TAU + 0.3 ? mix(0.815, 0.53, smooth(TAU - 1.1, TAU - 0.2, th)) : mix(0.53, 0.6, smooth(TAU + 0.3, TAU + 0.95, th))), hem: 0.012, ease: 0.03, folds: 17, amp: 0.024, arms: [-1], seed: 5, flare: 0.12, roll: 0.018 },
     pose: { base: 'stand', armR: [12, 18, 72], armL: [30, 30, 84], legR: [0, 0, 3], legL: [10, 14, 7], look: 8, bow: 3 },
     seed: 33,
   });

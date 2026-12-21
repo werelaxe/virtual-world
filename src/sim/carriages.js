@@ -611,9 +611,11 @@ function seatOf(s, c) {
   const T = c.t.T;
   const eye = s.ctx.player && s.ctx.player.eyeHeight ? s.ctx.player.eyeHeight : 1.7;
   if (c.spec.type === VTYPE.COACH) return { x: -0.48, y: T.seat[1] + 0.8 - eye, z: T.seat[2] - 0.05 };
-  // the right end of the rear seat: from there the horse's head shows past the driver's back
+  // the right end of the rear seat, sitting up and leaning forward a little as a visitor does: from there the
+  // horse's head and back show past the driver's right shoulder and over the rail of the box (eye 0.96 above the
+  // cushion, 0.3 ahead of the seat point; at 0.8 and on the seat point the box rail and the driver hid the horse)
   const p = T.pass[1];
-  return { x: p[0] - 0.18, y: p[1] + 0.8 - eye, z: p[2] + 0.05 };
+  return { x: p[0] - 0.3, y: p[1] + 0.96 - eye, z: p[2] + 0.3 };
 }
 
 function board(s) {

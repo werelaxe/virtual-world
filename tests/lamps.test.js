@@ -428,6 +428,22 @@ describe.runIf(hasData)('lamps: real tiles', () => {
         expect(on).toBe(true);
       }
       expect(moved).toBeGreaterThanOrEqual(o2.stats.aligned);
+      // the partners `_pairs` adds without a prop are flagged with their yaw, so that flower baskets hang on them too
+      // (`ctx.world.lampPosts.partners`): each stands on a Nevsky post and faces the roadway as that post does
+      let partners = 0;
+      for (let k = 0; k < P.length; k += POST_STRIDE) {
+        expect(P[k + 4] === 0 || P[k + 4] === 1).toBe(true);
+        if (!P[k + 4]) {
+          expect(P[k + 5]).toBe(0);
+          continue;
+        }
+        partners++;
+        const q = posts.find((q) => Math.hypot(q.x - P[k + 2], q.z - P[k + 3]) < 0.01);
+        expect(q).toBeTruthy();
+        expect(Math.cos(P[k + 5] - q.yaw)).toBeGreaterThan(0.99);
+      }
+      // (in this bake every Nevsky post here already has a mapped post across, so `_pairs` adds none)
+      expect(partners).toBe(o2.stats.paired || 0);
     }
   });
 

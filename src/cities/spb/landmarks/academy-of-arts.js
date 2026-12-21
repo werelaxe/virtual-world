@@ -103,7 +103,10 @@ function portico(g, k, trim, wall) {
       g.push().at(PX + dx, BASE, PZ + 0.6);
       g.box({ w: 0.9, h: 0.5, d: 0.9 });
       g.push().at(0, 0.5, 0);
-      g.figure({ h: 2.6, female, robe: female ? 'long' : 'none', cloak: !female, holdR: female ? 'wreath' : 'staff', pose: { base: 'stand' } });
+      // copies of the Farnese Hercules (bearded, heavy, leaning on his club with the lion skin) and the Farnese
+      // Flora (stepping out in a girdled chiton, a wreath of flowers in her hair, flowers in the hand)
+      if (female) g.figure({ h: 2.6, female, robe: 'long', mantle: 'L', hair: 'bun', headdress: 'wreath', holdL: 'flowers', handR: 'hold', detail: 'medium', seed: 61, pose: { base: 'striding', armR: [22, 30, 40], look: 8 } });
+      else g.figure({ h: 2.6, robe: 'none', build: 'heroic', hair: 'curls', beard: 'short', holdL: 'club', holdR: 'lionskin', detail: 'medium', seed: 62, pose: { base: 'contrapposto', bow: 10, look: -12 } });
       g.pop();
       g.pop();
     }
@@ -120,8 +123,8 @@ function dome(g, k, trim, roof) {
   g.mat(roof).flood(0.6);
   const top = g.dome({ r: r + 0.1, h: 3.4, y: CORNICE + 2.65, segments: g.seg(32, 16, 10), top: 0.9 }).top;
   g.flood(1);
-  // the seated Minerva with spear and shield
-  g.mat(k.M.bronze);
+  // the seated Minerva with spear and shield (dull bronze, so that she does not read as a black cut-out)
+  g.mat(k.M.statueBronze);
   g.cyl({ r: 0.95, h: 0.6, y: top - 0.05, segments: g.seg(12, 8, 6) });
   g.push().at(0, top + 0.55, 0);
   if (g.far) g.box({ w: 1.0, h: 2.6, d: 1.0 });

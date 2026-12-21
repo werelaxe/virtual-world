@@ -38,6 +38,7 @@ export const MAT = Object.freeze({
   SKIN: 13,
   STEEL: 14, // tram wheels and rails-side parts
   END: 15, // inner end wall at a joint (dark)
+  HOUSING: 16, // moulded plastic of a mirror head: dark with a soft sheen
 });
 
 /** Liveries (render.js paints them from the section coordinates). */

@@ -12,7 +12,10 @@
  * a plinth, the tall die narrowing a little upwards, a cornice.
  */
 
+import { statue } from '../../../world/landmark/ext/monuments/figures.js';
+
 const FIG = 4.1, TOP = 3.8;
+const TAU = Math.PI * 2;
 
 export const meta = {
   id: 'pushkin-monument',
@@ -31,9 +34,10 @@ export const meta = {
 export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
-  const granite = k.mat(K.polished, '#8E4A45');
-  const rough = k.mat(K.stone, '#9A5E55');
-  const bronze = k.M.bronze;
+  // reddish Karelian granite, polished [S: ru.wikipedia; photos]
+  const granite = k.mat(K.polished, '#7F4C44');
+  const rough = k.mat(K.stone, '#8C5A50');
+  const patina = k.mat(K.patina, '#423F34');
   const gilt = k.M.gold;
 
   /* the pedestal: two steps, a plinth, the die, a cornice */
@@ -53,27 +57,24 @@ export function build(k, env) {
   // the inscription on the front of the die
   if (!g.far) g.text({ text: 'АЛЕКСАНДРУ\nСЕРГЕЕВИЧУ\nПУШКИНУ', h: 0.17, w: 2.0, x: 0, y: 2.55, z: 1.13, mat: gilt, font: 'serif', spacing: 0.06 });
 
-  /* the poet: frock coat, weight on the left leg, head back, the right arm flung out, palm up */
-  g.mat(bronze).flood(1.3);
+  /* the poet [S: photos of the monument, Commons]: a frock coat open to the knees over the waistcoat and
+     trousers, curly hair and side-whiskers; the right arm flung out to the side and a little forward, the palm
+     open; the left arm down, the hand by the hip; the weight on the left leg, the right foot forward; the head
+     raised and turned a little to his right. Dark green-brown patina. */
+  g.mat(patina).flood(1.3);
   g.push().at(0, TOP, 0.1);
-  if (!g.near) {
-    // mid and far: the kit's silhouette figure
-    g.withLod('far', () => g.figure({ h: FIG, robe: 'short', pose: { base: 'stand', armR: [62, 78, 14], armL: [14, 22, 28], look: -16 } }));
-    g.pop();
-    g.flood(1);
-    return g;
-  }
-  const f = g.figure({
+  statue(g, {
     h: FIG,
-    robe: 'short',
-    pose: { base: 'stand', armR: [62, 78, 14], armL: [14, 22, 28], legR: [10, 16, 6], legL: [0, 0, 3], look: -16, bow: -5, twist: 8, lean: 2 },
+    detail: g.near ? 'high' : 'low',
+    build: 'slender',
+    robe: 'coat',
+    coatLen: 0.215,
+    hair: 'curls',
+    // the skirts of the frock coat: open wide at the front, to below the knees, swinging out a little
+    cloak2: { range: [0.55, TAU - 0.55], top: 0.6, hem: (th) => 0.2 + 0.012 * Math.cos(th), ease: 0.032, folds: 10, amp: 0.016, flare: 0.16, neck: false, roll: 0.006, seed: 3 },
+    pose: { base: 'stand', armR: [84, 66, 10], armL: [10, 22, 26], legR: [12, 14, 8], legL: [0, 0, 2], look: -14, bow: -9, twist: 6, lean: 1 },
+    seed: 1799,
   });
-  if (!g.far) {
-    // the skirts of the frock coat to the knees, open at the front
-    g.lathe({ profile: [[FIG * 0.105, FIG * 0.3], [FIG * 0.1, FIG * 0.4], [FIG * 0.092, FIG * 0.52], [FIG * 0.085, FIG * 0.56]], segments: g.seg(14, 7), start: 35, sweep: 290, lobes: 5, lobeDepth: 0.05 });
-    // the open palm of the right hand
-    if (f && f.handR) g.ball({ rx: FIG * 0.024, ry: FIG * 0.008, rz: FIG * 0.03, x: f.handR[0], y: f.handR[1] + FIG * 0.004, z: f.handR[2] });
-  }
   g.pop();
   g.flood(1);
   return g;

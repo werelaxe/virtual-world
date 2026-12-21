@@ -265,5 +265,19 @@ describe('grass, hedges and baskets geometry', () => {
     const m = basketModel();
     expect(m.triangles).toBeGreaterThan(100);
     expect(m.info.length / 4).toBe(m.position.length / 3);
+    // every basket hangs from a bracket (part 2) on rods (part 3) that reach from the arm down to the bowl's rim
+    const parts = new Set();
+    let armY = -Infinity;
+    let rodLow = Infinity;
+    for (let v = 0; v < m.info.length / 4; v++) {
+      const part = m.info[v * 4 + 1];
+      parts.add(part);
+      if (part === 2) armY = Math.max(armY, m.position[v * 3 + 1]);
+      if (part === 3) rodLow = Math.min(rodLow, m.position[v * 3 + 1]);
+    }
+    expect([...parts].sort()).toEqual([0, 1, 2, 3]);
+    expect(armY).toBeGreaterThan(0.4);
+    expect(rodLow).toBeLessThan(0.05);
+    for (const x of m.position) expect(Number.isFinite(x)).toBe(true);
   });
 });

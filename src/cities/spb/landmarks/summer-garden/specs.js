@@ -104,7 +104,7 @@ export const SPECS = {
     pose: { ...W('R'), armR: A(25, 130, 90), armL: A(10, 10, 20), ...head(-25, 15) }, itemR: ['fruit'], support: { type: 'stump', at: [-0.15, -0.06], h: 0.38 },
     place: [['fruitHeap', 1]], ped: ['carved', 1.3], carve: 'fruit' },
   42: { k: 's', f: 1, h: 1.94, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.24, hi: 0.38, fall: true }, hair: 'locks',
-    pose: { ...W('R'), armR: A(15, 10, 30), armL: A(40, 60, 140), ...head(-25, 5) }, place: [['fruitHeap', -1], ['trunkVine', 1, { h: 0.74, at: [0.17, -0.07] }]], ped: ['carved', 1.3], carve: 'fruit' },
+    pose: { ...W('R'), armR: A(15, 10, 30), armL: { to: [0.1, 0.8, 0.045], pole: [1, -0.6, -0.2], hand: 'open' }, ...head(-25, 5) }, place: [['fruitHeap', -1], ['trunkVine', 1, { h: 0.74, at: [0.17, -0.07] }]], ped: ['carved', 1.3], carve: 'fruit' },
   // Ceres: the statue of the owner's photograph
   43: { k: 's', f: 1, h: 1.91, pl: 'sq', robe: 'long', mantle: { over: 'L', hem: 0.3 }, hair: 'bun', head: ['wheat'],
     pose: { ...W('L'), armR: A(25, 60, 100), armL: breast('L'), ...head(15, 10) }, holdR: 'sickle', itemR: ['flowersUp'], ped: ['die', 1.2], seed: 3 },
@@ -154,7 +154,7 @@ export const SPECS = {
   77: { k: 's', f: 1, h: 1.88, pl: 'sq', robe: 'short', hem: 0.24, mantle: { over: 'L', hem: 0.3 }, hd: 'helmet', head: ['plumes'], hair: 'locks',
     pose: { ...W('L'), armR: A(35, 110, 80), armL: A(15, 60, 40), ...head(15, 20) }, holdL: { type: 'torch', down: true, h: 0.36 }, place: [['medusa', -1]], ped: ['granite', 1.2] },
   78: { k: 's', h: 1.98, pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.2 }, hair: 'curls', beard: 'long', head: ['turban'], build: 'heroic',
-    pose: { ...W('R'), armR: A(50, 100, 120), armL: A(60, 110, 130), ...head(0, 15), lean: 6 }, itemR: ['baby'], ped: ['die', 1.2] },
+    pose: { ...W('R'), armR: A(30, 100, 115), armL: A(38, 120, 125), ...head(0, 22), lean: 6 }, itemR: ['baby'], ped: ['die', 1.2] },
   79: { k: 'b', h: 0.56, hair: 'short', janus: true, sx: 0.88, ped: 'block' },
   80: { k: 's', h: 1.74, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.27, hi: 0.4, fall: true }, strap: 'L', hair: 'curls', hd: 'wreath',
     pose: { ...W('L'), armR: A(165, 40, 40), armL: A(20, 60, 90), ...head(25, -30) }, itemR: ['grapes'], itemL: ['patera'], ped: ['low', 0.6] },

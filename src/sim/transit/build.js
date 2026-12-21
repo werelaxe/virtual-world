@@ -262,6 +262,8 @@ export function sectionGeom(m, si) {
     bump: cab ? (m.mode === 'tram' ? (m.floor < 0.5 ? 0.04 : 0.03) : 0.06) : 0,
     bumpRear: rearEnd ? (m.mode === 'tram' ? 0.025 : 0.05) : 0,
     bumpY: m.mode === 'tram' ? (m.floor < 0.5 ? 0.5 : 0.82) : 0.62,
+    // buses and trolleybuses: the moulded lower front leans forward from the foot of the windscreen to the bumper
+    chin: cab && m.mode !== 'tram' ? (m.nose.chin !== undefined ? m.nose.chin : 0.08) : 0,
   };
 }
 
@@ -433,18 +435,28 @@ export function buildSection(m, si, lod) {
   const rows = [yb];
   const bY = g.bumpY;
   const bumper = lod.corner > 4 && (g.bump > 0 || g.bumpRear > 0);
-  if (bumper) rows.push(bY - 0.04, bY + 0.03, bY + 0.1);
+  // the moulded mask between the bumper and the windscreen: a row of its own to round it
+  const cY = bumper ? bY + 0.1 : bY;
+  const chinRows = lod.corner > 4 && g.chin > 0 ? [cY + (g.ws - cY) * 0.5] : [];
+  const endRows = [...(bumper ? [bY - 0.04, bY + 0.03, bY + 0.1] : []), ...chinRows];
+  rows.push(...endRows);
   if (lod.corner > 4) rows.push(0.65, g.ws, (g.ws + ys) / 2, m.winT);
   else rows.push(g.ws);
   rows.push(ys);
   rows.sort((a, b) => a - b);
   for (let i = rows.length - 1; i > 0; i--) if (rows[i] - rows[i - 1] < 0.03) rows.splice(i, 1);
-  const rowsPlain = rows.filter((y) => !(Math.abs(y - (bY - 0.04)) < 1e-6 || Math.abs(y - (bY + 0.03)) < 1e-6 || Math.abs(y - (bY + 0.1)) < 1e-6));
+  const rowsPlain = rows.filter((y) => !endRows.some((e) => Math.abs(y - e) < 1e-6));
   // the windscreen rake is a shear of the nose: everything ahead of the end of the corner moves back with height,
   // fading out along the first metre of the sides (the leaning A-pillar)
   const wF = (z) => 1 - smooth(z0 + g.rf, z0 + g.rf + 1.1, z);
   const wR = (z) => smooth(z1 - g.rb - 0.8, z1 - g.rb, z);
-  const rakeAt = (y, p) => g.rake * wF(p.z) * smooth(g.ws, ys + rr, y) - g.rakeRear * wR(p.z) * smooth(m.winB, ys + rr, y);
+  // the chin: full ahead of the bumper, rounding back to nothing at the foot of the windscreen
+  const chinAt = (y) => {
+    if (!g.chin || y >= g.ws) return 0;
+    const t = Math.max(0, (y - cY) / (g.ws - cY));
+    return g.chin * (1 - Math.pow(t, 1.7));
+  };
+  const rakeAt = (y, p) => (g.rake * smooth(g.ws, ys + rr, y) - chinAt(y)) * wF(p.z) - g.rakeRear * wR(p.z) * smooth(m.winB, ys + rr, y);
   // the bumpers: the lower front and rear stand proud of the wall, with a fillet up to it
   const bumpAt = (y, p) => {
     if (!bumper || y > bY + 0.1) return 0;
@@ -656,18 +668,47 @@ export function buildSection(m, si, lod) {
         S.tube([sx * (hw + 0.12), yA + 0.02, zA - 0.08], [head[0], head[1] + 0.06, head[2]], 0.02, segs, MAT.TRIM);
         roundedBox({ c: head, r: [0.07, 0.11, 0.04], e: 0.45, lat: 5, lon: 8, flatBack: 0.3 }, emit);
       } else {
-        // the arm leaves the roof edge above the windscreen corner, runs forward and out, then down
+        // the "ram's horn": a curved arm leaves the roof edge above the windscreen corner, sweeps forward and out
+        // and bends down to the head; the head is a moulded housing with the main glass and a small wide-angle
+        // glass under it, turned towards the driver (who sits on the left, -x)
         const zR = z0 + g.rake + 0.12;
         const base = [sx * (hw - 0.22), H - 0.04, zR];
-        const elbow = [sx * (hw + 0.06), H - 0.02, z0 + g.rake * 0.3 - 0.28];
-        const knee = [sx * (hw + 0.16), H - 0.32, z0 + g.rake * 0.2 - 0.36];
-        const head = [sx * (hw + 0.18), H - 0.62, z0 + g.rake * 0.2 - 0.36];
-        S.tube(base, elbow, 0.03, segs, MAT.TRIM);
-        S.tube(elbow, knee, 0.028, segs, MAT.TRIM);
-        S.tube(knee, [head[0], head[1] + 0.16, head[2]], 0.025, segs, MAT.TRIM);
+        const head = [sx * (hw + 0.2), H - 0.6, z0 + g.rake * 0.2 - 0.38];
+        const top = [head[0], head[1] + 0.2, head[2]];
+        // a cubic curve: out of the roof forwards, then round and down into the top of the head
+        const c1 = [sx * (hw + 0.02), H + 0.02, z0 + g.rake * 0.4 - 0.2];
+        const c2 = [sx * (hw + 0.22), H - 0.02, z0 + g.rake * 0.2 - 0.42];
+        const bez = (t) => {
+          const u = 1 - t;
+          const k0 = u * u * u;
+          const k1 = 3 * u * u * t;
+          const k2 = 3 * u * t * t;
+          const k3 = t * t * t;
+          return [0, 1, 2].map((i) => k0 * base[i] + k1 * c1[i] + k2 * c2[i] + k3 * top[i]);
+        };
+        const N = 4;
+        for (let k = 0; k < N; k++) S.tube(bez(k / N), bez((k + 1) / N), 0.028 - 0.004 * (k / N), segs, MAT.TRIM, false, 0, 0.028 - 0.004 * ((k + 1) / N));
         // the foot of the arm on the roof edge
         roundedBox({ c: base, r: [0.07, 0.04, 0.07], e: 0.6, lat: 3, lon: 6 }, emit);
-        roundedBox({ c: head, r: [0.115, 0.2, 0.05], e: 0.4, lat: 5, lon: 9, flatBack: 0.25 }, emit);
+        // the head turned about its own vertical axis: the glass faces back and in, towards the driver's eye
+        const phi = sx > 0 ? -0.38 : 0.2;
+        const cphi = Math.cos(phi);
+        const sphi = Math.sin(phi);
+        const rot = (q, c) => [c[0] + (q[0] - c[0]) * cphi + (q[2] - c[2]) * sphi, q[1], c[2] - (q[0] - c[0]) * sphi + (q[2] - c[2]) * cphi];
+        const rotN = (n) => [n[0] * cphi + n[2] * sphi, n[1], -n[0] * sphi + n[2] * cphi];
+        const headEmit = (c) => (A, nA, B, nB, C, nC, back) => {
+          const m = back ? MAT.MIRROR : MAT.HOUSING;
+          for (const [V, n] of [[A, nA], [B, nB], [C, nC]]) {
+            const v = rot(V, c);
+            const w = rotN(n);
+            S.v(v[0], v[1], v[2], w[0], w[1], w[2], m);
+          }
+        };
+        // main glass: a tall housing, deeper at the top, the glass a little inside its rim
+        roundedBox({ c: [head[0], head[1] + 0.02, head[2]], r: [0.105, 0.165, 0.07], e: 0.6, lat: 5, lon: 9, flatBack: 0.45, skew: [0, 0.05] }, headEmit(head));
+        // the small wide-angle glass under it, in a housing of its own
+        const low = [head[0] - sx * 0.01, head[1] - 0.24, head[2] + 0.01];
+        roundedBox({ c: low, r: [0.095, 0.06, 0.06], e: 0.6, lat: 3, lon: 8, flatBack: 0.45 }, headEmit(low));
       }
     }
   }
