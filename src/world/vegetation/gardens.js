@@ -103,6 +103,24 @@ export const CITY_GARDENS = {
 };
 
 /**
+ * The keep-outs of the trellis walls (classify.js: `KEEP_STRIDE` floats each, e, n, front e, front n, width,
+ * depth, planar metres) from the statue anchors of the landmark system (`ctx.world.landmarks.anchors('statue')`,
+ * world metres, `yaw` radians from north, clockwise). The walls make a niche round each (landmarks.md §3.16: the
+ * statues stand on the alley side, in front of the lattice).
+ * @param {{x: number, z: number, yaw: number, w: number, d: number}[]} anchors
+ * @returns {number[]}
+ */
+export function keepOutOf(anchors) {
+  const out = [];
+  for (const a of anchors || []) {
+    if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
+    const yaw = Number.isFinite(a.yaw) ? a.yaw : 0;
+    out.push(a.x, -a.z, Math.sin(yaw), Math.cos(yaw), a.w > 0 ? a.w : 1, a.d > 0 ? a.d : 1);
+  }
+  return out;
+}
+
+/**
  * Rules of a city (empty for a city without any).
  * @param {string} cityId
  */

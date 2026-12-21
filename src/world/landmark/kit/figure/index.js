@@ -42,7 +42,7 @@ export function drawFigure(g, o, P) {
   let cloth = null;
   let y0 = 0.46;
   if (robe === 'long' || robe === 'short' || coat) {
-    sk = skirt(g, F, S, R, coat ? 'coat' : robe, { seed, fur: o.fur, trousers: coat ? 0.012 : 0, coatLen: o.coatLen, hem: o.hem });
+    sk = skirt(g, F, S, R, coat ? 'coat' : robe, { seed, fur: o.fur, trousers: coat ? 0.019 : 0, coatLen: o.coatLen, hem: o.hem });
     y0 = Math.max(0.46, sk.yTop / H - 0.035);
     if (coat) y0 = 0.46;
     cloth = bodiceCloth(S, R, { girdle: robe === 'long' ? (fem ? 0.69 : 0.62) : 0.6, coat, seed: seed + 3 });
@@ -56,7 +56,7 @@ export function drawFigure(g, o, P) {
   // ----------------------------------------------------------------------------------- legs and feet
   const legsShown = robe !== 'long';
   for (const side of [-1, 1]) {
-    if (legsShown) leg(g, F, S, R, side, { trousers: coat ? 0.012 : 0, from: robe === 'none' ? 0 : 0.3 });
+    if (legsShown) leg(g, F, S, R, side, { trousers: coat ? 0.019 : 0, from: robe === 'none' ? 0 : 0.3 });
     const shoe = coat || o.shoes;
     const sandal = !shoe && (o.sandals || (o.sandals === undefined && robe === 'short'));
     if (robe === 'long') {

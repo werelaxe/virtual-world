@@ -3,7 +3,8 @@
  *
  * `classifyTile(tile, opts)` returns compact typed arrays for the vegetation system:
  * - `trees`, `shrubs`: instances, `INSTANCE_STRIDE` floats each (see `INST`), world coordinates;
- * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each;
+ * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each; the trellis walls of the Summer Garden go round
+ *   a niche behind every statue of `rules.keepOut` (`routeRoundNiches`);
  * - `baskets`: hanging flower baskets on the lamp posts of the parade streets;
  * - `lawns`: the lawn, bed and scrub polygons in tile metres, for the grass field near the player.
  *
@@ -260,15 +261,213 @@ function crownRadius(prop, h, species, r) {
   return Math.max(0.6, cr * (0.92 + 0.16 * r.next()));
 }
 
+/** Floats per keep-out of `opts.rules.keepOut`: e, n (planar), front e, front n (unit), width, depth (m). */
+export const KEEP_STRIDE = 6;
 /**
- * Hedges of a tile from the mapped barriers.
+ * The niche a trellis wall makes round a statue (landmarks.md §3.16: the statues stand on the alley side, in
+ * front of the green lattice, each with a little air round it): clear width at least NICHE_MIN_WIDTH and the
+ * pedestal plus NICHE_SIDE on either side; NICHE_BACK behind the pedestal; the niche reaches NICHE_FRONT
+ * in front of the pedestal's front face towards the alley (only the hedge behind that line is rerouted).
+ */
+const NICHE_MIN_WIDTH = 1.8;
+const NICHE_SIDE = 0.5;
+const NICHE_BACK = 0.3;
+const NICHE_FRONT = 0.7;
+
+/**
+ * The keep-out rectangles of the statues near a tile, in tile metres, with the hedge's half width added: `c`
+ * centre, `f` front (towards the alley), `r` right, `a` half width, `b` depth behind the centre, `front` reach in
+ * front of the centre.
+ */
+function nichesNear(keep, i0, j0, T, hw) {
+  const out = [];
+  if (!keep || !keep.length) return out;
+  for (let k = 0; k + KEEP_STRIDE <= keep.length; k += KEEP_STRIDE) {
+    const x = keep[k] - i0, y = keep[k + 1] - j0;
+    if (x < -8 || y < -8 || x > T + 8 || y > T + 8) continue;
+    let fx = keep[k + 2], fy = keep[k + 3];
+    const fl = Math.hypot(fx, fy) || 1;
+    fx /= fl;
+    fy /= fl;
+    const w = keep[k + 4] > 0 ? keep[k + 4] : 1, d = keep[k + 5] > 0 ? keep[k + 5] : 1;
+    out.push({
+      c: [x, y],
+      f: [fx, fy],
+      r: [fy, -fx],
+      a: Math.max(NICHE_MIN_WIDTH / 2, w / 2 + NICHE_SIDE) + hw,
+      b: d / 2 + NICHE_BACK + hw,
+      front: d / 2 + NICHE_FRONT,
+    });
+  }
+  return out;
+}
+
+/** Parameter range [t0, t1] of the segment p -> q inside the niche rectangle (shrunk by `eps`), or null. */
+function clipNiche(N, p, q, eps) {
+  const u0 = (p[0] - N.c[0]) * N.r[0] + (p[1] - N.c[1]) * N.r[1];
+  const v0 = (p[0] - N.c[0]) * N.f[0] + (p[1] - N.c[1]) * N.f[1];
+  const du = (q[0] - p[0]) * N.r[0] + (q[1] - p[1]) * N.r[1];
+  const dv = (q[0] - p[0]) * N.f[0] + (q[1] - p[1]) * N.f[1];
+  let t0 = 0, t1 = 1;
+  // Liang-Barsky against -a <= u <= a, -b <= v <= front
+  const lim = [
+    [-du, u0 + N.a - eps],
+    [du, N.a - eps - u0],
+    [-dv, v0 + N.b - eps],
+    [dv, N.front - eps - v0],
+  ];
+  for (const [pp, qq] of lim) {
+    if (Math.abs(pp) < 1e-12) {
+      if (qq < 0) return null;
+      continue;
+    }
+    const t = qq / pp;
+    if (pp < 0) {
+      if (t > t1) return null;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return null;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t1 - t0 > 1e-9 ? [t0, t1] : null;
+}
+
+/**
+ * The way round a niche rectangle from boundary point `e` to boundary point `x` (tile metres): along its sides
+ * and back, never along its front (the alley side) when there is a choice. Returns the corners passed, in order.
+ */
+function aroundNiche(N, e, x) {
+  const loc = (p) => [(p[0] - N.c[0]) * N.r[0] + (p[1] - N.c[1]) * N.r[1], (p[0] - N.c[0]) * N.f[0] + (p[1] - N.c[1]) * N.f[1]];
+  const A = N.a, B = N.b, F = N.front;
+  // corners: front-left, back-left, back-right, front-right; edges between them, the last one (back to the
+  // first corner) is the front
+  const C = [[-A, F], [-A, -B], [A, -B], [A, F]];
+  const L = [F + B, 2 * A, F + B, 2 * A];
+  const total = L[0] + L[1] + L[2] + L[3];
+  const perim = (p) => {
+    const [u, v] = loc(p);
+    const d = [Math.abs(u + A), Math.abs(v + B), Math.abs(u - A), Math.abs(v - F)];
+    let k = 0;
+    for (let m = 1; m < 4; m++) if (d[m] < d[k]) k = m;
+    const s0 = k === 0 ? 0 : k === 1 ? L[0] : k === 2 ? L[0] + L[1] : L[0] + L[1] + L[2];
+    const along = k === 0 ? F - v : k === 1 ? u + A : k === 2 ? v + B : A - u;
+    return s0 + Math.min(Math.max(along, 0), L[k]);
+  };
+  const frontFrom = L[0] + L[1] + L[2];
+  const se = perim(e), sx = perim(x);
+  // length of the front edge covered walking forward from s to s + len (s < total, len < total)
+  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  const frontOn = (s, len) => ov(s, s + len, frontFrom, total) + ov(s, s + len, frontFrom + total, 2 * total);
+  const fwd = (sx - se + total) % total;
+  const back = total - fwd;
+  const fF = frontOn(se, fwd), fB = frontOn(sx, back);
+  const forward = fF < fB - 1e-6 || (Math.abs(fF - fB) <= 1e-6 && fwd <= back);
+  // corner k sits at perimeter position S[k]
+  const S = [0, L[0], L[0] + L[1], L[0] + L[1] + L[2]];
+  const out = [];
+  const pt = (k) => [N.c[0] + C[k][0] * N.r[0] + C[k][1] * N.f[0], N.c[1] + C[k][0] * N.r[1] + C[k][1] * N.f[1]];
+  if (forward) {
+    const pass = [];
+    for (let k = 0; k < 4; k++) {
+      const d = (S[k] - se + total) % total;
+      if (d > 1e-6 && d < fwd - 1e-6) pass.push([d, k]);
+    }
+    pass.sort((p, q) => p[0] - q[0]);
+    for (const [, k] of pass) out.push(pt(k));
+  } else {
+    const pass = [];
+    for (let k = 0; k < 4; k++) {
+      const d = (se - S[k] + total) % total;
+      if (d > 1e-6 && d < back - 1e-6) pass.push([d, k]);
+    }
+    pass.sort((p, q) => p[0] - q[0]);
+    for (const [, k] of pass) out.push(pt(k));
+  }
+  return out;
+}
+
+/**
+ * Reroute a hedge line round the niches of the statues it would touch: the part inside a niche rectangle is
+ * replaced by the way round its sides and back, so that the statue stands in front of the wall with air round
+ * it and the alley keeps its width. A line that starts or ends inside a niche is cut at its edge.
+ * @param {number[][]} pts `[[x, y], ...]` tile metres
+ * @param {Object[]} niches from `nichesNear`
+ * @returns {number[][][]} the lines that remain
+ */
+export function routeRoundNiches(pts, niches) {
+  let lines = [pts];
+  const EPS = 0.02;
+  const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  for (const N of niches) {
+    const next = [];
+    for (const line of lines) {
+      let cur = [line[0]];
+      let inside = false;
+      // where the line came into the niche (null: it started inside)
+      let entry = null;
+      const leave = (x) => {
+        if (entry) {
+          for (const c of aroundNiche(N, entry, x)) cur.push(c);
+          cur.push(x);
+        } else cur = [x];
+        inside = false;
+        entry = null;
+      };
+      const enter = (p, q, r, first) => {
+        if (r[0] <= 1e-9 && first) {
+          cur = [];
+          entry = null;
+        } else {
+          if (r[0] > 1e-9) cur.push(lerp(p, q, r[0]));
+          entry = cur[cur.length - 1];
+        }
+        inside = true;
+        if (r[1] < 1 - 1e-9) {
+          leave(lerp(p, q, r[1]));
+          cur.push(q);
+        }
+      };
+      for (let k = 0; k + 1 < line.length; k++) {
+        const p = line[k], q = line[k + 1];
+        const r = clipNiche(N, p, q, EPS);
+        if (!inside) {
+          if (!r) cur.push(q);
+          else enter(p, q, r, k === 0);
+          continue;
+        }
+        if (r && r[0] <= 1e-9) {
+          // still inside at p
+          if (r[1] < 1 - 1e-9) {
+            leave(lerp(p, q, r[1]));
+            cur.push(q);
+          }
+          continue;
+        }
+        // p lies on the edge: the line left there; the rest of the segment as from outside
+        leave(p);
+        if (!r) cur.push(q);
+        else enter(p, q, r, false);
+      }
+      // a line that ends inside stops at the niche's edge
+      if (cur.length >= 2) next.push(cur);
+    }
+    lines = next;
+  }
+  return lines;
+}
+
+/**
+ * Hedges of a tile from the mapped barriers. Trellis walls make a niche round every statue in `keepOut`.
  * @returns {number[]}
  */
-function hedgesOf(tile, f, ox, oz, rules, toPlanar) {
+function hedgesOf(tile, f, ox, oz, rules, toPlanar, T) {
   const out = [];
+  const o0 = toPlanar(0, 0);
+  let niches = null;
   for (const b of tile.barriers || []) {
     if (b.k !== 'hedge' || !b.pl) continue;
-    const pl = toMetres(b.pl);
+    let pl = toMetres(b.pl);
     // the garden of the first vertex decides the style
     const g = gardenAt(...toPlanar(pl[0], pl[1]), rules);
     let style = HEDGE_STYLE.CLIPPED;
@@ -279,6 +478,27 @@ function hedgesOf(tile, f, ox, oz, rules, toPlanar) {
     if (style === HEDGE_STYLE.CLIPPED) h = Math.min(Math.max(h, 0.5), 2.2);
     const width = style === HEDGE_STYLE.TRELLIS ? 0.9 : style === HEDGE_STYLE.LILAC ? 2.4 : Math.min(1.2, 0.5 + h * 0.3);
     const seed0 = seedFrom('hedge', ox, oz, pl[0], pl[1]);
+    let lines = [pl];
+    if (style === HEDGE_STYLE.TRELLIS && rules && rules.keepOut && rules.keepOut.length) {
+      if (!niches) niches = nichesNear(rules.keepOut, o0[0], o0[1], T, width / 2);
+      if (niches.length) {
+        const pts = [];
+        for (let k = 0; k + 1 < pl.length; k += 2) pts.push([pl[k], pl[k + 1]]);
+        lines = routeRoundNiches(pts, niches).map((ln) => ln.flat());
+      }
+    }
+    for (let li = 0; li < lines.length; li++) {
+      pl = lines[li];
+      const seedL = li ? (seed0 + li * 15485863) % 100000 : seed0;
+      hedgePieces(out, pl, ox, oz, h, width, style, seedL);
+    }
+  }
+  return out;
+}
+
+/** Straight pieces of one hedge line (tile metres) into `out`. */
+function hedgePieces(out, pl, ox, oz, h, width, style, seed0) {
+  {
     for (let i = 2; i < pl.length; i += 2) {
       const x0 = pl[i - 2];
       const y0 = pl[i - 1];
@@ -453,7 +673,9 @@ function scrubShrubs(f, key, maxCount) {
  * @param {number} opts.j
  * @param {number} [opts.tileSize] metres, default 250
  * @param {number} [opts.curbHeight] default 0.15
- * @param {{gardens: Object[], boulevards: string[], clippedRows: string[]}|null} [opts.rules] gardens.js
+ * @param {{gardens: Object[], boulevards: string[], clippedRows: string[], keepOut?: number[]}|null} [opts.rules]
+ *   gardens.js; `keepOut`: the statues the trellis walls make a niche round (`KEEP_STRIDE` floats each, gardens.js
+ *   `keepOutOf`)
  * @param {Array<number[]>} [opts.parade] parade lines `[halfWidth, e0, n0, e1, n1, ...]` (planar metres)
  * @param {number} [opts.synth] density of the tier E verge trees (0 = none), default 1
  * @returns {{trees: Float32Array, shrubs: Float32Array, hedges: Float32Array, baskets: Float32Array,
@@ -552,7 +774,7 @@ export function classifyTile(tile, opts) {
   for (let k = 0; k < scatter.length; k += 2) shrub(scatter[k], scatter[k + 1], shrubProps.length + k, false);
   stats.shrubs = nShrubs;
 
-  const hedges = new Float32Array(hedgesOf(tile, f, ox, oz, rules, toPlanar));
+  const hedges = new Float32Array(hedgesOf(tile, f, ox, oz, rules, toPlanar, T));
   stats.hedges = hedges.length / HEDGE_STRIDE;
 
   // hanging baskets: street lamps along the parade streets (street.md §6.3: one or two per L1 / L2 post)

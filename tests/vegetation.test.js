@@ -14,8 +14,8 @@ import {
   seasonOf,
 } from '../src/world/vegetation/species.js';
 import { buildTreeGeometry, FAMILY_SHAPE, envelope } from '../src/world/vegetation/treegeom.js';
-import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN } from '../src/world/vegetation/classify.js';
-import { cityGardens } from '../src/world/vegetation/gardens.js';
+import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN, KEEP_STRIDE, routeRoundNiches } from '../src/world/vegetation/classify.js';
+import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
 import { tuftGeometry, ringInstances } from '../src/world/vegetation/grass.js';
 import { hedgeBox, basketModel } from '../src/world/vegetation/hedges.js';
 import { Rng } from '../src/core/rng.js';
@@ -212,6 +212,86 @@ describe('classifyTile', () => {
     const sg = classifyTile({ barriers: [{ k: 'hedge', pl: cm([50, 150, 60, 150]) }] }, { ...base, i: 4, j: 2, rules });
     expect(sg.hedges[6]).toBe(1); // HEDGE_STYLE.TRELLIS
     expect(sg.hedges[4]).toBeGreaterThan(2.5);
+  });
+
+  it('trellis walls make a niche behind every statue, open to the alley, keeping the alley width', () => {
+    // a wall along y = 150 (tile 4_2, in the Summer Garden), the alley north of it (y > 150); statues stand on
+    // the alley side 0.3 m, 0.9 m and 3 m from the wall's centre line, looking north at the alley
+    const wall = { k: 'hedge', pl: cm([10, 150, 90, 150]) };
+    const at = (x, d, w = 1.1) => [4 * 250 + x, 2 * 250 + 150 + d, 0, 1, w, w];
+    const keepOut = [...at(25, 0.3), ...at(50, 0.9, 0.66), ...at(75, 3)];
+    expect(keepOut.length).toBe(3 * KEEP_STRIDE);
+    const opts = { ...base, i: 4, j: 2, rules: { ...rules, keepOut } };
+    const r = classifyTile({ barriers: [wall] }, opts);
+    const pieces = [];
+    for (let o = 0; o < r.hedges.length; o += HEDGE_STRIDE) pieces.push(Array.from(r.hedges.subarray(o, o + HEDGE_STRIDE)));
+    expect(pieces.every((p) => p[6] === 1)).toBe(true);
+    // distance from a point (world x, z) to the nearest wall face
+    const face = (x, z) => {
+      let best = Infinity;
+      for (const p of pieces) {
+        const dx = p[2] - p[0], dz = p[3] - p[1];
+        const L = dx * dx + dz * dz || 1e-9;
+        const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / L));
+        best = Math.min(best, Math.hypot(x - p[0] - t * dx, z - p[1] - t * dz) - p[5] / 2);
+      }
+      return best;
+    };
+    // every pedestal corner clears the lattice
+    for (const [x, d, w] of [[25, 0.3, 1.1], [50, 0.9, 0.66], [75, 3, 1.1]]) {
+      for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) {
+        expect(face(1000 + x + sx * w, -(500 + 150 + d + sy * w))).toBeGreaterThan(0.15);
+      }
+    }
+    // nothing moved towards the alley, and the niches are about 2 m wide and set back behind the statues
+    let maxN = -Infinity;
+    for (const p of pieces) maxN = Math.max(maxN, -p[1] - 500, -p[3] - 500);
+    expect(maxN).toBeLessThanOrEqual(150 + 1e-6);
+    const back = pieces.filter((p) => Math.abs(p[1] - p[3]) < 1e-4 && -p[1] - 500 < 149.95);
+    expect(back.length).toBe(2); // two niches; the statue 3 m away needs none
+    for (const p of back) expect(Math.abs(p[2] - p[0])).toBeGreaterThan(2.6); // centre lines: 1.8-2.2 m clear + the wall
+    // the far statue and the rest of the wall are untouched: the wall still spans the tile stretch
+    let minX = Infinity, maxX = -Infinity;
+    for (const p of pieces) {
+      minX = Math.min(minX, p[0], p[2]);
+      maxX = Math.max(maxX, p[0], p[2]);
+    }
+    expect(minX).toBeCloseTo(1010);
+    expect(maxX).toBeCloseTo(1090);
+    // a clipped hedge elsewhere keeps its line: niches are for the trellis only
+    const plain = classifyTile({ barriers: [wall] }, { ...base, rules: { ...rules, keepOut: [...at(25, 0.3)].map((v, k) => (k < 2 ? v - 1000 : v)) } });
+    expect(plain.hedges.length / HEDGE_STRIDE).toBe(7);
+  });
+
+  it('routes a line round a niche: cut where it starts or ends inside, untouched where it does not reach', () => {
+    const N = { c: [0, 0], f: [0, 1], r: [1, 0], a: 1.4, b: 1.2, front: 1.2 };
+    // a wall through the statue's back
+    const [l] = routeRoundNiches([[-5, -0.5], [5, -0.5]], [N]);
+    expect(l[0]).toEqual([-5, -0.5]);
+    expect(l[l.length - 1]).toEqual([5, -0.5]);
+    expect(Math.min(...l.map((p) => p[1]))).toBeCloseTo(-1.2);
+    expect(Math.max(...l.map((p) => p[1]))).toBeCloseTo(-0.5);
+    for (const p of l) expect(Math.abs(p[0]) >= 1.37 || p[1] <= -1.17).toBe(true);
+    // a wall that ends behind the statue stops at the niche
+    const [e] = routeRoundNiches([[-5, -0.5], [0, -0.5]], [N]);
+    expect(e.length).toBe(2);
+    expect(e[1][0]).toBeCloseTo(-1.38, 1);
+    // a wall that starts there begins at the niche's edge
+    const [s] = routeRoundNiches([[0, -0.5], [5, -0.5]], [N]);
+    expect(s[0][0]).toBeCloseTo(1.38, 1);
+    // all inside: gone; far away: as it was
+    expect(routeRoundNiches([[-0.5, -0.5], [0.5, -0.5]], [N]).length).toBe(0);
+    expect(routeRoundNiches([[-5, -3], [5, -3]], [N])).toEqual([[[-5, -3], [5, -3]]]);
+  });
+
+  it('the keep-outs come from the statue anchors of the landmark system', () => {
+    const k = keepOutOf([{ x: 10, z: -20, yaw: Math.PI / 2, w: 1.1, d: 0.9 }, { x: NaN, z: 0 }]);
+    expect(k.length).toBe(KEEP_STRIDE);
+    expect(k[0]).toBe(10);
+    expect(k[1]).toBe(20);
+    expect(k[2]).toBeCloseTo(1); // looking east
+    expect(k[3]).toBeCloseTo(0);
+    expect(k.slice(4)).toEqual([1.1, 0.9]);
   });
 
   it('hangs baskets on the lamps of the parade streets only', () => {

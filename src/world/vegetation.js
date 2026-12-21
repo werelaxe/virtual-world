@@ -30,7 +30,7 @@ import { Hedges, Baskets } from './vegetation/hedges.js';
 import { applyGroundSeason } from './vegetation/ground.js';
 import { FAMILY, FAMILY_COUNT, SPECIES, foliage, seasonOf } from './vegetation/species.js';
 import { INSTANCE_STRIDE, INST } from './vegetation/classify.js';
-import { cityGardens } from './vegetation/gardens.js';
+import { cityGardens, keepOutOf } from './vegetation/gardens.js';
 import { cityGround } from './roads/cityGround.js';
 
 const SETTINGS = [
@@ -259,6 +259,17 @@ export default {
         this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
       }
     });
+    // the statues of the landmark models: the trellis walls make a niche round each (vegetation/classify.js); the
+    // landmark system starts after this one and says when it knows them
+    const sendStatues = () => {
+      const lm = ctx.world.landmarks;
+      const keepOut = keepOutOf(lm && typeof lm.anchors === 'function' ? lm.anchors('statue') : []);
+      return ctx.workers.broadcast('vegetation.setup', { rules: { ...rules, keepOut } }).then(() => {
+        if (this._tiles.size) tiles.registerLayer(layer);
+      });
+    };
+    this._unAnchors = events.on('landmarks:anchors', () => sendStatues());
+    if (ctx.world.landmarks) await sendStatues();
 
     ctx.world.vegetation = this.api();
   },
@@ -337,6 +348,7 @@ export default {
 
   dispose() {
     if (this._unsub) this._unsub();
+    if (this._unAnchors) this._unAnchors();
     if (this._off) this._off();
     if (this.trees) this.trees.dispose();
     if (this.grass) this.grass.dispose();

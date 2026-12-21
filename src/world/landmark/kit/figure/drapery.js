@@ -331,40 +331,47 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
       from: coat ? 0.3 : 0,
     });
   }
-  const dr = ringDrape(g, Fi, S, {
-    U,
-    V,
-    yTop,
-    yBot,
-    range: coat ? [0.27, TAU - 0.27] : null,
-    ease: (coat ? 0.012 : long ? 0.008 : 0.006) * H,
-    // a long gown hangs as one skirt: it bridges between the legs completely and falls almost plumb from the
-    // hips and from the advanced knee (a cloth that comes back in round the shins reads as trousers)
-    fall: long ? 0.06 : 0.3,
-    hullK: long ? 1 : 0.6,
-    flare: long ? 0.12 : coat ? 0.04 : 0.08,
-    folds,
-    hemWave: long ? 0.014 * H : 0.008 * H,
-    lift: long ? footLift(S, axis, 0.022) : null,
-    support: bodySupport(S, { legExtra: o.trousers || 0, torsoEase: 0.004 }),
-    axis,
-    xform: skirtXform(S),
-    cap: long,
-    spacing: long ? 0.85 : 1,
-  });
-  if (R.r >= 2) {
-    // a rolled hem (thickness), on the open edges of a coat too
-    const hemRow = dr.rows[dr.rows.length - 1];
-    const ring = coat ? hemRow : hemRow.concat([hemRow[0]]);
-    const rr = H * (o.fur ? 0.011 : coat ? 0.005 : 0.0045);
-    tube(g, Fi, ring, ring.map((_, i) => [i, rr * (o.fur ? (i % 2 ? 1.2 : 0.85) : 1), rr * (o.fur ? (i % 2 ? 1.15 : 0.9) : 0.8)]), { seg: 4, ref: [0, 1, 0], cav: () => 0.3 });
-    if (coat) {
-      for (const j of [0, dr.rows[0].length - 1]) {
-        const edge = dr.rows.map((r) => r[j]);
-        const n = edge.length;
-        // the front edges: a broad band of fur (wide across, flat against the coat), or a plain facing
-        tube(g, Fi, edge, edge.map((_, i) => [i, rr * (o.fur ? (i % 2 ? 2.3 : 2.0) : 1.1), rr * (o.fur ? 0.9 : 0.9), 0, null, o.fur && R.r >= 3 ? { n: 5, a: 0.2, ph: i * 0.7 } : null]), { seg: o.fur ? 7 : 5, ref: [0, 0, 1], cav: () => 0.25 });
-        void n;
+  // a frock coat hangs straight from the hips, open at the front and split at the back (the vent from the waist
+  // seam), so it never bridges between the legs like a skirt; a fur coat (Krylov) and a seated figure have no vent
+  const vent = coat && !o.fur && !S.sitting && o.vent !== false;
+  const ranges = coat ? (vent ? [[0.3, Math.PI - 0.035], [Math.PI + 0.035, TAU - 0.3]] : [[0.27, TAU - 0.27]]) : [null];
+  const support = bodySupport(S, { legExtra: o.trousers || 0, torsoEase: 0.004 });
+  let dr = null;
+  for (const range of ranges) {
+    const d = ringDrape(g, Fi, S, {
+      U: range && vent ? Math.max(6, Math.round(U / 2)) : U,
+      V,
+      yTop,
+      yBot,
+      range,
+      ease: (coat ? 0.012 : long ? 0.008 : 0.006) * H,
+      // a long gown hangs as one skirt: it bridges between the legs completely and falls almost plumb from the
+      // hips and from the advanced knee (a cloth that comes back in round the shins reads as trousers)
+      fall: long ? 0.06 : coat ? 0.12 : 0.3,
+      hullK: long ? 1 : 0.6,
+      flare: long ? 0.17 : coat ? 0.02 : 0.08,
+      folds,
+      hemWave: long ? 0.02 * H : 0.008 * H,
+      lift: long ? footLift(S, axis, 0.022) : null,
+      support,
+      axis,
+      xform: skirtXform(S),
+      cap: long,
+      spacing: long ? 0.85 : 1,
+    });
+    if (!dr) dr = d;
+    if (R.r >= 2) {
+      // a rolled hem (thickness), on the open edges of a coat too
+      const hemRow = d.rows[d.rows.length - 1];
+      const ring = coat ? hemRow : hemRow.concat([hemRow[0]]);
+      const rr = H * (o.fur ? 0.011 : coat ? 0.005 : 0.0045);
+      tube(g, Fi, ring, ring.map((_, i) => [i, rr * (o.fur ? (i % 2 ? 1.2 : 0.85) : 1), rr * (o.fur ? (i % 2 ? 1.15 : 0.9) : 0.8)]), { seg: 4, ref: [0, 1, 0], cav: () => 0.3 });
+      if (coat) {
+        for (const j of [0, d.rows[0].length - 1]) {
+          const edge = d.rows.map((r) => r[j]);
+          // the front edges: a broad band of fur (wide across, flat against the coat), or a plain facing
+          tube(g, Fi, edge, edge.map((_, i) => [i, rr * (o.fur ? (i % 2 ? 2.3 : 2.0) : 1.1), rr * (o.fur ? 0.9 : 0.9), 0, null, o.fur && R.r >= 3 ? { n: 5, a: 0.2, ph: i * 0.7 } : null]), { seg: o.fur ? 7 : 5, ref: [0, 0, 1], cav: () => 0.25 });
+        }
       }
     }
   }

@@ -19,7 +19,7 @@
  */
 import { TAU, add, sub, mul, madd, cross, len, norm, perp, clamp, mix, smooth, lerp3, mv, grid, tube, blob, prng, hull2, rayHull } from '../../../../world/landmark/kit/figure/mesh.js';
 import { bodySupport, hangAxis, skirtXform, cascade } from '../../../../world/landmark/kit/figure/drapery.js';
-import { handFrame, rod, lathe, cuboid } from '../../../../world/landmark/kit/figure/attributes.js';
+import { handFrame, rod, lathe, cuboid, flowerHead, grapeBunch, wheatEar, leaf } from '../../../../world/landmark/kit/figure/attributes.js';
 import { drawFigure } from '../../../../world/landmark/kit/figure/index.js';
 import { POSES, lion } from '../../../../world/landmark/kit/sculpture.js';
 
@@ -617,14 +617,9 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
       const down = [0, -1, 0];
       const top = madd(c, hf.N, 0.012 * H);
       const rnd = prng(41);
-      const n = r >= 3 ? 14 : 7;
-      for (let i = 0; i < n; i++) {
-        const t = i / n;
-        const a = i * 2.4;
-        const rr = (0.028 - 0.022 * t) * H;
-        blob(g, F, add(madd(top, down, (0.01 + 0.09 * t) * H), [Math.cos(a) * rr, 0, Math.sin(a) * rr]), [0.011 * H, 0.012 * H, 0.011 * H], { seg: 5, rings: 3, cav: 0.25 + 0.1 * rnd() });
-      }
-      if (r >= 2) for (const s of [-1, 1]) blob(g, F, add(top, [s * 0.03 * H, 0.012 * H, -0.01 * H]), [0.03 * H, 0.004 * H, 0.025 * H], { seg: 6, rings: 3 });
+      rod(g, F, add(top, [0, 0.015 * H, 0]), add(top, [0, -0.012 * H, 0]), 0.004 * H, 0.004 * H, 4);
+      grapeBunch(g, F, top, down, 0.12 * H, R, rnd);
+      if (r >= 2) for (const s of [-1, 1]) leaf(g, F, add(top, [0, 0.008 * H, 0]), norm([s, 0.25, -0.3]), [0, 1, 0], 0.055 * H, 0.04 * H, 5);
       break;
     }
     case 'patera': {
@@ -648,24 +643,35 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
       break;
     }
     case 'fruit': {
+      // fruit and a bunch of grapes heaped in the hand, with vine leaves: apples of different sizes, a pear
       const cc = madd(c, hf.N, 0.03 * H);
       const rnd = prng(53);
-      for (let i = 0; i < (r >= 3 ? 7 : 4); i++) {
+      for (let i = 0; i < (r >= 3 ? 5 : 3); i++) {
         const a = i * 2.2;
-        blob(g, F, add(cc, [Math.cos(a) * 0.025 * H, (rnd() - 0.3) * 0.03 * H, Math.sin(a) * 0.02 * H]), [0.017 * H, 0.016 * H, 0.017 * H], { seg: 6, rings: 4, cav: 0.2 });
+        const rr = (0.014 + 0.006 * rnd()) * H;
+        blob(g, F, add(cc, [Math.cos(a) * 0.028 * H, (rnd() - 0.2) * 0.025 * H, Math.sin(a) * 0.022 * H]), [rr, rr * (i === 2 ? 1.35 : 0.92), rr], { seg: 7, rings: 4, cav: 0.3 });
+      }
+      if (r >= 2) {
+        grapeBunch(g, F, add(cc, [side * 0.02 * H, -0.005 * H, 0.025 * H]), norm([side * 0.3, -1, 0.3]), 0.09 * H, R, rnd);
+        for (let i = 0; i < 3; i++) leaf(g, F, add(cc, [0, 0.01 * H, 0]), norm([Math.cos(i * 2.1), 0.35, Math.sin(i * 2.1)]), [0, 1, 0], 0.05 * H, 0.035 * H, 5);
       }
       break;
     }
     case 'apron': {
       // flowers heaped in a fold of the skirt lifted at the hip (Flora)
-      const cc = add(c, [-side * 0.03 * H, 0.03 * H, 0.04 * H]);
-      blob(g, F, cc, [0.07 * H, 0.04 * H, 0.05 * H], { seg: sg + 2, rings: 4, cav: 0.2 });
+      // the lifted fold: a soft pouch of cloth, open at the top, and the flowers heaped in it and spilling over
+      const cc = add(c, [-side * 0.03 * H, 0.02 * H, 0.04 * H]);
+      blob(g, F, cc, [0.075 * H, 0.032 * H, 0.05 * H], { seg: sg + 2, rings: 4, cav: 0.3 });
       if (r >= 2) {
         const rnd = prng(61);
-        for (let i = 0; i < 9; i++) {
+        const n = r >= 3 ? 11 : 6;
+        for (let i = 0; i < n; i++) {
           const a = i * 2.4;
-          blob(g, F, add(cc, [Math.cos(a) * 0.05 * H, 0.03 * H + rnd() * 0.012 * H, Math.sin(a) * 0.035 * H]), [0.015 * H, 0.011 * H, 0.015 * H], { seg: 6, rings: 3, cav: 0.15 });
+          const rr = Math.sqrt((i + 0.5) / n);
+          const d = norm([Math.cos(a) * rr * 0.8, 1, Math.sin(a) * rr * 0.8 + 0.35]);
+          flowerHead(g, F, add(cc, [Math.cos(a) * rr * 0.06 * H, (0.03 - 0.012 * rr + rnd() * 0.008) * H, Math.sin(a) * rr * 0.042 * H]), d, (0.014 + 0.005 * rnd()) * H, R, rnd);
         }
+        for (let i = 0; i < 3; i++) leaf(g, F, add(cc, [0, 0.025 * H, 0.02 * H]), norm([Math.cos(i * 2.3) * 0.8, 0.2, Math.sin(i * 2.3) * 0.5 + 0.5]), [0, 1, 0], 0.045 * H, 0.02 * H, 4);
       }
       break;
     }
@@ -676,23 +682,25 @@ export function handItem(g, F, S, R, side, shape, type, o = {}) {
       const rnd = prng(71);
       const X = perp([1, 0, 0], d), Z = norm(cross(X, d));
       rod(g, F, madd(c, d, -0.04 * H), madd(c, d, 0.07 * H), 0.011 * H, 0.015 * H, sg - 1);
-      blob(g, F, top, [0.04 * H, 0.05 * H, 0.036 * H], { seg: sg + 2, rings: 5, cav: 0.25 });
       if (r >= 2) {
-        const n = r >= 3 ? 11 : 6;
-        for (let i = 0; i < n; i++) {
-          const a = i * 2.4;
-          const rr = 0.035 * H * (0.6 + 0.4 * rnd());
-          const p = madd(madd(madd(top, X, Math.cos(a) * rr), Z, Math.sin(a) * rr), d, (rnd() - 0.2) * 0.04 * H);
-          blob(g, F, p, [0.016 * H, 0.013 * H, 0.016 * H], { seg: 6, rings: 3, cav: 0.3 });
+        // ears of wheat fanning out of the fist, poppies and cornflowers among them, a few leaves
+        const ne = r >= 3 ? 9 : 5;
+        const e0 = madd(c, d, 0.05 * H);
+        for (let i = 0; i < ne; i++) {
+          const a = i * 2.4, el = 0.12 + 0.5 * Math.sqrt((i + 0.5) / ne);
+          const ed = norm(add(d, add(mul(X, Math.cos(a) * el), mul(Z, Math.sin(a) * el))));
+          wheatEar(g, F, e0, ed, (0.12 + 0.04 * rnd()) * H, R, rnd);
         }
-        // two ears of wheat leaning out of the bunch
-        for (const s of [-1, 1]) {
-          const e0 = madd(top, X, s * 0.02 * H);
-          const ed = norm(madd(d, X, s * 0.35));
-          rod(g, F, e0, madd(e0, ed, 0.07 * H), 0.002 * H, 0.002 * H, 3);
-          blob(g, F, madd(e0, ed, 0.09 * H), [0.008 * H, 0.025 * H, 0.008 * H], { seg: 5, rings: 3, axes: [X, ed, Z], cav: 0.3 });
+        const nf = r >= 3 ? 5 : 3;
+        for (let i = 0; i < nf; i++) {
+          const a = i * 2.4 + 1.1;
+          const fd = norm(add(d, add(mul(X, Math.cos(a) * 0.55), mul(Z, Math.sin(a) * 0.55))));
+          const p = madd(e0, fd, (0.05 + 0.03 * rnd()) * H);
+          rod(g, F, e0, p, 0.003 * H, 0.0025 * H, 3);
+          flowerHead(g, F, p, fd, (0.015 + 0.005 * rnd()) * H, R, rnd);
         }
-      }
+        for (const s of [-1, 1]) leaf(g, F, e0, norm(madd(d, X, s * 0.9)), Z, 0.06 * H, 0.018 * H, 4);
+      } else blob(g, F, top, [0.04 * H, 0.05 * H, 0.036 * H], { seg: sg + 2, rings: 4, cav: 0.25 });
       break;
     }
     case 'flame': {

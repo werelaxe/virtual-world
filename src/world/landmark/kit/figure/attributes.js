@@ -106,8 +106,68 @@ function sheet(g, F, rows, t, cav, edges = true) {
   }
 }
 
+/* ------------------------------------------------------------------------------- carved clusters */
+
+/**
+ * A carved flower head at `c` facing `d`, radius `r` (metres): a round heart in a ring of five or six cupped
+ * petals with dark cuts between them (a ball on a stick does not read as a flower at 3 m).
+ */
+export function flowerHead(g, F, c, d, r, R, rnd) {
+  const X = perp([1, 0, 0], d), Z = norm(cross(X, d));
+  const n = R.r >= 3 ? 6 : 5;
+  const ph = rnd() * TAU;
+  for (let i = 0; i < n; i++) {
+    const a = ph + (i / n) * TAU;
+    const o = add(mul(X, Math.cos(a)), mul(Z, Math.sin(a)));
+    const pd = norm(madd(o, d, 0.45));
+    const t = norm(cross(d, o));
+    blob(g, F, madd(madd(c, o, r * 0.5), d, -r * 0.08), [r * 0.36, r * 0.5, r * 0.15], { seg: 5, rings: 3, axes: [t, pd, norm(cross(t, pd))], cav: 0.28 });
+  }
+  blob(g, F, madd(c, d, r * 0.12), [r * 0.38, r * 0.28, r * 0.38], { seg: 6, rings: 3, axes: [X, d, Z], cav: 0.45 });
+}
+
+/** A bunch of grapes hanging from `top` along `down`, `l` long (metres): rows of berries narrowing to a point. */
+export function grapeBunch(g, F, top, down, l, R, rnd) {
+  const X = perp([1, 0, 0], down), Z = norm(cross(X, down));
+  const br = l * 0.1;
+  const rows = R.r >= 3 ? [6, 6, 5, 4, 3, 1] : [5, 4, 3, 1];
+  const nr = rows.length;
+  for (let k = 0; k < nr; k++) {
+    const t = (k + 0.5) / nr;
+    const ring = l * 0.2 * (1 - 0.75 * t) + (rows[k] === 1 ? -l * 0.2 : 0);
+    const ph = k * 0.6 + rnd();
+    for (let i = 0; i < rows[k]; i++) {
+      const a = ph + (i / rows[k]) * TAU;
+      const p = madd(madd(madd(top, down, l * (0.08 + 0.86 * t)), X, Math.cos(a) * Math.max(0, ring)), Z, Math.sin(a) * Math.max(0, ring));
+      blob(g, F, p, [br, br * 1.08, br], { seg: 6, rings: 3, axes: [X, down, Z], cav: 0.3 + 0.25 * rnd() });
+    }
+  }
+}
+
+/**
+ * An ear of wheat from `base` along `d`, `l` long: a thin stalk, the head of grains set alternately in two rows
+ * over its upper third, and the awns.
+ */
+export function wheatEar(g, F, base, d, l, R, rnd) {
+  const H = l;
+  const X = perp([1, 0, 0], d);
+  const hs = madd(base, d, l * 0.6);
+  rod(g, F, base, hs, H * 0.012, H * 0.01, 3);
+  const n = R.r >= 3 ? 7 : 4;
+  for (let i = 0; i < n; i++) {
+    const s = i % 2 ? 1 : -1;
+    const u = l * (0.6 + (0.36 * i) / n);
+    const gd = norm(madd(d, X, s * 0.45));
+    blob(g, F, madd(madd(base, d, u), X, s * l * 0.018), [l * 0.022, l * 0.045, l * 0.02], { seg: 4, rings: 2, axes: [X, gd, norm(cross(X, gd))], cav: 0.2 });
+  }
+  if (R.r >= 3) {
+    const tip = madd(base, d, l * 0.96);
+    for (const s of [-1, 1]) rod(g, F, tip, madd(madd(tip, d, l * 0.22), X, s * l * 0.05 * (0.6 + rnd() * 0.6)), H * 0.004, H * 0.003, 3);
+  }
+}
+
 /** A leaf (flattened tube) from `a` along `d`, length `l`, width `w`, facing `n`. */
-function leaf(g, F, a, d, n, l, w, seg = 4) {
+export function leaf(g, F, a, d, n, l, w, seg = 4) {
   const m = madd(madd(a, d, l * 0.5), n, l * 0.06);
   const e = madd(madd(a, d, l), n, -l * 0.04);
   tube(g, F, [a, m, e], [[0, w * 0.15, w * 0.05], [1, w * 0.5, w * 0.08], [2, w * 0.05, w * 0.02]], { seg, ref: n, startCap: 'pole', endCap: 'pole' });
@@ -296,19 +356,20 @@ function flowers(g, F, S, R, hf, it) {
     blob(g, F, madd(b, dir, H * 0.025), [H * 0.04, H * 0.03, H * 0.04], { seg: 5, rings: 3, axes: [perp([1, 0, 0], dir), dir, perp([0, 0, 1], dir)] });
     return;
   }
-  const rnd = prng(31);
-  const n = R.r >= 3 ? 9 : 5;
+  const rnd = prng((it.seed | 0) + 31);
+  // a bunch: flowers on their own stems fanning out of the fist, at different heights, leaves between them
+  const n = R.r >= 3 ? 7 : 4;
+  const X = perp([1, 0, 0], dir), Z = cross(X, dir);
   for (let i = 0; i < n; i++) {
-    const az = i * 2.4, el = i === 0 ? 0 : 0.5 + 0.5 * rnd();
-    const X = perp([1, 0, 0], dir), Z = cross(X, dir);
+    const az = i * 2.4 + rnd() * 0.5, el = i === 0 ? 0.05 : 0.35 + 0.35 * rnd();
     const d = norm(add(dir, add(mul(X, Math.sin(az) * el), mul(Z, Math.cos(az) * el))));
-    const p = madd(b, d, H * (0.03 + 0.01 * rnd()));
-    const rr = H * (0.014 + 0.006 * rnd());
-    blob(g, F, p, [rr, rr * 0.7, rr], { seg: R.r >= 3 ? 8 : 6, rings: 3, axes: [perp([1, 0, 0], d), d, perp([0, 0, 1], d)], cav: 0.15 });
+    const p = madd(b, d, H * (0.025 + 0.025 * rnd()));
+    if (R.r >= 3) rod(g, F, madd(b, dir, -H * 0.01), p, H * 0.0035, H * 0.003, 3);
+    flowerHead(g, F, p, d, H * (0.016 + 0.006 * rnd()), R, rnd);
   }
-  for (let i = 0; i < 3; i++) {
-    const d = norm(add(dir, mul(perp([Math.sin(i * 2.1), 0, Math.cos(i * 2.1)], dir), 1.2)));
-    leaf(g, F, b, d, perp([0, 0, 1], d), H * 0.06, H * 0.02);
+  for (let i = 0; i < (R.r >= 3 ? 5 : 3); i++) {
+    const d = norm(add(dir, mul(perp([Math.sin(i * 2.1 + 0.4), 0, Math.cos(i * 2.1 + 0.4)], dir), 1.1)));
+    leaf(g, F, madd(b, dir, -H * 0.015), d, perp([0, 0, 1], d), H * 0.055, H * 0.022);
   }
 }
 
@@ -636,18 +697,18 @@ function sheaf(g, F, S, R, hf, it) {
   const a = madd(hf.grip, dir, -0.14 * H), b = madd(hf.grip, dir, 0.1 * H);
   const lob = R.r >= 2 ? { n: 11, a: 0.1 } : null;
   tube(g, F, [a, b], [[0, 0.03 * H, 0.03 * H, 0, null, lob], [0.45, 0.024 * H, 0.024 * H, 0, null, lob], [1, 0.03 * H, 0.03 * H, 0, null, lob]], { seg: segN(R, 14, 6), ref: [0, 0, 1], startCap: true, endCap: false, capRings: 1, cav: () => 0.2 });
-  const top = madd(b, dir, 0.04 * H);
+  const top = madd(b, dir, 0.01 * H);
   const ax = [perp([1, 0, 0], dir), dir, perp([0, 0, 1], dir)];
-  blob(g, F, top, [0.045 * H, 0.055 * H, 0.045 * H], { seg: segN(R, 12, 6), rings: segN(R, 6, 3), axes: ax, cav: 0.2 });
-  if (R.r >= 3) {
+  if (R.r >= 2) {
+    // the ears fan out of the tied stalks, each its own head of grains with awns
     const rnd = prng(41);
-    for (let i = 0; i < 9; i++) {
-      const az = i * 0.7;
-      const d = norm(add(dir, add(mul(ax[0], Math.cos(az) * 0.8), mul(ax[2], Math.sin(az) * 0.8))));
-      const p = madd(top, d, 0.04 * H);
-      blob(g, F, madd(p, d, 0.018 * H), [0.006 * H, 0.02 * H, 0.006 * H], { seg: 5, rings: 3, axes: [perp([1, 0, 0], d), d, perp([0, 0, 1], d)], cav: 0.15 + 0.1 * rnd() });
+    const n = R.r >= 3 ? 14 : 8;
+    for (let i = 0; i < n; i++) {
+      const az = i * 2.4, el = 0.15 + 0.45 * Math.sqrt((i + 0.5) / n);
+      const d = norm(add(dir, add(mul(ax[0], Math.cos(az) * el), mul(ax[2], Math.sin(az) * el))));
+      wheatEar(g, F, madd(madd(top, ax[0], Math.cos(az) * 0.012 * H), ax[2], Math.sin(az) * 0.012 * H), d, (0.1 + 0.03 * rnd()) * H, R, rnd);
     }
-  }
+  } else blob(g, F, madd(top, dir, 0.03 * H), [0.045 * H, 0.055 * H, 0.045 * H], { seg: 6, rings: 3, axes: ax, cav: 0.2 });
   if (R.r >= 2) {
     const ring = [];
     const mid = lerp3(a, b, 0.45);

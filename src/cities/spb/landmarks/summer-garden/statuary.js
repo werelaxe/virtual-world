@@ -16,7 +16,12 @@
  *
  * Winter: from about 20 October to the second half of April every statue and bust stands in a grey plank case
  * (dossier SETTING.winter). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
- * season; the landmark system does not pass the date to a build yet (see `winterOf`).
+ * season (`winterOf`); `meta.seasons` names the two days, and the landmark system builds the models again when the
+ * day of the world crosses one of them.
+ *
+ * The trellis walls: every statue stands on the alley side in front of the green lattice. The positions go out
+ * as `meta.anchors` (kind 'statue', with the pedestal's footprint and the way the statue looks); the vegetation
+ * cuts a niche in the walls round each of them (vegetation/classify.js `routeRoundNiches`).
  *
  * Local frame: the frame of `summer-garden.js` (same facing), shifted to the group's middle.
  */
@@ -61,7 +66,8 @@ const WINTER = { coverFrom: 297, uncoverTo: 111 };
 /**
  * Whether the cases are on for a build: `env.dayOfYear` (1..365) in the cold season (cases on about 20 October,
  * off in the second half of April: SETTING.winter of the dossier, the middle of each week of work). The landmark
- * system does not pass the date today, so this is false and the marble shows all year; `env.winter` forces it.
+ * system passes the day of the world (src/world/landmark/build.js); without one the marble shows; `env.winter`
+ * forces it.
  */
 export function winterOf(env) {
   if (env && typeof env.winter === 'boolean') return env.winter;
@@ -521,6 +527,15 @@ function position(g, m, i, winter) {
   else statue(g, m, s, i);
 }
 
+/** Width and depth (m) of what stands on the ground at a position: the pedestal, or the winter case if wider. */
+function footprintOf(i) {
+  const s = SPECS[i] || {};
+  if (s.k === 'b') return [0.66, 0.66];
+  if (s.k === 'v') return [0.75, 0.75];
+  if (s.k === 'g') return [1.5, 1.1];
+  return s.ped && s.ped[0] === 'drum' ? [1.3, 1.3] : [1.1, 1.1];
+}
+
 /**
  * The landmark model of one group of statues: `{ meta, build, collision }`.
  * @param {string} key one of GROUPS
@@ -549,6 +564,15 @@ export function statueModel(key) {
     radius: Math.ceil(radius + 2),
     height: 4.2,
     clear: recs.map((r) => ({ x: r.x - cx, z: r.z - cz, r: 1.2, props: true, barriers: false })),
+    // where each statue stands and which way it looks: the trellis walls of the garden make a niche round its
+    // pedestal (or its winter case), open to the alley (ctx.world.landmarks.anchors('statue'), vegetation)
+    anchors: grp.ids.map((i) => {
+      const r = STATUE_INFO[i];
+      const [w, d] = footprintOf(i);
+      return { kind: 'statue', x: r.x - cx, z: r.z - cz, yaw: YAW[i], w, d };
+    }),
+    // the plank cases go on and come off on these days (rebuilt by the landmark system when the day crosses one)
+    seasons: [WINTER.uncoverTo + 1, WINTER.coverFrom],
     flood: { color: '#FFE6C4', strength: 0.9 },
     studio: { detail: [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
   };

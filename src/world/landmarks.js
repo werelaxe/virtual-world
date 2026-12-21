@@ -40,6 +40,15 @@
  *   near triangles are drawn once a frame.
  * - Collision: the model's `collision(c, env)` (or the walls and roofs of the outlines it replaces), registered
  *   with the tile query store under `lm:<id>`, from the start.
+ * - Seasons: every build gets the day of the world (`env.dayOfYear`, src/world/landmark/build.js). A model whose
+ *   look changes with it lists the days of the change in `meta.seasons` (the Summer Garden statues: the plank
+ *   cases go on and come off); when `ctx.env.dayOfYear` crosses one of them, only those models are built again,
+ *   each level beside the one on screen, which it replaces when ready (no gap). The check costs one comparison a
+ *   frame.
+ * - Anchors: `meta.anchors` (`{kind, x, z, yaw, w, d}`, local metres, yaw in degrees from local +z) say where
+ *   the pieces of a model stand on the ground, for other systems: `ctx.world.landmarks.anchors(kind)` in world
+ *   metres, event `landmarks:anchors` once they are known (the trellis walls of the Summer Garden make a niche
+ *   round every 'statue').
  * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
  *   on a neutral ground under the real sky; `ctx.world.landmarks.studio` takes the pictures.
  */
@@ -61,7 +70,7 @@ import {
   Vector3,
 } from 'three';
 import { loadAll } from './landmark/registry.js';
-import { frameOf, toLocal } from './landmark/frame.js';
+import { frameOf, toLocal, toWorld } from './landmark/frame.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
 import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
@@ -305,6 +314,8 @@ class Level {
     this.quality = 1;
     /** Options of its materials (`LandmarkMaterials.forMesh`), for the stand-in. */
     this.matOpts = null;
+    /** The season of the model it was built for (`seasonKey`; -1: none). */
+    this.season = -1;
   }
 
   setVisible(v) {
@@ -357,6 +368,11 @@ class Model {
     this.centre = new Vector3();
     /** @type {{near: Level|null, mid: Level|null, far: Level|null}} */
     this.levels = { near: null, mid: null, far: null };
+    /** Levels being built for a new season, each to replace the one in `levels` when ready (`Landmarks.swapIn`). */
+    this.pending = { near: null, mid: null, far: null };
+    /** Days on which the model's look changes (`meta.seasons`, sorted), or null; the season its levels are for. */
+    this.seasons = Array.isArray(entry.meta.seasons) && entry.meta.seasons.length ? entry.meta.seasons.slice().sort((a, b) => a - b) : null;
+    this.season = -1;
     /** Level on screen (solid or fading in). @type {string|null} */
     this.shown = null;
     /** Level fading out, @type {string|null} */
@@ -419,6 +435,9 @@ class Model {
  * @property {(osmId: number) => boolean} isReplaced
  * @property {{e: number, n: number, r: number, props: boolean|string[], barriers: boolean}[]} zones clear zones
  * @property {(id: string) => Object|null} get `{ id, meta, frame, x, z, radius, height, shown }`
+ * @property {(kind?: string) => {model: string, kind: string, x: number, z: number, yaw: number, w: number, d: number}[]} anchors
+ *   what the models stand on the ground (`meta.anchors`), world metres: `yaw` the way the piece looks (radians,
+ *   0 = north, clockwise), `w` x `d` its footprint across and along that way
  * @property {() => Object} stats counters: models, levels per kind, triangles and draw calls on screen, bytes
  * @property {Object|null} studio the studio controller (only with `?lmstudio=`)
  */
@@ -464,21 +483,28 @@ class Landmarks {
     /** Unsubscribes the `player:teleport` listener (it resets the occlusion answers). */
     this.offTeleport = null;
     this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
+    /** The day of the world the builds are for (`ctx.env.dayOfYear`), and the models whose look depends on it. */
+    this.day = ctx.env ? ctx.env.dayOfYear : undefined;
+    /** @type {Model[]} */
+    this.seasonal = [];
+  }
+
+  /** The worker call that builds one level (`collision`: also the solids, with the far level at start). */
+  build(model, lod, lv, collision) {
+    const d = model.distance;
+    const priority = (lod === 'far' ? 2e5 : lod === 'mid' ? 1e5 : 0) - (Number.isFinite(d) ? d : 1e5);
+    const args = { city: this.ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision, studio: !!this.studioId };
+    if (Number.isFinite(this.day)) args.dayOfYear = this.day;
+    return this.ctx.workers.call('landmark.build', args, { priority, signal: lv.abort.signal });
   }
 
   /** Ask a worker for one level. */
   request(model, lod) {
     const lv = new Level(lod);
     lv.quality = this.quality;
+    lv.season = model.season;
     model.levels[lod] = lv;
-    const ctx = this.ctx;
-    const d = model.distance;
-    const priority = (lod === 'far' ? 2e5 : lod === 'mid' ? 1e5 : 0) - (Number.isFinite(d) ? d : 1e5);
-    const p = ctx.workers.call(
-      'landmark.build',
-      { city: ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision: lod === 'far' && !this.studioId, studio: !!this.studioId },
-      { priority, signal: lv.abort.signal },
-    );
+    const p = this.build(model, lod, lv, lod === 'far' && !this.studioId);
     const done = p.then(
       (res) => {
         if (lv.state !== 'loading' || model.levels[lod] !== lv) return;
@@ -492,6 +518,87 @@ class Landmarks {
       },
     );
     return done;
+  }
+
+  /**
+   * The day of the world moved: the seasonal models whose season changed are built again (`swapIn`); nothing
+   * else is touched.
+   * @param {number} day
+   */
+  setDay(day) {
+    this.day = day;
+    for (const m of this.seasonal) {
+      const k = seasonKey(m.seasons, day);
+      if (k === m.season) continue;
+      m.season = k;
+      if (this.studioId) continue; // the studio builds what it shows itself
+      for (const lod of LODS) {
+        const lv = m.levels[lod];
+        if (!lv) continue;
+        if (lv.state === 'ready') this.swapIn(m, lod);
+        else if (lv.state === 'loading') {
+          // still on its way for the old season: ask again
+          lv.dispose(this.mats);
+          m.levels[lod] = null;
+          if (lod === 'far') this.request(m, 'far');
+        }
+      }
+    }
+  }
+
+  /**
+   * Build a level of a model again for its new season, beside the one it has; when ready the new level takes the
+   * old one's place at once (shown if the old one was, no fade), so the model never disappears.
+   */
+  swapIn(m, lod) {
+    const lv = new Level(lod);
+    lv.quality = this.quality;
+    lv.season = m.season;
+    if (m.pending[lod]) m.pending[lod].dispose(this.mats);
+    m.pending[lod] = lv;
+    return this.build(m, lod, lv, false).then(
+      (res) => {
+        if (lv.state !== 'loading' || m.pending[lod] !== lv) return;
+        m.pending[lod] = null;
+        const old = m.levels[lod];
+        // freed meanwhile, or asked for again already for this season: nothing to replace
+        if (!old || old.state !== 'ready' || old.season === lv.season) {
+          lv.dispose(this.mats);
+          return;
+        }
+        this.attach(m, lv, res);
+        // a fade still running ends at once
+        if (m.leaving) {
+          const b = m.levels[m.leaving];
+          if (b) b.setVisible(false);
+          m.leaving = null;
+          const a = m.shown && m.levels[m.shown];
+          if (a) {
+            a.setFade(1, 0);
+            a.setShadow(this.casts(m.shown));
+          }
+        }
+        // the shadow proxy and the stand-in hold the old mid geometry: the next update makes them again
+        if (lod === 'mid') {
+          this.setProxy(m, false);
+          this.setAlt(m, false);
+        }
+        m.levels[lod] = lv;
+        if (m.shown === lod) {
+          lv.setVisible(true);
+          lv.setFade(1, 0);
+          lv.setShadow(this.casts(lod));
+        }
+        old.dispose(this.mats);
+      },
+      (err) => {
+        if (m.pending[lod] === lv) m.pending[lod] = null;
+        if (lv.state !== 'loading') return;
+        lv.dispose(this.mats);
+        this.failed++;
+        if (!(err && err.name === 'AbortError')) console.warn(`[landmarks] ${m.id} ${lod} (season):`, err && err.message ? err.message : err);
+      },
+    );
   }
 
   attach(model, lv, res) {
@@ -741,6 +848,7 @@ class Landmarks {
     this.mats.update();
     if (this.useProxy && (this.frame++ % 30 === 0)) this.shadowLayers();
     this.time += dt;
+    if (ctx.env.dayOfYear !== this.day) this.setDay(ctx.env.dayOfYear);
     this.measure();
     this.occlusion();
     this.choose();
@@ -913,6 +1021,10 @@ class Landmarks {
       this.setProxy(m, false);
       this.setAlt(m, false);
       for (const lod of ['near', 'mid']) {
+        if (m.pending[lod]) {
+          m.pending[lod].dispose(this.mats);
+          m.pending[lod] = null;
+        }
         if (!m.levels[lod]) continue;
         m.levels[lod].dispose(this.mats);
         m.levels[lod] = null;
@@ -986,6 +1098,7 @@ class Landmarks {
       this.setProxy(m, false);
       this.setAlt(m, false);
       for (const lod of LODS) if (m.levels[lod]) m.levels[lod].dispose(this.mats);
+      for (const lod of LODS) if (m.pending[lod]) m.pending[lod].dispose(this.mats);
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
     this.root.removeFromParent();
@@ -1175,6 +1288,18 @@ class Studio {
   }
 }
 
+/**
+ * Which season of a model a day falls in: the number of `seasons` days (sorted) it has reached, modulo their
+ * count (the year wraps: the days before the first are the season after the last). -1 without a day.
+ * @param {number[]|null} seasons @param {number} day 1..365
+ */
+export function seasonKey(seasons, day) {
+  if (!seasons || !seasons.length || !Number.isFinite(day)) return -1;
+  let k = 0;
+  for (const s of seasons) if (day >= s) k++;
+  return k % seasons.length;
+}
+
 /* ------------------------------------------------------------------------------------------- system */
 
 /** @type {Landmarks|null} */
@@ -1205,7 +1330,12 @@ export default {
         console.warn(`[landmarks] ${e.id}: bad meta:`, err && err.message ? err.message : err);
         continue;
       }
-      sys.models.push(new Model(e, frame, { studio: !!studioId, camera: ctx.camera }));
+      const model = new Model(e, frame, { studio: !!studioId, camera: ctx.camera });
+      if (model.seasons) {
+        model.season = seasonKey(model.seasons, sys.day);
+        sys.seasonal.push(model);
+      }
+      sys.models.push(model);
     }
     if (!studioId) {
       // the skyline level and the collision of every model, before the first frame; a model whose far level
@@ -1242,6 +1372,21 @@ export default {
     if (!studioId) {
       await ctx.workers.broadcast('landmark.setup', { replaced: [...replaced], zones, tileSize: city.tileSize });
     }
+    sys.seasonal = sys.seasonal.filter((m) => sys.models.includes(m));
+
+    // where the pieces of the models stand (meta.anchors), world metres
+    const anchors = [];
+    for (const model of sys.models) {
+      if (studioId) break;
+      const frame = model.frame;
+      for (const a of model.meta.anchors || []) {
+        const [X, Z] = toWorld(frame, a.x || 0, a.z || 0);
+        const yl = ((a.yaw || 0) * Math.PI) / 180;
+        const fx = Math.sin(yl), fz = Math.cos(yl);
+        const wx = fx * frame.cos + fz * frame.sin, wz = -fx * frame.sin + fz * frame.cos;
+        anchors.push({ model: model.id, kind: a.kind || '', x: X, z: Z, yaw: Math.atan2(wx, -wz), w: a.w > 0 ? a.w : 1, d: a.d > 0 ? a.d : 1 });
+      }
+    }
 
     /** @type {LandmarksApi} */
     const api = {
@@ -1249,6 +1394,7 @@ export default {
       replaced,
       zones,
       isReplaced: (id) => replaced.has(id),
+      anchors: (kind) => (kind ? anchors.filter((a) => a.kind === kind) : anchors.slice()),
       get(id) {
         const m = sys && sys.models.find((x) => x.id === id);
         if (!m) return null;
@@ -1264,6 +1410,7 @@ export default {
       root: sys.root,
     };
     ctx.world.landmarks = api;
+    if (anchors.length && ctx.events) ctx.events.emit('landmarks:anchors', { count: anchors.length });
     ctx.scene.add(sys.root);
     for (const m of sys.models) sys.root.add(m.object);
 

@@ -20,6 +20,9 @@ let kit = null;
  *   (default: the first id of `meta.replaces`) in local metres; null when the id is not in the outline file
  * @property {number} curbHeight @property {number} waterLevel
  * @property {boolean} studio true when built for a studio picture
+ * @property {number} [dayOfYear] the day of the world (1..365) the build is for, when the caller knows it. A model
+ *   that draws something by the season lists the days its look changes on in `meta.seasons`, so that the
+ *   landmark system builds it again when the day crosses one (src/world/landmarks.js `setDay`)
  */
 
 /** The collision recorder handed to `collision(c, env)`. Local metres; `y` relative to the model's ground. */
@@ -124,7 +127,7 @@ function defaultCollision(c, env) {
 
 /**
  * Build one level of one landmark.
- * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, module?: Object, sidecar?: Object}} args
+ * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, module?: Object, sidecar?: Object}} args
  *   `module` / `sidecar` bypass the registry (tests)
  * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, collision? }`; `main` and `text`
  *   are MeshData (or null), `collision` is `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the
@@ -150,6 +153,7 @@ export async function buildLandmark(args) {
     waterLevel: Number.isFinite(constants.waterLevel) ? constants.waterLevel : -2.6,
     studio: !!args.studio,
   };
+  if (Number.isFinite(args.dayOfYear)) env.dayOfYear = args.dayOfYear;
   const g = mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);

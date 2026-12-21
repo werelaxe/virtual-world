@@ -10,7 +10,7 @@ import { WorkerPool } from '../src/core/workers.js';
 import { QueryStore } from '../src/world/query.js';
 import { Collision } from '../src/world/collision.js';
 import { isReplaced } from '../src/world/landmark/replace.js';
-import system from '../src/world/landmarks.js';
+import system, { seasonKey } from '../src/world/landmarks.js';
 
 const CITY = { id: 'spb', origin: { lat: 59.93903, lon: 30.31577 }, curbHeight: 0.15, waterLevel: -2.6, tileSize: 250 };
 
@@ -318,6 +318,59 @@ describe('landmarks system', () => {
     });
     expect(meshes).toBe(after.far + countFarText(api));
   }, 240000);
+
+  it('publishes the statue anchors of the Summer Garden in world metres', () => {
+    const a = ctx.world.landmarks.anchors('statue');
+    expect(a.length).toBe(91);
+    for (const x of a) {
+      expect(Number.isFinite(x.x) && Number.isFinite(x.z) && Number.isFinite(x.yaw)).toBe(true);
+      expect(x.w).toBeGreaterThan(0.5);
+      // in the garden (planar about e 930..1230, n 370..950)
+      expect(x.x).toBeGreaterThan(900);
+      expect(x.x).toBeLessThan(1250);
+      expect(-x.z).toBeGreaterThan(350);
+      expect(-x.z).toBeLessThan(960);
+    }
+    expect(ctx.world.landmarks.anchors('nothing')).toEqual([]);
+  });
+
+  it('builds the seasonal models again when the day crosses their dates, and only those, without a gap', async () => {
+    expect(seasonKey([112, 297], 20)).toBe(0);
+    expect(seasonKey([112, 297], 180)).toBe(1);
+    expect(seasonKey([112, 297], 330)).toBe(0);
+    expect(seasonKey(null, 180)).toBe(-1);
+    const api = ctx.world.landmarks;
+    const seasonal = api.ids.filter((id) => api.get(id).meta.seasons);
+    expect(seasonal.length).toBe(12);
+    moveCamera(ctx, 0, 1.7, 5000); // far away: the far levels only
+    await settle(ctx);
+    const farOf = (id) => api.root.getObjectByName(`landmark:${id}`).children.filter((c) => c.name === `${id}:far`);
+    const tris = (id) => farOf(id)[0].geometry.index.count / 3;
+    const id = 'summer-garden-statues-a';
+    expect(ctx.env.dayOfYear).toBe(172);
+    const summer = tris(id);
+    const before = api.stats().builds;
+    ctx.env.dayOfYear = 20; // the plank cases are on
+    for (let i = 0; i < 400; i++) {
+      system.update(0.1, ctx);
+      for (const s of seasonal) expect(farOf(s).length).toBeGreaterThanOrEqual(1); // never without a far level
+      await new Promise((r) => setTimeout(r, 0));
+      if (i > 3 && ctx.workers.pending === 0) break;
+    }
+    await settle(ctx);
+    expect(api.stats().builds - before).toBe(seasonal.length); // nothing else was built
+    for (const s of seasonal) expect(farOf(s).length).toBe(1); // the old level is gone
+    const winter = tris(id);
+    expect(winter).not.toBe(summer);
+    // a day in the same season changes nothing; back in summer the marble returns
+    ctx.env.dayOfYear = 30;
+    await settle(ctx);
+    expect(api.stats().builds - before).toBe(seasonal.length);
+    ctx.env.dayOfYear = 172;
+    await settle(ctx);
+    expect(tris(id)).toBe(summer);
+    expect(api.stats().builds - before).toBe(2 * seasonal.length);
+  });
 
   it('rebuilds near and mid when the quality changes, keeping the far level', async () => {
     const api = ctx.world.landmarks;

@@ -67,6 +67,28 @@ describe('Summer Garden statues', () => {
     expect(winterOf({ dayOfYear: 180, winter: true })).toBe(true);
   });
 
+  it('every position is an anchor for the trellis niches, and the models are rebuilt on the case dates', () => {
+    let n = 0;
+    for (const g of GROUPS) {
+      const { meta } = statueModel(g.key);
+      expect(meta.anchors.length).toBe(g.ids.length);
+      expect(meta.seasons).toEqual([112, 297]);
+      // the case dates are where winterOf changes
+      expect(winterOf({ dayOfYear: meta.seasons[0] - 1 })).toBe(true);
+      expect(winterOf({ dayOfYear: meta.seasons[0] })).toBe(false);
+      expect(winterOf({ dayOfYear: meta.seasons[1] - 1 })).toBe(false);
+      expect(winterOf({ dayOfYear: meta.seasons[1] })).toBe(true);
+      for (const a of meta.anchors) {
+        expect(a.kind).toBe('statue');
+        expect(a.w).toBeGreaterThanOrEqual(0.66);
+        expect(a.w).toBeLessThanOrEqual(1.5);
+        expect([0, 90, -90]).toContain(a.yaw);
+        n++;
+      }
+    }
+    expect(n).toBe(STATUES.length);
+  });
+
   it('the fence model keeps its anchor and no longer spans the statues', () => {
     expect(fenceMeta.at).toEqual({ e: 1031.27, n: 909.42 });
     expect(fenceMeta.radius).toBeLessThanOrEqual(130);
