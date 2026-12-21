@@ -30,8 +30,20 @@
  * Twice a second the sim compares the cars on each stretch within `NEAR_R` of the player with the life.md
  * density of that stretch, and feeds the stretches that lack cars: a car appears on the stretch itself when
  * that spot is out of sight, else upstream of it on the straight way in (behind the player, or beyond the
- * visible distance ahead), so that it drives into the empty stretch. The extra cars are balanced by taking
- * away unseen ones far from the player (the ordinary excess rule).
+ * visible distance ahead), so that it drives into the empty stretch. A stretch within `INNER_R` that has drained
+ * (beyond a red light) is fed even while queues elsewhere hold the near stretches' share (up to DRAINED_OVER
+ * times it), preferably by a turn in from an approach that has green. The extra cars are balanced by taking
+ * away unseen ones far from the player (the ordinary excess rule; at the cap a fed car takes the place of the
+ * farthest unseen one at once). A car fed upstream follows the way it was fed along, so that it really arrives.
+ *
+ * Arriving (the first step, a jump of the area, `arrive()` on a teleport): the stretches within `NEAR_R` get their
+ * cars at once, on their lanes at the density of the hour, a standing queue from the stop line where the light
+ * shows red, else cars spaced by the car-following gap at the speed that gap allows (`_fillNear`); the rest of
+ * the area is filled at random.
+ *
+ * Out of sight includes hidden behind a house: `sim.isOccluded(x, y, z, hx, hz, L)` (optional, a few rays against
+ * the walls of the collision system, see traffic/occlusion.js) lets a car appear or go inside the view cone where
+ * the buildings hide it. It is asked only for spots `isVisible` calls seen, at most `OCC_PER_STEP` times a step.
  */
 import { LaneCursor, EV_HELD } from '../nav/cursor.js';
 import { createLeaderInfo, createBlockInfo } from '../nav/occupancy.js';
@@ -60,6 +72,17 @@ const INNER_R = 100;
 const FEED_MIN_D = 30;
 const FEED_HOPS = 5;
 const FEED_UPSTREAM = 420;
+/**
+ * A drained stretch within INNER_R is fed while all near stretches hold less than this times their share (the
+ * queues at red lights near the player hold the rest of it).
+ */
+const DRAINED_OVER = 1.5;
+/** Occlusion queries a step at most (each is up to three rays, see traffic/occlusion.js). */
+const OCC_PER_STEP = 16;
+/** Arrival fill: never closer to a player on foot than this (metres, body centre). */
+const FILL_PLAYER_CLEAR = 4;
+/** Arrival fill, amber or red ahead: a queue at standstill, cars this far apart (bumper to bumper, metres). */
+const QUEUE_GAP = [2.0, 3.0];
 
 /** IDM parameters (life.md §3.4: urban driving, 0.9..1.5 s headways). */
 const S0 = 2.0; // jam distance, metres
@@ -210,6 +233,10 @@ class Car {
     this.stall = 0;
     /** Was the car in the player's sight at the last step (`isVisible`). */
     this.seen = false;
+    /** A fed car's way to the stretch it was fed for: directed edges, `routeI` the next one to take. */
+    this.route = null;
+    this.routeN = 0;
+    this.routeI = 0;
   }
 }
 
@@ -255,6 +282,10 @@ export class TrafficSim {
     this._nearN = 0;
     this._nearCount = new Float32Array(1024);
     this._nearInner = new Uint8Array(1024);
+    /** 1 for a candidate (index of `_candDe`) that is in the near list. */
+    this._isNear = new Uint8Array(8192);
+    /** While filling an arrival at random: leave the near stretches (`_fillNear` did them) alone. */
+    this._skipNear = false;
     this._defW = new Float64Array(1024);
     this._defTotal = 0;
     this._netMissing = 0;
@@ -280,6 +311,16 @@ export class TrafficSim {
     this.playerOn = false;
     /** `(x, y, z) => boolean`: would a car appearing or vanishing here be seen? Default: never. */
     this.isVisible = null;
+    /**
+     * `(x, y, z, hx, hz, L) => boolean`, optional: is a body (centre on the ground, unit heading, length) that
+     * `isVisible` calls seen hidden behind a house? Asked at most OCC_PER_STEP times a step.
+     */
+    this.isOccluded = null;
+    this._occBudget = 0;
+    /** The next step is an arrival (`arrive()`): the near stretches are filled afresh. */
+    this._arrive = false;
+    /** Upstream chain of the current feed (see `_feed`). */
+    this._chain = new Int32Array(FEED_HOPS + 1);
     /** Called when a car appears (`(car) => void`), e.g. to cache colours. */
     this.onSpawn = null;
     /** Called when a car is removed. */
@@ -288,7 +329,7 @@ export class TrafficSim {
     this.horns = [];
     this._initial = true;
     this._clockT = 0;
-    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0 };
+    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, occTests: 0, occHidden: 0 };
     this._areaCb = { cx: 0, cz: 0, radius: 0 };
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
@@ -337,6 +378,15 @@ export class TrafficSim {
     }
   }
 
+  /**
+   * The player arrived (a teleport): at the next step the stretches near them get their cars at once (see the
+   * header), whatever the distance of the jump.
+   */
+  arrive() {
+    this._initial = true;
+    this._arrive = true;
+  }
+
   /** Where the player is; `onFoot` false (flying, in a vehicle) makes the cars ignore them. */
   setPlayer(x, y, z, onFoot) {
     this.px = x;
@@ -357,7 +407,10 @@ export class TrafficSim {
   _refreshArea() {
     const g = this.g;
     const R = this.radius;
-    for (let k = 0; k < this._candN; k++) this._candIdx[this._candDe[k]] = -1;
+    for (let k = 0; k < this._candN; k++) {
+      this._candIdx[this._candDe[k]] = -1;
+      this._isNear[k] = 0;
+    }
     this._nearN = 0;
     const n = g.edgesInRadius(this.cx, this.cz, R, this._cand, 3);
     let laneM = 0;
@@ -391,6 +444,7 @@ export class TrafficSim {
           if (dm < NEAR_R) {
             this._nearInner[this._nearN] = dm < INNER_R ? 1 : 0;
             this._nearC[this._nearN++] = k;
+            this._isNear[k] = 1;
           }
         }
         k++;
@@ -428,6 +482,7 @@ export class TrafficSim {
     // upstream counts for the near stretches until it gets there (or for 40 s)
     let inFlight = 0;
     let have = 0;
+    let standing = 0;
     for (const c of this.cars) {
       const k = this._candIdx[c.cur.de];
       if (c.fed && this.time - c.fedT > 40) c.fed = false;
@@ -446,6 +501,7 @@ export class TrafficSim {
       if (N > 0 && this._nearC[lo] === k) {
         cnt[lo]++;
         have++;
+        if (c.v < 1) standing++;
         c.fed = false;
       } else if (c.fed) inFlight++;
     }
@@ -465,7 +521,23 @@ export class TrafficSim {
     // or the inner ones do: then only those are fed
     const netAll = wantAll - have - inFlight;
     const netIn = wantIn - haveIn - 0.5 * inFlight;
-    const innerOnly = netIn >= 1;
+    let net = Math.max(netAll, netIn);
+    // what the inner stretches that lack cars lack: one of them may be empty while the queue on another holds
+    // its cars (the stretch drained beyond a red light, right in front of the player)
+    let innerMiss = 0;
+    for (let i = 0; i < N; i++) {
+      if (!this._nearInner[i]) continue;
+      const k = this._nearC[i];
+      const miss = (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f - cnt[i];
+      if (miss > 0.5) innerMiss += miss;
+    }
+    // ... those are fed as well, up to DRAINED_OVER times the share of the near stretches as a whole; cars
+    // standing in the queues are not counted there (a queue packs a stretch's cars many times denser than
+    // moving traffic does, and the cross street that has green turns cars into the drained stretch)
+    const moving = have - standing + inFlight;
+    const drained = net < 1 && innerMiss >= 1.5 && moving < wantAll * DRAINED_OVER;
+    if (drained) net = Math.min(innerMiss, wantAll * DRAINED_OVER - moving);
+    const innerOnly = netIn >= 1 || drained;
     let total = 0;
     for (let i = 0; i < N; i++) {
       const k = this._nearC[i];
@@ -475,7 +547,6 @@ export class TrafficSim {
       if (miss > 0.5 && (!innerOnly || this._nearInner[i])) total += miss;
       this._defW[i] = total;
     }
-    const net = Math.max(netAll, netIn);
     this._defTotal = net >= 1 ? total : 0;
     this._netMissing = net;
     this.stats.nearMissing = Math.round(net);
@@ -512,6 +583,7 @@ export class TrafficSim {
     const r = this.rng;
     const de = forceDe >= 0 ? forceDe : this._pickCandidate(r.next());
     if (de < 0) return false;
+    if (this._skipNear && this._isNear[this._candIdx[de]]) return false;
     const lanes = g.carLanes(de);
     const lane = lanes > 1 ? r.int(Math.min(lanes - 1, this._inner(de)), lanes - 1) : 0;
     const look = pickMovingVehicle(r, {
@@ -531,7 +603,7 @@ export class TrafficSim {
     const d = Math.hypot(_S.x - this.cx, _S.z - this.cz);
     if (d > (forceDe >= 0 ? this.effRadius * 1.2 : this.effRadius)) return false;
     if (minD > 0 && Math.hypot(_S.x - this.px, _S.z - this.pz) < minD) return false;
-    if (!initial && this.isVisible && this.isVisible(_S.x, _S.y, _S.z)) return false;
+    if (!initial && this.isVisible && this.isVisible(_S.x, _S.y, _S.z) && !this._hidden(_S.x - _S.hx * (L / 2), _S.y, _S.z - _S.hz * (L / 2), _S.hx, _S.hz, L)) return false;
     // room: nobody from L + 8 m behind to 8 m ahead, in this lane
     const back = L + 8;
     if (this.occ.leader(de, lane, s - back, -1, _info)) {
@@ -557,6 +629,25 @@ export class TrafficSim {
         if (carsOverlap(probe, o, 0)) return false;
       }
     }
+    const c = this._addCar(de, lane, s, look);
+    // starting speed: what the gap ahead allows
+    const vmax = this._vmax(c);
+    let v = vmax * r.range(0.5, 0.9);
+    if (this.occ.leader(de, lane, s, c.id, _info)) v = Math.min(v, Math.max(0, (_info.gap - S0) / 2));
+    c.v = initial ? v : Math.min(v, 6);
+    c.cur.report(this.occ, c.id, c.v);
+    if (this.onSpawn) this.onSpawn(c);
+    return true;
+  }
+
+  /**
+   * A new car standing on lane `lane` of `de` with its front bumper at `s` (speed 0: set `c.v` and report it).
+   * The caller has checked the room. @returns {Car}
+   */
+  _addCar(de, lane, s, look) {
+    const r = this.rng;
+    const body = BODY[look.type];
+    const L = body.L;
     const c = this._alloc();
     c.look = look;
     c.type = look.type;
@@ -594,14 +685,12 @@ export class TrafficSim {
     c.seen = false;
     c.fed = false;
     c.fedT = 0;
+    c.routeN = 0;
+    c.routeI = 0;
     c.next2 = -1;
     c.steer = 0;
     c.spin = r.next() * 6.28;
-    // starting speed: what the gap ahead allows
-    const vmax = this._vmax(c);
-    let v = vmax * r.range(0.5, 0.9);
-    if (this.occ.leader(de, lane, s, c.id, _info)) v = Math.min(v, Math.max(0, (_info.gap - S0) / 2));
-    c.v = initial ? v : Math.min(v, 6);
+    c.v = 0;
     c.acc = 0;
     c.cur.report(this.occ, c.id, c.v);
     c.cur.sample(_S);
@@ -615,8 +704,98 @@ export class TrafficSim {
     this._pose(c, 0, 0);
     this.cars.push(c);
     this.stats.spawned++;
-    if (this.onSpawn) this.onSpawn(c);
+    return c;
+  }
+
+  /** Is a body the player's view cone holds hidden behind a house? (`isOccluded`, within the step's budget) */
+  _hidden(x, y, z, hx, hz, L) {
+    if (!this.isOccluded || this._occBudget <= 0) return false;
+    this._occBudget--;
+    this.stats.occTests++;
+    if (!this.isOccluded(x, y, z, hx, hz, L)) return false;
+    this.stats.occHidden++;
     return true;
+  }
+
+  /**
+   * Arrival: the stretches near the player get their cars at once, at the density of the hour (`f`: cars per
+   * weight), on the lanes a car may start in. Where the light ahead shows red or amber the lane's cars stand in a
+   * queue from the stop line; elsewhere they are spread along the lane, each at the speed its gap and the stop
+   * line allow (so nobody brakes hard on the first frame). Clear of the player on foot and of the cars there.
+   * @returns {number} cars placed
+   */
+  _fillNear(f) {
+    const g = this.g;
+    const r = this.rng;
+    const sig = this.signals;
+    let placed = 0;
+    for (let i = 0; i < this._nearN; i++) {
+      const k = this._nearC[i];
+      const de = this._candDe[k];
+      const want = (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f;
+      if (want <= 0) continue;
+      const lanes = g.carLanes(de);
+      if (lanes <= 0) continue;
+      const lo = lanes > 1 ? Math.min(lanes - 1, this._inner(de)) : 0;
+      const share = want / (lanes - lo);
+      const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+      const red = st === LIGHT.RED || st === LIGHT.RED_AMBER || st === LIGHT.AMBER;
+      // the first front bumper stands short of the stop line (and of the curves of other approaches)
+      const sTop = g.stopS(de) - this._setback(de) - 0.3;
+      const sMin = g.laneStart(de) + 0.5;
+      const tier = streetTier(g, de >> 1);
+      const nevsky = g.nameOf(de >> 1) === 'Невский проспект';
+      for (let lane = lo; lane < lanes; lane++) {
+        let n = Math.floor(share + r.next());
+        if (n <= 0) continue;
+        // free road: n equal slots along the lane, a car somewhere in each; red: a queue at the stop line
+        const slot = (sTop - sMin) / n;
+        let front = red ? sTop - r.range(0, 0.8) : sTop - r.range(0, Math.max(0, slot - 6));
+        for (let q = 0; q < n; q++) {
+          const look = pickMovingVehicle(r, { hour: this.hour, dayOfYear: this.dayOfYear, wetness: this.wetness, tier, nevsky });
+          const body = BODY[look.type];
+          const L = body.L;
+          if (front - L < sMin) break;
+          const s = front;
+          // where the next one's front will stand (also when this slot is skipped)
+          front = red ? s - L - r.range(QUEUE_GAP[0], QUEUE_GAP[1]) : Math.min(s - L - S0 - 1.5, sTop - slot * (q + 1) - r.range(0, Math.max(0, slot - L - S0 - 1.5)));
+          g.sample(de, s, g.laneOffset(de, lane), _S, 1);
+          const x = _S.x - _S.hx * (L / 2);
+          const z = _S.z - _S.hz * (L / 2);
+          if (this.playerOn && Math.hypot(x - this.px, z - this.pz) < FILL_PLAYER_CLEAR + L / 2) continue;
+          // room in the lane (a car already there, a bus of another system) and nothing of mine in the way
+          if (this.occ.leader(de, lane, s - L - 1.5, -1, _info) && _info.gap < L + 1.5 + 1) continue;
+          const probe = this._probe;
+          probe.x = x;
+          probe.z = z;
+          probe.bx = _S.hx;
+          probe.bz = _S.hz;
+          probe.L = L + 1;
+          probe.W = body.W + 0.3;
+          let hit = false;
+          for (let m = 0; m < this.cars.length && !hit; m++) {
+            const o = this.cars[m];
+            if (Math.abs(o.x - x) > 12 || Math.abs(o.z - z) > 12) continue;
+            if (carsOverlap(probe, o, 0)) hit = true;
+          }
+          if (hit) continue;
+          const c = this._addCar(de, lane, s, look);
+          if (!red) {
+            // the speed the gap allows (IDM equilibrium: gap = S0 + v T), and stopping at the line if need be
+            let v = this._vmax(c) * r.range(0.7, 0.95);
+            if (this.occ.leader(de, lane, s, c.id, _info)) v = Math.min(v, Math.max(0, (_info.gap - S0) / c.T), _info.speed + Math.max(0, _info.gap - S0) / 3);
+            const toStop = sTop - s;
+            if (st !== LIGHT.GREEN) v = Math.min(v, Math.sqrt(2 * B_COMF * Math.max(0, toStop)));
+            c.v = v;
+            c.cur.report(this.occ, c.id, c.v);
+          }
+          if (this.onSpawn) this.onSpawn(c);
+          placed++;
+        }
+      }
+    }
+    this.stats.filled += placed;
+    return placed;
   }
 
   /**
@@ -639,12 +818,28 @@ export class TrafficSim {
     }
     let de = this._candDe[this._nearC[lo]];
     let dist = 0;
+    const chain = this._chain;
     for (let hop = 0; hop <= FEED_HOPS && dist < FEED_UPSTREAM; hop++) {
-      for (let t = 0; t < 2; t++) if (this._spawnOne(false, de, FEED_MIN_D)) return true;
-      // upstream: the drivable way into the start of this stretch that runs straightest into it
+      chain[hop] = de;
+      for (let t = 0; t < 2; t++) {
+        if (!this._spawnOne(false, de, FEED_MIN_D)) continue;
+        // the way to the stretch it was fed for: the edges of the chain after this one
+        const c = this.cars[this.cars.length - 1];
+        if (hop > 0) {
+          if (!c.route || c.route.length < FEED_HOPS + 1) c.route = new Int32Array(FEED_HOPS + 1);
+          for (let h = hop - 1, q = 0; h >= 0; h--, q++) c.route[q] = chain[h];
+          c.routeN = hop;
+          c.routeI = 0;
+        }
+        return true;
+      }
+      // upstream: the drivable way into the start of this stretch that runs straightest into it; at lights an
+      // approach that has green now comes first (a turn in from the cross street while the avenue behind
+      // waits at red: else the car would only join that queue)
       const node = g.startNode(de);
+      const sig = this.signals;
       let best = -1;
-      let bestTurn = 0.9;
+      let bestScore = Infinity;
       for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
         const inc = g.adj[p] ^ 1;
         if (inc === (de ^ 1) || inc === de) continue;
@@ -652,8 +847,12 @@ export class TrafficSim {
         if (!(f & DE.DRIVE) || !(f & DE.PUBLIC) || g.carLanes(inc) <= 0) continue;
         if (g.edgeFlags[inc >> 1] & (EDGE.PRIVATE | EDGE.GATED)) continue;
         const tn = Math.abs(g.turn(inc, de));
-        if (tn < bestTurn) {
-          bestTurn = tn;
+        const st = sig ? sig.vehicle(inc) : LIGHT.NONE;
+        const stop = st === LIGHT.RED || st === LIGHT.RED_AMBER || st === LIGHT.AMBER;
+        if (tn > (st === LIGHT.GREEN ? 2.2 : 0.9)) continue;
+        const score = tn + (stop ? 3 : 0);
+        if (score < bestScore) {
+          bestScore = score;
           best = inc;
         }
       }
@@ -715,9 +914,12 @@ export class TrafficSim {
     a.cx = this.cx;
     a.cz = this.cz;
     a.radius = this.pull ? this.effRadius * 3 : 0;
-    let nx = this.router.nextRandom(cur.de, this.rng.next(), a);
-    // no U-turns across a dual carriageway unless there is nothing else
-    for (let k = 0; k < 3 && nx >= 0 && Math.abs(this.g.turn(cur.de, nx)) > 2.5; k++) nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+    let nx = this._routeNext(c, cur.de);
+    if (nx < 0) {
+      nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+      // no U-turns across a dual carriageway unless there is nothing else
+      for (let k = 0; k < 3 && nx >= 0 && Math.abs(this.g.turn(cur.de, nx)) > 2.5; k++) nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+    }
     if (nx < 0) {
       c.leaving = true;
       return;
@@ -728,10 +930,27 @@ export class TrafficSim {
     // drive through both junctions
     c.next2 = -1;
     if (this._short(nx, c.L) && !(g.nodeFlags[g.endNode(nx)] & NODE.BORDER)) {
-      let n2 = this.router.nextRandom(nx, this.rng.next(), a);
-      for (let k = 0; k < 3 && n2 >= 0 && Math.abs(g.turn(nx, n2)) > 2.5; k++) n2 = this.router.nextRandom(nx, this.rng.next(), a);
+      let n2 = this._routeNext(c, nx);
+      if (n2 < 0) {
+        n2 = this.router.nextRandom(nx, this.rng.next(), a);
+        for (let k = 0; k < 3 && n2 >= 0 && Math.abs(g.turn(nx, n2)) > 2.5; k++) n2 = this.router.nextRandom(nx, this.rng.next(), a);
+      }
       c.next2 = n2;
     }
+  }
+
+  /** The next edge of a fed car's way after `de` (-1: no way, or it no longer fits: then it is dropped). */
+  _routeNext(c, de) {
+    if (c.routeI >= c.routeN) return -1;
+    const g = this.g;
+    const nx = c.route[c.routeI];
+    const f = g.deFlags[nx];
+    if (g.startNode(nx) !== g.endNode(de) || nx === (de ^ 1) || !(f & DE.DRIVE) || !(f & DE.PUBLIC)) {
+      c.routeN = 0;
+      return -1;
+    }
+    c.routeI++;
+    return nx;
   }
 
   _planLane(c) {
@@ -816,6 +1035,7 @@ export class TrafficSim {
       const o = g.adj[p];
       if (o === (cur.de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !(g.deFlags[o] & DE.PUBLIC)) continue;
       if ((g.lanesToward(cur.de, o) >> cur.lane) & 1) {
+        if (o !== cur.next) c.routeN = 0;
         cur.setNext(o);
         this._planLane(c);
         c.wantLane = -1;
@@ -1422,6 +1642,7 @@ export class TrafficSim {
     if (dt > 0.1) dt = 0.1;
     this.time += dt;
     if (this.g.edgeCount === 0) return;
+    this._occBudget = OCC_PER_STEP;
     // the area and the target, a few times a second
     this._clockT -= dt;
     const moved = Math.hypot(this.cx - this._areaX, this.cz - this._areaZ);
@@ -1431,17 +1652,23 @@ export class TrafficSim {
       this._clockT = 0.5;
     }
     if (this._initial) {
-      // a fresh area: drop what is far away, fill everything at once
+      // a fresh area: drop what is far away and what stands near the player, put the cars of the stretches near
+      // the player on their lanes (queues at the red lights), fill the rest at random
       for (let i = this.cars.length - 1; i >= 0; i--) {
         const c = this.cars[i];
-        if (Math.hypot(c.x - this.cx, c.z - this.cz) > this.effRadius * 1.2) this._remove(i);
+        const d = Math.hypot(c.x - this.cx, c.z - this.cz);
+        if (d > this.effRadius * 1.2 || d < NEAR_R + 30) this._remove(i);
       }
+      this._fillNear(carFactor(this.hour, this.dayOfYear, this.weather) * this.density);
+      this._skipNear = true;
       let tries = 0;
       while (this.cars.length < this.target && tries < this.target * 6) {
         tries++;
         this._spawnOne(true);
       }
+      this._skipNear = false;
       this._initial = false;
+      this._arrive = false;
     }
     this._hashCars();
     for (let i = 0; i < this.cars.length; i++) this._drive(this.cars[i], dt);
@@ -1460,16 +1687,14 @@ export class TrafficSim {
       if (c.held > 0) held++;
       const seen = this.isVisible ? this.isVisible(c.x, c.y, c.z) : false;
       c.seen = seen && !c.tunnel;
-      if (c.seen) continue;
       // out of sight, a car locked against another one is taken away instead of driving through it
-      if (d > R * 1.25 + 30 || (c.leaving && c.cur.toEnd() < 3) || c.wait > STUCK_S || (c.held > 20 && c.wait > 20) || c.geoWait > GEO_GIVE_UP) {
-        this._remove(i);
-        continue;
-      }
-      if (toDrop > 0 && d > R * 0.7) {
-        this._remove(i);
-        toDrop--;
-      }
+      const gone = d > R * 1.25 + 30 || (c.leaving && c.cur.toEnd() < 3) || c.wait > STUCK_S || (c.held > 20 && c.wait > 20) || c.geoWait > GEO_GIVE_UP;
+      const drop = !gone && toDrop > 0 && d > R * 0.7;
+      if (!gone && !drop) continue;
+      // in the view cone it may still go where a house hides it
+      if (c.seen && !this._hidden(c.x, c.y, c.z, c.bx, c.bz, c.L)) continue;
+      this._remove(i);
+      if (drop) toDrop--;
     }
     this.stats.stuck = stuck;
     this.stats.maxWait = maxWait;
@@ -1482,8 +1707,10 @@ export class TrafficSim {
     }
     // feed the stretches near the player that lack cars (a few a second, up to a little over the target: the
     // excess rule above then takes unseen cars away far from the player)
+    // at the cap (`capacity`, the target of a shrunk circle) a fed car takes the place of the farthest unseen one
     this._feedT -= dt;
-    if (this.feed && this._feedT <= 0 && this._defTotal >= 1 && this.cars.length < Math.min(this.capacity, Math.round(this.target * 1.15) + 3)) {
+    const full = this.cars.length >= this.capacity;
+    if (this.feed && this._feedT <= 0 && this._defTotal >= 1 && (full || this.cars.length < Math.round(this.target * 1.15) + 3)) {
       this._feedT = 0.12;
       if (this._feed()) {
         this.stats.fed++;
@@ -1493,7 +1720,30 @@ export class TrafficSim {
         // count it at once, so that the near stretches are not overfed before the next count
         this._netMissing -= 1;
         if (this._netMissing < 1) this._defTotal = 0;
+        if (this.cars.length > this.capacity) this._dropFarthest(c);
       }
+    }
+  }
+
+  /** Take away the unseen car farthest from the player beyond the near stretches (not `keep`). */
+  _dropFarthest(keep) {
+    let best = -1;
+    let bestD = NEAR_R + 40;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c === keep || c.seen) continue;
+      const d = Math.hypot(c.x - this.cx, c.z - this.cz);
+      if (d > bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best >= 0) {
+      this._remove(best);
+      this.stats.swapped++;
+    } else {
+      // nobody to swap with: the fed car goes again
+      this._remove(this.cars.indexOf(keep));
     }
   }
 

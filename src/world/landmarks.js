@@ -1275,7 +1275,7 @@ export default {
       return;
     }
     ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
-    sys.offTeleport = ctx.events.on('player:teleport', () => sys && sys.resetOcclusion());
+    if (ctx.events) sys.offTeleport = ctx.events.on('player:teleport', () => sys && sys.resetOcclusion());
     ctx.settings.onChange('landmarks.shadowProxy', (v) => {
       if (!sys) return;
       sys.useProxy = !!v;

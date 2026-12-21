@@ -1113,7 +1113,8 @@ function arm(b, lod, side) {
           ];
   b.loft({ bone: fa, region: F, segs: s, capBottom: lod > 0, rings: lod > 0 ? farm.reverse() : farm });
   if (lod === 0) {
-    // the hand: palm towards the body (thin along x), the fingers a little curled in, a thumb in front
+    // the hand: palm towards the body (thin along x), a thumb in front; relaxed, the fingers half curled in towards
+    // the palm and held together (a flat open paddle reads as a doll's mitten)
     const k = -side;
     b.loft({
       bone: hd,
@@ -1122,12 +1123,12 @@ function arm(b, lod, side) {
       capBottom: true,
       capBulge: 0.5,
       rings: [
-        { y: 0.012, rx: 0.019, rz: 0.027 },
-        { y: -0.03, rx: 0.022, rz: 0.04 },
-        { y: -0.075, rx: 0.023, rz: 0.045 },
-        { y: -0.11, rx: 0.019, rz: 0.043, cx: k * 0.003 },
-        { y: -0.145, rx: 0.014, rz: 0.036, cx: k * 0.007 },
-        { y: -0.168, rx: 0.01, rz: 0.024, cx: k * 0.009, cz: 0.002 },
+        { y: 0.012, rx: 0.019, rz: 0.026 },
+        { y: -0.03, rx: 0.022, rz: 0.038 },
+        { y: -0.072, rx: 0.023, rz: 0.041 },
+        { y: -0.104, rx: 0.021, rz: 0.038, cx: k * 0.006, ao: 0.9 },
+        { y: -0.133, rx: 0.017, rz: 0.032, cx: k * 0.014, ao: 0.85 },
+        { y: -0.152, rx: 0.013, rz: 0.022, cx: k * 0.02, cz: 0.002, ao: 0.85 },
       ],
     });
     b.tube({
@@ -1141,7 +1142,7 @@ function arm(b, lod, side) {
       ],
     });
   } else if (lod === 1) {
-    b.box({ bone: hd, region: REGION.HANDS, c: [0, -0.07, -0.004], s: [0.038, 0.15, 0.085], top: [1.1, 0.9] });
+    b.box({ bone: hd, region: REGION.HANDS, c: [0, -0.066, -0.004], s: [0.04, 0.14, 0.076], top: [1.1, 0.85] });
   }
 }
 

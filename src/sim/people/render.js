@@ -328,7 +328,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   // (a bag held in the hand is put on the seat: render the hand on the lap too)
   if (code == 0 || code == 13 || code == 5) a = mix(a, vec4(0.17, 0.97, -0.05, 0.1), sitW);
   // standing still: let the swinging arms hang
-  if (code == 0) a = mix(vec4(0.03, 0.14, 0.07 + 0.1 * bulk, 0.05), a, max(walk, sitW));
+  // (each a little differently: a straight, stiff, identical hang reads as a row of dolls)
+  float pedEb = fract(seed * 11.3);
+  if (code == 0) a = mix(vec4(0.02 + 0.06 * fract(seed * 5.71), 0.12 + 0.2 * pedEb, 0.06 + 0.1 * bulk, 0.08 + 0.1 * pedEb), a, max(walk, sitW));
   float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
   vec3 sh = waist + Rt * vec3(side * shX, ${SKEL.shoulderY} * trunkS, 0.0);
   mat3 Rua = Rt * pedRz(side * a.z) * pedRx(a.x);

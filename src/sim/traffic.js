@@ -9,6 +9,8 @@
  *                        plates, liveries and dirt in the shader;
  * - traffic/clock.js     street tiers, lane densities, hour / month / weather factors, kerb occupancy;
  * - traffic/sim.js       the moving cars on the street graph of `ctx.world.nav`;
+ * - traffic/occlusion.js rays against the walls of `ctx.world.collision`: cars appear and go out of sight behind
+ *                        houses, not only outside the view cone;
  * - traffic/parked.js    the parked rows, deterministic per street.
  *
  * Moving and parked cars share one `VehicleBatch`: the parked cars are its static range (rebuilt when the camera
@@ -38,6 +40,7 @@ import { VehicleBatch, LIGHTS, linearColours, makePlateAtlas } from './vehicles/
 import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
 import { buildAllLods, packLod } from './vehicles/build.js';
 import { TrafficSim, WHY } from './traffic/sim.js';
+import { Occlusion } from './traffic/occlusion.js';
 import { parkedOnEdge, stopGrid, REC, P } from './traffic/parked.js';
 import { seedFrom } from '../core/rng.js';
 
@@ -54,6 +57,8 @@ const STATIC_TURN = (8 * Math.PI) / 180;
 const STATIC_MARGIN = 0.2;
 /** Parked edges generated per frame at most (each is a few dozen records). */
 const PARK_EDGES_PER_FRAME = 40;
+/** A teleport farther than this (metres) is an arrival: the street around the player is filled at once. */
+const ARRIVE_JUMP = 60;
 /** Milliseconds a frame the parked rows may take to generate. */
 const PARK_MS_PER_FRAME = 0.5;
 const PARK_TMP = 600;
@@ -735,6 +740,9 @@ export default {
         if (d2 > s.visDist * s.visDist) return false;
         return inPlanes(_planes, x, y + 0.8, z, 4);
       };
+      // in the view cone but behind a house: front, middle and rear of the body all hidden from the camera
+      s.occlusion = new Occlusion(() => (ctx.world.collision && ctx.world.collision.store) || null);
+      sim.isOccluded = (x, y, z, hx, hz, L) => s.occlusion.bodyHidden(ctx.camera.position, x, y, z, hx, hz, L);
     }
     const restatic = () => {
       s.staticDirty = true;
@@ -753,9 +761,11 @@ export default {
       }),
     );
     s.off.push(
-      ctx.events.on('player:teleport', () => {
+      ctx.events.on('player:teleport', (e) => {
         if (parked) parked._at.x = Infinity;
         restatic();
+        // an arrival (not a step off a boat): the street around the player gets its cars at once
+        if (sim && e && Number.isFinite(e.x) && Math.hypot(e.x - sim.px, e.z - sim.pz) > ARRIVE_JUMP) sim.arrive();
       }),
     );
 
@@ -798,7 +808,7 @@ export default {
           msMax: Math.round(s.msMax * 1000) / 1000,
           geometryMs: Math.round(geo.ms),
           geometryBuiltIn: geo.where,
-          sim: sim ? { ...sim.stats, effRadius: Math.round(sim.effRadius), time: Math.round(sim.time) } : null,
+          sim: sim ? { ...sim.stats, effRadius: Math.round(sim.effRadius), time: Math.round(sim.time), occSegTests: s.occlusion ? s.occlusion.tests : 0 } : null,
         };
       },
       /**

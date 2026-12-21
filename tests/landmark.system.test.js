@@ -202,6 +202,8 @@ describe('landmarks system', () => {
   it('keeps the near levels in view inside the triangle budget, the biggest on screen first', async () => {
     const api = ctx.world.landmarks;
     const col = api.get('alexander-column');
+    // the budget alone (the occlusion rule is the next test: from here it hides what stands behind the Winter Palace)
+    ctx.settings.set('landmarks.occlusion', false);
     moveCamera(ctx, col.x, 1.7, col.z + 60);
     await settle(ctx);
     const full = nearInView(api);
@@ -258,6 +260,28 @@ describe('landmarks system', () => {
     expect(nearInView(api)).toContain('general-staff');
     st = api.stats();
     expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
+    ctx.settings.reset('landmarks.occlusion');
+  }, 120000);
+
+  it('shows the mid level of a model hidden behind another one, and the near level again once it is seen', async () => {
+    // from the Alexander Column the Palace Bridge stands behind the Winter Palace (the lines of sight are tested
+    // against the collision walls of the models: no houses in this test)
+    const api = ctx.world.landmarks;
+    const col = api.get('alexander-column');
+    moveCamera(ctx, col.x, 1.7, col.z + 60);
+    await settle(ctx);
+    await settle(ctx, 30);
+    const pb = api.get('palace-bridge');
+    expect(pb.occluded).toBe(true);
+    expect(pb.shown).not.toBe('near');
+    expect(api.get('winter-palace').occluded).toBe(false);
+    expect(api.get('winter-palace').shown).toBe('near');
+    expect(api.stats().occluded).toBeGreaterThan(0);
+    // the rule off: the bridge is near again
+    ctx.settings.set('landmarks.occlusion', false);
+    await settle(ctx);
+    expect(api.get('palace-bridge').occluded).toBe(false);
+    ctx.settings.reset('landmarks.occlusion');
   }, 120000);
 
   it('does not leak over repeated trips (levels, materials, collision)', async () => {
