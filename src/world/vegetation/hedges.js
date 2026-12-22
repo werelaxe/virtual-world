@@ -4,8 +4,8 @@
  * Hedges (classify.js `hedges`, from the mapped `barrier=hedge`): straight pieces of at most 12 m, one instanced
  * subdivided box shaped in the vertex shader. Styles (classify.js `HEDGE_STYLE`):
  * - CLIPPED: privet and hawthorn cut to a box with softened top edges;
- * - TRELLIS: the Summer Garden's tall clipped walls (street.md §11.4, landmarks.md 3.16) with the green-painted
- *   lattice of the treillage showing through;
+ * - TRELLIS: the Summer Garden's clipped walls (street.md §11.4, landmarks.md 3.16): the green-painted square
+ *   lattice of the treillage in front, the linden a little higher behind;
  * - LILAC: the loose, lumpy lilac walls of the Field of Mars and of the squares, in flower in late May and June.
  * Deciduous: bare and see-through twigs in winter, snow on top.
  *
@@ -99,7 +99,8 @@ void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   float seed = iHB.w * 97.0;
   vec2 mid = 0.5 * (a + b);
   float dist = distance(vec3(mid.x, uHedge.x + h * 0.5, mid.y), uVegCam);
-  vHedge = vec4(along + iHB.w * 50.0, p.y * h, style, iHB.w);
+  // the lattice of a trellis runs on round the end of a wall
+  vHedge = vec4(along + abs(n.x) * (p.z + 0.5) * w + iHB.w * 50.0, p.y * h, style, iHB.w);
   op = vec3(mid.x, -100.0, mid.y);
   on = n;
   if (dist > uHedge.z) return;
@@ -154,11 +155,11 @@ bool hedgeSurface(out vec3 col) {
   vec3 twig = vec3(0.085, 0.07, 0.058);
   float leaves = uHedgeSeason.x;
   bool trellis = style > 0.5 && style < 1.5;
-  // bare twigs show through first where the relief is deep
-  bool leaf = leafy > 1.0 - leaves * 1.05;
+  // the leaves thin out leaf by leaf (a fine speckle of twigs, no bald blotches)
+  bool leaf = n2 * 0.45 + n3 * 0.45 + n1 * 0.1 > 1.0 - leaves * 1.05;
   if (leaf) {
-    // leaves turn patch by patch as autumn advances (no banded contour pattern)
-    float turned = smoothstep(-0.05, 0.05, uHedgeSeason.y * 1.1 - vwNoise3(wp * 9.0 + 1.7));
+    // the whole wall turns together, a little ahead here and behind there, leaf by leaf at the edge of the change
+    float turned = clamp((uHedgeSeason.y * 1.25 - 0.12 + (vwNoise3(wp * 0.6 + 1.7) - 0.5) * 0.45 + (n3 - 0.5) * 0.35) * smoothstep(0.0, 0.12, uHedgeSeason.y), 0.0, 1.0);
     col = mix(green, autumn, turned) * (0.5 + 0.75 * leafy) * (0.7 + 0.6 * n3);
     // lilac panicles in late May and June
     if (style > 1.5 && uHedgeSeason.z > 0.0 && vwNoise3(wp * 3.2 + 7.0) > 1.0 - 0.45 * uHedgeSeason.z && vHedge.y > 0.9)
@@ -169,20 +170,26 @@ bool hedgeSurface(out vec3 col) {
     if (!trellis && leaves < 0.5 && n3 < 0.3 && n1 < 0.5) return false;
     col = twig * (0.45 + 0.9 * n3) * (0.8 + 0.4 * n1);
   }
-  // the treillage of the Summer Garden: green-painted timber lattice about 2.5 m high in front of the clipped
-  // linden (landmarks.md, Summer Garden), with posts, a foot rail and a cap rail
-  if (trellis && vHedge.y < 2.55 && abs(vHedgeN.y) < 0.6) {
-    vec2 q = vec2(vHedge.x, vHedge.y) / 0.26;
-    float l1 = abs(fract(q.x + q.y) - 0.5);
-    float l2 = abs(fract(q.x - q.y) - 0.5);
-    float lath = 1.0 - smoothstep(0.06, 0.085, min(l1, l2));
-    float post = 1.0 - smoothstep(0.045, 0.06, abs(fract(vHedge.x / 2.1) - 0.5) * 2.1);
-    float rail = max(1.0 - step(0.16, vHedge.y), step(2.42, vHedge.y));
+  // the treillage of the Summer Garden (landmarks.md §3.16): a green-painted lattice of upright and level laths,
+  // a square mesh, about 2.2 m high on posts with a foot rail and a cap rail, in front of the clipped linden that
+  // stands a little higher behind it
+  if (trellis && vHedge.y < 2.2 && abs(vHedgeN.y) < 0.6) {
+    float cell = 0.27;
+    float fw = clamp(max(fwidth(vHedge.x), fwidth(vHedge.y)), 1e-4, 1.0);
+    vec2 dl = (0.5 - abs(fract(vHedge.xy / cell) - 0.5)) * cell;
+    vec2 ml = 1.0 - smoothstep(vec2(0.017 - fw * 0.7), vec2(0.017 + fw * 0.7), dl);
+    float lath = max(ml.x, ml.y);
+    float dp = (0.5 - abs(fract(vHedge.x / 2.16) - 0.5)) * 2.16;
+    float post = 1.0 - smoothstep(0.05 - fw, 0.05 + fw, dp);
+    float rail = max(1.0 - smoothstep(0.12 - fw, 0.12 + fw, vHedge.y), smoothstep(2.1 - fw, 2.1 + fw, vHedge.y));
+    // a mesh finer than a pixel is an even veil over the leaves, not noise
+    lath = mix(lath, 0.2, smoothstep(0.25, 0.8, fw / cell));
     float wood = max(max(lath, post), rail);
-    // in summer the linden pushes through the lattice here and there
-    if (leaves > 0.5 && n2 * 0.7 + n3 * 0.3 > 0.72 && post + rail < 0.5) wood = 0.0;
-    vec3 paint = vec3(0.06, 0.17, 0.09) * (0.85 + 0.3 * n2);
-    col = mix(col * (0.55 + 0.45 * leaves), paint, wood);
+    // in summer the linden pushes a leaf through the lattice here and there
+    if (leaves > 0.5 && n2 * 0.6 + n3 * 0.4 > 0.78 && post + rail < 0.5) wood *= 0.3;
+    vec3 paint = vec3(0.05, 0.14, 0.075) * (0.85 + 0.3 * n2);
+    // the leaves behind the lattice stand in its shade
+    col = mix(col * (0.62 + 0.3 * leaves), paint, wood);
   }
   float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
   col = mix(col, vec3(0.86, 0.88, 0.92), snow * 0.9);
@@ -200,7 +207,7 @@ export class Hedges {
    */
   constructor(o) {
     this.parent = o.parent;
-    const box = hedgeBox(6, 3, 1);
+    const box = hedgeBox(4, 3, 1);
     this.trianglesPer = box.triangles;
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new BufferAttribute(box.position, 3));

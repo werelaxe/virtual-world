@@ -1,7 +1,10 @@
 /**
  * Летний сад: the Neva fence (Yuri Felten with Pyotr Yegorov, 1770–1784). Dossier: docs/style/landmarks.md §3.16.
- * The Summer Palace, the Krylov monument and the porphyry vase are their own models; the trees, hedges, trellises
- * and fountains belong to the vegetation and props layers.
+ * The Summer Palace, the Krylov monument and the porphyry vase are their own models; the trees, the trellis walls
+ * and the green architecture of the plan (`summer-garden/plan.js`: berceaux, cabinets, bosquet gates, the basins
+ * of the fountains, the booths at the gates) belong to the vegetation system, which builds them per tile
+ * (src/world/vegetation/treillage.js). This model only clears their ground: the generic fountains of the props
+ * layer, the short fences the lattice gates replace, and the mapped booths (`replaces`).
  *
  * Local frame: origin = the middle of the mapped fence line, +z = azimuth 335.7° (the fence's outer face,
  * towards the Neva; the dossier rounds it to 340°), so the fence lies on z = 0 from the Fontanka end (−x) to the
@@ -17,6 +20,8 @@
  * one per stretch of alley, each statue carved from its dossier record (`summer-garden/statuary.js`, `specs.js`,
  * `statues.js`), so that only the statues near the player are drawn in full.
  */
+
+import { BOOTHS, FOUNTAINS, GATES as BOSQUET_GATES } from './summer-garden/plan.js';
 
 const L = 117.99; // half the length of the fence
 const GATES = [{ x: -28.95, w: 4.5 }, { x: 17.7, w: 6.2, main: true }, { x: 64.24, w: 4.5 }];
@@ -45,11 +50,14 @@ function columns() {
 
 const clear = [];
 for (let x = -L; x <= L + 0.1; x += 9.8) clear.push({ x, z: 0, r: 5.5, props: false, barriers: true });
+// the fountains and the bosquet gates are drawn from the garden's plan
+for (const f of FOUNTAINS) clear.push({ x: f.x, z: f.z, r: f.r + 1.5, props: ['fountain'], barriers: false });
+for (const g of BOSQUET_GATES) clear.push({ x: g.x, z: g.z, r: 3.4, props: ['gate'], barriers: true });
 
 export const meta = {
   id: 'summer-garden',
   name: 'Летний сад',
-  replaces: [],
+  replaces: BOOTHS.map((b) => b.id),
   at: { e: 1031.27, n: 909.42 },
   facing: 335.71,
   ground: 'curb',

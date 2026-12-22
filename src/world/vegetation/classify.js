@@ -3,11 +3,12 @@
  *
  * `classifyTile(tile, opts)` returns compact typed arrays for the vegetation system:
  * - `trees`, `shrubs`: instances, `INSTANCE_STRIDE` floats each (see `INST`), world coordinates;
- * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each; the trellis walls of the Summer Garden are set
- *   back behind the statues of `rules.keepOut`, one run behind a row, splayed returns (`setbacksNear`,
- *   `setBackLine`; a niche, `routeRoundNiches`, for a statue with no main wall near);
+ * - `hedges`: straight hedge pieces, `HEDGE_STRIDE` floats each; the trellis walls of the Summer Garden leave
+ *   the plan's openings free (`rules.openings`, `cutOpening`) and make room for the statues of `rules.keepOut`
+ *   (`statueZones`, `clearZone`: a shallow splayed niche, the statue seen from along its alley);
  * - `baskets`: hanging flower baskets on the lamp posts of the parade streets;
- * - `lawns`: the lawn, bed and scrub polygons in tile metres, for the grass field near the player.
+ * - `lawns`: the lawn, bed and scrub polygons in tile metres, for the grass field near the player;
+ * - `works`: the berceaux, gates, basins and booths of the plan of `rules.works` (treillage.js), or null.
  *
  * Every tree prop of the data becomes a tree (mapped beats generated); the species comes from the context of
  * the tree (street.md §11.2: street row, canal bank, old garden, historic yard, Soviet district) and from the
@@ -17,6 +18,7 @@
 import { seedFrom, Rng } from '../../core/rng.js';
 import { pointInRing, distSqToSegment } from '../../core/geo.js';
 import { SPECIES, SP, CONTEXT, FAMILY, speciesWeights, pickSpecies } from './species.js';
+import { buildWorks } from './treillage.js';
 
 /** Floats per instance. */
 export const INSTANCE_STRIDE = 12;
@@ -264,28 +266,39 @@ function crownRadius(prop, h, species, r) {
 
 /** Floats per keep-out of `opts.rules.keepOut`: e, n (planar), front e, front n (unit), width, depth (m). */
 export const KEEP_STRIDE = 6;
+/** Thickness of a trellis wall (the lattice and the clipped linden behind it), m. */
+export const TRELLIS_WIDTH = 0.9;
 /**
- * The niche a trellis wall makes round a statue (landmarks.md §3.16: the statues stand on the alley side, in
- * front of the green lattice, each with a little air round it): clear width at least NICHE_MIN_WIDTH and the
- * pedestal plus NICHE_SIDE on either side; NICHE_BACK behind the pedestal; the niche reaches NICHE_FRONT
- * in front of the pedestal's front face towards the alley (only the hedge behind that line is rerouted).
+ * The place a trellis wall leaves to a statue (landmarks.md §3.16: the statues stand on the alley side, in front
+ * of the green lattice or in a shallow niche of it, turned to the alley). Round every statue a zone is kept free
+ * of the walls' centre lines: a trapezoid that opens towards the alley, `ZONE_SIDE` clear on either side of the
+ * pedestal and `ZONE_AIR` behind it at the back, widening by `ZONE_SPLAY` metres per metre forwards up to
+ * `ZONE_FRONT` in front of the pedestal's centre. A wall that runs through the zone is taken round its back and
+ * its splayed sides (a shallow niche, the statue seen from along the lane); a mapped box round a statue loses
+ * its side walls the same way; a wall that leaves through the front (the side wall of a corner statue) stays, and
+ * so does a wall that only crosses in front further than `ZONE_OWN` (the other side of a narrow lane).
  */
-const NICHE_MIN_WIDTH = 1.8;
-const NICHE_SIDE = 0.5;
-const NICHE_BACK = 0.3;
-const NICHE_FRONT = 0.7;
+const ZONE_MIN_WIDTH = 1.8;
+const ZONE_SIDE = 0.45;
+const ZONE_AIR = 0.25;
+const ZONE_SPLAY = 1.5;
+const ZONE_FRONT = 2.3;
+const ZONE_OWN = 0.8;
 
 /**
- * The keep-out rectangles of the statues near a tile, in tile metres, with the hedge's half width added: `c`
- * centre, `f` front (towards the alley), `r` right, `a` half width, `b` depth behind the centre, `front` reach in
- * front of the centre.
+ * The zones of the statues near a tile, in tile metres, the wall's half width `hw` added: `c` centre, `f` front
+ * (towards the alley), `r` right, `a` half width at the back, `b` depth behind the centre, `F` reach in front,
+ * `s` splay, `own` (a wall crossing further in front than this is somebody else's), `T` the tile size (a line
+ * that stops inside a zone on the edge of the tile goes on in the next tile: `clearZone`).
+ * @param {number[]} keep `KEEP_STRIDE` floats per statue, planar @param {number} i0 @param {number} j0 planar
+ *   origin of the tile @param {number} T tile size @param {number} hw
  */
-function nichesNear(keep, i0, j0, T, hw) {
+export function statueZones(keep, i0, j0, T, hw) {
   const out = [];
   if (!keep || !keep.length) return out;
   for (let k = 0; k + KEEP_STRIDE <= keep.length; k += KEEP_STRIDE) {
     const x = keep[k] - i0, y = keep[k + 1] - j0;
-    if (x < -8 || y < -8 || x > T + 8 || y > T + 8) continue;
+    if (x < -10 || y < -10 || x > T + 10 || y > T + 10) continue;
     let fx = keep[k + 2], fy = keep[k + 3];
     const fl = Math.hypot(fx, fy) || 1;
     fx /= fl;
@@ -296,437 +309,258 @@ function nichesNear(keep, i0, j0, T, hw) {
       c: [x, y],
       f: [fx, fy],
       r: [fy, -fx],
-      a: Math.max(NICHE_MIN_WIDTH / 2, w / 2 + NICHE_SIDE) + hw,
-      b: d / 2 + NICHE_BACK + hw,
-      front: d / 2 + NICHE_FRONT,
+      a: Math.max(ZONE_MIN_WIDTH / 2, w / 2 + ZONE_SIDE) + hw,
+      b: d / 2 + ZONE_AIR + hw,
+      F: Math.max(ZONE_FRONT, d / 2 + 1.6),
+      s: ZONE_SPLAY,
+      own: d / 2 + hw + ZONE_OWN,
+      T,
     });
   }
   return out;
 }
 
-/** Parameter range [t0, t1] of the segment p -> q inside the niche rectangle (shrunk by `eps`), or null. */
-function clipNiche(N, p, q, eps) {
-  const u0 = (p[0] - N.c[0]) * N.r[0] + (p[1] - N.c[1]) * N.r[1];
-  const v0 = (p[0] - N.c[0]) * N.f[0] + (p[1] - N.c[1]) * N.f[1];
-  const du = (q[0] - p[0]) * N.r[0] + (q[1] - p[1]) * N.r[1];
-  const dv = (q[0] - p[0]) * N.f[0] + (q[1] - p[1]) * N.f[1];
-  let t0 = 0, t1 = 1;
-  // Liang-Barsky against -a <= u <= a, -b <= v <= front
-  const lim = [
-    [-du, u0 + N.a - eps],
-    [du, N.a - eps - u0],
-    [-dv, v0 + N.b - eps],
-    [dv, N.front - eps - v0],
-  ];
-  for (const [pp, qq] of lim) {
-    if (Math.abs(pp) < 1e-12) {
-      if (qq < 0) return null;
-      continue;
-    }
-    const t = qq / pp;
-    if (pp < 0) {
-      if (t > t1) return null;
-      if (t > t0) t0 = t;
-    } else {
-      if (t < t0) return null;
-      if (t < t1) t1 = t;
-    }
-  }
-  return t1 - t0 > 1e-9 ? [t0, t1] : null;
-}
-
 /**
- * The way round a niche rectangle from boundary point `e` to boundary point `x` (tile metres): along its sides
- * and back, never along its front (the alley side) when there is a choice. Returns the corners passed, in order.
+ * Take one trellis line out of a statue's zone (see `ZONE_*`).
+ * @param {number[][]} pts `[[x, y], ...]` tile metres @param {ReturnType<typeof statueZones>[0]} Z
+ * @returns {number[][][]} the lines that remain (a line cut in two where it ended inside the zone)
  */
-function aroundNiche(N, e, x) {
-  const loc = (p) => [(p[0] - N.c[0]) * N.r[0] + (p[1] - N.c[1]) * N.r[1], (p[0] - N.c[0]) * N.f[0] + (p[1] - N.c[1]) * N.f[1]];
-  const A = N.a, B = N.b, F = N.front;
-  // corners: front-left, back-left, back-right, front-right; edges between them, the last one (back to the
-  // first corner) is the front
-  const C = [[-A, F], [-A, -B], [A, -B], [A, F]];
-  const L = [F + B, 2 * A, F + B, 2 * A];
-  const total = L[0] + L[1] + L[2] + L[3];
-  const perim = (p) => {
-    const [u, v] = loc(p);
-    const d = [Math.abs(u + A), Math.abs(v + B), Math.abs(u - A), Math.abs(v - F)];
-    let k = 0;
-    for (let m = 1; m < 4; m++) if (d[m] < d[k]) k = m;
-    const s0 = k === 0 ? 0 : k === 1 ? L[0] : k === 2 ? L[0] + L[1] : L[0] + L[1] + L[2];
-    const along = k === 0 ? F - v : k === 1 ? u + A : k === 2 ? v + B : A - u;
-    return s0 + Math.min(Math.max(along, 0), L[k]);
+export function clearZone(pts, Z) {
+  if (!pts || pts.length < 2) return [];
+  const { a, b, F, s } = Z;
+  const loc = (p) => {
+    const dx = p[0] - Z.c[0], dy = p[1] - Z.c[1];
+    return [dx * Z.r[0] + dy * Z.r[1], dx * Z.f[0] + dy * Z.f[1]];
   };
-  const frontFrom = L[0] + L[1] + L[2];
-  const se = perim(e), sx = perim(x);
-  // length of the front edge covered walking forward from s to s + len (s < total, len < total)
-  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-  const frontOn = (s, len) => ov(s, s + len, frontFrom, total) + ov(s, s + len, frontFrom + total, 2 * total);
-  const fwd = (sx - se + total) % total;
-  const back = total - fwd;
-  const fF = frontOn(se, fwd), fB = frontOn(sx, back);
-  const forward = fF < fB - 1e-6 || (Math.abs(fF - fB) <= 1e-6 && fwd <= back);
-  // corner k sits at perimeter position S[k]
-  const S = [0, L[0], L[0] + L[1], L[0] + L[1] + L[2]];
-  const out = [];
-  const pt = (k) => [N.c[0] + C[k][0] * N.r[0] + C[k][1] * N.f[0], N.c[1] + C[k][0] * N.r[1] + C[k][1] * N.f[1]];
-  if (forward) {
-    const pass = [];
-    for (let k = 0; k < 4; k++) {
-      const d = (S[k] - se + total) % total;
-      if (d > 1e-6 && d < fwd - 1e-6) pass.push([d, k]);
-    }
-    pass.sort((p, q) => p[0] - q[0]);
-    for (const [, k] of pass) out.push(pt(k));
-  } else {
-    const pass = [];
-    for (let k = 0; k < 4; k++) {
-      const d = (se - S[k] + total) % total;
-      if (d > 1e-6 && d < back - 1e-6) pass.push([d, k]);
-    }
-    pass.sort((p, q) => p[0] - q[0]);
-    for (const [, k] of pass) out.push(pt(k));
+  const glob = (q) => [Z.c[0] + Z.r[0] * q[0] + Z.f[0] * q[1], Z.c[1] + Z.r[1] * q[0] + Z.f[1] * q[1]];
+  const EPS = 1e-6;
+  const inside = (q) => q[1] > -b + EPS && q[1] < F - EPS && Math.abs(q[0]) < a + s * (q[1] + b) - EPS;
+  let L = pts.map(loc);
+  // far from the zone: nothing to do
+  const reach = Math.hypot(a + s * (F + b), Math.max(F, b)) + 0.01;
+  let near = false;
+  for (let k = 0; k + 1 < L.length && !near; k++) {
+    const p = L[k], q = L[k + 1];
+    const dx = q[0] - p[0], dy = q[1] - p[1];
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, -(p[0] * dx + p[1] * dy) / l2)) : 0;
+    if (Math.hypot(p[0] + dx * t, p[1] + dy * t) < reach) near = true;
   }
-  return out;
-}
-
-/**
- * Reroute a hedge line round the niches of the statues it would touch: the part inside a niche rectangle is
- * replaced by the way round its sides and back, so that the statue stands in front of the wall with air round
- * it and the alley keeps its width. A line that starts or ends inside a niche is cut at its edge.
- * @param {number[][]} pts `[[x, y], ...]` tile metres
- * @param {Object[]} niches from `nichesNear`
- * @returns {number[][][]} the lines that remain
- */
-export function routeRoundNiches(pts, niches) {
-  let lines = [pts];
-  const EPS = 0.02;
-  const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-  for (const N of niches) {
-    const next = [];
-    for (const line of lines) {
-      let cur = [line[0]];
-      let inside = false;
-      // where the line came into the niche (null: it started inside)
-      let entry = null;
-      const leave = (x) => {
-        if (entry) {
-          for (const c of aroundNiche(N, entry, x)) cur.push(c);
-          cur.push(x);
-        } else cur = [x];
-        inside = false;
-        entry = null;
-      };
-      const enter = (p, q, r, first) => {
-        if (r[0] <= 1e-9 && first) {
-          cur = [];
-          entry = null;
-        } else {
-          if (r[0] > 1e-9) cur.push(lerp(p, q, r[0]));
-          entry = cur[cur.length - 1];
-        }
-        inside = true;
-        if (r[1] < 1 - 1e-9) {
-          leave(lerp(p, q, r[1]));
-          cur.push(q);
-        }
-      };
-      for (let k = 0; k + 1 < line.length; k++) {
-        const p = line[k], q = line[k + 1];
-        const r = clipNiche(N, p, q, EPS);
-        if (!inside) {
-          if (!r) cur.push(q);
-          else enter(p, q, r, k === 0);
-          continue;
-        }
-        if (r && r[0] <= 1e-9) {
-          // still inside at p
-          if (r[1] < 1 - 1e-9) {
-            leave(lerp(p, q, r[1]));
-            cur.push(q);
-          }
-          continue;
-        }
-        // p lies on the edge: the line left there; the rest of the segment as from outside
-        leave(p);
-        if (!r) cur.push(q);
-        else enter(p, q, r, false);
+  if (!near) return [pts];
+  // a closed line that starts inside the zone: start it somewhere else
+  const closed = L.length > 3 && Math.hypot(L[0][0] - L[L.length - 1][0], L[0][1] - L[L.length - 1][1]) < 1e-3;
+  if (closed && inside(L[0])) {
+    const k0 = L.findIndex((q) => !inside(q));
+    if (k0 < 0) return [];
+    const ring = L.slice(0, -1);
+    L = [...ring.slice(k0), ...ring.slice(0, k0), ring[k0]];
+  }
+  // the part of a segment inside the trapezoid (Cyrus–Beck over its four sides)
+  const clip = (p, q) => {
+    let t0 = 0, t1 = 1;
+    const dx = q[0] - p[0], dy = q[1] - p[1];
+    // each side as n·x <= c
+    const sides = [[0, -1, b], [0, 1, F], [1, -s, a + s * b], [-1, -s, a + s * b]];
+    for (const [nx, ny, c] of sides) {
+      const den = nx * dx + ny * dy, num = c - (nx * p[0] + ny * p[1]);
+      if (Math.abs(den) < 1e-12) {
+        if (num < 0) return null;
+        continue;
       }
-      // a line that ends inside stops at the niche's edge
-      if (cur.length >= 2) next.push(cur);
+      const t = num / den;
+      if (den > 0) t1 = Math.min(t1, t);
+      else t0 = Math.max(t0, t);
+      if (t0 >= t1 - 1e-9) return null;
     }
-    lines = next;
-  }
-  return lines;
-}
-
-/**
- * The set-back of the trellis walls behind the statues (landmarks.md §3.16: the statues stand on the alley side,
- * in front of the lattice). The mapped lines often wrap a box round each statue, which leaves it recessed behind
- * the face of its wall and hidden from along the alley. Instead the wall behind a statue is set back: its face
- * SET_AIR behind the pedestal over the pedestal plus NICHE_SIDE on either side (at least NICHE_MIN_WIDTH clear),
- * with returns splayed at 45° back to the wall line, so the statue reads from along the lane. Statues on one wall
- * and one side less than RUN_GAP apart share one continuous set-back (a row of statues stands in front of one
- * straight run of lattice, not each in a box). Only the wall's own band is moved (up to SET_BAND in front of its
- * face), never towards the alley.
- */
-const SET_AIR = 0.3;
-/** Thickness of a trellis wall (lattice and the clipped linden behind it), m. */
-const TRELLIS_WIDTH = 0.9;
-const RUN_GAP = 22;
-const SET_BAND = 0.75;
-/** A main wall: a straight piece at least MAIN_MIN_LEN long whose centre line passes within MAIN_REACH of the statue. */
-const MAIN_MIN_LEN = 2.5;
-const MAIN_REACH = 2.6;
-
-/**
- * The set-backs the statues near a tile ask of its trellis lines, in tile metres: a frame on the main wall (`o`
- * a point of its centre line, `t` along it, `n` towards the alley) and the profile of the new centre line: `vb`
- * (negative: behind the old line) over `u0..u1` along `t`, rising at 45° outside, applied up to `vlim`.
- * Statues the walls do not reach get no set-back; the ones with no main wall near are left to `nichesNear`.
- * @param {number[]} keep `KEEP_STRIDE` floats per statue, planar
- * @param {number[][][]} lines trellis lines of the tile, `[[x, y], ...]` tile metres
- * @param {number} hw half width of the wall
- * @returns {{runs: Object[], handled: Set<number>}} `handled`: indices (k / KEEP_STRIDE) of the statues a main
- *   wall took care of
- */
-export function setbacksNear(keep, lines, i0, j0, T, hw) {
-  const runs = [];
-  const handled = new Set();
-  if (!keep || !keep.length || !lines.length) return { runs, handled };
-  const segs = [];
-  const all = [];
-  for (const ln of lines) {
-    for (let k = 0; k + 1 < ln.length; k++) {
-      const p = ln[k], q = ln[k + 1];
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (len < 1e-6) continue;
-      const s = { p, q, len, t: [(q[0] - p[0]) / len, (q[1] - p[1]) / len] };
-      all.push(s);
-      if (len >= MAIN_MIN_LEN) segs.push(s);
-    }
-  }
-  // first hit of a ray (from `a` along unit `d`, up to `max`) on any wall centre line widened by hw
-  const ray = (a, d, max) => {
-    let best = Infinity;
-    for (const s of all) {
-      const n = [-s.t[1], s.t[0]];
-      const den = d[0] * n[0] + d[1] * n[1];
+    return [t0, t1];
+  };
+  const slope = Math.sqrt(1 + s * s), L1 = (F + b) * slope;
+  // position along the open boundary: left front corner, left back, right back, right front corner
+  const along = (q) => {
+    if (Math.abs(q[1] + b) < 1e-4 && Math.abs(q[0]) <= a + 1e-4) return L1 + q[0] + a;
+    return q[0] < 0 ? L1 - (q[1] + b) * slope : L1 + 2 * a + (q[1] + b) * slope;
+  };
+  const corners = [[L1, [-a, -b]], [L1 + 2 * a, [a, -b]]];
+  const onFront = (q) => q && q[1] > F - 1e-4;
+  /** The corners of the back between two positions along the open boundary, in order. */
+  const between = (s0, s1) => {
+    const mid = corners.filter(([sc]) => sc > Math.min(s0, s1) + 1e-4 && sc < Math.max(s0, s1) - 1e-4).map(([, q]) => q);
+    if (s0 > s1) mid.reverse();
+    return mid;
+  };
+  /** Where the edge of the tile through `P` (a point on it, inside the zone) crosses the open boundary, nearest to P. */
+  const borderMeet = (P) => {
+    const g = glob(P);
+    let d = null;
+    if (Math.abs(g[0]) < 0.03 || Math.abs(g[0] - Z.T) < 0.03) d = [Z.r[1], Z.f[1]]; // the edge runs along tile y
+    else if (Math.abs(g[1]) < 0.03 || Math.abs(g[1] - Z.T) < 0.03) d = [Z.r[0], Z.f[0]];
+    if (!d) return null;
+    let best = null, bd = Infinity;
+    const edges = [[[-(a + s * (F + b)), F], [-a, -b]], [[-a, -b], [a, -b]], [[a, -b], [a + s * (F + b), F]]];
+    for (const [A, B] of edges) {
+      const ex = B[0] - A[0], ey = B[1] - A[1];
+      const den = d[0] * ey - d[1] * ex;
       if (Math.abs(den) < 1e-9) continue;
-      for (const off of [-hw, hw]) {
-        const tt = ((s.p[0] - a[0]) * n[0] + (s.p[1] - a[1]) * n[1] + off) / den;
-        if (tt < 0 || tt > max || tt >= best) continue;
-        const u = (a[0] + d[0] * tt - s.p[0]) * s.t[0] + (a[1] + d[1] * tt - s.p[1]) * s.t[1];
-        if (u >= 0 && u <= s.len) best = tt;
+      const u = ((A[0] - P[0]) * d[1] - (A[1] - P[1]) * d[0]) / den; // along the edge A->B
+      if (u < -1e-6 || u > 1 + 1e-6) continue;
+      const q = [A[0] + ex * u, A[1] + ey * u];
+      const dist = Math.hypot(q[0] - P[0], q[1] - P[1]);
+      if (dist < bd) {
+        bd = dist;
+        best = q;
       }
     }
     return best;
   };
-  // does a wall piece (parallel to `s`, or any with `anyDir`) cross the box u0..u1 (along `s`), v0..v1 (across,
-  // towards side `sd`)?
-  const parallelIn = (s, sd, u0, u1, v0, v1, anyDir = false) => {
-    const n = [-s.t[1] * sd, s.t[0] * sd];
-    const uv = (p) => [(p[0] - s.p[0]) * s.t[0] + (p[1] - s.p[1]) * s.t[1], (p[0] - s.p[0]) * n[0] + (p[1] - s.p[1]) * n[1]];
-    for (const q of all) {
-      if (q === s || (!anyDir && Math.abs(q.t[0] * s.t[0] + q.t[1] * s.t[1]) < 0.9)) continue;
-      const [a0, b0] = uv(q.p), [a1, b1] = uv(q.q);
-      let t0 = 0, t1 = 1;
-      let ok = true;
-      for (const [pp, qq] of [[-(a1 - a0), a0 - u0], [a1 - a0, u1 - a0], [-(b1 - b0), b0 - v0], [b1 - b0, v1 - b0]]) {
-        if (Math.abs(pp) < 1e-12) {
-          if (qq < 0) ok = false;
-          continue;
-        }
-        const r = qq / pp;
-        if (pp < 0) t0 = Math.max(t0, r);
-        else t1 = Math.min(t1, r);
-      }
-      if (ok && t0 <= t1) return true;
-    }
-    return false;
+  const out = [];
+  let cur = [];
+  let run = null;
+  const close = () => {
+    if (cur.length >= 2) out.push(cur);
+    cur = [];
   };
-  const att = [];
-  for (let k = 0; k + KEEP_STRIDE <= keep.length; k += KEEP_STRIDE) {
-    const c = [keep[k] - i0, keep[k + 1] - j0];
-    if (c[0] < -8 || c[1] < -8 || c[0] > T + 8 || c[1] > T + 8) continue;
-    let fx = keep[k + 2], fy = keep[k + 3];
-    const fl = Math.hypot(fx, fy) || 1;
-    fx /= fl;
-    fy /= fl;
-    const w = keep[k + 4] > 0 ? keep[k + 4] : 1, d = keep[k + 5] > 0 ? keep[k + 5] : 1;
-    // the main wall: near, long, and preferably behind the statue rather than beside it
-    let best = null;
-    for (const s of segs) {
-      const along = (c[0] - s.p[0]) * s.t[0] + (c[1] - s.p[1]) * s.t[1];
-      const n = [-s.t[1], s.t[0]];
-      const fn = fx * n[0] + fy * n[1];
-      // a wall behind the statue may stop just short of it (a mapped box round the statue, the wall going on
-      // beyond); one beside it must run past it (not the other wall of a corner)
-      if (Math.abs(fn) >= 0.5 ? along < -2 || along > s.len + 2 : along < 0.5 || along > s.len - 0.5) continue;
-      const off = (c[0] - s.p[0]) * n[0] + (c[1] - s.p[1]) * n[1];
-      const tc = Math.max(0, Math.min(s.len, along));
-      const dist = Math.hypot(c[0] - s.p[0] - s.t[0] * tc, c[1] - s.p[1] - s.t[1] * tc);
-      if (dist > MAIN_REACH) continue;
-      // a statue past the end of its wall: only where the wall goes on beyond it (a mapped box round it), not at
-      // a corner or a wall's end
-      const sd = fn < 0 ? -1 : 1;
-      if (along < 0 && !parallelIn(s, sd, along - 3, along, -0.4, 0.4)) continue;
-      if (along > s.len && !parallelIn(s, sd, along, along + 3, -0.4, 0.4)) continue;
-      // a statue behind the line it looks at: only inside a mapped box (wall behind it or going back beside it),
-      // not a statue that faces a wall
-      const sv = sd * off;
-      if (Math.abs(fn) >= 0.5 && sv < -0.1 && !parallelIn(s, sd, along - 1.2, along + 1.2, sv - 1.6, sv - 0.2, true)) continue;
-      const score = ((Math.abs(fn) + 0.25) * Math.min(s.len, 8)) / (0.5 + dist);
-      if (!best || score > best.score) best = { s, n, off, fn, along, score };
+  const finish = (X) => {
+    const E = run.entry;
+    const body = run.pts;
+    run = null;
+    let vmin = Infinity;
+    for (const q of body) vmin = Math.min(vmin, q[1]);
+    const keep = onFront(E) || onFront(X) || (E && X && vmin > Z.own);
+    if (keep) {
+      for (const q of E ? body.slice(1) : body) cur.push(q);
+      return;
     }
-    if (!best) continue;
-    handled.add(k / KEEP_STRIDE);
-    const { s } = best;
-    let n = best.n, off = best.off;
-    // the alley side: where the statue looks; for one that looks along its wall, the side its centre stands on,
-    // or when it stands on the line, the side of the nearer wall across (an alley is narrower than a bosquet)
-    let side = Math.sign(best.fn);
-    if (Math.abs(best.fn) < 0.5 && Math.abs(off) > 0.25) side = Math.sign(off);
-    else if (Math.abs(best.fn) < 0.5) {
-      const q = [c[0] - n[0] * off, c[1] - n[1] * off];
-      const plus = ray([q[0] + n[0] * 2, q[1] + n[1] * 2], n, 14);
-      const minus = ray([q[0] - n[0] * 2, q[1] - n[1] * 2], [-n[0], -n[1]], 14);
-      side = plus < minus ? 1 : minus < plus ? -1 : Math.sign(off) || Math.sign(best.fn) || 1;
+    if (E && X) {
+      // round the back of the zone
+      for (const q of between(along(E), along(X))) cur.push(q);
+      cur.push(X);
+      return;
     }
-    if (side < 0) {
-      n = [-n[0], -n[1]];
-      off = -off;
+    // the line stops inside the zone. On the edge of the tile it goes on in the next one, which sees the same
+    // zone: both halves go round the back as far as the point where the tile's edge crosses it
+    if (!E && !X) return; // all of it inside
+    const P = E ? body[body.length - 1] : body[0];
+    const M = Z.T > 0 ? borderMeet(P) : null;
+    if (E) {
+      if (M) for (const q of [...between(along(E), along(M)), M]) cur.push(q);
+      close();
+    } else cur = M ? [M, ...between(along(M), along(X)), X] : [X];
+  };
+  if (inside(L[0])) run = { entry: null, pts: [L[0]] };
+  else cur.push(L[0]);
+  for (let k = 1; k < L.length; k++) {
+    const p = L[k - 1], q = L[k];
+    const c = clip(p, q);
+    if (!c) {
+      if (run) finish(null);
+      cur.push(q);
+      continue;
     }
-    const t = s.t;
-    // the pedestal's half extents along the wall and across it
-    const rx = fy, ry = -fx;
-    const eu = Math.abs(fx * t[0] + fy * t[1]) * (d / 2) + Math.abs(rx * t[0] + ry * t[1]) * (w / 2);
-    const ev = Math.abs(fx * n[0] + fy * n[1]) * (d / 2) + Math.abs(rx * n[0] + ry * n[1]) * (w / 2);
-    let vb = off - ev - SET_AIR - hw;
-    // proud of the wall with air behind already: nothing to do
-    if (vb >= -0.08) continue;
-    const a = Math.max(NICHE_MIN_WIDTH / 2, eu + NICHE_SIDE) + hw;
-    // a mapped box a little deeper than the set-back is flattened with it, not left behind as a double wall
-    let deep = vb;
-    for (const q of all) {
-      const ends = [q.p, q.q].map((p) => [(p[0] - s.p[0]) * t[0] + (p[1] - s.p[1]) * t[1], (p[0] - s.p[0]) * n[0] + (p[1] - s.p[1]) * n[1]]);
-      const [[ua, va], [ub, vq]] = ends;
-      for (const [u, v] of [[ua, va], [ub, vq]]) if (u >= best.along - a && u <= best.along + a && v < vb && v >= vb - 0.8) deep = Math.min(deep, v);
+    const at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    if (!run) {
+      const E = at(c[0]);
+      if (c[0] > 1e-9) cur.push(E);
+      run = { entry: E, pts: [E] };
     }
-    if (deep < vb) vb = deep - 0.02;
-    att.push({ o: s.p, t, n, uc: best.along, a, vb, id: k / KEEP_STRIDE });
+    if (c[1] < 1 - 1e-9) {
+      const X = at(c[1]);
+      run.pts.push(X);
+      finish(X);
+      cur.push(q);
+    } else run.pts.push(q);
   }
-  // rows: statues on one wall line and one side, close along it, share a run (in the frame of the first)
-  att.sort((p, q) => p.o[0] - q.o[0] || p.o[1] - q.o[1] || p.uc - q.uc);
-  const used = new Array(att.length).fill(false);
-  for (let i = 0; i < att.length; i++) {
-    if (used[i]) continue;
-    const A = att[i];
-    const members = [{ uc: A.uc, a: A.a, vb: A.vb, id: A.id }];
-    used[i] = true;
-    for (let j = i + 1; j < att.length; j++) {
-      if (used[j]) continue;
-      const B = att[j];
-      if (B.t[0] * A.t[0] + B.t[1] * A.t[1] < 0.985 && B.t[0] * A.t[0] + B.t[1] * A.t[1] > -0.985) continue;
-      if (B.n[0] * A.n[0] + B.n[1] * A.n[1] < 0.98) continue;
-      // the same line: B's frame origin lies on A's line
-      if (Math.abs((B.o[0] - A.o[0]) * A.n[0] + (B.o[1] - A.o[1]) * A.n[1]) > 0.4) continue;
-      const bo = (B.o[0] - A.o[0]) * A.t[0] + (B.o[1] - A.o[1]) * A.t[1];
-      const buc = bo + B.uc * (B.t[0] * A.t[0] + B.t[1] * A.t[1]);
-      members.push({ uc: buc, a: B.a, vb: B.vb, id: B.id, j });
+  if (run) finish(null);
+  close();
+  // no doubled points
+  const res = [];
+  for (const ln of out) {
+    const g = [];
+    for (const q of ln) {
+      const w = glob(q);
+      const l = g[g.length - 1];
+      if (!l || Math.hypot(w[0] - l[0], w[1] - l[1]) > 1e-4) g.push(w);
     }
-    // chain the members along the line: neighbours less than RUN_GAP apart
-    members.sort((p, q) => p.uc - q.uc);
-    const start = members.findIndex((m) => m.j === undefined);
-    let lo = start, hi = start;
-    while (lo > 0 && members[lo].uc - members[lo].a - (members[lo - 1].uc + members[lo - 1].a) < RUN_GAP) lo--;
-    while (hi + 1 < members.length && members[hi + 1].uc - members[hi + 1].a - (members[hi].uc + members[hi].a) < RUN_GAP) hi++;
-    let u0 = Infinity, u1 = -Infinity, vb = 0;
-    const ids = [];
-    for (let m = lo; m <= hi; m++) {
-      const M = members[m];
-      ids.push(M.id);
-      if (M.j !== undefined) used[M.j] = true;
-      u0 = Math.min(u0, M.uc - M.a);
-      u1 = Math.max(u1, M.uc + M.a);
-      vb = Math.min(vb, M.vb);
+    // no point in the middle of a straight stretch (where a wall crossed the zone and stayed)
+    for (let k = g.length - 2; k >= 1; k--) {
+      const p = g[k - 1], q = g[k], n = g[k + 1];
+      const cr = (q[0] - p[0]) * (n[1] - p[1]) - (q[1] - p[1]) * (n[0] - p[0]);
+      const dt = (q[0] - p[0]) * (n[0] - q[0]) + (q[1] - p[1]) * (n[1] - q[1]);
+      if (Math.abs(cr) < 1e-6 * Math.hypot(n[0] - p[0], n[1] - p[1]) && dt > 0) g.splice(k, 1);
     }
-    runs.push({ o: A.o, t: A.t, n: A.n, u0, u1, vb, vlim: hw + SET_BAND, ids });
+    if (g.length >= 2) res.push(g);
   }
-  return { runs, handled };
+  return res;
 }
 
 /**
- * Set a line back by one run of `setbacksNear`: every point of the line within the wall's band that lies in
- * front of the run's profile moves straight back onto it (so a straight wall gets a flat set-back with 45°
- * returns, a mapped box round a statue is flattened, a wall end is pulled back). Points behind the profile or in
- * front of the band stay.
- * @param {number[][]} pts `[[x, y], ...]` tile metres
- * @param {{o: number[], t: number[], n: number[], u0: number, u1: number, vb: number, vlim: number}} R
- * @returns {number[][]}
+ * Take the trellis lines out of the plan's openings (a berceau, a gate, a pavilion: `rules.openings`, six floats
+ * each: x0, y0, x1, y1 planar, half width, 0): the part of a line inside the rectangle on the axis goes.
+ * @param {number[][]} pts tile metres @param {number[]} box `[x0, y0, x1, y1, r]` tile metres
+ * @returns {number[][][]}
  */
-export function setBackLine(pts, R) {
-  const P = (u) => (u < R.u0 ? R.vb + (R.u0 - u) : u > R.u1 ? R.vb + (u - R.u1) : R.vb);
-  const loc = (p) => {
-    const dx = p[0] - R.o[0], dy = p[1] - R.o[1];
-    return [dx * R.t[0] + dy * R.t[1], dx * R.n[0] + dy * R.n[1]];
-  };
-  const glob = (u, v) => [R.o[0] + R.t[0] * u + R.n[0] * v, R.o[1] + R.t[1] * u + R.n[1] * v];
-  const moved = (u, v) => v <= R.vlim + 1e-9 && v > P(u);
+export function cutOpening(pts, box) {
+  const [x0, y0, x1, y1, r] = box;
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1e-6;
+  const tx = (x1 - x0) / len, ty = (y1 - y0) / len;
+  const loc = (p) => [(p[0] - x0) * tx + (p[1] - y0) * ty, -(p[0] - x0) * ty + (p[1] - y0) * tx];
   const out = [];
-  const push = (u, v) => {
-    const g = glob(u, v);
-    const l = out[out.length - 1];
-    if (!l || Math.hypot(g[0] - l[0], g[1] - l[1]) > 1e-4) out.push(g);
+  let cur = [];
+  const close = () => {
+    if (cur.length >= 2) out.push(cur);
+    cur = [];
   };
-  const L = pts.map(loc);
-  if (!L.length) return [];
-  for (let k = 0; k < L.length; k++) {
-    const [ua, va] = L[k];
+  for (let k = 0; k < pts.length; k++) {
     if (k === 0) {
-      push(ua, moved(ua, va) ? P(ua) : va);
+      const q = loc(pts[0]);
+      if (!(q[0] > 0 && q[0] < len && Math.abs(q[1]) < r)) cur.push(pts[0]);
       continue;
     }
-    const [u0, v0] = L[k - 1];
-    const du = ua - u0, dv = va - v0;
-    // where the segment crosses a corner of the profile, the profile itself, or the edge of the band
-    const ts = [];
-    if (Math.abs(du) > 1e-12) for (const uu of [R.u0, R.u1]) ts.push((uu - u0) / du);
-    // v - P(u) on each straight piece of the profile: left splay (u < u0), flat, right splay (u > u1)
-    for (const [cu, c0] of [[1, -R.vb - R.u0], [0, -R.vb], [-1, -R.vb + R.u1]]) {
-      // g(t) = v0 + dv t + cu (u0 + du t) + c0
-      const g0 = v0 + cu * u0 + c0, g1 = dv + cu * du;
-      if (Math.abs(g1) > 1e-12) ts.push(-g0 / g1);
+    const P = pts[k - 1], Q = pts[k];
+    const p = loc(P), q = loc(Q);
+    let t0 = 0, t1 = 1, hit = true;
+    const dx = q[0] - p[0], dy = q[1] - p[1];
+    for (const [nx, ny, c] of [[-1, 0, 0], [1, 0, len], [0, 1, r], [0, -1, r]]) {
+      const den = nx * dx + ny * dy, num = c - (nx * p[0] + ny * p[1]);
+      if (Math.abs(den) < 1e-12) {
+        if (num < 0) hit = false;
+        continue;
+      }
+      const t = num / den;
+      if (den > 0) t1 = Math.min(t1, t);
+      else t0 = Math.max(t0, t);
     }
-    if (Math.abs(dv) > 1e-12) ts.push((R.vlim - v0) / dv);
-    const inner = ts.filter((x) => x > 1e-9 && x < 1 - 1e-9).sort((x, y) => x - y);
-    for (const tt of [...inner, 1]) {
-      const u = u0 + du * tt, v = v0 + dv * tt;
-      const at = Math.abs(v - R.vlim) < 1e-7 && v > P(u);
-      if (at && tt < 1) {
-        // leaving or entering the band: both the moved and the unmoved point, in order
-        if (dv > 0) {
-          push(u, P(u));
-          push(u, v);
-        } else {
-          push(u, v);
-          push(u, P(u));
-        }
-      } else push(u, moved(u, v) ? P(u) : v);
+    if (!hit || t0 >= t1 - 1e-9) {
+      cur.push(Q);
+      continue;
     }
+    const at = (t) => [P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t];
+    if (t0 > 1e-9) cur.push(at(t0));
+    close();
+    if (t1 < 1 - 1e-9) cur.push(at(t1), Q);
   }
+  close();
   return out;
 }
 
 /**
- * Hedges of a tile from the mapped barriers. Trellis walls are set back behind the statues of `keepOut`
- * (`setbacksNear`); a statue with no main wall near gets a niche (`routeRoundNiches`).
+ * Hedges of a tile from the mapped barriers. The trellis walls of a garden leave the plan's openings free
+ * (`cutOpening`) and make room for the statues of `rules.keepOut` (`clearZone`).
  * @returns {number[]}
  */
 function hedgesOf(tile, f, ox, oz, rules, toPlanar, T) {
   const out = [];
   const o0 = toPlanar(0, 0);
   const keep = rules && rules.keepOut && rules.keepOut.length ? rules.keepOut : null;
-  const walls = [];
+  const zones = keep ? statueZones(keep, o0[0], o0[1], T, TRELLIS_WIDTH / 2) : [];
+  const openings = [];
+  const op = rules && rules.openings;
+  if (op) {
+    for (let k = 0; k + 6 <= op.length; k += 6) {
+      const b = [op[k] - o0[0], op[k + 1] - o0[1], op[k + 2] - o0[0], op[k + 3] - o0[1], op[k + 4]];
+      if (Math.max(b[0], b[2]) < -20 || Math.max(b[1], b[3]) < -20 || Math.min(b[0], b[2]) > T + 20 || Math.min(b[1], b[3]) > T + 20) continue;
+      openings.push(b);
+    }
+  }
   for (const b of tile.barriers || []) {
     if (b.k !== 'hedge' || !b.pl) continue;
     const pl = toMetres(b.pl);
@@ -739,40 +573,23 @@ function hedgesOf(tile, f, ox, oz, rules, toPlanar, T) {
     if (g && g.hedgeHeight && !(b.h > 0 && b.h !== 1.2)) h = g.hedgeHeight;
     if (style === HEDGE_STYLE.CLIPPED) h = Math.min(Math.max(h, 0.5), 2.2);
     const width = style === HEDGE_STYLE.TRELLIS ? TRELLIS_WIDTH : style === HEDGE_STYLE.LILAC ? 2.4 : Math.min(1.2, 0.5 + h * 0.3);
-    walls.push({ pl, style, h, width, seed0: seedFrom('hedge', ox, oz, pl[0], pl[1]) });
-  }
-  // the trellis walls: set back behind the statues on them, a niche round a statue with no main wall near
-  let setbacks = null;
-  let niches = null;
-  if (keep) {
-    const lines = [];
-    for (const W of walls) {
-      if (W.style !== HEDGE_STYLE.TRELLIS) continue;
-      W.pts = [];
-      for (let k = 0; k + 1 < W.pl.length; k += 2) W.pts.push([W.pl[k], W.pl[k + 1]]);
-      lines.push(W.pts);
-    }
-    if (lines.length) {
-      setbacks = setbacksNear(keep, lines, o0[0], o0[1], T, TRELLIS_WIDTH / 2);
-      niches = nichesNear(keep, o0[0], o0[1], T, TRELLIS_WIDTH / 2).filter((N) => !setbacks.handled.has(N.k));
-    }
-  }
-  for (const W of walls) {
-    let lines = [W.pl];
-    if (W.pts && setbacks) {
-      let pts = W.pts;
-      for (const R of setbacks.runs) pts = setBackLine(pts, R);
-      let ls = pts.length >= 2 ? [pts] : [];
-      if (niches.length) ls = ls.flatMap((ln) => routeRoundNiches(ln, niches));
+    const seed0 = seedFrom('hedge', ox, oz, pl[0], pl[1]);
+    let lines = [pl];
+    if (style === HEDGE_STYLE.TRELLIS && (zones.length || openings.length)) {
+      let ls = [[]];
+      for (let k = 0; k + 1 < pl.length; k += 2) ls[0].push([pl[k], pl[k + 1]]);
+      for (const B of openings) ls = ls.flatMap((ln) => cutOpening(ln, B));
+      for (const Z of zones) ls = ls.flatMap((ln) => clearZone(ln, Z));
       lines = ls.map((ln) => ln.flat());
     }
     for (let li = 0; li < lines.length; li++) {
-      const seedL = li ? (W.seed0 + li * 15485863) % 100000 : W.seed0;
-      hedgePieces(out, lines[li], ox, oz, W.h, W.width, W.style, seedL);
+      const seedL = li ? (seed0 + li * 15485863) % 100000 : seed0;
+      hedgePieces(out, lines[li], ox, oz, h, width, style, seedL);
     }
   }
   return out;
 }
+
 
 /** Straight pieces of one hedge line (tile metres) into `out`. */
 function hedgePieces(out, pl, ox, oz, h, width, style, seed0) {
@@ -1011,7 +828,8 @@ export function classifyTile(tile, opts) {
     let flags = 0;
     if (!prop) flags |= TREE_FLAG.SYNTH;
     if (row && rules && wayName && rules.clippedRows.includes(wayName) && s.id === 'lime') flags |= TREE_FLAG.CLIPPED;
-    if (boulevard || (ctx.context === CONTEXT.STREET && ctx.wayDist < 4)) flags |= TREE_FLAG.LIFTED;
+    // old garden trees over the clipped walls carry their crowns high (no branch through a trellis)
+    if (boulevard || (ctx.context === CONTEXT.STREET && ctx.wayDist < 4) || (g && g.liftCrowns)) flags |= TREE_FLAG.LIFTED;
     if (s.id === 'elm' && r.next() < 0.25) flags |= TREE_FLAG.DEAD;
     if ((ctx.context === CONTEXT.YARD || ctx.context === CONTEXT.SOVIET) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
     if (!prop) {
@@ -1098,5 +916,13 @@ export function classifyTile(tile, opts) {
   }
   for (const l of lawns) delete l.box;
 
-  return { trees, shrubs, hedges, baskets, lawns, holes, stats };
+  // the green architecture of the formal gardens that stands on this tile (treillage.js)
+  const works = rules && rules.works ? buildWorks(rules.works, { i, j, tileSize: T, y: curb }) : null;
+  if (works) {
+    stats.works = works.triangles;
+    for (const ring of works.holes) holes.push(Float32Array.from(ring, (v, k) => v - (k % 2 ? j * T : i * T)));
+    delete works.holes;
+  }
+
+  return { trees, shrubs, hedges, baskets, lawns, holes, works, stats };
 }

@@ -2,11 +2,18 @@
  * `sculpture-demo`: a studio-only gallery of the sculpted figure (`npm run lm -- sculpture-demo`). Not part of
  * any city (registry.js lists it as a demo). Read it as a catalogue of `figure` and `bust` calls.
  *
- * Front row, left to right (x -15 .. 15, on pedestals): an allegory with a horn of plenty (white marble, the
- * detail level of the Summer Garden statues), Flora with flowers and a garland, Hercules with his club and the
- * lion skin, a half-draped Apollo with a lyre, an old bearded god with a sickle, a seated muse, a seated man in a
- * fur-trimmed coat (bronze), a warrior with helmet, spear and shield (bronze), two busts. Back row: the same
- * allegory at the medium and the low (attic) detail.
+ * Front row (z = 0, x -16.5 .. 16.5, every 3 m, on pedestals), figures of different sex, age, dress and pose at
+ * the detail of the statues people walk up to:
+ *  -16.5 Abundance (the owner's marble of the Summer Garden: a clinging chiton, a mantle round the hips with its
+ *        end blown out, the left hand at the breast, the horn of plenty, a diadem with feathers);
+ *  -13.5 Flora in a peplos with an overfold; -10.5 Hercules; -7.5 Apollo in a chlamys with his lyre;
+ *   -4.5 Saturn, an old man; -1.5 a matron (Ceres) in a himation, veiled; 1.5 a general in a cuirass and a cloak
+ *        (bronze); 4.5 a man of the 18th century in a full-skirted coat and a wig (bronze); 7.5 an empress in a
+ *        robe of state with the ermine mantle, the ribbon and the star (bronze); 10.5 a poet in a frock coat
+ *        (bronze); 13.5 an officer in uniform with epaulettes and a cloak (bronze); 16.5 a putto.
+ * Back row (z = -4.5): Abundance at the medium and the low (attic) detail, a seated muse, a seated man in a fur
+ * coat, a Venus with the mantle on her hips, a senator in a toga, a priest in a cassock, two busts.
+ * Third row (z = 7): colossal heads, one per face type, for looking at the carving of faces and hair.
  */
 
 export const meta = {
@@ -14,7 +21,7 @@ export const meta = {
   name: 'Скульптура: каталог фигур',
   at: { e: 0, n: 0 },
   facing: 180,
-  radius: 30,
+  radius: 34,
   height: 8,
   studio: { detail: [0, 2.6, 9, 0, 2.2, 0] },
 };
@@ -26,6 +33,21 @@ function pedestal(g, M, w, h) {
   g.box({ w, d: w, h: h - 0.35, y: 0.2 });
   g.box({ w: w + 0.16, d: w + 0.16, h: 0.15, y: h - 0.15 });
 }
+
+/** Abundance of the owner's photograph (see the head of this file). */
+export const ABUNDANCE = {
+  h: 1.95,
+  female: true,
+  pose: 'abundance',
+  robe: { kind: 'long', cling: 0.8, deep: 1.1 },
+  mantle: { wrap: 'swag', over: 'L', fly: 1, arm: 'L', armTo: 0.4 },
+  holdR: 'cornucopia',
+  hair: { style: 'knot', locks: 2 },
+  headdress: 'feathers',
+  face: 'baroque',
+  sandals: true,
+  seed: 3,
+};
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -40,67 +62,137 @@ export function build(k, env) {
   };
   const marble = () => g.mat(M.statueMarble);
   const bronze = () => g.mat(M.statueBronze);
+  const hi = 'high';
 
-  // the allegory: horn of plenty in the crook of the left arm, the right hand at the breast, feathers in the hair
-  place(-15, 0, () => {
+  // ------------------------------------------------------------------------------------------ front row
+  place(-16.5, 0, () => {
     marble();
-    g.figure({ h: 1.95, female: true, robe: 'long', mantle: 'L', pose: 'allegory', holdL: 'cornucopia', headdress: 'feathers', detail: 'high', seed: 3 });
+    g.figure({ ...ABUNDANCE, detail: hi });
   });
-  // Flora: flowers held up at the chest, a garland from the right hand, a wreath of flowers
-  place(-11.5, 0, () => {
+  // Flora: a peplos with its overfold, flowers held up at the chest, a garland, a wreath of flowers
+  place(-13.5, 0, () => {
     marble();
-    g.figure({ h: 1.95, female: true, robe: 'long', mantle: { over: 'R', hem: 0.4 }, pose: { base: 'holdChest', look: -12, armR: [12, 40, 35] }, holdL: 'flowers', holdR: 'garland', hair: 'locks', headdress: 'wreath', detail: 'high', seed: 7 });
+    g.figure({ h: 1.95, female: true, dress: 'peplos', pose: { base: 'holdChest', look: -12, armR: [12, 40, 35] }, holdL: 'flowers', holdR: 'garland', hair: 'locks', headdress: 'wreath', face: 'youth', detail: hi, seed: 7 });
   });
   // Hercules: nude, resting on the club, the lion skin over the forearm, a tree stump by the weight leg
-  place(-8, 0, () => {
+  place(-10.5, 0, () => {
     marble();
-    g.figure({ h: 2.0, robe: 'none', pose: { base: 'contrapposto', armR: [10, 25, 10], armL: [25, 40, 80] }, holdR: 'club', holdL: 'lionskin', support: 'stump', build: 'heroic', beard: 'short', hair: 'curls', detail: 'high', seed: 2 });
+    g.figure({ h: 2.0, dress: 'nude', pose: { base: 'contrapposto', armR: [10, 25, 10], armL: [25, 40, 80] }, holdR: 'club', holdL: 'lionskin', support: 'stump', build: 'heroic', beard: 'short', hair: 'curls', face: 'mature', detail: hi, seed: 2 });
   });
-  // Apollo, half draped: the mantle round the hips and over the left shoulder, the lyre at the hip
+  // Apollo: the chlamys of a young god on the left shoulder and arm, the lyre at the hip, long hair, laurel
+  place(-7.5, 0, () => {
+    marble();
+    g.figure({ h: 1.95, dress: 'chlamys', build: 'youth', pose: { base: 'holdHip', look: 15 }, holdL: 'lyre', hair: 'long', headdress: 'wreath', face: 'youth', detail: hi, seed: 4 });
+  });
+  // Saturn: an old man, the mantle on his hips and over the arm, leaning on a staff, the sickle in the hand
   place(-4.5, 0, () => {
     marble();
-    g.figure({ h: 1.95, robe: 'none', mantle: { over: 'L', hem: 0.36 }, pose: { base: 'holdHip', look: 15 }, holdL: 'lyre', hair: 'long', headdress: 'wreath', detail: 'high', seed: 4 });
+    g.figure({ h: 1.92, dress: 'philosopher', build: 'old', pose: { base: 'holdHip', bow: 14, look: -10 }, holdL: 'sickle', holdR: { type: 'staff', h: 1.05 }, beard: 'long', hair: 'balding', face: 'old', detail: hi, seed: 9 });
   });
-  // Saturn: an old bearded god in a long robe and a mantle, the sickle in the hand
-  place(-1, 0, () => {
+  // Ceres, a matron: a himation over the chiton, the head veiled, a sheaf in the arm
+  place(-1.5, 0, () => {
     marble();
-    g.figure({ h: 1.95, robe: 'long', mantle: 'R', pose: { base: 'holdHip', bow: 14, look: -10 }, holdL: 'sickle', holdR: { type: 'staff', h: 1.05 }, beard: 'long', hair: 'parted', detail: 'high', seed: 9 });
+    g.figure({ h: 1.95, female: true, dress: 'himation', build: 'full', pose: { base: 'holdChest', look: 8 }, holdL: 'sheaf', holdR: 'sickle', hair: 'roll', headdress: 'veil', face: 'matron', detail: hi, seed: 12 });
+  });
+  // a general of antiquity: muscle cuirass with pteryges over a tunic, the cloak, a laurel wreath, a baton
+  place(1.5, 0, () => {
+    bronze();
+    g.figure({ h: 2.0, dress: 'cuirass', cloak: { style: 'back', to: 0.24 }, pose: { base: 'contrapposto', armR: [70, 35, 25], armL: [14, 60, 40] }, holdR: 'scroll', holdL: 'sword', hair: 'short', headdress: 'wreath', face: 'mature', detail: hi, seed: 8 });
+  });
+  // a man of the 18th century: full-skirted coat with big cuffs, breeches, a wig with a queue, a scroll
+  place(4.5, 0, () => {
+    bronze();
+    g.figure({ h: 1.95, dress: 'justaucorps', build: 'stout', pose: { base: 'contrapposto', armR: [35, 30, 70], armL: [12, 70, 25] }, holdR: 'scroll', hair: 'queue', face: 'mature', detail: hi, seed: 14 });
+  });
+  // an empress in a robe of state: the ermine mantle and cape, the ribbon and the star, the sceptre, a wreath
+  place(7.5, 0, () => {
+    bronze();
+    g.figure({ h: 2.0, female: true, dress: 'ermine', robe: { kind: 'long', deep: 1.2 }, build: 'full', sash: 'R', star: true, pose: { base: 'stand', armR: [35, 30, 55], armL: [14, 60, 30], look: -8 }, holdR: 'sceptre', holdL: 'wreath', hair: 'roll', headdress: 'crown', face: { type: 'portrait', doubleChin: 0.6, noseHook: 0.2 }, detail: hi, seed: 15 });
+  });
+  // a poet: frock coat, curls and side whiskers, the right arm thrown out
+  place(10.5, 0, () => {
+    bronze();
+    g.figure({ h: 1.95, dress: 'frock', build: 'slender', pose: { base: 'contrapposto', armR: [75, 60, 20], armL: [10, 70, 25], look: -18, bow: -6 }, handR: 'open', hair: 'curls', beard: 'sideburns', face: { type: 'portrait', noseProj: 1.1, lips: 1.2 }, detail: hi, seed: 16 });
+  });
+  // an officer: uniform with a standing collar and epaulettes, boots, the greatcoat on his shoulders
+  place(13.5, 0, () => {
+    bronze();
+    g.figure({ h: 1.98, dress: 'greatcoat', epaulettes: true, star: true, pose: { base: 'stand', armR: [10, 70, 20], armL: [22, 50, 60], look: 10 }, handL: 'hold', holdL: { type: 'sword', down: true }, hair: 'short', moustache: true, face: 'mature', detail: hi, seed: 17 });
+  });
+  // a putto
+  place(16.5, 0, () => {
+    marble();
+    g.figure({ h: 1.0, child: true, dress: 'nude', pose: { base: 'contrapposto', armR: [80, 40, 40], armL: [20, 60, 30] }, holdR: 'wreath', hair: 'curls', detail: hi, seed: 18 });
+  }, 0.7, 1.3);
+
+  // ------------------------------------------------------------------------------------------- back row
+  place(-16.5, -4.5, () => {
+    marble();
+    g.figure({ ...ABUNDANCE, detail: 'medium' });
+  });
+  place(-13.5, -4.5, () => {
+    marble();
+    g.figure({ ...ABUNDANCE });
   });
   // a seated muse on a rock with an open book
-  place(2.5, 0, () => {
+  place(-10.5, -4.5, () => {
     marble();
-    g.figure({ h: 1.9, female: true, robe: 'long', pose: { base: 'seated', armR: [30, 30, 75], armL: [28, 18, 62], bow: 14 }, seat: 'rock', holdL: { type: 'book', open: true }, hair: 'locks', headdress: 'diadem', detail: 'high', seed: 5 });
+    g.figure({ h: 1.9, female: true, dress: 'wet', pose: { base: 'seated', armR: [30, 30, 75], armL: [28, 18, 62], bow: 14 }, seat: 'rock', holdL: { type: 'book', open: true }, hair: 'locks', headdress: 'diadem', detail: hi, seed: 5 });
   }, 1.1);
   // a seated man in a fur-trimmed coat (bronze; the kind of the Krylov monument)
-  place(6, 0, () => {
+  place(-7.5, -4.5, () => {
     bronze();
-    g.figure({ h: 1.95, robe: 'coat', fur: true, pose: { base: 'seated', armR: [35, 20, 75], armL: [30, 25, 70], look: 10, bow: 6 }, seat: true, holdR: { type: 'book', open: true }, hair: 'short', detail: 'high', seed: 6 });
+    g.figure({ h: 1.95, robe: 'coat', fur: true, build: 'stout', pose: { base: 'seated', armR: [35, 20, 75], armL: [30, 25, 70], look: 10, bow: 6 }, seat: true, holdR: { type: 'book', open: true }, hair: 'short', face: 'old', detail: hi, seed: 6 });
   }, 1.1);
-  // a warrior: tunic, cloak, helmet, spear and shield (bronze)
-  place(9.5, 0, () => {
+  // Venus: the mantle slipped to the hips
+  place(-4.5, -4.5, () => {
+    marble();
+    g.figure({ h: 1.9, female: true, dress: 'hipMantle', build: 'slender', pose: { base: 'handOnBreast', look: -14 }, hair: 'bun', detail: hi, seed: 21 });
+  });
+  // a senator in a toga, a scroll in the hand
+  place(-1.5, -4.5, () => {
+    marble();
+    g.figure({ h: 1.95, dress: 'toga', pose: { base: 'holdHip', armR: [30, 30, 60] }, holdL: 'scroll', hair: 'short', face: 'old', detail: hi, seed: 22 });
+  });
+  // a priest in a cassock, a cross in the hand (bronze)
+  place(1.5, -4.5, () => {
     bronze();
-    g.figure({ h: 2.0, robe: 'short', cloak: true, helmet: true, pose: 'striding', holdR: 'spear', holdL: 'shield', detail: 'high', seed: 8 });
+    g.figure({ h: 1.95, dress: 'cassock', pose: { base: 'blessing' }, holdL: 'book', hair: 'long', beard: 'full', face: 'old', detail: hi, seed: 23 });
+  });
+  // a warrior: tunic, cloak, helmet, spear and shield (bronze)
+  place(4.5, -4.5, () => {
+    bronze();
+    g.figure({ h: 2.0, robe: 'short', cloak: true, helmet: true, pose: 'striding', holdR: 'spear', holdL: 'shield', detail: hi, seed: 8 });
   });
   // busts
-  place(12.5, 0, () => {
+  place(7.5, -4.5, () => {
     marble();
-    g.bust({ h: 0.75, beard: 'long', hair: 'curls', drape: true, detail: 'high' });
+    g.bust({ h: 0.75, beard: 'long', hair: 'curls', drape: true, detail: hi });
   }, 0.6, 1.4);
-  place(14.5, 0, () => {
+  place(9.5, -4.5, () => {
     marble();
-    g.bust({ h: 0.72, female: true, hair: 'bun', headdress: 'diadem', drape: true, detail: 'high', look: -15 });
+    g.bust({ h: 0.72, female: true, hair: 'bun', headdress: 'diadem', drape: true, detail: hi, look: -15 });
   }, 0.6, 1.4);
-  // back row: the allegory at the medium and the low (attic) detail
-  place(-15, -4, () => {
-    marble();
-    g.figure({ h: 1.95, female: true, robe: 'long', mantle: 'L', pose: 'allegory', holdL: 'cornucopia', headdress: 'feathers', detail: 'medium', seed: 3 });
-  });
-  place(-11.5, -4, () => {
-    marble();
-    g.figure({ h: 1.95, female: true, robe: 'long', mantle: 'L', pose: 'allegory', holdL: 'cornucopia', headdress: 'feathers', seed: 3 });
+
+  // ------------------------------------------- heads close up: colossal busts, one per face type
+  const heads = [
+    { female: true, hair: 'bun', face: 'classical' },
+    { female: true, hair: 'topknot', face: 'baroque' },
+    { hair: 'curls', face: 'youth' },
+    { hair: 'short', face: 'mature', beard: 'short' },
+    { hair: 'balding', face: 'old', beard: 'long' },
+    { female: true, hair: 'roll', face: 'matron' },
+    { child: true },
+    { hair: 'wig', face: { type: 'portrait', noseHook: 0.5, chin: 1.2, cleft: 1 } },
+  ];
+  heads.forEach((o, i) => {
+    place(-10.5 + i * 3, 7, () => {
+      marble();
+      g.bust({ h: 3, detail: hi, ...o });
+    }, 1.5, 1.0);
   });
   // ground
   g.mat(M.limestone);
-  g.box({ w: 36, d: 14, h: 0.02, y: -0.02, z: -2 });
+  g.box({ w: 40, d: 24, h: 0.02, y: -0.02, z: 1 });
   return g;
 }

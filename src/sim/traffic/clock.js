@@ -118,6 +118,95 @@ export function laneDensity(g, e) {
   }
 }
 
+/**
+ * The 13:00 and 03:00 columns of life.md §3.4 as shares of the peak column, by the kind of street: the density
+ * on a lane is flow / speed, and off the peak the cars both are fewer and move faster, so the density falls
+ * faster than the flow (Nevsky: flow x0.85 at 13:00, density 2.3 of 3.7).
+ * Index: 0 Nevsky up to площадь Восстания, 1 main streets (tier B), 2 Neva embankments, 3 canal embankments,
+ * 4 ordinary streets (tier C and below).
+ */
+const SHARE_MID = [2.3 / 3.7, 1.6 / 2.9, 1.4 / 2.8, 1.2 / 2.3, 0.4 / 0.6];
+const SHARE_NIGHT = [0.1 / 3.7, 0.1 / 2.9, 0.2 / 2.8, 0.05 / 2.3, 0.02 / 0.6];
+/** The car factors the three columns stand for (life.md §2.3: 03:00, 13:00, the peak). */
+const F_NIGHT = 0.05;
+const F_MID = 0.85;
+
+/** Which column set of life.md §3.4 an edge belongs to: index of `SHARE_MID` (0 Nevsky ... 4 ordinary). */
+export function densityKind(g, e) {
+  const name = g.nameOf(e);
+  const k = g.className(e);
+  const base = k.endsWith('_link') ? k.slice(0, -5) : k;
+  if (name === 'Невский проспект') return g.nodeX[g.edgeA[e]] > VOSSTANIYA_X ? 1 : 0;
+  if (name) {
+    for (const w of NEVA_EMBANKMENTS) if (name.includes(w)) return 2;
+    if (name.includes('набережная') || name.includes('канала')) for (const w of CANAL_WORDS) if (name.includes(w)) return 3;
+  }
+  return base === 'motorway' || base === 'trunk' || base === 'primary' || base === 'secondary' ? 1 : 4;
+}
+
+/**
+ * Share of the peak density a street holds at car factor `f` (0..1.2): the three columns of life.md §3.4 joined
+ * by straight lines (factor 0.05 = the 03:00 column, 0.85 = the 13:00 column, 1 = the peak).
+ * @param {number} kind 0..4, see `SHARE_MID` @param {number} f `carFactor()`
+ */
+export function densityShare(kind, f) {
+  const night = SHARE_NIGHT[kind];
+  const mid = SHARE_MID[kind];
+  if (!(f > 0)) return 0;
+  if (f <= F_NIGHT) return (night * f) / F_NIGHT;
+  if (f <= F_MID) return night + ((mid - night) * (f - F_NIGHT)) / (F_MID - F_NIGHT);
+  if (f <= 1) return mid + ((1 - mid) * (f - F_MID)) / (1 - F_MID);
+  return f;
+}
+
+/**
+ * Moving cars per 100 m of one lane of an edge at car factor `f`: life.md §3.4, every column.
+ * @param {import('../nav/graph.js').NavGraph} g @param {number} e @param {number} f `carFactor()`
+ */
+export function laneDensityAt(g, e, f) {
+  return laneDensity(g, e) * densityShare(densityKind(g, e), f);
+}
+
+/**
+ * Cars an hour one lane of an edge carries at factor 1.00 (life.md §3.4, the flow column; tier C: 60-200 per
+ * street, tier D: 2-6): what the turns of ambient traffic are weighted by, so that the flows that come out are
+ * the flows of the table.
+ * @param {import('../nav/graph.js').NavGraph} g @param {number} e
+ */
+export function laneFlow(g, e) {
+  const k = g.className(e);
+  const base = k.endsWith('_link') ? k.slice(0, -5) : k;
+  switch (densityKind(g, e)) {
+    case 0:
+      return 550;
+    case 2:
+      return 700;
+    case 3:
+      return base === 'residential' || base === 'unclassified' ? 250 : 350;
+    default:
+  }
+  switch (base) {
+    case 'motorway':
+    case 'trunk':
+    case 'primary':
+      return 600;
+    case 'secondary':
+      return 500;
+    case 'tertiary':
+      return 200;
+    case 'unclassified':
+    case 'residential':
+    case 'road':
+      return 100;
+    case 'living_street':
+      return 15;
+    case 'service':
+      return 5;
+    default:
+      return 0;
+  }
+}
+
 /** Hourly activity of cars, weekdays and weekends (life.md §2.3), index = hour. */
 export const CARS_WD = Object.freeze([0.15, 0.1, 0.07, 0.05, 0.05, 0.1, 0.3, 0.6, 0.9, 1.0, 0.9, 0.85, 0.85, 0.85, 0.88, 0.9, 0.95, 1.0, 1.0, 0.9, 0.7, 0.55, 0.4, 0.25]);
 export const CARS_WE = Object.freeze([0.25, 0.18, 0.12, 0.08, 0.06, 0.07, 0.1, 0.18, 0.3, 0.45, 0.6, 0.75, 0.85, 0.9, 0.95, 1.0, 1.0, 1.0, 0.95, 0.9, 0.8, 0.65, 0.5, 0.35]);

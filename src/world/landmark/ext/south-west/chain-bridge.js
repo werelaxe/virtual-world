@@ -140,6 +140,48 @@ export function chain(g, path, o = {}) {
 }
 
 /**
+ * Draws a chain of long round bars along `path`: the "chains" of the Lion and the Bank bridges are iron rods a
+ * metre and more long, linked by forged eyes, and a rod comes straight out of each mouth. Near: bars with a
+ * collar and a pin at every joint; mid: one thin tube; far: nothing.
+ * @param {Object} g Geo
+ * @param {number[][]} path model-frame points
+ * @param {{link?: number, r?: number}} o bar length and radius, metres
+ */
+export function rods(g, path, o = {}) {
+  if (g.far) return;
+  const r = o.r || 0.03, link = o.link || 1.1;
+  if (!g.near) {
+    g.tube({ path, r: r * 1.3, segments: 4 });
+    return;
+  }
+  // resample the path into bars of equal length
+  const acc = [0];
+  for (let i = 1; i < path.length; i++) acc.push(acc[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]));
+  const total = acc[acc.length - 1];
+  const n = Math.max(1, Math.round(total / link));
+  const at = (d) => {
+    let i = 1;
+    while (i < acc.length - 1 && acc[i] < d) i++;
+    const t = (d - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]);
+    return [0, 1, 2].map((q) => path[i - 1][q] + (path[i][q] - path[i - 1][q]) * t);
+  };
+  let a = at(0);
+  for (let i = 1; i <= n; i++) {
+    const b = at((total * i) / n);
+    g.tube({ path: [a, b], r, segments: 8 });
+    if (i < n) {
+      // the joint: a collar across the chain with the head of its pin
+      g.push().at(b[0], b[1], b[2]).aim(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      g.cyl({ r: r * 1.9, h: r * 3.2, y: -r * 1.6, segments: 8 });
+      g.rotZ(90);
+      g.cyl({ r: r * 0.8, h: r * 5, y: -r * 2.5, segments: 6 });
+      g.pop();
+    }
+    a = b;
+  }
+}
+
+/**
  * The granite pedestal of the bridges layer, drawn only in the studio (in the city the bridges layer draws it):
  * `top` metres high, `along` the bridge axis (the sculpture's z), `across` it. Call in the sculpture frame.
  */

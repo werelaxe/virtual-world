@@ -35,6 +35,7 @@ import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
 import { STRIDE, UMB_STRIDE } from './look.js';
+import { BIKE, SCOOTER, ACT } from './rig.js';
 
 /** GLSL shared by the figure materials (colour, depth). */
 export const FIGURE_VERT_HEADER = /* glsl */ `
@@ -146,6 +147,28 @@ float pedFin(int code) {
   return 0.0;
 }
 
+// The sitting weight carried by iB.z, which also carries the low seats, the riders and the acts (rig.js ACT)
+float pedSitOf(float zs) {
+  if (zs <= 2.5) return min(zs, 1.0);
+  return zs >= 6.5 ? min(fract(zs + 0.001) * 1.03, 1.0) : 0.0;
+}
+
+// Where the wrist of an acting hand is: metres at a height of 1.75, from the hips (x right, y up, z back)
+vec3 pedActHand(int act, float side, float t) {
+  if (act == ${ACT.GUITAR}) return side < 0.0 ? vec3(-0.37, 0.31, -0.14) : vec3(0.1, 0.12 + 0.035 * sin(t * 9.0), -0.21);
+  if (act == ${ACT.VIOLIN}) {
+    float b = sin(t * 3.1);
+    return side < 0.0 ? vec3(-0.36, 0.47, -0.43) : vec3(0.09 + 0.083 * b, 0.47, -0.38 - 0.073 * b);
+  }
+  if (act == ${ACT.SAX}) return side < 0.0 ? vec3(-0.03, 0.34, -0.2) : vec3(0.05, 0.17, -0.24);
+  if (act == ${ACT.ACCORDION}) return vec3(side < 0.0 ? -0.19 - 0.07 * (0.5 + 0.5 * sin(t * 1.7)) : 0.24, 0.26, -0.21);
+  if (act == ${ACT.ROD}) return side < 0.0 ? vec3(-0.03, 0.19, -0.27) : vec3(0.12, 0.1, -0.3);
+  if (act == ${ACT.PHONE_UP}) return vec3(side * 0.07 + 0.05, 0.84 + 0.02 * sin(t * 0.7), -0.25);
+  if (act == ${ACT.LEAD}) return vec3(side * 0.25, 0.03, -0.16);
+  if (act == ${ACT.BOUQUET}) return vec3(side * 0.05, 0.2, -0.2);
+  return vec3(side * 0.17, -0.02 + 0.09 * max(0.0, sin(t * 11.0 + side * 1.6)), -0.36);
+}
+
 // The pose of every bone; returns the frame of 'bone' (R, T in the body frame) and the scale of its geometry.
 // skirtA (the skirt bone only): x its turn with the legs, y the length of the thigh and z the bend at the knee of a
 // sitter (the tail lies on the thighs and falls over the knees)
@@ -174,8 +197,17 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float t = uTime + seed * 61.0;
 
   float spd = iB.y;
-  float sitW = iB.z;
-  float walk = smoothstep(0.04, 0.5, spd) * (1.0 - sitW);
+  // iB.z: sitting 0..1, a low seat 1..2, then a whole-body pose or an act of the hands (rig.js ACT)
+  float zs = iB.z;
+  int act = zs > 2.5 ? int(floor(zs + 0.001)) : 0;
+  float actF = zs > 2.5 ? fract(zs + 0.001) : 0.0;
+  float low = (zs > 1.0 && zs <= 2.5) ? min(zs - 1.0, 1.0) : 0.0;
+  float sitW = pedSitOf(zs);
+  float bike = act == ${ACT.BIKE} ? 1.0 : 0.0;
+  float scoot = act == ${ACT.SCOOTER} ? 1.0 : 0.0;
+  float ride = bike + scoot;
+  float put = ride * actF;
+  float walk = smoothstep(0.04, 0.5, spd) * (1.0 - sitW) * (1.0 - ride);
   float run = smoothstep(2.3, 3.0, spd);
   float ph = iB.x;
   // how this person walks (look.js strideK keeps the simulation's gait phase in step with the stride)
@@ -195,6 +227,11 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   vec4 sr = vec4(-0.015 * kH - 0.02 * shift * kH, 0.0, 0.0, 1.0);
   fl = mix(sl, fl, walk);
   fr = mix(sr, fr, walk);
+  if (scoot > 0.5) {
+    // on the deck: one foot before the other; stopped, the left one on the road
+    fl = vec4(mix(0.15, 0.04, put) * kH, -${SCOOTER.deckY} * put, 0.0, 1.0);
+    fr = vec4(-0.13 * kH, 0.0, 0.0, 1.0);
+  }
   float L2 = (Lt + Ls) * (Lt + Ls) * 0.997;
   float hipTop = ankle + (Lt + Ls) * mix(0.993, 0.985, walk) - (1.0 - walk) * (0.006 + 0.006 * abs(shift)) * kH;
   float hipL = ankle + fl.y + sqrt(max(L2 - fl.x * fl.x, 0.0));
@@ -211,12 +248,36 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float sitTh = 1.48;
   float sitKn = 1.5;
   hipY = mix(hipY, seat, sitW);
+  float pelZ = sitW * 0.02;
+  // a low seat: the hips come down to it, the feet stay out in front and the knees go up
+  float lowF = 0.0;
+  if (low > 0.0) {
+    hipY = 0.45 * (1.0 - low) * mix(1.0, 0.85, child) + 0.075 * kH;
+    lowF = mix(0.4, 0.5, low) * kH * mix(1.0, 0.85, child);
+  }
+  if (scoot > 0.5) hipY = hipTop - (0.035 + 0.16 * put) * kH;
+  // cycling: the hips on the saddle, the ankles on the pedals (iB.x turns the cranks)
+  vec2 pdL = vec2(0.0);
+  vec2 pdR = vec2(0.0);
+  if (bike > 0.5) {
+    float lr = Lt + Ls;
+    float hipB = ${(BIKE.bbY - BIKE.crank + 0.02).toFixed(3)} + ankle + lr * 0.93;
+    float hipDown = min(hipB, ankle + lr * 0.955);
+    hipY = mix(hipB, hipDown, put);
+    pelZ = ${BIKE.saddleZ.toFixed(3)} - 0.14 * put;
+    float a1 = 6.2831853 * ph;
+    vec2 bb = vec2(pelZ - ${(BIKE.bbZ + 0.075).toFixed(3)}, hipY - ankle - ${(BIKE.bbY + 0.015).toFixed(3)});
+    pdL = bb + ${BIKE.crank.toFixed(3)} * vec2(sin(a1), -cos(a1));
+    pdR = bb - ${BIKE.crank.toFixed(3)} * vec2(sin(a1), -cos(a1));
+    // stopped: the left foot on the road, a little ahead of the hips
+    pdL = mix(pdL, vec2(0.1, hipY - ankle), put);
+  }
 
-  float sway = walk * (1.0 - run) * 0.022 * kH * (1.0 + 0.45 * fem) * sin(6.2831853 * ph) + (1.0 - walk) * (1.0 - sitW) * 0.018 * shift * kH;
+  float sway = walk * (1.0 - run) * 0.022 * kH * (1.0 + 0.45 * fem) * sin(6.2831853 * ph) + (1.0 - walk) * (1.0 - sitW) * (1.0 - ride) * 0.018 * shift * kH;
   float pelYaw = -walk * (0.07 + 0.04 * run) * cos(6.2831853 * ph);
   float pelRoll = walk * (1.0 - run) * 0.035 * (1.0 + 0.6 * fem) * sin(6.2831853 * ph);
-  float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08;
-  vec3 pelvisPos = vec3(sway, hipY, sitW * 0.02);
+  float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08 - low * 0.3;
+  vec3 pelvisPos = vec3(sway, hipY, pelZ);
   mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
   mat3 Rt = Rp * pedRy(-pelYaw * 1.6) * pedRz(-pelRoll * 1.4) * pedRx(lean);
   vec3 waist = pelvisPos + Rp * vec3(0.0, ${SKEL.waist} * trunkS, 0.0);
@@ -231,6 +292,16 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   thR = mix(thR, sitTh, sitW);
   knL = mix(knL, sitKn, sitW);
   knR = mix(knR, sitKn, sitW);
+  if (low > 0.0) {
+    // one foot a little further out than the other: nobody sits on a step like a soldier
+    float lowA = (fract(seed * 9.7) - 0.5) * 0.1 * kH;
+    pedIK(lowF + lowA, hipY - ankle, Lt, Ls, thL, knL);
+    pedIK(lowF - lowA, hipY - ankle, Lt, Ls, thR, knR);
+  }
+  if (bike > 0.5) {
+    pedIK(pdL.x, pdL.y, Lt, Ls, thL, knL);
+    pedIK(pdR.x, pdR.y, Lt, Ls, thR, knR);
+  }
 
   if (bone == ${BONE.PELVIS}) {
     R = Rp * pedRx(lean * 0.3);
@@ -291,7 +362,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     float kn = left ? knL : knR;
     vec4 fp = left ? fl : fr;
     float pitch = mix(fp.z, 0.0, sitW);
-    float splay = side * (0.02 + 0.03 * sitW);
+    float splay = side * (0.02 + 0.03 * sitW + 0.07 * low + (left ? 0.2 * put : 0.0) + 0.04 * scoot);
     vec3 hip = pelvisPos + Rp * vec3(side * ${SKEL.hipHalf} * wid * mix(1.0, 1.12, fem), 0.0, 0.0);
     mat3 Rth = Rp * pedRz(splay) * pedRx(th);
     if (bone == ${BONE.THIGH_L} || bone == ${BONE.THIGH_R}) {
@@ -333,7 +404,42 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   if (code == 0) a = mix(vec4(0.02 + 0.06 * fract(seed * 5.71), 0.12 + 0.2 * pedEb, 0.06 + 0.1 * bulk, 0.08 + 0.1 * pedEb), a, max(walk, sitW));
   float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
   vec3 sh = waist + Rt * vec3(side * shX, ${SKEL.shoulderY} * trunkS, 0.0);
-  mat3 Rua = Rt * pedRz(side * a.z) * pedRx(a.x);
+  // a hand that has somewhere to be: on the handlebars, on the knee of a low seat, on an instrument, a rod, a lead
+  bool rest = code == 0 || code == 13 || code == 5;
+  bool reach = false;
+  vec3 tgt = vec3(0.0);
+  if (bike > 0.5 && (rest || code == 15)) {
+    reach = true;
+    tgt = vec3(side * ${(BIKE.barHalf - 0.02).toFixed(3)}, ${(BIKE.barY + 0.035).toFixed(3)}, ${(BIKE.barZ + 0.07).toFixed(3)});
+  } else if (scoot > 0.5 && (rest || code == 15)) {
+    reach = true;
+    tgt = vec3(side * ${(SCOOTER.barHalf - 0.03).toFixed(3)}, ${(SCOOTER.barY - SCOOTER.deckY + 0.035).toFixed(3)}, ${(SCOOTER.barZ + 0.07).toFixed(3)});
+  } else if (low > 0.0 && rest) {
+    reach = true;
+    float thK = left ? thL : thR;
+    tgt = pelvisPos + vec3(side * (${SKEL.hipHalf} * wid + 0.05 * kH), -Lt * cos(thK) + 0.07 * kH, -Lt * sin(thK) + 0.05 * kH);
+  } else if (act >= 7 && code == 15) {
+    reach = true;
+    tgt = pelvisPos + pedActHand(act, side, t) * kH;
+  }
+  float armYaw = 0.0;
+  if (reach) {
+    vec3 v = (tgt - sh) * Rt;
+    float Lu = ${SKEL.uarm} * armS;
+    float Lf = ${SKEL.farm} * armS + 0.03 * kH;
+    float fz = -v.z;
+    float dn = -v.y;
+    float dx = side * v.x;
+    bool fwd = fz > 0.08;
+    armYaw = fwd ? clamp(atan(dx, fz), -0.9, 0.9) : 0.0;
+    float fw = fwd ? length(vec2(dx, fz)) : fz;
+    float d = clamp(length(vec2(fw, dn)), 0.08, (Lu + Lf) * 0.999);
+    float al = atan(fw, dn);
+    float cb = clamp((Lu * Lu + d * d - Lf * Lf) / (2.0 * Lu * d), -1.0, 1.0);
+    float ck = clamp((Lu * Lu + Lf * Lf - d * d) / (2.0 * Lu * Lf), -1.0, 1.0);
+    a = vec4(al - acos(cb), 3.14159265 - acos(ck), fwd ? 0.0 : asin(clamp(dx / max(d, 0.1), -0.5, 0.9)), 0.0);
+  }
+  mat3 Rua = Rt * pedRz(side * a.z) * pedRy(-side * armYaw) * pedRx(a.x);
   if (bone == ${BONE.UARM_L} || bone == ${BONE.UARM_R}) {
     R = Rua;
     T = sh;
@@ -411,6 +517,16 @@ function poseCode(lod) {
   pedPose(pedBone, pedP, pedR, pedT, pedSc, pedSkirt);
   vec3 pedN = normalize(normal / pedSc);
   vec3 pedLocal = pedP * pedSc;
+  float pedSitW = pedSitOf(iB.z);
+  ${
+    lod > 0
+      ? `// the coarse lap of a sitter's coat or skirt cuts through the thighs and the hips under it: these give way
+  if (pedSitW > 0.0 && (pedFlags & ${FEAT.SKIRT}) != 0 && (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R} || pedBone == ${BONE.PELVIS})) {
+    float pedGive = pedBone == ${BONE.PELVIS} ? 0.3 : 0.3 * smoothstep(-0.36, -0.2, position.y);
+    pedLocal.xz *= 1.0 - pedGive * pedSitW;
+  }`
+      : ''
+  }
   // clothing bulk: winter coats are thicker than shirts, down jackets (quilted) thicker still
   float pedQuilt = (iD.w > 0.6 && fract(iE.y * 5.31) < 0.62) ? 1.0 : 0.0;
   float pedInfl = 0.0;
@@ -470,13 +586,13 @@ function poseCode(lod) {
     pedN = pedSr * pedN;
   }
   // a sitter's shoulder bag rests on the seat at the hip, clear of the lap
-  if (pedMask == ${FEAT.SHOULDERBAG} && pedRegion == ${REGION.BAG}) pedLocal += vec3(-0.012, -0.035, 0.035) * iB.z * iC.x / 1.75;
+  if (pedMask == ${FEAT.SHOULDERBAG} && pedRegion == ${REGION.BAG}) pedLocal += vec3(-0.012, -0.035, 0.035) * pedSitW * iC.x / 1.75;
   vec3 pedBody = pedR * pedLocal + pedT;
   vec3 pedN0 = pedN;
   pedN = pedR * pedN;
-  if (pedMask == ${FEAT.HANDBAG} && iB.z > 0.0) {
+  if (pedMask == ${FEAT.HANDBAG} && pedSitW > 0.0) {
     // a sitter puts the bag held in the hand on the seat beside the left hip (the hand goes to the lap)
-    float pedKs = smoothstep(0.35, 0.9, iB.z);
+    float pedKs = smoothstep(0.35, 0.9, pedSitW);
     float pedKh = iC.x / 1.75;
     vec3 pedOn = vec3(-0.3 * pedKh, 0.45 * mix(1.0, 0.85, iC.w) + 0.28 * pedSc.y, 0.02);
     pedBody = mix(pedBody, pedLocal + pedOn, pedKs);

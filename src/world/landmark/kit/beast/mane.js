@@ -1,0 +1,239 @@
+/**
+ * The mane of a carved lion. A sleeve (`Loft`) runs from a rim round the face over the skull and the neck to
+ * the shoulders and down the chest. The locks are cut over it in tiers (`shingles`): rounded bands with a
+ * parting groove that lie on each other like shingles, sway and end in hooked points; the last tier ends in a
+ * zigzag of tips over the hide.
+ *
+ * Styles (`mane`): `'full'` (the default: the great mane of the Empire lions, to the withers and the brisket),
+ * `'short'` (a ruff round the head and the throat), `'fringe'` (one row of curls from the ears round the jaw: the
+ * winged lions of Bank Bridge), `'curls'` (rows of round snail curls: the Chinese guardian lions).
+ *
+ * Detail: high = locks with strands; medium = fewer, bigger, plain locks; low and the mid level = the sleeve
+ * alone, rippled. Nothing sticks out of the mane and it costs the same whatever the pose.
+ */
+import { Loft, TAU, add, mul, norm, cross, mv, clamp, smooth, mix, prng, grid, ribbon, turned } from './mesh.js';
+
+/**
+ * Per detail step: `locks` = cut locks or a rippled sleeve only, `N` locks round the mane, `cpb` columns across
+ * a lock, `rpt` rows along a tier, `tiers` for the full mane, `U` x `V` the grid of the bare sleeve.
+ */
+const RES = [
+  { locks: 0, U: 8, V: 5 },
+  { locks: 0, U: 12, V: 7 },
+  { locks: 1, N: 9, cpb: 4, rpt: 3, tiers: 6, U: 12, V: 7 },
+  { locks: 1, N: 12, cpb: 10, rpt: 7, tiers: 7, U: 12, V: 7 },
+];
+
+/**
+ * The sleeve of the mane for the skeleton `S` (cat.js) and the head frame `H`. Stations: the rim round the face,
+ * the fullest ring behind the ears, the nape, then the neck, the chest and the shoulders of the trunk made
+ * thicker. `phi` = 0 on top; `s` runs from the face backwards: 0 the rim, 3 the neck, 5 the chest, 6 the
+ * shoulders, 7 the ribs.
+ */
+export function maneSleeve(S, H, o = {}) {
+  const u = S.u, hs = H.hs;
+  const k = o.volume === undefined ? 1 : o.volume;
+  const Wp = (p) => add(H.C, mv(H.R, [p[0] * hs, p[1] * hs, p[2] * hs]));
+  const hx = mv(H.R, [-1, 0, 0]);
+  // (top, bottom, half width) of the head stations, in head units
+  const head = [[0.9, 1.0, -0.72, 0.92], [0.1, 1.02 + 0.3 * k, -0.95 - 0.3 * k, 1.06 + 0.34 * k], [-0.6, 0.98 + 0.34 * k, -1.05 - 0.4 * k, 1.1 + 0.42 * k]];
+  const st = head.map(([z, top, bot, w]) => ({ p: Wp([0, (top + bot) / 2, z]), w: w * hs, up: ((top - bot) / 2) * hs, lo: ((top - bot) / 2) * hs, x: hx }));
+  const T = S.st;
+  const thick = [[9, 0.11, 0.085, 0.11], [8, 0.095, 0.065, 0.12], [7, 0.07, 0.045, 0.11], [6, 0.04, 0.03, 0.08], [5, 0.012, 0.008, 0.035]];
+  for (const [i, dw, du, dl] of thick) {
+    const t = T[i];
+    st.push({ p: t.p, w: t.w + dw * u * k, up: t.up + du * u * k, lo: t.lo + dl * u * k, x: t.x ? mul(t.x, -1) : [-1, 0, 0], e: 0.95 });
+  }
+  return new Loft(st);
+}
+
+/** How far back the mane reaches at `phi` (in stations of the sleeve). */
+function reach(style, phi) {
+  const cs = Math.cos(phi);
+  if (style === 'short') return mix(2.9, 4.1, smooth(0.4, -0.85, cs));
+  return mix(5.0, 6.0, smooth(0.3, -0.8, cs));
+}
+
+const hash = (a, b, c) => {
+  let h = (Math.imul(a + 374761393, 668265263) ^ Math.imul(b + 1274126177, 2246822519) ^ Math.imul(c + 362437, 3266489917)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+/**
+ * The locks of the mane, cut over the sleeve in tiers that lie on each other like shingles. Each tier is its own
+ * grid whose columns follow the locks and whose rows follow their tips, so every edge of the carving is an edge
+ * of the mesh: a lock is a rounded band with a parting groove that rises from under the tips of the tier before
+ * it, sways to one side and ends in a point hooked off its middle, with a lip tucked back under the tip.
+ * @param {import('../geo.js').Geo} g
+ * @param {Finish} F
+ * @param {Loft} sleeve
+ * @param {{N: number, cpb: number, rpt: number, tiers: number, Th: number, sEnd: (phi: number) => number, seed: number, sink: number}} o
+ */
+function shingles(g, F, sleeve, o) {
+  const { N, cpb, rpt, tiers: NT, Th, seed } = o;
+  const cols = N * cpb;
+  const over = 0.85;
+  // band coordinates of column j in tier k: [the lock, x = -1..1 across it]
+  const band = (k, j) => {
+    const bj = (j + (k % 2 ? cpb / 2 : 0)) / cpb;
+    const b = Math.floor(bj + 1e-9);
+    return [((b % N) + N) % N, (bj - b) * 2 - 1];
+  };
+  // the line of the tips of tier k (in t: 0 the face, 1 the last roots)
+  const tip = (k, j) => {
+    if (k < 0) return 0;
+    const [id, x] = band(k, j);
+    const x0 = (hash(k, id, seed) - 0.5) * 1.1;
+    const e = x < x0 ? (x0 - x) / (x0 + 1) : (x - x0) / (1 - x0);
+    return (k + 1 + over * (1 - e ** 1.35) * (0.7 + 0.6 * hash(id, k + 31, seed))) / NT;
+  };
+  for (let k = 0; k < NT; k++) {
+    const rows = [], cav = [];
+    for (let i = 0; i <= rpt + 1; i++) {
+      const lip = i > rpt;
+      const u = Math.min(1, i / rpt);
+      const row = [], cr = [];
+      for (let j = 0; j < cols; j++) {
+        const [id, x] = band(k, j);
+        const t = mix(tip(k - 1, j), tip(k, j), u);
+        // the sway of the lock: its edges lean, each by its own amount
+        const eA = (hash(k + 3, id, seed + 1) - 0.5) * 2, eB = (hash(k + 3, (id + 1) % N, seed + 1) - 0.5) * 2;
+        const sway = mix(eA, eB, (x + 1) / 2) * 0.5 * Math.sin(Math.PI * u) * (TAU / N);
+        const phi = (j / cols) * TAU + sway;
+        const prof = Math.sqrt(Math.max(0, 1 - x * x));
+        // two grooves part the lock into three strands (where the grid can show them)
+        const groove = cpb >= 10 ? Math.max(0, 1 - Math.abs(Math.abs(x) - 0.4) * 5.5) * smooth(0, 0.25, u) : 0;
+        const level = 0.2 + 0.8 * smooth(0, 0.75, u);
+        const hLock = 0.82 + 0.36 * hash(id + 9, k, seed + 5);
+        let d = Th * (level * (0.16 + 0.84 * prof ** 0.8) * (1 - 0.2 * groove) * hLock - 0.42);
+        let cv = 0.05 + 0.75 * (1 - prof) ** 1.5 + 0.5 * groove + 0.6 * (1 - smooth(0, 0.3, u));
+        // the first row is tucked in behind the brow and the cheeks; the lip under the tips goes back into the
+        // sleeve, and under the last tier into the hide
+        if (k === 0 && i === 0) d = -Th * 0.7;
+        if (lip) {
+          d = -Th * 0.45 - (k === NT - 1 ? o.sink : 0);
+          cv = 1.3;
+        }
+        const sEnd = o.sEnd(phi);
+        row.push(sleeve.at(Math.min(t, 1 + over / NT) * sEnd, phi, d));
+        cr.push(cv);
+      }
+      rows.push(row);
+      cav.push(cr);
+    }
+    grid(g, F, rows, { closed: true, flip: true, cav });
+  }
+}
+
+/**
+ * Draw the mane. `o`: `{ mane: style, seed, volume, lockSize }`. `R` = the resolution table of cat.js. Returns
+ * the sleeve.
+ */
+export function drawMane(g, F, S, H, R, o = {}) {
+  const style = o.mane === true || o.mane === undefined ? 'full' : o.mane;
+  if (!style || style === 'none') return null;
+  const u = S.u, hs = H.hs;
+  const res = RES[R.r];
+  const sleeve = maneSleeve(S, H, o);
+  if (style === 'fringe') {
+    fringe(g, F, S, H, R, o);
+    return sleeve;
+  }
+  if (res.locks && style !== 'curls') {
+    const size = o.lockSize || 1;
+    const tiers = Math.max(2, Math.round(((style === 'short' ? 0.6 : 1) * res.tiers) / size));
+    shingles(g, F, sleeve, { N: Math.max(6, Math.round(res.N / size)), cpb: res.cpb, rpt: res.rpt, tiers, Th: 0.3 * hs * size, sEnd: (phi) => reach(style, phi), seed: (o.seed | 0) + 17, sink: 0.06 * u });
+    return sleeve;
+  }
+  // no locks at this detail: the sleeve itself, rippled into long tufts (or smooth under the curls)
+  const nphi = R.k(res.U, 6) & ~1, ns = R.k(res.V, 4);
+  const rows = [], cav = [];
+  for (let i = 0; i <= ns; i++) {
+    const t = i / ns;
+    const row = [], cr = [];
+    for (let j = 0; j < nphi; j++) {
+      const phi = (j / nphi) * TAU;
+      const s = t * (reach(style, phi) + 0.3);
+      let d = -smooth(0.8, 1, t) * 0.05 * u;
+      let cv = 0.12;
+      if (style !== 'curls') {
+        const rip = Math.cos(phi * 9 + s * 2.2 + Math.sin(s * 3) * 0.8) * Math.cos(s * 2.6 + phi * 2);
+        d += 0.022 * u * rip * smooth(0, 0.15, t) * smooth(1, 0.8, t);
+        cv = 0.12 + 0.4 * clamp(-rip, 0, 1);
+      } else d -= 0.02 * u;
+      if (i === 0) d -= 0.06 * hs;
+      row.push(sleeve.at(s, phi, d));
+      cr.push(cv);
+    }
+    rows.push(row);
+    cav.push(cr);
+  }
+  grid(g, F, rows, { closed: true, flip: true, cav });
+  if (style === 'curls') curls(g, F, S, sleeve, R, o);
+  return sleeve;
+}
+
+/**
+ * A beard of small curls from under the ears down the edge of the cheeks and along the jaw to the chin, in two
+ * staggered rows lying on the head (a lioness with a beard: the winged lions of Bank Bridge). `o.at` = the surface
+ * accessors of the head (head.js `skullAt`, `jawAt`).
+ */
+function fringe(g, F, S, H, R, o) {
+  if (R.r < 1 || !o.at) return;
+  const hs = H.hs;
+  const size = 0.105 * hs * (o.lockSize || 1);
+  const seg = R.r >= 3 ? 8 : R.r === 2 ? 6 : 5;
+  const bun = (q, k) => {
+    const sz = size * k;
+    // a snail: a low dome with the eye of its spiral
+    const prof = R.r >= 2
+      ? [[sz * 1.02, -sz * 0.2, 0.6], [sz * 0.96, sz * 0.3, 0.15], [sz * 0.62, sz * 0.58, 0.3], [sz * 0.34, sz * 0.6, 0.5], [sz * 0.26, sz * 0.74, 0.1], [0.001, sz * 0.78, 0]]
+      : [[sz * 1.02, -sz * 0.2, 0.5], [sz * 0.8, sz * 0.5, 0.15], [0.001, sz * 0.75, 0]];
+    turned(g, F, q.p, q.n, prof, seg);
+  };
+  const rows = R.r >= 2 ? 2 : 1;
+  for (const sd of [-1, 1]) {
+    for (let row = 0; row < rows; row++) {
+      // down the back edge of the cheek, from under the ear to the angle of the jaw (on the cranium)
+      const nc = R.r >= 2 ? 4 : 2;
+      for (let i = 0; i < nc; i++) {
+        const t = (i + row * 0.5) / nc;
+        bun(o.at.skullAt(4.1 + row * 0.42, sd * mix(1.62, 2.28, t)), 1 - 0.12 * row);
+      }
+      // along the jaw to the chin
+      const nj = R.r >= 2 ? 7 : 4;
+      for (let i = 0; i < nj; i++) {
+        const t = (i + row * 0.5 + 0.3) / nj;
+        if (sd > 0 && t > 0.97) continue;
+        bun(o.at.jawAt(mix(0.35, 6.2, t), sd * (2.0 + 0.5 * row + 0.5 * t), -0.02 * hs), (1 - 0.1 * row) * mix(1, 0.8, t));
+      }
+    }
+  }
+}
+
+/** Rows of round snail curls over the sleeve (the Chinese guardian lions). */
+function curls(g, F, S, sleeve, R, o) {
+  if (R.r < 1) return;
+  const u = S.u;
+  const size = (o.curl || 0.085) * u;
+  const rowsN = R.r >= 2 ? 7 : 4;
+  const seg = R.r >= 3 ? 9 : R.r === 2 ? 7 : 5;
+  for (let j = 0; j < rowsN; j++) {
+    const fr = sleeve.frame(Math.min(6, 0.2 + j * 0.85));
+    const circ = (TAU * (fr.w + fr.up + fr.lo)) / 3;
+    const n = Math.max(6, Math.round(circ / (size * 1.9)));
+    for (let i = 0; i < n; i++) {
+      const phi = ((i + (j % 2) * 0.5) / n) * TAU;
+      const s = Math.min(reach('full', phi) - 0.3, 0.2 + j * 0.85);
+      if (s < 0) continue;
+      const c = sleeve.at(s, phi, -size * 0.25);
+      const nrm = sleeve.normal(s, phi);
+      // a bun: a low dome with a button in the middle (the eye of the spiral)
+      turned(g, F, c, nrm, [[size * 1.02, 0, 0.5], [size * 0.95, size * 0.35, 0.15], [size * 0.6, size * 0.62, 0.3], [size * 0.3, size * 0.64, 0.45], [size * 0.24, size * 0.78, 0.1], [0.001, size * 0.82, 0]], seg);
+    }
+  }
+}
+
+export { RES as MANE_RES };

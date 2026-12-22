@@ -11,13 +11,16 @@
  * (tests/south-west-bridges.test.js fails if they move); they stand within 2 m of the OSM sculpture nodes «Лев».
  *
  * Look: four seated lions ≈ 2.2 m [K], cast iron painted white `#E8E6E0`, each pair facing across the water at
- * the other, the chains coming out of their mouths. The lanterns on cast-iron posts at the middle of each railing
- * [E: post height and lantern size].
+ * the other, the chains coming out of their mouths. The lions are carved by the beast kit (`kit/beast/`, through
+ * `seatedLion`): the broad face of the Empire lions with knitted brows, the mouth open on its teeth, the mane in
+ * heavy locks down to the shoulders and the chest, the tail laid round the outer flank. The chains are what they
+ * are in life: round iron bars a metre long linked by collars, the first bar coming straight out of the mouth
+ * (`rods`). The lanterns on cast-iron posts at the middle of each railing [E: post height and lantern size].
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, sidesOf, sideChains, chain, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /** The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth of the axis away from the middle. */
@@ -31,11 +34,9 @@ export const PEDESTALS = Object.freeze([
 const PED = { top: 1.4, along: 2.0, across: 1.1 };
 /** Roadway y of the bridges layer at the pedestals and at mid-span. */
 const DECK = { end: 0.154, mid: 1.05 };
-/** Lion height to the crown of the head (`ext/south-west/beasts.js` `seatedLion`), and its shift forward on the
- * pedestal that centres its footprint (rump −0.47 h to the forepaws +0.29 h). */
-const H = 2.1, SHIFT = 0.09 * H;
-/** The mouth of the lion in its own frame (`seatedLion` returns it): where the chains start. */
-const MOUTH = [0, 0.8 * H, 0.37 * H + SHIFT];
+/** Lion height to the crown of the head (`ext/south-west/beasts.js` `seatedLion`), and its shift on the pedestal
+ * that centres its footprint (the rump with the tail −0.47 h, the forepaws +0.46 h). */
+const H = 2.1, SHIFT = 0.005 * H;
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Лев». */
 const OSM_STATUES = [[-805.4, -1336.7], [-807.46, -1337.54], [-797.21, -1360.28], [-795.17, -1359.33]];
 
@@ -61,7 +62,7 @@ export const meta = {
 function materials(k) {
   return {
     white: k.mat(k.KIND.flat, '#E8E6E0'),
-    chain: k.mat(k.KIND.iron, '#26292A'),
+    chain: k.mat(k.KIND.iron, '#5C6266'),
     iron: k.M.iron,
     glass: k.M.lamp,
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 }),
@@ -93,6 +94,7 @@ export function build(k, env) {
   const g = k.geo(env);
   const M = materials(k);
   const frames = PEDESTALS.map((p) => frameOf(p, C));
+  let mouth = [0, 0.8 * H, 0.4 * H];
   for (const f of frames) {
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, M.granite, PED));
@@ -100,9 +102,12 @@ export function build(k, env) {
     // the two lions of an end curl their tails outwards, away from the deck
     const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
     g.push().at(0, 0, SHIFT);
-    seatedLion(g, { h: H, tail: side });
+    // four casts of one model: the same locks on all of them
+    const lion = seatedLion(g, { h: H, tail: side, detail: 'high', open: 15 });
     g.pop();
     g.pop();
+    // where the chains start: between the teeth
+    mouth = [0, lion.mouth[1], lion.mouth[2] + SHIFT - 0.03];
   }
   const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t);
   const step = PED.across / 2 - 0.3; // the railing runs this far outside the pedestal centres
@@ -111,7 +116,7 @@ export function build(k, env) {
     if (!g.far) {
       g.mat(M.chain);
       const beam = (t) => deck(t) - 0.12;
-      for (const p of sideChains({ fa, fb, mouth: MOUTH, out: s.out, step: step + 0.12, deck: beam, reach: 0.3, sag: 0.25 })) chain(g, p, { link: 0.26, wire: 0.018 });
+      for (const p of sideChains({ fa, fb, mouth, out: s.out, step: step + 0.12, deck: beam, reach: 0.3, sag: 0.16 })) rods(g, p, { link: 1.15, r: 0.032 });
     }
     lantern(g, M, (fa.x + fb.x) / 2 + s.out[0] * step, deck(0.5), (fa.z + fb.z) / 2 + s.out[1] * step);
   }

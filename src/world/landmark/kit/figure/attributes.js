@@ -390,65 +390,102 @@ function garland(g, F, S, R, hf, it) {
 }
 
 /** The horn of plenty in the crook of the arm: point down by the hip, mouth by the shoulder, full of fruit. */
+/**
+ * The horn of plenty: a horn curled at its tip, fluted in a spiral and bound with two rings, its mouth open
+ * beside the arm with a rolled lip, and the harvest heaped in it and spilling over: apples and a pear, a bunch
+ * of grapes hanging over the lip, flowers, ears of wheat and vine leaves (a smooth horn with a ball in it does
+ * not read as abundance at 5 m).
+ */
 function cornucopia(g, F, S, R, hf, it) {
   const H = S.H, s = hf.side;
   const out = [s, 0, 0];
   const fwd = [0, 0, 1];
   const g0 = hf.grip;
   const k = it.size || 1;
+  const q = H * k;
   // the curled tip under the hand, the horn rising along the outside of the arm, the mouth open beside the
   // shoulder (outwards and a little forwards, never in front of the face); held in the crook of a bent arm the
   // hand is already near the shoulder and the horn is short
   const sh = hf.sh;
-  const mouth0 = add(madd(madd(sh, out, 0.075 * H * k), fwd, 0.035 * H * k), [0, -0.01 * H * k, 0]);
-  const rise = clamp(mouth0[1] - g0[1], 0.1 * H * k, 0.32 * H * k);
+  const mouth0 = add(madd(madd(sh, out, 0.085 * q), fwd, 0.04 * q), [0, -0.03 * q, 0]);
+  const rise = clamp(mouth0[1] - g0[1], 0.1 * q, 0.3 * q);
   const m = [mouth0[0], g0[1] + rise, mouth0[2]];
-  const tip = add(madd(madd(g0, UP, -0.1 * H * k), out, -0.03 * H * k), [0, 0, 0.03 * H * k]);
+  const tip = add(madd(madd(g0, UP, -0.1 * q), out, -0.03 * q), [0, 0, 0.03 * q]);
   const pts = [
+    // the tail hooks back up
+    add(tip, [-s * 0.03 * q, 0.028 * q, 0.012 * q]),
     tip,
-    add(madd(g0, UP, -0.035 * H * k), [0, 0, 0.012 * H * k]),
-    add(lerp3(g0, m, 0.5), mul(out, 0.03 * H * k)),
+    add(madd(g0, UP, -0.035 * q), [0, 0, 0.012 * q]),
+    add(lerp3(g0, m, 0.5), mul(out, 0.03 * q)),
     m,
   ];
-  const n = R.r >= 3 ? 14 : R.r === 2 ? 9 : 4;
+  const n = R.r >= 3 ? 16 : R.r === 2 ? 10 : 4;
   const st = [];
+  const rad = (u) => q * mix(0.004, 0.047, Math.pow(clamp((u - 0.2) / 3.8, 0, 1), 1.45));
   for (let i = 0; i <= n; i++) {
-    const u = (3 * i) / n;
-    const r = H * k * mix(0.005, 0.042, Math.pow(i / n, 1.5));
-    st.push([u, r, r, 0, null, R.r >= 2 ? { n: 8, a: 0.07, ph: u * 2.2 } : null]);
+    const u = R.r >= 2 ? (4 * i) / n : 1 + (3 * i) / n;
+    let r = rad(u);
+    // two bands round the horn
+    if (R.r >= 3 && (i === Math.round(n * 0.55) || i === Math.round(n * 0.8))) r *= 1.13;
+    st.push([u, r, r, 0, null, R.r >= 2 ? { n: 9, a: 0.085, ph: u * 1.7 } : null]);
   }
   // a rolled lip round the mouth
-  if (R.r >= 2) st.push([3.02, H * k * 0.044, H * k * 0.044], [3.06, H * k * 0.041, H * k * 0.041]);
-  tube(g, F, pts, st, { seg: segN(R, 14, R.r === 1 ? 6 : 5), ref: mul(out, -1), startCap: 'pole', endCap: true, capRings: R.r >= 2 ? 2 : 1, cav: (u, a) => 0.1 });
-  // fruit and flowers heaped in the mouth
-  const mouth = pts[3];
-  const md = norm(sub(pts[3], pts[2]));
+  if (R.r >= 2) st.push([4.03, q * 0.053, q * 0.053], [4.07, q * 0.048, q * 0.048]);
+  tube(g, F, pts, st, { seg: segN(R, 14, R.r === 1 ? 6 : 5), ref: mul(out, -1), startCap: 'pole', endCap: true, capRings: R.r >= 2 ? 1 : 1, cav: (u, a) => (R.r >= 2 ? 0.1 + 0.3 * Math.max(0, -Math.cos(9 * a + u * 1.7)) : 0.1) });
+  // the harvest heaped in the mouth
+  const mouth = pts[4];
+  const md = norm(sub(pts[4], pts[3]));
   const rnd = prng(it.seed || 23);
-  const nF = R.r >= 3 ? 11 : R.r === 2 ? 6 : 1;
   if (R.r <= 1) {
-    blob(g, F, madd(mouth, md, 0.025 * H * k), [0.04 * H * k, 0.03 * H * k, 0.04 * H * k], { seg: 5, rings: 3 });
+    blob(g, F, madd(mouth, md, 0.03 * q), [0.05 * q, 0.04 * q, 0.05 * q], { seg: 5, rings: 3 });
     return;
   }
+  const hi = R.r >= 3;
   const X = perp(out, md), Z = cross(X, md);
-  for (let i = 0; i < nF; i++) {
-    const a = i * 2.4 + rnd();
-    const rr = Math.sqrt((i + 0.5) / nF) * 0.032 * H * k;
-    const p = madd(madd(madd(mouth, X, Math.cos(a) * rr), Z, Math.sin(a) * rr), md, H * k * (0.022 + 0.012 * rnd() - 0.016 * (rr / (0.032 * H * k))));
-    const big = i < 3;
-    const q = H * k * (big ? 0.018 + 0.005 * rnd() : 0.011 + 0.004 * rnd());
-    blob(g, F, p, [q, q * 0.92, q], { seg: R.r >= 3 ? 8 : 6, rings: R.r >= 3 ? 5 : 3, cav: 0.1 });
+  const P = (a, rr, up) => madd(madd(madd(mouth, X, Math.cos(a) * rr * q), Z, Math.sin(a) * rr * q), md, up * q);
+  const D = (a, tilt) => norm(add(md, mul(add(mul(X, Math.cos(a)), mul(Z, Math.sin(a))), tilt)));
+  // apples (a dimple at the stalk) and a pear
+  const apples = hi ? [[0.3, 0.02, 0.036, 0.024], [2.5, 0.03, 0.03, 0.021], [4.4, 0.028, 0.04, 0.022], [1.4, 0.012, 0.062, 0.02]] : [[0.3, 0.02, 0.036, 0.025], [3.0, 0.028, 0.034, 0.023]];
+  for (const [a, rr, up, r] of apples) {
+    const c = P(a + rnd() * 0.4, rr, up);
+    const d = D(a, 0.5);
+    const ax = [perp(X, d), d, cross(perp(X, d), d)];
+    blob(g, F, c, [r * q, r * q * 0.9, r * q], { seg: hi ? 8 : 6, rings: hi ? 5 : 4, axes: ax, cav: 0.08 });
+    if (hi) blob(g, F, madd(c, d, r * q * 0.86), [r * q * 0.28, r * q * 0.12, r * q * 0.28], { seg: 5, rings: 2, axes: ax, cav: 0.9 });
   }
-  // a bunch of grapes over the rim
-  const gp = madd(madd(mouth, Z, -0.04 * H * k), md, -0.01 * H * k);
-  const ng = R.r >= 3 ? 8 : 4;
-  for (let i = 0; i < ng; i++) {
-    const row = Math.floor(Math.sqrt(i * 2));
-    const p = madd(madd(gp, UP, -row * 0.012 * H * k), X, ((i % 3) - 1) * 0.01 * H * k);
-    blob(g, F, p, [0.008 * H * k, 0.008 * H * k, 0.008 * H * k], { seg: 5, rings: 3, cav: 0.25 });
+  {
+    const d = D(3.6, 0.9);
+    const c = P(3.6, 0.03, 0.03);
+    tube(g, F, [c, madd(c, d, 0.06 * q)], [[0, 0.021 * q, 0.021 * q], [0.45, 0.022 * q, 0.022 * q], [0.75, 0.013 * q, 0.013 * q], [1, 0.009 * q, 0.009 * q]], { seg: hi ? 8 : 6, ref: X, startCap: true, endCap: true, capRings: 1, cav: () => 0.08 });
   }
-  for (let i = 0; i < (R.r >= 3 ? 4 : 2); i++) {
-    const d = norm(add(md, mul(add(mul(X, Math.cos(i * 1.7)), mul(Z, Math.sin(i * 1.7))), 1.6)));
-    leaf(g, F, madd(mouth, md, 0.01 * H * k), d, perp(UP, d), H * k * 0.055, H * k * 0.024);
+  // a bunch of grapes hanging over the lip, outside and in front
+  {
+    const a = s > 0 ? 0.5 : 2.6;
+    const top = P(a, 0.046, 0.012);
+    const down = norm(add([0, -1, 0], mul(add(mul(X, Math.cos(a)), mul(Z, Math.sin(a))), 0.25)));
+    const gx = perp(X, down), gz = norm(cross(gx, down));
+    const rowsG = hi ? [3, 4, 4, 3, 2, 1] : [3, 3, 2, 1];
+    const l = 0.085 * q, br = l * 0.115;
+    rowsG.forEach((cnt, kk) => {
+      const t = (kk + 0.5) / rowsG.length;
+      const ring = cnt === 1 ? 0 : l * 0.2 * (1 - 0.6 * t);
+      const ph = kk * 0.9 + rnd();
+      for (let i = 0; i < cnt; i++) {
+        const an = ph + (i / cnt) * TAU;
+        const c = madd(madd(madd(top, down, l * (0.05 + 0.9 * t)), gx, Math.cos(an) * ring), gz, Math.sin(an) * ring);
+        blob(g, F, c, [br, br * 1.08, br], { seg: 5, rings: 3, axes: [gx, down, gz], cav: 0.25 + 0.3 * rnd() });
+      }
+    });
+  }
+  // flowers turned outwards, ears of wheat rising behind, vine leaves over the lip
+  const fl = hi ? [[1.9, 0.036, 0.03], [5.4, 0.034, 0.034]] : [[1.9, 0.036, 0.03]];
+  for (const [a, rr, up] of fl) flowerHead(g, F, P(a, rr, up), D(a, 1.3), 0.024 * q, R, rnd);
+  const ears = hi ? [[2.2, 0.35], [3.3, 0.2], [4.1, 0.5]] : [[2.6, 0.3]];
+  for (const [a, tilt] of ears) wheatEar(g, F, P(a, 0.015, 0.02), D(a, tilt), 0.15 * q * (0.85 + 0.3 * rnd()), R, rnd);
+  for (let i = 0; i < (hi ? 5 : 3); i++) {
+    const a = i * 1.3 + 0.9;
+    const d = D(a, 2.2);
+    leaf(g, F, P(a, 0.03, 0.006), d, perp(md, d), q * 0.07, q * 0.034, hi ? 5 : 4);
   }
 }
 

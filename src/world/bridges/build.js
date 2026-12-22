@@ -16,6 +16,12 @@
  * the deck, in absolute coordinates, so every tile of a long bridge computes the same spans and piers; each
  * tile builds only what lies inside it. How the bridge is dressed comes from types.js.
  *
+ * The draw spans (draw.js `DRAW_DECKS`) are laid out from that table instead, so that every tile agrees on the
+ * piers, and the lifting part of their deck is left out here: roadway, sides, underside, railings, lamp columns
+ * and the collision along them between the two ends of the span, plus the tail of roadway behind each pivot. The
+ * leaves are built by leaf.js and turned by the runtime (leaves.js). What stays fixed is built here: the two piers
+ * of the span up to the deck, the pit under each tail, the posts of the barriers.
+ *
  * Mesh layout: that of embankments/build.js (`Stone`): `aEmb` x = metres along the axis, y = KIND, z = metres
  * from the axis (footway slabs) or a random number.
  */
@@ -30,6 +36,8 @@ import { RAIL, POST, RAILINGS, PEDESTALS } from '../embankments/rules.js';
 import { inPolygon } from '../embankments/shore.js';
 import { SHORE_ZERO } from '../water/field.js';
 import { bridgeStyle, spanLayout, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
+import { drawDeck, drawLeaves, leafRest, PIT_DEPTH } from './draw.js';
+import { lampStations, barrierLines, PIT_WALL } from './leaf.js';
 
 /** Depth of the river bed below the water (terrain.js WATER_BED_DEPTH). */
 const BED_DEPTH = 1.4;
@@ -249,15 +257,17 @@ export function buildBridges(tile, opts) {
 
     // half-widths of the deck to the left and right of the axis, from cross-sections of the piece away from its
     // flared ends (rounded so that every tile of the bridge samples the water at the same places)
-    const { dl, dr } = crossSection(b, L, e0, n0, station, sd);
+    // a draw span: widths, water and piers come from the table, the same in every tile
+    const dd = drawDeck(b);
+    const { dl, dr } = dd ? { dl: dd.side[0], dr: dd.side[1] } : crossSection(b, L, e0, n0, station, sd);
     const hwL = Math.min(60, Math.max(2, Math.ceil(dl / 2) * 2));
     const hwR = Math.min(60, Math.max(2, Math.ceil(dr / 2) * 2));
     const hw = Math.max(hwL, hwR);
 
     // water under it, its name, and the style
-    const runs = b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
+    const runs = dd ? [[Math.max(0, dd.wet[0]), Math.min(L, dd.wet[1])]] : b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
     // the field test asks for a pixel of water: give that pixel back at both ends
-    if (fromField) for (const r of runs) (r[0] = Math.max(0, r[0] - 2)), (r[1] = Math.min(L, r[1] + 2));
+    if (fromField && !dd) for (const r of runs) (r[0] = Math.max(0, r[0] - 2)), (r[1] = Math.min(L, r[1] + 2));
     const wetLen = runs.reduce((a, r) => a + r[1] - r[0], 0);
     let waterName;
     if (runs.length) {
@@ -296,13 +306,27 @@ export function buildBridges(tile, opts) {
     }
     // from afar small bridges are a few pixels: leave them out (fewer draw calls for the tiles of the mid ring)
     if (!near && L * (dl + dr) < (b.k === 'foot' ? 1500 : 600)) continue;
-    let st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName, wetLen, dl + dr);
+    let st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName || (dd ? 'Нева' : undefined), wetLen, dl + dr);
     // a named scheme runs from the left (south or east) bank: mirror it when the axis starts on the right bank
     // (Trinity Bridge is mapped from the Petrograd end: without this its opening span stood at the wrong bank)
-    if (st.spans && !startsOnLeftBank(b.ax)) {
+    if (st.spans && !dd && !startsOnLeftBank(b.ax)) {
       st = { ...st, spans: st.spans.slice().reverse(), piers: st.piers && st.piers.slice().reverse(), draw: st.draw >= 0 ? st.spans.length - 1 - st.draw : st.draw };
     }
-    const { spans, piers } = runs.length ? layoutSpans(st, runs) : { spans: [], piers: [] };
+    // the lifting part: between the two ends of the draw span, and the tail of roadway behind each pivot
+    const leaves = dd ? drawLeaves(b.n, curb, waterLevel) : [];
+    const cutLo = dd ? Math.min(dd.at[0], dd.at[1]) : Infinity;
+    const cutHi = dd ? Math.max(dd.at[0], dd.at[1]) : -Infinity;
+    const tails = leaves.filter((l) => l.tail > 0).map((l) => ({ leaf: l, lo: Math.min(l.s0, l.s0 - l.sd * l.tail), hi: Math.max(l.s0, l.s0 - l.sd * l.tail) }));
+    const onLeaf = (s) => s > cutLo && s < cutHi;
+    const tailAt = (s) => tails.find((t) => s > t.lo && s < t.hi) || null;
+    // the piers that carry a pivot: granite up to the deck, in the outline of the deck above them
+    const pivotPiers = dd ? dd.piers.filter((p) => leaves.some((l) => Math.abs(l.s0 - p[0]) < 0.01 || Math.abs(l.s0 - p[1]) < 0.01)) : [];
+    const onPivotPier = (s) => pivotPiers.some((p) => s > p[0] && s < p[1]);
+    let { spans, piers } = runs.length && !dd ? layoutSpans(st, runs) : { spans: [], piers: [] };
+    if (dd) {
+      ({ spans, piers } = tableSpans(dd, runs[0]));
+      st = { ...st, draw: spans.findIndex((sp) => Math.abs(sp.a - cutLo) < 0.01 && Math.abs(sp.b - cutHi) < 0.01), leaves: leaves.length };
+    }
     const under = undersideFn(prof, st, spans, curb, waterLevel, piers);
     /** Underside approached from the side of `toward` (the function jumps at the span ends). */
     const underAt = (s, toward) => under(s + (toward > s ? 1e-3 : toward < s ? -1e-3 : 0));
@@ -343,6 +367,8 @@ export function buildBridges(tile, opts) {
       for (let k = 1; k < n; k++) levels.push(sp.a + ((sp.b - sp.a) * k) / n);
     }
     for (const p of piers) levels.push(p.a, p.b);
+    if (dd) levels.push(cutLo, cutHi);
+    for (const t of tails) levels.push(t.lo, t.hi);
     levels.sort((p, q) => p - q);
     const lv = levels.filter((v, k) => v > 0.05 && v < L - 0.05 && (k === 0 || v - levels[k - 1] > 0.05));
 
@@ -360,6 +386,8 @@ export function buildBridges(tile, opts) {
     // underside, facing down
     for (let t = 0; t < soup.length; t += 12) {
       const sc = (soup[t + 2] + soup[t + 6] + soup[t + 10]) / 3;
+      // the leaf has its own steel; under a tail is the open pit
+      if (dd && (onLeaf(sc) || onPivotPier(sc))) continue;
       const a = [soup[t], under3(t, sc), -soup[t + 1]];
       const c = [soup[t + 4], under3(t + 4, sc), -soup[t + 5]];
       const d = [soup[t + 8], under3(t + 8, sc), -soup[t + 9]];
@@ -373,7 +401,14 @@ export function buildBridges(tile, opts) {
     const kl = dl - footway - KERB_W;
     const kr = dr - footway - KERB_W;
     let top = soup;
-    if (footway) top = clipTrianglesByLevels(soup, 4, 3, [-kr - KERB_W, -kr, kl, kl + KERB_W]);
+    {
+      const across = footway ? [-kr - KERB_W, -kr, kl, kl + KERB_W] : [];
+      // beside a tail a strip of fixed deck stays on each wall of the pit
+      for (const t of tails) across.push(t.leaf.off - (t.leaf.hw - PIT_WALL), t.leaf.off + (t.leaf.hw - PIT_WALL));
+      across.sort((p, q) => p - q);
+      const lvD = across.filter((v, k) => k === 0 || v - across[k - 1] > 0.01);
+      if (lvD.length) top = clipTrianglesByLevels(soup, 4, 3, lvD);
+    }
     const allFoot = b.k === 'foot' || st.type === BRIDGE.CHAIN;
     const zoneOf = (d) => {
       if (!footway) return allFoot ? 1 : 0;
@@ -386,6 +421,11 @@ export function buildBridges(tile, opts) {
     for (let t = 0; t < top.length; t += 12) {
       const sc = (top[t + 2] + top[t + 6] + top[t + 10]) / 3;
       const dc = (top[t + 3] + top[t + 7] + top[t + 11]) / 3;
+      if (dd) {
+        if (onLeaf(sc)) continue;
+        const tl = tailAt(sc);
+        if (tl && Math.abs(dc - tl.leaf.off) < tl.leaf.hw - PIT_WALL) continue;
+      }
       const zone = zoneOf(dc);
       const lift = zone === 2 ? KERB_H : 0;
       const P = [];
@@ -460,7 +500,8 @@ export function buildBridges(tile, opts) {
       }
     }
     const lampAt = [];
-    if (st.lamp && r1 > r0) for (let s = r0 + st.lampPitch / 2; s < r1 - 2; s += st.lampPitch) lampAt.push(s);
+    if (st.lamp && dd) lampAt.push(...lampStations(dd, st.lampPitch).filter((s) => !(s > cutLo - 0.6 && s < cutHi + 0.6)));
+    else if (st.lamp && r1 > r0) for (let s = r0 + st.lampPitch / 2; s < r1 - 2; s += st.lampPitch) lampAt.push(s);
     const railRuns = [];
     const inset = def ? (def.post !== POST.BRG && def.post !== POST.NONE ? def.postW / 2 + 0.03 : 0.12) : 0.25;
 
@@ -501,6 +542,7 @@ export function buildBridges(tile, opts) {
           const s0 = sOf(t0);
           const s1 = sOf(t1);
           const sm = (s0 + s1) / 2;
+          if (dd && onLeaf(sm)) continue; // the side girders of the leaf
           const p0x = Ax + (Bx - Ax) * t0;
           const p0y = Ay + (By - Ay) * t0;
           const p1x = Ax + (Bx - Ax) * t1;
@@ -517,6 +559,22 @@ export function buildBridges(tile, opts) {
           const at = (P, y) => [P[0], y, P[2]];
           const hx = ox;
           const hz = -oy;
+          if (dd && onPivotPier(sm)) {
+            // the face of a pivot pier: granite from the bed to a plain band under the deck edge
+            const bed = waterLevel - BED_DEPTH;
+            const ua = Math.hypot(p0x - Ax, p0y - Ay);
+            const ub = Math.hypot(p1x - Ax, p1y - Ay);
+            stone.quad(at(P0, bed), at(P1, bed), at(P1, y1 - 0.45), at(P0, y0 - 0.45), hx, 0, hz, C_GRANITE, s0 + ua, s0 + ub, wallKind, rnd);
+            const q = near ? 0.1 : 0;
+            const Q0 = [p0x + ox * q, 0, -(p0y + oy * q)];
+            const Q1 = [p1x + ox * q, 0, -(p1y + oy * q)];
+            stone.quad(at(Q0, y0 - 0.45), at(Q1, y1 - 0.45), at(Q1, y1), at(Q0, y0), hx, 0, hz, C_GRANITE, s0, s1, KIND.PLAIN, rnd);
+            if (q) {
+              stone.quad(at(P0, y0 - 0.45), at(P1, y1 - 0.45), at(Q1, y1 - 0.45), at(Q0, y0 - 0.45), 0, -1, 0, C_GRANITE, s0, s1, KIND.PLAIN, rnd);
+              stone.quad(at(P0, y0), at(P1, y1), at(Q1, y1), at(Q0, y0), 0, 1, 0, C_GRANITE, s0, s1, KIND.PLAIN, rnd);
+            }
+            continue;
+          }
           const faceKind = isStone ? (span || runs.length ? wallKind : KIND.CANAL) : KIND.STEEL;
           const faceCol = isStone ? C_GRANITE : cFascia;
           if (band > 0 && Math.min(y0 - u0, y1 - u1) > band + corn + 0.1) {
@@ -541,8 +599,11 @@ export function buildBridges(tile, opts) {
         // railings only along the long sides of the deck
         const tdir = Math.abs(sB - sA) / len;
         if (!(tdir > 0.8) || !(r1 > r0)) continue;
-        const lo = Math.max(Math.min(sA, sB), r0);
-        const hi = Math.min(Math.max(sA, sB), r1);
+        const lo0 = Math.max(Math.min(sA, sB), r0);
+        const hi0 = Math.min(Math.max(sA, sB), r1);
+        // the railing of a draw span stops at the leaf and goes on beyond it
+        const pieces = dd && lo0 < cutHi && hi0 > cutLo ? [[lo0, Math.min(hi0, cutLo)], [Math.max(lo0, cutHi), hi0]] : [[lo0, hi0]];
+        for (const [lo, hi] of pieces) {
         if (hi - lo < 0.3) continue;
         let ta = (lo - sA) / (sB - sA);
         let tb = (hi - sA) / (sB - sA);
@@ -626,6 +687,7 @@ export function buildBridges(tile, opts) {
           const lx = Rx0 + (Rx1 - Rx0) * f - ox * 0.45;
           const ly = Ry0 + (Ry1 - Ry0) * f - oy * 0.45;
           posts.push(lx, deck(sl), -ly, dirX, -dirY, st.lamp, 0xffffff, 1);
+        }
         }
       }
     }
@@ -711,7 +773,9 @@ export function buildBridges(tile, opts) {
       const pl = dl + 0.4;
       const pr = dr + 0.4;
       const ce = Math.min(hl * 1.6, 3.5);
-      const topY = under(sc);
+      // a pier that carries a pivot is granite up to the deck, with the pit of the tail open in its top
+      const pivot = dd ? leaves.find((l) => Math.abs(l.s0 - p.a) < 0.01 || Math.abs(l.s0 - p.b) < 0.01) || null : null;
+      const topY = pivot ? Math.min(deck(p.a), deck(p.b)) - 0.35 : under(sc);
       const bed = waterLevel - BED_DEPTH;
       const poly = [
         [cx - tx * hl - nx * pr, cy - ty * hl - ny * pr],
@@ -733,6 +797,7 @@ export function buildBridges(tile, opts) {
         const l = Math.hypot(B[0] - A[0], B[1] - A[1]);
         stone.quad([A[0], bed, -A[1]], [B[0], bed, -B[1]], [B[0], topY, -B[1]], [A[0], topY, -A[1]], mx, 0, -my, C_GRANITE, u, u + l, wallKind, rnd);
         u += l;
+        if (pivot) continue;
         // the cap of the cutwaters (the middle is under the deck)
         const base = stone.v(mxc, topY, -myc, 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
         const ia = stone.v(A[0], topY, -A[1], 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
@@ -740,6 +805,57 @@ export function buildBridges(tile, opts) {
         // plan CCW is world clockwise seen from above when z = -y: wind so that the face looks up
         if (ccwPlan(poly)) stone.mb.tri(base, ia, ib);
         else stone.mb.tri(base, ib, ia);
+      }
+      if (pivot) {
+        // caps of the cutwaters and of the strip beside the deck only: the middle is the deck, and the pit
+        const capTri = (A, B, C) => triangle(stone, [A[0], topY, -A[1]], [B[0], topY, -B[1]], [C[0], topY, -C[1]], 0, 1, 0, C_GRANITE, 0, KIND.PLAIN, rnd);
+        capTri(poly[0], poly[1], poly[2]);
+        capTri(poly[3], poly[4], poly[5]);
+        for (const [e, o] of [
+          [pr, -1],
+          [pl, 1],
+        ]) {
+          const w0 = (e - 0.4 - PIT_WALL) * o;
+          const w1 = e * o;
+          const Q = (t, w) => [cx + tx * t + nx * w, cy + ty * t + ny * w];
+          const q = [Q(-hl, w0), Q(hl, w0), Q(hl, w1), Q(-hl, w1)];
+          capTri(q[0], q[1], q[2]);
+          capTri(q[0], q[2], q[3]);
+        }
+      }
+    }
+    // ---- the pits under the tails of the leaves, and the posts of the barriers
+    for (const t of tails) {
+      const l = t.leaf;
+      if (!inTile(l.px - e0, -l.pz - n0)) continue;
+      const W = (a, h, c) => [l.px + l.dx * a - l.dz * c - e0, l.py + h, l.pz + l.dz * a + l.dx * c + n0];
+      const cw = l.hw - PIT_WALL;
+      const a0 = -l.tail;
+      const fl = -PIT_DEPTH;
+      const cPit = C_GRANITE.map((v) => Math.round(v * 0.42));
+      const U = [l.dx, 0, l.dz];
+      const K = [-l.dz, 0, l.dx];
+      const r0 = leafRest(l, a0, curb);
+      // back wall (the cut end of the fixed deck), front wall up to the hinge, side walls, floor
+      stone.quad(W(a0, fl, -cw), W(a0, fl, cw), W(a0, r0, cw), W(a0, r0, -cw), U[0], 0, U[2], cPit, 0, 2 * cw, KIND.PLAIN, rnd);
+      stone.quad(W(0, fl, -cw), W(0, fl, cw), W(0, -0.65, cw), W(0, -0.65, -cw), -U[0], 0, -U[2], cPit, 0, 2 * cw, KIND.PLAIN, rnd);
+      for (const o of [-1, 1]) {
+        stone.quad(W(a0, fl, cw * o), W(0, fl, cw * o), W(0, 0, cw * o), W(a0, r0, cw * o), -K[0] * o, 0, -K[2] * o, cPit, 0, l.tail, KIND.PLAIN, rnd);
+      }
+      stone.quad(W(a0, fl, -cw), W(0, fl, -cw), W(0, fl, cw), W(a0, fl, cw), 0, 1, 0, cPit, 0, l.tail, KIND.PLAIN, rnd);
+    }
+    for (const line of dd && near ? barrierLines(b.n, curb, waterLevel) : []) {
+      const l = line.leaf;
+      const W = (a, h, c) => [l.px + l.dx * a - l.dz * c - e0, h, l.pz + l.dz * a + l.dx * c + n0];
+      const mid = W(line.a, 0, 0);
+      if (!inTile(mid[0], -mid[2])) continue;
+      const cIron = lin(0x2a2d2e);
+      const cHead = lin(0x16181a);
+      for (const bm of line.booms) {
+        // a square post at the hinge of each boom; the ones at the kerbs carry the signal head
+        const hgt = bm.road ? 2.6 : 1.15;
+        box(stone, W, line.a, bm.c, 0.11, line.y, line.y + hgt, cIron, rnd);
+        if (bm.road) box(stone, W, line.a, bm.c, 0.3, line.y + 2.05, line.y + 2.5, cHead, rnd, 0.14);
       }
     }
     // abutment faces where a vault springs from the bank (a flat deck needs none: the bank wall is under it)
@@ -779,6 +895,40 @@ export function buildBridges(tile, opts) {
     bridges: infos,
     stats,
   };
+}
+
+/**
+ * Spans and piers of a draw span's bridge from its table (draw.js): the piers as given, the spans between them.
+ * @param {{piers: number[][]}} dd @param {[number, number]} run the stretch over water
+ */
+export function tableSpans(dd, run) {
+  const piers = dd.piers.filter((p) => p[1] > run[0] && p[0] < run[1]).map((p) => ({ a: p[0], b: p[1] }));
+  const spans = [];
+  let s = run[0];
+  for (const p of piers) {
+    if (p.a - s > 0.5) spans.push({ a: s, b: p.a });
+    s = p.b;
+  }
+  if (run[1] - s > 0.5) spans.push({ a: s, b: run[1] });
+  return { spans, piers };
+}
+
+/** An upright box of painted iron: half-size `r` across the leaf (and `ra` along it), from y0 to y1. */
+function box(stone, W, a, c, r, y0, y1, col, rnd, ra = r) {
+  const P = (da, dc, y) => W(a + da, y, c + dc);
+  const f = [
+    [-ra, -r, ra, -r],
+    [ra, -r, ra, r],
+    [ra, r, -ra, r],
+    [-ra, r, -ra, -r],
+  ];
+  const mid = P(0, 0, y0);
+  for (const [a0, c0, a1, c1] of f) {
+    const p0 = P(a0, c0, y0);
+    const p1 = P(a1, c1, y0);
+    stone.quad(p0, p1, P(a1, c1, y1), P(a0, c0, y1), (p0[0] + p1[0]) / 2 - mid[0], 0, (p0[2] + p1[2]) / 2 - mid[2], col, 0, 1, KIND.IRON, rnd);
+  }
+  stone.quad(P(-ra, -r, y1), P(ra, -r, y1), P(ra, r, y1), P(-ra, r, y1), 0, 1, 0, col, 0, 1, KIND.IRON, rnd);
 }
 
 /**

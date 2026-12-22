@@ -59,6 +59,8 @@ export const ARM = Object.freeze({
   CUP: 12,
   HANG: 13,
   GESTURE: 14,
+  /** The hand takes part in the act of the body (rig.js ACT): on an instrument, a rod, a lead, a phone held up. */
+  ACT: 15,
 });
 
 /** Kinds of people (life.md 6.1 and 6.5). */

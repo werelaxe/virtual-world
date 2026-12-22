@@ -283,6 +283,9 @@ export class Router {
    * @param {number} [opts.cx] centre of the simulated area (world x) @param {number} [opts.cz]
    * @param {number} [opts.radius] its radius, metres
    * @param {boolean} [opts.psv] may use bus lanes
+   * @param {(deOut: number) => number} [opts.weigh] the attraction of a way out in place of the class weight:
+   *   the traffic system gives the flow the street should carry (life.md §3.4) times how far it is from full,
+   *   so that the cars spread over the streets as the real traffic does instead of crowding the widest one
    * @returns {number} the next directed edge; -1 when the vehicle leaves the city here (BORDER node) or is stuck
    */
   nextRandom(de, u, opts) {
@@ -324,11 +327,12 @@ export class Router {
         tz = dz / d;
       }
     }
+    const weigh = opts && opts.weigh ? opts.weigh : null;
     let total = 0;
     for (let i = 0; i < n; i++) {
       const o = _cand[i];
       const rank = g.classRank[g.edgeClass[o >> 1]];
-      let w = level === 2 ? RANK_WEIGHT[rank] || 1 : 1; // graphs without road classes: all equal
+      let w = level === 2 ? (weigh ? weigh(o) : RANK_WEIGHT[rank] || 1) : 1; // graphs without road classes: all equal
       const t = g.turn(de, o);
       if (Math.abs(t) < 0.5) w *= rank >= rankIn ? 3 : 1.5;
       else if (t < 0) w *= 0.7;

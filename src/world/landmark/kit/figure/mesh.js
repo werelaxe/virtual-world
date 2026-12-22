@@ -316,7 +316,8 @@ export function chainAt(pts, u) {
  * hair, the horn of plenty. `at` lists the ring stations `[u, rx, rz, off?, bulge?]`: `u` runs 0 .. pts.length-1
  * along the chain (1 = the second joint), `rx` the radius across, `rz` the radius towards `ref` (the front of the
  * limb), `off` shifts the ring centre towards `ref` (a calf swells backwards with a negative `off`), `bulge`
- * (`[angleDeg, amount, width]`) adds a bump at that angle round the ring (0 = towards `ref`; a kneecap), `lobes`
+ * (`[angleDeg, amount, width]`, or a list of them) adds a bump at that angle round the ring (0 = towards `ref`;
+ * a kneecap, the muscles of a limb), `lobes`
  * (`{ n, a, ph }`) ripples the ring into `n` folds of relative depth `a`.
  * `seg` points round; `startCap` / `endCap`: close the ends with a rounded cap (`true`) or a pole (`'pole'`).
  * `cav(u, a)` optional cavity per station `u` and angle `a`.
@@ -370,11 +371,17 @@ export function tube(g, F, pts, at, o = {}) {
         rz *= f;
       }
       if (s.bulge && (rx > 0 || rz > 0)) {
-        let d = Math.abs(((a / DEG - s.bulge[0] + 540) % 360) - 180);
-        const w = s.bulge[2] || 50;
-        const b = d < w ? s.bulge[1] * (0.5 + 0.5 * Math.cos((Math.PI * d) / w)) : 0;
-        rx += b;
-        rz += b;
+        // one bump or a list of them (the muscles of a limb)
+        const list = Array.isArray(s.bulge[0]) ? s.bulge : [s.bulge];
+        for (const bl of list) {
+          const d = Math.abs(((a / DEG - bl[0] + 540) % 360) - 180);
+          const w = bl[2] || 50;
+          if (d < w) {
+            const b = bl[1] * (0.5 + 0.5 * Math.cos((Math.PI * d) / w));
+            rx += b;
+            rz += b;
+          }
+        }
       }
       ring.push(madd(madd(c, A, rx * Math.sin(a)), B, rz * Math.cos(a)));
       cr.push(o.cav ? o.cav(s.u, a) : 0);

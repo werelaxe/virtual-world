@@ -4,9 +4,28 @@
  * and a seat. Everything is drawn in the frame of the figure: origin between the feet, +y up, +z front.
  */
 import { Finish, TAU, add, madd, mv, tube, blob, prng } from './mesh.js';
-import { resOf, resTable, skeleton, torso, neck, arm, leg, hand, foot, head, hair, headdress } from './body.js';
+import { resOf, resTable, skeleton, torso, neck, arm, leg, hand, foot, head, headdress } from './body.js';
 import { skirt, girdle, bodiceCloth, mantle, cloak, coatTop } from './drapery.js';
 import { holdItem, itemHand, rod, lathe, cuboid } from './attributes.js';
+import { carvedHead, faceParams } from './head.js';
+import { carvedHair, hairSpec, beardSpec, hidesEars } from './hair.js';
+import { dressOf, overfold, armDrape, cuirassTrim, epaulettes, orderSash, orderStar, standCollar, jabot, lapels, cuffs, bootCuffs } from './garments.js';
+
+/**
+ * The head of a figure or a bust with its hair, beard and headdress. At medium and high detail the carved head
+ * of head.js and the hair of hair.js; at the low step one surface with the hair on it.
+ */
+function headAndHair(g, F, S, R, o, dflt) {
+  const hd = o.headdress || (o.helmet ? 'helmet' : null);
+  const hs = hairSpec(o.hair ? o : { ...o, hair: dflt }, S);
+  const bs = beardSpec(o);
+  if (R.r >= 2) {
+    const worn = hd === 'helmet' ? null : hs;
+    const hf = carvedHead(g, F, S, R, { face: faceParams(o, S), covered: !!worn || hd === 'helmet', ears: !(hidesEars(worn) || hd === 'helmet' || hd === 'veil') });
+    carvedHair(g, F, S, R, hf, worn, bs, { moustache: o.moustache, seed: o.seed });
+  } else head(g, F, S, R, { hair: hd === 'helmet' || !hs ? null : hs.low, beard: bs ? bs.low : null, headdress: hd });
+  if (hd) headdress(g, F, S, R, hd, { hair: hs ? hs.low : 'bald' });
+}
 
 /** Pose of a child (a putto) standing by the figure; the arm on its side reaches up to her hand. */
 const CHILD_POSE = { armR: [12, 60, 25], armL: [12, 60, 25], legR: [0, 0, 4], legL: [10, 18, 6], look: 10, bow: -6 };
@@ -17,14 +36,22 @@ const CHILD_POSE = { armR: [12, 60, 25], armL: [12, 60, 25], legR: [0, 0, 4], le
  * @param {import('../geo.js').Geo} g
  */
 export function drawFigure(g, o, P) {
+  o = dressOf(o);
   const H = o.h || 2;
   const r = Math.max(0, resOf(g, o.detail));
   const R = resTable(g, r);
   const F = new Finish(g, H, o.finish !== false);
-  let robe = o.robe === undefined ? 'long' : o.robe;
+  // the robe: a name, or `{ kind, cling, deep, folds, lean, blow, hem }`
+  const ro = o.robe && typeof o.robe === 'object' ? o.robe : {};
+  let robe = o.robe === undefined ? 'long' : typeof o.robe === 'object' ? o.robe.kind || 'long' : o.robe;
   if (robe === true) robe = 'long';
   if (robe === false) robe = 'none';
+  const cassock = robe === 'cassock';
+  if (cassock) robe = 'long';
   const coat = robe === 'coat';
+  const co = coat && o.coat && typeof o.coat === 'object' ? o.coat : {};
+  const cut = coat ? co.cut || 'frock' : null;
+  const armor = o.armor ? (typeof o.armor === 'object' ? o.armor : {}) : null;
   const fem = !!o.female;
   const seed = (o.seed >>> 0) || 1;
   // hands first: the shape of a hand turns its palm
@@ -41,51 +68,96 @@ export function drawFigure(g, o, P) {
   let sk = null;
   let cloth = null;
   let y0 = 0.46;
+  const breeches = cut === 'justaucorps';
+  const legCloth = coat ? (breeches ? 0.006 : 0.019) : 0;
+  const waist = robe === 'long' ? (fem && !cassock ? 0.69 : 0.62) : 0.6;
   if (robe === 'long' || robe === 'short' || coat) {
-    sk = skirt(g, F, S, R, coat ? 'coat' : robe, { seed, fur: o.fur, trousers: coat ? 0.019 : 0, coatLen: o.coatLen, hem: o.hem });
+    sk = skirt(g, F, S, R, coat ? 'coat' : robe, {
+      seed,
+      fur: o.fur,
+      trousers: legCloth,
+      open: co.open !== undefined ? co.open : o.fur ? 0.27 : cut === 'uniform' ? 0.05 : cut === 'justaucorps' ? 0.2 : 0.1,
+      coatLen: o.coatLen !== undefined ? o.coatLen : co.len !== undefined ? co.len : cut === 'uniform' ? 0.4 : cut === 'justaucorps' ? 0.29 : undefined,
+      hem: ro.hem !== undefined ? ro.hem : o.hem,
+      cling: ro.cling !== undefined ? ro.cling : o.cling,
+      deep: ro.deep !== undefined ? ro.deep : cut === 'justaucorps' ? 1.7 : cassock ? 0.8 : undefined,
+      folds: ro.folds,
+      lean: ro.lean,
+      blow: ro.blow,
+      flare: cut === 'justaucorps' ? 0.16 : cassock ? 0.1 : undefined,
+      waist: cassock ? waist : undefined,
+    });
     y0 = Math.max(0.46, sk.yTop / H - 0.035);
     if (coat) y0 = 0.46;
-    cloth = bodiceCloth(S, R, { girdle: robe === 'long' ? (fem ? 0.69 : 0.62) : 0.6, coat, seed: seed + 3 });
+    if (!armor) cloth = bodiceCloth(S, R, { girdle: waist, coat: coat || cassock, seed: seed + 3 });
   }
-  torso(g, F, S, R, { y0, cloth, coat });
-  if (robe === 'long') girdle(g, F, S, R, (fem ? 0.69 : 0.62) * H, { knot: fem, r: fem ? 0.005 : 0.006 });
-  else if (robe === 'short') girdle(g, F, S, R, 0.6 * H, { r: 0.006 });
+  if (armor) torso(g, F, S, R, { y0: Math.min(y0, 0.54), shell: armor.shell === undefined ? 0.008 : armor.shell });
+  else torso(g, F, S, R, { y0, cloth, coat });
+  const over = o.overfold && robe === 'long' ? overfold(g, F, S, R, { ...(o.overfold === true ? {} : o.overfold), seed }) : null;
+  if (armor) {
+    cuirassTrim(g, F, S, R, sk, { ...armor, shell: armor.shell === undefined ? 0.008 : armor.shell });
+    if (armor.belt !== false) girdle(g, F, S, R, 0.655 * H, { knot: true, r: 0.0055, ease: 0.017 });
+  } else if (cassock) girdle(g, F, S, R, waist * H, { r: 0.0045, ease: 0.014 });
+  else if (robe === 'long') {
+    if (!over) girdle(g, F, S, R, waist * H, { knot: fem, r: fem ? 0.005 : 0.006 });
+  } else if (robe === 'short') girdle(g, F, S, R, 0.6 * H, { r: 0.006 });
   else if (coat) girdle(g, F, S, R, 0.6 * H, { r: 0.004, ease: 0.016 });
-  if (coat) coatTop(g, F, S, R, { fur: o.fur });
+  if (coat) {
+    const uni = cut === 'uniform';
+    const collar = co.collar || (uni ? 'stand' : cut === 'justaucorps' ? 'none' : 'lapel');
+    // a fur coat keeps its thick fur collar; a cloth coat has a cut collar and lapels
+    // a fur coat keeps its thick fur collar, and so does every coat at the cheap levels; a cloth coat seen close
+    // has a cut collar, lapels and a cravat
+    const cutCollar = collar === 'lapel' && !o.fur && r >= 2;
+    coatTop(g, F, S, R, { fur: o.fur, collar: collar === 'lapel' && !cutCollar ? 'lapel' : 'none', buttons: co.buttons !== undefined ? co.buttons : uni ? 2 : 1, buttonsTo: cut === 'justaucorps', neckcloth: collar === 'lapel' && !cutCollar });
+    if (cutCollar) lapels(g, F, S, R, {});
+    if (collar === 'stand') standCollar(g, F, S, R);
+    if (cut === 'justaucorps' || co.jabot) jabot(g, F, S, R, { seed });
+  }
+  if (cassock) standCollar(g, F, S, R, { gap: 0.06, h: 0.012 });
+  // trim worn over any dress: epaulettes, the ribbon and the star of an order
+  const trim = { epaulettes: co.epaulettes, sash: co.sash, star: co.star, ...(o.epaulettes !== undefined ? { epaulettes: o.epaulettes } : null), ...(o.sash !== undefined ? { sash: o.sash } : null), ...(o.star !== undefined ? { star: o.star } : null) };
+  const tOff = coat ? 0.013 : 0.008;
+  if (trim.sash) orderSash(g, F, S, R, { over: trim.sash === true ? 'R' : trim.sash, off: tOff });
+  if (trim.star) orderStar(g, F, S, R, { ...(trim.star === true ? {} : trim.star), off: tOff });
 
   // ----------------------------------------------------------------------------------- legs and feet
   const legsShown = robe !== 'long';
+  const boot = o.boots ? 0.007 : 0;
   for (const side of [-1, 1]) {
-    if (legsShown) leg(g, F, S, R, side, { trousers: coat ? 0.019 : 0, from: robe === 'none' ? 0 : 0.3 });
-    const shoe = coat || o.shoes;
-    const sandal = !shoe && (o.sandals || (o.sandals === undefined && robe === 'short'));
+    if (legsShown) leg(g, F, S, R, side, { trousers: legCloth, trTo: breeches ? 1.08 : 0, boot, from: robe === 'none' ? 0 : 0.3 });
+    const shoe = coat || o.shoes || o.boots || cassock;
+    const sandal = !shoe && (o.sandals || (o.sandals === undefined && (robe === 'short' || !!armor)));
     if (robe === 'long') {
       // under a long robe only the toes show: cheap feet unless the statue is walked up to
       if (r >= 1) foot(g, F, S, r >= 2 ? R : { ...R, r: 0 }, side, { shoe, sandal });
-    } else foot(g, F, S, R, side, { shoe, sandal });
+    } else foot(g, F, S, R, side, { shoe, sandal, buckle: breeches });
   }
+  if (o.boots && legsShown) bootCuffs(g, F, S, R);
 
   // ------------------------------------------------------------------------------------------ arms
-  const sleeve = coat
-    ? { sleeve: 0.012, sleeveTo: 3, sleeveFolds: r >= 2, cuff: 0.004, coat: true }
-    : robe === 'long'
-      ? { sleeve: 0.006, sleeveTo: fem ? 1.6 : 1.45, sleeveFolds: r >= 2 }
-      : robe === 'short'
-        ? { sleeve: 0.006, sleeveTo: 1.35, sleeveFolds: r >= 2 }
-        : {};
+  const bareArms = o.sleeves === false || !!armor;
+  const sleeve = bareArms
+    ? {}
+    : coat
+      ? { sleeve: o.fur ? 0.011 : 0.0075, sleeveTo: 3, sleeveFolds: r >= 2, cuff: cut === 'justaucorps' ? (r >= 2 ? 0 : 0.012) : cut === 'uniform' ? 0.005 : 0.004, coat: true }
+      : cassock
+        ? { sleeve: 0.009, sleeveTo: 3, sleeveFolds: r >= 2, cuff: 0.003 }
+        : robe === 'long'
+          ? { sleeve: 0.006, sleeveTo: fem ? 1.6 : 1.45, sleeveFolds: r >= 2 }
+          : robe === 'short'
+            ? { sleeve: 0.006, sleeveTo: 1.35, sleeveFolds: r >= 2 }
+            : {};
   for (const side of [-1, 1]) {
     arm(g, F, S, R, side, sleeve);
     hand(g, F, S, R, side, shapes[side]);
   }
+  if ((cut === 'justaucorps' || co.cuffs) && r >= 2) cuffs(g, F, S, R, co.cuffs && typeof co.cuffs === 'object' ? co.cuffs : {});
+  if (trim.epaulettes) epaulettes(g, F, S, R, trim.epaulettes === true ? {} : trim.epaulettes);
 
   // ----------------------------------------------------------------------------------------- head
   neck(g, F, S, R, { coat });
-  const hairStyle = o.hair || (o.child ? 'curls' : fem ? 'bun' : o.helmet || o.headdress === 'helmet' ? 'short' : 'curls');
-  const beard = o.beard === true ? 'short' : o.beard || null;
-  const hd = o.headdress || (o.helmet ? 'helmet' : null);
-  const drawn = head(g, F, S, R, { hair: hd === 'helmet' ? null : hairStyle, beard, headdress: hd });
-  if (drawn || (r >= 2 && beard)) hair(g, F, S, R, { hair: drawn, beard });
-  if (hd) headdress(g, F, S, R, hd, { hair: hairStyle });
+  headAndHair(g, F, S, R, o, o.child ? 'curls' : fem ? 'bun' : o.helmet || o.headdress === 'helmet' ? 'short' : 'curls');
   if (o.halo) {
     const n = R.r >= 2 ? 24 : R.r === 1 ? 12 : 8;
     const c = add(S.headC, mv(S.Rc, [0, H * 0.008, -H * 0.05]));
@@ -101,11 +173,13 @@ export function drawFigure(g, o, P) {
   // ---------------------------------------------------------------------- the mantle and the cloak
   if (o.mantle) {
     const m = o.mantle === true ? {} : typeof o.mantle === 'string' ? { over: o.mantle } : o.mantle;
-    mantle(g, F, S, R, sk && !coat ? sk : null, { over: m.over || 'L', hem: m.hem, cascade: m.cascade, cascadeTo: m.cascadeTo, seed: (m.seed || seed) + 11 });
+    mantle(g, F, S, R, sk && !coat ? sk : null, { ...m, over: m.over || 'L', seed: (m.seed || seed) + 11 });
+    if (m.arm) armDrape(g, F, S, R, m.arm === 'R' ? -1 : 1, { vol: m.vol, to: m.armTo, seed: (m.seed || seed) + 13 });
   }
   if (o.cloak) {
     const c = o.cloak === true ? {} : o.cloak;
-    cloak(g, F, S, R, sk, { to: c.to, seed: (c.seed || seed) + 5 });
+    const cs = typeof o.cloak === 'string' ? { style: o.cloak } : c;
+    cloak(g, F, S, R, sk, { ...cs, seed: (cs.seed || seed) + 5 });
   }
 
   // ------------------------------------------------------------------------------- what it holds
@@ -207,12 +281,7 @@ export function drawBust(g, o, P) {
   const cloth = o.clothed ? bodiceCloth(S, R, { coat: o.clothed === 'coat', seed: (o.seed >>> 0) + 3 }) : null;
   torso(g, F, S, R, { y0: 0.64, cloth, capBottom: true, coat: o.clothed === 'coat' });
   neck(g, F, S, R, { coat: o.clothed === 'coat' });
-  const hairStyle = o.hair || (fem ? 'bun' : 'curls');
-  const beard = o.beard === true ? 'short' : o.beard || null;
-  const hd = o.headdress || (o.helmet ? 'helmet' : null);
-  const drawn = head(g, F, S, R, { hair: hd === 'helmet' ? null : hairStyle, beard, headdress: hd });
-  if (drawn || (r >= 2 && beard)) hair(g, F, S, R, { hair: drawn, beard });
-  if (hd) headdress(g, F, S, R, hd, { hair: hairStyle });
+  headAndHair(g, F, S, R, o, fem ? 'bun' : 'curls');
   if (o.drape && r >= 1) {
     // a fold of the mantle over the left shoulder, across the chest to the right
     const sp = (x, y, z) => S.spine([S.pivot[0] + x * H, y * H, z * H]);

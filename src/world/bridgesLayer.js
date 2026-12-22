@@ -17,16 +17,23 @@
  * b.get(112);                    // {id, n, water, type, struct, L, hw: [left, right], runs, spans, piers, draw, leaves, ax}
  * b.anchors('horse-tamer');      // [{bridge, name, kind, x, y, z, yaw, along, across}] world metres, loaded tiles
  * ctx.events.on('bridges:anchors', () => {...});   // the set of anchors changed
- * b.opening(112);                // 0..1 how far the draw span is up now (life.md 10.4 timetable; state only)
+ * b.opening(112);                // 0..1 how far the draw span is up now (life.md 10.4 timetable)
+ * b.closed('Дворцовый мост');     // true from 5 min before the leaves start to rise until they are down again
+ * b.leafAngle;                   // radians of a fully raised leaf
+ * b.draw;                        // the leaves at run time (bridges/leaves.js), or null
+ * ctx.events.on('bridges:draw', ({ name, phase }) => {...});   // warning | rising | open | lowering | down
  * ```
- * The drawbridge state follows the timetable of life.md 10.4 by `ctx.env.time` / `dayOfYear`; the leaves are not
- * drawn raised yet (the deck stays down), so it is for boats, traffic and crowds to read.
+ * The drawbridges follow the timetable of life.md 10.4 by `ctx.env.time` / `dayOfYear` (bridges/schedule.js).
+ * The lifting part of each deck is not in the tile mesh: it is a leaf of its own (bridges/draw.js for the
+ * geometry, bridges/leaf.js for the mesh, bridges/leaves.js for everything at run time: turning, what rides on
+ * the leaf, ground and collision, barriers, lights).
  */
 import { Mesh, Group } from 'three';
 import { geometryFromMeshData } from './meshdata.js';
 import { getRailings } from './embankments/railings.js';
 import { stoneBatches, midStoneObject, disposeMidStone } from './embankments/midBatch.js';
-import { drawOpening, LEAF_ANGLE } from './bridges/schedule.js';
+import { drawOpening, drawClosed, LEAF_ANGLE } from './bridges/schedule.js';
+import { DrawBridges } from './bridges/leaves.js';
 
 /** Metres of shore field sent around a tile: enough for the far end of the longest bridge. */
 const FIELD_MARGIN = 700;
@@ -104,6 +111,8 @@ class BridgesApi {
     this._info = new Map();
     /** @type {Map<string, Object[]>} anchors per built tile object */
     this._anchors = new Map();
+    /** The leaves at run time, or null when they could not be set up. @type {DrawBridges|null} */
+    this.draw = null;
   }
 
   /** What is known about a bridge (from any loaded tile of it), or null. */
@@ -118,6 +127,16 @@ class BridgesApi {
   opening(idOrName) {
     const name = typeof idOrName === 'string' ? idOrName : (this._info.get(idOrName) || {}).n;
     return drawOpening(name, this._env.time, this._env.dayOfYear);
+  }
+
+  /**
+   * Whether road and foot traffic may not enter the draw span of a bridge now: from 5 min before the leaves start
+   * to rise until they are fully down (false for bridges that do not open).
+   * @param {number|string} idOrName bridge id or `BridgePiece.n`
+   */
+  closed(idOrName) {
+    const name = typeof idOrName === 'string' ? idOrName : (this._info.get(idOrName) || {}).n;
+    return drawClosed(name, this._env.time, this._env.dayOfYear);
   }
 
   /** All bridges seen in loaded tiles. */
@@ -251,15 +270,26 @@ export default {
         },
       }),
     );
-    state = { railings, offs, ctx };
+    // the leaves of the drawbridges: on their own, a failure here leaves the bridges standing (with a gap)
+    let draw = null;
+    try {
+      draw = new DrawBridges(ctx, railings);
+      api.draw = draw;
+    } catch (err) {
+      console.warn('[bridges] drawbridges disabled:', err);
+    }
+    state = { railings, offs, ctx, draw };
   },
 
-  update() {
-    if (state) state.railings.update();
+  update(dt) {
+    if (!state) return;
+    if (state.draw) state.draw.update(dt);
+    state.railings.update();
   },
 
   dispose() {
     if (!state) return;
+    if (state.draw) state.draw.dispose();
     for (const off of state.offs) off();
     if (state.ctx.world.bridges) delete state.ctx.world.bridges;
     state = null;

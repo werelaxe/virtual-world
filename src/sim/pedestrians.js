@@ -25,6 +25,10 @@ import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from '.
 import { Crowd } from './people/crowd.js';
 import { Places } from './people/places.js';
 import { FEAT } from './people/model.js';
+import { GearRenderer } from './people/gearRender.js';
+import { GEAR, VARIANT } from './people/gear.js';
+import { ROLE, applyRole, roleKind } from './people/roles.js';
+import { ACT, lowSeat, hipDrop } from './people/rig.js';
 import { Rng, seedFrom } from '../core/rng.js';
 
 /** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
@@ -120,13 +124,40 @@ function defineSettings(settings) {
     default: true,
     presets: { low: false, medium: false, high: true, ultra: true },
   });
+  settings.define({
+    key: 'pedestrians.scenes',
+    label: 'Уличные сцены: сколько людей',
+    description: 'Музыканты со слушателями, художники, торговцы, очереди, свадьбы, рыбаки, террасы кафе, зрители разводки мостов (1 — как в жизни)',
+    category: CATEGORY,
+    type: 'range',
+    min: 0,
+    max: 1.5,
+    step: 0.05,
+    default: 1,
+    presets: { low: 0.5, medium: 0.8, high: 1, ultra: 1.2 },
+  });
+  settings.define({
+    key: 'pedestrians.gearDistance',
+    label: 'Уличные сцены: дальность вещей',
+    description: 'До этого расстояния видны мольберты, лотки, столики, инструменты, удочки, собаки на поводках',
+    category: CATEGORY,
+    type: 'range',
+    min: 40,
+    max: 300,
+    step: 10,
+    unit: 'м',
+    default: 160,
+    presets: { low: 80, medium: 120, high: 160, ultra: 220 },
+  });
 }
+
+const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 /** Turn a lineup entry into a figure record. */
 function lineupRecord(ctx, e, out, o, info) {
   const rng = new Rng(seedFrom('lineup', e.seed !== undefined ? e.seed : o));
   const w = { temp: e.temp !== undefined ? e.temp : 17, rain: e.rain || 0, snow: 0, sun: 0.5, school: true };
-  makeLook(rng, e.kind !== undefined ? e.kind : KIND.RESIDENT, w, out, o, info);
+  makeLook(rng, e.kind !== undefined ? e.kind : e.role ? roleKind(e.role, rng.next()) : KIND.RESIDENT, w, out, o, info);
   const L = LAYOUT;
   const g = ctx.world.ground;
   out[o + L.X] = e.x;
@@ -144,6 +175,16 @@ function lineupRecord(ctx, e, out, o, info) {
   if (ra === ARM.PHONE || ra === ARM.EAR || ra === ARM.PHOTO) out[o + L.FLAGS] = out[o + L.FLAGS] | FEAT.PHONE;
   if (e.flags !== undefined) out[o + L.FLAGS] = e.flags;
   if (e.height !== undefined) out[o + L.H] = e.height;
+  if (e.role) {
+    // a role of the street (roles.js): its clothes, hands and pose; `seat` a low seat's height in metres
+    const r = applyRole(out, o, e.role, rng, { temp: w.temp, seat: e.seat !== undefined ? lowSeat(e.seat) : undefined });
+    out[o + L.SIT] = r.act ? r.act : r.sit ? 1 : 0;
+    if (r.act || r.sit) out[o + L.SPEED] = e.role === ROLE.DOG_WALKER && pose === 'walk' ? out[o + L.SPEED] : 0;
+    info.umbrella = -1;
+  }
+  if (e.sit !== undefined) out[o + L.SIT] = e.sit;
+  if (e.lean !== undefined) out[o + L.LEAN] = e.lean;
+  if (e.lift) out[o + L.Y] += e.lift;
   return info;
 }
 
@@ -155,6 +196,7 @@ export default {
   async init(ctx) {
     defineSettings(ctx.settings);
     const renderer = new PeopleRenderer(ctx.scene, ctx.env.uniforms, 512);
+    const gear = new GearRenderer(ctx.scene, ctx.env.uniforms);
     const places = new Places(ctx);
     const crowd = new Crowd(ctx, places);
     const s = {
@@ -162,15 +204,33 @@ export default {
       renderer,
       places,
       crowd,
+      gear,
       lineup: null,
       lineupInfo: [],
+      lineupGear: null,
       off: [],
       ms: 0,
       prevWorld: ctx.world.pedestrians,
     };
     state = s;
     renderer.setCastShadows(ctx.settings.get('pedestrians.shadows'));
-    s.off.push(ctx.settings.onChange('pedestrians.shadows', (v) => renderer.setCastShadows(v)));
+    gear.setCastShadows(ctx.settings.get('pedestrians.shadows'));
+    s.off.push(
+      ctx.settings.onChange('pedestrians.shadows', (v) => {
+        renderer.setCastShadows(v);
+        gear.setCastShadows(v);
+      }),
+    );
+    // the meshes of the things people bring are built off the main thread; a kind needed before they arrive is
+    // built on the spot
+    if (ctx.workers && typeof ctx.workers.call === 'function') {
+      ctx.workers
+        .call('people.gear', {})
+        .then((models) => {
+          if (state === s && models) gear.setModels(models);
+        })
+        .catch(() => {});
+    }
     s.off.push(places.attach());
 
     const api = {
@@ -178,13 +238,19 @@ export default {
       ARM,
       FEAT,
       LAYOUT,
+      ROLE,
+      ACT,
+      GEAR,
+      VARIANT,
       renderer,
+      gear,
       crowd,
       places,
       /** Numbers for the debug overlay and the budget. */
       stats() {
         const r = renderer.stats();
-        return { ...crowd.stats(), ...r, ms: Math.round(s.ms * 1000) / 1000 };
+        const g = gear.stats();
+        return { ...crowd.stats(), ...r, draws: r.draws + g.draws, triangles: r.triangles + g.triangles, gear: g, ms: Math.round(s.ms * 1000) / 1000 };
       },
       /**
        * Show posed figures instead of the crowd, for looking at the models (null restores the crowd).
@@ -206,6 +272,12 @@ export default {
         s.lineup = data;
         return n;
       },
+      /**
+       * Things shown with the lineup: `[{ kind: GEAR.*, x, z, y?, yaw (compass degrees), ...put() parameters }]`.
+       */
+      lineupGear(list) {
+        s.lineupGear = list || null;
+      },
       /** People within `r` of a point: fills `out` with agent indices, returns the count. */
       near(x, z, r, out) {
         return crowd.near(x, z, r, out);
@@ -219,13 +291,50 @@ export default {
     if (!s) return;
     const t0 = performance.now();
     const R = s.renderer;
+    s.gear.begin();
     if (s.lineup) {
       writeLineup(s, dt);
+      if (s.lineupGear) {
+        const g = ctx.world.ground;
+        const o = lineupGearOpts;
+        for (const e of s.lineupGear) {
+          // `of`: the figure of the lineup that holds the thing (its place, facing, size and sitting);
+          // `_right`, `_fwd`, `_lift`: where the thing is in that figure's frame (metres at 1.75 m)
+          let x = e.x;
+          let z = e.z;
+          let yaw = (-(e.yaw || 0) * Math.PI) / 180;
+          let y = e.y !== undefined ? e.y : g ? g.heightAt(e.x, e.z) : 0;
+          let k = 1;
+          Object.assign(o, GEAR_DEFAULTS, e);
+          if (e.of !== undefined && e.of * STRIDE < s.lineup.length) {
+            const r = e.of * STRIDE;
+            x = s.lineup[r + LAYOUT.X];
+            y = s.lineup[r + LAYOUT.Y];
+            z = s.lineup[r + LAYOUT.Z];
+            yaw = s.lineup[r + LAYOUT.YAW];
+            k = s.lineup[r + LAYOUT.H] / 1.75;
+            y -= hipDrop(s.lineup[r + LAYOUT.SIT], k);
+            o.scale = k * (e.scale || 1);
+          }
+          const c = Math.cos(yaw);
+          const sn = Math.sin(yaw);
+          const bx = (e._right || 0) * k;
+          const bz = -(e._fwd || 0) * k;
+          s.gear.put(e.kind, x + c * bx + sn * bz, y + (e._lift || 0) * k, z - sn * bx + c * bz, yaw, o);
+        }
+      }
     } else {
+      const sc = s.crowd.scenes;
+      if (sc) {
+        sc.share = num(ctx.settings.get('pedestrians.scenes'), 1);
+        sc.distance = Math.min(num(ctx.settings.get('pedestrians.gearDistance'), 160), s.crowd.drawDist);
+      }
       s.crowd.update(dt);
       s.crowd.draw(R);
+      if (sc) sc.draw(s.gear);
     }
     R.commit();
+    s.gear.commit();
     const ms = performance.now() - t0;
     s.ms = s.ms * 0.95 + ms * 0.05;
   },
@@ -238,6 +347,7 @@ export default {
     s.crowd.dispose();
     s.places.dispose();
     s.renderer.dispose();
+    s.gear.dispose();
     if (s.ctx.world.pedestrians && s.ctx.world.pedestrians.renderer === s.renderer) s.ctx.world.pedestrians = s.prevWorld || null;
   },
 };
@@ -285,6 +395,9 @@ function writeLineup(s, dt) {
     if (info.umbrella >= 0 && data[o + L.SIT] < 0.5) writeUmbrella(R.umbrellas, data, o, info.umbrella);
   }
 }
+
+const GEAR_DEFAULTS = { scale: 1, tint: undefined, tint2: undefined, spin: 0, phase: 0, fade: 1, roll: 0, pitch: 0, aux: 0, stretch: 1, pose: 0, drop: 0 };
+const lineupGearOpts = {};
 
 /** Put the umbrella in the right hand of the figure at record `o`. */
 export function writeUmbrella(U, data, o, colour) {

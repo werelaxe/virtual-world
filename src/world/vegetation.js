@@ -12,11 +12,15 @@
  *   in season; the lawn colour of the ground follows the season and autumn leaves lie on it
  *   (vegetation/ground.js, a shader extension stacked on the shared land material).
  * - Hedges and hanging baskets (vegetation/hedges.js).
+ * - The green architecture of the formal gardens (vegetation/gardenworks.js, built per tile by
+ *   vegetation/treillage.js from the garden's plan): berceaux, lattice gates and domes, the basins of the fountains
+ *   with their water in season and their boarding in winter.
  *
  * Season: `ctx.env.dayOfYear` (setting `sky.day`), wind `ctx.env.uniforms.uWind`, snow cover `uSnow`.
  *
  * Settings («Графика»): `vegetation.treeDistance`, `vegetation.detailDistance`, `vegetation.modelDistance`,
- * `vegetation.treeDensity`, `vegetation.grassDistance`, `vegetation.grassDensity`, `vegetation.shadows`.
+ * `vegetation.treeDensity`, `vegetation.grassDistance`, `vegetation.grassDensity`, `vegetation.worksDistance`,
+ * `vegetation.shadows`.
  *
  * `ctx.world.vegetation`: see `VegetationApi` at the end of this file.
  */
@@ -27,6 +31,7 @@ import { bakeImpostors } from './vegetation/impostor.js';
 import { TreeRenderer } from './vegetation/trees.js';
 import { Grass } from './vegetation/grass.js';
 import { Hedges, Baskets } from './vegetation/hedges.js';
+import { GardenWorks } from './vegetation/gardenworks.js';
 import { applyGroundSeason } from './vegetation/ground.js';
 import { FAMILY, FAMILY_COUNT, SPECIES, foliage, seasonOf } from './vegetation/species.js';
 import { INSTANCE_STRIDE, INST } from './vegetation/classify.js';
@@ -111,6 +116,19 @@ const SETTINGS = [
     presets: { low: 0.4, medium: 0.7, high: 1, ultra: 1.4 },
   },
   {
+    key: 'vegetation.worksDistance',
+    label: 'Дальность садовых построек',
+    description: 'До этого расстояния видны трельяжные галереи, беседки, ворота боскетов и чаши фонтанов в садах',
+    category: 'Графика',
+    type: 'range',
+    min: 80,
+    max: 800,
+    step: 20,
+    unit: 'м',
+    default: 360,
+    presets: { low: 160, medium: 260, high: 360, ultra: 600 },
+  },
+  {
     key: 'vegetation.shadows',
     label: 'Тени деревьев',
     description: 'Деревья вблизи отбрасывают тени (кружевная тень листвы)',
@@ -166,6 +184,9 @@ export default {
     this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
     this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
     this.baskets = new Baskets({ parent: this.root, shared: this.shared });
+    this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null });
+    this.works.setDistance(settings.get('vegetation.worksDistance'));
+    this.works.setShadows(settings.get('vegetation.shadows'));
     this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
     // every vegetation draw (main and shadow passes) lands in the trees' frame counter: stats().lastFrame
     const counted = (mesh, per) => {
@@ -218,8 +239,12 @@ export default {
           baskets: res.baskets,
           lawns: res.lawns,
           holes: res.holes || [],
+          works: res.works || null,
+          ox: tile.i * T,
+          oz: -tile.j * T,
           stats: res.stats,
         };
+        self.works.add(entry);
         self._tiles.set(obj, entry);
         self._byKey.set(entry.key, entry);
         self._changed = true;
@@ -229,6 +254,7 @@ export default {
         const e = self._tiles.get(object);
         if (!e) return;
         self._tiles.delete(object);
+        self.works.remove(e);
         if (self._byKey.get(e.key) === e) self._byKey.delete(e.key);
         self._changed = true;
       },
@@ -255,11 +281,14 @@ export default {
       } else if (e.key === 'vegetation.shadows') {
         this.trees.setShadows(!!e.value);
         this.hedges.setShadows(!!e.value);
+        this.works.setShadows(!!e.value);
+      } else if (e.key === 'vegetation.worksDistance') {
+        this.works.setDistance(e.value);
       } else if (e.key === 'vegetation.grassDistance' || e.key === 'vegetation.grassDensity') {
         this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
       }
     });
-    // the statues of the landmark models: the trellis walls make a niche round each (vegetation/classify.js); the
+    // the statues of the landmark models: the trellis walls make room for each (vegetation/classify.js); the
     // landmark system starts after this one and says when it knows them
     const sendStatues = () => {
       const lm = ctx.world.landmarks;
@@ -289,7 +318,8 @@ export default {
           impostors: t.impostors,
           lod0: t.lod0,
           lod1: t.lod1,
-          triangles: self.trees.triangles() + self.grass.triangles() + self.hedges.triangles() + self.baskets.triangles(),
+          triangles: self.trees.triangles() + self.grass.triangles() + self.hedges.triangles() + self.baskets.triangles() + self.works.triangles(),
+          works: self.works.tiles.size,
           lastFrame: self.trees.lastFrame,
           hedges: self.hedges.count,
           baskets: self.baskets.count,
@@ -341,6 +371,7 @@ export default {
     const gy = ctx.world.ground ? ctx.world.ground.heightAt(cam.x, cam.z, cam.y) : 0;
     this.grass.update(this._tiles, cam, day, env, Number.isFinite(gy) ? gy : 0);
     this.hedges.update(this._tiles, cam, day, snow);
+    this.works.update(cam, day, snow);
     // baskets hang on lamp posts: none while no system draws the posts (street.md §6.3)
     this.baskets.posts = ctx.world.lampPosts || null; // `has(x, z)`: a post stands there (src/world/lamps.js)
     this.baskets.update(this._tiles, cam, day);
@@ -355,6 +386,7 @@ export default {
     if (this.grass) this.grass.dispose();
     if (this.hedges) this.hedges.dispose();
     if (this.baskets) this.baskets.dispose();
+    if (this.works) this.works.dispose();
     if (this.root) this.root.removeFromParent();
     for (const t of [this.leaves, this.bark, this.species && this.species.texture]) if (t) t.dispose();
     if (this.impostors) this.impostors.target.dispose();

@@ -9,6 +9,8 @@
  * - `clippedRows`: street names whose mapped tree rows are clipped lindens (Nevsky before Gostiny Dvor).
  */
 
+import { gardenPlan } from '../../cities/spb/landmarks/summer-garden/plan.js';
+
 /** Rectangle around a centre: half-lengths along a compass bearing and across it. */
 function rect(e, n, bearingDeg, halfLong, halfWide) {
   const b = (bearingDeg * Math.PI) / 180;
@@ -38,21 +40,24 @@ function disc(e, n, r, sides = 12) {
  * @property {number} [hedgeHeight] height of those hedges, metres (overrides the data's default 1.2)
  * @property {number} [minHeight] the old trees of the garden are at least this tall (the data's synthesised
  *   heights are generic)
+ * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
  */
 
-/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[]}>} */
+/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[]}>} */
 export const CITY_GARDENS = {
   spb: {
     gardens: [
       {
-        // landmarks.md §3.16: old lindens 20-26 m closing overhead, trellis walls about 3 m round the bosquets
+        // landmarks.md §3.16: old lindens 20-26 m closing overhead, their crowns lifted clear of the trellis walls
+        // round the bosquets (lattice to 2.2 m, the clipped linden behind it to about 2.6 m)
         id: 'summer-garden',
         name: 'Летний сад',
         ring: [927, 859, 1137, 945, 1223, 376, 1103, 368],
         mix: { lime: 0.82, oak: 0.07, maple: 0.07, elm: 0.04 },
         hedge: 'trellis',
-        hedgeHeight: 2.9,
+        hedgeHeight: 2.65,
         minHeight: 17,
+        liftCrowns: true,
       },
       {
         // street.md §11.4: clumps of very old oaks and lindens round a great lawn
@@ -99,14 +104,17 @@ export const CITY_GARDENS = {
       'Адмиралтейский проспект',
     ],
     clippedRows: ['Невский проспект'],
+    // the green architecture of the Summer Garden: `works` (treillage.js) and the stretches of mapped trellis they
+    // replace, `openings` (classify.js `cutOpening`)
+    ...gardenPlan(),
   },
 };
 
 /**
  * The keep-outs of the trellis walls (classify.js: `KEEP_STRIDE` floats each, e, n, front e, front n, width,
  * depth, planar metres) from the statue anchors of the landmark system (`ctx.world.landmarks.anchors('statue')`,
- * world metres, `yaw` radians from north, clockwise). The walls are set back behind them (landmarks.md §3.16: the
- * statues stand on the alley side, in front of the lattice; classify.js `setbacksNear`).
+ * world metres, `yaw` radians from north, clockwise). The walls make room for them (landmarks.md §3.16: the
+ * statues stand on the alley side, in front of the lattice or in a shallow niche of it; classify.js `clearZone`).
  * @param {{x: number, z: number, yaw: number, w: number, d: number}[]} anchors
  * @returns {number[]}
  */

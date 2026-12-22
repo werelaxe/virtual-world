@@ -14,13 +14,17 @@
  * Look: the griffins sit on their haunches facing across the water at the other pair, so that the chains leave
  * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark bronze-green `#3A4238` [E]; wings of
  * gilded copper `#D4AF37`, raised high. Height ≈ 2.6 m to the wing tips (bridge authority 2.4 m, Wikipedia 2.85 m).
- * Over each head a truncated sphere of milk glass with a bronze cap on a curved rod (street.md). The chains in
- * life are decorative: they reach the deck beam about a third of the way across.
+ * The beasts are carved by the beast kit (`kit/beast/`, through `seatedLion` with `wingMat`): a lioness's head
+ * with the ears laid back and a row of curls round the jaw, the mouth open on a round iron bar, wings in rows of
+ * feathers (scale coverts at the shoulder, long flight feathers swept up and back). Over each head a globe of
+ * milk glass under a gilded coronet on a gilded crook that rises from the crown (street.md; photographs after
+ * the restoration of 2019). The chains are iron bars linked by collars (`rods`); in life they are decorative
+ * and reach the deck beam about a third of the way across.
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, sidesOf, sideChains, chain, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /**
@@ -38,10 +42,8 @@ const PED = { top: 1.5, along: 1.7, across: 1.2 };
 /** Deck of the bridges layer: roadway y at the pedestals and at mid-span (the plank deck is humped). */
 const DECK = { end: 0.154, mid: 0.97 };
 /** Griffin height to the crown of the head (`ext/south-west/beasts.js` `seatedLion` with wings: the tips reach
- * ≈ 1.48 H, 2.7 m), and its shift forward on the pedestal that centres its footprint. */
-const H = 1.85, SHIFT = 0.09 * H;
-/** Mouth (start of the chains) and crown of the head (foot of the lamp bracket) in the griffin's frame. */
-const MOUTH = [0, 0.8 * H, 0.37 * H + SHIFT], CROWN = [0, 0.96 * H, 0.2 * H + SHIFT];
+ * ≈ 1.4 H, 2.6 m), and its shift on the pedestal that centres its footprint. */
+const H = 1.85, SHIFT = 0.005 * H;
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Крылатый лев»: the props layer would draw a statue on each. */
 const OSM_STATUES = [[504.38, -753.41], [502.41, -755.02], [517.41, -771.73], [519.25, -770.19]];
 
@@ -67,35 +69,48 @@ export const meta = {
 function materials(k) {
   return {
     iron: k.mat(k.KIND.bronze, '#3A4238'),
-    rod: k.M.iron,
-    chain: k.mat(k.KIND.iron, '#26292A'),
+    chain: k.mat(k.KIND.iron, '#3A3E3C'),
     gold: k.M.gold,
     glass: k.M.lamp,
-    cap: k.M.bronze,
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 }),
   };
 }
 
-/** Lamp over the head: a curved rod from the crown of the head, a milk-glass globe with a bronze cap. */
-function lamp(g, M) {
+/**
+ * The lamp over the head: a gilded crook rises from the crown between the ears, curls forward and carries a
+ * globe of milk glass under a gilded coronet. `c` = the crown of the head in the griffin's frame.
+ */
+function lamp(g, M, c) {
   if (g.far) return;
-  const y0 = CROWN[1] - 0.04, z0 = CROWN[2] - 0.05;
-  g.mat(M.rod);
-  g.tube({ path: [[0, y0, z0], [0, y0 + 0.28, z0 - 0.04], [0, y0 + 0.5, z0 + 0.04], [0, y0 + 0.6, z0 + 0.16]], r: 0.022, segments: g.seg(5, 3) });
-  const gy = y0 + 0.74, gz = z0 + 0.16;
-  g.mat(M.cap);
-  g.lathe({ profile: [[0.07, gy - 0.16], [0.09, gy - 0.13], [0.04, gy - 0.12]], z: gz, segments: g.seg(10, 6) });
+  const [, y0, z0] = c;
+  const R = 0.19; // the globe [E: about the width of the head]
+  const gy = y0 + 0.47, gz = z0 + 0.4;
+  g.mat(M.gold);
+  // the crook: a leaf at the root, a rod that thins towards the coronet
+  const path = [[0, y0 - 0.05, z0 - 0.03], [0, y0 + 0.2, z0 - 0.13], [0, y0 + 0.5, z0 - 0.14], [0, y0 + 0.74, z0], [0, y0 + 0.8, z0 + 0.2], [0, y0 + 0.74, z0 + 0.36], [0, gy + R + 0.05, gz]];
+  g.tube({ path, radii: [0.07, 0.058, 0.046, 0.038, 0.032, 0.03, 0.034], segments: g.seg(8, 4) });
+  if (g.near) {
+    g.push().at(0, y0 - 0.02, z0 - 0.03);
+    g.ball({ rx: 0.1, ry: 0.055, rz: 0.12, segments: 8, rings: 4 });
+    g.pop();
+  }
+  // the coronet on the globe: a flared band with a row of beads
+  g.lathe({ profile: [[R * 0.62, gy + R * 0.76], [R * 0.86, gy + R * 0.86], [R * 0.9, gy + R * 1.0], [R * 0.72, gy + R * 1.02], [R * 0.3, gy + R * 1.16], [0, gy + R * 1.2]], z: gz, segments: g.seg(14, 6) });
+  if (g.near) {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      g.ball({ r: 0.022, x: Math.sin(a) * R * 0.88, y: gy + R * 1.04, z: gz + Math.cos(a) * R * 0.88, segments: 5, rings: 3 });
+    }
+  }
   g.mat(M.glass);
-  // a sphere cut flat at the bottom
-  g.lathe({ profile: [[0.09, gy - 0.12], [0.14, gy - 0.07], [0.16, gy], [0.14, gy + 0.08], [0.09, gy + 0.13]], z: gz, segments: g.seg(12, 6) });
-  g.mat(M.cap);
-  g.lathe({ profile: [[0.1, gy + 0.12], [0.07, gy + 0.18], [0.02, gy + 0.22], [0.012, gy + 0.3], [0, gy + 0.3]], z: gz, segments: g.seg(10, 6) });
+  g.ball({ r: R, x: 0, y: gy, z: gz, segments: g.seg(16, 8), rings: g.seg(10, 5) });
 }
 
 export function build(k, env) {
   const g = k.geo(env);
   const M = materials(k);
   const frames = PEDESTALS.map((p) => frameOf(p, C));
+  let mouth = [0, 0.8 * H, 0.4 * H];
   for (const f of frames) {
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, M.granite, PED));
@@ -104,11 +119,12 @@ export function build(k, env) {
     g.push().at(0, 0, SHIFT);
     // the wings are gilded copper: an aimed spot at night (life.md §10.2 keeps them the brightest thing here)
     g.flood(1.3);
-    seatedLion(g, { h: H, tail: side, wingMat: M.gold });
+    const beast = seatedLion(g, { h: H, tail: side, wingMat: M.gold, detail: 'high', open: 14 });
     g.flood(1);
+    lamp(g, M, beast.crown);
     g.pop();
-    lamp(g, M);
     g.pop();
+    mouth = [0, beast.mouth[1], beast.mouth[2] + SHIFT - 0.03];
   }
   // the chains: out of the mouths, down to the deck beams outside the railing (the railing runs 0.3 m outside
   // the pedestal centres, see buildBridges)
@@ -116,8 +132,8 @@ export function build(k, env) {
     g.mat(M.chain);
     const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t) - 0.12;
     for (const s of sidesOf(PEDESTALS)) {
-      const paths = sideChains({ fa: frames[s.a], fb: frames[s.b], mouth: MOUTH, out: s.out, step: PED.across / 2 - 0.3 + 0.12, deck, reach: 0.3, sag: 0.25 });
-      for (const p of paths) chain(g, p, { link: 0.26, wire: 0.018 });
+      const paths = sideChains({ fa: frames[s.a], fb: frames[s.b], mouth, out: s.out, step: PED.across / 2 - 0.3 + 0.12, deck, reach: 0.3, sag: 0.16 });
+      for (const p of paths) rods(g, p, { link: 1.1, r: 0.03 });
     }
   }
   return g;

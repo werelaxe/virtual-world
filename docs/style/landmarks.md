@@ -1113,6 +1113,26 @@ attributions, descriptions, photos); Wikimedia Commons, `Category:Busts_in_Summe
 22.10.2024, 21.10.2025; dp.ru 23.04.2024; igardens.ru 19.10.2022; peterburg2.ru 22.10.2024;
 virtualrm.spb.ru/rmtour/kofejnyj-domik.html (the vases).
 
+**Green architecture as built (wave 4, `garden-fit`).** What stands where besides trees, walls and statues is the
+plan `src/cities/spb/landmarks/summer-garden/plan.js` (local frame of the model: +z to the Neva, +x to the Swan
+Canal); the vegetation system builds it per tile (`src/world/vegetation/treillage.js`, drawn by `gardenworks.js`).
+
+| thing | where (local x, z) | as built | mark |
+|---|---|---|---|
+| trellis walls | every mapped hedge of the garden | wall 0.9 m thick, linden to 2.65 m, a square lattice of laths (mesh 0.27 m, posts every 2.16 m, foot and cap rail) to 2.2 m in front; they stop the walker | lines [M], look [S: photos], sizes [E] |
+| statues and the walls | all 91 | a wall never crosses the trapezoid in front of a pedestal (0.45 m clear either side, 0.25 m behind, opening 1.5 : 1 for 2.3 m): a wall through it goes round the back as a shallow splayed niche, a mapped box loses its side walls, the side wall of a corner statue stays | rule [E] |
+| how the statues look | pairs at the mouth of an alley | out of their alley at the square or crossing, toed in 12°; pairs along a run face each other across it; busts in a mapped bay face its opening; the six philosophers face the Crown fountain | [S: photos of the Tsaritsyn and Gerbovy squares], the rest [E] |
+| Tsaritsyn square | fountain 21.2, −42.7, r 3.5 | round basin of black stone, chequered floor, tufa, one jet ≈ 3 m; the four square alcoves in the corners of the square (3 × 3 m, a bench in each) are green cabinets under lattice domes with gilded finials | place [M], look [S: photos], sizes [E] |
+| Gerbovy square | fountain 25.5, −93.1, r 5.7 | lobed basin of pink limestone with a wide coping, tufa, a jet ≈ 3.6 m and four small ones; on the four diagonals lattice gates into the bosquets: square posts 2.7 m with gilded balls, two leaves, wings sweeping down to the walls | place [M], look [S: photos], sizes [E] |
+| Third square, Pyramid | 29.5, −139.1 (r 4.2); 33.6, −185.1 (r 4.3) | an octagonal basin with one jet; a round basin with three stone steps, a jet on top and eight round it | place [M], shape of the Third **not verified** [E] |
+| Cross promenade (Крестовое гульбище) | round room at 46.7, −68.2 | four berceaux 2.4 m wide, walls 2.15 m, round vault to 3.35 m, diamond lattice 0.26 m with linden trained over it, portals with gilded finials; three end blind, the fourth leads to the north-east gate of the Gerbovy square; in the room the Nereid fountain (white basin r 2.5, a figure on a rock, four low jets) | lines [M], look [S: photo], sizes [E] |
+| Crown fountain, Aviary, Red garden | 95.4, −87.8; 52.6, −111.0; −0.3, −296.6 | white stepped basin with a ring of jets; dark round basin, one jet; plain grey basin, one jet | place [M], look of the last two [E] |
+| season of the fountains | all eight | water and jets 1 May – 15 October (days 121–288); dry for a week either side; boarded over with planks, a case round the middle piece, 24 October – 21 April, with the statues' cases | dates [S: the statues' calendar above], look [E] |
+| booths | at the gates of the Neva fence and four more | the mapped 2.3 m huts are dark-green plank booths under a pyramid roof | place [M], look [E] |
+
+Not built yet: the Coffee House, the Tea House and the Dovecote are still generic houses; the low lattice fences
+of the Karpiev and Menagerie ponds are drawn by the barriers system as iron fences.
+
 **Must get right.** (1) The Neva fence: black-and-gold lace between granite columns with vases. (2) White statues
 in green shade along straight alleys. (3) It is a garden of straight lines, not a park. (4) The small yellow
 Summer Palace at the corner by the water.

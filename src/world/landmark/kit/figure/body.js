@@ -11,6 +11,9 @@ import {
   DEG, TAU, add, sub, mul, madd, dot, cross, len, norm, perp, clamp, smooth, mix, rotX, rotY, rotZ, mm, mv, rotAxis,
   grid, tube, blob, prng,
 } from './mesh.js';
+import { carvedHead, faceParams, headDims } from './head.js';
+
+export { headDims };
 
 /* ---------------------------------------------------------------------------------- resolution */
 
@@ -54,12 +57,12 @@ function bend(d, b0, deg) {
 const TORSO = {
   y: [0.46, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.72, 0.76, 0.79, 0.81, 0.83, 0.85, 0.87],
   m: {
-    a: [0.03, 0.082, 0.095, 0.092, 0.082, 0.077, 0.082, 0.092, 0.1, 0.104, 0.1, 0.082, 0.046, 0.037],
+    a: [0.03, 0.082, 0.095, 0.092, 0.082, 0.077, 0.084, 0.095, 0.102, 0.106, 0.106, 0.099, 0.066, 0.037],
     f: [0.03, 0.05, 0.06, 0.066, 0.066, 0.062, 0.064, 0.07, 0.071, 0.063, 0.052, 0.042, 0.035, 0.033],
     b: [0.03, 0.055, 0.068, 0.07, 0.06, 0.054, 0.057, 0.062, 0.066, 0.064, 0.058, 0.048, 0.036, 0.033],
   },
   w: {
-    a: [0.03, 0.085, 0.1, 0.098, 0.082, 0.069, 0.072, 0.081, 0.087, 0.089, 0.086, 0.069, 0.039, 0.032],
+    a: [0.03, 0.085, 0.1, 0.098, 0.082, 0.069, 0.072, 0.082, 0.089, 0.094, 0.095, 0.088, 0.058, 0.032],
     f: [0.03, 0.05, 0.058, 0.062, 0.06, 0.054, 0.055, 0.058, 0.056, 0.05, 0.045, 0.037, 0.031, 0.029],
     b: [0.03, 0.06, 0.076, 0.075, 0.058, 0.05, 0.052, 0.055, 0.057, 0.055, 0.049, 0.041, 0.031, 0.029],
   },
@@ -78,6 +81,34 @@ function interp(ys, vs, y) {
 }
 
 /**
+ * The builds of a body: `brawn` (chest, back and shoulders), `limb` (thickness of arms and legs), `waist`
+ * (its width), `belly` (0 flat .. 1 a paunch), `sh` (width of the shoulders), `soft` (0 = muscles cut clear,
+ * 1 = smooth flesh). `build` of a figure is one of these names or such a record.
+ */
+export const BUILDS = Object.freeze({
+  normal: { brawn: 1, limb: 1, waist: 1, belly: 0, sh: 1, soft: 0.3 },
+  /** Hercules, the Dioscuri, an atlas. */
+  heroic: { brawn: 1.15, limb: 1.17, waist: 1.06, belly: 0, sh: 1.04, soft: 0 },
+  /** A slim body: Mercury, a nymph. */
+  slender: { brawn: 0.94, limb: 0.92, waist: 0.95, belly: 0, sh: 0.97, soft: 0.4 },
+  /** A boy or a girl nearly grown: narrow shoulders, thin limbs. */
+  youth: { brawn: 0.92, limb: 0.9, waist: 0.95, belly: 0, sh: 0.94, soft: 0.6 },
+  /** Soft and fleshy: Bacchus, a baroque goddess, a matron. */
+  full: { brawn: 1.02, limb: 1.08, waist: 1.12, belly: 0.45, sh: 1, soft: 0.9 },
+  /** A heavy man. */
+  stout: { brawn: 1.06, limb: 1.12, waist: 1.3, belly: 1, sh: 1.02, soft: 1 },
+  /** An old body: thin limbs, a slack belly, the ribs and collar bones showing. */
+  old: { brawn: 0.95, limb: 0.87, waist: 1.04, belly: 0.25, sh: 0.96, soft: 0.1 },
+});
+
+/** The build record of a figure option (`'heroic'`, `{ belly: 0.6 }`, undefined). */
+export function buildOf(b) {
+  if (!b) return BUILDS.normal;
+  if (typeof b === 'string') return BUILDS[b] || BUILDS.normal;
+  return { ...(BUILDS[b.type] || BUILDS.normal), ...b };
+}
+
+/**
  * The skeleton of a pose. `P` = the merged pose (`armR`, `armL`, `legR`, `legL`, `lean`, `twist`, `bow`, `look`,
  * `contra`, `hips`, `shoulders`, `weight`), `o` = the figure options. Returns joints in the figure frame and the
  * spine transform that bends upright torso points into the pose.
@@ -85,11 +116,11 @@ function interp(ys, vs, y) {
 export function skeleton(H, P, o) {
   const fem = !!o.female;
   const child = !!o.child;
-  // build: 'heroic' (Hercules, the Dioscuri) broadens the chest and thickens the limbs, 'slender' thins them
-  const brawn = o.build === 'heroic' ? 1.12 : o.build === 'slender' ? 0.93 : 1;
+  const bld = buildOf(o.build);
+  const brawn = bld.brawn;
   const astride = P.astride || (P.legR[0] > 40 && P.legR[2] > 15);
   const hipW = H * (astride ? (fem ? 0.092 : 0.082) : fem ? 0.066 : 0.06);
-  const shW = H * (fem ? 0.1 : 0.112) * (1 + (brawn - 1) * 0.6);
+  const shW = H * (fem ? 0.092 : 0.101) * (1 + (brawn - 1) * 0.6) * bld.sh;
   const footY = H * 0.035;
   let hipY = H * 0.5;
   const sitting = P.legR[0] > 50 && P.legL[0] > 50;
@@ -99,20 +130,23 @@ export function skeleton(H, P, o) {
   let ws = P.weight === 'R' ? -1 : P.weight === 'L' ? 1 : kR < kL - 3 ? -1 : kL < kR - 3 ? 1 : 0;
   let contra = P.contra;
   if (contra === undefined) contra = standing && ws && Math.abs(P.legL[0] - P.legR[0]) < 25 ? clamp(Math.abs(kL - kR) / 22, 0, 1) : 0;
-  const hipRoll = P.hips !== undefined ? P.hips : ws * 7 * contra;
+  const hipRoll = P.hips !== undefined ? P.hips : ws * 9.5 * contra;
   const shRoll = P.shoulders !== undefined ? P.shoulders : -hipRoll * 0.6;
-  const shiftX = ws * H * 0.018 * contra;
+  const shiftX = ws * H * 0.028 * contra;
   const Rp = rotZ(hipRoll);
   const legs = {};
   for (const side of [-1, 1]) {
     const L = side < 0 ? P.legR : P.legL;
-    const out = (L[2] || 0) * DEG;
+    // the leg that carries the weight stands under the body, not splayed
+    const out = ((L[2] || 0) - (side === ws ? 3.5 * contra : 0)) * DEG;
     const th = norm([side * Math.sin(out), -Math.cos(L[0] * DEG) * Math.cos(out), Math.sin(L[0] * DEG)]);
     const hip = add([shiftX, hipY, 0], mv(Rp, [side * hipW, 0, 0]));
     const knee = madd(hip, th, H * 0.235);
     // the knee folds back in the leg's own plane; a near-level thigh (sitting) is antiparallel to the fixed
     // backward hint, which would fold the shin up, so it takes the thigh turned 90° down about x instead
-    const sh = bend(th, L[0] > 65 ? [0, -th[2], th[1]] : [0, 0.15, -1], L[1]);
+    let sh = bend(th, L[0] > 65 ? [0, -th[2], th[1]] : [0, 0.15, -1], L[1]);
+    // a fourth number turns the shin about the thigh (degrees, + = the foot inwards): a rider's leg down a horse's side
+    if (L[3]) sh = mv(rotAxis(th, -side * L[3]), sh);
     const ankle = madd(knee, sh, H * 0.225);
     legs[side] = { hip, knee, ankle, th, sh, L };
   }
@@ -185,7 +219,7 @@ export function skeleton(H, P, o) {
     arms[side] = { sh, el, wr, hand, up, fo, pn, A };
   }
   return {
-    H, fem, child, brawn, astride, hipW, shW, footY, hipY, pivot, sitting, standing, ws, contra, hipRoll, shRoll,
+    H, fem, child, brawn, bld, limb: bld.limb, astride, hipW, shW, footY, hipY, pivot, sitting, standing, ws, contra, hipRoll, shRoll,
     lean, twist, rotAt, spine, Rc, Rh, neck, headC, legs, arms, P,
   };
 }
@@ -196,7 +230,7 @@ export function skeleton(H, P, o) {
  * Bumps of the torso surface: [x, y, side ('f' front | 'b' back), sigma x, sigma y above, below, amplitude];
  * `b` scales the pectorals and the shoulder blades (the build).
  */
-function torsoBumps(fem, clothed, r, b = 1) {
+function torsoBumps(fem, clothed, r, b = 1, cut = 1) {
   const B = [];
   if (fem) {
     for (const s of [-1, 1]) B.push([s * 0.047, 0.737, 'f', 0.036, 0.05, 0.03, clothed ? 0.026 : 0.031]);
@@ -204,7 +238,7 @@ function torsoBumps(fem, clothed, r, b = 1) {
     for (const s of [-1, 1]) B.push([s * 0.046, 0.515, 'b', 0.045, 0.05, 0.03, 0.03]);
   } else {
     // the pectorals: a full shelf with a firm lower edge
-    for (const s of [-1, 1]) B.push([s * 0.05, 0.748, 'f', 0.045, 0.04, clothed ? 0.022 : 0.016, (clothed ? 0.006 : 0.016) * b]);
+    for (const s of [-1, 1]) B.push([s * 0.05, 0.748, 'f', 0.045, 0.04, clothed ? 0.022 : 0.015, (clothed ? 0.006 : 0.016 + 0.004 * cut) * b]);
     if (!clothed) B.push([0, 0.6, 'f', 0.04, 0.06, 0.05, 0.007]);
     for (const s of [-1, 1]) B.push([s * 0.045, 0.515, 'b', 0.042, 0.05, 0.03, 0.024]);
   }
@@ -212,9 +246,19 @@ function torsoBumps(fem, clothed, r, b = 1) {
     for (const s of [-1, 1]) B.push([s * 0.055, 0.77, 'b', 0.035, 0.035, 0.035, 0.006 * b]);
     if (!clothed) B.push([0, 0.615, 'f', 0.007, 0.007, 0.007, -0.004]);
     if (!clothed && !fem) {
-      // the obliques swelling over the hip bones, the rectus between them
-      for (const s of [-1, 1]) B.push([s * 0.074, 0.565, 'f', 0.022, 0.03, 0.018, 0.007 * b]);
-      for (const s of [-1, 1]) B.push([s * 0.024, 0.655, 'f', 0.016, 0.03, 0.04, 0.004 * b]);
+      // the obliques swelling over the hip bones
+      for (const s of [-1, 1]) B.push([s * 0.074, 0.565, 'f', 0.022, 0.03, 0.018, (0.005 + 0.003 * cut) * b]);
+      // the rectus: three pairs of pads over the navel, one long pad under it
+      for (const s of [-1, 1]) {
+        for (const y of [0.692, 0.662, 0.632]) B.push([s * 0.022, y, 'f', 0.016, 0.012, 0.012, 0.0042 * cut * b]);
+        B.push([s * 0.02, 0.575, 'f', 0.018, 0.026, 0.03, 0.003 * cut * b]);
+        // the edge of the ribs, and the flank muscle under the arm
+        B.push([s * 0.066, 0.672, 'f', 0.02, 0.022, 0.02, 0.003 * cut * b]);
+      }
+    }
+    if (!clothed && fem) {
+      // a soft belly round the navel
+      B.push([0, 0.572, 'f', 0.045, 0.035, 0.035, 0.006]);
     }
   }
   return B;
@@ -228,17 +272,28 @@ function torsoBumps(fem, clothed, r, b = 1) {
 function torsoLines(fem, b = 1) {
   const L = [];
   for (const s of [-1, 1]) {
-    L.push([s * 0.088, 0.55, s * 0.02, 0.478, 0.007, -0.006 * b, 'f']);
+    L.push([s * 0.09, 0.552, s * 0.02, 0.478, 0.008, -0.0035 * b, 'f']);
+    // the collar bone, and the hollow over it
+    L.push([s * 0.01, 0.817, s * 0.092, 0.832, 0.0055, 0.0045, 'f']);
+    L.push([s * 0.03, 0.836, s * 0.075, 0.845, 0.008, -0.003, 'f']);
     if (!fem) {
       L.push([s * 0.012, 0.708, s * 0.088, 0.738, 0.007, -0.006 * b, 'f']);
       L.push([s * 0.012, 0.69, s * 0.072, 0.632, 0.008, -0.0028 * b, 'f']);
     }
   }
   if (!fem) {
-    L.push([0, 0.625, 0, 0.705, 0.005, -0.003 * b, 'f']);
-    L.push([-0.036, 0.664, 0.036, 0.664, 0.005, -0.002 * b, 'f']);
+    // the middle line of the belly and of the breast bone, the cuts across the rectus
+    L.push([0, 0.56, 0, 0.71, 0.005, -0.0032 * b, 'f']);
+    L.push([0, 0.715, 0, 0.8, 0.008, -0.003 * b, 'f']);
+    L.push([-0.04, 0.677, 0.04, 0.677, 0.0045, -0.0022 * b, 'f']);
+    L.push([-0.04, 0.647, 0.04, 0.647, 0.0045, -0.0022 * b, 'f']);
+  } else {
+    L.push([0, 0.6, 0, 0.7, 0.007, -0.0015, 'f']);
   }
   L.push([0, 0.53, 0, 0.8, 0.008, -0.005, 'b']);
+  // the cleft of the buttocks and the fold under each
+  L.push([0, 0.468, 0, 0.555, 0.007, -0.011, 'b']);
+  for (const s of [-1, 1]) L.push([s * 0.012, 0.487, s * 0.075, 0.492, 0.007, -0.004, 'b']);
   return L;
 }
 
@@ -248,9 +303,18 @@ function torsoLines(fem, b = 1) {
  */
 export function torsoShape(fem, a, y, b = 1) {
   const T = fem ? TORSO.w : TORSO.m;
+  const bn = typeof b === 'number' ? b : b.brawn;
   // a heroic build broadens the chest and the back, not the waist and the hips
-  const bw = 1 + (b - 1) * smooth(0.6, 0.74, y) * (1 - smooth(0.82, 0.86, y));
-  const A = interp(TORSO.y, T.a, y) * bw, F = interp(TORSO.y, T.f, y) * (1 + (bw - 1) * 0.5), Bk = interp(TORSO.y, T.b, y) * (1 + (bw - 1) * 0.6);
+  const bw = 1 + (bn - 1) * smooth(0.6, 0.74, y) * (1 - smooth(0.82, 0.86, y));
+  let A = interp(TORSO.y, T.a, y) * bw, F = interp(TORSO.y, T.f, y) * (1 + (bw - 1) * 0.5), Bk = interp(TORSO.y, T.b, y) * (1 + (bw - 1) * 0.6);
+  if (typeof b !== 'number') {
+    // the build: a thicker waist, a belly
+    const wz = Math.exp(-(((y - 0.63) / 0.09) ** 2));
+    A *= 1 + (b.waist - 1) * wz;
+    Bk *= 1 + (b.waist - 1) * 0.5 * wz;
+    F *= 1 + (b.waist - 1) * 0.6 * wz;
+    F += 0.03 * b.belly * Math.exp(-(((y - 0.6) / (y > 0.6 ? 0.085 : 0.06)) ** 2));
+  }
   const cz = interp(TORSO.y, TORSO.cz, y);
   const s = Math.sin(a), c = Math.cos(a);
   // a superellipse: squarer chest and shoulders than an ellipse
@@ -266,7 +330,7 @@ export function torsoShape(fem, a, y, b = 1) {
 function torsoPoint(fem, bumps, a, y, extra, lines, bw = 1) {
   const [x0, z0] = torsoShape(fem, a, y, bw);
   const c = Math.cos(a);
-  let d = 0;
+  let d = 0, gr = 0;
   for (const b of bumps) {
     const fw = b[2] === 'f' ? c : -c;
     if (fw <= 0) continue;
@@ -284,14 +348,19 @@ function torsoPoint(fem, bumps, a, y, extra, lines, bw = 1) {
       const q = Math.hypot(x0 - l[0] - ex * t, y - l[1] - ey * t) / l[4];
       // the groove fades out towards both of its ends
       const endF = smooth(0, 0.15, t) * smooth(1, 0.85, t);
-      if (q < 3) d += l[5] * Math.exp(-q * q) * smooth(0.2, 0.6, fw) * (0.3 + 0.7 * endF);
+      if (q < 3) {
+        const dd = l[5] * Math.exp(-q * q) * smooth(0.2, 0.6, fw) * (0.3 + 0.7 * endF);
+        d += dd;
+        if (dd < 0) gr -= dd;
+      }
     }
   }
   d += extra;
   // push along the outward direction of the section
+  void bw;
   const l = Math.hypot(x0, z0 - interp(TORSO.y, TORSO.cz, y)) || 1;
   const nx = x0 / l, nz = (z0 - interp(TORSO.y, TORSO.cz, y)) / l;
-  return [x0 + nx * d, y, z0 + nz * d];
+  return [x0 + nx * d, y, z0 + nz * d, gr];
 }
 
 /**
@@ -301,11 +370,15 @@ function torsoPoint(fem, bumps, a, y, extra, lines, bw = 1) {
 export function torso(g, F, S, R, o) {
   const H = S.H;
   const clothed = !!o.cloth;
-  const bw = S.brawn || 1;
-  const bumps = o.coat ? [] : torsoBumps(S.fem, clothed, R.r, bw);
+  const bw = S.bld || S.brawn || 1;
+  const bn = S.brawn || 1;
+  const cut = 1.15 - 0.75 * (S.bld ? S.bld.soft : 0.3);
+  const bumps = o.coat ? [] : torsoBumps(S.fem, clothed, R.r, bn, cut);
   // a bare torso at high detail is sampled finer, and carved with grooves
   const bare = !clothed && !o.coat && R.r >= 3;
-  const lines = bare ? torsoLines(S.fem, bw) : null;
+  // a muscle cuirass is the body again in bronze: `shell` (figure heights) outside it, the muscles cut sharper
+  const shell = o.shell || 0;
+  const lines = bare ? torsoLines(S.fem, bn * (shell ? 1.5 : cut * 1.25)) : null;
   const y0 = o.y0 || 0.46;
   let ys = R.torsoY;
   if (bare) {
@@ -332,11 +405,12 @@ export function torso(g, F, S, R, o) {
     for (let j = 0; j < U; j++) {
       const a = (j / U) * TAU;
       const cl = o.cloth ? o.cloth(a, y) : null;
-      const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : 0, lines, bw);
+      const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : shell ? (shell + 0.004 * smooth(0.62, 0.58, y)) * smooth(0.85, 0.835, y) : 0, lines, bw);
       // between the arms and the flanks, and under the breasts, less light reaches
       const side = Math.abs(Math.sin(a));
       let cv = (cl ? cl[1] : 0) + (y > 0.68 && y < 0.79 ? 0.25 * smooth(0.8, 1, side) : 0);
       if (S.fem && y > 0.685 && y < 0.72 && Math.cos(a) > 0.5) cv += 0.25;
+      if (p[3]) cv += 0.3 * clamp(p[3] / 0.004, 0, 1);
       row.push(S.spine([S.pivot[0] + p[0] * H, p[1] * H, p[2] * H]));
       cr.push(cv);
     }
@@ -360,7 +434,7 @@ export function torsoRadius(fem, a, y, b = 1) {
 /** Neck from the shoulders into the head. */
 export function neck(g, F, S, R, o) {
   const H = S.H;
-  const r = H * (S.fem ? 0.031 : 0.035) * (o.coat ? 1.05 : 1);
+  const r = H * (S.fem ? 0.029 : 0.0335) * (1 + ((S.limb || 1) - 1) * 0.6) * (o.coat ? 1.08 : 1);
   const a = S.spine([S.pivot[0], H * 0.82, -H * 0.004]);
   const b = add(S.neck, mv(S.Rh, [0, H * 0.04, H * 0.004]));
   const c = add(S.neck, mv(S.Rh, [0, H * 0.075, -H * 0.004]));
@@ -372,34 +446,56 @@ export function neck(g, F, S, R, o) {
 export function arm(g, F, S, R, side, o) {
   const H = S.H;
   const A = S.arms[side];
-  const k = (S.fem ? 0.86 : 1) * (S.child ? 1.15 : 1) * (S.brawn || 1);
+  const k = (S.fem ? 0.88 : 1) * (S.child ? 1.15 : 1) * (S.limb || 1);
   const sl = o.sleeve || 0; // extra radius of a sleeve, figure heights
   const slEnd = o.sleeveTo === undefined ? 3 : o.sleeveTo;
-  const r = (u, v) => (v + (u <= slEnd ? sl : 0)) * H;
-  // the chain starts a little above the shoulder joint, in line with the upper arm: a bend at the shoulder
-  // would fold the rings over each other; the rounded start is the deltoid
-  const s0 = madd(A.sh, A.up, -H * 0.012);
+  const r = (u, v) => (v * k + (u <= slEnd ? sl : 0)) * H;
+  // the chain starts a whole upper arm above the shoulder joint, in line with it: the smoothed chain is then
+  // straight and evenly paced through the joint (a short first link bunches the rings and folds them). The first
+  // rings are the top of the deltoid: a dome that comes out of the slope of the shoulder, `d` figure heights
+  // above the joint
+  const Lu = Math.hypot(A.el[0] - A.sh[0], A.el[1] - A.sh[1], A.el[2] - A.sh[2]) || H * 0.17;
+  // ... and leans in towards the neck, so that the dome carries on the slope of the shoulder instead of standing
+  // on it as a ball
+  const inw = perp(mv(S.Rc, [-side, 0, 0]), A.up, [0, 1, 0]);
+  const s0 = madd(madd(A.sh, A.up, -Lu * 0.87), inw, Lu * 0.5);
   const pts = [s0, A.sh, A.el, A.wr];
+  // the dome is the deltoid: flat against the shoulder inside, swelling outside
+  const dome = (d, f) => {
+    const u = 1 - (d * H) / Lu;
+    return [u, r(u, 0.031 * f), r(u, 0.037 * f), 0, sl ? null : [[-side * 90, 0.0075 * f * H * k, 85]]];
+  };
   // stations: [u, across, front-back, shift, bulge, lobes]
   const lob = o.sleeveFolds ? { n: 5, a: 0.12 } : null;
+  const m = sl ? 0 : H * k; // muscles show on a bare arm only
   let st;
+  // the muscles of a bare arm: the deltoid outside, biceps in front and triceps behind, the point of the elbow,
+  // the mass of the forearm below it on the outside
+  const lat = -side * 90;
+  const B = (...l) => (m ? l.map((x) => [x[0], x[1] * m, x[2]]) : null);
   if (R.r >= 2) {
     st = [
-      [0.75, r(0.75, 0.036 * k), r(0.75, 0.038 * k)],
-      [1.0, r(1, 0.042 * k), r(1, 0.043 * k), 0, sl ? null : [-side * 90, 0.005 * H * k, 70], lob],
-      [1.35, r(1.35, 0.037 * k), r(1.35, 0.039 * k), 0, sl ? null : [0, 0.005 * H * k, 65], lob],
-      [1.65, r(1.65, 0.033 * k), r(1.65, 0.036 * k), 0.002 * H, [0, 0.004 * H * k, 70], lob],
-      [2.0, r(2, 0.029 * k), r(2, 0.028 * k), 0, null, o.coat ? lob : null],
-      [2.25, r(2.25, 0.031 * k), r(2.25, 0.029 * k)],
-      [2.6, r(2.6, 0.026 * k), r(2.6, 0.022 * k)],
-      [2.92, r(2.92, 0.021 * k), r(2.92, 0.015 * k)],
-      [3.0, r(3, 0.02 * k), r(3, 0.014 * k)],
+      dome(0.0235, 0.2),
+      dome(0.0205, 0.5),
+      dome(0.014, 0.8),
+      dome(0.005, 0.97),
+      [1.0, r(1, 0.031), r(1, 0.037), 0, B([lat, 0.0085, 85]), lob],
+      [1.14, r(1.14, 0.0305), r(1.14, 0.037), 0, B([lat, 0.0105, 80], [0, 0.002, 60]), lob],
+      [1.34, r(1.34, 0.029), r(1.34, 0.0345), 0, B([lat, 0.0045, 70], [0, 0.0035, 60], [180, 0.003, 70]), lob],
+      [1.58, r(1.58, 0.0275), r(1.58, 0.0322), 0.001 * H, B([0, 0.0058, 62], [180, 0.0045, 70]), lob],
+      [1.82, r(1.82, 0.0245), r(1.82, 0.0275), 0, B([0, 0.0025, 60]), lob],
+      [2.0, r(2, 0.0245), r(2, 0.0245), 0, B([180, 0.0045, 38], [lat, 0.002, 50]), o.coat ? lob : null],
+      [2.2, r(2.2, 0.0275), r(2.2, 0.0262), 0, B([lat + side * 35, 0.0045, 65])],
+      [2.55, r(2.55, 0.0232), r(2.55, 0.0202), 0, B([lat + side * 35, 0.0015, 60])],
+      [2.9, r(2.9, 0.0185), r(2.9, 0.0135)],
+      [3.0, r(3, 0.018), r(3, 0.013)],
     ];
-    if (o.cuff) st.splice(st.length - 2, 0, [2.86, (0.021 * k + sl + o.cuff) * H, (0.016 * k + sl + o.cuff) * H]);
+    if (R.r === 2) st = st.filter((x, i) => i !== 1 && i !== 3 && x[0] !== 1.82);
+    if (o.cuff) st.splice(st.length - 2, 0, [2.86, (0.0185 * k + sl + o.cuff) * H, (0.0145 * k + sl + o.cuff) * H]);
   } else if (R.r === 1) {
-    st = [[0.6, r(0.6, 0.039 * k), r(0.6, 0.039 * k)], [1.0, r(1, 0.04 * k), r(1, 0.04 * k)], [1.6, r(1.6, 0.034 * k), r(1.6, 0.035 * k)], [2.0, r(2, 0.029 * k), r(2, 0.029 * k)], [2.4, r(2.4, 0.03 * k), r(2.4, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.016 * k)]];
+    st = [dome(0.021, 0.42), dome(0.011, 0.86), [1.0, r(1, 0.034), r(1, 0.037)], [1.6, r(1.6, 0.03), r(1.6, 0.033)], [2.0, r(2, 0.026), r(2, 0.026)], [2.3, r(2.3, 0.027), r(2.3, 0.025)], [3.0, r(3, 0.018), r(3, 0.014)]];
   } else {
-    st = [[0.8, r(0.8, 0.04 * k), r(0.8, 0.04 * k)], [1.7, r(1.7, 0.034 * k), r(1.7, 0.034 * k)], [2.2, r(2.2, 0.029 * k), r(2.2, 0.027 * k)], [3.0, r(3, 0.021 * k), r(3, 0.017 * k)]];
+    st = [dome(0.018, 0.58), [1.0, r(1, 0.034), r(1, 0.037)], [2.1, r(2.1, 0.027), r(2.1, 0.026)], [3.0, r(3, 0.018), r(3, 0.015)]];
   }
   // the front of the upper arm turns into the palm side of the forearm gradually: a sudden change of the ring's
   // reference would twist the tube at the elbow
@@ -407,7 +503,7 @@ export function arm(g, F, S, R, side, o) {
   // the ring at the joint itself
   if (R.r <= 1 && dot(A.up, A.fo) < 0.5) {
     st = st.filter((x) => Math.abs(x[0] - 2) > 0.45);
-    st.push([2.0, r(2, 0.03 * k), r(2, 0.03 * k)]);
+    st.push([2.0, r(2, 0.027), r(2, 0.027)]);
     st.sort((a, b) => a[0] - b[0]);
   }
   const front = mv(S.Rc, [0, 0, 1]);
@@ -417,10 +513,10 @@ export function arm(g, F, S, R, side, o) {
   tube(g, F, pts, st, {
     seg: R.k(R.limbU),
     refAt,
-    startCap: true,
-    capRings: R.r >= 2 ? 2 : R.r === 1 ? 1 : 0,
+    startCap: 'pole',
+    capRings: 0,
     endCap: R.r <= 0 ? true : 'pole',
-    cav: (u, a) => (u < 1.2 ? 0.25 * smooth(0.3, 1, -Math.sin(a) * side) : 0) + (Math.abs(u - 2) < 0.15 ? 0.2 : 0),
+    cav: (u, a) => (u < 1.3 ? 0.3 * smooth(0.3, 1, -Math.sin(a) * side) : 0) + (Math.abs(u - 2) < 0.15 ? 0.2 : 0) + (m && u > 1.25 && u < 1.45 ? 0.22 * smooth(0.2, 0.9, Math.sin(a) * side) : 0),
   });
 }
 
@@ -428,22 +524,35 @@ export function arm(g, F, S, R, side, o) {
 export function leg(g, F, S, R, side, o) {
   const H = S.H;
   const l = S.legs[side];
-  const k = (S.child ? 1.2 : 1) * (1 + ((S.brawn || 1) - 1) * 0.7);
+  const k = (S.child ? 1.2 : 1) * (1 + ((S.limb || 1) - 1) * 0.8);
   const fem = S.fem;
   const tr = o.trousers || 0;
   const from = o.from === undefined ? 0 : o.from; // start station (a tunic hides the top of the thigh)
-  const pts = [madd(l.hip, l.th, -H * 0.02), l.knee, l.ankle];
+  // the chain starts well above the hip joint, inside the flank: the top of the thigh then leaves the belly along
+  // the line of the groin, from the hip bone down to the pubis, not along a level cut
+  const pts = [madd(l.hip, l.th, -H * 0.05), l.knee, l.ankle];
   const front = norm(add([0, 0, 0.6], sub(l.th, l.sh)));
   let st;
-  const T = (u, rx, rz, off, bulge) => [u, (rx * k + tr) * H, (rz * k + tr) * H, (off || 0) * H * (tr ? 0.3 : 1), tr ? null : bulge];
+  // `trTo`: the cloth ends there (breeches to the knee: 1.08); `boot`: extra radius below the knee
+  const trTo = o.trTo || 9, boot = o.boot || 0;
+  const T = (u, rx, rz, off, bulge) => {
+    const t = (u <= trTo ? tr : 0) + (u > 1.05 ? boot : 0);
+    return [u, (rx * k + t) * H, (rz * k + t) * H, (off || 0) * H * (t ? 0.3 : 1), t ? null : bulge];
+  };
   if (R.r >= 2) {
+    // the muscles of a bare leg: the thighs meet at the top, the quadriceps in front with its two heads over
+    // the knee, the kneecap and the shin under it, the two bellies of the calf, the ankle bones
+    const med = side * 90, lat = -side * 90;
+    const q = fem ? 0.6 : 1;
+    const B = (...l) => l.map((x) => [x[0], x[1] * H * k * (x[3] ? 1 : q), x[2]]);
     st = fem
-      ? [T(0, 0.036, 0.036), T(0.12, 0.06, 0.062), T(0.25, 0.061, 0.062), T(0.55, 0.054, 0.055, 0.002), T(0.85, 0.042, 0.043), T(1.0, 0.037, 0.039, 0, [0, 0.006 * H, 55]), T(1.15, 0.035, 0.037, -0.005), T(1.38, 0.036, 0.04, -0.01), T(1.62, 0.03, 0.031, -0.005), T(1.86, 0.021, 0.023), T(2.0, 0.019, 0.022)]
-      : [T(0, 0.032, 0.032), T(0.12, 0.056, 0.058), T(0.25, 0.057, 0.06), T(0.55, 0.052, 0.055, 0.003), T(0.85, 0.042, 0.044), T(1.0, 0.038, 0.04, 0, [0, 0.007 * H, 55]), T(1.15, 0.036, 0.039, -0.006), T(1.38, 0.039, 0.044, -0.012), T(1.62, 0.032, 0.034, -0.006), T(1.86, 0.023, 0.025), T(2.0, 0.021, 0.024)];
+      ? [T(0, 0.034, 0.034), T(0.105, 0.048, 0.049), T(0.21, 0.054, 0.056, 0, B([med, 0.004, 70, 1])), T(0.33, 0.0555, 0.0585, 0, B([med, 0.005, 70, 1])), T(0.6, 0.048, 0.051, 0.002, B([0, 0.003, 80])), T(0.85, 0.036, 0.039, 0.001, B([med - side * 40, 0.004, 45])), T(1.0, 0.031, 0.034, 0.001, B([0, 0.0045, 46, 1])), T(1.13, 0.029, 0.031, -0.003, B([0, 0.002, 30])), T(1.37, 0.031, 0.036, -0.009, B([med + side * 35, 0.004, 60], [lat - side * 35, 0.002, 55])), T(1.62, 0.025, 0.027, -0.005), T(1.86, 0.018, 0.021, -0.001), T(1.94, 0.0175, 0.02, 0, B([med, 0.003, 40, 1], [lat, 0.0025, 40, 1])), T(2.0, 0.0175, 0.02)]
+      : [T(0, 0.034, 0.035), T(0.105, 0.045, 0.048), T(0.21, 0.051, 0.055, 0, B([med, 0.004, 70, 1])), T(0.33, 0.0525, 0.057, 0, B([med, 0.0055, 70, 1], [0, 0.002, 70])), T(0.6, 0.047, 0.052, 0.003, B([0, 0.0045, 75], [lat, 0.003, 60])), T(0.85, 0.0355, 0.04, 0.001, B([med - side * 40, 0.0055, 45], [lat + side * 35, 0.003, 45])), T(1.0, 0.031, 0.035, 0.001, B([0, 0.0055, 44, 1])), T(1.13, 0.0295, 0.032, -0.003, B([0, 0.003, 30])), T(1.37, 0.0335, 0.039, -0.011, B([med + side * 35, 0.0055, 60], [lat - side * 35, 0.0035, 55])), T(1.62, 0.027, 0.03, -0.006, B([0, 0.0015, 30])), T(1.86, 0.02, 0.023, -0.001), T(1.94, 0.0195, 0.0225, 0, B([med, 0.0035, 40, 1], [lat, 0.003, 40, 1])), T(2.0, 0.019, 0.0225)];
+    if (R.r === 2) st = st.filter((x) => x[0] !== 0.105 && x[0] !== 1.94);
   } else if (R.r === 1) {
-    st = [T(0, 0.036, 0.036), T(0.15, 0.056, 0.056), T(0.5, 0.051, 0.053), T(1.0, 0.038, 0.04), T(1.35, 0.038, 0.042, -0.01), T(1.75, 0.026, 0.028), T(2.0, 0.021, 0.023)];
+    st = [T(0, 0.034, 0.034), T(0.2, 0.051, 0.054), T(0.55, 0.047, 0.051), T(1.0, 0.032, 0.035), T(1.35, 0.033, 0.038, -0.01), T(1.75, 0.022, 0.025), T(2.0, 0.019, 0.022)];
   } else {
-    st = [T(0, 0.045, 0.045), T(1.0, 0.04, 0.04), T(1.4, 0.037, 0.04, -0.008), T(2.0, 0.022, 0.024)];
+    st = [T(0, 0.042, 0.043), T(1.0, 0.033, 0.035), T(1.4, 0.033, 0.037, -0.008), T(2.0, 0.02, 0.022)];
   }
   st = st.filter((s) => s[0] >= from - 1e-6);
   tube(g, F, pts, st, {
@@ -539,11 +648,19 @@ export function hand(g, F, S, R, side, shape) {
 /* -------------------------------------------------------------------------------------------- feet */
 
 /** Foot sections along its length (figure heights from the ankle): [x, half width, height]. */
-const FOOT = [[-0.034, 0.012, 0.028], [-0.026, 0.019, 0.044], [0.0, 0.021, 0.052], [0.03, 0.024, 0.04], [0.06, 0.027, 0.027], [0.085, 0.028, 0.019], [0.103, 0.025, 0.014], [0.114, 0.016, 0.009]];
+/**
+ * Sections of a foot from the heel to the toes, figure heights: [forward of the ankle, half width on the inner
+ * side, half width on the outer side, height]. The inner edge runs straight to the big toe, the outer edge
+ * swells at the little toe's joint and falls back: a foot is not a paddle.
+ */
+const FOOT = [[-0.034, 0.012, 0.012, 0.028], [-0.026, 0.018, 0.019, 0.044], [0.0, 0.02, 0.021, 0.052], [0.03, 0.02, 0.025, 0.04], [0.06, 0.024, 0.028, 0.028], [0.085, 0.027, 0.029, 0.02], [0.1, 0.026, 0.022, 0.014], [0.112, 0.02, 0.009, 0.01]];
+/** A shoe: the same last, closed over the toes and a little longer. */
+const SHOE = [[-0.036, 0.013, 0.013, 0.03], [-0.027, 0.019, 0.02, 0.046], [0.0, 0.021, 0.022, 0.054], [0.03, 0.022, 0.025, 0.042], [0.06, 0.025, 0.028, 0.031], [0.09, 0.027, 0.028, 0.024], [0.11, 0.023, 0.021, 0.02], [0.124, 0.014, 0.012, 0.014]];
 
 /**
- * A foot on the ground at `S.legs[side]` (or a shoe: `shoe: true`; a sandal sole: `sandal: true`).
- * `toes` (resolution 3): five toes.
+ * A foot on the ground at `S.legs[side]`: bare (five toes at the high level), in a sandal (`sandal: true`: a
+ * sole, a strap over the instep, one between the toes and one round the ankle) or in a shoe (`shoe: true`: a
+ * closed last with a heel; `buckle: true` the square buckle of the 18th century).
  */
 export function foot(g, F, S, R, side, o = {}) {
   const H = S.H;
@@ -556,62 +673,83 @@ export function foot(g, F, S, R, side, o = {}) {
   const lift = ank[1] - S.footY; // a raised ankle (seated on a rock, or on the toes)
   const pitch = Math.tan(l.heel * DEG);
   const shoe = !!o.shoe;
-  const sk = shoe ? 1.12 : 1;
+  const toed = R.r >= 3 && !shoe;
   const U = R.r >= 3 ? 10 : R.r === 2 ? 8 : R.r === 1 ? 6 : 4;
-  const secs = R.r >= 2 ? FOOT : R.r === 1 ? [FOOT[0], FOOT[2], FOOT[4], FOOT[6], FOOT[7]] : [FOOT[1], FOOT[3], FOOT[6]];
+  const T = shoe ? SHOE : FOOT;
+  let secs = R.r >= 2 ? T : R.r === 1 ? [T[0], T[2], T[4], T[6], T[7]] : [T[1], T[3], T[6]];
+  // with carved toes the foot itself ends at their roots
+  if (toed) secs = [...T.slice(0, 6), [0.094, 0.025, 0.024, 0.016]];
   const rows = [];
-  const at = (x, s, h) => {
+  // `m` across the foot, positive towards the inner side (the big toe)
+  const at = (x, m, h) => {
     // heel raised about the ball of the foot
     const rise = x < 0.085 ? (0.085 - x) * H * k * pitch : 0;
     const y = h + rise + Math.max(0, lift - (l.heel > 0 ? lift : 0));
-    return add(add(base, mul(f, x * H * k * sk)), add(mul(sideV, s), [0, y, 0]));
+    return add(add(base, mul(f, x * H * k)), add(mul(sideV, -side * m), [0, y, 0]));
   };
-  for (const [x, hw, ht] of secs) {
+  const se = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p);
+  for (const [x, hi, ho, ht] of secs) {
     const row = [];
     for (let j = 0; j < U; j++) {
       const a = (j / U) * TAU;
-      // a rounded box section with a flat sole; columns run so that the outside faces out
-      const s = Math.sin(a), c = Math.cos(a);
-      const se = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p);
-      const w = hw * H * k * sk * se(s, 0.7);
-      const h = Math.max(0.0015 * H, (ht * H * k * sk) * (0.5 + 0.5 * se(c, 0.7)));
+      // a rounded box section with a flat sole; the arch lifts the inner edge of the sole
+      const sn = -side * Math.sin(a), c = Math.cos(a);
+      const w = (sn > 0 ? hi : ho) * H * k * se(sn, 0.7);
+      const arch = sn > 0 && c < 0 ? 0.007 * H * k * Math.exp(-(((x - 0.035) / 0.03) ** 2)) * sn * -c : 0;
+      const h = Math.max(0.0015 * H, ht * H * k * (0.5 + 0.5 * se(c, 0.7))) + arch;
       row.push(at(x, w, h));
     }
     rows.push(row);
   }
   // close both ends
   const first = secs[0], last = secs[secs.length - 1];
-  rows.unshift(new Array(U).fill(at(first[0] - 0.006, 0, first[2] * H * k * 0.45)));
-  rows.push(new Array(U).fill(at(last[0] + 0.006, 0, last[2] * H * k * 0.45)));
-  // rows run forward (+f); round the section a goes from up (+y) towards sideV: (dP/da) x (dP/drow) = sideV x f...
+  rows.unshift(new Array(U).fill(at(first[0] - 0.006, 0, first[3] * H * k * 0.45)));
+  rows.push(new Array(U).fill(at(last[0] + (toed ? 0.002 : 0.006), (last[1] - last[2]) * 0.5 * H * k, last[3] * H * k * 0.45)));
   // rows run forward, round each section from the top towards the figure's left: (dP/dcol) x (dP/drow) points in
   grid(g, F, rows, { closed: true, flip: true, cav: rows.map((r) => r.map((p) => (p[1] < H * 0.006 ? 0.5 : 0))) });
-  if (R.r >= 3 && !shoe) {
-    // five toes on the front of the foot
-    const toes = [[-0.016, 0.0068, 0.03], [-0.004, 0.0052, 0.026], [0.006, 0.0048, 0.023], [0.0145, 0.0045, 0.02], [0.022, 0.0042, 0.016]];
-    for (const [s, r, L] of toes) {
-      const ss = -side * s * H * k; // the big toe on the inner side
-      const p0 = at(0.088, ss, r * H * k * 0.95);
-      const p1 = madd(p0, f, L * H * k);
-      const p2 = madd(add(p1, [0, -r * H * k * 0.3, 0]), f, r * H * k * 0.6);
-      tube(g, F, [p0, p1, p2], [[0, r * H * k, r * H * k * 0.8], [1, r * H * k * 0.95, r * H * k * 0.75], [2, r * H * k * 0.7, r * H * k * 0.55]], { seg: 5, ref: [0, 1, 0], startCap: 'pole', endCap: true, capRings: 1, cav: () => 0.2 });
+  if (toed) {
+    // five toes: [across (towards the inner side), radius, length, where it starts], the big toe apart and
+    // longest, the row falling back to the little toe
+    const toes = [[0.0165, 0.0074, 0.03, 0.09], [0.0035, 0.0054, 0.03, 0.091], [-0.0062, 0.005, 0.026, 0.088], [-0.0148, 0.0046, 0.021, 0.084], [-0.0222, 0.0042, 0.016, 0.079]];
+    for (const [m, r, L, x0] of toes) {
+      const rr = r * H * k;
+      const p0 = at(x0 - 0.006, m * H * k, rr * 1.05);
+      const p1 = at(x0 + L * 0.55, m * H * k * 1.03, rr * 0.9);
+      const p2 = at(x0 + L, m * H * k * 1.05, rr * 0.62);
+      tube(g, F, [p0, p1, p2], [[0, rr, rr * 0.85], [0.9, rr * 0.9, rr * 0.72], [1.55, rr * 1.02, rr * 0.7], [2, rr * 0.8, rr * 0.55]], { seg: 6, ref: [0, 1, 0], startCap: 'pole', endCap: true, capRings: 1, cav: (u, a) => 0.18 + (Math.abs(Math.sin(a)) > 0.8 ? 0.25 : 0) });
     }
   }
   if (o.sandal && R.r >= 2) {
-    // a sole under the foot and a strap over the instep
+    // a sole under the foot, a strap over the instep, one from between the toes, one round the ankle
     const sole = [];
-    for (const [x, hw] of [[-0.04, 0.02], [0.0, 0.026], [0.06, 0.031], [0.1, 0.03], [0.125, 0.02]]) {
-      sole.push([at(x, -hw * H * k, 0), at(x, hw * H * k, 0)]);
+    for (const [x, hi, ho] of [[-0.04, 0.02, 0.02], [0.0, 0.025, 0.026], [0.06, 0.028, 0.032], [0.1, 0.03, 0.028], [0.124, 0.024, 0.012]]) {
+      sole.push([at(x, -ho * H * k, 0), at(x, hi * H * k, 0)]);
     }
     const t = H * 0.006;
-    const P = sole.map(([a, b]) => [a, [a[0], a[1] + t, a[2]], [b[0], b[1] + t, b[2]], b]);
+    const P = sole.map(([a, b]) => (side < 0 ? [a, [a[0], a[1] + t, a[2]], [b[0], b[1] + t, b[2]], b] : [b, [b[0], b[1] + t, b[2]], [a[0], a[1] + t, a[2]], a]));
     grid(g, F, P, { closed: true, flip: true });
-    const strap = [];
-    for (let j = 0; j <= 6; j++) {
-      const a = (j / 6) * Math.PI;
-      strap.push(at(0.045, Math.cos(a) * 0.029 * H * k, Math.sin(a) * 0.033 * H * k + 0.004 * H));
+    const band = (x, hw, ht, r) => {
+      const strap = [];
+      for (let j = 0; j <= 6; j++) {
+        const a = (j / 6) * Math.PI;
+        strap.push(at(x, Math.cos(a) * hw * H * k, Math.sin(a) * ht * H * k + 0.004 * H));
+      }
+      tube(g, F, strap, strap.map((_, i) => [i, H * r, H * 0.003]), { seg: 4, ref: f });
+    };
+    band(0.045, 0.029, 0.034, 0.0045);
+    if (R.r >= 3) {
+      band(0.074, 0.03, 0.025, 0.0035);
+      // the thong between the big toe and the next, up to the instep strap
+      const th = [at(0.092, 0.0095 * H * k, 0.006 * H), at(0.075, 0.006 * H * k, 0.026 * H * k), at(0.05, 0.002 * H * k, 0.037 * H * k)];
+      tube(g, F, th, th.map((_, i) => [i, H * 0.003, H * 0.0028]), { seg: 4, ref: sideV });
+      // round the ankle
+      const ring = [];
+      for (let j = 0; j <= 8; j++) {
+        const a = (j / 8) * TAU;
+        ring.push(add(at(-0.004 + Math.cos(a) * 0.024, Math.sin(a) * 0.0225 * H * k, 0), [0, 0.058 * H * k, 0]));
+      }
+      tube(g, F, ring, ring.map((_, i) => [i, H * 0.004, H * 0.003]), { seg: 4, ref: [0, 1, 0] });
     }
-    tube(g, F, strap, strap.map((_, i) => [i, H * 0.0035, H * 0.0035]), { seg: 4, ref: f });
   }
   if (shoe && R.r >= 2) {
     // the heel of the shoe
@@ -624,17 +762,26 @@ export function foot(g, F, S, R, side, o = {}) {
       }
       P.push(row);
     }
-    grid(g, F, P, { closed: true, flip: false });
+    grid(g, F, P, { closed: true, flip: side > 0 });
+    if (o.buckle) {
+      // the tongue standing over the instep and the square buckle on it
+      const c = at(0.036, 0, 0.043 * H * k);
+      const up = norm(add([0, 1, 0], mul(f, 0.55)));
+      const ax = [sideV, up, norm(cross(sideV, up))];
+      blob(g, F, madd(c, up, -0.004 * H), [0.02 * H * k, 0.012 * H * k, 0.009 * H * k], { seg: 6, rings: 3, axes: ax, cav: 0.1 });
+      if (R.r >= 3) {
+        const q = [];
+        for (let j = 0; j <= 4; j++) {
+          const a = (j / 4) * TAU + Math.PI / 4;
+          q.push(madd(madd(madd(c, up, 0.004 * H), sideV, Math.cos(a) * 0.017 * H * k), ax[2], Math.sin(a) * 0.012 * H * k));
+        }
+        tube(g, F, q, q.map((_, i) => [i, H * 0.0032, H * 0.0032]), { seg: 4, ref: up });
+      } else blob(g, F, madd(c, up, 0.004 * H), [0.015 * H * k, 0.004 * H, 0.011 * H * k], { seg: 4, rings: 2, axes: ax });
+    }
   }
 }
 
 /* -------------------------------------------------------------------------------------------- head */
-
-/** Head size, figure heights. A child's head is larger. */
-function headDims(S) {
-  const k = S.child ? 1.55 : 1;
-  return [0.047 * k, 0.063 * k, 0.056 * k];
-}
 
 /** Monotone row mapping: more rows across the face. */
 function phiOf(t, face = 0) {
@@ -755,6 +902,12 @@ export function head(g, F, S, R, o) {
   const M = S.Rh;
   const U = R.k(R.headU), V = R.k(R.headV);
   const hairS = o.hair;
+  if (R.r >= 2) {
+    // medium and high detail: the carved head of head.js
+    const long = hairS === 'locks' || hairS === 'long';
+    carvedHead(g, F, S, R, { face: o.face || faceParams({}, S), covered: !!o.covered, ears: !(long || o.headdress === 'helmet' || o.headdress === 'veil') && o.ears !== false });
+    return hairS;
+  }
   const merged = R.r <= 1; // hair on the head surface itself
   const beard = o.beard;
   const face = R.face;

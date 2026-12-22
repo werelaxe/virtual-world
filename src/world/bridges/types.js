@@ -63,6 +63,12 @@ const NAMED = {
     type: BRIDGE.NEVA, struct: STRUCT.BEAM, rail: RAIL.BRG, steel: 0x8c9296, fascia: 0x8c9296, lamp: POST.NEVALAMP,
     spans: [136, 48, 136], piers: [10, 10], draw: 1, leaves: 2, footway: 3, lampPitch: 30,
   },
+  // 1965: prestressed concrete beams on plain piers, a double-leaf steel draw span of 50 m in the middle
+  // (landmarks.md 4.2; scheme in draw.js)
+  'мост Александра Невского': {
+    type: BRIDGE.SOVIET, struct: STRUCT.BEAM, rail: RAIL.SOV, steel: 0x8a8f92, fascia: 0x9a9c98, lamp: POST.NONE,
+    nSpans: 7, pierW: 4, draw: 3, leaves: 2, footway: 3,
+  },
   'Аничков мост': {
     type: BRIDGE.ARCH, struct: STRUCT.STONE, rail: RAIL.ANI, railColor: 0x3f5b4e, nSpans: 3, pierW: 3.2, footway: 3.2,
     corner: POST.PED_HORSE, cornerAnchor: 'horse-tamer', archRise: 2.0,

@@ -44,6 +44,12 @@ export function bodySupport(S, o = {}) {
   const H = S.H;
   const legs = legSpheres(S, o.legExtra || 0);
   const extraArms = o.shoulders ? [-1, 1].map((s) => ({ c: [S.pivot[0] + s * S.shW, H * 0.805, 0], r: H * 0.047 })) : [];
+  // whole arms under a cape or a cloak: `arms: [1]` (the left), `[-1, 1]` (both)
+  for (const s of o.arms || []) {
+    const A = S.arms[s];
+    for (let i = 0; i <= 6; i++) extraArms.push({ c: lerp3(A.sh, A.el, i / 6), r: H * mix(0.043, 0.036, i / 6) });
+    for (let i = 1; i <= 6; i++) extraArms.push({ c: lerp3(A.el, A.wr, i / 6), r: H * mix(0.036, 0.026, i / 6) });
+  }
   const spheres = legs.concat(extraArms);
   const tEase = o.torsoEase || 0;
   return (y) => {
@@ -53,7 +59,7 @@ export function bodySupport(S, o = {}) {
       poly = [];
       for (let j = 0; j < 20; j++) {
         const a = (j / 20) * TAU;
-        const [x, z] = torsoShape(S.fem, a, yy, S.brawn);
+        const [x, z] = torsoShape(S.fem, a, yy, S.bld || S.brawn);
         const l = Math.hypot(x, z) || 1;
         poly.push([S.pivot[0] + (x + (x / l) * tEase) * H, (z + (z / l) * tEase) * H]);
       }
@@ -109,6 +115,10 @@ export function hangAxis(S) {
 /**
  * Fold ridges round a skirt: `n` main folds (deep, starting at various heights below the top) and `gathers`
  * (shallow, from the top, gone by `gatherTo` below it). Heights in metres.
+ * The carving of the folds: `vary` (0..1: how unequal their depths are; 0.3), `p` (the section of a fold: 1 a
+ * soft wave, 0.6 a tube with a flat back and steep sides; 0.8), `lean` (0..1: how far the crest hangs over the
+ * valley beside it, an undercut; 0.5), `swell` (how much deeper the folds get towards the hem; 0), `pipes`
+ * (every n-th fold a deep tube from high up: cloth falling free from the hip or between the legs).
  */
 export function makeFolds(seed, o) {
   const rnd = prng(seed);
@@ -116,21 +126,48 @@ export function makeFolds(seed, o) {
   const range = o.range || TAU;
   const a0 = o.from || 0;
   const n = o.n;
+  const vary = o.vary === undefined ? 0.3 : o.vary;
+  const lean = o.lean === undefined ? 0.5 : o.lean;
   for (let k = 0; k < n; k++) {
     const sp = range / n;
+    const pipe = o.pipes && k % o.pipes === (o.pipes >> 1);
+    const q = rnd();
     F.push({
       th: a0 + (k + 0.5 + (rnd() - 0.5) * 0.5) * sp,
       drift: (rnd() - 0.5) * (o.drift || 0.5),
-      y0: o.yTop - (o.startMin + rnd() * (o.startMax - o.startMin)),
+      y0: o.yTop - (pipe ? o.startMin : o.startMin + rnd() * (o.startMax - o.startMin)),
       grow: o.grow,
-      amp: o.amp * (0.7 + 0.6 * rnd()),
-      w0: sp * (0.45 + 0.25 * rnd()),
+      amp: o.amp * (pipe ? 1.45 : 1 - vary + 2 * vary * q * q * 1.5),
+      w0: sp * (0.45 + 0.25 * rnd()) * (pipe ? 0.85 : 1),
       w1: sp * (0.62 + 0.3 * rnd()),
+      p: o.p === undefined ? 0.8 : o.p,
+      lean: lean * (rnd() < 0.5 ? -1 : 1) * (0.5 + 0.5 * rnd()),
+      swell: o.swell || 0,
+      sharp: (o.sharp === undefined ? 1 : o.sharp) * (0.2 + 0.8 * rnd()),
     });
+  }
+  // deep tubes where the cloth falls free (between the legs, beside the hips): the nearest fold moves there
+  // (an entry may be `{ a, k, w }`: the angle, the depth and the width of that fold against the others, so that
+  // a bundle of narrow flutes can be set between the legs)
+  for (const e of o.pipeAt || []) {
+    const a = typeof e === 'number' ? e : e.a;
+    let best = null, bd = 9;
+    for (const f of F) {
+      const d = Math.abs(wrapA(f.th - a));
+      if (d < bd && !f.pipe) bd = d, best = f;
+    }
+    if (best && bd < (range / n) * 1.6) {
+      best.th += wrapA(a - best.th);
+      best.pipe = true;
+      best.amp = o.amp * (e.k || 1.5);
+      best.y0 = o.yTop - o.startMin * (e.k && e.k < 1 ? 2.5 : 1);
+      best.drift = 0;
+      if (e.w) best.w0 *= e.w, best.w1 *= e.w;
+    }
   }
   for (let k = 0; k < (o.gathers || 0); k++) {
     const sp = range / o.gathers;
-    F.push({ th: a0 + (k + 0.5 + (rnd() - 0.5) * 0.3) * sp, drift: 0, y0: o.yTop + 1, grow: 0.001, yEnd: o.yTop - o.gatherTo, amp: o.gatherAmp, w0: sp * 0.55, w1: sp * 0.7 });
+    F.push({ th: a0 + (k + 0.5 + (rnd() - 0.5) * 0.3) * sp, drift: 0, y0: o.yTop + 1, grow: 0.001, yEnd: o.yTop - o.gatherTo, amp: o.gatherAmp, w0: sp * 0.55, w1: sp * 0.7, p: 1, lean: 0, swell: 0 });
   }
   return F;
 }
@@ -141,11 +178,15 @@ function wrapA(a) {
   return a - Math.PI;
 }
 
-/** Ridge height at angle `th`, height `y` (`t` 0 top .. 1 hem); `ref` = typical amplitude there. */
+/**
+ * Ridge height at angle `th`, height `y` (`t` 0 top .. 1 hem); `ref` = typical amplitude there; `lean` = how far
+ * (radians) the point moves sideways, so that a crest overhangs the valley beside it.
+ */
 function foldAt(F, th, y, t, H) {
-  let best = 0, ref = 0;
+  let best = 0, ref = 0, lean = 0;
   for (const f of F) {
     let a = f.amp * smooth(f.y0, f.y0 - f.grow, y);
+    if (f.swell) a *= 1 + f.swell * t;
     if (f.yEnd !== undefined) a *= smooth(f.yEnd, f.yEnd + (f.y0 - f.yEnd) * 0.5, y);
     if (a <= 0) continue;
     if (a > ref) ref = a;
@@ -153,14 +194,51 @@ function foldAt(F, th, y, t, H) {
     const d = Math.abs(wrapA(th - c));
     const w = f.w0 + (f.w1 - f.w0) * t;
     if (d < w) {
-      const b = a * (0.5 + 0.5 * Math.cos((Math.PI * d) / w));
-      if (b > best) best = b;
+      let sh = 0.5 + 0.5 * Math.cos((Math.PI * d) / w);
+      if (f.p && f.p !== 1) sh = Math.pow(sh, f.p);
+      const b = a * sh;
+      if (b > best) {
+        best = b;
+        lean = (f.lean || 0) * w * 0.32 * sh * Math.min(1, a / (0.012 * H));
+      }
     }
   }
-  return { best, ref };
+  return { best, ref, lean };
 }
 
 /* ---------------------------------------------------------------------------------------- ring drape */
+
+/** The section of a carved fold from its crest (0) to the valley beside it (1): a tube with a rounded back. */
+/** The section of a fold from its crest (x = 0) to its valley (1): round, or (`sharp` 1) a broken ridge. */
+const foldProfile = (x, sharp = 0) => {
+  // round: a tube with a narrow valley beside it; sharp: a narrow ridge that catches the light between broad
+  // hollows that stay in shade, which is how carved drapery reads from a distance
+  const round = Math.pow(Math.max(0, 1 - x * x), 0.75);
+  return sharp ? round + (Math.pow(Math.max(0, 1 - x), 1.6) - round) * sharp : round;
+};
+/** The shade of that section: how much of it is hollow. */
+const foldShade = (x, sharp = 0) => {
+  const round = Math.pow(x, 2.2) * 0.75;
+  return sharp ? round + (smooth(0.15, 0.9, x) * 0.92 - round) * sharp : round;
+};
+/** Where the columns of one fold stand between its valleys (-1 .. 1), and how far each leans with the crest. */
+const FOLD_COLS = {
+  6: [[-1, 0], [-0.8, 0.22], [-0.42, 0.5], [0, 0.55], [0.42, 0.5], [0.8, 0.22]],
+  4: [[-1, 0], [-0.5, 0.45], [0, 0.5], [0.5, 0.45]],
+};
+
+/** A value from a row of the regular table at angle `th` (closed: all round; open: over `[a0, a1]`). */
+function tableAt(row, th, open, a0, a1) {
+  const n = row.length;
+  if (open) {
+    const u = clamp((th - a0) / (a1 - a0), 0, 1) * (n - 1);
+    const j = Math.min(n - 2, Math.floor(u)), t = u - j;
+    return row[j] + (row[j + 1] - row[j]) * t;
+  }
+  const u = ((((th % TAU) + TAU) % TAU) / TAU) * n;
+  const j = Math.floor(u) % n, t = u - Math.floor(u);
+  return row[j] + (row[(j + 1) % n] - row[j]) * t;
+}
 
 /**
  * Hang a skirt of rings from `yTop` down to `yBot` (metres) round `axis(y)` and draw it.
@@ -169,105 +247,196 @@ function foldAt(F, th, y, t, H) {
  * it bridges hollows), `flare` (hem widening), `folds` (from `makeFolds`), `hemWave` (metres the hem lifts
  * between folds), `lift(th)` extra hem lift (where the feet come out), `support` (from `bodySupport`),
  * `under(th, y)` the radius of cloth already there (a mantle over a gown), `xform(p)` bend into the pose,
- * `cap` close the bottom, `flip`.
- * Returns `{ rows, ys, ths, radius(th, y), axis }`.
+ * `cap` close the bottom, `flip`, `taut` (0..1: how much the folds flatten where the cloth lies on the body).
+ *
+ * `aligned` (4 or 6): carve the folds instead of sampling them: the columns of the grid follow the folds, that
+ * many to a fold (valley, flanks, shoulders, crest), so every fold has a sharp valley and a rounded back whatever
+ * its width, its crest can hang over the valley beside it (`lean` of `makeFolds`), and `U` is not used.
+ * `twist` (radians per figure height of drop): the folds wind round the body instead of falling plumb, the
+ * diagonal sweep of baroque drapery. `hem(th)`: the height of the lower edge at angle `th` (metres) when it is
+ * not level (a mantle hanging lower on one side); `yBot` is then its lowest point; `top(th)` the same for the
+ * upper edge (`yTop` its highest point). `blow` (`{ a, w, amount,
+ * from }`): the hem blown out round angle `a` (half width `w` radians) by `amount` metres, from height `from`
+ * down.
+ * Returns `{ rows, ys, ths, radius(th, y), axis }`; `radius` is the outside of the folds (their crests).
  */
 export function ringDrape(g, Fi, S, o) {
   const H = S.H;
-  const U = o.U, V = o.V;
+  const V = o.V;
   const open = !!o.range;
-  const ths = [];
-  for (let j = 0; j < (open ? U + 1 : U); j++) ths.push(open ? o.range[0] + ((o.range[1] - o.range[0]) * j) / U : (j / U) * TAU);
-  const cols = ths.length;
+  const a0 = open ? o.range[0] : 0, a1 = open ? o.range[1] : TAU;
+  const mains = (o.folds || []).filter((f) => f.yEnd === undefined && (!open || (f.th > a0 + 0.02 && f.th < a1 - 0.02))).sort((p, q) => p.th - q.th);
+  const gathers = (o.folds || []).filter((f) => f.yEnd !== undefined);
+  const aligned = o.aligned && mains.length >= 2 ? (FOLD_COLS[o.aligned] ? o.aligned : 6) : 0;
+  const sp = o.spacing || 0.9;
+  const twist = o.twist || 0;
+  // the regular table of the cloth without folds, on level rings: where it rests, bridges and falls
+  const nb = aligned ? (open ? Math.max(7, Math.round(((a1 - a0) / TAU) * 44) + 1) : 44) : open ? o.U + 1 : o.U;
+  const tth = [];
+  for (let j = 0; j < nb; j++) tth.push(open ? a0 + ((a1 - a0) * j) / (nb - 1) : (j / nb) * TAU);
   const ys = [];
-  for (let i = 0; i <= V; i++) {
-    const t = i / V;
-    ys.push(mix(o.yTop, o.yBot, Math.pow(t, o.spacing || 0.9)));
-  }
-  const rad = [];
-  const rows = [], cav = [];
+  for (let i = 0; i <= V; i++) ys.push(mix(o.yTop, o.yBot, Math.pow(i / V, sp)));
+  const baseT = [], supT = [];
   let prev = null;
   for (let i = 0; i <= V; i++) {
     const y = ys[i];
-    const t = i / V;
     const ax = o.axis(y);
     const hit = o.support(y);
-    const base = new Array(cols);
-    const sup = new Array(cols);
-    for (let j = 0; j < cols; j++) {
-      const dx = Math.sin(ths[j]), dz = Math.cos(ths[j]);
-      let s = hit(ax[0], ax[1], dx, dz);
-      if (o.under) s = Math.max(s, o.under(ths[j], y));
-      s = Math.max(s, (o.minR || 0.03) * H);
-      sup[j] = s;
-      let r = s + (i === 0 ? o.ease * 0.15 : o.ease);
+    const base = new Array(nb), sup = new Array(nb);
+    for (let j = 0; j < nb; j++) {
+      const dx = Math.sin(tth[j]), dz = Math.cos(tth[j]);
+      let q = hit(ax[0], ax[1], dx, dz);
+      if (o.under) q = Math.max(q, o.under(tth[j], y));
+      q = Math.max(q, (o.minR || 0.03) * H);
+      sup[j] = q;
+      let r = q + (i === 0 ? o.ease * 0.15 : o.ease);
       if (prev) r = Math.max(r, prev[j] - (o.fall || 0.25) * (ys[i - 1] - y));
       base[j] = r;
     }
     // a little smoothing round the ring: cloth does not follow every kink of the body
     for (let pass = 0; pass < 2; pass++) {
       const b0 = base.slice();
-      for (let j = 0; j < cols; j++) {
-        const jm = open ? Math.max(0, j - 1) : (j + cols - 1) % cols, jp = open ? Math.min(cols - 1, j + 1) : (j + 1) % cols;
+      for (let j = 0; j < nb; j++) {
+        const jm = open ? Math.max(0, j - 1) : (j + nb - 1) % nb, jp = open ? Math.min(nb - 1, j + 1) : (j + 1) % nb;
         base[j] = Math.max(b0[j], 0.25 * b0[jm] + 0.5 * b0[j] + 0.25 * b0[jp]);
       }
     }
     if (o.hullK && !open) {
-      const pts = base.map((r, j) => [r * Math.sin(ths[j]), r * Math.cos(ths[j])]);
+      const pts = base.map((r, j) => [r * Math.sin(tth[j]), r * Math.cos(tth[j])]);
       const h = hull2(pts);
-      for (let j = 0; j < cols; j++) {
-        const rh = rayHull(h, [Math.sin(ths[j]), Math.cos(ths[j])]);
+      for (let j = 0; j < nb; j++) {
+        const rh = rayHull(h, [Math.sin(tth[j]), Math.cos(tth[j])]);
         if (rh > base[j]) base[j] = mix(base[j], rh, o.hullK);
       }
     }
     prev = base.slice();
-    const fl = 1 + (o.flare || 0) * smooth(o.yBot + 0.14 * H, o.yBot, y);
-    const row = [], cr = [], rr = [];
-    for (let j = 0; j < cols; j++) {
-      const th = ths[j];
-      const r0 = base[j] * fl;
-      // taut where the cloth lies on the body, free where it hangs
-      const taut = 1 - 0.75 * smooth(0.82, 0.985, (sup[j] + o.ease) / r0);
-      const f = o.folds ? foldAt(o.folds, th, y, t, H) : { best: 0, ref: 0 };
-      const ref = f.ref * taut;
-      const disp = f.best * taut - 0.55 * ref;
-      let r = Math.max(r0 * 0.6, r0 + disp);
+    baseT.push(base);
+    supT.push(sup);
+  }
+  // the table at any height: between two of its rings
+  const rowOf = (y) => {
+    const u = Math.pow(clamp((o.yTop - y) / Math.max(1e-9, o.yTop - o.yBot), 0, 1), 1 / sp) * V;
+    const i = Math.min(V - 1, Math.floor(u));
+    return [i, u - i];
+  };
+  const at2 = (T, th, y) => {
+    const [i, f] = rowOf(y);
+    const p = tableAt(T[i], th, open, a0, a1);
+    return f > 1e-6 ? p + (tableAt(T[i + 1], th, open, a0, a1) - p) * f : p;
+  };
+  const yBotAt = (th) => (o.hem ? Math.max(o.yBot, o.hem(th)) : o.yBot);
+  const slant = !!(o.hem || o.top);
+  // flare and wind act on the cloth near its own lower edge
+  const spread = (r, th, y, yb) => {
+    r *= 1 + (o.flare || 0) * smooth(yb + 0.14 * H, yb, y);
+    if (o.blow) {
+      const bl = o.blow;
+      const d = Math.abs(wrapA(th - bl.a));
+      if (d < bl.w) {
+        const down = smooth(bl.from === undefined ? o.yTop : bl.from, yb, y);
+        r += bl.amount * down * down * (0.5 + 0.5 * Math.cos((Math.PI * d) / bl.w));
+      }
+    }
+    return r;
+  };
+  const tautK = o.taut === undefined ? 0.88 : o.taut;
+  const tautOf = (sup, r0) => 1 - tautK * smooth(0.8, 0.985, (sup + o.ease) / r0);
+  const rows = [], cav = [], refs = [];
+  let ths0 = tth;
+  const n = mains.length;
+  const cols = aligned ? FOLD_COLS[aligned] : null;
+  const gap = n ? (o.gap || 0.3) * ((a1 - a0) / n) : 0;
+  const c = new Array(n), w = new Array(n), amp = new Array(n), vR = new Array(n);
+  for (let i = 0; i <= V; i++) {
+    const t = i / V, tp = Math.pow(t, sp);
+    const yN = ys[i];
+    const row = [], cr = [], ths = [];
+    let ref = 0;
+    // one vertex: the cloth at angle `th` with a fold `h` high there (`cv` its shade), on its own lower edge
+    const put = (th, h, cv, lit) => {
+      const yb = yBotAt(th);
+      const y = slant ? mix(o.top ? Math.min(o.yTop, o.top(th)) : o.yTop, yb, tp) : yN;
+      const ax = o.axis(y);
+      const r0 = spread(slant ? at2(baseT, th, y) : tableAt(baseT[i], th, open, a0, a1), th, y, yb);
+      const taut = tautOf(slant ? at2(supT, th, y) : tableAt(supT[i], th, open, a0, a1), r0);
+      const rf = ref * taut;
+      let hh = h * taut;
+      if (aligned && gathers.length) hh += foldAt(gathers, th, yN, t, H).best;
+      let r = Math.max(r0 * 0.6, r0 + hh - 0.55 * rf);
       // the hem lifts between the folds and over the feet; faded in over the last rows so they never cross
-      const hw = smooth(o.yBot + 0.1 * H, o.yBot, y);
-      const rel = ref > 1e-6 ? (f.best * taut) / ref : 1;
+      const hw = smooth(yb + 0.1 * H, yb, y);
+      const rel = rf > 1e-6 ? clamp(hh / rf, 0, 1) : 1;
       const yy = y + hw * ((o.hemWave || 0) * (1 - rel) + (o.lift ? o.lift(th) : 0));
-      if (i === V) r *= 1 + 0.03 * (1 - rel);
+      if (!aligned && i === V) r *= 1 + 0.03 * (1 - rel);
       const p = [ax[0] + r * Math.sin(th), yy, ax[1] + r * Math.cos(th)];
       row.push(o.xform ? o.xform(p) : p);
-      rr.push(r);
-      cr.push(ref > 1e-6 ? clamp(1 - (f.best * taut) / ref, 0, 1) * smooth(0, 0.014 * H, ref) * 0.95 + (i === V ? 0.15 : 0) : 0);
+      ths.push(th);
+      cr.push(aligned ? clamp(cv * taut * (smooth(0, 0.014 * H, ref) * 0.75 + smooth(0.014 * H, 0.034 * H, ref) * 0.25) + (i === V ? 0.15 : 0), 0, 1.5) : rf > 1e-6 ? (1 - rel) * smooth(0, 0.014 * H, rf) * 0.95 + (i === V ? 0.15 : 0) : 0);
+      void lit;
+    };
+    if (!aligned) {
+      // sampled folds (the cheap levels): the columns are the table's
+      const fs = o.folds ? tth.map((th) => foldAt(o.folds, th - (twist * (o.yTop - yN)) / H, yN, t, H)) : null;
+      if (fs) for (const f of fs) if (f.ref > ref) ref = f.ref;
+      for (let j = 0; j < nb; j++) put(tth[j], fs ? fs[j].best : 0, 0);
+    } else {
+      // carved folds: the columns follow the folds
+      for (let k = 0; k < n; k++) {
+        const f = mains[k];
+        c[k] = f.th + (f.drift * Math.max(0, f.y0 - yN)) / H + (twist * (o.yTop - yN)) / H;
+        w[k] = f.w0 + (f.w1 - f.w0) * t;
+        amp[k] = f.amp * smooth(f.y0, f.y0 - f.grow, yN) * (1 + (f.swell || 0) * t);
+        if (amp[k] > ref) ref = amp[k];
+      }
+      // keep the folds in order and apart
+      if (open) c[0] = Math.max(c[0], a0 + gap * 0.6);
+      for (let k = 1; k < n; k++) c[k] = Math.max(c[k], c[k - 1] + gap);
+      const lim = open ? a1 - gap * 0.6 : c[0] + TAU - gap;
+      if (c[n - 1] > lim) {
+        const lo = open ? a0 + gap * 0.6 : c[0];
+        const sc = (lim - lo) / Math.max(1e-6, c[n - 1] - lo);
+        for (let k = 0; k < n; k++) c[k] = lo + (c[k] - lo) * sc;
+      }
+      const rMean = baseT[i][nb >> 1] || 0.08 * H;
+      for (let k = 0; k < n; k++) {
+        const kn = (k + 1) % n;
+        const cn = k + 1 < n ? c[k + 1] : open ? a1 : c[0] + TAU;
+        vR[k] = k + 1 < n || !open ? c[k] + (cn - c[k]) * (w[k] / (w[k] + w[kn])) : a1;
+      }
+      for (let k = 0; k < n; k++) {
+        const vL = k > 0 ? vR[k - 1] : open ? a0 : vR[n - 1] - TAU;
+        const f = mains[k];
+        const hl = c[k] - vL, hr = vR[k] - c[k];
+        const lean = (f.lean || 0) * Math.min(hl, hr) * Math.min(1, amp[k] / (0.016 * H));
+        // a deep narrow valley is dark even in full light: its floor is in its own shadow
+        const kp = (k + n - 1) % n;
+        const deepV = clamp(Math.max(amp[k] / Math.max(1e-6, hl * rMean), amp[kp] / Math.max(1e-6, hl * rMean)) - 0.35, 0, 0.5);
+        for (const [fr, ln] of cols) {
+          const x = Math.abs(fr);
+          // the side the crest leans over is in its shadow
+          const shade = lean * fr > 0 ? 0.35 * x : 0;
+          put(c[k] + fr * (fr < 0 ? hl : hr) + lean * ln, amp[k] * foldProfile(x, f.sharp || 0), x >= 1 ? 1 + deepV : foldShade(x, f.sharp || 0) * (1 + 0.6 * deepV) + shade);
+        }
+      }
+      if (open) put(a1, 0, 1);
     }
+    if (i === 0) ths0 = ths;
     rows.push(row);
     cav.push(cr);
-    rad.push(rr);
+    refs.push(ref);
   }
   grid(g, Fi, rows, { closed: !open, cav, flip: o.flip === undefined ? true : !o.flip });
   if (o.cap) capRing(g, Fi, rows[rows.length - 1], [0, -1, 0], 0.8);
   const radius = (th, y) => {
-    // the cloth radius at (th, y), interpolated in the grid
-    if (y > ys[0] || y < ys[V]) return 0;
-    let i = 0;
-    while (i < V && ys[i + 1] > y) i++;
-    const ti = clamp((ys[i] - y) / Math.max(1e-6, ys[i] - ys[Math.min(V, i + 1)]), 0, 1);
-    let a = th;
-    if (open) {
-      const u = clamp((a - o.range[0]) / (o.range[1] - o.range[0]), 0, 1) * U;
-      const j = Math.min(U - 1, Math.floor(u)), tj = u - j;
-      const r0 = mix(rad[i][j], rad[i][j + 1], tj), r1 = mix(rad[Math.min(V, i + 1)][j], rad[Math.min(V, i + 1)][j + 1], tj);
-      return mix(r0, r1, ti);
-    }
-    a = ((a % TAU) + TAU) % TAU;
-    const u = (a / TAU) * U;
-    const j = Math.floor(u) % U, jn = (j + 1) % U, tj = u - Math.floor(u);
-    const r0 = mix(rad[i][j], rad[i][jn], tj), r1 = mix(rad[Math.min(V, i + 1)][j], rad[Math.min(V, i + 1)][jn], tj);
-    return mix(r0, r1, ti);
+    // the outside of the cloth at (th, y): the table, its flare, and the crests of the folds there
+    if (y > (o.top ? Math.min(o.yTop, o.top(th)) : o.yTop)) return 0;
+    const yb = yBotAt(th);
+    if (y < yb) return 0;
+    const r0 = spread(at2(baseT, th, y), th, y, yb);
+    const [i, f] = rowOf(slant ? mix(o.yTop, o.yBot, clamp((o.yTop - y) / Math.max(1e-9, o.yTop - yb), 0, 1)) : y);
+    return r0 + 0.45 * mix(refs[i], refs[i + 1], f) * tautOf(at2(supT, th, y), r0);
   };
-  return { rows, ys, ths, radius, axis: o.axis };
+  return { rows, ys, ths: ths0, radius, axis: o.axis };
 }
 
 /** Bend a skirt point into the pose: the upper part follows the torso, the hanging part stays plumb. */
@@ -307,34 +476,48 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
   const axis = hangAxis(S);
   const long = kind === 'long';
   const coat = kind === 'coat';
-  const yTop = H * (long ? (S.fem ? 0.69 : 0.62) : 0.6);
+  const yTop = H * (o.waist || (long ? (S.fem ? 0.69 : 0.62) : 0.6));
   const yBot = coat ? H * (o.coatLen || 0.2) : long ? H * 0.008 : H * (o.hem || 0.27);
   const U = coat ? Math.max(8, Math.round(R.k(R.skirtU) * 0.75)) : R.k(R.skirtU);
   const V = Math.max(2, R.k(R.skirtV) - (long ? 0 : Math.round(R.skirtV * 0.35)));
   const seed = o.seed || 1;
-  const deep = long ? 0.021 : coat ? 0.009 : 0.012;
+  const deep = (long ? 0.027 : coat ? 0.01 : 0.015) * (o.deep || 1);
+  // how much the cloth clings to the legs instead of hanging as a bell from the hips (a wet, baroque drapery)
+  const cling = long && R.r >= 1 ? clamp(o.cling || 0, 0, 1) : 0;
+  // the fall between the legs, seen from the hanging axis
+  const kn = lerp3(S.legs[-1].knee, S.legs[1].knee, 0.5), ak = axis(kn[1]);
+  const between = Math.atan2(kn[0] - ak[0], kn[2] - ak[1] + 0.06 * H);
   let folds = null;
   if (R.r >= 1) {
-    const n = R.r >= 3 ? (long ? 15 : 12) : R.r === 2 ? (long ? 11 : 9) : 6;
+    const n = o.folds || (R.r >= 3 ? (long ? 14 : 11) : R.r === 2 ? (long ? 10 : 8) : 6);
+    // between the legs the cloth falls free in a bundle of narrow flutes; a single broad fold or a single valley
+    // there splits the gown into two trouser legs
+    const flutes = R.r >= 3 ? [{ a: between - 0.2, k: 1.25, w: 0.55 }, { a: between + 0.01, k: 0.85, w: 0.5 }, { a: between + 0.21, k: 1.4, w: 0.55 }] : [{ a: between - 0.13, k: 1.2, w: 0.6 }, { a: between + 0.13, k: 1.35, w: 0.6 }];
     folds = makeFolds(seed, {
       n,
       yTop,
       startMin: 0.03 * H,
       startMax: (long ? 0.28 : 0.12) * H,
       grow: 0.1 * H,
-      amp: deep * H * (R.r === 1 ? 0.7 : 1),
+      amp: deep * H * (R.r === 1 ? 0.6 : 1),
       drift: 0.35,
+      vary: coat ? 0.3 : 0.5,
+      p: 1,
+      lean: R.r >= 2 && !coat ? (o.lean === undefined ? 0.75 : o.lean) : 0,
+      swell: long ? 0.45 : 0.2,
+      pipeAt: long && R.r >= 2 ? [...flutes, between + 1.75, between - 1.75, { a: between + Math.PI, k: 1.2 }] : null,
       gathers: R.r >= 2 && !coat ? Math.round(n * 1.4) : 0,
       gatherAmp: 0.0045 * H,
       gatherTo: 0.12 * H,
-      range: coat ? TAU - 0.6 : TAU,
-      from: coat ? 0.3 : 0,
+      range: coat ? TAU - 2 * (o.open === undefined ? 0.3 : o.open) : TAU,
+      from: coat ? (o.open === undefined ? 0.3 : o.open) : 0,
     });
   }
   // a frock coat hangs straight from the hips, open at the front and split at the back (the vent from the waist
   // seam), so it never bridges between the legs like a skirt; a fur coat (Krylov) and a seated figure have no vent
-  const vent = coat && !o.fur && !S.sitting && o.vent !== false;
-  const ranges = coat ? (vent ? [[0.3, Math.PI - 0.035], [Math.PI + 0.035, TAU - 0.3]] : [[0.27, TAU - 0.27]]) : [null];
+  const vent = coat && !o.fur && !S.sitting && o.vent !== false && yBot < 0.5 * H;
+  const gapF = o.open === undefined ? 0.27 : o.open;
+  const ranges = coat ? (vent ? [[gapF, Math.PI - 0.035], [Math.PI + 0.035, TAU - gapF]] : [[gapF, TAU - gapF]]) : [null];
   const support = bodySupport(S, { legExtra: o.trousers || 0, torsoEase: 0.004 });
   let dr = null;
   for (const range of ranges) {
@@ -344,12 +527,13 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
       yTop,
       yBot,
       range,
-      ease: (coat ? 0.012 : long ? 0.008 : 0.006) * H,
+      ease: (coat ? 0.012 : long ? 0.008 - 0.004 * cling : 0.006) * H,
       // a long gown hangs as one skirt: it bridges between the legs completely and falls almost plumb from the
       // hips and from the advanced knee (a cloth that comes back in round the shins reads as trousers)
-      fall: long ? 0.06 : coat ? 0.12 : 0.3,
-      hullK: long ? 1 : 0.6,
-      flare: long ? 0.17 : coat ? 0.02 : 0.08,
+      fall: long ? 0.06 + 0.1 * cling : coat ? 0.12 : 0.3,
+      hullK: long ? 1 - 0.8 * cling : 0.6,
+      flare: o.flare !== undefined ? o.flare : long ? 0.11 + 0.05 * cling : coat ? 0.02 : 0.08,
+      taut: long ? 0.5 + 0.4 * cling : undefined,
       folds,
       hemWave: long ? 0.02 * H : 0.008 * H,
       lift: long ? footLift(S, axis, 0.022) : null,
@@ -358,6 +542,8 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
       xform: skirtXform(S),
       cap: long,
       spacing: long ? 0.85 : 1,
+      aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
+      blow: o.blow ? { a: o.blow.a === undefined ? -1.9 : o.blow.a, w: o.blow.w || 1.1, amount: (o.blow.amount === undefined ? 0.06 : o.blow.amount) * H, from: (o.blow.from || 0.4) * H } : null,
     });
     if (!dr) dr = d;
     if (R.r >= 2) {
@@ -386,7 +572,7 @@ export function girdle(g, Fi, S, R, y, o = {}) {
   const pts = [];
   for (let j = 0; j <= n; j++) {
     const a = (j / n) * TAU;
-    const [x, z] = torsoShape(S.fem, a, y / H, S.brawn);
+    const [x, z] = torsoShape(S.fem, a, y / H, S.bld || S.brawn);
     const l = Math.hypot(x, z) || 1;
     const e = (o.ease || 0.012) * H;
     pts.push(S.spine([S.pivot[0] + x * H + (x / l) * e, y, z * H + (z / l) * e]));
@@ -438,10 +624,27 @@ export function bodiceCloth(S, R, o = {}) {
 
 /* --------------------------------------------------------------------------------------- the mantle */
 
-/** The path of the mantle's rolled upper edge over shoulder `sO` (+1 left): [angle (rad), height (H)]. */
-function sashPath(sO) {
-  const P = [[2.9, 0.745], [1.95, 0.812], [1.05, 0.79], [0.42, 0.718], [-0.3, 0.648], [-0.95, 0.585], [-1.6, 0.548], [-2.35, 0.558]];
-  return P.map(([a, y]) => [a * sO, y]);
+/**
+ * The ways a mantle is worn: `path` of its rolled upper edge for the left shoulder ([angle (rad), height (H)];
+ * mirrored for the right), `s0` where the hanging apron begins along it, `hem` and `slant` of its lower edge,
+ * `rise` of the hem towards its end, `vol` the fullness, `casc` where the bunched end falls ([angle, top]).
+ */
+export const WRAPS = Object.freeze({
+  /** A himation: over one shoulder, across the chest to the other hip, an apron of swags to the knees. */
+  diagonal: { path: [[2.9, 0.745], [1.95, 0.812], [1.05, 0.79], [0.42, 0.718], [-0.3, 0.648], [-0.95, 0.585], [-1.6, 0.548], [-2.35, 0.558]], s0: 0.27, hem: 0.34, slant: 0.12, rise: 0.12, vol: 1, casc: [2.35, 0.79] },
+  /** A toga: the same way round, down to the ankles, fuller. */
+  toga: { kind: 'skirt', path: [[2.9, 0.745], [1.95, 0.812], [1.05, 0.79], [0.42, 0.71], [-0.3, 0.63], [-0.95, 0.57], [-1.6, 0.54], [-2.35, 0.555]], s0: 0.27, hem: 0.075, slant: 0.07, rise: 0.2, vol: 1.2, casc: [2.35, 0.79], twist: -1.6, shoulders: true },
+  /** Slipped to the hips: a thick roll round them, the cloth hanging to the knees, its end bunched at one side. */
+  hips: { kind: 'skirt', path: [[2.75, 0.6], [1.9, 0.578], [1.1, 0.55], [0.3, 0.525], [-0.5, 0.522], [-1.3, 0.545], [-2.1, 0.572], [-2.95, 0.592]], s0: 0, hem: 0.2, slant: 0.1, rise: 0.04, vol: 1.15, casc: [2.25, 0.6], twist: 2.6 },
+  /**
+   * A baroque swag: slung from the forearm on the `over` side down across the hips and round the back, the
+   * folds sweeping with it, the hem lowest and flying on that side (the allegories of the Summer Garden).
+   */
+  swag: { kind: 'skirt', path: [[2.7, 0.625], [1.75, 0.64], [1.05, 0.622], [0.4, 0.585], [-0.4, 0.548], [-1.2, 0.538], [-2.0, 0.562], [-2.9, 0.6]], s0: 0, hem: 0.17, slant: 0.13, rise: 0.04, vol: 1.2, casc: [2.2, 0.63], twist: 2.3, low: 1.0 },
+});
+
+function sashPath(sO, wrap) {
+  return wrap.path.map(([a, y]) => [a * sO, y]);
 }
 
 function pathAt(P, s) {
@@ -454,7 +657,7 @@ function pathAt(P, s) {
  * The radius of what the figure already wears at (angle, height) from the hanging axis: the bodice above the
  * top of the skirt, the skirt below it. Shoulders (deltoids) included.
  */
-function outerAt(S, sk) {
+export function outerAt(S, sk) {
   const H = S.H;
   const sup = bodySupport(S, { shoulders: true, torsoEase: 0.006 });
   const cache = new Map();
@@ -473,15 +676,20 @@ function outerAt(S, sk) {
 }
 
 /**
- * The mantle (himation): over shoulder `over` ('L' | 'R'), across the chest to the other hip, with an apron of
- * swags hanging from it to a slanting hem, and a pleated cascade falling behind the shoulder. `sk` = the skirt
- * it lies over (from `skirt`), or null over bare legs.
+ * The mantle: `o.wrap` 'diagonal' (a himation over shoulder `over` 'L' | 'R', across the chest to the other
+ * hip, an apron of swags hanging from it to a slanting hem) | 'toga' | 'hips' (a roll round the hips, the end
+ * bunched on side `over`), or a record like those of WRAPS. `hem` (height of the lower edge, H), `vol` (the
+ * fullness: stand-off, depth of the swags, thickness of the roll), `fly` (0..1: the end of the apron blown out
+ * sideways), `folds` (number of swags), `cascade` (false = none), `cascadeTo`. `sk` = the skirt it lies over
+ * (from `skirt`), or null over bare legs.
  */
 export function mantle(g, Fi, S, R, sk, o = {}) {
   const H = S.H;
   if (R.r < 1) return;
   const sO = o.over === 'R' ? -1 : 1;
-  const P = sashPath(sO);
+  const W = typeof o.wrap === 'object' && o.wrap ? { ...WRAPS.diagonal, ...o.wrap } : WRAPS[o.wrap] || WRAPS.diagonal;
+  const vol = (o.vol || 1) * W.vol;
+  const P = sashPath(sO, W);
   const outer = outerAt(S, sk);
   const axisAt = (y) => (sk ? sk.axis(y) : [S.pivot[0], 0]);
   const place = (a, y, off) => {
@@ -490,78 +698,179 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
     const p = [ax[0] + r * Math.sin(a), y, ax[1] + r * Math.cos(a)];
     return lerp3(p, S.spine(p), smooth(H * 0.5, H * 0.63, y));
   };
-  // the apron: from the sash (front of the shoulder .. back of the far hip) down to a slanting hem
-  const s0 = 0.27, s1 = 1;
-  const hemHi = (o.hem !== undefined ? o.hem : 0.34) + 0.12, hemLo = o.hem !== undefined ? o.hem : 0.34;
-  const nS = R.r >= 3 ? 34 : R.r === 2 ? 20 : 8, nT = R.r >= 3 ? 14 : R.r === 2 ? 9 : 4;
+  // the rolled upper edge: a thick twisted roll
+  function rollOf() {
+    const nP = R.r >= 3 ? 30 : R.r === 2 ? 18 : 8;
+    const sash = [];
+    for (let k = 0; k <= nP; k++) {
+      const [a, y] = pathAt(P, -0.02 + (1.04 * k) / nP);
+      sash.push(place(a, y * H, H * 0.009 * vol));
+    }
+    // a bunch of pleats lying flat on the body (a round roll reads as a sausage); where it starts behind the
+    // shoulder it thins out into the end that hangs down the back
+    const thin = (i) => (W.path[0][1] > 0.7 ? mix(0.5, 1, smooth(0, 0.22, i / nP)) : 1) * mix(1, 0.75, smooth(0.85, 1, i / nP));
+    tube(g, Fi, sash, sash.map((_, i) => [i, H * 0.03 * vol * thin(i), H * 0.0125 * vol * thin(i), 0, null, R.r >= 2 ? { n: 4, a: 0.2, ph: i * 0.5 } : null]), {
+      seg: R.r >= 3 ? 9 : R.r === 2 ? 7 : 4,
+      refAt: (u) => {
+        const k = Math.round(clamp(u, 0, nP));
+        const p = sash[k];
+        const ax = axisAt(p[1]);
+        return norm([p[0] - ax[0], 0, p[2] - ax[1]]);
+      },
+      startCap: true,
+      endCap: true,
+      capRings: 1,
+      cav: (u, a) => 0.15 + 0.3 * smooth(0.3, 1, -Math.cos(a)) + 0.4 * Math.max(0, -Math.cos(4 * a + u * 0.5)),
+    });
+  }
+  if (W.kind === 'skirt') {
+    // slipped to the hips: the cloth hangs from the roll as a wrapped skirt, its folds winding round the body
+    // towards the side where it is gathered, its hem lower in front of the far leg
+    const top = (th) => {
+      // the roll's height at this angle
+      const q = wrapA(th * sO);
+      for (let k = 0; k + 1 < W.path.length; k++) {
+        const p0 = W.path[k], p1 = W.path[k + 1];
+        if (q <= p0[0] && q >= p1[0]) return H * mix(p0[1], p1[1], (p0[0] - q) / Math.max(1e-6, p0[0] - p1[0]));
+      }
+      // behind, between the two ends of the roll
+      const pa = W.path[0], pb = W.path[W.path.length - 1];
+      const u = q > pa[0] ? (q - pa[0]) / Math.max(1e-6, pb[0] + TAU - pa[0]) : (q + TAU - pa[0]) / Math.max(1e-6, pb[0] + TAU - pa[0]);
+      return H * mix(pa[1], pb[1], clamp(u, 0, 1));
+    };
+    const hemLo = (o.hem !== undefined ? o.hem : W.hem) * H;
+    const aLow = W.low !== undefined ? sO * W.low : -sO * 0.55;
+    const nf = o.folds || (R.r >= 3 ? 10 : R.r === 2 ? 8 : 5);
+    const yTop = H * Math.max(...W.path.map((q) => q[1]));
+    const folds = makeFolds(o.seed || 11, { n: nf, yTop, startMin: 0.0 * H, startMax: 0.06 * H, grow: 0.06 * H, amp: 0.025 * H * vol * (o.deep || 1) * (R.r === 1 ? 0.5 : 1), drift: 0.5, vary: 0.6, lean: R.r >= 2 ? 0.8 : 0, swell: 0.6 });
+    const sup = bodySupport(S, { torsoEase: 0.006, shoulders: !!W.shoulders });
+    const tall = yTop - hemLo > 0.45 * H;
+    const dr = ringDrape(g, Fi, S, {
+      U: R.r >= 1 ? 14 : 8,
+      V: Math.round((R.r >= 3 ? 11 : R.r === 2 ? 7 : 3) * (tall ? 1.5 : 1)),
+      yTop,
+      yBot: hemLo,
+      top,
+      hem: (th) => hemLo + W.slant * H * (0.5 - 0.5 * Math.cos(wrapA(th - aLow))),
+      ease: 0.012 * H * vol,
+      fall: 0.1,
+      hullK: tall ? 0.85 : 0.55,
+      flare: 0.1,
+      folds,
+      aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
+      twist: sO * (o.twist === undefined ? W.twist || 0 : o.twist),
+      hemWave: 0.014 * H,
+      taut: sk ? 0.3 : 0.6,
+      blow: o.fly ? { a: sO * 1.9, w: 1.25, amount: o.fly * 0.1 * H, from: yTop } : null,
+      support: (y) => {
+        const hit = sup(y);
+        return (ax, az, dx, dz) => Math.max(hit(ax, az, dx, dz), sk && y <= sk.yTop && y >= sk.yBot ? sk.radius(Math.atan2(dx, dz), y) : 0);
+      },
+      axis: axisAt,
+      xform: skirtXform(S),
+      spacing: 0.95,
+    });
+    if (R.r >= 2) {
+      const hem = dr.rows[dr.rows.length - 1];
+      const ring = hem.concat([hem[0]]);
+      tube(g, Fi, ring, ring.map((_, i) => [i, H * 0.006, H * 0.005]), { seg: 4, ref: [0, 1, 0], cav: () => 0.35 });
+    }
+    rollOf();
+    if (o.cascade !== false && R.r >= 2) cascade(g, Fi, S, R, outer, axisAt, { a: sO * W.casc[0], yTop: W.casc[1] * H, yEnd: (o.cascadeTo || Math.min(0.3, W.casc[1] - 0.3)) * H, seed: o.seed, vol });
+    return;
+  }
+  // the apron: from the sash down to a slanting hem
+  const s0 = W.s0, s1 = 1;
+  const hemLo = o.hem !== undefined ? o.hem : W.hem, hemHi = hemLo + W.slant;
+  const carve = R.r >= 2;
+  const nS = R.r >= 3 ? 30 : R.r === 2 ? 18 : 8;
   const rnd = prng(o.seed || 11);
   const swags = [];
-  const nF = R.r >= 3 ? 6 : R.r === 2 ? 4 : 2;
-  for (let k = 0; k < nF; k++) swags.push({ t: (k + 0.6 + (rnd() - 0.5) * 0.3) / (nF + 0.2), sag: 0.12 + 0.12 * rnd(), w: 0.6 / nF, amp: (0.011 + 0.006 * rnd()) * H });
+  const nF = o.folds || (R.r >= 3 ? 5 : R.r === 2 ? 4 : 2);
+  for (let k = 0; k < nF; k++) swags.push({ t: (k + 0.6 + (rnd() - 0.5) * 0.35) / (nF + 0.2), sag: 0.1 + 0.16 * rnd(), w: (0.5 + 0.3 * rnd()) / nF, amp: (0.009 + 0.018 * rnd()) * H * vol * (R.r === 1 ? 0.7 : 1), droop: 0.35 + 0.5 * rnd(), fa: 0.22 * rnd(), fb: 1 - 0.3 * rnd() });
+  const fly = o.fly || 0;
+  // the rows: sampled evenly at the cheap level; carved, they follow the swags (valley, back, crest, underside)
+  const per = R.r >= 3 ? [[-1, 0], [-0.5, 0.3], [0, 0.5], [0.5, 0.45]] : [[-1, 0], [0, 0.45], [0.55, 0.4]];
+  const nT = carve ? nF * per.length + 2 : 4;
+  const tc = new Array(nF);
   const rows = [], cav = [];
-  let prev = null;
-  for (let i = 0; i <= nT; i++) {
-    const t = i / nT;
-    const row = [], cr = [], rr = [];
-    for (let j = 0; j <= nS; j++) {
-      const s = s0 + ((s1 - s0) * j) / nS;
-      const [a, ys] = pathAt(P, s);
-      const sj = (s - s0) / (s1 - s0);
-      // the hem dips in the middle of the front and rises to the knot at the hip
-      const yh = H * (mix(hemHi, hemLo, Math.min(1, sj * 1.4)) - 0.05 * Math.sin(Math.PI * Math.min(1, sj * 1.2)) + 0.12 * smooth(0.75, 1, sj));
-      const y = mix(ys * H, Math.min(yh, ys * H - 0.05 * H), Math.pow(t, 0.95));
-      const ax = axisAt(y);
-      let r = outer(a, y) + H * mix(0.016, 0.03, t);
-      if (prev) r = Math.max(r, prev[j] - 0.28 * H * 0.0 - 0.25 * Math.abs(rows[i - 1][j][1] - y));
-      rr.push(r);
-      // swags: ridges across the apron, sagging between the shoulder and the hip
-      let best = 0, ref = 0;
-      for (const f of swags) {
-        const tc = f.t + f.sag * Math.sin(Math.PI * sj) * (1 - f.t * 0.5);
-        const d = Math.abs(t - tc);
-        const fade = smooth(0, 0.12, sj) * smooth(1, 0.82, sj);
-        const amp = f.amp * fade * smooth(0, 0.15, t);
-        if (amp > ref) ref = amp;
-        if (d < f.w) best = Math.max(best, amp * (0.5 + 0.5 * Math.cos((Math.PI * d) / f.w)));
-      }
-      const rad = r + best - 0.5 * ref;
-      const p = [ax[0] + rad * Math.sin(a), y, ax[1] + rad * Math.cos(a)];
-      row.push(lerp3(p, S.spine(p), smooth(H * 0.5, H * 0.63, y)));
-      cr.push(ref > 0 ? clamp(1 - best / ref, 0, 1) * 0.8 : 0);
+  for (let i = 0; i <= nT; i++) rows.push([]), cav.push([]);
+  for (let j = 0; j <= nS; j++) {
+    const s = s0 + ((s1 - s0) * j) / nS;
+    const [a, ys] = pathAt(P, s);
+    const sj = (s - s0) / (s1 - s0);
+    // the hem dips in the middle of the front and rises to the knot at the hip
+    const yh = H * (mix(hemHi, hemLo, Math.min(1, sj * 1.4)) - 0.05 * Math.sin(Math.PI * Math.min(1, sj * 1.2)) + W.rise * smooth(0.75, 1, sj));
+    const yEnd = Math.min(yh, ys * H - 0.05 * H);
+    const fade = smooth(0, 0.12, sj) * smooth(1, 0.82, sj);
+    let ref = 0;
+    for (let k = 0; k < nF; k++) {
+      const f = swags[k];
+      tc[k] = f.t + f.sag * Math.sin(Math.PI * sj) * (1 - f.t * 0.5);
+      if (f.amp > ref) ref = f.amp;
     }
-    prev = rr;
-    rows.push(row);
-    cav.push(cr);
+    ref *= fade;
+    // where each row of this column is: [t, height of the fold, cavity]
+    const col = [];
+    if (carve) {
+      for (let k = 1; k < nF; k++) tc[k] = Math.max(tc[k], tc[k - 1] + 0.08);
+      if (tc[nF - 1] > 0.9) for (let k = 0; k < nF; k++) tc[k] *= 0.9 / tc[nF - 1];
+      col.push([0, 0.5 * ref, 0]);
+      for (let k = 0; k < nF; k++) {
+        const f = swags[k];
+        const up = k > 0 ? (tc[k] - tc[k - 1]) * 0.5 : tc[k] * 0.55;
+        const dn = k + 1 < nF ? (tc[k + 1] - tc[k]) * 0.5 : (1 - tc[k]) * 0.45;
+        const amp = f.amp * fade * smooth(0, 0.15, tc[k]) * (0.25 + 0.75 * smooth(f.fa - 0.1, f.fa + 0.12, sj) * smooth(f.fb + 0.1, f.fb - 0.12, sj));
+        for (const [fr, ln] of per) {
+          const x = Math.abs(fr);
+          const t = tc[k] + fr * (fr < 0 ? up : dn) + f.droop * fade * ln * dn;
+          col.push([t, amp * foldProfile(x), x >= 1 ? 1 : (fr > 0 ? 0.55 : 0.12) * x]);
+        }
+      }
+      const tl = tc[nF - 1] + (1 - tc[nF - 1]) * 0.45;
+      col.push([tl, 0, 0.9]);
+      col.push([1, 0.4 * ref, 0.1]);
+    } else {
+      for (let i = 0; i <= nT; i++) {
+        const t = i / nT;
+        let best = 0;
+        for (let k = 0; k < nF; k++) {
+          const f = swags[k];
+          const d = Math.abs(t - tc[k]);
+          if (d < f.w) best = Math.max(best, f.amp * fade * smooth(0, 0.15, t) * (0.5 + 0.5 * Math.cos((Math.PI * d) / f.w)));
+        }
+        col.push([t, best, ref > 0 ? clamp(1 - best / ref, 0, 1) * 0.8 : 0]);
+      }
+    }
+    let prevR = 0, prevY = 0;
+    for (let i = 0; i <= nT; i++) {
+      const [t, h, cv] = col[i];
+      const y = mix(ys * H, yEnd, Math.pow(clamp(t, 0, 1), 0.95));
+      const ax = axisAt(y);
+      let r = outer(a, y) + H * mix(0.016, 0.034, t) * vol;
+      // cloth hanging from a bulge above does not come straight back in
+      if (i > 0) r = Math.max(r, prevR - 0.25 * Math.abs(prevY - y));
+      prevR = r;
+      prevY = y;
+      // the end of the cloth blown out to the side, its hem fluttering
+      if (fly) r += fly * 0.1 * H * smooth(0.55, 1, sj) * Math.pow(t, 1.4);
+      if (carve && t > 0.8) r += 0.009 * H * vol * smooth(0.8, 1, t) * Math.sin(sj * Math.PI * 9 + (o.seed || 0));
+      const rad = r + h - 0.5 * ref;
+      const p = [ax[0] + rad * Math.sin(a), y, ax[1] + rad * Math.cos(a)];
+      rows[i].push(lerp3(p, S.spine(p), smooth(H * 0.5, H * 0.63, y)));
+      cav[i].push(clamp(cv * (0.8 + 0.5 * smooth(0.012 * H, 0.028 * H, ref)) * smooth(0, 0.006 * H, ref), 0, 1.3));
+    }
   }
   grid(g, Fi, rows, { closed: false, flip: sO < 0, cav });
   // its edges: the hem and the free edge at the shoulder, rolled
   if (R.r >= 2) {
     const hem = rows[rows.length - 1];
-    tube(g, Fi, hem, hem.map((_, i) => [i, H * 0.006, H * 0.0045]), { seg: 4, ref: [0, 1, 0], cav: () => 0.35 });
+    tube(g, Fi, hem, hem.map((_, i) => [i, H * 0.0065, H * 0.005]), { seg: 4, ref: [0, 1, 0], cav: () => 0.35 });
     const edge = rows.map((r) => r[0]);
     tube(g, Fi, edge, edge.map((_, i) => [i, H * 0.007, H * 0.005]), { seg: 4, ref: [0, 0, 1], cav: () => 0.3 });
   }
-  // the rolled sash on top
-  const nP = R.r >= 3 ? 30 : R.r === 2 ? 18 : 8;
-  const sash = [];
-  for (let k = 0; k <= nP; k++) {
-    const [a, y] = pathAt(P, -0.02 + (1.04 * k) / nP);
-    sash.push(place(a, y * H, H * 0.012));
-  }
-  tube(g, Fi, sash, sash.map((_, i) => [i, H * 0.024, H * 0.014, 0, null, R.r >= 2 ? { n: 3, a: 0.22, ph: i * 0.7 } : null]), {
-    seg: R.r >= 3 ? 9 : R.r === 2 ? 7 : 4,
-    refAt: (u) => {
-      const k = Math.round(clamp(u, 0, nP));
-      const p = sash[k];
-      const ax = axisAt(p[1]);
-      return norm([p[0] - ax[0], 0, p[2] - ax[1]]);
-    },
-    startCap: true,
-    endCap: true,
-    capRings: 1,
-    cav: (u, a) => 0.2 + 0.25 * smooth(0.3, 1, -Math.cos(a)),
-  });
-  if (o.cascade !== false && R.r >= 2) cascade(g, Fi, S, R, outer, axisAt, { a: sO * 2.35, yTop: 0.79 * H, yEnd: (o.cascadeTo || 0.3) * H, seed: o.seed });
+  rollOf();
+  if (o.cascade !== false && R.r >= 2) cascade(g, Fi, S, R, outer, axisAt, { a: sO * W.casc[0], yTop: W.casc[1] * H, yEnd: (o.cascadeTo || Math.min(0.3, W.casc[1] - 0.3)) * H, seed: o.seed, vol });
 }
 
 /**
@@ -590,17 +899,17 @@ export function cascade(g, Fi, S, R, outer, axisAt, o) {
       const y = mix(o.yTop, yb, t);
       let p, d;
       if (o.at) {
-        const w = mix(0.035, 0.1, t) * H;
+        const w = mix(0.035, 0.1, t) * H * (o.vol || 1);
         p = add(add(o.at, [0, y - o.yTop, 0]), mul(o.dir, u * w));
         d = norm(cross(o.dir, [0, 1, 0]));
       } else {
-        const a = o.a + u * mix(0.35, 0.85, t);
+        const a = o.a + u * mix(0.35, 0.85, t) * (0.9 + 0.2 * (o.vol || 1));
         const ax = axisAt(y);
         const r = outer(a, y) + H * 0.008;
         p = [ax[0] + r * Math.sin(a), y, ax[1] + r * Math.cos(a)];
         d = [Math.sin(a), 0, Math.cos(a)];
       }
-      const depth = dep * mix(0.006, 0.02, t) * H;
+      const depth = dep * mix(0.008, 0.03, t) * H * (o.vol || 1);
       const q = madd(p, d, depth + (back ? 0 : thick));
       row.push(lerp3(q, S.spine(q), smooth(H * 0.5, H * 0.63, y)));
       cr.push(0.6 * (1 - dep));
@@ -612,18 +921,31 @@ export function cascade(g, Fi, S, R, outer, axisAt, o) {
 }
 
 /**
- * A cloak (paludamentum) from both shoulders down the back, fastened on the right shoulder: an open sheet of
- * deep vertical folds outside everything else, with rolled edges and a clasp.
+ * A cloak outside everything else: an open sheet of deep vertical folds with rolled edges and a clasp.
+ * `style`: `'back'` (a paludamentum from both shoulders down the back, fastened on the right shoulder; the
+ * default), `'chlamys'` (short, pinned on the right shoulder, covering the left shoulder and arm and the back),
+ * `'cape'` (round both shoulders and arms, open in front: a traveller's cloak, a field marshal's greatcoat worn
+ * on the shoulders), `'ermine'` (a robe of state: a cape to the ground with a broad fur border and a fur
+ * shoulder cape). `to` = its hem (figure heights), `fur` a fur border, `deep` the depth of the folds (1),
+ * `blow` (`{ a, w, amount }`) the hem blown out.
  */
 export function cloak(g, Fi, S, R, sk, o = {}) {
   const H = S.H;
-  const outer = outerAt(S, sk);
+  const style = o.style || 'back';
+  const ermine = style === 'ermine';
+  const fur = ermine || !!o.fur;
   const axisAt = (y) => (sk ? sk.axis(y) : hangAxis(S)(y));
-  const U = R.r >= 3 ? 40 : R.r === 2 ? 24 : R.r === 1 ? 10 : 6;
-  const V = R.r >= 3 ? 16 : R.r === 2 ? 10 : R.r === 1 ? 4 : 2;
-  const yTop = 0.815 * H, yBot = (o.to || 0.2) * H;
-  const range = [1.55, TAU - 1.55];
-  const folds = R.r >= 1 ? makeFolds(o.seed || 5, { n: R.r >= 3 ? 9 : R.r === 2 ? 7 : 4, yTop, startMin: 0.05 * H, startMax: 0.25 * H, grow: 0.12 * H, amp: 0.02 * H, drift: 0.2, range: range[1] - range[0], from: range[0] }) : null;
+  const yTop = 0.815 * H;
+  const chl = style === 'chlamys';
+  const yBot = (o.to !== undefined ? o.to : chl ? 0.36 : ermine ? 0.012 : 0.2) * H;
+  const range = chl ? [-0.5, TAU - 2.0] : style === 'cape' || ermine ? [0.42, TAU - 0.42] : [1.55, TAU - 1.55];
+  const span = (range[1] - range[0]) / (TAU - 3.1);
+  const arms = style === 'chlamys' ? [1] : style === 'cape' || ermine ? [-1, 1] : null;
+  const U = Math.round((R.r >= 3 ? 40 : R.r === 2 ? 24 : R.r === 1 ? 10 : 6) * Math.min(1.6, span));
+  const V = Math.round((R.r >= 3 ? 16 : R.r === 2 ? 10 : R.r === 1 ? 4 : 2) * (yBot < 0.1 * H && R.r >= 2 ? 1.25 : 1));
+  const nf = Math.round((R.r >= 3 ? 9 : R.r === 2 ? 7 : 4) * Math.min(1.7, span));
+  const folds = R.r >= 1 ? makeFolds(o.seed || 5, { n: nf, yTop, startMin: 0.03 * H, startMax: (chl ? 0.1 : 0.25) * H, grow: 0.1 * H, amp: (chl ? 0.024 : 0.021) * H * (o.deep || 1) * (R.r === 1 ? 0.7 : 1), drift: 0.2, range: range[1] - range[0], from: range[0], vary: 0.45, lean: R.r >= 2 ? 0.6 : 0, swell: 0.4 }) : null;
+  const sup = bodySupport(S, { shoulders: true, torsoEase: 0.008, arms });
   const dr = ringDrape(g, Fi, S, {
     U,
     V,
@@ -631,11 +953,18 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
     yBot,
     range,
     ease: 0.02 * H,
-    fall: 0.12,
+    fall: arms ? 0.07 : 0.12,
     folds,
+    aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
     hemWave: 0.015 * H,
+    taut: 0.6,
+    // a chlamys is pinned on the right shoulder: its front edge runs from the pin down across the chest to the
+    // left hip, and it hangs longest on the left side
+    hem: chl ? (th) => mix(yTop - 0.02 * H, yBot, smooth(-0.5, 1.15, th)) + 0.1 * H * smooth(3.0, TAU - 2.0, th) : null,
+    flare: yBot < 0.1 * H ? 0.1 : chl ? 0.06 : 0,
+    blow: o.blow ? { a: o.blow.a === undefined ? Math.PI : o.blow.a, w: o.blow.w || 1.2, amount: (o.blow.amount === undefined ? 0.08 : o.blow.amount) * H, from: (o.blow.from || 0.6) * H } : null,
     support: (y) => {
-      const hit = bodySupport(S, { shoulders: true, torsoEase: 0.008 })(y);
+      const hit = sup(y);
       return (ax, az, dx, dz) => Math.max(hit(ax, az, dx, dz), sk && y <= sk.yTop && y >= sk.yBot ? sk.radius(Math.atan2(dx, dz), y) : 0);
     },
     axis: axisAt,
@@ -645,21 +974,79 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
     },
     spacing: 1,
   });
-  void outer;
   if (R.r >= 2) {
     const top = dr.rows[0];
+    const fr = H * (fur ? 0.02 : 0.007);
     tube(g, Fi, top, top.map((_, i) => [i, H * 0.012, H * 0.01]), { seg: 5, ref: [0, 1, 0], startCap: true, endCap: true, capRings: 1, cav: () => 0.25 });
     for (const j of [0, top.length - 1]) {
       const edge = dr.rows.map((r) => r[j]);
-      tube(g, Fi, edge, edge.map((_, i) => [i, H * 0.007, H * 0.006]), { seg: 4, ref: [0, 0, 1], cav: () => 0.25 });
+      // the front edges: rolled, or a broad band of fur lying flat against the cloak
+      tube(g, Fi, edge, edge.map((_, i) => [i, fur ? fr * (i % 2 ? 1.7 : 1.5) : fr, fur ? fr * 0.55 : H * 0.006, 0, null, fur && R.r >= 3 ? { n: 5, a: 0.16, ph: i * 0.7 } : null]), { seg: fur ? 7 : 4, ref: [0, 0, 1], cav: () => 0.25, endCap: fur, capRings: 1 });
     }
-    // the clasp on the right shoulder
-    blob(g, Fi, S.spine([S.pivot[0] - S.shW * 0.75, H * 0.81, H * 0.045]), [H * 0.013, H * 0.013, H * 0.007], { seg: 8, rings: 4 });
+    {
+      // the lower edge: a band of fur, or the thickness of the cloth
+      const hem = dr.rows[dr.rows.length - 1];
+      if (fur) tube(g, Fi, hem, hem.map((_, i) => [i, fr * 0.7, fr * (i % 2 ? 1.5 : 1.3)]), { seg: 6, ref: [0, 1, 0], cav: () => 0.3 });
+      else tube(g, Fi, hem, hem.map((_, i) => [i, H * 0.0055, H * 0.0045]), { seg: 4, ref: [0, 1, 0], cav: () => 0.3 });
+    }
+    // the clasp: on the right shoulder, or at the throat of a cape
+    const clasp = style === 'cape' || ermine ? S.spine([S.pivot[0], H * 0.805, H * 0.062]) : S.spine([S.pivot[0] - S.shW * 0.75, H * 0.81, H * 0.045]);
+    blob(g, Fi, clasp, [H * 0.013, H * 0.013, H * 0.007], { seg: 8, rings: 4 });
+  }
+  if (ermine && R.r >= 1) pelerine(g, Fi, S, R, { seed: o.seed });
+  return dr;
+}
+
+/**
+ * A shoulder cape (the ermine pelerine of a robe of state, the cape of a greatcoat): a short ring of cloth or fur
+ * from the neck over both shoulders to `to` (figure heights; 0.725), with the tails of ermine as tufts.
+ */
+export function pelerine(g, Fi, S, R, o = {}) {
+  const H = S.H;
+  const yTop = 0.842 * H, yBot = (o.to || 0.725) * H;
+  const sup = bodySupport(S, { shoulders: true, torsoEase: 0.014, arms: [-1, 1] });
+  const U = R.r >= 3 ? 30 : R.r === 2 ? 20 : 10, V = R.r >= 3 ? 6 : R.r === 2 ? 4 : 2;
+  const dr = ringDrape(g, Fi, S, {
+    U,
+    V,
+    yTop,
+    yBot,
+    ease: 0.012 * H,
+    fall: 0.5,
+    hullK: 0.8,
+    minR: 0.04,
+    support: sup,
+    axis: () => [S.pivot[0], 0],
+    xform: (p) => S.spine(p),
+    spacing: 1,
+  });
+  if (R.r >= 2) {
+    const hem = dr.rows[dr.rows.length - 1];
+    const ring = hem.concat([hem[0]]);
+    tube(g, Fi, ring, ring.map((_, i) => [i, H * 0.008, H * 0.011]), { seg: 5, ref: [0, 1, 0], cav: () => 0.3 });
+    if (o.tails !== false) {
+      // the black tails of ermine: small tufts set in staggered rows
+      const rnd = prng(o.seed || 3);
+      for (let i = 1; i < dr.rows.length; i++) {
+        const row = dr.rows[i], up = dr.rows[i - 1];
+        const stp = R.r >= 3 ? 2 : 3;
+        for (let j = (i % 2) * (stp >> 1); j < row.length; j += stp) {
+          const p = lerp3(up[j], row[j], 0.35 + 0.3 * rnd());
+          const d = norm(sub(row[j], up[j]));
+          const n = norm([p[0] - S.pivot[0], 0.3, p[2]]);
+          blob(g, Fi, madd(p, n, H * 0.004), [H * 0.0035, H * 0.011, H * 0.0035], { seg: 4, rings: 2, axes: [norm(cross(d, n)), d, n], cav: 0.9 });
+        }
+      }
+    }
   }
   return dr;
 }
 
-/** The fur (or cloth) collar of a coat round the neck and over the shoulders; lapels and buttons. */
+/**
+ * The top of a coat: the collar round the neck and over the shoulders (`collar`: 'lapel' the default, a fur
+ * roll with `fur`, or 'none'), `buttons` down the front (rows: 1, 2 for a double-breasted uniform, 0), and a
+ * `neckcloth` at the throat (false for a uniform or a jabot).
+ */
 export function coatTop(g, Fi, S, R, o = {}) {
   const H = S.H;
   if (R.r < 1) return;
@@ -669,14 +1056,15 @@ export function coatTop(g, Fi, S, R, o = {}) {
     const a = 0.5 + ((TAU - 1.0) * j) / n;
     const front = Math.cos(a);
     const y = mix(0.83, 0.765, smooth(0.2, 0.95, front));
-    const [x, z] = torsoShape(S.fem, a, y, S.brawn);
+    const [x, z] = torsoShape(S.fem, a, y, S.bld || S.brawn);
     const l = Math.hypot(x, z) || 1;
     const e = 0.016 * H;
     pts.push(S.spine([S.pivot[0] + x * H + (x / l) * e, y * H, z * H + (z / l) * e]));
   }
   const fur = !!o.fur;
+  const collar = o.collar || 'lapel';
   const r = H * (fur ? 0.024 : 0.013);
-  tube(g, Fi, pts, pts.map((_, i) => [i, r * (fur ? 1.1 + 0.25 * Math.sin(i * 2.3) : 1.3), r * (fur ? 1 + 0.2 * Math.cos(i * 1.7) : 0.7), 0, null, fur && R.r >= 2 ? { n: 6, a: 0.18, ph: i } : null]), {
+  if (collar !== 'none') tube(g, Fi, pts, pts.map((_, i) => [i, r * (fur ? 1.1 + 0.25 * Math.sin(i * 2.3) : 1.3), r * (fur ? 1 + 0.2 * Math.cos(i * 1.7) : 0.7), 0, null, fur && R.r >= 2 ? { n: 6, a: 0.18, ph: i } : null]), {
     seg: R.r >= 3 ? 9 : 6,
     refAt: (u) => {
       const p = pts[Math.round(clamp(u, 0, n))];
@@ -689,11 +1077,17 @@ export function coatTop(g, Fi, S, R, o = {}) {
   });
   if (R.r >= 2) {
     // buttons down the front
-    for (const y of [0.735, 0.7, 0.665, 0.63]) {
-      const [x, z] = torsoShape(S.fem, 0, y, S.brawn);
-      blob(g, Fi, S.spine([S.pivot[0] + x * H, y * H, z * H + 0.011 * H]), [H * 0.0055, H * 0.0055, H * 0.003], { seg: 6, rings: 3 });
+    const rowsB = o.buttons === undefined ? 1 : o.buttons;
+    const ys = rowsB >= 2 ? [0.775, 0.745, 0.715, 0.685, 0.655, 0.625] : o.buttonsTo ? [0.77, 0.74, 0.71, 0.68, 0.65, 0.62, 0.59, 0.56] : [0.735, 0.7, 0.665, 0.63];
+    for (const y of rowsB ? ys : []) {
+      for (const sx of rowsB >= 2 ? [-1, 1] : [0]) {
+        const a = sx * mix(0.5, 0.34, (0.775 - y) / 0.15);
+        const [x, z] = torsoShape(S.fem, a, y, S.bld || S.brawn);
+        const l = Math.hypot(x, z) || 1;
+        blob(g, Fi, S.spine([S.pivot[0] + (x + (x / l) * 0.011) * H, y * H, (z + (z / l) * 0.011) * H]), [H * 0.0055, H * 0.0055, H * 0.0055], { seg: 6, rings: 3 });
+      }
     }
     // a neckcloth at the throat
-    blob(g, Fi, S.spine([S.pivot[0], 0.81 * H, 0.04 * H]), [H * 0.022, H * 0.016, H * 0.012], { seg: 8, rings: 4, cav: 0.2 });
+    if (o.neckcloth !== false) blob(g, Fi, S.spine([S.pivot[0], 0.81 * H, 0.04 * H]), [H * 0.022, H * 0.016, H * 0.012], { seg: 8, rings: 4, cav: 0.2 });
   }
 }

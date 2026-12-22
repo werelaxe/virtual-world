@@ -51,10 +51,10 @@
 import { LaneCursor, EV_HELD } from '../nav/cursor.js';
 import { createLeaderInfo, createBlockInfo } from '../nav/occupancy.js';
 import { createConnection } from '../nav/graph.js';
-import { LIGHT, MOVER, DE, EDGE, NODE } from '../nav/const.js';
+import { LIGHT, WALK, MOVER, DE, EDGE, NODE } from '../nav/const.js';
 import { Rng, seedFrom } from '../../core/rng.js';
 import { BODY, pickMovingVehicle, rearAxleZ } from '../vehicles/catalog.js';
-import { laneDensity, streetTier, carFactor, weatherFactor } from './clock.js';
+import { laneDensity, laneFlow, densityKind, densityShare, streetTier, carFactor, weatherFactor } from './clock.js';
 
 /** Light bits (same values as vehicles/batch.js `LIGHTS`). */
 const L_LOW = 1;
@@ -84,6 +84,44 @@ const FEED_EDGES = 32;
  * queues at red lights near the player hold the rest of it).
  */
 const DRAINED_OVER = 1.5;
+/**
+ * Street blocks: the directed edges of one street and one direction whose middle lies in the same square of
+ * this size, metres. The cars of a block are held at its life.md number (see the header: "spread").
+ */
+const BLOCK = 200;
+const BLOCKS = 2048;
+const BLOCK_HASH = 4096;
+/** The count of a block is averaged over about this many seconds (a signal cycle fills and empties it). */
+const BLOCK_AVG_S = 45;
+/** A block is over-full when it holds on average this share more than its number (and a car at least). */
+const BLOCK_OVER = 0.25;
+/**
+ * How strongly the fill of a block turns traffic away from it or towards it: the attraction of a way out is
+ * multiplied by 1 + GAIN x (1 - cars / number) + what that error has added up to over GAIN_INT_S seconds
+ * (within +-GAIN_INT_MAX: a block that stays over-full although fewer cars turn into it gets fewer still),
+ * within GAIN_MIN..GAIN_MAX.
+ */
+const GAIN = 0.9;
+const GAIN_MIN = 0.08;
+const GAIN_MAX = 1.8;
+const GAIN_INT_S = 60;
+const GAIN_INT_MAX = 0.7;
+/** ... and upwards (a lane that stays thin: few turn into a quiet street by the flows alone). */
+const GAIN_INT_UP = 0.7;
+/**
+ * A way out that ends at lights takes at most this share of what its green lets through (1800 cars an hour a
+ * lane while it is green): a turning pocket with a short green is not chosen by a third of the avenue.
+ */
+const SIGNAL_LOAD = 0.6;
+/** A block looks this far straight ahead for a jam (metres), following the way that turns least. */
+const AHEAD = 160;
+const AHEAD_TURN = 0.6;
+/** ... and hands this share of it on to the stretch behind. */
+const AHEAD_KEEP = 0.8;
+/** A car appears only on a stretch with this much lane between its junctions, metres. */
+const SPAWN_MIN = 8;
+/** Seconds between two cars taken from over-full blocks out of sight. */
+const SWAP_T = 0.25;
 /** Occlusion queries a step at most (each is up to three rays, see traffic/occlusion.js). */
 const OCC_PER_STEP = 16;
 /** Arrival fill: never closer to a player on foot than this (metres, body centre). */
@@ -97,6 +135,22 @@ const B_COMF = 2.2; // comfortable deceleration, m/s²
 const A_MIN = -9; // emergency
 const LOOK = 70; // metres ahead at which the next edge is chosen
 const LANE_FREE_AHEAD = 5;
+/** Sparse traffic (the small hours): the near streets are fed when they lack this much of a car as a whole. */
+const NIGHT_NET = 0.6;
+/** The way through a junction drawn as several nodes is chosen at its stop line: at most this many edges on. */
+const THRU_MAX = 6;
+/**
+ * A link inside a junction holds a waiting car when the lanes on it are this much longer than the car, metres
+ * (its tail must be clear of the junction behind: on a link of a boulevard's width it would close a ring of
+ * cars waiting for each other).
+ */
+const WAIT_IN = 0.5;
+/** A car beyond a junction driving at least this fast is not in the way of who follows it through, m/s. */
+const FLOW_V = 2.5;
+/** A car inside a junction stops this far short of the lane it turns into while people cross that street. */
+const CROSS_SHORT = 2.5;
+/** Braking a driver uses for a person stepping onto the crossing ahead, m/s² (never drive through people). */
+const B_PEDS = 6;
 /**
  * Seconds a car waits for another one in its way (outside the lane order) before the lock is broken: out of the
  * player's sight the car is taken away, in sight it drives through after GEO_GIVE_UP_SEEN.
@@ -233,6 +287,11 @@ class Car {
     this.blockedBy = -1;
     this.geoWait = 0;
     this.next2 = -1;
+    /** The edges after `cur.next` through the junction ahead (its inner links, then the way out of it). */
+    this.thru = new Int32Array(THRU_MAX);
+    this.thruN = 0;
+    /** The link inside a junction this car drives onto to wait there for a gap (a left turn), -1 none. */
+    this.waitIn = -1;
     /** Fed upstream of an empty stretch near the player and not there yet (see `_nearDeficit`). */
     this.fed = false;
     this.fedT = 0;
@@ -282,6 +341,45 @@ export class TrafficSim {
     this._candN = 0;
     this._candTotal = 0;
     this._laneMetres = 0;
+    /** Per candidate: its weight at the peak (cars), the life.md column set, the block, the cars on it now. */
+    this._candPeak = new Float64Array(8192);
+    this._candKind = new Uint8Array(8192);
+    this._candNew = new Uint8Array(8192);
+    /** 1: long enough for a car to appear on. */
+    this._candSpawn = new Uint8Array(8192);
+    this._candGroup = new Int16Array(8192);
+    /** Candidate index of the stretch about `AHEAD` metres straight on from each candidate (-1 none). */
+    this._candAhead = new Int16Array(8192).fill(-1);
+    this._candCnt = new Float32Array(8192);
+    this._old = new Int32Array(8192);
+    /** The car factor the weights were worked out for (-1: not yet). */
+    this._fc = -1;
+    this._weighDirty = true;
+    /** Cars on every directed edge, averaged over BLOCK_AVG_S (kept while the edge stays in the area). */
+    this._avg = new Float32Array(this.g.edgeCount * 2);
+    /** How much each directed edge attracts turning traffic by its block's fill (1: as full as it should be). */
+    this._gain = new Float32Array(this.g.edgeCount * 2).fill(1);
+    /** How far over-full each directed edge and the way straight on from it is (0 or negative, see `_census`). */
+    this._errAhead = new Float32Array(this.g.edgeCount * 2);
+    /** The integral part of the gain per directed edge (the edges of a block move together). */
+    this._gainI = new Float32Array(this.g.edgeCount * 2);
+    /** Flow a directed edge should carry at the peak, cars an hour (-1: not worked out yet). */
+    this._flow = new Float32Array(this.g.edgeCount * 2).fill(-1);
+    this._weigh = (o) => this._flowOf(o) * this._gain[o];
+    // blocks: hash of (street, heading, square) -> block, per block what it should hold, holds, holds on average
+    this._bhA = new Int32Array(BLOCK_HASH);
+    this._bhB = new Int32Array(BLOCK_HASH);
+    this._bhV = new Int16Array(BLOCK_HASH);
+    this._grpN = 0;
+    this._grpWant = new Float32Array(BLOCKS);
+    this._grpHave = new Float32Array(BLOCKS);
+    this._grpAvg = new Float32Array(BLOCKS);
+    this._grpSur = new Float32Array(BLOCKS);
+    this._surTotal = 0;
+    this._censusT = 0;
+    this._swapT = 0;
+    /** Hold every block at its life.md number (deficit spawning, surplus removal, fill-aware turns). */
+    this.spread = true;
     // stretches near the player: candidate index of every directed edge (-1: not a candidate), the near ones,
     // their cars now and how many are missing (cumulative, for a weighted pick)
     this._candIdx = new Int32Array(this.g.edgeCount * 2).fill(-1);
@@ -301,7 +399,6 @@ export class TrafficSim {
     /** Feed the stretches near the player (see the header); off: the plain uniform spawning. */
     this.feed = true;
     /** Lowest lane of each directed edge clear of an opposing carriageway (-1: not worked out yet). */
-    this._innerLane = new Int8Array(this.g.edgeCount * 2).fill(-1);
     // clock
     this.hour = 13;
     this.dayOfYear = 172;
@@ -341,8 +438,8 @@ export class TrafficSim {
     this.horns = [];
     this._initial = true;
     this._clockT = 0;
-    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, occTests: 0, occHidden: 0 };
-    this._areaCb = { cx: 0, cz: 0, radius: 0 };
+    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, thinned: 0, occTests: 0, occHidden: 0 };
+    this._areaCb = { cx: 0, cz: 0, radius: 0, weigh: null };
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
     this.roomRule = true;
@@ -421,8 +518,14 @@ export class TrafficSim {
   _refreshArea() {
     const g = this.g;
     const R = this.radius;
-    for (let k = 0; k < this._candN; k++) {
-      this._candIdx[this._candDe[k]] = -1;
+    // (-2: was in the area before this refresh, so its average count carries over)
+    const oldN = this._candN;
+    const old = this._old;
+    for (let k = 0; k < oldN; k++) {
+      const de = this._candDe[k];
+      old[k] = de;
+      this._candIdx[de] = -2;
+      this._gain[de] = 1;
       this._isNear[k] = 0;
     }
     this._nearN = 0;
@@ -441,18 +544,28 @@ export class TrafficSim {
         const de = 2 * e + dir;
         if (!(g.deFlags[de] & DE.PUBLIC) || !(g.deFlags[de] & DE.DRIVE)) continue;
         const lanes = g.carLanes(de);
+        if (lanes <= 0) continue;
+        // the lane between its junctions counts, and the junction too where only yard entries join: the
+        // street runs on there (a lane cut into pieces of 10 m by its gateways would want half its cars
+        // otherwise). A car appears only where it has the room to (`SPAWN_MIN`)
         const usable = g.laneEnd(de) - g.laneStart(de);
-        if (lanes <= 0 || usable < 8) continue;
-        // only the part of the edge inside the circle counts (roughly: the edge's midpoint distance)
-        const w = lanes * usable * dens;
+        let eff = usable;
+        if (this._minorNode(g.startNode(de), e)) eff += g.laneStart(de);
+        if (this._minorNode(g.endNode(de), e)) eff += len - g.laneEnd(de);
+        if (usable < SPAWN_MIN && eff < usable + 1) continue;
+        const w = lanes * eff * dens;
         if (k >= this._candDe.length) break;
         this._candDe[k] = de;
+        this._candSpawn[k] = usable >= SPAWN_MIN ? 1 : 0;
+        this._candNew[k] = this._candIdx[de] === -2 && !this._initial ? 0 : 1;
         this._candIdx[de] = k;
+        this._candPeak[k] = w;
+        this._candKind[k] = densityKind(g, e);
         total += w;
         this._candW[k] = total;
-        laneM += lanes * usable;
+        laneM += lanes * eff;
         // near the player: the middle of the usable lane within NEAR_R
-        if (this._nearN < this._nearC.length) {
+        if (usable >= SPAWN_MIN && this._nearN < this._nearC.length) {
           g.sample(de, (g.laneStart(de) + g.laneEnd(de)) / 2, 0, _S, 1);
           const dm = Math.hypot(_S.x - this.cx, _S.z - this.cz);
           if (dm < NEAR_R) {
@@ -470,10 +583,247 @@ export class TrafficSim {
     this._areaX = this.cx;
     this._areaZ = this.cz;
     this._areaR = R;
+    for (let i = 0; i < oldN; i++) {
+      if (this._candIdx[old[i]] !== -2) continue;
+      this._candIdx[old[i]] = -1;
+      this._gainI[old[i]] = 0;
+      this._errAhead[old[i]] = 0;
+    }
+    this._weighDirty = true;
+    this._buildBlocks();
+    this._buildAhead();
+  }
+
+  /**
+   * For every stretch of the area, the stretch a car reaches by driving straight on for `AHEAD` metres: a jam
+   * there holds back the traffic that turns into this one (see `_census`), as the queue of a bottleneck would
+   * only grow by what turns in behind it.
+   */
+  _buildAhead() {
+    const g = this.g;
+    const N = this._candN;
+    for (let k = 0; k < N; k++) {
+      const de = this._candDe[k];
+      let cur = de;
+      let dist = 0;
+      for (let hop = 0; hop < 8 && dist < AHEAD; hop++) {
+        const node = g.endNode(cur);
+        let best = -1;
+        let bt = AHEAD_TURN;
+        for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+          const o = g.adj[p];
+          if (o === (cur ^ 1) || !(g.deFlags[o] & DE.DRIVE)) continue;
+          const t = Math.abs(g.turn(cur, o));
+          if (t < bt) {
+            bt = t;
+            best = o;
+          }
+        }
+        if (best < 0) break;
+        dist += g.edgeLen[best >> 1];
+        cur = best;
+      }
+      const a = cur !== de ? this._candIdx[cur] : -1;
+      this._candAhead[k] = a >= 0 ? a : -1;
+    }
+  }
+
+  /** The blocks of the area: every candidate edge gets the block of its street, heading and square. */
+  _buildBlocks() {
+    const g = this.g;
+    const N = this._candN;
+    const A = this._bhA;
+    const B = this._bhB;
+    const V = this._bhV;
+    V.fill(-1);
+    let n = 0;
+    const names = g.edgeName;
+    for (let k = 0; k < N; k++) {
+      const de = this._candDe[k];
+      const e = de >> 1;
+      const dx = g.deDirX[de];
+      const dz = g.deDirZ[de];
+      const dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 1) : dz > 0 ? 2 : 3;
+      const a = g.edgeA[e];
+      const b = g.edgeB[e];
+      const ci = Math.floor((g.nodeX[a] + g.nodeX[b]) / (2 * BLOCK)) + 1024;
+      const cj = Math.floor((g.nodeZ[a] + g.nodeZ[b]) / (2 * BLOCK)) + 1024;
+      const ka = (names ? names[e] : 0) * 4 + dir;
+      const kb = ci * 4096 + cj;
+      let h = (Math.imul(ka, 73856093) ^ Math.imul(kb, 19349663)) & (BLOCK_HASH - 1);
+      while (V[h] >= 0 && (A[h] !== ka || B[h] !== kb)) h = (h + 1) & (BLOCK_HASH - 1);
+      if (V[h] < 0) {
+        if (n >= BLOCKS) {
+          this._candGroup[k] = BLOCKS - 1;
+          continue;
+        }
+        V[h] = n++;
+        A[h] = ka;
+        B[h] = kb;
+      }
+      this._candGroup[k] = V[h];
+    }
+    this._grpN = n;
+  }
+
+  /** The weights of the candidate edges at car factor `fc`: the life.md column of the hour (cars at density 1). */
+  _reweigh(fc) {
+    const N = this._candN;
+    let total = 0;
+    for (let k = 0; k < N; k++) {
+      const w = this._candPeak[k] * densityShare(this._candKind[k], fc);
+      total += w;
+      this._candW[k] = total;
+      if (this._candNew[k]) {
+        // new to the area: assume it holds what it should
+        this._avg[this._candDe[k]] = w * this.density;
+        this._candNew[k] = 0;
+      }
+    }
+    this._candTotal = total;
+    this._fc = fc;
+    this._weighDirty = false;
+  }
+
+  /** Flow the directed edge `o` should carry at the peak, cars an hour (life.md §3.4). */
+  _flowOf(o) {
+    let v = this._flow[o];
+    if (v < 0) {
+      const lanes = Math.max(1, this.g.carLanes(o));
+      v = lanes * laneFlow(this.g, o >> 1);
+      const sig = this.signals;
+      if (sig && sig.controls(o)) v = Math.min(v, lanes * 1800 * sig.greenShare(o) * SIGNAL_LOAD);
+      if (!(v > 0)) v = 1;
+      this._flow[o] = v;
+    }
+    return v;
+  }
+
+  /**
+   * Count the cars of every block, average the counts, and work out what each block lacks or has too much of
+   * and how strongly it attracts turning traffic. `dt`: seconds since the last count.
+   */
+  _census(dt) {
+    const N = this._candN;
+    const G = this._grpN;
+    const cnt = this._candCnt;
+    const want = this._grpWant;
+    const have = this._grpHave;
+    const avg = this._grpAvg;
+    for (let k = 0; k < N; k++) cnt[k] = 0;
+    for (let i = 0; i < this.cars.length; i++) {
+      const k = this._candIdx[this.cars[i].cur.de];
+      if (k >= 0) cnt[k]++;
+    }
+    for (let j = 0; j < G; j++) want[j] = have[j] = avg[j] = 0;
+    const a = 1 - Math.exp(-dt / BLOCK_AVG_S);
+    const f = this.density;
+    for (let k = 0; k < N; k++) {
+      const de = this._candDe[k];
+      const v = this._avg[de] + (cnt[k] - this._avg[de]) * a;
+      this._avg[de] = v;
+      const j = this._candGroup[k];
+      have[j] += cnt[k];
+      avg[j] += v;
+      want[j] += (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f;
+    }
+    let sur = 0;
+    for (let j = 0; j < G; j++) {
+      const w = want[j];
+      const s = Math.min(have[j], avg[j]) - w - Math.max(1, BLOCK_OVER * w);
+      if (s > 0) sur += s;
+      this._grpSur[j] = sur;
+      // (half a car added to both: a lane that should hold a fifth of a car is not "five times over" with one)
+      const fill = (avg[j] + 0.5) / (w + 0.5);
+      avg[j] = 1 - fill; // (the average is not needed any more: the error of the block)
+    }
+    this._surTotal = sur;
+    const on = this.spread;
+    const ki = dt / GAIN_INT_S;
+    for (let k = 0; k < N; k++) {
+      const de = this._candDe[k];
+      let err = avg[this._candGroup[k]];
+      // a jam straight ahead counts as one here: what turns in would only lengthen its queue. It is handed on
+      // from stretch to stretch (a little weaker each time): along an embankment the next way out may be far
+      const ah = this._candAhead[k];
+      if (ah >= 0) {
+        const e2 = this._errAhead[this._candDe[ah]] * AHEAD_KEEP;
+        if (e2 < err) err = e2;
+      }
+      this._errAhead[de] = err < 0 ? err : 0;
+      let it = this._gainI[de] + err * ki;
+      it = it < -GAIN_INT_MAX ? -GAIN_INT_MAX : it > GAIN_INT_UP ? GAIN_INT_UP : it;
+      this._gainI[de] = it;
+      const gn = 1 + GAIN * err + it;
+      this._gain[de] = !on ? 1 : gn < GAIN_MIN ? GAIN_MIN : gn > GAIN_MAX ? GAIN_MAX : gn;
+    }
+  }
+
+  /**
+   * Where the next car appears: an edge of the area by its weight, accepted by what its block lacks (so the
+   * chance of a block is what it lacks). -1: no block lacks a car.
+   */
+  _pickSpawn() {
+    const r = this.rng;
+    if (!this.spread) return this._pickCandidate(r.next());
+    let de = -1;
+    for (let t = 0; t < 12; t++) {
+      de = this._pickCandidate(r.next());
+      if (de < 0) return -1;
+      if (!this._candSpawn[this._candIdx[de]]) continue;
+      const j = this._candGroup[this._candIdx[de]];
+      const w = this._grpWant[j];
+      if (w > 0 && r.next() * w < w - this._grpHave[j]) {
+        this._grpHave[j] += 1;
+        return de;
+      }
+    }
+    // every block tried is full: wait, unless the area as a whole is well short of its cars
+    return this.cars.length < this.target * 0.85 && de >= 0 && this._candSpawn[this._candIdx[de]] ? de : -1;
+  }
+
+  /**
+   * Take one car out of sight away from a block that is over-full (on average and now): the trip ends there.
+   * The car that replaces it appears where cars lack (`_pickSpawn`). @returns {boolean}
+   */
+  _swapOut() {
+    const G = this._grpN;
+    if (!(this._surTotal > 0) || G === 0) return false;
+    const x = this.rng.next() * this._surTotal;
+    let lo = 0;
+    let hi = G - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this._grpSur[mid] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    const j = lo;
+    const w = this._grpWant[j];
+    if (this._grpHave[j] - 1 < w + Math.max(1, BLOCK_OVER * w) - 1) return false;
+    let best = -1;
+    let bestD = 45;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c.seen || c.fed || c.cur.onConn) continue;
+      const k = this._candIdx[c.cur.de];
+      if (k < 0 || this._candGroup[k] !== j) continue;
+      const d = Math.hypot(c.x - this.px, c.z - this.pz);
+      if (d > bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best < 0) return false;
+    this._remove(best);
+    this._grpHave[j] -= 1;
+    this.stats.thinned++;
+    return true;
   }
 
   _updateTarget() {
-    const f = carFactor(this.hour, this.dayOfYear, this.weather) * this.density;
+    const fc = carFactor(this.hour, this.dayOfYear, this.weather);
+    if (this._weighDirty || Math.abs(fc - this._fc) > 0.004) this._reweigh(fc);
+    const f = this.density;
     this.speedFactor = weatherFactor(this.weather).speed;
     // the edges are cut by the circle only roughly: scale by the share of the area really inside
     let t = this._candTotal * f;
@@ -484,6 +834,8 @@ export class TrafficSim {
       t = this.capacity;
     }
     this.target = Math.round(t);
+    this._census(Math.max(0.05, Math.min(2, this.time - this._censusT)));
+    this._censusT = this.time;
     this._nearDeficit(f);
   }
 
@@ -572,9 +924,33 @@ export class TrafficSim {
       if (miss > 0.5 && (!innerOnly || this._nearInner[i])) total += miss;
       this._defW[i] = total;
     }
-    this._defTotal = net >= 1 ? total : 0;
+    if (total <= 0 && net >= NIGHT_NET) {
+      // at night no stretch should hold half a car, yet the street as a whole lacks one: any stretch that lacks
+      // a part of a car may get it
+      for (let i = 0; i < N; i++) {
+        const k = this._nearC[i];
+        const miss = (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f - cnt[i];
+        if (miss > 0) total += miss;
+        this._defW[i] = total;
+      }
+      this._defTotal = total;
+    } else this._defTotal = net >= 1 ? total : 0;
     this._netMissing = net;
     this.stats.nearMissing = Math.round(net);
+  }
+
+  /** A node where only yard entries and service roads join the street of edge `e` (nothing to stop for). */
+  _minorNode(node, e) {
+    const g = this.g;
+    const name = g.edgeName[e];
+    let streets = 0;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p] >> 1;
+      if (o === e) continue;
+      if (g.edgeName[o] === name) streets++;
+      else if (g.classRank[g.edgeClass[o]] > 1 && ((g.deFlags[2 * o] | g.deFlags[2 * o + 1]) & DE.DRIVE)) return false;
+    }
+    return streets === 1 && !(this.signals && this.signals.data && this.signals.data.nodeCtl && this.signals.data.nodeCtl[node] >= 0);
   }
 
   /* ------------------------------------------------------------------------------------------- spawning */
@@ -606,11 +982,12 @@ export class TrafficSim {
   _spawnOne(initial, forceDe = -1, minD = 0, ahead = false) {
     const g = this.g;
     const r = this.rng;
-    const de = forceDe >= 0 ? forceDe : this._pickCandidate(r.next());
+    let de = forceDe >= 0 ? forceDe : initial ? this._pickCandidate(r.next()) : this._pickSpawn();
+    for (let t = 0; t < 4 && initial && forceDe < 0 && de >= 0 && !this._candSpawn[this._candIdx[de]]; t++) de = this._pickCandidate(r.next());
     if (de < 0) return false;
     if (this._skipNear && this._isNear[this._candIdx[de]]) return false;
     const lanes = g.carLanes(de);
-    const lane = lanes > 1 ? r.int(Math.min(lanes - 1, this._inner(de)), lanes - 1) : 0;
+    const lane = lanes > 1 ? r.int(0, lanes - 1) : 0;
     const look = pickMovingVehicle(r, {
       hour: this.hour,
       dayOfYear: this.dayOfYear,
@@ -730,6 +1107,8 @@ export class TrafficSim {
     c.routeN = 0;
     c.routeI = 0;
     c.next2 = -1;
+    c.thruN = 0;
+    c.waitIn = -1;
     c.steer = 0;
     c.spin = r.next() * 6.28;
     c.v = 0;
@@ -778,8 +1157,7 @@ export class TrafficSim {
       if (want <= 0) continue;
       const lanes = g.carLanes(de);
       if (lanes <= 0) continue;
-      const lo = lanes > 1 ? Math.min(lanes - 1, this._inner(de)) : 0;
-      const share = want / (lanes - lo);
+      const share = want / lanes;
       const st = sig ? sig.vehicle(de) : LIGHT.NONE;
       const red = st === LIGHT.RED || st === LIGHT.RED_AMBER || st === LIGHT.AMBER;
       // the first front bumper stands short of the stop line (and of the curves of other approaches)
@@ -787,7 +1165,7 @@ export class TrafficSim {
       const sMin = g.laneStart(de) + 0.5;
       const tier = streetTier(g, de >> 1);
       const nevsky = g.nameOf(de >> 1) === 'Невский проспект';
-      for (let lane = lo; lane < lanes; lane++) {
+      for (let lane = 0; lane < lanes; lane++) {
         let n = Math.floor(share + r.next());
         if (n <= 0) continue;
         // free road: n equal slots along the lane, a car somewhere in each; red: a queue at the stop line
@@ -976,29 +1354,56 @@ export class TrafficSim {
     a.cx = this.cx;
     a.cz = this.cz;
     a.radius = this.pull ? this.effRadius * 3 : 0;
+    a.weigh = this.spread ? this._weigh : null;
     let nx = this._routeNext(c, cur.de);
-    if (nx < 0) {
-      nx = this.router.nextRandom(cur.de, this.rng.next(), a);
-      // no U-turns across a dual carriageway unless there is nothing else
-      for (let k = 0; k < 3 && nx >= 0 && Math.abs(this.g.turn(cur.de, nx)) > 2.5; k++) nx = this.router.nextRandom(cur.de, this.rng.next(), a);
-    }
-    if (nx < 0) {
-      c.leaving = true;
-      return;
-    }
-    cur.setNext(nx);
-    this._planLane(c);
-    // an edge too short to wait on: choose the move beyond it now, so that the car enters only when it can
-    // drive through both junctions
-    c.next2 = -1;
-    if (this._short(nx, c.L) && !(g.nodeFlags[g.endNode(nx)] & NODE.BORDER)) {
-      let n2 = this._routeNext(c, nx);
-      if (n2 < 0) {
-        n2 = this.router.nextRandom(nx, this.rng.next(), a);
-        for (let k = 0; k < 3 && n2 >= 0 && Math.abs(g.turn(nx, n2)) > 2.5; k++) n2 = this.router.nextRandom(nx, this.rng.next(), a);
+    const routed = nx >= 0;
+    for (let tries = 0; ; tries++) {
+      if (!routed) {
+        nx = this.router.nextRandom(cur.de, this.rng.next(), a);
+        // no U-turns across a dual carriageway unless there is nothing else
+        for (let k = 0; k < 3 && nx >= 0 && Math.abs(this.g.turn(cur.de, nx)) > 2.5; k++) nx = this.router.nextRandom(cur.de, this.rng.next(), a);
       }
-      c.next2 = n2;
+      if (nx < 0) {
+        c.leaving = true;
+        return;
+      }
+      cur.setNext(nx);
+      this._planThru(c, nx);
+      // ... nor through the gap in the median or round the middle of a junction (two left turns over short
+      // links): two such drivers at the heads of the opposite queues would wait for each other for ever
+      if (routed || tries >= 3 || c.thruN === 0 || !this._back(cur.de, c.thru[c.thruN - 1])) break;
     }
+    this._planLane(c);
+  }
+
+  /** Does `out` lead back the way `de` came (a U-turn between the two)? */
+  _back(de, out) {
+    const g = this.g;
+    return g.deDirX[de ^ 1] * g.deDirX[out] + g.deDirZ[de ^ 1] * g.deDirZ[out] > 0.7;
+  }
+
+  /**
+   * The way on beyond `nx` through a junction drawn as several nodes (its inner links, to the first edge out
+   * of it) and over an edge too short to wait on: chosen now, so that the car enters only when it can drive out
+   * of the junction (`_stopDistance`). Fills `c.thru`; `c.next2` is its first edge.
+   */
+  _planThru(c, nx) {
+    const g = this.g;
+    const sig = this.signals;
+    const a = this._areaCb;
+    c.thruN = 0;
+    let e = nx;
+    while (c.thruN < THRU_MAX && !(g.nodeFlags[g.endNode(e)] & NODE.BORDER) && ((sig && sig.inner(e)) || (c.thruN === 0 && this._short(e, c.L)))) {
+      let n2 = this._routeNext(c, e);
+      if (n2 < 0) {
+        n2 = this.router.nextRandom(e, this.rng.next(), a);
+        for (let k = 0; k < 3 && n2 >= 0 && Math.abs(g.turn(e, n2)) > 2.5; k++) n2 = this.router.nextRandom(e, this.rng.next(), a);
+      }
+      if (n2 < 0) break;
+      c.thru[c.thruN++] = n2;
+      e = n2;
+    }
+    c.next2 = c.thruN > 0 ? c.thru[0] : -1;
   }
 
   /** The next edge of a fed car's way after `de` (-1: no way, or it no longer fits: then it is dropped). */
@@ -1036,13 +1441,14 @@ export class TrafficSim {
       const m2 = mask & ~(1 << (g.deLanes[de] - 1));
       if (m2) mask = m2;
     }
-    // and out of the inside lanes that run into the opposing carriageway (see `_inner`)
-    const inner = this._inner(de);
-    if (inner > 0) {
-      const m3 = mask & ~((1 << inner) - 1);
+    // ... and one that leads on into the move after it (through a junction of several nodes: who turns left
+    // inside it takes the left lane before it, and leaves the others to those who drive on)
+    if (c.thruN > 0 && g.endNode(nx) === g.startNode(c.thru[0])) {
+      const m2 = g.lanesToward(nx, c.thru[0]);
+      let m3 = 0;
+      for (let k = 0; k < g.deLanes[de]; k++) if ((mask >> k) & 1 && (m2 >> g.laneInto(de, k, nx)) & 1) m3 |= 1 << k;
       if (m3) mask = m3;
     }
-    this._arrival(c);
     if ((mask >> cur.lane) & 1) c.wantLane = -1;
     else {
       // nearest lane of the mask
@@ -1050,42 +1456,6 @@ export class TrafficSim {
       for (let k = 0; k < g.deLanes[de]; k++) if ((mask >> k) & 1 && (best < 0 || Math.abs(k - cur.lane) < Math.abs(best - cur.lane))) best = k;
       c.wantLane = best;
     }
-  }
-
-  /**
-   * Lowest lane of `de` that keeps clear of an opposing carriageway. Where the two carriageways of a wide
-   * avenue are drawn closer than their lanes need (Ligovsky at Vosstaniya Square: five and six lanes), the
-   * inside lanes of the two directions lie on top of each other: cars keep out of them, except to turn left.
-   */
-  _inner(de) {
-    let v = this._innerLane[de];
-    if (v >= 0) return v;
-    const g = this.g;
-    const n = g.carLanes(de);
-    const s0 = g.laneStart(de);
-    const s1 = g.laneEnd(de);
-    v = 0;
-    for (let k = 0; k < n - 1; k++) {
-      let hit = false;
-      for (let q = 1; q <= 3 && !hit; q++) {
-        g.sample(de, s0 + ((s1 - s0) * q) / 4, g.laneOffset(de, k), _S2, 1);
-        const o = g.locate(_S2.x, _S2.z, -_S2.hx, -_S2.hz, 2.3, _hit, true);
-        if (o >= 0 && o >> 1 !== de >> 1) hit = true;
-      }
-      if (!hit) break;
-      v = k + 1;
-    }
-    this._innerLane[de] = Math.min(v, 127);
-    return v;
-  }
-
-  /** Arrive beyond the junction in a lane clear of the opposing carriageway. */
-  _arrival(c) {
-    const cur = c.cur;
-    const nx = cur.next;
-    if (nx < 0) return;
-    const inner = Math.min(this.g.deLanes[nx] - 1, this._inner(nx));
-    if (cur.nextLane < inner) cur.nextLane = inner;
   }
 
   /** Re-choose a move the current lane allows (too late to change lanes). */
@@ -1097,8 +1467,10 @@ export class TrafficSim {
       const o = g.adj[p];
       if (o === (cur.de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !(g.deFlags[o] & DE.PUBLIC)) continue;
       if ((g.lanesToward(cur.de, o) >> cur.lane) & 1) {
-        if (o !== cur.next) c.routeN = 0;
+        const other = o !== cur.next;
+        if (other) c.routeN = 0;
         cur.setNext(o);
+        if (other) this._planThru(c, o);
         this._planLane(c);
         c.wantLane = -1;
         return;
@@ -1124,11 +1496,26 @@ export class TrafficSim {
   _stopDistance(c) {
     const g = this.g;
     const cur = c.cur;
-    if (cur.onConn) return Infinity;
+    const sig = this.signals;
+    const occ = this.occ;
+    const v = c.v;
+    if (cur.onConn) {
+      // inside the junction, turning into a street: people on its crossing (stop short of them while there is
+      // the distance to)
+      const to = cur.next;
+      if (to >= 0 && occ.pedsCrossing(to ^ 1) > 0) {
+        const left = cur.conn.length - cur.d - CROSS_SHORT;
+        if (left > (v * v) / (2 * B_PEDS)) {
+          c.why = WHY.PEDS;
+          c.blockedBy = -1;
+          return left;
+        }
+      }
+      return Infinity;
+    }
     const de = cur.de;
     // the stop line, moved back where a waiting nose would stand in the curve of another approach
     const dStop = cur.toStop() - this._setback(de);
-    const v = c.v;
     if (dStop > Math.max(45, (v * v) / (2 * B_COMF) + 25)) return Infinity;
     const nx = cur.next;
     if (nx < 0) {
@@ -1136,19 +1523,18 @@ export class TrafficSim {
       return Math.max(0, cur.toEnd());
     }
     if (dStop < -0.5 && c.commitDe !== de) c.commitDe = de;
-    // committed (past the point where it could stop for the light): only the room beyond still counts
+    // committed (past the point where it could stop for the light): only the room beyond and people still count
     const committed = c.commitDe === de;
     const node = g.endNode(de);
     let why = 0;
     let by = -1;
-    const sig = this.signals;
-    const occ = this.occ;
-    if (!committed) {
-      const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+    const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+    // people on the crossings of this junction, and people about to step out: a car never drives through them
+    // (one that has passed its line still stops while it has the distance to)
+    if (this._people(c, de, nx, st, committed) && (!committed || cur.toEnd() - 0.2 > (v * v) / (2 * B_PEDS))) why = WHY.PEDS;
+    if (!why && !committed) {
       if (st === LIGHT.RED || st === LIGHT.RED_AMBER) why = WHY.LIGHT;
       else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
-      if (!why && occ.pedsCrossing(de, nx) > 0) why = WHY.PEDS;
-      if (!why && st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && c.zebraYield && occ.pedsWaiting(de, nx) > 0) why = WHY.PEDS;
       // a stop sign: stand once
       if (!why && g.deFlags[de] & DE.STOP && c.stoppedAt !== de) why = WHY.SIGN;
       if (!why && g.degree(node) >= 3) {
@@ -1162,52 +1548,127 @@ export class TrafficSim {
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
     // edge, and on a short edge between two close junctions the light at its end). Only where the box is in
-    // anyone's way: a node where streams cross or a zebra; at a bend, a merge or a fork inside a junction drawn
-    // as several nodes the queue just closes up (else every short link holds one car and the junction locks)
+    // anyone's way: a node where streams cross or a zebra; at a bend, a merge or a fork the queue just closes up.
+    // A junction drawn as several nodes is one box: the room that counts is the room on the way out of it, less
+    // the cars already inside on the same way; who is inside drives on (else every short link inside holds one
+    // car and a three-lane approach lets nine cars through a green)
     const patience = this.patience * (0.8 + 0.4 * c.seed);
     if (why === WHY.JUNCTION && this.patienceJunction && c.stall > patience * 1.5) why = 0;
-    if (!why && this.roomRule && this._boxNode(node)) {
+    const inside = !!sig && sig.inner(de);
+    if (!why && this.roomRule && !inside && this._boxNode(node)) {
       // an impatient driver (standing longer than their patience) squeezes in with half the body beyond the
       // junction and no longer looks two junctions ahead
       const impatient = this.patienceRoom && c.stall > patience;
-      const ls = g.laneStart(nx);
-      let limit = Infinity;
-      if (occ.leader(nx, cur.nextLane, -1e6, c.id, _info) && !this._waitsForMe(_info.id, c)) {
-        // where the last car beyond will stand at the latest if it brakes now
-        const vl = _info.speed;
-        limit = _info.gap - 1e6 - 1 + (vl * vl) / 6;
-        by = _info.id;
-      }
-      if (sig && g.stopS(nx) - ls < c.L + 12 && sig.controls(nx)) {
-        const st2 = sig.vehicle(nx);
-        const need = (Math.max(0, dStop) + g.stopS(nx) - ls + c.L + 6) / Math.max(v, 4);
-        if (!(st2 === LIGHT.GREEN && sig.greenLeft(nx) > need) && g.stopS(nx) < limit) {
-          limit = g.stopS(nx);
-          by = -1;
+      // along the way through: the edges too short to wait on and the inner links, to the first edge to stand on
+      let e = nx;
+      let lane = cur.nextLane;
+      let ahead = 0;
+      let dist = Math.max(0, dStop);
+      let k = 0;
+      let waits = false;
+      const wide = g.deLanes[de];
+      while (k < c.thruN && ((sig && sig.inner(e)) || (k === 0 && this._short(e, c.L)))) {
+        const n2 = c.thru[k];
+        // the cars inside ahead of this one take their room beyond first
+        const mine = ahead;
+        const all = g.deLanes[e] < wide;
+        for (let ent = occ._head[e]; ent >= 0; ent = occ._next[ent]) {
+          if (ent & 1) continue;
+          const m = ent >> 1;
+          if (m === c.id) continue;
+          const l = occ.lane[m];
+          if (all || l < 0 || l === lane || occ.lane2[m] === lane) ahead += occ.len[m] + 2.5;
         }
-      }
-      if (limit - ls < (impatient ? c.L * 0.5 : c.L + 0.3)) why = WHY.ROOM;
-      else by = -1;
-      // through a short edge: the junction at its end must be free too, and there must be room beyond it
-      if (!why && !impatient && c.next2 >= 0 && this._short(nx, c.L)) {
-        const n2 = c.next2;
-        const lane2 = g.laneInto(nx, cur.nextLane, n2);
-        const eta2 = (Math.max(0, dStop) + g.laneEnd(nx) - ls + c.L) / Math.max(v, 3);
-        const b = this._junctionBlocked(c, nx, n2, eta2);
-        if (b >= 0) {
-          why = WHY.JUNCTION;
-          by = b;
-        } else if (occ.leader(n2, lane2, -1e6, c.id, _info)) {
-          const vl = _info.speed;
-          if (_info.gap - 1e6 - 1 + (vl * vl) / 6 - g.laneStart(n2) < c.L + 0.3) {
-            why = WHY.ROOM;
-            by = _info.id;
+        dist += g.laneEnd(e) - g.laneStart(e) + 6;
+        if (!impatient) {
+          // the junction at its end must be free too, and nobody on its crossings
+          const eta2 = dist / Math.max(v, 3);
+          const b = this._junctionBlocked(c, e, n2, eta2);
+          if (b >= 0) {
+            // ... unless this link holds the car between the two carriageways it crosses: who turns left
+            // across the oncoming traffic drives in and waits there, and gets away when the lights change
+            if (k === 0 && ahead === mine && g.stopS(e) - g.laneStart(e) >= c.L + WAIT_IN) {
+              c.waitIn = e;
+              waits = true;
+              break;
+            }
+            why = WHY.JUNCTION;
+            by = b;
+            break;
+          }
+          if (occ.pedsCrossing(e, n2) > 0) {
+            why = WHY.PEDS;
+            break;
+          }
+          if (sig && sig.controls(e)) {
+            const st2 = sig.vehicle(e);
+            if (st2 === LIGHT.RED || st2 === LIGHT.RED_AMBER || st2 === LIGHT.AMBER) {
+              why = WHY.ROOM;
+              break;
+            }
           }
         }
-        if (!why && sig && sig.controls(nx)) {
-          const st2 = sig.vehicle(nx);
-          if (st2 === LIGHT.RED || st2 === LIGHT.RED_AMBER || st2 === LIGHT.AMBER) why = WHY.ROOM;
+        lane = g.laneInto(e, lane, n2);
+        e = n2;
+        k++;
+      }
+      if (!why && !waits) {
+        const ls = g.laneStart(e);
+        // the room beyond ends at the first car there that stands or crawls (where it will stand at the
+        // latest if it brakes now), or at the red light of a short way out; the cars driving between here and
+        // there close up behind it. While everything beyond flows, the car follows its leader through the
+        // junction as drivers do (waiting for a car's length of empty road beyond would halve what a green
+        // lets through)
+        let limit = Infinity;
+        const S = occ.s;
+        const LEN = occ.len;
+        const SP = occ.speed;
+        for (let ent = occ._head[e]; ent >= 0; ent = occ._next[ent]) {
+          const m = ent >> 1;
+          if (m === c.id) continue;
+          let so = S[m];
+          if (ent & 1) {
+            so += occ.tailOff[m];
+            const l = occ.tailLane[m];
+            if (l >= 0 && l !== lane) continue;
+          } else {
+            const l = occ.lane[m];
+            if (l >= 0 && l !== lane && occ.lane2[m] !== lane) continue;
+          }
+          const vl = SP[m];
+          if (vl >= FLOW_V) continue;
+          const at = so - LEN[m] - 1 + (vl * vl) / 6;
+          if (at < limit && !this._waitsForMe(m, c)) {
+            limit = at;
+            by = m;
+          }
         }
+        if (sig && g.stopS(e) - ls < c.L + 12 && sig.controls(e)) {
+          const st2 = sig.vehicle(e);
+          const need = (dist + g.stopS(e) - ls + c.L + 6) / Math.max(v, 4);
+          if (!(st2 === LIGHT.GREEN && sig.greenLeft(e) > need) && g.stopS(e) < limit) {
+            limit = g.stopS(e);
+            by = -1;
+          }
+        }
+        if (limit < Infinity) {
+          for (let ent = occ._head[e]; ent >= 0; ent = occ._next[ent]) {
+            const m = ent >> 1;
+            if (m === c.id || SP[m] < FLOW_V) continue;
+            let so = S[m];
+            if (ent & 1) {
+              so += occ.tailOff[m];
+              const l = occ.tailLane[m];
+              if (l >= 0 && l !== lane) continue;
+            } else {
+              const l = occ.lane[m];
+              if (l >= 0 && l !== lane && occ.lane2[m] !== lane) continue;
+            }
+            if (so - LEN[m] < limit) ahead += LEN[m] + 2.5;
+          }
+        }
+        if (limit - ls - ahead < (impatient ? c.L * 0.5 : c.L + 0.3)) why = WHY.ROOM;
+        else by = -1;
       }
     }
     if (!why && !committed) {
@@ -1225,6 +1686,27 @@ export class TrafficSim {
     }
     if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
     return Infinity;
+  }
+
+  /**
+   * Must a car that arrives on `de` and leaves by `nx` stop for people: somebody on one of the two crossings it
+   * drives over at this node (the one of its own street, the one of the street it leaves by), or somebody waiting
+   * at their kerb who is about to step out: with the green man at once, at a zebra without lights when the
+   * driver is one of the 85 % who stop (life.md §3.4; not one who has passed the line already).
+   */
+  _people(c, de, nx, st, committed) {
+    const occ = this.occ;
+    if (occ.pedsCrossing(de, nx) > 0) return true;
+    if (occ.pedsWaiting(de, nx) <= 0) return false;
+    const sig = this.signals;
+    const zebra = !committed && st === LIGHT.NONE && c.zebraYield && (this.g.nodeFlags[this.g.endNode(de)] & NODE.CROSSING) !== 0;
+    for (let k = 0; k < 2; k++) {
+      const key = k === 0 ? de : nx ^ 1;
+      if (occ.pedsWaiting(key) <= 0) continue;
+      const w = sig ? sig.pedestrian(key) : WALK.NONE;
+      if (w === WALK.GO || (w === WALK.NONE && zebra)) return true;
+    }
+    return false;
   }
 
   /**
@@ -1462,6 +1944,8 @@ export class TrafficSim {
     const ext = Math.max(1.2, v * 1.1 + 0.6);
     const committed = c.cur.onConn || c.commitDe === c.cur.de;
     const cars = this.cars;
+    const { edgeBridge, edgeA, edgeB } = this.g;
+    const ec = c.cur.de >> 1;
     const ix = Math.floor(c.x / CELL);
     const iz = Math.floor(c.z / CELL);
     let best = Infinity;
@@ -1480,6 +1964,10 @@ export class TrafficSim {
           if (dx * dx + dz * dz > 225 || Math.abs(o.y - c.y) > 2.5) continue;
           const fwd = dx * c.bx + dz * c.bz;
           if (fwd <= 0) continue;
+          // a road that crosses a bridge with no node between them passes under it, whatever the heights say
+          // (the low ends of the baked decks: the embankments under Liteyny Bridge)
+          const eo = o.cur.de >> 1;
+          if (edgeBridge[eo] !== edgeBridge[ec] && edgeA[eo] !== edgeA[ec] && edgeA[eo] !== edgeB[ec] && edgeB[eo] !== edgeA[ec] && edgeB[eo] !== edgeB[ec]) continue;
           if (!probeHits(c, ext, o)) continue;
           // both in each other's way (converging): the one whose very next step is free goes first; when
           // that does not decide, the one further behind gives way
@@ -1542,7 +2030,6 @@ export class TrafficSim {
         const tl = cur.lane + (want > cur.lane ? 1 : -1);
         if (toEnd > 10 && this._laneFree(c, tl)) {
           cur.changeLane(tl, Math.min(28, Math.max(10, Math.min(toEnd - 4, 6 + c.v * 1.6))));
-          this._arrival(c);
           c.laneT = 1.5;
           if (cur.lane === want) c.wantLane = -1;
         } else if (toEnd < 12 && cur.next >= 0) this._rechoose(c);
@@ -1649,12 +2136,15 @@ export class TrafficSim {
     // an edge too short to wait on (between two close junctions) is crossed in one go: its end is part of
     // the junction just entered, so only a leader or the room beyond can stop the car there
     if (cur.de !== prevDe && !cur.onConn) {
-      if (this._short(cur.de, c.L)) c.commitDe = cur.de;
-      if (c.next2 >= 0 && cur.next < 0 && g.endNode(cur.de) === g.startNode(c.next2)) {
-        cur.setNext(c.next2);
+      if (this._short(cur.de, c.L) && c.waitIn !== cur.de) c.commitDe = cur.de;
+      c.waitIn = -1;
+      if (c.thruN > 0 && cur.next < 0 && g.endNode(cur.de) === g.startNode(c.thru[0])) {
+        cur.setNext(c.thru[0]);
+        for (let i = 1; i < c.thruN; i++) c.thru[i - 1] = c.thru[i];
+        c.thruN--;
         this._planLane(c);
-      }
-      c.next2 = -1;
+      } else c.thruN = 0;
+      c.next2 = c.thruN > 0 ? c.thru[0] : -1;
     }
     cur.report(occ, c.id, c.v);
     if (!cur.onConn && c.commitDe >= 0 && c.commitDe !== cur.de) c.commitDe = -1;
@@ -1744,7 +2234,7 @@ export class TrafficSim {
         const d = Math.hypot(c.x - this.cx, c.z - this.cz);
         if (d > this.effRadius * 1.2 || d < NEAR_R + 30) this._remove(i);
       }
-      this._fillNear(carFactor(this.hour, this.dayOfYear, this.weather) * this.density);
+      this._fillNear(this.density);
       this._skipNear = true;
       let tries = 0;
       while (this.cars.length < this.target && tries < this.target * 6) {
@@ -1754,6 +2244,7 @@ export class TrafficSim {
       this._skipNear = false;
       this._initial = false;
       this._arrive = false;
+      this._census(0.05);
     }
     this._hashCars();
     for (let i = 0; i < this.cars.length; i++) this._drive(this.cars[i], dt);
@@ -1784,6 +2275,12 @@ export class TrafficSim {
     this.stats.stuck = stuck;
     this.stats.maxWait = maxWait;
     this.stats.held = held;
+    // a block that holds too many cars loses one out of sight (it comes back where cars lack)
+    this._swapT -= dt;
+    if (this.spread && this._swapT <= 0 && this._surTotal > 0) {
+      this._swapT = SWAP_T;
+      this._swapOut();
+    }
     // spawn towards the target, a few per frame, out of sight
     let n = Math.min(4, this.target - this.cars.length);
     for (let k = 0; k < n * 3 && n > 0; k++) {
@@ -1795,7 +2292,7 @@ export class TrafficSim {
     // at the cap (`capacity`, the target of a shrunk circle) a fed car takes the place of the farthest unseen one
     this._feedT -= dt;
     const full = this.cars.length >= this.capacity;
-    if (this.feed && this._feedT <= 0 && this._defTotal >= 1 && (full || this.cars.length < Math.round(this.target * 1.15) + 3)) {
+    if (this.feed && this._feedT <= 0 && this._defTotal > 0 && (full || this.cars.length < Math.round(this.target * 1.15) + 3)) {
       this._feedT = 0.12;
       if (this._feed()) {
         this.stats.fed++;

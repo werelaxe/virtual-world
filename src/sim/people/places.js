@@ -23,8 +23,13 @@ export const PLACE = Object.freeze({
   ARCH: 5, // x z nx nz (passage mouths)
   SHOP: 6, // x z (shop windows: the POI inside the building)
   SIGHT: 7, // x z (memorials, statues, fountains)
+  CAFE: 8, // x z a (0 cafe, 1 restaurant, 2 fast food), named: the POI inside the building
+  BAR: 9, // x z a (0 bar, 1 pub, 2 nightclub), named
+  BUSK: 10, // x z (mapped busking spots)
 });
-const KINDS = 8;
+const KINDS = 11;
+const CAFE_KINDS = { 'amenity:cafe': 0, 'amenity:restaurant': 1, 'amenity:fast_food': 2 };
+const BAR_KINDS = { 'amenity:bar': 0, 'amenity:pub': 1, 'amenity:nightclub': 2 };
 const STRIDE = 4;
 
 const T = 250;
@@ -120,6 +125,9 @@ export function readTilePlaces(data, i, j) {
   for (const poi of data.pois || []) {
     if (!poi || typeof poi.k !== 'string') continue;
     if (poi.k.startsWith('shop:') || poi.k === 'amenity:cafe' || poi.k === 'amenity:pharmacy') add(PLACE.SHOP, W(poi.x), Z(poi.y), 0, 0);
+    if (CAFE_KINDS[poi.k] !== undefined) add(PLACE.CAFE, W(poi.x), Z(poi.y), CAFE_KINDS[poi.k], 0, typeof poi.n === 'string' ? poi.n : '');
+    else if (BAR_KINDS[poi.k] !== undefined) add(PLACE.BAR, W(poi.x), Z(poi.y), BAR_KINDS[poi.k], 0, typeof poi.n === 'string' ? poi.n : '');
+    else if (poi.k === 'amenity:busking_spot') add(PLACE.BUSK, W(poi.x), Z(poi.y), 0, 0);
   }
   for (const b of data.buildings || []) {
     if (!b || !b.p || !b.p[0]) continue;
@@ -510,6 +518,23 @@ export class Places {
       if (inRings(p.rings, x, z)) return true;
     }
     return false;
+  }
+
+  /**
+   * Green underfoot: inside a park, garden or lawn and not on a paved (pedestrian) area laid over it. Things
+   * that stand on pavement (stalls, cafe tables, queues) keep off it.
+   */
+  onGreen(x, z) {
+    const t = this._tile(Math.floor(x / T), Math.floor(-z / T));
+    if (!t) return false;
+    let green = false;
+    for (const p of t.parks) {
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      if (!inRings(p.rings, x, z)) continue;
+      if (p.k === 'pedestrian' || p.k === 'square') return false;
+      green = true;
+    }
+    return green;
   }
 
   /** The nearest landmark of the city within `r` (or null). */

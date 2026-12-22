@@ -48,6 +48,12 @@ const MIN_GREEN = 15;
  * (0, 1, 2, 3+): an avenue against a side street gets about 70 % [E].
  */
 const MAIN_SHARE = [0.54, 0.6, 0.66, 0.7];
+/**
+ * With three phases or more, a crossing phase of the main road's class (or one below) gets at least this share
+ * of what it would get against the main road alone (estimate: enough for a bridge head, without halving the
+ * main road's green where two such phases cross it).
+ */
+const CROSS_PART = 0.75;
 /** The green wave travels at this share of the main road's speed limit (cruise between signals, life.md §3.4). */
 const WAVE_SPEED = 0.8;
 /** Narrowest lane the layout accepts before it gives up a lane, metres. */
@@ -74,6 +80,9 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * @property {Uint16Array} edgeBridge @property {Uint16Array} edgeFlags
  * @property {Float32Array} edgeSl @property {Float32Array} edgeSr pavement offsets, metres (0 = none)
  * @property {Float32Array} edgeNarrow water graph: narrowest width, metres
+ * @property {Float32Array} edgeMedian streets: one-way carriageways whose opposite carriageway is drawn closer
+ *   than the two widths allow: metres from the centre line to the line between the two, on the left of the
+ *   direction of travel (0 = no limit); the lanes are laid out to the right of it (`medianLimits`)
  * @property {Float32Array} edgeParkL @property {Float32Array} edgeParkR centre of the parking strip, metres from
  *   the centre line to the left / right of a -> b (0 = no strip)
  * @property {Float32Array} edgeLen metres
@@ -310,6 +319,7 @@ export function buildGraph(src, kind, scale) {
   const csl = col('sl');
   const csr = col('sr');
   const cwn = col('wn');
+  const cml = col('ml');
   const edgeClass = new Uint8Array(E);
   const edgeName = new Uint16Array(E);
   const edgeLf = new Uint8Array(E);
@@ -336,6 +346,14 @@ export function buildGraph(src, kind, scale) {
     if (csr) edgeSr[k] = csr[k] * 0.1;
     if (cwn) edgeNarrow[k] = cwn[k] * 0.1;
   }
+  // the line between two carriageways drawn too close: from the data, or worked out here for a file baked
+  // before the column existed
+  let edgeMedian;
+  if (cml) {
+    edgeMedian = new Float32Array(E);
+    for (let k = 0; k < E; k++) edgeMedian[k] = cml[k] * 0.1;
+  } else if (kind === 'streets') edgeMedian = medianLimits({ edgeCount: E, edgeV0, vx, vz, vs, edgeLen, edgeLf, edgeLb, edgeWidth });
+  else edgeMedian = new Float32Array(E);
 
   /* ---- directed edges: lanes */
   const D = E * 2;
@@ -364,14 +382,26 @@ export function buildGraph(src, kind, scale) {
       const w = edgeWidth[k] > 0 ? edgeWidth[k] : n * 3;
       const c = edgeClass[k];
       const dirs = (lf > 0 ? 1 : 0) + (lb > 0 ? 1 : 0);
+      // the room to the left and to the right of a -> b: half the width, less on the side of an opposite
+      // carriageway drawn closer than that (the lanes of the two must not run into each other)
+      let wl = w / 2;
+      let wr = w / 2;
+      const med = dirs === 1 && edgeMedian[k] > 0 && edgeMedian[k] < w / 2 ? edgeMedian[k] : 0;
+      if (med > 0 && lf > 0) wl = med;
+      else if (med > 0) wr = med;
       let rows = 0;
       if (classPark[c] && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
-        if ((w - 2 * PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 2;
+        if (med > 0) rows = wl + wr - PARKING_STRIP >= MIN_CHANNEL ? 1 : 0;
+        else if ((w - 2 * PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 2;
         else if ((w - PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 1;
       }
       let parkLeft = rows === 2;
       let parkRight = rows === 2;
-      if (rows === 1) {
+      if (rows === 1 && med > 0) {
+        // nobody parks along the line between the carriageways: the row is at the kerb
+        if (lf > 0) parkRight = true;
+        else parkLeft = true;
+      } else if (rows === 1) {
         // One row: the same compass side along the whole street, chosen from the street's name.
         const v0 = edgeV0[k];
         const v1 = edgeV0[k + 1] - 1;
@@ -382,11 +412,12 @@ export function buildGraph(src, kind, scale) {
         if (bit !== flip) parkRight = true;
         else parkLeft = true;
       }
-      const band = w - rows * PARKING_STRIP;
+      const band = wl + wr - rows * PARKING_STRIP;
       const nfw = lf > 0 ? Math.max(1, Math.min(lf, Math.floor((band * lf) / n / MIN_LANE))) : 0;
       const nbw = lb > 0 ? Math.max(1, Math.min(lb, Math.floor((band * lb) / n / MIN_LANE))) : 0;
       const lw = Math.min(classLaneW[c], band / (nfw + nbw));
-      const centre = ((parkLeft ? 1 : 0) - (parkRight ? 1 : 0)) * PARKING_STRIP * 0.5; // to the right of a -> b
+      // the middle of the lanes, to the right of a -> b
+      const centre = (wr - (parkRight ? PARKING_STRIP : 0) - (wl - (parkLeft ? PARKING_STRIP : 0))) * 0.5;
       const d0 = centre + ((nbw - nfw) * lw) / 2; // the line between the two directions
       deLanes[2 * k] = nfw;
       deLanes[2 * k + 1] = nbw;
@@ -504,6 +535,7 @@ export function buildGraph(src, kind, scale) {
     edgeSl,
     edgeSr,
     edgeNarrow,
+    edgeMedian,
     edgeParkL,
     edgeParkR,
     edgeLen,
@@ -526,6 +558,7 @@ export function buildGraph(src, kind, scale) {
     grid: null,
     signals: null,
   };
+  if (kind === 'streets') widenLinks(g, classLaneW);
   computeTrims(g);
   computeRanks(g);
   computeThrough(g);
@@ -533,6 +566,72 @@ export function buildGraph(src, kind, scale) {
   computeReach(g);
   g.grid = buildGrid(g, GRID_CELL);
   return g;
+}
+
+/** A link this short between two wider stretches of one carriageway is no narrowing of the street, metres. */
+const LINK_MAX = 40;
+/** The narrowest lane such a link is given, metres. */
+const LINK_LANE = 2.6;
+/** "Straight on" between two edges: the cosine of the largest turn (about 20 degrees). */
+const LINK_COS = 0.94;
+
+/**
+ * A short one-way link that carries fewer lanes than both the edge that runs straight into it and the edge it
+ * runs straight on into (OpenStreetMap: the few metres between the two carriageways of a crossing avenue,
+ * tagged with the lanes of a turn; a piece between two parking rows) gets their number of lanes: else three
+ * lanes of an avenue squeeze through one at every such piece and the green of its lights passes a third of
+ * what it should. Never on a bridge (a bridge narrower than its street is real). The lanes stay centred where
+ * they were; kerb parking on the piece goes.
+ * @param {GraphData} g @param {Float32Array} classLaneW lane width by class
+ */
+function widenLinks(g, classLaneW) {
+  const { edgeCount: E, edgeA, edgeB, edgeLen, edgeBridge, edgeClass, edgeWidth, edgeParkL, edgeParkR, deLanes, deLane0, deLaneW, deFlags, deDirX, deDirZ, nodeAdj0, adj } = g;
+  let n = 0;
+  const want = new Uint8Array(E * 2);
+  for (let de = 0; de < E * 2; de++) {
+    const e = de >> 1;
+    if (!(deFlags[de] & DE.DRIVE) || deFlags[de ^ 1] & DE.DRIVE || edgeBridge[e] || edgeLen[e] > LINK_MAX) continue;
+    const a = de & 1 ? edgeB[e] : edgeA[e];
+    const b = de & 1 ? edgeA[e] : edgeB[e];
+    // the widest edge that arrives straight on, and the widest it leaves straight into
+    let lin = 0;
+    for (let p = nodeAdj0[a]; p < nodeAdj0[a + 1]; p++) {
+      const inc = adj[p] ^ 1;
+      if (inc === (de ^ 1) || !(deFlags[inc] & DE.DRIVE)) continue;
+      if (-(deDirX[inc ^ 1] * deDirX[de] + deDirZ[inc ^ 1] * deDirZ[de]) > LINK_COS && deLanes[inc] > lin) lin = deLanes[inc];
+    }
+    if (lin <= deLanes[de]) continue;
+    let lout = 0;
+    for (let p = nodeAdj0[b]; p < nodeAdj0[b + 1]; p++) {
+      const o = adj[p];
+      if (o === (de ^ 1) || !(deFlags[o] & DE.DRIVE)) continue;
+      if (-(deDirX[de ^ 1] * deDirX[o] + deDirZ[de ^ 1] * deDirZ[o]) > LINK_COS && deLanes[o] > lout) lout = deLanes[o];
+    }
+    if (Math.min(lin, lout) > deLanes[de]) want[de] = Math.min(lin, lout);
+  }
+  for (let de = 0; de < E * 2; de++) {
+    let m = want[de];
+    if (!m) continue;
+    const e = de >> 1;
+    // as many of them as fit side by side in the width of the piece (narrower lanes over these few metres)
+    const w = edgeWidth[e] > 0 ? edgeWidth[e] : deLanes[de] * 3;
+    let lw = Math.max(deLaneW[de], Math.min(classLaneW[edgeClass[e]] || 3.1, 3.2));
+    while (m > deLanes[de] && m * lw > w + 0.01) {
+      if (w / m >= LINK_LANE) lw = w / m;
+      else m--;
+    }
+    if (m <= deLanes[de]) continue;
+    const half = (m * lw) / 2;
+    let mid = deLane0[de] + ((deLanes[de] - 1) * deLaneW[de]) / 2;
+    mid = Math.max(-w / 2 + half, Math.min(w / 2 - half, mid));
+    deLanes[de] = m;
+    deLaneW[de] = deLaneW[de ^ 1] = lw;
+    deLane0[de] = mid - ((m - 1) * lw) / 2;
+    edgeParkL[e] = 0;
+    edgeParkR[e] = 0;
+    n++;
+  }
+  g.widened = n;
 }
 
 /**
@@ -880,6 +979,111 @@ function buildGrid(g, cell) {
   return { minX, minZ, cell, cols, rows, start, items };
 }
 
+/* ----------------------------------------------------------------------------------- close carriageways */
+
+/** An opposite carriageway counts when it runs within this cosine of the opposite heading. */
+const MEDIAN_COS = -0.8;
+/** ... and beside the point looked at, not beyond its own end, metres along the street. */
+const MEDIAN_ALONG = 2;
+
+/**
+ * Where two one-way carriageways of opposite directions are drawn closer than their two half widths, their
+ * inside lanes would lie in each other (OpenStreetMap draws both lines by eye: Ligovsky, the old Nevsky, the
+ * Admiralty Embankment...). For every such edge: how far from its centre line, to the left of its direction of
+ * travel, the line between the two carriageways runs: the distance between the centre lines shared in
+ * proportion to the two widths. Looked at in the middle half of the edge (at 1/4, 1/2 and 3/4 of its length;
+ * where the two meet at a junction nothing can be done) and the smallest taken.
+ *
+ * The bake writes the same as the edge column `ml` (tools/vw/nav.py `median_limits`, the same rule); this one
+ * serves the files baked before it.
+ * @param {{edgeCount: number, edgeV0: Int32Array, vx: Float32Array, vz: Float32Array, vs: Float32Array,
+ *   edgeLen: Float32Array, edgeLf: Uint8Array, edgeLb: Uint8Array, edgeWidth: Float32Array}} d
+ * @returns {Float32Array} metres per edge, 0 = no limit
+ */
+export function medianLimits(d) {
+  const { edgeCount: E, edgeV0, vx, vz, vs, edgeLen, edgeLf, edgeLb, edgeWidth } = d;
+  const out = new Float32Array(E);
+  const oneWay = (k) => (edgeLf[k] > 0) !== (edgeLb[k] > 0) && edgeWidth[k] > 0;
+  // the segments of the one-way carriageways in a grid of 32 m cells
+  const CELL = 32;
+  let wMax = 0;
+  const cells = new Map();
+  for (let k = 0; k < E; k++) {
+    if (!oneWay(k)) continue;
+    if (edgeWidth[k] > wMax) wMax = edgeWidth[k];
+    for (let v = edgeV0[k]; v < edgeV0[k + 1] - 1; v++) {
+      const i0 = Math.floor(Math.min(vx[v], vx[v + 1]) / CELL);
+      const i1 = Math.floor(Math.max(vx[v], vx[v + 1]) / CELL);
+      const j0 = Math.floor(Math.min(vz[v], vz[v + 1]) / CELL);
+      const j1 = Math.floor(Math.max(vz[v], vz[v + 1]) / CELL);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const key = j * 65536 + i;
+          let list = cells.get(key);
+          if (!list) cells.set(key, (list = []));
+          list.push(k, v);
+        }
+      }
+    }
+  }
+  for (let k = 0; k < E; k++) {
+    if (!oneWay(k)) continue;
+    const sign = edgeLf[k] > 0 ? 1 : -1; // travel along a -> b or against it
+    const wk = edgeWidth[k];
+    const reach = (wk + wMax) / 2;
+    let best = Infinity;
+    for (let q = 1; q <= 3; q++) {
+      // the point at q / 4 of the length and the heading there
+      const s = (edgeLen[k] * q) / 4;
+      let v = edgeV0[k];
+      const vEnd = edgeV0[k + 1] - 2;
+      while (v < vEnd && vs[v + 1] < s) v++;
+      const sx = vx[v + 1] - vx[v];
+      const sz = vz[v + 1] - vz[v];
+      const sl = Math.hypot(sx, sz);
+      if (!(sl > 0)) continue;
+      const t = Math.min(1, Math.max(0, (s - vs[v]) / sl));
+      const px = vx[v] + sx * t;
+      const pz = vz[v] + sz * t;
+      const hx = (sx / sl) * sign;
+      const hz = (sz / sl) * sign;
+      const i0 = Math.floor((px - reach) / CELL);
+      const i1 = Math.floor((px + reach) / CELL);
+      const j0 = Math.floor((pz - reach) / CELL);
+      const j1 = Math.floor((pz + reach) / CELL);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const list = cells.get(j * 65536 + i);
+          if (!list) continue;
+          for (let m = 0; m < list.length; m += 2) {
+            const o = list[m];
+            if (o === k) continue;
+            const u = list[m + 1];
+            const ox = vx[u + 1] - vx[u];
+            const oz = vz[u + 1] - vz[u];
+            const ol = Math.hypot(ox, oz);
+            if (!(ol > 0)) continue;
+            const os = edgeLf[o] > 0 ? 1 : -1;
+            if (((ox * hx + oz * hz) / ol) * os > MEDIAN_COS) continue; // not the opposite direction
+            // the nearest point of that segment
+            let a = ((px - vx[u]) * ox + (pz - vz[u]) * oz) / (ol * ol);
+            a = a < 0 ? 0 : a > 1 ? 1 : a;
+            const rx = vx[u] + ox * a - px;
+            const rz = vz[u] + oz * a - pz;
+            if (Math.abs(rx * hx + rz * hz) > MEDIAN_ALONG) continue;
+            const left = rx * hz - rz * hx; // left of the heading (+X east, +Z south)
+            if (left < 0.5 || left >= (wk + edgeWidth[o]) / 2 - 0.05) continue;
+            const lim = (left * wk) / (wk + edgeWidth[o]);
+            if (lim < best) best = lim;
+          }
+        }
+      }
+    }
+    if (best < Infinity) out[k] = best;
+  }
+  return out;
+}
+
 /* ---------------------------------------------------------------------------------------------- signals */
 
 /**
@@ -906,10 +1110,13 @@ function buildGrid(g, cell) {
  * @param {GraphData} g
  * @returns {{count: number, cycle: Float32Array, offset: Float32Array, phase0: Int32Array, phases: Uint8Array,
  *   x: Float32Array, z: Float32Array, node: Int32Array, phStart: Float32Array, phGreen: Float32Array,
- *   phBearing: Float32Array, deCtl: Int32Array, deGroup: Uint8Array, deLeg: Uint8Array, nodeCtl: Int32Array}}
+ *   phBearing: Float32Array, deCtl: Int32Array, deGroup: Uint8Array, deLeg: Uint8Array, deInner: Uint8Array,
+ *   nodeCtl: Int32Array}}
  *   `deCtl[de]`: controller at the END node of `de` (or -1); `deGroup[de]`: phase index of the vehicle approach
  *   `de`, 255 when the lights do not apply to it; `deLeg[de]`: phase index of the leg for pedestrians crossing
- *   it, 255 when the node has no controller.
+ *   it, 255 when the node has no controller; `deInner[de]`: 1 for a drivable link inside a junction drawn as
+ *   several nodes (from one of its nodes, or from between them, to another): it has no light of its own, a
+ *   vehicle that passed the stop line of an approach drives on over it until it is out of the junction.
  */
 export function buildSignals(g) {
   const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeName, edgeBridge, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
@@ -917,6 +1124,7 @@ export function buildSignals(g) {
   const deCtl = new Int32Array(D).fill(-1);
   const deGroup = new Uint8Array(D).fill(255);
   const deLeg = new Uint8Array(D).fill(255);
+  const deInner = new Uint8Array(D);
   const nodeCtl = new Int32Array(N).fill(-1);
   const drivable = (e) => ((deFlags[2 * e] | deFlags[2 * e + 1]) & DE.DRIVE) !== 0;
   const controlled = new Uint8Array(N);
@@ -946,6 +1154,7 @@ export function buildSignals(g) {
     deCtl,
     deGroup,
     deLeg,
+    deInner,
     nodeCtl,
   };
   if (!any) return empty;
@@ -1184,10 +1393,12 @@ export function buildSignals(g) {
           if (!((de & 1) === 0 ? f & NODE.FORWARD : f & NODE.BACKWARD)) continue;
         }
         const from = de & 1 ? edgeB[e] : edgeA[e];
-        if (from !== n && nodeCtl[from] === c) continue; // a link inside the junction
-        if (from !== n && controlled[from] && find(from) === find(n)) continue;
-        if (from !== n && !controlled[from] && insideOf(from, c, e)) continue; // ... that starts between its nodes
-        appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
+        if ((from !== n && nodeCtl[from] === c) || (from !== n && controlled[from] && find(from) === find(n)) || (from !== n && !controlled[from] && insideOf(from, c, e))) {
+          // a link inside the junction (the last case: one that starts between its nodes)
+          deInner[de] = 1;
+          continue;
+        }
+        appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
       }
     }
     // Phases: an approach joins a group only when it runs parallel (or opposite) to every member and its way
@@ -1278,6 +1489,31 @@ export function buildSignals(g) {
         }
         green[0] = Math.max(MIN_GREEN, green[0] - (short - take));
       }
+      // a crossing phase of the main road's own class (or one below) is no side street: with a third phase in
+      // the cycle it would be left a fifth of it (the bridge at Birzhevaya Square), so it takes from the main
+      // road until the two stand nearly as they would alone (`MAIN_SHARE`, `CROSS_PART`), less for fewer
+      // lanes (a turning pocket)
+      const lanes0 = groups[0].members.reduce((m, a) => Math.max(m, a.lanes), 1);
+      let pool = green[0];
+      let parts = 1;
+      const part = new Array(n).fill(0);
+      for (let k = 1; k < n; k++) {
+        const diff = groups[0].rank - groups[k].rank;
+        if (diff > 1) continue;
+        const sh = MAIN_SHARE[Math.max(0, diff)];
+        const lanesK = groups[k].members.reduce((m, a) => Math.max(m, a.lanes), 1);
+        part[k] = ((1 - sh) / sh) * CROSS_PART * Math.sqrt(Math.min(1, lanesK / lanes0));
+        if (green[k] >= green[0] * part[k]) part[k] = 0; // has that much already
+        else {
+          pool += green[k];
+          parts += part[k];
+        }
+      }
+      if (parts > 1) {
+        const g0 = Math.min(green[0], pool / parts);
+        for (let k = 1; k < n; k++) if (part[k] > 0) green[k] = Math.max(green[k], g0 * part[k]);
+        green[0] = Math.max(MIN_GREEN, g0);
+      }
       const sum = green.reduce((s, w) => s + w, 0);
       if (sum > avail + 1e-6) cyc = sum + n * LOST; // too many phases for the common cycle
       else green[0] += avail - sum;
@@ -1348,6 +1584,7 @@ export function buildSignals(g) {
     deCtl,
     deGroup,
     deLeg,
+    deInner,
     nodeCtl,
   };
 }

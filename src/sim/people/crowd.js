@@ -36,11 +36,13 @@ import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from '.
 import { FEAT } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
+import { Scenes, GHOST_MAX } from './scenes.js';
+import { applyRole, roleKind, roleFemale } from './roles.js';
 
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
-export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12 };
+export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12, SCENE: 13 };
 /** Ground underfoot by zone, for the footsteps (the names of the audio library's surfaces). */
 const STEP_SURFACE = [];
 STEP_SURFACE[ZONE.N1] = STEP_SURFACE[ZONE.N2] = STEP_SURFACE[ZONE.N3] = STEP_SURFACE[ZONE.A] = 'granite';
@@ -127,16 +129,19 @@ export class Crowd {
     this._lookRng = new Rng(1);
     this._info = createLookInfo();
     // agent state (structure of arrays)
-    this.mode = new Uint8Array(cap);
+    // (the arrays the neighbour grid reads have room for the obstacles of the scenes behind the agents:
+    // stalls, tables, easels, which the walkers avoid like someone standing: `_setGhosts`)
+    const capG = cap + GHOST_MAX;
+    this.mode = new Uint8Array(capG);
     this.kind = new Uint8Array(cap);
     this.gen = new Uint32Array(cap);
-    this.x = new Float32Array(cap);
+    this.x = new Float32Array(capG);
     this.y = new Float32Array(cap);
-    this.z = new Float32Array(cap);
-    this.hx = new Float32Array(cap);
-    this.hz = new Float32Array(cap).fill(-1);
+    this.z = new Float32Array(capG);
+    this.hx = new Float32Array(capG);
+    this.hz = new Float32Array(capG).fill(-1);
     this.yaw = new Float32Array(cap);
-    this.v = new Float32Array(cap);
+    this.v = new Float32Array(capG);
     this.vPref = new Float32Array(cap);
     this.vCap = new Float32Array(cap);
     this.phase = new Float32Array(cap);
@@ -148,8 +153,15 @@ export class Crowd {
     this.walked = new Float32Array(cap);
     this.nextStop = new Float32Array(cap);
     this.lane = new Int32Array(cap).fill(NONE);
-    this.leader = new Int32Array(cap).fill(NONE);
+    this.leader = new Int32Array(capG).fill(NONE);
     this.leaderGen = new Uint32Array(cap);
+    /** The pose of the body and the act of the hands (rig.js `ACT`): overrides the sitting channel when set. */
+    this.act = new Float32Array(cap);
+    /** Placed by a scene: not pushed about by the people round it. */
+    this.pin = new Uint8Array(cap);
+    /** `ROLE.*` of a figure of a scene (roles.js), 0 otherwise. */
+    this.role = new Uint8Array(cap);
+    this.nGhost = 0;
     this.back = new Float32Array(cap);
     this.side = new Float32Array(cap);
     this.umb = new Float32Array(cap).fill(-1);
@@ -210,7 +222,7 @@ export class Crowd {
     this._gz0 = 0;
     this._gn = 0;
     this._head = new Int32Array(1);
-    this._next = new Int32Array(cap);
+    this._next = new Int32Array(capG);
     // lanes near the player
     this.laneId = new Int32Array(8192);
     this.laneExp = new Float32Array(8192);
@@ -237,6 +249,10 @@ export class Crowd {
     this.fixed = new Map();
     this._fixedList = [];
     this._fixedN = 0;
+    /** Seconds left in which fixed places may be filled in view (after a jump). */
+    this._settle = 0;
+    /** Wanted spots that still wait for somebody (filled out of sight). */
+    this._fixedOpen = 0;
     /** Lane id -> spots by the water along it ([x, z, yaw] each, NaN where none), or null. */
     this._railCache = new Map();
     // camera
@@ -282,6 +298,8 @@ export class Crowd {
     if (ctx.events && typeof ctx.events.on === 'function') {
       this._offs.push(ctx.events.on('player:teleport', () => this.reset()));
     }
+    /** The scenes of the street (musicians, artists, stalls, queues, terraces ...): scenes.js. */
+    this.scenes = opts.scenes === false ? null : new Scenes(this);
     const nav = ctx.world && ctx.world.nav;
     if (nav && !nav.empty) this._bindNav(nav);
   }
@@ -619,6 +637,9 @@ export class Crowd {
     this.key1[i] = this.key2[i] = this.waitKey[i] = NONE;
     this.nudge[i] = 0;
     this.file[i] = 0;
+    this.act[i] = 0;
+    this.pin[i] = 0;
+    this.role[i] = 0;
     this.carNear[i] = this.carHold[i] = 0;
     if (this.seatTile[i] && this.places) this.places.freeSeat(this.seatTile[i], this.seat[i] >> 2, this.seat[i] & 3);
     this.seatTile[i] = null;
@@ -644,6 +665,9 @@ export class Crowd {
     this._fresh = true;
     this._freshAt = this._time;
     this._rebuildAt = -1;
+    this._settle = 4;
+    // the hour may have jumped with the place
+    this._clockAt = -1;
   }
 
   /**
@@ -671,6 +695,9 @@ export class Crowd {
     this.head[i] = 0;
     this.headT[i] = 0;
     this.sit[i] = 0;
+    this.act[i] = 0;
+    this.pin[i] = 0;
+    this.role[i] = 0;
     this.v[i] = 0;
     this.phase[i] = r.next();
     this.walked[i] = 0;
@@ -1354,12 +1381,19 @@ export class Crowd {
         }
       }
     }
+    // the scenes of the street: musicians, artists, stalls, queues, weddings, terraces, the bridge watchers
+    if (P && this.scenes) this.expectedFixed += this.scenes.want(want, dens);
     // spots no longer wanted: their people leave (walk off) or, when far, simply go
     let wantedN = 0;
     for (const f of list) {
       if (f.wanted) wantedN++;
       if (!f.wanted && f.agent >= 0) {
         const i = f.agent;
+        if (f.hold) {
+          // someone in a costume or at work (a musician, a bride, a vendor) goes only when nobody looks
+          if (!this.visible(this.x[i], this.y[i], this.z[i])) this.release(i);
+          continue;
+        }
         f.agent = NONE;
         this.fixedId[i] = NONE;
         if (this.mode[i] === MODE.IDLE || this.mode[i] === MODE.SIT) this.timer[i] = Math.min(this.timer[i], 0.5 + rng.next() * 6);
@@ -1380,6 +1414,27 @@ export class Crowd {
       this._fixedList = keep;
     }
     this._fixedN = wantedN;
+    let open = 0;
+    for (const f of this._fixedList) if (f.wanted && f.agent < 0) open++;
+    this._fixedOpen = open;
+    if (this.scenes) {
+      this.scenes.collect(this._fixedList);
+      this._setGhosts();
+    }
+  }
+
+  /** The things of the scenes that stand in the way, as standing neighbours of the grid (never drawn). */
+  _setGhosts() {
+    const S = this.scenes;
+    const n = S ? Math.min(S.ghostN, GHOST_MAX) : 0;
+    const c = this.cap;
+    for (let k = 0; k < n; k++) {
+      this.x[c + k] = S.ghosts[k * 2];
+      this.z[c + k] = S.ghosts[k * 2 + 1];
+      this.mode[c + k] = MODE.IDLE;
+    }
+    for (let k = n; k < this.nGhost; k++) this.mode[c + k] = MODE.FREE;
+    this.nGhost = n;
   }
 
   /**
@@ -1494,10 +1549,23 @@ export class Crowd {
       const ez = f.z - this.pz;
       if (ex * ex + ez * ez < PLAYER_SPACE * PLAYER_SPACE * 4) continue;
       const y = this._heightAt(f.x, f.z);
-      if (!initial && this.visible(f.x, y, f.z)) continue;
+      // nobody appears before the eyes: only out of view, far away (a few pixels, fading in like the walkers
+      // at the edge), or in the first seconds after a jump while the place is still being read
+      if (!initial && !(this._settle > 0) && this.visible(f.x, y, f.z)) {
+        const vx = f.x - this.camX;
+        const vz = f.z - this.camZ;
+        const far = Math.max(90, this.drawDist - 30);
+        if (vx * vx + vz * vz < far * far) continue;
+      }
       const i = this._alloc();
       if (i < 0) break;
-      this._dress(i, f.kind, seedFrom(f.key));
+      const kind = f.kind !== undefined ? f.kind : f.role ? roleKind(f.role, hashFloat('role-kind', f.key)) : KIND.RESIDENT;
+      this._dress(i, kind, seedFrom(f.key));
+      if (f.role) {
+        // a part that asks for a man or a woman: dress again until it is one
+        const fem = f.female !== undefined ? f.female : roleFemale(f.role, hashFloat('role-sex', f.key));
+        if (fem !== undefined) for (let t = 1; t < 10 && this.rec[i * STRIDE + L.FEM] > 0.5 !== fem; t++) this._dress(i, kind, seedFrom(f.key, t));
+      }
       this.x[i] = f.x;
       this.z[i] = f.z;
       this.y[i] = y;
@@ -1516,7 +1584,21 @@ export class Crowd {
       f.agent = i;
       this.why[i] = f.type;
       this.timer[i] = f.life ? f.life : 1e9;
-      if (f.sit) {
+      if (f.role) {
+        // a figure of a scene: its clothes, what its hands do and the pose of its body (roles.js)
+        const res = applyRole(this.rec, i * STRIDE, f.role, reseed(this._lookRng, seedFrom('role', f.key)), { temp: this.weather.temp, seat: f.seat, sitting: f.sitting });
+        this.role[i] = f.role;
+        this.pin[i] = 1;
+        this.act[i] = res.act;
+        if (f.hold) this.umb[i] = -1;
+        if (f.y !== undefined) this.y[i] = f.y;
+        if (res.sit && !(res.act > 0)) {
+          this.mode[i] = MODE.SIT;
+          this.sit[i] = 1;
+          this.seatTile[i] = null;
+        } else this.mode[i] = MODE.IDLE;
+        this.arms[i] = res.arms;
+      } else if (f.sit) {
         this.mode[i] = MODE.SIT;
         this.sit[i] = 1;
         this.seatTile[i] = f.tile;
@@ -1689,6 +1771,8 @@ export class Crowd {
       this.cx = centreX;
       this.cz = centreZ;
       this._rebuildAt = this._time;
+      // tiles still arriving after a jump: the people of their fixed places may appear in view a little longer
+      if (this.places && this.places.version !== this._placesVersion && this._time - this._freshAt < 25) this._settle = Math.max(this._settle, 2.5);
       this._placesVersion = this.places ? this.places.version : 0;
       this._rebuildLanes();
       this._rebuildFixed();
@@ -1698,11 +1782,13 @@ export class Crowd {
     if (initial && !this._groundReady(centreX, centreZ)) {
       // wait for the tiles round a jump: then fill at once
     } else if (initial) {
+      // the people of the fixed spots first (a busy street alone would take every place under the limit and
+      // leave the stalls without vendors), then the walkers
+      this._fillFixed(true, 1e9);
       let guard = 0;
       while (this.count < this.expected + this.expectedFixed && this.count < this.maxAgents && guard++ < 4000) {
         if (this._spawnOne(true) === 0 && guard > 200) break;
       }
-      this._fillFixed(true, 1e9);
       this._fresh = false;
       // let them spread out a little: no lock-step at the start
       for (let i = 0; i < this.cap; i++) if (this.mode[i] === MODE.WALK) this.think[i] = this.rng.next() * 2;
@@ -1711,12 +1797,17 @@ export class Crowd {
       const want = this.expected * 0.97;
       let walkers = 0;
       for (let q = 0; q < this.nLanes; q++) walkers += this.laneCnt[q];
-      while (budget-- > 0 && walkers < want && this.count < this.maxAgents) {
+      // (room is kept for the fixed spots that wait for somebody out of sight)
+      const room = this.maxAgents - Math.min(this._fixedOpen, this.maxAgents * 0.4);
+      while (budget-- > 0 && walkers < want && this.count < room) {
         const n = this._spawnOne(false);
         if (n === 0) break;
         walkers += n;
       }
-      if ((this._frame & 7) === 0) this._fillFixed(false, 6);
+      if (this._settle > 0) {
+        this._settle -= dt;
+        this._fixedOpen -= this._fillFixed(false, 40);
+      } else if ((this._frame & 7) === 0) this._fixedOpen -= this._fillFixed(false, 6);
     }
     this._buildGrid();
     this._simulate(dt);
@@ -1779,7 +1870,7 @@ export class Crowd {
     const head = this._head;
     head.fill(NONE);
     const next = this._next;
-    for (let i = 0; i < this.cap; i++) {
+    for (let i = 0, N = this.cap + this.nGhost; i < N; i++) {
       if (this.mode[i] === MODE.FREE) continue;
       const ci = Math.floor((this.x[i] - this._gx0) / CELL);
       const cj = Math.floor((this.z[i] - this._gz0) / CELL);
@@ -1848,7 +1939,7 @@ export class Crowd {
   /** Push agent `i` away from anyone closer than 0.55 m (sideways on its lane, freely when standing loose). */
   _separate(i, dt) {
     const n = this._gn;
-    if (!n) return;
+    if (!n || this.pin[i]) return;
     const xi = this.x[i];
     const zi = this.z[i];
     const ci = Math.floor((xi - this._gx0) / CELL);
@@ -2647,6 +2738,10 @@ export class Crowd {
     this.timer[i] -= dt;
     if (((this._frame + i) & 127) === 0) this.headT[i] = (this.rng.next() - 0.5) * (this.why[i] === WHY.STOP ? 1.2 : 0.7);
     if (this.timer[i] > 0) return;
+    // a figure of a scene whose time is up becomes a passer-by again
+    this.pin[i] = 0;
+    this.act[i] = 0;
+    this.role[i] = 0;
     if (this.mode[i] === MODE.SIT) {
       // stand up first
       this.sit[i] = Math.max(0, this.sit[i] - dt * 1.2);
@@ -2834,7 +2929,7 @@ export class Crowd {
       out[p + L.YAW] = this.yaw[i];
       out[p + L.PHASE] = this.phase[i];
       out[p + L.SPEED] = this.mode[i] === MODE.SIT ? 0 : this.v[i];
-      out[p + L.SIT] = this.mode[i] === MODE.SIT ? this.sit[i] : 0;
+      out[p + L.SIT] = this.act[i] > 0 ? this.act[i] : this.mode[i] === MODE.SIT ? this.sit[i] : 0;
       out[p + L.HEAD] = this.head[i];
       const arms = this.arms[i];
       out[p + L.ARMS] = arms;
@@ -2887,11 +2982,13 @@ export class Crowd {
       carProbes: this.carProbes,
       carSteps: this.carSteps,
       ...this.statsN,
+      scenes: this.scenes ? this.scenes.stats() : null,
     };
   }
 
   dispose() {
     this.reset();
+    if (this.scenes) this.scenes.dispose();
     for (const f of this._offs) if (typeof f === 'function') f();
     const h = this._murmur;
     if (h) {

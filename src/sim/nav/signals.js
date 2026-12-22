@@ -43,6 +43,15 @@ export class Signals {
   }
 
   /**
+   * True for a link inside a signalled junction drawn as several nodes: no light of its own; who is on it has
+   * passed the stop line of an approach and clears the junction.
+   */
+  inner(de) {
+    const a = this.data.deInner;
+    return a !== undefined && a[de] === 1;
+  }
+
+  /**
    * Light a vehicle arriving on `de` sees.
    * @param {number} de @param {number} [t] seconds (default: now)
    * @returns {number} `LIGHT.*`; `LIGHT.NONE` (0) when no lights apply to this approach
@@ -77,6 +86,15 @@ export class Signals {
     let rel = (t - d.offset[c] - d.phStart[i]) % cyc;
     if (rel < 0) rel += cyc;
     return rel < d.phGreen[i] ? 0 : cyc - rel;
+  }
+
+  /** The share of the cycle in which the approach `de` has green (1 without lights). */
+  greenShare(de) {
+    const d = this.data;
+    const g = d.deGroup[de];
+    if (g === 255) return 1;
+    const c = d.deCtl[de];
+    return d.phGreen[d.phase0[c] + g] / d.cycle[c];
   }
 
   /**
