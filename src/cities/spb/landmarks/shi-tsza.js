@@ -1,39 +1,53 @@
 /**
  * Ши-цза: the pair of Manchurian guardian lions on Petrovskaya Embankment (docs/style/landmarks.md §4.5). Grey
- * granite, brought from Girin in Manchuria and set up in 1907; ≈ 4.5 m with the pedestals [K]. Squat, frog-like
- * beasts sitting upright on a Chinese waisted plinth, a big square head with bulging eyes and open jaws, the
- * mane in rows of tight curls; one has a ball under the paw, the other a cub. They flank the wide granite
- * stair down to the Neva in front of Peter's cabin.
+ * granite, brought from Girin (Jilin) in Manchuria and set up in 1907; ≈ 4.5 m with the pedestals [K]. They flank the
+ * wide granite stair down to the Neva in front of Peter's cabin and look at the river.
  *
- * The beasts are carved by the beast kit (`kit/beast/`: the seated big cat with the `'archaic'` face, the mane
- * `'curls'`, a heavy build and a head a third larger than a lion's), each with a bell on the chest and a bushy
- * tail standing up the back: the male with the ball under a forepaw, the female with a cub lying under hers.
- * Each stands on its carved waisted plinth, and that on the big granite block of the embankment (photographs:
- * the block comes to eye level, the plinth is about 0.6 of the lion). Sizes fitted to the 4.5 m [E]: block 1.2 m
- * and its step 0.35 m, plinth 1.15 m, lion 1.9 m.
+ * The beasts are carved offline (scripts/beasts/guardian.js after photographs, landmark/sculpt.js): the wide mask with
+ * bulging eyes under cloud-shaped brows, leaf ears, the open mouth with a tongue, the mane in rows of snail curls, a
+ * collar with a bell and tassels, scales and flames on the haunches, the flame-shaped tail that hangs over the back
+ * edge of the slab. The male rests his right forepaw on a ball with a ribbon, the female her left on a cub. Without
+ * the baked files the squat lion of the beast kit stands in.
+ *
+ * The pedestal, from the pavement up (photographs; heights and plan measured on them against the lion [E]): two blocks
+ * of grey granite with bevelled tops, the upper one with the inscription on the side towards the stair, a step of
+ * red granite with a sloping top, and the Chinese plinth that came with the lions: leaves of lotus, a waist with
+ * sunk panels, leaves again, a rope edge, a slab with vines (`kit/beast/plinth.js` `xumizuo`).
  *
  * Real data: the two OSM `artwork` nodes «Ши-Цза» (planar 861.72, 1504.43 and 880.86, 1513.23: 21.1 m apart)
  * and the embankment's retaining wall, which runs at azimuth 65.5° with the river to the south-south-east.
  * Which lion holds the ball is not verified: by the Chinese rule (the male on the left of the pair as it looks
- * out, the ball under his right paw) the male is the east one [E].
+ * out, the ball under his right paw) the male is the east one [E]; a photograph of the male shows the inscription and
+ * the steps on his right, which fits.
  *
  * Local frame: origin = midway between the two lions at pavement level, +z = towards the river (azimuth 155.3),
  * +x = along the embankment to the east-north-east (azimuth 65.3).
  */
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { xumizuo } from '../../../world/landmark/kit/beast/plinth.js';
+import maleFar from './beasts/shi-tsza-male.far.js';
+import femaleFar from './beasts/shi-tsza-female.far.js';
 
 /** Planar (e, n) of the two OSM nodes, west then east. */
 const NODES = [[861.72, 1504.43], [880.86, 1513.23]];
 const MID = { e: (NODES[0][0] + NODES[1][0]) / 2, n: (NODES[0][1] + NODES[1][1]) / 2 };
 /** Half the distance between the lions. */
 const HALF = Math.hypot(NODES[1][0] - NODES[0][0], NODES[1][1] - NODES[0][1]) / 2;
-/** The granite block of the embankment under each lion and the step on it (x along the embankment). */
-const BASE = { w: 2.3, d: 3.0, h: 1.2, sw: 1.6, sd: 2.3, sh: 0.35 };
-const B_TOP = BASE.h + BASE.sh;
-/** The plinth: footing, lower moulding, waist, upper moulding, top slab (heights) and the plan of the waist. */
-const P = { foot: 0.2, low: 0.18, waist: 0.42, up: 0.18, slab: 0.17, w: 1.0, d: 1.55 };
-const P_TOP = B_TOP + P.foot + P.low + P.waist + P.up + P.slab;
-/** Height of a lion to the top of its curls (with P_TOP = 2.7: 4.6 m in all). */
-const H = 1.9;
+/** The blocks of the pedestal from the pavement up: plan (x along the embankment), height, and the bevel at the top
+ * `[in, high]`. */
+const BLOCKS = [
+  { w: 2.35, d: 2.95, h: 0.72, bevel: [0.1, 0.1] },
+  { w: 2.05, d: 2.65, h: 0.98, bevel: [0.22, 0.12] },
+  { w: 1.58, d: 2.15, h: 0.42, bevel: [0.33, 0.12] },
+];
+const B_TOP = BLOCKS.reduce((s, b) => s + b.h, 0);
+/** The Chinese plinth: the slab under the lion and what stands under the slab. */
+const P = { w: 0.76, d: 1.2, slab: 0.26, h: 0.62 };
+const P_TOP = B_TOP + P.h + P.slab;
+/** Height of a lion to the top of its head (with P_TOP = 3.0: 4.55 m in all). */
+const H = 1.55;
+const INSCRIPTION = 'ШИ-ЦЗА\nИЗЪ ГОРОДА ГИРИНА ВЪ МАНЧ-\nЖУРIИ ПЕРЕВЕЗЕНА ВЪ САНКТЪ-\nПЕТЕРБУРГЪ ВЪ 1907 ГОДУ.';
+const GIFT = 'ДАРЪ ГЕНЕРАЛА ОТЪ ИНФАНТЕРIИ\nНИКОЛАЯ ИВАНОВИЧА ГРОДЕКОВА';
 
 export const meta = {
   id: 'shi-tsza',
@@ -49,67 +63,51 @@ export const meta = {
   studio: { detail: [HALF, 3.4, 0, 6, 200, 6] },
 };
 
+export const sculpts = (q) => sculptFiles(['shi-tsza-male', 'shi-tsza-female'], q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
+
 export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
   const M = {
     // floodlight weights live in the materials (`g.mat` sets the weight): pale granite under an even wash went
     // flat and white at night
-    block: k.mat(K.polished, '#9C8983', { flood: 0.4 }),
-    stone: k.mat(K.stone, '#8F8D88', { pattern: k.PATTERN.ashlar, param: 40, flood: 0.5 }),
-    beast: k.mat(K.stone, '#A19F99', { flood: 0.6 }),
+    block: k.mat(K.polished, '#9A938A', { flood: 0.4 }),
+    red: k.mat(K.polished, '#8A5E55', { flood: 0.4 }),
+    stone: k.mat(K.stone, '#A8A294', { flood: 0.55 }),
+    beast: k.mat(K.stone, '#A8A294', { flood: 0.65 }),
+    cut: k.mat(K.flat, '#5A524A', { flood: 0.4 }),
   };
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, 0);
-    // the block of the embankment and its step
-    g.mat(M.block);
-    g.box({ w: BASE.w + 0.2, d: BASE.d + 0.2, h: 0.3, open: 'b' });
-    g.box({ w: BASE.w, d: BASE.d, h: BASE.h - 0.3, y: 0.3, open: 'b' });
-    g.box({ w: BASE.sw, d: BASE.sd, h: BASE.sh, y: BASE.h, open: 'b' });
+    let y = 0;
+    BLOCKS.forEach((b, i) => {
+      g.mat(i === 2 ? M.red : M.block);
+      g.box({ w: b.w, d: b.d, h: b.h - b.bevel[1], y, open: 'bt' });
+      frustum(g, b.w, b.d, b.w - 2 * b.bevel[0], b.d - 2 * b.bevel[0], y + b.h - b.bevel[1], b.bevel[1]);
+      y += b.h;
+    });
+    if (!g.far) {
+      // the inscription cut into the upper block, on the side towards the stair
+      const b = BLOCKS[1], y0 = BLOCKS[0].h;
+      g.push().rotY(-s * 90);
+      const z = b.w / 2 - 0.006;
+      g.text({ text: INSCRIPTION, y: y0 + 0.685, z, h: 0.082, w: 2.3, mat: M.cut, font: 'serif' });
+      if (g.near) g.box({ w: 0.5, h: 0.006, d: 0.004, y: y0 + 0.265, z: z + 0.006, open: 'k' });
+      g.text({ text: GIFT, y: y0 + 0.185, z, h: 0.048, w: 1.6, mat: M.cut, font: 'serif' });
+      g.pop();
+    }
     g.push().at(0, B_TOP, 0).mat(M.stone);
-    plinth(g);
+    xumizuo(g, P);
     g.pop();
     g.at(0, P_TOP, 0).mat(M.beast);
-    // the inner front paw rests on the ball (east, male) or on the cub (west, female)
-    shiTsza(g, { inner: -s, male: s > 0 });
+    const male = s > 0;
+    if (!drawSculpt(g, env, male ? 'shi-tsza-male' : 'shi-tsza-female', { far: male ? maleFar : femaleFar, height: H })) kitLion(g, { inner: -s, male });
     g.pop();
   }
   return g;
 }
 
-/** The waisted plinth (a xumizuo): footing, mouldings out, a panelled waist, mouldings back, the top slab. */
-function plinth(g) {
-  const h = P.foot + P.low + P.waist + P.up + P.slab;
-  if (g.far) {
-    g.box({ w: P.w + 0.3, d: P.d + 0.3, h, open: 'b' });
-    return;
-  }
-  g.box({ w: P.w + 0.36, d: P.d + 0.36, h: P.foot, y: 0, open: 'b' });
-  let y = P.foot;
-  frustum(g, P.w + 0.26, P.d + 0.26, P.w, P.d, y, P.low);
-  y += P.low;
-  g.box({ w: P.w, d: P.d, h: P.waist, y, open: 'bt' });
-  if (g.near) {
-    // sunk panels on the waist: a raised frame on each face, small posts between
-    for (const [w, d, ry] of [[P.w, P.d, 0], [P.d, P.w, 90], [P.w, P.d, 180], [P.d, P.w, 270]]) {
-      g.push().rotY(ry);
-      const fw = w * 0.84, fh = P.waist * 0.7, fy = y + P.waist * 0.15, z = d / 2;
-      g.box({ w: fw, h: 0.04, d: 0.04, y: fy, z: z + 0.015, open: 'k' });
-      g.box({ w: fw, h: 0.04, d: 0.04, y: fy + fh - 0.04, z: z + 0.015, open: 'k' });
-      const posts = w > 1.2 ? 4 : 3;
-      for (let i = 0; i <= posts; i++) g.box({ w: 0.05, h: fh, d: 0.04, x: -fw / 2 + 0.025 + ((fw - 0.05) * i) / posts, y: fy, z: z + 0.015, open: 'k' });
-      g.pop();
-    }
-  }
-  y += P.waist;
-  frustum(g, P.w, P.d, P.w + 0.26, P.d + 0.26, y, P.up);
-  y += P.up;
-  // the top slab, a carved band round it
-  g.box({ w: P.w + 0.3, d: P.d + 0.3, h: P.slab, y, open: 'b' });
-  if (g.near) g.box({ w: P.w + 0.34, d: P.d + 0.34, h: 0.05, y: y + 0.06, open: 'bt' });
-}
-
-/** A four-sided frustum from w0 × d0 at y to w1 × d1 at y + h, sides only. */
+/** A four-sided frustum from w0 × d0 at y to w1 × d1 at y + h, with its top. */
 function frustum(g, w0, d0, w1, d1, y, h) {
   const a = [[-w0 / 2, -d0 / 2], [w0 / 2, -d0 / 2], [w0 / 2, d0 / 2], [-w0 / 2, d0 / 2]];
   const b = [[-w1 / 2, -d1 / 2], [w1 / 2, -d1 / 2], [w1 / 2, d1 / 2], [-w1 / 2, d1 / 2]];
@@ -118,47 +116,28 @@ function frustum(g, w0, d0, w1, d1, y, h) {
     // counter-clockwise seen from outside
     g.quad([a[j][0], y, a[j][1]], [a[i][0], y, a[i][1]], [b[i][0], y + h, b[i][1]], [b[j][0], y + h, b[j][1]]);
   }
+  g.quad([b[3][0], y + h, b[3][1]], [b[2][0], y + h, b[2][1]], [b[1][0], y + h, b[1][1]], [b[0][0], y + h, b[0][1]]);
 }
 
 /**
- * One guardian lion sitting upright, facing +z, its feet on y = 0, `H` high. `inner` = the side (±1) of the paw
- * on the ball or the cub.
+ * The lion of the beast kit, when the carved one cannot be had: sitting upright, facing +z, its feet on y = 0, `H`
+ * high. `inner` = the side (±1) of the paw on the ball or the cub.
  */
-function shiTsza(g, o) {
-  const xi = o.inner;
-  // the kit's crown is that of a plain head: the big head and its curls stand 0.195 of the height above it.
-  // Small curls in close rows, the head thrown up and roaring
-  const L = g.lion({
+function kitLion(g, o) {
+  // the kit's crown is that of a plain head: the big head and its curls stand 0.195 of the height above it
+  g.lion({
     total: H / 1.195, pose: 'sit', mane: 'curls', curl: 0.066, volume: 0.75, face: 'archaic', headSize: 1.42, girth: 1.42, brawn: 1.6,
-    lean: 0, bow: -16, open: 26, ball: xi, orb: o.male, tail: false, detail: 'high', seed: o.male ? 5 : 9,
+    lean: 0, bow: -16, open: 26, ball: o.inner, orb: true, tail: true, detail: 'medium', seed: o.male ? 5 : 9,
   });
-  if (g.far) return;
-  const u = L.u;
-  // the bell on the chest
-  const c = L.chest;
-  g.ball({ r: 0.05 * u, x: c[0], y: c[1] - 0.02 * u, z: c[2] + 0.045 * u, segments: g.seg(10, 6), rings: g.seg(6, 4) });
-  if (g.near) g.box({ w: 0.012 * u, h: 0.03 * u, d: 0.06 * u, x: c[0], y: c[1] - 0.085 * u, z: c[2] + 0.06 * u });
-  // the bushy tail: a bud of locks standing up the back
-  g.push().at(0, 0.2 * u, -0.6 * u).rotX(-18);
-  g.lathe({
-    profile: [[0.03, 0], [0.15, 0.08], [0.2, 0.22], [0.17, 0.4], [0.09, 0.54], [0.03, 0.62], [0, 0.64]].map(([r, y]) => [r * u, y * u]),
-    segments: g.seg(18, 9), lobes: 6, lobeDepth: 0.22, twist: 40,
-  });
-  g.pop();
-  if (!o.male && L.ball) {
-    // the cub lies across before the mother's forelegs, its head under her paw
-    const b = L.ball;
-    const uc = (b.c[1] + b.r) / 1.02;
-    const a = (xi * 62 * Math.PI) / 180;
-    g.push().at(b.c[0] - Math.sin(a) * 0.73 * uc, 0, b.c[2] - Math.cos(a) * 0.73 * uc + 0.1 * u).rotY(xi * 62);
-    g.lion({ h: uc, pose: 'lie', mane: false, face: 'archaic', headSize: 1.4, girth: 1.3, brawn: 1.3, lean: 0, detail: g.near ? 'medium' : 'low', seed: 3 });
-    g.pop();
-  }
 }
 
 export function collision(c) {
   for (const s of [-1, 1]) {
-    c.box({ x: s * HALF, z: 0, w: BASE.w + 0.2, d: BASE.d + 0.2, y0: 0, y1: BASE.h });
-    c.box({ x: s * HALF, z: 0, w: BASE.sw, d: BASE.sd, y0: BASE.h, y1: P_TOP + 1.6 });
+    let y = 0;
+    for (const b of BLOCKS) {
+      c.box({ x: s * HALF, z: 0, w: b.w, d: b.d, y0: y, y1: y + b.h });
+      y += b.h;
+    }
+    c.box({ x: s * HALF, z: 0, w: P.w + 0.1, d: P.d + 0.1, y0: B_TOP, y1: P_TOP + 1.4 });
   }
 }

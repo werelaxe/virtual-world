@@ -20,7 +20,8 @@
  * - **Player.** A barrier wall across the deck 14 m before each pivot from five minutes before the leaves start to
  *   rise (bodies inside can still leave). Whoever stands on a leaf when it starts is carried up while the slope is
  *   gentle and from `SLIDE_FROM` on slides down the roadway to the pivot and is set down on the fixed deck behind
- *   the pit: nobody is left standing on a rising leaf, and the timetable never waits.
+ *   the pit: nobody is left standing on a rising leaf, and the timetable never waits (`moveWalker`). The tail and
+ *   the open pit behind the pivot put him back onto the deck in the same way.
  * - **Barriers and lights.** Booms over each half of the roadway and gates over the footways (one instanced
  *   mesh for the city), flashing red signals on their posts, red lights on the free ends of raised leaves, pier
  *   lights for the ships (red, green while the span is fully open): one instanced mesh of small glowing spheres.
@@ -41,13 +42,18 @@ import { drawUniforms, leafCarryExt, gapCutExt, createLeafMaterial, MAX_CARRIED,
 /** Slope from which a walker slides off a rising leaf, radians (about 12 degrees) [E]. */
 export const SLIDE_FROM = 0.21;
 /** Foreign things on a leaf are carried by the shader within this distance of the camera, metres. */
-const CARRY_RANGE = 1600;
+const CARRY_RANGE = 3000;
 /** Ground, collision, booms and lights are kept up to date within this distance of the camera, metres. */
 const NEAR_RANGE = 1500;
 /** Strength of the baked lamp light and of the floodlight in the leaf material (estimates, tuned on pictures). */
 const LAMP_GAIN = 1.0;
 const LAMP_UP = 1.6;
-const FLOOD_GAIN = 0.55;
+const FLOOD_GAIN = 1.0;
+/** How far the lamps of a leaf are out of the ground light map, by its opening: gone at `MASK_AT`, in steps. */
+const MASK_AT = 0.3;
+const MASK_STEPS = 6;
+/** The warning signal sounds for this long when the barriers close and again before the leaves rise, hours. */
+const BELL_TIME = 30 / 3600;
 /** Seconds a boom takes to come down or go up. */
 const BOOM_TIME = 6;
 /** Radians a raised boom stands from the horizontal. */
@@ -144,6 +150,56 @@ export function clipRingToConvex(ring, clip) {
   return cur.length >= 6 ? Float32Array.from(cur) : null;
 }
 
+/**
+ * What a leaf that is not down does to somebody on foot, in place: from `SLIDE_FROM` on he slides down the roadway
+ * towards the pivot, faster as it gets steeper, and is set down on the fixed deck behind the pit; whoever stands on
+ * the tail behind the pivot as it goes down, or steps into the open pit, is set down there too.
+ * @param {import('./draw.js').Leaf} leaf @param {number} angle radians
+ * @param {{x: number, y: number, z: number}} pos his feet, world metres (changed)
+ * @param {number} dt seconds @param {number} [curb]
+ * @returns {0|1|2} 0: not on the leaf, or riding it while it is gentle; 1: moved; 2: set down on the fixed deck
+ */
+export function moveWalker(leaf, angle, pos, dt, curb = 0.15) {
+  if (!(angle > 0)) return 0;
+  leafPlan(leaf, pos.x, pos.z, _pl);
+  const c = _pl.c;
+  if (Math.abs(c) > leaf.hw || _pl.a < -leaf.tail - 0.05 || _pl.a > leaf.len + 1) return 0;
+  const setDown = () => {
+    const a = -leaf.tail - 1.4;
+    pos.x = leaf.px + leaf.dx * a - leaf.dz * c;
+    pos.z = leaf.pz + leaf.dz * a + leaf.dx * c;
+    pos.y = leaf.py + leafRest(leaf, a, curb);
+    return 2;
+  };
+  if (_pl.a < 0.4 && leaf.tail > 0) {
+    // the tail and the pit: gone from under the feet once it is lower than a step
+    const h = pos.y - leaf.py;
+    return h < (angle < SLIDE_FROM ? -0.7 : 0.6) && h > -PIT_DEPTH - 1 ? setDown() : 0;
+  }
+  if (angle < SLIDE_FROM) {
+    // he rides; the free end draws in as it rises: it takes along whoever stands on its very edge
+    const toe = leaf.len * Math.cos(angle) - 0.5;
+    if (_pl.a <= toe) return 0;
+    const x = leaf.px + leaf.dx * toe - leaf.dz * c;
+    const z = leaf.pz + leaf.dz * toe + leaf.dx * c;
+    const h = leafHeightAt(leaf, x, z, angle, curb);
+    if (!(Math.abs(pos.y - h) < 0.9)) return 0;
+    pos.x = x;
+    pos.y = h;
+    pos.z = z;
+    return 1;
+  }
+  const y = leafHeightAt(leaf, pos.x, pos.z, angle, curb);
+  if (!Number.isFinite(y) || Math.abs(pos.y - y) > 0.8) return 0;
+  const v = 2.5 + 16 * (angle - SLIDE_FROM);
+  if (_pl.a - v * dt <= 0.4) return setDown();
+  pos.x -= leaf.dx * v * dt;
+  pos.z -= leaf.dz * v * dt;
+  const y2 = leafHeightAt(leaf, pos.x, pos.z, angle, curb);
+  if (Number.isFinite(y2)) pos.y = y2;
+  return 1;
+}
+
 export class DrawBridges {
   /**
    * @param {import('../../core/engine.js').Ctx} ctx
@@ -198,6 +254,7 @@ export class DrawBridges {
         barrierOn: false,
         loop: null,
         bellAt: 0,
+        dim: 0,
       };
       for (const leaf of frames) {
         const st = {
@@ -272,6 +329,18 @@ export class DrawBridges {
      * @type {number|null}
      */
     this.debugOpening = null;
+    this._maskOn = null;
+    /** What is left of the ground light of a lamp at a world point (`LampLight.setMask`). */
+    this._maskAt = (x, z) => {
+      for (const b of this.bridges) {
+        if (!b.dim || Math.abs(x - b.cx) + Math.abs(z - b.cz) > 120) continue;
+        for (const st of b.leaves) {
+          leafPlan(st.leaf, x, z, _pl);
+          if (_pl.a > 0 && _pl.a < st.leaf.len + 0.01 && Math.abs(_pl.c) < st.leaf.hw + 1) return 1 - b.dim / MASK_STEPS;
+        }
+      }
+      return 1;
+    };
     this.ready = this._build();
   }
 
@@ -441,7 +510,7 @@ export class DrawBridges {
     if (!material || this._extended.has(material)) return;
     this._extended.add(material);
     try {
-      extendMaterial(material, leafCarryExt(this.ctx.env, instance));
+      extendMaterial(material, leafCarryExt(this.ctx.env, instance, !!material.emissive));
     } catch (err) {
       console.warn('[bridges] carry extension:', err && err.message);
     }
@@ -543,6 +612,7 @@ export class DrawBridges {
       }
     }
     this.u.uDrawGapN.value = gaps;
+    this._lampMask();
     // a standing leaf shows its roadway to the embankments: the light of its lamps counts for more there than on
     // the level deck (an estimate for the picture); the nearest bridge decides, the others are too far to tell
     let nearest = null;
@@ -573,11 +643,12 @@ export class DrawBridges {
     // the warning bell at the barriers, and the machinery while the leaves move
     const A = this.ctx.audio;
     if (!A || typeof A.has !== 'function') return;
-    if (near && (phase === 'warning' || phase === 'rising' || phase === 'lowering') && b.dist < 400) {
+    if (near && phase === 'warning' && b.dist < 400 && this._bellNow(b.name)) {
       b.bellAt -= dt;
       if (b.bellAt <= 0) {
-        b.bellAt = 1.1;
         const name = SOUNDS.bell.find((n) => A.has(n));
+        // the buzzer of life.md 11 beats twice a second; the bell that stands in for it needs more air
+        b.bellAt = name === SOUNDS.bell[0] ? 0.5 : 1.1;
         const line = b.lines[0];
         if (name && line) A.playAt(name, _v.set(line.leaf.px, line.y + 2.2, line.leaf.pz), { gain: 0.5 });
       }
@@ -590,6 +661,27 @@ export class DrawBridges {
       if (typeof b.loop.stop === 'function') b.loop.stop();
       b.loop = null;
     }
+  }
+
+  /** Whether the warning signal sounds: for `BELL_TIME` as the barriers close, and just before the leaves rise. */
+  _bellNow(name) {
+    const { time, dayOfYear } = this.ctx.env;
+    return !drawClosed(name, time - BELL_TIME, dayOfYear) || drawOpening(name, time + BELL_TIME, dayOfYear) > 0;
+  }
+
+  /** The lamps of a leaf leave the ground light map as it rises: they turn with it and no longer light the river. */
+  _lampMask() {
+    const LL = this.ctx.world.lampLight;
+    if (!LL || typeof LL.setMask !== 'function') return;
+    let changed = LL !== this._maskOn;
+    for (const b of this.bridges) {
+      const dim = Math.min(MASK_STEPS, Math.ceil((b.opening / MASK_AT) * MASK_STEPS - 1e-9));
+      if (dim !== b.dim) changed = true;
+      b.dim = dim;
+    }
+    if (!changed) return;
+    this._maskOn = LL;
+    LL.setMask(this._maskAt);
   }
 
   /**
@@ -854,34 +946,18 @@ export class DrawBridges {
     this.stats.lights = nl;
   }
 
-  /** Nobody stays on a steep leaf: slide down the roadway to the pivot, then over the pit onto the fixed deck. */
+  /** Nobody stays on a steep leaf or in the pit behind it (`moveWalker`). */
   _player(dt) {
     const p = this.ctx.player;
     if (!p || p.mode !== 'walk' || p.attachment || !(dt > 0)) return;
     const pos = p.position;
     for (const st of this.leaves) {
-      if (!st.up || st.angle < SLIDE_FROM) continue;
-      const leaf = st.leaf;
-      leafPlan(leaf, pos.x, pos.z, _pl);
-      if (Math.abs(_pl.c) > leaf.hw || _pl.a < -0.5 || _pl.a > leaf.len + 1) continue;
-      const y = leafHeightAt(leaf, pos.x, pos.z, st.angle, this.curb);
-      if (!Number.isFinite(y) || Math.abs(pos.y - y) > 0.8) continue;
-      // faster as the leaf gets steeper
-      const v = 2.5 + 16 * (st.angle - SLIDE_FROM);
-      const a2 = _pl.a - v * dt;
-      if (a2 <= 0.4) {
-        // over the pit, onto the fixed deck
-        const a = -leaf.tail - 1.4;
-        pos.x = leaf.px + leaf.dx * a - leaf.dz * _pl.c;
-        pos.z = leaf.pz + leaf.dz * a + leaf.dx * _pl.c;
-        pos.y = leaf.py + leafRest(leaf, a, this.curb);
+      if (!st.up) continue;
+      const did = moveWalker(st.leaf, st.angle, pos, dt, this.curb);
+      if (!did) continue;
+      if (did === 2) {
         if (p.velocity) p.velocity.set(0, 0, 0);
-        this.ctx.events.emit('bridges:slid', { name: leaf.name });
-      } else {
-        pos.x -= leaf.dx * v * dt;
-        pos.z -= leaf.dz * v * dt;
-        const y2 = leafHeightAt(leaf, pos.x, pos.z, st.angle, this.curb);
-        if (Number.isFinite(y2)) pos.y = y2;
+        this.ctx.events.emit('bridges:slid', { name: st.leaf.name });
       }
       return;
     }
@@ -890,6 +966,7 @@ export class DrawBridges {
   dispose() {
     this._disposed = true;
     for (const off of this._off) off();
+    if (this._maskOn && this.ctx.world.lampLight === this._maskOn) this._maskOn.setMask(null);
     const store = this.tiles.query;
     for (const st of this.leaves) {
       this._setGround(st, false, false);

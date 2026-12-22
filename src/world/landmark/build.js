@@ -7,6 +7,8 @@ import { loadModule, loadSidecar } from './registry.js';
 import { frameOf, outlineOf, toWorld, kitRing, toLocal } from './frame.js';
 import { triangulate2 } from './kit/geo.js';
 import { buildItemGrid } from '../geom/grid.js';
+import { openSculpt } from './sculptFormat.js';
+import { readSculpt } from './sculptFiles.js';
 
 let kit = null;
 
@@ -23,6 +25,8 @@ let kit = null;
  * @property {number} [dayOfYear] the day of the world (1..365) the build is for, when the caller knows it. A model
  *   that draws something by the season lists the days its look changes on in `meta.seasons`, so that the
  *   landmark system builds it again when the day crosses one (src/world/landmarks.js `setDay`)
+ * @property {(name: string) => {level: string, mesh: Object}|null} [sculpt] the baked mesh of a sculpted statue the
+ *   model asked for with its `sculpts` export; null when its file cannot be had (use `drawSculpt`, sculpt.js)
  */
 
 /** The collision recorder handed to `collision(c, env)`. Local metres; `y` relative to the model's ground. */
@@ -126,12 +130,43 @@ function defaultCollision(c, env) {
 }
 
 /**
+ * The baked meshes a level needs (`sculpts(q)` of the model module, see sculpt.js), read before the model is built.
+ * A file is taken from `given` (key -> bytes, or null when the caller could not get it), else read here. Whatever goes
+ * wrong with one is only noted in `missing`; another level of the same statue in `given` then stands in for it.
+ * @returns {Promise<{of: (name: string) => Object|null, missing: {key: string, why: string, damaged: boolean}[]}>}
+ */
+async function loadSculpts(mod, q, given = {}, read = readSculpt) {
+  const got = new Map(), missing = [];
+  const files = typeof mod.sculpts === 'function' ? mod.sculpts(q) || [] : [];
+  await Promise.all(
+    files.map(async (f) => {
+      let bytes = null;
+      try {
+        bytes = f.key in given ? given[f.key] : await read(f.url);
+        if (!bytes) throw new Error('not here');
+        got.set(f.name, { level: f.level, mesh: await openSculpt(bytes) });
+      } catch (err) {
+        missing.push({ key: f.key, why: err && err.message ? err.message : String(err), damaged: !!bytes });
+        for (const key in given) {
+          if (got.has(f.name) || key === f.key || !given[key] || key.slice(0, key.lastIndexOf('.')) !== f.name) continue;
+          const mesh = await openSculpt(given[key]).catch(() => null);
+          if (mesh) got.set(f.name, { level: key.slice(f.name.length + 1), mesh });
+        }
+      }
+    }),
+  );
+  return { of: (name) => got.get(name) || null, missing };
+}
+
+/**
  * Build one level of one landmark.
- * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, module?: Object, sidecar?: Object}} args
- *   `module` / `sidecar` bypass the registry (tests)
- * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, collision? }`; `main` and `text`
- *   are MeshData (or null), `collision` is `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the
- *   anchor in world axes, y absolute, and their item grids) ready for `tiles.query.addSolids`
+ * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, sculpts?: Object<string, Uint8Array|null>, module?: Object, sidecar?: Object, read?: Function}} args
+ *   `sculpts`: files of sculpted statues the caller has fetched (`loadSculpts`); `module` / `sidecar` bypass the
+ *   registry and `read` the reader of the files (tests)
+ * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, missing, collision? }`; `main` and `text`
+ *   are MeshData (or null), `missing` lists the files of sculpted statues it had to do without, `collision` is
+ *   `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the anchor in world axes, y absolute, and their item
+ *   grids) ready for `tiles.query.addSolids`
  */
 export async function buildLandmark(args) {
   const t0 = performance.now();
@@ -154,8 +189,9 @@ export async function buildLandmark(args) {
     studio: !!args.studio,
   };
   if (Number.isFinite(args.dayOfYear)) env.dayOfYear = args.dayOfYear;
-  // A model can load its baked geometry for this level inside the worker.
-  const g = await mod.build(kit, env);
+  const sculpts = await loadSculpts(mod, { lod: env.lod, quality: env.quality, dayOfYear: env.dayOfYear }, args.sculpts, args.read);
+  env.sculpt = sculpts.of;
+  const g = mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);
   const main = g.finish();
@@ -169,6 +205,7 @@ export async function buildLandmark(args) {
     bounds: main ? main.bounds : [0, 0, 0, 0, 0, 0],
     tris: g.tris,
     ms: 0,
+    missing: sculpts.missing,
   };
   if (args.collision) {
     const c = new Solids(frame);

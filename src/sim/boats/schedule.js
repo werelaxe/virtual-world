@@ -2,6 +2,7 @@
  * When boats run (life.md 2.2 month, 2.3 hour, 2.4 weather, 8.3 per waterway, 8.6 season, 10.4 the night
  * flotilla). Pure functions, DOM-free.
  */
+import { DRAW_TIMES } from '../../world/bridges/schedule.js';
 
 /** Boats column of life.md 2.3, hours 0..23. */
 export const HOUR_BOATS = Object.freeze([
@@ -117,20 +118,50 @@ export function boatsPerKm(name, river, when) {
   return base * hourFactor(h) * monthFactor(when.doy) * (when.weather ?? 1);
 }
 
+/** The bridge the flotilla watches, and when it is there: hours before and after the leaves begin to rise. */
+export const FLOTILLA = Object.freeze({ bridge: 'Дворцовый мост', from: 40 / 60, full: 14 / 60, until: 34 / 60, gone: 62 / 60 });
+
+/** Hours from the moment Palace Bridge begins to rise (negative before it). @param {number} hours */
+export function flotillaHours(hours) {
+  const h = ((hours % 24) + 24) % 24;
+  const t = h < 12 ? h : h - 24;
+  return t - DRAW_TIMES[FLOTILLA.bridge][0][0];
+}
+
 /**
- * The night flotilla of life.md 10.4 / 8.4: excursion ships holding station either side of Palace Bridge
- * before it opens (01:10-02:50 in the drawbridge schedule) and while the first bridges rise.
+ * The night flotilla of life.md 10.4 / 8.4: excursion ships holding station either side of Palace Bridge from half an
+ * hour before it opens and while the first ships of the convoy pass.
  * @param {number} hours @param {number} doy
  * @returns {number} 0..1: share of the full flotilla (30-60 ships) there now
  */
 export function flotillaFactor(hours, doy) {
   if (!inSeason('river', doy)) return 0;
-  const h = ((hours % 24) + 24) % 24;
-  // gathering from 00:20, full 00:50-01:35, dispersing by 02:05
-  const t = h < 12 ? h : h - 24;
-  const up = smooth((t - 0.33) / 0.5);
-  const down = 1 - smooth((t - 1.58) / 0.5);
+  const t = flotillaHours(hours);
+  const up = smooth((t + FLOTILLA.from) / (FLOTILLA.from - FLOTILLA.full));
+  const down = 1 - smooth((t - FLOTILLA.until) / (FLOTILLA.gone - FLOTILLA.until));
   return Math.max(0, Math.min(up, down)) * Math.min(1, monthFactor(doy) * 1.3 + 0.2);
+}
+
+/**
+ * The convoys of river-sea ships (life.md 10.4, 8.2): up the river while Palace Bridge stands open the first time,
+ * down to the sea the second time. `mark`: the first bridge they pass; `from`, `to`: hours they pass it.
+ */
+export const CONVOYS = Object.freeze([
+  { lane: 'convoy-up', mark: 'Благовещенский мост', from: 1 + 29.5 / 60, to: 2 + 26 / 60 },
+  { lane: 'convoy-down', mark: 'Литейный мост', from: 3 + 8 / 60, to: 4 + 12 / 60 },
+]);
+
+/** Hours at which each ship of a convoy passes its mark: 3-6 minutes apart (deterministic for a day). */
+export function convoyTimes(c, doy, seed = 1) {
+  const out = [];
+  if (!inSeason('river', doy)) return out;
+  let t = c.from;
+  for (let k = 0; t < c.to; k++) {
+    out.push(t);
+    const u = Math.abs(Math.sin((k + 1) * 12.9898 + doy * 0.61 + seed * 7.13 + c.lane.length) * 43758.5453) % 1;
+    t += (3 + 3 * u) / 60;
+  }
+  return out;
 }
 
 function smooth(x) {
@@ -139,14 +170,27 @@ function smooth(x) {
 }
 
 /**
- * Departure times of the hydrofoils from the Palace pier: every 30 minutes 10:00-18:00 (life.md 8.2).
- * Returns the minutes since the last departure, or -1 outside the schedule.
- * @param {number} hours
+ * The hydrofoils at the pier of the Palace Embankment: one leaves every 30 minutes 10:00-17:30, one comes back
+ * between two departures (life.md 8.2).
+ * @param {number} hours @param {number} doy
+ * @returns {{open: boolean, index: number, gone: number, toGo: number, inbound: boolean}} minutes since the last and
+ *   to the next departure
  */
-export function meteorPhase(hours) {
+export function meteorTimes(hours, doy) {
   const h = ((hours % 24) + 24) % 24;
-  if (h < 10 || h > 18.25) return -1;
-  return ((h - 10) * 60) % 30;
+  const m = (h - 10) * 60;
+  const open = inSeason('meteor', doy) && m > -16 && m < 8 * 60;
+  const index = Math.floor(m / 30);
+  const gone = m - index * 30;
+  const leaves = index >= 0 && index <= 15;
+  return { open, index, gone: leaves ? gone : 99, toGo: index < 15 ? 30 - gone : 99, inbound: open && index >= 1 && gone > 7 && gone < 16 };
+}
+
+/** Paddle boards on the canals: tours of 5-10 in the early morning of the warm months (life.md 8.3). */
+export function supFactor(hours, doy) {
+  const m = monthOf(doy);
+  if (m < 6 || m > 8) return 0;
+  return hours >= 5.8 && hours < 9 ? 4 : 0;
 }
 
 /**

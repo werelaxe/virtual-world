@@ -79,6 +79,7 @@ export const REGION = Object.freeze({
   WOOD: 21,
   STRAP: 22,
   BROW: 23, // hair colour, darkened
+  GOLD: 24, // the badge of a service cap
 });
 
 /** Feature bits (per-instance `flags`); a piece with a mask is drawn only when its bit is set. */
@@ -1469,6 +1470,21 @@ function hair(b, lod, G) {
   b.ellipsoid({ bone: BONE.HEAD, region: REGION.HAIR, mask: FEAT.HAIR_BUN, c: [0, C[1] + 0.068, C[2] + 0.086], r: [0.04, 0.034, 0.037], su: lod === 0 ? 8 : 5, sv: lod === 0 ? 5 : 3 });
 }
 
+/** Where the band of the service cap sits (as a fraction of the head from the crown): two fingers above the brows. */
+const PEAKED_V = 0.352;
+/** Its peak, 32 degrees below the level: short enough to leave the eyes free. */
+const PEAK = { len: 0.054, down: 0.53, out: 0.848 };
+
+/** The badge of a service cap, in the middle of the front of the band. */
+function capBadge(b, front, mf) {
+  const ring = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * TAU;
+    ring.push([front[0] + 0.0135 * Math.cos(a), front[1] + 0.023 + 0.017 * Math.sin(a), front[2] - 0.0035]);
+  }
+  strips(b, { bone: BONE.HEAD, mask: FEAT.PEAKED, region: REGION.GOLD, closed: true, mf, out: () => [0, 0, -1], rows: [{ pts: ring, ao: 0.8 }, { pts: [[front[0], front[1] + 0.025, front[2] - 0.009]] }] });
+}
+
 /**
  * The peaked cap of the middle and far levels (18 m and beyond), the silhouette of the close one in a few dozen
  * triangles: the black band round the head a finger above the brows, the crown flaring out wider than the head to
@@ -1480,7 +1496,7 @@ function peakedFar(b, lod) {
   const su = lod === 1 ? 8 : 6;
   const front = (u) => -Math.sin(u * TAU);
   const uAt = (j) => 0.75 + j / su;
-  const vb = 0.375;
+  const vb = PEAKED_V;
   // over the hair (the coarse shells sag between their columns: a little more room than the close cap)
   const tb = (u) => 0.0135 - 0.0065 * sstep(0.3, 0.6, front(u));
   const cz = C[2] + 0.004;
@@ -1502,7 +1518,8 @@ function peakedFar(b, lod) {
   strips(b, { ...cap, region: REGION.EYE, out: flat, rows: [{ pts: bot, ao: 0.85 }, { pts: top }] });
   strips(b, { ...cap, region: REGION.HAT, out: (p) => [p[0] - C[0], -0.05, p[2] - cz], rows: [{ pts: top, ao: 0.62 }, { pts: rim, ao: 0.85 }] });
   strips(b, { ...cap, region: REGION.HAT, out: () => [0, 1, 0], rows: [{ pts: rim }, { pts: [[C[0], yTop + 0.05, cz + 0.012]] }] });
-  // the peak over the three front columns, 38 degrees below the level, its top and its underside
+  if (lod === 1) capBadge(b, bot[0], mf);
+  // the peak over the three front columns, its top and its underside
   const root = [];
   const tip = [];
   const under = [];
@@ -1514,9 +1531,9 @@ function peakedFar(b, lod) {
     const l = Math.hypot(dx, dz);
     dx /= l;
     dz /= l;
-    const L = 0.058 * Math.sqrt(1 - 0.7 * s * s);
+    const L = PEAK.len * Math.sqrt(1 - 0.7 * s * s);
     root.push([p[0], p[1] + 0.003, p[2]]);
-    tip.push([p[0] + dx * L * 0.79, p[1] + 0.003 - L * 0.62, p[2] + dz * L * 0.79]);
+    tip.push([p[0] + dx * L * PEAK.out, p[1] + 0.003 - L * PEAK.down, p[2] + dz * L * PEAK.out]);
     under.push([p[0] - dx * 0.002, p[1] - 0.001, p[2] - dz * 0.002]);
   }
   const peak = { bone: BONE.HEAD, mask: FEAT.PEAKED, region: REGION.EYE, mf };
@@ -1612,7 +1629,7 @@ function hats(b, lod, G) {
     // peaked cap (police, naval cadets; FEAT.PEAKED): a level band round the head a finger above the brows, a
     // wall flaring out to a wide oval crown raised at the front, and a black lacquered peak tipped down over
     // the eyes. Band and peak are black, the crown takes the hat colour (the white top of the cadets' summer cap)
-    const vb = 0.375;
+    const vb = PEAKED_V;
     const tb = (u) => 0.004 + 0.006 * (1 - sstep(0.3, 0.6, front(u))); // on the skin of the forehead, over the hair elsewhere
     const bot = [];
     const btuck = [];
@@ -1632,6 +1649,7 @@ function hats(b, lod, G) {
     strips(b, { ...peaked, region: REGION.EYE, out: flat, rows: [{ pts: btuck, ao: 0.7 }, { pts: bot }, { pts: top }] });
     strips(b, { ...peaked, region: REGION.HAT, out: (p) => [p[0] - C[0], -0.05, p[2] - cz], rows: [{ pts: top, ao: 0.62 }, { pts: rim, ao: 0.8 }] });
     strips(b, { ...peaked, region: REGION.HAT, out: () => [0, 1, 0], rows: [{ pts: rim }, { pts: [[C[0], yTop + 0.05, cz + 0.012]] }] });
+    capBadge(b, bot[FRONT], headFem);
     const proot = [];
     const ptip = [];
     const punder = [];
@@ -1643,10 +1661,9 @@ function hats(b, lod, G) {
       const l = Math.hypot(dx, dz);
       dx /= l;
       dz /= l;
-      const L = 0.058 * Math.sqrt(1 - 0.7 * s * s);
+      const L = PEAK.len * Math.sqrt(1 - 0.7 * s * s);
       proot.push([p[0], p[1] + 0.003, p[2]]);
-      // 38 degrees below the level
-      ptip.push([p[0] + dx * L * 0.79, p[1] + 0.003 - L * 0.62, p[2] + dz * L * 0.79]);
+      ptip.push([p[0] + dx * L * PEAK.out, p[1] + 0.003 - L * PEAK.down, p[2] + dz * L * PEAK.out]);
       punder.push([p[0] - dx * 0.002, p[1], p[2] - dz * 0.002]);
     }
     visor(b, { root: proot, tip: ptip, under: punder, thick: 0.003, arch: 0, centre: C, region: REGION.EYE, mask: FEAT.PEAKED });

@@ -14,11 +14,12 @@
  * Look: the griffins sit on their haunches facing across the water at the other pair, so that the chains leave
  * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark grey-green `#3A4238` [E]; wings of
  * gilded copper `#D4AF37`, raised high. Height ≈ 2.6 m to the wing tips (bridge authority 2.4 m, Wikipedia 2.85 m).
- * The beasts are carved by the beast kit (`kit/beast/`, through `seatedLion` with `wingMat`): a lioness's head
- * with the ears laid back and a row of curls round the jaw, the mouth open on a round iron bar, wings in rows of
- * feathers (scale coverts at the shoulder, long flight feathers swept up and back). Over each head a globe of
- * milk glass under a gilded coronet on a gilded crook that rises from the crown (street.md; photographs after
- * the restoration of 2019). The chains are iron bars linked by collars (`rods`); in life they are decorative
+ * The beast is carved offline (scripts/beasts/griffin.js after the photographs of the restored originals;
+ * landmark/sculpt.js) in two parts, the iron and the gold: a lioness's head with the ears laid back and a ruff of
+ * curls round the jaw, the mouth open on a round iron bar, a smooth strong body, the tail brought up before the
+ * thigh and over the back; gilded are the wings in four rows of feathers, the strip down the nape, and the crook
+ * that rises from the crown and carries a globe of milk glass under a coronet. All four are casts of one model.
+ * Without the baked files the winged lion of the beast kit stands in, with the lamp drawn by `lamp`. The chains are iron bars linked by collars (`rods`); in life they are decorative
  * and reach the deck beam about a third of the way across.
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world
@@ -26,6 +27,10 @@
  */
 import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { KEYS } from './beasts/keys.js';
+import ironFar from './beasts/bank-bridge.far.js';
+import goldFar from './beasts/bank-bridge-gold.far.js';
 
 /**
  * The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth (degrees clockwise from
@@ -41,9 +46,11 @@ export const PEDESTALS = Object.freeze([
 const PED = { top: 1.5, along: 1.7, across: 1.2 };
 /** Deck of the bridges layer: roadway y at the pedestals and at mid-span (the plank deck is humped). */
 const DECK = { end: 0.154, mid: 0.97 };
-/** Griffin height to the crown of the head (`ext/south-west/beasts.js` `seatedLion` with wings: the tips reach
- * ≈ 1.4 H, 2.6 m), and its shift on the pedestal that centres its footprint. */
-const H = 1.85, SHIFT = 0.005 * H;
+/** Griffin height to the crown of the head (the tips of the wings and the lamp reach 2.5 to 2.6 m), and its shift on
+ * the pedestal that centres its footprint. */
+const H = 1.85, SHIFT = 0.05;
+/** The granite slab under a griffin: the beast is 2 m long, longer than the pedestal of the bridges layer. */
+const SLAB = { w: 1.3, d: 2.1, h: 0.09 };
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Крылатый лев»: the props layer would draw a statue on each. */
 const OSM_STATUES = [[504.38, -753.41], [502.41, -755.02], [517.41, -771.73], [519.25, -770.19]];
 
@@ -69,7 +76,7 @@ export const meta = {
 function materials(k) {
   return {
     // matte like the monument bronzes (the `bronze` kind made them shine like glazed pottery)
-    iron: k.mat(k.KIND.patina, '#3A4238'),
+    iron: k.mat(k.KIND.patina, '#41463F'),
     chain: k.mat(k.KIND.iron, '#3A3E3C'),
     gold: k.M.gold,
     glass: k.M.lamp,
@@ -107,6 +114,8 @@ function lamp(g, M, c) {
   g.ball({ r: R, x: 0, y: gy, z: gz, segments: g.seg(16, 8), rings: g.seg(10, 5) });
 }
 
+export const sculpts = (q) => sculptFiles(['bank-bridge', 'bank-bridge-gold'], q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
+
 export function build(k, env) {
   const g = k.geo(env);
   const M = materials(k);
@@ -115,17 +124,29 @@ export function build(k, env) {
   for (const f of frames) {
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, M.granite, PED));
+    g.mat(M.granite);
+    g.box({ ...SLAB });
     g.mat(M.iron);
     const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
-    g.push().at(0, 0, SHIFT);
+    g.push().at(0, SLAB.h, SHIFT);
     // at night the gilded wings take the spot (the gold carries its own weight, 1.6); the dark body stays dark
     g.flood(0.55);
-    const beast = seatedLion(g, { h: H, tail: side, wingMat: M.gold, detail: 'high', open: 14 });
-    g.flood(1);
-    lamp(g, M, beast.crown);
+    let key = KEYS['bank-bridge'];
+    if (drawSculpt(g, env, 'bank-bridge', { far: ironFar, height: H })) {
+      g.flood(1);
+      g.mat(M.gold);
+      drawSculpt(g, env, 'bank-bridge-gold', { far: goldFar, height: H });
+      const [x, y, z] = key.globe;
+      g.mat(M.glass);
+      g.ball({ r: key.globeR, x, y, z, segments: g.seg(22, 10, 5), rings: g.seg(14, 7, 4) });
+    } else {
+      key = seatedLion(g, { h: H, tail: side, wingMat: M.gold, detail: 'medium', open: 14 });
+      g.flood(1);
+      lamp(g, M, key.crown);
+    }
     g.pop();
     g.pop();
-    mouth = [0, beast.mouth[1], beast.mouth[2] + SHIFT - 0.03];
+    mouth = [0, key.mouth[1] + SLAB.h, key.mouth[2] + SHIFT - 0.03];
   }
   // the chains: out of the mouths, down to the deck beams outside the railing (the railing runs 0.3 m outside
   // the pedestal centres, see buildBridges)

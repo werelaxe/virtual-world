@@ -614,12 +614,20 @@ export class NavGraph {
     if (t < -0.6) return Math.min(laneIn, nOut - 1);
     if (t > 0.6) return Math.max(0, nOut - 1 - (nIn - 1 - laneIn));
     if (nIn <= 1) return nOut - 1; // keep right
+    if (this._fork(deIn)) {
+      const f = this._forkLanes(deIn, deOut, t);
+      const lo = f & 15;
+      const hi = f >> 4;
+      if (lo > 0) return Math.max(0, nOut - 1 - Math.max(0, hi - laneIn)); // the right branch: from the kerb
+      if (hi < nIn - 1) return Math.min(laneIn, nOut - 1);
+    }
     return Math.round((laneIn * (nOut - 1)) / (nIn - 1));
   }
 
   /**
    * Bit mask of the lanes of `deIn` from which the move to `deOut` is made: bit i = lane i. Left turns and
-   * U-turns from the inside lane, right turns from the kerb lane, straight on from any lane.
+   * U-turns from the inside lane, right turns from the kerb lane, straight on from any lane; where the way forks
+   * without a turn (a slip road, a ramp) each branch from the lanes on its side, so that nobody cuts across.
    */
   lanesToward(deIn, deOut) {
     const n = this.deLanes[deIn];
@@ -627,7 +635,58 @@ export class NavGraph {
     const t = this.turn(deIn, deOut);
     if (t < -0.6) return 1;
     if (t > 0.6) return 1 << (n - 1);
+    if (this._fork(deIn)) {
+      const f = this._forkLanes(deIn, deOut, t);
+      return ((1 << ((f >> 4) + 1)) - 1) & ~((1 << (f & 15)) - 1);
+    }
     return (1 << n) - 1;
+  }
+
+  /** Does `deIn` lead on into two streets or more without a turn? Cached. */
+  _fork(deIn) {
+    if (!this._forks) this._forks = new Int8Array(this.edgeCount * 2).fill(-1);
+    let v = this._forks[deIn];
+    if (v < 0) {
+      const n = this.endNode(deIn);
+      let k = 0;
+      for (let p = this.nodeAdj0[n]; p < this.nodeAdj0[n + 1]; p++) {
+        const o = this.adj[p];
+        if (o !== (deIn ^ 1) && this.deLanes[o] > 0 && Math.abs(this.turn(deIn, o)) <= 0.6) k++;
+      }
+      v = k > 1 ? 1 : 0;
+      this._forks[deIn] = v;
+    }
+    return v === 1;
+  }
+
+  /** At a fork: the lanes of `deIn` that lead into `deOut` (whose turn is `t`): first | last << 4. */
+  _forkLanes(deIn, deOut, t) {
+    const n = this.deLanes[deIn];
+    const own = this.deLanes[deOut];
+    const node = this.endNode(deIn);
+    let left = 0;
+    let right = 0;
+    let main = true;
+    for (let p = this.nodeAdj0[node]; p < this.nodeAdj0[node + 1]; p++) {
+      const o = this.adj[p];
+      const k = this.deLanes[o];
+      if (o === deOut || o === (deIn ^ 1) || k === 0) continue;
+      const t2 = this.turn(deIn, o);
+      if (Math.abs(t2) > 0.6) continue;
+      if (t2 < t || (t2 === t && o < deOut)) left += k;
+      else right += k;
+      if (k > own) main = false;
+    }
+    let lo = left > 0 ? n - own - right : 0;
+    let hi = right > 0 ? own + left - 1 : n - 1;
+    // the main branch takes the lanes nobody else leads
+    if (main) {
+      if (left > 0) lo = Math.min(lo, left);
+      if (right > 0) hi = Math.max(hi, n - right - 1);
+    }
+    lo = Math.max(0, Math.min(n - 1, lo));
+    hi = Math.max(lo, Math.min(n - 1, hi));
+    return lo | (hi << 4);
   }
 
   /* ------------------------------------------------------------------------------------------ priority */

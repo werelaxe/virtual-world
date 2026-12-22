@@ -425,7 +425,8 @@ function waterWidth(grid, polyKind, S, x, y, nx, ny) {
 
 /**
  * @param {Object} tile decoded Tile of the data format
- * @param {{lod?: 'near'|'mid', i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number}} opts
+ * @param {{lod?: 'near'|'mid', i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number,
+ *   descentsOnly?: boolean}} opts `descentsOnly`: no geometry, `stats.list` says where the descents to the water are
  * @returns {{mesh: Object|null, bays: Float32Array, posts: Float32Array, segs: Float32Array, segGrid: Object|null,
  *   tris: Float32Array, triGrid: Object|null, stats: Object}}
  */
@@ -442,6 +443,7 @@ export function buildEmbankments(tile, opts) {
   const segs = [];
   const tris = [];
   const stats = { stretches: stretches.length, bays: 0, posts: 0, descents: 0, triangles: 0 };
+  if (opts.descentsOnly) stats.list = [];
   const W = WALLS;
   const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
 
@@ -461,6 +463,11 @@ export function buildEmbankments(tile, opts) {
     let gap = null;
     if (near && !s.covered && (s.wall === WALL.CANAL || s.wall === WALL.NEVA) && (s.rail !== RAIL.NONE || s.parapet)) {
       gap = planDescent(s, length, seed, si, tile, T, waterLevel);
+    }
+    // the boats (src/sim/boats/worker.js) only ask where the descents are: no geometry
+    if (opts.descentsOnly) {
+      if (gap) stats.list.push({ ax: gap.ax, ay: gap.ay, bx: gap.bx, by: gap.by, neva, spec: gap.spec, flight: gap.flight });
+      continue;
     }
 
     /* ---- walls */

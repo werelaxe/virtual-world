@@ -35,7 +35,7 @@ import { KIND } from '../embankments/patterns.js';
 import { RAIL, POST, RAILINGS, PEDESTALS } from '../embankments/rules.js';
 import { inPolygon } from '../embankments/shore.js';
 import { SHORE_ZERO } from '../water/field.js';
-import { bridgeStyle, spanLayout, wholeDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
+import { bridgeStyle, spanLayout, wholeDeck, straightDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
 import { drawDeck, drawLeaves, leafRest, PIT_DEPTH } from './draw.js';
 import { lampStations, barrierLines, PIT_WALL } from './leaf.js';
 
@@ -52,6 +52,8 @@ const C_SLABS = lin(SLABS);
 const C_PLANKS = lin(PLANKS);
 const C_KERB = lin(0x8f8780);
 const C_GRANITE = lin(0xa8938b);
+/** The concrete of the pits under the tails of the leaves, dark with damp. */
+const C_PIT = lin(0x4b4b48);
 const C_RAILBAND = lin(0x1c1e1f);
 
 /** Posts whose geometry is painted white and take the iron colour per instance. */
@@ -202,7 +204,9 @@ function fieldSampler(f) {
 /**
  * @param {Object} tile parsed tile (`bridges`, `water`)
  * @param {{i: number, j: number, tileSize: number, curbHeight: number, waterLevel: number, lod?: 'near'|'mid',
- *   field?: Object}} opts `field`: a crop of channel 0 of the shore field around the tile
+ *   field?: Object, infoOnly?: boolean}} opts `field`: a crop of channel 0 of the shore field around the tile;
+ *   `infoOnly`: only `bridges`, each with `under(s)` (height of the underside at station `s` = that of the axis
+ *   minus `skew` times the distance to its left) and `prof`
  * @returns {{mesh: Object|null, bays: Float32Array, posts: Float32Array, segs: Float32Array, segGrid: Object|null,
  *   anchors: Object[], bridges: Object[], stats: Object}}
  */
@@ -235,7 +239,8 @@ export function buildBridges(tile, opts) {
   const hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
   const pt = { x: 0, y: 0, dx: 1, dy: 0 };
 
-  for (const b of tile.bridges || []) {
+  for (const piece of tile.bridges || []) {
+    const b = straightDeck(piece);
     if (!b || !Array.isArray(b.p) || !b.p.length || b.p[0].length < 6 || !Array.isArray(b.ax) || b.ax.length < 4) continue;
     const L = b.L > 0 ? b.L : polylineLength(b.ax);
     if (!(L > 0)) continue;
@@ -335,6 +340,10 @@ export function buildBridges(tile, opts) {
       ({ spans, piers } = tableSpans(dd, runs[0]));
       st = { ...st, draw: spans.findIndex((sp) => Math.abs(sp.a - cutLo) < 0.01 && Math.abs(sp.b - cutHi) < 0.01), leaves: leaves.length };
     }
+    // piers measured on the map instead of a nominal scheme, and turned with the river: a pier crosses the station
+    // `s` of the axis at `s + skew * d`, `d` metres to the left of it, and the vaults between them with it
+    if (st.piersAt && runs.length === 1) ({ spans, piers } = tableSpans({ piers: st.piersAt }, runs[0]));
+    const skew = dd ? 0 : st.skew || 0;
     const under = undersideFn(prof, st, spans, curb, waterLevel, piers);
     /** Underside approached from the side of `toward` (the function jumps at the span ends). */
     const underAt = (s, toward) => under(s + (toward > s ? 1e-3 : toward < s ? -1e-3 : 0));
@@ -360,6 +369,11 @@ export function buildBridges(tile, opts) {
       leaves: st.leaves,
       ax: b.ax,
     });
+    // the boats (src/sim/boats/worker.js) only ask what is where under the deck: no geometry
+    if (opts.infoOnly) {
+      Object.assign(infos[infos.length - 1], { under, prof, k: b.k, skew });
+      continue;
+    }
 
     // ---- cut levels along the axis: the ramps, the span ends, the vault
     const levels = [];
@@ -389,16 +403,24 @@ export function buildBridges(tile, opts) {
       station(x, y, sd);
       soup.push(x, y, sd.s, sd.d);
     }
+    // (the underside of a skewed bridge is cut along its piers)
+    let below = null;
+    if (skew) {
+      below = soup.slice();
+      for (let k = 0; k < below.length; k += 4) below[k + 2] -= skew * below[k + 3];
+      below = clipTrianglesByLevels(below, 4, 2, lv);
+    }
     soup = clipTrianglesByLevels(soup, 4, 2, lv);
-    const under3 = (o, sc) => underAt(soup[o + 2], sc);
+    if (!below) below = soup;
+    const under3 = (o, sc) => underAt(below[o + 2], sc);
     // underside, facing down
-    for (let t = 0; t < soup.length; t += 12) {
-      const sc = (soup[t + 2] + soup[t + 6] + soup[t + 10]) / 3;
+    for (let t = 0; t < below.length; t += 12) {
+      const sc = (below[t + 2] + below[t + 6] + below[t + 10]) / 3;
       // the leaf has its own steel; under a tail is the open pit
       if (dd && (onLeaf(sc) || onPivotPier(sc))) continue;
-      const a = [soup[t], under3(t, sc), -soup[t + 1]];
-      const c = [soup[t + 4], under3(t + 4, sc), -soup[t + 5]];
-      const d = [soup[t + 8], under3(t + 8, sc), -soup[t + 9]];
+      const a = [below[t], under3(t, sc), -below[t + 1]];
+      const c = [below[t + 4], under3(t + 4, sc), -below[t + 5]];
+      const d = [below[t + 8], under3(t + 8, sc), -below[t + 9]];
       const kind = inSpan(sc) ? (isStone ? wallKind : KIND.STEEL) : isStone ? KIND.PLAIN : KIND.STEEL;
       const col = isStone ? C_GRANITE : cFascia;
       triangle(stone, a, d, c, 0, -1, 0, col, sc, kind, rnd);
@@ -547,13 +569,19 @@ export function buildBridges(tile, opts) {
         const ox = uy; // outward: right-hand side
         const oy = -ux;
         const sA = station(Ax, Ay, sd).s;
+        const kA = sA - skew * sd.d;
         const sB = station(Bx, By, sd).s;
+        const kB = sB - skew * sd.d;
         // points along the edge where it crosses the cut levels
         const cuts = [0];
         if (Math.abs(sB - sA) > 1e-3) {
           const lo = Math.min(sA, sB);
           const hi = Math.max(sA, sB);
           for (const v of lv) if (v > lo && v < hi) cuts.push((v - sA) / (sB - sA));
+        }
+        // (and, where the piers are skewed, their own levels)
+        if (skew && Math.abs(kB - kA) > 1e-3) {
+          for (const v of lv) if (v > Math.min(kA, kB) && v < Math.max(kA, kB)) cuts.push((v - kA) / (kB - kA));
         }
         cuts.push(1);
         cuts.sort((p, q) => p - q);
@@ -574,9 +602,11 @@ export function buildBridges(tile, opts) {
           if (dd && onLeaf(sm) && !platform) continue;
           const y0 = deck(s0);
           const y1 = deck(s1);
-          const u0 = underAt(s0, sm);
-          const u1 = underAt(s1, sm);
-          const span = inSpan(sm);
+          const k0 = skew ? kA + (kB - kA) * t0 : s0;
+          const k1 = skew ? kA + (kB - kA) * t1 : s1;
+          const u0 = underAt(k0, (k0 + k1) / 2);
+          const u1 = underAt(k1, (k0 + k1) / 2);
+          const span = inSpan((k0 + k1) / 2);
           const band = span ? (isStone ? 0.55 : 0.45) : 0;
           const corn = near ? 0.3 : 0;
           const P0 = [p0x, 0, -p0y];
@@ -833,6 +863,13 @@ export function buildBridges(tile, opts) {
         [cx + nx * (pl + ce), cy + ny * (pl + ce)],
         [cx - tx * hl + nx * pl, cy - ty * hl + ny * pl],
       ];
+      if (skew) {
+        for (const p of poly) {
+          const d = (p[0] - cx) * nx + (p[1] - cy) * ny;
+          p[0] += tx * skew * d;
+          p[1] += ty * skew * d;
+        }
+      }
       // the middle of the pier, for the faces and the cap
       const mxc = cx + (nx * (pl - pr)) / 2;
       const myc = cy + (ny * (pl - pr)) / 2;
@@ -880,7 +917,7 @@ export function buildBridges(tile, opts) {
       const cw = l.hw - PIT_WALL;
       const a0 = -l.tail;
       const fl = -PIT_DEPTH;
-      const cPit = C_GRANITE.map((v) => Math.round(v * 0.42));
+      const cPit = C_PIT;
       const U = [l.dx, 0, l.dz];
       const K = [-l.dz, 0, l.dx];
       const r0 = leafRest(l, a0, curb);

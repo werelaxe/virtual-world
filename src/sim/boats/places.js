@@ -74,11 +74,12 @@ export const PLACES = {
           [59.9353, 30.3266, 'канал Грибоедова'],
           [59.9280, 30.3140, 'канал Грибоедова'],
           [59.9230, 30.3010, 'канал Грибоедова'],
-          [59.9245, 30.2967, 'Крюков канал'],
-          [59.9290, 30.2930, 'Мойка'],
-          [59.9318, 30.3060, 'Мойка'],
-          [59.9402, 30.3193, 'Мойка'],
-          [59.9416, 30.3250, 'Мойка'],
+          [59.9205, 30.3000, 'Крюков канал'],
+          [59.9175, 30.3040, 'Фонтанка'],
+          [59.9341, 30.3431, 'Фонтанка'],
+          [59.9400, 30.3405, 'Фонтанка'],
+          [59.9412, 30.3370, 'Мойка'],
+          [59.9416, 30.3300, 'Мойка'],
         ],
         types: ['moika', 'launch', 'runabout', 'rib'],
         typeWeights: [5, 3, 1, 1],
@@ -92,7 +93,7 @@ export const PLACES = {
         points: [
           [59.9416, 30.3300, 'Мойка'],
           [59.9412, 30.3370, 'Мойка'],
-          [59.9445, 30.3393, 'Фонтанка'],
+          [59.9400, 30.3405, 'Фонтанка'],
           [59.9341, 30.3431, 'Фонтанка'],
           [59.9175, 30.3040, 'Фонтанка'],
           [59.9245, 30.2967, 'Крюков канал'],
@@ -128,7 +129,7 @@ export const PLACES = {
         label: 'Фонтанка и Нева',
         closed: true,
         points: [
-          [59.9325, 30.3432, 'Фонтанка', 'turn'],
+          [59.9312, 30.3425, 'Фонтанка', 'turn'],
           [59.9400, 30.3405, 'Фонтанка'],
           [59.9445, 30.3393, 'Фонтанка'],
           [59.9478, 30.3330, 'Нева'],
@@ -158,6 +159,68 @@ export const PLACES = {
         weight: 0.5,
       },
     ],
+    /** Ways of their own: the ships of the night convoy (life.md 10.4) and the hydrofoils to Peterhof. */
+    special: [
+      {
+        // up the river from the sea, through the lifting spans
+        id: 'convoy-up',
+        closed: false,
+        tall: true,
+        gated: false,
+        calls: false,
+        points: [
+          [59.9230, 30.2600, 'Большая Нева'],
+          [59.9410, 30.3075, 'Большая Нева'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9520, 30.3480, 'Нева'],
+          [59.9540, 30.3860, 'Нева'],
+        ],
+        types: ['cargo'],
+      },
+      {
+        // and down to the sea
+        id: 'convoy-down',
+        closed: false,
+        tall: true,
+        gated: false,
+        calls: false,
+        points: [
+          [59.9540, 30.3860, 'Нева'],
+          [59.9520, 30.3480, 'Нева'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9410, 30.3075, 'Большая Нева'],
+          [59.9230, 30.2600, 'Большая Нева'],
+        ],
+        types: ['cargo'],
+      },
+      {
+        // the hydrofoils: from the pier at the Hermitage down the river to the gulf, and back
+        id: 'meteor',
+        label: 'Метеор',
+        closed: false,
+        gated: false,
+        calls: false,
+        points: [
+          [59.9433, 30.3160, 'Нева'],
+          [59.9410, 30.3075, 'Большая Нева'],
+          [59.9230, 30.2600, 'Большая Нева'],
+        ],
+        types: ['meteor'],
+      },
+      {
+        id: 'meteor-back',
+        label: 'Метеор',
+        closed: false,
+        gated: false,
+        calls: false,
+        points: [
+          [59.9230, 30.2600, 'Большая Нева'],
+          [59.9410, 30.3075, 'Большая Нева'],
+          [59.9465, 30.3190, 'Нева'],
+        ],
+        types: ['meteor'],
+      },
+    ],
     /**
      * Landings: `[lat, lon, waterway, label, kind]`. kind `canal` (pontoon with a tent), `neva` (a bigger
      * floating stage), `meteor` (the hydrofoil pier). Canal landings are added every 350-500 m besides these.
@@ -185,7 +248,7 @@ export const PLACES = {
     ],
     /** The night flotilla before Palace Bridge opens (life.md 10.4, 8.4). */
     flotilla: { bridge: 'Дворцовый мост', lat: 59.9411, lon: 30.3082 },
-    /** The hydrofoils to Peterhof (life.md 8.1, 8.2): the pier and where they leave the city westwards. */
-    meteor: { pier: [59.9394, 30.3045], west: [59.9230, 30.2600] },
+    /** The pier of the hydrofoils to Peterhof (life.md 8.1, 8.2), at the wall of the Palace Embankment. */
+    meteor: { pier: [59.9424, 30.3165], water: 'Нева' },
   },
 };

@@ -57,6 +57,7 @@ attribute vec4 gC;
 attribute vec4 gD;
 uniform float uTime;
 varying vec3 vGearCol;
+varying vec3 vGearGlow;
 vec3 gearUnpack(float f) {
   float v = round(f);
   float r = floor(v / 65536.0);
@@ -112,6 +113,17 @@ const GEAR_POSE = /* glsl */ `
   } else if (gMove == ${MOVE.HEAD}) {
     gP.yz = aCtl.zw + gearTurn(gP.yz - aCtl.zw, gD.z);
     gN.yz = gearTurn(gN.yz, gD.z);
+  } else if (gMove == ${MOVE.POI}) {
+    // (the clock of the hands: render.js pedActHand)
+    float th = gT * 6.4 + (gP.x > 0.0 ? 3.14159265 : 0.0);
+    gP.yz = aCtl.zw + gearTurn(gP.yz - aCtl.zw, th);
+    gN.yz = gearTurn(gN.yz, th);
+  } else if (gMove == ${MOVE.FLAME}) {
+    float h = max(gP.y - aCtl.z, 0.0);
+    float ph = uTime * 9.0 + gA.x * 3.1 + gA.z * 1.7 + gP.x * 20.0;
+    gP.y = aCtl.z + h * (0.85 + 0.2 * sin(ph) + 0.12 * sin(ph * 2.7));
+    gP.x += h * h * 0.8 * sin(uTime * 5.3 + gA.x);
+    gP.z += h * h * 0.8 * cos(uTime * 4.1 + gA.z);
   }
   float gDrop = gMove == ${MOVE.LINE} ? aCtl.z * gD.w : 0.0;
   gP *= gB.x;
@@ -132,7 +144,9 @@ const GEAR_POSE = /* glsl */ `
   vec3 gW = vec3(gCy * gP.x + gSy * gP.z, gP.y, -gSy * gP.x + gCy * gP.z);
   vec3 gearTransformed = gHide ? gA.xyz : gA.xyz + gW * gC.x;
   vec3 objectNormal = normalize(vec3(gCy * gN.x + gSy * gN.z, gN.y, -gSy * gN.x + gCy * gN.z));
-  vGearCol = aCol * (gTint > 1.5 ? gearUnpack(gC.y) : gTint > 0.5 ? gearUnpack(gB.y) : vec3(1.0));
+  // (a colour above 1 is a light: the part over 1 shines by itself; a flame, which moves, flickers)
+  vGearGlow = max(aCol - 1.0, 0.0) * (gMove == ${MOVE.POI} || gMove == ${MOVE.FLAME} ? 0.85 + 0.15 * sin(uTime * 23.0 + gA.x * 5.0) : 1.0);
+  vGearCol = min(aCol, vec3(1.0)) * (gTint > 1.5 ? gearUnpack(gC.y) : gTint > 0.5 ? gearUnpack(gB.y) : vec3(1.0));
 `;
 
 function gearExtension(uniforms) {
@@ -144,8 +158,8 @@ function gearExtension(uniforms) {
       beginnormal_vertex: { replace: GEAR_POSE },
       begin_vertex: { replace: 'vec3 transformed = gearTransformed;' },
     },
-    fragmentHeader: 'varying vec3 vGearCol;',
-    fragment: { color_fragment: 'diffuseColor.rgb *= vGearCol;' },
+    fragmentHeader: 'varying vec3 vGearCol;\nvarying vec3 vGearGlow;',
+    fragment: { color_fragment: 'diffuseColor.rgb *= vGearCol;', emissivemap_fragment: 'totalEmissiveRadiance += vGearGlow;' },
   };
 }
 

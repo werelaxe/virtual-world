@@ -662,6 +662,11 @@ export class TransitSim {
       }
       // not right before the stop: stay at the kerb
       const toStop = v.stopK >= 0 ? v.stopAt - v.runS : Infinity;
+      // round a van that stands there with its hazard lights on, or a sweeper (traffic/roles.js)
+      if (want > 0 && toStop > 40) {
+        const occ = this.occStreets;
+        if (occ.leader(cur.de, want, cur.s + v.def.frontRef, v.id, _lead2) && _lead2.gap < 50 && occ.halt[_lead2.id] === 2) want--;
+      }
       if (want !== cur.lane && cur.toEnd() > 12 && !(toStop < 40 && want < cur.lane)) {
         // only into a free gap
         if (!this.occStreets.leader(cur.de, want, cur.s + v.def.frontRef - v.info.length - 6, v.id, _lead2) || _lead2.gap > v.info.length + 14) {
@@ -751,7 +756,9 @@ export class TransitSim {
     else this._tramRules(v, lim);
     // the vehicle ahead
     if (cur.leader(v.occ, v.id, 120, _lead)) {
-      const gap = _lead.gap - 2.5 - 0.9 * v.v;
+      // (room to pull out where the one ahead stands for a while)
+      const out = !tram && !cur.onConn && v.occ.halt[_lead.id] === 2 && g.deLanes[cur.de] > 1 ? 9 : 0;
+      const gap = _lead.gap - 2.5 - out - 0.9 * v.v;
       lim(_lead.speed, gap, WHY.LEADER);
       if (_lead.gap < 1.5) {
         vA = 0;
@@ -973,6 +980,8 @@ export class TransitSim {
     const lane2 = cur.fromLane >= 0 && Math.abs(cur.shift) > 0.4 ? cur.fromLane : -1;
     const tram = v.def.mode === 'tram';
     occ.update(v.id, cur.occDe, tram ? -1 : cur.occLane, cur.occS + fr, v.v, lane2);
+    // at its stop: the cars behind may go round it, until it is about to pull out (then they let it go)
+    if (!tram) occ.halt[v.id] = v.state === STATE.DWELL && v.stood < v.dwell - 5 ? 1 : 0;
     if (!cur.onConn) occ.setNext(v.id, cur.next);
     if (tram && this.occStreets && v.sid >= 0) {
       // the front of the tram on the street graph

@@ -26,7 +26,7 @@ export function listIds(city) {
 
 /**
  * Load one model module (cached). Studio-only demonstration models (`kit-demo`) are found under any city.
- * @returns {Promise<{meta: Object, build: Function, collision?: Function}|null>}
+ * @returns {Promise<{meta: Object, build: Function, collision?: Function, sculpts?: Function}|null>}
  */
 export function loadModule(city, id) {
   const key = `${city}/${id}`;
@@ -67,7 +67,8 @@ export async function loadSidecar(city, id) {
 
 /**
  * Meta of every model of a city, plus the studio-only demonstration models.
- * @returns {Promise<{id: string, meta: Object, sidecar: Object|null}[]>}
+ * @returns {Promise<{id: string, meta: Object, sidecar: Object|null, sculpts: Function|null}[]>} `sculpts`: which baked
+ *   files a level of the model needs (sculpt.js)
  */
 export async function loadAll(city, { demo = false } = {}) {
   const ids = listIds(city);
@@ -75,7 +76,7 @@ export async function loadAll(city, { demo = false } = {}) {
   const out = await Promise.all(
     ids.map(async (id) => {
       const [m, sidecar] = await Promise.all([loadModule(city, id), loadSidecar(city, id)]);
-      return m ? { id, meta: m.meta, sidecar, hasCollision: typeof m.collision === 'function' } : null;
+      return m ? { id, meta: m.meta, sidecar, hasCollision: typeof m.collision === 'function', sculpts: typeof m.sculpts === 'function' ? m.sculpts : null } : null;
     }),
   );
   return out.filter(Boolean);

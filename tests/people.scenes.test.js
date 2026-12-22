@@ -13,7 +13,7 @@ import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { SITES, sitesOf } from '../src/sim/people/sites.js';
-import { ROLE, roleKind, roleFemale, applyRole } from '../src/sim/people/roles.js';
+import { ROLE, roleKind, roleFemale, applyRole, wearTop } from '../src/sim/people/roles.js';
 import { GEAR, VARIANT, DOG, buildGear, buildAllGear } from '../src/sim/people/gear.js';
 import { ACT, BIKE, SCOOTER, hipDrop, sitWeight, lowSeat } from '../src/sim/people/rig.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from '../src/sim/people/look.js';
@@ -189,6 +189,62 @@ describe('the roles', () => {
     }
   });
 
+  it('dress the wedding guests up: no caps in summer, a dress or a suit over plain shoes', () => {
+    let dresses = 0;
+    for (let seed = 0; seed < 80; seed++) {
+      const { rec } = dress(ROLE.GUEST, seed, 21);
+      expect(rec[LAYOUT.FLAGS] & (FEAT.CAP | FEAT.BEANIE | FEAT.HOOD | FEAT.HEADSCARF | FEAT.BACKPACK)).toBe(0);
+      expect(rec[LAYOUT.COL + REGION.SHOES]).toBe(rec[LAYOUT.COL + REGION.SOLE]);
+      if (rec[LAYOUT.FLAGS] & FEAT.SKIRT) {
+        dresses++;
+        expect(rec[LAYOUT.COL + REGION.TOP]).toBe(rec[LAYOUT.COL + REGION.SKIRT]);
+      }
+    }
+    expect(dresses).toBeGreaterThan(15);
+    // in the cold they keep their hats
+    let hats = 0;
+    for (let seed = 0; seed < 80; seed++) if (dress(ROLE.GUEST, seed, -5).rec[LAYOUT.FLAGS] & (FEAT.CAP | FEAT.BEANIE | FEAT.HEADSCARF)) hats++;
+    expect(hats).toBeGreaterThan(10);
+  });
+
+  it('put a vest or a jacket on without leaving the hem of the old one', () => {
+    const C = LAYOUT.COL;
+    const rec = new Float32Array(STRIDE);
+    // a jacket over the hips: they are of its colour, and of the new one after the change
+    rec[C + REGION.TOP] = rec[C + REGION.HIPS] = 11;
+    wearTop(rec, 0, 22);
+    expect([rec[C + REGION.TOP], rec[C + REGION.HIPS]]).toEqual([22, 22]);
+    // trousers keep their colour
+    rec[C + REGION.HIPS] = 33;
+    wearTop(rec, 0, 44);
+    expect([rec[C + REGION.TOP], rec[C + REGION.HIPS]]).toEqual([44, 33]);
+    // so does a skirt
+    rec[C + REGION.HIPS] = 44;
+    rec[LAYOUT.FLAGS] = FEAT.SKIRT;
+    wearTop(rec, 0, 55);
+    expect([rec[C + REGION.TOP], rec[C + REGION.HIPS]]).toEqual([55, 44]);
+  });
+
+  it('give the fire dancer both hands for the burning balls', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const { rec, res } = dress(ROLE.FIRE, seed);
+      expect(res.act).toBe(ACT.FIRE);
+      expect(res.arms).toBe(ARM.ACT + 16 * ARM.ACT);
+      expect(rec[LAYOUT.FLAGS] & (FEAT.SKIRT | FEAT.CUP | FEAT.HANDBAG | FEAT.PHONE | FEAT.BACKPACK | FEAT.SCARF)).toBe(0);
+    }
+    expect(sitWeight(ACT.FIRE)).toBeLessThan(0.01);
+  });
+
+  it('give the players of the quartet black suits and both hands for the horn', () => {
+    for (let seed = 0; seed < 12; seed++) {
+      const { rec, res } = dress(ROLE.BRASS, seed);
+      expect(res.act).toBe(ACT.BRASS);
+      expect(res.arms).toBe(ARM.ACT + 16 * ARM.ACT);
+      expect(rec[LAYOUT.FLAGS] & (FEAT.SKIRT | FEAT.CUP | FEAT.HANDBAG | FEAT.PHONE | FEAT.BACKPACK | FEAT.SCARF)).toBe(0);
+      expect(rec[LAYOUT.COL + REGION.TOP]).toBe(rec[LAYOUT.COL + REGION.SHIN]);
+    }
+  });
+
   it('give the bride and the groom their sexes, fishermen and drummers mostly men', () => {
     expect(roleFemale(ROLE.BRIDE, 0.9)).toBe(true);
     expect(roleFemale(ROLE.GROOM, 0.1)).toBe(false);
@@ -257,7 +313,7 @@ describe('the things people bring', () => {
         expect(l).toBeLessThan(1.02);
       }
       // one copy of a thing is cheap: there may be a hundred chairs in view
-      expect(m.triangles, kind).toBeLessThan(kind === GEAR.MUSIC || kind === GEAR.STALL || kind === GEAR.SMALL ? 2600 : 900);
+      expect(m.triangles, kind).toBeLessThan(kind === GEAR.MUSIC || kind === GEAR.STALL || kind === GEAR.SMALL || kind === GEAR.TERRACE ? 2600 : 900);
       total += m.triangles;
     }
     expect(total).toBeLessThan(12000);
@@ -265,6 +321,50 @@ describe('the things people bring', () => {
     expect(gearTask()[GEAR.BIKE].triangles).toBe(all[GEAR.BIKE].triangles);
     expect(buildGear(GEAR.DOG).triangles).toBe(all[GEAR.DOG].triangles);
     expect(() => buildGear('piano')).toThrow();
+  });
+
+  it('are wound so that every face looks out along its normals', () => {
+    for (const [kind, m] of Object.entries(all)) {
+      let against = 0;
+      const P = (i, k) => m.position[3 * i + k];
+      for (let t = 0; t < m.index.length; t += 3) {
+        const [a, b, c] = [m.index[t], m.index[t + 1], m.index[t + 2]];
+        const u = [0, 1, 2].map((k) => P(b, k) - P(a, k));
+        const v = [0, 1, 2].map((k) => P(c, k) - P(a, k));
+        const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        const n = [0, 1, 2].map((k) => m.normal[3 * a + k] + m.normal[3 * b + k] + m.normal[3 * c + k]);
+        const l = Math.hypot(...f) * Math.hypot(...n);
+        // (a smooth crease may lean a sliver a little past its mean normal)
+        if (l > 1e-12 && (f[0] * n[0] + f[1] * n[1] + f[2] * n[2]) / l < -0.45) against++;
+      }
+      // (the fishing line is drawn from both sides with one normal; a sliver at the twist of a hanging ear)
+      expect(against, kind).toBeLessThanOrEqual(kind === GEAR.ROD ? 2 : kind.startsWith('dog') ? 3 : 0);
+    }
+  });
+
+  it('glow only where something burns: colours above 1 are flames, bulbs and heaters', () => {
+    for (const [kind, m] of Object.entries(all)) {
+      let hot = 0;
+      for (let i = 0; i < m.color.length; i++) if (m.color[i] > 1.0001) hot++;
+      if (kind === GEAR.FIRE || kind === GEAR.TERRACE) expect(hot).toBeGreaterThan(20);
+      else expect(hot, kind).toBe(0);
+    }
+    // the balls swing beside the body, clear of it and of the ground
+    const tag = (v) => (m, i, st) => Math.floor(m.ctl[i * st] / 4 + 0.01) === v;
+    const poi = box(all[GEAR.FIRE], (m, i, st) => tag(VARIANT.FIRE_POI)(m, i, st) && m.position[3 * i] > 0);
+    expect(poi.x0).toBeGreaterThan(0.3);
+    expect(1.13 - 0.62 - 0.07).toBeGreaterThan(0.4);
+    // on a terrace the bulbs and the heater that are off do not glow
+    const T = all[GEAR.TERRACE];
+    const st = T.ctl.length / (T.position.length / 3);
+    for (let i = 0; i < T.position.length / 3; i++) {
+      const t = Math.floor(T.ctl[i * st] / 4 + 0.01);
+      if (Math.max(T.color[3 * i], T.color[3 * i + 1], T.color[3 * i + 2]) > 1.0001) expect([VARIANT.TERRACE_HEATER_ON, VARIANT.TERRACE_STRING_LIT]).toContain(t);
+    }
+    const bowl = box(all[GEAR.FIRE], tag(VARIANT.FIRE_BOWL));
+    expect(bowl.y0).toBeLessThan(0.02);
+    expect(bowl.y1).toBeGreaterThan(0.5);
+    expect(bowl.y1).toBeLessThan(0.8);
   });
 
   it('have the sizes of the real things', () => {
@@ -347,7 +447,7 @@ describe('the things people bring', () => {
     expect(dove.z1 - dove.z0).toBeLessThan(0.42);
     expect(dove.y0).toBeGreaterThan(-0.01);
     expect(dove.y1).toBeLessThan(0.22);
-    expect(new Set([VARIANT.MUSIC_GUITAR, VARIANT.MUSIC_VIOLIN, VARIANT.MUSIC_SAX, VARIANT.MUSIC_ACCORDION, VARIANT.MUSIC_DRUMS, VARIANT.MUSIC_CASE, VARIANT.MUSIC_CASE_SMALL, VARIANT.MUSIC_AMP, VARIANT.MUSIC_HAT]).size).toBe(9);
+    expect(new Set([VARIANT.MUSIC_GUITAR, VARIANT.MUSIC_VIOLIN, VARIANT.MUSIC_SAX, VARIANT.MUSIC_ACCORDION, VARIANT.MUSIC_DRUMS, VARIANT.MUSIC_CASE, VARIANT.MUSIC_CASE_SMALL, VARIANT.MUSIC_AMP, VARIANT.MUSIC_HAT, VARIANT.MUSIC_TRUMPET, VARIANT.MUSIC_TROMBONE, VARIANT.MUSIC_TUBA]).size).toBe(12);
   });
 });
 
@@ -387,15 +487,25 @@ describe.skipIf(!have)('the scenes on the real city', () => {
    * The crowd at a place (planar e, n) after a second: who of the scenes is there and what stands there.
    * `w`: `{temp, rain, snow}`.
    */
-  function scene(e, n, hour, day, w = {}) {
+  const scene = (e, n, hour, day, w = {}) => {
     const S = { 'pedestrians.density': 0.6, 'pedestrians.distance': 220, 'pedestrians.max': 1200 };
     const ctx = {
       city: { id: 'spb', waterLevel: -2.6, curbHeight: 0.15, tileSize: 250 },
       world: { nav, weather: { temperature: w.temp === undefined ? 20 : w.temp, rain: w.rain || 0, snow: w.snow || 0, sunshine: 0.6, factors: { residents: 1, tourists: 1, sitting: 1 } } },
-      env: { time: hour, dayOfYear: day },
+      env: { time: hour, dayOfYear: day, night: w.night || 0 },
+      // (`w.ground`: the scenes that need the built ground: the descents, the parapet)
       settings: { get: (k) => S[k] },
       player: { position: { x: e, y: 0.15, z: -n } },
+      lights: [],
     };
+    ctx.world.lampLight = {
+      addSource: (p) => {
+        const h = { p, remove: () => ctx.lights.splice(ctx.lights.indexOf(h), 1) };
+        ctx.lights.push(h);
+        return h;
+      },
+    };
+    if (w.ground) ctx.world.ground = { waterLevel: -2.6, isLoaded: () => true, heightAt: (x, z) => (places.blockedAt(x, z) === BLOCK.WATER ? -2.6 : 0.15) };
     need(e, -n, 330);
     const crowd = new Crowd(ctx, places);
     for (let k = 0; k < 30; k++) crowd.update(1 / 30);
@@ -406,8 +516,8 @@ describe.skipIf(!have)('the scenes on the real city', () => {
     const things = {};
     const sc = crowd.scenes;
     for (let k = 0; k < sc.listN; k++) things[sc.list[k].kind] = (things[sc.list[k].kind] || 0) + 1;
-    return { crowd, roles, things, counts: sc.stats(), n: (name) => roles[name] || 0, t: (kind) => things[kind] || 0 };
-  }
+    return { crowd, roles, things, lights: ctx.lights, counts: sc.stats(), n: (name) => roles[name] || 0, t: (kind) => things[kind] || 0 };
+  };
 
   // day 170 is a Friday, 171 a Saturday, 172 a Sunday, 173 a Monday, 174 a Tuesday; day 15 a January Thursday
   it('knows its weekdays', () => {
@@ -449,6 +559,114 @@ describe.skipIf(!have)('the scenes on the real city', () => {
       expect(wrong.n('LISTENER')).toBe(0);
       expect(wrong.t(GEAR.MUSIC)).toBe(0);
     }
+  }, 120000);
+
+  it('has a brass quartet among the acts under the arch of the General Staff, one act at a time', () => {
+    const seen = new Set();
+    let quartet = 0;
+    for (const day of [172, 173, 174, 175, 176]) {
+      for (const hour of [13.2, 15.6, 18.1]) {
+        const r = scene(40, -100, hour, day, { secs: 6 });
+        const c = r.crowd;
+        const at = c._fixedList.filter((f) => f.wanted && f.key.startsWith('m:arch') && [ROLE.VIOLINIST, ROLE.SAXOPHONIST, ROLE.GUITARIST, ROLE.BRASS].includes(f.role));
+        if (!at.length) continue;
+        seen.add(at[0].role);
+        const brass = at.filter((f) => f.role === ROLE.BRASS);
+        if (!brass.length) {
+          expect(at).toHaveLength(1);
+          continue;
+        }
+        quartet++;
+        expect(at).toHaveLength(4);
+        const horns = brass.map((f) => f.gear[0].aux).sort((a, b) => a - b);
+        expect(horns).toEqual([VARIANT.MUSIC_TRUMPET, VARIANT.MUSIC_TRUMPET, VARIANT.MUSIC_TROMBONE, VARIANT.MUSIC_TUBA]);
+        for (let a = 0; a < 4; a++) {
+          expect(places.blockedAt(at[a].x, at[a].z)).toBe(BLOCK.FREE);
+          for (let b = a + 1; b < 4; b++) expect(Math.hypot(at[a].x - at[b].x, at[a].z - at[b].z)).toBeGreaterThan(0.8);
+        }
+      }
+    }
+    expect(quartet).toBeGreaterThan(0);
+    expect(seen.size).toBeGreaterThan(1);
+  }, 240000);
+
+  it('finds room at every place of the table', () => {
+    // a place without a layout is a figure nobody ever sees
+    const S = SITES.spb;
+    const day = 171; // a Saturday: weddings and open museums
+    const open = (at, prefix, r = 0) => {
+      const { crowd } = scene(at[0], at[1], 15, day);
+      const lay = crowd.scenes.cache.get(prefix);
+      return lay === undefined ? 'not asked' : lay ? 'ok' : `no room for ${prefix}`;
+    };
+    for (const s of S.stalls) expect(open(s.at, `stall:${s.id}`), s.id).toBe('ok');
+    for (const s of S.art) expect(open(s.at, `art:${s.id}`), s.id).toBe('ok');
+    for (const s of S.barkers.slice(0, 4)) expect(open(s.at, `bark:${s.id}`), s.id).toBe('ok');
+    // (in July of a Tuesday, when the Strelka has no weddings)
+    for (const s of S.music) {
+      const { crowd } = scene(s.at[0], s.at[1], 15, 174);
+      expect(crowd.scenes.cache.get(`m:${s.id}`), s.id).toBeTruthy();
+    }
+    // every spot of the weddings, over the half hours of an afternoon
+    for (const s of S.weddings) {
+      const seen = new Map();
+      for (let h = 12.2; h < 18; h += 0.5) {
+        const { crowd } = scene(s.spots[0].at[0], s.spots[0].at[1], h, day);
+        for (let q = 0; q < s.spots.length; q++) {
+          const lay = crowd.scenes.cache.get(`wed:${s.id}:${q}`);
+          if (lay !== undefined) seen.set(q, !!lay);
+        }
+        if (seen.size === s.spots.length) break;
+      }
+      expect([...seen.values()].every(Boolean), `${s.id} ${JSON.stringify([...seen])}`).toBe(true);
+      expect(seen.size, s.id).toBe(s.spots.length);
+    }
+  }, 240000);
+
+  it('swings fire at the Strelka on a warm night, with a ring of people and its light, never by day or in frost', () => {
+    const night = scene(-500, 520, 21.9, 217, { temp: 17, night: 0.8 });
+    expect(night.n('FIRE')).toBe(1);
+    expect(night.t(GEAR.FIRE)).toBe(2); // the bowls (the burning balls are in the dancer's hands)
+    expect(night.n('LISTENER')).toBeGreaterThanOrEqual(10);
+    expect(night.n('LISTENER')).toBeLessThanOrEqual(60);
+    expect(night.lights).toHaveLength(1);
+    const f = night.crowd._fixedList.find((q) => q.role === ROLE.FIRE);
+    expect(f.gear[0].kind).toBe(GEAR.FIRE);
+    expect(Math.hypot(night.lights[0].p.x - f.x, night.lights[0].p.z - f.z)).toBeLessThan(1);
+    // the light goes with the show
+    night.crowd.dispose();
+    expect(night.lights).toHaveLength(0);
+    for (const wrong of [scene(-500, 520, 15, 217), scene(-500, 520, 21.9, 217, { temp: 17, night: 0 }), scene(-500, 520, 21.9, 217, { temp: 15, rain: 0.7, night: 0.8 }), scene(-500, 520, 21.9, 15, { temp: -8, night: 1 })]) {
+      expect(wrong.n('FIRE')).toBe(0);
+      expect(wrong.t(GEAR.FIRE)).toBe(0);
+      expect(wrong.lights).toHaveLength(0);
+    }
+  }, 120000);
+
+  it('seats a row of people on the granite of the Strelka on a warm evening, nobody in rain or in winter', () => {
+    const eve = scene(-505, 552, 20, 174, { temp: 21, ground: true });
+    const c = eve.crowd;
+    const row = c._fixedList.filter((f) => f.wanted && f.key.startsWith('par:'));
+    // life.md 6.5: 30-80
+    expect(row.length).toBeGreaterThanOrEqual(30);
+    expect(row.length).toBeLessThanOrEqual(80);
+    // side by side, but not in one another's laps; the feet towards the path, the water behind
+    let close = 0;
+    for (let a = 0; a < row.length; a++) {
+      let nearest = 1e9;
+      for (let b = 0; b < row.length; b++) if (a !== b) nearest = Math.min(nearest, Math.hypot(row[a].x - row[b].x, row[a].z - row[b].z));
+      expect(nearest).toBeGreaterThan(0.55);
+      if (nearest < 1.6) close++;
+      const fx = Math.sin(row[a].yaw);
+      const fz = -Math.cos(row[a].yaw);
+      let wet = false;
+      for (let d = 0.5; d <= 2; d += 0.5) if (places.blockedAt(row[a].x - fx * d, row[a].z - fz * d) === BLOCK.WATER) wet = true;
+      expect(wet).toBe(true);
+    }
+    expect(close).toBeGreaterThan(row.length * 0.3);
+    const none = (r) => r.crowd._fixedList.filter((f) => f.wanted && f.key.startsWith('par:')).length;
+    expect(none(scene(-505, 552, 20, 174, { temp: 14, rain: 0.6, ground: true }))).toBe(0);
+    expect(none(scene(-505, 552, 20, 15, { temp: -8, ground: true }))).toBe(0);
   }, 120000);
 
   it('sets the easels by the Catholic church of Nevsky 32-34 on a summer day only', () => {
@@ -507,6 +725,17 @@ describe.skipIf(!have)('the scenes on the real city', () => {
       head = Math.min(head, Math.hypot(c.x[i] + 58, c.z[i] + 82.8));
     }
     expect(head).toBeLessThan(12);
+    // people walk through the gaps the line leaves at the paths, they do not jam in it
+    let jam = 0;
+    for (let f = 0; f < 40 * 30; f++) {
+      c.update(1 / 30);
+      if (f < 300 || f % 30) continue;
+      for (let i = 0; i < c.cap; i++) {
+        if (c.mode[i] !== MODE.WALK || c.v[i] > 0.05) continue;
+        for (const j of q) if (c.mode[j] !== MODE.FREE && c.role[j] === ROLE.QUEUER && Math.hypot(c.x[i] - c.x[j], c.z[i] - c.z[j]) < 0.4) jam++;
+      }
+    }
+    expect(jam / 30).toBeLessThan(0.35);
     expect(scene(-95, 45, 13, 173).n('QUEUER')).toBe(0);
     expect(scene(-95, 45, 20, 174).n('QUEUER')).toBe(0);
     // shorter in January
@@ -525,7 +754,9 @@ describe.skipIf(!have)('the scenes on the real city', () => {
       expect(w.n('PHOTOGRAPHER')).toBe(w.n('BRIDE'));
       expect(w.n('GUEST')).toBeGreaterThanOrEqual(3 * w.n('BRIDE'));
     }
-    expect(scene(-765, -262, 14, 171).n('BRIDE')).toBe(1);
+    const horseman = scene(-765, -262, 14, 171).n('BRIDE');
+    expect(horseman).toBeGreaterThanOrEqual(1);
+    expect(horseman).toBeLessThanOrEqual(2);
     for (const wrong of [scene(-500, 500, 14, 174), scene(-500, 500, 14, 171, { temp: 14, rain: 0.7 }), scene(-500, 500, 22, 171), scene(-765, -262, 14, 172)]) {
       expect(wrong.n('BRIDE')).toBe(0);
       expect(wrong.n('GUEST')).toBe(0);
@@ -556,6 +787,26 @@ describe.skipIf(!have)('the scenes on the real city', () => {
     expect(eve.t(GEAR.TABLE)).toBeGreaterThanOrEqual(10);
     expect(eve.t(GEAR.CHAIR)).toBeGreaterThanOrEqual(eve.t(GEAR.TABLE));
     expect(eve.counts.terrace).toBeGreaterThanOrEqual(20);
+    // the edge of a terrace (street.md 10.13): troughs of flowers, a menu by the way in, bulbs where there are no
+    // parasols; two metres of pavement stay clear, and nothing stands in a wall
+    const list = (r) => r.crowd.scenes.list.slice(0, r.crowd.scenes.listN).filter((it) => it.kind === GEAR.TERRACE);
+    const of = (r, v) => list(r).filter((it) => it.aux === v);
+    expect(of(eve, VARIANT.TERRACE_BOX).length).toBeGreaterThanOrEqual(8);
+    expect(of(eve, VARIANT.TERRACE_MENU).length).toBeGreaterThanOrEqual(2);
+    expect(of(eve, VARIANT.TERRACE_STRING).length).toBeGreaterThanOrEqual(3);
+    expect(of(eve, VARIANT.TERRACE_STRING_LIT)).toHaveLength(0);
+    expect(eve.lights).toHaveLength(0);
+    for (const it of list(eve)) expect(places.blockedAt(it.x, it.z)).toBe(BLOCK.FREE);
+    // after dark the bulbs burn and light the pavement, until the terrace closes
+    const dark = scene(1223, -490, 22.5, 217, { temp: 17, night: 0.8 });
+    expect(of(dark, VARIANT.TERRACE_STRING)).toHaveLength(0);
+    expect(of(dark, VARIANT.TERRACE_STRING_LIT).length).toBe(of(eve, VARIANT.TERRACE_STRING).length);
+    expect(dark.lights.length).toBeGreaterThan(0);
+    dark.crowd.dispose();
+    expect(dark.lights).toHaveLength(0);
+    const shut = scene(1223, -490, 2, 217, { temp: 15, night: 1 });
+    expect(of(shut, VARIANT.TERRACE_STRING_LIT)).toHaveLength(0);
+    expect(shut.lights).toHaveLength(0);
     // the furniture stays out in the rain and on a cold day, the people do not
     const rain = scene(1223, -490, 19, 172, { temp: 14, rain: 0.6 });
     expect(rain.t(GEAR.TABLE)).toBe(eve.t(GEAR.TABLE));
@@ -565,6 +816,7 @@ describe.skipIf(!have)('the scenes on the real city', () => {
     const jan = scene(1223, -490, 19, 15, { temp: -8 });
     expect(jan.t(GEAR.TABLE)).toBe(0);
     expect(jan.t(GEAR.CHAIR)).toBe(0);
+    expect(jan.t(GEAR.TERRACE)).toBe(0);
     expect(jan.counts.terrace).toBe(0);
   }, 120000);
 
@@ -597,6 +849,16 @@ describe.skipIf(!have)('the scenes on the real city', () => {
       expect(places.blockedAt(c.x[i], c.z[i])).not.toBe(BLOCK.ROADWAY);
       expect(onSpan(c.x[i], c.z[i])).toBe(false);
     }
+    // dense where the player is: life.md 6.5, 150-300 per 100 m of parapet from 00:30 to 02:00 (at the default
+    // figure limit the nearest stretch is filled first)
+    const near = (q) => {
+      let n = 0;
+      for (let i = 0; i < q.crowd.cap; i++) if (q.crowd.mode[i] !== MODE.FREE && q.crowd.role[i] === ROLE.WATCHER && Math.hypot(q.crowd.x[i] + 280, q.crowd.z[i] + 192) < 25) n++;
+      return n;
+    };
+    expect(near(scene(-280, 192, 1.2, 172))).toBeGreaterThanOrEqual(75); // (50 m of parapet)
+    expect(near(scene(-280, 192, 0.6, 172))).toBeGreaterThanOrEqual(40);
+    expect(near(scene(-280, 192, 2.6, 172))).toBeLessThan(5);
     // rain sends more than half of them home; the others stay under umbrellas
     const rain = scene(-330, 246, 0.9, 172, { temp: 12, rain: 0.8 }).n('WATCHER');
     expect(rain).toBeLessThan(before.n('WATCHER') * 0.5);

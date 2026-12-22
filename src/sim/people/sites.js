@@ -17,18 +17,19 @@ export const SITES = {
   spb: {
     /**
      * Musicians (life.md 6.5 "street musicians"): `acts` the instruments heard there (g guitar, v violin,
-     * s saxophone, a accordion), `crowd` the listeners at the peak, `band` the hour from which a band with a
+     * s saxophone, a accordion, d two violins, q a brass quartet), `crowd` the listeners at the peak, `band` the hour from which a band with a
      * drummer plays instead (Palace Square in the evening: a circle of 30-150).
      */
     music: [
-      { id: 'arch', at: [40, -113], find: 6, acts: 'vsg', crowd: [4, 10] },
+      { id: 'arch', at: [40, -113], find: 6, acts: 'qvsqg', crowd: [6, 22] },
       { id: 'palace', at: [30, -26], find: 8, acts: 'gv', crowd: [6, 14], band: 18, bandCrowd: [30, 150] },
       { id: 'msad', at: [1212, -482], find: 8, acts: 'gsa', crowd: [5, 12] },
-      { id: 'mkon', at: [439, -235], find: 8, acts: 'vga', crowd: [4, 10] },
+      { id: 'mkon', at: [439, -235], find: 8, acts: 'vgda', crowd: [4, 10] },
       { id: 'singer', at: [592, -346], find: 6, acts: 'sv', crowd: [2, 6] },
       { id: 'italian', at: [662, -160], find: 6, acts: 'ga', crowd: [3, 8] },
       { id: 'anichkov', at: [1502, -655], find: 8, acts: 'sv', crowd: [3, 8] },
-      { id: 'strelka', at: [-500, 520], find: 10, acts: 'gs', crowd: [5, 12] },
+      // (the open slabs by the southern rostral column; not beside the wedding parties; `fire` a fire show after dark)
+      { id: 'strelka', at: [-479, 500], find: 8, acts: 'gs', crowd: [5, 12], fire: [10, 60], notWithWeddings: true },
       { id: 'beach', at: [-15, 1054], find: 12, acts: 'g', crowd: [3, 8], lawn: true },
     ],
     /** Street artists (portraits, caricatures, views): rows of easels; `n` how many at the peak. */
@@ -39,7 +40,8 @@ export const SITES = {
     ],
     /** Souvenir stalls: rows; `n` how many at the peak (15-30 between the square and the canal bank). */
     stalls: [
-      { id: 'saviour-canal', at: [697, 140], dir: [0, 1], len: 32, face: [1, 0], n: [5, 9] },
+      { id: 'saviour-canal', at: [718, 146.5], dir: [0, 1], len: 7, face: [1, 0], n: [2, 3] },
+      { id: 'saviour-canal-n', at: [718, 162.5], dir: [0, 1], len: 7, face: [1, 0], n: [2, 3] },
       { id: 'saviour-north', at: [706, 158], dir: [1, 0], len: 64, face: [0, -1], n: [6, 14] },
       { id: 'konyushennaya', at: [588, 166.6], dir: [1, 0], len: 32, face: [0, -1], n: [3, 6] },
       { id: 'konyushennaya-w', at: [546, 166.4], dir: [1, 0], len: 14, face: [0, -1], n: [1, 3] },
@@ -65,20 +67,29 @@ export const SITES = {
         id: 'strelka',
         parties: [2, 5],
         spots: [
-          { at: [-492, 505], back: [-300, 505] },
-          { at: [-500, 530], back: [-300, 600] },
+          { at: [-469, 517], back: [-452, 570] },
+          { at: [-478, 494], back: [-440, 560] },
           { at: [-486, 488], back: [-300, 430] },
           { at: [-505, 546], back: [-380, 700] },
           { at: [-512, 500], back: [-498, 458] },
         ],
       },
-      { id: 'horseman', parties: [1, 2], spots: [{ at: [-770, -268], back: [-757, -293] }, { at: [-748, -266], back: [-757, -293] }] },
+      { id: 'horseman', parties: [1, 2], spots: [{ at: [-770, -268], back: [-757, -293] }, { at: [-745, -276], back: [-757, -293] }] },
+      // the Palace Embankment by the Hermitage pier with the fortress over the water; the railings of the Summer Garden
+      { id: 'palace-emb', parties: [1, 1], spots: [{ at: [-96, 330], back: [-15, 1250] }] },
+      { id: 'summer-garden', parties: [1, 1], spots: [{ at: [1078, 937], back: [1086, 918] }, { at: [1096, 944], back: [1104, 925] }] },
     ],
     /**
      * People sitting on the steps of a colonnade: rays from `at` over the built ground find the foot of the
      * stairs; `arc` compass degrees, `rise` and `run` of a step (the model's), `steps` how many of them.
      */
     steps: [{ id: 'kazan', at: [512, -470], arc: [95, 265], reach: [12, 70], n: [20, 60], rise: 0.1875, run: 0.34, steps: 8 }],
+    /**
+     * Banks where people sit side by side on the granite over the water, more than along the ordinary parapet
+     * (life.md 6.5 "people sitting": the semicircle of the Strelka, 30-80 on a warm evening): every parapet
+     * within `r` of `at`.
+     */
+    ledges: [{ id: 'strelka', at: [-505, 552], r: 100, n: [30, 80] }],
     /**
      * Boat-trip barkers (life.md 6.5): every corner of the three bridges of Nevsky (Зелёный over the Moika,
      * Казанский over the Griboyedov Canal, Аничков over the Fontanka). `at` the corner, `face` away from the
@@ -142,6 +153,7 @@ export function sitesOf(cityId) {
     queueNames: s.queueNames || [],
     weddings: s.weddings || [],
     steps: s.steps || [],
+    ledges: s.ledges || [],
     barkers: s.barkers || [],
     plush: s.plush || [],
     doves: s.doves || [],

@@ -33,6 +33,10 @@
  *      are tested against the walls of the near tiles (landmark/screenSize.js `boxHidden`, the collision solids),
  *      one model a frame and each at most every 0.25 s; a model all of whose lines are cut twice running shows its
  *      mid level, and the first free line brings it back (no hold). A model that fills the view is not tested.
+ *   A small piece modelled as densely as a building (one sculpted statue) names its own distances in `meta.nearTo` and
+ *   `meta.midTo`: near and mid end there, metres to its centre on a screen of 1080 lines with a field of view of 70°
+ *   (further on a finer screen: what counts is the size of its triangles in pixels; past a few to the pixel a marble
+ *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -45,6 +49,13 @@
  *   cases go on and come off); when `ctx.env.dayOfYear` crosses one of them, only those models are built again,
  *   each level beside the one on screen, which it replaces when ready (no gap). The check costs one comparison a
  *   frame.
+ * - Sculpted statues (landmark/sculpt.js): a model that draws baked meshes says with its `sculpts` export which files
+ *   its near and mid levels need; the far level never needs any, so the start does not wait for them. The files are
+ *   fetched here, on the main thread (landmark/sculptFiles.js), and go to the worker with the call. One that is not
+ *   there after PATIENCE_S, or cannot be had, holds nothing up: the level is built without it (a coarser level of the
+ *   same statue if there is one, else the kit figure of the model), marked `missing`, and while the player stays near
+ *   it is built again when the file arrives or its next try is due (`askAgain`), beside the one on screen.
+ * - A near or mid level whose build fails is asked for again after a pause that grows from RETRY_S[0] to RETRY_S[1].
  * - Anchors: `meta.anchors` (`{kind, x, z, yaw, w, d}`, local metres, yaw in degrees from local +z) say where
  *   the pieces of a model stand on the ground, for other systems: `ctx.world.landmarks.anchors(kind)` in world
  *   metres, event `landmarks:anchors` once they are known (the trellis walls of the Summer Garden make a niche
@@ -74,6 +85,7 @@ import { frameOf, toLocal, toWorld } from './landmark/frame.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
 import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
+import { SculptStore } from './landmark/sculptFiles.js';
 
 const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
@@ -140,6 +152,16 @@ const BOX_GAIN = 1.5;
 /** Occlusion test of one model at most this often (s); it is hidden after this many hidden answers in a row. */
 const OCC_EVERY_S = 0.25;
 const OCC_HITS = 2;
+/** A level waits this long (s) for the file of a sculpted statue before it is built without it. */
+const PATIENCE_S = 2.5;
+const NO_FILES = [];
+/** Pause before a level whose build failed is asked for again (s): the first, doubled every time up to the second. */
+const RETRY_S = [5, 300];
+/** The screen `meta.nearTo` and `meta.midTo` are given for: pixels of a metre at one metre (1080 lines, 70°), and its `landmarks.minSize`. */
+const REF_K = 540 / Math.tan((35 * Math.PI) / 180);
+const REF_MIN_SIZE = 38;
+/** A level shown by `nearTo` / `midTo` stays until this much further out. */
+const RANGE_KEEP = 1.12;
 
 /*
  * Other views. The scene is drawn by more than the player's camera: the water draws it mirrored every frame
@@ -316,6 +338,10 @@ class Level {
     this.matOpts = null;
     /** The season of the model it was built for (`seasonKey`; -1: none). */
     this.season = -1;
+    /** Built without a file it needs (a sculpted statue): to be built again (`Landmarks.askAgain`). */
+    this.missing = false;
+    /** Not to be asked for (again) before this time (s, `Landmarks.time`): the build failed, or a file is missing. */
+    this.retryAt = 0;
   }
 
   setVisible(v) {
@@ -353,6 +379,10 @@ class Model {
     this.id = entry.id;
     this.meta = entry.meta;
     this.sidecar = entry.sidecar;
+    /** Which files of sculpted statues a level needs (landmark/sculpt.js). @type {Function|null} */
+    this.sculpts = entry.sculpts || null;
+    /** Failed builds of a level in a row. */
+    this.fails = { near: 0, mid: 0, far: 0 };
     this.frame = frame;
     this.radius = entry.meta.radius > 0 ? entry.meta.radius : 30;
     this.height = entry.meta.height > 0 ? entry.meta.height : 30;
@@ -379,6 +409,8 @@ class Model {
     this.leaving = null;
     this.fadeT = 1;
     this.distance = Infinity;
+    /** Distance to the centre of the sphere. */
+    this.centreDistance = Infinity;
     /** Radius of the bounding sphere on screen, pixels, times the share of it ahead of the camera. */
     this.px = 0;
     /** The bounding sphere touches the camera's frustum (strictly), and with the margin. */
@@ -487,14 +519,91 @@ class Landmarks {
     this.day = ctx.env ? ctx.env.dayOfYear : undefined;
     /** @type {Model[]} */
     this.seasonal = [];
+    /** Pixels of a metre at one metre against the reference screen (`REF_K`). */
+    this.density = 1;
+    /** The files of the sculpted statues; the engine is busy while one is on its way (screenshots wait). */
+    this.sculptToken = null;
+    this.store = new SculptStore({
+      onBusy: (on) => {
+        const busy = this.ctx.engine && this.ctx.engine.busy;
+        if (!busy) return;
+        if (on && this.sculptToken === null) this.sculptToken = busy.begin('landmark sculpts');
+        else if (!on && this.sculptToken !== null) {
+          busy.end(this.sculptToken);
+          this.sculptToken = null;
+        }
+      },
+    });
+  }
+
+  /** The files a level of a model needs. @returns {import('./landmark/sculpt.js').SculptFile[]} */
+  filesOf(model, lod, quality = this.quality) {
+    if (!model.sculpts) return NO_FILES;
+    try {
+      return model.sculpts({ lod, quality, dayOfYear: Number.isFinite(this.day) ? this.day : undefined }) || NO_FILES;
+    } catch (err) {
+      console.warn(`[landmarks] ${model.id}: sculpts():`, err && err.message ? err.message : err);
+      model.sculpts = null;
+      return NO_FILES;
+    }
+  }
+
+  /**
+   * Build one level: the files it needs first (none for almost every model), then the worker.
+   * @param {boolean} [again] a try for a level that is on screen without its file: only worth building with it
+   * @returns {Promise<Object>} the result of `buildLandmark`
+   */
+  build(model, lod, lv, collision, again) {
+    const files = this.filesOf(model, lod);
+    if (!files.length) return this.callWorker(model, lod, lv, collision);
+    // while the same statue is on screen at its mid level there is no hurry; a figure made without the file is only
+    // for the time there is nothing better
+    const mid = model.levels.mid;
+    const calm = again || this.studioId || (lod === 'near' && mid && mid.state === 'ready' && !mid.missing);
+    const signal = lv.abort.signal;
+    return Promise.all(files.map((f) => this.store.get(f, { signal, patience: calm ? undefined : PATIENCE_S }))).then(async (bytes) => {
+      if (signal.aborted || (again && bytes.includes(null))) throw Object.assign(new Error('not needed any more'), { name: 'AbortError' });
+      const given = {};
+      files.forEach((f, i) => (given[f.key] = bytes[i]));
+      if (lod === 'near' && bytes.includes(null)) {
+        // a coarser level of the same statue rather than another figure
+        for (const f of [...this.filesOf(model, 'near', 0.5), ...this.filesOf(model, 'mid')]) given[f.key] = given[f.key] || this.store.peek(f.url);
+      }
+      const res = await this.callWorker(model, lod, lv, collision, given);
+      for (const f of files) {
+        const bad = (res.missing || []).find((x) => x.key === f.key);
+        if (!bad) this.store.accept(f);
+        else if (bad.damaged) this.store.reject(f, bad.why);
+      }
+      lv.missing = !!(res.missing && res.missing.length);
+      return res;
+    });
+  }
+
+  /**
+   * A level in use lacks the file of its statue: build it again when the file is here or may be asked for again.
+   * The one on screen stays until the new one is ready (`swapIn`).
+   */
+  askAgain(m, lod) {
+    const lv = m.levels[lod];
+    if (!lv || !lv.missing || lv.state !== 'ready' || m.pending[lod] || this.time < lv.retryAt) return;
+    lv.retryAt = this.time + 0.5;
+    if (this.filesOf(m, lod).every((f) => this.store.ready(f.url))) this.swapIn(m, lod, true);
+  }
+
+  /** Ask for a near or mid level that is not there, or whose build failed a while ago. */
+  need(m, lod) {
+    const lv = m.levels[lod];
+    if (!lv || (lv.state === 'failed' && this.time >= lv.retryAt)) this.request(m, lod);
   }
 
   /** The worker call that builds one level (`collision`: also the solids, with the far level at start). */
-  build(model, lod, lv, collision) {
+  callWorker(model, lod, lv, collision, sculpts) {
     const d = model.distance;
     const priority = (lod === 'far' ? 2e5 : lod === 'mid' ? 1e5 : 0) - (Number.isFinite(d) ? d : 1e5);
     const args = { city: this.ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision, studio: !!this.studioId };
     if (Number.isFinite(this.day)) args.dayOfYear = this.day;
+    if (sculpts) args.sculpts = sculpts;
     return this.ctx.workers.call('landmark.build', args, { priority, signal: lv.abort.signal });
   }
 
@@ -513,6 +622,7 @@ class Landmarks {
       (err) => {
         if (lv.state !== 'loading') return;
         lv.state = 'failed';
+        lv.retryAt = this.time + Math.min(RETRY_S[1], RETRY_S[0] * 2 ** model.fails[lod]++);
         this.failed++;
         if (!(err && err.name === 'AbortError')) console.warn(`[landmarks] ${model.id} ${lod}:`, err && err.message ? err.message : err);
       },
@@ -547,22 +657,23 @@ class Landmarks {
   }
 
   /**
-   * Build a level of a model again for its new season, beside the one it has; when ready the new level takes the
-   * old one's place at once (shown if the old one was, no fade), so the model never disappears.
+   * Build a level of a model again for its new season, or with a file it lacked (`again`), beside the one it has; when
+   * ready the new level takes the old one's place at once (shown if the old one was, no fade), so the model never
+   * disappears.
    */
-  swapIn(m, lod) {
+  swapIn(m, lod, again = false) {
     const lv = new Level(lod);
     lv.quality = this.quality;
     lv.season = m.season;
     if (m.pending[lod]) m.pending[lod].dispose(this.mats);
     m.pending[lod] = lv;
-    return this.build(m, lod, lv, false).then(
+    return this.build(m, lod, lv, false, again).then(
       (res) => {
         if (lv.state !== 'loading' || m.pending[lod] !== lv) return;
         m.pending[lod] = null;
         const old = m.levels[lod];
         // freed meanwhile, or asked for again already for this season: nothing to replace
-        if (!old || old.state !== 'ready' || old.season === lv.season) {
+        if (!old || old.state !== 'ready' || (old.season === lv.season && (!old.missing || lv.missing))) {
           lv.dispose(this.mats);
           return;
         }
@@ -595,8 +706,9 @@ class Landmarks {
         if (m.pending[lod] === lv) m.pending[lod] = null;
         if (lv.state !== 'loading') return;
         lv.dispose(this.mats);
+        if (err && err.name === 'AbortError') return;
         this.failed++;
-        if (!(err && err.name === 'AbortError')) console.warn(`[landmarks] ${m.id} ${lod} (season):`, err && err.message ? err.message : err);
+        console.warn(`[landmarks] ${m.id} ${lod} (built again):`, err && err.message ? err.message : err);
       },
     );
   }
@@ -609,7 +721,7 @@ class Landmarks {
     const flood = meta.flood || {};
     const y0 = res.bounds ? res.bounds[1] : 0;
     const h = res.bounds ? res.bounds[4] - res.bounds[1] : model.height;
-    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, y0, height: h };
+    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, floodAxes: !!flood.axes, y0, height: h };
     const near = lv.lod === 'near';
     if (res.main) {
       const geo = geometryOf(res.main);
@@ -655,6 +767,7 @@ class Landmarks {
     if (near) model.nearTris = lv.tris;
     model.object.updateMatrixWorld(true);
     lv.state = 'ready';
+    model.fails[lv.lod] = 0;
     if (lv.lod === 'far') model.updateCentre();
     if (res.collision && !this.studioId) this.registerCollision(model, res.collision);
   }
@@ -680,10 +793,13 @@ class Landmarks {
   }
 
   /** Keep a built level at this distance? (wider than `wanted`, so that levels are not thrown away at once) */
-  keep(lod, d) {
+  keep(lod, d, meta) {
     if (this.studioId) return true;
     if (lod === 'far') return true;
     const s = this.ctx.settings;
+    // a model with distances of its own: its files stay in memory for a while, the geometry need not
+    if (lod === 'near' && meta && meta.nearTo > 0) return d <= meta.nearTo * 4 + 40;
+    if (lod === 'mid' && meta && meta.midTo > 0) return d <= meta.midTo * 3 + 40;
     if (lod === 'near') return d <= s.get('landmarks.detail') * 1.25 + 40;
     return d <= s.get('landmarks.mid') * 1.2;
   }
@@ -705,12 +821,14 @@ class Landmarks {
     const halfW = h > 0 ? _size.x / 2 : halfH * (cam.aspect || 16 / 9);
     this.mustPx = halfH * MUST_NEAR_SHARE;
     const k = halfH / Math.tan(((cam.fov || 70) * Math.PI) / 360);
+    this.density = k / REF_K;
     // the view direction (the camera looks down its local -z)
     const e = cam.matrixWorld.elements;
     _fwd.set(-e[8], -e[9], -e[10]).normalize();
     for (const m of this.models) {
       const dc = _cam.distanceTo(m.centre);
       m.distance = Math.max(0, dc - m.radius);
+      m.centreDistance = dc;
       // the share of the sphere's depth that lies ahead of the camera: 1 in front, 0 behind; a big sphere round
       // the camera (the General Staff arc seen from the square) counts by its part ahead, not as the whole screen
       const depth = (m.centre.x - _cam.x) * _fwd.x + (m.centre.y - _cam.y) * _fwd.y + (m.centre.z - _cam.z) * _fwd.z;
@@ -745,8 +863,14 @@ class Landmarks {
     const budget = s.get('landmarks.budget') * 1000;
     const cands = this.cands;
     cands.length = 0;
+    const nearScale = (this.density * REF_MIN_SIZE) / Math.max(minPx, 1);
     for (const m of this.models) {
-      const base = this.wanted(m.distance, m.shown);
+      let base = this.wanted(m.distance, m.shown);
+      // `meta.midTo`: a statue is a silhouette long before a cathedral is
+      if (m.meta.midTo > 0 && (base === 'near' || base === 'mid') && !this.studioId) {
+        const to = m.meta.midTo * this.density * (m.shown === 'far' ? 1 : RANGE_KEEP);
+        if (m.centreDistance > to) base = 'far';
+      }
       m.want = base;
       m.demoted = false;
       if (base !== 'near' || this.studioId) continue;
@@ -756,7 +880,7 @@ class Landmarks {
         m.want = isNear ? 'near' : 'mid';
         continue;
       }
-      if (m.px < minPx * (isNear ? MIN_SIZE_KEEP : 1)) {
+      if (m.px < minPx * (isNear ? MIN_SIZE_KEEP : 1) || (m.meta.nearTo > 0 && m.centreDistance > m.meta.nearTo * nearScale * (isNear ? RANGE_KEEP : 1))) {
         this.demote(m);
         continue;
       }
@@ -859,10 +983,14 @@ class Landmarks {
       const want = m.want;
       // ask for what is wanted (mid as a stand-in while near loads)
       if (want === 'near') {
-        if (!m.levels.near) this.request(m, 'near');
-        if (!m.levels.mid && !this.studioId) this.request(m, 'mid');
-      } else if (want === 'mid' && !m.levels.mid) this.request(m, 'mid');
+        this.need(m, 'near');
+        if (!this.studioId) this.need(m, 'mid');
+      } else if (want === 'mid') this.need(m, 'mid');
       else if (want === 'far' && !m.levels.far) this.request(m, 'far');
+      if (m.sculpts && want) {
+        this.askAgain(m, want);
+        if (want === 'near') this.askAgain(m, 'mid'); // its shadow now, and what a step back shows
+      }
       // the best level that is ready
       let pick = null;
       if (want) {
@@ -896,8 +1024,12 @@ class Landmarks {
       for (const lod of LODS) {
         const lv = m.levels[lod];
         if (!lv || lod === m.shown || lod === m.leaving) continue;
-        // a failed level stays (as a marker, so it is not asked for again) until the camera has gone away
-        if (!this.keep(lod, d)) {
+        // a failed level stays (as a marker, so it is not asked for again at once) until the camera has gone away
+        if (!this.keep(lod, d, m.meta)) {
+          if (m.pending[lod]) {
+            m.pending[lod].dispose(this.mats);
+            m.pending[lod] = null;
+          }
           if (lod === 'mid') {
             this.setProxy(m, false);
             this.setAlt(m, false);
@@ -1058,6 +1190,7 @@ class Landmarks {
       builds: this.builds,
       buildMs: Math.round(this.buildMs),
       failed: this.failed,
+      missing: 0,
       materials: this.mats.live,
       shadowProxies: 0,
       standIns: 0,
@@ -1075,6 +1208,7 @@ class Landmarks {
         if (!lv) continue;
         if (lv.state === 'loading') out.loading++;
         if (lv.state !== 'ready') continue;
+        if (lv.missing) out.missing++;
         out[lod]++;
         out.bytes += lv.bytes;
         if (lod === m.shown || lod === m.leaving) {
@@ -1101,11 +1235,14 @@ class Landmarks {
       for (const lod of LODS) if (m.pending[lod]) m.pending[lod].dispose(this.mats);
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
+    this.store.dispose();
     this.root.removeFromParent();
     this.mats.dispose();
     this.proxyMat.dispose();
     if (typeof this.offTeleport === 'function') this.offTeleport();
     if (this.fadeToken !== null) this.ctx.engine.busy.end(this.fadeToken);
+    if (this.sculptToken !== null) this.ctx.engine.busy.end(this.sculptToken);
+    this.sculptToken = null;
   }
 }
 

@@ -39,6 +39,11 @@ float stJoint(float x, float j, float f) {
 `;
 
 const COLOR = /* glsl */ `
+// A flat decal seen from below its own plane (a bridge deck from the water) or edge-on is thinner than a pixel; its
+// corners snapped to the sub-pixel grid can turn it over, so back-face culling lets it through, and its varyings are
+// extrapolated to garbage: a string of glaring dots along every bridge. The plane test and a value that is constant
+// over a decal (its type, a whole number) tell such a fragment.
+if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0.02)) discard;
 {
   int sT = int(vGnd.x + 0.5);
   int sV = int(vGnd.y + 0.5);
@@ -264,8 +269,8 @@ const COLOR = /* glsl */ `
   }
   sA *= 1.0 - sSnow * sSnowHide;
   sA *= 1.0 - smoothstep(uStreetFade * 0.8, uStreetFade, sDist);
-  diffuseColor.rgb = sCol;
-  diffuseColor.a *= sA;
+  diffuseColor.rgb = clamp(sCol, 0.0, 1.0);
+  diffuseColor.a = clamp(diffuseColor.a * sA, 0.0, 1.0);
 }
 `;
 

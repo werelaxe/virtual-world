@@ -3,11 +3,12 @@
  * a lead of 1.5-3 m. The walker is an ordinary agent of the crowd with the role `DOG_WALKER` (the left hand
  * holds the lead: rig.js `ACT.LEAD`); this file owns the dog: it trots a little ahead on the lead side, stops
  * to sniff when the walker halts (5-40 s at walls, posts and kerbs), sits down when the halt is long, and is
- * drawn with its lead by the gear renderer (gear.js `DOG`, `DOG_SIT`, `LEAD`).
+ * drawn with its lead by the gear renderer (gear.js `DOG`, `DOG_SMALL`, `DOG_SIT`, `LEAD`). The coat decides the
+ * breed's ears and tail (`COATS`), the size its build.
  */
 import { ROLE, applyRole } from './roles.js';
 import { LAYOUT, STRIDE } from './look.js';
-import { GEAR, DOG } from './gear.js';
+import { GEAR, DOG, VARIANT } from './gear.js';
 import { ZONE } from './demand.js';
 import { BLOCK } from './places.js';
 
@@ -20,18 +21,20 @@ const MODE_STAND = 2;
 /** Two walkers with dogs closer than this let them meet (metres between the walkers). */
 const MEET_R = 4.2;
 
-/** Coats: [body, markings] in sRGB. */
+const PRICK = VARIANT.DOG_PRICK;
+const DROP = VARIANT.DOG_DROP;
+/** Coats: [body, markings] in sRGB, then the ears and tail that go with the coat on a small dog and on a larger one. */
 const COATS = [
-  [0xe8e2d4, 0xe8e2d4], // white (spitz, westie, samoyed)
-  [0xc9a26a, 0xf0e8d8], // tan and white (corgi, jack russell)
-  [0x2a2420, 0xb88a55], // black and tan (dachshund, shepherd)
-  [0xc9a067, 0xc9a067], // golden (retriever, labrador)
-  [0x3a3632, 0xd8d3c8], // black and white (husky, collie)
-  [0x8a8479, 0xe8e2d4], // grey and white (husky, schnauzer)
-  [0x6b4a2e, 0x6b4a2e], // brown (spaniel, poodle)
-  [0x1e1c1a, 0x1e1c1a], // black (labrador, scottie)
-  [0xb8763a, 0xf0e8d8], // red and white (shiba, spitz)
-  [0xd9c7a0, 0xd9c7a0], // cream (pug, labrador)
+  [0xe8e2d4, 0xe8e2d4, PRICK, PRICK], // white (spitz, westie; samoyed)
+  [0xc9a26a, 0xf0e8d8, DROP, PRICK], // tan and white (jack russell; akita)
+  [0x2a2420, 0xb88a55, DROP, PRICK], // black and tan (dachshund; shepherd)
+  [0xc9a067, 0xc9a067, DROP, DROP], // golden (spaniel; retriever, labrador)
+  [0x3a3632, 0xd8d3c8, PRICK, PRICK], // black and white (papillon; husky, collie)
+  [0x8a8479, 0xe8e2d4, DROP, PRICK], // grey and white (schnauzer; husky)
+  [0x6b4a2e, 0x6b4a2e, DROP, DROP], // brown (poodle; pointer)
+  [0x1e1c1a, 0x1e1c1a, PRICK, DROP], // black (scottie; labrador)
+  [0xb8763a, 0xf0e8d8, PRICK, PRICK], // red and white (corgi, pomeranian; shiba)
+  [0xd9c7a0, 0xd9c7a0, DROP, DROP], // cream (pug; labrador)
 ];
 const LEADS = [0x8a1e2b, 0x1e1f22, 0x2b4a7a, 0x2e6c54, 0xc77a1e, 0x4a3325];
 
@@ -73,6 +76,9 @@ export function dogScale(u) {
 
 const _put = { scale: 1, tint: 0xffffff, tint2: 0xffffff, spin: 0, phase: 0, fade: 1, roll: 0, pitch: 0, aux: 0, stretch: 1, pose: 0, drop: 0 };
 const _lead = { scale: 1, tint: 0xffffff, tint2: 0xffffff, spin: 0, phase: 0, fade: 1, roll: 0, pitch: 0, aux: 0, stretch: 1, pose: 0, drop: 0 };
+
+/** Below this scale a dog has the build of a small breed (0.4 m at the shoulder). */
+const SMALL = 0.4 / DOG.back;
 
 export class Dogs {
   /** @param {import('./crowd.js').Crowd} host */
@@ -404,7 +410,9 @@ export class Dogs {
       _put.spin = sitting ? 0 : 0.62 * Math.min(1, this.v[k] / 0.9);
       _put.pose = sitting ? 0 : this.pose[k];
       _put.drop = sitting ? 0.25 : this.halt[k] ? 0.5 : 0.3;
-      G.put(sitting ? GEAR.DOG_SIT : GEAR.DOG, x, y, z, yawRec, _put);
+      const small = sc < SMALL;
+      _put.aux = coat[small ? 2 : 3];
+      G.put(sitting ? GEAR.DOG_SIT : small ? GEAR.DOG_SMALL : GEAR.DOG, x, y, z, yawRec, _put);
       drawn++;
       if (d > 70) continue;
       // the lead: from the walker's left hand to the collar

@@ -130,6 +130,8 @@ export class Occupancy {
     this.lane2[id] = -1;
     this.s[id] = 0;
     this.speed[id] = 0;
+    this.halt[id] = 0;
+    this.entry[id] = -1;
     this.next[id] = -1;
     this.from[id] = -1;
     this.tailDe[id] = -1;
@@ -171,6 +173,10 @@ export class Occupancy {
   update(id, de, lane, s, speed, lane2 = -1) {
     const old = this.de[id];
     if (old !== de) {
+      // the stop line it last came over (forgotten once it is out of that junction)
+      const sig = this.signals;
+      if (sig && old >= 0 && sig.controls(old)) this.entry[id] = old;
+      else if (!sig || !sig.inner(de)) this.entry[id] = -1;
       if (this.tailDe[id] >= 0) {
         this._unlink(id * 2 + 1, this.tailDe[id]);
         this.tailDe[id] = -1;
@@ -315,10 +321,24 @@ export class Occupancy {
   }
 
   /**
+   * Is mover `id`, on the link `de` inside a junction drawn as several nodes, clearing it: has the light it came
+   * in by changed since? Whoever comes in on a new green lets it get out first.
+   */
+  clearing(id, de) {
+    const sig = this.signals;
+    if (!sig || id < 0 || !sig.inner(de)) return false;
+    const e = this.entry[id];
+    if (e < 0) return false;
+    const st = sig.vehicle(e);
+    return st !== LIGHT.GREEN && st !== LIGHT.NONE;
+  }
+
+  /**
    * May a mover enter the junction at the end of `deIn` to leave it on `deOut`? False (not blocked) when
    * nobody on a crossing or merging path is inside the junction and nobody with the right of way arrives
    * within the next seconds. At lights, approaches that have red are ignored and a left turn gives way to
-   * oncoming traffic; without lights the rules of `graph.yields` apply. Two movers that wait for each other
+   * oncoming traffic; without lights the rules of `graph.yields` apply; who is still inside a junction whose
+   * lights have changed clears it first (`clearing`). Two movers that wait for each other
    * are untangled by letting the one that has stood longer go.
    *
    * It does not look at the lights for `deIn` itself (ask `signals.vehicle(deIn)`), at pedestrians
@@ -375,6 +395,20 @@ export class Occupancy {
         if (dist < -1) continue;
         const v = this.speed[m];
         if (dist / Math.max(v, 1.5) > eta + 4) continue; // I am through before it gets here
+        const out1 = this.clearing(m, inc);
+        const out0 = self >= 0 && this.clearing(self, deIn);
+        if (out1 && !out0) {
+          const to1 = this.next[m] >= 0 ? this.next[m] : this._straight(inc);
+          if (to1 >= 0 && g.conflicts(deIn, deOut, inc, to1)) {
+            if (out) {
+              out.id = m;
+              out.reason = 2;
+            }
+            return true;
+          }
+          continue;
+        }
+        if (out0 && !out1 && v < 2) continue;
         if (v < 0.3) {
           const wait = this.time - this.still[m];
           if (dist > 4 && wait > 2) continue; // standing in a queue, not at the line
@@ -656,6 +690,13 @@ export class Occupancy {
     this.len = grow(Float32Array, this.len, cap);
     this.wid = grow(Float32Array, this.wid, cap);
     this.speed = grow(Float32Array, this.speed, cap);
+    /**
+     * Not waiting for anything ahead, so that who comes up behind may pull out and pass (set by the owner of the
+     * mover): 1 a bus at its stop, 2 a car halted at the kerb with its hazard lights on, or a machine that crawls.
+     */
+    this.halt = grow(Uint8Array, this.halt, cap);
+    /** Inside a junction drawn as several nodes: the approach whose stop line it came over (-1 none). */
+    this.entry = grow(Int32Array, this.entry, cap, -1);
     this.next = grow(Int32Array, this.next, cap, -1);
     this.from = grow(Int32Array, this.from, cap, -1);
     this.tailDe = grow(Int32Array, this.tailDe, cap, -1);

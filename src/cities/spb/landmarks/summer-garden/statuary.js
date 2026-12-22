@@ -7,15 +7,16 @@
  * split into landmark models by alley (`GROUPS`, one file `summer-garden-statues-<key>.js` each), anchored at
  * the middle of their statues with their own radius: the landmark system makes near only those close by and in
  * view, within its budget of near triangles in view, and shows the others at their mid level. The fence stays in
- * `summer-garden.js`. Ceres has three baked levels in `ceres/` (290k, 17k, 1.9k including the pedestal).
+ * `summer-garden.js`. A sculpted statue (`sculpt` in its spec: Ceres) is drawn from the files in `sculpts/`
+ * (landmark/sculpt.js) and has a model of its own; its spec keeps the kit figure for when a file cannot be had.
  *
  * Levels: near = the carved statue (kit figure detail 'high', the drapery of carving.js, every attribute, the
  * carved pedestal); mid = the same pose at the kit's low detail (about 700-900 triangles: the silhouette, which also
  * throws the shadow and stands in the water mirror), the pedestal as blocks, the big attributes (supports, lion,
  * bow); far = a pedestal block and a 36-triangle silhouette.
  *
- * Winter: from about 20 October to the second half of April every statue and bust stands in a grey plank case
- * (dossier SETTING.winter). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
+ * Winter: from about 20 October to the second half of April every statue and bust stands in a pale grey plank case
+ * (dossier SETTING.winter; `plankCase`). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
  * season (`winterOf`); `meta.seasons` names the two days, and the landmark system builds the models again when the
  * day of the world crosses one of them.
  *
@@ -31,13 +32,13 @@
  */
 import { STATUE_INFO } from './statues.js';
 import { SPECS } from './specs.js';
-import { ceres, festoonPedestal } from './ceres/index.js';
 import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
 import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
 import { Finish, tube } from '../../../../world/landmark/kit/figure/mesh.js';
 import { cascade, hangAxis } from '../../../../world/landmark/kit/figure/drapery.js';
 import { POSES, wings, figure as kitFigure, bust as kitBust } from '../../../../world/landmark/kit/sculpture.js';
 import { frameOf, toWorld } from '../../../../world/landmark/frame.js';
+import { drawSculpt, sculptFiles } from '../../../../world/landmark/sculpt.js';
 
 /** The anchor and facing of summer-garden.js (the frame the dossier's x, z are in). */
 const SG = { at: { e: 1031.27, n: 909.42 }, facing: 335.71, ground: 'curb' };
@@ -52,7 +53,7 @@ const YAW = STATUES.map((s) => s[4]);
 export const GROUPS = [
   { key: 'a', name: 'Главная аллея у Невской ограды', ids: [61, 62, 64, 65, 71, 72, 77, 78, 85, 88, 89] },
   { key: 'b', name: 'Главная аллея, северная часть', ids: [41, 42, 45, 49, 50, 54, 55, 57, 59] },
-  // Give Ceres her own projected bounds and LOD cross-fade, independent of the rest of the alley.
+  // a sculpted statue has a model of its own: its files, its distances (`nearTo`) and its cross-fade
   { key: 'ceres', name: 'Церера', ids: [43] },
   { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 35, 36, 37, 38] },
   { key: 'd', name: 'Главная аллея, южный конец', ids: [0, 1, 2, 3] },
@@ -85,18 +86,20 @@ export function winterOf(env) {
 
 /* ------------------------------------------------------------------------------------------ materials */
 
-function mats(k) {
+/** Materials of the statues and their pedestals. */
+export function mats(k) {
   const K = k.KIND;
   return {
     marble: k.mat(K.marble, '#ECE9E1'),
     die: k.mat(K.stone, '#D8D4CA'),
+    carved: k.mat(K.stone, '#DDD3C4'),
     granite: k.mat(K.polished, '#9C847C'),
     graniteDark: k.mat(K.polished, '#7A6460'),
     granitePink: k.mat(K.polished, '#9A7A70'),
     graniteGrey: k.mat(K.polished, '#8E8B87'),
     iron: k.mat(K.iron, '#2A2C2B'),
-    case: k.mat(K.wood, '#9A9C98', { pattern: k.PATTERN.planks, param: 15 }),
-    caseLid: k.mat(K.wood, '#8A8C88', { pattern: k.PATTERN.planks, param: 15 }),
+    case: k.mat(K.wood, '#BDBEB8', { pattern: k.PATTERN.planks, param: 13 }),
+    caseLid: k.mat(K.wood, '#7E807C', { pattern: k.PATTERN.planks, param: 15 }),
   };
 }
 
@@ -107,32 +110,83 @@ function sq(g, prof) {
   g.lathe({ profile: prof.map(([a, y]) => [a * Math.SQRT2, y]), sides: 4, crease: 20 });
 }
 
-/** The relief on the face of a carved die: on the front and the back. */
-function carving(g, kind, h, w) {
-  const y = h * 0.55;
-  for (const s of [1, -1]) {
-    g.push().at(0, y, s * (w / 2)).rotY(s > 0 ? 0 : 180);
-    if (kind === 'rosette' || kind === 'shell') {
-      g.push().rotX(90);
-      if (kind === 'rosette') g.lathe({ profile: [[0.001, 0], [0.13, 0.005], [0.14, 0.02], [0.08, 0.04], [0.001, 0.05]], segments: g.seg(20, 10), lobes: 10, lobeDepth: 0.25 });
-      else g.lathe({ profile: [[0.001, 0], [0.16, 0.004], [0.15, 0.025], [0.001, 0.05]], sweep: 180, start: -90, segments: g.seg(18, 8), lobes: 11, lobeDepth: 0.3 });
-      g.pop();
-    } else if (kind === 'bouquet') {
-      g.ball({ rx: 0.1, ry: 0.13, rz: 0.035, y: 0.02, segments: g.seg(10, 6), rings: g.seg(6, 4) });
-      for (const d of [-1, 1]) g.ball({ rx: 0.05, ry: 0.03, rz: 0.02, x: d * 0.1, y: -0.08, segments: 6, rings: 3 });
-    } else {
-      // a swag (fruit, garland, swag): hanging between two rosettes
-      g.garland([-0.26, 0.12, 0.02], [0.26, 0.12, 0.02], 0.2, kind === 'fruit' ? 0.05 : 0.035);
-      for (const d of [-1, 1]) g.ball({ r: 0.04, x: d * 0.27, y: 0.13, z: 0.01, segments: 8, rings: 4 });
-      if (kind === 'garland' || kind === 'fruit') for (const d of [-1, 1]) g.garland([d * 0.27, 0.1, 0.02], [d * 0.3, -0.12, 0.02], 0.01, 0.025);
-    }
+/** A rose of a festoon, or an apple (`fruit`); in mm on the face of the die. */
+function bloom(g, x, y, z, r, fruit) {
+  if (fruit || !g.near) return g.ball({ x, y, z, rx: r * 1.05, ry: r, rz: r * 0.9, segments: g.seg(9, 5), rings: g.seg(5, 3) });
+  g.push().at(x, y, z);
+  g.ball({ rx: r * 0.86, ry: r * 0.86, rz: r * 0.6, segments: g.seg(8, 5), rings: g.seg(4, 3) });
+  for (let i = 0; i < 6; i++) {
+    g.push().rotZ(i * 60 + y);
+    g.ball({ x: r * 0.58, z: r * 0.56, rx: r * 0.5, ry: r * 0.32, rz: r * 0.22, segments: g.seg(7, 4), rings: g.seg(4, 3) });
     g.pop();
   }
+  g.ball({ z: r * 0.72, r: r * 0.29, segments: g.seg(8, 5), rings: g.seg(4, 3) });
+  g.pop();
+}
+
+/** The relief on the front of a carved die, in mm (`carvedPedestal`), the face of the die at z = 0. */
+function carving(g, kind) {
+  const y = 555;
+  if (kind === 'rosette' || kind === 'shell') {
+    g.push().at(0, y, 0).rotX(90);
+    if (kind === 'rosette') {
+      g.lathe({ profile: [[1, 0], [88, 4], [94, 13], [58, 24], [1, 20]], segments: g.seg(40, 16), lobes: 8, lobeDepth: 0.2 });
+      g.ball({ y: 22, rx: 24, ry: 16, rz: 24, segments: g.seg(10, 5), rings: g.seg(4, 3) });
+    } else g.at(0, 0, 48).rotY(180).lathe({ profile: [[1, 0], [122, 3], [114, 18], [1, 34]], sweep: 180, start: -90, segments: g.seg(44, 18), lobes: 18, lobeDepth: 0.12 });
+    g.pop();
+  } else if (kind === 'bouquet') {
+    // a small bunch laid aslant (the photographs show no more than its outline)
+    g.push().at(0, y, 0).rotZ(-32);
+    g.ball({ rx: 66, ry: 44, rz: 26, segments: g.seg(12, 6), rings: g.seg(6, 4) });
+    for (const [x, q, r] of [[-34, 14, 24], [6, 22, 26], [40, 6, 22], [-8, -14, 24]]) bloom(g, x, q, 18, r);
+    g.tube({ path: [[-50, -6, 6], [-92, -20, 4], [-118, -16, 3]], radii: [14, 9, 4] });
+    g.pop();
+  } else {
+    // a swag between two studs with its ends hanging: of flowers, of fruit, or of cloth
+    const cloth = kind === 'swag', fruit = kind === 'fruit';
+    for (const side of [-1, 1]) {
+      g.push().scale(side, 1, 1);
+      g.ball({ x: 178, y: 650, z: 6, r: 20, segments: g.seg(10, 5), rings: g.seg(5, 3) });
+      g.tube({ path: [[174, 646, 9], [152, 568, 9], [108, 509, 18], [0, 483, 17]], radii: cloth ? [10, 20, 30, 33] : [6, 10, 24, 34] });
+      g.tube({ path: [[175, 645, 4], [192, 603, 3], [204, 557, 6]], radii: cloth ? [8, 15, 17] : [6, 9, 8] });
+      if (!g.mid) g.tube({ path: [[172, 645, 6], [137, 624, 6], [113, 592, 4]], radii: [5, 9, 6] });
+      if (!cloth) {
+        bloom(g, 109, 520, fruit ? 26 : 29, 29, fruit);
+        bloom(g, 70, 461, fruit ? 27 : 32, 28, fruit);
+        bloom(g, 56, 515, fruit ? 30 : 35, 32, fruit);
+        if (fruit && g.near) for (const [x, q, r] of [[24, 470, 24], [88, 488, 20], [140, 552, 17], [28, 522, 22], [201, 566, 15]]) bloom(g, x, q, 26, r, true);
+      }
+      g.pop();
+    }
+    if (!cloth) bloom(g, 0, 481, fruit ? 36 : 47, 42, fruit);
+  }
+}
+
+/**
+ * The carved pedestal of the main alley: a tall plain base block, stepped mouldings, a slim die with a relief on its
+ * front and a projecting cap. Proportions in mm from the frontal photograph of Ceres of 2019; the same pedestal stands
+ * under every statue photographed by the fountains of the alley (docs/style/landmarks.md 3.16).
+ * `top`: half the width of the last step, under the slab of the statue. Returns its height.
+ */
+function carvedPedestal(g, m, h, relief, top = 280) {
+  g.push().mat(m.carved).flood(0.5);
+  g.scale(0.001, h / 900, 0.001);
+  const profile = g.near ? [
+    [319, 0], [319, 196], [310, 207], [304, 207], [304, 294], [291, 303],
+    [272, 310], [264, 331], [252, 339], [252, 349], [239, 354],
+    [239, 725], [248, 730], [248, 743], [258, 747], [263, 759],
+    [278, 769], [278, 780], [305, 788], [305, 802], [top + 24, 829], [top + 14, 838],
+    [top + 14, 847], [top, 868], [top, 900], [0, 900],
+  ] : [[319, 0], [319, 200], [304, 207], [304, 295], [239, 353], [239, 735], [305, 789], [305, 805], [top, 850], [top, 900], [0, 900]];
+  sq(g, profile);
+  if (!g.far && relief) carving(g.at(0, 0, 239), relief);
+  g.pop();
+  return h;
 }
 
 /** Draw a pedestal on the origin; returns the height of its top. */
 function pedestal(g, m, type, h, o = {}) {
-  if (type === 'festoon') return festoonPedestal(g, h);
+  if (type === 'carved') return carvedPedestal(g, m, h, o.carve, o.top);
   if (type === 'drum') {
     g.mat(h > 1 ? m.die : m.granite).flood(0.5);
     const r = h > 1 ? 0.5 : 0.62;
@@ -160,7 +214,7 @@ function pedestal(g, m, type, h, o = {}) {
     else sq(g, [[0.36, 0], [0.36, 0.1], [0.3, 0.16], [0.28, h - 0.12], [0.33, h - 0.05], [0.33, h], [0, h]]);
     return h;
   }
-  // a square die: white marble (die, carved) or polished granite (granite)
+  // a square die: white marble (die) or polished granite (granite)
   g.mat(type === 'granite' ? m.granite : m.die).flood(0.5);
   const w = 0.74;
   if (g.far || g.mid) {
@@ -171,7 +225,6 @@ function pedestal(g, m, type, h, o = {}) {
   }
   g.box({ w: w + 0.26, d: w + 0.26, h: 0.1, open: 'b' });
   sq(g, [[w / 2 + 0.1, 0.1], [w / 2 + 0.1, 0.15], [w / 2 + 0.05, 0.2], [w / 2 + 0.02, 0.23], [w / 2, 0.25], [w / 2, h - 0.2], [w / 2 + 0.03, h - 0.17], [w / 2 + 0.03, h - 0.15], [w / 2 + 0.08, h - 0.09], [w / 2 + 0.1, h - 0.06], [w / 2 + 0.1, h], [0, h]]);
-  if (type === 'carved' && o.carve) carving(g, o.carve, h, w + 0.02);
   return h;
 }
 
@@ -251,7 +304,7 @@ function figOpts(s, H, seed) {
 }
 
 /** One standing (or seated) carved figure from a spec, on the origin. Returns the skeleton, or null at far. */
-function carvedFigure(g, s, H, seed) {
+export function carvedFigure(g, s, H, seed) {
   if (g.far) {
     kitFigure(g, { h: H, female: !!s.f });
     return null;
@@ -311,13 +364,17 @@ function stole(g, F, S, R) {
   tube(g, F, pts, pts.map((_, i) => [i, 0.018 * H, 0.004 * H, 0, null, { n: 3, a: 0.3, ph: i }]), { seg: 6, ref: [0, 0, 1], startCap: true, endCap: true, capRings: 1, cav: () => 0.3 });
 }
 
-/** A statue on its pedestal. */
-function statue(g, m, s, i) {
+/** A statue on its pedestal: the sculpt when it is there (`far`: its far level, in the code), else the kit figure. */
+function statue(g, m, s, i, env, far) {
   const [ptype, ph] = s.ped;
-  const top = pedestal(g, m, ptype, ph, { carve: s.carve });
+  const top = pedestal(g, m, ptype, ph, { carve: s.carve, top: s.sculpt ? 238 : undefined });
   g.mat(m.marble).flood(0.75);
   g.push().at(0, top, 0);
-  const plH = g.far ? 0 : ownPlinth(g, s.pl, Math.min(0.66, s.h * 0.3));
+  if (s.sculpt && drawSculpt(g, env, s.sculpt, { far, height: s.h })) {
+    g.pop();
+    return;
+  }
+  const plH = g.far ? 0 : ownPlinth(g, s.pl, Math.min(ptype === 'carved' ? 0.585 : 0.66, s.h * 0.3));
   const H = s.h - 0.11;
   g.push().at(0, plH, 0);
   carvedFigure(g, s, H, i + 1);
@@ -484,7 +541,29 @@ function peaceVictory(g, m) {
 
 /* ---------------------------------------------------------------------------------------- winter cases */
 
-/** The grey plank case over a statue or a bust in winter (shape and colour: an estimate of the dossier). */
+/**
+ * A winter case as the garden puts them up (Commons photograph of the Crown fountain in late autumn, two of them
+ * behind it): a plain box of upright boards, pale grey, under a thin lid that hangs over a little and falls to the
+ * back. `top` the height it starts at.
+ */
+export function plankCase(g, m, { w, d, h, top }) {
+  g.mat(m.case).flood(0.4);
+  g.box({ w, d, h, y: top });
+  if (g.near) {
+    // the corner boards, and the foot board the case stands on
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box({ w: 0.07, d: 0.07, h: h - 0.01, x: sx * (w / 2 - 0.022), z: sz * (d / 2 - 0.022), y: top });
+    g.box({ w: w + 0.03, d: d + 0.03, h: 0.08, y: top });
+  }
+  g.mat(m.caseLid);
+  g.push().at(0, top + h + 0.005, 0).rotX(-3.5);
+  g.box({ w: w + 0.16, d: d + 0.18, h: 0.035 });
+  g.pop();
+}
+
+/** Width of the case over a statue on a carved pedestal (0.64 m at the base): it goes round the arms, not the die [E]. */
+const CARVED_CASE = 0.95;
+
+/** The plank case over a statue or a bust in winter, on its pedestal. */
 function winterCase(g, m, s) {
   let top, w, h;
   if (s.k === 'b') {
@@ -505,35 +584,43 @@ function winterCase(g, m, s) {
     pedestal(g, m, ptype, ph, ptype === 'low' && s.k === 'g' ? { w: 1.15, d: 0.75 } : {});
     g.pop();
     top = ph - 0.25;
-    w = s.caseWidth ?? (s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : 1.05);
+    w = s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : ptype === 'carved' ? CARVED_CASE : 1.05;
     h = 0.25 + (s.k === 'g' ? 2.1 : s.h) + 0.15;
   }
   const d = s.k === 'g' ? w * 0.75 : w;
-  g.mat(m.case).flood(0.4);
-  g.box({ w, d, h, y: top });
-  if (g.near) {
-    // battens at the corners and round the middle
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box({ w: 0.06, d: 0.06, h, x: sx * (w / 2 - 0.01), z: sz * (d / 2 - 0.01), y: top });
-    g.box({ w: w + 0.03, d: d + 0.03, h: 0.07, y: top + h * 0.5 });
-  }
-  g.mat(m.caseLid);
-  g.push().at(0, top + h, 0);
-  g.wedge({ w: w + 0.08, d: d + 0.08, h: Math.min(0.28, w * 0.25), hip: 0.5 });
-  g.pop();
+  plankCase(g, m, { w, d, h, top });
 }
 
 /* --------------------------------------------------------------------------------------------- model */
 
+/**
+ * The floodlights stand round each statue, not round the middle of its group (`meta.flood.axes`): the plain marble
+ * drawn since vertex `from` gets its offset from the axis `x, z` as uv (a pattern is what needs uv, it has none).
+ */
+function ownLight(g, from, x, z) {
+  for (let i = from; i < g.nv; i++) {
+    if (g.mt[i * 4 + 1]) continue;
+    g.uvs[i * 2] = g.pos[i * 3] - x;
+    g.uvs[i * 2 + 1] = g.pos[i * 3 + 2] - z;
+  }
+}
+
 /** One position: statue, bust, group or vase (or its winter case), in the frame turned to the alley. */
-function position(g, m, i, winter) {
+function position(g, m, i, winter, env, far) {
   const s = SPECS[i];
   if (!s) return;
   if (winter) return winterCase(g, m, s);
   if (s.k === 'b') bustOf(g, m, s, i);
   else if (s.k === 'v') vaseOf(g, m, s);
   else if (s.k === 'g') group(g, m, s, i);
-  else statue(g, m, s, i);
+  else statue(g, m, s, i, env, s.sculpt && far ? far[s.sculpt] : undefined);
 }
+
+/**
+ * Where the levels of a sculpted statue end (`meta.nearTo`, `meta.midTo`): beyond 11 m the dense mesh has several
+ * triangles to a pixel and the marble sparkles; at 45 m the figure is 30 pixels tall.
+ */
+const SCULPT_RANGE = { nearTo: 11, midTo: 45 };
 
 /** Width and depth (m) of what stands on the ground at a position: the pedestal, or the winter case if wider. */
 function footprintOf(i) {
@@ -541,16 +628,19 @@ function footprintOf(i) {
   if (s.k === 'b') return [0.66, 0.66];
   if (s.k === 'v') return [0.75, 0.75];
   if (s.k === 'g') return [1.5, 1.1];
-  if (s.caseWidth) return [s.caseWidth, s.caseWidth];
+  if (s.ped && s.ped[0] === 'carved') return [CARVED_CASE, CARVED_CASE];
   return s.ped && s.ped[0] === 'drum' ? [1.3, 1.3] : [1.1, 1.1];
 }
 
 /**
- * The landmark model of one group of statues: `{ meta, build, collision }`.
+ * The landmark model of one group of statues: `{ meta, build, collision, sculpts }`.
  * @param {string} key one of GROUPS
+ * @param {Object<string, string>} [far] the far level of each sculpted statue of the group: name -> the default export
+ *   of `sculpts/<name>.far.js` (without it the kit's silhouette stands in the distance)
  */
-export function statueModel(key) {
+export function statueModel(key, far) {
   const grp = GROUPS.find((q) => q.key === key);
+  const sculpted = grp.ids.map((i) => SPECS[i].sculpt).filter(Boolean);
   const recs = grp.ids.map((i) => STATUE_INFO[i]);
   let cx = 0, cz = 0;
   for (const r of recs) {
@@ -571,7 +661,10 @@ export function statueModel(key) {
     facing: SG.facing,
     ground: 'curb',
     radius: Math.ceil(radius + 2),
-    height: key === 'ceres' ? recs[0].h + recs[0].pedestal.h : 4.2,
+    // with the winter case over it; the other groups hold some high ones
+    height: sculpted.length ? Math.max(...grp.ids.map((i) => SPECS[i].ped[1] + SPECS[i].h)) + 0.2 : 4.2,
+    // where a single marble needs its dense level and where it is a silhouette (src/world/landmarks.js, rule 4)
+    ...(sculpted.length ? SCULPT_RANGE : null),
     clear: recs.map((r) => ({ x: r.x - cx, z: r.z - cz, r: 1.2, props: true, barriers: false })),
     // where each statue stands and which way it looks: the trellis walls of the garden make a niche round its
     // pedestal (or its winter case), open to the alley (ctx.world.landmarks.anchors('statue'), vegetation)
@@ -582,24 +675,23 @@ export function statueModel(key) {
     }),
     // the plank cases go on and come off on these days (rebuilt by the landmark system when the day crosses one)
     seasons: [WINTER.uncoverTo + 1, WINTER.coverFrom],
-    flood: { color: '#FFE6C4', strength: 0.9 },
-    studio: { detail: key === 'ceres' ? [0, 2.35, 0, 1.32, YAW[grp.ids[0]], 0] : [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
+    flood: { color: '#FFE6C4', strength: 0.9, axes: true },
+    studio: { detail: sculpted.length ? [0, 2.35, 0, 1.32, YAW[grp.ids[0]], 0] : [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
   };
   return {
     meta,
-    async build(k, env) {
+    /** The baked files a level needs (landmark/sculpt.js): none in winter, under the cases. */
+    sculpts: (q) => (!sculpted.length || winterOf(q) ? [] : sculptFiles(sculpted, q, (name) => new URL(`./sculpts/${name}.vws`, import.meta.url))),
+    build(k, env) {
       const g = k.geo(env);
       const m = mats(k);
       const winter = winterOf(env);
       for (const i of grp.ids) {
         const r = STATUE_INFO[i];
         g.push().at(r.x - cx, 0, r.z - cz).rotY(YAW[i]);
-        const s = SPECS[i];
-        if (!winter && s?.model === 'ceres') {
-          const top = pedestal(g, m, ...s.ped);
-          g.at(0, top, 0).mat(m.marble).flood(0.75);
-          await ceres(g);
-        } else position(g, m, i, winter);
+        const from = g.nv;
+        position(g, m, i, winter, env, far);
+        ownLight(g, from, r.x - cx, r.z - cz);
         g.pop();
       }
       return g;
@@ -613,8 +705,8 @@ export function statueModel(key) {
         else if (s.k === 'v') c.box({ x, z, w: 0.75, d: 0.75, y0: 0, y1: 1.9 });
         else if (s.k === 'g') c.box({ x, z, w: 1.5, d: 1.1, deg: YAW[i], y0: 0, y1: (s.ped ? s.ped[1] : 0.6) + 2.0 });
         else {
-          const w = s.collisionWidth ?? 1;
-          c.box({ x, z, w, d: w, deg: s.collisionWidth ? YAW[i] : 0, y0: 0, y1: (s.ped ? s.ped[1] : 1.2) + (s.h || 2) });
+          const carved = s.ped && s.ped[0] === 'carved', w = carved ? 0.7 : 1;
+          c.box({ x, z, w, d: w, deg: carved ? YAW[i] : 0, y0: 0, y1: (s.ped ? s.ped[1] : 1.2) + (s.h || 2) });
         }
       }
     },

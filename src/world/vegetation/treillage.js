@@ -13,41 +13,87 @@
  */
 
 /** Surface kinds of `aux.z` (gardenworks.js draws them). */
-export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8, GRAVEL: 9 });
-/** Kinds of the water geometry's `aux.x`. */
-export const WATER = Object.freeze({ SURFACE: 0, JET: 1, VEIL: 2 });
+export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8, GRAVEL: 9, TILES: 10, VAULT: 11 });
+/** Kinds of the water geometry's `aux.x`: `FALL` is a sheet of water running over a step. */
+export const WATER = Object.freeze({ SURFACE: 0, JET: 1, VEIL: 2, FALL: 3 });
+/** A vault or dome of hoops and laths with `share` (0..1) of it grown over: the share travels in the fraction of the kind. */
+export const vaultKind = (share) => KIND.VAULT + Math.max(0, Math.min(0.95, share)) * 0.5;
 
 /** Linear colours. */
 const C = {
-  paint: [0.05, 0.14, 0.075], // the green of the garden's timber
-  paintDark: [0.035, 0.09, 0.05],
+  paint: [0.046, 0.135, 0.06], // the green of the garden's timber [S: photographs of the Cross promenade]
+  paintDark: [0.038, 0.112, 0.05],
   gilt: [0.83, 0.56, 0.12],
-  plank: [0.36, 0.27, 0.17],
-  black: [0.035, 0.035, 0.04],
-  pink: [0.6, 0.47, 0.39], // pale pinkish limestone [S: photographs of the Gerbovy fountain]
+  plank: [0.5, 0.5, 0.47], // the pale grey boards of the winter [S: photograph of the Crown fountain in autumn]
+  black: [0.03, 0.028, 0.032],
+  pink: [0.6, 0.46, 0.37], // pale pinkish travertine [S: photographs of the Gerbovy fountain]
   grey: [0.42, 0.41, 0.38],
-  marble: [0.78, 0.77, 0.73],
+  marble: [0.74, 0.72, 0.68],
+  curb: [0.2, 0.185, 0.17], // the granite kerb of the pond
+  slab: [0.17, 0.215, 0.27], // the blue-grey cushion under the Nereid [S: photograph of the Cross promenade]
   gravel: [0.434, 0.3, 0.201], // the rolled gravel of the squares: the footways of the ground (palette.js ROAD_COLORS.gravel)
-  tufa: [0.3, 0.27, 0.22],
-  floor: [0.2, 0.22, 0.21],
+  tufa: [0.4, 0.33, 0.22],
+  tufaDark: [0.17, 0.13, 0.095], // the rockwork of the Crown
+  tiles: [0.6, 0.72, 0.66], // pale greenish floors
+  floor: [0.3, 0.34, 0.31],
   roof: [0.045, 0.1, 0.06],
 };
 
 /**
- * The fountains by kind: rim (width, height, colour), shape (`lobes` a lobed outline of depth `lobe`, `sides` a
- * polygon; both turn with the garden: the plan's `rot`), the
- * middle piece and the jets (`jet` height of the middle one, `ring` [count, radius, height] of side jets).
+ * The fountains by kind: rim (width, height, colour), outline (`foil` four round bays on the axes between notched
+ * corners, `sides` a polygon, `square`; all turn with the garden: the plan's `rot`), the floor (`floor` kind,
+ * `floorCol`), the middle piece (`mid`) and the jets (`jet` height of the middle one, `ring` [count, radius share,
+ * height] of side jets).
  */
 export const FOUNTAINS = {
-  tsaritsyn: { rim: 0.42, h: 0.34, col: C.black, floor: KIND.CHEQUER, mid: 'tufa', jet: 3.2 },
-  gerbovy: { rim: 0.6, h: 0.46, col: C.pink, lobes: 4, lobe: 0.075, mid: 'tufa', jet: 3.8, ring: [4, 0.58, 1.4] },
-  octagon: { rim: 0.42, h: 0.42, col: C.grey, sides: 8, mid: 'none', jet: 2.6 },
-  pyramid: { rim: 0.4, h: 0.4, col: C.grey, mid: 'pyramid', jet: 1.3, ring: [8, 0.45, 0.9] },
-  crown: { rim: 0.5, h: 0.26, col: C.marble, step: true, floorCol: C.marble, mid: 'crown', jet: 1.1, ring: [8, 0, 0.7] },
-  nereid: { rim: 0.3, h: 0.38, col: C.marble, mid: 'figure', jet: 0, ring: [4, 0.5, 0.8] },
-  'plain-dark': { rim: 0.32, h: 0.36, col: C.black, mid: 'none', jet: 2.0 },
-  plain: { rim: 0.32, h: 0.36, col: C.grey, mid: 'none', jet: 1.6 },
+  tsaritsyn: { rim: 0.46, h: 0.36, col: C.black, floor: KIND.CHEQUER, mid: 'tufa', jet: 2.9 },
+  gerbovy: { rim: 0.6, h: 0.5, col: C.pink, foil: 0.925, floor: KIND.TILES, floorCol: C.tiles, mid: 'tufa', jet: 4.3, ring: [8, 0.62, 1.3] },
+  octagon: { rim: 0.42, h: 0.42, col: C.grey, sides: 8, floor: KIND.TILES, floorCol: C.floor, mid: 'none', jet: 2.6 },
+  pyramid: { rim: 0.42, h: 0.32, col: C.marble, square: true, floor: KIND.TILES, floorCol: C.tiles, mid: 'pyramid', jet: 0 },
+  crown: { rim: 0.5, h: 0.28, col: C.marble, step: true, floorCol: C.marble, mid: 'crown', jet: 1.1, ring: [8, 0, 0.7] },
+  nereid: { rim: 0.24, h: 0.24, col: C.marble, floor: KIND.TILES, floorCol: C.marble, mid: 'figure', jet: 0, ring: [4, 0.62, 0.35] },
+  'plain-dark': { rim: 0.32, h: 0.36, col: C.black, floor: KIND.TILES, floorCol: C.floor, mid: 'none', jet: 2.0 },
+  plain: { rim: 0.32, h: 0.36, col: C.grey, floor: KIND.TILES, floorCol: C.floor, mid: 'none', jet: 1.6 },
 };
+/** Where the marble of the Nereid stands: the height of the top of her pedestal over the ground (summer-garden-nereid.js). */
+export const NEREID_BASE = 0.8;
+
+/** Unit outlines (points on or inside the unit circle or square, turning from +x to +z). */
+function circle(n, rot = 0) {
+  return Array.from({ length: n }, (_, k) => [Math.cos(rot + (k / n) * Math.PI * 2), Math.sin(rot + (k / n) * Math.PI * 2)]);
+}
+/** A square of half side 1. */
+function squareOutline(rot) {
+  return circle(4, rot + Math.PI / 4).map((p) => [p[0] * Math.SQRT2, p[1] * Math.SQRT2]);
+}
+/** The outline of the Gerbovy basin: four wide round bays on the axes, set forward of the corners by square notches. */
+function foilOutline(rot, inner) {
+  const out = [];
+  const half = (34 * Math.PI) / 180;
+  for (let q = 0; q < 4; q++) {
+    const a = rot + (q * Math.PI) / 2;
+    for (let k = -4; k <= 4; k++) out.push([Math.cos(a + (k / 4) * half), Math.sin(a + (k / 4) * half)]);
+    const w = Math.PI / 2 - 2 * half;
+    for (let k = 0; k <= 3; k++) out.push([Math.cos(a + half + (k / 3) * w) * inner, Math.sin(a + half + (k / 3) * w) * inner]);
+  }
+  return out;
+}
+
+/** Hash of a pair of numbers to 0..1 (phases of the jets, the lumps of the rockwork). */
+function hash2(a, b) {
+  const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+/** Value noise of three numbers, 0..1. */
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const s = (t) => t * t * (3 - 2 * t);
+  const fx = s(x - xi), fy = s(y - yi), fz = s(z - zi);
+  const h = (a, b, c) => hash2(a * 1.31 + c * 7.17, b * 2.23 + c * 3.71);
+  const l = (a, b, t) => a + (b - a) * t;
+  const f = (c) => l(l(h(xi, yi, c), h(xi + 1, yi, c), fx), l(h(xi, yi + 1, c), h(xi + 1, yi + 1, c), fx), fy);
+  return l(f(zi), f(zi + 1), fz);
+}
 
 /** A growing mesh. */
 class Builder {
@@ -125,37 +171,192 @@ class Builder {
     if (top) this.quad([q[0][0], y1, q[0][1]], [q[1][0], y1, q[1][1]], [q[2][0], y1, q[2][1]], [q[3][0], y1, q[3][1]], [[0, 0], [2 * ha, 0], [2 * ha, 2 * hb], [0, 2 * hb]], col, kind, season);
   }
 
-  /** A gilded ball on a short neck: the finial of a post. */
-  finial(x, y, z, r) {
-    const n = 6;
-    this.box(x, z, 1, 0, r * 0.3, r * 0.3, y, y + r * 0.6, C.gilt, KIND.GILT, 0, false);
-    const cy = y + r * 1.4;
-    for (let k = 0; k < n; k++) {
-      const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
-      const e0 = [x + Math.cos(a0) * r, cy, z + Math.sin(a0) * r], e1 = [x + Math.cos(a1) * r, cy, z + Math.sin(a1) * r];
-      this.tri(e0, e1, [x, cy + r * 1.15, z], [[0, 0], [1, 0], [0.5, 1]], C.gilt, KIND.GILT);
-      this.tri(e1, e0, [x, cy - r, z], [[0, 0], [1, 0], [0.5, 1]], C.gilt, KIND.GILT);
+  /** A vertex with its own normal. */
+  vert(x, y, z, nx, ny, nz, u, v, col, kind, season = 0) {
+    const l = Math.hypot(nx, ny, nz) || 1;
+    this.pos.push(x, y, z);
+    this.nrm.push(nx / l, ny / l, nz / l);
+    this.col.push(col[0], col[1], col[2]);
+    this.aux.push(u, v, kind, season);
+    return this.count - 1;
+  }
+
+  /** A square timber from p to q (world points), `w` across (level) and `h` high round the line. */
+  beam(p, q, w, h, col, kind = KIND.TIMBER) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+    const l = Math.hypot(dx, dy, dz);
+    const f = Math.hypot(dx, dz);
+    if (l < 1e-4 || f < 1e-6) return;
+    const sx = -dz / f, sz = dx / f; // to the side, level
+    const ux = (-dx / l) * (dy / f), uy = f / l, uz = (-dz / l) * (dy / f); // up, square to the line
+    const c = (P, a, b) => [P[0] + sx * a + ux * b, P[1] + uy * b, P[2] + sz * a + uz * b];
+    const s = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+    for (let k = 0; k < 4; k++) {
+      const [a0, b0] = s[k], [a1, b1] = s[(k + 1) % 4];
+      this.quad(c(p, a1, b1), c(p, a0, b0), c(q, a0, b0), c(q, a1, b1), [[0, 0.1], [0, 0], [l, 0], [l, 0.1]], col, kind);
     }
   }
 
   /**
-   * A surface of revolution (or of a lobed / polygonal outline) round (cx, cz): `profile` points `[r, y, v]`
-   * joined ring to ring; `shape(angle)` scales the radius; `n` steps round.
+   * A moulding or a wall running round (cx, cz) along the outline `out` (unit points, see `circle`), its profile
+   * `prof` points `[radius, y]`; a profile that climbs on the outside looks outwards. Corners of the outline
+   * sharper than 35 degrees and of the profile sharper than 50 stay sharp, the rest is rounded.
    */
-  lathe(cx, cz, profile, n, shape, col, kind, season = 0, rot = 0) {
+  ring(cx, cz, out, prof, col, kind, season = 0) {
+    const n = out.length;
+    // the outward normal of every edge of the outline, and at both its ends
+    const en = [];
     for (let k = 0; k < n; k++) {
-      const a0 = rot + (k / n) * Math.PI * 2, a1 = rot + ((k + 1) / n) * Math.PI * 2;
-      const s0 = shape ? shape(a0) : 1, s1 = shape ? shape(a1) : 1;
-      const c0 = Math.cos(a0), z0 = Math.sin(a0), c1 = Math.cos(a1), z1 = Math.sin(a1);
-      for (let j = 0; j + 1 < profile.length; j++) {
-        const [r0, y0, v0] = profile[j], [r1, y1, v1] = profile[j + 1];
-        const u0 = (k / n) * 6.283 * Math.max(r0, r1), u1 = ((k + 1) / n) * 6.283 * Math.max(r0, r1);
-        const A = [cx + c0 * r0 * s0, y0, cz + z0 * r0 * s0], B = [cx + c1 * r0 * s1, y0, cz + z1 * r0 * s1];
-        const Cc = [cx + c1 * r1 * s1, y1, cz + z1 * r1 * s1], D = [cx + c0 * r1 * s0, y1, cz + z0 * r1 * s0];
-        if (r0 < 1e-6) this.tri(A, Cc, D, [[u0, v0], [u1, v1], [u0, v1]], col, kind, season);
-        else if (r1 < 1e-6) this.tri(A, B, Cc, [[u0, v0], [u1, v0], [u1, v1]], col, kind, season);
-        else this.quad(A, B, Cc, D, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], col, kind, season);
+      const a = out[k], b = out[(k + 1) % n];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      en.push([dz / l, -dx / l, l]);
+    }
+    const soft = (a, b) => (a[0] * b[0] + a[1] * b[1] > 0.819 ? [a[0] + b[0], a[1] + b[1]] : null);
+    // the outward normal of every piece of the profile (radial, up)
+    const pn = [];
+    for (let j = 0; j + 1 < prof.length; j++) {
+      const dr = prof[j + 1][0] - prof[j][0], dy = prof[j + 1][1] - prof[j][1], l = Math.hypot(dr, dy) || 1;
+      pn.push([dy / l, -dr / l]);
+    }
+    const mix = (a, b) => (b && a[0] * b[0] + a[1] * b[1] > 0.643 ? [a[0] + b[0], a[1] + b[1]] : a);
+    const unit = (p) => {
+      const l = Math.hypot(p[0], p[1]) || 1;
+      return [p[0] / l, p[1] / l];
+    };
+    let u = 0;
+    for (let k = 0; k < n; k++) {
+      const a = out[k], b = out[(k + 1) % n];
+      const na = unit(soft(en[(k + n - 1) % n], en[k]) || en[k]), nb = unit(soft(en[k], en[(k + 1) % n]) || en[k]);
+      let v = 0;
+      for (let j = 0; j + 1 < prof.length; j++) {
+        const [r0, y0] = prof[j], [r1, y1] = prof[j + 1];
+        const l = Math.hypot(r1 - r0, y1 - y0);
+        if (l < 1e-6) continue;
+        const m0 = unit(mix(pn[j], pn[j - 1])), m1 = unit(mix(pn[j], pn[j + 1]));
+        const R = Math.max(r0, r1);
+        const V = (p, r, y, q, m, uu, vv) => this.vert(cx + p[0] * r, y, cz + p[1] * r, q[0] * m[0], m[1], q[1] * m[0], uu, vv, col, kind, season);
+        const A = r0 > 1e-6 ? V(a, r0, y0, na, m0, u * R, v) : -1;
+        const D = r1 > 1e-6 ? V(a, r1, y1, na, m1, u * R, v + l) : -1;
+        const Cc = V(b, r1, y1, nb, m1, (u + en[k][2]) * R, v + l);
+        const Bb = r0 > 1e-6 ? V(b, r0, y0, nb, m0, (u + en[k][2]) * R, v) : -1;
+        if (A < 0) {
+          const A0 = V(a, r0, y0, na, m0, u * R, v);
+          this.idx.push(A0, D, Cc);
+        } else if (D < 0) this.idx.push(A, Cc, Bb);
+        else this.idx.push(A, D, Cc, A, Cc, Bb);
+        v += l;
       }
+      u += en[k][2];
+    }
+  }
+
+  /** A level floor on an outline; `uv` in metres of the garden's own axes (turned by `rot`). */
+  floor(cx, cz, out, r, y, rot, col, kind, season = 0) {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const V = (x, z) => this.vert(cx + x, y, cz + z, 0, 1, 0, x * c + z * s, -x * s + z * c, col, kind, season);
+    const m = V(0, 0);
+    const ring = out.map((p) => V(p[0] * r, p[1] * r));
+    for (let k = 0; k < ring.length; k++) this.idx.push(m, ring[(k + 1) % ring.length], ring[k]);
+  }
+
+  /**
+   * Rockwork: a lumpy body on the profile `prof` (`[radius, y]` from the foot to the top, the last radius 0),
+   * `n` round, one row of vertices to a profile point; `amp` the depth of the lumps (share of the radius), `size`
+   * their size in metres.
+   */
+  rock(cx, cz, prof, n, amp, size, col, stretch = 1, rot = 0) {
+    const v0 = this.count;
+    const m = prof.length;
+    const P = [];
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    let v = 0;
+    for (let j = 0; j < m; j++) {
+      const [r, y] = prof[j];
+      if (j) v += Math.hypot(r - prof[j - 1][0], y - prof[j - 1][1]);
+      for (let k = 0; k <= n; k++) {
+        const a = ((k % n) / n) * Math.PI * 2;
+        const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
+        const q = 1 / size;
+        const h = noise3((cx + x0) * q, y * q + 5, (cz + z0) * q) * 0.65 + noise3((cx + x0) * q * 2.3, y * q * 2.3, (cz + z0) * q * 2.3 + 9) * 0.35;
+        const f = j === 0 ? 1 : 1 + (h - 0.45) * 2 * amp;
+        const lx = x0 * f * stretch, lz = z0 * f;
+        P.push([cx + lx * cr - lz * sr, y + (j && j < m - 1 ? (h - 0.5) * amp * 0.5 * Math.min(size, r) : 0), cz + lx * sr + lz * cr, (k / n) * 6.283 * Math.max(r, 0.15), v]);
+      }
+    }
+    const N = P.map(() => [0, 0, 0]);
+    const w = n + 1;
+    const faces = [];
+    const face = (a, b, c) => {
+      const A = P[a], Bb = P[b], Cc = P[c];
+      const ux = Bb[0] - A[0], uy = Bb[1] - A[1], uz = Bb[2] - A[2], vx = Cc[0] - A[0], vy = Cc[1] - A[1], vz = Cc[2] - A[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (Math.hypot(nx, ny, nz) < 1e-9) return;
+      for (const i of [a, b, c]) {
+        N[i][0] += nx;
+        N[i][1] += ny;
+        N[i][2] += nz;
+      }
+      faces.push(a, b, c);
+    };
+    for (let j = 0; j + 1 < m; j++) for (let k = 0; k < n; k++) {
+      const a = j * w + k, b = a + 1, c = a + w, d = c + 1;
+      face(a, c, d);
+      face(a, d, b);
+    }
+    // the seam and the top share their normals
+    for (let j = 0; j < m; j++) {
+      const a = N[j * w], b = N[j * w + n];
+      for (let i = 0; i < 3; i++) a[i] = b[i] = a[i] + b[i];
+    }
+    for (let i = 0; i < P.length; i++) {
+      const [nx, ny, nz] = N[i], l = Math.hypot(nx, ny, nz);
+      this.vert(P[i][0], P[i][1], P[i][2], l > 1e-12 ? nx : 0, l > 1e-12 ? ny : 1, l > 1e-12 ? nz : 0, P[i][3], P[i][4], col, KIND.TUFA);
+    }
+    for (const i of faces) this.idx.push(v0 + i);
+  }
+
+  /** A white shell set into the rockwork, looking along (dx, dz): a ribbed half round, `r` big. */
+  shell(x, y, z, dx, dz, r) {
+    const n = 7, sx = -dz, sz = dx;
+    const c = this.vert(x + dx * r * 0.35, y, z + dz * r * 0.35, dx, 0.2, dz, 0, 0, C.marble, KIND.STONE);
+    const ring = [];
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 1.3 - 0.15 * Math.PI, q = r * (k % 2 ? 1 : 0.86);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ring.push(this.vert(x + sx * ca * q, y + sa * q, z + sz * ca * q, dx + sx * ca * (k % 2 ? 1 : 0.5), sa * 0.8, dz + sz * ca * (k % 2 ? 1 : 0.5), k * 0.05, r, C.marble, KIND.STONE));
+    }
+    for (let k = 0; k < n; k++) this.idx.push(c, ring[k + 1], ring[k]);
+  }
+
+  /** The gilded acorn on a small post. */
+  finial(x, y, z, r) {
+    this.ring(x, z, circle(6), [[r * 0.32, y], [r * 0.3, y + r * 0.4], [r * 0.85, y + r * 0.9], [r, y + r * 1.4], [r * 0.7, y + r * 2], [0, y + r * 2.7]], C.gilt, KIND.GILT);
+  }
+
+  /**
+   * The turned pinnacle of a tall post (photographs of the Cross promenade and of the gates of the Gerbovy
+   * square): a green vase with a gilded collar of swags, a slender concave spire and a gilded flame; about a
+   * metre high at `s` 1.
+   */
+  pinnacle(x, y, z, s) {
+    const o = circle(8, Math.PI / 8);
+    const P = (a) => a.map(([r, h]) => [r * s, y + h * s]);
+    this.ring(x, z, o, P([[0.16, 0], [0.15, 0.035], [0.08, 0.085], [0.075, 0.13], [0.1, 0.17]]), C.paint, KIND.TIMBER);
+    this.ring(x, z, o, P([[0.1, 0.17], [0.19, 0.2], [0.21, 0.24], [0.15, 0.3]]), C.gilt, KIND.GILT);
+    this.ring(x, z, o, P([[0.13, 0.3], [0.155, 0.335], [0.1, 0.42], [0.06, 0.58], [0.042, 0.76], [0.085, 0.79], [0.08, 0.82], [0.03, 0.83]]), C.paint, KIND.TIMBER);
+    this.ring(x, z, circle(6), P([[0.03, 0.83], [0.075, 0.89], [0.06, 0.95], [0, 1.05]]), C.gilt, KIND.GILT);
+  }
+
+  /** A square post `2a` wide with a plinth and a moulded cap, from `y0` to `y1`; (tx, tz) along a side. */
+  post(x, z, tx, tz, a, y0, y1, col = C.paint) {
+    const out = squareOutline(Math.atan2(tz, tx));
+    const cap = a * 0.5;
+    this.ring(x, z, out, [[a * 1.18, y0], [a * 1.18, y0 + a * 1.6], [a, y0 + a * 1.8], [a, y1 - a * 1.1], [a * 1.12, y1 - a * 1.05], [a * 1.12, y1 - a * 0.8], [a * 1.4, y1 - a * 0.4], [a * 1.5, y1 - a * 0.1], [a * 1.5, y1], [0, y1 + cap * 0.3]], col, KIND.TIMBER);
+    // the sunk panel of its faces: a darker board in a frame
+    if (a > 0.12) for (let k = 0; k < 4; k++) {
+      const an = Math.atan2(tz, tx) + (k * Math.PI) / 2, ux = Math.cos(an), uz = Math.sin(an);
+      const px = x + ux * (a + 0.004), pz = z + uz * (a + 0.004);
+      this.panel(px + uz * a * 0.62, pz - ux * a * 0.62, px - uz * a * 0.62, pz + ux * a * 0.62, y0 + a * 2.6, y1 - a * 2, C.paintDark, KIND.TIMBER);
     }
   }
 
@@ -188,51 +389,52 @@ class WaterBuilder {
     return this.count - 1;
   }
 
-  /** The surface inside a basin: a fan on the outline. */
-  surface(cx, cz, y, r, n, shape, rot) {
+  /** The surface inside a basin: a fan on the outline (`circle` ...) scaled by `r`. */
+  surface(cx, cz, y, r, out) {
     const c = this.vert(cx, y, cz, WATER.SURFACE, 0, 0, r);
-    const ring = [];
-    for (let k = 0; k < n; k++) {
-      const a = rot + (k / n) * Math.PI * 2;
-      const s = shape ? shape(a) : 1;
-      ring.push(this.vert(cx + Math.cos(a) * r * s, y, cz + Math.sin(a) * r * s, WATER.SURFACE, 1, 0, r));
-    }
-    for (let k = 0; k < n; k++) this.idx.push(c, ring[(k + 1) % n], ring[k]);
+    const ring = out.map((p) => this.vert(cx + p[0] * r, y, cz + p[1] * r, WATER.SURFACE, 1, 0, r));
+    for (let k = 0; k < ring.length; k++) this.idx.push(c, ring[(k + 1) % ring.length], ring[k]);
   }
 
-  /**
-   * A jet: a thin column from (x, y0, z) to the height `h` above it, and the veil of its fall down to `yw`,
-   * spreading to the radius `spread`.
-   */
-  jet(x, y0, z, h, yw, spread, phase) {
-    const sides = 5, segs = 4;
-    const r0 = 0.02 + h * 0.005;
+  /** A sheet running over a step: a quad from the line a-b (its top) to the line d-c. */
+  fall(a, b, c, d, phase) {
+    const w = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const i = this.vert(...a, WATER.FALL, 0, phase, w);
+    this.vert(...b, WATER.FALL, 0, phase, w);
+    this.vert(...c, WATER.FALL, 1, phase, w);
+    this.vert(...d, WATER.FALL, 1, phase, w);
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+
+  /** One skin of a turned body: `prof` points `[radius, y, t]`. */
+  skin(x, z, prof, sides, kind, phase, spread) {
     let prev = null;
-    for (let j = 0; j <= segs; j++) {
-      const t = j / segs;
+    for (const [r, y, t] of prof) {
       const ring = [];
       for (let k = 0; k < sides; k++) {
-        const a = (k / sides) * Math.PI * 2;
-        const r = r0 * (1 + 0.8 * t);
-        ring.push(this.vert(x + Math.cos(a) * r, y0 + h * t, z + Math.sin(a) * r, WATER.JET, t, phase, r));
+        const a = (k / sides) * Math.PI * 2 + phase * 6.28;
+        ring.push(this.vert(x + Math.cos(a) * r, y, z + Math.sin(a) * r, kind, t, phase, spread));
       }
       if (prev) for (let k = 0; k < sides; k++) this.idx.push(prev[k], prev[(k + 1) % sides], ring[(k + 1) % sides], prev[k], ring[(k + 1) % sides], ring[k]);
       prev = ring;
     }
-    // the fall: an umbrella from the top
-    const vs = 8, vr = 5;
-    prev = null;
+  }
+
+  /**
+   * A jet: a foaming column from (x, y0, z) to the height `h` above it, and its fall down to `yw` close round the
+   * column (photographs: a dense white plume, hardly wider than an arm's length at three metres), in two skins;
+   * `slim` one of the strings of the Pyramid.
+   */
+  jet(x, y0, z, h, yw, phase, slim = false) {
+    const r0 = slim ? 0.014 : 0.026 + h * 0.007;
     const top = y0 + h;
-    for (let j = 0; j <= vr; j++) {
-      const t = j / vr;
-      const ring = [];
-      for (let k = 0; k < vs; k++) {
-        const a = (k / vs) * Math.PI * 2 + phase;
-        const r = r0 * 1.5 + spread * t;
-        ring.push(this.vert(x + Math.cos(a) * r, top + h * 0.03 * Math.sin(t * Math.PI) - (top - yw) * t * t, z + Math.sin(a) * r, WATER.VEIL, t, phase, spread));
-      }
-      if (prev) for (let k = 0; k < vs; k++) this.idx.push(prev[k], prev[(k + 1) % vs], ring[(k + 1) % vs], prev[k], ring[(k + 1) % vs], ring[k]);
-      prev = ring;
+    this.skin(x, z, slim ? [[r0, y0, 0], [r0 * 2.2, y0 + h * 0.85, 0.85], [r0 * 1.2, top, 1]] : [[r0, y0, 0], [r0 * 1.4, y0 + h * 0.4, 0.4], [r0 * 2.1, y0 + h * 0.8, 0.8], [r0 * 1.7, top, 1]], slim ? 4 : 5, WATER.JET, phase, r0);
+    const spread = slim ? 0.075 + h * 0.03 : 0.1 + h * 0.1;
+    const f = (k, t) => [r0 + spread * k * Math.sqrt(t) * (0.75 + 0.25 * t), top - (top - yw) * t ** 1.5, t];
+    if (slim) this.skin(x, z, [f(1, 0.02), f(1, 0.35), f(1, 1)], 5, WATER.VEIL, phase, spread);
+    else {
+      this.skin(x, z, [0, 0.12, 0.35, 0.65, 1].map((t) => f(0.5, t)), 7, WATER.VEIL, phase, spread * 0.5);
+      this.skin(x, z, [0.03, 0.2, 0.5, 1].map((t) => f(1, t)), 9, WATER.VEIL, phase + 0.37, spread);
     }
   }
 
@@ -241,15 +443,10 @@ class WaterBuilder {
   }
 }
 
-/** Hash of a pair of numbers to 0..1 (phases of the jets). */
-function hash2(a, b) {
-  const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
-
 /**
- * A berceau: two lattice walls and a round lattice vault over the path, a framed portal at each open end, a wall
- * with a lunette at a blind one.
+ * A berceau (photographs of the Cross promenade): two lattice walls on a foot rail, a moulded rail at the spring,
+ * a round vault of hoops and laths over the path, the linden trained over it; an arched portal at each open end,
+ * the outer one between tall posts with pinnacles; a wall with a lunette at a blind one.
  */
 function berceau(B, S, w, y) {
   const [ax, az] = [w.a[0], -w.a[1]], [bx, bz] = [w.b[0], -w.b[1]];
@@ -258,51 +455,66 @@ function berceau(B, S, w, y) {
   const tx = (bx - ax) / L, tz = (bz - az) / L;
   const nx = -tz, nz = tx;
   const hw = w.w / 2, hs = w.spring;
-  const ARC = 6;
-  // cross-section: (across, height, v) from the foot of one wall over the vault to the foot of the other
-  const sec = [[-hw, 0, 0], [-hw, hs, hs]];
-  for (let k = 1; k <= ARC; k++) {
+  const ARC = 10;
+  const vault = vaultKind(0.62);
+  // the round of the vault from one wall over to the other: (across, height, metres along it)
+  const arc = [];
+  for (let k = 0; k <= ARC; k++) {
     const a = Math.PI - (k / ARC) * Math.PI;
-    sec.push([Math.cos(a) * hw, hs + Math.sin(a) * hw, hs + (k / ARC) * Math.PI * hw]);
+    arc.push([Math.cos(a) * hw, hs + Math.sin(a) * hw, (k / ARC) * Math.PI * hw]);
   }
-  sec.push([hw, 0, 2 * hs + Math.PI * hw]);
   const parts = Math.max(1, Math.round(L / 4));
   const at = (s, c, h) => [ax + tx * s + nx * c, y + h, az + tz * s + nz * c];
   for (let p = 0; p < parts; p++) {
     const s0 = (L * p) / parts, s1 = (L * (p + 1)) / parts;
-    for (let k = 0; k + 1 < sec.length; k++) {
-      const [c0, h0, v0] = sec[k], [c1, h1, v1] = sec[k + 1];
-      B.quad(at(s0, c0, h0), at(s1, c0, h0), at(s1, c1, h1), at(s0, c1, h1), [[s0, v0], [s1, v0], [s1, v1], [s0, v1]], C.paint, KIND.BERCEAU);
+    for (const sd of [-1, 1]) B.quad(at(s0, sd * hw, 0), at(s1, sd * hw, 0), at(s1, sd * hw, hs), at(s0, sd * hw, hs), [[s0, 0], [s1, 0], [s1, hs], [s0, hs]], C.paint, KIND.BERCEAU);
+    for (let k = 0; k < ARC; k++) {
+      const [c0, h0, v0] = arc[k], [c1, h1, v1] = arc[k + 1];
+      B.quad(at(s0, c0, h0), at(s1, c0, h0), at(s1, c1, h1), at(s0, c1, h1), [[s0, v0], [s1, v0], [s1, v1], [s0, v1]], C.paint, vault);
     }
   }
-  // the ends
-  const end = (s, dir, closed) => {
-    const px = ax + tx * s, pz = az + tz * s;
-    if (closed) {
-      // a wall of lattice with the lunette of the vault
-      B.panel(px - nx * hw, pz - nz * hw, px + nx * hw, pz + nz * hw, y, y + hs, C.paint, KIND.BERCEAU, 0, 0.5);
-      for (let k = 1; k < sec.length - 2; k++) {
-        const [c0, h0] = sec[k], [c1, h1] = sec[k + 1];
-        B.tri(at(s, c0, h0), at(s, c1, h1), at(s, 0, hs), [[c0 + hw, h0], [c1 + hw, h1], [hw, hs]], C.paint, KIND.BERCEAU);
-      }
-      return;
-    }
-    // a portal: two posts with gilded finials, an arch of timber between them
-    for (const sd of [-1, 1]) {
-      const qx = px + nx * sd * (hw + 0.09), qz = pz + nz * sd * (hw + 0.09);
-      B.box(qx, qz, tx, tz, 0.09, 0.09, y, y + hs + 0.25, C.paintDark, KIND.TIMBER);
-      B.finial(qx, y + hs + 0.25, qz, 0.1);
-    }
-    const o = dir * 0.06;
-    for (let k = 1; k < sec.length - 2; k++) {
-      const [c0, h0] = sec[k], [c1, h1] = sec[k + 1];
-      const f0 = 1 + 0.14 / hw;
-      const c0o = c0 * f0, h0o = hs + (h0 - hs) * f0, c1o = c1 * f0, h1o = hs + (h1 - hs) * f0;
-      B.quad(at(s + o, c0, h0), at(s + o, c1, h1), at(s + o, c1o, h1o), at(s + o, c0o, h0o), [[0, 0], [0.4, 0], [0.4, 0.14], [0, 0.14]], C.paintDark, KIND.TIMBER);
+  // the rails: at the spring of the vault (inside) and at the foot
+  for (const sd of [-1, 1]) {
+    B.beam(at(0, sd * (hw - 0.04), hs), at(L, sd * (hw - 0.04), hs), 0.1, 0.09, C.paint);
+    B.beam(at(0, sd * hw, 0.13), at(L, sd * hw, 0.13), 0.06, 0.08, C.paintDark);
+  }
+  // an arch of moulded timber round the end of the vault
+  const arch = (s, dir, band, deep) => {
+    const f = 1 + band / hw;
+    const o = s + dir * deep;
+    for (let k = 0; k < ARC; k++) {
+      const [c0, h0] = arc[k], [c1, h1] = arc[k + 1];
+      const p0 = [c0 * f, hs + (h0 - hs) * f], p1 = [c1 * f, hs + (h1 - hs) * f];
+      const uv = [[0, 0], [0.4, 0], [0.4, band], [0, band]];
+      B.quad(at(o, c0, h0), at(o, c1, h1), at(o, p1[0], p1[1]), at(o, p0[0], p0[1]), uv, C.paint, KIND.TIMBER);
+      B.quad(at(o, p0[0], p0[1]), at(o, p1[0], p1[1]), at(s - dir * 0.05, p1[0], p1[1]), at(s - dir * 0.05, p0[0], p0[1]), uv, C.paintDark, KIND.TIMBER);
+      B.quad(at(o, c0, h0), at(o, c1, h1), at(s - dir * 0.05, c1, h1), at(s - dir * 0.05, c0, h0), uv, C.paintDark, KIND.TIMBER);
     }
   };
-  end(0, -1, false);
-  end(L, 1, !!w.closed);
+  const portal = (s, dir, tall) => {
+    arch(s, dir, tall ? 0.16 : 0.12, tall ? 0.1 : 0.07);
+    for (const sd of [-1, 1]) {
+      // the jamb under the arch, and beside it the tall post of the outer portal
+      const j = tall ? 0.09 : 0.075;
+      const qx = ax + tx * s + nx * sd * (hw + j), qz = az + tz * s + nz * sd * (hw + j);
+      B.box(qx, qz, tx, tz, tall ? 0.1 : 0.07, j, y, y + hs, C.paint, KIND.TIMBER);
+      if (!tall) continue;
+      const px = qx + nx * sd * 0.3, pz = qz + nz * sd * 0.3;
+      B.post(px, pz, tx, tz, 0.165, y, y + hs + 0.75);
+      B.pinnacle(px, y + hs + 0.77, pz, 1.0);
+    }
+  };
+  portal(0, -1, false);
+  if (w.closed) {
+    // a wall of lattice with the lunette of the vault
+    const px = bx, pz = bz;
+    B.panel(px - nx * hw, pz - nz * hw, px + nx * hw, pz + nz * hw, y, y + hs, C.paint, KIND.BERCEAU, 0, 0.5);
+    for (let k = 0; k < ARC; k++) {
+      const [c0, h0] = arc[k], [c1, h1] = arc[k + 1];
+      B.tri(at(L, c0, h0), at(L, c1, h1), at(L, 0, hs), [[c0 + hw, h0 - hs], [c1 + hw, h1 - hs], [hw, 0]], C.paint, vault);
+    }
+    B.beam(at(L - 0.03, -hw, hs), at(L - 0.03, hw, hs), 0.08, 0.09, C.paint);
+  } else portal(L, 1, true);
   // the walls stop a walker; the lattice lets the eye through only in winter: a low solid would not hide a
   // landmark behind, a full one would, wrongly, in winter: keep it at the height of the dado
   for (const sd of [-1, 1]) {
@@ -315,7 +527,10 @@ function berceau(B, S, w, y) {
   }
 }
 
-/** A green cabinet: posts in the corners of the alcove, a cornice on its walls, a lattice dome, a portal. */
+/**
+ * A green cabinet (photographs of the Tsaritsyn square): a cornice on the green walls of the alcove, an airy dome
+ * of hoops and laths, hardly grown over, an arched portal between two posts.
+ */
 function cabinet(B, S, w, y) {
   const cx = w.c[0], cz = -w.c[1];
   let tx = w.ax[0] - w.c[0], tz = -(w.ax[1] - w.c[1]);
@@ -329,40 +544,53 @@ function cabinet(B, S, w, y) {
   const rim = [[-h, -h], [h, -h], [h, h], [-h, h]];
   for (let k = 0; k < 4; k++) {
     const A = rim[k], Bq = rim[(k + 1) % 4];
-    const a0 = at(A[0], A[1], 0), b0 = at(Bq[0], Bq[1], 0);
-    B.panel(a0[0], a0[2], b0[0], b0[2], y + top - 0.14, y + top + 0.08, C.paintDark, KIND.TIMBER);
+    B.beam(at(A[0], A[1], top), at(Bq[0], Bq[1], top), 0.12, 0.14, C.paint);
   }
-  // the dome: a cloister vault of lattice, four curved sides
-  const RINGS = 5, rise = 1.5;
+  // the dome: a cloister vault of hoops and laths, four curved sides
+  const RINGS = 7, rise = 1.45, dome = vaultKind(0.1);
+  const row = (f) => [f > 0.999 ? 0.13 : Math.max(0.13, h * Math.cos((f * Math.PI) / 2) ** 0.85), top + 0.07 + rise * Math.sin((f * Math.PI) / 2)];
+  let v0 = 0;
   for (let j = 0; j < RINGS; j++) {
-    const f0 = j / RINGS, f1 = (j + 1) / RINGS;
-    const s0 = h * Math.cos((f0 * Math.PI) / 2) ** 0.85, s1 = j + 1 === RINGS ? 0.12 : h * Math.cos((f1 * Math.PI) / 2) ** 0.85;
-    const y0 = top + 0.08 + rise * Math.sin((f0 * Math.PI) / 2), y1 = top + 0.08 + rise * Math.sin((f1 * Math.PI) / 2);
-    const v0 = f0 * 2.2, v1 = f1 * 2.2;
+    const [s0, y0] = row(j / RINGS), [s1, y1] = row((j + 1) / RINGS);
+    const v1 = v0 + Math.hypot(s1 - s0, y1 - y0);
     const q0 = [[-s0, -s0], [s0, -s0], [s0, s0], [-s0, s0]], q1 = [[-s1, -s1], [s1, -s1], [s1, s1], [-s1, s1]];
     for (let k = 0; k < 4; k++) {
       const k1 = (k + 1) % 4;
-      B.quad(at(q0[k][0], q0[k][1], y0), at(q0[k1][0], q0[k1][1], y0), at(q1[k1][0], q1[k1][1], y1), at(q1[k][0], q1[k][1], y1), [[k * 3 - s0, v0], [k * 3 + s0, v0], [k * 3 + s1, v1], [k * 3 - s1, v1]], C.paint, KIND.BERCEAU);
+      B.quad(at(q0[k][0], q0[k][1], y0), at(q0[k1][0], q0[k1][1], y0), at(q1[k1][0], q1[k1][1], y1), at(q1[k][0], q1[k][1], y1), [[k * 3.6 - s0, v0], [k * 3.6 + s0, v0], [k * 3.6 + s1, v1], [k * 3.6 - s1, v1]], C.paint, dome);
+      // the hip between two sides
+      B.beam(at(q0[k][0], q0[k][1], y0), at(q1[k][0], q1[k][1], y1), 0.07, 0.07, C.paint);
     }
+    v0 = v1;
   }
-  const apex = at(0, 0, top + 0.08 + rise);
-  B.box(apex[0], apex[2], tx, tz, 0.13, 0.13, apex[1] - 0.05, apex[1] + 0.12, C.paintDark, KIND.TIMBER);
-  B.finial(apex[0], apex[1] + 0.12, apex[2], 0.15);
-  // the portal: two posts with finials at the ends of the walls, a lintel of lattice between them
+  const apex = at(0, 0, top + 0.07 + rise);
+  B.box(apex[0], apex[2], tx, tz, 0.17, 0.17, apex[1] - 0.05, apex[1] + 0.1, C.paint, KIND.TIMBER);
+  B.pinnacle(apex[0], apex[1] + 0.1, apex[2], 0.7);
+  // the portal: two posts at the ends of the walls, a round arch between them
   const [d0, d1] = w.door;
   const P0 = [d0[0], -d0[1]], P1 = [d1[0], -d1[1]];
   const dl = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]) || 1;
   const ux = (P1[0] - P0[0]) / dl, uz = (P1[1] - P0[1]) / dl;
   for (const P of [P0, P1]) {
-    B.box(P[0], P[1], ux, uz, 0.1, 0.1, y, y + top + 0.3, C.paintDark, KIND.TIMBER);
-    B.finial(P[0], y + top + 0.3, P[1], 0.11);
+    B.post(P[0], P[1], ux, uz, 0.1, y, y + top + 0.3);
+    B.finial(P[0], y + top + 0.32, P[1], 0.09);
   }
-  B.panel(P0[0], P0[1], P1[0], P1[1], y + 2.2, y + top + 0.05, C.paint, KIND.LATTICE);
-  B.panel(P0[0], P0[1], P1[0], P1[1], y + top + 0.05, y + top + 0.17, C.paintDark, KIND.TIMBER);
+  const N = 8, rr = dl / 2 - 0.1, ys = top - 0.12 - rr;
+  for (let k = 0; k < N; k++) {
+    const a0 = Math.PI - (k / N) * Math.PI, a1 = Math.PI - ((k + 1) / N) * Math.PI;
+    const p = (a, r) => [P0[0] + ux * (dl / 2 + Math.cos(a) * r), y + ys + Math.sin(a) * r, P0[1] + uz * (dl / 2 + Math.cos(a) * r)];
+    B.beam(p(a0, rr), p(a1, rr), 0.1, 0.09, C.paint);
+    // the lattice of the spandrels, between the arch and the cornice
+    const a = p(a0, rr), b = p(a1, rr);
+    const u0 = dl / 2 + Math.cos(a0) * rr, u1 = dl / 2 + Math.cos(a1) * rr;
+    if (u1 - u0 > 0.01) B.quad(a, b, [b[0], y + top, b[2]], [a[0], y + top, a[2]], [[u0, a[1] - y], [u1, b[1] - y], [u1, top], [u0, top]], C.paint, KIND.LATTICE);
+  }
   void S;
 }
 
-/** A lattice gate of a bosquet: two tall posts with gilded balls, two open leaves, wings to the ends of its fence. */
+/**
+ * A lattice gate of a bosquet (photograph of the Gerbovy square): two tall posts with pinnacles, two open leaves,
+ * wings to the ends of its fence under a rail that sweeps down in a hollow curve to a lower post.
+ */
 function gate(B, S, w, y) {
   const cx = w.c[0], cz = -w.c[1];
   const E = w.ends.map((p) => [p[0], -p[1]]);
@@ -371,32 +599,36 @@ function gate(B, S, w, y) {
   tx /= tl;
   tz /= tl;
   const nx = -tz, nz = tx;
-  const hw = w.w / 2, ph = 2.7;
-  const posts = [[cx - tx * (hw + 0.13), cz - tz * (hw + 0.13)], [cx + tx * (hw + 0.13), cz + tz * (hw + 0.13)]];
+  const hw = w.w / 2, ph = 3.1, pa = 0.15;
+  const posts = [[cx - tx * (hw + pa), cz - tz * (hw + pa)], [cx + tx * (hw + pa), cz + tz * (hw + pa)]];
   posts.forEach((P, i) => {
-    B.box(P[0], P[1], tx, tz, 0.13, 0.13, y, y + ph, C.paintDark, KIND.TIMBER);
-    B.box(P[0], P[1], tx, tz, 0.17, 0.17, y + ph, y + ph + 0.07, C.paintDark, KIND.TIMBER);
-    B.finial(P[0], y + ph + 0.07, P[1], 0.13);
+    B.post(P[0], P[1], tx, tz, pa, y, y + ph);
+    B.pinnacle(P[0], y + ph + 0.02, P[1], 0.95);
     // the leaf, swung open into the bosquet
     const sd = i ? -1 : 1;
-    const hx = P[0] + tx * sd * 0.13, hz = P[1] + tz * sd * 0.13;
+    const hx = P[0] + tx * sd * pa, hz = P[1] + tz * sd * pa;
     const ang = 1.25;
     const lx = hx + (tx * sd * Math.cos(ang) + nx * Math.sin(ang)) * (hw - 0.05), lz = hz + (tz * sd * Math.cos(ang) + nz * Math.sin(ang)) * (hw - 0.05);
     B.panel(hx, hz, lx, lz, y + 0.08, y + 2.0, C.paint, KIND.LATTICE);
+    B.beam([hx, y + 2.03, hz], [lx, y + 2.03, lz], 0.06, 0.08, C.paint);
+    B.box(lx, lz, tx, tz, 0.04, 0.04, y + 0.06, y + 2.12, C.paint, KIND.TIMBER);
     S.push(hx, hz, lx, lz, y, y + 1.2, lx, lz, hx, hz, y, y + 1.2);
-    // the wing: lattice sweeping down from the post to the end of the fence
+    // the wing: lattice under the sweeping rail, from the post to the end of the fence
     const e = E[i];
-    const wx = P[0] - tx * sd * 0.13, wz = P[1] - tz * sd * 0.13;
+    const wx = P[0] - tx * sd * pa, wz = P[1] - tz * sd * pa;
     const wl = Math.hypot(e[0] - wx, e[1] - wz);
     if (wl > 0.3) {
-      const N = 4;
+      const N = 6;
+      const hh = (f) => 1.72 + 1.1 * (1 - f) ** 2.6 + 0.3 * f ** 5;
       for (let k = 0; k < N; k++) {
         const f0 = k / N, f1 = (k + 1) / N;
-        const h0 = 1.75 + 0.75 * (1 - f0) ** 2.2, h1 = 1.75 + 0.75 * (1 - f1) ** 2.2;
+        const h0 = hh(f0), h1 = hh(f1);
         const a = [wx + (e[0] - wx) * f0, wz + (e[1] - wz) * f0], b = [wx + (e[0] - wx) * f1, wz + (e[1] - wz) * f1];
         B.quad([a[0], y + 0.05, a[1]], [b[0], y + 0.05, b[1]], [b[0], y + h1, b[1]], [a[0], y + h0, a[1]], [[f0 * wl, 0.05], [f1 * wl, 0.05], [f1 * wl, h1], [f0 * wl, h0]], C.paint, KIND.LATTICE);
+        B.beam([a[0], y + h0, a[1]], [b[0], y + h1, b[1]], 0.09, 0.1, C.paint);
       }
-      B.box(e[0], e[1], tx, tz, 0.08, 0.08, y, y + 1.85, C.paintDark, KIND.TIMBER);
+      B.post(e[0], e[1], tx, tz, 0.1, y, y + 2.15);
+      B.pinnacle(e[0], y + 2.16, e[1], 0.6);
       S.push(wx, wz, e[0], e[1], y, y + 1.2, e[0], e[1], wx, wz, y, y + 1.2);
     }
   });
@@ -433,6 +665,81 @@ function booth(B, S, w, y) {
 }
 
 /**
+ * The Pyramid (photograph of the fountain): in the middle of the square basin a square platform of white marble
+ * with a pool on it; down the middle of each of its sides three steps, over which the water runs, between sloping
+ * cheeks with little posts; on the pool a square of jets, higher towards the middle.
+ */
+function pyramidPlatform(B, W, cx, cz, y, yw, gr) {
+  const R = 2.7, top = yw + 0.6, pool = top - 0.06;
+  const sq = squareOutline(gr);
+  const M = C.marble;
+  B.ring(cx, cz, sq, [[R, y + 0.05], [R, top - 0.05], [R + 0.025, top - 0.045], [R + 0.025, top], [R - 0.2, top], [R - 0.2, pool - 0.12]], M, KIND.STONE);
+  B.floor(cx, cz, sq, R - 0.2, pool - 0.12, gr, C.tiles, KIND.TILES);
+  W.surface(cx, cz, pool, R - 0.2, sq);
+  for (let q = 0; q < 4; q++) {
+    const a = gr + (q * Math.PI) / 2, dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
+    const at = (o, b, h) => [cx + dx * o + sx * b, h, cz + dz * o + sz * b];
+    const hb = 1.05, tread = 0.42;
+    // the steps: broad rounded lips of marble, water over each
+    let prev = pool + 0.015, from = R - 0.21;
+    for (let k = 0; k < 3; k++) {
+      const h = top - 0.02 - 0.17 * (k + 1), out = R + tread * (k + 1);
+      const m = at(R + (out - R) / 2, 0, 0);
+      B.box(m[0], m[2], dx, dz, (out - R) / 2, hb, y + 0.05, h, M, KIND.STONE);
+      W.fall(at(from, -hb, prev), at(from, hb, prev), at(R + tread * k + 0.03, hb, prev), at(R + tread * k + 0.03, -hb, prev), q * 0.21 + k * 0.33);
+      W.fall(at(R + tread * k + 0.03, -hb, prev), at(R + tread * k + 0.03, hb, prev), at(R + tread * k + 0.07, hb, h + 0.02), at(R + tread * k + 0.07, -hb, h + 0.02), q * 0.21 + k * 0.33 + 0.1);
+      prev = h + 0.02;
+      from = R + tread * k + 0.07;
+    }
+    const end = R + tread * 3 + 0.03;
+    W.fall(at(from, -hb, prev), at(from, hb, prev), at(end, hb, prev), at(end, -hb, prev), q * 0.21 + 0.8);
+    W.fall(at(end, -hb, prev), at(end, hb, prev), at(end + 0.05, hb, yw), at(end + 0.05, -hb, yw), q * 0.21 + 0.9);
+    for (const sd of [-1, 1]) {
+      // the cheek: a wall that slopes with the steps, a post with a little dome at each end
+      const b0 = sd * (hb + 0.02), b1 = sd * (hb + 0.24), o1 = R + tread * 3 + 0.05;
+      const hA = top + 0.04, hB = yw + 0.22;
+      for (const b of [b0, b1]) B.quad(at(R, b, y + 0.05), at(o1, b, y + 0.05), at(o1, b, hB), at(R, b, hA), [[0, 0], [1.3, 0], [1.3, 0.4], [0, 0.8]], M, KIND.STONE);
+      B.quad(at(R, b0, hA), at(o1, b0, hB), at(o1, b1, hB), at(R, b1, hA), [[0, 0], [1.4, 0], [1.4, 0.22], [0, 0.22]], M, KIND.STONE);
+      for (const [o, h] of [[R + 0.02, top + 0.16], [o1 + 0.12, yw + 0.4]]) {
+        const c = at(o, sd * (hb + 0.13), 0);
+        const pr = [[0.15, y + 0.05], [0.15, h - 0.03], [0.175, h - 0.02], [0.175, h], [0.11, h + 0.02], [0.085, h + 0.06], [0, h + 0.085]];
+        B.ring(c[0], c[2], circle(8, gr + Math.PI / 8), pr, M, KIND.STONE);
+      }
+    }
+  }
+  // the jets: seven by seven, a pyramid of water
+  const H = [4.3, 3.0, 2.15, 1.45];
+  const c = Math.cos(gr), s = Math.sin(gr);
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    const u = i * 0.42, v = j * 0.42, m = Math.max(Math.abs(i), Math.abs(j));
+    const ph = hash2(i * 3.1 + 7, j * 5.3 + 2);
+    W.jet(cx + u * c - v * s, pool, cz + u * s + v * c, H[m] * (0.97 + 0.06 * ph), pool, ph, m > 0);
+  }
+  return top;
+}
+
+/** The rockwork of the Crown: the column in the raised basin with its shells and masks, the heaps in the channel. */
+function crownRocks(B, cx, cz, y, yb, gr, rh) {
+  // a heap of rubble at the foot, a waist, a belly, a neck and the flaring crown
+  const P = [[1.45, 0], [1.3, 0.2], [0.95, 0.42], [0.62, 0.7], [0.54, 0.95], [0.6, 1.2], [0.86, 1.42], [0.98, 1.66], [0.92, 1.92], [0.66, 2.14], [0.56, 2.3], [0.68, 2.48], [0.92, 2.66], [1.0, 2.84], [0.8, 2.93], [0.35, 2.9], [0, 2.9]];
+  B.rock(cx, cz, P.map(([r, h]) => [r, yb + h]), 18, 0.13, 0.24, C.tufaDark);
+  for (let k = 0; k < 8; k++) {
+    const a = gr + (k * Math.PI) / 4, dx = Math.cos(a), dz = Math.sin(a);
+    // white masks and shells on the belly, shells round the crown
+    B.shell(cx + dx * 1.0, yb + (k % 2 ? 1.78 : 1.62), cz + dz * 1.0, dx, dz, k % 2 ? 0.11 : 0.17);
+    const b = a + 0.39, ex = Math.cos(b), ez = Math.sin(b);
+    B.shell(cx + dx * 1.0, yb + 2.72, cz + dz * 1.0, dx, dz, 0.13);
+    if (k % 2) B.shell(cx + ex * 0.99, yb + 2.76, cz + ez * 0.99, ex, ez, 0.09);
+  }
+  for (let q = 0; q < 4; q++) {
+    for (let m = -2; m <= 2; m++) {
+      const a = gr + Math.PI / 4 + (q * Math.PI) / 2 + m * 0.2, sz = (1 - 0.13 * Math.abs(m)) * (0.88 + 0.24 * hash2(q * 3 + m, cz));
+      B.rock(cx + Math.cos(a) * rh, cz + Math.sin(a) * rh, [[0.72, 0], [0.7, 0.2], [0.58, 0.42], [0.36, 0.6], [0.12, 0.66], [0, 0.66]].map(([r, h]) => [r * sz, y + 0.05 + h * sz]), 11, 0.22, 0.26, C.tufaDark, 1.15, a + Math.PI / 2);
+    }
+  }
+}
+
+/**
  * A fountain: the basin, its middle piece, the boarding of the winter, the water and the jets; into `A` the
  * gravel that lies round the basin on its mapped patch (`w.patch`, a ring round the middle), flat on the ground.
  */
@@ -440,22 +747,17 @@ function fountain(B, W, S, w, y, A) {
   const F = FOUNTAINS[w.kind] || FOUNTAINS.plain;
   const cx = w.c[0], cz = -w.c[1];
   const r = w.r;
-  // lobes and sides look down the alleys of the garden
+  // bays and sides look down the alleys of the garden
   const gr = w.rot || 0;
-  let shape = null;
-  let n = 28;
-  let rot = 0;
-  let inner = 1;
-  if (F.lobes) {
-    const amp = F.lobe || 0.1;
-    shape = (a) => 1 - amp + amp * Math.cos(F.lobes * (a - gr));
-    inner = 1 - 2 * amp;
-    n = 40;
-  } else if (F.sides) {
-    n = F.sides;
-    rot = Math.PI / F.sides + gr;
+  let out, inner = 1;
+  if (F.foil) {
+    out = foilOutline(gr, F.foil);
+    inner = F.foil;
+  } else if (F.square) out = squareOutline(gr);
+  else if (F.sides) {
+    out = circle(F.sides, Math.PI / F.sides + gr);
     inner = Math.cos(Math.PI / F.sides);
-  }
+  } else out = circle(r > 3 ? 36 : 24, gr);
   if (A && w.patch && w.patch.length > 2) {
     const P = w.patch, m = P.length, rin = r * inner * 0.86;
     const at = (p) => {
@@ -467,105 +769,90 @@ function fountain(B, W, S, w, y, A) {
       A.quad(ip, op, oq, iq, [[ip[0], ip[2]], [op[0], op[2]], [oq[0], oq[2]], [iq[0], iq[2]]], C.gravel, KIND.GRAVEL);
     }
   }
-  const ri = r - F.rim;
-  const prof = [[r + 0.04, 0, 0], [r + 0.04, F.h * 0.25, F.h * 0.25], [r, F.h * 0.3, F.h * 0.3], [r, F.h, F.h], [ri + 0.03, F.h, F.h + F.rim], [ri, F.h - 0.06, F.h + F.rim + 0.07], [ri, 0.05, 2 * F.h + F.rim]];
-  if (F.step) prof.unshift([r + 0.5, 0, -0.7], [r + 0.5, 0.14, -0.56], [r + 0.04, 0.14, -0.1]);
-  B.lathe(cx, cz, prof.map(([pr, py, pv]) => [pr, y + py, pv]), n, shape, F.col, KIND.STONE, 0, rot);
-  // the floor of the basin
-  B.lathe(cx, cz, [[ri, y + 0.05, ri], [0, y + 0.05, 0]], n, shape, F.floorCol || (F.floor === KIND.CHEQUER ? C.marble : C.floor), F.floor || KIND.STONE, 0, rot);
-  const yw = y + F.h - 0.13;
+  const ri = r - F.rim, h = F.h;
+  // the rim: a foot, a sunk face and a broad rounded coping that hangs a little over the water
+  const c0 = h * 0.52, cr = (h - c0) / 2, cm = (h + c0) / 2;
+  const prof = [[r + 0.05, 0], [r + 0.05, h * 0.2], [r + 0.02, h * 0.26], [r - 0.03, h * 0.3], [r - 0.03, c0 - 0.01], [r + 0.01, c0]];
+  for (let k = 1; k <= 4; k++) prof.push([r + 0.01 + Math.sin((k / 4) * Math.PI) * cr * 0.55 - (k === 4 ? 0.03 : 0), cm - Math.cos((k / 4) * Math.PI) * cr]);
+  prof.push([ri + 0.04, h], [ri - 0.01, h - 0.02], [ri - 0.02, h - 0.06], [ri + 0.03, h - 0.09], [ri + 0.03, 0.05]);
+  if (F.step) prof.unshift([r + 0.5, 0], [r + 0.5, 0.12], [r + 0.47, 0.14], [r + 0.05, 0.14]);
+  B.ring(cx, cz, out, prof.map(([pr, py]) => [pr, y + py]), F.col, KIND.STONE);
+  B.floor(cx, cz, out, ri + 0.03, y + 0.05, gr, F.floorCol || C.marble, F.floor || KIND.STONE);
+  const yw = y + h - 0.13;
   // the winter boarding covers the basin, unless the middle piece decides otherwise
-  let coverR = r + 0.12, lid = y + F.h + 0.06;
+  let coverR = r + 0.12, lid = y + h + 0.06;
   /** @type {{y: number, r: number}|null} a second, higher water inside the basin */
   let upper = null;
   // the middle piece
   let nozzle = y + 0.3;
+  const mound = (x, z, mr, mh) => B.rock(x, z, [[mr, y + 0.05], [mr * 0.92, y + 0.05 + mh * 0.45], [mr * 0.62, y + 0.05 + mh * 0.8], [mr * 0.2, y + 0.05 + mh], [0, y + 0.05 + mh]], 11, 0.2, 0.16, C.tufa);
   if (F.mid === 'tufa') {
-    const tr = Math.min(0.9, r * 0.22);
-    B.lathe(cx, cz, [[tr, y + 0.05, 0], [tr * 0.92, y + 0.35, 0.3], [tr * 0.6, y + 0.62, 0.65], [tr * 0.25, y + 0.8, 0.9], [0, y + 0.82, 1.1]], 7, (a) => 0.82 + 0.3 * hash2(Math.round(a * 10), cx), C.tufa, KIND.TUFA);
-    nozzle = y + 0.8;
+    const mh = h + 0.1;
+    mound(cx, cz, 0.55, mh);
+    nozzle = y + 0.05 + mh;
   } else if (F.mid === 'crown') {
-    // the Crown (photograph): inside the wide low kerb a raised round basin of white marble on a step, its floor
-    // chequered; in its middle a column of tufa (a foot, a waist, a belly with masks, a neck and the flaring
-    // crown with shells); four long heaps of tufa lie in the outer ring, between the alleys
-    const rough = (a) => 0.82 + 0.3 * hash2(Math.round(a * 10), cx);
-    const rb = Math.min(3.0, ri * 0.52), hb = 0.75, yb = y + hb - 0.25;
-    B.lathe(cx, cz, [[rb + 0.3, y + 0.05, 0], [rb + 0.3, y + 0.27, 0.22], [rb + 0.04, y + 0.27, 0.48], [rb + 0.04, y + hb - 0.08, 0.9], [rb + 0.09, y + hb - 0.05, 0.95], [rb + 0.09, y + hb, 1.0], [rb - 0.2, y + hb, 1.3], [rb - 0.22, yb, 1.55]], 24, null, C.marble, KIND.STONE);
-    B.lathe(cx, cz, [[rb - 0.22, yb, rb], [0, yb, 0]], 24, null, C.marble, KIND.CHEQUER);
-    B.lathe(cx, cz, [[1.35, yb, 0], [1.05, yb + 0.45, 0.5], [0.6, yb + 0.85, 1.0], [0.55, yb + 1.15, 1.3], [0.95, yb + 1.5, 1.8], [1.05, yb + 1.95, 2.3], [0.62, yb + 2.3, 2.8], [0.7, yb + 2.5, 3.0], [1.0, yb + 2.85, 3.45], [0.55, yb + 2.95, 3.9], [0, yb + 2.9, 4.4]], 8, rough, C.tufa, KIND.TUFA);
-    // masks on the belly and shells on the crown: white against the tufa, on the axes of the garden
-    for (let k = 0; k < 4; k++) {
-      const a = gr + (k * Math.PI) / 2, ux = Math.cos(a), uz = Math.sin(a);
-      B.box(cx + ux * 1.0, cz + uz * 1.0, ux, uz, 0.07, 0.17, yb + 1.55, yb + 1.92, C.marble, KIND.STONE);
-      const b = a + Math.PI / 4;
-      B.box(cx + Math.cos(b) * 0.95, cz + Math.sin(b) * 0.95, Math.cos(b), Math.sin(b), 0.06, 0.13, yb + 2.62, yb + 2.88, C.marble, KIND.STONE);
-    }
-    const rh = (ri + rb + 0.3) / 2;
-    for (let q = 0; q < 4; q++) {
-      for (let m = -1; m <= 1; m++) {
-        const a = gr + Math.PI / 4 + (q * Math.PI) / 2 + m * 0.3, sz = (m === 0 ? 1 : 0.78) * (0.9 + 0.25 * hash2(q * 3 + m, cz));
-        B.lathe(cx + Math.cos(a) * rh, cz + Math.sin(a) * rh, [[0.85 * sz, y + 0.05, 0], [0.7 * sz, y + 0.5 * sz, 0.55], [0.32 * sz, y + 0.9 * sz, 1.0], [0, y + 0.95 * sz, 1.4]], 6, rough, C.tufa, KIND.TUFA);
-      }
-    }
-    nozzle = yb + 2.9;
+    // the Crown (photograph): inside the wide low kerb a raised round basin of white marble on two steps, its
+    // floor chequered; in its middle a column of dark rockwork with white shells; four long heaps of the same
+    // rock lie in the outer ring, between the alleys
+    const rb = Math.min(3.0, ri * 0.52), hb = 0.72, yb = y + hb - 0.22;
+    const o = circle(32, gr);
+    B.ring(cx, cz, o, [[rb + 0.6, 0.05], [rb + 0.6, 0.24], [rb + 0.56, 0.27], [rb + 0.3, 0.27], [rb + 0.3, 0.46], [rb + 0.26, 0.49], [rb + 0.04, 0.49], [rb + 0.04, hb - 0.1], [rb + 0.1, hb - 0.06], [rb + 0.1, hb - 0.01], [rb + 0.08, hb], [rb - 0.18, hb], [rb - 0.2, hb - 0.03], [rb - 0.2, hb - 0.22]].map(([a, b]) => [a, y + b]), C.marble, KIND.STONE);
+    B.floor(cx, cz, o, rb - 0.2, yb, gr, C.marble, KIND.CHEQUER);
+    crownRocks(B, cx, cz, y, yb, gr, (ri + rb + 0.6) / 2);
+    nozzle = yb + 2.92;
     // the upper water, in the raised basin; the winter boards cover that basin and case the column
-    upper = { y: y + hb - 0.1, r: rb - 0.21 };
-    coverR = rb + 0.42;
+    upper = { y: y + hb - 0.09, r: rb - 0.2 };
+    coverR = rb + 0.68;
     lid = y + hb + 0.06;
-  } else if (F.mid === 'pyramid') {
-    // three square steps of rough stone, the water running down them
-    const steps = [[1.15, 0.42], [0.78, 0.8], [0.42, 1.15]];
-    let y0 = y + 0.05;
-    for (const [hs, top] of steps) {
-      B.box(cx, cz, Math.cos(gr), Math.sin(gr), hs, hs, y0, y + top, C.tufa, KIND.TUFA);
-      y0 = y + top;
-    }
-    nozzle = y + 1.15;
-  } else if (F.mid === 'figure') {
-    // the Nereid: a marble figure on a rock, as a turned form
-    const tr = 0.55;
-    B.lathe(cx, cz, [[tr, y + 0.05, 0], [tr * 0.9, y + 0.45, 0.4], [tr * 0.55, y + 0.75, 0.75], [0.2, y + 0.85, 0.95]], 7, (a) => 0.85 + 0.25 * hash2(Math.round(a * 10), cz), C.tufa, KIND.TUFA);
-    // she looks down the open gallery (`face`): broad across the shoulders, slim from the side, arms at her sides
-    const ang = w.face ? Math.atan2(-(w.face[1] - w.c[1]), w.face[0] - w.c[0]) : 0;
-    const body = (a) => 1 / Math.hypot(Math.cos(a - ang) / 0.76, Math.sin(a - ang) / 1.28);
-    B.lathe(cx, cz, [[0.2, y + 0.85, 0], [0.21, y + 1.1, 0.25], [0.15, y + 1.35, 0.5], [0.19, y + 1.62, 0.8], [0.13, y + 1.84, 1.0], [0.07, y + 1.9, 1.1], [0.1, y + 2.0, 1.2], [0.085, y + 2.12, 1.32], [0, y + 2.16, 1.4]], 8, body, C.marble, KIND.STONE, 0, ang + Math.PI / 8);
-    const fx = Math.cos(ang), fz = Math.sin(ang);
-    for (const sd of [-1, 1]) B.box(cx - fz * sd * 0.27 + fx * 0.02, cz + fx * sd * 0.27 + fz * 0.02, fx, fz, 0.05, 0.05, y + 1.28, y + 1.8, C.marble, KIND.STONE, 0, false);
-    nozzle = y + 0.8;
+  } else if (F.mid === 'pyramid') lid = pyramidPlatform(B, W, cx, cz, y, yw, gr) + 0.4;
+  else if (F.mid === 'figure') {
+    // the pedestal of the Nereid: split tufa, wider above, under a round cushion of blue-grey stone; the marble
+    // itself is a landmark model (src/cities/spb/landmarks/summer-garden-nereid.js) that stands on `NEREID_BASE`
+    const t = y + NEREID_BASE - 0.15;
+    B.rock(cx, cz, [[0.35, y + 0.05], [0.36, y + 0.2], [0.385, y + 0.35], [0.41, y + 0.5], [0.43, t], [0, t]], 16, 0.07, 0.12, C.tufa);
+    B.ring(cx, cz, circle(20), [[0.4, t], [0.45, t + 0.02], [0.475, t + 0.07], [0.45, t + 0.12], [0.4, t + 0.15], [0, t + 0.15]], C.slab, KIND.STONE);
   } else {
-    B.lathe(cx, cz, [[0.16, y + 0.05, 0], [0.12, y + F.h + 0.02, 0.4], [0.04, y + F.h + 0.1, 0.5], [0, y + F.h + 0.1, 0.55]], 6, null, C.black, KIND.STONE);
-    nozzle = y + F.h;
+    B.ring(cx, cz, circle(8), [[0.16, y + 0.05], [0.12, y + h - 0.03], [0.05, y + h], [0.04, y + h + 0.1], [0, y + h + 0.1]], C.black, KIND.STONE);
+    nozzle = y + h + 0.05;
   }
   // the winter boarding: a low deck of planks over the basin and a case round the middle piece
-  B.lathe(cx, cz, [[coverR, lid - 0.16, 0], [coverR, lid, 0.2], [0, lid + 0.12 + coverR * 0.03, 0.2 + coverR]], Math.min(n, 16), F.lobes ? null : shape, C.plank, KIND.PLANKS, 1, rot);
-  if (F.mid !== 'none') {
-    const ch = F.mid === 'figure' ? 2.4 : F.mid === 'crown' ? 3.75 : F.mid === 'pyramid' ? 1.5 : 1.1, cw = F.mid === 'pyramid' ? 1.3 : F.mid === 'crown' ? 1.2 : F.mid === 'figure' ? 0.55 : Math.min(1.0, r * 0.26);
-    B.box(cx, cz, Math.cos(gr), Math.sin(gr), cw, cw, lid, y + ch, C.plank, KIND.PLANKS, 1, false);
-    B.lathe(cx, cz, [[cw * 1.5, y + ch - 0.03, 0], [0, y + ch + cw * 0.5, cw * 1.6]], 4, null, C.plank, KIND.PLANKS, 1, Math.PI / 4 + gr);
+  const cover = F.square ? [[r + 0.12, y + h - 0.12], [r + 0.12, y + h + 0.06], [3.05, lid], [0, lid + 0.16]] : [[coverR, lid - 0.16], [coverR, lid], [0, lid + 0.12 + coverR * 0.03]];
+  B.ring(cx, cz, F.foil || F.mid === 'crown' ? circle(20, gr) : out.length > 24 ? circle(18, gr) : out, cover, C.plank, KIND.PLANKS, 1);
+  if (F.mid === 'crown') {
+    const cw = 1.25;
+    B.box(cx, cz, Math.cos(gr), Math.sin(gr), cw, cw, lid, y + 3.75, C.plank, KIND.PLANKS, 1, false);
+    B.ring(cx, cz, squareOutline(gr), [[cw + 0.07, y + 3.72], [cw + 0.07, y + 3.78], [0, y + 3.95]], C.plank, KIND.PLANKS, 1);
   }
   // the water
-  W.surface(cx, cz, yw, ri - 0.01, n, shape, rot);
-  if (upper) W.surface(cx, cz, upper.y, upper.r, 20, null, 0);
+  W.surface(cx, cz, yw, ri + 0.03, out);
+  if (upper) W.surface(cx, cz, upper.y, upper.r, circle(20, gr));
   const ph = hash2(cx, cz);
   // the jets fall back into the water under them
   const fall = upper ? upper.y : yw;
-  if (F.jet > 0) W.jet(cx, nozzle, cz, F.jet, fall, Math.min(ri * 0.5, 0.35 + F.jet * 0.22), ph);
+  if (F.jet > 0) W.jet(cx, nozzle, cz, F.jet, fall, ph);
   if (F.ring) {
     const [cnt, rr, hh] = F.ring;
     for (let k = 0; k < cnt; k++) {
-      const a = (k / cnt) * Math.PI * 2 + 0.4;
+      const a = gr + (k / cnt) * Math.PI * 2 + (F.mid === 'crown' ? 0.2 : F.mid === 'figure' ? Math.PI / 4 : 0);
       // the Crown throws its ring from the rim of the crown itself
       const jr = F.mid === 'crown' ? 0.88 : ri * rr;
-      const j0 = F.mid === 'crown' ? nozzle - 0.08 : F.mid === 'pyramid' ? y + (k % 2 ? 0.8 : 0.42) : yw;
-      W.jet(cx + Math.cos(a) * jr, j0, cz + Math.sin(a) * jr, hh, fall, 0.2 + hh * 0.2, ph + k * 0.37);
+      const x = cx + Math.cos(a) * jr, z = cz + Math.sin(a) * jr;
+      let j0 = yw;
+      if (F.mid === 'crown') j0 = nozzle - 0.08;
+      else if (F.mid === 'tufa') {
+        // every side jet springs from a small rock of its own
+        mound(x, z, 0.24, h + 0.02);
+        j0 = y + h + 0.05;
+      }
+      W.jet(x, j0, z, hh, fall, ph + k * 0.37);
     }
   }
   // the rim keeps a walker out of the water
-  const cn = 12;
-  for (let k = 0; k < cn; k++) {
-    const a0 = (k / cn) * Math.PI * 2, a1 = ((k + 1) / cn) * Math.PI * 2;
-    S.push(cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, y, y + F.h + 0.55);
-    S.push(cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, y, y + F.h + 0.55);
+  const rim = F.square ? out : circle(12, gr);
+  for (let k = 0; k < rim.length; k++) {
+    const p = rim[k], q = rim[(k + 1) % rim.length];
+    S.push(cx + q[0] * r, cz + q[1] * r, cx + p[0] * r, cz + p[1] * r, y, y + h + 0.55);
+    S.push(cx + p[0] * r, cz + p[1] * r, cx + q[0] * r, cz + q[1] * r, y, y + h + 0.55);
   }
 }
 
@@ -613,6 +900,33 @@ function fence(B, S, w, y, o) {
   return any;
 }
 
+/**
+ * The stone kerb of a pond at the foot of its grass banks: a course of dark blocks `run` metres inside the mapped
+ * outline (each corner moved the way the embankments move the foot of their banks), its top a hand over the water.
+ */
+function kerb(B, w) {
+  const R = w.ring, n = R.length, y = w.y;
+  let area = 0;
+  for (let k = 0; k < n; k++) area += R[k][0] * R[(k + 1) % n][1] - R[(k + 1) % n][0] * R[k][1];
+  const sd = area > 0 ? 1 : -1;
+  const line = (off) => R.map((p, k) => {
+    const a = R[(k + n - 1) % n], b = R[(k + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    return [p[0] - (dy / l) * sd * off, -(p[1] + (dx / l) * sd * off)];
+  });
+  const back = line(w.run - 0.2), front = line(w.run + 0.14);
+  let u = 0;
+  for (let k = 0; k < n; k++) {
+    const i = (k + 1) % n, l = Math.hypot(front[i][0] - front[k][0], front[i][1] - front[k][1]);
+    const top = y + 0.12, uv = (v0, v1) => [[u, v0], [u + l, v0], [u + l, v1], [u, v1]];
+    const at = (p, h) => [p[0], h, p[1]];
+    B.quad(at(back[k], top), at(back[i], top), at(front[i], top), at(front[k], top), uv(0, 0.34), C.curb, KIND.STONE);
+    B.quad(at(front[k], top), at(front[i], top), at(front[i], y - 0.3), at(front[k], y - 0.3), uv(0, 0.42), C.curb, KIND.STONE);
+    B.quad(at(back[k], y - 0.2), at(back[i], y - 0.2), at(back[i], top), at(back[k], top), uv(0, 0.32), C.curb, KIND.STONE);
+    u += l;
+  }
+}
+
 /** Where a piece of the plan stands (planar), to give it to one tile. */
 function anchorOf(w) {
   if (w.c) return w.c;
@@ -650,7 +964,8 @@ export function buildWorks(works, o) {
     if (w.t === 'fountain') {
       // no grass under the basin, nor on the gravel of its patch
       const ring = [];
-      for (let k = 0; k < 14; k++) ring.push(w.c[0] + Math.cos((k / 14) * Math.PI * 2) * (w.r + 0.6), w.c[1] + Math.sin((k / 14) * Math.PI * 2) * (w.r + 0.6));
+      const g = (FOUNTAINS[w.kind] || FOUNTAINS.plain).square ? squareOutline(-(w.rot || 0)) : circle(14);
+      for (const p of g) ring.push(w.c[0] + p[0] * (w.r + 0.6), w.c[1] + p[1] * (w.r + 0.6));
       holes.push(ring);
       if (w.patch) holes.push(w.patch.flat());
     } else if (w.t === 'booth') holes.push(w.ring.flat());
@@ -658,6 +973,7 @@ export function buildWorks(works, o) {
     else if (w.t === 'cabinet') cabinet(B, S, w, o.y);
     else if (w.t === 'gate') gate(B, S, w, o.y);
     else if (w.t === 'booth') booth(B, S, w, o.y);
+    else if (w.t === 'kerb') kerb(B, w);
     else if (w.t === 'fountain') fountain(B, W, S, w, o.y, A);
   }
   if (!count) return null;

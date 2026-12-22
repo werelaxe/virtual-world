@@ -1,0 +1,32 @@
+{
+  "name": "lion-bridge",
+  "title": "Лев Львиного моста",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs lion-bridge)",
+  "height": 2.352,
+  "floor": 0.9,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.4665,
+        1.3903,
+        0.2227,
+        0.4665,
+        2.3232,
+        1.2654
+      ],
+      "tris": {
+        "near": 17000,
+        "lite": 6500,
+        "mid": 1100,
+        "far": 90
+      }
+    }
+  ],
+  "levels": {
+    "near": 44000,
+    "lite": 17000,
+    "mid": 3400,
+    "far": 300
+  }
+}

@@ -40,7 +40,7 @@ export function build(k, env) {
   g.mat(M.bronze).flood(1.2);
   g.push().at(0, 8.3, 0);
   if (lo) g.box({ w: 0.8, h: 0.6, d: 0.2 });
-  else g.eagle({ h: 0.8, heads: 1, spread: 1 });
+  else g.eagle({ h: 0.8, heads: 1, spread: 1, detail: 'medium' });
   g.pop();
   if (!lo) {
     // bronze plaques with the names of the fallen on the four faces of the die, an anchor on the front

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Hosting build for static hosts that only serve a fixed list of file types (no `.vwz`).
+ * Hosting build for static hosts that only serve a fixed list of file types (no `.vwz`, no `.vws`).
  *
- *   npm run build && node scripts/host-build.mjs [--out=dist-host] [--city=spb]
+ *   npm run build && node scripts/host-build.mjs [--dist=dist] [--out=dist-host] [--city=spb]
  *
  * Copies `dist/` to `dist-host/`, stores every `.vwz` file (gzip JSON) as plain `.json` under the same
  * name, and marks the city manifests with `"plainData": true`, which makes `City.dataUrl` ask for `.json`.
+ * The sculpted statues (`assets/*.vws`) become `*.vws.json`, a JSON string with the file in base64 (`openSculpt` in
+ * src/world/landmark/sculptFormat.js reads both), and their names in the code are changed to match.
  * The test city `_test` is left out. Prints the file list as JSON batches for upload tools that take at most
  * 256 files and 64 MiB per call (`dist-host/.publish-<n>.json`).
  */
@@ -21,13 +23,13 @@ const args = Object.fromEntries(
     return m ? [m[1], m[2] ?? true] : [a, true];
   }),
 );
-const SRC = join(ROOT, 'dist');
+const SRC = resolve(ROOT, typeof args.dist === 'string' ? args.dist : 'dist');
 const OUT = resolve(ROOT, typeof args.out === 'string' ? args.out : 'dist-host');
 const MAX_FILES = 200;
 const MAX_BYTES = 56 * 1024 * 1024;
 
 if (!existsSync(join(SRC, 'index.html'))) {
-  console.error('dist/index.html not found: run "npm run build" first');
+  console.error(`${SRC}: no index.html; run "npm run build" first`);
   process.exit(1);
 }
 rmSync(OUT, { recursive: true, force: true });
@@ -42,6 +44,8 @@ function walk(dir, out = []) {
   return out;
 }
 
+// The sculpts: the name of every file the code asks for, and the name it gets here.
+const sculpts = walk(SRC).filter((f) => f.endsWith('.vws')).map((f) => f.split(sep).pop());
 let converted = 0;
 let escaped = 0;
 let rawBytes = 0;
@@ -57,6 +61,8 @@ for (const file of walk(SRC)) {
     writeFileSync(`${target.slice(0, -4)}.json`, plain);
     converted++;
     rawBytes += plain.length;
+  } else if (rel.endsWith('.vws')) {
+    writeFileSync(`${target}.json`, JSON.stringify(readFileSync(file).toString('base64')));
   } else if (parts[0] === 'data' && parts.length === 3 && parts[2] === 'manifest.json') {
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
     manifest.plainData = true;
@@ -65,7 +71,8 @@ for (const file of walk(SRC)) {
     // Strict hosts refuse text files that contain raw control bytes (a minifier emits them for escapes such
     // as "\u0001" inside string literals). Write them back as escapes, which mean the same in a string, a
     // template or a regular expression.
-    const text = readFileSync(file, 'utf8');
+    let text = readFileSync(file, 'utf8');
+    if (/\.m?js$/.test(rel)) for (const name of sculpts) text = text.replaceAll(name, `${name}.json`);
     // eslint-disable-next-line no-control-regex
     const clean = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
     if (clean !== text) escaped++;
@@ -99,6 +106,6 @@ batches.forEach((b, k) => writeFileSync(join(OUT, `.publish-${k + 1}.json`), JSO
 const total = files.reduce((s, f) => s + f.size, 0);
 console.log(
   `host build: ${files.length} files, ${(total / 1048576).toFixed(1)} MiB in ${OUT}; ` +
-    `${converted} data files stored as plain JSON (${(rawBytes / 1048576).toFixed(1)} MiB); ` +
+    `${converted} data files stored as plain JSON (${(rawBytes / 1048576).toFixed(1)} MiB); ${sculpts.length} sculpts as text; ` +
     `${batches.length} upload batch(es): ${batches.map((b) => b.length).join(', ')} files`,
 );

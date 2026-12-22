@@ -1116,7 +1116,8 @@ export function medianLimits(d) {
  *   `de`, 255 when the lights do not apply to it; `deLeg[de]`: phase index of the leg for pedestrians crossing
  *   it, 255 when the node has no controller; `deInner[de]`: 1 for a drivable link inside a junction drawn as
  *   several nodes (from one of its nodes, or from between them, to another): it has no light of its own, a
- *   vehicle that passed the stop line of an approach drives on over it until it is out of the junction.
+ *   vehicle that passed the stop line of an approach drives on over it until it is out of the junction. The
+ *   links of the middle count too when the lights stand at the stop lines around it and no node of it has any.
  */
 export function buildSignals(g) {
   const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeName, edgeBridge, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
@@ -1364,6 +1365,97 @@ export function buildSignals(g) {
     return false;
   };
 
+  /* ---- the middle of a junction whose lights stand at its edges (stop lines and crossings mapped before it, as
+     on Nevsky at Sadovaya): no lights there, but the links between are inside the junction like the others.
+     A node belongs to it when streams of one controller meet in it: two ways in, both from its lights */
+  const fwBy = new Int32Array(N).fill(-1);
+  const fwAt = new Float32Array(N);
+  const middle = new Int32Array(N).fill(-1);
+  const reached = [];
+  for (let c = 0; c < C; c++) {
+    reached.length = 0;
+    let sp = 0;
+    for (const n of members[c]) {
+      stackN[sp] = n;
+      stackD[sp++] = INTERNAL_REACH;
+      fwBy[n] = c;
+      fwAt[n] = INTERNAL_REACH;
+    }
+    while (sp > 0) {
+      const cur = stackN[--sp];
+      const left = stackD[sp];
+      for (let p = nodeAdj0[cur]; p < nodeAdj0[cur + 1]; p++) {
+        const o = adj[p];
+        if (!(deFlags[o] & DE.DRIVE)) continue;
+        const rest = left - edgeLen[o >> 1];
+        const other = o & 1 ? edgeA[o >> 1] : edgeB[o >> 1];
+        if (rest < 0 || controlled[other] || (fwBy[other] === c && fwAt[other] >= rest)) continue;
+        if (fwBy[other] !== c) reached.push(other);
+        fwBy[other] = c;
+        fwAt[other] = rest;
+        if (sp < stackN.length) {
+          stackN[sp] = other;
+          stackD[sp++] = rest;
+        }
+      }
+    }
+    const from = (o) => (o & 1 ? edgeB[o >> 1] : edgeA[o >> 1]);
+    const inside = (n) => (controlled[n] ? nodeCtl[n] === c : fwBy[n] === c);
+    for (const n of reached) {
+      let ways = 0;
+      let out = 0;
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const o = adj[p];
+        if (deFlags[o] & DE.DRIVE) out++;
+        if (deFlags[o ^ 1] & DE.DRIVE && inside(from(o ^ 1)) && edgeLen[o >> 1] <= INTERNAL_REACH) ways++;
+      }
+      if (ways >= 2 && out >= 1) middle[n] = c;
+    }
+    // a node with two legs on the way to the middle (a change of tags)
+    for (const n of reached) {
+      if (middle[n] === c || legs(n) !== 2) continue;
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const o = adj[p];
+        const other = o & 1 ? edgeA[o >> 1] : edgeB[o >> 1];
+        if (deFlags[o] & DE.DRIVE && !(deFlags[o ^ 1] & DE.DRIVE) && middle[other] === c && edgeLen[o >> 1] <= INTERNAL_REACH) middle[n] = c;
+      }
+    }
+    for (const n of reached) {
+      if (middle[n] !== c) continue;
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const de = adj[p] ^ 1; // arrives at n
+        if (deFlags[de] & DE.DRIVE && inside(from(de)) && edgeLen[de >> 1] <= INTERNAL_REACH) deInner[de] = 1;
+      }
+    }
+  }
+
+  // the way straight on from an approach through the junction, node by node: [in, out, in, out ...]; two such ways
+  // cross when they do so at any node they share, not only where the lights of the approaches stand
+  const wayThrough = (de, c) => {
+    const way = [];
+    let inn = de;
+    for (let k = 0; k < 8; k++) {
+      const n = inn & 1 ? edgeA[inn >> 1] : edgeB[inn >> 1];
+      if (k > 0 && nodeCtl[n] !== c && middle[n] !== c && (controlled[n] || !insideOf(n, c, -1))) break;
+      const out = straightOf(inn);
+      if (out < 0) break;
+      way.push(inn, out);
+      if (edgeLen[out >> 1] > INTERNAL_REACH && nodeCtl[out & 1 ? edgeA[out >> 1] : edgeB[out >> 1]] !== c) break;
+      inn = out;
+    }
+    return way;
+  };
+  const waysCross = (a, b) => {
+    for (let i = 0; i < a.length; i += 2) {
+      const n = a[i] & 1 ? edgeA[a[i] >> 1] : edgeB[a[i] >> 1];
+      for (let j = 0; j < b.length; j += 2) {
+        if (a[i] === b[j] || (b[j] & 1 ? edgeA[b[j] >> 1] : edgeB[b[j] >> 1]) !== n) continue;
+        if (crosses(a[i], a[i + 1], b[j], b[j + 1])) return true;
+      }
+    }
+    return false;
+  };
+
   for (let c = 0; c < C; c++) {
     const nodes = members[c];
     let sx = 0;
@@ -1406,22 +1498,35 @@ export function buildSignals(g) {
     appr.sort((a, b) => b.rank - a.rank || b.width - a.width || a.de - b.de);
     const groups = [];
     for (const a of appr) {
-      a.node = a.de & 1 ? edgeA[a.de >> 1] : edgeB[a.de >> 1];
-      a.out = straightOf(a.de);
+      a.way = wayThrough(a.de, c);
       let best = -1;
       let bestD = Infinity;
+      let kept = false;
       for (let k = 0; k < groups.length; k++) {
         let worst = 0;
         let clash = false;
         for (const m of groups[k].members) {
           const d = diffPi(a.bearing, m.bearing);
           if (d > worst) worst = d;
-          if (m.node === a.node && crosses(a.de, a.out, m.de, m.out)) clash = true;
+          if (waysCross(a.way, m.way)) clash = true;
         }
+        if (clash && worst <= GROUP_ANGLE) kept = true;
         if (clash || worst > GROUP_ANGLE) continue;
         if (worst < bestD) {
           bestD = worst;
           best = k;
+        }
+      }
+      // parallel to a stream it crosses further in (a slip road that swings over the avenue): with the cross
+      // street, when it is in the way of nobody there, rather than a phase of its own
+      if (best < 0 && kept) {
+        for (let k = 1; k < groups.length; k++) {
+          if (groups[k].members.some((m) => waysCross(a.way, m.way))) continue;
+          const d = diffPi(a.bearing, groups[k].bearing);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
         }
       }
       if (best < 0 && groups.length >= MAX_GROUPS) {
@@ -1568,6 +1673,7 @@ export function buildSignals(g) {
     }
   }
   phase0[C] = phStart.length;
+
   corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup);
   return {
     count: C,

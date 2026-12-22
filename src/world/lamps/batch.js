@@ -40,6 +40,7 @@ import {
 import { extendMaterial } from '../../core/shader.js';
 import { LIGHT_RGB, TYPES, FLAG } from './catalog.js';
 import { sizeClasses } from './geometry.js';
+import { LEAF_POINT_GLSL, leafPointUniforms } from '../bridges/leafShader.js';
 
 /** GLSL: brightness and colour of a lamp from its instance record `(type, light, on, flags)`. */
 const GLOW_GLSL = /* glsl */ `
@@ -189,6 +190,8 @@ export function lampUniforms(env) {
     uTime: env.uniforms.uTime,
     uLmColor: { value: LIGHT_RGB.map((c) => new Vector3(c[0], c[1], c[2])) },
     uLmGlowGain: { value: 6 },
+    /** Where the raised leaves of the drawbridges are (bridges/leafShader.js), for the glow sprites. */
+    leaf: leafPointUniforms(env),
   };
 }
 
@@ -327,7 +330,7 @@ export class LampLevel {
   }
 }
 
-function lampMaterial(vu, shared) {
+function lampMaterial(vu, { leaf, ...shared }) {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
   m.name = 'lamps';
   extendMaterial(m, {
@@ -367,6 +370,7 @@ function lampDepth(vu) {
 const HALO_VERT = /* glsl */ `
 attribute vec4 aHalo;   // x, y, z, radius
 attribute vec4 aLamp;   // type, light, on, flags
+${LEAF_POINT_GLSL}
 uniform float uHaloMinPx;
 uniform float uHaloPxPerUnit; // viewport height / (2 tan(fov / 2))
 varying vec2 vHaloUv;
@@ -376,7 +380,8 @@ varying float vHaloCore;
 ${GLOW_GLSL}
 void main() {
   vec4 g = lmGlow(aLamp);
-  vec4 mv = modelViewMatrix * vec4(aHalo.xyz, 1.0);
+  // (a lantern on a raised leaf of a drawbridge is where the leaf has taken it)
+  vec4 mv = modelViewMatrix * vec4(drawLeafPoint(aHalo.xyz), 1.0);
   float dist = max(-mv.z, 0.1);
   float px = aHalo.w * uHaloPxPerUnit / dist;
   float r = aHalo.w;
@@ -429,7 +434,7 @@ export class HaloBatch {
     this.geom = g;
     this._alloc(capacity);
     this.uniforms = UniformsUtils.merge([UniformsLib.fog, { uHaloMinPx: { value: 2.2 }, uHaloPxPerUnit: { value: 800 }, uHaloGain: { value: 1.6 } }]);
-    Object.assign(this.uniforms, { uLampsOn: shared.uLampsOn, uTime: shared.uTime, uLmColor: shared.uLmColor });
+    Object.assign(this.uniforms, { uLampsOn: shared.uLampsOn, uTime: shared.uTime, uLmColor: shared.uLmColor }, shared.leaf);
     this.material = new ShaderMaterial({
       name: 'lamp-halos',
       uniforms: this.uniforms,
@@ -476,15 +481,7 @@ export class HaloBatch {
     if (!T || !T.heads.length || !T.halo) return;
     if (Math.floor(src[o + 7]) & FLAG.DEAD) return;
     const n = T.heads.length;
-    if (this.count + n > this.capacity) {
-      const oldH = this.halo;
-      const oldI = this.inst;
-      let cap = this.capacity;
-      while (cap < this.count + n) cap *= 2;
-      this._alloc(cap);
-      this.halo.set(oldH);
-      this.inst.set(oldI);
-    }
+    if (this.count + n > this.capacity) this._grow(this.count + n);
     const x = src[o];
     const y = src[o + 1];
     const z = src[o + 2];
@@ -502,6 +499,30 @@ export class HaloBatch {
       this.inst[k * 4 + 2] = src[o + 6];
       this.inst[k * 4 + 3] = src[o + 7];
     }
+  }
+
+  /** Add one glow at a world point: `src` holds x, y, z, light, on, flags from `o` (place.js `bridgeGlow`). */
+  addGlow(src, o, radius) {
+    if (this.count + 1 > this.capacity) this._grow(this.count + 1);
+    const k = this.count++;
+    this.halo[k * 4] = src[o];
+    this.halo[k * 4 + 1] = src[o + 1];
+    this.halo[k * 4 + 2] = src[o + 2];
+    this.halo[k * 4 + 3] = radius;
+    this.inst[k * 4] = 0;
+    this.inst[k * 4 + 1] = src[o + 3];
+    this.inst[k * 4 + 2] = src[o + 4];
+    this.inst[k * 4 + 3] = src[o + 5];
+  }
+
+  _grow(n) {
+    const oldH = this.halo;
+    const oldI = this.inst;
+    let cap = this.capacity;
+    while (cap < n) cap *= 2;
+    this._alloc(cap);
+    this.halo.set(oldH);
+    this.inst.set(oldI);
   }
 
   end() {

@@ -41,7 +41,7 @@ import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
 import { buildAllLods, packLod } from './vehicles/build.js';
 import { TrafficSim, WHY } from './traffic/sim.js';
 import { Occlusion } from './traffic/occlusion.js';
-import { parkedOnEdge, stopGrid, taxiRanks, REC, P } from './traffic/parked.js';
+import { parkedOnEdge, stopGrid, taxiRanks, coachStand, COACH_HOURS, REC, P } from './traffic/parked.js';
 import { seedFrom } from '../core/rng.js';
 
 const CATEGORY = 'Движение';
@@ -188,6 +188,13 @@ function defineSettings(settings) {
     default: true,
   });
   def({
+    key: 'traffic.service',
+    label: 'Машины: коммунальная техника',
+    description: 'Поливальные и подметальные машины, снегоуборщики, мусоровозы, экскурсионные автобусы и фургоны на аварийке',
+    type: 'bool',
+    default: true,
+  });
+  def({
     key: 'traffic.headlights',
     label: 'Машины: свет фар на дороге',
     description: 'Ночью фары ближних машин освещают асфальт',
@@ -202,6 +209,7 @@ function defineSettings(settings) {
 const _proj = new Matrix4();
 const _inv = new Matrix4();
 const _dir = new Vector3();
+const _weather = { rain: 0, snow: 0, fog: 0, cover: 0 };
 /** Frustum planes as 24 floats (nx, ny, nz, d), filled from the camera every frame. */
 const _planes = new Float32Array(24);
 /** Frustum the parked layout was built for (planes at build time). */
@@ -290,6 +298,9 @@ export class ParkedRows {
     this.ranks = taxiRanks(nav);
     this.density = 1;
     this.dayOfYear = 172;
+    /** Tourist coaches stand at their places (by the hour, see `setHour`). */
+    this.coaches = false;
+    this._hour = -1;
     this.count = 0;
     /** Set when records were added or dropped: the static layout must be rebuilt. */
     this.dirty = true;
@@ -386,6 +397,26 @@ export class ParkedRows {
     }
   }
 
+  /**
+   * The hour of the day: the coaches come in the morning and leave in the evening. Rows in front of the player
+   * stay as they are (nothing appears or vanishes there), unless the clock was moved by hand.
+   */
+  setHour(h, x, z, on = true) {
+    const coaches = on && h >= COACH_HOURS[0] && h < COACH_HOURS[1];
+    const jump = this._hour >= 0 && Math.abs(h - this._hour) > 0.5;
+    this._hour = h;
+    if (coaches === this.coaches) return;
+    this.coaches = coaches;
+    for (const [e, rec] of this.edges) {
+      if (!coachStand(this.g, e) || (!jump && Math.hypot(rec.x - x, rec.z - z) - rec.r < 150)) continue;
+      this.edges.delete(e);
+      this.count -= rec.n;
+      this.dirty = true;
+      this.version++;
+      this._at.x = Infinity;
+    }
+  }
+
   clear() {
     this.edges.clear();
     this._pending.length = 0;
@@ -440,7 +471,7 @@ export class ParkedRows {
 
   _make(e) {
     const g = this.g;
-    const n = parkedOnEdge(g, e, { stops: this.stops, ranks: this.ranks, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
+    const n = parkedOnEdge(g, e, { stops: this.stops, ranks: this.ranks, coaches: this.coaches, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
     if (n === 0) {
       this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
       return;
@@ -924,7 +955,13 @@ export default {
       sim.setArea(p.x, p.z, set.get('traffic.distance'));
       sim.urgent = set.get('traffic.urgent') !== false;
       const rain = env.rain || 0;
-      sim.setClock(env.time, env.dayOfYear, { rain, snow: env.snow || 0, fog: typeof env.fog === 'number' ? env.fog : 0 }, set.get('traffic.density'), {
+      sim.roles.on = sim.halts = set.get('traffic.service') !== false;
+      const weather = ctx.world.weather;
+      _weather.rain = rain;
+      _weather.snow = env.snow || 0;
+      _weather.fog = typeof env.fog === 'number' ? env.fog : 0;
+      _weather.cover = (weather && weather.roadSnow) || 0;
+      sim.setClock(env.time, env.dayOfYear, _weather, set.get('traffic.density'), {
         lowBeams: env.night > 0.15 || rain > 0.3 || !!env.lampsOn,
         wetness: env.wetness || 0,
       });
@@ -940,6 +977,7 @@ export default {
     if (parked) {
       parked.density = set.get('traffic.parkedDensity');
       parked.dayOfYear = env.dayOfYear || 172;
+      parked.setHour(typeof env.time === 'number' ? env.time : 12, cp.x, cp.z, set.get('traffic.service') !== false);
       parked.update(cp.x, cp.z, set.get('traffic.parkedDistance'));
     }
     cam.getWorldDirection(_dir);
@@ -971,7 +1009,7 @@ export default {
         if (d2 > D2) continue;
         if (!inPlanes(_planes, c.x, c.y + 0.9, c.z, c.L * 0.5 + 0.6)) continue;
         let lod = d2 < n0 ? 0 : d2 < n1 ? 1 : 2;
-        while (lod < 3 && !batch.add(lod, c.x, c.y, c.z, c.yaw, c.pitch, 0, c.look, c.seed, c.spin, c.steer, c.lights, c.lin)) lod++;
+        while (lod < 3 && !batch.add(lod, c.x, c.y, c.z, c.yaw, c.pitch, c.lean, c.look, c.seed, c.spin, c.steer, c.lights, c.lin)) lod++;
         if (lod < 3) drawn++;
       }
     }

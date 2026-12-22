@@ -39,6 +39,8 @@ export const ROLE = Object.freeze({
   BARKER: 24, // sells boat trips at a bridge, with a megaphone
   PLUSH: 25, // in a full plush costume (a bear, a horse, a zebra): waves, hands out leaflets
   DOVES: 26, // with white doves for photographs (variant 1: the visitor with a dove on the arm)
+  FIRE: 27, // swings burning balls on chains (the fire show of the Strelka)
+  BRASS: 28, // a player of a brass quartet (variant 1: the tuba)
 });
 
 const L = LAYOUT;
@@ -83,6 +85,7 @@ export function roleKind(role, u = 0.5) {
     case ROLE.GUITARIST:
     case ROLE.DRUMMER:
     case ROLE.SINGER:
+    case ROLE.FIRE:
       return u < 0.5 ? KIND.STUDENT : KIND.RESIDENT;
     case ROLE.BARKER:
       return u < 0.4 ? KIND.STUDENT : KIND.RESIDENT;
@@ -100,7 +103,7 @@ export function roleFemale(role, u = 0.5) {
   if (role === ROLE.BRIDE) return true;
   if (role === ROLE.GROOM) return false;
   if (role === ROLE.FISHER) return u < 0.06;
-  if (role === ROLE.DRUMMER || role === ROLE.SAXOPHONIST || role === ROLE.ACCORDIONIST) return u < 0.15;
+  if (role === ROLE.DRUMMER || role === ROLE.SAXOPHONIST || role === ROLE.ACCORDIONIST || role === ROLE.BRASS) return u < 0.15;
   if (role === ROLE.VIOLINIST) return u < 0.65;
   if (role === ROLE.BARKER) return u < 0.3;
   return undefined;
@@ -122,6 +125,17 @@ function practical(out, o, pick) {
   flags &= ~(HANDS | FEAT.WIG);
   out[o + L.FLAGS] = flags;
   out[o + L.COAT] = 0;
+}
+
+/**
+ * Put another colour on the torso (a vest, a jacket). A jacket that covers the hips keeps doing so: the hips take
+ * the new colour too, otherwise its old hem shows as a torn edge under the new top (render.js `pedLong`).
+ * @param {Float32Array} out @param {number} o offset of the record @param {number} colour as look.js `hex`
+ */
+export function wearTop(out, o, colour) {
+  const C = o + L.COL;
+  if (!(out[o + L.FLAGS] & FEAT.SKIRT) && out[C + REGION.HIPS] === out[C + REGION.TOP]) out[C + REGION.HIPS] = colour;
+  out[C + REGION.TOP] = colour;
 }
 
 /**
@@ -178,6 +192,35 @@ export function applyRole(out, o, role, rng, w) {
       res.sit = sitting;
       break;
     }
+    case ROLE.BRASS: {
+      // a quartet plays in black with white shirts, in coats when it is cold
+      practical(out, o, u);
+      out[o + L.FLAGS] &= ~(BAGS | HANDS | FEAT.HOOD | FEAT.SCARF | (cold ? 0 : HEADGEAR));
+      const suit = SUIT[Math.floor(u * SUIT.length) % SUIT.length];
+      for (const r of [REGION.TOP, REGION.UARM, REGION.FARM, REGION.HIPS, REGION.THIGH, REGION.SHIN]) out[C + r] = suit;
+      out[C + REGION.INNER] = hex('#F4F2EC');
+      out[C + REGION.SHOES] = out[C + REGION.SOLE] = hex('#0E0E0E');
+      out[C + REGION.HANDS] = cold ? hex('#1A1A1C') : out[C + REGION.SKIN];
+      res.arms = ARM.ACT + 16 * ARM.ACT;
+      res.act = w && w.variant === 1 ? ACT.SAX : ACT.BRASS;
+      break;
+    }
+    case ROLE.FIRE: {
+      // plain dark clothes that do not catch: a sleeveless top, black trousers
+      practical(out, o, u);
+      out[o + L.FLAGS] &= ~(BAGS | HANDS | FEAT.HOOD | FEAT.SCARF | FEAT.CAP | FEAT.COLLAR);
+      const black = v < 0.6 ? hex('#17161A') : hex('#3A1518');
+      for (const r of [REGION.TOP, REGION.INNER]) out[C + r] = black;
+      for (const r of [REGION.HIPS, REGION.THIGH, REGION.SHIN]) out[C + r] = hex('#141417');
+      out[C + REGION.SHOES] = out[C + REGION.SOLE] = hex('#0E0E0E');
+      out[C + REGION.UARM] = cold ? black : out[C + REGION.SKIN];
+      out[C + REGION.FARM] = cold ? black : out[C + REGION.SKIN];
+      out[C + REGION.HANDS] = out[C + REGION.SKIN];
+      out[o + L.BULK] = 0.05;
+      res.arms = ARM.ACT + 16 * ARM.ACT;
+      res.act = ACT.FIRE;
+      break;
+    }
     case ROLE.SINGER:
       out[o + L.FLAGS] &= ~BAGS;
       res.arms = ARM.CUP + 16 * ARM.GESTURE;
@@ -229,7 +272,9 @@ export function applyRole(out, o, role, rng, w) {
       break;
     }
     case ROLE.GUEST:
-      out[o + L.FLAGS] &= ~(FEAT.BACKPACK | FEAT.CUP | FEAT.HOOD | FEAT.BEANIE);
+      // (dressed up: no caps over an evening dress, no trainers under it)
+      out[o + L.FLAGS] &= ~(FEAT.BACKPACK | FEAT.CUP | (cold ? FEAT.HOOD : HEADGEAR));
+      out[C + REGION.SHOES] = out[C + REGION.SOLE] = out[o + L.FEM] > 0.5 ? (v < 0.4 ? hex('#1A1718') : v < 0.75 ? hex('#C9A98C') : hex('#8A1E2B')) : hex('#141213');
       if (out[o + L.FEM] > 0.5 && !cold) {
         const d = GUEST_DRESS[Math.floor(u * GUEST_DRESS.length) % GUEST_DRESS.length];
         out[o + L.FLAGS] |= FEAT.SKIRT;
@@ -250,7 +295,8 @@ export function applyRole(out, o, role, rng, w) {
     case ROLE.PHOTOGRAPHER:
       out[o + L.FLAGS] = (out[o + L.FLAGS] & ~(FEAT.HANDBAG | FEAT.CUP | FEAT.SKIRT)) | FEAT.BACKPACK;
       out[o + L.COAT] = 0;
-      for (const r of [REGION.TOP, REGION.UARM, REGION.FARM]) out[C + r] = hex('#1C1D20');
+      wearTop(out, o, hex('#1C1D20'));
+      for (const r of [REGION.UARM, REGION.FARM]) out[C + r] = hex('#1C1D20');
       res.arms = ARM.PHOTO + 16 * ARM.PHOTO;
       break;
     case ROLE.FISHER: {
@@ -280,7 +326,7 @@ export function applyRole(out, o, role, rng, w) {
         f = (f & ~(FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL)) | FEAT.PEAKED | FEAT.HAIR_SHORT;
       } else {
         const vest = VESTS[Math.floor(v * VESTS.length) % VESTS.length];
-        out[C + REGION.TOP] = vest;
+        wearTop(out, o, vest);
         if ((v * 7) % 1 < 0.5) {
           f |= FEAT.CAP;
           out[C + REGION.HAT] = (v * 13) % 1 < 0.5 ? vest : hex('#1E1F22');

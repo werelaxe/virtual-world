@@ -49,9 +49,9 @@ export function build(k, env) {      // k = the kit, env = see below; return the
 export function collision(c, env) {} // optional, see §8
 ```
 
-The worker also accepts an async `build`. A model with baked geometry can load just the requested
-`env.lod` there and return its `Geo`. Keep the module itself light because the city reads every
-model's metadata at startup. See the Summer Garden's `ceres/index.js` for an example.
+Keep the module light: the city reads every model's metadata at startup, on the main thread and in every worker.
+A statue sculpted for this project comes as baked files; its module exports one more function, `sculpts`, and its
+`meta` two distances, `nearTo` and `midTo`. See §11.
 
 `env`: `{ lod: 'near'|'mid'|'far', quality, seed, meta, frame, outline(osmId?), curbHeight, waterLevel, studio }`.
 `quality` is the tessellation factor of the settings (0.5 low .. 1 high .. 1.4 ultra): `g.seg()` applies it for
@@ -430,6 +430,10 @@ what the player sees of it on a square full of landmarks from 100–600 m, not o
 right silhouette, colours and cornices. `stats()` has `viewTriangles`, `nearViewTriangles` and `demoted`. The far level must keep the silhouette that identifies the
 building from across the river: domes, spires, crosses, the angel's cross. `npm run lm` prints the numbers.
 
+A sculpted statue (§11) has a budget of its own, whatever stands round it: near ≤ 60 000 triangles (≤ 26 000 on the
+low and medium presets), mid ≤ 9 000, far ≤ 1 000, and its near level only within `meta.nearTo` metres (11): further
+off there are several triangles in a pixel, which costs frames and sparkles.
+
 Shadows: while the near level is on screen, the **mid level throws the shadow** (setting «Упрощённые тени
 памятников», on in every preset but ultra), so the shadow maps draw a tenth of the triangles. Keep the mid
 level's volumes where the near ones are (same outline, heights, cornices, column axes): a mid volume that
@@ -486,7 +490,8 @@ model's ground. A step the walker climbs is at most 0.55 m.
 ## 9. What not to do
 
 - No `Math.random()`, no `Date`, no DOM, no three.js in a model: it runs in a worker.
-- No textures, no downloaded models or fonts. Geometry and the palette only.
+- No textures, no downloaded models or fonts. Geometry and the palette only. The one exception: sculpts made for this
+  project at the owner's request and baked by our own script (§11); no third-party meshes.
 - Do not draw the ground under the model, nor the generic building again; do not move `at` off the real
   footprint to make something fit.
 - Do not build a new material or a second mesh for a detail: use a kind, a pattern or a part.
@@ -504,3 +509,46 @@ time), `studio` (only in the studio). A system that draws OSM volumes from `far.
 skip `isReplaced(id)`, and should list `after: ['landmarks']` so the set exists when it builds. Worker code can
 import `isReplaced` from `src/world/landmark/replace.js` (the `landmark.setup` broadcast fills it in every
 worker before any other task).
+
+## 11. Sculpted statues
+
+A figure that the kit cannot carve well enough may be a real sculpt: a dense mesh **made for this project at the owner's
+request** and baked by our own script. No third-party meshes: nothing from a model library, no scans, nothing whose
+author is somebody else. The colour, the stone finish and the pedestal come from the kit, so that a sculpted statue and
+its carved neighbours stay one family.
+
+| part | what it does |
+|---|---|
+| `scripts/pack-statue.mjs` | bakes a GLB (or an existing level) into the levels; its header is the manual |
+| `<model folder>/sculpts/<name>.sculpt.json` | the recipe: height, regions to keep dense, triangles per level, **where the source is kept** |
+| `<name>.near.vws`, `.lite.vws`, `.mid.vws` | near on high and ultra, near on low and medium, mid; downloaded when the player comes near |
+| `<name>.far.js` | the far level as text, part of the code: nothing is downloaded at start |
+| `sculptFormat.js` | the `.vws` format, documented in its header; every length, index and checksum is verified on reading |
+| `sculpt.js` | `sculptFiles` (what a level needs) and `drawSculpt` (into a `Geo`, returns `{ level, tris, bounds }` or null) |
+| `sculptFiles.js` | the downloads: never at start, never in a worker, never an error; growing pauses after a failure |
+
+The source itself stays out of the repository (it is tens of megabytes); the recipe says who keeps it. The full
+sculpt of Ceres is kept by the owner of the project; the recipe also names the densest version in the git history.
+
+**A sculpt can always be missing.** The network may be slow, a host may refuse the file type. So a model never relies on
+it: `drawSculpt` answers null and the model draws the kit figure at that level. The system waits 2.5 s for a file, then
+shows the figure, and swaps the sculpture in when it arrives; after a failure it asks again in 5 s, 10 s … 5 min while
+the player stays near. Hosts that inflate gzip on the way are fine (`openSculpt`).
+
+To ship the next statue of the Summer Garden:
+
+1. Write `summer-garden/sculpts/<name>.sculpt.json` (copy `ceres.sculpt.json`): `height` from the dossier, `floor` half
+   the top of its pedestal, a `face` region (box in the statue's metres), `source`. A mesh in a frame of its own also
+   needs `"fit": { "yaw": 0 }`: it is scaled to `height` and put on its slab, looking along +z.
+2. `node scripts/pack-statue.mjs <recipe> --source=<mesh>.glb --cache=<scratch file>`; look at the numbers, tune, run again.
+3. In `specs.js` give the position `sculpt: '<name>'`. Keep the rest of the spec: it is the figure that stands in.
+4. A sculpted statue is a model of its own, so that its distances and downloads are its own: in `GROUPS`
+   (`statuary.js`) move its index out of its group into a new entry `{ key: '<name>', name: '…', ids: [<index>] }`, and
+   copy `summer-garden-statues-ceres.js` to `summer-garden-statues-<name>.js` with the name changed.
+5. `npx vitest run tests/landmark.baked-statues.test.js tests/summer-garden.statues.test.js` (every recipe is checked),
+   then look at it: `npm run lm -- summer-garden-statues-<name> --lod=all --views=front,three,back,detail`, and in the
+   city beside its neighbours, by day, at 23:00 and in January.
+
+In another model: `export const sculpts = (q) => sculptFiles('<name>', q, (n) => new URL(`./sculpts/${n}.vws`, import.meta.url))`
+(the bundler finds the files by exactly this form), `drawSculpt(g, env, '<name>', { far, height })` in `build`, and
+`nearTo`, `midTo` in `meta`.

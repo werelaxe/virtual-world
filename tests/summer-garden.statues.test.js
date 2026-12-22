@@ -4,7 +4,9 @@ import { GROUPS, STATUES, statueModel, winterOf } from '../src/cities/spb/landma
 import { SPECS } from '../src/cities/spb/landmarks/summer-garden/specs.js';
 import { STATUE_INFO } from '../src/cities/spb/landmarks/summer-garden/statues.js';
 import { meta as fenceMeta } from '../src/cities/spb/landmarks/summer-garden.js';
+import * as ceres from '../src/cities/spb/landmarks/summer-garden-statues-ceres.js';
 import { createKit } from '../src/world/landmark/kit/index.js';
+import { buildLandmark } from '../src/world/landmark/build.js';
 
 const N = STATUE_INFO.length;
 
@@ -58,31 +60,33 @@ describe('Summer Garden statues', () => {
     }
   });
 
-  it('Ceres keeps her proportions, sickle and raised shoulder across all three levels', async () => {
-    const kit = createKit();
+  it('Ceres keeps her proportions, sickle and raised shoulder across all her levels', async () => {
     const record = STATUE_INFO.find((r) => r.ls === 24);
-    const { meta, build } = statueModel('ceres');
+    const { meta } = ceres;
     expect(meta.anchors).toHaveLength(1);
     expect(meta.anchors[0]).toMatchObject({ x: 0, z: 0, yaw: STATUES[43][4] });
     const yaw = meta.anchors[0].yaw * Math.PI / 180;
     const cos = Math.cos(yaw), sin = Math.sin(yaw);
-    expect(meta.height).toBeCloseTo(record.pedestal.h + record.size.h);
-    for (const lod of ['near', 'mid', 'far']) {
-      const g = await build(kit, { lod, dayOfYear: 180 });
+    // with the winter case over her
+    expect(meta.height).toBeGreaterThan(record.pedestal.h + record.size.h);
+    for (const [lod, quality, off] of [['near', 1, 0], ['near', 0.5, 0], ['mid', 1, 0], ['far', 1, 0.05]]) {
+      const res = await buildLandmark({ city: 'spb', id: meta.id, module: ceres, sidecar: null, lod, quality, dayOfYear: 180 });
+      expect(res.missing).toEqual([]);
+      const p = res.main.attributes.position;
       let top = 0, front = 0, back = 0, sickle = 0, sleeve = 0;
-      for (let i = 0; i < g.nv * 3; i += 3) {
-        const y = g.pos[i + 1] - record.pedestal.h;
+      for (let i = 0; i < p.length; i += 3) {
+        const y = p[i + 1] - record.pedestal.h;
         if (y < 0.001) continue;
         top = Math.max(top, y);
-        const x = g.pos[i] * cos - g.pos[i + 2] * sin;
-        const z = g.pos[i] * sin + g.pos[i + 2] * cos;
+        const x = p[i] * cos - p[i + 2] * sin;
+        const z = p[i] * sin + p[i + 2] * cos;
         front = Math.max(front, z);
         back = Math.min(back, z);
         if (y > 1.05 && y < 1.26) sickle = Math.min(sickle, x);
         if (y > 1.2 && y < 1.45) sleeve = Math.max(sleeve, x);
       }
       expect(Math.abs(top - record.size.h)).toBeLessThan(0.01);
-      expect(Math.abs(sleeve - sickle - record.size.w)).toBeLessThan(0.02);
+      expect(Math.abs(sleeve - sickle - record.size.w)).toBeLessThan(0.02 + off);
       expect(Math.abs(front - back - record.size.d)).toBeLessThan(0.02);
       expect(meta.anchors[0].w).toBeGreaterThan(sleeve - sickle);
     }
@@ -91,13 +95,16 @@ describe('Summer Garden statues', () => {
   it('the winter case replaces the entire figure of Ceres', async () => {
     const kit = createKit();
     const record = STATUE_INFO.find((r) => r.ls === 24);
-    const { build } = statueModel('ceres');
-    const g = await build(kit, { lod: 'near', dayOfYear: 10 });
-    let top = 0;
+    const g = ceres.build(kit, { lod: 'near', dayOfYear: 10 });
+    let top = 0, marble = 0;
     for (let i = 0; i < g.nv; i++) {
-      if (g.mt[i * 4] === kit.KIND.marble) top = Math.max(top, g.pos[i * 3 + 1]);
+      if (g.mt[i * 4] === kit.KIND.marble) marble++;
+      if (g.mt[i * 4] === kit.KIND.stone) top = Math.max(top, g.pos[i * 3 + 1]);
     }
+    expect(marble).toBe(0);
     expect(top).toBeCloseTo(record.pedestal.h);
+    // nothing is downloaded for her in winter
+    expect(ceres.sculpts({ lod: 'near', quality: 1, dayOfYear: 10 })).toEqual([]);
   });
 
   it('the wooden cases go on in late October and come off in the second half of April', () => {

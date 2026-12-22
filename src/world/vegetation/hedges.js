@@ -5,9 +5,11 @@
  * subdivided box shaped in the vertex shader. Styles (classify.js `HEDGE_STYLE`):
  * - CLIPPED: privet and hawthorn cut to a box with softened top edges;
  * - TRELLIS: the Summer Garden's clipped walls (street.md §11.4, landmarks.md 3.16): the green-painted square
- *   lattice of the treillage in front, the linden a little higher behind;
+ *   lattice of the treillage, the linden behind it, through it and over its top;
  * - LILAC: the loose, lumpy lilac walls of the Field of Mars and of the squares, in flower in late May and June.
- * Deciduous: bare and see-through twigs in winter, snow on top.
+ * Deciduous: bare and see-through twigs in winter, snow on top. Close to the eye the leaves are drawn one by one
+ * (leafwall.js), the laths of the trellis stand a few centimetres in front of them; further off both melt into
+ * the even tone they have on average.
  *
  * Baskets (street.md §6.3): one or two per street lamp on the parade streets, at about 3 m, each hanging on three
  * rods from the arm of a bracket clamped round the post, from late May to the end of September. They hang on the lamp posts only: until a system draws the posts of the
@@ -31,6 +33,7 @@ import {
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { HEDGE_STRIDE } from './classify.js';
+import './leafwall.js';
 import { foliage, bedFlowers, SP } from './species.js';
 import { hashFloat } from '../../core/rng.js';
 
@@ -83,6 +86,7 @@ uniform vec3 uVegCam;
 varying vec4 vHedge; // along (m), up (m), style, seed
 varying vec3 vHedgeN;
 varying vec3 vHedgeW;
+varying vec4 vHedgeT; // the way along runs on this face (world), metres across the piece
 void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   // rows bunched towards the top, where the clipped edge is rounded (0, 1/3, 2/3, 1 -> 0, 0.61, 0.92, 1)
   p.y = 1.0 - pow(max(1.0 - p.y, 0.0), 2.3);
@@ -101,6 +105,7 @@ void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   float dist = distance(vec3(mid.x, uHedge.x + h * 0.5, mid.y), uVegCam);
   // the lattice of a trellis runs on round the end of a wall
   vHedge = vec4(along + abs(n.x) * (p.z + 0.5) * w + iHB.w * 50.0, p.y * h, style, iHB.w);
+  vHedgeT = vec4(1.0, 0.0, 0.0, 0.0);
   op = vec3(mid.x, -100.0, mid.y);
   on = n;
   if (dist > uHedge.z) return;
@@ -117,6 +122,8 @@ void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   } else {
     // clipped: small leafy relief, softened top edges
     bump = (vwNoise2(vec2(along * 3.0 + seed, up * 3.0)) - 0.5) * 0.06;
+    // the linden of a trellis wall bulges out over the top of its lattice
+    if (style > 0.5) across *= 1.0 + 0.13 * smoothstep(1.4, 2.0, up);
     float r = 0.18 * min(h, w);
     float e = smoothstep(h - r, h, up);
     across *= 1.0 - 0.25 * e * e;
@@ -128,10 +135,11 @@ void hedgePlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   on = normalize(nw + vec3(0.0, 0.15, 0.0));
   vHedgeN = on;
   vHedgeW = op;
+  vHedgeT = vec4(abs(n.x) > 0.5 ? vec3(s.x, 0.0, s.y) : vec3(t.x, 0.0, t.y), across);
 }
 `;
 
-const HEDGE_FRAG = /* glsl */ `
+const HEDGE_FRAG_HEAD = /* glsl */ `
 #include <vw_noise>
 uniform vec4 uHedgeSeason; // leaves (0 bare .. 1 full), turned, lilac flowers, snow
 uniform vec4 uHedge;
@@ -139,60 +147,136 @@ uniform vec3 uVegCam;
 varying vec4 vHedge;
 varying vec3 vHedgeN;
 varying vec3 vHedgeW;
+varying vec4 vHedgeT;
 float vHedgeDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+`;
+
+/** What of a hedge throws a shadow: all of it, less the gaps between the bare twigs of an open hedge in winter. */
+const HEDGE_DEPTH_FRAG = /* glsl */ `
+${HEDGE_FRAG_HEAD}
+bool hedgeCasts() {
+  float d = distance(vHedgeW, uVegCam);
+  if (vHedgeDither(gl_FragCoord.xy) < smoothstep(uHedge.y, uHedge.z, d)) return false;
+  bool trellis = vHedge.z > 0.5 && vHedge.z < 1.5;
+  if (!trellis && uHedgeSeason.x < 0.5 && vwNoise3(vHedgeW * 41.0 + 9.0) < 0.3 && vwNoise3(vHedgeW * 5.5) < 0.5) return false;
+  return true;
+}
+`;
+
+const HEDGE_FRAG = /* glsl */ `
+${HEDGE_FRAG_HEAD}
+#include <vw_veg_leafwall>
+vec3 hedgeNrm; // the normal of the leaf or lath, world
+float hedgeRough;
 bool hedgeSurface(out vec3 col) {
   float d = distance(vHedgeW, uVegCam);
   if (vHedgeDither(gl_FragCoord.xy) < smoothstep(uHedge.y, uHedge.z, d)) return false;
   vec3 wp = vHedgeW;
+  vec3 N = normalize(vHedgeN);
+  vec3 T = normalize(vHedgeT.xyz + vec3(1e-5, 0.0, 0.0));
+  vec3 V = (uVegCam - wp) / max(d, 0.05);
   float n1 = vwNoise3(wp * 5.5);
   float n2 = vwNoise3(wp * 17.0 + 3.0);
   // leaf-sized grain, calmed with distance so it does not shimmer
   float n3 = mix(vwNoise3(wp * 41.0 + 9.0), 0.5, smoothstep(12.0, 45.0, d));
-  float leafy = n1 * 0.5 + n2 * 0.3 + n3 * 0.2;
+  float slow = vwNoise3(wp * 0.55 + 1.7);
   float style = vHedge.z;
-  vec3 green = style > 1.5 ? vec3(0.06, 0.13, 0.035) : vec3(0.1, 0.24, 0.04); // clipped #5E8F3A (street.md §12)
-  vec3 autumn = vec3(0.35, 0.22, 0.04);
-  vec3 twig = vec3(0.085, 0.07, 0.058);
-  float leaves = uHedgeSeason.x;
   bool trellis = style > 0.5 && style < 1.5;
-  // the leaves thin out leaf by leaf (a fine speckle of twigs, no bald blotches)
-  bool leaf = n2 * 0.45 + n3 * 0.45 + n1 * 0.1 > 1.0 - leaves * 1.05;
-  if (leaf) {
-    // the whole wall turns together, a little ahead here and behind there, leaf by leaf at the edge of the change
-    float turned = clamp((uHedgeSeason.y * 1.25 - 0.12 + (vwNoise3(wp * 0.6 + 1.7) - 0.5) * 0.45 + (n3 - 0.5) * 0.35) * smoothstep(0.0, 0.12, uHedgeSeason.y), 0.0, 1.0);
-    col = mix(green, autumn, turned) * (0.5 + 0.75 * leafy) * (0.7 + 0.6 * n3);
-    // lilac panicles in late May and June
-    if (style > 1.5 && uHedgeSeason.z > 0.0 && vwNoise3(wp * 3.2 + 7.0) > 1.0 - 0.45 * uHedgeSeason.z && vHedge.y > 0.9)
-      col = vec3(0.3, 0.17, 0.42) * (0.7 + 0.6 * n2);
+  bool lilac = style > 1.5;
+  float leaves = uHedgeSeason.x;
+  bool roof = abs(N.y) > 0.6;
+  // metres on the face: along the wall and up it (or across its top)
+  vec2 uv = vec2(vHedge.x, roof ? vHedgeT.w : vHedge.y);
+  vec3 B = roof ? vec3(-T.z, 0.0, T.x) : vec3(0.0, 1.0, 0.0);
+  float fw = clamp(max(fwidth(uv.x), fwidth(uv.y)), 1e-5, 1.0);
+  float cell = lilac ? 0.065 : 0.038;
+  float close = lwNear(fw, cell);
+  // clumps and hollows of the clipped shoots
+  float lump = n1 * 0.6 + slow * 0.4;
+  hedgeNrm = N;
+  hedgeRough = 0.9;
+
+  // the share of the leaves that is on the twigs
+  float full = clamp(leaves * 1.12 - 0.05 + (lump - 0.5) * 0.16, 0.0, 1.0);
+  // what a leaf looks like: dark old leaves, bright young ones, lightest on top where the shears go every month
+  float top = trellis ? smoothstep(2.05, 2.6, vHedge.y) : smoothstep(0.55, 1.0, vHedge.y / 1.2) * 0.6;
+  vec3 dark = lilac ? vec3(0.035, 0.085, 0.024) : (trellis ? vec3(0.036, 0.092, 0.02) : vec3(0.055, 0.135, 0.026));
+  vec3 light = lilac ? vec3(0.08, 0.17, 0.045) : (trellis ? vec3(0.112, 0.225, 0.04) : vec3(0.135, 0.29, 0.05));
+  vec3 autumn = mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n2);
+  vec3 twig = vec3(0.085, 0.07, 0.058);
+
+  vec4 leaf;
+  float hit = 1.0;
+  if (close > 0.0) hit = lwLeaves(uv, cell, full, 0.75, leaf);
+  // the wall turns together, a little ahead here and behind there, leaf by leaf at the edge of the change
+  float own = close > 0.0 ? mix(n3, leaf.w, close) : n3;
+  float turned = clamp((uHedgeSeason.y * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (own - 0.5) * 0.7) * smoothstep(0.0, 0.12, uHedgeSeason.y), 0.0, 1.0);
+  // from afar: the tone of the leaves and of the shade between them
+  float tone = clamp(0.32 + 0.3 * top + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.6, 0.0, 1.0);
+  vec3 farLeaf = mix(mix(dark, light, tone), autumn, turned) * (0.5 + 0.6 * lump) * (0.62 + 0.5 * n3);
+  vec3 farTwig = twig * (0.4 + 0.7 * n3) * (0.75 + 0.4 * n1);
+  vec3 farCol = mix(farTwig, farLeaf, full);
+  bool farGap = !trellis && leaves < 0.5 && n3 < 0.3 && n1 < 0.5;
+  if (close > 0.0) {
+    vec3 c;
+    if (hit > 0.75) {
+      c = mix(mix(dark, light, clamp(leaf.w * leaf.w * 0.95 + 0.32 * top, 0.0, 1.0)), autumn * (0.75 + 0.5 * leaf.w), turned);
+      c *= leaf.z * (0.62 + 0.62 * lump) * 1.12;
+      hedgeRough = 0.72;
+    } else if (hit > 0.25) c = twig * (0.55 + 0.7 * leaf.z);
+    else c = mix(vec3(0.02, 0.017, 0.013), dark * 0.3, full);
+    // the top of the wall ends in leaves, not in an edge (the back of the far face behind a gap is not drawn)
+    float edge = trellis ? 2.65 - 0.09 : 1e3;
+    if (close > 0.5 && !roof && hit < 0.25 && vHedge.y > edge - 0.05 * n2) return false;
+    if (close > 0.5 && dot(V, N) < -0.02) return false;
+    if (hit < 0.25 && farGap) return false;
+    col = mix(farCol, c, close);
+    hedgeNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.85 * close * step(0.25, hit));
   } else {
-    // a clipped hedge in winter is a dense mat of fine grey-brown twigs; small gaps show through it (not in the
-    // Summer Garden walls, where the lattice stands in front)
-    if (!trellis && leaves < 0.5 && n3 < 0.3 && n1 < 0.5) return false;
-    col = twig * (0.45 + 0.9 * n3) * (0.8 + 0.4 * n1);
+    if (farGap) return false;
+    col = farCol;
   }
-  // the treillage of the Summer Garden (landmarks.md §3.16): a green-painted lattice of upright and level laths,
-  // a square mesh, about 2.2 m high on posts with a foot rail and a cap rail, in front of the clipped linden that
-  // stands a little higher behind it
-  if (trellis && vHedge.y < 2.2 && abs(vHedgeN.y) < 0.6) {
-    float cell = 0.27;
-    float fw = clamp(max(fwidth(vHedge.x), fwidth(vHedge.y)), 1e-4, 1.0);
-    vec2 dl = (0.5 - abs(fract(vHedge.xy / cell) - 0.5)) * cell;
-    vec2 ml = 1.0 - smoothstep(vec2(0.017 - fw * 0.7), vec2(0.017 + fw * 0.7), dl);
-    float lath = max(ml.x, ml.y);
-    float dp = (0.5 - abs(fract(vHedge.x / 2.16) - 0.5)) * 2.16;
-    float post = 1.0 - smoothstep(0.05 - fw, 0.05 + fw, dp);
-    float rail = max(1.0 - smoothstep(0.12 - fw, 0.12 + fw, vHedge.y), smoothstep(2.1 - fw, 2.1 + fw, vHedge.y));
-    // a mesh finer than a pixel is an even veil over the leaves, not noise
-    lath = mix(lath, 0.2, smoothstep(0.25, 0.8, fw / cell));
-    float wood = max(max(lath, post), rail);
-    // in summer the linden pushes a leaf through the lattice here and there
-    if (leaves > 0.5 && n2 * 0.6 + n3 * 0.4 > 0.78 && post + rail < 0.5) wood *= 0.3;
-    vec3 paint = vec3(0.05, 0.14, 0.075) * (0.85 + 0.3 * n2);
-    // the leaves behind the lattice stand in its shade
-    col = mix(col * (0.62 + 0.3 * leaves), paint, wood);
+  // lilac panicles in late May and June
+  if (lilac && uHedgeSeason.z > 0.0 && vwNoise3(wp * 3.2 + 7.0) > 1.0 - 0.45 * uHedgeSeason.z && vHedge.y > 0.9)
+    col = vec3(0.3, 0.17, 0.42) * (0.7 + 0.6 * n2);
+
+  // the treillage of the Summer Garden (landmarks.md §3.16): a green-painted lattice of upright and level laths, a
+  // square mesh on posts, in front of the clipped linden, which pushes through it in clumps and hangs over its top
+  if (trellis && !roof && vHedge.y < 2.3) {
+    float mesh = 0.18;
+    // the laths stand clear of the leaves: seen from the side they slide over them, and they throw a shade
+    float nv = max(dot(V, N), 0.22);
+    vec2 slide = vec2(dot(V, T), V.y) / nv * 0.035;
+    vec2 lp = vec2(uv.x + slide.x, vHedge.y + slide.y);
+    float veil = smoothstep(0.2, 0.75, fw / mesh); // a mesh finer than a pixel is an even tone, not noise
+    vec2 m = lwLath(lp, mesh, 0.0125, fw);
+    float pd = (0.5 - abs(fract(lp.x / 2.16) - 0.5)) * 2.16;
+    float post = 1.0 - smoothstep(0.036 - fw, 0.036 + fw, pd);
+    float rail = 1.0 - smoothstep(0.03 - fw, 0.03 + fw, abs(lp.y - 2.2));
+    float lath = mix(max(m.x, m.y), 0.24, veil);
+    float below = 1.0 - smoothstep(2.2, 2.2 + 0.03 + fw, lp.y);
+    float wood = max(max(lath * below, post * below), rail);
+    // leaves in front of the lattice: clumps here and there, nearly all of it under the top
+    float over = full * clamp((vwNoise2(uv * vec2(0.75, 0.95) + 31.0) - 0.5) * 2.3 + 0.1 + 1.25 * smoothstep(1.15, 2.05, vHedge.y), 0.0, 1.0);
+    float front = close > 0.0 ? mix(over, step(leaf.w, over) * step(0.75, hit), close) : over;
+    wood *= 1.0 - front;
+    vec2 ms = lwLath(lp - vec2(0.02, -0.03), mesh, 0.02, fw + 0.008);
+    float shade = mix(max(ms.x, ms.y), 0.24, veil) * (1.0 - front) * below;
+    col *= 1.0 - 0.45 * shade;
+    col *= 1.0 - 0.22 * (1.0 - front) * below; // and the leaves behind it get less of the sky
+    vec3 paint = vec3(0.046, 0.135, 0.06) * (0.8 + 0.3 * n2 + 0.2 * vwNoise2(vec2(lp.x * 3.0, lp.y * 3.0)));
+    paint *= 1.0 - 0.3 * max(post, rail); // the timbers are thicker and older coats of paint show darker on them
+    // the laths are planed square: their edges catch the light
+    vec2 e = (fract(lp / mesh + 0.5) - 0.5) * mesh / 0.0125;
+    vec2 bev = smoothstep(vec2(0.45), vec2(1.0), abs(e)) * sign(e) * (1.0 - veil) * (1.0 - smoothstep(0.003, 0.012, fw));
+    vec3 wn = m.x > m.y ? N - T * bev.x * 0.7 : N - B * bev.y * 0.7;
+    col = mix(col, paint, wood);
+    hedgeNrm = normalize(mix(hedgeNrm, wn, wood));
+    hedgeRough = mix(hedgeRough, 0.75, wood);
   }
   float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
   col = mix(col, vec3(0.86, 0.88, 0.92), snow * 0.9);
+  hedgeNrm = normalize(mix(hedgeNrm, N, snow));
   return true;
 }
 `;
@@ -231,7 +315,8 @@ export class Hedges {
       fragmentHeader: HEDGE_FRAG,
       fragment: {
         map_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; diffuseColor.rgb = hc; }' },
-        normal_fragment_begin: { after: 'normal *= faceDirection;' },
+        roughnessmap_fragment: { after: 'roughnessFactor = hedgeRough;' },
+        normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(hedgeNrm, 0.0)).xyz);' },
       },
     });
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
@@ -240,8 +325,8 @@ export class Hedges {
       uniforms,
       vertexHeader: HEDGE_VERT + '\nvec3 hedgeP; vec3 hedgeN;',
       vertex: { begin_vertex: { after: 'hedgePlace(position, normal, hedgeP, hedgeN); transformed = hedgeP;' } },
-      fragmentHeader: HEDGE_FRAG,
-      fragment: { clipping_planes_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; }' } },
+      fragmentHeader: HEDGE_DEPTH_FRAG,
+      fragment: { clipping_planes_fragment: { after: 'if (!hedgeCasts()) discard;' } },
     });
     this.capacity = 0;
     this.count = 0;

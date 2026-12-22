@@ -372,7 +372,7 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     // the dog and the lead are drawn with the walker: two things per dog
     const things = {};
     D.draw({ put: (kind) => (things[kind] = (things[kind] || 0) + 1) }, 1e6);
-    const drawn = (things.dog || 0) + (things.dogSit || 0);
+    const drawn = (things.dog || 0) + (things.dogSmall || 0) + (things.dogSit || 0);
     expect(drawn).toBeGreaterThanOrEqual(D.n * 0.7);
     expect(drawn).toBeLessThanOrEqual(D.n);
     // the lead is a thin line: drawn within 70 m

@@ -62,6 +62,8 @@ export const ACT = {
   LEAD: 13,
   BOUQUET: 14,
   DRUM: 15,
+  FIRE: 16,
+  BRASS: 17,
 };
 
 /** The sitting-channel value of a low seat `h` metres above the feet (0.45 and more is a chair). */

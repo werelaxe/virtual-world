@@ -10,6 +10,8 @@
  * Corinthian pilasters of pink Tivdia marble `#B58D86` with white capitals; vases on the parapet. On the court
  * side an attic with a clock and two statues [S:W]. Heights [E]: cornice 20.5 m, parapet to 22 m.
  */
+import { trubetskoy } from '../../../world/landmark/ext/equestrian/trubetskoy.js';
+
 const ID = -969622;
 const PLINTH = 0.5, G = 7.0, U1 = 7.0, U2 = 5.5;
 const WALL = PLINTH + G + U1 + U2; // 20
@@ -122,21 +124,29 @@ export function build(k, env) {
   return g;
 }
 
-/** Alexander III by Trubetskoy: a heavy rider on a massive short-legged horse standing square, head down. */
+/** Alexander III by P. Trubetskoy (ext/equestrian/trubetskoy.js) on the low granite block he has had here since 1994. */
 function alexander(g, k) {
   g.push().at(ALEX.x, 0, ALEX.z).rotY(-90);
-  g.mat(k.mat(k.KIND.polished, '#8E4A45'));
-  g.box({ w: 2.6, h: 2.4, d: 5.6 });
-  g.mat(k.M.statueBronze);
-  g.push().at(0, 2.4, 0);
-  if (g.far) {
-    g.box({ w: 1.0, h: 2.2, d: 3.6 });
-    g.box({ w: 0.8, h: 1.4, d: 0.8, y: 2.2, z: -0.2 });
-  } else {
-    g.scale(1.25, 1, 1.0);
-    // the emperor heavy and still, in the long uniform coat with the fur cap, the full beard
-    g.rider({ h: 2.0, pose: { base: 'stand', neck: -25 }, rider: { robe: 'coat', coatLen: 0.32, fur: true, headdress: 'cap', beard: 'long', hair: 'short', build: 'heroic', detail: 'high', seed: 29 } });
-  }
+  // a step, a battered die, a thin top course: dark brown-grey granite
+  g.mat(k.mat(k.KIND.stone, '#76686A'));
+  g.box({ w: 2.75, h: 0.2, d: 4.3 });
+  const wall = (y0, y1, a0, b0, a1, b1) => {
+    if (g.far) return g.box({ w: a0 + a1, h: y1 - y0, d: b0 + b1, y: y0 });
+    const q = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+    for (let i = 0; i < 4; i++) {
+      const [u, v] = q[i], [s, t] = q[(i + 1) % 4];
+      const n = i === 0 ? [0, 0.12, 1] : i === 1 ? [1, 0.12, 0] : i === 2 ? [0, 0.12, -1] : [-1, 0.12, 0];
+      const l = Math.hypot(...n), c = [[u * a0, y0, v * b0], [s * a0, y0, t * b0], [s * a1, y1, t * b1], [u * a1, y1, v * b1]].map((p) => g.vert(p[0], p[1], p[2], n[0] / l, n[1] / l, n[2] / l));
+      g.tri(c[0], c[1], c[2]);
+      g.tri(c[0], c[2], c[3]);
+    }
+    return g;
+  };
+  wall(0.2, 0.72, 1.14, 1.9, 0.98, 1.72);
+  g.box({ w: 2.0, h: 0.22, d: 3.48, y: 0.72 });
+  g.mat(k.mat(k.KIND.patina, '#4C5A50')).flood(1.2);
+  g.push().at(0, 0.94, 0);
+  trubetskoy(g);
   g.pop();
   g.pop();
 }
@@ -146,5 +156,5 @@ export function collision(c, env) {
   c.ring(ring, 0, CORNICE);
   for (const h of holes) c.ring(h, 0, CORNICE, { inside: true });
   c.floor(ring, CORNICE + 0.3, holes);
-  c.box({ x: ALEX.x, z: ALEX.z, w: 5.6, d: 2.6, deg: -90, y0: 0, y1: 2.4 });
+  c.box({ x: ALEX.x, z: ALEX.z, w: 2.4, d: 3.9, deg: -90, y0: 0, y1: 0.94 });
 }

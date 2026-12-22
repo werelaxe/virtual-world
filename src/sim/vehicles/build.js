@@ -10,7 +10,8 @@
  * the vertex shader can turn and steer them.
  *
  * Vertex code: `MAT.* + 16 * wheel`, wheel 0 = not a wheel, 1 front left, 2 front right, 3 rear left,
- * 4 rear right (left = -X in the body frame, which faces -Z).
+ * 4 rear right (left = -X in the body frame, which faces -Z), 5 and 6 the axle `TANDEM` behind the rear one.
+ * Motorcycles, the city's working machines and the coaches are made by `special.js` on the same terms.
  *
  * ```js
  * const lods = buildAllLods();            // [{ name, perType: [{ pos, nrm, code, tris }] }, ...]
@@ -18,6 +19,7 @@
  * ```
  */
 import { BODY, MAT, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
+import { buildSpecial } from './special.js';
 import { roundedBox } from './shapes.js';
 
 /**
@@ -799,9 +801,25 @@ function extras(soup, b, info) {
       soup.box(-0.5, b.rw * 0.85, z0, 0.5, yTop, z1, MAT.UNDER, 'py');
       soup.box(-b.hw + 0.12, 0.42, z0 + 0.3, -b.hw + 0.5, 0.82, z0 + 1.1, MAT.CHROME, 'py');
       soup.box(-b.hw + 0.08, 0.45, b.L / 2 - 0.12, b.hw - 0.08, 0.6, b.L / 2 - 0.04, MAT.TRIM);
+      // the lamp clusters under the box (the shader paints the tail lamps on them)
+      const [ty, th, tx0, tx1] = b.lamps.tail;
+      for (const s of [-1, 1]) {
+        const xa = s * (tx0 - 0.04);
+        const xb = s * (tx1 + 0.03);
+        soup.box(Math.min(xa, xb), ty - th - 0.02, b.L / 2 - 0.14, Math.max(xa, xb), ty + th + 0.02, b.L / 2 - 0.05, MAT.TRIM);
+      }
     }
   }
 }
+
+/** The lofted shell of a definition, both halves (for special.js: the cab of a truck, a coach). */
+function shell(soup, b, lod) {
+  const info = bodyInfo(b);
+  if (lod.round) info.rounds = topRounding(b);
+  soup.mirrorFrom(loftBody(soup, b, info, lod));
+}
+
+const KIT = Object.freeze({ wheel, shell });
 
 /** Dark quad on the ground under the body: reads as the contact shadow. */
 function underShadow(soup, b) {
@@ -860,7 +878,9 @@ export function buildBody(b, lod) {
   const info = bodyInfo(b);
   if (lod.round) info.rounds = topRounding(b);
   const soup = new Soup();
-  if (lod.box) {
+  if (b.build) {
+    buildSpecial(soup, b, lod, KIT);
+  } else if (lod.box) {
     farBox(soup, b, info);
   } else {
     const from = loftBody(soup, b, info, lod);

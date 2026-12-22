@@ -10,6 +10,8 @@
  * - the test city `_test`: street level at noon, from the air at dusk on the low preset, a landmark given in
  *   the URL hash at night, a session with `?systems=` and nothing but the sky;
  * - the in-page self-test of the core services (scripts/selftest.browser.js);
+ * - Saint Petersburg, the sculpted Ceres in the Summer Garden (landmarks, sky and post-processing only): her files are
+ *   found under the URLs of the build, and she is on screen at her near level;
  * - every city listed in public/data/cities.json that has a manifest: spawn point and a view from the air.
  * A pose fails on an uncaught page error, a console error, a failed request, a failed or disabled system, a
  * failed boot, or when the world is still loading after the timeout. Screenshots go to .shots/check/.
@@ -63,6 +65,18 @@ const poses = [
     },
   },
 ];
+
+// A sculpted statue: its levels are files of their own, whose URLs only a build makes.
+if (existsSync(path.join(ROOT, 'public', 'data', 'spb', 'manifest.json'))) {
+  poses.push({
+    name: 'spb-summer-garden-ceres',
+    url: { city: 'spb', pos: '59.946342,30.334708,1.8', look: '53,4', time: 13, day: 172, systems: 'landmarks,sky,post,player' },
+    timeout: 300,
+    evalJs: `const lm = ctx.world.landmarks, c = lm.get('summer-garden-statues-ceres'), s = lm.stats();
+      return { shown: c.shown, tris: c.nearTris, missing: s.missing, failed: s.failed };`,
+    expect: ({ evalResult: v }) => (v && v.shown === 'near' && v.tris > 50000 && !v.missing && !v.failed ? null : `the sculpted Ceres is not there: ${JSON.stringify(v)}`),
+  });
+}
 
 // Real cities, when their data has been baked.
 try {

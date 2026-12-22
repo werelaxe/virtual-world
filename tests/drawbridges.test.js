@@ -9,17 +9,20 @@ import {
 } from '../src/world/bridges/schedule.js';
 import {
   DRAW_DECKS, drawDeck, drawLeaves, allLeaves, leafRest, leafDepth, leafPoint, leafPlan, leafHeightAt, leafRect, leafAngle,
-  TAIL, BARRIER_AHEAD, ROOT_DEPTH, TOE_DEPTH,
+  TAIL, BARRIER_AHEAD, ROOT_DEPTH, TOE_DEPTH, PIT_DEPTH,
 } from '../src/world/bridges/draw.js';
 import { buildLeaf, barrierLines, lampStations, drawStyle, END_POST, PIT_WALL } from '../src/world/bridges/leaf.js';
 import { buildBridges, tableSpans } from '../src/world/bridges/build.js';
 import { wholeDeck, bridgeStyle } from '../src/world/bridges/types.js';
-import { clipRingToConvex, SLIDE_FROM } from '../src/world/bridges/leaves.js';
-import { drawUniforms, leafCarryExt, gapCutExt, MAX_CARRIED, MAX_GAPS } from '../src/world/bridges/leafShader.js';
+import { clipRingToConvex, moveWalker, SLIDE_FROM } from '../src/world/bridges/leaves.js';
+import { drawUniforms, leafCarryExt, gapCutExt, leafPointUniforms, LEAF_POINT_GLSL, MAX_CARRIED, MAX_GAPS } from '../src/world/bridges/leafShader.js';
 import { leaf as leafTask } from '../src/workers/tasks/drawbridge.js';
 import { deckProfile } from '../src/world/bridges.js';
 import { pointAtPolyline } from '../src/core/geo.js';
 import { KIND } from '../src/world/embankments/patterns.js';
+import { LampLight } from '../src/world/lamps/light.js';
+import { LIGHT_STRIDE } from '../src/world/lamps/catalog.js';
+import { BRIDGE as LOMONOSOV } from '../src/cities/spb/landmarks/lomonosov-bridge.js';
 
 const JULY = 200;
 const hm = (h, m) => h + m / 60;
@@ -569,6 +572,32 @@ describe('decks cut by a tile border', () => {
     expect(wholeDeck({ n: 'Аничков мост', L: 65.41 })).toBe(null);
   }, 60000);
 
+  it('Lomonosov Bridge: the piers stand with the river, under the platforms of its pavilions', () => {
+    const tile = loadTile(4, -5);
+    expect(tile, 'tile 4_-5').toBeTruthy();
+    const res = buildBridges(tile, { i: 4, j: -5, tileSize: T, curbHeight: CURB, waterLevel: WATER, lod: 'near' });
+    const info = res.bridges.find((b) => b.n === LOMONOSOV.name);
+    const { skew } = bridgeStyle({ n: LOMONOSOV.name, k: 'road', L: info.L, wt: 1 }, 'Фонтанка', 50, 15);
+    expect(info.spans.length).toBe(3);
+    expect(info.piers.length).toBe(2);
+    LOMONOSOV.platforms.forEach((pl, k) => {
+      // the middle of the outer edge of the platform, followed along the skew to the axis
+      const s = (pl[1][0] + pl[2][0]) / 2;
+      const d = (pl[1][1] + pl[2][1]) / 2;
+      const at = s - skew * d;
+      const p = info.piers[k % 2];
+      expect(Math.abs(at - (p.a + p.b) / 2), `platform ${k}`).toBeLessThan(0.7);
+      // and there is granite of the pier in the river outside the edge of the deck, beside that platform
+      const [ux, uy] = LOMONOSOV.u;
+      const e = LOMONOSOV.a[0] + ux * s - uy * d * 1.02 - 4 * T;
+      const n = LOMONOSOV.a[1] + uy * s + ux * d * 1.02 + 5 * T;
+      let best = Infinity;
+      const P = res.mesh.attributes.position;
+      for (let v = 0; v < P.length; v += 3) if (P[v + 1] < WATER) best = Math.min(best, Math.hypot(P[v] - e, -P[v + 2] - n));
+      expect(best).toBeLessThan(2.5);
+    });
+  }, 60000);
+
   it('only Palace Bridge has trusses with an open lattice', () => {
     for (const sp of DRAW_SPANS) expect(drawStyle(sp.name).lattice, sp.name).toBe(sp.name === 'Дворцовый мост');
     expect(bridgeStyle({ n: 'Аничков мост', k: 'road', L: 50, wt: 1 }, 'Фонтанка', 40, 38).lattice).toBe(false);
@@ -600,6 +629,74 @@ describe('runtime helpers', () => {
     expect(SLIDE_FROM).toBeLessThan(LEAF_ANGLE / 3);
   });
 
+  it('lets nobody stand on a rising leaf: he slides to the pivot and is set down behind the pit', () => {
+    for (const l of allLeaves(CURB, WATER)) {
+      for (const c of [0, l.hw - 1]) {
+        for (const start of [-l.tail + 0.4, -0.3, 1, l.len / 2, l.len - 0.5]) {
+          const pos = { x: l.px + l.dx * start - l.dz * c, y: l.py + leafRest(l, start, CURB), z: l.pz + l.dz * start + l.dx * c };
+          const dt = 1 / 30;
+          let down = null;
+          for (let t = 0; t < 240 && down === null; t += dt) {
+            // the four minutes of the rise
+            const angle = leafAngle(drawOpening(l.name, DRAW_TIMES[l.name][0][0] + t / 3600, 190));
+            // his feet follow the ground: the raised roadway where there is one
+            const y = leafHeightAt(l, pos.x, pos.z, angle, CURB);
+            if (Number.isFinite(y)) pos.y = y;
+            if (moveWalker(l, angle, pos, dt, CURB) === 2) down = t;
+          }
+          expect(down, `${l.name} ${l.k} from a=${start}`).not.toBe(null);
+          expect(down).toBeLessThan(200);
+          const a = (pos.x - l.px) * l.dx + (pos.z - l.pz) * l.dz;
+          expect(a, 'behind the pit, before the barrier').toBeCloseTo(-l.tail - 1.4, 6);
+          expect(a).toBeGreaterThan(-BARRIER_AHEAD);
+          expect(pos.y).toBeCloseTo(l.py + leafRest(l, a, CURB), 6);
+          expect(moveWalker(l, LEAF_ANGLE, pos, dt, CURB)).toBe(0);
+        }
+      }
+      // somebody on the floor of the pit comes back up; a swimmer under the leaf and the deck behind are let be
+      const at = (a, y) => ({ x: l.px + l.dx * a, y, z: l.pz + l.dz * a });
+      if (l.tail > 0) expect(moveWalker(l, LEAF_ANGLE, at(-l.tail / 2, l.py - PIT_DEPTH), 0.03, CURB)).toBe(2);
+      expect(moveWalker(l, LEAF_ANGLE, at(l.len / 2, WATER), 0.03, CURB)).toBe(0);
+      expect(moveWalker(l, 0, at(1, l.py), 0.03, CURB)).toBe(0);
+    }
+  });
+
+  it('puts the lamps of a raised leaf out of the ground light map, and draws the map again', () => {
+    let draws = 0;
+    const renderer = new Proxy({ autoClear: true }, {
+      get: (o, k) => (k in o ? o[k] : k === 'render' ? () => draws++ : k === 'getClearColor' ? (c) => c : () => 0),
+      set: () => true,
+    });
+    const LL = new LampLight({ env: { uniforms: { uLampsOn: { value: 1 } } }, world: {}, renderer }, { fine: 64, coarse: 64 });
+    const leaf = drawLeaves('Дворцовый мост', CURB, WATER)[0];
+    const on = { x: leaf.px + leaf.dx * 10, z: leaf.pz + leaf.dz * 10 };
+    const off = { x: leaf.px - leaf.dx * 10, z: leaf.pz - leaf.dz * 10 };
+    // x, y, z, R, I, light, on, spare: as place.js writes them
+    const lights = new Float32Array(2 * LIGHT_STRIDE);
+    [on, off].forEach((p, k) => lights.set([p.x, 9, p.z, 26, 155, 0, 0.1], k * LIGHT_STRIDE));
+    const cam = { x: leaf.px, y: 5, z: leaf.pz };
+    LL.update(cam, [{ lights, rays: null }], 1);
+    expect(LL.stats.lights0).toBe(2);
+    const d0 = draws;
+    LL.update(cam, [{ lights, rays: null }], 1);
+    expect(draws, 'nothing changed: nothing drawn').toBe(d0);
+    LL.setMask((x, z) => (Math.hypot(x - on.x, z - on.z) < 1 ? 0 : 1));
+    LL.update(cam, [{ lights, rays: null }], 1);
+    expect(draws).toBeGreaterThan(d0);
+    expect(LL.stats.lights0).toBe(1);
+    LL.setMask(null);
+    LL.update(cam, [{ lights, rays: null }], 1);
+    expect(LL.stats.lights0).toBe(2);
+  });
+
+  it('turns the lanterns that stand on a leaf with it in the glow sprites', () => {
+    const env = { uniforms: {} };
+    const u = leafPointUniforms(env);
+    drawUniforms(env);
+    expect(u.uDrawLeafP).toBe(env.uniforms.uDrawLeafP);
+    expect(LEAF_POINT_GLSL).toContain('vec3 drawLeafPoint(vec3 p)');
+  });
+
   it('shares one set of uniforms between everything a leaf carries', () => {
     const env = { uniforms: {} };
     const u = drawUniforms(env);
@@ -618,6 +715,9 @@ describe('runtime helpers', () => {
     const text = (e) => JSON.stringify([e.vertexHeader, e.vertex, e.fragmentHeader, e.fragment]);
     expect(text(inst)).toContain('USE_INSTANCING');
     expect(text(cut)).toContain('discard');
+    // what turns with the leaf turns its normal too: the street decals drop fragments that face away
+    for (const e of [carry, inst]) expect(text(e)).toContain('vNormal = mat3(viewMatrix) * dlN');
+    expect(leafCarryExt(env, false, false).fragment.emissivemap_fragment).toBe(undefined);
     // no unguarded division or normalisation of a possibly zero vector in what is added to foreign shaders
     for (const e of [carry, inst, cut]) expect(text(e)).not.toMatch(/normalize\(\s*vec3\(0/);
   });

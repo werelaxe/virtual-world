@@ -30,6 +30,9 @@
  * - `bottom`: optional `[u, y]` points of the underside where it is not `gc` (the box of a truck).
  * - `width`: optional `[u, hw]` points where the half width changes along the body (cab narrower than box).
  * - `extras`: geometry added on top: `taxiSign`, `lightBar`, `chassis`, `roofRails`.
+ * - `build`: the body is not a lofted car but made by this builder of `special.js` (motorcycles, working machines,
+ *   coaches); the shape parameters above then only feed the shader (lamps, plates) and the wheels. `wx`: lateral
+ *   position of the wheels where it is not at the sides; `tandem`: a second rear axle `TANDEM` behind the first.
  */
 
 /** Material codes of the vehicle geometry (low 4 bits of the vertex code). */
@@ -46,7 +49,25 @@ export const MAT = Object.freeze({
   CARGO: 9,
   PLATE: 10,
   HANDLE: 11,
+  /** The second colour of the look (`accent`), plain: no lamps, no door gaps. */
+  ACCENT: 12,
+  /** ... and fixed colours of the same plain surface (a fraction tells them apart in the shader). */
+  SKIN: 12 + 1 / 16,
+  WHITE: 12 + 2 / 16,
+  YELLOW: 12 + 3 / 16,
+  SHIRT: 12 + 4 / 16,
+  RED: 12 + 5 / 16,
+  ALU: 12 + 6 / 16,
+  /** Amber beacon (flashes with `LIGHTS.BEACON`). */
+  AMBER: 13,
+  /** Water thrown by a washing truck, drawn as drops while `LIGHTS.SPRAY` is set. */
+  SPRAY: 14,
+  /** Dark cloth: trousers, bristles. */
+  CLOTH: 15,
 });
+
+/** Distance of the second rear axle of a three-axle truck behind the first, metres (wheels 5 and 6). */
+export const TANDEM = 1.35;
 
 /** Liveries (life.md §3.3). Index stored per instance. */
 export const LIVERY = Object.freeze({
@@ -80,7 +101,8 @@ export const LIVERY = Object.freeze({
  * @property {number[][]} [bottom] @property {number[][]} [width]
  * @property {string[]} [extras]
  * @property {boolean} [cladding] black plastic arches and sills (crossovers)
- * @property {string} cls class used by the shares: `car`, `van`, `truck`
+ * @property {string} cls class used by the shares: `car`, `van`, `truck`, `bus`, `moto`
+ * @property {string} [build] builder of special.js @property {number} [wx] @property {boolean} [tandem]
  */
 
 /**
@@ -422,6 +444,87 @@ BODY.push(derive('sedan', 'taxi', 'такси', ['taxiSign']));
 BODY.push(derive('crossover', 'taxix', 'такси-кроссовер', ['taxiSign']));
 BODY.push(derive('sedan', 'police', 'полиция', ['lightBar']));
 BODY.push(derive('van', 'ambulance', 'скорая помощь', ['lightBar']));
+
+/* The bodies made by special.js (life.md §3.1, §3.3). They follow the cars, so that the indices above stay. */
+const NO_LAMP = { headX0: 0, headX1: 0.01, tailX0: 0, tailX1: 0.01, grilleY: -1, grilleH: 0.01, grilleW: 0 };
+/** Numbers a body of special.js shares with the trucks: the shader reads them, the builder makes its own shape. */
+function machine(o) {
+  const h = o.H;
+  return {
+    cls: 'truck',
+    hw: o.W / 2,
+    roofW: 0.9,
+    nose: 0.2,
+    tail: 0.04,
+    gc: 0.35,
+    ww: 0.3,
+    belt: [1.5, 1.5],
+    side: [0.28, 1.6],
+    bp: [],
+    doors: [0.3, 1.72],
+    // cab, then whatever the machine carries (`cabEnd` is the second crease)
+    top: [[0, 1.15], [0.05, 1.35], [0.12, 1.5, 1], [0.3, 2.3], [0.5, 2.7], [1.95, 2.72, 1], [o.L, h]],
+    ...o,
+  };
+}
+const TRUCK_LAMPS = (hw) => lamps(0.85, 0.78, 0.6, 0.62, hw, { headX0: hw * 0.55, headX1: hw * 0.86, headH: 0.08, tailX0: hw * 0.62, tailX1: hw * 0.92, tailH: 0.08, grilleY: 1.2, grilleH: 0.14, grilleW: hw * 0.6 });
+BODY.push(
+  {
+    ...machine({ id: 'moto', name: 'мотоцикл', build: 'motorcycle', cls: 'moto', L: 2.1, W: 0.8, H: 1.65, wb: 1.42, fo: 0.32, rw: 0.31, ww: 0.14, wx: 0 }),
+    nose: 0.05,
+    tail: 0.05,
+    top: [[0, 0.6], [0.3, 0.9, 1], [0.5, 1.1], [1.0, 1.1], [2.1, 0.9]],
+    belt: [0.95, 0.95],
+    side: [0.4, 0.5],
+    doors: [],
+    lamps: lamps(0.92, 0.87, -1, 0.58, 0.4, { ...NO_LAMP, headX0: 0, headX1: 0.06, headH: 0.07, tailX0: 0, tailX1: 0.03, tailH: 0.035 }),
+  },
+  {
+    ...machine({ id: 'moped', name: 'мопед курьера', build: 'moped', cls: 'moto', L: 1.85, W: 0.72, H: 1.66, wb: 1.28, fo: 0.27, rw: 0.23, ww: 0.12, wx: 0 }),
+    nose: 0.05,
+    tail: 0.05,
+    top: [[0, 0.6], [0.3, 0.9, 1], [0.5, 1.1], [1.0, 1.1], [1.85, 0.9]],
+    belt: [0.95, 0.95],
+    side: [0.4, 0.5],
+    doors: [],
+    lamps: lamps(0.96, 0.64, -1, 0.48, 0.36, { ...NO_LAMP, headX0: 0, headX1: 0.05, headH: 0.05, tailX0: 0, tailX1: 0.03, tailH: 0.035 }),
+  },
+  { ...machine({ id: 'washer', name: 'поливомоечная машина', build: 'washer', L: 8.2, W: 2.5, H: 3.1, wb: 3.85, fo: 1.3, rw: 0.5, tandem: true }), lamps: TRUCK_LAMPS(1.19) },
+  { ...machine({ id: 'plough', name: 'снегоуборочная машина', build: 'plough', L: 9.1, W: 2.5, H: 2.95, wb: 3.85, fo: 2.25, rw: 0.5, tandem: true, cabAt: 0.95 }), lamps: TRUCK_LAMPS(1.19) },
+  {
+    ...machine({ id: 'sweeper', name: 'подметальная машина', build: 'sweeper', L: 4.5, W: 1.7, H: 2.2, wb: 2.0, fo: 1.15, rw: 0.36, ww: 0.24 }),
+    top: [[0, 0.85], [0.04, 0.98], [0.1, 1.05, 1], [0.24, 1.7], [0.5, 2.05], [1.5, 2.05, 1], [4.5, 2.2]],
+    belt: [1.05, 1.05],
+    side: [0.2, 1.36],
+    doors: [0.22, 1.42],
+    lamps: lamps(0.72, 0.78, 0.5, 0.6, 0.81, { headX0: 0.5, headX1: 0.72, headH: 0.06, tailX0: 0.5, tailX1: 0.74, grilleY: -1, grilleH: 0.01, grilleW: 0 }),
+  },
+  { ...machine({ id: 'refuse', name: 'мусоровоз', build: 'refuse', L: 8.0, W: 2.5, H: 3.4, wb: 4.3, fo: 1.3, rw: 0.5 }), lamps: TRUCK_LAMPS(1.19) },
+  { ...machine({ id: 'firetruck', name: 'пожарная машина', build: 'fire', L: 8.0, W: 2.5, H: 3.25, wb: 3.9, fo: 1.35, rw: 0.5, tandem: true }), lamps: TRUCK_LAMPS(1.2) },
+  {
+    ...machine({ id: 'coach', name: 'туристический автобус', build: 'coach', cls: 'bus', L: 12.2, W: 2.55, H: 3.62, wb: 6.3, fo: 2.75, rw: 0.5 }),
+    roofW: 0.93,
+    nose: 0.32,
+    tail: 0.16,
+    gc: 0.32,
+    top: [[0, 0.95], [0.05, 1.2], [0.1, 1.32, 1], [0.32, 2.5], [0.62, 3.4], [0.95, 3.58], [2.0, 3.62], [11.9, 3.6], [12.15, 3.45], [12.2, 3.2]],
+    belt: [1.62, 1.62],
+    side: [0.75, 11.75],
+    bp: [[1.95, 0.12], [5.1, 0.1], [8.3, 0.1]],
+    doors: [0.7, 1.9, 6.9],
+    lamps: lamps(0.8, 1.1, 0.5, 0.85, 1.275, { headX0: 0.72, headX1: 1.1, headH: 0.075, tailX0: 0.98, tailX1: 1.2, tailH: 0.22, grilleY: 0.6, grilleH: 0.04, grilleW: 0.5 }),
+  },
+  {
+    ...machine({ id: 'citytour', name: 'двухэтажный экскурсионный автобус', build: 'tour', cls: 'bus', L: 10.9, W: 2.55, H: 4.1, wb: 5.6, fo: 2.5, rw: 0.48 }),
+    nose: 0.14,
+    tail: 0.02,
+    top: [[0, 1.0], [0.04, 1.05, 1], [0.1, 2.1], [0.4, 4.1], [10.9, 4.1]],
+    belt: [1.05, 1.05],
+    side: [0.2, 10.7],
+    doors: [],
+    lamps: lamps(0.72, 0.8, 0.45, 0.6, 1.275, { headX0: 0.72, headX1: 1.08, headH: 0.08, tailX0: 0.95, tailX1: 1.2, tailH: 0.16, grilleY: -1, grilleH: 0.01, grilleW: 0 }),
+  },
+);
 Object.freeze(BODY);
 
 /** Index of a body type by id. @type {Readonly<Record<string, number>>} */
@@ -484,6 +587,15 @@ export const LIVERY_COLOURS = Object.freeze({
   carsharing: [0x19b5c8, 0xff6b1a, 0x5b3fd6],
   parcel: [0x005bff, 0xa6119f, 0x1ab248, 0xffcc00, 0x2d8b4e],
   post: 0x0055a6,
+  /** Municipal machines (washers, ploughs, sweepers). */
+  works: 0xf26b1d,
+  fire: 0xc8201e,
+  tour: 0xd5111e,
+  tourYellow: 0xffd400,
+  /** Backpack boxes and coats of the food couriers: yellow, red, green. */
+  courier: [0xffdd2d, 0xff335f, 0x21a038],
+  coach: [0xf1f2f0, 0xf1f2f0, 0xb4b7ba, 0x7b1a1a, 0x1e2f4f],
+  refuse: [0xf1f2f0, 0x2f8f4e, 0x3c7a45],
 });
 
 /**
@@ -577,6 +689,12 @@ export function pickMovingVehicle(rng, opts = {}) {
     look.accent = LIVERY_COLOURS.ambulanceRed;
     look.metallic = false;
     look.beacon = rng.next() < 0.5;
+  } else if (u < 0.03 && hour >= 7 && day >= 121 && day <= 273 && (opts.wetness || 0) < 0.35) {
+    // May to September, in the dry: motorcycles 1 %, mopeds of the food couriers 1 % (life.md §3.1)
+    return cycle(look, rng, u < 0.02 || hour < 9 ? 'moto' : 'moped');
+  } else if (u >= 0.03 && u < 0.03 + 0.007 * coachSeason(day) && (opts.tier === 'A' || opts.tier === 'B') && hour >= 8 && hour < 21) {
+    // a tourist coach on its way between the sights (life.md §3.3)
+    return coach(look, rng, day, opts.wetness || 0);
   } else if (rng.next() < taxiShare(hour)) {
     // 7 in 10 taxis are small sedans; of 100: 50 city livery, 15 fully yellow, 35 any colour with a sticker
     look.type = rng.next() < 0.7 ? BODY_INDEX.taxi : BODY_INDEX.taxix;
@@ -649,6 +767,74 @@ export function pickUrgentVehicle(rng, opts = {}) {
   return look;
 }
 
+/** Colours of motorcycles: black, red, blue, white, green, orange. */
+const MOTO_COLOURS = [0x0e0f11, 0x0e0f11, 0x9e1b1e, 0x2b4c7e, 0xf1f2f0, 0x2f4a3a, 0xd9531e];
+/** ... and the jackets of their riders. */
+const JACKETS = [0x0e0f11, 0x0e0f11, 0x1a1b1e, 0x474b50, 0x9e1b1e, 0x1e2f4f];
+
+function cycle(look, rng, id) {
+  look.type = BODY_INDEX[id];
+  if (id === 'moped') {
+    look.colour = rng.next() < 0.6 ? 0xf1f2f0 : 0x1a1b1e;
+    look.accent = rng.pick(LIVERY_COLOURS.courier);
+  } else {
+    look.colour = rng.pick(MOTO_COLOURS);
+    look.accent = rng.pick(JACKETS);
+  }
+  look.metallic = false;
+  look.dirt = rng.next() * 0.1;
+  return look;
+}
+
+/** Season factor of the tourist coaches, 0..1: June to August full, a fifth in the winter, more over New Year. */
+export function coachSeason(day) {
+  if (day <= 8 || day >= 360) return 0.5;
+  if (day < 105 || day > 305) return 0.2;
+  if (day < 135) return 0.2 + ((day - 105) / 30) * 0.6;
+  if (day > 258) return 1 - ((day - 258) / 47) * 0.8;
+  return day < 150 ? 0.8 : 1;
+}
+
+function coach(look, rng, day, wetness) {
+  look.type = BODY_INDEX.coach;
+  look.colour = rng.pick(LIVERY_COLOURS.coach);
+  look.accent = 0;
+  look.metallic = rng.next() < 0.4;
+  look.dirt = pickDirt(rng, day, wetness) * 0.6;
+  return look;
+}
+
+/**
+ * A tourist coach waiting by one of the sights (`coachRows` in traffic/parked.js).
+ * @param {import('../../core/rng.js').Rng} rng @param {{dayOfYear?: number}} [opts] @returns {VehicleLook}
+ */
+export function pickCoach(rng, opts = {}) {
+  return coach({ type: 0, colour: 0, accent: 0, livery: LIVERY.NONE, metallic: false, dirt: 0, beacon: false }, rng, opts.dayOfYear || 172, 0);
+}
+
+/**
+ * A working machine, a fire engine or the sightseeing bus in its livery (traffic/roles.js, life.md §3.3).
+ * @param {import('../../core/rng.js').Rng} rng
+ * @param {'washer'|'plough'|'sweeper'|'refuse'|'firetruck'|'citytour'} id body
+ * @param {{dayOfYear?: number, wetness?: number}} [opts]
+ * @returns {VehicleLook}
+ */
+export function pickRoleVehicle(rng, id, opts = {}) {
+  const look = { type: BODY_INDEX[id], colour: LIVERY_COLOURS.works, accent: 0xf1f2f0, livery: LIVERY.NONE, metallic: false, dirt: 0, beacon: true };
+  if (id === 'refuse') {
+    if (rng.next() < 0.6) look.colour = 0xf1f2f0;
+    look.accent = rng.pick(LIVERY_COLOURS.refuse);
+    look.beacon = false;
+  } else if (id === 'firetruck') look.colour = LIVERY_COLOURS.fire;
+  else if (id === 'citytour') {
+    look.colour = LIVERY_COLOURS.tour;
+    look.accent = LIVERY_COLOURS.tourYellow;
+    look.beacon = false;
+  } else if (id === 'plough') look.accent = LIVERY_COLOURS.works;
+  look.dirt = pickDirt(rng, opts.dayOfYear || 172, opts.wetness || 0) * (id === 'citytour' ? 0.3 : 0.7);
+  return look;
+}
+
 /**
  * A taxi waiting on a rank (by a station, on a square): parked, the roof lamp lit.
  * @param {import('../../core/rng.js').Rng} rng
@@ -712,6 +898,7 @@ export function rearAxleZ(b) {
 
 /** Lateral position of the wheel centres (x, right side). */
 export function wheelX(b) {
+  if (b.wx !== undefined) return b.wx;
   const hwAtAxle = b.width ? b.width[0][1] : b.hw;
   return Math.min(hwAtAxle, b.hw) - b.ww / 2 - 0.03;
 }

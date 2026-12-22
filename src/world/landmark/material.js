@@ -65,6 +65,7 @@ uniform float uLmWin;
 uniform vec2 uLmFade;
 uniform vec3 uLmFloodCol;
 uniform vec2 uLmFloodY;
+uniform float uLmFloodAxes;
 uniform float uWetness;
 uniform float uSnow;
 varying vec4 vLmCol;
@@ -309,9 +310,10 @@ const COLOR_FRAGMENT = /* glsl */ `
     fw += spot * 1.5;
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
     // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
-    // ground: light from outside the model's vertical axis and from below; walls stay evenly washed
+    // ground: light from outside the model's vertical axis and from below; walls stay evenly washed. Several
+    // statues in one model have an axis each (meta.flood.axes): then uv is the offset from it
     if (lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8) {
-      vec2 rad = vLmPos.xz;
+      vec2 rad = uLmFloodAxes > 0.5 && vLmMat.y < 0.5 ? vLmUv : vLmPos.xz;
       float rl = length(rad);
       vec2 out2 = rl > 0.05 ? rad / rl : vec2(0.0, 1.0);
       vec3 toLamp = normalize(vec3(out2.x, -0.6, out2.y));
@@ -414,6 +416,7 @@ export class LandmarkMaterials {
       uLmFade: { value: new Vector2(1, 0) },
       uLmFloodCol: { value: new Vector3(1, 0.76, 0.48) },
       uLmFloodY: { value: new Vector2(0, 1 / 30) },
+      uLmFloodAxes: { value: 0 },
     };
   }
 
@@ -426,6 +429,8 @@ export class LandmarkMaterials {
    * @param {number} [o.floodStrength] 1 = an ordinary floodlit facade
    * @param {number} [o.y0] local height of the foot of the model
    * @param {number} [o.height] its height in metres (the floodlight wash fades over it)
+   * @param {boolean} [o.floodAxes] the uv of its plain marble and bronze is the offset (x, z) from the axis of the
+   *   statue the vertex belongs to: each statue is lit from round itself, not from round the middle of the model
    * @returns {MeshStandardMaterial & {lm: Object}}
    */
   forMesh(o = {}) {
@@ -435,6 +440,7 @@ export class LandmarkMaterials {
     const k = o.floodStrength > 0 ? o.floodStrength : FLOOD_DEFAULT.strength;
     own.uLmFloodCol.value.set(c.r * k, c.g * k, c.b * k);
     own.uLmFloodY.value.set(o.y0 || 0, 1 / Math.max(3, o.height || 30));
+    own.uLmFloodAxes.value = o.floodAxes ? 1 : 0;
     extendMaterial(m, extension(own));
     if (o.map) m.map = o.map;
     m.lm = own;

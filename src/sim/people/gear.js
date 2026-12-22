@@ -38,6 +38,10 @@ export const MOVE = Object.freeze({
   HEAD: 8,
   /** A fishing line: hangs straight down from the rod's tip by z-param times the instance's `drop`. */
   LINE: 9,
+  /** A burning ball on its chain: turns all the time about the x axis through (z-param, w-param), the right one half a turn behind. */
+  POI: 10,
+  /** A flame standing on its bowl: sways and leaps above y = z-param. */
+  FLAME: 11,
 });
 
 /** Kinds of gear, one instanced mesh each. */
@@ -45,6 +49,7 @@ export const GEAR = Object.freeze({
   BIKE: 'bike',
   SCOOTER: 'scooter',
   DOG: 'dog',
+  DOG_SMALL: 'dogSmall',
   DOG_SIT: 'dogSit',
   LEAD: 'lead',
   TABLE: 'table',
@@ -55,6 +60,8 @@ export const GEAR = Object.freeze({
   SMALL: 'small',
   ROD: 'rod',
   MUSIC: 'music',
+  FIRE: 'fire',
+  TERRACE: 'terrace',
 });
 
 /** Variants (`aux`) of the kinds that have them. */
@@ -64,15 +71,19 @@ export const VARIANT = Object.freeze({
   BIKE_GUARDS: 1,
   BIKE_RACK: 2,
   BIKE_BASKET: 3,
+  // dog: pricked ears and a tail curled over the back, or hanging ears and a sabre tail
+  DOG_PRICK: 1,
+  DOG_DROP: 2,
   TABLE_SQUARE: 1,
   TABLE_ROUND: 2,
   CHAIR_PLAIN: 1,
   CHAIR_BLANKET: 2,
   PARASOL_OPEN: 1,
   PARASOL_CLOSED: 2,
-  STALL_TABLE: 1,
-  STALL_TENT: 2,
-  STALL_BOOTH: 3,
+  // (the counter with the goods is common to the last two: a threshold tag)
+  STALL_BOOTH: 1,
+  STALL_TABLE: 2,
+  STALL_TENT: 3,
   EASEL_WORK: 1,
   EASEL_PORTRAITS: 2,
   EASEL_VIEWS: 3,
@@ -94,7 +105,22 @@ export const VARIANT = Object.freeze({
   MUSIC_CASE_SMALL: 7,
   MUSIC_AMP: 8,
   MUSIC_HAT: 9,
+  MUSIC_TRUMPET: 10,
+  MUSIC_TROMBONE: 11,
+  MUSIC_TUBA: 12,
+  FIRE_POI: 1, // two burning balls on chains, swung beside the body
+  FIRE_BOWL: 2, // a bowl of fire on the ground
+  // what edges a cafe terrace (street.md 10.11, 10.13)
+  TERRACE_BOX: 1, // a timber trough of clipped boxwood and petunias, 1.0 m along x
+  TERRACE_MENU: 2, // a menu stand, read from -z
+  TERRACE_HEATER: 3, // a gas heater, off
+  TERRACE_HEATER_ON: 4, // ... glowing
+  TERRACE_STRING: 5, // TERRACE_SPAN metres of bulbs on a wire along x between two poles, off
+  TERRACE_STRING_LIT: 6, // ... burning
 });
+
+/** Metres from pole to pole of a string of bulbs on a terrace: the pitch of its tables. */
+export const TERRACE_SPAN = 2.05;
 
 /** A dog standing: the height of its back and where the collar is (model units, scale 1 = a large dog). */
 export const DOG = Object.freeze({ back: 0.6, collarY: 0.6, collarZ: -0.3, length: 0.95 });
@@ -267,9 +293,60 @@ export class GearBuilder {
     return this;
   }
 
-  /** A chain of tubes through `pts` with radii `rs`. */
-  pipe(pts, rs, n, col) {
-    for (let k = 0; k + 1 < pts.length; k++) this.tube(pts[k], pts[k + 1], rs[k], rs[k + 1], n, col, (k === 0 ? 1 : 0) | (k + 2 === pts.length ? 2 : 0));
+  /**
+   * A bent pipe through `pts` with radii `rs`: one skin, mitred at the bends, closed at both ends, or open at the
+   * far one: the bell of a horn, dark inside.
+   * @param {number[][]} pts @param {number[]} rs @param {number} n sides @param {number[]} col @param {boolean} bell
+   */
+  pipe(pts, rs, n, col, bell = false) {
+    const m = pts.length;
+    const base = this.p.length / 3;
+    const legs = [];
+    for (let k = 0; k + 1 < m; k++) legs.push(norm(sub(pts[k + 1], pts[k])));
+    let u = Math.abs(legs[0][1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const rings = [];
+    for (let k = 0; k < m; k++) {
+      const t = norm(add(legs[Math.max(0, k - 1)], legs[Math.min(m - 2, k)]));
+      // the frame is carried along the pipe, so it does not twist
+      u = norm(sub(u, scl(t, dot(u, t))));
+      const v = cross(t, u);
+      const k0 = Math.max(0, k - 1);
+      const k1 = Math.min(m - 1, k + 1);
+      const d = sub(pts[k1], pts[k0]);
+      const slope = (rs[k1] - rs[k0]) / Math.max(Math.sqrt(dot(d, d)), 1e-6);
+      const ring = [];
+      for (let q = 0; q < n; q++) {
+        const a = (q / n) * Math.PI * 2;
+        const e = add(scl(u, Math.cos(a)), scl(v, Math.sin(a)));
+        const at = add(pts[k], scl(e, rs[k]));
+        ring.push(at);
+        this.vert(at, norm(sub(e, scl(t, slope))), col);
+      }
+      rings.push(ring);
+    }
+    for (let k = 0; k + 1 < m; k++) {
+      for (let q = 0; q < n; q++) {
+        const q1 = (q + 1) % n;
+        const a = base + k * n + q;
+        const b = base + k * n + q1;
+        this.i.push(a, b, b + n, a, b + n, a + n);
+      }
+    }
+    this.face(rings[0], col, scl(legs[0], -1));
+    if (!bell) {
+      this.face(rings[m - 1], col, legs[m - 2]);
+      return this;
+    }
+    const axis = legs[m - 2];
+    const deep = this.p.length / 3;
+    for (const [k, shade] of [[m - 1, 0.75], [m - 2, 0.3]]) {
+      for (const at of rings[k]) this.vert(at, norm(add(norm(sub(pts[k], at)), scl(axis, 0.8))), scl(col, shade));
+    }
+    for (let q = 0; q < n; q++) {
+      const q1 = (q + 1) % n;
+      this.i.push(deep + n + q, deep + q1, deep + n + q1, deep + n + q, deep + q, deep + q1);
+    }
+    this.face(rings[m - 2], scl(col, 0.18), axis);
     return this;
   }
 
@@ -302,6 +379,61 @@ export class GearBuilder {
         this.i.push(a, b, d, b, e, d);
       }
     }
+    return this;
+  }
+
+  /**
+   * A skin over a row of elliptic rings, smooth all over: bodies, necks, legs. A ring is
+   * `[y, z, rx, ry, turn, tint, x, colour]`: its middle, its half axes across and in its own plane, the turn of that plane
+   * about the x axis (0 = upright, facing along z; PI / 2 = lying flat), the tint (or the current one), x and a colour of its own.
+   * @param {number[][]} rings @param {number} n sides @param {number[]} col @param {number} caps as `tube`
+   */
+  loft(rings, n, col, caps = 3) {
+    const m = rings.length;
+    const pts = rings.map(([y, z, rx, ry, turn = 0, , x = 0]) => {
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const out = [];
+      for (let k = 0; k < n; k++) {
+        const a = ((k + 0.5) / n) * Math.PI * 2;
+        const e = ry * Math.sin(a);
+        out.push([x + rx * Math.cos(a), y + e * c, z + e * s]);
+      }
+      return out;
+    });
+    const nor = pts.map((r) => r.map(() => [0, 0, 0]));
+    const quads = [];
+    let out = 0;
+    for (let i = 0; i + 1 < m; i++) {
+      const mid = scl(add([rings[i][6] || 0, rings[i][0], rings[i][1]], [rings[i + 1][6] || 0, rings[i + 1][0], rings[i + 1][1]]), 0.5);
+      for (let k = 0; k < n; k++) {
+        const k1 = (k + 1) % n;
+        const q = [pts[i][k], pts[i][k1], pts[i + 1][k1], pts[i + 1][k]];
+        const f = cross(sub(q[2], q[0]), sub(q[3], q[1]));
+        for (const [a, b] of [[i, k], [i, k1], [i + 1, k1], [i + 1, k]]) nor[a][b] = add(nor[a][b], f);
+        out += dot(f, sub(scl(add(q[0], q[2]), 0.5), mid));
+        quads.push([i * n + k, i * n + k1, (i + 1) * n + k1, (i + 1) * n + k]);
+      }
+    }
+    const side = out < 0 ? -1 : 1;
+    const base = this.p.length / 3;
+    const tint = this.tint;
+    for (let i = 0; i < m; i++) {
+      if (rings[i][5] !== undefined) this.tint = rings[i][5];
+      for (let k = 0; k < n; k++) this.vert(pts[i][k], scl(norm(nor[i][k]), side), rings[i][7] || col);
+      this.tint = tint;
+    }
+    for (const [a, b, c, d] of quads) {
+      if (side > 0) this.i.push(base + a, base + b, base + c, base + a, base + c, base + d);
+      else this.i.push(base + a, base + c, base + b, base + a, base + d, base + c);
+    }
+    const cap = (i, j) => {
+      if (rings[i][5] !== undefined) this.tint = rings[i][5];
+      this.face(pts[i], col, sub([0, rings[i][0], rings[i][1]], [0, rings[j][0], rings[j][1]]));
+      this.tint = tint;
+    };
+    if (caps & 1) cap(0, 1);
+    if (caps & 2) cap(m - 1, m - 2);
     return this;
   }
 
@@ -371,13 +503,13 @@ const C = {
 function bikeWheel(b, z) {
   const R = BIKE.wheelR;
   b.set({ move: MOVE.WHEEL, a: R, b: z });
-  b.ring([0, R, z], R - 0.022, 0.022, 12, C.tyre);
-  // spokes: three flat bars across the wheel, seen from both sides
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI;
+  b.ring([0, R, z], R - 0.022, 0.022, 24, C.tyre);
+  // spokes: five flat bars across the wheel, seen from both sides
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI;
     const dy = Math.sin(a) * (R - 0.05);
     const dz = Math.cos(a) * (R - 0.05);
-    const w = 0.006;
+    const w = 0.0035;
     const ny = Math.cos(a) * w;
     const nz = -Math.sin(a) * w;
     b.face(
@@ -399,7 +531,7 @@ function bikeWheel(b, z) {
 /** An arc of mudguard over a wheel. */
 function mudguard(b, z, a0, a1, col) {
   const R = BIKE.wheelR + 0.025;
-  const seg = 6;
+  const seg = 8;
   const w = 0.028;
   for (let k = 0; k < seg; k++) {
     const u0 = a0 + ((a1 - a0) * k) / seg;
@@ -442,7 +574,7 @@ function buildBike() {
   b.tube([-B.barHalf + 0.05, B.barY, B.barZ - 0.05], [B.barHalf - 0.05, B.barY, B.barZ - 0.05], 0.011, 0.011, 4, C.chrome);
   for (const s of [-1, 1]) b.tube([s * (B.barHalf - 0.05), B.barY, B.barZ - 0.05], [s * B.barHalf, B.barY, B.barZ + 0.05], 0.014, 0.014, 4, C.black);
   // chainring, chain, cranks, pedals
-  b.disc([0.045, B.bbY, B.bbZ], [1, 0, 0], 0.09, 8, C.dark, true);
+  b.disc([0.045, B.bbY, B.bbZ], [1, 0, 0], 0.09, 12, C.dark, true);
   b.box([0.045, (B.bbY + B.wheelR) / 2 + 0.035, (B.bbZ + B.rearZ) / 2], [0.006, 0.012, B.rearZ - B.bbZ], C.dark, 0, -Math.atan2(B.wheelR - B.bbY - 0.05, B.rearZ - B.bbZ));
   b.box([0.045, (B.bbY + B.wheelR) / 2 - 0.045, (B.bbZ + B.rearZ) / 2], [0.006, 0.012, B.rearZ - B.bbZ], C.dark, 0, -Math.atan2(B.wheelR - B.bbY + 0.05, B.rearZ - B.bbZ));
   b.set({ move: MOVE.CRANK, a: B.bbY, b: B.bbZ });
@@ -467,7 +599,7 @@ function buildBike() {
   for (const x of [-0.065, 0.065]) b.tube([x, B.wheelR * 2 + 0.065, B.rearZ + 0.15], [x, B.wheelR, B.rearZ], 0.006, 0.006, 3, C.dark, 0);
   b.set({ tag: 16 + 3 });
   const bk = [0, 0.93, -0.66];
-  const wire = rgb('#3A3B3E');
+  const wire = rgb('#6E5638');
   b.box([bk[0], bk[1] - 0.11, bk[2]], [0.3, 0.01, 0.22], wire);
   for (const [dx, dz, sx, sz] of [
     [0, -0.11, 0.3, 0.008],
@@ -490,8 +622,8 @@ function buildScooter() {
   const S = SCOOTER;
   // wheels: solid, with a fender over the rear one
   for (const z of [S.rearZ, S.frontZ]) {
-    b.tube([-0.03, S.wheelR, z], [0.03, S.wheelR, z], S.wheelR, S.wheelR, 10, C.tyre);
-    b.tube([-0.034, S.wheelR, z], [0.034, S.wheelR, z], 0.05, 0.05, 6, C.steel);
+    b.tube([-0.03, S.wheelR, z], [0.03, S.wheelR, z], S.wheelR, S.wheelR, 16, C.tyre);
+    b.tube([-0.034, S.wheelR, z], [0.034, S.wheelR, z], 0.05, 0.05, 8, C.steel);
   }
   // deck: a dark board with the fleet's colour along its sides
   const dz = (S.deckZ0 + S.deckZ1) / 2;
@@ -524,94 +656,167 @@ function buildScooter() {
   return b.done();
 }
 
-/** Head, muzzle, ears and nose of a dog about the point `h` (the middle of the skull), looking along -z. */
-function dogHead(b, h, k = 1) {
-  b.set({ tint: 1 });
-  b.box(h, [0.135 * k, 0.13 * k, 0.16 * k], WHITE);
-  b.set({ tint: 2 });
-  b.box([h[0], h[1] - 0.03 * k, h[2] - 0.13 * k], [0.075 * k, 0.07 * k, 0.12 * k], WHITE);
-  for (const s of [-1, 1]) b.box([h[0] + s * 0.055 * k, h[1] + 0.075 * k, h[2] + 0.03 * k], [0.04 * k, 0.07 * k, 0.03 * k], scl(WHITE, 0.8), 0, 0.25, s * -0.3);
-  b.set({ tint: 0 });
-  b.box([h[0], h[1] - 0.015 * k, h[2] - 0.195 * k], [0.035 * k, 0.03 * k, 0.02 * k], C.nose);
-  for (const s of [-1, 1]) b.box([h[0] + s * 0.04 * k, h[1] + 0.02 * k, h[2] - 0.081 * k], [0.018 * k, 0.018 * k, 0.004], C.nose);
-}
+const FLAT = Math.PI / 2;
 
-function buildDog() {
-  const b = new GearBuilder();
-  const backY = 0.5;
-  // barrel: deep chest, lighter loin
-  b.set({ tint: 1 });
-  b.tube([0, backY - 0.01, -0.27], [0, backY + 0.01, 0.06], 0.125, 0.115, 7, WHITE, 1);
-  b.tube([0, backY + 0.01, 0.06], [0, backY + 0.015, 0.31], 0.115, 0.095, 7, WHITE, 2);
-  // neck, head (they turn together about the withers)
-  const pivot = [0.56, -0.25];
-  b.set({ move: MOVE.HEAD, a: pivot[0], b: pivot[1] });
-  b.tube([0, 0.54, -0.24], [0, 0.71, -0.4], 0.085, 0.065, 6, WHITE, 0);
-  b.set({ tint: 0 });
-  b.tube([0, 0.6, -0.295], [0, 0.63, -0.325], 0.082, 0.078, 6, C.red, 0);
-  dogHead(b, [0, 0.745, -0.45]);
-  b.set({ move: 0 });
-  // legs: tag = place in the gait (0 and 2 move together, 1 and 3 half a cycle later)
-  const legs = [
-    [-0.08, -0.21, 0],
-    [0.08, -0.21, 1],
-    [-0.08, 0.27, 1],
-    [0.08, 0.27, 0],
-  ];
-  for (const [x, z, g] of legs) {
-    b.set({ tint: 1, move: MOVE.LEG, a: 0.44, b: z, tag: g });
-    b.tube([x, 0.47, z], [x, 0.22, z + (z > 0 ? 0.03 : 0)], 0.05, 0.034, 5, WHITE, 0);
-    b.set({ tint: 2 });
-    b.tube([x, 0.22, z + (z > 0 ? 0.03 : 0)], [x, 0.03, z], 0.034, 0.028, 5, WHITE, 0);
-    b.box([x, 0.02, z - 0.02], [0.06, 0.04, 0.09], WHITE);
-  }
-  b.set({ tag: 0, tint: 1, move: MOVE.TAIL, a: 0, b: 0.3 });
-  b.pipe(
+/**
+ * Head, muzzle, ears and nose of a dog about the point `h` (the middle of the skull), looking along -z, `k` times
+ * the size of a large dog's. Pricked ears belong to the variant `DOG_PRICK`, hanging ones to `DOG_DROP`.
+ */
+function dogHead(b, h, k = 1) {
+  const Y = (v) => h[1] + v * k;
+  const Z = (v) => h[2] + v * k;
+  /** Rings about the skull: [dy, dz, rx, ry, turn, tint, x]. */
+  const skin = (rings, n, col, caps) =>
+    b.loft(rings.map(([y, z, rx, ry, turn = 0, tint, x = 0]) => [Y(y), Z(z), rx * k, ry * k, turn, tint, x * k]), n, col, caps);
+  b.set({ tint: 1, tag: 0 });
+  skin(
     [
-      [0, 0.52, 0.3],
-      [0, 0.62, 0.42],
-      [0, 0.74, 0.47],
+      [-0.014, 0.088, 0.036, 0.036],
+      [0, 0.05, 0.068, 0.066],
+      [0.002, -0.005, 0.074, 0.066],
+      [-0.012, -0.052, 0.058, 0.054],
+      [-0.024, -0.08, 0.043, 0.042, 0, 2],
+      [-0.031, -0.135, 0.036, 0.034, 0, 2],
+      [-0.033, -0.16, 0.022, 0.023, 0, 2],
     ],
-    [0.035, 0.026, 0.01],
-    4,
+    8,
     WHITE,
   );
-  b.set({ move: 0, tint: 0 });
+  b.set({ tint: 0 });
+  // nose, the line of the mouth, eyes with a spark
+  skin([[-0.02, -0.146, 0.019, 0.014], [-0.02, -0.171, 0.012, 0.01]], 5, C.nose, 2);
+  b.box([0, Y(-0.055), Z(-0.115)], [0.06 * k, 0.006 * k, 0.085 * k], C.nose);
+  for (const s of [-1, 1]) {
+    b.disc([s * 0.0515 * k, Y(0.016), Z(-0.0505)], [s * 0.62, 0.25, -0.74], 0.0135 * k, 6, C.nose);
+    b.disc([s * 0.051 * k, Y(0.021), Z(-0.0555)], [s * 0.62, 0.25, -0.74], 0.004 * k, 3, WHITE);
+  }
+  // pricked ears: hollow triangles; hanging ears: soft flaps along the cheeks
+  for (const s of [-1, 1]) {
+    b.set({ tag: VARIANT.DOG_PRICK, tint: 1 });
+    skin([[0.045, 0.022, 0.03, 0.014, FLAT, 1, s * 0.046], [0.095, 0.022, 0.018, 0.009, FLAT, 1, s * 0.055], [0.13, 0.018, 0.003, 0.003, FLAT, 1, s * 0.059]], 5, WHITE, 0);
+    b.face([[s * 0.027, 0.05, 0.005], [s * 0.068, 0.05, 0.006], [s * 0.058, 0.115, 0.007]].map(([x, y, z]) => [x * k, Y(y), Z(z)]), rgb('#A07A6C'), [0, 0, -1]);
+    b.set({ tag: VARIANT.DOG_DROP, tint: 1 });
+    skin([[0.05, 0.02, 0.012, 0.028, 0.5, 1, s * 0.052], [0.026, 0.014, 0.012, 0.036, FLAT, 1, s * 0.08], [-0.045, 0.006, 0.01, 0.032, FLAT, 1, s * 0.083], [-0.078, 0, 0.004, 0.013, FLAT, 1, s * 0.077]], 5, scl(WHITE, 0.8), 3);
+  }
+  b.set({ tag: 0, tint: 0 });
+}
+
+/** The tails: curled over the back (`DOG_PRICK`) or a sabre (`DOG_DROP`), rooted at (y, z). */
+function dogTail(b, y, z, curled, sabre) {
+  const ring = ([dy, dz, r, turn]) => [y + dy, z + dz, r, r, turn, r < 0.015 ? 2 : 1];
+  b.set({ tag: VARIANT.DOG_PRICK, move: MOVE.TAIL, a: 0, b: z });
+  b.loft(curled.map(ring), 5, WHITE, 2);
+  b.set({ tag: VARIANT.DOG_DROP });
+  b.loft(sabre.map(ring), 5, WHITE, 2);
+  b.set({ tag: 0, move: MOVE.NONE });
+}
+
+/**
+ * A dog standing or trotting. The large one is built like a retriever or a shepherd; the small one (`small`) like
+ * a spitz, a corgi or a terrier: the same height of back by its own scale, but a long coat, short legs and a big
+ * head.
+ */
+function buildDog(small = false) {
+  const b = new GearBuilder();
+  const w = small ? 1.32 : 1.06;
+  // the trunk: rump, tucked loin, deep chest, breast (a thicker coat hangs down from the same back)
+  b.set({ tint: 1 });
+  b.loft(
+    [
+      [0.52, 0.345, 0.04, 0.05],
+      [0.505, 0.29, 0.085, 0.092],
+      [0.512, 0.15, 0.09, 0.09],
+      [0.49, 0.0, 0.108, 0.115],
+      [0.472, -0.15, 0.118, 0.137],
+      [0.482, -0.26, 0.1, 0.122, 0, 2],
+      [0.5, -0.325, 0.045, 0.06, 0, 2],
+    ].map(([y, z, rx, ry, t, c]) => [y + ry * (1 - w), z, rx * w, ry * w, t, c]),
+    9,
+    WHITE,
+  );
+  // neck and head turn together about the withers
+  const nk = small ? 1.3 : 1.12;
+  b.set({ move: MOVE.HEAD, a: 0.56, b: -0.25 });
+  b.loft([[0.515, -0.215, 0.09 * nk, 0.105 * nk, 0.75], [0.61, -0.305, 0.07 * nk, 0.08 * nk, 0.8], [0.72, -0.385, 0.058 * nk, 0.062 * nk, 0.7]], 8, WHITE, 0);
+  b.set({ tint: 0 });
+  b.loft([[0.598, -0.292, 0.077 * nk, 0.088 * nk, 0.8], [0.624, -0.317, 0.073 * nk, 0.083 * nk, 0.8]], 8, C.red, 0);
+  if (small) dogHead(b, [0, 0.765, -0.43], 1.36);
+  else dogHead(b, [0, 0.752, -0.435], 1.08);
+  // legs: tag = place in the gait (0 and 2 move together, 1 and 3 half a cycle later)
+  const fore = [
+    [0.47, -0.2, 0.042, 0.064, FLAT, 1],
+    [0.32, -0.205, 0.033, 0.042, FLAT, 1],
+    [0.2, -0.2, 0.026, 0.03, FLAT, 2],
+    [0.07, -0.205, 0.023, 0.026, FLAT, 2],
+    [0.035, -0.222, 0.031, 0.042, FLAT, 2],
+    [0, -0.226, 0.034, 0.048, FLAT, 2],
+  ];
+  const hind = [
+    [0.5, 0.235, 0.044, 0.095, FLAT, 1],
+    [0.38, 0.228, 0.045, 0.076, FLAT, 1],
+    [0.27, 0.262, 0.03, 0.045, FLAT, 1],
+    [0.175, 0.322, 0.022, 0.029, FLAT, 2],
+    [0.07, 0.3, 0.021, 0.025, FLAT, 2],
+    [0.035, 0.282, 0.031, 0.042, FLAT, 2],
+    [0, 0.278, 0.034, 0.048, FLAT, 2],
+  ];
+  const lw = small ? 1.25 : 1;
+  for (const [x, rings, z, g] of [
+    [-0.075, fore, -0.2, 0],
+    [0.075, fore, -0.2, 1],
+    [-0.072, hind, 0.25, 1],
+    [0.072, hind, 0.25, 0],
+  ]) {
+    b.set({ tint: 1, move: MOVE.LEG, a: 0.46, b: z, tag: g });
+    b.loft(rings.map(([y, zz, rx, ry, t, c]) => [y, zz, rx * lw, ry * lw, t, c, x]), 6, WHITE, 0);
+  }
+  b.set({ tag: 0, move: 0 });
+  const tw = small ? 1.45 : 1.1;
+  dogTail(
+    b,
+    0.555,
+    0.33,
+    [[-0.01, -0.02, 0.028, 0.4], [0.07, 0.045, 0.034, 1.1], [0.15, 0.03, 0.036, 2.2], [0.17, -0.05, 0.028, 3.0], [0.13, -0.09, 0.008, 3.6]].map((r) => [r[0], r[1], r[2] * tw, r[3]]),
+    [[-0.01, -0.02, 0.026, 0], [0.0, 0.06, 0.027, 0.2], [0.03, small ? 0.13 : 0.17, 0.022, 0.5], [0.09, small ? 0.18 : 0.26, 0.007, 0.8]].map((r) => [r[0], r[1], r[2] * tw, r[3]]),
+  );
   return b.done();
 }
 
 function buildDogSit() {
   const b = new GearBuilder();
   b.set({ tint: 1 });
-  // the trunk rises from the haunches to the chest
-  b.tube([0, 0.15, 0.2], [0, 0.34, 0.03], 0.13, 0.125, 7, WHITE, 1);
-  b.tube([0, 0.34, 0.03], [0, 0.52, -0.1], 0.125, 0.11, 7, WHITE, 2);
-  for (const s of [-1, 1]) {
-    b.set({ tint: 1 });
-    b.box([s * 0.12, 0.1, 0.1], [0.09, 0.2, 0.26], WHITE, 0, 0.2);
-    b.tube([s * 0.07, 0.46, -0.13], [s * 0.07, 0.2, -0.17], 0.045, 0.032, 5, WHITE, 0);
-    b.set({ tint: 2 });
-    b.tube([s * 0.07, 0.2, -0.17], [s * 0.07, 0.03, -0.17], 0.032, 0.028, 5, WHITE, 0);
-    b.box([s * 0.07, 0.02, -0.19], [0.06, 0.04, 0.09], WHITE);
-    b.box([s * 0.12, 0.02, -0.05], [0.06, 0.04, 0.1], WHITE);
-  }
-  b.set({ tint: 1, move: MOVE.HEAD, a: 0.54, b: -0.12 });
-  b.tube([0, 0.5, -0.1], [0, 0.72, -0.19], 0.085, 0.065, 6, WHITE, 0);
-  b.set({ tint: 0 });
-  b.tube([0, 0.6, -0.14], [0, 0.635, -0.155], 0.082, 0.078, 6, C.red, 0);
-  dogHead(b, [0, 0.78, -0.23]);
-  b.set({ tint: 1, move: MOVE.TAIL, a: 0, b: 0.28 });
-  b.pipe(
+  // the trunk rises from the haunches to the breast
+  b.loft(
     [
-      [0, 0.06, 0.28],
-      [0, 0.05, 0.42],
-      [0, 0.07, 0.54],
+      [0.05, 0.25, 0.05, 0.045, 0.3],
+      [0.12, 0.2, 0.105, 0.115, 0.55],
+      [0.24, 0.11, 0.11, 0.125, 0.85],
+      [0.36, 0.02, 0.112, 0.13, 0.95],
+      [0.47, -0.05, 0.105, 0.128, 0.95, 2],
+      [0.56, -0.09, 0.075, 0.09, 1.0],
     ],
-    [0.035, 0.026, 0.01],
-    4,
+    9,
     WHITE,
   );
-  b.set({ move: 0, tint: 0 });
+  for (const s of [-1, 1]) {
+    // folded thighs and the long hind feet, straight fore legs
+    b.loft([[0.2, 0.17, 0.03, 0.07, 0.2, 1, s * 0.09], [0.15, 0.09, 0.047, 0.1, 0.1, 1, s * 0.105], [0.11, 0.0, 0.036, 0.06, 0, 1, s * 0.112], [0.08, -0.04, 0.02, 0.03, 0, 1, s * 0.112]], 6, WHITE);
+    b.loft([[0.022, 0.12, 0.024, 0.022, 0, 2, s * 0.115], [0.026, -0.03, 0.028, 0.026, 0, 2, s * 0.118], [0.015, -0.075, 0.022, 0.015, 0, 2, s * 0.118]], 5, WHITE);
+    b.loft([[0.42, -0.1, 0.038, 0.055, FLAT, 1, s * 0.066], [0.28, -0.145, 0.03, 0.036, FLAT, 1, s * 0.062], [0.17, -0.155, 0.023, 0.026, FLAT, 2, s * 0.06], [0.06, -0.16, 0.021, 0.024, FLAT, 2, s * 0.06], [0.032, -0.175, 0.029, 0.04, FLAT, 2, s * 0.06], [0, -0.18, 0.032, 0.046, FLAT, 2, s * 0.06]], 6, WHITE, 0);
+  }
+  b.set({ tint: 1, move: MOVE.HEAD, a: 0.54, b: -0.12 });
+  b.loft([[0.52, -0.075, 0.085, 0.1, 1.15], [0.64, -0.12, 0.068, 0.08, 1.15], [0.76, -0.175, 0.056, 0.06, 0.9]], 8, WHITE, 0);
+  b.set({ tint: 0 });
+  b.loft([[0.625, -0.112, 0.076, 0.089, 1.15], [0.66, -0.126, 0.072, 0.084, 1.15]], 8, C.red, 0);
+  dogHead(b, [0, 0.79, -0.22], 1.15);
+  b.set({ move: 0 });
+  dogTail(
+    b,
+    0.055,
+    0.26,
+    [[0.0, -0.02, 0.028, 0.3], [0.05, 0.06, 0.034, 1.0], [0.13, 0.055, 0.036, 2.2], [0.16, -0.01, 0.028, 2.9], [0.13, -0.05, 0.008, 3.5]],
+    [[0.0, -0.02, 0.026, 0], [-0.022, 0.08, 0.026, 0], [-0.028, 0.2, 0.02, 0], [-0.03, 0.29, 0.007, 0]],
+  );
   return b.done();
 }
 
@@ -733,20 +938,64 @@ function buildParasol() {
   return b.done();
 }
 
-/** Nesting dolls, mugs and boxes on a stall: `n` small bright things in a row along x at height `y`, depth `z`. */
-function trinkets(b, n, x0, x1, y, z, seed) {
-  const cols = ['#C22A2A', '#E8C21E', '#2E6C54', '#1F4E9C', '#D9541E', '#F0EEE8', '#7A1E2B', '#2E9C74'].map(rgb);
-  for (let k = 0; k < n; k++) {
-    const x = x0 + ((x1 - x0) * (k + 0.5)) / n;
-    const r = (k * 7 + seed * 3) % 5;
-    const h = 0.07 + 0.035 * r;
-    const col = cols[(k * 3 + seed) % cols.length];
-    if ((k + seed) % 3 === 0) b.tube([x, y, z], [x, y + h, z], 0.06, 0.06, 4, col, 2);
-    else {
-      // a nesting doll: a rounded body, a paler face
-      b.tube([x, y, z], [x, y + h, z], 0.36 * h, 0.2 * h, 5, col, 2);
-      b.panel([x, y + h * 0.72, z - 0.3 * h], 0.22 * h, 0.2 * h, 0, rgb('#EBC9A6'));
+/** A nesting doll `h` tall standing at (x, y, z), her face to -z: the coat, the shawl over the head, the apron. */
+function doll(b, x, y, z, h, coat, shawl) {
+  const n = h > 0.12 ? 7 : 5;
+  const ring = (k, r, col) => [y + h * k, z, r * h, r * h, FLAT, undefined, x, col];
+  b.loft([ring(0, 0.165, coat), ring(0.27, 0.205, coat), ring(0.53, 0.155, coat), ring(0.62, 0.14, shawl), ring(0.79, 0.15, shawl), ring(0.93, 0.105, shawl), ring(1, 0.03, shawl)], n, coat, 0);
+  const oval = (cy, rx, ry, d, sides, col, lean) => {
+    const pts = [];
+    for (let k = 0; k < sides; k++) {
+      const t = (k / sides) * 6.2832;
+      pts.push([x + rx * h * Math.cos(t), y + h * (cy + ry * Math.sin(t)), z - h * (d - lean * Math.sin(t))]);
     }
+    b.face(pts, col, [0, 0, -1]);
+  };
+  oval(0.27, 0.115, 0.16, 0.208, 6, rgb('#F2E6CC'), 0.014);
+  oval(0.77, 0.085, 0.095, 0.157, 6, rgb('#F0CBA8'), 0.012);
+  if (h > 0.12) {
+    // two flowers on the apron, the hair, the eyes
+    for (const [fx, fy, c] of [[-0.03, 0.31, '#C22A2A'], [0.035, 0.22, '#D9541E'], [0.03, 0.34, '#2E6C54']]) b.panel([x + fx * h, y + fy * h, z - 0.216 * h], 0.05 * h, 0.05 * h, 0, rgb(c));
+    b.panel([x, y + 0.835 * h, z - 0.161 * h], 0.12 * h, 0.035 * h, 0, rgb('#4A2E1A'));
+    b.panel([x, y + 0.775 * h, z - 0.166 * h], 0.075 * h, 0.014 * h, 0, rgb('#2A1E18'));
+  }
+}
+
+/** What a souvenir stall sells, on a counter at height `y` with a shelf 0.22 m higher behind it. */
+function souvenirs(b, W, y) {
+  const c = (k) => rgb(['#C22A2A', '#1F4E9C', '#2E6C54', '#7A1E2B', '#E8C21E', '#D9541E'][k]);
+  // two sets of nesting dolls in a row by size on the counter, a third of large ones on the shelf
+  let x = -W / 2 + 0.12;
+  for (const h of [0.2, 0.165, 0.13, 0.1, 0.072]) {
+    doll(b, x, y, -0.24, h, c(0), c(4));
+    x += h * 0.62 + 0.03;
+  }
+  x += 0.05;
+  for (const h of [0.17, 0.14, 0.11, 0.085]) {
+    doll(b, x, y, -0.23, h, c(1), c(0));
+    x += h * 0.62 + 0.03;
+  }
+  for (let k = 0; k < 3; k++) doll(b, 0.1 + k * 0.2, y + 0.22, 0.16, [0.26, 0.23, 0.2][k], c([2, 3, 1][k]), c([4, 5, 0][k]));
+  // black lacquer boxes with a painted lid, mugs, a snow globe
+  for (let k = 0; k < 3; k++) {
+    const bx = -0.62 + k * 0.24;
+    b.box([bx, y + 0.035, -0.02], [0.17, 0.07, 0.11], rgb('#17120F'));
+    b.disc([bx, y + 0.0715, -0.02], [0, 1, 0], 0.045, 6, c([0, 5, 4][k]));
+  }
+  for (let k = 0; k < 4; k++) {
+    const bx = 0.12 + k * 0.13;
+    const col = [rgb('#F0EEE8'), c(1), rgb('#F0EEE8'), c(3)][k];
+    b.tube([bx, y, 0], [bx, y + 0.095, 0], 0.04, 0.042, 7, col, 0);
+    b.disc([bx, y + 0.08, 0], [0, 1, 0], 0.04, 7, rgb('#3A302A'));
+    b.box([bx + 0.052, y + 0.05, 0], [0.025, 0.055, 0.012], col);
+  }
+  // fur hats on the shelf: a round crown with the flaps tied over it
+  for (let k = 0; k < 3; k++) {
+    const fur = [rgb('#4A3222'), rgb('#8E8A84'), rgb('#1E1A18')][k];
+    const hx = -W / 2 + 0.2 + k * 0.27;
+    const ring = (dy, r, col) => [y + 0.22 + dy, 0.18, r, r * 1.12, FLAT, undefined, hx, col];
+    b.loft([ring(0, 0.105, fur), ring(0.05, 0.122, fur), ring(0.11, 0.118, fur), ring(0.115, 0.1, scl(fur, 0.75)), ring(0.15, 0.06, scl(fur, 0.75))], 8, fur, 2);
+    b.disc([hx, y + 0.3, 0.044], [0, 0, -1], 0.018, 5, c(0));
   }
 }
 
@@ -756,21 +1005,18 @@ function buildStall() {
   const W = 1.8;
   const D = 0.75;
   // the table under its cloth, a stepped shelf at the back (the seller stands behind, at +z; buyers at -z)
-  const table = () => {
-    b.set({ tint: 2 });
+  {
+    b.set({ tag: 16 + VARIANT.STALL_TABLE, tint: 2 });
     b.box([0, (topY + 0.04) / 2, 0], [W, topY - 0.04, D], WHITE);
     b.box([0, topY + 0.11, 0.2], [W - 0.1, 0.22, 0.3], scl(WHITE, 0.85));
     b.set({ tint: 0 });
-    trinkets(b, 9, -W / 2 + 0.05, W / 2 - 0.05, topY, -0.22, 1);
-    trinkets(b, 8, -W / 2 + 0.08, W / 2 - 0.08, topY, -0.03, 4);
-    trinkets(b, 7, -W / 2 + 0.1, W / 2 - 0.1, topY + 0.22, 0.2, 2);
+    souvenirs(b, W, topY);
     // a board of fridge magnets leaning at one end
     b.box([W / 2 - 0.22, topY + 0.2, -0.3], [0.36, 0.4, 0.015], rgb('#2B2C30'), 0, 0.3);
     const mg = ['#E8C21E', '#69A9DA', '#C22A2A', '#F0EEE8', '#2E9C74', '#E58AAE'].map(rgb);
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) b.panel([W / 2 - 0.33 + c * 0.11, topY + 0.09 + r * 0.115, -0.348 + r * 0.035], 0.07, 0.075, 0.3, mg[(r * 3 + c) % 6]);
-  };
-  b.set({ tag: VARIANT.STALL_TABLE });
-  table();
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) b.panel([W / 2 - 0.352 + c * 0.088, topY + 0.08 + r * 0.086, -0.352 + r * 0.0266], 0.06 + 0.012 * ((r + c) % 2), 0.055, 0.3, mg[(r * 5 + c * 3) % 6]);
+  }
+  b.set({ tag: VARIANT.STALL_TABLE, tint: 0 });
   // a round sun umbrella in broad stripes on a pole behind the table
   b.tube([0.2, 0, 0.5], [0.2, 2.45, 0.5], 0.022, 0.02, 5, C.steel, 0);
   const R = 1.35;
@@ -785,7 +1031,6 @@ function buildStall() {
   }
   // a tent: four posts, a pitched roof with a valance, a back wall hung with shawls and fur hats on the shelf
   b.set({ tag: VARIANT.STALL_TENT, tint: 0 });
-  table();
   const hw = 1.05;
   const z0 = -0.5;
   const z1 = 1.3;
@@ -830,8 +1075,6 @@ function buildStall() {
     b.panel([x, 1.55 - (k % 2) * 0.12, z1 - 0.03], 0.28, 0.62, 0, shawl[k]);
     b.panel([x, 1.55 - (k % 2) * 0.12, z1 - 0.04], 0.12, 0.2, 0, shawl[(k + 3) % 6]);
   }
-  const fur = ['#4A3325', '#1C1D20', '#D8D3C8', '#6E6A64'].map(rgb);
-  for (let k = 0; k < 4; k++) b.box([-0.6 + k * 0.4, topY + 0.52, 0.2], [0.2, 0.14, 0.22], fur[k]);
   // a ticket booth of the boat trips (life.md 6.5): 1.2 x 1.2 x 2.3, the window to -z; the body takes tint2, the
   // fascia and the stripe the instance's tint
   b.set({ tag: VARIANT.STALL_BOOTH, tint: 2 });
@@ -890,27 +1133,65 @@ function picture(b, c, w, h, tilt, kind, seed) {
   };
   b.at(c, 0, tilt, 0, () => {
     if (kind === 0) {
-      // head and shoulders in sanguine, sepia or charcoal
+      // head and shoulders in sanguine, sepia, charcoal or pastel: the paper is the light on the face
       const ink = [rgb('#8A4A32'), rgb('#4A3A30'), rgb('#3A3A3C'), rgb('#6E4B3A')][Math.floor(fr(1) * 4)];
-      b.disc([0, h * 0.12, -0.006], [0, 0, -1], w * 0.2, 7, ink);
-      b.face(
-        [
-          [-w * 0.3, -h * 0.42, -0.006],
-          [w * 0.3, -h * 0.42, -0.006],
-          [w * 0.16, -h * 0.12, -0.006],
-          [-w * 0.16, -h * 0.12, -0.006],
-        ],
-        scl(ink, 1.25),
-        [0, 0, -1],
-      );
-      b.panel([0, h * 0.2, -0.007], w * 0.5, h * 0.1, 0, scl(ink, 0.6));
+      const pastel = fr(6) < 0.4;
+      const mix = (p, q, t) => p.map((v, k) => v + (q[k] - v) * t);
+      const face = pastel ? rgb('#E2B48F') : mix(ink, C.paper, 0.62);
+      const hair = pastel ? [rgb('#5A3A22'), rgb('#C79A55'), rgb('#2A1E18')][Math.floor(fr(7) * 3)] : ink;
+      const coat = pastel ? [rgb('#3E5A80'), rgb('#8A2F3A'), rgb('#4F6B45')][Math.floor(fr(8) * 3)] : mix(ink, C.paper, 0.25);
+      const dark = pastel ? rgb('#4A2C22') : scl(ink, 0.7);
+      const long = fr(9) < 0.55;
+      const turn = (fr(10) - 0.5) * 0.05 * w; // the head a little to one side
+      const hy = h * 0.11;
+      const oval = (x, y, rx, ry, a0, a1, n, z, col) => {
+        const pts = [];
+        for (let k = 0; k < n; k++) {
+          const t = a0 + ((a1 - a0) * k) / (a1 - a0 > 6.28 ? n : n - 1);
+          pts.push([x + rx * Math.cos(t), y + ry * Math.sin(t), z]);
+        }
+        b.face(pts, col, [0, 0, -1]);
+      };
+      b.panel([0, h * 0.03, -0.002], w * 0.84, h * 0.84, 0, pastel ? rgb('#B9C2C4') : mix(ink, C.paper, 0.86));
+      // hair behind the face, down to the shoulders or cropped
+      oval(turn, hy + h * 0.03, w * 0.235, h * 0.215, 0, 6.2832, 10, -0.004, hair);
+      if (long) b.face([[turn - w * 0.235, hy, -0.004], [turn + w * 0.235, hy, -0.004], [turn + w * 0.25, -h * 0.17, -0.004], [turn - w * 0.25, -h * 0.17, -0.004]], hair, [0, 0, -1]);
+      b.face([[-w * 0.42, -h * 0.39, -0.006], [w * 0.42, -h * 0.39, -0.006], [w * 0.36, -h * 0.25, -0.006], [w * 0.12, -h * 0.17, -0.006], [-w * 0.12, -h * 0.17, -0.006], [-w * 0.36, -h * 0.25, -0.006]], coat, [0, 0, -1]);
+      b.face([[-w * 0.075, -h * 0.2, -0.008], [w * 0.075, -h * 0.2, -0.008], [turn + w * 0.075, 0, -0.008], [turn - w * 0.075, 0, -0.008]], mix(face, dark, 0.25), [0, 0, -1]);
+      oval(turn, hy, w * 0.165, h * 0.17, 0, 6.2832, 10, -0.01, face);
+      // the fringe, the eyes, the shadow of the nose, the mouth
+      oval(turn, hy + h * 0.055, w * 0.19, h * 0.15, 0.25, 2.9, 6, -0.012, hair);
+      for (const e of [-1, 1]) b.panel([turn * 1.6 + e * w * 0.066, hy + h * 0.012, -0.013], w * 0.05, h * 0.02, 0, dark);
+      b.panel([turn * 1.8, hy - h * 0.035, -0.013], w * 0.022, h * 0.05, 0, mix(face, dark, 0.3));
+      b.panel([turn * 1.6, hy - h * 0.088, -0.013], w * 0.085, h * 0.018, 0, pastel ? rgb('#A8483E') : dark);
     } else {
-      // a view: sky, a band of buildings or a spire, water
-      const sky = [rgb('#9DB9D6'), rgb('#E3B98A'), rgb('#C7CBD2'), rgb('#6F8FB8')][Math.floor(fr(2) * 4)];
-      b.panel([0, h * 0.18, -0.006], w * 0.86, h * 0.46, 0, sky);
-      b.panel([0, -h * 0.22, -0.006], w * 0.86, h * 0.34, 0, scl(sky, 0.55));
-      b.panel([0, -h * 0.02, -0.007], w * 0.86, h * 0.12, 0, [rgb('#D9B25A'), rgb('#B9A486'), rgb('#7A1E2B')][Math.floor(fr(3) * 3)]);
-      if (fr(4) < 0.6) b.panel([w * (fr(5) - 0.5) * 0.5, h * 0.14, -0.008], w * 0.035, h * 0.3, 0, rgb('#D9B25A'));
+      // a view of the Neva: sky, a row of houses with a spire, a dome or the raised leaves of a bridge, water
+      const sky = [rgb('#9DB9D6'), rgb('#E3B98A'), rgb('#C7CBD2'), rgb('#6F8FB8'), rgb('#D9A9A0')][Math.floor(fr(2) * 5)];
+      const wall = [rgb('#B98A4E'), rgb('#8E8478'), rgb('#7A4A3A'), rgb('#5E6B72')][Math.floor(fr(3) * 4)];
+      const gold = rgb('#E0B540');
+      const y0 = -h * 0.06;
+      const tx = w * (fr(5) - 0.5) * 0.45;
+      b.panel([0, h * 0.18, -0.004], w * 0.86, h * 0.5, 0, sky);
+      b.panel([0, h * 0.36, -0.005], w * 0.86, h * 0.14, 0, scl(sky, 0.86));
+      b.panel([0, -h * 0.24, -0.004], w * 0.86, h * 0.36, 0, scl(sky, 0.5));
+      // houses of different heights
+      for (let k = 0; k < 5; k++) b.panel([w * (-0.344 + k * 0.172), y0 + h * (0.05 + 0.025 * fr(20 + k)), -0.006], w * 0.172, h * (0.1 + 0.05 * fr(20 + k)), 0, scl(wall, 0.75 + 0.5 * fr(30 + k)));
+      const m = fr(4);
+      if (m < 0.4) {
+        b.panel([tx, h * 0.12, -0.008], w * 0.05, h * 0.16, 0, scl(wall, 1.2));
+        b.face([[tx - w * 0.022, h * 0.2, -0.008], [tx + w * 0.022, h * 0.2, -0.008], [tx, h * 0.4, -0.008]], gold, [0, 0, -1]);
+      } else if (m < 0.75) {
+        b.panel([tx, h * 0.1, -0.008], w * 0.13, h * 0.1, 0, scl(wall, 1.25));
+        const dome = [];
+        for (let k = 0; k < 7; k++) dome.push([tx + w * 0.075 * Math.cos((k / 6) * 3.1416), h * 0.15 + h * 0.13 * Math.sin((k / 6) * 3.1416), -0.008]);
+        b.face(dome, gold, [0, 0, -1]);
+        b.panel([tx, h * 0.31, -0.008], w * 0.012, h * 0.08, 0, gold);
+      } else {
+        for (const e of [-1, 1]) b.face([[tx + e * w * 0.2, y0, -0.009], [tx + e * w * 0.17, y0, -0.009], [tx + e * w * 0.06, h * 0.26, -0.009], [tx + e * w * 0.085, h * 0.26, -0.009]], rgb('#2E3A40'), [0, 0, -1]);
+      }
+      // light on the water under it
+      b.panel([tx, -h * 0.2, -0.006], w * 0.05, h * 0.16, 0, scl(m < 0.75 ? gold : sky, 0.8));
+      b.panel([w * (fr(6) - 0.5) * 0.4, -h * 0.32, -0.006], w * 0.3, h * 0.012, 0, sky);
     }
   });
 }
@@ -1184,11 +1465,45 @@ function buildMusic() {
       [0.05, 1.12, -0.47],
     ],
     [0.008, 0.014, 0.02, 0.04, 0.05, 0.055, 0.085],
-    6,
+    8,
     C.brass,
+    true,
   );
-  b.disc([0.05, 1.118, -0.468], [0, 0.95, -0.3], 0.07, 6, scl(C.brass, 0.35));
   for (let k = 0; k < 5; k++) b.box([0.05 - 0.04, 1.36 - k * 0.075, -0.243 - k * 0.006], [0.02, 0.035, 0.035], scl(C.brass, 1.2));
+  // 10: a trumpet at the lips: the leadpipe, the coil with its valves, the bell
+  const brass = C.brass;
+  const pale = scl(brass, 1.25);
+  b.set({ tag: VARIANT.MUSIC_TRUMPET });
+  b.tube([0, 1.522, -0.125], [0, 1.518, -0.155], 0.012, 0.007, 6, C.chrome, 1);
+  b.pipe([[0, 1.518, -0.155], [0, 1.5, -0.44], [0, 1.475, -0.47], [0, 1.447, -0.45], [0, 1.462, -0.24], [0, 1.488, -0.212]], [0.007, 0.007, 0.007, 0.007, 0.007, 0.007], 5, brass);
+  b.pipe([[0.022, 1.505, -0.2], [0.022, 1.492, -0.4], [0.022, 1.482, -0.54], [0.022, 1.478, -0.6], [0.022, 1.476, -0.625]], [0.007, 0.01, 0.019, 0.034, 0.062], 10, pale, true);
+  for (let k = 0; k < 3; k++) {
+    b.tube([0.006, 1.425, -0.285 - k * 0.028], [0.006, 1.535, -0.28 - k * 0.028], 0.0125, 0.0125, 6, pale, 3);
+    b.tube([0.006, 1.535, -0.28 - k * 0.028], [0.006, 1.552, -0.279 - k * 0.028], 0.008, 0.008, 5, C.chrome, 2);
+  }
+  // 11: a trombone: the slide out in front with its brace, the bell beside the head
+  b.set({ tag: VARIANT.MUSIC_TROMBONE });
+  b.tube([0, 1.522, -0.125], [0, 1.518, -0.16], 0.014, 0.008, 6, C.chrome, 1);
+  b.pipe([[0, 1.518, -0.16], [0, 1.465, -0.88], [0, 1.44, -0.915], [0, 1.41, -0.885], [0, 1.455, -0.18]], [0.007, 0.0085, 0.0085, 0.0085, 0.007], 5, C.chrome);
+  b.tube([0, 1.503, -0.36], [0, 1.443, -0.36], 0.006, 0.006, 4, C.chrome, 0);
+  b.tube([0, 1.515, -0.24], [0, 1.452, -0.24], 0.006, 0.006, 4, brass, 0);
+  b.pipe([[0, 1.455, -0.18], [-0.1, 1.47, 0.02], [-0.13, 1.5, 0.2], [-0.13, 1.56, 0.235], [-0.13, 1.6, 0.2], [-0.13, 1.585, -0.15], [-0.13, 1.575, -0.35], [-0.13, 1.571, -0.42], [-0.13, 1.57, -0.445]], [0.007, 0.009, 0.01, 0.0105, 0.011, 0.018, 0.034, 0.06, 0.09], 10, pale, true);
+  // 12: a tuba hugged before the belly, its bell up beside the head
+  b.set({ tag: VARIANT.MUSIC_TUBA });
+  b.tube([0, 1.522, -0.125], [0, 1.515, -0.16], 0.017, 0.009, 6, C.chrome, 1);
+  b.pipe([[0, 1.515, -0.16], [0.03, 1.47, -0.24], [0.1, 1.35, -0.26], [0.12, 1.1, -0.26]], [0.009, 0.011, 0.013, 0.016], 6, brass);
+  b.pipe(
+    [[0.12, 1.42, -0.29], [0.135, 1.1, -0.29], [0.1, 0.94, -0.29], [-0.02, 0.87, -0.29], [-0.14, 0.94, -0.29], [-0.18, 1.1, -0.29], [-0.19, 1.4, -0.29], [-0.195, 1.62, -0.29], [-0.198, 1.7, -0.29], [-0.2, 1.735, -0.29]],
+    [0.028, 0.034, 0.042, 0.05, 0.06, 0.068, 0.088, 0.115, 0.15, 0.2],
+    12,
+    pale,
+    true,
+  );
+  b.pipe([[0.12, 1.42, -0.29], [0.08, 1.475, -0.29], [0.02, 1.44, -0.3], [0.0, 1.2, -0.31], [-0.04, 1.06, -0.31]], [0.028, 0.026, 0.024, 0.022, 0.02], 7, brass);
+  for (let k = 0; k < 4; k++) {
+    b.tube([0.05, 1.02 + k * 0.045, -0.345], [-0.05, 1.05 + k * 0.045, -0.345], 0.02, 0.02, 6, pale, 3);
+    b.tube([0.05, 1.02 + k * 0.045, -0.345], [0.08, 1.01 + k * 0.045, -0.345], 0.01, 0.01, 5, C.chrome, 2);
+  }
   // 4: an accordion on the chest: keys to the right, bellows, the bass side moving with the left hand
   b.set({ tag: VARIANT.MUSIC_ACCORDION, tint: 1 });
   b.box([0.17, 1.2, -0.21], [0.1, 0.36, 0.19], WHITE);
@@ -1248,7 +1563,8 @@ function buildMusic() {
 const BUILDERS = {
   [GEAR.BIKE]: buildBike,
   [GEAR.SCOOTER]: buildScooter,
-  [GEAR.DOG]: buildDog,
+  [GEAR.DOG]: () => buildDog(false),
+  [GEAR.DOG_SMALL]: () => buildDog(true),
   [GEAR.DOG_SIT]: buildDogSit,
   [GEAR.LEAD]: buildLead,
   [GEAR.TABLE]: buildTable,
@@ -1259,7 +1575,165 @@ const BUILDERS = {
   [GEAR.SMALL]: buildSmall,
   [GEAR.ROD]: buildRod,
   [GEAR.MUSIC]: buildMusic,
+  [GEAR.FIRE]: buildFire,
+  [GEAR.TERRACE]: buildTerrace,
 };
+
+/** What stands round the tables of a cafe terrace. Colours above 1 glow by the part over 1 (gearRender.js). */
+function buildTerrace() {
+  const b = new GearBuilder();
+  const fr = (k) => {
+    const v = Math.sin(k * 12.9898 + 4.1) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  // a trough 1.0 x 0.4 x 0.5 of planks (the instance's tint) on two feet
+  b.set({ tag: VARIANT.TERRACE_BOX, tint: 1 });
+  for (let k = 0; k < 3; k++) b.box([0, 0.115 + k * 0.15, 0], [1.0, 0.142, 0.4], scl(WHITE, 0.86 + 0.14 * (k % 2)));
+  b.set({ tint: 0 });
+  b.box([0, 0.265, 0], [0.98, 0.42, 0.385], rgb('#1F1A16'));
+  for (const x of [-0.42, 0.42]) b.box([x, 0.02, 0], [0.08, 0.04, 0.36], C.dark);
+  // boxwood: clipped balls grown into one another
+  const green = ['#2F4A25', '#3A5A2C', '#2A4322'].map(rgb);
+  for (let k = 0; k < 5; k++) {
+    const x = -0.4 + k * 0.2 + (fr(k) - 0.5) * 0.05;
+    const r = 0.135 + 0.03 * fr(k + 9);
+    const y = 0.5 + 0.1 * fr(k + 20);
+    const col = green[k % 3];
+    b.loft([[y - 0.06, 0.04, r * 0.8, r * 0.85, FLAT, 0, x, scl(col, 0.55)], [y + r * 0.45, 0.04, r, r * 1.05, FLAT, 0, x, col], [y + r * 1.15, 0.04, r * 0.78, r * 0.82, FLAT, 0, x, scl(col, 1.2)], [y + r * 1.6, 0.04, r * 0.28, r * 0.3, FLAT, 0, x, scl(col, 1.35)]], 7, col, 2);
+  }
+  // petunias hanging over the front plank (to -z, away from the tables) in the second tint
+  for (let k = 0; k < 18; k++) {
+    const x = -0.46 + (k / 17) * 0.92 + (fr(k + 40) - 0.5) * 0.04;
+    const low = fr(k + 60);
+    const y = 0.51 - 0.12 * low;
+    const z = -0.16 - 0.065 * Math.min(1, low * 2);
+    b.set({ tint: 0 });
+    if (k % 2 === 0) b.disc([x + 0.02, y - 0.015, z + 0.006], [0.1, 0.5, -1], 0.052, 5, scl(green[k % 3], 1.3));
+    b.set({ tint: 2 });
+    b.disc([x, y, z], [(fr(k + 80) - 0.5) * 0.6, 0.35 + 0.5 * (1 - low), -1], 0.026 + 0.01 * fr(k + 99), 5, k % 4 === 0 ? scl(WHITE, 0.7) : WHITE);
+  }
+  // a menu stand: a foot, a post, a slanted board with two pages under a small lamp
+  b.set({ tag: VARIANT.TERRACE_MENU, tint: 0 });
+  b.tube([0, 0, 0], [0, 0.025, 0], 0.17, 0.16, 8, C.dark, 2);
+  b.tube([0, 0.02, 0.03], [0, 1.05, 0.03], 0.016, 0.016, 5, C.dark, 0);
+  b.box([0, 1.13, 0], [0.5, 0.36, 0.03], rgb('#3A2A1C'), 0, 0.75);
+  for (const x of [-0.112, 0.112]) {
+    b.at([x, 1.13, 0], 0, 0.75, 0, () => {
+      b.panel([0, 0, -0.018], 0.2, 0.3, 0, rgb('#EFE8D6'));
+      b.panel([0, 0.115, -0.021], 0.11, 0.022, 0, rgb('#7A1E2B'));
+      for (let q = 0; q < 6; q++) b.panel([-0.012, 0.075 - q * 0.034, -0.021], 0.13 - 0.02 * (q % 2), 0.01, 0, rgb('#4A443C'));
+    });
+  }
+  // a gas heater: the bottle in its drum, the pole, the burner, the dish 2.2 m up
+  const heater = (tag, on) => {
+    b.set({ tag, tint: 0 });
+    b.tube([0, 0, 0], [0, 0.04, 0], 0.24, 0.24, 9, C.dark, 2);
+    b.tube([0, 0.04, 0], [0, 0.78, 0], 0.18, 0.17, 9, rgb('#8C9094'), 2);
+    b.tube([0, 0.78, 0], [0, 1.84, 0], 0.03, 0.03, 6, C.steel, 0);
+    b.tube([0, 1.84, 0], [0, 2.08, 0], 0.075, 0.095, 9, on ? [3.4, 1.0, 0.22] : rgb('#6E7276'), 0);
+    b.tube([0, 2.08, 0], [0, 2.11, 0], 0.13, 0.41, 12, rgb('#B9BDC0'), 1);
+    b.tube([0, 2.11, 0], [0, 2.22, 0], 0.42, 0.09, 12, C.chrome, 2);
+  };
+  heater(VARIANT.TERRACE_HEATER, false);
+  heater(VARIANT.TERRACE_HEATER_ON, true);
+  // a string of bulbs: two poles, the wire in a shallow curve 2.4 m up, seven bulbs
+  const H = 2.52;
+  const sag = 0.16;
+  const wy = (t) => H - 4 * sag * t * (1 - t);
+  b.set({ tag: 16 + VARIANT.TERRACE_STRING, tint: 0 });
+  for (const s of [-1, 1]) {
+    b.tube([(s * TERRACE_SPAN) / 2, 0, 0], [(s * TERRACE_SPAN) / 2, H + 0.03, 0], 0.02, 0.016, 5, C.dark, 2);
+    b.box([(s * TERRACE_SPAN) / 2, 0.02, 0], [0.24, 0.04, 0.24], C.dark);
+  }
+  const N = 7;
+  for (let k = 0; k < N; k++) {
+    const t0 = k / N;
+    const t1 = (k + 1) / N;
+    b.tube([(t0 - 0.5) * TERRACE_SPAN, wy(t0), 0], [(t1 - 0.5) * TERRACE_SPAN, wy(t1), 0], 0.005, 0.005, 3, C.dark, 0);
+  }
+  for (const [tag, glow] of [
+    [VARIANT.TERRACE_STRING, 0],
+    [VARIANT.TERRACE_STRING_LIT, 1],
+  ]) {
+    for (let k = 0; k < N; k++) {
+      const t = (k + 0.5) / N;
+      const x = (t - 0.5) * TERRACE_SPAN;
+      const y = wy(t);
+      b.set({ tag });
+      b.tube([x, y - 0.045, 0], [x, y, 0], 0.014, 0.012, 4, C.dark, 0);
+      b.tube([x, y - 0.085, 0], [x, y - 0.045, 0], 0.03, 0.016, 5, glow ? [7.5, 4.6, 1.9] : rgb('#D9CDB0'), 0);
+      b.tube([x, y - 0.115, 0], [x, y - 0.085, 0], 0.012, 0.03, 5, glow ? [7.5, 4.6, 1.9] : rgb('#E6DCC4'), 1);
+    }
+  }
+  b.set({ tag: 0, tint: 0 });
+  return b.done();
+}
+
+/**
+ * The things of a fire show (life.md 6.5, the Strelka after dark). Colours above 1 glow by the part over 1
+ * (gearRender.js): the flames light themselves, the lamp light is asked for by the scene.
+ */
+function buildFire() {
+  const b = new GearBuilder();
+  const R = 0.62;
+  const py = 1.13;
+  const pz = -0.27;
+  const hot = [9, 6.4, 3];
+  const mid = [6.5, 2.6, 0.5];
+  const red = [2.6, 0.5, 0.05];
+  const mix = (p, q, t) => p.map((v, k) => v + (q[k] - v) * t);
+  b.set({ tag: VARIANT.FIRE_POI, move: MOVE.POI, a: py, b: pz });
+  for (const s of [-1, 1]) {
+    const x = s * 0.4;
+    b.box([x, py + R * 0.5, pz], [0.008, R, 0.008], C.steel);
+    // the burning wick and the trail the eye keeps of it: an arc behind the ball, thinning and going red
+    const N = 13;
+    const n = 6;
+    const ring = [];
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      // (from just before the ball to a third of a turn behind it)
+      const phi = 0.13 - 2.1 * t;
+      const w = k === 0 || k === N ? 0.002 : t < 0.09 ? 0.07 : 0.066 * (1 - t) ** 0.8 + 0.006;
+      const c = t < 0.3 ? mix(hot, mid, t / 0.3) : mix(mid, red, (t - 0.3) / 0.7);
+      const cy = Math.cos(phi);
+      const cz = -Math.sin(phi);
+      const row = [];
+      for (let q = 0; q < n; q++) {
+        const a = (q / n) * 6.2832;
+        const out = Math.cos(a);
+        const side = Math.sin(a) * 0.75;
+        const nl = Math.hypot(out, side);
+        row.push(b.vert([x + side * w, py + cy * (R + out * w), pz + cz * (R + out * w)], [side / nl, (cy * out) / nl, (cz * out) / nl], c));
+      }
+      ring.push(row);
+    }
+    for (let k = 0; k < N; k++) {
+      for (let q = 0; q < n; q++) {
+        const p = ring[k][q];
+        const p1 = ring[k][(q + 1) % n];
+        const r = ring[k + 1][q];
+        const r1 = ring[k + 1][(q + 1) % n];
+        b.i.push(p, r, p1, p1, r, r1);
+      }
+    }
+  }
+  // a shallow steel bowl on three short legs with a flame on it
+  b.set({ tag: VARIANT.FIRE_BOWL, move: 0 });
+  b.tube([0, 0.12, 0], [0, 0.2, 0], 0.09, 0.17, 10, C.dark, 1);
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.0944;
+    b.tube([Math.cos(a) * 0.13, 0, Math.sin(a) * 0.13], [Math.cos(a) * 0.08, 0.14, Math.sin(a) * 0.08], 0.009, 0.009, 3, C.dark, 0);
+  }
+  b.set({ move: MOVE.FLAME, a: 0.18 });
+  const flame = (x, z, h, w) =>
+    b.loft([[0, 0.75, hot], [0.2, 1, hot], [0.5, 0.62, mix(hot, mid, 0.6)], [0.78, 0.28, mid], [1, 0.03, red]].map(([t, r, c]) => [0.18 + h * t, z, w * r, w * r, FLAT, 0, x, c]), 6, mid, 0);
+  flame(0, 0, 0.42, 0.11);
+  flame(0.07, 0.03, 0.27, 0.07);
+  flame(-0.06, -0.04, 0.3, 0.075);
+  b.set({ tag: 0, move: 0 });
+  return b.done();
+}
 
 /**
  * The mesh of one kind of gear.

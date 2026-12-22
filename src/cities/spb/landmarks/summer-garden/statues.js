@@ -323,7 +323,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "m",
     h: 2.0,
     size: {h: 2.0, w: 0.75, d: 0.46},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved rosette roundel on the face"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "carved rosette roundel on the face; type and height as at the Gerbovy fountain"},
     pose: {
       weight: "R",
       armR: {text: "hangs down along the side", raise: 10, fwd: 0, elbow: 10},
@@ -362,7 +362,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.05,
     size: {h: 2.05, w: 0.65, d: 0.45},
-    pedestal: {shape: "die", h: 1.2, conf: "E", note: "the statue's own plinth is octagonal"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "type, height and relief after its pair «Закат»; the statue's own plinth is octagonal"},
     pose: {
       weight: "L",
       armR: {text: "raised and bent, hand at the brow (sleepy)", raise: 120, fwd: 60, elbow: 150},
@@ -1036,7 +1036,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "m",
     h: 1.98,
     size: {h: 1.98, w: 0.74, d: 0.45},
-    pedestal: {shape: "die", h: 1.2, conf: "E"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "type, height and relief after its pair «Аврора»"},
     pose: {
       weight: "L",
       armR: {text: "bent across the chest, holds a bundle of arrows", raise: 40, fwd: 120, elbow: 110},
@@ -1075,7 +1075,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.02,
     size: {h: 2.02, w: 0.67, d: 0.46},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved scallop shell on the face"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "carved scallop shell on the face; type and height as at the Gerbovy fountain"},
     pose: {
       weight: "R",
       armR: {text: "down at the side holding the mantle (the torch is lost)", raise: 10, fwd: 0, elbow: 10},
@@ -1328,7 +1328,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 1.91,
     size: {h: 1.91, w: 0.7, d: 0.45},
-    pedestal: {shape: "die", h: 1.2, conf: "E"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim carved type with a small relief, about 0.83 m in Commons «Аллея у Гербового фонтана»; the relief after its pair «Милосердие»"},
     pose: {
       weight: "R",
       armR: {text: "down, hand on the hilt of a long sword standing point-down at her R", raise: 25, fwd: 20, elbow: 30},
@@ -1368,7 +1368,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 1.97,
     size: {h: 1.97, w: 0.73, d: 0.5},
-    pedestal: {shape: "die-carved", h: 1.4, conf: "E", note: "carved bouquet or garland on the face"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim carved type with a small relief, about 0.83 m in Commons «Аллея у Гербового фонтана»; carved bouquet on the face"},
     pose: {
       weight: "L",
       armR: {text: "bent, writes in the book at chest height", raise: 40, fwd: 110, elbow: 120},
@@ -1483,7 +1483,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.0,
     size: {h: 2.0, w: 0.81, d: 0.49},
-    pedestal: {shape: "die", h: 1.2, conf: "E"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim type, seen from behind (plain back) in Commons «Аллея у Гербового фонтана»; the rosette is assumed"},
     pose: {
       weight: "L",
       legs: "R foot raised on a globe",
@@ -1533,7 +1533,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 1.98,
     size: {h: 1.98, w: 0.83, d: 0.48},
-    pedestal: {shape: "die", h: 1.2, conf: "E"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim type, seen from behind (plain back) in Commons «Аллея у Гербового фонтана»; the rosette is assumed"},
     pose: {
       weight: "R",
       armR: {
@@ -1746,7 +1746,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "m",
     h: 1.97,
     size: {h: 1.97, w: 0.65, d: 0.535},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved fruit swag"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim carved type with a small relief, 0.82-0.85 m in Commons «Letniy_sad_2»; carved fruit swag"},
     pose: {
       weight: "R",
       armR: {
@@ -1791,7 +1791,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 1.94,
     size: {h: 1.94, w: 0.68, d: 0.42},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved fruit swag"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "slim carved type with a small relief, 0.82-0.85 m in Commons «Letniy_sad_2»; carved fruit swag"},
     pose: {
       weight: "R",
       armR: {text: "down, holds the drapery at the R hip", raise: 15, fwd: 10, elbow: 30},
@@ -1833,10 +1833,8 @@ export const STATUE_INFO = Object.freeze([
     h: 1.91,
     size: {h: 1.91, w: 0.7, d: 0.43},
     pedestal: {
-      shape: "carved",
-      h: 0.90,
-      conf: "E",
-      note: "square stepped base, projecting cap, floral festoon suspended from two studs (2019 garden photo)",
+      shape: "die-carved", h: 0.9, conf: "E",
+      note: "square stepped base, projecting cap, floral festoon hung from two studs; 0.93 m in the frontal photo of 2019",
     },
     pose: {
       weight: "L",
@@ -2094,7 +2092,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.0,
     size: {h: 2.0, w: 0.62, d: 0.45},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved floral garland on the face"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "carved floral garland on the face; type and height as at the Gerbovy fountain"},
     pose: {
       weight: "L",
       armR: {text: "lifts the skirt edge into an apron full of flowers at hip level", raise: 25, fwd: 60, elbow: 70},
@@ -2295,7 +2293,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.0,
     size: {h: 2.0, w: 0.73, d: 0.41},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved swag on the face"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "carved swag on the face; type and height as at the Gerbovy fountain"},
     pose: {
       weight: "R",
       armR: {text: "holds dividers (compasses) raised in front of the L shoulder", raise: 70, fwd: 120, elbow: 130},
@@ -2340,7 +2338,7 @@ export const STATUE_INFO = Object.freeze([
     sex: "f",
     h: 2.0,
     size: {h: 2.0, w: 0.67, d: 0.49},
-    pedestal: {shape: "die-carved", h: 1.3, conf: "E", note: "carved swag and rosette"},
+    pedestal: {shape: "die-carved", h: 0.9, conf: "E", note: "carved swag and rosette; type and height as at the Gerbovy fountain"},
     pose: {
       weight: "R",
       armR: {

@@ -383,6 +383,9 @@ export class LampLight {
     this._points = [];
     this._spots = [];
     this.version = 0;
+    /** `(x, z) => 0..1`: what is left of the light of a lamp standing there, or null (see `setMask`). */
+    this._mask = null;
+    this._maskStep = 0;
     this._buildSplat();
     this.stats = { splats: 0, lights0: 0, lights1: 0, spots: 0, ms: 0 };
   }
@@ -470,6 +473,17 @@ export class LampLight {
     for (const k of Object.keys(q)) if (q[k] !== undefined) p[k] = q[k];
     h.spot = p.kind === 'headlight' || Math.abs(p.dx) + Math.abs(p.dy) + Math.abs(p.dz) > 1e-6;
     if (!h.spot) this._pointsDirty = true;
+  }
+
+  /**
+   * Dim lamps by place: `fn(x, z)` gives 0..1 for a lamp at a world point. The drawbridges put the lamps of a
+   * raised leaf out of the ground map with it (they light the leaf, not the water it left). Call it again whenever
+   * the answer changes: the maps are drawn again.
+   * @param {((x: number, z: number) => number)|null} fn
+   */
+  setMask(fn) {
+    this._mask = fn;
+    this._maskStep = (this._maskStep + 1) % 1024;
   }
 
   /** Drop a source. */
@@ -594,6 +608,7 @@ export class LampLight {
         if (x + R < x0 || x - R > x1 || z + R < z0 || z - R > z1) continue;
         const thr = L[o + 6];
         let on = smooth(thr, thr + 0.05, lampsOn);
+        if (this._mask) on *= this._mask(x, z);
         if (on <= 0.001) continue;
         const group = L[o + 5] | 0;
         const c = LIGHT_RGB[group] || LIGHT_RGB[0];
@@ -664,6 +679,7 @@ export class LampLight {
    * @param {number} version changes whenever the set of lights changes
    */
   update(cam, sets, version) {
+    version = version * 1024 + this._maskStep;
     const lampsOn = this.ctx.env.uniforms.uLampsOn.value || 0;
     const on = this.enabled && lampsOn > 0.001;
     this.u.uLampLightParams.value.x = on ? 1 : 0;

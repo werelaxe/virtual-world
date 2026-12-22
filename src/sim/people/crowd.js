@@ -37,7 +37,7 @@ import { FEAT, REGION } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
-import { ROLE, applyRole, roleKind, roleFemale } from './roles.js';
+import { ROLE, applyRole, roleKind, roleFemale, wearTop } from './roles.js';
 import { Dogs, dogShare, WHY_DOG } from './dogs.js';
 import { DRAW_SPANS, drawClosed } from '../../world/bridges/schedule.js';
 
@@ -1058,7 +1058,7 @@ export class Crowd {
           this.rec[o + L.COL + REGION.HAT] = classCol;
         } else if (!classHats) {
           // a reflective vest over the jacket
-          this.rec[o + L.COL + REGION.TOP] = classCol;
+          wearTop(this.rec, o, classCol);
         }
         f &= ~(FEAT.PHONE | FEAT.CUP | FEAT.HANDBAG);
         this.rec[o + L.FLAGS] = f;
@@ -1554,7 +1554,9 @@ export class Crowd {
    * @returns {Float32Array|null|undefined} [x, z, yaw] per place (NaN where there is none)
    */
   _railSpots(id, back) {
-    let out = this._railCache.get(id);
+    // (fishermen stand closer to the edge than those who lean: a place per distance)
+    const key = id * 32 + Math.round(back * 20);
+    let out = this._railCache.get(key);
     if (out !== undefined) return out;
     if (this._railCache.size > 4000) this._railCache.clear(); // a long walk: forget the far ones
     const P = this.places;
@@ -1604,7 +1606,7 @@ export class Crowd {
       }
       if (any) out = spots;
     }
-    this._railCache.set(id, out);
+    this._railCache.set(key, out);
     return out;
   }
 
@@ -2048,6 +2050,8 @@ export class Crowd {
   _separate(i, dt) {
     const n = this._gn;
     if (!n || this.pin[i]) return;
+    // whose dog has met another stands their ground: a push would take them over the lead
+    if (this.mode[i] === MODE.STAND && this.why[i] === WHY.DOG) return;
     const xi = this.x[i];
     const zi = this.z[i];
     const ci = Math.floor((xi - this._gx0) / CELL);
@@ -2508,7 +2512,8 @@ export class Crowd {
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
       this.nudge[i] = 0;
     } else {
-      // on a step: sidestep off the curve (tapered to nothing at its ends), away from a parked car on it
+      // on a step: sidestep off the curve (it starts from nothing and goes over into the next lane's lateral),
+      // away from a parked car on it
       if (this._park) this._carsStep(i);
       const sh = this.shift[i];
       const nT = sh > NUDGE ? NUDGE : sh < -NUDGE ? -NUDGE : sh;
@@ -2529,6 +2534,12 @@ export class Crowd {
         this.v[i] = 0;
       }
       const ev = c.advance(d);
+      // off a step: the sidestep taken on it goes on as the place across the lane (tapered away before the end of
+      // the curve, it led people through whoever stood at the corner)
+      if (was && !c.onStep && this.nudge[i] !== 0) {
+        c.lateral += this.nudge[i];
+        this.nudge[i] = 0;
+      }
       // the lane changes only when the next one is joined; a step starts when the cursor leaves a lane
       if (c.wd !== prev) this._joined(i, prev, c, occ);
       if (c.onStep && (!was || c.wd !== prev)) this._enterStep(i, c, occ);
@@ -2822,11 +2833,8 @@ export class Crowd {
     let z = _sample.z;
     const nd = this.nudge[i];
     if (c.onStep && nd !== 0) {
-      const env = Math.min(1, c.d / 0.8, (c.length - c.d) / 0.8);
-      if (env > 0) {
-        x += -_sample.hz * nd * env;
-        z += _sample.hx * nd * env;
-      }
+      x += -_sample.hz * nd;
+      z += _sample.hx * nd;
     }
     this.x[i] = x;
     this.y[i] = _sample.y;

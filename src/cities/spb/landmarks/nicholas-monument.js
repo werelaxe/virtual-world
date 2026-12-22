@@ -5,16 +5,25 @@
  * Local frame: origin = the mapped point of the monument on the square, +z = where the horse looks: the
  * cathedral (≈ 324°) [K]; +x = 54°.
  *
- * The horse stands on its two hind legs only, with no third support [S:W]: the famous feat of the casting. The
- * rider sits upright in Horse Guards uniform with a helmet. The elliptical pedestal in three tiers [S:W]: grey
- * Serdobol granite below (steps and socle), crimson Shoksha quartzite in the middle (with four bronze reliefs
- * and, on the diagonals, four seated bronze women: Strength, Wisdom, Justice, Faith), white marble above. 16.3 m
- * in all [K], the statue 6 m [S:W]. The tiers' heights and plan sizes are estimates fitted to that total and to
- * the railing mapped round the monument (a ring of 10.7 m radius). The reliefs are drawn as generic figure
- * friezes, not their real compositions; the order of the four virtues round the pedestal is not known here.
- * At the near level the horse is the extension's `fineHorse`; the mid and far levels use the kit's cheapest.
+ * The horse stands on its two hind legs only, with no third support [S:W]: src/world/landmark/ext/equestrian/klodt-nicholas.js.
+ * 16.3 m in all [K], the statue 6 m [S:W]. The pedestal follows the photographs and the prints of 1859 [K]: a plain
+ * step and a panelled socle of grey Serdobol granite; a tier of crimson Shoksha quartzite, a curved wall between
+ * four projecting piers, with a fluted foot, a dentil cornice, a dated bronze relief on every side and a crowned shield on
+ * every pier; on the piers four seated bronze women before great scrolls that run up to the cornice: Strength with a
+ * spear and a shield and Justice with a sword and scales in front, Faith under a veil with a book and a cross and Wisdom
+ * with a mirror behind; between them an oval drum of white marble with festoons at its foot, trophies of arms on three
+ * sides and in front the imperial eagle over the words «НИКОЛАЮ I ИМПЕРАТОРУ ВСЕРОССІЙСКОМУ. 1859.». Heights of the tiers are
+ * measured on the photographs against the 16.3 m. The reliefs: the square in December 1825, the cholera riot of 1831,
+ * the reward of Speransky for the code of laws of 1832, the railway bridge of 1851 [S:W]; which side carries which is
+ * not known for sure, and their crowds are free compositions on those themes.
  */
-import { fineRider } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { klodtNicholas } from '../../../world/landmark/ext/equestrian/klodt-nicholas.js';
+import { ovalPlan, tier, along, ribbon, acanthus, festoon, armsTrophy, crownedShield, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
+import { seatedVirtue } from '../../../world/landmark/ext/equestrian/seated.js';
+import { chainAt, grid } from '../../../world/landmark/kit/figure/mesh.js';
+import { gripOf } from '../../../world/landmark/ext/equestrian/rider.js';
+import { strap } from '../../../world/landmark/ext/equestrian/dress.js';
+import { add, sub, mul, madd, norm, cross, smooth } from '../../../world/landmark/ext/equestrian/clay.js';
 
 export const meta = {
   id: 'nicholas-monument',
@@ -31,128 +40,371 @@ export const meta = {
 };
 
 const RAIL = { x: 0.25, z: 0.55, r: 10.7 }; // the railing (OSM fence) round the monument
-const KX = 0.78; // plan of the pedestal: x half-axis / z half-axis (the long axis runs with the horse)
-const TOP = 10.3; // the top of the pedestal, under the hooves
-const T1 = 2.4, T2 = 7.0; // grey up to T1, crimson up to T2, white marble up to TOP
+const TOP = 10.3; // the top of the pedestal, under the bronze plate
+const T1 = 1.75, T2 = 5.2; // grey granite up to T1, crimson quartzite up to T2, white marble up to TOP
+const BODY = [3.35, 4.35]; // half axes (x, z) of the crimson wall
+const DRUM = [1.62, 2.78], DRUM_E = 2.6; // of the marble drum, squarer than an ellipse
+const PIER = { w: 1.95, d: 4.5, deg: 42 }; // the piers under the virtues
+const LAMP = { r: 8.9, h: 6.5 };
 
-/** An elliptical moulded tier: a lathe profile `[[rz, y], ...]` squeezed to the pedestal's plan. */
-function tier(g, profile, kx = KX, segs = g.seg(48, 24, 10)) {
-  g.push().scale(kx, 1, 1);
-  g.lathe({ profile, segments: segs, crease: 40 });
-  g.pop();
-}
+const VIRTUE_H = 4.2;
 
 /**
- * A seated bronze woman at a corner of the pedestal, facing outwards (Zaleman's virtues, said to carry the
- * likenesses of the empress and the daughters): each her own attribute, headdress and turn of the head.
+ * Four seated bronze women (Zaleman; said to carry the likenesses of the empress and the daughters), round from +z to +x, after
+ * the prints of 1859: each sits before her scroll, the toes over the edge of the pier.
  */
-function virtue(g, k, i) {
-  const who = [
-    // Strength: a helmet, a sword upright in the right hand, the left on a shield standing beside her
-    { holdR: { type: 'sword', up: true }, holdL: 'shield', headdress: 'helmet', hair: 'bun', mantle: 'L', armR: [62, 30, 45], armL: [28, 50, 60], look: -12 },
-    // Wisdom: a mirror held up in the right hand, a serpent coiled on the left arm, a diadem
-    { holdR: 'mirror', holdL: 'serpent', headdress: 'diadem', hair: 'parted', mantle: 'R', armR: [70, 18, 95], armL: [22, 40, 70], look: 10 },
-    // Justice: the scales raised in the left hand, a sword lowered in the right, a veil
-    { holdL: 'scales', holdR: { type: 'sword', down: true }, headdress: 'veil', hair: 'parted', mantle: 'L', armR: [22, 30, 30], armL: [80, 25, 50], look: -8 },
-    // Faith: a cross held against the shoulder, an open book on the knee, the head bowed
-    { holdR: 'cross', holdL: { type: 'book', open: true }, headdress: 'veil', hair: 'bun', mantle: 'R', armR: [75, 15, 70], armL: [25, 30, 72], look: 6, bow: 16 },
-  ][i];
-  const { armR, armL, look, bow, ...dress } = who;
-  g.figure({ h: 4.0, pose: { base: 'seated', armR, armL, bow: bow || 8, look }, female: true, robe: 'long', detail: 'high', seed: 31 + i * 7, ...dress });
+const VIRTUES = [
+  {
+    // Strength: a wreath of oak, a long spear slanting from her right shoulder down to her foot, the round shield behind her left hand
+    sx: 1, sz: 1,
+    o: { seed: 5, over: 1, bareMantle: true, handR: 'hold', handL: 'flat', head: { headdress: 'wreath', hair: 'bun' }, pose: { armR: { to: [-0.105, 0.6, 0.16], pole: [-0.9, -0.3, -0.5] }, armL: { to: [0.24, 0.66, 0.02], pole: [0.6, -0.2, -0.8] }, look: 24, bow: 2, lean: 2, twist: 6 }, legR: { a: 3, out: 12, b: 4, turn: 8 }, legL: { a: -3, out: 20, b: 14, turn: 22 } },
+    draw(g, F, B, S) {
+      const c = gripOf(B, -1), d = norm([0.42, -0.8, 0.44]);
+      strap(g, F, null, [madd(c, d, -S(0.42)), c, madd(c, d, S(0.34))], S(0.014), S(0.007), { free: true, up: [0.6, 0.2, -0.7], n: 3 });
+      blade(g, F, madd(c, d, S(0.33)), d, [0.6, 0.2, -0.7], S(0.15), S(0.024));
+      g.push().at(S(0.255), S(0.5), S(-0.2)).rotY(68).rotX(74);
+      g.lathe({ profile: [[S(0.01), -S(0.03)], [S(0.1), -S(0.016)], [S(0.142), 0], [S(0.148), S(0.012)], [S(0.13), S(0.012)], [S(0.12), S(0.004)], [0, -S(0.018)]], segments: g.seg(24, 10) });
+      g.pop();
+    },
+  },
+  {
+    // Faith: a cloth over the head, a small cross held at the breast, the left hand on the book on her knee
+    sx: 1, sz: -1,
+    o: { seed: 11, over: 1, bareMantle: true, veil: true, handR: 'fist', handL: 'flat', head: { hair: 'parted' }, pose: { armR: { to: [-0.012, 0.745, 0.125], pole: [-0.8, -0.6, -0.1] }, armL: { to: [0.075, 0.605, 0.2], pole: [0.9, -0.3, -0.3] }, look: -14, bow: 7, lean: 3 }, legR: { a: 2, out: 14, b: 10, turn: 16 }, legL: { a: 5, out: 10, b: -4, turn: 12 } },
+    draw(g, F, B, S) {
+      const c = gripOf(B, -1);
+      g.push().at(c[0], c[1], c[2]).rotX(-12).rotZ(-8);
+      g.box({ w: S(0.011), h: S(0.15), d: S(0.009), y: -S(0.055) });
+      g.box({ w: S(0.066), h: S(0.011), d: S(0.009), y: S(0.052) });
+      g.pop();
+      const h = B.arm[1].hand;
+      g.push().at(h[0] - S(0.005), h[1] - S(0.052), h[2] + S(0.01)).rotY(-22).rotX(9);
+      g.box({ w: S(0.12), h: S(0.006), d: S(0.155) });
+      g.box({ w: S(0.112), h: S(0.026), d: S(0.147), y: S(0.005), x: S(0.002) });
+      g.box({ w: S(0.12), h: S(0.006), d: S(0.155), y: S(0.03) });
+      g.pop();
+    },
+  },
+  {
+    // Wisdom: a diadem, the mirror raised by its handle in the left hand, the right on a serpent in her lap, the mantle falling at her right
+    sx: -1, sz: -1,
+    o: { seed: 17, over: -1, handR: 'fist', handL: 'hold', head: { headdress: 'diadem', hair: 'bun' }, pose: { armL: { to: [0.29, 0.725, 0.16], pole: [0.5, -0.9, -0.2] }, armR: { to: [-0.055, 0.605, 0.19], pole: [-0.9, -0.3, -0.4] }, look: 14, bow: 0, lean: 1 }, legR: { a: 4, out: 12, b: 2, turn: 10 }, legL: { a: -2, out: 18, b: 12, turn: 24 } },
+    draw(g, F, B, S) {
+      const c = gripOf(B, 1);
+      g.push().at(c[0], c[1], c[2]).rotZ(-5).rotY(35);
+      g.lathe({ profile: [[0, -S(0.05)], [S(0.011), -S(0.04)], [S(0.006), -S(0.026)], [S(0.008), S(0.03)], [S(0.013), S(0.04)], [S(0.006), S(0.05)]], segments: g.seg(8, 5) });
+      g.at(0, S(0.115), 0).scale(0.62, 1, 1).rotX(90);
+      g.lathe({ profile: [[0, -S(0.009)], [S(0.058), -S(0.009)], [S(0.068), -S(0.002)], [S(0.068), S(0.004)], [S(0.058), S(0.009)], [S(0.052), S(0.004)], [0, S(0.004)]], segments: g.seg(20, 10) });
+      g.pop();
+      const h = gripOf(B, -1), p = [];
+      for (let i = 0; i <= 14; i++) p.push([h[0] + S(-0.05 + 0.021 * i), h[1] + S(0.012 * Math.cos(i * 0.9) - 0.0006 * i * i), h[2] + S(0.016 * Math.sin(i * 1.05) + 0.004 * i)]);
+      g.tube({ path: p, r: S(0.0075), segments: g.seg(6, 4) });
+      blade(g, F, p[14], norm([1, 0.35, 0.3]), [0, 1, 0], S(0.03), S(0.011));
+    },
+  },
+  {
+    // Justice: a diadem, the right arm held out on the hilt of a sword that stands on its point, the scales hanging from the hand on her knee
+    sx: -1, sz: 1,
+    o: { seed: 23, over: 1, handR: 'hold', handL: 'fist', head: { headdress: 'diadem', hair: 'parted' }, pose: { armR: { to: [-0.29, 0.69, 0.14], pole: [-0.3, -0.9, -0.3] }, armL: { to: [0.05, 0.61, 0.2], pole: [0.9, -0.3, -0.3] }, look: 12, bow: 1, lean: -1, tilt: 2 }, legR: { a: -2, out: 18, b: 13, turn: 20 }, legL: { a: 4, out: 10, b: 0, turn: 10 } },
+    draw(g, F, B, S) {
+      const c = gripOf(B, -1), top = c[1] + S(0.05), ln = top - S(0.012);
+      blade(g, F, [c[0], top - S(0.115), c[2]], [0, -1, 0], [0.5, 0, 0.86], ln - S(0.115), S(0.0145), 1);
+      g.push().at(c[0], 0, c[2]).rotY(-30);
+      g.box({ w: S(0.092), h: S(0.013), d: S(0.015), y: top - S(0.122) });
+      g.lathe({ profile: [[S(0.0085), top - S(0.11)], [S(0.011), top - S(0.06)], [S(0.0085), top - S(0.018)], [S(0.018), top - S(0.008)], [S(0.018), top + S(0.008)], [0, top + S(0.02)]], segments: g.seg(8, 5) });
+      g.pop();
+      const h = gripOf(B, 1);
+      if (!g.near) return;
+      g.box({ w: S(0.17), h: S(0.008), d: S(0.008), x: h[0], y: h[1] - S(0.012), z: h[2] + S(0.02) });
+      for (const s of [-1, 1]) {
+        const e = [h[0] + s * S(0.082), h[1] - S(0.01), h[2] + S(0.022)], y = e[1] - S(s > 0 ? 0.085 : 0.1), z = e[2] + S(0.035);
+        for (const k of [-1, 0, 1]) g.tube({ path: [e, [e[0] + k * S(0.035), y, z + (k ? 0 : S(0.03))]], r: S(0.0022), segments: 3 });
+        g.lathe({ profile: [[0, y - S(0.014)], [S(0.026), y - S(0.01)], [S(0.04), y], [S(0.036), y], [0, y - S(0.008)]], x: e[0], z, segments: 14 });
+      }
+    },
+  },
+];
+
+/** A blade from `p` along `d`, `l` long, `w` half wide, a ridge on each side; `straight` 0..1: how far its edges run parallel. */
+function blade(g, F, p, d, up, l, w, straight = 0) {
+  const X = norm(cross(d, up)), N = norm(cross(X, d)), rows = straight ? [[0, 1], [0.93, 0.8], [1, 0.02]] : [[0, 0.4], [0.3, 1], [1, 0.03]], P = [];
+  for (const [t, a] of rows) for (const [x, z] of [[-1, 0], [0, 0.32], [1, 0], [0, -0.32]]) P.push(madd(madd(madd(p, d, l * t), X, w * a * x), N, w * a * z));
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < 4; j++) {
+    const q = [P[i * 4 + j], P[i * 4 + ((j + 1) % 4)], P[i * 4 + 4 + ((j + 1) % 4)], P[i * 4 + 4 + j]], c = mul(add(q[0], add(q[1], add(q[2], q[3]))), 0.25);
+    let n = norm(cross(sub(q[1], q[0]), sub(q[3], q[0])));
+    const out = sub(c, madd(p, d, l * rows[i][0])), flip = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0;
+    if (flip) n = mul(n, -1);
+    const v = g.nv;
+    for (const e of q) F.vert(e, n, 0);
+    if (flip) { g.tri(v, v + 2, v + 1); g.tri(v, v + 3, v + 2); } else { g.tri(v, v + 1, v + 2); g.tri(v, v + 2, v + 3); }
+  }
 }
 
-/** One of the four reliefs, on a flat panel let into the crimson body (facing +z of the current frame). */
-function reliefPanel(g, k, Q, rz, seed) {
-  g.mat(Q.crimson);
-  g.box({ w: 3.3, h: 2.5, d: 0.7, y: 3.15, z: rz - 0.3 });
-  g.mat(Q.bronze).flood(1.2);
-  g.relief({ w: 2.9, h: 2.0, x: 0, y: 3.4, z: rz + 0.05, figures: 7, seed, frame: 0.1, depth: 0.12 });
-  g.flood(1);
+/* ---- the four reliefs of Ramazanov: `man(u, y, depth, deg, scale, pose, options)`, u and y in shares of the panel ---- */
+const KNEEL = { armR: [70, 20, 60], armL: [60, 20, 70], legR: [20, 105, 4], legL: [75, 90, 6], lean: 24, bow: 14 };
+const CHEER = { base: 'stand', armR: [150, 20, 15], armL: [40, 30, 60] };
+const LISTEN = { base: 'stand', armR: [40, 10, 80], armL: [12, 30, 20], bow: 12 };
+const SCENES = [
+  {
+    // the Winter Palace, 14 December 1825: Nicholas on the steps hands his son to the sappers
+    date: '1825',
+    draw(q) {
+      q.steps(3);
+      q.arcade(5);
+      for (const u of [-0.92, -0.8, -0.7]) q.man(u, 0.16, 0.2, 40, 0.86, 'stand', { headdress: 'helmet' });
+      q.man(-0.86, 0.02, 0.5, 60, 0.92, LISTEN);
+      q.man(-0.36, 0.13, 0.6, 30, 1.12, { base: 'stand', armR: [20, 40, 40], armL: [70, 30, 20], look: 12 }, { hero: true });
+      q.man(-0.12, 0.13, 0.5, 20, 0.62, 'stand');
+      q.man(0.1, 0.04, 0.55, -120, 0.95, KNEEL);
+      q.man(0.22, 0.1, 0.3, -70, 0.95, CHEER);
+      q.man(0.4, 0.02, 0.6, -40, 1.0, { ...CHEER, legL: [30, 20, 10], legR: [-14, 6, 10] });
+      q.man(0.52, 0.12, 0.25, -60, 0.95, CHEER, { holdR: { type: 'banner', h: 1.1 } });
+      q.man(0.68, 0.02, 0.45, -20, 0.95, 'stand', { headdress: 'helmet' });
+      q.man(0.86, 0.02, 0.5, -30, 0.92, LISTEN);
+      q.man(0.94, 0.15, 0.2, -40, 0.86, 'stand', { headdress: 'helmet' });
+    },
+  },
+  {
+    // the opening of the railway to Moscow, 1851: the emperor at the Verebye bridge
+    date: '1851',
+    draw(q) {
+      q.bridge();
+      q.man(-0.1, 0.03, 0.6, 40, 1.1, { base: 'stand', armR: [84, 30, 10], armL: [20, 30, 60] }, { hero: true });
+      for (const [u, y, d, a] of [[-0.9, 0.02, 0.5, 60], [-0.76, 0.06, 0.3, 50], [-0.62, 0.02, 0.5, 70], [-0.45, 0.05, 0.3, 40], [0.12, 0.04, 0.35, -30], [0.27, 0.02, 0.5, -60]]) q.man(u, y, d, a, 0.94, u < -0.7 ? CHEER : LISTEN);
+      q.horse(0.62, 0.02, 0.5, 90, 'stand', true);
+      q.man(0.92, 0.02, 0.5, -60, 0.94, 'stand');
+    },
+  },
+  {
+    // the code of laws, 1832: the emperor takes the star from his own coat for Speransky before the council
+    date: '1832',
+    draw(q) {
+      q.arcade(4);
+      q.steps(1);
+      q.man(-0.08, 0.05, 0.6, 50, 1.12, { base: 'stand', armR: [70, 10, 40], armL: [60, 30, 30] }, { hero: true });
+      q.man(0.16, 0.05, 0.55, -70, 1.0, { ...LISTEN, bow: 22, lean: 8 });
+      for (const [i, u] of [-0.92, -0.78, -0.64, -0.5, -0.34, 0.36, 0.5, 0.64, 0.78, 0.92].entries()) q.man(u, 0.05 + (i % 2) * 0.05, i % 2 ? 0.25 : 0.5, u < 0 ? 50 : -50, i % 2 ? 0.9 : 0.96, i % 3 ? LISTEN : 'stand');
+    },
+  },
+  {
+    // the Haymarket, 22 June 1831: standing in his carriage the emperor stops the crowd of the cholera riot
+    date: '1831',
+    draw(q) {
+      q.church(0.36);
+      q.house(-0.86);
+      q.carriage(0.12);
+      q.man(-0.08, 0.36, 0.45, 80, 0.62, { base: 'sit', armR: [60, 10, 20], armL: [60, 10, 20] }, { raise: true });
+      q.man(0.13, 0.3, 0.6, 20, 0.92, { base: 'stand', armR: [165, 30, 10], armL: [30, 30, 80] }, { hero: true });
+      q.man(0.32, 0.34, 0.3, 30, 0.72, 'stand', { hero: true });
+      q.horse(-0.46, 0.05, 0.55, -90, 'walk');
+      q.horse(-0.52, 0.1, 0.25, -90, 'walk');
+      q.horse(0.74, 0.14, 0.35, -90, 'stand', true);
+      for (const [u, a, k] of [[-0.93, 70, 0.7], [-0.84, 80, 0.66], [0.06, -60, 0.6], [0.2, -110, 0.62], [0.55, -90, 0.68], [0.68, -70, 0.7], [0.82, -100, 0.66]]) q.man(u, 0.0, 0.6, a, k * 1.2, KNEEL, { beard: 'full' });
+      q.man(0.94, 0.0, 0.55, -60, 0.8, LISTEN, { beard: 'full' });
+    },
+  },
+];
+function crowd(g, F, sc, w, h) {
+  return (place) => {
+    if (!g.near) return;
+    const U = (u) => u * (w / 2 - 0.27), lo = 0.13, ih = h - 0.28, Y = (y) => lo + y * ih;
+    let n = 0;
+    const line = (p, ww, th) => strap(g, F, null, p, ww, th, { free: true, up: [0, 0, 1], n: p.length - 1 });
+    const q = {
+      man(u, y, depth, deg, scale, pose, o = {}) {
+        const { hero, raise, ...rest } = o, H = ih * 0.68 * scale;
+        place(U(u), Y(y) - (raise ? H * 0.32 : 0), depth, () => {
+          g.push().rotY(deg);
+          const opt = { h: H, pose, detail: 'low', seed: 7 + n++, dress: 'frock', hair: 'short', ...rest };
+          if (hero) g.figure({ ...opt, dress: 'uniform', headdress: 'helmet', epaulettes: true });
+          else g.withLod('mid', () => g.figure(opt));
+          g.pop();
+        });
+      },
+      horse(u, y, depth, deg, pose, ridden) {
+        const H = ih * 0.4;
+        place(U(u), Y(y), depth, () => {
+          g.push().rotY(deg);
+          const hs = g.horse({ h: H, detail: 'low', pose: { base: pose } });
+          if (ridden) g.withLod('mid', () => { g.push().at(0, H * 0.92 - H * 0.48, 0).scale(1, 1, 1); g.figure({ h: H * 1.02, pose: { base: 'ride' }, detail: 'low', dress: 'frock', seed: 3 }); g.pop(); });
+          g.pop();
+          return hs;
+        });
+      },
+      steps(m) {
+        for (let i = 0; i < m; i++) for (let k = -3; k <= 3; k++) place((k * (w - 0.34)) / 7, lo - 0.02 + i * 0.045 * ih, 0.3, () => g.box({ w: (w - 0.34) / 7 + 0.005, h: 0.055 * ih, d: 0.3 * (1 - i * 0.28) }));
+      },
+      arcade(m) {
+        for (let i = 0; i < m; i++) {
+          const x = U(((i + 0.5) / m) * 2 - 1), a = (w * 0.33) / m;
+          const arc = Array.from({ length: 7 }, (_, j) => [Math.cos((j / 6) * Math.PI) * a, 0.66 * ih + Math.sin((j / 6) * Math.PI) * a, 0.05]);
+          place(x, lo, 0.2, () => line([[a, 0.12 * ih, 0.05], ...arc, [-a, 0.12 * ih, 0.05]], 0.045, 0.04));
+        }
+        for (let k = -3; k <= 3; k++) place((k * (w - 0.34)) / 7, lo + 0.9 * ih, 0.35, () => g.box({ w: (w - 0.34) / 7 + 0.005, h: 0.04, d: 0.12 }));
+      },
+      bridge() {
+        for (let i = -5; i <= 5; i++) place(U(i / 5.4), lo + 0.3 * ih, 0.3, () => {
+          g.box({ w: 0.075, h: 0.32 * ih, d: 0.18 });
+          line([[-0.12, 0.32 * ih, 0.05], [-0.05, 0.4 * ih, 0.05], [0.05, 0.4 * ih, 0.05], [0.12, 0.32 * ih, 0.05]], 0.03, 0.03);
+          g.box({ w: (w - 0.5) / 10.6, h: 0.045, d: 0.22, y: 0.42 * ih });
+        });
+        // the train: an engine with its tall funnel and four carriages
+        for (let i = 0; i < 4; i++) place(U(-0.62 + i * 0.27), lo + 0.75 * ih, 0.5, () => g.box({ w: 0.3, h: 0.12, d: 0.16 }));
+        place(U(0.46), lo + 0.75 * ih, 0.5, () => {
+          g.box({ w: 0.3, h: 0.08, d: 0.18 });
+          g.box({ w: 0.1, h: 0.15, d: 0.16, x: -0.1 });
+          g.lathe({ profile: [[0.022, 0.06], [0.022, 0.2], [0.045, 0.24], [0.045, 0.26], [0, 0.26]], x: 0.1, z: 0.08, segments: 8 });
+        });
+      },
+      church(u) {
+        place(U(u + 0.24), lo + 0.3 * ih, 0.1, () => {
+          g.box({ w: 1.35, h: 0.34 * ih, d: 0.16 });
+          for (let i = -4; i <= 4; i++) g.box({ w: 0.05, h: 0.18 * ih, d: 0.24, x: i * 0.145, y: 0.06 * ih });
+          for (const [x, a, y] of [[-0.42, 0.13, 0.34], [0.1, 0.17, 0.34], [0.5, 0.12, 0.34]]) g.lathe({ profile: [[a * 0.9, y * ih], [a * 0.9, (y + 0.13) * ih], [a * 1.08, (y + 0.15) * ih], [a * 1.12, (y + 0.2) * ih], [a * 0.8, (y + 0.27) * ih], [a * 0.15, (y + 0.31) * ih], [0, (y + 0.36) * ih]], x, z: 0.04, segments: 14 });
+        });
+      },
+      house(u) {
+        place(U(u + 0.05), lo + 0.3 * ih, 0.2, () => {
+          g.box({ w: 0.42, h: 0.22 * ih, d: 0.14 });
+          for (let i = -2; i <= 2; i++) g.box({ w: 0.035, h: 0.2 * ih, d: 0.2, x: i * 0.09 });
+          line([[-0.24, 0.23 * ih, 0.08], [0, 0.34 * ih, 0.08], [0.24, 0.23 * ih, 0.08], [-0.24, 0.23 * ih, 0.08]], 0.03, 0.03);
+        });
+      },
+      carriage(u) {
+        const wheel = (x, R) => place(U(u) + x, lo + R, 0.5, () => {
+          line(Array.from({ length: 15 }, (_, i) => [Math.cos((i / 14) * 6.2832) * R, Math.sin((i / 14) * 6.2832) * R, 0.16]), 0.035, 0.02);
+          for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI; line([[-Math.cos(a) * R, -Math.sin(a) * R, 0.16], [Math.cos(a) * R, Math.sin(a) * R, 0.16]], 0.016, 0.01); }
+        });
+        wheel(0.36, 0.23);
+        wheel(-0.42, 0.16);
+        place(U(u), lo + 0.2 * ih, 0.5, () => {
+          // the hull of the calash, its folded hood, the splinter bar
+          const hull = [[-0.2, 0.2], [-0.17, 0.05], [-0.06, -0.03], [0.12, -0.04], [0.28, 0.04], [0.4, 0.16], [0.44, 0.27], [0.24, 0.22], [0.0, 0.2]].map(([x, y]) => [x, y, 0]);
+          const mid = [0.1, 0.1, 0.17], at = (k, z) => hull.map(([x, y]) => [mid[0] + (x - mid[0]) * k, mid[1] + (y - mid[1]) * k, z]);
+          grid(g, F, [at(1, 0), at(1, 0.12), at(0.8, 0.17), at(0.02, 0.17)], { closed: true });
+          for (let i = 0; i < 3; i++) line([[0.22, 0.26 + i * 0.03, 0.15], [0.4, 0.3 + i * 0.03, 0.15], [0.56, 0.34 + i * 0.028, 0.1]], 0.035, 0.035);
+          line([[-0.72, -0.02, 0.1], [-0.5, 0.0, 0.1], [-0.36, 0.08, 0.1], [-0.16, 0.02, 0.1]], 0.04, 0.03);
+          g.box({ w: 0.2, h: 0.12, d: 0.2, x: -0.32, y: 0.1 });
+        });
+      },
+    };
+    sc.draw(q);
+  };
 }
 
-/** An iron lamp standard with a crown of lanterns (four stand round the monument [K]). */
-function lampStandard(g, M) {
+/** A cast-iron lamp standard: a granite block, a foot of scrolls and masks, a fluted shaft in rings, five crowned lanterns. */
+function lampStandard(g, k, M) {
+  const H = LAMP.h;
   if (g.far) {
     g.mat(M.iron).flood(0.5);
-    g.box({ w: 0.9, h: 0.9, d: 0.9 });
-    g.box({ w: 0.25, h: 3.7, d: 0.25, y: 0.9 });
+    g.box({ w: 0.9, h: 1.4, d: 0.9, open: 'b' });
+    g.box({ w: 0.22, h: H - 2.6, d: 0.22, y: 1.4, open: 'bt' });
     g.mat(M.lamp);
-    g.box({ w: 1.3, h: 0.4, d: 1.3, y: 4.0 });
+    g.box({ w: 1.5, h: 0.7, d: 1.5, y: H - 1.5 });
     return;
   }
   g.push();
   g.mat(M.graniteGrey).flood(0.4);
-  g.box({ w: 1.0, h: 0.9, d: 1.0 });
-  g.box({ w: 1.12, h: 0.12, d: 1.12, y: 0.9 });
+  g.box({ w: 1.15, h: 0.35, d: 1.15, open: 'b' });
+  g.box({ w: 0.95, h: 0.75, d: 0.95, y: 0.35, open: 'b' });
+  g.box({ w: 1.08, h: 0.12, d: 1.08, y: 1.1 });
   g.mat(M.iron).flood(0.5);
-  g.lathe({
-    profile: [[0.28, 1.02], [0.24, 1.25], [0.16, 1.4], [0.14, 3.7], [0.2, 3.8], [0.12, 3.9], [0.11, 4.4], [0.16, 4.5], [0.06, 4.6]],
-    segments: g.seg(12, 6, 4),
-    capTop: true,
-  });
+  g.lathe({ profile: [[0.4, 1.22], [0.42, 1.34], [0.3, 1.42], [0.24, 1.6], [0.3, 1.85], [0.33, 2.02], [0.22, 2.2], [0.14, 2.32], [0.17, 2.4], [0.12, 2.48]], segments: g.seg(12, 6), lobes: g.near ? 6 : 0, lobeDepth: 0.06 });
+  g.lathe({ profile: [[0.105, 2.48], [0.1, 3.1], [0.14, 3.14], [0.14, 3.22], [0.095, 3.26], [0.085, H - 2.2], [0.15, H - 2.12], [0.2, H - 2.0], [0.12, H - 1.86], [0.09, H - 1.7], [0.08, H - 1.12], [0.13, H - 1.05], [0.05, H - 1.0]], segments: g.seg(10, 5), lobes: g.near ? 10 : 0, lobeDepth: 0.05 });
+  const F = finishOf(g, 6);
+  if (g.near) for (let i = 0; i < 4; i++) {
+    // scrolls at the foot
+    const a = (i * Math.PI) / 2, D = [Math.sin(a), 0, Math.cos(a)], p = (r, y) => [D[0] * r, y, D[2] * r];
+    ribbon(g, F, [p(0.22, 2.1), p(0.32, 1.95), p(0.36, 1.7), p(0.42, 1.5), p(0.52, 1.42), p(0.56, 1.5), p(0.5, 1.56), p(0.46, 1.5)], 0.12, 0.05, [D[2], 0, -D[0]], { flutes: 2 });
+  }
   const lantern = (x, y, z, s) => {
     g.mat(M.lamp);
-    g.lathe({ profile: [[0.11 * s, y], [0.19 * s, y + 0.38 * s], [0.17 * s, y + 0.46 * s]], x, z, sides: 6, capTop: true });
+    g.lathe({ profile: [[0.12 * s, y], [0.2 * s, y + 0.46 * s], [0.0, y + 0.47 * s]], x, z, sides: 6 });
     g.mat(M.iron);
-    g.lathe({ profile: [[0.22 * s, y + 0.46 * s], [0.07 * s, y + 0.62 * s], [0.02 * s, y + 0.74 * s]], x, z, sides: 6 });
+    g.lathe({ profile: [[0.0, y - 0.1 * s], [0.07 * s, y - 0.06 * s], [0.135 * s, y]], x, z, sides: 6 });
+    g.lathe({ profile: [[0.235 * s, y + 0.44 * s], [0.23 * s, y + 0.5 * s], [0.12 * s, y + 0.62 * s], [0.08 * s, y + 0.7 * s], [0.09 * s, y + 0.75 * s], [0.02 * s, y + 0.8 * s], [0.015 * s, y + 0.92 * s]], x, z, sides: 6 });
+    if (g.near) for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6, c = 1.1;
+      g.tube({ path: [[x + Math.sin(a) * 0.125 * s * c, y, z + Math.cos(a) * 0.125 * s * c], [x + Math.sin(a) * 0.205 * s * c, y + 0.46 * s, z + Math.cos(a) * 0.205 * s * c]], r: 0.012 * s, segments: 3 });
+      if (i % 2 === 0) g.box({ w: 0.03 * s, h: 0.1 * s, d: 0.03 * s, x: x + Math.sin(a) * 0.21 * s, y: y + 0.5 * s, z: z + Math.cos(a) * 0.21 * s, open: 'b' });
+    }
   };
   for (let i = 0; i < 4; i++) {
-    const a = ((i * 90 + 45) * Math.PI) / 180;
-    const ex = Math.sin(a) * 0.62, ez = Math.cos(a) * 0.62;
+    const a = ((i * 90 + 45) * Math.PI) / 180, D = [Math.sin(a), Math.cos(a)], p = (r, y) => [D[0] * r, y, D[1] * r];
     g.mat(M.iron);
-    if (g.near) g.tube({ path: [[0, 3.85, 0], [ex * 0.5, 4.02, ez * 0.5], [ex, 3.98, ez]], r: 0.032, segments: g.seg(5, 4) });
-    lantern(ex, 3.98, ez, 0.8);
+    // an S of two scrolls carries each lantern
+    if (g.near) ribbon(g, finishOf(g, 6), [p(0.1, H - 1.95), p(0.3, H - 2.12), p(0.55, H - 2.02), p(0.78, H - 1.8), p(0.8, H - 1.62), p(0.7, H - 1.6), p(0.66, H - 1.7), p(0.72, H - 1.76)], 0.05, 0.05, [D[1], 0, -D[0]], { flutes: 1 });
+    if (g.near) ribbon(g, finishOf(g, 6), [p(0.1, H - 1.7), p(0.24, H - 1.62), p(0.36, H - 1.75), p(0.3, H - 1.9), p(0.22, H - 1.83)], 0.04, 0.035, [D[1], 0, -D[0]], { flutes: 1 });
+    else g.tube({ path: [p(0.08, H - 1.95), p(0.45, H - 2.05), p(0.76, H - 1.56)], r: 0.035, segments: 3 });
+    lantern(D[0] * 0.76, H - 1.5, D[1] * 0.76, 0.95);
   }
-  lantern(0, 4.6, 0, 1.0);
+  lantern(0, H - 0.92, 0, 1.05);
   g.pop();
 }
 
-/** The cast-iron railing on a granite kerb round the lawn of the monument. */
-function railing(g, M) {
-  const n = g.near ? 40 : 20;
+/** The cast-iron railing on a granite kerb round the lawn: posts with cones, panels of rings and scrolls between two rails. */
+function railing(g, k, M) {
+  const n = g.near ? 32 : 16;
   g.push().at(RAIL.x, 0, RAIL.z);
   g.mat(M.graniteGrey).flood(0.4);
-  g.lathe({ profile: [[RAIL.r - 0.25, 0.25], [RAIL.r + 0.25, 0.25], [RAIL.r + 0.25, 0]], segments: g.seg(72, 36, 16) });
-  g.lathe({ profile: [[RAIL.r - 0.25, 0], [RAIL.r - 0.25, 0.25]], segments: g.seg(72, 36, 16) });
+  const segs = g.seg(72, 32, 16);
+  g.lathe({ profile: [[RAIL.r + 0.25, 0], [RAIL.r + 0.25, 0.25], [RAIL.r - 0.25, 0.25]], segments: segs });
+  if (!g.far) g.lathe({ profile: [[RAIL.r - 0.25, 0.25], [RAIL.r - 0.25, 0]], segments: segs });
   if (g.far) {
     g.pop();
     return;
   }
   g.mat(M.iron).flood(0.5);
-  g.torus({ R: RAIL.r, r: 0.03, y: 0.42, segments: g.seg(96, 40, 16), tube: g.seg(4, 3, 3) });
-  g.torus({ R: RAIL.r, r: 0.03, y: 1.22, segments: g.seg(96, 40, 16), tube: g.seg(4, 3, 3) });
-  const post = g.near
-    ? g.part((p) => {
-        p.mat(M.iron).flood(0.5);
-        p.box({ w: 0.12, h: 1.3, d: 0.12, open: 'b' });
-        p.lathe({ profile: [[0.09, 1.3], [0.1, 1.36], [0.03, 1.48]], sides: 6 });
-      })
-    : null;
-  const picket = g.near
-    ? g.part((p) => {
-        p.mat(M.iron).flood(0.5);
-        p.box({ w: 0.022, h: 1.08, d: 0.022, open: 'b' });
-        p.lathe({ profile: [[0.04, 1.08], [0.01, 1.2]], sides: 4 });
-      })
-    : null;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const x = Math.sin(a) * RAIL.r, z = Math.cos(a) * RAIL.r;
-    if (g.near) g.put(post, x, 0.25, z, (a * 180) / Math.PI);
-    else if (g.mid) g.box({ w: 0.1, h: 1.3, d: 0.1, x, y: 0.25, z, open: 'b' });
-    if (g.near) {
-      for (let j = 1; j < 8; j++) {
-        const b = ((i + j / 8) / n) * Math.PI * 2;
-        g.put(picket, Math.sin(b) * RAIL.r, 0.25, Math.cos(b) * RAIL.r, (b * 180) / Math.PI);
-      }
+  for (const y of [0.4, 1.02, 1.24]) g.torus({ R: RAIL.r, r: 0.026, y, segments: g.seg(96, 32, 16), tube: g.seg(4, 3, 3) });
+  if (g.mid) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      g.box({ w: 0.12, h: 1.25, d: 0.12, x: Math.sin(a) * RAIL.r, y: 0.25, z: Math.cos(a) * RAIL.r, open: 'b' });
     }
+    g.pop();
+    return;
+  }
+  const post = g.part((p) => {
+    p.mat(M.iron).flood(0.5);
+    p.box({ w: 0.15, h: 0.16, d: 0.15, open: 'b' });
+    p.lathe({ profile: [[0.05, 0.16], [0.05, 0.4], [0.065, 0.42], [0.045, 0.46], [0.045, 0.98], [0.07, 1.0], [0.07, 1.04], [0.03, 1.08], [0.065, 1.16], [0.06, 1.22], [0.0, 1.34]], segments: 8 });
+  });
+  const bay = g.part((p) => {
+    p.mat(M.iron).flood(0.5);
+    // a ring in the middle with a rosette, two pairs of scrolls, small rings in the upper band
+    const arc = (cx, cy, r, a0, a1, m) => Array.from({ length: m + 1 }, (_, i) => [cx + Math.cos(((a0 + ((a1 - a0) * i) / m) * Math.PI) / 180) * r, cy + Math.sin(((a0 + ((a1 - a0) * i) / m) * Math.PI) / 180) * r, 0]);
+    p.tube({ path: arc(0, 0.46, 0.27, 0, 332, 11), r: 0.016, segments: 3, closed: true });
+    p.tube({ path: arc(0, 0.46, 0.1, 0, 315, 7), r: 0.02, segments: 3, closed: true });
+    for (let i = 0; i < 4; i++) p.tube({ path: [arc(0, 0.46, 0.1, i * 90 + 45, i * 90 + 45, 1)[0], arc(0, 0.46, 0.27, i * 90 + 45, i * 90 + 45, 1)[0]], r: 0.014, segments: 3 });
+    for (const s of [-1, 1]) for (const v of [-1, 1]) {
+      const c = [s * 0.55, 0.46 + v * 0.14];
+      p.tube({ path: [[s * 0.28, 0.46, 0], [s * 0.38, 0.46 + v * 0.02, 0], ...arc(c[0], c[1], 0.13, s > 0 ? -v * 120 : 180 + v * 120, s > 0 ? -v * 120 + v * 290 : 180 + v * 120 - v * 290, 5)], r: 0.015, segments: 3 });
+    }
+    for (const s of [-1, 1]) p.box({ w: 0.024, h: 0.62, d: 0.024, x: s * 0.8, y: 0.15, open: 'bt' });
+    for (let i = -2; i <= 2; i++) p.tube({ path: arc(i * 0.37, 0.88, 0.085, 0, 300, 5), r: 0.012, segments: 3, closed: true });
+  });
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, b = ((i + 0.5) / n) * Math.PI * 2, rb = RAIL.r * Math.cos(Math.PI / n) + 0.03;
+    g.put(post, Math.sin(a) * RAIL.r, 0.25, Math.cos(a) * RAIL.r, (a * 180) / Math.PI);
+    g.put(bay, Math.sin(b) * rb, 0.25, Math.cos(b) * rb, (b * 180) / Math.PI);
   }
   g.pop();
 }
 
+/** A wall point of an oval side: `side` 0 = front, 1 = +x, 2 = back, 3 = −x; `u` metres to the right of its middle as one faces it. */
+const wallAt = (a, b, side, off = 0, e = 2) => (u) => {
+  const front = side % 2 === 0, A = front ? a : b, B = front ? b : a;
+  const x = Math.max(-0.999, Math.min(0.999, u / A)), y = Math.pow(1 - Math.pow(Math.abs(x), e), 1 / e);
+  const q = [A * x, B * y], n = [(Math.sign(x) * Math.pow(Math.abs(x), e - 1)) / A, Math.pow(y, e - 1) / B], l = Math.hypot(n[0], n[1]);
+  const c = [1, 0, -1, 0][side], d = [0, 1, 0, -1][side];
+  const r = ([x, z]) => [x * c + z * d, z * c - x * d];
+  const N = r([n[0] / l, n[1] / l]), P = r(q);
+  return { p: [P[0] + N[0] * off, P[1] + N[1] * off], n: N };
+};
+
 export function build(k, env) {
   const g = k.geo(env);
-  const M = k.M;
+  const M = k.M, near = g.near;
   const Q = {
     grey: k.mat(k.KIND.polished, '#5C6064'),
     greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55 }),
@@ -160,88 +412,157 @@ export function build(k, env) {
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
     crimson: k.mat(k.KIND.polished, '#7A3B3F', { flood: 0.5 }),
     marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
-    // dark bronze with a brown-green patina: a dull patina material, so that the statue and the virtues read as
-    // bronze, not as black cut-outs (near-black metal `#3A3830` did) [E]
-    bronze: k.mat(k.KIND.patina, '#4C4939'),
+    // dark bronze under a grey-green patina [K]
+    bronze: k.mat(k.KIND.patina, '#46524A'),
+    letters: k.mat(k.KIND.bronze, '#4A4638'),
   };
+  const body = ovalPlan(g, BODY[0], BODY[1], PIER.w, PIER.d, PIER.deg);
+  const drum = ovalPlan(g, DRUM[0], DRUM[1], 0, 0, 45, DRUM_E);
 
-  /* the grey Serdobol granite: three steps and the socle */
+  /* the grey Serdobol granite: a high plain step, and the socle whose wall and piers are cut into panels */
   g.mat(Q.greyRough).flood(0.8);
-  tier(g, [[6.6, 0], [6.6, 0.3], [6.25, 0.3], [6.25, 0.6], [5.9, 0.6], [5.9, 0.9], [5.5, 0.9]]);
+  tier(g, body, [[1.35, 0], [1.35, 0.72], [1.28, 0.8], [0.85, 0.8]]);
   g.mat(Q.grey).flood(0.9);
-  tier(g, [[5.5, 0.9], [5.5, 1.1], [5.35, 1.2], [5.3, 2.1], [5.45, 2.2], [5.5, T1], [4.4, T1]]);
+  tier(g, body, [[0.95, 0.8], [0.95, 0.92], [0.85, 0.98], [0.82, T1 - 0.16], [0.95, T1 - 0.1], [0.95, T1], [0.3, T1]]);
+  if (near) along(body, 0.83, 1.12, (x, z, deg) => {
+    g.push().at(x, 1.06, z).rotY(deg);
+    for (const [w, h, y, px] of [[0.94, 0.03, 0, 0], [0.94, 0.03, 0.42, 0], [0.03, 0.4, 0.03, -0.455], [0.03, 0.4, 0.03, 0.455]]) g.box({ w, h, d: 0.05, x: px, y, open: 'k' });
+    g.pop();
+  });
 
-  /* the crimson Shoksha quartzite: the body with the reliefs, and the plinths of the four virtues */
+  /* the crimson Shoksha quartzite */
   g.mat(Q.crimson);
-  tier(g, [[4.4, T1], [4.35, T1 + 0.25], [4.2, T1 + 0.4], [4.15, T1 + 0.55], [4.15, T2 - 0.6], [4.35, T2 - 0.35], [4.55, T2 - 0.12], [4.55, T2], [3.4, T2]]);
-  // four reliefs: the square in December 1825 (front, to the cathedral), the cholera riot of 1831, the code of
-  // laws of 1832, the railway bridge of 1851 [S:W]
-  for (let s = 0; s < 4; s++) {
-    g.push().rotY(s * 90);
-    const rz = s % 2 ? 4.15 * KX : 4.15;
-    reliefPanel(g, k, Q, rz, 18 + s * 7);
-    g.pop();
-  }
-  // the virtues sit on the socle against the crimson body, on the diagonals
-  for (let i = 0; i < 4; i++) {
-    const deg = 45 + i * 90;
-    const a = (deg * Math.PI) / 180;
-    const r = 4.55;
-    const x = Math.sin(a) * r * KX, z = Math.cos(a) * r;
-    g.push().at(x, T1, z).rotY(deg);
-    g.mat(Q.crimson);
-    g.box({ w: 1.9, h: 0.5, d: 1.7, z: 0.1 });
-    g.mat(Q.bronze).flood(1.4);
-    g.push().at(0, 0.5 - 4.0 * 0.03, 0.15);
-    if (g.far) g.box({ w: 1.2, h: 2.0, d: 1.0 });
-    else if (g.mid) g.withLod('far', () => virtue(g, k, i));
-    else virtue(g, k, i);
-    g.pop();
-    g.flood(1);
-    g.pop();
+  tier(g, body, [[0.62, T1], [0.62, T1 + 0.16], [0.5, T1 + 0.2], [0.44, T1 + 0.68], [0.5, T1 + 0.74], [0.3, T1 + 0.84], [0.12, T1 + 0.98], [0, T1 + 1.02], [0, T2 - 0.62], [0.07, T2 - 0.58], [0.07, T2 - 0.46], [0.24, T2 - 0.44], [0.36, T2 - 0.3], [0.42, T2 - 0.14], [0.42, T2], [-0.5, T2]], { cap: false });
+  if (!g.far) {
+    if (near) {
+      const flute = g.part((p) => {
+        p.mat(Q.crimson);
+        p.lathe({ profile: [[0.07, 0], [0.07, 0.36], [0.0, 0.44]], segments: 5, start: -90, sweep: 180 });
+      });
+      along(body, 0.46, 0.19, (x, z, deg) => g.put(flute, x, T1 + 0.23, z, deg));
+    }
+    along(body, 0.13, near ? 0.2 : 0.45, (x, z, deg) => {
+      g.push().at(x, T2 - 0.58, z).rotY(deg);
+      g.box({ w: near ? 0.1 : 0.22, h: 0.13, d: 0.13, open: 'kt' });
+      g.pop();
+    });
   }
 
-  /* the white marble: the upper oval with a bronze garland band, its cornice, the plinth of the statue */
-  g.mat(Q.marble);
-  tier(g, [[3.4, T2], [3.3, T2 + 0.25], [3.15, T2 + 0.4], [3.1, TOP - 1.15], [3.22, TOP - 0.95], [3.22, TOP - 0.85], [3.1, TOP - 0.8], [3.1, TOP - 0.55], [3.4, TOP - 0.35], [3.55, TOP - 0.12], [3.55, TOP], [0, TOP]], 0.66);
-  if (!g.far) {
-    g.mat(Q.bronze).flood(1.3);
-    // a laurel garland round the oval
-    g.push().scale(0.66, 1, 1);
-    g.torus({ R: 3.16, r: 0.11, y: TOP - 1.6, segments: g.seg(64, 24), tube: g.seg(5, 3), lobes: g.near ? 48 : 0, lobeDepth: 0.04 });
-    g.pop();
-    // a bronze coat of arms on the front and the back
-    for (const s of [0, 180]) {
-      g.push().rotY(s).at(0, T2 + 1.3, 3.1);
-      g.box({ w: 1.3, h: 1.5, d: 0.15 });
-      if (g.near) g.eagle({ h: 1.2, heads: 2, crown: true });
+  /* the four reliefs with their dates */
+  g.mat(Q.bronze).flood(1.2);
+  const F = finishOf(g, 4);
+  for (let s = 0; s < 4; s++) {
+    const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s);
+    g.mat(Q.bronze);
+    reliefOn(g, F, at, w, h, y, {}, crowd(g, F, sc, w, h));
+    if (near) {
+      g.push().rotY(s * 90);
+      g.box({ w: 0.42, h: 0.17, d: 0.1, y: y + h - 0.14, z: (s % 2 ? BODY[0] : BODY[1]) + 0.1, open: 'k' });
+      g.text({ text: sc.date, h: 0.1, x: 0, y: y + h - 0.105, z: (s % 2 ? BODY[0] : BODY[1]) + 0.155, mat: Q.letters, align: 'center', bold: true });
       g.pop();
     }
   }
 
-  /* the statue: the horse on its two hind legs only, the rider upright in a helmet */
-  g.mat(Q.bronze).flood(1.7);
-  g.push().at(0, TOP, -0.3);
-  g.box({ w: 1.4, h: 0.12, d: 2.6, z: -0.7 });
-  const H = 3.5;
-  const statue = () =>
-    fineRider(g, {
-      h: H,
-      pose: { pitch: 24, FL: [62, -105], FR: [40, -80], HL: [12, -18], HR: [2, -6], neck: 22 },
-      // Horse Guards uniform: a tunic coat with a sash, the high helmet with the eagle crest, the sabre at the side
-      rider: { pose: { base: 'ride', armR: [30, 25, 75], armL: [40, 20, 65], lean: -4 }, helmet: true, cloak: false, robe: 'coat', coatLen: 0.3, hair: 'short', detail: 'high', seed: 5, h: H * 1.12 },
+  /* the marble drum: an oval step, the die, the fluted frieze, the cornice */
+  g.mat(Q.marble).flood(1);
+  tier(g, drum, [[0.75, T2], [0.75, T2 + 0.12], [0.45, T2 + 0.16], [0.4, T2 + 0.36], [0.2, T2 + 0.42], [0.1, T2 + 0.55], [0, T2 + 0.62], [0, TOP - 1.36], [0.09, TOP - 1.3], [0.09, TOP - 1.2], [0.0, TOP - 1.16], [0.0, TOP - 0.62], [0.12, TOP - 0.55], [0.2, TOP - 0.36], [0.36, TOP - 0.26], [0.38, TOP - 0.1], [0.3, TOP], [0.02, TOP]], { cap: true });
+  if (near) {
+    const rib = g.part((p) => {
+      p.mat(Q.marble);
+      p.box({ w: 0.055, h: 0.44, d: 0.06, open: 'bk' });
     });
-  if (g.mid) g.withLod('far', statue);
-  else statue();
+    along(drum, 0.02, 0.13, (x, z, deg) => g.put(rib, x, TOP - 1.13, z, deg));
+  }
+
+  /* the bronze on it: scrolls behind the figures, festoons, trophies, the eagle and the words in front */
+  g.mat(Q.bronze).flood(1.35);
+  const B = finishOf(g, 5);
+  for (const v of VIRTUES) {
+    const u = (PIER.deg * Math.PI) / 180, D = [v.sx * Math.sin(u), 0, v.sz * Math.cos(u)], X = [D[2], 0, -D[0]];
+    const p = (r, y) => [D[0] * r, y, D[2] * r];
+    if (!g.far) {
+      // the scroll: up the drum, out under the cornice and rolled in over her head
+      const way = [p(2.2, T2 + 0.5), p(2.16, 6.5), p(2.2, 7.5), p(2.34, 8.4), p(2.62, 9.02), p(3.0, 9.3), p(3.36, 9.24), p(3.52, 8.98), p(3.42, 8.74), p(3.2, 8.72), p(3.1, 8.9), p(3.2, 9.02), p(3.3, 8.95)], n = near ? 24 : 10, W = [];
+      for (let i = 0; i <= n; i++) W.push(chainAt(way, (i / n) * (way.length - 1)).p);
+      ribbon(g, B, W, (t) => 0.78 + 0.14 * smooth(0.4, 0.7, t), 0.15, X, { flutes: 3 });
+      // the leaves that crown it, their tips drooping, and those that climb along its sides
+      for (const e of near ? [-0.62, 0, 0.62] : [0]) acanthus(g, B, p(2.35, 9.5).map((c, i) => c + X[i] * e * 0.42), norm(add(D, add(mul(X, e * 0.55), [0, 0.5, 0]))), norm([D[0] * 0.25, -1, D[2] * 0.25]), 1.0, 0.5, { curl: 0.62, blunt: true });
+      if (near) for (const e of [-1, 1]) for (const [y, l] of [[8.05, 1.1], [7.2, 1.15], [6.3, 1.1]]) acanthus(g, B, p(2.0, y - 0.42).map((c, i) => c + X[i] * e * 0.4), norm([X[0] * e * 0.22 + D[0] * 0.08, 1, X[2] * e * 0.22 + D[2] * 0.08]), norm([X[0] * e * 0.75 + D[0] * 0.65, 0, X[2] * e * 0.75 + D[2] * 0.65]), l, 0.4, { curl: 0.3, blunt: true, few: true });
+    } else g.box({ w: 1.1, h: 4.0, d: 1.1, x: D[0] * 2.4, y: T2 + 0.4, z: D[2] * 2.4 });
+    // the woman herself
+    g.push().at(D[0] * 4.12, T2, D[2] * 4.12).rotY(v.sx * (v.sz > 0 ? PIER.deg - 2 : 180 - PIER.deg + 2));
+    seatedVirtue(g, { H: VIRTUE_H, ...v.o, head: { face: 'classical', ...v.o.head }, draw: (q, hd, C, S) => v.draw(g, B, q, S) });
+    g.pop();
+  }
+  for (let s = 0; s < 4; s++) {
+    const at = wallAt(DRUM[0], DRUM[1], s, 0.06, DRUM_E), hw = s % 2 ? 1.35 : 0.82;
+    const a = at(-hw), b = at(hw), m = at(0), y = T2 + 1.42;
+    // the festoon follows the curve of the wall
+    if (!g.far) for (const [q, r] of [[a, m], [m, b]]) if (s % 2) festoon(g, B, [q.p[0], y, q.p[1]], [r.p[0], y, r.p[1]], 0.5, 0.17, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 24 });
+    if (!g.far && s % 2 === 0) festoon(g, B, [a.p[0], y, a.p[1]], [b.p[0], y, b.p[1]], 0.62, 0.19, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 34 });
+    g.push().at(m.p[0], 0, m.p[1]).rotY(s * 90);
+    if (s) {
+      g.at(0, T2 + 1.75, -0.02);
+      armsTrophy(g, B, 1.95, { w: s % 2 ? 2.9 : 2.0 });
+    } else if (!g.far) {
+      // the imperial eagle: its crown stands above the cornice
+      g.push().at(0, 8.12, 0.24);
+      g.eagle({ h: 2.3, heads: 2, crown: true, detail: near ? 'high' : 'low' });
+      // the shield of Moscow on its breast
+      if (near) {
+        g.push().at(0, 0.98, 0.3).rotX(-6);
+        const e = (k, z) => [[-0.23, 0.3], [0.23, 0.3], [0.23, -0.12], [0.12, -0.25], [0, -0.32], [-0.12, -0.25], [-0.23, -0.12]].map(([x, y]) => [x * k, y * k, z]);
+        grid(g, B, [e(1, -0.12), e(1, 0.03), e(0.9, 0.045), e(0.86, 0.02), e(0.03, 0.02)], { closed: true, flip: true });
+        g.withLod('mid', () => { g.push().at(0, -0.17, 0.02).rotY(-90).scale(0.45, 1, 1); g.horse({ h: 0.21, detail: 'low', pose: { base: 'trot' } }); g.pop(); });
+        g.pop();
+      }
+      g.pop();
+      if (near) {
+        g.mat(Q.letters);
+        // letter by letter round the curve of the wall
+        for (const [t, y0, h] of [['НИКОЛАЮ I', 7.72, 0.25], ['ИМПЕРАТОРУ', 7.36, 0.24], ['ВСЕРОССІЙСКОМУ.', 7.02, 0.21], ['1859.', 6.66, 0.24]]) {
+          const wd = (c) => h * (c === 'I' || c === 'І' || c === '.' || c === ' ' || c === '1' ? 0.42 : c === 'М' ? 0.92 : 0.74);
+          let u = -[...t].reduce((q, c) => q + wd(c), 0) / 2;
+          for (const c of t) {
+            const e = at(u + wd(c) / 2);
+            u += wd(c);
+            if (c === ' ') continue;
+            // `at` stands at the middle of the wall in the frame of the monument
+            g.push().at(e.p[0] - m.p[0], 0, e.p[1] - m.p[1]).rotY((Math.atan2(e.n[0], e.n[1]) * 180) / Math.PI);
+            g.text({ text: c, h, x: 0, y: y0, z: -0.045, mat: M.gold, align: 'center', bold: true });
+            g.pop();
+          }
+        }
+        g.mat(Q.bronze);
+      }
+    } else g.box({ w: 2.2, h: 2.6, d: 0.4, y: 8.2 });
+    g.pop();
+  }
+  // the crowned shields on the piers
+  for (const v of VIRTUES) {
+    const u = (PIER.deg * Math.PI) / 180;
+    g.push().at(v.sx * Math.sin(u) * PIER.d, T1 + 1.1, v.sz * Math.cos(u) * PIER.d).rotY(v.sx * (v.sz > 0 ? PIER.deg : 180 - PIER.deg));
+    if (!g.far) {
+      crownedShield(g, B, 1.62);
+      if (near) g.text({ text: 'Н I', h: 0.3, x: 0, y: 0.44, z: 0.175, mat: M.gold, align: 'center', bold: true, font: 'serif' });
+      g.mat(Q.bronze).flood(1.35);
+    }
+    g.pop();
+  }
+
+  /* the statue */
+  g.mat(Q.bronze).flood(1.7);
+  g.push().at(0, TOP, -0.35);
+  klodtNicholas(g);
   g.pop();
   g.flood(1);
 
   /* the railing and the four lamp standards */
-  railing(g, M);
+  railing(g, k, M);
   for (let i = 0; i < 4; i++) {
     const a = ((45 + i * 90) * Math.PI) / 180;
-    g.push().at(Math.sin(a) * 8.9 + RAIL.x * 0.5, 0, Math.cos(a) * 8.9 + RAIL.z * 0.5);
-    lampStandard(g, M);
+    g.push().at(Math.sin(a) * LAMP.r + RAIL.x * 0.5, 0, Math.cos(a) * LAMP.r + RAIL.z * 0.5);
+    lampStandard(g, k, M);
     g.pop();
   }
   return g;
@@ -249,20 +570,24 @@ export function build(k, env) {
 
 /** The pedestal and the railing are solid; the lamps are posts. */
 export function collision(c) {
-  const ring = (r, kx, n = 20) => {
+  const ring = (rx, rz, n = 20) => {
     const pts = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
-      pts.push([Math.sin(a) * r * kx, Math.cos(a) * r]);
+      pts.push([Math.sin(a) * rx, Math.cos(a) * rz]);
     }
     return pts;
   };
-  c.ring(ring(6.6, KX), 0, T2);
-  c.floor(ring(6.6, KX), T2);
-  const rail = ring(RAIL.r, 1, 32).map(([x, z]) => [x + RAIL.x, z + RAIL.z]);
+  c.ring(ring(BODY[0] + 1.35, BODY[1] + 1.35), 0, 0.8);
+  c.floor(ring(BODY[0] + 1.35, BODY[1] + 1.35), 0.8);
+  c.ring(ring(BODY[0] + 0.7, BODY[1] + 0.6), 0, T2);
+  c.floor(ring(BODY[0] + 0.7, BODY[1] + 0.6), T2);
+  c.ring(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), T2, TOP);
+  c.floor(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), TOP);
+  const rail = ring(RAIL.r, RAIL.r, 32).map(([x, z]) => [x + RAIL.x, z + RAIL.z]);
   c.ring(rail, 0, 1.5);
   for (let i = 0; i < 4; i++) {
     const a = ((45 + i * 90) * Math.PI) / 180;
-    c.cylinder({ x: Math.sin(a) * 8.9 + RAIL.x * 0.5, z: Math.cos(a) * 8.9 + RAIL.z * 0.5, r: 0.55, y0: 0, y1: 4.6, n: 6 });
+    c.cylinder({ x: Math.sin(a) * LAMP.r + RAIL.x * 0.5, z: Math.cos(a) * LAMP.r + RAIL.z * 0.5, r: 0.6, y0: 0, y1: LAMP.h, n: 6 });
   }
 }

@@ -4,9 +4,10 @@
  * their basins (a ground decal, core/decal.js), and the collision of both.
  *
  * The material is a lit standard material extended through core/shader.js: the lattice (a square mesh for gates
- * and screens, a diamond one with trained linden for the berceaux and domes) is cut out of plain quads in the
- * fragment shader from the surface's metres (`aGw`), filtered with distance (a mesh finer than a pixel becomes a
- * dithered veil instead of noise); planks, tufa, the chequered floor of a basin are drawn the same way.
+ * and screens, a diamond one for the walls of the berceaux, hoops and laths for the vaults and domes) is cut out
+ * of plain quads in the fragment shader from the surface's metres (`aGw`), filtered with distance (a mesh finer
+ * than a pixel becomes a dithered veil instead of noise); the linden trained over them is drawn leaf by leaf
+ * (leafwall.js); planks, tufa, marble, the tiled floors of the basins are drawn the same way.
  *
  * Seasons (the fountains of the Summer Garden run from May to mid-October, landmarks.md §3.16): the water shows
  * on days `WATER_DAYS`; from late October to late April the basins are boarded over with planks (`aGw.w` = 1
@@ -19,6 +20,7 @@ import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.
 import { buildItemGrid } from '../geom/grid.js';
 import { foliage, SP } from './species.js';
 import { HEDGE_STRIDE, HEDGE_STYLE } from './classify.js';
+import './leafwall.js';
 
 /** First and last day of the year the fountains run (1 May .. 15 October). */
 export const WATER_DAYS = [121, 288];
@@ -50,102 +52,227 @@ vGwN = normal;
 if (aGw.w > 0.5 && uGwSeason.x < 0.5) transformed = vec3(0.0, -200.0, 0.0);
 `;
 
-const FRAG = /* glsl */ `
+/** The shadow pass sinks what is solid a little into itself: both faces are drawn, a level top would shade itself. */
+const DEPTH_BODY = /* glsl */ `
+${VERT_BODY}
+if (aGw.z < 0.5 || (aGw.z > 2.5 && aGw.z < 7.5) || (aGw.z > 9.5 && aGw.z < 10.5)) transformed -= normal * 0.03;
+`;
+
+const FRAG_HEAD = /* glsl */ `
 #include <vw_noise>
 uniform vec4 uGwSeason;
-uniform vec4 uGwFade; // fade start, fade end
+uniform vec4 uGwFade; // fade start, fade end, water runs 0 | 1
 uniform vec3 uVegCam;
+uniform float uTime;
 varying vec4 vGw;
 varying vec3 vGwCol;
 varying vec3 vGwW;
 varying vec3 vGwN;
-float gwRough;
 float gwDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 // share of a mesh of laths (centre lines 'cell' apart, 'lath' wide) at p, filtered over fw metres
-float gwMesh(vec2 p, float cell, float lath, float fw) {
+float gwMesh(vec2 p, vec2 cell, float lath, float fw) {
   vec2 d = (0.5 - abs(fract(p / cell) - 0.5)) * cell;
   vec2 m = 1.0 - smoothstep(vec2(lath * 0.5 - fw), vec2(lath * 0.5 + fw), d);
   return max(m.x, m.y);
 }
+// how much of a berceau or a dome is grown over at a place (0..1): thick at the walls, windows left in the vault
+float gwGrown(vec3 w, float share, float up) {
+  float slow = vwNoise3(w * 0.75 + 7.0) * 0.7 + vwNoise3(w * 2.1 + 1.0) * 0.3;
+  return clamp((share + 0.1 * up + (slow - 0.5) * 1.5) , 0.0, 1.0);
+}
+// the timber of a lattice at p (metres on the panel): x = coverage, y = the mesh is finer than a pixel (0..1)
+vec2 gwWood(vec2 uv, float kind, float fw) {
+  bool berceau = kind > 1.5 && kind < 2.5;
+  bool low = kind > 7.5 && kind < 8.5;
+  bool vault = kind > 10.75;
+  vec2 cell = berceau ? vec2(0.2) : (low ? vec2(0.16) : (vault ? vec2(0.6, 0.17) : vec2(0.19)));
+  vec2 p = (berceau || low) ? vec2(uv.x + uv.y, uv.x - uv.y) * 0.70710678 : uv;
+  float cov = gwMesh(p, cell, vault ? 0.036 : 0.028, fw * 0.7);
+  if (vault) return vec2(cov, smoothstep(0.25, 0.8, fw / cell.y));
+  // posts, a foot rail and a cap rail on the upright screens
+  float rib = berceau ? 0.95 : 1.25;
+  float du = (0.5 - abs(fract(uv.x / rib) - 0.5)) * rib;
+  cov = max(cov, 1.0 - smoothstep(0.036 - fw, 0.036 + fw, du));
+  if (!berceau) cov = max(cov, 1.0 - smoothstep(0.07 - fw, 0.07 + fw, uv.y - 0.05));
+  return vec2(cov, smoothstep(0.25, 0.8, fw / cell.x));
+}
+`;
+
+/** Whether a piece throws a shadow: all but the gaps of the lattices, where they are not grown over. */
+const DEPTH_FRAG = /* glsl */ `
+${FRAG_HEAD}
+bool gwCasts() {
+  float dith = gwDither(gl_FragCoord.xy);
+  if (dith < smoothstep(uGwFade.x, uGwFade.y, distance(vGwW, uVegCam))) return false;
+  float kind = vGw.z;
+  bool vault = kind > 10.75;
+  bool berceau = kind > 1.5 && kind < 2.5;
+  if (!(vault || berceau || (kind > 0.5 && kind < 1.5) || (kind > 7.5 && kind < 8.5))) return true;
+  float fw = clamp(max(fwidth(vGw.x), fwidth(vGw.y)), 1e-4, 1.0);
+  vec2 wood = gwWood(vGw.xy, kind, fw);
+  float cov = mix(wood.x, 0.34, wood.y);
+  if (vault || berceau) {
+    float g = gwGrown(vGwW, vault ? (kind - 11.0) * 2.0 : 0.5, vault ? 0.0 : smoothstep(0.3, 2.0, vGw.y)) * uGwSeason.y;
+    cov = max(cov, step(vwNoise3(vGwW * 17.0), 1.0 - exp(-2.2 * g)));
+  }
+  return cov > mix(0.5, dith, wood.y);
+}
+`;
+
+const FRAG = /* glsl */ `
+${FRAG_HEAD}
+#include <vw_veg_leafwall>
+float gwRough;
+vec3 gwNrm; // the normal of what is drawn, world, looking at the eye
+// a tilt of the normal from the slope of a height field (metres), square to it
+vec3 gwBump(vec3 n, vec3 g) { return normalize(n - (g - n * dot(n, g))); }
+float gwRock(vec3 p) { return vwNoise3(p * 9.0) * 0.6 + vwNoise3(p * 23.0) * 0.4; }
 bool gwSurface(out vec3 col) {
-  float dist = distance(vGwW, uVegCam);
+  vec3 toEye = uVegCam - vGwW;
+  float dist = length(toEye);
+  vec3 V = toEye / max(dist, 0.05);
   float dith = gwDither(gl_FragCoord.xy);
   if (dith < smoothstep(uGwFade.x, uGwFade.y, dist)) return false;
   float kind = vGw.z;
   vec2 uv = vGw.xy;
   col = vGwCol;
   gwRough = 0.85;
+  vec3 N = normalize(vGwN);
+  bool outside = dot(N, V) > 0.0;
+  if (!outside) N = -N;
+  gwNrm = N;
   float n1 = vwNoise3(vGwW * 5.5);
   float n2 = mix(vwNoise3(vGwW * 21.0 + 4.0), 0.5, smoothstep(15.0, 50.0, dist));
-  // both faces are drawn: the side that is seen decides what looks up (snow lies on it)
-  bool up = (gl_FrontFacing ? vGwN.y : -vGwN.y) > 0.5;
+  bool up = N.y > 0.5;
+  bool vault = kind > 10.75;
   if (kind < 0.5) {
     // painted timber
-    col *= 0.82 + 0.36 * n2;
-  } else if (kind > 8.5) {
+    col *= 0.84 + 0.32 * n2;
+    gwRough = 0.6;
+  } else if (kind > 8.5 && kind < 9.5) {
     // rolled gravel: fine grain, a little coarser far away
     col *= (0.86 + 0.22 * n2) * (0.92 + 0.16 * vwNoise3(vGwW * 1.3));
     gwRough = 0.95;
-  } else if (kind < 2.5 || kind > 7.5) {
-    // lattice: the square mesh of a screen, the diamond mesh of a berceau or of a low fence
+  } else if (vault || kind < 2.5 || (kind > 7.5 && kind < 8.5)) {
+    // lattice: the square mesh of a screen, the diamond mesh of the walls of a berceau or of a low fence, the
+    // hoops and laths of a vault
     bool berceau = kind > 1.5 && kind < 2.5;
-    bool low = kind > 7.5;
     float fw = clamp(max(fwidth(uv.x), fwidth(uv.y)), 1e-4, 1.0);
-    float cell = berceau ? 0.26 : (low ? 0.16 : 0.19);
-    vec2 p = (berceau || low) ? vec2(uv.x + uv.y, uv.x - uv.y) * 0.70710678 : uv;
-    float cov = gwMesh(p, cell, low ? 0.028 : 0.036, fw * 0.7);
-    // posts and ribs, a foot rail and a cap rail on the upright screens
-    float rib = berceau ? 1.6 : 1.25;
-    float du = (0.5 - abs(fract(uv.x / rib) - 0.5)) * rib;
-    cov = max(cov, 1.0 - smoothstep(0.04 - fw, 0.04 + fw, du));
-    if (low) col *= 1.0 - 0.3 * step(du, 0.05);
-    if (!berceau) cov = max(cov, 1.0 - smoothstep(0.07 - fw, 0.07 + fw, uv.y - 0.05));
-    float far = smoothstep(0.25, 0.8, fw / cell);
-    cov = mix(cov, 0.34, far);
-    col *= 0.82 + 0.36 * n2;
-    if (berceau) {
-      // the linden trained over the gallery: thick from the dado up, thinner at the foot; twigs in winter
+    vec2 wood = gwWood(uv, kind, fw);
+    float far = wood.y;
+    float cov = mix(wood.x, 0.34, far);
+    col *= 0.84 + 0.32 * n2;
+    gwRough = 0.62;
+    if (berceau || vault) {
+      // the linden trained over the gallery, on the outer side of the timber; twigs in winter
       float leaves = uGwSeason.y;
-      float grow = 0.26 + 0.42 * vwNoise3(vGwW * 0.8 + 7.0) + 0.1 * smoothstep(0.4, 2.2, uv.y);
-      float leafy = n1 * 0.7 + n2 * 0.3;
-      if (leafy < grow * leaves) {
-        float turned = smoothstep(0.15, 0.85, uGwSeason.z * 1.25 - 0.25 * vwNoise3(vGwW * 0.35 + 2.0));
-        col = mix(vec3(0.085, 0.2, 0.035), vec3(0.36, 0.23, 0.04), turned) * (0.55 + 0.8 * leafy) * (0.75 + 0.5 * n2);
+      float share = vault ? (kind - 11.0) * 2.0 : 0.5;
+      float grown = gwGrown(vGwW, share, vault ? 0.0 : smoothstep(0.3, 2.0, uv.y));
+      float full = grown * leaves;
+      // under a tenth nothing but a few shoots
+      full *= smoothstep(0.02, 0.2, full);
+      float cell = 0.042;
+      // seen along a wall the pixels stretch: judge by the finer side, a leaf more than two pixels high is drawn
+      float fine = clamp(min(fwidth(uv.x), fwidth(uv.y)), 1e-5, fw);
+      float close = lwNear(sqrt(fine * fw), cell);
+      float slow = vwNoise3(vGwW * 0.35 + 2.0);
+      vec4 leaf = vec4(0.0, 0.0, 0.7, n2);
+      float hit;
+      vec3 dp1 = dFdx(vGwW), dp2 = dFdy(vGwW);
+      vec2 du1 = dFdx(uv), du2 = dFdy(uv);
+      vec3 T = dp1 * du2.y - dp2 * du1.y;
+      float tl = length(T);
+      T = tl > 1e-9 ? T / tl : vec3(1.0, 0.0, 0.0);
+      if (du1.x * du2.y - du1.y * du2.x < 0.0) T = -T;
+      if (close > 0.0) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell, full, 0.4 * share * (1.0 - leaves), leaf);
+      else hit = 0.0;
+      // beyond the reach of single leaves: their share as a dithered cover
+      float cover = 1.0 - exp(-2.27 * full);
+      float veil = vwNoise3(vGwW * 13.0) * 0.6 + n1 * 0.4;
+      float shown = close > veil * 0.9 + 0.05 ? hit : step(mix(mix(veil, dith, 0.15), 0.5, 0.25), cover);
+      bool behind = !outside && cov > 0.5; // from inside the timber hides the leaves
+      if (shown > 0.25 && !behind) {
+        if (shown > 0.75) {
+          float turned = clamp((uGwSeason.z * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (leaf.w - 0.5) * 0.7) * smoothstep(0.0, 0.12, uGwSeason.z), 0.0, 1.0);
+          vec3 green = mix(vec3(0.045, 0.115, 0.022), vec3(0.125, 0.25, 0.042), clamp(leaf.w * leaf.w + 0.3 * smoothstep(1.2, 2.4, uv.y) * float(!vault) + (vault ? 0.25 : 0.0), 0.0, 1.0));
+          col = mix(green, mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n1), turned) * leaf.z * (0.7 + 0.5 * n1) * 1.1;
+          // a leaf with the sky behind it glows through
+          if (!outside) col *= vec3(1.7, 1.75, 1.1);
+          vec3 B = cross(N, T);
+          gwNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.8 * close);
+          gwRough = 0.65;
+        } else col = vec3(0.085, 0.07, 0.058) * (0.55 + 0.7 * leaf.z);
         cov = 1.0;
-      } else if (leaves < 0.6 && n2 > 0.68 && grow > 0.5) {
-        col = vec3(0.085, 0.07, 0.058) * (0.6 + 0.8 * n1);
-        cov = max(cov, 1.0 - far);
+        far = 0.0;
       }
     }
     if (cov < mix(0.5, dith, far)) return false;
   } else if (kind < 3.5) {
-    // dressed stone
-    col *= (0.84 + 0.2 * n2) * (0.9 + 0.2 * vwNoise3(vGwW * 1.7));
-    gwRough = 0.55;
+    // dressed stone: light and dark clouds, veins in the marble
+    float lum = dot(col, vec3(0.333));
+    float vein = abs(vwNoise3(vGwW * vec3(1.9, 3.1, 1.9) + n1 * 0.7) - 0.5);
+    col *= (0.88 + 0.14 * n2) * (0.9 + 0.2 * vwNoise3(vGwW * 1.7));
+    col *= 1.0 - 0.16 * smoothstep(0.35, 0.6, lum) * (1.0 - smoothstep(0.0, 0.045, vein));
+    gwRough = lum < 0.1 ? 0.42 : 0.5;
   } else if (kind < 4.5) {
     // planks: upright boards on a wall, radial ones on a lid
-    float bw = 0.15;
+    float bw = 0.13;
     float b = fract(uv.x / bw);
     float gap = smoothstep(0.42, 0.5, abs(b - 0.5));
-    float tone = 0.8 + 0.35 * vwHash12(vec2(floor(uv.x / bw), 3.0));
-    col *= tone * (1.0 - 0.55 * gap * (1.0 - smoothstep(20.0, 45.0, dist))) * (0.85 + 0.3 * n2);
+    float tone = 0.8 + 0.3 * vwHash12(vec2(floor(uv.x / bw), 3.0));
+    float grain = vwNoise2(vec2(uv.x * 70.0, uv.y * 3.0));
+    col *= tone * (1.0 - 0.55 * gap * (1.0 - smoothstep(20.0, 45.0, dist))) * (0.86 + 0.16 * n2 + 0.12 * grain);
   } else if (kind < 5.5) {
     // gilding
     col *= 0.9 + 0.25 * n1;
-    gwRough = 0.38;
-  } else if (kind < 6.5) {
-    // the chequered floor of a basin
-    vec2 q = floor(vGwW.xz / 0.44);
-    float c = mod(q.x + q.y, 2.0);
-    col = mix(vec3(0.03, 0.03, 0.035), vec3(0.55, 0.55, 0.52), c) * (0.85 + 0.3 * n2);
-    gwRough = 0.4;
+    gwRough = 0.34;
+  } else if (kind < 7.5 && kind > 6.5) {
+    // tufa: split and porous lumps, light on the edges, black in the pores
+    float near = 1.0 - smoothstep(10.0, 30.0, dist);
+    vec4 flake;
+    // the lumps are drawn on the plane they face most: their own coordinates would pull the flakes into strokes
+    vec3 an = abs(N);
+    vec2 ruv = (an.y > max(an.x, an.z) ? vGwW.xz : an.x > an.z ? vGwW.zy : vGwW.xy) + (vec2(n1, n2) - 0.5) * 0.12;
+    float hit = near > 0.0 ? lwLeaves(ruv, 0.075, 0.9, 0.0, flake) : 1.0;
+    if (near <= 0.0) flake = vec4(0.0, 0.0, 0.75, n2);
+    float e = 0.012;
+    float h0 = gwRock(vGwW);
+    vec3 g = vec3(gwRock(vGwW + vec3(e, 0.0, 0.0)), gwRock(vGwW + vec3(0.0, e, 0.0)), gwRock(vGwW + vec3(0.0, 0.0, e))) - h0;
+    gwNrm = gwBump(N, g / e * 0.05 * near);
+    vec3 side = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-4, 0.0, 0.0));
+    gwNrm = normalize(gwNrm + (side * flake.x + vec3(0.0, 1.0, 0.0) * flake.y) * 0.75 * near);
+    float pit = smoothstep(0.25, 0.6, h0);
+    float shade = hit > 0.5 ? mix(1.0, flake.z * 1.3, near) : 0.3;
+    col *= (0.4 + 0.8 * pit) * shade * (0.8 + 0.4 * n1) * mix(vec3(1.0), vec3(1.12, 1.0, 0.8), flake.w);
+    gwRough = 0.95;
   } else {
-    // tufa: rough, pitted
-    float pit = vwNoise3(vGwW * 11.0);
-    col *= (0.55 + 0.75 * n1) * (0.6 + 0.8 * pit);
-    gwRough = 1.0;
+    // the floor of a basin: a chequer of dark green and white marble, or pale tiles, with the light of the water
+    bool cheq = kind < 6.5;
+    float cell = cheq ? 0.5 : 0.42;
+    float fw = clamp(max(fwidth(uv.x), fwidth(uv.y)), 1e-4, 1.0);
+    vec2 q = uv / cell;
+    float joint = 1.0 - smoothstep(0.004, 0.004 + fw, min((0.5 - abs(fract(q.x) - 0.5)) * cell, (0.5 - abs(fract(q.y) - 0.5)) * cell));
+    float own = vwHash12(floor(q) + 3.0);
+    if (cheq) {
+      float c = mod(floor(q.x) + floor(q.y), 2.0);
+      col = mix(vec3(0.02, 0.032, 0.028), vec3(0.62, 0.63, 0.58), mix(c, 0.5, smoothstep(0.3, 1.0, fw / cell)));
+    }
+    col *= (0.86 + 0.16 * own) * (0.88 + 0.2 * n2) * (1.0 - 0.45 * joint * (1.0 - smoothstep(0.2, 0.7, fw / cell)));
+    if (uGwFade.z > 0.5 && dist < 45.0) {
+      // the light the ripples gather on the floor
+      vec2 w = uv * 2.6;
+      float a = vwNoise2(w + vec2(uTime * 0.55, uTime * 0.35) + vwNoise2(w * 0.7) * 1.4);
+      float b = vwNoise2(w * 1.3 - vec2(uTime * 0.45, -uTime * 0.3) + 11.0);
+      float net = pow(clamp(1.0 - abs(a - b) * 3.2, 0.0, 1.0), 4.0);
+      col *= 0.86 + 0.75 * net;
+    }
+    gwRough = 0.4;
   }
-  if (up) col = mix(col, vec3(0.86, 0.88, 0.92), uGwSeason.w * 0.9);
+  if (up) {
+    float snow = uGwSeason.w * 0.9;
+    col = mix(col, vec3(0.86, 0.88, 0.92), snow);
+    gwNrm = normalize(mix(gwNrm, N, snow));
+  }
   return true;
 }
 `;
@@ -207,7 +334,7 @@ export class GardenWorks {
     this.query = o.query || null;
     this.season = { value: new Vector4(0, 1, 0, 0) };
     this.fade = { value: new Vector4(280, 350, 0, 0) };
-    const uniforms = { uGwSeason: this.season, uGwFade: this.fade, uVegCam: o.shared.uVegCam };
+    const uniforms = { uGwSeason: this.season, uGwFade: this.fade, uVegCam: o.shared.uVegCam, uTime: o.shared.uTime };
     this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: DoubleSide });
     this.material.name = 'vegetation-gardenworks';
     extendMaterial(this.material, {
@@ -219,6 +346,7 @@ export class GardenWorks {
       fragment: {
         map_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; diffuseColor.rgb = gc; }' },
         roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
+        normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(gwNrm, 0.0)).xyz);' },
       },
     });
     // the gravel round the basins lies in the plane of the ground: a decal over the area overlays of the land
@@ -233,6 +361,7 @@ export class GardenWorks {
       fragment: {
         map_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; diffuseColor.rgb = gc; }' },
         roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
+        normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(gwNrm, 0.0)).xyz);' },
       },
     });
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
@@ -240,9 +369,9 @@ export class GardenWorks {
       id: 'vegetation-gardenworks-depth',
       uniforms,
       vertexHeader: VERT,
-      vertex: { begin_vertex: { after: VERT_BODY } },
-      fragmentHeader: FRAG,
-      fragment: { clipping_planes_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; }' } },
+      vertex: { begin_vertex: { after: DEPTH_BODY } },
+      fragmentHeader: DEPTH_FRAG,
+      fragment: { clipping_planes_fragment: { after: 'if (!gwCasts()) discard;' } },
     });
     this.water = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0, transparent: true, depthWrite: false, side: DoubleSide });
     this.water.name = 'vegetation-gardenworks-water';
@@ -257,9 +386,11 @@ vGwWater = aGwWater;
 if (aGwWater.x > 0.5) {
   // the jets breathe and sway a little
   float ph = aGwWater.z * 6.2831853;
-  float k = aGwWater.x > 1.5 ? 1.0 : aGwWater.y;
-  transformed.xz += vec2(sin(uTime * 2.3 + ph), cos(uTime * 1.9 + ph)) * 0.035 * k;
-  transformed.y += 0.05 * k * sin(uTime * 3.1 + ph);
+  float k = aGwWater.x > 1.5 ? 1.0 - 0.6 * aGwWater.y : aGwWater.y;
+  if (aGwWater.x < 2.5) {
+    transformed.xz += vec2(sin(uTime * 2.3 + ph), cos(uTime * 1.9 + ph)) * 0.03 * k;
+    transformed.y += 0.04 * k * sin(uTime * 3.1 + ph);
+  }
 }
 vGwWaterW = transformed;`,
         },
@@ -274,20 +405,36 @@ vGwWaterW = transformed;`,
   float gwK = vGwWater.x;
   float gwT = vGwWater.y;
   if (gwK < 0.5) {
-    // the surface: dark water, rings running out from the middle where the jets fall
+    // the surface: clear water over the tiles, foam where the jets fall
+    vec3 gwV = normalize(uVegCam - vGwWaterW);
+    float fres = pow(1.0 - clamp(abs(gwV.y), 0.0, 1.0), 3.0);
     float rr = gwT * vGwWater.w;
-    float ring = 0.5 + 0.5 * sin(rr * 9.0 - uTime * 3.0);
     float rip = vwNoise2(vGwWaterW.xz * 6.0 + vec2(uTime * 0.7, -uTime * 0.5));
-    diffuseColor.rgb = vec3(0.05, 0.085, 0.08) + 0.05 * rip + 0.035 * ring * (1.0 - gwT);
-    diffuseColor.a = 0.8;
-  } else if (gwK < 1.5) {
-    float n = vwNoise2(vec2(vGwWaterW.x * 37.0 + vGwWaterW.z * 29.0, vGwWaterW.y * 7.0 - uTime * 9.0));
-    diffuseColor.rgb = vec3(0.8, 0.86, 0.9);
-    diffuseColor.a = 0.5 + 0.45 * n;
+    float foam = smoothstep(1.5, 0.35, rr) * smoothstep(0.35, 0.75, vwNoise2(vGwWaterW.xz * 11.0 + vec2(-uTime * 0.9, uTime * 1.1)));
+    diffuseColor.rgb = mix(vec3(0.11, 0.2, 0.18) * (0.8 + 0.4 * rip), vec3(0.8, 0.86, 0.86), foam * 0.8);
+    diffuseColor.a = clamp(0.26 + 0.42 * fres + 0.6 * foam, 0.0, 0.95);
+  } else if (gwK > 2.5) {
+    // a sheet running over the steps: white and streaky at the lips
+    float n = vwNoise2(vec2((vGwWaterW.x + vGwWaterW.z * 1.3) * 13.0, (vGwWaterW.x * 0.7 - vGwWaterW.z) * 5.0 - uTime * 5.0));
+    float m = vwNoise2(vec2((vGwWaterW.x - vGwWaterW.z) * 31.0, vGwWaterW.y * 9.0 + uTime * 8.0));
+    diffuseColor.rgb = vec3(0.86, 0.91, 0.92);
+    diffuseColor.a = clamp(0.3 + 1.1 * n * m + 0.3 * gwT, 0.0, 0.92);
   } else {
-    float n = vwNoise2(vec2((vGwWaterW.x - vGwWaterW.z) * 17.0, vGwWaterW.y * 5.0 + uTime * 6.0));
-    diffuseColor.rgb = vec3(0.84, 0.89, 0.93);
-    diffuseColor.a = (0.06 + 0.5 * n * n) * (1.0 - 0.6 * gwT);
+    // foam: dense along the middle of the plume, torn into strings and drops at its edge
+    float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    if (gwK < 1.5) {
+      float n = vwNoise2(vec2(vGwWaterW.x * 37.0 + vGwWaterW.z * 29.0, vGwWaterW.y * 6.0 - uTime * 11.0));
+      diffuseColor.rgb = vec3(0.86, 0.91, 0.94);
+      diffuseColor.a = (0.45 + 0.5 * n) * smoothstep(0.0, 0.35, facing) * (1.0 - 0.75 * smoothstep(0.82, 1.0, gwT));
+    } else {
+      float str = vwNoise2(vec2((vGwWaterW.x - vGwWaterW.z * 1.31) * 27.0 + vGwWater.z * 40.0, vGwWaterW.y * 2.2 + uTime * 4.5));
+      float drop = vwNoise2(vec2((vGwWaterW.x + vGwWaterW.z * 0.83) * 43.0, vGwWaterW.y * 13.0 + uTime * 21.0));
+      float body = mix(0.95, 0.42, gwT);
+      diffuseColor.rgb = vec3(0.84, 0.9, 0.93);
+      diffuseColor.a = body * smoothstep(0.3 + 0.32 * gwT, 0.95, str * 0.6 + drop * 0.55) * smoothstep(0.0, 0.45, facing);
+    }
+    // far away the plume is a soft white streak
+    diffuseColor.a = mix(diffuseColor.a, 0.34 * (1.0 - 0.5 * gwT), smoothstep(25.0, 80.0, gwD));
   }
 }`,
         },
@@ -312,7 +459,7 @@ if (vGwWater.x < 0.5) {
   /** Draw distance, metres. */
   setDistance(d) {
     this.distance = d;
-    this.fade.value.set(d * 0.8, d, 0, 0);
+    this.fade.value.set(d * 0.8, d, this.fade.value.z, 0);
   }
 
   setShadows(on) {
@@ -425,6 +572,7 @@ if (vGwWater.x < 0.5) {
     const f = foliage(SP.shrub, day);
     this.season.value.set(s.boarded ? 1 : 0, (1 - f.fallen) * (0.55 + 0.45 * f.grow), f.turned, snow);
     this.waterOn = s.water;
+    this.fade.value.z = s.water ? 1 : 0;
     for (const t of this.tiles.values()) {
       if (!t.mesh) continue;
       const bs = t.mesh.geometry.boundingSphere;

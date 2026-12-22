@@ -39,7 +39,7 @@ import { LampLevel, HaloBatch, lampUniforms } from './lamps/batch.js';
 import { LampLight } from './lamps/light.js';
 import { LAMP_STRIDE, TYPES } from './lamps/catalog.js';
 import { contactLines, linesForTile } from './wires/contact.js';
-import { clipRays, POST_STRIDE } from './lamps/place.js';
+import { clipRays, POST_STRIDE, GLOW_STRIDE } from './lamps/place.js';
 import { cityGardens } from './vegetation/gardens.js';
 
 /** Light map sizes (fine, coarse texels) of the setting `lamps.light`. */
@@ -133,6 +133,10 @@ const REBUILD_STEP = 6;
 let S = null;
 
 const _px = new Vector2();
+const EMPTY = new Float32Array(0);
+/** The glow of a bridge lantern: its radius, and the distance from which it fades in (over as much again), metres. */
+const GLOW_RADIUS = 0.9;
+const GLOW_NEAR = 80;
 
 const sys = {
   id: 'lamps',
@@ -248,6 +252,7 @@ const sys = {
       addSource: (p) => LL.addSource(p),
       updateSource: (h, p) => LL.updateSource(h, p),
       removeSource: (h) => LL.removeSource(h),
+      setMask: (fn) => LL.setMask(fn),
       get stats() {
         return LL.stats;
       },
@@ -425,6 +430,7 @@ function add(key, i, j, gen, res) {
     rays: res.rays,
     spans: res.spans,
     posts: res.posts,
+    bridgeGlow: res.bridgeGlow || EMPTY,
     border: res.border || null,
     stats: res.stats,
   };
@@ -499,6 +505,14 @@ function rebuild(cam) {
   mid.begin();
   halos.begin();
   for (const rec of S.list) {
+    // the lanterns of the bridges: the columns are the railing kit's and glow of themselves nearby; from afar
+    // they are a string of lights across the river
+    const G = rec.bridgeGlow;
+    for (let o = 0; o < G.length; o += GLOW_STRIDE) {
+      const d = Math.hypot(G[o] - cam.x, G[o + 1] - cam.y, G[o + 2] - cam.z);
+      const f = Math.min(1, (d - GLOW_NEAR) / GLOW_NEAR);
+      if (f > 0) halos.addGlow(G, o, GLOW_RADIUS * f);
+    }
     const L = rec.lamps;
     const n = L.length / LAMP_STRIDE;
     if (!n) continue;

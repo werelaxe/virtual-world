@@ -1,0 +1,32 @@
+{
+  "name": "shi-tsza-female",
+  "title": "Ши-цза с детёнышем",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs shi-tsza-female)",
+  "height": 1.527,
+  "floor": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.4392,
+        0.7647,
+        -0.1137,
+        0.4392,
+        1.643,
+        0.868
+      ],
+      "tris": {
+        "near": 17000,
+        "lite": 6500,
+        "mid": 1100,
+        "far": 90
+      }
+    }
+  ],
+  "levels": {
+    "near": 44000,
+    "lite": 17000,
+    "mid": 3400,
+    "far": 300
+  }
+}

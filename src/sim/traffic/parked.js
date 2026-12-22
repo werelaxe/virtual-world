@@ -14,7 +14,7 @@
  */
 import { rng as makeRng } from '../../core/rng.js';
 import { EDGE, NODE, DE } from '../nav/const.js';
-import { BODY, LIVERY, pickParkedVehicle, pickRankTaxi } from '../vehicles/catalog.js';
+import { BODY, LIVERY, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
 
 /** Fields of a parked-car record (Float32Array, `REC` floats each). Same layout as the batch's packed record. */
@@ -146,7 +146,8 @@ export function stopGrid(transit) {
   return { cell, map };
 }
 
-function nearStop(grid, x, z, r) {
+/** Is a stop of `grid` within `r` metres of (x, z)? */
+export function nearStop(grid, x, z, r) {
   if (!grid) return false;
   const c = grid.cell;
   const i0 = Math.floor((x - r) / c);
@@ -235,7 +236,8 @@ export function parkingRows(g, e) {
  * @param {import('../nav/graph.js').NavGraph} g street graph
  * @param {number} e edge
  * @param {{stops?: ReturnType<typeof stopGrid>, dayOfYear?: number, density?: number}} opts `density` multiplies
- *   the tier's occupancy (the setting)
+ *   the tier's occupancy (the setting); `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at
+ *   their places now
  * @param {Float32Array} out records, `REC` floats each
  * @param {number} at first record index to write
  * @param {number} [max] most records to write
@@ -248,6 +250,20 @@ const RANK_STATION = 125;
 const RANK_SQUARE = 25;
 /** The stations people arrive at with luggage: the termini (the baked list also holds halts and goods yards). */
 const RANK_TERMINUS = /вокзал|^Санкт-Петербург-/i;
+
+/**
+ * Where tourist coaches wait (life.md §3.3), as far as the streets there have a parking strip in the data: the south
+ * side of St Isaac's, the Strelka (the drive round the Exchange), the fortress (Troitskaya square). The other places
+ * of that list (Konyushennaya and Senate squares, the Palace embankment) have no strip: a coach would stand in a lane.
+ */
+const COACH_STREETS = /^(Исаакиевская площадь|Биржевой проезд|Троицкая площадь( П\.С\.)?|Конюшенная площадь|Дворцовый проезд)$/;
+/** They come and go with the museums. */
+export const COACH_HOURS = Object.freeze([9, 20.5]);
+
+/** Is edge `e` one where coaches wait: by its name, and with a strip along the right kerb? */
+export function coachStand(g, e) {
+  return COACH_STREETS.test(g.nameOf(e)) && g.edgeWidth[e] >= 7.4 && g.edgeLen[e] >= 40 && g.className(e) !== 'service' && g.edgeParkR[e] > 0;
+}
 
 /**
  * Where taxis wait (life.md §3.1, §3.3): by the railway stations and round the pedestrian squares that have
@@ -300,6 +316,53 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
     const rowOcc = row.half ? occ * 0.45 : occ;
     // where the row begins: a little jitter so that rows on both kerbs do not line up
     let s = s0 + r.range(0, 2.5);
+    // coaches first, nose to tail with their engines running, the cars behind them (their own dice)
+    if (opts.coaches && row.side > 0 && row.forward && !row.half && coachStand(g, e)) {
+      const cr = makeRng('coach', seedX, seedZ, seedX2);
+      let want = Math.round(cr.range(3, 15) * coachSeason(opts.dayOfYear || 172) * Math.min(1, opts.density !== undefined ? opts.density : 1));
+      let first = true;
+      while (want-- > 0 && at + n < out.length / REC && n < max) {
+        const look = pickCoach(cr, { dayOfYear: opts.dayOfYear });
+        const body = BODY[look.type];
+        const L = body.L;
+        if (s + L + 2 > s1) break;
+        const sd = s + L / 2;
+        const off = g.edgeWidth[e] / 2 - body.W / 2 - 0.06;
+        const seed = cr.next();
+        const step = L + cr.range(0.9, 2.2);
+        g.sample(2 * e, sd, off, _s, 1);
+        g.sample(2 * e, sd - L / 2, off, _t, 1);
+        let ok = _t.hx * _s.hx + _t.hz * _s.hz > 0.99;
+        g.sample(2 * e, sd + L / 2, off, _t, 1);
+        ok = ok && _t.hx * _s.hx + _t.hz * _s.hz > 0.99 && !(opts.stops && nearStop(opts.stops, _s.x, _s.z, STOP_FREE + L / 2)) && !onOtherCarriageway(g, e, _s.x, _s.z, 0.6);
+        if (!ok) {
+          s += 3;
+          if (first) want++; // (the first spot may lie on the bend at the corner)
+          if (s > s1) break;
+          continue;
+        }
+        first = false;
+        const o = (at + n) * REC;
+        out[o + P.X] = _s.x;
+        out[o + P.Y] = _s.y;
+        out[o + P.Z] = _s.z;
+        out[o + P.YAW] = Math.atan2(-_s.hx, -_s.hz);
+        out[o + P.PITCH] = Math.atan(_s.slope || 0);
+        out[o + P.ROLL] = 0;
+        out[o + P.TYPE] = look.type;
+        out[o + P.LIVERY] = look.livery;
+        out[o + P.SEED] = seed;
+        out[o + P.DIRT] = look.dirt;
+        writeHex(out, o + P.PAINT, look.colour);
+        writeHex(out, o + P.ACCENT, look.accent || 0);
+        out[o + P.METALLIC] = look.metallic ? 1 : 0;
+        out[o + P.LIGHTS] = 32;
+        out[o + P.SPIN] = seed * 6.28;
+        out[o + P.STEER] = 0;
+        n++;
+        s += step;
+      }
+    }
     // the car placed before on this row: on a bend the inner kerb is shorter than the centre line
     let prev = -1;
     while (s < s1 && at + n < out.length / REC && n < max) {

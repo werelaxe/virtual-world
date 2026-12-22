@@ -8,10 +8,12 @@
  *
  * The two nodes are 42.5 m apart along the embankment (the dossier's "23 m" disagrees; the mapped nodes are
  * followed): each sphinx lies on a tall granite pedestal at the outer end of its half of the pier, and they face
- * each other along the river front. The statue is 5.24 m long and 4.5 m high with its own base [S]: here a carved
- * sphinx of the beast kit (`kit/beast/sphinx.js`: the pharaoh's face in the striped headcloth with the uraeus, the
- * tall double crown, the stump of the broken beard, a narrow lion's body with the tail round the haunch) 4.9 m
- * long on its own slab 5.24 m long, rounded behind, with a band of hieroglyphs round it (signs made up of bars,
+ * each other along the river front. The statue is 5.24 m long and 4.5 m high with its own base [S]: here a sphinx
+ * carved offline after photographs (scripts/beasts/sphinx.js, recipe `sphinx-amenhotep`; landmark/sculpt.js): the
+ * broad, full-lipped, smiling face of Amenhotep III with long eyes, the pleated head-cloth with its lappets and the
+ * uraeus, the tall double crown with the stub of its back, the stump of the broken beard and its scar on the breast,
+ * a heavy smooth lion's body with the tail round the haunch, 4.9 m
+ * long (without the baked file the kit's sphinx, `kit/beast/sphinx.js`, stands in) on its own slab 5.24 m long, rounded behind, with a band of hieroglyphs round it (signs made up of bars,
  * discs and cartouches: they read as writing, they are not the real text). Pedestal ≈ 6.4 × 2.6 m and 2.7 m high
  * [E] with the gilt inscription on its river face. The stone is drawn `#AC8B7E`: the dossier's `#A9766C` [E] came
  * out terracotta next to photographs of the grey-pink granite.
@@ -22,6 +24,8 @@
  * half-way down the descent, are set on the deck behind the lamp columns [E].
  */
 import { rng } from '../../../core/rng.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import sphinxFar from './beasts/sphinx-amenhotep.far.js';
 
 const SPH = [{ x: 21.25, z: -0.2, face: -1 }, { x: -21.25, z: 0.1, face: 1 }];
 const PED = { l: 6.4, w: 2.6, h: 2.7 };
@@ -131,7 +135,7 @@ function glyphs(g, len, h, R) {
 }
 
 /** A sphinx on its slab with the band of hieroglyphs, at the origin, facing +z. */
-function statue(g, M, seed) {
+function statue(g, M, seed, env) {
   const { z0, z1, hw, h, r } = SLAB;
   // the slab: square in front, rounded behind
   g.mat(M.aswan);
@@ -160,7 +164,7 @@ function statue(g, M, seed) {
   }
   g.mat(M.aswan);
   g.push().at(0, h, 0);
-  g.sphinx({ l: L, crown: true, beard: 'broken', detail: 'high', tail: seed ? 1 : -1 });
+  if (!drawSculpt(g, env, 'sphinx-amenhotep', { far: sphinxFar, height: 3.95 })) g.sphinx({ l: L, crown: true, beard: 'broken', detail: 'medium', tail: seed ? 1 : -1 });
   g.pop();
 }
 
@@ -214,6 +218,8 @@ function bench(g, M) {
   }
 }
 
+export const sculpts = (q) => sculptFiles('sphinx-amenhotep', q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
+
 export function build(k, env) {
   const g = k.geo(env);
   const M = {
@@ -238,7 +244,7 @@ export function build(k, env) {
     g.box({ w: PED.l + 0.25, h: 0.3, d: PED.w + 0.25, y: PED.h - 0.3 });
     // the sphinx on top, looking along the embankment at its twin
     g.push().at(0, PED.h, 0).rotY(s.face > 0 ? 90 : -90);
-    statue(g, M, i);
+    statue(g, M, i, env);
     g.pop();
     g.pop();
   });

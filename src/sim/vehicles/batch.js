@@ -42,7 +42,7 @@ import {
   DynamicDrawUsage,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
-import { BODY, MAT, LIVERY, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
+import { BODY, MAT, LIVERY, TANDEM, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
 import { bodyInfo } from './build.js';
 import { hashFloat } from '../../core/rng.js';
 
@@ -62,6 +62,8 @@ export const LIGHTS = Object.freeze({
   PARKED: 32,
   /** Taxi roof lamp lit (free). */
   TAXI_FREE: 64,
+  /** The washing truck throws water (`MAT.SPRAY` is drawn). */
+  SPRAY: 128,
 });
 
 const _m = new Matrix4();
@@ -104,7 +106,7 @@ export function typeParams(bodies) {
     const L2 = b.L / 2;
     const l = b.lamps;
     const d = b.doors || [];
-    const cls = b.cls === 'car' ? 0 : b.cls === 'van' ? 1 : 2;
+    const cls = b.cls === 'car' || b.cls === 'moto' ? 0 : b.cls === 'van' || b.cls === 'bus' ? 1 : 2;
     const hwF = b.width ? b.width[0][1] : b.hw;
     const bp = b.bp || [];
     const o = i * TYPE_TEXELS * 4;
@@ -199,6 +201,7 @@ uniform highp sampler2D uVNrm;
 uniform int uVWidth;
 uniform int uVRows;
 uniform vec4 uVWheels[${MAX_TYPES}];
+#define TANDEM_M ${TANDEM.toFixed(3)}
 attribute vec4 aVBody;
 attribute vec4 aVPaint;
 attribute vec4 aVAccent;
@@ -214,11 +217,17 @@ void vvFetch(out vec3 p, out vec3 n, out float mat, out vec2 wuv) {
   float wheel = floor(A.w / 16.0 + 0.01);
   mat = A.w - wheel * 16.0;
   wuv = vec2(0.0);
+  // thrown water is there only while the truck washes, and throws no shadow
+#ifdef VV_DEPTH
+  if (abs(mat - 14.0) < 0.1) p = vec3(0.0);
+#else
+  if (abs(mat - 14.0) < 0.1 && mod(floor(aVAccent.w / 128.0 + 0.001), 2.0) < 0.5) p = vec3(0.0);
+#endif
   if (wheel > 0.5) {
     vec4 W = uVWheels[vtype];
     bool right = mod(wheel, 2.0) < 0.5;
     bool front = wheel < 2.5;
-    vec3 c = vec3(right ? W.x : -W.x, W.y, front ? W.z : W.w);
+    vec3 c = vec3(right ? W.x : -W.x, W.y, front ? W.z : wheel > 4.5 ? W.w + TANDEM_M : W.w);
     vec3 q = p - c;
     wuv = q.yz / W.y;
     float a = -aVMove.x;
@@ -760,6 +769,36 @@ void vvSurface() {
       // the rear plate lamp lights the white field, the print stays dark
       if (!fr) vvEmit += vvAlbedo * vec3(1.0, 0.95, 0.85) * 0.35 * lowBeam;
     }
+  } else if (mat < 12.5) {
+    // the second colour, or a fixed one: skin, white, yellow, a light shirt, red
+    int k = int((vVWheel.z - 12.0) * 16.0 + 0.5);
+    vvAlbedo = k == 0 ? accent : k == 1 ? vec3(0.5, 0.31, 0.22) : k == 2 ? vec3(0.8) : k == 3 ? vec3(0.86, 0.56, 0.02) : k == 4 ? vec3(0.32, 0.4, 0.5) : k == 5 ? vec3(0.45, 0.02, 0.02) : vec3(0.42, 0.43, 0.44);
+    vvRough = k == 0 ? 0.42 : k == 6 ? 0.38 : 0.62;
+    if (k == 6) vvMetal = 0.4;
+  } else if (mat < 13.5) {
+    // amber beacon: a lamp turning inside a plastic dome
+    float on = vvBit(bits, 16.0);
+    vvAlbedo = vec3(0.55, 0.2, 0.01);
+    vvRough = 0.18;
+    float a = fract(uTime * 1.6 + (P.x > 0.0 ? 0.37 : 0.0) + seed);
+    float f = on * (0.12 + 0.88 * smoothstep(0.24, 0.0, abs(a - 0.5)));
+    vvEmit += vec3(1.0, 0.42, 0.03) * f * 7.0;
+  } else if (mat < 14.5) {
+    // thrown water: sheets of drops, thinner the further they fly; the rest of the sheet is cut out
+    float L2w = 0.5 * T0.x;
+    float t = clamp((-L2w - 0.1 - P.z) / 1.9, 0.0, 1.0);
+    vec2 q = vec2(P.x * 26.0, P.z * 9.0 + uTime * 34.0);
+    float h = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453);
+    float jets = 0.55 + 0.45 * sin(P.x * 21.0);
+    if (h > (0.85 - 0.45 * t) * jets) discard;
+    vvAlbedo = vec3(0.72, 0.76, 0.8);
+    vvRough = 0.25;
+    vvEmit += uAmbientSky * uAmbientIntensity * 0.05;
+  } else {
+    // dark cloth: jeans, black trousers; the bristles of a brush
+    float k = fract(seed * 57.0);
+    vvAlbedo = k < 0.5 ? vec3(0.02, 0.022, 0.028) : k < 0.8 ? vec3(0.03, 0.045, 0.085) : vec3(0.06, 0.055, 0.045);
+    vvRough = 0.92;
   }
 
   // lamps, grille, intakes on the faces looking forwards or backwards (and wrapping round the corners)
@@ -1098,6 +1137,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
     extendMaterial(m, {
       id: 'vehicles-depth',
       uniforms: { ...vu },
+      defines: { VV_DEPTH: 1 },
       vertexHeader: VERTEX_HEADER,
       vertex: {
         begin_vertex: { replace: 'vec3 vvP; vec3 vvN; float vvMat; vec2 vvW; vvFetch(vvP, vvN, vvMat, vvW); vec3 transformed = vvP;' },

@@ -260,7 +260,7 @@ export function build(k, env) {
   g.mat(M.bronze).flood(1.1);
   for (let i = 0; i < 4; i++) {
     g.push().rotY(i * 90 + 45).at(0, 7.7, 4.05);
-    g.eagle({ h: 1.25, heads: 2, crown: true, spread: 0.62 });
+    g.eagle({ h: 1.25, heads: 2, crown: true, spread: 0.62, detail: 'medium' });
     g.pop();
     if (!g.far) {
       g.push().rotY(i * 90);

@@ -1,0 +1,32 @@
+{
+  "name": "sphinx-amenhotep",
+  "title": "Сфинкс Аменхотепа III",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs sphinx-amenhotep)",
+  "height": 3.957,
+  "floor": 0.9,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.6682,
+        1.4936,
+        0.2096,
+        0.6682,
+        2.8299,
+        1.7032
+      ],
+      "tris": {
+        "near": 26000,
+        "lite": 10000,
+        "mid": 2000,
+        "far": 160
+      }
+    }
+  ],
+  "levels": {
+    "near": 60000,
+    "lite": 24000,
+    "mid": 5600,
+    "far": 420
+  }
+}

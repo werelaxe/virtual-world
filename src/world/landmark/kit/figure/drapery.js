@@ -516,7 +516,7 @@ export function skirt(g, Fi, S, R, kind, o = {}) {
   const long = kind === 'long';
   const coat = kind === 'coat';
   const yTop = H * (o.waist || (long ? (S.fem ? 0.69 : 0.62) : 0.6));
-  const yBot = coat ? H * (o.coatLen || 0.2) : long ? H * 0.008 : H * (o.hem || 0.27);
+  const yBot = coat ? H * (o.coatLen || 0.2) : H * (o.hem === undefined ? (long ? 0.008 : 0.27) : o.hem);
   const U = coat ? Math.max(8, Math.round(R.k(R.skirtU) * 0.75)) : R.k(R.skirtU);
   const V = Math.max(2, R.k(R.skirtV) - (long ? 0 : Math.round(R.skirtV * 0.35)));
   const seed = o.seed || 1;

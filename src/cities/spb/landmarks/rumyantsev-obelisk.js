@@ -85,7 +85,7 @@ export function build(k, env) {
   g.ball({ r: 0.55, y: TIP + 0.5, segments: g.seg(14, 8, 6), rings: g.seg(9, 5, 4) });
   g.push().at(0, TIP + 1.0, 0);
   if (g.far) g.box({ w: 2.0, h: 1.0, d: 0.4, y: 0.1 });
-  else g.withLod(g.near ? 'near' : 'mid', () => g.eagle({ h: 1.4, heads: 1, crown: false, spread: 1.0 }));
+  else g.withLod(g.near ? 'near' : 'mid', () => g.eagle({ h: 1.4, heads: 1, crown: false, spread: 1.0, detail: 'medium' }));
   g.pop();
 
   /* ------------------------------------------------------------------ inscription, plaque and railing */

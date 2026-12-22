@@ -1,0 +1,12 @@
+{
+  "name": "ceres",
+  "title": "Церера (ЛС-24), Гербовый фонтан",
+  "source": "The full sculpt (GLB, sha256 1836a9563c00959191dfe051f598fa02a0f3943f51f40013d8b9b15c4d0f00f4) is kept by the owner of the project. The levels here were baked from the densest one the repository has had: git show 1b57764:src/cities/spb/landmarks/summer-garden/ceres/near.bin > near.bin",
+  "height": 1.91,
+  "floor": 0.24,
+  "regions": [
+    { "name": "face", "box": [-0.06, 1.54, 0.045, 0.14, 1.704, 1], "tris": { "near": 14000, "lite": 7000, "mid": 1600 } },
+    { "name": "head", "box": [-0.12, 1.52, -0.2, 0.2, 1.92, 1], "tris": { "far": 150 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

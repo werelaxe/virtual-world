@@ -16,9 +16,12 @@ export const WATER = Object.freeze({ CANAL: 0, FONTANKA: 1, RIVER: 2 });
  * @property {string} label Russian
  * @property {number} length @property {number} beam @property {number} height @property {number} top
  * @property {number} draught
+ * @property {number[][]} [roof] outline of the vessel across: rows `[half width, height above water]` from the middle
+ *   out; a bridge must clear every row (fairway.js)
  * @property {number[]} speed cruise speed on CANAL, FONTANKA, RIVER water, m/s (0: never goes there)
  * @property {number} seats passenger seats drawn
  * @property {boolean} [canal] may enter the small rivers and canals
+ * @property {boolean} [small] small craft: not on the central Neva 23:00-05:00 (life.md 8.4)
  * @property {boolean} [moored] a ship that never moves
  * @property {number} accel m/s² @property {number} turn max yaw rate at cruise, rad/s
  * @property {number} roll how much it rolls and pitches, 0..1
@@ -36,6 +39,7 @@ export const TYPE_LIST = [
     beam: 5.2,
     height: 2.3,
     top: 1.1,
+    roof: [[1.3, 2.18], [2.15, 2.04], [2.6, 1.25]],
     draught: 0.8,
     speed: [1.9, 2.9, 3.8],
     seats: 64,
@@ -52,6 +56,7 @@ export const TYPE_LIST = [
     beam: 4.6,
     height: 2.2,
     top: 1.4,
+    roof: [[1.0, 2.15], [1.95, 2.05], [2.3, 1.25]],
     draught: 0.7,
     speed: [1.9, 2.6, 3.4],
     seats: 48,
@@ -68,6 +73,7 @@ export const TYPE_LIST = [
     beam: 2.7,
     height: 1.85,
     top: 0.95,
+    roof: [[1.0, 1.8], [1.35, 1.0]],
     draught: 0.6,
     speed: [2.1, 3.2, 7.5],
     seats: 8,
@@ -75,6 +81,7 @@ export const TYPE_LIST = [
     accel: 0.6,
     turn: 0.45,
     roll: 0.8,
+    small: true,
     audio: 'smallEngine',
   },
   {
@@ -84,6 +91,7 @@ export const TYPE_LIST = [
     beam: 2.3,
     height: 1.75,
     top: 0.9,
+    roof: [[0.95, 1.7], [1.15, 0.8]],
     draught: 0.5,
     speed: [2.1, 3.4, 9],
     seats: 5,
@@ -91,6 +99,7 @@ export const TYPE_LIST = [
     accel: 0.8,
     turn: 0.5,
     roll: 0.9,
+    small: true,
     audio: 'smallEngine',
   },
   {
@@ -100,6 +109,7 @@ export const TYPE_LIST = [
     beam: 2.6,
     height: 2.0,
     top: 0.6,
+    roof: [[0.75, 1.9], [1.3, 0.9]],
     draught: 0.45,
     speed: [2.1, 3.5, 11],
     seats: 8,
@@ -107,6 +117,7 @@ export const TYPE_LIST = [
     accel: 1.0,
     turn: 0.55,
     roll: 1,
+    small: true,
     audio: 'smallEngine',
   },
   {
@@ -116,6 +127,7 @@ export const TYPE_LIST = [
     beam: 2.9,
     height: 2.1,
     top: 1.15,
+    roof: [[1.2, 2.05], [1.45, 1.1]],
     draught: 0.7,
     speed: [2.1, 3.2, 8],
     seats: 8,
@@ -123,6 +135,7 @@ export const TYPE_LIST = [
     accel: 0.6,
     turn: 0.4,
     roll: 0.75,
+    small: true,
     audio: 'smallEngine',
   },
   {
@@ -132,6 +145,7 @@ export const TYPE_LIST = [
     beam: 6.0,
     height: 4.55,
     top: 2.6,
+    roof: [[2.75, 4.55], [3, 2.6]],
     draught: 1.2,
     speed: [0, 0, 4.4],
     seats: 80,
@@ -147,6 +161,7 @@ export const TYPE_LIST = [
     beam: 9,
     height: 4.7,
     top: 3.8,
+    roof: [[3.9, 4.7], [4.5, 2.6]],
     draught: 1.3,
     speed: [0, 0, 2.8],
     seats: 0,
@@ -162,6 +177,7 @@ export const TYPE_LIST = [
     beam: 9.5,
     height: 5.63,
     top: 2.6,
+    roof: [[2.7, 5.63], [4.75, 2]],
     draught: 2.35,
     speed: [0, 0, 6.5],
     seats: 0,
@@ -179,6 +195,7 @@ export const TYPE_LIST = [
     beam: 13.4,
     height: 15,
     top: 5,
+    roof: [[6.7, 15]],
     draught: 3,
     speed: [0, 0, 3.1],
     seats: 0,
@@ -194,6 +211,7 @@ export const TYPE_LIST = [
     beam: 6,
     height: 4.8,
     top: 1.6,
+    roof: [[1.8, 4.8], [3, 2.4]],
     draught: 2,
     speed: [0, 0, 4.5],
     seats: 0,
@@ -207,6 +225,8 @@ export const TYPE_LIST = [
   { id: 'restaurant', label: 'Плавучий ресторан', length: 42, beam: 12, height: 7.5, top: 5, draught: 1.5, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.02 },
   { id: 'cruise', label: 'Круизный теплоход', length: 126, beam: 16.7, height: 15, top: 7, draught: 2.8, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.01 },
   { id: 'pontoon', label: 'Причал', length: 16, beam: 4.4, height: 3, top: 2, draught: 0.5, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.15 },
+  { id: 'sup', label: 'Сап-борд', length: 3.4, beam: 0.8, height: 2.0, top: 0.2, roof: [[0.3, 2.0], [0.45, 0.6]], draught: 0.1, speed: [1.25, 1.25, 1.25], seats: 0, canal: true, small: true, sup: true, accel: 0.3, turn: 0.5, roll: 0.5 },
+  { id: 'pontoonS', label: 'Причал', length: 10, beam: 3, height: 3, top: 1.3, draught: 0.4, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.15 },
   { id: 'stage', label: 'Дебаркадер', length: 24, beam: 6, height: 4, top: 3, draught: 0.8, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.05 },
 ];
 

@@ -41,8 +41,11 @@ const C_ASPHALT = lin(ASPHALT);
 const C_SLABS = lin(SLABS);
 const C_KERB = lin(0x8f8780);
 
-/** Height of the lamp head above the deck, intensity `I` and reach of the pool (lamps/place.js `_bridgeLights`). */
-const HEADS = { [POST.NEVALAMP]: [5.35, 155, 26], [POST.CANDELABRA]: [5.5, 165, 28], [POST.TORCHERE]: [3.6, 93, 18] };
+/**
+ * Lamp columns of the bridges by post kind: height of the lamp head above the deck, intensity `I` and reach of the
+ * pool (a pool of about 1.7 on the footway, as a street post). Shared with lamps/place.js `_bridgeLights`.
+ */
+export const HEADS = { [POST.NEVALAMP]: [5.35, 155, 26], [POST.CANDELABRA]: [5.5, 165, 28], [POST.TORCHERE]: [3.6, 93, 18] };
 
 /**
  * Stations along the baked axis where the lamp columns of a bridge stand (both sides): every `lampPitch` over the
@@ -59,6 +62,15 @@ export function lampStations(deck, pitch) {
   for (let s = r0 + pitch / 2; s < r1 - 2; s += pitch) out.push(s);
   return out;
 }
+
+/**
+ * Light over the middle of the wide roadways of the Neva bridges. The columns stand on the edges, 11 to 18 m from
+ * the middle, and each throws its light down onto its own footway; what two rows of them and the lamps hung over
+ * the carriageway give there in the real city, an even, dimmer light [E], is a row of sources without a lamp of
+ * their own over the axis, at every column and halfway between: `lift` metres above the heads, `gain` of their
+ * intensity, on decks at least `minHalf` wide to each side.
+ */
+export const FILL = Object.freeze({ lift: 3, gain: 0.95, minHalf: 9, reach: 30 });
 
 /** The style of a bridge of DRAW_DECKS, as the tile builder resolves it. */
 export function drawStyle(name) {
@@ -388,6 +400,15 @@ export function buildLeaf(opts) {
       if (!fixed || a < -head[2] || a > len + head[2]) continue;
       for (const out of [-1, 1]) light.push(a, rest(a) + head[0], (hw - 0.6) * out, head[1], head[2]);
     }
+    // the light over the roadway of the leaf itself rises with it
+    if (hw >= FILL.minHalf) {
+      for (const s0 of lampStations(deck, st.lampPitch)) {
+        for (const s of [s0, s0 + st.lampPitch / 2]) {
+          const a = (s - leaf.s0) * leaf.sd;
+          if (a > -FILL.reach && a < len + FILL.reach) light.push(a, rest(Math.max(-tail, Math.min(len, a))) + head[0] + FILL.lift, 0, head[1] * FILL.gain, FILL.reach);
+        }
+      }
+    }
   }
   const mesh = stone.mb.count ? stone.finish() : null;
   if (mesh) mesh.attributes.aLeaf = bakeLight(mesh, leaf, light, rest);
@@ -449,7 +470,9 @@ function bakeLight(mesh, leaf, lamps, rest) {
     // full, the webs half, the deck plate deep between the girders little
     const dep = rest(Math.max(0, a)) - y;
     const under = dep > 0.25 && Math.round(emb[i * 3 + 1]) === KIND.STEEL && a > -0.01;
-    out[i * 2 + 1] = !under ? 0 : -ny > 0.7 ? (dep < 0.6 ? 0.16 : 1) : 0.42 + 0.2 * Math.min(1, dep / 2);
+    // (brightest above the projectors at the pivot, about half of that at the free end)
+    const along = 1 - 0.45 * Math.min(1, Math.max(0, a / leaf.len));
+    out[i * 2 + 1] = !under ? 0 : along * (-ny > 0.7 ? (dep < 0.6 ? 0.16 : 1) : 0.42 + 0.2 * Math.min(1, dep / 2));
   }
   return out;
 }

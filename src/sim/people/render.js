@@ -161,11 +161,17 @@ vec3 pedActHand(int act, float side, float t) {
     return side < 0.0 ? vec3(-0.36, 0.47, -0.43) : vec3(0.09 + 0.083 * b, 0.47, -0.38 - 0.073 * b);
   }
   if (act == ${ACT.SAX}) return side < 0.0 ? vec3(-0.03, 0.34, -0.2) : vec3(0.05, 0.17, -0.24);
+  if (act == ${ACT.BRASS}) return side < 0.0 ? vec3(-0.085, 0.465, -0.25) : vec3(0.095, 0.46 + 0.006 * step(0.4, sin(t * 7.0)), -0.255);
   if (act == ${ACT.ACCORDION}) return vec3(side < 0.0 ? -0.19 - 0.07 * (0.5 + 0.5 * sin(t * 1.7)) : 0.24, 0.26, -0.21);
   if (act == ${ACT.ROD}) return side < 0.0 ? vec3(-0.03, 0.19, -0.27) : vec3(0.12, 0.1, -0.3);
   if (act == ${ACT.PHONE_UP}) return vec3(side * 0.07 + 0.05, 0.84 + 0.02 * sin(t * 0.7), -0.25);
   if (act == ${ACT.LEAD}) return vec3(side * 0.25, 0.03, -0.16);
   if (act == ${ACT.BOUQUET}) return vec3(side * 0.05, 0.2, -0.2);
+  // (small circles that keep the burning balls turning, half a turn apart: gear.js FIRE_POI)
+  if (act == ${ACT.FIRE}) {
+    float w = t * 6.4 + (side > 0.0 ? 3.14159 : 0.0);
+    return vec3(side * 0.37, 0.215 + 0.05 * cos(w), -0.27 - 0.05 * sin(w));
+  }
   return vec3(side * 0.17, -0.02 + 0.09 * max(0.0, sin(t * 11.0 + side * 1.6)), -0.36);
 }
 
@@ -407,13 +413,15 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   // a hand that has somewhere to be: on the handlebars, on the knee of a low seat, on an instrument, a rod, a lead
   bool rest = code == 0 || code == 13 || code == 5;
   bool reach = false;
+  // hands that hold a bar: the palm on it, the fingers closed over its front
+  bool grip = false;
   vec3 tgt = vec3(0.0);
   if (bike > 0.5 && (rest || code == 15)) {
-    reach = true;
-    tgt = vec3(side * ${(BIKE.barHalf - 0.02).toFixed(3)}, ${(BIKE.barY + 0.035).toFixed(3)}, ${(BIKE.barZ + 0.07).toFixed(3)});
+    reach = grip = true;
+    tgt = vec3(side * ${(BIKE.barHalf - 0.02).toFixed(3)}, ${(BIKE.barY + 0.05).toFixed(3)}, ${(BIKE.barZ + 0.065).toFixed(3)});
   } else if (scoot > 0.5 && (rest || code == 15)) {
-    reach = true;
-    tgt = vec3(side * ${(SCOOTER.barHalf - 0.03).toFixed(3)}, ${(SCOOTER.barY - SCOOTER.deckY + 0.035).toFixed(3)}, ${(SCOOTER.barZ + 0.07).toFixed(3)});
+    reach = grip = true;
+    tgt = vec3(side * ${(SCOOTER.barHalf - 0.03).toFixed(3)}, ${(SCOOTER.barY - SCOOTER.deckY + 0.05).toFixed(3)}, ${(SCOOTER.barZ + 0.055).toFixed(3)});
   } else if (low > 0.0 && rest) {
     reach = true;
     float thK = left ? thL : thR;
@@ -438,6 +446,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     float cb = clamp((Lu * Lu + d * d - Lf * Lf) / (2.0 * Lu * d), -1.0, 1.0);
     float ck = clamp((Lu * Lu + Lf * Lf - d * d) / (2.0 * Lu * Lf), -1.0, 1.0);
     a = vec4(al - acos(cb), 3.14159265 - acos(ck), fwd ? 0.0 : asin(clamp(dx / max(d, 0.1), -0.5, 0.9)), 0.0);
+    if (grip) a.w = clamp(0.72 - a.x - a.y, -1.0, 0.3);
   }
   mat3 Rua = Rt * pedRz(side * a.z) * pedRy(-side * armYaw) * pedRx(a.x);
   if (bone == ${BONE.UARM_L} || bone == ${BONE.UARM_R}) {
@@ -456,7 +465,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   }
   R = Rfa * pedRx(a.w);
   T = elbow + Rfa * vec3(0.0, -${SKEL.farm} * armS, 0.0);
-  sc = vec3(kH * (1.0 - 0.1 * fem));
+  sc = vec3(kH * (1.0 - 0.1 * fem)) * (grip ? vec3(1.1, 0.74, 1.05) : vec3(1.0));
 }
 
 vec3 pedFixed(int region, vec3 skin, vec3 hair, vec3 bag) {
@@ -467,6 +476,7 @@ vec3 pedFixed(int region, vec3 skin, vec3 hair, vec3 bag) {
   if (region == ${REGION.WHITE}) return vec3(0.75);
   if (region == ${REGION.WOOD}) return vec3(0.12, 0.07, 0.035);
   if (region == ${REGION.STRAP}) return bag * 0.55;
+  if (region == ${REGION.GOLD}) return vec3(0.6, 0.38, 0.09);
   return hair * 0.6;
 }
 `;
@@ -521,8 +531,9 @@ function poseCode(lod) {
   ${
     lod > 0
       ? `// the coarse lap of a sitter's coat or skirt cuts through the thighs and the hips under it: these give way
-  if (pedSitW > 0.0 && (pedFlags & ${FEAT.SKIRT}) != 0 && (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R} || pedBone == ${BONE.PELVIS})) {
-    float pedGive = pedBone == ${BONE.PELVIS} ? 0.3 : 0.3 * smoothstep(-0.36, -0.2, position.y);
+  if (pedSitW > 0.0 && (pedFlags & ${FEAT.SKIRT}) != 0 && pedBone >= ${Math.min(BONE.PELVIS, BONE.THIGH_L)} && pedBone <= ${Math.max(BONE.SHIN_L, BONE.SHIN_R)}) {
+    // (the knees too, where the lap turns down over them: they came through its fold as two dark slits)
+    float pedGive = pedBone == ${BONE.PELVIS} ? 0.3 : pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R} ? mix(0.26, 0.3, smoothstep(-0.36, -0.2, position.y)) : pedBone == ${BONE.SHIN_L} || pedBone == ${BONE.SHIN_R} ? 0.26 * smoothstep(-0.24, -0.08, position.y) : 0.0;
     pedLocal.xz *= 1.0 - pedGive * pedSitW;
   }`
       : ''

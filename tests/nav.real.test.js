@@ -114,6 +114,20 @@ describe.skipIf(!have)('nav on the real city', () => {
       const x = Math.abs(a - b) % Math.PI;
       return x > Math.PI / 2 ? Math.PI - x : x;
     };
+    // the way straight on through the links inside the junction: [in, out, in, out ...]
+    const way = (de) => {
+      const w = [];
+      for (let k = 0, e = de; k < 8; k++) {
+        const o = nav.occupancy._straight(e);
+        if (o < 0) break;
+        w.push(e, o);
+        if (!sig.inner(o)) break;
+        e = o;
+      }
+      return w;
+    };
+    const slip = new Set();
+    let slips = 0;
     for (let c = 0; c < d.count; c++) {
       const list = byCtl[c];
       const cyc = d.cycle[c];
@@ -128,17 +142,26 @@ describe.skipIf(!have)('nav on the real city', () => {
       expect(t).toBeLessThanOrEqual(cyc + 1e-3);
       if (d.phases[c] > 1) expect(t).toBeCloseTo(cyc, 2);
       else expect(cyc - t).toBeGreaterThanOrEqual(18 + 5 - 1e-3); // the pedestrian phase
-      // approaches that share a phase run parallel and do not cross each other
+      // approaches that share a phase do not cross each other on their way straight on, at no node of the junction,
+      // and run parallel (or are a slip road that would cross the parallel street further in)
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
           const a = list[i];
           const b = list[j];
           if (d.deGroup[a] !== d.deGroup[b]) continue;
-          if (apart(bearing(a), bearing(b)) > (25.5 * Math.PI) / 180) throw new Error(`controller ${c}: approaches ${a} and ${b} share a phase but are not parallel`);
-          if (g.endNode(a) === g.endNode(b)) {
-            const sa = nav.occupancy._straight(a);
-            const sb = nav.occupancy._straight(b);
-            if (sa >= 0 && sb >= 0 && sa !== sb && g.conflicts(a, sa, b, sb)) throw new Error(`controller ${c}: approaches ${a} and ${b} cross on green`);
+          if (apart(bearing(a), bearing(b)) > (25.5 * Math.PI) / 180) {
+            if (!slip.has(d.deGroup[a] + ':' + c)) {
+              slip.add(d.deGroup[a] + ':' + c);
+              slips++;
+            }
+          }
+          const wa = way(a);
+          const wb = way(b);
+          for (let x = 0; x < wa.length; x += 2) {
+            for (let y = 0; y < wb.length; y += 2) {
+              if (wa[x] === wb[y] || g.endNode(wa[x]) !== g.endNode(wb[y]) || wa[x + 1] === wb[y + 1]) continue;
+              if (g.conflicts(wa[x], wa[x + 1], wb[y], wb[y + 1])) throw new Error(`controller ${c}: approaches ${a} and ${b} cross on green`);
+            }
           }
         }
       }
@@ -157,6 +180,7 @@ describe.skipIf(!have)('nav on the real city', () => {
         }
       }
     }
+    expect(slips).toBeLessThan(10); // phases that hold approaches which are not parallel: a few slip roads
   });
 
   it('runs a green wave along Nevsky and one plan for each junction drawn as several nodes', () => {

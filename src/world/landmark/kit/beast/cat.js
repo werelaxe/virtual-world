@@ -69,6 +69,16 @@ const TRUNK = {
     ],
     head: [0.42, 0.91], pitch: 6,
   },
+  // seated with the forelegs far out in front and a long slanting back: the lions of the Petersburg bridges
+  // (measured on photographs of Bank Bridge: the group is as long as it is high to the crown)
+  sitLong: {
+    st: [
+      [0.12, -0.8, 0.04, 0.04, 0.04], [0.17, -0.73, 0.15, 0.13, 0.15], [0.3, -0.58, 0.225, 0.175, 0.23], [0.47, -0.37, 0.198, 0.15, 0.21],
+      [0.62, -0.18, 0.205, 0.15, 0.24], [0.76, 0.0, 0.22, 0.165, 0.28], [0.89, 0.14, 0.215, 0.185, 0.31], [1.0, 0.22, 0.185, 0.175, 0.29],
+      [1.1, 0.265, 0.155, 0.16, 0.22], [1.19, 0.295, 0.14, 0.145, 0.175], [1.28, 0.33, 0.13, 0.13, 0.145],
+    ],
+    head: [0.42, 0.91], pitch: 6,
+  },
   lie: {
     st: [
       [0.2, -0.8, 0.04, 0.04, 0.04], [0.23, -0.74, 0.15, 0.12, 0.14], [0.27, -0.6, 0.215, 0.16, 0.21], [0.29, -0.34, 0.195, 0.14, 0.21],
@@ -92,6 +102,11 @@ const LEGS = {
     H: [[0.17, 0.27, -0.42], [0.285, 0.38, -0.02], [0.275, 0.1, -0.34], [0.275, 0.07, -0.06]],
     // a forepaw on a ball (or on a cub: the Chinese guardian lions)
     Fball: [[0.13, 0.96, 0.03], [0.19, 0.8, 0.22], [0.195, 0.62, 0.12], [0.2, 0.39, 0.3], [0.2, 0.36, 0.36]],
+  },
+  sitLong: {
+    F: [[0.13, 1.0, 0.1], [0.19, 0.8, 0.35], [0.195, 0.57, 0.2], [0.19, 0.2, 0.42], [0.19, 0.09, 0.465]],
+    H: [[0.17, 0.32, -0.52], [0.285, 0.42, -0.17], [0.275, 0.1, -0.5], [0.275, 0.07, -0.16]],
+    Fball: [[0.13, 1.0, 0.1], [0.19, 0.82, 0.34], [0.195, 0.64, 0.24], [0.2, 0.41, 0.46], [0.2, 0.38, 0.52]],
   },
   lie: {
     F: [[0.13, 0.47, 0.28], [0.2, 0.34, 0.47], [0.21, 0.11, 0.33], [0.2, 0.08, 0.67], [0.2, 0.08, 0.78]],
@@ -124,6 +139,7 @@ const FOLD = { F: 78, H: 105 };
 const TAIL = {
   stand: [[0, 0.86, -0.67], [0.01, 0.81, -0.78], [0.03, 0.6, -0.86], [0.05, 0.36, -0.87], [0.07, 0.2, -0.83], [0.09, 0.14, -0.73]],
   sit: [[0, 0.11, -0.6], [0.11, 0.055, -0.67], [0.29, 0.05, -0.58], [0.38, 0.05, -0.37], [0.39, 0.05, -0.14], [0.36, 0.055, 0.03]],
+  sitLong: [[0, 0.13, -0.79], [0.11, 0.055, -0.85], [0.29, 0.05, -0.75], [0.38, 0.05, -0.52], [0.39, 0.05, -0.28], [0.36, 0.055, -0.1]],
   lie: [[0, 0.2, -0.81], [0.13, 0.08, -0.89], [0.32, 0.055, -0.8], [0.41, 0.055, -0.6], [0.42, 0.075, -0.4], [0.38, 0.17, -0.32]],
   // seated, the tail brought round the haunch and laid over the thigh (the winged lions of Bank Bridge)
   sitOver: [[0, 0.11, -0.6], [0.1, 0.06, -0.645], [0.27, 0.06, -0.6], [0.385, 0.11, -0.47], [0.415, 0.3, -0.33], [0.375, 0.47, -0.23], [0.3, 0.525, -0.13]],
@@ -133,9 +149,9 @@ const TAIL = {
  * How high the crown of a bare head of the classical size stands in each pose, in units (to size a beast by its
  * whole height: the option `total`).
  */
-export const CROWN = { stand: 1.3, sit: 1.5, lie: 1.05 };
+export const CROWN = { stand: 1.3, sit: 1.5, sitLong: 1.5, lie: 1.05 };
 /** The reach of each pose along z, from the rump to the toes or the nose, in units. */
-export const SPAN = { stand: [-0.72, 1.26], sit: [-0.62, 0.69], lie: [-0.84, 1.03] };
+export const SPAN = { stand: [-0.72, 1.26], sit: [-0.62, 0.69], sitLong: [-0.86, 0.8], lie: [-0.84, 1.03] };
 
 /**
  * The skeleton of a pose in metres. `o` = the options of the big cat (`pose`, `girth`, `turn`, `bow`, `headU` =
@@ -145,7 +161,10 @@ export const SPAN = { stand: [-0.72, 1.26], sit: [-0.62, 0.69], lie: [-0.84, 1.0
  */
 export function skeleton(u, o = {}) {
   const pose = TRUNK[o.pose] ? o.pose : 'stand';
-  const T = TRUNK[pose];
+  // the tables of the pose: a seated beast sits up straight or long (`seat`: another seat of scripts/beasts/)
+  const other = o.seat ? pose + o.seat[0].toUpperCase() + o.seat.slice(1) : pose;
+  const tab = TRUNK[other] ? other : pose;
+  const T = TRUNK[tab];
   const k = o.girth || 1; // a heavier or a leaner body
   // `neck`: other stations for the neck base, the neck and the base of the skull (a sphinx carries its head upright)
   const rowsT = o.neck ? T.st.slice(0, 8).concat(o.neck) : T.st;
@@ -173,7 +192,7 @@ export function skeleton(u, o = {}) {
     st[10].x = mv(rotY(turn * 0.7), [1, 0, 0]);
   }
   const trunk = new Loft(st);
-  const L = LEGS[pose];
+  const L = LEGS[tab];
   const legs = { F: {}, H: {} };
   const ballSide = o.ball === true ? 1 : o.ball === 'L' || o.ball === -1 ? -1 : o.ball === 'R' || o.ball === 1 ? 1 : 0;
   let ball = null;
@@ -181,7 +200,7 @@ export function skeleton(u, o = {}) {
     let F = L.F;
     if (L.Fball && ballSide === s) {
       F = L.Fball;
-      ball = pose === 'sit' ? { c: [s * 0.2 * u, 0.15 * u, 0.36 * u], r: 0.15 * u } : { c: [s * 0.19 * u, 0.185 * u, 0.83 * u], r: 0.185 * u };
+      ball = L.ball ? { c: [s * L.ball[0] * u, L.ball[1] * u, L.ball[2] * u], r: L.ball[3] * u } : pose === 'sit' ? { c: [s * 0.2 * u, 0.15 * u, (tab === 'sitLong' ? 0.54 : 0.36) * u], r: 0.15 * u } : { c: [s * 0.19 * u, 0.185 * u, 0.83 * u], r: 0.185 * u };
     }
     legs.F[s] = F.map((p) => [p[0] * s * u, p[1] * u, p[2] * u]);
     legs.H[s] = L.H.map((p) => [p[0] * s * u, p[1] * u, p[2] * u]);
@@ -196,8 +215,8 @@ export function skeleton(u, o = {}) {
     B[4] = [-c * 0.13 * u, 0.08 * u, 0.78 * u];
   }
   const side = o.tail === -1 || o.tail === 'L' ? -1 : 1;
-  const tail = (o.tailPath || TAIL[pose]).map((p) => [p[0] * side * u, p[1] * u, p[2] * u]);
-  return { u, pose, trunk, st, hs, headC, Rh, turn, bow, legs, tail, tailSide: side, ball, ballSide };
+  const tail = (o.tailPath || TAIL[tab]).map((p) => [p[0] * side * u, p[1] * u, p[2] * u]);
+  return { u, pose, seat: tab, trunk, st, hs, headC, Rh, turn, bow, legs, tail, tailSide: side, ball, ballSide };
 }
 
 /* ------------------------------------------------------------------------------------------ trunk */
@@ -413,6 +432,10 @@ export function farBody(g, S, o = {}) {
   if (S.pose === 'stand') {
     box(0.36 * u, 0.46 * u, 1.25 * u, 0, 0.52 * u, -0.05 * u);
     for (const z of [-0.5, 0.42]) box(0.36 * u, 0.54 * u, 0.2 * u, 0, 0, z * u);
+  } else if (S.seat === 'sitLong') {
+    box(0.5 * u, 0.5 * u, 0.6 * u, 0, 0, -0.45 * u);
+    box(0.4 * u, 0.62 * u, 0.62 * u, 0, 0.42 * u, 0.0 * u);
+    box(0.36 * u, 0.5 * u, 0.2 * u, 0, 0, 0.4 * u);
   } else if (S.pose === 'sit') {
     box(0.5 * u, 0.44 * u, 0.74 * u, 0, 0, -0.22 * u);
     box(0.36 * u, 0.68 * u, 0.4 * u, 0, 0.38 * u, 0.0 * u);
@@ -428,4 +451,4 @@ export function farBody(g, S, o = {}) {
   }
 }
 
-export { TRUNK, LEGS, TAIL };
+export { TRUNK, LEGS, TAIL, LEG_R, trunkRelief };

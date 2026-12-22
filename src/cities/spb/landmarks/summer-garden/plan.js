@@ -26,8 +26,10 @@ export const GARDEN_FRAME = { at: { e: 1031.27, n: 909.42 }, facing: 335.71 };
 /**
  * Fountains: centre (the mapped fountain: those of the main alley lie on its axis), radius of the basin, kind
  * (treillage.js `FOUNTAINS`). `patch`: the mapped outline of the basin, metres from the centre; the three
- * square ones are rough sketches of the right size, so the radius is what fits inside them, and what is left of
- * the patch round the basin is gravel like the square (the ground would draw it as grass).
+ * square ones are rough sketches of the right size, so the radius (half the side of the Pyramid's basin) is what
+ * fits inside them, and what is left of the patch round the basin is gravel like the square (the ground would
+ * draw it as grass). The Nereid is mapped as a point: her basin is read off a photograph by the height of the
+ * marble (1.95 m) [E].
  * @type {{id: string, name: string, x: number, z: number, r: number, kind: string, patch?: number[][]}[]}
  */
 export const FOUNTAINS = [
@@ -36,7 +38,7 @@ export const FOUNTAINS = [
   { id: 'third', name: 'Фонтан на Третьей площадке', x: 29.49, z: -139.14, r: 5.3, kind: 'octagon', patch: [[-0.7, 5.6], [4.5, 6.0], [5.0, 0.9], [5.4, -4.2], [0.6, -4.6], [-4.6, -5.0], [-5.0, 0.1], [-5.5, 5.2]] },
   { id: 'pyramid', name: 'Пирамида', x: 33.62, z: -185.08, r: 5.2, kind: 'pyramid', patch: [[-0.5, 5.5], [5.5, 5.9], [5.9, 0.8], [6.3, -4.6], [0.5, -5.1], [-4.5, -5.5], [-5.0, 0.0], [-5.3, 5.1]] },
   { id: 'crown', name: 'Коронный фонтан', x: 95.44, z: -87.85, r: 6.0, kind: 'crown', patch: [[-5.5, 2.4], [-4.6, 3.9], [-3.4, 5.1], [-1.9, 5.9], [-0.3, 6.3], [1.5, 6.2], [3.1, 5.6], [4.5, 4.6], [5.6, 3.3], [6.2, 1.7], [6.4, 0.0], [6.2, -1.6], [5.5, -3.1], [4.5, -4.4], [3.1, -5.3], [1.6, -5.9], [-0.1, -6.0], [-1.7, -5.7], [-3.2, -5.0], [-4.4, -3.9], [-5.3, -2.5], [-5.8, -1.0], [-5.9, 0.7]] },
-  { id: 'nereid', name: 'Нереида', x: 46.86, z: -68.31, r: 2.5, kind: 'nereid' },
+  { id: 'nereid', name: 'Нереида', x: 46.86, z: -68.31, r: 1.3, kind: 'nereid' },
   { id: 'aviary', name: 'Фонтан Птичьего двора', x: 52.59, z: -111.05, r: 2.1, kind: 'plain-dark' },
   { id: 'red', name: 'Фонтан Красного сада', x: -0.34, z: -296.56, r: 2.3, kind: 'plain' },
 ];
@@ -51,8 +53,9 @@ const CROSS_ARMS = [
   { to: [35.3, -81.1], open: true },
 ];
 const CROSS_ROOM = 4.45; // the trellis wall of the round room, m from the middle
-/** Clear width of a berceau and the height of its walls to the spring of the vault [E]. */
-export const BERCEAU = { w: 2.4, spring: 2.15 };
+/** Clear width of a berceau and the height of its walls to the spring of the vault, read off a photograph of the
+ * Cross promenade by the marble in it (1.95 m) [E]. */
+export const BERCEAU = { w: 2.4, spring: 2.5 };
 
 /**
  * Berceaux: `a` the end at the room, `b` the far end, `closed` a blind end.
@@ -115,6 +118,17 @@ export const FENCES = [
 ];
 
 /**
+ * The stone kerb of the Karpiev pond at the foot of its grass banks [S: photographs of the pond]: the mapped
+ * outline of the water (planar metres), `run` how far inside it the banks meet the water (world/embankments/build.js
+ * lays a bank 4.5 m wide from the land to 0.3 m under the water), `y` the level of the water.
+ */
+export const POND_KERB = {
+  y: -2.6,
+  run: 4.05,
+  ring: [[1182.95, 360.99], [1179.95, 370.66], [1186.52, 372.99], [1176.43, 401.51], [1113.32, 379.19], [1123.59, 350.17], [1129.27, 352.17], [1133.32, 342.70], [1136.62, 338.69], [1140.62, 335.38], [1145.18, 332.90], [1150.13, 331.32], [1155.29, 330.72], [1160.47, 331.10], [1165.48, 332.46], [1170.10, 334.70], [1174.21, 337.79], [1177.67, 341.59], [1180.35, 345.98], [1182.16, 350.79], [1183.04, 355.84]],
+};
+
+/**
  * The plan in planar metres (east, north) for the vegetation system: `works` (treillage.js `buildWorks`) and
  * `openings`, the stretches of mapped trellis the works replace (classify.js `cutOpening`: x0, y0, x1, y1, half
  * width, 0).
@@ -151,5 +165,6 @@ export function gardenPlan() {
   for (const g of GATES) works.push({ t: 'gate', c: P([g.x, g.z]), ends: g.ends.map(P), w: 2.6 });
   for (const b of BOOTHS) works.push({ t: 'booth', ring: b.ring.map(P) });
   for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}) });
+  works.push({ t: 'kerb', ring: POND_KERB.ring, run: POND_KERB.run, y: POND_KERB.y });
   return { works, openings };
 }

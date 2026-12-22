@@ -40,7 +40,8 @@ import {
 import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
 import { hashFloat } from '../../core/rng.js';
 import { bridgeStyle } from '../bridges/types.js';
-import { POST } from '../embankments/rules.js';
+import { drawDeck } from '../bridges/draw.js';
+import { HEADS as BRIDGE_HEADS, FILL as BRIDGE_FILL, lampStations } from '../bridges/leaf.js';
 
 const PAVE = 0.15;
 /**
@@ -1435,8 +1436,6 @@ class Placer {
    */
   _bridgeLights() {
     this.bridgeLights = [];
-    // height of the lantern above the deck, intensity (a pool of about 1.7 on the footway, as a street post), radius
-    const HEADS = { [POST.NEVALAMP]: [5.35, 155, 26], [POST.CANDELABRA]: [5.5, 165, 28], [POST.TORCHERE]: [3.6, 93, 18] };
     for (const poly of this.bridges) {
       const b = poly.item;
       if (!b || !Array.isArray(b.ax) || b.ax.length < 4 || !(b.L > 0) || b.of) continue;
@@ -1446,14 +1445,25 @@ class Placer {
       } catch {
         continue;
       }
-      const head = HEADS[st.lamp];
+      const head = BRIDGE_HEADS[st.lamp];
       if (!head) continue;
       const pitch = Math.max(10, st.lampPitch || 30);
+      // the columns of a drawbridge stand where its builders put them (bridges/leaf.js), on both sides of the joint
+      const dd = drawDeck(b);
+      const stations = dd ? lampStations(dd, pitch) : [];
+      if (!dd) for (let s = pitch / 2; s < b.L - 2; s += pitch) stations.push(s);
+      // between two columns there is only the light over the middle of a wide roadway (BRIDGE_FILL)
+      const steps = [];
+      for (const s of stations) steps.push(s, -(s + pitch / 2));
       const on = this._onOf(`bridge:${b.id}`);
       const ax = b.ax;
       let seg = 0;
       let segS = 0;
-      for (let s = pitch / 2, k = 0; s < b.L - 2; s += pitch, k++) {
+      for (let q = 0; q < steps.length; q++) {
+        const s = Math.abs(steps[q]);
+        const k = q >> 1;
+        const column = steps[q] > 0;
+        if (s > b.L - 0.5) continue;
         // the point of the axis polyline at length s
         let dx = 0;
         let dy = 0;
@@ -1477,19 +1487,28 @@ class Placer {
         const ramp = b.ramp > 0 ? b.ramp : 0.5;
         const u = Math.max(0, Math.min(1, t / ramp));
         const deck = PAVE + (b.rise || 0) * u * u * (3 - 2 * u);
+        const edge = [0, 0];
         for (const side of [-1, 1]) {
           // walk out to the edge of the deck
           let d = 0;
           while (d < 40 && inPoly(poly.rings, px - ty * side * (d + 0.25), py + tx * side * (d + 0.25))) d += 0.25;
-          if (d < 2) continue;
+          edge[side > 0 ? 1 : 0] = d;
+          if (d < 2 || !column) continue;
           const lx = px - ty * side * (d - 0.6);
           const ly = py + tx * side * (d - 0.6);
           const flags = hashFloat('bridge-light', b.id, k, side) * 0.99;
-          this.bridgeLights.push({ x: lx, y: ly, h: deck + head[0], R: head[2], I: head[1], light: LIGHT.WARM, on, flags });
+          this.bridgeLights.push({ x: lx, y: ly, h: deck + head[0], R: head[2], I: head[1], light: LIGHT.WARM, on, flags, glow: true });
+        }
+        // the light over the middle of the roadway: `edge[1] - edge[0]` is twice how far the middle is off the axis
+        if (edge[0] + edge[1] >= 2 * BRIDGE_FILL.minHalf) {
+          const off = (edge[1] - edge[0]) / 2;
+          const mx = px - ty * off;
+          const my = py + tx * off;
+          this.bridgeLights.push({ x: mx, y: my, h: deck + head[0] + BRIDGE_FILL.lift, R: BRIDGE_FILL.reach, I: head[1] * BRIDGE_FILL.gain, light: LIGHT.WARM, on, flags: 0.5, glow: false });
         }
       }
     }
-    this.stats.bridgeLights = this.bridgeLights.length;
+    this.stats.bridgeLights = this.bridgeLights.filter((l) => l.glow).length;
   }
 
   _finish() {
@@ -1530,7 +1549,13 @@ class Placer {
       const n = T.heads.length;
       lightRecs.push({ x: sx / n, y: sz / n, h: sy / n, R: T.light.R, I: T.light.I * n, light: l.light, on: l.on, flags: l.flags });
     }
-    for (const r of this.bridgeLights || []) lightRecs.push(r);
+    // the lights without a lamp first: the lanterns of the bridges are the last `stats.bridgeLights` records
+    for (const r of this.bridgeLights || []) if (!r.glow) lightRecs.push(r);
+    for (const r of this.bridgeLights || []) if (r.glow) lightRecs.push(r);
+    // the lanterns of the bridges for the glow sprites (the columns themselves belong to the railing kit)
+    const glow = (this.bridgeLights || []).filter((l) => l.glow);
+    const bridgeGlow = new Float32Array(glow.length * GLOW_STRIDE);
+    glow.forEach((l, k) => bridgeGlow.set([this.ox + l.x, l.h, this.oz - l.y, l.light, l.on, l.flags], k * GLOW_STRIDE));
     const nLi = lightRecs.length;
     const lights = new Float32Array(nLi * LIGHT_STRIDE);
     const rays = new Uint8Array(nLi * RAYS);
@@ -1572,8 +1597,10 @@ class Placer {
     this.stats.spans = this.spans.length / SPAN_STRIDE;
     const border = borderEdges(this.E, this.T, this.ox, this.oz);
     this.stats.borderEdges = border.e.length / 4;
-    return { lamps, lights, rays, spans: new Float32Array(this.spans), posts: new Float32Array(posts), border, stats: this.stats };
+    return { lamps, lights, rays, bridgeGlow, spans: new Float32Array(this.spans), posts: new Float32Array(posts), border, stats: this.stats };
   }
 }
 
 export { WALL_MOUNT_HEIGHT };
+/** Floats per lantern of `bridgeGlow`: world x, y, z, light, on, flags (as in a lamp record). */
+export const GLOW_STRIDE = 6;

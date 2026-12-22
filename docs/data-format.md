@@ -17,6 +17,9 @@ public/data/<id>/overview.png           whole-city ground overview (RGBA; water 
 `.vwz` is a plain gzip stream. Readers must check the gzip magic bytes (1f 8b) and fall back to parsing the
 bytes as JSON directly, because some static hosts transparently decompress.
 
+Not part of the city data: `.vws`, the levels of a sculpted statue, lie beside their landmark model in `src/` and are
+served from `assets/`. Their binary format is documented in `src/world/landmark/sculptFormat.js`.
+
 ## Coordinates
 
 - Planar coordinates are metres east (`e`) and north (`n`) of `manifest.origin`, using the local projection

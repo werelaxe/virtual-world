@@ -26,11 +26,12 @@
 import { hashFloat } from '../../core/rng.js';
 import { PLACE, BLOCK } from './places.js';
 import { ROLE } from './roles.js';
-import { GEAR, VARIANT } from './gear.js';
+import { GEAR, VARIANT, TERRACE_SPAN } from './gear.js';
 import { lowSeat, hipDrop } from './rig.js';
 import { LAYOUT, STRIDE, KIND } from './look.js';
 import { ZONE, whiteNights } from './demand.js';
 import { sitesOf } from './sites.js';
+import { createWalkStep } from '../nav/walk.js';
 import { DRAW_SPANS, DRAW_TIMES, SEASON } from '../../world/bridges/schedule.js';
 
 /** `WHY` code of the crowd for a figure of a scene. */
@@ -52,6 +53,9 @@ const STALL_B = [0xf2efe6, 0xd8d3c8, 0x1f4e3a, 0x1f2a44, 0xb3262b];
 const TABLE = [0x6b4a2e, 0xd8d3c8, 0x2b2c2f, 0x8a6a45, 0x3a3f35];
 const CHAIR = [0xb9a486, 0x3f6b3a, 0x2b2c2f, 0x8a5a2e, 0xd8d3c8, 0x7a1e2b];
 const PARASOL = [0xd9c9a3, 0x7a1e2b, 0x2f4f3a, 0xb5562f];
+const TROUGH = [0x5b3d26, 0x34383a, 0x8a6a45, 0xcfc8b8];
+/** Petunias. */
+const BLOOM = [0xd8366f, 0x8a2fa0, 0xece8ee, 0xc22a3a, 0xe58aae];
 const BLANKET = [0xa3222c, 0x2e5fa8, 0xd8a03a, 0x6a6f76];
 const BUCKET = [0x2f6fb3, 0xd8d3c8, 0x2e9c74, 0xe8742a];
 const FLOWERS = [0xe58aae, 0xf4f2ec, 0xb3262b, 0xf0d9a0, 0xc9a0dc];
@@ -73,13 +77,33 @@ const MEGA = [0xf2f2f0, 0xd4342f, 0xe8e2d4];
 const BOAT_SEASON = [110, 319];
 /** Fleets of the rental scooters (street.md 10.12): yellow, purple, white-black. */
 const SCOOTER_TINTS = [0xf5d21f, 0x7a3fc2, 0xf2f2f0];
+/** Rings round the player in which the bridge watchers are placed, nearest first, metres. */
+const WATCH_RINGS = [0, 45, 90, 1e9];
 const _smp = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _wopt = new Int32Array(64);
+const _wcost = new Float32Array(64);
+const _wstep = createWalkStep();
 
 const ACTS = {
   g: { role: ROLE.GUITARIST, aux: VARIANT.MUSIC_GUITAR, sound: 'busker.guitar', tints: WOOD, kase: VARIANT.MUSIC_CASE },
   v: { role: ROLE.VIOLINIST, aux: VARIANT.MUSIC_VIOLIN, sound: 'busker.violin', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL },
   s: { role: ROLE.SAXOPHONIST, aux: VARIANT.MUSIC_SAX, sound: 'busker.sax', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL },
   a: { role: ROLE.ACCORDIONIST, aux: VARIANT.MUSIC_ACCORDION, sound: 'busker.accordion', tints: ACCORDION, kase: VARIANT.MUSIC_HAT },
+  // two violins; two trumpets, a trombone and a tuba in a shallow arc (`more`: metres to the right and forward of
+  // the first player, the turn towards the others)
+  d: { role: ROLE.VIOLINIST, aux: VARIANT.MUSIC_VIOLIN, sound: 'busker.violin', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL, more: [{ aux: VARIANT.MUSIC_VIOLIN, r: 1.15, f: 0.1, turn: -0.45 }] },
+  q: {
+    role: ROLE.BRASS,
+    aux: VARIANT.MUSIC_TRUMPET,
+    sound: 'busker.brass',
+    tints: [0xffffff],
+    kase: VARIANT.MUSIC_CASE_SMALL,
+    more: [
+      { aux: VARIANT.MUSIC_TRUMPET, r: -1.05, f: 0.3, turn: 0.4 },
+      { aux: VARIANT.MUSIC_TROMBONE, r: 1.0, f: 0.0, turn: -0.2 },
+      { aux: VARIANT.MUSIC_TUBA, r: 1.95, f: 0.4, turn: -0.5, variant: 1 },
+    ],
+  },
 };
 
 /** A thing that stands in the street: what `GearRenderer.put` takes, and where. */
@@ -127,9 +151,14 @@ export class Scenes {
     this._budget = 0;
     /** The act that sounds: `{ key, name, x, y, z, handle }`. */
     this._sound = null;
+    /** The fire show now (its layout) and its light. */
+    /** Lights the scenes ask of the lamp light: key -> {on, h}. */
+    this._glows = new Map();
     this._soundPos = { x: 0, y: 0, z: 0 };
     this._acts = [];
     this._placesVersion = -1;
+    /** The ledge a walk lane runs along (`_ledgeOf`), by lane. */
+    this._ledge = new Map();
   }
 
   /* ------------------------------------------------------------------------------------ the ground */
@@ -165,6 +194,44 @@ export class Scenes {
   /** Free ground with no wall or fence within arm's reach: where somebody stands in a line. */
   _stand(x, z) {
     return this._free(x, z) && !this.c.places.wallNear(x, z, 0.45);
+  }
+
+  /**
+   * The lines people walk on round a point, as `[x, z, hx, hz]` every half metre: the lanes and the steps from
+   * lane to lane at their ends. A queue leaves a gap where one crosses it.
+   */
+  _paths(x0, z0, r) {
+    const c = this.c;
+    const W = c.walk;
+    const out = [];
+    const put = (x, z, hx, hz) => {
+      if (Math.abs(x - x0) < r && Math.abs(z - z0) < r) out.push(x, z, hx, hz);
+    };
+    const near = (x, z, len) => hyp(x - x0, z - z0) < r + len;
+    for (let l = 0; l < c.nLanes; l++) {
+      for (let dir = 0; dir < 2; dir++) {
+        const wd = c.laneId[l] * 2 + dir;
+        const len = W.length(wd);
+        W.sample(wd, len / 2, 0, _smp);
+        if (!near(_smp.x, _smp.z, len / 2 + 3)) continue;
+        if (dir === 0) {
+          for (let s = 0; s <= len; s += 0.5) {
+            W.sample(wd, s, 0, _smp);
+            put(_smp.x, _smp.z, _smp.hx, _smp.hz);
+          }
+        }
+        const n = W.options(wd, _wopt, _wcost, 40);
+        for (let k = 0; k < n; k++) {
+          W.step(wd, _wopt[k], _wstep);
+          const L = _wstep.length;
+          if (!_wstep.allowed || L < 0.5) continue;
+          const hx = (_wstep.x1 - _wstep.x0) / L;
+          const hz = (_wstep.z1 - _wstep.z0) / L;
+          for (let s = 0; s <= L; s += 0.5) put(_wstep.x0 + hx * s, _wstep.z0 + hz * s, hx, hz);
+        }
+      }
+    }
+    return out;
   }
 
   /** The nearest clear disc of radius `r` within `reach` of a point: sets `_fx`, `_fz`. */
@@ -280,6 +347,7 @@ export class Scenes {
     const k = this.counts;
     for (const q in k) k[q] = 0;
     if (!c.places || this.share <= 0) {
+      this._glowsOut();
       this._sounds();
       return 0;
     }
@@ -304,7 +372,7 @@ export class Scenes {
     scene('stalls', this._stalls, 70);
     scene('wedding', this._weddings, 60);
     scene('queue', this._queues, 110);
-    scene('steps', this._steps, 70);
+    scene('steps', this._steps, 100);
     scene('fish', this._fishers, 30);
     scene('terrace', this._terraces, 90);
     scene('smoke', this._smokers, 50);
@@ -315,6 +383,7 @@ export class Scenes {
     this._watchers();
     k.watch = this.n - n0;
     this._scooters();
+    this._glowsOut();
     this._sounds();
     return this.n;
   }
@@ -348,10 +417,14 @@ export class Scenes {
       const x = s.at[0];
       const z = -s.at[1];
       if (!this._near(x, z, 20)) continue;
+      if (s.notWithWeddings && (c.demand.weekday === 4 || c.demand.weekday === 5) && hh < 18) continue;
       // in the cold months only a few of the spots have anybody on a given day
       if (hashFloat('music-day', s.id, day) >= Math.min(1, fig * 1.25)) continue;
       const band = s.band !== undefined && hh >= s.band && fig >= 0.6 && hashFloat('music-band', s.id, day) < 0.8;
-      this._act(`m:${s.id}`, x, z, s.find || 8, s.acts, band, band ? s.bandCrowd : s.crowd, hh, !!s.lawn);
+      // a fire show once it is dark, on warm evenings
+      const env = c.ctx && c.ctx.env;
+      const fire = !!s.fire && hh >= 21 && fig >= 0.6 && W.temp >= 9 && !!env && env.night > 0.35 && hashFloat('music-fire', s.id, day) < 0.8;
+      this._act(`m:${s.id}`, x, z, s.find || 8, s.acts, band, fire ? s.fire : band ? s.bandCrowd : s.crowd, hh, !!s.lawn, 0, fire);
     }
     // the mapped busking spots and the metro doors
     P.forEach(PLACE.BUSK, c.cx, c.cz, c.radius, (x, z, a, b, t, k) => {
@@ -368,7 +441,7 @@ export class Scenes {
    * One act: who plays now (a set of 40-60 min in every 70), the case, the listeners.
    * `away`: keep this far from the nominal point (a door).
    */
-  _act(id, x0, z0, reach, acts, band, crowd, hh, lawn, away = 0) {
+  _act(id, x0, z0, reach, acts, band, crowd, hh, lawn, away = 0, fire = false) {
     const c = this.c;
     const lay = this._layout(id, x0, z0, () => this._actLayout(id, x0, z0, reach, lawn, away), 20);
     if (!lay) return;
@@ -383,7 +456,25 @@ export class Scenes {
     const yaw = lay.yaw;
     const u = hashFloat('music-act', id, c.day, cyc);
     let sound;
-    if (band) {
+    if (fire) {
+      // one swings burning balls on chains, two bowls of fire mark the ring, the other waits behind for his turn
+      const rx = -fz;
+      const rz = fx;
+      this._spot(`${key}:f`, ROLE.FIRE, lay.x, lay.z, yaw, { hold: true, gear: [held(GEAR.FIRE, VARIANT.FIRE_POI, 0xffffff, undefined, 0, 0, 0, { sync: true })] });
+      if (!lay.fire) {
+        lay.fire = [
+          item(GEAR.FIRE, lay.x - rx * 1.9 + fx * 0.9, lay.z - rz * 1.9 + fz * 0.9, yaw, VARIANT.FIRE_BOWL),
+          item(GEAR.FIRE, lay.x + rx * 1.9 + fx * 0.9, lay.z + rz * 1.9 + fz * 0.9, yaw, VARIANT.FIRE_BOWL),
+          item(GEAR.MUSIC, lay.x + fx * 1.7, lay.z + fz * 1.7, yaw, VARIANT.MUSIC_HAT, pick(STOOL, u), pick(CASE, u)),
+        ];
+      }
+      this._showAll(lay.fire);
+      this._ghost(lay.fire[0].x, lay.fire[0].z);
+      this._ghost(lay.fire[1].x, lay.fire[1].z);
+      // its light on the ground and on the ring of people
+      this._glow(`fire:${key}`, lay.x + fx * 0.4, lay.z + fz * 0.4, 1.2, 0xff9a48, 34, 11);
+      sound = 'busker.band';
+    } else if (band) {
       // a singer in front, the guitar to one side, the drummer behind on a stool, an amplifier
       const rx = -fz;
       const rz = fx;
@@ -409,6 +500,12 @@ export class Scenes {
       const sitting = a.role === ROLE.ACCORDIONIST && hashFloat('music-sit', id, c.day, cyc) < 0.6;
       const tint = pick(a.tints, hashFloat('music-tint', id, c.day, cyc));
       this._spot(`${key}:p`, a.role, lay.x, lay.z, yaw, { hold: true, sitting, gear: [held(GEAR.MUSIC, a.aux, tint, undefined, 0, 0, 0, { sync: true })] });
+      if (a.more) {
+        for (let m = 0; m < a.more.length; m++) {
+          const e = a.more[m];
+          this._spot(`${key}:p${m}`, a.role, lay.x - fz * e.r + fx * e.f, lay.z + fx * e.r + fz * e.f, yaw + e.turn, { hold: true, variant: e.variant, gear: [held(GEAR.MUSIC, e.aux, tint, undefined, 0, 0, 0, { sync: true })] });
+        }
+      }
       let solo = lay.solo;
       if (!solo || solo.key !== key) {
         solo = lay.solo = { key, items: [item(GEAR.MUSIC, lay.x + fx * 1.5, lay.z + fz * 1.5, yaw, a.kase, pick(STOOL, u), pick(CASE, u))] };
@@ -484,7 +581,7 @@ export class Scenes {
         listen.push(px, pz, yawOf(-dx, -dz) + (hashFloat('listen-y', id, r, q) - 0.5) * 0.35);
       }
     }
-    return { x, z, fx, fz, yaw, listen, solo: null, band: null };
+    return { x, z, fx, fz, yaw, listen, solo: null, band: null, fire: null };
   }
 
   /** The sound of the nearest act: a loop when the audio system knows the name (it is silent otherwise). */
@@ -954,6 +1051,16 @@ export class Scenes {
     }
     let folds = 0;
     let along = 0;
+    // where people walk through the line it leaves them a gap (not where they walk along it)
+    const paths = this._paths(x, z, 55);
+    const across = (ax, az) => {
+      for (let q = 0; q < paths.length; q += 4) {
+        const ex = ax - paths[q];
+        const ez = az - paths[q + 1];
+        if (ex * ex + ez * ez < 0.8 && Math.abs(paths[q + 2] * dx + paths[q + 3] * dz) < 0.77) return true;
+      }
+      return false;
+    };
     for (let k = 0; out.length / 3 < max && k < max * 2; k++) {
       const step = 0.62 + 0.2 * hashFloat('queue-s', id, k);
       const nx = x + dx * step;
@@ -975,6 +1082,7 @@ export class Scenes {
         z = nz;
         along += step;
       }
+      if (across(x, z)) continue;
       const j = (hashFloat('queue-j', id, k) - 0.5) * 0.3;
       const turn = hashFloat('queue-t', id, k);
       // most look ahead, some turn to the one behind or look about
@@ -1147,11 +1255,14 @@ export class Scenes {
     // the descents to the water and the parapet of the Neva (needs the built ground: `ctx.world.ground`)
     for (let l = 0; l < c.nLanes; l++) {
       const zn = c.laneZone[l];
-      if (zn !== ZONE.EMB && zn !== ZONE.NEVA && zn !== ZONE.GRIB) continue;
+      const bank = zn === ZONE.EMB || zn === ZONE.NEVA || zn === ZONE.GRIB;
       const id = c.laneId[l];
-      const spots = c._railSpots(id, zn === ZONE.NEVA ? 0.85 : 0.5);
+      const ledge = this._ledgeOf(id);
+      if (!bank && !ledge) continue;
+      const neva = zn === ZONE.NEVA || !!ledge;
+      const back = neva ? 0.85 : 0.5;
+      const spots = c._railSpots(id, back);
       if (!spots) continue;
-      const back = zn === ZONE.NEVA ? 0.85 : 0.5;
       for (let m = 0; m < spots.length; m += 3) {
         const x = spots[m];
         const z = spots[m + 1];
@@ -1168,16 +1279,42 @@ export class Scenes {
             const seat = d[q + 4];
             this._spot(`desc:${id}:${m}:${q}:${s2}`, seat > 0 ? ROLE.STEP_SITTER : ROLE.WATCHER, d[q], d[q + 1], d[q + 2], { hold: seat > 0, y: d[q + 3], seat: seat > 0 ? lowSeat(seat) : undefined, life: life * 60 });
           }
-        } else if (zn === ZONE.NEVA && d === null && ground) {
+        } else if (neva && d === null && ground) {
           // on the granite parapet, the back to the water, the feet hanging (1 per 5 m at the peak: half of the
-          // people the crowd's own rule leans on it)
-          if (hashFloat('parapet', id, m, sl >> 1) >= 0.22 * k) continue;
-          const px = x + fx * (back - 0.24);
-          const pz = z + fz * (back - 0.24);
-          this._spot(`par:${id}:${m}:${sl >> 1}`, ROLE.SITTER, px, pz, yaw + Math.PI + (hashFloat('parapet-y', id, m) - 0.5) * 0.5, { hold: true, seatY: c._heightAt(x, z) + 1.0, kind: hashFloat('parapet-k', id, m) < 0.5 ? KIND.STUDENT : KIND.TOURIST });
+          // people the crowd's own rule leans on it); a row of them on the semicircle of the Strelka
+          const p = ledge ? ledge.p * k : 0.22 * k;
+          for (let q = 0; q < (ledge ? 4 : 1); q++) {
+            if (hashFloat('parapet', id, m, sl >> 1, q) >= p) continue;
+            // (side by side in twos and threes, not evenly)
+            const a = ledge ? (q - 1.5) * 0.95 + (hashFloat('parapet-a', id, m, q) - 0.5) * 0.25 : 0;
+            const px = x + fx * (back - 0.24) - fz * a;
+            const pz = z + fz * (back - 0.24) + fx * a;
+            this._spot(`par:${id}:${m}:${sl >> 1}${q ? `:${q}` : ''}`, ROLE.SITTER, px, pz, yaw + Math.PI + (hashFloat('parapet-y', id, m, q) - 0.5) * 0.5, { hold: true, seatY: c._heightAt(x, z) + 1.0, kind: hashFloat('parapet-k', id, m, q) < 0.5 ? KIND.STUDENT : KIND.TOURIST });
+          }
         }
       }
     }
+  }
+
+  /**
+   * The ledge (sites.js) a walk lane runs along: `{ p }`, the share of its sitting places taken at the peak (four
+   * places every 5 m), or null.
+   */
+  _ledgeOf(id) {
+    const list = this.sites.ledges;
+    if (!list.length) return null;
+    let v = this._ledge.get(id);
+    if (v !== undefined) return v;
+    const c = this.c;
+    c.walk.sample(id << 1, c.g.edgeLen[(id / 3) | 0] / 2, 0, _smp, 0);
+    v = null;
+    for (const s of list) {
+      if (hyp(_smp.x - s.at[0], _smp.z + s.at[1]) > s.r) continue;
+      // the bank is about as long as the circle is wide and a half: `n` people at the peak on its places
+      v = { p: lerp(s.n[0], s.n[1], c.demand.figures) / ((s.r * 2.6) / 5) / 4 };
+    }
+    this._ledge.set(id, v);
+    return v;
   }
 
   /**
@@ -1391,7 +1528,8 @@ export class Scenes {
     const open = h >= 9 && h < 23.5 && !wet;
     const people = h >= 13 && h < 23 && !wet && W.temp >= 12 ? lerp(0.6, 0.9, hashFloat('terrace-busy', day, Math.floor(h))) * (h >= 18 ? 1 : 0.75) * Math.min(1, this._dens) : 0;
     const cold = W.temp < 15;
-    const sl = Math.floor(this._min / 12);
+    const env = c.ctx && c.ctx.env;
+    const lit = open && !!env && env.night > 0.2;
     c.places.forEach(PLACE.CAFE, c.cx, c.cz, Math.min(c.radius, this.distance + 30), (x, z, a, b, t, k) => {
       // 30 % of the cafes on a pavement wide enough
       if (hashFloat('terrace', t.key, k) >= 0.3) return;
@@ -1415,7 +1553,14 @@ export class Scenes {
           this._spot(`ter:${t.key}:${k}:${q}:${m}:${s2}`, ROLE.SITTER, ch.x, ch.z, -ch.yaw, { life: life * 60, sitting: true });
         }
       }
-      void sl;
+      for (let q = 0; q < lay.edge.length; q++) {
+        const e = lay.edge[q];
+        if (e.heater) e.aux = cold && open ? VARIANT.TERRACE_HEATER_ON : VARIANT.TERRACE_HEATER;
+        else if (e.string) e.aux = lit ? VARIANT.TERRACE_STRING_LIT : VARIANT.TERRACE_STRING;
+        this._show(e);
+        if (!e.string) this._ghost(e.x, e.z);
+      }
+      if (lit && lay.light) this._glow(`ter:${t.key}:${k}`, lay.light.x, lay.light.z, 2.3, 0xffb765, 26, 7);
     });
   }
 
@@ -1464,9 +1609,101 @@ export class Scenes {
         seat(-f.nx * 0.64, -f.nz * 0.64);
       }
       const parasol = parasols && (q >> 1) % 2 === 0 ? item(GEAR.PARASOL, px + tx * side * 1.0, pz + tz * side * 1.0, yawWall, VARIANT.PARASOL_OPEN, sun) : null;
-      tables.push({ table, chairs, parasol });
+      tables.push({ table, chairs, parasol, along });
     }
-    return tables.length >= 2 ? { tables } : null;
+    if (tables.length < 2) return null;
+    return { tables, ...this._terraceEdge(tile, k, f, tables, out + (four ? 1.2 : 0.8), parasols) };
+  }
+
+  /**
+   * What edges a terrace (street.md 10.13): a trough of boxwood and petunias before each table and at the two
+   * ends, a menu stand by the way in, a gas heater at some, strings of bulbs where there are no parasols.
+   */
+  _terraceEdge(tile, k, f, tables, out, parasols) {
+    const tx = -f.nz;
+    const tz = f.nx;
+    const edge = [];
+    const yaw = yawOf(f.nx, f.nz);
+    const wood = pick(TROUGH, hashFloat('terrace-w', tile, k));
+    const bloom = pick(BLOOM, hashFloat('terrace-b', tile, k));
+    const at = (along, o) => [f.x + f.nx * o + tx * along, f.z + f.nz * o + tz * along];
+    // two metres of the pavement stay clear beyond it
+    const room = (along) => {
+      for (let d = 0.2; d <= 2.0; d += 0.45) if (!this._free(...at(along, out + d))) return false;
+      return true;
+    };
+    let a0 = 1e9;
+    let a1 = -1e9;
+    for (const tb of tables) {
+      a0 = Math.min(a0, tb.along);
+      a1 = Math.max(a1, tb.along);
+    }
+    const boxes = hashFloat('terrace-e', tile, k) < 0.7;
+    // nothing stands where people walk
+    const paths = this._paths(f.x + f.nx * out, f.z + f.nz * out, 0.6 * (a1 - a0) + 4);
+    const way = (x, z, r) => {
+      for (let q = 0; q < paths.length; q += 4) if (hyp(x - paths[q], z - paths[q + 1]) < r) return true;
+      return false;
+    };
+    for (const tb of tables) {
+      const [x, z] = at(tb.along, out);
+      if (!room(tb.along) || way(x, z, 0.6)) continue;
+      if (boxes) edge.push(item(GEAR.TERRACE, x, z, yaw, VARIANT.TERRACE_BOX, wood, bloom));
+      if (!parasols) {
+        const e = item(GEAR.TERRACE, x, z, yaw, VARIANT.TERRACE_STRING);
+        e.string = true;
+        edge.push(e);
+      }
+    }
+    if (boxes) {
+      // the short sides, across the way along the wall
+      for (const [along, s] of [
+        [a0 - 1.25, -1],
+        [a1 + 1.25, 1],
+      ]) {
+        const [x, z] = at(along, out * 0.55);
+        if (this._clear(x, z, 0.5) && !way(x, z, 0.6)) edge.push(item(GEAR.TERRACE, x, z, yawOf(tx * s, tz * s), VARIANT.TERRACE_BOX, wood, bloom));
+      }
+    }
+    const [mx, mz] = at(0.55, out * 0.9);
+    if (this._clear(mx, mz, 0.3) && !way(mx, mz, 0.5)) edge.push(item(GEAR.TERRACE, mx, mz, yaw, VARIANT.TERRACE_MENU));
+    if (hashFloat('terrace-h', tile, k) < 0.3) {
+      const [x, z] = at(tables[0].along + TERRACE_SPAN / 2, out * 0.5);
+      if (this._clear(x, z, 0.3) && !way(x, z, 0.55)) {
+        const e = item(GEAR.TERRACE, x, z, yaw, VARIANT.TERRACE_HEATER);
+        e.heater = true;
+        edge.push(e);
+      }
+    }
+    const [lx, lz] = at((a0 + a1) / 2, out * 0.7);
+    return { edge, light: parasols ? null : { x: lx, z: lz } };
+  }
+
+  /**
+   * A light a scene asks for while it lasts (the lamp light, when that system runs): asked for again at every
+   * round, gone when it is not.
+   */
+  _glow(key, x, z, h, color, intensity, radius) {
+    const g = this._glows.get(key);
+    if (g) {
+      g.on = true;
+      return;
+    }
+    if (this._glows.size >= 24) return;
+    const LL = this.c.ctx.world && this.c.ctx.world.lampLight;
+    if (!LL || typeof LL.addSource !== 'function') return;
+    this._glows.set(key, { on: true, h: LL.addSource({ x, y: this.c._heightAt(x, z) + h, z, color, intensity, radius }) });
+  }
+
+  /** Put out the lights nobody asked for in this round. */
+  _glowsOut(all) {
+    for (const [key, g] of this._glows) {
+      if (g.on && !all) g.on = false;
+      else {
+        if (g.h && g.h.remove) g.h.remove();
+        this._glows.delete(key);
+      }
+    }
   }
 
   /* ---------------------------------------------------------------------------------------- smokers */
@@ -1615,9 +1852,9 @@ export class Scenes {
     const season = whiteNights(eve) ? 1 : (eve >= 121 && eve < 145) || (eve >= 213 && eve <= 273) ? 0.3 : (eve >= 274 && eve <= 304) || (eve > 198 && eve < 213) ? (eve > 198 && eve < 213 ? 0.6 : 0.05) : 0.04;
     const h = hour < 12 ? hour : hour - 24;
     const d = h - t0;
-    // from half an hour before: filling; full from 5 min before until a quarter of an hour after the leaves
-    // are up; thinning to a handful by an hour after
-    const t = d < -0.5 ? 0 : d < -0.08 ? (d + 0.5) / 0.42 : d < 0.3 ? 1 : d < 0.9 ? 1 - ((d - 0.3) / 0.6) * 0.8 : d < 1.1 ? 0.2 * (1 - (d - 0.9) / 0.2) : 0;
+    // Palace Bridge (01:10): the first come after midnight, dense from half an hour before (life.md 6.5: 00:30 to
+    // 02:00), full from 5 min before until 25 min after the leaves begin to rise, gone by an hour and a bit
+    const t = d < -1 ? 0 : d < -0.6 ? ((d + 1) / 0.4) * 0.6 : d < -0.1 ? 0.6 + ((d + 0.6) / 0.5) * 0.4 : d < 0.4 ? 1 : d < 0.85 ? 1 - ((d - 0.4) / 0.45) * 0.45 : d < 1.2 ? 0.55 * (1 - (d - 0.85) / 0.35) : 0;
     return season * t;
   }
 
@@ -1637,9 +1874,11 @@ export class Scenes {
       if (share < 0.004) continue;
       // per 5 m of parapet: 150-300 people per 100 m in the White Nights (life.md 6.5), three rows deep
       const per = 11 * share * Math.min(1.2, this._dens * 1.3);
-      for (let l = 0; l < c.nLanes; l++) {
-        if (c.laneZone[l] !== ZONE.NEVA) continue;
+      // the nearest places first: the figures the crowd may spare stand where the player is
+      for (let ring = 0; ring < WATCH_RINGS.length - 1; ring++) for (let l = 0; l < c.nLanes; l++) {
         const id = c.laneId[l];
+        // (the semicircle of the Strelka is a garden path over the same granite)
+        if (c.laneZone[l] !== ZONE.NEVA && !this._ledgeOf(id)) continue;
         const spots = c._railSpots(id, 0.55);
         if (!spots) continue;
         for (let m = 0; m + 3 < spots.length; m += 3) {
@@ -1652,6 +1891,8 @@ export class Scenes {
           if (seg > 7.5) continue;
           const d = hyp(x - mx, z - mz);
           if (d > 300 || !this._near(x, z)) continue;
+          const own = hyp(x - c.cx, z - c.cz);
+          if (own < WATCH_RINGS[ring] || own >= WATCH_RINGS[ring + 1]) continue;
           // thinner away from the bridge
           const n = Math.round(per * (1 - 0.6 * (d / 300)) + hashFloat('watch-n', id, m) - 0.5);
           const yaw = spots[m + 2];
@@ -1765,6 +2006,7 @@ export class Scenes {
       }
     }
     this._sound = null;
+    this._glowsOut(true);
     this.cache.clear();
     this._none.clear();
     this.listN = 0;

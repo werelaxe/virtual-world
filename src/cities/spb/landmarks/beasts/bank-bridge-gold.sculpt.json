@@ -1,0 +1,14 @@
+{
+  "name": "bank-bridge-gold",
+  "title": "Грифон Банковского моста",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs bank-bridge)",
+  "height": 2.534,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 26000,
+    "lite": 11000,
+    "mid": 2400,
+    "far": 200
+  }
+}
