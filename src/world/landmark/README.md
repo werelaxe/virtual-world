@@ -49,6 +49,10 @@ export function build(k, env) {      // k = the kit, env = see below; return the
 export function collision(c, env) {} // optional, see §8
 ```
 
+The worker also accepts an async `build`. A model with baked geometry can load just the requested
+`env.lod` there and return its `Geo`. Keep the module itself light because the city reads every
+model's metadata at startup. See the Summer Garden's `ceres/index.js` for an example.
+
 `env`: `{ lod: 'near'|'mid'|'far', quality, seed, meta, frame, outline(osmId?), curbHeight, waterLevel, studio }`.
 `quality` is the tessellation factor of the settings (0.5 low .. 1 high .. 1.4 ultra): `g.seg()` applies it for
 you. `seed` is a stable hash of the id for anything random (`k.mix`, `hash32` from `core/rng.js`).

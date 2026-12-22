@@ -334,6 +334,17 @@ describe('landmarks system', () => {
     expect(ctx.world.landmarks.anchors('nothing')).toEqual([]);
   });
 
+  it('selects the close sculpture of Ceres by her own projected size', async () => {
+    const api = ctx.world.landmarks;
+    const id = 'summer-garden-statues-ceres';
+    const { x, z } = api.get(id);
+    for (const [distance, level] of [[2, 'near'], [125, 'mid'], [3000, 'far']]) {
+      moveCamera(ctx, x, 1.7, z + distance);
+      expect(await settle(ctx)).toBeGreaterThanOrEqual(0);
+      expect(api.get(id).shown).toBe(level);
+    }
+  }, 60000);
+
   it('builds the seasonal models again when the day crosses their dates, and only those, without a gap', async () => {
     expect(seasonKey([112, 297], 20)).toBe(0);
     expect(seasonKey([112, 297], 180)).toBe(1);
@@ -341,7 +352,8 @@ describe('landmarks system', () => {
     expect(seasonKey(null, 180)).toBe(-1);
     const api = ctx.world.landmarks;
     const seasonal = api.ids.filter((id) => api.get(id).meta.seasons);
-    expect(seasonal.length).toBe(12);
+    expect(seasonal).toHaveLength(13);
+    expect(seasonal).toContain('summer-garden-statues-ceres');
     moveCamera(ctx, 0, 1.7, 5000); // far away: the far levels only
     await settle(ctx);
     const farOf = (id) => api.root.getObjectByName(`landmark:${id}`).children.filter((c) => c.name === `${id}:far`);
