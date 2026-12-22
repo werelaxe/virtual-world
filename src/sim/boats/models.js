@@ -32,6 +32,19 @@ function dot(g, x, y, z, n, h) {
   g.box(x - 0.085, y + h - 0.24, z - 0.1, x + 0.085, y + h, z + 0.08, 'b');
 }
 
+/** The place the player takes on a boat: `[x, eye y, z]`, local. */
+const RIDE = {
+  fontanka: [1.95, 1.68, 4.74],
+  moika: [1.62, 1.58, -3.61],
+  launch: [0.32, 1.46, 3.4],
+  runabout: [0.54, 1.32, 1.6],
+  rib: [0.36, 1.78, 1.95],
+  taxi: [0.7, 1.42, 3.75],
+  neva: [2.08, 3.68, -3.08],
+};
+/** The same of the boat being built. */
+let rideAt = null;
+
 /** Somebody on a bench or a seat: `y` the deck, `h` the seat above it. Close to 0.05 m behind the bench's middle. */
 function sitter(g, lod, _, n, x, y, z, h, o = {}) {
   const rng = own(n, x, z);
@@ -53,7 +66,9 @@ function sitter(g, lod, _, n, x, y, z, h, o = {}) {
     else if (act < 0.24) p.left = [0.02, 0.2 * k, -0.24 * k];
   }
   p.lean = rng.range(-0.14, 0.05);
-  putFigure(g, o.coarse || lod > 0 ? 2 : 1, x, y, z, n, p);
+  // those about the place the player takes are looked at from a metre away
+  const beside = lod === 0 && rideAt && Math.hypot(x - rideAt[0], z - rideAt[2]) < 1.75 && z < rideAt[2] + 0.3;
+  putFigure(g, beside ? 0 : o.coarse || lod > 0 ? 2 : 1, x, y, z, n, p);
   if (o.blanket !== false) putBlanket(g, x, y, z, n, p, lod === 0 ? 9 : 4);
 }
 
@@ -66,13 +81,13 @@ function stander(g, lod, _, n, x, y, z, yaw, o = {}) {
     dot(g, x, y + 0.83, z, n, 0.88);
     return;
   }
-  putFigure(g, o.coarse || lod > 0 ? 2 : 1, x, y, z, n, somebody(rng, { pose: 'stand', yaw, headYaw: rng.range(-0.4, 0.4), ...o }));
+  putFigure(g, o.fine && lod === 0 ? 0 : o.coarse || lod > 0 ? 2 : 1, x, y, z, n, somebody(rng, { pose: 'stand', yaw, headYaw: rng.range(-0.4, 0.4), ...o }));
 }
 
 /** The guide: at the front, facing the passengers, a microphone at the mouth (life.md 8.1). */
 function guide(g, lod, rng, x, y, z, yaw = Math.PI) {
   const h = 1.68;
-  stander(g, lod, rng, CREW, x, y, z, yaw, { height: h, crew: 0x9e1f2c, right: [0.1, 0.56, -0.2], left: rng.chance(0.5) ? [-0.5, 0.42, -0.3] : [-0.26, -0.02, -0.12], headYaw: 0.1, headPitch: 0 });
+  stander(g, lod, rng, CREW, x, y, z, yaw, { height: h, fine: true, crew: 0x9e1f2c, right: [0.1, 0.56, -0.2], left: rng.chance(0.5) ? [-0.5, 0.42, -0.3] : [-0.26, -0.02, -0.12], headYaw: 0.1, headPitch: 0 });
   if (lod === 0) {
     g.set(0x111214, CODE.PLAIN);
     const s = Math.cos(yaw), c = Math.sin(yaw);
@@ -191,7 +206,7 @@ function fontanka(g, t, lod, rng) {
   if (lod < 2) flag(g, lod, 0, hl.top(-L / 2) + 0.05, -L / 2 + 0.3, 0.2, 0.5, 0x1d3f8a, -0.1);
   if (lod < 2) names(g, hl, -8.9, 2.9, 0.4, 0.64, lod);
   navLights(g, lod, 0.98, 1.9, -0.05, [1.42, L / 2 - 0.2]);
-  return { deck: 0.42, ride: [1.75, 0.42 + 1.26, 3.0 + 0.86 * 2 + 0.02], open: first };
+  return { deck: 0.42, ride: rideAt, open: first };
 }
 
 /** "Мойка": benches along the whole length under a canvas canopy on thin posts, a low wheelhouse at the stern. */
@@ -253,7 +268,7 @@ function moika(g, t, lod, rng) {
   flag(g, lod, 0, hl.top(L / 2) + 0.02, L / 2 - 0.12, 0.4, 0.94);
   if (lod < 2) names(g, hl, -7.6, 2.5, 0.38, 0.6, lod);
   navLights(g, lod, w - 0.04, eave - 0.14, z0 + 0.1, [1.3, L / 2 - 0.2]);
-  return { deck: y, ride: [1.45, y + 1.24, -5.35 + 0.86 * 2 + 0.02], open: 1, n };
+  return { deck: y, ride: rideAt, open: 1, n };
 }
 
 /** Cushioned bench along a side: the sitters face across. */
@@ -296,7 +311,7 @@ function launch(g, t, lod, rng) {
   flag(g, lod, 0.75, hl.top(L / 2), L / 2 - 0.1, 0.3, 0.8);
   if (lod < 2) names(g, hl, -2.9, 1.5, 0.5, 0.68, lod);
   navLights(g, lod, 0.93, 1.55, -0.6, [1.3, L / 2 - 0.1]);
-  return { deck: y, ride: [0.32, y + 1.22, 3.4] };
+  return { deck: y, ride: rideAt };
 }
 
 /** A varnished mahogany runabout: planked decks, chrome, cream leather. */
@@ -352,7 +367,7 @@ function runabout(g, t, lod, rng) {
   flag(g, lod, 0, 0.76, L / 2 - 0.15, 0.32, 0.72);
   if (lod < 2) names(g, hl, 2.35, 1.0, 0.36, 0.5, lod);
   navLights(g, lod, 0.5, 0.86, -2.3, [1.2, L / 2 - 0.1]);
-  return { deck: y, ride: [0.54, y + 1.2, 1.6] };
+  return { deck: y, ride: rideAt };
 }
 
 /** A rigid inflatable: grey or coloured tubes, a console, jockey seats, orange life-jackets, an outboard. */
@@ -412,7 +427,7 @@ function rib(g, t, lod, rng) {
   flag(g, lod, 0.3, 1.0, 2.96, 0.26, 0.7);
   navLights(g, lod, 0.62, 1.66, 2.95, [1.72, 2.95]);
   void hl;
-  return { deck: 0.42, ride: [0.36, 0.42 + 1.36, 1.95] };
+  return { deck: 0.42, ride: rideAt };
 }
 
 /** The water taxi: a glazed cabin on a fast hull, chequers along the side. */
@@ -451,7 +466,7 @@ function taxi(g, t, lod, rng) {
   flag(g, lod, 0, hl.top(L / 2), L / 2 - 0.1, 0.32, 0.85);
   if (lod < 2) names(g, hl, -3.7, 1.7, 0.45, 0.65, lod);
   navLights(g, lod, 1.1, 1.8, -1.2, [1.45, L / 2 - 0.1]);
-  return { deck: y, ride: [0.7, y + 1.2, 3.75] };
+  return { deck: y, ride: rideAt };
 }
 
 /** A paddle board: someone standing on it with a paddle (canals on summer mornings). */
@@ -558,7 +573,7 @@ function neva(g, t, lod, rng) {
   if (lod < 2) flag(g, lod, 0, hl.top(-L / 2) + 0.05, -L / 2 + 0.5, 0.35, 1.0, 0x1d3f8a, -0.1);
   if (lod < 2) names(g, hl, -13.6, 4.2, 0.62, 0.94, lod);
   navLights(g, lod, 1.56, yu + 1.5, -8.6, [2.0, L / 2 - 0.2], [yu + 2.06, -8.0]);
-  return { deck: yu, ride: [1.95, yu + 1.26, -5.2 + 1.05 * 2 + 0.02], open: 72 };
+  return { deck: yu, ride: rideAt, open: 72 };
 }
 
 /** The banquet ship: two wide glazed decks, lit from inside, people on the terraces. */
@@ -1165,7 +1180,7 @@ export const LEVELS = 3;
  * @property {Object|null} glass the same for the see-through panes (level 0)
  * @property {number} deck height of the deck of the passengers
  * @property {number[]|null} ride where a rider sits `[x, eye y, z]` (local), or null
- * @property {number} seats passengers drawn (numbers 1..seats) @property {number} rideSeat whose place the rider takes
+ * @property {number} seats passengers drawn (numbers 1..seats) @property {number} rideSeat whose place the rider takes (this one and the next stay empty)
  */
 
 /**
@@ -1179,6 +1194,7 @@ export function buildModel(t, lod = 0) {
   if (!fn) throw new Error(`no model for vessel type ${t.id}`);
   const g = new Soup();
   boatId = t.id;
+  rideAt = RIDE[t.id] || null;
   const info = fn(g, t, lod, new Rng(seedFrom('boat-model', t.id))) || {};
   const out = g.pack();
   const sum = new Map();
@@ -1201,5 +1217,8 @@ export function buildModel(t, lod = 0) {
     const d = Math.hypot(e[0] / e[2] - info.ride[0], e[1] / e[2] - info.ride[2]);
     if (d < bd) (bd = d), (rideSeat = n);
   }
+  // a neighbour at his elbow would be cut open by the near plane: the place beside goes too (the lower number is kept)
+  const by = rideSeat && sum.get(rideSeat - 1);
+  if (by && Math.hypot(by[0] / by[2] - info.ride[0], by[1] / by[2] - info.ride[2]) < 0.9) rideSeat--;
   return { ...out, glass: g.glass && lod === 0 ? g.glass.pack() : null, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
 }

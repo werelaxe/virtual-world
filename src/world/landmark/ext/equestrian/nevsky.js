@@ -87,7 +87,7 @@ export function nevsky(g) {
   const sp = norm([0.004, 1, 0.022]), rS = near ? 0.036 : 0.045;
   const R = near ? handOf(C, B, -1, { curl: [4, 7, 6], spread: 7, thumb: 0.75, cascade: 0.6 }) : null, L = near ? handOf(C, B, 1, { bar: { axis: sp, r: rS } }) : null;
   if (far) C.grow = 0.07;
-  const cell = near ? 0.0335 : g.mid ? 0.078 : 0.23;
+  const cell = near ? 0.0335 : g.mid ? 0.098 : 0.23;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }] : null;
   const st = [C.emit(g, { cell, H: 4, skip: near ? [...ball, R.ball, L.ball] : null, ao: near ? 0.14 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.6, H: 4, only: ball, ao: 0.08 }), C.emit(g, { cell: 0.0042 * H, H: 4, only: [R.ball, L.ball], ao: 0.05 }));

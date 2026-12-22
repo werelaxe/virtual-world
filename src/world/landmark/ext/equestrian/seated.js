@@ -10,7 +10,7 @@
 import { skeleton } from '../../kit/figure/body.js';
 import { mv } from '../../kit/figure/mesh.js';
 import { Clay, cone, ell, loft, frameTo, add, sub, madd, norm, smooth, mix } from './clay.js';
-import { torsoOf, armOf, footOf, wrinkles, drawHead, drawHand } from './rider.js';
+import { torsoOf, armOf, footOf, wrinkles, drawHead, drawHand, plainHead } from './rider.js';
 import { cloth, strap, finishOf } from './dress.js';
 
 const DEG = Math.PI / 180;
@@ -82,6 +82,7 @@ export function seatedVirtue(g, o) {
     footOf(E, B, s, { sandal: near });
   }
   if (o.clay) o.clay(E, B, S);
+  let plain = null;
   if (g.far) {
     // three blocks: the lap, the trunk, the head
     g.box({ w: S(0.34), h: S(0.33), d: S(0.36), z: S(hz + 0.09), open: 'b' });
@@ -90,6 +91,10 @@ export function seatedVirtue(g, o) {
     return { B, C };
   } else {
     const cell = o.cell || (near ? 0.062 : 0.15);
+    if (!near) {
+      plain = plainHead(E, B, { knot: true });
+      for (const s of [-1, 1]) E.add(ell(B.arm[s].hand, [S(0.02), S(0.022), S(0.022)]), S(0.01));
+    }
     E.emit(g, { cell, H: 5, ao: near ? 0.16 : cell * 2 });
   }
   const F = finishOf(g, 5);
@@ -147,8 +152,7 @@ export function seatedVirtue(g, o) {
       fold(M, { n: 9, rows: 16, cols: 4, depth: S(0.022), seed: sd + 9, top: 0.55, wander: 0.8, born: 0.35, roll: 1.5, back: B.p(0, 0.6, 0) });
     }
   }
-  const r = near ? 2 : 1;
-  const hd = drawHead(g, B, { female: true, hair: 'parted', seed: sd, ...o.head }, r);
+  const hd = plain || drawHead(g, B, { female: true, hair: 'parted', seed: sd, ...o.head }, 2);
   if (o.veil) {
     // the hood from the brow round the back of the head, falling over both shoulders
     const V = new Clay(), P = (x, y, z) => hd.at(x, y, z);
@@ -168,7 +172,7 @@ export function seatedVirtue(g, o) {
     G.splice(3, 0, [P(0, 1.16, -0.5), P(0, 0.4, -1.12), P(0, -0.6, -0.95), B.p(0, 0.83, -0.07), B.p(0, 0.74, -0.095), B.p(0, 0.62, -0.1)]);
     cloth(g, F, V, G, { n: near ? 13 : 7, rows: near ? 18 : 6, cols: near ? 5 : 3, depth: S(0.013), th: S(0.005), back: B.p(0, 0.8, 0), seed: sd + 41, top: 0.15, wander: 0.4, born: 0.5, roll: 1.4, lean: 0.6 });
   }
-  for (const s of [-1, 1]) drawHand(g, B, s, (s < 0 ? o.handR : o.handL) || 'open', near ? 3 : 1);
+  if (near) for (const s of [-1, 1]) drawHand(g, B, s, (s < 0 ? o.handR : o.handL) || 'open', 3);
   if (o.draw) o.draw(B, hd, C, S);
   return { B, C, hd };
 }

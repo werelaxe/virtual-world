@@ -5,11 +5,14 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { buildBridges } from '../src/world/bridges/build.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
 import { openSculpt, decodeSculpt, fromBase64 } from '../src/world/landmark/sculptFormat.js';
 import { toWorld, frameOf as landmarkFrame } from '../src/world/landmark/frame.js';
-import { PEDESTALS as POSTS, POST } from '../src/world/embankments/rules.js';
+import { PEDESTALS as POSTS, POST, RAIL, RAILINGS } from '../src/world/embankments/rules.js';
+import { railingPattern, patternGeometry } from '../src/world/embankments/patterns.js';
 import * as bridge from '../src/cities/spb/landmarks/anichkov-bridge.js';
 import * as dioscuri from '../src/cities/spb/landmarks/manege-dioscuri.js';
 import * as manege from '../src/cities/spb/landmarks/manege.js';
@@ -82,6 +85,53 @@ describe('Anichkov Bridge', () => {
 
   it('wears the pedestal of the bridges layer as its skin', () => {
     expect(bridge.PED).toEqual(POSTS[POST.PED_HORSE]);
+  });
+
+  it('stands its granite posts in the line of the railing, over the piers', () => {
+    // the railing of the bridges layer in the tile of the bridge (6, -3)
+    const root = fileURLToPath(new URL('../public/data/spb/', import.meta.url)), m = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8'));
+    let raw = readFileSync(`${root}chunks/1_-1.vwz`);
+    try { raw = gunzipSync(raw); } catch { /* plain JSON */ }
+    const tile = JSON.parse(raw.toString('utf8')).tiles['6_-3'], T = m.tileSize;
+    const out = buildBridges(tile, { i: 6, j: -3, tileSize: T, curbHeight: m.curbHeight, waterLevel: m.waterLevel, lod: 'near' }), B = out.bays;
+    const b = out.bridges.find((q) => q.n === 'Аничков мост'), [e0, n0, e1, n1] = b.ax, L = Math.hypot(e1 - e0, n1 - n0);
+    for (const p of bridge.PIER_POSTS) {
+      let best = 9, y = 0;
+      for (let k = 0; k < B.length; k += 8) {
+        if (B[k + 6] !== RAIL.ANI) continue;
+        const [x0, z0, x1, z1] = [B[k] + 6 * T, -B[k + 2] - 3 * T, B[k + 3] + 6 * T, -B[k + 5] - 3 * T], l = Math.hypot(x1 - x0, z1 - z0);
+        const t = Math.max(0, Math.min(1, ((p.e - x0) * (x1 - x0) + (p.n - z0) * (z1 - z0)) / (l * l))), d = Math.hypot(x0 + (x1 - x0) * t - p.e, z0 + (z1 - z0) * t - p.n);
+        if (d < best) { best = d; y = B[k + 1] + (B[k + 4] - B[k + 1]) * t; }
+      }
+      expect(best).toBeLessThan(0.06);
+      expect(Math.abs(y - p.y)).toBeLessThan(0.05);
+      const s = ((p.e - e0) * (e1 - e0) + (p.n - n0) * (n1 - n0)) / L;
+      expect(b.piers.some((q) => s > q.a + 1 && s < q.b - 1)).toBe(true);
+    }
+  });
+
+  it('has the railing of seahorses and mermaids, closed bodies inside the bay', () => {
+    const { clear, height, prims } = railingPattern(RAIL.ANI), casts = prims.filter((p) => p[0] === 'm');
+    expect([clear, height]).toEqual([RAILINGS[RAIL.ANI].clear, RAILINGS[RAIL.ANI].ironH]);
+    // two figures, what they hold, four rosettes; twice
+    expect(casts.length).toBe(14);
+    const g = patternGeometry(prims);
+    expect(g.triangles).toBeLessThan(10000);
+    for (const [, pos, nor, idx] of casts) {
+      for (let i = 0; i < pos.length; i += 3) {
+        expect(pos[i] > 0 && pos[i] < clear && pos[i + 1] > 0.2 && pos[i + 1] < height - 0.12 && Math.abs(pos[i + 2]) < 0.09).toBe(true);
+        expect(Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1)).toBeLessThan(1e-6);
+      }
+      // the faces look the way their normals do
+      for (let k = 0; k < idx.length; k += 3) {
+        const [a, b, c] = [idx[k] * 3, idx[k + 1] * 3, idx[k + 2] * 3], u = [0, 1, 2].map((q) => pos[b + q] - pos[a + q]), v = [0, 1, 2].map((q) => pos[c + q] - pos[a + q]);
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        expect(n.reduce((s, w, q) => s + w * (nor[a + q] + nor[b + q] + nor[c + q]), 0)).toBeGreaterThanOrEqual(0);
+      }
+    }
+    // the first panel is not the second
+    const xs = (from, to) => casts.filter((p) => p[1][0] > from && p[1][0] < to).reduce((s, p) => s + p[3].length, 0);
+    expect(xs(0, clear / 2)).not.toBe(xs(clear / 2, clear));
   });
 
   it('keeps its budgets, says the words of the plaque, and stands without its files', async () => {

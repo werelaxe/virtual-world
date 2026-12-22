@@ -1123,7 +1123,7 @@ virtualrm.spb.ru/rmtour/kofejnyj-domik.html (the vases).
 
 **The carved pedestals of the main alley (wave 4, `baked-statues`).** The two fountain squares of the main alley and the
 crossings between them have one type: a tall plain base block, stepped mouldings, a slim die with a small relief on the
-front only, a projecting cap; pale warm stone. The model draws all 14 of them with one function (`carvedPedestal` in
+front only, a projecting cap; the same pale stone as the statues. The model draws all 14 of them with one function (`carvedPedestal` in
 `summer-garden/statuary.js`): 0.9 m high, 0.64 m wide at the base, die 0.48 m.
 
 | what the photograph shows | rests on |
@@ -1132,7 +1132,7 @@ front only, a projecting cap; pale warm stone. The model draws all 14 of them wi
 | Truth and Sincerity from behind (plain backs), Justice and Mercy with a small relief: the same slim type, ≈ 0.83 m | [S: Commons `Аллея у Гербового фонтана - panoramio.jpg`] |
 | Ceres from the front: base, mouldings, festoon from two studs, cap; 0.93 m | [S: garden photo of 2019] |
 | the statues by the Pyramid fountain: the same slim type with a relief, ≈ 0.89 m | [S: Commons, `Category:Pyramid fountain in Summer Garden`] |
-| the height of 0.9 m for all of them; the stone colour `#DDD3C4`, by eye from the same photographs | [E] between 0.82 and 0.93 m |
+| the height of 0.9 m for all of them; the stone `#DEDBD4`, drawn as marble: on every one of these photographs the pedestal has the hue of the statue on it (red to blue 1.07 against 1.09, 0.98 against 0.96, 1.17 against 1.24), not a warmer one | [E] between 0.82 and 0.93 m; colour measured |
 | the reliefs of Night, Noon, Justice, Truth and Sincerity: after the statue each is paired with | [E], no photograph found |
 
 **Green architecture as built (wave 4, `garden-fit`).** What stands where besides trees, walls and statues is the
@@ -1151,7 +1151,8 @@ Canal); the vegetation system builds it per tile (`src/world/vegetation/treillag
 | Cross promenade (Крестовое гульбище) | round room at 46.7, −68.2 | four berceaux 2.4 m wide, walls 2.5 m (diamond lattice between posts, a moulded rail at the spring, a foot rail), a round vault of hoops and laths to 3.7 m, linden trained over it with gaps for the light; three end blind, the fourth leads to the north-east gate of the Gerbovy square through an arched portal between two panelled posts with pinnacles; in the room the Nereid fountain: a low white basin (r 1.3), a pedestal of split tufa under a round blue-grey cushion, on it the marble Nereid (ЛС-44, 1.95 m, `summer-garden-nereid.js`) looking down the open gallery, four low jets | lines [M], look [S: photo of the promenade in spring; the museum's photos of the marble], sizes off the photo by the height of the marble [E], the jets [E] |
 | Crown fountain, Aviary, Red garden | 95.4, −87.8 (r 6.0); 52.6, −111.0; −0.3, −296.6 | a wide low kerb of white marble (r 6.0) with a paved step outside; inside it a raised round marble basin (r 3.0, 0.75 m high, on a step) with a chequered floor; in its middle a column of dark brown rockwork 3.4 m high (foot, waist, belly, neck, flaring crown; white shells and masks set into it); four long heaps of the same rock in the outer ring, between the alleys; a low jet on top and a ring of eight from the rim of the crown, falling into the raised basin; in winter the raised basin is decked and the column cased, the heaps lie open under the snow; dark round basin, one jet; plain grey basin, one jet | place and size [M], the Crown [S: photo], look of the last two [E] |
 | size of the basins | the five above with a mapped outline | the mapped fountain node is the centre (those of the main alley lie on its axis); the mapped area round it is the outline of the basin, not a lawn: the basin is as wide as fits inside it (the three square outlines are rough sketches of round and octagonal basins), lobes and flat sides turn with the garden's axes, and what is left of the patch is rolled gravel like the square | [M] |
-| season of the fountains | all eight | water and jets 1 May – 15 October (days 121–288); dry for a week either side; boarded over with pale grey planks (a tent of boards over the Pyramid, a case round the column of the Crown and round the Nereid), 24 October – 21 April, with the statues' cases | dates [S: the statues' calendar above], look [E] |
+| season of the fountains | all eight | water and jets 1 May – 15 October (days 121–288); dry for a week either side; boarded over with pale grey planks (a tent of boards over the Pyramid, a case round the column of the Crown), 15 November – 21 April; the Nereid is cased with the other statues | that the Crown stands dry and open while the statues are already in their cases and half the leaves are down [S: the Commons photo of it]; the dates and the look of the boards [E] |
+| gravel | every path and square inside the fences | reddish-brown granite screenings `#A07F70`, redder and a little darker than the ochre `#B0957C` of the city's other park paths (`GRAVEL` in plan.js, drawn by `vegetation/ground.js`) | colour [S: eight Commons photos of the fountains, the Dovecote and the Coffee House, measured], in place of the [E] of the table above |
 | kerb of the Karpiev pond | the foot of the grass banks, 4 m inside the mapped outline | a course of dark granite 0.34 m wide, 0.12 m over the water | line from [M], look [S: Commons photos of the pond], sizes [E] |
 | booths | at the gates of the Neva fence and four more | the mapped 2.3 m huts are dark-green plank booths under a pyramid roof | place [M], look [E] |
 | low lattice fences | the mapped fence lines round the Karpiev pond (276 m) and the Menagerie pond (103 m); the two sides of the Aviary bosquet | diamond lattice between posts under a square rail, in place of the generic iron fences: green and 1 m high at the ponds, cream white and 0.95 m at the Aviary | lines [M], look [S: photos of the Karpiev pond and of the Dovecote], sizes [E] |
@@ -1161,7 +1162,7 @@ Canal); the vegetation system builds it per tile (`src/world/vegetation/treillag
 | Tea House | `summer-garden-tea-house.js`, outline [M] 16.0 × 13.2 m | two boarded rooms under one gabled roof, joined by an open gallery of four Doric columns to each front; boards pale ochre, order white | **no photograph was reachable**: all of it [E] but the size |
 
 Not built yet: the Small Orangery and the service yard are still generic houses; Cupid and Psyche (ЛС-78) has no
-model. The gravel is the city's rolled gravel (`ROAD_COLORS.gravel`); the photographs of the garden show it redder.
+model.
 
 **Must get right.** (1) The Neva fence: black-and-gold lace between granite columns with vases. (2) White statues
 in green shade along straight alleys. (3) It is a garden of straight lines, not a park. (4) The small yellow
@@ -1456,10 +1457,13 @@ cutwaters, everything faced with pink granite `#A8938B`. The deck is as wide as 
 the street you hardly notice you are on a bridge, except for the horses.
 
 **Railing** (cast iron, painted **dark green `#3F5B4E`** as measured on a photograph in `street.md` §8.3, not
-black; ≈ 1.2 m high [E]): a copy of Schinkel's Palace Bridge in Berlin [S:B]. Panels alternate:
-a pair of **seahorses** (horse front, fish tail) rearing towards a trident between them, and a pair of
-**mermaids** back to back, tails entwined; rectangular cast posts between panels. On the river piers the railing
-steps out around small granite balconies.
+black; on two close photographs a paler sage, `#717B69` in the shade; ≈ 1.05 m high): a copy of Schinkel's Palace
+Bridge in Berlin [S:B]. A closed parapet, not an open grille: a plinth, a broad moulded handrail, and between flat
+pilasters **pierced panels** ≈ 1.6 × 0.66 m in a border of **meander** with a rosette in each corner. Panels alternate:
+a pair of **seahorses** (horse front, coiled scaled fish tail) holding a trident between them, and a pair of seated
+**mermaids** holding up a **shell**, their scaled tails rolling away to both sides. About eight panels between a pedestal
+and the nearest pier. On the river piers the railing is broken by a low post of pink granite, and beside the pedestals it
+curves out round small granite balconies.
 
 **The Horse Tamers.** Each group: one naked youth with a cloth, one horse ≈ 1.25 × life size; group ≈ 3.4 m high
 on a pedestal of pink granite 3.05 × 1.9 m and 1.95 m high (measured on photographs, see the note below; the earlier
@@ -1506,8 +1510,8 @@ Pedestals: plain blocks of pink granite with sharp edges, **no mouldings**, 3.05
 group (1.4 × 2.44 × 0.22 m) stands on them. Group with slab ≈ 3.0 to 3.6 m. On the slab in relief «Лепил и отливал
 барон Пётр Клодт в 1841 году» (west), «Лѣпилъ и отливалъ баронъ Клодтъ 1849 года» (north-east). The scars of the
 shell are on the face of the north-west pedestal, up to 15 cm deep; the bronze plaque (V. A. Petrov, December 1972):
-«Это следы одного из 148478 снарядов, выпущенных фашистами по Ленинграду в 1941—44 г.г.». Railing ≈ 1.05 m high, the
-bays between the posts framed by a border with a meander and rosettes.
+«Это следы одного из 148478 снарядов, выпущенных фашистами по Ленинграду в 1941—44 г.г.». The railing is drawn by
+`src/world/embankments/anichkovRail.js`, one bay = one panel of each kind.
 
 ---
 

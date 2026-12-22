@@ -65,7 +65,7 @@ export function build(k, env) {
   const g = k.geo(env);
   const m = mats(k);
   g.push().rotY(YAW);
-  if (winterOf(env)) plankCase(g, m, { w: 0.95, d: 0.95, h: NEREID_BASE + REC.h - 0.15, top: 0.3 });
+  if (winterOf(env)) plankCase(g, m, { w: 0.95, d: 0.95, h: NEREID_BASE + REC.h + 0.1, top: 0.05 });
   else {
     g.mat(m.marble).flood(0.75);
     g.push().at(0, NEREID_BASE, 0);

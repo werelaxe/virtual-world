@@ -869,12 +869,12 @@ export class Fairway {
       }
     }
     for (const c of B.cross) {
-      for (let k = c.i0 - 5; k <= c.i1 + 5; k++) {
+      for (let k = c.i0 - (c.pad[0] + c.pad[1] > 14 ? 9 : 5); k <= c.i1 + (c.pad[0] + c.pad[1] > 14 ? 9 : 5); k++) {
         const i = C.closed ? (k + n) % n : k;
         if (i < 0 || i >= n) continue;
         onAxis(c.b.ax, x[i], z[i], _q);
         B.deck[i] = _q.d < c.b.hw[0] + 0.5 && _q.d > -c.b.hw[1] - 0.5 ? 1 : 0;
-        if (_q.d > c.b.hw[0] + 7 || _q.d < -c.b.hw[1] - 7) continue;
+        if (_q.d > c.b.hw[0] + c.pad[0] || _q.d < -c.b.hw[1] - c.pad[1]) continue;
         const su = stationOf(c.b, _q);
         const m = su < c.band[0] ? c.band[0] - su : su > c.band[1] ? c.band[1] - su : 0;
         x[i] += _q.ux * m;
@@ -1000,7 +1000,21 @@ export class Fairway {
           }
           if (!band) continue;
         }
-        out.push({ b, i0: a, i1: z, band, span });
+        // straight for the arch some way before it: far out where a canal ends in a river, or the bow comes
+        // under the vault aslant; elsewhere there is no room for that
+        const by = (band[0] + band[1]) / 2 - stationOf(b, q);
+        const pad = [7, 7];
+        for (const s of [0, 1]) {
+          const nx = s ? -q.uz : q.uz;
+          const nz = s ? q.ux : -q.ux;
+          const go = b.hw[s] + 1 - (s ? -q.d : q.d);
+          const mx = C.x[im] + q.ux * by + nx * go;
+          const mz = C.z[im] + q.uz * by + nz * go;
+          const w = this.water;
+          if (w.ray(mx, mz, nx, nz, 70) < 70) continue;
+          if (w.ray(mx + nx * 22, mz + nz * 22, q.ux, q.uz, 45) >= 45 && w.ray(mx + nx * 22, mz + nz * 22, -q.ux, -q.uz, 45) >= 45) pad[s] = 19;
+        }
+        out.push({ b, i0: a, i1: z, band, span, pad });
       }
     }
     return out;
@@ -1107,7 +1121,7 @@ export class Fairway {
 
   /**
    * How far the ends of the longest boat of a route stand off its lane on a bend, per lane point, metres: the
-   * hull is straight and lies half off the lane with its middle, half with its ends (sim.js `_pose`).
+   * middle of a boat keeps to the lane and its hull is straight (sim.js `_pose`).
    */
   _swing(e, HX, HZ) {
     const o = e.out;
@@ -1124,12 +1138,10 @@ export class Fairway {
       const l = Math.hypot(o.x[a] - o.x[b], o.z[a] - o.z[b]) || 1;
       const ux = (o.x[a] - o.x[b]) / l;
       const uz = (o.z[a] - o.z[b]) / l;
-      const cx = (o.x[i] + (o.x[a] + o.x[b]) / 2) / 2;
-      const cz = (o.z[i] + (o.z[a] + o.z[b]) / 2) / 2;
       for (const s of [1, -1]) {
         const j = at(i + s * f);
-        const dx = cx + ux * s * long * 0.5 - o.x[j];
-        const dz = cz + uz * s * long * 0.5 - o.z[j];
+        const dx = o.x[i] + ux * s * long * 0.5 - o.x[j];
+        const dz = o.z[i] + uz * s * long * 0.5 - o.z[j];
         out[j] = Math.max(out[j], Math.abs(dx * HZ[j] - dz * HX[j]));
       }
     }
@@ -1340,7 +1352,8 @@ export class Fairway {
             const i = o.closed ? (s.a - Math.round((2.5 + u) / o.step) + 2 * o.n) % o.n : Math.max(0, s.a - Math.round((2.5 + u) / o.step));
             for (let v = 0; v <= v1; v += 2) {
               const j = p.closed ? (v0 + Math.round(v / p.step) + 2 * p.n) % p.n : Math.max(0, Math.min(p.n - 1, v0 + Math.round(v / p.step)));
-              if ((p.x[j] - o.x[i]) ** 2 + (p.z[j] - o.z[i]) ** 2 < need * need) {
+              const m = need + Math.max(0, swing[s.ri][i] + swing[l.ri][j] - 0.3);
+              if ((p.x[j] - o.x[i]) ** 2 + (p.z[j] - o.z[i]) ** 2 < m * m) {
                 hit = true;
                 break;
               }

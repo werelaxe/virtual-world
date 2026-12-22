@@ -105,7 +105,7 @@ export function falconet(g, o) {
 
   /* the skins of the clay: the body, and finer the horse's head and the hands */
   if (far) C.grow = 0.07;
-  const cell = near ? 0.039 : g.mid ? 0.092 : 0.285;
+  const cell = near ? 0.039 : g.mid ? 0.112 : 0.285;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }] : null, fine = [...hands.map((q) => q.ball), ...(near ? [blade.ball] : [])];
   const st = [C.emit(g, { cell, H: 5, skip: near ? [...ball, ...fine] : null, ao: near ? 0.15 : cell * 2 })];
   if (near) {

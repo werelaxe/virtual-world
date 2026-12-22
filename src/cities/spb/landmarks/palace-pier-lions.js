@@ -62,11 +62,11 @@ export const sculpts = (q) => sculptFiles('palace-pier-lion', q, (name) => new U
 
 export function build(k, env) {
   const g = k.geo(env);
-  // at night the lion is what is lit (an aimed spot: the copper is dark), the pale pedestal a quarter as much
+  // at night the lion is what is lit, the pale pedestal a quarter as much
   // (a material carries its own floodlight weight: `g.mat` sets it)
   const granite = { ...k.M.granitePink, aux: 32 };
   // matte grey-green patina, like the monument bronzes (the `bronze` kind shone like glazed pottery)
-  const metal = k.mat(k.KIND.patina, '#4E5D55', { flood: 1.4 });
+  const metal = k.mat(k.KIND.patina, '#4E5D55', { flood: 0.85 });
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, PZ);
     g.mat(granite);

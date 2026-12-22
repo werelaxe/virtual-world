@@ -389,6 +389,41 @@ describe.runIf(existsSync(FILE))('on the baked city', () => {
     expect(pairs, `${seconds} s of contact`).toBeLessThan(30); // (8400 s here before the lights knew the middle)
   });
 
+  it('keeps the middle of площадь Восстания free: nobody drives in who cannot drive out', () => {
+    const C = ll(59.9309, 30.361);
+    nav.signals.time = 0;
+    nav.occupancy.time = 0;
+    const sim = new TrafficSim(nav, { seed: 8, capacity: 300 });
+    sim.isVisible = (x, y, z) => Math.hypot(x - C.x, z - C.z) < 150;
+    // the first node of every way into the square is only a crossing: the streams cross further in
+    const ways = [51486, 72982, 112632, 112642].filter((de) => nav.signals.controls(de));
+    expect(ways.length).toBe(4);
+    for (const de of ways) {
+      const c = { thruN: 0, thru: [] };
+      const nx = nav.occupancy._straight(de);
+      for (let e = nx; nav.signals.inner(e) && c.thruN < 6; ) c.thru[c.thruN++] = e = nav.occupancy._straight(e);
+      expect(sim._boxNode(g.endNode(de))).toBe(false);
+      expect(sim._boxWay(c, g.endNode(de), nx)).toBe(true);
+    }
+    let inside = 0;
+    let n = 0;
+    for (let k = 0; k < 7200; k++) {
+      nav.signals.time += 0.05;
+      nav.occupancy.time += 0.05;
+      sim.setClock(13, 180, {}, 1, {});
+      sim.setArea(C.x, C.z, 400);
+      sim.setPlayer(C.x, 60, C.z, true);
+      sim.step(0.05);
+      if (k < 1200 || k % 20) continue;
+      n++;
+      for (const c of sim.cars) if (c.v < 0.3 && nav.signals.inner(c.cur.de) && Math.hypot(c.fx - C.x, c.fz - C.z) < 60) inside++;
+    }
+    const stuck = sim.stats.stuck;
+    sim.dispose();
+    expect(stuck).toBe(0);
+    expect(inside / n, 'cars standing in the middle').toBeLessThan(1.5); // (about 4, and locks, before the rule)
+  }, 60000);
+
   it('gives a new green to the next stream only when those inside are out', () => {
     const occ = nav.occupancy;
     const sig = nav.signals;

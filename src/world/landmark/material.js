@@ -46,7 +46,7 @@ export const FLOOD_CAP = Object.freeze({ wash: 0.38, spot: 1.4 });
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aCol;
 attribute vec4 aMat;
-varying vec4 vLmCol;
+centroid varying vec4 vLmCol; // or multisampling extrapolates it past the edge of a sliver: red sparks on dark bronze
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
 varying vec3 vLmPos;
@@ -68,7 +68,7 @@ uniform vec2 uLmFloodY;
 uniform float uLmFloodAxes;
 uniform float uWetness;
 uniform float uSnow;
-varying vec4 vLmCol;
+centroid varying vec4 vLmCol;
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
 varying vec3 vLmPos;
@@ -228,7 +228,7 @@ const COLOR_FRAGMENT = /* glsl */ `
   lmRough = LM_ROUGH[lmK];
   lmMetal = LM_METAL[lmK];
   lmAo = vLmCol.a;
-  lmAlbedo = lmToLinear(vLmCol.rgb);
+  lmAlbedo = lmToLinear(clamp(vLmCol.rgb, 0.0, 1.0));
   lmGrad = vec2(0.0);
   lmEmit = vec3(0.0);
   vec2 lmFw = max(fwidth(vLmUv), vec2(1e-6));
@@ -312,8 +312,9 @@ const COLOR_FRAGMENT = /* glsl */ `
     float fold = 1.0;
     // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
     // ground: light from outside the model's vertical axis and from below; walls stay evenly washed. Several
-    // statues in one model have an axis each (meta.flood.axes): then uv is the offset from it
-    if (lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8) {
+    // statues in one model have an axis each (meta.flood.axes): then uv is the offset from it. A statue of granite is
+    // plain stone or polished granite with param 1: it keeps its grain and is modelled too
+    if (lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8 || ((lmK == 1 || lmK == 2) && vLmMat.y < 0.5 && vLmMat.z > 0.5)) {
       vec2 rad = uLmFloodAxes > 0.5 && vLmMat.y < 0.5 ? vLmUv : vLmPos.xz;
       float rl = length(rad);
       vec2 out2 = rl > 0.05 ? rad / rl : vec2(0.0, 1.0);

@@ -43,7 +43,7 @@ function disc(e, n, r, sides = 12) {
  * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
  */
 
-/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[]}>} */
+/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[], gravel?: {color: string, ring: number[][]}}>} */
 export const CITY_GARDENS = {
   spb: {
     gardens: [
@@ -105,7 +105,7 @@ export const CITY_GARDENS = {
     ],
     clippedRows: ['Невский проспект'],
     // the green architecture of the Summer Garden: `works` (treillage.js) and the stretches of mapped trellis they
-    // replace, `openings` (classify.js `cutOpening`)
+    // replace, `openings` (classify.js `cutOpening`); `gravel` the colour of its paths (ground.js)
     ...gardenPlan(),
   },
 };

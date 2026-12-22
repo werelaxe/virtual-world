@@ -3,8 +3,9 @@
  * docs/style/landmarks.md §3.23 with its note "What the photographs say".
  *
  * The bridge itself (vaults, deck, piers, the cast-iron railing `RAIL.ANI`) is drawn by the bridges layer
- * (src/world/bridges/), and so is the core of each pedestal (`POST.PED_HORSE`, with its collision). This model puts on the
- * granite skin of the pedestals (one block each, no mouldings), the bronze slabs with the founder's inscription and the groups, so it replaces no OSM building.
+ * (src/world/bridges/), and so is the core of each pedestal (`POST.PED_HORSE`, with its collision). This model puts on
+ * the granite skin of the pedestals (one block each, no mouldings), the bronze slabs with the founder's inscription, the
+ * groups, and the low granite posts that break the railing over the river piers, so it replaces no OSM building.
  *
  * Where the pedestals are: the bridges layer publishes them at run time as `ctx.world.bridges.anchors('horse-tamer')`, but
  * a model is built in a worker without the bridges, so the four anchors are written below as the bridges builder computes
@@ -46,6 +47,14 @@ export const PEDESTALS = Object.freeze([
 ]);
 /** The pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_HORSE]`). */
 export const PED = Object.freeze({ top: 1.95, along: 3.05, across: 1.9 });
+/**
+ * The low granite posts that break the railing over the river piers: planar metres of the railing line of the bridges
+ * layer at the middle of each pier, and the height of the deck there (tests/landmark.klodt-groups.test.js holds them to it).
+ */
+export const PIER_POSTS = Object.freeze([
+  { e: 1535.29, n: -621.9, y: 1.05 }, { e: 1554.12, n: -626.03, y: 1.06 }, { e: 1526.0, n: -658.54, y: 1.06 }, { e: 1544.68, n: -663.29, y: 1.05 },
+]);
+const POST = { along: 0.92, across: 0.46, h: 1.12, cap: 0.13 };
 /** The bronze slab under each group, metres. */
 const SLAB = { w: 1.4, h: 0.22, d: 2.44 };
 
@@ -366,6 +375,17 @@ function pedestal(g, M, scarred) {
   }
 }
 
+/** A post over a river pier: a plain block under a cap with a sloped top, down into the deck. */
+function pierPost(g, M) {
+  const { along: d, across: w, h, cap } = POST;
+  g.mat(M.granite).box({ w, h: h - cap + 0.3, d, y: -0.3, open: 'bt' });
+  g.box({ w: w + 0.07, h: cap * 0.6, d: d + 0.07, y: h - cap });
+  if (!g.near) return;
+  const a = (w + 0.07) / 2, b = (d + 0.07) / 2, y0 = h - cap * 0.4, k = 0.05, lo = [[-a, y0, b], [a, y0, b], [a, y0, -b], [-a, y0, -b]], hi = [[-a + k, h, b - k], [a - k, h, b - k], [a - k, h, -b + k], [-a + k, h, -b + k]];
+  for (let i = 0; i < 4; i++) g.quad(lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]);
+  g.face(hi);
+}
+
 /** The bronze plaque about the shell, beside its scars (1972, architect V. A. Petrov); its words are those of the plaque. */
 function plaque(g, k, M) {
   g.push().at(PED.across / 2, 0, 0).rotY(90);
@@ -428,10 +448,19 @@ export function build(k, env) {
     }
     g.pop();
   }
+  if (env.lod !== 'far') for (const p of PIER_POSTS) {
+    g.push().at(p.n - N0, p.y, p.e - E0).rotY(RAIL_RY[p.n > N0 ? 0 : 1]);
+    pierPost(g, M);
+    g.pop();
+  }
   return g;
 }
 
+/** The turn of the two railings (north, south) in the model frame: the posts stand along them. */
+const RAIL_RY = [-12.37, -14.25];
+
 export function collision(c) {
+  for (const p of PIER_POSTS) c.box({ x: p.n - N0, z: p.e - E0, w: POST.across, d: POST.along, deg: RAIL_RY[p.n > N0 ? 0 : 1], y0: p.y - 0.3, y1: p.y + POST.h });
   for (const p of PEDESTALS) {
     const f = frameOf(p);
     // the bronze on the top of the pedestal (the pedestal itself is the bridges layer's)

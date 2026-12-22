@@ -40,7 +40,7 @@ export function joints() {
     kneeFront: { L: [0.5, 0.2, 0.85], R: [0.1, 0.2, 0.97] },
     sh: { L: q(490, 298, -0.12), R: q(414, 288, 0.12) }, el: { L: q(502, 356, -0.2), R: q(352, 278, 0.24) }, wr: { L: q(500, 388, 0.12), R: q(312, 234, 0.12) },
     foot: { L: { toe: [0.7, 0, 0.72], up: [0, 1, 0] }, R: { toe: [-0.05, 0, 1], up: [0, 1, 0] } },
-    hand: { L: { dir: [0.05, -0.15, 0.98], back: [0.8, 0.6, 0], kind: 'grip' }, R: { dir: [-0.6, 0.75, -0.2], back: [0.3, 0.5, 0.8], kind: { curl: [[30, 40, 25], [34, 44, 26], [38, 48, 28], [42, 50, 30]], thumb: [[0.75, 0.62, -0.3], [0.4, 0.75, -0.5], [0.1, 0.8, -0.55]] } } },
+    hand: { L: { dir: [0.05, -0.15, 0.98], back: [0.8, 0.6, 0], kind: 'grip' }, R: { dir: [-0.6, 0.75, -0.2], back: [0.3, 0.5, 0.8], kind: 'grip' } },
     head: { at: q(449, 236, 0.04), look: [-0.82, 0.12, 0.55], up: [0.1, 0.99, 0.05], hair: { seed: 211, n: 190, wind: [0.4, -0.5, -0.4], len: 0.055 } },
   };
 }
@@ -63,6 +63,6 @@ function chlamys(y, j) {
 export function build() {
   const h = marble(horse(pose())), j = joints(), y = man(j), hv = hooves(h, { shod: false });
   const side = (X, Y, d = 0) => { const v = SIDE.at((1283.1 - 360 + X / 2.2446) * 2, (784.1 - 760 + Y / 2.2446) * 2, 0.68 + d); return m(v); };
-  const beast = add(skin(h, { veins: 0.75, folds: 0.4 }), [...Object.values(hv).map((v) => [v.field, 0.008]), [mane(h, 1, 1), 0.012], [tail(side), 0.016]]);
+  const beast = add(skin(h, { veins: 0.3, folds: 0.4 }), [...Object.values(hv).map((v) => [v.field, 0.008]), [mane(h, 1, 1), 0.012], [tail(side), 0.016]]);
   return ground(0.004, beast, y.field, chlamys(y, j), cuirass([j.el.L[0] + 0.12, 0, -0.14], [0.97, 0, 0.24], 1.54, [-0.04, 1, 0.02]), pillar([D, 0, 0.17], { w: 0.46, d: 0.42, h: 1.36, stub: 0.12 }));
 }

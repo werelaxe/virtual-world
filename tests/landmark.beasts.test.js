@@ -481,7 +481,8 @@ describe('beast models', () => {
         const axes = new Set();
         let far = 0, lit = 0;
         for (let i = 0; i < aMat.length / 4; i++) {
-          if (!LIT.includes(aMat[i * 4]) || aMat[i * 4 + 1] || !aMat[i * 4 + 3]) continue;
+          const carved = aMat[i * 4 + 2] === 1 && [k.KIND.stone, k.KIND.polished].includes(aMat[i * 4]);
+          if (!(LIT.includes(aMat[i * 4]) || carved) || aMat[i * 4 + 1] || !aMat[i * 4 + 3]) continue;
           lit++;
           if (Math.hypot(uv[i * 2], uv[i * 2 + 1]) > 3.4) far++;
           axes.add(`${Math.round((position[i * 3] - uv[i * 2]) * 10)},${Math.round((position[i * 3 + 2] - uv[i * 2 + 1]) * 10)}`);

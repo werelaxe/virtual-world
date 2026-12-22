@@ -29,7 +29,7 @@ uniform vec4 uRect;     // minX, minZ, 1 / extent, 1 / extent
 uniform float uTime;
 uniform float uLife;
 varying vec2 vUv;
-varying vec3 vAge;      // age / life, strength, core radius / radius
+varying vec4 vAge;      // age / life, strength, core radius / radius, share of one ring
 void main() {
   float age = uTime - aPuff.z;
   float t = age / uLife;
@@ -37,7 +37,9 @@ void main() {
   float radius = aPuff.w * 0.5 + min(0.354 * aPuff2.x * age, 40.0) + 0.25 * age;
   if (t < 0.0 || t > 1.0) radius = 0.0;
   vUv = position.xy;
-  vAge = vec3(t, aPuff2.y, core / max(radius, 0.01));
+  // the rings of a chain of puffs lie over each other, the more of them the wider they are: each gives its share,
+  // or a fast boat drags a grey sheet behind it instead of two arms
+  vAge = vec4(t, aPuff2.y, core / max(radius, 0.01), clamp(1.6 * aPuff.w / max(radius, 0.01), 0.0, 1.0));
   vec2 p = (aPuff.xy + position.xy * radius - uRect.xy) * uRect.zw;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -45,18 +47,18 @@ void main() {
 
 const FRAG = /* glsl */ `
 varying vec2 vUv;
-varying vec3 vAge;
+varying vec4 vAge;
 void main() {
   float d = length(vUv);
   if (d > 1.0) discard;
   float t = vAge.x;
   float fade = (1.0 - t) * (1.0 - t);
   // churned water behind the stern: strong and short-lived
-  float core = (1.0 - smoothstep(0.0, vAge.z, d)) * exp(-t * 9.0);
+  float core = (1.0 - smoothstep(0.0, vAge.z, d)) * exp(-t * 6.5);
   // the widening edge of the V
-  float ring = smoothstep(0.62, 0.88, d) * (1.0 - smoothstep(0.9, 1.0, d)) * fade;
+  float ring = smoothstep(0.62, 0.88, d) * (1.0 - smoothstep(0.9, 1.0, d)) * fade * vAge.w;
   float s = vAge.y;
-  gl_FragColor = vec4(s * (core * 0.6 + ring * 0.5), s * (core * 0.5 + ring * 0.07 * (1.0 - t)), 0.0, 1.0);
+  gl_FragColor = vec4(s * (core * 0.6 + ring * 0.5), s * (core * 0.5 + ring * 0.09 * (1.0 - t)), 0.0, 1.0);
 }
 `;
 

@@ -8,19 +8,23 @@
  *   drawSculpt(g, env, 'lion-bridge', …);
  *   ownLight(g, from);
  *
- * With `axes: true` every part of the model in one of these four kinds needs the call, small ones included; a part with
+ * A beast of granite takes `k.mat(KIND.stone | KIND.polished, hex, { param: 1 })`: it keeps the grain of the stone and is
+ * modelled like marble. With `axes: true` every part of the model in one of these kinds needs the call, small ones included; a part with
  * a pattern keeps its uv (the shader does not read an offset there).
  */
 import { KIND } from '../../mats.js';
 
 const LIT = [KIND.marble, KIND.bronze, KIND.patina, KIND.gold];
+const STONE = [KIND.stone, KIND.polished];
+
+/** Does the shader read the uv of vertex `i` as an offset? (A plain stone does with param 1 = carved.) */
+const own = (mt, i) => !mt[i * 4 + 1] && (LIT.includes(mt[i * 4]) || (mt[i * 4 + 2] === 1 && STONE.includes(mt[i * 4])));
 
 /** Light what was drawn since vertex `from` from round the middle of its own plan. */
 export function ownLight(g, from) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  const own = (i) => LIT.includes(g.mt[i * 4]) && !g.mt[i * 4 + 1];
   for (let i = from; i < g.nv; i++) {
-    if (!own(i)) continue;
+    if (!own(g.mt, i)) continue;
     const x = g.pos[i * 3], z = g.pos[i * 3 + 2];
     x0 = Math.min(x0, x);
     x1 = Math.max(x1, x);
@@ -30,7 +34,7 @@ export function ownLight(g, from) {
   if (!(x1 >= x0)) return;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   for (let i = from; i < g.nv; i++) {
-    if (!own(i)) continue;
+    if (!own(g.mt, i)) continue;
     g.uvs[i * 2] = g.pos[i * 3] - cx;
     g.uvs[i * 2 + 1] = g.pos[i * 3 + 2] - cz;
   }

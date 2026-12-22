@@ -23,6 +23,8 @@ export const meta = {
   ground: 'curb',
   radius: 12,
   height: 10.4,
+  nearTo: 90, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 340,
   clear: [{ x: 0, z: -1.5, r: 9.5, props: true, barriers: true }],
   flood: { color: '#FFE2B8', strength: 1.15 },
   studio: { detail: [0, 7.8, -0.5, 9, 60, 4] },

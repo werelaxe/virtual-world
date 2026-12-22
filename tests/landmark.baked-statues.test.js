@@ -699,6 +699,36 @@ describe('the landmark system', () => {
     expect(trisShown()).toBeGreaterThan(5000);
   }, 20000);
 
+  it('several sculpts in one model: those that arrive late are shown though one cannot be had', async () => {
+    const pair = await import('../src/cities/spb/landmarks/shi-tsza.js');
+    const names = pair.sculpts({ lod: 'near', quality: 1 }).map((f) => f.name);
+    expect(names).toHaveLength(2);
+    only.mockImplementationOnce(async () => [{ id: 'shi-tsza', meta: pair.meta, sidecar: null, hasCollision: false, sculpts: pair.sculpts }]);
+    const wait = [];
+    // the first is not on the server, the second is on a slow line
+    disk = (path, real) => (path.includes(names[0]) ? Promise.reject(new Error('HTTP 404')) : new Promise((r) => wait.push(() => r(real()))));
+    await start();
+    const it = () => ctx.world.landmarks.get('shi-tsza');
+    const c = ctx.camera, { x, z } = it();
+    c.position.set(x, 1.7, z + 7);
+    c.lookAt(x, 1.7, z);
+    c.updateMatrixWorld();
+    await until(() => it().shown === 'near' && stats().missing > 0);
+    const kit = it().nearTris;
+    while (wait.length || stats().loading) {
+      while (wait.length) wait.shift()();
+      await run(1);
+    }
+    await until(() => it().nearTris !== kit);
+    const one = decodeSculpt(gunzipSync(readFileSync(fileURLToPath(pair.sculpts({ lod: 'near', quality: 1 })[1].url)))).triangles;
+    expect(it().nearTris).toBeGreaterThan(one);
+    expect(stats().missing).toBeGreaterThan(0);
+    // and it is not built over and over while the first stays away
+    const builds = stats().builds;
+    await run(60);
+    expect(stats().builds).toBeLessThanOrEqual(builds + 1); // the mid level may still have been on its way
+  }, 30000);
+
   it('takes files that the host has inflated on the way', async () => {
     disk = async (path) => gunzipSync(readFileSync(new URL(path)));
     await start();

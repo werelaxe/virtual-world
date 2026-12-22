@@ -91,6 +91,17 @@ export function chainPath(m, d, lat, sag, n) {
 }
 
 /**
+ * Roadway of the humped plank deck between two pedestals, `t` from 0 at `fa` to 1 at `fb`: level with their feet at the
+ * ends, `mid` half-way (`buildBridges` draws a smooth hump, not a parabola).
+ * @param {{y: number}} fa @param {{y: number}} fb frames of the pedestal tops @param {number} top height of a pedestal
+ * @param {number} mid roadway y half-way
+ */
+export function humpDeck(fa, fb, top, mid) {
+  const a = fa.y - top, b = fb.y - top;
+  return (t) => a + (b - a) * t + (mid - (a + b) / 2) * Math.sin(Math.PI * t) ** 2;
+}
+
+/**
  * The two chains of one side of a chain bridge, from the mouths of the sculptures at both ends down to the deck
  * beam a fraction `reach` of the way between the pedestals.
  * @param {Object} o `{ fa, fb, mouth: [lx, ly, lz] (sculpture frame), out: [x, z], step, deck(t), reach, sag }`

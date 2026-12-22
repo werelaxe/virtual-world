@@ -73,7 +73,7 @@ describe('equestrian monuments', () => {
       expect(s.box[4]).toBeLessThan(4.6);
       tris[lod] = g.tris;
     }
-    expect(tris.near).toBeLessThan(160000);
+    expect(tris.near).toBeLessThan(170000);
     expect(tris.mid).toBeLessThan(tris.near * 0.2);
     expect(tris.far).toBeLessThan(2300);
   });

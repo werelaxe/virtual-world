@@ -71,7 +71,8 @@ export const RAILINGS = Object.freeze({
   [RAIL.SOV]: { post: POST.SOV, postW: 0.25, clear: 2.75, pitch: 3.0, ironH: 0.95, lift: 0.05, postH: 1.05 },
   [RAIL.DEF]: { post: POST.NONE, postW: 0, clear: 2.4, pitch: 2.4, ironH: 1.0, lift: 0.0, postH: 1.05 },
   [RAIL.BRG]: { post: POST.BRG, postW: 0.14, clear: 2.1, pitch: 2.24, ironH: 1.05, lift: 0.0, postH: 1.2 },
-  [RAIL.ANI]: { post: POST.BRG, postW: 0.14, clear: 2.6, pitch: 2.74, ironH: 1.2, lift: 0.0, postH: 1.35 },
+  // two panels a bay, its own pilasters between them, no posts (measured on photographs)
+  [RAIL.ANI]: { post: POST.NONE, postW: 0, clear: 3.46, pitch: 3.46, ironH: 1.05, lift: 0.0, postH: 1.05 },
   [RAIL.PAL]: { post: POST.BRG, postW: 0.14, clear: 2.4, pitch: 2.54, ironH: 1.1, lift: 0.0, postH: 1.25 },
   [RAIL.TRI]: { post: POST.BRG, postW: 0.14, clear: 2.6, pitch: 2.74, ironH: 1.15, lift: 0.0, postH: 1.3 },
   [RAIL.EGY]: { post: POST.BRG, postW: 0.14, clear: 2.0, pitch: 2.14, ironH: 1.05, lift: 0.0, postH: 1.2 },

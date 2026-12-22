@@ -87,7 +87,7 @@ export function klodtNicholas(g) {
   }
 
   if (far) C.grow = 0.075;
-  const cell = near ? 0.0545 : g.mid ? 0.105 : 0.3;
+  const cell = near ? 0.0545 : g.mid ? 0.135 : 0.3;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.7 }] : null;
   const st = [C.emit(g, { cell, H: 5, skip: ball, ao: near ? 0.17 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.56, H: 5, only: ball, ao: 0.1 }));

@@ -469,8 +469,9 @@ export function makeLook(rng, kind, w, out, o, info) {
   if (kind === KIND.POLICE) {
     const navy = hex('#1B2233');
     top = uarm = farm = hips = skirtCol = navy;
-    inner = hot ? hex('#9DB8D6') : navy;
-    if (hot || summer) top = uarm = hex('#9DB8D6');
+    inner = navy;
+    // in the light blue shirt of the summer: long sleeves, short ones on a hot day
+    if (hot || summer) top = uarm = farm = inner = hex('#9DB8D6');
     if (hot) farm = skin;
     thigh = shin = navy;
     shoes = sole = hex('#111111');

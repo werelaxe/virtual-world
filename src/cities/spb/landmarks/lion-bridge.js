@@ -7,8 +7,10 @@
  * pedestals and adds the chains out of their mouths and the two eight-sided lanterns at mid-span. It replaces no
  * OSM building.
  *
- * Pedestals: the anchors `ctx.world.bridges.anchors('lion')` as `buildBridges` computes them from the bake
- * (tests/south-west-bridges.test.js fails if they move); they stand within 2 m of the OSM sculpture nodes «Лев».
+ * Pedestals: the anchors `ctx.world.bridges.anchors('lion')` as the city computes them: `buildBridges` from the bake
+ * AND the shore field of the water system, which moves the ends of a deck by metres (without it two of the four
+ * stood 1.5 m beside their pedestals). tests/south-west-bridges.test.js fails if they move. They stand
+ * within 2 m of the OSM sculpture nodes «Лев».
  *
  * Look: four seated lions ≈ 2.2 m [K], cast iron painted white `#E8E6E0`, each pair facing across the water at
  * the other, the chains coming out of their mouths. The lion is carved offline (scripts/beasts/, recipe
@@ -21,7 +23,7 @@
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, humpDeck, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';
@@ -30,15 +32,15 @@ import lionFar from './beasts/lion-bridge.far.js';
 
 /** The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth of the axis away from the middle. */
 export const PEDESTALS = Object.freeze([
-  { e: -806.185, n: -1334.921, y: 1.554, away: -24.7 },
+  { e: -805.557, n: -1336.286, y: 1.602, away: -24.7 },
   { e: -794.295, n: -1360.774, y: 1.554, away: 155.3 },
-  { e: -808.176, n: -1335.903, y: 1.554, away: -24.28 },
+  { e: -807.555, n: -1337.279, y: 1.602, away: -24.28 },
   { e: -796.429, n: -1361.95, y: 1.554, away: 155.72 },
 ]);
 /** Pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_LION]`). */
 const PED = { top: 1.4, along: 2.0, across: 1.1 };
-/** Roadway y of the bridges layer at the pedestals and at mid-span. */
-const DECK = { end: 0.154, mid: 1.05 };
+/** Roadway y of the bridges layer half-way between the pedestals. */
+const DECK_MID = 1.05;
 /** Lion height to the top of the mane, and its shift on the pedestal that centres its footprint. */
 const H = 2.1, SHIFT = 0.1;
 /** The granite slab under a lion: the beast is 2.3 m long, longer than the pedestal of the bridges layer. */
@@ -70,10 +72,11 @@ function materials(k) {
     // white oil paint on cast iron. The `marble` kind, not `flat`: at night the shader models only the sculpture
     // kinds with its lamps; under the even wash of `flat` the lions were cream cut-outs
     white: k.mat(k.KIND.marble, '#E8E6E0'),
-    chain: k.mat(k.KIND.iron, '#5C6266'),
-    iron: k.M.iron,
+    // what stands beside the lions at night takes little of their light: the slab matches the dark pedestal under it
+    chain: k.mat(k.KIND.iron, '#5C6266', { flood: 0.3 }),
+    iron: { ...k.M.iron, aux: 25 },
     glass: k.M.lamp,
-    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 }),
+    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40, flood: 0.15 }),
   };
 }
 
@@ -121,10 +124,9 @@ export function build(k, env) {
     g.pop();
     g.pop();
   }
-  const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t);
   const step = PED.across / 2 - 0.3; // the railing runs this far outside the pedestal centres
   for (const s of sidesOf(PEDESTALS)) {
-    const fa = frames[s.a], fb = frames[s.b];
+    const fa = frames[s.a], fb = frames[s.b], deck = humpDeck(fa, fb, PED.top, DECK_MID);
     if (!g.far) {
       g.mat(M.chain);
       const beam = (t) => deck(t) - 0.12;

@@ -147,10 +147,18 @@ export const POND_KERB = {
 };
 
 /**
+ * The gravel of the garden: reddish-brown granite screenings, redder and a little darker than the ochre of the city's
+ * other park paths. Colour [S: eight Commons photographs of the fountains, the Dovecote and the Coffee House, the
+ * paths in them measured in linear light: red to green 1.6, blue to green 0.8]. `ring`: four corners round the
+ * garden, between its canal and its rivers.
+ */
+export const GRAVEL = { color: '#a07f70', ring: [[120, 12], [-150, 12], [42, -625], [171, -625]] };
+
+/**
  * The plan in planar metres (east, north) for the vegetation system: `works` (treillage.js `buildWorks`) and
  * `openings`, the stretches of mapped trellis the works replace (classify.js `cutOpening`: x0, y0, x1, y1, half
  * width, 0).
- * @returns {{works: Object[], openings: number[]}}
+ * @returns {{works: Object[], openings: number[], gravel: {color: string, ring: number[][]}}}
  */
 export function gardenPlan() {
   const frame = frameOf(GARDEN_FRAME);
@@ -185,5 +193,5 @@ export function gardenPlan() {
   for (const b of BOOTHS) works.push({ t: 'booth', ring: b.ring.map(P) });
   for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}) });
   works.push({ t: 'kerb', ring: POND_KERB.ring, run: POND_KERB.run, y: POND_KERB.y });
-  return { works, openings };
+  return { works, openings, gravel: { color: GRAVEL.color, ring: GRAVEL.ring.map(P) } };
 }

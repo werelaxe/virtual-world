@@ -8,7 +8,7 @@
  * its own skin round the core, the plain block of three rough stones with open joints of the photograph, lays the
  * sphinxes on it, stands the four obelisk lamps of 1955 behind them and replaces no OSM building.
  *
- * Pedestals: the anchors `ctx.world.bridges.anchors('sphinx')` as `buildBridges` computes them from the bake
+ * Pedestals: the anchors `ctx.world.bridges.anchors('sphinx')` as the city computes them (`buildBridges` with the shore field)
  * (tests/south-west-bridges.test.js fails if they move). The bake knows this bridge only as a narrow deck, so its
  * pedestals stand 7 to 20 m off the four OSM sculpture nodes «Сфинкс» at the true corners; the sphinxes follow
  * the pedestals, and the generic statues of the OSM nodes are cleared.

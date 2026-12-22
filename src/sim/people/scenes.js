@@ -151,7 +151,6 @@ export class Scenes {
     this._budget = 0;
     /** The act that sounds: `{ key, name, x, y, z, handle }`. */
     this._sound = null;
-    /** The fire show now (its layout) and its light. */
     /** Lights the scenes ask of the lamp light: key -> {on, h}. */
     this._glows = new Map();
     this._soundPos = { x: 0, y: 0, z: 0 };

@@ -7,9 +7,10 @@
  * layer has no part for: the chains out of the griffins' mouths down to the deck beams, and the lamps over their
  * heads. It replaces no OSM building.
  *
- * Pedestals: the anchors `ctx.world.bridges.anchors('griffin')` as `buildBridges` computes them from the bake
- * (tests/south-west-bridges.test.js fails if they move). They stand ≈ 1.7 m behind the four OSM sculpture nodes
- * «Крылатый лев», towards the banks.
+ * Pedestals: the anchors `ctx.world.bridges.anchors('griffin')` as the city computes them: `buildBridges` from the bake
+ * AND the shore field of the water system, which moves the ends of a deck by metres (without it two of the four
+ * stood 2.5 m beside their pedestals). tests/south-west-bridges.test.js fails if they move. They stand
+ * within 2 m of the OSM sculpture nodes «Крылатый лев».
  *
  * Look: the griffins sit on their haunches facing across the water at the other pair, so that the chains leave
  * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark grey-green `#3A4238` [E]; wings of
@@ -25,7 +26,7 @@
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, humpDeck, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';
@@ -39,14 +40,14 @@ import goldFar from './beasts/bank-bridge-gold.far.js';
  */
 export const PEDESTALS = Object.freeze([
   { e: 503.153, n: -752.206, y: 1.654, away: -41.99 },
-  { e: 520.323, n: -771.283, y: 1.654, away: 138.01 },
+  { e: 518.677, n: -769.454, y: 1.768, away: 138.01 },
   { e: 501.286, n: -753.731, y: 1.654, away: -41.26 },
-  { e: 518.254, n: -773.074, y: 1.654, away: 138.74 },
+  { e: 516.627, n: -771.22, y: 1.768, away: 138.74 },
 ]);
 /** Pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_GRIFFIN]`). */
 const PED = { top: 1.5, along: 1.7, across: 1.2 };
-/** Deck of the bridges layer: roadway y at the pedestals and at mid-span (the plank deck is humped). */
-const DECK = { end: 0.154, mid: 0.97 };
+/** Roadway y of the bridges layer half-way between the pedestals (the plank deck is humped). */
+const DECK_MID = 0.955;
 /** Griffin height to the crown of the head (the tips of the wings and the lamp reach 2.5 to 2.6 m), and its shift on
  * the pedestal that centres its footprint. */
 const H = 1.85, SHIFT = 0.05;
@@ -75,13 +76,15 @@ export const meta = {
 };
 
 function materials(k) {
+  // the weights of the night light: no floodlight stands here, the globes and the street lamps spill on the beasts. The
+  // slab matches the dark pedestal under it, the gold keeps its feathers (at its own 1.6 it burned out to flat yellow)
   return {
     // matte like the monument bronzes (the `bronze` kind made them shine like glazed pottery)
     iron: k.mat(k.KIND.patina, '#41463F'),
-    chain: k.mat(k.KIND.iron, '#3A3E3C'),
-    gold: k.M.gold,
+    chain: k.mat(k.KIND.iron, '#3A3E3C', { flood: 0.25 }),
+    gold: { ...k.M.gold, aux: 95 },
     glass: k.M.lamp,
-    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 }),
+    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40, flood: 0.15 }),
   };
 }
 
@@ -130,12 +133,11 @@ export function build(k, env) {
     g.mat(M.iron);
     const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
     g.push().at(0, SLAB.h, SHIFT);
-    // at night the gilded wings take the spot (the gold carries its own weight, 1.6); the dark body stays dark
+    // at night the gilded wings are the brightest; the dark body stays dark
     g.flood(0.55);
     const from = g.nv;
     let key = KEYS['bank-bridge'];
     if (drawSculpt(g, env, 'bank-bridge', { far: ironFar, height: H })) {
-      g.flood(1);
       g.mat(M.gold);
       drawSculpt(g, env, 'bank-bridge-gold', { far: goldFar, height: H });
       const [x, y, z] = key.globe;
@@ -155,8 +157,8 @@ export function build(k, env) {
   // the pedestal centres, see buildBridges)
   if (!g.far) {
     g.mat(M.chain);
-    const deck = (t) => DECK.end + (DECK.mid - DECK.end) * 4 * t * (1 - t) - 0.12;
     for (const s of sidesOf(PEDESTALS)) {
+      const road = humpDeck(frames[s.a], frames[s.b], PED.top, DECK_MID), deck = (t) => road(t) - 0.12;
       const paths = sideChains({ fa: frames[s.a], fb: frames[s.b], mouth, out: s.out, step: PED.across / 2 - 0.3 + 0.12, deck, reach: 0.3, sag: 0.16 });
       for (const p of paths) rods(g, p, { link: 1.1, r: 0.03 });
     }

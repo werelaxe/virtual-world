@@ -107,6 +107,7 @@ export class BoatSim {
     this._meteorAt = -1;
     this.landings.forEach((l) => {
       l.reserved = 0;
+      l.kept = 0;
       l.people = 0.35;
       l.slots = l.raft.map(() => 0);
     });
@@ -542,8 +543,7 @@ export class BoatSim {
     let hz = _p.hz;
     let x = _p.x;
     let z = _p.z;
-    // on a bend the straight hull lies half off the way with its middle, half with its ends: the survey saw the way
-    // itself fit under the vaults and between the walls, so what stands off it is kept least
+    // (the middle stays on the way: the survey saw it fit under the vaults there)
     if (b.lane.closed || ((b.back || b.s > h) && (b.joint || b.s < b.lane.length - h))) {
       this._at(b, b.s + h, _a);
       this._at(b, b.s - h, _b);
@@ -552,8 +552,6 @@ export class BoatSim {
       const l = Math.hypot(hx, hz) || 1;
       hx /= l;
       hz /= l;
-      x += ((_a.x + _b.x) / 2 - x) * 0.5;
-      z += ((_a.z + _b.z) / 2 - z) * 0.5;
     }
     const c = b.call;
     if (c && c.raft && (b.mode === MODE.SLIDE || b.mode === MODE.RAFT)) {
@@ -1075,7 +1073,7 @@ export class BoatSim {
     for (const c of list) {
       if (c.raft >= 0) continue;
       const l = this.landings[c.landing];
-      if (l.reserved || !this._fitsCall(b.t, l)) continue;
+      if (l.reserved || l.kept || !this._fitsCall(b.t, l)) continue;
       const a = L.ahead(b.s, c.s);
       if (a < Math.max(b.t.length * 1.6, Math.abs(c.d) * 6) + 15 || a > 2500) continue;
       const w = soon ? a : a * (0.4 + this.rng.next());
@@ -1123,9 +1121,17 @@ export class BoatSim {
     return n;
   }
 
+  /** Hold a landing for a boat that is on its way there (the player's, coming home): nobody else calls any more. */
+  keep(l, b) {
+    l.kept = b.id;
+    const o = l.reserved && l.reserved !== b.id && this.boats.find((q) => q.id === l.reserved);
+    if (o && o.mode === MODE.RUN && o.call && !o.call.done && o.lane.ahead(o.s, o.call.s) > 60) this._freeCall(o);
+  }
+
   /** A landing the player is near gets a boat: the next one that can call there, or a new one out of sight. */
   serve(l, q) {
     if (l.reserved) return this.boats.find((b) => b.id === l.reserved) || null;
+    if (l.kept) return null;
     const li = this.landings.indexOf(l);
     let best = null;
     let bd = 900;
@@ -1137,7 +1143,8 @@ export class BoatSim {
       const a = b.lane.ahead(b.s, c.s);
       if (a < 60 + b.t.length || !this._fitsCall(b.t, l)) continue;
       // the round trip of the rivers and canals is what a visitor comes for
-      const w = b.r.id.startsWith('classic') ? a : a * 2;
+      // (and from an open deck there is more to see than from under an awning)
+      const w = (b.r.id.startsWith('classic') ? a : a * 2) * (b.t.id === 'fontanka' ? 1 : 2);
       if (w > bd) continue;
       bd = w;
       best = [b, c];
@@ -1154,7 +1161,7 @@ export class BoatSim {
     const c = this.calls[r.id].find((o) => o.landing === li && o.raft < 0);
     const kinds = r.types.filter((t) => ['fontanka', 'moika', 'neva', 'launch'].includes(t));
     if (!kinds.length) return null;
-    const t = TYPES[kinds[this.rng.int(0, Math.min(1, kinds.length - 1))]];
+    const t = TYPES[kinds.includes('fontanka') ? 'fontanka' : kinds[0]];
     for (let a = 130; a < 900; a += 25) {
       const s = r.lane.wrap(c.s - a);
       r.lane.at(s, 0, _p);
@@ -1761,12 +1768,13 @@ export class BoatSim {
         // holding station: a slow drift about the place
         b.yaw += Math.sin(T * 0.021 + b.phase) * 0.05;
       }
-      if (add && d2 < WAKE_REACH * WAKE_REACH && b.v > 0.35 && b.way - b.wakeAt > 2.6 && !t.sup) {
+      if (add && d2 < WAKE_REACH * WAKE_REACH && b.v > 0.35 && b.way - b.wakeAt > clamp(b.v * 0.22, 2.2, 4) && !t.sup) {
         b.wakeAt = b.way;
         const up = t.foils ? b.lift / t.foils : 0;
         const e = t.length * (0.47 - 0.1 * up);
         const dir = b.mode === MODE.ASTERN ? -1 : 1;
-        _wake.width = t.beam * (1 - 0.35 * up);
+        // (wide enough for the puffs to run into one trail behind a small fast boat)
+        _wake.width = Math.max(t.beam * (1 - 0.35 * up), 1.75 * clamp(b.v * 0.22, 2.2, 4));
         _wake.speed = b.v;
         _wake.strength = Math.min(1, 0.28 + b.v / 6) * (1 - 0.25 * up);
         add(b.x - b.hx * e * dir, b.z - b.hz * e * dir, _wake);

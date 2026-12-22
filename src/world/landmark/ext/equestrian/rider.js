@@ -268,6 +268,18 @@ export function drawHead(g, B, o, r = 3) {
   return { hf, hu, at: (x, y, z) => add(B.off, add(S.headC, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir: (v) => mv(S.Rh, v) };
 }
 
+/** A head for the middle level in clay (skull, jaw, the knot of hair): the same points as `drawHead`, a twentieth of the triangles. */
+export function plainHead(C, B, o = {}) {
+  const S = B.S, hu = 0.063 * B.H;
+  const at = (x, y, z) => add(B.off, add(S.headC, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir = (v) => mv(S.Rh, v);
+  const ax = [dir([1, 0, 0]), dir([0, 1, 0]), dir([0, 0, 1])];
+  C.add(cone(B.p(0, 0.85, 0), at(0, -0.5, -0.1), 0.03 * B.H, 0.028 * B.H), 0.01 * B.H);
+  C.add(ell(at(0, 0.2, -0.05), [0.82 * hu, 0.88 * hu, 0.98 * hu], ax), 0.012 * B.H);
+  C.add(ell(at(0, -0.45, 0.22), [0.55 * hu, 0.55 * hu, 0.62 * hu], ax), 0.012 * B.H);
+  if (o.knot) C.add(ell(at(0, 0.1, -1.0), [0.42 * hu, 0.42 * hu, 0.42 * hu], ax), 0.01 * B.H);
+  return { hu, at, dir };
+}
+
 /**
  * Long hair round the back of a head drawn by `drawHead` (`hd`): curling locks from ear to ear, falling to the collar or
  * on the shoulders. Lengths in half heights of the head: `o.len`, `o.w`; `o.n` locks in a row, `o.rows` rows,

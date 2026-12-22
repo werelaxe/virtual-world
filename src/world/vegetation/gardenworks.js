@@ -10,8 +10,8 @@
  * (leafwall.js); planks, tufa, marble, the tiled floors of the basins are drawn the same way.
  *
  * Seasons (the fountains of the Summer Garden run from May to mid-October, landmarks.md §3.16): the water shows
- * on days `WATER_DAYS`; from late October to late April the basins are boarded over with planks (`aGw.w` = 1
- * geometry), like the statues in their cases; between the two they stand dry. The linden on the berceaux follows
+ * on days `WATER_DAYS`; from mid-November to late April the basins are boarded over with planks (`aGw.w` = 1
+ * geometry), three weeks after the statues went into their cases; between the two they stand dry. The linden on the berceaux follows
  * the hedges' calendar.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Vector4 } from 'three';
@@ -27,8 +27,11 @@ import './leafwall.js';
 
 /** First and last day of the year the fountains run (1 May .. 15 October). */
 export const WATER_DAYS = [121, 288];
-/** The basins are boarded from this day of the year to that one of the next (24 October .. 21 April). */
-export const BOARDED_DAYS = [297, 111];
+/**
+ * The basins are boarded from this day of the year to that one of the next (15 November .. 21 April): the photograph
+ * of the Crown fountain shows it dry and open among the statues' cases (up from 24 October), half the leaves down.
+ */
+export const BOARDED_DAYS = [319, 111];
 
 /** What the fountains do on a day of the year. */
 export function fountainSeason(day) {

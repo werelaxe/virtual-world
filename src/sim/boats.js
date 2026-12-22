@@ -603,7 +603,8 @@ function board(ctx, b) {
   S.rideFrom = { x: _v.x, y: _v.y, z: _v.z };
   S.rideT = 0;
   ctx.player.attachTo(S.rideObj, { x: _v.x, y: _v.y, z: _v.z }, { turn: true });
-  if (b.mode === MODE.MOORED) b.timer = Math.max(b.timer, 8);
+  // (it casts off soon: nobody likes to wait at the pier)
+  if (b.mode === MODE.MOORED) b.timer = Math.min(25, Math.max(b.timer, 8));
   toast(ctx, `Вы на борту «${nameOf(b)}». ${b.r ? b.r.label : ''}`, 'boat', 7000);
   ctx.events.emit('boats:board', { boat: b });
   return true;
@@ -638,6 +639,7 @@ function endRide(ctx, land) {
   S.hint = '';
   if (!b) return;
   b.ridden = false;
+  for (const l of S.landings) if (l.kept === b.id) l.kept = 0;
   const a = ctx.player.attachment;
   if (land && a && a.object === S.rideObj) {
     const l = b.call && b.call.landing;
@@ -687,6 +689,7 @@ function updateRide(ctx, dt) {
   if (!T.ending && !T.want && b.r && b.r.lane.closed && !b.call) {
     // once round: back to the landing it began at, or the next one where there is room
     const left = b.r.lane.length - (b.way - T.way);
+    if (T.home && left < 900) S.sim.keep(T.home, b);
     const n = left < 700 ? (left > 150 ? T.home && S.sim.stopNext(b, 900, T.home) : S.sim.stopNext(b)) : null;
     if (n) {
       T.ending = true;

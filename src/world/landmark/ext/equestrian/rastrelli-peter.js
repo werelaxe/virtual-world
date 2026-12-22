@@ -89,7 +89,7 @@ export function rastrelliPeter(g) {
   // the right hand lies round the baton, held level toward the horse's head; the left has the rein
   const batonDir = norm(B.d([0.12, 0.05, 1])), R = near ? handOf(C, B, -1, { bar: { axis: batonDir, r: S(0.0115) } }) : null, L = near ? handOf(C, B, 1, { bar: { axis: B.d([0.1, 1, 0.2]), r: S(0.006) } }) : null;
   if (far) C.grow = 0.075;
-  const cell = near ? 0.0345 : g.mid ? 0.078 : 0.225;
+  const cell = near ? 0.0345 : g.mid ? 0.1 : 0.225;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }] : null;
   const st = [C.emit(g, { cell, H: 4, skip: near ? [...ball, R.ball, L.ball] : null, ao: near ? 0.14 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.6, H: 4, only: ball, ao: 0.08 }), C.emit(g, { cell: 0.0042 * H, H: 4, only: [R.ball, L.ball], ao: 0.05 }));

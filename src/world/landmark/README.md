@@ -388,8 +388,8 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   (the `bronze` kind shines like glazed pottery on a smooth flank). A floodlight weight belongs in the material
   (`k.mat(kind, hex, { flood })` or `{ ...k.M.granitePink, aux }`): `g.mat` sets the weight, so a `g.flood` before it
   does nothing. Pale pedestals want about half the weight of the statue or they burn white; stone, paint and
-  cast iron are washed evenly at night (no modelling), so keep them low (0.2–0.6), and carve a granite beast in
-  `KIND.marble` with the colour of the granite.
+  cast iron are washed evenly at night (no modelling), so keep them low (0.2–0.6). A carved beast of granite takes
+  `param: 1` on `KIND.stone` or `KIND.polished` (no pattern): the lamps then model it like marble.
 - Several beasts in one model (a bridge, a pair at a porch): `meta.flood = { …, axes: true }`, `const from = g.nv` before
   each beast and `ownLight(g, from)` from `kit/beast/light.js` after it. Without it the lamps of §5 stand round the
   middle of the model and light the backs of beasts that look at each other. Every part in marble, bronze, patina or
@@ -600,3 +600,22 @@ To ship the next statue of the Summer Garden:
 In another model: `export const sculpts = (q) => sculptFiles('<name>', q, (n) => new URL(`./sculpts/${n}.vws`, import.meta.url))`
 (the bundler finds the files by exactly this form), `drawSculpt(g, env, '<name>', { far, height })` in `build`, and
 `nearTo`, `midTo` in `meta`.
+
+### 11.1 A sculpt from code: the horse tamers
+
+The source of a sculpt need not be a file at all. The four groups of Anichkov Bridge and the Dioscuri before the Manege
+are **clay in code** (`scripts/horse-tamers/`): signed distance fields, polygonised, then packed like any other sculpt.
+Nothing heavy is kept: the recipe names the module, and the same module always gives the same mesh.
+
+| part | what it does |
+|---|---|
+| `lib/sdf.js`, `lib/clay.js` | fields and what flesh is made of: lofts, bones, straps of muscle, veins laid on the skin, wrinkles, locks of hair |
+| `lib/horse.js`, `lib/head.js`, `lib/man.js` | a stallion and a naked athlete **posed by points read from a photograph**: the outline of the trunk, the joints |
+| `lib/tack.js`, `lib/drape.js`, `lib/antique.js` | bridle, reins, girth; cloth and skins over a body; the Roman cuirass, a chlamys, the marble post under the belly |
+| `lib/camera.js` | the camera of a photograph: `project(p)` and `at(px, py, x)`, so that a point of the picture becomes a point in space |
+| `groups/<name>.js` | one group: `pose()`, `joints()`, `build()`, and `VIEWS`, the photographs it is compared with |
+| `study.mjs` | a coarse mesh and a software render, also from the cameras of the photographs: no browser needed |
+| `bake.mjs` | the dense mesh (cell 6.5 mm, 1.5 to 1.8 million triangles) as a `.vws` for `pack-statue.mjs --source=` |
+
+The order of work: match the camera of the best photograph, read the joints off it, look at the second and the third
+view, only then hair, veins and cloth. A group takes about 5 minutes to bake and 7 to pack.

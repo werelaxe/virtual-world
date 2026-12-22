@@ -126,7 +126,7 @@ function lion(h, y, hair) {
   ], { nu: 40, nv: 30, thick: 0.05, side: 1, fold: (u, v) => 0.03 * Math.sin(u * 13) * Math.sin(Math.PI * Math.min(1, v + 0.15)) });
   let fur = union(0.02, ...parts, strip, scruff);
   // close curled wool: short tufts that lie down and back
-  const wool = (x, y, z) => { const a = noise3(x * 52, y * 36, z * 52), b = noise3(x * 88 + 5, y * 60, z * 88 + 2); return 0.0055 * a + 0.0045 * (1 - 2 * Math.abs(b)) - 0.001; };
+  const wool = (x, y, z) => { const a = noise3(x * 52, y * 36, z * 52), b = noise3(x * 88 + 5, y * 60, z * 88 + 2); return 0.0026 * a + 0.0024 * (1 - 2 * Math.abs(b)) - 0.0005; };
   fur = displace(fur, wool, 0.011, 0.03);
   // the front hem: a smooth roll over the withers
   const roll = edges.filter(Boolean);

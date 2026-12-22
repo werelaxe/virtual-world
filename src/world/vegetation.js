@@ -184,7 +184,7 @@ export default {
     this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
     this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
     this.baskets = new Baskets({ parent: this.root, shared: this.shared });
-    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
+    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land, rules.gravel) : null;
     this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null, env: ctx.env, season: this.groundSeason });
     this.works.setDistance(settings.get('vegetation.worksDistance'));
     this.works.setShadows(settings.get('vegetation.shadows'));

@@ -4,6 +4,7 @@
  *
  * - lawns (`MAT.GRASS`, `FOREST`, `WORN`) take the colour of the season (street.md §11.5): `#4C7A34` in June,
  *   yellowing in a dry August, brown-green from November to April, fresh in May;
+ * - the gravel of the garden the city's rules name (`gravel`: a colour and four corners) takes its colour;
  * - flower beds (`MAT.FLOWERBED`) are dug earth outside the season of the bedding plants (late May to the end of
  *   September, tulips in May);
  * - autumn leaves lie on lawns, earth and gravel from the first yellow of late September until they are raked
@@ -14,31 +15,63 @@
 import { Color, Vector3 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { MAT } from '../roads/surfaces.js';
+import { ROAD_COLORS } from '../palette.js';
 import { lawnColor, leafLitter, bedFlowers } from './species.js';
 
 const JUNE = lawnColor(172);
 
 /**
+ * The four sides of a convex quadrilateral (planar metres) as half-planes a, b, c: a e + b n + c is the distance
+ * inside. Without one: planes that hold nothing.
+ * @param {number[][]|null} [ring]
+ * @returns {Vector3[]}
+ */
+export function gravelEdges(ring) {
+  if (!ring || ring.length !== 4) return [0, 1, 2, 3].map(() => new Vector3(0, 0, -1));
+  let area = 0;
+  for (let k = 0; k < 4; k++) area += ring[k][0] * ring[(k + 1) % 4][1] - ring[(k + 1) % 4][0] * ring[k][1];
+  const s = area > 0 ? 1 : -1;
+  return ring.map((p, k) => {
+    const q = ring[(k + 1) % 4], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const a = (-(q[1] - p[1]) / l) * s, b = ((q[0] - p[0]) / l) * s;
+    return new Vector3(a, b, -(a * p[0] + b * p[1]));
+  });
+}
+
+/**
  * @param {import('three').Material} land
+ * @param {{color: string, ring: number[][]}|null} [gravel]
  * @returns {{update: (day: number) => void, extend: (material: import('three').Material) => Object, uniforms: Object}}
  */
-export function applyGroundSeason(land) {
+export function applyGroundSeason(land, gravel = null) {
   const uniforms = {
     uVegLawnTint: { value: new Vector3(1, 1, 1) },
     uVegLitter: { value: 0 },
     uVegBeds: { value: 1 },
+    uVegGravel: { value: new Vector3(1, 1, 1) },
+    uVegGravelEdge: { value: gravelEdges(gravel && gravel.ring) },
   };
+  if (gravel) {
+    const a = new Color(gravel.color), b = new Color(ROAD_COLORS.gravel);
+    uniforms.uVegGravel.value.set(a.r / b.r, a.g / b.g, a.b / b.b);
+  }
   const lawnMats = `vegMat == ${MAT.GRASS} || vegMat == ${MAT.FOREST} || vegMat == ${MAT.WORN}`;
   const extension = {
     id: 'vegetation-ground',
     uniforms,
-    vertexHeader: 'attribute vec4 aGround;\nuniform vec3 uVegLawnTint;',
+    vertexHeader: 'attribute vec4 aGround;\nuniform vec3 uVegLawnTint;\nuniform vec3 uVegGravel;\nuniform vec3 uVegGravelEdge[4];',
     vertex: {
       color_vertex: /* glsl */ `
       #ifdef USE_COLOR
       {
         int vegMat = int(aGround.z + 0.5);
         if (${lawnMats}) vColor.rgb *= uVegLawnTint;
+        else if (vegMat == ${MAT.GRAVEL}) {
+          vec3 vegP = (modelMatrix * vec4(position, 1.0)).xyz;
+          float vegIn = 1.0;
+          for (int k = 0; k < 4; k++) vegIn *= step(0.0, dot(uVegGravelEdge[k], vec3(vegP.x, -vegP.z, 1.0)));
+          vColor.rgb *= mix(vec3(1.0), uVegGravel, vegIn);
+        }
       }
       #endif`,
     },

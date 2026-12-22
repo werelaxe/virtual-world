@@ -11,7 +11,7 @@
  */
 import { Clay, tube, loft, cone, ell, frameTo, add, sub, mul, madd, dot, cross, norm, smooth, mix, noise3, prng } from './clay.js';
 import { sculptHorse, horseEyes } from './horse.js';
-import { seatRider, torsoOf, armOf, legOf, footOf, wrinkles, drawHead, drawHand } from './rider.js';
+import { seatRider, torsoOf, armOf, legOf, footOf, wrinkles, drawHead } from './rider.js';
 import { furMesh, strap, finishOf } from './dress.js';
 
 /** Withers of the horse, height of the standing rider (metres). */
@@ -37,7 +37,7 @@ export function trubetskoy(g) {
   }
   const B = seatRider(C, K, {
     H, build: 'heroic', up: -0.02, fwd: -0.07,
-    pose: { armR: { to: [-0.15, 0.535, 0.06], pole: [-1, 0.1, -0.6] }, armL: { to: [0.03, 0.6, 0.17], pole: [0.9, -0.35, -0.2] }, look: -8, bow: 2, lean: -1, twist: 0 },
+    pose: { armR: { to: [-0.19, 0.522, 0.115], pole: [-1, 0.15, -0.75] }, armL: { to: [0.03, 0.6, 0.17], pole: [0.9, -0.35, -0.2] }, look: -8, bow: 2, lean: -1, twist: 0 },
     handR: 'fist', handL: 'fist',
     legR: { a: 50, b: 0, toe: 2, out: 10, gap: -0.02, in: -6 }, legL: { a: 50, b: 0, toe: 2, out: 10, gap: -0.02, in: -6 },
   });
@@ -51,7 +51,7 @@ export function trubetskoy(g) {
     C.add(ell(madd(A.sh, [0, 1, 0], S(0.004)), [S(0.058), S(0.05), S(0.056)]), S(0.05));
     armOf(C, B, s, { t: 0.013, to: 2, fat: 0.98 });
     const fd = norm(sub(A.wr, A.el));
-    C.add(cone(madd(A.wr, fd, -S(0.03)), madd(A.wr, fd, S(0.0)), S(0.036), S(0.037)), S(0.002));
+    C.add(cone(madd(A.wr, fd, -S(0.066)), madd(A.wr, fd, -S(0.004)), S(0.0425), S(0.0385)), S(0.003)); // a broad stiff cuff
     legOf(C, B, s, { t: [0.028, 0.02, 0.012, 0.016], fat: 1.08, hipIn: 0.0, k: 0.03 });
     // the trousers bag over the top of the boot
     const sh = norm(sub(L.ankle, L.knee)), th = norm(sub(L.knee, L.hip)), kn = L.knee;
@@ -63,8 +63,8 @@ export function trubetskoy(g) {
     if (far) continue;
     wrinkles(C, madd(L.ankle, sh, -S(0.085)), madd(L.ankle, sh, -S(0.012)), (t) => S(mix(0.04, 0.031, t)), near ? 6 : 3, S(0.008), { seed: 3 + s, slant: 0.35 });
     if (!near) continue;
-    wrinkles(C, madd(A.sh, norm(sub(A.el, A.sh)), S(0.03)), madd(A.el, norm(sub(A.el, A.sh)), S(0.01)), () => S(0.046), 7, S(0.007), { seed: 13 + s, slant: 1.4 });
-    wrinkles(C, madd(A.el, fd, S(0.01)), madd(A.wr, fd, -S(0.03)), (t) => S(mix(0.046, 0.034, t)), 4, S(0.0045), { seed: 17 + s, slant: 1.2 });
+    wrinkles(C, madd(A.sh, norm(sub(A.el, A.sh)), S(0.03)), madd(A.el, norm(sub(A.el, A.sh)), S(0.01)), () => S(0.048), 5, S(0.0065), { seed: 13 + s, slant: 2.6 });
+    wrinkles(C, madd(A.el, fd, S(0.005)), madd(A.wr, fd, -S(0.07)), (t) => S(mix(0.046, 0.041, t)), 3, S(0.005), { seed: 17 + s, slant: 2.2 });
     wrinkles(C, madd(L.hip, th, S(0.05)), madd(kn, th, S(0.01)), () => S(0.076), 7, S(0.008), { seed: 23 + s, slant: 1.2, at: s > 0 ? 1.4 : -1.4 });
     // the cloth of the knee is gathered into the boot: hard folds from the thigh to the rim, no two alike
     const rnd = prng(61 + s), [X, Y] = frameTo(sh, th);
@@ -100,6 +100,7 @@ export function trubetskoy(g) {
     const [X, U] = frameTo(sd, [1, 0, 0]);
     C.add(loft([[0, 0.02], [0.3, 0.02], [0.62, 0.018], [0.86, 0.015]].map(([a, w]) => ({ c: madd(madd(sb, sd, a), U, -0.05 * a * a), u: U, s: X, rs: w, ru: 0.011 })), {}), 0.004);
   }
+  if (!far) for (const s of [-1, 1]) fist(C, B, s, near);
   /* the skirt of the tunic breaks into folds over the thighs */
   if (near) {
     const c = B.p(0, 0.535, 0);
@@ -117,8 +118,8 @@ export function trubetskoy(g) {
   }
   if (far) C.grow = 0.055;
 
-  const cell = near ? 0.0245 : g.mid ? 0.065 : 0.178;
-  const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }] : null;
+  const cell = near ? 0.0245 : g.mid ? 0.08 : 0.178;
+  const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }, ...[-1, 1].map((s) => ({ c: madd(B.arm[s].wr, norm(sub(B.arm[s].wr, B.arm[s].el)), S(0.036)), r: S(0.052) }))] : null;
   const st = [C.emit(g, { cell, H: 3.2, skip: ball, ao: near ? 0.13 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.55, H: 3.2, only: ball, ao: 0.08 }));
   if (!far) {
@@ -134,8 +135,6 @@ export function trubetskoy(g) {
       face: { type: 'portrait', cheeks: 0.7, jawW: 1.15, noseProj: 0.95, noseW: 1.15, brow: 1.15, cheekbone: 1.0, eyeOpen: 0.85 },
     }, near ? 3 : 1);
     papakha(g, F, hd, near);
-    drawHand(g, B, -1, 'fist', near ? 3 : 1);
-    drawHand(g, B, 1, 'fist', near ? 3 : 1);
   } else {
     g.push().at(...B.p(0, 0.94, 0.005));
     g.box({ w: S(0.085), h: S(0.15), d: S(0.095), y: -S(0.075) });
@@ -146,13 +145,28 @@ export function trubetskoy(g) {
   return { K, B, C, st };
 }
 
+/** A heavy gloved fist in clay: the back of the hand, four bent fingers, the thumb across them. */
+function fist(C, B, s, near) {
+  const S = (v) => v * B.H, A = B.arm[s], D = norm(sub(A.wr, A.el));
+  // the back of the hand looks out and up
+  const [X, N] = frameTo(D, norm([s * 0.75, 0.55, 0.35]));
+  const at = (d, n, x) => madd(madd(madd(A.wr, D, S(d)), N, S(n)), X, S(x));
+  C.add(loft([[-0.01, 0.02, 0.019], [0.02, 0.027, 0.02], [0.044, 0.03, 0.02], [0.056, 0.027, 0.017]].map(([d, w, t]) => ({ c: at(d, -0.002, 0), u: N, s: X, rs: S(w), ru: S(t), n: 2.6 })), { capA: S(0.004), capB: S(0.008) }), S(0.006));
+  if (!near) return;
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.0145, r = S(i === 0 || i === 3 ? 0.0075 : 0.0082);
+    C.add(tube([at(0.046, 0.01, x), at(0.062, 0.006, x), at(0.064, -0.012, x * 0.96), at(0.046, -0.021, x * 0.92)], [r, r * 1.08, r, r * 0.9], { sub: 2 }), S(0.0025));
+  }
+  for (const q of [-1, 1]) if (q === s) C.add(tube([at(0.014, -0.006, q * -0.026), at(0.034, -0.02, q * -0.03), at(0.052, -0.025, q * -0.014)], [S(0.0095), S(0.009), S(0.0075)], { sub: 2 }), S(0.003));
+}
+
 /** The strap from the right shoulder, the two cords of the aiguillette, the seam of the tunic with its hooks. */
 function belts(g, F, C, B) {
   const S = (v) => v * B.H, P = (L) => L.map((q) => B.p(...q));
   strap(g, F, C, P([[-0.06, 0.84, -0.045], [-0.066, 0.85, 0.0], [-0.066, 0.8, 0.085], [-0.045, 0.74, 0.118], [0.0, 0.68, 0.128], [0.05, 0.63, 0.122], [0.1, 0.59, 0.09]]), S(0.02), S(0.004), { n: 26 });
   for (const e of [0, 1]) strap(g, F, C, P([[-0.115, 0.83, 0.01], [-0.1, 0.785 - e * 0.02, 0.08], [-0.06, 0.755 - e * 0.028, 0.115], [-0.015, 0.76 - e * 0.022, 0.12], [0.03, 0.8 - e * 0.012, 0.1]]), S(0.009), S(0.006), { n: 20 });
   // the shoulder boards and the edge of the collar
-  for (const s of [-1, 1]) strap(g, F, C, P([[s * 0.05, 0.87, -0.004], [s * 0.085, 0.86, -0.004], [s * 0.128, 0.835, -0.002]]), S(0.036), S(0.006), { n: 8 });
+  for (const s of [-1, 1]) strap(g, F, C, P([[s * 0.052, 0.87, 0.0], [s * 0.085, 0.86, 0.0], [s * 0.116, 0.84, 0.0]]), S(0.026), S(0.006), { n: 8, sink: 0.2 });
   const ring = [];
   for (let i = 0; i <= 14; i++) ring.push(B.p(0.047 * Math.sin((i / 14) * 6.2832), 0.858 + 0.008 * Math.cos((i / 14) * 6.2832), 0.002 + 0.047 * Math.cos((i / 14) * 6.2832)));
   strap(g, F, C, ring, S(0.012), S(0.004), { n: 26 });
@@ -254,10 +268,15 @@ function tack(g, F, C, K, B) {
       for (let i = 0; i <= 12; i++) {
         let p = [0, 1, 2].map((k) => mix(ring[k], hand[k], i / 12));
         p = madd(p, [0, -1, 0], (0.05 + 0.05 * off) * Math.sin((i / 12) * Math.PI));
-        if (i < 12) for (let it = 0; it < 40 && C.at(p[0], p[1], p[2]) < 0.014; it++) p = add(p, [s * 0.018, 0.002, 0]);
+        if (i < 12) for (let it = 0; it < 40 && C.at(p[0], p[1], p[2]) < 0.014; it++) p = add(p, i > 7 ? [s * 0.009, 0.016, 0.004] : [s * 0.018, 0.002, 0]); // round the neck, then over the sheepskin
         rein.push(p);
       }
-      for (let it = 0; it < 4; it++) for (let i = 1; i < 12; i++) if (Math.abs(rein[i][0]) < Math.abs((rein[i - 1][0] + rein[i + 1][0]) / 2)) rein[i][0] = (rein[i - 1][0] + rein[i + 1][0]) / 2;
+      for (let it = 0; it < 8; it++) for (let i = 1; i < 12; i++) {
+        // drawn taut over the hide
+        rein[i] = [0, 1, 2].map((q) => rein[i][q] * 0.4 + (rein[i - 1][q] + rein[i + 1][q]) * 0.3);
+        const v = C.at(rein[i][0], rein[i][1], rein[i][2]);
+        if (v < 0.016) rein[i] = madd(rein[i], C.normal(rein[i], 0.05), 0.016 - v);
+      }
       strap(g, F, null, rein, 0.026, 0.009, { free: true, up: [s, 0.35, 0], n: 30 });
     }
     // the stirrup under the boot and its leather

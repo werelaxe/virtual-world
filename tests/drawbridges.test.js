@@ -14,7 +14,7 @@ import {
 import { buildLeaf, barrierLines, lampStations, drawStyle, END_POST, PIT_WALL } from '../src/world/bridges/leaf.js';
 import { buildBridges, tableSpans } from '../src/world/bridges/build.js';
 import { wholeDeck, bridgeStyle } from '../src/world/bridges/types.js';
-import { clipRingToConvex, moveWalker, SLIDE_FROM } from '../src/world/bridges/leaves.js';
+import { DrawBridges, clipRingToConvex, moveWalker, SLIDE_FROM } from '../src/world/bridges/leaves.js';
 import { drawUniforms, leafCarryExt, gapCutExt, leafPointUniforms, LEAF_POINT_GLSL, MAX_CARRIED, MAX_GAPS } from '../src/world/bridges/leafShader.js';
 import { leaf as leafTask } from '../src/workers/tasks/drawbridge.js';
 import { deckProfile } from '../src/world/bridges.js';
@@ -687,6 +687,20 @@ describe('runtime helpers', () => {
     LL.setMask(null);
     LL.update(cam, [{ lights, rays: null }], 1);
     expect(LL.stats.lights0).toBe(2);
+  });
+
+  it('sounds the warning for half a minute as the barriers close and before the rise, not for five minutes', () => {
+    const bell = (time, dayOfYear = JULY) => {
+      const env = { time, dayOfYear };
+      return drawClosed('Дворцовый мост', time, dayOfYear) && DrawBridges.prototype._bellNow.call({ ctx: { env } }, 'Дворцовый мост');
+    };
+    const at = (m, s) => 1 + m / 60 + s / 3600;
+    expect(bell(at(4, 50))).toBe(false);
+    expect(bell(at(5, 10))).toBe(true);
+    expect(bell(at(6, 0))).toBe(false);
+    expect(bell(at(9, 0))).toBe(false);
+    expect(bell(at(9, 45))).toBe(true);
+    expect(bell(at(5, 10), 20), 'no opening in January').toBe(false);
   });
 
   it('turns the lanterns that stand on a leaf with it in the glow sprites', () => {

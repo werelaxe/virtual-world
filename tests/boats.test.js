@@ -197,6 +197,18 @@ describe('vessel models (life.md 8.1)', () => {
       expect(m.ride[1], id).toBeLessThan(TYPES[id].height);
     }
     expect(model('taxi').rideSeat).toBeGreaterThan(0);
+    // where the player sits nobody else does: the place under him and the one after it stay empty (batch.js)
+    for (const id of ['fontanka', 'moika', 'launch', 'runabout', 'rib', 'taxi', 'neva']) {
+      const m = model(id);
+      expect(m.rideSeat, id).toBeGreaterThan(0);
+      let near = Infinity;
+      for (let v = 0; v < m.aux.length / 2; v++) {
+        const n = m.aux[v * 2 + 1];
+        if (m.aux[v * 2] < PERSON_FROM || n === 0 || n === m.rideSeat || n === m.rideSeat + 1) continue;
+        near = Math.min(near, Math.hypot(m.position[v * 3] - m.ride[0], m.position[v * 3 + 1] - m.ride[1], m.position[v * 3 + 2] - m.ride[2]));
+      }
+      expect(near, id).toBeGreaterThan(0.3);
+    }
   });
 });
 
@@ -467,6 +479,13 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     expect(n).toBeTruthy();
     expect(b.mode).toBe(MODE.MOORED);
     expect(Math.hypot(b.x - n.landing.x, b.z - n.landing.z)).toBeLessThan(12);
+    // the landing it comes home to is held for it: whoever was on the way there looks for another, nobody new is sent
+    const o = s.boats.find((q) => q !== b && q.id === l.reserved);
+    s.keep(l, b);
+    if (o && o.mode === MODE.RUN && !(o.call && o.call.done)) expect(l.reserved === 0 || o.lane.ahead(o.s, o.call.s) <= 60).toBe(true);
+    l.reserved = 0;
+    expect(s.serve(l, q)).toBe(null);
+    l.kept = 0;
   }, 120000);
 });
 

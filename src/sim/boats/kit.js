@@ -319,7 +319,20 @@ export class Soup {
   lamp(code, x, y, z, s = 0.14) {
     const keep = [this.rgb, this.code, this.param];
     this.set(code === CODE.RED ? 0xaa1111 : code === CODE.GREEN ? 0x118833 : code === CODE.BULB ? 0xffd890 : 0xf4f4f0, code);
-    if (s > 0) this.cbox(x, y, z, s, s * 1.3, s);
+    if (code === CODE.BULB && s > 0) {
+      // a glass bulb on its socket: it hangs a hand above the heads
+      const rings = [[0.75, 0.3], [0.2, 0.62], [-0.35, 0.68], [-0.8, 0.34], [-0.95, 0.02]];
+      const ids = rings.map(([h, q]) => [0, 1, 2, 3, 4, 5].map((k) => {
+        const a = (k * Math.PI) / 3;
+        const l = Math.hypot(0.8, h + 0.1);
+        return this.vertex(x + Math.cos(a) * q * s, y + h * s, z + Math.sin(a) * q * s, (Math.cos(a) * 0.8) / l, (h + 0.1) / l, (Math.sin(a) * 0.8) / l, 0xffd890, code, 0);
+      }));
+      for (let i = 1; i < ids.length; i++) for (let k = 0; k < 6; k++) {
+        const n = (k + 1) % 6;
+        this.index(ids[i][k], ids[i - 1][k], ids[i - 1][n]);
+        this.index(ids[i][k], ids[i - 1][n], ids[i][n]);
+      }
+    } else if (s > 0) this.cbox(x, y, z, s, s * 1.3, s);
     this.lights.push(x, y + s * 0.2, z, code === CODE.RED ? 0 : code === CODE.GREEN ? 1 : code === CODE.WHITE ? 2 : 3);
     [this.rgb, this.code, this.param] = keep;
   }

@@ -92,7 +92,7 @@ vec3 transformed = vec3(position);
   if (aux.x > ${PERSON_FROM - 0.5} && aux.y < ${CREW - 0.5}) {
     float occ = fract(bd.w);
     float hidden = floor(floor(bd.w) / 16.0);
-    bool gone = vbHash(aux.y, seed) > occ || abs(aux.y - hidden) < 0.5;
+    bool gone = vbHash(aux.y, seed) > occ || hidden > 0.5 && (abs(aux.y - hidden) < 0.5 || abs(aux.y - hidden - 1.0) < 0.5);
     if (${is(CODE.BLANKET)}) gone = gone || mod(floor(bd.w / 8.0), 2.0) < 0.5 || vbHash(aux.y + 7.0, seed) > 0.55;
     if (gone) transformed = vec3(0.0, -30.0, 0.0);
   }
@@ -109,7 +109,7 @@ const v3 = (hex) => {
 /** What people wear on the water: light summer things, denim, windbreakers (life.md 8.1, 3.4). */
 const TOPS = [0xe6e2d8, 0x2b3547, 0x6f7f92, 0xb9a88e, 0x8c2f33, 0x3c4a3a, 0xc9ccd0, 0x1f2124, 0x4f78a8, 0xc48a3a, 0x7d6b86, 0xd9c7b8];
 const LEGS = [0x2f3f58, 0x23262b, 0x8b8272, 0x46566e, 0x5c5348, 0xb8ad98];
-const HAIRS = [0x2a1d14, 0x4a3323, 0x7a5a38, 0xb08d5a, 0x17130f, 0x8d8880];
+const HAIRS = [0x2a1d14, 0x4a3323, 0x6e5238, 0xa28a68, 0x17130f, 0x8d8880];
 
 const COLOR_VERTEX = /* glsl */ `
 vColor = vec4(color.rgb * color.rgb, 1.0);
@@ -119,6 +119,8 @@ vColor = vec4(color.rgb * color.rgb, 1.0);
   vBData = bd; vBCode = aux.x; vBUv = buv; vBLocal = position;
   // y: inside a lit saloon
   vBWho = vec2(vbHash(aux.y + 3.0, seed), (buv.x > 0.995 && buv.y > 0.995 && (aux.x < 0.5 || aux.x > 11.5) && !(${is(CODE.BLANKET)})) ? 1.0 : 0.0);
+  // the cloth from below: daylight comes through it
+  if (${is(CODE.CLOTH)}) vBWho.y = clamp(-normal.y, 0.0, 1.0);
   if (${is(CODE.HULL)} || ${is(CODE.NAME)}) vColor.rgb = vbUnpack(bd.x);
   if (${is(CODE.BAND)} || ${is(CODE.CLOTH)}) vColor.rgb *= vbUnpack(bd.y);
   if (${is(CODE.TOP)}) {
@@ -139,6 +141,11 @@ uniform float uNight;
 uniform float uWetness;
 uniform float uTime;
 uniform sampler2D uBoatNames;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uAmbientSky;
+uniform float uAmbientIntensity;
 varying float vBCode;
 varying vec2 vBUv;
 varying vec4 vBData;
@@ -250,7 +257,11 @@ vec3 vbEmit = vec3(0.0);
     } else diffuseColor.rgb = vBWho.x < 0.78 ? vec3(0.27, 0.27, 0.28) : vec3(0.09, 0.14, 0.24);
   }
   // under the lamps: the inside of a lit saloon, the deck under a string of bulbs
-  if (vBWho.y > 0.5) vbEmit += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * saloon * dusk * 0.85;
+  if (code > 13.5 && code < 14.5) {
+    vec3 through = mix(diffuseColor.rgb, sqrt(max(diffuseColor.rgb, vec3(0.0))), 0.22);
+    vbEmit += through * vBWho.y * (uSunColor * uSunIntensity * max(uSunDir.y, 0.0) * 0.14 + uAmbientSky * uAmbientIntensity * 0.12);
+    vbEmit += through * vBWho.y * vec3(1.0, 0.72, 0.42) * bulbs * dusk * 0.2;
+  } else if (vBWho.y > 0.5) vbEmit += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * saloon * dusk * 0.85;
   else if (code > 12.5 && code < 14.5 || code > 15.5) vbEmit += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * bulbs * dusk * 0.16;
   if (code > 0.5 && code < 2.5 || code > 15.5 && code < 16.5) vbRough *= 1.0 - 0.45 * uWetness;
 }
@@ -334,7 +345,7 @@ function geometryOf(m) {
  * @typedef {Object} BoatLook
  * @property {number} hull sRGB hex @property {number} band sRGB hex @property {number} name index 0..31
  * @property {number} seed 0..1023 @property {number} bits BITS @property {number} occupancy 0..1
- * @property {number} [hiddenSeat] a seat left empty (the player's)
+ * @property {number} [hiddenSeat] a seat left empty with the one after it (the player's, and room for his elbows)
  */
 
 export class BoatBatch {
@@ -357,7 +368,7 @@ export class BoatBatch {
     }
     const u = ctx.env.uniforms;
     this.names = makeNameAtlas(opts.names || []);
-    const shared = { uTime: u.uTime, uNight: u.uNight, uWetness: u.uWetness, uBoatNames: { value: this.names } };
+    const shared = { uTime: u.uTime, uNight: u.uNight, uWetness: u.uWetness, uBoatNames: { value: this.names }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uSunIntensity: u.uSunIntensity, uAmbientSky: u.uAmbientSky, uAmbientIntensity: u.uAmbientIntensity };
     const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, vertexColors: true });
     extendMaterial(mat, {
       id: 'boats',
@@ -591,11 +602,6 @@ export class BoatBatch {
       this.mesh.setColorAt(id, L);
       if (r.pane >= 0) this.glass.setColorAt(r.pane, L);
     }
-  }
-
-  /** Matrix of an instance (for attaching the player). */
-  matrixOf(id, out) {
-    return this.mesh.getMatrixAt(id, out);
   }
 
   /** Start filling the night glow. */

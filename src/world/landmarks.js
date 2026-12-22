@@ -338,10 +338,14 @@ class Level {
     this.matOpts = null;
     /** The season of the model it was built for (`seasonKey`; -1: none). */
     this.season = -1;
-    /** Built without a file it needs (a sculpted statue): to be built again (`Landmarks.askAgain`). */
-    this.missing = false;
+    /** Keys of the files (sculpted statues) it was built without: to be built again (`Landmarks.askAgain`). @type {string[]} */
+    this.lacks = NO_FILES;
     /** Not to be asked for (again) before this time (s, `Landmarks.time`): the build failed, or a file is missing. */
     this.retryAt = 0;
+  }
+
+  get missing() {
+    return this.lacks.length > 0;
   }
 
   setVisible(v) {
@@ -550,7 +554,8 @@ class Landmarks {
 
   /**
    * Build one level: the files it needs first (none for almost every model), then the worker.
-   * @param {boolean} [again] a try for a level that is on screen without its file: only worth building with it
+   * @param {string[]|null} [again] a try for a level that is on screen without these files: only worth building with
+   *   one of them at least
    * @returns {Promise<Object>} the result of `buildLandmark`
    */
   build(model, lod, lv, collision, again) {
@@ -562,7 +567,7 @@ class Landmarks {
     const calm = again || this.studioId || (lod === 'near' && mid && mid.state === 'ready' && !mid.missing);
     const signal = lv.abort.signal;
     return Promise.all(files.map((f) => this.store.get(f, { signal, patience: calm ? undefined : PATIENCE_S }))).then(async (bytes) => {
-      if (signal.aborted || (again && bytes.includes(null))) throw Object.assign(new Error('not needed any more'), { name: 'AbortError' });
+      if (signal.aborted || (again && !files.some((f, i) => bytes[i] && again.includes(f.key)))) throw Object.assign(new Error('not needed any more'), { name: 'AbortError' });
       const given = {};
       files.forEach((f, i) => (given[f.key] = bytes[i]));
       if (lod === 'near' && bytes.includes(null)) {
@@ -575,20 +580,22 @@ class Landmarks {
         if (!bad) this.store.accept(f);
         else if (bad.damaged) this.store.reject(f, bad.why);
       }
-      lv.missing = !!(res.missing && res.missing.length);
+      lv.lacks = (res.missing || NO_FILES).map((x) => x.key);
       return res;
     });
   }
 
   /**
-   * A level in use lacks the file of its statue: build it again when the file is here or may be asked for again.
+   * A level in use lacks the file of a statue: build it again when one it lacks is here, or all may be asked for again
+   * (several statues in one model: the ones that can be had do not wait for one that cannot).
    * The one on screen stays until the new one is ready (`swapIn`).
    */
   askAgain(m, lod) {
     const lv = m.levels[lod];
     if (!lv || !lv.missing || lv.state !== 'ready' || m.pending[lod] || this.time < lv.retryAt) return;
     lv.retryAt = this.time + 0.5;
-    if (this.filesOf(m, lod).every((f) => this.store.ready(f.url))) this.swapIn(m, lod, true);
+    const files = this.filesOf(m, lod);
+    if (files.every((f) => this.store.ready(f.url)) || files.some((f) => lv.lacks.includes(f.key) && this.store.peek(f.url))) this.swapIn(m, lod, lv.lacks);
   }
 
   /** Ask for a near or mid level that is not there, or whose build failed a while ago. */
@@ -657,11 +664,11 @@ class Landmarks {
   }
 
   /**
-   * Build a level of a model again for its new season, or with a file it lacked (`again`), beside the one it has; when
+   * Build a level of a model again for its new season, or with files it lacked (`again`), beside the one it has; when
    * ready the new level takes the old one's place at once (shown if the old one was, no fade), so the model never
    * disappears.
    */
-  swapIn(m, lod, again = false) {
+  swapIn(m, lod, again = null) {
     const lv = new Level(lod);
     lv.quality = this.quality;
     lv.season = m.season;
@@ -673,7 +680,7 @@ class Landmarks {
         m.pending[lod] = null;
         const old = m.levels[lod];
         // freed meanwhile, or asked for again already for this season: nothing to replace
-        if (!old || old.state !== 'ready' || (old.season === lv.season && (!old.missing || lv.missing))) {
+        if (!old || old.state !== 'ready' || (old.season === lv.season && lv.lacks.length >= old.lacks.length)) {
           lv.dispose(this.mats);
           return;
         }

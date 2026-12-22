@@ -92,7 +92,8 @@ export function mats(k) {
   return {
     marble: k.mat(K.marble, '#ECE9E1'),
     die: k.mat(K.stone, '#D8D4CA'),
-    carved: k.mat(K.stone, '#DDD3C4'),
+    // the same white as the statues on them, a shade greyer (measured on the photographs named in carvedPedestal)
+    carved: k.mat(K.marble, '#DEDBD4'),
     granite: k.mat(K.polished, '#9C847C'),
     graniteDark: k.mat(K.polished, '#7A6460'),
     granitePink: k.mat(K.polished, '#9A7A70'),
@@ -378,10 +379,12 @@ function stole(g, F, S, R) {
 /** A statue on its pedestal: the sculpt when it is there (`far`: its far level, in the code), else the kit figure. */
 function statue(g, m, s, i, env, far) {
   const [ptype, ph] = s.ped;
-  const top = pedestal(g, m, ptype, ph, { carve: s.carve, top: s.sculpt ? 238 : undefined });
+  // the sculpts have a narrower slab than the kit figures: the last step of the pedestal goes with what will stand on it
+  const sculpted = s.sculpt && (g.far ? far : env && env.sculpt && env.sculpt(s.sculpt));
+  const top = pedestal(g, m, ptype, ph, { carve: s.carve, top: sculpted ? 238 : undefined });
   g.mat(m.marble).flood(0.75);
   g.push().at(0, top, 0);
-  if (s.sculpt && drawSculpt(g, env, s.sculpt, { far, height: s.h })) {
+  if (sculpted && drawSculpt(g, env, s.sculpt, { far, height: s.h })) {
     g.pop();
     return;
   }

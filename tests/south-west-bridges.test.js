@@ -2,14 +2,15 @@
  * The griffins of Bank Bridge, the lions of Lion Bridge and the sphinxes of Egyptian Bridge
  * (src/cities/spb/landmarks/{bank,lion,egyptian}-bridge.js) sit on the pedestals that the bridges layer draws at
  * the corners of those bridges. The models cannot read the run-time anchors, so they carry their positions; this
- * test rebuilds the bridge tiles from the bake and fails when a pedestal moves, so that the sculptures never
- * float beside it.
+ * test rebuilds the bridge tiles from the bake as the city does, with the shore field of the water system (it moves the
+ * ends of some decks by metres), and fails when a pedestal moves, so that the sculptures never float beside it.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildBridges } from '../src/world/bridges/build.js';
+import { shoreField } from '../src/world/water/field.js';
 import { PEDESTALS as BANK } from '../src/cities/spb/landmarks/bank-bridge.js';
 import { PEDESTALS as LION } from '../src/cities/spb/landmarks/lion-bridge.js';
 import { PEDESTALS as EGYPT } from '../src/cities/spb/landmarks/egyptian-bridge.js';
@@ -35,6 +36,58 @@ function loadTile(i, j, cache) {
     }
   }
   return cache[key] && cache[key].tiles[`${i}_${j}`];
+}
+
+/** Alpha of an 8-bit palette PNG (the overview image of the bake). */
+function alphaOf(file) {
+  const b = readFileSync(file);
+  const idat = [];
+  let w = 0, h = 0, trns = null;
+  for (let p = 8; p < b.length; ) {
+    const n = b.readUInt32BE(p), type = b.toString('latin1', p + 4, p + 8), d = b.subarray(p + 8, p + 8 + n);
+    if (type === 'IHDR') {
+      w = d.readUInt32BE(0);
+      h = d.readUInt32BE(4);
+      expect([d[8], d[9], d[12]], 'an 8-bit palette image, not interlaced').toEqual([8, 3, 0]);
+    } else if (type === 'tRNS') trns = d;
+    else if (type === 'IDAT') idat.push(d);
+    p += n + 12;
+  }
+  const raw = inflateSync(Buffer.concat(idat)), out = new Uint8Array(w * h);
+  let up = new Uint8Array(w), row = new Uint8Array(w);
+  for (let y = 0; y < h; y++) {
+    const at = y * (w + 1), f = raw[at];
+    for (let x = 0; x < w; x++) {
+      const a = x ? row[x - 1] : 0, c = x ? up[x - 1] : 0, u = up[x];
+      let v = 0;
+      if (f === 1) v = a;
+      else if (f === 2) v = u;
+      else if (f === 3) v = (a + u) >> 1;
+      else if (f === 4) {
+        const q = a + u - c, pa = Math.abs(q - a), pb = Math.abs(q - u), pc = Math.abs(q - c);
+        v = pa <= pb && pa <= pc ? a : pb <= pc ? u : c;
+      }
+      row[x] = raw[at + 1 + x] + v;
+      out[y * w + x] = trns && row[x] < trns.length ? trns[row[x]] : 255;
+    }
+    [up, row] = [row, up];
+  }
+  return { alpha: out, w, h };
+}
+
+let shore = null;
+/** The shore field around a tile, cut as `cropField` of src/world/bridgesLayer.js does. */
+function fieldAround(m, e0, n0) {
+  if (!shore) {
+    const ov = m.overview, { alpha, w, h } = alphaOf(`${ROOT}${ov.file}`);
+    shore = { data: shoreField(alpha, w, h), width: w, height: h, minE: ov.minE, maxN: ov.maxN, pixel: (ov.maxE - ov.minE) / w };
+  }
+  const f = shore, px = f.pixel, T = m.tileSize, M = 700;
+  const x0 = Math.max(0, Math.floor((e0 - M - f.minE) / px)), x1 = Math.min(f.width, Math.ceil((e0 + T + M - f.minE) / px));
+  const y0 = Math.max(0, Math.floor((f.maxN - (n0 + T + M)) / px)), y1 = Math.min(f.height, Math.ceil((f.maxN - (n0 - M)) / px));
+  const w = x1 - x0, h = y1 - y0, data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = f.data[((y0 + y) * f.width + x0 + x) * 2];
+  return { data, width: w, height: h, minE: f.minE + x0 * px, maxN: f.maxN - y0 * px, pixel: px };
 }
 
 /** Bridge infos of `buildBridges` for the tiles around planar (e, n). */
@@ -67,7 +120,7 @@ function anchorsAround(peds, kind) {
     for (let j = j0 - 1; j <= j0 + 1; j++) {
       const tile = loadTile(i, j, cache);
       if (!tile) continue;
-      const out = buildBridges(tile, { i, j, tileSize: T, curbHeight: m.curbHeight, waterLevel: m.waterLevel, lod: 'near' });
+      const out = buildBridges(tile, { i, j, tileSize: T, curbHeight: m.curbHeight, waterLevel: m.waterLevel, lod: 'near', field: fieldAround(m, i * T, j * T) });
       for (const a of out.anchors) if (a.kind === kind) found.push({ e: a.x + i * T, n: -a.z + j * T, y: a.y, yaw: a.yaw });
     }
   }
@@ -79,9 +132,9 @@ describe('sculpture of the south-west chain bridges', () => {
     it(`${name} stand on the pedestals of the bridges layer`, () => {
       const found = anchorsAround(peds, kind);
       for (const p of peds) {
-        const hit = found.find((a) => Math.hypot(a.e - p.e, a.n - p.n) < 0.3);
+        const hit = found.find((a) => Math.hypot(a.e - p.e, a.n - p.n) < 0.05);
         expect(hit, `pedestal at ${p.e}, ${p.n}`).toBeTruthy();
-        expect(Math.abs(hit.y - p.y)).toBeLessThan(0.1);
+        expect(Math.abs(hit.y - p.y)).toBeLessThan(0.02);
         const d = ((((hit.yaw * 180) / Math.PI - p.away) % 360) + 540) % 360 - 180;
         expect(Math.abs(d)).toBeLessThan(2);
       }

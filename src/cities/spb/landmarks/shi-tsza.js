@@ -75,8 +75,8 @@ export function build(k, env) {
     block: k.mat(K.polished, '#9A938A', { flood: 0.4 }),
     red: k.mat(K.polished, '#8A5E55', { flood: 0.4 }),
     stone: k.mat(K.stone, '#A8A294', { flood: 0.55 }),
-    // (`marble`: of the stones only this kind is modelled by the lamps at night)
-    beast: k.mat(K.marble, '#A8A294', { flood: 0.8 }),
+    // (param 1: a carved stone, modelled by the lamps at night like marble)
+    beast: k.mat(K.stone, '#A8A294', { param: 1, flood: 0.8 }),
     cut: k.mat(K.flat, '#5A524A', { flood: 0.4 }),
   };
   for (const s of [-1, 1]) {

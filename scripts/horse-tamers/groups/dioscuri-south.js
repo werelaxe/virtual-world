@@ -80,9 +80,9 @@ export function mane(h, low = -1, full = 0) {                               // `
       : [[...N(t, 2 * low, 0.004), w * 1.1], [...N(t - 0.05, 20 * low, 0.024), w * 1.25], [...N(Math.max(0, t - 0.22), 40 * low, 0.036 * l), w * 1.15], [...N(Math.max(0, t - 0.5), (54 + 12 * H(3)) * low, 0.026 * l), w * 0.6]];
     list.push(lock(back, { n: 3, seed: 300 + i * 2 + sd, wave: 0.6, waves: 1.4, flat: 0.75, tip: 0.35, up: [1, 0, 0], k: 0.006, steps: 9 }));
   }
-  if (full) for (let i = 0; i < 21; i++) for (const [a, e] of [[0, 1], [22, 0.8]]) {
-    const t = 0.62 + 3.3 * (i + (a ? 0.5 : 0)) / 20, H = (k) => hash(407 + a, i, k), w = 0.023 + 0.006 * H(1), l = full * e * (0.9 + 0.4 * H(2)), N1 = (d, g, o) => N(Math.max(0, t - d), (g + a) * low, o);
-    list.push(lock([[...N1(0, 12, 0.004), w * 1.1], [...N1(0.06, 24, 0.045 * l), w * 1.3], [...N1(0.24, 36, 0.078 * l), w * 1.25], [...N1(0.46, 44 + 8 * H(3), 0.066 * l), w * 0.95], [...N1(0.62, 50 + 10 * H(4), 0.09 * l), w * 0.5]], { n: 4, seed: 420 + i * 2 + a, wave: 0.8, waves: 1.5, flat: 0.75, tip: 0.3, up: [1, 0, 0], k: 0.006, steps: 11 }));
+  if (full) for (let i = 0; i < 17; i++) for (const [a, e] of [[0, 1], [20, 0.85]]) {
+    const t = 0.62 + 3.3 * (i + (a ? 0.5 : 0)) / 16, H = (k) => hash(407 + a, i, k), w = 0.033 + 0.007 * H(1), l = full * e * (0.9 + 0.35 * H(2)), N1 = (d, g, o) => N(Math.max(0, t - d), (g + a) * low, o);
+    list.push(lock([[...N1(0, 10, 0.004), w], [...N1(0.06, 22, 0.042 * l), w * 1.25], [...N1(0.24, 34, 0.07 * l), w * 1.3], [...N1(0.46, 42 + 8 * H(3), 0.052 * l), w * 1.1], [...N1(0.64, 50 + 10 * H(4), 0.07 * l), w * 0.7]], { n: 3, seed: 420 + i * 2 + a, wave: 0.55, waves: 1.3, flat: 0.8, tip: 0.45, up: [1, 0, 0], k: 0.008, steps: 11 }));
   }
   const W = h.head.W;                                                                       // the forelock
   for (let i = 0; i < 5; i++) list.push(lock([[...W([0.012 * (i - 2), 0.05, 0.0]), 0.016], [...W([0.016 * (i - 2), 0.066, 0.06]), 0.018], [...W([0.02 * (i - 2), 0.05, 0.13]), 0.012]], { n: 3, seed: 360 + i, wave: 0.6, waves: 1.2, flat: 0.7, tip: 0.35, up: [0, 1, 0], k: 0.005, steps: 9 }));
@@ -126,6 +126,6 @@ export function marble(h) {
 
 export function build() {
   const h = marble(horse(pose())), y = youth(), hv = hooves(h, { shod: false });
-  const beast = add(skin(h, { veins: 0.75, folds: 0.4 }), [...Object.values(hv).map((v) => [v.field, 0.008]), [mane(h), 0.012], [tail(), 0.016]]);
+  const beast = add(skin(h, { veins: 0.3, folds: 0.4 }), [...Object.values(hv).map((v) => [v.field, 0.008]), [mane(h), 0.012], [tail(), 0.016]]);
   return ground(0.004, beast, y.field, chlamys(y), cuirass([-0.68, 0, -0.15], [-0.86, 0, -0.5], 1.22), pillar([D, 0, 0.17], { w: 0.46, d: 0.42, h: 1.36, stub: 0.12 }));
 }

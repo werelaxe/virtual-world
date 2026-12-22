@@ -23,6 +23,8 @@ export const vaultKind = (share) => KIND.VAULT + Math.max(0, Math.min(0.95, shar
 const C = {
   paint: [0.046, 0.135, 0.06], // the green of the garden's timber [S: photographs of the Cross promenade]
   paintDark: [0.038, 0.112, 0.05],
+  gate: [0.032, 0.092, 0.05], // the darker, bluer green of the portals [S: photograph of the Crown fountain]
+  gateDark: [0.024, 0.07, 0.038],
   gilt: [0.83, 0.56, 0.12],
   plank: [0.5, 0.5, 0.47], // the pale grey boards of the winter [S: photograph of the Crown fountain in autumn]
   black: [0.03, 0.028, 0.032],
@@ -328,9 +330,9 @@ class Builder {
     for (let k = 0; k < n; k++) this.idx.push(c, ring[k + 1], ring[k]);
   }
 
-  /** The gilded acorn on a small post. */
-  finial(x, y, z, r) {
-    this.ring(x, z, circle(6), [[r * 0.32, y], [r * 0.3, y + r * 0.4], [r * 0.85, y + r * 0.9], [r, y + r * 1.4], [r * 0.7, y + r * 2], [0, y + r * 2.7]], C.gilt, KIND.GILT);
+  /** The acorn on a small post, gilded unless told otherwise. */
+  finial(x, y, z, r, col = C.gilt, kind = KIND.GILT) {
+    this.ring(x, z, circle(6), [[r * 0.32, y], [r * 0.3, y + r * 0.4], [r * 0.85, y + r * 0.9], [r, y + r * 1.4], [r * 0.7, y + r * 2], [0, y + r * 2.7]], col, kind);
   }
 
   /**
@@ -659,15 +661,15 @@ function portal(B, S, w, y) {
   const P = (k, r) => [Math.cos(Math.PI * (1 - k / N)) * r, hs + Math.sin(Math.PI * (1 - k / N)) * r];
   for (let k = 0; k < N; k++) {
     const i0 = P(k, R), i1 = P(k + 1, R), o0 = P(k, R1), o1 = P(k + 1, R1);
-    B.quad(at(...i0, deep), at(...i1, deep), at(...o1, deep), at(...o0, deep), uv0, C.paint, KIND.TIMBER);
-    B.quad(at(...i1, -deep), at(...i0, -deep), at(...o0, -deep), at(...o1, -deep), uv0, C.paint, KIND.TIMBER);
-    B.quad(at(...i1, deep), at(...i0, deep), at(...i0, -deep), at(...i1, -deep), uv0, C.paintDark, KIND.TIMBER);
-    B.quad(at(...o0, deep), at(...o1, deep), at(...o1, -deep), at(...o0, -deep), uv0, C.paint, KIND.TIMBER);
+    B.quad(at(...i0, deep), at(...i1, deep), at(...o1, deep), at(...o0, deep), uv0, C.gate, KIND.TIMBER);
+    B.quad(at(...i1, -deep), at(...i0, -deep), at(...o0, -deep), at(...o1, -deep), uv0, C.gate, KIND.TIMBER);
+    B.quad(at(...i1, deep), at(...i0, deep), at(...i0, -deep), at(...i1, -deep), uv0, C.gateDark, KIND.TIMBER);
+    B.quad(at(...o0, deep), at(...o1, deep), at(...o1, -deep), at(...o0, -deep), uv0, C.gate, KIND.TIMBER);
   }
   for (const sd of [-1, 1]) {
     for (const s of [R + a, H - a]) {
       const q = at(sd * s, 0);
-      B.post(q[0], q[2], tx, tz, a, y, y + under);
+      B.post(q[0], q[2], tx, tz, a, y, y + under, C.gate);
       for (const f of [-1, 1]) {
         const g = at(sd * s - a * f, 0, a * f), e = at(sd * s + a * f, 0, a * f), g1 = at(sd * s + a * f, 0, -a * f);
         S.push(g[0], g[2], e[0], e[2], y, y + under, e[0], e[2], g1[0], g1[2], y, y + under);
@@ -675,8 +677,8 @@ function portal(B, S, w, y) {
     }
     // the lintel over the bay, in two mouldings
     const s0 = R - 0.03, s1 = H + 0.04;
-    B.beam(at(sd * s0, under + 0.05), at(sd * s1, under + 0.05), 0.3, 0.1, C.paint);
-    B.beam(at(sd * (s0 - 0.03), under + 0.14), at(sd * (s1 + 0.03), under + 0.14), 0.4, 0.08, C.paint);
+    B.beam(at(sd * s0, under + 0.05), at(sd * s1, under + 0.05), 0.3, 0.1, C.gate);
+    B.beam(at(sd * (s0 - 0.03), under + 0.14), at(sd * (s1 + 0.03), under + 0.14), 0.4, 0.08, C.gate);
     // the broken pediment: two scrolls that climb to the middle and curl, between them a small post with a ball
     const b0 = R1 + 0.02, b1 = H + 0.02, mid = (b0 + b1) / 2, half = (b1 - b0) / 2, M = 4;
     const rise = Math.min(0.24, 0.1 + half * 0.2), gap = 0.12;
@@ -686,32 +688,32 @@ function portal(B, S, w, y) {
         const f0 = k / M, f1 = (k + 1) / M;
         const u0 = sd * (mid + e * (half - (half - gap) * f0)), u1 = sd * (mid + e * (half - (half - gap) * f1));
         const h0 = hs + hh(f0), h1 = hs + hh(f1);
-        for (const d of [0.06, -0.06]) B.quad(at(u0, hs, d), at(u1, hs, d), at(u1, h1, d), at(u0, h0, d), uv0, C.paintDark, KIND.TIMBER);
-        B.beam(at(u0, h0), at(u1, h1), 0.17, 0.07, C.paint);
+        for (const d of [0.06, -0.06]) B.quad(at(u0, hs, d), at(u1, hs, d), at(u1, h1, d), at(u0, h0, d), uv0, C.gateDark, KIND.TIMBER);
+        B.beam(at(u0, h0), at(u1, h1), 0.17, 0.07, C.gate);
       }
       // the curl: an octagon at the end of the scroll
       const c = [sd * (mid + e * (gap + 0.01)), hs + hh(1) - 0.05], r = 0.075;
       for (let k = 0; k < 6; k++) {
         const g = (q) => [c[0] + Math.cos((q / 6) * Math.PI * 2) * r, c[1] + Math.sin((q / 6) * Math.PI * 2) * r];
         const p0 = g(k), p1 = g(k + 1);
-        B.quad(at(...p0, 0.09), at(...p1, 0.09), at(...p1, -0.09), at(...p0, -0.09), uv0, C.paint, KIND.TIMBER);
-        for (const d of [0.09, -0.09]) B.tri(at(...c, d), at(...p0, d), at(...p1, d), [[0, 0], [0.1, 0], [0.1, 0.1]], C.paint, KIND.TIMBER);
+        B.quad(at(...p0, 0.09), at(...p1, 0.09), at(...p1, -0.09), at(...p0, -0.09), uv0, C.gate, KIND.TIMBER);
+        for (const d of [0.09, -0.09]) B.tri(at(...c, d), at(...p0, d), at(...p1, d), [[0, 0], [0.1, 0], [0.1, 0.1]], C.gate, KIND.TIMBER);
       }
     }
     const m = at(sd * mid, 0);
-    B.box(m[0], m[2], tx, tz, 0.035, 0.035, y + hs, y + hs + rise + 0.02, C.paint, KIND.TIMBER);
-    B.finial(m[0], y + hs + rise + 0.02, m[2], 0.06);
+    B.box(m[0], m[2], tx, tz, 0.035, 0.035, y + hs, y + hs + rise + 0.02, C.gate, KIND.TIMBER);
+    B.finial(m[0], y + hs + rise + 0.02, m[2], 0.06, C.gate, KIND.TIMBER);
     // the open lattice over the bay, cut by the arch, under a rail
     const J = 5;
     const edge = (h) => Math.sqrt(Math.max(0, (R1 - 0.03) ** 2 - (h - hs) ** 2));
     for (let j = 0; j < J; j++) {
       const h0 = hs + ((top - hs) * j) / J, h1 = hs + ((top - hs) * (j + 1)) / J;
       const e0 = edge(h0), e1 = edge(h1);
-      B.quad(at(sd * e0, h0), at(sd * H, h0), at(sd * H, h1), at(sd * e1, h1), [[e0, h0 - 1.9], [H, h0 - 1.9], [H, h1 - 1.9], [e1, h1 - 1.9]], C.paint, KIND.LATTICE);
+      B.quad(at(sd * e0, h0), at(sd * H, h0), at(sd * H, h1), at(sd * e1, h1), [[e0, h0 - 1.9], [H, h0 - 1.9], [H, h1 - 1.9], [e1, h1 - 1.9]], C.gate, KIND.LATTICE);
     }
-    B.beam(at(sd * edge(top), top), at(sd * (H + 0.06), top), 0.12, 0.09, C.paint);
+    B.beam(at(sd * edge(top), top), at(sd * (H + 0.06), top), 0.12, 0.09, C.gate);
     const e = at(sd * (H - 0.03), 0);
-    B.box(e[0], e[2], tx, tz, 0.045, 0.045, y + hs, y + top, C.paint, KIND.TIMBER);
+    B.box(e[0], e[2], tx, tz, 0.045, 0.045, y + hs, y + top, C.gate, KIND.TIMBER);
     // the volute that carries the aedicule: a hollow curve from the back of the arch to its shoulder
     const ya = hs + R1 - 0.05, V = 5;
     const vx = (f) => 0.27 + 0.4 * (1 - f) ** 2.4;
@@ -719,27 +721,27 @@ function portal(B, S, w, y) {
       const f0 = k / V, f1 = (k + 1) / V;
       const foot = (s) => hs + Math.sqrt(Math.max(0, R1 * R1 - s * s)) - 0.02;
       const x0 = vx(f0), x1 = vx(f1), y0 = foot(x0) + (ya + 0.62 - foot(x0)) * f0, y1 = foot(x1) + (ya + 0.62 - foot(x1)) * f1;
-      for (const d of [0.04, -0.04]) B.quad(at(sd * 0.25, y0, d), at(sd * x0, y0, d), at(sd * x1, y1, d), at(sd * 0.25, y1, d), uv0, C.paintDark, KIND.TIMBER);
-      B.beam(at(sd * x0, y0), at(sd * x1, y1), 0.13, 0.05, C.paint);
+      for (const d of [0.04, -0.04]) B.quad(at(sd * 0.25, y0, d), at(sd * x0, y0, d), at(sd * x1, y1, d), at(sd * 0.25, y1, d), uv0, C.gateDark, KIND.TIMBER);
+      B.beam(at(sd * x0, y0), at(sd * x1, y1), 0.13, 0.05, C.gate);
     }
     // the stile of the aedicule
     const st = at(sd * 0.24, 0);
-    B.box(st[0], st[2], tx, tz, 0.05, 0.08, y + ya - 0.08, y + ya + 0.66, C.paint, KIND.TIMBER);
+    B.box(st[0], st[2], tx, tz, 0.05, 0.08, y + ya - 0.08, y + ya + 0.66, C.gate, KIND.TIMBER);
   }
   const ya = hs + R1 - 0.05;
-  B.beam(at(-0.3, ya + 0.02), at(0.3, ya + 0.02), 0.24, 0.1, C.paint);
-  B.beam(at(-0.4, ya + 0.69), at(0.4, ya + 0.69), 0.28, 0.07, C.paint);
-  B.quad(at(-0.2, ya + 0.06), at(0.2, ya + 0.06), at(0.2, ya + 0.66), at(-0.2, ya + 0.66), [[0.05, 0.3], [0.45, 0.3], [0.45, 0.9], [0.05, 0.9]], C.paint, KIND.FENCE);
+  B.beam(at(-0.3, ya + 0.02), at(0.3, ya + 0.02), 0.24, 0.1, C.gate);
+  B.beam(at(-0.4, ya + 0.69), at(0.4, ya + 0.69), 0.28, 0.07, C.gate);
+  B.quad(at(-0.2, ya + 0.06), at(0.2, ya + 0.06), at(0.2, ya + 0.66), at(-0.2, ya + 0.66), [[0.05, 0.3], [0.45, 0.3], [0.45, 0.9], [0.05, 0.9]], C.gate, KIND.FENCE);
   // its round head, a fan of laths under a hoop
   const K = 6, rh = 0.27;
   for (let k = 0; k < K; k++) {
     const g = (q, r) => [Math.cos(Math.PI * (1 - q / K)) * r, ya + 0.72 + Math.sin(Math.PI * (1 - q / K)) * r];
     const p0 = g(k, rh), p1 = g(k + 1, rh);
-    B.beam(at(...p0), at(...p1), 0.12, 0.05, C.paint);
-    B.beam(at(...g(k + 0.5, 0.02)), at(...g(k + 0.5, rh)), 0.03, 0.03, C.paint);
+    B.beam(at(...p0), at(...p1), 0.12, 0.05, C.gate);
+    B.beam(at(...g(k + 0.5, 0.02)), at(...g(k + 0.5, rh)), 0.03, 0.03, C.gate);
   }
   const f = at(0, 0);
-  B.finial(f[0], y + ya + 0.72 + rh + 0.02, f[2], 0.06);
+  B.finial(f[0], y + ya + 0.72 + rh + 0.02, f[2], 0.06, C.gate, KIND.TIMBER);
 }
 
 /** A wooden booth: plank walls in the garden's green, a pyramid roof with eaves. */

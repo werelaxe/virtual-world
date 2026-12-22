@@ -10,6 +10,7 @@ import { decodeVwz } from '../src/core/vwz.js';
 import { frameOf, toWorld } from '../src/world/landmark/frame.js';
 import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH } from '../src/world/vegetation/classify.js';
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
+import { gravelEdges } from '../src/world/vegetation/ground.js';
 import { buildWorks, KIND, WATER, NEREID_BASE, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
 import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, PORTALS, BOOTHS, FENCES, POND_KERB, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
@@ -93,6 +94,20 @@ describe('the ground of the garden', () => {
     }
     return at;
   };
+  it('is reddish gravel inside the fences and nowhere else', () => {
+    const { gravel } = rules;
+    expect(gravel.ring.length).toBe(4);
+    const edges = gravelEdges(gravel.ring);
+    const inside = (e, n) => edges.every((v) => v.x * e + v.y * n + v.z >= 0);
+    for (const f of [...FOUNTAINS, ...STATUES.map((s) => ({ x: s[0], z: s[1] })), { x: 111, z: -508 }]) {
+      const [x, z] = toWorld(frame, f.x, f.z);
+      expect(inside(x, -z)).toBe(true);
+    }
+    // the Field of Mars, the Mikhailovsky garden, the other bank of the Fontanka
+    for (const [e, n] of [[894, 520], [965, 60], [1300, 600]]) expect(inside(e, n)).toBe(false);
+    expect(gravelEdges(null).some((v) => v.x * 1000 + v.y * 600 + v.z >= 0)).toBe(false);
+  });
+
   it('has trodden lawn, not asphalt, in the crack between a lawn and its path', () => {
     for (const lod of ['near', 'mid']) {
       const paved = (o) => (o[MAT.YARD] || 0) + (o[MAT.PAVEMENT] || 0);
@@ -450,7 +465,8 @@ describe('the seasons of the fountains', () => {
     expect(fountainSeason(350)).toEqual({ water: false, boarded: true });
     for (let d = 1; d <= 365; d++) {
       const s = fountainSeason(d);
-      expect(s.boarded).toBe(winterOf({ dayOfYear: d }));
+      // the statues are cased first (from 24 October), the fountains boarded three weeks later, all open together
+      expect(s.boarded).toBe(winterOf({ dayOfYear: d }) && !(d >= 297 && d < 319));
       expect(s.water && s.boarded).toBe(false);
     }
   });

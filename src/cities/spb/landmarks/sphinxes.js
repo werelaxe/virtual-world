@@ -320,8 +320,8 @@ export function build(k, env) {
     polished: k.mat(k.KIND.polished, '#9A8A84', { flood: 0.3 }),
     slabs: ['#98877F', '#A08F87', '#8F8078'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.25 })),
     bed: k.mat(k.KIND.stone, '#5E524C', { flood: 0.2 }),
-    // (`marble`: worn granite is half matt, and of the stones only this kind is modelled by the lamps at night)
-    aswan: k.mat(k.KIND.marble, '#AC8B7E', { flood: 1 }),
+    // (param 1: a carved stone, modelled by the lamps at night like marble)
+    aswan: k.mat(k.KIND.polished, '#AC8B7E', { param: 1, flood: 1 }),
     cut: k.mat(k.KIND.stone, '#715B52', { flood: 0.3 }),
     bronze: k.mat(k.KIND.patina, '#3C463C', { flood: 0.35 }),
     statue: k.mat(k.KIND.patina, '#3C463C', { flood: 0.35 }),

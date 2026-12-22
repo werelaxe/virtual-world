@@ -185,11 +185,6 @@ const THRU_MAX = 6;
  * cars waiting for each other).
  */
 const WAIT_IN = 0.5;
-/**
- * Seconds after which who stands inside a junction no longer waits for somebody of mine who stands there too on a
- * way that crosses (each may be waiting for the other, round a corner or two).
- */
-const STAND_GO = 5;
 /** A car beyond a junction driving at least this fast is not in the way of who follows it through, m/s. */
 const FLOW_V = 2.5;
 /** A car inside a junction stops this far short of the lane it turns into while people cross that street. */
@@ -620,7 +615,7 @@ export class TrafficSim {
     /** Patience rules (see PATIENCE). */
     this.patienceRoom = true;
     this.patienceJunction = false;
-    this.patience = Number((globalThis.process && process.env.PAT) || PATIENCE);
+    this.patience = PATIENCE;
     this._hHead = new Int32Array(HASH);
     this._hNext = new Int32Array(512);
     this._geoSpeed = 0;
@@ -628,12 +623,6 @@ export class TrafficSim {
     this._setbacks = new Float32Array(this.g.edgeCount * 2).fill(-1);
     /** Per directed edge: 1 when it is a link inside a junction too short to stand on (`_noRoom`), -1 not known. */
     this._tight = new Int8Array(this.g.edgeCount * 2).fill(-1);
-    this.ruleA = !(globalThis.process && process.env.NOA);
-    this.ruleD = !(globalThis.process && process.env.NOD);
-    this.ruleE = !(globalThis.process && process.env.NOE);
-    this.ruleF = !(globalThis.process && process.env.NOF);
-    this.ruleC = !(globalThis.process && process.env.NOC);
-    this.ruleB = !(globalThis.process && process.env.NOB);
     /** Per node: 1 when standing in it is in someone's way (`_boxNode`), 0 not, -1 not worked out yet. */
     this._box = new Int8Array(this.g.nodeCount).fill(-1);
     this._conn = createConnection();
@@ -1660,47 +1649,6 @@ export class TrafficSim {
     return v === 1;
   }
 
-  /**
-   * Coming in by `de`, is `e -> to` further in where a left turn waits for the oncoming traffic: a link inside
-   * the junction whose way on crosses that of those who come the other way?
-   */
-  _holds(de, e, to) {
-    const g = this.g;
-    if (g.turn(de, to) >= -0.5) return false;
-    const node = g.endNode(e);
-    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
-      const inc = g.adj[p] ^ 1;
-      if (inc === e || !(g.deFlags[inc] & DE.DRIVE) || g.deDirX[de ^ 1] * g.deDirX[inc ^ 1] + g.deDirZ[de ^ 1] * g.deDirZ[inc ^ 1] > -0.5) continue;
-      const on = this._straight(inc);
-      if (on >= 0 && g.conflicts(e, to, inc, on)) return true;
-    }
-    return false;
-  }
-
-  /** Metres of queue on the inner link `e` and on the way into it of those who turn off it to `to` (without `c`). */
-  _queueTo(e, to, c) {
-    const g = this.g;
-    const occ = this.occ;
-    let q = 0;
-    for (let ent = occ._head[e]; ent >= 0; ent = occ._next[ent]) {
-      const m = ent >> 1;
-      if (!(ent & 1) && m !== c.id && (occ.next[m] === to || occ.next[m] < 0)) q += occ.len[m] + 2;
-    }
-    const node = g.startNode(e);
-    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
-      const de = g.adj[p] ^ 1;
-      const inner = this.signals.inner(de);
-      for (let ent = occ._head[de]; ent >= 0; ent = occ._next[ent]) {
-        const m = ent >> 1;
-        if (ent & 1 || m === c.id) continue;
-        const o = this._byId[m];
-        if (!o || o.id !== m || o.cur.next !== e || o.next2 !== to) continue;
-        if (inner || o.commitDe === de) q += o.L + 2;
-      }
-    }
-    return q;
-  }
-
   /** Does `out` lead back the way `de` came (a U-turn between the two)? */
   _back(de, out) {
     const g = this.g;
@@ -1712,14 +1660,14 @@ export class TrafficSim {
    * of it) and over an edge too short to wait on: chosen now, so that the car enters only when it can drive out
    * of the junction (`_stopDistance`). Fills `c.thru`; `c.next2` is its first edge.
    */
-  _planThru(c, nx, first = -1) {
+  _planThru(c, nx) {
     const g = this.g;
     const sig = this.signals;
     const a = this._areaCb;
     c.thruN = 0;
     let e = nx;
     while (c.thruN < THRU_MAX && !(g.nodeFlags[g.endNode(e)] & NODE.BORDER) && ((sig && sig.inner(e)) || (c.thruN === 0 && this._short(e, c.L)))) {
-      let n2 = c.thruN === 0 && first >= 0 ? first : this._routeNext(c, e);
+      let n2 = this._routeNext(c, e);
       if (n2 < 0 && c.straight) n2 = this.roles.straightOn(c, e);
       if (n2 < 0) {
         n2 = this._roll(e, a);
@@ -1783,50 +1731,31 @@ export class TrafficSim {
     }
   }
 
-  /** The straightest way on from the end of `de` that lane `lane` leads into, not a dead end; -1 when none. */
-  _laneWay(de, lane) {
+  /** Re-choose a move the current lane allows (too late to change lanes). */
+  _rechoose(c) {
     const g = this.g;
-    const node = g.endNode(de);
+    const cur = c.cur;
+    const node = g.endNode(cur.de);
     let best = -1;
     let bestQ = Infinity;
     for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
       const o = g.adj[p];
-      if (o === (de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !(g.deFlags[o] & DE.PUBLIC)) continue;
-      if (!((g.lanesToward(de, o) >> lane) & 1)) continue;
+      if (o === (cur.de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || !(g.deFlags[o] & DE.PUBLIC)) continue;
+      if (!((g.lanesToward(cur.de, o) >> cur.lane) & 1)) continue;
       // the straightest, and one that leads on
-      const q = Math.abs(g.turn(de, o)) + (this._badLeft(de, o) ? 5 : 0) + (g.deFlags[o] & DE.THROUGH ? 0 : 10);
+      const q = Math.abs(g.turn(cur.de, o)) + (this._badLeft(cur.de, o) ? 5 : 0) + (g.deFlags[o] & DE.THROUGH ? 0 : 10);
       if (q < bestQ) {
         bestQ = q;
         best = o;
       }
     }
-    return best;
-  }
-
-  /** Re-choose a move the current lane allows (too late to change lanes). */
-  _rechoose(c) {
-    const g = this.g;
-    const cur = c.cur;
-    const best = this._laneWay(cur.de, cur.lane);
     if (best >= 0) {
       const other = best !== cur.next;
-      cur.setNext(best);
       if (other) {
         c.routeN = 0;
+        cur.setNext(best);
         this._planThru(c, best);
-      }
-      // through a junction of several nodes the way inside it must be one this lane leads into as well, and be
-      // known at the stop line: whoever finds himself in the left-turn lane turns left, by the rules of a left turn
-      if (this.ruleE && c.thruN > 0 && g.endNode(best) === g.startNode(c.thru[0])) {
-        const l = g.laneInto(cur.de, cur.lane, best);
-        if (!((g.lanesToward(best, c.thru[0]) >> l) & 1)) {
-          const n2 = this._laneWay(best, l);
-          if (n2 >= 0) {
-            c.routeN = 0;
-            this._planThru(c, best, n2);
-          }
-        }
-      }
+      } else cur.setNext(best);
       this._planLane(c);
     }
     c.wantLane = -1; // no such lane: keep the move; the curve crosses the lanes
@@ -2002,24 +1931,7 @@ export class TrafficSim {
     const patience = this.patience * (0.8 + 0.4 * c.seed);
     if (why === WHY.JUNCTION && this.patienceJunction && c.stall > patience * 1.5) why = 0;
     const inside = !!sig && sig.inner(de);
-    // inside a junction drawn as several nodes, from a link with room to stand on to one without: a car that had
-    // to stop there would stand across the way of the street it has just crossed, so it goes on when it can go
-    // on beyond that one too
-    if (this.ruleC && !why && !committed && inside && c.thruN > 0 && c.stall < patience && (!process.env.OLDS || !this._short(de, c.L)) && !this._short(de, Math.min(c.L, 5))) {
-      let e = nx;
-      let dist = Math.max(0, cur.toEnd());
-      for (let k = 0; k < c.thruN && sig.inner(e) && this._short(e, c.L); k++) {
-        dist += g.laneEnd(e) - g.laneStart(e) + 6;
-        const b = this._junctionBlocked(c, e, c.thru[k], dist / Math.max(v, 3));
-        if (b >= 0) {
-          why = WHY.JUNCTION;
-          by = b;
-          break;
-        }
-        e = c.thru[k];
-      }
-    }
-    if (!why && this.roomRule && !inside && (this._boxNode(node) || (this.ruleF && this._boxAhead(c, nx)))) {
+    if (!why && this.roomRule && !inside && this._boxWay(c, node, nx)) {
       // an impatient driver (standing longer than their patience) squeezes in with half the body beyond the
       // junction and no longer looks two junctions ahead
       const impatient = this.patienceRoom && c.stall > patience;
@@ -2062,12 +1974,6 @@ export class TrafficSim {
           }
           if (occ.pedsCrossing(e, n2) > 0) {
             why = WHY.PEDS;
-            break;
-          }
-          // a left turn across the oncoming traffic, free at this moment: no more cars drive in than can wait
-          // before it, else the last of them stand across the way of the street that gets green next
-          if (this.ruleB && ahead > 0 && sig && sig.inner(e) && this._holds(de, e, n2) && this._queueTo(e, n2, c) + c.L + WAIT_IN > g.stopS(e) - g.laneStart(e)) {
-            why = WHY.ROOM;
             break;
           }
           if (sig && sig.controls(e)) {
@@ -2240,10 +2146,12 @@ export class TrafficSim {
   }
 
   /**
-   * The same for the nodes further along the way of `c` through a junction drawn as several: the first of them
-   * is often only the place where a crossing or a tram track meets the approach.
+   * The same for the whole way of `c` through a junction drawn as several nodes: the first of them (`node`, which
+   * leads into `nx`) is often no more than the place where a crossing or a tram track meets the approach
+   * (площадь Восстания, on all its sides), and the streams cross further in.
    */
-  _boxAhead(c, nx) {
+  _boxWay(c, node, nx) {
+    if (this._boxNode(node)) return true;
     const g = this.g;
     const sig = this.signals;
     let e = nx;
@@ -2348,7 +2256,6 @@ export class TrafficSim {
     const time = occ.time;
     const myWait = c.wait;
     const iClear = occ.clearing(c.id, deIn);
-    const iInside = this.ruleA && !!sig && sig.inner(deIn);
     // an ambulance or a patrol car on a call waits at its red light here: whoever would cross its way lets it go
     if (this._urgentDe >= 0 && this.time - this._urgentAt < 0.6 && this._urgentDe !== deIn && this._urgentId !== c.id && g.endNode(this._urgentDe) === node) {
       if (g.conflicts(deIn, deOut, this._urgentDe, this._urgentOut)) return this._urgentId;
@@ -2364,9 +2271,6 @@ export class TrafficSim {
         const from = occ.from[m];
         if (from < 0 || from === deIn || g.endNode(from) !== node) continue;
         if (!g.conflicts(deIn, deOut, from, o)) continue;
-        // one of mine that has come to a stand there while I stand in the middle too: it waits for somebody
-        // itself, perhaps for me; where its body leaves room the way is mine (`_geoLeader` keeps off the body)
-        if (iInside && c.wait > STAND_GO && SP[m] < 0.3 && time - occ.still[m] > STAND_GO && this._byId[m] && this._byId[m].id === m) continue;
         return m;
       }
       // approaching on another leg with the right of way
@@ -2389,11 +2293,10 @@ export class TrafficSim {
         const dist = end - S[m];
         if (dist < -1) continue;
         const v = SP[m];
+        if (dist / Math.max(v, 1.5) > eta + 4) continue;
         const mc = this._byId[m];
-        // the lights changed while it was inside: it clears the junction before the next stream comes in, however
-        // slowly it comes on
+        // the lights changed while it was inside: it clears the junction before the next stream comes in
         const clears = occ.clearing(m, inc);
-        if (!(clears && this.ruleD) && dist / Math.max(v, 1.5) > eta + 4) continue;
         if (clears && !iClear) {
           let to = occ.next[m];
           if (to < 0) to = this._straight(inc);
