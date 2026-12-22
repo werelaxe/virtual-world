@@ -53,11 +53,12 @@ export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
   const M = {
-    block: k.mat(K.polished, '#9C8983'),
-    stone: k.mat(K.stone, '#8F8D88', { pattern: k.PATTERN.ashlar, param: 40 }),
-    beast: k.mat(K.stone, '#A19F99'),
+    // floodlight weights live in the materials (`g.mat` sets the weight): pale granite under an even wash went
+    // flat and white at night
+    block: k.mat(K.polished, '#9C8983', { flood: 0.4 }),
+    stone: k.mat(K.stone, '#8F8D88', { pattern: k.PATTERN.ashlar, param: 40, flood: 0.5 }),
+    beast: k.mat(K.stone, '#A19F99', { flood: 0.6 }),
   };
-  g.flood(0.8);
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, 0);
     // the block of the embankment and its step

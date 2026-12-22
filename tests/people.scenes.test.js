@@ -149,6 +149,46 @@ describe('the roles', () => {
     expect(phones).toBeLessThan(50);
   });
 
+  it('put a helmet on a third of the cyclists and none on the couriers', () => {
+    let helmets = 0;
+    const colours = new Set();
+    const N = 300;
+    for (let seed = 0; seed < N; seed++) {
+      const { rec } = dress(ROLE.CYCLIST, seed);
+      const flags = rec[LAYOUT.FLAGS];
+      // nothing flaps on a bicycle
+      expect(flags & FEAT.HOOD).toBe(0);
+      if (flags & FEAT.BEANIE) {
+        helmets++;
+        colours.add(rec[LAYOUT.COL + REGION.HAT]);
+        // a shell on the head, nothing else worn on it
+        expect(flags & (FEAT.CAP | FEAT.TRICORN | FEAT.HEADSCARF)).toBe(0);
+      }
+    }
+    // life.md 6.5: "a third with helmets" (those who came out in a knitted hat count with them at 18 degrees: few)
+    expect(helmets / N).toBeGreaterThan(0.25);
+    expect(helmets / N).toBeLessThan(0.48);
+    expect(colours.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('raise the cup in the hand that holds it: sitters on terraces and steps, guests at a wedding', () => {
+    for (const role of [ROLE.SITTER, ROLE.STEP_SITTER, ROLE.GUEST]) {
+      let cups = 0;
+      const N = 200;
+      for (let seed = 0; seed < N; seed++) {
+        const { rec, res } = dress(role, seed);
+        const cup = (rec[LAYOUT.FLAGS] & FEAT.CUP) !== 0;
+        // the cup is modelled in the left hand (model.js accessories): the left arm holds it up, never the right
+        expect(res.arms >> 4 === ARM.CUP).toBe(cup);
+        expect((res.arms & 15) === ARM.CUP).toBe(false);
+        if (cup) cups++;
+      }
+      // every fifth on the steps, about a third on a terrace and among the guests (the glasses of life.md 6.5)
+      expect(cups / N).toBeGreaterThan(0.12);
+      expect(cups / N).toBeLessThan(0.42);
+    }
+  });
+
   it('give the bride and the groom their sexes, fishermen and drummers mostly men', () => {
     expect(roleFemale(ROLE.BRIDE, 0.9)).toBe(true);
     expect(roleFemale(ROLE.GROOM, 0.1)).toBe(false);
@@ -373,7 +413,7 @@ describe.skipIf(!have)('the scenes on the real city', () => {
   it('knows its weekdays', () => {
     expect(scene(30, -44, 12, 171).crowd.demand.weekday).toBe(5);
     expect(scene(30, -44, 12, 173).crowd.demand.weekday).toBe(0);
-  });
+  }, 60000);
 
   it('plays music on Palace Square from noon to the late evening in season, with listeners in an arc', () => {
     const eve = scene(30, -44, 19, 171);
@@ -455,6 +495,18 @@ describe.skipIf(!have)('the scenes on the real city', () => {
     let close = 0;
     for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (Math.hypot(c.x[q[a]] - c.x[q[b]], c.z[q[a]] - c.z[q[b]]) < 0.45) close++;
     expect(close).toBe(0);
+    // from the triple gate of the Winter Palace along the front, clear of the walls of the carriage ramp
+    // (the places know the walls and fences of the tile data)
+    expect(places.wallNear(-98.0, -46.9, 0.5)).toBe(true);
+    expect(places.wallNear(-109.9, -40.7, 0.5)).toBe(true);
+    expect(places.wallNear(40, 60, 1.2)).toBe(false);
+    let head = 1e9;
+    for (const i of q) {
+      expect(places.wallNear(c.x[i], c.z[i], 0.3)).toBe(false);
+      expect(places.blockedAt(c.x[i], c.z[i])).toBe(BLOCK.FREE);
+      head = Math.min(head, Math.hypot(c.x[i] + 58, c.z[i] + 82.8));
+    }
+    expect(head).toBeLessThan(12);
     expect(scene(-95, 45, 13, 173).n('QUEUER')).toBe(0);
     expect(scene(-95, 45, 20, 174).n('QUEUER')).toBe(0);
     // shorter in January

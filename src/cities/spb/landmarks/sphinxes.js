@@ -48,7 +48,7 @@ export const meta = {
     ...BENCHES.map(([x, z]) => ({ x, z: z - 0.6, r: 2.6, props: true })),
     ...LAMPS.map(([x, z]) => ({ x, z, r: 1.2, props: true })),
   ],
-  flood: { color: '#FFE6C8', strength: 1.1 },
+  flood: { color: '#FFE6C8', strength: 0.8 },
   studio: { detail: [21.25, 4, 0, 11, 30, 10] },
 };
 
@@ -217,15 +217,16 @@ function bench(g, M) {
 export function build(k, env) {
   const g = k.geo(env);
   const M = {
-    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 45 }),
-    polished: k.mat(k.KIND.polished, '#9A8A84'),
-    aswan: k.mat(k.KIND.polished, '#AC8B7E'),
-    cut: k.mat(k.KIND.stone, '#715B52'),
-    bronze: k.mat(k.KIND.bronze, '#4A4A38'),
-    fluted: k.mat(k.KIND.bronze, '#4A4A38', { pattern: k.PATTERN.flutes, param: 16 }),
-    statue: k.M.statueBronze,
+    // floodlight weights live in the materials (`g.mat` sets the weight): the sphinxes are what is lit, their
+    // pedestals half as much (at one weight the pale granite burned white), the bronze furniture hardly
+    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 45, flood: 0.5 }),
+    polished: k.mat(k.KIND.polished, '#9A8A84', { flood: 0.5 }),
+    aswan: k.mat(k.KIND.polished, '#AC8B7E', { flood: 0.9 }),
+    cut: k.mat(k.KIND.stone, '#715B52', { flood: 0.9 }),
+    bronze: k.mat(k.KIND.patina, '#4A4A38', { flood: 0.35 }),
+    fluted: k.mat(k.KIND.patina, '#4A4A38', { pattern: k.PATTERN.flutes, param: 16, flood: 0.35 }),
+    statue: { ...k.M.statueBronze, aux: 45 },
   };
-  g.flood(1.1);
   SPH.forEach((s, i) => {
     g.push().at(s.x, 0, s.z);
     // the pedestal: a plinth, the die with a moulded cornice
@@ -241,7 +242,6 @@ export function build(k, env) {
     g.pop();
     g.pop();
   });
-  g.flood(0.35);
   for (const [x, z] of LAMPS) {
     g.push().at(x, 0, z);
     lampColumn(g, M);

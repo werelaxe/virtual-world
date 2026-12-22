@@ -189,7 +189,7 @@ export function applyRole(out, o, role, rng, w) {
       res.sit = true;
       break;
     case ROLE.SITTER:
-      out[o + L.FLAGS] &= ~(FEAT.HANDBAG | FEAT.BACKPACK);
+      out[o + L.FLAGS] &= ~(FEAT.HANDBAG | FEAT.BACKPACK | FEAT.CUP);
       // (the cup is in the left hand, the phone in the right: model.js accessories)
       res.arms = v < 0.3 ? ARM.HANG + 16 * ARM.CUP : (v < 0.5 ? ARM.PHONE : ARM.HANG) + 16 * ARM.HANG;
       if (v < 0.3) out[o + L.FLAGS] |= FEAT.CUP;
@@ -320,7 +320,7 @@ export function applyRole(out, o, role, rng, w) {
     }
     case ROLE.STEP_SITTER:
       practical(out, o, u);
-      out[o + L.FLAGS] &= ~FEAT.SHOULDERBAG;
+      out[o + L.FLAGS] &= ~(FEAT.SHOULDERBAG | FEAT.CUP);
       // (every fourth with a phone, every fifth with a cup: life.md 6.5 "cups and bottles beside them")
       res.arms = v < 0.25 ? ARM.PHONE + 16 * ARM.HANG : v < 0.45 ? ARM.HANG + 16 * ARM.CUP : ARM.HANG + 16 * ARM.HANG;
       if (v >= 0.25 && v < 0.45) out[o + L.FLAGS] |= FEAT.CUP;

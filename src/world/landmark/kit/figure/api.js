@@ -100,12 +100,14 @@ export const POSES = Object.freeze({
  *   figure's left), `hem` the hem of a short tunic (0.27), `open` the front gap of a coat (radians);
  * - `overfold: true | { from, to, deep, folds }`: the overfold of a peplos hanging over the girdle; `sleeves: false` bares
  *   the arms of a gown;
- * - `mantle`: `true` | `'L'` | `'R'` | `{ over, wrap, vol, hem, folds, deep, cling, twist, fly, arm, armTo,
+ * - `mantle`: `true` | `'L'` | `'R'` | `{ over, wrap, vol, hem, folds, deep, pull, cling, twist, fly, arm, armTo,
  *   cascade, cascadeTo, seed }`: `wrap` is a name from `WRAPS` (drapery.js): `'diagonal'` (a himation over one
  *   shoulder and across to the other hip, an apron of swags), `'toga'` (the same way round to the ankles),
  *   `'hips'` (slipped to the hips: Venus, a river god), `'swag'` (a baroque swag slung low across the hips, the
  *   hem slanting and flying on the `over` side); `vol` its bulk, `folds` / `deep` its carving, `cling` 0..1 how
  *   tightly it is wound round the legs, `twist` how the folds wind round the body (radians per figure height),
+ *   `pull` 0..1.6 makes the swags of a `'diagonal'` or `'toga'` wrap run down from the shoulder to the far hip
+ *   instead of sagging evenly (a heavy cloak held at the hip: `pull: 1.3`),
  *   `fly` 0..1 blows its free end out, `arm: 'L' | 'R'` lays its end over that forearm (hanging to `armTo`
  *   figure heights), `cascade: false` drops the pleated end at the hip;
  * - `cloak`: `true` | `{ style, to, fur, deep, blow, side, fly }`: `style` `'back'` (from both shoulders down the

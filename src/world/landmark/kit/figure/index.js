@@ -6,7 +6,7 @@
 import { Finish, TAU, add, madd, mv, tube, blob, prng } from './mesh.js';
 import { resOf, resTable, skeleton, torso, neck, arm, leg, hand, foot, head, headdress } from './body.js';
 import { skirt, girdle, bodiceCloth, mantle, cloak, coatTop, clothRoll, outerAt } from './drapery.js';
-import { holdItem, itemHand, rod, lathe, cuboid } from './attributes.js';
+import { holdItem, itemHand, rod, lathe, cuboid, rockMass } from './attributes.js';
 import { carvedHead, faceParams } from './head.js';
 import { carvedHair, hairSpec, beardSpec, hidesEars } from './hair.js';
 import { dressOf, overfold, armDrape, cuirassTrim, epaulettes, orderSash, orderStar, standCollar, jabot, lapels, cuffs, bootCuffs } from './garments.js';
@@ -290,7 +290,7 @@ function seat(g, F, S, R, spec) {
   const w = (o.w || 0.42) * H, d = (o.d || 0.34) * H;
   const c = [S.pivot[0], top / 2, -0.04 * H];
   if (o.type === 'rock') {
-    blob(g, F, [c[0], top * 0.55, c[2]], [w * 0.6, top * 0.6, d * 0.65], { seg: R.r >= 2 ? 12 : 7, rings: R.r >= 2 ? 6 : 4, cav: 0.15 });
+    rockMass(g, F, [c[0], c[2]], w * 0.52, top, d * 0.56, R.r >= 2 ? 11 : 7);
     return;
   }
   cuboid(g, F, c, [1, 0, 0], [0, 1, 0], [0, 0, 1], w / 2, top / 2, d / 2);

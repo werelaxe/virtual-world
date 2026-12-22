@@ -25,14 +25,15 @@ const RES = [
 
 /**
  * Proportions of a face: `long` the muzzle length, `wide` its width, `deep` its depth, `brow` the weight of the
- * brows, `pads` of the whisker pads, `eye` the eye size, `cheek` the cheek width, `chin`, `stop` (how far the
+ * brows, `pads` of the whisker pads, `eye` the eye size, `gaze` (how wide the eyes are open: 1 = round and
+ * staring, 0.72 = hooded under the upper lid), `cheek` the cheek width, `chin`, `stop` (how far the
  * forehead stands above the nose), `bridge` (0 = the narrow nose of a cat, 1 = the broad flat nose of the carved
  * lions), `ear` (ear size; under 1 the ears are also laid back), `size` = half the skull width in units of the
  * beast.
  */
 export const FACES = {
-  classical: { long: 1, wide: 1, deep: 1, brow: 1.25, pads: 1, eye: 1.2, cheek: 1, nose: 1.15, chin: 1, stop: 1, bridge: 1, size: 0.175 },
-  lioness: { long: 1.1, wide: 0.92, deep: 0.95, brow: 0.95, pads: 0.9, eye: 1.0, cheek: 0.92, nose: 1.0, chin: 0.9, stop: 0.85, bridge: 0.5, ear: 0.8, size: 0.15 },
+  classical: { long: 1, wide: 1, deep: 1, brow: 1.25, pads: 1, eye: 1.2, gaze: 0.72, cheek: 1, nose: 1.15, chin: 1, stop: 1, bridge: 1, size: 0.175 },
+  lioness: { long: 1.1, wide: 0.92, deep: 0.95, brow: 0.95, pads: 0.9, eye: 1.0, gaze: 0.8, cheek: 0.92, nose: 1.0, chin: 0.9, stop: 0.85, bridge: 0.5, ear: 0.8, size: 0.15 },
   archaic: { long: 0.72, wide: 1.2, deep: 1.1, brow: 1.3, pads: 1.2, eye: 1.35, cheek: 1.05, nose: 1.25, chin: 1.1, stop: 1.2, bridge: 1, size: 0.2 },
 };
 
@@ -151,7 +152,7 @@ export function lionHead(g, F, H, R, o = {}) {
 
   // ------------------------------------------------------------------------------------ the eyes
   if (res.eyes >= 1) {
-    const e = f.eye;
+    const e = f.eye, gz = f.gaze === undefined ? 1 : f.gaze;
     for (const s of [-1, 1]) {
       // the floor of the carved socket: the grid point nearest to the eye's place on the face
       const want = [s * 0.47, 0.4];
@@ -178,7 +179,7 @@ export function lionHead(g, F, H, R, o = {}) {
       }
       blob(g, F, W(c), [0.15 * e * hs, 0.125 * e * hs, 0.125 * hs], { seg: 12, rings: 8, axes: ax.map(Wd), cav: 0.05 });
       // the drilled pupil and the incised ring of the iris
-      blob(g, F, W(madd(c, fw, 0.108)), [0.04 * e * hs, 0.04 * e * hs, 0.024 * hs], { seg: 7, rings: 4, axes: ax.map(Wd), cav: 2.4 });
+      blob(g, F, W(madd(add(c, [0, 0.02 * (1 - gz) * e, 0]), fw, 0.108)), [0.04 * e * hs, 0.04 * e * hs, 0.024 * hs], { seg: 7, rings: 4, axes: ax.map(Wd), cav: 2.4 });
       // the lids: two folds from the inner to the outer corner
       const side = ax[0];
       const P = (x, y, zz) => add(add(add(c, mul(side, x * s)), [0, y, 0]), mul(fw, zz));
@@ -200,8 +201,9 @@ export function lionHead(g, F, H, R, o = {}) {
           cav: (t, a) => 0.1 + 0.3 * Math.max(0, -Math.cos(a)),
         });
       };
-      lid(0.118 * e, 0.044, 0.105);
-      lid(-0.1 * e, 0.03, 0.095);
+      // hooded under a heavy upper lid (the stern look of the Empire lions), or wide open and staring
+      lid(0.118 * e * gz, 0.044 * (1.5 - 0.5 * gz), 0.105);
+      lid(-0.1 * e * (0.5 + 0.5 * gz), 0.03, 0.095);
     }
   }
 

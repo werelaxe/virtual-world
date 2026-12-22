@@ -84,8 +84,8 @@ export class Occupancy {
     this._str = new Int32Array(graph.edgeCount * 2);
     /**
      * The systems that know where the bodies of their vehicles are (traffic, transit) add a test here:
-     * `(x0, z0, x1, z1) => boolean`, see `bodyNear`.
-     * @type {Array<(x0: number, z0: number, x1: number, z1: number) => boolean>}
+     * `(x0, z0, x1, z1, key, key2) => boolean`, see `bodyNear`.
+     * @type {Array<(x0: number, z0: number, x1: number, z1: number, key: number, key2: number) => boolean>}
      */
     this.bodyTests = [];
     this._grow(capacity);
@@ -95,12 +95,13 @@ export class Occupancy {
    * The last look of somebody about to step off the kerb at (x0, z0) towards (x1, z1): is the body of a vehicle
    * on the first metres of that way, or will a moving one be there within the next second or two? The register
    * knows lanes and junctions, not shapes: where a junction is drawn as several nodes a crossing can lie in
-   * the curve of a turn that belongs to another node, and `crossingClear` does not see the car on it. False
-   * when no system has added a test.
+   * the curve of a turn that belongs to another node, and `crossingClear` does not see the car on it. `key`
+   * and `key2` are the crossing keys of the step (-1 none): a driver who stands at the line of that very
+   * crossing for the people at its kerb is no obstacle to them. False when no system has added a test.
    */
-  bodyNear(x0, z0, x1, z1) {
+  bodyNear(x0, z0, x1, z1, key = -1, key2 = -1) {
     const t = this.bodyTests;
-    for (let i = 0; i < t.length; i++) if (t[i](x0, z0, x1, z1)) return true;
+    for (let i = 0; i < t.length; i++) if (t[i](x0, z0, x1, z1, key, key2)) return true;
     return false;
   }
 

@@ -49,7 +49,7 @@ export const SITES = {
      * peak (life.md 6.5), `shut` the weekday the museum is closed (0 Monday), `hours` when people queue.
      */
     queues: [
-      { id: 'hermitage', at: [-85, 58], dir: [-0.82, -0.57], n: [50, 300], shut: 0, hours: [10.5, 17] },
+      { id: 'hermitage', at: [-55.4, 74.2], dir: [-0.807, -0.59], n: [50, 300], shut: 0, hours: [10.5, 17] },
       { id: 'kunstkamera', at: [-606, 292], dir: [-0.55, -0.83], n: [30, 100], shut: 0, hours: [10.5, 17] },
       { id: 'isaac', at: [-471, -546], dir: [0.7, 0.7], n: [20, 60], shut: 2, hours: [10.5, 17] },
       { id: 'saviour', at: [698, 122], dir: [0, -1], n: [20, 50], shut: 2, hours: [10.5, 17] },

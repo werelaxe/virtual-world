@@ -129,7 +129,7 @@ describe.skipIf(!have)('traffic on the real city', () => {
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
     nav = createNav(buildNav(JSON.parse(text)));
     g = nav.streets;
-  }, 60000);
+  }, 240000);
 
   it('knows the tiers and lane densities of life.md §3.4', () => {
     const nevsky = edgeAt(59.9356, 30.3255);

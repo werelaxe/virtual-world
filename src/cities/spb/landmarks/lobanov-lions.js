@@ -49,16 +49,18 @@ export const meta = {
 
 export function build(k, env) {
   const g = k.geo(env);
-  const granite = k.M.graniteRed;
+  // dark polished red-brown granite (the photograph; the kit's `graniteRed` read as a box of red paint in the
+  // shade of the house). It takes less of the floodlight than the marble (a material carries its own weight)
+  const granite = k.mat(k.KIND.polished, '#7E5A54', { flood: 0.4 });
   const marble = k.M.statueMarble;
-  g.flood(0.7);
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, PZ);
     g.mat(granite);
     // base course, die, a thin cap
     g.box({ w: PED.w + 0.16, d: PED.d + 0.16, h: PED.base, open: 'b' });
     g.box({ w: PED.w, d: PED.d, h: PED.h - PED.base - 0.1, y: PED.base, open: 'b' });
-    g.box({ w: PED.w + 0.08, d: PED.d + 0.08, h: 0.1, y: PED.h - 0.1, open: 'b' });
+    // the cap overhangs: its underside is seen from the pavement
+    g.box({ w: PED.w + 0.08, d: PED.d + 0.08, h: 0.1, y: PED.h - 0.1 });
     g.mat(marble);
     g.box({ w: PED.w - 0.14, d: PED.d - 0.2, h: SLAB, y: PED.h, open: 'b' });
     g.at(0, TOP, -0.22);

@@ -534,3 +534,17 @@ describe('figure kit: a gown slipped off one shoulder', () => {
     sound('exomis man', { robe: { kind: 'short', bare: 'R' }, build: 'heroic', pose: 'contrapposto' });
   });
 });
+
+describe('figure kit: a mantle pulled from the shoulder', () => {
+  it('keeps its triangles and its soundness, and moves the swags of the apron', () => {
+    const base = { h: 2, detail: 'high', seed: 5, robe: 'long', mantle: { wrap: 'diagonal', over: 'L' } };
+    const a = build(base);
+    const b = build({ ...base, mantle: { ...base.mantle, pull: 1.3 } });
+    expect(b.tris).toBe(a.tris);
+    let moved = 0;
+    for (let i = 0; i < a.g.nv * 3; i++) if (Math.abs(a.g.pos[i] - b.g.pos[i]) > 0.005) moved++;
+    expect(moved).toBeGreaterThan(200);
+    sound('pulled toga', { robe: 'long', mantle: { wrap: 'toga', over: 'L', pull: 1.6 } });
+    sound('pulled cloak over a uniform', { dress: 'uniform', build: 'stout', mantle: { wrap: 'diagonal', over: 'L', vol: 1.25, pull: 1.3 }, cloak: { style: 'back', to: 0.1 } });
+  });
+});

@@ -3,16 +3,16 @@
  * by P. Sokolov from the chain bridge that fell in 1905; the bridge of today is of 1954–1955. Dossier:
  * docs/style/landmarks.md §4.5, docs/style/street.md §8.3.
  *
- * The bridges layer draws the steel span, the railing with Egyptian motifs, the obelisk lamps and the granite
- * pedestals `POST.PED_SPHINX` (3.0 × 1.3 m, 1.25 m high); this model lays the sphinxes on those pedestals and
- * replaces no OSM building.
+ * The bridges layer draws the steel span, the railing with Egyptian motifs and the granite pedestals
+ * `POST.PED_SPHINX` (3.0 × 1.3 m, 1.25 m high); this model lays the sphinxes on those pedestals, stands the four
+ * obelisk lamps of 1955 behind them and replaces no OSM building.
  *
  * Pedestals: the anchors `ctx.world.bridges.anchors('sphinx')` as `buildBridges` computes them from the bake
  * (tests/south-west-bridges.test.js fails if they move). The bake knows this bridge only as a narrow deck, so its
  * pedestals stand 7 to 20 m off the four OSM sculpture nodes «Сфинкс» at the true corners; the sphinxes follow
  * the pedestals, and the generic statues of the OSM nodes are cleared.
  *
- * Look: dark cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a dark grey-green, `#465148`) with
+ * Look: dark cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a dark grey-green: `#39423C`, matte) with
  * gilded head-dresses. The sphinxes are carved by the beast kit (`kit/beast/sphinx.js`, style `'empire'`): a
  * lion's body lying with the forelegs stretched, the tail round the outer haunch, a bust with a woman's classical
  * face, a plain head-cloth of the body's iron falling to the shoulders, and gilded: the striped lappets on the
@@ -20,12 +20,17 @@
  * its back to the span, looking at those who come to the bridge (photograph: the sphinx before its obelisk looks
  * along the street, away from the river), unlike the griffins and lions of the chain bridges, which look at the
  * middle. Length 2.8 m on the 3.0 m pedestal [E]. (The hexagonal lanterns the sphinxes of 1826 carried on their
- * heads were not put back in 1955: today they hang on the obelisks, the bridges layer's.)
+ * heads were not put back in 1955: today they hang on the obelisks.)
+ *
+ * The obelisks (same photograph): a cast-iron needle of the sphinxes' colour on a granite block in the line of
+ * the railing some metres behind each sphinx, gilded rosettes and bands on its faces, and near the top a crook
+ * towards the roadway with a small hexagonal lantern. Sizes [E]: 6 m with the block, 7 m behind the sphinx.
+ * They stand on the line between the two pedestals of a side, just inside the railing of the bridges layer.
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, sidesOf, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { sphinx } from '../../../world/landmark/ext/south-west/beasts.js';
 
 /** The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth of the axis away from the middle. */
@@ -45,6 +50,29 @@ const OSM_STATUES = [[-1013.4, -2420.29], [-1056.86, -2440.58], [-1006.74, -2483
 
 const C = centreOf(PEDESTALS);
 
+/** The obelisk lamp [E]: granite block, iron plinth, the needle (width at foot and top) and its point. */
+const OB = { block: 1.0, blockH: 0.95, plinth: 0.3, w0: 0.62, w1: 0.34, shaft: 4.3, tip: 0.55, behind: 7.0, inset: 0.6 };
+/** Height of an obelisk from the roadway level. */
+const OB_H = OB.blockH + OB.plinth + OB.shaft + OB.tip;
+
+/**
+ * The four obelisks in the model frame: the foot `[x, z]`, and `ry` that turns +z towards the roadway.
+ * @returns {{x: number, z: number, ry: number}[]}
+ */
+export function obelisks() {
+  const out = [];
+  for (const side of sidesOf(PEDESTALS)) {
+    const A = frameOf(PEDESTALS[side.a], C), B = frameOf(PEDESTALS[side.b], C);
+    const len = Math.hypot(B.x - A.x, B.z - A.z) || 1;
+    const ux = (B.x - A.x) / len, uz = (B.z - A.z) / len;
+    const ry = (Math.atan2(-side.out[0], -side.out[1]) * 180) / Math.PI;
+    for (const [P, d] of [[A, 1], [B, -1]]) {
+      out.push({ x: P.x + d * ux * OB.behind - side.out[0] * OB.inset, z: P.z + d * uz * OB.behind - side.out[1] * OB.inset, ry });
+    }
+  }
+  return out;
+}
+
 export const meta = {
   id: 'egyptian-bridge',
   name: 'Египетский мост',
@@ -53,19 +81,80 @@ export const meta = {
   facing: 90,
   ground: 'road',
   radius: 48,
-  height: 3.6,
+  height: OB_H + 0.2,
   clear: [
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.7, props: true })),
+    ...obelisks().map((o) => ({ x: o.x, z: o.z, r: 0.9, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 1.5, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.75 },
   studio: { detail: [35.0, 2.1, 16.0, 5, 70, 8] },
 };
 
+/**
+ * An obelisk lamp standing on y = 0, +z towards the roadway: the granite block, the iron needle with its gilded
+ * rosettes and bands, the crook and the hexagonal lantern.
+ */
+function obelisk(g, M) {
+  const y1 = OB.blockH, y2 = y1 + OB.plinth, y3 = y2 + OB.shaft;
+  // half width of the needle at a height above its foot
+  const hw = (t) => (OB.w0 + (OB.w1 - OB.w0) * t) / 2;
+  g.mat(M.granite);
+  g.box({ w: OB.block, d: OB.block, h: y1 - 0.1, open: 'b' });
+  if (!g.far) g.box({ w: OB.block + 0.08, d: OB.block + 0.08, h: 0.1, y: y1 - 0.1 });
+  g.mat(M.iron);
+  g.flood(0.6);
+  if (!g.far) g.box({ w: OB.w0 + 0.14, d: OB.w0 + 0.14, h: OB.plinth, y: y1, open: 'b' });
+  // the needle: four flat faces square to the bridge (`cyl` with four sides has its flats on the axes)
+  g.push().at(0, y2, 0);
+  g.cyl({ r: hw(0) * Math.SQRT2, r2: hw(1) * Math.SQRT2, h: OB.shaft, sides: 4, caps: false });
+  g.at(0, OB.shaft, 0);
+  g.cyl({ r: hw(1) * Math.SQRT2, r2: 0, h: OB.tip, sides: 4, caps: false });
+  g.pop();
+  if (g.far) return;
+  // the crook towards the roadway and the lantern hanging from it
+  const yb = y2 + OB.shaft * 0.8, z0 = hw(0.8) - 0.02, R = 0.022;
+  const lz = z0 + 0.62, ly = yb + 0.2;
+  g.tube({ path: [[0, yb, z0], [0, yb + 0.2, z0 + 0.2], [0, yb + 0.4, z0 + 0.42], [0, yb + 0.4, z0 + 0.56], [0, ly + 0.03, lz]], radii: [R * 1.5, R * 1.2, R, R, R * 0.8], segments: g.seg(6, 4) });
+  g.push().at(0, ly, lz);
+  // roof, finial and foot of iron; six panes of glass, wider at the top
+  g.cyl({ r: 0.04, r2: 0.2, h: 0.03, y: -0.03, sides: 6 });
+  g.cyl({ r: 0.2, r2: 0.05, h: 0.11, y: -0.03 + 0.03 - 0.11 + 0.11, sides: 6, caps: false });
+  g.pop();
+  g.push().at(0, ly - 0.03, lz);
+  g.cyl({ r: 0.085, r2: 0.105, h: 0.03, y: -0.4, sides: 6 });
+  if (g.near) {
+    for (let i = 0; i < 6; i++) {
+      const a = ((i + 0.5) / 6) * Math.PI * 2, c = Math.sin(a), sn = Math.cos(a);
+      g.tube({ path: [[c * 0.1, -0.38, sn * 0.1], [c * 0.172, -0.02, sn * 0.172]], radii: [0.008, 0.008], segments: 4 });
+    }
+  }
+  g.mat(M.glass);
+  g.cyl({ r: 0.094, r2: 0.165, h: 0.35, y: -0.37, sides: 6, caps: false });
+  g.pop();
+  if (!g.near) return;
+  // gilding: three rosettes on each face of the upper half, each between two thin bands, and one low down
+  g.mat(M.gold);
+  for (const t of [0.14, 0.44, 0.58, 0.72]) {
+    const w = hw(t), r = w * 0.56;
+    for (let f = 0; f < 4; f++) {
+      g.push().rotY(f * 90).at(0, y2 + OB.shaft * t, w - 0.006).rotX(90);
+      g.cyl({ r, r2: r * 0.8, h: 0.022, sides: 12 });
+      g.cyl({ r: r * 0.42, r2: r * 0.2, h: 0.05, sides: 8 });
+      g.pop();
+    }
+    if (t < 0.3) continue;
+    for (const dt of [-0.052, 0.052]) {
+      const wb = hw(t + dt) * 2 + 0.036;
+      g.box({ w: wb, d: wb, h: 0.034, y: y2 + OB.shaft * (t + dt) - 0.017 });
+    }
+  }
+}
+
 export function build(k, env) {
   const g = k.geo(env);
-  // dark cast iron, given dull highlights so that the modelling reads against the light
-  const iron = k.mat(k.KIND.bronze, '#465148'), gold = k.M.gold;
+  // dark cast iron, matte like the monument bronzes, so that the modelling reads against the light
+  const iron = k.mat(k.KIND.patina, '#39423C'), gold = k.M.gold;
   const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
   for (const p of PEDESTALS) {
     const f = frameOf(p, C, 'out');
@@ -74,10 +163,16 @@ export function build(k, env) {
     g.mat(iron);
     // the cast-iron lion body, the woman's face and the plain head-cloth; lappets, diadem and crest gilded
     g.push().at(0, 0, 0.04 * L);
-    g.flood(1.2);
+    g.flood(0.6);
     sphinx(g, { l: L, dress: gold, detail: 'high', tail: Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1 });
     g.flood(1);
     g.pop();
+    g.pop();
+  }
+  const M = { granite, iron, gold, glass: k.M.lamp };
+  for (const o of obelisks()) {
+    g.push().at(o.x, 0, o.z).rotY(o.ry);
+    obelisk(g, M);
     g.pop();
   }
   return g;
@@ -88,4 +183,5 @@ export function collision(c) {
     const f = frameOf(p, C, 'out');
     c.box({ x: f.x, z: f.z, w: 1.0, d: 2.6, deg: f.ry, y0: f.y, y1: f.y + 1.85 });
   }
+  for (const o of obelisks()) c.box({ x: o.x, z: o.z, w: OB.block, d: OB.block, deg: o.ry, y0: 0, y1: OB_H });
 }

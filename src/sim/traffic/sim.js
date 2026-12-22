@@ -189,12 +189,23 @@ const URGENT_CREEP = 5.5;
 const URGENT_LINE = 14;
 const URGENT_LOOK = 3.5;
 /**
- * The last look of a walker at the kerb (`stepInto`): the first metres of the way across, and how far ahead of
- * a moving car (seconds of its speed, at most this many metres) nobody steps out.
+ * The last look of a walker at the kerb (`stepInto`): the first metres of the way across, how far ahead of
+ * a moving car (seconds of its speed, at most this many metres) nobody steps out, for how many seconds a
+ * car that stands for people somewhere else than at the line of their own crossing is in their way, and the
+ * room a moving car keeps to each side (m).
  */
 const STEP_REACH = 3;
 const STEP_AHEAD = 1.4;
 const STEP_SWEEP = 8;
+const STEP_PATIENCE = 20;
+const STEP_SIDE = 0.75;
+/**
+ * The walker net and the band people cross in: half its width (m), how much further ahead than a walker in the
+ * way a band is looked for, and the nose stops this far before it.
+ */
+const BAND_HALF = 2;
+const BAND_AHEAD = 5;
+const BAND_SHORT = 0.6;
 /** A car this close to the barrier of a drawbridge when it comes down (by this braking, m/s2) drives on over. */
 const B_GATE = 4.5;
 /** ... during this many minutes after the barriers came down; later every car stops at the line. */
@@ -434,6 +445,12 @@ export class TrafficSim {
     this._wz = new Float32Array(WALKERS);
     this._wvx = new Float32Array(WALKERS);
     this._wvz = new Float32Array(WALKERS);
+    // ... and the line of the crossing each is on: its start, its direction, its length (0: not known)
+    this._wbx = new Float32Array(WALKERS);
+    this._wbz = new Float32Array(WALKERS);
+    this._wbux = new Float32Array(WALKERS);
+    this._wbuz = new Float32Array(WALKERS);
+    this._wbl = new Float32Array(WALKERS);
     this._wn = 0;
     /** How far over-full each directed edge and the way straight on from it is (0 or negative, see `_census`). */
     this._errAhead = new Float32Array(this.g.edgeCount * 2);
@@ -2081,8 +2098,9 @@ export class TrafficSim {
   /**
    * Would somebody stepping off the kerb at (x0, z0) towards (x1, z1) walk into a car on the first
    * `STEP_REACH` metres: its body, or where a moving one is within `STEP_AHEAD` seconds? (`occupancy.bodyNear`)
+   * `key`, `key2`: the crossing keys of the step (-1 none).
    */
-  stepInto(x0, z0, x1, z1) {
+  stepInto(x0, z0, x1, z1, key = -1, key2 = -1) {
     let dx = x1 - x0;
     let dz = z1 - z0;
     const len = Math.hypot(dx, dz);
@@ -2096,9 +2114,19 @@ export class TrafficSim {
       const ox = x0 - c.x;
       const oz = z0 - c.z;
       if (ox > 18 || ox < -18 || oz > 18 || oz < -18) continue;
-      // one that stands for people is no obstacle to them: they pass in front of it (else the two could wait
-      // for each other: the driver for the walker at the kerb, the walker for the bonnet at the line)
-      if (c.why === WHY.PEDS && c.v < 0.3) continue;
+      // one that stands at the line of this very crossing for its people is no obstacle to them: they pass in
+      // front of it (else the two would wait for each other: the driver for the walker at the kerb, the walker
+      // for the bonnet at the line). One that stands for people anywhere else (in a turn, on a link of the
+      // junction that lies under the crossing) is in the way like any other, but not for ever
+      if (c.why === WHY.PEDS && c.v < 0.3) {
+        if (c.wait > STEP_PATIENCE) continue;
+        const cur = c.cur;
+        if (!cur.onConn) {
+          const de = cur.de;
+          const nb = cur.next >= 0 ? cur.next ^ 1 : -2;
+          if (de === key || de === key2 || nb === key || nb === key2) continue;
+        }
+      }
       // the way in the frame of the body: along it and to its side
       const pa = ox * c.bx + oz * c.bz;
       const ps = oz * c.bx - ox * c.bz;
@@ -2106,7 +2134,8 @@ export class TrafficSim {
       const ds = dz * c.bx - dx * c.bz;
       const a0 = -c.L / 2 - 0.3;
       const a1 = c.L / 2 + 0.3 + Math.min(STEP_SWEEP, c.v * STEP_AHEAD);
-      const hw = c.W / 2 + 0.35;
+      // (a moving one keeps more room to its sides: its way bends, and nobody walks along its wing)
+      const hw = c.W / 2 + (c.v > 1 ? STEP_SIDE : 0.35);
       // the part of the segment inside the box (Liang-Barsky)
       let t0 = 0;
       let t1 = 1;
@@ -2462,6 +2491,7 @@ export class TrafficSim {
       const k1 = w.key1;
       const k2 = w.key2;
       const moving = !!(w.hx && w.hz && w.v);
+      const cs = w.cursors || null;
       for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
         if ((k1[i] < 0 && k2[i] < 0) || w.mode[i] === 0) continue;
         const dx = w.x[i] - cx;
@@ -2473,6 +2503,22 @@ export class TrafficSim {
         const sp = moving ? w.v[i] : 0;
         this._wvx[n] = moving ? w.hx[i] * sp : 0;
         this._wvz[n] = moving ? w.hz[i] * sp : 0;
+        // the line of the crossing they are on (nav/cursor.js `WalkCursor.step`), where the crowd shows it
+        const cu = cs ? cs[i] : null;
+        const st = cu && cu.onStep ? cu.step : null;
+        let len = 0;
+        if (st && st.cross !== 0) {
+          const ux = st.x1 - st.x0;
+          const uz = st.z1 - st.z0;
+          len = Math.hypot(ux, uz);
+          if (len > 1) {
+            this._wbx[n] = st.x0;
+            this._wbz[n] = st.z0;
+            this._wbux[n] = ux / len;
+            this._wbuz[n] = uz / len;
+          }
+        }
+        this._wbl[n] = len > 1 ? len : 0;
         n++;
       }
     }
@@ -2488,6 +2534,8 @@ export class TrafficSim {
     const n = this._wn;
     if (n === 0) return Infinity;
     const far = Math.max(5, (v * v) / (2 * B_PEDS) + v * 0.5 + 3);
+    const farB = far + BAND_AHEAD;
+    const stopD = (v * v) / (2 * B_PEDS);
     const half = c.W / 2 + 0.45;
     const back = v < 3 ? -c.L : -0.3;
     const hx = c.hx;
@@ -2499,13 +2547,14 @@ export class TrafficSim {
       const dx = X[i] - c.fx;
       const dz = Z[i] - c.fz;
       const fwd = dx * hx + dz * hz;
-      if (fwd > far || fwd < back) continue;
+      if (fwd > farB || fwd < back) continue;
       const lat = dz * hx - dx * hz;
+      const vl = this._wvz[i] * hx - this._wvx[i] * hz;
       if (fwd < -0.3) {
         // beside the body or against it: a driver who sees somebody squeeze past the wing stands still
         if (Math.abs(this._wy[i] - c.fy) > 2.2) continue;
         if (lat > half || lat < -half) {
-          const lat2 = lat + (this._wvz[i] * hx - this._wvx[i] * hz) * 1.2;
+          const lat2 = lat + vl * 1.2;
           if ((lat2 > half && lat > 0) || (lat2 < -half && lat < 0)) continue;
         }
         return 0;
@@ -2513,11 +2562,38 @@ export class TrafficSim {
       if (lat > half || lat < -half) {
         // beside the path: do they walk into it before the car is past?
         const t = Math.min(4, (fwd + c.L + 0.5) / (v > 1 ? v : 1));
-        const lat2 = lat + (this._wvz[i] * hx - this._wvx[i] * hz) * t;
+        const lat2 = lat + vl * t;
         if ((lat2 > half && lat > 0) || (lat2 < -half && lat < 0)) continue;
       }
       if (Math.abs(this._wy[i] - c.fy) > 2.2) continue;
-      if (fwd < best) best = fwd;
+      // the band they cross in: the nose stays out of all of it while the car can still stop before it (else
+      // it stops in the band a step short of the first of them, and the rest of them walk into its wings)
+      let near = Infinity;
+      const bl = this._wbl[i];
+      if (bl > 0) {
+        const ux = this._wbux[i];
+        const uz = this._wbuz[i];
+        const d0 = (c.fz - this._wbz[i]) * ux - (c.fx - this._wbx[i]) * uz;
+        const dn = hz * ux - hx * uz;
+        if ((d0 > BAND_HALF && dn < -0.25) || (d0 < -BAND_HALF && dn > 0.25)) {
+          const enter = ((d0 > 0 ? d0 : -d0) - BAND_HALF) / (dn > 0 ? dn : -dn);
+          // where it would drive into it: on the crossing itself, not beyond its ends
+          const al = (c.fx + hx * enter - this._wbx[i]) * ux + (c.fz + hz * enter - this._wbz[i]) * uz;
+          if (al > -1 && al < bl + 1 && enter < fwd && enter - BAND_SHORT >= stopD) near = enter + 0.8 - BAND_SHORT;
+        }
+      }
+      if (fwd <= far) {
+        // one who comes towards the bonnet as well as across it (a turn meets the crossing at an angle) is
+        // nearer by the time they are out of the way
+        let f = fwd;
+        const va = this._wvx[i] * hx + this._wvz[i] * hz;
+        if (va < -0.05) {
+          const tOut = vl > 0.2 ? (half - lat) / vl : vl < -0.2 ? (lat + half) / -vl : 3;
+          f += va * (tOut < 0 ? 0 : tOut > 3 ? 3 : tOut);
+        }
+        if (f < near) near = f;
+      }
+      if (near < best) best = near;
     }
     return best < Infinity ? Math.max(0, best - 0.8) : Infinity;
   }

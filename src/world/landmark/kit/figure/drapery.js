@@ -674,6 +674,8 @@ export function bodiceCloth(S, R, o = {}) {
       if (y < yG + 0.035 && y > yG - 0.004) d += 0.0025 * (0.5 + 0.5 * Math.sin(aw * 16));
       // under the girdle the bodice is inside the skirt: its folds end there (they would tear through the skirt)
       d *= smooth(yG - 0.022, yG - 0.004, y);
+      // and they die out towards the shoulders, where the sleeve grows out of the bodice in one smooth seam
+      d *= 1 - smooth(0.7, 1.1, Math.abs(aw)) * smooth(0.735, 0.775, y);
       cv = clamp(1 - d / 0.005, 0, 1) * 0.75 * smooth(0, 0.3, t);
     }
     // inside the skirt the bodice keeps clear of it (the skirt hangs from the hips, the bodice bends with the spine)
@@ -803,7 +805,8 @@ export function clothRoll(g, Fi, S, R, o) {
  * hip, an apron of swags hanging from it to a slanting hem) | 'toga' | 'hips' (a roll round the hips, the end
  * bunched on side `over`), or a record like those of WRAPS. `hem` (height of the lower edge, H), `vol` (the
  * fullness: stand-off, depth of the swags, thickness of the roll), `fly` (0..1: the end of the apron blown out
- * sideways), `folds` (number of swags), `cascade` (false = none), `cascadeTo`. `sk` = the skirt it lies over
+ * sideways), `folds` (number of swags), `pull` (0..1.6: the swags of the apron run down from the shoulder to the far
+ * hip instead of sagging evenly), `cascade` (false = none), `cascadeTo`. `sk` = the skirt it lies over
  * (from `skirt`), or null over bare legs.
  */
 export function mantle(g, Fi, S, R, sk, o = {}) {
@@ -892,6 +895,8 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
   const nF = o.folds || (R.r >= 3 ? 5 : R.r === 2 ? 4 : 2);
   for (let k = 0; k < nF; k++) swags.push({ t: (k + 0.6 + (rnd() - 0.5) * 0.35) / (nF + 0.2), sag: 0.1 + 0.16 * rnd(), w: (0.5 + 0.3 * rnd()) / nF, amp: (0.009 + 0.018 * rnd()) * H * vol * (R.r === 1 ? 0.7 : 1), droop: 0.35 + 0.5 * rnd(), fa: 0.22 * rnd(), fb: 1 - 0.3 * rnd() });
   const fly = o.fly || 0;
+  // folds pulled from the shoulder run down towards the far hip instead of sagging evenly
+  const pull = o.pull || 0;
   // the rows: sampled evenly at the cheap level; carved, they follow the swags (valley, back, crest, underside)
   const per = R.r >= 3 ? [[-1, 0], [-0.5, 0.3], [0, 0.5], [0.5, 0.45]] : [[-1, 0], [0, 0.45], [0.55, 0.4]];
   const nT = carve ? nF * per.length + 2 : 4;
@@ -909,7 +914,7 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
     let ref = 0;
     for (let k = 0; k < nF; k++) {
       const f = swags[k];
-      tc[k] = f.t + f.sag * Math.sin(Math.PI * sj) * (1 - f.t * 0.5);
+      tc[k] = Math.max(0, f.t + f.sag * Math.sin(Math.PI * sj) * (1 - f.t * 0.5) + pull * 0.5 * (sj - 0.35) * (1 - f.t));
       if (f.amp > ref) ref = f.amp;
     }
     ref *= fade;
@@ -1096,7 +1101,7 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
     // a chlamys is pinned on the right shoulder: its front edge runs from the pin down across the chest to the
     // left hip, and it hangs longest on the left side
     // the end over a shoulder hangs longest in front and outside the arm, shorter behind
-    hem: chl ? (th) => mix(yTop - 0.02 * H, yBot, smooth(-0.5, 1.15, th)) + 0.1 * H * smooth(3.0, TAU - 2.0, th) : shd ? (th) => yBot + 0.09 * H * smooth(1.8, 2.9, sS > 0 ? th : TAU - th) + 0.05 * H * smooth(1.35, 0.72, sS > 0 ? th : TAU - th) : null,
+    hem: chl ? (th) => mix(yTop - 0.02 * H, yBot, smooth(-0.5, 1.15, th)) + 0.1 * H * smooth(3.0, TAU - 2.0, th) : shd ? (th) => yBot + 0.14 * H * smooth(1.3, 2.9, sS > 0 ? th : TAU - th) + 0.06 * H * smooth(1.25, 0.72, sS > 0 ? th : TAU - th) : null,
     // the rings of an end over a shoulder dip round the point of the shoulder (level rings stand on it as a shelf)
     top: shd ? (th) => yTop - 0.03 * H * shOut(th) : null,
     flare: yBot < 0.1 * H ? 0.1 : chl ? 0.06 : shd ? 0.025 : 0,

@@ -253,6 +253,75 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     expect(riders.count).toBe(0);
   }, 240000);
 
+  it('sometimes carries two on one scooter: the passenger a step behind, on the deck', () => {
+    const { crowd, ctx } = make(592, -408, 18, 172, { density: 0.3, max: 300, tiles: 400 });
+    const riders = new Riders(ctx, crowd);
+    // (four times the scooters of life.md, to see enough of them in four minutes)
+    riders.density = 4;
+    crowd.update(1 / 30);
+    const dt = 1 / 30;
+    let scooters = 0;
+    let pairs = 0;
+    let drawnPairs = 0;
+    const seen = new Set();
+    // a renderer that takes every record at the nearest level
+    const R = { lods: [0, 1, 2, 3].map(() => ({ count: 0, capacity: 256, data: new Float32Array(256 * STRIDE) })), shadows: { count: 0, capacity: 0, data: new Float32Array(4) } };
+    const G = { put: () => {} };
+    crowd._hasCam = false;
+    crowd.camX = crowd.px;
+    crowd.camY = 1.7;
+    crowd.camZ = crowd.pz;
+    for (let f = 0; f < 240 * 30; f++) {
+      nav.signals.time += dt;
+      nav.occupancy.time += dt;
+      riders.update(dt);
+      if (f % 30) continue;
+      for (const l of R.lods) l.count = 0;
+      riders.draw(R, G);
+      let records = 0;
+      for (const l of R.lods) records += l.count;
+      let want = 0;
+      for (const r of riders.pool) {
+        if (!r.live) continue;
+        const key = `${r.slot}:${r.tint}:${r.v0.toFixed(4)}`;
+        if (r.kind === RIDER.SCOOTER && !seen.has(key)) {
+          seen.add(key);
+          scooters++;
+          if (r.pair) pairs++;
+        }
+        // only a scooter carries two
+        if (r.kind !== RIDER.SCOOTER) expect(r.pair).toBe(false);
+        const d = Math.hypot(r.x - crowd.camX, r.z - crowd.camZ);
+        if (d < Math.min(riders.distance, crowd.drawDist || 220) - 1) want += r.pair ? 2 : 1;
+      }
+      // every rider in range is drawn once, a pair as two figures
+      expect(records).toBeGreaterThanOrEqual(want);
+      // the two of a pair: 0.3-0.4 m apart along the scooter, the same way round, both in the scooter stance
+      const l0 = R.lods[0];
+      for (const l of R.lods) {
+        for (let a = 0; a + 1 < l.count; a++) {
+          const p = a * STRIDE;
+          const q = p + STRIDE;
+          const gap = Math.hypot(l.data[q + LAYOUT.X] - l.data[p + LAYOUT.X], l.data[q + LAYOUT.Z] - l.data[p + LAYOUT.Z]);
+          if (gap > 0.6) continue;
+          drawnPairs++;
+          expect(gap).toBeGreaterThan(0.3);
+          expect(gap).toBeLessThan(0.4);
+          expect(l.data[q + LAYOUT.YAW]).toBe(l.data[p + LAYOUT.YAW]);
+          expect(Math.floor(l.data[p + LAYOUT.SIT])).toBe(ACT.SCOOTER);
+          expect(Math.floor(l.data[q + LAYOUT.SIT])).toBe(ACT.SCOOTER);
+          expect(l.data[q + LAYOUT.Y]).toBe(l.data[p + LAYOUT.Y]);
+        }
+      }
+      expect(l0.count).toBeGreaterThanOrEqual(0);
+    }
+    // life.md 6.5 "sometimes two on one": about one scooter in eight on Nevsky, where most of them ride
+    expect(scooters).toBeGreaterThan(25);
+    expect(pairs).toBeGreaterThan(0);
+    expect(pairs / scooters).toBeLessThan(0.3);
+    expect(drawnPairs).toBeGreaterThan(0);
+  }, 240000);
+
   it('leaves the bicycles and scooters at home in January', () => {
     const { crowd, ctx } = make(1566, -640, 18, 15, { density: 0.3, max: 400, temp: -8, tiles: 400 });
     const riders = new Riders(ctx, crowd);
@@ -282,7 +351,9 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
         expect(crowd.role[i]).toBe(ROLE.DOG_WALKER);
         const d = Math.hypot(D.x[k] - crowd.x[i], D.z[k] - crowd.z[i]);
         if (d > D.len[k] + 0.35) far++;
-        if (places.blockedAt(D.x[k], D.z[k]) === BLOCK.BUILDING) wall++;
+        // (a mapped path that runs through the outline of a house, an archway, takes the walker and the dog
+        // through it: the dog is in a wall only where its walker is not)
+        if (places.blockedAt(D.x[k], D.z[k]) === BLOCK.BUILDING && places.blockedAt(crowd.x[i], crowd.z[i]) !== BLOCK.BUILDING) wall++;
         if (D.halt[k]) halts++;
         expect(D.sit[k]).toBeGreaterThanOrEqual(0);
         expect(D.sit[k]).toBeLessThanOrEqual(1);
@@ -295,7 +366,7 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     expect(walkers / D.n).toBeGreaterThan(8);
     expect(walkers / D.n).toBeLessThan(40);
     expect(far / samples).toBeLessThan(0.01);
-    expect(wall / samples).toBeLessThan(0.03);
+    expect(wall / samples).toBeLessThan(0.01);
     // they stop to sniff now and then
     expect(halts).toBeGreaterThan(0);
     // the dog and the lead are drawn with the walker: two things per dog

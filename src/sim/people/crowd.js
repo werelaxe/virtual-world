@@ -2730,7 +2730,7 @@ export class Crowd {
     const st = c.step;
     const h = st.cross === CROSS.SIGNAL && sig.pedestrian(st.key) === WALK.GO ? 1.5 : 2.5;
     // ... and no body of a vehicle on the first metres of the way across (a turn of another node of the junction)
-    const body = typeof occ.bodyNear === 'function' && occ.bodyNear(this.x[i], this.z[i], this.x[i] + st.x1 - st.x0, this.z[i] + st.z1 - st.z0);
+    const body = typeof occ.bodyNear === 'function' && occ.bodyNear(this.x[i], this.z[i], this.x[i] + st.x1 - st.x0, this.z[i] + st.z1 - st.z0, st.key, st.key2);
     if (!body && (st.key < 0 || occ.crossingClear(st.key, h)) && (st.key2 < 0 || occ.crossingClear(st.key2, h))) return true;
     this.go[i] = 0;
     if (this.waitKey[i] < 0 && st.key >= 0) {

@@ -158,7 +158,13 @@ export class Scenes {
     };
     if (!ok(x, z)) return false;
     for (let a = 0; a < 6; a++) if (!ok(x + Math.cos(a * 1.0472) * r, z + Math.sin(a * 1.0472) * r)) return false;
-    return true;
+    // no wall, fence or hedge through the middle of it
+    return !P.wallNear(x, z, Math.min(r, 0.5));
+  }
+
+  /** Free ground with no wall or fence within arm's reach: where somebody stands in a line. */
+  _stand(x, z) {
+    return this._free(x, z) && !this.c.places.wallNear(x, z, 0.45);
   }
 
   /** The nearest clear disc of radius `r` within `reach` of a point: sets `_fx`, `_fz`. */
@@ -952,12 +958,12 @@ export class Scenes {
       const step = 0.62 + 0.2 * hashFloat('queue-s', id, k);
       const nx = x + dx * step;
       const nz = z + dz * step;
-      if (!this._free(nx, nz) || !this._free(nx + dx * 0.6, nz + dz * 0.6) || along > 46) {
+      if (!this._stand(nx, nz) || !this._stand(nx + dx * 0.6, nz + dz * 0.6) || along > 46) {
         // fold: one row over, back the other way
         if (folds >= 4) break;
         const fx = x + px * 1.5;
         const fz = z + pz * 1.5;
-        if (!this._free(fx, fz)) break;
+        if (!this._stand(fx, fz)) break;
         folds++;
         x = fx;
         z = fz;
@@ -974,7 +980,7 @@ export class Scenes {
       // most look ahead, some turn to the one behind or look about
       const yaw = yawOf(-dx, -dz) + (turn < 0.15 ? (turn < 0.07 ? 2.4 : -2.2) : (turn - 0.5) * 0.7);
       out.push(x + px * j, z + pz * j, yaw);
-      if (hashFloat('queue-2', id, k) < 0.28 && this._free(x - px * 0.62, z - pz * 0.62)) out.push(x - px * 0.58 + dx * 0.1, z - pz * 0.58 + dz * 0.1, yawOf(-dx, -dz) + (turn - 0.5) * 0.9 + 0.3);
+      if (hashFloat('queue-2', id, k) < 0.28 && this._stand(x - px * 0.62, z - pz * 0.62)) out.push(x - px * 0.58 + dx * 0.1, z - pz * 0.58 + dz * 0.1, yawOf(-dx, -dz) + (turn - 0.5) * 0.9 + 0.3);
     }
     return out.length ? out : null;
   }

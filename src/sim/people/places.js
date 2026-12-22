@@ -220,6 +220,10 @@ export const BLOCK = Object.freeze({ UNKNOWN: -1, FREE: 0, BUILDING: 1, ROADWAY:
 const LAWN_KINDS = new Set(['grass', 'flowerbed', 'scrub', 'forest', 'pitch', 'playground', 'sand', 'construction', 'railway', 'cemetery', 'industrial']);
 const BCELLS = 10; // blocker grid of a tile: 10 x 10 cells of 25 m
 const BCELL = (T * 100) / BCELLS; // in centimetres
+/** The barriers of the tile data that stand in a person's way (docs/data-format.md, Barrier). */
+const WALL_KINDS = new Set(['wall', 'retaining_wall', 'fence', 'hedge', 'city_wall']);
+/** How far from a wall `wallNear` may be asked, centimetres. */
+const WALL_REACH = 120;
 
 /**
  * Index the ground a person cannot walk on (building outlines, the roadway, water, lawns) of a decoded tile.
@@ -259,7 +263,24 @@ export function indexBlockers(data) {
     for (let b = cl(P.y0); b <= cl(P.y1); b++) for (let a = cl(P.x0); a <= cl(P.x1); a++) lists[b * BCELLS + a].push(k);
     if ((P.kind === BLOCK.BUILDING || P.kind === BLOCK.PASSAGE) && (P.x0 < 0 || P.y0 < 0 || P.x1 > TC || P.y1 > TC)) spill.push(k);
   });
-  return { polys, cells: lists.map((l) => Int32Array.from(l)), spill };
+  // walls, fences and hedges a person does not stand in (not the parapets of the water: people lean on those)
+  const segs = [];
+  const wlists = [];
+  for (let c = 0; c < BCELLS * BCELLS; c++) wlists.push([]);
+  for (const b of data.barriers || []) {
+    if (!b || !b.pl || !WALL_KINDS.has(b.k) || b.wt || b.mh > 1.5) continue;
+    const pl = b.pl;
+    for (let q = 0; q + 3 < pl.length; q += 2) {
+      const k = segs.length / 4;
+      segs.push(pl[q], pl[q + 1], pl[q + 2], pl[q + 3]);
+      const a0 = cl(Math.min(pl[q], pl[q + 2]) - WALL_REACH);
+      const a1 = cl(Math.max(pl[q], pl[q + 2]) + WALL_REACH);
+      const b0 = cl(Math.min(pl[q + 1], pl[q + 3]) - WALL_REACH);
+      const b1 = cl(Math.max(pl[q + 1], pl[q + 3]) + WALL_REACH);
+      for (let bb = b0; bb <= b1; bb++) for (let aa = a0; aa <= a1; aa++) wlists[bb * BCELLS + aa].push(k);
+    }
+  }
+  return { polys, cells: lists.map((l) => Int32Array.from(l)), spill, walls: Float32Array.from(segs), wallCells: wlists.map((l) => Int32Array.from(l)) };
 }
 
 /** Numeric key of a tile (no strings in the hot paths). */
@@ -441,6 +462,39 @@ export class Places {
       if (inPolygon(P.p, qx, qy)) return P.kind;
     }
     return BLOCK.FREE;
+  }
+
+  /**
+   * Is a wall, a fence or a hedge of the tile data within `r` metres of a point (r up to 1.2)? The parapets of
+   * the embankments (`wt`) do not count. Walls of the next tile are not seen from across the tile border.
+   * @param {number} x @param {number} z world @param {number} r metres
+   * @returns {boolean}
+   */
+  wallNear(x, z, r) {
+    const i = Math.floor(x / T);
+    const j = Math.floor(-z / T);
+    const t = this.tiles.get(tileKey(i, j));
+    if (!t || !t.blockers || !t.blockers.walls) return false;
+    const B = t.blockers;
+    const qx = (x - i * T) * 100;
+    const qy = (-z - j * T) * 100;
+    const a = Math.max(0, Math.min(BCELLS - 1, Math.floor(qx / BCELL)));
+    const b = Math.max(0, Math.min(BCELLS - 1, Math.floor(qy / BCELL)));
+    const list = B.wallCells[b * BCELLS + a];
+    const W = B.walls;
+    const r2 = r * r * 1e4;
+    for (let k = 0; k < list.length; k++) {
+      const q = list[k] * 4;
+      const ex = W[q + 2] - W[q];
+      const ey = W[q + 3] - W[q + 1];
+      const l2 = ex * ex + ey * ey;
+      let u = l2 > 0 ? ((qx - W[q]) * ex + (qy - W[q + 1]) * ey) / l2 : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = qx - W[q] - ex * u;
+      const dy = qy - W[q + 1] - ey * u;
+      if (dx * dx + dy * dy < r2) return true;
+    }
+    return false;
   }
 
   /**

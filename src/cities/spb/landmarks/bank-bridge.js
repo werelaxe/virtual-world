@@ -12,7 +12,7 @@
  * «Крылатый лев», towards the banks.
  *
  * Look: the griffins sit on their haunches facing across the water at the other pair, so that the chains leave
- * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark grey-green `#48524A` [E]; wings of
+ * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark grey-green `#3A4238` [E]; wings of
  * gilded copper `#D4AF37`, raised high. Height ≈ 2.6 m to the wing tips (bridge authority 2.4 m, Wikipedia 2.85 m).
  * The beasts are carved by the beast kit (`kit/beast/`, through `seatedLion` with `wingMat`): a lioness's head
  * with the ears laid back and a row of curls round the jaw, the mouth open on a round iron bar, wings in rows of
@@ -68,7 +68,8 @@ export const meta = {
 
 function materials(k) {
   return {
-    iron: k.mat(k.KIND.bronze, '#48524A'),
+    // matte like the monument bronzes (the `bronze` kind made them shine like glazed pottery)
+    iron: k.mat(k.KIND.patina, '#3A4238'),
     chain: k.mat(k.KIND.iron, '#3A3E3C'),
     gold: k.M.gold,
     glass: k.M.lamp,
@@ -117,8 +118,8 @@ export function build(k, env) {
     g.mat(M.iron);
     const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
     g.push().at(0, 0, SHIFT);
-    // the wings are gilded copper: an aimed spot at night (life.md §10.2 keeps them the brightest thing here)
-    g.flood(1.3);
+    // at night the gilded wings take the spot (the gold carries its own weight, 1.6); the dark body stays dark
+    g.flood(0.55);
     const beast = seatedLion(g, { h: H, tail: side, wingMat: M.gold, detail: 'high', open: 14 });
     g.flood(1);
     lamp(g, M, beast.crown);

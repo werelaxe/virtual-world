@@ -310,8 +310,21 @@ export class Dogs {
       v = this.v[k];
       if (d > 1e-4 && v > 0) {
         const step = Math.min(d, v * dt);
-        this.x[k] += (dx / d) * step;
-        this.z[k] += (dz / d) * step;
+        const nx = this.x[k] + (dx / d) * step;
+        const nz = this.z[k] + (dz / d) * step;
+        if (P && P.blockedAt(nx, nz) === BLOCK.BUILDING) {
+          // a wall in the way (the corner of a house the walker has just turned): to heel instead
+          const wx = H.x[i] - this.x[k];
+          const wz = H.z[i] - this.z[k];
+          const wd = Math.hypot(wx, wz);
+          if (wd > 0.3) {
+            this.x[k] += (wx / wd) * step;
+            this.z[k] += (wz / wd) * step;
+          }
+        } else {
+          this.x[k] = nx;
+          this.z[k] = nz;
+        }
       }
       // never further than the lead lets it
       dx = this.x[k] - H.x[i];

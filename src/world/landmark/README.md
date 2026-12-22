@@ -178,8 +178,9 @@ the poses, `index.js` the assembly of a figure, `body.js` the skeleton, builds, 
 headdresses, `head.js` the carved face, `hair.js` hair, wigs and beards, `drapery.js` the fold system (gown, mantle,
 cloak, coat), `garments.js` the wardrobe (`GARMENTS`) and its parts (overfold, cuirass, collar, lapels, cuffs, jabot,
 epaulettes), `attributes.js` what the hands hold, `mesh.js` the lofting helpers. Look at `npm run lm -- sculpture-demo`:
-a catalogue of calls (a row of twelve figures of different sex, age, dress and pose, a back row, a row of every
-attribute and headdress, eight heads at colossal size).
+a catalogue of calls (a row of figures of different sex, age, dress and pose, among them the statues built to
+be compared with photographs: `ABUNDANCE`, `FLORA`, `SATURN`, `APOLLO_BUST`, `MARSHAL`; a back row, a row of
+every attribute and headdress, eight heads at colossal size).
 
 ```js
 // a baroque garden marble: the wet gown shows the legs, a swag of mantle flies on the left, a full horn
@@ -205,7 +206,9 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
   `{ base, armR: [raise, out, elbow] | { to, pole, hand }, legR: [forward, knee, out], lean, twist, bow, look, tilt,
   contra, hips, shoulders, weight }`. Weight on one leg follows from the knees: the straight leg carries it, its
   hip rises and swings out, the shoulders answer, the head comes back over the foot. `tilt` inclines the head to
-  the figure's left shoulder.
+  the figure's left shoulder. A seated figure keeps its hips at standing height: its feet hang 0.205 h above the
+  origin, so sink it by that much to stand them on the plinth (a long gown then meets the ground at the toes);
+  `seat: true | 'block' | 'rock' | { type, w, d }` puts a block or a rough rock under it.
 - Face (`face`: a name or `{ type, ...numbers }`; head.js `FACE`): `'classical'` (the default: the straight Greek
   profile), `'baroque'` (round, heavy lids, a small full mouth: the garden marbles), `'youth'`, `'mature'`,
   `'old'` (sunken cheeks, furrows), `'matron'`, `'child'`, `'portrait'` (a natural nose, drilled pupils). A
@@ -233,10 +236,11 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
   cloth to the body (it lies taut on the knee, thigh and breast that push it out and gathers in tubes between:
   wet drapery), `deep` scales the depth of the valleys (1; 1.3 is baroque), `folds` their number (14), `lean` how
   far the crests hang over the valleys (0.75), `blow: { a, w, amount }` blows the hem out. `mantle: true | 'L' | 'R'
-  | { over, wrap, vol, hem, folds, deep, cling, twist, fly, arm, armTo, cascade }`: `wrap` is `'diagonal'` (a
+  | { over, wrap, vol, hem, folds, deep, pull, cling, twist, fly, arm, armTo, cascade }`: `wrap` is `'diagonal'` (a
   himation: over one shoulder, across to the other hip), `'toga'`, `'hips'` or `'swag'` (slung low across the hips,
   the hem slanting and flying on the `over` side); `fly` 0..1 blows the free end out, `arm: 'L' | 'R'` lays the
-  end over that forearm, `twist` winds the folds round the body. `cloak: true | { style: 'back' | 'chlamys' |
+  end over that forearm, `twist` winds the folds round the body, `pull` 0..1.6 makes the swags of a diagonal
+  mantle run down from the shoulder to the far hip instead of sagging evenly (a general's cloak: `pull: 1.3`). `cloak: true | { style: 'back' | 'chlamys' |
   'cape' | 'ermine' | 'shoulder', to, fur, side, fly }` (`'shoulder'`: the end of a mantle thrown over one shoulder
   and upper arm, falling to the hip; with `mantle: { wrap: 'swag' }` the baroque mantle that leaves the breast
   free; it covers a forearm that is folded back against the body, the hand coming out in front). A cloak that
@@ -356,13 +360,14 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   beast's left.** `ball: true | 'R' | 1` puts the ball under the forepaw at +x, `'L' | -1` at −x; `turn` turns the
   head towards +x; `tail: ±1` is the side the tail lies to. A mirrored pair is two calls with opposite signs.
 - `lion({ h | total, pose: 'stand' | 'sit' | 'lie', ball, orb, turn, bow, lean, open, mane: true | 'short' | 'fringe'
-  | 'curls' | false, volume, curl, face, girth, brawn, headSize, paws: 'crossed', tail, seed, detail })` →
+  | 'curls' | false, volume, comb, curl, face, girth, brawn, headSize, paws: 'crossed', tail, seed, detail })` →
   `{ head, crown, mouth, nose, chin, withers, back, chest, ball, u }`. `h` is the height of the withers of the
   standing beast, `total` the height to the crown of the head in the pose (stand 1.3 h, sit 1.5 h, lie 1.05 h).
   Hang a chain or a cable from `mouth` and stand a lamp on `crown`.
 - `sphinx({ l, crown: true | 'tiara', style: 'empire', dress, beard: true | 'broken', plain, tail, detail })` →
   `{ crown, head, top, chest, u }`. Without `style` it is the pharaoh of the University Embankment.
-- `griffin({ h | total, wingMat, wing, splay, sweep, ...lion options })` → the lion's key points and `wingTips`.
+- `griffin({ h | total, wingMat, wing, splay, sweep, wingWide, wingLong, ...lion options })` → the lion's key
+  points and `wingTips`.
 - `eagle({ h, heads: 1 | 2 | 3, crown, spread, raise, on: 'globe' | 'wreath', relief, regalia, look, detail })` →
   `{ top, head, span, tips }`.
 - Levels and budget, triangles near / mid / far. Lion `'low'` 1 900–2 200, `'medium'` (the default from 0.6 m)
@@ -375,6 +380,11 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   model within two kilometres is drawn at it, so it is kept the same and cheap.
 - The face, the teeth, the lids, the strands of the locks and the claws exist at `'high'` only; at `'medium'` the
   mane is fewer, bigger, plain locks; at `'low'` and at the mid level the mane is its rippled sleeve.
+- Materials and night. Bronze and cast-iron beasts take a `KIND.patina` material like the other monument bronzes
+  (the `bronze` kind shines like glazed pottery on a smooth flank). A floodlight weight belongs in the material
+  (`k.mat(kind, hex, { flood })` or `{ ...k.M.granitePink, aux }`): `g.mat` sets the weight, so a `g.flood` before it
+  does nothing. Pale pedestals want about half the weight of the statue or they burn white; stone, paint and
+  cast iron are washed evenly at night (no modelling), so keep them low (0.4–0.6).
 
 **Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
 `griffin` and `eagle` (see *The beasts* above),

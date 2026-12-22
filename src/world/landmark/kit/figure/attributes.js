@@ -84,6 +84,47 @@ export function cuboid(g, F, c, X, Y, Z, hx, hy, hz, cav = 0) {
   }
 }
 
+/**
+ * A rough block of stone standing on the ground at `c` ([x, z] of its middle): half sizes `hw`, `hd`, height `h`;
+ * broken faces (flat facets), broad at the foot, a worn top to sit or to stand on. `n` facets round (10).
+ */
+export function rockMass(g, F, c, hw, h, hd, n = 10, seed = 31) {
+  const rnd = prng(seed);
+  const prof = [[0, 1.14], [0.16, 1.17], [0.5, 1.02], [0.82, 0.96], [0.97, 0.8], [1, 0.62]];
+  const face = [];
+  for (let j = 0; j < n; j++) face.push(0.86 + 0.3 * rnd());
+  const rows = prof.map(([v, k], i) => {
+    const row = [];
+    for (let j = 0; j < n; j++) {
+      const a = ((j + 0.35 * Math.sin(i * 1.7 + j)) / n) * TAU;
+      const f = face[j] * k * (0.95 + 0.1 * rnd());
+      // a squarish plan: a block, not a ball
+      const sq = 1 / Math.pow(Math.pow(Math.abs(Math.sin(a)), 4) + Math.pow(Math.abs(Math.cos(a)), 4), 0.25);
+      row.push([c[0] + Math.sin(a) * hw * f * sq, v * h * (i === prof.length - 1 ? 1 : 0.97 + 0.06 * rnd()), c[1] + Math.cos(a) * hd * f * sq]);
+    }
+    return row;
+  });
+  const quad = (p, q, r, t, cav) => {
+    const nn = norm(cross(sub(q, p), sub(t, p)), [0, 1, 0]);
+    const i0 = g.nv;
+    for (const v of [p, q, r, t]) F.vert(v, nn, cav);
+    g.tri(i0, i0 + 1, i0 + 2);
+    g.tri(i0, i0 + 2, i0 + 3);
+  };
+  for (let i = 0; i + 1 < rows.length; i++) {
+    for (let j = 0; j < n; j++) {
+      const j1 = (j + 1) % n;
+      quad(rows[i][j], rows[i][j1], rows[i + 1][j1], rows[i + 1][j], i === 0 ? 0.3 : 0.1);
+    }
+  }
+  // the top
+  const top = rows[rows.length - 1];
+  const i0 = g.nv;
+  F.vert([c[0], h, c[1]], [0, 1, 0], 0.05);
+  for (const p of top) F.vert(p, [0, 1, 0], 0.05);
+  for (let j = 0; j < n; j++) g.tri(i0, i0 + 1 + j, i0 + 1 + ((j + 1) % n));
+}
+
 /** A thin sheet with thickness `t`: `rows` of points; both faces are drawn (and the edges at resolution 2+). */
 function sheet(g, F, rows, t, cav, edges = true) {
   const R = rows.length, C = rows[0].length;
@@ -567,14 +608,16 @@ function book(g, F, S, R, hf, it) {
   const H = S.H;
   const w = 0.085 * H, h = 0.12 * H, t = 0.028 * H;
   if (it.open) {
-    // lies on the palm, clear of the fingers
-    const c = madd(hf.grip, hf.N, 0.024 * H);
+    // lies open on the palm, clear of the fingers: two boards rising from the spine, a block of leaves on each
+    const c = madd(hf.grip, hf.N, 0.026 * H);
+    const wl = 0.072 * H, a = R.r >= 2 ? 0.27 : 0.2;
     for (const sd of [-1, 1]) {
-      const ang = sd * 0.16;
-      const X = norm(add(mul(hf.T, Math.cos(ang)), mul(hf.N, Math.sin(ang) * sd)));
-      const Z = norm(cross(X, hf.D));
-      cuboid(g, F, madd(c, X, sd * w * 0.5), X, hf.D, mul(Z, sd), w * 0.5, h * 0.5, 0.006 * H);
+      const out = norm(add(mul(hf.T, sd * Math.cos(a)), mul(hf.N, Math.sin(a))));
+      const up = norm(add(mul(hf.N, Math.cos(a)), mul(hf.T, -sd * Math.sin(a))));
+      cuboid(g, F, madd(c, out, wl * 0.5), out, hf.D, up, wl * 0.5, h * 0.5, 0.004 * H);
+      if (R.r >= 2) cuboid(g, F, madd(madd(c, out, wl * 0.5), up, 0.011 * H), out, hf.D, up, wl * 0.46, h * 0.46, 0.008 * H, 0.1);
     }
+    if (R.r >= 2) rod(g, F, madd(c, hf.D, -h * 0.5), madd(c, hf.D, h * 0.5), 0.008 * H, 0.008 * H, 6, { ref: hf.N, start: true, end: true });
     return;
   }
   const c = madd(madd(hf.wr, hf.D, 0.07 * H), hf.N, 0.012 * H + t / 2);

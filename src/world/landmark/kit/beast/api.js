@@ -28,7 +28,8 @@ export { bigCat, wingedLion, CROWN };
  * Build: `girth` (the barrel), `brawn` (shoulders, forearms, paws), `headSize`, all factors about 1.
  * `mane`: `true` (full, in tiers of pointed locks), `'short'`, `'fringe'` (a ruff round the face: a lioness with
  * a collar), `'curls'` (rows of buns: the Chinese guardian lions; `curl` = their size in `h`, 0.085), `false`.
- * `volume` (how far the mane stands off, 1), `seed` varies the locks. `face`: `'classical'` (broad, knitted
+ * `volume` (how far the mane stands off, 1), `comb` (how far the locks fall to the sides and down behind the
+ * face, 0.5; 0 = they stand round it like rays), `seed` varies the locks. `face`: `'classical'` (broad, knitted
  * brows), `'lioness'`, `'archaic'` (a flat mask with a short square muzzle). `open`: degrees the jaw drops
  * (`true` = 16; the teeth and the tongue are carved from 6 degrees).
  *

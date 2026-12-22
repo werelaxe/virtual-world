@@ -52,16 +52,19 @@ export const meta = {
 
 export function build(k, env) {
   const g = k.geo(env);
-  const granite = k.M.granitePink;
-  const metal = k.mat(k.KIND.bronze, '#4C5A52');
-  g.flood(0.7);
+  // at night the lion is what is lit (an aimed spot: the copper is dark), the pale pedestal a quarter as much
+  // (a material carries its own floodlight weight: `g.mat` sets it)
+  const granite = { ...k.M.granitePink, aux: 32 };
+  // matte grey-green patina, like the monument bronzes (the `bronze` kind shone like glazed pottery)
+  const metal = k.mat(k.KIND.patina, '#4E5D55', { flood: 1.4 });
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, PZ);
     g.mat(granite);
     // base course, die, cap
     g.box({ w: PED.w + 0.24, d: PED.d + 0.24, h: PED.base, open: 'b' });
     g.box({ w: PED.w, d: PED.d, h: PED.h - PED.base - 0.14, y: PED.base, open: 'b' });
-    g.box({ w: PED.w + 0.12, d: PED.d + 0.12, h: 0.14, y: PED.h - 0.14, open: 'b' });
+    // the cap overhangs: its underside is seen from the pavement
+    g.box({ w: PED.w + 0.12, d: PED.d + 0.12, h: 0.14, y: PED.h - 0.14 });
     g.mat(metal);
     plinth(g);
     g.at(0, TOP, -0.12);

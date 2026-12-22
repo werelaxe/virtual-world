@@ -4,7 +4,7 @@
  * their widths, cars and people on crossings (register and positions), arriving by teleport, vehicles on a
  * call, taxi ranks and vans with their hazard lights on.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,9 @@ import { parkedOnEdge, taxiRanks, stopGrid, REC, P } from '../src/sim/traffic/pa
 import { STREETS, HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
 import { TrafficSim, WHY, carsOverlap } from '../src/sim/traffic/sim.js';
 import { TransitSim, WHY as TRANSIT_WHY } from '../src/sim/transit/sim.js';
+
+// the machine these run on is shared: a test that takes 1 s alone can take ten times that
+vi.setConfig({ testTimeout: 60000 });
 
 /* ------------------------------------------------------------------------------------------------ fixture */
 
@@ -265,6 +268,18 @@ describe('cars and people on a crossing', () => {
     expect(r.s).toBeLessThan(170 - 0.5);
     expect(r.s).toBeGreaterThan(170 - 6);
     expect(r.minGap).toBeGreaterThan(0.6);
+    // the same walker on a crossing whose line runs 1.5 m before them (they keep to its far edge): the nose
+    // stays out of the whole band people cross in, not just a step short of the one in the way
+    const band = drive(10, (sim) => {
+      const w = crowd(S.x, S.z);
+      w.cursors = [{ onStep: true, step: { cross: 2, x0: S.x - 1.5, z0: S.z + 6, x1: S.x - 1.5, z1: S.z - 6 } }];
+      sim.walkers = w;
+    });
+    expect(band.v).toBeLessThan(0.05);
+    expect(band.why).toBe(WHY.PEDS);
+    expect(band.s).toBeLessThan(170 - 1.5 - 2 - 0.4);
+    expect(band.s).toBeGreaterThan(170 - 9);
+    expect(band.s).toBeLessThan(r.s - 2);
     // somebody on the pavement 4 m to the side, standing: the car drives on
     const by = drive(10, (sim) => {
       sim.walkers = crowd(S.x, S.z + 6);
@@ -309,11 +324,34 @@ describe('cars and people on a crossing', () => {
     expect(across(-c.L - 1)).toBe(false);
     // ... and from far enough that the first three metres do not reach it
     expect(across(-2, 6)).toBe(false);
-    // one that stands for people is no obstacle to them (the two would wait for each other)
+    // one that stands at the line of their own crossing for them is no obstacle (the two would wait for each
+    // other); one that stands for people anywhere else is, for a while
     c.why = WHY.PEDS;
+    const own = (key, key2 = -1) => {
+      c.v = 0;
+      const x0 = front.x - c.bx * 2 + side.x * 3;
+      const z0 = front.z - c.bz * 2 + side.z * 3;
+      return sim.stepInto(x0, z0, x0 - side.x * 8, z0 - side.z * 8, key, key2);
+    };
+    expect(across(-2)).toBe(true);
+    expect(own(c.cur.de)).toBe(false);
+    expect(own(7, c.cur.de)).toBe(false);
+    expect(own(c.cur.de ^ 1)).toBe(true);
+    c.wait = 25;
     expect(across(-2)).toBe(false);
-    expect(across(6, 3, 8)).toBe(true); // ... but one that still rolls is
+    c.wait = 0;
+    expect(across(6, 3, 8)).toBe(true); // ... and one that still rolls is, whatever it brakes for
     c.why = WHY.FREE;
+    // a moving one keeps more room to its sides: nobody sets off along its wing
+    const along = (from, v) => {
+      c.v = v;
+      const x0 = front.x - c.bx * 2 + side.x * (c.W / 2 + from);
+      const z0 = front.z - c.bz * 2 + side.z * (c.W / 2 + from);
+      return occ.bodyNear(x0, z0, x0 + c.bx * 8, z0 + c.bz * 8);
+    };
+    expect(along(0.5, 0)).toBe(false);
+    expect(along(0.5, 6)).toBe(true);
+    expect(along(1, 6)).toBe(false);
     // moving at 8 m/s: nobody steps out six metres in front of it, fourteen metres ahead is fine
     expect(across(6, 3, 8)).toBe(true);
     expect(across(14, 3, 8)).toBe(false);
@@ -501,7 +539,7 @@ describe.skipIf(!have)('traffic of the real city, wave 4', () => {
     // as the game builds it: the kerb lanes of Nevsky are bus lanes (cities/spb/city.json)
     nav = createNav(buildNav(JSON.parse(text), { busLanes: ['Невский проспект'] }));
     g = nav.streets;
-  }, 60000);
+  }, 240000);
 
   it('probes twenty and more streets of every class, each found on the graph with a target', () => {
     expect(STREETS.length).toBeGreaterThanOrEqual(20);

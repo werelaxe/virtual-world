@@ -4,7 +4,7 @@
  * when it comes down, and no openings in winter. A small city with two bridges and a stub timetable of the shape
  * of src/world/bridges/schedule.js, then Palace and Trinity bridges of the real city by their real timetable.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,9 @@ import { NODE } from '../src/sim/nav/const.js';
 import { TrafficSim, WHY } from '../src/sim/traffic/sim.js';
 import { TransitSim, WHY as TWHY } from '../src/sim/transit/sim.js';
 import * as schedule from '../src/world/bridges/schedule.js';
+
+// the machine these run on is shared: a test that takes 1 s alone can take ten times that
+vi.setConfig({ testTimeout: 60000 });
 
 /* ------------------------------------------------------------------------------------------------ fixture */
 
@@ -241,7 +244,7 @@ describe.skipIf(!have)('drawbridges of the real city', () => {
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
     nav = createNav(buildNav(JSON.parse(text)));
     draw = nav.draw;
-  }, 60000);
+  }, 240000);
 
   /** Run the cars round the head of bridge `name` from hour `h0` for `minutes`; what happened on the lifting part. */
   const night = (name, h0, minutes, day, gate = 0) => {

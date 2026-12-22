@@ -59,7 +59,7 @@ export const MARSHAL = {
   h: 2.0,
   dress: 'uniform',
   build: 'stout',
-  mantle: { wrap: 'diagonal', over: 'L', hem: 0.1, vol: 1.25, deep: 1.25 },
+  mantle: { wrap: 'diagonal', over: 'L', hem: 0.1, vol: 1.25, deep: 1.25, pull: 1.3 },
   cloak: { style: 'back', to: 0.1 },
   pose: { base: 'contrapposto', armL: [112, 55, 12], armR: [14, 30, 22], look: 24, bow: -4 },
   holdL: { type: 'scroll', open: false },
@@ -97,19 +97,21 @@ export const SATURN = {
   beard: 'long',
   hair: 'short',
   face: 'old',
-  mantle: { wrap: 'swag', over: 'R', hem: 0.12, vol: 1.2, cling: 0.5 },
+  // the mantle round the hips, lower on his right, and its end hanging behind him to the ground
+  mantle: { wrap: 'swag', over: 'R', hem: 0.3, vol: 1.2, cling: 0.5 },
+  cloak: { style: 'back', to: 0.06 },
   pose: {
     base: 'contrapposto',
-    armR: { to: [-0.1, 0.75, 0.15], pole: [-0.8, -0.5, -0.2], hand: 'hold' },
-    armL: { to: [0.1, 0.85, 0.17], pole: [0.8, -0.3, 0.1], hand: 'hold' },
-    look: -10,
-    bow: 22,
+    armR: { to: [-0.11, 0.69, 0.15], pole: [-0.8, -0.5, -0.2], hand: 'hold' },
+    armL: { to: [0.09, 0.78, 0.17], pole: [0.8, -0.3, 0.1], hand: 'hold' },
+    look: -14,
+    bow: 24,
   },
   // the child lies across his chest: `rot` turns it about its own feet at `at`, `pose` is its own
-  holdR: { type: 'putto', h: 0.42, at: [-0.18, 0.72, 0.13], rot: [0, -50, -60], figure: { build: 'full' }, pose: { armR: [70, 20, 30], armL: [130, 30, 20], legR: [50, 70, 10], legL: [15, 25, 12], look: 20 } },
+  holdR: { type: 'putto', h: 0.42, at: [-0.19, 0.665, 0.13], rot: [0, -50, -62], figure: { build: 'full' }, pose: { armR: [45, 25, 70], armL: [75, 30, 50], legR: [50, 70, 10], legL: [15, 25, 12], look: 20 } },
   seed: 9,
 };
-export const APOLLO_BUST = { h: 0.85, hair: { style: 'long', locks: 4 }, headdress: 'wreath', face: 'youth', drape: true, look: 8 };
+export const APOLLO_BUST = { h: 0.85, hair: { style: 'curls', locks: 2 }, headdress: 'wreath', face: 'baroque', drape: true, look: 8 };
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -211,14 +213,17 @@ export function build(k, env) {
     marble();
     g.figure({ ...ABUNDANCE });
   });
-  // a seated muse on a rock with an open book
+  // a seated muse on a rock with an open book (the feet of a seated kit figure hang 0.205 h above its origin:
+  // a model sinks it by that much, so that they stand on the plinth)
   place(-10.5, -4.5, () => {
     marble();
+    g.at(0, -0.205 * 1.9, 0);
     g.figure({ h: 1.9, female: true, dress: 'wet', pose: { base: 'seated', armR: [30, 30, 75], armL: [28, 18, 62], bow: 14 }, seat: 'rock', holdL: { type: 'book', open: true }, hair: 'locks', headdress: 'diadem', detail: hi, seed: 5 });
   }, 1.1);
   // a seated man in a fur-trimmed coat (bronze; the kind of the Krylov monument)
   place(-7.5, -4.5, () => {
     bronze();
+    g.at(0, -0.205 * 1.95, 0);
     g.figure({ h: 1.95, robe: 'coat', fur: true, build: 'stout', pose: { base: 'seated', armR: [35, 20, 75], armL: [30, 25, 70], look: 10, bow: 6 }, seat: true, holdR: { type: 'book', open: true }, hair: 'short', face: 'old', detail: hi, seed: 6 });
   }, 1.1);
   // Venus: the mantle slipped to the hips

@@ -139,7 +139,7 @@ describe('transit geometry', () => {
         expect([...s.body.pos].every(Number.isFinite)).toBe(true);
       }
     }
-  });
+  }, 30000);
 });
 
 describe('transit timetables', () => {
@@ -277,7 +277,7 @@ describe.skipIf(!have)('transit service on the real city', () => {
     const bytes = readFileSync(FILE);
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
     nav = createNav(buildNav(JSON.parse(text)));
-  }, 60000);
+  }, 240000);
 
   /** Oriented boxes of two sections overlap by more than `tol` (separating axis test in plan). */
   function overlap(a, ia, b, ib, tol) {

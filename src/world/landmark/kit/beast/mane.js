@@ -237,7 +237,7 @@ function skin(g, F, rows, cav) {
 }
 
 /**
- * Draw the mane. `o`: `{ mane: style, seed, volume, lockSize }`. `R` = the resolution table of cat.js. Returns
+ * Draw the mane. `o`: `{ mane: style, seed, volume, lockSize, comb }`. `R` = the resolution table of cat.js. Returns
  * the sleeve.
  */
 export function drawMane(g, F, S, H, R, o = {}) {

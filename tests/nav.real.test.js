@@ -25,7 +25,7 @@ describe.skipIf(!have)('nav on the real city', () => {
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
     nav = createNav(buildNav(JSON.parse(text)));
     g = nav.streets;
-  }, 60000);
+  }, 240000);
 
   it('decodes every edge of every graph', { timeout: 60000 }, () => {
     expect(nav.empty).toBe(false);

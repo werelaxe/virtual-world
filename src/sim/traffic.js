@@ -796,7 +796,7 @@ export default {
     if (sim && nav.occupancy && nav.occupancy.bodyTests) {
       // the last look of a walker at the kerb: the bodies of the cars (nav/occupancy.js `bodyNear`)
       const tests = nav.occupancy.bodyTests;
-      const bodyTest = (x0, z0, x1, z1) => sim.stepInto(x0, z0, x1, z1);
+      const bodyTest = (x0, z0, x1, z1, key, key2) => sim.stepInto(x0, z0, x1, z1, key, key2);
       tests.push(bodyTest);
       s.off.push(() => {
         const i = tests.indexOf(bodyTest);

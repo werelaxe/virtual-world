@@ -365,4 +365,34 @@ describe('beast models', () => {
       expect(m.meta.clear.length).toBeGreaterThanOrEqual(2);
     }
   });
+
+  it('the Egyptian Bridge has its four obelisk lamps behind the sphinxes, inside the bridge', async () => {
+    const m = await import('../src/cities/spb/landmarks/egyptian-bridge.js');
+    const obs = m.obelisks();
+    expect(obs.length).toBe(4);
+    const c = { e: 0, n: 0 };
+    for (const p of m.PEDESTALS) {
+      c.e += p.e / 4;
+      c.n += p.n / 4;
+    }
+    const peds = m.PEDESTALS.map((p) => ({ x: p.n - c.n, z: p.e - c.e }));
+    for (const o of obs) {
+      // 7 m behind the nearest sphinx and nearer to the middle of the bridge than that sphinx
+      const d = peds.map((p) => Math.hypot(p.x - o.x, p.z - o.z)).sort((a, b) => a - b);
+      expect(d[0]).toBeGreaterThan(6.5);
+      expect(d[0]).toBeLessThan(7.6);
+      const near = peds.find((p) => Math.abs(Math.hypot(p.x - o.x, p.z - o.z) - d[0]) < 1e-9);
+      expect(Math.hypot(o.x, o.z)).toBeLessThan(Math.hypot(near.x, near.z));
+      expect(Math.hypot(o.x, o.z)).toBeLessThan(m.meta.radius);
+    }
+    expect(m.meta.height).toBeGreaterThan(5.5);
+    // the lanterns are of lamp glass (they glow with the street lamps) at the near and the mid level
+    for (const lod of ['near', 'mid']) {
+      const r = await buildLandmark({ city: 'spb', id: 'egyptian-bridge', lod, constants: CONST, collision: false });
+      const mt = r.main.attributes.aMat || r.main.attributes.mat;
+      let lamp = 0;
+      for (let i = 0; i < mt.length; i += 4) if (mt[i] === 11) lamp++;
+      expect(lamp, `${lod}: lantern glass`).toBeGreaterThan(4 * 12);
+    }
+  });
 });

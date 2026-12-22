@@ -15,7 +15,7 @@
 import { Rng, seedFrom } from '../../core/rng.js';
 import { DE, LIGHT, MOVER, NODE } from '../nav/const.js';
 import { parkingRows } from '../traffic/parked.js';
-import { LAYOUT, STRIDE, makeLook, createLookInfo } from './look.js';
+import { LAYOUT, STRIDE, KIND, makeLook, createLookInfo } from './look.js';
 import { ROLE, roleKind, applyRole } from './roles.js';
 import { ACT, BIKE, SCOOTER } from './rig.js';
 import { GEAR, VARIANT } from './gear.js';
@@ -43,6 +43,11 @@ const PATIENCE = 20;
 const BIKE_TINTS = [0xb3262b, 0x2e6c54, 0x1e1f22, 0x4f6d93, 0xd8d3c8, 0xc77a1e, 0x2b4a7a, 0x6e6a64, 0x8a1e2b, 0x2f7f86];
 /** Fleet colours of the rental scooters (street.md 10.12): yellow, purple, white-black. */
 export const SCOOTER_FLEETS = Object.freeze([0xf5d21f, 0x7a3fc2, 0xf2f2f0]);
+/** The share of rented scooters that carry two (life.md 6.5 "sometimes two on one"). */
+export const SCOOTER_PAIRS = 0.12;
+/** Where two stand on one deck: the one who steers and the passenger, metres ahead of the middle of the deck. */
+const PAIR_FRONT = 0.13;
+const PAIR_BACK = -0.22;
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -182,6 +187,8 @@ class Rider {
     this.gone = false;
     this.roll = 0;
     this.bell = 0;
+    /** Two on one scooter: a passenger stands behind the one who steers. */
+    this.pair = false;
   }
 }
 
@@ -206,6 +213,8 @@ export class Riders {
     this.count = 0;
     this.pool = [];
     this.rec = new Float32Array(CAP * STRIDE);
+    /** The passengers of the scooters that carry two. */
+    this.rec2 = new Float32Array(CAP * STRIDE);
     /** Setting: how many (1 = life.md). */
     this.density = 1;
     /** Setting: metres. */
@@ -429,9 +438,20 @@ export class Riders {
     this.rec[o + L.ARMS] = res.arms;
     this.rec[o + L.LEAN] = res.lean;
     r.lean = res.lean;
+    r.pair = false;
     if (kind === RIDER.SCOOTER) {
       r.tint = SCOOTER_FLEETS[Math.floor(lr.next() * SCOOTER_FLEETS.length) % SCOOTER_FLEETS.length];
       r.aux = 0;
+      // sometimes two on one: a friend behind, hands on the sides of the one who steers; they go slower
+      if (lr.next() < SCOOTER_PAIRS) {
+        r.pair = true;
+        r.v0 *= 0.85;
+        r.v = r.v0 * 0.9;
+        makeLook(lr, KIND.STUDENT, H.weather, this.rec2, o, this._info);
+        const res2 = applyRole(this.rec2, o, ROLE.SCOOTERIST, lr, { temp: H.weather.temp });
+        this.rec2[o + L.ARMS] = res2.arms;
+        this.rec2[o + L.LEAN] = res2.lean;
+      }
     } else if (kind === RIDER.COURIER) {
       r.tint = lr.next() < 0.6 ? 0x1e1f22 : 0x4a4d52;
       r.aux = VARIANT.BIKE_RACK;
@@ -712,9 +732,10 @@ export class Riders {
       const yaw = Math.atan2(-r.hx, -r.hz);
       const fade = Math.min(r.fade, d > D - 15 ? Math.max(0, (D - d) / 15) : 1);
       const scooter = r.kind === RIDER.SCOOTER;
-      out[p + L.X] = r.x;
+      const fwd = r.pair ? PAIR_FRONT : 0;
+      out[p + L.X] = r.x + r.hx * fwd;
       out[p + L.Y] = r.y + (scooter ? SCOOTER.deckY : 0);
-      out[p + L.Z] = r.z;
+      out[p + L.Z] = r.z + r.hz * fwd;
       out[p + L.YAW] = yaw;
       out[p + L.PHASE] = scooter ? 0 : r.crank % 1;
       out[p + L.SPEED] = 0;
@@ -723,6 +744,23 @@ export class Riders {
       out[p + L.FADE] = fade;
       l.count++;
       drawn++;
+      if (r.pair && l.count < l.capacity) {
+        // the passenger: the same stance a step behind, both feet on the deck
+        const p2 = l.count * STRIDE;
+        const rec2 = this.rec2;
+        for (let k = 0; k < STRIDE; k++) out[p2 + k] = rec2[o + k];
+        out[p2 + L.X] = r.x + r.hx * PAIR_BACK;
+        out[p2 + L.Y] = r.y + SCOOTER.deckY;
+        out[p2 + L.Z] = r.z + r.hz * PAIR_BACK;
+        out[p2 + L.YAW] = yaw;
+        out[p2 + L.PHASE] = 0;
+        out[p2 + L.SPEED] = 0;
+        out[p2 + L.SIT] = ACT.SCOOTER;
+        out[p2 + L.HEAD] = 0.25;
+        out[p2 + L.FADE] = fade;
+        l.count++;
+        drawn++;
+      }
       if (d < 90 && R.shadows.count < R.shadows.capacity) {
         const sh = R.shadows.data;
         const q = R.shadows.count * 4;
@@ -754,13 +792,15 @@ export class Riders {
     const k = [0, 0, 0];
     let strip = 0;
     let stopped = 0;
+    let pairs = 0;
     for (const r of this.pool) {
       if (!r.live) continue;
       k[r.kind]++;
       if (r.strip) strip++;
       if (r.v < 0.3) stopped++;
+      if (r.pair) pairs++;
     }
-    return { riders: this.count, cyclists: k[0], scooters: k[1], couriers: k[2], want: this._want.slice(), strip, stopped, drawn: this.drawn, ...this.stats_ };
+    return { riders: this.count, cyclists: k[0], scooters: k[1], couriers: k[2], want: this._want.slice(), strip, stopped, pairs, drawn: this.drawn, ...this.stats_ };
   }
 
   dispose() {
