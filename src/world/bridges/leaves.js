@@ -643,7 +643,8 @@ export class DrawBridges {
       const l = best.leaf;
       P[n].set(l.px, l.py, l.pz, best.angle);
       D[n].set(l.dx, l.dz, l.len, l.hw);
-      E[n].set(l.tail, l.k, best.bridge.leaves.length === 2 ? 2 : 8, 0);
+      // beyond the free end: the other leaf (never past its pivot), or the fixed deck; behind the tail: the pier
+      E[n].set(l.tail, l.k, best.bridge.leaves.length === 2 ? l.len : 30, 30);
       n++;
     }
     this.u.uDrawLeafN.value = n;

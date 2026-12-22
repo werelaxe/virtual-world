@@ -42,8 +42,10 @@ export const POSES = Object.freeze({
   prance: { pitch: 19, FL: [62, -48, null], FR: [34, -20, null], HL: { z: -0.31 }, HR: { z: -0.39 }, neck: 10, arch: 12 },
   /** The levade of the riding school: sitting on deeply bent hocks, the forelegs tucked. */
   levade: { pitch: 33, drop: 0.13, FL: [80, -62, null], FR: [72, -70, null], HL: { z: -0.19, tilt: 26 }, HR: { z: -0.24, tilt: 24 }, neck: 8, arch: 18 },
-  /** Rearing on the hind legs: the Bronze Horseman, the Anichkov horses. */
-  rear: { pitch: 42, drop: 0.09, FL: [74, -52, null], FR: [54, -58, null], HL: { z: -0.2, tilt: 22 }, HR: { z: -0.3, tilt: 18 }, neck: 10, arch: 16 },
+  /** The pesade: reared higher on hocks bent as deeply, the hind hooves well under the body (Falconet's horse). */
+  pesade: { pitch: 36, drop: 0.15, FL: [74, -54, null], FR: [58, -62, null], HL: { z: -0.12, tilt: 30 }, HR: { z: -0.24, tilt: 26 }, neck: 12, arch: 18 },
+  /** Rearing high on bent hind legs, the forelegs striking out: the Anichkov horses. */
+  rear: { pitch: 44, drop: 0.13, FL: [74, -52, null], FR: [54, -58, null], HL: { z: -0.14, tilt: 28 }, HR: { z: -0.26, tilt: 24 }, neck: 10, arch: 16 },
 });
 
 const LEG_NAMES = ['FL', 'FR', 'HL', 'HR'];
@@ -71,6 +73,9 @@ function legacyLeg(name, A, pitch) {
   if (e[0] < 0.045) return { z: e[1] + 0.035 - 0.06 * natural, tilt };
   return { z: e[1] + 0.035, y: Math.max(0.03, e[0]), tilt, toe: 25 };
 }
+
+/** Pose numbers that may also stand beside the pose, as options of the horse itself. */
+const MOOD = ['mouth', 'ears', 'earL', 'earR', 'flare', 'turn'];
 
 /** The pose a caller gave (a name, or an object over a `base` name) as the rig wants it. */
 export function poseOf(p, R) {
@@ -105,7 +110,13 @@ export function drawHorse(g, o = {}) {
   const h = o.h || 1.6;
   const R = restOf(o.build);
   const r = o.res !== undefined ? o.res : resOf(g, o.detail);
-  const pose = poseOf(o.pose, R);
+  // the mood may also be given beside the pose: `{ pose: 'rear', mouth: 0.6, ears: -1 }`
+  let given = o.pose;
+  for (const k of MOOD) {
+    if (o[k] === undefined) continue;
+    given = { ...(typeof given === 'string' ? { base: given } : given), [k]: o[k] };
+  }
+  const pose = poseOf(given, R);
   const S = solvePose(R, pose);
   const q = g.near ? g.quality : 1;
   const seed = o.seed || 7;
@@ -200,7 +211,6 @@ export function drawHorse(g, o = {}) {
   const F = new Finish(g, h * 1.5, o.finish !== false);
   const P = new Array(skin.P0.length);
   for (let i = 0; i < P.length; i++) P[i] = skinPoint(S, skin.P0[i], skin.part[i], skin.a1[i], skin.a2[i]);
-  if (globalThis.__horseDebug) globalThis.__horseDebug({ skin, P });
   skin.emit(g, F, P, h);
 
   /* what is drawn in the pose: tail, tack */

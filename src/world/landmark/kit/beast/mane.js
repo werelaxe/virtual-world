@@ -218,20 +218,36 @@ function curls(g, F, S, sleeve, R, o) {
   if (R.r < 1) return;
   const u = S.u;
   const size = (o.curl || 0.085) * u;
-  const rowsN = R.r >= 2 ? 7 : 4;
   const seg = R.r >= 3 ? 9 : R.r === 2 ? 7 : 5;
-  for (let j = 0; j < rowsN; j++) {
-    const fr = sleeve.frame(Math.min(6, 0.2 + j * 0.85));
+  // the rows: one curl apart where the sleeve runs fastest (over the crown, down the side or down the throat),
+  // so that no part of it is left bare
+  const pitch = size * (R.r >= 2 ? 1.75 : 2.3), maxRows = R.r >= 2 ? 14 : 6;
+  const at3 = (s) => [0, Math.PI / 2, Math.PI].map((phi) => sleeve.at(s, phi));
+  const rowsAt = [];
+  for (let s = 0.2; s <= 6 && rowsAt.length < maxRows; ) {
+    rowsAt.push(s);
+    const a = at3(s);
+    let step = 0.1;
+    for (; step < 2; step += 0.1) {
+      const b = at3(s + step);
+      if (Math.max(...a.map((p, i) => Math.hypot(b[i][0] - p[0], b[i][1] - p[1], b[i][2] - p[2]))) >= pitch) break;
+    }
+    s += step;
+  }
+  for (let j = 0; j < rowsAt.length; j++) {
+    const fr = sleeve.frame(Math.min(6, rowsAt[j]));
     const circ = (TAU * (fr.w + fr.up + fr.lo)) / 3;
     const n = Math.max(6, Math.round(circ / (size * 1.9)));
     for (let i = 0; i < n; i++) {
       const phi = ((i + (j % 2) * 0.5) / n) * TAU;
-      const s = Math.min(reach('full', phi) - 0.3, 0.2 + j * 0.85);
+      if (rowsAt[j] > reach('full', phi) - 0.3 + 0.45) continue;
+      const s = Math.min(reach('full', phi) - 0.3, rowsAt[j]);
       if (s < 0) continue;
       const c = sleeve.at(s, phi, -size * 0.25);
       const nrm = sleeve.normal(s, phi);
-      // a bun: a low dome with a button in the middle (the eye of the spiral)
-      turned(g, F, c, nrm, [[size * 1.02, 0, 0.5], [size * 0.95, size * 0.35, 0.15], [size * 0.6, size * 0.62, 0.3], [size * 0.3, size * 0.64, 0.45], [size * 0.24, size * 0.78, 0.1], [0.001, size * 0.82, 0]], seg);
+      // a bun: a low dome with a button in the middle (the eye of the spiral); a plain dome at the low step
+      if (R.r < 2) turned(g, F, c, nrm, [[size * 1.02, 0, 0.5], [size * 0.8, size * 0.5, 0.2], [0.001, size * 0.8, 0]], seg);
+      else turned(g, F, c, nrm, [[size * 1.02, 0, 0.5], [size * 0.95, size * 0.35, 0.15], [size * 0.6, size * 0.62, 0.3], [size * 0.3, size * 0.64, 0.45], [size * 0.24, size * 0.78, 0.1], [0.001, size * 0.82, 0]], seg);
     }
   }
 }

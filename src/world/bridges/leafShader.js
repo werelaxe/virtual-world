@@ -30,7 +30,8 @@ export const MAX_GAPS = 8;
  * The shared uniforms (created once per `ctx.env.uniforms`).
  * - `uDrawLeafN`: number of leaves in the arrays; `uDrawLeafP[i]`: pivot x, y, z and the angle in radians;
  *   `uDrawLeafD[i]`: unit direction x, z of the leaf, its length, its half-width; `uDrawLeafE[i]`: tail length,
- *   parity (0 or 1: which component of the joint mark it sets), how far beyond its free end the other mark is set.
+ *   parity (0 or 1: which component of the joint mark it sets), how far beyond its free end and how far behind
+ *   its tail the other mark is set (the zones of two leaves must not overlap).
  * - `uDrawGapN`, `uDrawGapA[i]`: centre x, z and unit direction x, z of an open span; `uDrawGapB[i]`: half-length,
  *   half-width, 0, 0.
  * - `uLeafLight`: x = strength of the baked lamp light, y = of the floodlight.
@@ -104,7 +105,8 @@ function carryVertex(instance) {
         if (dlE.y < 0.5) vDrawLeafM.x = 1.0; else vDrawLeafM.y = 1.0;
         dlMoved = true;
         break;
-      } else if (dlA >= ${hi} && dlA < dlD.z + dlE.z) {
+      } else if ((dlA >= ${hi} && dlA < dlD.z + dlE.z) || (dlA <= ${lo} && dlA > -dlE.x - dlE.w)) {
+        // what stays beside a leaf that is up: a primitive reaching from here onto the leaf is cut out
         if (dlE.y < 0.5) vDrawLeafM.y = 1.0; else vDrawLeafM.x = 1.0;
       }
     }
@@ -129,7 +131,7 @@ function carryVertex(instance) {
 export function leafCarryExt(env, instance = false) {
   const u = drawUniforms(env);
   return {
-    id: 'vw-draw-leaf-carry',
+    id: instance ? 'vw-draw-leaf-carry-kit' : 'vw-draw-leaf-carry',
     uniforms: { uDrawLeafN: u.uDrawLeafN, uDrawLeafP: u.uDrawLeafP, uDrawLeafD: u.uDrawLeafD, uDrawLeafE: u.uDrawLeafE },
     vertexHeader: /* glsl */ `
       uniform int uDrawLeafN;

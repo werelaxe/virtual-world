@@ -16,9 +16,9 @@ import { add, mul, madd, norm, cross, perp, mix, smooth, chainAt, tube, plate, c
  * feathers.
  */
 const ROWS = [
-  [[0.08, 1.0, 4, 0.62, 0.36, -8, 62, 1]],
-  [[0.05, 1.0, 7, 0.62, 0.24, -10, 70, 1]],
-  [[0.04, 1.0, 10, 0.64, 0.2, -12, 74, 2], [0.06, 0.86, 8, 0.36, 0.17, -4, 52, 1]],
+  [[0.06, 1.0, 5, 0.62, 0.42, -8, 62, 1]],
+  [[0.05, 1.0, 8, 0.62, 0.3, -10, 70, 2]],
+  [[0.04, 1.0, 11, 0.64, 0.2, -12, 74, 2], [0.06, 0.86, 8, 0.36, 0.17, -4, 52, 2]],
   [[0.04, 1.0, 14, 0.64, 0.155, -12, 76, 3], [0.05, 0.9, 11, 0.4, 0.135, -6, 56, 2], [0.07, 0.74, 9, 0.22, 0.115, 0, 40, 2]],
 ];
 
@@ -38,7 +38,9 @@ export const WING_SHAPES = Object.freeze({
  * flight feathers; the arm takes 0.62 of it), `arm`, `fan` (directions, see
  * above), `shape` (a name from `WING_SHAPES` or its points), `r` (the detail step 0..3, or -1 for the far
  * silhouette), `curl` (how far the tip bends off the plane, in wing lengths, towards the face `arm` x `fan`),
- * `long` (a factor on the flight feathers), `feathers` (a factor on their number). Returns `{ tip, top }`.
+ * `long` (a factor on the flight feathers), `rootLen` (the length of the first flight feathers, of the last:
+ * 0.66), `droop` (degrees the feathers at the root hang further from the arm), `feathers` (a factor on their
+ * number). Returns `{ tip, top }`.
  * @param {import('../geo.js').Geo} g
  * @param {import('./mesh.js').Finish} F
  * @param {Object} o
@@ -87,14 +89,14 @@ export function wing(g, F, o) {
       for (let i = 0; i < count; i++) {
         const t = mix(t0, t1, i / (count - 1));
         const e = at(t).p;
-        const ang = (mix(a0, a1, t ** 0.9) * Math.PI) / 180;
+        const ang = (mix(a0 - (o.droop || 0), a1, t ** 0.9) * Math.PI) / 180;
         const dir = add(mul(Fd, Math.cos(ang)), mul(A, Math.sin(ang)));
         // flight feathers grow towards the tip
-        const fl = L * len * (row === 0 ? mix(0.66, 1, smooth(0, 0.8, t)) * (o.long || 1) : 1);
+        const fl = L * len * (row === 0 ? mix(o.rootLen || 0.66, 1, smooth(0, 0.8, t)) * (o.long || 1) : 1);
         const off = face * th * (0.7 + 0.55 * row) + (row === 0 ? (i % 2 ? 0.25 : -0.25) * th : 0);
         const a = madd(e, N, off), b = madd(madd(e, dir, fl), N, off * 0.4 + curl * L * 0.25 * (row === 0 ? t : 0));
         const side = cross(N, dir);
-        plate(g, F, a, b, { w: L * wd, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: row === 0 ? 0.7 : 0.55, blunt: row > 0, cav: 0.1 + 0.08 * row });
+        plate(g, F, a, b, { w: L * wd, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: row === 0 ? 0.7 : 0.55, blunt: row > 0, cav: 0.1 + 0.08 * row, root: row === 0 && r <= 1 ? 1 : undefined });
       }
     }
   });
@@ -108,12 +110,12 @@ export function wing(g, F, o) {
  */
 export function raisedWings(g, F, o) {
   const splay = ((o.splay === undefined ? 9 : o.splay) * Math.PI) / 180;
-  const sweep = ((o.sweep === undefined ? 30 : o.sweep) * Math.PI) / 180;
+  const sweep = ((o.sweep === undefined ? 22 : o.sweep) * Math.PI) / 180;
   const tips = [];
   for (const s of [-1, 1]) {
     const arm = norm([s * Math.sin(splay), Math.cos(splay) * Math.cos(sweep), -Math.sin(sweep)]);
     // the face of both wings (arm x fan) looks towards -x: the tips curl outwards
-    const w = wing(g, F, { root: add(o.at, [s * o.half, 0, 0]), len: o.len, arm, fan: [s * 0.1, -0.5, -1], shape: 'raised', r: o.r, curl: -s * (o.curl === undefined ? 0.035 : o.curl), long: o.long });
+    const w = wing(g, F, { root: add(o.at, [s * o.half, 0, 0]), len: o.len, arm, fan: [s * 0.1, -0.5, -1], shape: 'raised', r: o.r, curl: -s * (o.curl === undefined ? 0.035 : o.curl), long: o.long, droop: 16, rootLen: 0.86 });
     tips.push(w.tip);
   }
   return { tips };

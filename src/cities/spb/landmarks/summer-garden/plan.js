@@ -95,6 +95,22 @@ export const BOOTHS = [
   { id: 307653069, ring: [[107.59, -598.47], [107.35, -600.61], [105.21, -600.37], [105.45, -598.23]] },
 ];
 
+/** The cream white of the Aviary bosquet's joinery (linear rgb) [S: photograph of the Dovecote]. */
+const CREAM = [0.74, 0.69, 0.56];
+
+/**
+ * The low lattice fences of the garden, on the mapped fence lines: the green diamond-lattice fence, 1 m high, on
+ * the top of the banks of the Karpiev pond and round the Menagerie pond, and the low cream-white lattice fences
+ * either side of the Aviary bosquet (`col`: linear rgb, default the green of the garden's timber).
+ * `summer-garden.js` takes the generic iron fences off these lines (a clear zone on every vertex).
+ */
+export const FENCES = [
+  { h: 1.0, pts: [[145.62, -554.69], [144.71, -565.52], [137.66, -576.53], [130.17, -581.9], [127.05, -584.14], [114.38, -587.3], [104.01, -585.95], [101.69, -585.64], [91.76, -578.9], [83.76, -569.82], [80.47, -559.83], [73.27, -560.18], [69.51, -516.81], [147.67, -511.07], [151.43, -554.19], [145.62, -554.69]] },
+  { h: 1.0, pts: [[3.02, -87.3], [0.09, -86.98], [-2.68, -85.9], [-5.16, -84.14], [-7.31, -81.83], [-9.03, -79.08], [-10.31, -75.98], [-11.13, -72.62], [-11.47, -69.16], [-11.32, -65.67], [-10.67, -62.28], [-9.55, -59.12], [-7.96, -56.28], [-5.95, -53.86], [-3.57, -51.97], [-0.85, -50.74], [2.05, -50.27], [4.97, -50.58], [7.73, -51.68], [10.23, -53.43], [12.36, -55.74], [14.09, -58.5], [15.37, -61.61], [16.2, -64.95], [16.54, -68.42], [16.38, -71.91], [15.73, -75.28], [14.61, -78.46], [13.03, -81.31], [11.03, -83.73], [8.63, -85.6], [5.91, -86.83], [3.02, -87.3]] },
+  { h: 0.95, col: CREAM, pts: [[40.73, -127.47], [39.06, -106.4], [39.32, -104.98], [39.63, -103.74], [39.95, -102.4], [40.39, -100.62]] },
+  { h: 0.95, col: CREAM, pts: [[66.43, -125.11], [64.58, -97.89], [64.16, -97.9]] },
+];
+
 /**
  * The plan in planar metres (east, north) for the vegetation system: `works` (treillage.js `buildWorks`) and
  * `openings`, the stretches of mapped trellis the works replace (classify.js `cutOpening`: x0, y0, x1, y1, half
@@ -109,7 +125,12 @@ export function gardenPlan() {
   };
   const works = [];
   const openings = [];
-  for (const f of FOUNTAINS) works.push({ t: 'fountain', id: f.id, kind: f.kind, c: P([f.x, f.z]), r: f.r });
+  for (const f of FOUNTAINS) {
+    const w = { t: 'fountain', id: f.id, kind: f.kind, c: P([f.x, f.z]), r: f.r };
+    // the Nereid looks down the open gallery, at the gate of the Gerbovy square
+    if (f.kind === 'nereid') w.face = P([GATES[0].x, GATES[0].z]);
+    works.push(w);
+  }
   for (const b of BERCEAUX) {
     works.push({ t: 'berceau', a: P(b.a), b: P(b.b), w: BERCEAU.w, spring: BERCEAU.spring, closed: b.closed });
     // the mapped hedge lines either side of the gallery's path and round its blind end
@@ -122,5 +143,6 @@ export function gardenPlan() {
   for (const c of CABINETS) works.push({ t: 'cabinet', c: P([c.x, c.z]), ax: P([c.x + 1, c.z]), half: c.half, door: c.door.map(P) });
   for (const g of GATES) works.push({ t: 'gate', c: P([g.x, g.z]), ends: g.ends.map(P), w: 2.6 });
   for (const b of BOOTHS) works.push({ t: 'booth', ring: b.ring.map(P) });
+  for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}) });
   return { works, openings };
 }

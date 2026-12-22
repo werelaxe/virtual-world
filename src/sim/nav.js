@@ -13,6 +13,7 @@
  * nav.signals                         // Signals (nav/signals.js): lights as a function of nav.signals.time
  * nav.occupancy  nav.tramOccupancy  nav.waterOccupancy   // Occupancy (nav/occupancy.js): who is where
  * nav.transit                         // Transit (nav/transit.js): routes, runs, stops
+ * nav.draw                             // DrawGates (nav/draw.js): the barriers of the drawbridges, which are closed
  * nav.heights                         // NavHeights: ground and bridge decks
  * new nav.LaneCursor(nav.streets)     // LaneCursor (nav/cursor.js): follow lanes and junction curves
  * new nav.WalkCursor(nav.walk)        // WalkCursor (nav/cursor.js): follow walk lanes, corners and crossings
@@ -42,6 +43,7 @@
 import { NavGraph, createSample, createConnection, createHit, createLaneHit } from './nav/graph.js';
 import { buildNav } from './nav/build.js';
 import { Router, createPath, reservePath } from './nav/route.js';
+import { DrawGates } from './nav/draw.js';
 import { WalkNet, createWalkStep, createWalkHit, walkLane, wdEdge, wdSide, wdDe } from './nav/walk.js';
 import { Occupancy, createLeaderInfo, createBlockInfo } from './nav/occupancy.js';
 import { Signals } from './nav/signals.js';
@@ -122,7 +124,8 @@ function defineSettings(settings) {
  * Wrap the result of `buildNav` into the published object.
  * Exported for tests and tools: `createNav(buildNav(json))` gives the same services without the engine.
  * @param {Object} data result of `buildNav`
- * @param {{curb?: number, waterLevel?: number, ground?: Object|null}} [opts]
+ * @param {{curb?: number, waterLevel?: number, ground?: Object|null, draw?: Object}} [opts] `draw`: options of
+ *   `DrawGates` (tests give their own spans and timetable)
  * @returns {Object} the value of `ctx.world.nav` (without `debug`)
  */
 export function createNav(data, opts = {}) {
@@ -135,6 +138,11 @@ export function createNav(data, opts = {}) {
   const water = new NavGraph(data.water, { names, heights: { curb: wl, road: () => wl, walk: () => wl } });
   const signals = new Signals(streets);
   const walk = new WalkNet(streets, data.squares);
+  const draw = new DrawGates({ streets, tram }, opts.draw);
+  const router = new Router(streets, signals);
+  const tramRouter = new Router(tram, null);
+  if (draw.streets) router.blocked = draw.streets.blocked;
+  if (draw.tram) tramRouter.blocked = draw.tram.blocked;
   return {
     /** True once the graphs are there (always, for a system that depends on nav). */
     ready: true,
@@ -153,8 +161,10 @@ export function createNav(data, opts = {}) {
     /** Railway stations: `{ name, x, z }`. */
     stations: data.stations,
     signals,
-    router: new Router(streets, signals),
-    tramRouter: new Router(tram, null),
+    router,
+    tramRouter,
+    /** Drawbridges for what drives: barriers on the lanes, which spans are closed (`DrawGates`, nav/draw.js). */
+    draw,
     waterRouter: new Router(water, null),
     walk,
     occupancy: new Occupancy(streets, signals, 512),
@@ -334,6 +344,9 @@ export default {
     nav.waterOccupancy.time += dt;
     nav.heights.ground = ctx.world.ground || null;
     if (nav.empty) return;
+    // which drawbridges are closed to traffic right now
+    const env = ctx.env;
+    if (env) nav.draw.setClock(typeof env.time === 'number' ? env.time : 12, env.dayOfYear || 1, ctx.world.bridges || null);
 
     // the player on a carriageway is an obstacle like any other
     const player = ctx.player;

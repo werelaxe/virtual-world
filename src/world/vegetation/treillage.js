@@ -13,7 +13,7 @@
  */
 
 /** Surface kinds of `aux.z` (gardenworks.js draws them). */
-export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7 });
+export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8 });
 /** Kinds of the water geometry's `aux.x`. */
 export const WATER = Object.freeze({ SURFACE: 0, JET: 1, VEIL: 2 });
 
@@ -471,7 +471,12 @@ function fountain(B, W, S, w, y) {
     // the Nereid: a marble figure on a rock, as a turned form
     const tr = 0.55;
     B.lathe(cx, cz, [[tr, y + 0.05, 0], [tr * 0.9, y + 0.45, 0.4], [tr * 0.55, y + 0.75, 0.75], [0.2, y + 0.85, 0.95]], 7, (a) => 0.85 + 0.25 * hash2(Math.round(a * 10), cz), C.tufa, KIND.TUFA);
-    B.lathe(cx, cz, [[0.2, y + 0.85, 0], [0.21, y + 1.1, 0.25], [0.15, y + 1.35, 0.5], [0.19, y + 1.62, 0.8], [0.13, y + 1.84, 1.0], [0.07, y + 1.9, 1.1], [0.1, y + 2.0, 1.2], [0.085, y + 2.12, 1.32], [0, y + 2.16, 1.4]], 8, null, C.marble, KIND.STONE);
+    // she looks down the open gallery (`face`): broad across the shoulders, slim from the side, arms at her sides
+    const ang = w.face ? Math.atan2(-(w.face[1] - w.c[1]), w.face[0] - w.c[0]) : 0;
+    const body = (a) => 1 / Math.hypot(Math.cos(a - ang) / 0.76, Math.sin(a - ang) / 1.28);
+    B.lathe(cx, cz, [[0.2, y + 0.85, 0], [0.21, y + 1.1, 0.25], [0.15, y + 1.35, 0.5], [0.19, y + 1.62, 0.8], [0.13, y + 1.84, 1.0], [0.07, y + 1.9, 1.1], [0.1, y + 2.0, 1.2], [0.085, y + 2.12, 1.32], [0, y + 2.16, 1.4]], 8, body, C.marble, KIND.STONE, 0, ang + Math.PI / 8);
+    const fx = Math.cos(ang), fz = Math.sin(ang);
+    for (const sd of [-1, 1]) B.box(cx - fz * sd * 0.27 + fx * 0.02, cz + fx * sd * 0.27 + fz * 0.02, fx, fz, 0.05, 0.05, y + 1.28, y + 1.8, C.marble, KIND.STONE, 0, false);
     nozzle = y + 0.8;
   } else {
     B.lathe(cx, cz, [[0.16, y + 0.05, 0], [0.12, y + F.h + 0.02, 0.4], [0.04, y + F.h + 0.1, 0.5], [0, y + F.h + 0.1, 0.55]], 6, null, C.black, KIND.STONE);
@@ -507,6 +512,50 @@ function fountain(B, W, S, w, y) {
   }
 }
 
+/**
+ * A low lattice fence along a mapped line: a diamond-lattice screen between posts (drawn by the shader every
+ * 1.25 m) under a square cap rail. Only the part of the line on the tile is built, so that every tile draws and
+ * stops the walker on its own ground. Returns whether anything was built.
+ */
+function fence(B, S, w, y, o) {
+  const T = o.tileSize, x0 = o.i * T, x1 = x0 + T, n0 = o.j * T, n1 = n0 + T;
+  const h = w.h || 1;
+  // painted the green of the garden's timber unless the plan gives a colour (`col`, linear rgb)
+  const col = w.col || C.paint, rail = w.col ? [w.col[0] * 0.86, w.col[1] * 0.86, w.col[2] * 0.86] : C.paintDark;
+  let u = 0, any = false;
+  for (let k = 0; k + 1 < w.pts.length; k++) {
+    const a = w.pts[k], b = w.pts[k + 1];
+    const dx = b[0] - a[0], dn = b[1] - a[1];
+    const l = Math.hypot(dx, dn);
+    if (l < 1e-3) continue;
+    // the part of the segment on this tile (Liang-Barsky)
+    let t0 = 0, t1 = 1;
+    const edge = (p, q) => {
+      if (Math.abs(p) < 1e-12) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    if (edge(-dx, a[0] - x0) && edge(dx, x1 - a[0]) && edge(-dn, a[1] - n0) && edge(dn, n1 - a[1]) && t1 - t0 > 1e-6) {
+      const ax = a[0] + dx * t0, az = -(a[1] + dn * t0), bx = a[0] + dx * t1, bz = -(a[1] + dn * t1);
+      B.panel(ax, az, bx, bz, y + 0.04, y + h, col, KIND.FENCE, 0, u + l * t0);
+      // the cap rail
+      const tx = (bx - ax) / (l * (t1 - t0)), tz = (bz - az) / (l * (t1 - t0));
+      B.box((ax + bx) / 2, (az + bz) / 2, tx, tz, (l * (t1 - t0)) / 2 + 0.03, 0.035, y + h - 0.02, y + h + 0.05, rail, KIND.TIMBER);
+      S.push(ax, az, bx, bz, y, y + h, bx, bz, ax, az, y, y + h);
+      any = true;
+    }
+    u += l;
+  }
+  return any;
+}
+
 /** Where a piece of the plan stands (planar), to give it to one tile. */
 function anchorOf(w) {
   if (w.c) return w.c;
@@ -531,6 +580,11 @@ export function buildWorks(works, o) {
   /** what stands on a lawn takes the grass from under it: rings in planar metres */
   const holes = [];
   for (const w of works) {
+    if (w.t === 'fence') {
+      // a fence is long: every tile builds its own stretch
+      if (fence(B, S, w, o.y, o)) count++;
+      continue;
+    }
     const p = anchorOf(w);
     if (Math.floor(p[0] / T) !== o.i || Math.floor(p[1] / T) !== o.j) continue;
     count++;

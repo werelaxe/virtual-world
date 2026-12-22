@@ -82,7 +82,8 @@ describe('Summer Garden statues', () => {
         expect(a.kind).toBe('statue');
         expect(a.w).toBeGreaterThanOrEqual(0.66);
         expect(a.w).toBeLessThanOrEqual(1.5);
-        expect([0, 90, -90]).toContain(a.yaw);
+        // any direction: each statue looks at its own alley (tests/landmark.garden-fit.test.js checks them)
+        expect(Number.isFinite(a.yaw) && a.yaw >= -180 && a.yaw <= 180).toBe(true);
         n++;
       }
     }

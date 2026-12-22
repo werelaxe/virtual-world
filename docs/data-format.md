@@ -777,6 +777,7 @@ kept (flag TUNNEL). Edge columns besides `a`, `b`, `pn`:
 | `br` | id of the bridge that carries the edge (BridgePiece `id` in the chunks), 0 = on the ground. An edge is wholly on one bridge or wholly off |
 | `f` | flags, see below |
 | `sl`, `sr` | drivable edges only: where a pedestrian walks along the street, as a distance in decimetres from the centre line to the left / right of the edge direction (`w / 2` plus half of the free pavement, at most 3 m beyond the kerb). 0 = do not walk along this side: there is no room (a wall or water at the kerb), or the pavement is mapped as its own `footway` edge that runs along that side |
+| `ml` | optional. One-way carriageways whose opposite carriageway is drawn closer than the two half widths (Ligovsky prospekt): how far the lanes may reach to the LEFT of the centre line in the direction of travel, in decimetres; the gap between the two centre lines is shared in proportion to the widths, so the lanes of the two never overlap. 0 = no limit (lanes are laid out over the whole `w`). A bake without the column: the runtime works the same number out (`medianLimits` in `src/sim/nav/build.js`) |
 
 **Edge flags** `f`:
 

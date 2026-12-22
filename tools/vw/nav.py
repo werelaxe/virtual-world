@@ -68,6 +68,9 @@ BORDER_SNAP = 0.3               # m: a way that ends this close to the border wa
 SIDE_PROBES = (0.4, 0.8, 1.2, 1.6, 2.0, 2.5, 3.0, 4.0, 5.0, 6.5, 8.0)   # m beyond the kerb
 SIDE_MIN_FREE = 0.8             # m of pavement needed to walk there
 SIDE_SAMPLE = 12.0              # m between samples along an edge
+MEDIAN_COS = -0.8               # an opposite carriageway runs within this cosine of the opposite heading
+MEDIAN_ALONG = 2.0              # m: ... and beside the point looked at, not beyond its own end
+MEDIAN_CELL = 32.0              # m: grid cell of the search
 
 
 # ----------------------------------------------------------------------------- graph building
@@ -523,6 +526,86 @@ def side_offsets(g: Graph, buildings: list, roadway, water, sidewalk_lines: list
 
 # ----------------------------------------------------------------------------- water widths
 
+def median_limits(g: Graph) -> int:
+    """Edge attribute `ml` of the one-way carriageways whose opposite carriageway is drawn closer than the two
+    half widths (Ligovsky prospekt: two ways 9 m apart, each baked 12.6 m wide): how far the lanes may reach to
+    the LEFT of the centre line in the direction of travel, in 1 / SCALE m; 0 = no limit (the whole width).
+    The gap between the two centre lines is shared in proportion to the widths, so the two carriageways meet
+    and do not overlap. Looked at where the edge is a quarter, a half and three quarters along; the smallest
+    counts. The same rule as `medianLimits` of src/sim/nav/build.js, which works it out for a bake without the
+    column. Returns the number of edges limited. Call after `finish`."""
+    def one_way(e):
+        return (e["lf"] > 0) != (e["lb"] > 0) and e["w"] > 0
+
+    cells: dict = defaultdict(list)
+    w_max = 0.0
+    pts_of = {}
+    for k, e in enumerate(g.edges):
+        e["ml"] = 0
+        if not one_way(e):
+            continue
+        q = [(x / SCALE, y / SCALE) for x, y in e["q"]]
+        pts_of[k] = q
+        w_max = max(w_max, e["w"] / SCALE)
+        for v in range(len(q) - 1):
+            (x0, y0), (x1, y1) = q[v], q[v + 1]
+            for j in range(int(math.floor(min(y0, y1) / MEDIAN_CELL)), int(math.floor(max(y0, y1) / MEDIAN_CELL)) + 1):
+                for i in range(int(math.floor(min(x0, x1) / MEDIAN_CELL)), int(math.floor(max(x0, x1) / MEDIAN_CELL)) + 1):
+                    cells[(i, j)].append((k, v))
+    n = 0
+    for k, q in pts_of.items():
+        e = g.edges[k]
+        sign = 1.0 if e["lf"] > 0 else -1.0             # travel along a -> b or against it
+        wk = e["w"] / SCALE
+        reach = (wk + w_max) / 2.0
+        cum = [0.0]
+        for v in range(len(q) - 1):
+            cum.append(cum[-1] + math.hypot(q[v + 1][0] - q[v][0], q[v + 1][1] - q[v][1]))
+        best = math.inf
+        for part in (1, 2, 3):
+            s = cum[-1] * part / 4.0
+            v = 0
+            while v < len(q) - 2 and cum[v + 1] < s:
+                v += 1
+            sx, sy = q[v + 1][0] - q[v][0], q[v + 1][1] - q[v][1]
+            sl = math.hypot(sx, sy)
+            if sl <= 0:
+                continue
+            t = min(1.0, max(0.0, (s - cum[v]) / sl))
+            px, py = q[v][0] + sx * t, q[v][1] + sy * t
+            hx, hy = sx / sl * sign, sy / sl * sign
+            seen = set()
+            for j in range(int(math.floor((py - reach) / MEDIAN_CELL)), int(math.floor((py + reach) / MEDIAN_CELL)) + 1):
+                for i in range(int(math.floor((px - reach) / MEDIAN_CELL)), int(math.floor((px + reach) / MEDIAN_CELL)) + 1):
+                    for o, u in cells.get((i, j), ()):
+                        if o == k or (o, u) in seen:
+                            continue
+                        seen.add((o, u))
+                        oq = pts_of[o]
+                        ox, oy = oq[u + 1][0] - oq[u][0], oq[u + 1][1] - oq[u][1]
+                        ol = math.hypot(ox, oy)
+                        if ol <= 0:
+                            continue
+                        osign = 1.0 if g.edges[o]["lf"] > 0 else -1.0
+                        if (ox * hx + oy * hy) / ol * osign > MEDIAN_COS:
+                            continue                    # not the opposite direction
+                        a = ((px - oq[u][0]) * ox + (py - oq[u][1]) * oy) / (ol * ol)
+                        a = min(1.0, max(0.0, a))
+                        rx, ry = oq[u][0] + ox * a - px, oq[u][1] + oy * a - py
+                        if abs(rx * hx + ry * hy) > MEDIAN_ALONG:
+                            continue
+                        left = ry * hx - rx * hy        # left of the heading (east, north)
+                        wo = g.edges[o]["w"] / SCALE
+                        if left < 0.5 or left >= (wk + wo) / 2.0 - 0.05:
+                            continue
+                        best = min(best, left * wk / (wk + wo))
+        if best < math.inf:
+            # (rounded down: the lanes never reach over the shared line; at least one unit, 0 means no limit)
+            e["ml"] = max(1, int(math.floor(best * SCALE + 1e-6)))
+            n += 1
+    return n
+
+
 def water_widths(g: Graph, water_polys: list) -> None:
     """`w` (median) and `wn` (narrowest) width of the water along every edge, in decimetres: twice the distance
     from the centre line to the nearest bank, sampled every 15 m. 0 where the line is not on baked water."""
@@ -820,6 +903,8 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
     foot_bridges = {b["id"] for b in bridges
                     if any(seg_by_id.get(wid) is not None and seg_by_id[wid].fam == "foot" for wid, _, _ in b["members"])}
     side_st = side_offsets(streets, buildings, roadway, water_union, sidewalks, foot_bridges, log)
+    n_median = median_limits(streets)
+    log(f"  carriageways drawn closer than their widths (lanes kept right of the shared line): {n_median} edges")
     log(f"  pavements: {dict(side_st)} ({time.time() - t0:.1f}s)")
 
     # ---- tram, rail, water
@@ -924,7 +1009,8 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
         "bounds": [tb.min_e, tb.min_n, tb.max_e, tb.max_n],
         "names": names.list,
         "streets": streets.encode([("k", "k"), ("n", "n"), ("lf", "lf"), ("lb", "lb"), ("w", "w"), ("sp", "sp"),
-                                   ("br", "br"), ("f", "f"), ("sl", "sl"), ("sr", "sr")], STREET_CLASSES),
+                                   ("br", "br"), ("f", "f"), ("sl", "sl"), ("sr", "sr"), ("ml", "ml")],
+                                  STREET_CLASSES),
         "tram": tram.encode([("br", "br"), ("f", "f")]),
         "rail": {**rail.encode([("br", "br"), ("f", "f")]), "stations": stations},
         "water": water.encode([("k", "k"), ("n", "n"), ("w", "w"), ("wn", "wn")], WATER_CLASSES),
@@ -937,7 +1023,8 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
                         "sidesToWalkAlong": side_st.get("sides to walk along", 0) + side_st.get("sides on bridges", 0),
                         "signalNodes": sum(1 for f in streets.nf if f & N_SIGNAL),
                         "crossingNodes": sum(1 for f in streets.nf if f & N_CROSSING),
-                        "borderNodes": sum(1 for f in streets.nf if f & N_BORDER), "gatedEdges": n_gated},
+                        "borderNodes": sum(1 for f in streets.nf if f & N_BORDER), "gatedEdges": n_gated,
+                        "medianLimitedEdges": n_median},
             "tram": {"nodes": len(tram.nx), "edges": len(tram.edges), "km": round(tram.length_km(), 1)},
             "rail": {"nodes": len(rail.nx), "edges": len(rail.edges), "km": round(rail.length_km(), 1), "stations": len(stations)},
             "water": {"nodes": len(water.nx), "edges": len(water.edges), "km": round(water.length_km(), 1)},

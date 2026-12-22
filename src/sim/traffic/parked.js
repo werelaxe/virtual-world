@@ -14,7 +14,7 @@
  */
 import { rng as makeRng } from '../../core/rng.js';
 import { EDGE, NODE, DE } from '../nav/const.js';
-import { BODY, pickParkedVehicle } from '../vehicles/catalog.js';
+import { BODY, LIVERY, pickParkedVehicle, pickRankTaxi } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
 
 /** Fields of a parked-car record (Float32Array, `REC` floats each). Same layout as the batch's packed record. */
@@ -241,6 +241,42 @@ export function parkingRows(g, e) {
  * @param {number} [max] most records to write
  * @returns {number} records written
  */
+/** Of the cars at the kerb within reach of a taxi rank, this share are taxis waiting for a fare. */
+const RANK_SHARE = 0.35;
+/** A railway station's rank reaches this far, a square's this far beyond its edge, metres. */
+const RANK_STATION = 125;
+const RANK_SQUARE = 25;
+/** The stations people arrive at with luggage: the termini (the baked list also holds halts and goods yards). */
+const RANK_TERMINUS = /вокзал|^Санкт-Петербург-/i;
+
+/**
+ * Where taxis wait (life.md §3.1, §3.3): by the railway stations and round the pedestrian squares that have
+ * a name. For `parkedOnEdge(..., { ranks })`.
+ * @param {{stations?: {name?: string, x: number, z: number}[], squares?: {name?: string, bbox?: number[], area?: number}[]}} nav
+ * @param {RegExp} [terminus] which station names are termini
+ * @returns {{x: number, z: number, r: number}[]}
+ */
+export function taxiRanks(nav, terminus = RANK_TERMINUS) {
+  const out = [];
+  for (const st of (nav && nav.stations) || []) if (Number.isFinite(st.x + st.z) && terminus.test(st.name || '')) out.push({ x: st.x, z: st.z, r: RANK_STATION });
+  for (const sq of (nav && nav.squares) || []) {
+    const b = sq.bbox;
+    if (!sq.name || !b || !(sq.area > 1500)) continue;
+    out.push({ x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: Math.hypot(b[2] - b[0], b[3] - b[1]) / 2 + RANK_SQUARE });
+  }
+  return out;
+}
+
+function nearRank(ranks, x, z) {
+  for (let i = 0; i < ranks.length; i++) {
+    const k = ranks[i];
+    const dx = x - k.x;
+    const dz = z - k.z;
+    if (dx * dx + dz * dz < k.r * k.r) return true;
+  }
+  return false;
+}
+
 export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   const rows = parkingRows(g, e);
   if (!rows.length) return 0;
@@ -312,6 +348,17 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
           continue;
         }
       }
+      // a rank: every other car there is a taxi waiting with its lamp lit and the driver inside (its own dice,
+      // so that the row keeps its cars whether or not somebody asks for ranks)
+      let lk = look;
+      let lights = 32 | (hazard || (look.livery === LIVERY.PARCEL && seed < 0.85) ? 4 | 8 : 0);
+      if (opts.ranks && L >= 4.4 && !row.half && nearRank(opts.ranks, _s.x, _s.z)) {
+        const rr = makeRng('rank', Math.round(_s.x * 10), Math.round(_s.z * 10));
+        if (rr.next() < RANK_SHARE) {
+          lk = pickRankTaxi(rr, { dayOfYear: opts.dayOfYear });
+          lights = 64;
+        }
+      }
       const o = (at + n) * REC;
       prev = at + n;
       out[o + P.X] = _s.x;
@@ -322,14 +369,14 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       // half on the pavement: the kerb-side wheels up on the kerb. The kerb is on the car's right when it
       // stands on the right of its own direction (offset > 0 in its frame).
       out[o + P.ROLL] = row.half ? (off > 0 ? 1 : -1) * 0.085 : 0;
-      out[o + P.TYPE] = look.type;
-      out[o + P.LIVERY] = look.livery;
+      out[o + P.TYPE] = lk.type;
+      out[o + P.LIVERY] = lk.livery;
       out[o + P.SEED] = seed;
-      out[o + P.DIRT] = look.dirt;
-      writeHex(out, o + P.PAINT, look.colour);
-      writeHex(out, o + P.ACCENT, look.accent || 0);
-      out[o + P.METALLIC] = look.metallic ? 1 : 0;
-      out[o + P.LIGHTS] = 32 | (hazard ? 4 | 8 : 0);
+      out[o + P.DIRT] = lk.dirt;
+      writeHex(out, o + P.PAINT, lk.colour);
+      writeHex(out, o + P.ACCENT, lk.accent || 0);
+      out[o + P.METALLIC] = lk.metallic ? 1 : 0;
+      out[o + P.LIGHTS] = lights;
       out[o + P.SPIN] = r.next() * 6.28;
       out[o + P.STEER] = r.next() < 0.2 ? r.range(-0.35, 0.35) : 0;
       n++;

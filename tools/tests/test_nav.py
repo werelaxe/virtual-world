@@ -147,3 +147,52 @@ def test_water_widths():
     e = {x["way"]: x for x in g.edges}
     assert e[1]["wn"] == 120 and e[1]["w"] == 120                    # 40 m wide for a third of the way, then 12 m
     assert e[2]["w"] == 0 and e[2]["wn"] == 0                        # a canal line with no baked water under it
+
+
+def test_median_limits_of_carriageways_drawn_closer_than_their_widths():
+    one = {"highway": "primary", "oneway": "yes", "width": "12"}
+    narrow = {"highway": "primary", "oneway": "yes", "width": "6"}
+    ways = _ways(
+        # a pair 9 m apart, each 12 m wide (Ligovsky): east along n = 100, back west along n = 109
+        (one, [1, 2], [(100, 100), (500, 100)]),
+        (one, [3, 4], [(500, 109), (100, 109)]),
+        # 12 m and 6 m wide, 7 m apart: the gap is shared in proportion to the widths
+        (one, [5, 6], [(100, 300), (500, 300)]),
+        (narrow, [7, 8], [(500, 307), (100, 307)]),
+        # far enough apart (two half widths and more), the same heading side by side, a two-way street: no limit
+        (one, [9, 10], [(100, 500), (500, 500)]),
+        (one, [11, 12], [(500, 512), (100, 512)]),
+        (one, [13, 14], [(100, 600), (500, 600)]),
+        (one, [15, 16], [(100, 608), (500, 608)]),
+        ({"highway": "primary", "width": "12"}, [17, 18], [(100, 700), (500, 700)]),
+        (one, [19, 20], [(500, 708), (100, 708)]),
+        # the opposite carriageway on the RIGHT (drawn the left-hand way round): nothing to keep left of
+        (one, [21, 22], [(100, 809), (500, 809)]),
+        (one, [23, 24], [(500, 800), (100, 800)]),
+        # a bend: the pair runs together only along the last third of the first way
+        (one, [25, 26, 27], [(600, 100), (600, 400), (900, 400)]),
+        (one, [28, 29], [(900, 408), (700, 408)]))
+    g, _ = _graph(ways)
+    n = nav.median_limits(g)
+    e = {x["way"]: x for x in g.edges}
+    assert e[100]["ml"] == 45 and e[101]["ml"] == 45                 # 9 m shared half and half, in decimetres
+    assert e[102]["ml"] == 46 and e[103]["ml"] == 23                 # 7 m: 4.67 m and 2.33 m, rounded down
+    assert e[102]["ml"] + e[103]["ml"] <= 70                         # the two never overlap
+    for way in (104, 105, 106, 107, 108, 110, 111):
+        assert e[way]["ml"] == 0, way
+    assert e[109]["ml"] == 0                                         # beside a two-way street: left alone
+    assert e[112]["ml"] == 40 and e[113]["ml"] == 40                 # looked at three quarters along the bent way
+    assert n == 6
+    doc = g.encode([("w", "w"), ("ml", "ml")], nav.STREET_CLASSES)
+    assert doc["edges"]["ml"] == [x["ml"] for x in g.edges] and max(doc["edges"]["ml"]) == 46
+
+
+def test_median_limits_follow_the_direction_of_travel_not_of_the_drawing():
+    # the same pair, the second way drawn west to east and tagged oneway=-1
+    one = {"highway": "primary", "oneway": "yes", "width": "12"}
+    rev = {"highway": "primary", "oneway": "-1", "width": "12"}
+    g, _ = _graph(_ways((one, [1, 2], [(100, 100), (500, 100)]), (rev, [3, 4], [(100, 109), (500, 109)])))
+    assert nav.median_limits(g) == 2
+    e = {x["way"]: x for x in g.edges}
+    assert e[100]["ml"] == 45 and e[101]["ml"] == 45
+    assert e[101]["lf"] == 0 and e[101]["lb"] > 0

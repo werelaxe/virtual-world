@@ -59,16 +59,20 @@ export function buildBody(R, r, q = 1) {
     centres.push([0, (s[1] + s[3]) / 2, (s[0] + s[2]) / 2]);
   }
   const xF = J.fRoot[0], xH = J.hHip[0];
+  // the two openings of a pair of legs must not share the points of the midline under the belly
+  const xin = C <= 18 ? 0.045 : 0.03;
   const hole = res.stitch
     ? (i, j, c) => {
         const qx = Math.abs(c[0]);
         if (i < 2) return false;
+        // never the quads that touch the midline under the belly, whatever the build's width
+        const mid = j === C / 2 - 1 || j === C / 2;
         if (c[2] > 0) {
           const dz = (c[2] - 0.305) / 0.085, dx = (qx - xF) / 0.062;
-          return dz * dz + dx * dx < 1 && c[1] < sy(0.7) && qx > 0.03;
+          return dz * dz + dx * dx < 1 && c[1] < sy(0.7) && qx > xin && !mid;
         }
         const dz = (c[2] + 0.32) / 0.165, dx = (qx - xH) / 0.09;
-        return dz * dz + dx * dx < 1 && c[1] < sy(0.745) && qx > 0.028 && c[2] > -0.462;
+        return dz * dz + dx * dx < 1 && c[1] < sy(0.745) && qx > xin - 0.002 && !mid && c[2] > -0.462;
       }
     : null;
   const nearest = (c) => {
@@ -82,7 +86,51 @@ export function buildBody(R, r, q = 1) {
     }
     return b;
   };
-  const tg = skin.grid(rows, { part: PART.trunk, skip: hole, inside: nearest });
+  // one opening for each leg: of the quads that qualify, only those joined to the one nearest the leg's axis
+  let skip = null;
+  if (hole) {
+    const Rn = rows.length;
+    const cand = new Set(), cen = new Map();
+    for (let i = 0; i + 1 < Rn; i++) {
+      for (let j = 0; j < C; j++) {
+        const jn = (j + 1) % C;
+        const a = rows[i][j], b = rows[i][jn], c = rows[i + 1][jn], d = rows[i + 1][j];
+        const c0 = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4];
+        if (hole(i, j, c0)) {
+          cand.add(i * C + j);
+          cen.set(i * C + j, c0);
+        }
+      }
+    }
+    const keep = new Set();
+    for (const [sx, zc, xc] of [[1, 0.305, xF], [-1, 0.305, xF], [1, -0.32, xH], [-1, -0.32, xH]]) {
+      let seed = -1, bd = Infinity;
+      for (const key of cand) {
+        const c0 = cen.get(key);
+        if (c0[0] * sx <= 0 || (c0[2] > 0) !== (zc > 0)) continue;
+        const d = (c0[2] - zc) * (c0[2] - zc) + (c0[0] * sx - xc) * (c0[0] * sx - xc) + c0[1] * c0[1] * 0.25;
+        if (d < bd) {
+          bd = d;
+          seed = key;
+        }
+      }
+      if (seed < 0) continue;
+      const stack = [seed];
+      keep.add(seed);
+      while (stack.length) {
+        const key = stack.pop();
+        const i = Math.floor(key / C), j = key % C;
+        for (const nb of [(i - 1) * C + j, (i + 1) * C + j, i * C + ((j + 1) % C), i * C + ((j + C - 1) % C)]) {
+          if (cand.has(nb) && !keep.has(nb)) {
+            keep.add(nb);
+            stack.push(nb);
+          }
+        }
+      }
+    }
+    skip = (i, j) => keep.has(i * C + j);
+  }
+  const tg = skin.grid(rows, { part: PART.trunk, skip, inside: nearest });
   const neckRing = tg.ids[tg.ids.length - 1];
 
   /* legs */

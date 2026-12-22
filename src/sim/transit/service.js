@@ -72,6 +72,9 @@ class Service {
     sim.setArea(pp.x, pp.z, set.get('transit.distance'));
     sim.setPlayer(pp.x, pp.y, pp.z, !!pl && pl.mode === 'walk' && !this.riding);
     sim.setClock(typeof env.time === 'number' ? env.time : 13, set.get('transit.frequency'), set.get('transit.max'));
+    // the people of the city, where that system runs: a bus or a tram brakes for anybody on the carriageway
+    const people = ctx.world && ctx.world.pedestrians;
+    sim.walkers = people && people.crowd && people.crowd.key1 ? people.crowd : null;
     sim.step(dt);
 
     // lights

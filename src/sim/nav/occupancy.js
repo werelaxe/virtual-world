@@ -28,7 +28,7 @@
  * Per-edge lists are intrusive linked lists in typed arrays, updated in place. Nothing is allocated after the
  * arrays have grown to the peak number of movers.
  */
-import { LIGHT } from './const.js';
+import { LIGHT, DE, NODE } from './const.js';
 
 /**
  * @typedef {Object} LeaderInfo result of `leader` / `leaderAhead`; create with `createLeaderInfo()`
@@ -56,6 +56,9 @@ export function createBlockInfo() {
   return { id: -1, reason: 0 };
 }
 
+/** Fastest vehicle a walker at the kerb reckons with when looking up the street, m/s. */
+const LOOK_V = 17;
+
 export class Occupancy {
   /**
    * @param {import('./graph.js').NavGraph} graph
@@ -75,6 +78,10 @@ export class Occupancy {
     this._head = new Int32Array(graph.edgeCount * 2).fill(-1);
     this._cross = new Uint8Array(graph.edgeCount * 2);
     this._wait = new Uint8Array(graph.edgeCount * 2);
+    /** Per node: 0 unknown, 1 no footway joins the street there, 2 one does (`footNode`). */
+    this._foot = new Uint8Array(graph.nodeCount);
+    /** Per directed edge: the edge straight on from its end + 2 (0 unknown, 1 none). */
+    this._str = new Int32Array(graph.edgeCount * 2);
     this._grow(capacity);
   }
 
@@ -401,6 +408,38 @@ export class Occupancy {
     return this._cross[deIn] + (deOut >= 0 ? this._cross[deOut ^ 1] : 0);
   }
 
+  /**
+   * Is this node a crossing in itself: one mapped on the node, or a footway (an edge nobody drives on) that
+   * joins the street there? People then cross over the node, in the way of every vehicle that passes it,
+   * whichever leg the crossing is counted on.
+   */
+  footNode(node) {
+    let f = this._foot[node];
+    if (f === 0) {
+      const g = this.graph;
+      f = g.nodeFlags[node] & NODE.CROSSING ? 2 : 1;
+      for (let p = g.nodeAdj0[node]; f === 1 && p < g.nodeAdj0[node + 1]; p++) {
+        const e = g.adj[p] >> 1;
+        if (!((g.deFlags[2 * e] | g.deFlags[2 * e + 1]) & DE.DRIVE)) {
+          f = 2;
+          break;
+        }
+      }
+      this._foot[node] = f;
+    }
+    return f === 2;
+  }
+
+  /**
+   * Pedestrians on the carriageway at a node, whichever leg they cross (see `footNode`).
+   */
+  pedsAt(node) {
+    const g = this.graph;
+    let n = 0;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) n += this._cross[g.adj[p] ^ 1];
+    return n;
+  }
+
   /** Pedestrians waiting at the kerb of the crossings `pedsCrossing` looks at. */
   pedsWaiting(deIn, deOut = -1) {
     return this._wait[deIn] + (deOut >= 0 ? this._wait[deOut ^ 1] : 0);
@@ -409,7 +448,8 @@ export class Occupancy {
   /**
    * For a pedestrian at the kerb: is no vehicle about to drive over the crossing `key` within `horizon`
    * seconds? Looks at vehicles arriving along the carriageway, vehicles turning into it at the node and
-   * vehicles still rolling over the crossing. Vehicles standing still before it do not count: they wait.
+   * vehicles still rolling or standing over the crossing. Vehicles standing still before it do not count: they
+   * wait.
    * @param {number} key @param {number} horizon seconds
    */
   crossingClear(key, horizon) {
@@ -420,37 +460,50 @@ export class Occupancy {
     // arriving along the carriageway
     let end = g.laneEnd(key);
     for (let ent = this._head[key]; ent >= 0; ent = next[ent]) {
-      if (ent & 1) continue;
+      // (a vehicle that has driven on but whose tail is still here stands or rolls over the crossing)
+      if (ent & 1) return false;
       const m = ent >> 1;
       const v = this.speed[m];
       const dist = end - this.s[m];
       if (v < 0.3 && dist > -1) continue;
       if (dist > -6 && dist / Math.max(v, 0.5) < horizon) return false;
     }
-    // and one edge further back when this one is short
-    if (g.edgeLen[key >> 1] < horizon * 12) {
-      const back = g.startNode(key);
-      for (let p = g.nodeAdj0[back]; p < g.nodeAdj0[back + 1]; p++) {
-        const inc = g.adj[p] ^ 1;
-        if (inc === away) continue;
-        const e2 = g.laneEnd(inc) + g.edgeLen[key >> 1];
-        for (let ent = this._head[inc]; ent >= 0; ent = next[ent]) {
-          if (ent & 1) continue;
-          const m = ent >> 1;
-          const v = this.speed[m];
-          if (v < 0.3) continue;
-          let to = this.next[m];
-          if (to < 0) to = this._straight(inc);
-          if (to === key && (e2 - this.s[m]) / v < horizon) return false;
+    // and further back while the way here is short (a street cut into pieces of 12 m by its yard entries: a
+    // car at 40 km/h is three of them away when the walker looks)
+    if (this._comingInto(key, g.edgeLen[key >> 1], horizon, 0)) return false;
+    // a crossing that runs over the node itself: whatever passes the node
+    if (this.footNode(node)) {
+      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+        const out = g.adj[p];
+        const inc = out ^ 1;
+        if (inc !== key) {
+          const e2 = g.laneEnd(inc);
+          for (let ent = this._head[inc]; ent >= 0; ent = next[ent]) {
+            if (ent & 1) return false;
+            const m = ent >> 1;
+            const v = this.speed[m];
+            const dist = e2 - this.s[m];
+            if (v < 0.3 && dist > -1) continue;
+            if (dist > -14 && dist / Math.max(v, 0.5) < horizon) return false;
+          }
+        }
+        if (out !== away) {
+          const s0 = g.laneStart(out) - 0.5;
+          for (let ent = this._head[out]; ent >= 0; ent = next[ent]) {
+            const m = ent >> 1;
+            // (a tail: the front is on the edge beyond already, the rear still here)
+            if ((ent & 1 ? this.s[m] + this.tailOff[m] : this.s[m]) - this.len[m] < s0) return false;
+          }
         }
       }
     }
     // leaving the node over the crossing
     const start = g.laneStart(away);
     for (let ent = this._head[away]; ent >= 0; ent = next[ent]) {
-      if (ent & 1) continue;
       const m = ent >> 1;
-      if (this.speed[m] >= 0.3 && this.s[m] - this.len[m] < start + 4) return false;
+      const rear = (ent & 1 ? this.s[m] + this.tailOff[m] : this.s[m]) - this.len[m];
+      // (rolling away over it, or standing with the tail still on it: nobody walks through a car)
+      if (rear < start - 0.5 || (this.speed[m] >= 0.3 && rear < start + 4)) return false;
     }
     // about to turn into it from the other legs
     for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
@@ -466,8 +519,38 @@ export class Occupancy {
         if (to < 0) to = this._straight(inc);
         if (to === away && (end - this.s[m] + 6) / v < horizon) return false;
       }
+      // ... and behind a short leg that leads straight on over the crossing
+      if (this._straight(inc) === away && this._comingInto(inc, g.edgeLen[inc >> 1] + 6, horizon, 0)) return false;
     }
     return true;
+  }
+
+  /**
+   * Will a vehicle that drives into `de` from behind be `dist` metres beyond the start of `de` within `horizon`
+   * seconds? Looks up to three edges back, along the straight way in, while the distance is one a vehicle
+   * covers in that time.
+   */
+  _comingInto(de, dist, horizon, depth) {
+    if (dist >= horizon * LOOK_V) return false;
+    const g = this.graph;
+    const next = this._next;
+    const back = g.startNode(de);
+    for (let p = g.nodeAdj0[back]; p < g.nodeAdj0[back + 1]; p++) {
+      const inc = g.adj[p] ^ 1;
+      if (inc === (de ^ 1)) continue;
+      const e2 = g.laneEnd(inc) + dist;
+      for (let ent = this._head[inc]; ent >= 0; ent = next[ent]) {
+        if (ent & 1) continue;
+        const m = ent >> 1;
+        const v = this.speed[m];
+        if (v < 0.3) continue;
+        let to = this.next[m];
+        if (to < 0) to = this._straight(inc);
+        if (to === de && (e2 - this.s[m]) / v < horizon) return true;
+      }
+      if (depth < 2 && this._straight(inc) === de && this._comingInto(inc, dist + g.edgeLen[inc >> 1], horizon, depth + 1)) return true;
+    }
+    return false;
   }
 
   /**
@@ -481,6 +564,13 @@ export class Occupancy {
   /* -------------------------------------------------------------------------------------------- private */
 
   /** The exit a vehicle arriving on `inc` takes when it does not say: the straightest drivable one. */
+  /** The drivable edge straight on from the end of `inc` (−1: none). */
+  straight(inc) {
+    let v = this._str[inc];
+    if (v === 0) v = this._str[inc] = this._straight(inc) + 2;
+    return v - 2;
+  }
+
   _straight(inc) {
     const g = this.graph;
     const node = g.endNode(inc);

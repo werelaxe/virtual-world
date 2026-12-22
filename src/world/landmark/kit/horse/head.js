@@ -193,6 +193,8 @@ export function buildHead(skin, R, r, neckRing, o = {}) {
   };
 
   const rows = [], loc = [], cav = [], jaw = [], poll = [];
+  const open = lip && mouth > 2;
+  let ic = -1; // the first section in front of the corner of the mouth
   for (let i = 0; i < res.us.length; i++) {
     const s = fields(res.us[i]);
     const as = angles(s);
@@ -204,11 +206,18 @@ export function buildHead(skin, R, r, neckRing, o = {}) {
       const jj = j <= C / 2 ? j : C - j;
       let c = 0;
       // the mouth: a dark line between the lips; when it opens the line sinks into the mouth
+      let jw = -1;
       if (lip && jj === jm && f > 0.5 && p[0] > 0.845) {
         c = 1.9;
-        p[2] *= mouth > 2 ? 0.45 : 0.86;
+        if (open) {
+          // an open mouth: this column is the roof of the mouth, in the middle, and stays with the upper jaw
+          if (ic < 0) ic = i;
+          p[1] = mouthLine(p[0]) + 0.014;
+          p[2] = 0;
+          jw = 0;
+        } else p[2] *= 0.86;
       }
-      jrow.push(jawWeight(p[0], p[1]));
+      jrow.push(jw < 0 ? jawWeight(p[0], p[1]) : jw);
       lrow.push(p);
       crow.push(c);
       row.push(toRest(p[0], p[1], p[2]));
@@ -219,9 +228,11 @@ export function buildHead(skin, R, r, neckRing, o = {}) {
     jaw.push(jrow);
     poll.push(i === 0 ? 0.75 : 1);
   }
-  const tip = toRest(TIP[0], TIP[1], 0);
+  // an open mouth: the point between the lips draws back into it
+  const tipL = TIP[0] - (lip ? 0.1 * smooth(2, 14, mouth) : 0);
+  const tip = toRest(tipL, TIP[1], 0);
   rows.push(poleRow(tip, C));
-  loc.push(poleRow([TIP[0], TIP[1], 0], C));
+  loc.push(poleRow([tipL, TIP[1], 0], C));
   cav.push(new Array(C).fill(lip ? 1.2 : 0));
   jaw.push(new Array(C).fill(0.5));
   poll.push(1);
@@ -239,7 +250,39 @@ export function buildHead(skin, R, r, neckRing, o = {}) {
     return b;
   };
   const v0 = skin.P0.length;
-  const hg = skin.grid(rows, { part: PART.head, cav, a1: (i) => poll[i], a2: (i, j) => jaw[i][j], inside: axis });
+  const cut = open && ic >= 0;
+  const hg = skin.grid(rows, { part: PART.head, cav, a1: (i) => poll[i], a2: (i, j) => jaw[i][j], inside: axis, skip: cut ? (i, j) => i >= ic && (j === jm || j === C - jm - 1) : null });
+  if (cut) {
+    // the inside of the open mouth: the roof is the column above; a floor that goes with the lower jaw, the wall
+    // between them in the middle of the head, and both ends closed
+    const P0 = skin.P0;
+    const face = (a, b, c, dir) => {
+      const nn = cross(sub(P0[b], P0[a]), sub(P0[c], P0[a]));
+      if (dot(nn, dir) >= 0) skin.tri(a, b, c);
+      else skin.tri(a, c, b);
+    };
+    const o0 = toRest(0, 0, 0);
+    const dU = norm(sub(toRest(0, 1, 0), o0)), dL = norm(sub(toRest(1, 0, 0), o0));
+    const N = res.us.length;
+    const pole = hg.ids[N][0];
+    for (const side of [1, -1]) {
+      const jr = side > 0 ? jm : C - jm, jl = side > 0 ? jm + 1 : C - jm - 1;
+      const F = [];
+      for (let i = ic; i < N; i++) {
+        const l = loc[i][jm][0];
+        F[i] = skin.vert(toRest(l, mouthLine(l) - 0.014, 0), PART.head, 1.9, poll[i], 1);
+      }
+      for (let i = ic; i + 1 < N; i++) {
+        face(hg.ids[i][jl], hg.ids[i + 1][jl], F[i + 1], dU);
+        face(hg.ids[i][jl], F[i + 1], F[i], dU);
+        face(hg.ids[i][jr], hg.ids[i + 1][jr], F[i + 1], [side, 0, 0]);
+        face(hg.ids[i][jr], F[i + 1], F[i], [side, 0, 0]);
+      }
+      face(hg.ids[ic][jr], hg.ids[ic][jl], F[ic], dL);
+      face(hg.ids[N - 1][jl], pole, F[N - 1], dU);
+      face(hg.ids[N - 1][jr], pole, F[N - 1], [side, 0, 0]);
+    }
+  }
   // the nape and the throat: a band from the neck to the first section of the head
   if (neckRing) {
     const a = skin.P0[neckRing[0]], b = skin.P0[neckRing[neckRing.length >> 1]];

@@ -13,6 +13,7 @@
  *        (bronze); 13.5 an officer in uniform with epaulettes and a cloak (bronze); 16.5 a putto.
  * Back row (z = -4.5): Abundance at the medium and the low (attic) detail, a seated muse, a seated man in a fur
  * coat, a Venus with the mantle on her hips, a senator in a toga, a priest in a cassock, two busts.
+ * Attribute row (z = -9): every attribute of the kit in the hands of small figures, and every headdress.
  * Third row (z = 7): colossal heads, one per face type, for looking at the carving of faces and hair.
  */
 
@@ -39,14 +40,31 @@ export const ABUNDANCE = {
   h: 1.95,
   female: true,
   pose: 'abundance',
-  robe: { kind: 'long', cling: 0.8, deep: 1.1 },
-  mantle: { wrap: 'swag', over: 'L', fly: 1, arm: 'L', armTo: 0.4 },
-  holdR: 'cornucopia',
+  robe: { kind: 'long', cling: 1, deep: 1.25 },
+  mantle: { wrap: 'swag', over: 'L', fly: 1, cling: 1, deep: 1.3, folds: 14 },
+  sleeves: false,
+  cloak: { style: 'shoulder', side: 'L', to: 0.585 },
+  holdR: { type: 'cornucopia', rise: 0.13, lean: 0.1 },
   hair: { style: 'knot', locks: 2 },
   headdress: 'feathers',
   face: 'baroque',
   sandals: true,
   seed: 3,
+};
+
+/** A bronze portrait statue: a field marshal of 1812 in a cloak (the kind of Orlovsky's Kutuzov). */
+export const MARSHAL = {
+  h: 2.0,
+  dress: 'uniform',
+  build: 'stout',
+  mantle: { wrap: 'toga', over: 'L', hem: 0.16, vol: 1.1, deep: 1.2 },
+  pose: { base: 'contrapposto', armL: [112, 55, 12], armR: [14, 30, 22], look: 24, bow: -4 },
+  holdL: { type: 'scroll', up: true },
+  handL: 'hold',
+  holdR: { type: 'sword', down: true },
+  hair: 'short',
+  face: { type: 'portrait', doubleChin: 0.6, jowls: 0.5, cheeks: 0.5, noseHook: 0.25, brow: 1.3, jawW: 1.08 },
+  seed: 17,
 };
 
 export function build(k, env) {
@@ -92,7 +110,7 @@ export function build(k, env) {
   // Ceres, a matron: a himation over the chiton, the head veiled, a sheaf in the arm
   place(-1.5, 0, () => {
     marble();
-    g.figure({ h: 1.95, female: true, dress: 'himation', build: 'full', pose: { base: 'holdChest', look: 8 }, holdL: 'sheaf', holdR: 'sickle', hair: 'roll', headdress: 'veil', face: 'matron', detail: hi, seed: 12 });
+    g.figure({ h: 1.95, female: true, dress: 'himation', mantle: { wrap: 'diagonal', arm: 'L', armTo: 0.36 }, build: 'full', pose: { base: 'holdChest', look: 8 }, holdL: 'sheaf', holdR: 'sickle', hair: 'roll', headdress: 'veil', face: 'matron', detail: hi, seed: 12 });
   });
   // a general of antiquity: muscle cuirass with pteryges over a tunic, the cloak, a laurel wreath, a baton
   place(1.5, 0, () => {
@@ -114,10 +132,12 @@ export function build(k, env) {
     bronze();
     g.figure({ h: 1.95, dress: 'frock', build: 'slender', pose: { base: 'contrapposto', armR: [75, 60, 20], armL: [10, 70, 25], look: -18, bow: -6 }, handR: 'open', hair: 'curls', beard: 'sideburns', face: { type: 'portrait', noseProj: 1.1, lips: 1.2 }, detail: hi, seed: 16 });
   });
-  // an officer: uniform with a standing collar and epaulettes, boots, the greatcoat on his shoulders
+  // a field marshal of 1812 (after Orlovsky's Kutuzov by the Kazan Cathedral): the uniform with epaulettes, a
+  // cloak wound round the body over the left shoulder, the baton pointing in the raised left hand, the sword
+  // lowered in the right
   place(13.5, 0, () => {
     bronze();
-    g.figure({ h: 1.98, dress: 'greatcoat', epaulettes: true, star: true, pose: { base: 'stand', armR: [10, 70, 20], armL: [22, 50, 60], look: 10 }, handL: 'hold', holdL: { type: 'sword', down: true }, hair: 'short', moustache: true, face: 'mature', detail: hi, seed: 17 });
+    g.figure({ ...MARSHAL, detail: hi });
   });
   // a putto
   place(16.5, 0, () => {
@@ -174,6 +194,21 @@ export function build(k, env) {
     g.bust({ h: 0.72, female: true, hair: 'bun', headdress: 'diadem', drape: true, detail: hi, look: -15 });
   }, 0.6, 1.4);
 
+  // ------------------------- the attribute row: every attribute and headdress of the kit, two to a figure
+  const held = [
+    ['cross', 'book', 'veil'], ['staff', 'scroll', null], ['spear', 'shield', 'helmet'], ['banner', 'sword', 'helmet'], ['trident', 'urn', 'crown'],
+    ['club', 'lionskin', null], ['torch', 'wreath', 'wreath'], ['trumpet', 'palm', 'wreath'], ['flowers', 'garland', 'wreath'], ['sickle', 'sheaf', 'wreath'],
+    ['sceptre', 'globe', 'crown'], ['mirror', 'serpent', 'diadem'], ['scales', 'sword', 'diadem'], ['lyre', 'branch', 'wreath'], ['mask', 'scroll', 'cap'],
+    ['jug', 'vessel', 'diadem'], ['amphora', 'cornucopia', 'feathers'], ['owl', 'spear', 'helmet'], ['eagle', 'sceptre', 'wreath'],
+  ];
+  held.forEach(([r, l, hd], i) => {
+    place(-18 + i * 2, -9, () => {
+      marble();
+      const tall = r === 'cross' || r === 'staff' || r === 'spear' || r === 'banner' || r === 'trident';
+      g.figure({ h: 1.9, female: i % 2 === 1, dress: i % 3 ? 'chiton' : 'tunic', pose: { base: 'stand', armR: tall ? [35, 30, 50] : [32, 35, 75], armL: [30, 35, 70], legL: [8, 14, 5] }, holdR: r, holdL: l, headdress: hd, helmet: hd === 'helmet', detail: hi, seed: 40 + i });
+    }, 0.8);
+  });
+
   // ------------------------------------------- heads close up: colossal busts, one per face type
   const heads = [
     { female: true, hair: 'bun', face: 'classical' },
@@ -193,6 +228,6 @@ export function build(k, env) {
   });
   // ground
   g.mat(M.limestone);
-  g.box({ w: 40, d: 24, h: 0.02, y: -0.02, z: 1 });
+  g.box({ w: 44, d: 28, h: 0.02, y: -0.02, z: -1 });
   return g;
 }

@@ -40,7 +40,9 @@ import { wrapAngle } from './trail.js';
 export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
 
 /** Why a vehicle is slower than it wants to be (for the overlay and the tests). */
-export const WHY = Object.freeze({ NONE: 0, STOP: 1, LIGHT: 2, JUNCTION: 3, PEDS: 4, LEADER: 5, PLAYER: 6, CURVE: 7, END: 8 });
+export const WHY = Object.freeze({ NONE: 0, STOP: 1, LIGHT: 2, JUNCTION: 3, PEDS: 4, LEADER: 5, PLAYER: 6, CURVE: 7, END: 8, BRIDGE: 9 });
+/** Walkers on a carriageway the vehicles look at in one step, at most. */
+const WALKERS = 192;
 
 /** Metres the front axle stands past the stop point. */
 const STOP_AHEAD = 1.0;
@@ -115,6 +117,8 @@ export class ServiceVehicle extends TransitVehicle {
     /** stops served (global indices, the last 64) and where along the run the vehicle appeared */
     this.served = [];
     this.runS0 = 0;
+    /** the gate edge of a drawbridge whose barrier came down too close in front to stop (it drives on over) */
+    this.gatePass = -1;
   }
 
   /** Metres of the front (bumper) ahead of the cursor. */
@@ -137,6 +141,8 @@ export class TransitSim {
     this.signals = nav.signals || null;
     this.occStreets = nav.occupancy;
     this.occTram = nav.tramOccupancy;
+    /** Drawbridges (nav/draw.js): a bus or a tram stops at the line before the barrier of a raised bridge. */
+    this.draw = nav.draw || null;
     this.seed = opts.seed || 1;
     this.isVisible = opts.isVisible || (() => false);
     /** @type {ServiceVehicle[]} */
@@ -153,6 +159,17 @@ export class TransitSim {
     this.py = 0;
     this.pz = 0;
     this.onFoot = false;
+    /**
+     * The walkers of the city, when there are any (the crowd of src/sim/people: `cap, mode, x, y, z, key1, key2,
+     * hx, hz, v` per agent, `key1 >= 0 || key2 >= 0` on a carriageway). A bus or a tram brakes for anybody on
+     * the carriageway in front of it, whatever the crossing registry says.
+     */
+    this.walkers = null;
+    this._wx = new Float32Array(WALKERS);
+    this._wz = new Float32Array(WALKERS);
+    this._wvx = new Float32Array(WALKERS);
+    this._wvz = new Float32Array(WALKERS);
+    this._wn = 0;
     /** the player is riding this vehicle (it keeps it alive) */
     this.ridden = null;
     this._spawnAt = 0;
@@ -197,6 +214,31 @@ export class TransitSim {
     this.cx = x;
     this.cz = z;
     this.radius = radius;
+  }
+
+  /** The walkers on a carriageway within reach of the vehicles (once a step). */
+  _gatherWalkers() {
+    const w = this.walkers;
+    let n = 0;
+    if (w && w.key1 && w.key2) {
+      const r2 = (this.radius + 60) * (this.radius + 60);
+      const k1 = w.key1;
+      const k2 = w.key2;
+      const moving = !!(w.hx && w.hz && w.v);
+      for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
+        if ((k1[i] < 0 && k2[i] < 0) || w.mode[i] === 0) continue;
+        const dx = w.x[i] - this.cx;
+        const dz = w.z[i] - this.cz;
+        if (dx * dx + dz * dz > r2) continue;
+        this._wx[n] = w.x[i];
+        this._wz[n] = w.z[i];
+        const sp = moving ? w.v[i] : 0;
+        this._wvx[n] = moving ? w.hx[i] * sp : 0;
+        this._wvz[n] = moving ? w.hz[i] * sp : 0;
+        n++;
+      }
+    }
+    this._wn = n;
   }
 
   /** Where the player is, and whether on foot (vehicles stop for them). */
@@ -316,6 +358,17 @@ export class TransitSim {
     const tram = r.graph === 'tram';
     const occ = tram ? this.occTram : this.occStreets;
     if (!occ || (!tram && !g.drivable(de))) return false;
+    // not on a raised bridge, nor past its barrier (a schedule position there is a vehicle held at the line)
+    const dr = this.draw;
+    if (dr && dr.any) {
+      const T = tram ? dr.tram : dr.streets;
+      if (T) {
+        const gb = T.gateB[de];
+        if (gb >= 0 && dr.closed[gb] && _pos.s > T.gateS[de] - 20) return false;
+        const sb = T.spanB[de];
+        if (gb < 0 && sb >= 0 && dr.closed[sb]) return false;
+      }
+    }
     // half a headway from any vehicle of the same route
     const speed = AVG_SPEED[r.type] || AVG_SPEED.bus;
     const minGap = Math.min(600, Math.max(60, 0.5 * c.H * speed));
@@ -479,6 +532,7 @@ export class TransitSim {
       this._spawnPass();
     }
     const list = this.vehicles;
+    this._gatherWalkers();
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       v.events = 0;
@@ -655,6 +709,55 @@ export class TransitSim {
     if (tram && v.streetDe >= 0 && this.occStreets.leader(v.streetDe, v.streetLane, v.streetS, v.sid, _lead2)) {
       lim(_lead2.speed, _lead2.gap - 3 - 0.9 * v.v, WHY.LEADER);
     }
+    // the barrier of a raised bridge on this edge of the run or on the next two
+    const dr = this.draw;
+    if (dr !== null && dr.any) {
+      const T = tram ? dr.tram : dr.streets;
+      for (let i = v.idx; T && i < v.idx + 3 && i < run.des.length; i++) {
+        const de = run.des[i];
+        const bi = T.gateB[de];
+        if (bi < 0 || !dr.closed[bi]) continue;
+        const d = run.cum[i] + T.gateS[de] - v.runS - v.def.frontRef;
+        if (d < -1.5 || v.gatePass === de) continue;
+        // (it comes down in front of the bumper: too close to stop, on over the bridge)
+        if (dr.since[bi] < 0.25 && d < (v.v * v.v) / (2 * b)) {
+          v.gatePass = de;
+          continue;
+        }
+        lim(0, d, WHY.BRIDGE);
+        break;
+      }
+    }
+    // somebody of the crowd on the carriageway in the way, or walking into it
+    if (this._wn > 0) {
+      const fx = v.trail.x[v.trail.head] + v.headingX * v.def.frontRef;
+      const fz = v.trail.z[v.trail.head] + v.headingZ * v.def.frontRef;
+      const far = Math.max(8, (v.v * v.v) / 5 + v.v * 0.6 + 4);
+      const half = v.def.hw + 0.5;
+      const X = this._wx;
+      const Z = this._wz;
+      let best = Infinity;
+      for (let i = 0; i < this._wn; i++) {
+        const dx = X[i] - fx;
+        const dz = Z[i] - fz;
+        const along = dx * v.headingX + dz * v.headingZ;
+        if (along < -0.5 || along > far || along >= best) continue;
+        const lat = dz * v.headingX - dx * v.headingZ;
+        if (lat > half || lat < -half) {
+          const t = Math.min(4, (along + 3) / (v.v > 1 ? v.v : 1));
+          const lat2 = lat + (this._wvz[i] * v.headingX - this._wvx[i] * v.headingZ) * t;
+          if ((lat2 > half && lat > 0) || (lat2 < -half && lat < 0)) continue;
+        }
+        best = along;
+      }
+      if (best < Infinity) {
+        lim(0, best - 2, WHY.PEDS);
+        if (tram && best < 20 && v.v > 1 && v.age > v.bellAt) {
+          v.bellAt = v.age + 4;
+          v.events |= 4;
+        }
+      }
+    }
     // the player on foot in the way
     if (this.onFoot && v !== this.ridden) {
       const fx = v.trail.x[v.trail.head] + v.headingX * v.def.frontRef;
@@ -679,7 +782,7 @@ export class TransitSim {
     if (v.v > 2 && nv < v.v - 2.0 * dt) v.events |= 8 * (v.v > 4 && nv < 0.5 ? 1 : 0);
     v.v = nv;
     v.why = why;
-    if (nv < 0.05 && why !== WHY.LIGHT && why !== WHY.STOP) v.stall += dt;
+    if (nv < 0.05 && why !== WHY.LIGHT && why !== WHY.STOP && why !== WHY.BRIDGE) v.stall += dt;
     else v.stall = 0;
     // kerb pull-in
     const dp = v.pullTarget - v.pull;

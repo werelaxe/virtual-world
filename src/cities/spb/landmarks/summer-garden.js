@@ -21,7 +21,7 @@
  * `statues.js`), so that only the statues near the player are drawn in full.
  */
 
-import { BOOTHS, FOUNTAINS, GATES as BOSQUET_GATES } from './summer-garden/plan.js';
+import { BOOTHS, FENCES, FOUNTAINS, GATES as BOSQUET_GATES } from './summer-garden/plan.js';
 
 const L = 117.99; // half the length of the fence
 const GATES = [{ x: -28.95, w: 4.5 }, { x: 17.7, w: 6.2, main: true }, { x: 64.24, w: 4.5 }];
@@ -53,6 +53,11 @@ for (let x = -L; x <= L + 0.1; x += 9.8) clear.push({ x, z: 0, r: 5.5, props: fa
 // the fountains and the bosquet gates are drawn from the garden's plan
 for (const f of FOUNTAINS) clear.push({ x: f.x, z: f.z, r: f.r + 1.5, props: ['fountain'], barriers: false });
 for (const g of BOSQUET_GATES) clear.push({ x: g.x, z: g.z, r: 3.4, props: ['gate'], barriers: true });
+// the lattice fences of the ponds and of the Aviary stand on mapped fence lines: a barrier goes when every vertex
+// of it lies in a zone, so a small zone on each vertex takes these fences and nothing else
+for (const f of FENCES) for (const p of f.pts) clear.push({ x: p[0], z: p[1], r: 0.6, props: false, barriers: true });
+// the generic masonry gate posts mapped in the hedges of the Coffee House's forecourt
+clear.push({ x: -55, z: -200, r: 2.2, props: false, barriers: true }, { x: -57.15, z: -181.2, r: 2.4, props: false, barriers: true });
 
 export const meta = {
   id: 'summer-garden',

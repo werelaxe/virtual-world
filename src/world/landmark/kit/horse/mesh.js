@@ -97,12 +97,10 @@ export function sectionAt(a, w, m, eu, el) {
   return [Math.sign(s) * w * Math.pow(Math.abs(s), e), (1 - m) * (1 - Math.pow(-c, e))];
 }
 
-/** One stitched skin: rest positions with a part tag and two free numbers per vertex, triangles by index. */
-let STITCH_LIM = 0.5;
-export function setStitchLim(v) {
-  STITCH_LIM = v;
-}
+/** How far one loop may run ahead of the other in `Skin.stitch` before the shorter diagonal gives way (0..1). */
+const STITCH_LIM = 0.5;
 
+/** One stitched skin: rest positions with a part tag and two free numbers per vertex, triangles by index. */
 export class Skin {
   constructor() {
     /** Rest positions (topology and weights are decided there). */

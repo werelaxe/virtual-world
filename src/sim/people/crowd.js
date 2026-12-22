@@ -38,11 +38,24 @@ import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.j
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
 import { applyRole, roleKind, roleFemale } from './roles.js';
+import { Dogs, dogShare, WHY_DOG } from './dogs.js';
+import { DRAW_SPANS, drawClosed } from '../../world/bridges/schedule.js';
+
+/**
+ * The lifting parts of the drawbridges as boxes along their axis. The barriers stand `SPAN_GATE` metres before
+ * each end (nav/draw.js `GATE_AHEAD`, the bridge models' `BARRIER_AHEAD`): nobody on foot passes them while the
+ * span is shut (5 min before the leaves rise until they are down, life.md 10.4).
+ */
+const SPAN_GATE = 14;
+const SPAN_BOXES = DRAW_SPANS.map((s) => {
+  const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1;
+  return { name: s.name, x0: s.x0, z0: s.z0, ux: (s.x1 - s.x0) / len, uz: (s.z1 - s.z0) / len, len, hw: s.hw, mx: (s.x0 + s.x1) * 0.5, mz: (s.z0 + s.z1) * 0.5 };
+});
 
 /** Agent modes. */
 export const MODE = Object.freeze({ FREE: 0, WALK: 1, STAND: 2, SIT: 3, IDLE: 4, JOIN: 5, LEAVE: 6 });
 /** Why someone stands. */
-export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12, SCENE: 13 };
+export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, STOP: 6, SQUARE: 7, COSTUME: 8, SWEEP: 9, LEAFLET: 10, SMOKE: 11, RAIL: 12, SCENE: 13, DOG: WHY_DOG };
 /** Ground underfoot by zone, for the footsteps (the names of the audio library's surfaces). */
 const STEP_SURFACE = [];
 STEP_SURFACE[ZONE.N1] = STEP_SURFACE[ZONE.N2] = STEP_SURFACE[ZONE.N3] = STEP_SURFACE[ZONE.A] = 'granite';
@@ -85,6 +98,9 @@ const _sample = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _hit = { edge: -1, s: 0, dist: Infinity, x: 0, z: 0, side: 0, hx: 1, hz: 0 };
 const _whit = { wd: -1, s: 0, dist: Infinity, lateral: 0 };
 const _phit = createPlaceHit();
+const _dogAt = { x: 0, z: 0 };
+/** roles.js `ROLE.DOG_WALKER` (the crowd knows this one role: its dog decides where it halts). */
+const ROLE_DOG_WALKER = 4;
 const _pt = { x: 0, z: 0 };
 const _opts = { cx: 0, cz: 0, radius: 250, crossing: 1 };
 const _xs = createWalkStep();
@@ -103,7 +119,9 @@ const PLAYER_SPACE = 0.72;
 const UMB_SPACE = 0.36;
 const SPAWN_CLEAR2 = 2.5 * 2.5;
 /** Nobody stops to look or photograph within this of the player (squared, m²). */
-const STOP_CLEAR2 = 2.2 * 2.2;
+const STOP_CLEAR2 = 3.2 * 3.2;
+/** Nobody is put on a fixed spot (a bench, a stop, a place in a scene) within this of the player (squared, m²). */
+const FIXED_CLEAR2 = 3 * 3;
 
 function reseed(r, seed) {
   r.seed = seed >>> 0;
@@ -188,6 +206,12 @@ export class Crowd {
     this.headOn = new Uint8Array(cap);
     /** Seconds left of squeezing past someone on a narrow path (onto its edges). */
     this.squeezeT = new Float32Array(cap);
+    /** How far the hindmost follower is behind their place, metres (written by the followers, read by the leader). */
+    this.lag = new Float32Array(cap);
+    /** Draw spans near the player whose barriers are down now (entries of `SPAN_BOXES`). */
+    this._shut = [];
+    /** Held up by the player standing in the way (set by `_avoid`). */
+    this.byPlayer = new Uint8Array(cap);
     this._prevWd = new Int32Array(cap).fill(NONE);
     /** A mapped crossing ahead: the lane after the crossing footway (`plan`) chosen when it was approved. */
     this.plan = new Int32Array(cap).fill(NONE);
@@ -300,6 +324,8 @@ export class Crowd {
     }
     /** The scenes of the street (musicians, artists, stalls, queues, terraces ...): scenes.js. */
     this.scenes = opts.scenes === false ? null : new Scenes(this);
+    /** Dogs on leads (dogs.js). */
+    this.dogs = opts.dogs === false ? null : new Dogs(this);
     const nav = ctx.world && ctx.world.nav;
     if (nav && !nav.empty) this._bindNav(nav);
   }
@@ -446,7 +472,9 @@ export class Crowd {
       }
     }
     if (north >= 0) this.edgeSideK[e * 3] = sideK(zone, north);
-    if (cache) this.edgeZone[e] = zone;
+    // kept once the ground under the edge is read (till then whether it runs indoors is not known; the far
+    // specks ask about edges whose tiles never were read)
+    if (cache && (!this.places || this.places.hasTile(mx, mz))) this.edgeZone[e] = zone;
     return zone;
   }
 
@@ -706,6 +734,8 @@ export class Crowd {
     this.blocked[i] = 0;
     this.headOn[i] = 0;
     this.squeezeT[i] = 0;
+    this.lag[i] = 0;
+    this.byPlayer[i] = 0;
     this.leader[i] = NONE;
     this.why[i] = WHY.NONE;
     this.timer[i] = 0;
@@ -960,14 +990,18 @@ export class Crowd {
     }
     if (this.nFree < size + 4) return 0;
     const w = this.walk;
-    const leaderLat = this._keepRight(wd, rng.next());
+    let leaderLat = this._keepRight(wd, rng.next());
     const bLo = this._lo;
     const bHi = this._hi;
+    // a guide walks where the whole group has room behind: in the middle of a pavement that is not wide
+    if (kind === KIND.GUIDE) leaderLat = Math.max(bLo + 1.4, Math.min(bHi - 1.4, leaderLat));
+    if (kind === KIND.GUIDE && bHi - bLo < 2.8) leaderLat = (bLo + bHi) * 0.5;
     const hw = (bHi - bLo) * 0.5;
     const abreast = size <= 3 && hw >= 1.2;
     const len = w.length(wd);
     // the whole group stands on this lane, behind its leader: fewer people on a short lane, the leader further on
-    const cols = Math.max(1, Math.min(3, Math.floor((2 * hw) / 0.8)));
+    // behind a guide: as many columns 0.8 m apart as the pavement holds between its edges (0.3 m kept off each)
+    const cols = Math.max(1, Math.min(3, Math.floor((2 * hw - 0.6) / 0.8) + 1));
     const backOf = (m) => (m <= 0 ? 0 : kind === KIND.GUIDE ? 1.85 + Math.floor((m - 1) / cols) * 0.9 : abreast ? 0 : 0.95 * m);
     while (size > 1 && backOf(size - 1) > len - 0.6) size--;
     if (s < backOf(size - 1) + 0.3) s = Math.min(len, backOf(size - 1) + 0.3);
@@ -1019,6 +1053,12 @@ export class Crowd {
       }
       made++;
     }
+    // somebody alone with a dog on a lead (life.md 6.5: one walker in 12 of the ordinary streets in the morning
+    // and the evening; here of those who can have one: residents and the elderly walking alone, a third of all)
+    if (made === 1 && size === 1 && lead >= 0 && this.dogs && (kind === KIND.RESIDENT || kind === KIND.ELDERLY)) {
+      const p = dogShare(zone, this.hour) * 2.5 * this.dogs.density;
+      if (p > 0 && rng.next() < p) this.dogs.give(lead, rng);
+    }
     // the group walks at the pace of its slowest member
     if (lead >= 0 && size > 1) {
       let vmin = this.vPref[lead];
@@ -1063,6 +1103,7 @@ export class Crowd {
       const ex = _sample.x - this.px;
       const ez = _sample.z - this.pz;
       if (ex * ex + ez * ez < SPAWN_CLEAR2) continue;
+      if (this._shut.length > 0 && this._shutSpanAt(_sample.x, _sample.z, SPAN_GATE + 4)) continue;
       if (!initial && this._occupied(_sample.x, _sample.z, 1.5)) continue;
       if (!initial && this.visible(_sample.x, _sample.y, _sample.z)) {
         // in view: come out of a door, an arch or the metro next to this lane instead
@@ -1159,7 +1200,8 @@ export class Crowd {
         list.push(f);
         this.fixed.set(key, f);
       }
-      f.wanted = true;
+      // (nobody is put on a draw span that is shut; who was there walks off)
+      f.wanted = !(this._shut.length > 0 && this._shutSpanAt(f.x, f.z, SPAN_GATE));
     };
     if (P) {
       // stops: 0..5 people waiting (life.md 4.5), more at the peaks
@@ -1514,6 +1556,17 @@ export class Crowd {
   }
 
   /**
+   * People per 1 000 m² a pedestrian square holds at the peak (life.md 6.2); the far specks use it too.
+   * @param {number} i index into `walk.squares` @returns {number}
+   */
+  squarePer(i) {
+    const sq = this.walk.squares[i];
+    const name = ((sq && sq.name) || '').toLowerCase();
+    const lm = this._squareLandmark(i);
+    return BUSY_SQUARES[name] || (lm && BUSY_SQUARE_LM[lm.id]) || 3;
+  }
+
+  /**
    * The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null: it goes to every square of
    * more than 4 000 m² round it (Palace Square is an outer ring and a central circle round the Column; the
    * monument itself stands in a hole, its fence).
@@ -1547,7 +1600,7 @@ export class Crowd {
       if (dx * dx + dz * dz > this.radius * this.radius) continue;
       const ex = f.x - this.px;
       const ez = f.z - this.pz;
-      if (ex * ex + ez * ez < PLAYER_SPACE * PLAYER_SPACE * 4) continue;
+      if (ex * ex + ez * ez < FIXED_CLEAR2) continue;
       const y = this._heightAt(f.x, f.z);
       // nobody appears before the eyes: only out of view, far away (a few pixels, fading in like the walkers
       // at the edge), or in the first seconds after a jump while the place is still being read
@@ -1762,6 +1815,7 @@ export class Crowd {
     if (this._time - this._clockAt > 5 || this._clockAt < 0) {
       this._clockAt = this._time;
       this._readClock();
+      this._readDraw();
       this._rebuildAt = -1;
     }
     const moved = hyp(centreX - this.cx, centreZ - this.cz);
@@ -1811,6 +1865,7 @@ export class Crowd {
     }
     this._buildGrid();
     this._simulate(dt);
+    if (this.dogs) this.dogs.update(dt);
     if (this._frame % 30 === 0) this._despawnSurplus();
     this._sound(dt);
   }
@@ -2007,7 +2062,7 @@ export class Crowd {
       this._band(c.wd);
       dl += (c.lateral - this._lo > this._hi - c.lateral ? -0.8 : 0.8) * pl;
     }
-    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), this.squeezeT[i] > 0 ? 0.5 : this.carHold[i] > 0 ? CAR_EXT : 0);
+    c.lateral = this._clampLat(c.wd, c.lateral + (dl > lim ? lim : dl < -lim ? -lim : dl), this.squeezeT[i] > 0 ? 0.5 : this.carHold[i] > 0 ? CAR_EXT : -1);
     if (m === MODE.WALK) {
       const sh = this.shift[i] + (dl > 0 ? Math.min(dl, 0.15) : Math.max(dl, -0.15));
       this.shift[i] = sh > 1.5 ? 1.5 : sh < -1.5 ? -1.5 : sh;
@@ -2038,7 +2093,14 @@ export class Crowd {
     const head = this._head;
     const next = this._next;
     const lead = this.leader[i];
-    const W = 0.58;
+    // how far to the side people pass one another: 0.8 m between their middles (shoulders well clear, arms
+    // swinging) wherever the pavement gives it; the band's edges limit it on a narrow one
+    const bw = bHi - bLo;
+    const W = 0.76;
+    const WL = W + 0.04;
+    let byP = 0;
+    let c2 = 99; // the oncoming person after the nearest one
+    let a2 = 99;
     for (let b = cj - 1; b <= cj + 1; b++) {
       if (b < 0 || b >= n) continue;
       for (let a = ci - 1; a <= ci + 1; a++) {
@@ -2049,21 +2111,26 @@ export class Crowd {
           const dz = this.z[j] - zi;
           const d2 = dx * dx + dz * dz;
           if (d2 > 9) continue;
-          crowd++;
-          // leader and followers keep their formation (followers still avoid one another)
+          // leader and followers keep their formation (followers still avoid one another); one's own company
+          // is not the crowd that slows the pace
+          const mate = lead >= 0 && this.leader[j] === lead;
           if (j === lead || this.leader[j] === i) continue;
+          if (!mate) crowd++;
           const ahead = dx * hx + dz * hz;
           const c = dx * rx + dz * rz;
           const dot = this.hx[j] * hx + this.hz[j] * hz;
           // walking level with us the same way: do not step sideways into them
           if (ahead > -0.6 && ahead < 0.6 && dot > 0.3) {
-            if (c > 0.05 && c < 1.3 && c - 0.62 < hi) hi = c - 0.62;
-            else if (c < -0.05 && c > -1.3 && c + 0.62 > lo) lo = c + 0.62;
+            if (c > 0.05 && c < 1.3 && c - WL < hi) hi = c - WL;
+            else if (c < -0.05 && c > -1.3 && c + WL > lo) lo = c + WL;
           }
           if (ahead <= 0.05 || ahead > look) continue;
           if (c > W + 0.1 || c < -W - 0.1) continue;
+          // in our way (the body's own width; one's company walks closer), not merely beside it
+          const near = mate ? c < 0.5 && c > -0.5 : c < 0.64 && c > -0.64;
           const vj = this.mode[j] === MODE.WALK || this.mode[j] === MODE.JOIN ? this.v[j] : 0;
           if (dot > 0.3 && vj > 0.05) {
+            if (!near) continue;
             // the same way: follow, or overtake on the left when there is room
             if (vj < v - 0.12 && ahead < 2.6 && lat - 0.75 > bLo + 0.2 && this.leader[i] < 0) {
               if (ahead < bestA) {
@@ -2071,31 +2138,46 @@ export class Crowd {
                 shift = c - W - 0.1; // pass with them on the right
               }
             } else {
-              const cap = vj + (ahead - 0.9) * 0.9;
+              const cap = vj + (ahead - (mate ? 0.7 : 0.9)) * 0.9;
               if (cap < vCap) vCap = cap;
             }
           } else if (dot < -0.3 && (vj > 0.05 || this.mode[j] === MODE.WALK)) {
             // oncoming: both keep right; nose to nose, slow down while stepping aside. Close up, each steps
             // away from the other (they see each other on the same side), never across the other's path
             if (ahead < bestA) {
+              if (obsA >= 0) {
+                c2 = obsC;
+                a2 = obsA;
+              }
               bestA = ahead;
               const right = ahead < 1.2 ? c < 0.08 : c < W * 0.5;
               shift = right ? c + W + 0.05 : c - W - 0.05;
               obsC = c;
               obsA = ahead;
+            } else if (ahead < a2) {
+              c2 = c;
+              a2 = ahead;
             }
+            // a path too narrow for two (under a metre between the walls): both step onto its edges in good time
+            if (bw < 1.0 && ahead < 3.5 && this.squeezeT[i] < 1.5) this.squeezeT[i] = 1.5;
             if (ahead < 1.4 && c < 0.45 && c > -0.45) {
               const cap = (ahead - 0.55) * 1.2;
               if (cap < vCap) vCap = cap;
               headOn = 1;
             }
           } else {
-            // standing, sitting or crossing our way: go round (by the right when straight ahead), else wait
-            let want = c > 0.2 ? c - W - 0.1 : c + W + 0.1;
-            let room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
-            if (!room) {
-              want = c > 0.2 ? c + W + 0.1 : c - W - 0.1;
+            // standing, sitting or crossing our way: go round (by the right when straight ahead), else wait;
+            // closer by where the pavement leaves no more
+            if (mate && !near) continue;
+            let want = 0;
+            let room = false;
+            for (let pw = W + 0.1; pw > 0.6 && !room; pw -= 0.18) {
+              want = c > 0.2 ? c - pw : c + pw;
               room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
+              if (!room) {
+                want = c > 0.2 ? c + pw : c - pw;
+                room = lat + want < bHi - 0.15 && lat + want > bLo + 0.15;
+              }
             }
             if (room && ahead < bestA) {
               bestA = ahead;
@@ -2103,7 +2185,7 @@ export class Crowd {
               obsC = c;
               obsA = ahead;
             }
-            if (!room || ahead < 0.8) {
+            if (near && (!room || ahead < 0.8)) {
               const cap = (ahead - 0.6) * 1.2;
               if (cap < vCap) vCap = cap;
             }
@@ -2134,10 +2216,18 @@ export class Crowd {
             const c2 = c * c;
             const r = 0.75 + u;
             const cap = c2 > (0.6 + u) * (0.6 + u) ? 0.5 : (ahead - Math.sqrt(r * r - c2)) * 1.2;
-            if (cap < vCap) vCap = cap;
+            if (cap < vCap) {
+              vCap = cap;
+              byP = 1;
+            }
           }
         }
       }
+    }
+    // the next one coming would be met at the place stepped to: further out the same way while there is room
+    if (a2 < 90 && obsA >= 0 && shift !== 0 && c2 - shift < W && shift - c2 < W) {
+      const s2 = shift > obsC ? (c2 < shift ? c2 + W + 0.05 : shift) : c2 > shift ? c2 - W - 0.05 : shift;
+      if (lat + s2 < bHi - 0.1 && lat + s2 > bLo + 0.1) shift = s2;
     }
     const sLo = lat + Math.min(0, lo);
     const sHi = lat + Math.max(0, hi);
@@ -2155,6 +2245,7 @@ export class Crowd {
     if (crowd > 4) vCap = Math.min(vCap, this.vPref[i] * Math.max(0.72, 1 - 0.035 * (crowd - 4)));
     this.vCap[i] = vCap < 0 ? 0 : vCap;
     this.headOn[i] = headOn;
+    this.byPlayer[i] = byP;
     this.sideLo[i] = sLo;
     this.sideHi[i] = sHi;
     return shift;
@@ -2187,6 +2278,7 @@ export class Crowd {
             if (sep < 0.45 || this.file[i] > 0) back = 0.95 * (this.side[i] > 0 ? 2 : 1);
           }
           const along = ddx * this.hx[i] + ddz * this.hz[i] - back;
+          if (along > this.lag[ld]) this.lag[ld] = along;
           const lv = this.mode[ld] === MODE.WALK || this.mode[ld] === MODE.JOIN ? this.v[ld] : 0;
           target = Math.max(0, Math.min(this.vPref[i] + 0.4, lv + along * 0.9));
           if (lv < 0.05 && along < 0.4) target = 0;
@@ -2199,6 +2291,11 @@ export class Crowd {
           }
         }
       }
+    }
+    // the one who leads waits for those who fall behind (a guide walks no faster than the group can follow)
+    if (this.lag[i] > 0) {
+      if (this.lag[i] > 2) target *= Math.max(0.4, 1 - (this.lag[i] - 2) * 0.3);
+      this.lag[i] = Math.max(0, this.lag[i] - dt * 2.5);
     }
     // choose the next lane in good time
     if (c.next < 0 && !c.onStep && c.toEnd() < 15 && ld < 0) this._chooseNext(i, c);
@@ -2222,7 +2319,13 @@ export class Crowd {
       if (cross !== CROSS.NONE) {
         const toEnd = c.toEnd();
         if (toEnd < 1.6) {
-          if (this._mayCross(i, cross, key, key2, sig, occ, width)) {
+          // (who stands in the middle of the carriageway already - between the two roadways of an avenue mapped
+          // as a pair, where there is no island - does not wait there among the cars for the next green: on and
+          // over; the last look at the cars at the edge still holds)
+          if (
+            this._mayCross(i, cross, key, key2, sig, occ, width) ||
+            ((wdSide(c.wd) !== 0 || !((this.g.deFlags[wdEdge(c.wd) * 2] | this.g.deFlags[wdEdge(c.wd) * 2 + 1]) & DE.DRIVE)) && this._inRoad(this.x[i], this.z[i]))
+          ) {
             this.go[i] = 1;
             if (this.waitKey[i] >= 0) occ.crossWait(this.waitKey[i], -1);
             this.waitKey[i] = NONE;
@@ -2252,11 +2355,18 @@ export class Crowd {
     if (camD2 < 6400 || (this._frame + i) % 3 === 0) {
       // held up for a while on a narrow path: the edges of the path count too
       const sq = !c.onStep && this.squeezeT[i] > 0 ? 0.5 : 0;
-      const want = this._avoid(i, c.onStep ? this.nudge[i] : c.lateral, this._lo - sq, this._hi + sq, this.v[i]);
+      const cur = c.onStep ? this.nudge[i] : c.lateral;
+      const want = this._avoid(i, cur, this._lo - sq, this._hi + sq, this.v[i]);
       // a follower walking abreast and held up by someone else: into file behind the leader for a while
       if (ld >= 0 && this.back[i] < 0.5 && this.vCap[i] < 0.6 && this.vCap[i] < target) this.file[i] = 4;
       // the lateral target: keep right, plus the sidestep, inside the pavement
-      this.shift[i] = want !== 0 ? want : this.shift[i] * Math.max(0, 1 - dt * 0.6);
+      // (the sidestep is measured from where the person walks now, and kept as an offset from their own line:
+      // taken from the line itself it stopped a third short, and people brushed shoulders)
+      if (want !== 0) {
+        const ref = c.onStep ? 0 : ld >= 0 ? this.cursors[ld].lateral + (this.file[i] > 0 ? 0 : this.side[i]) : this.baseLat[i];
+        const sh = want + cur - ref;
+        this.shift[i] = sh > 2.5 ? 2.5 : sh < -2.5 ? -2.5 : sh;
+      } else this.shift[i] *= Math.max(0, 1 - dt * 0.6);
       if (want === 0 && Math.abs(this.shift[i]) < 0.02) this.shift[i] = 0;
     }
     let vCap = Math.min(this.vCap[i], kerbCap);
@@ -2270,10 +2380,13 @@ export class Crowd {
     if (c.onStep && this.blocked[i] > (this.headOn[i] ? 2.5 : 5) && vCap < 0.4) vCap = 0.4;
     // nose to nose on a path too narrow to pass: both step onto its edges for a few seconds and squeeze by
     if (!c.onStep && this.headOn[i] === 1 && this.blocked[i] > 1.5 && this._hi - this._lo < 1.5) this.squeezeT[i] = 3;
+    // the player stands in the way: round them over the edge of the pavement after a moment (nobody stops in
+    // front of the player to stare; with no way round at all they turn back, see below)
+    if (!c.onStep && this.byPlayer[i] === 1 && this.blocked[i] > 0.8) this.squeezeT[i] = 3;
     const squeeze = !c.onStep && this.squeezeT[i] > 0;
     if (squeeze) {
       this.squeezeT[i] -= dt;
-      if (this.squeezeT[i] < 2.2 && vCap < 0.35) vCap = 0.35;
+      if (this.squeezeT[i] < 2.2 && vCap < 0.35 && this.byPlayer[i] === 0) vCap = 0.35;
     } else this.squeezeT[i] = 0;
     const goal = Math.min(target, vCap);
     const v0 = this.v[i];
@@ -2287,7 +2400,9 @@ export class Crowd {
         latT = this.cursors[ld].lateral + (f > 0 ? 0 : this.side[i]) + this.shift[i];
         if (f > 0) this.file[i] = f - dt;
       }
-      latT = this._clampLat(c.wd, latT, squeeze ? 0.5 : 0);
+      // stepping aside for someone on a narrow pavement: out to its very edge (the band keeps half a metre off
+      // the walls and the kerb as it is), so that two pass without brushing shoulders
+      latT = this._clampLat(c.wd, latT, squeeze ? 0.5 : this.shift[i] !== 0 ? -1 : 0);
       // off this lane's band (just come round a corner from a lane that ran elsewhere): back in on a diagonal
       const off = c.lateral < this._lo || c.lateral > this._hi;
       if (latT > this.sideHi[i]) latT = this.sideHi[i];
@@ -2351,7 +2466,15 @@ export class Crowd {
     if (v > 0) {
       const prev = c.wd;
       const was = c.onStep;
-      const ev = c.advance(v * dt);
+      // the last look at the kerb, whatever was decided some steps back (the way round a corner to a mapped
+      // crossing takes seconds, and a lane of no length between two steps leaves no room to stop): nobody
+      // steps off the kerb into a car that is on the crossing or about to be
+      let d = v * dt;
+      if (!was && c.next >= 0 && d > c.toEnd() - 0.02 && c.step.cross !== CROSS.NONE && !this._lastLook(i, c, sig, occ)) {
+        d = Math.max(0, c.toEnd() - 0.03);
+        this.v[i] = 0;
+      }
+      const ev = c.advance(d);
       // the lane changes only when the next one is joined; a step starts when the cursor leaves a lane
       if (c.wd !== prev) this._joined(i, prev, c, occ);
       if (c.onStep && (!was || c.wd !== prev)) this._enterStep(i, c, occ);
@@ -2369,10 +2492,11 @@ export class Crowd {
     this.think[i] -= dt;
     if (this.think[i] <= 0) {
       this.think[i] = 0.7 + rng.next() * 0.6;
+      if (this._shut.length > 0 && this._atBarrier(i, c)) return;
       this._decide(i, c);
     }
     // stuck behind something for a long time: turn round
-    if (this.blocked[i] > 12 && ld < 0) {
+    if (this.blocked[i] > (this.byPlayer[i] === 1 ? 3.5 : 12) && ld < 0) {
       this.blocked[i] = 0;
       this._turnBack(i, c);
     }
@@ -2542,6 +2666,24 @@ export class Crowd {
     return occ.crossingClear(key, horizon) && (key2 < 0 || occ.crossingClear(key2, horizon));
   }
 
+  /**
+   * At the kerb, this frame's move would take agent i onto the carriageway: is it still as free as when they
+   * decided to go? If not they wait at the kerb (counted as waiting, so that drivers who have yet to reach
+   * their line let them over) and decide again.
+   */
+  _lastLook(i, c, sig, occ) {
+    if (!this.go[i]) return false;
+    const st = c.step;
+    const h = st.cross === CROSS.SIGNAL && sig.pedestrian(st.key) === WALK.GO ? 1.5 : 2.5;
+    if ((st.key < 0 || occ.crossingClear(st.key, h)) && (st.key2 < 0 || occ.crossingClear(st.key2, h))) return true;
+    this.go[i] = 0;
+    if (this.waitKey[i] < 0 && st.key >= 0) {
+      occ.crossWait(st.key, 1);
+      this.waitKey[i] = st.key;
+    }
+    return false;
+  }
+
   _enterStep(i, c, occ) {
     const st = c.step;
     if (this.waitKey[i] >= 0) {
@@ -2589,6 +2731,8 @@ export class Crowd {
   /** Clamp a lateral to the lane's band (`ext` metres more on each side: squeezing past on a narrow path). */
   _clampLat(wd, lat, ext = 0) {
     this._band(wd);
+    // ext -1: the edge of a narrow band (under 2.2 m), for the moment of passing someone
+    if (ext < 0) ext = this._hi - this._lo < 2.2 ? 0.22 : 0;
     let lo = this._lo + 0.3 - ext;
     let hi = this._hi - 0.3 + ext;
     if (lo > hi) lo = hi = (lo + hi) * 0.5;
@@ -2611,6 +2755,53 @@ export class Crowd {
     this.x[i] = x;
     this.y[i] = _sample.y;
     this.z[i] = z;
+  }
+
+  /** Which draw spans near the player are shut to people on foot now. */
+  _readDraw() {
+    const shut = this._shut;
+    shut.length = 0;
+    for (const b of SPAN_BOXES) {
+      if (hyp(b.mx - this.px, b.mz - this.pz) > this.radius + 150) continue;
+      if (drawClosed(b.name, this.hour, this.day)) shut.push(b);
+    }
+  }
+
+  /** The shut draw span whose closed zone (the lifting part and `pad` metres before each end) holds the point. */
+  _shutSpanAt(x, z, pad) {
+    const shut = this._shut;
+    for (let k = 0; k < shut.length; k++) {
+      const b = shut[k];
+      const dx = x - b.x0;
+      const dz = z - b.z0;
+      const t = dx * b.ux + dz * b.uz;
+      if (t < -pad || t > b.len + pad) continue;
+      const d = dz * b.ux - dx * b.uz;
+      if (d > -b.hw - 1.5 && d < b.hw + 1.5) return b;
+    }
+    return null;
+  }
+
+  /**
+   * The barrier of a shut draw span ahead: nobody walks past it, they turn back. Someone caught beyond it when
+   * it came down walks on and off the bridge (they have the five minutes before the leaves rise).
+   */
+  _atBarrier(i, c) {
+    if (c.onStep) return false;
+    const x = this.x[i];
+    const z = this.z[i];
+    if (this._shutSpanAt(x, z, SPAN_GATE)) return false;
+    if (!this._shutSpanAt(x + this.hx[i] * 4, z + this.hz[i] * 4, SPAN_GATE)) return false;
+    this.leader[i] = NONE;
+    this._turnBack(i, c);
+    return true;
+  }
+
+  /** Is the point well inside a carriageway (roadway 1.3 m all round: not the kerb's edge, not a pavement)? */
+  _inRoad(x, z) {
+    const P = this.places;
+    if (!P || P.blockedAt(x, z) !== BLOCK.ROADWAY) return false;
+    return P.blockedAt(x + 1.3, z) === BLOCK.ROADWAY && P.blockedAt(x - 1.3, z) === BLOCK.ROADWAY && P.blockedAt(x, z + 1.3) === BLOCK.ROADWAY && P.blockedAt(x, z - 1.3) === BLOCK.ROADWAY;
   }
 
   /** Turn round on the spot (a dead end, or a way that stays blocked). */
@@ -2642,6 +2833,14 @@ export class Crowd {
     this.headT[i] = rng.next() < 0.5 ? 0 : (rng.next() - 0.5) * wander;
     if (c.onStep || c.step.cross !== CROSS.NONE && c.next >= 0 && c.toEnd() < 6) return;
     const P = this.places;
+    // the dog decides: a halt of 5-40 s at a wall, a post, a kerb (life.md 6.5)
+    if (this.role[i] === ROLE_DOG_WALKER) {
+      if (this.dogs && this.walked[i] > this.nextStop[i]) {
+        this.nextStop[i] = this.walked[i] + 25 + rng.next() * 70;
+        if (this.dogs.sniffPoint(i, rng, _dogAt)) this._startStand(i, WHY.DOG, 5 + rng.next() * rng.next() * 35, _dogAt.x, _dogAt.z);
+      }
+      return;
+    }
     const tourist = k === KIND.TOURIST || k === KIND.GUIDE;
     // guided groups halt at the sights: 3-6 min in a semicircle (shortened)
     if (k === KIND.GUIDE && P && this.walked[i] > this.nextStop[i]) {
@@ -2683,6 +2882,8 @@ export class Crowd {
     if (this._park && this._park.parkedAt(this.x[i], this.z[i], CAR_PAD, null)) return;
     // nobody stops where someone else already stands (a group stops together)
     if (this.leader[i] < 0 && this._crowded(i, 0.75)) return;
+    // nor on a draw span that is about to lift
+    if (this._shut.length > 0 && this._shutSpanAt(this.x[i], this.z[i], SPAN_GATE)) return;
     // nor right at the player (a photograph taken over their shoulder, a stop at their elbow)
     if (this._hasPlayer && (this.x[i] - this.px) ** 2 + (this.z[i] - this.pz) ** 2 < STOP_CLEAR2) return;
     this.mode[i] = MODE.STAND;
@@ -2885,7 +3086,8 @@ export class Crowd {
    * @param {import('./render.js').PeopleRenderer} R
    */
   draw(R) {
-    const n = this.count;
+    // figures drawn by others after this (riders.js) share the buffers
+    const n = this.count + (this.extraFigures || 0);
     for (const l of R.lods) {
       l.reserve(Math.min(n, l === R.lods[0] ? 96 : n));
       l.count = 0;
@@ -2983,6 +3185,7 @@ export class Crowd {
       carSteps: this.carSteps,
       ...this.statsN,
       scenes: this.scenes ? this.scenes.stats() : null,
+      dogs: this.dogs ? this.dogs.n : 0,
     };
   }
 

@@ -67,7 +67,7 @@ function extras(p, L, C) {
  *   chariot teams; `'heavy'` is the same), `'light'` (a dry Arab or thoroughbred: Klodt), `'cob'` (a massive
  *   short-legged draught horse: Trubetskoy), or numbers over one of them: `{ base: 'parade', barrel: 1.1, legs:
  *   0.96, neckThick: 1.2, head: 1.05, bone: 1.1, ... }` (see `BUILDS` in kit/horse/anatomy.js);
- * - `pose`: a name from `POSES` (`square`, `stand`, `brace`, `walk`, `trot`, `prance`, `levade`, `rear`) or an
+ * - `pose`: a name from `POSES` (`square`, `stand`, `brace`, `walk`, `trot`, `prance`, `levade`, `pesade`, `rear`) or an
  *   object over a `base`:
  *     `pitch` (degrees, nose up, about a point between the hind legs), `drop` (h; the body lowered onto bent
  *     hocks), `lift`, `shift` (h);
@@ -92,6 +92,7 @@ function extras(p, L, C) {
  * - `tack`: `true` (bridle, cloth, girth) | `'bridle cloth saddle girth breast shoes'` | `{ bridle: true | {
  *   reins: 'neck' | false | [x, y, z], noseband, browband, bit }, cloth: true | 'cloth' | 'shabrack' | 'skin' | {
  *   kind, from, to, drop }, saddle, girth, breast, shoes }`;
+ * - `mouth`, `ears`, `earL`, `earR`, `flare`, `turn` may also stand beside the pose, as options of the horse;
  * - `seed` varies the locks; `finish: false` turns off the statue finish.
  *
  * Returns key points in the caller's frame (metres): `saddle` = `seat` (where a rider sits), `head` = `poll`,

@@ -1,0 +1,362 @@
+/**
+ * The carved beasts of the landmark kit (src/world/landmark/kit/beast/): the big cat in its poses and detail
+ * steps, the sphinx, the winged lion, the eagle, their key points, their budgets per level, the old call
+ * signatures of kit/sculpture.js and ext/south-west/beasts.js, and the models built on them.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { createKit } from '../src/world/landmark/kit/index.js';
+import * as beast from '../src/world/landmark/kit/beast/api.js';
+import { CROWN } from '../src/world/landmark/kit/beast/api.js';
+import * as southWest from '../src/world/landmark/ext/south-west/beasts.js';
+import { buildLandmark } from '../src/world/landmark/build.js';
+
+// a lion at the high step is 27 000 triangles and a model holds four: seconds on a machine shared with other builds
+vi.setConfig({ testTimeout: 120000 });
+
+const k = createKit();
+const CONST = { origin: { lat: 59.93903, lon: 30.31577 }, curbHeight: 0.15, waterLevel: -2.6 };
+const POSES = ['stand', 'sit', 'lie'];
+const DETAILS = ['low', 'medium', 'high'];
+
+function geo(lod = 'near') {
+  const g = k.geo({ lod, quality: 1 });
+  g.mat(k.M.trim);
+  return g;
+}
+
+/** Triangles, faces that disagree with their vertex normals, bad numbers, normals off unit length, bounds. */
+function inspect(g) {
+  const pos = g.pos, nrm = g.nrm, idx = g.idx;
+  let bad = 0, nan = 0, unit = 0;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < g.nv; i++) {
+    for (let a = 0; a < 3; a++) {
+      const v = pos[i * 3 + a];
+      if (!Number.isFinite(v) || !Number.isFinite(nrm[i * 3 + a])) nan++;
+      if (v < lo[a]) lo[a] = v;
+      if (v > hi[a]) hi[a] = v;
+    }
+    if (Math.abs(Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) - 1) > 1e-3) unit++;
+  }
+  for (let t = 0; t < g.ni; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2];
+    const vx = pos[c * 3] - pos[a * 3], vy = pos[c * 3 + 1] - pos[a * 3 + 1], vz = pos[c * 3 + 2] - pos[a * 3 + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (Math.hypot(nx, ny, nz) < 1e-12) continue;
+    const sx = nrm[a * 3] + nrm[b * 3] + nrm[c * 3], sy = nrm[a * 3 + 1] + nrm[b * 3 + 1] + nrm[c * 3 + 1], sz = nrm[a * 3 + 2] + nrm[b * 3 + 2] + nrm[c * 3 + 2];
+    if (nx * sx + ny * sy + nz * sz <= 0) bad++;
+  }
+  return { tris: g.ni / 3, bad, nan, unit, lo, hi };
+}
+
+function run(fn, o, lod = 'near') {
+  const g = geo(lod);
+  const out = fn(g, o);
+  return { g, out, ...inspect(g) };
+}
+
+const finite3 = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+
+describe('beast kit: the big cat', () => {
+  it('builds every pose at every detail step with sound numbers', () => {
+    for (const pose of POSES) {
+      let last = 0;
+      for (const detail of DETAILS) {
+        const r = run(beast.lion, { total: 2, pose, detail, open: 14 });
+        const name = `${pose} ${detail}`;
+        expect(r.nan, `${name}: numbers`).toBe(0);
+        expect(r.unit, `${name}: unit normals`).toBe(0);
+        // the locks of a mane overlap and tuck under each other; the smooth body does not
+        expect(r.bad / r.tris, `${name}: faces turned inwards`).toBeLessThan(detail === 'low' ? 0.012 : 0.03);
+        expect(r.tris, `${name}: more carving at a higher step`).toBeGreaterThan(last * 2);
+        last = r.tris;
+      }
+    }
+  });
+
+  it('keeps the budget of each step', () => {
+    for (const pose of POSES) {
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'low' }).tris).toBeLessThan(2600);
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'medium' }).tris).toBeLessThan(8500);
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'high', open: 16 }).tris).toBeLessThan(31000);
+      // the mid level of a beast is a fraction of its carving, the far level a few boxes
+      const near = run(beast.lion, { h: 1.2, pose, detail: 'high' }).tris;
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'high' }, 'mid').tris).toBeLessThan(near * 0.2);
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'medium' }, 'mid').tris).toBeLessThan(1400);
+      expect(run(beast.lion, { h: 1.2, pose, detail: 'high' }, 'far').tris).toBeLessThan(100);
+    }
+  });
+
+  it('is as high as asked: `h` at the withers of the standing beast, `total` at the crown of the head', () => {
+    for (const pose of POSES) {
+      const r = run(beast.lion, { total: 2, pose, detail: 'medium', mane: false });
+      expect(r.out.crown[1], pose).toBeGreaterThan(1.9);
+      expect(r.out.crown[1], pose).toBeLessThan(2.15);
+      expect(r.out.u, pose).toBeCloseTo(2 / CROWN[pose], 5);
+      // it stands on the ground of its frame and faces +z
+      expect(r.lo[1], pose).toBeGreaterThan(-0.08);
+      expect(r.lo[1], pose).toBeLessThan(0.03);
+      expect(r.out.nose[2], pose).toBeGreaterThan(r.out.head[2]);
+    }
+    const st = run(beast.lion, { h: 1.2, pose: 'stand', detail: 'low' });
+    expect(st.out.u).toBe(1.2);
+    expect(st.out.withers[1]).toBeGreaterThan(1.05);
+    expect(st.out.withers[1]).toBeLessThan(1.3);
+  });
+
+  it('returns the key points a model hangs things on', () => {
+    for (const pose of POSES) {
+      const r = run(beast.lion, { total: 2, pose, detail: 'high', open: 16 });
+      for (const key of ['head', 'crown', 'mouth', 'nose', 'chin', 'withers', 'back', 'chest']) expect(finite3(r.out[key]), `${pose}.${key}`).toBe(true);
+      // the mouth (a chain, a cable) is on the muzzle: in front of the head, under the nose, inside the bounds
+      expect(r.out.mouth[2]).toBeGreaterThan(r.out.head[2]);
+      expect(r.out.mouth[1]).toBeLessThan(r.out.nose[1]);
+      expect(r.out.mouth[2]).toBeLessThanOrEqual(r.hi[2] + 1e-6);
+      // the crown of the head (a lamp bracket) is its top
+      expect(r.out.crown[1]).toBeGreaterThan(r.out.head[1]);
+    }
+  });
+
+  it('turns and lowers the head, and keeps the key points with it', () => {
+    const a = run(beast.lion, { total: 2, pose: 'sit', detail: 'medium' }).out;
+    const b = run(beast.lion, { total: 2, pose: 'sit', detail: 'medium', turn: 30 }).out;
+    expect(Math.abs(a.mouth[0])).toBeLessThan(1e-6);
+    expect(b.mouth[0]).toBeGreaterThan(0.1);
+    const c = run(beast.lion, { total: 2, pose: 'sit', detail: 'medium', bow: 20 }).out;
+    expect(c.nose[1]).toBeLessThan(a.nose[1] - 0.03);
+  });
+
+  it('puts a forepaw on a ball on either side, and leaves the ball out when another thing lies under the paw', () => {
+    for (const pose of ['stand', 'sit']) {
+      const right = run(beast.lion, { h: 1, pose, ball: true, detail: 'medium' });
+      const left = run(beast.lion, { h: 1, pose, ball: -1, detail: 'medium' });
+      expect(right.out.ball.c[0], pose).toBeGreaterThan(0.1);
+      expect(left.out.ball.c[0], pose).toBeLessThan(-0.1);
+      expect(left.out.ball.c[0]).toBeCloseTo(-right.out.ball.c[0], 6);
+      expect(run(beast.lion, { h: 1, pose, ball: 'L', detail: 'medium' }).out.ball.c[0]).toBe(left.out.ball.c[0]);
+      // the ball lies on the ground and the paw on its top
+      expect(right.out.ball.c[1]).toBeCloseTo(right.out.ball.r, 6);
+      const bare = run(beast.lion, { h: 1, pose, ball: true, orb: false, detail: 'medium' });
+      expect(bare.tris).toBeLessThan(right.tris);
+      expect(bare.out.ball.c).toEqual(right.out.ball.c);
+    }
+    expect(run(beast.lion, { h: 1, pose: 'stand', detail: 'low' }).out.ball).toBeNull();
+  });
+
+  it('carves the manes and faces of the periods', () => {
+    const count = (o) => run(beast.lion, { total: 2, pose: 'sit', detail: 'high', ...o });
+    const full = count({ mane: true }), none = count({ mane: false }), fringe = count({ mane: 'fringe' }), curls = count({ mane: 'curls' }), short = count({ mane: 'short' });
+    expect(none.tris).toBeLessThan(fringe.tris);
+    expect(fringe.tris).toBeLessThan(full.tris);
+    expect(short.tris).toBeLessThan(full.tris);
+    for (const r of [full, none, fringe, curls, short]) {
+      expect(r.nan).toBe(0);
+      expect(r.unit).toBe(0);
+    }
+    // the mane stands over the crown of the head
+    expect(full.hi[1]).toBeGreaterThan(none.hi[1] + 0.02);
+    for (const face of ['classical', 'lioness', 'archaic']) {
+      const r = count({ face, mane: false });
+      expect(r.nan, face).toBe(0);
+      expect(r.unit, face).toBe(0);
+    }
+    // an open mouth shows teeth: more triangles than a closed one
+    expect(count({ open: 20 }).tris).toBeGreaterThan(count({ open: 0 }).tris);
+  });
+
+  it('builds the same beast twice, and another with another seed', () => {
+    const a = run(beast.lion, { total: 2, pose: 'sit', detail: 'high', seed: 3 }).g;
+    const b = run(beast.lion, { total: 2, pose: 'sit', detail: 'high', seed: 3 }).g;
+    const c = run(beast.lion, { total: 2, pose: 'sit', detail: 'high', seed: 4 }).g;
+    expect(a.nv).toBe(b.nv);
+    let same = true, other = a.nv !== c.nv;
+    for (let i = 0; i < a.nv * 3; i++) {
+      if (a.pos[i] !== b.pos[i]) same = false;
+      if (!other && a.pos[i] !== c.pos[i]) other = true;
+    }
+    expect(same).toBe(true);
+    expect(other).toBe(true);
+  });
+});
+
+describe('beast kit: sphinx, winged lion, eagle', () => {
+  it('lays a sphinx of the length asked, the pharaoh crowned and the Empire one veiled', () => {
+    const e = run(beast.sphinx, { l: 5, crown: true, beard: 'broken', detail: 'high' });
+    expect(e.nan).toBe(0);
+    expect(e.unit).toBe(0);
+    expect(e.bad / e.tris).toBeLessThan(0.01);
+    expect(e.hi[2] - e.lo[2]).toBeGreaterThan(5 * 0.95);
+    expect(e.hi[2] - e.lo[2]).toBeLessThan(5 * 1.15);
+    for (const key of ['head', 'top', 'crown', 'chest']) expect(finite3(e.out[key]), key).toBe(true);
+    expect(e.out.crown[1]).toBeGreaterThan(e.out.top[1]);
+    // the top of the double crown is the top of the sphinx
+    expect(e.out.crown[1]).toBeCloseTo(e.hi[1], 1);
+    const bare = run(beast.sphinx, { l: 5, detail: 'high' });
+    expect(bare.hi[1]).toBeLessThan(e.hi[1] - 0.5);
+    const emp = run(beast.sphinx, { l: 3, style: 'empire', dress: k.M.gold, detail: 'high' });
+    expect(emp.nan).toBe(0);
+    expect(emp.unit).toBe(0);
+    expect(emp.hi[2] - emp.lo[2]).toBeGreaterThan(3 * 0.95);
+    // a narrow body: under half as wide as long, both kinds
+    expect(e.hi[0] - e.lo[0]).toBeLessThan(0.4 * 5);
+    expect(emp.hi[0] - emp.lo[0]).toBeLessThan(0.45 * 3);
+    expect(run(beast.sphinx, { l: 5, crown: true, detail: 'high' }, 'mid').tris).toBeLessThan(e.tris * 0.2);
+    expect(run(beast.sphinx, { l: 5, crown: true }, 'far').tris).toBeLessThan(120);
+  });
+
+  it('seats a winged lion with the wings above its head and returns their tips', () => {
+    const r = run(beast.griffin, { total: 2.4, wingMat: k.M.gold, detail: 'high' });
+    expect(r.nan).toBe(0);
+    expect(r.unit).toBe(0);
+    expect(r.out.wingTips).toHaveLength(2);
+    for (const t of r.out.wingTips) {
+      expect(finite3(t)).toBe(true);
+      expect(t[1]).toBeGreaterThan(r.out.crown[1] - 0.2);
+    }
+    expect(r.out.wingTips[0][0]).toBeCloseTo(-r.out.wingTips[1][0], 6);
+    // the wings rise over the head: the tips of the feathers are the top of the group
+    expect(r.hi[1]).toBeGreaterThan(r.out.crown[1] + 0.3);
+    expect(finite3(r.out.mouth)).toBe(true);
+    expect(run(beast.griffin, { total: 2.4, detail: 'high' }, 'mid').tris).toBeLessThan(r.tris * 0.2);
+    expect(run(beast.griffin, { total: 2.4 }, 'far').tris).toBeLessThan(120);
+    // sized by the crown of the head
+    expect(r.out.crown[1]).toBeGreaterThan(2.3);
+    expect(r.out.crown[1]).toBeLessThan(2.5);
+  });
+
+  it('builds the eagle with one, two and three heads at every step', () => {
+    for (const heads of [1, 2, 3]) {
+      let last = 0;
+      for (const detail of ['tiny', 'low', 'medium', 'high']) {
+        const r = run(beast.eagle, { h: 1.5, heads, crown: heads > 1, detail });
+        const name = `${heads} heads ${detail}`;
+        expect(r.nan, name).toBe(0);
+        expect(r.unit, name).toBe(0);
+        expect(r.bad / r.tris, name).toBeLessThan(0.02);
+        expect(r.tris, name).toBeGreaterThan(last);
+        last = r.tris;
+        // talons on the ground, the wings as wide as it says
+        expect(r.lo[1], name).toBeGreaterThan(-0.05);
+        expect(r.hi[0] - r.lo[0], name).toBeGreaterThan(r.out.span * 0.85);
+        expect(r.hi[0] - r.lo[0], name).toBeLessThan(r.out.span * 1.25);
+        expect(r.out.top[1], name).toBeGreaterThan(1.45);
+        expect(r.hi[1], name).toBeLessThan(r.out.top[1] + 0.12);
+      }
+    }
+  });
+
+  it('keeps the small eagles of a fence cheap and whole', () => {
+    // 136 of these stand on the railing of the Alexander Column
+    const r = run(beast.eagle, { h: 0.26, heads: 2, crown: true });
+    expect(r.tris).toBeLessThan(260);
+    expect(r.nan).toBe(0);
+    expect(r.unit).toBe(0);
+    expect(run(beast.eagle, { h: 0.55, heads: 3, crown: true }).tris).toBeLessThan(1500);
+    expect(run(beast.eagle, { h: 2.3, heads: 1 }).tris).toBeLessThan(2600);
+    expect(run(beast.eagle, { h: 2.3, heads: 2, crown: true, detail: 'high' }).tris).toBeLessThan(6000);
+    expect(run(beast.eagle, { h: 2.3, heads: 2, crown: true, detail: 'high' }, 'far').tris).toBeLessThan(40);
+  });
+
+  it('stands the eagle on a globe or a wreath, flattens it to a relief, folds the wings away', () => {
+    const plain = run(beast.eagle, { h: 1, heads: 1, detail: 'medium' });
+    const globe = run(beast.eagle, { h: 1, heads: 1, on: 'globe', detail: 'medium' });
+    expect(globe.out.top[1]).toBeCloseTo(plain.out.top[1] + 0.5, 6);
+    expect(globe.lo[1]).toBeGreaterThan(-0.01);
+    const wreath = run(beast.eagle, { h: 1, heads: 2, crown: true, on: 'wreath', detail: 'medium' });
+    expect(wreath.nan).toBe(0);
+    expect(wreath.unit).toBe(0);
+    const round = run(beast.eagle, { h: 1, heads: 2, detail: 'medium' });
+    const flat = run(beast.eagle, { h: 1, heads: 2, relief: 0.35, detail: 'medium' });
+    expect(flat.hi[2] - flat.lo[2]).toBeLessThan((round.hi[2] - round.lo[2]) * 0.4);
+    expect(flat.unit).toBe(0);
+    const closed = run(beast.eagle, { h: 1, heads: 1, spread: 0, detail: 'medium' });
+    expect(closed.hi[0] - closed.lo[0]).toBeLessThan(0.5);
+    expect(closed.out.tips).toHaveLength(0);
+    expect(plain.out.tips).toHaveLength(2);
+  });
+});
+
+describe('beast kit: the old calls', () => {
+  it('kit/sculpture.js delegates lion, sphinx, griffin and eagle with their options', () => {
+    const pairs = [
+      ['lion', { h: 1.15, pose: 'stand', ball: true }],
+      ['lion', { h: 1.2, pose: 'lie' }],
+      ['sphinx', { crown: true }],
+      ['griffin', {}],
+      ['eagle', { h: 2.3, heads: 1, spread: 0.9 }],
+      ['eagle', { h: 0.26, heads: 2, crown: true }],
+    ];
+    for (const [name, o] of pairs) {
+      const a = geo(), b = geo();
+      const ra = a[name](o);
+      const rb = beast[name](b, o);
+      expect(a.tris, name).toBe(b.tris);
+      expect(a.tris, name).toBeGreaterThan(100);
+      expect(Object.keys(ra).sort(), name).toEqual(Object.keys(rb).sort());
+    }
+  });
+
+  it('ext/south-west/beasts.js keeps seatedLion, wing, sphinx and body', () => {
+    for (const name of ['seatedLion', 'wing', 'sphinx', 'body']) expect(typeof southWest[name], name).toBe('function');
+    const lion = run(southWest.seatedLion, { h: 2.1, turn: 20, tail: 1, open: true });
+    expect(lion.nan).toBe(0);
+    expect(lion.unit).toBe(0);
+    // `h` of the seated lion is its height to the crown of the head
+    expect(lion.out.crown[1]).toBeGreaterThan(2.0);
+    expect(lion.out.crown[1]).toBeLessThan(2.3);
+    expect(finite3(lion.out.mouth)).toBe(true);
+    expect(lion.out.mouth[0]).toBeGreaterThan(0.05);
+    const winged = run(southWest.seatedLion, { h: 2.4, wingMat: k.M.gold });
+    expect(winged.out.wingTips).toHaveLength(2);
+    expect(winged.hi[1]).toBeGreaterThan(lion.hi[1]);
+    const w = run(southWest.wing, { side: 1, root: [0.2, 1.4, -0.1], len: 1.3 });
+    expect(w.tris).toBeGreaterThan(50);
+    expect(w.nan).toBe(0);
+    expect(w.unit).toBe(0);
+    const s = run(southWest.sphinx, { l: 2.8 });
+    expect(s.tris).toBeGreaterThan(500);
+    expect(s.nan).toBe(0);
+    const b = run(southWest.body, [{ p: [0, 0.5, -1], w: 0.2, h: 0.2 }, { p: [0, 0.6, 0], w: 0.3, h: 0.3 }, { p: [0, 0.7, 1], w: 0.15, h: 0.15 }]);
+    expect(b.tris).toBeGreaterThan(40);
+    expect(b.nan).toBe(0);
+    expect(b.unit).toBe(0);
+  });
+});
+
+describe('beast models', () => {
+  const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions'];
+
+  it('keep the budgets of the three levels and hold no bad number', async () => {
+    for (const id of IDS) {
+      const tris = {};
+      for (const lod of ['near', 'mid', 'far']) {
+        const r = await buildLandmark({ city: 'spb', id, lod, constants: CONST, collision: false });
+        tris[lod] = r.tris;
+        const n = r.main.attributes.normal, p = r.main.attributes.position;
+        let bad = 0;
+        // the built normals are packed: none may be zero (a zero normal is a NaN in the shader)
+        for (let i = 0; i < n.length; i += 3) if (!(Math.hypot(n[i], n[i + 1], n[i + 2]) > 0)) bad++;
+        for (const v of p) if (!Number.isFinite(v)) bad++;
+        expect(bad, `${id} ${lod}: numbers and normals`).toBe(0);
+      }
+      expect(tris.near, `${id} near`).toBeLessThan(300000);
+      expect(tris.near, `${id} near: carved`).toBeGreaterThan(40000);
+      expect(tris.mid, `${id} mid`).toBeLessThan(tris.near * 0.2);
+      expect(tris.far, `${id} far`).toBeLessThan(2500);
+    }
+  });
+
+  it('the new pairs stand where OpenStreetMap marks them', async () => {
+    const pier = await import('../src/cities/spb/landmarks/palace-pier-lions.js');
+    const lobanov = await import('../src/cities/spb/landmarks/lobanov-lions.js');
+    // the node «Львы» of the pier, and the two nodes «Лев» of the house
+    expect(Math.hypot(pier.meta.at.e - -384.36, pier.meta.at.n - 96.86)).toBeLessThan(3);
+    expect(Math.hypot(lobanov.meta.at.e - -464.01, lobanov.meta.at.n - -410.965)).toBeLessThan(0.05);
+    for (const m of [pier, lobanov]) {
+      expect(m.meta.replaces).toEqual([]);
+      expect(typeof m.collision).toBe('function');
+      expect(m.meta.clear.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+});

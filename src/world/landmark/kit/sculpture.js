@@ -63,7 +63,7 @@ export const HORSE_POSES = OLD_HORSE_POSES;
 
 /**
  * A horse, `h` metres high at the withers (a real horse 1.6; monuments 2.5 to 4.5), standing on the origin and
- * facing +z: a carved horse (kit/horse/). `pose`: a name (`stand`, `walk`, `trot`, `prance`, `levade`, `rear`,
+ * facing +z: a carved horse (kit/horse/). `pose`: a name (`stand`, `walk`, `trot`, `prance`, `levade`, `pesade`, `rear`,
  * `square`, `brace`) or `{ base, pitch, FL, FR, HL, HR, neck, arch, head, turn, mouth, ears }`; `build`:
  * `'parade'` | `'light'` | `'cob'`; `detail`: `'low'` | `'medium'` | `'high'`; `mane`, `tail` (`false` leaves it
  * out), `tack`. Returns `{ saddle, head, pitch, h }` and the other key points (bit rings, poll, withers, seat,

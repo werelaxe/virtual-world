@@ -35,7 +35,7 @@ import { KIND } from '../embankments/patterns.js';
 import { RAIL, POST, RAILINGS, PEDESTALS } from '../embankments/rules.js';
 import { inPolygon } from '../embankments/shore.js';
 import { SHORE_ZERO } from '../water/field.js';
-import { bridgeStyle, spanLayout, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
+import { bridgeStyle, spanLayout, wholeDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
 import { drawDeck, drawLeaves, leafRest, PIT_DEPTH } from './draw.js';
 import { lampStations, barrierLines, PIT_WALL } from './leaf.js';
 
@@ -259,15 +259,17 @@ export function buildBridges(tile, opts) {
     // flared ends (rounded so that every tile of the bridge samples the water at the same places)
     // a draw span: widths, water and piers come from the table, the same in every tile
     const dd = drawDeck(b);
-    const { dl, dr } = dd ? { dl: dd.side[0], dr: dd.side[1] } : crossSection(b, L, e0, n0, station, sd);
+    // (and so do the few decks that a tile border cuts where no tile can measure them)
+    const whole = dd || wholeDeck(b);
+    const { dl, dr } = whole ? { dl: whole.side[0], dr: whole.side[1] } : crossSection(b, L, e0, n0, station, sd);
     const hwL = Math.min(60, Math.max(2, Math.ceil(dl / 2) * 2));
     const hwR = Math.min(60, Math.max(2, Math.ceil(dr / 2) * 2));
     const hw = Math.max(hwL, hwR);
 
     // water under it, its name, and the style
-    const runs = dd ? [[Math.max(0, dd.wet[0]), Math.min(L, dd.wet[1])]] : b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
+    const runs = whole ? [[Math.max(0, whole.wet[0]), Math.min(L, whole.wet[1])]] : b.wt ? wetRuns(b.ax, L, hwL, hwR, isWater) : [];
     // the field test asks for a pixel of water: give that pixel back at both ends
-    if (fromField && !dd) for (const r of runs) (r[0] = Math.max(0, r[0] - 2)), (r[1] = Math.min(L, r[1] + 2));
+    if (fromField && !whole) for (const r of runs) (r[0] = Math.max(0, r[0] - 2)), (r[1] = Math.min(L, r[1] + 2));
     const wetLen = runs.reduce((a, r) => a + r[1] - r[0], 0);
     let waterName;
     if (runs.length) {
@@ -322,6 +324,12 @@ export function buildBridges(tile, opts) {
     // the piers that carry a pivot: granite up to the deck, in the outline of the deck above them
     const pivotPiers = dd ? dd.piers.filter((p) => leaves.some((l) => Math.abs(l.s0 - p[0]) < 0.01 || Math.abs(l.s0 - p[1]) < 0.01)) : [];
     const onPivotPier = (s) => pivotPiers.some((p) => s > p[0] && s < p[1]);
+    // across the deck the leaf is `leafHw` wide about `leafOff`; where the outline of the deck is wider beside it
+    // (the platform of a pier reaching past the pivot) the deck is part of the pier
+    const leafOff = leaves.length ? leaves[0].off : 0;
+    const leafHw = leaves.length ? leaves[0].hw : 0;
+    // (by more than the play between the mapped outline and the median width the leaf has)
+    const besideLeaf = (d, by = 1.2) => Math.abs(d - leafOff) > leafHw + by;
     let { spans, piers } = runs.length && !dd ? layoutSpans(st, runs) : { spans: [], piers: [] };
     if (dd) {
       ({ spans, piers } = tableSpans(dd, runs[0]));
@@ -405,6 +413,7 @@ export function buildBridges(tile, opts) {
       const across = footway ? [-kr - KERB_W, -kr, kl, kl + KERB_W] : [];
       // beside a tail a strip of fixed deck stays on each wall of the pit
       for (const t of tails) across.push(t.leaf.off - (t.leaf.hw - PIT_WALL), t.leaf.off + (t.leaf.hw - PIT_WALL));
+      if (dd) across.push(leafOff - leafHw, leafOff + leafHw);
       across.sort((p, q) => p - q);
       const lvD = across.filter((v, k) => k === 0 || v - across[k - 1] > 0.01);
       if (lvD.length) top = clipTrianglesByLevels(soup, 4, 3, lvD);
@@ -422,7 +431,21 @@ export function buildBridges(tile, opts) {
       const sc = (top[t + 2] + top[t + 6] + top[t + 10]) / 3;
       const dc = (top[t + 3] + top[t + 7] + top[t + 11]) / 3;
       if (dd) {
-        if (onLeaf(sc)) continue;
+        if (onLeaf(sc)) {
+          if (!besideLeaf(dc, 0.02) || !(besideLeaf(top[t + 3]) || besideLeaf(top[t + 7]) || besideLeaf(top[t + 11]))) continue;
+          // a piece of pier platform beside the leaf: granite down to the bed along the edge of the leaf
+          for (let k = 0; k < 3; k++) {
+            const o1 = t + k * 4;
+            const o2 = t + ((k + 1) % 3) * 4;
+            if (Math.abs(top[o1 + 3] - top[o2 + 3]) > 1e-4 || Math.abs(Math.abs(top[o1 + 3] - leafOff) - leafHw) > 1e-3) continue;
+            const bed = waterLevel - BED_DEPTH;
+            const A = [top[o1], 0, -top[o1 + 1]];
+            const B = [top[o2], 0, -top[o2 + 1]];
+            const mid = [(A[0] + B[0]) / 2, (A[2] + B[2]) / 2];
+            const cen = [(top[t] + top[t + 4] + top[t + 8]) / 3, -(top[t + 1] + top[t + 5] + top[t + 9]) / 3];
+            stone.quad([A[0], bed, A[2]], [B[0], bed, B[2]], [B[0], deck(top[o2 + 2]), B[2]], [A[0], deck(top[o1 + 2]), A[2]], mid[0] - cen[0], 0, mid[1] - cen[1], C_GRANITE, top[o1 + 2], top[o2 + 2], wallKind, rnd);
+          }
+        }
         const tl = tailAt(sc);
         if (tl && Math.abs(dc - tl.leaf.off) < tl.leaf.hw - PIT_WALL) continue;
       }
@@ -542,11 +565,13 @@ export function buildBridges(tile, opts) {
           const s0 = sOf(t0);
           const s1 = sOf(t1);
           const sm = (s0 + s1) / 2;
-          if (dd && onLeaf(sm)) continue; // the side girders of the leaf
           const p0x = Ax + (Bx - Ax) * t0;
           const p0y = Ay + (By - Ay) * t0;
           const p1x = Ax + (Bx - Ax) * t1;
           const p1y = Ay + (By - Ay) * t1;
+          // along the leaf its own side girders stand; a pier platform reaching past the pivot is pier
+          const platform = dd && onLeaf(sm) && besideLeaf(station((p0x + p1x) / 2, (p0y + p1y) / 2, sd).d);
+          if (dd && onLeaf(sm) && !platform) continue;
           const y0 = deck(s0);
           const y1 = deck(s1);
           const u0 = underAt(s0, sm);
@@ -559,7 +584,7 @@ export function buildBridges(tile, opts) {
           const at = (P, y) => [P[0], y, P[2]];
           const hx = ox;
           const hz = -oy;
-          if (dd && onPivotPier(sm)) {
+          if (platform || (dd && onPivotPier(sm))) {
             // the face of a pivot pier: granite from the bed to a plain band under the deck edge
             const bed = waterLevel - BED_DEPTH;
             const ua = Math.hypot(p0x - Ax, p0y - Ay);
@@ -576,9 +601,11 @@ export function buildBridges(tile, opts) {
             continue;
           }
           const faceKind = isStone ? (span || runs.length ? wallKind : KIND.CANAL) : KIND.STEEL;
-          const faceCol = isStone ? C_GRANITE : cFascia;
+          // a truss with an open lattice: the web is the dark between the bars (from afar: their mean tone)
+          const open = st.lattice && !isStone && span;
+          const faceCol = isStone ? C_GRANITE : open ? cFascia.map((v) => Math.round(v * (near ? 0.2 : 0.5))) : cFascia;
           if (band > 0 && Math.min(y0 - u0, y1 - u1) > band + corn + 0.1) {
-            stone.quad(at(P0, u0), at(P1, u1), at(P1, u1 + band), at(P0, u0 + band), hx, 0, hz, isStone ? C_GRANITE : cRib, s0, s1, isStone ? KIND.PLAIN : KIND.STEEL, rnd);
+            stone.quad(at(P0, u0), at(P1, u1), at(P1, u1 + band), at(P0, u0 + band), hx, 0, hz, isStone ? C_GRANITE : open ? cFascia : cRib, s0, s1, isStone ? KIND.PLAIN : KIND.STEEL, rnd);
             stone.quad(at(P0, u0 + band), at(P1, u1 + band), at(P1, y1 - corn), at(P0, y0 - corn), hx, 0, hz, faceCol, s0, s1, faceKind, rnd);
           } else if (Math.min(y0 - u0, y1 - u1) > corn + 0.02) {
             stone.quad(at(P0, u0), at(P1, u1), at(P1, y1 - corn), at(P0, y0 - corn), hx, 0, hz, faceCol, s0, s1, faceKind, rnd);
@@ -596,13 +623,34 @@ export function buildBridges(tile, opts) {
           }
         }
 
-        // railings only along the long sides of the deck
         const tdir = Math.abs(sB - sA) / len;
+        if (st.lattice && near && !isStone && tdir > 0.8) {
+          // the bars of the open truss web, bay by bay along each fixed span
+          const eLo = Math.min(sA, sB);
+          const eHi = Math.max(sA, sB);
+          const P = (sv) => {
+            const t = (sv - sA) / (sB - sA);
+            return [Ax + (Bx - Ax) * t + ox * 0.05, -(Ay + (By - Ay) * t + oy * 0.05)];
+          };
+          for (const sp of spans) {
+            if (sp.b < eLo || sp.a > eHi || (dd && onLeaf((sp.a + sp.b) / 2))) continue;
+            const nb = Math.max(2, Math.round((sp.b - sp.a) / 2.7));
+            const sm = (sp.a + sp.b) / 2;
+            for (let k = 0; k < nb; k++) {
+              const a0 = Math.max(eLo, sp.a + ((sp.b - sp.a) * k) / nb);
+              const a1 = Math.min(eHi, sp.a + ((sp.b - sp.a) * (k + 1)) / nb);
+              if (a1 - a0 < 1.2) continue;
+              latticeBars(stone, P(a0), P(a1), underAt(a0, sm) + 0.45, underAt(a1, sm) + 0.45, deck(a0) - 0.3, deck(a1) - 0.3, ox, -oy, cFascia, a0, a1, rnd);
+            }
+          }
+        }
+        // railings only along the long sides of the deck
         if (!(tdir > 0.8) || !(r1 > r0)) continue;
         const lo0 = Math.max(Math.min(sA, sB), r0);
         const hi0 = Math.min(Math.max(sA, sB), r1);
         // the railing of a draw span stops at the leaf and goes on beyond it
-        const pieces = dd && lo0 < cutHi && hi0 > cutLo ? [[lo0, Math.min(hi0, cutLo)], [Math.max(lo0, cutHi), hi0]] : [[lo0, hi0]];
+        const cut = dd && lo0 < cutHi && hi0 > cutLo && !besideLeaf(station((Ax + Bx) / 2, (Ay + By) / 2, sd).d);
+        const pieces = cut ? [[lo0, Math.min(hi0, cutLo)], [Math.max(lo0, cutHi), hi0]] : [[lo0, hi0]];
         for (const [lo, hi] of pieces) {
         if (hi - lo < 0.3) continue;
         let ta = (lo - sA) / (sB - sA);
@@ -911,6 +959,44 @@ export function tableSpans(dd, run) {
   }
   if (run[1] - s > 0.5) spans.push({ a: s, b: run[1] });
   return { spans, piers };
+}
+
+/**
+ * The bars of one bay of an open truss web on a fascia: a post at its start and a cross of diagonals, as flat
+ * strips just in front of the (dark) web.
+ * @param {Stone} stone @param {number[]} A @param {number[]} B world x, z of the two ends of the panel
+ * @param {number} b0 @param {number} b1 bottom of the web at the ends @param {number} t0 @param {number} t1 top
+ */
+function latticeBars(stone, A, B, b0, b1, t0, t1, hx, hz, col, s0, s1, rnd) {
+  const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const h = (t0 - b0 + t1 - b1) / 2;
+  if (!(len > 0.4) || h < 0.5) return;
+  const n = 1;
+  const ux = (B[0] - A[0]) / len;
+  const uz = (B[1] - A[1]) / len;
+  const at = (f, y) => [A[0] + (B[0] - A[0]) * f, y, A[1] + (B[1] - A[1]) * f];
+  const bot = (f) => b0 + (b1 - b0) * f;
+  const top = (f) => t0 + (t1 - t0) * f;
+  /** A strip `w` wide from p to q in the plane of the fascia. */
+  const bar = (p, q, w) => {
+    const dl = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    if (dl < 0.2) return;
+    // across the bar, in the plane: the bar direction turned a quarter in (along, up)
+    const da = ((q[0] - p[0]) * ux + (q[2] - p[2]) * uz) / dl;
+    const dy = (q[1] - p[1]) / dl;
+    const px = -dy * ux * (w / 2);
+    const py = da * (w / 2);
+    const pz = -dy * uz * (w / 2);
+    stone.quad([p[0] - px, p[1] - py, p[2] - pz], [q[0] - px, q[1] - py, q[2] - pz], [q[0] + px, q[1] + py, q[2] + pz], [p[0] + px, p[1] + py, p[2] + pz], hx, 0, hz, col, s0, s1, KIND.STEEL, rnd);
+  };
+  for (let i = 0; i < n; i++) {
+    const f0 = i / n;
+    const f1 = (i + 1) / n;
+    bar(at(f0, bot(f0)), at(f0, top(f0)), 0.2);
+    if (Math.min(top(f0) - bot(f0), top(f1) - bot(f1)) < 0.45) continue;
+    bar(at(f0, bot(f0)), at(f1, top(f1)), 0.15);
+    bar(at(f0, top(f0)), at(f1, bot(f1)), 0.15);
+  }
 }
 
 /** An upright box of painted iron: half-size `r` across the leaf (and `ra` along it), from y0 to y1. */

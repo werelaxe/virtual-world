@@ -202,168 +202,24 @@ export function kneelingAngel(g, o) {
   g.pop();
 }
 
-const DEG = Math.PI / 180;
-const addv = (p, d, s) => [p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s];
-
-/** Rings of an ellipse-like section in the plane of the frame's x and y, at depth `z` (superellipse `e`). */
-function section(n, cx, cy, z, rx, ry, e = 2.4, belly = 1) {
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const c = Math.cos(a), s = Math.sin(a);
-    const px = Math.sign(c) * Math.pow(Math.abs(c), 2 / e), py = Math.sign(s) * Math.pow(Math.abs(s), 2 / e);
-    pts.push([cx + px * rx, cy + py * ry * (py < 0 ? belly : 1), z]);
-  }
-  return pts;
+/**
+ * The horse of a hero monument: the kit's carved horse (kit/horse/) at its `'high'` detail on the near level (the
+ * head, the legs with their joints and hooves, the muscles, the mane in locks), the kit's cheaper horse below it.
+ * The options are those of `g.horse` (`h` at the withers, `pose`, `build`, `mane`, `tail`, `tack`, `detail` to
+ * override); a pose may still be given the old way, `{ pitch, FL: [upper, lower], FR, HL, HR, neck, turn }`.
+ * Returns the horse's key points (`saddle`, `head`, `bit`, `poll`, `withers`, `hoof`, `body(x, y, z)`...).
+ * @param {Object} g @param {{h: number, pose: Object, tail?: boolean|string|Object}} o
+ */
+export function fineHorse(g, o = {}) {
+  return g.horse(g.near ? { detail: 'high', ...o } : o);
 }
 
 /**
- * A finer horse for the near level of a hero monument: a lofted body with croup, barrel, shoulders and breast,
- * a deep arched neck with a crest and mane, a modelled head with jaw, muzzle and ears, muscled legs with joints.
- * Same frame, proportions and pose options as the kit's `horse` (`h` at the withers, `pose: { pitch, FL, FR,
- * HL, HR, neck }`, standing on the origin facing +z; it turns about the hind hips when it rears), so that a rider
- * placed as `rider` places it sits in the saddle; one more pose option, `turn`: degrees by which the neck and
- * head turn, + to the horse's left (+x). Below the near level it draws the kit's horse.
- * @param {Object} g @param {{h: number, pose: Object, tail?: boolean}} o
+ * An equestrian statue on the carved horse: `fineHorse` with a rider seated on its back, the thighs round the
+ * barrel and the feet by the girth (the kit's `g.rider`: `rider` = the options of the figure). Returns `{ horse,
+ * rider }`.
+ * @param {Object} g @param {{h: number, pose: Object, rider: Object}} o
  */
-export function fineHorse(g, o) {
-  if (!g.near) return g.horse(o);
-  const h = o.h || 2;
-  const P = { pitch: 0, FL: [4, -4], FR: [-2, 2], HL: [4, -6], HR: [-4, 2], neck: 0, ...o.pose };
-  const hipY = h * 0.66, hipZ = -h * 0.36;
-  const B = (y, z) => [0, y - hipY, z - hipZ];
-  const n = 18;
-  g.push();
-  g.at(0, hipY, hipZ).rotX(-(P.pitch || 0));
-  // the body: croup, barrel, shoulder, breast (y centre, half width, half height, at z), all in h
-  const body = [
-    [-0.53, 0.85, 0.05, 0.05],
-    [-0.5, 0.82, 0.12, 0.13],
-    [-0.44, 0.79, 0.175, 0.19],
-    [-0.34, 0.77, 0.195, 0.215],
-    [-0.2, 0.755, 0.19, 0.215],
-    [-0.04, 0.745, 0.2, 0.225],
-    [0.12, 0.755, 0.205, 0.23],
-    [0.26, 0.785, 0.185, 0.225],
-    [0.38, 0.8, 0.155, 0.2],
-    [0.46, 0.79, 0.115, 0.15],
-    [0.51, 0.8, 0.05, 0.07],
-  ];
-  g.loft({
-    rings: body.map(([z, y, rx, ry]) => section(n, 0, 0, 0, rx * h, ry * h, 2.3, 1.05).map((p) => {
-      const b = B(y * h, z * h);
-      return [p[0], b[1] + p[1], b[2]];
-    })),
-    smooth: true,
-    capStart: true,
-    capEnd: true,
-  });
-  // muscle: shoulders and hindquarters swell out of the body
-  for (const s of [-1, 1]) {
-    const sh = B(0.76 * h, 0.3 * h), hq = B(0.79 * h, -0.36 * h);
-    g.ball({ rx: h * 0.07, ry: h * 0.15, rz: h * 0.11, x: s * h * 0.13, y: sh[1], z: sh[2], segments: 10, rings: 7 });
-    g.ball({ rx: h * 0.08, ry: h * 0.16, rz: h * 0.14, x: s * h * 0.12, y: hq[1] - h * 0.04, z: hq[2] - h * 0.02, segments: 10, rings: 7 });
-  }
-  // the neck: an arched loft from the breast to the poll, deep at its root
-  const nk = (P.neck || 0) * DEG;
-  const n0 = B(h * 0.86, h * 0.36), n1 = B(h * (1.2 + 0.04 * Math.sin(nk)), h * (0.6 + 0.06 * Math.sin(nk)));
-  const dy = n1[1] - n0[1], dz = n1[2] - n0[2], nl = Math.hypot(dy, dz);
-  const ang = Math.atan2(dy, dz) / DEG; // above the horizontal
-  // neck and head turn together about the root of the neck (`pose.turn`, degrees, + = to the horse's left)
-  g.push().at(0, n0[1], n0[2]).rotY(P.turn || 0).at(0, -n0[1], -n0[2]);
-  g.push().at(0, n0[1], n0[2]).rotX(-ang);
-  const neck = [
-    [-0.06, 0.0, 0.12, 0.2],
-    [0.15, 0.02, 0.105, 0.175],
-    [0.4, 0.035, 0.085, 0.135],
-    [0.65, 0.03, 0.07, 0.105],
-    [0.88, 0.015, 0.06, 0.085],
-    [1.02, 0.0, 0.05, 0.07],
-  ];
-  g.loft({ rings: neck.map(([t, up, rx, ry]) => section(n, 0, up * h, t * nl, rx * h, ry * h, 2.2)), smooth: true, capStart: true, capEnd: true });
-  // the mane: a lobed crest along the top of the neck
-  const crest = neck.slice(0, 5).map(([t, up, , ry]) => [0, up * h + ry * h * 0.9, t * nl]);
-  g.tube({ path: crest, radii: [h * 0.03, h * 0.04, h * 0.035, h * 0.03, h * 0.02], segments: 6 });
-  g.pop();
-  // the head: from the poll down to the muzzle, jaw at the back
-  const hd0 = [0, n1[1] + h * 0.03, n1[2] - h * 0.01], hd1 = [0, hd0[1] - h * 0.27, hd0[2] + h * 0.22];
-  const hdy = hd1[1] - hd0[1], hdz = hd1[2] - hd0[2], hl = Math.hypot(hdy, hdz);
-  g.push().at(0, hd0[1], hd0[2]).rotX(-Math.atan2(hdy, hdz) / DEG);
-  const head = [
-    [-0.03, 0.0, 0.045, 0.06],
-    [0.08, -0.01, 0.07, 0.11],
-    [0.3, -0.005, 0.06, 0.085],
-    [0.62, 0.0, 0.048, 0.06],
-    [0.88, -0.005, 0.045, 0.055],
-    [1.0, -0.01, 0.035, 0.045],
-  ];
-  g.loft({ rings: head.map(([t, dn, rx, ry]) => section(14, 0, dn * h, t * hl, rx * h, ry * h, 2.6)), smooth: true, capStart: true, capEnd: true });
-  // ears, nostrils
-  for (const s of [-1, 1]) {
-    g.push().at(s * h * 0.035, h * 0.06, h * 0.02).rotX(-25).rotZ(-s * 12);
-    g.lathe({ profile: [[h * 0.02, 0], [h * 0.022, h * 0.04], [0, h * 0.085]], sides: 5 });
-    g.pop();
-    g.ball({ r: h * 0.016, x: s * h * 0.03, y: -h * 0.01, z: hl * 0.96, segments: 6, rings: 4 });
-  }
-  g.pop();
-  g.pop();
-  // legs: the kit's construction with joints and more sides
-  const pr = (P.pitch || 0) * DEG;
-  const dirAt = (a) => [0, -Math.cos(a - pr), Math.sin(a - pr)];
-  const limb = (a, b, ra, rb) => g.capsule(a, b, ra, rb, { segments: 10, rings: 2 });
-  const leg = (x, y, z, A, front) => {
-    const a1 = A[0] * DEG, a2 = (A[0] + A[1]) * DEG;
-    const p0 = B(y, z);
-    p0[0] = x;
-    const k1 = addv(p0, dirAt(a1), h * 0.3);
-    limb(p0, k1, h * (front ? 0.08 : 0.1), h * 0.042);
-    g.ball({ r: h * 0.045, x: k1[0], y: k1[1], z: k1[2], segments: 8, rings: 5 });
-    let end, hd;
-    if (front) {
-      hd = dirAt(a2);
-      end = addv(k1, hd, h * 0.26);
-      limb(k1, end, h * 0.034, h * 0.03);
-    } else {
-      const k2 = addv(k1, dirAt(a2 - 0.5), h * 0.168);
-      hd = dirAt(a2 + 0.25);
-      end = addv(k2, hd, h * 0.168);
-      limb(k1, k2, h * 0.05, h * 0.034);
-      g.ball({ r: h * 0.04, x: k2[0], y: k2[1], z: k2[2], segments: 8, rings: 5 });
-      limb(k2, end, h * 0.032, h * 0.03);
-    }
-    // fetlock and hoof
-    g.ball({ r: h * 0.036, x: end[0], y: end[1], z: end[2], segments: 8, rings: 5 });
-    g.capsule(end, addv(end, hd, h * 0.065), h * 0.034, h * 0.048, { segments: 10, caps: false, flatCaps: true });
-  };
-  leg(-h * 0.1, h * 0.62, h * 0.3, P.FR, true);
-  leg(h * 0.1, h * 0.62, h * 0.3, P.FL, true);
-  leg(-h * 0.11, h * 0.66, -h * 0.36, P.HR, false);
-  leg(h * 0.11, h * 0.66, -h * 0.36, P.HL, false);
-  if (o.tail !== false) {
-    const t0 = B(h * 0.84, -h * 0.5);
-    g.tube({ path: [t0, [0, t0[1] + h * 0.04, t0[2] - h * 0.12], [0, t0[1] - h * 0.2, t0[2] - h * 0.26], [0, t0[1] - h * 0.5, t0[2] - h * 0.24]], radii: [h * 0.04, h * 0.06, h * 0.065, h * 0.02], segments: 8 });
-  }
-  g.pop();
-  return g;
-}
-
-/**
- * An equestrian statue with `fineHorse` at the near level (the kit's `rider` below it): `h`, `pose`, `tail`,
- * `rider` (options of `figure`, height default 1.12 h). The rider is placed exactly as the kit places it.
- * @param {Object} g @param {Object} o
- */
-export function fineRider(g, o) {
-  if (!g.near) return g.rider(o);
-  const h = o.h || 2;
-  fineHorse(g, { h, pose: o.pose, tail: o.tail });
-  const fo = o.rider || {};
-  const fh = fo.h || h * 1.12;
-  const pitch = (o.pose && o.pose.pitch) || 0;
-  const hipY = h * 0.66, hipZ = -h * 0.36;
-  g.push().at(0, hipY, hipZ).rotX(-pitch).at(0, h * 0.95 - hipY, -h * 0.02 - hipZ);
-  g.rotX(pitch * 0.65);
-  g.at(0, -fh * 0.5, 0);
-  g.figure({ robe: 'short', pose: 'ride', ...fo, h: fh });
-  g.pop();
-  return g;
+export function fineRider(g, o = {}) {
+  return g.rider(g.near ? { detail: 'high', ...o } : o);
 }

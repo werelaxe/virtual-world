@@ -44,6 +44,21 @@
  * shows red, else cars spaced by the car-following gap at the speed that gap allows (`_fillNear`); the rest of
  * the area is filled at random.
  *
+ * People: a car stops for anybody on a crossing of its junction or of the crossings ahead on its way (the
+ * register: `pedsCrossing`, `pedsAt` over a node people walk over), for people waiting at a zebra or with the
+ * green man while it has not passed its line, and, whatever the register says, for anybody of the crowd in
+ * front of its body or walking into its path (`sim.walkers`: the crowd of the pedestrian system, positions).
+ *
+ * Drawbridges (`nav.draw`, nav/draw.js; life.md 10.4): from five minutes before a bridge lifts, cars stop at
+ * the line before its barrier (one too close to stop when it comes down drives on over), nobody is put down
+ * on the bridge or beyond the barrier, the ways that lead only to it attract cars until the queue is as long
+ * as the hour's (20-60 per approach) and next to nobody after that, and the queue surges across when the
+ * barrier lifts. A fresh area gets its queues standing (`_fillQueues`).
+ *
+ * On a call (`sim.urgent`): every few minutes one ambulance or patrol car with its light bar on comes in on a
+ * main street out of sight, drives a third faster than the street, and the car ahead of it in its lane moves
+ * over to the right where there is a lane (`c.urgent`; the system plays the siren on it).
+ *
  * Out of sight includes hidden behind a house: `sim.isOccluded(x, y, z, hx, hz, L)` (optional, a few rays against
  * the walls of the collision system, see traffic/occlusion.js) lets a car appear or go inside the view cone where
  * the buildings hide it. It is asked only for spots `isVisible` calls seen, at most `OCC_PER_STEP` times a step.
@@ -53,7 +68,7 @@ import { createLeaderInfo, createBlockInfo } from '../nav/occupancy.js';
 import { createConnection } from '../nav/graph.js';
 import { LIGHT, WALK, MOVER, DE, EDGE, NODE } from '../nav/const.js';
 import { Rng, seedFrom } from '../../core/rng.js';
-import { BODY, pickMovingVehicle, rearAxleZ } from '../vehicles/catalog.js';
+import { BODY, pickMovingVehicle, pickUrgentVehicle, rearAxleZ } from '../vehicles/catalog.js';
 import { laneDensity, laneFlow, densityKind, densityShare, streetTier, carFactor, weatherFactor } from './clock.js';
 
 /** Light bits (same values as vehicles/batch.js `LIGHTS`). */
@@ -65,7 +80,7 @@ const L_BEACON = 16;
 const L_TAXI = 64;
 
 /** Why a car brakes or stands (`car.why`), for the debug view and the tests. */
-export const WHY = Object.freeze({ FREE: 0, LEADER: 1, LIGHT: 2, JUNCTION: 3, ROOM: 4, MERGE: 5, GEO: 6, PEDS: 7, PLAYER: 8, HELD: 9, SIGN: 10 });
+export const WHY = Object.freeze({ FREE: 0, LEADER: 1, LIGHT: 2, JUNCTION: 3, ROOM: 4, MERGE: 5, GEO: 6, PEDS: 7, PLAYER: 8, HELD: 9, SIGN: 10, BRIDGE: 11 });
 
 /** Stretches whose middle is within this distance of the player are kept at their density (see the header). */
 const NEAR_R = 220;
@@ -118,6 +133,8 @@ const AHEAD = 160;
 const AHEAD_TURN = 0.6;
 /** ... and hands this share of it on to the stretch behind. */
 const AHEAD_KEEP = 0.8;
+/** The player moves "fast" above this speed, m/s (faster than the traffic: a flight). */
+const FAST_V = 22;
 /** A car appears only on a stretch with this much lane between its junctions, metres. */
 const SPAWN_MIN = 8;
 /** Seconds between two cars taken from over-full blocks out of sight. */
@@ -151,6 +168,26 @@ const FLOW_V = 2.5;
 const CROSS_SHORT = 2.5;
 /** Braking a driver uses for a person stepping onto the crossing ahead, m/s² (never drive through people). */
 const B_PEDS = 6;
+/**
+ * An ambulance or a patrol car on a call drives through the area this often by day, seconds (life.md §3.3: one
+ * passes a tier B point with its siren every 15-25 min; the area holds four or five such streets); at night
+ * three times as rarely.
+ */
+const URGENT_EVERY = [200, 380];
+/** It drives this much over the speed of the street, and wants this much less of a gap. */
+const URGENT_V = 1.3;
+/** Cars this close ahead of it in its lane move over to the right where there is a lane, metres. */
+const URGENT_CLEAR = 60;
+/** A car this close to the barrier of a drawbridge when it comes down (by this braking, m/s2) drives on over. */
+const B_GATE = 4.5;
+/** ... during this many minutes after the barriers came down; later every car stops at the line. */
+const GATE_LATE = 0.25;
+/** While the queue before a raised bridge is shorter than it should be, the way to it attracts this much more. */
+const GATE_PULL = 4;
+/** ... and this much when the queue is as long as it should be: nearly everybody drives round. */
+const GATE_FULL = 0.03;
+/** Walkers on a carriageway the cars look at in one step, at most. */
+const WALKERS = 192;
 /**
  * Seconds a car waits for another one in its way (outside the lane order) before the lock is broken: out of the
  * player's sight the car is taken away, in sight it drives through after GEO_GIVE_UP_SEEN.
@@ -317,6 +354,15 @@ export class TrafficSim {
     this.occ = nav.occupancy;
     this.signals = nav.signals;
     this.router = nav.router;
+    /** Drawbridges (nav/draw.js), when the nav service has them: barriers on the lanes, which are closed. */
+    this.draw = nav.draw && nav.draw.streets ? nav.draw : null;
+    this._drawT = this.draw ? this.draw.streets : null;
+    const nGates = this._drawT ? this._drawT.gateList.length : 0;
+    /** Per barrier: the cars that wait before it, and how many should (life.md 3.4 "Night"). */
+    this._gateHave = new Int16Array(nGates);
+    this._gateWant = new Int16Array(nGates);
+    this._gateIdx = new Map();
+    for (let i = 0; i < nGates; i++) this._gateIdx.set(this._drawT.gateList[i], i);
     /** Hard cap of moving cars. */
     this.capacity = opts.capacity || 250;
     this.rng = new Rng(seedFrom('traffic', opts.seed || 1));
@@ -359,13 +405,26 @@ export class TrafficSim {
     this._avg = new Float32Array(this.g.edgeCount * 2);
     /** How much each directed edge attracts turning traffic by its block's fill (1: as full as it should be). */
     this._gain = new Float32Array(this.g.edgeCount * 2).fill(1);
+    /**
+     * The walkers of the city, when there are any: an object with `cap, mode, x, y, z, key1, key2` and, for
+     * where they are heading, `hx, hz, v` per agent (the crowd of src/sim/people; `key1 >= 0 || key2 >= 0`
+     * while the agent is on a carriageway). Set by the traffic system; cars brake for anybody on the
+     * carriageway who is in front of the bonnet, or walks into its way, whatever the crossing registry says.
+     */
+    this.walkers = null;
+    this._wx = new Float32Array(WALKERS);
+    this._wy = new Float32Array(WALKERS);
+    this._wz = new Float32Array(WALKERS);
+    this._wvx = new Float32Array(WALKERS);
+    this._wvz = new Float32Array(WALKERS);
+    this._wn = 0;
     /** How far over-full each directed edge and the way straight on from it is (0 or negative, see `_census`). */
     this._errAhead = new Float32Array(this.g.edgeCount * 2);
     /** The integral part of the gain per directed edge (the edges of a block move together). */
     this._gainI = new Float32Array(this.g.edgeCount * 2);
     /** Flow a directed edge should carry at the peak, cars an hour (-1: not worked out yet). */
     this._flow = new Float32Array(this.g.edgeCount * 2).fill(-1);
-    this._weigh = (o) => this._flowOf(o) * this._gain[o];
+    this._weigh = (o) => this._flowOf(o) * this._gain[o] * this._gateFactor(o);
     // blocks: hash of (street, heading, square) -> block, per block what it should hold, holds, holds on average
     this._bhA = new Int32Array(BLOCK_HASH);
     this._bhB = new Int32Array(BLOCK_HASH);
@@ -424,6 +483,16 @@ export class TrafficSim {
     this._occBudget = 0;
     /** The next step is an arrival (`arrive()`): the near stretches are filled afresh. */
     this._arrive = false;
+    /** The refresh of the area at which each directed edge was last a near stretch, and the refresh count. */
+    this._nearAt = new Int32Array(this.g.edgeCount * 2).fill(-9);
+    this._refreshN = 0;
+    /** 1: the near stretch was not one at the refresh before (the player came to it). */
+    this._nearFresh = new Uint8Array(1024);
+    /** Speed of the area's centre (the player), m/s, smoothed; seconds left of "moving fast" (`FAST_V`). */
+    this._moveV = 0;
+    this._moveX = NaN;
+    this._moveZ = NaN;
+    this._fastT = 0;
     /** The ways upstream of the current feed, breadth first (see `_feed`): edge, parent entry, hops, metres. */
     this._fqDe = new Int32Array(FEED_EDGES);
     this._fqPar = new Int16Array(FEED_EDGES);
@@ -438,7 +507,11 @@ export class TrafficSim {
     this.horns = [];
     this._initial = true;
     this._clockT = 0;
-    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, thinned: 0, occTests: 0, occHidden: 0 };
+    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, thinned: 0, occTests: 0, occHidden: 0, urgentRuns: 0, madeWay: 0 };
+    /** Ambulances and patrol cars on a call (light bar, siren): false = none. */
+    this.urgent = true;
+    this._urgentT = this.rng.range(40, URGENT_EVERY[0]);
+    this._urgentDue = false;
     this._areaCb = { cx: 0, cz: 0, radius: 0, weigh: null };
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
@@ -529,6 +602,7 @@ export class TrafficSim {
       this._isNear[k] = 0;
     }
     this._nearN = 0;
+    const serial = ++this._refreshN;
     const n = g.edgesInRadius(this.cx, this.cz, R, this._cand, 3);
     let laneM = 0;
     let k = 0;
@@ -570,6 +644,8 @@ export class TrafficSim {
           const dm = Math.hypot(_S.x - this.cx, _S.z - this.cz);
           if (dm < NEAR_R) {
             this._nearInner[this._nearN] = dm < INNER_R ? 1 : 0;
+            this._nearFresh[this._nearN] = this._nearAt[de] === serial - 1 ? 0 : 1;
+            this._nearAt[de] = serial;
             this._nearC[this._nearN++] = k;
             this._isNear[k] = 1;
           }
@@ -711,10 +787,19 @@ export class TrafficSim {
     const have = this._grpHave;
     const avg = this._grpAvg;
     for (let k = 0; k < N; k++) cnt[k] = 0;
+    const gh = this._gateHave;
+    for (let i = 0; i < gh.length; i++) gh[i] = 0;
     for (let i = 0; i < this.cars.length; i++) {
-      const k = this._candIdx[this.cars[i].cur.de];
+      const c = this.cars[i];
+      // (the queue before a raised bridge is no part of the street's traffic: counted for its barrier)
+      if (c.gateQ >= 0) {
+        gh[this._gateIdx.get(c.gateQ)]++;
+        continue;
+      }
+      const k = this._candIdx[c.cur.de];
       if (k >= 0) cnt[k]++;
     }
+    this._gateTargets();
     for (let j = 0; j < G; j++) want[j] = have[j] = avg[j] = 0;
     const a = 1 - Math.exp(-dt / BLOCK_AVG_S);
     const f = this.density;
@@ -804,7 +889,7 @@ export class TrafficSim {
     let bestD = 45;
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      if (c.seen || c.fed || c.cur.onConn) continue;
+      if (c.seen || c.fed || c.cur.onConn || c.gateQ >= 0) continue;
       const k = this._candIdx[c.cur.de];
       if (k < 0 || this._candGroup[k] !== j) continue;
       const d = Math.hypot(c.x - this.px, c.z - this.pz);
@@ -833,8 +918,11 @@ export class TrafficSim {
       this.effRadius = this.radius * Math.sqrt(this.capacity / t);
       t = this.capacity;
     }
-    this.target = Math.round(t);
     this._census(Math.max(0.05, Math.min(2, this.time - this._censusT)));
+    // (those who wait before a raised bridge are there on top of the traffic of the streets)
+    let queued = 0;
+    for (let i = 0; i < this._gateHave.length; i++) queued += this._gateHave[i];
+    this.target = Math.min(this.capacity, Math.round(t) + queued);
     this._censusT = this.time;
     this._nearDeficit(f);
   }
@@ -986,15 +1074,20 @@ export class TrafficSim {
     for (let t = 0; t < 4 && initial && forceDe < 0 && de >= 0 && !this._candSpawn[this._candIdx[de]]; t++) de = this._pickCandidate(r.next());
     if (de < 0) return false;
     if (this._skipNear && this._isNear[this._candIdx[de]]) return false;
+    // (the way to a raised bridge fills by those who drive up to it, and its far side stays empty)
+    if (this._gateClosed(de)) return false;
     const lanes = g.carLanes(de);
     const lane = lanes > 1 ? r.int(0, lanes - 1) : 0;
-    const look = pickMovingVehicle(r, {
+    let look = pickMovingVehicle(r, {
       hour: this.hour,
       dayOfYear: this.dayOfYear,
       wetness: this.wetness,
       tier: streetTier(g, de >> 1),
       nevsky: g.nameOf(de >> 1) === 'Невский проспект',
     });
+    // the one on a call comes in on a main street, from out of sight
+    const call = this._urgentDue && !initial && forceDe < 0 && streetTier(g, de >> 1) <= 'B';
+    if (call) look = pickUrgentVehicle(r, { dayOfYear: this.dayOfYear, wetness: this.wetness });
     const body = BODY[look.type];
     const L = body.L;
     const s0 = g.laneStart(de) + L + 1;
@@ -1037,6 +1130,13 @@ export class TrafficSim {
       }
     }
     const c = this._addCar(de, lane, s, look);
+    if (call) {
+      c.urgent = true;
+      c.T *= 0.6;
+      this._urgentDue = false;
+      this._urgentT = r.range(URGENT_EVERY[0], URGENT_EVERY[1]);
+      this.stats.urgentRuns++;
+    }
     // starting speed: what the gap ahead allows
     const vmax = this._vmax(c);
     let v = vmax * r.range(0.5, 0.9);
@@ -1095,6 +1195,10 @@ export class TrafficSim {
     c.turnSign = 0;
     c.leaving = false;
     c.wait = 0;
+    c.gateQ = -1;
+    c.gatePass = -1;
+    /** On a call: light bar and siren, faster than the street, the cars ahead make way. */
+    c.urgent = false;
     c.playerWait = 0;
     c.stall = 0;
     c.hornT = 0;
@@ -1143,18 +1247,30 @@ export class TrafficSim {
    * weight), on the lanes a car may start in. Where the light ahead shows red or amber the lane's cars stand in a
    * queue from the stop line; elsewhere they are spread along the lane, each at the speed its gap and the stop
    * line allow (so nobody brakes hard on the first frame). Clear of the player on foot and of the cars there.
+   * With `fresh`, only the stretches that have just come near (the player flies fast: `FAST_V`) get what they
+   * lack: nobody watches a car appear 200 m ahead at that speed, and the street is full when the player lands.
    * @returns {number} cars placed
    */
-  _fillNear(f) {
+  _fillNear(f, fresh = false) {
     const g = this.g;
     const r = this.rng;
     const sig = this.signals;
     let placed = 0;
+    const cnt = this._candCnt;
+    if (fresh) {
+      for (let k = 0; k < this._candN; k++) cnt[k] = 0;
+      for (let i = 0; i < this.cars.length; i++) {
+        const k = this._candIdx[this.cars[i].cur.de];
+        if (k >= 0) cnt[k]++;
+      }
+    }
     for (let i = 0; i < this._nearN; i++) {
+      if (fresh && !this._nearFresh[i]) continue;
       const k = this._nearC[i];
       const de = this._candDe[k];
-      const want = (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f;
-      if (want <= 0) continue;
+      let want = (this._candW[k] - (k > 0 ? this._candW[k - 1] : 0)) * f;
+      if (fresh) want -= cnt[k];
+      if (want <= 0 || this._gateClosed(de)) continue;
       const lanes = g.carLanes(de);
       if (lanes <= 0) continue;
       const share = want / lanes;
@@ -1332,6 +1448,7 @@ export class TrafficSim {
     else if (k === 'service') v = Math.min(v, 6);
     else if (k === 'residential' || k === 'unclassified') v = Math.min(v, 11);
     v *= c.v0f * this.speedFactor;
+    if (c.urgent) v = Math.min(22, v * URGENT_V);
     if (c.cur.onConn) v = Math.min(v, c.vTurn);
     return v;
   }
@@ -1503,7 +1620,7 @@ export class TrafficSim {
       // inside the junction, turning into a street: people on its crossing (stop short of them while there is
       // the distance to)
       const to = cur.next;
-      if (to >= 0 && occ.pedsCrossing(to ^ 1) > 0) {
+      if (to >= 0 && (occ.pedsCrossing(to ^ 1) > 0 || (occ.footNode(g.startNode(to)) && occ.pedsAt(g.startNode(to)) > 0))) {
         const left = cur.conn.length - cur.d - CROSS_SHORT;
         if (left > (v * v) / (2 * B_PEDS)) {
           c.why = WHY.PEDS;
@@ -1511,7 +1628,7 @@ export class TrafficSim {
           return left;
         }
       }
-      return Infinity;
+      return to >= 0 ? this._peopleAhead(c, to, cur.conn.length - cur.d) : Infinity;
     }
     const de = cur.de;
     // the stop line, moved back where a waiting nose would stand in the curve of another approach
@@ -1685,6 +1802,33 @@ export class TrafficSim {
       return Math.max(0, committed ? cur.toEnd() - 0.2 : dStop);
     }
     if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
+    return this._peopleAhead(c, nx, cur.toEnd() + g.edgeLen[de >> 1] - g.laneEnd(de) + g.laneStart(nx));
+  }
+
+  /**
+   * People on a crossing further along the way than the junction in front: on a street cut into pieces of a
+   * dozen metres by its yard entries, and across a square with two stop lines twenty metres apart, a driver
+   * sees the people three nodes on and brakes in time, not only when the last piece begins. `e` is the edge
+   * the car drives onto next, `d` the distance from its nose to where the lanes of `e` start; the way beyond
+   * `e` is taken to be straight on. Returns the distance to the line it stops at (Infinity: nobody).
+   */
+  _peopleAhead(c, e, d) {
+    const g = this.g;
+    const occ = this.occ;
+    const reach = (c.v * c.v) / (2 * B_COMF) + 12;
+    for (let k = 0; k < 4 && d < reach; k++) {
+      const node = g.endNode(e);
+      const on = g.edgeLen[e >> 1];
+      const s = occ.straight(e);
+      if (occ.pedsCrossing(e) > 0 || (s >= 0 && occ.pedsCrossing(s ^ 1) > 0) || (occ.footNode(node) && occ.pedsAt(node) > 0)) {
+        c.why = WHY.PEDS;
+        c.blockedBy = -1;
+        return Math.max(0, d + g.stopS(e) - g.laneStart(e));
+      }
+      if (s < 0) break;
+      d += on - g.laneStart(e) + g.laneStart(s);
+      e = s;
+    }
     return Infinity;
   }
 
@@ -1697,9 +1841,15 @@ export class TrafficSim {
   _people(c, de, nx, st, committed) {
     const occ = this.occ;
     if (occ.pedsCrossing(de, nx) > 0) return true;
-    if (occ.pedsWaiting(de, nx) <= 0) return false;
+    // where a footway runs through the node, people cross over the node itself whichever leg they are
+    // counted on: in the way of a car that turns there too
+    const node = this.g.endNode(de);
+    if (occ.footNode(node) && occ.pedsAt(node) > 0) return true;
+    // people at the kerb hold a car that has yet to reach its line; one already over it clears the crossing
+    // for them instead of standing on it (they do not step out in front of it: the crowd's last look)
+    if (committed || occ.pedsWaiting(de, nx) <= 0) return false;
     const sig = this.signals;
-    const zebra = !committed && st === LIGHT.NONE && c.zebraYield && (this.g.nodeFlags[this.g.endNode(de)] & NODE.CROSSING) !== 0;
+    const zebra = st === LIGHT.NONE && c.zebraYield && (this.g.nodeFlags[this.g.endNode(de)] & NODE.CROSSING) !== 0;
     for (let k = 0; k < 2; k++) {
       const key = k === 0 ? de : nx ^ 1;
       if (occ.pedsWaiting(key) <= 0) continue;
@@ -1995,6 +2145,210 @@ export class TrafficSim {
   }
 
   /** Gap to the player standing in front of the car (Infinity when not in the way). */
+  /** Is `de` on the way to the barrier of a bridge that is closed to traffic now (or the bridge edge itself)? */
+  _gateClosed(de) {
+    const dr = this.draw;
+    if (dr === null || !dr.any) return false;
+    const t = this._drawT;
+    const gate = t.leadGate[de];
+    if (gate >= 0) return dr.closed[t.gateB[gate]] !== 0;
+    const b = t.spanB[de];
+    return b >= 0 && dr.closed[b] !== 0;
+  }
+
+  /** How many cars should wait before each barrier now: the share of the hour of what the approach holds. */
+  _gateTargets() {
+    const dr = this.draw;
+    const gw = this._gateWant;
+    if (dr === null) return;
+    const t = this._drawT;
+    for (let i = 0; i < gw.length; i++) {
+      const b = t.gateB[t.gateList[i]];
+      gw[i] = dr.closed[b] ? Math.round(Math.min(60, t.room[i]) * dr.queueShare(b) * Math.min(1.5, this.density)) : 0;
+    }
+  }
+
+  /**
+   * The attraction of a way out that leads to the barrier of a raised bridge and nowhere else: strong while the
+   * queue there is shorter than the hour's (life.md 3.4: 20-60 cars per approach), next to nothing once it is
+   * as long: everybody else drives round by a bridge that is down.
+   */
+  _gateFactor(o) {
+    const dr = this.draw;
+    if (dr === null || !dr.any) return 1;
+    const t = this._drawT;
+    const gate = t.leadGate[o];
+    if (gate < 0 || !dr.closed[t.gateB[gate]]) return 1;
+    const i = this._gateIdx.get(gate);
+    return this._gateHave[i] < this._gateWant[i] ? GATE_PULL : GATE_FULL;
+  }
+
+  /**
+   * Room up to the stop line before the barrier of a raised bridge (Infinity: none ahead, or the car is past
+   * it and clears the span). Marks the car as one of the queue (`gateQ`: the gate edge) while it is on the way
+   * to a closed barrier.
+   */
+  _gateGap(c, v) {
+    c.gateQ = -1;
+    const dr = this.draw;
+    if (dr === null || !dr.any) return Infinity;
+    const t = this._drawT;
+    const cur = c.cur;
+    const g = this.g;
+    const de = cur.onConn ? cur.next : cur.de;
+    if (de < 0) return Infinity;
+    const gate = t.leadGate[de];
+    if (gate < 0) {
+      c.gatePass = -1;
+      return Infinity;
+    }
+    const b = t.gateB[gate];
+    if (!dr.closed[b]) return Infinity;
+    // the front along `de`
+    const s = cur.onConn ? g.laneStart(de) - (cur.conn.length - cur.d) : cur.s;
+    const d = de === gate ? t.gateS[gate] - s : g.edgeLen[de >> 1] - s + t.leadDist[de];
+    if (d < -1.5) return Infinity;
+    if (c.gatePass === gate) return Infinity;
+    // the barrier comes down in front of the bonnet: a car too close to stop drives on over the bridge
+    if (dr.since[b] < GATE_LATE && d < (v * v) / (2 * B_GATE)) {
+      c.gatePass = gate;
+      return Infinity;
+    }
+    c.gateQ = gate;
+    return Math.max(0, d);
+  }
+
+  /**
+   * On a fresh area: the queues before the barriers of the raised bridges, standing as they would after the
+   * time the bridge has been closed (bumper to bumper from the stop line back, engine idling).
+   */
+  _fillQueues() {
+    const dr = this.draw;
+    if (dr === null || !dr.any) return 0;
+    const t = this._drawT;
+    const g = this.g;
+    const r = this.rng;
+    this._gateTargets();
+    let placed = 0;
+    for (let i = 0; i < t.gateList.length; i++) {
+      let left = this._gateWant[i];
+      if (left <= 0) continue;
+      const chain = t.chains[i];
+      for (let q = 0; q < chain.length && left > 0; q++) {
+        const de = chain[q];
+        if (this._candIdx[de] < 0) break;
+        const lanes = g.carLanes(de);
+        if (lanes <= 0) break;
+        const sTop = q === 0 ? t.gateS[de] : g.laneEnd(de) - 0.5;
+        const sMin = g.laneStart(de) + 0.5;
+        const tier = streetTier(g, de >> 1);
+        // lane by lane a row at a time, so that the queue is as long in every lane
+        const front = [];
+        for (let lane = 0; lane < lanes; lane++) front.push(sTop - r.range(0, 0.8));
+        let open = lanes;
+        while (left > 0 && open > 0) {
+          open = 0;
+          for (let lane = 0; lane < lanes && left > 0; lane++) {
+            if (front[lane] === -1) continue;
+            const look = pickMovingVehicle(r, { hour: this.hour, dayOfYear: this.dayOfYear, wetness: this.wetness, tier, nevsky: false });
+            const L = BODY[look.type].L;
+            const sF = front[lane];
+            if (sF - L < sMin) {
+              front[lane] = -1;
+              continue;
+            }
+            open++;
+            front[lane] = sF - L - r.range(QUEUE_GAP[0], QUEUE_GAP[1]);
+            g.sample(de, sF, g.laneOffset(de, lane), _S, 1);
+            const x = _S.x - _S.hx * (L / 2);
+            const z = _S.z - _S.hz * (L / 2);
+            if (Math.hypot(x - this.cx, z - this.cz) > this.effRadius * 1.2) continue;
+            if (this.playerOn && Math.hypot(x - this.px, z - this.pz) < FILL_PLAYER_CLEAR + L / 2) continue;
+            if (this.occ.leader(de, lane, sF - L - 1.5, -1, _info) && _info.gap < L + 2.5) continue;
+            const c = this._addCar(de, lane, sF, look);
+            c.gateQ = chain[0];
+            if (this.onSpawn) this.onSpawn(c);
+            left--;
+            placed++;
+          }
+        }
+      }
+    }
+    return placed;
+  }
+
+  /** The walkers on a carriageway near the area, for `_walkerGap` (once a step). */
+  _gatherWalkers() {
+    const w = this.walkers;
+    let n = 0;
+    if (w && w.key1 && w.key2) {
+      const r = this.radius + 30;
+      const r2 = r * r;
+      const cx = this.cx;
+      const cz = this.cz;
+      const k1 = w.key1;
+      const k2 = w.key2;
+      const moving = !!(w.hx && w.hz && w.v);
+      for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
+        if ((k1[i] < 0 && k2[i] < 0) || w.mode[i] === 0) continue;
+        const dx = w.x[i] - cx;
+        const dz = w.z[i] - cz;
+        if (dx * dx + dz * dz > r2) continue;
+        this._wx[n] = w.x[i];
+        this._wy[n] = w.y[i];
+        this._wz[n] = w.z[i];
+        const sp = moving ? w.v[i] : 0;
+        this._wvx[n] = moving ? w.hx[i] * sp : 0;
+        this._wvz[n] = moving ? w.hz[i] * sp : 0;
+        n++;
+      }
+    }
+    this._wn = n;
+  }
+
+  /**
+   * Room in front of the bonnet up to the nearest walker on the carriageway who is in the car's path, or will
+   * have walked into it by the time the car has passed where they are (Infinity: nobody): the last guard, by
+   * where people really are and where they are heading, behind the rules of the crossings.
+   */
+  _walkerGap(c, v) {
+    const n = this._wn;
+    if (n === 0) return Infinity;
+    const far = Math.max(5, (v * v) / (2 * B_PEDS) + v * 0.5 + 3);
+    const half = c.W / 2 + 0.45;
+    const back = v < 3 ? -c.L : -0.3;
+    const hx = c.hx;
+    const hz = c.hz;
+    const X = this._wx;
+    const Z = this._wz;
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const dx = X[i] - c.fx;
+      const dz = Z[i] - c.fz;
+      const fwd = dx * hx + dz * hz;
+      if (fwd > far || fwd < back) continue;
+      const lat = dz * hx - dx * hz;
+      if (fwd < -0.3) {
+        // beside the body or against it: a driver who sees somebody squeeze past the wing stands still
+        if (Math.abs(this._wy[i] - c.fy) > 2.2) continue;
+        if (lat > half || lat < -half) {
+          const lat2 = lat + (this._wvz[i] * hx - this._wvx[i] * hz) * 1.2;
+          if ((lat2 > half && lat > 0) || (lat2 < -half && lat < 0)) continue;
+        }
+        return 0;
+      }
+      if (lat > half || lat < -half) {
+        // beside the path: do they walk into it before the car is past?
+        const t = Math.min(4, (fwd + c.L + 0.5) / (v > 1 ? v : 1));
+        const lat2 = lat + (this._wvz[i] * hx - this._wvx[i] * hz) * t;
+        if ((lat2 > half && lat > 0) || (lat2 < -half && lat < 0)) continue;
+      }
+      if (Math.abs(this._wy[i] - c.fy) > 2.2) continue;
+      if (fwd < best) best = fwd;
+    }
+    return best < Infinity ? Math.max(0, best - 0.8) : Infinity;
+  }
+
   _playerGap(c) {
     if (!this.playerOn) return Infinity;
     const dx = this.px - c.fx;
@@ -2025,6 +2379,8 @@ export class TrafficSim {
     if (!cur.onConn && cur.shift === 0 && c.laneT <= 0) {
       let want = c.wantLane;
       if (want < 0 && g.busLane(cur.de) && cur.lane === g.deLanes[cur.de] - 1 && c.turnSign <= 0 && g.carLanes(cur.de) > 0) want = g.carLanes(cur.de) - 1;
+      // on a call: along the middle of the street, past the queues of the kerb lanes
+      if (want < 0 && c.urgent && cur.lane > 0 && cur.next < 0 && cur.toEnd() > 90) want = cur.lane - 1;
       if (want >= 0 && want !== cur.lane) {
         const toEnd = cur.toEnd();
         const tl = cur.lane + (want > cur.lane ? 1 : -1);
@@ -2059,6 +2415,14 @@ export class TrafficSim {
       }
       hard = Math.min(hard, _lead.gap - 0.6);
     }
+    // the car ahead of an ambulance moves over to the right, where there is a lane to move to
+    if (c.urgent && lo !== undefined && lo !== null && lo.id === _lead.id && _lead.gap < URGENT_CLEAR && !cur.onConn && !lo.cur.onConn && lo.cur.de === cur.de && lo.cur.lane === cur.lane && !lo.urgent) {
+      if (lo.wantLane < 0 && lo.cur.shift === 0 && cur.lane + 1 < g.carLanes(cur.de) && lo.turnSign >= 0 && lo.cur.toEnd() > 25) {
+        lo.wantLane = cur.lane + 1;
+        lo.laneT = 0;
+        this.stats.madeWay++;
+      }
+    }
     const dStop = this._stopDistance(c);
     if (dStop < Infinity) {
       const as = aFree + this._idm(c, v, dStop + S0 * 0.75, 0);
@@ -2068,6 +2432,17 @@ export class TrafficSim {
         by = c.blockedBy;
       }
       hard = Math.min(hard, dStop);
+    }
+    // the barrier of a raised bridge
+    const gg = this._gateGap(c, v);
+    if (gg < Infinity) {
+      const ab = aFree + this._idm(c, v, gg + S0 * 0.75, 0);
+      if (ab < a) {
+        a = ab;
+        why = WHY.BRIDGE;
+        by = -1;
+      }
+      hard = Math.min(hard, gg);
     }
     // slow down for the turn ahead
     if (!cur.onConn && cur.next >= 0 && v > c.vTurn) {
@@ -2085,6 +2460,16 @@ export class TrafficSim {
         by = this._geoId;
       }
       hard = Math.min(hard, geo - 0.15);
+    }
+    const wg = this._walkerGap(c, v);
+    if (wg < Infinity) {
+      const aw = aFree + this._idm(c, v, wg + S0 * 0.5, 0);
+      if (aw < a) {
+        a = aw;
+        why = WHY.PEDS;
+        by = -1;
+      }
+      hard = Math.min(hard, wg);
     }
     const pg = this._playerGap(c);
     if (pg < Infinity) {
@@ -2126,7 +2511,8 @@ export class TrafficSim {
     if (v2 < 2.5) c.stall += dt;
     else c.stall = 0;
     if (v2 < 0.3) {
-      c.wait += dt;
+      // (waiting for a bridge to come down is no being stuck)
+      if (c.gateQ < 0) c.wait += dt;
       if (!cur.onConn && cur.toStop() < 3) c.stoppedAt = cur.de;
     } else c.wait = 0;
     const prevYaw = c.yaw;
@@ -2218,13 +2604,28 @@ export class TrafficSim {
     this.time += dt;
     if (this.g.edgeCount === 0) return;
     this._occBudget = OCC_PER_STEP;
+    // somebody on a call now and then (rarely at night; never two at once)
+    if (this.urgent && !this._urgentDue) {
+      this._urgentT -= dt * (this.hour >= 6 && this.hour < 23.5 ? 1 : 0.33) * Math.min(1, this.density);
+      if (this._urgentT <= 0) this._urgentDue = true;
+    }
     // the area and the target, a few times a second
     this._clockT -= dt;
     const moved = Math.hypot(this.cx - this._areaX, this.cz - this._areaZ);
+    // how fast the player moves (a jump is an arrival, not a speed)
+    const hop = Math.hypot(this.cx - this._moveX, this.cz - this._moveZ);
+    this._moveX = this.cx;
+    this._moveZ = this.cz;
+    if (hop < 60) this._moveV += (hop / dt - this._moveV) * Math.min(1, dt * 3);
+    if (this._moveV > FAST_V || hop >= 60) this._fastT = 2;
+    else if (this._fastT > 0) this._fastT -= dt;
     if (moved > 30 || this._areaR !== this.radius || this._clockT <= 0 || this._initial) {
-      if (moved > 30 || this._areaR !== this.radius || this._initial) this._refreshArea();
+      const refresh = moved > 30 || this._areaR !== this.radius || this._initial;
+      if (refresh) this._refreshArea();
       this._updateTarget();
       this._clockT = 0.5;
+      // flying fast: the stretches that have just come near get their cars at once
+      if (refresh && !this._initial && this._fastT > 0 && this.feed) this._fillNear(this.density, true);
     }
     if (this._initial) {
       // a fresh area: drop what is far away and what stands near the player, put the cars of the stretches near
@@ -2235,6 +2636,7 @@ export class TrafficSim {
         if (d > this.effRadius * 1.2 || d < NEAR_R + 30) this._remove(i);
       }
       this._fillNear(this.density);
+      this._fillQueues();
       this._skipNear = true;
       let tries = 0;
       while (this.cars.length < this.target && tries < this.target * 6) {
@@ -2247,6 +2649,7 @@ export class TrafficSim {
       this._census(0.05);
     }
     this._hashCars();
+    this._gatherWalkers();
     for (let i = 0; i < this.cars.length; i++) this._drive(this.cars[i], dt);
     // despawn: far away, leaving the city, stuck; never in sight
     let stuck = 0;

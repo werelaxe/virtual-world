@@ -170,48 +170,161 @@ windows near, flat windows mid, shader windows far. Returns `{ top, wallTop, lev
 
 ### 3.7 Sculpture (kit/sculpture.js)
 
-**Figures.** `figure({ h, pose, detail, female, child, build, robe, mantle, cloak, fur, hair, beard, headdress,
-helmet, halo, wings, holdR, holdL, support, seat, plinth, seed, finish })` → `{ handR, handL, head, top }`.
-The full option list is the JSDoc of `figure` (kit/sculpture.js); the code is in kit/figure/ (`body.js` the
-skeleton, lofted torso and limbs, face, hands, feet and hair; `drapery.js` the clothes; `attributes.js` what the
-hands hold; `mesh.js` the lofting helpers). Look at `npm run lm -- sculpture-demo`: a catalogue of calls.
+**Figures.** `figure({ h, pose, detail, female, child, build, dress, robe, overfold, mantle, cloak, armor, coat,
+sleeves, face, hair, beard, moustache, headdress, halo, wings, holdR, holdL, support, seat, plinth, seed, finish })`
+→ `{ handR, handL, head, top }`. The full option list is the JSDoc of `figure` (kit/figure/api.js; `figure`, `bust`
+and `wings` in kit/sculpture.js only delegate to it). The code is in kit/figure/: `api.js` what the kit calls and
+the poses, `index.js` the assembly of a figure, `body.js` the skeleton, builds, torso, limbs, hands, feet and
+headdresses, `head.js` the carved face, `hair.js` hair, wigs and beards, `drapery.js` the fold system (gown, mantle,
+cloak, coat), `garments.js` the wardrobe (`GARMENTS`) and its parts (overfold, cuirass, collar, lapels, cuffs, jabot,
+epaulettes), `attributes.js` what the hands hold, `mesh.js` the lofting helpers. Look at `npm run lm -- sculpture-demo`:
+a catalogue of calls (a row of twelve figures of different sex, age, dress and pose, a back row, a row of every
+attribute and headdress, eight heads at colossal size).
 
-- Body: an eight-head canon, smooth lofted torso and limbs (pecs, ribs, abdomen, spine on a nude), a face with
-  sockets, nose, lips and ears, hands with grouped fingers, feet with toes or sandals. `female`, `child` (a
-  putto), `build: 'heroic' | 'slender'`.
-- Pose: a name from `k.POSES` — `stand contrapposto allegory handOnBreast holdHip holdChest raiseArm
+```js
+// a baroque garden marble: the wet gown shows the legs, a swag of mantle flies on the left, a full horn
+g.figure({ h: 1.95, female: true, pose: 'abundance', detail: 'high', face: 'baroque', hair: { style: 'knot', locks: 2 },
+  robe: { kind: 'long', cling: 1, deep: 1.25 }, mantle: { wrap: 'swag', over: 'L', fly: 1, cling: 1, folds: 14 },
+  sleeves: false, sandals: true, headdress: 'feathers', holdR: 'cornucopia', seed: 3 });
+// a bronze emperor of the 18th century, his own profile
+g.figure({ h: 3.2, pose: 'command', detail: 'high', dress: 'cuirass', cloak: { style: 'ermine' }, hair: 'curls',
+  headdress: 'wreath', face: { type: 'portrait', noseHook: 0.5, jawSq: 0.7, chin: 1.2, cheeks: 0.5 }, holdL: 'sceptre' });
+// a fabulist of the 1850s, seated; a general of 1812
+g.figure({ h: 2.6, pose: 'seated', seat: 'rock', detail: 'high', dress: 'frock', build: 'stout', face: 'mature', hair: 'short', holdL: { type: 'book', open: true } });
+g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'balding', beard: 'sideburns', holdR: 'scroll' });
+```
+
+- Body: an eight-head canon with muscles (pectorals, the arch of the ribs, the abdomen, the blades and the
+  groove of the spine; deltoid, biceps, forearm; thigh, knee cap, calf, ankle bones), collar bones, hands whose
+  fingers close on what they hold (`handR` / `handL`: `'open' | 'hold' | 'fist' | 'point' | 'breast' | 'flat' |
+  'up'`), feet with five toes, sandals with straps (`sandals`), shoes or `boots`. `female`, `child` (a putto), and
+  `build`: `'normal' | 'heroic' | 'slender' | 'youth' | 'full' | 'stout' | 'old'` or the numbers of `BUILDS`
+  (body.js): `{ type: 'stout', belly: 0.6, limb: 1.2 }`.
+- Pose: a name from `k.POSES` — `stand contrapposto allegory abundance handOnBreast holdHip holdChest raiseArm
   leanColumn seated striding pointUp blessing orant atlas stride victory trumpet ride command sit drive` — or
-  `{ base, armR: [raise, out, elbow] | { to, pole, hand }, legR: [forward, knee, out], lean, twist, bow, look,
-  contra, hips, shoulders, weight }`. Contrapposto follows from the legs (the straight leg carries the weight).
-- Clothes: `robe: 'long'` (the default: a chiton to the feet, folds breaking over them, girdled high),
-  `'short'` (a belted tunic), `'none'` (nude), `'coat'` (19th-century coat, trousers, shoes; `fur: true` for a
-  fur collar and edges, Krylov); `mantle: true | 'L' | 'R' | { over, hem, cascade }` (a himation across the body
-  with a pleated cascade; with `robe: 'none'` a half-draped figure); `cloak` (a monument's cloak).
-- Head: `hair: 'bun' | 'parted' | 'curls' | 'short' | 'locks' | 'long' | 'bald'`, `beard: true | 'short' |
-  'long'`, `headdress: 'diadem' | 'wreath' | 'feathers' | 'helmet' | 'crown' | 'veil' | 'cap'`, `halo`, `wings`.
+  `{ base, armR: [raise, out, elbow] | { to, pole, hand }, legR: [forward, knee, out], lean, twist, bow, look, tilt,
+  contra, hips, shoulders, weight }`. Weight on one leg follows from the knees: the straight leg carries it, its
+  hip rises and swings out, the shoulders answer, the head comes back over the foot. `tilt` inclines the head to
+  the figure's left shoulder.
+- Face (`face`: a name or `{ type, ...numbers }`; head.js `FACE`): `'classical'` (the default: the straight Greek
+  profile), `'baroque'` (round, heavy lids, a small full mouth: the garden marbles), `'youth'`, `'mature'`,
+  `'old'` (sunken cheeks, furrows), `'matron'`, `'child'`, `'portrait'` (a natural nose, drilled pupils). A
+  portrait head takes the sitter's numbers over a type: `noseHook`, `noseProj`, `noseTip`, `noseW`, `brow`,
+  `forehead`, `chin`, `cleft`, `jawSq`, `jawW`, `doubleChin`, `jowls`, `cheeks`, `cheekbone`, `nasolabial`, `lips`,
+  `mouthW`, `smile`, `eyeOpen`, `eyeDepth`, `lid`, `bags`, `wrinkles` (1 = the classical value, or 0 where the
+  classical face has none: see `FACE` and `faceShape` in head.js). A woman's face is softer by itself. The head is carved in full at
+  `'medium'` and `'high'`; at `'low'` it is a head with brow, nose and chin, enough for an attic.
+- Hair (`hair`: a name or `{ style, locks }`; hair.js `HAIR`): men `'short' | 'curls' | 'balding' | 'queue'`,
+  women `'parted' | 'bun' | 'knot'` (an antique knot high on the back of the head) `| 'topknot' | 'roll' | 'locks' |
+  'long'`, wigs `'wig'` (rows of side curls and a queue with a bow) and `'allonge'` (full-bottomed, to the
+  shoulders), `'bald'`. `locks: 2` lets curls fall on the shoulders. `beard`: `true | 'short' | 'long' | 'forked'
+  | 'full' | 'goatee' | 'sideburns'`; `moustache: true`. All of it is carved masses of locks over the skull, not
+  a cap.
+- Clothes. `dress` names a whole garment (garments.js `GARMENTS`), any option beside it overrides a part:
+  `'nude' | 'chiton' | 'tunic' | 'peplos' (overfold, bare arms) | 'wet' | 'himation' | 'philosopher' (a mantle on
+  the bare body) | 'hipMantle' (Venus, a river god) | 'toga' | 'chlamys' | 'cuirass' (muscle cuirass, pteryges,
+  tunic, sandals) | 'frock' | 'uniform' (standing collar, epaulettes, boots) | 'justaucorps' (the 18th century:
+  full skirts, big cuffs, jabot, breeches, buckled shoes) | 'greatcoat' (a uniform with a cape on the shoulders) |
+  'ermine' (a robe of state with an ermine cape) | 'cassock'`.
+- Folds. `robe: { kind: 'long' | 'short', cling, deep, folds, lean, blow, hem, seed }`: `cling` 0..1 pulls the
+  cloth to the body (it lies taut on the knee, thigh and breast that push it out and gathers in tubes between:
+  wet drapery), `deep` scales the depth of the valleys (1; 1.3 is baroque), `folds` their number (14), `lean` how
+  far the crests hang over the valleys (0.75), `blow: { a, w, amount }` blows the hem out. `mantle: true | 'L' | 'R'
+  | { over, wrap, vol, hem, folds, deep, cling, twist, fly, arm, armTo, cascade }`: `wrap` is `'diagonal'` (a
+  himation: over one shoulder, across to the other hip), `'toga'`, `'hips'` or `'swag'` (slung low across the hips,
+  the hem slanting and flying on the `over` side); `fly` 0..1 blows the free end out, `arm: 'L' | 'R'` lays the
+  end over that forearm, `twist` winds the folds round the body. `cloak: true | { style: 'back' | 'chlamys' |
+  'cape' | 'ermine' | 'shoulder', to, fur, side, fly }` (`'shoulder'`: the end of a mantle thrown over one shoulder
+  and upper arm, falling to the hip; with `mantle: { wrap: 'swag' }` the baroque mantle that leaves the breast
+  free). A cloak that hangs free of the body is drawn with its inside (surfaces show from one side only). `overfold: true | { to, deep }` (a peplos), `armor: 'cuirass'`, `coat: { cut:
+  'frock' | 'uniform' | 'justaucorps', collar, cuffs, len, open }`, `fur`, `epaulettes`, `sash: 'R' | 'L'`, `star`,
+  `sleeves: false`. `seed` varies every fold.
+- Headdress: `'diadem' | 'wreath'` (laurel leaves in pairs) `| 'feathers'` (ostrich plumes) `| 'helmet' | 'crown' |
+  'veil' | 'cap'`; `halo`, `wings`.
 - Attributes (`holdR` / `holdL`, a name or `{ type, h, open, up, ground, ... }`): cross, staff, spear, banner,
-  trident, sword, shield, club, torch, trumpet, wreath, flowers, garland, cornucopia, branch, palm, scroll, book,
-  mirror, scales, sceptre, globe, lyre, mask, vessel, urn, jug, amphora, serpent, sickle, sheaf, lionskin, owl,
-  eagle, putto. `support: 'stump' | 'column'`, `seat: true | 'block' | 'rock'`.
-- Make statues differ: subject, pose, clothes, hair, headdress, attributes and `seed` (folds) per statue; the
-  `allegory` pose is one composition (horn of plenty at the hip, hand at the breast), not the default for all.
-- `bust({ h, socle, female, hair, beard, headdress, drape, clothed, look, detail })`: a bust on a round socle.
+  trident, sword, shield, club, torch, trumpet, wreath, flowers, garland, cornucopia (a ribbed horn with apples, a
+  pear, grapes over the lip, flowers, ears of wheat and vine leaves; `rise: 0.13` cradles it low by the hip), branch, palm, scroll, book, mirror, scales,
+  sceptre, globe, lyre, mask, vessel, urn, jug, amphora, serpent, sickle, sheaf, lionskin, owl, eagle, putto.
+  `support: 'stump' | 'column'`, `seat: true | 'block' | 'rock'`.
+- Make statues differ: subject, sex, age (`face`, `build`, `beard`), pose, dress and its fold numbers, hair,
+  headdress, attributes and `seed` per statue. `dress` alone gives one garment to everybody: nine women in one hip
+  wrap are nine calls with the same `mantle`.
+- `bust({ h, socle, female, face, hair, beard, moustache, headdress, build, drape, clothed, look, bow, tilt,
+  detail })`: a bust on a round socle with the same carved head.
 
-**Detail and budget.** `detail: 'low'` (the default, so attic, roof, chariot and relief figures stay as cheap
-as before: about 700–1 200 near, 300–500 mid, 36 far), `'medium'` (about 5 500 near), `'high'` (or `'full'`:
-7 000–13 500 near; a nude or a plain robe at the low end, a mantle, a beard and two attributes at the high end).
-The mid level of a high figure is the low figure (about 700–900); far is a 36-triangle silhouette. A busy model
-stays under the 300 000 near cap only with about 20 high figures, so: `'high'` for the statues people walk up to
-(a monument, the few at a garden's main alley), `'medium'` for rows of garden statues (Summer Garden), `'low'` for
-everything above eye level. A bust: low 500, medium about 1 600, high about 3 600.
+**Detail and budget.** Triangles near / mid / far of one figure:
+
+| `detail` | nude | gown | gown, mantle, horn | coat | bust |
+|---|---|---|---|---|---|
+| `'low'` (the default) | 830 / 400 / 36 | 700 / 310 / 36 | 910 / 390 / 36 | 950 / 430 / 36 | 510 / 250 / 76 |
+| `'medium'` | 4 000 | 5 000–5 250 | 7 900 | 5 500 | 3 150 |
+| `'high'` (or `'full'`) | 10 700 / 830 / 36 | 13 400–14 000 / 700 / 36 | 19 900 / 910 / 36 | 12 400 / 950 / 36 | 8 350 / 410 / 76 |
+
+The low step is what it was before the carving (a silhouette for attics, roofs, chariots and reliefs); the mid
+level of a high figure is the low figure and far is a 36-triangle silhouette, so a garden of ninety statues costs
+its carving only where the walker stands (the twelve Summer Garden groups: 60–160 thousand near each, 72 thousand
+mid and 5 700 far all together). Of a high figure the head is about 3 950, the hair 1 650–4 250, a gown 5 000,
+a mantle 3 000–5 400, a full horn 2 200, the feet 900–1 300. A busy model stays under the 300 000 near cap only
+with about 15 high figures, so: `'high'` for the statues people walk up to (a monument, a garden statue),
+`'medium'` for figures a storey up (the Admiralty nymphs), `'low'` for everything above that.
 
 **Materials.** `M.statueMarble` (warm white Carrara) and `M.statueBronze` (dark green-brown patina). The figure
 adds its own finish to the current material: cavity darkening in the folds, the eyes and under the chin, faint
 grey weathering on marble, worn highlights on bronze (`finish: false` turns it off). Figures in `M.marble` or
 `M.bronze` (older landmarks) keep their base colour and get the same finish.
 
-**Other sculpture.** `wings({ h, span, raise, sweep })`, `horse({ h, pose })` (`k.HORSE_POSES`: stand walk trot
-rear prance), `rider({ h, pose, rider })`, `lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`,
+**The horse** (kit/horse/: `anatomy.js` the proportions and builds, `rig.js` the skeleton and the poses, `body.js`
+`head.js` `hair.js` `tack.js` the carving, `api.js` what the kit calls). One horse for the whole city: `g.horse`,
+`g.rider`, the chariot teams, `fineHorse` (ext/isaac-admiralty) and `klodtHorse` (ext/nevsky/sculpt.js) all draw
+it. Look at `npm run lm -- horse-demo`: builds, poses, tack, levels and riders in two rows.
+
+```js
+const K = g.horse({ h: 3.2, build: 'parade', pose: 'pesade', detail: 'high', tail: 'ground', tack: { bridle: true, cloth: 'skin' } });
+const R = g.rider({ h: 3.2, pose: 'walk', detail: 'high', tack: true, rider: { detail: 'high', robe: 'coat', pose: 'ride' } });
+```
+
+- The horse stands on the origin facing +z, `h` metres at the withers (a living horse 1.6; a monument 2.5–4.5).
+  One smooth skin: barrel, withers, back, croup, shoulder, forearm, knee, cannon, fetlock, pastern and hoof; stifle,
+  gaskin, hock; a head with cheek, nostrils, lips, eyes under their arches and two ears; mane, forelock and tail.
+- `build`: `'parade'` (the default; Falconet, Rastrelli, the chariot teams), `'light'` (a dry thoroughbred: Klodt),
+  `'cob'` (massive, short-legged, feathered: Trubetskoy), or numbers over one of them: `{ base: 'light', neckThick:
+  1.3, crest: 0.03, quarters: 1.1, muscle: 1.7 }` is a Klodt stallion. The numbers (`legs bone hoof barrel belly chest
+  quarters neckLen neckThick crest head nose muscle feather arch tailSet`) are explained at `BUILDS` in anatomy.js.
+- `pose`: `'square' | 'stand' | 'brace' | 'walk' | 'trot' | 'prance' | 'levade' | 'pesade' | 'rear'`, or an object
+  over a `base`: `pitch` (degrees, nose up), `drop` (the body sunk onto bent hocks, in h), legs, `neck` (raised),
+  `arch` (crest rounded, poll brought over), `head` (the face from the vertical: 40 at rest, 0 on the bit), `turn`
+  (+ to the horse's left), `tilt`, `mouth` (degrees: 8 champing, 16–24 a rearing horse), `ears` (1 pricked … −1 laid
+  back), `flare`. `mouth ears earL earR flare turn` may also stand beside the pose as options of the horse.
+- Legs: a free foreleg is `[forearm, cannon, pastern]`, a free hind leg `[thigh, gaskin, cannon, pastern]`, degrees
+  from the plumb line (+ forward, `null` = as it falls). A standing leg is `{ z, y, tilt, toe, support }`: where the
+  sole is along the horse in h (0.345 in front and −0.38 behind when square); the body sinks until every standing
+  hoof reaches. `{ z: 0.45, y: 0.12, support: true }` stands on a rock 0.12 h high. The old two-number legs
+  (`HORSE_POSES`) still read: a leg whose old hoof touched the ground stands, the others keep their angles.
+- Rearing: `'levade'` (33°), `'pesade'` (36°, hocks deeply bent, hooves under the body: Falconet) and `'rear'` (44°,
+  forelegs striking out: Klodt). The hocks bend only when the hind hooves are given as standing legs well under the
+  body; the old two-number hind legs keep them nearly straight.
+- `mane: 'fall' | 'fly' | 'short' | false | { style, side, len }`, `forelock: false`, `tail: 'hang' | 'stream' |
+  'ground' | 'dock' | false | { style, lift, swing, len, to }`. A `'ground'` tail sweeps down behind the hind hooves
+  and lies on the ground (`to: [x, y, z]` in metres says where): the third support of a rearing bronze.
+- `tack: true` (bridle, cloth, girth) | `'bridle cloth saddle girth breast shoes'` | `{ bridle: true | { reins:
+  'neck' | false | [x, y, z] | [[left], [right]] }, cloth: 'cloth' | 'shabrack' | 'skin' | { kind, from, to, drop },
+  saddle, girth, breast, shoes }`. Reins end on the neck, at a point (a groom's or rider's fist) or nowhere.
+  `reins(g, K, to)` from kit/horse/api.js draws them later, when the hand is known only after the figure is drawn.
+- Returns key points in the caller's frame, metres: `seat` (= `saddle`), `seatWidth`, `withers`, `croup`,
+  `tailRoot`, `chest`, `shoulders` [L, R], `girth` { top, bottom, left, right }, `poll` (= `head`), `forehead`,
+  `nose`, `mouth`, `chin`, `throat`, `bit` [L, R], `eyes`, `headDir` / `headUp` / `headSide`, `backDir`, `up`,
+  `hoof` { FL, FR, HL, HR: { sole, fetlock, toe, planted } }, `tail` { root, end }, `pitch`, `h`, and functions
+  `body(x, y, z)` (a point given in the standing horse's own h units, carried into the pose: for harness, a hand on
+  the neck, a cloth), `surface(u, a)`, `headPoint(l, d, x)`, `section(z)`.
+- `rider({ ...horse options, rider: { figure options }, reins: 'L' | 'R' | 'neck' | false })` seats a figure on the
+  back: the thighs round the barrel, the feet at the girth, the rein hand holding the reins if the horse is bridled.
+  Returns `{ horse: <key points>, rider: { handR, handL, head, top } }`.
+- Levels and budget, triangles near / mid / far: `detail: 'low'` (the default) 1 014 / 414 / 60; `'medium'` about
+  2 700 / 414 / 60; `'high'` (or `'full'`) about 7 700 / 1 014 / 60. Full tack adds 360, 780 and 1 900. A rider with
+  a figure of the same detail: 1 840 / 800 / 96, 7 600 / 800 / 96 and 20 100–24 800 / 1 840–2 230 / 96. `'high'`
+  for a monument people walk up to, `'medium'` on a pedestal above head height, `'low'` for attics and chariots.
+
+**Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`,
 `sphinx({ l, crown })`, `griffin({ h, wingMat })`, `eagle({ h, heads: 1|2|3, crown, spread })`,
 `vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`, `wreath({ r, thick })`, `garland(g, a, b, sag, r)`,
 `trophy({ h })`, `quadriga({ h, horses, figure, attendants })`, `relief({ w, h, x, y, z, figures, seed, frame,

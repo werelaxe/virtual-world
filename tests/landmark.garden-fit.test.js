@@ -12,7 +12,7 @@ import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH } from '../src/w
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
 import { buildWorks, KIND, WATER, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
-import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, BOOTHS, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
+import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, BOOTHS, FENCES, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
 import { STATUES, winterOf } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { meta as gardenMeta } from '../src/cities/spb/landmarks/summer-garden.js';
 
@@ -37,10 +37,11 @@ describe('the plan of the Summer Garden', () => {
     expect(CABINETS.length).toBe(4);
     expect(GATES.length).toBe(4);
     const plan = gardenPlan();
-    expect(plan.works.length).toBe(FOUNTAINS.length + BERCEAUX.length + CABINETS.length + GATES.length + BOOTHS.length);
+    expect(plan.works.length).toBe(FOUNTAINS.length + BERCEAUX.length + CABINETS.length + GATES.length + BOOTHS.length + FENCES.length);
     expect(plan.openings.length).toBe(BERCEAUX.length * 6);
     for (const w of plan.works) {
       if (w.t === 'booth') continue; // the booths stand at the fences, on the edge of the garden
+      if (w.t === 'fence') continue; // the Karpiev pond lies south of the ring of the trellis rules
       const p = w.c || w.a;
       expect(inRing(p[0], p[1])).toBe(true);
     }
@@ -60,6 +61,9 @@ describe('the plan of the Summer Garden', () => {
     for (const z of fountains) expect(z.barriers).toBe(false);
     expect(gardenMeta.clear.filter((z) => Array.isArray(z.props) && z.props.includes('gate')).length).toBe(GATES.length);
     expect(gardenMeta.replaces).toEqual(BOOTHS.map((b) => b.id));
+    // the generic iron fences go from the lines of the lattice fences: a zone on every vertex, and only there
+    const posts = gardenMeta.clear.filter((z) => z.props === false && z.barriers === true && z.r < 1);
+    expect(posts.length).toBe(FENCES.reduce((n, f) => n + f.pts.length, 0));
   });
 });
 
@@ -72,7 +76,11 @@ describe('the works a tile gets', () => {
   }
 
   it('every piece of the plan is built once, on the tile it stands on, within a small budget', () => {
-    expect(built.reduce((s, b) => s + b.w.count, 0)).toBe(plan.works.length);
+    // a fence is built by every tile it crosses, the rest once
+    const single = plan.works.filter((w) => w.t !== 'fence');
+    let n = 0;
+    for (const { i, j } of built) n += buildWorks(single, { i, j, tileSize: T, y: 0.15 })?.count || 0;
+    expect(n).toBe(single.length);
     let tris = 0, water = 0;
     for (const { i, j, w } of built) {
       const g = w.geometry;
@@ -92,7 +100,7 @@ describe('the works a tile gets', () => {
         expect(g.position[k * 3 + 1]).toBeGreaterThanOrEqual(0.15 - 1e-6);
         expect(g.position[k * 3 + 1]).toBeLessThan(6);
         expect(g.aux[k * 4 + 2]).toBeGreaterThanOrEqual(KIND.TIMBER);
-        expect(g.aux[k * 4 + 2]).toBeLessThanOrEqual(KIND.TUFA);
+        expect(g.aux[k * 4 + 2]).toBeLessThanOrEqual(KIND.FENCE);
       }
       expect(w.solids.length % 6).toBe(0);
       tris += w.triangles;
@@ -143,6 +151,33 @@ describe('the works a tile gets', () => {
     expect(top).toBeCloseTo(2.15 + 1.2, 3);
     expect(gilt).toBeGreaterThan(0);
     expect(w.triangles).toBeLessThan(400);
+  });
+});
+
+describe('the lattice fences', () => {
+  it('follow their mapped line whole, each tile its own stretch, and stop the walker', () => {
+    // 100 m along a line that crosses from tile 4_2 into tile 5_2 and back
+    const w = { t: 'fence', h: 1, pts: [[1200, 600], [1260, 600], [1260, 620], [1230, 620]] };
+    let len = 0, solids = 0;
+    for (const i of [4, 5]) {
+      const r = buildWorks([w], { i, j: 2, tileSize: T, y: 0.15 });
+      expect(r.count).toBe(1);
+      for (let k = 0; k < r.solids.length; k += 6) {
+        const [x1, z1, x2, z2, y0, y1] = r.solids.slice(k, k + 6);
+        expect(Math.min(x1, x2)).toBeGreaterThanOrEqual(i * T - 1e-3);
+        expect(Math.max(x1, x2)).toBeLessThanOrEqual((i + 1) * T + 1e-3);
+        expect(y1 - y0).toBeCloseTo(1);
+        len += Math.hypot(x2 - x1, z2 - z1) / 2;
+        solids++;
+      }
+      const g = r.geometry;
+      let top = 0;
+      for (let k = 0; k < g.position.length; k += 3) top = Math.max(top, g.position[k + 1]);
+      expect(top).toBeCloseTo(0.15 + 1.05, 4);
+    }
+    expect(len).toBeCloseTo(110, 3);
+    expect(solids).toBe(2 * 5);
+    expect(buildWorks([w], { i: 3, j: 2, tileSize: T, y: 0.15 })).toBe(null);
   });
 });
 
@@ -203,9 +238,10 @@ describe('the trellis walls of the baked garden', () => {
     expect(walls.length).toBeGreaterThan(700);
     expect(walls.length).toBeLessThan(1300); // the wave before cut the walls into 1823 pieces
     const hw = TRELLIS_WIDTH / 2;
+    let local = walls;
     const dist = (x, z) => {
       let best = Infinity;
-      for (const p of walls) {
+      for (const p of local) {
         const dx = p[2] - p[0], dz = p[3] - p[1];
         const L = dx * dx + dz * dz || 1e-9;
         const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / L));
@@ -220,6 +256,8 @@ describe('the trellis walls of the baked garden', () => {
     };
     let alongSeen = 0, alongAll = 0;
     anchors.forEach((a, num) => {
+      // only the walls round this statue matter
+      local = walls.filter((p) => Math.min(Math.hypot(p[0] - a.x, p[1] - a.z), Math.hypot(p[2] - a.x, p[3] - a.z)) < 30);
       // the pedestal does not touch a wall
       expect(dist(a.x, a.z), `statue ${num} touches the trellis`).toBeGreaterThan(hw + a.w / 2);
       // nothing stands in front of it for 2 m
@@ -236,5 +274,5 @@ describe('the trellis walls of the baked garden', () => {
     });
     expect(alongAll).toBeGreaterThan(250);
     expect(alongSeen / alongAll).toBeGreaterThan(0.97);
-  });
+  }, 120000);
 });

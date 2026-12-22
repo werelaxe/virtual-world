@@ -30,11 +30,11 @@ export const PART = Object.freeze({ trunk: 0, FL: 1, FR: 2, HL: 3, HR: 4, head: 
  */
 export const BUILDS = Object.freeze({
   /** A light, dry Arab or thoroughbred: Klodt's horses on the Anichkov Bridge. */
-  light: { legs: 1.03, bone: 0.9, hoof: 0.94, barrel: 0.93, belly: -0.008, chest: 0.94, quarters: 0.96, neckLen: 1.06, neckThick: 0.9, crest: 0.004, head: 0.95, nose: -0.01, muscle: 0.95, feather: 0, arch: 6, tailSet: 22 },
+  light: { legs: 1.03, bone: 0.9, hoof: 0.94, barrel: 0.93, belly: -0.008, chest: 0.94, quarters: 0.96, neckLen: 1.06, neckThick: 0.9, crest: 0.004, head: 0.95, nose: -0.01, muscle: 1.25, feather: 0, arch: 6, tailSet: 22 },
   /** A heavy parade horse of the Baroque riding school: Falconet's, Rastrelli's, the chariot teams. */
-  parade: { legs: 1.0, bone: 1.06, hoof: 1.04, barrel: 1.05, belly: 0.008, chest: 1.06, quarters: 1.06, neckLen: 1.0, neckThick: 1.14, crest: 0.024, head: 1.0, nose: 0.008, muscle: 1.2, feather: 0.2, arch: 14, tailSet: 10 },
+  parade: { legs: 1.0, bone: 1.06, hoof: 1.04, barrel: 1.05, belly: 0.008, chest: 1.06, quarters: 1.06, neckLen: 1.0, neckThick: 1.14, crest: 0.024, head: 1.0, nose: 0.008, muscle: 1.45, feather: 0.2, arch: 14, tailSet: 10 },
   /** A massive short-legged draught cob: Trubetskoy's horse under Alexander III. */
-  cob: { legs: 0.9, bone: 1.32, hoof: 1.28, barrel: 1.2, belly: 0.03, chest: 1.2, quarters: 1.17, neckLen: 0.88, neckThick: 1.34, crest: 0.03, head: 1.1, nose: 0.012, muscle: 1.3, feather: 0.7, arch: 8, tailSet: 0 },
+  cob: { legs: 0.9, bone: 1.32, hoof: 1.28, barrel: 1.2, belly: 0.03, chest: 1.2, quarters: 1.17, neckLen: 0.88, neckThick: 1.34, crest: 0.03, head: 1.1, nose: 0.012, muscle: 1.45, feather: 0.7, arch: 8, tailSet: 0 },
 });
 /** `heavy` is the parade horse. */
 export const BUILD_ALIASES = Object.freeze({ heavy: 'parade', arab: 'light', thoroughbred: 'light', draught: 'cob', draft: 'cob' });
@@ -110,9 +110,9 @@ const FORE = [
 const HIND = [
   [0.66, -0.325, 0.16, 0.1, 0.08, 2.1],
   [0.6, -0.3225, 0.1575, 0.1, 0.072, 2.1], // stifle in front, the hamstrings behind
-  [0.55, -0.334, 0.129, 0.1, 0.062, 2.1],
-  [0.5, -0.355, 0.09, 0.1, 0.05, 2.1], // gaskin
-  [0.45, -0.386, 0.056, 0.099, 0.039, 2.1], // the tendon above the hock
+  [0.55, -0.334, 0.133, 0.1, 0.064, 2.1],
+  [0.5, -0.355, 0.099, 0.1, 0.055, 2.1], // gaskin
+  [0.45, -0.386, 0.064, 0.099, 0.043, 2.1], // the tendon above the hock
   [0.425, -0.4235, 0.0585, 0.098, 0.034, 2.2], // point of the hock
   [0.4, -0.4265, 0.0485, 0.098, 0.035, 2.5], // hock
   [0.37, -0.424, 0.036, 0.098, 0.032, 2.5],

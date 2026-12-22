@@ -111,9 +111,11 @@ export const hidesEars = (hs) => !!hs && (hs.st.sideRolls > 0 || hs.st.back || h
 function cap(g, F, hf, R, st, seed) {
   const hi = R.r >= 3;
   const rnd = prng(seed);
-  const half = Math.max(5, Math.round(st.n * (hi ? 0.5 : 0.3)));
+  // strands and rings by level: the high level keeps every lock that reads from three metres, not every one
+  // of the style table (a head of hair is the second dearest part of a figure after the face)
+  const half = Math.max(5, Math.round(st.n * (hi ? (st.curl ? 0.5 : 0.41) : 0.25)));
   const per = hi ? 3 : 2;
-  const V = Math.max(4, Math.round((st.rings || 10) * (hi ? 1 : 0.6)));
+  const V = Math.max(4, Math.round((st.rings || 10) * (hi ? (st.curl ? 0.92 : 0.84) : 0.5)));
   const line = LINES[st.line] || LINES.male;
   const lineY = (th) => tab(LINE_RAD, line, Math.abs(th));
   // the strands of one side from the front (0) to the back (PI), mirrored on the other side

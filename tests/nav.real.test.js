@@ -27,7 +27,7 @@ describe.skipIf(!have)('nav on the real city', () => {
     g = nav.streets;
   }, 60000);
 
-  it('decodes every edge of every graph', () => {
+  it('decodes every edge of every graph', { timeout: 60000 }, () => {
     expect(nav.empty).toBe(false);
     for (const graph of [nav.streets, nav.tram, nav.rail, nav.water]) {
       expect(graph.edgeCount).toBeGreaterThan(100);

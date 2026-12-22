@@ -219,7 +219,9 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     }
     const day = makeCrowd(59.9305, 30.3445, 18, 340).crowd;
     for (let s = 0; s < 60; s++) day.update(1 / 30);
-    expect(a.stats().expected).toBeLessThan(day.stats().expected * 0.4);
+    // the walkers thin out at night; the smokers outside the bars of Rubinsteina (life.md 6.5: 3-8 a bar at
+    // night, tests/people.scenes.test.js) are counted apart, with the fixed places
+    expect(a.expected).toBeLessThan(day.expected * 0.4);
   }, 60000);
 
   it('leans on the Fontanka railings facing the water on a warm evening, not on a winter one', () => {

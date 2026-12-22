@@ -1129,9 +1129,13 @@ Canal); the vegetation system builds it per tile (`src/world/vegetation/treillag
 | Crown fountain, Aviary, Red garden | 95.4, −87.8; 52.6, −111.0; −0.3, −296.6 | white stepped basin with a ring of jets; dark round basin, one jet; plain grey basin, one jet | place [M], look of the last two [E] |
 | season of the fountains | all eight | water and jets 1 May – 15 October (days 121–288); dry for a week either side; boarded over with planks, a case round the middle piece, 24 October – 21 April, with the statues' cases | dates [S: the statues' calendar above], look [E] |
 | booths | at the gates of the Neva fence and four more | the mapped 2.3 m huts are dark-green plank booths under a pyramid roof | place [M], look [E] |
+| low lattice fences | the mapped fence lines round the Karpiev pond (276 m) and the Menagerie pond (103 m); the two sides of the Aviary bosquet | green diamond lattice 1 m high between posts under a square rail (1.6 m at the Aviary), in place of the generic iron fences | lines [M], look [S: photo of the Karpiev pond], sizes [E] |
+| Coffee House | `summer-garden-coffee-house.js`, outline [M] 21.3 × 12.2 m, the middle 10 m stepping out 1.05 m | yellow `#E9C55C`, white trim, red-brown joinery; three round-headed glazed doors in the middle of each long front, an aediculed window in each end bay, a frieze of wreaths and garlands, a low attic with a relief, a flat grey-green dome | look [S: photo], heights and the short ends [E] |
+| Tea House | `summer-garden-tea-house.js`, outline [M] 16.0 × 13.2 m | two boarded rooms under one gabled roof, joined by an open gallery of four Doric columns to each front; boards pale ochre, order white | **no photograph was reachable**: all of it [E] but the size |
 
-Not built yet: the Coffee House, the Tea House and the Dovecote are still generic houses; the low lattice fences
-of the Karpiev and Menagerie ponds are drawn by the barriers system as iron fences.
+Not built yet: the Dovecote, the houses of the Aviary and the Small Orangery are still generic houses; the stone
+kerb of the Karpiev pond is not drawn; the Nereid of the Cross promenade is a plain stand-in figure on the
+fountain's rock, not a carved statue.
 
 **Must get right.** (1) The Neva fence: black-and-gold lace between granite columns with vases. (2) White statues
 in green shade along straight alleys. (3) It is a garden of straight lines, not a park. (4) The small yellow

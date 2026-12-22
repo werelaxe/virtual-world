@@ -627,6 +627,52 @@ export function pickMovingVehicle(rng, opts = {}) {
 }
 
 /**
+ * An ambulance (2 in 3) or a patrol car on a call: light bar flashing (life.md §3.3: an ambulance passes a
+ * tier B point with its siren every 15-25 min by day).
+ * @param {import('../../core/rng.js').Rng} rng
+ * @param {{dayOfYear?: number, wetness?: number}} [opts]
+ * @returns {VehicleLook}
+ */
+export function pickUrgentVehicle(rng, opts = {}) {
+  const look = { type: 0, colour: 0xf1f2f0, accent: 0, livery: LIVERY.NONE, metallic: false, dirt: 0, beacon: true };
+  if (rng.next() < 0.67) {
+    look.type = BODY_INDEX.ambulance;
+    if (rng.next() < 0.15) look.colour = LIVERY_COLOURS.ambulanceYellow;
+    look.livery = LIVERY.AMBULANCE;
+    look.accent = LIVERY_COLOURS.ambulanceRed;
+  } else {
+    look.type = BODY_INDEX.police;
+    look.livery = LIVERY.POLICE;
+    look.accent = LIVERY_COLOURS.police;
+  }
+  look.dirt = pickDirt(rng, opts.dayOfYear || 172, opts.wetness || 0);
+  return look;
+}
+
+/**
+ * A taxi waiting on a rank (by a station, on a square): parked, the roof lamp lit.
+ * @param {import('../../core/rng.js').Rng} rng
+ * @param {{dayOfYear?: number}} [opts]
+ * @returns {VehicleLook}
+ */
+export function pickRankTaxi(rng, opts = {}) {
+  const look = { type: 0, colour: 0xf1f2f0, accent: LIVERY_COLOURS.taxiStripe, livery: LIVERY.TAXI_CITY, metallic: false, dirt: 0, beacon: false };
+  look.type = rng.next() < 0.7 ? BODY_INDEX.taxi : BODY_INDEX.taxix;
+  const l = rng.next();
+  if (l >= 0.5 && l < 0.65) {
+    look.livery = LIVERY.TAXI_YELLOW;
+    look.colour = LIVERY_COLOURS.taxiYellow;
+    look.accent = 0;
+  } else if (l >= 0.65) {
+    look.livery = LIVERY.TAXI_STICKER;
+    look.colour = pickColour(rng, 'sedan');
+    look.metallic = rng.next() < 0.7;
+  }
+  look.dirt = pickDirt(rng, opts.dayOfYear || 172, 0);
+  return look;
+}
+
+/**
  * Choose a parked vehicle (the same mix without taxis and service vehicles; 1 in 30 is a car-sharing car on
  * tier B and C streets, life.md §3.3).
  * @param {import('../../core/rng.js').Rng} rng

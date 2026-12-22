@@ -269,9 +269,9 @@ function drawLeg(g, F, S, R, kind, side, o) {
     const push = (p, row, kk) => st.push({ p, w: row[1] * u * k * kk, up: row[2] * u * k * kk, lo: row[3] * u * k * kk, e: kk < 1 ? 1 : row[4], x: [1, 0, 0] });
     const inside = table.filter((row) => row[0] >= a - 1e-6 && row[0] <= b + 1e-6);
     // a rounded end at a cut (and at the hip): two shrinking sections beyond the joint
-    const round = (row, e, dirSign) => {
+    const round = (row, e, dirSign, deep = 1) => {
       const r = Math.max(row[2], row[3]) * u * k;
-      const list = [[0.45, 0.88], [0.85, 0.55]].map(([d, kk]) => [madd(e.p, e.t, dirSign * d * r), kk]);
+      const list = [[0.45, 0.88], [0.85, 0.55]].map(([d, kk]) => [madd(e.p, e.t, dirSign * d * r * deep), kk]);
       if (dirSign < 0) list.reverse();
       for (const [p, kk] of list) push(p, row, kk);
       return r;
@@ -279,7 +279,8 @@ function drawLeg(g, F, S, R, kind, side, o) {
     let capStart = 0.02 * u, capEnd = 0;
     capStart = round(inside[0], at(a), -1) * 0.2;
     for (const row of inside) push(at(row[0]).p, row, 1);
-    if (b < n) capEnd = round(inside[inside.length - 1], at(b), 1) * 0.2;
+    // the wrist is closed too, inside the paw: a heavy leg (`brawn`) is thicker than the paw that covers its end
+    capEnd = round(inside[inside.length - 1], at(b), 1, b < n ? 1 : 0.5) * 0.2;
     const loft = new Loft(st);
     const share = (b - a) / n;
     const { rows } = loft.rows({ ns: Math.max(4, Math.round(R.k(R.legN, 5) * (0.25 + 0.75 * share))), nphi, capStart, capEnd });
@@ -375,7 +376,8 @@ function drawTail(g, F, S, R, o) {
  * Draw the body of a big cat (trunk, legs, paws, tail, the ball) for the skeleton `S`. The head and the mane are
  * drawn by the caller (kit/beast/index.js), which knows what kind of beast this is. `o`: `lean` (0..1, how far
  * the ribs show), `brawn` (leg thickness), `pawF` / `pawH` (options of the paws: `size`, `fwd`, `up`, `ground`),
- * `tail: false`, `tuft: false`, `forelegs: false` (a sphinx with arms of its own).
+ * `tail: false`, `tuft: false`, `forelegs: false` (a sphinx with arms of its own), `orb: false` (the ball under
+ * the raised paw is not drawn: the caller puts something else there).
  */
 export function drawBody(g, F, S, R, o = {}) {
   drawTrunk(g, F, S, R, o);
@@ -397,7 +399,7 @@ export function drawBody(g, F, S, R, o = {}) {
     drawLeg(g, F, S, R, 'H', side, o);
     drawPaw(g, F, S, R, 'H', side, o.pawH);
   }
-  if (S.ball) blob(g, F, S.ball.c, [S.ball.r, S.ball.r, S.ball.r], { seg: R.r >= 3 ? 20 : R.r === 2 ? 14 : 8, rings: R.r >= 3 ? 12 : R.r === 2 ? 8 : 5 });
+  if (S.ball && o.orb !== false) blob(g, F, S.ball.c, [S.ball.r, S.ball.r, S.ball.r], { seg: R.r >= 3 ? 20 : R.r === 2 ? 14 : 8, rings: R.r >= 3 ? 12 : R.r === 2 ? 8 : 5 });
   if (o.tail !== false) drawTail(g, F, S, R, o);
 }
 

@@ -21,16 +21,23 @@ import { torsoShape } from './body.js';
 function legSpheres(S, extra = 0) {
   const H = S.H;
   const out = [];
+  // the legs as the cloth meets them: with their muscles (`leg` in body.js) and the build of the figure
+  const k = (S.child ? 1.2 : 1) * (1 + ((S.limb || 1) - 1) * 0.8);
+  const TH = [0.064, 0.065, 0.061, 0.052, 0.045], SH = [0.045, 0.047, 0.044, 0.034, 0.025];
+  const at = (T, t) => {
+    const u = t * (T.length - 1), i = Math.min(T.length - 2, Math.floor(u));
+    return T[i] + (T[i + 1] - T[i]) * (u - i);
+  };
   for (const side of [-1, 1]) {
     const l = S.legs[side];
-    const seg = (a, b, r0, r1, n) => {
+    const seg = (a, b, T, n) => {
       for (let i = 0; i <= n; i++) {
         const t = i / n;
-        out.push({ c: lerp3(a, b, t), r: (r0 + (r1 - r0) * t + extra) * H });
+        out.push({ c: lerp3(a, b, t), r: (at(T, t) * k + extra) * H });
       }
     };
-    seg(l.hip, l.knee, 0.062, 0.041, 7);
-    seg(l.knee, l.ankle, 0.041, 0.022, 7);
+    seg(l.hip, l.knee, TH, 8);
+    seg(l.knee, l.ankle, SH, 8);
   }
   return out;
 }
@@ -49,6 +56,11 @@ export function bodySupport(S, o = {}) {
     const A = S.arms[s];
     for (let i = 0; i <= 6; i++) extraArms.push({ c: lerp3(A.sh, A.el, i / 6), r: H * mix(0.043, 0.036, i / 6) });
     for (let i = 1; i <= 6; i++) extraArms.push({ c: lerp3(A.el, A.wr, i / 6), r: H * mix(0.036, 0.026, i / 6) });
+  }
+  // only the upper arm (a mantle over one shoulder leaves the forearm bare)
+  for (const s of o.upperArms || []) {
+    const A = S.arms[s];
+    for (let i = 0; i <= 6; i++) extraArms.push({ c: lerp3(A.sh, A.el, i / 6), r: H * mix(0.043, 0.037, i / 6) });
   }
   const spheres = legs.concat(extraArms);
   const tEase = o.torsoEase || 0;
@@ -162,6 +174,7 @@ export function makeFolds(seed, o) {
       best.amp = o.amp * (e.k || 1.5);
       best.y0 = o.yTop - o.startMin * (e.k && e.k < 1 ? 2.5 : 1);
       best.drift = 0;
+      best.sharp = 0;
       if (e.w) best.w0 *= e.w, best.w1 *= e.w;
     }
   }
@@ -257,7 +270,7 @@ function tableAt(row, th, open, a0, a1) {
  * not level (a mantle hanging lower on one side); `yBot` is then its lowest point; `top(th)` the same for the
  * upper edge (`yTop` its highest point). `blow` (`{ a, w, amount,
  * from }`): the hem blown out round angle `a` (half width `w` radians) by `amount` metres, from height `from`
- * down.
+ * down. `lining: true` draws the inside of an open sheet too (surfaces show from one side only).
  * Returns `{ rows, ys, ths, radius(th, y), axis }`; `radius` is the outside of the folds (their crests).
  */
 export function ringDrape(g, Fi, S, o) {
@@ -340,7 +353,11 @@ export function ringDrape(g, Fi, S, o) {
     return r;
   };
   const tautK = o.taut === undefined ? 0.88 : o.taut;
-  const tautOf = (sup, r0) => 1 - tautK * smooth(0.8, 0.985, (sup + o.ease) / r0);
+  // the cloth is drawn smooth where it lies on a form that pushes out under it (a knee, a thigh, a hip: `prom`,
+  // how far the body stands out there beyond what is beside it); where it merely rests on the body, or hangs
+  // in a hollow, it keeps its folds
+  const tautOf = (sup, r0, prom) => 1 - tautK * smooth(0.8, 0.985, (sup + o.ease) / r0) * (prom === undefined ? 1 : 0.3 + 0.7 * smooth(0.001 * H, 0.012 * H, prom));
+  const PROM = 0.42;
   const rows = [], cav = [], refs = [];
   let ths0 = tth;
   const n = mains.length;
@@ -358,11 +375,14 @@ export function ringDrape(g, Fi, S, o) {
       const y = slant ? mix(o.top ? Math.min(o.yTop, o.top(th)) : o.yTop, yb, tp) : yN;
       const ax = o.axis(y);
       const r0 = spread(slant ? at2(baseT, th, y) : tableAt(baseT[i], th, open, a0, a1), th, y, yb);
-      const taut = tautOf(slant ? at2(supT, th, y) : tableAt(supT[i], th, open, a0, a1), r0);
+      const supAt = (a) => (slant ? at2(supT, a, y) : tableAt(supT[i], a, open, a0, a1));
+      const s0 = supAt(th);
+      const taut = tautOf(s0, r0, aligned ? s0 - 0.5 * (supAt(th - PROM) + supAt(th + PROM)) : undefined);
       const rf = ref * taut;
       let hh = h * taut;
       if (aligned && gathers.length) hh += foldAt(gathers, th, yN, t, H).best;
-      let r = Math.max(r0 * 0.6, r0 + hh - 0.55 * rf);
+      // a valley is cut into the cloth, never through it into what the cloth lies on
+      let r = Math.max(r0 * 0.6, r0 + hh - 0.55 * rf, s0 + 0.4 * o.ease);
       // the hem lifts between the folds and over the feet; faded in over the last rows so they never cross
       const hw = smooth(yb + 0.1 * H, yb, y);
       const rel = rf > 1e-6 ? clamp(hh / rf, 0, 1) : 1;
@@ -426,6 +446,8 @@ export function ringDrape(g, Fi, S, o) {
     refs.push(ref);
   }
   grid(g, Fi, rows, { closed: !open, cav, flip: o.flip === undefined ? true : !o.flip });
+  // the inside of an open sheet (a cloak seen from the front, a flying end): the same folds from behind, in shade
+  if (open && o.lining) grid(g, Fi, rows, { closed: false, cav: cav.map((cr) => cr.map((c) => Math.min(1, 0.55 + 0.4 * (1 - Math.min(1, c))))), flip: !(o.flip === undefined ? true : !o.flip) });
   if (o.cap) capRing(g, Fi, rows[rows.length - 1], [0, -1, 0], 0.8);
   const radius = (th, y) => {
     // the outside of the cloth at (th, y): the table, its flare, and the crests of the folds there
@@ -594,32 +616,51 @@ export function bodiceCloth(S, R, o = {}) {
   const yG = o.girdle || 0.69;
   const coat = !!o.coat;
   const ease = coat ? 0.009 : 0.0045;
-  const n = R.r >= 3 ? 12 : 8;
+  const n = R.r >= 3 ? 11 : 7;
   const rnd = prng(o.seed || 7);
+  // the folds run from the shoulders towards the middle of the girdle, where the cloth is gathered: `flow`
+  // carries an angle at the shoulders down to where its fold is at height `y`. The torso draws its columns along
+  // the same lines (and closer together in front), so that every fold is carved by columns of its own
+  const yN = 0.815;
+  const tOf = (y) => clamp((yN - y) / Math.max(0.01, yN - yG), 0, 1);
+  const flow = (aw, y) => aw - 0.3 * tOf(y) * Math.sin(aw);
+  const front = (u) => u - 0.45 * Math.sin(u);
   const ridges = [];
-  for (let k = 0; k < n; k++) ridges.push({ a: ((k + 0.5 + (rnd() - 0.5) * 0.4) / n) * TAU, w: (TAU / n) * (0.35 + 0.2 * rnd()), amp: 0.0032 * (0.7 + 0.6 * rnd()) });
-  return (a, y) => {
+  for (let k = 0; k < n; k++) {
+    const u = ((k + 0.5 + (rnd() - 0.5) * 0.5) / n) * TAU;
+    ridges.push({ a: wrapA(front(u)), w: (TAU / n) * (1 - 0.45 * Math.cos(u)) * (0.4 + 0.25 * rnd()), amp: (o.deep || 1) * 0.0105 * (0.5 + 0.9 * rnd()) });
+  }
+  const fn = (a, y) => {
     const aw = wrapA(a);
     const neck = coat ? 0.86 : mix(S.fem ? 0.79 : 0.808, 0.828, smooth(0.35, 1.4, Math.abs(aw)));
     const on = smooth(neck + 0.004, neck - 0.004, y);
     if (on <= 0) return [0, 0];
     let d = 0, cv = 0;
     if (!coat && R.r >= 2) {
-      // folds converging on the girdle from the shoulders, and fine gathers just over it
       const t = clamp((neck - y) / Math.max(0.01, neck - yG), 0, 1);
+      const tf = tOf(y);
       for (const r of ridges) {
-        const c = r.a * mix(1, 0.75, t) + (r.a > Math.PI ? TAU * 0.25 * t * 0 : 0);
-        const dd = Math.abs(wrapA(aw - wrapA(c)));
-        if (dd < r.w) {
-          const b = r.amp * (0.5 + 0.5 * Math.cos((Math.PI * dd) / r.w)) * smooth(0, 0.4, t);
+        const dd = Math.abs(wrapA(aw - flow(r.a, y)));
+        const w = r.w * (1 - 0.3 * tf * Math.cos(r.a));
+        if (dd < w) {
+          // a ridge between hollows, rising as the cloth leaves the shoulders
+          const b = r.amp * Math.pow(1 - dd / w, 1.3) * smooth(0, 0.35, t) * (1 - 0.35 * smooth(0.8, 1, t));
           if (b > d) d = b;
         }
       }
-      if (y < yG + 0.035 && y > yG - 0.02) d += 0.0025 * (0.5 + 0.5 * Math.sin(aw * 22));
-      cv = clamp(1 - d / 0.003, 0, 1) * 0.35 * smooth(0, 0.3, t);
+      // drawn tight over the breasts: no folds on them
+      if (S.fem) d *= 1 - 0.8 * Math.exp(-(((Math.abs(aw) - 0.48) / 0.24) ** 2) - ((y - 0.735) / 0.03) ** 2);
+      if (y < yG + 0.035 && y > yG - 0.02) d += 0.0025 * (0.5 + 0.5 * Math.sin(aw * 16));
+      cv = clamp(1 - d / 0.005, 0, 1) * 0.75 * smooth(0, 0.3, t);
     }
     return [(ease + d - 0.0015) * on, cv * on];
   };
+  // column `u` (evenly spaced round the body) at height `y` is drawn at this angle
+  if (!coat && R.r >= 2) fn.flow = (u, y) => {
+    const a0 = front(u);
+    return a0 - 0.3 * tOf(y) * Math.sin(a0);
+  };
+  return fn;
 }
 
 /* --------------------------------------------------------------------------------------- the mantle */
@@ -640,7 +681,7 @@ export const WRAPS = Object.freeze({
    * A baroque swag: slung from the forearm on the `over` side down across the hips and round the back, the
    * folds sweeping with it, the hem lowest and flying on that side (the allegories of the Summer Garden).
    */
-  swag: { kind: 'skirt', path: [[2.7, 0.625], [1.75, 0.64], [1.05, 0.622], [0.4, 0.585], [-0.4, 0.548], [-1.2, 0.538], [-2.0, 0.562], [-2.9, 0.6]], s0: 0, hem: 0.17, slant: 0.13, rise: 0.04, vol: 1.2, casc: [2.2, 0.63], twist: 2.3, low: 1.0 },
+  swag: { kind: 'skirt', path: [[2.7, 0.625], [1.75, 0.64], [1.05, 0.622], [0.4, 0.585], [-0.4, 0.548], [-1.2, 0.538], [-2.0, 0.562], [-2.9, 0.6]], s0: 0, hem: 0.2, slant: 0.16, rise: 0.04, vol: 1.2, casc: [2.2, 0.63], twist: 2.3, low: 1.0, cling: 0.45, folds: 12 },
 });
 
 function sashPath(sO, wrap) {
@@ -709,8 +750,10 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
     // a bunch of pleats lying flat on the body (a round roll reads as a sausage); where it starts behind the
     // shoulder it thins out into the end that hangs down the back
     const thin = (i) => (W.path[0][1] > 0.7 ? mix(0.5, 1, smooth(0, 0.22, i / nP)) : 1) * mix(1, 0.75, smooth(0.85, 1, i / nP));
-    tube(g, Fi, sash, sash.map((_, i) => [i, H * 0.03 * vol * thin(i), H * 0.0125 * vol * thin(i), 0, null, R.r >= 2 ? { n: 4, a: 0.2, ph: i * 0.5 } : null]), {
-      seg: R.r >= 3 ? 9 : R.r === 2 ? 7 : 4,
+    // three pleats twisted together like a rope: the ring needs four points to a pleat to carve them
+    const tw = R.r >= 3 ? 0.42 : 0.6;
+    tube(g, Fi, sash, sash.map((_, i) => [i, H * 0.0235 * vol * thin(i), H * 0.014 * vol * thin(i), 0, null, R.r >= 2 ? { n: 3, a: R.r >= 3 ? 0.3 : 0.22, ph: i * tw } : null]), {
+      seg: R.r >= 3 ? 12 : R.r === 2 ? 9 : 4,
       refAt: (u) => {
         const k = Math.round(clamp(u, 0, nP));
         const p = sash[k];
@@ -720,7 +763,7 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
       startCap: true,
       endCap: true,
       capRings: 1,
-      cav: (u, a) => 0.15 + 0.3 * smooth(0.3, 1, -Math.cos(a)) + 0.4 * Math.max(0, -Math.cos(4 * a + u * 0.5)),
+      cav: (u, a) => 0.15 + 0.3 * smooth(0.3, 1, -Math.cos(a)) + (R.r >= 2 ? 0.85 * Math.pow(Math.max(0, -Math.cos(3 * a + u * tw)), 1.5) : 0),
     });
   }
   if (W.kind === 'skirt') {
@@ -740,8 +783,10 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
     };
     const hemLo = (o.hem !== undefined ? o.hem : W.hem) * H;
     const aLow = W.low !== undefined ? sO * W.low : -sO * 0.55;
-    const nf = o.folds || (R.r >= 3 ? 10 : R.r === 2 ? 8 : 5);
+    const nf = o.folds || (R.r >= 3 ? W.folds || 10 : R.r === 2 ? 8 : 5);
     const yTop = H * Math.max(...W.path.map((q) => q[1]));
+    // how closely the cloth is drawn round the legs (0 a loose bell, 1 wound tight: the thighs show through)
+    const cling = clamp(o.cling !== undefined ? o.cling : W.cling || 0, 0, 1);
     const folds = makeFolds(o.seed || 11, { n: nf, yTop, startMin: 0.0 * H, startMax: 0.06 * H, grow: 0.06 * H, amp: 0.025 * H * vol * (o.deep || 1) * (R.r === 1 ? 0.5 : 1), drift: 0.5, vary: 0.6, lean: R.r >= 2 ? 0.8 : 0, swell: 0.6 });
     const sup = bodySupport(S, { torsoEase: 0.006, shoulders: !!W.shoulders });
     const tall = yTop - hemLo > 0.45 * H;
@@ -752,15 +797,15 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
       yBot: hemLo,
       top,
       hem: (th) => hemLo + W.slant * H * (0.5 - 0.5 * Math.cos(wrapA(th - aLow))),
-      ease: 0.012 * H * vol,
+      ease: mix(0.012, 0.0055, cling) * H * vol,
       fall: 0.1,
-      hullK: tall ? 0.85 : 0.55,
-      flare: 0.1,
+      hullK: (tall ? 0.85 : 0.55) * (1 - 0.65 * cling),
+      flare: mix(0.1, 0.035, cling),
       folds,
       aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
       twist: sO * (o.twist === undefined ? W.twist || 0 : o.twist),
       hemWave: 0.014 * H,
-      taut: sk ? 0.3 : 0.6,
+      taut: (sk ? 0.3 : 0.6) + 0.3 * cling,
       blow: o.fly ? { a: sO * 1.9, w: 1.25, amount: o.fly * 0.1 * H, from: yTop } : null,
       support: (y) => {
         const hit = sup(y);
@@ -880,9 +925,9 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
  */
 export function cascade(g, Fi, S, R, outer, axisAt, o) {
   const H = S.H;
-  const np = R.r >= 3 ? 4 : 3;
+  const np = R.r >= 3 ? 4 : R.r === 2 ? 3 : 2;
   const K = 4 * np; // four points to a pleat: rounded crests and troughs
-  const nT = R.r >= 3 ? 10 : 6;
+  const nT = R.r >= 3 ? 10 : R.r === 2 ? 6 : 3;
   const thick = 0.007 * H;
   const rows = [], cav = [];
   const pts = [];
@@ -926,8 +971,10 @@ export function cascade(g, Fi, S, R, outer, axisAt, o) {
  * default), `'chlamys'` (short, pinned on the right shoulder, covering the left shoulder and arm and the back),
  * `'cape'` (round both shoulders and arms, open in front: a traveller's cloak, a field marshal's greatcoat worn
  * on the shoulders), `'ermine'` (a robe of state: a cape to the ground with a broad fur border and a fur
- * shoulder cape). `to` = its hem (figure heights), `fur` a fur border, `deep` the depth of the folds (1),
- * `blow` (`{ a, w, amount }`) the hem blown out.
+ * shoulder cape), `'shoulder'` (the end of a mantle thrown over one shoulder, `side` 'L' | 'R': it covers that
+ * shoulder and upper arm and falls to the hip, its hem blown out sideways by `fly` 0..1; worn with a mantle
+ * `wrap: 'swag'` or `'hips'` it is the baroque mantle that leaves the breast free). `to` = its hem (figure
+ * heights), `fur` a fur border, `deep` the depth of the folds (1), `blow` (`{ a, w, amount }`) the hem blown out.
  */
 export function cloak(g, Fi, S, R, sk, o = {}) {
   const H = S.H;
@@ -935,25 +982,30 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
   const ermine = style === 'ermine';
   const fur = ermine || !!o.fur;
   const axisAt = (y) => (sk ? sk.axis(y) : hangAxis(S)(y));
-  const yTop = 0.815 * H;
   const chl = style === 'chlamys';
-  const yBot = (o.to !== undefined ? o.to : chl ? 0.36 : ermine ? 0.012 : 0.2) * H;
-  const range = chl ? [-0.5, TAU - 2.0] : style === 'cape' || ermine ? [0.42, TAU - 0.42] : [1.55, TAU - 1.55];
+  const shd = style === 'shoulder';
+  const sS = o.side === 'R' ? -1 : 1;
+  const yTop = (shd ? 0.838 : 0.815) * H;
+  const yBot = (o.to !== undefined ? o.to : chl ? 0.36 : ermine ? 0.03 : shd ? 0.5 : 0.2) * H;
+  const range = shd ? (sS > 0 ? [0.85, 2.9] : [TAU - 2.9, TAU - 0.85]) : chl ? [-0.5, TAU - 2.0] : style === 'cape' || ermine ? [0.42, TAU - 0.42] : [1.55, TAU - 1.55];
   const span = (range[1] - range[0]) / (TAU - 3.1);
   const arms = style === 'chlamys' ? [1] : style === 'cape' || ermine ? [-1, 1] : null;
   const U = Math.round((R.r >= 3 ? 40 : R.r === 2 ? 24 : R.r === 1 ? 10 : 6) * Math.min(1.6, span));
-  const V = Math.round((R.r >= 3 ? 16 : R.r === 2 ? 10 : R.r === 1 ? 4 : 2) * (yBot < 0.1 * H && R.r >= 2 ? 1.25 : 1));
+  const V = Math.round((R.r >= 3 ? 16 : R.r === 2 ? 10 : R.r === 1 ? 4 : 2) * (yBot < 0.1 * H && R.r >= 2 ? 1.25 : shd ? 0.55 : 1));
   const nf = Math.round((R.r >= 3 ? 9 : R.r === 2 ? 7 : 4) * Math.min(1.7, span));
   const folds = R.r >= 1 ? makeFolds(o.seed || 5, { n: nf, yTop, startMin: 0.03 * H, startMax: (chl ? 0.1 : 0.25) * H, grow: 0.1 * H, amp: (chl ? 0.024 : 0.021) * H * (o.deep || 1) * (R.r === 1 ? 0.7 : 1), drift: 0.2, range: range[1] - range[0], from: range[0], vary: 0.45, lean: R.r >= 2 ? 0.6 : 0, swell: 0.4 }) : null;
-  const sup = bodySupport(S, { shoulders: true, torsoEase: 0.008, arms });
+  const sup = bodySupport(S, { shoulders: true, torsoEase: 0.008, arms, upperArms: shd ? [sS] : null });
+  const fly = o.fly === undefined ? 1 : o.fly;
   const dr = ringDrape(g, Fi, S, {
     U,
     V,
     yTop,
     yBot,
     range,
-    ease: 0.02 * H,
-    fall: arms ? 0.07 : 0.12,
+    ease: (shd ? 0.012 : 0.02) * H,
+    fall: arms || shd ? 0.07 : 0.12,
+    // the inside shows where the cloak hangs free of the body: from the front between the legs, under a flying end
+    lining: R.r >= 2 && (style === 'back' || chl || shd),
     folds,
     aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
     hemWave: 0.015 * H,
@@ -961,8 +1013,8 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
     // a chlamys is pinned on the right shoulder: its front edge runs from the pin down across the chest to the
     // left hip, and it hangs longest on the left side
     hem: chl ? (th) => mix(yTop - 0.02 * H, yBot, smooth(-0.5, 1.15, th)) + 0.1 * H * smooth(3.0, TAU - 2.0, th) : null,
-    flare: yBot < 0.1 * H ? 0.1 : chl ? 0.06 : 0,
-    blow: o.blow ? { a: o.blow.a === undefined ? Math.PI : o.blow.a, w: o.blow.w || 1.2, amount: (o.blow.amount === undefined ? 0.08 : o.blow.amount) * H, from: (o.blow.from || 0.6) * H } : null,
+    flare: yBot < 0.1 * H ? 0.1 : chl ? 0.06 : shd ? 0.05 : 0,
+    blow: o.blow ? { a: o.blow.a === undefined ? Math.PI : o.blow.a, w: o.blow.w || 1.2, amount: (o.blow.amount === undefined ? 0.08 : o.blow.amount) * H, from: (o.blow.from || 0.6) * H } : shd && fly ? { a: sS * 1.9, w: 1.0, amount: 0.055 * H * fly, from: mix(yBot, yTop, 0.6) } : null,
     support: (y) => {
       const hit = sup(y);
       return (ax, az, dx, dz) => Math.max(hit(ax, az, dx, dz), sk && y <= sk.yTop && y >= sk.yBot ? sk.radius(Math.atan2(dx, dz), y) : 0);
@@ -991,7 +1043,7 @@ export function cloak(g, Fi, S, R, sk, o = {}) {
     }
     // the clasp: on the right shoulder, or at the throat of a cape
     const clasp = style === 'cape' || ermine ? S.spine([S.pivot[0], H * 0.805, H * 0.062]) : S.spine([S.pivot[0] - S.shW * 0.75, H * 0.81, H * 0.045]);
-    blob(g, Fi, clasp, [H * 0.013, H * 0.013, H * 0.007], { seg: 8, rings: 4 });
+    if (!shd) blob(g, Fi, clasp, [H * 0.013, H * 0.013, H * 0.007], { seg: 8, rings: 4 });
   }
   if (ermine && R.r >= 1) pelerine(g, Fi, S, R, { seed: o.seed });
   return dr;

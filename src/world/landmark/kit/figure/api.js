@@ -41,7 +41,7 @@ export const POSES = Object.freeze({
    * Abundance, as the owner's marble in the Summer Garden stands: the left hand at the breast, the right arm
    * lowered with the horn of plenty at the hip, the weight on the left leg, the head turned to her left.
    */
-  abundance: { armL: { to: [0.012, 0.745, 0.1], pole: [0.7, -0.6, -0.2], hand: 'breast' }, armR: [16, 40, 48], legL: [0, 0, 3], legR: [12, 24, 6], look: 18, bow: 4, twist: 5 },
+  abundance: { armL: { to: [0.012, 0.745, 0.1], pole: [0.7, -0.6, -0.2], hand: 'breast' }, armR: [16, 40, 48], legL: [0, 0, 3], legR: [12, 24, 6], look: 22, bow: 7, tilt: 9, twist: 5 },
   /** The right hand laid on the breast, the left arm hanging. */
   handOnBreast: { armR: { to: [-0.005, 0.74, 0.1], pole: [-0.7, -0.6, -0.2], hand: 'breast' }, armL: [8, 70, 18], legR: [0, 0, 3], legL: [10, 18, 6], look: 10, bow: 8 },
   /** An attribute held low by the hip in the left hand (a vessel, a mask, a wreath). */
@@ -60,45 +60,81 @@ export const POSES = Object.freeze({
 
 /**
  * A human figure, `h` metres tall, standing on the origin and facing +z: a carved body (an eight-head canon,
- * smooth lofted forms, a face, hands and feet), drapery with real folds, hair, a headdress and attributes in the
- * hands. Statues people walk up to take `detail: 'high'` (5 to 12 thousand triangles); attic and roof statues
- * keep the default `'low'` (under a thousand); the mid level is a quarter of that and far is a silhouette.
+ * muscles, collar bones, knees and ankles, weight on one leg), a carved face and hair, hands with fingers that
+ * hold attributes, feet with toes or sandals, and drapery with real folds. Statues people walk up to take
+ * `detail: 'high'` (11 to 20 thousand triangles); attic and roof statues keep the default `'low'` (under 1200);
+ * the mid level is about 300 to 600 and far is a silhouette of 36.
  *
  * Body and pose:
  * - `pose`: a name from `POSES` or an object: `lean` (torso forward), `twist` (shoulders against hips), `bow`
- *   (head down), `look` (head turned), `armR` / `armL`: `[raise, out, elbow]` (raise 0 = hanging, 90 = level,
- *   180 = straight up; out 0 = forwards, 90 = sideways) or a hand target `{ to: [x, y, z], pole, hand }` (figure
- *   heights in the upright frame, `pole` = where the elbow points, `hand` = its shape), `legR` / `legL`:
- *   `[forward, knee, out]`. A partial object overrides the named `base` pose: `{ base: 'stand', armR: [120, 20,
- *   10] }`. Right and left are the figure's own (its right arm is on the viewer's left). Contrapposto is
- *   automatic when one knee is bent more than the other (the straight leg carries the weight, its hip rises,
- *   the shoulders answer, the head turns); override with `contra` (0..1), `hips`, `shoulders` (roll, degrees),
- *   `weight` ('R' | 'L');
- * - `female: true`; `child: true` (a putto: big head, short limbs); `build`: `'heroic'` (broad shoulders,
- *   heavy limbs: a Hercules) | `'slender'`;
- * - `detail`: `'low'` (default; attic, roof, chariot, relief) | `'medium'` (about 5 thousand) | `'high'` (or
- *   `'full'`; 7 to 13 thousand); the mid level of `'high'` is the low figure, every other mid level is a cheaper
- *   one (about 300 triangles);
+ *   (head down), `look` (head turned), `tilt` (head inclined to the figure's left shoulder; degrees), `armR` /
+ *   `armL`: `[raise, out, elbow]` (raise 0 = hanging, 90 = level, 180 = straight up; out 0 = forwards, 90 =
+ *   sideways) or a hand target `{ to: [x, y, z], pole, hand }` (figure heights in the upright frame, `pole` =
+ *   where the elbow points, `hand` = its shape), `legR` / `legL`: `[forward, knee, out]`. A partial object
+ *   overrides the named `base` pose: `{ base: 'stand', armR: [120, 20, 10] }`. Right and left are the figure's
+ *   own (its right arm is on the viewer's left). Contrapposto is automatic when one knee is bent more than the
+ *   other (the straight leg carries the weight, its hip rises and swings out, the shoulders answer); override
+ *   with `contra` (0..1), `hips`, `shoulders` (roll, degrees), `weight` ('R' | 'L');
+ * - `female: true`; `child: true` (a putto: big head, short limbs);
+ * - `build`: a name from `BUILDS` (body.js) or `{ type, brawn, limb, waist, belly, sh, soft }`: `'normal'`,
+ *   `'heroic'` (a Hercules: broad shoulders, heavy limbs, cut muscles), `'slender'`, `'youth'` (nearly grown:
+ *   narrow shoulders, thin limbs), `'full'` (soft and fleshy: a matron, Bacchus), `'stout'` (a heavy man with a
+ *   paunch), `'old'` (thin limbs, a slack belly, the ribs showing);
+ * - `detail`: `'low'` (default; attic, roof, chariot, relief) | `'medium'` (4 to 8 thousand: the carved head
+ *   and folds, simpler hands and feet) | `'high'` (or `'full'`); the mid level of `'high'` is the low figure;
  * - `handR` / `handL`: hand shape `'open' | 'hold' | 'fist' | 'point' | 'breast' | 'flat' | 'up'` (default from
- *   what it holds);
+ *   what it holds: fingers close round a staff, a hilt, a horn);
  *
- * Clothes:
- * - `robe`: `'long'` (a chiton to the feet with deep folds breaking over them, girdled under the breasts; the
- *   default), `'short'` (a tunic to the knees, belted), `'none'` (nude), `'coat'` (a 19th-century coat with
- *   trousers and shoes; `fur: true` trims the collar and the edges with fur, `coatLen` its hem in figure
- *   heights); `hem` = hem of a short tunic (0.27);
- * - `mantle`: `true` | `'L'` | `'R'` | `{ over, hem, cascade, cascadeTo, seed }`: a himation over the left (or
- *   right) shoulder, across the front to the other hip, with swags and a pleated cascade down the back; over
- *   `'none'` it makes a half-draped figure;
- * - `cloak`: `true` | `{ to }`: a cloak from both shoulders down the back, clasped on the right shoulder;
- * - `sandals`, `shoes`: footwear (sandals are the default under a short tunic);
+ * Clothes: `dress` names a whole garment from `GARMENTS` (garments.js); every option below overrides it.
+ * - `dress`: `'nude' | 'chiton' | 'tunic' | 'peplos' | 'wet' | 'himation' | 'philosopher' | 'hipMantle' | 'toga'
+ *   | 'chlamys' | 'cuirass' | 'frock' | 'uniform' | 'justaucorps' | 'greatcoat' | 'ermine' | 'cassock'`;
+ * - `robe`: `'long'` (a chiton to the feet, girdled under the breasts; the default), `'short'` (a tunic to the
+ *   knees, belted), `'none'` (nude), `'coat'`, `'cassock'`, or `{ kind, cling, deep, folds, lean, blow, hem,
+ *   flare, open, seed }`: `cling` 0..1 draws the gown round the legs (the knees and thighs show through, the
+ *   folds gather between them: baroque wet drapery), `deep` scales the depth of the folds (1), `folds` their
+ *   number (14 at the high level), `lean` 0..1 how far the crests hang over the valleys (undercut; 0.75),
+ *   `blow: { a, w, amount, from }` blows the hem out round angle `a` (radians from the front towards the
+ *   figure's left), `hem` the hem of a short tunic (0.27), `open` the front gap of a coat (radians);
+ * - `overfold: true | { from, to, deep, folds }`: the overfold of a peplos hanging over the girdle; `sleeves: false` bares
+ *   the arms of a gown;
+ * - `mantle`: `true` | `'L'` | `'R'` | `{ over, wrap, vol, hem, folds, deep, cling, twist, fly, arm, armTo,
+ *   cascade, cascadeTo, seed }`: `wrap` is a name from `WRAPS` (drapery.js): `'diagonal'` (a himation over one
+ *   shoulder and across to the other hip, an apron of swags), `'toga'` (the same way round to the ankles),
+ *   `'hips'` (slipped to the hips: Venus, a river god), `'swag'` (a baroque swag slung low across the hips, the
+ *   hem slanting and flying on the `over` side); `vol` its bulk, `folds` / `deep` its carving, `cling` 0..1 how
+ *   tightly it is wound round the legs, `twist` how the folds wind round the body (radians per figure height),
+ *   `fly` 0..1 blows its free end out, `arm: 'L' | 'R'` lays its end over that forearm (hanging to `armTo`
+ *   figure heights), `cascade: false` drops the pleated end at the hip;
+ * - `cloak`: `true` | `{ style, to, fur, deep, blow, side, fly }`: `style` `'back'` (from both shoulders down the
+ *   back, clasped on the right shoulder), `'chlamys'` (a short cloak pinned on the right shoulder, over the left
+ *   arm), `'cape'` (a greatcoat on the shoulders, covering the arms), `'ermine'` (a robe of state to the ground
+ *   with an ermine cape), `'shoulder'` (the end of a mantle thrown over shoulder `side` 'L' | 'R': it covers the
+ *   shoulder and the upper arm and falls to the hip, blown out by `fly` 0..1; with `mantle: { wrap: 'swag' }` the
+ *   baroque mantle that leaves the breast free); `to` its hem in figure heights;
+ * - `armor: 'cuirass'`: a muscle cuirass with shoulder straps and two rows of pteryges over the tunic;
+ * - `coat: { cut, collar, cuffs, len, open, epaulettes }`: `cut` `'frock'` (lapels, a cravat) | `'uniform'` (a
+ *   standing collar, buttoned to the neck) | `'justaucorps'` (the 18th century: full skirts to the knees, big
+ *   cuffs with buttons, a jabot, breeches, buckled shoes); `fur: true` a fur collar and edges; `coatLen` its
+ *   hem;
+ * - `epaulettes`, `sash: 'R' | 'L'` (the ribbon of an order over that shoulder), `star: true` (its star),
+ *   `boots: true` (boots with cuffs), `sandals`, `shoes`;
  * - `seed`: varies the folds;
  *
  * Head:
- * - `hair`: `'bun' | 'parted' | 'curls' | 'short' | 'locks' | 'long' | 'bald' | 'none'` (default: bun for a
- *   woman, curls for a man); `beard`: `true` | `'short'` | `'long'`;
- * - `headdress`: `'diadem' | 'wreath' | 'feathers' | 'helmet' | 'crown' | 'veil' | 'cap'`; `helmet: true` is the
- *   same as `headdress: 'helmet'`; `halo: true`;
+ * - `face`: a name from `FACE` (head.js) or `{ type, ...numbers }`: `'classical'` (the default), `'baroque'`
+ *   (round, heavy lids, a small full mouth: the garden marbles), `'youth'`, `'mature'`, `'old'`, `'matron'`,
+ *   `'child'`, `'portrait'` (a natural nose, drilled pupils: give it the sitter's numbers: `noseHook`,
+ *   `noseProj`, `noseTip`, `brow`, `chin`, `jawSq`, `doubleChin`, `jowls`, `cheeks`, `lips`, `smile`,
+ *   `forehead`, `wrinkles`, ... all listed on `FACE.classical`: 1 is the classical value, or 0 where the
+ *   classical face has none);
+ * - `hair`: a name from `HAIR` (hair.js) or `{ style, locks, ... }`: `'short' | 'curls' | 'balding' | 'parted'
+ *   | 'bun' | 'knot' (an antique knot high on the back) | 'topknot' | 'roll' | 'locks' | 'long' | 'wig' (rows of
+ *   side curls and a queue) | 'queue' | 'allonge' (a full-bottomed wig) | 'bald' | 'none'` (default: bun for a
+ *   woman, curls for a man); `locks: n` lets n curls fall on the shoulders;
+ * - `beard`: `true` | a name from `BEARD`: `'short' | 'long' | 'forked' | 'full' | 'goatee' | 'sideburns'`;
+ *   `moustache: true`;
+ * - `headdress`: `'diadem' | 'wreath' (laurel) | 'feathers' (ostrich plumes) | 'helmet' | 'crown' | 'veil' |
+ *   'cap'`; `helmet: true` is the same as `headdress: 'helmet'`; `halo: true`;
  * - `wings`: `true` or `{ span, raise, sweep }`, see `wings`;
  *
  * Attributes:
@@ -107,8 +143,10 @@ export const POSES = Object.freeze({
  *   | 'mirror' | 'scales' | 'sceptre' | 'globe' | 'lyre' | 'mask' | 'vessel' | 'urn' | 'jug' | 'amphora' |
  *   'serpent' | 'sickle' | 'sheaf' | 'lionskin' | 'owl' | 'eagle' | 'putto'` or `{ type, h, w, r, mat, ... }`
  *   (`h`, `w`, `r` in figure heights; `up` / `down` / `dir` turn a sword or a torch; `open` a book or a scroll;
- *   `ground` puts a globe, an owl or an eagle at the feet; `on: 'staff'` coils a serpent round a staff; a putto
- *   takes `h`, `at` and `figure` options);
+ *   `ground` puts a globe, an owl or an eagle at the feet; `on: 'staff'` coils a serpent round a staff; a
+ *   cornucopia takes `rise` (how far its mouth stands above the hand: 0.3 = by the shoulder, 0.13 = cradled low,
+ *   the harvest at the breast), `lean` (outwards, 0.07) and `size`; a putto takes `h`, `at` and `figure`
+ *   options);
  * - `support`: `'stump' | 'column'` or `{ type, at: [x, z], h, under: 'R' | 'L' }`: the tree stump of a marble
  *   copy beside the weight leg, or a column under a hand (pose `leanColumn`);
  * - `seat`: `true` | `'block'` | `'rock'` | `{ type, w, d }` under a seated figure;
@@ -161,10 +199,11 @@ export function figure(g, o = {}) {
 
 /**
  * A bust on a round socle, standing on the origin and facing +z: head, neck, shoulders and chest cut under the
- * breast, carved like `figure` (and with its head options: `female`, `hair`, `beard`, `headdress`, `helmet`,
- * `detail`, `finish`). `h`: height from the foot of the socle to the crown (0.8); `socle`: its height (0.18 h,
- * 0 = none); `drape: true` lays a fold of a mantle over the left shoulder; `clothed: true | 'coat'` dresses the
- * chest; `look`, `bow`: turn and bow of the head (degrees). Returns `{ head, top }` in the caller's frame.
+ * breast, carved like `figure` (and with its head options: `female`, `child`, `face`, `hair`, `beard`,
+ * `moustache`, `headdress`, `helmet`, `build`, `detail`, `finish`). `h`: height from the foot of the socle to
+ * the crown (0.8); `socle`: its height (0.18 h, 0 = none); `drape: true` lays a fold of a mantle over the left
+ * shoulder; `clothed: true | 'coat'` dresses the chest; `look`, `bow`, `tilt`: turn, bow and inclination of the
+ * head (degrees). Returns `{ head, top }` in the caller's frame.
  * @param {import('./geo.js').Geo} g
  * @param {Object} o
  */
@@ -186,7 +225,7 @@ export function bust(g, o = {}) {
     return out;
   }
   g.at(0, socle - 0.64 * H, 0);
-  const P = { ...POSES.stand, look: o.look || 0, bow: o.bow || 0 };
+  const P = { ...POSES.stand, look: o.look || 0, bow: o.bow || 0, tilt: o.tilt || 0 };
   const b = drawBust(g, { ...o, h: H }, P);
   out.head = g.local(g.point(...b.S.headC), m0);
   g.pop();

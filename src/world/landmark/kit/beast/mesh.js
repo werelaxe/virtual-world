@@ -298,7 +298,9 @@ export function ribbon(g, F, pts, outs, o) {
 /**
  * A feather or a leaf: a thin pointed blade from `a` to `b`, `w` wide, lying in the plane of `side` (the
  * direction across it) with its face towards `out`; a midrib raised by `rib`, the blade bowed by `bow` towards
- * `out` in the middle. `n` segments along (1 = a flat kite of 4 triangles). One-sided unless `back`.
+ * `out` in the middle. `n` segments along (1 = a flat kite of 4 triangles). One-sided unless `back`. `root`: the
+ * width at the root as a share of `w` (0.3 by default: a quill; 1 = a blade as broad at the root as further out,
+ * for the few feathers of a coarse wing, which must overlap from the root on).
  */
 export function plate(g, F, a, b, o) {
   const n = Math.max(1, o.n || 2);
@@ -312,10 +314,14 @@ export function plate(g, F, a, b, o) {
   const cav = o.cav === undefined ? 0.12 : o.cav;
   const tipAt = o.tip === undefined ? 0.72 : o.tip;
   // outline half width along the blade: a rounded root, parallel sides, a pointed (or rounded) tip
-  const wAt = (u) => w * Math.min(1, smooth(-0.08, 0.14, u) * 1.02) * (u > tipAt ? Math.sqrt(Math.max(0, 1 - ((u - tipAt) / (1 - tipAt)) ** 2)) * (o.blunt ? 1 : 1 - 0.55 * ((u - tipAt) / (1 - tipAt))) : 1);
+  const rootW = o.root === undefined ? 0 : o.root;
+  const wAt = (u) => w * Math.max(rootW, Math.min(1, smooth(-0.08, 0.14, u) * 1.02)) * (u > tipAt ? Math.sqrt(Math.max(0, 1 - ((u - tipAt) / (1 - tipAt)) ** 2)) * (o.blunt ? 1 : 1 - 0.55 * ((u - tipAt) / (1 - tipAt))) : 1);
+  // the rows: evenly up to the shoulder of the tip, then the tip itself, so that a blade of two or three rows
+  // still ends in a broad rounded point and not in a spike
+  const uAt = (i) => (i === n ? 1 : n === 1 ? 0 : (i / (n - 1)) * Math.min(0.84, tipAt + 0.1));
   const rows = [];
   for (let i = 0; i <= n; i++) {
-    const u = i / n;
+    const u = uAt(i);
     const c = madd(madd(a, T, L * u), O, bow * Math.sin(Math.PI * u));
     const ww = i === n ? 0 : wAt(u);
     rows.push([madd(c, S, -ww), madd(c, O, rib * (i === n ? 0.3 : 1)), madd(c, S, ww)]);
@@ -325,9 +331,9 @@ export function plate(g, F, a, b, o) {
   const nl = norm(madd(O, S, -rib / (w || 1e-6))), nr = norm(madd(O, S, rib / (w || 1e-6)));
   for (let i = 0; i <= n; i++) {
     const r = rows[i];
-    F.vert(r[0], nl, cav + 0.25, 0, i / n);
-    F.vert(r[1], O, 0, 0.5, i / n);
-    F.vert(r[2], nr, cav + 0.25, 1, i / n);
+    F.vert(r[0], nl, cav + 0.25, 0, uAt(i));
+    F.vert(r[1], O, 0, 0.5, uAt(i));
+    F.vert(r[2], nr, cav + 0.25, 1, uAt(i));
   }
   // orientation: seen from `out`, counter-clockwise
   const ccw = dot(cross(S, T), O) > 0;

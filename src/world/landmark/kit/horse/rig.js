@@ -14,7 +14,7 @@
  * turn of the trunk or the neck is + = nose up. Everything is in units of the withers height.
  */
 import { PART } from './anatomy.js';
-import { DEG, clamp, smooth, mix, rotAxis } from './mesh.js';
+import { DEG, TAU, clamp, smooth, mix, rotAxis } from './mesh.js';
 
 /** The angle from the plumb line of the direction a -> b in the side view. */
 const ang = (a, b) => Math.atan2(b[2] - a[2], a[1] - b[1]) / DEG;
@@ -49,7 +49,12 @@ function legRest(R, name) {
     return { name, side, front, part: LEG_PART[name], root, knee, fet, cof, sole, a1: ang(root, knee), a2: ang(knee, fet), a3: ang(fet, cof), L1: dist(root, knee), L2: dist(knee, fet) };
   }
   const root = m(J.hHip), stifle = m(J.hStifle), hock = m(J.hHock), fet = m(J.hFet), cof = m(J.hCof), sole = m(J.hSole);
-  return { name, side, front, part: LEG_PART[name], root, stifle, hock, fet, cof, sole, a1: ang(root, stifle), a2: ang(stifle, hock), a3: ang(hock, fet), a4: ang(fet, cof), L1: dist(root, stifle), L2: dist(stifle, hock), L3: dist(hock, fet) };
+  // the thigh and the gaskin seen from the stifle: the fan the back of the thigh folds in
+  const aThigh = Math.atan2(root[2] - stifle[2], root[1] - stifle[1]), aGask = Math.atan2(hock[2] - stifle[2], hock[1] - stifle[1]);
+  return {
+    name, side, front, part: LEG_PART[name], root, stifle, hock, fet, cof, sole, a1: ang(root, stifle), a2: ang(stifle, hock), a3: ang(hock, fet), a4: ang(fet, cof),
+    L1: dist(root, stifle), L2: dist(stifle, hock), L3: dist(hock, fet), aThigh, aSect: (aThigh - aGask + TAU * 2) % TAU,
+  };
 }
 
 /**
@@ -127,6 +132,11 @@ function toRest(S, p) {
   return rx([p[0] - S.tr[0], p[1] - S.tr[1], p[2] - S.tr[2]], S.pivot, -S.pitch);
 }
 
+/** A joint moved `dz` along the horse (h): null when it stays. */
+function hinge(J, dz) {
+  return Math.abs(dz) > 1e-5 ? [J[0], J[1], J[2] + dz] : null;
+}
+
 function solveFore(S, L, spec) {
   const P = S.pitch;
   if (Array.isArray(spec)) {
@@ -135,7 +145,12 @@ function solveFore(S, L, spec) {
     const fold = A0 - L.a1 - (A1 - L.a2); // how far the knee is bent
     const A2 = spec[2] == null ? A1 + (L.a3 - L.a2) - 0.45 * Math.max(0, fold) : spec[2];
     const tr = A0 - L.a1 - P, tk = A1 - L.a2 - (A0 - L.a1), tf = A2 - L.a3 - (A1 - L.a2);
-    return { planted: false, gap: 0, th: [tr, tk, tf, clamp(tf * 0.3, -25, 10)], delta: [0, 0, 0] };
+    return {
+      planted: false, gap: 0, th: [tr, tk, tf, clamp(tf * 0.3, -25, 10)], delta: [0, 0, 0],
+      // a joint folded far turns about its hollow side, so that the skin there creases instead of crossing itself
+      knee: hinge(L.knee, -0.026 * smooth(20, 80, -tk)),
+      fet: hinge(L.fet, -0.016 * smooth(15, 60, -tf)),
+    };
   }
   const sp = spec || {};
   const toe = sp.toe || 0;
@@ -177,7 +192,11 @@ function solveHind(S, L, spec) {
     const A2 = spec[2] == null ? A1 - L.a2 + L.a3 : spec[2];
     const A3 = spec[3] == null ? A2 - L.a3 + L.a4 - 0.4 * Math.max(0, A1 - L.a2 - (A2 - L.a3)) : spec[3];
     const tr = A0 - L.a1 - P, ts = A1 - L.a2 - (A0 - L.a1), th = A2 - L.a3 - (A1 - L.a2), tf = A3 - L.a4 - (A2 - L.a3);
-    return { planted: false, gap: 0, th: [tr, ts, th, tf, clamp(tf * 0.3, -25, 10)], delta: [0, 0, 0] };
+    return {
+      planted: false, gap: 0, th: [tr, ts, th, tf, clamp(tf * 0.3, -25, 10)], delta: [0, 0, 0],
+      hock: hinge(L.hock, 0.024 * smooth(20, 80, th)),
+      fet: hinge(L.fet, -0.016 * smooth(15, 60, -tf)),
+    };
   }
   const sp = spec || {};
   const toe = sp.toe || 0, tilt = sp.tilt || 0;
@@ -241,7 +260,12 @@ function hindWeights(R, L, p, out, limb) {
   const relax = limb ? 1 - smooth(sy(0.55), sy(0.62), y) : 0;
   const m = mix(mask, 1, relax);
   out[0] = wy * m;
-  out[1] = (1 - smooth(sy(0.5), sy(0.64), y)) * m;
+  // the stifle: by the direction from the joint, not by height, so that the back of the thigh, far behind it,
+  // folds like a fan when the leg is gathered under the body and never through itself
+  const st = L.stifle;
+  const da = (L.aThigh - Math.atan2(z - st[2], y - st[1]) + TAU * 2) % TAU;
+  const t = da <= L.aSect ? da / L.aSect : 1 - (da - L.aSect) / (TAU - L.aSect);
+  out[1] = (da <= L.aSect ? smooth(0.22, 0.78, t) : smooth(0.3, 0.7, t)) * m;
   const yH = L.hock[1], yF = L.fet[1], yC = L.cof[1];
   out[2] = 1 - smooth(yH - 0.035, yH + 0.03, y);
   out[3] = 1 - smooth(yF - 0.024, yF + 0.024, y);
@@ -258,8 +282,8 @@ function applyLeg(S, L, p0, p, limb) {
     foreWeights(S.R, L, p0, W, limb);
     if (W[0] <= 0) return p;
     if (W[3] > 0) p = rx(p, L.cof, th[3] * W[3]);
-    if (W[2] > 0) p = rx(p, L.fet, th[2] * W[2]);
-    if (W[1] > 0) p = rx(p, L.knee, th[1] * W[1]);
+    if (W[2] > 0) p = rx(p, st.fet || L.fet, th[2] * W[2]);
+    if (W[1] > 0) p = rx(p, st.knee || L.knee, th[1] * W[1]);
     p = rx(p, L.root, th[0] * W[0]);
     const d = st.delta;
     if (d[1] || d[2]) p = [p[0], p[1] + d[1] * W[0], p[2] + d[2] * W[0]];
@@ -268,8 +292,8 @@ function applyLeg(S, L, p0, p, limb) {
   hindWeights(S.R, L, p0, W, limb);
   if (W[0] <= 0) return p;
   if (W[4] > 0) p = rx(p, L.cof, th[4] * W[4]);
-  if (W[3] > 0) p = rx(p, L.fet, th[3] * W[3]);
-  if (W[2] > 0) p = rx(p, L.hock, th[2] * W[2]);
+  if (W[3] > 0) p = rx(p, st.fet || L.fet, th[3] * W[3]);
+  if (W[2] > 0) p = rx(p, st.hock || L.hock, th[2] * W[2]);
   if (W[1] > 0) p = rx(p, L.stifle, th[1] * W[1]);
   return rx(p, L.root, th[0] * W[0]);
 }

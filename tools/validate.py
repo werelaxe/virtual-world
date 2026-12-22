@@ -827,6 +827,15 @@ def check_nav(data_dir: Path, m: dict, rep: Report, bridge_ids: set) -> dict:
             rep.err("nav: sl / sr on a foot way", f"streets edge {k}")
         if not (0 <= S["sl"][k] <= 400 and 0 <= S["sr"][k] <= 400 and 0 <= S["f"][k] < 1024):
             rep.err("nav: sl / sr / f out of range", f"streets edge {k}")
+    ML = S.get("ml")                    # optional: lanes kept right of a line shared with the opposite carriageway
+    if ML is not None:
+        if len(ML) != len(S["a"]):
+            rep.err("nav: edge column missing or of the wrong length", "streets.ml")
+        else:
+            for k, v in enumerate(ML):
+                if v and (not 0 < v < S["w"][k] / 2 or (S["lf"][k] > 0) == (S["lb"][k] > 0)):
+                    rep.err("nav: ml outside the half width or not on a one-way carriageway", f"streets edge {k}")
+            out["median limits"] = sum(1 for v in ML if v)
     out["signals"] = sum(1 for f in nav["streets"]["nodes"]["f"] if f & 1)
     out["crossings"] = sum(1 for f in nav["streets"]["nodes"]["f"] if f & 8)
     out["walkable sides"] = sum(1 for v in S["sl"] if v) + sum(1 for v in S["sr"] if v)

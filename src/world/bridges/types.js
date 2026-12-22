@@ -38,9 +38,15 @@ export const PLANKS = 0x6b5a45;
  * of the opening span, `leaves`: 1 or 2.
  */
 const NAMED = {
+  // The eight drawbridges of the timetable: `spans`, `piers`, `nSpans`, `pierW` and `draw` of these entries are the
+  // schemes for a builder without the table; the tile builder lays their spans and piers out from
+  // `DRAW_DECKS` (draw.js: stations on the baked axis, the same in every tile) and reads only the dress
+  // (type, structure, railing, colours, lamps, footway, `leaves`) from here.
   'Дворцовый мост': {
     type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.PAL, railColor: 0x1f2a24, steel: 0x7b8582, lamp: POST.NEVALAMP,
     spans: [38.63, 47.12, 58.6, 47.12, 38.63], piers: [6, 14, 14, 6], draw: 2, leaves: 2, footway: 2.85, lampPitch: 30,
+    // "arch-shaped trusses with an open lattice between the curved lower chord and the flat deck" (landmarks.md 3.13)
+    lattice: true,
   },
   'Троицкий мост': {
     type: BRIDGE.NEVA, struct: STRUCT.STEEL, rail: RAIL.TRI, railColor: IRON_COLOR, steel: 0x5e6f66, lamp: POST.CANDELABRA,
@@ -104,6 +110,28 @@ const NAMED = {
 
 /** Water names whose road bridges are mostly three-span stone (the Fontanka) or single-span (the rest). */
 const NEVA_WATER = new Set(['Нева', 'Большая Нева', 'Малая Нева', 'Большая Невка', 'Средняя Невка', 'Малая Невка']);
+
+/**
+ * Decks that the bake splits between tiles so that no tile sees enough of the outline to measure it: the
+ * half-widths left and right of the baked axis and the stretch of the axis over water (`wet`, stations in metres),
+ * measured on the whole deck. Every tile then lays out the same spans and piers. (The drawbridges have their own
+ * table, draw.js.) Belongs to the bake: tests/drawbridges.test.js checks the lengths.
+ */
+const WHOLE = Object.freeze({
+  // the border of tiles -9,-10 and -9,-11 crosses it 14 m from its north end
+  'Старо-Калинкин мост': Object.freeze({ L: 65.41, side: [9.62, 8.81], wet: [4, 65.41] }),
+});
+
+/**
+ * The entry of the whole-deck table a BridgePiece is, or null.
+ * @param {{n?: string, L?: number, of?: number}} piece
+ * @returns {{L: number, side: number[], wet: number[]}|null}
+ */
+export function wholeDeck(piece) {
+  const w = piece && piece.n ? WHOLE[piece.n] : null;
+  if (!w || piece.of !== undefined || Math.abs((piece.L || 0) - w.L) > 1) return null;
+  return w;
+}
 
 /** The railing of an embankment, by the water it stands over (README rule 16). */
 export function canalRail(waterName) {
@@ -173,6 +201,7 @@ export function bridgeStyle(piece, waterName, wet, width) {
     leaves: 0,
     pavilion: false,
     archRise: 0,
+    lattice: false,
   };
   let st;
   if (named) {

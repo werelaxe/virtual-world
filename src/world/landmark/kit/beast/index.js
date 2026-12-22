@@ -29,10 +29,12 @@ function detailOf(o, u) {
  * Options: `detail` (`'low'` | `'medium'` | `'high'`; default medium, low under 0.6 m), `mane` (`true` = `'full'`,
  * `'short'`, `'fringe'`, `'curls'`, `false` = a lioness), `face` (`'classical'` | `'lioness'` | `'archaic'`),
  * `open` (degrees the jaw drops; `true` = 16), `turn` (head turned towards +x, degrees), `bow` (head lowered),
- * `ball` (`true` | `'L'` | `'R'`: a forepaw on a ball, standing), `paws: 'crossed'` (lying), `tail` (+1 | -1: the
+ * `ball` (`true` | `'L'` | `'R'`: a forepaw on a ball, standing or seated; `orb: false` leaves the ball out for
+ * something of the caller's, a cub), `paws: 'crossed'` (lying), `tail` (+1 | -1: the
  * side it lies or curls to), `girth`, `brawn`, `lean` (0..1: how far the ribs show), `seed`, `finish: false`.
  *
- * Returns `{ head, crown, mouth, nose, chin, withers, back, u, S }` in the current frame.
+ * Returns `{ head, crown, mouth, nose, chin, withers, back, chest, ball, u, S }` in the current frame (`ball`:
+ * `{ c, r }`, the centre and radius of the ball under the paw, or null).
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -52,6 +54,7 @@ export function bigCat(g, o = {}) {
     withers: S.trunk.at(6, 0),
     back: S.trunk.at(4, 0),
     chest: S.trunk.at(7, Math.PI),
+    ball: S.ball,
   };
   const r = resOf(g, detailOf(o, u));
   if (r < 0) {
@@ -92,9 +95,8 @@ export function wingedLion(g, o = {}) {
   if (o.wingMat) g.push().mat(o.wingMat);
   // gilding takes no weathering
   const F = far ? null : o.wingMat ? new Finish(g, u * 1.4, false) : c.F;
-  // the wings grow from the shoulder blades, on the sides of the chest, and stand over the back
-  const root = S.trunk.at(5.7, 1.15, -0.035 * u);
-  const w = raisedWings(g, F || new Finish(g, u, false), { at: [0, root[1], root[2]], half: Math.abs(root[0]), len: (o.wing || 1.28) * u, r: far ? -1 : c.R.r, splay: o.splay, sweep: o.sweep, long: 1.4 });
+  // the wings grow from the points of the shoulders, cover the shoulder blades and stand over the back
+  const w = raisedWings(g, F || new Finish(g, u, false), { at: [0, 0.8 * u, 0.03 * u], half: 0.245 * u, len: (o.wing || 1.28) * u, r: far ? -1 : c.R.r, splay: o.splay, sweep: o.sweep, long: 1.4 });
   if (o.wingMat) g.pop();
   c.wingTips = w.tips;
   return c;

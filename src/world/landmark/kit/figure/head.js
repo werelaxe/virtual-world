@@ -385,9 +385,9 @@ function faceRows(fp, E, hi) {
     : [
       -1.0, cY - 0.07, cY + 0.02,
       mY - 0.074 * full - 0.07, mY - 0.062 * full, mY - 0.03, mY - 0.009, mY + 0.009, mY + 0.03, mY + 0.066 * full, mY + 0.12,
-      nY - 0.012, nY + 0.025, nY + 0.085 + 0.03 * fp.noseUp, nY + 0.15, mix(nY + 0.15, vL - 0.06, 0.6),
-      vL - 0.06, vL - 0.002, vL + 0.002, mix(vL, vU, 0.5), vU - 0.002, vU + 0.002, vU + 0.04, vU + 0.075,
-      eY + 0.17, eY + 0.23, eY + 0.32, eY + 0.44,
+      nY - 0.012, nY + 0.025, nY + 0.085 + 0.03 * fp.noseUp, nY + 0.16,
+      vL - 0.06, vL - 0.002, vL + 0.002, mix(vL, vU, 0.5), vU - 0.002, vU + 0.002, vU + 0.055,
+      eY + 0.18, eY + 0.27, eY + 0.42,
     ];
   // strictly rising (a child's low face squeezes the chin rows)
   r.sort((a, b) => a - b);
@@ -396,11 +396,11 @@ function faceRows(fp, E, hi) {
   return out;
 }
 const TOP_BARE = [0.56, 0.66, 0.76, 0.85, 0.93, 0.98];
-const TOP_HAIR = [0.62, 0.82, 0.96];
+const TOP_HAIR = [0.8]; // hidden under the hair: one ring closes it (chords of a convex skull stay inside it)
 const COLS_HI = [0, 2.2, 4.6, 7.2, 9.6, 12, 15, 18, 21.5, 25, 28.5, 32.5, 37, 42, 48, 55, 63, 72, 82, 93, 106, 122, 142, 162];
-const COLS_MD = [0, 2.6, 6, 9.6, 13, 16.5, 20.5, 25, 30, 36.5, 44, 54, 66, 80, 96, 118, 146];
+const COLS_MD = [0, 3, 7, 11, 15, 19.5, 24.5, 30, 37, 46, 58, 73, 92, 116, 146];
 const BACK_HAIR_HI = [0, 2.2, 4.6, 7.2, 9.6, 12, 15, 18, 21.5, 25, 28.5, 32.5, 37, 42, 48, 55, 63, 72, 82, 93, 110, 145];
-const BACK_HAIR_MD = [0, 2.6, 6, 9.6, 13, 16.5, 20.5, 25, 30, 36.5, 44, 54, 66, 80, 98, 140];
+const BACK_HAIR_MD = [0, 3, 7, 11, 15, 19.5, 24.5, 30, 37, 46, 58, 73, 96, 140];
 
 /**
  * The head at medium and high detail: the skull and the carved face in one surface, and the ears. `o`: `face`
@@ -429,7 +429,9 @@ export function carvedHead(g, F, S, R, o) {
     const at = th > Math.PI ? TAU - th : th;
     const sgn = th > Math.PI ? -1 : 1;
     // bend the row: down to the jaw line at the sides, and onto the lid margins across the eyes
-    let Y = v + smooth(-0.3, -1, v) * (jawLine(fp, at) + 1);
+    // (behind the ear, where the edge is high, evenly: the smooth step would fold the rows over each other)
+    const jl = jawLine(fp, at) + 1;
+    let Y = v + mix(smooth(-0.3, -1, v), clamp((-0.3 - v) / 0.7, 0, 1), smooth(0.3, 0.45, jl)) * jl;
     const r0 = skullRadius(fp, at, clamp(v, -1, 1));
     const X0 = r0 * Math.sin(at);
     const front = Math.cos(at) > 0.2;

@@ -1,0 +1,500 @@
+/**
+ * Road traffic, wave 4: the street census against life.md §3.4 (a few cells; the whole table is
+ * `node tests/traffic.census.mjs all all`), the columns of the density table, carriageways drawn closer than
+ * their widths, cars and people on crossings (register and positions), arriving by teleport, vehicles on a
+ * call, taxi ranks and vans with their hazard lights on.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { buildNav, medianLimits } from '../src/sim/nav/build.js';
+import { createNav } from '../src/sim/nav.js';
+import { NODE, MOVER } from '../src/sim/nav/const.js';
+import { createProjection } from '../src/core/geo.js';
+import { BODY, BODY_INDEX, LIVERY, pickUrgentVehicle, pickRankTaxi } from '../src/sim/vehicles/catalog.js';
+import { rng as makeRng } from '../src/core/rng.js';
+import { densityShare, laneDensityAt, laneDensity, laneFlow, carFactor } from '../src/sim/traffic/clock.js';
+import { parkedOnEdge, taxiRanks, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
+import { STREETS, HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
+import { TrafficSim, WHY } from '../src/sim/traffic/sim.js';
+import { TransitSim } from '../src/sim/transit/sim.js';
+
+/* ------------------------------------------------------------------------------------------------ fixture */
+
+const fwd = (e) => e * 2;
+const back = (e) => e * 2 + 1;
+
+/** A graph of the data format from `[name, east, north, flags]` nodes and `[a, b, columns]` edges. */
+function city(nodes, edges, extra = {}) {
+  const index = new Map(nodes.map((q, i) => [q[0], i]));
+  const cols = ['k', 'n', 'lf', 'lb', 'w', 'sp', 'f', ...(extra.cols || [])];
+  const g = { classes: ['primary', 'residential', 'footway'], nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] };
+  for (const c of cols) g.edges[c] = [];
+  for (const [, e, n, f] of nodes) {
+    g.nodes.x.push(Math.round(e * 10));
+    g.nodes.y.push(Math.round(n * 10));
+    g.nodes.f.push(f || 0);
+  }
+  for (const [a, b, col] of edges) {
+    g.edges.a.push(index.get(a));
+    g.edges.b.push(index.get(b));
+    g.edges.pn.push(0);
+    for (const c of cols) g.edges[c].push(col[c] || 0);
+  }
+  const empty = () => ({ nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] });
+  return { format: 1, scale: 10, bounds: [-500, -500, 500, 500], names: ['', 'Улица'], streets: g, tram: empty(), rail: empty(), water: empty(), squares: [], routes: [] };
+}
+
+const street = { k: 1, n: 1, lf: 1, lb: 1, w: 70, sp: 40 };
+const foot = { k: 2, n: 0, lf: 0, lb: 0, w: 30, sp: 0, f: 2 };
+const LOOK = { type: 0, colour: 0xb4b7ba, accent: 0, livery: 0, metallic: true, dirt: 0, beacon: false };
+
+/*
+ *              N
+ *              | (footway)
+ *  W ----0---- M ----1---- E ----2---- F      a street; M is a zebra with a footway across
+ *              |
+ *              S
+ */
+function zebraCity() {
+  return city(
+    [['W', -200, 0, NODE.BORDER], ['M', 0, 0, NODE.CROSSING], ['E', 200, 0, 0], ['F', 400, 0, NODE.BORDER], ['N', 0, 40, 0], ['S', 0, -40, 0]],
+    [['W', 'M', street], ['M', 'E', street], ['E', 'F', street], ['N', 'M', foot], ['M', 'S', foot]],
+  );
+}
+
+/* --------------------------------------------------------------------------------------- the density table */
+
+describe('the columns of life.md 3.4', () => {
+  it('joins peak, 13:00 and 03:00 by straight lines', () => {
+    for (let kind = 0; kind <= 4; kind++) {
+      expect(densityShare(kind, 1)).toBeCloseTo(1, 6);
+      expect(densityShare(kind, 0)).toBeCloseTo(0, 6);
+      // monotone
+      let last = -1;
+      for (let f = 0; f <= 1.2001; f += 0.05) {
+        const v = densityShare(kind, f);
+        expect(v).toBeGreaterThanOrEqual(last - 1e-9);
+        last = v;
+      }
+    }
+    // Nevsky: 3.7 / 2.3 / 0.1 per 100 m of lane; an embankment: 2.8 / 1.4 / 0.2
+    expect(densityShare(0, 0.85)).toBeCloseTo(2.3 / 3.7, 2);
+    expect(densityShare(0, 0.05)).toBeCloseTo(0.1 / 3.7, 2);
+  });
+
+  it('gives every drivable edge a density and a flow that follow the car factor', () => {
+    const nav = createNav(buildNav(zebraCity()));
+    const g = nav.streets;
+    const peak = laneDensity(g, 0);
+    expect(peak).toBeGreaterThan(0);
+    expect(laneDensityAt(g, 0, 1)).toBeCloseTo(peak, 6);
+    expect(laneDensityAt(g, 0, 0.85)).toBeLessThan(peak);
+    expect(laneDensityAt(g, 0, 0.05)).toBeLessThan(laneDensityAt(g, 0, 0.85));
+    expect(laneFlow(g, 0)).toBeGreaterThan(0);
+    // a footway carries nobody
+    expect(laneDensity(g, 3)).toBe(0);
+    // 03:00 is a twentieth of the peak, a weekday (day 70 of 2026 is a Wednesday)
+    expect(carFactor(3, 70, {})).toBeLessThan(0.1);
+    expect(carFactor(18.5, 70, {})).toBeGreaterThanOrEqual(0.95);
+  });
+});
+
+/* ------------------------------------------------------------------------------- close carriageways (ml) */
+
+describe('carriageways drawn closer than their widths', () => {
+  // two one-way carriageways 9 m apart, each 12.6 m wide (Ligovsky), and a pair far enough apart
+  const pair = (gap, extra) =>
+    city(
+      [['a', -200, 0, NODE.BORDER], ['b', 200, 0, NODE.BORDER], ['c', 200, gap, NODE.BORDER], ['d', -200, gap, NODE.BORDER]],
+      [['a', 'b', { k: 0, n: 1, lf: 3, lb: 0, w: 126, sp: 60, ...(extra ? { ml: extra[0] } : {}) }], ['c', 'd', { k: 0, n: 1, lf: 3, lb: 0, w: 126, sp: 60, ...(extra ? { ml: extra[1] } : {}) }]],
+      extra ? { cols: ['ml'] } : {},
+    );
+
+  it('shares the gap between the centre lines in proportion to the widths', () => {
+    const d = buildNav(pair(9)).streets;
+    expect(d.edgeMedian[0]).toBeCloseTo(4.5, 2);
+    expect(d.edgeMedian[1]).toBeCloseTo(4.5, 2);
+    const far = buildNav(pair(13)).streets;
+    expect(far.edgeMedian[0]).toBe(0);
+    // the function itself, on the built arrays
+    const again = medianLimits(d);
+    expect(again[0]).toBeCloseTo(4.5, 2);
+  });
+
+  it('lays the lanes out to the right of the shared line, so that the two carriageways never overlap', () => {
+    const nav = createNav(buildNav(pair(9)));
+    const g = nav.streets;
+    const S = nav.createSample();
+    let inner = -Infinity;
+    for (let lane = 0; lane < g.deLanes[0]; lane++) {
+      g.sample(0, 200, g.laneOffset(0, lane), S, 0);
+      // eastbound along north = 0: the other carriageway lies to the north (world z = -9), the shared line at -4.5
+      inner = Math.max(inner, -S.z + g.laneWidth(0) / 2);
+      expect(-S.z + g.laneWidth(0) / 2).toBeLessThanOrEqual(4.5 + 0.01);
+    }
+    for (let lane = 0; lane < g.deLanes[2]; lane++) {
+      g.sample(2, 200, g.laneOffset(2, lane), S, 0);
+      expect(-S.z - g.laneWidth(2) / 2).toBeGreaterThanOrEqual(4.5 - 0.01);
+    }
+    expect(inner).toBeGreaterThan(3); // the inner lane runs along the shared line, not a lane away from it
+  });
+
+  it('reads the column `ml` of a bake that has it (decimetres) instead of working it out', () => {
+    const d = buildNav(pair(9, [40, 0])).streets;
+    expect(d.edgeMedian[0]).toBeCloseTo(4.0, 5);
+    expect(d.edgeMedian[1]).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------------------------ cars and crossings */
+
+describe('cars and people on a crossing', () => {
+  let nav;
+  let g;
+  let occ;
+  let M;
+
+  beforeAll(() => {
+    nav = createNav(buildNav(zebraCity()));
+    g = nav.streets;
+    occ = nav.occupancy;
+    M = g.endNode(fwd(0));
+  });
+
+  it('knows the nodes people walk over: a zebra, a footway that joins the street', () => {
+    expect(occ.footNode(M)).toBe(true);
+    expect(occ.footNode(g.endNode(fwd(1)))).toBe(false);
+    expect(occ.pedsAt(M)).toBe(0);
+    // somebody crossing the leg W - M at the zebra: the key is the directed edge that arrives at the node
+    occ.crossEnter(fwd(0));
+    expect(occ.pedsAt(M)).toBe(1);
+    expect(occ.pedsCrossing(fwd(0), fwd(1))).toBe(1);
+    // ... and the leg M - E on the other side counts for a car leaving over it
+    occ.crossEnter(back(1));
+    expect(occ.pedsAt(M)).toBe(2);
+    occ.crossLeave(fwd(0));
+    occ.crossLeave(back(1));
+    expect(occ.pedsAt(M)).toBe(0);
+  });
+
+  it('calls a crossing clear only when no car is on it or about to be: fronts, bodies and tails', () => {
+    const key = fwd(0);
+    expect(occ.crossingClear(key, 2.5)).toBe(true);
+    const id = occ.add(MOVER.CAR, 4.4);
+    // far away and slow: clear
+    occ.update(id, fwd(0), 0, 50, 3);
+    expect(occ.crossingClear(key, 2.5)).toBe(true);
+    // 12 m before the node at 10 m/s: there in 1.2 s
+    occ.update(id, fwd(0), 0, g.edgeLen[0] - 12, 10);
+    expect(occ.crossingClear(key, 2.5)).toBe(false);
+    // standing at the line: the walker may go
+    occ.update(id, fwd(0), 0, g.stopS(fwd(0)) - 0.5, 0);
+    expect(occ.crossingClear(key, 2.5)).toBe(true);
+    // the front has moved on to the next edge, the body is still over the crossing (a tail on the old edge)
+    occ.update(id, fwd(1), 0, g.laneStart(fwd(1)) + 1.5, 4);
+    expect(occ.crossingClear(key, 2.5)).toBe(false);
+    expect(occ.crossingClear(back(1), 2.5)).toBe(false);
+    // all of it past the crossing and driving away
+    occ.update(id, fwd(1), 0, g.laneStart(fwd(1)) + 12, 8);
+    expect(occ.crossingClear(key, 2.5)).toBe(true);
+    // a car coming the other way, one edge back, fast: it is seen before it is on the last edge
+    const far = occ.add(MOVER.CAR, 4.4);
+    occ.update(far, back(1), 0, g.edgeLen[1] - 25, 14);
+    expect(occ.crossingClear(back(1), 2.5)).toBe(false);
+    occ.remove(id);
+    occ.remove(far);
+    expect(occ.crossingClear(key, 2.5)).toBe(true);
+  });
+
+  /** One car driving east towards the zebra, with whatever `setup` adds; returns it after `seconds`. */
+  const drive = (seconds, setup, s0 = 120) => {
+    const sim = new TrafficSim(nav, { seed: 2, capacity: 40 });
+    sim.isVisible = () => true;
+    const step = (n, density) => {
+      for (let i = 0; i < n; i++) {
+        nav.signals.time += 0.05;
+        nav.occupancy.time += 0.05;
+        sim.setClock(13, 180, {}, density, {});
+        sim.setArea(0, 0, 400);
+        sim.setPlayer(300, 0, 300, false);
+        sim.step(0.05);
+      }
+    };
+    step(2, 0);
+    const c = sim._addCar(fwd(0), 0, s0, LOOK);
+    c.v = 9;
+    const undo = setup(sim, c);
+    let minGap = Infinity;
+    for (let i = 0; i < seconds * 20; i++) {
+      step(1, 1);
+      if (sim.walkers) for (let k = 0; k < sim.walkers.cap; k++) minGap = Math.min(minGap, Math.hypot(sim.walkers.x[k] - c.fx, sim.walkers.z[k] - c.fz));
+    }
+    const out = { s: c.cur.s, de: c.cur.de, v: c.v, why: c.why, minGap, stop: g.stopS(fwd(0)) };
+    if (undo) undo();
+    sim.clear();
+    return out;
+  };
+
+  it('stops a car at the zebra while somebody is on it, and lets it go when they are over', () => {
+    const free = drive(12, () => null);
+    expect(free.de).not.toBe(fwd(0)); // nobody there: it drove through
+    const held = drive(20, () => {
+      occ.crossEnter(fwd(0));
+      return () => occ.crossLeave(fwd(0));
+    });
+    expect(held.de).toBe(fwd(0));
+    expect(held.v).toBeLessThan(0.3);
+    expect(held.why).toBe(WHY.PEDS);
+    expect(held.s).toBeLessThanOrEqual(held.stop + 0.05);
+    expect(held.s).toBeGreaterThan(held.stop - 6);
+  });
+
+  it('stops for somebody of the crowd in its way whatever the register says, and stands while they pass the wing', () => {
+    // a walker in the middle of the carriageway 30 m before the zebra, where no crossing is
+    const crowd = (x, z, vx = 0, vz = 0) => ({ cap: 1, x: new Float32Array([x]), y: new Float32Array([0]), z: new Float32Array([z]), hx: new Float32Array([Math.sign(vx)]), hz: new Float32Array([Math.sign(vz)]), v: new Float32Array([Math.hypot(vx, vz)]), mode: new Uint8Array([1]), key1: new Int32Array([5]), key2: new Int32Array([-1]) });
+    const S = nav.createSample();
+    g.sample(fwd(0), 170, g.laneOffset(fwd(0), 0), S, 0);
+    const r = drive(10, (sim) => {
+      sim.walkers = crowd(S.x, S.z);
+    });
+    expect(r.v).toBeLessThan(0.05);
+    expect(r.why).toBe(WHY.PEDS);
+    expect(r.de).toBe(fwd(0));
+    expect(r.s).toBeLessThan(170 - 0.5);
+    expect(r.s).toBeGreaterThan(170 - 6);
+    expect(r.minGap).toBeGreaterThan(0.6);
+    // somebody on the pavement 4 m to the side, standing: the car drives on
+    const by = drive(10, (sim) => {
+      sim.walkers = crowd(S.x, S.z + 6);
+    });
+    expect(by.de).not.toBe(fwd(0));
+    // ... one step from the lane and walking into it at 1.4 m/s: the driver brakes before they are in front
+    const into = drive(3, (sim) => {
+      sim.walkers = crowd(S.x, S.z + 2.6, 0, -1.4);
+    }, 140);
+    expect(into.v).toBeLessThan(6);
+    const along = drive(3, (sim) => {
+      sim.walkers = crowd(S.x, S.z + 2.6, 1.4, 0);
+    }, 140);
+    expect(along.v).toBeGreaterThan(7);
+  });
+
+  it('holds buses and trams for people in their way too', () => {
+    const sim = new TransitSim(nav, { seed: 3 });
+    expect(typeof sim._gatherWalkers).toBe('function');
+    sim.walkers = { cap: 1, x: new Float32Array([5]), y: new Float32Array([0]), z: new Float32Array([0]), hx: new Float32Array([0]), hz: new Float32Array([0]), v: new Float32Array([0]), mode: new Uint8Array([1]), key1: new Int32Array([3]), key2: new Int32Array([-1]) };
+    sim.setArea(0, 0, 500);
+    sim._gatherWalkers();
+    expect(sim._wn).toBe(1);
+    expect(sim._wx[0]).toBe(5);
+    // nobody on a carriageway (no crossing key): not gathered
+    sim.walkers.key1[0] = -1;
+    sim._gatherWalkers();
+    expect(sim._wn).toBe(0);
+  });
+});
+
+/* ---------------------------------------------------------------------------------------------- real city */
+
+const FILE = fileURLToPath(new URL('../public/data/spb/nav.vwz', import.meta.url));
+const have = existsSync(FILE);
+
+describe.skipIf(!have)('traffic of the real city, wave 4', () => {
+  let nav;
+  let g;
+  const proj = createProjection(59.93903, 30.31577);
+  const toWorld = (lat, lon) => {
+    const p = proj.project(lat, lon);
+    return { x: p.e, z: -p.n };
+  };
+
+  beforeAll(() => {
+    const bytes = readFileSync(FILE);
+    const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
+    // as the game builds it: the kerb lanes of Nevsky are bus lanes (cities/spb/city.json)
+    nav = createNav(buildNav(JSON.parse(text), { busLanes: ['Невский проспект'] }));
+    g = nav.streets;
+  }, 60000);
+
+  it('probes twenty and more streets of every class, each found on the graph with a target', () => {
+    expect(STREETS.length).toBeGreaterThanOrEqual(20);
+    expect(HOURS).toEqual([8.5, 13, 18.5, 22, 3]);
+    const ids = new Set();
+    for (const st of STREETS) {
+      expect(ids.has(st.id)).toBe(false);
+      ids.add(st.id);
+      const p = toWorld(st.lat, st.lon);
+      const s = streetStretch(g, st.name, p.x, p.z, 200);
+      expect(s.des.length, st.id).toBeGreaterThan(0);
+      expect(s.len, st.id).toBeGreaterThan(150);
+      const peak = stretchTarget(g, s.des, 18.5, 70);
+      const noon = stretchTarget(g, s.des, 13, 70);
+      const night = stretchTarget(g, s.des, 3, 70);
+      expect(peak, st.id).toBeGreaterThan(noon);
+      expect(noon, st.id).toBeGreaterThan(night);
+      // the walker of the gap measure stands off the carriageway
+      const w = walkerSpot(g, s);
+      expect(Number.isFinite(w.x + w.z)).toBe(true);
+    }
+  });
+
+  it('holds Sadovaya and the Moika embankment within a third of life.md 3.4 at midday, nobody stuck', () => {
+    const rows = [];
+    for (const id of ['sadovaya', 'moika']) {
+      const st = STREETS.find((x) => x.id === id);
+      const r = measureStreet(nav, st, 13, { toWorld, span: 180, warm: 60 });
+      rows.push(r);
+      // moving cars per km of street against the target of the table, the mean speed of those on it
+      expect(r.movingPerKm / r.wantPerKm, id).toBeGreaterThan(0.6);
+      expect(r.movingPerKm / r.wantPerKm, id).toBeLessThan(1.45);
+      expect(r.speed, id).toBeGreaterThan(12);
+      expect(r.stuck, id).toBeLessThan(4);
+    }
+    expect(typeof formatCensus(rows)).toBe('string');
+  }, 240000);
+
+  it('is at its density within five seconds of a teleport, the cars spread along the street', () => {
+    const st = STREETS.find((x) => x.id === 'sadovaya');
+    const p = toWorld(st.lat, st.lon);
+    const s = streetStretch(g, st.name, p.x, p.z, 200);
+    // cars the stretch should hold at 13:00 (per 100 m of lane x its lane metres)
+    const want = (stretchTarget(g, s.des, 13, 70) * s.laneM) / 100;
+    const on = new Uint8Array(g.edgeCount * 2);
+    for (const de of s.des) on[de] = 1;
+    const sim = new TrafficSim(nav, { seed: 9, capacity: 300 });
+    nav.signals.time = 70 * 86400 + 13 * 3600;
+    const count = () => sim.cars.filter((c) => on[c.cur.de] && !c.cur.onConn).length;
+    const step = (sec, x, z) => {
+      for (let i = 0; i < sec * 20; i++) {
+        nav.signals.time += 0.05;
+        nav.occupancy.time += 0.05;
+        sim.setClock(13, 70, {}, 1, {});
+        sim.setArea(x, z, 400);
+        sim.setPlayer(x, 0.15, z, true);
+        sim.step(0.05);
+      }
+    };
+    // somewhere else first, then the jump
+    step(5, p.x + 3000, p.z + 2000);
+    step(0.1, p.x, p.z);
+    const at0 = count();
+    step(5, p.x, p.z);
+    const at5 = count();
+    // spread: cars in each third of the stretch, not only at its ends
+    const thirds = [0, 0, 0];
+    for (const c of sim.cars) {
+      if (!on[c.cur.de]) continue;
+      const along = (c.x - p.x) * s.hx + (c.z - p.z) * s.hz;
+      thirds[along < -66 ? 0 : along > 66 ? 2 : 1]++;
+    }
+    sim.clear();
+    expect(at0).toBeGreaterThan(want * 0.6);
+    expect(at5).toBeGreaterThan(want * 0.66);
+    expect(at5).toBeLessThan(want * 1.45);
+    expect(Math.min(...thirds)).toBeGreaterThan(0);
+  }, 120000);
+
+  it('sends an ambulance or a patrol car on a call through the area now and then, and can be told not to', () => {
+    const p = toWorld(59.9326, 30.3476);
+    const run = (urgent) => {
+      const sim = new TrafficSim(nav, { seed: 5, capacity: 300 });
+      sim.urgent = urgent;
+      sim.isVisible = (x, y, z) => Math.hypot(x - p.x, z - p.z) < 150;
+      let seen = null;
+      let faster = false;
+      for (let i = 0; i < 6 * 60 * 20; i++) {
+        nav.signals.time += 0.05;
+        nav.occupancy.time += 0.05;
+        sim.setClock(13, 180, {}, 1, {});
+        sim.setArea(p.x, p.z, 400);
+        sim.setPlayer(p.x, 0, p.z, true);
+        sim.step(0.05);
+        for (const c of sim.cars) {
+          if (!c.urgent) continue;
+          seen = c.look;
+          if (c.v > (g.edgeSpeed[c.cur.de >> 1] || 8.3) * 1.05) faster = true;
+        }
+      }
+      const out = { runs: sim.stats.urgentRuns, look: seen, faster, stuck: sim.stats.stuck };
+      sim.clear();
+      return out;
+    };
+    const on = run(true);
+    expect(on.runs).toBeGreaterThanOrEqual(1);
+    expect(on.runs).toBeLessThanOrEqual(3);
+    expect(on.look.beacon).toBe(true);
+    expect([BODY_INDEX.ambulance, BODY_INDEX.police]).toContain(on.look.type);
+    const off = run(false);
+    expect(off.runs).toBe(0);
+    expect(off.look).toBe(null);
+    // the street copes with it: no more cars given up as stuck than without
+    expect(on.stuck, `stuck with ${on.stuck}, without ${off.stuck}`).toBeLessThanOrEqual(off.stuck + 10);
+  }, 180000);
+
+  it('paints the one on a call as an ambulance or a patrol car with the light bar on', () => {
+    const r = makeRng('urgent-test', 1);
+    let amb = 0;
+    for (let i = 0; i < 200; i++) {
+      const look = pickUrgentVehicle(r, {});
+      expect(look.beacon).toBe(true);
+      expect([LIVERY.AMBULANCE, LIVERY.POLICE]).toContain(look.livery);
+      if (look.livery === LIVERY.AMBULANCE) amb++;
+    }
+    expect(amb).toBeGreaterThan(100);
+    expect(amb).toBeLessThan(170);
+    const t = pickRankTaxi(r, {});
+    expect([BODY_INDEX.taxi, BODY_INDEX.taxix]).toContain(t.type);
+    expect(BODY[t.type].L).toBeLessThanOrEqual(4.5);
+  });
+
+  it('lines the kerbs by the termini with taxis waiting, lamp lit, and leaves every other row as it was', () => {
+    const ranks = taxiRanks(nav);
+    // the four termini of the baked area (halts and goods yards have no rank)
+    expect(ranks.length).toBeGreaterThanOrEqual(4);
+    expect(ranks.length).toBeLessThanOrEqual(8);
+    const stops = stopGrid(nav.transit);
+    const a = new Float32Array(REC * 300);
+    const b = new Float32Array(REC * 300);
+    let taxis = 0;
+    let rowsNear = 0;
+    let hazardVans = 0;
+    let vans = 0;
+    const q = new Int32Array(4096);
+    const edges = new Set();
+    for (const k of ranks) {
+      const n = g.edgesInRadius(k.x, k.z, k.r + 150, q, 1);
+      for (let i = 0; i < n; i++) edges.add(q[i]);
+    }
+    for (const e of edges) {
+      const n1 = parkedOnEdge(g, e, { stops, ranks, dayOfYear: 172, density: 1 }, a, 0, 300);
+      const n0 = parkedOnEdge(g, e, { stops, dayOfYear: 172, density: 1 }, b, 0, 300);
+      expect(n1).toBe(n0);
+      if (n1) rowsNear++;
+      for (let i = 0; i < n1; i++) {
+        const o = i * REC;
+        // the same places either way
+        expect(a[o + P.X]).toBe(b[o + P.X]);
+        expect(a[o + P.Z]).toBe(b[o + P.Z]);
+        if (a[o + P.LIGHTS] === 64) {
+          taxis++;
+          expect([BODY_INDEX.taxi, BODY_INDEX.taxix]).toContain(a[o + P.TYPE]);
+          expect(ranks.some((k) => Math.hypot(a[o + P.X] - k.x, a[o + P.Z] - k.z) < k.r)).toBe(true);
+        } else {
+          expect(a[o + P.TYPE]).toBe(b[o + P.TYPE]);
+          expect(a[o + P.LIGHTS] & 32).toBe(32);
+        }
+        if (b[o + P.LIVERY] === LIVERY.PARCEL) {
+          vans++;
+          if (b[o + P.LIGHTS] & 12) hazardVans++;
+        }
+      }
+    }
+    expect(rowsNear).toBeGreaterThan(10);
+    expect(taxis).toBeGreaterThanOrEqual(20);
+    expect(taxis).toBeLessThanOrEqual(150);
+    // most delivery vans at the kerb blink (life.md 3.3)
+    if (vans >= 5) expect(hazardVans / vans).toBeGreaterThan(0.5);
+  });
+});

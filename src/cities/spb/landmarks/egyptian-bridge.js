@@ -12,9 +12,14 @@
  * pedestals stand 7 to 20 m off the four OSM sculpture nodes «Сфинкс» at the true corners; the sphinxes follow
  * the pedestals, and the generic statues of the OSM nodes are cleared.
  *
- * Look: black cast iron `#1C1E1F` with gilded head-dresses (the nemes and a low crown) [E−, street.md]. Each lies
- * along the bridge axis; which way the sphinxes look is not verified: they are drawn facing the middle of the
- * bridge, like the griffins and lions of the chain bridges. Length 2.5 m on the 3.0 m pedestal [E].
+ * Look: dark cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a dark grey-green, `#465148`) with
+ * gilded head-dresses. The sphinxes are carved by the beast kit (`kit/beast/sphinx.js`, style `'empire'`): a
+ * lion's body lying with the forelegs stretched, the tail round the outer haunch, a bust with a woman's classical
+ * face, a plain head-cloth of the body's iron falling to the shoulders, and gilded: the striped lappets on the
+ * chest, a diadem with a row of beads and a tall ribbed cone of a crest. Each lies along the bridge axis; which
+ * way the sphinxes look is not verified: they are drawn facing the middle of the bridge, like the griffins and
+ * lions of the chain bridges. Length 2.8 m on the 3.0 m pedestal [E]. (The hexagonal lanterns the sphinxes of
+ * 1826 carried on their heads were not put back in 1955: today they hang on the obelisks, the bridges layer's.)
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
@@ -31,7 +36,7 @@ export const PEDESTALS = Object.freeze([
 ]);
 /** Pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_SPHINX]`). */
 const PED = { top: 1.25, along: 3.0, across: 1.3 };
-/** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: top of the crown at 0.645 l), sized to
+/** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: the tip of the crest at 0.8 l), sized to
  * fill the 3 m top of the pedestal. */
 const L = 2.8;
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Сфинкс» (NE, NW, SE, SW). */
@@ -58,18 +63,18 @@ export const meta = {
 
 export function build(k, env) {
   const g = k.geo(env);
-  // black cast iron, given dull highlights so that the modelling reads against the light
-  const iron = k.mat(k.KIND.bronze, '#3A3C3A'), gold = k.M.gold;
+  // dark cast iron, given dull highlights so that the modelling reads against the light
+  const iron = k.mat(k.KIND.bronze, '#465148'), gold = k.M.gold;
   const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
   for (const p of PEDESTALS) {
     const f = frameOf(p, C);
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, granite, PED));
     g.mat(iron);
-    // the cast-iron lion body and the woman's face; the head-cloth and the crown gilded
+    // the cast-iron lion body, the woman's face and the plain head-cloth; lappets, diadem and crest gilded
     g.push().at(0, 0, 0.04 * L);
     g.flood(1.2);
-    sphinx(g, { l: L, dress: gold, tail: Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1 });
+    sphinx(g, { l: L, dress: gold, detail: 'high', tail: Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1 });
     g.flood(1);
     g.pop();
     g.pop();

@@ -20,7 +20,9 @@ function headAndHair(g, F, S, R, o, dflt) {
   const hs = hairSpec(o.hair ? o : { ...o, hair: dflt }, S);
   const bs = beardSpec(o);
   if (R.r >= 2) {
-    const worn = hd === 'helmet' ? null : hs;
+    // under a veil or a cap the hair lies flat: only its edge round the face shows
+    const flat = (hd === 'veil' || hd === 'cap') && hs;
+    const worn = hd === 'helmet' ? null : flat ? { ...hs, st: { ...hs.st, T: Math.min(hs.st.T, 0.05), G: Math.min(hs.st.G, 0.022), curl: null, puff: 0, roll: 0, knot: null, back: false, falls: 0, sideRolls: 0, queue: false } } : hs;
     const hf = carvedHead(g, F, S, R, { face: faceParams(o, S), covered: !!worn || hd === 'helmet', ears: !(hidesEars(worn) || hd === 'helmet' || hd === 'veil') });
     carvedHair(g, F, S, R, hf, worn, bs, { moustache: o.moustache, seed: o.seed });
   } else head(g, F, S, R, { hair: hd === 'helmet' || !hs ? null : hs.low, beard: bs ? bs.low : null, headdress: hd });

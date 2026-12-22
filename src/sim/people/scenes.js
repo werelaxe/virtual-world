@@ -53,6 +53,9 @@ const BLANKET = [0xa3222c, 0x2e5fa8, 0xd8a03a, 0x6a6f76];
 const BUCKET = [0x2f6fb3, 0xd8d3c8, 0x2e9c74, 0xe8742a];
 const FLOWERS = [0xe58aae, 0xf4f2ec, 0xb3262b, 0xf0d9a0, 0xc9a0dc];
 const STOOL = [0x3a3f35, 0x1f2a44, 0x7a1e2b, 0x2b2c2f];
+/** Fleets of the rental scooters (street.md 10.12): yellow, purple, white-black. */
+const SCOOTER_TINTS = [0xf5d21f, 0x7a3fc2, 0xf2f2f0];
+const _smp = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 
 const ACTS = {
   g: { role: ROLE.GUITARIST, aux: VARIANT.MUSIC_GUITAR, sound: 'busker.guitar', tints: WOOD, kase: VARIANT.MUSIC_CASE },
@@ -282,6 +285,7 @@ export class Scenes {
     this._budget = Math.floor(c.maxAgents * 0.35);
     this._watchers();
     k.watch = this.n - n0;
+    this._scooters();
     this._sounds();
     return this.n;
   }
@@ -1253,6 +1257,88 @@ export class Scenes {
     const half = Math.ceil(out.length / 6);
     for (let q = 0; q < half; q++) for (const o of [q * 3, (q + half) * 3]) if (o < out.length) mixed.push(out[o], out[o + 1], out[o + 2]);
     return mixed.length ? mixed : null;
+  }
+
+  /* -------------------------------------------------------------------------------- parked scooters */
+
+  /**
+   * Rental kick scooters left standing (street.md 10.12): clusters of 3-10 at the corners of the main streets
+   * and by the metro doors from May to October, a stray one here and there on the ordinary streets. Things
+   * only, no figures.
+   */
+  _scooters() {
+    const c = this.c;
+    const day = c.day;
+    if (day < 121 || day > 304) return;
+    if (!c.walk || !c.nLanes) return;
+    const R2 = (Math.min(c.radius, this.distance + 30)) ** 2;
+    let n = 0;
+    for (let q = 0; q < c.nLanes && n < 40; q++) {
+      const zn = c.laneZone[q];
+      const main = zn === ZONE.N1 || zn === ZONE.N2 || zn === ZONE.N3 || zn === ZONE.A || zn === ZONE.B;
+      if (!main && zn !== ZONE.C && zn !== ZONE.EMB && zn !== ZONE.NIGHT) continue;
+      const id = c.laneId[q];
+      // a zone at one corner in three of the main streets, a stray scooter on one pavement in fourteen elsewhere
+      const u = hashFloat('scoot', id);
+      if (u >= (main ? 0.34 : 0.07)) continue;
+      const wd = id << 1;
+      const len = c.walk.length(wd);
+      if (len < (main ? 30 : 20)) continue;
+      const end = hashFloat('scoot-end', id) < 0.5;
+      const s = main ? (end ? len - 7 : 7) : len * (0.25 + 0.5 * hashFloat('scoot-s', id));
+      c.walk.sample(wd, s, 0, _smp, 0);
+      const dx = _smp.x - c.cx;
+      const dz = _smp.z - c.cz;
+      if (dx * dx + dz * dz > R2) continue;
+      const lay = this._layout(`sc:${id}`, _smp.x, _smp.z, () => this._scooterLayout(id, _smp.x, _smp.z, _smp.hx, _smp.hz, main), 20);
+      if (!lay) continue;
+      this._showAll(lay);
+      n++;
+    }
+  }
+
+  /** A row along the kerb edge of the pavement (or one scooter by the wall): standing on their stands, a few lying. */
+  _scooterLayout(id, x, z, hx, hz, main) {
+    const P = this.c.places;
+    // the kerb: the side on which the roadway is nearer
+    let side = 0;
+    let dist = 0;
+    for (let d = 0.6; d <= 6 && !side; d += 0.4) {
+      const r = P.blockedAt(x - hz * d, z + hx * d);
+      const l = P.blockedAt(x + hz * d, z - hx * d);
+      if (r === BLOCK.UNKNOWN || l === BLOCK.UNKNOWN) return undefined;
+      if (r === BLOCK.ROADWAY) side = 1;
+      else if (l === BLOCK.ROADWAY) side = -1;
+      dist = d;
+    }
+    if (!side) return null;
+    // unit vector to the kerb, and the row's middle 0.7 m inside it
+    const kx = -hz * side;
+    const kz = hx * side;
+    const mx = x + kx * (dist - 0.75);
+    const mz = z + kz * (dist - 0.75);
+    const out = [];
+    const count = main ? 3 + Math.floor(hashFloat('scoot-n', id) * 7.99) : 1;
+    const fleet0 = Math.floor(hashFloat('scoot-f', id) * 3);
+    // scooters stand across the pavement edge, front wheels to the kerb, 0.42 m apart
+    const face = yawOf(kx, kz);
+    for (let m = 0; m < count; m++) {
+      const t = (m - (count - 1) / 2) * 0.42 + (hashFloat('scoot-j', id, m) - 0.5) * 0.12;
+      let px = mx + hx * t;
+      let pz = mz + hz * t;
+      const lying = hashFloat('scoot-l', id, m) < (main ? 0.12 : 0.35);
+      if (lying) {
+        // fallen over, or dropped a step away from the row
+        px -= kx * (0.5 + 0.6 * hashFloat('scoot-o', id, m));
+        pz -= kz * (0.5 + 0.6 * hashFloat('scoot-o', id, m));
+      }
+      if (!this._free(px, pz)) continue;
+      const fleet = (fleet0 + (hashFloat('scoot-m', id, m) < 0.25 ? 1 + Math.floor(hashFloat('scoot-k', id, m) * 2) : 0)) % 3;
+      const it = item(GEAR.SCOOTER, px, pz, face + (hashFloat('scoot-y', id, m) - 0.5) * (lying ? 2.4 : 0.3), 0, SCOOTER_TINTS[fleet]);
+      it.roll = lying ? 1.44 : 0.14;
+      out.push(it);
+    }
+    return out.length ? out : null;
   }
 
   /* -------------------------------------------------------------------------------- bridge watchers */

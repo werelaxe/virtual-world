@@ -224,7 +224,8 @@ function portico(k, g, m) {
     g.mat(m.lion).flood(1.2);
     g.push().at(0, 1.9, 0);
     if (g.far) g.box({ w: 0.6, h: 1.3, d: 1.9 });
-    else g.lion({ h: 1.15, pose: 'stand', ball: true });
+    // a mirrored pair after the Medici lions: the inner forepaw on the ball, the heads turned to the stair
+    else g.lion({ h: 1.15, pose: 'stand', ball: -s, turn: -s * 30, bow: 10, open: 10, girth: 1.22, brawn: 1.35, headSize: 1.12, tail: s, detail: 'high' });
     g.pop();
     g.flood(0.8);
     g.pop();

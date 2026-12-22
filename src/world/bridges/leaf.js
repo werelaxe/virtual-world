@@ -359,8 +359,10 @@ export function buildLeaf(opts) {
       // lamp columns standing just inside the iron
       if (st.lamp) {
         for (const s of lampStations(deck, st.lampPitch)) {
-          const a = (s - leaf.s0) * leaf.sd;
-          if (a < 0.6 || a > len - 0.6) continue;
+          let a = (s - leaf.s0) * leaf.sd;
+          // a station at the joint of two leaves belongs to the first; no column stands at the very end of a leaf
+          if (!(a > 0) || (leaf.k === 0 ? a > len + 1e-6 : a >= len - 1e-6)) continue;
+          a = Math.min(len - 0.9, Math.max(0.9, a));
           const cl = (hw - inset - 0.45) * out;
           const p = P(a, 0, cl);
           posts.push(p[0], leaf.py + rest(a), p[2], dirX, dirZ, st.lamp, 0xffffff, 1);
@@ -382,7 +384,7 @@ export function buildLeaf(opts) {
     const head = HEADS[st.lamp] || HEADS[POST.NEVALAMP];
     for (const s of lampStations(deck, st.lampPitch)) {
       const a = (s - leaf.s0) * leaf.sd;
-      const fixed = a < 0.6 || (single && a > len - 0.6);
+      const fixed = !(a > 0) || (single && a > len + 1e-6);
       if (!fixed || a < -head[2] || a > len + head[2]) continue;
       for (const out of [-1, 1]) light.push(a, rest(a) + head[0], (hw - 0.6) * out, head[1], head[2]);
     }

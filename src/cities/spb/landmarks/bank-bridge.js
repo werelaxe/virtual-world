@@ -12,7 +12,7 @@
  * «Крылатый лев», towards the banks.
  *
  * Look: the griffins sit on their haunches facing across the water at the other pair, so that the chains leave
- * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark bronze-green `#3A4238` [E]; wings of
+ * their mouths towards the middle of the bridge [K]. Bodies cast iron, dark grey-green `#48524A` [E]; wings of
  * gilded copper `#D4AF37`, raised high. Height ≈ 2.6 m to the wing tips (bridge authority 2.4 m, Wikipedia 2.85 m).
  * The beasts are carved by the beast kit (`kit/beast/`, through `seatedLion` with `wingMat`): a lioness's head
  * with the ears laid back and a row of curls round the jaw, the mouth open on a round iron bar, wings in rows of
@@ -68,7 +68,7 @@ export const meta = {
 
 function materials(k) {
   return {
-    iron: k.mat(k.KIND.bronze, '#3A4238'),
+    iron: k.mat(k.KIND.bronze, '#48524A'),
     chain: k.mat(k.KIND.iron, '#3A3E3C'),
     gold: k.M.gold,
     glass: k.M.lamp,
@@ -83,14 +83,14 @@ function materials(k) {
 function lamp(g, M, c) {
   if (g.far) return;
   const [, y0, z0] = c;
-  const R = 0.19; // the globe [E: about the width of the head]
-  const gy = y0 + 0.47, gz = z0 + 0.4;
+  const R = 0.175; // the globe [E: about the width of the head]
+  const gy = y0 + 0.33, gz = z0 + 0.24;
   g.mat(M.gold);
   // the crook: a leaf at the root, a rod that thins towards the coronet
-  const path = [[0, y0 - 0.05, z0 - 0.03], [0, y0 + 0.2, z0 - 0.13], [0, y0 + 0.5, z0 - 0.14], [0, y0 + 0.74, z0], [0, y0 + 0.8, z0 + 0.2], [0, y0 + 0.74, z0 + 0.36], [0, gy + R + 0.05, gz]];
+  const path = [[0, y0 - 0.07, z0 - 0.1], [0, y0 + 0.16, z0 - 0.24], [0, y0 + 0.42, z0 - 0.25], [0, y0 + 0.62, z0 - 0.13], [0, y0 + 0.67, z0 + 0.04], [0, y0 + 0.62, z0 + 0.17], [0, gy + R + 0.03, gz]];
   g.tube({ path, radii: [0.07, 0.058, 0.046, 0.038, 0.032, 0.03, 0.034], segments: g.seg(8, 4) });
   if (g.near) {
-    g.push().at(0, y0 - 0.02, z0 - 0.03);
+    g.push().at(0, y0 - 0.04, z0 - 0.1);
     g.ball({ rx: 0.1, ry: 0.055, rz: 0.12, segments: 8, rings: 4 });
     g.pop();
   }

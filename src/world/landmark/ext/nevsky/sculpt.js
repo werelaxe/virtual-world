@@ -5,12 +5,16 @@
  * from the shoulder or hip to the hand or hoof, swelling for muscles and narrowing at the joints.
  *
  * - `organicLoft(g, ctrl, o)`: the primitive (a Catmull-Rom spline through control sections).
- * - `klodtHorse(g, o)`: a horse after P. Klodt, standing, stepping or rearing; returns key points (bit, poll).
+ * - `klodtHorse(g, o)`: a horse after P. Klodt, standing, stepping or rearing (the kit's carved horse, kit/horse/,
+ *   posed with this function's own numbers); returns key points (bit, poll).
  * - `athlete(g, o)`: a nude male figure posed by a pelvis frame and targets for the hands and feet (two-bone IK).
  *
  * Pure and worker-safe (no three.js, no DOM, no Math.random). All coordinates are in the current frame of the
  * Geo; sizes in metres. Both return points in that frame so that reins can join a hand to a bit.
  */
+
+import { horse as kitHorse } from '../../kit/horse/api.js';
+import { restOf, sectionOf } from '../../kit/horse/anatomy.js';
 
 const DEG = Math.PI / 180;
 
@@ -137,227 +141,100 @@ export function ik(root, target, l1, l2, pole) {
 
 /* ------------------------------------------------------------------------------------------ the horse */
 
-/** Body of the horse, rest pose, in h: [z, top, bottom, half width]. */
-const HB = [
-  [-0.56, 0.885, 0.77, 0.04],
-  [-0.535, 0.945, 0.69, 0.11],
-  [-0.48, 0.985, 0.63, 0.165],
-  [-0.38, 1.0, 0.6, 0.192],
-  [-0.24, 0.975, 0.585, 0.2],
-  [-0.08, 0.955, 0.56, 0.21],
-  [0.08, 0.965, 0.555, 0.214],
-  [0.22, 0.995, 0.57, 0.202],
-  [0.32, 1.012, 0.595, 0.18],
-  [0.41, 0.975, 0.62, 0.15],
-  [0.48, 0.905, 0.65, 0.11],
-  [0.525, 0.83, 0.69, 0.055],
-];
+/** The build of Klodt's horses: the kit's light, dry horse. */
+const KLODT_BUILD = 'light';
 
-/** The section of the rest body at `z` (in h): centre y, half height, half width. */
-export function horseSection(z) {
-  let i = 0;
-  while (i < HB.length - 2 && HB[i + 1][0] < z) i++;
-  const a = HB[i], b = HB[i + 1];
-  const t = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0])));
-  const top = a[1] + (b[1] - a[1]) * t, bot = a[2] + (b[2] - a[2]) * t, w = a[3] + (b[3] - a[3]) * t;
-  return { y: (top + bot) / 2, hh: (top - bot) / 2, w };
+/**
+ * The section of the standing horse's body at `z` (in h): centre `y`, half height `hh`, half width `w` (also
+ * `top`, `bottom` and the shape of the section: see `sectionOf` in kit/horse/anatomy.js). `build`: the horse's.
+ */
+export function horseSection(z, build = KLODT_BUILD) {
+  return sectionOf(restOf(build), z);
 }
 
 /**
- * A horse after Klodt, standing on the origin and facing +z, `h` = height at the withers.
+ * A horse after Klodt, standing on the origin and facing +z, `h` = height at the withers: the kit's carved horse
+ * (kit/horse/) in its light build, at `'high'` detail on the near level, posed with the numbers this function
+ * always took.
  * `pose`: `pitch` (degrees, the front rises; the body turns about the hip), `drop` (h: the hindquarters sink on
- * bent hocks), `FL`/`FR`: front legs `[forearm, cannon, pastern]` angles in degrees from the vertical, + forward
- * (a forearm raised to the horizontal is 90; the cannon hangs back from it, e.g. 90, −20), `HL`/`HR`: hind hooves
- * `[z (h), cannon tilt (deg, + = hock forward)]` on the ground, `neck` (degrees of the neck above the horizontal),
- * `arch` (h, crest bulge), `turn` (degrees, the neck and head turn to the horse's left, +x), `head` (degrees of
- * the face from the vertical, + = nose forward; 90 = level, more = thrown back), `ears` (−1 pinned .. 1 pricked),
- * `tail` ({ lift, swing, ground }: degrees and whether it reaches the ground), `mouth` (degrees open).
- * Below the near level a coarser version of the same shapes is drawn. Returns points in the current frame:
- * `{ bit: [l, r], mouth, poll, withers, back }`.
+ * bent hocks), `FL`/`FR`: front legs `[forearm, cannon, pastern]` in degrees, + forward: the forearm from the
+ * vertical (raised to the horizontal it is 90), the cannon measured from the forearm (90, −20 hangs back from
+ * it); a leg whose hoof comes down to the ground stands on it; the pastern follows the fold of the knee;
+ * `HL`/`HR`: hind hooves `[z (h), cannon tilt (deg, + = hock forward)]` on the ground, `neck` (degrees of the neck
+ * above the horizontal; 52 is the natural carriage), `arch` (h, crest bulge), `turn` (degrees, the neck and head
+ * turn to the horse's left, +x), `head` (degrees of the face from the vertical, + = nose forward; 90 = level,
+ * more = thrown back), `ears` (−1 pinned .. 1 pricked), `tail` ({ lift, swing, ground }: degrees and whether it
+ * reaches the ground), `mouth` (degrees open).
+ * Other options go to the kit's horse: `build`, `detail`, `mane`, `forelock`, `tack`, `seed`.
+ * Returns points in the current frame: `{ mouth, bit: [left, right], poll, nose, headDir, headSide, headUp,
+ * headLen, withers, back, hoofL, hoofR (the toes of the front hooves), body(x, y, z), bodyRot }`: a point of the
+ * head is `poll + headDir * t * headLen + headUp * up + headSide * side`; `horse` is the kit's full record.
  * @param {Object} g @param {{h: number, pose?: Object, seed?: number}} o
  */
 export function klodtHorse(g, o) {
   const h = o.h || 2;
   const P = { pitch: 0, drop: 0, FL: [4, 4, 30], FR: [-3, -3, 30], HL: [-0.36, 0], HR: [-0.42, 4], neck: 52, arch: 0.04, turn: 0, head: 38, ears: 1, tail: {}, ...(o.pose || {}) };
-  const near = g.near;
-  const N = near ? 1 : 0.6;
-  // body transform: pitch about the hip, then the drop
-  const piv = [0, 0.66 * h, -0.36 * h];
+  // where the old construction put a front hoof (h): a hoof that comes down to the ground stands on it
   const Rb = rx(-P.pitch);
-  const B = (x, y, z) => add(add(mv(Rb, sub([x * h, y * h, z * h], piv)), piv), [0, -P.drop * h, 0]);
-  const Bdir = (v) => mv(Rb, v);
-  const side = Bdir([1, 0, 0]);
-
-  // ---- the body: one loft from the buttocks to the breast
-  g.with(() => {
-    const ctrl = HB.map(([z, top, bot, w]) => sec(B(0, (top + bot) / 2, z), w * h, ((top - bot) / 2) * h));
-    organicLoft(g, ctrl, { side, n: 22, steps: 3, e: 2.35 });
-  });
-  // ---- legs
-  const legSec = (pts, radii) => pts.map((p, i) => sec(p, radii[i][0] * h, radii[i][1] * h));
-  const downDir = (a) => [0, -Math.cos(a * DEG), Math.sin(a * DEG)];
+  const piv = [0, 0.66, -0.36];
+  const B = (x, y, z) => add(add(mv(Rb, sub([x, y, z], piv)), piv), [0, -P.drop, 0]);
+  const down = (a) => [0, -Math.cos(a * DEG), Math.sin(a * DEG)];
   const front = (sx, A) => {
-    const S = B(sx * 0.11, 0.78, 0.36), E = B(sx * 0.115, 0.6, 0.31);
-    const K = madd(E, downDir(A[0]), 0.3 * h);
-    const F = madd(K, downDir(A[0] + A[1]), 0.25 * h);
+    const K = madd(B(sx * 0.115, 0.6, 0.31), down(A[0]), 0.3);
+    const F = madd(K, down(A[0] + A[1]), 0.25);
     const pa = A[0] + A[1] + (A[2] === undefined ? 30 : A[2]);
-    const C = madd(F, downDir(pa), 0.085 * h);
-    const T = madd(C, downDir(pa * 0.5 + (A[0] + A[1]) * 0.5 - 10), 0.07 * h);
-    const mid = (p, q, t) => lerp(p, q, t);
-    const S0 = B(sx * 0.035, 0.8, 0.33);
-    const pts = [S0, S, E, mid(E, K, 0.35), mid(E, K, 0.82), K, mid(K, F, 0.5), F, mid(F, C, 0.5), C, T];
-    const rad = [[0.05, 0.08], [0.085, 0.15], [0.08, 0.1], [0.06, 0.075], [0.045, 0.052], [0.047, 0.056], [0.031, 0.042], [0.04, 0.052], [0.03, 0.036], [0.04, 0.042], [0.047, 0.05]];
-    organicLoft(g, legSec(pts, rad), { side: [1, 0, 0], n: 12, steps: 2, e: 2.1 });
-    return T;
+    const T = madd(madd(F, down(pa), 0.085), down(pa * 0.5 + (A[0] + A[1]) * 0.5 - 10), 0.07);
+    if (T[1] < 0.07) return { z: T[2] - 0.085 };
+    return [A[0], A[0] + A[1], null];
   };
-  const hind = (sx, Hh) => {
-    const Hj = B(sx * 0.12, 0.8, -0.36);
-    const bottom = [sx * 0.1 * h, 0, Hh[0] * h];
-    // pastern and hoof stand on the ground, the cannon rises from the fetlock
-    const C = add(bottom, [0, 0.065 * h, -0.025 * h]);
-    const F = add(C, [0, 0.07 * h, -0.055 * h]);
-    const tilt = (Hh[1] || 0) * DEG;
-    const Ho = add(F, [0, Math.cos(tilt) * 0.27 * h, Math.sin(tilt) * 0.27 * h]);
-    const { mid: St, end: Ho2 } = ik(Hj, Ho, 0.33 * h, 0.31 * h, Bdir([0, -0.2, 1]));
-    const pts = [B(sx * 0.035, 0.84, -0.42), Hj, lerp(Hj, St, 0.55), St, lerp(St, Ho2, 0.5), Ho2, lerp(Ho2, F, 0.5), F, lerp(F, C, 0.5), C, bottom];
-    const rad = [[0.06, 0.09], [0.095, 0.17], [0.085, 0.14], [0.068, 0.11], [0.05, 0.078], [0.04, 0.066], [0.031, 0.042], [0.04, 0.052], [0.03, 0.036], [0.04, 0.042], [0.047, 0.05]];
-    organicLoft(g, legSec(pts, rad), { side: [1, 0, 0], n: 12, steps: 2, e: 2.1 });
-    return { St, Ho: Ho2 };
-  };
-  const hoofL = front(1, P.FL), hoofR = front(-1, P.FR);
-  hind(1, P.HL);
-  hind(-1, P.HR);
-
-  // ---- neck and head (turned together about the root of the neck)
-  const root = B(0, 0.84, 0.36);
-  const Rt = ry(P.turn || 0);
-  const T = (p) => add(mv(Rt, sub(p, root)), root);
-  const na = P.neck * DEG;
-  const nd = [0, Math.sin(na), Math.cos(na)];
-  const nu = [0, Math.cos(na), -Math.sin(na)]; // above the neck line (the crest side)
-  const L = 0.62 * h;
-  const npt = (t, up) => madd(madd(root, nd, t * L), nu, up * h);
-  const arch = P.arch || 0;
-  const neckC = [
-    [-0.1, -0.02, 0.12, 0.21],
-    [0.12, 0.0 + arch * 0.6, 0.105, 0.18],
-    [0.38, arch, 0.085, 0.14],
-    [0.64, arch * 0.85, 0.07, 0.108],
-    [0.88, arch * 0.4, 0.06, 0.088],
-    [1.02, 0.0, 0.055, 0.078],
-  ];
-  const nsec = neckC.map(([t, up, w, d]) => sec(T(npt(t, up)), w * h, d * h));
-  organicLoft(g, nsec, { side: mv(Rt, [1, 0, 0]), n: 16, steps: 3, e: 2.25 });
-  const poll = T(npt(1.0, 0));
-  // the mane: a thick crest along the top of the neck and short locks lying down its sides
-  if (!g.far) {
-    const crest = [];
-    for (let i = 0; i <= 6; i++) {
-      const t = 0.02 + (0.95 * i) / 6;
-      const d = 0.14 - 0.06 * t; // the neck's half depth there (h)
-      crest.push(sec(T(npt(t, arch * Math.sin(t * Math.PI) * 0.9 + d * 0.86)), 0.035 * h * (1 - 0.35 * t), 0.04 * h));
-    }
-    organicLoft(g, crest, { side: mv(Rt, [1, 0, 0]), n: 10, steps: 2 });
-    if (near) {
-      for (let i = 0; i < 12; i++) {
-        const t = 0.08 + (0.86 * i) / 11;
-        const sw = (i * 7) % 3 === 0 ? -1 : 1; // most fall to the horse's right
-        const d = 0.14 - 0.06 * t;
-        const base = T(npt(t, arch * Math.sin(t * Math.PI) * 0.9 + d * 0.9));
-        const fall = norm(mv(Rt, add(add(mul(nu, -0.55), [sw * 0.8, 0, 0]), mul(nd, -0.25))));
-        const ln = (0.07 + 0.03 * ((i * 5) % 3)) * h;
-        const tip = madd(base, fall, ln);
-        organicLoft(g, [sec(base, 0.018 * h, 0.03 * h), sec(madd(lerp(base, tip, 0.55), mv(Rt, [sw, 0, 0]), 0.012 * h), 0.016 * h, 0.022 * h), sec(madd(tip, mv(Rt, [sw, 0, 0]), 0.004 * h), 0.004 * h, 0.006 * h)], {
-          side: mv(Rt, nd),
-          n: 6,
-          steps: 2,
-        });
-      }
-    }
-  }
-  // the head: poll to muzzle, deep at the jaw
-  const ha = P.head * DEG;
-  const hd = mv(Rt, [0, -Math.cos(ha), Math.sin(ha)]);
-  const hside = mv(Rt, [1, 0, 0]);
-  const hup = norm(cross(hd, hside)); // forehead side
-  const HL = 0.44 * h;
-  const hpt = (t, up) => madd(madd(poll, hd, t * HL), hup, up * h);
-  const headC = [
-    [-0.08, 0.0, 0.052, 0.07],
-    [0.06, -0.035, 0.07, 0.115],
-    [0.22, -0.03, 0.066, 0.105],
-    [0.42, -0.005, 0.052, 0.078],
-    [0.66, 0.0, 0.046, 0.064],
-    [0.86, -0.004, 0.05, 0.066],
-    [0.97, -0.008, 0.044, 0.056],
-    [1.02, -0.012, 0.02, 0.026],
-  ];
-  organicLoft(g, headC.map(([t, up, w, d]) => sec(hpt(t, up), w * h, d * h)), { side: hside, n: 16, steps: 2, e: 2.3 });
-  if (near) {
-    // the open mouth: the lower jaw drops a little
-    if (P.mouth) {
-      const jd = mv(Rt, [0, -Math.cos(ha + P.mouth * DEG), Math.sin(ha + P.mouth * DEG)]);
-      const j0 = madd(hpt(0.55, -0.045), hd, 0);
-      organicLoft(g, [sec(j0, 0.035 * h, 0.022 * h), sec(madd(j0, jd, 0.25 * HL), 0.032 * h, 0.02 * h), sec(madd(j0, jd, 0.43 * HL), 0.02 * h, 0.012 * h)], { side: hside, n: 8, steps: 2 });
-    }
-    // ears, eyes, nostrils, forelock
-    const ear = P.ears === undefined ? 1 : P.ears;
-    for (const sx of [-1, 1]) {
-      const b0 = madd(madd(hpt(0.02, 0.05), hside, sx * 0.04 * h), hd, 0);
-      const dir = norm(add(add(mul(hup, 0.6 * ear + 0.05), mul(hd, -0.55 - 0.3 * (1 - ear))), mul(hside, sx * 0.3)));
-      organicLoft(g, [sec(b0, 0.022 * h, 0.014 * h), sec(madd(b0, dir, 0.05 * h), 0.02 * h, 0.012 * h), sec(madd(b0, dir, 0.095 * h), 0.004 * h, 0.004 * h)], { side: hd, n: 8, steps: 2 });
-      const eye = madd(hpt(0.2, 0.02), hside, sx * 0.064 * h);
-      g.ball({ r: 0.018 * h, x: eye[0], y: eye[1], z: eye[2], segments: 8, rings: 5 });
-      const nos = madd(hpt(0.9, 0.012), hside, sx * 0.035 * h);
-      g.ball({ r: 0.016 * h, x: nos[0], y: nos[1], z: nos[2], segments: 7, rings: 4 });
-    }
-    const fl = hpt(0.03, 0.06);
-    organicLoft(g, [sec(fl, 0.03 * h, 0.012 * h), sec(madd(fl, hd, 0.1 * h), 0.025 * h, 0.01 * h), sec(madd(fl, hd, 0.17 * h), 0.008 * h, 0.005 * h)], { side: hside, n: 8, steps: 2 });
-  }
-
-  // ---- the tail: falls and flows; when `ground`, it reaches the pedestal (Klodt's third support)
-  {
-    const tp = P.tail || {};
-    const t0 = B(0, 0.9, -0.55);
-    const back = Bdir([0, 0, -1]);
-    const lift = (tp.lift || 0) * DEG;
-    const sw = (tp.swing || 0) * DEG;
-    const d0 = norm(add(mul(back, Math.cos(lift)), [Math.sin(sw) * 0.4, Math.sin(lift), 0]));
-    const p1 = madd(t0, d0, 0.12 * h);
-    let pts;
-    if (tp.ground) {
-      const end = [Math.sin(sw) * 0.25 * h, 0.02 * h, t0[2] - 0.32 * h];
-      const p2 = lerp(p1, end, 0.4);
-      p2[2] -= 0.12 * h;
-      const p3 = lerp(p1, end, 0.75);
-      p3[0] += 0.05 * h;
-      pts = [t0, p1, p2, p3, end, add(end, [0.04 * h, -0.015 * h, -0.08 * h])];
-    } else {
-      const p2 = add(madd(p1, d0, 0.08 * h), [0.03 * h, -0.2 * h, -0.03 * h]);
-      const p3 = add(p2, [-0.04 * h, -0.22 * h, 0.02 * h]);
-      const p4 = add(p3, [0.03 * h, -0.18 * h, 0]);
-      pts = [t0, p1, p2, p3, p4];
-    }
-    const rr = tp.ground ? [[0.04, 0.05], [0.05, 0.065], [0.065, 0.085], [0.07, 0.08], [0.06, 0.05], [0.01, 0.01]] : [[0.04, 0.05], [0.05, 0.065], [0.06, 0.08], [0.055, 0.07], [0.012, 0.015]];
-    organicLoft(g, pts.map((p, i) => sec(p, rr[i][0] * h * 0.75, rr[i][1] * h)), { side: [1, 0, 0], n: 10, steps: 3, e: 2.0 });
-  }
-  void N;
-  const bitMid = hpt(0.84, -0.035);
+  const hind = (A) => ({ z: A[0], tilt: -(A[1] || 0) });
+  const tp = P.tail || {};
+  const K = kitHorse(g, {
+    build: KLODT_BUILD,
+    detail: 'high',
+    seed: o.seed,
+    ...o,
+    h,
+    pose: {
+      base: 'square',
+      pitch: P.pitch,
+      drop: P.drop,
+      FL: front(1, P.FL),
+      FR: front(-1, P.FR),
+      HL: hind(P.HL),
+      HR: hind(P.HR),
+      // the old angles were measured on the ground, the kit's on the trunk
+      neck: P.neck - 52 - P.pitch,
+      arch: (P.arch || 0) * 250,
+      turn: P.turn || 0,
+      head: P.head - P.pitch,
+      ears: P.ears,
+      mouth: P.mouth || 0,
+    },
+    tail: o.tail !== undefined ? o.tail : { style: tp.ground ? 'ground' : 'hang', lift: tp.lift || 0, swing: tp.swing || 0 },
+  });
+  // the head as the old horse gave it: an axis through the middle of its depth, from the nape to the muzzle
+  const poll = K.headPoint(0, -0.08, 0), end = K.headPoint(1, 0.035, 0);
+  const headLen = len(sub(end, poll));
+  const hd = norm(sub(end, poll));
+  const hside = K.headSide;
+  const hup = norm(cross(hd, hside));
   return {
-    mouth: bitMid,
-    bit: [madd(bitMid, hside, 0.055 * h), madd(bitMid, hside, -0.055 * h)],
+    mouth: lerp(K.bit[0], K.bit[1], 0.5),
+    bit: K.bit,
     poll,
-    nose: hpt(0.86, 0),
+    nose: madd(madd(poll, hd, 0.86 * headLen), hup, 0.03 * h),
     headDir: hd,
     headSide: hside,
     headUp: hup,
-    headLen: HL,
-    withers: B(0, 1.0, 0.3),
-    back: B(0, 0.97, -0.05),
-    hoofL,
-    hoofR,
-    body: (x, y, z) => B(x, y, z),
+    headLen,
+    withers: K.withers,
+    back: K.seat,
+    hoofL: K.hoof.FL.toe,
+    hoofR: K.hoof.FR.toe,
+    body: K.body,
     bodyRot: Rb,
+    horse: K,
   };
 }
 

@@ -75,20 +75,24 @@ bool gwSurface(out vec3 col) {
   gwRough = 0.85;
   float n1 = vwNoise3(vGwW * 5.5);
   float n2 = mix(vwNoise3(vGwW * 21.0 + 4.0), 0.5, smoothstep(15.0, 50.0, dist));
-  bool up = vGwN.y > 0.5;
+  // both faces are drawn: the side that is seen decides what looks up (snow lies on it)
+  bool up = (gl_FrontFacing ? vGwN.y : -vGwN.y) > 0.5;
   if (kind < 0.5) {
     // painted timber
     col *= 0.82 + 0.36 * n2;
-  } else if (kind < 2.5) {
-    bool berceau = kind > 1.5;
+  } else if (kind < 2.5 || kind > 7.5) {
+    // lattice: the square mesh of a screen, the diamond mesh of a berceau or of a low fence
+    bool berceau = kind > 1.5 && kind < 2.5;
+    bool low = kind > 7.5;
     float fw = clamp(max(fwidth(uv.x), fwidth(uv.y)), 1e-4, 1.0);
-    float cell = berceau ? 0.26 : 0.19;
-    vec2 p = berceau ? vec2(uv.x + uv.y, uv.x - uv.y) * 0.70710678 : uv;
-    float cov = gwMesh(p, cell, 0.036, fw * 0.7);
+    float cell = berceau ? 0.26 : (low ? 0.16 : 0.19);
+    vec2 p = (berceau || low) ? vec2(uv.x + uv.y, uv.x - uv.y) * 0.70710678 : uv;
+    float cov = gwMesh(p, cell, low ? 0.028 : 0.036, fw * 0.7);
     // posts and ribs, a foot rail and a cap rail on the upright screens
     float rib = berceau ? 1.6 : 1.25;
     float du = (0.5 - abs(fract(uv.x / rib) - 0.5)) * rib;
     cov = max(cov, 1.0 - smoothstep(0.04 - fw, 0.04 + fw, du));
+    if (low) col *= 1.0 - 0.3 * step(du, 0.05);
     if (!berceau) cov = max(cov, 1.0 - smoothstep(0.07 - fw, 0.07 + fw, uv.y - 0.05));
     float far = smoothstep(0.25, 0.8, fw / cell);
     cov = mix(cov, 0.34, far);

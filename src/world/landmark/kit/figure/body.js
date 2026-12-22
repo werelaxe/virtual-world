@@ -25,7 +25,7 @@ const RES = [
   { torsoY: [0.47, 0.56, 0.66, 0.76, 0.81, 0.85], tU: 8, headU: 6, headV: 5, limbU: 5, armSt: 0, legSt: 0, hand: 0, foot: 0, hair: 0, skirtU: 10, skirtV: 3, face: 0 },
   { torsoY: [0.47, 0.53, 0.6, 0.68, 0.75, 0.8, 0.845], tU: 10, headU: 9, headV: 7, limbU: 6, armSt: 1, legSt: 1, hand: 1, foot: 1, hair: 1, skirtU: 16, skirtV: 5, face: 1 },
   { torsoY: [0.465, 0.48, 0.51, 0.55, 0.6, 0.64, 0.68, 0.71, 0.74, 0.77, 0.79, 0.81, 0.83, 0.85], tU: 16, headU: 24, headV: 20, limbU: 9, armSt: 2, legSt: 2, hand: 2, foot: 2, hair: 2, skirtU: 40, skirtV: 12, face: 2 },
-  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 44, headV: 40, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 22, face: 3 },
+  { torsoY: [0.462, 0.47, 0.485, 0.505, 0.53, 0.56, 0.59, 0.62, 0.645, 0.67, 0.69, 0.71, 0.725, 0.74, 0.755, 0.77, 0.785, 0.8, 0.813, 0.826, 0.838, 0.85], tU: 24, headU: 44, headV: 40, limbU: 12, armSt: 3, legSt: 3, hand: 3, foot: 3, hair: 3, skirtU: 72, skirtV: 19, face: 3 },
 ];
 
 /** Detail step for a level of the Geo: `detail` 'low' (default) | 'medium' | 'high' ('full'). -1 = far. */
@@ -177,7 +177,8 @@ export function skeleton(H, P, o) {
   const spine = (p) => add(pivot, mv(rotAt(p[1]), sub(p, pivot)));
   const Rc = rotAt(H * 2);
   const neck = spine([pivot[0], H * 0.845, 0]);
-  const Rh = mm(mm(Rc, rotY(P.look || 0)), rotX(P.bow || 0));
+  // the head: turned (`look`), bowed (`bow`) and inclined to a shoulder (`tilt`, towards the figure's left)
+  const Rh = mm(mm(mm(Rc, rotY(P.look || 0)), rotX(P.bow || 0)), rotZ(-(P.tilt || 0)));
   const headC = add(neck, mv(Rh, [0, H * 0.092, H * 0.008]));
   // arms
   const arms = {};
@@ -388,7 +389,11 @@ export function torso(g, F, S, R, o) {
   }
   ys = ys.filter((y) => y >= y0 - 1e-6);
   if (ys[0] > y0 + 1e-6) ys.unshift(y0);
-  const U = R.k(bare ? 32 : R.tU);
+  // a gown's bodice is carved with folds at the levels people walk up to: it needs the columns for them
+  const gown = clothed && !o.coat;
+  const U = R.k(bare ? 32 : gown && R.r >= 3 ? 40 : gown && R.r === 2 ? 20 : R.tU);
+  // the folds of a bodice run towards the girdle: its columns follow them (see `bodiceCloth`)
+  const flow = gown && o.cloth.flow ? o.cloth.flow : null;
   const rows = [], cav = [];
   if (y0 < 0.47) {
     // the crotch closes in a point
@@ -403,7 +408,7 @@ export function torso(g, F, S, R, o) {
   for (const y of ys) {
     const row = [], cr = [];
     for (let j = 0; j < U; j++) {
-      const a = (j / U) * TAU;
+      const a = flow ? flow((j / U) * TAU, y) : (j / U) * TAU;
       const cl = o.cloth ? o.cloth(a, y) : null;
       const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : shell ? (shell + 0.004 * smooth(0.62, 0.58, y)) * smooth(0.85, 0.835, y) : 0, lines, bw);
       // between the arms and the flanks, and under the breasts, less light reaches
@@ -466,7 +471,9 @@ export function arm(g, F, S, R, side, o) {
     return [u, r(u, 0.031 * f), r(u, 0.037 * f), 0, sl ? null : [[-side * 90, 0.0075 * f * H * k, 85]]];
   };
   // stations: [u, across, front-back, shift, bulge, lobes]
-  const lob = o.sleeveFolds ? { n: 5, a: 0.12 } : null;
+  // a short sleeve (a chiton, a tunic) ends in an open edge standing off the arm; a long one in a cuff
+  const short = sl > 0 && slEnd < 2.8 && R.r >= 3;
+  const lob = o.sleeveFolds ? (short ? { n: 3, a: 0.075 } : { n: 5, a: 0.12 }) : null;
   const m = sl ? 0 : H * k; // muscles show on a bare arm only
   let st;
   // the muscles of a bare arm: the deltoid outside, biceps in front and triceps behind, the point of the elbow,
@@ -491,6 +498,19 @@ export function arm(g, F, S, R, side, o) {
       [3.0, r(3, 0.018), r(3, 0.013)],
     ];
     if (R.r === 2) st = st.filter((x, i) => i !== 1 && i !== 3 && x[0] !== 1.82);
+    if (short) {
+      // the bare arm at the edge, from the stations on both sides of it
+      let i1 = st.findIndex((x) => x[0] > slEnd);
+      if (i1 < 1) i1 = st.length - 1;
+      const p0 = st[i1 - 1], p1 = st[i1];
+      const f = clamp((slEnd - p0[0]) / Math.max(1e-6, p1[0] - p0[0]), 0, 1);
+      const off = (x) => (x[0] <= slEnd ? sl * H : 0);
+      const bx = mix(p0[1] - off(p0), p1[1] - off(p1), f), bz = mix(p0[2] - off(p0), p1[2] - off(p1), f);
+      const fl = 0.0018 * H;
+      st = st.filter((x) => x[0] < slEnd - 0.13 || x[0] > slEnd + 0.1);
+      st.push([slEnd - 0.12, bx + sl * H + 0.4 * fl, bz + sl * H + 0.4 * fl, 0, null, lob], [slEnd, bx + sl * H + fl, bz + sl * H + fl, 0, null, lob], [slEnd + 0.014, bx, bz]);
+      st.sort((a, b) => a[0] - b[0]);
+    }
     if (o.cuff) st.splice(st.length - 2, 0, [2.86, (0.0185 * k + sl + o.cuff) * H, (0.0145 * k + sl + o.cuff) * H]);
   } else if (R.r === 1) {
     st = [dome(0.021, 0.42), dome(0.011, 0.86), [1.0, r(1, 0.034), r(1, 0.037)], [1.6, r(1.6, 0.03), r(1.6, 0.033)], [2.0, r(2, 0.026), r(2, 0.026)], [2.3, r(2.3, 0.027), r(2.3, 0.025)], [3.0, r(3, 0.018), r(3, 0.014)]];
@@ -516,7 +536,7 @@ export function arm(g, F, S, R, side, o) {
     startCap: 'pole',
     capRings: 0,
     endCap: R.r <= 0 ? true : 'pole',
-    cav: (u, a) => (u < 1.3 ? 0.3 * smooth(0.3, 1, -Math.sin(a) * side) : 0) + (Math.abs(u - 2) < 0.15 ? 0.2 : 0) + (m && u > 1.25 && u < 1.45 ? 0.22 * smooth(0.2, 0.9, Math.sin(a) * side) : 0),
+    cav: (u, a) => (u < 1.3 ? 0.3 * smooth(0.3, 1, -Math.sin(a) * side) : 0) + (Math.abs(u - 2) < 0.15 ? 0.2 : 0) + (m && u > 1.25 && u < 1.45 ? 0.22 * smooth(0.2, 0.9, Math.sin(a) * side) : 0) + (short && u > slEnd + 0.005 && u < slEnd + 0.12 ? 0.85 : 0) + (short && lob && u >= 1 && u <= slEnd ? 0.45 * Math.max(0, -Math.cos(3 * a)) : 0),
   });
 }
 
@@ -1141,48 +1161,110 @@ export function headdress(g, F, S, R, type, o = {}) {
     return;
   }
   if (type === 'wreath') {
-    const n = R.r >= 3 ? 28 : 16;
+    // a laurel wreath: two branches from the nape that meet over the brow, their leaves in pairs pointing forward
+    const hi = R.r >= 3;
+    const at = (a, out = 1.03) => P(rx * lift * out * Math.sin(a), ry * (0.32 + 0.12 * Math.cos(a)), rz * lift * out * Math.cos(a));
+    const n = hi ? 18 : 12;
     const ring = [];
-    for (let j = 0; j < n; j++) {
-      const a = (j / n) * TAU;
-      ring.push(P(rx * lift * 1.02 * Math.sin(a), ry * (0.32 + 0.12 * Math.cos(a)), rz * lift * 1.02 * Math.cos(a)));
+    for (let j = 0; j <= n; j++) ring.push(at((j / n) * TAU, 1.015));
+    tube(g, F, ring, ring.map((_, i) => [i, H * 0.0045, H * 0.0045]), { seg: 3, ref: mv(M, [0, 1, 0]), cav: () => 0.45 });
+    const nL = hi ? 9 : 6;
+    const up = mv(M, [0, 1, 0]);
+    for (const sg of [-1, 1]) {
+      for (let k = 0; k < nL; k++) {
+        const a = sg * (Math.PI - 0.12 - ((k + 0.3) / nL) * (Math.PI - 0.2));
+        const p0 = at(a), p1 = at(a - sg * 0.2);
+        const t = norm(sub(p1, p0));
+        const out = norm(cross(t, up));
+        const nrm = dot(out, sub(p0, C)) < 0 ? mul(out, -1) : out;
+        for (const v of hi ? [-1, 1] : [k % 2 ? 1 : -1]) {
+          const d = norm(madd(t, up, v * 0.5));
+          flatLeaf(g, F, madd(madd(p0, up, v * H * 0.002), nrm, H * 0.002), d, norm(cross(nrm, d)), nrm, H * (hi ? 0.036 : 0.042), H * (hi ? 0.015 : 0.018));
+        }
+      }
     }
-    ring.push(ring[0]);
-    tube(g, F, ring, ring.map((_, i) => [i, H * (i % 2 ? 0.009 : 0.0065), H * (i % 2 ? 0.011 : 0.007)]), { seg: 5, ref: mv(M, [0, 1, 0]), cav: () => 0.2 });
     return;
   }
   if (type === 'feathers') {
-    // a plume of feathers rising from the top of the head (and a jewel at its foot)
-    const base = P(0, ry * 0.95, rz * 0.35);
-    blob(g, F, base, [H * 0.008, H * 0.008, H * 0.006], { seg: 6, rings: 3 });
-    const n = R.r >= 3 ? 5 : 3;
+    // ostrich plumes rising from a jewel over the brow: each a soft blade with a quill down its middle that curls
+    // over outwards and droops at its tip (straight flat blades read as a crown of rays)
+    const hi = R.r >= 3;
+    const base = P(0, ry * 0.93, rz * 0.4);
+    blob(g, F, base, [H * 0.008, H * 0.008, H * 0.006], { seg: 6, rings: 3, cav: 0.3 });
+    const n = hi ? 5 : 3;
+    const front = mv(M, [0, 0, 1]);
     for (let i = 0; i < n; i++) {
-      const s = i / (n - 1) - 0.5;
-      const dir = norm(mv(M, [s * 0.9, 1, -0.25 + Math.abs(s) * 0.3]));
-      const p1 = madd(base, dir, H * 0.03);
-      const p2 = madd(madd(p1, dir, H * 0.03), mv(M, [s * 0.5, 0, -0.6]), H * 0.012);
-      const p3 = madd(p2, norm(add(dir, mv(M, [s * 0.8, -0.6, -0.6]))), H * 0.02);
-      const ref = norm(cross(dir, mv(M, [1, 0, 0])));
-      tube(g, F, [base, p1, p2, p3], [[0, H * 0.003, H * 0.002], [1, H * 0.009, H * 0.0025, 0, null, { n: 3, a: 0.15 }], [2, H * 0.008, H * 0.0022], [3, H * 0.002, H * 0.0015]], { seg: 5, ref, endCap: 'pole', startCap: 'pole' });
+      const s = n > 1 ? i / (n - 1) - 0.5 : 0;
+      const dir = norm(mv(M, [s * 0.75, 1, -0.1 + Math.abs(s) * 0.15]));
+      const cd = norm(mv(M, [s * 1.6, 0.1, -0.75 + Math.abs(s) * 0.9]));
+      const L = H * (0.085 - 0.022 * Math.abs(s) * 2) ;
+      const p1 = madd(base, dir, L * 0.3);
+      const p2 = madd(madd(p1, dir, L * 0.32), cd, L * 0.07);
+      const p3 = madd(madd(p2, dir, L * 0.24), cd, L * 0.2);
+      const p4 = madd(madd(p3, dir, L * 0.05), cd, L * 0.24);
+      const p5 = madd(madd(p4, dir, -L * 0.16), cd, L * 0.12);
+      const w = H * 0.0125;
+      const lob = { n: 2, a: 0.22 };
+      const st = hi
+        ? [[0, w * 0.2, w * 0.16], [1, w * 0.85, w * 0.26, 0, null, lob], [2, w * 1.1, w * 0.3, 0, null, lob], [3, w * 1.05, w * 0.3, 0, null, lob], [4, w * 0.8, w * 0.28, 0, null, lob], [5, w * 0.3, w * 0.2]]
+        : [[0, w * 0.2, w * 0.16], [1, w * 0.9, w * 0.28], [2, w * 1.1, w * 0.3], [3, w * 1.05, w * 0.3], [4, w * 0.8, w * 0.28], [5, w * 0.3, w * 0.2]];
+      tube(g, F, [base, p1, p2, p3, p4, p5], st, { seg: hi ? 8 : 5, ref: perp(front, dir), endCap: 'pole', startCap: 'pole', cav: (u, an) => 0.12 + 0.5 * Math.pow(Math.abs(Math.cos(an)), 3) });
     }
     return;
   }
   if (type === 'veil' || type === 'cap') {
-    // a veil over the back of the head, falling onto the shoulders in soft folds
-    const U = R.r >= 3 ? 18 : 10, V = R.r >= 3 ? 8 : 5;
-    const rows = [];
+    // a veil drawn over the head: it covers the crown from the hairline back, frames the face and falls onto the
+    // shoulders and the back in soft folds; a cap (a kerchief, a Phrygian cap) stops at the nape. A thin shell
+    // with an inside, so that it shows from the front too
+    const cap = type === 'cap';
+    const hi = R.r >= 3;
+    const U = hi ? 20 : 12, V = hi ? 10 : 6;
+    const yEnd = -ry * 2.5;
+    const th = 0.07;
+    const t1 = cap ? 1 : 0.55;
+    const phi1 = (cap ? 92 : 100) * DEG;
+    const y1 = ry * 1.14 * Math.cos(phi1);
+    const rows = [], cav = [];
     for (let i = 0; i <= V; i++) {
       const t = i / V;
-      const row = [];
+      // down over the head as a dome, then away from it onto the shoulders
+      const phi = Math.min(1, t / t1) * phi1;
+      const hang = cap ? 0 : smooth(t1, 1, t);
+      const y = t <= t1 ? ry * 1.14 * Math.cos(phi) : mix(y1, yEnd, (t - t1) / (1 - t1));
+      const dome = Math.sin(phi);
+      // the edge beside the face: closed over the brow, opening in front of the ears, wider on the shoulders
+      // (a round arch over the brow: the opening widens fast at its top, or it is a pointed slit)
+      const eA = clamp((phi / phi1 - 0.3) / 0.32, 0, 1);
+      const aE = (cap ? 1.0 : 1.05) * Math.sqrt(eA) * (1.5 - 0.5 * eA) - 0.3 * hang * eA;
+      const front = [], back = [], cf = [];
       for (let j = 0; j <= U; j++) {
-        const a = Math.PI * 0.42 + (j / U) * Math.PI * 1.16;
-        const fold = 1 + 0.06 * Math.sin(a * 9) * t;
-        const y = mix(ry * 1.12, type === 'cap' ? ry * 0.2 : -ry * 2.6, t);
-        const out = (type === 'cap' ? 1.12 : mix(1.12, 1.9, t * t)) * fold;
-        row.push(P(rx * out * Math.sin(a), y, rz * out * Math.cos(a) - (type === 'cap' ? 0 : t * rz * 0.6)));
+        const a = aE + (j / U) * (TAU - 2 * aE);
+        const wave = Math.sin(a * 7 + 1);
+        const fold = 1 + (cap ? 0.015 : 0.08) * wave * smooth(0.4, 0.9, t);
+        const out = (dome * 1.15 + hang * 0.72) * fold;
+        const zb = -hang * rz * 0.5;
+        const q = (k) => P(rx * out * k * Math.sin(a), y, rz * out * k * Math.cos(a) * (Math.cos(a) < 0 ? 1.06 : 1) + zb);
+        front.push(q(1));
+        back.push(q(1 - th));
+        cf.push(0.12 + 0.35 * Math.max(0, -wave) * smooth(0.4, 0.9, t));
       }
+      const row = front.slice(), cr = cf.slice();
+      for (let j = U; j >= 0; j--) {
+        row.push(back[j]);
+        cr.push(0.9);
+      }
+      if (i === 0) for (let j = 1; j < row.length; j++) row[j] = row[0];
       rows.push(row);
+      cav.push(cr);
     }
-    grid(g, F, rows, { closed: false, flip: true });
+    grid(g, F, rows, { closed: true, cav, flip: true });
   }
+}
+
+/** A flat pointed leaf lying on a surface: from `a` along `d` (length `l`), `w` wide across `x`, raised along `n`. */
+function flatLeaf(g, F, a, d, x, n, l, w, cv = 0.12) {
+  const e = madd(a, d, l);
+  const m = madd(madd(a, d, l * 0.45), n, w * 0.32);
+  const L = madd(madd(a, d, l * 0.42), x, -w * 0.5), Rt = madd(madd(a, d, l * 0.42), x, w * 0.5);
+  grid(g, F, [[a, a, a], [L, m, Rt], [e, e, e]], { closed: false, cav: [[0.5, 0.5, 0.5], [cv + 0.3, cv, cv + 0.3], [cv, cv, cv]], flip: dot(cross(x, d), n) < 0 });
 }

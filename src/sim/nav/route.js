@@ -128,6 +128,13 @@ export class Router {
      * At a dead end turning round is always allowed (20 s).
      */
     this.uturnCost = graph.kind === 'streets' ? 45 : Infinity;
+    /**
+     * Directed edges nobody may enter right now (1 = closed), or null: the approach to the barrier of a raised
+     * drawbridge (nav/draw.js keeps it). A route never runs over one unless it is the destination itself, and
+     * ambient traffic turns away from it.
+     * @type {Uint8Array|null}
+     */
+    this.blocked = null;
   }
 
   /**
@@ -187,6 +194,7 @@ export class Router {
     const id = this._id;
     const { edgeA, edgeB, edgeLen, edgeSpeed, edgeFlags, edgeClass, classRank, nodeX, nodeZ, nodeAdj0, adj, deFlags } = g;
     const sig = this.signals ? this.signals.data.deGroup : null;
+    const blocked = this.blocked;
     const destPrivate = (edgeFlags[toDe >> 1] & (EDGE.GATED | EDGE.PRIVATE)) !== 0;
     const target = toDe & 1 ? edgeB[toDe >> 1] : edgeA[toDe >> 1];
     const tx = nodeX[target];
@@ -217,6 +225,7 @@ export class Router {
       for (let p = a0; p < a1; p++) {
         const o = adj[p];
         if (!(deFlags[o] & DE.DRIVE) || closed[o] === id) continue;
+        if (blocked !== null && blocked[o] && o !== toDe) continue;
         const oe = o >> 1;
         const f = edgeFlags[oe];
         if (f & EDGE.PSV && !psv) continue;
@@ -333,6 +342,8 @@ export class Router {
       const o = _cand[i];
       const rank = g.classRank[g.edgeClass[o >> 1]];
       let w = level === 2 ? (weigh ? weigh(o) : RANK_WEIGHT[rank] || 1) : 1; // graphs without road classes: all equal
+      // (a raised bridge: the caller's `weigh` decides how many still drive up to the barrier; without one, few)
+      if (!weigh && this.blocked !== null && this.blocked[o]) w *= 0.05;
       const t = g.turn(de, o);
       if (Math.abs(t) < 0.5) w *= rank >= rankIn ? 3 : 1.5;
       else if (t < 0) w *= 0.7;

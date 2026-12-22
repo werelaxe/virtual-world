@@ -10,7 +10,7 @@
  * Everything is in the figure frame (origin between the feet, +y up, +z front, +x the figure's left), sizes in
  * figure heights `H`; pure code, no DOM or three.js.
  */
-import { TAU, add, mul, madd, cross, norm, clamp, mix, lerp3, tube, blob } from './mesh.js';
+import { TAU, add, sub, mul, madd, dot, cross, norm, perp, clamp, mix, smooth, lerp3, tube, blob, grid, prng } from './mesh.js';
 import { torsoShape } from './body.js';
 import { bodySupport, makeFolds, ringDrape, cascade, outerAt, hangAxis } from './drapery.js';
 
@@ -147,23 +147,84 @@ export function armDrape(g, Fi, S, R, side, o = {}) {
   if (R.r < 1) return;
   const A = S.arms[side];
   const vol = o.vol || 1;
-  const a = lerp3(A.el, A.wr, -0.02), b = lerp3(A.el, A.wr, 0.72);
-  const n = R.r >= 3 ? 6 : R.r === 2 ? 4 : 2;
-  const st = [];
-  for (let i = 0; i <= n; i++) {
-    const u = i / n;
-    const r = H * (0.028 + 0.007 * Math.sin(Math.PI * u)) * (i % 2 ? 1.12 : 0.95) * (0.9 + 0.1 * vol);
-    st.push([u, r, r * 1.08, -0.006 * H, null, R.r >= 2 ? { n: 5, a: 0.1, ph: i * 1.1 } : null]);
+  const hi = R.r >= 3, md = R.r === 2;
+  const ax = norm(sub(A.wr, A.el));
+  const yTo = (o.to === undefined ? 0.32 : o.to) * H;
+  if (Math.abs(ax[1]) > 0.8) {
+    // nothing lies over a forearm that hangs or is raised: the cloth winds round it as a band and falls from it
+    const a = lerp3(A.el, A.wr, -0.02), b = lerp3(A.el, A.wr, 0.6);
+    const n = hi ? 6 : md ? 4 : 2;
+    const st = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      const r = H * (0.0245 + 0.003 * Math.sin(Math.PI * u)) * (i % 2 ? 1.07 : 0.97);
+      st.push([u, r, r * 1.06, -0.004 * H, null, R.r >= 2 ? { n: 5, a: 0.08, ph: i * 1.1 } : null]);
+    }
+    tube(g, Fi, [a, b], st, { seg: hi ? 10 : md ? 8 : 5, ref: [0, 1, 0], startCap: true, endCap: true, capRings: 1, cav: (u, an) => 0.15 + 0.3 * Math.max(0, -Math.cos(an)) + (Math.round(u * n) % 2 ? 0 : 0.2) });
+    const mid = lerp3(a, b, 0.5);
+    let dir = [A.fo[0], 0, A.fo[2]];
+    if (Math.hypot(dir[0], dir[2]) < 0.35) dir = [0, 0, 1];
+    const top = mid[1] - 0.02 * H;
+    cascade(g, Fi, S, R, null, null, { at: [mid[0], top, mid[2]], dir: norm(dir), yTop: top, yEnd: Math.min(top - 0.1 * H, yTo), vol: 0.9 * vol, seed: o.seed });
+    return;
   }
-  tube(g, Fi, [a, b], st, { seg: R.r >= 3 ? 10 : R.r === 2 ? 8 : 5, ref: [0, 1, 0], startCap: true, endCap: true, capRings: 1, cav: (u, an) => 0.15 + 0.3 * Math.max(0, -Math.cos(an)) + (Math.round(u * n) % 2 ? 0 : 0.2) });
-  // the fall
-  const mid = lerp3(a, b, 0.5);
-  let dir = [A.fo[0], 0, A.fo[2]];
-  if (Math.hypot(dir[0], dir[2]) < 0.35) dir = [0, 0, 1];
-  dir = norm(dir);
-  const top = mid[1] - 0.02 * H;
-  const yEnd = Math.min(top - 0.1 * H, (o.to === undefined ? 0.32 : o.to) * H);
-  cascade(g, Fi, S, R, null, null, { at: [mid[0], top, mid[2]], dir, yTop: top, yEnd, vol: 1.15 * vol, seed: o.seed });
+  // over a forearm held out or across the body the cloth lies as over a rail: a thin saddle on top of the arm, a
+  // short end behind it and the long end falling in front in pleats, its hem stepping with them
+  const up = perp([0, 1, 0], ax);
+  let out = norm(cross(ax, up));
+  const m0 = lerp3(A.el, A.wr, 0.3);
+  if (out[0] * (m0[0] - S.pivot[0]) + out[2] * m0[2] < 0) out = mul(out, -1);
+  const rnd = prng((o.seed || 1) + 77);
+  const u0 = -0.1, u1 = 0.64;
+  const nU = hi ? 10 : md ? 6 : 3;
+  const nI = hi ? 2 : 1, nA = hi ? 5 : md ? 3 : 2, nO = hi ? 5 : md ? 3 : 2;
+  const pleats = hi ? 2.5 : md ? 1.5 : 1;
+  const ph = rnd() * TAU;
+  const thick = 0.006 * H;
+  const rows = [], cav = [];
+  for (let i = 0; i <= nU; i++) {
+    const f = i / nU;
+    const u = mix(u0, u1, f);
+    const c = lerp3(A.el, A.wr, u);
+    const w = Math.cos(TAU * pleats * f + ph);
+    const end = i === 0 || i === nU;
+    const rr = H * (mix(0.03, 0.0245, clamp(u, 0, 1)) * (S.limb || 1) + 0.004 + 0.0035 * vol * (0.5 + 0.5 * w));
+    const th = end ? 0 : thick;
+    // the hem: the crest of a pleat hangs lower than its trough, and the whole end is longest near the elbow
+    const top = c[1];
+    const yOut = Math.min(top - 0.06 * H, yTo + 0.05 * H * f - 0.022 * H * w * vol);
+    const yIn = top - (0.085 + 0.02 * w) * H;
+    const front = [], back = [], cf = [];
+    const put = (pf, pb, cv) => {
+      front.push(pf);
+      back.push(pb);
+      cf.push(cv);
+    };
+    for (let k = nI; k >= 1; k--) {
+      const t = k / nI;
+      const q = madd(madd(c, out, -rr - 0.004 * H * w * t), [0, 1, 0], (yIn - top) * t);
+      put(q, madd(q, out, th), 0.55 + 0.25 * t);
+    }
+    for (let k = 0; k <= nA; k++) {
+      const an = Math.PI * (1 - k / nA);
+      const d = add(mul(out, Math.cos(an)), mul(up, Math.sin(an)));
+      put(madd(c, d, rr), madd(c, d, rr - th), 0.12 + 0.3 * Math.max(0, -w));
+    }
+    for (let k = 1; k <= nO; k++) {
+      const t = k / nO;
+      const amp = H * 0.016 * vol * smooth(0, 0.55, t);
+      const q = madd(madd(madd(c, out, rr + amp * w + 0.006 * H * t), [0, 1, 0], (yOut - top) * t), ax, 0.012 * H * t * Math.sin(ph + 3 * f));
+      put(q, madd(q, out, -th), 0.15 + 0.6 * Math.max(0, -w) * smooth(0, 0.5, t));
+    }
+    const row = front.slice(), cr = cf.slice();
+    for (let k = back.length - 1; k >= 0; k--) {
+      row.push(back[k]);
+      cr.push(0.85);
+    }
+    rows.push(row);
+    cav.push(cr);
+  }
+  grid(g, Fi, rows, { closed: true, cav, flip: dot(cross(ax, out), up) > 0 });
 }
 
 /* ------------------------------------------------------------------------------------------ armour */

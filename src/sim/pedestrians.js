@@ -24,6 +24,8 @@ import { PeopleRenderer } from './people/render.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './people/look.js';
 import { Crowd } from './people/crowd.js';
 import { Places } from './people/places.js';
+import { Riders } from './people/riders.js';
+import { FarDots } from './people/fardots.js';
 import { FEAT } from './people/model.js';
 import { GearRenderer } from './people/gearRender.js';
 import { GEAR, VARIANT } from './people/gear.js';
@@ -149,6 +151,68 @@ function defineSettings(settings) {
     default: 160,
     presets: { low: 80, medium: 120, high: 160, ultra: 220 },
   });
+  settings.define({
+    key: 'pedestrians.dogs',
+    label: 'Собаки на поводках: сколько',
+    description: 'Прохожие с собаками на тихих улицах, набережных и во дворах (1 — как в жизни: больше всего утром и вечером)',
+    category: CATEGORY,
+    type: 'range',
+    min: 0,
+    max: 3,
+    step: 0.1,
+    default: 1,
+    presets: { low: 0.6, medium: 1, high: 1, ultra: 1.2 },
+  });
+  settings.define({
+    key: 'pedestrians.riders',
+    label: 'Велосипедисты и самокаты: сколько',
+    description: 'Велосипедисты, прокатные самокаты и курьеры на велосипедах у края проезжей части (1 — как в жизни; зимой их почти нет)',
+    category: CATEGORY,
+    type: 'range',
+    min: 0,
+    max: 3,
+    step: 0.1,
+    default: 1,
+    presets: { low: 0.6, medium: 1, high: 1, ultra: 1.3 },
+  });
+  settings.define({
+    key: 'pedestrians.ridersDistance',
+    label: 'Велосипедисты и самокаты: дальность',
+    description: 'До этого расстояния ездят и видны велосипедисты и самокаты',
+    category: CATEGORY,
+    type: 'range',
+    min: 60,
+    max: 400,
+    step: 10,
+    unit: 'м',
+    default: 220,
+    presets: { low: 120, medium: 170, high: 220, ultra: 300 },
+  });
+  settings.define({
+    key: 'pedestrians.far',
+    label: 'Люди вдали: сколько',
+    description: 'Прохожие точками за дальностью прорисовки фигур: с высоты площади, Невский и набережные не пустые',
+    category: CATEGORY,
+    type: 'range',
+    min: 0,
+    max: 2,
+    step: 0.1,
+    default: 1,
+    presets: { low: 0.5, medium: 0.8, high: 1, ultra: 1.5 },
+  });
+  settings.define({
+    key: 'pedestrians.farDistance',
+    label: 'Люди вдали: дальность',
+    description: 'До этого расстояния видны точки-прохожие',
+    category: CATEGORY,
+    type: 'range',
+    min: 300,
+    max: 3000,
+    step: 100,
+    unit: 'м',
+    default: 1500,
+    presets: { low: 800, medium: 1200, high: 1500, ultra: 2200 },
+  });
 }
 
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -199,11 +263,15 @@ export default {
     const gear = new GearRenderer(ctx.scene, ctx.env.uniforms);
     const places = new Places(ctx);
     const crowd = new Crowd(ctx, places);
+    const riders = new Riders(ctx, crowd);
+    const far = new FarDots(ctx, crowd);
     const s = {
       ctx,
       renderer,
       places,
       crowd,
+      riders,
+      far,
       gear,
       lineup: null,
       lineupInfo: [],
@@ -245,12 +313,14 @@ export default {
       renderer,
       gear,
       crowd,
+      riders,
+      far,
       places,
       /** Numbers for the debug overlay and the budget. */
       stats() {
         const r = renderer.stats();
         const g = gear.stats();
-        return { ...crowd.stats(), ...r, draws: r.draws + g.draws, triangles: r.triangles + g.triangles, gear: g, ms: Math.round(s.ms * 1000) / 1000 };
+        return { ...crowd.stats(), ...r, draws: r.draws + g.draws, triangles: r.triangles + g.triangles, gear: g, riders: riders.stats(), far: far.stats(), ms: Math.round(s.ms * 1000) / 1000 };
       },
       /**
        * Show posed figures instead of the crowd, for looking at the models (null restores the crowd).
@@ -329,9 +399,24 @@ export default {
         sc.share = num(ctx.settings.get('pedestrians.scenes'), 1);
         sc.distance = Math.min(num(ctx.settings.get('pedestrians.gearDistance'), 160), s.crowd.drawDist);
       }
+      const rd = s.riders;
+      rd.density = num(ctx.settings.get('pedestrians.riders'), 1);
+      rd.distance = Math.min(num(ctx.settings.get('pedestrians.ridersDistance'), 220), s.crowd.drawDist);
+      const dogs = s.crowd.dogs;
+      if (dogs) dogs.density = num(ctx.settings.get('pedestrians.dogs'), 1);
       s.crowd.update(dt);
+      rd.update(dt);
+      s.crowd.extraFigures = rd.count;
       s.crowd.draw(R);
       if (sc) sc.draw(s.gear);
+      if (dogs) dogs.draw(s.gear, num(ctx.settings.get('pedestrians.gearDistance'), 160));
+      rd.draw(R, s.gear);
+      // the people beyond the figures' draw distance, as specks
+      const fd = s.far;
+      fd.density = num(ctx.settings.get('pedestrians.far'), 1) * Math.min(1.5, Math.max(0.3, s.crowd.density / 0.6));
+      fd.distance = num(ctx.settings.get('pedestrians.farDistance'), 1500);
+      fd.near = s.crowd.drawDist;
+      fd.update(dt);
     }
     R.commit();
     s.gear.commit();
@@ -344,6 +429,8 @@ export default {
     if (!s) return;
     state = null;
     for (const fn of s.off) if (typeof fn === 'function') fn();
+    s.riders.dispose();
+    s.far.dispose();
     s.crowd.dispose();
     s.places.dispose();
     s.renderer.dispose();

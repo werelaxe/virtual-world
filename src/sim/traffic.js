@@ -41,7 +41,7 @@ import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
 import { buildAllLods, packLod } from './vehicles/build.js';
 import { TrafficSim, WHY } from './traffic/sim.js';
 import { Occlusion } from './traffic/occlusion.js';
-import { parkedOnEdge, stopGrid, REC, P } from './traffic/parked.js';
+import { parkedOnEdge, stopGrid, taxiRanks, REC, P } from './traffic/parked.js';
 import { seedFrom } from '../core/rng.js';
 
 const CATEGORY = 'Движение';
@@ -181,6 +181,13 @@ function defineSettings(settings) {
     default: true,
   });
   def({
+    key: 'traffic.urgent',
+    label: 'Машины: скорая и полиция на вызове',
+    description: 'Время от времени по улице проезжает скорая или патрульная машина с мигалкой и сиреной',
+    type: 'bool',
+    default: true,
+  });
+  def({
     key: 'traffic.headlights',
     label: 'Машины: свет фар на дороге',
     description: 'Ночью фары ближних машин освещают асфальт',
@@ -279,6 +286,8 @@ export class ParkedRows {
     this._stamp = 0;
     this._at = { x: Infinity, z: Infinity, r: 0 };
     this.stops = stopGrid(nav.transit);
+    /** Where taxis wait: by the stations, round the squares. */
+    this.ranks = taxiRanks(nav);
     this.density = 1;
     this.dayOfYear = 172;
     this.count = 0;
@@ -431,7 +440,7 @@ export class ParkedRows {
 
   _make(e) {
     const g = this.g;
-    const n = parkedOnEdge(g, e, { stops: this.stops, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
+    const n = parkedOnEdge(g, e, { stops: this.stops, ranks: this.ranks, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
     if (n === 0) {
       this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
       return;
@@ -551,6 +560,10 @@ class TrafficSound {
     }
     this.bed = null;
     this.bedLevel = 0;
+    /** The siren of the car on a call: a loop that follows it. */
+    this.siren = null;
+    this.sirenPos = { x: 0, y: 1.8, z: 0 };
+    this.sirenGet = () => this.sirenPos;
     this.failed = false;
     this._near = [];
     this._horns = [];
@@ -626,6 +639,33 @@ class TrafficSound {
           setGain(this.bed, level);
         }
       }
+      // the siren of an ambulance or a patrol car on a call (wanted: `traffic.siren`, a wail that loops; until
+      // the library has it, the 8 s wail it has, restarted as it ends; a missing name is silent)
+      let call = null;
+      for (const c of sim.cars) {
+        if (c.urgent && (call === null || (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < (call.x - cam.x) ** 2 + (call.z - cam.z) ** 2)) call = c;
+      }
+      if (call) {
+        this.sirenPos.x = call.x;
+        this.sirenPos.y = call.y + 1.8;
+        this.sirenPos.z = call.z;
+        const has = typeof A.has === 'function' ? (n) => A.has(n) : () => false;
+        if (has('traffic.siren')) {
+          if (!this.siren && typeof A.loopOn === 'function') this.siren = A.loopOn('traffic.siren', this.sirenGet, { gain: 0.9, volume: 0.9 }) || null;
+        } else if (has('siren') && typeof A.playAt === 'function') {
+          this._sirenT = (this._sirenT || 0) - dt;
+          if (this._sirenT <= 0) {
+            this._sirenT = 7.6;
+            A.playAt('siren', { x: call.x, y: call.y + 1.8, z: call.z }, { gain: 0.8, volume: 0.8 });
+          }
+        }
+      } else {
+        if (this.siren) {
+          stopHandle(this.siren);
+          this.siren = null;
+        }
+        this._sirenT = 0;
+      }
       // horns (rare: the simulation only hoots at a player standing in the way, and only after a while)
       this._hornBudget = Math.min(2, this._hornBudget + dt * 0.2);
       const horns = sim.takeHorns(this._horns);
@@ -659,6 +699,12 @@ class TrafficSound {
     }
     this.bed = null;
     this.bedLevel = 0;
+    try {
+      stopHandle(this.siren);
+    } catch (err) {
+      /* ignore */
+    }
+    this.siren = null;
   }
 }
 
@@ -866,12 +912,16 @@ export default {
       const p = ctx.player && ctx.player.position ? ctx.player.position : cp;
       sim.capacity = set.get('traffic.max');
       sim.setArea(p.x, p.z, set.get('traffic.distance'));
+      sim.urgent = set.get('traffic.urgent') !== false;
       const rain = env.rain || 0;
       sim.setClock(env.time, env.dayOfYear, { rain, snow: env.snow || 0, fog: typeof env.fog === 'number' ? env.fog : 0 }, set.get('traffic.density'), {
         lowBeams: env.night > 0.15 || rain > 0.3 || !!env.lampsOn,
         wetness: env.wetness || 0,
       });
       sim.setPlayer(p.x, p.y, p.z, !!(ctx.player && ctx.player.mode === 'walk'));
+      // the people of the city, where that system runs: cars brake for anybody on the carriageway
+      const people = ctx.world.pedestrians;
+      sim.walkers = people && people.crowd && people.crowd.key1 ? people.crowd : null;
       sim.step(dt);
     }
 
