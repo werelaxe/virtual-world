@@ -128,6 +128,7 @@ describe.skipIf(!have)('nav on the real city', () => {
     };
     const slip = new Set();
     let slips = 0;
+    let driveways = 0;
     for (let c = 0; c < d.count; c++) {
       const list = byCtl[c];
       const cyc = d.cycle[c];
@@ -150,7 +151,7 @@ describe.skipIf(!have)('nav on the real city', () => {
           const b = list[j];
           if (d.deGroup[a] !== d.deGroup[b]) continue;
           if (apart(bearing(a), bearing(b)) > (25.5 * Math.PI) / 180) {
-            if (!slip.has(d.deGroup[a] + ':' + c)) {
+            if (g.className(a >> 1) !== 'service' && g.className(b >> 1) !== 'service' && !slip.has(d.deGroup[a] + ':' + c)) {
               slip.add(d.deGroup[a] + ':' + c);
               slips++;
             }
@@ -160,7 +161,13 @@ describe.skipIf(!have)('nav on the real city', () => {
           for (let x = 0; x < wa.length; x += 2) {
             for (let y = 0; y < wb.length; y += 2) {
               if (wa[x] === wb[y] || g.endNode(wa[x]) !== g.endNode(wb[y]) || wa[x + 1] === wb[y + 1]) continue;
-              if (g.conflicts(wa[x], wa[x + 1], wb[y], wb[y + 1])) throw new Error(`controller ${c}: approaches ${a} and ${b} cross on green`);
+              if (!g.conflicts(wa[x], wa[x + 1], wb[y], wb[y + 1])) continue;
+              // (a driveway comes out with one of the streets and gives way, by its rank)
+              if (g.className(a >> 1) === 'service' || g.className(b >> 1) === 'service') {
+                driveways++;
+                continue;
+              }
+              throw new Error(`controller ${c}: approaches ${a} and ${b} cross on green`);
             }
           }
         }
@@ -181,6 +188,7 @@ describe.skipIf(!have)('nav on the real city', () => {
       }
     }
     expect(slips).toBeLessThan(10); // phases that hold approaches which are not parallel: a few slip roads
+    expect(driveways).toBeLessThan(12);
   });
 
   it('runs a green wave along Nevsky and one plan for each junction drawn as several nodes', () => {

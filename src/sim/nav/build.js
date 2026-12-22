@@ -34,6 +34,8 @@ const INTERNAL_REACH = 40;
 const GROUP_ANGLE = (25 * Math.PI) / 180;
 /** Most phases a controller can have. */
 const MAX_GROUPS = 6;
+/** Approaches of this class rank and below are driveways (`CLASS_RANK.service`). */
+const DRIVEWAY_RANK = 1;
 /**
  * Common cycle of the controllers on the main streets (life.md §3.4: 70-110 s on tier A/B, 90-110 on Nevsky),
  * seconds: one cycle lets consecutive lights keep their offsets, which makes the green wave.
@@ -1525,6 +1527,18 @@ export function buildSignals(g) {
           const d = diffPi(a.bearing, groups[k].bearing);
           if (d < bestD) {
             bestD = d;
+            best = k;
+          }
+        }
+      }
+      // a driveway gets no phase of its own out of the time of two streets: it comes out with the one it crosses
+      // least, giving way to everybody (its rank is the lowest)
+      if (best < 0 && a.rank <= DRIVEWAY_RANK && groups.length >= 2) {
+        let fewest = Infinity;
+        for (let k = groups.length - 1; k >= 1; k--) {
+          const n = groups[k].members.reduce((q, m) => q + (waysCross(a.way, m.way) ? 1 : 0), 0);
+          if (n < fewest) {
+            fewest = n;
             best = k;
           }
         }

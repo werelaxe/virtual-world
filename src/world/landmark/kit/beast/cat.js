@@ -155,9 +155,10 @@ export const SPAN = { stand: [-0.72, 1.26], sit: [-0.62, 0.69], sitLong: [-0.86,
 
 /**
  * The skeleton of a pose in metres. `o` = the options of the big cat (`pose`, `girth`, `turn`, `bow`, `headU` =
- * half the width of the skull in units, `ball`, `paws`, `cross`, `tail`, `tailPath`, `neck`, `headAt`). Returns the trunk loft, the
- * head frame (centre `headC`, 3x3 rotation `Rh`, size `hs`), the leg chains per side, the tail path and the ball
- * under a paw.
+ * half the width of the skull in units, `ball`, `paws`, `cross`, `tail`, `tailPath`, `neck`, `headAt`, `seat` = the
+ * name of another table of the pose: `'long'` sitting, or one that scripts/beasts/ adds). Returns the trunk loft, the
+ * head frame (centre `headC`, 3x3 rotation `Rh`, size `hs`), the leg chains per side, the tail path and the ball under
+ * a paw.
  */
 export function skeleton(u, o = {}) {
   const pose = TRUNK[o.pose] ? o.pose : 'stand';

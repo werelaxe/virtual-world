@@ -497,13 +497,21 @@ Inscriptions, bronze letters, one line of large capitals with the smaller words 
 
 | side | faces | text |
 |---|---|---|
-| towards the Senate | 234° | ПЕТРУ перьвому ЕКАТЕРИНА вторая лѣта 1782 |
-| towards the Admiralty | 54° | PETRO primo CATHARINA secunda MDCCLXXXII |
+| towards the Senate | 234° | PETRO primo CATHARINA secunda MDCCLXXXII |
+| towards the Admiralty | 54° | ПЕТРУ перьвому ЕКАТЕРИНА вторая лѣта 1782 |
 
-Texts [S:W]. **Which language is on which side is not confirmed** [K]: the fact check found four descriptions and
-every one says only "on one side … on the other". The reverse (Latin towards the Senate, Russian towards the
-Admiralty) is at least as likely. Look at a photograph before placing the letters; until then put the Russian
-text on the side the player sees first.
+Texts [S:W], sides [S: Commons photographs: the Latin text on the horse's left, the Russian one on its right with the
+Senate behind it]. The letters stand on the granite itself, no slab: PETRO 0.92 m wide and 0.23 m tall, the small
+words two thirds of that [measured on a side photograph].
+
+**What the photographs show (wave 4).** The stone is a wave with a **square nose**: a flat face 1.7 m wide and 1.3 m high
+over one deep smooth hollow, calm planes that meet in long sharp ridges, upright flutes only at the foot. On the
+Senate side a smooth triangle leans under the letters; on the Admiralty side the plane of the letters breaks off along
+one long diagonal over a hollow. The block in front and the slab behind are separate stones with thin dark joints. The
+group: trunk pitched ≈ 28°, not 40°; the horse stands on both folded hind legs, the off one on the serpent, whose head
+comes out on the Admiralty side; the tail ends on the serpent's back. Peter wears a long-sleeved shirt, a tunic with
+an embroidered hem, a mantle over the left shoulder whose end lies folded down his back; sandals, a short sword, a
+bearskin with paws for a saddle, a bridle and one pair of reins.
 
 **The statue, from primitives.**
 - Horse rearing at the top of the ramp: barrel pitched up ≈ 40°, both hind legs bent and planted, forelegs raised
@@ -949,7 +957,7 @@ windows; frieze and cornice 20.5–23; hipped metal roof to ≈ 27.
 **Surroundings.**
 - **Monument to Peter I** in front of the south facade (59.93921, 30.33854 [M]): modelled by Bartolomeo Carlo
   Rastrelli in the 1740s, set up in 1800. A calm equestrian statue, the opposite of the Bronze Horseman: a heavy
-  horse at a walk, left foreleg raised; the rider upright in Roman armour and cloak, laurel wreath, a commander's
+  horse at a walk, right foreleg raised [S: photographs]; the rider upright in Roman armour and cloak, laurel wreath, a commander's
   baton in the outstretched right hand. Horse and rider ≈ 4.5 m; pedestal ≈ 5 m, a tall narrow block faced with
   striped pink, white and grey-green marble, with two bronze reliefs (battles of Poltava and Gangut) and the
   inscription «ПРАДѢДУ ПРАВНУКЪ 1800» ("to the great-grandfather from the great-grandson") [K].
@@ -1101,7 +1109,7 @@ plinths are lettered (IVSTITIA, SATVRNO, SINCERITAS, LA BELLEZZA, SIBILLA LIBICA
 | bust pedestals | a white waisted socle ≈ 0.3 m, often lettered (TRAIANO, AVGVSTO, CAMILLA, COPIA…), on a square polished granite block, pink-red or grey, ≈ 1.0 m; the six philosophers in the parterre west of the main alley (local x 87–104, z −79 … −97) on tall white pillars ≈ 1.6 m | shape [S: Commons photos], heights [E] |
 | the copies | artificial marble from silicone moulds since 2011 (90 copies; 152 pedestals and bust stands restored); evenly white and matte, not the grey-green of old photos; two busts have grey-blue and pink-ochre marble drapery | [S:W], colour [E] |
 | winter | each figure wrapped in cotton, then closed in its own wooden case; wooden cases since Demut-Malinovsky's proposal in the 1820s (canvas before). On from ≈ 20 October over 5–7 days; the garden closes for drying on 1 April, the cases come off in the second half of April, it reopens on 1 May | [S: fontanka.ru 2024, 2025; dp.ru 2024; igardens.ru 2022] |
-| winter case look | plain box of upright boards, pale grey, square, a little larger than the statue, a thin dark lid hanging over a little and falling to one side; a squat box for busts | [S: Commons photo of the Crown fountain in late autumn, three cases behind it], sizes [E] |
+| winter case look | a tall plain cabinet of upright pale grey boards, square, with a door on strap hinges and a thin dark lid that hangs over all round and falls to one side; it stands on the ground and takes in the pedestal, for busts too (about 0.9 × 2.1–2.7 m; statues 1.0–1.2 × 3–3.4 m) | [S: Commons photo of the Crown fountain in late autumn, five cases in view], sizes [E] |
 
 The `female` flag of four `STATUES` entries is wrong: Закат (index 6), the Bacchus bust (9), the Apollo bust (13)
 and Noon (24) are male.
@@ -1139,6 +1147,7 @@ Canal); the vegetation system builds it per tile (`src/world/vegetation/treillag
 | Tsaritsyn square | fountain 21.2, −42.7, r 4.1 | round basin of black stone with a broad rounded coping, a chequer of dark green and white marble under clear water, a mound of tufa, one foaming jet ≈ 3 m; the four square alcoves in the corners of the square (3 × 3 m, a bench in each) are green cabinets under airy domes of hoops and laths, hardly grown over, with a round-arched portal | place [M], look [S: photos], sizes [E] |
 | Gerbovy square | fountain 25.5, −93.1, r 7.2 | basin of pale pinkish travertine with a broad rounded coping: four wide round bays on the axes set forward of the corners by square notches; pale greenish floor; the big jet ≈ 4.3 m on a tufa mound and eight small ones, each on its own rock; on the four diagonals lattice gates into the bosquets: panelled posts 3.1 m under turned pinnacles with a gilded collar and flame, two open leaves, wings under a rail that sweeps down in a hollow curve to a lower post | place [M], look [S: photos], number of the side jets and sizes [E] |
 | Third square, Pyramid | 29.5, −139.1 (r 5.3 to the corners); 33.6, −185.1 (side 10.4) | an octagonal basin with one jet, a flat side to the alley; the Pyramid: a **square** basin of white marble with a low rounded kerb and a pale greenish tiled floor, in it a square marble platform (5.4 m, 0.6 m over the water) with a pool on it, down the middle of each side a cascade of three steps between sloping cheeks with little domed posts, on the pool 7 × 7 string jets rising to the middle (1.5, 2.2, 3.0, 4.3 m) | place and size [M], the octagon [S: the Commons category of the fountain], the Pyramid [S: Commons photo “5622.2. Fountain ‘Pyramid’ in Summer Garden”], heights off the photo [E] |
+| portals of the School alley | the gaps of its double row of trellis at the four alleys that cross it, 5.3–8.3 m wide | dark-green timber: a round arch 2.4 m wide on square posts with a moulded band, either side a bay under a lintel at 2 m with a broken scroll pediment, in which the statue behind stands as in a frame, open lattice over the bays up to 3 m, on the crown of the arch a little openwork aedicule between volutes (to 4.7 m) | the pair at the alley of the Crown fountain: look [S: Commons photo “Crown fountain in Summer Garden”], place and width [M]; the other three crossings by analogy [E]; sizes off the photo [E] |
 | Cross promenade (Крестовое гульбище) | round room at 46.7, −68.2 | four berceaux 2.4 m wide, walls 2.5 m (diamond lattice between posts, a moulded rail at the spring, a foot rail), a round vault of hoops and laths to 3.7 m, linden trained over it with gaps for the light; three end blind, the fourth leads to the north-east gate of the Gerbovy square through an arched portal between two panelled posts with pinnacles; in the room the Nereid fountain: a low white basin (r 1.3), a pedestal of split tufa under a round blue-grey cushion, on it the marble Nereid (ЛС-44, 1.95 m, `summer-garden-nereid.js`) looking down the open gallery, four low jets | lines [M], look [S: photo of the promenade in spring; the museum's photos of the marble], sizes off the photo by the height of the marble [E], the jets [E] |
 | Crown fountain, Aviary, Red garden | 95.4, −87.8 (r 6.0); 52.6, −111.0; −0.3, −296.6 | a wide low kerb of white marble (r 6.0) with a paved step outside; inside it a raised round marble basin (r 3.0, 0.75 m high, on a step) with a chequered floor; in its middle a column of dark brown rockwork 3.4 m high (foot, waist, belly, neck, flaring crown; white shells and masks set into it); four long heaps of the same rock in the outer ring, between the alleys; a low jet on top and a ring of eight from the rim of the crown, falling into the raised basin; in winter the raised basin is decked and the column cased, the heaps lie open under the snow; dark round basin, one jet; plain grey basin, one jet | place and size [M], the Crown [S: photo], look of the last two [E] |
 | size of the basins | the five above with a mapped outline | the mapped fountain node is the centre (those of the main alley lie on its axis); the mapped area round it is the outline of the basin, not a lawn: the basin is as wide as fits inside it (the three square outlines are rough sketches of round and octagonal basins), lobes and flat sides turn with the garden's axes, and what is left of the patch is rolled gravel like the square | [M] |
@@ -1453,8 +1462,8 @@ a pair of **seahorses** (horse front, fish tail) rearing towards a trident betwe
 steps out around small granite balconies.
 
 **The Horse Tamers.** Each group: one naked youth with a cloth, one horse ≈ 1.25 × life size; group ≈ 3.4 m high
-on a pedestal of pink granite ≈ 4.0 × 2.4 m and 2.6 m high [E] (the photo-based figure of `street.md` §8.3; this
-dossier's earlier 4.5 × 2.2 × 2.8 was a guess). Dark bronze `#3B3A33`. Positions are OSM nodes [M], names from
+on a pedestal of pink granite 3.05 × 1.9 m and 1.95 m high (measured on photographs, see the note below; the earlier
+4.0 × 2.4 × 2.6 was too big). Dark bronze `#3B3A33`, in daylight a grey olive `#4E4A40`. Positions are OSM nodes [M], names from
 [S:W]. The corner table below is consistent with both published readings of the story (fact-checked: the two
 1841 groups with a standing youth are the western ones, the fallen and the kneeling youth are the eastern ones);
 only the order of reading differs. The article on the bridge reads it **anticlockwise from the south-west
@@ -1470,12 +1479,11 @@ not its beginning: keep the poses, they describe the bronzes either way.
 | south-east | 59.93304, 30.34367 | "Youth thrown down by the horse" | the youth is on the ground on one hip, one arm propping him, the other still gripping the rein; the horse towers over him |
 | north-east | 59.93338, 30.34388 | "Youth reining in the horse" | the youth kneels on one knee and holds the rein with both hands; the horse is nearly mastered |
 
-**Horseshoes** (fact-checked against two independent descriptions): the horses of the two **eastern** groups
-(1850) are shod, those of the two western groups (1841) are not. The town legend explains it by the forges of
-Liteyny Prospekt: shod horses come back from them, unshod ones are on their way there. **Which way each group
-faces along the avenue is not verified.** This dossier used to say that the western pair face west and the
-eastern pair east [K]; the legend, which has the shod eastern horses "looking towards the Admiralty", implies the
-opposite, all four turned towards the middle of the bridge. Settle it from a photograph before modelling. The
+**Horseshoes and facing** (settled on photographs of all four corners): the two **western** groups (1841) face
+**west**, the two **eastern** ones **east**, always away from the middle of the bridge, the youth always on the side of
+the roadway. The raised hooves of the **western** pair carry shoes, those of the **eastern** pair do not. The legend fits
+that: the horses that look "towards the Admiralty" are shod, those on their way to the forges of Liteyny Prospekt are
+not. (This dossier used to say the opposite of the shoes.) The
 pedestal of the north-west group keeps the scars of a 1941 shell and a bronze plaque about them (1972) [S:W].
 
 **Around.** South-west: the Anichkov Palace and its garden. South-east: the red Beloselsky-Belozersky Palace
@@ -1483,6 +1491,23 @@ pedestal of the north-west group keeps the scars of a 1941 shell and a bronze pl
 
 **Must get right.** (1) Four rearing horses with youths, one at each corner, all different. (2) The mermaid and
 seahorse railing. (3) Pink granite arches low over the water. (4) The red palace as a backdrop.
+
+**What the photographs say** (wave 4; Commons photographs of every group from two to four sides; the sculpts of
+`scripts/horse-tamers/` follow them).
+
+| | NW, walking youth | SW, by the bridle | SE, thrown | NE, on one knee |
+|---|---|---|---|---|
+| horse | goes up lightly, head in, tail out behind | rears high, neck arched back, ribs showing | nearly upright, head drawn down and round to the youth, mane in tousled strands | forelegs folded, head wrenched round to the youth |
+| on its back | a **lion's skin**, paws and tail hanging | bare | a thin flat girth, two long panels of cloth | a cloth tied by a rope |
+| youth | strides, looks up at the horse, a hand at the bridle | both hands on the bridle, legs braced, a cloak streaming from the fist | on the ground, one leg under him, one arm propping him, the rein in the raised hand | down on one knee, a rope in both hands |
+| hooves | shod | shod | bare | bare |
+
+Pedestals: plain blocks of pink granite with sharp edges, **no mouldings**, 3.05 × 1.9 × 1.95 m; the bronze slab of the
+group (1.4 × 2.44 × 0.22 m) stands on them. Group with slab ≈ 3.0 to 3.6 m. On the slab in relief «Лепил и отливал
+барон Пётр Клодт в 1841 году» (west), «Лѣпилъ и отливалъ баронъ Клодтъ 1849 года» (north-east). The scars of the
+shell are on the face of the north-west pedestal, up to 15 cm deep; the bronze plaque (V. A. Petrov, December 1972):
+«Это следы одного из 148478 снарядов, выпущенных фашистами по Ленинграду в 1941—44 г.г.». Railing ≈ 1.05 m high, the
+bays between the posts framed by a border with a meander and rosettes.
 
 ---
 
@@ -1546,8 +1571,12 @@ and Tchaikovsky lie: yellow walls ≈ 3 m, monuments and trees visible above), o
 quadrangle.
 
 **Alexander Nevsky Square.** Round, with the bronze **equestrian monument to Alexander Nevsky** (59.92360,
-30.38536 [M]; 2002 [K]): the prince in mail and cloak on a standing horse, a long spear upright in his right hand, on
-a pink granite pedestal; ≈ 10 m in all [E]. Behind it the hotel "Moskva" (a long 1970s slab) and the approach to
+30.38536 [M]; 2002; V. Kozenyuk, A. Palmin and others, architects V. Popov and G. Peychev): the prince in mail, helmet
+and cloak on a walking horse, right foreleg raised; the long spear with a pennant upright in his **left** hand, the open
+right hand stretched out over the ground; 8.85 m in all, the group 5.11 m, the pedestal 3.74 m [S: ru.wikipedia, photos].
+The pedestal: a battered die of pinkish-grey granite on a terrace of three steps, a stepped niche with a granite cross
+front and back, bronze reliefs on the flanks (2005: the battle of the Neva, the carrying of the relics), a round court
+with a lawn and a low iron railing between granite posts. Behind it the hotel "Moskva" (a long 1970s slab) and the approach to
 Alexander Nevsky Bridge.
 
 **Must get right.** (1) Red-and-white Baroque ranges around a green court. (2) The pale classical cathedral with
@@ -1736,7 +1765,7 @@ All these facades face 324° and keep one cornice line (22–24 m), as a continu
 | `winter-canal` Зимняя канавка (P2), 59.94262, 30.31695 | Hermitage Bridge 14.4 m [M] | canal ≈ 228 m long, 20 m wide [K]; arch-gallery by Felten, 1783 [K] | a narrow granite canal between two tall buildings. Over its mouth a **covered gallery on one flat arch** joins the Old Hermitage to the theatre: three windows, pale wall. From Millionnaya Street the view runs under three humped bridges and through the arch to the Neva and the spire: build it exactly |
 | Hermitage Theatre | `-1084724`, 72.7 × 47 m | Quarenghi, 1783–1787 [K] | rusticated ground floor; above, a colonnade of Corinthian three-quarter columns between two slightly projecting ends with statues of Greek poets in niches. Wall `#B9D0B5` [E], columns white |
 | `atlantes` Атланты Нового Эрмитажа (P1), 59.94118, 30.31758 | New Hermitage `-1202918`, 123 × 108.5 m; portico footprint ≈ 17 × 8.5 m (perimeter 50.9 m [M]) | Leo von Klenze, 1842–1851; **10 atlantes** of grey Serdobol granite, each 5 m tall, by A. Terebenev, 1846 [S:W] | the portico is on Millionnaya Street (faces 144°), not on the river. Ten naked giants on granite pedestals ≈ 2 m high carry the entablature on raised forearms, heads bowed, a fur cloth round the hips; polished dark grey `#5C6064`. Arrangement not verified: use 6 along the front (single at each corner, pairs at the two inner piers) and 2 on each return. **Their big toes are polished bright**: rubbing them is a custom. Building wall `#D9C9A0` [E]; statues of artists in niches along the first floor |
-| `marble-palace` Мраморный дворец (P2), 59.94516, 30.32677 | `-969622`, 88.5 × 76.7 m, axis 61° | Antonio Rinaldi, 1768–1785; three storeys, 22 m; the two upper floors 12.5 m [S:W] | the only palace here not painted: ground floor of rough pinkish-grey granite `#9A8F8C`; upper floors of bluish-grey stone `#B0A8A0` with **flat Corinthian pilasters of pink Tivdia marble** `#B58D86`, white marble capitals and garlands; vases along the parapet. The east side has an attic with a clock tower and two statues [S:W]. In the east court, since 1994, the **equestrian Alexander III** by Paolo Trubetskoy (59.94539, 30.32745 [M]): a heavy bearded rider sitting upright on a massive short-legged horse that stands square with its head down; low red granite block |
+| `marble-palace` Мраморный дворец (P2), 59.94516, 30.32677 | `-969622`, 88.5 × 76.7 m, axis 61° | Antonio Rinaldi, 1768–1785; three storeys, 22 m; the two upper floors 12.5 m [S:W] | the only palace here not painted: ground floor of rough pinkish-grey granite `#9A8F8C`; upper floors of bluish-grey stone `#B0A8A0` with **flat Corinthian pilasters of pink Tivdia marble** `#B58D86`, white marble capitals and garlands; vases along the parapet. The east side has an attic with a clock tower and two statues [S:W]. In the east court, since 1994, the **equestrian Alexander III** by Paolo Trubetskoy (59.94539, 30.32745 [M]): a heavy bearded rider sitting upright on a massive short-legged horse that stands square with its head down; a low battered block of dark brown-grey granite, 0.94 m [S: photographs, E] |
 | Summer Garden fence | §3.16 | | |
 
 #### Vasilievsky Island, University Embankment
@@ -1753,6 +1782,15 @@ Facades face ≈ 150°. Walking west from Palace Bridge:
 | `rumyantsev-obelisk` Румянцевский обелиск (P3), 59.93845, 30.29251 | | V. Brenna, 1799; here since 1818; ≈ 21 m [K] | in a small railed garden: a grey granite obelisk on a pedestal of pink and white stone, topped by a **bronze eagle on a ball**; inscription «РУМЯНЦОВА ПОБѢДАМЪ» [K] |
 | `academy-of-arts` Академия художеств (P2), 59.93779, 30.28991 | `-165182`, 138 × 124 m, axis 60° | A. Kokorinov and J.-B. Vallin de la Mothe, 1764–1788; round inner court ⌀ 55 m [K] | four storeys, the lower two rusticated as a base, the upper two tied by Tuscan pilasters and columns. Centre: a **four-column portico with a pediment**, statues of Hercules and Flora between the columns, and above it a low dome carrying a seated **Minerva** [K]. Wall `#D4AD66`, trim `#EDE6D6` |
 | `sphinxes` Сфинксы (P1), 59.93688, 30.29052 and 59.93708, 30.29118 | | two sphinxes of Amenhotep III, 14th century BC, pink Aswan granite, each **5.24 m long, 4.50 m high, 23 t**; brought 1832, set up 1834; pier by K. Thon, 42 m long, 14 steps to the water [S:W] | they lie on tall granite pedestals at the top of the stair, **facing each other** across it, 23 m apart [M]: lion bodies, human heads in the striped headcloth and tall double crown, a band of hieroglyphs round the base. Stone `#A9766C` [E]. Half-way down, two semicircular granite benches end in small bronze **griffins**; bronze lamp columns at the top. Pedestal inscription [S:W]: «СФИНКСЪ / ИЗЪ ДРЕВНИХЪ ѲИВЪ ВЪ ЕГИПТѢ. / ПЕРЕВЕЗЕНЪ ВЪ ГРАДЪ СВЯТАГО ПЕТРА / ВЪ 1832 ГОДУ» |
+
+**The landing with the sphinxes as built (wave 4, `beasts`).** What the photographs of the quay show beyond the table:
+
+| thing | as built | mark |
+|---|---|---|
+| the figures of the two half-round benches | not whole griffins but bronze **supports of the Empire kind** (monopods): a maned lion's head and breast on one clawed leg, two wings swept up behind; one at each end of a bench, face to face across it, about 5 m apart, 1.25 m high; blackish green bronze `#3C463C` | [S: photo of the quay from across the Neva]; sizes measured on it |
+| the bronze columns at the head of the stair | **papyrus columns**, unlit candelabra: a clawed foot, a leafy bulb, a bundle of stems tied with bands, an open flower with a flat top; 2.9 m on a granite post | [S: the same photo; ru.wikipedia, article on the sphinxes] |
+| the place of the benches | on the deck behind the columns, not half-way down the descent: the generic embankment draws the pier as a flat deck without the stair | [E] |
+| the floor of the landing | granite slabs in rows, about 1.45 × 0.93 m, laid by the model: OpenStreetMap has the landing as a `pier` without a surface, which the ground layers floor with boards (the footsteps there still sound of wood) | granite [S: the photographs]; the size of a slab [E] |
 
 #### The rest of the ring
 
@@ -1811,6 +1849,18 @@ monument and a palace that are not.
 | `blue-bridge` Синий мост (P3) | 59.93175, 30.30922 | over the Moika; **97.3 m wide**, the widest in the city, **29.4 m long** (bridge authority passport and Wikipedia agree; the earlier "≈ 35 m" was wrong) | so wide that it reads as part of the square: only the railings and the water at each side give it away. Railings and the underside of the span painted blue `#2F5D9B` (the value of `street.md` §8.3). Beside it a granite post with a trident marking flood heights [K] |
 | Astoria and Angleterre hotels | 59.93307, 30.30896; `-3107676`, 67 × 64 m, 7 floors [S:O] | F. Lidval, 1911–1912 [K] | east side of the square: grey-pink granite below, plaster above, a rounded corner, red awnings. The Angleterre next to it is brown and lower |
 | `manege` Конногвардейский манеж (P2) | 59.93397, 30.30246; `-11284410`, 139 × 35 m, axis 59° | G. Quarenghi, 1804–1807 [K] | a long plain hall; the show is the east end (faces ≈ 59°): a deep **eight-column Doric portico** with a pediment, and in front of it on tall pedestals two marble groups of the **Dioscuri**, each a naked youth holding a rearing horse (P. Triscorni, 1810) [K]. Wall `#ECE3C0`, columns white |
+
+**The Manege: what the photographs say** (wave 4; Commons, day 2016, dusk 2010, night 2012). The portico stands on a
+terrace ≈ 1.17 m high, faced with thin courses of split limestone under a granite coping; nine steps between two blocks,
+a ramp along each long wall (the plan is mapped in OSM as retaining walls). On each block a pedestal of **grey granite**
+courses 2.62 m wide, 1.95 m high, a slab of white marble 2.16 m, and a group of Carrara marble ≈ 3.6 m high after the
+horse tamers of the Quirinal: ordered 1806, set up 1817, removed in 1844, back since 1954 [S:W]. The two are **not
+twins**. South (St Isaac's side): the hero strides with his left fist raised, his chlamys falls behind him to the ground.
+North (boulevard side): he stands quietly in front of the horse, his right hand in its mane, his head in profile, the
+chlamys wound round his lowered left forearm. Both horses rear towards the avenue over a moulded marble pillar and turn
+their heads to the middle of the portico; an empty cuirass props the hero's leg; **no bridle and no reins**. On the roof
+three white statues: helmeted women in long robes over the corners of the front and, with a spear, on the pediment. The
+long walls: ashlar with tall plain windows, a string course, and over each window a lunette in a blind arch.
 
 ### 4.5 Small bridges and monuments
 
@@ -1871,7 +1921,7 @@ machine this was written on could read text pages and the OSM extract, and nothi
 | object | doubt |
 |---|---|
 | Alexander Column | which way the angel faces (written as the Winter Palace, [K]) |
-| Bronze Horseman | pedestal dimensions; which inscription (Russian or Latin) is on which side (the fact check could not settle it either, see §3.6). Heights also conflict between sources: the 10.4 m total used here is the Russian figure; English-language references give about 6 m for the statue, 7 m for the pedestal and 13 m in all |
+| Bronze Horseman | pedestal dimensions. Heights also conflict between sources: the 10.4 m total used here is the Russian figure; English-language references give about 6 m for the statue, 7 m for the pedestal and 13 m in all |
 | Kazan Cathedral, pavilion reliefs | which of the two reliefs is on the east and which on the west pavilion: not confirmed, see §3.7 |
 | Anichkov Bridge | which way each group faces along the avenue: not confirmed, see §3.23. Corner positions and horseshoes were checked |
 | Column of Glory | the number of cannon barrels: 104, 108, 128 and 140 are all in print, see §3.21 |

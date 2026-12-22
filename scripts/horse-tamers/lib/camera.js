@@ -38,7 +38,20 @@ export function camera(c) {
       const t = (x - E[0]) / r[0];
       return [x, E[1] + r[1] * t, E[2] + r[2] * t];
     },
+    /** The point seen at a pixel, `z` metres towards the horse's head: for views from the front. */
+    atZ(px, py, z = 0) {
+      const u = (px - c.cx) / c.focal, v = -(py - c.cy) / c.focal, r = [0, 1, 2].map((i) => right[i] * u + up[i] * v - dir[i]), t = (z - E[2]) / r[2];
+      return [E[0] + r[0] * t, E[1] + r[1] * t, z];
+    },
     /** Metres per pixel at a point. */
     scale(q) { return this.project(q)[2] / c.focal; },
   };
+}
+
+/** The point nearest to two lines of sight: a joint marked on two photographs of the same statue. */
+export function meet(camA, a, camB, b) {
+  const ray = (c, q) => { const u = (q[0] - c.cx) / c.focal, v = -(q[1] - c.cy) / c.focal, r = [0, 1, 2].map((i) => c.right[i] * u + c.up[i] * v - c.dir[i]), l = Math.hypot(...r); return r.map((x) => x / l); };
+  const u = ray(camA, a), v = ray(camB, b), w = [0, 1, 2].map((i) => camA.eye[i] - camB.eye[i]), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const k = dot(u, v), d = dot(u, w), e = dot(v, w), n = 1 - k * k || 1e-9, s = (k * e - d) / n, t = (e - k * d) / n;
+  return [0, 1, 2].map((i) => (camA.eye[i] + u[i] * s + camB.eye[i] + v[i] * t) / 2);
 }

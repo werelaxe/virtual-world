@@ -1,0 +1,152 @@
+/**
+ * The horse tamers of the city: the four groups of P. K. Klodt on Anichkov Bridge (anichkov-bridge.js) and the marble
+ * Dioscuri before the Manege (manege-dioscuri.js), sculpted by scripts/horse-tamers/ and baked into `.vws` files. The
+ * files and their recipes, the models with and without them, the way every group faces, the pedestals and the terrace.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildLandmark } from '../src/world/landmark/build.js';
+import { openSculpt, decodeSculpt, fromBase64 } from '../src/world/landmark/sculptFormat.js';
+import { toWorld, frameOf as landmarkFrame } from '../src/world/landmark/frame.js';
+import { PEDESTALS as POSTS, POST } from '../src/world/embankments/rules.js';
+import * as bridge from '../src/cities/spb/landmarks/anichkov-bridge.js';
+import * as dioscuri from '../src/cities/spb/landmarks/manege-dioscuri.js';
+import * as manege from '../src/cities/spb/landmarks/manege.js';
+import { TERRACE, STEPS, FLANKS, DIOSCURI, PED } from '../src/cities/spb/landmarks/manege/plan.js';
+
+vi.setConfig({ testTimeout: 120000 });
+
+const CONST = { origin: { lat: 59.93903, lon: 30.31577 }, curbHeight: 0.15, waterLevel: -2.6 };
+const DIR = fileURLToPath(new URL('../src/cities/spb/landmarks/', import.meta.url));
+const FILES = [
+  ...['walk', 'bridle', 'thrown', 'kneel'].map((n) => ({ dir: `${DIR}anichkov-bridge/sculpts/`, name: `klodt-${n}`, near: 67000, mid: 12500 })),
+  ...['south', 'north'].map((n) => ({ dir: `${DIR}manege/sculpts/`, name: `dioscuri-${n}`, near: 61000, mid: 9500 })),
+];
+const read = async (f, level) => openSculpt(new Uint8Array(readFileSync(`${f.dir}${f.name}.${level}.vws`)));
+
+describe('the baked groups', () => {
+  for (const f of FILES) {
+    it(`${f.name}: every level is there, sound and within its budget`, async () => {
+      const recipe = JSON.parse(readFileSync(`${f.dir}${f.name}.sculpt.json`, 'utf8'));
+      expect(recipe.name).toBe(f.name);
+      // the source is our own: a file of scripts/horse-tamers
+      const src = recipe.source.split(' ')[0];
+      expect(src.startsWith('scripts/horse-tamers/groups/')).toBe(true);
+      expect(existsSync(fileURLToPath(new URL(`../${src}`, import.meta.url)))).toBe(true);
+      const far = decodeSculpt(fromBase64((await import(/* @vite-ignore */ `${f.dir}${f.name}.far.js`)).default));
+      const levels = { near: await read(f, 'near'), lite: await read(f, 'lite'), mid: await read(f, 'mid'), far };
+      const max = { near: f.near, lite: 28000, mid: f.mid, far: 600 };
+      for (const l in levels) {
+        const { pos, nrm, idx, bounds } = levels[l];
+        expect(idx.length / 3, l).toBeLessThanOrEqual(max[l]);
+        expect(bounds[4], l).toBeGreaterThan(recipe.height - 0.06);
+        expect(bounds[4], l).toBeLessThan(recipe.height + 0.06);
+        // it stands on its slab: nothing far under it, something on it
+        expect(bounds[1], l).toBeGreaterThan(-0.09);
+        expect(bounds[1], l).toBeLessThan(0.03);
+        let bad = 0;
+        for (const v of pos) if (!Number.isFinite(v)) bad++;
+        for (let i = 0; i < nrm.length; i += 3) if (Math.abs(Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) - 1) > 0.02) bad++;
+        expect(bad, l).toBe(0);
+      }
+    });
+  }
+});
+
+describe('Anichkov Bridge', () => {
+  const at = (corner) => bridge.PEDESTALS.find((p) => p.corner === corner);
+  it('turns the western pair west and the eastern pair east, the youths to the roadway', () => {
+    for (const p of bridge.PEDESTALS) {
+      const f = bridge.frameOf(p), a = (f.ry * Math.PI) / 180;
+      // where the horse looks, in the model's frame (+z = east), and where the youth stands (local +x times side; +x = north)
+      const east = Math.cos(a);
+      expect(Math.sign(east), p.corner).toBe(p.corner[1] === 'E' ? 1 : -1);
+      const youthNorth = Math.cos(a) * f.side;
+      expect(Math.sign(youthNorth), p.corner).toBe(p.corner[0] === 'N' ? -1 : 1);
+    }
+    expect(at('NW').y).toBeGreaterThan(2);
+  });
+
+  it('has the youth of every group on the side the frame says', async () => {
+    // below the withers and off the middle line there is more bronze on the side of the man
+    const files = { NW: 'walk', SW: 'bridle', SE: 'thrown', NE: 'kneel' };
+    for (const corner in files) {
+      const { pos } = await read(FILES.find((f) => f.name === `klodt-${files[corner]}`), 'mid');
+      const { side } = bridge.frameOf(at(corner));
+      let man = 0, other = 0;
+      for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > 0.3 && pos[i + 1] < 1.4 && Math.abs(pos[i]) > 0.35) pos[i] * side > 0 ? man++ : other++;
+      expect(man, corner).toBeGreaterThan(other * 1.2);
+    }
+  });
+
+  it('wears the pedestal of the bridges layer as its skin', () => {
+    expect(bridge.PED).toEqual(POSTS[POST.PED_HORSE]);
+  });
+
+  it('keeps its budgets, says the words of the plaque, and stands without its files', async () => {
+    const out = {};
+    for (const lod of ['near', 'mid', 'far']) out[lod] = await buildLandmark({ city: 'spb', id: 'anichkov-bridge', lod, constants: CONST, collision: lod === 'near' });
+    expect(out.near.missing).toEqual([]);
+    expect(out.near.tris).toBeLessThan(300000);
+    expect(out.near.tris).toBeGreaterThan(240000);
+    expect(out.mid.tris).toBeLessThan(out.near.tris * 0.2);
+    expect(out.far.tris).toBeLessThan(2500);
+    const said = out.near.items.filter((i) => i.type === 'text').map((i) => i.text).join('|');
+    expect(said).toContain('148478 СНАРЯДОВ');
+    expect(said).toContain('1849');
+    // the silhouette holds: the levels agree on the box of the four groups
+    for (let i = 0; i < 6; i++) {
+      expect(Math.abs(out.mid.bounds[i] - out.near.bounds[i])).toBeLessThan(0.08);
+      expect(Math.abs(out.far.bounds[i] - out.near.bounds[i])).toBeLessThan(0.15);
+    }
+    const gone = await buildLandmark({ city: 'spb', id: 'anichkov-bridge', lod: 'near', constants: CONST, read: async () => null });
+    expect(gone.missing.length).toBe(4);
+    expect(gone.main.triangles).toBeGreaterThan(20000);
+    expect(gone.bounds[4]).toBeGreaterThan(4.5);
+  });
+});
+
+describe('the Dioscuri before the Manege', () => {
+  it('stand where the map has them, on the terrace of the hall', () => {
+    const hall = landmarkFrame(manege.meta, CONST), own = landmarkFrame(dioscuri.meta, CONST);
+    // the two OSM nodes «Диоскур», planar metres
+    const nodes = { south: [-674.36, -535.46], north: [-687.44, -513.92] };
+    for (const k of ['south', 'north']) {
+      const [x, z] = toWorld(hall, ...DIOSCURI[k]);
+      expect(Math.hypot(x - nodes[k][0], -z - nodes[k][1]), k).toBeLessThan(0.15);
+      const mid = [(DIOSCURI.south[0] + DIOSCURI.north[0]) / 2, (DIOSCURI.south[1] + DIOSCURI.north[1]) / 2];
+      const [x2, z2] = toWorld(own, DIOSCURI[k][0] - mid[0], DIOSCURI[k][1] - mid[1]);
+      expect(Math.hypot(x2 - x, z2 - z), k).toBeLessThan(0.01);
+      // the whole pedestal is on its block
+      const b = FLANKS[k === 'south' ? 0 : 1];
+      expect(DIOSCURI[k][0] - PED.base / 2).toBeGreaterThan(b[0]);
+      expect(DIOSCURI[k][0] + PED.base / 2).toBeLessThan(b[1]);
+      expect(DIOSCURI[k][1] + PED.base / 2).toBeLessThan(b[3]);
+    }
+  });
+
+  it('keep their budgets and are not twins', async () => {
+    const out = {};
+    for (const lod of ['near', 'mid', 'far']) out[lod] = await buildLandmark({ city: 'spb', id: 'manege-dioscuri', lod, constants: CONST });
+    expect(out.near.missing).toEqual([]);
+    expect(out.near.tris).toBeLessThan(130000);
+    expect(out.mid.tris).toBeLessThan(out.near.tris * 0.2);
+    expect(out.far.tris).toBeLessThan(1400);
+    const top = TERRACE + PED.h + PED.slab;
+    expect(out.near.bounds[4]).toBeGreaterThan(top + 3.4);
+    expect(out.near.bounds[4]).toBeLessThan(dioscuri.meta.height + CONST.curbHeight);
+    // turned round, the northern group is not the southern one: the men stand differently
+    const [s, n] = [await read(FILES[4], 'mid'), await read(FILES[5], 'mid')];
+    const cells = (m, mirror) => { const set = new Set(); for (let i = 0; i < m.pos.length; i += 3) set.add([mirror ? -m.pos[i] : m.pos[i], m.pos[i + 1], m.pos[i + 2]].map((v) => Math.round(v / 0.25)).join()); return set; };
+    const a = cells(s, true), b = cells(n, false);
+    let same = 0;
+    for (const c of a) if (b.has(c)) same++;
+    expect(same / Math.max(a.size, b.size)).toBeLessThan(0.8);
+  });
+
+  it('are reached by steps a walker can climb', () => {
+    expect(TERRACE / STEPS.n).toBeLessThan(0.2);
+    expect((STEPS.z1 - STEPS.z0) / STEPS.n).toBeGreaterThan(0.28);
+  });
+});

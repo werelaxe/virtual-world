@@ -1,0 +1,51 @@
+{
+  "name": "klodt-bridle",
+  "title": "Юноша, берущий коня под уздцы (П. К. Клодт, 1841), юго-западный угол",
+  "source": "scripts/horse-tamers/groups/bridle.js (node scripts/horse-tamers/bake.mjs bridle --scale=0.93 --out=<file>.vws)",
+  "height": 3.576,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [-0.45, 2.85, 0.04, 0.16, 3.66, 0.79],
+      "tris": {
+        "near": 11000,
+        "lite": 4200,
+        "mid": 1300,
+        "far": 70
+      }
+    },
+    {
+      "name": "youth-head",
+      "box": [-0.98, 1.83, -0.31, -0.55, 2.26, 0.12],
+      "tris": {
+        "near": 7500,
+        "lite": 2800,
+        "mid": 700,
+        "far": 40
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [-0.66, 1.23, -0.67, -0.42, 1.47, -0.42],
+      "tris": {
+        "near": 1500,
+        "lite": 600
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-0.42, 2.66, 0.19, -0.18, 2.9, 0.43],
+      "tris": {
+        "near": 1500,
+        "lite": 600
+      }
+    }
+  ],
+  "levels": {
+    "near": 66000,
+    "lite": 27000,
+    "mid": 12000,
+    "far": 560
+  }
+}

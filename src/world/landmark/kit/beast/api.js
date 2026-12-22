@@ -2,7 +2,8 @@
  * The beasts of the sculpture kit as models call them: `lion`, `sphinx`, `griffin`, `eagle` (kit/sculpture.js
  * delegates here, so every model keeps calling `g.lion(...)`, `g.eagle(...)`). The carving is in the modules next
  * to this file: `cat.js` (the body of the big cat), `head.js` (its face), `mane.js`, `wing.js` (feathers),
- * `sphinx.js`, `eagle.js`, `mesh.js` (lofting helpers); `index.js` puts the beasts together.
+ * `sphinx.js`, `eagle.js`, `mesh.js` (lofting helpers), `plinth.js` (carved plinths, called by the models directly);
+ * `index.js` puts the beasts together.
  *
  * Every beast stands on the origin of the current frame and faces +z, in the current material. Sizes are metres.
  */

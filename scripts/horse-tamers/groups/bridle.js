@@ -4,7 +4,7 @@
  */
 import { V, M3, union, add, carve, sphere, box, torus, hash } from '../lib/sdf.js';
 import { camera } from '../lib/camera.js';
-import { horse, hooves, skin, cord, lock, snap } from '../lib/horse.js';
+import { horse, hooves, skin, throatFolds, cord, lock, fan, snap } from '../lib/horse.js';
 import { sheet, folds, strapOn } from '../lib/drape.js';
 import { man } from '../lib/man.js';
 
@@ -18,7 +18,7 @@ export function pose() {
   const ground = (x, y, d) => { const q = p(x, y, d); return q; };
   const foot = (hx, hy, d, cx, cy) => ({ F: ground(hx, hy, d), P: (() => { const q = ground(cx, cy, d); return [q[0], 0.082 * S, q[2]]; })() });
   return {
-    s: S, muscle: 1.05, ribs: 0.14,
+    s: S, muscle: 1.05, ribs: 0.06,
     trunk: [
       { top: p(470, 470), bot: p(395, 690), w: 0.14 },
       { top: p(730, 498), bot: p(480, 765), w: 0.18 },
@@ -51,7 +51,7 @@ export function pose() {
 export function youth() {
   const s = 1.43;
   return man({
-    s, pelvis: [-0.545, 1.26, 0.575], pelvisFront: [0.75, -0.1, -0.66], pelvisUp: [-0.1, 0.95, -0.3],
+    s, girth: 2.2, pelvis: [-0.545, 1.26, 0.575], pelvisFront: [0.75, -0.1, -0.66], pelvisUp: [-0.1, 0.95, -0.3],
     neck: [-0.7, 2.0, 0.17], chestFront: [0.72, -0.1, -0.62],
     hip: { L: [-0.63, 1.21, 0.48], R: [-0.47, 1.24, 0.68] }, knee: { L: [-0.3, 0.72, 0.2], R: [-0.545, 0.655, 0.93] }, ankle: { L: [-0.275, 0.13, 0.29], R: [-0.47, 0.19, 1.33] },
     kneeFront: { L: [0.5, 0.1, -0.85], R: [0.2, 0.1, -1] },
@@ -100,17 +100,16 @@ export function forelock() {
 }
 
 export function tail() {
-  const P = (x, y, d, w) => [...p(x, y, d), w], list = [];
-  const L = (pts, seed, n = 5) => list.push(lock(pts.map((a) => P(...a)), { n, seed, wave: 0.42, waves: 1.7, flat: 0.95, tip: 0.18, up: [1, 0, 0], k: 0.006, steps: 20 }));
-  const root = [[1172, 852, 0, 0.05], [1225, 832, 0, 0.062]];
-  L([...root, [1320, 822, 0.0, 0.06], [1390, 880, 0.02, 0.05], [1400, 960, 0.03, 0.034], [1385, 1050, 0.03, 0.008]], 21);
-  L([...root, [1300, 835, 0.03, 0.058], [1362, 910, 0.06, 0.05], [1368, 1010, 0.07, 0.034], [1330, 1110, 0.07, 0.008]], 22);
-  L([...root, [1285, 850, -0.02, 0.052], [1325, 940, -0.03, 0.048], [1318, 1060, -0.04, 0.034], [1292, 1165, -0.05, 0.008]], 23);
-  L([...root, [1262, 865, 0.03, 0.046], [1288, 960, 0.05, 0.044], [1262, 1085, 0.05, 0.032], [1210, 1185, 0.05, 0.008]], 24);
-  L([[1180, 865, 0, 0.04], [1225, 880, 0.0, 0.042], [1250, 980, 0.0, 0.04], [1215, 1090, 0.0, 0.028], [1165, 1240, 0.02, 0.007]], 25, 4);
-  L([[1180, 865, 0, 0.036], [1215, 890, -0.03, 0.038], [1232, 960, -0.05, 0.034], [1205, 1030, -0.05, 0.022], [1160, 1085, -0.05, 0.006]], 26, 4);
-  L([...root, [1330, 815, -0.03, 0.05], [1400, 850, -0.05, 0.04], [1425, 930, -0.06, 0.028], [1420, 1010, -0.07, 0.007]], 27, 4);
-  return union(0.006, ...list);
+  const root = [[1172, 852, 0], [1225, 836, 0]];
+  return fan([
+    [...root, [1326, 824, 0], [1394, 860, 0], [1414, 936, 0], [1404, 1026, 0]],
+    [...root, [1322, 822, 0], [1388, 885, 0], [1392, 985, 0], [1352, 1085, 0]],
+    [...root, [1300, 832, 0], [1355, 915, 0], [1350, 1030, 0], [1292, 1150, 0]],
+    [...root, [1284, 844, 0], [1322, 940, 0], [1302, 1060, 0], [1232, 1185, 0]],
+    [[1174, 858, 0], [1232, 852, 0], [1284, 920, 0], [1262, 1050, 0], [1172, 1240, 0]],
+    [[1175, 862, 0], [1225, 866, 0], [1254, 925, 0], [1226, 1020, 0], [1165, 1105, 0]],
+    [[1176, 868, 0], [1212, 882, 0], [1222, 930, 0], [1196, 990, 0], [1160, 1030, 0]],
+  ].map((g) => g.map((a) => p(...a))), { seed: 21, n: 18, waves: 3.2, sway: 0.032, depth: 0.075 });
 }
 
 /** The saddle cloth: knotted on the chest, spread over the withers, gathered by the youth's left hand, blown across his thighs. */
@@ -141,11 +140,11 @@ export function cloak(h, y) {
     })() });
   const bodies = union(0.004, flesh, y.field);
   const swag = sheet([
-    [[-0.62, 1.46, -0.6], [-0.58, 1.24, -0.32], [-0.6, 1.08, -0.05], [-0.7, 1.0, 0.2], [-0.8, 1.02, 0.42], [-0.86, 1.05, 0.62], [-0.82, 0.96, 0.84]],
-    [[-0.61, 1.38, -0.64], [-0.62, 1.16, -0.34], [-0.68, 1.0, -0.05], [-0.79, 0.93, 0.2], [-0.89, 0.95, 0.42], [-0.93, 0.98, 0.63], [-0.88, 0.89, 0.85]],
-    [[-0.52, 1.28, -0.66], [-0.56, 1.08, -0.33], [-0.62, 0.94, -0.04], [-0.72, 0.86, 0.2], [-0.8, 0.86, 0.42], [-0.82, 0.86, 0.62], [-0.78, 0.8, 0.82]],
-    [[-0.46, 1.22, -0.62], [-0.48, 1.04, -0.32], [-0.52, 0.93, -0.04], [-0.6, 0.83, 0.18], [-0.7, 0.77, 0.4], [-0.74, 0.74, 0.6], [-0.7, 0.655, 0.77]],
-  ], { nu: 90, nv: 56, thick: 0.02, body: bodies, gap: 0.014, side: -1, hem: 1.5,
+    [[-0.62, 1.46, -0.6], [-0.58, 1.25, -0.32], [-0.59, 1.09, -0.05], [-0.68, 1.02, 0.2], [-0.79, 1.03, 0.41], [-0.85, 1.05, 0.57], [-0.83, 0.98, 0.74]],
+    [[-0.61, 1.38, -0.64], [-0.6, 1.18, -0.34], [-0.65, 1.03, -0.05], [-0.76, 0.96, 0.2], [-0.87, 0.97, 0.41], [-0.92, 0.98, 0.58], [-0.88, 0.91, 0.75]],
+    [[-0.52, 1.3, -0.66], [-0.52, 1.13, -0.33], [-0.57, 1.0, -0.04], [-0.67, 0.92, 0.2], [-0.77, 0.9, 0.41], [-0.82, 0.83, 0.58], [-0.8, 0.76, 0.74]],
+    [[-0.45, 1.25, -0.62], [-0.43, 1.11, -0.32], [-0.46, 1.0, -0.04], [-0.54, 0.9, 0.18], [-0.66, 0.77, 0.4], [-0.74, 0.66, 0.57], [-0.73, 0.54, 0.7]],
+  ], { nu: 90, nv: 56, thick: 0.02, body: bodies, gap: 0.014, side: -1, hem: 1.5, hold: (u) => 0.6 * Math.max(0, (u - 0.7) / 0.3),
     fold: (() => { const f = folds([{ u: 0.03, w: 0.12, h: 0.035 }, { u: (v) => 0.62 - 0.2 * v, w: 0.16, h: (v) => 0.03 + 0.03 * v, bend: 0.06 }, { u: 0.9, w: 0.1, h: 0.02 }], { n: 3, amp: 0.012, seed: 5, warp: 0.25 }); return (u, v, q) => f(v, u, q) + 0.07 * Math.sin(v * 11 + 0.9) * Math.max(0, u - 0.78) / 0.22; })() });
   // the bunch in the fist, and its end that hangs behind
   const fist = y.hands.L.hold;
@@ -181,13 +180,13 @@ export function bridle(h, y) {
   return union(0.003, ...parts);
 }
 
-const raw = () => { const h = horse(pose()); return add(h.flesh, Object.values(hooves(h, { shod: false })).map((q) => [q.field, 0.008])); };
+const raw = () => { const h = horse(pose()); return add(h.flesh, Object.values(hooves(h, { shod: true })).map((q) => [q.field, 0.008])); };
 export const draft = () => union(0.002, raw(), youth().field);
 
-export function build() {
-  const h = horse(pose()), hv = hooves(h, { shod: false }), y = youth();
-  const beast = add(skin(h), [...Object.values(hv).map((q) => [q.field, 0.008]), [mane(h), 0.012], [forelock(), 0.01], [tail(), 0.016]]);
-  return union(0.004, beast, y.field, cloak(h, y), bridle(h, y), slab());
+export function build({ base = true } = {}) {
+  const h = horse(pose()), hv = hooves(h, { shod: true }), y = youth();
+  const beast = add(skin(h, { w: throatFolds(h, { amp: 0.002 }) }), [...Object.values(hv).map((q) => [q.field, 0.008]), [mane(h), 0.012], [forelock(), 0.01], [tail(), 0.016]]);
+  return union(0.004, beast, y.field, cloak(h, y), bridle(h, y), base && slab());
 }
 export const slab = () => box([0, -0.12, 0], [0.75 - 0.012, 0.12 - 0.012, 1.31 - 0.012], 0.012);
 void carve; void sphere;

@@ -12,11 +12,13 @@ import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH } from '../src/w
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
 import { buildWorks, KIND, WATER, NEREID_BASE, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
-import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, BOOTHS, FENCES, POND_KERB, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
+import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, PORTALS, BOOTHS, FENCES, POND_KERB, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
 import { STATUES, winterOf } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { meta as gardenMeta } from '../src/cities/spb/landmarks/summer-garden.js';
 import * as nereid from '../src/cities/spb/landmarks/summer-garden-nereid.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
+import { buildTerrain } from '../src/world/geom/terrain.js';
+import { MAT } from '../src/world/roads/surfaces.js';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const T = 250;
@@ -72,6 +74,37 @@ describe('the Nereid of the Cross promenade', () => {
   });
 });
 
+describe('the ground of the garden', () => {
+  // the map draws the lawns of the School alley a hand apart from their paths: that crack is no strip of asphalt
+  const rc = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1].map((v) => Math.round(v * 100));
+  const build = (gap, lod) => {
+    const tile = {
+      i: 0, j: 0, land: [[rc(0, 0, 250, 250)]], roads: [], water: [], bridges: [], ways: [], rails: [], props: [],
+      areas: [{ k: 'grass', p: [rc(0, 0, 100, 250)] }, { k: 'footway', s: 'gravel', p: [rc(100 + gap, 0, 250, 250)] }],
+    };
+    const { land } = buildTerrain(tile, { lod, i: 0, j: 0, tileSize: 250, curbHeight: 0.15, waterLevel: -2.6 });
+    const g = land.attributes || land, at = {};
+    const p = g.position.array || g.position, m = g.aGround.array || g.aGround, ix = land.index.array || land.index;
+    for (let k = 0; k < ix.length; k += 3) {
+      const [A, B, C] = [ix[k] * 3, ix[k + 1] * 3, ix[k + 2] * 3];
+      const s = Math.abs((p[B] - p[A]) * (p[C + 2] - p[A + 2]) - (p[C] - p[A]) * (p[B + 2] - p[A + 2])) / 2;
+      const mat = m[ix[k] * 4 + 2];
+      at[mat] = (at[mat] || 0) + s;
+    }
+    return at;
+  };
+  it('has trodden lawn, not asphalt, in the crack between a lawn and its path', () => {
+    for (const lod of ['near', 'mid']) {
+      const paved = (o) => (o[MAT.YARD] || 0) + (o[MAT.PAVEMENT] || 0);
+      const crack = build(0.15, lod);
+      expect(paved(crack)).toBe(0);
+      expect((crack[MAT.GRASS] || 0) + (crack[MAT.WORN] || 0)).toBeCloseTo(100.15 * 250, 0);
+      // a strip one can walk on stays what it was
+      expect(paved(build(1.2, lod))).toBeCloseTo(300, 0);
+    }
+  });
+});
+
 describe('the plan of the Summer Garden', () => {
   it('holds the eight mapped fountains, four berceaux, four cabinets, four gates and the booths, all inside the garden', () => {
     expect(FOUNTAINS.length).toBe(8);
@@ -80,12 +113,12 @@ describe('the plan of the Summer Garden', () => {
     expect(CABINETS.length).toBe(4);
     expect(GATES.length).toBe(4);
     const plan = gardenPlan();
-    expect(plan.works.length).toBe(FOUNTAINS.length + BERCEAUX.length + CABINETS.length + GATES.length + BOOTHS.length + FENCES.length + 1); // and the kerb of the Karpiev pond
+    expect(plan.works.length).toBe(FOUNTAINS.length + BERCEAUX.length + CABINETS.length + GATES.length + PORTALS.length + BOOTHS.length + FENCES.length + 1); // and the kerb of the Karpiev pond
     expect(plan.openings.length).toBe(BERCEAUX.length * 6);
     for (const w of plan.works) {
       if (w.t === 'booth') continue; // the booths stand at the fences, on the edge of the garden
       if (w.t === 'fence' || w.t === 'kerb') continue; // the Karpiev pond lies south of the ring of the trellis rules
-      const p = w.c || w.a;
+      const p = w.c || w.a || w.ends[0];
       expect(inRing(p[0], p[1])).toBe(true);
     }
     for (const f of FOUNTAINS) expect(FOUNTAIN_KINDS[f.kind]).toBeTruthy();
@@ -152,7 +185,7 @@ describe('the works a tile gets', () => {
       water += w.water.index.length / 3;
     }
     // the whole garden: under a hundredth of a frame's triangles, in one draw call per tile
-    expect(tris).toBeLessThan(27000);
+    expect(tris).toBeLessThan(35000);
     expect(water).toBeLessThan(6000);
   }, 60000);
 
@@ -292,6 +325,42 @@ describe('the works a tile gets', () => {
       sides.add(Math.sign(o.geometry.position[k * 3] - 1100));
     }
     expect(sides.size).toBe(2);
+  });
+
+  it('a portal is an arch over the alley between two bays, clear to walk through', () => {
+    for (const p of PORTALS) {
+      const [A, E] = p.ends.map((q) => toWorld(frame, q[0], q[1]));
+      const L = Math.hypot(E[0] - A[0], E[1] - A[1]);
+      expect(L).toBeGreaterThan(5);
+      expect(L).toBeLessThan(8.6);
+      const t = [(E[0] - A[0]) / L, (E[1] - A[1]) / L], c = [(A[0] + E[0]) / 2, (A[1] + E[1]) / 2];
+      const w = gardenPlan().works.find((q) => q.t === 'portal' && Math.hypot(q.ends[0][0] - A[0], q.ends[0][1] + A[1]) < 0.02);
+      const tile = { i: Math.floor(c[0] / T), j: Math.floor(-c[1] / T), tileSize: T, y: 0 };
+      const g = buildWorks([w], tile);
+      expect(g.triangles).toBeLessThan(1400);
+      let top = 0, low = 9;
+      for (let k = 0; k < g.geometry.position.length / 3; k++) {
+        const x = g.geometry.position[k * 3] - c[0], y = g.geometry.position[k * 3 + 1], z = g.geometry.position[k * 3 + 2] - c[1];
+        const u = Math.abs(x * t[0] + z * t[1]), d = Math.abs(x * t[1] - z * t[0]);
+        top = Math.max(top, y);
+        if (u < 1.0) low = Math.min(low, y); // nothing hangs into the arch
+        expect(u).toBeLessThan(L / 2 + 0.3);
+        expect(d).toBeLessThan(0.35);
+      }
+      expect(low).toBeGreaterThan(2.6);
+      expect(top).toBeGreaterThan(4.2);
+      expect(top).toBeLessThan(5.4);
+      // the four posts are solid, the arch and the bays are not
+      for (let k = 0; k < g.solids.length; k += 6) for (const o of [0, 2]) {
+        expect(Math.abs((g.solids[k + o] - c[0]) * t[0] + (g.solids[k + o + 1] - c[1]) * t[1])).toBeGreaterThan(1.15);
+      }
+      // no statue stands in it
+      for (const s of STATUES) {
+        const [sx, sz] = toWorld(frame, s[0], s[1]);
+        const u = Math.abs((sx - c[0]) * t[0] + (sz - c[1]) * t[1]), d = Math.abs((sx - c[0]) * t[1] - (sz - c[1]) * t[0]);
+        if (u < L / 2 + 0.6) expect(d).toBeGreaterThan(0.9);
+      }
+    }
   });
 
   it('the Pyramid is a square platform with a cascade down each side and a pyramid of jets', () => {

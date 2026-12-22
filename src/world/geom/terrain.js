@@ -23,7 +23,7 @@
  * canals (docs/style/street.md 9.5), the city's plaza pattern (9.6).
  */
 import { MeshBuf } from './meshbuf.js';
-import { triangulate, centroid } from './poly.js';
+import { triangulate, centroid, pointInRings } from './poly.js';
 import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
 import { clipTrianglesByLevels } from './clip.js';
 import { closestOnPolyline, polylineLength, distSqToSegment, pointInRing } from '../../core/geo.js';
@@ -103,6 +103,34 @@ function put(mb, v, x, y, z, nx, ny, nz, c, kind, sub, mat = 0, ang = 0) {
   a.aGround[v * 4 + 1] = sub;
   a.aGround[v * 4 + 2] = mat;
   a.aGround[v * 4 + 3] = ang;
+}
+
+/**
+ * The lawn a crack in the plan belongs to: a polygon (flat rings in centimetres) without holes, on average under
+ * 0.3 m wide, that has one of `lawns` just past its longest side.
+ */
+function lawnOfCrack(p, lawns) {
+  const r = p[0];
+  if (p.length > 1) return null;
+  let area = 0, around = 0, best = 0, at = 0;
+  for (let k = 0, j = r.length - 2; k < r.length; j = k, k += 2) {
+    area += r[j] * r[k + 1] - r[k] * r[j + 1];
+    const l = Math.hypot(r[k] - r[j], r[k + 1] - r[j + 1]);
+    around += l;
+    if (l > best) {
+      best = l;
+      at = k;
+    }
+  }
+  const wide = Math.abs(area) / (around || 1);
+  if (wide > 30) return null;
+  const j = at ? at - 2 : r.length - 2;
+  const mx = (r[at] + r[j]) / 2, my = (r[at + 1] + r[j + 1]) / 2;
+  const nx = (r[at + 1] - r[j + 1]) / (best || 1), ny = (r[j] - r[at]) / (best || 1);
+  for (const d of [8, -8, 2 * wide + 8, -2 * wide - 8]) {
+    for (const a of lawns) if (pointInRings(mx + nx * d, my + ny * d, a.p)) return a;
+  }
+  return null;
 }
 
 /**
@@ -539,6 +567,17 @@ export function buildTerrain(tile, opts) {
     const zone = bufferPolygons(ws, 340);
     addPieces(intersection(rest, zone), GROUND_KIND.LAND, 0, pass[0] === 'canal' ? MAT.FLAGS : MAT.SLABS);
     rest = difference(rest, zone);
+  }
+  // A crack beside a lawn, where the map draws the lawn and its path a hand apart, is trodden lawn, not asphalt.
+  const lawns = areas.filter((a) => [MAT.GRASS, MAT.FOREST].includes(areaMat(a.k, a.s)));
+  if (rest.length && lawns.length) {
+    rest = rest.filter((p) => {
+      const a = lawnOfCrack(p, lawns);
+      if (!a) return true;
+      const m = areaMat(a.k, a.s), worn = near && m === MAT.GRASS;
+      addPieces([p], GROUND_KIND.AREA, Math.max(0, AREA_KINDS.indexOf(a.k)), worn ? MAT.WORN : m, worn ? 230 : undefined, linearRgb(areaMatColor(a.k, a.s, m)));
+      return false;
+    });
   }
   // What is left is cast asphalt: the pavement of a street within reach of one, courtyard ground beyond.
   const streets = streetIndex(tile);

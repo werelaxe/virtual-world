@@ -3960,7 +3960,7 @@ export const SETTING = Object.freeze({
     uncover: 'second half of April: the garden is closed for drying from 1 April, the cases were being taken off on 23.04.2024, the garden reopens on 1 May [S: dp.ru 23.04.2024]',
     days: { coverFrom: 293, coverTo: 300, uncoverFrom: 106, uncoverTo: 116, gardenClosedFrom: 91, gardenOpens: 121 },
     daysConf: 'day-of-year, non-leap; derived from the dates above [E]',
-    look: 'plain plank boxes, square in plan, a little larger than the statue and the top of its pedestal, vertical boards, a low pitched or hipped lid, painted light grey (#9A9C98); bust cases a squat box on the pedestal. NOT SOURCED: no photo of the cases was found [E].',
+    look: 'tall plain plank cabinets, square in plan, a little larger than the foot of the pedestal, vertical boards, pale grey (#BDBEB8), a door on strap hinges, a thin dark lid that hangs over and falls to one side; the case stands on the ground and takes in the pedestal, busts included [S: Commons photograph of the Crown fountain in late autumn, five cases in view]; sizes [E].',
   },
   fountains: [
     { name: 'Пирамида', x: [30, 38], z: [-189, -181] },

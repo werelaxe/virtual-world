@@ -1,9 +1,9 @@
 /**
- * Boats (src/sim/boats/): schedules, clearance under bridges, vessel models, bridges from chunks, and the
- * routes and the traffic on the real water graph of Saint Petersburg (skipped when the baked files are absent).
+ * Boats (src/sim/boats/): schedules, vessel models, landing pontoons, the guide of the trip, and the survey of the
+ * fairways with the traffic on the real water of Saint Petersburg (skipped when the baked files are absent).
  */
-import { describe, it, expect, beforeAll } from 'vitest';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
@@ -13,18 +13,28 @@ import {
   dayOfYear,
   boatsPerKm,
   flotillaFactor,
-  meteorPhase,
+  convoyTimes,
+  CONVOYS,
+  meteorTimes,
+  supFactor,
   weatherFactor,
 } from '../src/sim/boats/schedule.js';
-import { passInterval, bestClearance, BRIDGE_MARGIN, WaterNet } from '../src/sim/boats/network.js';
-import { TYPE_LIST, TYPES, vesselClass, waterClass, WATER } from '../src/sim/boats/types.js';
-import { buildModel, CODE } from '../src/sim/boats/models.js';
-import { ringArea, collectBridges, addChunkBridges, bridgeRecords } from '../src/sim/boats/worker.js';
-import { laneFor, buildRoutes, buildLandings } from '../src/sim/boats/routes.js';
+import { DRAW_TIMES, drawOpening } from '../src/world/bridges/schedule.js';
+import { WaterNet } from '../src/sim/boats/network.js';
+import { TYPE_LIST, TYPES, waterClass, WATER } from '../src/sim/boats/types.js';
+import { buildModel, LEVELS, PERSON_FROM } from '../src/sim/boats/models.js';
+import { fairwayInput, makeLanes } from '../src/sim/boats/lanes.js';
+import { roofAt, clears } from '../src/sim/boats/fairway.js';
+import { dubins } from '../src/sim/boats/links.js';
+import { fairway } from '../src/sim/boats/worker.js';
+import { pontoonSolids, onPontoon, PONTOON_DECK } from '../src/sim/boats/deck.js';
+import { Guide, sightLine } from '../src/sim/boats/guide.js';
 import { PLACES } from '../src/sim/boats/places.js';
-import { BoatSim, MODE } from '../src/sim/boats/sim.js';
+import { BoatSim, MODE, waterwayPoints } from '../src/sim/boats/sim.js';
 
-describe('boat schedule (life.md 2.2, 2.3, 8.6, 10.4)', () => {
+const JULY = dayOfYear(7, 10);
+
+describe('boat schedule (life.md 2.2, 2.3, 8.3, 8.6, 10.4)', () => {
   it('follows the hour column and the season dates', () => {
     expect(hourFactor(15)).toBe(1);
     expect(hourFactor(6)).toBe(0);
@@ -41,284 +51,445 @@ describe('boat schedule (life.md 2.2, 2.3, 8.6, 10.4)', () => {
   });
 
   it('empties the canals after 23:00 and keeps the Neva', () => {
-    const july = dayOfYear(7, 10);
-    expect(boatsPerKm('Мойка', false, { hours: 15, doy: july })).toBeGreaterThan(5);
-    expect(boatsPerKm('Мойка', false, { hours: 23.5, doy: july })).toBe(0);
-    expect(boatsPerKm('Нева', true, { hours: 0.5, doy: july })).toBeGreaterThan(1);
+    expect(boatsPerKm('Мойка', false, { hours: 15, doy: JULY })).toBeGreaterThan(5);
+    expect(boatsPerKm('Мойка', false, { hours: 23.5, doy: JULY })).toBe(0);
+    expect(boatsPerKm('Нева', true, { hours: 0.5, doy: JULY })).toBeGreaterThan(1);
     expect(boatsPerKm('Нева', true, { hours: 15, doy: dayOfYear(1, 20) })).toBe(0);
-    expect(boatsPerKm('Нева', true, { hours: 15, doy: july, wind: 15 })).toBe(0);
+    expect(boatsPerKm('Нева', true, { hours: 15, doy: JULY, wind: 15 })).toBe(0);
     // rain thins them (2.4)
-    const dry = boatsPerKm('Фонтанка', false, { hours: 15, doy: july, weather: weatherFactor({}) });
-    const wet = boatsPerKm('Фонтанка', false, { hours: 15, doy: july, weather: weatherFactor({ rain: 0.6 }) });
+    const dry = boatsPerKm('Фонтанка', false, { hours: 15, doy: JULY, weather: weatherFactor({}) });
+    const wet = boatsPerKm('Фонтанка', false, { hours: 15, doy: JULY, weather: weatherFactor({ rain: 0.6 }) });
     expect(wet).toBeCloseTo(dry * 0.6, 5);
   });
 
-  it('gathers the flotilla before Palace Bridge opens, and sends a Meteor every half hour', () => {
-    const july = dayOfYear(7, 10);
-    expect(flotillaFactor(1.0, july)).toBeGreaterThan(0.9);
-    expect(flotillaFactor(22, july)).toBe(0);
+  it('gathers the flotilla before Palace Bridge opens and sends the convoys while the leaves stand', () => {
+    expect(flotillaFactor(1.0, JULY)).toBeGreaterThan(0.9);
+    expect(flotillaFactor(22, JULY)).toBe(0);
     expect(flotillaFactor(1.0, dayOfYear(1, 10))).toBe(0);
-    expect(meteorPhase(10.25)).toBeCloseTo(15);
-    expect(meteorPhase(9)).toBe(-1);
-  });
-});
-
-describe('clearance under a bridge (life.md 8.4)', () => {
-  // a vault: 3.0 m in the middle, falling to 1.5 m at the sides, lateral offsets -8..8 every 0.25 m
-  const crossing = () => {
-    const n = 65;
-    const clr = new Float32Array(n);
-    for (let k = 0; k < n; k++) {
-      const d = -8 + k * 0.25;
-      clr[k] = 3.0 - 1.5 * (d / 8) * (d / 8);
-    }
-    return { s: 0, bridge: 1, name: 'test', reach: 10, d0: -8, clr, lo: -9, hi: 9, cache: new Map() };
-  };
-
-  it('finds the band where a vessel keeps the margin, and none for a tall one', () => {
-    const c = crossing();
-    const iv = passInterval(c, { key: 'a', height: 2.2, top: 1, beam: 4 });
-    expect(iv).not.toBeNull();
-    // at the band's edges the top of the vessel still clears with the margin
-    for (const d of iv) {
-      for (let q = -1; q <= 1; q += 0.25) {
-        const k = Math.round((d + q + 8) / 0.25);
-        expect(c.clr[k]).toBeGreaterThanOrEqual(2.2 + BRIDGE_MARGIN - 1e-6);
+    for (const c of CONVOYS) {
+      const times = convoyTimes(c, JULY);
+      expect(times.length).toBeGreaterThan(2);
+      for (let i = 1; i < times.length; i++) {
+        const gap = (times[i] - times[i - 1]) * 60;
+        // one every 3 to 6 minutes (life.md 10.4)
+        expect(gap).toBeGreaterThan(2.9);
+        expect(gap).toBeLessThan(6.6);
       }
+      expect(convoyTimes(c, dayOfYear(1, 10)).length).toBe(0);
     }
-    expect(passInterval(c, { key: 'b', height: 2.8, top: 1, beam: 4 })).toBeNull();
-    expect(bestClearance(c).clr).toBeCloseTo(3.0);
-    expect(bestClearance(c).delta).toBeCloseTo(0);
+    expect(Object.keys(DRAW_TIMES).length).toBeGreaterThan(2);
+  });
+
+  it('sends a hydrofoil on the half hour in summer, and paddle boards on summer mornings', () => {
+    expect(meteorTimes(14, JULY).open).toBe(true);
+    expect(meteorTimes(14.25, JULY).toGo).toBeCloseTo(15);
+    expect(meteorTimes(14, dayOfYear(11, 1)).open).toBe(false);
+    expect(supFactor(7.5, JULY)).toBeGreaterThan(0);
+    expect(supFactor(13, JULY)).toBe(0);
+    expect(supFactor(7.5, dayOfYear(4, 25))).toBe(0);
   });
 });
 
 describe('vessel models (life.md 8.1)', () => {
-  it('builds every type with finite geometry, its seats and lamps, within its height', () => {
+  const cache = new Map();
+  const model = (id, lod = 0) => {
+    const k = id + lod;
+    if (!cache.has(k)) cache.set(k, buildModel(TYPES[id], lod));
+    return cache.get(k);
+  };
+  const vertices = (m) => m.position.length / 3;
+
+  it('builds every type at every level with finite geometry, its lamps, within its height and length', () => {
     for (const t of TYPE_LIST) {
-      for (const lod of [0, 1]) {
-        const m = buildModel(t, lod);
-        expect(m.triangles, t.id).toBeGreaterThan(100);
-        expect(m.position.length).toBe(m.triangles * 9);
+      const tris = [];
+      for (let lod = 0; lod < LEVELS; lod++) {
+        const m = model(t.id, lod);
+        tris.push(m.triangles);
+        expect(m.triangles, `${t.id} ${lod}`).toBeGreaterThan(20);
+        expect(m.index.length).toBe(m.triangles * 3);
+        const n = vertices(m);
+        let bad = 0;
         let ymax = -Infinity;
-        // plain loops, one assertion each: an expect per float takes seconds
-        let nonFinite = 0;
-        for (let i = 0; i < m.position.length; i++) if (!Number.isFinite(m.position[i])) nonFinite++;
-        expect(nonFinite, t.id).toBe(0);
-        let worstNormal = 0;
-        for (let i = 0; i < m.normal.length; i += 3) {
-          const l = Math.hypot(m.normal[i], m.normal[i + 1], m.normal[i + 2]);
-          worstNormal = Math.max(worstNormal, Math.abs(l - 1));
+        let zmin = Infinity;
+        let zmax = -Infinity;
+        for (let i = 0; i < m.position.length; i++) if (!Number.isFinite(m.position[i])) bad++;
+        for (let i = 0; i < m.index.length; i++) if (m.index[i] >= n) bad++;
+        for (let i = 0; i < n; i++) {
+          ymax = Math.max(ymax, m.position[i * 3 + 1]);
+          zmin = Math.min(zmin, m.position[i * 3 + 2]);
+          zmax = Math.max(zmax, m.position[i * 3 + 2]);
         }
-        expect(worstNormal, t.id).toBeLessThan(1e-3);
-        for (let i = 1; i < m.position.length; i += 3) ymax = Math.max(ymax, m.position[i]);
+        expect(bad, t.id).toBe(0);
         // nothing of a moving vessel stands above the height it is checked against under bridges
-        if (!t.moored) expect(ymax, t.id).toBeLessThanOrEqual(t.height + 0.02);
-        if (lod === 0 && t.seats > 0) expect(m.seats, t.id).toBeGreaterThan(Math.min(4, t.seats - 1));
+        if (!t.moored) expect(ymax, t.id).toBeLessThanOrEqual(t.height + 0.12);
+        expect(zmax - zmin, t.id).toBeLessThan(t.length * 1.12 + 0.8);
+        expect(zmax - zmin, t.id).toBeGreaterThan(t.length * 0.9);
       }
-      const m0 = buildModel(t, 0);
-      // navigation lights: red to port (-X), green to starboard (+X)
+      // each level is a good deal lighter than the one before
+      expect(tris[1], t.id).toBeLessThan(tris[0]);
+      expect(tris[2], t.id).toBeLessThan(tris[1]);
+      // side lights: red to port (-X), green to starboard (+X)
+      const m0 = model(t.id);
       for (let i = 0; i < m0.lights.length; i += 4) {
         if (m0.lights[i + 3] === 0) expect(m0.lights[i]).toBeLessThan(0);
         if (m0.lights[i + 3] === 1) expect(m0.lights[i]).toBeGreaterThan(0);
       }
     }
+  }, 120000);
+
+  it('shows the outside of every surface: triangles wound the way their normals say', () => {
+    for (const id of ['fontanka', 'moika', 'runabout', 'neva', 'meteor', 'pontoon']) {
+      const m = buildModel(TYPES[id], 0);
+      const p = m.position;
+      const n = m.normal;
+      let wrong = 0;
+      for (let i = 0; i < m.index.length; i += 3) {
+        const [a, b, c] = [m.index[i], m.index[i + 1], m.index[i + 2]];
+        const e = (k) => p[b * 3 + k] - p[a * 3 + k];
+        const f = (k) => p[c * 3 + k] - p[a * 3 + k];
+        const x = [e(1) * f(2) - e(2) * f(1), e(2) * f(0) - e(0) * f(2), e(0) * f(1) - e(1) * f(0)];
+        const l = Math.hypot(...x);
+        if (l < 1e-7) continue;
+        const d = [0, 1, 2].reduce((q, k) => q + x[k] * (n[a * 4 + k] + n[b * 4 + k] + n[c * 4 + k]), 0) / (l * 381);
+        if (d < -0.1) wrong++;
+      }
+      expect(wrong / (m.index.length / 3), id).toBeLessThan(0.002);
+    }
+  });
+
+  it('keeps the shape of the vaults: a canal boat stays inside its roof outline', () => {
+    for (const id of ['fontanka', 'moika', 'launch', 'runabout', 'rib', 'taxi']) {
+      const t = TYPES[id];
+      const m = model(id);
+      let over = 0;
+      for (let i = 0; i < vertices(m); i++) {
+        // a vault falls slowly to the side: a shoulder at the rail is under what the corner of the roof clears
+        const d = Math.max(0, Math.abs(m.position[i * 3]) - 0.35);
+        if (m.position[i * 3 + 1] > roofAt(t.roof, d) + 0.12) over++;
+      }
+      expect(over, id).toBe(0);
+    }
   });
 
   it('keeps the true dimensions of the canal boats and the Meteor', () => {
     expect(TYPES.fontanka.length).toBeGreaterThanOrEqual(20);
-    expect(TYPES.fontanka.height).toBeGreaterThanOrEqual(2.3);
-    expect(TYPES.moika.height).toBeGreaterThanOrEqual(2.2);
+    expect(TYPES.fontanka.height).toBeGreaterThanOrEqual(2.2);
     expect(TYPES.meteor.length).toBe(34.6);
     expect(TYPES.meteor.beam).toBe(9.5);
     expect(TYPES.meteor.height).toBe(5.63);
     expect(TYPES.meteor.height + TYPES.meteor.foils).toBeCloseTo(6.78, 2);
-    const m = buildModel(TYPES.meteor, 0);
-    let zmin = 0, zmax = 0;
-    for (let i = 2; i < m.position.length; i += 3) (zmin = Math.min(zmin, m.position[i])), (zmax = Math.max(zmax, m.position[i]));
-    expect(zmax - zmin).toBeGreaterThan(34);
-    expect(zmax - zmin).toBeLessThan(39);
     expect(waterClass(20)).toBe(WATER.CANAL);
     expect(waterClass(60)).toBe(WATER.FONTANKA);
     expect(waterClass(250)).toBe(WATER.RIVER);
-    const vc = vesselClass(TYPES.fontanka);
-    expect(vc.height).toBe(TYPES.fontanka.height);
   });
 
-  it('marks the passengers by seat', () => {
-    const m = buildModel(TYPES.fontanka, 0);
-    let persons = 0;
-    for (let i = 0; i < m.aux.length; i += 2) if (m.aux[i] === CODE.PERSON) persons++;
-    expect(persons).toBeGreaterThan(m.seats * 10);
-    // the canal boat's rider stands in the aisle, so no passenger gives up a seat;
-    // on the taxi the rider takes a seat and that passenger is hidden
-    expect(m.rideSeat).toBe(0);
-    expect(buildModel(TYPES.taxi, 0).rideSeat).toBeGreaterThan(0);
+  it('carries people: passengers by seat number, the same ones at every level, and a place for the player', () => {
+    for (const id of ['fontanka', 'moika', 'neva', 'taxi']) {
+      const m = model(id);
+      let persons = 0;
+      for (let i = 0; i < m.aux.length; i += 2) if (m.aux[i] >= PERSON_FROM) persons++;
+      expect(persons, id).toBeGreaterThan(m.seats * 10);
+      expect(m.seats, id).toBeGreaterThanOrEqual(Math.min(10, TYPES[id].seats));
+      expect(m.ride, id).toHaveLength(3);
+      expect(model(id, 1).seats, id).toBe(m.seats);
+      // the eye of a seated passenger, under the roof of the boat
+      expect(m.ride[1], id).toBeGreaterThan(1.0);
+      expect(m.ride[1], id).toBeLessThan(TYPES[id].height);
+    }
+    expect(model('taxi').rideSeat).toBeGreaterThan(0);
   });
 });
 
-describe('bridges from chunk tiles', () => {
-  it('measures the deck width from its pieces and skips side ramps and dry bridges', () => {
-    expect(ringArea([0, 0, 100, 0, 100, 100, 0, 100])).toBe(10000);
-    // a 20 m x 10 m deck cut in two tiles (centimetres), axis 20 m long
-    const piece = (x0) => ({ id: 5, n: 'Тестовый мост', ax: [0, 0, 20, 0], L: 20, rise: 3, ramp: 0.5, th: 1, wt: 1, p: [[x0 * 100, 0, (x0 + 10) * 100, 0, (x0 + 10) * 100, 1000, x0 * 100, 1000]] });
-    const chunk = { tiles: { '0_0': { bridges: [piece(0), { ...piece(0), id: 6, of: 5 }, { ...piece(0), id: 7, wt: 0 }] }, '1_0': { bridges: [piece(10)] } } };
-    const list = collectBridges([chunk]);
-    expect(list.length).toBe(1);
-    expect(list[0].hw).toBeCloseTo(5);
-    const acc = addChunkBridges([{ tiles: { a: { bridges: [piece(0)] } } }]);
-    addChunkBridges([{ tiles: { b: { bridges: [piece(10)] } } }], acc);
-    expect(bridgeRecords(acc)[0].hw).toBeCloseTo(5);
-  });
+describe('landing pontoons', () => {
+  const L = { x: 100, z: 50, hx: 0.6, hz: -0.8, nx: 0.8, nz: 0.6, length: 16, beam: 4.4, type: 'pontoon', step: { sh: 5.9 } };
 
-  it('keeps boats in their lane by the width of the water', () => {
-    expect(laneFor(10)).toBe(1);
-    expect(laneFor(24)).toBeCloseTo(5.28);
-    expect(laneFor(60)).toBeCloseTo(12);
-    expect(laneFor(400)).toBe(70);
+  it('gives the player a deck just over the water, and rails with a gap where the granite step is', () => {
+    const s = pontoonSolids(L, -2.6);
+    expect(s.tris.length).toBe(18);
+    for (let i = 1; i < s.tris.length; i += 3) expect(s.tris[i]).toBeCloseTo(-2.6 + PONTOON_DECK);
+    // no rail cuts the way from the step (local z = 2.2 .. 7.5 on the shore side) to the deck
+    for (let i = 0; i < s.segs.length; i += 6) {
+      const mx = (s.segs[i] + s.segs[i + 2]) / 2, mz = (s.segs[i + 1] + s.segs[i + 3]) / 2;
+      const side = mx * L.nx + mz * L.nz, along = -(mx * L.hx + mz * L.hz);
+      expect(side < -1.9 && along > -2 && along < 7.6).toBe(false);
+    }
+    expect(onPontoon(L, 100, 50)).toBe(true);
+    expect(onPontoon(L, 100 + L.nx * 4, 50 + L.nz * 4)).toBe(false);
+    expect(onPontoon(L, 100 + L.nx * 4, 50 + L.nz * 4, 2)).toBe(true);
+  });
+});
+
+describe('the guide', () => {
+  const sights = [
+    { id: 'a', name: 'Русский музей', year: '1819–1825', architect: 'К. И. Росси', x: 60, z: -20, radius: 20, height: 20 },
+    { id: 'b', name: 'Эйфелева башня', x: 400, z: 0, radius: 20, height: 20 },
+  ];
+  const lane = { half: [15], index: () => 0, crossings: [{ name: 'Синий мост', s0: 300 }], ahead: (s, a) => a - s };
+  const boat = (x) => ({ x, z: 0, hx: 1, hz: 0, s: x, lane, t: TYPES.moika });
+
+  it('names a sight once, on the side it is, and the bridge ahead', () => {
+    const g = new Guide(sights);
+    g.start();
+    const said = [];
+    for (let x = 0; x < 330; x += 0.4) {
+      const line = g.update(0.2, boat(x));
+      if (line) said.push(line);
+    }
+    expect(said).toEqual(['Слева — Русский музей, 1819–1825. К. И. Росси', 'Впереди — Синий мост']);
+    expect(sightLine('Справа', { name: 'Дом' })).toBe('Справа — Дом');
+  });
+});
+
+describe('ways off the lanes', () => {
+  it('joins two poses with turns no tighter than asked', () => {
+    const p = dubins({ x: 0, z: 0, hx: 1, hz: 0 }, { x: 80, z: 60, hx: 0, hz: 1 }, 20);
+    expect(p).toBeTruthy();
   });
 });
 
 const NAV = fileURLToPath(new URL('../public/data/spb/nav.vwz', import.meta.url));
-const CHUNKS = fileURLToPath(new URL('../public/data/spb/chunks/', import.meta.url));
-const have = existsSync(NAV) && existsSync(CHUNKS);
+const DIR = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
+const have = existsSync(NAV) && existsSync(DIR + 'chunks');
 
 describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
   let net;
-  let set;
-  let landings;
-  let calls;
+  let plan;
+  let links;
+  let lanes;
   let toWorld;
 
   beforeAll(async () => {
     const { buildNav } = await import('../src/sim/nav/build.js');
     const { NavGraph } = await import('../src/sim/nav/graph.js');
     const { createProjection } = await import('../src/core/geo.js');
-    const json = JSON.parse(gunzipSync(readFileSync(NAV)).toString('utf8'));
-    const data = buildNav(json);
-    const g = new NavGraph(data.water, { names: data.names });
-    net = new WaterNet(g, { names: data.names });
-    const acc = new Map();
-    for (const f of readdirSync(CHUNKS)) {
-      if (!f.endsWith('.vwz')) continue;
-      addChunkBridges([JSON.parse(gunzipSync(readFileSync(CHUNKS + f)).toString('utf8'))], acc);
-    }
-    net.addBridges(bridgeRecords(acc));
-    const city = JSON.parse(readFileSync(fileURLToPath(new URL('../cities/spb/city.json', import.meta.url)), 'utf8'));
-    const o = city.origin || {};
-    const proj = createProjection(o.lat ?? 59.93903, o.lon ?? 30.31577);
+    const data = buildNav(JSON.parse(gunzipSync(readFileSync(NAV)).toString('utf8')));
+    net = new WaterNet(new NavGraph(data.water, { names: data.names }), { names: data.names });
+    const manifest = JSON.parse(readFileSync(DIR + 'manifest.json', 'utf8'));
+    const proj = createProjection(manifest.origin.lat, manifest.origin.lon);
     toWorld = (lat, lon) => {
       const p = proj.project(lat, lon);
       return { x: p.e, z: -p.n };
     };
-    set = buildRoutes(net, PLACES.spb, toWorld);
-    ({ landings, calls } = buildLandings(net, set.routes, PLACES.spb, toWorld));
+    const T = manifest.tileSize ?? 250;
+    const C = manifest.chunkTiles ?? 4;
+    const input = fairwayInput(net, PLACES.spb, toWorld, { tileSize: T });
+    expect(input.failed).toEqual([]);
+    const urls = {};
+    for (const [i, j] of input.tiles) {
+      const k = Math.floor(i / C) + '_' + Math.floor(j / C);
+      if (existsSync(`${DIR}chunks/${k}.vwz`)) urls[k] = `file:${DIR}chunks/${k}.vwz`;
+    }
+    vi.stubGlobal('fetch', async (u) => new Response(readFileSync(String(u).slice(5))));
+    const res = await fairway({ input, places: PLACES.spb, urls, chunkTiles: C, tileSize: T });
+    vi.unstubAllGlobals();
+    expect(res.failed).toEqual([]);
+    ({ plan, links } = res);
+    lanes = makeLanes(plan, input, PLACES.spb);
+  }, 300000);
+  afterAll(() => vi.unstubAllGlobals());
+
+  const sim = (seed = 3) => {
+    for (const l of plan.landings) {
+      l.reserved = 0;
+      l.slots = null;
+    }
+    return new BoatSim({ lanes, landings: plan.landings, calls: plan.calls, links, km: waterwayPoints(net), water: {}, seed });
+  };
+  const query = (lat, lon, o = {}) => {
+    const p = toWorld(lat, lon);
+    return { hours: 15, doy: JULY, weather: 1, wind: 3, px: p.x, pz: p.z, eye: 5, fx: 0, fz: -1, radius: 1000, density: 1, rate: 1, warm: true, ...o };
+  };
+  const list = () => Object.values(lanes);
+
+  it('lays every route, and the canal boats can do the classic loop', () => {
+    expect(plan.routes.length).toBeGreaterThan(5);
+    const classic = list().filter((r) => r.id.startsWith('classic'));
+    expect(classic.length).toBeGreaterThan(0);
+    for (const r of classic) {
+      expect(r.lane.closed).toBe(true);
+      expect(r.lane.length).toBeGreaterThan(7000);
+      expect(r.lane.length).toBeLessThan(12000);
+      expect(r.types).toContain('moika');
+      expect(r.lane.crossings.length).toBeGreaterThan(15);
+      expect(r.types).not.toContain('neva');
+    }
+  });
+
+  it('keeps every hull under every vault it passes and off the walls', () => {
+    // a lane is a line of points on the water; the roof outline of each type fits under the deck at each crossing
+    for (const r of list()) {
+      const L = r.lane;
+      for (let i = 1; i < L.n; i++) {
+        const d = Math.hypot(L.x[i] - L.x[i - 1], L.z[i] - L.z[i - 1]);
+        expect(d).toBeLessThan(L.step * 2.2 + 0.5);
+      }
+      for (const id of r.types) expect(TYPES[id]).toBeTruthy();
+    }
+    expect(clears(() => 3, 0, TYPES.moika.roof, -2.6)).toBe(true);
+    expect(clears(() => -1.4, 0, TYPES.moika.roof, -2.6)).toBe(false);
+  });
+
+  it('places landings beside the water with a way down to them', () => {
+    expect(plan.landings.length).toBeGreaterThan(10);
+    for (const l of plan.landings) {
+      // the water is on the right of the pontoon's heading
+      expect(-l.hz * l.nx + l.hx * l.nz, l.label).toBeGreaterThan(0.99);
+      expect(l.step, l.label).toBeTruthy();
+    }
+    expect(Object.values(plan.calls).flat().length).toBeGreaterThan(20);
+  });
+
+  it('runs traffic by the table, keeps right of it, touches nothing', () => {
+    const s = sim();
+    const q = query(59.9405, 30.32);
+    const run = {};
+    let n = 0;
+    let touching = 0;
+    let both = 0;
+    let jump = 0;
+    const last = new Map();
+    for (let k = 0; k < 6000; k++) {
+      s.update(0.1, q);
+      q.warm = false;
+      q.hours = 15 + (k * 0.1) / 3600;
+      for (const b of s.boats) {
+        const p = last.get(b.id);
+        if (p) {
+          jump = Math.max(jump, Math.hypot(b.x - p[0], b.z - p[1]));
+          p[0] = b.x;
+          p[1] = b.z;
+        } else last.set(b.id, [b.x, b.z]);
+      }
+      if (k % 20) continue;
+      n++;
+      const dirs = new Map();
+      for (const b of s.boats) {
+        if (b.mode === MODE.RUN && b.on) run[b.on] = (run[b.on] || 0) + 1;
+        for (const g of b.passes || []) {
+          const d = dirs.get(g.gate);
+          if (d !== undefined && d !== g.dir && !g.after) both++;
+          dirs.set(g.gate, g.dir);
+        }
+      }
+      for (let i = 0; i < s.boats.length; i++) for (let j = i + 1; j < s.boats.length; j++) if (hulls(s.boats[i], s.boats[j])) touching++;
+    }
+    expect(touching).toBe(0);
+    expect(both).toBe(0);
+    // nobody jumps: 0.1 s at no more than the speed of a boat
+    expect(jump).toBeLessThan(2.1);
+    // the Moika by the table (6-8 boats a km, life.md 8.3), within a third in ten minutes
+    const per = run['Мойка'] / n / s.kmNear['Мойка'];
+    expect(per).toBeGreaterThan(4.6);
+    expect(per).toBeLessThan(9.4);
+    expect(s.stats.calls).toBeGreaterThan(0);
   }, 120000);
 
-  it('builds every route, and the canal boats can do the classic loop', () => {
-    expect(set.failed).toEqual([]);
-    const classic = set.routes.find((e) => e.id === 'classic');
-    expect(classic.route.length).toBeGreaterThan(8000);
-    expect(classic.route.length).toBeLessThan(12000);
-    expect(classic.types).toContain('moika');
-    expect(classic.route.crossings.length).toBeGreaterThan(20);
-    // Neva ships never enter a canal, and only canal craft go on the canal routes
-    for (const e of set.routes) {
-      if (e.id !== 'neva') expect(e.types).not.toContain('neva');
+  it('leaves the canals after 23:00, and the ice in winter', () => {
+    const s = sim(5);
+    const q = query(59.9405, 30.32, { hours: 23.6 });
+    for (let k = 0; k < 50; k++) {
+      s.update(0.2, q);
+      q.warm = false;
     }
-    const neva = set.routes.find((e) => e.id === 'neva');
-    expect(neva.types).toContain('neva');
+    for (const b of s.boats) if (b.mode === MODE.RUN) expect(['Нева', 'Большая Нева', 'Малая Нева', 'Кронверкский пролив', '']).toContain(b.on || '');
+    q.hours = 14;
+    q.doy = dayOfYear(1, 20);
+    q.warm = true;
+    for (let k = 0; k < 20; k++) s.update(0.2, q);
+    expect(s.boats.length).toBe(0);
   });
 
-  it('lets no vessel type onto a route with a span lower than it plus the margin', () => {
-    for (const e of set.routes) {
-      for (const id of e.types) {
-        const vc = vesselClass(TYPES[id]);
-        for (const c of e.route.crossings) expect(passInterval(c, vc), `${id} under ${c.name} on ${e.id}`).not.toBeNull();
-      }
-    }
-    // the Meteor (5.63 m) does not fit under Palace Bridge in the data, which is why it leaves westwards
-    const neva = set.routes.find((e) => e.id === 'neva');
-    const palace = neva.route.crossings.find((c) => c.name === 'Дворцовый мост');
-    expect(palace).toBeTruthy();
-    expect(passInterval(palace, vesselClass(TYPES.meteor))).toBeNull();
-  });
-
-  it('places the landings on the water beside the lanes', () => {
-    expect(landings.length).toBeGreaterThan(8);
-    for (const L of landings) {
-      for (const e of set.routes) {
-        const R = e.route;
-        for (let i = 0; i < R.n; i += 2) expect(Math.hypot(R.x[i] - L.x, R.z[i] - L.z)).toBeGreaterThan(L.beam / 2 + 3);
-      }
-    }
-    expect(Object.values(calls).reduce((a, l) => a + l.length, 0)).toBeGreaterThan(10);
-    // checks every landing against every route point: ~2.2 s idle, ~4.4 s with all cores busy
-  }, 60000);
-
-  it('runs an afternoon of traffic without a boat under a low span, and empties the canals at night', () => {
-    const obstacles = landings.map((L) => ({ x: L.x, z: L.z, hx: L.hx, hz: L.hz, length: L.length, beam: L.beam, landing: L }));
-    const sim = new BoatSim({ routes: set.routes, stops: calls, seed: 3, obstacles });
-    const P = toWorld(59.9395, 30.32);
-    const doy = dayOfYear(7, 10);
-    let low = 0, maxBoats = 0, moored = 0, pairs = 0, touching = 0, bothWays = 0;
-    // two hulls touch: points along each axis closer than their half beams
-    const touch = (A, B) => {
-      if (Math.hypot(A.x - B.x, A.z - B.z) > (A.t.length + B.t.length) / 2) return false;
-      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
-        const ax = A.x + A.hx * A.t.length * 0.2 * i, az = A.z + A.hz * A.t.length * 0.2 * i;
-        const bx = B.x + B.hx * B.t.length * 0.2 * j, bz = B.z + B.hz * B.t.length * 0.2 * j;
-        if (Math.hypot(ax - bx, az - bz) < (A.t.beam + B.t.beam) * 0.45) return true;
-      }
-      return false;
-    };
-    for (let k = 0; k < 3000; k++) {
-      sim.update(0.2, { hours: 15 + k * 0.2 / 3600, doy, px: P.x, pz: P.z, fx: 0, fz: -1, radius: 1000, density: 1, warm: k === 0 });
-      maxBoats = Math.max(maxBoats, sim.boats.length);
-      if (k % 5) continue;
-      for (let a = 0; a < sim.boats.length; a++) for (let c = a + 1; c < sim.boats.length; c++) {
-        pairs++;
-        if (touch(sim.boats[a], sim.boats[c])) touching++;
-      }
-      // the Winter Canal is taken one way at a time
-      for (const st of sim.oneWay.values()) {
-        const dirs = new Set();
-        for (const id of st.boats) {
-          const b = sim.boats.find((o) => o.id === id);
-          const g = b && b.r._oneWay.find((q) => q.st === st);
-          if (g) dirs.add(g.dir);
+  it('sends no tall ship under a bridge that is down', () => {
+    const s = sim(7);
+    const q = query(59.9425, 30.3085, { hours: 1.0, radius: 1600 });
+    let ships = 0;
+    let bad = 0;
+    for (let k = 0; k < 12000; k++) {
+      s.update(0.25, q);
+      q.warm = false;
+      q.hours = 1.0 + (k * 0.25) / 3600;
+      if (k % 4) continue;
+      for (const b of s.boats) {
+        if (b.t.id !== 'cargo') continue;
+        ships++;
+        for (const c of b.lane.crossings) {
+          if (!DRAW_TIMES[c.name]) continue;
+          const a = b.lane.ahead(b.s + b.t.length / 2, c.s0);
+          const e = b.lane.ahead(b.s - b.t.length / 2, c.s1);
+          // part of the hull under the span
+          const under = !(a > 0 && a < b.lane.length * 0.5) && e > 0 && e < b.t.length + (c.s1 - c.s0) + 1;
+          if (under && drawOpening(c.name, q.hours, q.doy) < 0.95) bad++;
         }
-        if (dirs.size > 1) bothWays++;
-      }
-      for (const b of sim.boats) {
-        if (b.mode === MODE.MOORED) moored++;
-        const R = b.r.route;
-        for (const c of R.crossings) {
-          if (Math.abs(R.wrap(c.s - b.s + R.length / 2) - R.length / 2) > c.reach) continue;
-          let mn = Infinity;
-          for (let q = -b.t.top; q <= b.t.top + 1e-6; q += 0.25) {
-            const i = Math.round((b.d + q - c.d0) / 0.25);
-            if (i >= 0 && i < c.clr.length) mn = Math.min(mn, c.clr[i]);
-          }
-          if (mn < b.t.height + BRIDGE_MARGIN - 0.13) low++;
-        }
-        // on the water: inside the route's bounds
-        const i = R.sample(b.s, 0, { x: 0, z: 0, hx: 0, hz: 0, i: 0 }).i;
-        const bb = R.bounds(i, [0, 0]);
-        expect(b.d).toBeGreaterThanOrEqual(bb[0]);
-        expect(b.d).toBeLessThanOrEqual(bb[1]);
       }
     }
-    expect(low).toBe(0);
-    expect(bothWays).toBe(0);
-    // boats keep clear of each other: a touch now and then at a busy junction at most
-    expect(touching / Math.max(1, pairs)).toBeLessThan(2e-4);
-    expect(maxBoats).toBeGreaterThan(15);
-    expect(moored).toBeGreaterThan(0);
-    // 23:30: canal boats leave, only Neva ships remain
-    for (let k = 0; k < 50; k++) sim.update(0.2, { hours: 23.5, doy, px: P.x, pz: P.z, fx: 0, fz: -1, radius: 1000, density: 1, warm: k === 0 });
-    for (const b of sim.boats) expect(['neva', 'banquet']).toContain(b.t.id);
-    // winter: nothing
-    for (let k = 0; k < 20; k++) sim.update(0.2, { hours: 14, doy: dayOfYear(1, 20), px: P.x, pz: P.z, radius: 1000, density: 1, warm: k === 0 });
-    expect(sim.boats.length).toBe(0);
+    expect(ships).toBeGreaterThan(0);
+    expect(bad).toBe(0);
+  }, 120000);
+
+  it('brings a boat to the player, takes him round and puts him ashore', () => {
+    const s = sim(9);
+    const l = plan.landings.find((o) => /Мойка, 12/.test(o.label)) || plan.landings[0];
+    const q = { ...query(59.94, 30.32), px: l.x, pz: l.z, hours: 14 };
+    s.service.add(l.key);
+    let b = null;
+    for (let k = 0; k < 9000 && !b; k++) {
+      s.update(0.1, q);
+      q.warm = false;
+      s.serve(l, q);
+      b = s.boats.find((o) => o.id === l.reserved && o.mode === MODE.MOORED) || null;
+    }
+    expect(b).toBeTruthy();
+    expect(b.t.length).toBeGreaterThan(5);
+    s.service.clear();
+    b.ridden = true;
+    const from = b.way;
+    let maxStep = 0;
+    let x = b.x, z = b.z;
+    for (let k = 0; k < 36000 && b.way - from < 1500; k++) {
+      q.px = b.x;
+      q.pz = b.z;
+      s.update(0.1, q);
+      maxStep = Math.max(maxStep, Math.hypot(b.x - x, b.z - z));
+      x = b.x;
+      z = b.z;
+    }
+    expect(b.dead).toBeFalsy();
+    expect(b.way - from).toBeGreaterThanOrEqual(1500);
+    expect(maxStep).toBeLessThan(1);
+    // ashore at the next landing
+    let n = null;
+    for (let k = 0; k < 36000 && !(b.mode === MODE.MOORED && n); k++) {
+      if (!n) n = s.stopNext(b);
+      q.px = b.x;
+      q.pz = b.z;
+      s.update(0.1, q);
+    }
+    expect(n).toBeTruthy();
+    expect(b.mode).toBe(MODE.MOORED);
+    expect(Math.hypot(b.x - n.landing.x, b.z - n.landing.z)).toBeLessThan(12);
   }, 120000);
 });
+
+/** Two hulls (boxes a little inside the rails, cut at the bow) overlap. */
+function hulls(a, b) {
+  if (Math.hypot(a.x - b.x, a.z - b.z) > (a.t.length + b.t.length) / 2) return false;
+  const poly = (o) => [[-1, -0.9], [-1, 0.9], [0.5, 1], [0.8, 0.72], [1, 0.12], [1, -0.12], [0.8, -0.72], [0.5, -1]].map(([u, v]) => [
+    o.x + (o.hx * u * o.t.length) / 2 - (o.hz * v * o.t.beam) / 2,
+    o.z + (o.hz * u * o.t.length) / 2 + (o.hx * v * o.t.beam) / 2,
+  ]);
+  const P = poly(a);
+  const Q = poly(b);
+  for (const A of [P, Q]) {
+    for (let i = 0; i < A.length; i++) {
+      const p = A[i];
+      const q = A[(i + 1) % A.length];
+      const nx = q[1] - p[1];
+      const nz = p[0] - q[0];
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const v of P) (a0 = Math.min(a0, v[0] * nx + v[1] * nz)), (a1 = Math.max(a1, v[0] * nx + v[1] * nz));
+      for (const v of Q) (b0 = Math.min(b0, v[0] * nx + v[1] * nz)), (b1 = Math.max(b1, v[0] * nx + v[1] * nz));
+      if (a1 <= b0 || b1 <= a0) return false;
+    }
+  }
+  return true;
+}

@@ -388,7 +388,52 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   (the `bronze` kind shines like glazed pottery on a smooth flank). A floodlight weight belongs in the material
   (`k.mat(kind, hex, { flood })` or `{ ...k.M.granitePink, aux }`): `g.mat` sets the weight, so a `g.flood` before it
   does nothing. Pale pedestals want about half the weight of the statue or they burn white; stone, paint and
-  cast iron are washed evenly at night (no modelling), so keep them low (0.4–0.6).
+  cast iron are washed evenly at night (no modelling), so keep them low (0.2–0.6), and carve a granite beast in
+  `KIND.marble` with the colour of the granite.
+- Several beasts in one model (a bridge, a pair at a porch): `meta.flood = { …, axes: true }`, `const from = g.nv` before
+  each beast and `ownLight(g, from)` from `kit/beast/light.js` after it. Without it the lamps of §5 stand round the
+  middle of the model and light the backs of beasts that look at each other. Every part in marble, bronze, patina or
+  gold needs the call then, lamp columns and plinths included.
+- **The famous beasts are carved offline.** The kit's beasts are lofts: right for an attic or a gate, but a walker
+  who stands a metre from the lions of Lion Bridge sees that nothing in them grows out of anything. Those are pressed
+  in "clay" (`scripts/beasts/`, never shipped: `clay.js` signed distances melted into each other and skinned,
+  `body.js` muscles and paws, `face.js` / `human.js` / `guardian.js` heads, `locks.js` a mane of hundreds of separate
+  locks, `griffin.js`, `sphinx.js`, `quay.js` what each wears) after photographs, one recipe each in `recipes.js`, and baked by
+  `node scripts/pack-beasts.mjs <name>` (three to fifteen minutes) into `src/cities/spb/landmarks/beasts/` as sculpts
+  (section 11): `<name>.near|lite|mid.vws`, `<name>.far.js`, and `keys.js` with the key points (`mouth`, `mouthSide`,
+  `nose`, `chin`, `brow`, `crown`, `u`, for the griffin the `globe` of its lamp) in the frame of the beast: origin on
+  the ground, +z where the body looks, +x its left. A gilded part is a file of its own (`<name>-gold`), so that it can take its
+  own material. A model draws them with `drawSculpt` and keeps a kit beast at `detail: 'medium'` as the stand-in. A
+  stance measured on a photograph is a table of its own (`stand.js`, named by `seat`), and so is what makes one mane
+  differ from the next: `lockSize`, `lockLong`, `curl`, `wave`, `core: 'short'` and `edge` (how far the mane reaches
+  down the back, the flank and the breast) are in the header of `locks.js`. A
+  mirrored twin is `g.push().scale(-1, 1, 1)` round the same call. To change a beast, change its recipe and bake
+  again: the same recipe gives the same bytes. Look at a baked level or a clay before baking with any viewer of
+  `.vws`; keep reliefs wider than the triangles of the near level (about 25 mm): barbs of feathers and sharp steps
+  finer than that come out torn.
+- `kit/beast/plinth.js`: `reliefBand` (a four-sided moulding of any profile with a relief on its faces) and
+  `xumizuo` (the waisted lotus plinth of a Chinese guardian lion); both return nothing but geometry and the height.
+
+**The five equestrian monuments** (ext/equestrian/) are portraits of one original each, carved in clay (signed distance
+fields, `clay.js`) over the skeleton of the horse kit, with hair, straps and thin cloth laid on as meshes. The kit horse and
+rider stay the choice for a chariot team or a small group; use this folder for a statue that people walk up to.
+- One file per group, its header says what makes the original unlike any other: `falconet.js` (Bronze Horseman, with
+  `thunder-stone.js`), `klodt-nicholas.js` (with `seated.js`, the four virtues), `rastrelli-peter.js`, `nevsky.js`,
+  `trubetskoy.js`. Each takes `(g)` with the bronze as current material, +z the way the horse goes, and
+  returns `{ K, B, C, st }`: the horse, the rider, the clay, counts. 100 000–260 000 triangles near, 4–6 s of CPU in the
+  worker; mid ≈ 25 000, far ≈ 1 000.
+- To pose one from a photograph: a side view gives a scale (pixels per metre) and the angles; draw the offline render
+  over it and correct `pose` until the silhouettes match. That took the Bronze Horseman from "a rearing horse" to itself.
+- `sculptHorse(C, { h, build, pose, fine, meshEyes })` → `K` with `headPoint(l, d, x)` (head lengths), `surface(u, angle, off)`
+  (a point of the hide along the trunk); then `maneOf`, `forelockOf`, `tailCore` + `tailOf`, `horseEyes`. `seatRider(C, K, o)` → `B`
+  with `p(x, y, z)` in heights of the figure, `d(v)`, `arm[s]`, `leg[s]`; then `torsoOf`, `armOf`, `legOf`, `footOf`, `wrinkles`,
+  `handOf` (a hand of clay that holds a bar), `drawHead`, `curlsOf`.
+- `dress.js`: `cloth(g, F, C, guides, o)` spans a sheet over guide lines that run along the folds and lays it on the clay;
+  `lockMesh` one carved lock or tuft, `strap` (`sink` buries its end), `furMesh`. `tack.js`: `bridleOf`, `stirrupOf`, `boss`, `tassel`.
+- `ornament.js`: `tier(g, plan, profile)` runs a moulding profile round any plan (`ovalPlan`, `boxPlan`), `along` repeats
+  an ornament on it, `reliefOn` a framed bronze relief that follows the wall, `armsTrophy`, `crownedShield`, `acanthus`, `festoon`.
+  `relief-scene.js`: `sceneTools(...)` figures, horses, ships, waves and clouds in low relief for a scene of your own.
+- `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
 
 **Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
 `griffin` and `eagle` (see *The beasts* above),
@@ -451,6 +496,9 @@ at close range: give it the right silhouette and colours.
   (2 gives 3.5x), so keep it for what the dossier calls out (the angel, a gilded spire or dome) and give
   what only catches the spill less than 1 (the column's fence eagles have 0.8). Marble, bronze, patina and gilding are modelled by the lamps: lit from outside the model's vertical
   axis and from below, so a statue reads as a body, not a flat cut-out.
+- In that light the occlusion of marble, bronze and gilding (`ao`) keeps folds dark. A model of several statues sets
+  `meta.flood.axes` and gives the plain marble or bronze of each statue uv = its offset (x, z) from the axis of that
+  statue (`ownLight` in `summer-garden/statuary.js`): each is then lit from round itself.
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 
 ## 6. Replacing the generic building

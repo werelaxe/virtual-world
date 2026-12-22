@@ -19,7 +19,7 @@
  *   wash is strongest near the foot and on walls, weakest on what faces the sky; a weight above 1 is an aimed
  *   spot (no fall-off with height, up to 3.5x at weight 2); a soft cap on the luminance of the light
  *   (`FLOOD_CAP`) keeps a pale wall from burning white; sculpture is modelled by lamps standing round the
- *   model; lanterns glow; window panes
+ *   model, its occlusion (`aCol.a`) keeps the folds dark; lanterns glow; window panes
  *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises.
  *
  * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
@@ -309,6 +309,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     float prof = mix(mix(1.0, 0.6, h), 1.0, spot);
     fw += spot * 1.5;
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
+    float fold = 1.0;
     // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
     // ground: light from outside the model's vertical axis and from below; walls stay evenly washed. Several
     // statues in one model have an axis each (meta.flood.axes): then uv is the offset from it
@@ -319,12 +320,14 @@ const COLOR_FRAGMENT = /* glsl */ `
       vec3 toLamp = normalize(vec3(out2.x, -0.6, out2.y));
       float lam = max(dot(vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12)), toLamp), 0.0);
       face = mix(face, 0.25 + 1.0 * lam, 0.8);
+      // the lamps do not reach into the folds; after the cap, which would even them out
+      fold = mix(1.0, lmAo, 0.75);
     }
     vec3 lmFl = lmAlbedo * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
     // the soft cap (FLOOD_CAP): a pale wall in the floodlight glows, it does not burn white at close range
     float lmFlL = dot(lmFl, vec3(0.2126, 0.7152, 0.0722));
     float lmFlCap = mix(${FLOOD_CAP.wash.toFixed(3)}, ${FLOOD_CAP.spot.toFixed(3)}, spot);
-    lmEmit += lmFl * inversesqrt(1.0 + lmFlL * lmFlL * (1.0 / (lmFlCap * lmFlCap)));
+    lmEmit += lmFl * fold * inversesqrt(1.0 + lmFlL * lmFlL * (1.0 / (lmFlCap * lmFlCap)));
   }
 }`;
 

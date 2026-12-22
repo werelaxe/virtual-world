@@ -20,6 +20,8 @@
  * three gates.
  */
 import { ringRoof, deck, pedestal, flight, statues } from '../../../world/landmark/ext/east-gardens/common.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import lionFar from './beasts/mikhailovsky-lion.far.js';
 
 const PL = 0.8, G1 = 6.5, M1 = 17.5, ENT = 2.5, CT = M1 + ENT, PAR = 1.0, ROOF = 2.5;
 // the square front: the portico block, the wall behind its columns, the wings, the pavilions
@@ -86,6 +88,9 @@ function mats(k) {
     gold: k.M.gold,
   };
 }
+
+// the lions of the stair are carved offline (scripts/beasts/recipes.js `mikhailovsky-lion`)
+export const sculpts = (q) => sculptFiles('mikhailovsky-lion', q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -161,7 +166,7 @@ export function build(k, env) {
   ringRoof(k, g, { outer: k.offsetPath(ring, true, -0.6), courts: WELLS, y: CT + 0.05, h: ROOF, run: 5.5, mat: m.roof });
   g.flood(1);
 
-  portico(k, g, m);
+  portico(k, g, m, env);
   gardenLoggia(k, g, m);
   fence(k, g, m);
   return g;
@@ -170,7 +175,7 @@ export function build(k, env) {
 /* ---------------------------------------------------------------------------------------------------------- */
 
 /** The portico on the square: arcade, stair with ramps and lions, eight Corinthian columns, pediment. */
-function portico(k, g, m) {
+function portico(k, g, m, env) {
   const D = 1.1, cz = PZ - 0.8, H = STAIR.n * STAIR.rise;
   // the arcade of seven arches carrying the portico, its ends, the porch floor inside and the floor above
   g.mat(m.rustic);
@@ -223,9 +228,11 @@ function portico(k, g, m) {
     pedestal(g, { w: 1.5, d: 2.6, h: 1.9, mat: m.granite });
     g.mat(m.lion).flood(1.2);
     g.push().at(0, 1.9, 0);
-    if (g.far) g.box({ w: 0.6, h: 1.3, d: 1.9 });
     // a mirrored pair after the Medici lions: the inner forepaw on the ball, the heads turned to the stair
-    else g.lion({ h: 1.15, pose: 'stand', ball: -s, turn: -s * 30, bow: 10, open: 10, girth: 1.22, brawn: 1.35, headSize: 1.12, tail: s, detail: 'high' });
+    g.push().scale(s, 1, 1);
+    const carved = drawSculpt(g, env, 'mikhailovsky-lion', { far: lionFar, height: 1.5 });
+    g.pop();
+    if (!carved) g.lion({ h: 1.15, pose: 'stand', ball: -s, turn: -s * 30, bow: 10, open: 10, girth: 1.22, brawn: 1.35, headSize: 1.12, tail: s, detail: 'medium' });
     g.pop();
     g.flood(0.8);
     g.pop();

@@ -1,0 +1,32 @@
+{
+  "name": "quay-lion",
+  "title": "Крылатый лев скамьи на пристани со сфинксами",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs quay-lion)",
+  "height": 1.35,
+  "floor": 0.3,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.2662,
+        0.8021,
+        0.1033,
+        0.2662,
+        1.3345,
+        0.6983
+      ],
+      "tris": {
+        "near": 5000,
+        "lite": 2100,
+        "mid": 700,
+        "far": 30
+      }
+    }
+  ],
+  "levels": {
+    "near": 12000,
+    "lite": 5200,
+    "mid": 2400,
+    "far": 110
+  }
+}

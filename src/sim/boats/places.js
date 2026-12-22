@@ -158,6 +158,23 @@ export const PLACES = {
         typeWeights: [3, 2, 2, 1],
         weight: 0.5,
       },
+      {
+        // round the Strelka into the Malaya Neva as far as the Tuchkov Bridge, and back up the river
+        id: 'strelka',
+        label: 'Нева и Малая Нева вокруг Стрелки',
+        closed: true,
+        points: [
+          [59.9478, 30.2915, 'Малая Нева', 'turn'],
+          [59.9462, 30.3060, 'Малая Нева'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9506, 30.3390, 'Нева', 'turn'],
+          [59.9470, 30.3200, 'Нева'],
+          [59.9462, 30.3060, 'Малая Нева'],
+        ],
+        types: ['neva', 'fontanka', 'taxi', 'rib', 'launch', 'tug'],
+        typeWeights: [2, 3, 2, 2, 3, 0.6],
+        weight: 0.6,
+      },
     ],
     /** Ways of their own: the ships of the night convoy (life.md 10.4) and the hydrofoils to Peterhof. */
     special: [
@@ -248,7 +265,10 @@ export const PLACES = {
     ],
     /** The night flotilla before Palace Bridge opens (life.md 10.4, 8.4). */
     flotilla: { bridge: 'Дворцовый мост', lat: 59.9411, lon: 30.3082 },
-    /** The pier of the hydrofoils to Peterhof (life.md 8.1, 8.2), at the wall of the Palace Embankment. */
-    meteor: { pier: [59.9424, 30.3165], water: 'Нева' },
+    /**
+     * The pier of the hydrofoils to Peterhof (life.md 8.1, 8.2), at the wall of the Palace Embankment. `gap`: the
+     * water between the wall and the foils, metres, where the pontoon floats.
+     */
+    meteor: { pier: [59.9424, 30.3165], water: 'Нева', gap: 5.3 },
   },
 };

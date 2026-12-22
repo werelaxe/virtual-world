@@ -15,8 +15,8 @@
  * throws the shadow and stands in the water mirror), the pedestal as blocks, the big attributes (supports, lion,
  * bow); far = a pedestal block and a 36-triangle silhouette.
  *
- * Winter: from about 20 October to the second half of April every statue and bust stands in a pale grey plank case
- * (dossier SETTING.winter; `plankCase`). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
+ * Winter: from about 20 October to the second half of April every statue and bust stands, pedestal and all, in a tall
+ * pale grey plank case (dossier SETTING.winter; `plankCase`). The build draws the cases instead of the marble when `env.dayOfYear` falls in that
  * season (`winterOf`); `meta.seasons` names the two days, and the landmark system builds the models again when the
  * day of the world crosses one of them.
  *
@@ -179,7 +179,18 @@ function carvedPedestal(g, m, h, relief, top = 280) {
     [top + 14, 847], [top, 868], [top, 900], [0, 900],
   ] : [[319, 0], [319, 200], [304, 207], [304, 295], [239, 353], [239, 735], [305, 789], [305, 805], [top, 850], [top, 900], [0, 900]];
   sq(g, profile);
-  if (!g.far && relief) carving(g.at(0, 0, 239), relief);
+  if (!g.far && relief) {
+    const first = g.nv;
+    carving(g.at(0, 0, 239), relief);
+    // shade (and the dirt of the years) where the carving meets its ground: under the trees and in the even
+    // floodlight nothing else tells the two apart
+    for (let i = first; i < g.nv; i++) {
+      const z = g.local([g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]])[2];
+      const open = Math.min(1, 0.4 + Math.max(0, z) / 45);
+      g.col[i * 4 + 3] = Math.round(255 * open);
+      for (let c = 0; c < 3; c++) g.col[i * 4 + c] = Math.round(g.col[i * 4 + c] * (0.6 + 0.4 * open));
+    }
+  }
   g.pop();
   return h;
 }
@@ -542,17 +553,19 @@ function peaceVictory(g, m) {
 /* ---------------------------------------------------------------------------------------- winter cases */
 
 /**
- * A winter case as the garden puts them up (Commons photograph of the Crown fountain in late autumn, two of them
- * behind it): a plain box of upright boards, pale grey, under a thin lid that hangs over a little and falls to the
- * back. `top` the height it starts at.
+ * A winter case as the garden puts them up (Commons photograph of the Crown fountain in late autumn: five of them in
+ * view): a tall plain cabinet of upright boards, pale grey, with a door on strap hinges, under a thin dark sheet
+ * that hangs over all round and falls to one side. `top` the height it starts at.
  */
 export function plankCase(g, m, { w, d, h, top }) {
   g.mat(m.case).flood(0.4);
   g.box({ w, d, h, y: top });
   if (g.near) {
-    // the corner boards, and the foot board the case stands on
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box({ w: 0.07, d: 0.07, h: h - 0.01, x: sx * (w / 2 - 0.022), z: sz * (d / 2 - 0.022), y: top });
-    g.box({ w: w + 0.03, d: d + 0.03, h: 0.08, y: top });
+    // battens over the corners, the door in the front between two of them, its hinges and hasp
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box({ w: 0.06, d: 0.06, h: h - 0.01, x: sx * (w / 2 - 0.018), z: sz * (d / 2 - 0.018), y: top });
+    g.mat(m.iron);
+    for (const t of [0.12, 0.5, 0.86]) g.box({ w: 0.2, h: 0.045, d: 0.012, x: w / 2 - 0.12, y: top + h * t, z: d / 2 + 0.018 });
+    g.box({ w: 0.12, h: 0.05, d: 0.014, x: -w / 2 + 0.09, y: top + h * 0.5, z: d / 2 + 0.018 });
   }
   g.mat(m.caseLid);
   g.push().at(0, top + h + 0.005, 0).rotX(-3.5);
@@ -560,35 +573,29 @@ export function plankCase(g, m, { w, d, h, top }) {
   g.pop();
 }
 
+/** The plank case over a statue or a bust in winter: it stands on the ground and takes in the pedestal [S: photo]. */
+function winterCase(g, m, s, i) {
+  const [fw, fd] = caseOf(s, i);
+  plankCase(g, m, { w: fw, d: fd, h: caseHeight(s), top: 0 });
+}
+
 /** Width of the case over a statue on a carved pedestal (0.64 m at the base): it goes round the arms, not the die [E]. */
 const CARVED_CASE = 0.95;
 
-/** The plank case over a statue or a bust in winter, on its pedestal. */
-function winterCase(g, m, s) {
-  let top, w, h;
-  if (s.k === 'b') {
-    top = s.ped === 'pillar' ? 1.6 : s.ped === 'granite' ? 1.4 : 1.0;
-    g.push();
-    bustPedestal(g, m, s.ped, 0);
-    g.pop();
-    w = 0.62;
-    h = 0.3 + s.h + 0.12;
-  } else if (s.k === 'v') {
-    top = pedestal(g, m, 'vase', s.ped[1]);
-    w = 0.7;
-    h = 1.1;
-  } else {
-    const [ptype, ph] = s.ped;
-    // the lower part of the pedestal shows under the case
-    g.push();
-    pedestal(g, m, ptype, ph, ptype === 'low' && s.k === 'g' ? { w: 1.15, d: 0.75 } : {});
-    g.pop();
-    top = ph - 0.25;
-    w = s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : ptype === 'carved' ? CARVED_CASE : 1.05;
-    h = 0.25 + (s.k === 'g' ? 2.1 : s.h) + 0.15;
-  }
-  const d = s.k === 'g' ? w * 0.75 : w;
-  plankCase(g, m, { w, d, h, top });
+/** Plan of the case of a position: round the foot of its pedestal and the arms of the figure [E]. */
+function caseOf(s, i) {
+  if (s.k === 'b') return [0.86, 0.86];
+  if (s.k === 'v') return [0.96, 0.96];
+  if (s.k === 'g') return s.ped && s.ped[0] === 'drum' ? [1.42, 1.42] : [1.6, 1.2];
+  const [w, d] = footprintOf(i);
+  return s.ped[0] === 'carved' ? [CARVED_CASE, CARVED_CASE] : [Math.max(1.0, Math.min(1.42, w)) + 0.12, Math.max(1.0, Math.min(1.42, d)) + 0.12];
+}
+
+/** Height of the case of a position. */
+function caseHeight(s) {
+  if (s.k === 'b') return (s.ped === 'pillar' ? 1.6 : s.ped === 'granite' ? 1.4 : 1.0) + 0.3 + s.h + 0.1;
+  if (s.k === 'v') return s.ped[1] + 1.1;
+  return s.ped[1] + (s.k === 'g' ? 2.1 : s.h) + 0.14;
 }
 
 /* --------------------------------------------------------------------------------------------- model */
@@ -609,7 +616,7 @@ function ownLight(g, from, x, z) {
 function position(g, m, i, winter, env, far) {
   const s = SPECS[i];
   if (!s) return;
-  if (winter) return winterCase(g, m, s);
+  if (winter) return winterCase(g, m, s, i);
   if (s.k === 'b') bustOf(g, m, s, i);
   else if (s.k === 'v') vaseOf(g, m, s);
   else if (s.k === 'g') group(g, m, s, i);

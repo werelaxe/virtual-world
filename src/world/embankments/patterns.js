@@ -551,6 +551,10 @@ export function postGeometry(type) {
     s.box(-0.07, 0.07, 3.7, 4.0, -0.07, 0.07, TONE.iron, KIND.IRON, 0, false);
     s.box(-0.17, 0.17, 4.0, 4.5, -0.17, 0.17, TONE.glass, KIND.LAMP, -0.04);
     s.box(-0.21, 0.21, 4.5, 4.62, -0.21, 0.21, TONE.iron, KIND.IRON, 0.17);
+  } else if (type === POST.PED_HORSE) {
+    // one plain block: its granite skin, with the scars of the shell, is the landmark model's (anichkov-bridge.js); this is the core
+    const { top, along, across } = PEDESTALS[type], q = 0.2;
+    s.box(-along / 2 + q, along / 2 - q, 0, top - q, -across / 2 + q, across / 2 - q, G, KIND.PLAIN);
   } else if (PEDESTALS[type]) {
     // sculpture pedestals: plinth, die, cornice; the sculpture itself is the landmark builders' (anchors)
     const { top, along, across } = PEDESTALS[type];

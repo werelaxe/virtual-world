@@ -14,6 +14,7 @@
  * - the Cross promenade (Крестовое гульбище): four berceaux, covered galleries of lattice and trained linden,
  *   meeting at a round room with the Nereid fountain; three of them end blind, the fourth opens on the gate to the
  *   Gerbovy square;
+ * - the arched portals of the School alley's double trellis, where the cross alleys pass through it;
  * - the Crown fountain among the busts of the philosophers, the fountain of the Aviary, the one of the Red garden;
  * - the wooden booths at the gates.
  * [E] sizes of the timber work (heights, lattice mesh) are read off photographs: estimates.
@@ -90,6 +91,23 @@ export const GATES = [
   { x: 17.31, z: -102.87, ends: [[18.8, -104.0], [15.8, -101.8]] },
 ];
 
+/**
+ * Arched portals in the double row of trellis along the School alley, at the four alleys that cross it: the mapped
+ * ends of the two rows either side of the crossing. The pair at the alley of the Crown fountain is the one in the
+ * photograph [S], its width and the distance between its two arches are those of the mapped gaps [M]; the same at the
+ * other three crossings, where a pair of statues stands behind the bays in the same way, is by analogy [E]. (In the
+ * second row at the alley of the Tsaritsyn square a mapped lamp stands in the middle of the gap: no portal there.)
+ */
+export const PORTALS = [
+  { ends: [[73.97, -86.06], [74.49, -91.94]] },
+  { ends: [[71.03, -86.27], [71.57, -92.12]] },
+  { ends: [[69.84, -40.54], [70.33, -46.54]] },
+  { ends: [[78.05, -132.18], [78.69, -139.39]] },
+  { ends: [[75.19, -132.36], [75.95, -140.63]] },
+  { ends: [[82.21, -178.49], [82.67, -183.85]] },
+  { ends: [[79.43, -178.68], [79.91, -183.99]] },
+];
+
 /** The wooden booths at the gates (the mapped little buildings; ids in `summer-garden.js` `meta.replaces`). */
 export const BOOTHS = [
   { id: 1086062770, ring: [[26.53, -2.88], [26.51, -5.31], [24.18, -5.32], [24.19, -2.89]] },
@@ -163,6 +181,7 @@ export function gardenPlan() {
   }
   for (const c of CABINETS) works.push({ t: 'cabinet', c: P([c.x, c.z]), ax: P([c.x + 1, c.z]), half: c.half, door: c.door.map(P) });
   for (const g of GATES) works.push({ t: 'gate', c: P([g.x, g.z]), ends: g.ends.map(P), w: 2.6 });
+  for (const p of PORTALS) works.push({ t: 'portal', ends: p.ends.map(P) });
   for (const b of BOOTHS) works.push({ t: 'booth', ring: b.ring.map(P) });
   for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}) });
   works.push({ t: 'kerb', ring: POND_KERB.ring, run: POND_KERB.run, y: POND_KERB.y });

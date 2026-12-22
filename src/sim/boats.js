@@ -1,60 +1,87 @@
 /**
- * System `boats`: water traffic (life.md 8): excursion boats on the rivers and canals, Neva ships, small craft
- * and water taxis, the hydrofoils leaving the Palace pier, landing pontoons and moored ships, the night
- * flotilla at Palace Bridge, and a boat trip the player can take from a landing.
+ * System `boats`: the water traffic (life.md 8) and the boat trip. Excursion boats on the rivers and canals, Neva ships,
+ * small craft and water taxis, the hydrofoils of the Palace pier, landing pontoons and ships that never move, the night
+ * flotilla before Palace Bridge and the convoy of cargo ships through the open bridges, paddle boards on summer
+ * mornings; and from every landing a trip round the rivers and canals the player can take.
  *
- * Parts (src/sim/boats/): `network.js` water graph, bridges and lanes; `routes.js` routes and landings;
- * `types.js` the vessels; `models.js` their procedural models (built in a worker); `batch.js` the renderer
- * (one draw call for every vessel, one for the night glow); `sim.js` the traffic; `schedule.js` hours,
- * months, season and weather; `places.js` where things are in each city.
+ * Parts (src/sim/boats/):
+ * - `places.js` where things are in each city; `types.js` the vessels; `schedule.js` hours, months, weather;
+ * - `network.js` the water graph; `fairway.js` the survey (a worker reads the water, the bridges and the banks of the
+ *   baked tiles and lays lanes no wall, pier or vault touches), `lanes.js` those lanes, `links.js` the ways off them;
+ * - `sim.js` the traffic on the lanes (DOM-free);
+ * - `kit.js`, `figures.js`, `models.js` the vessels (built in a worker), `batch.js` the renderer, `spray.js`;
+ * - `deck.js` what of a pontoon the player walks on, `guide.js` what the guide says.
+ *
+ * The survey and the models take some seconds in the workers; the start of the city does not wait for them.
  *
  * API: `ctx.world.boats`:
  * ```js
  * const B = ctx.world.boats;
- * B.ready;                       // routes and bridges known, traffic running
- * B.stats();                     // { boats, moored, visible, triangles, landings, routes, riding, updateMs, ... }
- * B.sim.boats;                   // the boats (see sim.js Boat)
- * B.landings;                    // pontoons (routes.js Landing)
- * B.board(boat?);                // board the nearest waiting boat (or a given one); false when none
- * B.leave();                     // get off (at once when moored, else at the next landing)
+ * B.ready;                       // the lanes are laid, traffic is running
+ * await B.loaded;                // resolves when that is so
+ * B.near(x, z, r, out);          // boats within r: fills out[k] = { x, z, hx, hz, speed, length }, returns how many
+ * B.sim.boats; B.landings;       // Boat[] (sim.js), pontoons
+ * B.board(boat?); B.leave();     // board the boat lying at the player's landing; get off (at the next landing)
  * B.riding;                      // the boat the player is on, or null
+ * B.stats();
  * ```
- * Settings: `boats.density`, `boats.distance`, `boats.sound`.
- * Events: `boats:board` `{ boat }`, `boats:leave` `{ boat }`.
+ * Settings: `boats.density`, `boats.distance`, `boats.detail`. Events: `boats:ready`, `boats:board` `{ boat }`,
+ * `boats:leave` `{ boat }`.
  */
 import { Object3D, Matrix4, Vector3, Quaternion, Euler } from 'three';
 import { WaterNet } from './boats/network.js';
-import { buildRoutes, buildLandings, laneFor } from './boats/routes.js';
+import { fairwayInput, makeLanes } from './boats/lanes.js';
 import { PLACES } from './boats/places.js';
 import { TYPES, BOAT_NAMES } from './boats/types.js';
-import { BoatSim, MODE } from './boats/sim.js';
+import { BoatSim, MODE, waterwayPoints } from './boats/sim.js';
 import { BoatBatch, BITS } from './boats/batch.js';
-import { weatherFactor, occupancy, inSeason } from './boats/schedule.js';
+import { Spray } from './boats/spray.js';
+import { Guide } from './boats/guide.js';
+import { pontoonSolids, onPontoon } from './boats/deck.js';
+import { weatherFactor, inSeason, hourFactor } from './boats/schedule.js';
 
-const S = {
+const LEVEL = -2.6;
+const ONE = new Vector3(1, 1, 1);
+/** Bands of the pontoons: the companies of the canals. */
+const HUES = [0x1d3f8a, 0xb3262a, 0x1d6a4a, 0x1f5fa8, 0x22314d];
+/** Types that carry strings of lamps. */
+const FESTIVE = new Set(['fontanka', 'moika', 'neva', 'banquet', 'restaurant', 'frigate', 'cruise', 'pontoon', 'pontoonS', 'stage', 'cargo']);
+
+const fresh = () => ({
   ctx: null,
   net: null,
-  routes: [],
+  plan: null,
   landings: [],
   sim: null,
   batch: null,
+  spray: null,
+  models: null,
+  guide: null,
   ready: false,
+  dead: false,
   offs: [],
   statics: [],
+  solids: new Set(),
+  storeVersion: -1,
   warm: true,
   riding: null,
   rideObj: null,
   rideT: 0,
   rideFrom: null,
-  leaveAtStop: false,
-  boardedAt: null,
-  hintKey: '',
+  /** the trip: metres at the start, landing it began at, landing asked for */
+  trip: null,
+  hint: '',
+  hintT: 0,
   loops: new Map(),
   updateMs: 0,
-  moored: [],
-  lastService: 0,
-  failed: [],
-};
+  serviceT: 0,
+  hours: -1,
+  rate: 1,
+  last: { x: 0, z: 0, set: false },
+  survey: null,
+  q: { hours: 12, doy: 180, weather: 1, wind: 0, px: 0, pz: 0, eye: 5, fx: 0, fz: -1, radius: 1200, density: 1, rate: 1, warm: false },
+});
+let S = fresh();
 
 const _m = new Matrix4();
 const _mi = new Matrix4();
@@ -92,15 +119,15 @@ function defineSettings(settings) {
   settings.define({
     key: 'boats.detail',
     label: 'Лодки: подробные модели ближе',
-    description: 'Расстояние, на котором лодки показаны со всеми пассажирами, скамейками и леерами',
+    description: 'Расстояние, на котором у лодок прозрачные окна, скамейки и пассажиры как на улице; вчетверо дальше они проще',
     category: 'Жизнь города',
     type: 'range',
-    min: 60,
-    max: 400,
-    step: 10,
+    min: 15,
+    max: 150,
+    step: 5,
     unit: 'м',
-    default: 180,
-    presets: { low: 90, medium: 140, high: 180, ultra: 260 },
+    default: 42,
+    presets: { low: 18, medium: 30, high: 42, ultra: 80 },
   });
 }
 
@@ -108,345 +135,6 @@ function setting(ctx, key, def) {
   const v = ctx.settings && ctx.settings.get ? ctx.settings.get(key) : undefined;
   return v === undefined || v === null ? def : v;
 }
-
-/** Chunk keys whose tiles the routes pass (for the bridges over them). */
-function chunkKeys(ctx, routes) {
-  const keys = new Set();
-  const c = ctx.city;
-  const T = c.tileSize || 250;
-  for (const e of routes) {
-    const R = e.route;
-    for (let i = 0; i < R.n; i += 10) {
-      for (const dx of [-T / 2, 0, T / 2]) {
-        for (const dz of [-T / 2, 0, T / 2]) {
-          const t = c.tileAt(R.x[i] + dx, R.z[i] + dz);
-          const k = c.chunkKeyOf(t.i, t.j);
-          if (c.hasChunk(k)) keys.add(k);
-        }
-      }
-    }
-  }
-  return [...keys];
-}
-
-/** Flotilla stations: two ranks either side of the bridge, 40-100 m from it, bows to the bridge (life.md 10.4). */
-function flotillaStations(net, water, place) {
-  if (!place) return [];
-  let br = null;
-  for (const b of net.bridges.values()) if (b.n === place.bridge) br = b;
-  if (!br) return [];
-  const ax = br.axw;
-  const n = ax.length / 2;
-  const x0 = ax[0], z0 = ax[1], x1 = ax[(n - 1) * 2], z1 = ax[(n - 1) * 2 + 1];
-  const L = Math.hypot(x1 - x0, z1 - z0) || 1;
-  const ux = (x1 - x0) / L, uz = (z1 - z0) / L;
-  const nx = -uz, nz = ux;
-  const out = [];
-  for (const side of [1, -1]) {
-    for (const [rank, dist] of [[0, 48], [1, 84]]) {
-      for (let a = 40; a <= L - 40; a += 14) {
-        const jitter = ((a * 7 + rank * 13 + (side > 0 ? 5 : 0)) % 9) - 4;
-        const x = x0 + ux * (a + jitter * 0.5) + nx * side * (dist + jitter);
-        const z = z0 + uz * (a + jitter * 0.5) + nz * side * (dist + jitter);
-        if (water && water.shoreDistanceAt) {
-          const sd = water.shoreDistanceAt(x, z);
-          if (!(sd > 14)) continue;
-        }
-        out.push({ x, z, hx: -nx * side, hz: -nz * side, rank });
-      }
-    }
-  }
-  // the inner rank first: a small flotilla is close to the bridge
-  out.sort((p, q) => p.rank - q.rank);
-  return out;
-}
-
-/** Moored ships of life.md 8.5 at the bank of the water nearest to their point. */
-function mooredShips(ctx, net, routes, places) {
-  const out = [];
-  for (const m of places.moored || []) {
-    const t = TYPES[m.type];
-    if (!t) continue;
-    const w = ctx.city.toWorld(m.lat, m.lon);
-    const hit = net.nearest(w.x, w.z, 300, (e) => net.navigable(e));
-    if (!hit) continue;
-    const E = net.edges[hit.e];
-    const c = net.pointAt(hit.e, hit.s);
-    const a = net.pointAt(hit.e, Math.max(0, hit.s - 10)), b = net.pointAt(hit.e, Math.min(E.len, hit.s + 10));
-    let hx = b.x - a.x, hz = b.z - a.z;
-    const hl = Math.hypot(hx, hz) || 1;
-    hx /= hl;
-    hz /= hl;
-    const side = (w.x - c.x) * -hz + (w.z - c.z) * hx >= 0 ? 1 : -1;
-    const rx = -hz * side, rz = hx * side;
-    const half = net.width(hit.e) / 2;
-    let off = half - t.beam / 2 - 2;
-    const water = ctx.world.water;
-    if (water && water.shoreDistanceAt) {
-      let last = t.beam;
-      for (let o = 4; o < half * 1.5 + 20; o += 1) {
-        const sd = water.shoreDistanceAt(c.x + rx * o, c.z + rz * o);
-        if (!(sd > t.beam / 2 + 1)) break;
-        last = o;
-      }
-      off = Math.min(off + 10, last);
-    }
-    const x = c.x + rx * off, z = c.z + rz * off;
-    // keep off the lanes of the routes
-    let clash = false;
-    for (const e of routes) {
-      const R = e.route;
-      for (let i = 0; i < R.n; i += 3) if (Math.hypot(R.x[i] - x, R.z[i] - z) < t.beam / 2 + 5 && Math.abs(((R.x[i] - x) * hx + (R.z[i] - z) * hz)) < t.length / 2) clash = true;
-    }
-    if (clash) continue;
-    out.push({ t, x, z, hx, hz, months: m.months || null, label: m.label, inst: -1 });
-  }
-  return out;
-}
-
-/** A transform for the batch and the ride object. */
-function compose(b, out) {
-  _e.set(b.pitch, b.yaw, -b.roll, 'YXZ');
-  _q.setFromEuler(_e);
-  _v.set(b.x, b.y, b.z);
-  return out.compose(_v, _q, new Vector3(1, 1, 1));
-}
-
-function lookOf(b, env, hours, doy, weather) {
-  const L = b.look;
-  const night = env.night || 0;
-  let bits = BITS.NAV;
-  if (night > 0.1 || (env.rain || 0) > 0.5) bits |= BITS.SALOON;
-  if (night > 0.1 && (b.t.id === 'moika' || b.t.id === 'banquet' || b.t.id === 'restaurant' || b.t.id === 'stage' || b.t.id === 'pontoon' || b.t.id === 'frigate' || b.t.id === 'cruise' || b.t.id === 'fontanka')) bits |= BITS.BULBS;
-  L.bits = bits;
-  if (!b._occ) b._occ = occupancy(hours, doy, weather) * (0.75 + 0.5 * ((b.id * 0.6180339) % 1));
-  L.occupancy = b.mode === MODE.STATION ? 0.9 : b._occ;
-  L.hiddenSeat = b.ridden ? b.rideSeat || 0 : 0;
-  return L;
-}
-
-const system = {
-  id: 'boats',
-  deps: ['tiles', 'nav', 'water'],
-
-  async init(ctx) {
-    S.ctx = ctx;
-    defineSettings(ctx.settings);
-    const nav = ctx.world.nav;
-    const water = ctx.world.water;
-    if (!nav || !nav.water || !nav.water.nodeCount && !nav.water.nodeX) throw new Error('no water graph in nav');
-    const places = PLACES[ctx.city.id] || PLACES.spb;
-    S.net = new WaterNet(nav.water, { names: nav.names, waterLevel: (water && water.level) ?? -2.6, curb: 0.15 });
-    const toWorld = (lat, lon) => ctx.city.toWorld(lat, lon);
-    const set = buildRoutes(S.net, places, toWorld);
-    S.failed = set.failed;
-    if (set.failed.length) console.warn('[boats] routes not built:', set.failed.join(', '));
-    // the hydrofoils' way out to the west
-    let meteor = null;
-    if (places.meteor) {
-      const a = toWorld(places.meteor.pier[0], places.meteor.pier[1]);
-      const b = toWorld(places.meteor.west[0], places.meteor.west[1]);
-      const ok = (e) => S.net.navigable(e) && S.net.width(e) >= 90;
-      const ha = S.net.nearest(a.x, a.z, 400, ok), hb = S.net.nearest(b.x, b.z, 600, ok);
-      if (ha && hb) {
-        const pa = S.net.pointAt(ha.e, ha.s), pb = S.net.pointAt(hb.e, hb.s);
-        const r = S.net.buildRoute([pa, pb], { closed: false, ok, lane: (e, w) => laneFor(w), id: 'meteor', step: 2 });
-        if (r) meteor = { id: 'meteor', label: 'Метеор', route: r, types: ['meteor'], weights: [1], weight: 0, night: false, def: { types: ['meteor'] } };
-      }
-    }
-    S.meteor = meteor;
-
-    // vessel models and bridges, both in workers
-    const urls = chunkKeys(ctx, set.routes.concat(meteor ? [meteor] : [])).map((k) => ctx.city.chunkUrl(k));
-    const pBridges = ctx.workers.call('boats.bridges', { urls });
-    const pModels = ctx.workers.call('boats.models', {});
-    const track = (p, label) => (ctx.engine && ctx.engine.busy ? ctx.engine.busy.track(p, label) : p);
-    const [br, models] = await Promise.all([track(pBridges, 'boats: bridges'), track(pModels, 'boats: models')]);
-    S.net.addBridges(br.bridges || []);
-    if (br.failed) console.warn(`[boats] ${br.failed} chunk files with bridges failed to load`);
-    for (const e of set.routes) {
-      // refreshTypes is in routes.js: types that fit under every bridge
-      const { refreshTypes } = await import('./boats/routes.js');
-      refreshTypes(e);
-    }
-    if (meteor) meteor.route.updateCrossings();
-    S.routes = set.routes;
-    const shore = water && water.shoreDistanceAt ? (x, z) => water.shoreDistanceAt(x, z) : null;
-    const { landings, calls } = buildLandings(S.net, S.routes, places, toWorld, shore);
-    S.landings = landings;
-    const stations = flotillaStations(S.net, water, places.flotilla);
-    let foilAt = 600;
-    if (meteor) {
-      for (const c of meteor.route.crossings) if (/Благовещенский/.test(c.name)) foilAt = c.s + 180;
-    }
-    S.moored = mooredShips(ctx, S.net, S.routes, places);
-    const obstacles = landings.map((L) => ({ x: L.x, z: L.z, hx: L.hx, hz: L.hz, length: L.length, beam: L.beam, landing: L }));
-    for (const m of S.moored) obstacles.push({ x: m.x, z: m.z, hx: m.hx, hz: m.hz, length: m.t.length, beam: m.t.beam, landing: null });
-    S.sim = new BoatSim({
-      routes: S.routes,
-      stops: calls,
-      seed: 7,
-      obstacles,
-      stations,
-      meteor,
-      meteorFoilAt: foilAt,
-      water: {
-        heightAt: water && water.heightAt ? (x, z) => water.heightAt(x, z) : null,
-        addWake: water && water.addWake ? (x, z, o) => water.addWake(x, z, o) : null,
-      },
-    });
-    const capacity = 260 + landings.length + S.moored.length + stations.length;
-    S.batch = new BoatBatch(ctx, models, { capacity, names: BOAT_NAMES });
-    S.models = models;
-    S.sim.onAdd = (b) => {
-      b.inst = S.batch.add(b.t.id, 1);
-      b.lod = 1;
-      b.rideSeat = models[b.t.id][0].rideSeat || 0;
-    };
-    S.sim.onRemove = (b) => {
-      if (b.inst >= 0) S.batch.remove(b.inst);
-      b.inst = -1;
-      const h = S.loops.get(b);
-      if (h) {
-        h.stop(0.5);
-        S.loops.delete(b);
-      }
-    };
-    // static: pontoons and moored ships
-    for (const L of landings) {
-      const t = TYPES[L.type];
-      const id = S.batch.add(t.id, 0);
-      const yaw = Math.atan2(-L.hx, -L.hz);
-      // the pontoon model has its water side at +X: turn it so +X points to the water
-      const sx = -L.hz, sz = L.hx; // right of the long axis
-      const flip = sx * L.nx + sz * L.nz < 0;
-      const hue = [0x1d3f8a, 0xb3262a, 0x1d6a4a, 0xf2f1ec, 0x22314d][Math.abs(hashKey(L.key)) % 5];
-      S.statics.push({ id, t, x: L.x, z: L.z, yaw: flip ? yaw + Math.PI : yaw, look: { hull: 0x2a2e33, band: hue, name: 0, seed: hashKey(L.key) & 1023, bits: BITS.NAV | BITS.BULBS, occupancy: 0 }, L });
-    }
-    for (const m of S.moored) {
-      m.inst = S.batch.add(m.t.id, 0);
-      S.statics.push({ id: m.inst, t: m.t, x: m.x, z: m.z, yaw: Math.atan2(-m.hx, -m.hz), look: { hull: 0xf4f4f0, band: 0x1d3f8a, name: 0, seed: hashKey(m.label) & 1023, bits: BITS.NAV | BITS.SALOON | BITS.BULBS, occupancy: 0 }, m });
-    }
-    S.rideObj = new Object3D();
-    S.rideObj.matrixAutoUpdate = false;
-    S.rideObj.name = 'boat-ride';
-    S.offs.push(ctx.events.on('player:teleport', (e) => {
-      // a jump to another place fills the water around at once; a step ashore from a boat does not
-      if (!e || !S.lastP || Math.hypot(e.x - S.lastP.x, e.z - S.lastP.z) > 300) S.warm = true;
-    }));
-    S.offs.push(ctx.events.on('player:detach', (e) => {
-      if (e && e.object === S.rideObj) endRide(ctx, false);
-    }));
-    S.offs.push(ctx.events.on('settings:changed', () => {}));
-    // the interact key: board or leave a boat (ui.js claimInteract, else our own key handler)
-    const onInteract = () => interact(ctx);
-    if (ctx.ui && ctx.ui.claimInteract) S.offs.push(ctx.ui.claimInteract(onInteract));
-    else if (ctx.input && ctx.input.onAction) S.offs.push(ctx.input.onAction('interact', onInteract));
-    if (ctx.ui && ctx.ui.describeAction) ctx.ui.describeAction('interact', 'Сесть на теплоход у причала и сойти с него', 'Город');
-    S.ready = true;
-    ctx.world.boats = api;
-  },
-
-  update(dt, ctx) {
-    if (!S.ready) return;
-    const t0 = performance.now();
-    const env = ctx.env;
-    const hours = env.time ?? 12;
-    const doy = env.dayOfYear ?? 180;
-    const wind = env.windSpeed ?? (env.wind ? Math.hypot(env.wind.x, env.wind.z) : 0);
-    const weather = weatherFactor({ rain: env.rain || 0, wind, fog: env.fogAmount || 0, sun: env.night < 0.2 && (env.cloudCover ?? 0.5) < 0.3 ? 1 : 0 });
-    const p = ctx.player.position;
-    ctx.camera.getWorldDirection(_dir);
-    const radius = setting(ctx, 'boats.distance', 1200);
-    const density = setting(ctx, 'boats.density', 1);
-    const detail = setting(ctx, 'boats.detail', 180);
-    const water = ctx.world.water;
-    // the landings near the player get a boat calling
-    S.lastService -= dt;
-    if (S.lastService <= 0) {
-      S.lastService = 1;
-      serviceLandings(ctx, p);
-    }
-    const frozen = water && water.frozenAt ? water.frozenAt(p.x, p.z) : false;
-    S.sim.update(Math.min(dt, 0.25), {
-      hours,
-      doy,
-      weather,
-      wind,
-      px: p.x,
-      pz: p.z,
-      fx: _dir.x,
-      fz: _dir.z,
-      radius,
-      density: frozen ? 0 : density,
-      warm: S.warm,
-    });
-    S.warm = false;
-    S.lastP = S.lastP || { x: 0, z: 0 };
-    S.lastP.x = p.x;
-    S.lastP.z = p.z;
-    // draw
-    const B = S.batch;
-    const r2 = radius * radius;
-    B.glowBegin();
-    const night = env.night || 0;
-    for (const b of S.sim.boats) {
-      if (b.inst < 0) continue;
-      const dx = b.x - p.x, dz = b.z - p.z;
-      const d2 = dx * dx + dz * dz;
-      const vis = d2 < r2 * 1.1;
-      B.setVisible(b.inst, vis);
-      if (!vis) continue;
-      const big = b.t.length > 25 ? 1.8 : 1;
-      B.setLod(b.inst, d2 < detail * detail * big * big || b.ridden ? 0 : 1);
-      B.set(b.inst, b.x, b.y, b.z, b.yaw, b.pitch, b.roll, lookOf(b, env, hours, doy, weather));
-      if (night > 0.08) {
-        compose(b, _m);
-        B.glowAdd(b.t.id, _m, 3, b.t.id === 'moika' ? 4 : 3, 1);
-      }
-    }
-    // pontoons and moored ships: float on the waves
-    const month = monthOfDoy(doy);
-    for (const s of S.statics) {
-      const dx = s.x - p.x, dz = s.z - p.z;
-      const d2 = dx * dx + dz * dz;
-      const present = !s.m || !s.m.months || s.m.months.includes(month);
-      const season = s.L ? inSeason(s.L.kind === 'neva' ? 'river' : 'canal', doy) || s.L.kind === 'neva' : true;
-      const vis = present && season && d2 < r2 * 1.5;
-      B.setVisible(s.id, vis);
-      if (!vis) continue;
-      const y = (water && water.heightAt ? water.heightAt(s.x, s.z) : -2.6) - (s.t.id === 'pontoon' || s.t.id === 'stage' ? 0.1 : 0);
-      const roll = water && water.heightAt ? Math.sin(env.uniforms.uTime.value * 0.9 + s.x * 0.1) * 0.006 * s.t.roll * 5 : 0;
-      B.set(s.id, s.x, y, s.z, s.yaw, 0, roll, (s.look.bits = night > 0.1 ? BITS.NAV | BITS.SALOON | BITS.BULBS : BITS.NAV, s.look));
-      B.setLod(s.id, d2 < detail * detail * 2.5 ? 0 : 1);
-      if (night > 0.08) {
-        _e.set(0, s.yaw, 0, 'YXZ');
-        _q.setFromEuler(_e);
-        _m.compose(_v.set(s.x, y, s.z), _q, new Vector3(1, 1, 1));
-        B.glowAdd(s.t.id, _m, 3, 4, 0.8);
-      }
-    }
-    B.glowEnd(night, ctx.renderer && ctx.renderer.domElement ? ctx.renderer.domElement.height : 720);
-    updateRide(ctx, dt);
-    updateHint(ctx, p);
-    updateSound(ctx, p);
-    S.updateMs = S.updateMs * 0.9 + (performance.now() - t0) * 0.1;
-  },
-
-  dispose() {
-    const ctx = S.ctx;
-    if (S.riding && ctx && ctx.player) ctx.player.detach();
-    for (const off of S.offs) if (typeof off === 'function') off();
-    S.offs = [];
-    for (const h of S.loops.values()) h.stop(0.1);
-    S.loops.clear();
-    if (S.batch) S.batch.dispose();
-    S.batch = null;
-    S.sim = null;
-    S.ready = false;
-    if (ctx && ctx.world.boats === api) ctx.world.boats = null;
-  },
-};
 
 function hashKey(s) {
   let h = 2166136261;
@@ -461,38 +149,428 @@ function monthOfDoy(doy) {
   return m;
 }
 
-/* ------------------------------------------------------------------------------------------------ trip */
+/** A transform for the batch, the lamps and the ride object. */
+function compose(b, out) {
+  _e.set(b.pitch, b.yaw, -b.roll, 'YXZ');
+  _q.setFromEuler(_e);
+  _v.set(b.x, b.y, b.z);
+  return out.compose(_v, _q, ONE);
+}
 
-/** Boats call at the landings the player is near (so a trip can start there). */
-function serviceLandings(ctx, p) {
-  const sim = S.sim;
-  sim.service.clear();
-  for (const L of S.landings) {
-    if (Math.hypot(L.x - p.x, L.z - p.z) < 140) sim.service.add(L.key);
+/* -------------------------------------------------------------------------------------------- loading */
+
+/** The shore field of the water, one channel, for the part of the city the routes run through. */
+async function shoreField(ctx, tiles) {
+  const water = ctx.world.water;
+  const f = water && water.fieldReady ? await water.fieldReady : null;
+  if (!f || !tiles.length) return null;
+  const T = ctx.city.tileSize;
+  let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
+  for (const [i, j] of tiles) {
+    i0 = Math.min(i0, i);
+    i1 = Math.max(i1, i);
+    j0 = Math.min(j0, j);
+    j1 = Math.max(j1, j);
   }
-  if (!sim.service.size) return;
-  for (const b of sim.boats) {
-    if (b.mode !== MODE.RUN || !b.r || b.ridden) continue;
-    if (!['fontanka', 'moika', 'neva', 'banquet', 'taxi', 'launch'].includes(b.t.id)) continue;
-    const list = sim.stops[b.r.id];
-    if (!list) continue;
-    for (const c of list) {
-      if (!sim.service.has(c.landing.key)) continue;
-      const ahead = b.r.route.wrap(c.s - b.s);
-      if (ahead > 60 + b.t.length && ahead < 1500 && (!b.stop || b.r.route.wrap(b.stop.s - b.s) > ahead)) b.stop = c;
+  const x0 = Math.max(0, Math.floor((i0 * T - f.minE) / f.pixel));
+  const x1 = Math.min(f.width, Math.ceil(((i1 + 1) * T - f.minE) / f.pixel));
+  const y0 = Math.max(0, Math.floor((f.maxN - (j1 + 1) * T) / f.pixel));
+  const y1 = Math.min(f.height, Math.ceil((f.maxN - j0 * T) / f.pixel));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w <= 0 || h <= 0) return null;
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0, a = y * w, b = ((y + y0) * f.width + x0) * 2; x < w; x++, a++, b += 2) data[a] = f.data[b];
+  return { data, width: w, height: h, minE: f.minE + x0 * f.pixel, maxN: f.maxN - y0 * f.pixel, pixel: f.pixel };
+}
+
+/** The water graph; on a slow machine `nav` is still loading when the systems after it start. */
+async function waterGraph(ctx, my) {
+  for (let k = 0; k < 600 && !my.dead; k++) {
+    const nav = ctx.world.nav;
+    if (nav && nav.water && (nav.water.nodeCount || nav.water.nodeX)) return nav;
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  throw new Error('no water graph in nav');
+}
+
+/** How the workers take the two long tasks of the start: after the tiles of the city, and with time to finish. */
+const TASK = { priority: -5, timeout: 300000 };
+
+/** Survey the water and build the models in the workers, then put the boats on it. */
+async function load(ctx, my) {
+  const city = ctx.city;
+  const places = PLACES[city.id];
+  const nav = await waterGraph(ctx, my);
+  if (my.dead) return;
+  const water = ctx.world.water;
+  my.net = new WaterNet(nav.water, { names: nav.names, waterLevel: (water && water.level) ?? LEVEL, curb: 0.15 });
+  const input = fairwayInput(my.net, places, (lat, lon) => city.toWorld(lat, lon), { tileSize: city.tileSize });
+  if (input.failed.length) console.warn('[boats] routes not laid:', input.failed.join(', '));
+  const urls = {};
+  for (const [i, j] of input.tiles) {
+    const k = city.chunkKeyOf(i, j);
+    if (!urls[k] && city.hasChunk(k)) urls[k] = city.chunkUrl(k);
+  }
+  const field = await shoreField(ctx, input.tiles);
+  if (my.dead) return;
+  const [res, models] = await Promise.all([
+    ctx.workers.call('boats.fairway', { input, places, urls, chunkTiles: city.chunkTiles, tileSize: city.tileSize, curb: 0.15, waterLevel: my.net.waterLevel ?? LEVEL, field }, TASK),
+    ctx.workers.call('boats.models', {}, TASK),
+  ]);
+  if (my.dead) return;
+  if (res.failed.length) console.warn(`[boats] ${res.failed.length} chunk files could not be read for the lanes`);
+  my.plan = res.plan;
+  my.survey = { tiles: res.tiles, ms: res.ms };
+  const lanes = makeLanes(res.plan, input, places);
+  nameLandings(res.plan, lanes);
+  my.landings = res.plan.landings;
+  my.sim = new BoatSim({
+    lanes,
+    landings: res.plan.landings,
+    calls: res.plan.calls,
+    links: res.links,
+    km: waterwayPoints(my.net),
+    seed: 7,
+    water: {
+      isWater: water && water.isWater ? (x, z) => water.isWater(x, z) : null,
+      heightAt: water && water.heightAt ? (x, z) => water.heightAt(x, z) : null,
+      addWake: water && water.addWake ? (x, z, o) => water.addWake(x, z, o) : null,
+    },
+  });
+  my.models = models;
+  my.batch = new BoatBatch(ctx, models, { capacity: 420 + my.landings.length, names: BOAT_NAMES });
+  my.spray = new Spray(ctx);
+  my.sim.onAdd = (b) => {
+    b.inst = my.batch.add(b.t.id, 2);
+    b.rideSeat = models[b.t.id][0].rideSeat || 0;
+  };
+  my.sim.onRemove = (b) => {
+    if (b.inst >= 0) my.batch.remove(b.inst);
+    b.inst = -1;
+    const h = my.loops.get(b);
+    if (h) {
+      h.stop(0.5);
+      my.loops.delete(b);
     }
+  };
+  addStatics(my, res.plan);
+  my.warm = true;
+  my.ready = true;
+  ctx.events.emit('boats:ready', {});
+}
+
+/** Where a waterway is said to be («на Фонтанке»). */
+const ON = { Фонтанка: 'на Фонтанке', Мойка: 'на Мойке', 'Крюков канал': 'на Крюковом канале', 'канал Грибоедова': 'на канале Грибоедова' };
+
+/** A landing without a name of its own is known by the bridge next to it. */
+function nameLandings(plan, lanes) {
+  for (const l of plan.landings) {
+    const m = /^Причал: (.+)$/.exec(l.label);
+    if (!m) continue;
+    let best = '';
+    let bd = 260;
+    for (const r of Object.values(lanes)) {
+      const L = r.lane;
+      for (const c of L.crossings) {
+        if (!c.name) continue;
+        const i = L.index(c.s0);
+        if (L.names[L.name[i]] !== m[1]) continue;
+        const d = Math.hypot(L.x[i] - l.x, L.z[i] - l.z);
+        if (d < bd) (bd = d), (best = c.name);
+      }
+    }
+    l.label = `Причал ${ON[m[1]] || m[1]}${best ? `, ${best}` : ''}`;
   }
 }
 
-/** The boat waiting at a landing nearest to the player, within reach of its gangway. */
-function boardable(p) {
-  let best = null, bd = 30;
-  for (const b of S.sim.boats) {
-    if (b.mode !== MODE.MOORED || !S.models[b.t.id][0].ride) continue;
-    const d = Math.hypot(b.x - p.x, b.z - p.z) - b.t.length * 0.3;
-    if (d < bd) (bd = d), (best = b);
+/** Pontoons, the pier of the hydrofoils and the ships that do not move (life.md 8.5). */
+function addStatics(my, plan) {
+  const put = (t, x, z, hx, hz, look, more) => {
+    my.statics.push({ id: my.batch.add(t.id, 2), t, x, z, yaw: Math.atan2(-hx, -hz), phase: (hashKey(`${Math.round(x)},${Math.round(z)}`) % 628) / 100, look: { hull: 0xf4f4f0, band: 0x1d3f8a, name: 0, seed: 0, bits: BITS.NAV, occupancy: 0, ...look }, months: null, landing: null, float: t.pontoon ? 0.2 : 0.35, ...more });
+  };
+  for (const l of plan.landings) {
+    const h = hashKey(l.key);
+    put(TYPES[l.type], l.x, l.z, l.hx, l.hz, { band: HUES[h % HUES.length], seed: h & 1023 }, { landing: l, season: l.kind === 'neva' ? 'river' : 'canal' });
   }
-  return best;
+  for (const m of plan.moored) {
+    if (m.key === 'meteor-pier') {
+      // the pontoon between the wall and the foils
+      const t = TYPES.pontoon;
+      const w = m.quay;
+      if (!w) continue;
+      const d = w.gap - 0.35 - t.beam / 2;
+      // its water side (+x, right of the heading) to the river
+      const f = -m.hz * w.nx + m.hx * w.nz > 0 ? 1 : -1;
+      put(t, w.x + w.nx * d, w.z + w.nz * d, m.hx * f, m.hz * f, { band: 0x1f5fa8, seed: 77 }, { season: 'meteor', pier: true });
+      continue;
+    }
+    const h = hashKey(m.key);
+    put(TYPES[m.type], m.x, m.z, m.hx, m.hz, { band: m.type === 'restaurant' ? 0x1d6a4a : 0x1d3f8a, name: h % 24, seed: h & 1023 }, { months: m.months });
+  }
+}
+
+/** The guide comes aboard with the first passenger. */
+async function hireGuide(ctx, my) {
+  const water = ctx.world.water;
+  if (!my.guide) {
+    const list = await sights(ctx);
+    if (!my.guide) my.guide = new Guide(list, water && water.isWater ? (x, z) => water.isWater(x, z) : null);
+  }
+  my.guide.start();
+}
+
+/** The landmarks the guide can name: where they stand by the models, what they are by landmarks-info.json. */
+async function sights(ctx) {
+  const L = ctx.world.landmarks;
+  let info = null;
+  try {
+    info = await ctx.city.fetchJson('landmarks-info.json');
+  } catch {
+    return [];
+  }
+  const at = new Map((ctx.city.landmarks || []).map((l) => [l.id, l]));
+  const out = [];
+  for (const id in info) {
+    const m = L && L.get ? L.get(id) : null;
+    const c = at.get(id);
+    let x, z;
+    if (m) ({ x, z } = m);
+    else if (c && c.lat) ({ x, z } = ctx.city.toWorld(c.lat, c.lon));
+    else continue;
+    out.push({ id, x, z, radius: m ? m.radius || 20 : 30, height: m ? m.height || 15 : 20, name: info[id].name, year: info[id].year, architect: info[id].architect });
+  }
+  return out;
+}
+
+/* --------------------------------------------------------------------------------------------- system */
+
+const system = {
+  id: 'boats',
+  deps: ['tiles', 'nav', 'water'],
+
+  async init(ctx) {
+    S = fresh();
+    const my = S;
+    my.ctx = ctx;
+    defineSettings(ctx.settings);
+    if (!PLACES[ctx.city.id]) return;
+    my.rideObj = new Object3D();
+    my.rideObj.matrixAutoUpdate = false;
+    my.rideObj.name = 'boat-ride';
+    my.offs.push(ctx.events.on('player:teleport', (e) => {
+      // a jump to another place fills the water around at once; a step ashore from a boat does not
+      if (!e || !my.last.set || Math.hypot(e.x - my.last.x, e.z - my.last.z) > 250) my.warm = true;
+    }));
+    my.offs.push(ctx.events.on('player:detach', (e) => {
+      if (e && e.object === my.rideObj && my.riding) endRide(ctx, false);
+    }));
+    const onInteract = () => interact(ctx);
+    if (ctx.ui && ctx.ui.claimInteract) my.offs.push(ctx.ui.claimInteract(onInteract));
+    else if (ctx.input && ctx.input.onAction) my.offs.push(ctx.input.onAction('interact', onInteract));
+    if (ctx.ui && ctx.ui.describeAction) ctx.ui.describeAction('interact', 'Сесть на теплоход у причала и сойти с него', 'Город');
+    ctx.world.boats = api;
+    // the city does not wait for the boats
+    const p = load(ctx, my).catch((err) => {
+      console.error('[boats] not started:', err);
+    });
+    my.loaded = p;
+    if (ctx.engine && ctx.engine.busy) ctx.engine.busy.track(p, 'boats');
+  },
+
+  update(dt, ctx) {
+    if (!S.ready) return;
+    const t0 = performance.now();
+    const env = ctx.env;
+    const p = ctx.player.position;
+    const q = S.q;
+    query(ctx, q, dt, p);
+    S.serviceT -= dt;
+    if (S.serviceT <= 0) {
+      S.serviceT = 1;
+      serviceLandings(q, p);
+    }
+    S.sim.update(Math.min(dt, 0.25), q);
+    S.warm = false;
+    const t1 = performance.now();
+    S.simMs = (S.simMs || 0) * 0.95 + (t1 - t0) * 0.05;
+    draw(ctx, dt, env, p, q);
+    updateRide(ctx, dt);
+    updateHint(ctx, dt, p);
+    updateSound(ctx, p);
+    S.updateMs = S.updateMs * 0.95 + (performance.now() - t0) * 0.05;
+  },
+
+  dispose() {
+    const ctx = S.ctx;
+    S.dead = true;
+    if (S.riding && ctx && ctx.player) ctx.player.detach();
+    for (const off of S.offs) if (typeof off === 'function') off();
+    for (const h of S.loops.values()) h.stop(0.1);
+    if (ctx && ctx.world.tiles && ctx.world.tiles.query) for (const id of S.solids) ctx.world.tiles.query.removeSolids(id);
+    if (S.batch) S.batch.dispose();
+    if (S.spray) S.spray.dispose();
+    if (ctx && ctx.world.boats === api) ctx.world.boats = null;
+    S = fresh();
+  },
+};
+
+/** What the traffic has to know about this moment. */
+function query(ctx, q, dt, p) {
+  const env = ctx.env;
+  const hours = env.time ?? 12;
+  // how fast the clock runs, and whether it was set to another hour
+  if (S.hours >= 0 && dt > 0) {
+    const d = ((hours - S.hours + 36) % 24) - 12;
+    if (Math.abs(d) > 0.2 || (S.doy !== undefined && S.doy !== env.dayOfYear)) S.warm = true;
+    else S.rate += (Math.max(1, Math.min(600, (d * 3600) / dt)) - S.rate) * Math.min(1, dt * 2);
+  }
+  S.hours = hours;
+  S.doy = env.dayOfYear;
+  ctx.camera.getWorldDirection(_dir);
+  const water = ctx.world.water;
+  const wind = env.windSpeed ?? (env.wind ? Math.hypot(env.wind.x || 0, env.wind.z || 0) : 0);
+  q.hours = hours;
+  q.doy = env.dayOfYear ?? 180;
+  q.wind = wind;
+  q.weather = weatherFactor({ rain: env.rain || 0, wind, fog: env.fogAmount || 0, sun: env.night < 0.2 && (env.cloudCover ?? 0.5) < 0.3 ? 1 : 0 });
+  q.px = p.x;
+  q.pz = p.z;
+  q.eye = ctx.camera.position.y - LEVEL;
+  q.fx = _dir.x;
+  q.fz = _dir.z;
+  q.radius = setting(ctx, 'boats.distance', 1200);
+  q.density = water && water.frozenAt && water.frozenAt(p.x, p.z) ? 0 : setting(ctx, 'boats.density', 1);
+  q.rate = S.rate;
+  q.warm = S.warm;
+  S.last.x = p.x;
+  S.last.z = p.z;
+  S.last.set = true;
+}
+
+/** Light bits of a vessel. */
+function lights(t, night, rain) {
+  let bits = BITS.NAV;
+  if (night > 0.1 || rain > 0.5) bits |= BITS.SALOON;
+  if (night > 0.1 && FESTIVE.has(t.id)) bits |= BITS.BULBS;
+  return bits;
+}
+
+function draw(ctx, dt, env, p, q) {
+  const B = S.batch;
+  const water = ctx.world.water;
+  const night = env.night || 0;
+  const rain = env.rain || 0;
+  const r2 = q.radius * q.radius * 1.15;
+  // the camera, not the feet: from a bridge or the air what counts is the eye
+  const c = ctx.camera.position;
+  const detail = setting(ctx, 'boats.detail', 42);
+  // blankets are given out when it is not warm on the water (life.md 8.1): evenings, spring and autumn, wind
+  const warm = q.doy > 165 && q.doy < 235;
+  const cold = !warm || q.hours > 20.5 || q.hours < 9 || q.wind > 6 || rain > 0.1 ? BITS.COLD : 0;
+  const height = ctx.renderer && ctx.renderer.domElement ? ctx.renderer.domElement.height : 720;
+  const level = (t, d2) => {
+    const n = detail * (t.length > 25 ? 1.7 : t.length < 12 ? 0.8 : 1);
+    return d2 < n * n ? 0 : d2 < n * n * 16 ? 1 : 2;
+  };
+  B.glowBegin();
+  for (const b of S.sim.boats) {
+    if (b.inst < 0) continue;
+    const dx = b.x - c.x, dz = b.z - c.z;
+    const d2 = dx * dx + dz * dz;
+    const vis = d2 < r2 * (b.t.length > 60 ? 2 : 1);
+    B.setVisible(b.inst, vis);
+    if (!vis) continue;
+    // (a boat keeps its level until it is a little past the border)
+    const was = B.inst.get(b.inst).lod;
+    let lod = level(b.t, d2);
+    if (lod > was) lod = level(b.t, d2 * 0.85);
+    B.setLod(b.inst, b.ridden ? 0 : lod);
+    const L = b.look;
+    L.bits = lights(b.t, night, rain) | cold;
+    L.hiddenSeat = b.ridden ? b.rideSeat || 0 : 0;
+    B.set(b.inst, b.x, b.y, b.z, b.yaw, b.pitch, b.roll, L);
+    if (night > 0.08) B.glowAdd(b.t.id, compose(b, _m), 3, lod === 0 ? 1 : 3, 1);
+    S.spray.emit(dt, b, c.x, c.z);
+  }
+  // pontoons and ships that do not move ride on the waves
+  const month = monthOfDoy(q.doy);
+  const time = env.uniforms && env.uniforms.uTime ? env.uniforms.uTime.value : 0;
+  const crowd = Math.min(1, hourFactor(q.hours) * 1.15) * q.weather;
+  for (const s of S.statics) {
+    const dx = s.x - c.x, dz = s.z - c.z;
+    const d2 = dx * dx + dz * dz;
+    const there = (!s.months || s.months.includes(month)) && (!s.season || s.season === 'river' || inSeason(s.season, q.doy));
+    if (s.landing) solid(ctx, s, there && d2 < 160 * 160);
+    const vis = there && d2 < r2 * 1.5;
+    B.setVisible(s.id, vis);
+    if (!vis) continue;
+    const y = LEVEL + ((water && water.heightAt ? water.heightAt(s.x, s.z) : LEVEL) - LEVEL) * s.float;
+    const roll = Math.sin(time * 0.9 + s.phase) * 0.004 * (s.t.roll ?? 0.3);
+    const L = s.look;
+    L.bits = lights(s.t, night, rain);
+    if (s.landing) L.occupancy = (s.landing.people ?? 0.35) * crowd;
+    else if (s.pier) L.occupancy = 0.5 * crowd;
+    else L.occupancy = q.hours > 11 && q.hours < 23.9 ? 0.55 : 0;
+    const was = B.inst.get(s.id).lod;
+    let lod = level(s.t, d2);
+    if (lod > was) lod = level(s.t, d2 * 0.85);
+    B.setLod(s.id, lod);
+    B.set(s.id, s.x, y, s.z, s.yaw, 0, roll, L);
+    if (night > 0.08) {
+      _e.set(0, s.yaw, -roll, 'YXZ');
+      _m.compose(_v.set(s.x, y, s.z), _q.setFromEuler(_e), ONE);
+      B.glowAdd(s.t.id, _m, 3, lod === 0 ? 1 : 4, 0.8);
+    }
+  }
+  B.glowEnd(night, height);
+  S.spray.update(dt, height);
+}
+
+/** The deck of a pontoon can be walked on while it is there. */
+function solid(ctx, s, on) {
+  const store = ctx.world.tiles && ctx.world.tiles.query;
+  if (!store || !store.addSolids) return;
+  const id = `boats:${s.landing.key}`;
+  const has = S.solids.has(id);
+  if (on === has) return;
+  if (on) {
+    const g = s.solids || (s.solids = pontoonSolids(s.landing, LEVEL));
+    store.addSolids(id, s.x, s.z, g.segs, g.segGrid, g.tris, g.triGrid);
+    S.solids.add(id);
+  } else {
+    store.removeSolids(id);
+    S.solids.delete(id);
+  }
+}
+
+/* ----------------------------------------------------------------------------------------------- trip */
+
+/** The landing the player stands at (on the pontoon or on the steps to it). */
+function landingAt(p, m = 7) {
+  for (const l of S.landings) if (Math.abs(l.x - p.x) < 40 && Math.abs(l.z - p.z) < 40 && onPontoon(l, p.x, p.z, m)) return l;
+  return null;
+}
+
+/** A boat comes to the landing the player is at. */
+function serviceLandings(q, p) {
+  const sim = S.sim;
+  sim.service.clear();
+  if (S.riding) return;
+  const l = landingAt(p, 14);
+  if (!l || q.density <= 0) return;
+  if (!inSeason(l.kind === 'neva' ? 'river' : 'canal', q.doy) || q.hours < 9.5 || q.hours > 23) return;
+  sim.service.add(l.key);
+  sim.serve(l, q);
+}
+
+/** The boat lying at the landing where the player stands. */
+function boardable(p) {
+  if (S.riding) return null;
+  const l = landingAt(p);
+  if (!l || !l.reserved) return null;
+  for (const b of S.sim.boats) if (b.id === l.reserved && b.mode === MODE.MOORED && S.models[b.t.id][0].ride) return b;
+  return null;
 }
 
 function interact(ctx) {
@@ -502,21 +580,20 @@ function interact(ctx) {
     return true;
   }
   const b = boardable(ctx.player.position);
-  if (!b) return false;
-  return board(ctx, b);
+  return b ? board(ctx, b) : false;
 }
+
+const nameOf = (b) => BOAT_NAMES[b.look.name] || '';
 
 function board(ctx, b) {
   b = b || boardable(ctx.player.position);
   if (!b || !ctx.player || !ctx.player.attachTo) return false;
-  const model = S.models[b.t.id][0];
-  if (!model.ride) return false;
+  if (!S.models[b.t.id][0].ride) return false;
   S.riding = b;
   b.ridden = true;
-  b.hold = false;
-  S.boardedAt = b.stop;
-  S.leaveAtStop = true;
-  // start the seat where the player stands (in the boat's frame) and slide onto it
+  S.trip = { way: b.way, home: b.call ? b.call.landing : null, away: false, want: null, ending: false, lies: 0 };
+  hireGuide(ctx, S);
+  // from where the player stands (in the boat's frame) onto the seat
   compose(b, _m);
   S.rideObj.matrix.copy(_m);
   S.rideObj.matrixWorld.copy(_m);
@@ -526,41 +603,52 @@ function board(ctx, b) {
   S.rideFrom = { x: _v.x, y: _v.y, z: _v.z };
   S.rideT = 0;
   ctx.player.attachTo(S.rideObj, { x: _v.x, y: _v.y, z: _v.z }, { turn: true });
-  // a boat with the player waits a little longer at the landing
-  b.wait = Math.max(b.wait, 12);
-  if (ctx.ui && ctx.ui.toast) ctx.ui.toast(`Вы на борту «${BOAT_NAMES[b.look.name] || ''}». E — сойти на ближайшем причале`, { id: 'boat', ms: 5000 });
+  if (b.mode === MODE.MOORED) b.timer = Math.max(b.timer, 8);
+  toast(ctx, `Вы на борту «${nameOf(b)}». ${b.r ? b.r.label : ''}`, 'boat', 7000);
   ctx.events.emit('boats:board', { boat: b });
   return true;
 }
 
+function toast(ctx, text, id, ms) {
+  if (ctx.ui && ctx.ui.toast) ctx.ui.toast(text, { id, ms });
+}
+
+/** Ask to be put ashore: now at a landing, else at the next one. */
 function leave(ctx) {
   const b = S.riding;
   if (!b) return;
-  if (b.mode === MODE.MOORED) {
+  if (b.mode === MODE.MOORED && b.call) {
     endRide(ctx, true);
     return;
   }
-  S.leaveAtStop = true;
-  S.wantLeave = true;
-  if (ctx.ui && ctx.ui.toast) ctx.ui.toast('Сойдём на следующем причале', { id: 'boat', ms: 3000 });
+  const n = S.sim.stopNext(b);
+  if (!n) {
+    toast(ctx, 'Здесь сойти негде: до ближайшего причала далеко', 'boat', 3000);
+    return;
+  }
+  S.trip.want = n.landing;
+  toast(ctx, `Сойдём на следующем причале. ${n.landing.label}`, 'boat', 4000);
 }
 
-/** End the ride; `land`: put the player ashore by the landing. */
+/** End the ride; `land`: put the player ashore on the pontoon. */
 function endRide(ctx, land) {
   const b = S.riding;
   S.riding = null;
-  S.wantLeave = false;
+  S.trip = null;
+  S.hint = '';
   if (!b) return;
   b.ridden = false;
-  if (land && ctx.player.attachment && ctx.player.attachment.object === S.rideObj) {
-    const L = b.stop && b.stop.landing;
+  const a = ctx.player.attachment;
+  if (land && a && a.object === S.rideObj) {
+    const l = b.call && b.call.landing;
     ctx.player.detach();
-    if (L) {
-      // ashore: up the descent behind the pontoon
-      const x = L.x - L.nx * (L.beam / 2 + 4.5), z = L.z - L.nz * (L.beam / 2 + 4.5);
-      // facing the water, to see the boat go (teleport takes compass degrees)
-      ctx.player.teleport({ x, z, yaw: (Math.atan2(L.nx, -L.nz) * 180) / Math.PI });
+    if (l) {
+      // on the pontoon by the steps, facing the water, to see the boat go (teleport takes compass degrees)
+      const back = Math.min(l.step.sh, l.length / 2 - 2);
+      const x = l.x - l.hx * back - l.nx * 0.2, z = l.z - l.hz * back - l.nz * 0.2;
+      ctx.player.teleport({ x, y: LEVEL + 0.56, z, mode: 'walk', yaw: (Math.atan2(l.nx, -l.nz) * 180) / Math.PI, pitch: 0 });
     }
+    if (b.mode === MODE.MOORED) b.timer = Math.max(b.timer, 6);
   }
   ctx.events.emit('boats:leave', { boat: b });
 }
@@ -568,82 +656,149 @@ function endRide(ctx, land) {
 function updateRide(ctx, dt) {
   const b = S.riding;
   if (!b) return;
-  if (b.dead || !S.sim.boats.includes(b)) {
+  const a = ctx.player.attachment;
+  if (b.dead || b.inst < 0) {
     endRide(ctx, false);
-    if (ctx.player.attachment && ctx.player.attachment.object === S.rideObj) ctx.player.detach();
+    if (a && a.object === S.rideObj) ctx.player.detach();
     return;
   }
   compose(b, S.rideObj.matrix);
   S.rideObj.matrixWorld.copy(S.rideObj.matrix);
-  const a = ctx.player.attachment;
   if (a && a.object === S.rideObj) {
-    const model = S.models[b.t.id][0];
+    const ride = S.models[b.t.id][0].ride;
     const eye = ctx.player.eyeHeight || 1.6;
-    const tx = model.ride[0], ty = model.ride[1] - eye, tz = model.ride[2];
-    S.rideT = Math.min(1, S.rideT + dt / 1.6);
+    S.rideT = Math.min(1, S.rideT + dt / 1.8);
     const k = S.rideT * S.rideT * (3 - 2 * S.rideT);
     const f = S.rideFrom;
-    a.offset.set(f.x + (tx - f.x) * k, f.y + (ty - f.y) * k + Math.sin(k * Math.PI) * 0.25, f.z + (tz - f.z) * k);
+    a.offset.set(f.x + (ride[0] - f.x) * k, f.y + (ride[1] - eye - f.y) * k + Math.sin(k * Math.PI) * 0.25, f.z + (ride[2] - f.z) * k);
     ctx.player.followAttachment(0);
     if (ctx.player.syncCamera) ctx.player.syncCamera();
   }
-  // get off at the next landing
-  if (b.mode === MODE.MOORED && b.stop !== S.boardedAt && S.leaveAtStop) {
-    S.mooredFor = (S.mooredFor || 0) + dt;
-    if (S.mooredFor > 2.5) {
-      S.mooredFor = 0;
+  const T = S.trip;
+  if (b.mode === MODE.RUN && b.way - T.way > 120) T.away = true;
+  // asked for, or once round: ashore as soon as it lies
+  if (T.away && b.mode === MODE.MOORED && b.call && (T.want === b.call.landing || T.ending)) {
+    T.lies += dt;
+    if (T.lies > 2.5) {
       endRide(ctx, true);
+      return;
     }
-  } else S.mooredFor = 0;
-  if (b.mode === MODE.RUN && S.boardedAt && b.stop === S.boardedAt) S.boardedAt = null;
+  }
+  if (!T.ending && !T.want && b.r && b.r.lane.closed && !b.call) {
+    // once round: back to the landing it began at, or the next one where there is room
+    const left = b.r.lane.length - (b.way - T.way);
+    const n = left < 700 ? (left > 150 ? T.home && S.sim.stopNext(b, 900, T.home) : S.sim.stopNext(b)) : null;
+    if (n) {
+      T.ending = true;
+      toast(ctx, `Наша прогулка подходит к концу. ${n.landing.label}`, 'boat-guide', 8000);
+    }
+  }
+  if (b.mode === MODE.RUN && S.guide) {
+    const line = S.guide.update(dt, b);
+    if (line) {
+      toast(ctx, line, 'boat-guide', 7500);
+      murmur(ctx, b);
+    }
+  }
 }
 
-function updateHint(ctx, p) {
+function updateHint(ctx, dt, p) {
   if (!ctx.ui || !ctx.ui.toast) return;
-  if (S.riding) return;
-  const b = boardable(p);
-  const key = b ? `b${b.id}` : '';
-  if (key && key !== S.hintKey) {
-    const kind = b.t.id === 'taxi' ? 'водное такси' : b.t.length > 25 ? 'теплоход' : 'катер';
-    ctx.ui.toast(`E — сесть на ${kind} «${BOAT_NAMES[b.look.name] || ''}»: ${b.r.label}`, { id: 'boat', ms: 4000 });
+  S.hintT -= dt;
+  let key = '';
+  let text = '';
+  const b = S.riding;
+  if (b) {
+    // a landing comes near: one can get off there
+    if (!S.trip.want && !S.trip.ending && b.mode === MODE.RUN) {
+      const n = S.sim.landingAhead(b, 260);
+      if (n) {
+        key = `off:${n.landing.key}`;
+        text = `E — сойти. ${n.landing.label}, ${Math.round(n.ahead / 10) * 10} м`;
+      }
+    }
+  } else {
+    const at = boardable(p);
+    if (at) {
+      key = `b${at.id}`;
+      const kind = at.t.id === 'taxi' ? 'водное такси' : at.t.length > 12 ? 'теплоход' : 'катер';
+      text = `E — сесть на ${kind} «${nameOf(at)}». ${at.r ? at.r.label : ''}`;
+    } else {
+      const l = landingAt(p, 3);
+      if (l && S.sim.service.has(l.key)) {
+        const c = l.reserved && S.sim.boats.find((o) => o.id === l.reserved);
+        key = c ? `c${c.id}` : `w${l.key}`;
+        text = c ? `${l.label}. Подходит «${nameOf(c)}»` : `${l.label}. Ближайший теплоход скоро подойдёт`;
+      }
+    }
   }
-  S.hintKey = key;
+  if (key && (key !== S.hint || S.hintT <= 0)) {
+    toast(ctx, text, 'boat', b ? 6000 : 5000);
+    S.hintT = b ? 1e9 : 20;
+  }
+  S.hint = key;
 }
 
 /* ----------------------------------------------------------------------------------------------- sound */
 
-/** Engines of the nearest boats, horns on departure, the wash of a passing boat on the wall (ctx.audio). */
+/** A sound that may not exist yet in the library (soundsWanted): silent then. */
+function has(A, name) {
+  return typeof A.has === 'function' ? A.has(name) : true;
+}
+
+const _at = { x: 0, y: 0, z: 0 };
+const _opt = { gain: 1, rate: 1, travel: true, delay: 0 };
+
+function playAt(A, name, x, y, z, gain, rate = 1, delay = 0) {
+  if (typeof A.playAt !== 'function' || !has(A, name)) return;
+  _at.x = x;
+  _at.y = y;
+  _at.z = z;
+  _opt.gain = gain;
+  _opt.rate = rate;
+  _opt.delay = delay;
+  A.playAt(name, _at, _opt);
+}
+
+/** The loudspeaker of the guide while he speaks. */
+function murmur(ctx, b) {
+  if (ctx.audio) playAt(ctx.audio, 'boat.guide', b.x + b.hx * b.t.length * 0.3, b.y + 1.6, b.z + b.hz * b.t.length * 0.3, 1);
+}
+
+/** Engines of the nearest boats, horns, the wash of a passing boat on the wall (ctx.audio). */
 function updateSound(ctx, p) {
   const A = ctx.audio;
-  // [audio] defensive: the audio system may be absent or still locked
   if (!A || typeof A.loopOn !== 'function') return;
-  // the four nearest boats under way get an engine (kept in a fixed array: no garbage per frame)
+  // the four nearest boats under way get an engine (kept in fixed arrays: no garbage per frame)
   const keep = S.keep || (S.keep = [null, null, null, null]);
   const kd = S.keepD || (S.keepD = [0, 0, 0, 0]);
-  for (let k = 0; k < 4; k++) (keep[k] = null), (kd[k] = 180);
+  for (let k = 0; k < 4; k++) (keep[k] = null), (kd[k] = 220);
   for (const b of S.sim.boats) {
     const dx = b.x - p.x, dz = b.z - p.z;
     const d = Math.hypot(dx, dz);
     if (b.horn) {
       b.horn = 0;
-      if (d < 1500 && typeof A.playAt === 'function') A.playAt('boat.horn', { x: b.x, y: b.y + 3, z: b.z }, { gain: b.t.length > 25 ? 1 : 0.6, rate: b.t.length > 25 ? 0.8 : 1.1, travel: true });
+      const big = b.t.length > 60;
+      const name = big && has(A, 'boat.horn.deep') ? 'boat.horn.deep' : 'boat.horn';
+      if (d < (b.t.length > 25 ? 1500 : 260)) playAt(A, name, b.x, b.y + 3, b.z, b.t.length > 25 ? 1 : 0.45, big ? 0.7 : b.t.length > 25 ? 0.85 : 1.15);
     }
     // its wake reaches the wall by the player once the boat is past: a few slaps
-    if (d < 45 && b.v > 1.2 && !b.washed && b !== S.riding && typeof A.playAt === 'function') {
+    if (d < 45 && b.v > 1.2 && !b.washed && b !== S.riding) {
       if (dx * b.hx + dz * b.hz < -b.t.length * 0.5) {
         b.washed = true;
         const k = Math.min(1, 12 / Math.max(6, d));
-        A.playAt('boat.wash', { x: p.x + dx * 0.15, y: p.y - 1, z: p.z + dz * 0.15 }, { gain: (0.5 + Math.min(1, b.v / 5) * 0.5) * k, delay: 1.5 });
+        playAt(A, 'boat.wash', p.x + dx * 0.15, p.y - 1, p.z + dz * 0.15, (0.5 + Math.min(1, b.v / 5) * 0.5) * k, 1, 1.5);
       }
     } else if (d > 80) b.washed = false;
-    if (d >= 180 || b.v <= 0.05) continue;
+    if (b.v <= 0.05 || b.t.sup) continue;
+    // a big ship is heard from further off
+    const e = b.t.length > 60 ? d * 0.4 : d;
     for (let k = 0; k < 4; k++) {
-      if (d < kd[k]) {
-        for (let j = 3; j > k; j--) (keep[j] = keep[j - 1]), (kd[j] = kd[j - 1]);
-        keep[k] = b;
-        kd[k] = d;
-        break;
-      }
+      if (e >= kd[k]) continue;
+      for (let j = 3; j > k; j--) (keep[j] = keep[j - 1]), (kd[j] = kd[j - 1]);
+      keep[k] = b;
+      kd[k] = e;
+      break;
     }
   }
   for (const [b, h] of S.loops) {
@@ -654,19 +809,22 @@ function updateSound(ctx, p) {
   }
   for (const b of keep) {
     if (!b) continue;
+    const big = b.t.length > 60;
     let h = S.loops.get(b);
     if (!h) {
+      const name = big && has(A, 'boat.cargo') ? 'boat.cargo' : 'boat.engine';
+      if (!has(A, name)) continue;
       const pos = { x: 0, y: 0, z: 0 };
-      h = A.loopOn('boat.engine', () => {
+      h = A.loopOn(name, () => {
         pos.x = b.x - b.hx * b.t.length * 0.4;
         pos.y = b.y + 0.5;
         pos.z = b.z - b.hz * b.t.length * 0.4;
         return pos;
-      }, { gain: b.t.length > 25 ? 1 : 0.7 });
+      }, { gain: big ? 1.4 : b.t.length > 25 ? 1 : 0.7 });
       if (!h) continue;
       S.loops.set(b, h);
     }
-    if (h.setRate) h.setRate(0.6 + Math.min(1.2, b.v / 4) * (b.t.length > 25 ? 0.7 : 1));
+    if (h.setRate) h.setRate(big ? 0.5 : 0.6 + Math.min(1.2, b.v / 4) * (b.t.length > 25 ? 0.7 : 1));
   }
 }
 
@@ -676,14 +834,17 @@ const api = {
   get ready() {
     return S.ready;
   },
+  get loaded() {
+    return S.loaded || Promise.resolve();
+  },
   get sim() {
     return S.sim;
   },
   get net() {
     return S.net;
   },
-  get routes() {
-    return S.routes;
+  get plan() {
+    return S.plan;
   },
   get landings() {
     return S.landings;
@@ -691,8 +852,18 @@ const api = {
   get batch() {
     return S.batch;
   },
+  get models() {
+    return S.models;
+  },
+  /** Pontoons and the ships that do not move. */
+  get statics() {
+    return S.statics;
+  },
   get riding() {
     return S.riding;
+  },
+  get guide() {
+    return S.guide;
   },
   board(b) {
     return board(S.ctx, b);
@@ -704,31 +875,72 @@ const api = {
   warm() {
     S.warm = true;
   },
+  /** One step of the traffic by hand, for tools (the ride at many times the speed of the clock). */
+  step(dt) {
+    if (!S.ready) return;
+    S.q.warm = false;
+    S.q.hours = (S.q.hours + dt / 3600) % 24;
+    if (S.riding) {
+      S.q.px = S.riding.x;
+      S.q.pz = S.riding.z;
+    }
+    S.sim.update(dt, S.q);
+  },
+  /**
+   * The boats within `r` metres of a point.
+   * @param {number} x @param {number} z @param {number} r
+   * @param {Object[]} out its entries are reused: `{ x, z, hx, hz, speed, length }`
+   * @returns {number} how many
+   */
+  near(x, z, r, out) {
+    if (!S.ready) return 0;
+    let n = 0;
+    for (const b of S.sim.boats) {
+      const dx = b.x - x, dz = b.z - z;
+      if (dx * dx + dz * dz > r * r) continue;
+      const o = out[n] || (out[n] = {});
+      o.x = b.x;
+      o.z = b.z;
+      o.hx = b.hx;
+      o.hz = b.hz;
+      o.speed = b.v;
+      o.length = b.t.length;
+      n++;
+    }
+    return n;
+  },
   stats() {
     const sim = S.sim;
-    if (!sim) return { ready: false };
-    let moored = 0, station = 0, visible = 0;
-    for (const b of sim.boats) {
-      if (b.mode === MODE.MOORED) moored++;
-      if (b.mode === MODE.STATION) station++;
-    }
-    for (const r of S.batch.inst.values()) if (r.visible) visible++;
+    if (!S.ready) return { ready: false };
+    const mode = {};
+    const names = Object.keys(MODE);
     const byType = {};
-    for (const b of sim.boats) byType[b.t.id] = (byType[b.t.id] || 0) + 1;
+    const on = {};
+    for (const b of sim.boats) {
+      const m = names[b.mode].toLowerCase();
+      mode[m] = (mode[m] || 0) + 1;
+      byType[b.t.id] = (byType[b.t.id] || 0) + 1;
+      if (b.mode === MODE.RUN) on[b.on] = (on[b.on] || 0) + 1;
+    }
+    let visible = 0;
+    const lods = [0, 0, 0];
+    for (const r of S.batch.inst.values()) if (r.visible) visible++, lods[r.lod]++;
     return {
-      ready: S.ready,
+      ready: true,
       boats: sim.boats.length,
-      moored,
-      flotilla: station,
-      visibleInstances: visible,
+      mode,
+      byType,
+      on,
+      visible,
+      lods,
       triangles: S.batch.triangles(),
       glowPoints: S.batch.glowCount,
+      spray: S.spray.alive,
       landings: S.landings.length,
-      routes: S.routes.map((e) => `${e.id}:${e.types.join('/')}`),
-      failedRoutes: S.failed,
       riding: S.riding ? S.riding.id : null,
       updateMs: Math.round(S.updateMs * 1000) / 1000,
-      byType,
+      simMs: Math.round((S.simMs || 0) * 1000) / 1000,
+      survey: S.survey,
       sim: { ...sim.stats },
     };
   },

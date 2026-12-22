@@ -24,6 +24,7 @@
  * +x = along the embankment to the east-north-east (azimuth 65.3).
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import { xumizuo } from '../../../world/landmark/kit/beast/plinth.js';
 import maleFar from './beasts/shi-tsza-male.far.js';
 import femaleFar from './beasts/shi-tsza-female.far.js';
@@ -59,7 +60,7 @@ export const meta = {
   radius: 14,
   height: P_TOP + H,
   clear: [-1, 1].map((s) => ({ x: s * HALF, z: 0, r: 2.2, props: true })),
-  flood: { color: '#FFE8CC', strength: 0.7 },
+  flood: { color: '#FFE8CC', strength: 0.7, axes: true },
   studio: { detail: [HALF, 3.4, 0, 6, 200, 6] },
 };
 
@@ -74,7 +75,8 @@ export function build(k, env) {
     block: k.mat(K.polished, '#9A938A', { flood: 0.4 }),
     red: k.mat(K.polished, '#8A5E55', { flood: 0.4 }),
     stone: k.mat(K.stone, '#A8A294', { flood: 0.55 }),
-    beast: k.mat(K.stone, '#A8A294', { flood: 0.65 }),
+    // (`marble`: of the stones only this kind is modelled by the lamps at night)
+    beast: k.mat(K.marble, '#A8A294', { flood: 0.8 }),
     cut: k.mat(K.flat, '#5A524A', { flood: 0.4 }),
   };
   for (const s of [-1, 1]) {
@@ -92,7 +94,7 @@ export function build(k, env) {
       g.push().rotY(-s * 90);
       const z = b.w / 2 - 0.006;
       g.text({ text: INSCRIPTION, y: y0 + 0.685, z, h: 0.082, w: 2.3, mat: M.cut, font: 'serif' });
-      if (g.near) g.box({ w: 0.5, h: 0.006, d: 0.004, y: y0 + 0.265, z: z + 0.006, open: 'k' });
+      if (g.near) g.mat(M.cut).box({ w: 0.5, h: 0.006, d: 0.004, y: y0 + 0.265, z: z + 0.006, open: 'k' });
       g.text({ text: GIFT, y: y0 + 0.185, z, h: 0.048, w: 1.6, mat: M.cut, font: 'serif' });
       g.pop();
     }
@@ -100,8 +102,9 @@ export function build(k, env) {
     xumizuo(g, P);
     g.pop();
     g.at(0, P_TOP, 0).mat(M.beast);
-    const male = s > 0;
+    const male = s > 0, from = g.nv;
     if (!drawSculpt(g, env, male ? 'shi-tsza-male' : 'shi-tsza-female', { far: male ? maleFar : femaleFar, height: H })) kitLion(g, { inner: -s, male });
+    ownLight(g, from);
     g.pop();
   }
   return g;

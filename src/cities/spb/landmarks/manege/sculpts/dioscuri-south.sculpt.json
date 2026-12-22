@@ -1,0 +1,51 @@
+{
+  "name": "dioscuri-south",
+  "title": "Диоскур со стороны Исаакиевской площади (П. Трискорни, 1810)",
+  "source": "scripts/horse-tamers/groups/dioscuri-south.js (node scripts/horse-tamers/bake.mjs dioscuri-south --scale=1 --out=<file>.vws)",
+  "height": 3.586,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [0.78, 3.02, 0.5, 1.34, 3.62, 0.98],
+      "tris": {
+        "near": 9500,
+        "lite": 3800,
+        "mid": 1200,
+        "far": 70
+      }
+    },
+    {
+      "name": "youth-head",
+      "box": [-1.02, 2.3, -0.03, -0.46, 2.86, 0.53],
+      "tris": {
+        "near": 7500,
+        "lite": 2800,
+        "mid": 800,
+        "far": 50
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [-0.12, 2.68, 0.42, 0.16, 2.96, 0.7],
+      "tris": {
+        "near": 1500,
+        "lite": 600
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-1.16, 1.14, 0.14, -0.88, 1.42, 0.42],
+      "tris": {
+        "near": 1500,
+        "lite": 600
+      }
+    }
+  ],
+  "levels": {
+    "near": 60000,
+    "lite": 26000,
+    "mid": 9000,
+    "far": 560
+  }
+}

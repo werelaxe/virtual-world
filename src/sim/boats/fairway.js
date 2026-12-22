@@ -185,14 +185,14 @@ const stationOf = (b, q) => q.s - (b.skew || 0) * q.d;
 const stationRate = (b, q, nx, nz) => nx * q.ux + nz * q.uz - (b.skew || 0) * (nx * q.uz - nz * q.ux);
 
 /** Height of the roof of a vessel type at a distance from its middle line (`roof`: `[half width, height]` rows). */
-export function roofAt(roof, y) {
-  for (const r of roof) if (y <= r[0]) return r[1];
+export function roofAt(roof, d) {
+  for (const r of roof) if (d <= r[0]) return r[1];
   return 0;
 }
 
 /** Does an outline pass under a vault at a station? A vault falls to both sides: the corners of the outline decide. */
-export function clears(under, q, roof, level) {
-  for (const r of roof) if (under(q + r[0]) < level + r[1] || under(q - r[0]) < level + r[1]) return false;
+export function clears(under, q, roof, level, spare = 0) {
+  for (const r of roof) if (under(q + r[0] + spare) < level + r[1] || under(q - r[0] - spare) < level + r[1]) return false;
   return true;
 }
 
@@ -200,9 +200,10 @@ export function clears(under, q, roof, level) {
  * Stations of a span where a vessel fits under the vault: the widest unbroken range of its middle line.
  * @param {(s: number) => number} under height of the underside at a station, world y
  * @param {{a: number, b: number}} span @param {{beam: number, roof: number[][]}} t @param {number} waterLevel
+ * @param {number} [margin] free height to keep @param {number} [spare] free width to keep on either side
  * @returns {number[]|null} `[from, to]`
  */
-export function spanBand(under, span, t, waterLevel, margin = VAULT_MARGIN) {
+export function spanBand(under, span, t, waterLevel, margin = VAULT_MARGIN, spare = 0) {
   const STEP = 0.25;
   const side = t.beam / 2 + 0.45;
   let best = null;
@@ -210,7 +211,7 @@ export function spanBand(under, span, t, waterLevel, margin = VAULT_MARGIN) {
   for (let q = span.a + side; ; q += STEP) {
     let ok = q <= span.b - side + 1e-6;
     if (ok) {
-      ok = clears(under, q, t.roof, waterLevel + margin);
+      ok = clears(under, q, t.roof, waterLevel + margin, spare);
     }
     if (ok && Number.isNaN(start)) start = q;
     if (!ok && !Number.isNaN(start)) {
@@ -521,10 +522,10 @@ export class Fairway {
           const pz = C.z[i] + hz0 * a;
           const w = this._wall(px, pz, C.nx[i] * side, C.nz[i] * side, t.length);
           if (!w) continue;
-          const off = t.beam / 2 + 1.2;
+          const off = t.beam / 2 + (m.gap ?? 1.2);
           const x = w.x - w.nx * off;
           const z = w.z - w.nz * off;
-          if (this._free(x, z, w.hx, w.hz, t.length, t.beam, 0.2, 10)) done = { x, z, hx: w.hx, hz: w.hz };
+          if (this._free(x, z, w.hx, w.hz, t.length, t.beam, 0.2, 10)) done = { x, z, hx: w.hx, hz: w.hz, quay: { x: w.x, z: w.z, nx: -w.nx, nz: -w.nz, gap: m.gap ?? 1.2 } };
         }
       }
       if (!done) continue;
@@ -697,7 +698,8 @@ export class Fairway {
       x: new Float64Array(n),
       z: new Float64Array(n),
       // free water wanted round the middle of the boat
-      keep: new Float64Array(n).fill(hb + SIDE),
+      // (a ship of 100 m and more swings its ends out on a bend)
+      keep: new Float64Array(n).fill(hb + (r.tall ? 5 : SIDE)),
       // where the banks were last looked at
       sx: new Float64Array(n).fill(1e9),
       sz: new Float64Array(n),
@@ -970,7 +972,10 @@ export class Fairway {
           for (const t of types) {
             let bd = Infinity;
             for (let k = 0; k < b.spans.length; k++) {
-              const g = spanBand(b.under, b.spans[k], t, this.level);
+              // a boat on a bend cuts the lane with its bow and stern: some width to spare where the arch has it
+              let g = spanBand(b.under, b.spans[k], t, this.level, VAULT_MARGIN, 0.35);
+              if (!g || g[1] - g[0] < 0.2) g = spanBand(b.under, b.spans[k], t, this.level, VAULT_MARGIN, 0.15);
+              if (!g || g[1] - g[0] < 0.2) g = spanBand(b.under, b.spans[k], t, this.level);
               if (!g || g[1] - g[0] < 0.2) continue;
               const d = Math.max(0, g[0] - s0, s0 - g[1]);
               if (d < bd) {
@@ -1100,7 +1105,37 @@ export class Fairway {
 
   /* ----------------------------------------------------------------------------------------- the gates */
 
-  /** Stretches where opposite lanes are too close for two boats: marked on the routes; returns their number. */
+  /**
+   * How far the ends of the longest boat of a route stand off its lane on a bend, per lane point, metres: the
+   * hull is straight and lies half off the lane with its middle, half with its ends (sim.js `_pose`).
+   */
+  _swing(e, HX, HZ) {
+    const o = e.out;
+    const out = new Float32Array(o.n);
+    let long = 0;
+    for (const t of e.C.r.types) if (t.canal) long = Math.max(long, t.length);
+    if (!long) return out;
+    const h = Math.round((long * 0.3) / o.step);
+    const f = Math.round((long * 0.5) / o.step);
+    const at = (i) => (o.closed ? (i + o.n) % o.n : Math.max(0, Math.min(o.n - 1, i)));
+    for (let i = 0; i < o.n; i++) {
+      const a = at(i + h);
+      const b = at(i - h);
+      const l = Math.hypot(o.x[a] - o.x[b], o.z[a] - o.z[b]) || 1;
+      const ux = (o.x[a] - o.x[b]) / l;
+      const uz = (o.z[a] - o.z[b]) / l;
+      const cx = (o.x[i] + (o.x[a] + o.x[b]) / 2) / 2;
+      const cz = (o.z[i] + (o.z[a] + o.z[b]) / 2) / 2;
+      for (const s of [1, -1]) {
+        const j = at(i + s * f);
+        const dx = cx + ux * s * long * 0.5 - o.x[j];
+        const dz = cz + uz * s * long * 0.5 - o.z[j];
+        out[j] = Math.max(out[j], Math.abs(dx * HZ[j] - dz * HX[j]));
+      }
+    }
+    return out;
+  }
+
   /**
    * A long gate whose one end is also crossed by a third lane (the Winter Canal, whose mouth lies on the way of the
    * Moika traffic) becomes two: those who come along the canal may wait inside it for the mouth, those who go in take
@@ -1157,12 +1192,14 @@ export class Fairway {
     }
   }
 
+  /** Stretches where opposite lanes are too close for two boats: marked on the routes; returns their number. */
   _gates(list) {
     const cell = 24;
     const grid = new Map();
     const key = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell);
     const hx = [];
     const hz = [];
+    const swing = [];
     list.forEach((e, ri) => {
       const o = e.out;
       const HX = new Float32Array(o.n);
@@ -1180,6 +1217,7 @@ export class Fairway {
       }
       hx.push(HX);
       hz.push(HZ);
+      swing.push(this._swing(e, HX, HZ));
     });
     // every sample with a sample of an opposite lane too close to it, and one such partner
     const segs = [];
@@ -1203,7 +1241,7 @@ export class Fairway {
               const p = f.out;
               if (hx[ri][i] * hx[g[q]][j] + hz[ri][i] * hz[g[q]][j] > -0.35) continue;
               const d = Math.hypot(p.x[j] - o.x[i], p.z[j] - o.z[i]);
-              if (d < e.hb + f.hb + PASS && d < bd) {
+              if (d < e.hb + f.hb + PASS + Math.max(0, swing[ri][i] + swing[g[q]][j] - 0.3) && d < bd) {
                 bd = d;
                 mate[ri][i * 2] = g[q];
                 mate[ri][i * 2 + 1] = j;

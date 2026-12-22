@@ -24,6 +24,7 @@
 import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import { KEYS } from './beasts/keys.js';
 import lionFar from './beasts/lion-bridge.far.js';
 
@@ -60,7 +61,7 @@ export const meta = {
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.2, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 0.6 }, // white paint: at 0.7 and an even wash the lions burned out to a flat cream
+  flood: { color: '#FFE4C0', strength: 0.6, axes: true }, // white paint: at 0.7 and an even wash the lions burned out to a flat cream
   studio: { detail: [11.2, 2.6, -4.4, 5, 30, 8] },
 };
 
@@ -113,7 +114,9 @@ export function build(k, env) {
     const side = Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1;
     g.push().at(0, SLAB.h, SHIFT);
     // where the chains start: between the teeth
+    const from = g.nv;
     const key = drawSculpt(g, env, 'lion-bridge', { far: lionFar, height: H }) ? KEYS['lion-bridge'] : seatedLion(g, { h: H, tail: side, detail: 'medium', open: 15 });
+    ownLight(g, from);
     mouth = [0, key.mouth[1] + SLAB.h, key.mouth[2] + SHIFT - 0.03];
     g.pop();
     g.pop();

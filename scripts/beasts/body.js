@@ -149,7 +149,7 @@ function pawFrame(S, kind, s, o = {}) {
 }
 
 /** A paw: the instep, four toes with a high knuckle and a rounded last joint, claws in their sheaths, the thumb. */
-function paw(C, S, kind, s, o) {
+export function paw(C, S, kind, s, o) {
   const u = S.u;
   const f = pawFrame(S, kind, s, o);
   const { P, W, L, H, X, up, fwd } = f;

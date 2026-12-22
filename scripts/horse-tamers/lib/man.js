@@ -2,7 +2,7 @@
  * A naked athlete in clay, posed by the places of his joints (read from photographs), all muscles working.
  * Sizes are metres of a man 1.8 m tall, multiplied by `s`.
  */
-import { V, M3, offset, sphere, ellipsoid, cone, tube, union, add, carve, spline, hash } from './sdf.js';
+import { V, M3, offset, sphere, ellipsoid, cone, tube, union, add, carve, spline, hash, displace, noise3 } from './sdf.js';
 import { bone, strap, furrow, vein, snap } from './clay.js';
 import { head as headClay } from './head.js';
 
@@ -263,6 +263,46 @@ export function flowing({ n = 90, len = 0.13, wind = [0, -0.45, -1], seed = 1, l
   return union(0.003, cut, ...groups.filter((g) => g.length).map((g) => union(0.0022, ...g)));
 }
 
+/**
+ * Combed wavy hair that lies on the head as one mass: ridges that run back from the brow over the ears, swinging from side
+ * to side, a heavy roll at the nape, and loose ends that curl along the hairline. `loose` locks tumble over the mass, falling
+ * from the crown and blown along `wind` (head frame): the hair of a man in a fight. `thick` is the depth of the mass, `r` a lock.
+ */
+export function waved({ seed = 1, pitch = 0.0215, amp = 0.0052, wave = 0.0115, thick = 2.6, loose = 0, wind = [0, -0.3, -0.5], len = 0.075, r = 0.0105 } = {}) {
+  const mass = union(0.022, ellipsoid([0, 0.04, -0.017], [0.0835 + 0.004 * thick, 0.0965 + 0.004 * thick, 0.1035 + 0.004 * thick]), ellipsoid([0, -0.034, -0.084], [0.066, 0.04, 0.038]));
+  let f = carve(mass, [[ellipsoid([0, -0.022, 0.088], [0.074, 0.098, 0.08]), 0.012], [ellipsoid([0.075, -0.045, 0.012], [0.03, 0.05, 0.05]), 0.012], [ellipsoid([-0.075, -0.045, 0.012], [0.03, 0.05, 0.05]), 0.012]]);
+  f = displace(f, (x, y, z) => {
+    const v = Math.atan2(y - 0.03, z + 0.01), u = v < -1.6 ? v + Math.PI * 2 : v, n = noise3(x * 22 + seed, y * 22, z * 22);                 // along the comb, from the brow (0.6) over the crown to the nape (3.6)
+    const t = (x * (1 + 0.5 * Math.abs(Math.sin(u))) + wave * Math.sin(u * 5.2 + 2.2 * n + seed)) / pitch + 0.8 * n, r = Math.abs(Math.sin(Math.PI * t));
+    return amp * (1.5 * Math.pow(r, 0.85) - 0.9) + 0.005 * n;
+  }, amp + 0.005, 0.02);
+  const c = [0, 0.036, -0.014], R0 = [0.0796 + 0.004 * thick, 0.0926 + 0.004 * thick, 0.1006 + 0.004 * thick], list = [];
+  const lay = (d, dir, L, r, i, fine = loose > 0) => {
+    const pts = [];
+    let p = [0, 1, 2].map((k) => c[k] + V.norm(d)[k] * R0[k]), t0 = V.norm(dir);
+    const bend = (hash(seed, i, 7) > 0.5 ? 1 : -1) * (2.2 + 1.4 * hash(seed, i, 8));
+    for (let k = 0; k <= 9; k++) {
+      const u = k / 9, e = V.norm([(p[0] - c[0]) / R0[0] ** 2, (p[1] - c[1]) / R0[1] ** 2, (p[2] - c[2]) / R0[2] ** 2]), a = 0.7 * Math.sin(u * 5 + i) + bend * u * u * u;
+      const t1 = V.norm(V.mad(t0, e, -0.95 * V.dot(t0, e))), tt = V.add(V.mul(t1, Math.cos(a)), V.mul(V.cross(e, t1), Math.sin(a)));
+      pts.push([V.mad(p, e, 0.004 * Math.sin(u * 3)), V.cross(e, tt), e, r * (1.1 - 0.55 * u * u)]);
+      p = V.mad(p, tt, L / 9);
+    }
+    if (!fine) { list.push(tube(pts.map(([q, , , w]) => [...q, w]))); return; }
+    for (let k = -1; k <= 1; k++) list.push(tube(pts.map(([q, sd, e, w], j) => [...V.add(q, V.add(V.mul(sd, k * w * (0.85 - 0.5 * (j / 9) ** 2)), V.mul(e, k ? 0 : w * 0.45))), w * (0.68 - 0.3 * (j / 9) ** 3)])));
+  };
+  for (let i = 0; i < 26; i++) { const a = (-1 + 2 * i / 25) * 1.42, s = Math.sin(a), h = hash(seed, i, 1); lay([s * 0.95, 0.5 - 0.62 * Math.abs(s) ** 2.2, Math.cos(a)], [s * 0.6, 0.75 - 1.1 * Math.abs(s), -0.7], 0.058 + 0.03 * h, 0.0098, i); }                   // off the brow and the temples
+  for (let i = 0; i < 24; i++) { const a = Math.PI * (0.56 + 0.88 * i / 23), h = hash(seed, i, 2), low = i % 2; lay([Math.sin(a), -0.32 - 0.2 * low - 0.12 * Math.abs(Math.cos(a)), Math.cos(a)], [0.5 * (h - 0.5), -0.8, 0.1], 0.055 + 0.025 * h, 0.0108, 40 + i); }     // the curled ends at the nape
+  const tumble = [[], [], [], []];
+  for (let i = 0; i < loose; i++) {
+    const y = 1 - (i + 0.5) / loose * 1.5, a = i * 2.39996 + 0.4, q = Math.sqrt(Math.max(0, 1 - y * y)), d = [Math.cos(a) * q, y, Math.sin(a) * q], H = (k) => hash(seed, i, 20 + k);
+    if ((d[2] > 0.3 && d[1] < 0.3 - 0.25 * Math.abs(d[0])) || (Math.abs(d[0]) > 0.72 && d[1] < -0.1 && d[2] > -0.3)) continue;
+    const n0 = list.length;
+    lay(d, [wind[0] + (H(1) - 0.5) * 1.3 + d[0] * 0.5, wind[1] - 0.35 + (d[2] > 0.3 ? 1.5 : 0) + (H(2) - 0.5) * 0.7, wind[2] + (H(3) - 0.5) * 1.1], len * (0.7 + 0.6 * H(4)), r * (0.95 + 0.4 * H(5)), 80 + i);
+    tumble[(d[0] > 0 ? 1 : 0) + (d[1] > 0.3 ? 2 : 0)].push(...list.splice(n0));
+  }
+  return union(0.003, f, ...list, ...tumble.filter((g) => g.length).map((g) => union(0.0035, ...g)));
+}
+
 /* ------------------------------------------------------------------------------------------------- body */
 
 /**
@@ -283,16 +323,16 @@ export function man(o) {
   const C0 = V.lerp(o.pelvis, o.neck, 0.64);
   const C = frame(V.add(C0, V.mul(V.norm(o.chestFront), -0.0 * s)), o.chestUp || V.lerp(spineUp, V.norm(V.sub(o.neck, C0)), 0.5), o.chestFront, s);
   void len;
-  const e = (F, x, y, z, r, rot) => ellipsoid(F.at(x, y, z), r.map((v) => v * s), rot ? M3.mul(F.R, rot) : F.R);
+  const e = (F, x, y, z, r, rot) => ellipsoid(F.at(x, y, z), r.map((v) => v * s * (1 + 0.045 * ((o.girth ?? 1) - 1))), rot ? M3.mul(F.R, rot) : F.R);
   const both = (fn) => [fn(1), fn(-1)];
   const mid = V.lerp(C.at(0, -0.12, 0), P.at(0, 0.1, 0), 0.5);
   const Mf = frame(mid, V.sub(C.o, P.o), V.lerp(C.z, P.z, 0.5), s);
-  // ---- the bulk
+  // ---- the bulk; `girth` 1 = a runner, 2.5 = a wrestler
   let f = union(0.04 * s,
     e(C, 0, 0, -0.004, [0.142, 0.175, 0.108]),
     e(C, 0, 0.1, -0.02, [0.155, 0.085, 0.082]),
     e(C, 0, 0.15, -0.03, [0.13, 0.05, 0.055]),
-    e(Mf, 0, 0, 0.004, [0.127, 0.14, 0.094]),
+    e(Mf, 0, 0, 0.004, [0.135, 0.145, 0.099]),
     e(P, 0, 0.02, 0.0, [0.148, 0.1, 0.092]),
     e(P, 0, -0.03, 0.02, [0.1, 0.075, 0.075]),
     ...both((d) => e(P, 0.074 * d, -0.045, -0.045, [0.08, 0.09, 0.075])),
@@ -341,7 +381,7 @@ export function man(o) {
       [strap(f, [[...C.at(0.026 * d, 0.0, -0.12), 0.022 * s], [...V.lerp(C.at(0.028 * d, -0.16, -0.1), P.at(0.032 * d, 0.13, -0.09), 0.5), 0.032 * s], [...P.at(0.03 * d, 0.05, -0.1), 0.022 * s]], 0.45), 0.02 * s],  // the ropes beside the spine
       [strap(f, [[...C.at(0.128 * d, -0.13, 0.04), 0.022 * s], [...V.lerp(C.at(0.13 * d, -0.17, 0.02), P.at(0.13 * d, 0.12, 0.02), 0.6), 0.038 * s], [...P.at(0.128 * d, 0.062, 0.04), 0.026 * s]], 0.5), 0.022 * s],  // the flank above the hip
       [strap(f, [[...P.at(0.05 * d, 0.03, -0.09), 0.036 * s], [...P.at(0.085 * d, -0.03, -0.11), 0.052 * s], [...P.at(0.1 * d, -0.08, -0.09), 0.04 * s]], 0.62), 0.03 * s],   // buttock
-      ...[0, 1, 2, 3].map((i) => [strap(f, [[...C.at((0.105 + i * 0.004) * d, 0.0 - i * 0.034, 0.085 - i * 0.004), 0.008 * s], [...C.at((0.128 + i * 0.002) * d, -0.012 - i * 0.034, 0.05), 0.017 * s], [...C.at(0.142 * d, 0.004 - i * 0.034, 0.004), 0.012 * s]], 0.42, 9), 0.01 * s]),   // the saw of the serratus
+      ...[0, 1, 2, 3].map((i) => [strap(f, [[...C.at((0.105 + i * 0.004) * d, 0.0 - i * 0.034, 0.085 - i * 0.004), 0.008 * s], [...C.at((0.128 + i * 0.002) * d, -0.012 - i * 0.034, 0.05), 0.017 * s], [...C.at(0.142 * d, 0.004 - i * 0.034, 0.004), 0.012 * s]], 0.26, 9), 0.01 * s]),   // the saw of the serratus
       ...[0.06, 0.235, 0.41, 0.66].map((t, i) => [ellipsoid(snap(f, lx(t, 0.031 * d), -0.0065 * s), [0.031 * s, (i === 3 ? 0.07 : 0.034) * s, 0.0165 * s], Mf.R), 0.016 * s]),
       [strap(f, [[...V.mad(o.neck, C.x, 0.012 * d * s).map((v, i) => v + C.z[i] * 0.03 * s), 0.01 * s], [...C.at(0.075 * d, 0.128, 0.075), 0.0085 * s], [...V.add(S, V.add(V.mul(C.y, 0.03 * s), V.mul(C.z, 0.012 * s))), 0.011 * s]], 0.2, 9), 0.014 * s],  // collar bone
     );
@@ -353,7 +393,7 @@ export function man(o) {
     cut([C.at(0, 0.1, 0.14), C.at(0, 0.02, 0.16), C.at(0, -0.07, 0.15)], 0.007, 0.024),
     cut([line(0.02), line(0.3), line(0.56)].map((p) => V.mad(p, Mf.z, 0.03 * s)), 0.005, 0.018),
     cut([C.at(0, 0.08, -0.16), C.at(0, -0.05, -0.16), V.lerp(C.at(0, -0.2, -0.13), P.at(0, 0.12, -0.13), 0.5), P.at(0, 0.03, -0.14)], 0.009, 0.03, 0.1),
-    ...both((d) => cut([C.at(0.02 * d, -0.085, 0.15), C.at(0.07 * d, -0.115, 0.13), C.at(0.115 * d, -0.165, 0.08)], 0.006, 0.022)),          // under the ribs
+    ...both((d) => cut([C.at(0.02 * d, -0.085, 0.15), C.at(0.07 * d, -0.115, 0.13), C.at(0.115 * d, -0.165, 0.08)], 0.0048, 0.024)),          // under the ribs
     ...both((d) => cut([P.at(0.14 * d, 0.045, 0.05), P.at(0.1 * d, -0.005, 0.1), P.at(0.045 * d, -0.06, 0.12)], 0.007, 0.024, 0.1)),          // the line of the groin
     ...both((d) => cut([lx(0.05, 0.066 * d), lx(0.35, 0.068 * d), lx(0.62, 0.066 * d)].map((p) => V.mad(p, Mf.z, 0.02 * s)), 0.006, 0.024, 0.3)),
     cut([P.at(0, 0.0, -0.17), P.at(0, -0.05, -0.18), P.at(0, -0.1, -0.12)], 0.01, 0.02, -0.1),
@@ -380,7 +420,7 @@ export function man(o) {
     [sphere(V.lerp(Hd([0, -0.11, 0.03]), pit, 0.4), 0.017 * s), 0.014 * s],
   ]);
   const face = o.head.face || headClay({ cheek: 0.55, jaw: 0.94, mouth: 1.2, pout: 0.001, smile: -0.0012, lidU: 24, lidL: 14, brow: 1, open: 0.6, ...(o.head.features || {}) });
-  const hair = o.head.hairField || (o.head.hair?.flow ? flowing(o.head.hair) : curls(o.head.hair || {}));
+  const hair = o.head.hairField || (o.head.hair?.flow ? flowing(o.head.hair) : o.head.hair?.waved ? waved(o.head.hair) : curls(o.head.hair || {}));
   const local = union(0.004, face, hair);
   f = add(f, [[posed(local, HR, o.head.at, hs), 0.014 * s]]);
   return { field: f, C, P, M: Mf, arms, legs, hands, Hd, s };

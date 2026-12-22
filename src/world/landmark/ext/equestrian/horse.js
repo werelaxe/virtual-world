@@ -13,7 +13,7 @@ import { Geo } from '../../kit/geo.js';
 import { drawHorse, poseOf } from '../../kit/horse/index.js';
 import { restOf, PART } from '../../kit/horse/anatomy.js';
 import { solvePose, skinPoint, rx } from '../../kit/horse/rig.js';
-import { chainAt } from '../../kit/figure/mesh.js';
+import { chainAt, grid } from '../../kit/figure/mesh.js';
 import { lockMesh } from './dress.js';
 import { cone, ell, loft, tube, frameTo, add, sub, mul, madd, dot, cross, len, norm, clamp, smooth, mix, prng } from './clay.js';
 
@@ -49,7 +49,7 @@ export function horsePoints(o) {
  * Model a horse into the clay.
  * @param {import('./clay.js').Clay} C
  * @param {{h: number, build: Object, pose: Object, mouth?: number, ears?: number, earL?: number, earR?: number,
- *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean}} o `fine` 1 = every muscle and
+ *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean, crease?: boolean, meshEyes?: boolean}} o `crease` false: no furrow in the hamstrings, `fine` 1 = every muscle and
  *   the features of the head (the near level), 0 = the masses only
  */
 export function sculptHorse(C, o) {
@@ -190,8 +190,8 @@ export function sculptHorse(C, o) {
       C.add(ell(stifle, [r(0.034), r(0.036), r(0.034)]), r(0.03));
       C.add(cone(a(1, [Q(0.112), 0.575, -0.215]), a(1, [0.106, 0.47, -0.345]), r(0.036), r(0.024)), r(0.024));
       // the furrow between the thigh and the hamstrings
-      groove([T(X(0.2), 0.84, -0.33), T(X(0.2), 0.74, -0.32), a(1, [Q(0.19), 0.57, -0.265])], 0.032, 0.0075);
-      groove([T(X(0.16), 0.82, -0.44), T(X(0.18), 0.7, -0.42), a(1, [Q(0.156), 0.52, -0.35])], 0.026, 0.005);
+      if (o.crease !== false) groove([T(X(0.2), 0.84, -0.33), T(X(0.2), 0.74, -0.32), a(1, [Q(0.19), 0.57, -0.265])], 0.032, 0.0075);
+      if (o.crease !== false) groove([T(X(0.16), 0.82, -0.44), T(X(0.18), 0.7, -0.42), a(1, [Q(0.156), 0.52, -0.35])], 0.026, 0.005);
       // the hock: its point, the hollow before the tendon, the seat of the joint
       C.bump(a(1, [0.098 + 0.03, 0.455, -0.43]), [r(0.014), r(0.028), r(0.014)], -r(0.007));
       C.bump(a(1, [0.098 - 0.03, 0.455, -0.43]), [r(0.014), r(0.028), r(0.014)], -r(0.007));
@@ -213,7 +213,7 @@ export function sculptHorse(C, o) {
 
   // the furrow of the breast, the furrow down the croup and the back, the dock
   const Z = (y, z) => T(0, y, z);
-  C.cut(cone(Z(0.77, 0.575), Z(0.6, 0.5), r(0.012), r(0.014)), r(0.03));
+  if (fine) groove([Z(0.8, 0.6), Z(0.72, 0.6), Z(0.64, 0.56), Z(0.57, 0.5)], 0.026, 0.02);
   C.cut(cone(Z(1.0, -0.2), Z(0.965, -0.39), r(0.006), r(0.01)), r(0.03));
   if (fine) {
     // the ribs behind the elbow, faint; the groove behind the shoulder
@@ -232,7 +232,7 @@ export function sculptHorse(C, o) {
       for (let u = 13.2; u <= 17.6; u += 0.55) nk.push(K.surface(u, s * mix(116, 108, (u - 13.2) / 4.4), -0.034));
       C.add(tube(nk, nk.map((_, i) => r(mix(0.05, 0.036, i / (nk.length - 1)))), { sub: 2 }), r(0.045));
       const gv = [];
-      for (let u = 13.6; u <= 17.4; u += 0.6) gv.push(K.surface(u, s * mix(143, 137, (u - 13.6) / 3.8), 0.008));
+      for (let u = 13.6; u <= 17.4; u += 0.6) gv.push(K.surface(u, s * mix(143, 137, (u - 13.6) / 3.8), 0.008 + 0.05 * Math.max(0, 14.6 - u) ** 2));
       C.cut(tube(gv, r(0.009), { sub: 2 }), r(0.035));
     }
     for (const [pts, rad, dep] of later) {
@@ -253,6 +253,33 @@ export function sculptHorse(C, o) {
 
   sculptHead(C, K, { ...o, h, fine, mouth: pose.mouth || o.mouth || 0, nose: (B.nose || 0) / 0.41 });
   return Object.assign(K, { seg, T, S, R, rest: at });
+}
+
+/**
+ * The eyes as meshes, finer than any clay: a ball with the pupil sunk, a heavy upper lid and a thin lower one; for a
+ * horse sculpted with `meshEyes` (near level only).
+ */
+export function horseEyes(g, F, K) {
+  const L = K.headLen, P = (l, d, x) => K.headPoint(l, d, x);
+  for (const s of [-1, 1]) {
+    const c = P(0.314, 0.093, s * 0.133), X = mul(K.headSide, s), rows = [], cav = [];
+    for (const b of [0, 0.22, 0.4, 0.46, 0.75, 1.1, 1.5]) {
+      const row = [], cr = [];
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, q = Math.sin(b);
+        row.push(add(c, add(mul(X, L * 0.05 * Math.cos(b) * (b < 0.3 ? 0.93 : 1)), add(mul(K.headDir, L * 0.05 * q * Math.cos(a)), mul(K.headUp, L * 0.042 * q * Math.sin(a))))));
+        cr.push(b < 0.43 ? 0.8 : b > 1 ? 0.7 : 0.05);
+      }
+      rows.push(row);
+      cav.push(cr);
+    }
+    grid(g, F, rows, { closed: true, flip: s > 0, cav });
+    const lid = (pts, w, th, o) => lockMesh(g, F, pts.map(([l, d, x]) => P(l, d, s * x)), w * L, th * L, { up: X, ridges: 0, rows: 9, seg: 8, root: 0.45, tip: 0.35, full: 0.45, ...o });
+    lid([[0.244, 0.07, 0.15], [0.268, 0.112, 0.168], [0.312, 0.129, 0.176], [0.356, 0.112, 0.167], [0.384, 0.078, 0.148]], 0.0135, 0.0115);
+    lid([[0.246, 0.07, 0.15], [0.284, 0.058, 0.166], [0.33, 0.057, 0.166], [0.382, 0.078, 0.148]], 0.0085, 0.009);
+    // the fold over the upper lid
+    lid([[0.236, 0.092, 0.15], [0.266, 0.135, 0.163], [0.316, 0.152, 0.169], [0.366, 0.13, 0.158]], 0.009, 0.008);
+  }
 }
 
 /** The head, in head lengths through `K.headPoint(l, d, x)`. */
@@ -304,8 +331,8 @@ function sculptHead(C, K, o) {
     C.cut(ell(P(0.2, 0.16, s * 0.152), [v(0.03), v(0.035), v(0.045)], [X, D, N]), v(0.04));
     C.cut(ell(P(0.313, 0.095, s * 0.185), [v(0.03), v(0.036), v(0.052)], [X, D, N]), v(0.02));
     C.add(ell(P(0.313, 0.094, s * 0.139), [v(0.042), v(0.04), v(0.048)], [X, D, N]), v(0.003));
-    C.add(tube([P(0.252, 0.082, s * 0.158), P(0.278, 0.122, s * 0.172), P(0.325, 0.133, s * 0.173), P(0.372, 0.09, s * 0.155)], [v(0.01), v(0.0145), v(0.0145), v(0.009)]), v(0.01));
-    C.add(tube([P(0.252, 0.082, s * 0.158), P(0.288, 0.056, s * 0.168), P(0.338, 0.057, s * 0.166), P(0.374, 0.088, s * 0.155)], [v(0.009), v(0.011), v(0.011), v(0.008)]), v(0.01));
+    if (!o.meshEyes) C.add(tube([P(0.252, 0.082, s * 0.158), P(0.278, 0.122, s * 0.172), P(0.325, 0.133, s * 0.173), P(0.372, 0.09, s * 0.155)], [v(0.008), v(0.0105), v(0.0105), v(0.007)]), v(0.015));
+    if (!o.meshEyes) C.add(tube([P(0.252, 0.082, s * 0.158), P(0.288, 0.056, s * 0.168), P(0.338, 0.057, s * 0.166), P(0.374, 0.088, s * 0.155)], [v(0.007), v(0.0085), v(0.0085), v(0.006)]), v(0.015));
     // the hollow of the cheek between the crest, the jaw and the muzzle
     C.cut(ell(P(0.63, -0.055, s * 0.128), [v(0.03), v(0.06), v(0.12)], [X, D, N]), v(0.04));
     // the edge of the nose bone
@@ -358,7 +385,8 @@ function sculptHead(C, K, o) {
  * The mane, lock by lock, as meshes: `o.fall(t, i, rnd, l)` gives a lock whose root is at `t` (0 = the withers, 1 = the
  * poll) as offsets `[out, up, along]` in h (out = to its side, up = off the crest, along = towards the poll); without it
  * the locks fall down one side of the neck. `o.n` locks, `o.side` (1 = the horse's left, 0 = both), `o.len`, `o.w`,
- * `o.th` (h), `o.spread` (h) how far to its side a lock is rooted, `o.t0`, `o.t1` where the mane begins and ends, `o.cling`, `o.drop`.
+ * `o.th` (h), `o.spread` (h) how far to its side a lock is rooted, `o.t0`, `o.t1` where the mane begins and ends, `o.cling`, `o.drop`,
+ * `o.root`, `o.full`, `o.tip`, `o.rows` as for `lockMesh`.
  */
 export function maneOf(g, F, C, K, o = {}) {
   const h = K.h, rnd = prng((o.seed || 7) * 131 + 3);
@@ -407,7 +435,7 @@ export function maneOf(g, F, C, K, o = {}) {
       return p;
     });
     const last = path.length - 1, ups = path.map((p, q) => norm(add(C.normal(p, 0.05), mul(U, q === 0 ? 0.5 : 0.2))));
-    lockMesh(g, F, path, w * h, th, { up: (e) => ups[Math.min(last, Math.round(e * last))], ph: rnd() * 1.5, ridges: o.ridges || 3, rows: g.near ? 9 : 4, root: 0.6, full: 0.3, tip: 0.05 });
+    lockMesh(g, F, path, w * h, th, { up: (e) => ups[Math.min(last, Math.round(e * last))], ph: rnd() * 1.5, ridges: o.ridges || 3, rows: g.near ? o.rows || 9 : 4, root: o.root || 0.6, full: o.full || 0.3, tip: o.tip || 0.05 });
   }
 }
 
@@ -434,7 +462,8 @@ export function forelockOf(g, F, C, K, o = {}) {
  * The tail along `path` (metres, from the dock): a core of clay in `C` (all that the coarse level shows) and, with
  * `g`, long waving locks round it. `o.w(t)`: the half width in h, `o.flat` (thickness / width), `o.n` locks, `o.up`
  * the direction of its thickness, `o.splay` how the ends spread, `o.twist` (turns), `o.wave` (h), `o.over` how far the
- * ends run past the path, `o.lw` the width of a lock (a share of the width of the tail).
+ * ends run past the path, `o.lw` the width of a lock (a share of the width of the tail), `o.sync` 0..1: all locks wave together,
+ * `o.freq` how often.
  */
 export function tailCore(C, K, path, o = {}) {
   const h = K.h, w = o.w, flat = o.flat || 0.7, up = o.up || [0, 0, -1];
@@ -455,7 +484,7 @@ export function tailOf(g, F, C, K, path, o = {}) {
     const a = ((i + 0.7 * rnd()) / N) * Math.PI * 2 * 1.0;
     const t0 = i < N * 0.6 ? 0 : 0.1 + 0.4 * rnd(), t1 = 0.8 + 0.2 * rnd() + (o.over || 0) * (0.3 + rnd());
     const tw = (o.twist === undefined ? 0.15 : o.twist) * Math.PI * 2 * (0.6 + 0.8 * rnd());
-    const am = (o.wave === undefined ? 0.014 : o.wave) * h * (0.5 + rnd()), ph = rnd() * 6.28, fr = 4 + 5 * rnd();
+    const sy = o.sync || 0, am = (o.wave === undefined ? 0.014 : o.wave) * h * mix(0.5 + rnd(), 1, sy), ph = rnd() * 6.28 * (1 - sy), fr = mix(4 + 5 * rnd(), o.freq || 9, sy);
     const pts = [], ups = [];
     const m = 12, sp0 = (o.splay || 0) * (0.3 + rnd());
     for (let q = 0; q <= m; q++) {

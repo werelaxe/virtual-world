@@ -12,7 +12,7 @@
  * places them. Every function returns the key points of head.js `lionHead` (`mouth`, `nose`, `chin`, `crown`,
  * `brow`) and `region`, the box the face is skinned in.
  */
-import { add, mv, DEG, mix } from '../../src/world/landmark/kit/beast/mesh.js';
+import { add, sub, mv, DEG, mix } from '../../src/world/landmark/kit/beast/mesh.js';
 
 /** Placing helpers for the head frame `H`: points, lengths and axes from head units. */
 export function headFrame(H) {
@@ -25,7 +25,9 @@ export function headFrame(H) {
 /**
  * The head of a lion. `f`: the proportions (head.js `FACES`: `long`, `wide`, `brow`, `pads`, `eye`, `nose`, `cheek`,
  * `chin`, and `sad`: how far the inner ends of the brows are drawn up, `smile`: how far the corners of the mouth, `fang`: how
- * long the fangs are, 0.6).
+ * long the fangs are, 0.6; `eyeX`, `eyeY`: where the eyes sit, 0.5 and 0.36, the brows go with them; `jowl`: flesh beside
+ * the mouth, 0; `iris: false`: only the drilled pupil, for a face looked at from close by, where the thin ring of the
+ * iris is finer than the triangles).
  * `o`: `open` (degrees the jaw drops), `tongue: false`, `ears`, `pupil: false` (blank eyeballs, as the antique lions
  * have).
  */
@@ -52,6 +54,7 @@ export function lionFace(C, H, f, o = {}) {
   two((s) => {
     E(s * 0.6 * ck, -0.26, 0.34, 0.36 * ck, 0.56, 0.52, 0.22);
     E(s * 0.52 * ck, -0.12, 0.62, 0.3 * ck, 0.36, 0.34, 0.2);
+    if (f.jowl) E(s * 0.64 * ck, -0.62, 0.32, 0.34 * f.jowl, 0.5 * f.jowl, 0.46 * f.jowl, 0.25);
   });
   // the muzzle: a block rounded in front, and over it the broad flat bridge that widens to the nostrils
   L([[0, -0.06, 0.45], [0, -0.22, z(0.95)], [0, -0.32, z(1.3)]], [[0, 0.62 * W, 0.42, 0.42], [1, 0.52 * W, 0.34, 0.3], [2, 0.42 * W, 0.24, 0.24]], 0.18);
@@ -140,7 +143,8 @@ export function lionFace(C, H, f, o = {}) {
 
   // -------------------------------------------------------------------------------------------- the eyes, the brows
   const ey = f.eye;
-  const ex = 0.5, eyy = 0.36, ez = 0.82;
+  const ex = f.eyeX || 0.5, eyy = f.eyeY || 0.36, ez = 0.82 - 0.35 * (ex - 0.5);
+  const bx = ex - 0.5, by = eyy - 0.36; // the brows go with the eyes
   two((s) => {
     // the socket and the ball in it, looking a little outwards
     E(s * (ex + 0.02), eyy, ez + 0.22, 0.27 * ey, 0.2 * ey, 0.17, 0.1, { cut: true });
@@ -153,13 +157,14 @@ export function lionFace(C, H, f, o = {}) {
     };
     if (o.pupil !== false) {
       // the drilled pupil and the ring of the iris
-      E(...on(R * 1.04, -3, 3), 0.055 * ey, 0.06 * ey, 0.06, 0.012, { cut: true });
+      const pin = f.iris === false ? 1.35 : 1;
+      E(...on(R * 1.04, -3, 3), 0.055 * ey * pin, 0.06 * ey * pin, 0.06, 0.012, { cut: true });
       const ring = [];
       for (let i = 0; i <= 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         ring.push(on(R * 1.03, -3 + 40 * Math.cos(a), 3 + 40 * Math.sin(a)));
       }
-      L(ring, [[0, 0.024], [8, 0.024]], 0.016, { cut: true, x: ax[2] });
+      if (f.iris !== false) L(ring, [[0, 0.024], [8, 0.024]], 0.016, { cut: true, x: ax[2] });
     }
     // the lids: two folds lying on the ball from the inner to the outer corner, the upper one heavier
     const lid = (peak, rad, out) => {
@@ -173,12 +178,12 @@ export function lionFace(C, H, f, o = {}) {
     lid(40 * (f.gaze === undefined ? 1 : f.gaze), 0.05, 0.012);
     lid(-31, 0.036, 0.004);
     // the brow: a swollen boss beside the furrow, then the arch running out over the eye to the temple
-    E(s * 0.27, 0.68 + 0.08 * sad, 0.84, 0.18, 0.2 + 0.03 * sad, 0.17 * b, 0.06);
-    L([[s * 0.26, 0.64 + 0.12 * sad, 0.88], [s * 0.47, 0.72 + 0.02 * sad, 0.84], [s * 0.7, 0.64 - 0.05 * sad, 0.68], [s * 0.86, 0.42 - 0.1 * sad, 0.46]], [[0, 0.09 * b, 0.1], [1, 0.08 * b, 0.085], [2, 0.075 * b, 0.08], [3, 0.05, 0.06]], 0.06);
+    E(s * (0.27 + bx * 0.5), 0.68 + by + 0.08 * sad, 0.84, 0.18, 0.2 + 0.03 * sad, 0.17 * b, 0.06);
+    L([[s * (0.26 + bx * 0.5), 0.64 + by + 0.12 * sad, 0.88], [s * (0.47 + bx), 0.72 + by + 0.02 * sad, 0.84 - 0.35 * bx], [s * (0.7 + bx), 0.64 + by - 0.05 * sad, 0.68 - 0.6 * bx], [s * (0.86 + bx * 0.6), 0.42 + by - 0.1 * sad, 0.46]], [[0, 0.09 * b, 0.1], [1, 0.08 * b, 0.085], [2, 0.075 * b, 0.08], [3, 0.05, 0.06]], 0.06);
     // the bosses of the forehead above
     E(s * 0.32, 0.82, 0.55, 0.27, 0.19, 0.26, 0.12);
     // the fold under the eye
-    D([s * 0.33, 0.24, 0.98], [s * 0.66, 0.16, 0.84], [0.05, 0.045, 0.08], -0.03);
+    D([s * (0.33 + bx), 0.24 + by, 0.98], [s * (0.66 + bx), 0.16 + by, 0.84 - 0.5 * bx], [0.05, 0.045, 0.08], -0.03);
     // the temple
     D([s * 0.86, 0.36, 0.3], null, [0.2, 0.25, 0.25], -0.05);
   });
@@ -188,13 +193,26 @@ export function lionFace(C, H, f, o = {}) {
 
   // --------------------------------------------------------------------------------- the beard: small locks under the chin
   if (o.beard) {
-    const n = 9;
+    const n = 9, locks = [];
+    // the hair of the throat stands out as far as the chin: a lock that would run inside it lies on it instead
+    const lie = (p, lift) => {
+      let q = at(...p);
+      const step = sub(at(0, 0, 0.05), at(0, 0, 0));
+      for (let i = 0; i < 16; i++) {
+        const act = C.near(q, 0.3 * hs);
+        if (!act.length || C.dist(act, q[0], q[1], q[2]) > lift * hs) break;
+        q = add(q, step);
+      }
+      return q;
+    };
     for (let i = 0; i < n; i++) {
       const v = (i / (n - 1)) * 2 - 1, lag = i % 2 ? 0.16 : 0, len2 = (0.42 - 0.1 * v * v + (i % 3) * 0.04) * o.beard;
       const x = v * 0.44 * jw, zz = z(1.22) - 0.42 * v * v - lag;
       const p = [J(x * 0.9, top - 0.34, zz), J(x + 0.03 * Math.sin(i * 2.1), top - 0.5 - 0.3 * len2, zz + 0.05), J(x * 1.05 - 0.04 * Math.sin(i * 2.1), top - 0.5 - 0.75 * len2, zz + 0.02), J(x * 1.1 + 0.05 * Math.sin(i * 1.3), top - 0.5 - len2, zz - 0.06)];
-      L(p, [[0, 0.09, 0.06], [1, 0.11, 0.07], [2, 0.08, 0.055], [3, 0.03, 0.03]], 0.02, { strands: 3, sd: 0.016, n: 4 });
+      locks.push([at(...p[0]), lie(p[1], 0.035), lie(p[2], 0.035), lie(p[3], 0.02)]);
     }
+    C.table = null;
+    for (const p of locks) C.chain(p, [[0, 0.09 * hs, 0.06 * hs], [1, 0.11 * hs, 0.07 * hs], [2, 0.08 * hs, 0.055 * hs], [3, 0.03 * hs, 0.03 * hs]], { k: 0.02 * hs, x: ax[0], strands: 3, sd: 0.016 * hs, n: 4 });
   }
 
   // ------------------------------------------------------------------------------------------------- the ears

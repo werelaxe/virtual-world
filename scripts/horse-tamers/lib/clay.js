@@ -2,7 +2,7 @@
  * Shapes the horse and the youth are made of, on top of the fields of sdf.js: a loft through elliptic sections, locks
  * of hair, veins laid on a surface, fine wrinkles.
  */
-import { V, M3, tube, union, spline, hash, noise3 } from './sdf.js';
+import { V, M3, tube, union, spline, hash, noise3, smoothstep } from './sdf.js';
 
 /** Move `p` onto the level set `field = level` along the gradient. */
 export function snap(field, p, level = 0, iters = 12) {
@@ -64,7 +64,8 @@ export function loft(stations, { n = 36, cap = 0.6 } = {}) {
   };
   const make = (i0, i1) => (x, y, z) => {
     let best = Infinity, g = 0, prev = plane(i0, x, y, z);
-    if (prev <= 0 && i0 === 0) best = 1e6; // before the first section
+    const before = prev <= 0 && i0 === 0;
+    if (before) best = (x - T[0]) ** 2 + (y - T[1]) ** 2 + (z - T[2]) ** 2; // before the first section
     for (let i = i0; i < i1; i++) {
       const next = plane(i + 1, x, y, z);
       if (prev >= 0 && next < 0) {
@@ -76,8 +77,7 @@ export function loft(stations, { n = 36, cap = 0.6 } = {}) {
       prev = next;
     }
     if (best === Infinity && (i0 > 0 || i1 < n)) return field(x, y, z);
-    if (i1 < n) { /* the end is far from here */ } else if (prev >= 0 && best > 9e5) g = n;
-    else if (prev >= 0) {
+    if (i1 < n) { /* the end is far from here */ } else if (prev >= 0) {
       const a = n * W, ex = x - T[a], ey = y - T[a + 1], ez = z - T[a + 2];
       if (ex * ex + ey * ey + ez * ez < best) g = n;
     }
@@ -118,7 +118,7 @@ export function loft(stations, { n = 36, cap = 0.6 } = {}) {
       if (d[i] < best) best = d[i];
     }
     // the section through a point is slanted, not square to the curve: look well past the nearest place
-    const lim = best * 1.7 + 3 * r;
+    const lim = best * 3 + 4 * r;
     let i0 = 0, i1 = n;
     while (i0 < n - 1 && d[i0] > lim) i0++;
     while (i1 > i0 + 1 && d[i1 - 1] > lim) i1--;
@@ -220,9 +220,9 @@ export function furrow(field, pts, r, k, lift = 0.25) {
 
 /**
  * A lock of hair: `n` wavy strands round a path of [x, y, z, half width], close at the root, apart at the tip.
- * `flat` presses the lock along `up`.
+ * `flat` presses the lock along `up`; `full` is how thick the strands are (1.25 loose, 1.8 a solid mass with grooves).
  */
-export function lock(path, { n = 5, seed = 1, wave = 0.5, waves = 2, flat = 0.5, up = null, tip = 0.25, steps = 16, k = 0.004, spread = 1 } = {}) {
+export function lock(path, { n = 5, seed = 1, wave = 0.5, waves = 2, flat = 0.5, up = null, tip = 0.25, steps = 16, k = 0.004, spread = 1, full = 1.25, apart = 1, phase = 0, core = 0 } = {}) {
   const line = spline(path, steps), m = line.length - 1;
   const strands = [];
   for (let s = 0; s < n; s++) {
@@ -235,17 +235,18 @@ export function lock(path, { n = 5, seed = 1, wave = 0.5, waves = 2, flat = 0.5,
       let u = up || [0, 0, 1];
       u = V.norm(V.mad(u, ax, -V.dot(u, ax)));
       const sd = V.cross(u, ax);
-      const w = p[3], ph = h3 * 6.28 + t * waves * 6.28;
+      const w = p[3], ph = phase + apart * h3 * 6.28 + t * waves * 6.28;
       const rr = w * (0.62 + 0.35 * spread * t);
       const ox = Math.cos(a0) * rr + Math.sin(ph) * w * wave * (0.2 + 0.8 * t);
       const oy = (Math.sin(a0) * rr + Math.cos(ph * 0.8 + 1) * w * wave * 0.5 * t) * flat;
       const q = V.add(p.slice(0, 3), V.add(V.mul(sd, ox), V.mul(u, oy)));
       const e = i / end;
-      const r = w * (1.25 / Math.sqrt(n)) * (0.85 + 0.3 * h4) * (e < 0.6 ? 1 : 1 - (1 - tip) * ((e - 0.6) / 0.4) ** 1.4);
-      pts.push([...q, Math.max(0.009, r)]);
+      const r = w * (full / Math.sqrt(n)) * (0.85 + 0.3 * h4) * (e < 0.6 ? 1 : 1 - (1 - tip) * ((e - 0.6) / 0.4) ** 1.4);
+      pts.push([...q, Math.max(0.0115, r)]);
     }
     strands.push(tube(pts));
   }
+  if (core) strands.push(tube(line.slice(0, Math.ceil(m * 0.86)).map((p, i) => [...p.slice(0, 3), Math.max(0.012, p[3] * core * (1 - 0.45 * (i / m) ** 2))])));   // the hair inside, so that no light shows through
   return union(k, ...strands);
 }
 
@@ -277,4 +278,97 @@ export function bone(a, b, fwd = [0, 0, 1]) {
     at: (t, x = 0, z = 0) => V.add(V.lerp(a, b, t), M3.apply(R, [x, 0, z])),
     dir: (v) => M3.apply(R, v),
   };
+}
+
+/**
+ * A heavy tress of a tail: one mass along `path` (`[x, y, z, half width]`), combed into `grooves` strands that swing together
+ * from side to side and part towards the end (`blunt` 1: cut square, 0: drawn out). `flat`: depth over width; `sway`: how far it
+ * swings, in half widths.
+ */
+export function tress(path, { seed = 1, grooves = 9, waves = 2, sway = 0.35, flat = 0.75, amp = 0.2, blunt = 0, up = [1, 0, 0], steps = 22 } = {}) {
+  const raw = spline(path, steps), m = raw.length - 1, H = (i) => hash(seed, i, 91), W = 11, A = new Float64Array((m + 1) * W);   // c, side, up, w, t
+  const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], ph = H(1) * 6.28, rows = [];
+  let wmax = 0;
+  for (let i = 0; i <= m; i++) {
+    const ax = V.norm(V.sub(raw[Math.min(m, i + 1)], raw[Math.max(0, i - 1)]).slice(0, 3)), u = V.norm(V.mad(up, ax, -V.dot(up, ax))), sd = V.cross(u, ax), t = i / m, g = smoothstep(0.12, 0.5, t);
+    const w = raw[i][3] * (1 - (0.55 - 0.45 * blunt) * smoothstep(0.86, 1, t)), k = raw[i][3] * sway * g, a = 6.28 * waves * t + ph;
+    const c = V.add(raw[i].slice(0, 3), V.add(V.mul(sd, k * Math.sin(a)), V.mul(u, 0.6 * k * Math.cos(a * 0.8))));
+    A.set([...c, ...sd, ...u, w, t], i * W);
+    rows.push(c);
+    wmax = Math.max(wmax, w);
+    for (let q = 0; q < 3; q++) { bb[q] = Math.min(bb[q], c[q] - w * 1.2); bb[q + 3] = Math.max(bb[q + 3], c[q] + w * 1.2); }
+  }
+  const out = new Float64Array(W), ends = Array.from({ length: grooves }, (_, i) => 1 - 0.2 * H(10 + i));
+  const make = (i0, i1) => {
+    const f = (x, y, z) => {
+      let best = Infinity, bi = i0, bt = 0;
+      for (let i = i0; i < i1; i++) {
+        const a = i * W, b = a + W, dx = A[b] - A[a], dy = A[b + 1] - A[a + 1], dz = A[b + 2] - A[a + 2], px = x - A[a], py = y - A[a + 1], pz = z - A[a + 2];
+        let t = (px * dx + py * dy + pz * dz) / (dx * dx + dy * dy + dz * dz || 1);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const e = (px - dx * t) ** 2 + (py - dy * t) ** 2 + (pz - dz * t) ** 2, d = Math.sqrt(e) - (A[a + 9] + (A[b + 9] - A[a + 9]) * t);
+        if (d < best) { best = d; bi = i; bt = t; }
+      }
+      const a = bi * W;
+      for (let k = 0; k < W; k++) out[k] = A[a + k] + (A[a + W + k] - A[a + k]) * bt;
+      const ex = x - out[0], ey = y - out[1], ez = z - out[2], w = out[9], t = out[10];
+      const s = ex * out[3] + ey * out[4] + ez * out[5], v = (ex * out[6] + ey * out[7] + ez * out[8]) / flat, along = Math.sqrt(Math.max(0, ex * ex + ey * ey + ez * ez - s * s - (v * flat) ** 2));
+      const an = Math.atan2(v, s), q = grooves * an / 6.283185 + 0.3 * Math.sin(an * 2 + ph) + 0.55 * Math.sin(6.28 * waves * 0.8 * t + ph) * Math.min(1, t * 3);
+      const r1 = Math.abs(Math.sin(Math.PI * q)), r2 = Math.abs(Math.sin(Math.PI * (q * 2 + 0.6 * Math.sin(5 * t + an)))), part = smoothstep(0.62, 1, t), j = ((Math.floor(q) % grooves) + grooves) % grooves;
+      const h = Math.min(1, t * 5 + 0.25) * (amp + 0.32 * part), tip = 1 - (1 - 0.45 * part) * smoothstep(ends[j] - 0.12, ends[j] + 0.02, t);
+      const R = w * (1.06 - h + h * Math.pow(r1, 0.75) + 0.05 * r2 * (1 - part)) * (0.55 + 0.45 * tip);
+      return (Math.sqrt(s * s + v * v + along * along) - R) * (flat < 1 ? flat : 1);
+    };
+    return f;
+  };
+  const f = make(0, m);
+  f.b = bb;
+  f.slack = wmax * 0.22;
+  f.local = (c, r) => {
+    const d = new Float64Array(m);
+    let best = Infinity;
+    for (let i = 0; i < m; i++) { const a = rows[i], b = rows[i + 1], D = V.sub(b, a), t = Math.min(1, Math.max(0, V.dot(V.sub(c, a), D) / (V.dot(D, D) || 1))); d[i] = V.dist(c, V.mad(a, D, t)); best = Math.min(best, d[i]); }
+    let i0 = 0, i1 = m;
+    while (i0 < m - 1 && d[i0] > best + 2.4 * r + wmax * 2) i0++;
+    while (i1 > i0 + 1 && d[i1 - 1] > best + 2.4 * r + wmax * 2) i1--;
+    const g = make(i0, i1);
+    g.b = bb;
+    g.slack = f.slack;
+    return g;
+  };
+  return f;
+}
+
+/**
+ * A tail that streams out as a flat fan: `guides` are the lines the hair follows, from the outer edge to the inner one
+ * (`[x, y, z]` from the dock to the tip, all in the same number of steps or not). Locks lie side by side on both faces,
+ * swing together a little out of step, and run out in tufts of `group` to one wavy point each.
+ */
+export function fan(guides, { seed = 1, n = 18, group = 3, waves = 3, sway = 0.03, depth = 0.07, face = [1, 0, 0], steps = 34, dock = 0.05, width = 0.62, k = 0.005 } = {}) {
+  const S = 60, H = (i, j = 0) => hash(seed, i, 171 + j), ph = H(0) * 6.28;
+  const lines = guides.map((g) => { // by length
+    const r = spline(g, 24), L = [0];
+    for (let i = 1; i < r.length; i++) L.push(L[i - 1] + V.dist(r[i], r[i - 1]));
+    let a = 0;
+    return Array.from({ length: S + 1 }, (_, i) => { const l = L[L.length - 1] * i / S; while (a < r.length - 2 && L[a + 1] < l) a++; return V.lerp(r[a], r[a + 1], Math.min(1, (l - L[a]) / (L[a + 1] - L[a] || 1))); });
+  });
+  const on = (g, t) => { const x = Math.min(S - 1e-6, Math.max(0, t * S)), i = Math.floor(x); return V.lerp(g[i], g[i + 1], x - i); };
+  const Q = lines.length - 1, at = (u, t) => { // across the guides: smooth
+    const x = Math.min(Q - 1e-6, Math.max(0, u * Q)), i = Math.floor(x), q = x - i, a = on(lines[Math.max(0, i - 1)], t), b = on(lines[i], t), c = on(lines[i + 1], t), d = on(lines[Math.min(Q, i + 2)], t);
+    return [0, 1, 2].map((e) => b[e] + 0.5 * q * (c[e] - a[e] + q * (2 * a[e] - 5 * b[e] + 4 * c[e] - d[e] + q * (3 * (b[e] - c[e]) + d[e] - a[e]))));
+  };
+  const list = [];
+  for (const l of [1, -1, 0]) for (let j = 0; j < n; j++) {
+    const G = Math.floor((j + (l < 0 ? 1 : 0)) / group), u = (j + 0.5 + 0.2 * l) / n, uG = Math.min(1, Math.max(0, ((G + 0.5) * group - (l < 0 ? 1 : 0)) / n)), T = 10 + G * 3 + l;
+    const end = l ? 0.9 + 0.12 * H(T) - 0.05 * Math.abs(u - uG) * n * H(j, l + 5) : 0.72, late = 1.6 * u + 0.9 * (H(T, 2) - 0.5) + 0.5 * (H(j, l + 9) - 0.5), m = steps, L = [];
+    for (let i = 0; i <= m; i++) {
+      const x = i / m, t = x * end, v = u + (uG - u) * 0.8 * smoothstep(0.6, 1, x) * (l ? 1 : 0), c = at(v, t), tan = V.norm(V.sub(at(v, Math.min(1, t + 0.02)), at(v, Math.max(0, t - 0.02)))), sd = V.norm(V.cross(face, tan));
+      const gap = V.dist(at(Math.min(1, v + 0.5 / n), t), at(Math.max(0, v - 0.5 / n), t)), D = depth * smoothstep(0, 0.25, t) * (1 - 0.45 * smoothstep(0.5, 1, t)) * Math.sqrt(1 - 0.75 * (2 * u - 1) ** 2);
+      const w = (l ? 1 - 0.78 * smoothstep(0.58, 1.02, x) : 1 - 0.6 * smoothstep(0.6, 1, x)) * Math.min(0.036, Math.max(0.011, gap * width * (l ? 1 : 1.15))), y = sway * smoothstep(0.12, 0.6, t) * Math.sin(6.2832 * waves * t + ph + late);
+      const out = l * (D + 0.35 * sway * smoothstep(0.3, 0.9, t) * Math.sin(4.7 * waves * t + 6.28 * H(T, 3)));
+      L.push([...V.add(c, V.add(V.mul(sd, y), V.mul(face, out))), Math.max(0.0068, w, dock * (1 - smoothstep(0, 0.16, t)))]);
+    }
+    list.push(tube(L));
+  }
+  return union(k, ...list);
 }

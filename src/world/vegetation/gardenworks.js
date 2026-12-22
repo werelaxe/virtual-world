@@ -18,6 +18,9 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshDepthMaterial, M
 import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
 import { buildItemGrid } from '../geom/grid.js';
+import { GROUND_KIND } from '../geom/terrain.js';
+import { createGroundMaterial } from '../roads/groundShader.js';
+import { MAT } from '../roads/surfaces.js';
 import { foliage, SP } from './species.js';
 import { HEDGE_STRIDE, HEDGE_STYLE } from './classify.js';
 import './leafwall.js';
@@ -149,10 +152,6 @@ bool gwSurface(out vec3 col) {
     // painted timber
     col *= 0.84 + 0.32 * n2;
     gwRough = 0.6;
-  } else if (kind > 8.5 && kind < 9.5) {
-    // rolled gravel: fine grain, a little coarser far away
-    col *= (0.86 + 0.22 * n2) * (0.92 + 0.16 * vwNoise3(vGwW * 1.3));
-    gwRough = 0.95;
   } else if (vault || kind < 2.5 || (kind > 7.5 && kind < 8.5)) {
     // lattice: the square mesh of a screen, the diamond mesh of the walls of a berceau or of a low fence, the
     // hoops and laths of a vault
@@ -328,6 +327,8 @@ export class GardenWorks {
    * @param {import('three').Object3D} o.parent
    * @param {Object} o.shared createSharedUniforms (material.js): uVegCam, uTime
    * @param {Object} [o.query] the tiles' collision query (`addSolids`, `removeSolids`)
+   * @param {Object} o.env `ctx.env`: the shared uniforms of the ground shader
+   * @param {{extend: Function}|null} [o.season] `applyGroundSeason` (ground.js): autumn leaves on the gravel
    */
   constructor(o) {
     this.parent = o.parent;
@@ -350,20 +351,10 @@ export class GardenWorks {
       },
     });
     // the gravel round the basins lies in the plane of the ground: a decal over the area overlays of the land
-    this.apron = makeDecalMaterial(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: DoubleSide }), DecalLevel.AREA);
-    this.apron.name = 'vegetation-gardenworks-apron';
-    extendMaterial(this.apron, {
-      id: 'vegetation-gardenworks-apron',
-      uniforms,
-      vertexHeader: VERT,
-      vertex: { begin_vertex: { after: VERT_BODY } },
-      fragmentHeader: FRAG,
-      fragment: {
-        map_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; diffuseColor.rgb = gc; }' },
-        roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
-        normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(gwNrm, 0.0)).xyz);' },
-      },
-    });
+    // (the shader of the gravel of the paths, so that the two cannot be told apart, wet, snowed on or under leaves)
+    this.apron = makeDecalMaterial(createGroundMaterial('vegetation-gardenworks-apron', { uniforms: o.env.uniforms }), DecalLevel.AREA);
+    this.apron.side = DoubleSide;
+    if (o.season) o.season.extend(this.apron);
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
     extendMaterial(this.depth, {
       id: 'vegetation-gardenworks-depth',
@@ -411,8 +402,8 @@ vGwWaterW = transformed;`,
     float rr = gwT * vGwWater.w;
     float rip = vwNoise2(vGwWaterW.xz * 6.0 + vec2(uTime * 0.7, -uTime * 0.5));
     float foam = smoothstep(1.5, 0.35, rr) * smoothstep(0.35, 0.75, vwNoise2(vGwWaterW.xz * 11.0 + vec2(-uTime * 0.9, uTime * 1.1)));
-    diffuseColor.rgb = mix(vec3(0.11, 0.2, 0.18) * (0.8 + 0.4 * rip), vec3(0.8, 0.86, 0.86), foam * 0.8);
-    diffuseColor.a = clamp(0.26 + 0.42 * fres + 0.6 * foam, 0.0, 0.95);
+    diffuseColor.rgb = mix(vec3(0.17, 0.26, 0.225) * (0.8 + 0.4 * rip), vec3(0.8, 0.86, 0.86), foam * 0.8);
+    diffuseColor.a = clamp(0.22 + 0.4 * fres + 0.6 * foam, 0.0, 0.95);
   } else if (gwK > 2.5) {
     // a sheet running over the steps: white and streaky at the lips
     float n = vwNoise2(vec2((vGwWaterW.x + vGwWaterW.z * 1.3) * 13.0, (vGwWaterW.x * 0.7 - vGwWaterW.z) * 5.0 - uTime * 5.0));
@@ -534,8 +525,13 @@ if (vGwWater.x < 0.5) {
       const ag = new BufferGeometry();
       ag.setAttribute('position', new BufferAttribute(w.apron.position, 3));
       ag.setAttribute('normal', new BufferAttribute(w.apron.normal, 3));
-      ag.setAttribute('aGwCol', new BufferAttribute(w.apron.color, 3));
-      ag.setAttribute('aGw', new BufferAttribute(w.apron.aux, 4));
+      ag.setAttribute('color', new BufferAttribute(w.apron.color, 3));
+      const code = new Uint8Array((w.apron.position.length / 3) * 4);
+      for (let i = 0; i < code.length; i += 4) {
+        code[i] = GROUND_KIND.AREA;
+        code[i + 2] = MAT.GRAVEL;
+      }
+      ag.setAttribute('aGround', new BufferAttribute(code, 4));
       ag.setIndex(new BufferAttribute(w.apron.index, 1));
       ag.computeBoundingSphere();
       apron = setupDecalMesh(new Mesh(ag, this.apron), DecalLevel.AREA, 6);

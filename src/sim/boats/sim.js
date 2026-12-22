@@ -42,6 +42,8 @@ const MARGIN = 0.6;
 const HOLD = 2.5;
 /** Boats of one direction that may pass a gate while others wait on the far side. */
 const PLATOON = 3;
+/** Narrows from this length on take no more than that at once, metres. */
+const LONG_GATE = 150;
 /** Seconds between two looks of a boat at the water ahead. */
 const LOOK = 0.2;
 /** Circles of a claim at most. */
@@ -110,7 +112,9 @@ export class BoatSim {
     });
     let gates = 0;
     for (const r of Object.values(o.lanes)) for (const g of r.lane.gates) gates = Math.max(gates, g.gate + 1);
-    this.gates = Array.from({ length: gates }, () => ({ dir: 0, inside: 0, streak: 0, wait: [0, 0] }));
+    this.gates = Array.from({ length: gates }, () => ({ dir: 0, inside: 0, streak: 0, wait: [0, 0], cap: Infinity }));
+    // a long one (the Winter Canal) takes a few at a time (life.md 8.3)
+    for (const r of Object.values(o.lanes)) for (const g of r.lane.gates) if (r.lane.ahead(g.s0, g.s1) > LONG_GATE) this.gates[g.gate].cap = PLATOON;
     this._index();
     this._links(o.links || null);
     this._convoys = CONVOYS.filter((c) => o.lanes[c.lane]);
@@ -135,6 +139,9 @@ export class BoatSim {
         this.near[n] = this.near[n] || [];
       }
     }
+    /** Names of the waterways, and whose turn it is to get a boat (see `_populate`). */
+    this.waters = Object.keys(this.places);
+    this._turn = 0;
   }
 
   /** The ways from the river to the stations of the flotilla, and from the pier of the hydrofoils (links.js). */
@@ -297,16 +304,22 @@ export class BoatSim {
     }
     if (this._spawnT > 0) return;
     this._spawnT = 0.7;
-    // the waterway that lacks most, and the one that has too many
-    let worst = null;
-    let lack = 0.55;
-    for (const n in this.target) {
+    // Waterways take turns: one that cannot be filled just now (open water all in view, where a boat may only
+    // come in from the rim) must not keep the others waiting.
+    let tries = 0;
+    const names = this.waters;
+    for (let k = 0; k < names.length; k++) {
+      const n = names[(this._turn + k) % names.length];
       const d = this.target[n] - this.have[n];
-      if (d > lack) {
-        lack = d;
-        worst = n;
-      }
-      if (d < -1.2) {
+      if (d > 0.55 && tries < 3) {
+        tries++;
+        let done = this._spawn(n, q, false);
+        if (!done) done = this._spawn(n, q, false);
+        if (done || tries === 3) {
+          this._turn = (this._turn + k + 1) % names.length;
+          tries = 3;
+        }
+      } else if (d < -1.2) {
         for (const b of this.boats) {
           if (b.on !== n || b.mode !== MODE.RUN || b.ridden || b.extra || b.call || b.dead || b.sup) continue;
           if (!this._hidden(b.x, b.z, q, Math.hypot(b.x - q.px, b.z - q.pz))) continue;
@@ -315,7 +328,6 @@ export class BoatSim {
         }
       }
     }
-    if (worst) for (let k = 0; k < 6; k++) if (this._spawn(worst, q, false)) break;
     if (this.sups < this.supWanted && this.supWanted) this._supGroup(q);
   }
 
@@ -355,6 +367,8 @@ export class BoatSim {
       const d = Math.hypot(L.x[j] - q.px, L.z[j] - q.pz);
       if (d > q.radius || rng.next() > P[a].weight) continue;
       if (!warm && (d < 90 || !this._hidden(L.x[j], L.z[j], q, d))) continue;
+      // from the rim a boat comes in, it does not go away at once
+      if (!warm && d > q.radius * 0.8 && P[a].lane.hx && (q.px - L.x[j]) * L.hx[j] + (q.pz - L.z[j]) * L.hz[j] < 0) continue;
       r = P[a];
       i = j;
       break;
@@ -383,6 +397,15 @@ export class BoatSim {
       if (!q.warm && G.wait[g.dir > 0 ? 1 : 0] > 0) return null;
       passes.push(g);
     }
+    // whoever is in the narrows must be able to go on into those right behind them (see `_ask`)
+    for (let k = 0; k < passes.length; k++) {
+      for (const o of lane.gates) {
+        if (o.inner || passes.includes(o) || lane.ahead(passes[k].s1, o.s0) >= L + 2 * HOLD + 3) continue;
+        const G = this.gates[o.gate];
+        if (G.dir && G.dir !== o.dir) return null;
+        passes.push(o);
+      }
+    }
     const b = this._make(t, r, lane, s, q);
     Object.assign(b, opts);
     if (this.convoyNear && !b.convoy) {
@@ -405,7 +428,7 @@ export class BoatSim {
     const id = this.nextId++;
     const rng = new Rng(Math.floor(hashFloat(id, this.seed) * 1e9) + 1);
     const look = lookFor(t, rng);
-    const occ = occupancy(q.hours, q.doy, q.weather ?? 1) * (0.75 + 0.5 * rng.next());
+    const occ = Math.min(1, occupancy(q.hours, q.doy, q.weather ?? 1) * (0.75 + 0.5 * rng.next()));
     look.occupancy = t.sup ? 1 : occ;
     // circles close enough together to cover the sides
     const count = Math.max(1, Math.ceil((t.length - t.beam * 0.76) / (t.beam * 0.5)) + 1);
@@ -519,7 +542,8 @@ export class BoatSim {
     let hz = _p.hz;
     let x = _p.x;
     let z = _p.z;
-    // (the middle stays on the way: the survey saw it fit under the vaults there)
+    // on a bend the straight hull lies half off the way with its middle, half with its ends: the survey saw the way
+    // itself fit under the vaults and between the walls, so what stands off it is kept least
     if (b.lane.closed || ((b.back || b.s > h) && (b.joint || b.s < b.lane.length - h))) {
       this._at(b, b.s + h, _a);
       this._at(b, b.s - h, _b);
@@ -528,6 +552,8 @@ export class BoatSim {
       const l = Math.hypot(hx, hz) || 1;
       hx /= l;
       hz /= l;
+      x += ((_a.x + _b.x) / 2 - x) * 0.5;
+      z += ((_a.z + _b.z) / 2 - z) * 0.5;
     }
     const c = b.call;
     if (c && c.raft && (b.mode === MODE.SLIDE || b.mode === MODE.RAFT)) {
@@ -713,7 +739,7 @@ export class BoatSim {
     let ok = true;
     for (const o of list) {
       const G = this.gates[o.gate];
-      if (G.inside > 0 && G.dir !== o.dir) ok = false;
+      if ((G.inside > 0 && G.dir !== o.dir) || (G.inside >= G.cap && !b.ridden)) ok = false;
       else if (!b.ridden) {
         const me = o.dir > 0 ? 0 : 1;
         const other = G.wait[1 - me];
@@ -881,7 +907,8 @@ export class BoatSim {
       b.v = 0;
       if (c.raft) {
         b.slide = 0;
-        if (!this._beginSlide(b, 1) && b.over > 40) this._freeCall(b);
+        // somebody lies where it has to slide: it does not hold up the lane for long
+        if (!this._beginSlide(b, 1) && b.wait > 20) this._freeCall(b);
         return;
       } else {
         b.mode = MODE.MOORED;
@@ -1062,6 +1089,40 @@ export class BoatSim {
     return true;
   }
 
+  /**
+   * The next landing on the way where a boat can still lay alongside (nobody else has it).
+   * @param {Boat} b @param {number} [reach] metres along the lane @param {Object|null} [only] this landing or none
+   * @returns {{landing: Object, call: Object, ahead: number}|null}
+   */
+  landingAhead(b, reach = 2500, only = null) {
+    const list = b.r && this.calls[b.r.id];
+    if (!list) return null;
+    let best = null;
+    let bd = reach;
+    for (const c of list) {
+      if (c.raft >= 0) continue;
+      const l = this.landings[c.landing];
+      if ((only && l !== only) || (l.reserved && l.reserved !== b.id) || !this._fitsCall(b.t, l)) continue;
+      const a = b.lane.ahead(b.s, c.s);
+      if (a < Math.max(b.t.length * 1.6, Math.abs(c.d) * 6) + 15 || a > bd) continue;
+      bd = a;
+      best = c;
+    }
+    return best ? { landing: this.landings[best.landing], call: best, ahead: bd } : null;
+  }
+
+  /**
+   * Put in at the next landing on the way (the passenger wants to get off), or at a given one.
+   * @returns {{landing: Object, ahead: number}|null}
+   */
+  stopNext(b, reach = 2500, only = null) {
+    if (b.call && !b.call.done && !b.call.raft) return { landing: b.call.landing, ahead: b.lane.ahead(b.s, b.call.s) };
+    if (b.call) return null;
+    const n = this.landingAhead(b, reach, only);
+    if (n) this._setCall(b, n.call);
+    return n;
+  }
+
   /** A landing the player is near gets a boat: the next one that can call there, or a new one out of sight. */
   serve(l, q) {
     if (l.reserved) return this.boats.find((b) => b.id === l.reserved) || null;
@@ -1074,8 +1135,11 @@ export class BoatSim {
       const c = (this.calls[b.r.id] || []).find((o) => o.landing === li && o.raft < 0);
       if (!c) continue;
       const a = b.lane.ahead(b.s, c.s);
-      if (a < 60 + b.t.length || a > bd || !this._fitsCall(b.t, l)) continue;
-      bd = a;
+      if (a < 60 + b.t.length || !this._fitsCall(b.t, l)) continue;
+      // the round trip of the rivers and canals is what a visitor comes for
+      const w = b.r.id.startsWith('classic') ? a : a * 2;
+      if (w > bd) continue;
+      bd = w;
       best = [b, c];
     }
     if (best) {
@@ -1697,7 +1761,7 @@ export class BoatSim {
         // holding station: a slow drift about the place
         b.yaw += Math.sin(T * 0.021 + b.phase) * 0.05;
       }
-      if (add && near && b.v > 0.35 && b.way - b.wakeAt > 2.6 && !t.sup) {
+      if (add && d2 < WAKE_REACH * WAKE_REACH && b.v > 0.35 && b.way - b.wakeAt > 2.6 && !t.sup) {
         b.wakeAt = b.way;
         const up = t.foils ? b.lift / t.foils : 0;
         const e = t.length * (0.47 - 0.1 * up);
@@ -1713,6 +1777,12 @@ export class BoatSim {
 
 const _near = [];
 const _wake = { width: 0, speed: 0, strength: 0 };
+
+/**
+ * Boats leave a wake within this distance of the player, metres: the wake texture (water/wakes.js) covers
+ * 192 m each way and holds 600 puffs, and puffs of boats beyond it would only push out those in view.
+ */
+const WAKE_REACH = 230;
 
 /** Braking a boat plans with, m/s2: a big ship begins early. */
 function brake(t) {

@@ -241,15 +241,24 @@ export class Clay {
     return { lo, hi };
   }
 
-  /** The masses (and the pieces of the chains) that can matter within `R` of the point `c`. */
+  /**
+   * The masses (and the pieces of the chains) that can matter within `R` of the point `c`. A mass matters as far as the
+   * widest blend of its own or of any mass there that is pressed on after it: those melt into what is there with
+   * *their* radius (kept only within its own, the trunk dropped out of the blends with the legs, and the skin tore along
+   * the bricks). Where two masses melt over `k`, neither is further from the surface than 1.25 k.
+   */
   near(c, R) {
     const out = [];
     const S = this.table || (this.table = Float64Array.from(this.segs));
-    for (const m of this.list) {
-      const reach = R + m.k;
+    let k = 0;
+    for (let n = this.list.length - 1; n >= 0; n--) {
+      const m = this.list[n];
+      const own = m.type !== 2 && m.k > k ? m.k : k;
+      const reach = R + 1.25 * own + 0.01;
       const dx = Math.max(m.lo[0] - c[0], 0, c[0] - m.hi[0]), dy = Math.max(m.lo[1] - c[1], 0, c[1] - m.hi[1]), dz = Math.max(m.lo[2] - c[2], 0, c[2] - m.hi[2]);
       if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
       if (m.type !== 0) {
+        k = own;
         out.push({ m, idx: null });
         continue;
       }
@@ -259,9 +268,12 @@ export class Clay {
         const d = Math.hypot(S[o + 24] - c[0], S[o + 25] - c[1], S[o + 26] - c[2]);
         if (d - S[o + 27] <= reach) idx.push(o);
       }
-      if (idx.length) out.push({ m, idx });
+      if (idx.length) {
+        k = own;
+        out.push({ m, idx });
+      }
     }
-    return out;
+    return out.reverse();
   }
 
   /**
@@ -270,24 +282,29 @@ export class Clay {
    */
   tighten(act, c, R) {
     const out = [];
-    for (const e of act) {
-      const m = e.m;
+    let k = 0;
+    for (let n = act.length - 1; n >= 0; n--) {
+      const e = act[n], m = e.m;
       if (m.type === 2) {
         out.push(e);
         continue;
       }
+      const own = Math.max(k, m.k), reach = 1.35 * R + 1.25 * own + 0.02;
       if (e.idx && e.idx.length > 1) {
         // the pieces of a chain that can be the nearest somewhere in the place
         const ds = e.idx.map((o) => this.dist([{ m: { type: 0, cut: false, k: 0, strands: 0, disp: null, len: 1, cap: m.cap, first: m.first, count: m.count }, idx: [o] }], c[0], c[1], c[2]));
         const best = Math.min(...ds);
-        if (best > 1.35 * R + m.k + 0.02) continue;
+        if (best > reach) continue;
+        k = own;
         out.push({ m, idx: e.idx.filter((o, i) => ds[i] <= best + 2.4 * R) });
         continue;
       }
       const v = this.dist([{ m: { ...m, cut: false, k: 0, strands: 0, disp: null }, idx: e.idx }], c[0], c[1], c[2]);
-      if (v <= 1.35 * R + m.k + 0.02) out.push(e);
+      if (v > reach) continue;
+      k = own;
+      out.push(e);
     }
-    return out;
+    return out.reverse();
   }
 
   /**

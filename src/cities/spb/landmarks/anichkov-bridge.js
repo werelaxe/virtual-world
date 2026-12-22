@@ -1,59 +1,57 @@
 /**
- * Аничков мост: the four "Horse Tamers" (Конные группы, P. K. Klodt, 1841–1850). Dossier:
- * docs/style/landmarks.md §3.23.
+ * Аничков мост: the four "Horse Tamers" (P. K. Klodt, 1841–1850) on their pink granite pedestals. Dossier:
+ * docs/style/landmarks.md §3.23 with its note "What the photographs say".
  *
- * The bridge itself (pink granite vaults, deck, piers, the cast-iron railing `RAIL.ANI` and the four granite
- * pedestals `POST.PED_HORSE`, 4.0 × 2.4 m, 2.6 m high) is drawn by the bridges layer (src/world/bridges/). This
- * model only puts the bronze groups on the tops of those pedestals, so it replaces no OSM building.
+ * The bridge itself (vaults, deck, piers, the cast-iron railing `RAIL.ANI`) is drawn by the bridges layer
+ * (src/world/bridges/), and so is the core of each pedestal (`POST.PED_HORSE`, with its collision). This model puts on the
+ * granite skin of the pedestals (one block each, no mouldings), the bronze slabs with the founder's inscription and the groups, so it replaces no OSM building.
  *
- * Where the pedestals are: the bridges layer publishes them at run time as `ctx.world.bridges.anchors
- * ('horse-tamer')`, but a model is built in a worker without the bridges, so the four anchors are written below
- * as the bridges builder computes them from the bake (`buildBridges` on the tiles of the bridge; the check in
- * tests/anichkov.test.js fails if the pedestals move). They stand 4 to 7 m off the OSM statue nodes of the
- * dossier (the eastern pair most), because the bridges layer puts them at the ends of its railings.
+ * Where the pedestals are: the bridges layer publishes them at run time as `ctx.world.bridges.anchors('horse-tamer')`, but
+ * a model is built in a worker without the bridges, so the four anchors are written below as the bridges builder computes
+ * them from the bake (tests/anichkov.test.js fails if the pedestals move). They stand 4 to 7 m off the OSM statue nodes.
  *
- * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world
- * y), facing 90: +z = east, +x = north.
+ * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world y),
+ * facing 90: +z = east, +x = north.
  *
- * Which way the groups face is not verified (dossier). The town legend (the shod eastern horses "look towards
- * the Admiralty", the unshod western ones towards the forges of Liteyny) has all four turned towards the middle
- * of the bridge; that reading is followed. Each youth is drawn on the side of his horse that faces the roadway.
+ * Which way the groups face: away from the middle of the bridge, the western pair west, the eastern pair east, and the
+ * youth always on the side of the roadway (photographs of all four corners). The horses that look west, "towards the
+ * Admiralty", are shod, those that look east are not: the raised hooves of the photographs, and the town legend.
  *
- * Groups (corner, the order of making), poses from the dossier's table:
- * - NW "Horse with a walking youth": the horse rears, the youth strides beside it holding the bridle short;
- * - SW "Youth taking the horse by the bridle": the horse rears higher, head thrown back; the youth, feet braced
- *   wide, hauls on the rein with his whole weight;
- * - SE "Youth thrown down by the horse": the youth on the ground on one hip, one arm propping him, the other
- *   still gripping the rein; the horse towers over him;
- * - NE "Youth reining in the horse": the youth kneels on one knee holding the rein with both hands.
- * The eastern horses (1850) are shod, the western ones (1841) are not. Dark bronze `#3B3A33`, horse ≈ 1.25 ×
- * life (2.0 m at the withers), group ≈ 3.4 m. The bronze plaque about the 1941 shell (1972) on the NW pedestal is
- * drawn without its text: the wording is not verified.
+ * The groups are sculpted in clay by scripts/horse-tamers/ (every pose, strap and fold read off photographs) and baked by
+ * scripts/pack-statue.mjs into anichkov-bridge/sculpts/. When a file has not arrived, the kit's horse and athlete stand in.
+ * Group frame: origin = the middle of the slab's top, +z = where the horse looks, +x = the horse's left.
+ * - SW "Юноша, берущий коня под уздцы" (1841): the youth, legs braced wide, hangs on the bridle;
+ * - SE "Юноша, поверженный конём" (1850): thrown under the hooves, he still holds the rein;
+ * - NE "Юноша, осаживающий коня" (cast 1849): on one knee, he masters the horse with a rope;
+ * - NW "Конь с идущим юношей" (1841): the horse, a lion's skin on its back, goes beside him.
  */
 import { klodtHorse, athlete, horseSection } from '../../../world/landmark/ext/nevsky/sculpt.js';
 import { hash01 } from '../../../world/landmark/ext/nevsky/russian.js';
-
-const DEG = Math.PI / 180;
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { noise3 } from '../../../world/landmark/kit/figure/mesh.js';
+import walkFar from './anichkov-bridge/sculpts/klodt-walk.far.js';
+import bridleFar from './anichkov-bridge/sculpts/klodt-bridle.far.js';
+import thrownFar from './anichkov-bridge/sculpts/klodt-thrown.far.js';
+import kneelFar from './anichkov-bridge/sculpts/klodt-kneel.far.js';
 
 /**
  * The pedestal tops of the bridges layer: planar metres, world y of the top, azimuth (degrees from north,
  * clockwise) of the bridge axis pointing away from the middle of the bridge.
  */
 export const PEDESTALS = Object.freeze([
-  { corner: 'NW', e: 1517.06, n: -616.224, y: 2.752, away: -75.7 },
-  { corner: 'NE', e: 1573.475, n: -628.832, y: 2.751, away: 101.97 },
-  { corner: 'SW', e: 1513.883, n: -654.539, y: 2.954, away: -75.75 },
-  { corner: 'SE', e: 1562.552, n: -669.934, y: 2.753, away: 107.12 },
+  { corner: 'NW', e: 1517.582, n: -616.099, y: 2.102, away: -75.7 },
+  { corner: 'NE', e: 1573.062, n: -628.489, y: 2.101, away: 101.97 },
+  { corner: 'SW', e: 1514.281, n: -654.898, y: 2.304, away: -75.75 },
+  { corner: 'SE', e: 1562.024, n: -670.033, y: 2.103, away: 107.12 },
 ]);
 /** The pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_HORSE]`). */
-const PED = { top: 2.6, along: 4.0, across: 2.4 };
+export const PED = Object.freeze({ top: 1.95, along: 3.05, across: 1.9 });
+/** The bronze slab under each group, metres. */
+const SLAB = { w: 1.4, h: 0.22, d: 2.44 };
 
 const E0 = 1541.7425, N0 = -642.382;
 
-/**
- * Planar (e, n) of the OSM `artwork=statue` nodes of the four groups (NW walking, SE thrown, SW taking the bridle,
- * NE reining in): the props layer would draw a generic statue on each.
- */
+/** Planar (e, n) of the OSM `artwork=statue` nodes of the four groups: the props layer would draw a generic statue on each. */
 const OSM_STATUES = [[1521.0, -617.9], [1556.0, -666.8], [1511.2, -656.1], [1567.4, -628.5]];
 
 export const meta = {
@@ -64,30 +62,34 @@ export const meta = {
   facing: 90,
   ground: 'road',
   radius: 36,
-  height: 7,
+  height: 6.2,
+  // the near level is as dense as four cathedrals of bronze: it is drawn while a walker is on the bridge or beside it
+  nearTo: 78,
+  midTo: 330,
   clear: [
-    ...PEDESTALS.map((p) => ({ x: p.n - N0, z: p.e - E0, r: 2.8, props: true })),
-    // the OSM statue nodes, 4 to 7.5 m off the pedestals: their generic statue props go too
+    ...PEDESTALS.map((p) => ({ x: p.n - N0, z: p.e - E0, r: 2.2, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - N0, z: e - E0, r: 1.2, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.75 },
-  studio: { detail: [26.2, 4.6, -24.7, 9, 150, 8] },
+  studio: { detail: [26.3, 3.9, -24.2, 8, 200, 4] },
 };
 
-/** Which group stands where, and whether the youth is on the group's +x side (towards the roadway). */
+/** Which group stands where; `kit`: the pose of the stand-in, `mirror`: the youth stands on the horse's right. */
 const CORNERS = {
-  NW: { kind: 'walk', shod: false },
-  SW: { kind: 'haul', shod: false },
-  SE: { kind: 'thrown', shod: true },
-  NE: { kind: 'kneel', shod: true },
+  NW: { name: 'klodt-walk', far: walkFar, kit: 'walk', shod: true, mirror: false },
+  SW: { name: 'klodt-bridle', far: bridleFar, kit: 'haul', shod: true, mirror: true },
+  SE: { name: 'klodt-thrown', far: thrownFar, kit: 'thrown', shod: false, mirror: false },
+  NE: { name: 'klodt-kneel', far: kneelFar, kit: 'kneel', shod: false, mirror: true },
 };
+
+/** The baked groups a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => sculptFiles(Object.values(CORNERS).map((c) => c.name), q, (name) => new URL(`./anichkov-bridge/sculpts/${name}.vws`, import.meta.url));
 
 const HORSE_H = 2.0; // at the withers
 const YOUTH_H = 2.2;
 
 /**
- * The four compositions in the group frame: origin = the middle of the pedestal top, +z = where the horse looks
- * (the middle of the bridge), the youth on the +x side. `horse`: where the horse stands and its pose (see
+ * The stand-ins, posed with the kit: origin = the middle of the slab, +z = where the horse looks, the youth on the +x side. `horse`: where the horse stands and its pose (see
  * `klodtHorse`); `youth`: the pose of `athlete`, with the hands given relative to the bit (`grip`: offsets in
  * metres from the bit ring on the youth's side, `pole`: where the elbow points); `cloth`: where the cloth lies.
  */
@@ -312,76 +314,118 @@ function tamer(g, o, M) {
   }
 }
 
-/** The bronze plaque (1972) and the shell scars on the north-west pedestal, on its roadway face (near). */
-function shellScars(g, M, side) {
-  const x = side * (PED.across / 2 - 0.12 + 0.012);
-  g.push().at(x, 0, 0).rotY(side * 90);
-  // the plaque: a raised frame and a field (its text is not verified, so it is not written)
-  g.mat(M.bronze);
-  g.box({ w: 0.62, h: 0.42, d: 0.02, x: 0, y: -1.5, z: 0.01 });
-  g.mat(M.bronzeDark);
-  for (let i = 0; i < 4; i++) g.box({ w: i === 0 ? 0.44 : 0.5, h: 0.025, d: 0.01, x: 0, y: -1.2 - i * 0.07, z: 0.025 });
-  // the scars: chips knocked out of the granite round the plaque
-  g.mat(M.scar);
-  const pts = [[-0.62, -0.95], [-0.35, -0.72], [0.48, -0.86], [0.7, -1.2], [-0.78, -1.55], [0.55, -1.75], [-0.2, -1.9], [0.15, -0.66]];
-  for (let i = 0; i < pts.length; i++) {
-    const r = 0.035 + hash01(i, 19) * 0.05;
-    g.push().at(pts[i][0], pts[i][1], 0.004).rotX(90);
-    g.cyl({ r, r2: r * 0.7, h: 0.005, segments: 6 });
-    g.pop();
+/**
+ * The scars the shell of 1941 left in the pedestal of the walking youth: `[x, y, radius, depth]` on its face towards the
+ * roadway, metres from the middle of the face and from the pavement.
+ */
+const SCARS = [
+  [0.42, 0.86, 0.3, 0.15], [0.12, 0.62, 0.17, 0.08], [0.86, 0.6, 0.15, 0.07], [-0.34, 0.95, 0.1, 0.045], [0.78, 1.32, 0.12, 0.055], [1.2, 1.02, 0.09, 0.04],
+  [-0.72, 0.5, 0.08, 0.035], [0.2, 1.62, 0.07, 0.03], [1.3, 1.7, 0.06, 0.026], [-0.05, 0.28, 0.1, 0.05], [-1.1, 1.2, 0.055, 0.025], [0.6, 0.22, 0.08, 0.035],
+];
+
+/** How deep the face is knocked out at a point, metres: broken granite, not a bowl. */
+function scarDepth(x, y) {
+  let d = 0;
+  for (let i = 0; i < SCARS.length; i++) {
+    const [cx, cy, r, h] = SCARS[i], dx = x - cx, dy = y - cy, a = Math.atan2(dy, dx);
+    const R = r * (1 + 0.28 * Math.sin(a * 3 + i * 1.7) + 0.16 * Math.sin(a * 5 + i * 2.9)), q = Math.hypot(dx, dy) / R;
+    if (q < 1) d = Math.max(d, h * Math.min(1, (1 - q) * 2.4) * (0.95 + 0.3 * noise3(x * 9 + i, y * 9, 3) + 0.12 * noise3(x * 31, y * 31, i)));
   }
+  return Math.min(0.165, d);
+}
+
+/** The granite skin of a pedestal, y = 0 at its top: one plain block with eased edges; `scarred`: its +x face carries the scars. */
+function pedestal(g, M, scarred) {
+  const { top: t, along: L, across: w } = PED, a = w / 2, b = L / 2, c = 0.016;
+  g.mat(M.granite);
+  if (!g.near) {
+    g.box({ w, h: t, d: L, y: -t, open: 'b' });
+    return;
+  }
+  // round the block, from left to right as seen from outside: front, corner, +x face, corner, back ...
+  const ring = (e, y, k) => [[-a + k, b - e], [a - k, b - e], [a - e, b - k], [a - e, -b + k], [a - k, -b + e], [-a + k, -b + e], [-a + e, -b + k], [-a + e, b - k]].map(([x, z]) => [x, y, z]);
+  const foot = ring(0, -t, c), edge = ring(0, -c, c), top = ring(c, 0, 1.6 * c);
+  for (let i = 0; i < 8; i++) {
+    const n = (i + 1) % 8;
+    if (!(scarred && i === 2)) g.quad(foot[i], foot[n], edge[n], edge[i]);
+    g.quad(edge[i], edge[n], top[n], top[i]);
+  }
+  g.face(top);
+  if (!scarred) return;
+  // the scarred face: a net of points pushed into the stone
+  const nx = 92, ny = 60, W = L - 2 * c, H = t - c, at = (i, j) => (i > 0 && i < nx && j > 0 && j < ny ? scarDepth((i / nx - 0.5) * W, (j / ny) * H) : 0), v0 = g.nv;
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+    // the slope of the stone: depth over the run to the neighbours (u to the right, v up as seen from outside)
+    const du = ((at(i + 1, j) - at(i - 1, j)) * nx) / (2 * W), dv = ((at(i, j + 1) - at(i, j - 1)) * ny) / (2 * H), l = Math.hypot(1, du, dv);
+    const u = (i / nx - 0.5) * W, v = (j / ny) * H;
+    g.vert(a - at(i, j), v - t, -u, 1 / l, dv / l, -du / l, u, v);
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const q = v0 + j * (nx + 1) + i;
+    g.quadi(q, q + 1, q + nx + 2, q + nx + 1);
+  }
+}
+
+/** The bronze plaque about the shell, beside its scars (1972, architect V. A. Petrov); its words are those of the plaque. */
+function plaque(g, k, M) {
+  g.push().at(PED.across / 2, 0, 0).rotY(90);
+  k.plaque(g, {
+    w: 0.6, h: 0.4, x: -0.62, y: -PED.top + 1.42, z: 0, depth: 0.025, mat: M.bronze, border: 0.018, textMat: M.letters, bold: true,
+    text: 'ЭТО СЛЕДЫ ОДНОГО\nИЗ 148478 СНАРЯДОВ,\nВЫПУЩЕННЫХ ФАШИСТАМИ\nПО ЛЕНИНГРАДУ\nВ 1941–44 г.г.', textH: 0.032, font: 'sans',
+  });
   g.pop();
 }
 
-/** Stand-in pedestals for the studio, where the bridges layer is absent (never drawn in the city). */
-function studioPedestal(g, M) {
-  const a = PED.along / 2, c = PED.across / 2, t = PED.top;
-  g.mat(M.granite);
-  g.box({ w: PED.across, h: 0.3, d: PED.along, y: -t });
-  g.box({ w: PED.across - 0.24, h: t - 0.52, d: PED.along - 0.24, y: -t + 0.3 });
-  g.box({ w: PED.across - 0.1, h: 0.12, d: PED.along - 0.1, y: -0.22 });
-  g.box({ w: c * 2, h: 0.1, d: a * 2, y: -0.1 });
+/** The slab of bronze, y = 0 at its bottom, with the founder's words on the side of the roadway (`side` +1: on +x). */
+function slab(g, k, M, corner, side) {
+  const { w, h, d } = SLAB, c = 0.014;
+  g.mat(M.bronze);
+  if (!g.near) {
+    g.box({ w, h, d, open: 'b' });
+    return;
+  }
+  g.box({ w, h: h - c, d, open: 'bt' });
+  g.quad([-w / 2 + c, h, d / 2 - c], [w / 2 - c, h, d / 2 - c], [w / 2 - c, h, -d / 2 + c], [-w / 2 + c, h, -d / 2 + c]);
+  for (const [ry, a, b] of [[0, w, d], [90, d, w], [180, w, d], [270, d, w]]) { // the broken edge that catches the light
+    g.push().rotY(ry);
+    g.quad([-a / 2, h - c, b / 2], [a / 2, h - c, b / 2], [a / 2 - c, h, b / 2 - c], [-a / 2 + c, h, b / 2 - c]);
+    g.pop();
+  }
+  const words = corner[1] === 'W' ? 'ЛѢПИЛЪ И ОТЛИВАЛЪ\nБАРОНЪ ПЕТРЪ КЛОДТЪ\n1841 года' : corner === 'NE' ? 'ЛѢПИЛЪ И ОТЛИВАЛЪ\nБАРОНЪ КЛОДТЪ\n1849 года' : 'ЛѢПИЛЪ И ОТЛИВАЛЪ\nБАРОНЪ КЛОДТЪ';
+  g.push().at((side * w) / 2, 0, 0).rotY(side * 90);
+  k.text(g, { text: words, h: 0.034, w: 0.62, x: 0.82, y: 0.155, z: -0.008, mat: M.letters });
+  g.pop();
 }
 
 function materials(k) {
   return {
-    // Klodt's bronze: dark brown with a green patina in the hollows, dull, not polished metal; as near-black
-    // metal (`#3B3A33`) the groups read as black cut-outs [E]
-    bronze: k.mat(k.KIND.patina, '#4A463A'),
+    // Klodt's bronze as it is today: dark brown with a dull sheen, greenish grey in the hollows; as near-black metal
+    // (`#3B3A33`) the groups read as black cut-outs [E]
+    bronze: k.mat(k.KIND.patina, '#4E4A40'),
     bronzeDark: k.mat(k.KIND.patina, '#3A372E'),
-    scar: k.mat(k.KIND.stone, "#4A3C39"),
-    granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 1 }),
+    letters: k.mat(k.KIND.patina, '#8A8474'),
+    granite: k.mat(k.KIND.stone, '#AE8E82'),
   };
 }
 
-/** Group frame of a pedestal in the model frame: position and the turn `rotY` (degrees). */
-function frameOf(p) {
-  const A = p.away + 180; // where the horse looks
-  return { x: p.n - N0, y: p.y, z: p.e - E0, ry: 90 - A, side: sideOf(p) };
-}
-
-/** +1 when the group's +x side (azimuth `A − 90`) faces the roadway of Nevsky, −1 when the youth goes on −x. */
-function sideOf(p) {
-  const north = p.corner[0] === 'N';
-  const A = p.away + 180;
-  const xAz = (((A - 90) % 360) + 360) % 360; // azimuth of the group's +x
-  const xPointsNorth = Math.cos(xAz * DEG) > 0;
-  // the roadway is south of the northern pedestals and north of the southern ones
-  return xPointsNorth === north ? -1 : 1;
+/** Group frame of a pedestal in the model frame: position, the turn `rotY` (degrees), the side of the roadway (+1: +x). */
+export function frameOf(p) {
+  return { x: p.n - N0, y: p.y, z: p.e - E0, ry: 90 - p.away, side: p.corner === 'NW' || p.corner === 'SE' ? 1 : -1 };
 }
 
 export function build(k, env) {
-  const g = k.geo(env);
-  const M = materials(k);
+  const g = k.geo(env), M = materials(k);
   for (let i = 0; i < PEDESTALS.length; i++) {
-    const p = PEDESTALS[i];
-    const f = frameOf(p);
-    const c = CORNERS[p.corner];
+    const p = PEDESTALS[i], f = frameOf(p), c = CORNERS[p.corner], scarred = p.corner === 'NW';
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
-    if (env.studio) g.with(() => studioPedestal(g, M));
-    if (g.near && p.corner === 'NW') shellScars(g, M, f.side);
-    if (f.side < 0) g.mirrorX();
-    tamer(g, { kind: c.kind, shod: c.shod, seed: 17 + i * 31 }, M);
+    pedestal(g, M, scarred);
+    if (scarred && g.near) plaque(g, k, M);
+    slab(g, k, M, p.corner, f.side);
+    g.at(0, SLAB.h, 0).mat(M.bronze);
+    if (!drawSculpt(g, env, c.name, { far: c.far, height: 4 })) {
+      if (c.mirror) g.mirrorX();
+      tamer(g, { kind: c.kit, shod: c.shod, seed: 17 + i * 31 }, M);
+    }
     g.pop();
   }
   return g;
@@ -391,6 +435,6 @@ export function collision(c) {
   for (const p of PEDESTALS) {
     const f = frameOf(p);
     // the bronze on the top of the pedestal (the pedestal itself is the bridges layer's)
-    c.box({ x: f.x, z: f.z, w: 1.7, d: 3.0, deg: f.ry, y0: f.y, y1: f.y + 3.2 });
+    c.box({ x: f.x, z: f.z, w: 1.6, d: 2.7, deg: f.ry, y0: f.y, y1: f.y + 3.6 });
   }
 }

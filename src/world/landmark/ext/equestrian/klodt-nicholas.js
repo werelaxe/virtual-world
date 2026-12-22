@@ -12,7 +12,7 @@
  * boots with spurs, a helmet with a neck guard and on it an eagle with raised wings; a moustache, a hard straight look.
  */
 import { Clay, tube, loft, cone, ell, frameTo, add, sub, mul, madd, dot, cross, norm, smooth, mix } from './clay.js';
-import { sculptHorse, maneOf, forelockOf, tailCore, tailOf } from './horse.js';
+import { sculptHorse, horseEyes, maneOf, forelockOf, tailCore, tailOf } from './horse.js';
 import { seatRider, torsoOf, armOf, legOf, footOf, wrinkles, drawHead, drawHand } from './rider.js';
 import { cloth, strap, lockMesh, finishOf } from './dress.js';
 import { bridleOf, stirrupOf, shellOf, tassel, boss } from './tack.js';
@@ -28,7 +28,7 @@ export function klodtNicholas(g) {
   const C = new Clay();
   g.push().at(0, D, 0);
   const K = sculptHorse(C, {
-    h, fine: far ? 0 : 1, mouth: 0.4, ears: 0.85, flare: 0.7, ribs: 0.2, veins: near, stallion: true,
+    h, fine: far ? 0 : 1, meshEyes: near, mouth: 0.4, ears: 0.85, flare: 0.7, ribs: 0.2, veins: near, stallion: true,
     build: { base: 'light', neckThick: 1.0, crest: 0.03, neckLen: 1.02, barrel: 0.94, chest: 0.98, quarters: 1.06, muscle: 1.5, bone: 1.06, head: 0.99, feather: 0 },
     pose: { base: 'pesade', pitch: 23, drop: 0.2, neck: 5, arch: 44, turn: 3, head: 2, FL: [52, -34, -44], FR: [82, 34, 52], HL: { z: -0.12, tilt: 38 }, HR: { z: 0.1, tilt: 46 } },
   });
@@ -87,13 +87,14 @@ export function klodtNicholas(g) {
   }
 
   if (far) C.grow = 0.075;
-  const cell = near ? 0.053 : g.mid ? 0.105 : 0.3;
+  const cell = near ? 0.0545 : g.mid ? 0.105 : 0.3;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.7 }] : null;
   const st = [C.emit(g, { cell, H: 5, skip: ball, ao: near ? 0.17 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.56, H: 5, only: ball, ao: 0.1 }));
 
   if (!far) {
     const F = finishOf(g, 5);
+    if (near) horseEyes(g, F, K);
     maneOf(g, F, C, K, {
       n: near ? 34 : 10, seed: 11, side: -1, t0: 0.17, t1: 0.93, len: 0.18, w: near ? 0.03 : 0.06, th: 0.011, spread: 0.02, cling: 0.85, shape: (t) => 0.75 + 0.35 * Math.sin(Math.PI * Math.min(1, t)) - 0.35 * smooth(0.8, 1, t),
     });

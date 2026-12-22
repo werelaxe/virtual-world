@@ -9,6 +9,13 @@ import * as beast from '../src/world/landmark/kit/beast/api.js';
 import { CROWN } from '../src/world/landmark/kit/beast/api.js';
 import * as southWest from '../src/world/landmark/ext/south-west/beasts.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { openSculpt } from '../src/world/landmark/sculptFormat.js';
+import { KEYS } from '../src/cities/spb/landmarks/beasts/keys.js';
+import { reliefBand, xumizuo } from '../src/world/landmark/kit/beast/plinth.js';
+import { Clay } from '../scripts/beasts/clay.js';
+import { RECIPES } from '../scripts/beasts/recipes.js';
 
 // a lion at the high step is 27 000 triangles and a model holds four: seconds on a machine shared with other builds
 vi.setConfig({ testTimeout: 120000 });
@@ -330,6 +337,113 @@ describe('beast kit: the old calls', () => {
   });
 });
 
+describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)', () => {
+  const DIR = fileURLToPath(new URL('../src/cities/spb/landmarks/beasts/', import.meta.url));
+  const recipes = readdirSync(DIR).filter((f) => f.endsWith('.sculpt.json')).map((f) => JSON.parse(readFileSync(DIR + f, 'utf8')));
+  const open = async (name, level) => {
+    if (level === 'far') return openSculpt(new Uint8Array(Buffer.from((await import(`${DIR}${name}.far.js`)).default, 'base64')));
+    return openSculpt(new Uint8Array(readFileSync(`${DIR}${name}.${level}.vws`)));
+  };
+
+  it('has every level of every beast, within its budget, whole and with sound normals', async () => {
+    expect(recipes.length).toBeGreaterThanOrEqual(11);
+    for (const r of recipes) {
+      const tris = {};
+      for (const level of ['near', 'lite', 'mid', 'far']) {
+        const m = await open(r.name, level);
+        tris[level] = m.triangles;
+        // a thinned level keeps the height (the far one within a paw's breadth)
+        expect(Math.abs(m.bounds[4] - r.height), `${r.name} ${level}: height`).toBeLessThan(level === 'far' ? 0.08 : 0.03);
+        let bad = 0;
+        for (let i = 0; i < m.count; i++) if (!(Math.abs(Math.hypot(m.nrm[i * 3], m.nrm[i * 3 + 1], m.nrm[i * 3 + 2]) - 1) < 0.02)) bad++;
+        for (const v of m.pos) if (!Number.isFinite(v)) bad++;
+        for (const v of m.idx) if (!(v < m.count)) bad++;
+        expect(bad, `${r.name} ${level}: numbers`).toBe(0);
+        expect(m.triangles, `${r.name} ${level}: budget`).toBeLessThanOrEqual(r.levels[level] * 1.02 + 4);
+      }
+      expect(tris.near).toBeLessThanOrEqual(92000);
+      expect(tris.lite).toBeLessThan(tris.near * 0.5);
+      expect(tris.mid).toBeLessThan(tris.near * 0.2);
+      expect(tris.far).toBeLessThanOrEqual(450);
+    }
+  });
+
+  it('there is no file without a recipe', () => {
+    const names = recipes.map((r) => r.name);
+    for (const f of readdirSync(DIR)) if (f !== 'keys.js') expect(names, f).toContain(f.split('.')[0]);
+    // the key points are of the beasts themselves, not of their gilded parts
+    for (const n of names) if (!n.endsWith('-gold')) expect(Object.keys(KEYS)).toContain(n);
+  });
+
+  it('the key points lie on the beast: a chain starts in the mouth, a lamp stands on the crown', async () => {
+    for (const name in KEYS) {
+      const m = await open(name, 'near'), key = KEYS[name];
+      const gap = (p) => {
+        let d = Infinity;
+        for (let i = 0; i < m.count; i++) d = Math.min(d, Math.hypot(m.pos[i * 3] - p[0], m.pos[i * 3 + 1] - p[1], m.pos[i * 3 + 2] - p[2]));
+        return d;
+      };
+      for (const q of ['mouth', 'nose', 'chin', 'brow']) expect(gap(key[q]), `${name}: ${q}`).toBeLessThan(0.16 * key.u);
+      expect(key.crown[1], `${name}: crown`).toBeGreaterThan(key.brow[1]);
+      expect(key.nose[1]).toBeGreaterThan(key.mouth[1]);
+      expect(key.mouth[1]).toBeGreaterThan(key.chin[1]);
+    }
+  });
+
+  it('a model without its file shows the beast of the kit', async () => {
+    for (const [id, files] of [['lion-bridge', 1], ['bank-bridge', 2], ['egyptian-bridge', 2], ['sphinxes', 2], ['shi-tsza', 2], ['palace-pier-lions', 1], ['lobanov-lions', 1], ['russian-museum', 1]]) {
+      for (const lod of ['near', 'mid']) {
+        const args = { city: 'spb', id, lod, constants: CONST, collision: false };
+        const whole = await buildLandmark(args);
+        expect(whole.missing, `${id} ${lod}`).toEqual([]);
+        const bare = await buildLandmark({ ...args, read: () => Promise.reject(new Error('offline')) });
+        expect(bare.missing, `${id} ${lod}`).toHaveLength(files);
+        // as high as the carved one, and not an empty pedestal
+        expect(Math.abs(bare.bounds[4] - whole.bounds[4]), `${id} ${lod}: height`).toBeLessThan(0.35);
+        expect(bare.tris, `${id} ${lod}`).toBeGreaterThan(lod === 'near' ? 12000 : 1000);
+        expect(bare.tris).toBeLessThan(lod === 'near' ? 300000 : 40000);
+      }
+    }
+  });
+});
+
+describe('the clay of the carved beasts', () => {
+  it('leaves out of a brick nothing that still melts into the skin there', () => {
+    // the trunk has no blend of its own; the legs melt into it with theirs, further than the trunk alone would reach
+    const C = new Clay();
+    RECIPES['egyptian-bridge'].press(C);
+    const h = 0.004, B = 6, hd = 0.866 * B * h;
+    const all = C.near([0, 1, 0], 1e3), b = C.bounds();
+    let s = 11, seen = 0, off = 0;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 200000 && seen < 700; i++) {
+      const c = [0, 1, 2].map((q) => b.lo[q] + rnd() * (b.hi[q] - b.lo[q]));
+      const near = C.near(c, hd + 2.2 * h);
+      if (!near.length || Math.abs(C.dist(near, ...c)) > hd) continue;
+      const act = C.tighten(near, c, hd + 2.2 * h);
+      const p = c.map((v) => v + (rnd() - 0.5) * B * h), d = C.dist(all, ...p);
+      if (Math.abs(d) > 1.5 * h) continue;
+      seen++;
+      off = Math.max(off, Math.abs(C.dist(act, ...p) - d));
+    }
+    expect(seen).toBe(700);
+    expect(off).toBeLessThan(0.5 * h);
+  });
+});
+
+describe('beast kit: plinths', () => {
+  it('the waisted plinth and the relief band are whole, face outwards and stand on the ground', () => {
+    const a = run((g, o) => xumizuo(g, o), { w: 1.6, d: 2.2, h: 1.1, slab: 0.4 });
+    expect(a.nan).toBe(0);
+    expect(a.unit).toBe(0);
+    expect(a.lo[1]).toBeGreaterThan(-0.01);
+    expect(Math.abs(a.hi[1] - 1.5)).toBeLessThan(0.02);
+    expect(a.tris).toBeGreaterThan(1000);
+    expect(typeof reliefBand).toBe('function');
+    expect(run((g, o) => xumizuo(g, o), { w: 1.6, d: 2.2, h: 1.1, slab: 0.4 }, 'mid').tris).toBeLessThan(a.tris * 0.3);
+  });
+});
+
 describe('beast models', () => {
   const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions'];
 
@@ -339,6 +453,7 @@ describe('beast models', () => {
       for (const lod of ['near', 'mid', 'far']) {
         const r = await buildLandmark({ city: 'spb', id, lod, constants: CONST, collision: false });
         tris[lod] = r.tris;
+        expect(r.missing, `${id} ${lod}: files`).toEqual([]);
         const n = r.main.attributes.normal, p = r.main.attributes.position;
         let bad = 0;
         // the built normals are packed: none may be zero (a zero normal is a NaN in the shader)
@@ -350,6 +465,31 @@ describe('beast models', () => {
       expect(tris.near, `${id} near: carved`).toBeGreaterThan(40000);
       expect(tris.mid, `${id} mid`).toBeLessThan(tris.near * 0.2);
       expect(tris.far, `${id} far`).toBeLessThan(2500);
+    }
+  });
+
+  it('are lit at night from round each statue, not from round the middle of the model', async () => {
+    // with `flood.axes` the shader reads the uv of plain marble, bronze, patina and gilding as the offset from the axis
+    // of the statue: a part that was not given one would take its own uv (metres along a face) for it
+    const LIT = [k.KIND.marble, k.KIND.bronze, k.KIND.patina, k.KIND.gold];
+    for (const id of IDS) {
+      const { meta } = await import(`../src/cities/spb/landmarks/${id}.js`);
+      expect(meta.flood.axes, id).toBe(true);
+      for (const lod of ['near', 'mid', 'far']) {
+        const r = await buildLandmark({ city: 'spb', id, lod, constants: CONST, collision: false });
+        const { uv, aMat, position } = r.main.attributes;
+        const axes = new Set();
+        let far = 0, lit = 0;
+        for (let i = 0; i < aMat.length / 4; i++) {
+          if (!LIT.includes(aMat[i * 4]) || aMat[i * 4 + 1] || !aMat[i * 4 + 3]) continue;
+          lit++;
+          if (Math.hypot(uv[i * 2], uv[i * 2 + 1]) > 3.4) far++;
+          axes.add(`${Math.round((position[i * 3] - uv[i * 2]) * 10)},${Math.round((position[i * 3 + 2] - uv[i * 2 + 1]) * 10)}`);
+        }
+        expect(lit, `${id} ${lod}: lit sculpture`).toBeGreaterThan(20);
+        expect(far, `${id} ${lod}: offsets longer than a statue`).toBe(0);
+        expect(axes.size, `${id} ${lod}: axes`).toBeLessThan(24);
+      }
     }
   });
 

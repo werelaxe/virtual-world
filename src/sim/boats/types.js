@@ -237,11 +237,6 @@ TYPE_LIST.forEach((t, i) => {
 /** @type {Object<string, VesselType>} */
 export const TYPES = Object.freeze(Object.fromEntries(TYPE_LIST.map((t) => [t.id, t])));
 
-/** The class key `passInterval` (network.js) caches by. */
-export function vesselClass(t) {
-  return { key: t.id, height: t.height, top: t.top, beam: t.beam };
-}
-
 /** Speed class of the water at a width: canals and small rivers, the Fontanka-sized rivers, the open river. */
 export function waterClass(width) {
   return width < 38 ? WATER.CANAL : width < 90 ? WATER.FONTANKA : WATER.RIVER;

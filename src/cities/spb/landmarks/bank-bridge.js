@@ -28,6 +28,7 @@
 import { centreOf, frameOf, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import { KEYS } from './beasts/keys.js';
 import ironFar from './beasts/bank-bridge.far.js';
 import goldFar from './beasts/bank-bridge-gold.far.js';
@@ -69,7 +70,7 @@ export const meta = {
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.1, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 0.8 },
+  flood: { color: '#FFE4C0', strength: 0.8, axes: true },
   studio: { detail: [-8.7, 2.8, 9.6, 5.5, 30, 8] },
 };
 
@@ -131,6 +132,7 @@ export function build(k, env) {
     g.push().at(0, SLAB.h, SHIFT);
     // at night the gilded wings take the spot (the gold carries its own weight, 1.6); the dark body stays dark
     g.flood(0.55);
+    const from = g.nv;
     let key = KEYS['bank-bridge'];
     if (drawSculpt(g, env, 'bank-bridge', { far: ironFar, height: H })) {
       g.flood(1);
@@ -144,6 +146,7 @@ export function build(k, env) {
       g.flood(1);
       lamp(g, M, key.crown);
     }
+    ownLight(g, from);
     g.pop();
     g.pop();
     mouth = [0, key.mouth[1] + SLAB.h, key.mouth[2] + SHIFT - 0.03];

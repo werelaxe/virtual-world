@@ -1,0 +1,239 @@
+/**
+ * The people on the boats and the landings: the figures of the street (src/sim/people/model.js) posed once on the
+ * CPU and written into the vessel models, so that a passenger is the same kind of person as a walker on the
+ * embankment. DOM-free; runs in the models worker.
+ *
+ * A passenger is part of the model of the boat: `seat` numbers him, and the shader (batch.js) shows only as many as
+ * are aboard. What he wears is coloured per boat by the shader too (codes TOP, LEGS, HAIR), so two boats of one type
+ * do not carry the same people.
+ *
+ * Frame: x to the right, y up, -z forward (as the figures and the boats).
+ */
+import { buildFigure, pieceShown, BONE, REGION, FEAT, SKEL } from '../people/model.js';
+import { CODE } from './kit.js';
+
+/* 3x3 matrices as nine numbers by rows */
+const mul = (a, b) => {
+  const o = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return o;
+};
+const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
+const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
+const rz = (t) => [Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t), 0, 0, 0, 1];
+const app = (m, x, y, z) => [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+const back = (m, x, y, z) => [m[0] * x + m[3] * y + m[6] * z, m[1] * x + m[4] * y + m[7] * z, m[2] * x + m[5] * y + m[8] * z];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+const FIG = [];
+const figure = (lod) => FIG[lod] || (FIG[lod] = buildFigure(lod));
+
+/**
+ * @typedef {Object} FigureOptions
+ * @property {number} [height] metres (1.7) @property {number} [female] 0..1 @property {number} [heavy] 0..1
+ * @property {number} [flags] FEAT bits (hair, hats, bags)
+ * @property {'sit'|'stand'} [pose] @property {number} [seat] height of the seat above the feet, metres
+ * @property {number} [yaw] turn of the whole body @property {number} [lean] of the back, forward +
+ * @property {number} [headYaw] @property {number} [headPitch] down +
+ * @property {number[]|null} [left] @property {number[]|null} [right] where the wrists are, metres from the middle of
+ *   the hips (x right, y up, z back); null: on the lap or hanging
+ * @property {number} [spread] how far the knees or the feet are apart, radians
+ * @property {Object<number, [number, number]>} colors region -> [sRGB hex, code]
+ */
+
+/** The bones of a pose: rotation and origin of each. */
+function skeleton(o) {
+  const k = (o.height ?? 1.7) / SKEL.height;
+  const fem = o.female ?? 0;
+  const sit = o.pose !== 'stand';
+  const wid = 1 - 0.03 * fem;
+  const hipY = sit ? (o.seat ?? 0.45) + 0.075 * k : SKEL.hip * k;
+  const R = [];
+  const T = [];
+  const Lt = SKEL.thigh * k;
+  const Ls = SKEL.shin * k;
+  const pel = [0, hipY, 0];
+  const Rp = rx(0);
+  const Rt = rx(-(o.lean ?? (sit ? -0.06 : 0.02)));
+  R[BONE.PELVIS] = Rp;
+  T[BONE.PELVIS] = pel;
+  R[BONE.SKIRT] = Rp;
+  T[BONE.SKIRT] = pel;
+  const waist = add(pel, [0, SKEL.waist * k, 0]);
+  R[BONE.TORSO] = Rt;
+  T[BONE.TORSO] = waist;
+  R[BONE.HEAD] = mul(mul(Rt, ry(-(o.headYaw ?? 0))), rx(-(o.headPitch ?? 0.04) + (o.lean ?? 0) * 0.7));
+  T[BONE.HEAD] = add(waist, app(Rt, 0, SKEL.torso * k, 0));
+  for (const side of [-1, 1]) {
+    const left = side < 0;
+    const hip = add(pel, [side * SKEL.hipHalf * wid * k, 0, 0]);
+    const splay = (o.spread ?? (sit ? 0.07 : 0.035)) * side;
+    let th = 0.02;
+    let kn = 0.03;
+    if (sit) {
+      // the thigh lies on the seat, the foot stands on the deck
+      const drop = Math.max(-0.5, Math.min(0.9, (hipY - SKEL.ankle * k - Ls) / Lt));
+      th = Math.acos(Math.max(-1, Math.min(1, drop)));
+      kn = th + 0.05;
+    } else if (o.step) th = side * o.step;
+    const Rth = mul(mul(Rp, sit ? ry(-splay) : rz(splay)), rx(th));
+    const Rsh = mul(Rth, rx(-kn));
+    const knee = add(hip, app(Rth, 0, -Lt, 0));
+    R[left ? BONE.THIGH_L : BONE.THIGH_R] = Rth;
+    T[left ? BONE.THIGH_L : BONE.THIGH_R] = hip;
+    R[left ? BONE.SHIN_L : BONE.SHIN_R] = Rsh;
+    T[left ? BONE.SHIN_L : BONE.SHIN_R] = knee;
+    R[left ? BONE.FOOT_L : BONE.FOOT_R] = rz(0);
+    T[left ? BONE.FOOT_L : BONE.FOOT_R] = add(knee, app(Rsh, 0, -Ls, 0));
+    // arms
+    const sh = add(waist, app(Rt, side * (SKEL.shoulderHalf - 0.024 * fem) * wid * k, SKEL.shoulderY * k, 0));
+    let a = sit ? [0.2, 1.0, -0.02, 0.1] : [0.04, 0.22, 0.09, 0.12];
+    let yaw = 0;
+    const to = left ? o.left : o.right;
+    if (to) {
+      const p = add(pel, [to[0], to[1], to[2]]);
+      const v = back(Rt, p[0] - sh[0], p[1] - sh[1], p[2] - sh[2]);
+      const Lu = SKEL.uarm * k;
+      const Lf = (SKEL.farm + 0.03) * k;
+      const fz = -v[2];
+      const dn = -v[1];
+      const dx = side * v[0];
+      const fwd = fz > 0.08;
+      yaw = fwd ? Math.max(-0.9, Math.min(0.9, Math.atan2(dx, fz))) : 0;
+      const fw = fwd ? Math.hypot(dx, fz) : fz;
+      const d = Math.max(0.08, Math.min((Lu + Lf) * 0.999, Math.hypot(fw, dn)));
+      const al = Math.atan2(fw, dn);
+      const cb = Math.max(-1, Math.min(1, (Lu * Lu + d * d - Lf * Lf) / (2 * Lu * d)));
+      const ck = Math.max(-1, Math.min(1, (Lu * Lu + Lf * Lf - d * d) / (2 * Lu * Lf)));
+      a = [al - Math.acos(cb), Math.PI - Math.acos(ck), fwd ? 0 : Math.asin(Math.max(-0.5, Math.min(0.9, dx / Math.max(d, 0.1)))), 0.2];
+    }
+    const Rua = mul(mul(mul(Rt, rz(side * a[2])), ry(-side * yaw)), rx(a[0]));
+    const Rfa = mul(Rua, rx(a[1]));
+    const elbow = add(sh, app(Rua, 0, -SKEL.uarm * k, 0));
+    R[left ? BONE.UARM_L : BONE.UARM_R] = Rua;
+    T[left ? BONE.UARM_L : BONE.UARM_R] = sh;
+    R[left ? BONE.FARM_L : BONE.FARM_R] = Rfa;
+    T[left ? BONE.FARM_L : BONE.FARM_R] = elbow;
+    R[left ? BONE.HAND_L : BONE.HAND_R] = mul(Rfa, rx(a[3]));
+    T[left ? BONE.HAND_L : BONE.HAND_R] = add(elbow, app(Rfa, 0, -SKEL.farm * k, 0));
+  }
+  return { R, T, k };
+}
+
+/**
+ * Write a figure into a soup.
+ * @param {import('./kit.js').Soup} g
+ * @param {number} lod 1 close, 2 coarse @param {number} x @param {number} y the soles @param {number} z
+ * @param {number} seat passenger number (aux.y) @param {FigureOptions} o
+ */
+export function putFigure(g, lod, x, y, z, seat, o) {
+  const f = figure(lod);
+  const { R, T, k } = skeleton(o);
+  const flags = o.flags ?? FEAT.HAIR_SHORT;
+  const fem = o.female ?? 0;
+  const hv = o.heavy ?? 0;
+  const yaw = ry(o.yaw ?? 0);
+  const map = new Map();
+  const P = f.position, N = f.normal, I = f.info, M = f.morph, V = f.heavy;
+  const vert = (i) => {
+    let q = map.get(i);
+    if (q !== undefined) return q;
+    const b = Math.round(I[i * 4]);
+    const p = add(T[b], app(R[b], (P[i * 3] + M[i * 3] * fem + V[i * 3] * hv) * k, (P[i * 3 + 1] + M[i * 3 + 1] * fem + V[i * 3 + 1] * hv) * k, (P[i * 3 + 2] + M[i * 3 + 2] * fem + V[i * 3 + 2] * hv) * k));
+    const w = app(yaw, p[0], p[1], p[2]);
+    const n = app(yaw, ...app(R[b], N[i * 3], N[i * 3 + 1], N[i * 3 + 2]));
+    const c = o.colors[Math.round(I[i * 4 + 1])] || o.colors[REGION.TOP];
+    // the shade baked into the figure (creases, the inside of a hood, the sockets of the eyes)
+    const ao = Math.min(1, Math.max(0.25, I[i * 4 + 3]));
+    q = g.vertex(x + w[0], y + w[1], z + w[2], n[0], n[1], n[2], c[0], c[1], seat, ao);
+    map.set(i, q);
+    return q;
+  };
+  const idx = f.index;
+  for (let t = 0; t < idx.length; t += 3) {
+    if (!pieceShown(I[idx[t] * 4 + 2], flags)) continue;
+    const r = Math.round(I[idx[t] * 4 + 1]);
+    if (r === REGION.SKIRT && !(flags & FEAT.SKIRT)) continue;
+    g.index(vert(idx[t]), vert(idx[t + 1]), vert(idx[t + 2]));
+  }
+}
+
+const SKINS = [0xe3b79c, 0xd9a888, 0xecc5ab, 0xcf9d7e, 0xc08a68];
+
+/**
+ * Somebody: sex, build, hair and clothes from the generator. The colours of the clothes and the hair are made by the
+ * shader (codes TOP, LEGS, HAIR), the rest is fixed here.
+ * @param {Rng} rng @param {FigureOptions} [o]
+ */
+export function somebody(rng, o = {}) {
+  const female = rng.chance(0.54) ? 1 : 0;
+  const child = !o.crew && rng.chance(0.09);
+  const hair = female ? rng.pick([FEAT.HAIR_LONG, FEAT.HAIR_LONG, FEAT.HAIR_BUN, FEAT.PONYTAIL, FEAT.HAIR_SHORT]) : FEAT.HAIR_SHORT;
+  let flags = hair;
+  if (!o.crew && rng.chance(0.14)) flags = (female ? hair : 0) | FEAT.CAP;
+  if (rng.chance(0.16)) flags |= FEAT.GLASSES;
+  if (!female && rng.chance(0.16)) flags |= FEAT.BEARD;
+  const skin = rng.pick(SKINS);
+  const bare = rng.chance(0.42);
+  const colors = {
+    [REGION.SKIN]: [skin, CODE.SKIN],
+    [REGION.HANDS]: [skin, CODE.SKIN],
+    [REGION.HAIR]: [0xffffff, CODE.HAIR],
+    [REGION.BROW]: [0x3a2a20, CODE.SKIN],
+    [REGION.TOP]: [0xffffff, CODE.TOP],
+    [REGION.INNER]: [0xe8e4da, CODE.CLOTHES],
+    [REGION.UARM]: [0xffffff, CODE.TOP],
+    [REGION.FARM]: bare ? [skin, CODE.SKIN] : [0xffffff, CODE.TOP],
+    [REGION.HIPS]: [0xffffff, CODE.LEGS],
+    [REGION.THIGH]: [0xffffff, CODE.LEGS],
+    [REGION.SHIN]: rng.chance(0.18) ? [skin, CODE.SKIN] : [0xffffff, CODE.LEGS],
+    [REGION.SHOES]: [rng.pick([0xe8e6e2, 0x2a2624, 0x4a3a2c, 0xb8b4ac]), CODE.CLOTHES],
+    [REGION.SOLE]: [0xd8d6d0, CODE.CLOTHES],
+    [REGION.HAT]: [rng.pick([0xb83a3a, 0x2a3a6a, 0xd8d0c0, 0x2c2c2e, 0x3f6b4a]), CODE.CLOTHES],
+    [REGION.EYE]: [0x1c1a1a, CODE.SKIN],
+    [REGION.LIP]: [0xb06a5c, CODE.SKIN],
+    [REGION.WHITE]: [0xf2f0ea, CODE.CLOTHES],
+    [REGION.PHONE]: [0x111214, CODE.CLOTHES],
+  };
+  if (o.crew) {
+    colors[REGION.TOP] = colors[REGION.UARM] = colors[REGION.FARM] = [o.crew, CODE.CLOTHES];
+    colors[REGION.HIPS] = colors[REGION.THIGH] = colors[REGION.SHIN] = [0x1a2233, CODE.CLOTHES];
+  }
+  const height = (child ? rng.range(1.18, 1.42) : female ? rng.range(1.58, 1.72) : rng.range(1.7, 1.86));
+  return { height, female, heavy: child ? 0 : Math.max(0, rng.range(-0.5, 0.9)), flags, colors, headYaw: rng.range(-0.9, 0.9), headPitch: rng.range(-0.12, 0.12), ...o };
+}
+
+/**
+ * A blanket over the shoulders and the knees of a sitter (life.md 8.1): red tartan or grey fleece by the shader, worn
+ * by half of them when it is cold. `seat` as the passenger's.
+ */
+export function putBlanket(g, x, y, z, seat, o, segs = 8) {
+  const k = (o.height ?? 1.7) / 1.75;
+  const hip = (o.seat ?? 0.45) + 0.075 * k;
+  // rings from the neck down: y above the hips, half widths across and front to back, middle z
+  const rings = [
+    [0.53, 0.085, 0.085, -0.005],
+    [0.47, 0.19, 0.12, 0.0],
+    [0.33, 0.275, 0.17, -0.015],
+    [0.12, 0.29, 0.21, -0.05],
+    [-0.03, 0.3, 0.25, -0.08],
+  ];
+  g.set(0xffffff, CODE.BLANKET, seat);
+  const grid = rings.map(([h, a, b, c]) => {
+    const row = [];
+    for (let i = 0; i <= segs; i++) {
+      // open in front
+      const t = Math.PI * (0.5 + 0.08 + (1.84 * i) / segs);
+      row.push([x + Math.cos(t) * a * k, y + hip + h * k, z + (-Math.sin(t) * b + c) * k]);
+    }
+    return row;
+  });
+  g.sheet(grid, (i, j) => [j / segs, i / rings.length * 0.8], [x, y + hip + 0.2, z]);
+  // the lap
+  const lap = [[0.13, -0.12], [0.115, -0.3], [0.1, -0.47], [-0.02, -0.55], [-0.24, -0.53]].map(([h, d], i) => {
+    const row = [];
+    for (let j = 0; j <= 3; j++) row.push([x + (j / 1.5 - 1) * (0.25 - 0.012 * i) * k, y + hip + (h - 0.03 * Math.abs(j / 1.5 - 1)) * k, z + d * k]);
+    return row;
+  });
+  g.sheet(lap, (i, j) => [j / 3, i / 5], [x, y + hip - 0.35, z + 0.1]);
+}

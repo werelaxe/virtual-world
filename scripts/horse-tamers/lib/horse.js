@@ -6,7 +6,7 @@
  * Sizes in the code are metres of a real stallion 1.6 m at the withers, multiplied by `s`.
  */
 import { V, M3, sphere, ellipsoid, cone, tube, union, add, carve, intersect, plane, spline, displace, box, torus, move } from './sdf.js';
-import { loft, station, vein, wrinkles, bone, snap, lock, strap, furrow } from './clay.js';
+import { loft, station, vein, wrinkles, bone, snap, lock, tress, fan, strap, furrow } from './clay.js';
 
 /** The front side of a limb bone that swings in the plane of the horse: (0, -1, 0) -> (0, 0, 1). */
 export const dorsal = (a, b) => { const d = V.norm(V.sub(b, a)); return V.norm([0, d[2], -d[1]]); };
@@ -64,6 +64,17 @@ export function hoof(F, P, s, o = {}) {
       pts.push([...V.add(c, V.add(V.mul(side, Math.sin(a) * 0.057 * s), V.add(V.mul(toe, Math.cos(a) * 0.056 * s), V.mul(n, (o.ground ? -0.006 : 0.003) * s)))), 0.0125 * s]);
     }
     f = add(f, [[tube(pts, { flat: 0.55, up: n }), 0.001]]);
+    // the turned-down heels of the shoe (calkins), and the clenched nails in a row round the wall
+    if (!o.ground) for (const p of [pts[0], pts[14]]) f = add(f, [[cone(V.mad(p, n, -0.004 * s), V.mad(p, n, 0.02 * s), 0.0125 * s, 0.0105 * s), 0.003 * s]]);
+    const nails = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 6 * 150 - 75) * Math.PI / 180, dir = V.add(V.mul(side, Math.sin(a)), V.mul(toe, Math.cos(a)));
+      let p = V.mad(V.mad(sole, n, -0.024 * s), dir, 0.1 * s);
+      p = V.mad(p, toe, 0.012 * s);
+      for (let k = 0; k < 5; k++) p = V.mad(p, dir, -wall(p[0], p[1], p[2]));
+      nails.push([sphere(p, 0.0052 * s), 0.002 * s]);
+    }
+    f = add(f, nails);
   }
   return { field: f, toe, n, sole: V.mad(sole, toe, 0.034 * s), tip: V.mad(sole, toe, 0.097 * s) };
 }
@@ -194,15 +205,18 @@ export function horseHead(o, s0) {
   // skull and upper jaw
   let f = loft([
     q(-0.03, 0.012, -0.12, 0.05), q(0.05, 0.03, -0.17, 0.074), q(0.13, 0.034, -0.175, 0.084), q(0.21, 0.024, -0.15, 0.083),
-    q(0.3, 0.008, -0.138, 0.064), q(0.4, -0.004, -0.13, 0.052), q(0.49, -0.01, -0.122, 0.048), q(0.56, -0.018, -0.122, 0.049), q(0.605, -0.044, -0.116, 0.037),
+    q(0.3, 0.008, -0.142, 0.066), q(0.4, -0.004, -0.136, 0.056), q(0.49, -0.009, -0.13, 0.054), q(0.55, -0.013, -0.131, 0.057), q(0.585, -0.026, -0.128, 0.051), q(0.602, -0.046, -0.118, 0.038),
   ], { n: 32, cap: 0.5 });
+  // a cord laid on the bone under it: its ends sink into the surface, so nothing sticks out
+  const on = (base, pts, sink = 0.45, n = 12) => cord(pts.map(([x, y, z, r], i) => { const e = i === 0 || i === pts.length - 1; return [...snap(base, [x, y, z], -(e ? 0.95 : sink) * r), r]; }), n);
+  const skull = f;
   f = add(f, [
     [cord([[0, 0.012, 0.16, 0.024], [0, 0.0, 0.28, 0.021], [0, -0.012, 0.42, 0.017], [0, -0.022, 0.52, 0.012]]), 0.016],                        // nasal bones
     ...both((d) => [cord([[0.03 * d, 0.008, 0.25, 0.012], [0.028 * d, -0.008, 0.38, 0.01], [0.022 * d, -0.02, 0.48, 0.008]]), 0.016]),
-    ...both((d) => [cord([[0.028 * d, 0.03, 0.05, 0.014], [0.05 * d, 0.03, 0.12, 0.012], [0.074 * d, 0.012, 0.19, 0.014]]), 0.018]),           // the frontal crest
+    ...both((d) => [on(skull, [[0.026 * d, 0.03, 0.05, 0.014], [0.05 * d, 0.03, 0.12, 0.012], [0.074 * d, 0.012, 0.19, 0.014]], 0.5), 0.024]),           // the frontal crest
     ...both((d) => [ellipsoid([0.045 * d, -0.105, 0.12], [0.034, 0.088, 0.1], M3.rotZ(4 * d)), 0.03]),                                         // masseter
     ...both((d) => [cord([[0.082 * d, -0.06, 0.2, 0.013], [0.075 * d, -0.074, 0.27, 0.012], [0.062 * d, -0.076, 0.34, 0.009], [0.052 * d, -0.078, 0.39, 0.006]]), 0.018]), // facial crest
-    ...both((d) => [cord([[0.078 * d, -0.03, 0.09, 0.011], [0.087 * d, -0.034, 0.145, 0.013], [0.086 * d, -0.026, 0.205, 0.013]]), 0.016]),      // the arch behind the eye
+    ...both((d) => [on(skull, [[0.078 * d, -0.03, 0.08, 0.012], [0.087 * d, -0.034, 0.145, 0.013], [0.086 * d, -0.024, 0.21, 0.013]], 0.3), 0.02]),      // the arch behind the eye
     ...both((d) => [sphere([0.066 * d, -0.06, 0.065], 0.03), 0.03]),                                                                          // joint of the jaw
   ]);
   f = carve(f, [
@@ -211,35 +225,41 @@ export function horseHead(o, s0) {
     ...both((d) => [ellipsoid([0.066 * d, -0.045, 0.32], [0.014, 0.02, 0.055]), 0.026]),                                                       // the plane between nose and crest
     ...both((d) => [ellipsoid([0.062 * d, -0.108, 0.3], [0.016, 0.016, 0.06]), 0.026]),                                                        // under the crest
   ]);
-  // eyes: ball, lids, the raised brow
+  // eyes: ball, lids, the raised brow and the wrinkle over it
+  const orbit = f;
   for (const d of [1, -1]) {
-    const E = [0.0715 * d, -0.03, 0.24];
+    const E = [0.0725 * d, -0.03, 0.24];
     const lid = (sg, h, r) => intersect(sphere(E, r), plane(V.mad(E, [0, sg, 0], h), V.norm([0.3 * d, -sg, 0])));
     f = add(f, [
-      [sphere(E, 0.0265), 0.002],
-      [lid(1, 0.0105, 0.0305), 0.004],
-      [lid(-1, 0.0135, 0.0295), 0.004],
-      [cord([[0.074 * d, -0.012, 0.192, 0.01], [0.082 * d, 0.002, 0.218, 0.0125], [0.079 * d, 0.002, 0.248, 0.0115], [0.068 * d, -0.012, 0.28, 0.008]], 12), 0.016],
-      [cord([[0.08 * d, -0.056, 0.205, 0.005], [0.083 * d, -0.066, 0.238, 0.0065], [0.07 * d, -0.06, 0.28, 0.005]], 10), 0.016],
+      [sphere(E, 0.0265), 0.003],
+      [lid(1, 0.0095, 0.0308), 0.006],
+      [lid(-1, 0.0125, 0.0298), 0.006],
+      [on(orbit, [[0.076 * d, -0.022, 0.186, 0.008], [0.082 * d, -0.002, 0.212, 0.0095], [0.08 * d, 0.001, 0.24, 0.0095], [0.07 * d, -0.01, 0.272, 0.008], [0.066 * d, -0.026, 0.295, 0.006]], 0.1, 10), 0.012],
+      [on(orbit, [[0.07 * d, 0.004, 0.19, 0.005], [0.074 * d, 0.014, 0.215, 0.006], [0.068 * d, 0.014, 0.245, 0.006], [0.06 * d, 0.004, 0.275, 0.005]], 0.3, 10), 0.01],
+      [on(orbit, [[0.08 * d, -0.05, 0.2, 0.005], [0.083 * d, -0.063, 0.232, 0.006], [0.074 * d, -0.06, 0.27, 0.0055], [0.066 * d, -0.046, 0.3, 0.004]], 0.15, 10), 0.01],
     ]);
   }
   // upper lip and nostrils
   f = add(f, [
-    [ellipsoid([0, -0.09, 0.588], [0.041, 0.034, 0.03]), 0.014],
-    [ellipsoid([0, -0.122, 0.572], [0.038, 0.014, 0.036]), 0.008],
-    ...both((d) => [ellipsoid([0.034 * d, -0.052, 0.55], [0.022 * flare, 0.032, 0.036]), 0.016]),
+    [ellipsoid([0, -0.092, 0.566], [0.05, 0.049, 0.05]), 0.03],
+    [ellipsoid([0, -0.13, 0.572], [0.042, 0.013, 0.034]), 0.008],
+    ...both((d) => [ellipsoid([0.039 * d, -0.055, 0.548], [0.028 * flare, 0.038, 0.042]), 0.018]),
   ]);
+  // the nostril: a wide comma, open to the front and the side, its point above and near the middle, with a raised rim
   const nost = (d) => {
-    const c = [0.047 * d, -0.052, 0.565];
-    const pts = [[0.0, 0.026, -0.012], [0.004, 0.02, 0.012], [0.0, 0.0, 0.022], [-0.004, -0.02, 0.014], [0.002, -0.024, -0.004], [0.008, -0.008, -0.018], [0.006, 0.012, -0.024], [0.0, 0.026, -0.012]];
-    return { c, ring: pts.map((p) => [c[0] + p[0] * d * flare, c[1] + p[1] * flare, c[2] + p[2], 0.0075]) };
+    const n = V.norm([0.62 * d, 0.22, 0.75]), v = V.norm(V.mad([-0.3 * d, 0.92, -0.3], n, -V.dot([-0.3 * d, 0.92, -0.3], n))), u = V.mul(V.cross(v, n), d), c = [0.043 * d, -0.052, 0.579];
+    const at = (a, r, h) => { const cs = Math.cos(a), sn = Math.sin(a), w = 0.027 - 0.006 * cs; return V.add(c, V.add(V.mul(v, (0.03 * cs + 0.001) * r * flare), V.add(V.mul(u, (w * sn - 0.004 * cs) * r * flare), V.mul(n, h)))); };
+    const ring = Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI * 2; return [...at(a, 1, 0.002 * Math.cos(a) - 0.001), 0.0058 + 0.0014 * Math.sin(a) * d]; });
+    const X = M3.fromAxes(V.cross(v, n), v, n), pit = union(0.012, ellipsoid(V.mad(V.mad(c, n, 0.004), v, -0.007 * flare), [0.027 * flare, 0.023 * flare, 0.038], X), ellipsoid(V.mad(V.mad(c, n, 0.004), v, 0.012 * flare), [0.016 * flare, 0.019 * flare, 0.032], X));
+    return { ring, pit };
   };
-  f = carve(f, both((d) => { const n = nost(d); return [ellipsoid(V.add(n.c, [0.004 * d, 0.0, 0]), [0.021 * flare, 0.021 * flare, 0.0175], M3.rotX(18)), 0.006]; }));
-  f = add(f, both((d) => [cord(nost(d).ring, 18), 0.005]));
+  f = carve(f, both((d) => [nost(d).pit, 0.005]));
+  f = add(f, both((d) => [cord(nost(d).ring, 14), 0.007]));
+  const muzzle = f;
   f = add(f, [
-    ...both((d) => [cord([[0.034 * d, -0.026, 0.5, 0.006], [0.046 * d, -0.044, 0.515, 0.0065], [0.049 * d, -0.066, 0.52, 0.005]], 8), 0.008]),       // folds of skin behind the nostril
-    ...both((d) => [cord([[0.038 * d, -0.03, 0.472, 0.005], [0.049 * d, -0.052, 0.485, 0.006], [0.05 * d, -0.078, 0.488, 0.005]], 8), 0.009]),
-    ...both((d) => [cord([[0.046 * d, -0.08, 0.545, 0.005], [0.05 * d, -0.09, 0.505, 0.006], [0.05 * d, -0.1, 0.455, 0.006]], 8), 0.008]),
+    ...both((d) => [on(muzzle, [[0.026 * d, -0.012, 0.505, 0.0055], [0.042 * d, -0.024, 0.5, 0.0065], [0.055 * d, -0.052, 0.506, 0.007], [0.056 * d, -0.082, 0.512, 0.006], [0.054 * d, -0.1, 0.53, 0.004]], 0.2, 10), 0.01]),       // folds of skin behind the nostril
+    ...both((d) => [on(muzzle, [[0.032 * d, -0.01, 0.47, 0.005], [0.046 * d, -0.03, 0.466, 0.0062], [0.055 * d, -0.058, 0.473, 0.0065], [0.055 * d, -0.085, 0.484, 0.005]], 0.25, 10), 0.01]),
+    ...both((d) => [on(muzzle, [[0.05 * d, -0.1, 0.545, 0.004], [0.056 * d, -0.098, 0.5, 0.006], [0.056 * d, -0.1, 0.45, 0.0065], [0.06 * d, -0.092, 0.4, 0.005]], 0.25, 10), 0.012]),
   ]);
   // lower jaw, turned about its joint
   const J = [0, -0.055, 0.07];
@@ -251,7 +271,8 @@ export function horseHead(o, s0) {
     // the cheek plates: a round edge at the throat, flat outside
     ...both((d) => [ellipsoid(jaw([0.036 * d, -0.13, 0.12]), [0.033, 0.1, 0.1], M3.mul(RJ, M3.rotZ(5 * d))), 0.026]),
     ...both((d) => [cord(jr([[0.044 * d, -0.13, 0.036, 0.014], [0.046 * d, -0.195, 0.08, 0.015], [0.045 * d, -0.222, 0.15, 0.016], [0.04 * d, -0.206, 0.235, 0.019], [0.033 * d, -0.176, 0.33, 0.021], [0.024 * d, -0.15, 0.43, 0.022], [0.013 * d, -0.132, 0.545, 0.022]]), 18), 0.018]),
-    [ellipsoid(jh([0, -0.142, 0.33]), [0.047, 0.045 + open * 0.13, 0.115], half), 0.03],                       // the cheeks, behind the corner of the mouth
+    [ellipsoid(jh([0, -0.142, 0.33]), [0.05, 0.045 + open * 0.13, 0.115], half), 0.03],
+    [ellipsoid(jh([0, -0.155, 0.225]), [0.05, 0.05, 0.075], half), 0.03],                       // the cheeks, behind the corner of the mouth
     [cord(jr([[0, -0.16, 0.3, 0.02], [0, -0.14, 0.42, 0.021], [0, -0.124, 0.53, 0.022]])), 0.02],
     [ellipsoid(jaw([0, -0.14, 0.555]), [0.034, 0.027, 0.038], RJ), 0.012],                                      // chin
     [ellipsoid(jaw([0, -0.114, 0.59]), [0.034, 0.016, 0.028], RJ), 0.008],                                      // lower lip
@@ -272,24 +293,15 @@ export function horseHead(o, s0) {
   f = add(f, both((d) => [vein(base, [[0.084 * d, -0.07, 0.24], [0.066 * d, -0.09, 0.3]], 0.0034), 0.004]));
   // ears: a cupped leaf on a round root
   const ears = both((d) => {
-    const dir = V.norm(d > 0 ? o.ears?.L || [0.12, 1, 0.25] : o.ears?.R || [-0.12, 1, 0.25]);
-    const face = V.norm(d > 0 ? o.ears?.faceL || [0.5, 0, 1] : o.ears?.faceR || [-0.5, 0, 1]);
-    const B = [0.052 * d, 0.012, 0.036], RE = M3.alongY(dir, face), L = o.ears?.len ?? 0.145;
+    const own = (v) => (o.ears?.world ? [V.dot(v, x), V.dot(v, y), V.dot(v, z)] : v);     // directions given in the frame of the whole group
+    const dir = V.norm(own(d > 0 ? o.ears?.L || [0.12, 1, 0.25] : o.ears?.R || [-0.12, 1, 0.25]));
+    const face = V.norm(own(d > 0 ? o.ears?.faceL || [0.5, 0, 1] : o.ears?.faceR || [-0.5, 0, 1]));
+    const B = [0.055 * d, 0.012, 0.036], RE = M3.alongY(dir, face), L = o.ears?.len ?? 0.145;
     const E = (p) => V.add(B, M3.apply(RE, p));
-    const leaf = loft([
-      { c: E([0, 0.0, 0]), u: M3.apply(RE, [0, 0, 1]), rt: 0.02, rb: 0.022, w: 0.021 },
-      { c: E([0, L * 0.3, -0.002]), u: M3.apply(RE, [0, 0, 1]), rt: 0.022, rb: 0.024, w: 0.027 },
-      { c: E([0, L * 0.6, 0.0]), u: M3.apply(RE, [0, 0, 1]), rt: 0.019, rb: 0.02, w: 0.024 },
-      { c: E([0.002 * d, L * 0.86, 0.006]), u: M3.apply(RE, [0, 0, 1]), rt: 0.011, rb: 0.012, w: 0.013 },
-      { c: E([-0.004 * d, L * 1.0, 0.012]), u: M3.apply(RE, [0, 0, 1]), rt: 0.004, rb: 0.004, w: 0.004 },
-    ], { n: 14 });
-    const cup = loft([
-      { c: E([0, L * 0.16, 0.022]), u: M3.apply(RE, [0, 0, 1]), rt: 0.018, rb: 0.012, w: 0.009 },
-      { c: E([0, L * 0.38, 0.018]), u: M3.apply(RE, [0, 0, 1]), rt: 0.018, rb: 0.024, w: 0.0165 },
-      { c: E([0, L * 0.62, 0.016]), u: M3.apply(RE, [0, 0, 1]), rt: 0.016, rb: 0.02, w: 0.0145 },
-      { c: E([0, L * 0.88, 0.016]), u: M3.apply(RE, [0, 0, 1]), rt: 0.01, rb: 0.007, w: 0.004 },
-    ], { n: 12 });
-    return [carve(leaf, [[cup, 0.003]]), 0.014];
+    const U = M3.apply(RE, [0, 0, 1]), e = (x, h, z, rt, rb, w) => ({ c: E([x * d, L * h, z]), u: U, rt, rb, w });
+    const leaf = loft([e(0, 0, 0, 0.021, 0.023, 0.022), e(0.002, 0.25, -0.002, 0.022, 0.025, 0.029), e(0.007, 0.5, -0.002, 0.02, 0.022, 0.032), e(0.007, 0.72, 0.002, 0.015, 0.016, 0.024), e(0.0, 0.89, 0.008, 0.01, 0.01, 0.012), e(-0.012, 1.0, 0.014, 0.0055, 0.0055, 0.0055)], { n: 16 });
+    const cup = loft([e(0, 0.12, 0.024, 0.016, 0.01, 0.009), e(0.002, 0.3, 0.021, 0.02, 0.026, 0.021), e(0.007, 0.52, 0.02, 0.02, 0.026, 0.0245), e(0.006, 0.74, 0.02, 0.016, 0.018, 0.016), e(-0.001, 0.92, 0.02, 0.01, 0.008, 0.004)], { n: 14 });
+    return [carve(leaf, [[cup, 0.005]]), 0.024];
   });
   f = add(f, ears);
   // out of the local frame
@@ -371,8 +383,8 @@ export function horse(o) {
     void side3;
     const sh = (t, w) => O(V.lerp(f.S, V.lerp(Wf, Wr, w), t), 0.12);
     mus.push(
-      on([R(sh(0.02, 0.0), 0.03), R(sh(0.35, 0.0), 0.05), R(sh(0.65, 0.02), 0.052), R(sh(0.95, 0.05), 0.03)], 0.62, 0.045),       // supraspinatus
-      on([R(sh(0.05, 0.4), 0.03), R(sh(0.35, 0.42), 0.055), R(sh(0.65, 0.42), 0.056), R(sh(0.95, 0.42), 0.03)], 0.62, 0.045),    // infraspinatus
+      on([R(sh(0.02, 0.0), 0.03), R(sh(0.35, 0.0), 0.05), R(sh(0.65, 0.02), 0.052), R(sh(0.95, 0.05), 0.03)], 0.8, 0.05),       // supraspinatus
+      on([R(sh(0.05, 0.4), 0.03), R(sh(0.35, 0.42), 0.055), R(sh(0.65, 0.42), 0.056), R(sh(0.95, 0.42), 0.03)], 0.8, 0.05),    // infraspinatus
       on([R(O(f.E, 0.12), 0.05), R(O(V.lerp(f.E, Wr, 0.35), 0.12), 0.088), R(O(V.lerp(f.E, Wr, 0.66), 0.12), 0.075), R(O(V.lerp(f.E, Wr, 0.95), 0.12), 0.035)], 0.76, 0.045),  // triceps, long head
       on([R(O(f.E, 0.12), 0.05), R(O(V.lerp(f.E, sh(0.3, 0.5), 0.5), 0.12), 0.07), R(sh(0.32, 0.5), 0.034)], 0.62, 0.036),       // triceps, outer head
       on([R(O(V.lerp(f.S, f.E, 0.05), 0.12), 0.045), R(O(V.lerp(f.S, f.E, 0.55), 0.12), 0.052), R(O(V.lerp(f.E, f.K, 0.08), 0.12), 0.042)], 0.6, 0.036),   // the arm
@@ -408,8 +420,8 @@ export function horse(o) {
     const { hind, Q, sd } = legs[side], fo = o.fore[side];
     const bl = o.blade ?? 1.15, Wf = T(bl, 24 * sd), Wr = T(bl + 0.75, 38 * sd), O = (p, d = 0.16) => V.add(p, [sd * d * s, 0, 0]);
     const sh = (t, w) => O(V.lerp(fo.S, V.lerp(Wf, Wr, w), t));
-    cut([sh(0.1, 0.2), sh(0.5, 0.22), sh(0.9, 0.22)]);                                          // along the spine of the blade
-    cut([sh(0.2, 0.7), sh(0.45, 0.72), sh(0.85, 0.74)], 0.01, 0.026);                           // blade | triceps
+    cut([sh(0.3, 0.2), sh(0.55, 0.22), sh(0.8, 0.22)], 0.005, 0.04, 0.6);                                          // along the spine of the blade
+    cut([sh(0.2, 0.7), sh(0.45, 0.72), sh(0.75, 0.74)], 0.008, 0.034, 0.4);                           // blade | triceps
     cut([O(V.lerp(fo.S, fo.E, 0.35)), O(V.lerp(V.lerp(fo.S, fo.E, 0.8), sh(0.3, 0.4), 0.25))], 0.008, 0.02);
     cut([O(V.lerp(fo.E, Wr, 0.05), 0.1).map((v, i) => v + [0, 0, -0.1 * s][i]), O(V.lerp(fo.E, Wr, 0.35), 0.16).map((v, i) => v + [0, 0, -0.13 * s][i]), O(V.lerp(fo.E, Wr, 0.7), 0.16).map((v, i) => v + [0, 0, -0.08 * s][i])], 0.008, 0.03); // triceps | ribs
     cut([O(Q(0.12, 0, 0.045)), O(Q(0.45, 0, 0.04)), O(Q(0.85, 0, 0.03))], 0.008, 0.03, 0.5);          // thigh | biceps
@@ -418,10 +430,10 @@ export function horse(o) {
     cut([N(2.7, 118 * sd), N(2.0, 122 * sd), N(1.1, 128 * sd)], 0.008, 0.03, 0.4);                    // the jugular
   }
   const fwd = V.norm(V.sub(chest.top, o.trunk[1].top));
-  cut([V.mad(V.lerp(chest.top, chest.bot, 0.42), fwd, 0.2 * s), V.mad(V.lerp(chest.top, chest.bot, 0.7), fwd, 0.2 * s), V.mad(V.lerp(chest.bot, o.trunk[1].bot, 0.2), fwd, 0.1 * s)], 0.014, 0.03);
+  if (o.breast !== 0) cut([V.mad(V.lerp(chest.top, chest.bot, 0.42), fwd, 0.2 * s), V.mad(V.lerp(chest.top, chest.bot, 0.7), fwd, 0.2 * s), V.mad(V.lerp(chest.bot, o.trunk[1].bot, 0.2), fwd, 0.1 * s)], 0.009, 0.05);
   f = carve(f, cuts);
   f = add(f, [[head.field, 0.018 * s]]);
-  return { s, trunk, neck, head, legs, flesh: f, T, N, o, cuts };
+  return { s, trunk, neck, head, legs, flesh: f, T, N, o, cuts, bulk, mus };
 }
 
 /**
@@ -469,6 +481,12 @@ export function skin(h, { veins = 1, w = [], folds = 1 } = {}) {
   return displace(f, h0, h0.amp, 0.03 * s);
 }
 
+/** The many fine folds that run round the throat and down the side of a neck drawn in: for `skin(h, { w })`. */
+export function throatFolds(h, { t = 2.5, deg = 105, r = 0.36, pitch = 0.03, amp = 0.0044 } = {}) {
+  const s = h.s;
+  return [1, -1].map((d) => ({ c: h.N(t, deg * d), ring: h.head.jaw([0.05 * d, -0.09, 0.2]), r: r * s, pitch: pitch * s, amp: amp * s, wander: 0.6 }));
+}
+
 /** Hooves of a posed horse, `shod` or not. */
 export function hooves(h, { shod = false } = {}) {
   const out = {};
@@ -479,4 +497,4 @@ export function hooves(h, { shod = false } = {}) {
   return out;
 }
 
-export { cord, lock, snap, wrinkles, displace, torus, move };
+export { cord, lock, tress, fan, snap, wrinkles, displace, torus, move };

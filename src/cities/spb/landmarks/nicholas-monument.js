@@ -410,10 +410,10 @@ export function build(k, env) {
     greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55 }),
     // night (life.md §10.2): the dark crimson quartzite stays a deep red under the wash; at the full weight it
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
-    crimson: k.mat(k.KIND.polished, '#7A3B3F', { flood: 0.5 }),
+    crimson: k.mat(k.KIND.polished, '#6C3832', { flood: 0.5 }),
     marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
     // dark bronze under a grey-green patina [K]
-    bronze: k.mat(k.KIND.patina, '#46524A'),
+    bronze: k.mat(k.KIND.patina, '#70787A'),
     letters: k.mat(k.KIND.bronze, '#4A4638'),
   };
   const body = ovalPlan(g, BODY[0], BODY[1], PIER.w, PIER.d, PIER.deg);

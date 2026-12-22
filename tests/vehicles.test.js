@@ -29,7 +29,7 @@ describe('vehicle catalog', () => {
     expect(BODY.length).toBe(26);
     for (const b of BODY) {
       expect(BODY_INDEX[b.id]).toBe(BODY.indexOf(b));
-      // the motorcycles, working machines and coaches of special.js: tests/vehicles.special.test.js
+      // the motorcycles, working machines and coaches of special.js: tests/traffic.special.test.js
       if (b.build) continue;
       expect(b.L).toBeGreaterThan(3);
       expect(b.L).toBeLessThan(8.5);

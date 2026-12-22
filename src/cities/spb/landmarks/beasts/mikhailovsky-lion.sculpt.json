@@ -1,0 +1,32 @@
+{
+  "name": "mikhailovsky-lion",
+  "title": "Лев Михайловского дворца",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs mikhailovsky-lion)",
+  "height": 1.716,
+  "floor": 0.9,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.4695,
+        0.8869,
+        0.7663,
+        0.2969,
+        1.6533,
+        1.6228
+      ],
+      "tris": {
+        "near": 14000,
+        "lite": 5200,
+        "mid": 900,
+        "far": 70
+      }
+    }
+  ],
+  "levels": {
+    "near": 34000,
+    "lite": 13000,
+    "mid": 2600,
+    "far": 220
+  }
+}

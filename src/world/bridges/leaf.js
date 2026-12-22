@@ -444,7 +444,10 @@ function bakeLight(mesh, leaf, lamps, rest) {
     const ny = nor[i * 3 + 1] / 127;
     const nz = nor[i * 3 + 2] / 127;
     let e = 0;
-    for (let k = 0; k < lamps.length; k += 5) {
+    const dep = rest(Math.max(0, a)) - y;
+    // the deck keeps the light of its lamps from the girders under it
+    const shaded = dep > 0.25 && Math.abs(c) < leaf.hw - 0.3;
+    for (let k = shaded ? lamps.length : 0; k < lamps.length; k += 5) {
       const la = lamps[k] - a;
       const lh = lamps[k + 1] - y;
       const lc = lamps[k + 2] - c;
@@ -468,7 +471,6 @@ function bakeLight(mesh, leaf, lamps, rest) {
     out[i * 2] = e / Math.PI;
     // floodlight from the piers on the steel under the deck: the flanges and bracing that face down catch it
     // full, the webs half, the deck plate deep between the girders little
-    const dep = rest(Math.max(0, a)) - y;
     const under = dep > 0.25 && Math.round(emb[i * 3 + 1]) === KIND.STEEL && a > -0.01;
     // (brightest above the projectors at the pivot, about half of that at the free end)
     const along = 1 - 0.45 * Math.min(1, Math.max(0, a / leaf.len));

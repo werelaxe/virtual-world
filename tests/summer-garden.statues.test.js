@@ -96,13 +96,16 @@ describe('Summer Garden statues', () => {
     const kit = createKit();
     const record = STATUE_INFO.find((r) => r.ls === 24);
     const g = ceres.build(kit, { lod: 'near', dayOfYear: 10 });
-    let top = 0, marble = 0;
+    let foot = Infinity, top = 0, stone = 0;
     for (let i = 0; i < g.nv; i++) {
-      if (g.mt[i * 4] === kit.KIND.marble) marble++;
-      if (g.mt[i * 4] === kit.KIND.stone) top = Math.max(top, g.pos[i * 3 + 1]);
+      if (g.mt[i * 4] === kit.KIND.marble || g.mt[i * 4] === kit.KIND.stone) stone++;
+      foot = Math.min(foot, g.pos[i * 3 + 1]);
+      top = Math.max(top, g.pos[i * 3 + 1]);
     }
-    expect(marble).toBe(0);
-    expect(top).toBeCloseTo(record.pedestal.h);
+    // the case stands on the ground and takes in her pedestal (the photograph of the Crown fountain)
+    expect(stone).toBe(0);
+    expect(foot).toBeCloseTo(0);
+    expect(top).toBeGreaterThan(record.pedestal.h + record.size.h);
     // nothing is downloaded for her in winter
     expect(ceres.sculpts({ lod: 'near', quality: 1, dayOfYear: 10 })).toEqual([]);
   });

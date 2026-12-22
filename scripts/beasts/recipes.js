@@ -7,7 +7,9 @@
  * stone, and `more`: further parts in another material (a gilded wing, a chain), each baked into a file of its own.
  */
 import { press } from './press.js';
+import './stand.js';
 import { ruff, shoulders, griffinGold, GLOBE } from './griffin.js';
+import { monopod } from './quay.js';
 import { guardianDress, cub } from './guardian.js';
 import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 import { empireDress, empireGold, pharaohDress } from './sphinx.js';
@@ -19,8 +21,8 @@ const HEAD = { near: 17000, lite: 6500, mid: 1100, far: 90 };
 /** Львиный мост, P. Sokolov, 1825: seated far back, broad face, round eyes, wide open mouth, long waving locks. */
 export const LION_BRIDGE = {
   total: 2.1, pose: 'sit', seat: 'long', girth: 1.15, brawn: 1.3, lean: 0.4, open: 15, headSize: 1.12, tail: 1,
-  wide: 1.08, chin: 1.08, pads: 1.1, cheek: 1.05, nose: 0.98, eye: 1.2, smile: 1, sad: 0.25, fang: 0.05, beard: 1,
-  volume: 1.1,
+  wide: 1.03, long: 1.05, chin: 1.15, pads: 1.34, cheek: 1.05, nose: 1.24, eye: 1.0, eyeX: 0.6, eyeY: 0.42, iris: false, gaze: 1.12, brow: 1.25, jowl: 0.85, smile: 1, sad: 0.2, fang: 0.05,
+  beard: 0.95, whiskers: false, volume: 1.1, browBare: 0.46,
 };
 
 /** Львы Дворцовой пристани, hammered copper, 1832, after the Medici lions: a sorrowful face, a great mane of short thick
@@ -34,21 +36,29 @@ export const PIER_LION = {
 /** Львы дома Лобанова-Ростовского, P. Triscorni, about 1810, Carrara marble: the same model by another hand: the head
  * carried low, the mane in dense small curls, a rough stump of the block left under the belly. */
 export const LOBANOV_LION = {
-  total: 1.6, pose: 'stand', ball: 1, orb: true, turn: 30, bow: 15, open: 10, girth: 1.12, brawn: 1.16, lean: 0.7, headSize: 1.06, tail: -1,
-  wide: 1.12, long: 1.1, chin: 1.05, pads: 1.15, cheek: 1.08, nose: 1.22, eye: 1.18, smile: 0.5, sad: 0.4, fang: 0.15, beard: 1,
-  volume: 1.05, lockSize: 0.92, lockLong: 0.88, lockThick: 1.25, curl: 1.8, wave: 0.6, fall: 0.95, tuck: 0.85, clear: 0.115, seed: 21,
+  unit: 1.32, pose: 'stand', seat: 'low', ball: 1, orb: true, turn: 32, bow: 2, open: 10, girth: 1.06, brawn: 1.12, lean: 0.7, headSize: 1.08, tail: -1,
+  wide: 1.12, long: 1.1, chin: 1.05, pads: 1.15, cheek: 1.08, nose: 1.22, eye: 1.18, smile: 0, sad: 0.4, fang: 0.15, beard: 1,
+  volume: 1, core: 'short', edge: [7.0, 7.8, 7.1], lockSize: 0.96, lockLong: 0.64, lockThick: 1.3, curl: 1.6, wave: 1.1, fall: 0.95, tuck: 0.85, clear: 0.135, seed: 21,
   dress(C, S) {
-    const u = S.u, z = 0.02 * u;
+    const u = S.u, z = -0.07 * u;
     const bark = (t, a) => 0.012 * u * noise3(t * 3.1 + 1.3, Math.cos(a) * 1.7, Math.sin(a) * 1.7 + 5) + 0.006 * u * Math.cos(a * 5 + t * 2);
-    C.chain([[0, -0.02 * u, z], [0.01 * u, 0.2 * u, z + 0.01 * u], [0, 0.42 * u, z], [0, 0.62 * u, z + 0.02 * u]], [[0, 0.15 * u, 0.13 * u], [0.5, 0.115 * u, 0.1 * u], [2, 0.105 * u, 0.095 * u], [3, 0.14 * u, 0.13 * u]], { k: 0.05 * u, n: 5, disp: bark });
+    C.chain([[0, -0.02 * u, z], [0.01 * u, 0.2 * u, z + 0.01 * u], [0, 0.42 * u, z], [0, 0.62 * u, z + 0.02 * u]], [[0, 0.15 * u, 0.185 * u], [0.5, 0.125 * u, 0.15 * u], [2, 0.12 * u, 0.14 * u], [3, 0.15 * u, 0.18 * u]], { k: 0.05 * u, n: 5, disp: bark });
+    // the knots where branches were lopped off, and the fringe of belly hair that hangs over the top of the stump
+    for (const [a, y, r] of [[0.2, 0.36, 0.03], [1.25, 0.2, 0.034], [1.75, 0.41, 0.026], [2.9, 0.28, 0.032], [4.3, 0.22, 0.034], [4.95, 0.4, 0.028], [5.6, 0.12, 0.028]])
+      C.ell([Math.cos(a) * 0.115 * u, y * u, z + Math.sin(a) * 0.135 * u], r * u, { k: 0.02 * u });
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), d = noise3(i * 1.7, 4.1, 0.3) * 0.03;
+      const at = (r, y, s) => [c * 0.12 * r * u, y * u, z + (q * 0.15 * r + s) * u];
+      C.chain([at(1.2, 0.6, 0), at(1.24, 0.52, 0.008), at(1.1, 0.445 + d, 0.02)], [[0, 0.026 * u, 0.022 * u], [1, 0.022 * u, 0.02 * u], [2, 0.006 * u, 0.006 * u]], { x: [-q, 0, c], k: 0.008 * u, n: 4 });
+    }
   },
 };
 
-/** Львы у Михайловского дворца (Русский музей), cast iron, 1825: bulky, the jaws open, the mane in longer waving locks
+/** Львы у Михайловского дворца (Русский музей), white marble after the Medici lions: bulky, the mane in longer waving locks
  * that hang from the breast. */
 export const MIKHAILOVSKY_LION = {
-  total: 1.44, pose: 'stand', ball: -1, orb: true, turn: -30, bow: 8, open: 15, girth: 1.26, brawn: 1.34, lean: 0.35, headSize: 1.12, tail: -1,
-  wide: 1.1, long: 0.98, chin: 1.05, pads: 1.08, cheek: 1.06, nose: 1.05, eye: 1.1, smile: 0.3, sad: 0.7, fang: 0.35, beard: 1,
+  total: 1.495, pose: 'stand', ball: -1, orb: true, turn: -30, bow: 8, open: 13, girth: 1.26, brawn: 1.34, lean: 0.35, headSize: 1.12, tail: 1,
+  wide: 1.1, long: 0.98, chin: 1.05, pads: 1.08, cheek: 1.06, nose: 1.1, eye: 1.12, smile: -0.4, sad: 0.6, fang: 0.35, beard: 1,
   volume: 1.15, lockSize: 1.0, lockLong: 0.95, lockThick: 1.1, curl: 1.2, wave: 1.0, tuck: 0.85, seed: 47,
 };
 
@@ -60,14 +70,23 @@ export const SHI_TSZA = (male) => ({
     guardianDress(C, S, H, o);
     // the ball is carved with a ribbon; the cub lies on its back across the front of the plinth
     const b = S.ball;
-    if (male) for (const t of [-0.35, 0.35]) C.chain(ringOf(b.c, b.r, t), [[0, 0.012 * S.u, 0.008 * S.u], [16, 0.012 * S.u, 0.008 * S.u]], { k: 0.004 * S.u, n: 1 });
+    if (male) for (const t of [-0.35, 0.35]) C.chain(ringOf(b.c, b.r, t), [[0, 0.018 * S.u, 0.011 * S.u], [40, 0.018 * S.u, 0.011 * S.u]], { k: 0.006 * S.u, n: 1 });
     else cub(C, [b.c[0] - 0.02 * S.u, 0.12 * S.u, b.c[2] + 0.03 * S.u], 0.125 * S.u, -1.25);
   },
 });
-const ringOf = (c, r, t) => Array.from({ length: 17 }, (_, i) => {
-  const a = (i / 16) * Math.PI * 2, q = Math.sqrt(1 - t * t);
+const ringOf = (c, r, t) => Array.from({ length: 41 }, (_, i) => {
+  const a = (i / 40) * Math.PI * 2, q = Math.sqrt(1 - t * t);
   return [c[0] + r * t, c[1] + Math.cos(a) * r * q, c[2] + Math.sin(a) * r * q];
 });
+
+/** The bronze lion monopods that end the benches of the sphinx landing (quay.js): only the head and its short mane are the
+ * big cat's; breast, leg and wings are pressed by `monopod`. */
+export const QUAY_LION = {
+  total: 1.22, pose: 'sit', body: false, open: 7, bow: 8, headSize: 1.1, tail: false,
+  wide: 1.04, chin: 1.04, pads: 1.05, nose: 1.05, eye: 1.2, smile: 0, sad: 0.35, fang: 0.1, beard: 1,
+  mane: 'short', volume: 0.9, lockSize: 0.95, lockLong: 0.8, lockThick: 1.3, curl: 1.4, wave: 0.8, seed: 64,
+  dress: (C, S) => monopod(C, S),
+};
 
 /** Банковский мост, P. Sokolov, 1826: a lioness with a long neck and muzzle, a ruff along the jaw. */
 export const BANK_BRIDGE = {
@@ -82,14 +101,14 @@ export const BANK_BRIDGE = {
 /** Египетский мост, P. Sokolov, 1826: a woman's classical face and bust on a lying lion, 2.8 m long. */
 export const EGYPTIAN_BRIDGE = {
   unit: 2.8 / 1.87, pose: 'lie', seat: 'empire', headAt: [1.02, 0.32], headSize: 0.145 / 0.175, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.11, brawn: 0.86, lean: 0.1, tail: 1, tuft: false,
-  human: { lips: 1.1, mouth: 0.88, noseLong: 0.94, noseWide: 0.9, cheeks: 1.05, eyeLong: 1.0, eyeHigh: 1.1, jaw: 0.88, ears: 0.95, earFront: 0.12, earUp: 0.06, brow: 0.7, smile: 0.2 },
+  human: { lips: 1.1, mouth: 0.88, noseLong: 0.94, noseWide: 0.9, cheeks: 1.05, eyeLong: 1.0, eyeHigh: 1.1, jaw: 0.88, ears: 0.95, earFront: 0.12, earUp: 0.06, brow: 0.6, browIn: 0.05, smile: 0.4 },
   dress: empireDress,
 };
 
 /** Сфинкс Аменхотепа III, XIV c. BC: broad and full-lipped, long eyes under raised brows, a smile; 4.9 m long. */
 export const PHARAOH = {
   unit: 4.9 / 1.87, pose: 'lie', seat: 'pharaoh', headAt: [0.84, 0.32], headSize: 0.15 / 0.175, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, brawn: 1.12, lean: 0, tail: 1, tuft: false,
-  human: { lips: 1.3, mouth: 1.12, noseWide: 1.2, noseLong: 0.88, eyeLong: 1.25, eyeHigh: 0.9, slant: 0.05, cheeks: 1.06, jaw: 0.98, smile: 1, ears: 1.35, earUp: 0.14, earOut: 0.55, brow: 0.7, cosmetic: 1 },
+  human: { lips: 1.3, mouth: 1.12, noseWide: 1.25, noseLong: 0.86, eyeLong: 1.32, eyeHigh: 1.3, slant: 0.02, cheeks: 1.16, jaw: 1.06, smile: 1, ears: 1.35, earUp: 0.1, earOut: 0.5, earFront: 0.26, brow: 0.6, browIn: 0.12, cosmetic: 1 },
   dress: pharaohDress,
 };
 
@@ -98,10 +117,11 @@ export const RECIPES = {
   'lobanov-lion': { title: 'Лев дома Лобанова-Ростовского', floor: 1.0, levels: LEVELS, face: HEAD, press: (C) => press(C, LOBANOV_LION) },
   'mikhailovsky-lion': { title: 'Лев Михайловского дворца', floor: 0.9, levels: { near: 34000, lite: 13000, mid: 2600, far: 220 }, face: { near: 14000, lite: 5200, mid: 900, far: 70 }, press: (C) => press(C, MIKHAILOVSKY_LION) },
   'egyptian-bridge': {
-    title: 'Сфинкс Египетского моста', cell: 0.0045, floor: 0.7, levels: { near: 36000, lite: 14000, mid: 2800, far: 260 }, face: { near: 14000, lite: 5200, mid: 1000, far: 80 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
+    title: 'Сфинкс Египетского моста', cell: 0.0038, floor: 0.7, levels: { near: 46000, lite: 16000, mid: 2800, far: 260 }, face: { near: 19000, lite: 5200, mid: 1000, far: 80 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
     more: { gold: { floor: 0, levels: { near: 11000, lite: 5000, mid: 1100, far: 90 }, press: empireGold } },
   },
-  'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, levels: { near: 60000, lite: 24000, mid: 5600, far: 420 }, face: { near: 26000, lite: 10000, mid: 2000, far: 160 }, press: (C) => press(C, PHARAOH) },
+  'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, levels: { near: 90000, lite: 30000, mid: 5600, far: 420 }, face: { near: 48000, lite: 15000, mid: 2200, far: 170 }, press: (C) => press(C, PHARAOH) },
+  'quay-lion': { title: 'Крылатый лев скамьи на пристани со сфинксами', floor: 0.3, levels: { near: 12000, lite: 5200, mid: 2400, far: 110 }, face: { near: 5000, lite: 2100, mid: 700, far: 30 }, press: (C) => press(C, QUAY_LION) },
   'bank-bridge': {
     title: 'Грифон Банковского моста', floor: 0.85, levels: { near: 34000, lite: 13000, mid: 2600, far: 240 }, face: { near: 14000, lite: 5200, mid: 900, far: 70 },
     press(C) {
@@ -112,5 +132,5 @@ export const RECIPES = {
   },
   'shi-tsza-male': { title: 'Ши-цза с шаром', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(true)) },
   'shi-tsza-female': { title: 'Ши-цза с детёнышем', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(false)) },
-  'lion-bridge': { title: 'Лев Львиного моста', floor: 0.9, levels: LEVELS, face: HEAD, press: (C) => press(C, LION_BRIDGE) },
+  'lion-bridge': { title: 'Лев Львиного моста', floor: 0.9, cell: 0.0048, levels: { ...LEVELS, near: 62000 }, face: { ...HEAD, near: 32000 }, press: (C) => press(C, LION_BRIDGE) },
 };

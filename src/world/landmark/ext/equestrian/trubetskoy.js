@@ -10,38 +10,41 @@
  * everywhere, and runs with green.
  */
 import { Clay, tube, loft, cone, ell, frameTo, add, sub, mul, madd, dot, cross, norm, smooth, mix, noise3, prng } from './clay.js';
-import { sculptHorse } from './horse.js';
+import { sculptHorse, horseEyes } from './horse.js';
 import { seatRider, torsoOf, armOf, legOf, footOf, wrinkles, drawHead, drawHand } from './rider.js';
-import { furMesh, strap, lockMesh, finishOf } from './dress.js';
+import { furMesh, strap, finishOf } from './dress.js';
 
 /** Withers of the horse, height of the standing rider (metres). */
-export const HORSE = 2.1, EMPEROR = 2.62;
+export const HORSE = 2.2, EMPEROR = 2.95;
 
 /** Draw the group with its ground plate; y = 0 the top of the pedestal, +z the way the horse looks. */
 export function trubetskoy(g) {
-  const h = HORSE, H = EMPEROR, near = g.near, far = g.far, D = 0.1;
+  const h = HORSE, H = EMPEROR, near = g.near, far = g.far, D = 0.15;
   const C = new Clay();
   g.push().at(0, D, 0);
   const K = sculptHorse(C, {
-    h, fine: far ? 0 : 1, mouth: 0, ears: 0.55, earLen: 0.95, flare: 0.3, ribs: 0, stallion: true,
-    build: { base: 'cob', neckThick: 1.5, crest: 0.05, barrel: 1.24, chest: 1.26, bone: 1.4, hoof: 1.3, legs: 0.9, feather: 0.2, head: 1.2, neckLen: 1.06, muscle: 1.3 },
-    pose: { base: 'stand', neck: -64, arch: 58, turn: -6, head: -21, FL: { z: 0.3 }, FR: { z: 0.375 }, HL: { z: -0.42 }, HR: { z: -0.35 } },
+    h, fine: far ? 0 : 1, meshEyes: near, mouth: 0, ears: -1.7, earLen: 1.3, flare: 0.3, ribs: 0, stallion: true,
+    build: { base: 'cob', neckThick: 1.5, crest: 0.05, barrel: 1.18, chest: 1.2, bone: 1.4, hoof: 1.3, legs: 0.95, feather: 0.2, head: 1.1, neckLen: 1.24, muscle: 1.3 },
+    pose: { base: 'stand', neck: -73, arch: 29, turn: -6, head: -35, FL: { z: 0.42 }, FR: { z: 0.44 }, HL: { z: -0.4 }, HR: { z: -0.45 } },
   });
   // the docked tail: a short stump, pressed down
   const t0 = K.surface(1.2, 0, -0.03), t1 = K.surface(0.4, 0, 0.02);
   C.add(tube([t0, t1, add(t1, [0, -0.1, -0.06]), add(t1, [0, -0.26, -0.07])], [0.06, 0.075, 0.07, 0.035], {}), 0.04);
 
-  if (!far) rug(C, K);
+  if (!far) {
+    ridge(C, K, near);
+    rug(C, K, near);
+  }
   const B = seatRider(C, K, {
-    H, build: 'heroic', up: 0.018, fwd: 0.0,
-    pose: { armR: { to: [-0.135, 0.535, 0.1], pole: [-1, 0.1, -0.55] }, armL: { to: [0.03, 0.6, 0.17], pole: [0.9, -0.35, -0.2] }, look: -8, bow: 2, lean: -1, twist: 0 },
+    H, build: 'heroic', up: -0.02, fwd: -0.07,
+    pose: { armR: { to: [-0.15, 0.535, 0.06], pole: [-1, 0.1, -0.6] }, armL: { to: [0.03, 0.6, 0.17], pole: [0.9, -0.35, -0.2] }, look: -8, bow: 2, lean: -1, twist: 0 },
     handR: 'fist', handL: 'fist',
-    legR: { a: 42, b: 2, toe: 6, out: 13, gap: -0.02 }, legL: { a: 42, b: 2, toe: 6, out: 13, gap: -0.02 },
+    legR: { a: 50, b: 0, toe: 2, out: 10, gap: -0.02, in: -6 }, legL: { a: 50, b: 0, toe: 2, out: 10, gap: -0.02, in: -6 },
   });
   const S = (v) => v * H;
   /* the tunic: a barrel with a sash round it, its skirt over the thighs */
-  torsoOf(C, B, { t: (y) => (0.02 + 0.012 * smooth(0.6, 0.72, y)) * (1 - 0.85 * smooth(0.8, 0.85, y)), belly: 1.25, w: 1.16, to: 0.87 });
-  C.add(loft([[0.47, 0.118, 0.092], [0.52, 0.122, 0.098], [0.56, 0.115, 0.095]].map(([y, w, d]) => ({ c: B.p(0, y, 0.006), u: B.d([0, 0, 1]), s: [1, 0, 0], rs: S(w), ru: S(d), n: 2.4 })), { capA: S(0.02), capB: S(0.02) }), S(0.02));
+  torsoOf(C, B, { t: (y) => (0.02 + 0.012 * smooth(0.6, 0.72, y)) * (1 - 0.85 * smooth(0.8, 0.85, y)), belly: 0.9, w: 1.16, to: 0.87 });
+  C.add(loft([[0.5, 0.172, 0.15], [0.535, 0.163, 0.146], [0.572, 0.15, 0.134]].map(([y, w, d]) => ({ c: B.p(0, y, 0.0), u: B.d([0, 0, 1]), s: [1, 0, 0], rs: S(w), ru: S(d), rd: S(d * 0.78), n: 2.3 })), { capA: S(0.012), capB: S(0.02) }), S(0.008));
   for (const s of [-1, 1]) {
     const A = B.arm[s], L = B.leg[s];
     // heavy sleeves, narrow at the cuff
@@ -49,20 +52,28 @@ export function trubetskoy(g) {
     armOf(C, B, s, { t: 0.013, to: 2, fat: 0.98 });
     const fd = norm(sub(A.wr, A.el));
     C.add(cone(madd(A.wr, fd, -S(0.03)), madd(A.wr, fd, S(0.0)), S(0.036), S(0.037)), S(0.002));
-    legOf(C, B, s, { t: [0.028, 0.024, 0.017, 0.016], fat: 1.12, hipIn: 0.0, k: 0.03 });
+    legOf(C, B, s, { t: [0.028, 0.02, 0.012, 0.016], fat: 1.08, hipIn: 0.0, k: 0.03 });
     // the trousers bag over the top of the boot
     const sh = norm(sub(L.ankle, L.knee)), th = norm(sub(L.knee, L.hip)), kn = L.knee;
-    C.add(ell(add(madd(kn, sh, S(0.018)), [s * S(0.006), 0, S(0.004)]), [S(0.055), S(0.056), S(0.062)]), S(0.03));
-    C.add(ell(madd(madd(kn, th, -S(0.07)), sh, S(0.02)), [S(0.052), S(0.05), S(0.08)]), S(0.03));
-    C.add(cone(madd(kn, sh, S(0.075)), madd(kn, sh, S(0.085)), S(0.046), S(0.047)), S(0.006)); // the top of the boot
+    C.add(ell(add(madd(kn, sh, S(0.018)), [s * S(0.006), 0, S(0.004)]), [S(0.049), S(0.048), S(0.056)]), S(0.02));
+    C.add(ell(madd(madd(kn, th, -S(0.07)), sh, S(0.02)), [S(0.05), S(0.05), S(0.085)]), S(0.04));
+    C.add(cone(madd(kn, sh, S(0.055)), madd(kn, sh, S(0.062)), S(0.054), S(0.05)), S(0.012)); // the hem hangs over the boot
+    C.add(cone(madd(kn, sh, S(0.05)), madd(kn, sh, S(0.15)), S(0.0405), S(0.036)), S(0.004)); // its stiff shaft
     footOf(C, B, s, { shoe: true, heel: true, fat: 1.18 });
     if (far) continue;
     wrinkles(C, madd(L.ankle, sh, -S(0.085)), madd(L.ankle, sh, -S(0.012)), (t) => S(mix(0.04, 0.031, t)), near ? 6 : 3, S(0.008), { seed: 3 + s, slant: 0.35 });
     if (!near) continue;
-    wrinkles(C, madd(A.sh, norm(sub(A.el, A.sh)), S(0.03)), madd(A.el, norm(sub(A.el, A.sh)), S(0.01)), () => S(0.045), 8, S(0.012), { seed: 13 + s, slant: 1.0 });
-    wrinkles(C, madd(A.el, fd, S(0.01)), madd(A.wr, fd, -S(0.03)), (t) => S(mix(0.046, 0.034, t)), 5, S(0.007), { seed: 17 + s, slant: 0.9 });
-    wrinkles(C, madd(L.hip, th, S(0.05)), madd(kn, th, S(0.01)), () => S(0.074), 7, S(0.01), { seed: 23 + s, slant: 0.9, at: s > 0 ? 1.4 : -1.4 });
-    wrinkles(C, madd(kn, sh, S(-0.02)), madd(kn, sh, S(0.075)), (t) => S(0.068), 5, S(0.009), { seed: 27 + s, slant: 0.7 });
+    wrinkles(C, madd(A.sh, norm(sub(A.el, A.sh)), S(0.03)), madd(A.el, norm(sub(A.el, A.sh)), S(0.01)), () => S(0.046), 7, S(0.007), { seed: 13 + s, slant: 1.4 });
+    wrinkles(C, madd(A.el, fd, S(0.01)), madd(A.wr, fd, -S(0.03)), (t) => S(mix(0.046, 0.034, t)), 4, S(0.0045), { seed: 17 + s, slant: 1.2 });
+    wrinkles(C, madd(L.hip, th, S(0.05)), madd(kn, th, S(0.01)), () => S(0.076), 7, S(0.008), { seed: 23 + s, slant: 1.2, at: s > 0 ? 1.4 : -1.4 });
+    // the cloth of the knee is gathered into the boot: hard folds from the thigh to the rim, no two alike
+    const rnd = prng(61 + s), [X, Y] = frameTo(sh, th);
+    for (let j = 0; j < 9; j++) {
+      const an = ((j + 0.3 + 0.4 * rnd()) / 9) * 6.2832, tw = (rnd() - 0.5) * 1.3, e = add(mul(X, Math.sin(an)), mul(Y, Math.cos(an))), e1 = add(mul(X, Math.sin(an + tw)), mul(Y, Math.cos(an + tw)));
+      const way = [madd(madd(kn, th, -S(0.05 + 0.05 * rnd())), e, S(0.06)), madd(madd(kn, sh, -S(0.01)), e, S(0.062)), madd(madd(kn, sh, S(0.035)), e1, S(0.06)), madd(madd(kn, sh, S(0.066)), e1, S(0.047))].map((q) => C.snap(q, -S(0.002), 4));
+      const w = S(0.007 + 0.006 * rnd());
+      C.add(tube(way, [w * 0.3, w, w * 1.1, w * 0.7], { sub: 3 }), S(0.008));
+    }
   }
   if (!far) {
     // the sash, the fold where the tunic crosses, the strap from the right shoulder, the high collar
@@ -74,7 +85,8 @@ export function trubetskoy(g) {
       }
       return p;
     };
-    C.add(tube(ring(0.578, 0.112, 0.104, 0.008), [S(0.026), S(0.014)], { up: ring(0.578, 0.112, 0.104).map((q) => norm(sub(q, B.p(0, 0.578, 0)))), sub: 2 }), S(0.005));
+    const sash = ring(0.584, 0.16, 0.14, 0.01).map((q) => C.snap(q, S(0.002), 5)), mid = B.p(0, 0.584, 0);
+    C.add(tube(sash, [S(0.021), S(0.008)], { up: sash.map((q) => norm(sub(q, mid))), sub: 2 }), S(0.003));
     C.add(cone(B.p(0, 0.846, 0.0), B.p(0, 0.862, 0.003), S(0.046), S(0.044)), S(0.006));
     if (near) {
       // the skirt of the tunic breaks over the thighs; dents and folds of the breast
@@ -88,20 +100,30 @@ export function trubetskoy(g) {
     const [X, U] = frameTo(sd, [1, 0, 0]);
     C.add(loft([[0, 0.02], [0.3, 0.02], [0.62, 0.018], [0.86, 0.015]].map(([a, w]) => ({ c: madd(madd(sb, sd, a), U, -0.05 * a * a), u: U, s: X, rs: w, ru: 0.011 })), {}), 0.004);
   }
+  /* the skirt of the tunic breaks into folds over the thighs */
+  if (near) {
+    const c = B.p(0, 0.535, 0);
+    C.relief((x, y, z) => {
+      const dx = x - c[0], dz = z - c[2], e = (y - c[1]) / H, m = smooth(-0.075, -0.045, e) * smooth(0.036, 0.01, e) * Math.min(...[-1, 1].map((q) => smooth(0.06, 0.1, Math.hypot(...sub([x, y, z], B.arm[q].hand)) / H)));
+      if (m <= 0) return 0;
+      const a = Math.atan2(dx, dz), q = a * 5.2 + 2.6 * noise3(dx * 3, y * 5, dz * 3);
+      return m * S(0.011) * (1 - Math.abs(Math.sin(q)) ** 0.8 * 1.6);
+    }, [c[0] - S(0.21), c[1] - S(0.08), c[2] - S(0.2), c[0] + S(0.21), c[1] + S(0.04), c[2] + S(0.2)], S(0.012));
+  }
   /* the thumb of the sculptor: the whole surface is dabbed */
   if (near) {
     const b = C.bounds();
-    C.relief((x, y, z) => 0.011 * (noise3(x * 11 + 3, y * 6, z * 11) - 0.5) + 0.007 * (noise3(x * 24, y * 15 + 7, z * 24) - 0.5), b, 0.012);
+    C.relief((x, y, z) => 0.02 * (Math.abs(noise3(x * 7 + 3, y * 4, z * 7) - 0.5) - 0.15) + 0.013 * (noise3(x * 26, y * 4 + 7, z * 26) - 0.5) + 0.004 * (noise3(x * 30, y * 24 + 7, z * 30) - 0.5), b, 0.024);
   }
-  if (far) C.grow = 0.045;
+  if (far) C.grow = 0.055;
 
-  const cell = near ? 0.0245 : g.mid ? 0.065 : 0.2;
+  const cell = near ? 0.0245 : g.mid ? 0.065 : 0.178;
   const ball = near ? [{ c: K.headPoint(0.45, -0.02, 0), r: K.headLen * 0.72 }] : null;
   const st = [C.emit(g, { cell, H: 3.2, skip: ball, ao: near ? 0.13 : cell * 2 })];
   if (near) st.push(C.emit(g, { cell: cell * 0.55, H: 3.2, only: ball, ao: 0.08 }));
   if (!far) {
     const F = finishOf(g, 3.2);
-    mane(g, F, C, K, near);
+    if (near) horseEyes(g, F, K);
     if (near) {
       belts(g, F, C, B);
       rugFur(g, F, C, K);
@@ -116,7 +138,7 @@ export function trubetskoy(g) {
     drawHand(g, B, 1, 'fist', near ? 3 : 1);
   } else {
     g.push().at(...B.p(0, 0.94, 0.005));
-    g.box({ w: S(0.12), h: S(0.15), d: S(0.13), y: -S(0.07) });
+    g.box({ w: S(0.085), h: S(0.15), d: S(0.095), y: -S(0.075) });
     g.pop();
   }
   g.pop();
@@ -142,7 +164,7 @@ function belts(g, F, C, B) {
  * Call it while there is only the horse in the clay.
  */
 const RUG = [[4.6, 62], [5.4, 68], [7, 72], [8.6, 74], [10.6, 70]];
-function rug(C, K) {
+function rug(C, K, near) {
   const h = K.h, z0 = K.surface(4.6, 0, 0)[2], z1 = K.surface(10.8, 0, 0)[2], y0 = K.surface(7, 86, 0)[1];
   C.relief((x, y, z) => {
     const w = 0.03 * (noise3(y * 9, 3, z * 9) - 0.5) * 2;
@@ -153,44 +175,46 @@ function rug(C, K) {
     const roll = Math.exp(-Math.pow((lean - z1 + 0.05) / 0.045, 2)) * 0.03 + Math.exp(-Math.pow((z - z0 - 0.05) / 0.05, 2)) * 0.008;
     return m * h * (0.014 + roll + 0.022 * a + 0.012 * b);
   }, [-0.62 * h, y0 - 0.1, z0 - 0.1, 0.62 * h, h * 1.3, z1 + 0.25], 0.09 * h);
+  // the fore edge is rolled over: a thick shaggy roll from the withers down in front of either thigh
+  for (const s of [-1, 1]) {
+    const way = [[11.1, 0], [11.0, 22], [10.85, 42], [10.6, 58], [10.25, 72], [9.85, 84]].map(([u, a]) => K.surface(u, s * a, 0.016 * h));
+    C.add(tube(way, [0.03, 0.034, 0.038, 0.04, 0.04, 0.03].map((v) => v * h), { sub: 3 }), 0.02 * h);
+    if (near) shag(C, way, 0.075 * h, 0.045 * h, 0.03 * h);
+  }
 }
 function rugFur(g, F, C, K) {
   const rnd = prng(41);
   for (const s of [-1, 1]) {
     const pts = [];
     for (let i = 0; i < 46; i++) {
-      const u = mix(4.7, 10.5, rnd());
+      const u = mix(4.7, 9.2, rnd());
       pts.push(K.surface(u, s * mix(78, 85, rnd()), 0.05));
     }
     furMesh(g, F, C, pts, (p) => [Math.sign(p[0]) * 0.15, -1, 0.7 * Math.sin(p[2] * 13 + p[1] * 7)], 0.09, 0.02, 0.022, { seed: 3 + s, lift: 0.05, spread: 1.4 });
   }
 }
 
-/** The hogged mane: short ragged tufts standing up and flopping to the right, a clump between the ears. */
-function mane(g, F, C, K, near) {
-  const rnd = prng(17), h = K.h, n = near ? 150 : 14;
-  const C0 = [];
-  for (let u = 11.6; u <= 17.4; u += 0.58) C0.push(K.surface(u, 0, 0.004));
-  C0.push(K.headPoint(-0.06, 0.13, 0), K.headPoint(0.0, 0.17, 0));
-  // it lies on the neck in matted wisps, most of them to the near side of the crest, a few stand
-  for (let i = 0; i < n; i++) {
-    const t = ((i + rnd() * 0.8) / n) * (C0.length - 1), k = Math.min(C0.length - 2, Math.floor(t));
-    const p = C.snap(add(mul(C0[k], 1 - t + k), mul(C0[k + 1], t - k)), -0.012, 4);
-    const ax = norm(sub(C0[k + 1], C0[k])), side = i % 4 === 0 ? 1 : -1, up = i % 9 === 4 ? 0.3 : 0.07;
-    const l = (0.07 + 0.06 * rnd()) * h * (t > 9.6 ? 0.7 : 1), al = (rnd() - 0.75) * 0.9;
-    const pts = [p];
-    let q = p, N = C.normal(p, 0.05);
-    const N0 = N;
-    for (let e = 1; e <= 4; e++) {
-      const dn = norm(madd([side, -0.25, 0], N, -dot([side, -0.25, 0], N)));
-      q = add(q, mul(norm(add(add(dn, mul(ax, al)), mul(N, up))), l / 4));
-      const d = C.at(q[0], q[1], q[2]);
-      if (d < 0.012 * h || up < 0.2) q = madd(q, N, (0.006 + 0.004 * e) * h - d);
-      N = C.normal(q, 0.05);
-      pts.push(q);
-    }
-    lockMesh(g, F, pts, (0.007 + 0.007 * rnd()) * h, 0.009 * h, { up: N0, rows: near ? 4 : 3, seg: near ? 5 : 4, ridges: 0, tip: 0.2, full: 0.4, root: 0.8, ph: rnd() * 2 });
-  }
+/** What is left of the hogged mane: a ragged ridge on the crest, torn into lumps. */
+function ridge(C, K, near) {
+  const h = K.h, way = [];
+  for (let u = 11.8; u <= 17.4; u += 0.7) way.push(K.surface(u, 0, -0.008 * h));
+  way.push(K.headPoint(-0.05, 0.12, 0), K.headPoint(0.05, 0.17, 0));
+  C.add(tube(way, way.map((_, i) => h * mix(0.02, 0.028, smooth(0, 3, i))), { sub: 3 }), 0.02 * h);
+  if (!near) return;
+  shag(C, way, 0.062 * h, 0.055 * h, 0.03 * h);
+}
+
+/** Tear the clay along a line into lumps and wisps: `R` how far from it, `a` and `b` the coarse and the fine noise (m). */
+function shag(C, way, R, a, b) {
+  const pts = [], m = 6;
+  for (let i = 0; i < way.length - 1; i++) for (let e = 0; e < m; e++) pts.push(add(mul(way[i], 1 - e / m), mul(way[i + 1], e / m)));
+  const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])) - 1.5 * R), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) + 1.5 * R);
+  C.relief((x, y, z) => {
+    let d = 9;
+    for (const p of pts) d = Math.min(d, Math.hypot((x - p[0]) * 0.8, y - p[1], z - p[2]));
+    const k = smooth(R, R * 0.5, d);
+    return k > 0 ? k * (a * (noise3(x * 22 + 3, y * 13, z * 13) - 0.42) + b * (noise3(x * 40, y * 30 + 7, z * 30) - 0.5)) : 0;
+  }, [...lo, ...hi], a);
 }
 
 /** The cap of lambskin: a low drum of small curls. */
@@ -199,7 +223,7 @@ function papakha(g, F, hd, near) {
   const v0 = g.nv, m = rows.length;
   for (const [y, r, c] of rows) for (let i = 0; i <= n; i++) {
     const a = (i / n) * 6.2832;
-    const w = near && y < 0.99 ? 0.13 * (noise3(Math.sin(a) * 7 + 9, y * 6, Math.cos(a) * 7) - 0.5) : 0;
+    const w = near && y < 0.99 ? 0.2 * (noise3(Math.sin(a) * 9 + 9, y * 8, Math.cos(a) * 9) - 0.5) : 0;
     const q = r + w;
     const nn = hd.dir(y > 0.95 ? [Math.sin(a) * 0.25, 1, Math.cos(a) * 0.25] : [Math.sin(a), 0.05, Math.cos(a)]);
     F.vert(hd.at(0.9 * q * Math.sin(a), 0.4 + y * 0.86 - 0.1 * Math.cos(a) * (1 - y), 1.02 * q * Math.cos(a) - 0.04), norm(nn), c);
@@ -252,12 +276,15 @@ function tack(g, F, C, K, B) {
 
 /** The rough slab of earth cast with the horse. */
 function plate(g, D) {
-  const w = 0.62, l0 = -1.22, l1 = 1.24, nx = g.near ? 14 : g.mid ? 4 : 1, nz = g.near ? 30 : g.mid ? 8 : 2;
+  const w = 0.64, l0 = -1.26, l1 = 1.36, nx = g.near ? 22 : g.mid ? 5 : 1, nz = g.near ? 46 : g.mid ? 11 : 2;
   const F = finishOf(g, 3.2), e = (v, n) => (v / n) * 2 - 1;
   const at = (i, j) => {
-    const a = e(i, nx), b = e(j, nz);
+    const a = e(i, nx), b = e(j, nz), m = Math.max(Math.abs(a), Math.abs(b));
     const ed = 1 + 0.07 * (noise3(a * 3 + 5, 2, b * 5) - 0.5);
-    const y = D - 0.012 + 0.05 * (noise3(a * 2.6 + 3, 1, b * 5.2) - 0.45) * smooth(1, 0.8, Math.max(Math.abs(a), Math.abs(b))) - 0.03 * smooth(0.86, 1, Math.max(Math.abs(a), Math.abs(b)));
+    // trodden earth: level under the hoofs, ridges and clods along the middle, worn down at the rim
+    const clods = 0.17 * smooth(0.42, 0.75, noise3(a * 2.1 + 3, 1, b * 4.4)) + 0.05 * (noise3(a * 6 + 3, 4, b * 12) - 0.5) + 0.03 * (Math.abs(noise3(a * 11, 9, b * 21) - 0.5) - 0.2);
+    const hoof = Math.exp(-Math.pow((Math.abs(b) - 0.36) / 0.13, 2)) * smooth(0.1, 0.3, Math.abs(a));
+    const y = D - 0.015 + clods * (1 - 0.85 * hoof) * smooth(1, 0.75, m) - 0.06 * smooth(0.84, 1, m) * (0.5 + noise3(a * 5, 8, b * 9));
     return [a * w * ed, g.far ? D : y, mix(l0, l1, (b * ed + 1) / 2)];
   };
   const v0 = g.nv;

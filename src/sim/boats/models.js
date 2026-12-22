@@ -1,1225 +1,1205 @@
 /**
- * Procedural vessel models (life.md 8.1), DOM-free: every vessel type of types.js as a triangle soup with true
- * dimensions, built once at start (a few milliseconds per type) and handed to the renderer (batch.js).
- *
- * Local frame of a model: metres, bow towards -Z, starboard towards +X, y = 0 at the still waterline. A model
- * is non-indexed triangles with per-vertex `position`, `normal`, `color` (linear), `uv` and `aux`
- * (`aux.x` the material code `CODE`, `aux.y` a parameter: the seat number of a passenger, starting at 1).
- * The colour of `HULL`, `BAND` and `CLOTH` parts comes from the instance (its livery), not from `color`.
+ * Procedural vessel models (life.md 8.1), DOM-free: every type of types.js with its true dimensions, built once in a
+ * worker and handed to the renderer (batch.js). The parts come from kit.js, the people from figures.js.
  *
  * ```js
- * const m = buildModel(TYPES.fontanka, 0);   // { position, normal, color, uv, aux, triangles, seats, lights }
+ * const m = buildModel(TYPES.fontanka, 0);   // { position, normal, color, uv, aux, index, triangles, lights, glass, ... }
  * ```
- * Level 0 is the close model (passengers, benches, fenders, rails); level 1 the far one (hull and masses).
+ * Levels: 0 close (real panes, benches, every person as a figure of the street), 1 middle (simple people, opaque
+ * panes), 2 far (hull and masses, coloured dots for the people).
+ *
+ * The outlines keep within `roof` of types.js, less a hand's breadth: the fairway survey lets a boat pass every vault
+ * that outline clears.
  */
 import { Rng, seedFrom } from '../../core/rng.js';
+import { FEAT, REGION } from '../people/model.js';
+import { CODE, CREW, Soup, hull, house, roof, bench, seat, rail, flag, names, fenders, lifebuoy, navLights } from './kit.js';
+import { putFigure, putBlanket, somebody } from './figures.js';
 
-/** Material codes (`aux.x`), read by the shaders of batch.js. */
-export const CODE = Object.freeze({
-  PLAIN: 0,
-  HULL: 1,
-  BAND: 2,
-  GLASS: 3,
-  RED: 4,
-  GREEN: 5,
-  WHITE: 6,
-  NAME: 7,
-  FLAG: 8,
-  WINDOW: 9,
-  PERSON: 10,
-  BULB: 11,
-  METAL: 12,
-  WOOD: 13,
-  CLOTH: 14,
-  RUBBER: 15,
-  DECK: 16,
-  SKIN: 17,
-});
+export { CODE, PERSON_FROM, CREW, lin, Soup } from './kit.js';
 
-/** sRGB hex to linear [r, g, b]. */
-export function lin(hex) {
-  const f = (c) => {
-    c /= 255;
-    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-  return [f((hex >> 16) & 255), f((hex >> 8) & 255), f(hex & 255)];
+/* ------------------------------------------------------------------------------------------------ people */
+
+/** Everybody has a generator of his own, by his number: he is the same person at every level of detail. */
+let boatId = '';
+const own = (n, x, z) => new Rng(seedFrom('boat-person', boatId, n >= CREW ? Math.round(x * 100 + z * 1000) + 10000 : n));
+
+/** Coarse person for the far level: a coat and a head. */
+function dot(g, x, y, z, n, h) {
+  g.set(0xffffff, CODE.TOP, n);
+  g.box(x - 0.2, y, z - 0.13, x + 0.2, y + h - 0.24, z + 0.13, 'b');
+  g.set(0xc99a7c, CODE.SKIN, n);
+  g.box(x - 0.085, y + h - 0.24, z - 0.1, x + 0.085, y + h, z + 0.08, 'b');
 }
 
-/** Triangle soup with the attributes of a vessel model. */
-export class Soup {
-  constructor() {
-    this.p = [];
-    this.n = [];
-    this.c = [];
-    this.u = [];
-    this.a = [];
-    this.rgb = [1, 1, 1];
-    this.code = 0;
-    this.param = 0;
-    /** Lamps for the far glow (batch.js): [x, y, z, kind] kind 0 red 1 green 2 white 3 warm. */
-    this.lights = [];
+/** Somebody on a bench or a seat: `y` the deck, `h` the seat above it. Close to 0.05 m behind the bench's middle. */
+function sitter(g, lod, _, n, x, y, z, h, o = {}) {
+  const rng = own(n, x, z);
+  if (lod === 2) {
+    dot(g, x, y + h, z, n, 0.86);
+    return;
   }
-
-  /** Current colour and code. @param {number} hex sRGB @param {number} [code] */
-  set(hex, code = CODE.PLAIN, param = 0) {
-    this.rgb = lin(hex);
-    this.code = code;
-    this.param = param;
-    return this;
+  const p = somebody(rng, { seat: h, yaw: 0, ...o });
+  // some lean to the neighbour, some hold up a phone, some rest an arm on the back
+  const act = o.act ?? rng.next();
+  const k = p.height / 1.75;
+  if (p.height > 1.45) {
+    if (act < 0.09) {
+      p.left = [-0.1 * k, 0.62 * k, -0.34 * k];
+      p.right = [0.1 * k, 0.62 * k, -0.34 * k];
+      p.flags |= FEAT.PHONE;
+      p.headYaw *= 0.2;
+    } else if (act < 0.16) p.right = [0.42 * k, 0.38 * k, 0.02];
+    else if (act < 0.24) p.left = [0.02, 0.2 * k, -0.24 * k];
   }
-
-  _v(x, y, z, nx, ny, nz, u, v) {
-    this.p.push(x, y, z);
-    this.n.push(nx, ny, nz);
-    this.c.push(this.rgb[0], this.rgb[1], this.rgb[2]);
-    this.u.push(u, v);
-    this.a.push(this.code, this.param);
-  }
-
-  /**
-   * A flat triangle; its winding is chosen so that the normal points along (dx, dy, dz) (or away from the
-   * point when `away`). UVs optional.
-   */
-  tri(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, away = false, uv = null) {
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz);
-    if (l < 1e-9) return;
-    nx /= l;
-    ny /= l;
-    nz /= l;
-    let rx = dx, ry = dy, rz = dz;
-    if (away) {
-      rx = (ax + bx + cx) / 3 - dx;
-      ry = (ay + by + cy) / 3 - dy;
-      rz = (az + bz + cz) / 3 - dz;
-    }
-    const uv0 = uv || [0, 0, 0, 0, 0, 0];
-    if (nx * rx + ny * ry + nz * rz < 0) {
-      this._v(ax, ay, az, -nx, -ny, -nz, uv0[0], uv0[1]);
-      this._v(cx, cy, cz, -nx, -ny, -nz, uv0[4], uv0[5]);
-      this._v(bx, by, bz, -nx, -ny, -nz, uv0[2], uv0[3]);
-    } else {
-      this._v(ax, ay, az, nx, ny, nz, uv0[0], uv0[1]);
-      this._v(bx, by, bz, nx, ny, nz, uv0[2], uv0[3]);
-      this._v(cx, cy, cz, nx, ny, nz, uv0[4], uv0[5]);
-    }
-  }
-
-  /** Quad a b c d (in order round its edge), facing (dx, dy, dz) or away from a point. */
-  quad(a, b, c, d, dx, dy, dz, away = false, uv = null) {
-    this.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], dx, dy, dz, away, uv && [uv[0], uv[1], uv[2], uv[3], uv[4], uv[5]]);
-    this.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], dx, dy, dz, away, uv && [uv[0], uv[1], uv[4], uv[5], uv[6], uv[7]]);
-  }
-
-  /** A triangle with its own vertex normals (smooth surfaces). n* are unit normals. */
-  triN(a, b, c, na, nb, nc) {
-    this._v(a[0], a[1], a[2], na[0], na[1], na[2], 0, 0);
-    this._v(b[0], b[1], b[2], nb[0], nb[1], nb[2], 0, 0);
-    this._v(c[0], c[1], c[2], nc[0], nc[1], nc[2], 0, 0);
-  }
-
-  /**
-   * Axis-aligned box. `skip`: string of faces to leave out: 'b' bottom, 't' top, 'f' front (-Z), 'r' rear (+Z),
-   * 'l' left (-X), 's' starboard (+X).
-   */
-  box(x0, y0, z0, x1, y1, z1, skip = '') {
-    const X = [x0, x1], Y = [y0, y1], Z = [z0, z1];
-    const P = (i, j, k) => [X[i], Y[j], Z[k]];
-    if (!skip.includes('b')) this.quad(P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1), 0, -1, 0);
-    if (!skip.includes('t')) this.quad(P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1), 0, 1, 0);
-    if (!skip.includes('f')) this.quad(P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0), 0, 0, -1);
-    if (!skip.includes('r')) this.quad(P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1), 0, 0, 1);
-    if (!skip.includes('l')) this.quad(P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0), -1, 0, 0);
-    if (!skip.includes('s')) this.quad(P(1, 0, 0), P(1, 0, 1), P(1, 1, 1), P(1, 1, 0), 1, 0, 0);
-  }
-
-  /** Box by centre and size. */
-  cbox(cx, cy, cz, sx, sy, sz, skip = '') {
-    this.box(cx - sx / 2, cy - sy / 2, cz - sz / 2, cx + sx / 2, cy + sy / 2, cz + sz / 2, skip);
-  }
-
-  /**
-   * A box between two points (a beam, a stay, a strut) of square section `t`.
-   */
-  beam(ax, ay, az, bx, by, bz, t) {
-    const dx = bx - ax, dy = by - ay, dz = bz - az;
-    const L = Math.hypot(dx, dy, dz);
-    if (L < 1e-6) return;
-    const fx = dx / L, fy = dy / L, fz = dz / L;
-    // two perpendicular axes
-    let px = -fz, py = 0, pz = fx;
-    if (Math.hypot(px, pz) < 0.1) (px = 1), (py = 0), (pz = 0);
-    let pl = Math.hypot(px, py, pz);
-    px /= pl;
-    py /= pl;
-    pz /= pl;
-    const qx = fy * pz - fz * py, qy = fz * px - fx * pz, qz = fx * py - fy * px;
-    const h = t / 2;
-    const c = [];
-    for (const [s1, s2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      c.push([px * s1 * h + qx * s2 * h, py * s1 * h + qy * s2 * h, pz * s1 * h + qz * s2 * h]);
-    }
-    const mx = (ax + bx) / 2, my = (ay + by) / 2, mz = (az + bz) / 2;
-    for (let i = 0; i < 4; i++) {
-      const p = c[i], q = c[(i + 1) % 4];
-      this.quad([ax + p[0], ay + p[1], az + p[2]], [ax + q[0], ay + q[1], az + q[2]], [bx + q[0], by + q[1], bz + q[2]], [bx + p[0], by + p[1], bz + p[2]], mx, my, mz, true);
-    }
-  }
-
-  /** Vertical cylinder (or along X / Z with `axis`), `seg` sides, optional caps. Smooth sides. */
-  cyl(cx, cy, cz, r, h, seg = 8, axis = 'y', caps = true) {
-    const pt = (a, t) => {
-      const u = Math.cos(a) * r, v = Math.sin(a) * r;
-      if (axis === 'y') return [cx + u, cy + t, cz + v];
-      if (axis === 'x') return [cx + t, cy + u, cz + v];
-      return [cx + u, cy + v, cz + t];
-    };
-    const nrm = (a) => {
-      const u = Math.cos(a), v = Math.sin(a);
-      if (axis === 'y') return [u, 0, v];
-      if (axis === 'x') return [0, u, v];
-      return [u, v, 0];
-    };
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-      const p00 = pt(a0, 0), p10 = pt(a1, 0), p01 = pt(a0, h), p11 = pt(a1, h);
-      const n0 = nrm(a0), n1 = nrm(a1);
-      // winding: outward normal; check orientation with a flat test
-      const fx = (p00[0] + p11[0]) / 2, fy = (p00[1] + p11[1]) / 2, fz = (p00[2] + p11[2]) / 2;
-      const c0 = pt(0, h / 2);
-      const ccx = axis === 'y' ? cx : axis === 'x' ? cx + h / 2 : cx;
-      const ccy = axis === 'y' ? cy + h / 2 : cy;
-      const ccz = axis === 'z' ? cz + h / 2 : cz;
-      void c0;
-      void fx;
-      void fy;
-      void fz;
-      this._triOriented(p00, p10, p11, n0, n1, n1, ccx, ccy, ccz);
-      this._triOriented(p00, p11, p01, n0, n1, n0, ccx, ccy, ccz);
-      if (caps) {
-        const b = pt(0, 0), t = pt(0, h);
-        const cb = axis === 'y' ? [cx, cy, cz] : axis === 'x' ? [cx, cy, cz] : [cx, cy, cz];
-        const ct = axis === 'y' ? [cx, cy + h, cz] : axis === 'x' ? [cx + h, cy, cz] : [cx, cy, cz + h];
-        void b;
-        void t;
-        const ax = axis === 'y' ? [0, 1, 0] : axis === 'x' ? [1, 0, 0] : [0, 0, 1];
-        this.tri(cb[0], cb[1], cb[2], p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], -ax[0], -ax[1], -ax[2]);
-        this.tri(ct[0], ct[1], ct[2], p01[0], p01[1], p01[2], p11[0], p11[1], p11[2], ax[0], ax[1], ax[2]);
-      }
-    }
-  }
-
-  /** Smooth triangle with winding chosen so that the face points away from (ix, iy, iz). */
-  _triOriented(a, b, c, na, nb, nc, ix, iy, iz) {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const rx = (a[0] + b[0] + c[0]) / 3 - ix, ry = (a[1] + b[1] + c[1]) / 3 - iy, rz = (a[2] + b[2] + c[2]) / 3 - iz;
-    if (nx * rx + ny * ry + nz * rz < 0) this.triN(a, c, b, na, nc, nb);
-    else this.triN(a, b, c, na, nb, nc);
-  }
-
-  /**
-   * A prism along Z from a convex profile in (x, y) (counter-clockwise or not), from z0 to z1, capped.
-   * Smooth sides when `smooth`.
-   */
-  prismZ(profile, z0, z1, caps = true, smooth = false) {
-    const n = profile.length / 2;
-    let cx = 0, cy = 0;
-    for (let i = 0; i < n; i++) (cx += profile[i * 2]), (cy += profile[i * 2 + 1]);
-    cx /= n;
-    cy /= n;
-    const cz = (z0 + z1) / 2;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = profile[i * 2], ay = profile[i * 2 + 1], bx = profile[j * 2], by = profile[j * 2 + 1];
-      if (!smooth) {
-        this.quad([ax, ay, z0], [bx, by, z0], [bx, by, z1], [ax, ay, z1], cx, cy, cz, true);
-      } else {
-        const na = norm2(ax - cx, ay - cy), nb = norm2(bx - cx, by - cy);
-        this._triOriented([ax, ay, z0], [bx, by, z0], [bx, by, z1], na, nb, nb, cx, cy, cz);
-        this._triOriented([ax, ay, z0], [bx, by, z1], [ax, ay, z1], na, nb, na, cx, cy, cz);
-      }
-    }
-    if (caps) {
-      for (let i = 1; i < n - 1; i++) {
-        const a = 0, b = i, c = i + 1;
-        this.tri(profile[a * 2], profile[a * 2 + 1], z0, profile[b * 2], profile[b * 2 + 1], z0, profile[c * 2], profile[c * 2 + 1], z0, 0, 0, -1);
-        this.tri(profile[a * 2], profile[a * 2 + 1], z1, profile[b * 2], profile[b * 2 + 1], z1, profile[c * 2], profile[c * 2 + 1], z1, 0, 0, 1);
-      }
-    }
-  }
-
-  /** Lamp: a small emissive box of a code, recorded for the far glow. */
-  lamp(code, x, y, z, s = 0.14) {
-    const keep = [this.rgb, this.code, this.param];
-    this.set(code === CODE.RED ? 0xaa1111 : code === CODE.GREEN ? 0x118833 : code === CODE.BULB ? 0xffd890 : 0xf4f4f0, code);
-    this.cbox(x, y, z, s, s * 1.3, s);
-    this.lights.push(x, y + s * 0.2, z, code === CODE.RED ? 0 : code === CODE.GREEN ? 1 : code === CODE.WHITE ? 2 : 3);
-    [this.rgb, this.code, this.param] = keep;
-  }
-
-  /** Pack into typed arrays. */
-  pack() {
-    return {
-      position: new Float32Array(this.p),
-      normal: new Float32Array(this.n),
-      color: new Float32Array(this.c),
-      uv: new Float32Array(this.u),
-      aux: new Float32Array(this.a),
-      triangles: this.p.length / 9,
-      lights: new Float32Array(this.lights),
-    };
-  }
+  p.lean = rng.range(-0.14, 0.05);
+  putFigure(g, o.coarse || lod > 0 ? 2 : 1, x, y, z, n, p);
+  if (o.blanket !== false) putBlanket(g, x, y, z, n, p, lod === 0 ? 9 : 4);
 }
 
-function norm2(x, y) {
-  const l = Math.hypot(x, y) || 1;
-  return [x / l, y / l, 0];
+/** Somebody standing: `yaw` where he faces (0 the bow). */
+function stander(g, lod, _, n, x, y, z, yaw, o = {}) {
+  const rng = own(n, x, z);
+  if (lod === 2) {
+    g.set(0x1d2533, CODE.LEGS, n);
+    g.box(x - 0.13, y, z - 0.09, x + 0.13, y + 0.85, z + 0.09, 'bt');
+    dot(g, x, y + 0.83, z, n, 0.88);
+    return;
+  }
+  putFigure(g, o.coarse || lod > 0 ? 2 : 1, x, y, z, n, somebody(rng, { pose: 'stand', yaw, headYaw: rng.range(-0.4, 0.4), ...o }));
 }
 
-/**
- * Hull: a lofted, smooth-shaded hull with a sheer line, a raked bow, a transom, the livery band at the sheer, the
- * boot top and antifouling below the waterline, and a deck (sunk inside bulwarks when `deck` < `fb`).
- * @param {Soup} g
- * @param {Object} o
- * @param {number} o.L @param {number} o.B beam @param {number} o.fb gunwale height above water amidships
- * @param {number} o.dr draught @param {number} [o.bow] fraction of L in the bow taper (0.3)
- * @param {number} [o.stern] fraction of L in the stern taper (0.12) @param {number} [o.transom] stern half-width ratio
- * @param {number} [o.rake] stem rake, metres @param {number} [o.sheer] rise of the gunwale at the bow
- * @param {number} [o.deck] deck height (default fb) @param {number} [o.band] band height below the gunwale
- * @param {number} [o.flare] how much wider the gunwale is than the waterline (0..0.2)
- * @param {number} [o.sections] @param {number} [o.deckColor] @param {number} [o.bottom] antifouling colour
- * @param {number} [o.hullCode] code of the topsides (HULL; WOOD for varnished hulls)
- * @param {boolean} [o.roundStern]
- */
-export function hull(g, o) {
-  const L = o.L, B2 = o.B / 2;
-  const bow = o.bow ?? 0.3, stern = o.stern ?? 0.12, transom = o.transom ?? 0.8;
-  const rake = o.rake ?? 1.0, sheer = o.sheer ?? 0.3, fb = o.fb, dr = o.dr;
-  const deck = o.deck ?? fb, band = o.band ?? 0.25, flare = o.flare ?? 0.06;
-  const NS = o.sections || 14;
-  const zs = [];
-  for (let i = 0; i <= NS; i++) {
-    // denser at the bow
-    const u = i / NS;
-    zs.push(u < 0.5 ? u * 1.2 : 0.6 + (u - 0.5) * 0.8);
-  }
-  // u: 0 stern .. 1 bow (normalise the table above)
-  for (let i = 0; i <= NS; i++) zs[i] /= zs[NS];
-  const sec = [];
-  for (let i = 0; i <= NS; i++) {
-    const u = zs[i];
-    let w = B2;
-    const tb = u > 1 - bow ? Math.min(1, (u - (1 - bow)) / bow) : 0;
-    if (tb > 0) w = B2 * Math.pow(Math.max(0, Math.cos((tb * Math.PI) / 2)), 0.75);
-    if (u < stern) w = B2 * (transom + (1 - transom) * Math.sin(((u / stern) * Math.PI) / 2));
-    if (o.roundStern && u < stern) w = B2 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - u / stern, 2))) * 0.98 + 0.02;
-    const top = fb + sheer * tb * tb + (u < stern ? 0.08 * (1 - u / stern) : 0);
-    const keel = -dr * (1 - Math.pow(tb, 1.6)) + tb * tb * fb * 0.35;
-    const zc = L / 2 - u * L; // +Z stern, -Z bow
-    const rk = rake * tb * tb;
-    // profile points (starboard), top to keel: y and half-width factor
-    const wl = 0.06;
-    const pts = [
-      [w * (1 + flare * 0), top],
-      [w, Math.max(top - band, wl + 0.05)],
-      [w * (1 - flare), wl],
-      [w * (1 - flare) * 0.93, keel * 0.45],
-      [w * 0.7, keel * 0.88],
-      [0, keel],
-    ];
-    if (pts[1][1] >= pts[0][1]) pts[1][1] = (pts[0][1] + wl) / 2;
-    sec.push({ zc, rk, top, keel, pts, w });
-  }
-  const P = (i, j, side) => {
-    const s = sec[i];
-    const [x, y] = s.pts[j];
-    const f = s.top > s.keel ? (y - s.keel) / (s.top - s.keel) : 0;
-    return [x * side, y, s.zc - s.rk * f];
-  };
-  const NJ = 6;
-  // smooth normals by central differences on the grid
-  const N = (i, j, side) => {
-    const a = P(Math.min(NS, i + 1), j, side), b = P(Math.max(0, i - 1), j, side);
-    const c = P(i, Math.min(NJ - 1, j + 1), side), d = P(i, Math.max(0, j - 1), side);
-    const t1 = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const t2 = [c[0] - d[0], c[1] - d[1], c[2] - d[2]];
-    let n = [t1[1] * t2[2] - t1[2] * t2[1], t1[2] * t2[0] - t1[0] * t2[2], t1[0] * t2[1] - t1[1] * t2[0]];
-    const p = P(i, j, side);
-    const out = [p[0], p[1] - (sec[i].top + sec[i].keel) / 2, 0];
-    if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) n = [-n[0], -n[1], -n[2]];
-    const l = Math.hypot(n[0], n[1], n[2]) || 1;
-    return [n[0] / l, n[1] / l, n[2] / l];
-  };
-  const hullCode = o.hullCode ?? CODE.HULL;
-  const hullHex = o.hullHex ?? 0xffffff;
-  const bottom = o.bottom ?? 0x6a2620;
-  for (const side of [1, -1]) {
-    for (let j = 0; j < NJ - 1; j++) {
-      if (j === 0) g.set(o.bandHex ?? 0xffffff, o.bandCode ?? CODE.BAND);
-      else if (j === 1) g.set(hullHex, hullCode);
-      else g.set(bottom, CODE.PLAIN);
-      for (let i = 0; i < NS; i++) {
-        const a = P(i, j, side), b = P(i + 1, j, side), c = P(i + 1, j + 1, side), d = P(i, j + 1, side);
-        const na = N(i, j, side), nb = N(i + 1, j, side), nc = N(i + 1, j + 1, side), nd = N(i, j + 1, side);
-        const mid = [0, (sec[i].top + sec[i].keel) / 2, a[2]];
-        g._triOriented(a, b, c, na, nb, nc, mid[0], mid[1], mid[2]);
-        g._triOriented(a, c, d, na, nc, nd, mid[0], mid[1], mid[2]);
-      }
-    }
-  }
-  // transom
-  {
-    const s0 = sec[0];
-    const ring = [];
-    for (let j = 0; j < NJ; j++) ring.push(P(0, j, 1));
-    for (let j = NJ - 2; j >= 0; j--) ring.push(P(0, j, -1));
-    const cxz = s0.zc + 0.01;
-    for (let k = 0; k < ring.length - 1; k++) {
-      const a = ring[k], b = ring[k + 1];
-      const yA = a[1], yB = b[1];
-      g.set(yA > 0.1 && yB > 0.1 ? hullHex : bottom, yA > 0.1 && yB > 0.1 ? hullCode : CODE.PLAIN);
-      g.tri(0, (s0.top + s0.keel) / 2, cxz, a[0], a[1], a[2], b[0], b[1], b[2], 0, 0, 1);
-    }
-  }
-  // deck and bulwarks
-  const dh = o.deckColor ?? 0x8a7a66;
-  const inset = deck < fb - 0.05 ? 0.09 : 0;
-  for (let i = 0; i < NS; i++) {
-    const a = P(i, 0, 1), b = P(i + 1, 0, 1);
-    const wa = Math.max(0, a[0] - inset), wb = Math.max(0, b[0] - inset);
-    const ya = Math.min(deck, a[1]), yb = Math.min(deck, b[1]);
-    const dya = deck < fb - 0.05 ? deck : a[1], dyb = deck < fb - 0.05 ? deck : b[1];
-    g.set(dh, CODE.DECK);
-    g.quad([-wa, dya, a[2]], [wa, dya, a[2]], [wb, dyb, b[2]], [-wb, dyb, b[2]], 0, 1, 0);
-    if (inset > 0) {
-      g.set(o.bulwarkHex ?? 0xe8e6e0, CODE.PLAIN);
-      for (const side of [1, -1]) {
-        g.quad([wa * side, ya, a[2]], [wb * side, yb, b[2]], [wb * side, b[1], b[2]], [wa * side, a[1], a[2]], -side, 0, 0);
-        // cap rail
-        g.set(o.capHex ?? 0x6b4a2e, CODE.WOOD);
-        g.quad([wa * side, a[1], a[2]], [a[0] * side, a[1], a[2]], [b[0] * side, b[1], b[2]], [wb * side, b[1], b[2]], 0, 1, 0);
-        g.set(o.bulwarkHex ?? 0xe8e6e0, CODE.PLAIN);
-      }
-    }
-  }
-  if (inset > 0) {
-    // inner face of the transom
-    const a = P(0, 0, 1);
-    g.set(o.bulwarkHex ?? 0xe8e6e0, CODE.PLAIN);
-    g.quad([-a[0] + inset, deck, a[2] - 0.02], [a[0] - inset, deck, a[2] - 0.02], [a[0] - inset, a[1], a[2] - 0.02], [-a[0] + inset, a[1], a[2] - 0.02], 0, 0, -1);
-  }
-  return {
-    /** half-width of the gunwale at a z (linear between sections) */
-    halfAt(z) {
-      for (let i = 0; i < NS; i++) {
-        const z0 = sec[i].zc, z1 = sec[i + 1].zc;
-        if (z <= z0 && z >= z1) {
-          const t = (z0 - z) / (z0 - z1 || 1);
-          return sec[i].w + (sec[i + 1].w - sec[i].w) * t;
-        }
-      }
-      return 0;
-    },
-    topAt(z) {
-      for (let i = 0; i < NS; i++) {
-        const z0 = sec[i].zc, z1 = sec[i + 1].zc;
-        if (z <= z0 && z >= z1) {
-          const t = (z0 - z) / (z0 - z1 || 1);
-          return sec[i].top + (sec[i + 1].top - sec[i].top) * t;
-        }
-      }
-      return fb;
-    },
-  };
-}
-
-const CLOTHES = [0x1d2533, 0x2b2b2e, 0x4a5060, 0x6b2a2a, 0x2a4a6b, 0x8a8f96, 0xc9c2b0, 0x3d5a3a, 0x7a5a3a, 0xa83232, 0x2e2e48, 0xd8d0c0, 0x5a6b7a, 0x9b7b5a];
-const BLANKETS = [0x9e2a2a, 0x8a2424, 0xa7a29a, 0x8f8a84];
-const SKINS = [0xe0b49a, 0xd6a58a, 0xc8967a, 0xe8c0a8, 0xb98468];
-const HAIR = [0x2a1d15, 0x4a3524, 0x6b4a2a, 0x1a1410, 0x8a7a6a, 0xb8a888, 0x3a2a20];
-
-/**
- * A seated passenger facing -Z (or +Z with `dir` -1) on a seat at height `ys` (top of the seat), feet on the
- * deck at `yd`; standing (the guide, the skipper) with `standing`. About 110 triangles: legs, a torso with
- * sloping shoulders, arms, a round head with hair or a cap. `seat` numbers the passenger (shader: present or
- * not).
- */
-export function person(g, x, ys, z, yd, seat, rng, dir = 1, standing = false) {
-  const blanket = rng.chance(0.3);
-  const cloth = blanket ? rng.pick(BLANKETS) : rng.pick(CLOTHES);
-  const legs = rng.pick([0x1d2533, 0x2b2b2e, 0x3a4a6a, 0x4a4036, 0x22262e]);
-  const skin = rng.pick(SKINS);
-  const hair = rng.pick(HAIR);
-  const cap = rng.chance(0.2) ? rng.pick([0xb83a3a, 0x2a3a6a, 0xd8d0c0, 0x303030]) : 0;
-  const w = rng.range(0.36, 0.44) * (blanket ? 1.12 : 1);
-  const f = -dir; // forward along z
-  const zf = (a, b) => [Math.min(z + f * a, z + f * b), Math.max(z + f * a, z + f * b)];
-  let y0, y1, zt;
-  g.set(legs, CODE.PERSON, seat);
-  if (standing) {
-    for (const sx of [-1, 1]) g.box(Math.min(x + sx * 0.02, x + sx * 0.15), yd, z - 0.09, Math.max(x + sx * 0.02, x + sx * 0.15), yd + 0.86, z + 0.09, 'bt');
-    y0 = yd + 0.84;
-    y1 = yd + 1.42;
-    zt = z;
-  } else {
-    // thighs forward of the seat, shins down to the deck
-    const [a0, a1] = zf(0, 0.44);
-    g.box(x - 0.17, ys, a0, x + 0.17, ys + 0.15, a1, 'b');
-    const [b0, b1] = zf(0.32, 0.46);
-    g.box(x - 0.16, yd, b0, x + 0.16, ys + 0.02, b1, 'bt');
-    y0 = ys + 0.1;
-    y1 = ys + 0.12 + rng.range(0.5, 0.6);
-    zt = z - f * 0.06;
-  }
-  // torso: narrower at the waist, shoulders sloping to the neck; arms down the sides
-  g.set(cloth, CODE.PERSON, seat);
-  const hw = w / 2, wb = hw * 0.86;
-  g.prismZ([-wb, y0, wb, y0, hw, y1 - 0.09, hw - 0.1, y1, -hw + 0.1, y1, -hw, y1 - 0.09], zt - 0.12, zt + 0.12, true);
-  for (const sx of [-1, 1]) {
-    const xa = x + sx * (hw - 0.005);
-    g.box(Math.min(xa, xa + sx * 0.085), standing ? y0 - 0.06 : y0 + 0.04, zt - 0.06 + f * 0.03, Math.max(xa, xa + sx * 0.085), y1 - 0.07, zt + 0.06 + f * 0.03, 'bt');
-  }
-  // head on the shoulders: hair over the crown and down the back, or a cap with a peak
-  g.set(skin, CODE.PERSON, seat);
-  const yh = y1 - 0.01;
-  g.cyl(x, yh, zt, 0.098, 0.22, 6, 'y', true);
-  g.set(cap || hair, CODE.PERSON, seat);
-  g.cyl(x, yh + 0.18, zt - f * 0.005, 0.105, cap ? 0.08 : 0.06, 6, 'y', true);
-  if (cap) g.box(x - 0.08, yh + 0.18, Math.min(zt + f * 0.08, zt + f * 0.17), x + 0.08, yh + 0.2, Math.max(zt + f * 0.08, zt + f * 0.17), 'b');
-  else g.box(x - 0.09, yh + 0.07, Math.min(zt - f * 0.02, zt - f * 0.105), x + 0.09, yh + 0.19, Math.max(zt - f * 0.02, zt - f * 0.105), 'b');
-}
-
-/** Bench with a backrest across `x0..x1` at z (passengers face -Z): seat height ys over deck yd. */
-function bench(g, x0, x1, z, yd, ys, hex = 0x5a3d28) {
-  g.set(hex, CODE.WOOD);
-  g.box(x0, ys - 0.06, z - 0.22, x1, ys, z + 0.22, '');
-  g.box(x0, ys, z + 0.2, x1, ys + 0.42, z + 0.25, '');
-  g.set(0x3a3a3c, CODE.METAL);
-  g.box(x0 + 0.05, yd, z - 0.05, x0 + 0.1, ys - 0.06, z + 0.05, 'bt');
-  g.box(x1 - 0.1, yd, z - 0.05, x1 - 0.05, ys - 0.06, z + 0.05, 'bt');
-}
-
-/** A rail of posts and a top tube along a polyline of [x, z] at deck height yd, height h. */
-function rail(g, pts, yd, h, every = 1.2, hex = 0xd9d9d4) {
-  g.set(hex, CODE.METAL);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-    g.beam(ax, yd + h, az, bx, yd + h, bz, 0.05);
-    g.beam(ax, yd + h * 0.5, az, bx, yd + h * 0.5, bz, 0.03);
-    const L = Math.hypot(bx - ax, bz - az);
-    const n = Math.max(1, Math.round(L / every));
-    for (let k = 0; k < n; k++) {
-      const t = k / n;
-      g.beam(ax + (bx - ax) * t, yd, az + (bz - az) * t, ax + (bx - ax) * t, yd + h, az + (bz - az) * t, 0.04);
-    }
-  }
-}
-
-/** Russian tricolour on a staff at (x, y, z): the cloth runs aft (+Z). */
-function flag(g, x, y, z, size = 0.9, staff = 1.4) {
-  g.set(0xcfcfcf, CODE.METAL);
-  g.beam(x, y, z, x, y + staff, z, 0.04);
-  const W = size * 1.5, H = size;
-  const nu = 5, nv = 3;
-  g.set(0xffffff, CODE.FLAG);
-  for (let i = 0; i < nu; i++) {
-    for (let j = 0; j < nv; j++) {
-      const u0 = i / nu, u1 = (i + 1) / nu, v0 = j / nv, v1 = (j + 1) / nv;
-      const y0 = y + staff - H + v0 * H, y1 = y + staff - H + v1 * H;
-      const quad = [[x, y0, z + u0 * W], [x, y0, z + u1 * W], [x, y1, z + u1 * W], [x, y1, z + u0 * W]];
-      // both faces
-      g.quad(quad[0], quad[1], quad[2], quad[3], 1, 0, 0, false, [u0, v0, u1, v0, u1, v1, u0, v1]);
-      g.quad(quad[0], quad[1], quad[2], quad[3], -1, 0, 0, false, [u0, v0, u1, v0, u1, v1, u0, v1]);
-    }
-  }
-}
-
-/** Name boards on both bows: a quad on the hull side, `z0` forward end, `len` long, at height y. */
-function names(g, hl, z0, len, y, h) {
-  g.set(0xffffff, CODE.NAME);
-  for (const side of [1, -1]) {
-    const za = z0, zb = z0 + len;
-    const xa = hl.halfAt(za) * side + side * 0.025, xb = hl.halfAt(zb) * side + side * 0.025;
-    // starboard: text reads aft to bow (u 0 at the aft end); port: bow to aft
-    const uv = side > 0 ? [1, 0, 0, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 1, 1, 0, 1];
-    g.quad([xa, y, za], [xb, y, zb], [xb, y + h, zb], [xa, y + h, za], side, 0, 0, false, uv);
-  }
-}
-
-/** Tyre fenders hanging on the sides. */
-function fenders(g, hl, zs, y) {
-  g.set(0x141414, CODE.RUBBER);
-  for (const z of zs) {
-    const w = hl.halfAt(z);
-    for (const side of [1, -1]) g.cyl(side * (w + 0.1), y - 0.22, z, 0.24, 0.16, 8, 'x', true);
-  }
-}
-
-/**
- * A glazed house (saloon, cabin, wheelhouse): wall below the windows, a glass band with mullions, a cambered
- * roof. Footprint x in [-hw, hw], z in [z0, z1] (z0 forward). y0 floor/sill base, ys sill top, yr eaves, yc crown.
- */
-function house(g, hw, z0, z1, y0, ys, yr, yc, o = {}) {
-  const wallHex = o.wall ?? 0xf2f2ee;
-  const roundFront = o.roundFront ?? 0;
-  g.set(wallHex, o.wallCode ?? CODE.PLAIN);
-  g.box(-hw, y0, z0, hw, ys, z1, 'bt');
-  // glass band
-  g.set(0x2a3440, o.glassCode ?? CODE.GLASS);
-  const gi = 0.02;
-  g.box(-hw + gi, ys, z0 + gi + roundFront, hw - gi, yr, z1 - gi, 'bt');
-  if (roundFront > 0) {
-    // raked front windows
-    g.quad([-hw + gi, ys, z0 + gi], [hw - gi, ys, z0 + gi], [hw - gi, yr, z0 + gi + roundFront], [-hw + gi, yr, z0 + gi + roundFront], 0, 0.3, -1);
-    g.tri(hw - gi, ys, z0 + gi, hw - gi, ys, z0 + gi + roundFront, hw - gi, yr, z0 + gi + roundFront, 1, 0, 0);
-    g.tri(-hw + gi, ys, z0 + gi, -hw + gi, ys, z0 + gi + roundFront, -hw + gi, yr, z0 + gi + roundFront, -1, 0, 0);
-  }
-  // mullions
-  g.set(o.frame ?? wallHex, CODE.PLAIN);
-  const every = o.pitch ?? 1.25;
-  const nz = Math.max(1, Math.round((z1 - z0 - roundFront) / every));
-  for (let k = 0; k <= nz; k++) {
-    const z = z0 + roundFront + ((z1 - z0 - roundFront) * k) / nz;
-    for (const side of [1, -1]) g.box(side * hw - 0.05, ys, z - 0.05, side * hw + 0.05, yr, z + 0.05, 'bt');
-  }
-  const nx = Math.max(1, Math.round((2 * hw) / every));
-  for (let k = 0; k <= nx; k++) {
-    const x = -hw + (2 * hw * k) / nx;
-    g.box(x - 0.05, ys, z1 - 0.05, x + 0.05, yr, z1 + 0.05, 'bt');
-    if (!roundFront) g.box(x - 0.05, ys, z0 - 0.05, x + 0.05, yr, z0 + 0.05, 'bt');
-  }
-  // roof: cambered prism with an overhang
-  g.set(o.roof ?? wallHex, o.roofCode ?? CODE.PLAIN);
-  const ov = o.overhang ?? 0.08;
-  const r = hw + ov;
-  const prof = [-r, yr, -r * 0.6, yr + (yc - yr) * 0.75, 0, yc, r * 0.6, yr + (yc - yr) * 0.75, r, yr, r, yr - 0.08, -r, yr - 0.08];
-  g.prismZ(prof, z0 - ov + (roundFront ? roundFront : 0), z1 + ov, true, false);
-  if (o.bulbs) {
-    for (let z = z0 + 0.4; z < z1; z += 0.9) for (const side of [1, -1]) g.lamp(CODE.BULB, side * (r - 0.05), yr - 0.12, z, 0.06);
-  }
-}
-
-/** Navigation lights: port red, starboard green at (±x, y, z), white stern light at (0, ys, zs). */
-function navLights(g, x, y, z, ys, zs, mast) {
-  g.lamp(CODE.RED, -x, y, z);
-  g.lamp(CODE.GREEN, x, y, z);
-  g.lamp(CODE.WHITE, 0, ys, zs);
-  if (mast) g.lamp(CODE.WHITE, 0, mast[0], mast[1]);
-}
-
-/* ------------------------------------------------------------------------------------------------------------
- * The vessels
- * ---------------------------------------------------------------------------------------------------------- */
-
-function canalFontanka(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 1.0, deck = 0.45;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.28, stern: 0.1, transom: 0.86, rake: 0.9, sheer: 0.18, deck, band: 0.3, flare: 0.04, sections: lod ? 8 : 16, deckColor: 0x7d6e5c });
-  const hw = B / 2 - 0.22;
-  // forward saloon, glazed, flat cambered roof (life.md 8.1)
-  house(g, hw, -L / 2 + 2.6, -0.4, deck, 1.12, 1.98, t.height - 0.04, { roundFront: 0.5, pitch: 1.3, bulbs: lod === 0, overhang: 0.1 });
-  // wheelhouse aft of the saloon, barely higher
-  g.set(0xf2f2ee, CODE.PLAIN);
-  house(g, 0.95, -0.4, 1.3, deck, 1.12, 2.02, t.height, { pitch: 0.9, overhang: 0.06 });
-  // the foredeck in front of the saloon
+/** The guide: at the front, facing the passengers, a microphone at the mouth (life.md 8.1). */
+function guide(g, lod, rng, x, y, z, yaw = Math.PI) {
+  const h = 1.68;
+  stander(g, lod, rng, CREW, x, y, z, yaw, { height: h, crew: 0x9e1f2c, right: [0.1, 0.56, -0.2], left: rng.chance(0.5) ? [-0.5, 0.42, -0.3] : [-0.26, -0.02, -0.12], headYaw: 0.1, headPitch: 0 });
   if (lod === 0) {
-    rail(g, [[-0.9, -L / 2 + 1.0], [0, -L / 2 + 0.3], [0.9, -L / 2 + 1.0]], fb, 0.55);
-    // benches aft, facing forward, aisle in the middle
-    let seat = 1;
-    const rows = [];
-    for (let z = 2.2; z < L / 2 - 1.1; z += 0.86) rows.push(z);
-    for (const z of rows) {
-      const w = Math.min(hw, hl.halfAt(z) - 0.25);
-      bench(g, -w, -0.4, z, deck, deck + 0.45);
-      bench(g, 0.4, w, z, deck, deck + 0.45);
-      for (const side of [-1, 1]) {
-        const n = Math.max(1, Math.floor((w - 0.45) / 0.5));
-        for (let k = 0; k < n; k++) {
-          const x = side * (0.65 + k * ((w - 0.85) / Math.max(1, n - 1)));
-          if (seat <= t.seats) person(g, x, deck + 0.45, z - 0.05, deck, seat++, rng);
-        }
-      }
-    }
-    // the guide standing at the front of the open deck, facing the passengers
-    person(g, -0.6, 0, 1.75, deck, seat++, rng, -1, true);
-    // skipper in the wheelhouse
-    person(g, 0.3, 0, 0.6, deck, 999, rng, 1, true);
-    rail(g, [[hw + 0.1, 1.5], [hw + 0.1, L / 2 - 0.8], [-hw - 0.1, L / 2 - 0.8], [-hw - 0.1, 1.5]], fb, 0.35, 1.6);
-    fenders(g, hl, [-6, -2, 2, 6], fb);
-    flag(g, 0, fb, L / 2 - 0.4, 0.55, t.height - fb - 0.08);
+    g.set(0x111214, CODE.PLAIN);
+    const s = Math.cos(yaw), c = Math.sin(yaw);
+    const p = (dx, dy, dz) => [x + dx * s + dz * c, y + dy, z - dx * c + dz * s];
+    g.tube([p(0.1, 1.39, -0.25), p(0.05, 1.47, -0.17)], [0.014, 0.024], 6, true);
   }
-  names(g, hl, -L / 2 + 1.3, 3.2, fb - 0.28, 0.24);
-  navLights(g, hw + 0.05, 1.9, -0.3, fb + 1.2, L / 2 - 0.4);
-  // the rider stands in the aisle between the last rows, looking over the heads
-  return { deck, seatsFrom: 1, ride: [0, deck + 1.62, L / 2 - 1.9] };
 }
 
-function canalMoika(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 0.95, deck = 0.42;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.3, stern: 0.1, transom: 0.84, rake: 0.8, sheer: 0.16, deck, band: 0.28, flare: 0.04, sections: lod ? 8 : 16, deckColor: 0x6e6152 });
-  const hw = B / 2 - 0.2;
-  // canopy on thin posts, the instance's canvas colour (CLOTH), flat camber
-  const z0 = -L / 2 + 2.4, z1 = L / 2 - 2.2;
+/** The skipper at the wheel. */
+function skipper(g, lod, rng, x, y, z, o = {}) {
+  stander(g, lod, rng, CREW, x, y, z, 0, { crew: 0x1c2940, height: 1.7, left: [-0.17, 0.2, -0.36], right: [0.17, 0.2, -0.36], headYaw: 0, flags: FEAT.CAP, coarse: true, ...o });
+  if (lod === 0) {
+    g.set(0x2a2320, CODE.WOOD);
+    g.torus(x, y + 1.0, z - 0.43, 0.2, 0.016, 'z', 12, 4);
+  }
+}
+
+/** Rows of benches over an open deck, two blocks with an aisle, everyone facing the bow. Returns the next number. */
+function benches(g, lod, rng, n, o) {
+  for (let z = o.z0; z <= o.z1 + 0.01; z += o.step) {
+    const w = Math.min(o.w, o.wAt ? o.wAt(z) : 99);
+    for (const s of [-1, 1]) {
+      const a = o.aisle / 2, x0 = s > 0 ? a : -w, x1 = s > 0 ? w : -a;
+      if (lod < 2) bench(g, lod, x0, x1, z, o.y, o.h ?? 0.44, o.hex);
+      else {
+        g.set(o.hex ?? 0x7a4e2c, CODE.WOOD);
+        g.box(x0, o.y + 0.38, z - 0.2, x1, o.y + 0.44, z + 0.2, 'bfrls');
+        g.box(x0, o.y + 0.44, z + 0.2, x1, o.y + 0.86, z + 0.24, 'brls');
+      }
+      const m = Math.max(1, Math.round((x1 - x0) / 0.52));
+      for (let k = 0; k < m; k++) sitter(g, lod, rng, n++, x0 + ((k + 0.5) * (x1 - x0)) / m, o.y, z + 0.04, o.h ?? 0.44, o.edge && (s > 0 ? k < m - 1 : k > 0) ? { coarse: true } : undefined);
+    }
+  }
+  return n;
+}
+
+/** Rows of padded seats inside a saloon. */
+function saloon(g, lod, rng, n, o) {
+  if (lod > 0) {
+    // the numbers go on as at the close level
+    const w = o.w - 0.08 - o.aisle / 2;
+    for (let z = o.z0; z <= o.z1 + 0.01; z += o.step) n += 2 * Math.max(1, Math.round(w / 0.56));
+    return n;
+  }
+  const v0 = g.p.length / 3;
+  g.set(o.floorHex ?? 0x7b6a58, CODE.ROOM);
+  g.quad([-o.w, o.y, o.z0 - 0.6], [o.w, o.y, o.z0 - 0.6], [o.w, o.y, o.z1 + 0.5], [-o.w, o.y, o.z1 + 0.5], 0, 1, 0);
+  for (let z = o.z0; z <= o.z1 + 0.01; z += o.step) {
+    for (const s of [-1, 1]) {
+      const x0 = s > 0 ? o.aisle / 2 : -o.w + 0.08, x1 = s > 0 ? o.w - 0.08 : -o.aisle / 2;
+      seat(g, x0, x1, z, o.y, 0.44, o.hex ?? 0x274a78);
+      const m = Math.max(1, Math.round((x1 - x0) / 0.56));
+      for (let k = 0; k < m; k++) sitter(g, lod, rng, n++, x0 + ((k + 0.5) * (x1 - x0)) / m, o.y, z + 0.03, 0.44, { coarse: true, blanket: false });
+    }
+  }
+  g.indoor(v0);
+  // lamps along the ceiling
+  g.set(0xffe2b0, CODE.BULB);
+  for (let z = o.z0; z <= o.z1; z += 1.6) g.cbox(0, o.ceil - 0.03, z, 0.5, 0.03, 0.14, 't');
+  return n;
+}
+
+/** Mooring bitts, a coil of rope and an anchor on a foredeck. */
+function foredeck(g, lod, y, z, w = 0.35) {
+  if (lod > 0) return;
+  g.set(0x2c2f33, CODE.METAL);
+  for (const s of [-1, 1]) g.cyl(s * w, y, z, 0.055, 0.24, 7);
+  g.tube([[-w - 0.12, y + 0.17, z], [w + 0.12, y + 0.17, z]], 0.03, 5, true);
+  g.set(0xcbbf9e, CODE.PLAIN);
+  g.torus(0.55, y + 0.045, z + 0.55, 0.17, 0.045, 'y', 10, 4);
+  g.torus(0.55, y + 0.11, z + 0.55, 0.13, 0.04, 'y', 9, 4);
+}
+
+/* ---------------------------------------------------------------------------------------- the canal fleet */
+
+/** "Фонтанка": a glazed saloon forward, the wheelhouse behind it, open benches aft (life.md 8.1). */
+function fontanka(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 0.98;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.27, bp: 2.3, bq: 1.7, stern: 0.12, transom: 0.88, rake: 0.75, sheer: 0.14, band: 0.27, decks: [{ z0: -L / 2, z1: -7.7, y: 0.72, hex: 0x9a9184 }, { z0: -7.7, z1: L / 2, y: 0.42, hex: 0x8d7a62 }], strake: 0.055 });
+  // the saloon: raked windscreen of three panes, big side windows, a low white roof with hatches
+  house(g, lod, { plan: [[1.12, -8.55, 0.62], [1.86, -7.75, 0.5], [2.13, -6.7, 0.12], [2.13, -0.35, 0]], y0: 0.42, ys: 1.06, yh: 1.8, yr: 1.88, yc: 2.05, lean: 0.05, pane: 1.28, pillar: 0.07, see: true, over: 0.05, fascia: 0.06, blind: 'b' });
+  let n = saloon(g, lod, rng, 1, { y: 0.2, z0: -6.7, z1: -1.1, step: 0.92, w: 2.0, aisle: 0.7, ceil: 1.82 });
+  if (lod === 0) {
+    for (const z of [-5.6, -3.6, -1.6]) {
+      g.set(0x26323c, CODE.GLASS);
+      g.box(-0.55, 2.03, z - 0.45, 0.55, 2.075, z + 0.45, 'b');
+      g.set(0xe2e1db, CODE.PLAIN);
+      for (const s of [-1, 1]) g.box(s * 0.57 - 0.03, 2.02, z - 0.48, s * 0.57 + 0.03, 2.085, z + 0.48, 'b');
+    }
+    g.set(0xdcdcd6, CODE.METAL);
+    for (const s of [-1, 1]) g.tube([[s * 1.5, 1.98, -6.2], [s * 1.5, 2.04, -6.1], [s * 1.5, 2.04, -1], [s * 1.5, 1.98, -0.9]], 0.014, 4);
+  }
+  // the wheelhouse, a hand higher than the roof
+  house(g, lod, { plan: [[0.72, -0.35, 0.2], [0.95, 0.0, 0.1], [0.95, 1.15, 0]], y0: 0.42, ys: 1.15, yh: 1.94, yr: 2.0, yc: 2.09, lean: 0.03, pane: 0.8, pillar: 0.06, see: true, over: 0.06, fascia: 0.05 });
+  skipper(g, lod, rng, 0, 0.42, 0.45);
+  // the open deck
+  const first = n;
+  n = benches(g, lod, rng, n, { y: 0.42, z0: 3.0, z1: 9.0, step: 0.86, w: 2.3, aisle: 0.62, wAt: (z) => hl.at(z, 0.9) - 0.26 });
+  guide(g, lod, rng, -1.45, 0.42, 1.75);
+  const edge = (z) => hl.at(z, fb) - 0.05;
+  for (const s of [1, -1]) rail(g, lod, [1.3, 4, 7, L / 2 - 0.3].map((z) => [s * edge(z), hl.top(z), z]), 0.32, 1.4, { wires: 0 });
+  rail(g, lod, [-1, 1].map((s) => [s * (edge(L / 2 - 0.3) - 0.02), hl.top(L / 2), L / 2 - 0.12]), 0.32, 1.4, { wires: 0 });
+  rail(g, lod, [[-1.15, fb + 0.04, -8.95], [-0.62, fb + 0.1, -9.75], [0, fb + 0.13, -10.2], [0.62, fb + 0.1, -9.75], [1.15, fb + 0.04, -8.95]], 0.5, 0.8);
+  foredeck(g, lod, 0.72, -9.35);
+  fenders(g, lod, hl, [-6.2, -2.4, 1.6, 5.4], 0.62);
+  if (lod === 0) {
+    lifebuoy(g, lod, -0.98, 1.05, 0.6);
+    lifebuoy(g, lod, 0.98, 1.05, 0.6);
+    // the raft in its white drum, the locker at the stern
+    g.set(0xf0efe9, CODE.PLAIN);
+    g.cyl(-0.5, 0.68, L / 2 - 0.55, 0.24, 1.0, 10, 'x');
+    // a string of lamps from the wheelhouse to the stern staff
+    for (let k = 0; k <= 16; k++) for (const s of [1, -1]) if (k % 2 === (s > 0 ? 0 : 1)) g.lamp(CODE.BULB, s * (edge(1.4 + k * 0.52) - 0.02), hl.top(4) + 0.34, 1.4 + k * 0.52, 0.045);
+  } else for (let k = 0; k < 8; k++) g.lamp(CODE.BULB, (k % 2 ? 1 : -1) * 2.3, 1.32, 1.8 + k, 0);
+  flag(g, lod, 0, hl.top(L / 2) + 0.02, L / 2 - 0.12, 0.42, 0.98);
+  if (lod < 2) flag(g, lod, 0, hl.top(-L / 2) + 0.05, -L / 2 + 0.3, 0.2, 0.5, 0x1d3f8a, -0.1);
+  if (lod < 2) names(g, hl, -8.9, 2.9, 0.4, 0.64, lod);
+  navLights(g, lod, 0.98, 1.9, -0.05, [1.42, L / 2 - 0.2]);
+  return { deck: 0.42, ride: [1.75, 0.42 + 1.26, 3.0 + 0.86 * 2 + 0.02], open: first };
+}
+
+/** "Мойка": benches along the whole length under a canvas canopy on thin posts, a low wheelhouse at the stern. */
+function moika(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 0.92;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.3, bp: 2.1, bq: 1.6, stern: 0.12, transom: 0.86, rake: 0.7, sheer: 0.16, band: 0.24, decks: [{ z0: -L / 2, z1: -7.0, y: 0.66, hex: 0x9a9184 }, { z0: -7.0, z1: L / 2, y: 0.34, hex: 0x82705a }], strake: 0.05 });
+  const z0 = -6.55, z1 = 6.7, y = 0.34, w = 1.86;
+  // the canopy: shallow arch, a scalloped valance, hoops under it
+  const eave = 1.82, crown = 2.04;
+  const cs = lod === 2 ? [-1, 0, 1] : lod === 1 ? [-1, -0.6, 0, 0.6, 1] : [-1, -0.88, -0.6, -0.3, 0, 0.3, 0.6, 0.88, 1];
+  const nz = lod === 0 ? 12 : lod === 1 ? 4 : 1;
+  const top = [];
+  for (let i = 0; i <= nz; i++) {
+    const z = z0 + ((z1 - z0) * i) / nz;
+    // the cloth sags a little between the hoops
+    const sag = 0;
+    top.push(cs.map((c) => [c * w, eave + (crown - eave) * (1 - Math.pow(Math.abs(c), 2.2)) - sag, z]));
+  }
   g.set(0xffffff, CODE.CLOTH);
-  const yr = t.height - 0.3, yc = t.height - 0.02;
-  const r = hw + 0.05;
-  g.prismZ([-r, yr, -r * 0.5, yr + (yc - yr) * 0.8, 0, yc, r * 0.5, yr + (yc - yr) * 0.8, r, yr, r, yr - 0.05, -r, yr - 0.05], z0, z1, true);
-  if (lod === 0) {
-    g.set(0xd9d9d4, CODE.METAL);
-    for (let z = z0 + 0.3; z <= z1; z += 2.4) for (const side of [1, -1]) g.beam(side * (hw - 0.05), fb, z, side * (hw - 0.05), yr, z, 0.05);
-    // string of warm bulbs under the canopy edge
-    for (let z = z0 + 0.5; z < z1; z += 1.0) for (const side of [1, -1]) g.lamp(CODE.BULB, side * (hw - 0.1), yr - 0.1, z, 0.06);
-    let seat = 1;
-    for (let z = -L / 2 + 3.6; z < L / 2 - 3.2; z += 0.84) {
-      const w = Math.min(hw, hl.halfAt(z) - 0.25);
-      bench(g, -w, -0.35, z, deck, deck + 0.44, 0x4a3524);
-      bench(g, 0.35, w, z, deck, deck + 0.44, 0x4a3524);
-      for (const side of [-1, 1]) {
-        const n = Math.max(1, Math.floor((w - 0.4) / 0.5));
-        for (let k = 0; k < n; k++) {
-          const x = side * (0.6 + k * ((w - 0.8) / Math.max(1, n - 1)));
-          if (seat <= t.seats) person(g, x, deck + 0.44, z - 0.05, deck, seat++, rng);
+  g.sheet(top, null, [0, -6, 0]);
+  if (lod < 2) {
+    g.set(0xd8d8d8, CODE.CLOTH);
+    g.sheet(top.map((r) => r.map(([x, q, z]) => [x * 0.995, q - 0.015, z])), null, [0, -6, 0], -1);
+    g.set(0xffffff, CODE.CLOTH);
+    for (const s of [-1, 1]) {
+      const n = lod === 0 ? 34 : 8;
+      for (let k = 0; k < n; k++) {
+        const a = z0 + ((z1 - z0) * k) / n, b = z0 + ((z1 - z0) * (k + 1)) / n, m = (a + b) / 2;
+        for (const f of [1, -1]) {
+          g.quad([s * w, eave, a], [s * w, eave, b], [s * w, eave - 0.08, b], [s * w, eave - 0.08, a], f, 0, 0);
+          if (lod === 0) g.tri([s * w, eave - 0.08, a], [s * w, eave - 0.08, b], [s * w, eave - 0.15, m], f, 0, 0);
         }
       }
     }
-    person(g, 0.5, 0, -L / 2 + 2.9, deck, seat++, rng, -1, true);
-    fenders(g, hl, [-5, -1.5, 2, 5.5], fb);
-    flag(g, 0, fb, L / 2 - 0.35, 0.5, t.height - fb - 0.08);
-  }
-  // low wheelhouse at the stern
-  house(g, 0.85, L / 2 - 2.2, L / 2 - 0.9, deck, 1.05, t.height - 0.35, t.height - 0.12, { pitch: 0.85, overhang: 0.05 });
-  if (lod === 0) person(g, 0.2, 0, L / 2 - 1.5, deck, 999, rng, 1, true);
-  names(g, hl, -L / 2 + 1.1, 2.6, fb - 0.26, 0.22);
-  navLights(g, hw, yr - 0.15, z0 + 0.2, fb + 1.0, L / 2 - 0.35);
-  // under the low canopy the rider sits on the step in the aisle behind the last row
-  return { deck, ride: [0, deck + 1.3, L / 2 - 2.7] };
-}
-
-function launch(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 0.85, deck = 0.35;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.4, stern: 0.08, transom: 0.85, rake: 0.6, sheer: 0.25, deck, band: 0.18, flare: 0.08, sections: lod ? 7 : 12, deckColor: 0x8a7458 });
-  // cabin forward with a raked windscreen
-  house(g, B / 2 - 0.3, -L / 2 + 1.6, -0.2, deck, 1.0, 1.5, t.height, { roundFront: 0.6, pitch: 0.9, overhang: 0.04 });
-  if (lod === 0) {
-    let seat = 1;
-    g.set(0xe8e0d0, CODE.PLAIN);
-    // cushioned U seat aft
-    g.box(-B / 2 + 0.3, deck, L / 2 - 1.0, B / 2 - 0.3, deck + 0.42, L / 2 - 0.45, '');
-    g.box(-B / 2 + 0.3, deck, 1.2, -B / 2 + 0.75, deck + 0.42, L / 2 - 1.0, '');
-    g.box(B / 2 - 0.75, deck, 1.2, B / 2 - 0.3, deck + 0.42, L / 2 - 1.0, '');
-    for (const [x, z, d] of [[-0.6, L / 2 - 0.75, 1], [0.0, L / 2 - 0.75, 1], [0.6, L / 2 - 0.75, 1], [-B / 2 + 0.55, 2.0, 1], [B / 2 - 0.55, 2.4, 1]]) {
-      person(g, x, deck + 0.42, z, deck, seat++, rng, d);
+    for (const [e, f] of [[top[0], -1], [top[nz], 1]]) for (let k = 0; k < cs.length - 1; k++) for (const d of [1, -1]) g.quad(e[k], e[k + 1], [e[k + 1][0], e[k + 1][1] - 0.1, e[k + 1][2]], [e[k][0], e[k][1] - 0.1, e[k][2]], 0, 0, f * d);
+    g.set(0xd9dad6, CODE.METAL);
+    const hoops = lod === 0 ? 7 : 4;
+    for (let k = 0; k < hoops; k++) {
+      const z = z0 + 0.12 + ((z1 - z0 - 0.24) * k) / (hoops - 1);
+      const foot = Math.min(1.98, hl.at(z, fb) - 0.06);
+      const arch = cs.map((c) => [c * (w - 0.03), eave - 0.045 + (crown - eave) * (1 - Math.pow(Math.abs(c), 2.2)), z]);
+      g.tube([[-foot, hl.top(z), z], ...arch, [foot, hl.top(z), z]], 0.018, lod === 0 ? 5 : 3);
     }
-    g.set(0xe8e0d0, CODE.PLAIN);
-    g.box(0.15, deck, 0.45, 0.75, deck + 0.5, 0.95, '');
-    person(g, 0.45, deck + 0.5, 0.7, deck, 999, rng, 1);
-    rail(g, [[-0.6, -L / 2 + 1.0], [0, -L / 2 + 0.3], [0.6, -L / 2 + 1.0]], fb, 0.35, 0.6);
-    fenders(g, hl, [-1.5, 1.5], fb);
-    flag(g, 0, fb, L / 2 - 0.2, 0.35, t.height - fb - 0.1);
   }
-  names(g, hl, -L / 2 + 0.9, 1.6, fb - 0.2, 0.15);
-  navLights(g, B / 2 - 0.3, 1.45, -0.4, t.height - 0.15, L / 2 - 0.2);
-  return { deck, ride: [-0.6, deck + 0.42 + 0.75, L / 2 - 0.75] };
-}
-
-function runabout(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 0.75, deck = 0.3;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.45, stern: 0.05, transom: 0.9, rake: 0.8, sheer: 0.12, deck, band: 0.06, flare: 0.05, sections: lod ? 7 : 12, hullCode: CODE.WOOD, hullHex: 0x7a3f1e, bandHex: 0xd8d0c0, bandCode: CODE.PLAIN, deckColor: 0x8a4a22 });
-  // varnished foredeck over the bow
-  g.set(0x8a4a22, CODE.WOOD);
-  const zf = -0.6;
-  g.quad([-hl.halfAt(zf), fb + 0.02, zf], [hl.halfAt(zf), fb + 0.02, zf], [0.05, fb + 0.18, -L / 2 + 0.3], [-0.05, fb + 0.18, -L / 2 + 0.3], 0, 1, 0);
-  g.quad([-hl.halfAt(zf), fb + 0.02, zf], [-0.05, fb + 0.18, -L / 2 + 0.3], [-0.05, fb + 0.02, -L / 2 + 0.3], [-hl.halfAt(zf), fb - 0.2, zf], -1, 0.3, 0);
-  g.quad([hl.halfAt(zf), fb + 0.02, zf], [0.05, fb + 0.18, -L / 2 + 0.3], [0.05, fb + 0.02, -L / 2 + 0.3], [hl.halfAt(zf), fb - 0.2, zf], 1, 0.3, 0);
-  // windscreen
-  g.set(0x2a3440, CODE.GLASS);
-  const w = hl.halfAt(zf) - 0.05;
-  g.quad([-w, fb, zf], [w, fb, zf], [w * 0.9, t.height - 0.05, zf + 0.35], [-w * 0.9, t.height - 0.05, zf + 0.35], 0, 0.3, -1);
-  g.set(0xcfcfcf, CODE.METAL);
-  g.beam(-w, fb, zf, -w * 0.9, t.height - 0.03, zf + 0.35, 0.04);
-  g.beam(w, fb, zf, w * 0.9, t.height - 0.03, zf + 0.35, 0.04);
+  for (const s of [1, -1]) for (let k = 0; k < 20; k++) if (lod === 0 || k % 3 === 0) g.lamp(CODE.BULB, s * (w - 0.1), eave - 0.06, z0 + 0.35 + k * 0.66, lod === 0 ? 0.05 : 0);
+  const n = benches(g, lod, rng, 1, { y, z0: -5.35, z1: 5.9, step: 0.86, w: 2.02, aisle: 0.56, h: 0.42, hex: 0x6b4226, wAt: (z) => hl.at(z, 0.8) - 0.24 });
+  // ahead of the canopy, his head would be in the cloth under it
+  guide(g, lod, rng, 0.35, y, -6.84);
+  // the wheelhouse
+  house(g, lod, { plan: [[0.62, 7.0, 0.16], [0.82, 7.25, 0.08], [0.82, 8.25, 0]], y0: y, ys: 1.08, yh: 1.82, yr: 1.88, yc: 1.97, lean: 0.03, pane: 0.8, pillar: 0.055, see: true, over: 0.05, fascia: 0.05 });
+  skipper(g, lod, rng, 0, y, 7.75, { height: 1.62 });
+  rail(g, lod, [[-1.0, fb + 0.06, -7.45], [-0.5, fb + 0.12, -8.2], [0, fb + 0.15, -8.62], [0.5, fb + 0.12, -8.2], [1.0, fb + 0.06, -7.45]], 0.45, 0.8);
+  foredeck(g, lod, 0.66, -7.8, 0.3);
+  fenders(g, lod, hl, [-4.8, -1.5, 1.8, 5.2], 0.58, 'tyre');
   if (lod === 0) {
-    g.set(0xe8dcc0, CODE.PLAIN);
-    g.box(-w + 0.1, deck, 0.4, w - 0.1, deck + 0.4, 0.95, '');
-    g.box(-w + 0.1, deck, 2.2, w - 0.1, deck + 0.4, 2.75, '');
-    let seat = 1;
-    for (const [x, z] of [[-0.45, 0.75], [0.45, 0.75], [-0.5, 2.55], [0.0, 2.55], [0.5, 2.55]]) person(g, x, deck + 0.4, z, deck, seat++, rng);
-    flag(g, 0, fb, L / 2 - 0.15, 0.35, 0.8);
+    lifebuoy(g, lod, -0.86, 1.0, 7.8);
+    lifebuoy(g, lod, 0.86, 1.0, 7.8);
   }
-  names(g, hl, -L / 2 + 0.8, 1.4, fb - 0.17, 0.13);
-  navLights(g, w, fb + 0.05, zf + 0.1, fb + 0.75, L / 2 - 0.15);
-  return { deck, ride: [0.45, deck + 0.4 + 0.75, 2.55] };
+  flag(g, lod, 0, hl.top(L / 2) + 0.02, L / 2 - 0.12, 0.4, 0.94);
+  if (lod < 2) names(g, hl, -7.6, 2.5, 0.38, 0.6, lod);
+  navLights(g, lod, w - 0.04, eave - 0.14, z0 + 0.1, [1.3, L / 2 - 0.2]);
+  return { deck: y, ride: [1.45, y + 1.24, -5.35 + 0.86 * 2 + 0.02], open: 1, n };
 }
 
+/** Cushioned bench along a side: the sitters face across. */
+function cushions(g, x0, x1, z0, z1, y, h, hex, back = 0) {
+  g.set(0xe9e4d8, CODE.PLAIN);
+  g.box(x0, y, z0, x1, y + h - 0.1, z1, 'bt');
+  g.set(hex, CODE.PLAIN);
+  g.box(x0, y + h - 0.1, z0, x1, y + h, z1, 'b');
+  if (back) {
+    const a = back > 0 ? x1 - 0.1 : x0, b = back > 0 ? x1 : x0 + 0.1;
+    g.box(a, y + h, z0, b, y + h + 0.32, z1, 'b');
+  }
+}
+
+/** A cabin boat: a small wheelhouse cabin forward, cushions round the open cockpit under a folding top. */
+function launch(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 0.92, y = 0.24;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.42, bp: 1.9, bq: 1.25, stern: 0.12, transom: 0.86, rake: 0.75, sheer: 0.26, band: 0.16, decks: [{ z0: -L / 2, z1: -1.35, y: 0.98, hex: 0xf0eee6, code: CODE.PLAIN }, { z0: -1.35, z1: L / 2, y, hex: 0xa98a62 }], strake: 0.045, cap: 0xf0eee6, capCode: CODE.PLAIN });
+  house(g, lod, { plan: [[0.52, -2.35, 0.75], [0.88, -1.75, 0.55], [0.98, -0.95, 0.1], [0.98, 0.35, 0]], y0: 0.92, ys: 1.1, yh: 1.6, yr: 1.65, yc: 1.74, lean: 0.12, pane: 1.1, pillar: 0.055, see: true, over: 0.05, fascia: 0.05, open: true });
+  if (lod < 2) {
+    for (const s of [-1, 1]) cushions(g, s > 0 ? 0.68 : -1.14, s > 0 ? 1.14 : -0.68, 0.9, 3.5, y, 0.42, 0x8a2f2b, s);
+    cushions(g, -0.68, 0.68, 3.1, 3.6, y, 0.42, 0x8a2f2b);
+    g.set(0xf0eee6, CODE.PLAIN);
+    g.box(-0.98, y, -1.35, 0.98, 1.1, -1.2, 'b');
+    g.set(0x3a2c22, CODE.WOOD);
+    g.box(0.1, y, -1.0, 0.8, 1.12, -0.75, 'b');
+  }
+  skipper(g, lod, rng, 0.45, y, -0.35, { height: 1.52 });
+  let n = 1;
+  for (const [x, z, yaw] of [[-0.95, 1.3, Math.PI / 2], [-0.95, 1.9, Math.PI / 2], [-0.95, 2.6, Math.PI / 2], [0.95, 1.35, -Math.PI / 2], [0.95, 2.05, -Math.PI / 2], [0.95, 2.7, -Math.PI / 2], [-0.3, 3.4, 0], [0.32, 3.4, 0]]) sitter(g, lod, rng, n++, x, y, z, 0.42, { yaw: -yaw, headYaw: rng.range(-0.8, 0.8) });
+  rail(g, lod, [[-0.75, fb + 0.1, -2.5], [-0.35, fb + 0.2, -3.5], [0, fb + 0.24, -3.95], [0.35, fb + 0.2, -3.5], [0.75, fb + 0.1, -2.5]], 0.35, 0.9);
+  // the folding top, furled over the cockpit
+  if (lod < 2) {
+    g.set(0xffffff, CODE.CLOTH);
+    g.tube([[-0.98, 1.5, 0.62], [-0.8, 1.66, 0.6], [0, 1.72, 0.6], [0.8, 1.66, 0.6], [0.98, 1.5, 0.62]], 0.07, 6);
+    g.set(0xd9dad6, CODE.METAL);
+    for (const s of [-1, 1]) g.tube([[s * 1.12, fb, 1.4], [s * 0.98, 1.5, 0.62]], 0.014, 4);
+  }
+  fenders(g, lod, hl, [-0.8, 2.2], 0.6, 'sausage');
+  flag(g, lod, 0.75, hl.top(L / 2), L / 2 - 0.1, 0.3, 0.8);
+  if (lod < 2) names(g, hl, -2.9, 1.5, 0.5, 0.68, lod);
+  navLights(g, lod, 0.93, 1.55, -0.6, [1.3, L / 2 - 0.1]);
+  return { deck: y, ride: [0.32, y + 1.22, 3.4] };
+}
+
+/** A varnished mahogany runabout: planked decks, chrome, cream leather. */
+function runabout(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 0.74, y = 0.12;
+  const wood = { hullHex: 0x8a4a22, hullCode: CODE.WOOD, bandHex: 0x7a3d1a, bandCode: CODE.WOOD };
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.5, bp: 1.7, bq: 1.15, stern: 0.3, transom: 0.72, rake: 0.8, trake: -0.22, sheer: 0.1, band: 0.12, ...wood, boot: 0xe8e4da, bottom: 0x3a2018, decks: [{ z0: -L / 2, z1: -0.75, y: 0.8, hex: 0x9a5426, code: CODE.WOOD }, { z0: -0.75, z1: 2.35, y, hex: 0x6e3d1e, code: CODE.WOOD }, { z0: 2.35, z1: L / 2, y: 0.74, hex: 0x9a5426, code: CODE.WOOD }], inner: 0x9a5426, innerCode: CODE.WOOD, strake: 0.03, strakeHex: 0xd8dade, strakeCode: CODE.METAL, cap: 0x8a4a22 });
+  if (lod === 0) {
+    // the caulked seams of the foredeck and the king plank
+    g.set(0xe6ddc8, CODE.PLAIN);
+    for (let k = -4; k <= 4; k++) {
+      if (!k) continue;
+      let zf = -0.8;
+      while (zf > -L / 2 + 0.2 && hl.at(zf - 0.1, 0.8) - 0.12 > Math.abs(k) * 0.19) zf -= 0.1;
+      g.quad([k * 0.19 - 0.006, 0.806, -0.78], [k * 0.19 + 0.006, 0.806, -0.78], [k * 0.19 + 0.006, 0.806, zf], [k * 0.19 - 0.006, 0.806, zf], 0, 1, 0);
+      if (Math.abs(k) < 4) g.quad([k * 0.19 - 0.006, 0.746, 2.38], [k * 0.19 + 0.006, 0.746, 2.38], [k * 0.19 + 0.006, 0.746, L / 2 - 0.1], [k * 0.19 - 0.006, 0.746, L / 2 - 0.1], 0, 1, 0);
+    }
+    g.set(0xd8dade, CODE.METAL);
+    g.cyl(0, 0.8, -L / 2 + 0.7, 0.03, 0.14, 6);
+    g.tube([[-0.12, 0.93, -L / 2 + 0.7], [0.12, 0.93, -L / 2 + 0.7]], 0.02, 5, true);
+    g.tube([[0, 0.81, -L / 2 + 0.55], [0, 0.82, -0.9]], 0.012, 4);
+  }
+  // windscreen in a chrome frame
+  const ws = [[-0.86, 0.82, -0.7], [-0.5, 0.82, -1.0], [0.5, 0.82, -1.0], [0.86, 0.82, -0.7]];
+  const wt = ws.map(([x, q, z]) => [x * 0.9, q + 0.42, z + 0.3]);
+  if (lod < 2) {
+    if (lod === 0 && !g.glass) g.glass = new Soup();
+    const gl = lod === 0 ? g.glass : g;
+    gl.set(0x26323c, CODE.GLASS);
+    for (let k = 0; k < 3; k++) gl.quad(ws[k], ws[k + 1], wt[k + 1], wt[k], (ws[k][0] + ws[k + 1][0]) / 2, 0.2, -1);
+    g.set(0xe2e4e8, CODE.METAL);
+    g.tube(wt, 0.016, 5);
+    for (let k = 0; k < 4; k++) g.tube([ws[k], wt[k]], 0.013, 4);
+    // cream leather: two rows
+    for (const [z, h] of [[0.35, 0.4], [1.65, 0.42]]) {
+      g.set(0xe8dcc0, CODE.PLAIN);
+      g.box(-0.86, y, z - 0.28, 0.86, y + h, z + 0.2, 'b');
+      g.box(-0.86, y + h, z + 0.16, 0.86, y + h + 0.42, z + 0.3, 'b');
+      if (lod === 0) {
+        g.set(0xb9a27c, CODE.PLAIN);
+        for (let k = -3; k <= 3; k++) g.box(k * 0.24 - 0.006, y + h + 0.04, z + 0.152, k * 0.24 + 0.006, y + h + 0.4, z + 0.16, 'brt');
+      }
+    }
+    g.set(0x3a1f10, CODE.WOOD);
+    g.box(-0.9, 0.55, -0.75, 0.9, 0.82, -0.68, 'b');
+    g.set(0xe8e4da, CODE.PLAIN);
+    g.torus(0.42, 0.72, -0.42, 0.17, 0.015, 'z', 12, 4);
+  }
+  // the skipper sits at the wheel
+  sitter(g, lod, rng, CREW, 0.42, y, 0.3, 0.4, { act: 0.5, blanket: false, left: [-0.12, 0.28, -0.4], right: [0.14, 0.28, -0.4], headYaw: 0.05, crew: 0xf0eee6 });
+  let n = 1;
+  for (const [x, z, h] of [[-0.42, 0.3, 0.4], [-0.52, 1.6, 0.42], [0.02, 1.6, 0.42], [0.54, 1.6, 0.42]]) sitter(g, lod, rng, n++, x, y, z, h);
+  flag(g, lod, 0, 0.76, L / 2 - 0.15, 0.32, 0.72);
+  if (lod < 2) names(g, hl, 2.35, 1.0, 0.36, 0.5, lod);
+  navLights(g, lod, 0.5, 0.86, -2.3, [1.2, L / 2 - 0.1]);
+  return { deck: y, ride: [0.54, y + 1.2, 1.6] };
+}
+
+/** A rigid inflatable: grey or coloured tubes, a console, jockey seats, orange life-jackets, an outboard. */
 function rib(g, t, lod, rng) {
   const L = t.length, B = t.beam;
-  // the rigid hull is low; the tubes carry the colour (instance band: grey, orange, black)
-  hull(g, { L, B: B - 0.9, fb: 0.35, dr: t.draught, bow: 0.45, stern: 0.04, transom: 0.95, rake: 0.4, sheer: 0.15, deck: 0.35, band: 0.08, flare: 0.05, sections: lod ? 6 : 10, hullHex: 0x3a3e44, hullCode: CODE.PLAIN, bandHex: 0x3a3e44, bandCode: CODE.PLAIN, deckColor: 0x4a4e52 });
-  // tubes: segments along each side, rising and closing at the bow
-  g.set(0xffffff, CODE.BAND);
-  const R = 0.27, segs = lod ? 4 : 6;
-  const pts = [];
-  for (let k = 0; k <= 7; k++) {
-    const u = k / 7;
-    const z = L / 2 - 0.1 - u * (L - 0.4);
-    const tb = u > 0.55 ? (u - 0.55) / 0.45 : 0;
-    const x = (B / 2 - R) * Math.pow(Math.cos((tb * Math.PI) / 2), 0.6);
-    pts.push([x, 0.55 + 0.35 * tb * tb, z]);
-  }
-  for (const side of [1, -1]) {
-    for (let k = 0; k < pts.length - 1; k++) {
-      const a = pts[k], b = pts[k + 1];
-      tube(g, [a[0] * side, a[1], a[2]], [b[0] * side, b[1], b[2]], R, segs);
-    }
-  }
-  // console with a T-top
-  g.set(0xe8e8e4, CODE.PLAIN);
-  g.box(-0.45, 0.35, -0.3, 0.45, 1.15, 0.4, 'b');
-  g.set(0x2a3440, CODE.GLASS);
-  g.quad([-0.42, 1.15, -0.3], [0.42, 1.15, -0.3], [0.42, 1.4, -0.1], [-0.42, 1.4, -0.1], 0, 0.4, -1);
-  if (lod === 0) {
-    g.set(0x2a2a2e, CODE.PLAIN);
-    g.box(-0.5, 0.35, 0.8, 0.5, 0.95, 1.4, '');
-    g.box(-0.4, 0.35, 2.0, 0.4, 0.95, 2.5, '');
-    let seat = 1;
-    person(g, 0.0, 0.95, 0.95, 0.35, 999, rng, 1);
-    for (const [x, ys, z] of [[0.0, 0.95, 2.25], [-0.9, 0.6, -1.4], [0.9, 0.6, -1.2], [-0.95, 0.6, 2.9], [0.95, 0.6, 2.9]]) person(g, x, ys, z, 0.35, seat++, rng);
-    g.set(0xcfcfcf, CODE.METAL);
-    g.beam(-0.1, 0.35, L / 2 - 0.3, -0.1, 1.45, L / 2 - 0.3, 0.05);
-    flag(g, 0.0, 1.1, L / 2 - 0.3, 0.3, 0.35);
-    // outboard engine
-    g.set(0x1a1a1a, CODE.PLAIN);
-    g.box(-0.3, 0.2, L / 2 - 0.05, 0.3, 1.05, L / 2 + 0.55, '');
-  }
-  navLights(g, 0.47, 1.0, -0.32, 1.45, L / 2 - 0.3);
-  return { deck: 0.35, ride: [0.0, 0.95 + 0.75, 2.25] };
-}
-
-/** A tube (RIB pontoon) segment between two points. */
-function tube(g, a, b, r, seg) {
-  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-  const L = Math.hypot(dx, dy, dz);
-  const f = [dx / L, dy / L, dz / L];
-  let p = [-f[2], 0, f[0]];
-  const pl = Math.hypot(p[0], p[2]) || 1;
-  p = [p[0] / pl, 0, p[2] / pl];
-  const q = [f[1] * p[2] - f[2] * p[1], f[2] * p[0] - f[0] * p[2], f[0] * p[1] - f[1] * p[0]];
-  for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-    const n0 = [p[0] * Math.cos(a0) + q[0] * Math.sin(a0), p[1] * Math.cos(a0) + q[1] * Math.sin(a0), p[2] * Math.cos(a0) + q[2] * Math.sin(a0)];
-    const n1 = [p[0] * Math.cos(a1) + q[0] * Math.sin(a1), p[1] * Math.cos(a1) + q[1] * Math.sin(a1), p[2] * Math.cos(a1) + q[2] * Math.sin(a1)];
-    const A0 = [a[0] + n0[0] * r, a[1] + n0[1] * r, a[2] + n0[2] * r];
-    const A1 = [a[0] + n1[0] * r, a[1] + n1[1] * r, a[2] + n1[2] * r];
-    const B0 = [b[0] + n0[0] * r, b[1] + n0[1] * r, b[2] + n0[2] * r];
-    const B1 = [b[0] + n1[0] * r, b[1] + n1[1] * r, b[2] + n1[2] * r];
-    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-    g._triOriented(A0, A1, B1, n0, n1, n1, m[0], m[1], m[2]);
-    g._triOriented(A0, B1, B0, n0, n1, n0, m[0], m[1], m[2]);
-  }
-}
-
-function taxi(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 0.85, deck = 0.35;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.38, stern: 0.07, transom: 0.88, rake: 0.7, sheer: 0.22, deck, band: 0.22, flare: 0.07, sections: lod ? 7 : 12, deckColor: 0x6a6a66 });
-  // a long closed cabin, mostly glass, yellow trim (CLOTH: the instance accent)
-  house(g, B / 2 - 0.25, -L / 2 + 2.0, L / 2 - 1.3, deck, 0.95, 1.7, t.height, { roundFront: 0.7, pitch: 1.0, overhang: 0.05, roof: 0xffffff, roofCode: CODE.CLOTH });
-  if (lod === 0) {
-    let seat = 1;
-    for (const z of [-0.6, 0.5, 1.6, 2.7]) for (const x of [-0.65, 0.65]) person(g, x, deck + 0.42, z, deck, seat++, rng);
-    person(g, 0.45, 0, -1.8, deck, 999, rng, 1, true);
-    fenders(g, hl, [-2, 2], fb);
-    flag(g, 0, fb, L / 2 - 0.25, 0.4, 0.9);
-    // the taxi sign on the roof
-    g.set(0xf2c21b, CODE.CLOTH);
-    g.box(-0.4, 1.72, -L / 2 + 2.62, 0.4, t.height - 0.04, -L / 2 + 2.74, '');
-  }
-  names(g, hl, -L / 2 + 0.9, 1.8, fb - 0.2, 0.16);
-  navLights(g, B / 2 - 0.25, 1.6, -L / 2 + 2.2, t.height - 0.15, L / 2 - 1.2);
-  return { deck, ride: [0.65, deck + 0.42 + 0.75, 2.7] };
-}
-
-function nevaShip(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 1.25, deck = 1.25;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.3, stern: 0.12, transom: 0.8, rake: 1.6, sheer: 0.45, deck, band: 0.35, flare: 0.06, sections: lod ? 9 : 16, deckColor: 0x8a8278 });
-  const hw = B / 2 - 0.15;
-  // main deck saloon with big windows
-  house(g, hw, -L / 2 + 4.0, L / 2 - 2.5, deck, 1.6, 2.75, 2.95, { pitch: 1.4, overhang: 0.05, wall: 0xf2f2ee });
-  // upper deck: open, benches, rails; wheelhouse forward
-  const yu = 2.95;
-  house(g, 1.4, -L / 2 + 4.6, -L / 2 + 7.4, yu, yu + 0.55, yu + 1.4, t.height - 0.05, { pitch: 0.9, roundFront: 0.35 });
-  if (lod === 0) {
-    rail(g, [[-hw, -L / 2 + 4.0], [-hw, L / 2 - 2.5], [hw, L / 2 - 2.5], [hw, -L / 2 + 4.0], [-hw, -L / 2 + 4.0]], yu, 0.95, 1.5);
-    let seat = 1;
-    for (let z = -L / 2 + 8.5; z < L / 2 - 3.5; z += 0.95) {
-      bench(g, -hw + 0.3, -0.45, z, yu, yu + 0.45, 0x5a3d28);
-      bench(g, 0.45, hw - 0.3, z, yu, yu + 0.45, 0x5a3d28);
-      for (const x of [-2.2, -1.6, -1.0, 1.0, 1.6, 2.2]) if (seat <= t.seats) person(g, x, yu + 0.45, z - 0.05, yu, seat++, rng);
-    }
-    // bow rail, fenders, flag, the folding mast
-    rail(g, [[-1.6, -L / 2 + 3.5], [0, -L / 2 + 1.0], [1.6, -L / 2 + 3.5]], fb + 0.45, 0.9);
-    fenders(g, hl, [-9, -3, 3, 9], fb);
-    flag(g, 0, yu, L / 2 - 2.7, 0.8, 1.5);
-  }
-  // blue band carries the name
-  names(g, hl, -L / 2 + 2.5, 4.5, fb - 0.3, 0.27);
-  navLights(g, 1.45, yu + 1.1, -L / 2 + 5.0, yu + 1.0, L / 2 - 2.6, [t.height - 0.15, -L / 2 + 6.0]);
-  return { deck: yu, ride: [1.6, yu + 0.45 + 0.75, -L / 2 + 10.4] };
-}
-
-function banquet(g, t, lod, rng) {
-  const L = t.length, B = t.beam;
-  const fb = 1.2, deck = 1.2;
-  const hl = hull(g, { L, B, fb, dr: t.draught, bow: 0.25, stern: 0.08, transom: 0.9, rake: 1.3, sheer: 0.35, deck, band: 0.32, flare: 0.04, sections: lod ? 8 : 14, deckColor: 0x8a8278 });
-  const hw = B / 2 - 0.3;
-  house(g, hw, -L / 2 + 4.5, L / 2 - 2.0, deck, 1.5, 2.75, 2.95, { pitch: 1.6, overhang: 0.1, roundFront: 0.6, bulbs: lod === 0, glassCode: CODE.WINDOW, wall: 0xf4f2ea });
-  house(g, hw - 0.6, -L / 2 + 8.0, L / 2 - 5.0, 2.95, 3.2, 4.2, t.height - 0.02, { pitch: 1.6, overhang: 0.1, roundFront: 0.6, bulbs: lod === 0, glassCode: CODE.WINDOW, wall: 0xf4f2ea });
-  if (lod === 0) {
-    rail(g, [[-hw, -L / 2 + 4.5], [-hw, L / 2 - 2.0], [hw, L / 2 - 2.0], [hw, -L / 2 + 4.5]], 2.95, 0.95, 1.8);
-    fenders(g, hl, [-10, -3, 4, 11], fb);
-    flag(g, 0, 2.95, L / 2 - 2.2, 0.8, 1.4);
-    let seat = 1;
-    for (const [x, z] of [[-2.5, L / 2 - 3.5], [-1.8, L / 2 - 3.2], [2.2, L / 2 - 3.8], [3.0, -L / 2 + 6.5], [-3.0, -L / 2 + 7.0]]) person(g, x, 0, z, 2.95, seat++, rng, rng.chance(0.5) ? 1 : -1, true);
-  }
-  names(g, hl, -L / 2 + 2.0, 4.0, fb - 0.29, 0.25);
-  navLights(g, hw - 0.5, 4.1, -L / 2 + 8.5, 3.5, L / 2 - 2.2, [t.height - 0.1, -L / 2 + 9.0]);
-  return { deck: 2.95 };
-}
-
-function meteor(g, t, lod) {
-  const L = t.length;
-  const fb = 1.55, B = 6.0;
-  // aluminium hull: white with a blue stripe (BAND); the stern deck open
-  hull(g, { L, B, fb, dr: 1.2, bow: 0.42, stern: 0.06, transom: 0.92, rake: 2.6, sheer: 0.4, deck: fb, band: 0.45, flare: 0.1, sections: lod ? 9 : 16, deckColor: 0x9a9a96, bottom: 0x8a8f96 });
-  // streamlined cabin: the nose rounded like an aircraft's, a long saloon with a band of windows
-  const hw = B / 2 - 0.25;
-  const z0 = -L / 2 + 6.5, z1 = L / 2 - 6.5;
-  const yb = fb, yw0 = fb + 0.5, yw1 = fb + 1.55, yt = fb + 2.3;
-  g.set(0xf0f0ec, CODE.PLAIN);
-  g.box(-hw, yb, z0, hw, yw0, z1, 'bt');
-  g.set(0x1e2a36, CODE.GLASS);
-  g.box(-hw + 0.02, yw0, z0 + 0.02, hw - 0.02, yw1, z1, 'btf');
-  g.set(0xf0f0ec, CODE.PLAIN);
-  for (let z = z0 + 1.2; z < z1; z += 1.6) for (const s of [1, -1]) g.box(s * hw - 0.06, yw0, z - 0.12, s * hw + 0.06, yw1, z + 0.12, 'bt');
-  // roof: rounded section
-  const prof = [];
+  const hl = hull(g, lod, { L: L - 0.3, B: B - 0.75, fb: 0.42, dr: t.draught, bow: 0.42, bp: 1.7, bq: 1.2, stern: 0.05, transom: 0.95, rake: 0.7, sheer: 0.3, band: 0.1, hullHex: 0xc9ccce, hullCode: CODE.PLAIN, bandHex: 0xc9ccce, bandCode: CODE.PLAIN, bottom: 0xc9ccce, boot: 0xc9ccce, decks: null, deckHex: 0x5d6266, deckCode: CODE.PLAIN, strake: 0 });
+  // the collar in one piece: along both sides, meeting over the stem
+  const half = [];
   for (let k = 0; k <= 8; k++) {
-    const a = (k / 8) * Math.PI;
-    prof.push(Math.cos(a) * (hw + 0.02), yw1 + Math.sin(a) * (yt - yw1));
+    const u = k / 8;
+    const z = L / 2 - 0.1 - u * (L - 0.45);
+    const q = Math.max(0, (u - 0.52) / 0.48);
+    half.push([(B / 2 - 0.27) * Math.pow(Math.max(0, 1 - Math.pow(q, 2.1)), 0.62), 0.42 + 0.34 * q * q, z]);
   }
-  g.prismZ(prof, z0, z1, true, true);
-  // nose: rows of a half-ellipsoid from the saloon front forward
-  const nn = lod ? 4 : 7;
-  const ring = (k) => {
-    const u = k / nn; // 0 at the saloon front, 1 at the tip
-    const zz = z0 - u * 5.0;
-    const sx = Math.cos((u * Math.PI) / 2) * 0.98 + 0.02;
-    const pts = [];
-    for (let m = 0; m <= 8; m++) {
-      const a = (m / 8) * Math.PI;
-      pts.push([Math.cos(a) * hw * sx, yb + (Math.sin(a) * (yt - yb) * (0.25 + 0.75 * sx)), zz]);
-    }
-    return pts;
-  };
-  for (let k = 0; k < nn; k++) {
-    const A = ring(k), Bq = ring(k + 1);
-    // windows in the upper middle of the nose
-    for (let m = 0; m < 8; m++) {
-      const glass = m >= 1 && m <= 6 && k < nn - 2 && k >= 0;
-      g.set(glass ? 0x1e2a36 : 0xf0f0ec, glass ? CODE.GLASS : CODE.PLAIN);
-      g.quad(A[m], A[m + 1], Bq[m + 1], Bq[m], 0, yb + 0.2, z0 + 3, true);
-    }
-  }
-  // stern: open deck with a rail, the funnel-less engine hatch
-  g.set(0xf0f0ec, CODE.PLAIN);
-  g.box(-1.2, fb, z1, 1.2, fb + 0.9, z1 + 1.4, 'b');
+  half[8][0] = 0;
+  const path = [...half.map(([x, q, z]) => [-x, q, z]), ...half.slice(0, 8).reverse()];
+  g.set(0xffffff, CODE.BAND);
+  g.tube([[path[0][0], path[0][1], L / 2 + 0.12], ...path, [path[path.length - 1][0], path[path.length - 1][1], L / 2 + 0.12]], [0.05, ...path.map((p, i) => (i === 0 || i === path.length - 1 ? 0.24 : 0.25)), 0.05], lod === 0 ? 10 : lod === 1 ? 6 : 4);
   if (lod === 0) {
-    rail(g, [[-hw, z1 + 0.3], [-hw, L / 2 - 0.6], [hw, L / 2 - 0.6], [hw, z1 + 0.3]], fb, 0.9);
-    flag(g, 0, fb, L / 2 - 0.6, 0.8, 1.6);
+    g.set(0x2a2d30, CODE.RUBBER);
+    g.tube(path.map(([x, q, z]) => [x * 1.0 + Math.sign(x) * 0.245, q - 0.02, z - (x === 0 ? 0.245 : 0)]), 0.035, 4);
+    g.set(0xe8e6df, CODE.PLAIN);
+    for (const s of [-1, 1]) g.tube([[s * (B / 2 - 0.24), 0.68, 2.2], [s * (B / 2 - 0.24), 0.72, 1.4], [s * (B / 2 - 0.24), 0.68, 0.6], [s * (B / 2 - 0.24), 0.72, -0.2]], 0.012, 3);
   }
-  // foils: bow foil, stern foil and their struts (below the hull)
-  g.set(0x9aa0a6, CODE.METAL);
-  const sp = t.beam / 2;
-  for (const [zf, span, dy] of [[-L / 2 + 7, sp, -1.75], [L / 2 - 5.5, sp - 0.8, -1.7]]) {
-    g.box(-span, dy - 0.08, zf - 0.6, span, dy + 0.08, zf + 0.6, '');
-    for (const xs of [-span, -span * 0.35, span * 0.35, span]) {
-      const xh = Math.sign(xs) * Math.min(Math.abs(xs), B / 2 - 0.4);
-      g.beam(xs, dy, zf, xh, 0.2, zf, 0.16);
+  // console
+  g.set(0xe9ebec, CODE.PLAIN);
+  if (lod < 2) {
+    g.box(-0.36, 0.42, -0.75, 0.36, 1.15, -0.25, 'b');
+    if (lod === 0 && !g.glass) g.glass = new Soup();
+    const gl = lod === 0 ? g.glass : g;
+    gl.set(0x26323c, CODE.GLASS);
+    gl.quad([-0.34, 1.15, -0.72], [0.34, 1.15, -0.72], [0.26, 1.52, -0.5], [-0.26, 1.52, -0.5], 0, 0.3, -1);
+    g.set(0xd8dade, CODE.METAL);
+    g.tube([[-0.36, 1.15, -0.72], [-0.27, 1.54, -0.49], [0.27, 1.54, -0.49], [0.36, 1.15, -0.72]], 0.014, 4);
+    // jockey seats
+    for (const [x, z] of [[0, 0.35], [-0.36, 1.2], [0.36, 1.2], [-0.36, 2.0], [0.36, 2.0]]) {
+      g.set(0x26292c, CODE.RUBBER);
+      g.box(x - 0.17, 0.42, z - 0.3, x + 0.17, 0.98, z + 0.3, 'b');
+      g.box(x - 0.17, 0.98, z + 0.2, x + 0.17, 1.24, z + 0.3, 'b');
     }
+  } else g.box(-0.36, 0.42, -0.75, 0.36, 1.3, -0.25, 'b');
+  const vest = 0xe2571c;
+  sitter(g, lod, rng, CREW, 0, 0.42, 0.3, 0.58, { act: 0.5, blanket: false, crew: vest, left: [-0.14, 0.3, -0.42], right: [0.14, 0.3, -0.42], headYaw: 0, spread: 0.3 });
+  let n = 1;
+  for (const [x, z] of [[-0.36, 1.15], [0.36, 1.15], [-0.36, 1.95], [0.36, 1.95]]) sitter(g, lod, rng, n++, x, 0.42, z, 0.58, { blanket: false, crew: vest, spread: 0.28, left: [-0.12, 0.25, -0.36], right: [0.12, 0.25, -0.36] });
+  // outboard
+  g.set(0x1a1c1f, CODE.PLAIN);
+  if (lod === 0) {
+    g.tube([[0, 0.56, L / 2 + 0.1], [0, 0.66, L / 2 + 0.1], [0, 0.95, L / 2 + 0.13], [0, 1.12, L / 2 + 0.16]], [0.12, 0.2, 0.21, 0.08], 9, true);
+    g.box(-0.07, -0.3, L / 2, 0.07, 0.6, L / 2 + 0.22);
+  } else g.box(-0.18, 0.3, L / 2 - 0.05, 0.18, 1.1, L / 2 + 0.35, 'b');
+  // the arch with the lights
+  if (lod < 2) {
+    g.set(0xd8dade, CODE.METAL);
+    g.tube([[-0.8, 0.6, 2.75], [-0.62, 1.6, 2.95], [0.62, 1.6, 2.95], [0.8, 0.6, 2.75]], 0.025, 5);
   }
-  navLights(g, hw, yt - 0.25, z0 + 0.5, fb + 1.6, L / 2 - 0.6, [t.height - 0.1, z0 + 2.0]);
-  // the radar mast on the cabin roof
-  g.set(0xd0d0d0, CODE.METAL);
-  g.beam(0, yt - 0.05, z0 + 2.0, 0, t.height - 0.05, z0 + 2.0, 0.1);
-  g.box(-0.8, t.height - 0.6, z0 + 1.9, 0.8, t.height - 0.5, z0 + 2.1, '');
-  return { deck: fb };
+  flag(g, lod, 0.3, 1.0, 2.96, 0.26, 0.7);
+  navLights(g, lod, 0.62, 1.66, 2.95, [1.72, 2.95]);
+  void hl;
+  return { deck: 0.42, ride: [0.36, 0.42 + 1.36, 1.95] };
 }
 
-function cargo(g, t, lod) {
-  const L = t.length, B = t.beam;
-  const fb = 4.5;
-  hull(g, { L, B, fb, dr: t.draught, bow: 0.18, stern: 0.08, transom: 0.85, rake: 4.0, sheer: 1.2, deck: fb, band: 0.6, flare: 0.02, sections: lod ? 8 : 14, deckColor: 0x5a3a32, bottom: 0x5a1d1a });
-  // hatch covers
-  g.set(0x6a6e72, CODE.METAL);
-  for (let z = -L / 2 + 16; z < L / 2 - 26; z += 15) g.box(-B / 2 + 1.2, fb, z, B / 2 - 1.2, fb + 1.3, z + 13.5, 'b');
-  // white deckhouse aft, four storeys
-  const z0 = L / 2 - 20, z1 = L / 2 - 6;
-  for (let k = 0; k < 4; k++) {
-    const y0 = fb + k * 2.6, hw = B / 2 - 0.6 - (k === 3 ? 1.2 : 0);
-    g.set(0xf0f0ec, CODE.PLAIN);
-    g.box(-hw, y0, z0 + k * 0.3, hw, y0 + 2.6, z1, k === 0 ? 'b' : 'b');
-    g.set(0x1e2a36, CODE.WINDOW);
-    g.box(-hw - 0.02, y0 + 1.2, z0 + k * 0.3 - 0.02, hw + 0.02, y0 + 2.0, z0 + k * 0.3 + 0.2, 'btrls');
-  }
-  // wheelhouse wings, funnel, foremast
-  g.set(0xf0f0ec, CODE.PLAIN);
-  g.box(-B / 2, fb + 10.2, z0 + 1, B / 2, fb + 10.4, z0 + 4, "");
-  g.set(0x222222, CODE.PLAIN);
-  g.box(-1.2, fb + 10.4, z1 - 3, 1.2, t.height, z1 - 0.5, 'b');
-  g.set(0xd8d8d4, CODE.METAL);
-  g.beam(0, fb + 0.5, -L / 2 + 6, 0, fb + 8, -L / 2 + 6, 0.3);
-  navLights(g, B / 2, fb + 10.0, z0 + 2.5, fb + 3, L / 2 - 2, [fb + 8.1, -L / 2 + 6]);
-  g.lamp(CODE.WHITE, 0, t.height - 1.2, z0 + 2.5, 0.3);
-  return { deck: fb };
-}
-
-function tug(g, t, lod) {
-  const L = t.length, B = t.beam;
-  const fb = 1.4;
-  hull(g, { L, B, fb, dr: t.draught, bow: 0.35, stern: 0.18, transom: 0.5, rake: 1.0, sheer: 0.6, deck: fb, band: 0.5, flare: 0.08, sections: lod ? 8 : 12, deckColor: 0x4a3a32, roundStern: true });
-  g.set(0xf0f0ec, CODE.PLAIN);
-  // a low harbour tug: the wheelhouse and funnel stay under the Palace Bridge's closed span (life.md 8.4)
-  g.box(-2.0, fb, -4, 2.0, fb + 1.8, 2.5, 'b');
-  house(g, 1.6, -3.5, -0.5, fb + 1.8, fb + 2.1, fb + 2.9, fb + 3.05, { pitch: 0.8 });
-  g.set(0x1a1a1a, CODE.PLAIN);
-  g.box(-0.6, fb + 1.8, 0.5, 0.6, t.height - 0.05, 1.8, 'b');
-  g.set(0x141414, CODE.RUBBER);
-  if (lod === 0) for (let z = -L / 2 + 2; z < L / 2 - 1; z += 2.5) for (const s of [1, -1]) g.cyl(s * (B / 2 + 0.05), fb - 0.5, z, 0.3, 0.3, 8, 'x', true);
-  navLights(g, 1.65, fb + 2.7, -3.0, fb + 2.6, L / 2 - 1, [t.height - 0.1, -2]);
-  g.set(0xd8d8d4, CODE.METAL);
-  g.beam(0, fb + 3.05, -2, 0, t.height - 0.1, -2, 0.08);
-  return { deck: fb };
-}
-
-function frigate(g, t, lod) {
-  // the moored three-master (a restaurant replica): black-and-ochre wooden hull, stern castle, masts and yards
-  const L = 46, B = t.beam;
-  const fb = 3.2;
-  hull(g, { L, B, fb, dr: t.draught, bow: 0.3, stern: 0.15, transom: 0.7, rake: 3.0, sheer: 1.6, deck: fb - 0.9, band: 0.7, flare: 0.1, sections: lod ? 8 : 16, hullHex: 0x1e1a16, hullCode: CODE.PLAIN, bandHex: 0xb8862e, bandCode: CODE.PLAIN, deckColor: 0x8a6a48, bulwarkHex: 0x5a3a22, capHex: 0x3a2412 });
-  // stern castle with lit windows
-  g.set(0x3a2a1e, CODE.WOOD);
-  g.box(-B / 2 + 0.6, fb - 0.9, L / 2 - 9, B / 2 - 0.6, fb + 2.2, L / 2 - 0.6, 'b');
-  g.set(0x2a2016, CODE.WINDOW);
-  g.box(-B / 2 + 0.58, fb + 0.4, L / 2 - 8, B / 2 - 0.58, fb + 1.3, L / 2 - 0.58, 'btf');
-  g.set(0xb8862e, CODE.PLAIN);
-  g.box(-B / 2 + 0.5, fb + 2.2, L / 2 - 9.1, B / 2 - 0.5, fb + 2.4, L / 2 - 0.5, '');
-  // bowsprit
-  g.set(0x4a3420, CODE.WOOD);
-  g.beam(0, fb + 1.0, -L / 2 + 1, 0, fb + 4.5, -L / 2 - 11, 0.45);
-  // masts and yards
-  const masts = [[-L / 2 + 11, 30], [-1, t.height - fb], [L / 2 - 12, 24]];
-  for (const [z, h] of masts) {
-    g.set(0x4a3420, CODE.WOOD);
-    g.cyl(0, fb - 0.9, z, 0.38, h, lod ? 6 : 8, 'y', false);
-    if (lod === 0) {
-      for (const [f, w] of [[0.35, 9.5], [0.58, 8], [0.78, 6], [0.93, 4]]) {
-        g.set(0x4a3420, CODE.WOOD);
-        g.cyl(-w, fb - 0.9 + h * f, z, 0.16, 2 * w, 6, 'x', false);
-        // furled sail along the yard
-        g.set(0xd8cfb8, CODE.CLOTH);
-        g.cyl(-w * 0.95, fb - 0.9 + h * f - 0.22, z + 0.15, 0.22, 1.9 * w, 6, 'x', false);
+/** The water taxi: a glazed cabin on a fast hull, chequers along the side. */
+function taxi(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 0.95, y = 0.22;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.42, bp: 1.8, bq: 1.2, stern: 0.12, transom: 0.88, rake: 0.95, sheer: 0.22, band: 0.2, bandHex: 0xf2b705, bandCode: CODE.PLAIN, decks: [{ z0: -L / 2, z1: -2.9, y: 1.0, hex: 0xf2f1ec, code: CODE.PLAIN }, { z0: -2.9, z1: L / 2, y, hex: 0x8d7a62 }], strake: 0.045, cap: 0xf2f1ec, capCode: CODE.PLAIN, hullHex: 0xf4f3ee, hullCode: CODE.PLAIN });
+  house(g, lod, { plan: [[0.66, -3.35, 0.95], [1.08, -2.5, 0.6], [1.2, -1.4, 0.12], [1.2, 2.5, 0]], y0: 0.9, ys: 1.12, yh: 1.8, yr: 1.86, yc: 1.98, lean: 0.12, pane: 1.25, pillar: 0.06, pillarHex: 0x22262b, see: true, over: 0.05, fascia: 0.06, fasciaHex: 0xf2b705 });
+  if (lod === 0) {
+    g.set(0x7b6a58, CODE.ROOM);
+    g.quad([-1.1, y + 0.01, -1.9], [1.1, y + 0.01, -1.9], [1.15, y + 0.01, 2.5], [-1.15, y + 0.01, 2.5], 0, 1, 0);
+    for (let k = 0; k < 22; k++) {
+      const a = -1.6 + k * 0.17;
+      for (const s of [1, -1]) for (const r of [0, 1]) {
+        g.set((k + r) % 2 ? 0x17181a : 0xf2b705, CODE.PLAIN);
+        const p = (z, q) => [(hl.at(z, q) + 0.012) * s, q, z];
+        g.quad(p(a, 0.42 + r * 0.1), p(a + 0.17, 0.42 + r * 0.1), p(a + 0.17, 0.52 + r * 0.1), p(a, 0.52 + r * 0.1), s, 0, 0);
       }
-      g.set(0x4a3420, CODE.WOOD);
-      g.box(-1.6, fb - 0.9 + h * 0.36, z - 1.4, 1.6, fb - 0.9 + h * 0.36 + 0.15, z + 1.4, '');
-      // shrouds
-      g.set(0x2a2418, CODE.PLAIN);
-      for (const s of [1, -1]) for (let k = -1; k <= 1; k++) g.beam(s * (B / 2 - 0.2), fb, z + k * 1.1, s * 0.4, fb - 0.9 + h * 0.75, z, 0.05);
+    }
+    // the lamp on the roof
+    g.set(0xf2b705, CODE.BULB);
+    g.box(-0.3, 1.97, -0.6, 0.3, 2.04, -0.35, 'b');
+  }
+  let n = 1;
+  if (lod < 2) for (const z of [-1.0, -0.1, 0.8, 1.7]) for (const s of [-1, 1]) {
+    const v0 = g.p.length / 3;
+    if (lod === 0) seat(g, s > 0 ? 0.3 : -1.0, s > 0 ? 1.0 : -0.3, z, y, 0.44, 0x2c3440);
+    sitter(g, lod, rng, n++, s * 0.66, y, z + 0.03, 0.44, { coarse: true, blanket: false });
+    if (lod === 0) g.indoor(v0);
+  }
+  skipper(g, lod, rng, 0.45, y, -1.75, { height: 1.55, pose: 'stand' });
+  // the after cockpit
+  for (const x of [-0.7, 0.7]) sitter(g, lod, rng, n++, x, y, 3.75, 0.42);
+  if (lod < 2) cushions(g, -1.1, 1.1, 3.6, 4.1, y, 0.42, 0x3a4048);
+  rail(g, lod, [[-0.8, fb + 0.1, -3.5], [-0.4, fb + 0.18, -4.35], [0, fb + 0.2, -4.7], [0.4, fb + 0.18, -4.35], [0.8, fb + 0.1, -3.5]], 0.35, 0.9);
+  fenders(g, lod, hl, [-1.2, 2.6], 0.62, 'sausage');
+  flag(g, lod, 0, hl.top(L / 2), L / 2 - 0.1, 0.32, 0.85);
+  if (lod < 2) names(g, hl, -3.7, 1.7, 0.45, 0.65, lod);
+  navLights(g, lod, 1.1, 1.8, -1.2, [1.45, L / 2 - 0.1]);
+  return { deck: y, ride: [0.7, y + 1.2, 3.75] };
+}
+
+/** A paddle board: someone standing on it with a paddle (canals on summer mornings). */
+function sup(g, t, lod, rng) {
+  const L = t.length, W = t.beam / 2;
+  const n = lod === 2 ? 2 : 6;
+  const ring = (y, f) => {
+    const out = [];
+    for (let k = 0; k <= n * 2; k++) {
+      const u = k / (n * 2);
+      const s = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u * 2 - 1), 3)), 0.6);
+      out.push([W * f * s, y, -L / 2 + u * L]);
+    }
+    return out;
+  };
+  const a = ring(0.09, 0.93), b = ring(0.05, 1), c = ring(-0.03, 0.9);
+  g.set(0xffffff, CODE.BAND);
+  for (const s of [1, -1]) g.sheet([a, b, c].map((r) => r.map(([x, y, z]) => [x * s, y, z])), null, [0, 0, 0]);
+  g.set(0xf2f1ec, CODE.PLAIN);
+  g.sheet([a.map(([x, y, z]) => [-x, y, z]), a.map(([x, y, z]) => [0, y + 0.004, z]), a], null, [0, -3, 0]);
+  g.set(0x3a4048, CODE.RUBBER);
+  g.quad([-0.24, 0.099, -0.5], [0.24, 0.099, -0.5], [0.24, 0.099, 0.7], [-0.24, 0.099, 0.7], 0, 1, 0);
+  if (lod === 2) {
+    stander(g, lod, rng, CREW, 0, 0.1, 0.05, 0);
+    return { deck: 0.1 };
+  }
+  // both hands on the paddle, the blade in the water to starboard
+  const p = somebody(rng, { pose: 'stand', height: 1.72, spread: 0.16, lean: 0.12, left: [0.1, 0.42, -0.34], right: [0.36, 0.05, -0.28], headYaw: 0, headPitch: 0.08 });
+  p.colors[REGION.UARM] = p.colors[REGION.TOP] = [0xe2571c, CODE.CLOTHES];
+  putFigure(g, lod === 0 ? 1 : 2, 0, 0.1, 0.05, CREW, p);
+  g.set(0x2a2d30, CODE.PLAIN);
+  g.tube([[0.06, 1.42, -0.27], [0.4, 0.93, -0.24], [0.62, 0.12, -0.2]], 0.014, 4);
+  g.box(0.56, -0.3, -0.24, 0.74, 0.14, -0.2);
+  return { deck: 0.1 };
+}
+
+/* ------------------------------------------------------------------------------------------- the Neva fleet */
+
+/** The two-deck excursion ship ("Москва"): a glazed saloon in the hull, an open upper deck, the wheelhouse forward. */
+function neva(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 1.25;
+  const yu = 2.42;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.26, bp: 1.9, bq: 1.45, stern: 0.14, transom: 0.82, rake: 1.5, sheer: 0.55, band: 0.34, decks: [{ z0: -L / 2, z1: -10.6, y: 1.12, hex: 0x8a5b45, code: CODE.PLAIN }, { z0: -10.6, z1: L / 2, y: 0.95, hex: 0x8a5b45, code: CODE.PLAIN }], strake: 0.09 });
+  // the lower saloon
+  house(g, lod, { plan: [[1.5, -11.9, 0.28], [2.35, -10.7, 0.2], [2.62, -9.2, 0.05], [2.62, 12.3, 0]], y0: 0.95, ys: 1.32, yh: 2.12, yr: 2.42, lean: 0.02, pane: 1.35, pillar: 0.12, see: true });
+  let n = saloon(g, lod, rng, 1, { y: 0.32, z0: -9.4, z1: 11.0, step: 1.22, w: 2.5, aisle: 0.9, ceil: 2.36, hex: 0x7a2f2b });
+  // the upper deck: its edge a white band, planks on top
+  const plan = [[1.6, -11.9], [2.5, -10.7], [2.78, -9.2], [2.78, 13.6]];
+  const deckRing = [...plan.map(([x, z]) => [x, yu, z]), ...plan.map(([x, z]) => [-x, yu, z]).reverse()];
+  roof(g, lod, { ring: deckRing, half: 4, yr: yu, yc: yu + 0.02, hex: 0x8d7a62, code: CODE.DECK, fascia: 0.16, fasciaHex: 0xffffff, fasciaCode: CODE.BAND });
+  // wheelhouse and the forward shelter
+  house(g, lod, { plan: [[0.95, -9.6, 0.16], [1.42, -9.0, 0.08], [1.5, -8.3, 0.02], [1.5, -6.9, 0]], y0: yu, ys: yu + 0.85, yh: yu + 1.72, yr: yu + 1.86, yc: yu + 1.98, lean: 0.03, pane: 0.85, pillar: 0.09, see: true, over: 0.14, fascia: 0.08, blind: 'b' });
+  skipper(g, lod, rng, 0.3, yu, -8.7);
+  // the awning over the forward half of the deck
+  const aw = [[2.3, -6.6], [2.55, -6.2], [2.55, 2.4]];
+  const ay = yu + 1.86;
+  roof(g, lod, { ring: [...aw.map(([x, z]) => [x, ay, z]), ...aw.map(([x, z]) => [-x, ay, z]).reverse()], half: 3, yr: ay, yc: ay + 0.14, hex: 0xffffff, code: CODE.CLOTH, fascia: 0.12, fasciaHex: 0xf2f1ec, fasciaCode: CODE.PLAIN });
+  if (lod < 2) {
+    g.set(0xe6e6e0, CODE.METAL);
+    for (const z of lod === 0 ? [-6.1, -3.3, -0.5, 2.2] : [-6.1, 2.2]) for (const s of [-1, 1]) g.tube([[s * 2.45, yu, z], [s * 2.45, ay - 0.05, z]], 0.03, lod === 0 ? 6 : 4);
+  }
+  n = benches(g, lod, rng, n, { y: yu, z0: -5.2, z1: 11.6, step: 1.05, w: 2.42, aisle: 0.9, hex: 0x6e4a30, edge: true });
+  guide(g, lod, rng, 0.0, yu, -6.15);
+  const R = 2.7;
+  rail(g, lod, [[-1.55, yu, -11.75], [-2.42, yu, -10.65], [-R, yu, -9.2], [-R, yu, 13.5]], 0.98, 1.5, { wires: 2, hex: 0xf2f2ee });
+  rail(g, lod, [[1.55, yu, -11.75], [2.42, yu, -10.65], [R, yu, -9.2], [R, yu, 13.5]], 0.98, 1.5, { wires: 2, hex: 0xf2f2ee });
+  rail(g, lod, [[-1.55, yu, -11.75], [1.55, yu, -11.75]], 0.98, 1.5, { wires: 2, hex: 0xf2f2ee });
+  rail(g, lod, [[-R, yu, 13.5], [0.34, yu, 13.5]], 0.98, 1.5, { wires: 2, hex: 0xf2f2ee });
+  rail(g, lod, [[1.26, yu, 13.5], [R, yu, 13.5]], 0.98, 1.5, { wires: 2, hex: 0xf2f2ee });
+  // the stair to the after deck
+  if (lod < 2) {
+    g.set(0xe6e4de, CODE.PLAIN);
+    for (let k = 0; k < 6; k++) g.box(0.4, 0.95 + k * 0.245 - 0.03, 15.0 - k * 0.26, 1.2, 0.95 + k * 0.245, 15.24 - k * 0.26, '');
+    // its two cheeks and the handrails
+    for (const x of [0.38, 1.22]) {
+      for (const f of [1, -1]) g.quad([x, 0.95, 15.3], [x, yu, 13.62], [x, yu - 0.2, 13.55], [x, 0.95, 15.02], f, 0, 0);
+      g.set(0xf2f2ee, CODE.METAL);
+      g.tube([[x, 0.95, 15.2], [x, 1.85, 15.2], [x, yu + 0.95, 13.6]], 0.02, lod === 0 ? 5 : 3);
+      g.set(0xe6e4de, CODE.PLAIN);
+    }
+    rail(g, lod, [[-1.9, hl.top(15.6), 15.7], [1.9, hl.top(15.6), 15.7]], 0.75, 1.2);
+    for (const s of [-1, 1]) rail(g, lod, [[s * 2.4, hl.top(12.6), 12.6], [s * 2.3, hl.top(15.6), 15.7]], 0.75, 1.2);
+    // bow rail, windlass, anchors in the bows
+    rail(g, lod, [[-1.9, hl.top(-12.3), -12.3], [-1.0, hl.top(-14.6), -14.6], [0, hl.top(-16.2), -16.0], [1.0, hl.top(-14.6), -14.6], [1.9, hl.top(-12.3), -12.3]], 0.75, 1.3, { wires: 2 });
+    g.set(0x2c2f33, CODE.METAL);
+    g.cyl(-0.45, 1.36, -13.6, 0.2, 0.9, 8, 'x');
+    for (const s of [-1, 1]) g.box(s * (hl.at(-14.2, 0.95) + 0.02) - 0.05, 0.62, -14.4, s * (hl.at(-14.2, 0.95) + 0.02) + 0.05, 1.0, -14.0);
+    for (const s of [-1, 1]) for (const z of [-7.0, 4.2]) lifebuoy(g, lod, s * (R + 0.05), yu + 0.55, z);
+  }
+  // funnel, the folded mast, the life rafts
+  g.set(0xf2f1ec, CODE.PLAIN);
+  if (lod < 2) {
+    g.box(-0.55, yu, 12.1, 0.55, yu + 1.2, 13.0, 'b');
+    g.set(0xffffff, CODE.BAND);
+    g.box(-0.57, yu + 0.7, 12.08, 0.57, yu + 1.0, 13.02, 'bt');
+    g.set(0xd8d8d4, CODE.METAL);
+    g.tube([[0, yu + 2.0, -8.2], [0, yu + 2.08, -5.4]], 0.035, 5);
+    g.set(0xf0efe9, CODE.PLAIN);
+    if (lod === 0) for (const s of [-1, 1]) g.cyl(s * 1.7 - 0.5, yu + 0.32, 12.6, 0.28, 1.0, 10, 'x');
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < (lod === 0 ? 26 : 9); k++) g.lamp(CODE.BULB, s * R, yu + 1.0, -8.6 + k * (lod === 0 ? 0.86 : 2.5), lod === 0 ? 0.05 : 0);
+  fenders(g, lod, hl, [-8, -2.5, 3, 8.5], 0.8);
+  flag(g, lod, 0, hl.top(L / 2) + 0.02, L / 2 - 0.2, 0.7, 1.7);
+  if (lod < 2) flag(g, lod, 0, hl.top(-L / 2) + 0.05, -L / 2 + 0.5, 0.35, 1.0, 0x1d3f8a, -0.1);
+  if (lod < 2) names(g, hl, -13.6, 4.2, 0.62, 0.94, lod);
+  navLights(g, lod, 1.56, yu + 1.5, -8.6, [2.0, L / 2 - 0.2], [yu + 2.06, -8.0]);
+  return { deck: yu, ride: [1.95, yu + 1.26, -5.2 + 1.05 * 2 + 0.02], open: 72 };
+}
+
+/** The banquet ship: two wide glazed decks, lit from inside, people on the terraces. */
+function banquet(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 1.25, yu = 2.75;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.24, bp: 2.3, bq: 1.7, stern: 0.1, transom: 0.9, rake: 1.3, sheer: 0.4, band: 0.3, decks: [{ z0: -L / 2, z1: L / 2, y: 1.0, hex: 0x9c8a72 }], strake: 0.09 });
+  house(g, lod, { plan: [[2.0, -13.2, 0.3], [3.3, -11.9, 0.22], [3.95, -10.2, 0.05], [3.95, 14.6, 0]], y0: 1.0, ys: 1.35, yh: 2.5, yr: 2.75, lean: 0.02, pane: 1.7, pillar: 0.1, see: true });
+  const plan = [[2.1, -13.3], [3.45, -12], [4.12, -10.2], [4.12, 15.2]];
+  roof(g, lod, { ring: [...plan.map(([x, z]) => [x, yu, z]), ...plan.map(([x, z]) => [-x, yu, z]).reverse()], half: 4, yr: yu, yc: yu + 0.02, hex: 0x9c8a72, code: CODE.DECK, fascia: 0.18, fasciaHex: 0xf2f1ec });
+  house(g, lod, { plan: [[1.7, -8.6, 0.35], [2.8, -7.4, 0.2], [3.1, -6, 0.04], [3.1, 8.5, 0]], y0: yu, ys: yu + 0.3, yh: yu + 1.6, yr: yu + 1.75, yc: yu + 1.88, lean: 0.03, pane: 1.6, pillar: 0.09, see: true, over: 0.2, fascia: 0.12 });
+  let n = 1;
+  if (lod === 0) {
+    const v0 = g.p.length / 3;
+    // round tables with white cloths, people about them
+    for (const [y, w, z0, z1] of [[1.0, 2.6, -9, 13], [yu + 0.02, 2.0, -5, 7.5]]) {
+      g.set(0x6b5440, CODE.ROOM);
+      g.quad([-w - 1.2, y + 0.01, z0 - 2], [w + 1.2, y + 0.01, z0 - 2], [w + 1.2, y + 0.01, z1 + 1.4], [-w - 1.2, y + 0.01, z1 + 1.4], 0, 1, 0);
+      for (let z = z0; z <= z1; z += 2.9) for (const s of [-1, 1]) {
+        const x = s * w * 0.72;
+        g.set(0xf2efe6, CODE.ROOM);
+        g.tube([[x, y + 0.1, z], [x, y + 0.72, z], [x, y + 0.75, z]], [0.62, 0.6, 0.6], 10, true);
+        for (let k = 0; k < 4; k++) {
+          const a = k * 1.571 + 0.6;
+          sitter(g, lod, rng, n++, x + Math.sin(a) * 0.82, y, z - Math.cos(a) * 0.82, 0.45, { coarse: true, blanket: false, yaw: Math.PI - a });
+        }
+      }
+      g.set(0xffe2b0, CODE.BULB);
+      for (let z = z0; z <= z1; z += 1.45) g.cbox(0, y + 1.66, z, 0.7, 0.04, 0.2, 't');
+    }
+    g.indoor(v0);
+  }
+  n = 200;
+  for (const [x, z, a] of [[-2.6, 10.6, 2.2], [-2.0, 11.2, -0.8], [1.8, 12.4, 3.0], [2.7, 11.6, 1.5], [3.5, 13.8, 1.7], [-3.4, 13.4, -1.6], [0.4, 14.3, 3.1], [-1.2, -10.8, 0.1], [1.0, -11.2, -0.2], [2.6, -10.2, 0.6]]) stander(g, lod, rng, n++, x, yu, z, -a, { coarse: true });
+  for (const s of [-1, 1]) {
+    rail(g, lod, [[s * 2.0, yu, -13.1], [s * 3.35, yu, -11.9], [s * 4.02, yu, -10.2], [s * 4.02, yu, 15.1]], 1.0, 1.7, { wires: 2, hex: 0xf2f2ee });
+    for (let k = 0; k < (lod === 0 ? 30 : 9); k++) g.lamp(CODE.BULB, s * 3.25, yu + 1.7, -7 + k * (lod === 0 ? 0.54 : 1.8), lod === 0 ? 0.05 : 0);
+  }
+  rail(g, lod, [[-4.02, yu, 15.1], [4.02, yu, 15.1]], 1.0, 1.7, { wires: 2, hex: 0xf2f2ee });
+  rail(g, lod, [[-2.0, yu, -13.1], [2.0, yu, -13.1]], 1.0, 1.7, { wires: 2, hex: 0xf2f2ee });
+  fenders(g, lod, hl, [-9, -3, 4, 10], 0.8);
+  flag(g, lod, 0, yu + 0.3, 15.1, 0.7, 1.55);
+  if (lod < 2) names(g, hl, -14.8, 4.2, 0.6, 0.92, lod);
+  navLights(g, lod, 3.1, yu + 1.5, -6.4, [yu + 1.2, 15.2], [yu + 1.98, -6]);
+  return { deck: yu };
+}
+
+/** "Метеор": a long hull with a flying bow, three saloons faired like an aircraft, the wheelhouse on the first of them. */
+function meteor(g, t, lod) {
+  const L = t.length, B = 5.8, fb = 1.55;
+  const hl = hull(g, lod, { L, B, fb, dr: 1.15, bow: 0.46, bp: 1.75, bq: 1.25, stern: 0.1, transom: 0.86, rake: 3.4, sheer: 0.5, band: 0.42, decks: null, deckHex: 0xd9d9d4, deckCode: CODE.PLAIN, bottom: 0x9aa2aa, boot: 0xd9d9d4, strake: 0, bowFlare: 0.5 });
+  // the superstructure lofted over stations: [z, half width, height, glazed]
+  const st = [
+    [-11.6, 0.35, 0.08], [-11.1, 0.95, 0.42], [-10.3, 1.45, 0.86], [-9.2, 1.9, 1.28], [-7.8, 2.2, 1.58], [-6.2, 2.38, 1.72], [-4.6, 2.45, 1.75],
+    [-4.0, 2.48, 1.9], [-2.6, 2.5, 2.12], [2.0, 2.5, 2.15], [5.2, 2.48, 2.1], [6.4, 2.45, 1.85], [7.0, 2.45, 1.78], [11.6, 2.4, 1.72], [12.6, 2.35, 1.45],
+  ];
+  const m = lod === 0 ? 16 : lod === 1 ? 10 : 6;
+  const row = ([z, w, h]) => {
+    const r = [];
+    for (let k = 0; k <= m; k++) {
+      const a = (k / m) * Math.PI;
+      const c = Math.cos(a), s = Math.sin(a);
+      // a rounded box: the sides nearly straight, the roof a flat arch
+      r.push([Math.sign(c) * Math.pow(Math.abs(c), 0.42) * w, hl.top(z) - 0.03 + Math.pow(s, 0.62) * h, z]);
+    }
+    return r;
+  };
+  const list = lod === 2 ? st.filter((_, i) => i % 2 === 0) : st;
+  const grid = list.map(row);
+  g.set(0xf0f0ec, CODE.PLAIN);
+  g.sheet(grid, null, [0, 0.5, 0]);
+  // panes laid on it: the wrap-round front, the long rows of windows
+  const onRow = (row, y) => {
+    for (let k = 0; k < row.length / 2; k++) if (y <= row[k + 1][1]) return row[k][0] + (row[k + 1][0] - row[k][0]) * ((y - row[k][1]) / (row[k + 1][1] - row[k][1] || 1));
+    return 0;
+  };
+  const skin = (z, y, out) => {
+    for (let i = 0; i < list.length - 1; i++) {
+      if (z < list[i][0] || z > list[i + 1][0]) continue;
+      const f = (z - list[i][0]) / (list[i + 1][0] - list[i][0]);
+      return onRow(grid[i], y) * (1 - f) + onRow(grid[i + 1], y) * f + out;
+    }
+    return 0;
+  };
+  g.set(0x16202a, CODE.GLASS);
+  const win = (z0, z1, y0, y1, n, gap = 0.09) => {
+    const k0 = lod === 2 ? 1 : n;
+    for (let k = 0; k < k0; k++) {
+      const a = z0 + ((z1 - z0) * k) / k0 + (lod === 2 ? 0 : gap / 2), b = z0 + ((z1 - z0) * (k + 1)) / k0 - (lod === 2 ? 0 : gap / 2);
+      for (const s of [1, -1]) {
+        const ys = lod < 2 ? [y0, y0 * 0.65 + y1 * 0.35, y0 * 0.3 + y1 * 0.7, y1] : [y0, y1];
+        for (let q = 0; q < ys.length - 1; q++) g.quad([s * skin(a, ys[q], 0.035), ys[q], a], [s * skin(b, ys[q], 0.035), ys[q], b], [s * skin(b, ys[q + 1], 0.035), ys[q + 1], b], [s * skin(a, ys[q + 1], 0.035), ys[q + 1], a], s, 0.2, 0);
+      }
+    }
+  };
+  win(-4.3, 5.8, fb + 0.72, fb + 1.5, 9);
+  win(6.7, 11.9, fb + 0.62, fb + 1.28, 5);
+  win(-7.9, -4.6, fb + 0.62, fb + 1.25, 3);
+  // the rounded glass front of the bow saloon
+  if (lod < 2) {
+    const zs = lod === 0 ? [-10.75, -10.1, -9.4, -8.7, -8.05] : [-10.7, -9.4, -8.05];
+    for (let i = 0; i < zs.length - 1; i++) {
+      const A = zs[i] + 0.04, Bz = zs[i + 1] - 0.03;
+      const P = (z, k) => {
+        let q = 0;
+        while (q < st.length - 2 && st[q + 1][0] < z) q++;
+        const f = (z - st[q][0]) / (st[q + 1][0] - st[q][0]);
+        const w = st[q][1] + (st[q + 1][1] - st[q][1]) * f, h = st[q][2] + (st[q + 1][2] - st[q][2]) * f;
+        const a = Math.PI * k, c = Math.cos(a), s = Math.sin(a);
+        return [Math.sign(c) * Math.pow(Math.abs(c), 0.42) * (w + 0.02), hl.top(z) - 0.03 + Math.pow(s, 0.62) * (h + 0.02), z];
+      };
+      const ks = [0.1, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.9];
+      for (let k = 0; k < ks.length - 1; k++) {
+        if (k === 3 && i === zs.length - 2) continue;
+        const e = 0.008;
+        g.quad(P(A, ks[k] + e), P(Bz, ks[k] + e), P(Bz, ks[k + 1] - e), P(A, ks[k + 1] - e), 0, 0.5, -20, true);
+      }
     }
   }
-  if (lod === 0) {
-    g.set(0x2a2418, CODE.PLAIN);
-    g.beam(0, fb - 0.9 + 30 * 0.97, -L / 2 + 11, 0, fb + 4.2, -L / 2 - 10, 0.05);
-    g.beam(0, fb - 0.9 + (t.height - fb) * 0.97, -1, 0, fb - 0.9 + 30 * 0.93, -L / 2 + 11, 0.05);
-    g.beam(0, fb - 0.9 + 24 * 0.97, L / 2 - 12, 0, fb - 0.9 + (t.height - fb) * 0.9, -1, 0.05);
-    for (let z = -L / 2 + 6; z < L / 2 - 10; z += 1.6) for (const s of [1, -1]) g.lamp(CODE.BULB, s * (B / 2 - 0.3), fb + 0.15, z, 0.08);
-    flag(g, 0, fb + 2.4, L / 2 - 0.8, 1.4, 4.5);
+  // the wheelhouse over the step between the saloons
+  house(g, lod, { plan: [[0.75, -6.2, 0.55], [1.2, -5.5, 0.35], [1.32, -4.6, 0.1], [1.32, -3.0, 0]], y0: fb + 1.6, ys: fb + 1.95, yh: fb + 2.55, yr: fb + 2.62, yc: fb + 2.8, lean: 0.14, pane: 0.8, pillar: 0.07, over: 0.06, fascia: 0.05, blind: 'b' });
+  // the open after deck, the ventilators, the mast with the radar
+  rail(g, lod, [[-2.3, fb + 0.05, 13.0], [-2.25, fb + 0.05, L / 2 - 0.5], [2.25, fb + 0.05, L / 2 - 0.5], [2.3, fb + 0.05, 13.0]], 0.95, 1.1, { wires: 2 });
+  rail(g, lod, [[-1.3, hl.top(-12.6), -12.4], [-0.55, hl.top(-15), -15.0], [0, hl.top(-16.4), -16.2], [0.55, hl.top(-15), -15.0], [1.3, hl.top(-12.6), -12.4]], 0.6, 1.2);
+  if (lod < 2) {
+    g.set(0xe4e4e0, CODE.PLAIN);
+    for (const s of [-1, 1]) for (const z of [8.4, 9.9, 11.2]) g.tube([[s * 1.05, fb + 1.6, z], [s * 1.05, fb + 1.95, z], [s * 1.05, fb + 2.08, z - 0.16], [s * 1.05, fb + 2.08, z - 0.34]], [0.17, 0.17, 0.2, 0.24], lod === 0 ? 9 : 5, true);
+    g.tube([[0, fb, 13.0], [0, fb + 0.02, 13.1], [0, fb + 0.02, 14.3], [0, fb, 14.4]], [0.3, 0.75, 0.75, 0.3], lod === 0 ? 10 : 6, true);
+    for (const s of [-1, 1]) lifebuoy(g, lod, s * 2.3, fb + 0.55, 14.6);
+    g.set(0xd8d8d4, CODE.METAL);
+    g.tube([[-0.35, fb + 2.75, -3.4], [0, t.height - 0.1, -3.0], [0.35, fb + 2.75, -3.4]], 0.045, 5);
+    g.set(0xf2f1ec, CODE.PLAIN);
+    g.box(-0.75, t.height - 0.42, -3.2, 0.75, t.height - 0.3, -3.0);
   }
-  return { deck: fb - 0.9 };
-}
-
-function restaurant(g, t, lod) {
-  const L = t.length, B = t.beam;
-  const fb = 1.3;
-  hull(g, { L, B, fb, dr: t.draught, bow: 0.12, stern: 0.06, transom: 0.95, rake: 1.5, sheer: 0.2, deck: fb, band: 0.3, flare: 0.02, sections: lod ? 6 : 10, hullHex: 0x1f2a44, hullCode: CODE.PLAIN, bandHex: 0xc9a54a, bandCode: CODE.PLAIN, deckColor: 0x6a5a48 });
-  const hw = B / 2 - 0.5;
-  house(g, hw, -L / 2 + 5, L / 2 - 3, fb, fb + 0.6, fb + 3.0, fb + 3.2, { pitch: 1.8, overhang: 0.4, glassCode: CODE.WINDOW, wall: 0xe8e0cc, roof: 0x3a4a3a, bulbs: lod === 0 });
-  house(g, hw - 1.5, -L / 2 + 9, L / 2 - 8, fb + 3.2, fb + 3.6, fb + 5.6, t.height, { pitch: 1.8, overhang: 0.3, glassCode: CODE.WINDOW, wall: 0xe8e0cc, roof: 0x3a4a3a, bulbs: lod === 0 });
-  if (lod === 0) {
-    rail(g, [[-hw - 0.2, -L / 2 + 5], [-hw - 0.2, L / 2 - 3], [hw + 0.2, L / 2 - 3], [hw + 0.2, -L / 2 + 5]], fb + 3.2, 1.0, 1.6);
-    flag(g, 0, fb + 3.2, -L / 2 + 6.5, 1.0, 3.0);
+  // bow and stern foils with their struts, wider than the hull
+  g.set(0x9aa0a6, CODE.METAL);
+  if (lod < 2) for (const [z, w, y] of [[-9.0, 4.75, -1.62], [8.8, 4.2, -1.62]]) {
+    g.sheet([[[-w, y + 0.35, z - 0.5], [-w * 0.7, y, z - 0.6], [0, y, z - 0.7], [w * 0.7, y, z - 0.6], [w, y + 0.35, z - 0.5]], [[-w, y + 0.37, z + 0.4], [-w * 0.7, y + 0.03, z + 0.5], [0, y + 0.03, z + 0.55], [w * 0.7, y + 0.03, z + 0.5], [w, y + 0.37, z + 0.4]]], null, [0, y - 3, z]);
+    g.sheet([[[-w, y + 0.33, z - 0.5], [0, y - 0.05, z - 0.7], [w, y + 0.33, z - 0.5]], [[-w, y + 0.33, z + 0.4], [0, y - 0.05, z + 0.55], [w, y + 0.33, z + 0.4]]], null, [0, y + 3, z]);
+    for (const s of [-1, 1]) {
+      g.tube([[s * w * 0.96, y + 0.3, z], [s * 2.55, 0.5, z]], 0.1, 5);
+      g.tube([[s * w * 0.45, y, z], [s * 1.7, 0.2, z]], 0.1, 5);
+      // the fenders over the foil tips
+      g.tube([[s * 2.75, 0.72, z - 1.0], [s * w * 0.98, 0.62, z - 0.7], [s * w * 0.98, 0.62, z + 0.7], [s * 2.75, 0.72, z + 1.0]], 0.06, 5);
+    }
   }
+  flag(g, lod, 0, fb + 0.05, L / 2 - 0.4, 0.7, 1.7);
+  if (lod < 2) names(g, hl, -11.8, 4.4, 1.02, 1.4, lod);
+  navLights(g, lod, 1.36, fb + 2.5, -4.8, [fb + 1.7, L / 2 - 0.4], [t.height - 0.05, -3.0]);
   return { deck: fb };
 }
 
+/* ------------------------------------------------------------------------------------------------ working ships */
+
+/** Doors and rows of single windows on the face of a deckhouse, `face` f r l s. */
+function ports(g, lod, x0, x1, z0, z1, y, n, face, w = 0.6, h = 0.62) {
+  g.set(0x1e2a36, CODE.WINDOW);
+  const e = 0.03;
+  for (let k = 0; k < n; k++) {
+    const u = (k + 0.5) / n;
+    if (face === 'f' || face === 'r') {
+      const x = x0 + (x1 - x0) * u, z = face === 'f' ? z0 - e : z1 + e;
+      g.quad([x - w / 2, y, z], [x + w / 2, y, z], [x + w / 2, y + h, z], [x - w / 2, y + h, z], 0, 0, face === 'f' ? -1 : 1);
+    } else {
+      const z = z0 + (z1 - z0) * u, x = face === 'l' ? x0 - e : x1 + e;
+      g.quad([x, y, z - w / 2], [x, y, z + w / 2], [x, y + h, z + w / 2], [x, y + h, z - w / 2], face === 'l' ? -1 : 1, 0, 0);
+    }
+  }
+  void lod;
+}
+
+/** The river-sea cargo ship: a long low hull, hatches from the forecastle to the white house at the stern. */
+function cargo(g, t, lod, rng) {
+  const L = t.length, B = t.beam, H = B / 2, fb = 3.3;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.13, bp: 2.4, bq: 1.8, stern: 0.1, transom: 0.86, rake: 3.2, trake: 1.6, sheer: 1.5, sternSheer: 1.2, band: 0.3, decks: null, deckHex: 0x6a2f26, deckCode: CODE.PLAIN, bottom: 0x6e2a22, boot: 0x6e2a22, strake: 0.14, bowFlare: 0.45, flare: 0.0 });
+  // forecastle
+  g.set(0xffffff, CODE.HULL);
+  const zf = -L / 2;
+  if (lod < 2) {
+    const pts = [-H * 0.98, 0, H * 0.98];
+    void pts;
+    for (const s of [-1, 1]) for (let k = 0; k < 6; k++) {
+      const a = zf + 10 - k * 1.95, b = zf + 10 - (k + 1) * 1.95;
+      const wa = Math.max(0.05, hl.at(a, hl.top(a))), wb = Math.max(0.05, hl.at(b, hl.top(b)));
+      g.quad([s * wa, hl.top(a), a], [s * wb, hl.top(b), b], [s * (wb + 0.12), hl.top(b) + 1.0, b - 0.1], [s * (wa + 0.12), hl.top(a) + 1.0, a - 0.1], s, 0, -0.2);
+      g.quad([s * wa, hl.top(a), a], [s * wb, hl.top(b), b], [s * (wb + 0.12), hl.top(b) + 1.0, b - 0.1], [s * (wa + 0.12), hl.top(a) + 1.0, a - 0.1], -s, 0, 0.2);
+    }
+  }
+  // coamings and hatch covers with their folds
+  const zh = zf + 14, ze = L / 2 - 24, nh = 4, len = (ze - zh) / nh;
+  for (let k = 0; k < nh; k++) {
+    const a = zh + k * len + 0.9, b = zh + (k + 1) * len - 0.9;
+    g.set(0x7a3a2e, CODE.PLAIN);
+    g.box(-H + 1.5, fb - 0.1, a, H - 1.5, fb + 1.5, b, 'bt');
+    const nf = lod === 0 ? 7 : 1;
+    for (let q = 0; q < nf; q++) {
+      const c = a + ((b - a) * q) / nf, d = a + ((b - a) * (q + 1)) / nf - (lod === 0 ? 0.12 : 0);
+      g.set(0x9aa39a, CODE.PLAIN);
+      g.box(-H + 1.3, fb + 1.5, c, H - 1.3, fb + 1.95, d, 'bt');
+      g.quad([-H + 1.3, fb + 1.95, c], [0, fb + 2.15, c], [0, fb + 2.15, d], [-H + 1.3, fb + 1.95, d], 0, 1, 0);
+      g.quad([H - 1.3, fb + 1.95, c], [0, fb + 2.15, c], [0, fb + 2.15, d], [H - 1.3, fb + 1.95, d], 0, 1, 0);
+    }
+    if (lod === 0) {
+      g.set(0x7a3a2e, CODE.PLAIN);
+      for (let z = a + 1; z < b; z += 2.2) for (const s of [-1, 1]) g.box(s * (H - 1.5) - (s < 0 ? 0.16 : 0), fb, z, s * (H - 1.5) + (s > 0 ? 0.16 : 0), fb + 1.45, z + 0.12, 'b');
+    }
+  }
+  // the deckhouse: four storeys, each a little shorter, open galleries
+  const zb = L / 2 - 22;
+  const storeys = [[H - 0.7, zb, L / 2 - 3.5, fb + 0.2, 2.7], [H - 1.3, zb + 0.3, L / 2 - 7.0, fb + 2.9, 2.5], [H - 1.7, zb + 0.6, L / 2 - 9.5, fb + 5.4, 2.5]];
+  storeys.forEach(([w, a, b, y, h], k) => {
+    g.set(0xeeece4, CODE.PLAIN);
+    g.box(-w, y, a, w, y + h, b, 'b');
+    if (lod === 2) return;
+    ports(g, lod, -w, w, a, b, y + 1.15, 5, 'f');
+    for (const f of ['l', 's']) ports(g, lod, -w, w, a, b, y + 1.15, Math.round((b - a) / 2.3), f);
+    ports(g, lod, -w, w, a, b, y + 1.15, 4, 'r');
+    g.set(0xd8d6cc, CODE.PLAIN);
+    g.box(-w - 0.5, y + h - 0.08, a - 0.4, w + 0.5, y + h + 0.06, b + 1.2);
+    rail(g, lod, [[-w - 0.42, y + h + 0.06, b + 1.1], [-w - 0.42, y + h + 0.06, a - 0.3], [w + 0.42, y + h + 0.06, a - 0.3], [w + 0.42, y + h + 0.06, b + 1.1], [-w - 0.42, y + h + 0.06, b + 1.1]], 1.0, 1.9, { wires: 2, hex: 0xf4f3ee, r: 0.03 });
+    void k;
+  });
+  // the bridge with its wings
+  const yb = fb + 7.95;
+  house(g, lod, { plan: [[3.2, zb + 0.9, -0.12], [H - 2.0, zb + 1.5, -0.08], [H - 2.0, zb + 7.2, 0]], y0: yb, ys: yb + 1.0, yh: yb + 2.0, yr: yb + 2.35, yc: yb + 2.5, lean: 0, pane: 1.25, pillar: 0.12, over: 0.3, fascia: 0.14, glass: CODE.WINDOW, hex: 0xeeece4, blind: 'b' });
+  g.set(0xeeece4, CODE.PLAIN);
+  for (const s of [-1, 1]) g.box(s * (H - 1.1) - 0.95, yb, zb + 1.4, s * (H - 1.1) + 0.95, yb + 1.05, zb + 3.4, 'b');
+  // funnel with the band of the company, the lifeboat on its slip, the masts
+  g.set(0xeeece4, CODE.PLAIN);
+  g.box(-1.5, yb, L / 2 - 12.5, 1.5, yb + 2.2, L / 2 - 9.6, 'b');
+  g.set(0xffffff, CODE.BAND);
+  g.box(-1.52, yb + 0.9, L / 2 - 12.52, 1.52, yb + 1.6, L / 2 - 9.58, 'bt');
+  g.set(0x1c1d1f, CODE.PLAIN);
+  g.box(-1.5, yb + 2.2, L / 2 - 12.5, 1.5, yb + 2.6, L / 2 - 9.6, 'b');
+  g.set(0xe2571c, CODE.PLAIN);
+  g.tube([[0, fb + 3.6, L / 2 - 6.4], [0, fb + 3.4, L / 2 - 5.6], [0, fb + 2.6, L / 2 - 1.8], [0, fb + 2.4, L / 2 - 1.1]], [0.4, 1.15, 1.15, 0.4], lod === 0 ? 10 : 6, true);
+  g.set(0xd8d2be, CODE.METAL);
+  g.tube([[0, fb + 1.2, zf + 7], [0, fb + 10.2, zf + 7]], [0.2, 0.12], lod === 2 ? 3 : 6);
+  g.tube([[0, yb + 2.4, zb + 3], [0, t.height + 0.0, zb + 3.2]], [0.14, 0.08], lod === 2 ? 3 : 6);
+  if (lod < 2) {
+    g.tube([[-1.4, yb + 3.0, zb + 3.05], [1.4, yb + 3.0, zb + 3.05]], 0.07, 4);
+    g.box(-1.1, yb + 3.35, zb + 2.6, 1.1, yb + 3.5, zb + 2.85);
+    g.set(0x2c2f33, CODE.METAL);
+    for (const s of [-1, 1]) {
+      g.cyl(s * 2.2 - 0.5, fb + 1.9, zf + 6.2, 0.45, 1.0, 9, 'x');
+      const q = hl.at(zf + 5.2, 2.6);
+      g.box(s * (q + 0.1) - 0.14, 1.7, zf + 4.8, s * (q + 0.1) + 0.14, 3.1, zf + 5.7);
+      rail(g, lod, [[s * (H - 0.25), fb + 0.05, zf + 11.5], [s * (H - 0.25), fb + 0.05, zb - 0.5]], 1.0, 3, { wires: 2, hex: 0xd8d2be, r: 0.03 });
+    }
+    names(g, hl, zf + 9.5, 9, 1.9, 2.9, lod);
+  }
+  if (lod === 0) {
+    skipper(g, lod, rng, 0.8, yb + 0.02, zb + 2.2);
+    stander(g, lod, rng, CREW, -2.4, fb + 1.25, zf + 7.6, 0.4, { crew: 0xe2571c, coarse: true });
+    stander(g, lod, rng, CREW, H - 1.0, yb, zb + 2.3, 0.7, { crew: 0x1c2940, coarse: true });
+  }
+  // lights: side lights on the wings, two white ones on the masts, the stern light, deck lamps on the house
+  const s = lod === 0 ? 0.22 : 0.3;
+  g.lamp(CODE.RED, -(H - 0.15), yb + 1.25, zb + 1.6, s);
+  g.lamp(CODE.GREEN, H - 0.15, yb + 1.25, zb + 1.6, s);
+  g.lamp(CODE.WHITE, 0, fb + 10.3, zf + 7, s);
+  g.lamp(CODE.WHITE, 0, t.height - 0.2, zb + 3.2, s);
+  g.lamp(CODE.WHITE, 0, fb + 3.0, L / 2 - 0.2, s);
+  for (const q of [-1, 1]) for (const y of [fb + 2.6, fb + 5.1]) g.lamp(CODE.BULB, q * (H - 1.4), y, zb - 0.1, lod === 0 ? 0.16 : 0);
+  return { deck: fb };
+}
+
+/** The harbour tug: black hull, white house, tyres all round. */
+function tug(g, t, lod, rng) {
+  const L = t.length, B = t.beam, fb = 1.15;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.4, bp: 2.4, bq: 1.6, stern: 0.3, transom: 0.7, rake: 0.7, sheer: 0.95, sternSheer: 0.1, band: 0.22, hullHex: 0x17191c, hullCode: CODE.PLAIN, bandHex: 0xb3262a, bandCode: CODE.PLAIN, decks: [{ z0: -L / 2, z1: L / 2, y: 0.85, hex: 0x5a3a2e, code: CODE.PLAIN }], strake: 0.16, inner: 0x3a3d40 });
+  house(g, lod, { plan: [[1.2, -4.6, 0.05], [1.85, -3.9, 0.02], [1.95, -3.0, 0], [1.95, 2.6, 0]], y0: 0.85, ys: 1.65, yh: 2.15, yr: 2.75, yc: 2.85, lean: 0, pane: 1.4, pillar: 0.55, over: 0.12, fascia: 0.1, glass: CODE.WINDOW });
+  house(g, lod, { plan: [[0.85, -3.6, 0.1], [1.35, -3.0, 0.06], [1.5, -2.2, 0], [1.5, -0.4, 0]], y0: 2.8, ys: 3.35, yh: 4.1, yr: 4.25, yc: 4.38, lean: 0.02, pane: 0.8, pillar: 0.08, over: 0.18, fascia: 0.1, see: true });
+  skipper(g, lod, rng, 0, 2.8, -2.3, { height: 1.55 });
+  g.set(0xf2b705, CODE.PLAIN);
+  g.tube([[0, 2.8, 1.2], [0, 4.3, 1.25]], [0.55, 0.5], lod === 0 ? 12 : 6);
+  g.set(0x17191c, CODE.PLAIN);
+  g.tube([[0, 4.3, 1.25], [0, 4.6, 1.26]], [0.51, 0.49], lod === 0 ? 12 : 6, true);
+  g.set(0x2c2f33, CODE.METAL);
+  if (lod < 2) {
+    g.cyl(-0.5, 1.2, 4.2, 0.4, 1.0, 10, 'x');
+    g.tube([[-1.2, 0.85, 5.6], [-1.2, 1.7, 5.6], [1.2, 1.7, 5.6], [1.2, 0.85, 5.6]], 0.09, 6);
+    g.set(0xd8d8d4, CODE.METAL);
+    g.tube([[0, 4.3, -1.4], [0, 4.72, -1.4]], 0.05, 5);
+    fenders(g, lod, hl, [-3.9, -2.4, -0.8, 1.1, 3.0, 4.9, 6.8], 0.95); // (none over the name)
+    g.set(0x17181a, CODE.RUBBER);
+    g.tube([[-0.75, 1.5, -8.95], [-0.4, 1.5, -9.4], [0, 1.52, -9.6], [0.4, 1.5, -9.4], [0.75, 1.5, -8.95]], 0.2, 7);
+    stander(g, lod, rng, CREW, 1.2, 0.85, 4.8, 2.4, { crew: 0xe2571c, coarse: true });
+    names(g, hl, -7.4, 2.6, 0.62, 0.86, lod);
+  }
+  flag(g, lod, 0, hl.top(L / 2), L / 2 - 0.3, 0.6, 1.4);
+  navLights(g, lod, 1.55, 3.9, -2.0, [2.6, L / 2 - 0.3], [4.76, -1.4]);
+  return { deck: 0.85 };
+}
+
+/* --------------------------------------------------------------------------------------- ships that do not move */
+
+/** A three-masted frigate, the restaurant opposite the Strelka: dark hull, ochre gun-strake, bare yards. */
+function frigate(g, t, lod) {
+  const L = 46, B = t.beam, fb = 3.4;
+  const o = { L, B, fb, dr: 2.6, bow: 0.3, bp: 2.3, bq: 1.5, stern: 0.2, transom: 0.66, rake: 2.0, trake: 0.5, sheer: 1.5, sternSheer: 1.3, band: 0.5, hullHex: 0x2a1c14, hullCode: CODE.WOOD, bandHex: 0x2a1c14, bandCode: CODE.WOOD, flare: -0.08, bowFlare: 0.3, decks: [{ z0: -L / 2, z1: L / 2, y: 2.7, hex: 0xa98a62 }], strake: 0.12, strakeHex: 0xc89a3a, strakeCode: CODE.PLAIN, inner: 0x7a2a22, wall: 0.2 };
+  const hl = hull(g, lod, o);
+  // the ochre strake with its gun ports
+  for (const s of [1, -1]) {
+    const nq = lod === 2 ? 6 : 22;
+    for (let k = 0; k < nq; k++) {
+      const a = -L / 2 + 5 + ((L - 7) * k) / nq, b = -L / 2 + 5 + ((L - 7) * (k + 1)) / nq;
+      const P = (z, y) => [(hl.at(z, y) + 0.09) * s, y, z];
+      g.set(0xc89a3a, CODE.PLAIN);
+      for (const [u, v] of [[1.55, 1.95], [1.95, 2.35]]) g.quad(P(a, u), P(b, u), P(b, v), P(a, v), s, 0, 0);
+      if (lod === 0 && k % 2 === 0) {
+        const m = (a + b) / 2;
+        const Q = (z, y) => [(hl.at(z, y) + 0.12) * s, y, z];
+        g.set(0x1e2a36, CODE.WINDOW);
+        g.quad(Q(m - 0.38, 1.62), Q(m + 0.38, 1.62), Q(m + 0.38, 2.26), Q(m - 0.38, 2.26), s, 0, 0);
+        g.set(0x7a2a22, CODE.PLAIN);
+        g.box(Q(m, 2.3)[0] - (s < 0 ? 0.5 : 0), 2.28, m - 0.4, Q(m, 2.3)[0] + (s > 0 ? 0.5 : 0), 2.34, m + 0.4);
+      }
+    }
+  }
+  // quarterdeck with the stern windows
+  const zq = L / 2 - 9;
+  const wq = hl.at(L / 2 - 2, 4) - 0.1;
+  g.set(0x3a261a, CODE.WOOD);
+  g.box(-wq, 2.7, zq, wq, 5.2, L / 2 - 0.4, 'b');
+  g.set(0xc89a3a, CODE.PLAIN);
+  g.box(-wq - 0.1, 5.1, zq - 0.1, wq + 0.1, 5.3, L / 2 - 0.2);
+  ports(g, lod, -wq, wq, zq, L / 2 - 0.4, 3.6, 6, 'r', 0.75, 1.0);
+  ports(g, lod, -wq, wq, zq, L / 2 - 0.4, 3.6, 3, 'l', 0.8, 0.9);
+  ports(g, lod, -wq, wq, zq, L / 2 - 0.4, 3.6, 3, 's', 0.8, 0.9);
+  rail(g, lod, [[-wq, 5.3, zq], [-wq, 5.3, L / 2 - 0.5], [wq, 5.3, L / 2 - 0.5], [wq, 5.3, zq]], 0.9, 1.2, { hex: 0x3a261a });
+  // the restaurant under its awning amidships
+  g.set(0xe9e2cf, CODE.PLAIN);
+  if (lod < 2) for (const f of [1, -1]) for (const s of [-1, 1]) g.quad([0, 5.4, -8], [s * 4.4, 4.7, -8], [s * 4.4, 4.7, 8], [0, 5.4, 8], 0, f, 0);
+  // masts, yards with furled sails, stays, shrouds
+  const masts = [[-L / 2 + 10, 30], [0, 34.5], [L / 2 - 12, 25]];
+  const seg = lod === 0 ? 7 : lod === 1 ? 5 : 3;
+  for (const [z, h] of masts) {
+    g.set(0xb98a4a, CODE.WOOD);
+    g.tube([[0, 2.6, z], [0, h * 0.42, z + 0.2], [0, h, z + 0.5]], [0.36, 0.28, 0.1], seg);
+    const yards = [0.32, 0.52, 0.69, 0.84];
+    yards.forEach((f, k) => {
+      const y = h * f + 1.5, w = (h * 0.27) * (1 - k * 0.2);
+      g.set(0x3a261a, CODE.WOOD);
+      g.tube([[-w, y, z - 0.3], [0, y, z - 0.35], [w, y, z - 0.3]], [0.07, 0.16, 0.07], lod === 0 ? 6 : 3);
+      if (lod < 2) {
+        g.set(0xe6dfca, CODE.PLAIN);
+        g.tube([[-w * 0.9, y + 0.2, z - 0.3], [-w * 0.45, y + 0.24, z - 0.33], [0, y + 0.3, z - 0.35], [w * 0.45, y + 0.24, z - 0.33], [w * 0.9, y + 0.2, z - 0.3]], [0.06, 0.16, 0.2, 0.16, 0.06], lod === 0 ? 6 : 4);
+      }
+    });
+    if (lod < 2) {
+      g.set(0xb98a4a, CODE.WOOD);
+      g.box(-1.2, h * 0.42 - 0.1, z - 0.7, 1.2, h * 0.42 + 0.05, z + 0.9);
+      g.set(0x1c1813, CODE.PLAIN);
+      for (const s of [-1, 1]) {
+        const n = lod === 0 ? 5 : 3;
+        for (let k = 0; k < n; k++) g.tube([[s * (hl.at(z + k * 0.8, 3.4) + 0.2), 3.6, z + k * 0.8 + 0.2], [s * 0.9, h * 0.42, z + 0.25]], 0.028, 3);
+        for (let k = 0; k < 2; k++) g.tube([[s * (hl.at(z + 3 + k, 3.4) + 0.1), 3.6, z + 3.4 + k], [0, h * 0.86, z + 0.45]], 0.02, 3);
+        if (lod === 0) for (let q = 1; q < 12; q++) {
+          const f = q / 12, y = 3.6 + (h * 0.42 - 3.6) * f;
+          const x = (hl.at(z + 1.5, 3.4) + 0.2) * (1 - f) + 0.9 * f;
+          g.tube([[s * x, y, z + 0.2 + 0.05 * f], [s * x, y, z + (n - 1) * 0.8 * (1 - f) + 0.2]], 0.012, 3);
+        }
+      }
+    }
+    for (let k = 0; k < 6; k++) g.lamp(CODE.BULB, 0, h * (0.35 + k * 0.12), z - 0.3, lod === 0 ? 0.12 : 0);
+  }
+  g.set(0xb98a4a, CODE.WOOD);
+  g.tube([[0, 4.6, -L / 2 + 2], [0, 7.4, -L / 2 - 8]], [0.3, 0.12], seg);
+  g.set(0x1c1813, CODE.PLAIN);
+  for (const [a, b] of [[[0, 7.3, -L / 2 - 7.6], [0, 27, masts[0][0] + 0.4]], [[0, 6.4, -L / 2 - 4.5], [0, 16, masts[0][0] + 0.2]], [[0, 13, masts[0][0]], [0, 30, masts[1][0] + 0.4]], [[0, 14, masts[1][0]], [0, 22, masts[2][0] + 0.4]], [[0, 6.2, L / 2 - 1], [0, 24, masts[2][0] + 0.5]]]) g.tube([a, b], lod === 2 ? 0.05 : 0.025, 3);
+  for (const s of [-1, 1]) for (let k = 0; k < 18; k++) if (lod === 0 || k % 3 === 0) g.lamp(CODE.BULB, s * 4.4, 4.65, -7.8 + k * 0.92, lod === 0 ? 0.08 : 0);
+  flag(g, lod, 0, 5.3, L / 2 - 0.5, 1.4, 3.2);
+  navLights(g, lod, 4.4, 4.4, -8, [6.2, L / 2 - 0.4]);
+  return { deck: 2.7 };
+}
+
+/** The floating restaurant: a pontoon with a two-storey glazed pavilion. */
+function restaurant(g, t, lod, rng) {
+  const L = t.length, B = t.beam, H = B / 2;
+  g.set(0x23303a, CODE.PLAIN);
+  g.box(-H, -0.6, -L / 2, H, 0.75, L / 2, 'bt');
+  g.set(0x9c8a72, CODE.DECK);
+  g.quad([-H, 0.75, -L / 2], [H, 0.75, -L / 2], [H, 0.75, L / 2], [-H, 0.75, L / 2], 0, 1, 0);
+  g.set(0xf2f1ec, CODE.PLAIN);
+  g.box(-H - 0.05, 0.6, -L / 2 - 0.05, H + 0.05, 0.8, L / 2 + 0.05, 'bt');
+  const a = L / 2 - 2.5;
+  house(g, lod, { plan: [[H - 2.4, -a, 0], [H - 1.4, -a + 1, 0], [H - 1.4, a, 0]], y0: 0.75, ys: 1.25, yh: 3.35, yr: 3.75, lean: 0, pane: 2.1, pillar: 0.16, see: true, hex: 0xefe9da });
+  const ring = [[H - 1.6, -a - 0.8], [H - 0.5, -a + 0.5], [H - 0.5, a + 0.9]];
+  roof(g, lod, { ring: [...ring.map(([x, z]) => [x, 3.78, z]), ...ring.map(([x, z]) => [-x, 3.78, z]).reverse()], half: 3, yr: 3.78, yc: 3.8, hex: 0x9c8a72, code: CODE.DECK, fascia: 0.28, fasciaHex: 0xf2f1ec });
+  house(g, lod, { plan: [[H - 3.8, -a + 5.5, 0], [H - 2.8, -a + 6.5, 0], [H - 2.8, a - 5, 0]], y0: 3.8, ys: 4.2, yh: 6.1, yr: 6.4, yc: 7.3, lean: 0, pane: 2.0, pillar: 0.14, see: true, hex: 0xefe9da, over: 0.7, fascia: 0.22, roofHex: 0x4f6b58, fasciaHex: 0xf2f1ec });
+  let n = 1;
+  const v0 = g.p.length / 3;
+  if (lod === 0) for (const [y, w, z0, z1] of [[0.77, 2.9, -a + 2.5, a - 2], [3.82, 2.0, -a + 8, a - 7]]) {
+    g.set(0x6b5440, CODE.ROOM);
+    g.quad([-w - 1.6, y, z0 - 2.2], [w + 1.6, y, z0 - 2.2], [w + 1.6, y, z1 + 1.8], [-w - 1.6, y, z1 + 1.8], 0, 1, 0);
+    for (let z = z0; z <= z1; z += 3.4) for (const s of [-1, 1]) {
+      g.set(0xf2efe6, CODE.ROOM);
+      g.tube([[s * w, y + 0.1, z], [s * w, y + 0.72, z], [s * w, y + 0.75, z]], [0.6, 0.58, 0.58], 9, true);
+      for (let k = 0; k < 3; k++) sitter(g, lod, rng, n++, s * w + Math.sin(k * 2.1 + 1) * 0.8, y, z - Math.cos(k * 2.1 + 1) * 0.8, 0.45, { coarse: true, blanket: false, yaw: Math.PI - (k * 2.1 + 1) });
+      g.set(0xffe2b0, CODE.BULB);
+      g.tube([[s * w, y + 1.95, z], [s * w, y + 2.12, z], [s * w, y + 2.2, z]], [0.3, 0.22, 0.03], 8);
+    }
+  }
+  g.indoor(v0);
+  for (const y of [0.8, 3.8]) {
+    const w = y > 2 ? H - 0.65 : H - 0.15, b = y > 2 ? a + 0.7 : L / 2 - 0.15;
+    rail(g, lod, [[-w, y, -b], [w, y, -b], [w, y, b], [-w, y, b], [-w, y, -b]], 1.0, 2.0, { wires: 2, hex: 0xf2f2ee });
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < 40; k++) if (lod === 0 || k % 4 === 0) g.lamp(CODE.BULB, s * (H - 0.6), 3.42, -a + k * ((a * 2) / 40), lod === 0 ? 0.07 : 0);
+  flag(g, lod, 2, 7.0, -4, 0.9, 2.0);
+  navLights(g, lod, H, 1.5, -L / 2 + 1, [1.6, L / 2]);
+  return { deck: 0.75 };
+}
+
+/** A river liner of the "Владимир Ильич" kind: four white decks, rows of cabin windows, boats, a raked funnel. */
 function cruise(g, t, lod) {
-  const L = t.length, B = t.beam;
-  const fb = 3.6;
-  hull(g, { L, B, fb, dr: t.draught, bow: 0.2, stern: 0.07, transom: 0.9, rake: 4.5, sheer: 0.9, deck: fb, band: 0.8, flare: 0.03, sections: lod ? 8 : 14, hullHex: 0xf4f4f0, hullCode: CODE.PLAIN, bandHex: 0x1d3f8a, bandCode: CODE.PLAIN, deckColor: 0x8a8278 });
-  // hull windows (portholes row)
-  g.set(0x1e2a36, CODE.WINDOW);
-  for (const s of [1, -1]) g.box(s * (B / 2) - 0.03, 1.8, -L / 2 + 22, s * (B / 2) + 0.03, 2.6, L / 2 - 10, 'btfr');
-  // three decks of cabins
-  for (let k = 0; k < 3; k++) {
-    const y0 = fb + k * 2.8, hw = B / 2 - 0.4 - k * 0.4;
-    const z0 = -L / 2 + 18 + k * 3, z1 = L / 2 - 8 - k * 4;
-    g.set(0xf4f4f0, CODE.PLAIN);
-    g.box(-hw, y0, z0, hw, y0 + 2.8, z1, 'b');
+  const L = t.length, B = t.beam, H = B / 2, fb = 3.2;
+  const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.16, bp: 2.0, bq: 1.5, stern: 0.1, transom: 0.84, rake: 5.5, trake: 1.8, sheer: 1.6, sternSheer: 0.2, band: 0.4, decks: null, deckHex: 0x8a8278, deckCode: CODE.PLAIN, strake: 0.12, bowFlare: 0.45, flare: 0 });
+  if (lod < 2) {
     g.set(0x1e2a36, CODE.WINDOW);
-    for (const s of [1, -1]) g.box(s * hw - 0.03, y0 + 1.0, z0 + 0.5, s * hw + 0.03, y0 + 2.2, z1 - 0.5, 'btfr');
-    g.box(-hw + 0.5, y0 + 1.0, z0 - 0.03, hw - 0.5, y0 + 2.2, z0 + 0.03, 'btrls');
+    for (const s of [-1, 1]) for (let z = -L / 2 + 17; z < L / 2 - 8; z += 2.1) {
+      const x = s * (hl.at(z, 1.9) + 0.03);
+      g.quad([x, 1.45, z - 0.35], [x, 1.45, z + 0.35], [x, 2.2, z + 0.35], [x, 2.2, z - 0.35], s, 0, 0);
+    }
   }
-  // wheelhouse, funnel
-  g.set(0xf4f4f0, CODE.PLAIN);
-  g.box(-B / 2, fb + 8.4, -L / 2 + 22, B / 2, fb + 10.6, -L / 2 + 26, 'b');
-  g.set(0x1e2a36, CODE.GLASS);
-  g.box(-B / 2 + 0.3, fb + 9.2, -L / 2 + 21.97, B / 2 - 0.3, fb + 10.3, -L / 2 + 22.03, 'btrls');
-  g.set(0x1d3f8a, CODE.PLAIN);
-  g.box(-1.6, fb + 8.4, L / 2 - 30, 1.6, t.height, L / 2 - 24, 'b');
-  if (lod === 0) {
-    for (let z = -L / 2 + 20; z < L / 2 - 14; z += 2.0) for (const s of [1, -1]) g.lamp(CODE.BULB, s * (B / 2 - 1.3), fb + 8.5, z, 0.09);
-    flag(g, 0, fb, L / 2 - 1.5, 1.2, 4.0);
+  const decks = [[H - 0.35, -L / 2 + 15, L / 2 - 5, 0], [H - 0.6, -L / 2 + 19, L / 2 - 9, 1], [H - 0.9, -L / 2 + 23, L / 2 - 14, 2], [H - 2.6, -L / 2 + 25, L / 2 - 30, 3]];
+  for (const [w, a, b, k] of decks) {
+    const y = fb + 0.05 + k * 2.65;
+    const h = 2.55;
+    g.set(0xf2f1ec, CODE.PLAIN);
+    // rounded front
+    const plan = [[w * 0.45, a, 0.18], [w * 0.8, a + 1.6, 0.1], [w, a + 4, 0], [w, b, 0]];
+    house(g, Math.max(1, lod), { plan, y0: y, ys: y + 0.95, yh: y + 1.9, yr: y + h, lean: 0, pane: lod === 2 ? 200 : 2.3, pillar: 0.9, glass: CODE.WINDOW });
+    const e = [[w * 0.5, a - 1.2], [w * 0.86, a + 0.7], [H - 0.05 - k * 0.22, a + 3.6], [H - 0.05 - k * 0.22, b + (k === 3 ? 1 : 3.2)]];
+    roof(g, lod, { ring: [...e.map(([x, z]) => [x, y + h + 0.05, z]), ...e.map(([x, z]) => [-x, y + h + 0.05, z]).reverse()], half: 4, yr: y + h + 0.05, yc: y + h + 0.09, hex: 0xb9b2a4, code: CODE.PLAIN, fascia: 0.18, fasciaHex: 0xffffff, fasciaCode: k === 1 ? CODE.BAND : CODE.PLAIN });
+    if (k < 3) for (const s of [-1, 1]) rail(g, lod, [[s * (e[1][0] - 0.1), y + h + 0.09, e[1][1] + 0.2], [s * (e[2][0] - 0.1), y + h + 0.09, e[2][1]], [s * (e[3][0] - 0.1), y + h + 0.09, e[3][1] - 0.1]], 1.0, 3.2, { wires: 2, hex: 0xf4f3ee, r: 0.03 });
+    if (k < 3) rail(g, lod, [[-e[3][0] + 0.1, y + h + 0.09, e[3][1] - 0.1], [e[3][0] - 0.1, y + h + 0.09, e[3][1] - 0.1]], 1.0, 3, { wires: 2, hex: 0xf4f3ee, r: 0.03 });
+    for (const s of [-1, 1]) for (let z = a + 5; z < b; z += lod === 0 ? 4.6 : 14) g.lamp(CODE.BULB, s * (w + 0.1), y + 2.3, z, lod === 0 ? 0.1 : 0);
   }
-  navLights(g, B / 2, fb + 9.8, -L / 2 + 24, fb + 3, L / 2 - 1.5, [t.height - 0.2, -L / 2 + 24]);
+  // wheelhouse, funnel, boats, mast
+  const yt = fb + 4 * 2.65 + 0.1;
+  g.set(0xffffff, CODE.BAND);
+  g.box(-2.0, yt, 16, 2.0, yt + 1.35, 21, 'b');
+  g.set(0xf2f1ec, CODE.PLAIN);
+  g.box(-2.05, yt + 0.5, 15.95, 2.05, yt + 0.85, 21.05, 'bt');
+  if (lod < 2) {
+    for (const s of [-1, 1]) for (const z of [-12, 0, 12, 24]) {
+      g.set(0xe2571c, CODE.PLAIN);
+      g.tube([[s * (H - 1.5), yt - 1.75, z - 3.2], [s * (H - 1.5), yt - 1.8, z - 2.4], [s * (H - 1.5), yt - 1.8, z + 2.4], [s * (H - 1.5), yt - 1.75, z + 3.2]], [0.15, 0.75, 0.75, 0.15], lod === 0 ? 9 : 5);
+      g.set(0xd8d8d4, CODE.METAL);
+      for (const d of [-2, 2]) g.tube([[s * (H - 2.6), yt - 2.5, z + d], [s * (H - 2.4), yt - 0.7, z + d], [s * (H - 1.4), yt - 0.6, z + d]], 0.08, 4);
+    }
+    g.set(0xd8d8d4, CODE.METAL);
+    g.tube([[0, yt, -L / 2 + 31], [0, t.height, -L / 2 + 32]], [0.16, 0.08], 5);
+    names(g, hl, -L / 2 + 13, 11, 2.2, 3.2, lod);
+  }
+  flag(g, lod, 0, hl.top(L / 2) + 0.05, L / 2 - 0.5, 1.4, 3.4);
+  navLights(g, lod, H - 1.2, yt - 1.0, -L / 2 + 26, [5, L / 2 - 0.5], [t.height - 0.1, -L / 2 + 32]);
   return { deck: fb };
 }
 
-function pontoon(g, t, lod) {
-  // a landing pontoon (street.md 7.4): a dark steel float, a deck, rails, a canvas tent with the ticket window
-  const L = t.length, B = t.beam;
-  g.set(0x2a2e33, CODE.PLAIN);
-  g.box(-B / 2, -0.5, -L / 2, B / 2, 0.45, L / 2, 'b');
-  g.set(0x6a5a4a, CODE.DECK);
-  g.box(-B / 2 + 0.05, 0.45, -L / 2 + 0.05, B / 2 - 0.05, 0.5, L / 2 - 0.05, 'b');
-  // fenders on the water side (+X)
-  g.set(0x141414, CODE.RUBBER);
-  for (let z = -L / 2 + 1.5; z < L / 2; z += 3) g.cyl(B / 2 + 0.12, 0.05, z, 0.22, 0.15, 8, 'x', true);
-  // tent: posts and a pitched canvas roof (CLOTH: instance accent)
-  const z0 = -L / 2 + 3, z1 = L / 2 - 3;
-  g.set(0xd8d8d4, CODE.METAL);
-  for (const z of [z0, (z0 + z1) / 2, z1]) for (const x of [-B / 2 + 0.3, B / 2 - 0.3]) g.beam(x, 0.5, z, x, 2.5, z, 0.07);
-  g.set(0xffffff, CODE.CLOTH);
-  g.prismZ([-B / 2 + 0.1, 2.45, 0, 3.0, B / 2 - 0.1, 2.45, B / 2 - 0.1, 2.3, -B / 2 + 0.1, 2.3], z0 - 0.4, z1 + 0.4, true);
-  // the kiosk with its window on the bank side
-  g.set(0xe8e2d0, CODE.PLAIN);
-  g.box(-B / 2 + 0.2, 0.5, z0 + 0.4, -B / 2 + 1.6, 2.3, z0 + 2.2, 'b');
+/* ---------------------------------------------------------------------------------------------- the landings */
+
+/** A ticket kiosk with its window, a price board and a striped blind. */
+function kiosk(g, lod, x, y, z) {
+  const w = 1.0, d = 0.75, h = 2.15;
+  g.set(0xf0ece0, CODE.PLAIN);
+  g.box(x - d, y, z - w, x + d, y + h, z + w, 'b');
+  g.set(0xffffff, CODE.BAND);
+  g.box(x - d - 0.12, y + h, z - w - 0.12, x + d + 0.12, y + h + 0.16, z + w + 0.12);
+  if (lod === 2) return;
   g.set(0x1e2a36, CODE.WINDOW);
-  g.box(-B / 2 + 1.58, 1.2, z0 + 0.7, -B / 2 + 1.62, 1.9, z0 + 1.9, 'btfrl');
-  if (lod === 0) {
-    rail(g, [[B / 2 - 0.1, -L / 2 + 0.2], [-B / 2 + 0.1, -L / 2 + 0.2], [-B / 2 + 0.1, L / 2 - 0.2], [B / 2 - 0.1, L / 2 - 0.2]], 0.5, 1.0, 1.4, 0x3a3e44);
-    // a bench under the tent
-    bench(g, -B / 2 + 0.3, -B / 2 + 0.75, (z0 + z1) / 2 + 1.5, 0.5, 0.95);
-    for (let z = z0; z <= z1; z += 1.2) g.lamp(CODE.BULB, B / 2 - 0.3, 2.35, z, 0.07);
+  g.quad([x + d + 0.01, y + 1.0, z - 0.6], [x + d + 0.01, y + 1.0, z + 0.35], [x + d + 0.01, y + 1.75, z + 0.35], [x + d + 0.01, y + 1.75, z - 0.6], 1, 0, 0);
+  g.quad([x - 0.5, y + 1.0, z - w - 0.01], [x + 0.5, y + 1.0, z - w - 0.01], [x + 0.5, y + 1.75, z - w - 0.01], [x - 0.5, y + 1.75, z - w - 0.01], 0, 0, -1);
+  g.set(0xd8d2c4, CODE.WOOD);
+  g.box(x + d, y + 0.93, z - 0.7, x + d + 0.22, y + 0.98, z + 0.45);
+  // blind of the livery colour with white stripes
+  for (let k = 0; k < 6; k++) {
+    g.set(k % 2 ? 0xf4f3ee : 0xffffff, k % 2 ? CODE.PLAIN : CODE.CLOTH);
+    const a = z - 0.8 + k * 0.23, b = a + 0.23;
+    for (const f of [1, -1]) g.quad([x + d, y + 2.05, a], [x + d, y + 2.05, b], [x + d + 0.55, y + 1.8, b], [x + d + 0.55, y + 1.8, a], 0.3 * f, f, 0);
   }
-  return { deck: 0.5 };
+  // price boards
+  g.set(0x1d3f8a, CODE.PLAIN);
+  g.box(x + d, y + 1.0, z + 0.5, x + d + 0.03, y + 1.85, z + 0.92);
+  g.set(0xf4f3ee, CODE.PLAIN);
+  for (let k = 0; k < 5; k++) g.box(x + d + 0.03, y + 1.1 + k * 0.14, z + 0.55, x + d + 0.035, y + 1.17 + k * 0.14, z + 0.87 - (k % 2) * 0.1, 'b');
 }
 
-function stage(g, t, lod) {
-  // the bigger Neva floating stage: a steel float, a deck house with a long roof
-  const L = t.length, B = t.beam;
-  g.set(0x30353a, CODE.PLAIN);
-  g.box(-B / 2, -0.7, -L / 2, B / 2, 0.75, L / 2, 'b');
-  g.set(0x6a5a4a, CODE.DECK);
-  g.box(-B / 2 + 0.05, 0.75, -L / 2 + 0.05, B / 2 - 0.05, 0.8, L / 2 - 0.05, 'b');
-  g.set(0x141414, CODE.RUBBER);
-  for (let z = -L / 2 + 1.5; z < L / 2; z += 3) g.cyl(B / 2 + 0.14, 0.3, z, 0.26, 0.18, 8, 'x', true);
-  g.set(0xe8e2d0, CODE.PLAIN);
-  g.box(-B / 2 + 0.3, 0.8, -L / 2 + 4, -B / 2 + 2.6, 3.2, L / 2 - 4, 'b');
-  g.set(0x1e2a36, CODE.WINDOW);
-  g.box(-B / 2 + 2.58, 1.6, -L / 2 + 5, -B / 2 + 2.62, 2.7, L / 2 - 5, 'btfrl');
-  g.set(0xffffff, CODE.CLOTH);
-  g.prismZ([-B / 2, 3.2, B / 2 - 0.2, 3.5, B / 2 - 0.2, 3.35, -B / 2, 3.05], -L / 2 + 2, L / 2 - 2, true);
-  g.set(0xd8d8d4, CODE.METAL);
-  for (let z = -L / 2 + 2.5; z < L / 2 - 2; z += 4) g.beam(B / 2 - 0.4, 0.8, z, B / 2 - 0.4, 3.4, z, 0.08);
-  if (lod === 0) {
-    rail(g, [[B / 2 - 0.1, -L / 2 + 0.2], [-B / 2 + 0.1, -L / 2 + 0.2]], 0.8, 1.0, 1.4, 0x3a3e44);
-    rail(g, [[-B / 2 + 0.1, L / 2 - 0.2], [B / 2 - 0.1, L / 2 - 0.2]], 0.8, 1.0, 1.4, 0x3a3e44);
-    for (let z = -L / 2 + 2.5; z <= L / 2 - 2.5; z += 1.5) g.lamp(CODE.BULB, B / 2 - 0.4, 3.25, z, 0.08);
+/** An easel board with the routes, facing the shore. */
+function board(g, x, y, z, hex) {
+  for (const s of [-1, 1]) {
+    g.set(hex, CODE.PLAIN);
+    g.quad([x + s * 0.2, y, z - 0.32], [x + s * 0.2, y, z + 0.32], [x, y + 1.1, z + 0.32], [x, y + 1.1, z - 0.32], s, 0.2, 0);
+    g.set(0xf4f3ee, CODE.PLAIN);
+    for (let k = 0; k < 5; k++) {
+      const f = 0.2 + k * 0.14, x0 = x + s * (0.2 * (1 - f) + 0.012), x1 = x + s * (0.2 * (1 - f - 0.07) + 0.012);
+      g.quad([x0, y + f * 1.1, z - 0.25], [x0, y + f * 1.1, z + 0.22 - (k % 3) * 0.08], [x1, y + (f + 0.07) * 1.1, z + 0.22 - (k % 3) * 0.08], [x1, y + (f + 0.07) * 1.1, z - 0.25], s, 0.2, 0);
+    }
   }
-  return { deck: 0.8 };
 }
 
-const BUILDERS = {
-  fontanka: canalFontanka,
-  moika: canalMoika,
-  launch,
-  runabout,
-  rib,
-  taxi,
-  neva: nevaShip,
-  banquet,
-  meteor,
-  cargo,
-  tug,
-  frigate,
-  restaurant,
-  cruise,
-  pontoon,
-  stage,
-};
+/**
+ * A landing pontoon: a steel box with a planked deck 0.55 above the water, rails towards the shore and at the ends,
+ * bollards and tyres at the water side (+X), a ticket kiosk, a board, flags, people waiting.
+ */
+function pontoon(g, t, lod, rng) {
+  const L = t.length, B = t.beam, H = B / 2, y = 0.55;
+  const big = L > 12, stage = L > 20;
+  g.set(0x2a3138, CODE.PLAIN);
+  g.box(-H, -0.35, -L / 2, H, y - 0.05, L / 2, 'bt');
+  g.set(0x9a8468, CODE.DECK);
+  g.quad([-H, y, -L / 2], [H, y, -L / 2], [H, y, L / 2], [-H, y, L / 2], 0, 1, 0);
+  g.set(0xffffff, CODE.BAND);
+  g.box(-H - 0.03, y - 0.16, -L / 2 - 0.03, H + 0.03, y, L / 2 + 0.03, 'bt');
+  if (lod < 2) {
+    g.set(0x17181a, CODE.RUBBER);
+    for (let z = -L / 2 + 1.2; z <= L / 2 - 1; z += (L - 2.4) / Math.round((L - 2.4) / 2.4)) if (lod === 0) g.torus(H + 0.09, 0.22, z, 0.24, 0.09, 'x', 12, 6);
+    else g.cyl(H, 0.22, z, 0.32, 0.14, 7, 'x');
+    g.set(0x2c2f33, CODE.METAL);
+    for (const z of [-L / 2 + 0.7, 0, L / 2 - 0.7]) {
+      g.cyl(H - 0.22, y, z, 0.07, 0.3, 7);
+      g.cyl(H - 0.22, y + 0.26, z, 0.11, 0.06, 7);
+    }
+  }
+  // the granite step of the descent meets the shore side: in the middle, or towards the stern end (fairway.js)
+  const gap = stage ? 1.7 : 2.2;
+  const R = { wires: 1, hex: 0x3a3f44 };
+  rail(g, lod, [[-H + 0.08, y, -gap], [-H + 0.08, y, -L / 2 + 0.08], [H - 0.55, y, -L / 2 + 0.08]], 1.0, 1.3, R);
+  if (stage) rail(g, lod, [[-H + 0.08, y, gap], [-H + 0.08, y, L / 2 - 0.08], [H - 0.55, y, L / 2 - 0.08]], 1.0, 1.3, R);
+  else rail(g, lod, [[-H + 0.5, y, L / 2 - 0.08], [H - 0.55, y, L / 2 - 0.08]], 1.0, 1.3, R);
+  let n = 1;
+  if (stage) {
+    // the landing stage of the Neva: a long glazed waiting room under a deep roof
+    house(g, lod, { plan: [[1.7, -8.2, 0], [1.7, 5.0, 0]], y0: y, ys: y + 0.7, yh: y + 2.0, yr: y + 2.35, lean: 0, pane: 1.7, pillar: 0.1, see: true, hex: 0xefeade });
+    const e = [[2.75, -10.2], [2.75, 9.6]];
+    roof(g, lod, { ring: [...e.map(([x, z]) => [x, y + 2.45, z]), ...e.map(([x, z]) => [-x, y + 2.45, z]).reverse()], half: 2, yr: y + 2.45, yc: y + 2.8, hex: 0xffffff, code: CODE.BAND, fascia: 0.24, fasciaHex: 0xf4f3ee });
+    g.set(0xe6e6e0, CODE.METAL);
+    if (lod < 2) for (const z of [-9.8, -4.5, 0.6, 5.2, 9.2]) for (const s of [-1, 1]) g.tube([[s * 2.45, y, z], [s * 2.45, y + 2.3, z]], 0.05, 6);
+    const v0 = g.p.length / 3;
+    for (let z = -7; z < 4; z += 1.9) for (const s of [-1, 1]) {
+      if (lod === 0) sitter(g, lod, rng, n, s * 1.15, y, z, 0.45, { coarse: true, blanket: false, yaw: (s * Math.PI) / 2 });
+      n++;
+    }
+    g.indoor(v0);
+    kiosk(g, lod, -0.6, y, 7.2);
+    for (let k = 0; k < 22; k++) for (const s of [-1, 1]) if (lod === 0 || k % 3 === 0) g.lamp(CODE.BULB, s * 2.6, y + 2.15, -9.9 + k * 0.92, lod === 0 ? 0.07 : 0);
+  } else {
+    kiosk(g, lod, -H + 0.95, y, -L / 2 + 1.35);
+    // a light awning on posts over the queue
+    const z0 = -L / 2 + 2.75, z1 = big ? 2.6 : 2.0;
+    const w = H - 0.35, yr = y + 2.35;
+    const e = [[w, z0], [w, z1]];
+    roof(g, lod, { ring: [...e.map(([x, z]) => [x - 0.15, yr, z]), ...e.map(([x, z]) => [-x - 0.15, yr, z]).reverse()], half: 2, yr, yc: yr + 0.32, hex: 0xffffff, code: CODE.CLOTH, fascia: 0.16, fasciaHex: 0xf4f3ee });
+    g.set(0xe6e6e0, CODE.METAL);
+    if (lod < 2) for (const z of [z0 + 0.15, (z0 + z1) / 2, z1 - 0.15]) for (const s of [-1, 1]) g.tube([[s * (w - 0.1) - 0.15, y, z], [s * (w - 0.1) - 0.15, yr - 0.1, z]], 0.035, 5);
+    for (let k = 0; k < 14; k++) for (const s of [-1, 1]) if ((lod === 0 || k % 3 === 0) && z0 + 0.3 + k * 0.7 < z1) g.lamp(CODE.BULB, s * (w - 0.05) - 0.15, yr - 0.2, z0 + 0.3 + k * 0.7, lod === 0 ? 0.06 : 0);
+    if (lod < 2 && big) bench(g, lod, -H + 0.3, -H + 1.9, z0 + 0.9, y);
+  }
+  if (lod < 2) {
+    board(g, H - 0.7, y, L / 2 - 1.2, 0xb3262a);
+    if (big) board(g, H - 0.8, y, -L / 2 + 3.4, 0x1d6a4a);
+    for (const s of stage ? [-1, 1] : [-1]) lifebuoy(g, lod, -H + 0.03, y + 0.6, stage ? s * (L / 2 - 1.2) : -gap - 0.35);
+  }
+  // flags of the company and of the country
+  flag(g, lod, -H + 0.12, y, L / 2 - 0.15, 0.55, 3.0);
+  flag(g, lod, -H + 0.12, y, -L / 2 + 0.15, 0.5, 2.9, 0x1d3f8a);
+  // people waiting: a queue at the kiosk, others along the edge looking at the water
+  const q = stage ? 16 : big ? 11 : 6;
+  for (let k = 0; k < q; k++) {
+    const own2 = own(500 + n, 0, 0);
+    let x, z, a;
+    if (k < q * 0.4) {
+      x = (stage ? 1.05 : -H + 2.05) + k * 0.07 + own2.range(-0.1, 0.1);
+      z = stage ? 7.0 - k * 0.66 : -L / 2 + 1.5 + k * 0.66;
+      if (stage) x = Math.max(x, k > 1 ? 2.0 : 0);
+      a = (stage ? Math.PI : 0) + own2.range(-0.4, 0.4);
+    } else if (stage) {
+      x = own2.range(1.95, H - 0.4) * (own2.chance(0.75) ? 1 : -1);
+      z = own2.range(-9.5, 4.5);
+      a = own2.range(-3, 3);
+    } else {
+      x = own2.range(big ? -0.2 : 0.1, H - 0.45);
+      z = own2.range(-L / 2 + 3.6, L / 2 - 2.2);
+      a = own2.range(-2.6, 2.6);
+    }
+    stander(g, lod, rng, n++, x, y, z, a, { coarse: lod > 0 });
+  }
+  g.lamp(CODE.WHITE, H - 0.2, y + 1.0, -L / 2 + 0.2, lod === 0 ? 0.1 : 0);
+  return { deck: y };
+}
+
+const BUILDERS = { fontanka, moika, launch, runabout, rib, taxi, sup, neva, banquet, meteor, cargo, tug, frigate, restaurant, cruise, pontoon, pontoonS: pontoon, stage: pontoon };
+
+/** Levels of detail of every model. */
+export const LEVELS = 3;
 
 /**
  * @typedef {Object} VesselModel
- * @property {Float32Array} position @property {Float32Array} normal @property {Float32Array} color
- * @property {Float32Array} uv @property {Float32Array} aux @property {number} triangles
+ * @property {Float32Array} position @property {Int8Array} normal four per vertex, normalised @property {Uint8Array} color
+ *   four per vertex, the square root of the linear colour @property {Uint16Array} uv normalised @property {Uint16Array} aux
+ *   (code, number of the passenger) @property {Uint32Array} index @property {number} triangles
  * @property {Float32Array} lights `[x, y, z, kind]` per lamp (0 red, 1 green, 2 white, 3 warm bulb)
- * @property {number} deck deck height of the passengers
+ * @property {Object|null} glass the same for the see-through panes (level 0)
+ * @property {number} deck height of the deck of the passengers
  * @property {number[]|null} ride where a rider sits `[x, eye y, z]` (local), or null
- * @property {number} seats passengers drawn (seat numbers 1..seats)
+ * @property {number} seats passengers drawn (numbers 1..seats) @property {number} rideSeat whose place the rider takes
  */
 
 /**
  * Build the model of a vessel type at a level of detail.
  * @param {import('./types.js').VesselType} t
- * @param {number} lod 0 close, 1 far
+ * @param {number} lod 0 close, 1 middle, 2 far
  * @returns {VesselModel}
  */
 export function buildModel(t, lod = 0) {
-  const g = new Soup();
-  const rng = new Rng(seedFrom('boat-model', t.id));
   const fn = BUILDERS[t.id];
   if (!fn) throw new Error(`no model for vessel type ${t.id}`);
-  const info = fn(g, t, lod, rng) || {};
+  const g = new Soup();
+  boatId = t.id;
+  const info = fn(g, t, lod, new Rng(seedFrom('boat-model', t.id))) || {};
   const out = g.pack();
-  // count seats actually placed
+  const sum = new Map();
   let seats = 0;
-  for (let i = 1; i < out.aux.length; i += 2) if (out.aux[i - 1] === CODE.PERSON && out.aux[i] < 999) seats = Math.max(seats, out.aux[i]);
+  for (let v = 0; v < out.aux.length / 2; v++) {
+    const n = out.aux[v * 2 + 1];
+    if (!n || n >= CREW) continue;
+    seats = Math.max(seats, n);
+    if (!info.ride) continue;
+    const e = sum.get(n) || [0, 0, 0];
+    e[0] += out.position[v * 3];
+    e[1] += out.position[v * 3 + 2];
+    e[2]++;
+    sum.set(n, e);
+  }
   // the passenger whose place a rider takes (hidden while the player rides)
   let rideSeat = 0;
-  if (info.ride) {
-    const sum = new Map();
-    for (let v = 0; v < out.aux.length / 2; v++) {
-      if (out.aux[v * 2] !== CODE.PERSON || out.aux[v * 2 + 1] >= 999) continue;
-      const k = out.aux[v * 2 + 1];
-      const e = sum.get(k) || [0, 0, 0];
-      e[0] += out.position[v * 3];
-      e[1] += out.position[v * 3 + 2];
-      e[2]++;
-      sum.set(k, e);
-    }
-    let bd = Infinity;
-    for (const [k, e] of sum) {
-      const d = Math.hypot(e[0] / e[2] - info.ride[0], e[1] / e[2] - info.ride[2]);
-      if (d < bd) (bd = d), (rideSeat = k);
-    }
-    if (bd > 0.45) rideSeat = 0;
+  let bd = 0.6;
+  if (info.ride) for (const [n, e] of sum) {
+    const d = Math.hypot(e[0] / e[2] - info.ride[0], e[1] / e[2] - info.ride[2]);
+    if (d < bd) (bd = d), (rideSeat = n);
   }
-  return { ...out, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
+  return { ...out, glass: g.glass && lod === 0 ? g.glass.pack() : null, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
 }

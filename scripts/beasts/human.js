@@ -12,12 +12,12 @@ import { headFrame } from './face.js';
 
 /**
  * `f`: `lips` (how full), `mouth` (how wide), `noseWide`, `noseLong`, `eyeLong`, `eyeHigh`, `slant` (how far the outer
- * corner stands above the inner one), `cheeks`, `jaw`, `brow`, `smile`, `ears` (size, 0 = none), `earUp`, `earOut`,
+ * corner stands above the inner one), `cheeks`, `jaw`, `brow`, `browIn` (its inner end lifted: a calm look), `smile`, `ears` (size, 0 = none), `earUp`, `earOut`,
  * `earFront` (how far forward they sit),
  * `cosmetic` (the painted lines of the Egyptians in low relief: brows and the tails of the eyes).
  */
 export function humanFace(C, H, face, o = {}) {
-  const f = { lips: 1, mouth: 1, noseWide: 1, noseLong: 1, eyeLong: 1, eyeHigh: 1, slant: 0, cheeks: 1, jaw: 1, brow: 1, smile: 0, ears: 1, earUp: 0, earOut: 0, earFront: 0, cosmetic: 0, ...(o.human || {}) };
+  const f = { lips: 1, mouth: 1, noseWide: 1, noseLong: 1, eyeLong: 1, eyeHigh: 1, slant: 0, cheeks: 1, jaw: 1, brow: 1, browIn: 0, smile: 0, ears: 1, earUp: 0, earOut: 0, earFront: 0, cosmetic: 0, ...(o.human || {}) };
   const { hs, at, ax, r } = headFrame(H);
   const E = (x, y, z, rx, ry, rz, k, more) => C.ell(at(x, y, z), r(rx, ry, rz), { ax, k: k * hs, ...more });
   const sec = (st) => st.map((q) => [q[0], ...q.slice(1).map((v) => v * hs)]);
@@ -83,10 +83,10 @@ export function humanFace(C, H, face, o = {}) {
     furrow(arc(-lo - 0.08, 0.05, 0.75), [0.05, 0.035, 0.05], -0.014);
     // the brow
     const br = f.brow;
-    L([[s * 0.13, 0.2, 1.0], [s * 0.4, 0.33, 0.97], [s * 0.72, 0.26, 0.74], [s * 0.88, 0.1, 0.5]], [[0, 0.07 * br], [1, 0.085 * br], [2, 0.07 * br], [3, 0.04]], 0.18);
+    L([[s * 0.13, 0.2 + f.browIn, 1.0], [s * 0.4, 0.33 + f.browIn * 0.3, 0.97], [s * 0.72, 0.26, 0.74], [s * 0.88, 0.1, 0.5]], [[0, 0.07 * br], [1, 0.085 * br], [2, 0.07 * br], [3, 0.04]], 0.18);
     if (f.cosmetic) {
       const c = 0.032 * f.cosmetic;
-      line([[s * 0.14, 0.24, 1.1], [s * 0.38, 0.35, 1.06], [s * 0.66, 0.33, 0.88], [s * 0.93, 0.2, 0.52]], [[0, c * 1.2, c], [1, c * 1.7, c], [2, c * 1.5, c], [3, c, c * 0.8]], 0.02, 0, { x: ax[1], n: 5 });
+      line([[s * 0.17, 0.24 + f.browIn, 1.1], [s * 0.38, 0.35 + f.browIn * 0.3, 1.06], [s * 0.66, 0.35, 0.88], [s * 0.93, 0.24, 0.52]], [[0, c * 1.2, c], [1, c * 1.7, c], [2, c * 1.5, c], [3, c, c * 0.8]], 0.02, 0, { x: ax[1], n: 5 });
       const e = P(0.97);
       line([e, [s * 0.86, 0.02 + sl, 0.66], [s * 0.98, 0.02 + sl, 0.42]], [[0, c, c * 0.7], [2, c * 1.4, c * 0.8]], 0.02, 0, { x: ax[1], n: 5 });
     }

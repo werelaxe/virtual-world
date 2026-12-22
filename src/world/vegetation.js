@@ -184,10 +184,10 @@ export default {
     this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
     this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
     this.baskets = new Baskets({ parent: this.root, shared: this.shared });
-    this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null });
+    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
+    this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null, env: ctx.env, season: this.groundSeason });
     this.works.setDistance(settings.get('vegetation.worksDistance'));
     this.works.setShadows(settings.get('vegetation.shadows'));
-    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land) : null;
     // every vegetation draw (main and shadow passes) lands in the trees' frame counter: stats().lastFrame
     const counted = (mesh, per) => {
       const c = this.trees.counter;

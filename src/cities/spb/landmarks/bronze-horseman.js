@@ -12,7 +12,7 @@
  * Latin text on the horse's left (the Senate side) and the Russian one on its right (the Admiralty side).
  */
 import { falconet } from '../../../world/landmark/ext/equestrian/falconet.js';
-import { thunderStone, topAt, INSCR } from '../../../world/landmark/ext/equestrian/thunder-stone.js';
+import { thunderStone, topAt, INSCR, CRACKS } from '../../../world/landmark/ext/equestrian/thunder-stone.js';
 
 export const meta = {
   id: 'bronze-horseman',
@@ -28,18 +28,18 @@ export const meta = {
   studio: { detail: [0, 7.8, -0.5, 9, 60, 4] },
 };
 
-/** Where the hind hooves stand (the origin of the group). */
-const GROUP = -0.55;
+/** The origin of the group along the axis: the hind hooves stand 0.7 and 1.3 m behind it. */
+const GROUP = 0.55;
 
 /** The letters on one flank, big words with small ones after them; `side` 1 = the Senate side. */
 function inscription(g, k, side, lines) {
   const mat = k.mat(k.KIND.bronze, '#46483C');
   g.push().rotY(side * 90).at(-side * INSCR.z, INSCR.y, INSCR.x(INSCR.y) + 0.022).rotX((-INSCR.lean * 180) / Math.PI);
-  let y = 0.36;
+  let y = 0.34;
   for (const [big, small, h, x, w, w2] of lines) {
-    if (big) g.text({ text: big, h, w, x: x + w / 2, y, z: 0, mat, font: 'serif', bold: true, spacing: 0.1, align: 'center' });
-    if (small) g.text({ text: small, h: h * 0.62, w: w2, x: x + w + (big ? 0.2 : 0) + w2 / 2, y, z: 0, mat, font: 'serif', bold: true, spacing: 0.1, align: 'center' });
-    y -= 0.42;
+    if (big) g.text({ text: big, h, w, x: x + w / 2, y, z: 0, mat, font: 'serif', bold: true, spacing: 0.08, align: 'center' });
+    if (small) g.text({ text: small, h: h * 0.64, w: w2, x: x + w + (big ? 0.18 : 0) + w2 / 2, y, z: 0, mat, font: 'serif', bold: true, spacing: 0.08, align: 'center' });
+    y -= 0.33;
   }
   g.pop();
 }
@@ -47,9 +47,33 @@ function inscription(g, k, side, lines) {
 /** The granite: calm planes, the hollows and the foot a little darker. */
 function stone(g, k) {
   const C = thunderStone();
-  g.mat(k.mat(k.KIND.stone, '#9C938B')).flood(0.85);
-  const cell = g.near ? 0.145 : g.mid ? 0.42 : 1.1;
-  C.emit(g, { cell, ao: g.near ? 0.9 : 1.2, finish: false, paint: g.far ? null : (p, n, cav) => g.ao(1 - 0.55 * cav * cav - 0.12 * Math.max(0, 0.6 - p[1])) });
+  g.mat(k.mat(k.KIND.stone, '#A89D94')).flood(0.85);
+  const cell = g.near ? 0.15 : g.mid ? 0.42 : 1.1;
+  C.emit(g, { cell, eps: cell * 0.62, ao: g.near ? 0.9 : 1.2, finish: false, paint: g.far ? null : (p, n, cav) => g.ao(1 - 0.55 * cav * cav - 0.12 * Math.max(0, 0.6 - p[1])) });
+  g.ao(1);
+  if (g.near) for (const [side, w, pts] of CRACKS) crack(g, k, C, side, w, pts);
+}
+
+/** A thin joint in the granite: a dark ribbon on the surface, tapering at its ends. */
+function crack(g, k, C, side, w, pts) {
+  g.mat(k.mat(k.KIND.stone, '#3A3431')).ao(0.35);
+  const line = [];
+  for (let i = 0; i + 1 < pts.length; i++) for (let j = 0; j < 6; j++) line.push([0, 1].map((q) => pts[i][q] + ((pts[i + 1][q] - pts[i][q]) * j) / 6));
+  line.push(pts[pts.length - 1]);
+  const P = line.map(([z, y]) => {
+    let lo = 0.1, hi = 4.6;
+    for (let it = 0; it < 24; it++) { const m = (lo + hi) / 2; if (C.at(side * m, y, z) < 0) lo = m; else hi = m; }
+    return [side * lo, y, z];
+  });
+  let prev = null;
+  P.forEach((p, i) => {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], N = C.normal(p, 0.1);
+    const t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], c = [t[1] * N[2] - t[2] * N[1], t[2] * N[0] - t[0] * N[2], t[0] * N[1] - t[1] * N[0]];
+    const l = Math.hypot(...c) || 1, e = w * (0.35 + 0.65 * Math.sin((Math.PI * (i + 0.6)) / (P.length + 0.2)));
+    const v = [-1, 1].map((q) => g.vert(p[0] + (c[0] / l) * e * q + N[0] * 0.014, p[1] + (c[1] / l) * e * q + N[1] * 0.014, p[2] + (c[2] / l) * e * q + N[2] * 0.014, N[0], N[1], N[2]));
+    if (prev) { g.tri(prev[0], prev[1], v[1]); g.tri(prev[0], v[1], v[0]); }
+    prev = v;
+  });
   g.ao(1);
 }
 
@@ -57,10 +81,11 @@ export function build(k, env) {
   const g = k.geo(env);
   stone(g, k);
   if (g.near) {
-    inscription(g, k, 1, [['PETRO', 'PRIMO', 0.29, -1.0, 1.12, 0.78], ['CATHARINA', 'SECUNDA', 0.29, -1.62, 2.02, 1.12], ['', 'MDCCLXXXII', 0.29, -0.72, 0, 1.44]]);
-    inscription(g, k, -1, [['ПЕТРУ', 'ПЕРЬВОМУ', 0.29, -1.22, 1.12, 1.2], ['ЕКАТЕРИНА', 'ВТОРАЯ', 0.29, -1.62, 2.02, 1.02], ['', 'ЛѢТА 1782', 0.29, -0.66, 0, 1.32]]);
+    inscription(g, k, 1, [['PETRO', 'PRIMO', 0.23, -0.8, 0.92, 0.62], ['CATHARINA', 'SECUNDA', 0.23, -1.4, 1.74, 0.9], ['', 'MDCCLXXXII', 0.25, -0.55, 0, 1.36]]);
+    inscription(g, k, -1, [['ПЕТРУ', 'ПЕРЬВОМУ', 0.23, -1.1, 0.96, 0.94], ['ЕКАТЕРИНА', 'ВТОРАЯ', 0.23, -1.4, 1.76, 0.82], ['', 'ЛѢТА 1782·', 0.25, -0.75, 0, 1.36]]);
   }
-  g.mat(k.mat(k.KIND.patina, '#3F4A40')).flood(1.3); // dark bronze, greener in the folds
+  if (env.rockOnly) return g;
+  g.mat(k.mat(k.KIND.patina, '#5E645C')).flood(1.3); // dark bronze, greener in the folds
   const y = topAt(GROUP) - 0.02;
   g.push().at(0, y, GROUP);
   falconet(g, { ground: (z) => topAt(z + GROUP) - 0.02 - y });

@@ -76,7 +76,7 @@ export function fairwayInput(net, places, toWorld, o = {}) {
   const moored = [];
   if (places.meteor && TYPES.meteor) {
     const w = toWorld(places.meteor.pier[0], places.meteor.pier[1]);
-    moored.push({ type: TYPES.meteor, x: w.x, z: w.z, label: 'Метеор', water: places.meteor.water, key: 'meteor-pier' });
+    moored.push({ type: TYPES.meteor, x: w.x, z: w.z, label: 'Метеор', water: places.meteor.water, key: 'meteor-pier', gap: places.meteor.gap });
   }
   for (const m of places.moored || []) {
     const t = TYPES[m.type];

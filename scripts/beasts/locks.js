@@ -13,8 +13,10 @@
  * band from the ears round the jaw), `volume` (how far the mane stands off, 1), and the habits of the hair, factors
  * about 1: `lockSize` (width), `lockLong` (length), `lockThick`, `wave` (how far the locks swing), `curl` (how far the
  * tips hook), `strands` (depth of the grooves), `fall` (how soon the hair of the head turns down), `hairline` (how far
- * back it starts, head units), `tuck` (0..1: how closely the last row lies on the skin), `clear` (units kept bare round the
- * forearms of a standing beast), `seed`.
+ * back it starts, head units), `browBare` (no hair over the forehead in front of this line, head units towards the
+ * nose), `tuck` (0..1: how closely the last row lies on the skin), `clear` (units kept bare round the
+ * forearms of a standing beast), `core: 'short'` (the hair adds its bulk to the head and the throat only), `edge` (`[back,
+ * flank, breast]`: the stations of the trunk the full mane reaches down to, `[6, 6.7, 6]`), `seed`.
  */
 import { TAU, DEG, add, sub, madd, mv, dot, norm, cross, smooth, mix, prng, noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 
@@ -32,7 +34,7 @@ function core(C, S, H, o, style) {
   C.ell(at(0, 0.16, -0.42), [1.24 * hs * mix(1, k, 0.7), 1.12 * hs * mix(1, k, 0.6), 1.12 * hs], { ax, k: blend });
   C.ell(at(0, -0.62 - 0.4 * drop, -0.3), [1.16 * hs * mix(1, k, 0.7), 0.95 * hs, 0.98 * hs], { ax, k: blend });
   // the neck, the shoulders and the breast
-  const rows = style === 'short' ? [[9, 0.09, 0.05, 0.1], [8, 0.055, 0.025, 0.08], [7.3, 0.0, 0.0, 0.03]] : [[9, 0.12, 0.08, 0.13], [8, 0.115, 0.07, 0.15], [7, 0.085, 0.05, 0.135], [6, 0.045, 0.03, 0.08], [5.4, 0.0, 0.0, 0.02]];
+  const rows = style === 'short' || o.core === 'short' ? [[9, 0.09, 0.05, 0.1], [8, 0.055, 0.025, 0.08], [7.3, 0.0, 0.0, 0.03]] : [[9, 0.12, 0.08, 0.13], [8, 0.115, 0.07, 0.15], [7, 0.085, 0.05, 0.135], [6, 0.045, 0.03, 0.08], [5.4, 0.0, 0.0, 0.02]];
   const pts = [], st = [], x = [];
   rows.forEach(([i, dw, du, dl], q) => {
     const f = S.trunk.frame(i);
@@ -102,6 +104,10 @@ export function pressMane(C, S, H, o = {}) {
 
   // the bare parts of a standing beast that the mane hangs next to: the forelegs from the elbow down, the ball
   const bare = (p) => {
+    if (o.browBare !== undefined) {
+      const q = local(p);
+      if (q[2] > o.browBare && q[1] > 0.3 && Math.abs(q[0]) < 0.85) return true;
+    }
     if (S.pose !== 'stand') return false;
     if (p[1] < 0.4 * u) return true;
     if (S.ball && Math.hypot(...sub(p, S.ball.c)) < S.ball.r * 1.35) return true;
@@ -140,7 +146,8 @@ export function pressMane(C, S, H, o = {}) {
     const f = S.trunk.frame(best);
     const cs = dot(norm(sub(p, f.p)), f.U); // 1 on the back, -1 on the breast
     if (style === 'short') return best > mix(8.4, 7.6, smooth(0.5, -0.8, cs));
-    const lim = mix(mix(6.0, 6.7, smooth(0.8, 0.1, cs)), 6.0, smooth(-0.1, -0.8, cs));
+    const e = o.edge || [6.0, 6.7, 6.0];
+    const lim = mix(mix(e[0], e[1], smooth(0.8, 0.1, cs)), e[2], smooth(-0.1, -0.8, cs));
     void n;
     return best >= lim - (o.reach || 0);
   };

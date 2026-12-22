@@ -156,11 +156,11 @@ export function cloth(g, F, C, G, o) {
     const inn = (i) => [inner[i].map((p, c) => madd(p, nor[i][c], -th)), inner[i].map(() => 0.8)];
     const [q1, d1] = inn(m), [q0, d0] = inn(0), half = (a) => a.map((e) => e.slice(0, K + 1));
     grid(g, F, [q0, ...half(rows), q1], { closed: false, flip: sgn < 0, cav: [d0, ...half(cav), d1] });
-    return { outer, nor, n: K, m };
+    return { outer, nor, n: K, m, flip: sgn < 0 };
   }
   const [h1, c1] = close(m), [h0, c0] = close(0);
   grid(g, F, [h0, ...rows, h1], { closed: true, flip: sgn < 0, cav: [c0, ...cav, c1] });
-  return { outer, nor, n: K, m };
+  return { outer, nor, n: K, m, flip: sgn < 0 };
 }
 
 /**
@@ -234,7 +234,7 @@ export function furMesh(g, F, C, P, dir, l, w, th, o = {}) {
 
 /**
  * A strap along the way points `path` (metres): laid on the clay (`o.free`: as given), `w` wide, `th` thick, its edges
- * rounded, a groove along the middle when `o.groove`. Returns its points.
+ * rounded, a groove along the middle when `o.groove`; `o.sink` 0..1 the part at its end that goes down into the clay. Returns its points.
  */
 export function strap(g, F, C, path, w, th, o = {}) {
   const n = o.n || (g.near ? Math.max(8, 5 * path.length) : 2 * path.length);
@@ -246,8 +246,9 @@ export function strap(g, F, C, path, w, th, o = {}) {
       nr.push(o.up || [0, 1, 0]);
     } else {
       const q = C.snap(p, o.off || 0, 4);
-      pts.push(q);
       nr.push(C.normal(q, Math.max(0.01, w * 0.5)));
+      const e = o.sink ? smooth(1 - o.sink, 1, i / n) : 0;
+      pts.push(e ? madd(q, nr[i], -4 * th * e) : q);
     }
   }
   const rows = [], cav = [];

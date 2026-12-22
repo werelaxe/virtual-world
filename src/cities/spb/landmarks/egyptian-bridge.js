@@ -3,16 +3,18 @@
  * by P. Sokolov from the chain bridge that fell in 1905; the bridge of today is of 1954–1955. Dossier:
  * docs/style/landmarks.md §4.5, docs/style/street.md §8.3.
  *
- * The bridges layer draws the steel span, the railing with Egyptian motifs and the granite pedestals
- * `POST.PED_SPHINX` (3.0 × 1.3 m, 1.25 m high); this model lays the sphinxes on those pedestals, stands the four
- * obelisk lamps of 1955 behind them and replaces no OSM building.
+ * The bridges layer draws the steel span, the railing with Egyptian motifs and the core of the granite pedestals
+ * (`POST.PED_SPHINX`, 3.0 × 1.3 m, 1.25 m high, with a plinth and a cornice like the other bridges'); this model puts
+ * its own skin round the core, the plain block of three rough stones with open joints of the photograph, lays the
+ * sphinxes on it, stands the four obelisk lamps of 1955 behind them and replaces no OSM building.
  *
  * Pedestals: the anchors `ctx.world.bridges.anchors('sphinx')` as `buildBridges` computes them from the bake
  * (tests/south-west-bridges.test.js fails if they move). The bake knows this bridge only as a narrow deck, so its
  * pedestals stand 7 to 20 m off the four OSM sculpture nodes «Сфинкс» at the true corners; the sphinxes follow
  * the pedestals, and the generic statues of the OSM nodes are cleared.
  *
- * Look: cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a grey-green, `#4F5E55`, matte) with
+ * Look: cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a dull grey-green: `#545E5A`, which the
+ * patina kind turns to the measured colour, matte) with
  * gilded head-dresses. The sphinx is carved offline (scripts/beasts/sphinx.js, recipe `egyptian-bridge`, after a
  * photograph; landmark/sculpt.js) in two parts, the iron and the gold: a lion's body lying with the forelegs
  * stretched, the breast and the classical face of a woman, a plain hood of the body's iron that falls to the back and
@@ -32,9 +34,10 @@
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, sidesOf, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, sidesOf } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { sphinx } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import ironFar from './beasts/egyptian-bridge.far.js';
 import goldFar from './beasts/egyptian-bridge-gold.far.js';
 
@@ -50,6 +53,8 @@ const PED = { top: 1.25, along: 3.0, across: 1.3 };
 /** Sphinx length, rump to forepaws (`ext/south-west/beasts.js` `sphinx`: the tip of the crest at 0.8 l), sized to
  * fill the 3 m top of the pedestal. */
 const L = 2.8;
+/** The skin of a pedestal: how far it stands out over the core, how far it goes into the ground, the joints. */
+const SKIN = { out: 0.025, sink: 0.06, stones: [0.96, 1.02, 1.07], joint: 0.012 };
 /** The iron plate under a sphinx [E]. */
 const PLATE = { w: 1.18, d: 2.9, h: 0.06 };
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Сфинкс» (NE, NW, SE, SW). */
@@ -94,7 +99,7 @@ export const meta = {
     ...obelisks().map((o) => ({ x: o.x, z: o.z, r: 0.9, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 1.5, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 0.75 },
+  flood: { color: '#FFE4C0', strength: 0.75, axes: true },
   studio: { detail: [35.0, 2.1, 16.0, 5, 70, 8] },
 };
 
@@ -110,7 +115,6 @@ function obelisk(g, M) {
   g.box({ w: OB.block, d: OB.block, h: y1 - 0.1, open: 'b' });
   if (!g.far) g.box({ w: OB.block + 0.08, d: OB.block + 0.08, h: 0.1, y: y1 - 0.1 });
   g.mat(M.iron);
-  g.flood(0.6);
   if (!g.far) g.box({ w: OB.w0 + 0.14, d: OB.w0 + 0.14, h: OB.plinth, y: y1, open: 'b' });
   // the needle: four flat faces square to the bridge (`cyl` with four sides has its flats on the axes)
   g.push().at(0, y2, 0);
@@ -158,36 +162,59 @@ function obelisk(g, M) {
   }
 }
 
+/** The pedestal as the photograph shows it, its top on y = 0: three stones one behind the other, no plinth, no cornice. */
+function pedestal(g, granite, dark) {
+  const w = PED.across + 2 * SKIN.out, d = PED.along + 2 * SKIN.out, h = PED.top + SKIN.sink;
+  g.mat(granite);
+  if (!g.near) {
+    g.box({ w, d, h: h + 0.004, y: -h, open: 'b' });
+    return;
+  }
+  const sum = SKIN.stones.reduce((a, b) => a + b, 0), clear = d - SKIN.joint * (SKIN.stones.length - 1);
+  let z = -d / 2;
+  for (const q of SKIN.stones) {
+    const l = (q / sum) * clear;
+    g.push().at(0, 0, z + l / 2);
+    g.box({ w, d: l, h: h + 0.004, y: -h, open: 'b' });
+    g.pop();
+    z += l + SKIN.joint;
+  }
+  // the depth of the joints
+  g.mat(dark).box({ w: w - 0.016, d: d - 0.1, h: h - 0.004, y: -h, open: 'bt' });
+}
+
 export const sculpts = (q) => sculptFiles(['egyptian-bridge', 'egyptian-bridge-gold'], q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env);
   // dark cast iron, matte like the monument bronzes, so that the modelling reads against the light
-  const iron = k.mat(k.KIND.patina, '#4F5E55'), gold = k.M.gold;
-  const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
+  // (the floodlight weights are low: at night these stand in the light of the street lamps, not in a spotlight)
+  const iron = k.mat(k.KIND.patina, '#545E5A', { flood: 0.7 }), gold = { ...k.M.gold, aux: 100 };
+  const granite = k.mat(k.KIND.stone, '#978B88', { flood: 0.2 }), dark = k.mat(k.KIND.stone, '#4E4644', { flood: 0.1 });
   for (const p of PEDESTALS) {
     const f = frameOf(p, C, 'out');
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
-    if (env.studio) g.with(() => studioPedestal(g, granite, PED));
+    pedestal(g, granite, dark);
+    const from = g.nv;
     g.mat(iron);
     // the cast-iron lion body, the woman's face and the plain head-cloth; lappets, diadem and crest gilded
     // the flat iron plate it is cast on
     if (!g.far) g.box({ w: PLATE.w, d: PLATE.d, h: PLATE.h, open: 'b' });
     g.push().at(0, g.far ? 0 : PLATE.h, 0.04 * L - 0.03);
-    g.flood(0.6);
     if (drawSculpt(g, env, 'egyptian-bridge', { far: ironFar, height: 1.9 })) {
-      g.flood(1);
       g.mat(gold);
       drawSculpt(g, env, 'egyptian-bridge-gold', { far: goldFar, height: 1.9 });
     } else sphinx(g, { l: L, dress: gold, detail: 'medium', tail: Math.sign(f.x * Math.cos((f.ry * Math.PI) / 180) - f.z * Math.sin((f.ry * Math.PI) / 180)) || 1 });
-    g.flood(1);
     g.pop();
     g.pop();
+    ownLight(g, from);
   }
   const M = { granite, iron, gold, glass: k.M.lamp };
   for (const o of obelisks()) {
     g.push().at(o.x, 0, o.z).rotY(o.ry);
+    const from = g.nv;
     obelisk(g, M);
+    ownLight(g, from);
     g.pop();
   }
   return g;

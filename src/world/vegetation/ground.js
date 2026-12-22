@@ -20,7 +20,7 @@ const JUNE = lawnColor(172);
 
 /**
  * @param {import('three').Material} land
- * @returns {{update: (day: number) => void, uniforms: Object}}
+ * @returns {{update: (day: number) => void, extend: (material: import('three').Material) => Object, uniforms: Object}}
  */
 export function applyGroundSeason(land) {
   const uniforms = {
@@ -29,7 +29,7 @@ export function applyGroundSeason(land) {
     uVegBeds: { value: 1 },
   };
   const lawnMats = `vegMat == ${MAT.GRASS} || vegMat == ${MAT.FOREST} || vegMat == ${MAT.WORN}`;
-  extendMaterial(land, {
+  const extension = {
     id: 'vegetation-ground',
     uniforms,
     vertexHeader: 'attribute vec4 aGround;\nuniform vec3 uVegLawnTint;',
@@ -84,12 +84,17 @@ uniform float uSnow;
         }
       }`,
     },
-  });
+  };
+  extendMaterial(land, extension);
   const june = new Color().setRGB(JUNE[0] / 255, JUNE[1] / 255, JUNE[2] / 255).convertSRGBToLinear();
   const c = new Color();
   let last = NaN;
   return {
     uniforms,
+    /** Give another ground material the same season (the gravel round the fountains, gardenworks.js). */
+    extend(material) {
+      return extendMaterial(material, extension);
+    },
     update(day) {
       const d = Math.round(day * 2) / 2;
       if (d === last) return;

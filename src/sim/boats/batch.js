@@ -1,23 +1,21 @@
 /**
- * `BoatBatch`: every vessel, landing pontoon and moored ship of the boats system in ONE draw call (a
- * three.js `BatchedMesh` holding both levels of detail of every type of models.js), plus one `Points` draw
- * for the navigation lights and lit windows seen from afar at night.
+ * `BoatBatch`: every vessel, landing pontoon and moored ship of the boats system in ONE draw call (a three.js
+ * `BatchedMesh` holding the three levels of detail of every type of models.js), one more for the see-through panes of
+ * the boats close by, and one `Points` draw for the navigation lights and bulbs seen from afar at night.
  *
  * The four floats of an instance's batching colour carry its look, decoded in the vertex shader:
- * `x` hull colour (sRGB 0xRRGGBB as a float), `y` band and canvas colour, `z` name index + 64 · seed,
- * `w` = light bits + 16 · hidden seat + occupancy (fraction). Light bits: 1 navigation lights on, 2 saloon
- * lit, 4 festoon bulbs on. Passengers whose seat hash is above the occupancy are collapsed (not drawn), so a
- * boat is as full as the simulation says with one model.
+ * `x` hull colour (sRGB 0xRRGGBB as a float), `y` band and canvas colour, `z` name index + 64 · seed, `w` = bits + 16 ·
+ * hidden seat + occupancy (fraction). Passengers whose hash is above the occupancy are collapsed, so a boat is as full
+ * as the simulation says with one model; what they wear is picked by the hash of their number and the boat's seed.
  *
  * ```js
- * const batch = new BoatBatch(ctx, models);           // models: { typeId: [lod0, lod1] } from models.js
+ * const batch = new BoatBatch(ctx, models);           // models: { typeId: [lod0, lod1, lod2] } from models.js
  * const id = batch.add('fontanka');                   // instance id
  * batch.set(id, x, y, z, yaw, pitch, roll, look);     // every frame for moving boats
  * batch.setLod(id, 1); batch.setVisible(id, false); batch.remove(id);
- * batch.flush();                                      // once per frame, after the updates
  * ```
- * The material is a MeshStandardMaterial extended through core/shader.js: sun, shadows, fog, tone mapping
- * and the sky reflection apply as to the city.
+ * The material is a MeshStandardMaterial extended through core/shader.js: sun, shadows, fog, tone mapping and the sky
+ * reflection apply as to the city. The shadow of a close boat is drawn from its middle level.
  */
 import {
   BatchedMesh,
@@ -31,6 +29,7 @@ import {
   Quaternion,
   Vector3,
   CanvasTexture,
+  DoubleSide,
   LinearFilter,
   LinearMipmapLinearFilter,
   Points,
@@ -40,10 +39,15 @@ import {
   Sphere,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
-import { CODE } from './models.js';
+import { CODE, CREW, PERSON_FROM } from './kit.js';
 
-/** Light bits of an instance look (`w`). */
-export const BITS = Object.freeze({ NAV: 1, SALOON: 2, BULBS: 4 });
+/** Bits of an instance look (`w`): lights on, lamps of the saloon, festoon bulbs, blankets given out. */
+export const BITS = Object.freeze({ NAV: 1, SALOON: 2, BULBS: 4, COLD: 8 });
+
+/** Instances with see-through panes at one time. */
+const GLASS_MAX = 64;
+
+const is = (code) => `abs(aux.x - ${code}.0) < 0.5`;
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec2 aux;
@@ -53,6 +57,7 @@ varying float vBCode;
 varying vec2 vBUv;
 varying vec4 vBData;
 varying vec3 vBLocal;
+varying vec2 vBWho;
 vec3 vbUnpack(float f) {
   float h = floor(f + 0.5);
   float r = floor(h / 65536.0);
@@ -78,17 +83,53 @@ const BEGIN_VERTEX = /* glsl */ `
 vec3 transformed = vec3(position);
 {
   vec4 bd = vbData();
-  float code = aux.x;
   float seed = floor(bd.z / 64.0);
-  if (abs(code - ${CODE.FLAG}.0) < 0.5) {
+  if (${is(CODE.FLAG)} || ${is(CODE.SIGNAL)}) {
     float u = buv.x;
-    transformed.x += sin(uTime * 6.5 + u * 5.5 + seed) * 0.09 * u + sin(uTime * 11.0 + u * 9.0) * 0.025 * u;
+    transformed.x += sin(uTime * 6.5 - u * 5.5 + seed) * 0.09 * u + sin(uTime * 11.0 - u * 9.0) * 0.025 * u;
     transformed.y -= u * u * 0.06;
   }
-  if (abs(code - ${CODE.PERSON}.0) < 0.5 && aux.y < 998.5) {
+  if (aux.x > ${PERSON_FROM - 0.5} && aux.y < ${CREW - 0.5}) {
     float occ = fract(bd.w);
     float hidden = floor(floor(bd.w) / 16.0);
-    if (vbHash(aux.y, seed) > occ || abs(aux.y - hidden) < 0.5) transformed = vec3(0.0, -30.0, 0.0);
+    bool gone = vbHash(aux.y, seed) > occ || abs(aux.y - hidden) < 0.5;
+    if (${is(CODE.BLANKET)}) gone = gone || mod(floor(bd.w / 8.0), 2.0) < 0.5 || vbHash(aux.y + 7.0, seed) > 0.55;
+    if (gone) transformed = vec3(0.0, -30.0, 0.0);
+  }
+}
+`;
+
+const v3 = (hex) => {
+  const f = (c) => {
+    c /= 255;
+    return (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).toFixed(4);
+  };
+  return `vec3(${f((hex >> 16) & 255)}, ${f((hex >> 8) & 255)}, ${f(hex & 255)})`;
+};
+/** What people wear on the water: light summer things, denim, windbreakers (life.md 8.1, 3.4). */
+const TOPS = [0xe6e2d8, 0x2b3547, 0x6f7f92, 0xb9a88e, 0x8c2f33, 0x3c4a3a, 0xc9ccd0, 0x1f2124, 0x4f78a8, 0xc48a3a, 0x7d6b86, 0xd9c7b8];
+const LEGS = [0x2f3f58, 0x23262b, 0x8b8272, 0x46566e, 0x5c5348, 0xb8ad98];
+const HAIRS = [0x2a1d14, 0x4a3323, 0x7a5a38, 0xb08d5a, 0x17130f, 0x8d8880];
+
+const COLOR_VERTEX = /* glsl */ `
+vColor = vec4(color.rgb * color.rgb, 1.0);
+{
+  vec4 bd = vbData();
+  float seed = floor(bd.z / 64.0);
+  vBData = bd; vBCode = aux.x; vBUv = buv; vBLocal = position;
+  // y: inside a lit saloon
+  vBWho = vec2(vbHash(aux.y + 3.0, seed), (buv.x > 0.995 && buv.y > 0.995 && (aux.x < 0.5 || aux.x > 11.5) && !(${is(CODE.BLANKET)})) ? 1.0 : 0.0);
+  if (${is(CODE.HULL)} || ${is(CODE.NAME)}) vColor.rgb = vbUnpack(bd.x);
+  if (${is(CODE.BAND)} || ${is(CODE.CLOTH)}) vColor.rgb *= vbUnpack(bd.y);
+  if (${is(CODE.TOP)}) {
+    const vec3 P[${TOPS.length}] = vec3[${TOPS.length}](${TOPS.map(v3).join(', ')});
+    vColor.rgb *= P[int(vbHash(aux.y, seed + 11.0) * ${TOPS.length - 0.01})];
+  } else if (${is(CODE.LEGS)}) {
+    const vec3 P[${LEGS.length}] = vec3[${LEGS.length}](${LEGS.map(v3).join(', ')});
+    vColor.rgb *= P[int(vbHash(aux.y, seed + 23.0) * ${LEGS.length - 0.01})];
+  } else if (${is(CODE.HAIR)}) {
+    const vec3 P[${HAIRS.length}] = vec3[${HAIRS.length}](${HAIRS.map(v3).join(', ')});
+    vColor.rgb *= P[int(vbHash(aux.y, seed + 37.0) * ${HAIRS.length - 0.01})];
   }
 }
 `;
@@ -102,6 +143,7 @@ varying float vBCode;
 varying vec2 vBUv;
 varying vec4 vBData;
 varying vec3 vBLocal;
+varying vec2 vBWho;
 float vbBit(float bits, float b) { return mod(floor(bits / b), 2.0); }
 float vbHashF(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
@@ -111,88 +153,115 @@ float vbRough = 0.6;
 float vbMetal = 0.0;
 vec3 vbEmit = vec3(0.0);
 {
-  float code = vBCode;
+  float code = floor(vBCode + 0.5);
   float bits = mod(floor(vBData.w), 16.0);
   float nav = vbBit(bits, 1.0);
   float saloon = vbBit(bits, 2.0);
   float bulbs = vbBit(bits, 4.0);
   float night = uNight;
+  float dusk = smoothstep(0.12, 0.5, night);
   if (code < 0.5) {
-    vbRough = 0.6;
+    vbRough = 0.55;
   } else if (code < 1.5) {
-    vbRough = 0.32;
+    // painted sides: glossy, a little weed and rust where the water laps
+    vbRough = 0.3;
+    float low = 1.0 - smoothstep(0.1, 0.5, vBLocal.y);
+    float n = vbHashF(floor(vBLocal.zy * vec2(3.0, 14.0)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.7, 0.6), low * (0.3 + 0.35 * n));
   } else if (code < 2.5) {
-    vbRough = 0.38;
+    vbRough = 0.34;
   } else if (code < 3.5) {
     // glazing: dark and glossy by day; the saloon glows warm when lit
     diffuseColor.rgb = vec3(0.03, 0.045, 0.06);
     vbRough = 0.08;
     vbMetal = 0.1;
-    float lit = saloon * smoothstep(0.15, 0.6, night);
-    vbEmit += vec3(1.0, 0.72, 0.42) * lit * 0.9;
+    float lit = saloon * dusk;
+    vbEmit += vec3(1.0, 0.72, 0.42) * lit * 0.55;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35, 0.28, 0.2), lit * 0.5);
   } else if (code < 6.5) {
     // navigation lights
     vec3 lc = code < 4.5 ? vec3(1.0, 0.05, 0.03) : code < 5.5 ? vec3(0.05, 1.0, 0.25) : vec3(1.0, 0.95, 0.85);
     diffuseColor.rgb = lc * 0.35;
     vbRough = 0.2;
-    vbEmit += lc * nav * (0.25 + 9.0 * smoothstep(0.05, 0.5, night));
+    vbEmit += lc * nav * 9.0 * smoothstep(0.05, 0.5, night);
   } else if (code < 7.5) {
     // the name on the bows, Cyrillic capitals from the atlas
     float idx = mod(vBData.z, 64.0);
-    vec2 uv = vec2(vBUv.x, (idx + 0.1 + vBUv.y * 0.8) / 32.0);
+    vec2 uv = vec2(vBUv.x, (idx + 0.9 - vBUv.y * 0.8) / 32.0);
     float m = texture2D(uBoatNames, vec2(uv.x, 1.0 - uv.y)).r;
     vec3 hullC = diffuseColor.rgb;
     float lum = dot(hullC, vec3(0.3, 0.59, 0.11));
-    vec3 ink = lum > 0.35 ? vec3(0.012, 0.025, 0.08) : vec3(0.9, 0.86, 0.72);
+    vec3 ink = lum > 0.25 ? vec3(0.012, 0.025, 0.08) : vec3(0.9, 0.86, 0.72);
     diffuseColor.rgb = mix(hullC, ink, m);
-    vbRough = 0.35;
+    vbRough = 0.32;
   } else if (code < 8.5) {
     // Russian tricolour
     float v = vBUv.y;
-    diffuseColor.rgb = v > 0.6667 ? vec3(0.92) : v > 0.3333 ? vec3(0.0, 0.07, 0.42) : vec3(0.62, 0.02, 0.03);
-    vbRough = 0.8;
+    diffuseColor.rgb = v > 0.6667 ? vec3(0.86) : v > 0.3333 ? vec3(0.0, 0.07, 0.42) : vec3(0.62, 0.02, 0.03);
+    vbRough = 0.85;
   } else if (code < 9.5) {
-    // windows of moored ships and kiosks: some panes lit in the evening
+    // windows of big ships and kiosks: some lit in the evening
     diffuseColor.rgb = vec3(0.035, 0.04, 0.05);
     vbRough = 0.1;
     vbMetal = 0.1;
-    vec2 cell = floor(vBLocal.xz * vec2(0.9, 0.9)) + floor(vBLocal.y * 0.5) * 7.0;
-    float on = step(0.3, vbHashF(cell + vBData.z));
-    float lit = on * smoothstep(0.2, 0.6, night);
-    vbEmit += vec3(1.0, 0.74, 0.45) * lit * 1.1;
+    vec2 cell = floor(vBLocal.xz * vec2(0.45, 0.45)) + floor(vBLocal.y * 0.4) * 7.0;
+    float on = step(0.45, vbHashF(cell + floor(vBData.z / 64.0)));
+    vbEmit += vec3(1.0, 0.74, 0.45) * on * dusk * 0.7;
   } else if (code < 10.5) {
     vbRough = 0.85;
   } else if (code < 11.5) {
-    // festoon bulbs
+    // festoon bulbs and the lamps of the saloon
     diffuseColor.rgb = vec3(0.6, 0.55, 0.45);
     vbRough = 0.3;
-    vbEmit += vec3(1.0, 0.72, 0.38) * bulbs * smoothstep(0.1, 0.5, night) * 5.0;
+    vbEmit += vec3(1.0, 0.72, 0.38) * max(bulbs, vBWho.y * saloon) * dusk * 5.0;
   } else if (code < 12.5) {
     vbRough = 0.32;
-    vbMetal = 0.75;
+    vbMetal = 0.6;
   } else if (code < 13.5) {
-    vbRough = 0.42;
+    // varnished wood with its grain
+    vbRough = 0.34;
+    float gr = vbHashF(vec2(floor(vBLocal.x * 90.0) + floor(vBLocal.y * 70.0), floor(vBLocal.z * 0.9)));
+    diffuseColor.rgb *= 0.86 + 0.24 * gr;
   } else if (code < 14.5) {
     vbRough = 0.88;
   } else if (code < 15.5) {
     vbRough = 0.92;
   } else if (code < 16.5) {
-    vbRough = 0.78;
     // planks
-    float pl = fract(vBLocal.x * 7.0);
-    diffuseColor.rgb *= 0.88 + 0.12 * smoothstep(0.0, 0.08, pl) * smoothstep(1.0, 0.92, pl);
+    vbRough = 0.78;
+    float pl = vBLocal.x * 8.0;
+    float w = max(fwidth(pl), 0.001);
+    float edge = smoothstep(0.0, 0.07 + w, fract(pl)) * smoothstep(0.0, 0.07 + w, 1.0 - fract(pl));
+    float tone = vbHashF(vec2(floor(pl), floor(vBLocal.z * 0.45 + floor(pl) * 0.37)));
+    float seen = 1.0 - smoothstep(0.25, 0.8, w);
+    diffuseColor.rgb *= mix(0.93, (0.72 + 0.28 * edge) * (0.88 + 0.22 * tone), seen);
+  } else if (code < 24.5) {
+    vbRough = code < 20.5 ? 0.6 : 0.86;
   } else {
-    vbRough = 0.7;
+    // blankets: red tartan or plain fleece
+    vbRough = 0.95;
+    if (vBWho.x < 0.55) {
+      vec2 q = vBUv * vec2(9.0, 9.0);
+      float a = step(0.55, fract(q.x)), b = step(0.55, fract(q.y));
+      vec3 c = mix(vec3(0.42, 0.025, 0.03), vec3(0.03, 0.035, 0.05), (a + b) * 0.36);
+      float th = step(0.93, fract(q.x + 0.3)) + step(0.93, fract(q.y + 0.3));
+      float far = smoothstep(0.3, 1.2, max(fwidth(q.x), fwidth(q.y)));
+      diffuseColor.rgb = mix(mix(c, vec3(0.6, 0.55, 0.35), min(th, 1.0) * 0.6), vec3(0.27, 0.03, 0.035), far);
+    } else diffuseColor.rgb = vBWho.x < 0.78 ? vec3(0.27, 0.27, 0.28) : vec3(0.09, 0.14, 0.24);
   }
+  // under the lamps: the inside of a lit saloon, the deck under a string of bulbs
+  if (vBWho.y > 0.5) vbEmit += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * saloon * dusk * 0.85;
+  else if (code > 12.5 && code < 14.5 || code > 15.5) vbEmit += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * bulbs * dusk * 0.16;
   if (code > 0.5 && code < 2.5 || code > 15.5 && code < 16.5) vbRough *= 1.0 - 0.45 * uWetness;
 }
 `;
 
-/** Linear components of an sRGB hex for the CPU side. */
-function packHex(hex) {
-  return hex & 0xffffff;
-}
+/** Sky sheen of a pane: a fresnel term that does not depend on an environment map. */
+const SHEEN = /* glsl */ `
+  vec3 vv = normalize(vViewPosition);
+  float fr = pow(1.0 - clamp(abs(dot(normal, vv)), 0.0, 1.0), 3.0);
+  float day = 1.0 - smoothstep(0.2, 0.8, uNight);
+`;
 
 /**
  * Name atlas: one row of 512 x 64 per name, white text on black (shader reads red).
@@ -248,6 +317,19 @@ class Look {
   }
 }
 
+function geometryOf(m) {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(m.position, 3));
+  g.setAttribute('normal', new BufferAttribute(m.normal, 4, true));
+  g.setAttribute('color', new BufferAttribute(m.color, 4, true));
+  g.setAttribute('buv', new BufferAttribute(m.uv, 2, true));
+  g.setAttribute('aux', new BufferAttribute(m.aux, 2));
+  g.setIndex(new BufferAttribute(m.index, 1));
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  return g;
+}
+
 /**
  * @typedef {Object} BoatLook
  * @property {number} hull sRGB hex @property {number} band sRGB hex @property {number} name index 0..31
@@ -265,7 +347,14 @@ export class BoatBatch {
     this.ctx = ctx;
     const capacity = opts.capacity || 400;
     let verts = 0;
-    for (const id in models) for (const m of models[id]) verts += m.position.length / 3;
+    let index = 0;
+    let gv = 0;
+    let gi = 0;
+    for (const id in models) for (const m of models[id]) {
+      verts += m.position.length / 3;
+      index += m.index.length;
+      if (m.glass) (gv += m.glass.position.length / 3), (gi += m.glass.index.length);
+    }
     const u = ctx.env.uniforms;
     this.names = makeNameAtlas(opts.names || []);
     const shared = { uTime: u.uTime, uNight: u.uNight, uWetness: u.uWetness, uBoatNames: { value: this.names } };
@@ -275,28 +364,13 @@ export class BoatBatch {
       uniforms: shared,
       vertexHeader: VERTEX_HEADER,
       fragmentHeader: FRAGMENT_HEADER,
-      vertex: {
-        begin_vertex: { replace: BEGIN_VERTEX },
-        color_vertex: {
-          replace: `vColor = vec4(color, 1.0);
-{
-  vec4 bd = vbData();
-  vBData = bd; vBCode = aux.x; vBUv = buv; vBLocal = position;
-  if (abs(aux.x - ${CODE.HULL}.0) < 0.5 || abs(aux.x - ${CODE.NAME}.0) < 0.5) vColor.rgb = vbUnpack(bd.x);
-  if (abs(aux.x - ${CODE.BAND}.0) < 0.5 || abs(aux.x - ${CODE.CLOTH}.0) < 0.5) vColor.rgb = vbUnpack(bd.y) * (aux.x > 13.5 ? 0.92 : 1.0);
-}`,
-        },
-      },
+      vertex: { begin_vertex: { replace: BEGIN_VERTEX }, color_vertex: { replace: COLOR_VERTEX } },
       fragment: {
         color_fragment: SURFACE,
         roughnessmap_fragment: 'roughnessFactor = vbRough;',
         metalnessmap_fragment: 'metalnessFactor = vbMetal;',
         emissivemap_fragment: `totalEmissiveRadiance += vbEmit;
-  if ((vBCode > 2.5 && vBCode < 3.5) || (vBCode > 8.5 && vBCode < 9.5)) {
-    // glazing reflects the sky: a fresnel sheen that does not depend on an environment map
-    vec3 vv = normalize(vViewPosition);
-    float fr = pow(1.0 - clamp(abs(dot(normal, vv)), 0.0, 1.0), 3.0);
-    float day = 1.0 - smoothstep(0.2, 0.8, uNight);
+  if ((vBCode > 2.5 && vBCode < 3.5) || (vBCode > 8.5 && vBCode < 9.5)) {${SHEEN}
     totalEmissiveRadiance += vec3(0.30, 0.36, 0.44) * (0.10 + 0.7 * fr) * day;
   }`,
       },
@@ -311,8 +385,26 @@ export class BoatBatch {
       vertex: { begin_vertex: { replace: BEGIN_VERTEX } },
     });
     this.depthMaterial = depth;
+    // the panes: a dark tint, clearer straight on, the sky at a slant, a warm haze when the lamps are lit
+    const pane = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
+    pane.forceSinglePass = true;
+    extendMaterial(pane, {
+      id: 'boats-pane',
+      uniforms: shared,
+      vertexHeader: VERTEX_HEADER,
+      fragmentHeader: FRAGMENT_HEADER,
+      vertex: { begin_vertex: { replace: BEGIN_VERTEX }, color_vertex: { replace: COLOR_VERTEX } },
+      fragment: {
+        emissivemap_fragment: `{${SHEEN}
+    float lit = vbBit(mod(floor(vBData.w), 16.0), 2.0) * smoothstep(0.12, 0.5, uNight);
+    diffuseColor = vec4(0.02, 0.03, 0.035, mix(0.2, 0.86, fr));
+    totalEmissiveRadiance += vec3(0.36, 0.43, 0.52) * (0.25 + 0.6 * fr) * day + vec3(1.0, 0.72, 0.42) * lit * 0.05;
+  }`,
+      },
+    });
+    this.paneMaterial = pane;
 
-    const mesh = new BatchedMesh(capacity, verts, 0, mat);
+    const mesh = new BatchedMesh(capacity, verts, index, mat);
     mesh.name = 'boats';
     mesh.sortObjects = false;
     mesh.perObjectFrustumCulled = true;
@@ -327,28 +419,49 @@ export class BoatBatch {
     this.tris = {};
     /** lamps per type (lod 0): Float32Array [x, y, z, kind] */
     this.lamps = {};
+    /** geometry of the panes per type */
+    this.pane = {};
+    const glass = gv ? new BatchedMesh(GLASS_MAX, gv, gi, pane) : null;
+    if (glass) {
+      glass.name = 'boats-glass';
+      glass.sortObjects = false;
+      glass.frustumCulled = false;
+      glass.castShadow = false;
+      glass.receiveShadow = false;
+      glass.renderOrder = 3;
+      glass.visible = false;
+      ctx.scene.add(glass);
+    }
+    this.glass = glass;
     for (const id in models) {
       this.geo[id] = [];
       this.tris[id] = [];
       for (const m of models[id]) {
-        const g = new BufferGeometry();
-        g.setAttribute('position', new BufferAttribute(m.position, 3));
-        g.setAttribute('normal', new BufferAttribute(m.normal, 3));
-        g.setAttribute('color', new BufferAttribute(m.color, 3));
-        g.setAttribute('buv', new BufferAttribute(m.uv, 2));
-        g.setAttribute('aux', new BufferAttribute(m.aux, 2));
-        g.computeBoundingSphere();
-        g.computeBoundingBox();
+        const g = geometryOf(m);
         this.geo[id].push(mesh.addGeometry(g));
         this.tris[id].push(m.triangles);
         g.dispose();
+        if (m.glass && m.glass.index.length) {
+          const q = geometryOf(m.glass);
+          this.pane[id] = glass.addGeometry(q);
+          q.dispose();
+        }
       }
       this.lamps[id] = models[id][0].lights;
     }
     ctx.scene.add(mesh);
-    /** instance id -> { type, lod, visible } */
+    /** instance id -> { type, lod, visible, pane } */
     this.inst = new Map();
+    /** instances at the close level @type {Set<number>} */
+    this.close = new Set();
     this._look = new Look();
+    this._panes = 0;
+    // close boats cast the shadow of their middle level: a fifth of the triangles, and nobody sees the difference
+    mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry, depthMaterial) => {
+      for (const id of this.close) mesh.setGeometryIdAt(id, this.geo[this.inst.get(id).type][1]);
+      BatchedMesh.prototype.onBeforeShadow.call(mesh, renderer, object, camera, shadowCamera, geometry, depthMaterial);
+      for (const id of this.close) mesh.setGeometryIdAt(id, this.geo[this.inst.get(id).type][0]);
+    };
 
     // far glow of the lamps at night
     const maxLights = opts.lights || 3000;
@@ -400,15 +513,39 @@ export class BoatBatch {
   }
 
   /** Add an instance of a type (hidden until `set`). @returns {number} */
-  add(type, lod = 0) {
+  add(type, lod = 2) {
     const id = this.mesh.addInstance(this.geo[type][lod]);
-    this.inst.set(id, { type, lod, visible: true });
+    const r = { type, lod, visible: true, pane: -1 };
+    this.inst.set(id, r);
+    if (lod === 0) this._near(id, r, true);
     return id;
+  }
+
+  /** The close level begins or ends: the panes come and go. */
+  _near(id, r, on) {
+    if (on) this.close.add(id);
+    else this.close.delete(id);
+    if (!this.glass) return;
+    if (on && r.pane < 0 && this.pane[r.type] !== undefined && this._panes < GLASS_MAX) {
+      r.pane = this.glass.addInstance(this.pane[r.type]);
+      this._panes++;
+      this.glass.setMatrixAt(r.pane, this.mesh.getMatrixAt(id, _m));
+      this.mesh.getColorAt(id, this._look4 || (this._look4 = new Read4()));
+      this.glass.setColorAt(r.pane, this._look4);
+      this.glass.setVisibleAt(r.pane, r.visible);
+    } else if (!on && r.pane >= 0) {
+      this.glass.deleteInstance(r.pane);
+      r.pane = -1;
+      this._panes--;
+    }
+    this.glass.visible = this._panes > 0;
   }
 
   /** Remove an instance. */
   remove(id) {
-    if (!this.inst.has(id)) return;
+    const r = this.inst.get(id);
+    if (!r) return;
+    if (r.lod === 0) this._near(id, r, false);
     this.mesh.deleteInstance(id);
     this.inst.delete(id);
   }
@@ -417,8 +554,11 @@ export class BoatBatch {
   setLod(id, lod) {
     const r = this.inst.get(id);
     if (!r || r.lod === lod) return;
+    const was = r.lod;
     r.lod = lod;
     this.mesh.setGeometryIdAt(id, this.geo[r.type][lod]);
+    if (was === 0) this._near(id, r, false);
+    if (lod === 0) this._near(id, r, true);
   }
 
   setVisible(id, v) {
@@ -426,6 +566,7 @@ export class BoatBatch {
     if (!r || r.visible === v) return;
     r.visible = v;
     this.mesh.setVisibleAt(id, v);
+    if (r.pane >= 0) this.glass.setVisibleAt(r.pane, v);
   }
 
   /**
@@ -439,13 +580,16 @@ export class BoatBatch {
     _p.set(x, y, z);
     _m.compose(_p, _q, _s);
     this.mesh.setMatrixAt(id, _m);
+    const r = this.inst.get(id);
+    if (r.pane >= 0) this.glass.setMatrixAt(r.pane, _m);
     if (look) {
       const L = this._look;
-      L.x = packHex(look.hull);
-      L.y = packHex(look.band);
+      L.x = look.hull & 0xffffff;
+      L.y = look.band & 0xffffff;
       L.z = (look.name | 0) + 64 * (look.seed | 0);
       L.w = (look.bits | 0) + 16 * (look.hiddenSeat | 0) + Math.min(0.999, Math.max(0, look.occupancy));
       this.mesh.setColorAt(id, L);
+      if (r.pane >= 0) this.glass.setColorAt(r.pane, L);
     }
   }
 
@@ -460,13 +604,15 @@ export class BoatBatch {
   }
 
   /**
-   * Add the lamps of a type at a transform: `m` a Matrix4 (local to world). `kinds` mask: 1 nav, 2 bulbs.
+   * Add the lamps of a type at a transform: `m` a Matrix4 (local to world). `mask`: 1 navigation lights, 2 bulbs.
    * `every` thins out the bulbs.
    */
   glowAdd(type, m, mask = 3, every = 3, bright = 1) {
     const L = this.lamps[type];
     if (!L) return;
     const e = m.elements;
+    const P = this.glowPos;
+    const C = this.glowCol;
     let k = 0;
     for (let i = 0; i < L.length; i += 4) {
       const kind = L[i + 3];
@@ -475,14 +621,14 @@ export class BoatBatch {
       if (this.glowCount >= this.maxLights) return;
       const x = L[i], y = L[i + 1], z = L[i + 2];
       const o = this.glowCount * 3;
-      this.glowPos[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
-      this.glowPos[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-      this.glowPos[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      P[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      P[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      P[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       const c = this.glowCount * 4;
-      if (kind === 0) this.glowCol.set([1.0, 0.08, 0.05, 1.6 * bright], c);
-      else if (kind === 1) this.glowCol.set([0.1, 1.0, 0.35, 1.6 * bright], c);
-      else if (kind === 2) this.glowCol.set([1.0, 0.95, 0.85, 1.5 * bright], c);
-      else this.glowCol.set([1.0, 0.7, 0.35, 0.9 * bright], c);
+      C[c] = kind === 1 ? 0.1 : 1.0;
+      C[c + 1] = kind === 0 ? 0.08 : kind === 1 ? 1.0 : kind === 2 ? 0.95 : 0.7;
+      C[c + 2] = kind === 0 ? 0.05 : kind === 1 ? 0.35 : kind === 2 ? 0.85 : 0.35;
+      C[c + 3] = (kind === 3 ? 0.9 : kind === 2 ? 1.5 : 1.6) * bright;
       this.glowCount++;
     }
   }
@@ -490,15 +636,18 @@ export class BoatBatch {
   /** Finish the glow for this frame. @param {number} night 0..1 @param {number} viewHeight pixels */
   glowEnd(night, viewHeight = 720) {
     const g = this.glowGeo;
-    g.setDrawRange(0, this.glowCount);
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
-    if (this.glowCount) {
-      g.attributes.position.addUpdateRange(0, this.glowCount * 3);
-      g.attributes.color.addUpdateRange(0, this.glowCount * 4);
-    }
-    this.glowMat.uniforms.uScale.value = viewHeight * 0.9;
     this.glow.visible = night > 0.08 && this.glowCount > 0;
+    if (!this.glow.visible) return;
+    g.setDrawRange(0, this.glowCount);
+    const p = g.attributes.position;
+    const c = g.attributes.color;
+    p.clearUpdateRanges();
+    c.clearUpdateRanges();
+    p.addUpdateRange(0, this.glowCount * 3);
+    c.addUpdateRange(0, this.glowCount * 4);
+    p.needsUpdate = true;
+    c.needsUpdate = true;
+    this.glowMat.uniforms.uScale.value = viewHeight * 0.9;
   }
 
   /** Triangles of the visible instances (approximate: before frustum culling). */
@@ -510,12 +659,39 @@ export class BoatBatch {
 
   dispose() {
     this.ctx.scene.remove(this.mesh);
+    if (this.glass) {
+      this.ctx.scene.remove(this.glass);
+      this.glass.dispose();
+    }
     this.ctx.scene.remove(this.glow);
     this.mesh.dispose();
     this.material.dispose();
+    this.paneMaterial.dispose();
     this.depthMaterial.dispose();
     this.glowGeo.dispose();
     this.glowMat.dispose();
     if (this.names) this.names.dispose();
+  }
+}
+
+/** Reads back an instance colour (four floats) through `getColorAt`. */
+class Read4 extends Look {
+  constructor() {
+    super();
+    this.isVector4 = true;
+  }
+  set(x, y, z, w) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.w = w;
+    return this;
+  }
+  fromArray(a, o) {
+    this.x = a[o];
+    this.y = a[o + 1];
+    this.z = a[o + 2];
+    this.w = a[o + 3];
+    return this;
   }
 }

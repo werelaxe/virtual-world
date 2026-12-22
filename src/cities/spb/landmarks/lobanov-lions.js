@@ -17,7 +17,14 @@
  *
  * Local frame: origin = midway between the two nodes at pavement level, +z = out of the portico into the street
  * (azimuth 322.4), +x = along the front to the south-west.
+ *
+ * The lion, with the stump that carries it, is carved offline after the photographs (scripts/beasts/recipes.js,
+ * `lobanov-lion`; landmark/sculpt.js) as the north-eastern one; its twin is the mirror image. Without the baked file
+ * the kit's lion stands in.
  */
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { ownLight } from '../../../world/landmark/kit/beast/light.js';
+import lionFar from './beasts/lobanov-lion.far.js';
 
 /** Planar (e, n) of the two OSM nodes, north-east then south-west. */
 const NODES = [[-461.71, -409.17], [-466.31, -412.76]];
@@ -43,9 +50,11 @@ export const meta = {
   radius: 8,
   height: TOP + LION + 0.2,
   clear: [-1, 1].map((s) => ({ x: s * HALF, z: PZ, r: 2.2, props: true })),
-  flood: { color: '#FFF1DC', strength: 0.6 },
+  flood: { color: '#FFF1DC', strength: 0.6, axes: true },
   studio: { detail: [HALF, 2.9, 0.2, 5.5, 150, 2] },
 };
+
+export const sculpts = (q) => sculptFiles('lobanov-lion', q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -61,23 +70,36 @@ export function build(k, env) {
     g.box({ w: PED.w, d: PED.d, h: PED.h - PED.base - 0.1, y: PED.base, open: 'b' });
     // the cap overhangs: its underside is seen from the pavement
     g.box({ w: PED.w + 0.08, d: PED.d + 0.08, h: 0.1, y: PED.h - 0.1 });
+    const from = g.nv;
     g.mat(marble);
-    g.box({ w: PED.w - 0.14, d: PED.d - 0.2, h: SLAB, y: PED.h, open: 'b' });
-    g.at(0, TOP, -0.22);
-    lion(g, -s, s);
+    // the slab is cut in one piece with the lion: its corners are rounded off (the photograph)
+    const sw = (PED.w - 0.14) / 2, sd = (PED.d - 0.16) / 2, plan = [];
+    for (const [cx, cz, a0] of [[1, 1, 0], [1, -1, 90], [-1, -1, 180], [-1, 1, 270]]) {
+      for (let i = 0, n = g.seg(5, 2, 1); i <= n; i++) {
+        const a = ((a0 + (90 * i) / n) * Math.PI) / 180;
+        plan.push([cx * (sw - 0.32) + 0.32 * Math.sin(a), cz * (sd - 0.32) + 0.32 * Math.cos(a)]);
+      }
+    }
+    g.prism({ pts: plan, y0: PED.h, y1: TOP, bottom: false });
+    g.at(0, TOP, -0.12);
+    g.push().scale(-s, 1, 1);
+    const carved = drawSculpt(g, env, 'lobanov-lion', { far: lionFar, height: LION });
+    g.pop();
+    if (!carved) lion(g, -s, s);
+    ownLight(g, from);
     g.pop();
   }
   return g;
 }
 
 /**
- * A watch lion standing on y = 0 and facing +z: the forepaw on the side `inner` (±1 along x) on a ball, the head
+ * The stand-in: a watch lion of the kit standing on y = 0 and facing +z: the forepaw on the side `inner` (±1 along x) on a ball, the head
  * lowered and turned to the same side.
  */
 function lion(g, inner, seed) {
   const L = g.lion({
     total: LION, pose: 'stand', ball: inner, turn: inner * 34, bow: 14, open: 8, mane: true, volume: 1.12,
-    girth: 1.24, brawn: 1.38, headSize: 1.12, tail: -inner, detail: 'high', seed: seed > 0 ? 21 : 22,
+    girth: 1.24, brawn: 1.38, headSize: 1.12, tail: -inner, detail: 'medium', seed: seed > 0 ? 21 : 22,
   });
   if (g.far) return;
   // the prop under the breast: a rough stump of the same block

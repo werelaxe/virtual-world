@@ -22,7 +22,8 @@ const DEG = Math.PI / 180;
  *   legR?: Object, legL?: Object}} o `pose` = arms, look, bow, tilt, lean, twist of the figure kit; `up`, `fwd`: the
  *   seat above and before the seat point (figure heights); `legR` / `legL`: `{ a, b, toe, out, fat, gap }`: the thigh
  *   and the shin from the vertical (degrees, + = forward), the fall of the toe, how far the toe turns out, the
- *   thickness of the limb and what lies between it and the horse (figure heights)
+ *   thickness of the limb and what lies between it and the horse (figure heights); `spread`: how far the thighs stand
+ *   apart at least (8 degrees)
  */
 export function seatRider(C, K, o) {
   const H = o.H;
@@ -53,7 +54,7 @@ export function seatRider(C, K, o) {
       }
       return q;
     };
-    const knee = seek(hip, L1, l.a, 8, 0.045 * l.fat + l.gap, 0.032 * l.fat + l.gap);
+    const knee = seek(hip, L1, l.a, l.spread || 8, 0.045 * l.fat + l.gap, 0.032 * l.fat + l.gap);
     const ankle = seek(knee, L2, l.b, l.in === undefined ? -28 : l.in, 0.026 + l.gap, 0.018 + l.gap);
     const f = norm([s * Math.sin(l.out * DEG), -Math.sin(l.toe * DEG), Math.cos(l.toe * DEG) * Math.cos(l.out * DEG)]);
     B.leg[s] = { ...l, hip, knee, ankle, toe: f };
@@ -159,6 +160,60 @@ export function footOf(C, B, s, o = {}) {
     strap([[0.085, -0.02, -0.008], [0.058, -0.004, 0], [0.03, 0.009, 0]]);
   }
   return { at, D, U, X };
+}
+
+/**
+ * A hand modelled in the clay (the hands that carry a gesture; `drawHand` gives the plain hand of the figure kit): either
+ * closed round a bar, `o.bar = { axis, r }` (metres; the axis points to the side of the thumb), or open, `o.curl = [a, b, c]`
+ * degrees at the three joints and `o.spread` between the fingers; `o.fat`. Returns `{ c, ball }`: where the bar lies and
+ * the ball (metres) to be emitted with a cell of 0.004 figure heights.
+ */
+export function handOf(C, B, s, o = {}) {
+  const H = B.H, A = B.arm[s], D = A.fo, N = A.pn, T = mul(cross(N, D), s), W = A.wr, f = (o.fat || 1) * H;
+  const ball = { c: madd(W, D, 0.048 * H), r: 0.078 * H };
+  const LEN = [0.95, 1.04, 0.98, 0.8], RAD = [0.006, 0.0063, 0.006, 0.0053];
+  if (o.bar) {
+    const r = o.bar.r;
+    let ax = norm(o.bar.axis);
+    if (dot(ax, T) < 0) ax = mul(ax, -1);
+    const Dp = norm(madd(D, ax, -dot(D, ax))), Np = norm(sub(madd(N, ax, -dot(N, ax)), mul(Dp, dot(N, Dp))));
+    const c = madd(madd(W, D, 0.05 * H), N, r + 0.007 * H);
+    const on = (x, deg, rr) => add(madd(c, ax, x * H), add(mul(Np, -Math.cos(deg * DEG) * (r + rr * H)), mul(Dp, Math.sin(deg * DEG) * (r + rr * H))));
+    const kn = on(0, 8, 0.0085);
+    C.add(loft([
+      { c: madd(W, D, -0.012 * H), u: N, s: T, rs: 0.0165 * f, ru: 0.0125 * f },
+      { c: madd(W, D, 0.012 * H), u: N, s: norm(add(T, mul(ax, 0.3))), rs: 0.02 * f, ru: 0.0125 * f },
+      { c: [0, 1, 2].map((k) => mix(W[k], kn[k], 0.72)), u: norm(add(N, Np)), s: norm(add(T, ax)), rs: 0.0245 * f, ru: 0.0115 * f },
+      { c: kn, u: Np, s: ax, rs: 0.0245 * f, ru: 0.0085 * f },
+    ], { sub: 3, capA: 0.004 * H, capB: 0.006 * H }), 0.004 * H);
+    for (let i = 0; i < 4; i++) {
+      const x = (1.5 - i) * 0.0127, rr = RAD[i], k = LEN[i];
+      C.add(ell(on(x, 10, 0.0085), [0.0072 * f, 0.0072 * f, 0.0072 * f]), 0.003 * H);
+      C.add(tube([on(x, 10, rr + 0.001), on(x * 1.02, 48 * k, rr + 0.0015), on(x * 1.02, 95 * k, rr), on(x, 142 * k, rr + 0.0005), on(x * 0.97, 188 * k, rr)], rr * f, { sub: 3 }), 0.0012 * H);
+    }
+    C.add(ell(madd(madd(madd(W, D, 0.02 * H), T, 0.0125 * H), N, 0.006 * H), [0.0125 * f, 0.0125 * f, 0.0125 * f]), 0.008 * H);
+    C.add(tube([madd(madd(W, D, 0.016 * H), T, 0.016 * H), on(0.027, -58, 0.009), on(0.0285, -108, 0.0072), on(0.022, -158, 0.0068), on(0.016, -190, 0.0066)], 0.0072 * f, { sub: 3 }), 0.004 * H);
+    return { c, ball };
+  }
+  const curl = o.curl || [8, 10, 8], spread = o.spread === undefined ? 4 : o.spread;
+  const turn = (d, to, deg) => { const b = norm(madd(to, d, -dot(to, d))); return norm(add(mul(d, Math.cos(deg * DEG)), mul(b, Math.sin(deg * DEG)))); };
+  C.add(loft([[-0.012, 0.0165, 0.0125], [0.012, 0.0195, 0.012], [0.032, 0.024, 0.0105], [0.049, 0.0245, 0.0082]].map(([z, a, b]) => ({ c: madd(W, D, z * H), u: N, s: T, rs: a * f, ru: b * f })), { sub: 3, capA: 0.004 * H, capB: 0.006 * H }), 0.004 * H);
+  for (let i = 0; i < 4; i++) {
+    const x = (1.5 - i) * 0.0125, p = [madd(madd(madd(W, D, (0.045 - (i === 3 ? 0.004 : 0)) * H), T, x * H), N, -0.001 * H)];
+    let d = turn(D, x > 0 ? T : mul(T, -1), Math.abs(1.5 - i) * spread);
+    [0.027, 0.0175, 0.013].forEach((l, j) => {
+      d = turn(d, N, curl[j] * (1 + 0.12 * i * (o.cascade || 0)));
+      p.push(madd(p[p.length - 1], d, l * LEN[i] * H));
+    });
+    C.add(ell(p[0], [0.007 * f, 0.007 * f, 0.007 * f]), 0.003 * H);
+    C.add(tube(p, RAD[i] * f, { sub: 3 }), 0.0014 * H);
+  }
+  C.add(ell(madd(madd(madd(W, D, 0.018 * H), T, 0.0135 * H), N, 0.005 * H), [0.0125 * f, 0.0125 * f, 0.0125 * f]), 0.008 * H);
+  const q = [madd(madd(W, D, 0.014 * H), T, 0.016 * H)];
+  let d = norm(add(add(mul(D, 0.75), mul(T, o.thumb === undefined ? 0.7 : o.thumb)), mul(N, 0.4)));
+  for (const l of [0.02, 0.017, 0.013]) { q.push(madd(q[q.length - 1], d, l * H)); d = turn(d, D, 12); }
+  C.add(tube(q, 0.007 * f, { sub: 3 }), 0.003 * H);
+  return { c: madd(madd(W, D, 0.05 * H), N, 0.015 * H), ball };
 }
 
 /* ------------------------------------------------------------------------------------------- wrinkles */

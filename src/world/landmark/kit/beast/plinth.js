@@ -130,7 +130,8 @@ export function xumizuo(g, o) {
       for (let i = 0; i <= posts; i++) {
         const x = -len / 2 + 0.03 + ((len - 0.06) * i) / posts;
         // a post of beads one over the other
-        for (let q = 0; q < 3; q++) g.box({ w: 0.055, h: (waist - 2 * b) / 3 - 0.006, d: t + 0.012, x, y: y + b + 0.003 + ((waist - 2 * b) * q) / 3, z, open: 'k' });
+        const hb = (waist - 2 * b) / 3;
+        for (let q = 0; q < 3; q++) g.ball({ rx: 0.03, ry: hb * 0.56, rz: 0.02, x, y: y + b + hb * (q + 0.5), z: z + t / 2, segments: 9, rings: 6 });
       }
       g.pop();
     }
