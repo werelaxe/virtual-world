@@ -2,12 +2,12 @@
  * Летний сад: the statues, groups, busts and vases along the alleys (91 mapped positions), each built from its own
  * dossier record (`statues.js`) as carved in `specs.js`: a goddess is not a philosopher, Saturn is not Flora.
  *
- * The budget. A statue walked up to costs 7-14 thousand triangles at the near level, a bust 2-4 thousand, a group
- * up to 30 thousand: about 650 thousand for the garden, more than the 300 000 cap of one model. So the statues are
- * split into ten landmark models by alley (`GROUPS`, one file `summer-garden-statues-<key>.js` each), anchored at
+ * The budget. A kit statue walked up to costs 7-14 thousand triangles at the near level, a bust 2-4 thousand, a group
+ * up to 30 thousand. The garden exceeds the 300 000 cap of one model. So the statues are
+ * split into landmark models by alley (`GROUPS`, one file `summer-garden-statues-<key>.js` each), anchored at
  * the middle of their statues with their own radius: the landmark system makes near only those close by and in
  * view, within its budget of near triangles in view, and shows the others at their mid level. The fence stays in
- * `summer-garden.js`.
+ * `summer-garden.js`. Ceres has three baked levels in `ceres/` (290k, 17k, 1.9k including the pedestal).
  *
  * Levels: near = the carved statue (kit figure detail 'high', the drapery of carving.js, every attribute, the
  * carved pedestal); mid = the same pose at the kit's low detail (about 700-900 triangles: the silhouette, which also
@@ -31,6 +31,7 @@
  */
 import { STATUE_INFO } from './statues.js';
 import { SPECS } from './specs.js';
+import { ceres, festoonPedestal } from './ceres/index.js';
 import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
 import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
 import { Finish, tube } from '../../../../world/landmark/kit/figure/mesh.js';
@@ -50,7 +51,9 @@ const YAW = STATUES.map((s) => s[4]);
  */
 export const GROUPS = [
   { key: 'a', name: 'Главная аллея у Невской ограды', ids: [61, 62, 64, 65, 71, 72, 77, 78, 85, 88, 89] },
-  { key: 'b', name: 'Главная аллея, северная часть', ids: [41, 42, 43, 45, 49, 50, 54, 55, 57, 59] },
+  { key: 'b', name: 'Главная аллея, северная часть', ids: [41, 42, 45, 49, 50, 54, 55, 57, 59] },
+  // Give Ceres her own projected bounds and LOD cross-fade, independent of the rest of the alley.
+  { key: 'ceres', name: 'Церера', ids: [43] },
   { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 35, 36, 37, 38] },
   { key: 'd', name: 'Главная аллея, южный конец', ids: [0, 1, 2, 3] },
   { key: 'e', name: 'Философы и «Похищение сабинянки»', ids: [39, 44, 46, 47, 52, 53, 56, 60] },
@@ -129,6 +132,7 @@ function carving(g, kind, h, w) {
 
 /** Draw a pedestal on the origin; returns the height of its top. */
 function pedestal(g, m, type, h, o = {}) {
+  if (type === 'festoon') return festoonPedestal(g, h);
   if (type === 'drum') {
     g.mat(h > 1 ? m.die : m.granite).flood(0.5);
     const r = h > 1 ? 0.5 : 0.62;
@@ -501,7 +505,7 @@ function winterCase(g, m, s) {
     pedestal(g, m, ptype, ph, ptype === 'low' && s.k === 'g' ? { w: 1.15, d: 0.75 } : {});
     g.pop();
     top = ph - 0.25;
-    w = s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : 1.05;
+    w = s.caseWidth ?? (s.k === 'g' ? 1.35 : ptype === 'drum' ? 1.3 : 1.05);
     h = 0.25 + (s.k === 'g' ? 2.1 : s.h) + 0.15;
   }
   const d = s.k === 'g' ? w * 0.75 : w;
@@ -537,6 +541,7 @@ function footprintOf(i) {
   if (s.k === 'b') return [0.66, 0.66];
   if (s.k === 'v') return [0.75, 0.75];
   if (s.k === 'g') return [1.5, 1.1];
+  if (s.caseWidth) return [s.caseWidth, s.caseWidth];
   return s.ped && s.ped[0] === 'drum' ? [1.3, 1.3] : [1.1, 1.1];
 }
 
@@ -566,7 +571,7 @@ export function statueModel(key) {
     facing: SG.facing,
     ground: 'curb',
     radius: Math.ceil(radius + 2),
-    height: 4.2,
+    height: key === 'ceres' ? recs[0].h + recs[0].pedestal.h : 4.2,
     clear: recs.map((r) => ({ x: r.x - cx, z: r.z - cz, r: 1.2, props: true, barriers: false })),
     // where each statue stands and which way it looks: the trellis walls of the garden make a niche round its
     // pedestal (or its winter case), open to the alley (ctx.world.landmarks.anchors('statue'), vegetation)
@@ -578,18 +583,23 @@ export function statueModel(key) {
     // the plank cases go on and come off on these days (rebuilt by the landmark system when the day crosses one)
     seasons: [WINTER.uncoverTo + 1, WINTER.coverFrom],
     flood: { color: '#FFE6C4', strength: 0.9 },
-    studio: { detail: [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
+    studio: { detail: key === 'ceres' ? [0, 2.35, 0, 1.32, YAW[grp.ids[0]], 0] : [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
   };
   return {
     meta,
-    build(k, env) {
+    async build(k, env) {
       const g = k.geo(env);
       const m = mats(k);
       const winter = winterOf(env);
       for (const i of grp.ids) {
         const r = STATUE_INFO[i];
         g.push().at(r.x - cx, 0, r.z - cz).rotY(YAW[i]);
-        position(g, m, i, winter);
+        const s = SPECS[i];
+        if (!winter && s?.model === 'ceres') {
+          const top = pedestal(g, m, ...s.ped);
+          g.at(0, top, 0).mat(m.marble).flood(0.75);
+          await ceres(g);
+        } else position(g, m, i, winter);
         g.pop();
       }
       return g;
@@ -602,7 +612,10 @@ export function statueModel(key) {
         if (s.k === 'b') c.box({ x, z, w: 0.66, d: 0.66, y0: 0, y1: (s.ped === 'pillar' ? 1.9 : s.ped === 'granite' ? 1.7 : 1.3) + (s.h || 0.7) });
         else if (s.k === 'v') c.box({ x, z, w: 0.75, d: 0.75, y0: 0, y1: 1.9 });
         else if (s.k === 'g') c.box({ x, z, w: 1.5, d: 1.1, deg: YAW[i], y0: 0, y1: (s.ped ? s.ped[1] : 0.6) + 2.0 });
-        else c.box({ x, z, w: 1.0, d: 1.0, y0: 0, y1: (s.ped ? s.ped[1] : 1.2) + (s.h || 2) });
+        else {
+          const w = s.collisionWidth ?? 1;
+          c.box({ x, z, w, d: w, deg: s.collisionWidth ? YAW[i] : 0, y0: 0, y1: (s.ped ? s.ped[1] : 1.2) + (s.h || 2) });
+        }
       }
     },
   };

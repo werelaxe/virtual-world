@@ -8,8 +8,9 @@
  * `strap` ('L' | 'R'), `belt`, `hair`, `beard`, `hd` (kit headdress), `head` (carving.headItem list), `build`,
  * `pose` (kit pose: arms `[raise, out, elbow]`), `holdR` / `holdL` (kit attributes), `itemR` / `itemL`
  * (carving.handItem), `support` (kit stump or column), `place` (carving.placeItem list: `[type, side, opts]`),
- * `ped` (pedestal: `[type, height]`, type die | carved | granite | drum | low | high | vase), `carve` (the
- * relief on a carved die: rosette, swag, garland, shell, bouquet, fruit).
+ * `ped` (pedestal: `[type, height]`, type die | carved | granite | drum | low | high | vase | festoon), `carve` (the
+ * relief on a carved die: rosette, swag, garland, shell, bouquet, fruit). A named model supplies its own
+ * pose, clothing, attributes and slab at every level. Optional caseWidth and collisionWidth are in metres.
  * Bust (`k: 'b'`): `h`, `f`, `hair`, `beard`, `hd`, `head`, `chest` (carving.chestItem list), `drape` ('L' |
  * 'R'), `clothed` (true | 'coat'), `look`, `bow`, `sx` (breadth), `ped` ('block' | 'pillar' | 'granite').
  * Group (`k: 'g'`) and vase (`k: 'v'`): drawn by their own functions in statuary.js.
@@ -105,11 +106,7 @@ export const SPECS = {
     place: [['fruitHeap', 1]], ped: ['carved', 1.3], carve: 'fruit' },
   42: { k: 's', f: 1, h: 1.94, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.24, hi: 0.38, fall: true }, hair: 'locks',
     pose: { ...W('R'), armR: A(15, 10, 30), armL: { to: [0.1, 0.8, 0.045], pole: [1, -0.6, -0.2], hand: 'open' }, ...head(-25, 5) }, place: [['fruitHeap', -1], ['trunkVine', 1, { h: 0.74, at: [0.17, -0.07] }]], ped: ['carved', 1.3], carve: 'fruit' },
-  // Ceres: the statue of the owner's photograph
-  43: { k: 's', f: 1, h: 1.91, pl: 'sq', robe: 'long', mantle: { over: 'L', hem: 0.3 }, hair: 'bun', head: ['wheat'],
-    // the right hand at the waist, the bunch rising to the breast (the photographs; the dossier's elbow 100 put
-    // the bunch beside the face, where it read as a second head)
-    pose: { ...W('L'), armR: { to: [-0.075, 0.55, 0.1], pole: [-0.45, -0.8, -0.3], hand: 'hold' }, armL: breast('L'), ...head(15, 10) }, holdR: 'sickle', itemR: ['flowersUp'], ped: ['die', 1.2], seed: 3 },
+  43: { k: 's', f: 1, h: 1.91, model: 'ceres', ped: ['festoon', 0.9], caseWidth: 0.84, collisionWidth: 0.76 },
   44: { k: 'b', h: 0.72, hair: 'short', beard: 'long', head: ['beret'], clothed: 'coat', drape: 'L', ped: 'pillar' },
   45: { k: 'b', f: 1, h: 0.75, hair: 'bun', head: ['topknot'], drape: 'R', look: 20, ped: 'block' },
   46: { k: 'b', h: 0.745, hair: 'curls', beard: 'short', head: ['beret'], drape: 'L', clothed: true, bow: 5, ped: 'pillar' },

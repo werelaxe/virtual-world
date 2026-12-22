@@ -1833,10 +1833,10 @@ export const STATUE_INFO = Object.freeze([
     h: 1.91,
     size: {h: 1.91, w: 0.7, d: 0.43},
     pedestal: {
-      shape: "die",
-      h: 1.2,
+      shape: "carved",
+      h: 0.90,
       conf: "E",
-      note: "square stepped plinth on a square pedestal; green trellis behind (owner photo)",
+      note: "square stepped base, projecting cap, floral festoon suspended from two studs (2019 garden photo)",
     },
     pose: {
       weight: "L",
@@ -1848,7 +1848,7 @@ export const STATUE_INFO = Object.freeze([
         elbow: 100,
       },
       armL: {text: "across the body, hand laid on the breast", raise: 30, fwd: 120, elbow: 130},
-      head: {text: "slightly turned and tilted to her R", yaw: 15, tilt: 10},
+      head: {text: "slightly turned and tilted to her L, away from the sheaf", yaw: -25, tilt: 12},
     },
     clothing: "long high-girt chiton to the feet; mantle over the L shoulder wound across the body in deep flowing folds, hem spreading on the plinth",
     hair: "tall hairdo with wheat ears rising like a plume, a jewel in front",
@@ -1861,6 +1861,7 @@ export const STATUE_INFO = Object.freeze([
     ],
     sources: [
       "https://rusmuseumvrm.ru/data/collections/sculpture/18_20/ls-24/index.php",
+      "https://fotokto.ru/photo/view/6382403.html",
       "https://www.openstreetmap.org/node/3595282966",
       "Скульптура Летнего сада. Сост. Н. Д. Кареева. СПб, 2004. С. 45.",
     ],

@@ -154,7 +154,8 @@ export async function buildLandmark(args) {
     studio: !!args.studio,
   };
   if (Number.isFinite(args.dayOfYear)) env.dayOfYear = args.dayOfYear;
-  const g = mod.build(kit, env);
+  // A model can load its baked geometry for this level inside the worker.
+  const g = await mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);
   const main = g.finish();
