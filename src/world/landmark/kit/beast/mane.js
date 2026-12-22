@@ -10,8 +10,13 @@
  *
  * Detail: high = locks with strands; medium = fewer, bigger, plain locks; low and the mid level = the sleeve
  * alone, rippled. Nothing sticks out of the mane and it costs the same whatever the pose.
+ *
+ * A tier is one closed grid written by `skin`: every cell is cut along its shorter diagonal, a vertex normal is
+ * the mean of the faces round it, and a facet that folds under its neighbours where the sleeve bends (under the
+ * throat) is turned to face out. A tier never ends before the one above it (`tip`), the sway of a lock follows
+ * its place along the mane, and the under-lip of a lock is cut square to its run.
  */
-import { Loft, TAU, add, mul, norm, cross, mv, clamp, smooth, mix, prng, grid, ribbon, turned } from './mesh.js';
+import { Loft, TAU, add, mul, norm, mv, clamp, smooth, mix, turned, unfold } from './mesh.js';
 
 /**
  * Per detail step: `locks` = cut locks or a rippled sleeve only, `N` locks round the mane, `cpb` columns across
@@ -75,6 +80,7 @@ function shingles(g, F, sleeve, o) {
   const { N, cpb, rpt, tiers: NT, Th, seed } = o;
   const cols = N * cpb;
   const over = 0.85;
+  const comb = o.comb || 0;
   // band coordinates of column j in tier k: [the lock, x = -1..1 across it]
   const band = (k, j) => {
     const bj = (j + (k % 2 ? cpb / 2 : 0)) / cpb;
@@ -82,26 +88,34 @@ function shingles(g, F, sleeve, o) {
     return [((b % N) + N) % N, (bj - b) * 2 - 1];
   };
   // the line of the tips of tier k (in t: 0 the face, 1 the last roots)
-  const tip = (k, j) => {
-    if (k < 0) return 0;
+  const tipOf = (k, j) => {
     const [id, x] = band(k, j);
     const x0 = (hash(k, id, seed) - 0.5) * 1.1;
     const e = x < x0 ? (x0 - x) / (x0 + 1) : (x - x0) / (1 - x0);
     return (k + 1 + over * (1 - e ** 1.35) * (0.7 + 0.6 * hash(id, k + 31, seed))) / NT;
   };
+  // a long point of the tier before may reach past the notch between two locks of this one: the tier always
+  // runs on a little further than where it starts, or its rows would fold back over themselves
+  const tip = (k, j) => (k < 0 ? 0 : Math.max(tipOf(k, j), tip(k - 1, j) + 0.3 / NT));
   for (let k = 0; k < NT; k++) {
-    const rows = [], cav = [];
+    const rows = [], cav = [], along = [];
     for (let i = 0; i <= rpt + 1; i++) {
       const lip = i > rpt;
       const u = Math.min(1, i / rpt);
-      const row = [], cr = [];
+      const row = [], cr = [], sr = [];
       for (let j = 0; j < cols; j++) {
         const [id, x] = band(k, j);
         const t = mix(tip(k - 1, j), tip(k, j), u);
-        // the sway of the lock: its edges lean, each by its own amount
+        // the sway of the lock: its edges lean, each by its own amount. It follows the place along the mane, not
+        // the row of the grid: the rows are zigzags (the tips of the tier before, the tips of this one), and a
+        // sway by rows would shear the cells between them inside out
         const eA = (hash(k + 3, id, seed + 1) - 0.5) * 2, eB = (hash(k + 3, (id + 1) % N, seed + 1) - 0.5) * 2;
-        const sway = mix(eA, eB, (x + 1) / 2) * 0.5 * Math.sin(Math.PI * u) * (TAU / N);
-        const phi = (j / cols) * TAU + sway;
+        const place = clamp((t * NT - k) / (1 + over * 1.3), 0, 1);
+        const sway = mix(eA, eB, (x + 1) / 2) * 0.42 * Math.sin(Math.PI * place) * (TAU / N);
+        // combed: behind the face the locks fall to the sides and down under their weight, they do not stand
+        // round it like the rays of a sun
+        const phi0 = (j / cols) * TAU;
+        const phi = phi0 + sway + comb * smooth(0, 1.7 / NT, t) * Math.sin(phi0);
         const prof = Math.sqrt(Math.max(0, 1 - x * x));
         // two grooves part the lock into three strands (where the grid can show them)
         const groove = cpb >= 10 ? Math.max(0, 1 - Math.abs(Math.abs(x) - 0.4) * 5.5) * smooth(0, 0.25, u) : 0;
@@ -116,14 +130,109 @@ function shingles(g, F, sleeve, o) {
           d = -Th * 0.45 - (k === NT - 1 ? o.sink : 0);
           cv = 1.3;
         }
-        const sEnd = o.sEnd(phi);
-        row.push(sleeve.at(Math.min(t, 1 + over / NT) * sEnd, phi, d));
+        const sAt = Math.min(t, 1 + over / NT) * o.sEnd(phi);
+        row.push(sleeve.at(sAt, phi, d));
         cr.push(cv);
+        sr.push(sAt);
       }
       rows.push(row);
       cav.push(cr);
+      along.push(sr);
     }
-    grid(g, F, rows, { closed: true, flip: true, cav });
+    // the lip: the cut end of every lock goes down into the mane square to the way the lock runs there (straight
+    // in along the radius of the sleeve it would undercut the lock where the sleeve bends, under the throat)
+    const sink = k === NT - 1 ? o.sink : 0;
+    for (let j = 0; j < cols; j++) {
+      const tipP = rows[rpt][j], prev = rows[rpt - 1][j];
+      const fr = sleeve.frame(along[rpt][j]);
+      const out = norm([tipP[0] - fr.p[0], tipP[1] - fr.p[1], tipP[2] - fr.p[2]], fr.U);
+      const run = norm([tipP[0] - prev[0], tipP[1] - prev[1], tipP[2] - prev[2]], fr.T);
+      const across = out[0] * run[0] + out[1] * run[1] + out[2] * run[2];
+      const down = norm([out[0] - run[0] * across, out[1] - run[1] * across, out[2] - run[2] * across], out);
+      const [, x] = band(k, j);
+      const h = Th * (0.3 + 0.75 * Math.sqrt(Math.max(0, 1 - x * x))) + sink;
+      rows[rpt + 1][j] = [tipP[0] - down[0] * h + run[0] * h * 0.2, tipP[1] - down[1] * h + run[1] * h * 0.2, tipP[2] - down[2] * h + run[2] * h * 0.2];
+    }
+    skin(g, F, rows, cav);
+  }
+}
+
+/**
+ * Write a tier of locks: a grid closed round the mane, wound like `grid` with `flip`. Its rows are zigzags, so
+ * the cells are sheared and the normals `grid` takes from the neighbours along the rows and the columns point
+ * anywhere; here every point gets the mean of the faces that meet in it (weighted by their size), which is what
+ * a chisel leaves: flat facets rounded at their edges. Degenerate faces (rows that meet at a capped end) add
+ * nothing and are left out.
+ */
+function skin(g, F, rows, cav) {
+  const R = rows.length, C = rows[0].length;
+  const N = new Float64Array(R * C * 3);
+  const face = (a, b, c) => {
+    const pa = rows[(a / C) | 0][a % C], pb = rows[(b / C) | 0][b % C], pc = rows[(c / C) | 0][c % C];
+    const ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
+    const vx = pc[0] - pa[0], vy = pc[1] - pa[1], vz = pc[2] - pa[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const q of [a, b, c]) {
+      N[q * 3] += nx;
+      N[q * 3 + 1] += ny;
+      N[q * 3 + 2] += nz;
+    }
+  };
+  const cells = [];
+  for (let i = 0; i + 1 < R; i++) {
+    for (let j = 0; j < C; j++) {
+      const jn = (j + 1) % C;
+      const a = i * C + j, b = i * C + jn, c = (i + 1) * C + jn, d = (i + 1) * C + j;
+      // a sheared cell is cut along its shorter diagonal: the long one would bridge the hollow between a tip and
+      // the notch next to it with a sliver
+      const pa = rows[i][j], pb = rows[i][jn], pc = rows[i + 1][jn], pd = rows[i + 1][j];
+      const ac = (pc[0] - pa[0]) ** 2 + (pc[1] - pa[1]) ** 2 + (pc[2] - pa[2]) ** 2;
+      const bd = (pd[0] - pb[0]) ** 2 + (pd[1] - pb[1]) ** 2 + (pd[2] - pb[2]) ** 2;
+      const tris = ac <= bd ? [a, c, b, a, d, c] : [a, d, b, d, c, b];
+      face(tris[0], tris[1], tris[2]);
+      face(tris[3], tris[4], tris[5]);
+      cells.push(...tris);
+    }
+  }
+  const v0 = g.nv;
+  const W = new Float64Array(R * C * 3);
+  for (let i = 0; i < R; i++) {
+    // where every face round a point is a sliver: straight out from the middle of its row
+    let mid = null;
+    for (let j = 0; j < C; j++) {
+      const q = (i * C + j) * 3;
+      const l = Math.hypot(N[q], N[q + 1], N[q + 2]);
+      let n;
+      if (l > 1e-12) n = [N[q] / l, N[q + 1] / l, N[q + 2] / l];
+      else {
+        if (!mid) {
+          mid = [0, 0, 0];
+          for (const p of rows[i]) {
+            mid[0] += p[0] / C;
+            mid[1] += p[1] / C;
+            mid[2] += p[2] / C;
+          }
+        }
+        n = norm([rows[i][j][0] - mid[0], rows[i][j][1] - mid[1], rows[i][j][2] - mid[2]], [0, 1, 0]);
+      }
+      W[q] = n[0];
+      W[q + 1] = n[1];
+      W[q + 2] = n[2];
+      F.vert(rows[i][j], n, cav[i][j], j / Math.max(1, C - 1), i);
+    }
+  }
+  // a facet folded under its neighbours (the locks cross where the sleeve bends under the throat) is turned to
+  // face out like them: seen from outside it closes the fold instead of leaving a hole in it
+  const P = (q) => rows[(q / C) | 0][q % C];
+  for (let t = 0; t < cells.length; t += 3) {
+    const a = cells[t], b = cells[t + 1], c = cells[t + 2];
+    const pa = P(a), pb = P(b), pc = P(c);
+    const ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
+    const vx = pc[0] - pa[0], vy = pc[1] - pa[1], vz = pc[2] - pa[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const sx = W[a * 3] + W[b * 3] + W[c * 3], sy = W[a * 3 + 1] + W[b * 3 + 1] + W[c * 3 + 1], sz = W[a * 3 + 2] + W[b * 3 + 2] + W[c * 3 + 2];
+    if (nx * sx + ny * sy + nz * sz < 0) g.tri(v0 + a, v0 + c, v0 + b);
+    else g.tri(v0 + a, v0 + b, v0 + c);
   }
 }
 
@@ -144,7 +253,7 @@ export function drawMane(g, F, S, H, R, o = {}) {
   if (res.locks && style !== 'curls') {
     const size = o.lockSize || 1;
     const tiers = Math.max(2, Math.round(((style === 'short' ? 0.6 : 1) * res.tiers) / size));
-    shingles(g, F, sleeve, { N: Math.max(6, Math.round(res.N / size)), cpb: res.cpb, rpt: res.rpt, tiers, Th: 0.3 * hs * size, sEnd: (phi) => reach(style, phi), seed: (o.seed | 0) + 17, sink: 0.06 * u });
+    shingles(g, F, sleeve, { N: Math.max(6, Math.round(res.N / size)), cpb: res.cpb, rpt: res.rpt, tiers, Th: 0.3 * hs * size, sEnd: (phi) => reach(style, phi), seed: (o.seed | 0) + 17, sink: 0.06 * u, comb: o.comb === undefined ? 0.5 : o.comb });
     return sleeve;
   }
   // no locks at this detail: the sleeve itself, rippled into long tufts (or smooth under the curls)
@@ -170,7 +279,9 @@ export function drawMane(g, F, S, H, R, o = {}) {
     rows.push(row);
     cav.push(cr);
   }
-  grid(g, F, rows, { closed: true, flip: true, cav });
+  // under the throat, where the sleeve bends from the head into the neck, its rings would cross
+  unfold(rows);
+  skin(g, F, rows, cav);
   if (style === 'curls') curls(g, F, S, sleeve, R, o);
   return sleeve;
 }

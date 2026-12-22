@@ -216,6 +216,66 @@ export class TransitSim {
     this.radius = radius;
   }
 
+  /**
+   * Would somebody stepping off the kerb at (x0, z0) towards (x1, z1) walk into a bus or a tram on the first
+   * three metres: its body, or where a moving one is within a second and a half? (`occupancy.bodyNear`)
+   */
+  stepInto(x0, z0, x1, z1) {
+    let dx = x1 - x0;
+    let dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) return false;
+    const k = Math.min(len, 3) / len;
+    dx *= k;
+    dz *= k;
+    const list = this.vehicles;
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i];
+      const hx = v.headingX;
+      const hz = v.headingZ;
+      const ox = x0 - (v.trail.x[v.trail.head] + hx * v.def.frontRef);
+      const oz = z0 - (v.trail.z[v.trail.head] + hz * v.def.frontRef);
+      if (ox > 45 || ox < -45 || oz > 45 || oz < -45) continue;
+      // one that stands for people is no obstacle to them (else the two could wait for each other)
+      if (v.why === WHY.PEDS && v.v < 0.3) continue;
+      // in the frame of the front section: 0 at the front bumper, the body behind it
+      const pa = ox * hx + oz * hz;
+      const ps = oz * hx - ox * hz;
+      const da = dx * hx + dz * hz;
+      const ds = dz * hx - dx * hz;
+      const a0 = -v.info.length - 0.3;
+      const a1 = 0.3 + Math.min(10, v.v * 1.5);
+      const hw = v.def.hw + 0.35;
+      let t0 = 0;
+      let t1 = 1;
+      if (da > 1e-9 || da < -1e-9) {
+        let ta = (a0 - pa) / da;
+        let tb = (a1 - pa) / da;
+        if (ta > tb) {
+          const q = ta;
+          ta = tb;
+          tb = q;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+      } else if (pa < a0 || pa > a1) continue;
+      if (t0 > t1) continue;
+      if (ds > 1e-9 || ds < -1e-9) {
+        let ta = (-hw - ps) / ds;
+        let tb = (hw - ps) / ds;
+        if (ta > tb) {
+          const q = ta;
+          ta = tb;
+          tb = q;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+      } else if (ps < -hw || ps > hw) continue;
+      if (t0 <= t1) return true;
+    }
+    return false;
+  }
+
   /** The walkers on a carriageway within reach of the vehicles (once a step). */
   _gatherWalkers() {
     const w = this.walkers;

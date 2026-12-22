@@ -25,6 +25,10 @@ export const GARMENTS = Object.freeze({
   chiton: { robe: 'long' },
   /** A short chiton or tunic to the knees, belted. */
   tunic: { robe: 'short' },
+  /** An exomis: a short tunic clasped on the left shoulder, the right shoulder and breast bare (Vulcan, a hunter). */
+  exomis: { robe: { kind: 'short', bare: 'R' } },
+  /** A chiton slipped off the right shoulder: the bared breast of a baroque Flora, Venus or Amazon. */
+  slipped: { robe: { kind: 'long', bare: 'R' } },
   /** A peplos: a heavy gown to the feet with an overfold hanging over the girdle, pinned on the shoulders. */
   peplos: { robe: { kind: 'long', deep: 1.15, folds: 10 }, overfold: true, sleeves: false },
   /** A chiton clinging to the legs, as the baroque carves it: the knees and the thighs show through. */
@@ -118,7 +122,7 @@ export function overfold(g, Fi, S, R, o = {}) {
     hullK: 0.9,
     folds,
     aligned: R.r >= 3 ? 6 : R.r === 2 ? 4 : 0,
-    hemWave: 0.012 * H,
+    hemWave: 0.005 * H,
     taut: 0.8,
     support: sup,
     axis: () => [S.pivot[0], 0],
@@ -330,7 +334,11 @@ export function epaulettes(g, Fi, S, R, o = {}) {
 export function orderSash(g, Fi, S, R, o = {}) {
   const s = o.over === 'L' ? 1 : -1;
   const off = o.off === undefined ? 0.013 : o.off;
-  band(g, Fi, S, R, [[s * 2.5, 0.77], [s * 1.75, 0.836], [s * 0.75, 0.8], [s * 0.2, 0.735], [-s * 0.45, 0.66], [-s * 1.1, 0.6], [-s * 1.75, 0.585], [-s * 2.45, 0.62], [-s * 3.0, 0.7]], { w: o.w || 0.034, t: 0.004, off, n: 20 });
+  // (on a bust it ends at the cut of the chest: `bust: true`)
+  const path = o.bust
+    ? [[s * 2.5, 0.77], [s * 1.75, 0.836], [s * 0.75, 0.8], [s * 0.2, 0.735], [-s * 0.42, 0.678], [-s * 0.72, 0.655]]
+    : [[s * 2.5, 0.77], [s * 1.75, 0.836], [s * 0.75, 0.8], [s * 0.2, 0.735], [-s * 0.45, 0.66], [-s * 1.1, 0.6], [-s * 1.75, 0.585], [-s * 2.45, 0.62], [-s * 3.0, 0.7]];
+  band(g, Fi, S, R, path, { w: o.w || 0.034, t: 0.004, off, n: o.bust ? 12 : 20 });
 }
 
 /** The star of an order on the chest at (`x`, `y`) (figure heights from the middle; default the left breast). */

@@ -88,27 +88,27 @@ describe('the works a tile gets', () => {
       expect(g.normal.length).toBe(n * 3);
       expect(g.color.length).toBe(n * 3);
       expect(g.aux.length).toBe(n * 4);
-      for (const v of g.position) expect(Number.isFinite(v)).toBe(true);
-      for (const k of g.index) expect(k).toBeLessThan(n);
+      // counted, not asserted one by one: thousands of vertices
+      let bad = 0;
+      for (const v of g.position) if (!Number.isFinite(v)) bad++;
+      for (const k of g.index) if (!(k < n)) bad++;
       for (let k = 0; k < n; k++) {
-        expect(Math.hypot(g.normal[k * 3], g.normal[k * 3 + 1], g.normal[k * 3 + 2])).toBeCloseTo(1, 4);
+        if (Math.abs(Math.hypot(g.normal[k * 3], g.normal[k * 3 + 1], g.normal[k * 3 + 2]) - 1) > 1e-4) bad++;
         // on its tile (a gallery may reach a little over the edge), above the ground, not higher than a dome
-        expect(g.position[k * 3]).toBeGreaterThan(i * T - 30);
-        expect(g.position[k * 3]).toBeLessThan((i + 1) * T + 30);
-        expect(-g.position[k * 3 + 2]).toBeGreaterThan(j * T - 30);
-        expect(-g.position[k * 3 + 2]).toBeLessThan((j + 1) * T + 30);
-        expect(g.position[k * 3 + 1]).toBeGreaterThanOrEqual(0.15 - 1e-6);
-        expect(g.position[k * 3 + 1]).toBeLessThan(6);
-        expect(g.aux[k * 4 + 2]).toBeGreaterThanOrEqual(KIND.TIMBER);
-        expect(g.aux[k * 4 + 2]).toBeLessThanOrEqual(KIND.FENCE);
+        const x = g.position[k * 3], y = g.position[k * 3 + 1], nn = -g.position[k * 3 + 2];
+        if (!(x > i * T - 30 && x < (i + 1) * T + 30 && nn > j * T - 30 && nn < (j + 1) * T + 30)) bad++;
+        if (!(y >= 0.15 - 1e-6 && y < 6)) bad++;
+        const kind = g.aux[k * 4 + 2];
+        if (!(kind >= KIND.TIMBER && kind <= KIND.FENCE)) bad++;
       }
+      expect(bad).toBe(0);
       expect(w.solids.length % 6).toBe(0);
       tris += w.triangles;
       water += w.water.index.length / 3;
     }
     expect(tris).toBeLessThan(9000);
     expect(water).toBeLessThan(6000);
-  });
+  }, 60000);
 
   it('a fountain is a basin with water and jets, and has its winter boarding', () => {
     const w = buildWorks([{ t: 'fountain', kind: 'gerbovy', c: [1100, 700], r: 5.7 }], { i: 4, j: 2, tileSize: T, y: 0.15 });
@@ -135,6 +135,68 @@ describe('the works a tile gets', () => {
     // the rim stops a walker, and the lawn has a hole under the basin
     expect(w.solids.length).toBe(24 * 6);
     expect(w.holes.length).toBe(1);
+    // without a mapped patch there is no gravel to lay
+    expect(w.apron).toBe(null);
+  }, 60000);
+
+  it('a basin fills its mapped outline, turns with the garden, and lays gravel on the rest of the patch', () => {
+    const plan = gardenPlan();
+    const withPatch = FOUNTAINS.filter((q) => q.patch);
+    expect(withPatch.map((q) => q.id)).toEqual(['tsaritsyn', 'gerbovy', 'third', 'pyramid', 'crown']);
+    for (const q of withPatch) {
+      // the basin is as wide as the outline lets it be: within 0.4 m of its nearest edge, never far outside
+      let near = Infinity;
+      for (let k = 0; k < q.patch.length; k++) {
+        const A = q.patch[k], B = q.patch[(k + 1) % q.patch.length];
+        const dx = B[0] - A[0], dz = B[1] - A[1];
+        const t = Math.max(0, Math.min(1, -(A[0] * dx + A[1] * dz) / (dx * dx + dz * dz)));
+        near = Math.min(near, Math.hypot(A[0] + dx * t, A[1] + dz * t));
+      }
+      const F = FOUNTAIN_KINDS[q.kind];
+      const flat = F.sides ? q.r * Math.cos(Math.PI / F.sides) : q.r;
+      expect(Math.abs(flat - near)).toBeLessThan(1.0);
+      const w = plan.works.find((x) => x.t === 'fountain' && x.id === q.id);
+      expect(w.patch.length).toBe(q.patch.length);
+      const i = Math.floor(w.c[0] / T), j = Math.floor(w.c[1] / T);
+      const built = buildWorks([w], { i, j, tileSize: T, y: 0.15 });
+      // the gravel: flat on the ground, a ring from under the basin to the edge of the patch
+      const ap = built.apron;
+      expect(ap.index.length / 3).toBe(q.patch.length * 2);
+      let far = 0, close = Infinity;
+      for (let k = 0; k < ap.position.length; k += 3) {
+        expect(ap.position[k + 1]).toBeCloseTo(0.15, 5);
+        expect(ap.aux[(k / 3) * 4 + 2]).toBe(KIND.GRAVEL);
+        const d = Math.hypot(ap.position[k] - w.c[0], ap.position[k + 2] + w.c[1]);
+        far = Math.max(far, d);
+        close = Math.min(close, d);
+      }
+      expect(close).toBeLessThan(q.r - F.rim);
+      expect(far).toBeCloseTo(Math.max(...q.patch.map((p) => Math.hypot(p[0], p[1]))) * 1.04, 1);
+      // no grass on the patch
+      expect(built.holes.length).toBe(2);
+    }
+    // the octagon shows a flat side down the main alley, the lobes of the Gerbovy basin lie on the axes
+    const along = toWorld(frame, 0, 1), o = toWorld(frame, 0, 0);
+    const ax = Math.atan2(along[1] - o[1], along[0] - o[0]);
+    const outline = (id) => {
+      const w = plan.works.find((x) => x.t === 'fountain' && x.id === id);
+      const b = buildWorks([w], { i: Math.floor(w.c[0] / T), j: Math.floor(w.c[1] / T), tileSize: T, y: 0.15 });
+      const g = b.geometry, out = [];
+      // the outer foot of the rim: stone at ground level
+      for (let k = 0; k < g.position.length; k += 3) {
+        if (g.aux[(k / 3) * 4 + 2] !== KIND.STONE || Math.abs(g.position[k + 1] - 0.15) > 1e-4) continue;
+        const dx = g.position[k] - w.c[0], dz = g.position[k + 2] + w.c[1];
+        out.push([Math.atan2(dz, dx), Math.hypot(dx, dz)]);
+      }
+      return out;
+    };
+    const rel = (a) => Math.abs(((a - ax + Math.PI * 9) % (Math.PI / 2)) - Math.PI / 4);
+    const gerb = outline('gerbovy');
+    const rmax = Math.max(...gerb.map((p) => p[1]));
+    for (const [a, r] of gerb) if (r > rmax - 0.02) expect(rel(a)).toBeGreaterThan(Math.PI / 4 - 0.1);
+    const oct = outline('third');
+    const corner = Math.max(...oct.map((p) => p[1]));
+    for (const [a, r] of oct) if (r > corner - 0.02) expect(Math.abs(((a - ax + Math.PI * 9) % (Math.PI / 4)) - Math.PI / 8)).toBeLessThan(0.02);
   });
 
   it('a berceau is a vault over its path: walls to the spring, a round top, a portal with finials', () => {
@@ -178,6 +240,27 @@ describe('the lattice fences', () => {
     expect(len).toBeCloseTo(110, 3);
     expect(solids).toBe(2 * 5);
     expect(buildWorks([w], { i: 3, j: 2, tileSize: T, y: 0.15 })).toBe(null);
+  });
+
+  it('are green at the ponds and low and cream white either side of the Aviary', () => {
+    const aviary = FENCES.filter((f) => f.col);
+    expect(aviary.length).toBe(2);
+    for (const f of aviary) {
+      expect(f.h).toBeLessThan(1.0);
+      // either side of the fountain of the bosquet
+      expect(Math.min(...f.pts.map((p) => Math.abs(p[0] - 52.6)))).toBeGreaterThan(10);
+    }
+    expect(FENCES.filter((f) => !f.col).every((f) => f.h === 1.0)).toBe(true);
+    // the colour of the plan is the colour of the lattice
+    const paint = (col) => {
+      const r = buildWorks([{ t: 'fence', h: 1, pts: [[1200, 600], [1210, 600]], ...(col ? { col } : {}) }], { i: 4, j: 2, tileSize: T, y: 0.15 });
+      return Array.from(r.geometry.color.slice(0, 3));
+    };
+    const green = paint(null), cream = paint([0.74, 0.69, 0.56]);
+    expect(green[1]).toBeGreaterThan(green[0] * 2);
+    expect(cream[0]).toBeCloseTo(0.74, 5);
+    expect(cream[2]).toBeCloseTo(0.56, 5);
+    expect(gardenPlan().works.filter((w) => w.t === 'fence' && w.col).length).toBe(2);
   });
 });
 

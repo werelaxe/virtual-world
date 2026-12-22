@@ -55,7 +55,7 @@ export const meta = {
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.2, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 0.7 },
+  flood: { color: '#FFE4C0', strength: 0.45 }, // white paint: at 0.7 the lions burned out to a flat cream
   studio: { detail: [11.2, 2.6, -4.4, 5, 30, 8] },
 };
 

@@ -57,7 +57,9 @@
  *
  * On a call (`sim.urgent`): every few minutes one ambulance or patrol car with its light bar on comes in on a
  * main street out of sight, drives a third faster than the street, and the car ahead of it in its lane moves
- * over to the right where there is a lane (`c.urgent`; the system plays the siren on it).
+ * over to the right where there is a lane (`c.urgent`; the system plays the siren on it). At a red light of a
+ * junction of one node it comes down to a crawl and drives over once nobody crosses its way; those who have
+ * green there hold at their lines for it (`sim.urgentRed`).
  *
  * Out of sight includes hidden behind a house: `sim.isOccluded(x, y, z, hx, hz, L)` (optional, a few rays against
  * the walls of the collision system, see traffic/occlusion.js) lets a car appear or go inside the view cone where
@@ -178,6 +180,21 @@ const URGENT_EVERY = [200, 380];
 const URGENT_V = 1.3;
 /** Cars this close ahead of it in its lane move over to the right where there is a lane, metres. */
 const URGENT_CLEAR = 60;
+/**
+ * At a red light it comes down to this speed (m/s) within this many metres of the line, and drives over when
+ * nobody is in the junction on a path that crosses its own and nobody with green is within this many seconds
+ * of it; the cars that have green and have not passed their line let it go first.
+ */
+const URGENT_CREEP = 5.5;
+const URGENT_LINE = 14;
+const URGENT_LOOK = 3.5;
+/**
+ * The last look of a walker at the kerb (`stepInto`): the first metres of the way across, and how far ahead of
+ * a moving car (seconds of its speed, at most this many metres) nobody steps out.
+ */
+const STEP_REACH = 3;
+const STEP_AHEAD = 1.4;
+const STEP_SWEEP = 8;
 /** A car this close to the barrier of a drawbridge when it comes down (by this braking, m/s2) drives on over. */
 const B_GATE = 4.5;
 /** ... during this many minutes after the barriers came down; later every car stops at the line. */
@@ -507,11 +524,18 @@ export class TrafficSim {
     this.horns = [];
     this._initial = true;
     this._clockT = 0;
-    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, thinned: 0, occTests: 0, occHidden: 0, urgentRuns: 0, madeWay: 0 };
+    this.stats = { hardStops: 0, spawned: 0, removed: 0, stuck: 0, maxWait: 0, held: 0, blockedByPlayer: 0, failedSpawns: 0, fed: 0, nearMissing: 0, filled: 0, swapped: 0, thinned: 0, occTests: 0, occHidden: 0, urgentRuns: 0, madeWay: 0, redRuns: 0 };
     /** Ambulances and patrol cars on a call (light bar, siren): false = none. */
     this.urgent = true;
+    /** May the one on a call cross a red light (at a crawl, when the junction is clear)? */
+    this.urgentRed = true;
     this._urgentT = this.rng.range(40, URGENT_EVERY[0]);
     this._urgentDue = false;
+    // the one on a call that waits at a red light for the junction to clear: mover id, its way in and out, when
+    this._urgentId = -1;
+    this._urgentDe = -1;
+    this._urgentOut = -1;
+    this._urgentAt = -1e9;
     this._areaCb = { cx: 0, cz: 0, radius: 0, weigh: null };
     /** Pull the traffic gently back towards the area (only a wide circle). */
     this.pull = true;
@@ -1199,6 +1223,7 @@ export class TrafficSim {
     c.gatePass = -1;
     /** On a call: light bar and siren, faster than the street, the cars ahead make way. */
     c.urgent = false;
+    c.redRun = -1;
     c.playerWait = 0;
     c.stall = 0;
     c.hornT = 0;
@@ -1617,6 +1642,7 @@ export class TrafficSim {
     const occ = this.occ;
     const v = c.v;
     if (cur.onConn) {
+      if (c.redRun === cur.de && this._urgentId === c.id) this._urgentAt = this.time;
       // inside the junction, turning into a street: people on its crossing (stop short of them while there is
       // the distance to)
       const to = cur.next;
@@ -1645,13 +1671,32 @@ export class TrafficSim {
     const node = g.endNode(de);
     let why = 0;
     let by = -1;
+    let redGo = false;
     const st = sig ? sig.vehicle(de) : LIGHT.NONE;
+    // on a call and over its red light: those who have green hold until it is out of the junction
+    if (c.redRun === de && this._urgentId === c.id) this._urgentAt = this.time;
     // people on the crossings of this junction, and people about to step out: a car never drives through them
     // (one that has passed its line still stops while it has the distance to)
     if (this._people(c, de, nx, st, committed) && (!committed || cur.toEnd() - 0.2 > (v * v) / (2 * B_PEDS))) why = WHY.PEDS;
     if (!why && !committed) {
-      if (st === LIGHT.RED || st === LIGHT.RED_AMBER) why = WHY.LIGHT;
-      else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
+      if (st === LIGHT.RED || st === LIGHT.RED_AMBER) {
+        why = WHY.LIGHT;
+        // on a call: down to a crawl at the line, then over the red light once the junction is clear (the
+        // room beyond and people on the crossings still count, as for anybody past the line). Only where the
+        // node is the whole junction: in one drawn as several nodes the streams of the other nodes cross its
+        // way further in, and there it waits for its green like everybody
+        if (c.urgent && this.urgentRed && dStop < URGENT_LINE && v < URGENT_CREEP && this._plainNode(node)) {
+          // seen by those who have green: they hold at their lines
+          this._urgentId = c.id;
+          this._urgentDe = de;
+          this._urgentOut = nx;
+          this._urgentAt = this.time;
+          if (this._urgentClear(c, de, nx)) {
+            redGo = true;
+            why = 0;
+          }
+        }
+      } else if (st === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop) why = WHY.LIGHT;
       // a stop sign: stand once
       if (!why && g.deFlags[de] & DE.STOP && c.stoppedAt !== de) why = WHY.SIGN;
       if (!why && g.degree(node) >= 3) {
@@ -1800,6 +1845,12 @@ export class TrafficSim {
       c.blockedBy = by;
       // a committed car still stops before the junction box (on the zebra at worst)
       return Math.max(0, committed ? cur.toEnd() - 0.2 : dStop);
+    }
+    if (redGo) {
+      // nothing else holds it (room beyond, people): it goes, and that is settled
+      c.commitDe = de;
+      c.redRun = de;
+      this.stats.redRuns++;
     }
     if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
     return this._peopleAhead(c, nx, cur.toEnd() + g.edgeLen[de >> 1] - g.laneEnd(de) + g.laneStart(nx));
@@ -1973,6 +2024,10 @@ export class TrafficSim {
     const nextEnt = occ._next;
     const time = occ.time;
     const myWait = c.wait;
+    // an ambulance or a patrol car on a call waits at its red light here: whoever would cross its way lets it go
+    if (this._urgentDe >= 0 && this.time - this._urgentAt < 0.6 && this._urgentDe !== deIn && this._urgentId !== c.id && g.endNode(this._urgentDe) === node) {
+      if (g.conflicts(deIn, deOut, this._urgentDe, this._urgentOut)) return this._urgentId;
+    }
     for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
       const o = g.adj[p];
       // inside the junction on a path that crosses mine
@@ -2021,6 +2076,124 @@ export class TrafficSim {
       }
     }
     return -1;
+  }
+
+  /**
+   * Would somebody stepping off the kerb at (x0, z0) towards (x1, z1) walk into a car on the first
+   * `STEP_REACH` metres: its body, or where a moving one is within `STEP_AHEAD` seconds? (`occupancy.bodyNear`)
+   */
+  stepInto(x0, z0, x1, z1) {
+    let dx = x1 - x0;
+    let dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) return false;
+    const k = Math.min(len, STEP_REACH) / len;
+    dx *= k;
+    dz *= k;
+    const cars = this.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const ox = x0 - c.x;
+      const oz = z0 - c.z;
+      if (ox > 18 || ox < -18 || oz > 18 || oz < -18) continue;
+      // one that stands for people is no obstacle to them: they pass in front of it (else the two could wait
+      // for each other: the driver for the walker at the kerb, the walker for the bonnet at the line)
+      if (c.why === WHY.PEDS && c.v < 0.3) continue;
+      // the way in the frame of the body: along it and to its side
+      const pa = ox * c.bx + oz * c.bz;
+      const ps = oz * c.bx - ox * c.bz;
+      const da = dx * c.bx + dz * c.bz;
+      const ds = dz * c.bx - dx * c.bz;
+      const a0 = -c.L / 2 - 0.3;
+      const a1 = c.L / 2 + 0.3 + Math.min(STEP_SWEEP, c.v * STEP_AHEAD);
+      const hw = c.W / 2 + 0.35;
+      // the part of the segment inside the box (Liang-Barsky)
+      let t0 = 0;
+      let t1 = 1;
+      if (da > 1e-9 || da < -1e-9) {
+        let ta = (a0 - pa) / da;
+        let tb = (a1 - pa) / da;
+        if (ta > tb) {
+          const q = ta;
+          ta = tb;
+          tb = q;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+      } else if (pa < a0 || pa > a1) continue;
+      if (t0 > t1) continue;
+      if (ds > 1e-9 || ds < -1e-9) {
+        let ta = (-hw - ps) / ds;
+        let tb = (hw - ps) / ds;
+        if (ta > tb) {
+          const q = ta;
+          ta = tb;
+          tb = q;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+      } else if (ps < -hw || ps > hw) continue;
+      if (t0 <= t1) return true;
+    }
+    return false;
+  }
+
+  /** A node that is a whole junction by itself: no link of a junction drawn as several nodes meets it. */
+  _plainNode(node) {
+    const g = this.g;
+    const sig = this.signals;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      if (sig.inner(o) || sig.inner(o ^ 1)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * On a call at a red light: is nobody inside the junction on a path that crosses `deIn -> deOut`, and nobody
+   * who has green within `URGENT_LOOK` seconds of it on such a path?
+   */
+  _urgentClear(c, deIn, deOut) {
+    const g = this.g;
+    const occ = this.occ;
+    const node = g.endNode(deIn);
+    const sig = this.signals;
+    const S = occ.s;
+    const head = occ._head;
+    const nextEnt = occ._next;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      const start = g.laneStart(o);
+      for (let ent = head[o]; ent >= 0; ent = nextEnt[ent]) {
+        if (ent & 1) continue;
+        const m = ent >> 1;
+        if (m === c.id || S[m] - occ.len[m] >= start) continue;
+        const from = occ.from[m];
+        if (from < 0 || from === deIn || g.endNode(from) !== node) continue;
+        if (g.conflicts(deIn, deOut, from, o)) return false;
+      }
+      const inc = o ^ 1;
+      if (inc === deIn || head[inc] < 0) continue;
+      if (sig && sig.vehicle(inc) === LIGHT.RED) continue;
+      const end = g.laneEnd(inc);
+      for (let ent = head[inc]; ent >= 0; ent = nextEnt[ent]) {
+        if (ent & 1) continue;
+        const m = ent >> 1;
+        if (m === c.id) continue;
+        const dist = end - S[m];
+        if (dist < -1) continue;
+        const v = occ.speed[m];
+        // standing at its line for this car, or too far to be here before this car is through
+        if (v < 0.3 || dist / Math.max(v, 3) > URGENT_LOOK) continue;
+        // it has seen this car, lets it go and has the distance to stop
+        const mc = this._byId[m];
+        if (mc && mc.id === m && mc.why === WHY.JUNCTION && mc.blockedBy === c.id && (v * v) / 8 < dist + 0.5) continue;
+        let to = occ.next[m];
+        if (to < 0) to = this._straight(inc);
+        if (to >= 0 && g.conflicts(deIn, deOut, inc, to)) return false;
+      }
+    }
+    return true;
   }
 
   /** The exit a vehicle arriving on `inc` takes when it does not say: the straightest one. */

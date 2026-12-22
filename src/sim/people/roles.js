@@ -36,6 +36,9 @@ export const ROLE = Object.freeze({
   SMOKER: 21,
   LISTENER: 22,
   SINGER: 23,
+  BARKER: 24, // sells boat trips at a bridge, with a megaphone
+  PLUSH: 25, // in a full plush costume (a bear, a horse, a zebra): waves, hands out leaflets
+  DOVES: 26, // with white doves for photographs (variant 1: the visitor with a dove on the arm)
 });
 
 const L = LAYOUT;
@@ -45,6 +48,14 @@ const HEADGEAR = FEAT.BEANIE | FEAT.CAP | FEAT.HOOD | FEAT.HEADSCARF;
 const DENIM = ['#3E5A80', '#2F4466', '#1A1B1D', '#5E6166', '#34496B'].map(hex);
 const FISH = ['#4B5A3A', '#3A3F35', '#2A2D33', '#5B5F45', '#1F2A44', '#4A3325'].map(hex);
 const SUIT = ['#15171C', '#1B2233', '#22252B', '#2B2D33'].map(hex);
+/** Plush costumes: the fur, the paws or hooves, the belly (a bear, a horse, a zebra). */
+const PLUSH_FUR = [
+  ['#8A5A2B', '#4A2E14', '#D9B98A'],
+  ['#B5793A', '#3A2412', '#E8D2A8'],
+  ['#F2F0EA', '#1E1E22', '#F2F0EA'],
+].map((row) => row.map(hex));
+const HELMETS = ['#F2F2F0', '#1E1F22', '#D4342F', '#2F6FB3', '#C6E03A'].map(hex);
+const VESTS = ['#F26A1B', '#C6E03A', '#2F6FB3', '#D4342F', '#F2C21E'].map(hex);
 const GUEST_DRESS = ['#E58AAE', '#69A9DA', '#C9B28A', '#2E9C74', '#7A1E2B', '#1F2A44', '#E8C21E', '#B9A0C8'].map(hex);
 
 /** The kind of person look.js dresses before the role is applied; `u` 0..1. */
@@ -73,6 +84,12 @@ export function roleKind(role, u = 0.5) {
     case ROLE.DRUMMER:
     case ROLE.SINGER:
       return u < 0.5 ? KIND.STUDENT : KIND.RESIDENT;
+    case ROLE.BARKER:
+      return u < 0.4 ? KIND.STUDENT : KIND.RESIDENT;
+    case ROLE.PLUSH:
+      return KIND.STUDENT;
+    case ROLE.DOVES:
+      return KIND.RESIDENT;
     default:
       return KIND.RESIDENT;
   }
@@ -85,6 +102,7 @@ export function roleFemale(role, u = 0.5) {
   if (role === ROLE.FISHER) return u < 0.06;
   if (role === ROLE.DRUMMER || role === ROLE.SAXOPHONIST || role === ROLE.ACCORDIONIST) return u < 0.15;
   if (role === ROLE.VIOLINIST) return u < 0.65;
+  if (role === ROLE.BARKER) return u < 0.3;
   return undefined;
 }
 
@@ -127,6 +145,11 @@ export function applyRole(out, o, role, rng, w) {
       practical(out, o, u);
       out[o + L.FLAGS] &= ~(FEAT.SHOULDERBAG | FEAT.HOOD);
       if (role === ROLE.CYCLIST && v < 0.35) out[o + L.FLAGS] |= FEAT.BACKPACK;
+      // a third of the cyclists in helmets (life.md 6.5): a close shell in white, black or a bright colour
+      if (role === ROLE.CYCLIST && (v * 7) % 1 < 0.33) {
+        out[o + L.FLAGS] = (out[o + L.FLAGS] & ~(HEADGEAR | FEAT.TRICORN)) | FEAT.BEANIE;
+        out[C + REGION.HAT] = HELMETS[Math.floor(v * 97) % HELMETS.length];
+      }
       res.arms = 0;
       res.act = ACT.BIKE;
       res.lean = role === ROLE.BIKE_COURIER ? 0.5 : 0.34 + 0.14 * u;
@@ -167,8 +190,9 @@ export function applyRole(out, o, role, rng, w) {
       break;
     case ROLE.SITTER:
       out[o + L.FLAGS] &= ~(FEAT.HANDBAG | FEAT.BACKPACK);
-      res.arms = (v < 0.3 ? ARM.CUP : v < 0.5 ? ARM.PHONE : ARM.HANG) + 16 * ARM.HANG;
-      if ((res.arms & 15) === ARM.CUP) out[o + L.FLAGS] |= FEAT.CUP;
+      // (the cup is in the left hand, the phone in the right: model.js accessories)
+      res.arms = v < 0.3 ? ARM.HANG + 16 * ARM.CUP : (v < 0.5 ? ARM.PHONE : ARM.HANG) + 16 * ARM.HANG;
+      if (v < 0.3) out[o + L.FLAGS] |= FEAT.CUP;
       res.sit = true;
       break;
     case ROLE.VENDOR:
@@ -219,7 +243,9 @@ export function applyRole(out, o, role, rng, w) {
         out[o + L.FLAGS] &= ~FEAT.SKIRT;
         out[o + L.COAT] = 0;
       }
-      res.arms = v < 0.35 ? ARM.PHOTO + 16 * ARM.PHOTO : v < 0.55 ? ARM.CUP + 16 * ARM.HANG : v < 0.75 ? ARM.GESTURE + 16 * ARM.HANG : ARM.HANG + 16 * ARM.HANG;
+      // a third photograph, a third hold a glass (a plastic cup of sparkling wine, in the left hand)
+      res.arms = v < 0.35 ? ARM.PHOTO + 16 * ARM.PHOTO : v < 0.65 ? (v < 0.5 ? ARM.HANG : ARM.GESTURE) + 16 * ARM.CUP : v < 0.8 ? ARM.GESTURE + 16 * ARM.HANG : ARM.HANG + 16 * ARM.HANG;
+      if (v >= 0.35 && v < 0.65) out[o + L.FLAGS] |= FEAT.CUP;
       break;
     case ROLE.PHOTOGRAPHER:
       out[o + L.FLAGS] = (out[o + L.FLAGS] & ~(FEAT.HANDBAG | FEAT.CUP | FEAT.SKIRT)) | FEAT.BACKPACK;
@@ -241,11 +267,63 @@ export function applyRole(out, o, role, rng, w) {
       res.act = ACT.ROD;
       break;
     }
+    case ROLE.BARKER: {
+      // a bright vest over the clothes, or a captain's dark jacket and white-topped peaked cap (life.md 6.5);
+      // `w.variant` 1: the megaphone before the mouth, otherwise lowered in the right hand
+      practical(out, o, u);
+      let f = out[o + L.FLAGS] & ~(BAGS | HEADGEAR | FEAT.TRICORN | FEAT.SCARF);
+      if (u < 0.4) {
+        const navy = hex('#1B2540');
+        for (const r of [REGION.TOP, REGION.UARM, REGION.FARM, REGION.HIPS]) out[C + r] = navy;
+        out[C + REGION.INNER] = hex('#F0EEE8');
+        out[C + REGION.HAT] = hex('#F2F2F0');
+        f = (f & ~(FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL)) | FEAT.PEAKED | FEAT.HAIR_SHORT;
+      } else {
+        const vest = VESTS[Math.floor(v * VESTS.length) % VESTS.length];
+        out[C + REGION.TOP] = vest;
+        if ((v * 7) % 1 < 0.5) {
+          f |= FEAT.CAP;
+          out[C + REGION.HAT] = (v * 13) % 1 < 0.5 ? vest : hex('#1E1F22');
+        }
+      }
+      out[o + L.FLAGS] = f;
+      res.arms = (w && w.variant === 1 ? ARM.PHOTO : ARM.HANG) + 16 * (v < 0.6 ? ARM.GESTURE : ARM.HANG);
+      break;
+    }
+    case ROLE.PLUSH: {
+      // the whole body in plush of one colour (the head is a thing worn over the head, gear.js); `w.variant`
+      // 0 a bear, 1 a horse, 2 a zebra: white with black sleeves, legs and hooves in bands
+      practical(out, o, u);
+      const kind = w && w.variant ? w.variant : 0;
+      const fur = PLUSH_FUR[kind] || PLUSH_FUR[0];
+      for (const r of [REGION.SKIN, REGION.HAIR, REGION.TOP, REGION.INNER, REGION.UARM, REGION.FARM, REGION.HIPS, REGION.THIGH, REGION.SHIN, REGION.HANDS, REGION.SKIRT]) out[C + r] = fur[0];
+      out[C + REGION.SHOES] = out[C + REGION.SOLE] = fur[1];
+      if (kind === 2) out[C + REGION.FARM] = out[C + REGION.SHIN] = out[C + REGION.HIPS] = fur[1];
+      else out[C + REGION.INNER] = fur[2];
+      out[o + L.FLAGS] = FEAT.HAIR_SHORT;
+      out[o + L.BULK] = 1;
+      out[o + L.COAT] = 0;
+      res.arms = ARM.GESTURE + 16 * ARM.HOLD;
+      break;
+    }
+    case ROLE.DOVES: {
+      // the right forearm held level for a dove to sit on; the handler in plain clothes with a shoulder bag
+      const guest = w && w.variant === 1;
+      if (!guest) {
+        practical(out, o, u);
+        out[o + L.FLAGS] = (out[o + L.FLAGS] & ~(BAGS | FEAT.SCARF)) | FEAT.SHOULDERBAG;
+      } else {
+        out[o + L.FLAGS] = out[o + L.FLAGS] & ~HANDS;
+      }
+      res.arms = ARM.UMBRELLA + 16 * (guest ? ARM.HANG : v < 0.5 ? ARM.GESTURE : ARM.HANG);
+      break;
+    }
     case ROLE.STEP_SITTER:
       practical(out, o, u);
       out[o + L.FLAGS] &= ~FEAT.SHOULDERBAG;
-      res.arms = v < 0.25 ? ARM.PHONE + 16 * ARM.HANG : v < 0.35 ? ARM.CUP + 16 * ARM.HANG : ARM.HANG + 16 * ARM.HANG;
-      if ((res.arms & 15) === ARM.CUP) out[o + L.FLAGS] |= FEAT.CUP;
+      // (every fourth with a phone, every fifth with a cup: life.md 6.5 "cups and bottles beside them")
+      res.arms = v < 0.25 ? ARM.PHONE + 16 * ARM.HANG : v < 0.45 ? ARM.HANG + 16 * ARM.CUP : ARM.HANG + 16 * ARM.HANG;
+      if (v >= 0.25 && v < 0.45) out[o + L.FLAGS] |= FEAT.CUP;
       res.act = (w && w.seat) || 1.6;
       res.sit = true;
       break;

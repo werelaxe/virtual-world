@@ -17,8 +17,8 @@ import { rng as makeRng } from '../src/core/rng.js';
 import { densityShare, laneDensityAt, laneDensity, laneFlow, carFactor } from '../src/sim/traffic/clock.js';
 import { parkedOnEdge, taxiRanks, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 import { STREETS, HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
-import { TrafficSim, WHY } from '../src/sim/traffic/sim.js';
-import { TransitSim } from '../src/sim/transit/sim.js';
+import { TrafficSim, WHY, carsOverlap } from '../src/sim/traffic/sim.js';
+import { TransitSim, WHY as TRANSIT_WHY } from '../src/sim/transit/sim.js';
 
 /* ------------------------------------------------------------------------------------------------ fixture */
 
@@ -281,6 +281,69 @@ describe('cars and people on a crossing', () => {
     expect(along.v).toBeGreaterThan(7);
   });
 
+  it('tells a walker at the kerb about the body of a car on the first steps of the way across', () => {
+    expect(occ.bodyNear(0, 0, 0, 5)).toBe(false); // nobody has added a test
+    const sim = new TrafficSim(nav, { seed: 2, capacity: 40 });
+    sim.isVisible = () => true;
+    sim.setClock(13, 180, {}, 0, {});
+    sim.setArea(0, 0, 400);
+    sim.setPlayer(300, 0, 300, false);
+    sim.step(0.05);
+    const test = (a, b, c, d) => sim.stepInto(a, b, c, d);
+    occ.bodyTests.push(test);
+    expect(occ.bodyNear(0, 0, 0, 5)).toBe(false); // no car anywhere
+    // a car on the eastbound lane, heading east (+x); its body from the front bumper back
+    const c = sim._addCar(fwd(0), 0, 100, LOOK);
+    sim.step(0.05);
+    const front = { x: c.x + c.bx * (c.L / 2), z: c.z + c.bz * (c.L / 2) };
+    const side = { x: -c.bz, z: c.bx }; // across the car
+    const across = (along, from = 3, v = 0) => {
+      c.v = v;
+      const x0 = front.x + c.bx * along + side.x * from;
+      const z0 = front.z + c.bz * along + side.z * from;
+      return occ.bodyNear(x0, z0, x0 - side.x * 8, z0 - side.z * 8);
+    };
+    // standing: into its wing, yes; a metre in front of the bumper or behind the tail, no
+    expect(across(-2)).toBe(true);
+    expect(across(1)).toBe(false);
+    expect(across(-c.L - 1)).toBe(false);
+    // ... and from far enough that the first three metres do not reach it
+    expect(across(-2, 6)).toBe(false);
+    // one that stands for people is no obstacle to them (the two would wait for each other)
+    c.why = WHY.PEDS;
+    expect(across(-2)).toBe(false);
+    expect(across(6, 3, 8)).toBe(true); // ... but one that still rolls is
+    c.why = WHY.FREE;
+    // moving at 8 m/s: nobody steps out six metres in front of it, fourteen metres ahead is fine
+    expect(across(6, 3, 8)).toBe(true);
+    expect(across(14, 3, 8)).toBe(false);
+    expect(across(-c.L - 1, 3, 8)).toBe(false);
+    // along the kerb beside it (not across): no
+    c.v = 0;
+    const x0 = front.x - c.bx * 2 + side.x * 2.5;
+    const z0 = front.z - c.bz * 2 + side.z * 2.5;
+    expect(occ.bodyNear(x0, z0, x0 + c.bx * 8, z0 + c.bz * 8)).toBe(false);
+    occ.bodyTests.splice(occ.bodyTests.indexOf(test), 1);
+    sim.clear();
+  });
+
+  it('knows the body of a bus the same way', () => {
+    const sim = new TransitSim(nav, { seed: 3 });
+    // a bus 12 m long with its front bumper at (0, 0), heading east
+    const bus = { trail: { x: [-2.6], z: [0], head: 0 }, headingX: 1, headingZ: 0, def: { frontRef: 2.6, hw: 1.25 }, info: { length: 12 }, v: 0 };
+    sim.vehicles.push(bus);
+    expect(sim.stepInto(-6, 3, -6, -5)).toBe(true); // into its side
+    bus.why = TRANSIT_WHY.PEDS; // standing for people: they pass
+    expect(sim.stepInto(-6, 3, -6, -5)).toBe(false);
+    bus.why = TRANSIT_WHY.NONE;
+    expect(sim.stepInto(1.5, 3, 1.5, -5)).toBe(false); // in front of it while it stands
+    bus.v = 6;
+    expect(sim.stepInto(5, 3, 5, -5)).toBe(true); // in front of it while it comes
+    expect(sim.stepInto(14, 3, 14, -5)).toBe(false);
+    expect(sim.stepInto(-14, 3, -14, -5)).toBe(false); // behind it
+    sim.vehicles.length = 0;
+  });
+
   it('holds buses and trams for people in their way too', () => {
     const sim = new TransitSim(nav, { seed: 3 });
     expect(typeof sim._gatherWalkers).toBe('function');
@@ -293,6 +356,128 @@ describe('cars and people on a crossing', () => {
     sim.walkers.key1[0] = -1;
     sim._gatherWalkers();
     expect(sim._wn).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------------------ on a call at a red light */
+
+describe('an ambulance on a call at a red light', () => {
+  /*
+   *            N
+   *            |
+   *  W ------- C ------- E      C has lights; every end is a border
+   *            |
+   *            S
+   */
+  const crossroads = () =>
+    city(
+      [['W', -200, 0, NODE.BORDER], ['C', 0, 0, NODE.SIGNAL], ['E', 200, 0, NODE.BORDER], ['N', 0, 200, NODE.BORDER], ['S', 0, -200, NODE.BORDER]],
+      [['W', 'C', street], ['C', 'E', street], ['N', 'C', street], ['C', 'S', street]],
+    );
+
+  /**
+   * One car from the west at its red light, perhaps one from the north that has green.
+   * @returns what happened in `seconds`
+   */
+  const run = ({ urgent = true, red = true, cross = 0, seconds = 16 } = {}) => {
+    const nav = createNav(buildNav(crossroads()));
+    const g = nav.streets;
+    const sig = nav.signals;
+    const west = fwd(0);
+    const north = fwd(2);
+    // a moment when the west has red for a long while yet and the north green
+    let t = 0;
+    while (t < 400 && !(sig.vehicle(west, t) === 3 && sig.untilGreen(west, t) > 18 && sig.vehicle(north, t) === 1 && sig.greenLeft(north, t) > 16)) t += 1;
+    expect(t).toBeLessThan(400);
+    sig.time = t;
+    const sim = new TrafficSim(nav, { seed: 4, capacity: 20 });
+    sim.urgentRed = red;
+    sim.isVisible = () => true;
+    const step = (density) => {
+      sig.time += 0.05;
+      nav.occupancy.time += 0.05;
+      sim.setClock(13, 180, {}, density, {});
+      sim.setArea(0, 0, 400);
+      sim.setPlayer(300, 0, 300, false);
+      sim.step(0.05);
+    };
+    step(0);
+    step(0);
+    const a = sim._addCar(west, 0, g.stopS(west) - 60, { ...LOOK, type: BODY_INDEX.ambulance, livery: LIVERY.AMBULANCE, beacon: urgent });
+    a.v = 12;
+    a.urgent = urgent;
+    // both straight across, so that their ways cross
+    const way = (c, de) => {
+      c.route = new Int32Array([de]);
+      c.routeN = 1;
+      c.routeI = 0;
+    };
+    way(a, fwd(1));
+    let b = null;
+    if (cross) {
+      b = sim._addCar(north, 0, g.stopS(north) - cross, LOOK);
+      b.v = 10;
+      way(b, fwd(3));
+    }
+    let vLine = Infinity;
+    let overlap = false;
+    let tA = -1;
+    let tB = -1;
+    let bHeld = false;
+    let bSlow = Infinity;
+    for (let i = 0; i < seconds * 20; i++) {
+      step(0);
+      if (a.cur.de === west && !a.cur.onConn && a.cur.toStop() < 14) vLine = Math.min(vLine, a.v);
+      if (tA < 0 && a.cur.de !== west) tA = i * 0.05;
+      if (b) {
+        if (tB < 0 && b.cur.de !== north) tB = i * 0.05;
+        if (b.cur.de === north && !b.cur.onConn) bSlow = Math.min(bSlow, b.v);
+        if (b.cur.de === north && b.why === WHY.JUNCTION) bHeld = true;
+        if (carsOverlap(a, b, 0.1)) overlap = true;
+        // never both inside the junction at once
+        if (a.cur.onConn && b.cur.onConn) overlap = true;
+      }
+    }
+    const out = { through: a.cur.de !== west, v: a.v, why: a.why, vLine, redRuns: sim.stats.redRuns, tA, tB, overlap, bHeld, bSlow, light: sig.vehicle(west), lightThen: tA >= 0 ? sig.vehicle(west, sig.time - (seconds - tA)) : -1 };
+    sim.clear();
+    return out;
+  };
+
+  it('comes down to a crawl and drives over when nobody crosses its way', () => {
+    const r = run();
+    expect(r.through).toBe(true);
+    expect(r.lightThen).toBe(3); // the light was red when it drove over
+    expect(r.redRuns).toBe(1);
+    expect(r.vLine).toBeLessThan(5.6);
+  });
+
+  it('waits for its green like anybody when it is told to, and so does a car that is not on a call', () => {
+    const told = run({ red: false });
+    expect(told.through).toBe(false);
+    expect(told.v).toBeLessThan(0.1);
+    expect(told.why).toBe(WHY.LIGHT);
+    expect(told.redRuns).toBe(0);
+    const plain = run({ urgent: false });
+    expect(plain.through).toBe(false);
+    expect(plain.redRuns).toBe(0);
+  });
+
+  it('is let through by the car that has green, and the two never touch', () => {
+    // the other car starts nearer or farther from its line: it is through first, or it gives way, or it comes
+    // when the ambulance has gone
+    let gaveWay = 0;
+    let first = 0;
+    for (const from of [40, 50, 60, 70, 80, 90, 100, 115]) {
+      const r = run({ cross: from, seconds: 16 });
+      expect(r.overlap, `from ${from} m`).toBe(false);
+      expect(r.through, `from ${from} m`).toBe(true);
+      expect(r.tB, `from ${from} m`).toBeGreaterThan(0); // the other one gets through as well
+      expect(r.redRuns, `from ${from} m`).toBe(1);
+      if (r.tB < r.tA) first++;
+      else if (r.bHeld && r.bSlow < 4) gaveWay++;
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(gaveWay).toBeGreaterThan(0);
   });
 });
 

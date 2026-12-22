@@ -13,7 +13,7 @@
  * lions of Bank Bridge), `'archaic'` (a flat mask with big eyes and a short square muzzle: the Chinese guardian
  * lions, heraldic beasts).
  */
-import { Loft, TAU, DEG, add, sub, mul, madd, norm, cross, mv, grid, tube, blob, carve, turned } from './mesh.js';
+import { Loft, TAU, DEG, add, sub, mul, madd, norm, cross, mv, mix, grid, tube, blob, carve, turned } from './mesh.js';
 
 /** Counts per detail step (see cat.js `resOf`): the skull grid, the jaw grid, and what is modelled apart. */
 const RES = [
@@ -31,7 +31,7 @@ const RES = [
  * beast.
  */
 export const FACES = {
-  classical: { long: 1, wide: 1, deep: 1, brow: 1, pads: 1, eye: 1.2, cheek: 1, nose: 1.15, chin: 1, stop: 1, bridge: 1, size: 0.175 },
+  classical: { long: 1, wide: 1, deep: 1, brow: 1.25, pads: 1, eye: 1.2, cheek: 1, nose: 1.15, chin: 1, stop: 1, bridge: 1, size: 0.175 },
   lioness: { long: 1.1, wide: 0.92, deep: 0.95, brow: 0.95, pads: 0.9, eye: 1.0, cheek: 0.92, nose: 1.0, chin: 0.9, stop: 0.85, bridge: 0.5, ear: 0.8, size: 0.15 },
   archaic: { long: 0.72, wide: 1.2, deep: 1.1, brow: 1.3, pads: 1.2, eye: 1.35, cheek: 1.05, nose: 1.25, chin: 1.1, stop: 1.2, bridge: 1, size: 0.2 },
 };
@@ -184,9 +184,15 @@ export function lionHead(g, F, H, R, o = {}) {
       const P = (x, y, zz) => add(add(add(c, mul(side, x * s)), [0, y, 0]), mul(fw, zz));
       const inner = P(-0.17 * e, -0.035, 0.07), outer = P(0.18 * e, 0.02, 0.03);
       const lid = (lift, rad, fwd) => {
-        const m = P(0, lift, fwd);
-        const q1 = P(-0.1 * e, lift * 0.82, fwd * 0.92), q2 = P(0.11 * e, lift * 0.8, fwd * 0.86);
-        tube(g, F, [inner, q1, m, q2, outer].map(W), [[0, rad * 0.4 * hs, rad * 0.4 * hs], [1, rad * hs, rad * hs], [2, rad * 1.1 * hs, rad * 1.1 * hs], [3, rad * hs, rad * hs], [4, rad * 0.4 * hs, rad * 0.4 * hs]], {
+        // an arc of nine points: an almond, not a hexagon
+        const pts = [], rr = [];
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8, arch = Math.sin(Math.PI * t) ** 0.8;
+          pts.push(P(mix(-0.17, 0.18, t) * e, mix(-0.035, 0.02, t) + lift * arch, mix(0.07, 0.03, t) + (fwd - 0.05) * arch));
+          const r0 = rad * (0.4 + 0.7 * arch) * hs;
+          rr.push([i, r0, r0]);
+        }
+        tube(g, F, pts.map(W), rr, {
           seg: 6,
           ref: Wd(fw),
           startCap: 'pole',

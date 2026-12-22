@@ -244,7 +244,9 @@ function sword(g, F, S, R, hf, it) {
   if (R.r >= 1) rod(g, F, madd(g0, dir, -H * 0.035), madd(g0, dir, H * 0.04), H * 0.008, H * 0.008, sg);
   const guard = madd(g0, dir, H * 0.045);
   cuboid(g, F, guard, X, dir, Z, H * 0.05, H * 0.006, H * 0.008);
-  const L = (it.h || 0.5) * H;
+  // a lowered sword rests its point on the ground: it does not go through the plinth
+  let L = (it.h || 0.5) * H;
+  if (dir[1] < -0.2 && !it.h) L = Math.min(L, Math.max(0.2 * H, (guard[1] - 0.004 * H) / -dir[1]));
   tube(g, F, [guard, madd(guard, dir, L)], [[0, H * 0.016, H * 0.004], [0.8, H * 0.013, H * 0.0035], [1, 0, 0]], { seg: 4, ref: Z, startCap: 'pole' });
   if (R.r >= 2) blob(g, F, madd(g0, dir, -H * 0.042), [H * 0.012, H * 0.012, H * 0.012], { seg: 6, rings: 4 });
 }
@@ -515,7 +517,7 @@ function branch(g, F, S, R, hf, it, palm) {
     ? [a, madd(hf.grip, UP, L * 0.25), add(madd(hf.grip, UP, L * 0.6), [s * L * 0.15, 0, L * 0.08]), add(madd(hf.grip, UP, L * 0.75), [s * L * 0.4, 0, L * 0.12])]
     : [a, add(hf.grip, [s * L * 0.1, L * 0.4, L * 0.1]), add(hf.grip, [s * L * 0.3, L * 0.8, L * 0.15])];
   const nU = pts.length - 1;
-  if (R.r >= 1) tube(g, F, pts, [[0, H * 0.008, H * 0.008], [nU, H * 0.003, H * 0.003]], { seg: R.r >= 2 ? 5 : 4, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });
+  if (R.r >= 1) tube(g, F, pts, pts.map((_, i) => [i, H * mix(0.008, 0.003, i / nU), H * mix(0.008, 0.003, i / nU)]), { seg: R.r >= 2 ? 5 : 4, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });
   if (R.r <= 1) {
     // a frond or a bunch of leaves as one flattened mass along the upper half
     const m = palm ? pts.slice(1) : pts.slice(1);
@@ -655,7 +657,7 @@ function lyre(g, F, S, R, hf, it) {
   const sg = R.r >= 2 ? 6 : 4;
   for (const sd of [-1, 1]) {
     const pts = [P(sd * 0.04, 0.04), P(sd * 0.075, 0.1), P(sd * 0.065, 0.16), P(sd * 0.05, 0.2), P(sd * 0.07, 0.235)];
-    tube(g, F, pts, [[0, 0.011 * H, 0.008 * H], [2, 0.009 * H, 0.007 * H], [4, 0.004 * H, 0.004 * H]], { seg: sg, ref: fw, startCap: 'pole', endCap: true, capRings: 1 });
+    tube(g, F, pts, [[0, 0.011 * H, 0.008 * H], [1, 0.0105 * H, 0.0075 * H], [2, 0.009 * H, 0.007 * H], [3, 0.0065 * H, 0.0055 * H], [4, 0.0045 * H, 0.0045 * H]], { seg: sg, ref: fw, startCap: 'pole', endCap: true, capRings: 1 });
   }
   rod(g, F, P(-0.055, 0.195), P(0.055, 0.195), 0.006 * H, 0.006 * H, sg, { start: true, end: true });
   if (R.r >= 3) for (let i = 0; i < 5; i++) rod(g, F, P(-0.024 + i * 0.012, 0.045, 0.015), P(-0.024 + i * 0.012, 0.19, 0.004), 0.0014 * H, 0.0014 * H, 3);
@@ -715,7 +717,7 @@ function serpent(g, F, S, R, hf, it) {
   const X = perp(UP, ax, [1, 0, 0]), Y = cross(ax, X);
   const turns = R.r >= 2 ? 2.5 : 1.5;
   const n = R.r >= 3 ? 30 : R.r === 2 ? 18 : 9;
-  const rr = (it.on === 'staff' ? 0.03 : 0.045) * H;
+  const rr = (it.on === 'staff' ? 0.027 : 0.04) * H;
   const pts = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n;
@@ -726,7 +728,14 @@ function serpent(g, F, S, R, hf, it) {
   const last = pts[pts.length - 1];
   pts.push(madd(madd(last, ax, 0.04 * H), UP, 0.02 * H), madd(madd(last, ax, 0.07 * H), UP, 0.05 * H));
   const m = pts.length - 1;
-  tube(g, F, pts, [[0, 0.003 * H, 0.003 * H], [m * 0.3, 0.011 * H, 0.011 * H], [m - 1, 0.012 * H, 0.012 * H], [m - 0.3, 0.009 * H, 0.008 * H], [m, 0.014 * H, 0.008 * H]], { seg: R.r >= 2 ? 6 : 4, ref: UP, startCap: 'pole', endCap: true, capRings: 1 });
+  // one ring at every point of the coil (the tube draws a ring only where a station is): the tail thin, the body
+  // swelling, the neck slimmer, the head broad and flat
+  const st = pts.map((_, i) => {
+    const t = i / m;
+    const r = H * mix(0.003, 0.0115, smooth(0, 0.3, t)) * (1 - 0.2 * smooth(0.86, 0.95, t));
+    return i === m ? [i, 0.0135 * H, 0.0075 * H] : [i, r, r];
+  });
+  tube(g, F, pts, st, { seg: R.r >= 2 ? 6 : 4, ref: UP, startCap: 'pole', endCap: true, capRings: 1, cav: (u) => 0.12 + 0.1 * Math.cos(u * 2.2) });
 }
 
 function sickle(g, F, S, R, hf, it) {
@@ -741,13 +750,17 @@ function sickle(g, F, S, R, hf, it) {
   const rr = 0.07 * H;
   const c = madd(b, Q, rr);
   const pts = [];
-  const n = R.r >= 3 ? 14 : R.r === 2 ? 9 : 5;
+  const n = R.r >= 3 ? 14 : R.r === 2 ? 9 : 6;
   for (let i = 0; i <= n; i++) {
-    const ang = -Math.PI / 2 + (i / n) * Math.PI * 1.2;
-    pts.push(madd(madd(c, Q, Math.sin(ang) * rr), T, Math.cos(ang) * rr * 1.15));
+    const ang = -Math.PI / 2 + (i / n) * Math.PI * 1.25;
+    pts.push(madd(madd(c, Q, Math.sin(ang) * rr), T, Math.cos(ang) * rr * 1.2));
   }
   // the blade: narrow at the tang, broadest in the middle of the curve, a point at the end; thin
-  tube(g, F, pts, [[0, 0.006 * H, 0.004 * H], [n * 0.2, 0.013 * H, 0.003 * H], [n * 0.6, 0.015 * H, 0.0028 * H], [n * 0.9, 0.008 * H, 0.002 * H], [n, 0, 0]], { seg: 4, refAt: () => norm(cross(Q, T)), cav: (u, an) => 0.25 * Math.max(0, Math.sin(an)) });
+  const nB = norm(cross(Q, T));
+  tube(g, F, pts, pts.map((_, i) => {
+    const t = i / n;
+    return [i, H * (0.004 + 0.0125 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.7)) * (i === n ? 0.1 : 1), H * mix(0.004, 0.002, t)];
+  }), { seg: 4, refAt: () => nB, endCap: 'pole', cav: (u, an) => 0.25 * Math.max(0, Math.sin(an)) });
 }
 
 function sheaf(g, F, S, R, hf, it) {
@@ -781,48 +794,56 @@ function sheaf(g, F, S, R, hf, it) {
 
 function lionskin(g, F, S, R, hf, it) {
   const H = S.H, s = hf.side;
-  // the pelt slung over the forearm: a heavy mass that wraps the arm and falls in deep twisted folds, wide along
-  // the arm, the lion's head hanging at its foot on the outer side, the forepaws dangling beside it
+  // the pelt slung over the forearm like a cloak over a rail: a heavy mass that wraps the arm and falls in deep
+  // folds, broad along the arm, the legs hanging from its corners with their paws, the lion's mask with its mane
+  // at the foot of it on the face a viewer sees, the tail behind
   const top = madd(lerp3(hf.el, hf.wr, 0.45), UP, 0.012 * H);
   const fa = norm([hf.wr[0] - hf.el[0], 0, hf.wr[2] - hf.el[2]], [0, 0, 1]);
-  const c = mul(norm(cross(fa, UP), [1, 0, 0]), -s);
-  const pts = [madd(top, UP, 0.02 * H), madd(madd(top, UP, -0.1 * H), c, 0.008 * H), madd(madd(madd(top, UP, -0.25 * H), c, 0.018 * H), fa, 0.012 * H)];
+  // the face of the pelt that shows: towards the front, or outwards when the forearm points at the viewer
+  let c = norm(cross(fa, UP), [1, 0, 0]);
+  if (c[2] + 0.35 * s * c[0] < 0) c = mul(c, -1);
+  const pts = [madd(top, UP, 0.02 * H), madd(madd(top, UP, -0.1 * H), c, 0.008 * H), madd(madd(madd(top, UP, -0.25 * H), c, 0.016 * H), fa, 0.012 * H)];
   const lob = (a, ph) => (R.r >= 2 ? { n: R.r >= 3 ? 7 : 5, a, ph } : null);
   tube(g, F, pts, [
-    [0, 0.05 * H, 0.03 * H, 0, null, lob(0.06, 0)],
-    [0.45, 0.075 * H, 0.04 * H, 0, null, lob(0.18, 0.4)],
-    [1.2, 0.085 * H, 0.042 * H, 0, null, lob(0.26, 1.1)],
-    [1.8, 0.08 * H, 0.036 * H, 0, null, lob(0.3, 1.7)],
-    [2, 0.07 * H, 0.03 * H, 0, null, lob(0.28, 2)],
-  ], { seg: segN(R, 18, 6), ref: c, startCap: true, endCap: true, capRings: 1, cav: (u, a) => 0.2 + 0.15 * Math.max(0, Math.sin(a * (R.r >= 3 ? 7 : 5))) });
-  // the head on the outer side at the foot of the pelt: the mane, the muzzle
+    [0, 0.046 * H, 0.03 * H, 0, null, lob(0.06, 0)],
+    [0.45, 0.064 * H, 0.034 * H, 0, null, lob(0.2, 0.4)],
+    [1.2, 0.07 * H, 0.03 * H, 0, null, lob(0.3, 1.1)],
+    [1.7, 0.062 * H, 0.024 * H, 0, null, lob(0.36, 1.7)],
+    [2, 0.044 * H, 0.014 * H, 0, null, lob(0.34, 2)],
+  ], { seg: segN(R, 18, 6), ref: c, startCap: true, endCap: true, capRings: 1, cav: (u, a) => 0.2 + 0.22 * Math.max(0, Math.sin(a * (R.r >= 3 ? 7 : 5) + u)) });
+  // the head at the foot of the pelt: the mane, the muzzle
   const ax = [cross(UP, c), UP, c];
-  const hd = madd(madd(pts[2], c, 0.04 * H), UP, -0.01 * H);
-  blob(g, F, hd, [0.045 * H, 0.04 * H, 0.032 * H], { seg: segN(R, 10, 6), rings: segN(R, 6, 3), cav: 0.2, axes: ax });
+  const hd = madd(madd(pts[2], c, 0.034 * H), UP, 0.012 * H);
+  blob(g, F, hd, [0.05 * H, 0.046 * H, 0.034 * H], { seg: segN(R, 10, 6), rings: segN(R, 6, 3), cav: 0.2, axes: ax });
   if (R.r >= 2) {
-    blob(g, F, madd(madd(hd, c, 0.03 * H), UP, -0.01 * H), [0.022 * H, 0.016 * H, 0.02 * H], { seg: 7, rings: 4, axes: ax });
-    // the forepaws hanging at both ends of the arm
-    for (const d of [-1, 1]) {
-      const p0 = madd(madd(pts[1], fa, d * 0.07 * H), c, -0.01 * H);
-      const p1 = madd(madd(p0, UP, -0.17 * H), fa, d * 0.012 * H);
-      rod(g, F, p0, p1, 0.012 * H, 0.016 * H, 5, { end: true });
+    // the muzzle with the nose, the lower jaw hanging open under it
+    blob(g, F, madd(madd(hd, c, 0.032 * H), UP, -0.012 * H), [0.024 * H, 0.018 * H, 0.022 * H], { seg: 7, rings: 4, axes: ax });
+    blob(g, F, madd(madd(hd, c, 0.05 * H), UP, -0.004 * H), [0.009 * H, 0.006 * H, 0.006 * H], { seg: 5, rings: 2, axes: ax, cav: 0.5 });
+    blob(g, F, madd(madd(hd, c, 0.026 * H), UP, -0.036 * H), [0.016 * H, 0.008 * H, 0.014 * H], { seg: 6, rings: 3, axes: ax, cav: 0.45 });
+    // the legs hanging from the four corners of the pelt, each ending in its paw
+    const legs = [[pts[1], -1, 0.17, 0.07], [pts[1], 1, 0.17, 0.07], [pts[2], -1, 0.13, 0.05], [pts[2], 1, 0.13, 0.05]];
+    for (const [at, d, l, off] of legs) {
+      const p0 = madd(madd(at, fa, d * off * H), c, -0.008 * H);
+      const p1 = madd(madd(p0, UP, -l * H), fa, d * 0.014 * H);
+      rod(g, F, p0, p1, 0.013 * H, 0.015 * H, 5, { end: true, flat: 0.6, ref: c });
       // the pad of the paw with its toes
-      blob(g, F, madd(p1, UP, -0.008 * H), [0.021 * H, 0.014 * H, 0.019 * H], { seg: 6, rings: 3, cav: 0.15 });
+      blob(g, F, madd(p1, UP, -0.008 * H), [0.021 * H, 0.014 * H, 0.016 * H], { seg: 6, rings: 3, cav: 0.15 });
+      if (R.r >= 3) for (const t of [-1, 0, 1]) blob(g, F, madd(madd(madd(p1, UP, -0.018 * H), fa, t * 0.012 * H), c, 0.008 * H), [0.006 * H, 0.007 * H, 0.007 * H], { seg: 4, rings: 2, cav: 0.3 });
     }
     // the mane: a ruff of locks round the head, the ears standing out of it
     const ring = [];
     for (let i = 0; i <= 10; i++) {
       const an = (i / 10) * TAU;
-      ring.push(madd(madd(madd(hd, ax[0], Math.cos(an) * 0.04 * H), UP, Math.sin(an) * 0.036 * H), c, -0.006 * H));
+      ring.push(madd(madd(madd(hd, ax[0], Math.cos(an) * 0.046 * H), UP, Math.sin(an) * 0.042 * H), c, -0.006 * H));
     }
-    tube(g, F, ring, ring.map((_, i) => [i, 0.014 * H, 0.016 * H, 0, null, { n: 4, a: 0.3, ph: i * 1.3 }]), { seg: R.r >= 3 ? 8 : 6, ref: c, cav: (u, an) => 0.25 + 0.4 * Math.max(0, -Math.cos(4 * an + u * 1.3)) });
-    for (const d of [-1, 1]) blob(g, F, madd(madd(madd(hd, ax[0], d * 0.028 * H), UP, 0.034 * H), c, 0.012 * H), [0.012 * H, 0.014 * H, 0.008 * H], { seg: 5, rings: 3, axes: ax, cav: 0.3 });
+    tube(g, F, ring, ring.map((_, i) => [i, 0.015 * H, 0.017 * H, 0, null, { n: 4, a: 0.3, ph: i * 1.3 }]), { seg: R.r >= 3 ? 8 : 6, ref: c, cav: (u, an) => 0.25 + 0.4 * Math.max(0, -Math.cos(4 * an + u * 1.3)) });
+    for (const d of [-1, 1]) blob(g, F, madd(madd(madd(hd, ax[0], d * 0.032 * H), UP, 0.038 * H), c, 0.014 * H), [0.013 * H, 0.015 * H, 0.008 * H], { seg: 5, rings: 3, axes: ax, cav: 0.3 });
     // the brow and the eyes: two hollows over the muzzle
-    for (const d of [-1, 1]) blob(g, F, madd(madd(madd(hd, ax[0], d * 0.015 * H), UP, 0.01 * H), c, 0.029 * H), [0.008 * H, 0.005 * H, 0.005 * H], { seg: 5, rings: 2, axes: ax, cav: 1.2 });
-    // the tail down the middle of the pelt, a tuft at its end
+    for (const d of [-1, 1]) blob(g, F, madd(madd(madd(hd, ax[0], d * 0.018 * H), UP, 0.012 * H), c, 0.03 * H), [0.009 * H, 0.0055 * H, 0.005 * H], { seg: 5, rings: 2, axes: ax, cav: 1.2 });
+    // the tail down the back of the pelt, a tuft at its end
     const t0 = madd(madd(pts[1], c, -0.035 * H), fa, -0.02 * H);
-    const t1 = madd(madd(t0, UP, -0.2 * H), fa, -0.03 * H);
-    tube(g, F, [t0, madd(lerp3(t0, t1, 0.5), c, -0.012 * H), t1], [[0, 0.007 * H, 0.007 * H], [1.7, 0.006 * H, 0.006 * H], [1.85, 0.012 * H, 0.012 * H], [2, 0.004 * H, 0.004 * H]], { seg: 5, ref: c, startCap: 'pole', endCap: 'pole' });
+    const t1 = madd(madd(t0, UP, -0.24 * H), fa, -0.03 * H);
+    tube(g, F, [t0, madd(lerp3(t0, t1, 0.5), c, -0.012 * H), t1], [[0, 0.007 * H, 0.007 * H], [1, 0.0065 * H, 0.0065 * H], [1.7, 0.006 * H, 0.006 * H], [1.85, 0.012 * H, 0.012 * H], [2, 0.004 * H, 0.004 * H]], { seg: 5, ref: c, startCap: 'pole', endCap: 'pole' });
   }
 }
 
@@ -849,44 +870,62 @@ function eagle(g, F, S, R, hf, it) {
   const base = it.ground ? [hf.side * 0.18 * H, 0, 0.08 * H] : madd(hf.grip, hf.N, 0.005 * H);
   const q = (v) => v * H * k;
   const sg = segN(R, 10, 5), rg = segN(R, 6, 3);
-  const body = add(base, [0, q(0.05), 0]);
-  blob(g, F, body, [q(0.035), q(0.055), q(0.04)], { seg: sg, rings: rg, axes: [[1, 0, 0], norm([0, 1, -0.3]), norm([0, 0.3, 1])] });
-  const neck = add(body, [0, q(0.05), q(0.02)]);
-  const hd = add(neck, [0, q(0.025), q(0.012)]);
-  rod(g, F, add(body, [0, q(0.02), q(0.01)]), neck, q(0.02), q(0.014), R.r >= 2 ? 6 : 4);
-  blob(g, F, hd, [q(0.017), q(0.017), q(0.022)], { seg: sg, rings: rg });
-  rod(g, F, add(hd, [0, 0, q(0.016)]), add(hd, [0, -q(0.012), q(0.036)]), q(0.008), q(0.001), 4);
+  // the bird stands upright, the breast forward: body, a thick neck feathered into it, the flat head with its
+  // brow, the hooked beak
+  const body = add(base, [0, q(0.058), 0]);
+  blob(g, F, body, [q(0.036), q(0.06), q(0.042)], { seg: sg, rings: rg, axes: [[1, 0, 0], norm([0, 1, -0.25]), norm([0, 0.25, 1])] });
+  const hd = add(body, [0, q(0.078), q(0.03)]);
+  tube(g, F, [add(body, [0, q(0.02), q(0.008)]), add(body, [0, q(0.055), q(0.02)]), hd], [[0, q(0.03), q(0.032)], [1, q(0.022), q(0.024)], [2, q(0.017), q(0.019)]], { seg: R.r >= 2 ? 7 : 4, ref: [0, 0, 1], cav: () => 0.08 });
+  blob(g, F, hd, [q(0.018), q(0.017), q(0.024)], { seg: sg, rings: rg });
+  // the beak: strong at the root, hooked down at the tip
+  const bk = add(hd, [0, -q(0.002), q(0.018)]);
+  if (R.r >= 2) {
+    tube(g, F, [bk, add(bk, [0, -q(0.002), q(0.02)]), add(bk, [0, -q(0.014), q(0.027)]), add(bk, [0, -q(0.024), q(0.022)])], [[0, q(0.0095), q(0.009)], [1, q(0.0075), q(0.008)], [2, q(0.005), q(0.0055)], [3, q(0.0008), q(0.0008)]], { seg: 5, ref: [0, 1, 0], startCap: 'pole', endCap: 'pole' });
+    // the brow over the eye, the eye under it
+    for (const sd of [-1, 1]) {
+      rod(g, F, add(hd, [sd * q(0.014), q(0.008), q(0.016)]), add(hd, [sd * q(0.017), q(0.006), -q(0.004)]), q(0.004), q(0.003), 4);
+      blob(g, F, add(hd, [sd * q(0.0155), q(0.001), q(0.009)]), [q(0.0035), q(0.004), q(0.005)], { seg: 5, rings: 2, cav: 1.1 });
+    }
+    // the legs feathered to the foot, the talons gripping
+    for (const sd of [-1, 1]) {
+      const l0 = add(body, [sd * q(0.018), -q(0.04), q(0.006)]), l1 = add(base, [sd * q(0.02), q(0.004), q(0.012)]);
+      rod(g, F, l0, l1, q(0.014), q(0.008), 5, { end: true });
+      for (const t of [-0.5, 0, 0.5]) rod(g, F, l1, add(l1, [q(0.016) * Math.sin(t), -q(0.003), q(0.016) * Math.cos(t)]), q(0.0045), q(0.002), 4);
+    }
+  } else rod(g, F, bk, add(bk, [0, -q(0.012), q(0.022)]), q(0.008), q(0.001), 4);
   const half = it.wings === 'open' || it.wings === undefined;
   for (const sd of [-1, 1]) {
-    const root = add(body, [sd * q(0.03), q(0.03), -q(0.005)]);
-    if (half && R.r >= 2) {
-      // a wing half spread and raised: the arm of the wing, the flight feathers fanning from its wrist, the
-      // shorter feathers hanging from the arm in a row (a flat board with two bends is a paper dart)
-      const el = add(root, [sd * q(0.05), q(0.05), -q(0.02)]), wr = add(root, [sd * q(0.1), q(0.085), -q(0.032)]);
-      tube(g, F, [root, el, wr], [[0, q(0.014), q(0.016)], [1, q(0.011), q(0.012)], [2, q(0.007), q(0.007)]], { seg: 5, ref: [0, 0, 1], startCap: 'pole', endCap: true, capRings: 1, cav: () => 0.1 });
+    const root = add(body, [sd * q(0.03), q(0.032), -q(0.006)]);
+    if (R.r >= 2) {
+      // a wing half spread and raised (or folded against the body): the arm of the wing, the flight feathers
+      // fanning from its wrist, the shorter feathers hanging from the arm in a row and lapping each other (a
+      // flat board with two bends is a paper dart)
+      const el = half ? add(root, [sd * q(0.05), q(0.05), -q(0.02)]) : add(root, [sd * q(0.012), q(0.012), -q(0.02)]);
+      const wr = half ? add(root, [sd * q(0.105), q(0.08), -q(0.034)]) : add(root, [sd * q(0.016), -q(0.035), -q(0.03)]);
+      tube(g, F, [root, el, wr], [[0, q(0.015), q(0.017)], [1, q(0.012), q(0.013)], [2, q(0.0075), q(0.0075)]], { seg: 5, ref: [0, 0, 1], startCap: 'pole', endCap: true, capRings: 1, cav: () => 0.1 });
       const nrm = norm([-sd * 0.25, 0.1, 1]);
       const hiR = R.r >= 3;
-      const prim = hiR ? [38, 14, -10, -34, -58] : [30, -8, -46];
+      const prim = half ? (hiR ? [44, 26, 8, -10, -28, -46, -64] : [36, 8, -20, -50]) : hiR ? [-78, -86, -94] : [-80, -92];
       prim.forEach((dg, i) => {
         const an = dg * (Math.PI / 180);
-        const d = norm([sd * Math.cos(an), Math.sin(an), -0.18]);
-        leaf(g, F, madd(wr, d, -q(0.01)), d, nrm, q(0.118 - 0.012 * Math.abs(i - 1.2)), q(0.03), 4);
+        const d = norm([sd * Math.cos(an), Math.sin(an), -0.16 - 0.02 * i]);
+        leaf(g, F, madd(madd(wr, d, -q(0.012)), nrm, -q(0.0015) * i), d, nrm, q((half ? 0.112 : 0.085) - 0.006 * Math.abs(i - 2)), q(hiR ? 0.04 : 0.055), 4);
       });
-      const sec = hiR ? [0.12, 0.36, 0.6, 0.84] : [0.2, 0.55, 0.85];
+      const sec = hiR ? [0.08, 0.26, 0.44, 0.62, 0.8, 0.95] : [0.15, 0.5, 0.85];
       sec.forEach((t, i) => {
         const p0 = t < 0.5 ? lerp3(root, el, t * 2) : lerp3(el, wr, t * 2 - 1);
-        const d = norm([sd * (0.12 + 0.5 * t), -1, -0.12]);
-        leaf(g, F, madd(p0, nrm, -q(0.004)), d, nrm, q(0.082 + 0.022 * t), q(0.036), 4);
+        const d = norm([sd * (half ? 0.1 + 0.55 * t : 0.05), -1, -0.12]);
+        leaf(g, F, madd(p0, nrm, -q(0.004) - q(0.0012) * i), d, nrm, q((half ? 0.078 : 0.06) + 0.026 * t), q(hiR ? 0.046 : 0.07), 4);
       });
     } else {
       const pts = half ? [root, add(root, [sd * q(0.07), q(0.05), -q(0.03)]), add(root, [sd * q(0.13), q(0.02), -q(0.06)])] : [root, add(root, [sd * q(0.01), -q(0.04), -q(0.03)]), add(root, [sd * q(0.005), -q(0.08), -q(0.04)])];
-      tube(g, F, pts, [[0, q(0.01), q(0.03)], [1, q(0.008), q(0.04), 0, null, R.r >= 2 ? { n: 4, a: 0.15 } : null], [2, q(0.003), q(0.02)]], { seg: R.r >= 2 ? 6 : 4, ref: [0, 1, 0], startCap: 'pole', endCap: 'pole', cav: () => 0.15 });
+      tube(g, F, pts, [[0, q(0.01), q(0.03)], [1, q(0.008), q(0.04)], [2, q(0.003), q(0.02)]], { seg: 4, ref: [0, 1, 0], startCap: 'pole', endCap: 'pole', cav: () => 0.15 });
     }
   }
   // the tail: a fan of feathers
   if (R.r >= 2) {
     const t0 = add(body, [0, -q(0.03), -q(0.03)]);
-    for (const dx of [-0.35, 0, 0.35]) leaf(g, F, t0, norm([dx, -0.75, -0.6]), norm([0, -0.6, 0.8]), q(0.075), q(0.028), 4);
+    for (const dx of [-0.4, 0, 0.4]) leaf(g, F, t0, norm([dx, -0.75, -0.6]), norm([0, -0.6, 0.8]), q(0.08), q(0.036), 4);
   } else tube(g, F, [add(body, [0, -q(0.03), -q(0.03)]), add(body, [0, -q(0.06), -q(0.07)])], [[0, q(0.02), q(0.006)], [1, q(0.03), q(0.004)]], { seg: 4, ref: [0, 0, 1], startCap: 'pole', endCap: 'pole' });
 }
 

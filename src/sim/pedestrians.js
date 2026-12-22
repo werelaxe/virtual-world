@@ -241,7 +241,7 @@ function lineupRecord(ctx, e, out, o, info) {
   if (e.height !== undefined) out[o + L.H] = e.height;
   if (e.role) {
     // a role of the street (roles.js): its clothes, hands and pose; `seat` a low seat's height in metres
-    const r = applyRole(out, o, e.role, rng, { temp: w.temp, seat: e.seat !== undefined ? lowSeat(e.seat) : undefined });
+    const r = applyRole(out, o, e.role, rng, { temp: w.temp, seat: e.seat !== undefined ? lowSeat(e.seat) : undefined, sitting: e.sitting, variant: e.variant });
     out[o + L.SIT] = r.act ? r.act : r.sit ? 1 : 0;
     if (r.act || r.sit) out[o + L.SPEED] = e.role === ROLE.DOG_WALKER && pose === 'walk' ? out[o + L.SPEED] : 0;
     info.umbrella = -1;

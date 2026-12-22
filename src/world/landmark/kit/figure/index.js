@@ -5,7 +5,7 @@
  */
 import { Finish, TAU, add, madd, mv, tube, blob, prng } from './mesh.js';
 import { resOf, resTable, skeleton, torso, neck, arm, leg, hand, foot, head, headdress } from './body.js';
-import { skirt, girdle, bodiceCloth, mantle, cloak, coatTop } from './drapery.js';
+import { skirt, girdle, bodiceCloth, mantle, cloak, coatTop, clothRoll, outerAt } from './drapery.js';
 import { holdItem, itemHand, rod, lathe, cuboid } from './attributes.js';
 import { carvedHead, faceParams } from './head.js';
 import { carvedHair, hairSpec, beardSpec, hidesEars } from './hair.js';
@@ -73,6 +73,8 @@ export function drawFigure(g, o, P) {
   const breeches = cut === 'justaucorps';
   const legCloth = coat ? (breeches ? 0.006 : 0.019) : 0;
   const waist = robe === 'long' ? (fem && !cassock ? 0.69 : 0.62) : 0.6;
+  // a chiton slipped off one shoulder: that shoulder, its arm and the breast are bare
+  const bareSide = !coat && !cassock && !armor && (robe === 'long' || robe === 'short') && ro.bare ? (ro.bare === 'L' ? 1 : -1) : 0;
   if (robe === 'long' || robe === 'short' || coat) {
     sk = skirt(g, F, S, R, coat ? 'coat' : robe, {
       seed,
@@ -91,7 +93,7 @@ export function drawFigure(g, o, P) {
     });
     y0 = Math.max(0.46, sk.yTop / H - 0.035);
     if (coat) y0 = 0.46;
-    if (!armor) cloth = bodiceCloth(S, R, { girdle: waist, coat: coat || cassock, seed: seed + 3 });
+    if (!armor) cloth = bodiceCloth(S, R, { girdle: waist, coat: coat || cassock, seed: seed + 3, bare: bareSide });
   }
   if (armor) torso(g, F, S, R, { y0: Math.min(y0, 0.54), shell: armor.shell === undefined ? 0.008 : armor.shell });
   else torso(g, F, S, R, { y0, cloth, coat });
@@ -132,7 +134,7 @@ export function drawFigure(g, o, P) {
     const sandal = !shoe && (o.sandals || (o.sandals === undefined && (robe === 'short' || !!armor)));
     if (robe === 'long') {
       // under a long robe only the toes show: cheap feet unless the statue is walked up to
-      if (r >= 1) foot(g, F, S, r >= 2 ? R : { ...R, r: 0 }, side, { shoe, sandal });
+      if (r >= 1) foot(g, F, S, r >= 3 ? R : { ...R, r: 0 }, side, { shoe, sandal });
     } else foot(g, F, S, R, side, { shoe, sandal, buckle: breeches });
   }
   if (o.boots && legsShown) bootCuffs(g, F, S, R);
@@ -151,8 +153,32 @@ export function drawFigure(g, o, P) {
             ? { sleeve: 0.006, sleeveTo: 1.35, sleeveFolds: r >= 2 }
             : {};
   for (const side of [-1, 1]) {
-    arm(g, F, S, R, side, sleeve);
+    arm(g, F, S, R, side, side === bareSide ? {} : sleeve);
     hand(g, F, S, R, side, shapes[side]);
+    // the sleeve of a gown or a tunic is one cloth with the bodice: it lies over the shoulder from the root of the
+    // neck to the arm in one slope (an arm that only butts against the bodice is a pauldron)
+    if (sleeve.sleeve && !sleeve.coat && r >= 2 && side !== bareSide) {
+      const A = S.arms[side];
+      const X = mv(S.Rc, [side, 0, 0]), Y = mv(S.Rc, [0, 1, 0]), Z = mv(S.Rc, [0, 0, 1]);
+      const along = [X[0] * 0.95 - Y[0] * 0.31, X[1] * 0.95 - Y[1] * 0.31, X[2] * 0.95 - Y[2] * 0.31];
+      const upn = [Y[0] * 0.95 + X[0] * 0.31, Y[1] * 0.95 + X[1] * 0.31, Y[2] * 0.95 + X[2] * 0.31];
+      const c = madd(madd(A.sh, X, -H * 0.012), Y, -H * 0.012);
+      const kk = fem ? 1 : 1.07;
+      blob(g, F, c, [H * 0.054 * kk, H * 0.0465 * kk, H * 0.047 * kk], { seg: r >= 3 ? 14 : 8, rings: r >= 3 ? 7 : 4, axes: [along, upn, Z], cav: 0.04 });
+    }
+  }
+  if (bareSide && r >= 2) {
+    // the turned edge of the slipped chiton, from the clasp on the shoulder across the chest and round the back
+    const outer = outerAt(S, null, {});
+    const path = [];
+    for (let i = 0; i <= 18; i++) {
+      const a = -bareSide * 1.5 + bareSide * (0.3 + (i / 18) * (TAU - 0.6));
+      path.push([a, cloth.neck(a) + 0.003]);
+    }
+    const edge = clothRoll(g, F, S, R, { path, outer, axisAt: () => [S.pivot[0], 0], vol: 0.42, wide: 1.1, thinStart: true, thinEnd: 0.5, n: r >= 3 ? 36 : 20 });
+    // the round clasp that holds it on the shoulder
+    const out = mv(S.Rc, [-bareSide * 0.5, 0.45, 0.74]);
+    blob(g, F, madd(edge[1], out, H * 0.007), [H * 0.0135, H * 0.0135, H * 0.006], { seg: 10, rings: 4, axes: [mv(S.Rc, [0.83, 0, bareSide * 0.56]), mv(S.Rc, [-bareSide * 0.25, 0.86, -0.36]), out], cav: 0 });
   }
   if ((cut === 'justaucorps' || co.cuffs) && r >= 2) cuffs(g, F, S, R, co.cuffs && typeof co.cuffs === 'object' ? co.cuffs : {});
   if (trim.epaulettes) epaulettes(g, F, S, R, trim.epaulettes === true ? {} : trim.epaulettes);
@@ -175,13 +201,13 @@ export function drawFigure(g, o, P) {
   // ---------------------------------------------------------------------- the mantle and the cloak
   if (o.mantle) {
     const m = o.mantle === true ? {} : typeof o.mantle === 'string' ? { over: o.mantle } : o.mantle;
-    mantle(g, F, S, R, sk && !coat ? sk : null, { ...m, over: m.over || 'L', seed: (m.seed || seed) + 11 });
+    mantle(g, F, S, R, sk || null, { ...m, over: m.over || 'L', seed: (m.seed || seed) + 11, overCoat: !!coat });
     if (m.arm) armDrape(g, F, S, R, m.arm === 'R' ? -1 : 1, { vol: m.vol, to: m.armTo, seed: (m.seed || seed) + 13 });
   }
   if (o.cloak) {
     const c = o.cloak === true ? {} : o.cloak;
     const cs = typeof o.cloak === 'string' ? { style: o.cloak } : c;
-    cloak(g, F, S, R, sk, { ...cs, seed: (cs.seed || seed) + 5 });
+    cloak(g, F, S, R, sk, { ...cs, seed: (cs.seed || seed) + 5, armEase: sleeve.sleeve ? sleeve.sleeve + 0.004 : 0 });
   }
 
   // ------------------------------------------------------------------------------- what it holds
@@ -194,8 +220,11 @@ export function drawFigure(g, o, P) {
       const at = it.at ? it.at.map((v) => v * H) : [hf.grip[0] + s * 0.1 * H, 0, Math.max(0.02 * H, hf.grip[2]) + 0.06 * H];
       const cs = -s; // the child's arm towards the figure
       const target = [(hf.grip[0] - at[0]) / Hc, (hf.grip[1] - at[1]) / Hc, (hf.grip[2] - at[2]) / Hc];
-      const pose = { ...CHILD_POSE, [cs < 0 ? 'armR' : 'armL']: { to: target, pole: [cs * 0.5, -0.7, -0.4], hand: 'hold' } };
+      // a child that stands beside the figure reaches for its hand; one that is carried (`rot`: degrees about x, y
+      // and z, turned about its own feet at `at`) has its own pose (`pose`)
+      const pose = it.pose ? { ...CHILD_POSE, ...it.pose } : it.rot ? CHILD_POSE : { ...CHILD_POSE, [cs < 0 ? 'armR' : 'armL']: { to: target, pole: [cs * 0.5, -0.7, -0.4], hand: 'hold' } };
       g.push().at(at[0], at[1], at[2]);
+      if (it.rot) g.rotZ(it.rot[2] || 0).rotX(it.rot[0] || 0).rotY(it.rot[1] || 0);
       drawFigure(g, { h: Hc, child: true, robe: 'none', hair: 'curls', detail: r >= 3 ? 'medium' : 'low', finish: o.finish, ...(it.figure || {}) }, pose);
       g.pop();
     },
@@ -280,28 +309,38 @@ export function drawBust(g, o, P) {
   const F = new Finish(g, H, o.finish !== false);
   const fem = !!o.female;
   const S = skeleton(H, P, { female: fem, child: !!o.child, build: o.build });
-  const cloth = o.clothed ? bodiceCloth(S, R, { coat: o.clothed === 'coat', seed: (o.seed >>> 0) + 3 }) : null;
-  torso(g, F, S, R, { y0: 0.64, cloth, capBottom: true, coat: o.clothed === 'coat' });
-  neck(g, F, S, R, { coat: o.clothed === 'coat' });
+  const uni = o.clothed === 'uniform';
+  const coat = o.clothed === 'coat' || uni;
+  const cloth = o.clothed ? bodiceCloth(S, R, { coat, seed: (o.seed >>> 0) + 3 }) : null;
+  torso(g, F, S, R, { y0: 0.64, cloth, capBottom: true, coat });
+  neck(g, F, S, R, { coat });
   headAndHair(g, F, S, R, o, fem ? 'bun' : 'curls');
-  if (o.drape && r >= 1) {
-    // a fold of the mantle over the left shoulder, across the chest to the right
-    const sp = (x, y, z) => S.spine([S.pivot[0] + x * H, y * H, z * H]);
-    const pts = [sp(0.05, 0.66, -0.07), sp(0.085, 0.78, -0.05), sp(0.1, 0.825, 0.0), sp(0.07, 0.79, 0.065), sp(0.0, 0.71, 0.08), sp(-0.075, 0.655, 0.07)];
-    const n = pts.length - 1;
-    // a rolled fold, thick and soft, thinning towards both ends (a flat band reads as a plank)
-    tube(g, F, pts, [[0, 0.02 * H, 0.012 * H, 0, null, r >= 2 ? { n: 3, a: 0.2 } : null], [n * 0.25, 0.03 * H, 0.019 * H, 0, null, r >= 2 ? { n: 3, a: 0.3, ph: 0.5 } : null], [n * 0.6, 0.034 * H, 0.021 * H, 0, null, r >= 2 ? { n: 3, a: 0.3, ph: 1.2 } : null], [n, 0.02 * H, 0.011 * H, 0, null, r >= 2 ? { n: 3, a: 0.2, ph: 2 } : null]], {
-      seg: r >= 3 ? 14 : r === 2 ? 10 : 6,
-      refAt: (u) => {
-        const k = Math.min(n, Math.max(0, Math.round(u)));
-        const p = pts[k];
-        return [p[0] - S.pivot[0], 0, p[2]];
-      },
-      startCap: true,
-      endCap: true,
-      capRings: 1,
-      cav: () => 0.25,
-    });
+  // a coat has its collar: lapels and a cravat, a fur roll, or the standing collar of a uniform; and what is
+  // worn on it
+  if (coat && r >= 1) {
+    if (uni) standCollar(g, F, S, R);
+    else if (r >= 2) lapels(g, F, S, R, {});
+    if (o.sash) orderSash(g, F, S, R, { over: o.sash === true ? 'R' : o.sash, off: 0.013, bust: true });
+    if (o.star) orderStar(g, F, S, R, { ...(o.star === true ? {} : o.star), off: 0.013 });
   }
+  // the round of the shoulders, the arms cut off under them (a chest sawn off straight at the armpits is a block)
+  if (r >= 1 && o.stumps !== false) {
+    const X = mv(S.Rc, [1, 0, 0]), Y = mv(S.Rc, [0, 1, 0]), Z = mv(S.Rc, [0, 0, 1]);
+    const kk = (fem ? 0.9 : 1) * (S.limb || 1);
+    for (const side of [-1, 1]) {
+      // (the stump of the upper arm against the chest, down to the cut of the bust)
+      const c = madd(madd(S.arms[side].sh, Y, -H * 0.058), X, -side * H * 0.012);
+      blob(g, F, c, [H * 0.036 * kk, H * 0.088, H * 0.043 * kk], { seg: r >= 3 ? 10 : r === 2 ? 8 : 6, rings: r >= 3 ? 6 : r === 2 ? 5 : 3, axes: [X, Y, Z], cav: 0.05 });
+    }
+  }
+  if (o.drape && r >= 1) {
+    // a mantle over the left shoulder and across the chest to under the right arm: two bunches of pleats, the
+    // lower one hanging in a swag, as the busts of the garden wear it
+    const outer = outerAt(S, null, {});
+    const axisAt = () => [S.pivot[0], 0];
+    clothRoll(g, F, S, R, { path: [[2.75, 0.69], [2.15, 0.785], [1.66, 0.834], [1.12, 0.806], [0.55, 0.762], [0.0, 0.722], [-0.6, 0.692], [-1.25, 0.676], [-1.95, 0.68]], outer, axisAt, vol: 1.45, wide: 1.25, thinStart: true, n: r >= 3 ? 26 : r === 2 ? 16 : 8 });
+    if (r >= 2) clothRoll(g, F, S, R, { path: [[2.3, 0.7], [1.75, 0.775], [1.3, 0.765], [0.7, 0.712], [0.1, 0.678], [-0.5, 0.664], [-1.1, 0.668]], outer, axisAt, vol: 1.15, wide: 1.3, thinStart: true, n: r >= 3 ? 20 : 12 });
+  }
+  if (coat && o.epaulettes && r >= 1) epaulettes(g, F, S, R, o.epaulettes === true ? {} : o.epaulettes);
   return { S };
 }

@@ -87,10 +87,13 @@ export const POSES = Object.freeze({
  *
  * Clothes: `dress` names a whole garment from `GARMENTS` (garments.js); every option below overrides it.
  * - `dress`: `'nude' | 'chiton' | 'tunic' | 'peplos' | 'wet' | 'himation' | 'philosopher' | 'hipMantle' | 'toga'
- *   | 'chlamys' | 'cuirass' | 'frock' | 'uniform' | 'justaucorps' | 'greatcoat' | 'ermine' | 'cassock'`;
+ *   | 'chlamys' | 'cuirass' | 'frock' | 'uniform' | 'justaucorps' | 'greatcoat' | 'ermine' | 'cassock' | 'exomis'
+ *   | 'slipped'`;
  * - `robe`: `'long'` (a chiton to the feet, girdled under the breasts; the default), `'short'` (a tunic to the
- *   knees, belted), `'none'` (nude), `'coat'`, `'cassock'`, or `{ kind, cling, deep, folds, lean, blow, hem,
- *   flare, open, seed }`: `cling` 0..1 draws the gown round the legs (the knees and thighs show through, the
+ *   knees, belted), `'none'` (nude), `'coat'`, `'cassock'`, or `{ kind, bare, cling, deep, folds, lean, blow, hem,
+ *   flare, open, seed }`: `bare: 'R' | 'L'` slips the gown off that shoulder (the shoulder, the arm and the
+ *   breast bare, the turned edge slanting across the chest from a clasp on the other shoulder: an exomis, a
+ *   baroque Flora), `cling` 0..1 draws the gown round the legs (the knees and thighs show through, the
  *   folds gather between them: baroque wet drapery), `deep` scales the depth of the folds (1), `folds` their
  *   number (14 at the high level), `lean` 0..1 how far the crests hang over the valleys (undercut; 0.75),
  *   `blow: { a, w, amount, from }` blows the hem out round angle `a` (radians from the front towards the
@@ -109,8 +112,10 @@ export const POSES = Object.freeze({
  *   back, clasped on the right shoulder), `'chlamys'` (a short cloak pinned on the right shoulder, over the left
  *   arm), `'cape'` (a greatcoat on the shoulders, covering the arms), `'ermine'` (a robe of state to the ground
  *   with an ermine cape), `'shoulder'` (the end of a mantle thrown over shoulder `side` 'L' | 'R': it covers the
- *   shoulder and the upper arm and falls to the hip, blown out by `fly` 0..1; with `mantle: { wrap: 'swag' }` the
- *   baroque mantle that leaves the breast free); `to` its hem in figure heights;
+ *   shoulder and the upper arm and falls to the hip, blown out by `fly` 0..1; a forearm folded back against the
+ *   body is under it; with `mantle: { wrap: 'swag' }` the baroque mantle that leaves the breast free); `to` its
+ *   hem in figure heights; a mantle and a cloak are worn over a coat too (a general wound in his cloak:
+ *   `dress: 'uniform', mantle: { wrap: 'diagonal', vol: 1.25, hem: 0.1 }, cloak: { style: 'back', to: 0.1 }`);
  * - `armor: 'cuirass'`: a muscle cuirass with shoulder straps and two rows of pteryges over the tunic;
  * - `coat: { cut, collar, cuffs, len, open, epaulettes }`: `cut` `'frock'` (lapels, a cravat) | `'uniform'` (a
  *   standing collar, buttoned to the neck) | `'justaucorps'` (the 18th century: full skirts to the knees, big
@@ -145,8 +150,10 @@ export const POSES = Object.freeze({
  *   (`h`, `w`, `r` in figure heights; `up` / `down` / `dir` turn a sword or a torch; `open` a book or a scroll;
  *   `ground` puts a globe, an owl or an eagle at the feet; `on: 'staff'` coils a serpent round a staff; a
  *   cornucopia takes `rise` (how far its mouth stands above the hand: 0.3 = by the shoulder, 0.13 = cradled low,
- *   the harvest at the breast), `lean` (outwards, 0.07) and `size`; a putto takes `h`, `at` and `figure`
- *   options);
+ *   the harvest at the breast), `lean` (outwards, 0.07) and `size`; an eagle takes `wings: 'closed'`; a putto
+ *   takes `h`, `at` ([x, y, z] of its feet, figure heights) and `figure` options, and is carried when `rot`
+ *   ([x, y, z] degrees about its feet) lays it across the arms, with `pose` its own pose; a lowered sword stops
+ *   at the ground);
  * - `support`: `'stump' | 'column'` or `{ type, at: [x, z], h, under: 'R' | 'L' }`: the tree stump of a marble
  *   copy beside the weight leg, or a column under a hand (pose `leanColumn`);
  * - `seat`: `true` | `'block'` | `'rock'` | `{ type, w, d }` under a seated figure;
@@ -201,8 +208,11 @@ export function figure(g, o = {}) {
  * A bust on a round socle, standing on the origin and facing +z: head, neck, shoulders and chest cut under the
  * breast, carved like `figure` (and with its head options: `female`, `child`, `face`, `hair`, `beard`,
  * `moustache`, `headdress`, `helmet`, `build`, `detail`, `finish`). `h`: height from the foot of the socle to
- * the crown (0.8); `socle`: its height (0.18 h, 0 = none); `drape: true` lays a fold of a mantle over the left
- * shoulder; `clothed: true | 'coat'` dresses the chest; `look`, `bow`, `tilt`: turn, bow and inclination of the
+ * the crown (0.8); `socle`: its height (0.18 h, 0 = none); `drape: true` lays a mantle over the left shoulder
+ * and across the chest (two rolls of twisted pleats); `clothed: true` dresses the chest in a gown, `'coat'` in a
+ * coat with lapels and a cravat, `'uniform'` in a uniform with a standing collar
+ * (`epaulettes`, `sash: 'R' | 'L'`, `star` as on a figure); the arms are cut off under the round of the
+ * shoulders (`stumps: false` leaves the chest alone); `look`, `bow`, `tilt`: turn, bow and inclination of the
  * head (degrees). Returns `{ head, top }` in the caller's frame.
  * @param {import('./geo.js').Geo} g
  * @param {Object} o

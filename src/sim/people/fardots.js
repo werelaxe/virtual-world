@@ -201,7 +201,8 @@ export class FarDots {
     if (this.uniforms) {
       this.uniforms.uFarNear.value = Math.max(0, this.near - 6);
       const env = this.ctx.env || {};
-      this.uniforms.uFarLight.value = 1 - 0.8 * Math.max(0, Math.min(1, env.night || 0));
+      // (a little under the lit ground: clothes in shade and in sun, seen from afar)
+      this.uniforms.uFarLight.value = 0.82 * (1 - 0.8 * Math.max(0, Math.min(1, env.night || 0)));
     }
     this.ms = this.ms * 0.95 + (performance.now() - t0) * 0.05;
   }

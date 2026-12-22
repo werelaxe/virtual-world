@@ -16,10 +16,11 @@
  * gilded head-dresses. The sphinxes are carved by the beast kit (`kit/beast/sphinx.js`, style `'empire'`): a
  * lion's body lying with the forelegs stretched, the tail round the outer haunch, a bust with a woman's classical
  * face, a plain head-cloth of the body's iron falling to the shoulders, and gilded: the striped lappets on the
- * chest, a diadem with a row of beads and a tall ribbed cone of a crest. Each lies along the bridge axis; which
- * way the sphinxes look is not verified: they are drawn facing the middle of the bridge, like the griffins and
- * lions of the chain bridges. Length 2.8 m on the 3.0 m pedestal [E]. (The hexagonal lanterns the sphinxes of
- * 1826 carried on their heads were not put back in 1955: today they hang on the obelisks, the bridges layer's.)
+ * chest, a diadem with a row of beads and a tall ribbed cone of a crest. Each lies along the bridge axis with
+ * its back to the span, looking at those who come to the bridge (photograph: the sphinx before its obelisk looks
+ * along the street, away from the river), unlike the griffins and lions of the chain bridges, which look at the
+ * middle. Length 2.8 m on the 3.0 m pedestal [E]. (The hexagonal lanterns the sphinxes of 1826 carried on their
+ * heads were not put back in 1955: today they hang on the obelisks, the bridges layer's.)
  *
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', local y = world
  * y), facing 90: +z = east, +x = north.
@@ -58,7 +59,7 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 1.5, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.75 },
-  studio: { detail: [35.0, 2.1, 16.0, 5, 250, 8] },
+  studio: { detail: [35.0, 2.1, 16.0, 5, 70, 8] },
 };
 
 export function build(k, env) {
@@ -67,7 +68,7 @@ export function build(k, env) {
   const iron = k.mat(k.KIND.bronze, '#465148'), gold = k.M.gold;
   const granite = k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 40 });
   for (const p of PEDESTALS) {
-    const f = frameOf(p, C);
+    const f = frameOf(p, C, 'out');
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
     if (env.studio) g.with(() => studioPedestal(g, granite, PED));
     g.mat(iron);
@@ -84,7 +85,7 @@ export function build(k, env) {
 
 export function collision(c) {
   for (const p of PEDESTALS) {
-    const f = frameOf(p, C);
+    const f = frameOf(p, C, 'out');
     c.box({ x: f.x, z: f.z, w: 1.0, d: 2.6, deg: f.ry, y0: f.y, y1: f.y + 1.85 });
   }
 }

@@ -82,8 +82,9 @@ export function bigCat(g, o = {}) {
  * A winged lion sitting on its haunches (the "griffins" of Bank Bridge): the big cat seated, a lioness with a
  * fringe of curls round the jaw unless `mane` says otherwise, and a pair of wings raised from the shoulders in
  * the material `wingMat` (gilded there). `wing`: the reach of a wing in units (1.28); `splay`, `sweep`: degrees
- * the wings open outwards and lean back. The other options are those of `bigCat`. Returns its key points and
- * `wingTips`.
+ * the wings open outwards and lean back; `wingWide` (1.6: broad feathers that overlap, the heavy wing of the
+ * casting) and `wingLong` (1.2) are factors on the width and the length of the flight feathers. The other
+ * options are those of `bigCat`. Returns its key points and `wingTips`.
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -96,7 +97,7 @@ export function wingedLion(g, o = {}) {
   // gilding takes no weathering
   const F = far ? null : o.wingMat ? new Finish(g, u * 1.4, false) : c.F;
   // the wings grow from the points of the shoulders, cover the shoulder blades and stand over the back
-  const w = raisedWings(g, F || new Finish(g, u, false), { at: [0, 0.8 * u, 0.03 * u], half: 0.245 * u, len: (o.wing || 1.28) * u, r: far ? -1 : c.R.r, splay: o.splay, sweep: o.sweep, long: 1.4 });
+  const w = raisedWings(g, F || new Finish(g, u, false), { at: [0, 0.8 * u, 0.03 * u], half: 0.245 * u, len: (o.wing || 1.28) * u, r: far ? -1 : c.R.r, splay: o.splay, sweep: o.sweep, long: o.wingLong || 1.2, wide: o.wingWide || 1.6 });
   if (o.wingMat) g.pop();
   c.wingTips = w.tips;
   return c;

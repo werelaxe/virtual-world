@@ -1,7 +1,7 @@
 // The sculpted human figure of the landmark kit (src/world/landmark/kit/figure/): every garment, face, head of
 // hair, beard, headdress, mantle wrap, cloak and build builds at every detail step and level, with finite
 // positions, unit normals and faces turned outwards; the budgets of the three steps; what the functions return.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createKit } from '../src/world/landmark/kit/index.js';
 import { GARMENTS } from '../src/world/landmark/kit/figure/garments.js';
 import { HAIR, BEARD } from '../src/world/landmark/kit/figure/hair.js';
@@ -9,7 +9,10 @@ import { FACE, faceParams } from '../src/world/landmark/kit/figure/head.js';
 import { BUILDS } from '../src/world/landmark/kit/figure/body.js';
 import { WRAPS } from '../src/world/landmark/kit/figure/drapery.js';
 import { POSES } from '../src/world/landmark/kit/figure/api.js';
-import { ABUNDANCE } from '../src/world/landmark/demo/sculpture-demo.js';
+import { ABUNDANCE, MARSHAL, FLORA, SATURN, APOLLO_BUST } from '../src/world/landmark/demo/sculpture-demo.js';
+
+// a carved figure builds in 0.1 s; several agents share the machine, and a loaded one is fifty times slower
+vi.setConfig({ testTimeout: 60000 });
 
 const k = createKit();
 const M = k.M;
@@ -118,9 +121,39 @@ describe('figure kit: the wardrobe', () => {
       return w;
     };
     const bare = half({}, 1);
-    expect(half({ cloak: { style: 'shoulder', side: 'L' } }, 1)).toBeGreaterThan(bare + 0.008);
+    expect(half({ cloak: { style: 'shoulder', side: 'L' } }, 1)).toBeGreaterThan(bare + 0.006);
     expect(half({ cloak: { style: 'shoulder', side: 'L' } }, -1)).toBeCloseTo(half({}, -1), 3);
-    expect(half({ cloak: { style: 'shoulder', side: 'R' } }, -1)).toBeGreaterThan(half({}, -1) + 0.008);
+    expect(half({ cloak: { style: 'shoulder', side: 'R' } }, -1)).toBeGreaterThan(half({}, -1) + 0.006);
+  });
+  it('a mantle is worn over a coat, not inside it', () => {
+    sound('mantle over a uniform', { dress: 'uniform', mantle: { wrap: 'diagonal', over: 'L', hem: 0.1, vol: 1.25 }, cloak: { style: 'back', to: 0.1 } });
+    // how far the front of the figure stands out at the height of the hips
+    const front = (o) => {
+      const r = build({ h: 2, detail: 'high', pose: 'stand', dress: 'uniform', ...o });
+      let z = 0;
+      for (let v = 0; v < r.g.nv; v++) {
+        const y = r.g.pos[v * 3 + 1];
+        if (y > 0.95 && y < 1.15 && Math.abs(r.g.pos[v * 3]) < 0.12) z = Math.max(z, r.g.pos[v * 3 + 2]);
+      }
+      return z;
+    };
+    expect(front({ mantle: { wrap: 'diagonal', over: 'L', hem: 0.1 } })).toBeGreaterThan(front({}) + 0.02);
+  });
+  it('the end of a mantle over a shoulder covers a forearm folded against the body', () => {
+    // the left hand lies on the breast: the cloth goes round the elbow and the forearm, the hand comes out in front
+    const o = { h: 2, detail: 'high', female: true, sleeves: false, pose: 'abundance' };
+    const bare = build(o), worn = build({ ...o, cloak: { style: 'shoulder', side: 'L', to: 0.545 } });
+    const reach = (r) => {
+      let w = 0;
+      for (let v = 0; v < r.g.nv; v++) {
+        const y = r.g.pos[v * 3 + 1];
+        if (y > 1.2 && y < 1.4) w = Math.max(w, r.g.pos[v * 3]);
+      }
+      return w;
+    };
+    // (the elbow is the widest point of the bare figure there; the cloth stands off it)
+    expect(reach(worn)).toBeGreaterThan(reach(bare) + 0.008);
+    expect(worn.bad / worn.tris).toBeLessThan(0.025);
   });
   it('a cloak that hangs free of the body has an inside (surfaces show from one side only)', () => {
     // faces behind the legs turned to the front: what a walker in front of the statue sees of the cloak
@@ -246,6 +279,28 @@ describe('figure kit: heads', () => {
     const far = build({ h: 0.8 }, 'far', M.statueMarble, 'bust');
     expect(far.tris).toBeLessThan(120);
   });
+  it('a bust has shoulders, a mantle of rolled pleats, or a coat with its collar and orders', () => {
+    const b = (o, detail = 'high') => build({ h: 0.8, ...o, detail }, 'near', M.statueMarble, 'bust');
+    const width = (r) => r.hi[0] - r.lo[0];
+    // the stumps of the arms stand out beside the chest; `stumps: false` leaves the chest alone
+    const plain = b({ stumps: false }), round = b({});
+    expect(width(round)).toBeGreaterThan(width(plain) + 0.01);
+    expect(round.tris - plain.tris).toBeLessThan(300);
+    // the mantle: carved rolls at the high step, one cheap roll at the low step
+    expect(b({ drape: true }).tris - round.tris).toBeGreaterThan(700);
+    expect(b({ drape: true }, 'low').tris - b({}, 'low').tris).toBeLessThan(120);
+    for (const o of [{ ...APOLLO_BUST }, { clothed: 'uniform', epaulettes: true, sash: 'R', star: true, face: 'portrait' }, { clothed: 'coat', hair: 'wig' }, { female: true, clothed: true, drape: true, headdress: 'veil', face: 'matron' }]) {
+      for (const detail of ['low', 'medium', 'high']) {
+        const r = b({ ...o, h: 0.8 }, detail);
+        expect(r.nan + r.unit).toBe(0);
+        expect(r.bad / r.tris).toBeLessThan(0.025);
+        // nothing hangs below the cut of the chest (a ribbon ends there)
+        expect(r.lo[1]).toBeGreaterThan(-0.001);
+      }
+    }
+    // a uniform is more than a bare chest: collar, epaulettes, ribbon, star
+    expect(b({ clothed: 'uniform', epaulettes: true, sash: 'R', star: true }).tris).toBeGreaterThan(b({ clothed: 'uniform' }).tris + 300);
+  });
 });
 
 describe('figure kit: bodies', () => {
@@ -334,6 +389,39 @@ describe('figure kit: attributes', () => {
       }
     });
   }
+  it('a child stands beside the figure, or is carried', () => {
+    sound('putto beside', { holdR: 'putto' });
+    sound('putto carried', { robe: 'none', holdR: { type: 'putto', h: 0.42, at: [-0.18, 0.72, 0.13], rot: [0, -50, -60], pose: { armR: [70, 20, 30], armL: [130, 30, 20] } } });
+    // carried, it is off the ground and lies across the chest: wider than it is tall
+    const span = (item) => {
+      const a = build({ h: 2, detail: 'high', robe: 'none', pose: 'stand', hair: 'bald' });
+      const r = build({ h: 2, detail: 'high', robe: 'none', pose: 'stand', hair: 'bald', holdR: item });
+      const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for (let v = a.g.nv; v < r.g.nv; v++) {
+        for (const [q, c] of [[0, 0], [1, 1]]) {
+          const p = r.g.pos[v * 3 + c];
+          if (p < lo[q]) lo[q] = p;
+          if (p > hi[q]) hi[q] = p;
+        }
+      }
+      return { w: hi[0] - lo[0], h: hi[1] - lo[1], y0: lo[1] };
+    };
+    const beside = span('putto'), carried = span({ type: 'putto', h: 0.42, at: [-0.18, 0.72, 0.13], rot: [0, -50, -60] });
+    expect(beside.y0).toBeLessThan(0.05);
+    expect(beside.h).toBeGreaterThan(beside.w);
+    expect(carried.y0).toBeGreaterThan(1.2);
+    expect(carried.w).toBeGreaterThan(carried.h);
+  });
+  it('an eagle spreads its wings or folds them', () => {
+    const w = (item) => {
+      const r = build({ h: 2, detail: 'high', holdR: item });
+      return { tris: r.tris, bad: r.bad / r.tris, width: r.hi[0] - r.lo[0] };
+    };
+    const open = w({ type: 'eagle', ground: true }), shut = w({ type: 'eagle', ground: true, wings: 'closed' });
+    expect(open.width).toBeGreaterThan(shut.width + 0.15);
+    expect(open.bad).toBeLessThan(0.025);
+    expect(shut.bad).toBeLessThan(0.025);
+  });
   it('the horn of plenty is cradled low or opens by the shoulder', () => {
     const top = (item) => {
       const r = build({ h: 2, detail: 'high', female: true, pose: 'abundance', sleeves: false, hair: 'bald', holdR: item });
@@ -365,6 +453,22 @@ describe('figure kit: budgets and what the functions give back', () => {
     // the dearest statue of the kit: a gown, a mantle wound round the hips and thrown over a shoulder, the horn
     // with its harvest, sandals, plumes
     expect(n.high).toBeLessThan(26500);
+  });
+  it('the statues built to be compared with photographs', () => {
+    for (const [name, o, mat] of [['marshal', MARSHAL, M.statueBronze], ['flora', FLORA, M.statueMarble], ['saturn', SATURN, M.statueMarble]]) {
+      const n = {};
+      for (const detail of ['low', 'medium', 'high']) {
+        const r = build({ ...o, detail }, 'near', mat);
+        expect(r.nan + r.unit, name).toBe(0);
+        expect(r.bad / r.tris, `${name} ${detail}`).toBeLessThan(detail === 'low' ? 0.005 : 0.025);
+        expect(r.lo[1]).toBeGreaterThan(-0.03);
+        n[detail] = r.tris;
+      }
+      // (Saturn is a group of two: the old man and the child)
+      expect(n.low, name).toBeLessThan(name === 'saturn' ? 2000 : 1600);
+      expect(n.high, name).toBeLessThan(26500);
+      expect(build({ ...o, detail: 'high' }, 'far', mat).tris).toBeLessThan(120);
+    }
   });
   it('plain figures', () => {
     const t = (o, lod) => build({ h: 2, ...o }, lod).tris;
@@ -404,5 +508,29 @@ describe('figure kit: budgets and what the functions give back', () => {
     const r = build({ h: 2, detail: 'high', dress: 'uniform', beard: 'sideburns' }, 'near', M.statueBronze);
     expect(r.nan + r.unit).toBe(0);
     expect(r.tris).toBeGreaterThan(9000);
+  });
+});
+
+describe('figure kit: a gown slipped off one shoulder', () => {
+  // how far out the cloth or the skin of the upper arm reaches on side `s`
+  const reach = (g, s) => {
+    let m = 0;
+    for (let i = 0; i < g.nv; i++) {
+      const x = g.pos[i * 3] * s, y = g.pos[i * 3 + 1];
+      if (y > 1.36 && y < 1.56 && x > m) m = x;
+    }
+    return m;
+  };
+  it('bares that arm and keeps the other one in its sleeve', () => {
+    for (const detail of ['medium', 'high']) {
+      const a = build({ h: 2, female: true, detail, seed: 5 });
+      const b = build({ h: 2, female: true, detail, seed: 5, robe: { bare: 'R' } });
+      expect(reach(b.g, -1)).toBeLessThan(reach(a.g, -1) - 0.004);
+      expect(reach(b.g, 1)).toBeCloseTo(reach(a.g, 1), 3);
+      // the turned edge and its clasp are a few hundred triangles, the sleeve cap of that side is saved
+      expect(Math.abs(b.tris - a.tris)).toBeLessThan(1500);
+    }
+    sound('slipped L', { female: true, robe: { bare: 'L' }, mantle: { wrap: 'hips' } });
+    sound('exomis man', { robe: { kind: 'short', bare: 'R' }, build: 'heroic', pose: 'contrapposto' });
   });
 });

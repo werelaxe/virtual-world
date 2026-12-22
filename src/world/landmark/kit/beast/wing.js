@@ -40,7 +40,8 @@ export const WING_SHAPES = Object.freeze({
  * silhouette), `curl` (how far the tip bends off the plane, in wing lengths, towards the face `arm` x `fan`),
  * `long` (a factor on the flight feathers), `rootLen` (the length of the first flight feathers, of the last:
  * 0.66), `droop` (degrees the feathers at the root hang further from the arm), `feathers` (a factor on their
- * number). Returns `{ tip, top }`.
+ * number), `wide` (a factor on their width: broad feathers that overlap make the heavy wing of a cast griffin).
+ * Returns `{ tip, top }`.
  * @param {import('../geo.js').Geo} g
  * @param {import('./mesh.js').Finish} F
  * @param {Object} o
@@ -81,6 +82,7 @@ export function wing(g, F, o) {
     tube(g, F, pts, st, { seg: r >= 3 ? 8 : r === 2 ? 6 : 4, ref: N, startCap: 'pole', endCap: 'pole', cav: () => 0.08 });
   }
   const rows = ROWS[r];
+  const wide = o.wide || 1;
   rows.forEach(([t0, t1, cnt, len, wd, a0, a1, seg], row) => {
     const count = Math.max(3, Math.round(cnt * (o.feathers || 1)));
     // coverts lie on both faces; the flight feathers are one blade seen from both
@@ -96,7 +98,7 @@ export function wing(g, F, o) {
         const off = face * th * (0.7 + 0.55 * row) + (row === 0 ? (i % 2 ? 0.25 : -0.25) * th : 0);
         const a = madd(e, N, off), b = madd(madd(e, dir, fl), N, off * 0.4 + curl * L * 0.25 * (row === 0 ? t : 0));
         const side = cross(N, dir);
-        plate(g, F, a, b, { w: L * wd, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: row === 0 ? 0.7 : 0.55, blunt: row > 0, cav: 0.1 + 0.08 * row, root: row === 0 && r <= 1 ? 1 : undefined });
+        plate(g, F, a, b, { w: L * wd * wide, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * wide * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: row === 0 ? 0.7 : 0.55, blunt: row > 0, cav: 0.1 + 0.08 * row, root: row === 0 && r <= 1 ? 1 : undefined });
       }
     }
   });
@@ -115,7 +117,7 @@ export function raisedWings(g, F, o) {
   for (const s of [-1, 1]) {
     const arm = norm([s * Math.sin(splay), Math.cos(splay) * Math.cos(sweep), -Math.sin(sweep)]);
     // the face of both wings (arm x fan) looks towards -x: the tips curl outwards
-    const w = wing(g, F, { root: add(o.at, [s * o.half, 0, 0]), len: o.len, arm, fan: [s * 0.1, -0.5, -1], shape: 'raised', r: o.r, curl: -s * (o.curl === undefined ? 0.035 : o.curl), long: o.long, droop: 16, rootLen: 0.86 });
+    const w = wing(g, F, { root: add(o.at, [s * o.half, 0, 0]), len: o.len, arm, fan: [s * 0.1, -0.5, -1], shape: 'raised', r: o.r, curl: -s * (o.curl === undefined ? 0.035 : o.curl), long: o.long, wide: o.wide, droop: 16, rootLen: 0.86 });
     tips.push(w.tip);
   }
   return { tips };

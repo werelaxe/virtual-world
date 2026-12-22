@@ -5,7 +5,7 @@
  * back. On top the double crown of the pharaohs (the sphinxes of Amenhotep III) or the gilded head-dress of the
  * Empire sphinxes of the Egyptian Bridge; under the chin a beard or its broken stump.
  */
-import { Finish, add, mul, madd, norm, cross, mm, rotX, rotY, mix, smooth, clamp, grid, tube, blob, turned, cuboid } from './mesh.js';
+import { Finish, add, mul, madd, norm, cross, mm, rotX, rotY, mix, smooth, clamp, grid, tube, blob, turned, cuboid, capRing as closeRing } from './mesh.js';
 import { skeleton, drawBody, farBody, resOf, resTable } from './cat.js';
 import { carvedHead, faceParams } from '../figure/head.js';
 
@@ -18,7 +18,7 @@ import { carvedHead, faceParams } from '../figure/head.js';
  */
 const BUST = {
   empire: { neck: [[0.62, 0.5, 0.175, 0.15, 0.2], [0.71, 0.52, 0.15, 0.13, 0.15], [0.79, 0.535, 0.12, 0.105, 0.115]], head: [0.955, 0.56], hu: 0.185 },
-  egypt: { neck: [[0.58, 0.5, 0.19, 0.15, 0.2], [0.63, 0.515, 0.17, 0.13, 0.15], [0.68, 0.53, 0.15, 0.105, 0.115]], head: [0.8, 0.56], hu: 0.175 },
+  egypt: { neck: [[0.58, 0.5, 0.19, 0.15, 0.2], [0.63, 0.515, 0.17, 0.13, 0.15], [0.68, 0.53, 0.15, 0.105, 0.115]], head: [0.8, 0.56], hu: 0.2 },
 };
 
 /**
@@ -118,7 +118,8 @@ function nemes(g, F, hf, r, o = {}) {
   // how far the cloth reaches back at its lower end: a nemes is gathered in a queue, a veil lies on the back
   const cape = o.cape || 0.74;
   for (let i = 0; i <= n; i++) {
-    const v = mix(0.34, vEnd, i / n);
+    // the first row hangs a little under the brow band: a bevel, not a flat ledge between two outlines that cross
+    const v = i === 0 ? 0.315 : mix(0.34, vEnd, i / n);
     const t = i / n;
     const d = i === 0 || i === n ? 0 : i % 2 ? ridge : -ridge;
     const w = mix(0.96, flare, t ** 0.85) + d, b = mix(1.09, cape, cape > 1.09 ? t ** 1.2 : smooth(0, 1, t)) + d;
@@ -147,10 +148,16 @@ function nemes(g, F, hf, r, o = {}) {
     half.push([(w + xo) / 2, f], [xo, f], [xo, zin], [xo / 2, zin], [0, zin]);
     push(half, v, (j) => (j > jb + 2 ? 0.9 : d < 0 ? 0.36 : 0.04));
   }
-  rows.push(new Array(2 * m).fill(hf.at([0, vEnd, -0.3])));
-  cav.push(new Array(2 * m).fill(0.6));
   // rows run down, columns from the back round +x to the front: the outside is (dP/dcol) x (dP/drow)
   grid(g, F, rows, { closed: true, cav });
+  // the underside of the cloth, seen from the pavement under the wings: a fan over its outer edge (the notch where
+  // the cloth goes in behind the cheeks is inside the neck; a fan to one point over the notched ring would turn
+  // two of its faces over)
+  const last = rows[rows.length - 1];
+  const rim = [];
+  for (let j = 0; j <= m - 3; j++) rim.push(last[j]);
+  for (let j = m - 3; j >= 1; j--) rim.push(last[2 * m - j]);
+  closeRing(g, F, rim, hf.dir([0, -1, 0]), 0.6);
   if (r >= 2 && o.uraeus !== false) {
     // the cobra on the brow
     const a = hf.at([0, 0.4, 1.0]), b = hf.at([0, 0.62, 1.02]), c = hf.at([0, 0.8, 0.94]);

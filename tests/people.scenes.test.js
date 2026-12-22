@@ -17,7 +17,7 @@ import { ROLE, roleKind, roleFemale, applyRole } from '../src/sim/people/roles.j
 import { GEAR, VARIANT, DOG, buildGear, buildAllGear } from '../src/sim/people/gear.js';
 import { ACT, BIKE, SCOOTER, hipDrop, sitWeight, lowSeat } from '../src/sim/people/rig.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo } from '../src/sim/people/look.js';
-import { FEAT } from '../src/sim/people/model.js';
+import { FEAT, REGION } from '../src/sim/people/model.js';
 import { Rng, seedFrom } from '../src/core/rng.js';
 import { gear as gearTask } from '../src/workers/tasks/people.js';
 import { drawSpan } from '../src/world/bridges/schedule.js';
@@ -31,11 +31,11 @@ describe('the site table', () => {
   const unit = (v) => Math.abs(Math.hypot(v[0], v[1]) - 1) < 0.02;
 
   it('names every place once and gives finite points and unit directions', () => {
-    for (const list of [S.music, S.art, S.stalls, S.queues, S.weddings, S.steps]) {
+    for (const list of [S.music, S.art, S.stalls, S.queues, S.weddings, S.steps, S.barkers]) {
       const ids = list.map((s) => s.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
-    for (const s of [...S.music, ...S.art, ...S.stalls, ...S.queues, ...S.steps]) {
+    for (const s of [...S.music, ...S.art, ...S.stalls, ...S.queues, ...S.steps, ...S.barkers]) {
       expect(s.at).toHaveLength(2);
       expect(Number.isFinite(s.at[0]) && Number.isFinite(s.at[1])).toBe(true);
       // inside the baked city (about 11 x 9 km round the origin)
@@ -62,6 +62,8 @@ describe('the site table', () => {
     expect(ids(S.queues)).toEqual(expect.arrayContaining(['hermitage', 'kunstkamera']));
     expect(ids(S.weddings)).toEqual(expect.arrayContaining(['strelka', 'horseman']));
     expect(S.watch['Дворцовый мост']).toBe(1);
+    // the barkers: the four corners of the three bridges of Nevsky
+    for (const b of ['green', 'kazan', 'anichkov']) expect(S.barkers.filter((x) => x.id.startsWith(b + '-'))).toHaveLength(4);
     // an unknown city has empty lists, not an error
     const none = sitesOf('nowhere');
     expect(none.music).toEqual([]);
@@ -104,6 +106,28 @@ describe('the roles', () => {
     expect(dress(ROLE.ARTIST, 1).res.sit).toBe(true);
     expect(dress(ROLE.STEP_SITTER, 1).res.sit).toBe(true);
     expect(dress(ROLE.PHOTOGRAPHER, 1).res.arms & 15).toBe(ARM.PHOTO);
+  });
+
+  it('dress the boat-trip barkers as captains or in bright vests, a hand free for the megaphone', () => {
+    let captains = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const rec = new Float32Array(STRIDE);
+      const rng = new Rng(seedFrom('test-bark', seed));
+      const u = rng.next();
+      makeLook(rng, roleKind(ROLE.BARKER, u), { temp: 18, rain: 0, female: roleFemale(ROLE.BARKER, u) }, rec, 0, createLookInfo());
+      const up = applyRole(rec, 0, ROLE.BARKER, new Rng(seedFrom('test-bark-2', seed)), { temp: 18, variant: seed % 2 });
+      // the megaphone before the mouth (variant 1) or lowered in the right hand
+      expect(up.arms & 15).toBe(seed % 2 ? ARM.PHOTO : ARM.HANG);
+      const flags = rec[LAYOUT.FLAGS];
+      expect(flags & (FEAT.CUP | FEAT.HANDBAG | FEAT.PHONE | FEAT.SKIRT)).toBe(0);
+      if ((flags & FEAT.PEAKED) === FEAT.PEAKED) {
+        captains++;
+        // the white-topped cap over short hair
+        expect(flags & (FEAT.HAIR_LONG | FEAT.HAIR_BUN)).toBe(0);
+      }
+    }
+    expect(captains).toBeGreaterThan(6);
+    expect(captains).toBeLessThan(30);
   });
 
   it('put nobody on a saddle in a skirt or with a cup in the hand, and raise phones among the watchers', () => {
@@ -242,7 +266,47 @@ describe('the things people bring', () => {
     const stall = box(all[GEAR.STALL]);
     expect(stall.x1 - stall.x0).toBeGreaterThan(1.6);
     expect(stall.y1).toBeLessThan(2.8);
+    // the ticket booth of the boat trips: 1.2 x 1.2 x 2.3 (life.md 6.5), its roof overhanging a little
+    const tagged = (v) => (m, i, st) => Math.floor(m.ctl[i * st] / 4) === v;
+    const booth = box(all[GEAR.STALL], tagged(VARIANT.STALL_BOOTH));
+    expect(booth.x1 - booth.x0).toBeGreaterThan(1.2);
+    expect(booth.x1 - booth.x0).toBeLessThan(1.45);
+    expect(booth.z1 - booth.z0).toBeGreaterThan(1.2);
+    expect(booth.z1 - booth.z0).toBeLessThan(1.6);
+    expect(booth.y1).toBeGreaterThan(2.1);
+    expect(booth.y1).toBeLessThan(2.4);
+    const board = box(all[GEAR.SMALL], tagged(VARIANT.SMALL_ABOARD));
+    expect(board.y1).toBeGreaterThan(0.9);
+    expect(board.y1).toBeLessThan(1.15);
+    expect(board.x1 - board.x0).toBeGreaterThan(0.5);
+    expect(board.x1 - board.x0).toBeLessThan(0.7);
+    const mega = box(all[GEAR.SMALL], tagged(VARIANT.SMALL_MEGAPHONE));
+    expect(mega.z1 - mega.z0).toBeGreaterThan(0.3);
+    expect(mega.z1 - mega.z0).toBeLessThan(0.48);
     // the variants are numbered apart inside a kind
+    expect(new Set([VARIANT.STALL_TABLE, VARIANT.STALL_TENT, VARIANT.STALL_BOOTH]).size).toBe(3);
+    expect(new Set([VARIANT.SMALL_STOOL, VARIANT.SMALL_BUCKET, VARIANT.SMALL_BOX, VARIANT.SMALL_BOUQUET, VARIANT.SMALL_ABOARD, VARIANT.SMALL_MEGAPHONE, VARIANT.SMALL_PLUSH_BEAR, VARIANT.SMALL_PLUSH_HORSE, VARIANT.SMALL_DOVE]).size).toBe(9);
+    // the A-board is an A: its two leaves meet at the top and stand 0.5-0.75 m apart on the ground
+    const top = box(all[GEAR.SMALL], (m, i, st) => tagged(VARIANT.SMALL_ABOARD)(m, i, st) && m.position[i * 3 + 1] > 0.9);
+    const foot = box(all[GEAR.SMALL], (m, i, st) => tagged(VARIANT.SMALL_ABOARD)(m, i, st) && m.position[i * 3 + 1] < 0.08);
+    expect(top.z1 - top.z0).toBeLessThan(0.16);
+    expect(foot.z1 - foot.z0).toBeGreaterThan(0.5);
+    expect(foot.z1 - foot.z0).toBeLessThan(0.8);
+    // a plush head covers the wearer's head (0.22 m across, its centre at the origin) and no more than a helmet
+    for (const v of [VARIANT.SMALL_PLUSH_BEAR, VARIANT.SMALL_PLUSH_HORSE]) {
+      const head = box(all[GEAR.SMALL], tagged(v));
+      expect(head.x1 - head.x0).toBeGreaterThan(0.34);
+      expect(head.x1 - head.x0).toBeLessThan(0.5);
+      expect(head.y0).toBeLessThan(-0.15);
+      expect(head.y1).toBeGreaterThan(0.18);
+      expect(head.y1).toBeLessThan(0.4);
+    }
+    // a dove: 0.3-0.4 m from the bill to the tail, standing on the origin
+    const dove = box(all[GEAR.SMALL], tagged(VARIANT.SMALL_DOVE));
+    expect(dove.z1 - dove.z0).toBeGreaterThan(0.3);
+    expect(dove.z1 - dove.z0).toBeLessThan(0.42);
+    expect(dove.y0).toBeGreaterThan(-0.01);
+    expect(dove.y1).toBeLessThan(0.22);
     expect(new Set([VARIANT.MUSIC_GUITAR, VARIANT.MUSIC_VIOLIN, VARIANT.MUSIC_SAX, VARIANT.MUSIC_ACCORDION, VARIANT.MUSIC_DRUMS, VARIANT.MUSIC_CASE, VARIANT.MUSIC_CASE_SMALL, VARIANT.MUSIC_AMP, VARIANT.MUSIC_HAT]).size).toBe(9);
   });
 });
@@ -487,6 +551,145 @@ describe.skipIf(!have)('the scenes on the real city', () => {
     expect(scene(-330, 246, 0.9, 15, { temp: -8 }).n('WATCHER')).toBe(0);
     expect(scene(-330, 246, 15, 172).n('WATCHER')).toBe(0);
   }, 120000);
+
+  it('sells boat trips at the corners of the Nevsky bridges in the navigation season, 10:00-23:00', () => {
+    const booths = (s) => {
+      const out = [];
+      for (let k = 0; k < s.crowd.scenes.listN; k++) {
+        const it = s.crowd.scenes.list[k];
+        if (it.kind === GEAR.STALL && it.aux === VARIANT.STALL_BOOTH) out.push(it);
+      }
+      return out;
+    };
+    for (const [e, n] of [[215, -315], [592, -408], [1540, -644]]) {
+      const day = scene(e, n, 15, 172);
+      const b = booths(day);
+      // a booth at each of the four corners, on free ground, at the parapet or the kerb
+      expect(b).toHaveLength(4);
+      for (const it of b) {
+        expect(places.blockedAt(it.x, it.z)).toBe(BLOCK.FREE);
+        let edge = false;
+        for (let a = 0; a < 16 && !edge; a++) {
+          const blk = places.blockedAt(it.x + Math.cos(a * 0.3927) * 2.6, it.z + Math.sin(a * 0.3927) * 2.6);
+          edge = blk === BLOCK.WATER || blk === BLOCK.ROADWAY || blk === BLOCK.BUILDING;
+        }
+        expect(edge).toBe(true);
+      }
+      // 2-4 callers at a corner where there is room; an A-board by most booths
+      expect(day.n('BARKER')).toBeGreaterThanOrEqual(6);
+      expect(day.n('BARKER')).toBeLessThanOrEqual(16);
+      expect(day.t(GEAR.SMALL)).toBeGreaterThanOrEqual(3);
+      // nobody stands inside a booth or an A-board
+      const c = day.crowd;
+      for (let i = 0; i < c.cap; i++) {
+        if (c.mode[i] === MODE.FREE || c.role[i] !== ROLE.BARKER) continue;
+        for (const it of b) expect(Math.hypot(c.x[i] - it.x, c.z[i] - it.z)).toBeGreaterThan(1.1);
+      }
+    }
+    // wrong times: before ten, at night, in January (no boats on the ice)
+    for (const wrong of [scene(592, -408, 9, 172), scene(592, -408, 23.5, 172), scene(592, -408, 15, 15, { temp: -8 })]) {
+      expect(wrong.n('BARKER')).toBe(0);
+      expect(booths(wrong)).toHaveLength(0);
+    }
+    // fewer of them in rain and at the edges of the season
+    const full = scene(592, -408, 15, 172).n('BARKER');
+    expect(scene(592, -408, 15, 172, { temp: 14, rain: 0.7 }).n('BARKER')).toBeLessThan(full);
+    expect(scene(592, -408, 15, 125, { temp: 8 }).n('BARKER')).toBeGreaterThan(0);
+  }, 120000);
+
+  it('stands plush costumes and dove handlers where the visitors are, by day and in the dry', () => {
+    // Tuesday 23 June, 15:00 on Palace Square
+    const day = scene(30, -44, 15, 174);
+    expect(day.n('PLUSH')).toBeGreaterThanOrEqual(1);
+    expect(day.n('PLUSH')).toBeLessThanOrEqual(2);
+    expect(day.n('DOVES')).toBeGreaterThanOrEqual(1);
+    expect(day.n('DOVES')).toBeLessThanOrEqual(4);
+    const c = day.crowd;
+    const L = LAYOUT;
+    let heads = 0;
+    let birds = 0;
+    for (const f of c.scenes.held) {
+      const i = f.agent;
+      if (i < 0 || c.fixedId[i] !== f.id) continue;
+      if (c.role[i] === ROLE.PLUSH) {
+        // one head each, worn at the height of the head; the whole figure in one fur
+        expect(f.gear).toHaveLength(1);
+        expect([VARIANT.SMALL_PLUSH_BEAR, VARIANT.SMALL_PLUSH_HORSE]).toContain(f.gear[0].aux);
+        expect(f.gear[0].up).toBeGreaterThan(1.5);
+        expect(f.gear[0].up).toBeLessThan(1.7);
+        const o = i * STRIDE + L.COL;
+        expect(c.rec[o + REGION.SKIN]).toBe(c.rec[o + REGION.TOP]);
+        expect(c.rec[o + REGION.HANDS]).toBe(c.rec[o + REGION.TOP]);
+        heads++;
+      }
+      if (c.role[i] === ROLE.DOVES) {
+        // one to three birds on the arm and the shoulder, the right forearm held level under them
+        expect(f.gear.length).toBeGreaterThanOrEqual(1);
+        expect(f.gear.length).toBeLessThanOrEqual(3);
+        for (const g of f.gear) expect(g.aux).toBe(VARIANT.SMALL_DOVE);
+        expect(c.arms[i] & 15).toBe(ARM.UMBRELLA);
+        birds += f.gear.length;
+      }
+      if (c.role[i] === ROLE.PLUSH || c.role[i] === ROLE.DOVES) expect(places.blockedAt(c.x[i], c.z[i])).toBe(BLOCK.FREE);
+    }
+    expect(heads).toBe(day.n('PLUSH'));
+    expect(birds).toBeGreaterThanOrEqual(2);
+    // a costume at the corners of Nevsky on most days
+    let nevsky = 0;
+    for (const d of [172, 173, 174]) nevsky += scene(1100, -530, 15, d).n('PLUSH');
+    expect(nevsky).toBeGreaterThanOrEqual(3);
+    // wrong times: the late evening, rain; no doves in the frost
+    for (const wrong of [scene(30, -44, 22, 174), scene(30, -44, 15, 174, { temp: 14, rain: 0.6 })]) {
+      expect(wrong.n('PLUSH')).toBe(0);
+      expect(wrong.n('DOVES')).toBe(0);
+    }
+    for (const d of [13, 14, 15, 16]) expect(scene(30, -44, 14, d, { temp: -8 }).n('DOVES')).toBe(0);
+  }, 180000);
+
+  it('sits circles of friends on the grass of the Field of Mars on a warm evening', () => {
+    const circlesOf = (sc) => {
+      const out = new Map();
+      for (const f of sc.crowd._fixedList) {
+        if (!f.wanted || !f.key.startsWith('lawn:')) continue;
+        const id = f.key.split(':').slice(0, 4).join(':');
+        if (!out.has(id)) out.set(id, []);
+        out.get(id).push(f);
+      }
+      return [...out.values()];
+    };
+    const eve = scene(830, 620, 19, 171, { temp: 21 });
+    const circles = circlesOf(eve);
+    expect(circles.length).toBeGreaterThanOrEqual(6);
+    expect(eve.counts.lawn).toBeGreaterThanOrEqual(25);
+    for (const ring of circles) {
+      // 3-8 in a circle, on the grass, sitting on the ground, facing the middle
+      expect(ring.length).toBeGreaterThanOrEqual(3);
+      expect(ring.length).toBeLessThanOrEqual(8);
+      const cx = ring.reduce((a, f) => a + f.x, 0) / ring.length;
+      const cz = ring.reduce((a, f) => a + f.z, 0) / ring.length;
+      for (const f of ring) {
+        expect(places.blockedAt(f.x, f.z)).toBe(BLOCK.LAWN);
+        expect(f.role).toBe(ROLE.STEP_SITTER);
+        expect(sitWeight(f.seat)).toBeGreaterThan(0.9);
+        const d = Math.hypot(cx - f.x, cz - f.z);
+        expect(d).toBeGreaterThan(0.4);
+        expect(d).toBeLessThan(2.4);
+        // the middle is in front of the sitter
+        expect((Math.sin(f.yaw) * (cx - f.x) - Math.cos(f.yaw) * (cz - f.z)) / d).toBeGreaterThan(0.6);
+      }
+      // nobody on anybody's lap
+      for (let a = 0; a < ring.length; a++) for (let b = a + 1; b < ring.length; b++) expect(Math.hypot(ring[a].x - ring[b].x, ring[a].z - ring[b].z)).toBeGreaterThan(0.5);
+    }
+    // the same circles a minute later (they are there for the evening)
+    expect(circlesOf(scene(830, 620, 19.02, 171, { temp: 21 })).length).toBe(circles.length);
+    // New Holland has its lawn too
+    expect(scene(-1450, -1000, 19, 172, { temp: 21 }).counts.lawn).toBeGreaterThanOrEqual(6);
+    // wrong times: rain, a cold day, January, the small hours
+    expect(scene(830, 620, 19, 172, { temp: 18, rain: 0.5 }).counts.lawn).toBe(0);
+    expect(scene(830, 620, 19, 140, { temp: 9 }).counts.lawn).toBe(0);
+    expect(scene(830, 620, 15, 15, { temp: -8 }).counts.lawn).toBe(0);
+    expect(scene(830, 620, 3, 172, { temp: 21 }).counts.lawn).toBe(0);
+  }, 180000);
 
   it('parks rental scooters in clusters in the season, none in January', () => {
     const jul = scene(1300, -585, 15, 172);

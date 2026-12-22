@@ -454,7 +454,8 @@ export function arm(g, F, S, R, side, o) {
   const k = (S.fem ? 0.88 : 1) * (S.child ? 1.15 : 1) * (S.limb || 1);
   const sl = o.sleeve || 0; // extra radius of a sleeve, figure heights
   const slEnd = o.sleeveTo === undefined ? 3 : o.sleeveTo;
-  const r = (u, v) => (v * k + (u <= slEnd ? sl : 0)) * H;
+  // (a sleeve grows out of the bodice at the shoulder seam: no ease on top of the shoulder, or it is a pauldron)
+  const r = (u, v) => (v * k + (u <= slEnd ? sl * (o.coat ? 1 : smooth(0.84, 1.12, u)) : 0)) * H;
   // the chain starts a whole upper arm above the shoulder joint, in line with it: the smoothed chain is then
   // straight and evenly paced through the joint (a short first link bunches the rings and folds them). The first
   // rings are the top of the deltoid: a dome that comes out of the slope of the shoulder, `d` figure heights
@@ -1249,9 +1250,11 @@ export function headdress(g, F, S, R, type, o = {}) {
         cf.push(0.12 + 0.35 * Math.max(0, -wave) * smooth(0.4, 0.9, t));
       }
       const row = front.slice(), cr = cf.slice();
+      // (where the veil is closed over the crown its two faces meet in a seam on the brow: no shade there)
+      const inShade = mix(0.12, 0.9, smooth(0, 0.35, eA));
       for (let j = U; j >= 0; j--) {
         row.push(back[j]);
-        cr.push(0.9);
+        cr.push(inShade);
       }
       if (i === 0) for (let j = 1; j < row.length; j++) row[j] = row[0];
       rows.push(row);

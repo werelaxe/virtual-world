@@ -27,12 +27,15 @@ const RES = [
   { tS: 34, tU: 24, leg: 16, legN: 24, paw: 3, tail: 8, tailN: 14 },
 ];
 
-/** Detail step of a beast for the level of the Geo: -1 far, 0 mid, 1 low, 2 medium, 3 high. */
+/**
+ * Detail step of a beast for the level of the Geo: -1 far, 0 mid, 1 low, 2 medium, 3 high. The mid level is the
+ * same whatever the detail asked for: it is seen from a block away, and every model within two kilometres is
+ * drawn at it (the shadow casters), so its triangles count for the whole city.
+ */
 export function resOf(g, detail) {
   if (g.far) return -1;
-  const d = detail === 'high' || detail === 'full' ? 3 : detail === 'medium' ? 2 : 1;
-  if (g.near) return d;
-  return d >= 3 ? 1 : 0;
+  if (!g.near) return 0;
+  return detail === 'high' || detail === 'full' ? 3 : detail === 'medium' ? 2 : 1;
 }
 
 /** The counts of a detail step; `k(n, min)` scales a count by the quality of the near level. */

@@ -12,6 +12,9 @@
  * - people sitting on the steps of the colonnade, of the descents to the water and on the parapet;
  * - cafe terraces: tables, chairs and parasols from May to October, people at the tables on dry warm days;
  * - smokers outside the bars at night;
+ * - boat-trip barkers with megaphones at the corners of the Nevsky bridges, their ticket booths and A-boards;
+ * - people in plush costumes at the corners of Nevsky, dove handlers on Palace Square and by Kazan Cathedral;
+ * - circles of friends sitting on the grass of the Field of Mars and of New Holland;
  * - the crowd that comes to watch the bridges rise.
  *
  * A scene is laid out once on the real ground (free pavement only, `places.blockedAt`) and kept; every few
@@ -53,6 +56,21 @@ const BLANKET = [0xa3222c, 0x2e5fa8, 0xd8a03a, 0x6a6f76];
 const BUCKET = [0x2f6fb3, 0xd8d3c8, 0x2e9c74, 0xe8742a];
 const FLOWERS = [0xe58aae, 0xf4f2ec, 0xb3262b, 0xf0d9a0, 0xc9a0dc];
 const STOOL = [0x3a3f35, 0x1f2a44, 0x7a1e2b, 0x2b2c2f];
+/** The lawns are cut into cells of this size, metres; how many rings of cells round the player are asked. */
+const LAWN_CELL = 24;
+const LAWN_RINGS = 5;
+/** The heads of the plush costumes (a bear, a horse, a zebra): the plush, the muzzle and the mane. */
+const PLUSH_HEAD = [
+  [0x8a5a2b, 0xd9b98a],
+  [0xb5793a, 0x3a2412],
+  [0xf2f0ea, 0x1e1e22],
+];
+/** Ticket booths of the boat trips: the fascia and stripe, the body; the horns of the megaphones. */
+const BOOTH_A = [0x2f6fb3, 0xc22a2a, 0xe8a21e, 0x1f6b4a, 0x1b2540];
+const BOOTH_B = [0xf2efe6, 0xe4e0d4, 0xd8e2e8, 0xf2efe6];
+const MEGA = [0xf2f2f0, 0xd4342f, 0xe8e2d4];
+/** The navigation season of the rivers and canals, days of the year (life.md 8.6: 20 April - 15 November). */
+const BOAT_SEASON = [110, 319];
 /** Fleets of the rental scooters (street.md 10.12): yellow, purple, white-black. */
 const SCOOTER_TINTS = [0xf5d21f, 0x7a3fc2, 0xf2f2f0];
 const _smp = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
@@ -99,7 +117,9 @@ export class Scenes {
     this.distance = 160;
     this.share = 1;
     /** Figures asked for at the last `want`, by scene. */
-    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, watch: 0 };
+    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, bark: 0, touts: 0, lawn: 0, watch: 0 };
+    /** Crowd seconds before which no megaphone calls again. */
+    this._barkAt = 0;
     this.n = 0;
     this.drawn = 0;
     this._o = { scale: 1, tint: 0, tint2: 0, spin: 0, phase: 0, fade: 1, roll: 0, pitch: 0, aux: 0, stretch: 1, pose: 0, drop: 0 };
@@ -282,6 +302,9 @@ export class Scenes {
     scene('fish', this._fishers, 30);
     scene('terrace', this._terraces, 90);
     scene('smoke', this._smokers, 50);
+    scene('bark', this._barkers, 40);
+    scene('touts', this._touts, 16);
+    scene('lawn', this._lawns, 64);
     this._budget = Math.floor(c.maxAgents * 0.35);
     this._watchers();
     k.watch = this.n - n0;
@@ -633,6 +656,241 @@ export class Scenes {
       out.push({ item: it, tx, tz, fx, fz, yaw, vx: px - fx * 0.9 + tx * (v - 0.5) * 0.8, vz: pz - fz * 0.9 + tz * (v - 0.5) * 0.8 });
     }
     return out.length ? out : null;
+  }
+
+  /* ---------------------------------------------------------------------------------------- lawns */
+
+  /** Grass under a disc: the centre and six points of the rim. */
+  _onLawn(x, z, r) {
+    const P = this.c.places;
+    if (P.blockedAt(x, z) !== BLOCK.LAWN) return false;
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      if (P.blockedAt(x + Math.cos(a) * r, z + Math.sin(a) * r) !== BLOCK.LAWN) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Circles of friends on the grass (life.md 6.5 "people sitting": the lawns of the Field of Mars and of New
+   * Holland, circles of 3-8): on warm dry days, most of them in the evening. The lawn is cut into cells; a cell
+   * holds a circle or not for the day, the nearest cells are asked first.
+   */
+  _lawns() {
+    const c = this.c;
+    const W = c.weather;
+    const h = c.hour;
+    if (W.temp < 14 || W.rain > 0.05 || W.snow > 0.01 || h < 11 || h >= 23.5) return;
+    const share = (W.temp >= 20 ? 1 : 0.3 + ((W.temp - 14) / 6) * 0.7) * (h >= 17 && h < 22.5 ? 1 : 0.55) * (c.demand.weekend ? 1.2 : 1) * Math.min(1.2, c.demand.sitting) * this._dens;
+    for (const s of this.sites.lawns) {
+      const e0 = s.box[0];
+      const n0 = s.box[1];
+      const ni = Math.ceil((s.box[2] - e0) / LAWN_CELL);
+      const nj = Math.ceil((s.box[3] - n0) / LAWN_CELL);
+      const ci = Math.floor((c.px - e0) / LAWN_CELL);
+      const cj = Math.floor((-c.pz - n0) / LAWN_CELL);
+      if (ci < -LAWN_RINGS || cj < -LAWN_RINGS || ci >= ni + LAWN_RINGS || cj >= nj + LAWN_RINGS) continue;
+      for (let ring = 0; ring <= LAWN_RINGS && this._budget > 0; ring++) {
+        for (let dj = -ring; dj <= ring; dj++) {
+          for (let di = -ring; di <= ring; di++) {
+            if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+            const i = ci + di;
+            const j = cj + dj;
+            if (i < 0 || j < 0 || i >= ni || j >= nj) continue;
+            if (hashFloat('lawn', s.id, i, j, c.day) >= s.p * share) continue;
+            const x0 = e0 + (i + 0.2 + 0.6 * hashFloat('lawn-x', s.id, i, j, c.day)) * LAWN_CELL;
+            const z0 = -(n0 + (j + 0.2 + 0.6 * hashFloat('lawn-z', s.id, i, j, c.day)) * LAWN_CELL);
+            if (!this._near(x0, z0, 4)) continue;
+            const lay = this._layout(`lawn:${s.id}:${i}:${j}:${c.day}`, x0, z0, () => (this._onLawn(x0, z0, 2.3) ? { x: x0, z: z0 } : null), 6);
+            if (!lay) continue;
+            const n = 3 + Math.min(5, Math.floor(hashFloat('lawn-n', s.id, i, j, c.day) * 6));
+            // (a whole circle or none)
+            if (this._budget < n) continue;
+            const rad = 0.5 + 0.16 * n;
+            const a0 = hashFloat('lawn-a', s.id, i, j, c.day) * 6.2832;
+            for (let m = 0; m < n; m++) {
+              const a = a0 + (m / n) * 6.2832 + (hashFloat('lawn-j', s.id, i, j, m) - 0.5) * 0.35;
+              // facing the middle, give or take
+              const yaw = a + Math.PI + (hashFloat('lawn-y', s.id, i, j, m) - 0.5) * 0.7;
+              this._spot(`lawn:${s.id}:${i}:${j}:${m}:${c.day}`, ROLE.STEP_SITTER, lay.x + Math.sin(a) * rad, lay.z - Math.cos(a) * rad, yaw, { hold: true, seat: lowSeat(0.04) });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------------------------------- touts */
+
+  /**
+   * The people who live off the visitors' photographs (life.md 6.5): somebody in a plush costume at a corner of
+   * Nevsky or on Palace Square, waving; a handler with white doves on the arm and the shoulder, who now and then
+   * sets one on a visitor's arm while a friend takes the picture.
+   */
+  _touts() {
+    const c = this.c;
+    const W = c.weather;
+    const h = c.hour;
+    const fig = c.demand.figures;
+    if (h < 11 || h >= 21 || W.rain > 0.3) return;
+    if (W.temp > -10) {
+      for (const s of this.sites.plush) {
+        // who came out today: most of them in summer, one in three in winter
+        if (hashFloat('plush-on', s.id, c.day) > 0.3 + 0.6 * fig) continue;
+        const x0 = s.at[0];
+        const z0 = -s.at[1];
+        if (!this._near(x0, z0, 10)) continue;
+        const lay = this._layout(`plush:${s.id}`, x0, z0, () => (this._find(x0, z0, 0.9, s.find || 8, false) ? { x: this._fx, z: this._fz } : null), 12);
+        if (!lay) continue;
+        const v = Math.floor(hashFloat('plush-v', s.id, c.day) * 3) % 3;
+        // turns to the people as they come: a new facing every half minute
+        const yaw = yawOf(s.face[0], -s.face[1]) + (hashFloat('plush-y', s.id, Math.floor(this._min * 2)) - 0.5) * 1.6;
+        const head = held(GEAR.SMALL, v === 0 ? VARIANT.SMALL_PLUSH_BEAR : VARIANT.SMALL_PLUSH_HORSE, PLUSH_HEAD[v][0], PLUSH_HEAD[v][1], 0, 1.61, 0.01);
+        this._spot(`plush:${s.id}:${c.day}`, ROLE.PLUSH, lay.x, lay.z, yaw, { hold: true, variant: v, gear: [head] });
+      }
+    }
+    if (h >= 20 || W.temp < 3 || W.rain > 0.1 || W.snow > 0.05 || fig < 0.3) return;
+    for (const s of this.sites.doves) {
+      if (hashFloat('dove-on', s.id, c.day) > 0.35 + 0.55 * fig) continue;
+      const x0 = s.at[0];
+      const z0 = -s.at[1];
+      if (!this._near(x0, z0, 10)) continue;
+      const lay = this._layout(`dove:${s.id}`, x0, z0, () => (this._find(x0, z0, 1.6, s.find || 9, false) ? { x: this._fx, z: this._fz } : null), 12);
+      if (!lay) continue;
+      const yaw = yawOf(s.face[0], -s.face[1]) + (hashFloat('dove-y', s.id, c.day) - 0.5) * 0.8;
+      const fx = Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      // two or three birds: on the forearm, on the wrist, on the left shoulder
+      const birds = [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.2, 1.215, 0.3, { turn: 0.5 }), held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, -0.2, 1.475, 0.0, { turn: -0.4 })];
+      if (hashFloat('dove-3', s.id, c.day) < 0.6) birds.push(held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.19, 1.21, 0.46, { turn: -0.9 }));
+      this._spot(`dove:${s.id}:${c.day}`, ROLE.DOVES, lay.x, lay.z, yaw, { hold: true, variant: 0, gear: birds });
+      // a visitor with a dove on the arm, facing the friend who photographs
+      const sl = Math.floor(this._min / 4);
+      if (hashFloat('dove-g', s.id, sl) >= 0.55 * this._dens * (0.4 + 0.6 * fig)) continue;
+      const gx = lay.x + fx * 1.0 + fz * 0.9;
+      const gz = lay.z + fz * 1.0 - fx * 0.9;
+      const px = gx + fx * 2.6;
+      const pz = gz + fz * 2.6;
+      if (!this._free(gx, gz) || !this._free(px, pz)) continue;
+      const life = 70 + 110 * hashFloat('dove-l', s.id, sl);
+      this._spot(`dove:${s.id}:g:${sl}`, ROLE.DOVES, gx, gz, yaw, { hold: true, variant: 1, kind: KIND.TOURIST, life, gear: [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.2, 1.215, 0.34, { turn: 0.3 })] });
+      this._spot(`dove:${s.id}:p:${sl}`, 0, px, pz, yaw + Math.PI, { photo: true, kind: KIND.TOURIST, life });
+    }
+  }
+
+  /* --------------------------------------------------------------------------------------- barkers */
+
+  /**
+   * Boat-trip barkers (life.md 6.5): at every corner of the bridges of Nevsky a ticket booth with its back to
+   * the parapet, an A-board with the route and 2-4 people calling the trips through megaphones; in the
+   * navigation season, 10:00-23:00.
+   */
+  _barkers() {
+    const c = this.c;
+    const W = c.weather;
+    const h = c.hour;
+    if (c.day < BOAT_SEASON[0] || c.day > BOAT_SEASON[1] || h < 10 || h >= 23 || W.temp < 2 || W.snow > 0.3) return;
+    const fig = c.demand.figures;
+    const wet = W.rain > 0.4 ? 0.4 : 1;
+    const late = h >= 21.5 ? 0.6 : 1;
+    let callX = 0;
+    let callZ = 0;
+    let callD = 60 * 60;
+    for (const s of this.sites.barkers) {
+      const x0 = s.at[0];
+      const z0 = -s.at[1];
+      if (!this._near(x0, z0, 15)) continue;
+      const lay = this._layout(`bark:${s.id}`, x0, z0, () => this._barkerLayout(s), 20);
+      if (!lay) continue;
+      this._show(lay.booth);
+      this._ghost(lay.booth.x, lay.booth.z);
+      if (lay.board) {
+        this._show(lay.board);
+        this._ghost(lay.board.x, lay.board.z);
+      }
+      const n = Math.min(lay.spots.length / 3, Math.max(1, Math.round(lerp(1.4, 3.6, (fig - 0.3) / 0.7) * wet * late)));
+      for (let m = 0; m < n; m++) {
+        const x = lay.spots[m * 3];
+        const z = lay.spots[m * 3 + 1];
+        // one calls through the megaphone, of the others half do and half hold it lowered and talk
+        const mouth = m === 0 || hashFloat('bark-m', s.id, m, c.day) < 0.5;
+        const tint = pick(MEGA, hashFloat('bark-t', s.id, m));
+        const g = mouth ? held(GEAR.SMALL, VARIANT.SMALL_MEGAPHONE, tint, undefined, 0.03, 1.47, 0.3) : held(GEAR.SMALL, VARIANT.SMALL_MEGAPHONE, tint, undefined, 0.27, 0.76, 0.08, { pitch: -0.5 });
+        const yaw = lay.spots[m * 3 + 2] + (hashFloat('bark-y', s.id, m, c.day) - 0.5) * 0.7;
+        if (!this._spot(`bark:${s.id}:${m}:${c.day}`, ROLE.BARKER, x, z, yaw, { hold: true, variant: mouth ? 1 : 0, gear: [g] }) || !mouth) continue;
+        const dx = x - c.px;
+        const dz = z - c.pz;
+        if (dx * dx + dz * dz < callD) {
+          callD = dx * dx + dz * dz;
+          callX = x;
+          callZ = z;
+        }
+      }
+      // somebody at the window now and then
+      const sl = Math.floor(this._min / 3);
+      for (let m = 0; m < 2; m++) {
+        if (hashFloat('bark-b', s.id, m, sl) >= 0.35 * this._dens * wet * (0.4 + 0.6 * fig)) continue;
+        const bx = lay.booth.x + lay.fx * (1.2 + 0.75 * m) + lay.tx * (m ? 0.4 : -0.1);
+        const bz = lay.booth.z + lay.fz * (1.2 + 0.75 * m) + lay.tz * (m ? 0.4 : -0.1);
+        if (!this._free(bx, bz)) continue;
+        this._spot(`bark:${s.id}:b${m}:${sl}`, ROLE.QUEUER, bx, bz, lay.yaw + Math.PI + (m ? 0.2 : -0.1), { life: 50 + 120 * hashFloat('bark-bl', s.id, m, sl), kind: KIND.TOURIST });
+      }
+    }
+    // the pitch through the megaphone every 15-25 s (life.md 11.2), from the nearest caller
+    const A = c.ctx && c.ctx.audio;
+    if (callD < 60 * 60 && c._time >= this._barkAt && A && typeof A.has === 'function' && typeof A.playAt === 'function') {
+      this._barkAt = c._time + 15 + 10 * hashFloat('bark-s', Math.floor(c._time));
+      try {
+        if (A.has('voice.megaphone')) A.playAt('voice.megaphone', { x: callX, y: c._heightAt(callX, callZ) + 1.5, z: callZ });
+      } catch (err) {
+        /* the audio system went away */
+      }
+    }
+  }
+
+  _barkerLayout(s) {
+    const fl = hyp(s.face[0], s.face[1]) || 1;
+    const fx = s.face[0] / fl;
+    const fz = -s.face[1] / fl;
+    const tx = -fz;
+    const tz = fx;
+    if (!this._find(s.at[0], -s.at[1], 1.2, s.find || 9, false)) return null;
+    let px = this._fx;
+    let pz = this._fz;
+    // back to the parapet: as far as the ground behind stays free (at most 8 m)
+    for (let k = 0; k < 16 && this._clear(px - fx * 0.5, pz - fz * 0.5, 1.0); k++) {
+      px -= fx * 0.5;
+      pz -= fz * 0.5;
+    }
+    if (!this._free(px + fx * 1.7, pz + fz * 1.7)) return null;
+    const yaw = yawOf(fx, fz);
+    const u = hashFloat('bark-u', s.id);
+    const v = hashFloat('bark-v', s.id);
+    const booth = item(GEAR.STALL, px, pz, yaw, VARIANT.STALL_BOOTH, pick(BOOTH_A, u), pick(BOOTH_B, v));
+    // the A-board beside the booth, a step forward, turned a little towards the people coming
+    let board = null;
+    for (const sd of u < 0.5 ? [1, -1] : [-1, 1]) {
+      const bx = px + tx * sd * 1.45 + fx * 0.8;
+      const bz = pz + tz * sd * 1.45 + fz * 0.8;
+      if (!this._clear(bx, bz, 0.55)) continue;
+      board = item(GEAR.SMALL, bx, bz, yaw + sd * 0.4, VARIANT.SMALL_ABOARD, pick(BOOTH_A, u));
+      break;
+    }
+    // where the barkers stand: in front of the booth and to its sides, out towards the passers-by
+    const spots = [];
+    const cand = [2.4, -1.2, 3.5, 1.7, 2.1, 3.0, 4.4, -0.5, 1.6, -2.9, 5.2, 2.6];
+    for (let q = 0; q < cand.length && spots.length < 12; q += 2) {
+      const sx = px + fx * cand[q] + tx * cand[q + 1];
+      const sz = pz + fz * cand[q] + tz * cand[q + 1];
+      if (!this._clear(sx, sz, 0.45)) continue;
+      if (board && hyp(sx - board.x, sz - board.z) < 0.9) continue;
+      // facing away from the booth, half way to straight ahead
+      const dx = sx - px + fx * 2.5;
+      const dz = sz - pz + fz * 2.5;
+      spots.push(sx, sz, yawOf(dx, dz));
+    }
+    if (!spots.length) return null;
+    return { booth, board, spots, fx, fz, tx, tz, yaw };
   }
 
   /* ---------------------------------------------------------------------------------------- queues */
@@ -1479,7 +1737,8 @@ export class Scenes {
         o.stretch = h.stretch;
         o.pose = h.pose;
         o.drop = h.drop;
-        G.put(h.kind, x + cs * bx + sn * bz, y + h.up * kH, z - sn * bx + cs * bz, yaw, o);
+        // (`turn`: the thing's own facing against the figure's, radians)
+        G.put(h.kind, x + cs * bx + sn * bz, y + h.up * kH, z - sn * bx + cs * bz, h.turn ? yaw + h.turn : yaw, o);
         drawn++;
       }
     }

@@ -116,7 +116,7 @@ function cannon(g, M) {
   });
   g.mat(M.gold).flood(0.8); // the beams aim at the column: the gilding of the fence only catches the spill
   g.push().at(0, 1.92, 0);
-  if (g.near) g.eagle({ h: 0.55, heads: 3, crown: true });
+  if (g.near) g.eagle({ h: 0.55, heads: 3, crown: true, detail: 'medium' }); // at arm's length of a walker
   else g.box({ w: 0.4, h: 0.4, d: 0.1 });
   g.pop();
   g.pop();

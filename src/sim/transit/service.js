@@ -44,6 +44,16 @@ class Service {
       if (v.cellKey) sys.atlas.release(v.cellKey);
       this._stopSound(v);
     };
+    // the last look of a walker at the kerb: the bodies of the buses and trams (nav/occupancy.js `bodyNear`)
+    const occ = ctx.world && ctx.world.nav && ctx.world.nav.occupancy;
+    if (occ && occ.bodyTests) {
+      const bodyTest = (x0, z0, x1, z1) => sim.stepInto(x0, z0, x1, z1);
+      occ.bodyTests.push(bodyTest);
+      this._off.push(() => {
+        const i = occ.bodyTests.indexOf(bodyTest);
+        if (i >= 0) occ.bodyTests.splice(i, 1);
+      });
+    }
     const ev = ctx.events;
     if (ev && typeof ev.on === 'function') {
       this._off.push(ev.on('player:teleport', () => sim.refill()));

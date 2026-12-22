@@ -13,7 +13,7 @@
  */
 
 /** Surface kinds of `aux.z` (gardenworks.js draws them). */
-export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8 });
+export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8, GRAVEL: 9 });
 /** Kinds of the water geometry's `aux.x`. */
 export const WATER = Object.freeze({ SURFACE: 0, JET: 1, VEIL: 2 });
 
@@ -24,24 +24,26 @@ const C = {
   gilt: [0.83, 0.56, 0.12],
   plank: [0.36, 0.27, 0.17],
   black: [0.035, 0.035, 0.04],
-  pink: [0.52, 0.36, 0.3],
+  pink: [0.6, 0.47, 0.39], // pale pinkish limestone [S: photographs of the Gerbovy fountain]
   grey: [0.42, 0.41, 0.38],
   marble: [0.78, 0.77, 0.73],
+  gravel: [0.434, 0.3, 0.201], // the rolled gravel of the squares: the footways of the ground (palette.js ROAD_COLORS.gravel)
   tufa: [0.3, 0.27, 0.22],
   floor: [0.2, 0.22, 0.21],
   roof: [0.045, 0.1, 0.06],
 };
 
 /**
- * The fountains by kind: rim (width, height, colour), shape (`lobes` a lobed outline, `sides` a polygon), the
+ * The fountains by kind: rim (width, height, colour), shape (`lobes` a lobed outline of depth `lobe`, `sides` a
+ * polygon; both turn with the garden: the plan's `rot`), the
  * middle piece and the jets (`jet` height of the middle one, `ring` [count, radius, height] of side jets).
  */
 export const FOUNTAINS = {
   tsaritsyn: { rim: 0.42, h: 0.34, col: C.black, floor: KIND.CHEQUER, mid: 'tufa', jet: 3.2 },
-  gerbovy: { rim: 0.55, h: 0.46, col: C.pink, lobes: 4, mid: 'tufa', jet: 3.6, ring: [4, 0.55, 1.3] },
+  gerbovy: { rim: 0.6, h: 0.46, col: C.pink, lobes: 4, lobe: 0.075, mid: 'tufa', jet: 3.8, ring: [4, 0.58, 1.4] },
   octagon: { rim: 0.42, h: 0.42, col: C.grey, sides: 8, mid: 'none', jet: 2.6 },
   pyramid: { rim: 0.4, h: 0.4, col: C.grey, mid: 'pyramid', jet: 1.3, ring: [8, 0.45, 0.9] },
-  crown: { rim: 0.34, h: 0.4, col: C.marble, step: true, mid: 'tufa', jet: 1.6, ring: [8, 0.3, 1.1] },
+  crown: { rim: 0.5, h: 0.26, col: C.marble, step: true, floorCol: C.marble, mid: 'crown', jet: 1.1, ring: [8, 0, 0.7] },
   nereid: { rim: 0.3, h: 0.38, col: C.marble, mid: 'figure', jet: 0, ring: [4, 0.5, 0.8] },
   'plain-dark': { rim: 0.32, h: 0.36, col: C.black, mid: 'none', jet: 2.0 },
   plain: { rim: 0.32, h: 0.36, col: C.grey, mid: 'none', jet: 1.6 },
@@ -430,40 +432,92 @@ function booth(B, S, w, y) {
   }
 }
 
-/** A fountain: the basin, its middle piece, the boarding of the winter, the water and the jets. */
-function fountain(B, W, S, w, y) {
+/**
+ * A fountain: the basin, its middle piece, the boarding of the winter, the water and the jets; into `A` the
+ * gravel that lies round the basin on its mapped patch (`w.patch`, a ring round the middle), flat on the ground.
+ */
+function fountain(B, W, S, w, y, A) {
   const F = FOUNTAINS[w.kind] || FOUNTAINS.plain;
   const cx = w.c[0], cz = -w.c[1];
   const r = w.r;
+  // lobes and sides look down the alleys of the garden
+  const gr = w.rot || 0;
   let shape = null;
   let n = 28;
   let rot = 0;
+  let inner = 1;
   if (F.lobes) {
-    shape = (a) => 0.9 + 0.1 * Math.cos(F.lobes * a);
+    const amp = F.lobe || 0.1;
+    shape = (a) => 1 - amp + amp * Math.cos(F.lobes * (a - gr));
+    inner = 1 - 2 * amp;
     n = 40;
   } else if (F.sides) {
     n = F.sides;
-    rot = Math.PI / F.sides;
+    rot = Math.PI / F.sides + gr;
+    inner = Math.cos(Math.PI / F.sides);
+  }
+  if (A && w.patch && w.patch.length > 2) {
+    const P = w.patch, m = P.length, rin = r * inner * 0.86;
+    const at = (p) => {
+      const dx = p[0] - cx, dz = -p[1] - cz, l = Math.hypot(dx, dz) || 1, k = Math.min(1, rin / l);
+      return [[cx + dx * k, y, cz + dz * k], [cx + dx, y, cz + dz]];
+    };
+    for (let k = 0; k < m; k++) {
+      const [ip, op] = at(P[k]), [iq, oq] = at(P[(k + 1) % m]);
+      A.quad(ip, op, oq, iq, [[ip[0], ip[2]], [op[0], op[2]], [oq[0], oq[2]], [iq[0], iq[2]]], C.gravel, KIND.GRAVEL);
+    }
   }
   const ri = r - F.rim;
   const prof = [[r + 0.04, 0, 0], [r + 0.04, F.h * 0.25, F.h * 0.25], [r, F.h * 0.3, F.h * 0.3], [r, F.h, F.h], [ri + 0.03, F.h, F.h + F.rim], [ri, F.h - 0.06, F.h + F.rim + 0.07], [ri, 0.05, 2 * F.h + F.rim]];
   if (F.step) prof.unshift([r + 0.5, 0, -0.7], [r + 0.5, 0.14, -0.56], [r + 0.04, 0.14, -0.1]);
   B.lathe(cx, cz, prof.map(([pr, py, pv]) => [pr, y + py, pv]), n, shape, F.col, KIND.STONE, 0, rot);
   // the floor of the basin
-  B.lathe(cx, cz, [[ri, y + 0.05, ri], [0, y + 0.05, 0]], n, shape, F.floor === KIND.CHEQUER ? C.marble : C.floor, F.floor || KIND.STONE, 0, rot);
+  B.lathe(cx, cz, [[ri, y + 0.05, ri], [0, y + 0.05, 0]], n, shape, F.floorCol || (F.floor === KIND.CHEQUER ? C.marble : C.floor), F.floor || KIND.STONE, 0, rot);
   const yw = y + F.h - 0.13;
+  // the winter boarding covers the basin, unless the middle piece decides otherwise
+  let coverR = r + 0.12, lid = y + F.h + 0.06;
+  /** @type {{y: number, r: number}|null} a second, higher water inside the basin */
+  let upper = null;
   // the middle piece
   let nozzle = y + 0.3;
   if (F.mid === 'tufa') {
     const tr = Math.min(0.9, r * 0.22);
     B.lathe(cx, cz, [[tr, y + 0.05, 0], [tr * 0.92, y + 0.35, 0.3], [tr * 0.6, y + 0.62, 0.65], [tr * 0.25, y + 0.8, 0.9], [0, y + 0.82, 1.1]], 7, (a) => 0.82 + 0.3 * hash2(Math.round(a * 10), cx), C.tufa, KIND.TUFA);
     nozzle = y + 0.8;
+  } else if (F.mid === 'crown') {
+    // the Crown (photograph): inside the wide low kerb a raised round basin of white marble on a step, its floor
+    // chequered; in its middle a column of tufa (a foot, a waist, a belly with masks, a neck and the flaring
+    // crown with shells); four long heaps of tufa lie in the outer ring, between the alleys
+    const rough = (a) => 0.82 + 0.3 * hash2(Math.round(a * 10), cx);
+    const rb = Math.min(3.0, ri * 0.52), hb = 0.75, yb = y + hb - 0.25;
+    B.lathe(cx, cz, [[rb + 0.3, y + 0.05, 0], [rb + 0.3, y + 0.27, 0.22], [rb + 0.04, y + 0.27, 0.48], [rb + 0.04, y + hb - 0.08, 0.9], [rb + 0.09, y + hb - 0.05, 0.95], [rb + 0.09, y + hb, 1.0], [rb - 0.2, y + hb, 1.3], [rb - 0.22, yb, 1.55]], 24, null, C.marble, KIND.STONE);
+    B.lathe(cx, cz, [[rb - 0.22, yb, rb], [0, yb, 0]], 24, null, C.marble, KIND.CHEQUER);
+    B.lathe(cx, cz, [[1.35, yb, 0], [1.05, yb + 0.45, 0.5], [0.6, yb + 0.85, 1.0], [0.55, yb + 1.15, 1.3], [0.95, yb + 1.5, 1.8], [1.05, yb + 1.95, 2.3], [0.62, yb + 2.3, 2.8], [0.7, yb + 2.5, 3.0], [1.0, yb + 2.85, 3.45], [0.55, yb + 2.95, 3.9], [0, yb + 2.9, 4.4]], 8, rough, C.tufa, KIND.TUFA);
+    // masks on the belly and shells on the crown: white against the tufa, on the axes of the garden
+    for (let k = 0; k < 4; k++) {
+      const a = gr + (k * Math.PI) / 2, ux = Math.cos(a), uz = Math.sin(a);
+      B.box(cx + ux * 1.0, cz + uz * 1.0, ux, uz, 0.07, 0.17, yb + 1.55, yb + 1.92, C.marble, KIND.STONE);
+      const b = a + Math.PI / 4;
+      B.box(cx + Math.cos(b) * 0.95, cz + Math.sin(b) * 0.95, Math.cos(b), Math.sin(b), 0.06, 0.13, yb + 2.62, yb + 2.88, C.marble, KIND.STONE);
+    }
+    const rh = (ri + rb + 0.3) / 2;
+    for (let q = 0; q < 4; q++) {
+      for (let m = -1; m <= 1; m++) {
+        const a = gr + Math.PI / 4 + (q * Math.PI) / 2 + m * 0.3, sz = (m === 0 ? 1 : 0.78) * (0.9 + 0.25 * hash2(q * 3 + m, cz));
+        B.lathe(cx + Math.cos(a) * rh, cz + Math.sin(a) * rh, [[0.85 * sz, y + 0.05, 0], [0.7 * sz, y + 0.5 * sz, 0.55], [0.32 * sz, y + 0.9 * sz, 1.0], [0, y + 0.95 * sz, 1.4]], 6, rough, C.tufa, KIND.TUFA);
+      }
+    }
+    nozzle = yb + 2.9;
+    // the upper water, in the raised basin; the winter boards cover that basin and case the column
+    upper = { y: y + hb - 0.1, r: rb - 0.21 };
+    coverR = rb + 0.42;
+    lid = y + hb + 0.06;
   } else if (F.mid === 'pyramid') {
     // three square steps of rough stone, the water running down them
     const steps = [[1.15, 0.42], [0.78, 0.8], [0.42, 1.15]];
     let y0 = y + 0.05;
     for (const [hs, top] of steps) {
-      B.box(cx, cz, 1, 0, hs, hs, y0, y + top, C.tufa, KIND.TUFA);
+      B.box(cx, cz, Math.cos(gr), Math.sin(gr), hs, hs, y0, y + top, C.tufa, KIND.TUFA);
       y0 = y + top;
     }
     nozzle = y + 1.15;
@@ -483,24 +537,27 @@ function fountain(B, W, S, w, y) {
     nozzle = y + F.h;
   }
   // the winter boarding: a low deck of planks over the basin and a case round the middle piece
-  const lid = y + F.h + 0.06;
-  const cover = r + 0.12;
-  B.lathe(cx, cz, [[cover, y + F.h - 0.1, 0], [cover, lid, 0.2], [0, lid + 0.12 + r * 0.03, 0.2 + cover]], Math.min(n, 16), F.lobes ? null : shape, C.plank, KIND.PLANKS, 1, rot);
+  B.lathe(cx, cz, [[coverR, lid - 0.16, 0], [coverR, lid, 0.2], [0, lid + 0.12 + coverR * 0.03, 0.2 + coverR]], Math.min(n, 16), F.lobes ? null : shape, C.plank, KIND.PLANKS, 1, rot);
   if (F.mid !== 'none') {
-    const ch = F.mid === 'figure' ? 2.4 : F.mid === 'pyramid' ? 1.5 : 1.1, cw = F.mid === 'pyramid' ? 1.3 : F.mid === 'figure' ? 0.55 : Math.min(1.0, r * 0.26);
-    B.box(cx, cz, 1, 0, cw, cw, lid, y + ch, C.plank, KIND.PLANKS, 1, false);
-    B.lathe(cx, cz, [[cw * 1.5, y + ch - 0.03, 0], [0, y + ch + cw * 0.5, cw * 1.6]], 4, null, C.plank, KIND.PLANKS, 1, Math.PI / 4);
+    const ch = F.mid === 'figure' ? 2.4 : F.mid === 'crown' ? 3.75 : F.mid === 'pyramid' ? 1.5 : 1.1, cw = F.mid === 'pyramid' ? 1.3 : F.mid === 'crown' ? 1.2 : F.mid === 'figure' ? 0.55 : Math.min(1.0, r * 0.26);
+    B.box(cx, cz, Math.cos(gr), Math.sin(gr), cw, cw, lid, y + ch, C.plank, KIND.PLANKS, 1, false);
+    B.lathe(cx, cz, [[cw * 1.5, y + ch - 0.03, 0], [0, y + ch + cw * 0.5, cw * 1.6]], 4, null, C.plank, KIND.PLANKS, 1, Math.PI / 4 + gr);
   }
   // the water
   W.surface(cx, cz, yw, ri - 0.01, n, shape, rot);
+  if (upper) W.surface(cx, cz, upper.y, upper.r, 20, null, 0);
   const ph = hash2(cx, cz);
-  if (F.jet > 0) W.jet(cx, nozzle, cz, F.jet, yw, Math.min(ri * 0.5, 0.35 + F.jet * 0.22), ph);
+  // the jets fall back into the water under them
+  const fall = upper ? upper.y : yw;
+  if (F.jet > 0) W.jet(cx, nozzle, cz, F.jet, fall, Math.min(ri * 0.5, 0.35 + F.jet * 0.22), ph);
   if (F.ring) {
     const [cnt, rr, hh] = F.ring;
     for (let k = 0; k < cnt; k++) {
       const a = (k / cnt) * Math.PI * 2 + 0.4;
-      const jr = ri * rr;
-      W.jet(cx + Math.cos(a) * jr, F.mid === 'pyramid' ? y + (k % 2 ? 0.8 : 0.42) : yw, cz + Math.sin(a) * jr, hh, yw, 0.2 + hh * 0.2, ph + k * 0.37);
+      // the Crown throws its ring from the rim of the crown itself
+      const jr = F.mid === 'crown' ? 0.88 : ri * rr;
+      const j0 = F.mid === 'crown' ? nozzle - 0.08 : F.mid === 'pyramid' ? y + (k % 2 ? 0.8 : 0.42) : yw;
+      W.jet(cx + Math.cos(a) * jr, j0, cz + Math.sin(a) * jr, hh, fall, 0.2 + hh * 0.2, ph + k * 0.37);
     }
   }
   // the rim keeps a walker out of the water
@@ -568,12 +625,14 @@ function anchorOf(w) {
  * The works of one tile.
  * @param {Object[]} works the plan (`gardenPlan().works`), planar metres
  * @param {{i: number, j: number, tileSize: number, y: number}} o `y` the ground the works stand on
- * @returns {{geometry: Object, water: Object, solids: Float32Array, holes: number[][], triangles: number, count: number}|null}
+ * @returns {{geometry: Object, water: Object, apron: Object|null, solids: Float32Array, holes: number[][], triangles: number, count: number}|null}
+ *   `apron`: the gravel round the basins, flat on the ground (a decal: gardenworks.js)
  */
 export function buildWorks(works, o) {
   if (!works || !works.length) return null;
   const T = o.tileSize;
   const B = new Builder();
+  const A = new Builder();
   const W = new WaterBuilder();
   const S = [];
   let count = 0;
@@ -589,17 +648,19 @@ export function buildWorks(works, o) {
     if (Math.floor(p[0] / T) !== o.i || Math.floor(p[1] / T) !== o.j) continue;
     count++;
     if (w.t === 'fountain') {
+      // no grass under the basin, nor on the gravel of its patch
       const ring = [];
       for (let k = 0; k < 14; k++) ring.push(w.c[0] + Math.cos((k / 14) * Math.PI * 2) * (w.r + 0.6), w.c[1] + Math.sin((k / 14) * Math.PI * 2) * (w.r + 0.6));
       holes.push(ring);
+      if (w.patch) holes.push(w.patch.flat());
     } else if (w.t === 'booth') holes.push(w.ring.flat());
     if (w.t === 'berceau') berceau(B, S, w, o.y);
     else if (w.t === 'cabinet') cabinet(B, S, w, o.y);
     else if (w.t === 'gate') gate(B, S, w, o.y);
     else if (w.t === 'booth') booth(B, S, w, o.y);
-    else if (w.t === 'fountain') fountain(B, W, S, w, o.y);
+    else if (w.t === 'fountain') fountain(B, W, S, w, o.y, A);
   }
   if (!count) return null;
   const geometry = B.result();
-  return { geometry, water: W.result(), solids: Float32Array.from(S), holes, triangles: geometry.index.length / 3, count };
+  return { geometry, water: W.result(), apron: A.count ? A.result() : null, solids: Float32Array.from(S), holes, triangles: geometry.index.length / 3, count };
 }

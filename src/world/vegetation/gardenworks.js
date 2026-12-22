@@ -1,6 +1,7 @@
 /**
  * The green architecture of the formal gardens on the main thread: one mesh per tile for the timber, lattice and
- * stone work that treillage.js built in the worker, one for the water of its fountains, and the collision of both.
+ * stone work that treillage.js built in the worker, one for the water of its fountains, one for the gravel round
+ * their basins (a ground decal, core/decal.js), and the collision of both.
  *
  * The material is a lit standard material extended through core/shader.js: the lattice (a square mesh for gates
  * and screens, a diamond one with trained linden for the berceaux and domes) is cut out of plain quads in the
@@ -14,6 +15,7 @@
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Vector4 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
+import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
 import { buildItemGrid } from '../geom/grid.js';
 import { foliage, SP } from './species.js';
 import { HEDGE_STRIDE, HEDGE_STYLE } from './classify.js';
@@ -80,6 +82,10 @@ bool gwSurface(out vec3 col) {
   if (kind < 0.5) {
     // painted timber
     col *= 0.82 + 0.36 * n2;
+  } else if (kind > 8.5) {
+    // rolled gravel: fine grain, a little coarser far away
+    col *= (0.86 + 0.22 * n2) * (0.92 + 0.16 * vwNoise3(vGwW * 1.3));
+    gwRough = 0.95;
   } else if (kind < 2.5 || kind > 7.5) {
     // lattice: the square mesh of a screen, the diamond mesh of a berceau or of a low fence
     bool berceau = kind > 1.5 && kind < 2.5;
@@ -215,6 +221,20 @@ export class GardenWorks {
         roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
       },
     });
+    // the gravel round the basins lies in the plane of the ground: a decal over the area overlays of the land
+    this.apron = makeDecalMaterial(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, side: DoubleSide }), DecalLevel.AREA);
+    this.apron.name = 'vegetation-gardenworks-apron';
+    extendMaterial(this.apron, {
+      id: 'vegetation-gardenworks-apron',
+      uniforms,
+      vertexHeader: VERT,
+      vertex: { begin_vertex: { after: VERT_BODY } },
+      fragmentHeader: FRAG,
+      fragment: {
+        map_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; diffuseColor.rgb = gc; }' },
+        roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
+      },
+    });
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
     extendMaterial(this.depth, {
       id: 'vegetation-gardenworks-depth',
@@ -282,7 +302,7 @@ if (vGwWater.x < 0.5) {
         },
       },
     });
-    /** @type {Map<Object, {mesh: Mesh, water: Mesh|null, key: string, triangles: number, waterTriangles: number}>} */
+    /** @type {Map<Object, {mesh: Mesh, water: Mesh|null, apron: Mesh|null, key: string, triangles: number, waterTriangles: number}>} */
     this.tiles = new Map();
     this.distance = 350;
     this.waterOn = true;
@@ -362,7 +382,21 @@ if (vGwWater.x < 0.5) {
       water.userData.vegetation = true;
       this.parent.add(water);
     }
-    this.tiles.set(entry, { mesh, water, key: entry.key, triangles: n / 3, waterTriangles: water ? w.water.index.length / 3 : 0, solid });
+    let apron = null;
+    if (w.apron && w.apron.index.length) {
+      const ag = new BufferGeometry();
+      ag.setAttribute('position', new BufferAttribute(w.apron.position, 3));
+      ag.setAttribute('normal', new BufferAttribute(w.apron.normal, 3));
+      ag.setAttribute('aGwCol', new BufferAttribute(w.apron.color, 3));
+      ag.setAttribute('aGw', new BufferAttribute(w.apron.aux, 4));
+      ag.setIndex(new BufferAttribute(w.apron.index, 1));
+      ag.computeBoundingSphere();
+      apron = setupDecalMesh(new Mesh(ag, this.apron), DecalLevel.AREA, 6);
+      apron.name = 'gardenworks-apron';
+      apron.userData.vegetation = true;
+      this.parent.add(apron);
+    }
+    this.tiles.set(entry, { mesh, water, apron, key: entry.key, triangles: n / 3 + (apron ? w.apron.index.length / 3 : 0), waterTriangles: water ? w.water.index.length / 3 : 0, solid });
   }
 
   remove(entry) {
@@ -376,6 +410,10 @@ if (vGwWater.x < 0.5) {
     if (t.water) {
       t.water.removeFromParent();
       t.water.geometry.dispose();
+    }
+    if (t.apron) {
+      t.apron.removeFromParent();
+      t.apron.geometry.dispose();
     }
   }
 
@@ -393,6 +431,7 @@ if (vGwWater.x < 0.5) {
       const near = bs ? cam.distanceTo(bs.center) - bs.radius < this.distance : true;
       t.mesh.visible = near;
       if (t.water) t.water.visible = near && s.water;
+      if (t.apron) t.apron.visible = near;
     }
   }
 
@@ -409,6 +448,7 @@ if (vGwWater.x < 0.5) {
   dispose() {
     for (const e of [...this.tiles.keys()]) this.remove(e);
     this.material.dispose();
+    this.apron.dispose();
     this.depth.dispose();
     this.water.dispose();
   }

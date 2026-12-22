@@ -489,7 +489,7 @@ function poseCode(lod) {
   if (pedMask == ${FEAT.PEAKED}) pedHidden = !pedPeak;
   else if (pedPeak && (pedMask == ${FEAT.CAP} || (pedMask & ${FEAT.TRICORN}) != 0)) pedHidden = true;
   // a headscarf covers all the hair
-  if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;
+  ${lod < 3 ? `if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;` : ''}
   vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
   // under the peaked service cap the bun is worn low, at the nape (look.js serviceHair)
   if (pedPeak && pedMask == ${FEAT.HAIR_BUN}) pedP += vec3(0.0, -0.112, 0.018);
@@ -558,7 +558,9 @@ function poseCode(lod) {
       // the thigh under this point (pose: hip joints apart by the hips, splayed a little; model.js leg): its axis
       // from the middle and its radius with the trousers and this cloth's thickness
       float pedXt = (0.088 * mix(1.0, 1.12, iC.z) + 0.02 * pedU) * pedKh2;
-      float pedRt = (mix(0.096, 0.062, pedU) + 0.018 * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0) * (1.0 - pedU)) * pedKh2 + 0.046 + 0.03 * iD.w;
+      // (a little more over the knees, which are thicker than the thigh's end and came through the cloth as two
+      // dark slits at the fold)
+      float pedRt = (mix(0.096, 0.062, pedU) + 0.018 * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0) * (1.0 - pedU)) * pedKh2 + 0.046 + 0.03 * iD.w + 0.012 * smoothstep(0.7, 1.0, pedU);
       // the cloth bridges the gap between the thighs, falls round their outer sides
       float pedDx = max(abs(pedLocal.x) - pedXt, 0.0);
       float pedTop = sqrt(max(pedRt * pedRt - pedDx * pedDx, 0.0)) - 0.006 * (1.0 - smoothstep(0.0, pedXt, abs(pedLocal.x)));
@@ -576,7 +578,7 @@ function poseCode(lod) {
         float pedOver = -pedSkirt.y - pedLocal.y;
         float pedHem = clamp(pedOver / 0.3, 0.0, 1.0);
         float pedFall = smoothstep(0.0, 0.12, pedOver) * pedLap;
-        float pedZ = mix(pedLocal.z, -0.085 * iC.x / 1.75 + 0.35 * pedLocal.z, pedFall);
+        float pedZ = mix(pedLocal.z, -0.096 * iC.x / 1.75 + 0.35 * pedLocal.z, pedFall);
         pedLocal = vec3(pedLocal.x * (1.0 - 0.25 * pedHem), -pedSkirt.y, 0.0) + pedKr * vec3(0.0, pedLocal.y + pedSkirt.y, pedZ);
         pedN = pedKr * normalize(pedN / vec3(1.0, 1.0, mix(1.0, 0.35, pedFall)));
       }
@@ -607,6 +609,13 @@ function poseCode(lod) {
   vec3 pedHair = pedUnpack(iF0.y);
   vec3 pedBag = pedUnpack(iF2.w);
   int pedSlotR = (pedLong && pedRegion == ${REGION.HIPS}) ? ${REGION.THIGH} : pedRegion;
+  ${
+    lod === 3
+      ? `// the far capsule has no hat pieces: its crown takes the colour of what is worn on the head (a peaked cap
+  // stays the white or dark top it was a level nearer, a knitted hat its own colour)
+  if (pedRegion == ${REGION.HAIR} && (pedFlags & ${FEAT.BEANIE | FEAT.CAP | FEAT.HEADSCARF | FEAT.TRICORN}) != 0) pedSlotR = ${REGION.HAT};`
+      : ''
+  }
   vec3 pedCol = pedRegion < 16 ? pedUnpack(pedSlot(pedSlotR)) : pedFixed(pedRegion, pedSkin, pedHair, pedBag);
   // the shade of a jacket's hem is not there on a coat: its tail (the skirt piece) carries on below the waist
   float pedAo = aInfo.w;

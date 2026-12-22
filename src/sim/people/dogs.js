@@ -17,6 +17,8 @@ const MAX = 160;
 export const WHY_DOG = 14;
 const MODE_WALK = 1;
 const MODE_STAND = 2;
+/** Two walkers with dogs closer than this let them meet (metres between the walkers). */
+const MEET_R = 4.2;
 
 /** Coats: [body, markings] in sRGB. */
 const COATS = [
@@ -101,6 +103,12 @@ export class Dogs {
     this.halt = new Uint8Array(MAX);
     this.check = new Float32Array(MAX);
     this.bark = new Float32Array(MAX);
+    // two dogs meeting (life.md 6.5): seconds until this one may greet again, the walker of the dog it met
+    // last, and whether the present halt is a greeting
+    this.met = new Float32Array(MAX);
+    this.mate = new Int32Array(MAX).fill(-1);
+    this.greet = new Uint8Array(MAX);
+    this.meetings = 0;
     this.drawn = 0;
   }
 
@@ -146,6 +154,9 @@ export class Dogs {
     this.halt[k] = 0;
     this.check[k] = rng.next();
     this.bark[k] = 40 + rng.next() * 200;
+    this.met[k] = 4 + rng.next() * 6;
+    this.mate[k] = -1;
+    this.greet[k] = 0;
     return true;
   }
 
@@ -175,6 +186,58 @@ export class Dogs {
     return false;
   }
 
+  /**
+   * Two dogs meeting: when another walker with a dog passes close by, both stop for a few seconds and the dogs
+   * go nose to nose between them (life.md 6.5).
+   * @param {number} k dog whose walker is walking
+   */
+  _meet(k) {
+    const H = this.host;
+    const i = this.owner[k];
+    if (H.cursors[i].onStep) return;
+    const P = H.places;
+    for (let q = 0; q < this.n; q++) {
+      if (q === k || this.met[q] > 0 || this.halt[q]) continue;
+      const j = this.owner[q];
+      if (H.mode[j] !== MODE_WALK || j === this.mate[k] || H.cursors[j].onStep) continue;
+      const dx = H.x[j] - H.x[i];
+      const dz = H.z[j] - H.z[i];
+      const d = Math.hypot(dx, dz);
+      if (d > MEET_R || Math.abs(H.y[j] - H.y[i]) > 0.5) continue;
+      // not every pair is curious: half pass each other by
+      if (H.rng.next() < 0.5) {
+        this.mate[k] = j;
+        this.mate[q] = i;
+        continue;
+      }
+      // noses together half way, each dog on its walker's side (the model is about a metre long at scale 1):
+      // room for each dog between the noses and its walker's feet, and no further than its lead reaches
+      const gk = 0.5 * DOG.length * this.scale[k] + 0.05;
+      const gq = 0.5 * DOG.length * this.scale[q] + 0.05;
+      if (d < 4 * Math.max(gk, gq) + 0.3) continue;
+      if (d * 0.5 - gk > this.len[k] * 0.95 - 0.05 || d * 0.5 - gq > this.len[q] * 0.95 - 0.05) continue;
+      const mx = H.x[i] + dx * 0.5;
+      const mz = H.z[i] + dz * 0.5;
+      if (P && P.blockedAt(mx, mz) !== BLOCK.FREE) continue;
+      const ux = dx / d;
+      const uz = dz / d;
+      const t = 6 + 9 * H.rng.next();
+      H._startStand(i, WHY_DOG, t, mx - ux * gk, mz - uz * gk);
+      if (H.mode[i] !== MODE_STAND) return;
+      H._startStand(j, WHY_DOG, t, mx + ux * gq, mz + uz * gq);
+      this.met[k] = this.met[q] = 90;
+      this.mate[k] = j;
+      this.mate[q] = i;
+      if (H.mode[j] === MODE_STAND) {
+        this.greet[k] = this.greet[q] = 1;
+        this.meetings++;
+        // one of them has something to say
+        this.bark[k] = Math.min(this.bark[k], 1 + 3 * H.rng.next());
+      }
+      return;
+    }
+  }
+
   /** @param {number} dt seconds */
   update(dt) {
     const H = this.host;
@@ -196,7 +259,12 @@ export class Dogs {
         this.t[k] = 0;
         this.tx[k] = H.tx[i];
         this.tz[k] = H.tz[i];
-      } else if (!halted && this.halt[k]) this.halt[k] = 0;
+      } else if (!halted && this.halt[k]) {
+        this.halt[k] = 0;
+        this.greet[k] = 0;
+      }
+      if (this.met[k] > 0) this.met[k] -= dt;
+      const greet = halted && this.greet[k] === 1;
       let tx;
       let tz;
       let sitting = 0;
@@ -207,7 +275,7 @@ export class Dogs {
         tz = this.tz[k];
         // a long halt: the dog has done sniffing and sits down by the walker
         const left = H.timer[i];
-        if (this.t[k] > 14 && left > 3) {
+        if (!greet && this.t[k] > 14 && left > 3) {
           tx = H.x[i] + hz * 0.55;
           tz = H.z[i] - hx * 0.55;
           sitting = 1;
@@ -226,6 +294,7 @@ export class Dogs {
           const s = Math.abs(this.side[k]);
           this.side[k] = fa ? s : fb ? -s : s * 0.001;
         }
+        if (this.met[k] <= 0 && ((H._frame + k) & 7) === 0 && H.mode[i] === MODE_WALK) this._meet(k);
         const sd = this.side[k];
         tx = H.x[i] + hx * this.ahead[k] + hz * sd;
         tz = H.z[i] + hz * this.ahead[k] - hx * sd;
@@ -257,6 +326,7 @@ export class Dogs {
       let want = this.yaw[k];
       if (v > 0.25 && d > 0.15) want = Math.atan2(tx - this.x[k], -(tz - this.z[k]));
       else if (sitting) want = Math.atan2(H.x[i] - this.x[k], -(H.z[i] - this.z[k]));
+      else if (greet && this.mate[k] >= 0) want = Math.atan2(H.x[this.mate[k]] - this.x[k], -(H.z[this.mate[k]] - this.z[k]));
       else if (!halted) want = Math.atan2(hx, -hz);
       let dy = want - this.yaw[k];
       while (dy > Math.PI) dy -= 2 * Math.PI;
@@ -264,7 +334,8 @@ export class Dogs {
       this.yaw[k] += dy * Math.min(1, dt * 7);
       this.phase[k] = (this.phase[k] + (v * dt) / (0.85 * sc + 0.12)) % 1;
       const still = v < 0.2 && d < 0.3;
-      this.pose[k] += ((nose && still ? 0.85 : nose ? 0.35 : 0) - this.pose[k]) * Math.min(1, dt * 4);
+      // (the nose to the ground at a scent, level with the other dog's in a greeting)
+      this.pose[k] += ((greet ? 0.22 : nose && still ? 0.85 : nose ? 0.35 : 0) - this.pose[k]) * Math.min(1, dt * 4);
       this.sit[k] += ((sitting && still ? 1 : 0) - this.sit[k]) * Math.min(1, dt * 5);
       // a bark now and then where the player can hear it
       this.bark[k] -= dt;
@@ -281,7 +352,7 @@ export class Dogs {
   _drop(k) {
     const last = --this.n;
     if (k !== last) {
-      for (const a of [this.owner, this.gen, this.x, this.z, this.yaw, this.v, this.phase, this.scale, this.coat, this.leadTint, this.len, this.ahead, this.side, this.pose, this.sit, this.t, this.tx, this.tz, this.halt, this.check, this.bark]) a[k] = a[last];
+      for (const a of [this.owner, this.gen, this.x, this.z, this.yaw, this.v, this.phase, this.scale, this.coat, this.leadTint, this.len, this.ahead, this.side, this.pose, this.sit, this.t, this.tx, this.tz, this.halt, this.check, this.bark, this.met, this.mate, this.greet]) a[k] = a[last];
     }
     this.owner[last] = -1;
   }
@@ -356,6 +427,6 @@ export class Dogs {
   }
 
   stats() {
-    return { dogs: this.n, drawn: this.drawn };
+    return { dogs: this.n, drawn: this.drawn, meetings: this.meetings };
   }
 }

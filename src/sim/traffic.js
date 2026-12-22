@@ -793,6 +793,16 @@ export default {
     const restatic = () => {
       s.staticDirty = true;
     };
+    if (sim && nav.occupancy && nav.occupancy.bodyTests) {
+      // the last look of a walker at the kerb: the bodies of the cars (nav/occupancy.js `bodyNear`)
+      const tests = nav.occupancy.bodyTests;
+      const bodyTest = (x0, z0, x1, z1) => sim.stepInto(x0, z0, x1, z1);
+      tests.push(bodyTest);
+      s.off.push(() => {
+        const i = tests.indexOf(bodyTest);
+        if (i >= 0) tests.splice(i, 1);
+      });
+    }
     s.off.push(set.onChange('traffic.shadows', (v) => (batch.lods[0].mesh.castShadow = !!v)));
     s.off.push(
       set.onChange('traffic.parkedDensity', () => {

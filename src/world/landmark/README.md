@@ -225,8 +225,11 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
   the bare body) | 'hipMantle' (Venus, a river god) | 'toga' | 'chlamys' | 'cuirass' (muscle cuirass, pteryges,
   tunic, sandals) | 'frock' | 'uniform' (standing collar, epaulettes, boots) | 'justaucorps' (the 18th century:
   full skirts, big cuffs, jabot, breeches, buckled shoes) | 'greatcoat' (a uniform with a cape on the shoulders) |
-  'ermine' (a robe of state with an ermine cape) | 'cassock'`.
-- Folds. `robe: { kind: 'long' | 'short', cling, deep, folds, lean, blow, hem, seed }`: `cling` 0..1 pulls the
+  'ermine' (a robe of state with an ermine cape) | 'cassock' | 'exomis' (a short tunic clasped on one shoulder)
+  | 'slipped' (a chiton off one shoulder)`.
+- Folds. `robe: { kind: 'long' | 'short', bare, cling, deep, folds, lean, blow, hem, seed }`: `bare: 'R' | 'L'`
+  slips the gown off that shoulder (shoulder, arm and breast bare, the turned edge slanting across the chest
+  from a clasp on the other shoulder: Flora, Venus, an Amazon, Vulcan in his exomis), `cling` 0..1 pulls the
   cloth to the body (it lies taut on the knee, thigh and breast that push it out and gathers in tubes between:
   wet drapery), `deep` scales the depth of the valleys (1; 1.3 is baroque), `folds` their number (14), `lean` how
   far the crests hang over the valleys (0.75), `blow: { a, w, amount }` blows the hem out. `mantle: true | 'L' | 'R'
@@ -236,7 +239,11 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
   end over that forearm, `twist` winds the folds round the body. `cloak: true | { style: 'back' | 'chlamys' |
   'cape' | 'ermine' | 'shoulder', to, fur, side, fly }` (`'shoulder'`: the end of a mantle thrown over one shoulder
   and upper arm, falling to the hip; with `mantle: { wrap: 'swag' }` the baroque mantle that leaves the breast
-  free). A cloak that hangs free of the body is drawn with its inside (surfaces show from one side only). `overfold: true | { to, deep }` (a peplos), `armor: 'cuirass'`, `coat: { cut:
+  free; it covers a forearm that is folded back against the body, the hand coming out in front). A cloak that
+  hangs free of the body is drawn with its inside (surfaces show from one side only), and so is a full mantle
+  (`vol` above 1.1) or one over a coat. A mantle is worn over a coat as over a gown: `dress: 'uniform', mantle:
+  { wrap: 'diagonal', over: 'L', hem: 0.1, vol: 1.25 }, cloak: { style: 'back', to: 0.1 }` is a general wound in
+  his cloak. `overfold: true | { to, deep }` (a peplos), `armor: 'cuirass'`, `coat: { cut:
   'frock' | 'uniform' | 'justaucorps', collar, cuffs, len, open }`, `fur`, `epaulettes`, `sash: 'R' | 'L'`, `star`,
   `sleeves: false`. `seed` varies every fold.
 - Headdress: `'diadem' | 'wreath'` (laurel leaves in pairs) `| 'feathers'` (ostrich plumes) `| 'helmet' | 'crown' |
@@ -244,29 +251,42 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
 - Attributes (`holdR` / `holdL`, a name or `{ type, h, open, up, ground, ... }`): cross, staff, spear, banner,
   trident, sword, shield, club, torch, trumpet, wreath, flowers, garland, cornucopia (a ribbed horn with apples, a
   pear, grapes over the lip, flowers, ears of wheat and vine leaves; `rise: 0.13` cradles it low by the hip), branch, palm, scroll, book, mirror, scales,
-  sceptre, globe, lyre, mask, vessel, urn, jug, amphora, serpent, sickle, sheaf, lionskin, owl, eagle, putto.
+  sceptre, globe, lyre, mask, vessel, urn, jug, amphora, serpent (coiled in the hand, or `on: 'staff'`), sickle,
+  sheaf, lionskin (the mask with its mane, the paws and the tail hanging), owl, eagle (`wings: 'closed'` folds
+  them, `ground: true` sets it at the feet), putto (a child beside the figure reaching for its hand; `{ type:
+  'putto', h, at: [x, y, z], rot: [x, y, z], pose, figure }` carries it: `rot` turns it about its feet at `at`,
+  degrees, `pose` is the child's own, `figure` its options). A lowered sword rests its point on the ground.
   `support: 'stump' | 'column'`, `seat: true | 'block' | 'rock'`.
 - Make statues differ: subject, sex, age (`face`, `build`, `beard`), pose, dress and its fold numbers, hair,
   headdress, attributes and `seed` per statue. `dress` alone gives one garment to everybody: nine women in one hip
   wrap are nine calls with the same `mantle`.
-- `bust({ h, socle, female, face, hair, beard, moustache, headdress, build, drape, clothed, look, bow, tilt,
-  detail })`: a bust on a round socle with the same carved head.
+- `bust({ h, socle, female, face, hair, beard, moustache, headdress, build, drape, clothed, epaulettes, sash,
+  star, stumps, look, bow, tilt, detail })`: a bust on a round socle with the same carved head, the arms cut off
+  under the round of the shoulders (`stumps: false`: the bare chest block). `drape: true` is a mantle over the
+  left shoulder and across the chest (two rolls of twisted pleats); `clothed: true` a gown, `'coat'` a coat with
+  lapels and a cravat, `'uniform'` a standing collar, with `epaulettes`, `sash`, `star`.
+- Where the cloth lies. Gown sleeves grow out of the bodice over a round shoulder; mantles, cloaks and the
+  ends over a shoulder rest on the body as it is (shoulder, upper arm, a folded forearm), so they follow every
+  pose; `clothRoll` (drapery.js) is the rolled edge alone, for a model that lays its own cloth.
 
 **Detail and budget.** Triangles near / mid / far of one figure:
 
-| `detail` | nude | gown | gown, mantle, horn | coat | bust |
+| `detail` | nude | gown | gown, mantle, horn | coat | bust with a mantle |
 |---|---|---|---|---|---|
-| `'low'` (the default) | 830 / 400 / 36 | 700 / 310 / 36 | 910 / 390 / 36 | 950 / 430 / 36 | 510 / 250 / 76 |
-| `'medium'` | 4 000 | 5 000–5 250 | 7 900 | 5 500 | 3 150 |
-| `'high'` (or `'full'`) | 10 700 / 830 / 36 | 13 400–14 000 / 700 / 36 | 19 900 / 910 / 36 | 12 400 / 950 / 36 | 8 350 / 410 / 76 |
+| `'low'` (the default) | 830 / 400 / 36 | 700 / 310 / 36 | 910 / 390 / 36 | 950 / 430 / 36 | 580 / 250 / 76 |
+| `'medium'` | 4 000 | 4 900–5 150 | 7 800 | 5 500 | 3 800 |
+| `'high'` (or `'full'`) | 10 700 / 830 / 36 | 13 800–14 400 / 700 / 36 | 20 700 / 910 / 36 | 12 400 / 950 / 36 | 9 600 / 470 / 76 |
 
 The low step is what it was before the carving (a silhouette for attics, roofs, chariots and reliefs); the mid
 level of a high figure is the low figure and far is a 36-triangle silhouette, so a garden of ninety statues costs
-its carving only where the walker stands (the twelve Summer Garden groups: 60–160 thousand near each, 72 thousand
-mid and 5 700 far all together). Of a high figure the head is about 3 950, the hair 1 650–4 250, a gown 5 000,
-a mantle 3 000–5 400, a full horn 2 200, the feet 900–1 300. A busy model stays under the 300 000 near cap only
-with about 15 high figures, so: `'high'` for the statues people walk up to (a monument, a garden statue),
-`'medium'` for figures a storey up (the Admiralty nymphs), `'low'` for everything above that.
+its carving only where the walker stands (the twelve Summer Garden groups: 47–160 thousand near each, 75 thousand
+mid and 5 700 far all together; before the carving 37–131 thousand near, 71 thousand mid). Of a high figure the
+head is about 3 950, the hair 1 650–4 250, a gown 5 000, a mantle 3 000–5 400, the end of a mantle over a shoulder
+3 200, a full horn 2 500, the feet 900–1 300. The richest statue of the catalogue (Abundance of the Summer
+Garden: gown, swag, shoulder end, horn, feathers) is 26 400 / 980 / 36; a general in a cloak 22 000. A busy model
+stays under the 300 000 near cap only with about 15 high figures, so: `'high'` for the statues people walk up to
+(a monument, a garden statue), `'medium'` for figures a storey up (the Admiralty nymphs, 5 100–6 500 each: that
+model is at 299 thousand), `'low'` for everything above that.
 
 **Materials.** `M.statueMarble` (warm white Carrara) and `M.statueBronze` (dark green-brown patina). The figure
 adds its own finish to the current material: cavity darkening in the folds, the eyes and under the chin, faint
@@ -324,8 +344,40 @@ const R = g.rider({ h: 3.2, pose: 'walk', detail: 'high', tack: true, rider: { d
   a figure of the same detail: 1 840 / 800 / 96, 7 600 / 800 / 96 and 20 100–24 800 / 1 840–2 230 / 96. `'high'`
   for a monument people walk up to, `'medium'` on a pedestal above head height, `'low'` for attics and chariots.
 
-**Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion({ h, pose: 'stand'|'lie'|'sit', ball, mane })`,
-`sphinx({ l, crown })`, `griffin({ h, wingMat })`, `eagle({ h, heads: 1|2|3, crown, spread })`,
+**The beasts** (kit/beast/). `lion`, `sphinx`, `griffin` and `eagle` in kit/sculpture.js delegate to kit/beast/api.js
+(the full option lists are the JSDoc there); `seatedLion`, `wing`, `sphinx` and `body` of ext/south-west/beasts.js
+delegate to the same code. The modules: `cat.js` the skeleton and the body of the big cat (trunk with shoulders,
+ribs and haunches, legs, paws with toes and claws, tail with its tuft), `head.js` the carved face (three faces:
+`'classical'`, `'lioness'`, `'archaic'`), `mane.js` (full in tiers of locks, short, fringe, curls), `wing.js` (rows
+of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eagle.js`, `mesh.js` (lofts),
+`index.js` (assembly), `api.js`. Look at `npm run lm -- beast-demo`.
+
+- Every beast stands on the origin of the current frame, faces +z and takes the current material. **+x is the
+  beast's left.** `ball: true | 'R' | 1` puts the ball under the forepaw at +x, `'L' | -1` at −x; `turn` turns the
+  head towards +x; `tail: ±1` is the side the tail lies to. A mirrored pair is two calls with opposite signs.
+- `lion({ h | total, pose: 'stand' | 'sit' | 'lie', ball, orb, turn, bow, lean, open, mane: true | 'short' | 'fringe'
+  | 'curls' | false, volume, curl, face, girth, brawn, headSize, paws: 'crossed', tail, seed, detail })` →
+  `{ head, crown, mouth, nose, chin, withers, back, chest, ball, u }`. `h` is the height of the withers of the
+  standing beast, `total` the height to the crown of the head in the pose (stand 1.3 h, sit 1.5 h, lie 1.05 h).
+  Hang a chain or a cable from `mouth` and stand a lamp on `crown`.
+- `sphinx({ l, crown: true | 'tiara', style: 'empire', dress, beard: true | 'broken', plain, tail, detail })` →
+  `{ crown, head, top, chest, u }`. Without `style` it is the pharaoh of the University Embankment.
+- `griffin({ h | total, wingMat, wing, splay, sweep, ...lion options })` → the lion's key points and `wingTips`.
+- `eagle({ h, heads: 1 | 2 | 3, crown, spread, raise, on: 'globe' | 'wreath', relief, regalia, look, detail })` →
+  `{ top, head, span, tips }`.
+- Levels and budget, triangles near / mid / far. Lion `'low'` 1 900–2 200, `'medium'` (the default from 0.6 m)
+  6 700–7 000, `'high'` 27 000–27 600 near (with curls 3 100, 10 500 and 20 600); 1 000–1 200 mid and 48 far
+  whatever the detail. Pharaoh sphinx 2 600, 7 100 and 15 800 near, 1 650 mid, 60 far; the Empire sphinx the same
+  within 200. Winged lion 2 500, 8 500 and 18 800 near, 1 090 mid, 72 far. Imperial eagle with crowns `'tiny'`
+  (the default under 0.45 m) 218, `'low'` 1 000, `'medium'` 2 800, `'high'` 4 700 near, 218 mid, a box far.
+  `'high'` only where a walker comes within a few metres (a bridge pedestal, a pier); `'medium'` on a gate or a
+  porch; a beast on a roof or an obelisk takes the default. The mid level does not depend on `detail`: every
+  model within two kilometres is drawn at it, so it is kept the same and cheap.
+- The face, the teeth, the lids, the strands of the locks and the claws exist at `'high'` only; at `'medium'` the
+  mane is fewer, bigger, plain locks; at `'low'` and at the mid level the mane is its rippled sleeve.
+
+**Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
+`griffin` and `eagle` (see *The beasts* above),
 `vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`, `wreath({ r, thick })`, `garland(g, a, b, sag, r)`,
 `trophy({ h })`, `quadriga({ h, horses, figure, attendants })`, `relief({ w, h, x, y, z, figures, seed, frame,
 depth })`. Flatten a figure into a high relief with `g.push().scale(1, 1, 0.3)`. Statues out of reach:

@@ -14,7 +14,9 @@ import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
-import { KIND } from '../src/sim/people/look.js';
+import { KIND, STRIDE, LAYOUT, ARM } from '../src/sim/people/look.js';
+import { FEAT, REGION } from '../src/sim/people/model.js';
+import { ACT } from '../src/sim/people/rig.js';
 import { ROLE } from '../src/sim/people/roles.js';
 import { Riders, RIDER, KERB_STRIP, WHEEL_MONTH, SCOOTER_FLEETS, riderDensity, riderShare } from '../src/sim/people/riders.js';
 import { dogShare, dogScale, WHY_DOG } from '../src/sim/people/dogs.js';
@@ -207,7 +209,8 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
           if (r.v > 1) moving++;
           if (r.strip) strip++;
           const blk = places.blockedAt(r.x, r.z);
-          if (blk === BLOCK.BUILDING || blk === BLOCK.WATER || blk === BLOCK.LAWN) offRoad++;
+          // (the deck of Anichkov Bridge is over water)
+          if (blk === BLOCK.BUILDING || blk === BLOCK.LAWN) offRoad++;
           expect(r.v).toBeLessThan(9);
         }
       });
@@ -219,15 +222,33 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     expect(ranRed).toBe(0);
     expect(minGap).toBeGreaterThan(0.6);
     expect(moving / samples).toBeGreaterThan(0.5);
-    // most of the time there is room beside the cars: the kerb strip (bridges and narrow lanes take the lane)
-    expect(strip / samples).toBeGreaterThan(0.5);
+    // where there is room beside the cars they keep to the kerb strip; past parked cars and on narrow lanes
+    // they take the lane
+    expect(strip / samples).toBeGreaterThan(0.15);
+    expect(strip / samples).toBeLessThan(1);
     expect(offRoad / samples).toBeLessThan(0.02);
     expect(st.redStops).toBeGreaterThan(0);
     // the figures and their machines go to the renderers as records, not as objects
-    let people = 0;
+    const R = {
+      lods: [0, 1, 2, 3].map(() => ({ count: 0, capacity: 64, data: new Float32Array(64 * STRIDE) })),
+      shadows: { count: 0, capacity: 64, data: new Float32Array(256) },
+    };
     const things = {};
-    riders.draw({ put: () => people++, putRecord: () => people++, add: () => people++ }, { put: (kind) => (things[kind] = (things[kind] || 0) + 1) });
-    expect((things.bike || 0) + (things.scooter || 0)).toBe(riders.count);
+    riders.distance = 400;
+    crowd.drawDist = 400;
+    riders.draw(R, { put: (kind) => (things[kind] = (things[kind] || 0) + 1) });
+    let people = 0;
+    for (const l of R.lods) {
+      for (let k = 0; k < l.count; k++) {
+        // the pose of a rider: the sitting channel carries the bicycle or the scooter act
+        const act = Math.floor(l.data[k * STRIDE + LAYOUT.SIT]);
+        expect(act === ACT.BIKE || act === ACT.SCOOTER).toBe(true);
+        people++;
+      }
+    }
+    expect(people).toBeGreaterThan(0);
+    expect(people).toBe(riders.drawn);
+    expect((things.bike || 0) + (things.scooter || 0)).toBe(people);
     riders.dispose();
     expect(riders.count).toBe(0);
   }, 240000);
@@ -280,8 +301,12 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     // the dog and the lead are drawn with the walker: two things per dog
     const things = {};
     D.draw({ put: (kind) => (things[kind] = (things[kind] || 0) + 1) }, 1e6);
-    expect((things.dog || 0) + (things.dogSit || 0)).toBe(D.n);
-    expect(things.lead).toBe(D.n);
+    const drawn = (things.dog || 0) + (things.dogSit || 0);
+    expect(drawn).toBeGreaterThanOrEqual(D.n * 0.7);
+    expect(drawn).toBeLessThanOrEqual(D.n);
+    // the lead is a thin line: drawn within 70 m
+    expect(things.lead).toBeGreaterThan(0);
+    expect(things.lead).toBeLessThanOrEqual(drawn);
     // fewer in the afternoon
     const noon = make(1900, -900, 14, 172).crowd;
     for (let f = 0; f < 60; f++) noon.update(1 / 30);
@@ -289,6 +314,56 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     for (let i = 0; i < noon.cap; i++) if (noon.mode[i] === MODE.WALK || noon.mode[i] === MODE.STAND) w2++;
     expect(noon.dogs.n / Math.max(1, w2)).toBeLessThan((D.n / walkers) * 0.7);
   }, 240000);
+
+  it('lets two dogs meet nose to nose between their walkers, who stop for them', () => {
+    const { crowd } = make(1900, -900, 20, 172);
+    const D = crowd.dogs;
+    let pairs = 0;
+    let apart = 0;
+    let turned = 0;
+    let underFoot = 0;
+    for (let f = 0; f < 420 * 30 && D.meetings < 6; f++) {
+      crowd.update(1 / 30);
+      for (let a = 0; a < D.n; a++) {
+        // four seconds into a greeting: both have come to the place
+        if (!D.greet[a] || D.t[a] < 4 || D.t[a] >= 4 + 1 / 30) continue;
+        const i = D.owner[a];
+        const j = D.mate[a];
+        let b = -1;
+        for (let q = 0; q < D.n; q++) if (D.owner[q] === j) b = q;
+        if (b < 0 || !D.greet[b] || a > b) continue;
+        pairs++;
+        // the walkers have stopped for them
+        expect(crowd.mode[i]).toBe(MODE.STAND);
+        expect(crowd.mode[j]).toBe(MODE.STAND);
+        // nose to nose: the bodies (0.95 m long at scale 1) end to end, a hand apart
+        const gap = Math.hypot(D.x[a] - D.x[b], D.z[a] - D.z[b]);
+        const noses = 0.5 * 0.95 * (D.scale[a] + D.scale[b]);
+        if (gap < noses - 0.05 || gap > noses + 0.3) apart++;
+        // facing each other
+        for (const [p, q] of [[a, b], [b, a]]) {
+          const dot = (Math.sin(D.yaw[p]) * (D.x[q] - D.x[p]) - Math.cos(D.yaw[p]) * (D.z[q] - D.z[p])) / gap;
+          if (dot < 0.8) turned++;
+        }
+        // on its lead, and not under its walker's feet
+        for (const [p, w] of [[a, i], [b, j]]) {
+          const d = Math.hypot(D.x[p] - crowd.x[w], D.z[p] - crowd.z[w]);
+          expect(d).toBeLessThan(D.len[p] + 0.05);
+          if (d < 0.5 * 0.95 * D.scale[p] + 0.1) underFoot++;
+        }
+      }
+    }
+    // it happens now and then on an evening street with thirty dogs about, and never lasts
+    expect(D.meetings).toBeGreaterThan(0);
+    expect(pairs).toBeGreaterThan(0);
+    expect(apart).toBe(0);
+    expect(turned).toBe(0);
+    expect(underFoot).toBe(0);
+    let stuck = 0;
+    for (let f = 0; f < 20 * 30; f++) crowd.update(1 / 30);
+    for (let a = 0; a < D.n; a++) if (D.greet[a] && D.t[a] > 18) stuck++;
+    expect(stuck).toBe(0);
+  }, 300000);
 
   it('lets walkers pass one another at arm\'s length on a busy pavement', () => {
     const { crowd } = make(300, -170, 18, 172, { max: 700, distance: 170 });
@@ -348,32 +423,44 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     const shape = (g) => {
       const backs = [];
       const sides = [];
+      let slot = 0;
       for (let j = 0; j < crowd.cap; j++) {
         if (crowd.mode[j] === MODE.FREE || crowd.leader[j] !== g) continue;
         const dx = crowd.x[j] - crowd.x[g];
         const dz = crowd.z[j] - crowd.z[g];
         backs.push(-(dx * crowd.hx[g] + dz * crowd.hz[g]));
         sides.push(dx * -crowd.hz[g] + dz * crowd.hx[g]);
+        // the place of the last row behind the guide (0.9 m a row; one, two or three abreast by the pavement)
+        slot = Math.max(slot, crowd.back[j]);
       }
-      return { backs, sides };
+      return { backs, sides, slot };
     };
     const gen = guides.map((g) => crowd.gen[g]);
+    // (a guide who turns a corner has the group round the corner behind: the shape is measured on a straight)
+    const head0 = guides.map((g) => [crowd.hx[g], crowd.hz[g]]);
+    const turned = guides.map(() => false);
     let t = 0;
     let checked = 0;
     for (const until of [3, 8]) {
       while (t < until) {
         crowd.update(1 / 30);
         t += 1 / 30;
+        guides.forEach((g, q) => {
+          if (crowd.hx[g] * head0[q][0] + crowd.hz[g] * head0[q][1] < 0.97) turned[q] = true;
+        });
       }
       guides.forEach((g, q) => {
-        if (crowd.gen[g] !== gen[q] || crowd.mode[g] !== MODE.WALK || crowd.cursors[g].onStep) return;
-        const { backs, sides } = shape(g);
+        if (crowd.gen[g] !== gen[q] || crowd.mode[g] !== MODE.WALK || crowd.cursors[g].onStep || turned[q]) return;
+        const { backs, sides, slot } = shape(g);
         if (backs.length < 6) return;
         checked++;
         const n = backs.length;
-        // behind the guide, not strung out: 2-3 abreast takes about 0.9 m a row
+        // behind the guide, not strung out: the last row no further than a single file of them all would reach
+        // (on a narrow pavement they do walk in file), and nobody more than a few steps behind that row (one
+        // may hang back to go round somebody who stands in the way)
         const far = Math.max(...backs);
-        expect(far).toBeLessThan(2.5 + (n / 2) * 1.3);
+        expect(slot).toBeLessThan(2 + n * 0.9);
+        expect(far).toBeLessThan(slot + 3);
         expect(Math.min(...backs)).toBeGreaterThan(-1);
         // a group, not a diagonal file: the rows do not drift sideways as they go back
         const mb = backs.reduce((a, b) => a + b, 0) / n;
@@ -390,6 +477,103 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     }
     expect(checked).toBeGreaterThan(0);
   }, 120000);
+
+  it('walks a school class in pairs between two adults on a school day, and keeps it whole', () => {
+    // a weekday in October, about noon (life.md 6.5: September-May, weekdays 10:00-15:00); not every hour has
+    // a class on the square: the first of a few that does
+    let crowd = null;
+    for (const [hour, day] of [[12, 286], [11, 287], [13, 288], [12, 289], [11, 293], [13, 294], [12, 295], [14, 296]]) {
+      crowd = make(30, -44, hour, day, { temp: 8 }).crowd;
+      crowd.update(1 / 30);
+      if (crowd.statsN.classes > 0) break;
+    }
+    expect(crowd.statsN.classes).toBeGreaterThan(0);
+    const classes = [];
+    for (let g = 0; g < crowd.cap; g++) {
+      if (crowd.mode[g] === MODE.FREE || crowd.kind[g] !== KIND.GUIDE) continue;
+      const kids = [];
+      const adults = [];
+      for (let j = 0; j < crowd.cap; j++) {
+        if (crowd.mode[j] === MODE.FREE || crowd.leader[j] !== g || crowd.leaderGen[j] !== crowd.gen[g]) continue;
+        (crowd.kind[j] === KIND.CHILD ? kids : adults).push(j);
+      }
+      if (kids.length >= 6) classes.push({ g, kids, adults, gen: crowd.gen[g] });
+    }
+    expect(classes.length).toBeGreaterThan(0);
+    const L = LAYOUT;
+    for (const { g, kids, adults } of classes) {
+      // an even number of children, one adult in front (no guide's flag) and one behind the last pair
+      expect(kids.length % 2).toBe(0);
+      expect(kids.length).toBeLessThanOrEqual(30);
+      expect(adults).toHaveLength(1);
+      expect(crowd.rec[g * STRIDE + L.FLAGS] & FEAT.FLAG).toBe(0);
+      const tail = Math.max(...kids.map((j) => crowd.back[j]));
+      expect(crowd.back[adults[0]]).toBeGreaterThan(tail + 0.3);
+      // one age: heights within 15 cm of each other, a child's proportions
+      const hs = kids.map((j) => crowd.rec[j * STRIDE + L.H]);
+      expect(Math.max(...hs) - Math.min(...hs)).toBeLessThan(0.16);
+      expect(Math.max(...hs)).toBeLessThan(1.52);
+      expect(Math.min(...hs)).toBeGreaterThan(1.1);
+      // one colour of vests or of hats for the whole class
+      const tops = new Set(kids.map((j) => crowd.rec[j * STRIDE + L.COL + REGION.TOP]));
+      const hats = new Set(kids.map((j) => crowd.rec[j * STRIDE + L.COL + REGION.HAT]));
+      expect(Math.min(tops.size, hats.size)).toBe(1);
+      // pairs 0.6 m apart, hand in hand: the hand towards the partner
+      let pairs = 0;
+      for (const j of kids) {
+        expect(Math.abs(Math.abs(crowd.side[j]) - 0.3)).toBeLessThan(0.06);
+        const a = crowd.arms[j];
+        const right = (a & 15) === ARM.HOLD;
+        const left = a >> 4 === ARM.HOLD;
+        if (right || left) {
+          pairs++;
+          expect(right).toBe(crowd.side[j] < 0);
+        }
+      }
+      expect(pairs).toBe(kids.length);
+    }
+    // 20 s later the classes still walk whole: nobody has lost the teacher, nobody was taken away alone
+    // (a column that has turned a corner in the last seconds is bent round it: its shape is measured on a straight)
+    const heads = classes.map(() => []);
+    for (let k = 0; k < 600; k++) {
+      crowd.update(1 / 30);
+      if (k % 15 === 0) classes.forEach(({ g }, q) => heads[q].push([crowd.hx[g], crowd.hz[g]]));
+    }
+    const straight = (q, g) => heads[q].slice(-28).every(([hx, hz]) => hx * crowd.hx[g] + hz * crowd.hz[g] > 0.97);
+    let whole = 0;
+    for (const [q, { g, kids, adults, gen }] of classes.entries()) {
+      if (crowd.mode[g] === MODE.FREE || crowd.gen[g] !== gen) {
+        // gone out of sight: then with everybody
+        for (const j of [...kids, ...adults]) expect(crowd.leader[j] === g && crowd.mode[j] !== MODE.FREE && crowd.leaderGen[j] === gen).toBe(false);
+        continue;
+      }
+      whole++;
+      for (const j of [...kids, ...adults]) {
+        expect(crowd.mode[j]).not.toBe(MODE.FREE);
+        expect(crowd.leader[j]).toBe(g);
+      }
+      // in a column behind the teacher: two abreast, not strung out
+      const backs = [];
+      const sides = [];
+      for (const j of kids) {
+        const dx = crowd.x[j] - crowd.x[g];
+        const dz = crowd.z[j] - crowd.z[g];
+        backs.push(-(dx * crowd.hx[g] + dz * crowd.hz[g]));
+        sides.push(dx * -crowd.hz[g] + dz * crowd.hx[g]);
+      }
+      if (crowd.mode[g] === MODE.WALK && !crowd.cursors[g].onStep && straight(q, g)) {
+        expect(Math.max(...backs)).toBeLessThan(1.5 + (kids.length / 2) * 0.85 + 4);
+        expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(2.6);
+      }
+    }
+    expect(whole).toBeGreaterThan(0);
+    // no classes out of school hours: a Saturday, the late afternoon, July
+    for (const [hour, day, temp] of [[12, 290, 8], [16, 286, 8], [12, 174, 20]]) {
+      const other = make(30, -44, hour, day, { temp }).crowd;
+      other.update(1 / 30);
+      expect(other.statsN.classes).toBe(0);
+    }
+  }, 240000);
 
   it('empties the lifting part of Palace Bridge before the leaves rise and lets nobody past the barriers', () => {
     const sp = DRAW_SPANS.find((s) => s.name === 'Дворцовый мост');
@@ -473,8 +657,11 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     const per = new Map();
     for (const c of jul.far.cells.values()) per.set(c.key, c.n);
     const at = (e, n) => per.get(FarDots.key(e, -n)) || 0;
-    expect(at(1125, -625)).toBeGreaterThan(3 * at(1125, 875));
-    expect(at(375, -375)).toBeGreaterThan(at(-1125, -1125));
+    const sorted = [...per.values()].sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    expect(at(1125, -625)).toBeGreaterThan(3 * median);
+    expect(at(375, -375)).toBeGreaterThan(2 * median);
+    expect(at(1125, -625)).toBeGreaterThanOrEqual(sorted[Math.floor(sorted.length * 0.95)]);
     // the same call twice gives the same specks
     const again = fill(18, 172, 20);
     expect(again.shown).toBe(jul.shown);

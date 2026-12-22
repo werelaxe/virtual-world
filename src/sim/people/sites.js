@@ -79,6 +79,53 @@ export const SITES = {
      * stairs; `arc` compass degrees, `rise` and `run` of a step (the model's), `steps` how many of them.
      */
     steps: [{ id: 'kazan', at: [512, -470], arc: [95, 265], reach: [12, 70], n: [20, 60], rise: 0.1875, run: 0.34, steps: 8 }],
+    /**
+     * Boat-trip barkers (life.md 6.5): every corner of the three bridges of Nevsky (Зелёный over the Moika,
+     * Казанский over the Griboyedov Canal, Аничков over the Fontanka). `at` the corner, `face` away from the
+     * water: the ticket booth stands with its back to the parapet, the barkers in front of it.
+     */
+    barkers: [
+      { id: 'green-ws', at: [194, -328], face: [-0.97, 0.245] },
+      { id: 'green-wn', at: [207, -296], face: [-0.97, 0.245] },
+      { id: 'green-es', at: [230, -337], face: [0.97, -0.245] },
+      { id: 'green-en', at: [235, -304], face: [0.97, -0.245] },
+      { id: 'kazan-ws', at: [576, -423], face: [-0.97, 0.245] },
+      { id: 'kazan-wn', at: [584, -391], face: [-0.97, 0.245] },
+      { id: 'kazan-es', at: [598.5, -429], face: [0.97, -0.245] },
+      { id: 'kazan-en', at: [611, -395], face: [0.97, -0.245] },
+      { id: 'anichkov-ws', at: [1505, -653], face: [-0.97, 0.245] },
+      { id: 'anichkov-wn', at: [1513, -620], face: [-0.97, 0.245] },
+      { id: 'anichkov-es', at: [1574, -670], face: [0.97, -0.245] },
+      { id: 'anichkov-en', at: [1592, -638], face: [0.97, -0.245] },
+    ],
+    /**
+     * People in plush costumes (life.md 6.5: Nevsky corners, Palace Square, one per 400 m of the first part of
+     * Nevsky): `face` towards the people coming.
+     */
+    plush: [
+      { id: 'nevsky-moika', at: [304, -321], face: [-0.97, 0.245] },
+      { id: 'nevsky-kazan', at: [686, -446], face: [0.97, -0.245] },
+      { id: 'nevsky-gostiny', at: [1003, -497], face: [-0.97, 0.245] },
+      { id: 'nevsky-catherine', at: [1268, -593], face: [0.97, -0.245] },
+      { id: 'nevsky-fontanka', at: [1711, -676], face: [-0.97, 0.245] },
+      { id: 'palace-arch', at: [44, -92], face: [0, 1] },
+      { id: 'palace-column', at: [2, -12], face: [0.7, -0.7] },
+    ],
+    /** Dove handlers (life.md 6.5: Palace Square, Kazan Cathedral; 1-2 a place). */
+    doves: [
+      { id: 'palace-1', at: [48, -38], face: [-1, 0] },
+      { id: 'palace-2', at: [-12, -58], face: [0.6, 0.8] },
+      { id: 'kazan-1', at: [548, -412], face: [0.245, 0.97] },
+      { id: 'kazan-2', at: [520, -404], face: [0.245, 0.97] },
+    ],
+    /**
+     * Lawns where friends sit in circles on warm evenings (life.md 6.5 "people sitting"): `box` (e0, n0, e1, n1)
+     * round the grass, `p` the share of its 24 m cells that hold a circle at the peak.
+     */
+    lawns: [
+      { id: 'mars', box: [690, 395, 965, 725], p: 0.5 },
+      { id: 'new-holland', box: [-1530, -1040, -1370, -950], p: 0.6 },
+    ],
     /** The bridges whose raising people come to watch (the others draw a handful). */
     watch: { 'Дворцовый мост': 1, 'Троицкий мост': 0.45, 'Биржевой мост': 0.2, 'Благовещенский мост': 0.3, 'Литейный мост': 0.2 },
   },
@@ -95,6 +142,10 @@ export function sitesOf(cityId) {
     queueNames: s.queueNames || [],
     weddings: s.weddings || [],
     steps: s.steps || [],
+    barkers: s.barkers || [],
+    plush: s.plush || [],
+    doves: s.doves || [],
+    lawns: s.lawns || [],
     watch: s.watch || {},
   };
 }

@@ -10,7 +10,9 @@
  *   -4.5 Saturn, an old man; -1.5 a matron (Ceres) in a himation, veiled; 1.5 a general in a cuirass and a cloak
  *        (bronze); 4.5 a man of the 18th century in a full-skirted coat and a wig (bronze); 7.5 an empress in a
  *        robe of state with the ermine mantle, the ribbon and the star (bronze); 10.5 a poet in a frock coat
- *        (bronze); 13.5 an officer in uniform with epaulettes and a cloak (bronze); 16.5 a putto.
+ *        (bronze); 13.5 a field marshal of 1812 in uniform, a cloak wound round him (bronze); 16.5 a putto;
+ *   19.5 Flora, 22.5 Saturn with the child he devours, 25.5 a bust of Apollo: three marbles of the Summer
+ *        Garden, built to be compared with their photographs.
  * Back row (z = -4.5): Abundance at the medium and the low (attic) detail, a seated muse, a seated man in a fur
  * coat, a Venus with the mantle on her hips, a senator in a toga, a priest in a cassock, two busts.
  * Attribute row (z = -9): every attribute of the kit in the hands of small figures, and every headdress.
@@ -43,7 +45,7 @@ export const ABUNDANCE = {
   robe: { kind: 'long', cling: 1, deep: 1.25 },
   mantle: { wrap: 'swag', over: 'L', fly: 1, cling: 1, deep: 1.3, folds: 14 },
   sleeves: false,
-  cloak: { style: 'shoulder', side: 'L', to: 0.585 },
+  cloak: { style: 'shoulder', side: 'L', to: 0.545 },
   holdR: { type: 'cornucopia', rise: 0.13, lean: 0.1 },
   hair: { style: 'knot', locks: 2 },
   headdress: 'feathers',
@@ -57,15 +59,57 @@ export const MARSHAL = {
   h: 2.0,
   dress: 'uniform',
   build: 'stout',
-  mantle: { wrap: 'toga', over: 'L', hem: 0.16, vol: 1.1, deep: 1.2 },
+  mantle: { wrap: 'diagonal', over: 'L', hem: 0.1, vol: 1.25, deep: 1.25 },
+  cloak: { style: 'back', to: 0.1 },
   pose: { base: 'contrapposto', armL: [112, 55, 12], armR: [14, 30, 22], look: 24, bow: -4 },
-  holdL: { type: 'scroll', up: true },
+  holdL: { type: 'scroll', open: false },
   handL: 'hold',
   holdR: { type: 'sword', down: true },
   hair: 'short',
   face: { type: 'portrait', doubleChin: 0.6, jowls: 0.5, cheeks: 0.5, noseHook: 0.25, brow: 1.3, jawW: 1.08 },
   seed: 17,
 };
+
+/**
+ * Three marbles of the Summer Garden, for the side-by-sides against their photographs: Flora (a short gown, a
+ * bunch of cloth at the hip, flowers in both hands, a wreath), Saturn devouring his child (an old bearded giant,
+ * a mantle round his hips, the child carried across his chest), a bust of Apollo (laurel, long curls, a mantle
+ * over the shoulder).
+ */
+export const FLORA = {
+  h: 1.95,
+  female: true,
+  robe: { kind: 'short', hem: 0.2, deep: 1.25, bare: 'R' },
+  mantle: { wrap: 'swag', over: 'R', hem: 0.36, vol: 1.15, cascade: false },
+  hair: 'curls',
+  headdress: 'wreath',
+  face: 'baroque',
+  pose: { base: 'contrapposto', armR: [12, 62, 30], armL: [20, 30, 112], look: 18, bow: 4 },
+  holdR: 'flowers',
+  holdL: 'flowers',
+  sandals: false,
+  seed: 7,
+};
+export const SATURN = {
+  h: 2.05,
+  robe: 'none',
+  build: 'heroic',
+  beard: 'long',
+  hair: 'short',
+  face: 'old',
+  mantle: { wrap: 'swag', over: 'R', hem: 0.12, vol: 1.2, cling: 0.5 },
+  pose: {
+    base: 'contrapposto',
+    armR: { to: [-0.1, 0.75, 0.15], pole: [-0.8, -0.5, -0.2], hand: 'hold' },
+    armL: { to: [0.1, 0.85, 0.17], pole: [0.8, -0.3, 0.1], hand: 'hold' },
+    look: -10,
+    bow: 22,
+  },
+  // the child lies across his chest: `rot` turns it about its own feet at `at`, `pose` is its own
+  holdR: { type: 'putto', h: 0.42, at: [-0.18, 0.72, 0.13], rot: [0, -50, -60], figure: { build: 'full' }, pose: { armR: [70, 20, 30], armL: [130, 30, 20], legR: [50, 70, 10], legL: [15, 25, 12], look: 20 } },
+  seed: 9,
+};
+export const APOLLO_BUST = { h: 0.85, hair: { style: 'long', locks: 4 }, headdress: 'wreath', face: 'youth', drape: true, look: 8 };
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -144,6 +188,19 @@ export function build(k, env) {
     marble();
     g.figure({ h: 1.0, child: true, dress: 'nude', pose: { base: 'contrapposto', armR: [80, 40, 40], armL: [20, 60, 30] }, holdR: 'wreath', hair: 'curls', detail: hi, seed: 18 });
   }, 0.7, 1.3);
+  // three marbles of the Summer Garden (compared with their photographs)
+  place(19.5, 0, () => {
+    marble();
+    g.figure({ ...FLORA, detail: hi });
+  });
+  place(22.5, 0, () => {
+    marble();
+    g.figure({ ...SATURN, detail: hi });
+  });
+  place(25.5, 0, () => {
+    marble();
+    g.bust({ ...APOLLO_BUST, detail: hi });
+  }, 0.6, 1.5);
 
   // ------------------------------------------------------------------------------------------- back row
   place(-16.5, -4.5, () => {

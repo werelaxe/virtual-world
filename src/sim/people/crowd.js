@@ -33,11 +33,11 @@ import { WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../nav/cursor.js';
 import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
-import { FEAT } from './model.js';
+import { FEAT, REGION } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
-import { applyRole, roleKind, roleFemale } from './roles.js';
+import { ROLE, applyRole, roleKind, roleFemale } from './roles.js';
 import { Dogs, dogShare, WHY_DOG } from './dogs.js';
 import { DRAW_SPANS, drawClosed } from '../../world/bridges/schedule.js';
 
@@ -99,6 +99,12 @@ const _hit = { edge: -1, s: 0, dist: Infinity, x: 0, z: 0, side: 0, hx: 1, hz: 0
 const _whit = { wd: -1, s: 0, dist: Infinity, lateral: 0 };
 const _phit = createPlaceHit();
 const _dogAt = { x: 0, z: 0 };
+/** The share of the guided groups that are school classes in school hours (life.md 6.5; estimate). */
+const SCHOOL_SHARE = 0.45;
+/** Vests and hats of a class: lime, orange, yellow, red, sky blue. */
+const SCHOOL_COLOURS = [0xc8e62e, 0xf58a1f, 0xf2d21e, 0xe23a2e, 0x3aa0e0];
+/** Arm codes sit in two nibbles (right, left): the factors of the hand towards the partner on the right, the left. */
+const SCHOOL_HAND = [1, 16];
 /** roles.js `ROLE.DOG_WALKER` (the crowd knows this one role: its dog decides where it halts). */
 const ROLE_DOG_WALKER = 4;
 const _pt = { x: 0, z: 0 };
@@ -182,6 +188,8 @@ export class Crowd {
     this.nGhost = 0;
     this.back = new Float32Array(cap);
     this.side = new Float32Array(cap);
+    /** The half width between the outer columns of the group a guide leads (0: nobody behind in columns). */
+    this.gHalf = new Float32Array(cap);
     this.umb = new Float32Array(cap).fill(-1);
     this.armsWalk = new Uint8Array(cap);
     this.arms = new Uint8Array(cap);
@@ -307,7 +315,7 @@ export class Crowd {
     this.crossedOnRed = 0;
     /** Decisions at signalled kerbs: [on the green man, on red]. */
     this.decided = [0, 0];
-    this.statsN = { walk: 0, stand: 0, sit: 0, idle: 0, cross: 0, wait: 0, groups: 0 };
+    this.statsN = { walk: 0, stand: 0, sit: 0, idle: 0, cross: 0, wait: 0, groups: 0, classes: 0 };
     // sound
     this._murmur = null;
     this._murmurLevel = 0;
@@ -566,16 +574,18 @@ export class Crowd {
     this.expectedFixed = fixed;
     // the cap: when the street holds more people than may live, keep the near ones and thin out the far ones
     // (at 250 m a person is a few pixels), never above the real density
+    // (the figures of the scenes, as counted at the last rebuild, have their places first)
     const all = total + fixed;
+    const room = this.maxAgents - (this.scenes ? Math.min(this.scenes.n, this.maxAgents * 0.4) : 0);
     let k = 1;
-    if (all > this.maxAgents) {
+    if (all > room) {
       let wsum = fixed;
       for (let q = 0; q < nl; q++) {
         const wt = this._distW(this.laneId[q]);
         this._cum[q] = wt;
         wsum += this.laneExp[q] * wt;
       }
-      k = this.maxAgents / wsum;
+      k = room / wsum;
       total = 0;
       for (let q = 0; q < nl; q++) {
         this.laneExp[q] *= Math.min(1, k * this._cum[q]);
@@ -958,6 +968,7 @@ export class Crowd {
     if (kind === KIND.CHILD) kind = KIND.PARENT;
     // group size (life.md 6.1: alone 45 %, two 35 %, three or four 15 %, larger 5 %)
     let size = 1;
+    let school = false;
     const r = rng.next();
     switch (kind) {
       case KIND.TOURIST:
@@ -973,7 +984,11 @@ export class Crowd {
         size = 2 + (r < 0.3 ? 1 : 0);
         break;
       case KIND.GUIDE:
-        size = 1 + Math.round((6 + rng.next() * 14) * Math.max(0.45, Math.min(1, this.density)));
+        // on a school day a class on an excursion instead of tourists behind a guide (life.md 6.5: September-May,
+        // weekdays 10:00-15:00): 20-30 children in pairs between two adults
+        school = this.weather.school && this.hour >= 10 && this.hour < 15 && this.weather.temp > -12 && this.weather.rain < 0.5 && rng.next() < SCHOOL_SHARE;
+        if (school) size = 2 + 2 * Math.round((10 + rng.next() * 5) * Math.max(0.45, Math.min(1, this.density)));
+        else size = 1 + Math.round((6 + rng.next() * 14) * Math.max(0.45, Math.min(1, this.density)));
         break;
       case KIND.POLICE:
         size = 2;
@@ -993,16 +1008,22 @@ export class Crowd {
     let leaderLat = this._keepRight(wd, rng.next());
     const bLo = this._lo;
     const bHi = this._hi;
-    // a guide walks where the whole group has room behind: in the middle of a pavement that is not wide
-    if (kind === KIND.GUIDE) leaderLat = Math.max(bLo + 1.4, Math.min(bHi - 1.4, leaderLat));
-    if (kind === KIND.GUIDE && bHi - bLo < 2.8) leaderLat = (bLo + bHi) * 0.5;
     const hw = (bHi - bLo) * 0.5;
+    // behind a guide: as many columns 0.8 m apart as the pavement holds beside a way past for those who come the
+    // other way (a group that filled the pavement from edge to edge stopped them, and they stopped its flank)
+    // (a class walks in pairs, hand in hand: two columns 0.6 m apart, the second adult behind the last pair)
+    const cols = school ? (2 * hw >= 1.5 ? 2 : 1) : Math.max(1, Math.min(3, Math.floor((2 * hw - 1.7) / 0.8) + 1));
+    const gHalf = kind === KIND.GUIDE ? (cols - 1) * (school ? 0.3 : 0.4) : 0;
+    // a guide walks where the whole group has room behind
+    if (kind === KIND.GUIDE) leaderLat = this._guideLat(wd, leaderLat, gHalf);
     const abreast = size <= 3 && hw >= 1.2;
     const len = w.length(wd);
     // the whole group stands on this lane, behind its leader: fewer people on a short lane, the leader further on
-    // behind a guide: as many columns 0.8 m apart as the pavement holds between its edges (0.3 m kept off each)
-    const cols = Math.max(1, Math.min(3, Math.floor((2 * hw - 0.6) / 0.8) + 1));
-    const backOf = (m) => (m <= 0 ? 0 : kind === KIND.GUIDE ? 1.85 + Math.floor((m - 1) / cols) * 0.9 : abreast ? 0 : 0.95 * m);
+    const backOf = (m) => (m <= 0 ? 0 : school ? 1.5 + Math.floor((m - 1) / cols) * 0.85 + (m === size - 1 ? 0.7 : 0) : kind === KIND.GUIDE ? 1.85 + Math.floor((m - 1) / cols) * 0.9 : abreast ? 0 : 0.95 * m);
+    // the class: one age, one colour of vests or of hats
+    const classH = school ? 1.2 + rng.next() * 0.22 : 0;
+    const classCol = school ? SCHOOL_COLOURS[Math.floor(rng.next() * SCHOOL_COLOURS.length) % SCHOOL_COLOURS.length] : 0;
+    const classHats = school && rng.next() < 0.35;
     while (size > 1 && backOf(size - 1) > len - 0.6) size--;
     if (s < backOf(size - 1) + 0.3) s = Math.min(len, backOf(size - 1) + 0.3);
     let made = 0;
@@ -1010,16 +1031,46 @@ export class Crowd {
     for (let m = 0; m < size; m++) {
       let k = kind;
       if (m > 0) {
-        if (kind === KIND.GUIDE) k = KIND.TOURIST;
+        if (school) k = m === size - 1 ? KIND.RESIDENT : KIND.CHILD;
+        else if (kind === KIND.GUIDE) k = KIND.TOURIST;
         else if (kind === KIND.PARENT) k = m === 1 || rng.next() < 0.6 ? KIND.CHILD : KIND.RESIDENT;
         else if (kind === KIND.TOURIST && size >= 3 && m >= 2 && this.weather.temp > 5 && rng.next() < 0.5) k = KIND.CHILD;
       }
       const i = this._alloc();
       if (i < 0) break;
-      this._dress(i, k, wd);
+      // (the teacher in front leads as a guide does, without the guide's flag)
+      this._dress(i, school && m === 0 ? KIND.RESIDENT : k, wd);
       let back = 0;
       let side = 0;
-      if (m > 0) {
+      if (school) {
+        if (m === 0) this.kind[i] = KIND.GUIDE;
+        const o = i * STRIDE;
+        const L = LAYOUT;
+        const child = k === KIND.CHILD;
+        if (child) {
+          const h = classH + (rng.next() - 0.5) * 0.14;
+          this.rec[o + L.H] = h;
+          this.rec[o + L.CHILD] = Math.max(0, Math.min(1, (1.55 - h) / 0.6));
+        }
+        let f = this.rec[o + L.FLAGS];
+        if (classHats && child) {
+          if (!(f & (FEAT.BEANIE | FEAT.CAP)) || (f & FEAT.TRICORN)) f = (f & ~(FEAT.HOOD | FEAT.TRICORN | FEAT.CAP | FEAT.BEANIE)) | (this.weather.temp < 12 ? FEAT.BEANIE : FEAT.CAP);
+          this.rec[o + L.COL + REGION.HAT] = classCol;
+        } else if (!classHats) {
+          // a reflective vest over the jacket
+          this.rec[o + L.COL + REGION.TOP] = classCol;
+        }
+        f &= ~(FEAT.PHONE | FEAT.CUP | FEAT.HANDBAG);
+        this.rec[o + L.FLAGS] = f;
+        if (m > 0) {
+          back = backOf(m) + rng.next() * 0.12;
+          const col = (m - 1) % cols;
+          side = m === size - 1 ? 0 : (col - (cols - 1) / 2) * 0.6 + (rng.next() - 0.5) * 0.08;
+          // the pair hold hands: the inner hand of each
+          if (child && cols === 2) this.armsWalk[i] = this.arms[i] = col === 0 ? ARM.HOLD * SCHOOL_HAND[0] + ARM.SWING * SCHOOL_HAND[1] : ARM.HOLD * SCHOOL_HAND[1] + ARM.SWING * SCHOOL_HAND[0];
+          else this.armsWalk[i] = this.arms[i] = ARM.SWING + 16 * ARM.SWING;
+        }
+      } else if (m > 0) {
         if (kind === KIND.GUIDE) {
           back = 1.6 + Math.floor((m - 1) / cols) * 0.9 + rng.next() * 0.25;
           side = (((m - 1) % cols) - (cols - 1) / 2) * 0.8 + (rng.next() - 0.5) * 0.15;
@@ -1037,6 +1088,7 @@ export class Crowd {
       this.baseLat[i] = lat;
       this.back[i] = back;
       this.side[i] = side;
+      this.gHalf[i] = m === 0 ? gHalf : 0;
       if (m === 0) {
         lead = i;
         // phones for people alone (life.md 6.3)
@@ -1062,7 +1114,8 @@ export class Crowd {
     // the group walks at the pace of its slowest member
     if (lead >= 0 && size > 1) {
       let vmin = this.vPref[lead];
-      this.vPref[lead] = Math.min(vmin, kind === KIND.GUIDE ? 0.8 : kind === KIND.POLICE ? 1.0 : vmin * 0.92);
+      this.vPref[lead] = school ? 0.9 : Math.min(vmin, kind === KIND.GUIDE ? 0.8 : kind === KIND.POLICE ? 1.0 : vmin * 0.92);
+      if (school) this.statsN.classes++;
       this.statsN.groups++;
     }
     this.spawned += made;
@@ -1639,7 +1692,7 @@ export class Crowd {
       this.timer[i] = f.life ? f.life : 1e9;
       if (f.role) {
         // a figure of a scene: its clothes, what its hands do and the pose of its body (roles.js)
-        const res = applyRole(this.rec, i * STRIDE, f.role, reseed(this._lookRng, seedFrom('role', f.key)), { temp: this.weather.temp, seat: f.seat, sitting: f.sitting });
+        const res = applyRole(this.rec, i * STRIDE, f.role, reseed(this._lookRng, seedFrom('role', f.key)), { temp: this.weather.temp, seat: f.seat, sitting: f.sitting, variant: f.variant });
         this.role[i] = f.role;
         this.pin[i] = 1;
         this.act[i] = res.act;
@@ -2267,7 +2320,8 @@ export class Crowd {
         const ddx = this.x[ld] - this.x[i];
         const ddz = this.z[ld] - this.z[i];
         const dist = hyp(ddx, ddz);
-        if (dist > 16) {
+        // (the tail of a long column is far from its head by design)
+        if (dist > 16 + this.back[i]) {
           this.leader[i] = NONE;
         } else {
           // abreast where the pavement is wide enough, else one behind the other
@@ -2675,7 +2729,9 @@ export class Crowd {
     if (!this.go[i]) return false;
     const st = c.step;
     const h = st.cross === CROSS.SIGNAL && sig.pedestrian(st.key) === WALK.GO ? 1.5 : 2.5;
-    if ((st.key < 0 || occ.crossingClear(st.key, h)) && (st.key2 < 0 || occ.crossingClear(st.key2, h))) return true;
+    // ... and no body of a vehicle on the first metres of the way across (a turn of another node of the junction)
+    const body = typeof occ.bodyNear === 'function' && occ.bodyNear(this.x[i], this.z[i], this.x[i] + st.x1 - st.x0, this.z[i] + st.z1 - st.z0);
+    if (!body && (st.key < 0 || occ.crossingClear(st.key, h)) && (st.key2 < 0 || occ.crossingClear(st.key2, h))) return true;
     this.go[i] = 0;
     if (this.waitKey[i] < 0 && st.key >= 0) {
       occ.crossWait(st.key, 1);
@@ -2724,7 +2780,27 @@ export class Crowd {
       if (ln >= 0) this.laneCnt[ln]++;
     }
     // the new lane has its own width: keep right on it
-    if (this.leader[i] < 0) this.baseLat[i] = this._clampLat(c.wd, this._keepRight(c.wd, hashFloat('lat', i, this.gen[i])));
+    if (this.leader[i] < 0) {
+      let lat = this._keepRight(c.wd, hashFloat('lat', i, this.gen[i]));
+      if (this.kind[i] === KIND.GUIDE) lat = this._guideLat(c.wd, lat, this.gHalf[i]);
+      this.baseLat[i] = this._clampLat(c.wd, lat);
+    }
+  }
+
+  /**
+   * Where the guide of a group walks on a lane: with room for the columns behind on both sides, and on a
+   * pavement that is not wide to the right, so that those who come the other way pass on the left.
+   * @param {number} wd directed lane @param {number} lat the line the guide would take alone
+   * @param {number} half metres from the guide's line to the outer columns
+   */
+  _guideLat(wd, lat, half) {
+    this._band(wd);
+    const lo = this._lo + 0.55 + half;
+    const hi = this._hi - 0.55 - half;
+    if (lo > hi) return (this._lo + this._hi) * 0.5;
+    if (this._hi - this._lo < 4.4 + 2 * half) return hi;
+    const m = Math.max(1.4, 0.55 + half);
+    return Math.max(this._lo + m, Math.min(this._hi - m, lat));
   }
 
   /** Keep a lateral position on the pavement: inside its width and off the carriageway beside it. */
@@ -3004,19 +3080,53 @@ export class Crowd {
 
   /** Take people away where there are too many, out of sight. */
   _despawnSurplus() {
-    const over = this.count - (this.expected + this.expectedFixed) * 1.12 - 4;
+    let over = this.count - (this.expected + this.expectedFixed) * 1.12 - 4;
     let budget = over > 0 ? Math.ceil(over / 4) : 0;
     for (let i = 0; i < this.cap; i++) {
       if (this.mode[i] !== MODE.WALK || this.leader[i] >= 0) continue;
       const ln = this.lane[i];
-      const surplus = ln < 0 || (this.laneCnt[ln] > this.laneExp[ln] * 1.35 + 1 && this.rng.next() < 0.5);
+      // (a guided group or a school class is many on one lane by design: it goes only when the whole street
+      // holds too many, and then whole)
+      const guide = this.kind[i] === KIND.GUIDE;
+      const surplus = ln < 0 || (!guide && this.laneCnt[ln] > this.laneExp[ln] * 1.35 + 1 && this.rng.next() < 0.5);
       if (!(surplus || budget > 0)) continue;
       if (this.visible(this.x[i], this.y[i], this.z[i])) continue;
       if (!surplus && this.rng.next() > 0.3) continue;
+      if (guide) {
+        // (no more people than the street has too many, so that the count does not dip)
+        const n = this._releaseGroup(i, ln < 0 ? 1e9 : over);
+        over -= n;
+        budget -= n;
+        continue;
+      }
       // the followers walk on alone (they detach when their leader is gone)
       this.release(i);
       budget--;
+      over--;
     }
+  }
+
+  /**
+   * Take a leader and all who follow away, if none of them is in sight and they are no more than `max`;
+   * returns how many went (0: none).
+   */
+  _releaseGroup(lead, max) {
+    const g = this.gen[lead];
+    let size = 1;
+    for (let j = 0; j < this.cap; j++) {
+      if (this.mode[j] === MODE.FREE || this.leader[j] !== lead || this.leaderGen[j] !== g) continue;
+      if (this.visible(this.x[j], this.y[j], this.z[j])) return 0;
+      size++;
+    }
+    if (size > max) return 0;
+    let n = 1;
+    for (let j = 0; j < this.cap; j++) {
+      if (this.mode[j] === MODE.FREE || this.leader[j] !== lead || this.leaderGen[j] !== g) continue;
+      this.release(j);
+      n++;
+    }
+    this.release(lead);
+    return n;
   }
 
   /* ------------------------------------------------------------------------------------------- sound */
@@ -3137,7 +3247,8 @@ export class Crowd {
       out[p + L.ARMS] = arms;
       // a phone held up or at the ear is drawn in the right hand, whatever the look said
       const ra = arms & 15;
-      if (ra === ARM.PHONE || ra === ARM.EAR || ra === ARM.PHOTO) out[p + L.FLAGS] = rec[o + L.FLAGS] | FEAT.PHONE;
+      // (a barker's raised hand holds a megaphone, not a phone)
+      if ((ra === ARM.PHONE || ra === ARM.EAR || ra === ARM.PHOTO) && this.role[i] !== ROLE.BARKER) out[p + L.FLAGS] = rec[o + L.FLAGS] | FEAT.PHONE;
       out[p + L.FADE] = d > D - 15 ? Math.max(0, (D - d) / 15) : 1;
       l.count++;
       drawn++;

@@ -67,8 +67,9 @@ describe('beast kit: the big cat', () => {
         const name = `${pose} ${detail}`;
         expect(r.nan, `${name}: numbers`).toBe(0);
         expect(r.unit, `${name}: unit normals`).toBe(0);
-        // the locks of a mane overlap and tuck under each other; the smooth body does not
-        expect(r.bad / r.tris, `${name}: faces turned inwards`).toBeLessThan(detail === 'low' ? 0.012 : 0.03);
+        // no face may be turned against its normals: not at the back of a knee, not where the locks of the mane
+        // cross under the throat (a handful of specks in the nostrils and the corners of the eyes are let through)
+        expect(r.bad / r.tris, `${name}: faces turned inwards`).toBeLessThan(0.002);
         expect(r.tris, `${name}: more carving at a higher step`).toBeGreaterThan(last * 2);
         last = r.tris;
       }
@@ -185,7 +186,11 @@ describe('beast kit: sphinx, winged lion, eagle', () => {
     const e = run(beast.sphinx, { l: 5, crown: true, beard: 'broken', detail: 'high' });
     expect(e.nan).toBe(0);
     expect(e.unit).toBe(0);
-    expect(e.bad / e.tris).toBeLessThan(0.01);
+    expect(e.bad / e.tris).toBeLessThan(0.004);
+    for (const lod of ['near', 'mid']) {
+      const m = run(beast.sphinx, { l: 5, crown: true, beard: 'broken' }, lod);
+      expect(m.bad / m.tris, `sphinx ${lod}`).toBeLessThan(0.002);
+    }
     expect(e.hi[2] - e.lo[2]).toBeGreaterThan(5 * 0.95);
     expect(e.hi[2] - e.lo[2]).toBeLessThan(5 * 1.15);
     for (const key of ['head', 'top', 'crown', 'chest']) expect(finite3(e.out[key]), key).toBe(true);
@@ -209,6 +214,7 @@ describe('beast kit: sphinx, winged lion, eagle', () => {
     const r = run(beast.griffin, { total: 2.4, wingMat: k.M.gold, detail: 'high' });
     expect(r.nan).toBe(0);
     expect(r.unit).toBe(0);
+    expect(r.bad / r.tris).toBeLessThan(0.002);
     expect(r.out.wingTips).toHaveLength(2);
     for (const t of r.out.wingTips) {
       expect(finite3(t)).toBe(true);
@@ -233,7 +239,7 @@ describe('beast kit: sphinx, winged lion, eagle', () => {
         const name = `${heads} heads ${detail}`;
         expect(r.nan, name).toBe(0);
         expect(r.unit, name).toBe(0);
-        expect(r.bad / r.tris, name).toBeLessThan(0.02);
+        expect(r.bad / r.tris, name).toBeLessThan(0.002);
         expect(r.tris, name).toBeGreaterThan(last);
         last = r.tris;
         // talons on the ground, the wings as wide as it says

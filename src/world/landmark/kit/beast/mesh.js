@@ -100,7 +100,8 @@ export class Loft {
   /**
    * The grid of points of the loft between `s0` and `s1`: `ns + 1` rows of `nphi` points. `sAt(i)` may give the
    * station parameter of row `i` (crowd the rows where the form turns), `disp(s, phi)` an extra push along the
-   * radius (ribs, a shoulder blade). Poles at the ends: `capStart` / `capEnd`.
+   * radius (ribs, a shoulder blade). Poles at the ends: `capStart` / `capEnd`. The rings never cross on the
+   * inside of a sharp bend (`unfold`; `fold: true` leaves them as they fall).
    */
   rows(o = {}) {
     const ns = o.ns || 8, nphi = o.nphi || 8;
@@ -128,8 +129,48 @@ export class Loft {
       rows.push(new Array(nphi).fill(madd(f.p, f.T, o.capEnd === true ? 0.35 * Math.min(f.w, f.up) : o.capEnd)));
       ss.push(ss[ss.length - 1]);
     }
+    if (!o.fold) unfold(rows);
     return { rows, ss };
   }
+}
+
+/**
+ * Take the folds out of a grid of rings. Where a tube bends sharply its rings cross on the inside of the bend (the
+ * back of a knee, the nape of a bowed neck) and the skin there would turn inside out. Every point is kept at least
+ * `min` of the spacing of the ring centres ahead of the same point of the ring before, so the rings pile up into
+ * a crease instead. Changes `rows` in place and returns it. Poles stay poles.
+ * @param {number[][][]} rows
+ * @param {number} [min]
+ */
+export function unfold(rows, min = 0.3) {
+  const cen = (r) => {
+    const c = [0, 0, 0];
+    for (const p of r) {
+      c[0] += p[0] / r.length;
+      c[1] += p[1] / r.length;
+      c[2] += p[2] / r.length;
+    }
+    return c;
+  };
+  let before = cen(rows[0]);
+  for (let i = 1; i < rows.length; i++) {
+    const c = cen(rows[i]);
+    const a = sub(c, before);
+    const l = len(a);
+    before = c;
+    if (l < 1e-9) continue;
+    // a pole (the tip of a cap) stays one point
+    const r0 = rows[i][0];
+    if (rows[i].every((p) => Math.abs(p[0] - r0[0]) + Math.abs(p[1] - r0[1]) + Math.abs(p[2] - r0[2]) < 1e-9)) continue;
+    const ax = [a[0] / l, a[1] / l, a[2] / l];
+    const need = l * min;
+    const prev = rows[i - 1];
+    rows[i] = rows[i].map((p, j) => {
+      const adv = dot(sub(p, prev[j]), ax);
+      return adv < need ? madd(p, ax, need - adv) : p;
+    });
+  }
+  return rows;
 }
 
 /** Numeric normals of a grid of points (rows of the same length, closed round or open), outside as in `grid`. */

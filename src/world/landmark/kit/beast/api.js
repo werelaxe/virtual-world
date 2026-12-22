@@ -15,18 +15,29 @@ import { Finish, Loft, grid } from './mesh.js';
 export { bigCat, wingedLion, CROWN };
 
 /**
- * A lion, `h` metres high at the withers when standing, facing +z. `pose`: `'stand'` (add `ball: true` | `'L'` |
- * `'R'` for a forepaw on a ball: the watch lions of the Palace Pier), `'lie'` (couchant, the head up; `paws:
- * 'crossed'`), `'sit'` (on the haunches: Lion Bridge). `total` instead of `h` sizes it by the height to the crown
- * of the head.
+ * A lion, `h` metres high at the withers when standing, facing +z; `total` instead of `h` sizes it by the height
+ * to the crown of the head (`CROWN[pose]` times `h`). `pose`: `'stand'`, `'lie'` (couchant, the head up; `paws:
+ * 'crossed'`), `'sit'` (on the haunches: Lion Bridge).
  *
- * `detail`: `'low'` (about 1 600 triangles near), `'medium'` (the default for a beast of 0.6 m and more), `'high'`
- * (the lions people sit on: a carved face with lids and teeth, a mane in locks with strands, toes with claws).
- * `mane`: `true` (full), `'short'`, `'fringe'`, `'curls'`, `false` (a lioness). `face`: `'classical'`,
- * `'lioness'`, `'archaic'`. `open`: degrees the jaw drops (`true` = 16). `turn`, `bow`: the head turned towards +x
- * and lowered, degrees. `tail`: +1 | -1, the side it lies to. `seed` varies the locks.
+ * Sides: the beast faces +z, so **+x is its left**. `ball`: `true` | `'R'` | `1` puts the ball under the forepaw
+ * at +x, `'L'` | `-1` under the one at -x (standing or seated: the watch lions of the Palace Pier); `orb: false`
+ * raises the paw and leaves the ball out (the returned `ball: { c, r }` says where it would be: a cub, a shield).
+ * `turn` turns the head towards +x, `bow` lowers it (degrees; negative lifts it), `lean` leans the seated beast
+ * forward. `tail`: +1 | -1 the side it lies to, `false` = none; `tailPath` = points of your own.
  *
- * Returns key points in the current frame: `{ head, crown, mouth, nose, chin, withers, back, chest, u }`.
+ * Build: `girth` (the barrel), `brawn` (shoulders, forearms, paws), `headSize`, all factors about 1.
+ * `mane`: `true` (full, in tiers of pointed locks), `'short'`, `'fringe'` (a ruff round the face: a lioness with
+ * a collar), `'curls'` (rows of buns: the Chinese guardian lions; `curl` = their size in `h`, 0.085), `false`.
+ * `volume` (how far the mane stands off, 1), `seed` varies the locks. `face`: `'classical'` (broad, knitted
+ * brows), `'lioness'`, `'archaic'` (a flat mask with a short square muzzle). `open`: degrees the jaw drops
+ * (`true` = 16; the teeth and the tongue are carved from 6 degrees).
+ *
+ * `detail`: `'low'` (about 2 000 triangles near), `'medium'` (about 6 900; the default for a beast of 0.6 m and
+ * more), `'high'` (about 27 000: lids and a drilled pupil, teeth, locks with strands, toes with claws: only where
+ * a walker comes close). The mid level takes about 1 100 whatever the detail, the far level 48.
+ *
+ * Returns key points in the current frame: `{ head, crown, mouth, nose, chin, withers, back, chest, ball, u }`:
+ * `mouth` is where a chain or a cable leaves the teeth, `crown` where a lamp post stands on the head.
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -38,8 +49,11 @@ export function lion(g, o = {}) {
  * A sphinx `l` metres long from the rump to the forepaws, lying on the origin and facing +z: a lion's body, a
  * human head in the striped headcloth. `crown: true` = the double crown (the sphinxes of Amenhotep III on the
  * University Embankment), `'tiara'` = the gilded head-dress of the Empire sphinxes. `style: 'empire'` (a woman's
- * face, a leaner body), `dress` (a material for headcloth and crown), `beard` (`true` | `'broken'`), `tail`,
- * `detail`. Returns `{ crown, head, top, chest, u }`.
+ * face on a long neck, a leaner body; the default is the pharaoh: a large head low between the shoulders),
+ * `dress` (a material for headcloth and crown), `beard` (`true` | `'broken'`), `plain` (a cloth without
+ * stripes), `flare` (half width of the cloth at its lower end, head units, 1.62), `cape` (over 1.09 = a veil
+ * lying on the back), `uraeus: false`, `slim`, `tail` (+1 | -1), `detail` as `lion`.
+ * Returns `{ crown, head, top, chest, u }` (`top` = the highest point, with the crown).
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -49,8 +63,9 @@ export function sphinx(g, o = {}) {
 
 /**
  * A winged lion sitting on its haunches: `h` = the height of the withers of the beast standing (or `total` to
- * the crown of the head); the wings take the material `wingMat`. Options and key points as `lion`, and
- * `wingTips`.
+ * the crown of the head); the wings (rows of flight feathers and coverts, raised and swept back) take the
+ * material `wingMat`; `wing` (their length in `h`, 1.28), `splay`, `sweep`, `wingWide` and `wingLong` shape
+ * them. Options and key points as `lion`, and `wingTips` (two points, mirrored).
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -59,10 +74,16 @@ export function griffin(g, o = {}) {
 }
 
 /**
- * An eagle `h` metres high with spread wings, facing +z. `heads`: 1, 2 (the imperial eagle) or 3; `crown`;
- * `spread` (wing length in 0.9 h; 0 = none); `raise` (degrees); `on: 'globe' | 'wreath'`; `relief` (a depth
- * factor: a flat eagle for a gable or a fence); `detail`: `'tiny'` | `'low'` | `'medium'` | `'high'` (by size
- * when not given: under 0.45 m about a hundred triangles). Returns `{ top, head, span, tips }`.
+ * An eagle `h` metres high with spread wings, facing +z. `heads`: 1, 2 (the imperial eagle) or 3; `crown` (one
+ * on each head and a larger one between them); `spread` (wing length in 0.9 h; 0 = none); `raise` (degrees);
+ * `look: 'left' | 'right'` turns a single head; `regalia: false` leaves out the sceptre and the orb the
+ * imperial eagle holds;
+ * `on: 'globe' | 'wreath'` (it stands on one: the obelisks, Singer House; `top` then counts from the foot of the
+ * globe); `relief` (a depth factor under 1: a flat eagle for a gable, a shield or a fence).
+ * `detail`: `'tiny'` (about 200 triangles: the 136 eagles of a railing), `'low'` (700 to 1 000), `'medium'`
+ * (2 100 to 2 800: feathers in rows), `'high'` (3 900 to 4 700); by size when not given (under 0.45 m `'tiny'`,
+ * from 2 m `'medium'`, else `'low'`). The mid level draws the tiny eagle, the far level a box.
+ * Returns `{ top, head, span, tips }`.
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */

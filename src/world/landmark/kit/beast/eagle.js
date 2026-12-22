@@ -108,7 +108,7 @@ export function eagle(g, o = {}) {
   const topAt = single ? (o.crown ? 1.12 : 1.0) : o.crown ? (heads === 3 ? 1.3 : 1.2) : 1.0;
   const out = { top: [0, lift + h * topAt, 0], head: [0, lift + h * 0.9, 0], span: 2 * (len * Math.cos(raise) + 0.13 * h), tips: [] };
   // by size when the caller names no detail: most eagles sit on a gable, a spire or a gate, far from the eye
-  let r = o.detail === 'tiny' ? 0 : resOf(g, o.detail || (h >= 2 ? 'medium' : 'low'));
+  let r = o.detail === 'tiny' ? (g.far ? -1 : 0) : resOf(g, o.detail || (h >= 2 ? 'medium' : 'low'));
   if (!o.detail && h < 0.45 && r > 0) r = 0;
   g.push();
   if (o.relief) g.scale(1, 1, o.relief === true ? 0.35 : o.relief);

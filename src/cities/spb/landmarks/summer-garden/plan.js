@@ -24,15 +24,18 @@ import { frameOf, toWorld } from '../../../../world/landmark/frame.js';
 export const GARDEN_FRAME = { at: { e: 1031.27, n: 909.42 }, facing: 335.71 };
 
 /**
- * Fountains: centre, radius of the basin (mapped), kind (treillage.js `FOUNTAINS`).
- * @type {{id: string, name: string, x: number, z: number, r: number, kind: string}[]}
+ * Fountains: centre (the mapped fountain: those of the main alley lie on its axis), radius of the basin, kind
+ * (treillage.js `FOUNTAINS`). `patch`: the mapped outline of the basin, metres from the centre; the three
+ * square ones are rough sketches of the right size, so the radius is what fits inside them, and what is left of
+ * the patch round the basin is gravel like the square (the ground would draw it as grass).
+ * @type {{id: string, name: string, x: number, z: number, r: number, kind: string, patch?: number[][]}[]}
  */
 export const FOUNTAINS = [
-  { id: 'tsaritsyn', name: 'Фонтан на Царицынской площадке', x: 21.18, z: -42.73, r: 3.5, kind: 'tsaritsyn' },
-  { id: 'gerbovy', name: 'Гербовый фонтан', x: 25.51, z: -93.13, r: 5.7, kind: 'gerbovy' },
-  { id: 'third', name: 'Фонтан на Третьей площадке', x: 29.49, z: -139.14, r: 4.2, kind: 'octagon' },
-  { id: 'pyramid', name: 'Пирамида', x: 33.62, z: -185.08, r: 4.3, kind: 'pyramid' },
-  { id: 'crown', name: 'Коронный фонтан', x: 95.44, z: -87.85, r: 2.5, kind: 'crown' },
+  { id: 'tsaritsyn', name: 'Фонтан на Царицынской площадке', x: 21.18, z: -42.73, r: 4.1, kind: 'tsaritsyn', patch: [[4.4, -4.2], [0.6, -4.2], [-3.8, -4.3], [-3.9, -0.1], [-4.1, 4.1], [-0.3, 4.2], [4.0, 4.1], [4.3, -0.3]] },
+  { id: 'gerbovy', name: 'Гербовый фонтан', x: 25.51, z: -93.13, r: 7.2, kind: 'gerbovy', patch: [[-7.1, 0.9], [-6.8, 2.1], [-6.2, 3.7], [-5.7, 4.4], [-4.0, 6.2], [-2.6, 6.9], [-0.5, 7.3], [1.0, 7.3], [2.8, 6.8], [4.3, 5.8], [5.8, 4.1], [6.6, 2.1], [6.9, 1.1], [6.3, -2.0], [5.1, -4.5], [2.2, -6.0], [0.5, -6.5], [-1.1, -6.3], [-2.6, -5.9], [-4.3, -5.1], [-4.9, -4.5], [-5.9, -3.3], [-6.6, -1.7], [-7.0, 0.0]] },
+  { id: 'third', name: 'Фонтан на Третьей площадке', x: 29.49, z: -139.14, r: 5.3, kind: 'octagon', patch: [[-0.7, 5.6], [4.5, 6.0], [5.0, 0.9], [5.4, -4.2], [0.6, -4.6], [-4.6, -5.0], [-5.0, 0.1], [-5.5, 5.2]] },
+  { id: 'pyramid', name: 'Пирамида', x: 33.62, z: -185.08, r: 5.2, kind: 'pyramid', patch: [[-0.5, 5.5], [5.5, 5.9], [5.9, 0.8], [6.3, -4.6], [0.5, -5.1], [-4.5, -5.5], [-5.0, 0.0], [-5.3, 5.1]] },
+  { id: 'crown', name: 'Коронный фонтан', x: 95.44, z: -87.85, r: 6.0, kind: 'crown', patch: [[-5.5, 2.4], [-4.6, 3.9], [-3.4, 5.1], [-1.9, 5.9], [-0.3, 6.3], [1.5, 6.2], [3.1, 5.6], [4.5, 4.6], [5.6, 3.3], [6.2, 1.7], [6.4, 0.0], [6.2, -1.6], [5.5, -3.1], [4.5, -4.4], [3.1, -5.3], [1.6, -5.9], [-0.1, -6.0], [-1.7, -5.7], [-3.2, -5.0], [-4.4, -3.9], [-5.3, -2.5], [-5.8, -1.0], [-5.9, 0.7]] },
   { id: 'nereid', name: 'Нереида', x: 46.86, z: -68.31, r: 2.5, kind: 'nereid' },
   { id: 'aviary', name: 'Фонтан Птичьего двора', x: 52.59, z: -111.05, r: 2.1, kind: 'plain-dark' },
   { id: 'red', name: 'Фонтан Красного сада', x: -0.34, z: -296.56, r: 2.3, kind: 'plain' },
@@ -125,8 +128,12 @@ export function gardenPlan() {
   };
   const works = [];
   const openings = [];
+  // lobes and sides turn with the garden: the angle of its long axis in the plane of the world (x east, z south)
+  const rot = ((GARDEN_FRAME.facing - 90) * Math.PI) / 180;
   for (const f of FOUNTAINS) {
-    const w = { t: 'fountain', id: f.id, kind: f.kind, c: P([f.x, f.z]), r: f.r };
+    const w = { t: 'fountain', id: f.id, kind: f.kind, c: P([f.x, f.z]), r: f.r, rot };
+    // the mapped patch round the basin, a hand wider: gravel like the square, where the ground would draw grass
+    if (f.patch) w.patch = f.patch.map((p) => P([f.x + p[0] * 1.04, f.z + p[1] * 1.04]));
     // the Nereid looks down the open gallery, at the gate of the Gerbovy square
     if (f.kind === 'nereid') w.face = P([GATES[0].x, GATES[0].z]);
     works.push(w);

@@ -72,6 +72,7 @@ export const VARIANT = Object.freeze({
   PARASOL_CLOSED: 2,
   STALL_TABLE: 1,
   STALL_TENT: 2,
+  STALL_BOOTH: 3,
   EASEL_WORK: 1,
   EASEL_PORTRAITS: 2,
   EASEL_VIEWS: 3,
@@ -79,6 +80,11 @@ export const VARIANT = Object.freeze({
   SMALL_BUCKET: 2,
   SMALL_BOX: 3,
   SMALL_BOUQUET: 4,
+  SMALL_ABOARD: 5,
+  SMALL_MEGAPHONE: 6,
+  SMALL_PLUSH_BEAR: 7, // the head of a plush costume, worn over the head: a bear
+  SMALL_PLUSH_HORSE: 8, // ... a horse or a zebra
+  SMALL_DOVE: 9, // a white dove perched on an arm or a shoulder
   MUSIC_GUITAR: 1,
   MUSIC_VIOLIN: 2,
   MUSIC_SAX: 3,
@@ -826,6 +832,51 @@ function buildStall() {
   }
   const fur = ['#4A3325', '#1C1D20', '#D8D3C8', '#6E6A64'].map(rgb);
   for (let k = 0; k < 4; k++) b.box([-0.6 + k * 0.4, topY + 0.52, 0.2], [0.2, 0.14, 0.22], fur[k]);
+  // a ticket booth of the boat trips (life.md 6.5): 1.2 x 1.2 x 2.3, the window to -z; the body takes tint2, the
+  // fascia and the stripe the instance's tint
+  b.set({ tag: VARIANT.STALL_BOOTH, tint: 2 });
+  const bw = 0.6;
+  b.box([0, 1.06, 0], [1.2, 2.0, 1.2], WHITE);
+  b.set({ tint: 0 });
+  b.box([0, 0.03, 0], [1.26, 0.06, 1.26], rgb('#3A3B3E'));
+  // the roof: a slab with an overhang to the front
+  b.box([0, 2.12, -0.08], [1.36, 0.1, 1.44], rgb('#2B2C30'));
+  // the fascia over the window and a stripe round the waist
+  b.set({ tint: 1 });
+  b.box([0, 1.93, -bw - 0.02], [1.22, 0.26, 0.05], WHITE);
+  b.box([0, 0.86, 0], [1.215, 0.09, 1.215], scl(WHITE, 0.9));
+  b.set({ tint: 0 });
+  // lettering on the fascia: pale bars
+  for (let k = 0; k < 5; k++) b.panel([-0.42 + k * 0.21, 1.93, -bw - 0.05], k === 2 ? 0.1 : 0.16, 0.1, 0, rgb('#F4F1E6'));
+  // the window: dark glass in a pale frame, a sill for the change
+  b.panel([0, 1.42, -bw - 0.004], 0.8, 0.66, 0, rgb('#E9E6DC'));
+  b.panel([0, 1.42, -bw - 0.008], 0.7, 0.56, 0, rgb('#1B2430'));
+  b.panel([0.14, 1.5, -bw - 0.011], 0.3, 0.3, 0, rgb('#2D3B4C'));
+  b.box([0, 1.06, -bw - 0.07], [0.86, 0.035, 0.16], rgb('#C9CBCD'));
+  // under the window the map of the route: water blue with the loop of the rivers and canals, the prices beside
+  b.panel([-0.2, 0.52, -bw - 0.004], 0.7, 0.5, 0, rgb('#F4F1E6'));
+  b.panel([-0.2, 0.52, -bw - 0.008], 0.62, 0.42, 0, rgb('#BFD8E6'));
+  b.panel([-0.2, 0.6, -bw - 0.012], 0.5, 0.05, 0, rgb('#2F6FB3'));
+  b.panel([-0.38, 0.5, -bw - 0.012], 0.05, 0.22, 0, rgb('#2F6FB3'));
+  b.panel([-0.06, 0.47, -bw - 0.012], 0.05, 0.28, 0, rgb('#2F6FB3'));
+  b.panel([-0.22, 0.38, -bw - 0.012], 0.36, 0.05, 0, rgb('#2F6FB3'));
+  b.panel([-0.3, 0.6, -bw - 0.016], 0.05, 0.05, 0, rgb('#C22A2A'));
+  b.panel([0.36, 0.62, -bw - 0.004], 0.3, 0.22, 0, rgb('#E8C21E'));
+  b.panel([0.36, 0.62, -bw - 0.008], 0.2, 0.05, 0, rgb('#1E1F22'));
+  b.panel([0.36, 0.4, -bw - 0.004], 0.3, 0.18, 0, rgb('#F4F1E6'));
+  b.panel([0.36, 0.43, -bw - 0.008], 0.22, 0.03, 0, rgb('#C22A2A'));
+  b.panel([0.36, 0.37, -bw - 0.008], 0.22, 0.03, 0, rgb('#3A3B3E'));
+  // posters of the boats on the sides, the door at the back
+  for (const sx of [-1, 1]) {
+    b.at([sx * (bw + 0.004), 1.35, 0], (sx * Math.PI) / 2, 0, 0, () => {
+      b.panel([0, 0, 0], 0.8, 0.9, 0, rgb('#F4F1E6'), true);
+      b.panel([0, 0.12, sx > 0 ? -0.004 : 0.004], 0.7, 0.5, 0, rgb('#7FB2D6'), true);
+      b.panel([0, -0.02, sx > 0 ? -0.008 : 0.008], 0.5, 0.12, 0, rgb('#F2F2F0'), true);
+      b.panel([0, -0.3, sx > 0 ? -0.004 : 0.004], 0.6, 0.08, 0, rgb('#C22A2A'), true);
+    });
+  }
+  b.panel([0.1, 1.0, bw + 0.004], 0.7, 1.86, 0, rgb('#D4D1C6'), true);
+  b.box([-0.18, 1.0, bw + 0.02], [0.03, 0.12, 0.03], C.steel);
   b.set({ tag: 0, tint: 0 });
   return b.done();
 }
@@ -948,6 +999,91 @@ function buildSmall() {
     b.tube([x, y - r * 0.6, z], [x, y, z], r * 0.5, r, 5, k % 3 === 2 ? scl(WHITE, 0.8) : WHITE, 0);
     b.tube([x, y, z], [x, y + r * 0.55, z], r, r * 0.35, 5, WHITE, 2);
   });
+  // 5: an A-board with the map of a boat trip and its prices: two leaves 0.6 x 1.0 leaning together
+  b.set({ tag: VARIANT.SMALL_ABOARD, tint: 0 });
+  for (const s of [-1, 1]) {
+    b.at([0, 0.5, s * 0.17], s > 0 ? Math.PI : 0, 0.33, 0, () => {
+      b.box([0, 0, 0.012], [0.62, 1.06, 0.024], rgb('#2B2C30'));
+      b.panel([0, 0, -0.002], 0.56, 1.0, 0, rgb('#F4F1E6'));
+      b.set({ tint: 1 });
+      b.panel([0, 0.4, -0.006], 0.56, 0.2, 0, WHITE);
+      b.set({ tint: 0 });
+      b.panel([0, 0.4, -0.01], 0.4, 0.06, 0, rgb('#F4F1E6'));
+      // the loop of the route on blue water, a red "you are here"
+      b.panel([0, 0.06, -0.006], 0.48, 0.4, 0, rgb('#BFD8E6'));
+      b.panel([0, 0.16, -0.01], 0.38, 0.045, 0, rgb('#2F6FB3'));
+      b.panel([-0.17, 0.05, -0.01], 0.045, 0.24, 0, rgb('#2F6FB3'));
+      b.panel([0.15, 0.03, -0.01], 0.045, 0.28, 0, rgb('#2F6FB3'));
+      b.panel([-0.02, -0.08, -0.01], 0.34, 0.045, 0, rgb('#2F6FB3'));
+      b.panel([-0.1, 0.16, -0.014], 0.05, 0.05, 0, rgb('#C22A2A'));
+      // prices: a yellow tag and two lines
+      b.panel([-0.1, -0.3, -0.006], 0.3, 0.14, 0, rgb('#E8C21E'));
+      b.panel([-0.1, -0.3, -0.01], 0.2, 0.04, 0, rgb('#1E1F22'));
+      b.panel([0.16, -0.27, -0.006], 0.16, 0.03, 0, rgb('#3A3B3E'));
+      b.panel([0.16, -0.33, -0.006], 0.16, 0.03, 0, rgb('#3A3B3E'));
+    });
+  }
+  // 6: a hand megaphone held at the origin by its grip, the horn along -z; the horn takes the instance's tint
+  b.set({ tag: VARIANT.SMALL_MEGAPHONE, tint: 1 });
+  b.tube([0, 0.07, 0.03], [0, 0.07, -0.26], 0.028, 0.105, 8, WHITE, 0);
+  b.set({ tint: 0 });
+  b.tube([0, 0.07, -0.26], [0, 0.07, -0.275], 0.105, 0.11, 8, C.red, 0);
+  b.disc([0, 0.07, -0.2], [0, 0, -1], 0.082, 8, rgb('#2B2C30'));
+  b.tube([0, 0.07, 0.03], [0, 0.07, 0.1], 0.04, 0.04, 6, rgb('#D8D8D4'));
+  b.tube([0, 0.07, 0.1], [0, 0.07, 0.125], 0.03, 0.022, 6, rgb('#2B2C30'));
+  b.box([0, -0.01, 0.04], [0.03, 0.13, 0.035], rgb('#2B2C30'), 0, 0.25);
+  // 7: the head of a plush costume, its centre at the origin (the wearer's head inside), the face to -z: a bear.
+  // The plush takes the instance's tint, the muzzle and the inner ears tint2.
+  const dark = rgb('#1B1B1E');
+  b.set({ tag: VARIANT.SMALL_PLUSH_BEAR, tint: 1 });
+  b.tube([0, -0.21, 0], [0, -0.1, 0], 0.15, 0.22, 8, scl(WHITE, 0.92), 1);
+  b.tube([0, -0.1, 0], [0, 0.08, 0], 0.22, 0.22, 8, WHITE, 0);
+  b.tube([0, 0.08, 0], [0, 0.2, 0], 0.22, 0.13, 8, WHITE, 2);
+  for (const sx of [-1, 1]) {
+    b.set({ tint: 1 });
+    b.tube([sx * 0.16, 0.2, 0.03], [sx * 0.16, 0.2, -0.03], 0.075, 0.075, 7, scl(WHITE, 0.95));
+    b.set({ tint: 2 });
+    b.disc([sx * 0.16, 0.2, -0.032], [0, 0, -1], 0.045, 7, WHITE);
+    b.set({ tint: 0 });
+    b.disc([sx * 0.085, 0.05, -0.205], [sx * 0.35, 0.1, -1], 0.028, 6, dark);
+  }
+  b.set({ tint: 2 });
+  b.tube([0, -0.06, -0.17], [0, -0.065, -0.29], 0.11, 0.075, 7, WHITE, 2);
+  b.set({ tint: 0 });
+  b.box([0, -0.035, -0.292], [0.06, 0.04, 0.02], dark);
+  // 8: ... a horse or a zebra: a long muzzle, pointed ears, a mane down the back of the head (tint2)
+  b.set({ tag: VARIANT.SMALL_PLUSH_HORSE, tint: 1 });
+  b.tube([0, -0.21, 0.02], [0, -0.1, 0.02], 0.14, 0.19, 8, scl(WHITE, 0.92), 1);
+  b.tube([0, -0.1, 0.02], [0, 0.1, 0.02], 0.19, 0.19, 8, WHITE, 0);
+  b.tube([0, 0.1, 0.02], [0, 0.22, 0.02], 0.19, 0.11, 8, WHITE, 2);
+  b.tube([0, 0.02, -0.1], [0, -0.1, -0.33], 0.15, 0.1, 7, WHITE, 0);
+  b.set({ tint: 2 });
+  b.tube([0, -0.1, -0.33], [0, -0.125, -0.39], 0.1, 0.085, 7, WHITE, 2);
+  b.box([0, 0.08, 0.2], [0.055, 0.36, 0.09], WHITE, 0, 0.12);
+  b.box([0, 0.25, 0.02], [0.05, 0.06, 0.26], WHITE);
+  for (const sx of [-1, 1]) {
+    b.set({ tint: 1 });
+    b.tube([sx * 0.1, 0.19, 0.05], [sx * 0.13, 0.36, 0.05], 0.045, 0.006, 5, WHITE, 1);
+    b.set({ tint: 0 });
+    b.disc([sx * 0.155, 0.05, -0.1], [sx, 0.1, -0.45], 0.03, 6, dark);
+    b.disc([sx * 0.04, -0.125, -0.392], [0, 0, -1], 0.014, 4, dark);
+  }
+  // 9: a white dove perched at the origin, looking along -z
+  b.set({ tag: VARIANT.SMALL_DOVE, tint: 0 });
+  const dove = rgb('#F3F2EC');
+  const pink = rgb('#C98A86');
+  b.tube([0, 0.075, 0.1], [0, 0.085, 0.0], 0.028, 0.052, 6, scl(dove, 0.96), 1);
+  b.tube([0, 0.085, 0.0], [0, 0.1, -0.08], 0.052, 0.045, 6, dove, 0);
+  b.tube([0, 0.1, -0.08], [0, 0.115, -0.115], 0.045, 0.02, 6, dove, 2);
+  b.tube([0, 0.125, -0.085], [0, 0.165, -0.105], 0.027, 0.03, 6, dove, 0);
+  b.tube([0, 0.165, -0.105], [0, 0.19, -0.11], 0.03, 0.012, 6, dove, 2);
+  b.tube([0, 0.166, -0.13], [0, 0.16, -0.158], 0.008, 0.002, 3, pink, 0);
+  b.box([0, 0.07, 0.17], [0.075, 0.012, 0.12], scl(dove, 0.95), 0, 0.18);
+  for (const sx of [-1, 1]) {
+    b.box([sx * 0.05, 0.095, 0.045], [0.014, 0.055, 0.17], scl(dove, 0.92), 0, 0.1);
+    b.tube([sx * 0.018, 0, -0.01], [sx * 0.018, 0.05, 0.0], 0.004, 0.004, 3, pink, 0);
+    b.disc([sx * 0.027, 0.172, -0.108], [sx, 0, -0.2], 0.005, 4, dark);
+  }
   b.set({ tag: 0, tint: 0 });
   return b.done();
 }

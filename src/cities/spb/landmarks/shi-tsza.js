@@ -125,10 +125,11 @@ function frustum(g, w0, d0, w1, d1, y, h) {
  */
 function shiTsza(g, o) {
   const xi = o.inner;
-  // the kit's crown is that of a plain head: the big head and its curls stand 0.22 of the height above it
+  // the kit's crown is that of a plain head: the big head and its curls stand 0.195 of the height above it.
+  // Small curls in close rows, the head thrown up and roaring
   const L = g.lion({
-    total: H / 1.22, pose: 'sit', mane: 'curls', face: 'archaic', headSize: 1.42, girth: 1.42, brawn: 1.6, lean: 0,
-    open: 26, ball: xi, orb: o.male, tail: false, detail: 'high', seed: o.male ? 5 : 9,
+    total: H / 1.195, pose: 'sit', mane: 'curls', curl: 0.066, volume: 0.75, face: 'archaic', headSize: 1.42, girth: 1.42, brawn: 1.6,
+    lean: 0, bow: -16, open: 26, ball: xi, orb: o.male, tail: false, detail: 'high', seed: o.male ? 5 : 9,
   });
   if (g.far) return;
   const u = L.u;
