@@ -390,6 +390,10 @@ export default {
       get vehicles() {
         return s.service ? s.service.vehicles : [];
       },
+      /** The body of one of `vehicles` when it has gone `d` metres on (TransitSim.bodyAt): cars look where a tram goes. */
+      bodyAt(v, d, L, b) {
+        return s.service ? s.service.sim.bodyAt(v, d, L, b) : false;
+      },
       /** The vehicle the player rides, or null. */
       get riding() {
         return s.service ? s.service.riding : null;
