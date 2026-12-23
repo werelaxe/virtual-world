@@ -5,6 +5,9 @@ export default defineConfig({
   base: './',
   server: {
     host: '127.0.0.1',
+    // Scratch pictures, the Python environment and downloads: tens of thousands of files the site never reads. Watching
+    // them made the start slow and ran into the system's limit of watched files.
+    watch: { ignored: ['**/.shots/**', '**/.venv/**', '**/.cache/**', '**/dist/**', '**/dist-bundle/**'] },
   },
   preview: {
     host: '127.0.0.1',

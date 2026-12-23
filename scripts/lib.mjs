@@ -149,10 +149,10 @@ export async function startServer(opts = {}) {
       port,
       strictPort: true,
       host: '127.0.0.1',
-      // A one-shot server: no hot reload and no file watching, so files edited by someone else during the
-      // run cannot reload the page half way through.
+      // No hot reload, so files edited by someone else during the run cannot reload the page half way through. The
+      // sources stay watched (`watch: null` here never reached Vite: it drops nulls when it merges configs), so a
+      // server kept open serves an edited file at the next load; vite.config.js leaves out the scratch folders.
       hmr: false,
-      watch: null,
     },
   });
   await server.listen();
