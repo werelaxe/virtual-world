@@ -205,6 +205,10 @@ bool hedgeSurface(out vec3 col) {
   vec3 autumn = mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n2);
   vec3 twig = vec3(0.085, 0.07, 0.058);
 
+  // snow lies on the top and, on the rounded shoulder of a high wall, hangs over the edge in a ragged lip
+  float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
+  if (trellis && !roof) snow = uHedgeSeason.w * smoothstep(2.46, 2.54, vHedge.y + (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.07);
+
   vec4 leaf;
   float hit = 1.0;
   if (close > 0.0) hit = lwLeaves(uv, cell, full, 0.75, leaf);
@@ -227,7 +231,7 @@ bool hedgeSurface(out vec3 col) {
     else c = mix(vec3(0.02, 0.017, 0.013), dark * 0.3, full);
     // the top of the wall ends in leaves, not in an edge (the back of the far face behind a gap is not drawn)
     float edge = trellis ? 2.65 - 0.09 : 1e3;
-    if (close > 0.5 && !roof && hit < 0.25 && vHedge.y > edge - 0.05 * n2) return false;
+    if (close > 0.5 && !roof && hit < 0.25 && snow < 0.5 && vHedge.y > edge - 0.05 * n2) return false;
     if (close > 0.5 && dot(V, N) < -0.02) return false;
     if (hit < 0.25 && farGap) return false;
     col = mix(farCol, c, close);
@@ -274,9 +278,8 @@ bool hedgeSurface(out vec3 col) {
     hedgeNrm = normalize(mix(hedgeNrm, wn, wood));
     hedgeRough = mix(hedgeRough, 0.75, wood);
   }
-  float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
   col = mix(col, vec3(0.86, 0.88, 0.92), snow * 0.9);
-  hedgeNrm = normalize(mix(hedgeNrm, N, snow));
+  hedgeNrm = normalize(mix(hedgeNrm, roof ? N : N * 0.7 + vec3(0.0, 1.0, 0.0), snow));
   return true;
 }
 `;
@@ -317,6 +320,8 @@ export class Hedges {
         map_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; diffuseColor.rgb = hc; }' },
         roughnessmap_fragment: { after: 'roughnessFactor = hedgeRough;' },
         normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(hedgeNrm, 0.0)).xyz);' },
+        // leaves and twigs turned every way are no mirror for a low sun along the wall, as a flat face would be
+        lights_physical_fragment: { after: 'material.specularF90 = 0.12;' },
       },
     });
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });

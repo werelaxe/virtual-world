@@ -15,11 +15,14 @@
  *
  * Look: cast iron (street.md gives black `#1C1E1F` [E−]; photographs show a dull grey-green: `#545E5A`, which the
  * patina kind turns to the measured colour, matte) with
- * gilded head-dresses. The sphinx is carved offline (scripts/beasts/sphinx.js, recipe `egyptian-bridge`, after a
- * photograph; landmark/sculpt.js) in two parts, the iron and the gold: a lion's body lying with the forelegs
- * stretched, the breast and the classical face of a woman, a plain hood of the body's iron that falls to the back and
- * over the shoulders like a cape; gilded are the barred lappets from behind the ears to the breast, the diadem with
- * its beads and drops, and the ribbed plume that rises from it and curls back. All four are casts of one model.
+ * gilded head-dresses. The sphinx is carved offline (scripts/beasts/sphinx.js, recipe `egyptian-bridge`; landmark/sculpt.js)
+ * in two parts, the iron and the gold, and measured on a photograph from the side whose camera was fitted to the corners
+ * of the iron plate: 2.55 m from the heel to the toes, 2.17 m to the tip of the crest, the back at 0.68 m, the eyes at
+ * 1.37 m over the plate. A lion's body with the forelegs stretched, a round shoulder with the edge of the blade behind
+ * it, the breast and the calm full face of a woman, her nose in one line with the forehead; a plain hood of the body's
+ * iron that hangs close behind the face and ends in a queue on the back; an iron diadem. Gilded are its border, its buds
+ * and drops, the row of shells over it that grows into the plume, and the bars of the lappets from behind the ears to the
+ * breast. The front and the left side are not in the photograph [E]. All four are casts of one model.
  * Without the baked files the sphinx of the beast kit (`kit/beast/sphinx.js`, style `'empire'`) stands in. Each lies along the bridge axis with
  * its back to the span, looking at those who come to the bridge (photograph: the sphinx before its obelisk looks
  * along the street, away from the river), unlike the griffins and lions of the chain bridges, which look at the
@@ -55,8 +58,8 @@ const PED = { top: 1.25, along: 3.0, across: 1.3 };
 const L = 2.8;
 /** The skin of a pedestal: how far it stands out over the core, how far it goes into the ground, the joints. */
 const SKIN = { out: 0.025, sink: 0.06, stones: [0.96, 1.02, 1.07], joint: 0.012 };
-/** The iron plate under a sphinx [E]. */
-const PLATE = { w: 1.18, d: 2.9, h: 0.06 };
+/** The iron plate under a sphinx (its proportions from the photograph). */
+const PLATE = { w: 1.1, d: 2.9, h: 0.06 };
 /** Planar (e, n) of the OSM `artwork=sculpture` nodes «Сфинкс» (NE, NW, SE, SW). */
 const OSM_STATUES = [[-1013.4, -2420.29], [-1056.86, -2440.58], [-1006.74, -2483.09], [-1050.77, -2503.04]];
 
@@ -190,11 +193,14 @@ export function build(k, env) {
   // dark cast iron, matte like the monument bronzes, so that the modelling reads against the light
   // (the floodlight weights are low: at night these stand in the light of the street lamps, not in a spotlight)
   const iron = k.mat(k.KIND.patina, '#545E5A', { flood: 0.7 }), gold = { ...k.M.gold, aux: 100 };
-  const granite = k.mat(k.KIND.stone, '#978B88', { flood: 0.2 }), dark = k.mat(k.KIND.stone, '#4E4644', { flood: 0.1 });
+  // (param 3: cut coarse granite, pink-grey with black flecks, as the photograph of the block shows it)
+  const granite = k.mat(k.KIND.stone, '#A29490', { param: 3, flood: 0.2 }), dark = k.mat(k.KIND.stone, '#4E4644', { flood: 0.1 });
   for (const p of PEDESTALS) {
     const f = frameOf(p, C, 'out');
     g.push().at(f.x, f.y, f.z).rotY(f.ry);
+    const under = g.nv;
     pedestal(g, granite, dark);
+    ownLight(g, under);
     const from = g.nv;
     g.mat(iron);
     // the cast-iron lion body, the woman's face and the plain head-cloth; lappets, diadem and crest gilded

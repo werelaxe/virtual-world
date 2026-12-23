@@ -67,12 +67,13 @@ export function leg({ hip, knee, ankle, front = [0, 0, 1], side, s = 1, male = 0
  * An arm: from over the shoulder joint to the wrist, running on into the palm (`into`, a point in the hand).
  * `front` is the side of the biceps. Its root is broad, so that it grows out of the chest instead of hanging on it.
  */
-export function arm({ sh, el, wr, into = null, root = null, front = [0, 0, 1], s = 1, male = 0, r = 1 }) {
+export function arm({ sh, el, wr, into = null, root = null, front = [0, 0, 1], s = 1, male = 0, r = 1, sharp = false }) {
   const u = axis(sh, el, front), e = axis(el, wr, front), q = (p, k) => [...p, k * s * r];
   const U = (k, x, z) => V.add(V.lerp(sh, el, k), V.add(V.mul(u.x, x * s), V.mul(u.z, z * s))), E = (k, x, z) => V.add(V.lerp(el, wr, k), V.add(V.mul(e.x, x * s), V.mul(e.z, z * s)));
-  const pts = [...(root ? [q(root, 0.05)] : []), q(U(0, 0, 0), 0.0535), q(U(0.3, 0, 0.002), 0.0525), q(U(0.62, 0, 0.002), 0.0475), q(U(0.88, 0, 0), 0.0435), q(E(0.02, 0, 0), 0.0435), q(E(0.24, 0, 0), 0.0455), q(E(0.6, 0, 0), 0.0375), q(E(0.97, 0, 0), 0.0275), ...(into ? [q(into, 0.021)] : [])];
+  const pts = [...(root ? [q(root, 0.05)] : []), q(U(0, 0, 0), 0.0535), q(U(0.3, 0, 0.002), 0.0525), q(U(0.62, 0, 0.002), 0.0475), q(U(0.88, 0, 0), 0.0435)], fore = [q(E(0.02, 0, 0), 0.0435), q(E(0.24, 0, 0), 0.0455), q(E(0.6, 0, 0), 0.0375), q(E(0.97, 0, 0), 0.0275), ...(into ? [q(into, 0.021)] : [])];
   const RU = M3.fromAxes(u.x, u.y, u.z), m = 0.5 + 0.5 * male;
-  let f = union(0.024 * s, limb(pts),
+  // one sweep through the elbow; an arm folded back on itself (`sharp`) is two, for the sections of one would cross in the crook
+  let f = union(0.024 * s, ...(sharp ? [limb([...pts, q(U(1, 0, 0), 0.043)]), limb([q(E(0, 0, 0), 0.043), ...fore])] : [limb([...pts, ...fore])]),
     ellipsoid(U(0.5, 0, 0.014 + 0.007 * male), [0.036 * s, u.len * 0.3, 0.036 * s * r], RU),              // biceps
     ellipsoid(U(0.42, 0, -0.016 - 0.006 * male), [0.036 * s, u.len * 0.32, 0.036 * s * r], RU),          // triceps
     sphere(V.add(el, V.mul(V.norm(V.sub(V.lerp(sh, wr, 0.5), el)), -0.018 * s)), 0.021 * s * (0.8 + 0.4 * male)));  // the point of the elbow
@@ -88,7 +89,7 @@ export function deltoid(C, sh, el, side, s = 1, k = 1) {
 }
 
 /** Neck, slopes of the shoulders and collar bones over a trunk. `C` chest frame with its origin in the pit of the neck. */
-export function shoulders(f, { C, head, skull, sh, el, s = 1, male = 0, neck = 0.0565, turn = 1 }) {
+export function shoulders(f, { C, head, skull, sh, el, s = 1, male = 0, neck = 0.0565, turn = 1, pit = 1 }) {
   const base = C.at(0, -0.045 * s, -0.03 * s), top = V.add(head, skull([0, -0.05, -0.022]));
   const parts = [[limb([[...base, (neck + 0.006) * s], [...V.lerp(base, top, 0.5), neck * s], [...top, neck * s]]), 0.045 * s]];
   for (const q of ['L', 'R']) {
@@ -102,11 +103,17 @@ export function shoulders(f, { C, head, skull, sh, el, s = 1, male = 0, neck = 0
     parts.push([limb([[...V.add(head, skull([0.052 * d, -0.055, -0.016])), 0.012 * s], [...V.lerp(V.add(head, skull([0.045 * d, -0.1, 0.0])), C.at(0.008 * d, 0.0, 0.0), 0.5), 0.0125 * s], [...C.at(0.009 * d, -0.002, 0.0), 0.009 * s]]), (0.018 + (turn * d > 0 ? 0 : 0.008)) * s]);
   }
   const whole = add(f, parts);
-  return carve(whole, [[ellipsoid(V.mad(snap(whole, C.at(0, 0.004, 0.03)), C.z, 0.0052 * s), [0.013 * s, 0.0105 * s, 0.0075 * s], C.R), 0.008 * s]]);      // the pit of the neck
+  return carve(whole, [[ellipsoid(V.mad(snap(whole, C.at(0, 0.004, 0.03)), C.z, (0.0052 + 0.006 * (1 - pit)) * s), [0.013 * s, 0.0105 * s, 0.0075 * s], C.R), 0.008 * s]]);      // the pit of the neck
 }
 
-/** The fold where the arm lies against the chest: from the front of the armpit down between them. */
-export function armpit(f, pts, r = 0.0075, k = 0.02) { return [limb(pts.map(([p, m = 1]) => [...snap(f, p), r * m])), k]; }
+/** The way out of a body at a point of its skin. */
+const outward = (f, [x, y, z], e = 0.004) => V.norm([f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)]);
+
+/**
+ * The fold where the arm lies against the chest: from the front of the armpit down between them. [point, weight]: a soft cut
+ * sinks a quarter of `k` whatever its width, so where the weight is below 1 the cutter is lifted off the skin and the fold runs out.
+ */
+export function armpit(f, pts, r = 0.0075, k = 0.02) { return [limb(pts.map(([p, m = 1]) => { const q = snap(f, p); return [...V.mad(q, outward(f, q), Math.max(0, 1 - m) * k * 0.8), r * m]; })), k]; }
 
 /** A breast as a soft form on the ribs: `at` its middle on the chest, `R` where it looks, `r` its radius, `droop` its weight. */
 export function breast(at, R, r = 0.052, droop = 1) {

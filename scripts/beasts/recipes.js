@@ -13,7 +13,7 @@ import { ruff, shoulders, griffinGold, GLOBE } from './griffin.js';
 import { monopod } from './quay.js';
 import { guardianDress, cub } from './guardian.js';
 import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
-import { empireDress, empireGold, pharaohDress, pharaohHaunch } from './sphinx.js';
+import { empireDress, empireGold, empireHaunch, pharaohDress, pharaohHaunch } from './sphinx.js';
 
 /** Triangles of the levels: the whole beast, and its head and mane within that. */
 const LEVELS = { near: 44000, lite: 17000, mid: 1000, far: 300 };
@@ -100,11 +100,12 @@ export const BANK_BRIDGE = {
   },
 };
 
-/** Египетский мост, P. Sokolov, 1826: a woman's classical face and bust on a lying lion, 2.8 m long. */
+/** Египетский мост, P. Sokolov, 1826: a woman's classical face and bust on a lying lion, on a plate 2.9 m long. */
 export const EGYPTIAN_BRIDGE = {
-  unit: 2.8 / 1.87, pose: 'lie', seat: 'empire', headAt: [1.02, 0.32], headSize: 0.145 / 0.175, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.11, brawn: 0.86, lean: 0.1, tail: 1, tuft: false,
-  human: { bold: 1.7, lidLow: 0.75, duct: 1, lips: 1.1, mouth: 0.88, noseLong: 0.94, noseWide: 0.9, cheeks: 1.05, eyeLong: 1.0, eyeHigh: 1.1, jaw: 0.88, ears: 0.95, earFront: 0.12, earUp: 0.06, brow: 0.6, browIn: 0.05, smile: 0.4 },
-  dress: empireDress,
+  unit: 2.8 / 1.87, pose: 'lie', seat: 'empire', headAt: [0.911, 0.299], headSize: 0.14 / 0.175, headTall: 1, headDeep: 1.07, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.07, brawn: 0.86, lean: 0, tail: 1, tuft: false,
+  human: { bold: 1.6, lidLow: 0.95, duct: 1, greek: 1, mouthUp: 0.05, skull: 0.75, full: 1, lips: 1.2, mouth: 0.82, noseLong: 1.04, noseWide: 0.92, cheeks: 1.1, eyeLong: 1.08, eyeHigh: 1.32, jaw: 0.98, ears: 1.12, earTall: 1.04, earFront: 0.2, earUp: -0.135, earOut: 0.45, earSide: 0.07, brow: 0.8, browIn: 0.05, smile: 0.2 },
+  pawF: { size: 0.85, high: 0.92 }, pawH: { size: 0.88 },
+  hollow: empireHaunch, dress: empireDress, flow: true,
 };
 
 /** Сфинкс Аменхотепа III, XIV c. BC: broad and full-lipped, long eyes under raised brows, a smile; 4.9 m long. */
@@ -120,8 +121,8 @@ export const RECIPES = {
   'lobanov-lion': { title: 'Лев дома Лобанова-Ростовского', floor: 1.0, levels: LEVELS, face: HEAD, press: (C) => press(C, LOBANOV_LION) },
   'mikhailovsky-lion': { title: 'Лев Михайловского дворца', floor: 0.9, levels: { near: 34000, lite: 13000, mid: 1000, far: 220 }, face: { near: 14000, lite: 5200, mid: 0, far: 0 }, press: (C) => press(C, MIKHAILOVSKY_LION) },
   'egyptian-bridge': {
-    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 46000, lite: 16000, mid: 1100, far: 260 }, face: { near: 19000, lite: 5200, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
-    more: { gold: { floor: 0, levels: { near: 11000, lite: 5000, mid: 500, far: 90 }, press: empireGold } },
+    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 45000, lite: 16000, mid: 1100, far: 260 }, face: { near: 20000, lite: 5600, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
+    more: { gold: { floor: 0, levels: { near: 17000, lite: 6000, mid: 500, far: 90 }, press: empireGold } },
   },
   'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, faceCell: 0.0032, dense: 420000, levels: { near: 90000, lite: 30000, mid: 2200, far: 420 }, face: { near: 48000, lite: 15000, mid: 900, far: 0 }, press: (C) => press(C, PHARAOH) },
   'quay-lion': { title: 'Крылатый лев скамьи на пристани со сфинксами', floor: 0.3, levels: { near: 12000, lite: 5200, mid: 600, far: 110 }, face: { near: 5000, lite: 2100, mid: 0, far: 0 }, press: (C) => press(C, QUAY_LION) },

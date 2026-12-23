@@ -126,7 +126,7 @@ vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float 
   if (code == 5) return vec4(0.35 * amp * sw, 0.06, 0.14 + 0.08 * bulk, 0.0); // a heavy bag
   if (code == 6) return vec4(0.12 + 0.3 * amp * sw, 0.22, 0.33, 0.1); // holding hands
   if (code == 7) return vec4(2.8, 0.25, 0.18, 0.0);              // raised (a guide's flag)
-  if (code == 8) return vec4(1.22, 1.72, 0.62, 0.2);              // taking a photograph, both hands before the face
+  if (code == 8) return vec4(1.3, 1.5, 0.55, 0.2);              // taking a photograph, both hands before the face
   if (code == 9) return vec4(0.35 + 0.25 * bulk, 2.75, 0.1, 0.0); // arms crossed over the chest (and the coat)
   if (code == 10) return vec4(-0.42, 0.75, 0.12, 0.0);           // hands behind the back
   if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping

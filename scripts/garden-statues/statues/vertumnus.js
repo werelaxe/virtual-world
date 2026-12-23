@@ -11,7 +11,7 @@ import { trunk, leg, arm, frame, shoulders, armpit, nipple, navel, furrow, wide 
 import { face, ear } from '../lib/face.js';
 import { waveLock, comb } from '../lib/hair.js';
 import { rose, leaf } from '../lib/flowers.js';
-import { slab } from '../lib/plinth.js';
+import { slab, grounded } from '../lib/plinth.js';
 import { stump, grapes, vineLeaf, apple, pumpkin } from '../lib/plants.js';
 import { column, drawFrom, drawRound, lineThrough, under, all, laid, drape, handmade, seenFrom } from '../lib/cloth.js';
 
@@ -185,7 +185,7 @@ function ground() {
 export function build(params = {}) {
   const want = (name) => !params.parts || params.parts.includes(name);
   const parts = [];
-  if (want('ground')) parts.push([ground(), 0.004]);
+  if (want('ground')) parts.push([grounded(ground()), 0.004]);
   if (want('nude')) parts.push([nude(), 0.008]);
   if (want('head')) parts.push([headOn(), 0.013]);
   if (want('hip')) parts.push([handmade(hipCloth(), 0.0006), 0.003]);

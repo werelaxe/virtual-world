@@ -110,7 +110,7 @@ describe('Anichkov Bridge', () => {
     }
   });
 
-  it.each([['a light one', false, 9000], ['a close one', true, 42000]])('has the railing of seahorses and mermaids, %s, inside the bay', (_, close, most) => {
+  it.each([['a light one', false, 10000], ['a close one', true, 44000]])('has the railing of seahorses and mermaids, %s, inside the bay', (_, close, most) => {
     const { clear, height, prims } = railingPattern(RAIL.ANI, close), casts = prims.filter((p) => p[0] === 'm');
     expect([clear, height]).toEqual([RAILINGS[RAIL.ANI].clear, RAILINGS[RAIL.ANI].ironH]);
     // two figures front and back, what they hold, four rosettes; twice
@@ -123,14 +123,14 @@ describe('Anichkov Bridge', () => {
         expect(pos[i] > 0 && pos[i] < clear && pos[i + 1] > 0.2 && pos[i + 1] < height - 0.12 && Math.abs(pos[i + 2]) < 0.09).toBe(true);
         expect(Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1)).toBeLessThan(1e-6);
       }
-      // the faces look the way their normals do; thinned clay may keep a few slivers that do not
+      // the faces look the way their normals do; the packing of the normals may turn a sliver
       let turned = 0;
       for (let k = 0; k < idx.length; k += 3) {
         const [a, b, c] = [idx[k] * 3, idx[k + 1] * 3, idx[k + 2] * 3], u = [0, 1, 2].map((q) => pos[b + q] - pos[a + q]), v = [0, 1, 2].map((q) => pos[c + q] - pos[a + q]);
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         if (n.reduce((s, w, q) => s + w * (nor[a + q] + nor[b + q] + nor[c + q]), 0) < 0) turned += Math.hypot(...n) / 2;
       }
-      expect(turned).toBeLessThan(0.0012);
+      expect(turned).toBeLessThan(0.0002);
     }
     // the first panel is not the second
     const xs = (from, to) => casts.filter((p) => p[1][0] > from && p[1][0] < to).reduce((s, p) => s + p[3].length, 0);

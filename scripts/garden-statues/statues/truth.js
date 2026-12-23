@@ -210,7 +210,9 @@ function ground() {
   const top = (x, z) => 0.0025 * Math.sin(x * 27 + 1) * Math.sin(z * 25);
   const base = move(slab({ half: [0.26, 0.17], cut: 0, h: EDGE, top, name: ['VERITAS', -0.12, 0.11, 0.024, 0.17, 0.034], seed: 310 }), null, [0, 0, -0.04]);
   const globe = sphere([-0.322, 0.197, -0.078], 0.107), seat = add(box([-0.322, 0.078, -0.08], [0.072, 0.017, 0.062], 0.006), [[cone([-0.29, 0.05, -0.08], [-0.24, 0.0, -0.08], 0.05, 0.03), 0.03]]);
-  return union(0.002, add(base, [[handmade(seat, 0.0016), 0.006]]), globe);
+  const above = (x, y) => -y;        // the bracket ends on the pedestal, like the slab
+  above.b = [-1, 0, -1, 1, 3, 1]; above.slack = 0;
+  return union(0.002, add(base, [[intersect(handmade(seat, 0.0016), above, 0.002), 0.006]]), globe);
 }
 
 export function build(params = {}) {

@@ -24,7 +24,7 @@
 /** Dossier arm angles to a kit arm. */
 const A = (raise, fwd, elbow) => [raise, 90 - fwd, elbow];
 /** The weight on the right (`'R'`) or left leg: the other knee bends forward (contrapposto). */
-const W = (side, knee = 20) => (side === 'R' ? { legR: [0, 0, 3], legL: [10, knee, 7] } : { legL: [0, 0, 3], legR: [10, knee, 7] });
+const W = (side, knee = 36, fwd = 19) => (side === 'R' ? { legR: [0, 3, 3], legL: [fwd, knee, 5] } : { legL: [0, 3, 3], legR: [fwd, knee, 5] });
 /** A hand laid on the breast. */
 const breast = (side) => ({ to: [side === 'R' ? -0.012 : 0.012, 0.735, 0.1], pole: [side === 'R' ? -0.7 : 0.7, -0.6, -0.2], hand: 'breast' });
 /** A hand on the hip, the elbow out (akimbo). */
@@ -48,9 +48,9 @@ export const SPECS = {
   4: { k: 'v', ped: ['vase', 0.9] },
   5: { k: 'b', f: 1, h: 0.61, hair: 'curls', head: ['jewel'], drape: 'L', clothed: true, sx: 1.18, ped: 'block' },
   6: { k: 's', h: 2.0, pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.3 }, belt: { y: 0.5, r: 0.009 }, hair: 'long', beard: 'long', head: ['star'],
-    pose: { ...W('R'), armR: A(10, 0, 10), armL: breast('L'), ...head(10, 15) }, place: [['flower', -1, { h: 0.12, at: [-0.135, 0.05] }]], ped: ['carved', 0.9], carve: 'rosette' },
+    pose: { ...W('R'), armR: A(10, 0, 10), armL: breast('L'), ...head(-35, 18) }, place: [['flower', -1, { h: 0.12, at: [-0.135, 0.05] }]], ped: ['carved', 0.9], carve: 'rosette' },
   7: { k: 's', f: 1, h: 2.05, pl: 'oct', robe: 'none', wrap: { knot: 'L', long: 'L', lo: 0.24, hi: 0.36, fall: true }, cloak: { to: 0.02 }, hair: 'bun', hd: 'wreath',
-    pose: { ...W('L'), armR: { to: [-0.035, 0.915, 0.075], pole: [-0.9, 0.3, -0.3], hand: 'open' }, armL: A(20, 60, 90), ...head(15, 15) }, place: [['owl', -1, { at: [-0.095, 0.03] }]], ped: ['carved', 0.9], carve: 'rosette' },
+    pose: { ...W('L'), armR: { to: [-0.074, 0.9, 0.07], pole: [-0.8, -0.8, 0.1], hand: 'open' }, armL: { to: [0.05, 0.6, 0.11], pole: [0.8, -0.6, -0.2], hand: 'hold' }, ...head(-25, 20) }, place: [['owl', -1, { at: [-0.095, 0.03] }]], ped: ['carved', 0.9], carve: 'rosette' },
   8: { k: 'b', f: 1, h: 0.685, hair: 'bun', drape: 'L', clothed: true, look: -10, ped: 'block' },
   9: { k: 'b', h: 0.55, hair: 'curls', hd: 'wreath', head: ['flower'], drape: 'L', look: 25, ped: 'block' },
   10: { k: 'b', f: 1, h: 0.58, hd: 'cap', head: ['turban'], drape: 'R', clothed: true, look: -25, sx: 1.15, ped: 'block' },
@@ -64,7 +64,7 @@ export const SPECS = {
   17: { k: 's', f: 1, h: 1.93, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.24, hi: 0.4, fall: true }, strap: 'L', hair: 'curls', head: ['topknot'], sandals: true,
     pose: { ...W('R'), armR: A(20, 20, 30), armL: A(25, 30, 90), ...head(10, 0) }, ped: ['low', 0.5] },
   18: { k: 's', f: 1, h: 1.98, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.27, hi: 0.35, slant: 0.03 }, hair: 'curls', hd: 'feathers',
-    pose: { legL: [0, 0, 3], legR: [-12, 32, 6], weight: 'L', armR: A(30, 90, 90), armL: A(60, 80, 120), ...head(10, 10) }, holdL: 'lyre',
+    pose: { legL: [0, 0, 3], legR: [-12, 32, 6], weight: 'L', armR: { to: [-0.055, 0.63, 0.14], pole: [-0.9, -0.5, -0.2], hand: 'hold' }, armL: { to: [0.125, 0.575, 0.135], pole: [0.8, -0.7, -0.2], hand: 'hold' }, ...head(18, 10) }, holdL: 'lyre',
     support: { type: 'stump', at: [0.16, -0.05], h: 0.32 }, ped: ['die', 1.2] },
   19: { k: 'b', h: 0.66, hair: 'short', drape: 'R', look: 25, ped: 'block' },
   20: { k: 'b', h: 0.75, hair: 'curls', beard: 'long', hd: 'crown', drape: 'L', look: 25, ped: 'block' },
@@ -75,7 +75,7 @@ export const SPECS = {
     pose: { ...W('L'), armR: A(10, 10, 15), armL: akimbo('L'), ...head(45, 5) }, itemR: ['flute', { dir: [0, -1, 0.2] }],
     support: { type: 'stump', at: [0.17, -0.06], h: 0.34 }, ped: ['granite', 1.1] },
   24: { k: 's', h: 1.98, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.37, hi: 0.43, slant: 0.02, leafy: true }, strap: 'L', cloak: { to: 0.3 }, hair: 'short', head: ['sunDisk'],
-    pose: { ...W('L'), armR: A(40, 120, 110), armL: A(15, 10, 20), ...head(0, 5) }, itemR: ['arrows'], itemL: ['lotus'], place: [['flower', -1, { h: 0.42 }]], ped: ['carved', 0.9], carve: 'shell' },
+    pose: { ...W('L'), armR: { to: [-0.045, 0.635, 0.125], pole: [-0.8, -0.6, -0.2], hand: 'hold' }, armL: A(15, 10, 20), ...head(45, 5) }, itemR: ['arrows'], itemL: ['lotus'], place: [['flower', -1, { h: 0.42 }]], ped: ['carved', 0.9], carve: 'shell' },
   25: { k: 's', f: 1, h: 2.02, pl: 'sq', robe: 'none', mantle: { over: 'R', hem: 0.3 }, hair: 'curls', hd: 'wreath',
     pose: { ...W('R'), armR: A(10, 0, 10), armL: A(25, 60, 80), ...head(-30, 20) }, holdL: 'flowers', place: [['cloud', 1]], ped: ['carved', 0.9], carve: 'shell' },
   26: { k: 'b', h: 0.75, hair: 'short', hd: 'wreath', drape: 'L', clothed: true, sx: 1.08, ped: 'block' },
@@ -87,9 +87,9 @@ export const SPECS = {
   31: { k: 's', f: 1, h: 1.91, pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.05 }, hair: 'curls', head: ['topknot'],
     pose: { ...W('R'), armR: { to: [-0.125, 0.43, 0.09], pole: [-0.9, -0.2, -0.5], hand: 'hold' }, armL: waist('L'), ...head(15, 5) }, holdR: { type: 'sword', down: true, h: 0.42 }, ped: ['carved', 0.9], carve: 'bouquet' },
   32: { k: 's', f: 1, h: 1.97, pl: 'sq', robe: 'long', mantle: { over: 'R', hem: 0.2 }, hair: 'bun',
-    pose: { ...W('L'), armR: A(40, 110, 120), armL: A(20, 40, 100), ...head(15, 25) }, holdL: { type: 'book', open: true }, itemR: ['stylus'], ped: ['carved', 0.9], carve: 'bouquet' },
+    pose: { ...W('L'), armR: { to: [0.035, 0.625, 0.15], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: A(20, 40, 100), ...head(40, 20) }, holdL: { type: 'book', open: true }, itemR: ['stylus'], ped: ['carved', 0.9], carve: 'bouquet' },
   33: { k: 's', f: 1, h: 1.85, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.38, hi: 0.43, slant: 0.015 }, belt: { y: 0.5, leafy: true, r: 0.011 }, hair: 'bun', hd: 'wreath',
-    pose: { ...W('L'), armR: A(40, 100, 120), armL: A(45, 90, 110), ...head(20, -15) }, itemL: ['tambourine'], place: [['monkey', -1]], ped: ['die', 1.2] },
+    pose: { ...W('L'), armR: { to: [-0.13, 0.64, 0.13], pole: [-0.9, -0.5, -0.2], hand: 'hold' }, armL: { to: [-0.02, 0.7, 0.15], pole: [0.8, -0.5, 0], hand: 'hold' }, ...head(20, -15) }, itemL: ['tambourine'], place: [['monkey', -1]], ped: ['die', 1.2] },
   34: { k: 's', f: 1, h: 1.75, pl: 'sq', robe: 'long', mantle: { over: 'R', hem: 0.32 }, hair: 'bun', hd: 'cap',
     pose: { legR: [0, 0, 3], legL: [8, 16, -10], weight: 'R', armR: A(60, 10, 100), armL: A(20, 30, 70), ...head(-15, 20) },
     support: { type: 'stump', at: [-0.2, -0.04], h: 0.5 }, place: [['flower', -1, { h: 0.18, at: [-0.2, 0.06] }]], ped: ['die', 1.2] },
@@ -119,7 +119,7 @@ export const SPECS = {
   46: { k: 'b', h: 0.745, hair: 'curls', beard: 'short', head: ['beret'], drape: 'L', clothed: true, bow: 5, ped: 'pillar' },
   47: { k: 'b', h: 0.715, hair: 'bald', drape: 'R', look: 15, bow: -20, sx: 0.94, ped: 'pillar' },
   48: { k: 's', f: 1, h: 2.05, pl: 'sq', robe: 'none', mantle: { over: 'R', hem: 0.28 }, hair: 'bun', sandals: true,
-    pose: { ...W('L'), armR: A(20, 10, 20), armL: A(60, 60, 130), ...head(-30, -20) }, holdL: { type: 'garland', to: [0.13, 0.5, 0.08] }, place: [['post', -1]], ped: ['die', 1.2] },
+    pose: { ...W('L'), armR: A(20, 10, 20), armL: { to: [0.2, 0.8, 0.06], pole: [0.8, -0.8, -0.1], hand: 'hold' }, ...head(-30, 8) }, holdL: { type: 'garland', to: [0.13, 0.5, 0.08] }, place: [['post', -1]], ped: ['die', 1.2] },
   // Flora: the right hand lifts the skirt at the hip with the flowers heaped in its fold, the left holds a small
   // bunch at the shoulder (the photographs)
   49: { k: 's', f: 1, h: 2.0, sculpt: 'flora', pl: 'sq', robe: 'long', hair: 'curls', hd: 'wreath',
@@ -129,9 +129,10 @@ export const SPECS = {
     pose: { ...W('R'), armR: A(80, 10, 20), armL: A(30, 10, 30), ...head(-30, 0) }, holdR: { type: 'scroll', open: false }, support: { type: 'stump', under: 'L' }, ped: ['die', 1.2] },
   52: { k: 'b', h: 0.8, hair: 'short', beard: 'short', head: ['beret'], clothed: 'coat', drape: 'R', look: -10, sx: 1.1, ped: 'pillar', beretTilt: 0.45 },
   53: { k: 'b', h: 0.74, hair: 'short', beard: 'long', head: ['turban'], drape: 'L', clothed: true, look: -10, ped: 'pillar' },
-  54: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.33, hi: 0.42 }, hair: 'locks',
+  // sculpted in code (scripts/garden-statues) as well, both; the kit figures stand in while the files are on their way
+  54: { k: 's', f: 1, h: 2.0, sculpt: 'architecture', pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.33, hi: 0.42 }, hair: 'locks',
     pose: { ...W('R'), armR: A(70, 120, 130), armL: A(25, 80, 80), ...head(60, 5) }, itemR: ['dividers'], holdL: { type: 'scroll', open: true }, place: [['pier', 1, { h: 0.7, at: [0.1, -0.085] }]], ped: ['carved', 0.9], carve: 'swag' },
-  55: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.34, hi: 0.43 }, hair: 'bun',
+  55: { k: 's', f: 1, h: 2.0, sculpt: 'navigation', pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.34, hi: 0.43 }, hair: 'bun',
     pose: { ...W('R'), armR: A(30, 40, 100), armL: A(20, 30, 60), ...head(-25, 5) }, itemR: ['compass'], holdL: { type: 'scroll', open: true }, place: [['rudder', -1, { h: 0.72, at: [-0.12, -0.12] }]], ped: ['carved', 0.9], carve: 'rosette' },
   56: { k: 'b', h: 0.575, hair: 'short', beard: 'long', hd: 'veil', drape: 'L', clothed: true, bow: 20, ped: 'pillar' },
   57: { k: 'b', h: 0.74, hair: 'short', drape: 'L', clothed: true, ped: 'block' },
@@ -151,7 +152,7 @@ export const SPECS = {
   68: { k: 'b', h: 0.66, hair: 'short', hd: 'wreath', drape: 'L', clothed: true, look: 25, sx: 0.95, ped: 'block' },
   69: { k: 'b', f: 1, h: 0.86, hair: 'curls', chest: ['collar'], drape: 'L', clothed: true, sx: 1.25, ped: 'block' },
   70: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'none', hair: 'curls', hd: 'wreath',
-    pose: { ...W('R'), armR: A(45, 130, 130), armL: A(15, 60, 40), ...head(-10, 10) }, itemR: ['bird'], itemL: ['cloth'], support: { type: 'stump', at: [-0.15, -0.07], h: 0.3 },
+    pose: { ...W('R'), armR: { to: [-0.03, 0.765, 0.115], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: A(15, 60, 40), ...head(-10, 10) }, itemR: ['bird'], itemL: ['cloth'], support: { type: 'stump', at: [-0.15, -0.07], h: 0.3 },
     place: [['crocodile', 1]], ped: ['die', 1.2] },
   71: { k: 'b', h: 0.775, hd: 'helmet', drape: 'L', clothed: true, look: 25, ped: 'block' },
   72: { k: 'b', h: 0.81, hair: 'short', hd: 'wreath', drape: 'R', clothed: true, look: 20, sx: 0.95, ped: 'block' },
@@ -179,7 +180,7 @@ export const SPECS = {
     support: { type: 'stump', at: [-0.15, -0.06], h: 0.36 }, ped: ['low', 0.6] },
   87: { k: 'b', h: 0.765, hair: 'short', drape: 'L', clothed: true, ped: 'block' },
   88: { k: 's', f: 1, h: 1.93, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.24, hi: 0.36 }, hair: 'bun',
-    pose: { legL: [0, 0, 3], legR: [10, 22, -6], weight: 'L', armR: A(40, 130, 120), armL: A(40, 10, 90), ...head(15, 25) }, holdR: { type: 'wreath', r: 0.05 },
+    pose: { legL: [0, 0, 3], legR: [10, 22, -6], weight: 'L', armR: { to: [0.04, 0.625, 0.13], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: A(40, 10, 90), ...head(35, 20) }, holdR: { type: 'wreath', r: 0.05 },
     place: [['obelisk', 1]], ped: ['die', 1.2] },
   89: { k: 's', f: 1, h: 1.81, pl: 'sq', robe: 'long', cloak: { to: 0.1 }, hd: 'helmet', head: ['plumes'], chest: ['boss'],
     pose: { ...W('R'), armR: A(10, 10, 30), armL: A(100, 30, 90), ...head(15, 20) }, holdL: { type: 'spear', h: 1.25 }, place: [['owl', 1]], ped: ['die', 1.2] },

@@ -1896,6 +1896,20 @@ guidebook; without them the canals are anonymous.
 | `lomonosov-bridge` Мост Ломоносова (P2) | 59.92844, 30.33582, Fontanka | 62.9 × 16.1 m overall (bridge authority passport, fact-checked); Wikipedia and `street.md` §8.3 give 57.1 × 14.7 m; 3 spans | 1785–1787 | the last of the Fontanka's towered bridges: on each river pier a pair of open **granite pavilions with small domes** (four in all), joined in pairs by heavy hanging chains that once lifted the middle span. Four granite obelisks with lamps at the ends |
 | `egyptian-bridge` Египетский мост (P3) | 59.91691, 30.29726, Fontanka | 53.3 × 27.6 m, one span | bridge of 1954–1955; sculpture of 1826 by P. Sokolov | four black cast-iron **sphinxes** with gilded headdresses on granite pedestals at the corners, and iron obelisk lamp posts with six-sided lanterns |
 
+**The sphinxes of the Egyptian Bridge as built (wave 4, `beasts`).** Read off one photograph from the side (Wikimedia Commons,
+"Egyptian Bridge", the sphinx before its obelisk); its camera was fitted to the corners of the iron plate, taken as 2.9 m long:
+
+| thing | as built | mark |
+|---|---|---|
+| size | 2.55 m from the heel to the toes; over the plate: the tip of the crest 2.17 m, the crown of the hood 1.7 m, the eyes 1.37 m, the chin 1.04 m, the back 0.68 m; the plate 2.9 × 1.1 × 0.06 m | [E], measured |
+| body | dull grey-green iron, smooth as a cast; a deep level trunk, a round shoulder with the edge of the blade as a half-moon behind it, an egg-shaped thigh with the knee drawn up to the flank, a long low paw on the plate | [E] |
+| face | a calm full oval, the nose in one line with the forehead, heavy lids without pupils, large ears free of the hood | [E] |
+| hood | plain iron, close behind the face, straight down to the shoulders, then a queue along the spine | [E] |
+| diadem | an iron band with gilded half-round drops and two lotus buds over the brow; its gilded border is flat over the brow between two corners and falls to the ears; over it a row of shells grows into a plume 0.55 m high, folded along a forward spine, its tip bent back | [E] |
+| lappets | from the diadem behind the ears to the breast, gilded bars with the iron showing between them, twice as wide at the end as at the ear | [E] |
+| pedestal | three blocks of coarse pink-grey granite with black flecks one behind the other, open joints, no plinth, no cornice | [E] |
+| the front, the left side, the tail | not in the photograph: mirrored; the tail lies round the left haunch like the other lying beasts of the period | guess |
+
 | id | position [M] | facts | pedestal and pose |
 |---|---|---|---|
 | `suvorov-monument` Памятник Суворову (P2) | 59.94590, 30.32988, Suvorov Square at Trinity Bridge | M. Kozlovsky, 1801 [K]; inscription [S:O]: «Князь Италійской Графъ Суворовъ Рымникской. 1801 г.» | a round pedestal of pink granite ≈ 4 m high, ⌀ 2 m [K]. On it the general as the god **Mars**, 3.4 m [K]: a young man in Roman armour and plumed helmet, striding; the right hand raises a short sword, the left holds a round shield over a small altar. Dark bronze. He faces the bridge (≈ 330°) |

@@ -522,12 +522,28 @@ export class Clay {
       }
       leaf(i, j, k, bx, l2, w2);
     };
+    const far = new Float64Array(8), FAR = (2 * 1.7321 * 2 + 1) * cell;
     const leaf = (i, j, k, bx, l2, w2) => {
       // 9 x 9 x 9 samples, a vertex in every cell the surface passes
       const cb = [bx[0] - cell, bx[1] - cell, bx[2] - cell, bx[3] + cell, bx[4] + cell, bx[5] + cell];
       const l3 = cullAll(l2, cb, grow);
+      // an eighth of the block whose middle is far from the surface is all inside or all outside: its sign is enough
+      let open = 0;
+      for (let n = 0; n < 8; n++) {
+        const d = evalList(l3, org[0] + (i + (n >> 2) * 4 + 2) * cell, org[1] + (j + ((n >> 1) & 1) * 4 + 2) * cell, org[2] + (k + (n & 1) * 4 + 2) * cell) - grow;
+        far[n] = Math.abs(d) > FAR ? d : 0;
+        if (!far[n] || far[n] < 0 !== far[0] < 0) open++;
+      }
+      if (!open) return;
       let q = 0, neg = 0;
       for (let a = 0; a < S1; a++) for (let b = 0; b < S1; b++) for (let c = 0; c < S1; c++) {
+        const a0 = a < 5 ? 0 : 4, a1 = a < 4 ? 0 : 4, b0 = b < 5 ? 0 : 2, b1 = b < 4 ? 0 : 2, c0 = c < 5 ? 0 : 1, c1 = c < 4 ? 0 : 1;
+        const e = far[a0 + b0 + c0];
+        if (e && far[a1 + b1 + c1] && far[a0 + b0 + c1] && far[a0 + b1 + c0] && far[a0 + b1 + c1] && far[a1 + b0 + c0] && far[a1 + b0 + c1] && far[a1 + b1 + c0]) {
+          samples[q++] = e;
+          if (e < 0) neg++;
+          continue;
+        }
         // the nodes on the common sides of the blocks are measured once: both sides must agree where the surface is
         let v, id = -1;
         if (a % S === 0 || b % S === 0 || c % S === 0) {

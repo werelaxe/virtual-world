@@ -422,8 +422,8 @@ function materials(k) {
     // Klodt's bronze as it is today: dark, neutral, with the grey sheen of the sky on it. The base is much lighter than the eye
     // expects: without a mirrored sky a truly dark metal reads as a black cut-out against the light (medians of the
     // photographs 60 to 117 of 255; `#4E4A40` gave 18 to 58)
-    bronze: k.mat(k.KIND.patina, '#736D6D', { flood: 0.7 }),
-    bronzeDark: k.mat(k.KIND.patina, '#524D4C', { flood: 0.7 }),
+    bronze: k.mat(k.KIND.patina, '#827C7A', { flood: 0.7 }),
+    bronzeDark: k.mat(k.KIND.patina, '#5B5654', { flood: 0.7 }),
     letters: k.mat(k.KIND.patina, '#ADA598', { flood: 0.7 }),
     granite: k.mat(k.KIND.stone, '#AE8E82', { flood: 0.45 }),
   };

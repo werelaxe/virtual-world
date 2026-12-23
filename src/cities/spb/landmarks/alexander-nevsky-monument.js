@@ -51,23 +51,23 @@ const upper = (y) => { const t = (y - Y1) / (Y3 - Y1); return [1.11 - 0.11 * t, 
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND, near = g.near, far = g.far;
   const Q = {
-    granite: k.mat(K.stone, '#AA998E'),
-    step: k.mat(K.stone, '#A2958C'),
-    post: k.mat(K.stone, '#9A8C83'),
-    pave: k.mat(K.stone, '#968C84'),
-    dark: k.mat(K.stone, '#57493F'),
-    cut: k.mat(K.stone, '#86766B'),
-    letter: k.mat(K.stone, '#CDBBAC'),
-    green: k.mat(K.porous, '#4C6034'),
-    lawn: k.mat(K.porous, '#5F7340'),
-    iron: k.mat(K.iron, '#4B5250'),
-    bronze: k.mat(K.patina, '#6A716A'),
+    granite: k.mat(K.stone, '#AA998E', { flood: 0.42 }),
+    step: k.mat(K.stone, '#A2958C', { flood: 0.34 }),
+    post: k.mat(K.stone, '#9A8C83', { flood: 0.14 }),
+    pave: k.mat(K.stone, '#968C84', { flood: 0.2 }),
+    dark: k.mat(K.stone, '#57493F', { flood: 0.4 }),
+    cut: k.mat(K.stone, '#86766B', { flood: 0.4 }),
+    letter: k.mat(K.stone, '#CDBBAC', { flood: 0.5 }),
+    green: k.mat(K.porous, '#4C6034', { flood: 0.1 }),
+    lawn: k.mat(K.porous, '#5F7340', { flood: 0.1 }),
+    iron: k.mat(K.iron, '#4B5250', { flood: 0.15 }),
+    bronze: k.mat(K.patina, '#6A716A', { flood: 0.52 }),
   };
 
   court(g, Q);
 
   /* the terrace: steps between square blocks at the corners */
-  g.flood(0.32).mat(Q.step);
+  g.mat(Q.step);
   g.box({ w: 4.3, h: Y0, d: 6.1, open: 'b' });
   for (const i of far ? [2] : [1, 2]) {
     const y = Y0 - 0.15 * i, e = 0.36 * i;
@@ -100,7 +100,7 @@ export function build(k, env) {
   cross(g, F, Q);
 
   /* the reliefs */
-  g.mat(Q.bronze).flood(0.55);
+  g.mat(Q.bronze);
   F.sync();
   for (const s of [-1, 1]) {
     const x0 = upper(Y1)[0], lean = Math.atan2(upper(Y1)[0] - upper(Y2)[0], Y2 - Y1);
@@ -113,7 +113,7 @@ export function build(k, env) {
   if (near) prayer(g, k, Q);
 
   /* the statue */
-  g.mat(Q.bronze).flood(0.55);
+  g.mat(Q.bronze);
   g.push().at(0, TOP, 0.12).scale(1.12);
   nevsky(g);
   g.pop();
@@ -212,7 +212,7 @@ function prayer(g, k, Q) {
 /** The wedge of granite before the horse and the bronze scroll that slides down it. */
 function scroll(g, k, F, Q) {
   const near = g.near, z0 = 3.0, z1 = 4.55, h0 = 0.98, h1 = 0.22, hw = 0.46;
-  g.mat(Q.granite).flood(0.2);
+  g.mat(Q.granite);
   F.sync();
   const pr = [[z0, 0], [z1, 0], [z1, h1], [z0 + 0.55, h0], [z0, h0]];
   for (const s of [-1, 1]) grid(g, F, [pr.map(([z, y]) => [s * hw, y, z]), pr.map(([z, y]) => [s * hw, 0.3 * y, z0 + (z - z0) * 0.02])], { closed: true, flip: s > 0 });

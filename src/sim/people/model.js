@@ -1968,6 +1968,8 @@ function accessories(b, lod) {
     });
   } else {
     b.box({ bone: BONE.HAND_L, region: REGION.BAG, mask: FEAT.HANDBAG, c: [0, -0.175, 0.0], s: [0.09, 0.21, 0.27], top: [0.85, 0.95] });
+    // (without it a photographer at 20 m covers his mouth with both hands)
+    if (lod === 1) b.box({ bone: BONE.HAND_R, region: REGION.PHONE, mask: FEAT.PHONE, c: [0.004, -0.1, -0.02], s: [0.012, 0.16, 0.08] });
   }
   // guide's flag on a stick in the right hand, past the fingers (-y), so up when the arm is raised
   b.box({ bone: BONE.HAND_R, region: REGION.WOOD, mask: FEAT.FLAG, c: [0, -0.24, -0.04], s: [0.014, 0.56, 0.014] });

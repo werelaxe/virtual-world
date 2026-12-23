@@ -10,7 +10,7 @@ import { foot, hand } from '../lib/anatomy.js';
 import { trunk, leg, arm, frame, shoulders, armpit, breast, nipple, navel, furrow, wide } from '../lib/body.js';
 import { face, ear } from '../lib/face.js';
 import { waveLock, comb } from '../lib/hair.js';
-import { slab, clods } from '../lib/plinth.js';
+import { slab, clods, grounded } from '../lib/plinth.js';
 import { stump, grapes, vineLeaf, apple } from '../lib/plants.js';
 import { column, drawFrom, drawRound, lineThrough, under, all, laid, drape, handmade, seenFrom } from '../lib/cloth.js';
 
@@ -194,7 +194,7 @@ function ground() {
 export function build(params = {}) {
   const want = (name) => !params.parts || params.parts.includes(name);
   const parts = [];
-  if (want('ground')) parts.push([ground(), 0.004]);
+  if (want('ground')) parts.push([grounded(ground()), 0.004]);
   if (want('fall')) parts.push([handmade(fall()), 0.006]);
   if (want('nude')) parts.push([nude(), 0.008]);
   if (want('head')) parts.push([headOn(), 0.013], [tresses(), 0.004]);

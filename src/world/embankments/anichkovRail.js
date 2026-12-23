@@ -17,6 +17,10 @@ const S = 0.0034;
 /** The figures stand out of the plane of the frame, but not as deep as they are wide. */
 const FLAT = 0.62;
 
+/** One key of the meander, from one post to the next: [along, across]; the light one draws the double step in its middle as one. */
+const KEY_CLOSE = [[0, 0.03], [0, 0.9], [0.71, 0.9], [0.71, 0.4], [0.43, 0.4], [0.43, 0.61], [0.2, 0.61], [0.2, 0.1], [1, 0.1]];
+const KEY_LIGHT = [[0, 0.03], [0, 0.9], [0.71, 0.9], [0.71, 0.5], [0.2, 0.5], [0.2, 0.1], [1, 0.1]];
+
 /** Catmull-Rom through [x, y, r] points, `sub` pieces between two. */
 function smooth(pts, sub) {
   const at = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
@@ -259,6 +263,7 @@ export function anichkovRail(L, H, close = false) {
   bar(0, H - 0.1, L, H - 0.1, 0.04, 0.085);
   bar(0, H - 0.04, L, H - 0.04, 0.08, 0.17);
   const level = close ? 'close' : 'light', kinds = [['seahorse', trident()], ['mermaid', shell(close)]], rose = rosette(close);
+  const KEY = close ? KEY_CLOSE : KEY_LIGHT;
   // half sizes: the frame, the band of meander, the window
   const FX = W / 2 - 0.075, FY = 0.33, LIP = 0.02, BAND = 0.068, IN = 0.04;
   const y0 = 0.226, y1 = H - 0.15;
@@ -279,18 +284,20 @@ export function anichkovRail(L, H, close = false) {
         bar(rx - BAND / 2, ry, rx + BAND / 2, ry, BAND, 0.04);
         p.push(rose.place(rx, ry, 1));
       }
-      // the meander: along the band u, across it v (0 at the window, 1 at the lip)
+      // the meander: along the band u, across it v (0 at the window, 1 at the lip), one line that turns back on itself
       const run = (ax, ay, ux, uy, vx, vy, len) => {
         const n = Math.round(len / 0.1), k = len / n;
         for (let i = 0; i < n; i++) {
-          const m = (a, b, c, d) => {
-            const x = (u, v) => ax + ux * (i + u) * k + vx * v * BAND, y = (u, v) => ay + uy * (i + u) * k + vy * v * BAND;
-            bar(x(a, b), y(a, b), x(c, d), y(c, d), 0.0145, 0.036);
-          };
-          m(0.1, 0, 0.1, 0.87);
-          m(0.03, 0.8, 0.85, 0.8);
-          m(0.78, 0.8, 0.78, 0.22);
-          m(0.85, 0.28, 0.42, 0.28);
+          let was = null;
+          for (const [u, v] of KEY) {
+            const q = [ax + ux * (i + u) * k + vx * v * BAND, ay + uy * (i + u) * k + vy * v * BAND];
+            if (was) {
+              // every stroke runs half its width on, so that the corners are full
+              const l = Math.hypot(q[0] - was[0], q[1] - was[1]), ex = ((q[0] - was[0]) / l) * 0.007, ey = ((q[1] - was[1]) / l) * 0.007;
+              bar(was[0] - ex, was[1] - ey, q[0] + ex, q[1] + ey, 0.014, 0.036);
+            }
+            was = q;
+          }
         }
       };
       const hx = FX - LIP - BAND, hy = FY - LIP - BAND;

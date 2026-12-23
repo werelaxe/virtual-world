@@ -1,0 +1,28 @@
+{
+  "name": "navigation",
+  "title": "Мореплавание (ЛС-61)",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/navigation.js. node scripts/garden-statues/sculpt.mjs navigation --out=navigation.vws --cell=3, then node scripts/pack-statue.mjs <this file> --source=navigation.vws",
+  "height": 2.019,
+  "floor": 0.26,
+  "regions": [
+    { "name": "brow", "box": [0.0, 1.846, 0.02, 0.17, 1.88, 0.23], "tris": { "near": 500, "lite": 210, "mid": 70 } },
+    { "name": "eyes", "box": [0.0, 1.814, 0.02, 0.17, 1.846, 0.23], "tris": { "near": 3400, "lite": 1540, "mid": 390 } },
+    { "name": "nose", "box": [0.0, 1.774, 0.02, 0.17, 1.814, 0.23], "tris": { "near": 1400, "lite": 640, "mid": 180 } },
+    { "name": "mouth", "box": [0.0, 1.738, 0.02, 0.17, 1.774, 0.23], "tris": { "near": 2200, "lite": 1020, "mid": 270 } },
+    { "name": "chin", "box": [0.0, 1.69, 0.02, 0.17, 1.738, 0.23], "tris": { "near": 900, "lite": 390, "mid": 120 } },
+    { "name": "hair", "box": [-0.2, 1.88, -0.12, 0.17, 2.03, 0.23], "tris": { "near": 4600, "lite": 1890, "mid": 620, "far": 90 } },
+    { "name": "temple", "box": [-0.2, 1.72, -0.12, 0.0, 1.88, 0.23], "tris": { "near": 3200, "lite": 1300, "mid": 490 } },
+    { "name": "far-temple", "box": [0.0, 1.76, -0.12, 0.17, 1.88, 0.02], "tris": { "near": 1200, "lite": 490, "mid": 150 } },
+    { "name": "tress", "box": [-0.23, 1.55, -0.12, -0.02, 1.72, 0.02], "tris": { "near": 1700, "lite": 700, "mid": 210 } },
+    { "name": "collar", "box": [-0.06, 1.55, 0.02, 0.16, 1.69, 0.2], "tris": { "near": 900, "lite": 380, "mid": 120 } },
+    { "name": "breast", "box": [-0.16, 1.36, 0.02, 0.16, 1.55, 0.2], "tris": { "near": 2000, "lite": 810, "mid": 200 } },
+    { "name": "card", "box": [-0.26, 1.13, 0.04, -0.06, 1.345, 0.24], "tris": { "near": 4200, "lite": 1760, "mid": 500, "far": 40 } },
+    { "name": "hand", "box": [0.02, 0.94, 0.13, 0.24, 1.12, 0.3], "tris": { "near": 2800, "lite": 1150, "mid": 310 } },
+    { "name": "roll", "box": [-0.19, 0.88, 0.13, 0.02, 1.01, 0.26], "tris": { "near": 1400, "lite": 580, "mid": 150 } },
+    { "name": "second roll", "box": [0.22, 0.7, 0.04, 0.37, 0.86, 0.2], "tris": { "near": 1400, "lite": 580, "mid": 150 } },
+    { "name": "panel", "box": [-0.3, 0.52, -0.3, -0.06, 1.0, 0.01], "tris": { "near": 4400, "lite": 1780, "mid": 360 } },
+    { "name": "lower panel", "box": [-0.3, 0.12, -0.3, 0.4, 0.42, -0.0801], "tris": { "near": 3200, "lite": 1300, "mid": 250 } },
+    { "name": "toes", "box": [-0.2, 0.085, -0.08, 0.13, 0.15, 0.2], "tris": { "near": 2200, "lite": 890, "mid": 210 } },
+    { "name": "name", "box": [-0.215, 0.02, 0.17, 0.21, 0.07, 0.25], "tris": { "near": 1800, "lite": 790, "mid": 160 } }
+  ]
+}

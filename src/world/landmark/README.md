@@ -393,7 +393,8 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   does nothing. Pale pedestals want about half the weight of the statue or they burn white; stone, paint and
   cast iron are washed evenly at night (no modelling), so keep them low (0.2–0.6). A carved beast of granite takes
   `param: 1` on `KIND.stone` or `KIND.polished` (no pattern): the lamps then model it like marble. Old or coarse granite
-  is `KIND.stone` with `param: 2`: matt, with crystals that read from ten metres. `KIND.polished` on a carved figure looks
+  is `KIND.stone` with `param: 3`: matt, crystals and black flecks (`param: 2` is a rough boulder: its lattice lies along the
+  axes and shows as squares on a flat face or a pedestal). `KIND.polished` on a carved figure looks
   like chocolate in the sun (the CPU viewers do not show that: look at it once in `npm run lm`).
 - Several beasts in one model (a bridge, a pair at a porch): `meta.flood = { …, axes: true }`, `const from = g.nv` before
   each beast and `ownLight(g, from)` from `kit/beast/light.js` after it. Without it the lamps of §5 stand round the
@@ -416,7 +417,11 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   again: the same recipe gives the same bytes. Look at a baked level or a clay before baking with any viewer of
   `.vws`; keep reliefs wider than the triangles of the near level (about 25 mm): barbs of feathers and sharp steps
   finer than that come out torn. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
-  the recipe skin the head finer, `human.bold` cuts its lines broader, `human.duct` fills the inner corner of the eye. A wide flat strip (a head-cloth) is one long piece
+  the recipe skin the head finer, `human.bold` cuts its lines broader, `human.duct` fills the inner corner of the eye, `human.greek`
+  runs the nose into the forehead, `human.full` rounds the cheeks. To cut a beast after a photograph, fit its camera first
+  (the corners of a plate or a slab of known size, then points seen on both sides of the figure: they must meet), read the
+  tables of the pose off the picture and lay the clay over it from the same camera: the first guess by eye had the head of
+  the Egyptian Bridge sphinx 0.2 m too high. A wide flat strip (a head-cloth) is one long piece
   (`n: 1, smoothPts: false`): cut short, it swells at every joint. Where two photographs show the same statue from two
   sides, measure before carving: the sphinx of Amenhotep III had its eyes 0.3 m too high while it was carved by eye.
   `hollow(C, S)` in a recipe cuts into body and legs before the paws are laid down (the flank of that sphinx); set `flow: true`
@@ -453,7 +458,9 @@ rider stay the choice for a chariot team or a small group; use this folder for a
 - `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
 - Plain stone with `param: 2` is a boulder of coarse granite (crystals readable from across a square); rock is hewn with
   `hewn()` in `thunder-stone.js`: flat triangles with sharp edges, because smooth noise turns granite into dough.
-- Floodlight on bronze: a weight of 0.5–0.7. Above 1 it is an aimed spot (section 5): a statue at eye level burns pale green.
+- Floodlight of a statue at eye level: bronze 0.45–0.8, its granite 0.3–0.45; at 1 the pedestal is a white block, above 1 (an
+  aimed spot, section 5) bronze burns pale green. Write the weight into the material, `k.mat(kind, hex, { flood })`: every
+  `g.mat()` sets it anew, to 1 when the material names none, so a `g.flood()` before it is lost.
 
 **Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
 `griffin` and `eagle` (see *The beasts* above),
@@ -646,12 +653,12 @@ view, only then hair, veins and cloth. A group takes about 5 minutes to bake and
 
 The cast figures of the bridge railing (`groups/rail-seahorse.js`, `groups/rail-mermaid.js`) are clay too, modelled in the
 pixels of a frontal photograph with `lib/cast.js`. `rail.mjs` casts them into `src/world/embankments/anichkovRail.mesh.js`
-in two levels; `railings.js` shows the close one (39 600 triangles a bay) within 11 m and the light one (8 200) to 45 m,
+in two levels; `railings.js` shows the close one (42 000 triangles a bay) within 11 m and the light one (9 400) to 45 m,
 cards beyond. Scales are laid on after the thinning, shell by shell: a thinned surface cannot keep a regular pattern.
 
 ### 11.2 A sculpt from code: the statues of the garden
 
-Flora, Vertumnus, Pomona, Truth and Sincerity of the Summer Garden are clay too (`scripts/garden-statues/`), on the fields and the
+Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigation of the Summer Garden are clay too (`scripts/garden-statues/`), on the fields and the
 polygoniser of 11.1: `node scripts/garden-statues/sculpt.mjs <name> --preview=<file>.png --views=museum,front` shows a
 statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` casts it for `pack-statue.mjs --source=`.
 
@@ -660,9 +667,11 @@ statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` ca
 | `lib/anatomy.js`, `lib/body.js`, `lib/face.js` | hands, feet, limbs between given joints, shoulders, a head from its measures (width, jaw, lids, lips) |
 | `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
 | `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
+| `lib/sheet.js` | paper: a leaf by its rim in space, laid over the body, and a roll with its open spiral end (plans, charts); `outline`, the distance to a closed line |
 | `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide) |
 | `statues/<name>.js` | one statue: its joints and cloth in metres, read off a metric grid laid on the museum photograph and a frontal one; `VIEWS` holds the cameras of the photographs. Two photographs with cameras 60 to 70 degrees apart give every joint in depth as well (Truth) |
 
 The recipe of such a sculpt names its module as the `source`, so nothing heavy is kept. Its `regions` must not overlap
 (the later one would thin the earlier); a face keeps its lids and lips when it is cut into rows, `brow`, `eyes`, `nose`,
-`mouth`, `chin`, with most of the triangles in the second and the fourth.
+`mouth`, `chin`, with most of the triangles in the second and the fourth. What lies in no region has its own share too: give
+the regions about 43 000 of the 60 000 of a nude, and look at `the rest` in the line that the packer prints for each level.

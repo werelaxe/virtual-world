@@ -26,7 +26,7 @@ export function press(C, o = {}) {
   const f = { ...faceOf(o.face || 'classical') };
   for (const q of FEATURES) if (o[q] !== undefined) f[q] = o[q];
   const S = skeleton(u, { ...o, pose, headU: f.size * (o.headSize || 1) });
-  const H = { C: S.headC, R: S.Rh, hs: S.hs, sy: o.headTall };
+  const H = { C: S.headC, R: S.Rh, hs: S.hs, sy: o.headTall, sz: o.headDeep };
   if (o.body !== false) pressBody(C, S, o);
   const maned = o.mane !== false && o.mane !== 'fringe';
   if (o.mane === 'snails') guardian.guardianMane(C, S, H, o);

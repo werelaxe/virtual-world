@@ -89,13 +89,13 @@ function thin(mesh, target, o, light) {
   }
   for (let i = 0; i < out.idx.length; i += 3) for (let c = 0; c < 3; c++) { const a = out.idx[i + c], b = out.idx[i + (c + 1) % 3], k = a < b ? `${a}_${b}` : `${b}_${a}`; edges.set(k, (edges.get(k) || 0) + 1); }
   for (const [k, c] of edges) if (c === 1) for (const v of k.split('_')) out.pos[v * 3 + 2] = 0;
-  let turned = 0;
-  for (let i = 0; i < out.idx.length; i += 3) {
-    const q = (k) => out.pos.slice(out.idx[i + k] * 3, out.idx[i + k] * 3 + 3), g = V.cross(V.sub(q(1), q(0)), V.sub(q(2), q(0))), m = [0, 1, 2].map((c) => out.nrm[out.idx[i] * 3 + c] + out.nrm[out.idx[i + 1] * 3 + c] + out.nrm[out.idx[i + 2] * 3 + c]);
-    if (V.dot(g, m) < 0) turned++;
-  }
-  if (turned) console.log(`  ${turned} triangles face away from their normals`);
   calm(out, mesh, light ? 0.014 : 0.006);
+  // a triangle folded over at the edge of a fin gets corners of its own, which look the way it does
+  for (let i = 0; i < out.idx.length; i += 3) {
+    const t = out.idx.slice(i, i + 3), q = t.map((v) => out.pos.slice(v * 3, v * 3 + 3)), g = V.cross(V.sub(q[1], q[0]), V.sub(q[2], q[0])), l = V.len(g);
+    if (l < 1e-12 || [0, 1, 2].reduce((d, c) => d + g[c] * (out.nrm[t[0] * 3 + c] + out.nrm[t[1] * 3 + c] + out.nrm[t[2] * 3 + c]), 0) > 0.3 * l) continue;
+    q.forEach((p, k) => { out.idx[i + k] = out.pos.length / 3; out.pos.push(...p); out.nrm.push(...V.mul(g, 1 / l)); out.cav.push(0); });
+  }
   return out;
 }
 

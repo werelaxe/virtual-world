@@ -453,6 +453,10 @@ function thin(m, level) {
   // a level that is thinned a lot goes down in rounds, regions and the rest in turn: the border between them is locked
   // in every pass, and in one step it would be left as a lace of tiny triangles
   const rounds = Math.max(1, Math.round(Math.log2(idx.length / 3 / levels[level] / 2)));
+  // the rest has a share of its own in every round: measured against the whole, regions that start much too dense would
+  // squeeze it to a few hundred triangles before they are thin themselves
+  const any = Uint8Array.from({ length: n }, (_, i) => (regions.some((r) => r.mask[i]) ? 1 : 0));
+  const rest = Math.max(levels[level] * 0.15, levels[level] - regions.reduce((sum, r) => sum + Math.min(r.want, trisIn(idx, r.mask)), 0));
   for (let k = 1; k <= rounds; k++) {
     const part = (had, want) => (had <= want ? had : had * (want / had) ** (1 / (rounds - k + 1)));
     const kept = corner.slice();
@@ -461,9 +465,10 @@ function thin(m, level) {
       idx = cut(idx, Uint8Array.from({ length: n }, (_, i) => (r.mask[i] && !corner[i] ? 0 : 1)), idx.length / 3 - had + part(had, r.want));
       for (let i = 0; i < n; i++) if (r.mask[i]) kept[i] = 1;
     }
-    idx = cut(idx, kept, part(idx.length / 3, levels[level]));
+    const dense = trisIn(idx, any);
+    idx = cut(idx, kept, k === rounds ? levels[level] : dense + part(idx.length / 3 - dense, rest));
   }
-  return { idx, note: regions.map((r) => `${r.name} ${trisIn(idx, r.mask)}`).join(', ') };
+  return { idx, note: regions.map((r) => `${r.name} ${trisIn(idx, r.mask)}`).concat(regions.length ? `the rest ${idx.length / 3 - trisIn(idx, any)}` : []).join(', ') };
 }
 
 /**

@@ -1,0 +1,25 @@
+{
+  "name": "architecture",
+  "title": "Архитектура (ЛС-59)",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/architecture.js. node scripts/garden-statues/sculpt.mjs architecture --out=architecture.vws --cell=3, then node scripts/pack-statue.mjs <this file> --source=architecture.vws",
+  "height": 2.021,
+  "floor": 0.26,
+  "regions": [
+    { "name": "brow", "box": [-0.19, 1.872, -0.07, -0.045, 1.9, 0.13], "tris": { "near": 700, "lite": 300, "mid": 90 } },
+    { "name": "eyes", "box": [-0.19, 1.84, -0.07, -0.045, 1.872, 0.13], "tris": { "near": 4200, "lite": 1900, "mid": 480 } },
+    { "name": "nose", "box": [-0.19, 1.803, -0.07, -0.045, 1.84, 0.13], "tris": { "near": 1700, "lite": 780, "mid": 220 } },
+    { "name": "mouth", "box": [-0.19, 1.765, -0.07, -0.045, 1.803, 0.13], "tris": { "near": 2600, "lite": 1200, "mid": 320 } },
+    { "name": "chin", "box": [-0.19, 1.715, -0.07, -0.045, 1.765, 0.13], "tris": { "near": 1200, "lite": 520, "mid": 150 } },
+    { "name": "hair", "box": [-0.19, 1.9, -0.2, 0.12, 2.03, 0.15], "tris": { "near": 5200, "lite": 2100, "mid": 750, "far": 90 } },
+    { "name": "temple", "box": [-0.045, 1.72, -0.2, 0.12, 1.9, 0.15], "tris": { "near": 4200, "lite": 1700, "mid": 600 } },
+    { "name": "collar", "box": [-0.27, 1.53, -0.055, 0.08, 1.715, 0.2], "tris": { "near": 1700, "lite": 700, "mid": 180 } },
+    { "name": "tress", "box": [-0.03, 1.58, -0.2, 0.12, 1.72, -0.055], "tris": { "near": 1800, "lite": 750, "mid": 250 } },
+    { "name": "breast", "box": [-0.2, 1.34, -0.055, 0.1, 1.53, 0.2], "tris": { "near": 2600, "lite": 1050, "mid": 250 } },
+    { "name": "dividers", "box": [0.215, 1.3, -0.12, 0.45, 1.66, 0.2], "tris": { "near": 5000, "lite": 2100, "mid": 600, "far": 60 } },
+    { "name": "hand", "box": [0.06, 1.17, 0.03, 0.29, 1.3, 0.2], "tris": { "near": 3600, "lite": 1500, "mid": 400 } },
+    { "name": "spiral", "box": [-0.02, 0.84, 0.14, 0.08, 0.935, 0.26], "tris": { "near": 1700, "lite": 700, "mid": 180 } },
+    { "name": "lines", "box": [0.0, 0.935, 0.09, 0.15, 1.09, 0.24], "tris": { "near": 1800, "lite": 700, "mid": 100 } },
+    { "name": "toes", "box": [-0.27, 0.085, 0.07, 0.17, 0.15, 0.3], "tris": { "near": 2600, "lite": 1050, "mid": 250 } },
+    { "name": "name", "box": [-0.215, 0.02, 0.19, 0.21, 0.075, 0.25], "tris": { "near": 2400, "lite": 1050, "mid": 200 } }
+  ]
+}

@@ -2,12 +2,12 @@
   "name": "egyptian-bridge-gold",
   "title": "Сфинкс Египетского моста",
   "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs egyptian-bridge)",
-  "height": 2.124,
+  "height": 2.17,
   "floor": 0,
   "regions": [],
   "levels": {
-    "near": 11000,
-    "lite": 5000,
+    "near": 17000,
+    "lite": 6000,
     "mid": 500,
     "far": 90
   }

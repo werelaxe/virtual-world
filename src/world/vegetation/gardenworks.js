@@ -27,6 +27,8 @@ import './leafwall.js';
 
 /** First and last day of the year the fountains run (1 May .. 15 October). */
 export const WATER_DAYS = [121, 288];
+/** The works of a tile further than this throw no shadow anybody sees over the walls, m. */
+const SHADOW_DISTANCE = 130;
 /**
  * The basins are boarded from this day of the year to that one of the next (15 November .. 21 April): the photograph
  * of the Crown fountain shows it dry and open among the statues' cases (up from 24 October), half the leaves down.
@@ -129,6 +131,7 @@ const FRAG = /* glsl */ `
 ${FRAG_HEAD}
 #include <vw_veg_leafwall>
 float gwRough;
+float gwSheen; // the mirror of a low sun at a glancing angle: 1 of a smooth face, near none of leaves
 vec3 gwNrm; // the normal of what is drawn, world, looking at the eye
 // a tilt of the normal from the slope of a height field (metres), square to it
 vec3 gwBump(vec3 n, vec3 g) { return normalize(n - (g - n * dot(n, g))); }
@@ -143,6 +146,7 @@ bool gwSurface(out vec3 col) {
   vec2 uv = vGw.xy;
   col = vGwCol;
   gwRough = 0.85;
+  gwSheen = 1.0;
   vec3 N = normalize(vGwN);
   bool outside = dot(N, V) > 0.0;
   if (!outside) N = -N;
@@ -174,9 +178,13 @@ bool gwSurface(out vec3 col) {
       // under a tenth nothing but a few shoots
       full *= smoothstep(0.02, 0.2, full);
       float cell = 0.042;
-      // seen along a wall the pixels stretch: judge by the finer side, a leaf more than two pixels high is drawn
+      // seen along a wall the pixels stretch: judge by the finer side, a leaf more than two pixels high is drawn;
+      // further off tufts of leaves twice, four, eight times the size stand for them, so that the greenery stays
+      // greenery down a gallery and does not end in a flat colour
       float fine = clamp(min(fwidth(uv.x), fwidth(uv.y)), 1e-5, fw);
-      float close = lwNear(sqrt(fine * fw), cell);
+      float veil = vwNoise3(vGwW * 13.0) * 0.6 + n1 * 0.4;
+      float tuft = max(0.0, floor(log2(sqrt(fine * fw) / (0.32 * cell)) + 0.4 + veil));
+      float close = tuft < 0.5 ? 1.0 : 0.6;
       float slow = vwNoise3(vGwW * 0.35 + 2.0);
       vec4 leaf = vec4(0.0, 0.0, 0.7, n2);
       float hit;
@@ -186,12 +194,12 @@ bool gwSurface(out vec3 col) {
       float tl = length(T);
       T = tl > 1e-9 ? T / tl : vec3(1.0, 0.0, 0.0);
       if (du1.x * du2.y - du1.y * du2.x < 0.0) T = -T;
-      if (close > 0.0) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell, full, 0.4 * share * (1.0 - leaves), leaf);
+      if (tuft < 4.5) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell * exp2(tuft), full, tuft < 0.5 ? 0.4 * share * (1.0 - leaves) : 0.0, leaf);
       else hit = 0.0;
-      // beyond the reach of single leaves: their share as a dithered cover
+      if (tuft > 0.5) leaf.z = mix(leaf.z, 0.7, 0.3);
+      // beyond the reach of the tufts: their share as a dithered cover
       float cover = 1.0 - exp(-2.27 * full);
-      float veil = vwNoise3(vGwW * 13.0) * 0.6 + n1 * 0.4;
-      float shown = close > veil * 0.9 + 0.05 ? hit : step(mix(mix(veil, dith, 0.15), 0.5, 0.25), cover);
+      float shown = tuft < 4.5 ? hit : step(mix(mix(veil, dith, 0.15), 0.5, 0.25), cover);
       bool behind = !outside && cov > 0.5; // from inside the timber hides the leaves
       if (shown > 0.25 && !behind) {
         if (shown > 0.75) {
@@ -204,6 +212,7 @@ bool gwSurface(out vec3 col) {
           gwNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.8 * close);
           gwRough = 0.65;
         } else col = vec3(0.085, 0.07, 0.058) * (0.55 + 0.7 * leaf.z);
+        gwSheen = 0.12;
         cov = 1.0;
         far = 0.0;
       }
@@ -351,6 +360,7 @@ export class GardenWorks {
         map_fragment: { after: '{ vec3 gc; if (!gwSurface(gc)) discard; diffuseColor.rgb = gc; }' },
         roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
         normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(gwNrm, 0.0)).xyz);' },
+        lights_physical_fragment: { after: 'material.specularF90 = gwSheen;' },
       },
     });
     // the gravel round the basins lies in the plane of the ground: a decal over the area overlays of the land
@@ -369,6 +379,7 @@ export class GardenWorks {
     });
     this.water = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0, transparent: true, depthWrite: false, side: DoubleSide });
     this.water.name = 'vegetation-gardenworks-water';
+    this.water.forceSinglePass = true; // the jets are not sorted anyway: one draw a tile, not back faces, then front
     extendMaterial(this.water, {
       id: 'vegetation-gardenworks-water',
       uniforms: { uTime: o.shared.uTime, uGwFade: this.fade, uVegCam: o.shared.uVegCam },
@@ -458,7 +469,6 @@ if (vGwWater.x < 0.5) {
 
   setShadows(on) {
     this.shadows = !!on;
-    for (const t of this.tiles.values()) if (t.mesh) t.mesh.castShadow = this.shadows;
   }
 
   /**
@@ -575,8 +585,10 @@ if (vGwWater.x < 0.5) {
     for (const t of this.tiles.values()) {
       if (!t.mesh) continue;
       const bs = t.mesh.geometry.boundingSphere;
-      const near = bs ? cam.distanceTo(bs.center) - bs.radius < this.distance : true;
+      const d = bs ? cam.distanceTo(bs.center) - bs.radius : 0;
+      const near = d < this.distance;
       t.mesh.visible = near;
+      t.mesh.castShadow = this.shadows && d < SHADOW_DISTANCE;
       if (t.water) t.water.visible = near && s.water;
       if (t.apron) t.apron.visible = near;
     }

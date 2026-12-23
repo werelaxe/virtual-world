@@ -813,7 +813,7 @@ export function placeItem(g, F, S, R, type, side, o = {}) {
     case 'monkey': {
       const p = at ? [at[0], 0, at[1]] : [s * 0.17 * H, 0, 0.06 * H];
       blob(g, F, [p[0], 0.07 * H, p[2]], [0.07 * H, 0.07 * H, 0.06 * H], { seg: sg, rings: 4, cav: 0.15 });
-      g.push().at(p[0], 0.12 * H, p[2]).rotY(-s * 25);
+      g.push().at(p[0], 0.03 * H, p[2] - 0.004 * H).rotY(-s * 25);   // its seat on the top of the stone, not its feet
       drawFigure(g, { h: 0.24 * H, child: true, robe: 'none', hair: 'short', detail: r >= 3 ? 'medium' : 'low' }, { ...POSES.seated, bow: 10 });
       g.pop();
       break;

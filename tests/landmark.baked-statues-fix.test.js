@@ -1,6 +1,6 @@
 // What the review of the sculpted statues asked for: no dots in the shade of the sun (the fixed shadow filter), a pool of
 // light at the foot of every lit statue, shoulders without joints in the figure kit, a cast without gaps between its
-// two sizes of cell, and Flora, Vertumnus and Pomona as sculpts of their own.
+// two sizes of cell, and seven statues as sculpts of their own, whose bodies keep their share of the triangles.
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,9 @@ import { fuse } from '../src/world/landmark/kit/figure/fuse.js';
 import { openSculpt } from '../src/world/landmark/sculptFormat.js';
 import { GROUPS } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { SPECS } from '../src/cities/spb/landmarks/summer-garden/specs.js';
+import * as architecture from '../src/cities/spb/landmarks/summer-garden-statues-architecture.js';
 import * as flora from '../src/cities/spb/landmarks/summer-garden-statues-flora.js';
+import * as navigation from '../src/cities/spb/landmarks/summer-garden-statues-navigation.js';
 import * as pomona from '../src/cities/spb/landmarks/summer-garden-statues-pomona.js';
 import * as sincerity from '../src/cities/spb/landmarks/summer-garden-statues-sincerity.js';
 import * as truth from '../src/cities/spb/landmarks/summer-garden-statues-truth.js';
@@ -90,7 +92,7 @@ describe('the pools of light under the statues', () => {
   });
 
   it('every statue of the garden has one', () => {
-    for (const { meta } of [flora, pomona, vertumnus, truth, sincerity]) {
+    for (const { meta } of [flora, pomona, vertumnus, truth, sincerity, architecture, navigation]) {
       expect(meta.flood.pool.radius).toBeGreaterThan(2);
       expect(meta.anchors.length).toBe(1);
     }
@@ -180,9 +182,10 @@ describe('the cast in two sizes of cell (scripts/garden-statues/lib/cast.js)', (
   });
 });
 
-describe('Flora, Vertumnus, Pomona, Truth and Sincerity', () => {
+describe('Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigation', () => {
   const DIR = fileURLToPath(new URL('../src/cities/spb/landmarks/summer-garden/sculpts/', import.meta.url));
-  for (const [name, index, model] of [['flora', 49, flora], ['pomona', 42, pomona], ['vertumnus', 41, vertumnus], ['truth', 35, truth], ['sincerity', 36, sincerity]]) {
+  for (const [name, index, model] of [['flora', 49, flora], ['pomona', 42, pomona], ['vertumnus', 41, vertumnus], ['truth', 35, truth], ['sincerity', 36, sincerity],
+    ['architecture', 54, architecture], ['navigation', 55, navigation]]) {
     it(`${name}: a model of its own, made from its own clay, within the budget, with a face that keeps its triangles`, async () => {
       expect(SPECS[index].sculpt).toBe(name);
       expect(GROUPS.filter((g) => g.ids.includes(index)).map((g) => g.key)).toEqual([name]);
@@ -191,16 +194,21 @@ describe('Flora, Vertumnus, Pomona, Truth and Sincerity', () => {
       expect(recipe.source).toContain(`scripts/garden-statues/statues/${name}.js`);
       expect(existsSync(fileURLToPath(new URL(`../scripts/garden-statues/statues/${name}.js`, import.meta.url)))).toBe(true);
       const face = recipe.regions.filter((r) => ['face', 'brow', 'eyes', 'nose', 'mouth', 'chin'].includes(r.name)).map((r) => r.box);      // whole or in rows
+      const all = recipe.regions.map((r) => r.box), within = (boxes, c) => boxes.some((b) => c.every((v, q) => v >= b[q] && v <= b[q + 3]));
       for (const [level, most, least] of [['near', 60000, 5000], ['lite', 26000, 2000], ['mid', 9000, 500]]) {
         const s = await openSculpt(new Uint8Array(readFileSync(`${DIR}${name}.${level}.vws`)));
         expect(s.triangles).toBeLessThanOrEqual(most);
         expect(s.bounds[4]).toBeCloseTo(recipe.height, 1);
-        let n = 0;
+        expect(s.bounds[1]).toBeGreaterThan(-0.01); // it stands on the pedestal, nothing hangs into it
+        let n = 0, rest = 0;
         for (let t = 0; t < s.idx.length; t += 3) {
           const c = [0, 1, 2].map((q) => (s.pos[s.idx[t] * 3 + q] + s.pos[s.idx[t + 1] * 3 + q] + s.pos[s.idx[t + 2] * 3 + q]) / 3);
-          if (face.some((b) => c.every((v, q) => v >= b[q] && v <= b[q + 3]))) n++;
+          if (within(face, c)) n++;
+          if (!within(all, c)) rest++;
         }
         expect(n, `${level} face`).toBeGreaterThan(least);
+        // the body outside the regions: Vertumnus once came down to 269 triangles at the middle level, a figure of folded paper
+        expect(rest, `${level} body`).toBeGreaterThan(s.triangles * 0.1);
       }
     });
   }
@@ -215,9 +223,11 @@ describe('Flora, Vertumnus, Pomona, Truth and Sincerity', () => {
       }
       return rows.flat();
     };
-    const all = await Promise.all(['flora', 'pomona', 'vertumnus', 'ceres', 'truth', 'sincerity'].map(outline));
+    const all = await Promise.all(['flora', 'pomona', 'vertumnus', 'ceres', 'truth', 'sincerity', 'architecture', 'navigation'].map(outline));
     for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
-      const mean = all[a].reduce((s, v, i) => s + Math.abs(v - all[b][i]), 0) / all[a].length;
+      // a row without a vertex of its own (a coarse slab) says nothing
+      const d = all[a].map((v, i) => Math.abs(v - all[b][i])).filter(Number.isFinite), mean = d.reduce((s, v) => s + v, 0) / d.length;
+      expect(d.length).toBeGreaterThan(36);
       expect(mean).toBeGreaterThan(0.02);
     }
   });

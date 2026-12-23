@@ -402,14 +402,14 @@ export function build(k, env) {
     // pedestals half as much (at one weight the pale granite burned white), the bronze furniture hardly
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 45, flood: 0.3 }),
     // (the pedestals: coarse red granite with dark flecks, the photographs show it from across the street)
-    die: ['#A67F70', '#9E7F73'].map((c) => k.mat(k.KIND.stone, c, { param: 2, flood: 0.3 })),
+    die: ['#A67F70', '#9E7F73'].map((c) => k.mat(k.KIND.stone, c, { param: 3, flood: 0.3 })),
     wall: ['#A18A80', '#A99086', '#98827A'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.3 })),
     pier: k.mat(k.KIND.stone, '#A39A94', { flood: 0.3 }),
     slabs: ['#98877F', '#A08F87', '#8F8078'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.25 })),
     bed: k.mat(k.KIND.stone, '#5E524C', { flood: 0.2 }),
-    // (param 2: coarse granite, matt, its crystals read from across the landing; polished it looked like chocolate in
+    // (param 3: coarse granite, matt, its crystals read from across the landing; polished it looked like chocolate in
     // the sun. The lamps at night model it like marble)
-    aswan: k.mat(k.KIND.stone, '#BAA69B', { param: 2, flood: 0.8 }),
+    aswan: k.mat(k.KIND.stone, '#BAA69B', { param: 3, flood: 0.8 }),
     cut: k.mat(k.KIND.stone, '#715B52', { flood: 0.3 }),
     lip: k.mat(k.KIND.stone, '#C2A295', { flood: 0.6 }),
     letters: k.mat(k.KIND.stone, '#4A3B36', { flood: 0.3 }),

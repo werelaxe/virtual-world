@@ -223,10 +223,16 @@ function shag(C, way, R, a, b) {
   const pts = [], m = 6;
   for (let i = 0; i < way.length - 1; i++) for (let e = 0; e < m; e++) pts.push(add(mul(way[i], 1 - e / m), mul(way[i + 1], e / m)));
   const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])) - 1.5 * R), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) + 1.5 * R);
+  const Q = new Float64Array(pts.flat()), n3 = Q.length;
   C.relief((x, y, z) => {
-    let d = 9;
-    for (const p of pts) d = Math.min(d, Math.hypot((x - p[0]) * 0.8, y - p[1], z - p[2]));
-    const k = smooth(R, R * 0.5, d);
+    let d = R * R;
+    for (let i = 0; i < n3; i += 3) {
+      const dy = y - Q[i + 1], dz = z - Q[i + 2], e = dy * dy + dz * dz;
+      if (e >= d) continue;
+      const dx = (x - Q[i]) * 0.8, f = dx * dx + e;
+      if (f < d) d = f;
+    }
+    const k = smooth(R, R * 0.5, Math.sqrt(d));
     return k > 0 ? k * (a * (noise3(x * 22 + 3, y * 13, z * 13) - 0.42) + b * (noise3(x * 40, y * 30 + 7, z * 30) - 0.5)) : 0;
   }, [...lo, ...hi], a);
 }

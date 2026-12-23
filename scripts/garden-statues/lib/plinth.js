@@ -7,7 +7,7 @@ import { cone, sphere, ellipsoid, union, carve, displace, noise3, hash } from '.
 const O = Array.from({ length: 15 }, (_, i) => [0.45 + 0.45 * Math.cos(i / 14 * 2 * Math.PI), 0.5 + 0.5 * Math.sin(i / 14 * 2 * Math.PI)]);
 /** Roman capitals as strokes in a box 0.9 wide and 1 high. */
 const LETTERS = {
-  A: [[[0, 0], [0.45, 1], [0.9, 0]], [[0.17, 0.36], [0.73, 0.36]]], C: [O.slice(2, 13)], E: [[[0.7, 0], [0, 0], [0, 1], [0.7, 1]], [[0, 0.52], [0.55, 0.52]]], I: [[[0.4, 0], [0.4, 1]]],
+  A: [[[0, 0], [0.45, 1], [0.9, 0]], [[0.17, 0.36], [0.73, 0.36]]], C: [O.slice(2, 13)], E: [[[0.7, 0], [0, 0], [0, 1], [0.7, 1]], [[0, 0.52], [0.55, 0.52]]], G: [[...O.slice(2, 12), [0.86, 0.12], [0.86, 0.42], [0.6, 0.42]]], H: [[[0.05, 0], [0.05, 1]], [[0.8, 0], [0.8, 1]], [[0.05, 0.52], [0.8, 0.52]]], I: [[[0.4, 0], [0.4, 1]]],
   M: [[[0, 0], [0.12, 1], [0.45, 0.2], [0.78, 1], [0.9, 0]]], N: [[[0.05, 0], [0.05, 1], [0.8, 0], [0.8, 1]]], O: [O], P: [[[0.05, 0], [0.05, 1], [0.5, 1], [0.72, 0.93], [0.8, 0.75], [0.72, 0.57], [0.5, 0.5], [0.05, 0.5]]],
   R: [[[0.05, 0], [0.05, 1], [0.5, 1], [0.72, 0.93], [0.8, 0.75], [0.72, 0.57], [0.5, 0.5], [0.05, 0.5]], [[0.4, 0.5], [0.85, 0]]],
   S: [[[0.72, 0.84], [0.5, 1], [0.25, 0.97], [0.12, 0.78], [0.25, 0.58], [0.55, 0.45], [0.72, 0.26], [0.6, 0.05], [0.32, 0], [0.08, 0.16]]], T: [[[0.05, 1], [0.85, 1]], [[0.45, 1], [0.45, 0]]], V: [[[0, 1], [0.45, 0], [0.9, 1]]],
@@ -39,6 +39,13 @@ export function slab({ half: [a, b], cut = 0, h = 0.1, top = () => 0, name = nul
     chips.push([ellipsoid([p[0] * 1.012, up ? h + top(...p) + r * 0.35 : -r * 0.2, p[1] * 1.012], [r * (0.8 + hash(i, seed + 4)), r * 0.75, r * (0.8 + hash(i, seed + 5))]), 0.002]);
   }
   return carve(worn, [...chips, ...(name ? [[inscription(...name), 0.0008]] : [])]);
+}
+
+/** A root or a hem that runs over the edge ends on the pedestal like the slab: nothing of `f` reaches below y = 0. */
+export function grounded(f) {
+  const g = (x, y, z) => { const d = f(x, y, z); return d > -y ? d : -y; };
+  g.b = f.b && [f.b[0], Math.max(0, f.b[1]), ...f.b.slice(2)]; g.slack = f.slack;
+  return g;
 }
 
 /** Pebbly earth: a bed of low lumps, to hide where a root or a hem meets the slab. */

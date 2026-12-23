@@ -44,24 +44,24 @@ export const meta = {
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND, M = k.M, near = g.near;
   const Q = {
-    step: k.mat(K.stone, '#8A8078'),
-    granite: k.mat(K.stone, '#B9B7B2', { pattern: k.PATTERN.ashlar, param: 58 }),
-    pink: k.mat(K.marble, '#B5A59E'),
-    grey: k.mat(K.marble, '#7C8388'),
-    dark: k.mat(K.polished, '#7E766C'),
+    step: k.mat(K.stone, '#8A8078', { flood: 0.34 }),
+    granite: k.mat(K.stone, '#B9B7B2', { pattern: k.PATTERN.ashlar, param: 58, flood: 0.4 }),
+    pink: k.mat(K.marble, '#B5A59E', { flood: 0.42 }),
+    grey: k.mat(K.marble, '#7C8388', { flood: 0.4 }),
+    dark: k.mat(K.polished, '#7E766C', { flood: 0.34 }),
     // very dark bronze, green only where the rain has run
-    bronze: k.mat(K.patina, '#626A62'),
+    bronze: k.mat(K.patina, '#626A62', { flood: 0.52 }),
   };
 
   /* the steps and the granite */
-  g.flood(0.4).mat(Q.step);
+  g.mat(Q.step);
   g.box({ w: 5.5, h: 0.12, d: 8.4, open: 'b' });
   g.box({ w: 4.2, h: 0.22, d: 7.1, y: 0.12, open: 'b' });
   const plan = near || g.mid ? pierPlan() : boxPlan(W, L);
   g.mat(Q.granite);
   tier(g, plan, [[0.24, 0.34], [0.24, 0.84], [0.225, 0.845], [0.225, 1.3], [0.2, 1.34], [0.035, 1.52]]);
   /* the marble */
-  g.flood(0.42).mat(Q.pink);
+  g.mat(Q.pink);
   tier(g, plan, [[0.035, 1.52], [0.035, 1.56], [0, 1.6], [0, 3.7]]);
   g.mat(Q.dark);
   tier(g, plan, [[0, 3.7], [0.05, 3.71], [0.065, 3.745], [0.05, 3.78], [0.01, 3.79]]);
@@ -72,7 +72,7 @@ export function build(k, env) {
   const top = boxPlan(W - 0.1, L - 0.1);
   g.mat(Q.pink);
   tier(g, top, [[0, 4.44], [0, 4.76], [-0.02, 4.78], [-0.13, 4.785]]);
-  g.mat(Q.bronze).flood(0.5);
+  g.mat(Q.bronze);
   tier(g, top, [[-0.13, 4.785], [-0.13, TOP - 0.04], [-0.15, TOP], [-0.16, TOP]], { cap: true });
 
   const F = finishOf(g, 5);
@@ -101,7 +101,7 @@ export function build(k, env) {
   }
 
   /* the reliefs */
-  g.mat(Q.bronze).flood(0.55);
+  g.mat(Q.bronze);
   F.sync();
   for (const s of [-1, 1]) {
     const x = s * (W / 2 - 0.075);
@@ -109,7 +109,7 @@ export function build(k, env) {
   }
 
   /* the statue: the horse stands on two low mounds of the plinth */
-  g.mat(Q.bronze).flood(0.65);
+  g.mat(Q.bronze);
   g.push().at(0, TOP, -0.12);
   rastrelliPeter(g);
   if (near) for (const [x, z, rx, rz, h] of [[-0.2, -1.62, 0.34, 0.6, 0.1], [0.15, -0.52, 0.36, 0.75, 0.05]]) {

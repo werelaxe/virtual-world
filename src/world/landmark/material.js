@@ -237,7 +237,13 @@ const COLOR_FRAGMENT = /* glsl */ `
   float lmGl = dot(lmGN, lmGN);
   lmGN = lmGl > 1e-12 ? lmGN * inversesqrt(lmGl) : vec3(0.0, 1.0, 0.0);
   lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
-  if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 1.5) {
+  if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 2.5) {
+    // plain stone with param 3: cut coarse granite, crystals of a centimetre and black flecks, clouded further away. The
+    // lattice stands askew and is warped: parallel to the axes a flat face would cut it into squares
+    vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * vLmPos, w = q + 0.012 * (vwNoise3(q * 40.0) - 0.5);
+    lmAlbedo *= 1.0 + (1.0 - smoothstep(0.009, 0.026, lmFp)) * (0.5 * (vwHash13(floor(w * 95.0)) - 0.5) - 0.66 * (step(0.75, vwHash13(floor(w.yzx * 78.0 + 11.0))) - 0.25))
+      + 0.5 * (1.0 - smoothstep(0.03, 0.09, lmFp)) * (vwNoise3(q * 24.0) - 0.5) + 0.2 * (1.0 - smoothstep(0.05, 0.2, lmFp)) * (vwNoise3(q * 5.0) - 0.5);
+  } else if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 1.5) {
     // plain stone with param 2: a boulder of coarse granite, its crystals read from across a square
     lmAlbedo *= 1.0 + 0.55 * (1.0 - smoothstep(0.02, 0.06, lmFp)) * (vwHash13(floor(vLmPos * 30.0)) - 0.5) + 0.5 * (1.0 - smoothstep(0.04, 0.13, lmFp)) * (vwNoise3(vLmPos * 11.0) - 0.5);
   }

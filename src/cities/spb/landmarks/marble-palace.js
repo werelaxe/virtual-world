@@ -128,7 +128,7 @@ export function build(k, env) {
 function alexander(g, k) {
   g.push().at(ALEX.x, 0, ALEX.z).rotY(-90);
   // a step, a battered die, a thin top course: dark brown-grey granite
-  g.mat(k.mat(k.KIND.stone, '#76686A'));
+  g.mat(k.mat(k.KIND.stone, '#6F6864', { flood: 0.55 }));
   g.box({ w: 2.75, h: 0.2, d: 4.3 });
   const wall = (y0, y1, a0, b0, a1, b1) => {
     if (g.far) return g.box({ w: a0 + a1, h: y1 - y0, d: b0 + b1, y: y0 });
@@ -144,7 +144,7 @@ function alexander(g, k) {
   };
   wall(0.2, 0.72, 1.14, 1.9, 0.98, 1.72);
   g.box({ w: 2.0, h: 0.22, d: 3.48, y: 0.72 });
-  g.mat(k.mat(k.KIND.patina, '#5F6861')).flood(0.6);
+  g.mat(k.mat(k.KIND.patina, '#5F6861', { flood: 0.7 }));
   g.push().at(0, 0.94, 0);
   trubetskoy(g);
   g.pop();
