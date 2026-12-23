@@ -14,7 +14,8 @@
 import { Rng, seedFrom } from '../../core/rng.js';
 import { FEAT, REGION } from '../people/model.js';
 import { CODE, CREW, Soup, hull, house, roof, bench, seat, rail, flag, names, fenders, lifebuoy, navLights } from './kit.js';
-import { putFigure, putBlanket, somebody } from './figures.js';
+import { putFigure, putBlanket, putSitter, somebody } from './figures.js';
+import { catamaran, police, rescue, pilot, jetski, barque, corvette, sweeper, submarine } from './ships.js';
 
 export { CODE, PERSON_FROM, CREW, lin, Soup } from './kit.js';
 
@@ -46,7 +47,7 @@ const RIDE = {
 let rideAt = null;
 
 /** Somebody on a bench or a seat: `y` the deck, `h` the seat above it. Close to 0.05 m behind the bench's middle. */
-function sitter(g, lod, _, n, x, y, z, h, o = {}) {
+export function sitter(g, lod, _, n, x, y, z, h, o = {}) {
   const rng = own(n, x, z);
   if (lod === 2) {
     dot(g, x, y + h, z, n, 0.86);
@@ -70,12 +71,17 @@ function sitter(g, lod, _, n, x, y, z, h, o = {}) {
   p.lean = rng.range(-0.14, 0.05);
   const beside = off < 1.75 && z < rideAt[2] + 0.3;
   p.hands = off < 3.2; // fingers instead of blocks
-  putFigure(g, beside ? 0 : (o.coarse && off > 4.5) || lod > 0 ? 2 : 1, x, y, z, n, p);
-  if (o.blanket !== false) putBlanket(g, x, y, z, n, p, lod === 0 ? 9 : 4);
+  if (lod > 0) {
+    // from forty metres on: the light sitter
+    putSitter(g, x, y, z, n, p, o.blanket !== false);
+    return;
+  }
+  putFigure(g, beside ? 0 : o.coarse && off > 4.5 ? 2 : 1, x, y, z, n, p);
+  if (o.blanket !== false) putBlanket(g, x, y, z, n, p, 9);
 }
 
 /** Somebody standing: `yaw` where he faces (0 the bow). */
-function stander(g, lod, _, n, x, y, z, yaw, o = {}) {
+export function stander(g, lod, _, n, x, y, z, yaw, o = {}) {
   const rng = own(n, x, z);
   if (lod === 2) {
     g.set(0x1d2533, CODE.LEGS, n);
@@ -102,7 +108,7 @@ function guide(g, lod, rng, x, y, z, yaw = Math.PI) {
  * The skipper at the wheel, `y` the floor. The cabins of the boats that pass under the canal bridges are too low to
  * stand in: there he sits on a high stool (`o.sit`, the seat above the floor).
  */
-function skipper(g, lod, rng, x, y, z, o = {}) {
+export function skipper(g, lod, rng, x, y, z, o = {}) {
   const sit = o.sit ?? 0;
   const wy = sit ? sit + 0.36 : 1.0;
   if (sit && lod < 2) {
@@ -771,7 +777,7 @@ function meteor(g, t, lod) {
 /* ------------------------------------------------------------------------------------------------ working ships */
 
 /** Doors and rows of single windows on the face of a deckhouse, `face` f r l s. */
-function ports(g, lod, x0, x1, z0, z1, y, n, face, w = 0.6, h = 0.62) {
+export function ports(g, lod, x0, x1, z0, z1, y, n, face, w = 0.6, h = 0.62) {
   g.set(0x1e2a36, CODE.WINDOW);
   const e = 0.03;
   for (let k = 0; k < n; k++) {
@@ -1210,7 +1216,7 @@ function pontoon(g, t, lod, rng) {
   return { deck: y };
 }
 
-const BUILDERS = { fontanka, moika, launch, runabout, rib, taxi, sup, neva, banquet, meteor, cargo, tug, frigate, restaurant, cruise, pontoon, pontoonS: pontoon, stage: pontoon };
+const BUILDERS = { fontanka, moika, launch, runabout, rib, taxi, sup, neva, banquet, meteor, cargo, tug, frigate, restaurant, cruise, pontoon, pontoonS: pontoon, stage: pontoon, catamaran, police, rescue, pilot, jetski, barque, corvette, sweeper, submarine };
 
 /** Levels of detail of every model. */
 export const LEVELS = 3;

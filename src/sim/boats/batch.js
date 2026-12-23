@@ -15,7 +15,7 @@
  * batch.setLod(id, 1); batch.setVisible(id, false); batch.remove(id);
  * ```
  * The material is a MeshStandardMaterial extended through core/shader.js: sun, shadows, fog, tone mapping and the sky
- * reflection apply as to the city. The shadow of a close boat is drawn from its middle level.
+ * reflection apply as to the city. Shadows and the picture in the water are drawn from lighter levels (see the constructor).
  */
 import {
   BatchedMesh,
@@ -450,6 +450,31 @@ function geometryOf(m) {
 }
 
 /**
+ * A level without the people on board, for the shadow of a boat some way off: they are four fifths of its triangles.
+ * The boat keeps its own hull, roof and rails in the shadow map, so nothing on it is darkened by a coarser shape.
+ * @param {import('./models.js').VesselModel} m @returns {import('./models.js').VesselModel}
+ */
+export function withoutPeople(m) {
+  const map = new Int32Array(m.position.length / 3).fill(-1);
+  const kept = [];
+  const index = [];
+  for (let t = 0; t < m.index.length; t += 3) {
+    if (m.aux[m.index[t] * 2] >= PERSON_FROM) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = m.index[t + k];
+      if (map[v] < 0) map[v] = kept.push(v) - 1;
+      index.push(map[v]);
+    }
+  }
+  const pick = (src, size) => {
+    const out = new src.constructor(kept.length * size);
+    for (let i = 0; i < kept.length; i++) for (let k = 0; k < size; k++) out[i * size + k] = src[kept[i] * size + k];
+    return out;
+  };
+  return { ...m, position: pick(m.position, 3), normal: pick(m.normal, 4), color: pick(m.color, 4), uv: pick(m.uv, 2), aux: pick(m.aux, 2), index: Uint32Array.from(index), triangles: index.length / 3, glass: null };
+}
+
+/**
  * @typedef {Object} BoatLook
  * @property {number} hull sRGB hex @property {number} band sRGB hex @property {number} name index 0..31
  * @property {number} seed 0..1023 @property {number} bits BITS @property {number} occupancy 0..1
@@ -481,6 +506,13 @@ export class BoatBatch {
       verts += m.position.length / 3;
       index += m.index.length;
       if (m.glass) (gv += m.glass.position.length / 3), (gi += m.glass.index.length);
+    }
+    const bare = {};
+    for (const id in models) {
+      if (!models[id][1]) continue;
+      const m = (bare[id] = withoutPeople(models[id][1]));
+      verts += m.position.length / 3;
+      index += m.index.length;
     }
     const u = ctx.env.uniforms;
     this.names = makeNameAtlas(opts.names || []);
@@ -542,6 +574,8 @@ export class BoatBatch {
     this.mesh = mesh;
     /** @type {Object<string, number[]>} geometry ids per type and level */
     this.geo = {};
+    /** @type {Object<string, number>} geometry id per type of the middle level without people */
+    this.bare = {};
     /** @type {Object<string, number[]>} triangles per type and level */
     this.tris = {};
     /** lamps per type (lod 0): Float32Array [x, y, z, kind] */
@@ -574,20 +608,43 @@ export class BoatBatch {
           q.dispose();
         }
       }
+      if (bare[id]) {
+        const g = geometryOf(bare[id]);
+        this.bare[id] = mesh.addGeometry(g);
+        g.dispose();
+      }
       this.lamps[id] = models[id][0].lights;
     }
     ctx.scene.add(mesh);
     /** instance id -> { type, lod, visible, pane } */
     this.inst = new Map();
-    /** instances at the close level @type {Set<number>} */
-    this.close = new Set();
     this._look = new Look();
     this._panes = 0;
-    // close boats cast the shadow of their middle level: a fifth of the triangles, and nobody sees the difference
+    // What the other passes draw of a boat. Its shadow: a close boat that of its middle level, a farther one its own
+    // without the people. Its picture in the water: one level coarser, the waves break it up. By an open bridge at night
+    // the river holds forty boats with a hundred people each, and every one is drawn four times a frame.
+    const cast = (r, id) => {
+      if (!r.visible || r.lod > 1) return;
+      const g = r.lod === 0 ? this.geo[r.type][1] : this.bare[r.type];
+      if (g !== undefined) mesh.setGeometryIdAt(id, g);
+    };
+    const mirrored = (r, id) => {
+      const g = this.geo[r.type][r.lod + 1];
+      if (r.visible && g !== undefined) mesh.setGeometryIdAt(id, g);
+    };
+    const back = (r, id) => {
+      if (r.visible) mesh.setGeometryIdAt(id, this.geo[r.type][r.lod]);
+    };
     mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry, depthMaterial) => {
-      for (const id of this.close) mesh.setGeometryIdAt(id, this.geo[this.inst.get(id).type][1]);
+      this.inst.forEach(cast);
       BatchedMesh.prototype.onBeforeShadow.call(mesh, renderer, object, camera, shadowCamera, geometry, depthMaterial);
-      for (const id of this.close) mesh.setGeometryIdAt(id, this.geo[this.inst.get(id).type][0]);
+      this.inst.forEach(back);
+    };
+    mesh.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+      const mirror = camera.userData.waterReflection === true;
+      if (mirror) this.inst.forEach(mirrored);
+      BatchedMesh.prototype.onBeforeRender.call(mesh, renderer, scene, camera, geometry, material, group);
+      if (mirror) this.inst.forEach(back);
     };
 
     // far glow of the lamps at night
@@ -616,7 +673,7 @@ export class BoatBatch {
           // (a negative size marks a navigation light: it is made to be seen from afar and never fades to nothing)
           float nav = step(color.a, 0.0);
           float s = uScale * abs(color.a) * 2.4 / d;
-          gl_PointSize = clamp(s, mix(1.6, 4.0, nav), mix(9.0, 15.0, nav));
+          gl_PointSize = clamp(s, mix(1.6, 2.4, nav), mix(9.0, 15.0, nav));
           // a bulb smaller than a pixel is dimmer instead: a string far off is a faint thread, not a bar of light
           vC.rgb *= mix(pow(clamp(s / 1.6, 0.001, 1.0), 1.3), 0.35 + 0.65 * clamp(s / 1.4, 0.0, 1.0), nav);
           gl_Position = projectionMatrix * mv;
@@ -655,8 +712,6 @@ export class BoatBatch {
 
   /** The close level begins or ends: the panes come and go. */
   _near(id, r, on) {
-    if (on) this.close.add(id);
-    else this.close.delete(id);
     if (!this.glass) return;
     if (on && r.pane < 0 && this.pane[r.type] !== undefined && this._panes < GLASS_MAX) {
       r.pane = this.glass.addInstance(this.pane[r.type]);

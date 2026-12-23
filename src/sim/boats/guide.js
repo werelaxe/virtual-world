@@ -122,3 +122,18 @@ export class Guide {
     return line;
   }
 }
+
+/** What the player has been told already: once for every boat and every landing. */
+export class News {
+  constructor() {
+    this._until = new Map();
+  }
+
+  /** Is this news at `now` (seconds)? Who stays by it has read it, and is told again only after `keep` seconds away. */
+  tell(key, now, keep) {
+    const known = this._until.get(key) > now;
+    this._until.set(key, now + keep);
+    if (!known && this._until.size > 60) for (const [k, t] of this._until) if (t < now) this._until.delete(k);
+    return !known;
+  }
+}

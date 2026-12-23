@@ -27,6 +27,7 @@ export const WATER = Object.freeze({ CANAL: 0, FONTANKA: 1, RIVER: 2 });
  * @property {number} roll how much it rolls and pitches, 0..1
  * @property {number} [foils] hydrofoil: height the hull rises on its foils, metres
  * @property {number} [foilSpeed] speed above which it is on its foils
+ * @property {boolean} [ferry] has a pier of its own in the city and a timetable (schedule.js)
  * @property {string} [audio] sound loop of its engine (ctx.audio)
  */
 
@@ -186,6 +187,7 @@ export const TYPE_LIST = [
     turn: 0.12,
     roll: 0.2,
     foils: 1.15,
+    ferry: true,
     foilSpeed: 11,
     audio: 'meteor',
   },
@@ -228,6 +230,17 @@ export const TYPE_LIST = [
   { id: 'pontoon', label: 'Причал', length: 16, beam: 4.4, height: 3, top: 2, draught: 0.5, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.15 },
   { id: 'sup', label: 'Сап-борд', length: 3.4, beam: 0.8, height: 2.0, top: 0.2, roof: [[0.3, 2.0], [0.45, 0.6]], draught: 0.1, speed: [1.25, 1.25, 1.25], seats: 0, canal: true, small: true, sup: true, accel: 0.3, turn: 0.5, roll: 0.5 },
   { id: 'pontoonS', label: 'Причал', length: 10, beam: 3, height: 3, top: 1.3, draught: 0.4, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.15 },
+  // the services on the river and the fast small craft (life.md 8.1)
+  { id: 'catamaran', label: 'Катамаран в Кронштадт', length: 28, beam: 9, height: 5.9, top: 1.6, roof: [[1.7, 5.9], [3.4, 4.35], [4.5, 2.2]], draught: 1.1, speed: [0, 0, 11], seats: 0, accel: 0.3, turn: 0.12, roll: 0.2, ferry: true, audio: 'shipEngine' },
+  { id: 'police', label: 'Катер речной полиции', length: 11.6, beam: 3.4, height: 3.4, top: 1.2, roof: [[1.3, 3.4], [1.7, 1.4]], draught: 0.8, speed: [0, 3.6, 7.8], seats: 0, accel: 0.7, turn: 0.35, roll: 0.7, audio: 'smallEngine' },
+  { id: 'rescue', label: 'Катер спасателей', length: 8.4, beam: 3.0, height: 2.9, top: 1.0, roof: [[1.0, 2.9], [1.5, 1.1]], draught: 0.55, speed: [0, 4.2, 10], seats: 0, accel: 1.0, turn: 0.5, roll: 0.9, audio: 'smallEngine' },
+  { id: 'pilot', label: 'Лоцманский катер', length: 15.6, beam: 4.4, height: 4.5, top: 1.4, roof: [[1.5, 4.5], [2.2, 2.0]], draught: 1.3, speed: [0, 0, 6.8], seats: 0, accel: 0.4, turn: 0.22, roll: 0.5, audio: 'shipEngine' },
+  { id: 'jetski', label: 'Гидроцикл', length: 3.3, beam: 1.2, height: 1.75, top: 0.3, roof: [[0.35, 1.75], [0.6, 0.7]], draught: 0.3, speed: [0, 8, 14], seats: 0, small: true, accel: 2.2, turn: 0.9, roll: 1.3, audio: 'smallEngine' },
+  // guests of the river (life.md 8.5): a sail-training barque, the grey ships of Navy Day
+  { id: 'barque', label: 'Учебный парусник', length: 104, beam: 14, height: 52, top: 7, draught: 6, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.02 },
+  { id: 'corvette', label: 'Корвет', length: 104, beam: 13, height: 26, top: 6, draught: 3.7, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.03 },
+  { id: 'sweeper', label: 'Тральщик', length: 62, beam: 10.2, height: 19, top: 5, draught: 2.7, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.05 },
+  { id: 'submarine', label: 'Подводная лодка', length: 74, beam: 9.9, height: 12, top: 1.4, draught: 6.2, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.03 },
   { id: 'stage', label: 'Дебаркадер', length: 24, beam: 6, height: 4, top: 3, draught: 0.8, speed: [0, 0, 0], seats: 0, moored: true, accel: 0, turn: 0, roll: 0.05 },
 ];
 

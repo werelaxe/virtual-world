@@ -36,16 +36,16 @@ import { TYPES, BOAT_NAMES } from './boats/types.js';
 import { BoatSim, MODE, waterwayPoints } from './boats/sim.js';
 import { BoatBatch, BITS } from './boats/batch.js';
 import { Spray } from './boats/spray.js';
-import { Guide } from './boats/guide.js';
+import { Guide, News } from './boats/guide.js';
 import { pontoonSolids, onPontoon } from './boats/deck.js';
-import { weatherFactor, inSeason, hourFactor } from './boats/schedule.js';
+import { steadyWind, weatherFactor, inSeason, hourFactor } from './boats/schedule.js';
 
 const LEVEL = -2.6;
 const ONE = new Vector3(1, 1, 1);
 /** Bands of the pontoons: the companies of the canals. */
 const HUES = [0x1d3f8a, 0xb3262a, 0x1d6a4a, 0x1f5fa8, 0x22314d];
 /** Types that carry strings of lamps. */
-const FESTIVE = new Set(['fontanka', 'moika', 'neva', 'banquet', 'restaurant', 'frigate', 'cruise', 'pontoon', 'pontoonS', 'stage', 'cargo']);
+const FESTIVE = new Set(['fontanka', 'moika', 'neva', 'banquet', 'restaurant', 'frigate', 'cruise', 'pontoon', 'pontoonS', 'stage', 'cargo', 'barque', 'corvette', 'sweeper', 'submarine', 'catamaran']);
 
 const fresh = () => ({
   ctx: null,
@@ -70,8 +70,9 @@ const fresh = () => ({
   rideFrom: null,
   /** the trip: metres at the start, landing it began at, landing asked for */
   trip: null,
-  hint: '',
-  hintT: 0,
+  /** Hints given already: key -> the time until which they count as read; and the clock of it. */
+  told: new News(),
+  simT: 0,
   loops: new Map(),
   updateMs: 0,
   serviceT: 0,
@@ -236,6 +237,8 @@ async function load(ctx, my) {
       isWater: water && water.isWater ? (x, z) => water.isWater(x, z) : null,
       heightAt: water && water.heightAt ? (x, z) => water.heightAt(x, z) : null,
       addWake: water && water.addWake ? (x, z, o) => water.addWake(x, z, o) : null,
+      wakeTrail: water && water.wakeTrail ? (id, x, z, dx, dz, o) => water.wakeTrail(id, x, z, dx, dz, o) : null,
+      wakeReach: water && water.wakeTrail ? () => water.wakeReach : null,
     },
   });
   my.models = models;
@@ -295,7 +298,7 @@ function addStatics(my, plan) {
     put(TYPES[l.type], l.x, l.z, l.hx, l.hz, { band: HUES[h % HUES.length], seed: h & 1023 }, { landing: l, season: l.kind === 'neva' ? 'river' : 'canal' });
   }
   for (const m of plan.moored) {
-    if (m.key === 'meteor-pier') {
+    if (m.key === 'meteor-pier' || m.key === 'catamaran-pier') {
       // the pontoon between the wall and the foils
       const t = TYPES.pontoon;
       const w = m.quay;
@@ -307,7 +310,7 @@ function addStatics(my, plan) {
       continue;
     }
     const h = hashKey(m.key);
-    put(TYPES[m.type], m.x, m.z, m.hx, m.hz, { band: m.type === 'restaurant' ? 0x1d6a4a : 0x1d3f8a, name: h % 24, seed: h & 1023 }, { months: m.months });
+    put(TYPES[m.type], m.x, m.z, m.hx, m.hz, { band: m.type === 'restaurant' ? 0x1d6a4a : 0x1d3f8a, name: h % 24, seed: h & 1023 }, { months: m.months, days: m.days });
   }
 }
 
@@ -430,7 +433,7 @@ function query(ctx, q, dt, p) {
   S.doy = env.dayOfYear;
   ctx.camera.getWorldDirection(_dir);
   const water = ctx.world.water;
-  const wind = env.windSpeed ?? (env.wind ? Math.hypot(env.wind.x || 0, env.wind.z || 0) : 0);
+  const wind = steadyWind(env, ctx.world.weather);
   q.hours = hours;
   q.doy = env.dayOfYear ?? 180;
   q.wind = wind;
@@ -471,8 +474,11 @@ function draw(ctx, dt, env, p, q) {
   const cold = !warm || q.hours > 20.5 || q.hours < 9 || q.wind > 6 || rain > 0.1 ? BITS.COLD : 0;
   const height = ctx.renderer && ctx.renderer.domElement ? ctx.renderer.domElement.height : 720;
   const level = (t, d2) => {
-    const n = detail * (t.length > 25 ? 1.7 : t.length < 12 ? 0.8 : 1);
-    return d2 < n * n ? 0 : d2 < n * n * 16 ? 1 : 2;
+    // (the tall ships and the warships are looked at from across the river)
+    const n = detail * (t.moored && t.length > 60 && t.id !== 'cruise' ? 2.6 : t.length > 25 ? 1.7 : t.length < 12 ? 0.8 : 1);
+    // (a Neva ship at the close level is 150 000 triangles, nearly all of it her passengers: from 55 metres on)
+    const c = t.length > 25 && B.tris[t.id][0] > 1e5 ? n * 0.77 : n;
+    return d2 < c * c ? 0 : d2 < n * n * 16 ? 1 : 2;
   };
   B.glowBegin(c);
   for (const b of S.sim.boats) {
@@ -502,7 +508,7 @@ function draw(ctx, dt, env, p, q) {
   for (const s of S.statics) {
     const dx = s.x - c.x, dz = s.z - c.z;
     const d2 = dx * dx + dz * dz;
-    const there = (!s.months || s.months.includes(month)) && (!s.season || s.season === 'river' || inSeason(s.season, q.doy));
+    const there = (!s.months || s.months.includes(month)) && (!s.days || (q.doy >= s.days[0] && q.doy <= s.days[1])) && (!s.season || s.season === 'river' || inSeason(s.season, q.doy));
     if (s.landing) solid(ctx, s, there && d2 < 160 * 160);
     const vis = there && d2 < r2 * 1.5;
     B.setVisible(s.id, vis);
@@ -638,7 +644,6 @@ function endRide(ctx, land) {
   const b = S.riding;
   S.riding = null;
   S.trip = null;
-  S.hint = '';
   if (!b) return;
   b.ridden = false;
   for (const l of S.landings) if (l.kept === b.id) l.kept = 0;
@@ -709,39 +714,30 @@ function updateRide(ctx, dt) {
 
 function updateHint(ctx, dt, p) {
   if (!ctx.ui || !ctx.ui.toast) return;
-  S.hintT -= dt;
-  let key = '';
-  let text = '';
+  S.simT += dt;
   const b = S.riding;
   if (b) {
     // a landing comes near: one can get off there
-    if (!S.trip.want && !S.trip.ending && b.mode === MODE.RUN) {
-      const n = S.sim.landingAhead(b, 260);
-      if (n) {
-        key = `off:${n.landing.key}`;
-        text = `E — сойти. ${n.landing.label}, ${Math.round(n.ahead / 10) * 10} м`;
-      }
+    if (S.trip.want || S.trip.ending || b.mode !== MODE.RUN) return;
+    const n = S.sim.landingAhead(b, 260);
+    if (n && S.told.tell(n.landing, S.simT, 30)) {
+      toast(ctx, `E — сойти. ${n.landing.label}, ${Math.round(n.ahead / 10) * 10} м`, 'boat', 6000);
     }
-  } else {
-    const at = boardable(p);
-    if (at) {
-      key = `b${at.id}`;
-      const kind = at.t.id === 'taxi' ? 'водное такси' : at.t.length > 12 ? 'теплоход' : 'катер';
-      text = `E — сесть на ${kind} «${nameOf(at)}». ${at.r ? at.r.label : ''}`;
-    } else {
-      const l = landingAt(p, 3);
-      if (l && S.sim.service.has(l.key)) {
-        const c = l.reserved && S.sim.boats.find((o) => o.id === l.reserved);
-        key = c ? `c${c.id}` : `w${l.key}`;
-        text = c ? `${l.label}. Подходит «${nameOf(c)}»` : `${l.label}. Ближайший теплоход скоро подойдёт`;
-      }
-    }
+    return;
   }
-  if (key && (key !== S.hint || S.hintT <= 0)) {
-    toast(ctx, text, 'boat', b ? 6000 : 5000);
-    S.hintT = b ? 1e9 : 20;
+  const at = boardable(p);
+  if (at) {
+    if (!S.told.tell(at.id, S.simT, 90)) return;
+    const kind = at.t.id === 'taxi' ? 'водное такси' : at.t.length > 12 ? 'теплоход' : 'катер';
+    toast(ctx, `E — сесть на ${kind} «${nameOf(at)}». ${at.r ? at.r.label : ''}`, 'boat', 5000);
+    return;
   }
-  S.hint = key;
+  const l = landingAt(p, 3);
+  if (!l || !S.sim.service.has(l.key)) return;
+  let c = null;
+  if (l.reserved) for (const o of S.sim.boats) if (o.id === l.reserved) c = o;
+  if (!S.told.tell(c ? -c.id : l.key, S.simT, 90)) return;
+  toast(ctx, c ? `${l.label}. Подходит «${nameOf(c)}»` : `${l.label}. Ближайший теплоход скоро подойдёт`, 'boat', 5000);
 }
 
 /* ----------------------------------------------------------------------------------------------- sound */

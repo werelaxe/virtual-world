@@ -36,6 +36,10 @@ export const VAULT_MARGIN = 0.07;
 const SIDE = 0.8;
 /** Metres between two boats passing each other. */
 const PASS = 0.7;
+/** Beam of the broadest of the canal boats, metres. */
+const WIDEST = 5.2;
+/** The bend a canal boat takes without its stern sweeping the wall, metres. */
+const BEND = 18;
 /** How far the banks are looked for on either side, metres. */
 const REACH = 70;
 /** Spacing of the elastic band, metres. */
@@ -529,7 +533,7 @@ export class Fairway {
         }
       }
       if (!done) continue;
-      const M = { ...done, type: t.id, length: t.length, beam: t.beam, label: m.label, months: m.months || null, key: m.key || m.label, extra: m.extra || null };
+      const M = { ...done, type: t.id, length: t.length, beam: t.beam, label: m.label, months: m.months || null, days: m.days || null, key: m.key || m.label, extra: m.extra || null };
       out.push(M);
       if (!m.ghost) this.obstacles.push({ x: M.x, z: M.z, hx: M.hx, hz: M.hz, length: M.length, beam: M.beam });
     }
@@ -691,6 +695,21 @@ export class Fairway {
       const river = C.half[i] * 2 >= 90;
       want[i] = river ? 0 : m / 9 + (r.tall ? 0 : laneFor(Math.min(w / 9, C.half[i] * 2.6)));
     }
+    // (where the walls step back at the end of a bridge the lane does not leap aside: a hull would swing its ends into
+    // the other lane)
+    if (!r.tall) {
+      const raw = want.slice();
+      for (let i = 0; i < n; i++) {
+        let a = 0;
+        let w = 0;
+        for (let q = -7; q <= 7; q++) {
+          const k = C.closed ? (i + q + n) % n : Math.max(0, Math.min(n - 1, i + q));
+          a += raw[k] * (8 - Math.abs(q));
+          w += 8 - Math.abs(q);
+        }
+        want[i] = a / w;
+      }
+    }
     const cross = this._crossings(C, want);
     this._lead(C, cross, want);
     const B = {
@@ -741,7 +760,36 @@ export class Fairway {
     }
     this._relax(B, 3, 60);
     this._relax(B, 1, 120);
+    if (!r.tall && r.gated) this._ease(B);
     return this._finish(B);
+  }
+
+  /**
+   * Open the sharp bends: a hull of twenty metres and more cannot follow a turn of five metres. Where the lane bends
+   * tighter than `BEND` it lets go of its place right of the middle and swings as wide as the banks leave it room.
+   */
+  _ease(B) {
+    const { C, x, z } = B;
+    const n = C.n;
+    const free = (B.free = new Float64Array(n));
+    const at = (i) => (C.closed ? (i + 2 * n) % n : Math.max(0, Math.min(n - 1, i)));
+    for (let round = 0; round < 20; round++) {
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        const a = at(i - 2);
+        const b = at(i + 2);
+        if (Math.abs(turn(x[a], z[a], x[i], z[i], x[b], z[b])) * BEND < 1) continue;
+        any = true;
+        for (let q = -11; q <= 11; q++) {
+          const k = at(i + q);
+          free[k] = Math.max(free[k], Math.min(1, (12 - Math.abs(q)) / 5));
+        }
+      }
+      if (!any) break;
+      this._relax(B, 4, 24);
+      this._relax(B, 2, 30);
+      this._relax(B, 1, 30);
+    }
   }
 
   /** Bend the wanted line towards the spans it has to take, from as far off as a boat would begin to steer for them. */
@@ -756,8 +804,25 @@ export class Fairway {
         if (Math.abs(rate) < 0.2) continue;
         const su = stationOf(c.b, _q) + want[im] * rate;
         const room = (c.band[1] - c.band[0]) / 2;
-        const m = Math.min(room, C.half[im] * 2 >= 90 ? 3 : 0.2);
-        const go = Math.max(c.band[0] + m, Math.min(c.band[1] - m, su)) - su;
+        const big = C.r.tall || C.half[im] * 2 >= 90;
+        // (wide enough for two: right of the middle of the arch by half of what they need to pass each other)
+        // (the one it meets may be the broadest of the canal boats, whatever this route is for)
+        const least = (C.beam + 0.8) / 2;
+        // (only under a deck so long that one at a time would hold up the canal: the Pevchesky Bridge, 72 m)
+        const two = big || !C.r.gated || c.b.hw[0] + c.b.hw[1] < 40 ? 0 : Math.max(least, Math.min(room - 0.02, (WIDEST + 0.8) / 2));
+        const m = Math.min(room, big ? 3 : two && room >= two && room < two + 0.4 ? 0.02 : 0.2);
+        let to = Math.max(c.band[0] + m, Math.min(c.band[1] - m, su));
+        if (two && room >= two) {
+          const mid = (c.band[0] + c.band[1]) / 2;
+          const edge = mid + Math.sign(rate) * Math.min(two, room - m);
+          if ((to - edge) * rate < 0) to = edge;
+          // and it stays on its side the whole length of the deck
+          if (pass === 2 && room < two + 0.4) {
+            c.tight = true;
+            c.band = rate > 0 ? [edge - 0.05, Math.max(edge, c.band[1])] : [Math.min(edge, c.band[0]), edge + 0.05];
+          }
+        }
+        const go = to - su;
         const by = go / rate;
         if (Math.abs(by) < 0.05) continue;
         const flat = (c.i1 - c.i0) / 2 + 9 / step;
@@ -793,15 +858,18 @@ export class Fairway {
         const ax = (X[a1] + X[b1]) / 2;
         const az = (Z[a1] + Z[b1]) / 2;
         // half way between the straight chord and the smooth curve through four neighbours
-        const mx = ((ax * 8 - X[a2] - X[b2]) / 6) * 0.6 + ax * 0.4 - X[i];
-        const mz = ((az * 8 - Z[a2] - Z[b2]) / 6) * 0.6 + az * 0.4 - Z[i];
+        // (in a sharp bend it is the curve alone that counts: the band swings as wide as the water lets it)
+        const f = B.free ? B.free[i] : 0;
+        const c = 0.6 + 0.4 * f;
+        const mx = ((ax * 8 - X[a2] - X[b2]) / 6) * c + ax * (1 - c) - X[i];
+        const mz = ((az * 8 - Z[a2] - Z[b2]) / 6) * c + az * (1 - c) - Z[i];
         let tx = X[b1] - X[a1];
         let tz = Z[b1] - Z[a1];
         const l = Math.hypot(tx, tz) || 1;
         tx /= l;
         tz /= l;
         // across: smooth, and a gentle pull to the wanted place; along: keep the points evenly spaced
-        const across = (mx * -tz + mz * tx) * 0.7 + ((B.wx[i] - X[i]) * -tz + (B.wz[i] - Z[i]) * tx) * 0.02;
+        const across = (mx * -tz + mz * tx) * 0.7 + ((B.wx[i] - X[i]) * -tz + (B.wz[i] - Z[i]) * tx) * 0.02 * (1 - f);
         const along = ((ax - X[i]) * tx + (az - Z[i]) * tz) * 0.5;
         x[i] = X[i] - tz * across + tx * along;
         z[i] = Z[i] + tx * across + tz * along;
@@ -839,6 +907,22 @@ export class Fairway {
           x[i] += -w.hz * m;
           z[i] += w.hx * m;
         }
+      }
+    }
+    // past the end of an arch that just holds two boats the lane parts from the other one little by little
+    for (const c of B.cross) {
+      if (!c.tight) continue;
+      for (let k = c.i0 - 7; k <= c.i1 + 7; k++) {
+        const i = C.closed ? (k + 2 * n) % n : k;
+        if (i < 0 || i >= n) continue;
+        onAxis(c.b.ax, x[i], z[i], _q);
+        const over = Math.max(_q.d - c.b.hw[0], -c.b.hw[1] - _q.d);
+        if (over < 0 || over > 22) continue;
+        const su = stationOf(c.b, _q);
+        const more = 0.02 + over * over * 0.003;
+        const m = su < c.band[0] - more ? c.band[0] - more - su : su > c.band[1] + more ? c.band[1] + more - su : 0;
+        x[i] += _q.ux * m;
+        z[i] += _q.uz * m;
       }
     }
     if (banks) {
@@ -966,6 +1050,7 @@ export class Fairway {
         const s0 = stationOf(b, q) + want[im] * stationRate(b, q, C.nx[im], C.nz[im]);
         let band = null;
         let span = -1;
+        const wide = C.half[im] * 2 >= 90;
         if (r.tall && b.draw >= 0 && b.spans[b.draw]) {
           // the lifting span, its middle
           const sp = b.spans[b.draw];
@@ -980,6 +1065,7 @@ export class Fairway {
               let g = spanBand(b.under, b.spans[k], t, this.level, VAULT_MARGIN, 0.35);
               if (!g || g[1] - g[0] < 0.2) g = spanBand(b.under, b.spans[k], t, this.level, VAULT_MARGIN, 0.15);
               if (!g || g[1] - g[0] < 0.2) g = spanBand(b.under, b.spans[k], t, this.level);
+              if (g && wide) g = this._wetBand(g, b, q, C.x[im], C.z[im]);
               if (!g || g[1] - g[0] < 0.2) continue;
               const d = Math.max(0, g[0] - s0, s0 - g[1]);
               if (d < bd) {
@@ -988,7 +1074,15 @@ export class Fairway {
                 span = k;
               }
             }
-            if (band) break;
+            if (band) {
+              // an arch where two boats just pass, each hard by its own side: the width to spare goes for that
+              const pass = Math.max(C.beam, WIDEST) + 0.8;
+              if (band[1] - band[0] < pass) {
+                const g = spanBand(b.under, b.spans[span], t, this.level, VAULT_MARGIN, 0.15);
+                if (g && g[1] - g[0] >= pass) band = g;
+              }
+              break;
+            }
           }
         }
         if (!band) {
@@ -1022,6 +1116,24 @@ export class Fairway {
       }
     }
     return out;
+  }
+
+  /** The part of a span with water before and behind the deck: the end spans of the long bridges stand over the bank. */
+  _wetBand(g, b, q, x, z) {
+    const at = stationOf(b, q);
+    const wet = (s) => {
+      for (const k of [0, 1]) {
+        const nx = k ? -q.uz : q.uz;
+        const nz = k ? q.ux : -q.ux;
+        const go = b.hw[k] + 5 - (k ? -q.d : q.d);
+        if (!this.water.at(x + q.ux * (s - at) + nx * go, z + q.uz * (s - at) + nz * go)) return false;
+      }
+      return true;
+    };
+    let [a, c] = g;
+    while (a < c && !(wet(a) && wet(a - 5))) a += 1;
+    while (c > a && !(wet(c) && wet(c + 5))) c -= 1;
+    return c - a > 0.2 ? [a, c] : null;
   }
 
   /** The lane as evenly spaced points, with what a boat needs to know along it. */

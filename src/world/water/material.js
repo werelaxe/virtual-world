@@ -8,13 +8,14 @@
  * - Fresnel mix of the lit water body (life.md 9.10) and what the surface reflects: the planar reflection of
  *   the city when the water system renders one, otherwise the sky from the env colours with a stand-in for the
  *   dark banks of a canal;
- * - the glitter path of the sun or the moon, the shimmer of the embankment lamps at night;
+ * - the glitter path of the sun or the moon, the columns of the lamps by the water at night (lampColumns.js);
  * - boat wakes (foam and extra ripples from the wake texture), ice and snow in winter;
  * - scene fog, tone mapping and the output colour space through the three.js chunks, exactly like the lit
  *   materials.
  */
 import { ShaderMaterial, UniformsLib, UniformsUtils, Matrix4, Vector2, Vector4, Color } from 'three';
 import '../../core/shader.js'; // registers <vw_noise>
+import { BINS, PER_BIN } from './lampColumns.js';
 
 /**
  * Colours of the look, linear RGB, in one place (every colour of the bible is an estimate: tune here).
@@ -22,16 +23,14 @@ import '../../core/shader.js'; // registers <vw_noise>
  */
 export const WATER_LOOK = {
   /**
-   * The Neva: dark blue-grey; the sky does the rest (steel under cloud, deep blue in the sun). The values
-   * allow for the toe of the neutral tone mapping, which takes about 0.03 off dark colours.
+   * The Neva: blue-grey, a little murky; the sky does the rest (steel under cloud, blue in the sun). In
+   * photographs of the city (life.md 9.10) river water by day reads a third to a half as light as the low sky.
    */
-  bodyRiver: [0.034, 0.066, 0.105],
-  /** Canals and small rivers: opaque green-brown (`#4A5A3C` in the sun on screen). */
-  bodyCanal: [0.07, 0.095, 0.055],
+  bodyRiver: [0.066, 0.089, 0.112],
+  /** Canals and small rivers: opaque green-brown. */
+  bodyCanal: [0.094, 0.114, 0.074],
   /** What a canal reflects where houses hide the sky (planar reflections off): a dull facade tone. */
   bank: [0.3, 0.27, 0.22],
-  /** Sodium shimmer of the embankment lamps at night (street.md 6.4 `#FFB25A`). */
-  lamp: [1.0, 0.45, 0.1],
   /** Snow on ice, bare grey ice. */
   snow: [0.8, 0.83, 0.88],
   ice: [0.42, 0.5, 0.56],
@@ -74,6 +73,9 @@ uniform vec2 uReflDistort;
 uniform sampler2D uWake;
 uniform vec4 uWakeRect;
 uniform float uWakeOn;
+uniform sampler2D uKelvin;
+uniform vec4 uKelvinRect;
+uniform float uKelvinOn;
 uniform float uTime;
 uniform vec3 uLightDir;
 uniform vec3 uSunColor;
@@ -96,7 +98,8 @@ uniform float uLevel;
 uniform vec3 uBodyRiver;
 uniform vec3 uBodyCanal;
 uniform vec3 uBank;
-uniform vec3 uLamp;
+uniform highp sampler2D uLampCols;
+uniform float uLampColsOn;
 uniform vec3 uSnowColor;
 uniform vec3 uIceColor;
 uniform vec3 uFoam;
@@ -200,12 +203,26 @@ void main() {
   vec2 r1 = rippleLayer(P.xz, 6.3, vec2(0.13, 0.21) + uWindDir * 0.25);
   sl += r1 * (0.07 + 0.3 * big);
   #endif
+  // ---- wakes: near by the waves themselves (kelvin.js), further off the soft trails (wakes.js)
   float foam = 0.0;
-  if (uWakeOn > 0.5) {
+  float near = 0.0;
+  vec2 swell = vec2(0.0);
+  if (uKelvinOn > 0.5) {
+    vec2 kuv = (P.xz - uKelvinRect.xy) * uKelvinRect.zw;
+    vec2 edge = min(kuv, 1.0 - kuv);
+    near = smoothstep(0.0, 0.12, min(edge.x, edge.y));
+    vec4 kv = texture2D(uKelvin, kuv);
+    if (near > 0.0) {
+      swell = kv.xy * near;
+      sl += swell + rippleLayer(P.xz, 0.9, vec2(0.3, -0.2)) * (kv.a * 0.75 * near);
+      foam = kv.b * near;
+    }
+  }
+  if (uWakeOn > 0.5 && near < 0.999) {
     vec2 wuv = (P.xz - uWakeRect.xy) * uWakeRect.zw;
     if (wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) {
-      vec4 wk = texture2D(uWake, wuv);
-      foam = wk.g;
+      vec4 wk = texture2D(uWake, wuv) * (1.0 - near);
+      foam += wk.g;
       sl += rippleLayer(P.xz, 1.3, vec2(0.3, -0.2)) * (wk.r * 1.6);
     }
   }
@@ -216,7 +233,9 @@ void main() {
 
   vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y));
   float nv = max(dot(N, V), 0.0);
-  float fres = 0.02 + 0.98 * pow(max(1.0 - max(nv, 1.25 * rms), 0.0), 5.0);
+  // Schlick's curve with a softer exponent (5 is flat water): on ripples the slopes turned away from the eye mirror the
+  // most. In photographs the water at 15-25 degrees gives back 0.14-0.5 of the sky it mirrors. [E]
+  float fres = 0.02 + 0.98 * pow(max(1.0 - max(nv, 1.25 * rms), 0.0), 4.2);
 
   // ---- what the surface reflects
   vec3 R = reflect(-V, N);
@@ -229,6 +248,8 @@ void main() {
   sky += uSunColor * (uSunIntensity / 3.0) * (1.0 - uNight) * pow(sd, 6.0) * 0.2 * (0.35 + skyT);
   float bankAo = smoothstep(-1.0, 9.0, shore);
   vec3 irr = uAmbientSky * uAmbientIntensity + uSunColor * uSunIntensity * max(L.y, 0.0);
+  // The lamps along a canal light its murk a little: between the columns the water reads 4-18 of 255, not black.
+  irr += vec3(1.0, 0.68, 0.38) * (uLampColsOn * mix(0.08, 0.02, open));
   // Houses along a canal hide the low sky: a stand-in when there is no real reflection.
   float canyon = (1.0 - open) * smoothstep(0.8, 0.3, R.y);
   vec3 bank = uBank * (uAmbientSky * uAmbientIntensity + 0.35 * uSunColor * uSunIntensity * max(L.y, 0.0)) * RECIPROCAL_PI;
@@ -259,6 +280,9 @@ void main() {
   // ---- the water itself
   vec3 body = mix(uBodyCanal, uBodyRiver, open);
   vec3 col = body * irr * RECIPROCAL_PI * mix(0.6, 1.0, bankAo);
+  // a wave takes in more light on the side it turns to it: from a bridge or the air that is what one sees of a wake,
+  // where the surface mirrors next to nothing
+  col *= 1.0 + clamp(-1.8 * dot(swell, normalize(L.xz + vec2(1e-4, 0.0))), -0.3, 0.6);
   col = mix(col, refl, fres);
 
   // ---- sun or moon on the water
@@ -276,14 +300,55 @@ void main() {
   float specMax = mix(12.0, 2.0, uNight);
   col += uSunColor * uSunIntensity * sunVis * min(spec, specMax) * mix(1.0, 0.3, uNight) * (1.0 - iceCover);
 
-  // ---- lamps of the embankments shimmering along the banks
-  float lampBand = uLampsOn * exp(-max(shore, 0.0) / 7.0) * (1.0 - iceCover);
-  if (lampBand > 0.003) {
-    // a lamp mirrors where the water is seen at its own low angle, across the canal, in broken glints on black water:
-    // at one's feet the water shows the sky
-    float graze = 1.0 - smoothstep(0.16, 0.5, V.y);
-    float streak = pow(clamp(0.2 + 2.4 * r1.x + 1.8 * sl.y, 0.0, 1.0), 3.0);
-    col += uLamp * lampBand * graze * streak * mix(0.35, 0.12, uReflOn);
+  // ---- the lamps by the water, each a long broken column: the glint of a lamp on a rough mirror. A column lies in the
+  // vertical plane through the eye and its lamp, so only the lamps of the compass sector of this pixel can
+  // shine here (lampColumns.js)
+  float lcOn = uLampColsOn * (1.0 - iceCover);
+  vec2 lcF = vec2(0.0);
+  if (uLampColsOn > 0.003) lcF = rippleLayer(P.xz, 0.9, vec2(0.12, -0.09)); // read outside the branch that ice decides
+  if (lcOn > 0.003) {
+    vec2 lcD = normalize(P.xz - cameraPosition.xz + 1e-4);
+    vec2 lcC = vec2(-lcD.y, lcD.x);
+    float lcB = (atan(lcD.y, lcD.x) / 6.283185307 + 1.0) * ${BINS}.0;
+    int lcA = int(floor(lcB)) % ${BINS};
+    // near by the ripples are drawn and break the column into slats; what they leave out, far off all of them,
+    // widens the glint instead
+    float lcR = 1.0 - smoothstep(12.0, 110.0, dist);
+    vec2 lcW = sl + lcF * (0.12 * lcR);
+    float sa = mix(0.05, 0.028, lcR) + 0.9 * rms;
+    float sc = mix(0.022, 0.015, lcR) + 0.35 * rms;
+    vec3 lcS = vec3(0.0);
+    for (int i = 0; i < ${PER_BIN}; i++) {
+      ivec2 at = ivec2(lcA, i);
+      vec4 lc = texelFetch(uLampCols, at, 0);
+      vec3 toL = lc.xyz - P;
+      if (lc.w <= 0.0) break; // the rest of the sector is empty
+      if (dot(toL.xz, lcD) <= 0.0) continue;
+      float d2 = max(dot(toL, toL), 1.0);
+      vec3 Lc = toL * inversesqrt(d2);
+      vec3 Hc = Lc + V;
+      vec2 need = Hc.xz / max(Hc.y, 1e-3) + lcW;
+      float al = dot(need, lcD) / sa;
+      float ac = dot(need, lcC) / sc;
+      float lobe = exp(-0.5 * (al * al + ac * ac));
+      if (lobe < 0.004) continue;
+      vec4 lcK = texelFetch(uLampCols, at + ivec2(0, ${PER_BIN}), 0);
+      vec2 lcT = lc.xz - cameraPosition.xz;
+      lobe *= 1.0 - smoothstep(0.45, 0.95, abs(dot(lcT, lcC)) / max(length(lcT) * lcK.a, 1e-3));
+      float fr = 0.02 + 0.98 * pow(clamp(1.0 - dot(V, normalize(Hc)), 0.0, 1.0), 5.0);
+      float g = lc.w / d2 * fr * lobe / (6.2832 * sa * sc * 4.0 * max(nv, 0.03));
+      // houses between the water here and the lamp (round a bend of the canal) hide it
+      vec2 way = toL.xz * max(0.0, 1.0 - 14.0 / max(length(toL.xz), 14.0));
+      for (int k = 1; k <= 3; k++) {
+        vec2 q = P.xz + way * (float(k) * 0.3);
+        float sh = (textureLod(uField, (q - uFieldRect.xy) * uFieldRect.zw, 0.0).r * 255.0 - 40.0) * 0.2 * uFieldPixel;
+        g *= mix(1.0, smoothstep(-10.0, -5.0, sh), uFieldOn);
+      }
+      lcS += lcK.rgb * g;
+    }
+    // never brighter than the lamp's own globe
+    float lcL = max(lcS.r, max(lcS.g, lcS.b));
+    col += lcS * (lcOn * 0.35 / (1.0 + 0.35 * lcL / 0.9));
   }
 
   // ---- wake foam: air beaten into the water makes it milky, bubbles lie on it as a lace whose holes grow as it dies
@@ -346,6 +411,9 @@ export function createWaterMaterial(ctx, opts) {
     uWake: { value: null },
     uWakeRect: { value: new Vector4(0, 0, 1, 1) },
     uWakeOn: { value: 0 },
+    uKelvin: { value: null },
+    uKelvinRect: { value: new Vector4(0, 0, 1, 1) },
+    uKelvinOn: { value: 0 },
     uTime: eu.uTime,
     uLightDir: eu.uLightDir,
     uSunColor: eu.uSunColor,
@@ -369,7 +437,9 @@ export function createWaterMaterial(ctx, opts) {
     uBodyRiver: col(L.bodyRiver),
     uBodyCanal: col(L.bodyCanal),
     uBank: col(L.bank),
-    uLamp: col(L.lamp),
+    // the lamps by the water, sorted round the camera (lampColumns.js, set by the water system)
+    uLampCols: { value: null },
+    uLampColsOn: { value: 0 },
     uSnowColor: col(L.snow),
     uIceColor: col(L.ice),
     uFoam: col(L.foam),

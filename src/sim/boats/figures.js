@@ -275,3 +275,119 @@ export function putBlanket(g, x, y, z, seat, o, segs = 8) {
   });
   g.sheet(lap, (i, j) => [j / 3, i / 5], [x, y + hip - 0.35, z + 0.1]);
 }
+
+/** Sides of the light sitter; the ring starts at his left hand and runs round the front (-z). */
+const RING = 6;
+
+/**
+ * Somebody on a bench as he is seen from forty metres and more: some seventy triangles for shoulders, head and knees,
+ * with the same clothes, hair, size and turn of the head as the figure he stands for. The arms are part of the
+ * shoulders. A blanket comes with him (shown when they are given out). A canal boat carries a hundred sitters and a
+ * Neva ship a hundred and forty on deck: with the coarse figure of the street each they were nine tenths of the
+ * triangles of a boat a hundred metres off.
+ * @param {import('./kit.js').Soup} g @param {number} x @param {number} y the deck @param {number} z
+ * @param {number} seat passenger number @param {FigureOptions} o @param {boolean} [blanket]
+ */
+export function putSitter(g, x, y, z, seat, o, blanket = true) {
+  const k = (o.height ?? 1.7) / 1.75;
+  const hip = (o.seat ?? 0.45) + 0.075 * k;
+  const wide = k * (1 + 0.07 * (o.heavy ?? 0) - 0.05 * (o.female ?? 0));
+  const yaw = o.yaw ?? 0;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const lean = o.lean ?? -0.06;
+  const cl = Math.cos(lean);
+  const sl = Math.sin(lean);
+  /** A point `h` up the back, `a` to the right, `b` behind; the back leans, the body turns. */
+  const at = (a, h, b) => {
+    const v = h * cl + b * sl;
+    const w = -h * sl + b * cl;
+    return [x + a * cy + w * sy, y + hip + v, z - a * sy + w * cy];
+  };
+  /** Ring `[height, half width, half depth, middle]` as points and outward normals (`up` the slope of the side). */
+  const ring = ([h, a, b, m], up, turn = 0) => {
+    const out = [];
+    for (let i = 0; i < RING; i++) {
+      const t = Math.PI + (2 * Math.PI * i) / RING;
+      const c = Math.cos(t);
+      const s = Math.sin(t);
+      const q = [c * a * Math.cos(turn) - s * b * Math.sin(turn), c * a * Math.sin(turn) + s * b * Math.cos(turn)];
+      const n = [c, up, s];
+      const l = Math.hypot(...n);
+      const nx = (n[0] * Math.cos(turn) - n[2] * Math.sin(turn)) / l;
+      const nz = (n[0] * Math.sin(turn) + n[2] * Math.cos(turn)) / l;
+      out.push([...at(q[0], h, q[1] + m), nx * cy + nz * sy, n[1] / l, -nx * sy + nz * cy]);
+    }
+    return out;
+  };
+  const put = (v, col, shade = 1) => g.vertex(v[0], v[1], v[2], v[3], v[4], v[5], col[0], col[1], seat, shade);
+  /** The band between two rings, lower first, on the sides `from` .. `to` (all round by default). */
+  const band = (lo, hi, col, from = 0, to = RING, shade = [1, 1]) => {
+    let a = put(lo[from % RING], col, shade[0]);
+    let b = put(hi[from % RING], col, shade[1]);
+    for (let i = from + 1; i <= to; i++) {
+      const c = put(lo[i % RING], col, shade[0]);
+      const d = put(hi[i % RING], col, shade[1]);
+      g.index(a, b, c);
+      g.index(c, b, d);
+      a = c;
+      b = d;
+    }
+  };
+  const C = o.colors;
+  const skin = C[REGION.SKIN];
+  const flags = o.flags ?? FEAT.HAIR_SHORT;
+  const hair = flags & FEAT.CAP ? C[REGION.HAT] : C[REGION.HAIR];
+  const long = !!(flags & (FEAT.HAIR_LONG | FEAT.PONYTAIL)) && !(flags & FEAT.CAP);
+  // the trunk with the upper arms: the hips, the elbows, the shoulders sloping to the neck
+  const low = ring([-0.07 * k, 0.155 * wide, 0.12 * wide, 0.01], 0);
+  const mid = ring([0.24 * k, 0.215 * wide, 0.12 * wide, 0], 0.05);
+  const top = ring([0.46 * k, 0.195 * wide, 0.085 * k, 0.005], 0.8);
+  const neck = ring([0.55 * k, 0.05 * k, 0.05 * k, 0], 0.6);
+  band(low, mid, C[REGION.TOP], 0, RING, [0.8, 1]);
+  band(mid, top, C[REGION.TOP]);
+  // (behind, the hair of a woman falls over the collar)
+  band(top, neck, C[REGION.TOP], 0, 3);
+  if (!long) band(top, neck, C[REGION.TOP], 3, 6);
+  // the head: a face in front, hair behind and over it
+  const turn = Math.max(-1, Math.min(1, o.headYaw ?? 0));
+  const h0 = 0.565 * k;
+  const chin = ring([h0, 0.05 * k, 0.06 * k, -0.02 * k], -0.6, turn);
+  const brow = ring([h0 + 0.165 * k, 0.082 * k, 0.1 * k, 0], 0.35, turn);
+  const nape = ring([long ? h0 - 0.13 * k : h0 + 0.02 * k, (long ? 0.1 : 0.06) * k, (long ? 0.12 : 0.07) * k, 0], 0, turn);
+  band(chin, brow, skin, 0, 3, [0.8, 1]);
+  band(nape, brow, hair, 3, 6, [0.85, 1]);
+  const crown = put([...at(0, h0 + 0.245 * k, 0.005), 0, 1, 0], hair);
+  const rim = brow.map((v) => put(v, hair));
+  for (let i = 0; i < RING; i++) g.index(rim[i], crown, rim[(i + 1) % RING]);
+  // the thighs on the seat and the shins down to the deck, one shape for both legs
+  const legs = C[REGION.THIGH];
+  const kn = -0.45 * k;
+  const w0 = 0.17 * wide;
+  const flat = (a, h, b) => [x + a * cy + b * sy, y + h, z - a * sy + b * cy];
+  const face = (P, n, col, shade) => {
+    const nn = [n[0] * cy + n[2] * sy, n[1], -n[0] * sy + n[2] * cy];
+    const q = P.map((v, i) => put([...flat(...v), ...nn], col, shade ? shade[i] : 1));
+    g.index(q[0], q[1], q[2]);
+    g.index(q[0], q[2], q[3]);
+  };
+  const th = hip + 0.06 * k;
+  face([[-w0, th, 0], [w0, th, 0], [w0 * 0.9, th - 0.02, kn], [-w0 * 0.9, th - 0.02, kn]], [0, 1, 0], legs);
+  face([[-w0 * 0.9, 0.02, kn], [-w0 * 0.9, th - 0.02, kn], [w0 * 0.9, th - 0.02, kn], [w0 * 0.9, 0.02, kn]], [0, 0, -1], C[REGION.SHIN], [0.7, 1, 1, 0.7]);
+  for (const s of [-1, 1]) {
+    const P = [[s * w0, hip - 0.08 * k, 0], [s * w0, th, 0], [s * w0 * 0.9, th - 0.02, kn], [s * w0 * 0.9, hip - 0.1 * k, kn]];
+    face(s < 0 ? P : P.reverse(), [s, 0, 0], legs);
+  }
+  // the forearms on the lap
+  for (const s of [-1, 1]) {
+    const P = [[s * 0.21 * wide, hip + 0.2 * k, -0.03], [s * 0.13 * wide, hip + 0.22 * k, -0.06], [s * 0.05 * k, hip + 0.12 * k, -0.3 * k], [s * 0.11 * k, hip + 0.09 * k, -0.31 * k]];
+    face(s < 0 ? P : P.reverse(), [s * 0.5, 0.8, -0.3], C[REGION.FARM]);
+  }
+  if (!blanket) return;
+  // the blanket: from the neck over the back and the arms to the seat, and one over the knees
+  const wrap = [0xffffff, CODE.BLANKET];
+  band(ring([-0.06 * k, 0.29 * k, 0.24 * k, -0.02], 0.2), ring([0.36 * k, 0.26 * k, 0.16 * k, 0], 0.4), wrap, 3, 6);
+  band(ring([0.36 * k, 0.26 * k, 0.16 * k, 0], 0.4), ring([0.53 * k, 0.085 * k, 0.08 * k, 0], 0.8), wrap, 3, 6);
+  face([[-0.24 * k, hip + 0.13 * k, 0.1 * -k], [0.24 * k, hip + 0.13 * k, 0.1 * -k], [0.23 * k, hip + 0.09 * k, kn - 0.04], [-0.23 * k, hip + 0.09 * k, kn - 0.04]], [0, 1, 0], wrap);
+  face([[-0.23 * k, hip - 0.2 * k, kn - 0.04], [-0.23 * k, hip + 0.09 * k, kn - 0.04], [0.23 * k, hip + 0.09 * k, kn - 0.04], [0.23 * k, hip - 0.2 * k, kn - 0.04]], [0, 0, -1], wrap);
+}

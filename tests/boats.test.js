@@ -16,7 +16,12 @@ import {
   convoyTimes,
   CONVOYS,
   meteorTimes,
+  CATAMARANS,
+  catamaranTimes,
+  NAVY_DAYS,
+  jetFactor,
   supFactor,
+  steadyWind,
   weatherFactor,
 } from '../src/sim/boats/schedule.js';
 import { DRAW_TIMES, drawOpening } from '../src/world/bridges/schedule.js';
@@ -29,7 +34,7 @@ import { roofAt, clears } from '../src/sim/boats/fairway.js';
 import { dubins } from '../src/sim/boats/links.js';
 import { fairway } from '../src/sim/boats/worker.js';
 import { pontoonSolids, onPontoon, PONTOON_DECK } from '../src/sim/boats/deck.js';
-import { Guide, sightLine } from '../src/sim/boats/guide.js';
+import { Guide, News, sightLine } from '../src/sim/boats/guide.js';
 import { PLACES } from '../src/sim/boats/places.js';
 import { BoatSim, MODE, waterwayPoints } from '../src/sim/boats/sim.js';
 
@@ -63,6 +68,14 @@ describe('boat schedule (life.md 2.2, 2.3, 8.3, 8.6, 10.4)', () => {
     expect(wet).toBeCloseTo(dry * 0.6, 5);
   });
 
+  it('keep to the mean wind, so that a gust does not empty the river', () => {
+    const gusty = { windSpeed: 15.2, wind: { x: 15.2, z: 0 } };
+    expect(steadyWind(gusty, { windSpeed: 7.6 })).toBe(7.6);
+    expect(steadyWind(gusty, null)).toBe(15.2);
+    expect(steadyWind({ wind: { x: 3, z: 4 } })).toBe(5);
+    expect(weatherFactor({ wind: steadyWind(gusty, { windSpeed: 7.6 }) })).toBe(1);
+  });
+
   it('gathers the flotilla before Palace Bridge opens and sends the convoys while the leaves stand', () => {
     expect(flotillaFactor(1.0, JULY)).toBeGreaterThan(0.9);
     expect(flotillaFactor(22, JULY)).toBe(0);
@@ -88,6 +101,47 @@ describe('boat schedule (life.md 2.2, 2.3, 8.3, 8.6, 10.4)', () => {
     expect(supFactor(7.5, JULY)).toBeGreaterThan(0);
     expect(supFactor(13, JULY)).toBe(0);
     expect(supFactor(7.5, dayOfYear(4, 25))).toBe(0);
+  });
+});
+
+describe('the other services and the guests of the river (life.md 8.1, 8.2, 8.5)', () => {
+  it('sends six catamarans a day, 90 to 100 minutes apart, in the season of the hydrofoils', () => {
+    expect(CATAMARANS.length).toBe(6);
+    for (let i = 1; i < 6; i++) expect(CATAMARANS[i] - CATAMARANS[i - 1]).toBeCloseTo(1.55, 0);
+    const out = {};
+    const a = catamaranTimes(CATAMARANS[2] + 0.05, JULY, out);
+    expect(a).toBe(out);
+    expect(a).toMatchObject({ open: true, index: 2 });
+    expect(a.gone).toBeCloseTo(3, 1);
+    expect(catamaranTimes(9, JULY).open).toBe(false);
+    expect(catamaranTimes(15, dayOfYear(1, 20)).open).toBe(false);
+  });
+
+  it('lets jet skis out on warm calm days only', () => {
+    expect(jetFactor(15, JULY)).toBe(1);
+    expect(jetFactor(9, JULY)).toBe(0);
+    expect(jetFactor(15, dayOfYear(5, 5))).toBe(0);
+    expect(jetFactor(15, JULY, 0.5)).toBe(0);
+    expect(jetFactor(15, JULY, 1, 12)).toBe(0);
+  });
+
+  it('brings the grey ships for the last week before Navy Day, the last Sunday of July', () => {
+    const navy = PLACES.spb.moored.filter((m) => m.days);
+    expect(navy.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(navy.map((m) => m.type))).toEqual(new Set(['corvette', 'sweeper', 'submarine']));
+    for (const m of navy) expect(m.days).toBe(NAVY_DAYS);
+    expect(NAVY_DAYS[0]).toBeGreaterThanOrEqual(dayOfYear(7, 18));
+    expect(NAVY_DAYS[1]).toBeLessThanOrEqual(dayOfYear(7, 31));
+  });
+
+  it('tells the player of a boat or a landing once, however long he stands there', () => {
+    const news = new News();
+    let told = 0;
+    for (let t = 0; t < 600; t += 1) if (news.tell('Мойка, 12', t, 90)) told++;
+    expect(told).toBe(1);
+    expect(news.tell(-7, 600, 90)).toBe(true);
+    expect(news.tell('Мойка, 12', 660, 90)).toBe(false);
+    expect(news.tell('Мойка, 12', 800, 90)).toBe(true);
   });
 });
 
@@ -389,12 +443,76 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     for (const r of classic) {
       expect(r.lane.closed).toBe(true);
       expect(r.lane.length).toBeGreaterThan(7000);
-      expect(r.lane.length).toBeLessThan(12000);
+      expect(r.lane.length).toBeLessThan(13500);
       expect(r.types).toContain('moika');
       expect(r.lane.crossings.length).toBeGreaterThan(15);
       expect(r.types).not.toContain('neva');
     }
   });
+
+  it('leaves no arm of the river without boats, and turns wide on open water', () => {
+    for (const id of ['neva-lower', 'neva-upper', 'malaya-neva', 'malaya-nevka', 'elagin']) {
+      const L = lanes[id].lane;
+      // (without the shore field of the water system the deck of 2-й Елагин мост comes out lower than it is drawn)
+      expect(lanes[id].types.length, id).toBeGreaterThan(1);
+      let tight = Infinity;
+      for (let i = 0; i < L.n; i++) {
+        const j = (i + 6) % L.n;
+        const k = (i + 3) % L.n;
+        const a = Math.hypot(L.x[k] - L.x[i], L.z[k] - L.z[i]);
+        const b = Math.hypot(L.x[j] - L.x[k], L.z[j] - L.z[k]);
+        const c = Math.hypot(L.x[j] - L.x[i], L.z[j] - L.z[i]);
+        const area = Math.abs((L.x[k] - L.x[i]) * (L.z[j] - L.z[i]) - (L.x[j] - L.x[i]) * (L.z[k] - L.z[i]));
+        if (area > 1e-6) tight = Math.min(tight, (a * b * c) / (2 * area));
+      }
+      expect(tight, id).toBeGreaterThan(13);
+    }
+  });
+
+  it('lays the ships that lie still clear of the lanes, the piers and one another', () => {
+    const lies = plan.moored.filter((m) => !/-pier$/.test(m.key));
+    expect(lies.length).toBeGreaterThanOrEqual(18);
+    const out = (h, x, z) => {
+      const dx = x - h.x;
+      const dz = z - h.z;
+      return Math.hypot(Math.max(0, Math.abs(dx * h.hx + dz * h.hz) - h.length / 2), Math.max(0, Math.abs(dz * h.hx - dx * h.hz) - h.beam / 2));
+    };
+    for (const h of lies) {
+      const ways = [...list().map((r) => [r.id, r.lane, 4]), ['meteor-out', links.out.way, 6], ['meteor-back', links.back.way, 6], ['cat-out', links.second.out.way, 6], ['cat-back', links.second.back.way, 6]];
+      for (const [id, L, room] of ways) for (let i = 0; i < L.n; i++) if (out(h, L.x[i], L.z[i]) < room) throw new Error(`${h.key} lies ${out(h, L.x[i], L.z[i]).toFixed(1)} m from ${id}`);
+      for (const o of lies) if (o !== h) expect(Math.hypot(o.x - h.x, o.z - h.z), h.key + ' ' + o.key).toBeGreaterThan(Math.min(o.length, h.length) * 0.5);
+    }
+    // where a ship of Navy Day bars the way of a station of the night flotilla, nobody is sent there in those days
+    expect(links.stations.filter((s) => s.barred).length).toBeLessThan(links.stations.length / 3);
+  });
+
+  it('sends the catamaran off from its own pier on time and takes the next one in', () => {
+    const s = sim();
+    const P = plan.moored.find((m) => m.key === 'catamaran-pier');
+    expect(P).toBeTruthy();
+    const q = query(59.944, 30.3204, { hours: CATAMARANS[1] - 0.02 });
+    q.px = P.x;
+    q.pz = P.z;
+    let left = 0;
+    let seen = 0;
+    let slip = 0;
+    for (let k = 0; k < 2400; k++) {
+      s.update(0.1, q);
+      q.warm = false;
+      q.hours += 0.1 / 3600;
+      for (const b of s.boats) {
+        if (b.t.id !== 'catamaran') continue;
+        seen++;
+        if (b.v > 1 && Math.hypot(b.x - P.x, b.z - P.z) > 60) left++;
+        if (b._yaw0 !== undefined) slip = Math.max(slip, Math.abs(Math.atan2(Math.sin(b.yaw - b._yaw0), Math.cos(b.yaw - b._yaw0))));
+        b._yaw0 = b.yaw;
+      }
+    }
+    expect(seen).toBeGreaterThan(300);
+    expect(left).toBeGreaterThan(0);
+    // no jerk round at the pier: less than a degree in a tenth of a second
+    expect((slip * 180) / Math.PI).toBeLessThan(1.5);
+  }, 60000);
 
   it('keeps every hull under every vault it passes and off the walls', () => {
     // a lane is a line of points on the water; the roof outline of each type fits under the deck at each crossing

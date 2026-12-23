@@ -69,6 +69,17 @@ export function hourFactor(hours) {
 }
 
 /**
+ * The wind that decides whether boats go out: the mean of the weather, not `env.windSpeed`, which carries the gusts
+ * (up to twice the mean for half a minute at a time) and would empty the Neva at every one of them.
+ * @param {{windSpeed?: number, wind?: {x: number, z: number}}} env @param {{windSpeed?: number}|null} [weather]
+ */
+export function steadyWind(env, weather) {
+  if (weather && Number.isFinite(weather.windSpeed)) return weather.windSpeed;
+  if (Number.isFinite(env.windSpeed)) return env.windSpeed;
+  return env.wind ? Math.hypot(env.wind.x || 0, env.wind.z || 0) : 0;
+}
+
+/**
  * Weather factor (life.md 2.4) from the environment: rain 0..1 (0.3 drizzle, 0.6 rain, 0.9 shower), wind m/s,
  * fog density (0..1 visibility loss).
  * @param {{rain?: number, wind?: number, fog?: number, sun?: number}} w
@@ -172,18 +183,53 @@ function smooth(x) {
 /**
  * The hydrofoils at the pier of the Palace Embankment: one leaves every 30 minutes 10:00-17:30, one comes back
  * between two departures (life.md 8.2).
- * @param {number} hours @param {number} doy
+ * @param {number} hours @param {number} doy @param {Object} [out] where to write it
  * @returns {{open: boolean, index: number, gone: number, toGo: number, inbound: boolean}} minutes since the last and
  *   to the next departure
  */
-export function meteorTimes(hours, doy) {
+export function meteorTimes(hours, doy, out = {}) {
   const h = ((hours % 24) + 24) % 24;
   const m = (h - 10) * 60;
   const open = inSeason('meteor', doy) && m > -16 && m < 8 * 60;
   const index = Math.floor(m / 30);
   const gone = m - index * 30;
   const leaves = index >= 0 && index <= 15;
-  return { open, index, gone: leaves ? gone : 99, toGo: index < 15 ? 30 - gone : 99, inbound: open && index >= 1 && gone > 7 && gone < 16 };
+  out.open = open;
+  out.index = index;
+  out.gone = leaves ? gone : 99;
+  out.toGo = index < 15 ? 30 - gone : 99;
+  out.inbound = open && index >= 1 && gone > 7 && gone < 16;
+  return out;
+}
+
+/** Catamarans to Kronstadt from the Palace Embankment (life.md 8.2), hours of the departures. */
+export const CATAMARANS = Object.freeze([10 + 10 / 60, 11 + 40 / 60, 13 + 10 / 60, 14.75, 16 + 10 / 60, 17 + 40 / 60]);
+
+/**
+ * The catamarans at their pier, as `meteorTimes`: aboard for a quarter of an hour before each departure, and the one that
+ * comes back from its hour at sea lies down about twenty minutes before the next.
+ * @param {number} hours @param {number} doy @param {Object} [out]
+ */
+export function catamaranTimes(hours, doy, out = {}) {
+  const h = ((hours % 24) + 24) % 24;
+  let index = -1;
+  for (let i = 0; i < CATAMARANS.length; i++) if (h >= CATAMARANS[i]) index = i;
+  out.open = inSeason('meteor', doy) && h > 9.9 && h < 18.4;
+  out.index = index;
+  out.gone = index >= 0 ? (h - CATAMARANS[index]) * 60 : 99;
+  out.toGo = index < CATAMARANS.length - 1 ? (CATAMARANS[index + 1] - h) * 60 : 99;
+  out.inbound = out.open && index >= 0 && out.toGo > 17 && out.toGo < 30;
+  return out;
+}
+
+/** Navy Day, the last Sunday of July (life.md 8.5): the grey ships lie in the Neva through the week before it. */
+export const NAVY_DAYS = Object.freeze([dayOfYear(7, 20), dayOfYear(7, 26)]);
+
+/** Groups of jet skis on the open river (life.md 8.1): the warm months, by day, in good weather. 0..1 */
+export function jetFactor(hours, doy, weather = 1, wind = 0) {
+  const m = monthOf(doy);
+  if (m < 6 || m > 8 || weather < 0.85 || wind > 10) return 0;
+  return hours >= 11.5 && hours < 21.5 ? 1 : 0;
 }
 
 /** Paddle boards on the canals: tours of 5-10 in the early morning of the warm months (life.md 8.3). */

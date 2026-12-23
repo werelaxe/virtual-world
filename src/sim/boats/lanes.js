@@ -78,6 +78,10 @@ export function fairwayInput(net, places, toWorld, o = {}) {
     const w = toWorld(places.meteor.pier[0], places.meteor.pier[1]);
     moored.push({ type: TYPES.meteor, x: w.x, z: w.z, label: 'Метеор', water: places.meteor.water, key: 'meteor-pier', gap: places.meteor.gap });
   }
+  if (places.catamaran) {
+    const w = toWorld(places.catamaran.pier[0], places.catamaran.pier[1]);
+    moored.push({ type: TYPES.catamaran, x: w.x, z: w.z, label: 'Катамаран в Кронштадт', water: places.catamaran.water, key: 'catamaran-pier', gap: places.catamaran.gap });
+  }
   for (const m of places.moored || []) {
     const t = TYPES[m.type];
     if (!t) continue;

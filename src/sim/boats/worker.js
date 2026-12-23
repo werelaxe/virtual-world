@@ -55,8 +55,10 @@ export async function fairway(a) {
     lanes,
     stations: plan.stations,
     pier: plan.moored.find((m) => m.key === 'meteor-pier') || null,
+    pier2: plan.moored.find((m) => m.key === 'catamaran-pier') || null,
     isWater: (x, z) => F.water.at(x, z),
     bridges: F.bridges.values(),
+    guests: plan.moored.filter((m) => m.days),
   });
   const t3 = performance.now();
   return { plan, links, failed, tiles, ms: [t1 - t0, t2 - t1, t3 - t2].map(Math.round) };

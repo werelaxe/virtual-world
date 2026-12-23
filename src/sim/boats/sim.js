@@ -22,7 +22,7 @@
  */
 import { TYPES, WATER, waterClass, CANAL_LIVERIES, BOAT_NAMES, NAMES_METEOR, NAMES_CARGO } from './types.js';
 import { Rng, hashFloat } from '../../core/rng.js';
-import { boatsPerKm, flotillaFactor, flotillaHours, occupancy, inSeason, meteorTimes, supFactor, CONVOYS, convoyTimes, hourFactor } from './schedule.js';
+import { boatsPerKm, flotillaFactor, flotillaHours, occupancy, inSeason, meteorTimes, catamaranTimes, jetFactor, supFactor, CONVOYS, convoyTimes, hourFactor } from './schedule.js';
 import { drawOpening, drawSpan } from '../../world/bridges/schedule.js';
 import { wakeExtent, wakeLevel } from '../../world/water/wakeSpan.js';
 import { laneOf } from './links.js';
@@ -56,6 +56,7 @@ const SIDE = [-1, 0.92, -0.8, 1, 0, 1, 0.5, 1, 0.8, 0.72, 1, 0.12];
 const _p = { x: 0, z: 0, hx: 0, hz: 0 };
 const _a = { x: 0, z: 0, hx: 0, hz: 0 };
 const _b = { x: 0, z: 0, hx: 0, hz: 0 };
+const _c = { x: 0, z: 0, hx: 0, hz: 0 };
 
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -80,7 +81,7 @@ export class BoatSim {
    * @param {Object} [o.links] stations of the flotilla and the pier of the hydrofoils (links.js buildLinks)
    * @param {{name: Uint8Array|number[], names: string[], x: Float32Array, z: Float32Array, river: boolean[]}} [o.km]
    *   a point for every 25 m of every waterway (for the number of boats per km)
-   * @param {{heightAt?: Function, addWake?: Function, isWater?: Function}} [o.water]
+   * @param {{heightAt?: Function, addWake?: Function, wakeTrail?: Function, wakeReach?: Function, isWater?: Function}} [o.water]
    * @param {number} [o.seed]
    */
   constructor(o) {
@@ -89,6 +90,17 @@ export class BoatSim {
     this.landings = o.landings || [];
     this.calls = o.calls || {};
     this.water = o.water || {};
+    /** the boat whose waves are drawn just now, and the point of its way `d` metres behind its bow (water/kelvin.js) */
+    this._trailing = null;
+    this._behind = (d, out) => {
+      const b = this._trailing;
+      const s = b.s + b.t.length * 0.46 - d;
+      if (!b.lane.closed && !b.back && s < 0) return false;
+      this._at(b, s, _c);
+      out.x = _c.x;
+      out.z = _c.z;
+      return true;
+    };
     this.km = o.km || null;
     this.rng = new Rng(o.seed ?? 1);
     this.seed = o.seed ?? 1;
@@ -108,7 +120,7 @@ export class BoatSim {
     this._kmAt = { x: 1e9, z: 1e9, r: 0 };
     this._spawnT = 0;
     this._raftT = 20;
-    this._meteorAt = -1;
+    this._jetT = 25;
     this.landings.forEach((l) => {
       l.reserved = 0;
       l.kept = 0;
@@ -155,7 +167,8 @@ export class BoatSim {
   _links(links) {
     this.stations = [];
     this.leaving = [];
-    this.pier = this.pierOut = this.pierIn = null;
+    /** the services with a pier of their own: hydrofoils, catamarans */
+    this.ferries = [];
     if (!links) return;
     for (const id in links.zones || {}) if (this.lanes[id]) this.lanes[id].lane.zones = links.zones[id];
     if (this.lanes.neva) {
@@ -168,10 +181,20 @@ export class BoatSim {
       this.stations.sort((a, b) => a.rank - b.rank || hashFloat(a.k, 3) - hashFloat(b.k, 3));
       this.leaving = this.stations.slice().sort((a, b) => b.rank - a.rank || a.aside - b.aside);
     }
-    if (links.pier && links.out && this.lanes.meteor) {
-      this.pier = links.pier;
-      this.pierOut = { lane: laneOf(links.out.way), to: this.lanes.meteor, at: links.out.at };
-      if (links.back && this.lanes['meteor-back']) this.pierIn = { lane: laneOf(links.back.way), from: this.lanes['meteor-back'], at: links.back.at };
+    const out = this.lanes.meteor;
+    const back = this.lanes['meteor-back'];
+    for (const [t, times, l] of [[TYPES.meteor, meteorTimes, links], [TYPES.catamaran, catamaranTimes, links.second]]) {
+      if (!out || !l || !l.pier || !l.out) continue;
+      this.ferries.push({
+        t,
+        times,
+        now: {},
+        pier: l.pier,
+        out: { lane: laneOf(l.out.way), to: out, at: l.out.at },
+        in: l.back && back ? { lane: laneOf(l.back.way), from: back, at: l.back.at } : null,
+        left: -1,
+        came: -1,
+      });
     }
   }
 
@@ -199,7 +222,7 @@ export class BoatSim {
     this._flotilla(dt, q);
     if (q.warm) this._warm(q);
     this._populate(dt, q);
-    this._meteors(dt, q);
+    for (const f of this.ferries) this._ferry(f, q);
     this._rafts(dt, q);
     if (dt > 0) {
       // long steps in slices, so that nobody jumps
@@ -258,9 +281,11 @@ export class BoatSim {
     }
     const sup = supFactor(q.hours, q.doy) * density;
     this.supWanted = sup > 0 && (q.wind || 0) < 7 && (q.weather ?? 1) > 0.7 ? Math.round(sup * 2) : 0;
+    this.jetsWanted = density > 0 ? jetFactor(q.hours, q.doy, q.weather ?? 1, q.wind || 0) * Math.min(1, density) : 0;
     this.sups = 0;
+    this.jets = 0;
     for (const b of this.boats) {
-      if (b.sup) this.sups++;
+      if (b.sup) b.t.sup ? this.sups++ : this.jets++;
       if (b.dead || b.extra || (b.mode !== MODE.RUN && b.mode !== MODE.MOORED)) continue;
       const w = b.lane.nameAt(b.s);
       b.on = w;
@@ -306,7 +331,7 @@ export class BoatSim {
         b.dead = true;
         continue;
       }
-      if (b.sup ? !this.supWanted : false) b.leave = true;
+      if (b.sup && !(b.t.sup ? this.supWanted : this.jetsWanted)) b.leave = true;
       if ((b.leave || (b.mode === MODE.RUN && b.wait > 240)) && (this._hidden(b.x, b.z, q, d) || (d > 700 && (q.hours < 5 || q.hours > 23)))) b.dead = true;
     }
     if (this._spawnT > 0) return;
@@ -336,6 +361,8 @@ export class BoatSim {
       }
     }
     if (this.sups < this.supWanted && this.supWanted) this._supGroup(q);
+    this._jetT -= dt > 0 ? 0.7 : 0;
+    if (this.jetsWanted && !this.jets && this._jetT <= 0) this._jetGroup(q);
   }
 
   /** Is a place out of the player's sight? Far off, behind, or with houses between. */
@@ -426,6 +453,8 @@ export class BoatSim {
     for (const g of passes) this._take(b, g);
     b.v = b.vt = opts.v ?? this._cruise(b) * 0.9;
     this._claim(b, 1e9);
+    // it is under way already: free water as far as its first look ahead (without it, it would start from rest)
+    b.room = this._freeAhead(b, b.v * LOOK * 1.5);
     this._add(b);
     if (b.r && !b.extra && this.rng.next() < 0.6) this._nextCall(b, false);
     return b;
@@ -442,9 +471,9 @@ export class BoatSim {
     return {
       id, t, r, lane, s, look, occ,
       v: 0, vt: 0, room: 0, next: rng.next() * LOOK, x: 0, y: -2.6, z: 0, hx: 1, hz: 0, yaw: 0, pitch: 0, roll: 0, lift: 0, turn: 0,
-      mode: MODE.RUN, call: null, slide: 0, timer: 0, wait: 0, over: 0,
+      mode: MODE.RUN, call: null, ease: null, ferry: null, slide: 0, timer: 0, wait: 0, over: 0,
       // slow boats keep right of the lane, fast ones left (rivers only)
-      side: t.foils ? 0 : clamp((TYPES.launch.speed[2] - t.speed[2]) * 0.12 + rng.range(-0.55, 0.55), -1, 1),
+      side: t.ferry ? 0 : clamp((TYPES.launch.speed[2] - t.speed[2]) * 0.12 + rng.range(-0.55, 0.55), -1, 1),
       pace: rng.range(0.9, 1.06),
       passes: [], asked: null, link: null, station: null, convoy: null,
       hull: new Float32Array(2 * count), count,
@@ -518,7 +547,8 @@ export class BoatSim {
     const e = b.back;
     if (e) {
       const o = L.delta(e.at, s);
-      if (o < 0 && o > -60) return e.lane.at(e.lane.wrap(e.s + o), 0, out);
+      // (the place it has taken abreast of the new way since then fades out along the old one, or the stern would jump)
+      if (o < 0 && o > -60) return e.lane.at(e.lane.wrap(e.s + o), b.side * L.value(L.spread, e.at) * smooth(1 + o / 60) * (L === this._nevaLane ? this.loose : 1), out);
     }
     const k = b.link ? 0 : b.side * L.value(L.spread, s) * (L === this._nevaLane ? this.loose : 1);
     L.at(s, k, out);
@@ -550,9 +580,9 @@ export class BoatSim {
     let x = _p.x;
     let z = _p.z;
     // (the middle stays on the way: the survey saw it fit under the vaults there)
-    if (b.lane.closed || ((b.back || b.s > h) && (b.joint || b.s < b.lane.length - h))) {
+    if (b.lane.closed || ((b.back || b.ease || b.s > h) && (b.joint || b.s < b.lane.length - h))) {
       this._at(b, b.s + h, _a);
-      this._at(b, b.s - h, _b);
+      this._at(b, b.ease ? Math.max(0, b.s - h) : b.s - h, _b);
       hx = _a.x - _b.x;
       hz = _a.z - _b.z;
       const l = Math.hypot(hx, hz) || 1;
@@ -586,6 +616,18 @@ export class BoatSim {
       off = Math.min(off, 1.5);
       x += c.hz * off;
       z -= c.hx * off;
+    }
+    if (b.ease) {
+      const w = b.ferry && b.lane === b.ferry.out.lane ? 1 - smooth(b.s / 60) : 0;
+      if (w > 0) {
+        const co = Math.cos(b.ease.a * w);
+        const si = Math.sin(b.ease.a * w);
+        x += b.ease.x * w;
+        z += b.ease.z * w;
+        const u = hx;
+        hx = u * co - hz * si;
+        hz = u * si + hz * co;
+      } else b.ease = null;
     }
     b.x = x;
     b.z = z;
@@ -744,11 +786,11 @@ export class BoatSim {
   _cruise(b) {
     const L = b.lane;
     const i = L.index(b.s);
-    if (b.sup) return 1.25 * b.pace;
+    if (b.t.sup) return 1.25 * b.pace;
     const c = b.link ? WATER.RIVER : waterClass(L.half[i] * 2);
     let v = b.t.speed[c] || b.t.speed[2];
-    if (b.link) v = Math.min(v, b.t.foils ? 5 : 2.6);
-    else if (b.t.foils && b.joint && b.side) {
+    if (b.link) v = Math.min(v, b.t.ferry ? 5 : 2.6);
+    else if (b.t.ferry && b.joint && b.side) {
       // (somebody alongside kept it from drawing over to the middle, where the other way begins: it eases off)
       const d = L.delta(b.s, b.joint.s);
       if (d > 0) v = Math.min(v, Math.max(0.6, ((d - 8) * 0.02) / Math.abs(b.side)));
@@ -932,7 +974,7 @@ export class BoatSim {
     b.way += go;
     if (go > 0) {
       b.s = L.wrap(b.s + go);
-      if (b.t.foils && !b.link) {
+      if (b.t.ferry && !b.link) {
         // the ways to and from the pier join the middle of the river: it draws over to its own side after the one
         // and back in good time before the other
         const want = b.joint && L.delta(b.s, b.joint.s) < 800 ? 0 : RIGHT;
@@ -977,7 +1019,7 @@ export class BoatSim {
       stop = Math.min(stop, to);
     }
     const cruise = this._cruise(b);
-    const look = Math.min(b.t.foils ? 380 : 170, (cruise * cruise) / (2 * br) + cruise * 1.6 + 5);
+    const look = Math.min(b.t.ferry ? 380 : 170, (cruise * cruise) / (2 * br) + cruise * 1.6 + 5);
     let free = this._freeAhead(b, look);
     // a boat behind another keeps its distance under way
     if (free < look && b.by && b.by.v > 0.4 && b.by.mode === MODE.RUN) free = Math.max(0, free - 1.1 * b.v);
@@ -1009,6 +1051,9 @@ export class BoatSim {
         b.off = b.look.occupancy * this.rng.range(0.4, 0.95);
         b.for = 0;
         this.stats.calls++;
+        // alongside it is out of everybody's way: it does not keep the narrows shut while people get on and off
+        for (const g of b.passes) this._drop(g);
+        b.passes.length = 0;
       }
       this._claim(b, 0);
     }
@@ -1038,6 +1083,10 @@ export class BoatSim {
     }
     if (b.timer <= 0 && !(this.q.hours >= 23 && !b.ridden && b.for < 600)) {
       if (!this._departFree(b)) return;
+      if (!this._askAgain(b, dt)) {
+        b.wait += dt;
+        return;
+      }
       b.occ = b.look.occupancy = b.crowd || b.occ;
       b.crowd = 0;
       c.done = true;
@@ -1046,7 +1095,18 @@ export class BoatSim {
     }
   }
 
-  /** Nobody is coming down the lane beside the boat that is about to leave. */
+  /** A boat that lies inside a gate asks for it again before it leaves. */
+  _askAgain(b, dt) {
+    const L = b.lane;
+    const half = b.t.length / 2;
+    for (const g of L.gates) {
+      if (b.passes.includes(g) || L.delta(g.s0 - HOLD, b.s + half) < 0 || L.delta(b.s - half, g.s1) < 0) continue;
+      if (!this._ask(b, g, dt)) return false;
+    }
+    return true;
+  }
+
+  /** Nobody is coming down the lane, or going past, beside the boat that is about to leave. */
   _departFree(b) {
     for (const o of this.boats) {
       if (o === b || o.dead || o.mode !== MODE.RUN || o.v < 0.4) continue;
@@ -1054,8 +1114,9 @@ export class BoatSim {
       const dz = o.z - b.z;
       const d = Math.hypot(dx, dz);
       if (d > b.t.length + 26) continue;
-      const behind = dx * b.hx + dz * b.hz < 0;
-      if (behind && o.hx * b.hx + o.hz * b.hz > 0.5) return false;
+      // (or abreast of it still: the hull that swings out would meet its side)
+      const clear = dx * b.hx + dz * b.hz > (b.t.length + o.t.length) / 2 + 2;
+      if (!clear && o.hx * b.hx + o.hz * b.hz > 0.5) return false;
     }
     return true;
   }
@@ -1153,7 +1214,7 @@ export class BoatSim {
 
   /** Can a boat call at a landing of a kind? */
   _fitsCall(t, l) {
-    if (t.sup || t.id === 'tug' || t.id === 'cargo' || t.id === 'meteor') return false;
+    if (t.sup || t.moored || SERVICE.has(t.id)) return false;
     return l.type === 'pontoonS' ? t.length <= 21.5 : true;
   }
 
@@ -1410,33 +1471,56 @@ export class BoatSim {
     }
   }
 
+  /**
+   * Three to six jet skis in a loose string over the open river, one group in a while (life.md 8.1). They come in from the
+   * rim or from behind something, and are gone the same way.
+   */
+  _jetGroup(q) {
+    const t = TYPES.jetski;
+    const rs = this.routes.filter((r) => JETS_ON.includes(r.id));
+    if (!t || !rs.length) return;
+    const n = this.rng.int(3, 6);
+    const group = this.nextId;
+    let r = null;
+    for (let k = 0; k < 16 && !r; k++) {
+      const p = this.rng.pick(rs);
+      const L = p.lane;
+      const i = this.rng.int(0, L.n - 1);
+      const d = Math.hypot(L.x[i] - q.px, L.z[i] - q.pz);
+      if (d > q.radius || L.half[i] * 2 < 110 || !this._hidden(L.x[i], L.z[i], q, d)) continue;
+      const lead = this._place(t, p, L, i * L.step, q, { sup: group, extra: false, side: this.rng.range(-0.6, 0.6) });
+      if (!lead) continue;
+      r = p;
+      for (let m = 1; m < n; m++) this._place(t, p, L, lead.s - m * this.rng.range(9, 14), q, { sup: group, extra: false, pace: lead.pace, side: clamp(lead.side + (m & 1 ? 0.45 : -0.35), -1, 1) });
+    }
+    this._jetT = r ? this.rng.range(90, 260) : 5;
+  }
+
   /* ------------------------------------------------------------------------------- the night flotilla */
 
   /** Excursion ships gather before Palace Bridge, hold station while the convoy passes, and go home. */
   _flotilla(dt, q) {
     if (!this.stations.length) return;
     const f = flotillaFactor(q.hours, q.doy) * Math.min(1.25, q.density ?? 1);
-    const L0 = f > 0 || this.stations.some((s) => s.boat) ? 0 : 1;
+    let n = 0;
+    let near = false;
+    for (const st of this.stations) {
+      if (st.boat) n++;
+      if (Math.hypot(st.x - q.px, st.z - q.pz) < q.radius) near = true;
+    }
+    const L0 = f > 0 || n ? 0 : 1;
     this.loose = q.warm ? L0 : clamp(this.loose + clamp(L0 - this.loose, -dt / 40, dt / 40), 0, 1);
     const h = flotillaHours(q.hours);
     const want = Math.round(f * this.stations.length);
-    let n = 0;
-    for (const st of this.stations) if (st.boat) n++;
-    const near = this.stations.some((s) => Math.hypot(s.x - q.px, s.z - q.pz) < q.radius);
     if (!near) {
       if (n) for (const b of this.boats) if (b.station && !b.ridden) b.dead = true;
       return;
     }
     const neva = this.lanes.neva;
-    const pick = (st) => {
-      const u = hashFloat(st.k, 21);
-      const t = st.rank === 0 || u < 0.72 ? (u < 0.3 ? 'fontanka' : 'neva') : 'banquet';
-      return TYPES[t];
-    };
     if (q.warm) {
       for (const st of this.stations) {
         if (n >= want) break;
-        if (st.boat || !st.link) continue;
+        if (st.boat || !st.link || barred(st, q.doy)) continue;
         const b = this._make(pick(st), neva, st.link, st.link.length, q);
         this._pose(b);
         if (!this._clear(b, 0)) continue;
@@ -1453,7 +1537,7 @@ export class BoatSim {
     if (n < want && h < 0) {
       // the next one sets out for its place
       for (const st of this.stations) {
-        if (st.boat || !st.link) continue;
+        if (st.boat || !st.link || barred(st, q.doy)) continue;
         const t = pick(st);
         if (!neva.types.includes(t.id) && t.id !== 'banquet') continue;
         // up the river lane, as far back as it is out of sight
@@ -1736,15 +1820,19 @@ export class BoatSim {
 
   /* ----------------------------------------------------------------------------------- the hydrofoils */
 
-  /** Every half hour one leaves the pier for Peterhof, and one comes back between (life.md 8.2). */
-  _meteors(dt, q) {
-    if (!this.pierOut) return;
-    const t = TYPES.meteor;
-    const near = Math.hypot(this.pier.x - q.px, this.pier.z - q.pz) < q.radius * 1.4 || this._nearLane(this.pierOut.to.lane, q, q.radius);
-    const T = meteorTimes(q.hours, q.doy);
+  /**
+   * A hydrofoil leaves its pier for Peterhof every half hour, a catamaran for Kronstadt six times a day, and one comes back
+   * between (life.md 8.2).
+   */
+  _ferry(F, q) {
+    const t = F.t;
+    const pier = F.pier;
+    const near = Math.hypot(pier.x - q.px, pier.z - q.pz) < q.radius * 1.4 || this._nearLane(F.out.to.lane, q, q.radius);
+    const T = F.times(q.hours, q.doy, F.now);
     let lies = null;
     let comes = false;
     for (const b of this.boats) {
+      if (b.t !== t) continue;
       if (b.atPier) lies = b;
       if (b.inbound) comes = true;
     }
@@ -1758,13 +1846,13 @@ export class BoatSim {
     }
     // at the pier: people going aboard
     if (!lies && !comes && T.toGo < 14 && T.toGo > 0.4) {
-      const d = Math.hypot(this.pier.x - q.px, this.pier.z - q.pz);
-      if (q.warm || this._hidden(this.pier.x, this.pier.z, q, d) || d > q.radius) {
-        const b = this._make(t, this.pierOut.to, this.pierOut.lane, 0, q);
+      const d = Math.hypot(pier.x - q.px, pier.z - q.pz);
+      if (q.warm || this._hidden(pier.x, pier.z, q, d) || d > q.radius) {
+        const b = this._make(t, F.out.to, F.out.lane, 0, q);
         b.mode = MODE.STATION;
         b.atPier = true;
         b.extra = true;
-        this._ready(b);
+        this._ready(b, F);
         if (this._clear(b, 0)) {
           this._claim(b, 0);
           this._add(b);
@@ -1773,29 +1861,29 @@ export class BoatSim {
     }
     if (lies) {
       // (one that came in lies ready to go out again)
-      if (!lies.joint) this._ready(lies);
+      if (!lies.joint) this._ready(lies, F);
       lies.look.occupancy = lies.occ = clamp(1 - T.toGo / 14, 0.1, 0.95);
-      if (T.gone < 1.2 && this._meteorAt !== T.index) {
-        this._meteorAt = T.index;
+      if (T.gone < 1.2 && F.left !== T.index) {
+        F.left = T.index;
         lies.mode = MODE.RUN;
         lies.atPier = false;
         lies.horn = 1;
       }
     }
     // the one that comes back
-    if (T.inbound && this._meteorIn !== T.index && this.pierIn && !lies && !comes) {
-      const L = this.pierIn.from.lane;
-      for (let s = t.length + 2; s < this.pierIn.at - 300; s += 60) {
+    if (T.inbound && F.came !== T.index && F.in && !lies && !comes) {
+      const L = F.in.from.lane;
+      for (let s = t.length + 2; s < F.in.at - 300; s += 60) {
         L.at(s, 0, _p);
         const x = _p.x;
         const z = _p.z;
         const d = Math.hypot(x - q.px, z - q.pz);
         if (d < q.radius * 0.8 && !this._hidden(x, z, q, d)) break;
         if (d > q.radius * 1.4) continue;
-        const b = this._place(t, this.pierIn.from, L, s, q, { extra: true, inbound: true, side: RIGHT });
+        const b = this._place(t, F.in.from, L, s, q, { extra: true, inbound: true, side: RIGHT });
         if (b) {
-          this._meteorIn = T.index;
-          b.joint = { s: this.pierIn.at, lane: this.pierIn.lane, at: 0, link: { pier: true } };
+          F.came = T.index;
+          b.joint = { s: F.in.at, lane: F.in.lane, at: 0, link: { pier: true } };
         }
         break;
       }
@@ -1807,13 +1895,25 @@ export class BoatSim {
   }
 
   /** At the pier, bows to the way out. */
-  _ready(b) {
-    b.lane = this.pierOut.lane;
+  _ready(b, F) {
+    const { x, z, hx, hz } = b;
+    b.ferry = F;
+    b.lane = F.out.lane;
     b.s = 0;
     b.back = null;
+    b.ease = null;
     b.link = { exit: true };
-    b.joint = { s: b.lane.length, lane: this.pierOut.to.lane, at: this.pierOut.at, route: this.pierOut.to, link: null };
-    b.r = this.pierOut.to;
+    b.joint = { s: b.lane.length, lane: F.out.to.lane, at: F.out.at, route: F.out.to, link: null };
+    b.r = F.out.to;
+    this._pose(b);
+    // one that has just come in lies as it came to rest; it takes the line of the way out as it leaves
+    const came = Math.hypot(x - b.x, z - b.z) < 12 && hx * b.hx + hz * b.hz > 0.9;
+    const r = came ? { x, z, hx, hz } : { x: b.x, z: b.z, hx: b.hx, hz: b.hz };
+    b.ease = { x: 0, z: 0, a: 0 };
+    this._pose(b);
+    b.ease.x = r.x - b.x;
+    b.ease.z = r.z - b.z;
+    b.ease.a = Math.atan2(b.hx * r.hz - b.hz * r.hx, b.hx * r.hx + b.hz * r.hz);
     this._pose(b);
     this._claim(b, 0);
   }
@@ -1828,6 +1928,8 @@ export class BoatSim {
     const T = this.time;
     // boats leave a wake where the wake texture is (water/wakeSpan.js), further out from the air than from the bank
     const reach = wakeExtent(wakeLevel(q.eye ?? 5)) * 0.6;
+    // and near by the waves themselves (water/kelvin.js)
+    const waves = W.wakeTrail && W.wakeReach ? W.wakeReach() : 0;
     for (const b of this.boats) {
       const t = b.t;
       const yaw = Math.atan2(-b.hx, -b.hz);
@@ -1868,6 +1970,17 @@ export class BoatSim {
         // holding station: a slow drift about the place
         b.yaw += Math.sin(T * 0.021 + b.phase) * 0.05;
       }
+      if (waves > 0 && b.v > 0.3 && !t.sup && d2 < (waves + t.length) * (waves + t.length)) {
+        const dir = b.mode === MODE.ASTERN ? -1 : 1;
+        const e = t.length * 0.46 * dir;
+        _hull.length = t.length * 0.94;
+        _hull.beam = t.beam;
+        _hull.speed = b.v;
+        _hull.strength = t.foils ? 1 - (0.6 * b.lift) / t.foils : 1;
+        _hull.behind = dir > 0 ? this._behind : null;
+        this._trailing = b;
+        W.wakeTrail(b.id * 2 + (dir < 0 ? 1 : 0), b.x + b.hx * e, b.z + b.hz * e, b.hx * dir, b.hz * dir, _hull);
+      }
       if (add && d2 < reach * reach && b.v > 0.35 && b.way - b.wakeAt > clamp(b.v * 0.22, 2.2, 4) && !t.sup) {
         const gap = clamp(b.v * 0.22, 2.2, 4);
         b.wakeAt = b.way;
@@ -1887,14 +2000,30 @@ export class BoatSim {
 
 const _near = [];
 const _wake = { width: 0, speed: 0, strength: 0 };
+const _hull = { length: 0, beam: 0, speed: 0, strength: 0, behind: null };
 
-/** Where a hydrofoil keeps in the river, a part of the room to the right of the middle. */
+/** Vessels without passengers for a landing. */
+const SERVICE = new Set(['tug', 'cargo', 'meteor', 'catamaran', 'police', 'rescue', 'pilot', 'jetski']);
+
+/** The open water the jet skis take. */
+const JETS_ON = ['neva', 'neva-east', 'neva-lower', 'neva-upper', 'nevka', 'strelka', 'malaya-neva'];
+
+/** Where a hydrofoil or a catamaran keeps in the river, a part of the room to the right of the middle. */
 const RIGHT = 0.92;
 
 /** Braking a boat plans with, m/s2: a big ship begins early. */
 function brake(t) {
   if (t.foils) return 0.5; // (it falls off its foils and stops in 300 m)
   return t.length > 60 ? 0.045 : t.length > 25 ? 0.16 : t.length > 14 ? 0.24 : t.sup ? 0.6 : 0.5;
+}
+
+/** Does a guest of the river (the ships of Navy Day) lie in the way of a station on this day? */
+const barred = (st, doy) => !!st.barred && doy >= st.barred[0] && doy <= st.barred[1];
+
+/** What lies at a station of the flotilla: smaller ships by the bridge, the white motor ships behind. */
+function pick(st) {
+  const u = hashFloat(st.k, 21);
+  return TYPES[st.rank === 0 || u < 0.72 ? (u < 0.3 ? 'fontanka' : 'neva') : 'banquet'];
 }
 
 /** Colours, name and seed of a boat. */
@@ -1916,6 +2045,11 @@ export function lookFor(t, rng) {
   if (t.id === 'meteor') (look.hull = 0xf0f0ec), (look.band = rng.pick([0x1f5fa8, 0x1d3f8a, 0xb3262a])), (look.name = rng.int(NAMES_METEOR[0], NAMES_METEOR[1]));
   if (t.id === 'tug') (look.hull = 0x161616), (look.band = 0xf0f0ec);
   if (t.id === 'cargo') (look.hull = rng.pick([0x5a1d1a, 0x161616, 0x1c2b4a])), (look.band = 0xf0f0ec), (look.name = rng.int(NAMES_CARGO[0], NAMES_CARGO[1]));
+  if (t.id === 'catamaran') (look.hull = 0xf2f2ee), (look.band = rng.pick([0x1f5fa8, 0x1d3f8a, 0x1f8f9f]));
+  if (t.id === 'police') (look.hull = 0x7c8d9b), (look.band = 0x1d3f8a);
+  if (t.id === 'rescue') (look.hull = 0xe2571c), (look.band = 0xf0f0ec);
+  if (t.id === 'pilot') (look.hull = 0x16222e), (look.band = 0xe2571c);
+  if (t.id === 'jetski') (look.hull = rng.pick([0xf2f1ec, 0x1a1c1f, 0xd8341c, 0x1f5fa8, 0xf2c21b])), (look.band = rng.pick([0x1a1c1f, 0xd8341c, 0x7ac31f, 0xf2f1ec]));
   if (t.id === 'sup') (look.hull = rng.pick([0x2f9fb0, 0xf2f1ec, 0xe86a1a, 0x1f5fa8])), (look.band = rng.pick([0xf2f1ec, 0xf2c21b]));
   return look;
 }

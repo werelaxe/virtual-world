@@ -8,7 +8,7 @@
  *
  * The look is in water/material.js; this file feeds it: wind, ice by the day of the year, the planar
  * reflection of the banks (water/reflection.js; rendered only while an occlusion query around a probe draw says
- * that some water within reach shows on the screen, `w.seen`), boat wakes (water/wakes.js).
+ * that some water within reach shows on the screen, `w.seen`), boat wakes (water/wakes.js, near by water/kelvin.js).
  *
  * ```js
  * const w = ctx.world.water;
@@ -19,7 +19,8 @@
  * w.opennessAt(x, z);           // 0 narrow canal .. 1 open river: how much swell there is
  * w.heightAt(x, z);             // surface height with waves, for things that float
  * w.frozenAt(x, z);             // true when ice carries there (winter)
- * w.addWake(x, z, { width, speed, strength });   // call every 2-4 m of a boat's way
+ * w.addWake(x, z, { width, speed, strength });   // call every 2-4 m of a boat's way: the trail seen from afar
+ * w.wakeTrail(id, x, z, dx, dz, { length, beam, speed, strength });  // every frame within w.wakeReach: the waves
  * ```
  * The embankments (granite walls, parapets, railings, descents) are registered from here as tile layers:
  * see src/world/embankments/index.js.
@@ -42,10 +43,12 @@ import {
   Vector3,
 } from 'three';
 import { createWaterMaterial, createWaterProbeMaterial, setWaterFeatures } from './water/material.js';
+import { LampColumns } from './water/lampColumns.js';
 import { makeWaveData, waveHeight } from './water/waves.js';
 import { fieldShoreDistance, fieldFetch } from './water/field.js';
 import { WaterReflection, WaterVisibility } from './water/reflection.js';
 import { Wakes } from './water/wakes.js';
+import { Kelvin, kelvinReach } from './water/kelvin.js';
 import { iceForDay } from './water/ice.js';
 import { WATER_KINDS } from './geom/terrain.js';
 
@@ -103,6 +106,15 @@ function defineSettings(settings) {
     // houses beyond fill a few pixels at the far end of the water (the tall landmarks stay: landmarks.js)
     default: 300,
     presets: { low: 200, medium: 250, high: 300, ultra: 800 },
+  });
+  settings.define({
+    key: 'water.wakeWaves',
+    label: 'Волны от катеров',
+    description: 'Настоящий след вблизи: усы волн за кормой, отражённые от гранита',
+    category: 'Вода',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
   });
   settings.define({
     key: 'water.ice',
@@ -229,7 +241,12 @@ class Water {
     ctx.scene.add(this.probe);
 
     this.wakes = new Wakes(ctx.env.uniforms);
+    this.kelvin = new Kelvin(ctx.env.uniforms, { bank: (x, z) => (this.field ? fieldShoreDistance(this.field, x, z) : 1e3) });
     this._ownLamps = !ctx.env.uniforms.uLampsOn;
+    /** The lamps by the water, for their columns on it. */
+    this.columns = new LampColumns();
+    this.material.uniforms.uLampCols.value = this.columns.texture;
+    this._shoreAt = (x, z) => fieldShoreDistance(this.field, x, z);
     this._setupTileMask();
     this._applySettings();
     /** Resolves with the shore field (or null when it cannot be made). */
@@ -278,6 +295,7 @@ class Water {
   _applySettings() {
     const s = this.ctx.settings;
     this._detail = !!s.get('water.detail');
+    this._wakeWaves = !!s.get('water.wakeWaves');
     this._reflections = !!s.get('water.reflections');
     this.reflection.scale = s.get('water.reflectionScale');
     this.reflection.distance = s.get('water.reflectionDistance');
@@ -391,6 +409,21 @@ class Water {
     this.wakes.add(x, z, opts);
   }
 
+  /**
+   * Where the bow of a boat near the player is: it raises real waves there (water/kelvin.js). Call it every frame for the
+   * boats within `wakeReach` of the camera, besides `addWake`, which draws the trail seen from afar.
+   * @param {number|string} id of the boat @param {number} x @param {number} z @param {number} dx @param {number} dz its way
+   * @param {{length: number, beam: number, speed: number, strength: number, behind?: Function}} b see `Kelvin.trail`
+   */
+  wakeTrail(id, x, z, dx, dz, b) {
+    if (this._wakeWaves && this.ice < 0.5) this.kelvin.trail(id, x, z, dx, dz, b);
+  }
+
+  /** Metres around the camera within which `wakeTrail` is wanted now, 0 when it draws nothing. */
+  get wakeReach() {
+    return this._wakeWaves && this.ice < 0.5 ? kelvinReach(this.ctx.camera.position.y - this.level) : 0;
+  }
+
   /* ---------------------------------------------------------------------------------------- per frame */
 
   /** True when there is water within `r` metres of a point (coarse: nine probes of the shore field). */
@@ -426,6 +459,7 @@ class Water {
     u.uWindAmp.value = Math.min(1.6, 0.25 + ws / 5);
     u.uFlow.value.set(this.flow.x, this.flow.z);
     if (this._ownLamps) u.uLampsOn.value = env.night;
+    u.uLampColsOn.value = (Number.isFinite(env.lampAdapt) ? env.lampAdapt : 1) * this.columns.update(ctx.camera.position, u.uLampsOn.value, ctx.world.lamps, this.field ? this._shoreAt : null);
 
     // ice
     const mode = this._iceMode;
@@ -445,6 +479,12 @@ class Water {
     if (wakeOn) {
       u.uWake.value = this.wakes.texture;
       u.uWakeRect.value.copy(this.wakes.rect);
+    }
+    const waves = this._wakeWaves && this.kelvin.update(ctx.renderer, ctx.camera, this.level);
+    u.uKelvinOn.value = waves ? 1 : 0;
+    if (waves) {
+      u.uKelvin.value = this.kelvin.texture;
+      u.uKelvinRect.value.copy(this.kelvin.rect);
     }
 
     // planar reflection: only near water, not from high up, and only while some water shows on the screen
@@ -486,6 +526,8 @@ class Water {
     this.reflection.dispose();
     this.seen.dispose();
     this.wakes.dispose();
+    this.kelvin.dispose();
+    this.columns.dispose();
   }
 }
 
