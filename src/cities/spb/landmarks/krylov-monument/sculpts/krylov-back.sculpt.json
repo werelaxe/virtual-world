@@ -1,0 +1,13 @@
+{
+  "name": "krylov-back",
+  "title": "Пьедестал памятника Крылову, задняя сторона: лев состарившийся, стадо, свинья под дубом",
+  "source": "Clay in code, made for this project: scripts/monuments/krylov/back.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/krylov/back.js --out=krylov-back.vws --cell=6.3, then node scripts/pack-statue.mjs <this file> --source=krylov-back.vws",
+  "height": 1.937,
+  "floor": 0,
+  "bounce": 0.3,
+  "crisp": 0.03,
+  "regions": [
+    {"name":"lion-face","box":[-1.62,0.55,-0.12,-1.2,1.02,0.36],"tris":{"near":3200,"lite":1200,"mid":60}}
+  ],
+  "levels": {"near":50000,"lite":20000,"mid":1750,"far":330}
+}

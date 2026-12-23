@@ -1,0 +1,64 @@
+{
+  "name": "bezborodko",
+  "title": "Памятник Екатерине II: А. А. Безбородко",
+  "source": "scripts/monuments/catherine.js, part bezborodko (node scripts/monuments/catherine/bake.mjs bezborodko)",
+  "height": 2.48,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.107,
+        1.892,
+        1.747,
+        0.469,
+        2.468,
+        2.323
+      ],
+      "tris": {
+        "near": 4752,
+        "lite": 1998,
+        "mid": 122,
+        "far": 18
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.42,
+        1.05,
+        1.637,
+        0.78,
+        1.41,
+        1.997
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        0.302,
+        1.123,
+        2.003,
+        0.662,
+        1.483,
+        2.363
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    }
+  ],
+  "levels": {
+    "near": 17600,
+    "lite": 7400,
+    "mid": 720,
+    "far": 92
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "suvorov",
+  "title": "Памятник Екатерине II: А. В. Суворов",
+  "source": "scripts/monuments/catherine.js, part suvorov (node scripts/monuments/catherine/bake.mjs suvorov)",
+  "height": 3.016,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.318,
+        2.469,
+        1.424,
+        0.258,
+        3.045,
+        2
+      ],
+      "tris": {
+        "near": 4752,
+        "lite": 1998,
+        "mid": 122,
+        "far": 18
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.369,
+        1.21,
+        2.136,
+        0.729,
+        1.57,
+        2.496
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.352,
+        1.266,
+        1.699,
+        0.008,
+        1.626,
+        2.059
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    }
+  ],
+  "levels": {
+    "near": 17600,
+    "lite": 7400,
+    "mid": 720,
+    "far": 92
+  }
+}

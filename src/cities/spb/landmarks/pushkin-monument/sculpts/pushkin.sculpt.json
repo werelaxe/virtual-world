@@ -1,0 +1,25 @@
+{
+  "name": "pushkin",
+  "title": "А. С. Пушкин на площади Искусств, М. К. Аникушин, 1957",
+  "source": "Clay in code, made for this project: scripts/monuments/pushkin.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/pushkin.js --out=pushkin.vws --cell=3.3, then node scripts/pack-statue.mjs <this file> --source=pushkin.vws",
+  "height": 4.1,
+  "fit": { "yaw": 0 },
+  "floor": 0.66,
+  "folds": 1,
+  "bounce": 0.3,
+  "fine": ["left-eye", "right-eye", "lips", "nose"],
+  "crisp": 0.05,
+  "regions": [
+    {"name":"left-eye","box":[-0.085,3.774,0.067,0.018,3.84,0.17],"tris":{"near":1900,"lite":1200,"mid":170}},
+    {"name":"right-eye","box":[-0.215,3.773,0.142,-0.112,3.839,0.245],"tris":{"near":1900,"lite":1200,"mid":170}},
+    {"name":"lips","box":[-0.126,3.605,0.159,-0.001,3.676,0.27],"tris":{"near":1900,"lite":1200,"mid":200}},
+    {"name":"nose","box":[-0.11,3.692,0.153,-0.016,3.782,0.282],"tris":{"near":1700,"lite":900,"mid":200}},
+    {"name":"face","box":[-0.321,3.472,0.054,0.096,3.986,0.364],"tris":{"near":5200,"lite":2200,"mid":650,"far":60}},
+    {"name":"hair","box":[-0.514,3.429,-0.364,0.15,4.286,0.364],"tris":{"near":15000,"lite":5600,"mid":2000,"far":170}},
+    {"name":"collar","box":[-0.643,3.151,-0.043,0.214,3.601,0.429],"tris":{"near":6400,"lite":2500,"mid":650,"far":50}},
+    {"name":"hand-right","box":[-2.186,3.086,-0.429,-1.618,3.558,0.064],"tris":{"near":3300,"lite":1400,"mid":380,"far":50}},
+    {"name":"hand-left","box":[0.343,1.715,-0.064,0.772,2.143,0.364],"tris":{"near":3000,"lite":1300,"mid":330,"far":30}},
+    {"name":"chest","box":[-0.729,2.529,0.043,0.246,3.215,0.6],"tris":{"near":5200,"lite":2100,"mid":600}}
+  ],
+  "levels": {"near": 60000, "lite": 26000, "mid": 9500, "far": 1000}
+}

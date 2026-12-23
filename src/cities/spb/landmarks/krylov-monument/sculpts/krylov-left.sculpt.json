@@ -1,0 +1,13 @@
+{
+  "name": "krylov-left",
+  "title": "Пьедестал памятника Крылову, его левая сторона: слон, демьянова уха, волк и журавль",
+  "source": "Clay in code, made for this project: scripts/monuments/krylov/left.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/krylov/left.js --out=krylov-left.vws --cell=6.3, then node scripts/pack-statue.mjs <this file> --source=krylov-left.vws",
+  "height": 1.841,
+  "floor": 0,
+  "bounce": 0.3,
+  "crisp": 0.03,
+  "regions": [
+
+  ],
+  "levels": {"near":50000,"lite":20000,"mid":1750,"far":330}
+}

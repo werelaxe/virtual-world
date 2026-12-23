@@ -1,0 +1,49 @@
+{
+  "name": "orlov",
+  "title": "Памятник Екатерине II: А. Г. Орлов-Чесменский",
+  "source": "scripts/monuments/catherine.js, part orlov (node scripts/monuments/catherine/bake.mjs orlov)",
+  "height": 2.762,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.361,
+        2.171,
+        1.376,
+        0.215,
+        2.747,
+        1.952
+      ],
+      "tris": {
+        "near": 4968,
+        "lite": 1998,
+        "mid": 122,
+        "far": 18
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.236,
+        1.073,
+        1.753,
+        0.596,
+        1.433,
+        2.113
+      ],
+      "tris": {
+        "near": 736,
+        "lite": 296
+      }
+    }
+  ],
+  "levels": {
+    "near": 18400,
+    "lite": 7400,
+    "mid": 720,
+    "far": 92
+  }
+}

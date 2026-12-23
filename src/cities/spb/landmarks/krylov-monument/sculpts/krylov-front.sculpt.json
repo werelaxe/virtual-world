@@ -1,0 +1,16 @@
+{
+  "name": "krylov-front",
+  "title": "Пьедестал памятника Крылову, передняя сторона: квартет, лев, волк, доска",
+  "source": "Clay in code, made for this project: scripts/monuments/krylov/front.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/krylov/front.js --out=krylov-front.vws --cell=6.3, then node scripts/pack-statue.mjs <this file> --source=krylov-front.vws",
+  "height": 1.908,
+  "floor": 0,
+  "bounce": 0.3,
+  "crisp": 0.03,
+  "regions": [
+    {"name":"letters","box":[-0.385,0.96,0.066,0.36,1.285,0.115],"tris":{"near":8500,"lite":3800}},
+    {"name":"lion-face","box":[-1.374,0.232,0.25,-0.994,0.652,0.65],"tris":{"near":2600,"lite":1000,"mid":60}},
+    {"name":"bear-face","box":[0.871,0.54,0.25,1.211,0.94,0.65],"tris":{"near":2000,"lite":800,"mid":50}},
+    {"name":"monkey-face","box":[0.739,0.613,0.31,0.889,0.793,0.49],"tris":{"near":900,"lite":350}}
+  ],
+  "levels": {"near":50000,"lite":20000,"mid":1750,"far":330}
+}

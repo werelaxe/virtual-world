@@ -1,0 +1,16 @@
+{
+  "name": "swag",
+  "title": "Памятник Екатерине II: гирлянда между капителями",
+  "source": "scripts/monuments/catherine.js, part swag (node scripts/monuments/catherine/bake.mjs swag)",
+  "height": 3.137,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [],
+  "levels": {
+    "near": 3000,
+    "lite": 1500,
+    "mid": 180,
+    "far": 24
+  }
+}

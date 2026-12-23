@@ -1,0 +1,13 @@
+{
+  "name": "krylov-right",
+  "title": "Пьедестал памятника Крылову, его правая сторона: болото, медальоны",
+  "source": "Clay in code, made for this project: scripts/monuments/krylov/right.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/krylov/right.js --out=krylov-right.vws --cell=6.3, then node scripts/pack-statue.mjs <this file> --source=krylov-right.vws",
+  "height": 1.867,
+  "floor": 0,
+  "bounce": 0.3,
+  "crisp": 0.03,
+  "regions": [
+
+  ],
+  "levels": {"near":50000,"lite":20000,"mid":1750,"far":330}
+}

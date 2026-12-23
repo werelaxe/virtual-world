@@ -1,31 +1,44 @@
 /**
- * Памятник И. А. Крылову в Летнем саду (Pyotr Klodt, 1855). Dossier: docs/style/landmarks.md §3.16, "Inside".
+ * Памятник И. А. Крылову в Летнем саду (Pyotr Klodt, the reliefs after Aleksandr Agin's drawings, 1855). Dossier: docs/style/landmarks.md §3.16, "Inside".
  *
- * Local frame: origin = the mapped point (59.94621, 30.33502 [M]); +z = azimuth 246°, the way he looks (towards
- * the main alley of the garden [E]).
+ * Local frame: origin = the mapped point (59.94621, 30.33502 [M]); +z = azimuth 246°, the way he looks (towards the main alley of the garden [E]).
  *
- * [S: photos of the monument, Commons; ru.wikipedia «Памятник Крылову (Летний сад)»] 6.5 m in all [S:O]:
- * - the fabulist seated on a stone, upright, the legs apart, in a frock coat with a fur-collared overcoat thrown
- *   over it that falls between his knees to the shins; an open book on his lap in both hands, the head bent a
- *   little over it; short hair;
- * - the pedestal: a light-grey granite cornice slab and a plinth under him; the die below it wrapped on all four
- *   sides in a deep bronze high relief (Aleksandr Agin's drawings) of the animals and people of the fables,
- *   standing out farthest at the corners; on the front, at the top, the plaque «КРЫЛОВУ 1855»;
- * - a cast-iron railing round it on a broad red granite base: corner posts with urns, a row of rings at the foot,
- *   bars with pointed tips (~1.4 m).
- * Sizes from the photos against the 6.5 m total [E].
+ * 6.5 m in all [S:O]; the rest measured on photographs of Commons against it:
+ * - the fabulist, 2.66 m as he sits, on a rounded stone: an old heavy man in a long loose overcoat, an open book in both hands;
+ * - a light granite cornice and a dark plinth slab under him; below them the bronze, 2.2 m wide and 1.8 m high, all four sides of it a crowd of the beasts of his
+ *   fables under oaks, firs and vines, most of them nearly in the round. On the front the lion, the wolf, the quartet of monkey, donkey, goat and bear round the plate
+ *   «КРЫЛОВУ 1855»; on his left the elephant and the pug, Demyan's fish soup, the fox with the grapes, the wolf and the crane; on his right the marsh with
+ *   the frogs, the two medallions, the mice; behind him the lion grown old, the sheep, the bull, the pig under the oak;
+ * - a block of grey granite 3 m wide with a rounded edge;
+ * - round it a kerb of red granite with a cast-iron railing: two bands of rings with an eight-pointed star in each, turned balusters joined by arches between
+ *   them, at the corners square posts with a panel of fruit and a pine cone in a cup.
+ *
+ * The figure is modelled in clay by scripts/monuments/krylov.js and the reliefs by scripts/monuments/krylov/, side by side with photographs, and baked into
+ * krylov-monument/sculpts/; until a file has arrived the kit's figure and beasts stand in.
  */
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { boxPlan, tier } from '../../../world/landmark/ext/equestrian/ornament.js';
 import { statue, beast } from '../../../world/landmark/ext/monuments/figures.js';
-import { rng } from '../../../core/rng.js';
+import manFar from './krylov-monument/sculpts/krylov.far.js';
+import frontFar from './krylov-monument/sculpts/krylov-front.far.js';
+import rightFar from './krylov-monument/sculpts/krylov-right.far.js';
+import backFar from './krylov-monument/sculpts/krylov-back.far.js';
+import leftFar from './krylov-monument/sculpts/krylov-left.far.js';
 
-const BASE = 0.45; // the red granite base under the railing
-const DIE0 = 1.15, DIE1 = 3.35; // the relief zone of the die
-const CORN = 3.8; // top of the cornice slab
-const TOP = 3.98; // top of the plinth he sits on
-const FIG = 3.0; // the figure (standing height of the seated man)
-const W = 2.4; // the die core
-const FENCE_R = 2.65, FENCE_H = 1.4;
-const TAU = Math.PI * 2;
+/** Heights: the kerb, the iron foot of the railing, its top rail; the relief's foot and head; the cornice, the plinth he sits on. */
+const Y = { floor: 0.12, kerb: 0.46, foot: 0.56, rail: 1.6, relief: 1.5, corn: 3.26, slab: 3.68, top: 3.84 };
+const TOTAL = 6.5, FIG = TOTAL - Y.top;
+/** The clay of the reliefs is drawn a little smaller: 1.8 m of wall for the 1.76 m between block and cornice. */
+const SCALE = 0.978, WALL = 1.1 * SCALE;
+/** The railing: half its width, and how many rings to a side. */
+const FENCE = 2.65, RINGS = 23;
+/** The reliefs counter-clockwise from the front, and the beasts of the kit that stand in for them: [kind, x, y, size, pose]. */
+const SIDES = [
+  { name: 'krylov-front', far: frontFar, kit: [['lion', -0.92, 0, 0.8, 'lie'], ['wolf', -0.2, 0, 0.6, 'stand'], ['goat', 0.35, 0, 0.7, 'stand'], ['bear', 0.95, 0, 0.95, 'sit'], ['donkey', 0.7, 0.8, 0.6, 'stand']] },
+  { name: 'krylov-right', far: rightFar, kit: [['crane', -0.9, 0, 0.9], ['cat', -0.2, 0, 0.45, 'sit'], ['pig', 0.45, 0, 0.6, 'stand'], ['fox', 0.95, 0.5, 0.5, 'sit']] },
+  { name: 'krylov-back', far: backFar, kit: [['lion', -0.9, 0, 1.0, 'lie'], ['sheep', 0.35, 0, 0.75, 'stand'], ['bear', -0.8, 1.0, 0.7, 'stand'], ['crow', 0.6, 1.1, 0.4]] },
+  { name: 'krylov-left', far: leftFar, kit: [['dog', -0.8, 0, 0.85, 'stand'], ['pig', 0.1, 0, 0.5, 'stand'], ['wolf', 0.6, 0, 0.8, 'sit'], ['crane', 1.0, 0, 0.9], ['bear', 0.9, 0.95, 0.8, 'sit']] },
+];
 
 export const meta = {
   id: 'krylov-monument',
@@ -35,211 +48,205 @@ export const meta = {
   facing: 246,
   ground: 'curb',
   radius: 6,
-  height: 6.5,
+  height: TOTAL,
+  nearTo: 60, // the reliefs are carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 220,
   clear: [{ r: 4.6, props: true, barriers: true }],
   flood: { color: '#FFE6C4', strength: 0.9 },
-  studio: { detail: [0, 3.5, 0, 8, 30, 10] },
+  studio: { detail: [0, 2.4, 0, 6, 32, 0] },
 };
 
-/** The animals and people of the fables on one face (relief frame: x across, y up from DIE0, +z out). */
-const FACES = [
-  // front (under the plaque): the Monkey and the Glasses, the Crow and the Fox, the Quartet, the Lion
-  [['lion', -0.92, 0, 0.62, 'lie', 0.3], ['fox', -0.25, 0, 0.5, 'sit', 0.22], ['crow', 0.18, 0.62, 0.32], ['goat', 0.55, 0, 0.55, 'stand', 0.2], ['bear', 0.98, 0, 0.66, 'sit', 0.32],
-    ['donkey', -0.6, 0.7, 0.45, 'stand', 0.12], ['man', 0.62, 0.62, 0.62, 'sit', 0.1], ['dog', -0.1, 0.92, 0.36, 'stand', 0.1], ['cat', 0.9, 1.15, 0.3, 'sit', 0.18], ['crane', -0.92, 1.05, 0.42]],
-  // his left: the Wolf and the Lamb, the Pig under the Oak, the Elephant and the Pug
-  [['wolf', -0.8, 0, 0.6, 'stand', 0.25], ['sheep', -0.05, 0, 0.5, 'stand', 0.2], ['pig', 0.75, 0, 0.5, 'stand', 0.3], ['man', -0.6, 0.72, 0.7, 'stand', 0.1],
-    ['dog', 0.2, 0.75, 0.4, 'sit', 0.12], ['cock', 0.8, 0.8, 0.36], ['crow', -0.15, 1.45, 0.3], ['fox', 0.45, 1.3, 0.38, 'lie', 0.1], ['cat', -0.9, 1.4, 0.32, 'sit', 0.1]],
-  // the back: Demyan's Fish Soup, the Dragonfly and the Ant, the Swan, the Pike and the Crab
-  [['bear', -0.85, 0, 0.62, 'stand', 0.25], ['dog', 0.05, 0, 0.45, 'lie', 0.2], ['goat', 0.75, 0, 0.5, 'stand', 0.25], ['man', -0.2, 0.62, 0.66, 'sit', 0.1], ['man', 0.45, 0.62, 0.7, 'stand', 0.1],
-    ['crane', 0.95, 0.7, 0.45], ['sheep', -0.75, 0.85, 0.4, 'lie', 0.1], ['cock', -0.35, 1.4, 0.33], ['cat', 0.25, 1.38, 0.32, 'sit', 0.1]],
-  // his right: the Cat and the Cook, the Donkey and the Nightingale, the Frog and the Ox
-  [['donkey', -0.7, 0, 0.62, 'stand', 0.25], ['cat', 0.05, 0, 0.42, 'sit', 0.2], ['lion', 0.8, 0, 0.55, 'stand', 0.3], ['man', 0.45, 0.66, 0.68, 'stand', 0.1],
-    ['crow', -0.25, 0.7, 0.32], ['wolf', -0.65, 0.8, 0.42, 'lie', 0.1], ['pig', 0.0, 1.4, 0.32, 'stand', 0.1], ['fox', 0.75, 1.3, 0.34, 'sit', 0.1], ['crane', -0.9, 1.25, 0.4]],
-];
+/** The baked sculptures a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => ['krylov', ...SIDES.map((s) => s.name)].flatMap((n) => sculptFiles(n, q, (name) => new URL(`./krylov-monument/sculpts/${name}.vws`, import.meta.url)));
 
 export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
-  const redGranite = k.mat(K.polished, '#7C4A42');
-  const redRough = k.mat(K.stone, '#86564C');
-  const grey = k.mat(K.stone, '#9B9893');
-  const greyDark = k.mat(K.polished, '#4E4C4A');
-  const patina = k.mat(K.patina, '#433F33');
-  const iron = k.M.iron;
+  const Q = {
+    red: k.mat(K.stone, '#6E4F42', { flood: 0.1 }),
+    kerb: k.mat(K.stone, '#7D665B', { flood: 0.12 }),
+    gravel: k.mat(K.porous, '#6E665A', { flood: 0.08 }),
+    grey: k.mat(K.stone, '#8B8A85', { flood: 0.32 }),
+    light: k.mat(K.stone, '#89837A', { flood: 0.4 }),
+    slab: k.mat(K.stone, '#62655F', { flood: 0.4 }),
+    relief: k.mat(K.patina, '#73726B', { flood: 0.28 }),
+    patina: k.mat(K.patina, '#58534A', { flood: 0.5 }),
+    iron: k.mat(K.iron, '#2B2723', { flood: 0.2 }),
+  };
+  kerb(g, Q);
+  block(g, Q);
 
-  /* the broad red granite base under the railing */
-  g.flood(0.8);
-  g.mat(redRough);
-  g.box({ w: 5.9, h: BASE - 0.12, d: 5.9 });
-  g.mat(redGranite);
-  g.box({ w: 5.75, h: 0.12, d: 5.75, y: BASE - 0.12 });
-  /* the pedestal: grey socle, the die in its relief, the light cornice slab, the plinth */
-  g.mat(grey);
-  g.box({ w: 3.3, h: 0.3, d: 3.3, y: BASE });
-  g.box({ w: 3.0, h: DIE0 - BASE - 0.3, d: 3.0, y: BASE + 0.3 });
-  g.mat(greyDark);
-  g.box({ w: W, h: DIE1 - DIE0, d: W, y: DIE0 });
-  g.mat(grey);
-  if (g.far) g.box({ w: 3.0, h: CORN - DIE1, d: 3.0, y: DIE1 });
-  else {
-    const q = Math.SQRT2;
-    g.lathe({ profile: [[1.25 * q, DIE1], [1.36 * q, DIE1 + 0.12], [1.5 * q, DIE1 + 0.22], [1.52 * q, DIE1 + 0.24], [1.52 * q, CORN], [0, CORN]], sides: 4, crease: 20 });
-  }
-  g.box({ w: 2.3, h: TOP - CORN, d: 2.0, y: CORN });
-
-  /* the relief round the die */
-  g.mat(patina).flood(1);
-  for (let side = 0; side < 4; side++) {
-    g.push().rotY(side * 90).at(0, DIE0, W / 2);
-    // the ground of the relief: a rough bronze slab, the scene rising from it
-    g.box({ w: W + 0.2, h: DIE1 - DIE0 - 0.05, d: 0.08, z: 0.04, open: 'k' });
-    if (!g.far) {
-      // the ground line of the scene: rocks and earth along the foot
-      g.box({ w: W + 0.3, h: 0.12, d: 0.34, z: 0.17 });
-      const R = rng('krylov-relief', side);
-      for (const [kind, x, y, s, pose, z] of FACES[side]) {
-        if (!g.near && s < 0.5) continue;
-        const flip = R.next() < 0.5 ? 180 : 0;
-        const sz = s * 1.3;
-        g.push().at(x, y * 1.05 + (y > 0 ? 0.02 : 0.12), 0.08 + (z || 0.15)).rotY(flip);
-        if (kind === 'man') {
-          g.push().scale(1, 1, 0.6);
-          g.figure({ h: sz * (pose === 'sit' ? 1.25 : 1), detail: 'low', robe: 'short', pose: pose === 'sit' ? { base: 'sit' } : { base: 'stand', armR: [40, 20, 60], look: 20 }, seat: pose === 'sit' ? 'rock' : undefined, seed: Math.round(x * 100) + side });
-          g.pop();
-        } else {
-          g.push().scale(1, 1, 0.75);
-          beast(g, kind, { s: sz, pose });
-          g.pop();
-        }
-        g.pop();
-      }
-      // more of the fables' beasts filling the field between them, half sunk in the ground of the relief
-      if (g.near) {
-        const kinds = ['dog', 'fox', 'sheep', 'goat', 'cat', 'wolf', 'pig', 'crow', 'cock', 'donkey', 'bear'];
-        for (let i = 0; i < 7; i++) {
-          const kind = kinds[R.int(0, kinds.length - 1)];
-          const x = -1.05 + (2.1 * (i + R.range(0.2, 0.8))) / 7;
-          const y = R.range(0.35, side === 0 && Math.abs(x) < 0.6 ? 0.95 : 1.25); // clear of the plaque
-          g.push().at(x, y, 0.1 + R.range(0.0, 0.08)).rotY(R.next() < 0.5 ? 180 : 0).scale(1, 1, 0.55);
-          beast(g, kind, { s: R.range(0.38, 0.55), pose: R.next() < 0.35 ? 'sit' : R.next() < 0.3 ? 'lie' : 'stand' });
-          g.pop();
-        }
-      }
-      // leaves and branches between them (the oak of the fables): lumps on the ground of the relief
-      if (g.near) {
-        for (let i = 0; i < 14; i++) {
-          let x = R.range(-1.2, 1.2);
-          const y = i < 10 ? R.range(1.55, 2.1) : R.range(0.5, 1.4);
-          // keep the plaque on the front clear
-          if (side === 0 && y > 1.35 && Math.abs(x) < 0.62) x = Math.sign(x || 1) * (0.62 + Math.abs(x) * 0.9);
-          g.ball({ rx: R.range(0.14, 0.26), ry: R.range(0.09, 0.16), rz: R.range(0.06, 0.12), x, y, z: 0.1, segments: 8, rings: 4 });
-        }
-        // the trunk of the oak at one side
-        const tx = side % 2 ? -1.0 : 1.02;
-        g.capsule([tx, 0.1, 0.14], [tx * 0.9, 1.7, 0.12], 0.1, 0.06, { segments: 7 });
-      }
-    }
-    if (side === 0 && !g.far) {
-      // the plaque at the top of the front
-      g.box({ w: 0.86, h: 0.42, d: 0.06, y: DIE1 - DIE0 - 0.6, z: 0.12 });
-      g.text({ text: 'КРЫЛОВУ\n1855', h: 0.12, w: 0.7, x: 0, y: DIE1 - DIE0 - 0.43, z: 0.155, mat: k.M.bronze, font: 'serif', spacing: 0.08 });
-    }
+  /* the beasts of the fables */
+  g.mat(Q.relief);
+  SIDES.forEach((side, i) => {
+    g.push().rotY(i * 90).at(0, Y.relief, WALL).scale(SCALE, SCALE, SCALE);
+    if (!drawSculpt(g, env, side.name, { far: side.far, height: 1.8, brown: true })) reliefOfKit(g, side.kit);
     g.pop();
-  }
-
-  /* Krylov, seated on a stone, the open book on his lap in both hands. The kit seats a figure with the hips at
-     half its height and the shins hanging, the feet well above its origin: the figure is lowered so the feet
-     stand on the plinth, and its seat block sinks into the stone. */
-  g.mat(patina).flood(1.25);
-  const sink = 0.205 * FIG;
-  g.push().at(0, TOP - sink, 0.1);
-  const book = [-0.025, 0.585, 0.17];
-  const f = statue(g, {
-    h: FIG,
-    detail: g.near ? 'high' : 'low',
-    robe: 'coat',
-    coatLen: 0.1,
-    fur: true,
-    hair: 'short',
-    bulk: [1.1, 1.06],
-    seat: { type: 'block', w: 0.46, d: 0.36 },
-    pose: { base: 'seated', armR: { to: [book[0] - 0.07, book[1] + 0.01, book[2] - 0.01] }, armL: { to: [book[0] + 0.06, book[1] + 0.02, book[2] + 0.03] }, legR: [82, 82, 13], legL: [80, 80, 13], bow: 13, look: -4, lean: 3 },
-    // the overcoat with its fur collar thrown over the shoulders and round the back, over the stone; its skirts
-    // over the lap and down between the knees
-    cloak2: { range: [1.15, TAU - 1.15], top: 0.8, hem: 0.3, ease: 0.026, folds: 12, amp: 0.018, fur: true, collar: true, roll: 0.016, seed: 6, flare: 0.05 },
-    lap: { to: 0.75, amp: 0.012, seed: 4 },
-    seed: 1844,
   });
-  if (!g.far && f.S) {
-    // the open book: two pages and the spine, tilted towards him
-    const c = f.scale(f.S.spine([book[0] * FIG, book[1] * FIG, book[2] * FIG]));
-    g.mat(k.M.bronze);
-    g.push().at(c[0], c[1] + 0.004 * FIG, c[2] + 0.01 * FIG).rotY(8).rotX(-24);
-    for (const sd of [-1, 1]) {
-      g.push().at(sd * 0.034 * FIG, 0, 0).rotZ(sd * 7);
-      g.box({ w: 0.066 * FIG, h: 0.008 * FIG, d: 0.09 * FIG });
-      g.pop();
-    }
-    g.box({ w: 0.012 * FIG, h: 0.012 * FIG, d: 0.09 * FIG, y: -0.004 * FIG });
-    g.pop();
-    g.mat(patina);
-  }
+
+  /* the fabulist */
+  g.mat(Q.patina);
+  g.push().at(0, Y.top, 0);
+  if (!drawSculpt(g, env, 'krylov', { far: manFar, height: FIG, brown: true })) manOfKit(g);
   g.pop();
 
-  /* the cast-iron railing on the base */
-  if (!g.far) railingKrylov(g, iron);
+  railing(g, Q);
   g.flood(1);
   return g;
 }
 
-/** The railing: four panels between corner posts with urns; rings at the foot, bars with tips, a top rail. */
-function railingKrylov(g, iron) {
-  g.mat(iron).flood(0.5);
-  const R = FENCE_R, y0 = BASE;
+/** The kerb of red granite: rough below, a moulded course above; the ground inside it lies lower. */
+function kerb(g, Q) {
+  g.mat(Q.red);
+  tier(g, boxPlan(5.9, 5.9), [[0, 0], [0, 0.29], [-0.03, 0.3]]);
+  g.mat(Q.kerb);
+  tier(g, boxPlan(5.84, 5.84), [[0, 0.3], [0, 0.325], [-0.03, 0.34], [-0.05, 0.375], [-0.09, 0.395], [-0.1, 0.41], [-0.1, Y.kerb]], { cap: g.far });
+  if (g.far) return;
+  const a = 2.82, w = 0.44;
+  for (const s of [-1, 1]) {
+    g.box({ w: 2 * a, h: Y.kerb - Y.floor, d: w, y: Y.floor, z: s * (a - w / 2), open: 'b' });
+    g.box({ w, h: Y.kerb - Y.floor, d: 2 * (a - w), y: Y.floor, x: s * (a - w / 2), open: 'b' });
+  }
+  g.mat(Q.gravel);
+  const q = a - w;
+  g.quad([-q, Y.floor, q], [q, Y.floor, q], [q, Y.floor, -q], [-q, Y.floor, -q]);
+}
+
+/** The granite of the monument itself: the block under the bronze, the cornice over it, the slab under his feet. */
+function block(g, Q) {
+  g.mat(Q.grey);
+  tier(g, boxPlan(3, 3), [[0, g.far ? Y.kerb : Y.floor], [0, 1.16], [0.024, 1.175], [0.034, 1.21], [0.024, 1.25], [0, 1.27], [-0.02, 1.3], [-0.035, 1.37], [-0.07, 1.44], [-0.085, Y.relief]], { cap: true });
+  g.mat(Q.light);
+  const c = Y.corn;
+  tier(g, boxPlan(2.2, 2.2), [[-0.1, c - 0.1], [0.06, c - 0.02], [0.065, c + 0.05], [0.09, c + 0.07], [0.12, c + 0.12], [0.18, c + 0.17], [0.215, c + 0.19], [0.22, c + 0.215], [0.245, c + 0.22], [0.245, Y.slab - 0.015], [0.23, Y.slab]], { cap: true });
+  g.mat(Q.slab);
+  tier(g, boxPlan(2, 1.92), [[0, Y.slab], [0, Y.top - 0.01], [-0.01, Y.top]], { cap: true });
+}
+
+/** Three points and their own normal. */
+function facet(g, a, b, c) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
+  const put = (p) => g.vert(p[0], p[1], p[2], n[0] / l, n[1] / l, n[2] / l);
+  g.tri(put(a), put(b), put(c));
+}
+
+/** An eight-pointed star in the plane of the railing, a ridge along every ray, the same from both sides. */
+function star(g, x, y, r, z = 0, back = true) {
+  const at = (i, q) => [x + Math.sin((i * Math.PI) / 8) * q, y + Math.cos((i * Math.PI) / 8) * q, z];
+  for (const s of back ? [1, -1] : [1]) {
+    const c = [x, y, z + s * r * 0.24];
+    for (let i = 0; i < 16; i += 2) {
+      const tip = at(i, r), l = at(i - 1, r * 0.42), m = at(i + 1, r * 0.42);
+      if (s > 0) { facet(g, c, tip, l); facet(g, c, m, tip); } else { facet(g, c, l, tip); facet(g, c, tip, m); }
+    }
+  }
+}
+
+/** The cast-iron railing round the kerb. */
+function railing(g, Q) {
+  if (g.far) return;
+  const R = FENCE, y0 = Y.foot, L = 2 * R - 0.24, p = L / RINGS, r = p / 2 - 0.008;
+  const low = y0 + r + 0.012, high = Y.rail - 0.05 - r - 0.012, a0 = low + r + 0.1, a1 = high - r - 0.1;
   for (let side = 0; side < 4; side++) {
-    g.push().rotY(side * 90).at(0, y0, R);
-    const L = 2 * R - 0.24;
-    // rails
-    for (const [y, h] of [[0.06, 0.06], [0.42, 0.05], [FENCE_H - 0.3, 0.04], [FENCE_H - 0.06, 0.06]]) g.box({ w: L, h, d: 0.05, y });
+    g.push().rotY(side * 90).at(0, 0, R);
+    g.mat(Q.iron);
+    g.box({ w: L, h: 0.045, d: 0.15, y: Y.kerb, open: 'lr' });
+    g.box({ w: L, h: Y.foot - Y.kerb - 0.045, d: 0.09, y: Y.kerb + 0.045, open: 'lr' });
+    g.box({ w: L, h: 0.05, d: 0.07, y: Y.rail - 0.05, open: 'lr' });
     if (g.near) {
-      // the rings at the foot
-      const nR = Math.round(L / 0.3);
-      for (let i = 0; i < nR; i++) {
-        g.push().at(-L / 2 + ((i + 0.5) * L) / nR, 0.27, 0).rotX(90);
-        g.torus({ R: 0.13, r: 0.016, segments: 12, tube: 4 });
-        g.pop();
-      }
-      // the bars with tips, and a small ring between each two in the top band
-      const nB = Math.round(L / 0.11);
-      for (let i = 0; i < nB; i++) {
-        const x = -L / 2 + ((i + 0.5) * L) / nB;
-        g.box({ w: 0.022, h: FENCE_H - 0.47, d: 0.022, x, y: 0.47 });
-        g.lathe({ profile: [[0.03, FENCE_H], [0.032, FENCE_H + 0.02], [0, FENCE_H + 0.1]], sides: 4, x, y: 0 });
-        if (i % 2 === 0) {
-          g.push().at(x + L / nB / 2, FENCE_H - 0.18, 0).rotX(90);
-          g.torus({ R: 0.045, r: 0.01, segments: 8, tube: 3 });
+      for (let i = 0; i < RINGS; i++) {
+        const x = -L / 2 + (i + 0.5) * p;
+        for (const y of [low, high]) {
+          g.push().at(x, y, 0).rotX(90);
+          g.torus({ R: r - 0.009, r: 0.012, segments: 14, tube: 3 });
           g.pop();
+          star(g, x, y, r - 0.012);
+        }
+        // the baluster under the ring, turned with a knop in its middle
+        const m = (a0 + a1) / 2, h = a1 - a0;
+        g.lathe({ profile: [[0.009, a0], [0.02, a0 + 0.02], [0.01, a0 + 0.045], [0.017, a0 + h * 0.3], [0.013, m - 0.05], [0.027, m], [0.013, m + 0.05], [0.017, a1 - h * 0.3], [0.01, a1 - 0.045], [0.02, a1 - 0.02], [0.009, a1]], segments: 5, x, crease: 70 });
+        // half circles from baluster to baluster, over them and under them
+        if (i + 1 < RINGS) for (const [y, s] of [[a1, 1], [a0, -1]]) {
+          const path = [];
+          for (let q = 0; q <= 6; q++) { const t = (q / 6) * Math.PI; path.push([x + p / 2 - Math.cos(t) * p / 2, y + s * Math.sin(t) * 0.105, 0]); }
+          g.tube({ path, r: 0.0095, segments: 3 });
         }
       }
     } else {
-      g.mat({ ...iron, pattern: 10, param: 11 }).flood(0.5);
-      g.quad([-L / 2, 0.1, 0], [L / 2, 0.1, 0], [L / 2, FENCE_H, 0], [-L / 2, FENCE_H, 0]);
-      g.quad([L / 2, 0.1, 0], [-L / 2, 0.1, 0], [-L / 2, FENCE_H, 0], [L / 2, FENCE_H, 0]);
-      g.mat(iron).flood(0.5);
+      // seen from further off: a flat star for every ring and a flat bar for every baluster, so that one still looks through the railing
+      const both = (a, b, c, d) => { g.quad(a, b, c, d); g.quad(b, a, d, c); };
+      for (let i = 0; i < RINGS; i++) {
+        const x = -L / 2 + (i + 0.5) * p;
+        for (const y of [low, high]) both([x - r, y, 0], [x, y - r, 0], [x + r, y, 0], [x, y + r, 0]);
+        both([x - 0.018, low + r, 0], [x + 0.018, low + r, 0], [x + 0.018, high - r, 0], [x - 0.018, high - r, 0]);
+      }
+      for (const y of [low + r, high - r]) g.box({ w: L, h: 0.03, d: 0.03, y, open: 'lr' });
     }
-    // the corner post with its urn
     g.push().at(R, 0, 0);
-    g.box({ w: 0.24, h: FENCE_H + 0.12, d: 0.24 });
-    g.box({ w: 0.3, h: 0.06, d: 0.3, y: FENCE_H + 0.12 });
-    if (g.near) g.lathe({ profile: [[0.05, FENCE_H + 0.18], [0.1, FENCE_H + 0.26], [0.11, FENCE_H + 0.34], [0.05, FENCE_H + 0.42], [0.06, FENCE_H + 0.45], [0, FENCE_H + 0.5]], segments: 12, y: 0 });
+    post(g);
     g.pop();
     g.pop();
   }
 }
 
+/** A corner post: a moulded foot, a shaft with a panel of fruit, a square with a star, and a pine cone in a cup. */
+function post(g) {
+  const w = 0.24, top = Y.rail + 0.05, band = Y.rail - 0.24;
+  tier(g, boxPlan(w, w), [[0.05, Y.kerb], [0.05, Y.kerb + 0.07], [0.03, Y.kerb + 0.09], [0.012, Y.kerb + 0.14], [0, Y.kerb + 0.15], [0, band - 0.03], [0.02, band - 0.015], [0.02, band + 0.01], [0, band + 0.02], [0, top - 0.05], [0.03, top - 0.03], [0.035, top], [0, top + 0.02]], { cap: true });
+  const y = top + 0.02;
+  g.lathe({ profile: [[0.07, y], [0.065, y + 0.02], [0.026, y + 0.045], [0.022, y + 0.075], [0.05, y + 0.1], [0.072, y + 0.145], [0.076, y + 0.17], [0.06, y + 0.18], [0.064, y + 0.21], [0.056, y + 0.26], [0.035, y + 0.31], [0, y + 0.345]], segments: g.near ? 12 : 6 });
+  if (!g.near) return;
+  const y1 = Y.kerb + 0.2, y2 = band - 0.07;
+  for (let f = 0; f < 4; f++) {
+    g.push().rotY(f * 90).at(0, 0, w / 2);
+    // the frames of the two panels, and in them the fruit and the star
+    for (const [a, b] of [[y1, y2], [band + 0.045, top - 0.075]]) {
+      for (const s of [-1, 1]) g.box({ w: 0.012, h: b - a, d: 0.01, x: s * 0.084, y: a, z: 0.004, open: 'k' });
+      for (const q of [a, b - 0.012]) g.box({ w: 0.156, h: 0.012, d: 0.01, y: q, z: 0.004, open: 'k' });
+    }
+    star(g, 0, (band + top - 0.03) / 2, 0.055, 0.004, false);
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), q = 0.02 + 0.014 * Math.sin(Math.PI * (0.15 + 0.75 * t));
+      g.ball({ rx: q * 1.15, ry: q, rz: q * 0.8, x: 0.011 * (i % 2 ? 1 : -1), y: y1 + 0.05 + (y2 - y1 - 0.1) * t, z: 0.004, segments: 6, rings: 4 });
+    }
+    g.pop();
+  }
+}
+
+/** What stands in for a relief that has not arrived: a slab and the kit's beasts before it. */
+function reliefOfKit(g, list) {
+  g.box({ w: 2.24, h: 1.8, d: 0.2, z: -0.1, open: 'k' });
+  g.box({ w: 2.8, h: 0.1, d: 0.3, z: 0.13 });
+  if (g.far) return;
+  for (const [kind, x, y, s, pose] of list) {
+    g.push().at(x, y + 0.1, y ? 0.12 : 0.2).rotY(x > 0 ? 180 : 0).scale(1, 1, 0.7);
+    beast(g, kind, { s, pose });
+    g.pop();
+  }
+}
+
+/** What stands in for the fabulist: the kit's seated man, lowered so that his feet touch the slab, with a book. */
+function manOfKit(g) {
+  const h = 3.0, book = [-0.02, 0.585, 0.17];
+  g.push().at(0, -0.205 * h, 0);
+  const f = statue(g, {
+    h, detail: g.near ? 'high' : 'low', robe: 'coat', coatLen: 0.1, hair: 'short', bulk: [1.1, 1.06], seat: { type: 'block', w: 0.46, d: 0.36 },
+    pose: { base: 'seated', armR: { to: [book[0] - 0.07, book[1] + 0.01, book[2] - 0.01] }, armL: { to: [book[0] + 0.06, book[1] + 0.02, book[2] + 0.03] }, legR: [82, 82, 13], legL: [80, 80, 13], bow: 13, look: -4, lean: 3 },
+    lap: { to: 0.75, amp: 0.012, seed: 4 }, seed: 1844,
+  });
+  if (!g.far && f && f.S) {
+    const c = f.scale(f.S.spine([book[0] * h, book[1] * h, book[2] * h]));
+    g.push().at(c[0], c[1], c[2]).rotX(-24).box({ w: 0.13 * h, h: 0.012 * h, d: 0.09 * h });
+    g.pop();
+  }
+  g.pop();
+}
+
 export function collision(c) {
-  c.box({ x: 0, z: 0, w: 5.9, d: 5.9, y0: 0, y1: BASE });
-  c.box({ x: 0, z: 0, w: 3.3, d: 3.3, y0: BASE, y1: TOP + 2.0 });
-  const R = FENCE_R;
-  c.ring([[-R, R], [R, R], [R, -R], [-R, -R]], BASE, BASE + FENCE_H);
+  c.box({ x: 0, z: 0, w: 5.9, d: 5.9, y0: 0, y1: Y.kerb });
+  c.box({ x: 0, z: 0, w: 3, d: 3, y0: Y.kerb, y1: Y.top + 1.6 });
+  const R = FENCE;
+  c.ring([[-R, R], [R, R], [R, -R], [-R, -R]], Y.kerb, Y.rail + 0.05);
 }

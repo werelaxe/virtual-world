@@ -1,0 +1,64 @@
+{
+  "name": "betskoy",
+  "title": "Памятник Екатерине II: И. И. Бецкой",
+  "source": "scripts/monuments/catherine.js, part betskoy (node scripts/monuments/catherine/bake.mjs betskoy)",
+  "height": 2.53,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.386,
+        1.978,
+        1.66,
+        0.19,
+        2.554,
+        2.236
+      ],
+      "tris": {
+        "near": 4752,
+        "lite": 1998,
+        "mid": 122,
+        "far": 18
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.412,
+        1.03,
+        1.847,
+        0.772,
+        1.39,
+        2.207
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.484,
+        1.125,
+        2.019,
+        -0.124,
+        1.485,
+        2.379
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    }
+  ],
+  "levels": {
+    "near": 17600,
+    "lite": 7400,
+    "mid": 720,
+    "far": 92
+  }
+}

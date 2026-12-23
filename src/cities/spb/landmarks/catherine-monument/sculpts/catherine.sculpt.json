@@ -1,0 +1,64 @@
+{
+  "name": "catherine",
+  "title": "Памятник Екатерине II: императрица (М. Микешин, М. Чижов, А. Опекушин, 1873)",
+  "source": "scripts/monuments/catherine.js, part catherine (node scripts/monuments/catherine/bake.mjs catherine)",
+  "height": 4.441,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "handL",
+      "box": [
+        0.419,
+        1.689,
+        0.079,
+        0.905,
+        2.175,
+        0.565
+      ],
+      "tris": {
+        "near": 975,
+        "lite": 390
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.018,
+        1.796,
+        0.251,
+        -0.532,
+        2.282,
+        0.737
+      ],
+      "tris": {
+        "near": 975,
+        "lite": 390
+      }
+    },
+    {
+      "name": "head",
+      "box": [
+        -0.423,
+        3.553,
+        -0.369,
+        0.403,
+        4.379,
+        0.457
+      ],
+      "tris": {
+        "near": 6500,
+        "lite": 2600,
+        "mid": 195,
+        "far": 34
+      }
+    }
+  ],
+  "levels": {
+    "near": 32500,
+    "lite": 13000,
+    "mid": 1500,
+    "far": 230
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "cartouche",
+  "title": "Памятник Екатерине II: картуш с вензелем и корона",
+  "source": "scripts/monuments/catherine.js, part cartouche (node scripts/monuments/catherine/bake.mjs cartouche)",
+  "height": 4.555,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [],
+  "levels": {
+    "near": 9000,
+    "lite": 4000,
+    "mid": 480,
+    "far": 70
+  }
+}

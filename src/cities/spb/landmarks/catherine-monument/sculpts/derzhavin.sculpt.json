@@ -1,0 +1,64 @@
+{
+  "name": "derzhavin",
+  "title": "Памятник Екатерине II: Г. Р. Державин",
+  "source": "scripts/monuments/catherine.js, part derzhavin (node scripts/monuments/catherine/bake.mjs derzhavin)",
+  "height": 3.18,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.39,
+        2.604,
+        1.608,
+        0.186,
+        3.18,
+        2.184
+      ],
+      "tris": {
+        "near": 4752,
+        "lite": 1998,
+        "mid": 122,
+        "far": 18
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.395,
+        1.58,
+        1.942,
+        0.755,
+        1.94,
+        2.302
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.772,
+        1.371,
+        2.118,
+        -0.412,
+        1.731,
+        2.478
+      ],
+      "tris": {
+        "near": 704,
+        "lite": 296
+      }
+    }
+  ],
+  "levels": {
+    "near": 17600,
+    "lite": 7400,
+    "mid": 720,
+    "far": 92
+  }
+}

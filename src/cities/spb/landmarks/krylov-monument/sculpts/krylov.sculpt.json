@@ -1,0 +1,23 @@
+{
+  "name": "krylov",
+  "title": "И. А. Крылов в Летнем саду, П. К. Клодт, 1855",
+  "source": "Clay in code, made for this project: scripts/monuments/krylov.js. node scripts/garden-statues/sculpt.mjs scripts/monuments/krylov.js --out=krylov.vws --cell=3.4, then node scripts/pack-statue.mjs <this file> --source=krylov.vws",
+  "height": 2.66,
+  "fit": { "yaw": 0 },
+  "floor": 0.66,
+  "folds": 1,
+  "bounce": 0.3,
+  "fine": ["left-eye", "right-eye", "lips", "nose"],
+  "crisp": 0.05,
+  "regions": [
+    {"name":"left-eye","box":[0.022,2.29,0.227,0.123,2.357,0.327],"tris":{"near":1200,"lite":800,"mid":110}},
+    {"name":"right-eye","box":[-0.115,2.289,0.223,-0.015,2.356,0.323],"tris":{"near":1200,"lite":800,"mid":110}},
+    {"name":"lips","box":[-0.068,2.137,0.214,0.078,2.207,0.322],"tris":{"near":1300,"lite":800,"mid":130}},
+    {"name":"nose","box":[-0.05,2.196,0.234,0.058,2.288,0.359],"tris":{"near":1000,"lite":600,"mid":120}},
+    {"name":"face","box":[-0.151,2.043,0.116,0.161,2.523,0.366],"tris":{"near":3600,"lite":1600,"mid":420,"far":50}},
+    {"name":"hair","box":[-0.232,2.13,-0.177,0.248,2.672,0.365],"tris":{"near":9000,"lite":3400,"mid":900,"far":130}},
+    {"name":"collar","box":[-0.354,1.876,-0.334,0.417,2.251,0.417],"tris":{"near":4400,"lite":1700,"mid":380,"far":50}},
+    {"name":"hands","box":[-0.396,1.126,0.375,0.354,1.459,0.75],"tris":{"near":6800,"lite":2600,"mid":520,"far":60}}
+  ],
+  "levels": {"near":42000,"lite":19000,"mid":4200,"far":700}
+}

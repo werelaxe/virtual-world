@@ -1,0 +1,16 @@
+{
+  "name": "bracket",
+  "title": "Памятник Екатерине II: кронштейн с аканфом, лента и капитель",
+  "source": "scripts/monuments/catherine.js, part bracket (node scripts/monuments/catherine/bake.mjs bracket)",
+  "height": 3.513,
+  "floor": 0,
+  "crisp": 0.06,
+  "folds": 1,
+  "regions": [],
+  "levels": {
+    "near": 7000,
+    "lite": 3200,
+    "mid": 340,
+    "far": 48
+  }
+}
