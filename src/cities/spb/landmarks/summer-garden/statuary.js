@@ -147,12 +147,23 @@ function carving(g, kind) {
       g.ball({ y: 22, rx: 24, ry: 16, rz: 24, segments: g.seg(10, 5), rings: g.seg(4, 3) });
     } else g.at(0, 0, 48).rotY(180).lathe({ profile: [[1, 0], [122, 3], [114, 18], [1, 34]], sweep: 180, start: -90, segments: g.seg(44, 18), lobes: 18, lobeDepth: 0.12 });
     g.pop();
-  } else if (kind === 'bouquet') {
-    // a small bunch laid aslant (the photographs show no more than its outline)
-    g.push().at(0, y, 0).rotZ(-32);
-    g.ball({ rx: 66, ry: 44, rz: 26, segments: g.seg(12, 6), rings: g.seg(6, 4) });
-    for (const [x, q, r] of [[-34, 14, 24], [6, 22, 26], [40, 6, 22], [-8, -14, 24]]) bloom(g, x, q, 18, r);
-    g.tube({ path: [[-50, -6, 6], [-92, -20, 4], [-118, -16, 3]], radii: [14, 9, 4] });
+  } else if (kind === 'spray' || kind === 'spray-left') {
+    // Justice and Mercy, from Commons «Аллея у Гербового фонтана - panoramio.jpg»: a low wide spray, two thirds of the die across, four round fruits
+    // heaped in the middle, leaves behind them and thin twigs that run out to both sides; the two pedestals are mirror images
+    g.push().at(kind === 'spray' ? 4 : -4, y - 14, 0).scale(kind === 'spray' ? 1 : -1, 1, 1);
+    const leaf = (x, q, turn, len, wide = 0.2) => { g.push().at(x, q, 3).rotZ(turn); g.ball({ x: len * 0.5, rx: len * 0.54, ry: len * wide, rz: 11, segments: g.seg(9, 5), rings: g.seg(5, 3) }); if (g.near) g.tube({ path: [[0, 0, 9], [len * 0.5, 0, 12.5], [len, 0, 4]], radii: [2.6, 2.4, 1] }); g.pop(); };
+    for (const [x, q, turn, len, wide] of [[26, 30, 36, 104, 0.25], [50, 8, 7, 112, 0.21], [42, -26, -28, 100, 0.24], [-18, 30, 143, 108, 0.24], [-38, -6, 183, 100, 0.24], [-26, -40, 215, 88, 0.26], [2, 44, 80, 66, 0.3]]) leaf(x, q, turn, len, wide);
+    if (!g.mid) for (const [x, q, turn, len, curl] of [[60, 34, 28, 112, 1], [-58, 26, 158, 122, -1], [66, -24, -8, 104, -1], [-52, -30, 196, 98, 1]]) {
+      // a twig: it leaves the bunch straight and ends in a curl
+      const path = [], n = g.near ? 9 : 5; let a = turn * Math.PI / 180, u = x, v = q;
+      for (let k = 0; k <= n; k++) { path.push([u, v, 8 - 4 * k / n]); a += curl * (0.1 + 1.9 * (k / n) ** 3) * 9 / n * 0.42; u += Math.cos(a) * len / n; v += Math.sin(a) * len / n; }
+      g.tube({ path, radii: path.map((_, k) => 6 - 3.4 * k / n) });
+    }
+    g.ball({ z: -6, rx: 74, ry: 58, rz: 22, segments: g.seg(12, 6), rings: g.seg(6, 4) });
+    for (const [x, q, z, r] of [[4, 34, 22, 36], [54, -8, 20, 38], [-40, -14, 18, 36], [12, -52, 15, 29]]) {
+      g.ball({ x, y: q, z, rx: r * 1.04, ry: r, rz: r * 0.92, segments: g.seg(16, 6), rings: g.seg(9, 3) });
+      if (g.near) g.push().at(x + r * 0.2, q - r * 0.42, z + r * 0.78).ball({ rx: r * 0.17, ry: r * 0.17, rz: r * 0.13, segments: 6, rings: 3 }).pop();      // the eye of the fruit
+    }
     g.pop();
   } else {
     // a swag between two studs with its ends hanging: of flowers, of fruit, or of cloth
@@ -199,9 +210,9 @@ function carvedPedestal(g, m, h, relief, top = 280) {
     // floodlight nothing else tells the two apart
     for (let i = first; i < g.nv; i++) {
       const z = g.local([g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]])[2];
-      const open = Math.min(1, 0.4 + Math.max(0, z) / 45);
+      const open = Math.min(1, 0.5 + Math.max(0, z) / 30);          // only the foot of it: shade all over a small flat relief reads as a hole in the die
       g.col[i * 4 + 3] = Math.round(255 * open);
-      for (let c = 0; c < 3; c++) g.col[i * 4 + c] = Math.round(g.col[i * 4 + c] * (0.6 + 0.4 * open));
+      for (let c = 0; c < 3; c++) g.col[i * 4 + c] = Math.round(g.col[i * 4 + c] * (0.74 + 0.26 * open));
     }
   }
   g.pop();

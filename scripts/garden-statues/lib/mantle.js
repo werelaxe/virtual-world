@@ -177,12 +177,15 @@ function solve(b, ok, na, nb, ma, closed, e, wa, wb, rounds = 400) {
  * which the fold comes up and dies out at its two ends (0 where it runs out over a hem or round the body), `inside` when the photograph
  * shows the inner side of the cloth there (a curtain behind the legs), or the degrees of the wrap between which it does: `[185, 260]`.
  * @param {object} base wrap() or net()
- * @param {{photo?: object, lines: object[], top?: any[], bottom?: any[], step?: number, spread?: number, half?: number|Function, against?: Function, clear?: number, rounds?: number, hem?: {bottom?: object, top?: object}, warp?: Function}} o
+ * @param {{photo?: object, lines: object[], top?: any[], bottom?: any[], step?: number, spread?: number, half?: number|Function, against?: Function, clear?: number, rounds?: number, sleek?: number, belly?: number, close?: number, hem?: {bottom?: object, top?: object}, warp?: Function}} o
  *   `top`/`bottom` the free edges of a wrap; `spread` metres after which a plane forgets its fold; `half` half the thickness;
+ *   `belly` (0.12 ... 0.3) makes the folds rolls instead of boards: each swells before its lip and dies out in a dale, not in a slit; `close` (about twice the cell of the cast) fills
+ *   every groove from its bottom up to where it is half as wide as that, with a round floor: a gap narrower than a cell comes out as teeth;
+ *   `rounds` of smoothing over the planes (4; 1 when the sheet has pleats only two or three steps wide), `sleek` along the free edges (3; 10 where an edge climbs steeply across the grid);
  *   `against` the body it must not sink into; `hem`: `{ r, turn }` radius and degrees of the turned edge (lists along the edge, `turn` also a function of the point), `out` false turns it in
  */
 export function mantle(base, o) {
-  const { step = 0.003, spread = 0.09, half = 0.0045, against = null, clear = 0.001, rounds = 4, hem = {} } = o, { A, B, closed } = base;
+  const { step = 0.003, spread = 0.09, half = 0.0045, against = null, clear = 0.001, rounds = 4, sleek = 3, hem = {}, close = 0, belly = 0 } = o, { A, B, closed } = base;
   const na = Math.round(A / step), nb = Math.round(B / step), ma = closed ? na : na + 1, ga = A / na, gb = B / nb, N = ma * (nb + 1), cams = new Map(), e = [];
   const place = (p, cam = o.photo, inside = false) => {
     if (p.px) return place(p.px, p.in);
@@ -191,13 +194,15 @@ export function mantle(base, o) {
     const seen = cams.get(cam) || cams.set(cam, {}).get(cam), i = String(inside);
     return (seen[i] || (seen[i] = lookup(base, cam, inside)))(p[0], p[1]);
   };
+  // a curve that comes back to where it began (`q` ends with its first point, once round) has no corner there: it runs on past both ends
+  const round = (q, n) => { const m = q.length, per = Math.max(2, Math.ceil(n / (m - 1))), s = spline([[q[m - 2][0] - A, q[m - 2][1]], ...q, [q[1][0] + A, q[1][1]]], per * (m + 1)); return s.slice(per, per * m + 1); };
   // a drawn line on the cloth: about one point a step, with its length so far
   const trace = (pts, cam, loop = false, inside = false) => {
     let q = pts.map((p) => place(p, cam, inside));
     if (closed) for (let i = 1; i < q.length; i++) { const d = q[i][0] - q[i - 1][0]; if (d > A / 2) q[i] = [q[i][0] - A * Math.round(d / A), q[i][1]]; else if (d < -A / 2) q[i] = [q[i][0] + A * Math.round(-d / A), q[i][1]]; }
     if (loop) q = [...q, [q[0][0] + A, q[0][1]]];
     let l = 0; for (let i = 1; i < q.length; i++) l += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]);
-    const s = q.length < 2 ? q : spline(q, Math.max(2, Math.ceil(l / step / 0.8))), out = [];
+    const s = q.length < 2 ? q : loop ? round(q, Math.max(2, Math.ceil(l / step / 0.8))) : spline(q, Math.max(2, Math.ceil(l / step / 0.8))), out = [];
     let c = 0;
     s.forEach((p, i) => { if (i) { base.eval(p[0], p[1], e); c += Math.hypot((p[0] - s[i - 1][0]) * e[6], (p[1] - s[i - 1][1]) * e[7]); } out.push([p[0], p[1], c]); });
     out.len = c;
@@ -226,10 +231,10 @@ export function mantle(base, o) {
   for (const [name, sign] of [['top', 1], ['bottom', -1]]) {
     if (!o[name]) continue;
     const line = trace(o[name], o.photo, closed);
-    const cross = Array.from({ length: ma }, () => []);
+    const cross = Array.from({ length: ma }, () => []);            // columns are read a hair beside the node: an edge that begins on one would count twice there and lose the column
     for (let s = 0; s + 1 < line.length; s++) {
       const x0 = line[s][0] / ga, x1 = line[s + 1][0] / ga, lo = Math.min(x0, x1), hi = Math.max(x0, x1);
-      for (let i = Math.ceil(lo); i < hi; i++) { if (!closed && (i < 0 || i > na)) continue; cross[closed ? ((i % na) + na) % na : i].push((line[s][1] + (i - x0) / (x1 - x0) * (line[s + 1][1] - line[s][1])) / gb); }
+      for (let i = Math.ceil(lo - 1e-7); i < hi - 1e-7; i++) { if (!closed && (i < 0 || i > na)) continue; cross[closed ? ((i % na) + na) % na : i].push((line[s][1] + (i - x0) / (x1 - x0) * (line[s + 1][1] - line[s][1])) / gb); }
     }
     const out = new Uint8Array(N);
     for (let i = 0; i < ma; i++) for (let j = 0; j <= nb; j++) { let c = 0; for (const y of cross[i]) if (sign > 0 ? y <= j : y > j) c++; if (!(c & 1)) out[i + ma * j] = 1; }
@@ -248,7 +253,7 @@ export function mantle(base, o) {
   for (let j = 0; j <= nb; j++) for (let i = 0; i < ma; i++) { const k = i + ma * j; base.eval(i * ga, j * gb, e); sa[k] = Math.max(0.2, e[6]); sb[k] = Math.max(0.2, e[7]); const q = sb[k] * gb / (sa[k] * ga); wa[k] = Math.max(0.1, Math.min(10, q)); wb[k] = 1 / wa[k]; }
 
   // the lines
-  const Jh = [new Float64Array(N), new Float64Array(N)], Ja = [new Float64Array(N), new Float64Array(N)], Jb = [new Float64Array(N), new Float64Array(N)], plus = new Float64Array(N), snap = new Float32Array(N).fill(9), traced = [], hi = [], lo = [], own = new Int32Array(N), wall = [new Uint8Array(N), new Uint8Array(N)];
+  const Jh = [new Float64Array(N), new Float64Array(N)], Ja = [new Float64Array(N), new Float64Array(N)], Jb = [new Float64Array(N), new Float64Array(N)], plus = new Float64Array(N), snap = new Float32Array(N).fill(9), traced = [], hi = [], lo = [], own = new Int32Array(N), meek = belly ? new Float32Array(N) : null, wall = [new Uint8Array(N), new Uint8Array(N)];
   let count = 0;
   for (const ln of o.lines) {
     const id = ++count, pts = ln.lap || ln.ridge || ln.dart, cam = ln.in || o.photo, line = trace(pts, cam, false, ln.inside), ends = ln.ends || [0.03, 0.03], L = line.len, up = ln.up || [0, -1];
@@ -263,7 +268,7 @@ export function mantle(base, o) {
         const v = near.get(k), w = near.get(m);
         if (!v || !w || v[5] || w[5] || (v[1] >= 0) === (w[1] >= 0)) return;
         cut.add(k).add(m); wall[a][k] = 1;
-        const t = (v[4] + w[4]) / 2, q = fade(t), s = (v[1] >= 0 ? 1 : -1) * turn, H = along(h, t) * q, O = along(over, t) * Math.min(1, q * 1.5), l = Math.hypot(v[6] * ga * sa[k], v[7] * gb * sb[k]) || 1;
+        const t = (v[4] + w[4]) / 2, q = fade(t), s = (v[1] >= 0 ? 1 : -1) * turn, H = along(h, t) * q, O = along(over, t) * Math.min(1, q * 1.5) * (belly ? smoothstep(0.003, 0.014, H) : 1), l = Math.hypot(v[6] * ga * sa[k], v[7] * gb * sb[k]) || 1;
         Jh[a][k] += s * H;
         // from the upper side to the lower: the lip goes that way, the tuck the other
         const nx = -turn * v[7] * gb * sb[k] / l, ny = turn * v[6] * ga * sa[k] / l;
@@ -275,21 +280,25 @@ export function mantle(base, o) {
         if (j < nb) J(k, k + ma, 1);
       }
       for (const [k, v] of near) {
-        const q = Math.min(1, fade(v[4]) * 3);
+        const q = Math.min(1, fade(v[4]) * 3) * (belly ? smoothstep(0.001, 0.006, along(h, v[4]) * fade(v[4])) : 1);      // a lap that has no height yet does not pull the cloth to its line
+        if (meek) meek[k] = Math.max(meek[k], smoothstep(0.0075, 0.004, along(h, v[4]) * fade(v[4])));
         if (!v[5] && v[0] < (cut.has(k) ? 1.05 : 0.5) && v[0] < snap[k] && !rim[k]) { snap[k] = v[0]; da[k] = v[2] * q; db[k] = v[3] * q; (v[1] * turn >= 0 ? hi : lo).push([k, v[4], id]); own[k] = id; }
       }
       // the lip is round and the plane below it comes out of a scoop: both as deep as the lap is high
       const big = Math.max(...[h].flat()), lip = ln.lip ?? 0.26, scoop = ln.scoop ?? 0.6;
-      beside(line, (big * 1.2 + 0.01) / Math.min(ga, gb) * 1.2, (k, v) => {
+      beside(line, (belly ? big * 1.9 + 0.02 : big * 1.2 + 0.01) / Math.min(ga, gb) * 1.2, (k, v) => {
         const t = v[4], H = along(h, t) * fade(t), d = own[k] === id ? 0 : Math.hypot(v[2] * sa[k], v[3] * sb[k]) * (v[5] ? 3 : 1);
-        if (v[1] * turn >= 0) { const w = 0.4 * H + 0.004, u = 1 - d / w; if (u > 0) plus[k] -= lip * H * u * u; } else { const w = 1.2 * H + 0.008, u = 1 - d / w; if (u > 0) plus[k] -= scoop * H * u * u; }
+        if (belly) {
+          // the fold is a roll, not the edge of a board: it swells before it turns under, and where it dies out the plane below is a shallow dale
+          if (v[1] * turn >= 0) { const w = 0.62 * H + 0.005, u = 1 - d / w, x = (d - 0.85 * H - 0.006) / (0.95 * H + 0.012); if (u > 0) plus[k] -= (lip + 0.08) * H * u * u; if (x > -1 && x < 1) plus[k] += belly * H * (1 - x * x) ** 2; } else { const w = 1.5 * H + 0.012, u = 1 - d / w; if (u > 0) plus[k] -= scoop * H * u * u * (0.35 + 0.65 * smoothstep(0.003, 0.016, H)); }
+        } else if (v[1] * turn >= 0) { const w = 0.4 * H + 0.004, u = 1 - d / w; if (u > 0) plus[k] -= lip * H * u * u; } else { const w = 1.2 * H + 0.008, u = 1 - d / w; if (u > 0) plus[k] -= scoop * H * u * u; }
       });
     } else {
       const w = ln.w ?? (ln.ridge ? 0.02 : 0.012), h = ln.h ?? (ln.ridge ? 0.012 : 0.01), wide = Array.isArray(w[0]) ? w : [w, w], most = Math.max(...wide.flat());
       beside(line, most / Math.min(ga, gb) * 1.3, (k, v) => {
         const s = v[1] >= 0 ? 1 : -1, side = s * turn > 0 ? 0 : 1, t = v[4], d = Math.hypot(v[2] * sa[k], v[3] * sb[k]) / along(wide[side], t);
         if (d >= 1) return;
-        plus[k] += along(h, t) * fade(t) * (ln.ridge ? 0.5 + 0.5 * Math.cos(Math.PI * d) : -((1 - d) ** 1.6));
+        plus[k] += along(h, t) * fade(t) * (ln.ridge ? 0.5 + 0.5 * Math.cos(Math.PI * d) : belly ? -((1 - (Math.hypot(d, 0.2) - 0.2) / 0.82) ** 1.7) : -((1 - d) ** 1.6));
       });
     }
   }
@@ -321,11 +330,16 @@ export function mantle(base, o) {
     for (const list of lines.values()) { list.sort((p, q) => p[1] - q[1]); for (let r = 0; r < 14; r++) { const O = list.map(([k]) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]); list.forEach(([k], i) => { if (!i || i === list.length - 1) return; for (let c = 0; c < 3; c++) P[k * 3 + c] = 0.4 * O[i][c] + 0.3 * (O[i - 1][c] + O[i + 1][c]); }); } }
   }
   // the free edges run smooth from node to node along the drawn line, not in the steps of the grid
-  for (const { list } of Object.values(chains)) for (let r = 0; r < 3; r++) {
+  for (const { list } of Object.values(chains)) for (let r = 0; r < sleek; r++) {
     const O = list.map(([k]) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]), n = list.length;
     list.forEach(([k], i) => { const a = O[closed ? (i + n - 1) % n : Math.max(0, i - 1)], b = O[closed ? (i + 1) % n : Math.min(n - 1, i + 1)]; for (let c = 0; c < 3; c++) P[k * 3 + c] = 0.5 * O[i][c] + 0.25 * (a[c] + b[c]); });
   }
   smooth(rounds);
+  // where a lap is lower than a lip is thick (its ends, and folds of thin cloth) there is no lip to carve: it becomes a soft fold. A step of two or three millimetres comes out of the cast as teeth
+  if (meek) {
+    let m = meek; for (let n = 0; n < 3; n++) { const g = m.slice(); for (let k = 0; k < N; k++) if (ok[k]) ring(k, (q) => { if (m[k] * 0.8 > g[q]) g[q] = m[k] * 0.8; }); m = g; }
+    for (let n = 0; n < 7; n++) { const O = P.slice(); for (let k = 0; k < N; k++) { if (!ok[k] || rim[k] || m[k] < 0.02) continue; let x = 0, y = 0, z = 0, c = 0; ring(k, (q) => { x += O[q * 3]; y += O[q * 3 + 1]; z += O[q * 3 + 2]; c++; }); if (c < 3) continue; const w = 0.7 * m[k]; P[k * 3] += w * (x / c - O[k * 3]); P[k * 3 + 1] += w * (y / c - O[k * 3 + 1]); P[k * 3 + 2] += w * (z / c - O[k * 3 + 2]); } }
+  }
   if (against) for (let k = 0; k < N; k++) if (ok[k]) free(P, k * 3);
 
   // the triangles, and the turned edges
@@ -360,31 +374,54 @@ export function mantle(base, o) {
   }
   const mesh = { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) };
   if (typeof half === 'function') { mesh.r = new Float32Array(mesh.pos.length / 3); for (let i = 0; i < mesh.r.length; i++) mesh.r[i] = half(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); }
-  const field = shell(mesh, typeof half === 'number' ? half : 0.0045);
-  return { mesh, field, traced, base, place };
+  const field = shell(mesh, typeof half === 'number' ? half : 0.0045, { close });
+  // where the free edges ended up, in order along them: what joins on to the sheet (a lining, a slope down to the skin) starts from these
+  const edges = Object.fromEntries(Object.entries(chains).map(([name, { list }]) => [name, list.map(([k]) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]])]));
+  return { mesh, field, traced, base, place, edges };
 }
 
 /**
- * Folds for a side no photograph shows: a few unequal laps that fall from where the cloth is held, lean a little, split and
- * die out. Never even flutes: the widths go one to three, no two lines are parallel, some start half way down.
- * @param {{t: number[], y: number[], n: number, seed: number, h?: number, lean?: number, spread?: number, break?: number}} o `t` degrees and `y`
- *   heights the folds fill (top first), `n` main folds, `h` the height of the deepest, `lean` degrees they drift on their way down,
- *   `spread` how much wider they stand at the foot than at the top, `break` metres above the foot where the cloth buckles on the ground (0: it hangs free)
+ * Folds for a side no photograph shows: a few wide, unequal laps of cloth that fan out from where it is held. All of them open to one side, as cloth
+ * does that is pulled one way (to both sides of `hold`, if it lies in the middle): two lips that face each other with a narrow strip between them look like bones. No two panels
+ * are alike (their widths go one to four), a fold begins only where there is room for it beside its neighbour, one or two branch off half way down, and the widest
+ * panel is crossed by a slack pull from its top to its foot. Use it with `belly` in mantle().
+ * @param {{t: number[], y: number[], n: number, seed: number, h?: number, r?: number, hold?: number, spread?: number, break?: number, open?: number}} o `t` degrees and `y`
+ *   heights the folds fill (top first), `n` main folds (3 or 4 for a skirt), `h` the height of the deepest, `r` metres from the axis of the wrap to the cloth, `hold` the degrees where
+ *   the cloth is caught at the top (a hip, a hand; else about the middle): the folds fan out from there, `spread` times wider at the foot than at the top, `open` +1/-1 the side the
+ *   upper cloth lies on (+1: towards greater degrees), `break` metres above the foot where the cloth buckles on the ground (0: it hangs free)
  */
-export function fall({ t: [t0, t1], y: [y0, y1], n, seed, h = 0.026, lean = 0, spread = 1.5, break: buckle = 0 }) {
-  const w = [], out = [], rnd = (i, j) => hash(i * 7 + 3, j * 13 + 1, seed), mid = (t0 + t1) / 2;
-  for (let i = 0; i <= n; i++) w.push(0.5 + 1.1 * rnd(i, 1) ** 1.5 + (i % 2 ? 0.35 : 0));
-  const sum = w.reduce((a, b) => a + b, 0);
+export function fall({ t: [t0, t1], y: [y0, y1], n, seed, h = 0.03, r = 0.2, hold = null, spread = 1.6, break: buckle = 0, open = 0 }) {
+  const rnd = (i, j) => hash(i * 7 + 3, j * 13 + 1, seed), WIDE = [0.55, 1.9, 0.9, 2.3, 0.65, 1.4], from = Math.floor(rnd(0, 0) * WIDE.length), w = [], out = [], deg = t1 - t0, mid = hold ?? t0 + deg * (0.35 + 0.3 * rnd(0, 1));
+  for (let i = 0; i <= n; i++) w.push(WIDE[(from + i) % WIDE.length] * (0.88 + 0.24 * rnd(i, 1)) * (i % n ? 1 : 0.5));      // the first and the last go on round the side
+  const sum = w.reduce((a, b) => a + b, 0), metres = (d) => Math.abs(d) * RAD * r, one = open || (rnd(0, 2) < 0.5 ? 1 : -1), ends = mid < t0 + 0.2 * deg || mid > t1 - 0.2 * deg, folds = [];
   let c = 0;
   for (let i = 0; i < n; i++) {
     c += w[i] / sum;
-    const start = rnd(i, 2) < 0.4 ? 0.18 + 0.3 * rnd(i, 3) : 0.04 * rnd(i, 3), end = rnd(i, 4) < 0.35 ? 0.62 + 0.25 * rnd(i, 5) : 1, foot = t0 + (t1 - t0) * c, head = mid + (foot - mid) / spread - lean, side = foot < mid ? 1 : -1, sway = (rnd(i, 6) - 0.5) * 14, H = h * (0.45 + 0.55 * rnd(i, 7)), pts = [];
-    for (let q = 0; q <= 6; q++) { const s = start + (end - start) * q / 6, b = buckle && end === 1 && q === 6 ? side * 5 : 0; pts.push({ t: head + (foot - head) * s ** 0.8 + sway * Math.sin(Math.PI * s) + b, y: y0 + (y1 - y0) * s }); }
-    out.push({ lap: pts, h: [start > 0.1 ? 0 : 0.35 * H, 0.6 * H, 0.9 * H, H, H, 0.9 * H, end < 1 ? 0 : 0.8 * H], up: [rnd(i, 8) < 0.75 ? side : -side, 0], ends: [0, 0] });
-    if (rnd(i, 9) < 0.45) {                                          // it splits: a short fold leaves it on the open side
-      const s0 = start + (end - start) * (0.3 + 0.2 * rnd(i, 10)), at = (s) => head + (foot - head) * s ** 0.8 + sway * Math.sin(Math.PI * s), d = (rnd(i, 11) < 0.5 ? -1 : 1) * (t1 - t0) / n * 0.42;
-      out.push({ lap: [0, 0.3, 0.65, 1].map((q) => { const s = s0 + (1 - s0) * 0.75 * q; return { t: at(s) + d * q ** 0.7, y: y0 + (y1 - y0) * s }; }), h: [0, 0.5 * H, 0.55 * H, 0], up: [Math.sign(d), 0], ends: [0, 0] });
-    }
+    const foot = t0 + deg * c, side = ends || foot >= mid ? one : -one, head = mid + (foot - mid) / spread, sway = (rnd(i, 6) - 0.5) * 0.16 * deg / n, most = Math.max(w[i], w[i + 1]) / sum;
+    folds.push({ at: (s) => head + (foot - head) * s ** 1.05 + sway * Math.sin(Math.PI * s) + (buckle ? side * 4 * smoothstep(1 - buckle / Math.abs(y1 - y0), 1, s) : 0), side, start: 0, H: h * Math.min(1, 0.55 + 0.4 * most * n), wide: most * deg, far: Math.abs(foot - mid) });
   }
+  // from the hold outwards: a fold starts where it has parted from the one before by one and a half times its height, and is never higher than its strip is wide
+  const Y = (s) => y0 + (y1 - y0) * s, run = (at, a, b, k = 6) => Array.from({ length: k + 1 }, (_, q) => { const s = a + (b - a) * q / k; return { t: at(s, q / k), y: Y(s) }; });
+  for (const f of folds) {
+    const beside = folds.filter((g) => g.far < f.far && (ends || (g.at(1) >= mid) === (f.at(1) >= mid))).sort((a, b) => b.far - a.far)[0], room = (s) => (beside ? metres(f.at(s) - beside.at(s)) : 9);
+    while (f.start < 0.6 && room(f.start) < 1.5 * f.H) f.start += 0.02;
+    f.high = (s) => Math.min(f.H, 0.6 * room(s));
+  }
+  folds.forEach((f, i) => {
+    const { at, side, start, H, high } = f, own = side > 0 ? w[i + 1] : w[i], room = metres(own / sum * deg), grow = start ? [0, 0.4, 0.75, 0.95, 1, 0.95, 0.82] : [0.35, 0.6, 0.85, 1, 1, 0.92, 0.8];
+    out.push({ lap: run(at, start, 1), h: grow.map((k, q) => k * high(start + (1 - start) * q / 6)), over: 0.007, up: [side, 0], ends: [0, 0] });
+    // the roll the fold is made of: full next to its lip, then slowly down into the panel
+    const off = Math.min(0.034, room * 0.4) / (RAD * r);
+    out.push({ ridge: run((s) => at(s) + side * off * (0.5 + 0.5 * s), start + 0.06, 1), h: grow.map((k) => 0.3 * k * H), w: side > 0 ? [Math.min(0.06, room * 0.6), 0.03] : [0.03, Math.min(0.06, room * 0.6)], ends: [0.05, 0] });
+    if (rnd(i, 9) < 0.35 || f.wide > 1.5 * deg / (n + 1)) {          // it branches: a shorter fold leaves it on the side of the wider panel and opens the same way
+      const s0 = start + (1 - start) * (0.2 + 0.2 * rnd(i, 10)), s1 = Math.min(1, s0 + 0.5 + 0.3 * rnd(i, 11)), d = (w[i + 1] > w[i] ? 1 : -1) * f.wide * 0.45;
+      out.push({ lap: run((s, q) => at(s) + d * (0.12 + 0.88 * q ** 0.8), s0, s1, 5), h: [0, 0.3 * H, 0.5 * H, 0.58 * H, 0.5 * H, s1 < 1 ? 0 : 0.42 * H], over: 0.006, up: [side, 0], ends: [0, 0] });
+    }
+  });
+  // the widest panel between two folds: a slack pull across it, from under one fold at the top to the other at the foot
+  let best = 0; for (let i = 1; i < n; i++) if (!best || w[i] > w[best]) best = i;
+  if (best) { const a = folds[best - 1].at, b = folds[best].at, f = rnd(9, 9) < 0.5, m = (s, q) => { const k = f ? 0.15 + 0.7 * q ** 1.4 : 0.85 - 0.7 * q ** 1.4; return a(s) + (b(s) - a(s)) * k; }; out.push({ ridge: run(m, 0.3, 0.85, 5), h: 0.3 * h, w: Math.max(0.014, Math.min(0.04, metres(w[best] / sum * deg) * 0.3)), ends: [0.12, 0.16] }); }
+  // where it buckles on the ground: a crease across some of the folds, each at its own height and slant
+  if (buckle) folds.forEach((f, i) => { if (rnd(i, 13) < 0.35) return; const s = 1 - buckle * (0.4 + 1.5 * rnd(i, 12)) / Math.abs(y1 - y0), d = f.side * (6 + 6 * rnd(i, 14)), up = 0.022 * (rnd(i, 15) - 0.2); out.push({ dart: [{ t: f.at(s) + d * 0.25, y: Y(s) }, { t: f.at(s) + d, y: Y(s) + up }, { t: f.at(s) + d * 1.9, y: Y(s) + up * 1.3 }], h: (0.25 + 0.2 * rnd(i, 16)) * f.H, w: 0.013 + 0.012 * rnd(i, 17), ends: [0.012, 0.03] }); });
   return out;
 }

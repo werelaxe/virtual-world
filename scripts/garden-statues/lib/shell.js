@@ -38,8 +38,10 @@ function tree(pos, idx) {
 /**
  * @param {{pos: Float32Array, idx: Uint32Array, r?: Float32Array}} mesh `r` is the half thickness at every vertex
  * @param {number} [half] half the thickness in metres where the mesh gives none
+ * @param {{close?: number}} [o] `close`: where two parts of the sheet face each other with less than half of this between them, the gap is filled and its
+ *   floor rounded (a smooth union of the wall on this side with the wall on the other). A knife slit under a lap is narrower than a cell of the cast and comes out as a row of teeth
  */
-export function shell(mesh, half = 0.0045) {
+export function shell(mesh, half = 0.0045, { close = 0 } = {}) {
   const { pos, idx, r } = mesh, T = tree(pos, idx), { order, box, kid, count } = T, stack = new Int32Array(128);
   let last = 0, hit = 0, wa = 0, wb = 0;
   // squared distance to a triangle, the weights of the nearest point are left in wa, wb (Ericson, Real-Time Collision Detection)
@@ -78,12 +80,37 @@ export function shell(mesh, half = 0.0045) {
   const thick = () => (r ? r[idx[hit * 3]] * (1 - wa - wb) + r[idx[hit * 3 + 1]] * wa + r[idx[hit * 3 + 2]] * wb : half);
   let rmax = half;
   if (r) { rmax = 0; for (const v of r) if (v > rmax) rmax = v; }
+  // the wall across the gap: the nearest triangle that lies the other way from here than the nearest one of all (what lies aside counts as further off)
+  const across = (roots, x, y, z, most) => {
+    const t0 = hit, a = idx[t0 * 3] * 3, b = idx[t0 * 3 + 1] * 3, c = idx[t0 * 3 + 2] * 3, s = 1 - wa - wb, nx = pos[a] * s + pos[b] * wa + pos[c] * wb - x, ny = pos[a + 1] * s + pos[b + 1] * wa + pos[c + 1] * wb - y, nz = pos[a + 2] * s + pos[b + 2] * wa + pos[c + 2] * wb - z, l = Math.hypot(nx, ny, nz) || 1;
+    // a box that lies wholly on the near side can only hold what counts as more than twice as far
+    const same = (n) => { const q = n * 6; return (nx > 0 ? nx * (box[q] - x) : nx * (box[q + 3] - x)) + (ny > 0 ? ny * (box[q + 1] - y) : ny * (box[q + 4] - y)) + (nz > 0 ? nz * (box[q + 2] - z) : nz * (box[q + 5] - z)) >= 0; };
+    let best = most;
+    for (let q = 0; q < roots.length; q++) {
+      let top = 0; stack[top++] = roots[q];
+      while (top) {
+        const n = stack[--top], away2 = toBox(n, x, y, z);
+        if (away2 >= best * best || (away2 * 4.88 >= best * best && same(n))) continue;
+        if (!count[n]) { stack[top++] = kid[n]; stack[top++] = kid[n] + 1; continue; }
+        for (let i = kid[n], e = i + count[n]; i < e; i++) {
+          const t = order[i], d = Math.sqrt(near(t, x, y, z)); if (d >= best) continue;
+          const p = idx[t * 3] * 3, g = idx[t * 3 + 1] * 3, h = idx[t * 3 + 2] * 3, u = 1 - wa - wb, qx = pos[p] * u + pos[g] * wa + pos[h] * wb - x, qy = pos[p + 1] * u + pos[g + 1] * wa + pos[h + 1] * wb - y, qz = pos[p + 2] * u + pos[g + 2] * wa + pos[h + 2] * wb - z, away = Math.max(0, 0.55 + (qx * nx + qy * ny + qz * nz) / (l * (d || 1e-9))), far = d * (1 + 4 * away * away);
+          if (far < best) best = far;
+        }
+      }
+    }
+    return best;
+  };
   const make = (roots) => {
-    const f = (x, y, z) => { const d = seek(roots, x, y, z); return d - thick(); };
+    const f = !close ? (x, y, z) => { const d = seek(roots, x, y, z); return d - thick(); } : (x, y, z) => {
+      const d = seek(roots, x, y, z), w = thick(); const g = d - w; if (g > 0.45 * close || g < -0.4 * w) return g;
+      const m = across(roots, x, y, z, d + close), h = (close - (m - d)) * (g < 0.3 * close ? 1 : (0.45 - g / close) / 0.15);
+      return h <= 0 ? d - w : d - w - h * h / (4 * close);
+    };
     f.b = [0, 1, 2, 3, 4, 5].map((k) => box[k] + (k < 3 ? -rmax : rmax));
     // a lighter field for a ball: the parts of the tree that can hold the nearest triangle of any point in it
     f.local = (c, rad) => {
-      const reach = (seek(roots, c[0], c[1], c[2]) + 2 * rad + rmax) ** 2, out = [], s = [...roots];
+      const reach = (seek(roots, c[0], c[1], c[2]) + 2 * rad + rmax + close) ** 2, out = [], s = [...roots];
       while (s.length) { const n = s.pop(); if (toBox(n, c[0], c[1], c[2]) > reach) continue; if (count[n]) { out.push(n); continue; } const q = n * 6, big = Math.max(box[q + 3] - box[q], box[q + 4] - box[q + 1], box[q + 5] - box[q + 2]); if (big < rad) out.push(n); else s.push(kid[n], kid[n] + 1); }
       return out.length < 48 ? make(out) : f;
     };

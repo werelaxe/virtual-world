@@ -1154,7 +1154,8 @@ front only, a projecting cap; the same pale stone as the statues. The model draw
 | Ceres from the front: base, mouldings, festoon from two studs, cap; 0.93 m | [S: garden photo of 2019] |
 | the statues by the Pyramid fountain: the same slim type with a relief, ≈ 0.89 m | [S: Commons, `Category:Pyramid fountain in Summer Garden`] |
 | the height of 0.9 m for all of them; the stone `#DEDBD4`, drawn as marble: on every one of these photographs the pedestal has the hue of the statue on it (red to blue 1.07 against 1.09, 0.98 against 0.96, 1.17 against 1.24), not a warmer one | [E] between 0.82 and 0.93 m; colour measured |
-| the reliefs of Night, Noon, Justice, Truth and Sincerity: after the statue each is paired with | [E], no photograph found |
+| the relief of Justice and of Mercy (mirror images): a low wide spray two thirds of the die across, four round fruits heaped in the middle, leaves and thin twigs to both sides | [S: Commons `Аллея у Гербового фонтана - panoramio.jpg`] |
+| the reliefs of Night, Noon, Truth and Sincerity: after the statue each is paired with | [E], no photograph found |
 
 **Green architecture as built (wave 4, `garden-fit`).** What stands where besides trees, walls and statues is the
 plan `src/cities/spb/landmarks/summer-garden/plan.js` (local frame of the model: +z to the Neva, +x to the Swan

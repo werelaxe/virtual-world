@@ -9,7 +9,7 @@
  * `pose` (kit pose: arms `[raise, out, elbow]`), `holdR` / `holdL` (kit attributes), `itemR` / `itemL`
  * (carving.handItem), `support` (kit stump or column), `place` (carving.placeItem list: `[type, side, opts]`),
  * `ped` (pedestal: `[type, height]`, type die | carved | granite | drum | low | high | vase), `carve` (the
- * relief on a carved die: rosette, swag, garland, shell, bouquet, fruit), `sculpt` (the name of its baked files in
+ * relief on a carved die: rosette, swag, garland, shell, spray, spray-left, fruit), `sculpt` (the name of its baked files in
  * `sculpts/`: they replace the figure, its dress, attributes and slab, but not the pedestal; the rest of the spec is
  * the kit figure drawn when a file cannot be had).
  * Bust (`k: 'b'`): `h`, `f`, `hair`, `beard`, `hd`, `head`, `chest` (carving.chestItem list), `drape` ('L' |
@@ -98,9 +98,9 @@ export const SPECS = {
   30: { k: 'g', ped: ['low', 0.6] },
   // --------------------------------------------------------------------------------------- the main alley, middle
   31: { k: 's', f: 1, h: 1.91, sculpt: 'justice', pl: 'sq', robe: 'none', mantle: sash('L', { top: 0.56, slant: -0.05, lo: 0.04, hi: 0.36, at: 1.3, vol: 1.2 }), fall: { side: 'L', x: 0.05, w: 0.16, from: 0.3 }, hair: 'curls', head: ['topknot'],
-    pose: { ...W('R'), armR: { to: [-0.125, 0.43, 0.09], pole: [-0.9, -0.2, -0.5], hand: 'hold' }, armL: waist('L'), ...head(15, 5) }, holdR: { type: 'sword', down: true, h: 0.42 }, ped: ['carved', 0.9], carve: 'bouquet' },
+    pose: { ...W('R'), armR: { to: [-0.125, 0.43, 0.09], pole: [-0.9, -0.2, -0.5], hand: 'hold' }, armL: waist('L'), ...head(15, 5) }, holdR: { type: 'sword', down: true, h: 0.42 }, ped: ['carved', 0.9], carve: 'spray' },
   32: { k: 's', f: 1, h: 1.97, pl: 'sq', robe: 'none', mantle: sash('R', { top: 0.56, slant: -0.02, lo: 0.05, hi: 0.38, at: 1.4, vol: 1.2 }), fall: { side: 'R', x: -0.04, w: 0.17, from: 0.3 }, hair: 'bun',
-    pose: { ...W('L'), armR: { to: [0.035, 0.625, 0.15], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: A(20, 40, 100), ...head(40, 20) }, holdL: { type: 'book', open: true }, itemR: ['stylus'], ped: ['carved', 0.9], carve: 'bouquet' },
+    pose: { ...W('L'), armR: { to: [0.035, 0.625, 0.15], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: A(20, 40, 100), ...head(40, 20) }, holdL: { type: 'book', open: true }, itemR: ['stylus'], ped: ['carved', 0.9], carve: 'spray-left' },
   33: { k: 's', f: 1, h: 1.85, pl: 'sq', robe: 'none', mantle: sash('L', { top: 0.51, slant: 0.02, lo: 0.32, hi: 0.45, at: 1.5, vol: 0.9 }), fall: { side: 'L', x: 0.02, w: 0.15 }, belt: { y: 0.5, leafy: true, r: 0.011 }, hair: 'bun', hd: 'wreath',
     pose: { ...W('L'), armR: { to: [-0.13, 0.64, 0.13], pole: [-0.9, -0.5, -0.2], hand: 'hold' }, armL: { to: [-0.02, 0.7, 0.15], pole: [0.8, -0.5, 0], hand: 'hold' }, ...head(20, -15) }, itemL: ['tambourine'], place: [['monkey', -1]], ped: ['die', 1.2] },
   34: { k: 's', f: 1, h: 1.75, pl: 'sq', robe: 'long', mantle: { over: 'R', hem: 0.32 }, hair: 'bun', hd: 'cap',

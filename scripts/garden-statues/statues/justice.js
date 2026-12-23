@@ -2,14 +2,14 @@
  * Правосудие (ЛС-25, position 31 of the Summer Garden) as one implicit sculpt.
  * Frame: metres, y up, the slab stands on y = 0, IVSTITIA faces +z, her left is +x.
  */
-import { V, M3, sphere, ellipsoid, cone, tube, spline, box, union, add, carve, move, scale, offset, smoothstep, castRay } from '../../horse-tamers/lib/sdf.js';
+import { V, M3, sphere, ellipsoid, cone, tube, spline, box, union, add, carve, move, scale, offset, smax, smin, smoothstep, castRay, hash } from '../../horse-tamers/lib/sdf.js';
 import { foot, hold, limb } from '../lib/anatomy.js';
 import { trunk, leg, arm, frame, shoulders, armpit, breast, nipple, navel, furrow, wide } from '../lib/body.js';
 import { ear } from '../lib/face.js';
-import { visage } from '../lib/visage.js';
-import { waveLock, snail, loop, plait, combed } from '../lib/hair.js';
+import { portrait } from '../lib/portrait.js';
+import { loop, plait, waved, tress } from '../lib/hair.js';
 import { photo } from '../lib/photo.js';
-import { wrap, net, mantle } from '../lib/mantle.js';
+import { wrap, net, mantle, fall } from '../lib/mantle.js';
 import { slab } from '../lib/plinth.js';
 
 export const MUSEUM = photo({ eye: [0.947, 0.870, 3.046], yaw: 17.36, pitch: -1.40, roll: 0.56, focal: 1787.8, size: [765, 1200] });
@@ -18,15 +18,17 @@ export const GARDEN2 = photo({ eye: [0.076, 0.645, 2.985], yaw: 1.26, pitch: -5.
 
 export const CLOSED = true;
 export const FINE = 1.5;
-/** The tip of the nose, both eyes and the lips are cast finer (lib/cast.js `closer`). */
-export const CLOSE = [{ box: [0.08, 1.668, 0.17, 0.165, 1.695, 0.27] }, { box: [0.07, 1.698, 0.15, 0.18, 1.7375, 0.26], rounds: 2 }, { box: [0.092, 1.636, 0.15, 0.149, 1.67, 0.26], rounds: 2 }];
+/** The tip of the nose, both eyes, the lips, the waves of hair beside the face, the hilt with the hand on it and the thin folds at the fist are cast finer (lib/cast.js `closer`). */
+export const CLOSE = [{ box: [0.08, 1.668, 0.17, 0.165, 1.695, 0.27] }, { box: [0.07, 1.698, 0.15, 0.18, 1.7375, 0.26], rounds: 2 }, { box: [0.092, 1.636, 0.15, 0.149, 1.67, 0.26], rounds: 2 },
+  { box: [0.0, 1.69, 0.08, 0.055, 1.775, 0.25] }, { box: [-0.36, 0.855, 0.16, -0.082, 1.17, 0.42] }, { box: [-0.045, 1.115, 0.12, 0.03, 1.23, 0.35] }];
 export const BOUNDS = [-0.42, -0.01, -0.3, 0.42, 1.93, 0.42];
 const EDGE = 0.066;
 
+const WR = [-0.193, 1.066, 0.222];
 const J = {
   hipR: [0.04, 0.98, 0.075], kneeR: [-0.058, 0.592, 0.15], ankleR: [-0.163, 0.152, 0.03],
   hipL: [0.175, 0.985, 0.05], kneeL: [0.108, 0.55, 0.02], ankleL: [0.042, 0.148, -0.055],
-  shR: [-0.098, 1.482, 0.005], elR: [-0.172, 1.215, -0.045], wrR: [-0.21, 1.08, 0.14],
+  shR: [-0.098, 1.482, 0.005], elR: [-0.172, 1.215, -0.045], wrR: WR,
   shL: [0.207, 1.458, 0.135], elL: [0.207, 1.238, 0.3], wrL: [-0.022, 1.268, 0.222],
   head: [0.0915, 1.7245, 0.1235],
 };
@@ -39,7 +41,7 @@ const FIST = [-0.09, 1.292, 0.2];                                         // the
 function trunkOnly() {
   return trunk([
     [0.1, 0.87, 0.06, 0.05, 0.04, 0.05, -8], [0.1, 0.91, 0.06, 0.13, 0.085, 0.1, -8], [0.112, 0.97, 0.06, 0.16, 0.108, 0.122, -8], [0.112, 1.05, 0.062, 0.168, 0.118, 0.122, -8], [0.103, 1.13, 0.07, 0.172, 0.122, 0.108, -10],
-    [0.107, 1.21, 0.078, 0.145, 0.115, 0.092, -13], [0.1, 1.29, 0.082, 0.142, 0.106, 0.09, -17], [0.08, 1.38, 0.082, 0.156, 0.104, 0.096, -21], [0.06, 1.46, 0.076, 0.163, 0.094, 0.096, -23], [0.05, 1.53, 0.07, 0.142, 0.074, 0.082, -24], [0.047, 1.58, 0.066, 0.09, 0.052, 0.062, -20], [0.048, 1.62, 0.066, 0.046, 0.034, 0.04, -10]]);
+    [0.107, 1.21, 0.078, 0.145, 0.115, 0.092, -13], [0.1, 1.29, 0.082, 0.142, 0.106, 0.09, -17], [0.08, 1.38, 0.082, 0.156, 0.104, 0.096, -21], [0.06, 1.46, 0.076, 0.163, 0.094, 0.096, -23], [0.05, 1.53, 0.07, 0.142, 0.074, 0.082, -24], [0.047, 1.58, 0.066, 0.088, 0.05, 0.058, -20], [0.052, 1.63, 0.075, 0.035, 0.028, 0.03, -10], [0.06, 1.68, 0.09, 0.006, 0.006, 0.006, 0]]);      // the last sections run out inside the neck: a flat end draws a ring round it
 }
 const legs = () => [leg({ hip: J.hipR, knee: J.kneeR, ankle: J.ankleR, front: [-0.18, 0.1, 1], side: -1, thigh: 0.93, s: 1.13, dimples: 0 }), leg({ hip: J.hipL, knee: J.kneeL, ankle: J.ankleL, front: [0.1, 0, 1], side: 1, thigh: 1.06, s: 1.16, dimples: 0 })];
 
@@ -47,6 +49,7 @@ function nude() {
   let f = trunkOnly();
   const C = frame([0.05, 1.552, 0.108], [0.02, 1, 0.02], [-0.4, -0.04, 0.92]);
   f = shoulders(f, { C, head: J.head, skull, sh: { L: J.shL, R: J.shR }, el: { L: J.elL, R: J.elR }, neck: 0.057, turn: 1, pit: 0.35 });
+  f = add(f, [[limb([[...C.at(0.03, -0.03, -0.036), 0.05], [...V.lerp(C.at(0.03, -0.03, -0.036), V.add(J.head, skull([0.014, -0.06, -0.02])), 0.5), 0.0545], [...V.add(J.head, skull([0.012, -0.06, -0.02])), 0.054]]), 0.03]]);      // the photograph shows a fuller neck on her left
   const aR = armR();
   const aL = arm({ sh: J.shL, el: J.elL, wr: J.wrL, front: [-0.6, 0.4, 0.4], s: 1.06, into: V.lerp(J.wrL, FIST, 0.3) });
   f = add(f, [[aR.field, 0.034], [aL.field, 0.034]]);
@@ -59,7 +62,10 @@ function nude() {
   return add(f, [[foot(J.ankleR, [-0.2, 0, 1], -1, EDGE + 0.004, 0.98), 0.024], [foot(J.ankleL, [0.18, 0, 1], 1, EDGE + 0.004, 0.96), 0.024]]);
 }
 
-const armR = () => arm({ sh: J.shR, el: J.elR, wr: J.wrR, front: [-0.3, 0.3, 1], s: 1.02, into: V.lerp(J.wrR, SWORD.hand, 0.35) });
+const armR = () => {
+  const a = arm({ sh: J.shR, el: J.elR, wr: J.wrR, front: [-0.3, 0.3, 1], s: 1.02, into: V.lerp(J.wrR, SWORD.hand, 0.35) });
+  return { ...a, field: add(a.field, [[cone(V.lerp(J.elR, J.wrR, 0.3), V.lerp(J.elR, J.wrR, 0.96), 0.046, 0.0365), 0.03]]) };      // the photograph looks along a full forearm
+};
 
 /** The sword: the hilt leans to her front, the point stands on the slab behind the foot. */
 const SWORD = (() => {
@@ -75,16 +81,22 @@ function hull() {
     cone([-0.09, 1.27, 0.165], [-0.035, 1.05, 0.13], 0.036, 0.075),              // from the fist to the belly
     cone([0.235, 1.09, 0.02], [0.196, 0.82, 0.03], 0.085, 0.068), cone([0.24, 1.11, 0.0], [0.15, 1.2, -0.05], 0.08, 0.075), cone([0.196, 0.82, 0.03], [0.18, 0.6, 0.01], 0.068, 0.05),   // over the left hip
     cone([0.18, 0.6, 0.01], [0.236, 0.36, -0.075], 0.05, 0.03),                   // and down to the corner of the hem
-    cone([0.16, 1.04, -0.034], [0.14, 0.5, -0.085], 0.08, 0.056), cone([0.14, 0.5, -0.085], [0.12, -0.02, -0.15], 0.056, 0.06),   // the curtain behind the legs
-    cone([0.055, 1.0, -0.038], [-0.05, 0.5, -0.088], 0.082, 0.055), cone([-0.05, 0.5, -0.088], [-0.125, -0.02, -0.138], 0.055, 0.062), cone([0.12, 0.0, -0.148], [-0.12, 0.0, -0.138], 0.056, 0.06),
+    cone([0.16, 1.04, -0.034], [0.12, -0.02, -0.15], 0.08, 0.06),   // the curtain behind the legs
+    cone([0.055, 1.0, -0.038], [-0.125, -0.02, -0.138], 0.082, 0.062), cone([0.12, 0.0, -0.148], [-0.12, 0.0, -0.138], 0.056, 0.06),
     cone([0.05, 1.24, -0.0], [0.125, 0.9, -0.034], 0.085, 0.096));
 }
 
+const CLOSE_GAP = 0.0075;      // no groove of the cloth narrower than half of this: the cells of the cast are 3.3 mm
+
 /** The rim of the mantle where it stands off the left hip, and the slope from it down to the skin. */
-const RIM = [[533, 542, 0.125], [548, 527, 0.095], [560, 509, 0.055], [567, 491, 0.01], [558, 475, -0.035], [544, 461, -0.07], [529, 448, -0.1], [513, 436, -0.12]].map((p) => MUSEUM.atZ(...p));
-function slope(body) {
-  const skin = [[524, 549, 0.14], [534, 535, 0.115], [541, 517, 0.08], [543, 500, 0.045], [538, 481, 0.01], [528, 462, -0.025], [517, 446, -0.06], [508, 434, -0.085]].map((p) => MUSEUM.atZ(...p)), rows = [skin.map((p, i) => V.add(V.lerp(p, RIM[i], -0.25), [0, -0.012, 0])), skin, skin.map((p, i) => V.add(V.lerp(p, RIM[i], 0.5), [0, 0.003, 0])), RIM.map((p) => V.add(p, [-0.001, -0.001, 0]))];
-  return mantle(net(rows, { cell: 0.008 }), { photo: MUSEUM, against: body, clear: -0.004, step: 0.003, lines: [{ ridge: [{ u: 0.3, v: 0.4 }, { u: 0.36, v: 0.7 }, { u: 0.42, v: 1 }], h: 0.004, w: 0.02 }, { dart: [{ u: 0.62, v: 0.35 }, { u: 0.6, v: 0.6 }, { u: 0.6, v: 0.85 }], h: 0.005, w: 0.02 }] });
+const RIM = [[531, 545, 0.128], [541, 530, 0.1], [548, 511, 0.06], [558, 492, 0.01], [555, 472, -0.035], [545, 455, -0.07], [529, 442, -0.1], [512, 435, -0.12]].map((p) => MUSEUM.atZ(...p));
+function slope(body, main) {
+  const line = [[506, 559, 0.15], [519, 555, 0.135], [528, 546, 0.115], [536, 532, 0.085], [540.5, 517, 0.05], [540, 503, 0.02], [534, 488, -0.005], [526, 468, -0.035], [518, 451, -0.06], [509, 437, -0.085]], edge = main.edges.top, n = line.length;
+  // the edge as the sheet really has it, from the fold in front of the hip to the waist behind
+  const at = (p) => edge.reduce((m, q, i) => { const d = V.dist(q, p); return d < m[0] ? [d, i] : m; }, [9, 0])[1], from = at(MUSEUM.atZ(505, 562, 0.155)), to = at(RIM[RIM.length - 1]), span = (to - from + edge.length) % edge.length;
+  const up = line.map((_, i) => edge[(from + Math.round(span * i / (n - 1))) % edge.length]);
+  const skin = line.map(([x, y, z]) => { let p = MUSEUM.atZ(x, y, z); for (let k = 0; k < 6; k++) { const q = MUSEUM.atZ(x, y, p[2] - 0.7 * body(...p)); if (Math.abs(q[2] - z) > 0.03) break; p = q; } return p; }), row = (t, h) => skin.map((p, i) => V.add(V.lerp(p, up[i], t), [0, h * Math.min(1, V.dist(p, up[i]) / 0.05), 0]));
+  return mantle(net([skin.map((p) => { const q = 0.004, d = body(...p), g = V.norm([body(p[0] + q, p[1], p[2]) - d, body(p[0], p[1] + q, p[2]) - d, body(p[0], p[1], p[2] + q) - d]); return V.mad(V.add(p, [0, -0.006, 0]), g, -0.02); }), row(0.02, 0), row(0.5, -0.004), row(0.9, -0.001), up], { cell: 0.006 }), { photo: MUSEUM, half: 0.005, step: 0.003, lines: [{ ridge: [{ u: 0.52, v: 0.45 }, { u: 0.55, v: 0.7 }, { u: 0.6, v: 1 }], h: 0.003, w: 0.02 }] });
 }
 
 /** The part of the mantle that lies over the right forearm: from the fist over the elbow, and down behind it. */
@@ -95,7 +107,7 @@ function sleeve(body) {
   const base = wrap(mass, { axis: [[-0.17, 1.47, 0.02], [-0.2, 1.2, 0.05], [-0.23, 0.82, -0.03]], up: [0, 1, 0], reach: 0.4, soft: 3 }), G = (x, y) => ({ px: [x, y], in: GARDEN2 });
   const n = 0.0014, L = (points, h, up, o = {}) => ({ lap: points, h: h.map((v) => v * n), up, ends: [0, 0], ...o });
   return mantle(base, {
-    photo: MUSEUM, against: body, clear: -0.003,
+    photo: MUSEUM, against: body, clear: -0.003, belly: 0.2, close: CLOSE_GAP,
     top: [{ t: 33, y: 1.32 }, { t: 60, y: 1.33 }, { t: 90, y: 1.35 }, { t: 140, y: 1.395 }, { t: 180, y: 1.39 }, { t: 220, y: 1.43 }, { t: 255, y: 1.41 }, { t: 290, y: 1.43 }, { t: 330, y: 1.39 }, { t: 360, y: 1.34 }],
     bottom: [[303, 481], [309, 470], { t: 60, y: 1.17 }, { t: 90, y: 1.12 }, { t: 120, y: 1.0 }, { t: 150, y: 0.91 }, { t: 180, y: 0.885 }, { t: 215, y: 0.88 }, { t: 245, y: 0.93 }, { t: 265, y: 1.0 }, { t: 285, y: 1.09 }, { t: 303, y: 1.17 }, [214, 462], [228, 465], [247, 472], [270, 478], [290, 482]],
     lines: [
@@ -109,9 +121,7 @@ function sleeve(body) {
       L([{ t: -44, y: 1.36 }, { t: -62, y: 1.3 }, { t: -84, y: 1.24 }, { t: -104, y: 1.19 }, { t: -118, y: 1.13 }], [0, 12, 20, 16, 0], [0, -1], { over: 0.01 }),
       L([{ t: -70, y: 1.385 }, { t: -92, y: 1.345 }, { t: -112, y: 1.29 }, { t: -124, y: 1.23 }], [0, 12, 12, 0], [0, -1]),
       // the end that hangs from the arm at the back
-      L([{ t: 168, y: 1.4 }, { t: 186, y: 1.28 }, { t: 208, y: 1.14 }, { t: 218, y: 1.0 }, { t: 218, y: 0.885 }], [0, 14, 24, 24, 18], [1, 0], { over: 0.011 }),
-      L([{ t: 212, y: 1.41 }, { t: 226, y: 1.33 }, { t: 240, y: 1.23 }, { t: 246, y: 1.12 }], [0, 12, 14, 0], [1, 0]),
-      L([{ t: 124, y: 1.32 }, { t: 138, y: 1.2 }, { t: 154, y: 1.07 }, { t: 164, y: 0.89 }], [0, 14, 20, 16], [1, 0], { over: 0.011 }),
+      ...fall({ t: [112, 268], y: [1.37, 0.885], n: 3, seed: 1, h: 0.022, r: 0.12, hold: 262, spread: 2 }),
       L([{ t: -92, y: 1.1 }, { t: -84, y: 1.03 }, { t: -72, y: 0.98 }], [0, 14, 10], [1, 0]),
     ],
     hem: { top: { r: 0.005, out: false, turn: 130 }, bottom: { r: 0.0045, turn: 180 } },
@@ -122,26 +132,32 @@ function mainSheet(body) {
   const base = wrap(hull(), { axis: [[-0.02, 1.36, 0.015], [0.02, 1.16, 0.02], [0.1, 0.92, 0.02], [0.04, 0.05, -0.05]], reach: 0.45, cell: 0.007, soft: 9 });
   const n = 0.0014, L = (points, h, up, o = {}) => ({ lap: points, h: h.map((v) => v * n), up, ends: [0, 0], ...o });
   return mantle(base, {
-    name: 'main', photo: MUSEUM, against: body, clear: -0.003,
+    name: 'main', photo: MUSEUM, against: body, clear: -0.003, belly: 0.12, close: CLOSE_GAP,
     top: [[292, 396], [310, 396], [328, 402], [341, 420], [348, 446], [356, 478], [373, 514], [406, 538], [444, 554], [482, 563], [508, 556], [524, 548], ...RIM.map((xyz) => ({ xyz })), { t: 150, y: 1.245 }, { t: 180, y: 1.27 }, { t: 225, y: 1.3 }, { t: 265, y: 1.29 }, { t: 290, y: 1.28 }],
-    bottom: [[310, 655], [316, 667], [325, 683], [333, 698], [341, 721], [351, 743], [363, 763], [381, 784], [400, 805], [420, 822], [445, 842], [470, 859], [492, 874], [508, 886], [522, 900], [533, 920], [537, 940], { t: 126, y: 0.2 }, { t: 131, y: 0.075 }, { t: 150, y: 0.064 }, { t: 180, y: 0.064 }, { t: 215, y: 0.064 }, { t: 243, y: 0.07 }, { t: 251, y: 0.3 }, { t: 254, y: 0.6 }, { t: 262, y: 0.76 }, { t: 274, y: 0.806 }, { t: 288, y: 0.842 }, { t: 302, y: 0.858 }],
+    bottom: [[310, 655], [316, 667], [325, 683], [333, 698], [341, 721], [351, 743], [363, 763], [381, 784], [400, 805], [420, 822], [445, 842], [470, 860], [486, 876], [498, 895], [510, 914], [522, 931], [532, 945], { t: 122, y: 0.2 }, { t: 131, y: 0.075 }, { t: 150, y: 0.064 }, { t: 180, y: 0.064 }, { t: 215, y: 0.064 }, { t: 243, y: 0.07 }, { t: 251, y: 0.3 }, { t: 254, y: 0.6 }, { t: 262, y: 0.76 }, { t: 274, y: 0.806 }, { t: 288, y: 0.842 }, { t: 302, y: 0.858 }],
     lines: [
-      L([[322, 414], [329, 441], [336, 459], [343, 474], [352, 491], [362, 507], [376, 524], [395, 539], [416, 549], [438, 558]], [5, 8, 12, 15, 19, 21, 22, 20, 13, 0], [0.5, -1]),
-      L([[309, 412], [315, 440], [321, 460], [330, 479], [342, 497], [356, 514], [375, 531], [395, 548], [415, 562], [432, 571]], [4, 9, 12, 14, 15, 14, 10, 8, 5, 0], [1, -1]),
+      L([[322, 414], [329, 441], [336, 459], [343, 474], [352, 491], [362, 507], [376, 524], [395, 539], [416, 549], [438, 558]], [0, 4, 9, 14, 19, 21, 22, 20, 13, 0], [0.5, -1]),
+      L([[309, 412], [315, 440], [321, 460], [330, 479], [342, 497], [356, 514], [375, 531], [395, 548], [415, 562], [432, 571]], [0, 4, 10, 14, 15, 14, 10, 8, 5, 0], [1, -1]),
+      { dart: [[338, 462], [345, 473], [355, 487], [369, 504], [386, 521], [402, 531]], h: 0.006, w: 0.009, ends: [0.03, 0.05] },   // it parts the roll along the belly in two: a crease only, for the cloth stands edge on to the grid there and a lap comes out as a ladder
+      { dart: [[343, 488], [349, 500], [356, 513], [364, 524]], h: 0.007, w: 0.008, ends: [0.015, 0.02] },
+      { ridge: [[331, 545], [342, 551], [362, 561], [386, 569], [412, 573], [440, 574]], h: 0.0055, w: [[0.012, 0.012], [0.02, 0.02]], ends: [0.01, 0.05] }, { dart: [[368, 585], [388, 583], [410, 581], [432, 578], [454, 574], [472, 568]], h: 0.0065, w: 0.011, ends: [0.04, 0.03] },
+      { dart: [[322, 502], [324, 517], [326, 531], [329, 545]], h: 0.009, w: 0.009, ends: [0.02, 0.012] },
+      { ridge: [[430, 613], [440, 602], [450, 592], [462, 583]], h: 0.006, w: [[0.014, 0.014], [0.03, 0.03]], ends: [0.02, 0.02] }, { ridge: [[474, 624], [486, 613], [499, 601], [513, 588]], h: 0.0075, w: [[0.013, 0.013], [0.032, 0.03]], ends: [0.02, 0.02] },      // facets that cross the swag
+      { dart: [[497, 884], [508, 891], [522, 899]], h: 0.006, w: 0.014, ends: [0.01, 0.01] },
       L([[299, 410], [304, 434], [311, 458], [317, 482], [321, 507], [324, 530], [329, 550], [340, 566], [355, 579], [372, 588], [395, 592], [420, 591], [445, 587], [470, 580], [497, 571], [520, 562], [538, 551],
-        { t: 88, y: 1.035 }, { t: 106, y: 1.05 }, { t: 132, y: 1.045 }, { t: 166, y: 1.02 }, { t: 205, y: 1.04 }, { t: 238, y: 1.1 }, { t: 262, y: 1.2 }], [6, 12, 15, 16, 16, 17, 20, 26, 28, 29, 29, 27, 24, 20, 17, 15, 14, 14, 15, 19, 26, 28, 18, 4], [0, -1]),      // on round the hip and across the back to the right elbow
+        { t: 88, y: 1.035 }, { t: 106, y: 1.05 }, { t: 132, y: 1.045 }, { t: 166, y: 1.02 }, { t: 205, y: 1.04 }, { t: 238, y: 1.1 }, { t: 262, y: 1.2 }], [4, 9, 12, 13, 13, 14, 17, 21, 23, 24, 24, 23, 21, 18, 16, 14, 13, 13, 15, 19, 25, 27, 18, 4], [0, -1]),      // on round the hip and across the back to the right elbow
       L([[366, 596], [385, 607], [405, 615], [430, 622], [455, 627], [480, 630], [505, 630], [527, 626], [543, 617], [552, 600],
-        { t: 96, y: 0.94 }, { t: 114, y: 0.945 }, { t: 141, y: 0.92 }, { t: 172, y: 0.905 }, { t: 205, y: 0.93 }, { t: 232, y: 0.985 }, { t: 250, y: 1.06 }], [4, 20, 27, 28, 28, 26, 24, 19, 15, 12, 12, 13, 18, 24, 22, 12, 0], [0, -1]),
-      L([[492, 623], [505, 612], [520, 597], [533, 578], [542, 556], [548, 535], [553, 512]], [0, 13, 19, 20, 16, 10, 0], [-1, -1]),
+        { t: 96, y: 0.94 }, { t: 114, y: 0.945 }, { t: 141, y: 0.92 }, { t: 172, y: 0.905 }, { t: 205, y: 0.93 }, { t: 232, y: 0.985 }, { t: 250, y: 1.06 }], [0, 7, 14, 19, 22, 22, 21, 18, 14, 11, 11, 12, 17, 23, 22, 12, 0], [0, -1]),
+      L([[468, 634], [486, 625], [503, 612], [520, 595], [533, 575], [543, 550], [549, 528], [554, 505]], [0, 3, 8, 12, 14, 12, 8, 0], [-1, -1]),
       L([[566, 495], [560, 520], [553, 545], [546, 568], [541, 590]], [3, 10, 12, 8, 0], [-1, 0]),
-      L([[430, 656], [448, 659], [470, 658], [492, 653], [512, 646], [530, 634], [545, 618], { t: 84, y: 0.912 }, { t: 95, y: 0.926 }], [0, 11, 15, 15, 13, 12, 11, 8, 0], [0, -1]),
-      L([[370, 600], [385, 618], [400, 635], [415, 650], [430, 664], [447, 676], [467, 687], [487, 695], [504, 699]], [8, 18, 23, 25, 25, 23, 20, 13, 0], [0.7, -1]),
-      L([[466, 735], [480, 724], [495, 713], [510, 699], [524, 683], [535, 668], [546, 647], { t: 92, y: 0.878 }, { t: 103, y: 0.904 }, { t: 113, y: 0.928 }], [0, 15, 21, 21, 17, 15, 14, 12, 7, 0], [-1, -1]),
-      L([[466, 776], [482, 768], [498, 759], [513, 746], [525, 728], [534, 705], { t: 87, y: 0.79 }, { t: 96, y: 0.835 }, { t: 107, y: 0.88 }], [2, 10, 13, 13, 12, 11, 10, 6, 0], [-1, -1]),
-      L([[384, 622], [395, 648], [408, 675], [422, 702], [436, 726], [450, 748], [463, 768], [478, 786], [494, 804]], [4, 10, 10, 9, 8, 8, 8, 8, 3], [-1, 1], { lip: 0.12, scoop: 0.25 }),
-      { ridge: [[326, 690], [336, 716], [350, 745], [368, 770], [392, 798], [420, 822], [450, 846], [480, 868], [508, 886], [530, 912]], h: [0, 0.008, 0.012, 0.014, 0.014, 0.014, 0.012, 0.01, 0.008, 0], w: [[0.045, 0.045], [0.03, 0.03]] },
-      L([[312, 658], [326, 680], [340, 700], [357, 717], [378, 732], [402, 747], [427, 761], [448, 773], [463, 786], [480, 802], [496, 820]], [4, 14, 24, 30, 32, 32, 30, 26, 18, 9, 0], [0, -1]),
-      L([[400, 797], [420, 800], [443, 806], [465, 811], [488, 815]], [0, 9, 13, 10, 0], [0, -1]),
+      L([[431, 652], [441, 655], [453, 657], [470, 656], [492, 651], [512, 643], [530, 631], [545, 615], { t: 84, y: 0.912 }, { t: 95, y: 0.926 }], [0, 4, 9, 12, 13, 12, 11, 10, 7, 0], [0, -1]),
+      L([[370, 600], [385, 618], [400, 635], [415, 650], [430, 664], [447, 676], [467, 687], [487, 695], [504, 699]], [0, 6, 12, 17, 18, 17, 14, 8, 0], [0.7, -1]),
+      L([[446, 748], [464, 737], [480, 725], [495, 713], [510, 698], [524, 681], [535, 665], [546, 645], { t: 92, y: 0.878 }, { t: 103, y: 0.904 }, { t: 113, y: 0.928 }], [0, 4, 10, 14, 15, 14, 13, 12, 10, 6, 0], [-1, -1]),
+      L([[466, 776], [482, 768], [498, 759], [513, 746], [525, 728], [534, 705], { t: 87, y: 0.79 }, { t: 96, y: 0.835 }, { t: 107, y: 0.88 }], [0, 4, 8, 10, 11, 11, 9, 6, 0], [-1, -1]),
+      L([[390, 636], [398, 654], [409, 677], [422, 702], [435, 724], [447, 742], [457, 756]], [0, 5, 7, 7, 6, 3, 0], [-1, 1], { lip: 0.12, scoop: 0.25 }),
+      { ridge: [[326, 690], [336, 716], [350, 745], [368, 770], [392, 798], [420, 822], [450, 846], [480, 868], [508, 886], [530, 912]], h: [0, 0.005, 0.008, 0.01, 0.011, 0.011, 0.01, 0.009, 0.007, 0], w: [[0.05, 0.05], [0.036, 0.036]] },
+      L([[312, 658], [326, 680], [340, 700], [357, 717], [378, 732], [402, 747], [427, 761], [448, 773], [463, 786], [480, 802], [496, 820]], [2, 9, 15, 20, 22, 23, 22, 20, 16, 9, 0], [0, -1]),
+      L([[400, 797], [420, 800], [443, 806], [465, 811], [488, 815]], [0, 4, 7, 6, 0], [0, -1]),
       L([[320, 515], [319, 545], [313, 565], [305, 583], [300, 598]], [4, 14, 14, 9, 0], [-1, 0]),
       L([[331, 574], [331, 605], [334, 632], [342, 655], [352, 675], [361, 691]], [4, 8, 9, 7, 4, 0], [-1, 0], { scoop: 0.4 }),
       L([[338, 578], [352, 605], [366, 628], [378, 645], [389, 660], [400, 682], [408, 700]], [5, 11, 13, 12, 9, 4, 0], [-1, 1], { scoop: 0.45 }),
@@ -154,31 +170,33 @@ function mainSheet(body) {
       L([{ t: 319, y: 1.06 }, { t: 304, y: 0.98 }, { t: 287, y: 0.925 }, { t: 268, y: 0.89 }], [0, 19, 28, 16], [0, -1], { over: 0.01 }),
       L([{ t: 326, y: 0.95 }, { t: 315, y: 0.905 }, { t: 301, y: 0.868 }, { t: 288, y: 0.845 }], [0, 14, 19, 13], [0, -1]),
       L([{ t: 247, y: 0.86 }, { t: 244, y: 0.66 }, { t: 240, y: 0.44 }, { t: 235, y: 0.2 }, { t: 233, y: 0.07 }], [0, 12, 17, 17, 12], [1, 0]),
-      // the back, which no photograph shows: the two swags come round from the left hip; falls to the ground
+      // the back, which no photograph shows: the two swags come round from the left hip, below them the cloth falls to the ground
       L([{ t: 228, y: 1.2 }, { t: 205, y: 1.15 }, { t: 178, y: 1.135 }, { t: 150, y: 1.15 }], [0, 12, 13, 0], [0, -1]),
-      L([{ t: 196, y: 0.9 }, { t: 186, y: 0.8 }, { t: 166, y: 0.62 }, { t: 146, y: 0.42 }, { t: 132, y: 0.24 }, { t: 124, y: 0.12 }], [0, 18, 30, 34, 30, 18], [1, 0], { over: 0.012 }),
-      L([{ t: 222, y: 0.93 }, { t: 216, y: 0.76 }, { t: 205, y: 0.56 }, { t: 192, y: 0.36 }, { t: 178, y: 0.18 }, { t: 168, y: 0.08 }], [0, 14, 26, 32, 30, 24], [1, 0], { over: 0.012 }),
-      L([{ t: 178, y: 0.66 }, { t: 172, y: 0.48 }, { t: 160, y: 0.28 }, { t: 146, y: 0.09 }], [0, 12, 18, 14], [1, 0]),
-      L([{ t: 238, y: 0.92 }, { t: 234, y: 0.8 }, { t: 225, y: 0.66 }, { t: 216, y: 0.54 }], [0, 13, 14, 0], [1, 0]),
-      L([{ t: 152, y: 0.88 }, { t: 146, y: 0.74 }, { t: 133, y: 0.56 }, { t: 118, y: 0.4 }], [0, 14, 20, 8], [1, 0], { over: 0.012 }),
+      ...fall({ t: [128, 212], y: [0.94, 0.066], n: 3, seed: 1, h: 0.026, r: 0.17, hold: 214, spread: 2.6 }),
+      // between them and the front the cloth is drawn from the left hip back to the heel
+      L([{ t: 101, y: 0.86 }, { t: 114, y: 0.7 }, { t: 125, y: 0.5 }, { t: 131, y: 0.3 }, { t: 129, y: 0.1 }], [0, 9, 14, 14, 8], [1, 0.4], { over: 0.009 }), L([{ t: 124, y: 0.9 }, { t: 136, y: 0.76 }, { t: 147, y: 0.6 }, { t: 154, y: 0.45 }], [0, 9, 11, 0], [1, 0.5]),
+      L([{ t: 92, y: 0.7 }, { t: 100, y: 0.56 }, { t: 109, y: 0.42 }, { t: 116, y: 0.3 }], [0, 7, 8, 0], [1, 0.5]), { ridge: [{ t: 118, y: 0.82 }, { t: 131, y: 0.62 }, { t: 141, y: 0.42 }, { t: 146, y: 0.22 }], h: [0, 0.007, 0.009, 0.006], w: [[0.05, 0.05], [0.03, 0.03]] },
       { dart: [[299, 498], [305, 517], [310, 533], [314, 545]], h: 0.014, w: 0.011 },
       L([{ t: 112, y: 0.85 }, { t: 100, y: 0.81 }, [541, 688], [533, 714], [523, 751], [509, 783], [497, 806]], [0, 8, 13, 15, 18, 20, 14], [-1, 0]),       // the back seen past the edge of the front
-      { dart: [[454, 739], [465, 742], [476, 746]], h: 0.004, w: 0.016, ends: [0.015, 0.015] }, { dart: [[468, 753], [484, 751], [500, 746]], h: 0.004, w: 0.016, ends: [0.015, 0.015] },
+      { dart: [[500, 728], [484, 738], [468, 747], [455, 756]], h: 0.006, w: [[0.018, 0.018], [0.009, 0.009]], ends: [0.02, 0.012] }, { dart: [[446, 704], [456, 716], [464, 729]], h: 0.005, w: [[0.014, 0.014], [0.009, 0.009]], ends: [0.015, 0.012] },
     ],
     hem: { top: { r: 0.0045, out: false, turn: ([, y, z]) => 130 * smoothstep(0.08, 0.0, z) }, bottom: { r: 0.005, out: false, turn: ([x, y]) => (y < 0.1 ? 40 : 40 + 110 * smoothstep(0.3, 0.42, y)) * Math.max(smoothstep(-0.06, 0.02, x + (y < 0.5 ? 1 : 0)), 0.8 * smoothstep(-0.075, -0.095, x)) } },
   });
 }
 
 /** The edge of the mantle that has turned over at the corner of the hem: it shows its inside and runs down to the ground. */
-function turned(body) {
-  const z = [-0.028, -0.046, -0.07, -0.094, -0.116, -0.134, -0.14], left = [[482, 862], [470, 908], [459, 950], [449, 990], [440, 1026], [434, 1050], [438, 1072]], right = [[540, 922], [524, 962], [508, 990], [495, 1011], [483, 1031], [471, 1051], [459, 1074]];
-  // from behind the shin to the free edge: a fan of cloth, hollow towards the leg and full towards the edge
-  const rows = left.map((l, i) => { const a = MUSEUM.atZ(...l, z[i] - 0.012), b = MUSEUM.atZ(...right[i], z[i] - 0.03 + 0.004 * i - (i === 0 ? 0.036 : 0)), q = 1 - i / 8, up = Math.max(0, 1 - i / 3), m = (t, h) => V.add(V.lerp(a, b, t), [-0.004 * q, 0, h * q]); return [V.add(a, [-0.012, 0.002, -0.03]), a, m(0.28, 0.006), m(0.55, 0.018), m(0.82, 0.016), b, V.add(b, [-0.014 - 0.012 * up, 0.003, -0.036 + 0.02 * up]), V.add(b, [-0.03 - 0.035 * up, 0.006, -0.085 + 0.006 * i + 0.045 * up])]; /* and back out of sight, to the curtain */ });
+function turned(body, main) {
+  const hem = main.edges.bottom, near = (p) => hem.reduce((m, q, i) => { const d = V.dist(q, p); return d < m[0] ? [d, i] : m; }, [9, 0])[1], from = near(MUSEUM.atZ(484, 874, 0.032)), to = near(MUSEUM.atZ(531, 942, -0.075));
+  const zl = [0.0, -0.028, -0.055, -0.082, -0.106, -0.125], zr = [-0.078, -0.086, -0.097, -0.11, -0.125, -0.14], left = [[477, 906], [467, 950], [456, 990], [447, 1026], [441, 1050], [441, 1072]], right = [[533, 949], [520, 971], [507, 991], [494, 1012], [482, 1032], [461, 1074]];
+  // it starts from the very edge of the hem: from behind the shin to the free edge, a fan of cloth, hollow towards the leg and full towards the edge; and back out of sight, to the curtain
+  const back = (b, i) => { const up = Math.max(0, 1 - i / 3); return [V.add(b, [-0.014 - 0.012 * up, 0.003, -0.03]), V.add(b, [-0.035 - 0.03 * up, 0.006, -0.07 + 0.006 * i + 0.03 * up])]; };
+  const first = [0, 0.28, 0.55, 0.82, 1].map((t) => V.add(hem[Math.round(from + (to - from) * t)], [0, -0.002, -0.002]));
+  const rows = [[V.add(first[0], [-0.012, 0.002, -0.03]), ...first, ...back(first[4], 0)], ...left.map((l, i) => { const a = MUSEUM.atZ(...l, zl[i]), b = MUSEUM.atZ(...right[i], zr[i]), q = 1 - i / 7, m = (t, h) => V.add(V.lerp(a, b, t), [-0.004 * q, 0, h * q]); return [V.add(a, [-0.012, 0.002, -0.03]), a, m(0.28, 0.004), m(0.55, 0.014), m(0.82, 0.014), b, ...back(b, i + 1)]; })];
   const n = 0.001, L = (points, h, up, o) => ({ lap: points, h: h.map((v) => v * n), up, ends: [0, 0], ...o });
-  return mantle(net(rows, { cell: 0.008 }), { photo: MUSEUM, against: body, clear: -0.002, step: 0.0028, spread: 0.05, lines: [
-    L([[497, 892], [482, 935], [468, 975], [456, 1012], [447, 1046]], [0, 9, 13, 11, 5], [-1, -0.3]),
-    L([[517, 920], [501, 953], [484, 985], [468, 1018], [455, 1052]], [0, 10, 15, 13, 6], [-1, -0.4]),
-    { ridge: [[532, 944], [514, 970], [497, 996], [480, 1022], [464, 1052]], h: [0.002, 0.006, 0.008, 0.007, 0.003], w: 0.016, ends: [0, 0] }, { dart: [[499, 984], [492, 990], [484, 999]], h: 0.005, w: 0.012 },
+  return mantle(net(rows, { cell: 0.008 }), { photo: MUSEUM, against: body, clear: -0.002, step: 0.0028, spread: 0.05, belly: 0.2, close: CLOSE_GAP, lines: [
+    L([[494, 896], [482, 935], [470, 975], [459, 1012], [450, 1046]], [0, 7, 11, 9, 4], [-1, -0.3]),
+    L([[513, 930], [499, 960], [484, 990], [470, 1019], [457, 1052]], [0, 7, 11, 10, 5], [-1, -0.4]),
+    { ridge: [[524, 954], [510, 975], [495, 998], [479, 1023], [464, 1052]], h: [0.001, 0.005, 0.007, 0.006, 0.002], w: 0.018, ends: [0, 0] }, { dart: [[496, 983], [489, 986], [478, 994]], h: 0.005, w: 0.012 },
   ] });
 }
 
@@ -187,9 +205,10 @@ function heap() {
   const P = (x, y, z) => MUSEUM.atZ(x, y, z);
   const rows = [[P(452, 1062, -0.17), P(470, 1040, -0.18), P(503, 1014, -0.2), P(532, 1026, -0.215), P(541, 1034, -0.225)], [P(452, 1072, -0.155), P(476, 1056, -0.15), P(505, 1034, -0.165), P(528, 1043, -0.185), P(541, 1050, -0.215)],
     [P(454, 1080, -0.15), P(480, 1074, -0.125), P(508, 1062, -0.125), P(526, 1062, -0.15), P(538, 1066, -0.2)], [P(458, 1085, -0.15), P(482, 1086, -0.13), P(506, 1088, -0.115), P(522, 1078, -0.14), P(534, 1072, -0.195)]];
+  rows.push(rows[3].map((p) => [p[0], EDGE - 0.012, p[2] - 0.004]));            // it stands in the slab, no gap under it
   const n = 0.001, L = (points, h, up) => ({ lap: points, h: h.map((v) => v * n), up, ends: [0, 0] });
-  return mantle(net(rows, { cell: 0.007 }), { photo: MUSEUM, step: 0.0025, spread: 0.05, lines: [
-    L([[456, 1064], [468, 1046], [480, 1030], [492, 1020]], [4, 11, 11, 3], [1, 0.4]), L([[533, 1038], [522, 1050], [511, 1061], [498, 1070], [482, 1078]], [2, 12, 16, 12, 2], [-1, -1]), { ridge: [[466, 1068], [480, 1052], [494, 1036], [505, 1024]], h: [0.002, 0.006, 0.007, 0.002], w: 0.013 }, { dart: [[474, 1070], [488, 1056], [500, 1042]], h: 0.006, w: 0.012, ends: [0.01, 0.01] }, { ridge: [[490, 1080], [506, 1070], [520, 1058]], h: 0.005, w: 0.011 },
+  return mantle(net(rows, { cell: 0.007 }), { photo: MUSEUM, step: 0.0025, spread: 0.05, belly: 0.2, close: CLOSE_GAP, lines: [
+    L([[456, 1064], [468, 1046], [480, 1030], [492, 1020]], [4, 11, 11, 3], [1, 0.4]), L([[470, 1070], [481, 1052], [492, 1036], [500, 1024]], [3, 8, 8, 2], [1, 0.4]), L([[533, 1038], [522, 1050], [511, 1061], [498, 1070], [482, 1078]], [2, 12, 16, 12, 2], [-1, -1]), { ridge: [[466, 1068], [480, 1052], [494, 1036], [505, 1024]], h: [0.002, 0.006, 0.007, 0.002], w: 0.013 }, { dart: [[474, 1070], [488, 1056], [500, 1042]], h: 0.006, w: 0.012, ends: [0.01, 0.01] }, { ridge: [[490, 1080], [506, 1070], [520, 1058]], h: 0.005, w: 0.011 },
   ] });
 }
 
@@ -205,7 +224,7 @@ function cuff() {
   const inner = [[316, 400, 0.18], [314, 394, 0.18], [310, 388, 0.182], [306, 385, 0.185], [301, 385, 0.186], [296, 388, 0.186], [290, 393, 0.184], [285, 400, 0.18], [288, 406, 0.178], [296, 412, 0.176], [306, 418, 0.174], [314, 427, 0.174], [319, 438, 0.174], [321, 450, 0.172], [321, 464, 0.168]];
   for (const row of [lip, top, deep, inner]) row.reverse();                // the outside to the left of the way down
   const L1 = lip.map((q) => P(...q)), T1 = top.map((q) => P(...q)), back = L1.map((q, i) => V.add(V.lerp(q, T1[i], 0.35), [0, 0, -0.03]));
-  return mantle(net([back, L1, T1, deep.map((q) => P(...q)), inner.map((q) => P(...q))], { cell: 0.006 }), { photo: MUSEUM, step: 0.0024, spread: 0.04, lines: [
+  return mantle(net([back, L1, T1, deep.map((q) => P(...q)), inner.map((q) => P(...q))], { cell: 0.006 }), { photo: MUSEUM, step: 0.0024, spread: 0.04, close: 0.005, lines: [
     { ridge: [[297, 379], [295, 370], [298, 363], [304, 362], [305, 369]], h: 0.005, w: 0.0075, ends: [0.004, 0.008] },       // the small curl where the roll folds back
     { dart: [[301, 376], [300, 370], [301, 367]], h: 0.004, w: 0.006, ends: [0.004, 0.004] }, { dart: [[309, 366], [317, 373], [323, 384]], h: 0.004, w: 0.01 },
     { ridge: [[284, 446], [292, 455], [300, 462]], h: 0.004, w: 0.014 },
@@ -213,98 +232,116 @@ function cuff() {
   ] });
 }
 
-const SHEETS = { main: mainSheet, slope, sleeve, turned, heap, cuff };
+const SHEETS = { main: (body, main) => main(), slope: (body, main) => slope(body, main()), sleeve, turned: (body, main) => turned(body, main()), heap, cuff };
 /** The sheets as plain triangles, for a quick look while the lines are being drawn. */
-export function sheets(names) { const body = nude(); return Object.fromEntries(Object.entries(SHEETS).filter(([n]) => !names || names.includes(n)).map(([n, f]) => [n, f(body)])); }
+export function sheets(names) { const body = nude(); let m = null; const main = () => (m ||= mainSheet(body)); return Object.fromEntries(Object.entries(SHEETS).filter(([n]) => !names || names.includes(n)).map(([n, f]) => [n, f(body, main)])); }
 
 const box3 = (c, h, r = 0.003) => box(c, h, r, SWORD.R);
-/** Blade, guard with its volutes and the lion's mask, the ribbed grip and the pommel. */
+const GUARD = 0.012;           // the guard sits a little towards its right end on the grip
+/** Blade with its midrib, guard with the volutes and the lion's mask, the ribbed grip and the collared pommel. */
 function sword() {
-  const { at, R, long } = SWORD, blade = [];
-  // six-sided: a flat down the middle and two bevels, narrowing to the point
-  const cross = (x, y, z) => { const q = M3.apply(M3.transpose(R), V.sub([x, y, z], at(0, 0))), t = Math.min(1, Math.max(0, -q[1] / long)), w = 0.043 - 0.0125 * t, d = 0.014 - 0.003 * t, u = Math.abs(q[0] - 0.05 * t), v = Math.abs(q[2]); return Math.max(v - d, (u + (v - 0.0035) * 1.15 - w) / 1.52, u - w, q[1], -q[1] - long) - 0.0012; };
-  cross.b = (() => { const a = at(0, 0), b = at(0, -long); return [0, 1, 2].map((k) => Math.min(a[k], b[k]) - 0.06).concat([0, 1, 2].map((k) => Math.max(a[k], b[k]) + 0.06)); })();
-  blade.push([cross, 0]);
-  const vol = [-1, 1].map((s) => { const c = at(s * 0.094, 0.006), f = cone(V.mad(c, SWORD.z, -0.018), V.mad(c, SWORD.z, 0.018), 0.001, 0.001); return [c, s, f]; });
-  const drum = (c) => { const f = (x, y, z) => { const q = M3.apply(M3.transpose(R), V.sub([x, y, z], c)), r = Math.hypot(q[0], q[1]) - 0.0215, d = Math.abs(q[2]) - 0.021; return Math.min(Math.max(r, d), 0) + Math.hypot(Math.max(r, 0), Math.max(d, 0)) - 0.0015; }; f.b = c.map((v) => v - 0.035).concat(c.map((v) => v + 0.035)); return f; };
-  const spiral = (c, s) => { const p = []; for (let i = 0; i <= 26; i++) { const a = i / 26 * 4.1 * Math.PI, r = 0.0185 * (1 - i / 26 * 0.82); p.push([...V.add(c, M3.apply(R, [-s * Math.cos(a) * r, Math.sin(a) * r, 0.0232])), 0.0026 - 0.0008 * i / 26]); } return tube(p); };
-  let f = union(0.004, cross, box3(at(0, 0.004), [0.09, 0.0125, 0.016]), ...vol.map(([c]) => drum(c)));
-  f = add(f, [[box3(at(0, 0.017), [0.082, 0.004, 0.0185], 0.002), 0.002]]);
-  f = carve(f, vol.map(([c, s]) => [spiral(c, s), 0.001]));
-  // the grip: four sides, a frame and short bars across every one
-  const grip = box3(at(0, 0.0925), [0.0165, 0.0725, 0.0145]), notch = [];
-  for (let i = 0; i < 15; i++) { const h = 0.034 + i * 0.0088; notch.push([box3(at(0, h, 0.0155), [0.0095, 0.0022, 0.0035], 0.001), 0.0006], [box3(at(0, h, -0.0155), [0.0095, 0.0022, 0.0035], 0.001), 0.0006], [box3(at(0.0175, h, 0), [0.0035, 0.0022, 0.0085], 0.001), 0.0006], [box3(at(-0.0175, h, 0), [0.0035, 0.0022, 0.0085], 0.001), 0.0006]); }
-  f = add(f, [[carve(grip, notch), 0.002], [cone(at(0, 0.164), at(0, 0.1725), 0.0265, 0.0195), 0.003], [cone(at(0, 0.172), at(0, 0.196), 0.0185, 0.0165), 0.007], [cone(at(0, 0.2), at(0, 0.21), 0.008, 0.007), 0.004]]);
-  // the lion: a round brow, a broad nose, cheeks and a mane in tufts
-  const m = (u, h, w, r, k = 0.004) => [ellipsoid(at(u, h, 0.0125 + w), r, R), k];
-  const mane = [...Array(11)].map((_, i) => { const a = (-0.35 + i / 10 * 1.7) * Math.PI, c = Math.cos(a), q = Math.sin(a); return [cone(at(c * 0.017, -0.034 + q * 0.019, 0.016), at(c * 0.027, -0.034 + q * 0.029, 0.013), 0.0058, 0.0036), 0.002]; });
-  const eyes = [1, -1].map((s) => [ellipsoid(at(0.0072 * s, -0.0295, 0.0285), [0.0042, 0.003, 0.004], R), 0.002]);
-  let lion = add(ellipsoid(at(0, -0.034, 0.0125), [0.0185, 0.022, 0.014], R), [m(0.0075, -0.024, 0.012, [0.0065, 0.004, 0.005]), m(-0.0075, -0.024, 0.012, [0.0065, 0.004, 0.005]), m(0, -0.034, 0.0135, [0.0048, 0.011, 0.0058]), m(0.0062, -0.0435, 0.012, [0.0068, 0.0055, 0.0058]), m(-0.0062, -0.0435, 0.012, [0.0068, 0.0055, 0.0058]), m(0, -0.054, 0.008, [0.0085, 0.007, 0.0065]), ...mane]);
-  lion = carve(lion, [...eyes, [ellipsoid(at(0, -0.0492, 0.0265), [0.0085, 0.0016, 0.006], R), 0.0016]]);
-  return add(f, [[lion, 0.003]]);
+  const { at, R, long } = SWORD, Rt = M3.transpose(R), local = (x, y, z) => M3.apply(Rt, V.sub([x, y, z], at(0, 0)));
+  // the blade is a flat lozenge: two broad facets that meet in a midrib with a fine fillet on it; it springs wide from the guard and draws in with a curve
+  const wide = (h) => 0.0405 - 0.015 * smoothstep(0.1, 1, h / long) + 0.0165 * (1 - smoothstep(0.036, 0.1, h)), shift = (h) => GUARD + 0.006 + 0.082 * h;            // the blade stands four degrees off the line of the grip, as in the photograph
+  const cross = (x, y, z) => {
+    const q = local(x, y, z), h = Math.min(long, Math.max(0, -q[1])), w = wide(h), d = 0.0165 - 0.004 * h / long, u = Math.abs(q[0] - shift(h)), v = Math.abs(q[2]), e = 0.0042, l = Math.hypot(w, d - e);
+    const facet = ((v - d) * w + u * (d - e)) / l, rib = Math.hypot(u * 0.62, v - d + 0.0022) - 0.0032, edge = u - w;
+    return Math.max(smin(Math.max(facet, edge), rib, 0.0022), q[1], -q[1] - long) * 0.92 - 0.0012;
+  };
+  cross.b = (() => { const a = at(0, 0), b = at(0, -long); return [0, 1, 2].map((k) => Math.min(a[k], b[k]) - 0.08).concat([0, 1, 2].map((k) => Math.max(a[k], b[k]) + 0.08)); })();
+  const RO = 0.0225, vol = [-1, 1].map((s) => [at(GUARD + s * 0.105, 0.001), s]);
+  const drum = (c) => { const f = (x, y, z) => { const q = M3.apply(Rt, V.sub([x, y, z], c)), r = Math.hypot(q[0], q[1]) - RO + 0.0015, d = Math.abs(q[2]) - 0.0195 + 0.05 * Math.max(0, r + 0.012); return Math.min(Math.max(r, d), 0) + Math.hypot(Math.max(r, 0), Math.max(d, 0)) - 0.0015; }; f.b = c.map((v) => v - 0.035).concat(c.map((v) => v + 0.035)); return f; };
+  let f = union(0.004, cross, box3(at(GUARD, 0.003), [0.1, 0.0125, 0.0155]), ...vol.map(([c]) => drum(c)));
+  f = add(f, [[box3(at(GUARD, 0.0175), [0.103, 0.0045, 0.0185], 0.002), 0.002]]);
+  // one line: the groove under the upper moulding runs out along the bar, over the roll and winds into it, a turn and a half
+  for (const face of [1, -1]) f = carve(f, vol.map(([, s]) => {
+    const p = [[GUARD + s * 0.034, 0.0118, 0.0012], [GUARD + s * 0.05, 0.0118, 0.0022], [GUARD + s * 0.078, 0.0118, 0.0026], [GUARD + s * 0.092, 0.0138, 0.0028]];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, a = (0.5 - 2.75 * t) * Math.PI, q = 0.0148 - 0.0105 * t ** 0.85; p.push([GUARD + s * (0.105 + Math.cos(a) * q), 0.001 + Math.sin(a) * q, 0.003 - 0.0011 * t]); }
+    return [tube(p.map(([u, h, r]) => [...at(u, h, face * (Math.abs(u - GUARD) < 0.084 ? 0.0168 : 0.0208)), r * 1.2])), 0.0012];
+  }));
+  // the grip: four-sided with blunt corners, a little thicker towards the guard; between plain edges every side is ribbed
+  const grip = (x, y, z) => {
+    const q = local(x, y, z), h = q[1], t = Math.min(1, Math.max(0, h / 0.158)), g = 0.0186 - 0.0024 * t, a = Math.abs(q[0]), b = Math.abs(q[2]) * 1.06, body = Math.hypot(Math.max(0, a - g + 0.006), Math.max(0, b - g + 0.006)) + Math.min(0, Math.max(a, b) - g + 0.006) - 0.006;
+    const side = Math.min(a, b), rib = (1 - smoothstep(0.0078, 0.0102, side)) * smoothstep(0.012, 0.018, h) * (1 - smoothstep(0.15, 0.155, h));
+    return Math.max(body + rib * (0.0009 + 0.0013 * Math.cos(2 * Math.PI * h / 0.0074)), h - 0.158, -h) * 0.8;
+  };
+  { const p = at(0, 0), q = at(0, 0.16); grip.b = [0, 1, 2].map((k) => Math.min(p[k], q[k]) - 0.03).concat([0, 1, 2].map((k) => Math.max(p[k], q[k]) + 0.03)); }
+  // the pommel is turned: a collar with a sharp rim that swings up into a tall cap
+  const PROF = spline([[0.0165, 0.1535], [0.0205, 0.156], [0.025, 0.1605], [0.0272, 0.1645], [0.0262, 0.1672], [0.0215, 0.1705], [0.018, 0.1752], [0.017, 0.1815], [0.0165, 0.189], [0.015, 0.197], [0.0112, 0.2042], [0.0055, 0.2083], [0, 0.2092]], 48), ring = PROF.concat([[0, 0.1535]]);
+  const pommel = (x, y, z) => {
+    const q = local(x, y, z), r = Math.hypot(q[0], q[2]), h = q[1]; let d = 9, inside = false;
+    for (let i = 0; i < ring.length; i++) { const [a, b] = ring[i], [c, e] = ring[(i + 1) % ring.length], ux = c - a, uy = e - b, t = Math.max(0, Math.min(1, ((r - a) * ux + (h - b) * uy) / (ux * ux + uy * uy || 1e-12))); if (i < PROF.length - 1) d = Math.min(d, Math.hypot(r - a - t * ux, h - b - t * uy)); if ((b > h) !== (e > h) && r < a + (h - b) / (e - b) * ux) inside = !inside; }
+    return (inside ? -d : d) - 0.0006;
+  };
+  { const c = at(0, 0.18); pommel.b = c.map((v) => v - 0.045).concat(c.map((v) => v + 0.045)); }
+  f = add(f, [[grip, 0.002], [pommel, 0.0025]]);
+  // the lion: a furrowed brow over deep eyes, a broad nose, a heavy muzzle with the mouth open, a beard, and a mane that flows back in locks
+  const L0 = [GUARD, -0.0235], K = 1.22, W0 = 0.0135, P = (u, h, w) => at(L0[0] + u * K, L0[1] + h * K, W0 + w * K), E = (u, h, w, r, k = 0.003) => [ellipsoid(P(u, h, w), r.map((v) => v * K), R), k * K], both = (q) => [q(1), q(-1)];
+  const mane = [];
+  for (const s of [1, -1]) for (let i = 0; i < 9; i++) {
+    const a = (0.47 - i * 0.108) * Math.PI, c = Math.cos(a), q = Math.sin(a), n = 0.7 + 0.5 * hash(i, 3, s + 5), p = [], row = i % 2;
+    for (let j = 0; j <= 7; j++) { const t = j / 7, l = 0.0135 + (0.0085 + 0.003 * n) * t; p.push([...P(s * (c * l + 0.001), 0.001 + q * l * 1.1 - 0.0065 * t * t * n, 0.0082 - 0.0016 * row - 0.0085 * t * t), (0.0046 - 0.002 * t * t) * K]); }
+    mane.push([tube(p), 0.0007]);
+  }
+  let lion = add(ellipsoid(P(0, 0, 0), [0.0165 * K, 0.0205 * K, 0.0115 * K], R), [...both((s) => E(0.0075 * s, -0.0065, 0.0095, [0.0072, 0.006, 0.0058])), ...both((s) => E(0.0112 * s, 0.0005, 0.0065, [0.0055, 0.0075, 0.0052])), E(0, -0.0205, 0.0065, [0.0072, 0.0058, 0.0062], 0.002),
+    [cone(P(0, 0.009, 0.0108), P(0, -0.0035, 0.0168), 0.0036 * K, 0.0046 * K), 0.003], E(0, -0.0045, 0.0172, [0.0062, 0.0034, 0.0036], 0.0016), ...both((s) => [cone(P(0.0028 * s, 0.0072, 0.0125), P(0.0125 * s, 0.0112, 0.0085), 0.0031 * K, 0.0026 * K), 0.002]), ...both((s) => E(0.0145 * s, 0.0165, 0.001, [0.0045, 0.0045, 0.0035])), ...mane]);
+  lion = carve(lion, [...both((s) => E(0.0066 * s, 0.0032, 0.0135, [0.0042, 0.0028, 0.0042], 0.0012)), E(0, -0.0142, 0.0165, [0.0074, 0.0024, 0.0075], 0.001), [cone(P(0, 0.0145, 0.0125), P(0, 0.0085, 0.0148), 0.0008 * K, 0.0011 * K), 0.0012]]);
+  lion = add(lion, both((s) => [sphere(P(0.0064 * s, 0.003, 0.0098), 0.0023 * K), 0.0006]));
+  return add(f, [[lion, 0.0025]]);
 }
 
-/** The right hand round the grip, the forefinger under the pommel. */
-const handR = () => hold({ wrist: V.lerp(J.wrR, SWORD.hand, 0.1), at: SWORD.at(0, 0.055), dir: SWORD.y, r: 0.0195, side: -1, back: V.add(V.mul(SWORD.z, -1), V.mul(SWORD.x, -0.45)), s: 0.94, fan: [0.004, 0.0, -0.002, -0.003], thumb: [[30, 0.022, 0.006], [62, 0.036, 0.004], [92, 0.034, 0.006], [112, 0.018, 0.013]] });
+/** A point of the right hand: the pixel of the museum photograph, and the metres it lies in front of the middle of the grip. */
+const grasp = (x, y, e) => { const { o, d } = MUSEUM.ray(x, y), c = SWORD.at(0, 0.08), t = V.dot(V.sub(c, o), MUSEUM.dir) / V.dot(d, MUSEUM.dir); return V.mad(V.mad(o, d, t), MUSEUM.dir, e); };
+/** The right hand round the lower half of the grip: the forefinger bent higher than the rest, three fingers side by side across the front, the thumb on the other side. */
+const handR = () => {
+  const h = hold({ carved: true, wrist: J.wrR, at: SWORD.at(0, 0.055), dir: SWORD.y, r: 0.0195, side: -1, back: V.add(V.mul(SWORD.z, -1), V.mul(SWORD.x, -0.45)), s: 0.96, thick: [[1.3, 1.34, 1.14, 1.0], [1.2, 1.08, 1.06, 1.08], [1.1, 0.98, 0.98, 1.0], [1.0, 0.86, 0.86, 0.9]],
+    joints: [[[199, 544, -0.034], [184, 550.5, 0.0], [188, 556.5, 0.0195], [194.5, 561.5, 0.0255]], [[200, 558, -0.034], [183.5, 567, 0.006], [198, 568.5, 0.0262], [211.5, 569.5, 0.0245]], [[202, 570, -0.034], [186, 579, 0.006], [198, 580.5, 0.0252], [209, 581.5, 0.024]], [[205, 581, -0.032], [190.5, 588.5, 0.006], [197, 589.5, 0.0215], [203.5, 590.5, 0.0215]]].map((f) => f.map((q) => grasp(...q))),
+    thumb: [[234, 527, -0.048, 1], [226, 530, -0.02, 1.1], [223, 536, -0.001, 1.12], [222.5, 545, 0.004, 1.16]].map(([x, y, e, r]) => ({ xyz: grasp(x, y, e), r, out: MUSEUM.dir })) });
+  // the back of the hand behind the grip: broad, and running straight into the forearm
+  return { ...h, field: add(h.field, [[union(0.02, cone(J.wrR, grasp(203, 552, -0.034), 0.034, 0.0205), cone(J.wrR, grasp(212, 570, -0.034), 0.03, 0.0165)), 0.012]]) };
+};
 /** The left hand closed on the bunch of cloth. */
 const handL = () => hold({ wrist: J.wrL, at: FIST, dir: [-0.12, 0.9, -0.25], r: [0.021, 0.022, 0.02, 0.017], side: 1, back: [0.35, 0.05, 1], s: 0.98, thumb: null });
 
-/** The face, by the photograph: broad and full, a high smooth forehead, wide-set blank eyes under heavy lids, a long soft nose, a small mouth. */
+/** The face, by the photograph: a broad soft oval with a full chin, wide-set blank eyes under heavy lids, a straight nose with clear wings, full lips at rest. */
 function headLocal() {
-  return add(visage({
-    width: 0.985, jaw: 1.02, taper: 1.17, cheek: 0.0056, bone: 0.0006, chin: 0.004, under: 0.004, high: { brow: 0.027, eye: 0.0045, nose: -0.0425, mouth: -0.0625, chin: -0.119, crown: 0.119 },
-    eye: { gap: 0.0342, w: 0.016, open: 0.0136, tilt: 0.0004, lid: 0.0034, fold: 0.0026 }, brow: { edge: 0.9, arch: 0.007, deep: 0.0112, out: 0.0012 },
-    nose: { root: 0.0118, tip: 0.0258, bridge: 0.0068, ball: 0.0092, wings: 0.0152 }, mouth: { w: 0.0205, upper: 0.0072, lower: 0.0102, full: 0.0056, bow: 0.001, part: 0.0009 } }),
+  return add(portrait('matron', {
+    high: { crown: 0.119 } }),
     [[ear(1, [0.0765, -0.01, 0.005], 0.98), 0.004], [ear(-1, [0.0775, -0.011, 0.007], 0.98), 0.004], [ellipsoid([0, 0.029, -0.025], [0.083, 0.096, 0.109]), 0.01]]);
 }
-/** Her hair, in the frame of the head: combed up to a knot of loops with a plait round its foot, and rolled up at the sides over the ears. */
+/**
+ * Her hair, in the frame of the head: combed up from the forehead to a knot of loops with a plait round its foot; at the sides it swells out in one broad
+ * mass that grows out of the crown, falls over the top of the ear in deep waves and goes back into the nape.
+ */
 function hair() {
-  const P = (x, y, z) => headPx(x, y, z), c = [0, 0.031, -0.024], r = [0.088, 0.101, 0.114], cap = ellipsoid(c, r);
-  const K = [0.008, 0.118, -0.036], full = union(0.028, cap, cone(V.add(K, [0, 0.004, 0]), V.add(K, [0, -0.05, 0.004]), 0.036, 0.07));      // the knot stands on a cone of combed hair
-  // the cap ends along the hairline: an oval round the face, and behind the ears
-  const edge = (x, y, z) => { const q = ((Math.abs(x / 0.0735) ** 2.6 + Math.abs((y + 0.004) / (y > -0.004 ? 0.079 : 0.099)) ** 2.6) ** (1 / 2.6) - 1) * 0.07, back = 0.012 - z, low = y + 0.075; return Math.max(full(x, y, z), -Math.max(q, back), -low); };
-  edge.b = full.b;
-  const crown = combed(edge, { pole: K, up: [0, 1, -0.05], n: 32, deep: 0.003, seed: 25 });
-  const out = (p) => V.norm([p[0] / 0.09 ** 2, (p[1] - 0.02) / 0.12 ** 2, (p[2] + 0.02) / 0.12 ** 2]), px = (list, w) => list.map(([x, y, z, k = 1]) => [...P(x, y, z), w * k]);
-  const parts = [], lay = (list, w, o) => parts.push([waveLock(px(list, w), out, o), 0.0022]);
-  // over the forehead the hair rises from the hairline in a soft roll of waves and runs back to the foot of the knot
-  const on = (az, el, l) => { const a = az * Math.PI / 180, e = el * Math.PI / 180, d = [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)], t = castRay(full, V.mad(c, d, 0.3), V.mul(d, -1), 0.3); return V.mad(c, d, 0.3 - t + l); };
-  for (let i = -8; i <= 8; i++) {
-    const a = i * 7.6 + 1.3 * Math.sin(i * 2.3), e = 24 - 0.105 * i * i + 1.1 * Math.sin(i * 3.7), w = 0.0086 * (1 + 0.16 * Math.sin(i * 4.1)), sw = Math.tanh(i / 2);
-    parts.push([waveLock([[...on(a - 1.2 * sw, e - 1.5, -0.0085), w * 0.3], [...on(a, e + 4, -0.0062), w * 0.85], [...on(a + 1.5 * sw, e + 11, -0.0036), w * 1.1], [...on(a + 2.2 * sw, e + 20, -0.002), w * 1.05], [...on(a * 0.94 + sw, e + 31, -0.0018), w * 0.9], [...on(a * 0.78, e + 44, -0.003), w * 0.7]], out, { strands: 2, wind: 0.3, wave: 0.2, waves: 1.4, phase: i * 1.7 }), 0.003]);
+  const c = [0, 0.031, -0.024], K = [0.008, 0.118, -0.036], cap = ellipsoid(c, [0.088, 0.101, 0.114]);
+  const crown = union(0.03, cap, cone(V.add(K, [0, 0.004, 0]), V.add(K, [0, -0.05, 0.004]), 0.036, 0.07)), side = (s) => union(0.024, ellipsoid([0.079 * s, 0.036 + 0.006 * s, -0.012], [0.044, 0.056, 0.05], M3.rotZ(-4 * s)), ellipsoid([0.066 * s, 0.075, 0.004], [0.026, 0.036, 0.042], M3.rotZ(24 * s)), ellipsoid([0.067 * s, -0.014 + 0.006 * s, -0.048], [0.031, 0.054, 0.034], M3.rotZ(-20 * s)));
+  const full = union(0.026, crown, side(1), side(-1));
+  // it ends along the hairline: an oval round the face, open behind the ears
+  const mass = (x, y, z) => { const q = ((Math.abs(x / 0.0715) ** 2.5 + Math.abs((y + 0.004) / (y > -0.004 ? 0.092 : 0.099)) ** 2.5) ** 0.4 - 1) * 0.07, back = (0.008 - z) * 0.9, low = y + 0.075; return smax(full(x, y, z), -Math.min(Math.max(q, back), low), 0.007); };
+  mass.b = full.b; mass.slack = 0;
+  const sides = (x, y, z) => smoothstep(0.6, 1.0, Math.atan2(Math.abs(x), y - 0.024)) * smoothstep(-0.115, -0.07, z);
+  const up = (x, y, z) => { const a = Math.atan2(x - K[0], z - K[2] + 0.05 * (y - K[1])), r = Math.hypot(x - K[0], z - K[2]); return [a * 11 + 0.35 * Math.sin(5 * a) + 0.2 * Math.sin(11 * a + 1) + 0.22 * Math.sin(r / 0.026 * 6.283 + 4 * a), r, (1 - sides(x, y, z)) * smoothstep(0.012, 0.03, r)]; };
+  const flow = (x, y, z) => {
+    const f = Math.atan2(Math.abs(x), y - 0.024), u = 0.052 - z, on = sides(x, y, z); if (on <= 0) return [0, 0, 0];
+    // from the temple down and out, then in waves to the back
+    const s = x < 0 ? 0.4 : 0, v = f - 0.5 * (1 - Math.exp(-Math.max(0, u) / 0.034)) + 0.11 * Math.sin(u / 0.056 * 6.283 + 0.6 + s - 0.8 * f) + 0.035 * Math.sin(3.3 * f + s * 7);
+    return [v * 4.3 + s, u + 0.02 * f, on];
+  };
+  const parts = [[waved(waved(mass, { flow: up, deep: 0.0034, fine: 0.35, teeth: 2, swell: 0.0008, every: 0.026, seed: 25 }), { flow, deep: 0.0072, fine: 0.22, teeth: 3, swell: 0.0018, every: 0.056, seed: 4 }), 0]];
+  // the knot: hair drawn up into a dome, its strands turned over at the top; in front loops lie on it in three tiers, on the back a few more
+  const D = V.add(K, [0.002, 0.012, 0.002]), dome = [0.056, 0.053, 0.051], loops = [];
+  const bun = waved(ellipsoid(D, dome), { flow: (x, y, z) => { const a = Math.atan2(x - D[0], z - D[2]), t = (y - D[1]) / dome[1]; return [a * 2.4 + 0.5 * t * t + 0.3 * Math.sin(3 * a), y, smoothstep(0.99, 0.8, t)]; }, deep: 0.0075, fine: 0.25, teeth: 3, seed: 9 });
+  for (const [az, el, R, L, lean] of [[-31, -13, 0.0165, 1.6, 0.1], [4, -15, 0.0175, 1.65, -0.1], [38, -13, 0.0165, 1.6, 0.05], [-14, 19, 0.0185, 1.7, 0.12], [24, 21, 0.019, 1.75, -0.15], [4, 56, 0.0165, 1.3, 0], [-52, 24, 0.017, 1.7, 0.25], [66, 22, 0.0165, 1.7, -0.25], [-72, -10, 0.0165, 1.7, 0], [78, -12, 0.0165, 1.7, 0], [128, 4, 0.02, 1.8, 0.2], [180, 6, 0.021, 1.8, 0], [-128, 5, 0.02, 1.8, -0.2], [154, 46, 0.018, 1.5, 0], [-150, 48, 0.018, 1.5, 0]]) {
+    const a = az * Math.PI / 180, at = (d) => { const e = (el + d) * Math.PI / 180; return V.add(D, [Math.sin(a) * Math.cos(e) * dome[0], Math.sin(e) * dome[1], Math.cos(a) * Math.cos(e) * dome[2]]); }, foot = at(0), up = V.sub(at(40), foot), o = V.norm(V.sub(at(14), D));
+    loops.push([loop(V.mad(foot, o, -0.0035), V.add(up, V.mul([Math.cos(a), 0, -Math.sin(a)], 0.02 * lean)), o, R, { long: L, thick: 0.27, fill: 0.44 }), 0.002]);
   }
-  // her right side: strands from the temple that swell out, turn down and run back over the ear
-  parts.push([ellipsoid([-0.082, 0.034, -0.014], [0.028, 0.052, 0.046]), 0.01], [ellipsoid([-0.072, 0.046, 0.016], [0.012, 0.032, 0.03]), 0.008], [ellipsoid([-0.071, -0.036, -0.045], [0.021, 0.036, 0.03]), 0.01]);
-  lay([[394, 93, 0.05, 0.36], [380, 97, 0.026], [368, 105, 0.004, 1.15], [360, 119, -0.012, 1.2], [359, 135, -0.018, 1.2], [364, 149, -0.02, 1], [373, 158, -0.018, 0.7]], 0.0125, { strands: 3, wind: 0.8, wave: 0.3, waves: 1.6 });
-  lay([[388, 101, 0.052, 0.36], [377, 106, 0.034], [367, 116, 0.016, 1.15], [363, 130, 0.006, 1.2], [366, 143, 0.002, 1.05], [376, 149, 0.004, 0.7]], 0.0115, { strands: 3, wind: 0.9, wave: 0.32, waves: 1.5, phase: 1 });
-  lay([[385, 111, 0.052, 0.36], [377, 116, 0.038], [370, 125, 0.026, 1.1], [369, 136, 0.018, 1.1], [376, 144, 0.014, 0.8], [383, 143, 0.016, 0.5]], 0.0105, { strands: 3, wind: 0.8, wave: 0.3, waves: 1.3, phase: 2 });
-  lay([[384, 121, 0.05, 0.36], [378, 126, 0.042], [375, 133, 0.034, 1], [379, 139, 0.028, 0.8], [385, 138, 0.028, 0.5]], 0.0085, { strands: 2, wind: 0.5, phase: 0.5 });
-  lay([[361, 146, -0.03, 0.7], [363, 158, -0.032, 1.1], [370, 169, -0.036, 1.1], [379, 178, -0.042, 0.9], [388, 184, -0.05, 0.6]], 0.0135, { strands: 3, wind: 0.6, phase: 1.4 });
-  lay([[366, 152, -0.014, 0.7], [370, 162, -0.02, 1], [377, 171, -0.028, 1], [386, 178, -0.038, 0.7]], 0.0105, { strands: 2, wind: 0.6, phase: 0.2 });
-  // her left side, seen from the front of the roll
-  parts.push([ellipsoid([0.08, 0.034, -0.016], [0.026, 0.05, 0.046]), 0.01], [ellipsoid([0.071, 0.046, 0.016], [0.012, 0.032, 0.03]), 0.008], [ellipsoid([0.07, -0.03, -0.045], [0.02, 0.034, 0.03]), 0.01]);
-  lay([[453, 92, 0.05, 0.36], [462, 96, 0.03], [471, 105, 0.01, 1.05], [478, 116, -0.008, 1.15], [482, 130, -0.018, 1.1], [478, 143, -0.022, 1], [470, 151, -0.02, 0.7]], 0.012, { strands: 3, wind: 0.8, wave: 0.3, waves: 1.6, phase: 0.8 });
-  lay([[459, 102, 0.052, 0.36], [467, 109, 0.034], [474, 121, 0.014, 1.1], [476, 134, 0.004, 1.1], [470, 144, 0.004, 0.8], [463, 146, 0.01, 0.5]], 0.011, { strands: 3, wind: 0.9, wave: 0.32, waves: 1.4, phase: 1.7 });
-  lay([[462, 114, 0.05, 0.36], [469, 122, 0.034, 1], [470, 132, 0.024, 1], [464, 139, 0.022, 0.6]], 0.0095, { strands: 2, wind: 0.5, phase: 0.4 });
-  lay([[481, 140, -0.026, 0.7], [479, 152, -0.03, 1.1], [472, 162, -0.034, 1.1], [464, 170, -0.04, 0.8]], 0.013, { strands: 3, wind: 0.6, phase: 2.2 });
-  // under both rolls the hair of the temple runs back over the top of the ear
-  for (const s of [1, -1]) for (const [y, w, f] of [[0.05, 0.0105, 0.3], [0.031, 0.0105, 1.6], [0.013, 0.009, 2.5]]) parts.push([waveLock([[0.0685, y + 0.004, 0.047, w * 0.35], [0.079, y, 0.028, w], [0.087, y - 0.01, 0.004, w * 1.1], [0.087, y - 0.022, -0.022, w]].map(([a, b, d, q]) => [a * s, b, d, q]), out, { strands: 3, wind: 0.6, wave: 0.3, waves: 1.2, phase: f }), 0.003]);
-  // the back of both rolls goes over into the combed hair
-  for (const s of [1, -1]) for (const [y, w, f] of [[0.062, 0.013, 0], [0.036, 0.0145, 1.3], [0.008, 0.0145, 2.1], [-0.022, 0.013, 0.6]]) parts.push([waveLock([[0.098 * s, y, -0.02, w * 0.9], [0.103 * s, y + 0.006, -0.045, w], [0.086 * s, y + 0.02, -0.08, w * 0.95], [0.054 * s, y * 0.8 + 0.058, -0.11, w * 0.75], [0.03 * s, y * 0.4 + 0.094, -0.09, w * 0.5]].map(([a, b, d, q]) => { const p = [a, b, d], g = cap(...p), o = out(p); return [...(g < -0.002 ? V.mad(p, o, -g + 0.002) : p), q]; }), out, { strands: 3, wind: 0.5, phase: f }), 0.003]);
+  parts.push([add(bun, loops), 0.004]);
   // the plait round the foot of the knot
   const ring = [];
-  for (let i = 0; i <= 12; i++) { const a = (-170 + i * 340 / 12) * Math.PI / 180; ring.push([K[0] + Math.sin(a) * 0.053, K[1] - 0.012 - 0.008 * Math.cos(a) * Math.cos(a), K[2] + Math.cos(a) * 0.05, 0.0098]); }
+  for (let i = 0; i <= 12; i++) { const a = (-170 + i * 340 / 12) * Math.PI / 180; ring.push([D[0] + Math.sin(a) * 0.0585, D[1] - 0.026 - 0.006 * Math.cos(a), D[2] + Math.cos(a) * 0.0565, 0.0088]); }
   parts.push([plait(ring, (p) => [p[0] - K[0], 0.02, p[2] - K[2]], { turns: 9, steps: 6 }), 0.002]);
-  // the knot: a dome of broad loops in three tiers, each lying on the one below, with a few small snails between
-  const D = V.add(K, [0, 0.01, 0]), dome = [0.053, 0.045, 0.05];
-  parts.push([ellipsoid(D, dome), 0.006]);
-  for (const [n, el, R, L, off] of [[8, -16, 0.021, 1.75, 0.42], [7, 16, 0.0195, 1.7, 0.0], [4, 50, 0.018, 1.5, 0.2]]) for (let i = 0; i < n; i++) {
-    const a = (i + off + 0.12 * Math.sin(i * 2.7 + el)) / n * 2 * Math.PI, at = (d) => { const e = (el + 4 * Math.sin(i * 1.9 + el) + d) * Math.PI / 180; return V.add(D, [Math.sin(a) * Math.cos(e) * dome[0], Math.sin(e) * dome[1], Math.cos(a) * Math.cos(e) * dome[2]]); };
-    const foot = at(0), up = V.sub(at(42), foot), o = V.norm(V.sub(at(16), D));
-    parts.push([loop(V.mad(foot, o, 0.001), V.add(up, V.mul([Math.cos(a), 0, -Math.sin(a)], 0.012 * Math.sin(i * 4.3 + el))), o, R * (1 + 0.14 * Math.sin(i * 3.1 + el)), { long: L, thick: 0.33, fill: 0.52 }), 0.0025]);
-  }
-  for (const [az, el, R, t] of [[-38, 22, 0.011, 160], [58, 30, 0.0105, 250], [150, 24, 0.011, 90], [-125, 28, 0.011, 200], [100, 78, 0.013, 30]]) { const e = el * Math.PI / 180, a = az * Math.PI / 180, o = [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]; parts.push([snail(V.add(D, [o[0] * dome[0] * 1.06, o[1] * dome[1] * 1.06, o[2] * dome[2] * 1.06]), o, R, { turns: 1.3, thick: 0.34, at: t }), 0.0014]); }
-  return add(crown, parts);
+  return add(parts[0][0], parts.slice(1));
 }
 
 export const headPx = (x, y, z) => { const { o, d } = MUSEUM.ray(x, y), Q = (v) => V.mul(M3.apply(M3.transpose(HEAD_R), v), 1 / HEAD_S), a = Q(V.sub(o, J.head)), b = Q(d), t = (z - a[2]) / b[2]; return V.mad(a, b, t); };       // a pixel of the museum photograph in the frame of the head, at depth z
@@ -314,10 +351,13 @@ const headOn = () => move(scale(add(headLocal(), [[hair(), 0.004]]), HEAD_S), HE
 function tresses(body) {
   const lie = (x, y, up) => MUSEUM.onto(body, x, y, up) || MUSEUM.onto(body, x, y, up + 0.012) || MUSEUM.atZ(x, y, 0.02), w = (x, y, z) => V.add(J.head, M3.apply(HEAD_R, V.mul(headPx(x, y, z), HEAD_S)));
   const out = (p) => V.norm([p[0] - 0.05, 0.05, p[2] - 0.02]);
-  // the left one starts behind the ear (z 0.06), falls free beside the neck and comes forward onto the shoulder, whose outline in the photograph lies at z 0.1
-  const at = (x, y, z) => MUSEUM.atZ(x, y, z), L = [[...w(451, 172, -0.034), 0.012], [...at(459, 181, 0.046), 0.0175], [...at(467, 191, 0.036), 0.0195], [...at(469, 202, 0.04), 0.0175], [...at(469, 213, 0.052), 0.017], [...at(473, 224, 0.066), 0.0165], [...at(481, 235, 0.084), 0.0135], [...lie(489, 245, 0.004), 0.011], [...lie(496, 257, 0.002), 0.005]];
+  // the left one starts behind the ear and lies on the side of the neck, then over its slope and forward onto the shoulder, whose outline in the photograph lies at z 0.1
+  const at = (x, y, z) => MUSEUM.atZ(x, y, z), L = [[...w(451, 173, -0.03), 0.012], [...at(459, 184, 0.074), 0.0165], [...at(464, 197, 0.07), 0.0175], [...at(466, 210, 0.07), 0.0165], [...at(471, 223, 0.074), 0.0155], [...at(480, 235, 0.082), 0.013], [...at(488, 246, 0.09), 0.0105], [...at(494, 257, 0.096), 0.005]];
   const R = [[...w(385, 194, -0.055), 0.014], [...w(379, 208, -0.06), 0.0165], [...w(379, 221, -0.066), 0.0165], [...w(371, 235, -0.072), 0.0155], [...w(359, 249, -0.082), 0.0135], [...w(349, 262, -0.095), 0.008]];
-  return union(0.004, waveLock(L, out, { strands: 3, wind: 1.5, wave: 0.2, waves: 2.2, steps: 10 }), waveLock(R, out, { strands: 3, wind: 0.9, wave: 0.25, waves: 1.6, phase: 1, steps: 10 }));
+  const flat = (p) => V.norm([p[0] - 0.09, 0.1, p[2] + 0.12]);
+  // no sculptor leaves a lock hanging free: stone stands between it and the neck
+  const web = limb(L.slice(0, 8).map(([x, y, z, r], i) => [x - 0.018 - (i > 3 ? 0.002 : 0), y - (i > 3 ? 0.016 : 0.002), z - 0.012, r * 1.05]));
+  return { web, field: union(0.004, tress(L, flat, { flat: 0.5, strands: 5, deep: 0.0036, wave: 0.3, waves: 1.7, twist: 20, steps: 14, seed: 3 }), tress(R, flat, { flat: 0.42, strands: 5, deep: 0.0036, wave: 0.36, waves: 1.6, phase: 1, twist: 22, seed: 8 })) };
 }
 
 function ground() { return slab({ half: [0.208, 0.207], cut: 0, h: EDGE, seed: 25, name: ['\u0130VST\u0130T\u0130A', -0.136, 0.118, 0.0165, 0.2075, 0.026, 0.0024] }); }
@@ -327,18 +367,19 @@ export function build(params = {}) {
   if (want('ground')) parts.push([ground(), 0.004]);
   if (want('nude')) parts.push([body, 0.004]);
   if (params.parts && want('hull')) parts.push([hull(), 0.004]);
-  if (want('main')) parts.push([mainSheet(body).field, 0.003], [slope(body).field, 0.004]);
+  if (want('main')) { const main = mainSheet(body); parts.push([main.field, 0.003], [slope(body, main).field, 0.01], [turned(body, main).field, 0.004]); }
   if (want('sleeve')) parts.push([sleeve(body).field, 0.003]);
-  if (want('sleeve')) parts.push([turned(body).field, 0.004], [heap().field, 0.004]);
+  if (want('sleeve')) parts.push([heap().field, 0.004]);
   if (want('sleeve')) parts.push([cuff().field, 0.003]);
   if (want('hands')) parts.push([handL().field, 0.006], [handR().field, 0.006]);
   if (want('sword')) parts.push([sword(), 0.002]);
-  if (want('head')) parts.push([headOn(), 0.013], [tresses(body), 0.004]);
+  if (want('head')) { const t = tresses(body); parts.push([t.web, 0.03], [headOn(), 0.02], [t.field, 0.004]); }
   const [first, ...rest] = parts;
   return add(first[0], rest);
 }
 
 export const VIEWS = {
+  neckB: { yaw: 180, target: [0.07, 1.68, 0.1], span: 0.44, dist: 4, aspect: 0.9 }, neckL: { yaw: 90, target: [0.07, 1.68, 0.1], span: 0.44, dist: 4, aspect: 0.9 }, neckR: { yaw: 265, target: [0.07, 1.68, 0.1], span: 0.44, dist: 4, aspect: 0.9 }, neckF: { yaw: 17.4, target: [0.07, 1.68, 0.1], span: 0.44, dist: 4, aspect: 0.9 },
   hip: { yaw: 17.36, pitch: -1.4, target: [0.13, 0.95, 0.1], span: 0.62, dist: 3, aspect: 0.8 },
   museum: MUSEUM.view(), garden1: GARDEN1.view(), garden2: GARDEN2.view(),
   front: { yaw: 0, target: [0, 0.96, 0], span: 2.02, dist: 7, aspect: 0.48 },

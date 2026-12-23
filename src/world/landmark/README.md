@@ -734,14 +734,16 @@ statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` ca
 
 | part | what it does |
 |---|---|
-| `lib/anatomy.js`, `lib/body.js`, `lib/face.js` | hands, feet, limbs between given joints, shoulders, a head from its measures (width, jaw, lids, lips); `hold`, a hand closed round a bar or a bunch of cloth |
-| `lib/visage.js` | the face for new statues: the heights of brow, eyes, nose, mouth and chin as measured on the photograph, jaw, cheek, brow, bridge and tip of the nose, lips, lids, pupils, `age`, `male` |
+| `lib/portrait.js` | **the face for new statues**: `portrait(kind, overrides)` with nine kinds of people (`maiden`, `matron`, `ideal`, `keen`, `youth`, `man`, `elder`, `satyr`, `child`) that differ in outline, profile, brow and mouth; nose, wings, lips and chin are bodies of their own, not a relief |
+| `lib/anatomy.js`, `lib/body.js` | feet, limbs between given joints, trunk, shoulders, breast, navel; `hold`, a hand closed round a bar or a bunch of cloth; `digit`, one finger with its joints, pads and nail, for a hand drawn from a photograph |
+| `lib/face.js`, `lib/visage.js` | the faces of the older statues, heights over an egg: all of them come out as sisters. Only `ear`, `nipple` and the like are still wanted |
 | `lib/photo.js`, `match.mjs` | the camera of a photograph from marks on it; from there a pixel becomes a point on the body, at a depth, or on two photographs a point in space; `headFrom`, the stand and the measures of a head |
-| `lib/mantle.js`, `lib/shell.js` | heavy cloth: `mantle` (a sheet with a thickness that lies off the body, its edges and laps drawn over the photograph), `net` (a free piece from rows of points), `fall` (laps of a hanging curtain) |
-| `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands, `snail`, `loop`, `ringlet`, `plait`, `combed` hair; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
+| `lib/mantle.js`, `lib/shell.js` | heavy cloth: `mantle` (a sheet with a thickness that lies off the body, its edges and laps drawn over the photograph), `net` (a free piece from rows of points), `fall` (a few wide unequal laps of a hanging curtain, all open to one side) |
+| `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | `waved`, hair as one mass with its waves cut into it (how a head of the baroque is carved); `tress`, a loose lock like a flat ribbon; `snail`, `loop`, `ringlet`, `plait`, `combed`; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
 | `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, the open `ringFlower`, `anemone` and `bud`, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
 | `lib/sheet.js` | paper: a leaf by its rim in space, laid over the body, and a roll with its open spiral end (plans, charts); `outline`, the distance to a closed line |
-| `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide). `closer` cuts the cast finer still in the boxes of `CLOSE` and lays it on the clay again: eyes and lips |
+| `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide). `closer` cuts the cast finer still in the boxes of `CLOSE` and lays it on the clay again: eyes and lips, a hand, a hilt, the thin end of a fold |
+| `draft.mjs`, `boxes.mjs` | the cloth in ten seconds while its lines are drawn, beside the same part of the photograph (`--rect`, `--scale`); the boxes of a recipe and of `CLOSE` drawn over the cast |
 | `statues/<name>.js` | one statue: its joints and cloth in metres, read off a metric grid laid on the museum photograph and a frontal one; `VIEWS` holds the cameras of the photographs. Two photographs with cameras 60 to 70 degrees apart give every joint in depth as well (Truth) |
 
 The recipe of such a sculpt names its module as the `source`, so nothing heavy is kept. Its `regions` must not overlap
@@ -764,9 +766,22 @@ in `"fine"`, go through it untouched. *In the last pass*: 1 600 to 2 000 triangl
 letters and stays below the toes. The boxes are in the frame of the finished cast, after a last `move` of the statue onto its slab: 3 cm
 beside the eye they protect the cheek. Look at the packed face with a light from the side, next to the cast (`justice.sculpt.json`, `flora.sculpt.json`).
 
-**Bare skin beside cloth.** Left to `the rest`, folds take the triangles and skin goes hungry: the whole bare trunk of Justice had got 927, her
-navel became a hole with six corners and a nipple vanished. Small forms get boxes of 3 to 4 cm (navel 600 asked, a nipple 220), listed before
-a region `torso` with 3 400 round breast and belly.
+**The regions of a draped figure.** Left to `the rest`, folds take the triangles and skin goes hungry: the bare trunk of Justice had got 927, her
+navel became a hole with six corners, a nipple vanished, Flora's breast went flat. Every recipe starts from this list; small boxes stand
+before the larger one they lie in, and `boxes.mjs` shows whether they sit where they should.
+
+| region | box | near / lite / mid |
+|---|---|---|
+| `left-eye`, `right-eye`, `lips` (also in `fine`) | 50 x 40 mm, both corners inside with 3 mm to spare | 1 900 / 1 250 / 200 each |
+| `brow`, `eyes`, `nose`, `mouth`, `chin` | rows across the face | 1 000 to 1 700 / 400 to 800 / 100 to 190 |
+| `fringe`, `hair` (or `wreath`) | the hair over the forehead; all the rest of it | 3 500 / 1 500 / 300; 7 000 / 2 800 / 1 100 |
+| `navel`, a `nipple` each | 30 to 40 mm | 600 / 200; 260 / 110 |
+| `torso` | bare breast, shoulders and belly | 3 000 to 3 500 / 1 100 / - |
+| every hand on its own (`fist`, `right-hand`) | the hand and a palm's breadth of what it holds | 2 800 to 4 300 / 1 100 to 1 800 / 330 to 550 |
+| what is held (`hilt`, `flowers`, `posy`) | **all** of it: a box that ends in the middle of a lion's chin cuts it off | 6 800 / 2 600 / 700 |
+| `name` (also in `fine`) | the carved letters, whole height, below the toes | 250 to 450 a letter |
+| `legs`, when they are bare | both shins and knees, below the cloth and above the feet | 4 200 / 1 500; a knee was a polygon without it |
+| `the rest` | cloth, slab, feet | 16 000 and more, or the planes of the cloth break up |
 
 #### A draped marble, step by step
 
@@ -779,19 +794,46 @@ Under every free edge there is air. Few folds, wide, deep, of unequal size: a pl
 
 | step | with | look for | time |
 |---|---|---|---|
-| 1. Cameras: mark the corners of the slab and a dozen sharp points on two or three photographs | `node scripts/garden-statues/match.mjs <marks>.json` prints the `photo()` lines, the slab and the points in space | a mean error of 1 to 2 px; one mark off by more is a wrong mark | 10 min |
-| 2. The nude under the cloth, joints from the same points (`meetAll` for a point on two pictures) | `trunk`, `leg`, `arm`, `shoulders`; `MUSEUM.view()` in `VIEWS` renders from the camera of the photograph | outline on outline with the photograph; `dimples: 0` for a knee that bends, or it gets a crater | 10 min |
-| 3. The hull: the body in a few cones, and clay where the cloth stands off it | `union(0.05, offset(limb, 0.013), cone(…))` | it stands off the body by **half the deepest fold**. Lying on the body it flattens every fold | |
-| 4. One `mantle()` for every separate sheet; its edges and laps drawn in pixels | `mantle(wrap(hull, { axis }), { photo, against: body, top, bottom, lines, hem })` | each lap has heights of its own along the line and an end; no two alike; planes stay plain | 25 min |
+| 1. Cameras: mark the corners of the slab and a dozen sharp points on two or three photographs | `node scripts/garden-statues/match.mjs <marks>.json` prints the `photo()` lines, the slab and the points in space. A bust: mark the rim of its round socle (`socle`) and say where one photographer stood (`yaw`); with neither it refuses | a mean error of 1 to 2 px; one mark off by more is a wrong mark | 10 min |
+| 2. The nude under the cloth, joints from the same points (`meetAll` for a point on two pictures) | `trunk`, `leg`, `arm`, `shoulders`, `breast` (calls in `statues/_example.js`); `MUSEUM.view()` in `VIEWS` renders from the camera of the photograph | outline on outline with the photograph; the last sections of `trunk` run out to a point inside the neck (a flat end draws a ring round it); `dimples: 0` for a knee that bends, or it gets a crater | 10 min |
+| 3. The hull: the body in a few cones, and clay where the cloth stands off it | `union(0.05, offset(limb, 0.013), cone(…))` | it stands off the body by **half the deepest fold**. A sheet is pushed out of what it lies `against`: lying on the body it loses every valley | |
+| 4. One `mantle()` for every separate sheet; its edges and laps drawn in pixels | `mantle(wrap(hull, { axis }), { photo, against: body, top, bottom, lines, hem, belly: 0.12, close: 0.0075 })`; **`draft.mjs` after every change**, 10 to 15 s | see "How to draw a lap" below | 8 to 12 rounds, 25 min |
 | 5. Sheets over sheets: the turned edge, the end that wells over the fist, the heap on the slab | `net(rows)` for a free piece, `add(main.field, [[sleeve.field, 0.002]])` with a join of 1 to 3 mm | the join must not fill the black line under the upper sheet | 15 min |
-| 6. Hands that hold | `hold({ wrist, at, dir, r, side, back })`: the fingers go round the bar whatever its thickness; `r` may be a list for a bunch | fingers touch, the knuckles are the highest | 5 min |
-| 7. The head: marks of the face on the same photographs | `headFrom([[MUSEUM, { eyeL: [x, y], … }]])` gives place, turn, size and the measures for `visage({ high, eye, nose, mouth, jaw, … })` | the head beside the photograph at 1.6 mm, the cell of the cast; the head of a statue is an eighth of it, not more. A lid needs `lid: 0.0027` and more, the lower lip is fuller than one thinks | 20 min |
-| 8. Hair on the finished skull, from the hairline out | `combed`, `waveLock`, `snail`, `loop`, `ringlet`, `plait` | strands grow out of the forehead; no cap with an edge | |
-| 9. The sides and the back, where there is no photograph | **the laps of the photograph carried on past its outline**: the same `lines` go on as `{ t: degrees round the axis, y: height }` round the hip and over the back; only then new ones, or `fall({ t, y, n, seed })` for a curtain that hangs | a lap rises again towards the point where the cloth hangs; one that ends at the outline of the photograph, or turns down there, looks like a tongue. A bare plane between two laps gets one or two soft ridges. Never even flutes. Look from 80, 125, 180, 230, 265 and 310 degrees | 20 min |
-| 10. Cast, pack, wire | `export const CLOSED = true` (deep laps leave pinholes otherwise), `--cell=3.3`; `"folds": 1` in the recipe (normals and shade of the packed file are fitted to the dense cast, so planes stay clean and folds end sharply; and every groove, which thinning makes shallower, gets its darkness back), `"crisp": 0.06`, `CLOSE` and `fine` boxes for eyes and lips; the five steps of §11 | the packed statue beside the cast, whole, face and folds: no wedge of dark at the end of a lap, no dents in a plane | cast 3 to 8 min, pack 4, wiring and tests 10 |
+| 6. Hands | on a hilt or a staff: `hold({ wrist, at, dir, r, side, back, carved: true })`; laid on cloth: four `digit(points, radii, { out })` whose joints are read off the photograph, no two alike (`joints` does the same inside `hold`); a fist seen from the palm: `handLeft()` of `flora.js`, every joint a pixel of the photograph and a depth | the fingers stand prouder than what they sink into, or they drown; a guard, a ribbed grip and a pommel are bodies of their own, sharp where metal is sharp | 4 rounds of 11 s to 3 of 45 s |
+| 7. The head: marks of the face on the same photographs | `headFrom([[MUSEUM, { eyeL: [x, y], … }]])` gives place, turn, size and the measures; `portrait('matron', { high, wide, eye, nose, mouth, chin })`: choose the kind by the outline and the nose first, a mixture is `['maiden', 'keen', 0.3]` | the head beside the photograph at 1.6 mm, and **beside the heads that stand already**: covered hair, could it be the same sitter? A lid needs `lid: 0.0027` and more, the lower lip is fuller than one thinks | 10 rounds of 3 to 50 s |
+| 8. Hair | one mass first (a cap joined softly to the swellings at the sides), then `waved(mass, { flow, deep })` twice: the crown towards the knot, the sides in waves; loose locks with `tress`, **stone behind them down to the neck** | it grows out of the crown; from the side no roll hangs on the head like a handle, no lock hangs in the air | 6 rounds of 20 to 50 s |
+| 9. The sides and the back, where there is no photograph | **the laps of the photograph carried on past its outline**: the same `lines` go on as `{ t: degrees round the axis, y: height }` round the hip and over the back; only then `...fall({ t, y, n: 3, seed, h: 0.026, r, hold, spread: 2.6 })` for what hangs. Try four values of `seed` and take the best | a lap rises again towards the point where the cloth hangs; one that ends at the outline of the photograph looks like a tongue. Keep `fall` out of the degrees where the photograph shows the inside of the same curtain. Look from 80, 125, 180, 230, 265 and 310 degrees | 3 rounds, 20 min |
+| 10. Cast, look, pack, wire | `export const CLOSED = true` (deep laps leave pinholes otherwise), `--cell=3.3` to `3.5`; `"folds": 1` in the recipe (normals and shade of the packed file are fitted to the dense cast), `"crisp": 0.06`, the regions above; the five steps of §11 | the cast first, whole, from four sides and the head from both: a fault found after the packing costs all of it again. Then the packed statue beside the cast | cast 2 to 6 min, pack 3.5, wiring and tests 10 |
 
-Look at 4 mm while the lines are being drawn (`--parts=` one sheet: 10 to 20 seconds), at 1.6 mm for the head only, at the whole
-from eight sides before the cast. `lib/shell.js` makes any open mesh into clay with a thickness, if a cloth does not fit `mantle()`.
+**How to draw a lap.** These are the faults a judge found in the first two statues, and what makes each.
+
+- *A row of knuckles, puffed cushions*: the lap begins or ends with a height. `h` goes `[0, …, 0]` along the line and rises over three points or so; only where the line runs out over a hem or round the body it may keep some.
+- *A strip like a bone, a "zip" of teeth*: two laps whose lips face each other, or two lines nearer than one and a half times the height of the fold. End one of them earlier, or let both open the same way.
+- *Teeth along a hem or under a lip*: a gap narrower than a cell of the cast. `close: 0.0075` (twice the cell and a little) fills it from the bottom with a round floor; where the gap must stay thin, put a box into `CLOSE`.
+- *A ladder of rungs between two folds*: a lap on cloth that stands edge on to the hull (a roll that climbs to a hand, the turn at the belly). There draw a `dart`: a crease does not hang over. And start every fold that comes from under an arm with a height of 0.
+- *A plane like a board that ends in a slit*: `belly: 0.12` lets it swell towards its lip and die out in a dale. A bare plane wider than a hand wants one `ridge`, a facet that crosses it, as the photograph shows.
+- *Even flutes on the back*: `fall` draws three or four folds of unequal width for a curtain, no more; it is no substitute for the laps that come round from the front.
+- `y` of `{ t, y }` is the height on the axis of the wrap, not of the cloth: on a leaning axis they differ. A closed `top` or `bottom` runs on through its first point (it had a corner there once).
+- Fine pleats (a sleeve, a shift) two or three steps wide: `rounds: 1`, a smaller `step`. An edge that climbs steeply across the grid: `sleek: 10`.
+
+**What `CLOSE` costs.** A file holds 1 048 576 vertices; one round in a box adds three times what lies in it. Measured at 3.5 mm: both eyes and lips in two rounds
+60 000, a hilt with its hand 45 000, a hand on cloth 17 000, a breast 2 000, the band of a neckline 26 000, a fist with its posy 27 000, waves of hair all round the head 260 000 (too many: only
+those beside the face). `sculpt.mjs` counts before it writes; with more boxes take 3.5 mm for the rest instead of 3.3.
+
+`statues/_example.js` is a whole draped figure in sixty lines to copy from: nude, skirt with a swag, a long pull and a `fall`, head, slab, and the exports the tools want (`build`, `sheets`, `VIEWS`, `BOUNDS`,
+`CLOSED`, `FINE`, `CLOSE`). Its shortest form of a sheet:
+
+```js
+const lap = (points, h, up, o = {}) => ({ lap: points, h, up, ends: [0, 0], ...o });
+const skirt = mantle(wrap(hull, { axis: [[0, 1.06, 0], [0, 0.05, -0.02]], reach: 0.45, cell: 0.008, soft: 6 }), {
+  photo: MUSEUM, against: body, belly: 0.12, close: 0.0075, hem: { bottom: { r: 0.007, turn: 150 } },
+  top: [[330, 556], [400, 590], [470, 548], { t: 120, y: 1.06 }, { t: 240, y: 1.07 }], bottom: [[300, 1010], [400, 1080], [500, 1100], { t: 120, y: 0.075 }, { t: 240, y: 0.09 }],
+  lines: [lap([[325, 600], [370, 655], [430, 672], [490, 640], [520, 590]], [0, 0.018, 0.026, 0.019, 0], [0, -1]), ...fall({ t: [115, 250], y: [1.0, 0.075], n: 4, seed: 2, h: 0.03, r: 0.18, hold: 110, spread: 2.2 })],
+});
+return add(body, [[skirt.field, 0.003]]);
+```
+
+Look at the cloth in `draft.mjs`, at 1.6 mm for the head only, at the whole from eight sides before the cast. `lib/shell.js` makes any open mesh into clay with a thickness, if a cloth does not fit `mantle()`.
 The times are those of Justice, by an agent on a machine with ten others on it (load 30): the whole clay stood after an hour, some
 40 minutes went into corrections after the first cast had been looked at (sides, back, face), and she was cast and packed again.
 The packed file is the limit: at 60 000 triangles strands of hair under 5 mm and
@@ -845,3 +887,50 @@ of `wing.js` takes the rows as a table, the quills first: `[from, to, count, len
 **A basin.** The ground of the city is level and a model cannot cut it. `meta.basin` (rings in the frame of the model) turns the land
 inside into river before any system reads the tile: ground height, swimming, water, embankment and railings all follow. The model
 owns what stands in it: the walls round the opening, their parapet, the stair, the collision (`palace-pier/stair.js`).
+
+### 11.7 High reliefs and portraits: Krylov and Pushkin
+
+`scripts/monuments/krylov/{front,right,back,left}.js` are four walls of beasts in the round, 2.2 m wide each, `scripts/monuments/krylov.js` and `pushkin.js` the men.
+
+- **A relief is modelled in the pixels of a frontal photograph.** Every side has a `CAM` `{ x0, yc, s, d, vc }` (middle of the wall in pixels, pixels to a metre, how
+  far the photographer stood) and a pen `q(x, y, w)`: the point that the pixel shows, `w` metres out of the wall
+  (the perspective of the photographer is taken out by the pen: `d` tells how far away he stood).
+- **A side is a file.** Its recipe has no `fit`: metres and origin (the middle of the foot of the wall) stay those of the clay, the model turns it by 90° a side.
+  50 000 triangles a side leave edges of 2 cm; what is smaller lives in the normals, so leaves are 5 mm thick and larger than nature. Cell 6 mm: 1 M vertices is the end of the caster.
+- **Library:** `scripts/monuments/lib/fauna.js` has heads (`bearHead`, `sheepHead`, `lionHead`, `birdHead`, `monkeyHead`, `longHead` …), coats (`shag`, `wool`), `leaf`, `sprigs`,
+  `grapes`; `lib/letters.js` raised Roman capitals; `lib/match.mjs` finds the camera of a photograph from marks for a figure that stands high over it.
+- **Lines on a face go in last.** `S` in `headLocal` lays a stroke on the surface as it is at that moment; a furrow measured on the bare skull and cut after the cheeks
+  have grown runs under the skin and leaves a tunnel.
+
+### 11.8 A crowd round one core: the monument to Catherine II
+
+Ten persons, three ornaments and the stone of one monument (`scripts/monuments/catherine.js`, model `catherine-monument.js`):
+
+| part | what it does |
+|---|---|
+| `scripts/monuments/catherine/poses.js` | joints of the nine and the **cameras of the photographs**, both solved from points marked in several pictures; `cast.mjs <part> --photo=m126;p49` draws a clay through the same lens as the photograph |
+| `scripts/monuments/lib/court.js` | a man of the 18th century dressed: waistcoat with skirts, open coat with braid, tails, breeches with a band, stockings or boots, sash, stars, jabot, wig (`rolls`, `queue`, `drawn`, `strands`); everything follows the skeleton, so a seated and a standing man use the same words |
+| `scripts/monuments/lib/gown.js`, `ornament.js` | Dashkova and the empress with her train; bracket, garland, cartouche |
+| `scripts/monuments/catherine/bake.mjs` | cast, rays, levels; `--pack <part>` alone tunes the triangles |
+
+The figures share one frame (z = out of the axis at the azimuth of the man, y = 0 on the bronze ring), so the model only turns each file to its
+azimuth. **Look at the whole through the lens of a photograph before the last bake**: single figures were right one by one, but only the
+view from behind showed that the empress's train falls over the cornice and covers the back of the core.
+The four lanterns that the map has round the monument are cleared (`meta.clear`) and drawn as the real candelabra with light of their own (`meta.lamps`).
+
+### 11.9 Captains on pedestals: Suvorov, Kutuzov, Barclay, Lenin, the seated Peter, Saint Vladimir
+
+`scripts/monuments/{suvorov,suvorov-genii,kutuzov,barclay,lenin,peter-shemyakin,peter-hands,saint-vladimir}.js`, one module a cast; levels beside the models
+`suvorov-monument.js`, `kazan/parts.js`, `finlyandsky-lenin.js`, `peter-shemyakin.js`. Bake: `scripts/monuments/cast.sh <module> <recipe.sculpt.json> <cell mm>` (dense mesh and rays stay
+in `.cache/monuments/`, so `pack-statue.mjs` alone tunes the triangles).
+
+- **The camera first, the clay second.** `lib/fit.mjs <marks>.json` finds the cameras of photographs from points of a rough figure (their places only guessed), `lib/solve.mjs` the same for a
+  statue seen from far below. The marks are committed (`*.marks.json`). With `VIEWS` made of these cameras (`cut(P, x0, y0, x1, y1)`) `sculpt.mjs --preview` draws the clay in the very crop of the photograph,
+  and a joint is moved by pixels, not by taste. One frontal photograph is enough for a figure in a niche (`P(px, py, z)` in `saint-vladimir.js`), its depths are then a guess.
+- **`lib/general.js`** dresses a general of 1812: `collar` with oak leaves, `stock`, `epaulette`, `star`, `crossOf`, `boot`, `baton`, `staff`, `eagle`, `heap` of banners; and small tools: `onto`
+  (point of the skin along a ray), `roundOf`, `pleat`, `ribs`, `net` (rows of points to a sheet). `lib/recipe.mjs <module>` prints the boxes of the face for a recipe.
+- **A part of another colour is a cast of its own.** The hands of Peter are rubbed to gold: `peter-hands.js` casts them a hair larger than the hands of the figure, the model draws them in another kind.
+  A gradual tint (knees, lap) goes over the colours after `drawSculpt`: `first = g.nv` before, `g.pos` and `g.col` after (`rub()` in `peter-shemyakin.js`). The kind `patina` greens what lies deep: counter it in the tint.
+- **Traps of the fields.** One `limb` round a sharp bend (a seated knee) leaves a step along its bisector: two limbs and `union(0.02, …)`. A nose shorter than the library's needs its knots further apart.
+  A front cloth with u to his left, v down needs `side: -1` in `sheet`. Folds as `exp(-|d|^1.75)` read as cloth, `^1.25` as wire.
+- **Mid level.** 8 000 to 12 000 triangles for a whole monument; a saint in a niche 360, no more than the kit figure he replaces, for the triangles shown round Palace Square stand at their limit.

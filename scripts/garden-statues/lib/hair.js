@@ -2,7 +2,7 @@
  * Hair carved as masses: thick wavy locks laid over a cap, each cut into a few strands by grooves.
  */
 import { V, M3, union, spline, ellipsoid, hash, smoothstep } from '../../horse-tamers/lib/sdf.js';
-import { sweep } from './sweep.js';
+import { sweep, sweepTable } from './sweep.js';
 
 /**
  * A lock along a path of [x, y, z, r] points lying on a head. `out(p)` gives the outward direction. The lock is
@@ -97,4 +97,45 @@ export function combed(f, { pole, up = [0, 1, 0], front = [0, 0, 1], n = 40, dee
     return d + deep * smoothstep(0.012, 0.035, r) * (0.62 * (1 - Math.abs(w)) ** 2 + 0.38 * (1 - Math.abs(m)) ** 2);
   };
   g.b = f.b; g.slack = (f.slack || 0) + deep; return g;
+}
+
+/** The back of a strand and the valley beside it: 0 in the valley at every whole `t`, 1 at most on the back between; no two alike. */
+export function strandAt(t, seed = 1) {
+  const i = Math.floor(t), f = t - i, a = 0.5 + 0.16 * (hash(i, seed, 11) - 0.5), g = f < a ? f / a * 0.5 : 0.5 + (f - a) / (1 - a) * 0.5;      // the ridge does not lie in the middle
+  return (Math.sqrt(4 * g * (1 - g) + 0.03) - 0.173) * 1.18 * (0.62 + 0.38 * hash(i, seed, 5));
+}
+
+/**
+ * Hair as one mass with its waves cut into it: what stands on a carved head of the baroque. First build the mass (a cap joined softly to
+ * the swellings at the sides, so that it grows out of the crown), then say how the hair runs over it:
+ * `flow(x, y, z)` returns `[v, u, amount]`: `v` counts the strands across (one whole number a strand), `u` metres along them, `amount` 0..1
+ * how deep they are cut here. Strands follow the lines where `v` stays the same: bend them by adding a sine of `u` to `v`.
+ * @param {object} o `deep` metres from the back of a strand to its valley, `fine` share of a second comb, `teeth` its strands to one of the first, `swell` metres the whole mass rises and falls every `every` metres
+ */
+export function waved(f, { flow, deep = 0.0035, fine = 0.35, teeth = 3, swell = 0, every = 0.04, seed = 1 }) {
+  const reach = deep + swell, g = (x, y, z, lim) => {
+    const d = f(x, y, z, lim); if (d > 0.016 || d < -0.016) return d;
+    const [v, u, w] = flow(x, y, z); if (!(w > 0)) return d;
+    const far = 1 - smoothstep(0.008, 0.016, Math.abs(d)), h = deep * ((1 - fine) * strandAt(v, seed) + fine * strandAt(v * teeth + 0.37, seed + 7) - 0.75);
+    return d - far * w * (h + swell * Math.sin(u / every * 2 * Math.PI + 0.35 * Math.sin(v)));
+  };
+  g.b = f.b; g.slack = (f.slack || 0) + reach; return g;
+}
+
+/**
+ * A loose tress that lies flat, like a ribbon with a few strands combed into it: along a path of [x, y, z, half width] points, `out(p)` where its flat
+ * side looks, `flat` its thickness to its width, `wave` how far it swings to the side (in half widths) and `twist` how far it turns over (degrees), both `waves` times.
+ */
+export function tress(path, out, { flat = 0.42, strands = 4, deep = 0.0028, wave = 0.3, waves = 2, twist = 18, phase = 0, drift = 0.7, steps = 10, seed = 1 } = {}) {
+  let pts = spline(path, steps); const n = pts.length, frame = (P) => P.map((p, i) => { const t = V.norm(V.sub(P[Math.min(n - 1, i + 1)], P[Math.max(0, i - 1)])), o = out(p), m = V.norm(V.sub(o, V.mul(t, V.dot(o, t)))); return { m, b: V.cross(t, m) }; });
+  const F0 = frame(pts); pts = pts.map((p, i) => [...V.mad(p, F0[i].b, wave * p[3] * Math.sin(i / (n - 1) * waves * 6.283 + phase)), p[3]]);
+  const F = frame(pts).map((f, i) => { const a = twist * Math.PI / 180 * Math.sin(i / (n - 1) * waves * 6.283 + phase + 1.2), c = Math.cos(a), s = Math.sin(a); return { m: V.add(V.mul(f.m, c), V.mul(f.b, s)), b: V.sub(V.mul(f.b, c), V.mul(f.m, s)) }; }), { nearest } = sweepTable(pts);
+  const g = (x, y, z) => {
+    const q = nearest(x, y, z), a = F[q.i], b = F[q.i + 1], t = q.t, dx = x - q.x, dy = y - q.y, dz = z - q.z, r = pts[q.i][3] + (pts[q.i + 1][3] - pts[q.i][3]) * t;
+    const side = dx * (a.b[0] + (b.b[0] - a.b[0]) * t) + dy * (a.b[1] + (b.b[1] - a.b[1]) * t) + dz * (a.b[2] + (b.b[2] - a.b[2]) * t), up = Math.sqrt(Math.max(0, q.d2 - side * side)), e = Math.max(1e-3, Math.hypot(side / r, up / (r * flat))), d = Math.sqrt(q.d2) * (1 - 1 / e);
+    if (d > 0.01) return d * 0.9;
+    const u = (q.i + t) / (n - 1), v = Math.asin(Math.max(-1, Math.min(1, side / r))) / Math.PI * strands + 0.5 * strands + drift * Math.sin(u * waves * 4.1 + phase), ends = Math.min(1, r / 0.009);
+    return (d - deep * ends * (strandAt(v, seed) - 0.75)) * 0.82;
+  };
+  const w = Math.max(...pts.map((p) => p[3])) * 1.1 + deep; g.b = [0, 1, 2].map((c) => Math.min(...pts.map((p) => p[c])) - w).concat([0, 1, 2].map((c) => Math.max(...pts.map((p) => p[c])) + w)); g.slack = deep; return g;
 }
