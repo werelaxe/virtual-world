@@ -91,12 +91,14 @@ export function build(k, env) {
   g.entablature({ path: k.rectPath(W, D), closed: true, y: WALL, h: ENT, order: 'doric', proj: 0.32, triglyphs: g.near, mat: white });
   for (const sx of [-1, 1]) {
     g.push().at(sx * (W / 2), WALL + ENT, 0).rotY(sx > 0 ? 90 : -90);
-    g.pediment({ w: D + 0.64, rise: RISE, x: 0, y: 0, z: 0, recess: 0.12, depth: 0, mat: white, tympanumMat: boards });
+    // the raking cornices spring from the tips of the level one (0.32 m out, as `proj` above)
+    g.pediment({ w: D + 0.04, rise: RISE, x: 0, y: 0, z: 0, cornice: { h: 0.3, proj: 0.3 }, recess: 0.12, depth: 0, mat: white, tympanumMat: boards });
     g.pop();
   }
   // the roof between the pediments: two planes of seamed iron from the ridge to the eaves
   g.mat(roof).flood(0.3);
-  g.wedge({ w: W + 0.5, h: RISE * ((D + 1.1) / (D + 0.64)), d: D + 1.1, y: WALL + ENT + 0.02, open: 'blr' });
+  // (it ends behind the tympana: seen from below its dark underside would show between them and the raking cornices)
+  g.wedge({ w: W - 0.3, h: RISE * ((D + 0.7) / (D + 0.64)), d: D + 0.7, y: WALL + ENT + 0.02, open: 'blr' });
   g.flood(1);
   return g;
 }

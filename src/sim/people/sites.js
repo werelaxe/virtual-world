@@ -122,6 +122,18 @@ export const SITES = {
       { id: 'palace-arch', at: [44, -92], face: [0, 1] },
       { id: 'palace-column', at: [2, -12], face: [0.7, -0.7] },
     ],
+    /**
+     * "Peter I" and "Catherine II", a pair at each place, their backs to the monument (life.md 6.5: 2-4 pairs on
+     * Palace Square, by the Kutuzov monument at the Kazan Cathedral, at St Isaac's, at the Bronze Horseman).
+     */
+    costumes: [
+      { id: 'palace-1', at: [23, -24], face: [0.5, -0.85] },
+      { id: 'palace-2', at: [-27, -24], face: [-0.5, -0.85] },
+      { id: 'palace-3', at: [14, -72], face: [0.3, -0.95] },
+      { id: 'kazan', at: [571, -440], face: [0.245, 0.97] },
+      { id: 'isaac', at: [-536, -617], face: [0, -1] },
+      { id: 'horseman', at: [-785, -272], face: [-0.8, 0.6] },
+    ],
     /** Dove handlers (life.md 6.5: Palace Square, Kazan Cathedral; 1-2 a place). */
     doves: [
       { id: 'palace-1', at: [48, -38], face: [-1, 0] },
@@ -156,6 +168,7 @@ export function sitesOf(cityId) {
     ledges: s.ledges || [],
     barkers: s.barkers || [],
     plush: s.plush || [],
+    costumes: s.costumes || [],
     doves: s.doves || [],
     lawns: s.lawns || [],
     watch: s.watch || {},

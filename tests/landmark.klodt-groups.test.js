@@ -17,6 +17,7 @@ import * as bridge from '../src/cities/spb/landmarks/anichkov-bridge.js';
 import * as dioscuri from '../src/cities/spb/landmarks/manege-dioscuri.js';
 import * as manege from '../src/cities/spb/landmarks/manege.js';
 import { TERRACE, STEPS, FLANKS, DIOSCURI, PED } from '../src/cities/spb/landmarks/manege/plan.js';
+import { makeGrid, rootsOf, sampleBand, closeBand, surfaceNets } from '../scripts/horse-tamers/lib/mesh.js';
 
 vi.setConfig({ testTimeout: 120000 });
 
@@ -27,6 +28,19 @@ const FILES = [
   ...['south', 'north'].map((n) => ({ dir: `${DIR}manege/sculpts/`, name: `dioscuri-${n}`, near: 61000, mid: 9500 })),
 ];
 const read = async (f, level) => openSculpt(new Uint8Array(readFileSync(`${f.dir}${f.name}.${level}.vws`)));
+
+describe('the caster', () => {
+  it('closes the skin where the clay rises faster than its distance (the throat of a horse had a slot)', () => {
+    // a ball whose field is five times as steep on one side
+    const ball = (x, y, z) => { const d = Math.hypot(x, y, z) - 0.3; return d * (z > 0 ? 5 : 1); };
+    const open = (m) => { const e = new Map(); for (let t = 0; t < m.idx.length; t += 3) for (let k = 0; k < 3; k++) { const a = m.idx[t + k], b = m.idx[t + ((k + 1) % 3)], q = a < b ? `${a},${b}` : `${b},${a}`; e.set(q, (e.get(q) || 0) + 1); } return [...e.values()].filter((v) => v !== 2).length; };
+    const grid = makeGrid([-0.4, -0.4, -0.4, 0.4, 0.4, 0.4], 0.01), blocks = sampleBand(ball, grid, rootsOf(grid));
+    expect(open(surfaceNets(grid, blocks))).toBeGreaterThan(0);
+    expect(closeBand(ball, grid, blocks)).toBeGreaterThan(0);
+    expect(open(surfaceNets(grid, blocks))).toBe(0);
+    expect(closeBand(ball, grid, blocks)).toBe(0);
+  });
+});
 
 describe('the baked groups', () => {
   for (const f of FILES) {

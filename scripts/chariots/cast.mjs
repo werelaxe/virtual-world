@@ -23,7 +23,7 @@ const url = new URL(`./groups/${names[0]}.js`, import.meta.url).href, params = {
 const field = await (await import(url)).build(params);
 const cell = Number(args.cell || (args.out ? 0.012 : 0.03));
 const pool = await startPool(url, 'build', params, Number(args.threads || 3));
-const mesh = await pool.polygonise({ bounds: args.box ? args.box.split(',').map(Number) : field.b.map((v, i) => v + (i < 3 ? -0.05 : 0.05)), cell, safety: Number(args.safety || 1.9), aoRadii: args.png ? [0.02, 0.06, 0.16] : null });
+const mesh = await pool.polygonise({ bounds: args.box ? args.box.split(',').map(Number) : field.b.map((v, i) => v + (i < 3 ? -0.05 : 0.05)), cell, safety: Number(args.safety || 1.9), field, aoRadii: args.png ? [0.02, 0.06, 0.16] : null });
 await pool.close();
 const nv = mesh.pos.length / 3;
 console.log(`${names[0]}/${args.part}: ${nv} vertices, ${mesh.idx.length / 3} triangles, bounds ${field.b.map((v) => v.toFixed(2))}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);

@@ -29,8 +29,8 @@ export const GARDEN_FRAME = { at: { e: 1031.27, n: 909.42 }, facing: 335.71 };
  * (treillage.js `FOUNTAINS`). `patch`: the mapped outline of the basin, metres from the centre; the three
  * square ones are rough sketches of the right size, so the radius (half the side of the Pyramid's basin) is what
  * fits inside them, and what is left of the patch round the basin is gravel like the square (the ground would
- * draw it as grass). The Nereid is mapped as a point: her basin is read off a photograph by the height of the
- * marble (1.95 m) [E].
+ * draw it as grass). The Nereid is mapped as a point in a round gap of the gravel (her `patch`): her basin is read
+ * off a photograph by the height of the marble (1.95 m) [E].
  * @type {{id: string, name: string, x: number, z: number, r: number, kind: string, patch?: number[][]}[]}
  */
 export const FOUNTAINS = [
@@ -39,9 +39,9 @@ export const FOUNTAINS = [
   { id: 'third', name: 'Фонтан на Третьей площадке', x: 29.49, z: -139.14, r: 5.3, kind: 'octagon', patch: [[-0.7, 5.6], [4.5, 6.0], [5.0, 0.9], [5.4, -4.2], [0.6, -4.6], [-4.6, -5.0], [-5.0, 0.1], [-5.5, 5.2]] },
   { id: 'pyramid', name: 'Пирамида', x: 33.62, z: -185.08, r: 5.2, kind: 'pyramid', patch: [[-0.5, 5.5], [5.5, 5.9], [5.9, 0.8], [6.3, -4.6], [0.5, -5.1], [-4.5, -5.5], [-5.0, 0.0], [-5.3, 5.1]] },
   { id: 'crown', name: 'Коронный фонтан', x: 95.44, z: -87.85, r: 6.0, kind: 'crown', patch: [[-5.5, 2.4], [-4.6, 3.9], [-3.4, 5.1], [-1.9, 5.9], [-0.3, 6.3], [1.5, 6.2], [3.1, 5.6], [4.5, 4.6], [5.6, 3.3], [6.2, 1.7], [6.4, 0.0], [6.2, -1.6], [5.5, -3.1], [4.5, -4.4], [3.1, -5.3], [1.6, -5.9], [-0.1, -6.0], [-1.7, -5.7], [-3.2, -5.0], [-4.4, -3.9], [-5.3, -2.5], [-5.8, -1.0], [-5.9, 0.7]] },
-  { id: 'nereid', name: 'Нереида', x: 46.86, z: -68.31, r: 1.3, kind: 'nereid' },
+  { id: 'nereid', name: 'Нереида', x: 46.86, z: -68.31, r: 1.3, kind: 'nereid', patch: [[0.1, -1.3], [-0.3, -1.3], [-0.7, -1.2], [-1.2, -0.9], [-1.5, -0.5], [-1.6, -0.1], [-1.6, 0.4], [-1.4, 0.9], [-1.2, 1.3], [-0.9, 1.5], [-0.6, 1.6], [-0.2, 1.7], [0.2, 1.6], [0.7, 1.35], [1.0, 1.1], [1.3, 0.6], [1.35, 0.1], [1.25, -0.4], [1.0, -0.8], [0.6, -1.15]] },
   { id: 'aviary', name: 'Фонтан Птичьего двора', x: 52.59, z: -111.05, r: 2.1, kind: 'plain-dark' },
-  { id: 'red', name: 'Фонтан Красного сада', x: -0.34, z: -296.56, r: 2.3, kind: 'plain' },
+  { id: 'red', name: 'Фонтан Красного сада', x: -0.34, z: -296.56, r: 2.3, kind: 'plain', patch: [[-2.2, 1.3], [-1.3, 2.3], [-0.4, 2.6], [0.7, 2.5], [2.2, 1.4], [2.6, 0.2], [2.3, -1.0], [1.6, -1.9], [0.4, -2.4], [-1.2, -2.1], [-2.2, -1.2], [-2.5, -0.2]] },
 ];
 
 /** The middle of the Cross promenade (the round room of the Nereid). */

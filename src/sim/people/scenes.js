@@ -892,10 +892,11 @@ export class Scenes {
       const yaw = yawOf(s.face[0], -s.face[1]) + (hashFloat('dove-y', s.id, c.day) - 0.5) * 0.8;
       const fx = Math.sin(yaw);
       const fz = -Math.cos(yaw);
-      // two or three birds: on the forearm, on the wrist, on the left shoulder. Their feet on the arm as it lies
-      // (top 1.195 to 1.205 up, 0.15 to 0.17 out, the shoulder 1.45), across it as birds perch, not in each other
-      const birds = [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.194, 0.27, { turn: 1.15 }), held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, -0.155, 1.446, 0.0, { turn: -0.4 })];
-      if (hashFloat('dove-3', s.id, c.day) < 0.6) birds.push(held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.16, 1.19, 0.42, { turn: -1.2 }));
+      // two or three birds: on the forearm, on the wrist, on the left shoulder. They sit on the arm as it lies
+      // (its top 1.2 up, 0.15 to 0.17 out, the shoulder 1.45; the belly 0.033 above the feet), across it as birds
+      // perch, not in each other
+      const birds = [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.168, 0.27, { turn: 1.15 }), held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, -0.155, 1.418, 0.0, { turn: -0.4 })];
+      if (hashFloat('dove-3', s.id, c.day) < 0.6) birds.push(held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.16, 1.165, 0.42, { turn: -1.2 }));
       this._spot(`dove:${s.id}:${c.day}`, ROLE.DOVES, lay.x, lay.z, yaw, { hold: true, variant: 0, gear: birds });
       // a visitor with a dove on the arm, facing the friend who photographs
       const sl = Math.floor(this._min / 4);
@@ -906,7 +907,7 @@ export class Scenes {
       const pz = gz + fz * 2.6;
       if (!this._free(gx, gz) || !this._free(px, pz)) continue;
       const life = 70 + 110 * hashFloat('dove-l', s.id, sl);
-      this._spot(`dove:${s.id}:g:${sl}`, ROLE.DOVES, gx, gz, yaw, { hold: true, variant: 1, kind: KIND.TOURIST, life, gear: [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.194, 0.32, { turn: 0.9 })] });
+      this._spot(`dove:${s.id}:g:${sl}`, ROLE.DOVES, gx, gz, yaw, { hold: true, variant: 1, kind: KIND.TOURIST, life, gear: [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.168, 0.32, { turn: 0.9 })] });
       this._spot(`dove:${s.id}:p:${sl}`, 0, px, pz, yaw + Math.PI, { photo: true, kind: KIND.TOURIST, life });
     }
   }

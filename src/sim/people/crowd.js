@@ -36,6 +36,7 @@ import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from '.
 import { FEAT, REGION } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
+import { sitesOf } from './sites.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
 import { ROLE, applyRole, roleKind, roleFemale, wearTop } from './roles.js';
 import { Dogs, dogShare, WHY_DOG } from './dogs.js';
@@ -95,8 +96,6 @@ const _seats = [];
 const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
 /** Squares known by the landmark standing on them (their outline often has no name): people per 1 000 m². */
 const BUSY_SQUARE_LM = { 'alexander-column': 15, 'bronze-horseman': 10, isaac: 8, kazan: 15 };
-/** Costumed pairs: landmark id -> pairs (life.md 6.5). */
-const COSTUMES = { 'alexander-column': 3, kazan: 1, isaac: 1, 'bronze-horseman': 1 };
 
 /** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
@@ -345,6 +344,8 @@ export class Crowd {
     }
     /** The scenes of the street (musicians, artists, stalls, queues, terraces ...): scenes.js. */
     this.scenes = opts.scenes === false ? null : new Scenes(this);
+    /** Where the costumed pairs stand (sites.js). */
+    this._costumeSites = sitesOf(ctx.city && ctx.city.id).costumes;
     /** Dogs on leads (dogs.js). */
     this.dogs = opts.dogs === false ? null : new Dogs(this);
     const nav = ctx.world && ctx.world.nav;
@@ -1504,42 +1505,17 @@ export class Crowd {
     // costumed pairs at the sights (life.md 6.5): in season 10-21 h, at weekends in winter
     const season = this.demand.month >= 4 && this.demand.month <= 8;
     if (P && hour >= 10 && hour < 21 && (season || this.demand.weekend) && this.weather.rain < 0.3) {
-      for (const lm of P.landmarks) {
-        const pairs = COSTUMES[lm.id];
-        if (!pairs) continue;
-        if (hyp(lm.x - this.cx, lm.z - this.cz) > this.radius + 30) continue;
-        const sqi = this.walk.squareAt(lm.x, lm.z);
-        for (let p = 0; p < pairs; p++) {
-          // on the square round the monument, else at the edge of the nearest pavement
-          let x = NaN;
-          let z = NaN;
-          for (let t = 0; t < 8 && !(x === x); t++) {
-            const a = hashFloat('costume', lm.id, p, t) * Math.PI * 2;
-            const rr = 20 + hashFloat('costume-r', lm.id, p, t) * 25;
-            const px = lm.x + Math.cos(a) * rr;
-            const pz = lm.z + Math.sin(a) * rr;
-            if (sqi >= 0) {
-              if (this.walk.inSquare(sqi, px, pz)) {
-                x = px;
-                z = pz;
-              }
-            } else if (this.walk.nearest(px, pz, 40, _whit) >= 0) {
-              const hw = this.walk.halfWidth(_whit.wd);
-              this.walk.sample(_whit.wd, _whit.s, Math.sign(_whit.lateral || 1) * Math.max(0, hw - 0.6), _sample, 0);
-              x = _sample.x;
-              z = _sample.z;
-            }
-          }
-          if (!(x === x)) continue;
-          const yaw = Math.atan2(lm.x - x, -(lm.z - z)) + Math.PI; // back to the monument
-          for (let m = 0; m < 2; m++) {
-            want(`c${lm.id}:${p}:${m}`, () => {
-              const fx = Math.sin(yaw);
-              const fz = -Math.cos(yaw);
-              const off = m === 0 ? -0.55 : 0.75;
-              return { type: WHY.COSTUME, x: x - fz * off, z: z + fx * off, yaw: yaw + (m === 0 ? 0.25 : -0.25), kind: m === 0 ? KIND.PETER : KIND.CATHERINE };
-            });
-          }
+      for (const site of this._costumeSites) {
+        const x = site.at[0];
+        const z = -site.at[1];
+        if (hyp(x - this.cx, z - this.cz) > this.radius + 30 || isBlocked(P.blockedAt(x, z))) continue;
+        // side by side, the backs to the monument
+        const yaw = Math.atan2(site.face[0], site.face[1]);
+        const fx = Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        for (let m = 0; m < 2; m++) {
+          const off = m === 0 ? -0.55 : 0.75;
+          want(`costume:${site.id}:${m}`, () => ({ type: WHY.COSTUME, x: x - fz * off, z: z + fx * off, yaw: yaw + (m === 0 ? 0.25 : -0.25), kind: m === 0 ? KIND.PETER : KIND.CATHERINE }));
         }
       }
     }

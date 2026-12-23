@@ -6,10 +6,12 @@
  *
  * Read off two photographs (Commons: a postcard of the pier before the move, and the upper part of one lion
  * today): the bodies stand square to the river and face it; the pair is mirrored, the ball under the inner
- * forepaw and the heads turned inwards; the lion stands on a metal plinth of two steps painted like itself, a
- * console lying along each long side of the lower step with its big volute at the landward end; the pedestal of
- * pink granite is about as high as the lion. The metal is a grey-green patina. Sizes [E]: pedestal 1.5 × 3.5 ×
- * 2.0 m (street.md gives the 2 m), plinth 0.62 m, lion 2.8 m long and 1.85 m to the crown of the head.
+ * forepaw and the heads turned inwards; the lion stands on a metal plinth painted like itself: a slab, a block a
+ * little wider, and under the block a step of the same width that runs out at both SHORT ends, where a scrolled bolster
+ * tied with a cord leans on the block (Rossi's console, the same as at the Mikhailovsky Palace: `scrollConsole`). The
+ * pedestal under it is coarse red granite without a cornice. The metal is a grey-green patina. Measured on the postcard
+ * against the lion (2.1 m to the top of the mane): slab 3.45 × 0.37 m, block 3.67 × 0.55 m, step 5.7 × 0.32 m, bolster
+ * 1.02 × 0.5 m; the widths and the height of the granite, 1.8 m, are estimates [E] (street.md: 2 m).
  *
  * Real data: the OSM `artwork` node «Львы» (one node for the pair, planar -384.36, 96.86) on the axis of the
  * stair (`highway=steps`, 8.8 m long, running out to the river at azimuth 323.3°), and the gap of 28.6 m in the
@@ -26,17 +28,19 @@
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';
+import { scrollConsole } from './beasts/plinths.js';
 import lionFar from './beasts/palace-pier-lion.far.js';
 
 /** Half the distance between the lions, and how far behind the top of the stair the pedestals are centred. */
 const HALF = 15.3;
 const PZ = 0;
-/** The granite pedestal: `w` along the embankment, `d` towards the river. */
-const PED = { w: 1.5, d: 3.5, h: 2.0, base: 0.4 };
-/** The metal plinth: lower step and upper block (heights), the margin of the step round the block. */
-const PL = { step: 0.26, block: 0.36, w: 1.0, d: 2.9, out: 0.2 };
-const TOP = PED.h + PL.step + PL.block;
-const DEG = Math.PI / 180;
+/** The granite pedestal: `w` along the embankment, `d` towards the river; `cut` = the slope of its upper edge. */
+const PED = { w: 1.5, d: 5.94, h: 1.8, base: 0.36, cut: 0.05 };
+/** The metal plinth from the granite up: the step with the bolsters, the block, the slab under the lion. */
+const PL = { w: 1.24, step: { d: 5.7, h: 0.32 }, block: { d: 3.67, h: 0.55 }, slab: { w: 1.02, d: 3.45, h: 0.37 } };
+const TOP = PED.h + PL.step.h + PL.block.h + PL.slab.h;
+/** The lion on its slab: how far back from the middle, so that the ball and the tail both stand on it. */
+const BACK = -0.25;
 /** Height of a lion to the crown of the head. */
 const LION = 1.85;
 
@@ -52,7 +56,7 @@ export const meta = {
   nearTo: 85, // carved finer than a pixel further out (landmark/README.md §11)
   midTo: 380,
   clear: [
-    ...[-1, 1].map((s) => ({ x: s * HALF, z: PZ, r: 2.6, props: true })),
+    ...[-1, 1].map((s) => ({ x: s * HALF, z: PZ, r: 3.3, props: true })),
     // the OSM node of the pair, on the axis: no generic statue there
     { x: -0.85, z: 1.5, r: 1.5, props: ['artwork'] },
   ],
@@ -66,21 +70,22 @@ export function build(k, env) {
   const g = k.geo(env);
   // at night the lion is what is lit, the pale pedestal a quarter as much
   // (a material carries its own floodlight weight: `g.mat` sets it)
-  const granite = { ...k.M.granitePink, aux: 32 };
+  // (stone with param 3: coarse granite with black flecks, as the photograph shows it)
+  const granite = k.mat(k.KIND.stone, '#A67D72', { param: 3, flood: 0.13 });
   // matte grey-green patina, like the monument bronzes (the `bronze` kind shone like glazed pottery)
   const metal = k.mat(k.KIND.patina, '#4E5D55', { flood: 0.85 });
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, PZ);
+    const from = g.nv; // (the coarse granite is lit from the axis of the statue too)
     g.mat(granite);
-    // base course, die, cap
-    g.box({ w: PED.w + 0.24, d: PED.d + 0.24, h: PED.base, open: 'b' });
-    g.box({ w: PED.w, d: PED.d, h: PED.h - PED.base - 0.14, y: PED.base, open: 'b' });
-    // the cap overhangs: its underside is seen from the pavement
-    g.box({ w: PED.w + 0.12, d: PED.d + 0.12, h: 0.14, y: PED.h - 0.14 });
-    const from = g.nv;
+    // base course and die, its upper edge sloped off under the metal
+    g.box({ w: PED.w + 0.2, d: PED.d + 0.2, h: PED.base, open: 'b' });
+    g.box({ w: PED.w, d: PED.d, h: PED.h - PED.base - PED.cut, y: PED.base, open: 'bt' });
+    slope(g, PED.w / 2, PED.d / 2, PED.cut, PED.h - PED.cut);
     g.mat(metal);
-    plinth(g);
-    g.at(0, TOP, -0.12);
+    plinth(g, metal);
+    g.mat(metal);
+    g.at(0, TOP, BACK);
     // the inner forepaw on the ball, the head turned to the stair
     g.push().scale(s, 1, 1);
     const carved = drawSculpt(g, env, 'palace-pier-lion', { far: lionFar, height: LION });
@@ -97,57 +102,31 @@ export function build(k, env) {
   return g;
 }
 
-/** The metal plinth on the pedestal: a step, the block, and a console along each long side of the step. */
-function plinth(g) {
-  const y = PED.h;
-  if (g.far) {
-    g.box({ w: PL.w + PL.out, d: PL.d + PL.out, h: PL.step + PL.block, y, open: 'b' });
-    return;
-  }
-  g.box({ w: PL.w + 2 * PL.out, d: PL.d + 2 * PL.out, h: PL.step, y, open: 'b' });
-  g.box({ w: PL.w, d: PL.d, h: PL.block, y: y + PL.step, open: 'b' });
-  if (g.near) g.box({ w: PL.w + 0.05, d: PL.d + 0.05, h: 0.05, y: y + PL.step + PL.block - 0.05, open: 'b' });
-  // the consoles: an S of a fluted roll with a husk tied round its middle, from the small volute at the river end to
-  // the big one, a spiral of two turns, at the landward end
-  const y0 = y + PL.step;
-  for (const s of [-1, 1]) {
-    const x = s * (PL.w / 2 + PL.out * 0.55);
-    const zs = [PL.d / 2 + PL.out * 0.55, PL.d * 0.34, PL.d * 0.12, -PL.d * 0.12, -PL.d * 0.32, -PL.d / 2 + 0.06];
-    const rs = [0.055, 0.072, 0.06, 0.066, 0.09, 0.125];
-    const ys = [0.07, 0.066, 0.056, 0.062, 0.088, 0.2];
-    g.tube({ path: zs.map((z, i) => [x, y0 + ys[i], z]), radii: rs, segments: g.seg(10, 5) });
-    if (g.near) {
-      // reeds along the roll, and the husk: three bands round it with leaves swelling between them
-      for (const a of [-60, -20, 20, 60]) {
-        const c = Math.cos(a * DEG), t = Math.sin(a * DEG);
-        g.tube({ path: zs.map((z, i) => [x + s * rs[i] * c * 0.93, y0 + ys[i] + rs[i] * t * 0.93, z]), r: 0.014, segments: 5 });
-      }
-      for (const [z, r, l] of [[0.17, 0.088, 0.05], [0.0, 0.102, 0.08], [-0.17, 0.088, 0.05]]) g.ball({ x, y: y0 + 0.062, z, rx: r, ry: r, rz: l, segments: 12, rings: 6 });
-    }
-    volute(g, x, y0, -PL.d / 2 - 0.02, 0.21, s, 1);
-    volute(g, x, y0, PL.d / 2 + PL.out * 0.6, 0.095, s, -1);
-  }
+/** The upper edge of a block taken off by `c` all round, with its top: from half sizes `hw`, `hd` at `y`. */
+function slope(g, hw, hd, c, y) {
+  const at = (w, d, h) => [[-w, h, d], [w, h, d], [w, h, -d], [-w, h, -d]], a = at(hw, hd, y), b = at(hw - c, hd - c, y + c);
+  for (let i = 0; i < 4; i++) g.quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]);
+  g.quad(b[0], b[1], b[2], b[3]);
 }
 
-/** A volute standing on `y` at `z`: a drum across the console, and on its outer face the spiral with its eye. */
-function volute(g, x, y, z, r, s, hand) {
-  const w = 0.2;
-  g.push().at(x - s * w * 0.5, y + r, z).rotZ(-90 * s);
-  g.cyl({ r, h: w, sides: g.seg(20, 8), capBottom: true });
-  g.pop();
-  if (!g.near) return;
-  const n = 34, turns = 2.1, face = x + s * w * 0.5;
-  const path = [], radii = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, a = hand * t * turns * 2 * Math.PI, q = r * (1 - 0.075) * (1 - 0.78 * t ** 0.8);
-    path.push([face, y + r + Math.cos(a) * q, z - Math.sin(a) * q]);
-    radii.push(r * 0.085 * (1 - 0.45 * t));
+/** The metal plinth on the pedestal: the step, the block, the slab, and a bolster on either end of the step. */
+function plinth(g, metal) {
+  const y0 = PED.h, y1 = y0 + PL.step.h, y2 = y1 + PL.block.h;
+  g.box({ w: PL.w, d: PL.step.d, h: PL.step.h, y: y0, open: 'b' });
+  g.box({ w: PL.w, d: PL.block.d, h: PL.block.h, y: y1, open: 'b' });
+  g.box({ ...PL.slab, y: y2, open: 'b' });
+  for (const q of [-1, 1]) {
+    // the console runs along +x of its own frame, away from the block
+    g.push().at(0, y1, (q * PL.block.d) / 2).rotY(-90 * q).scale(0.86, 1, 1);
+    scrollConsole(g, { depth: PL.w - 0.04, mat: metal, rolls: 5 });
+    g.pop();
   }
-  g.tube({ path, radii, segments: 6 });
-  g.ball({ x: face, y: y + r, z, r: r * 0.17, segments: 10, rings: 6 });
 }
 
 /** The pedestals stop the walker. */
 export function collision(c) {
-  for (const s of [-1, 1]) c.box({ x: s * HALF, z: PZ, w: PED.w + 0.24, d: PED.d + 0.24, y0: 0, y1: TOP + 1.2 });
+  for (const s of [-1, 1]) {
+    c.box({ x: s * HALF, z: PZ, w: PED.w + 0.2, d: PED.d + 0.2, y0: 0, y1: PED.h + PL.step.h });
+    c.box({ x: s * HALF, z: PZ, w: PL.w, d: PL.block.d, y0: PED.h, y1: TOP + 1.2 });
+  }
 }

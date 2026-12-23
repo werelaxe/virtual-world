@@ -62,7 +62,8 @@ clear.push({ x: -55, z: -200, r: 2.2, props: false, barriers: true }, { x: -57.1
 export const meta = {
   id: 'summer-garden',
   name: 'Летний сад',
-  replaces: BOOTHS.map((b) => b.id),
+  // the booths, and the roof mapped over the foundations in the Menagerie pond: a flat disc hanging in the air
+  replaces: [...BOOTHS.map((b) => b.id), 311015902],
   at: { e: 1031.27, n: 909.42 },
   facing: 335.71,
   ground: 'curb',

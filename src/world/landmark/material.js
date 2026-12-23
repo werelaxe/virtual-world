@@ -203,15 +203,21 @@ vec2 lmPeriod(float pat, float par) {
   return vec2(1.0, 1.0);
 }
 
+// The crystal of a stone a point lies in, f of them to the metre. The lattice stands askew and is warped: parallel to
+// the axes a flat face would cut it into squares, like the pixels of a picture.
+vec3 lmCrystal(vec3 p, float f) {
+  vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * p * f;
+  return floor(q + 1.1 * (vwNoise3(q * 0.9) - 0.5));
+}
 // Grain of a kind on the object-space position p; fp = size of a pixel in metres.
 float lmGrain(int k, vec3 p, float fp) {
   float fine = 1.0 - smoothstep(0.01, 0.05, fp);
   float mid = 1.0 - smoothstep(0.08, 0.4, fp);
   float big = vwNoise3(p * 0.45) - 0.5;
   if (k == 0) return 1.0 + 0.10 * big + 0.05 * mid * (vwNoise3(p * 3.1) - 0.5);
-  if (k == 1) return 1.0 + 0.06 * big + 0.16 * fine * (vwHash13(floor(p * 70.0)) - 0.5);
-  if (k == 2) return 1.0 + 0.05 * big + 0.24 * fine * (vwHash13(floor(p * 55.0)) - 0.5);
-  if (k == 3) return 1.0 + 0.10 * big + 0.14 * mid * (vwNoise3(p * 6.0) - 0.5) - 0.12 * fine * step(0.8, vwHash13(floor(p * 40.0)));
+  if (k == 1) return 1.0 + 0.06 * big + 0.16 * fine * (vwHash13(lmCrystal(p, 70.0)) - 0.5);
+  if (k == 2) return 1.0 + 0.05 * big + 0.24 * fine * (vwHash13(lmCrystal(p, 55.0)) - 0.5);
+  if (k == 3) return 1.0 + 0.10 * big + 0.14 * mid * (vwNoise3(p * 6.0) - 0.5) - 0.12 * fine * step(0.8, vwHash13(lmCrystal(p, 40.0)));
   if (k == 4) return 1.0 + 0.06 * big + 0.10 * mid * (abs(sin(p.x * 2.1 + p.y * 1.3 + 6.0 * vwNoise3(p * 0.8))) - 0.5);
   if (k == 5 || k == 6) return 1.0 + 0.12 * big;
   if (k == 7) return 1.0 + 0.08 * big;

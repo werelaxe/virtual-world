@@ -24,8 +24,8 @@ const YAW = (Math.atan2(GATES[0].x - F.x, GATES[0].z - F.z) * 180) / Math.PI;
 
 /** The figure, in the terms of `summer-garden/specs.js`; the shell and the support are its own (`dress`). */
 const SPEC = {
-  k: 's', f: 1, h: REC.h, robe: 'none', hair: 'curls',
-  wrap: { knot: 'R', long: 'L', top: 0.5, lo: 0.3, hi: 0.43, fall: true, longBack: true },
+  k: 's', f: 1, h: REC.h, robe: 'none', hair: 'bun',
+  wrap: { knot: 'R', long: 'L', top: 0.492, slant: 0.04, lo: 0.34, hi: 0.415, fall: true, longBack: true },
   pose: {
     legL: [0, 0, 0], legR: [16, 26, -5], weight: 'L',
     armL: { to: [0.012, 0.735, 0.1], pole: [0.9, -0.5, -0.1], hand: 'hold' },
@@ -41,9 +41,16 @@ function dress(g, H, S) {
   g.lathe({ profile: [[0.1, 0], [0.08, 0.06], [0.07, 0.25], [0.074, 0.42], [0.1, 0.55], [0.118, 0.64], [0.1, 0.72], [0.06, 0.77], [0.001, 0.78]], segments: g.seg(42, 8), lobes: 7, lobeDepth: g.near ? 0.16 : 0, crease: 60 });
   g.pop();
   if (!g.near) return;
+  // the scallop is no wider than half her head and leans back on the piled hair, its rim softly waved [S]
   const c = S.headC;
-  g.push().at(c[0], c[1] + 0.052 * H, c[2]).rotY(SPEC.pose.look).rotX(72);
-  g.lathe({ profile: [[0.001, 0.012], [0.05, 0.004], [0.115, 0.012], [0.12, 0.022], [0.001, 0.032]], sweep: 180, start: 90, segments: 44, lobes: 22, lobeDepth: 0.14 });
+  g.push().at(c[0], c[1] + 0.047 * H, c[2]).rotY(SPEC.pose.look);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    g.ball({ x: Math.sin(a) * 0.038, y: 0.002, z: Math.cos(a) * 0.038 - 0.008, rx: 0.021, ry: 0.017, rz: 0.021, segments: 9, rings: 5 });
+  }
+  g.push().at(0, 0.006, -0.006).rotX(64);
+  g.lathe({ profile: [[0.001, 0.02], [0.03, 0.015], [0.062, 0.011], [0.074, 0.018], [0.07, 0.026], [0.03, 0.034], [0.001, 0.038]], sweep: 180, start: 90, segments: 54, lobes: 18, lobeDepth: 0.07 });
+  g.pop();
   g.pop();
 }
 

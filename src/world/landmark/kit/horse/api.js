@@ -223,7 +223,8 @@ export function rider(g, o = {}) {
   const own = pIn && typeof fo.pose === 'object' && (fo.pose.legR || fo.pose.legL);
   let pose = P;
   if (!g.far && !own) {
-    const key = [JSON.stringify(R.B), (fh / h).toFixed(3), (pitch - lean).toFixed(1), fo.female ? 'f' : 'm', typeof fo.build === 'string' ? fo.build : '', hr.seatRest[1].toFixed(4)].join('|');
+    // everything the search reads: a seat must not depend on which rider this worker built first
+    const key = JSON.stringify([R.B, fh / h, pitch - lean, !!fo.female, !!fo.child, fo.build || '', hr.seatRest, P]);
     const legs = astride(R, h, fh, P, fo, hr.seatRest, pitch - lean, key);
     pose = { ...P, legR: legs, legL: legs, astride: true };
     if (P.lean === undefined || P.lean === FIGURE_POSES.ride.lean) pose.lean = (P.lean || 0) + pitch * 0.12;

@@ -977,6 +977,7 @@ export default {
       });
       sim.setPlayer(p.x, p.y, p.z, !!(ctx.player && ctx.player.mode === 'walk'));
       // the people of the city, where that system runs: cars brake for anybody on the carriageway
+      sim.transit = ctx.world.transit || null; // (its `vehicles`: the bodies of the buses and trams)
       const people = ctx.world.pedestrians;
       sim.walkers = people && people.crowd && people.crowd.key1 ? people.crowd : null;
       sim.step(dt);

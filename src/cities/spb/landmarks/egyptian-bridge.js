@@ -5,12 +5,13 @@
  *
  * The bridges layer draws the deck, the steel span and the railing with Egyptian motifs; this model draws the four corners and
  * replaces no OSM building. Their plan was measured on a photograph of Wikimedia Commons (the sphinx before its obelisk): its
- * camera was fitted to the figure, then the heading of the sphinx, the four obelisks and the horizon to 16 more points, 0.2 to
- * 3 pixels off, with the four OSM nodes «Сфинкс» as the only scale. The figure came out 0.2 m from its node and looks
- * straight away from the river, square to the bank (335.2°; the bank runs 65°); the obelisks came out within 1.3 m of the four notches in
- * the OSM outline of the bridge, 7.3 m of iron each. So: an obelisk on a granite pier at the end of the iron railing, where the steel span
- * meets its abutment; from there a parapet of granite blocks swings out along the edge of the abutment to the bank; and at its end,
- * its back to the water, the sphinx. The points of `CORNERS` are the baked outline of the deck (tests/landmark.beasts.test.js).
+ * camera was fitted to the figure, whose plate gives the scale; then the heading of the sphinx, the obelisks and the horizon were
+ * fitted to 16 more points, 0.2 to 3 pixels off. The place of the figure was held near its OSM node «Сфинкс» (it moved 0.2 m). It
+ * looks straight away from the river, square to the bank (335.2°; the bank runs 65°), and the obelisks came out within 1.3 m of the
+ * notches in the OSM outline of the bridge, 7.3 m of iron each. So: an obelisk on a granite pier at the end of the iron railing, where
+ * the steel span meets its abutment; from there a parapet of granite blocks swings out along the edge of the abutment to the bank; and
+ * at its end, its back to the water, the sphinx. The points of `CORNERS` are the baked outline of the deck
+ * (tests/south-west-bridges.test.js). The two corners of the south bank mirror those of the north through the middle of the bridge.
  * (Until wave 4 the sphinxes lay on corner posts that the bridges layer sets by a rule, 7 to 20 m from the nodes, two of them on the
  * carriageway. Those posts are gone: `embankments/rules.js`.)
  *
@@ -140,7 +141,7 @@ export const meta = {
 
 /**
  * The edge of a wing with its corners rounded, as samples `{ e, n, ne, nn, s, y }`: the point, the direction out over the river,
- * the length so far, the height of the deck there. `cuts` are lengths at which a sample must lie.
+ * the length so far, the height of the deck there.
  */
 function edgeOf(c, near) {
   const p = c.edge, line = [p[0]];
@@ -207,7 +208,7 @@ function wing(g, c, M) {
   const s0 = 0.55, s1 = total - 0.75;
   if (g.far) {
     g.mat(M.plain);
-    sweep(g, [along(line, s0), along(line, (s0 + s1) / 2), along(line, s1)], [[o, WING.foot], [o, top], [i, top], [i, foot]], false);
+    sweep(g, [s0, (s0 + s1) / 2, s1].map((t) => along(line, t)), [[o, WING.foot], [o, top], [i, top], [i, foot]], false);
     return;
   }
   const e = 0.018, prof = [[o, foot], [o, (y) => top(y) - e], [o - e, top], [i + e, top], [i, (y) => top(y) - e], [i, foot]];
@@ -464,9 +465,7 @@ export function collision(c) {
     for (let i = 0; i + 1 < line.length; i++) {
       const a = line[i], b = line[i + 1], at = (p, d) => [p.n + p.nn * d, p.e + p.ne * d];
       if (b.s - a.s < 0.02) continue;
-      const pts = [at(a, WING.out), at(b, WING.out), at(b, WING.out - WING.thick), at(a, WING.out - WING.thick)];
-      if (hand([a, b]) < 0) pts.reverse();
-      c.ring(pts, WING.foot, Math.max(a.y, b.y) + WING.h);
+      c.ring([at(a, WING.out), at(b, WING.out), at(b, WING.out - WING.thick), at(a, WING.out - WING.thick)], WING.foot, Math.max(a.y, b.y) + WING.h);
     }
   }
 }

@@ -5,7 +5,9 @@
  * crowd a step, for the last guard of the cars and the buses (`_gatherWalkers`, `_walkerGap`).
  *
  * People who walk ALONG a lane (a footway mapped inside the carriageway the city data draws) are left out: every
- * car behind them would crawl at their pace.
+ * car behind them would crawl at their pace. In a yard that is just what a car does, so there they count. Those
+ * who stand are left out as well: somebody who waits for the green man at a corner that lies in the turn of a car
+ * would hold it, and the street behind it, for as long as he waits.
  *
  * ```js
  * const road = new OnRoad(nav.streets);
@@ -17,10 +19,12 @@
 const TURNS = 10;
 /** Half the width a body needs in its lane, and the reach towards somebody about to step into it, metres. */
 const IN_LANE = 1.1;
-const NEAR_LANE = 1.6;
+const NEAR_LANE = 3;
 /** Largest |cos| between the way of a walker and the lane: more is somebody walking along it. */
 const ALONG = 0.72;
-/** Roads shared with people: nobody has a claim there, and cars crawl. */
+/** Slowest walk that counts as crossing, m/s. */
+const MOVES = 0.25;
+/** Roads shared with people (yards): there a car keeps behind whoever walks in its way, whichever way they walk. */
 const SHARED = new Set(['service', 'living_street', 'pedestrian', 'track', 'footway', 'path', 'cycleway', 'steps', 'bridleway', 'corridor']);
 
 const _near = new Int32Array(64);
@@ -31,7 +35,7 @@ export class OnRoad {
     this.g = g;
     this._flag = new Uint8Array(0);
     this._turn = 0;
-    // 0 not looked at, 1 a road with car lanes, 2 not one
+    // 0 not looked at, 1 a road with car lanes, 2 not one, 3 a yard or another road shared with people
     this._road = new Uint8Array(g.edgeCount);
   }
 
@@ -43,7 +47,8 @@ export class OnRoad {
   /**
    * Look at the next tenth of the crowd.
    * @param {{cap: number, mode: ArrayLike<number>, key1: Int32Array, x: ArrayLike<number>, z: ArrayLike<number>,
-   *   hx?: ArrayLike<number>, hz?: ArrayLike<number>}} w @param {number} cx @param {number} cz @param {number} r2
+   *   hx?: ArrayLike<number>, hz?: ArrayLike<number>, v?: ArrayLike<number>,
+   *   cursors?: Array<import('../nav/cursor.js').WalkCursor|null>}} w @param {number} cx @param {number} cz @param {number} r2
    */
   scan(w, cx, cz, r2) {
     const cap = Math.min(w.cap, w.key1.length);
@@ -51,34 +56,41 @@ export class OnRoad {
     if (!w.hx || !w.hz) return;
     for (let i = this._turn; i < cap; i += TURNS) {
       let on = 0;
-      if (w.mode[i] !== 0 && w.key1[i] < 0) {
+      if (w.mode[i] !== 0 && w.key1[i] < 0 && (!w.v || w.v[i] > MOVES)) {
         const dx = w.x[i] - cx;
         const dz = w.z[i] - cz;
-        if (dx * dx + dz * dz < r2 && this._crosses(w.x[i], w.z[i], w.hx[i], w.hz[i])) on = 1;
+        // (who has a crossing ahead stops at its kerb and is counted there: only where he is matters)
+        const cu = w.cursors ? w.cursors[i] : null;
+        const near = cu && cu.next >= 0 && cu.step && cu.step.cross !== 0 ? IN_LANE : NEAR_LANE;
+        if (dx * dx + dz * dz < r2 && this._crosses(w.x[i], w.z[i], w.hx[i], w.hz[i], near)) on = 1;
       }
       this._flag[i] = on;
     }
     this._turn = (this._turn + 1) % TURNS;
   }
 
-  _isRoad(e) {
+  _kind(e) {
     let r = this._road[e];
     if (r === 0) {
       const g = this.g;
-      r = this._road[e] = !SHARED.has(g.className(e)) && (g.carLanes(2 * e) > 0 || g.carLanes(2 * e + 1) > 0) ? 1 : 2;
+      r = this._road[e] = g.carLanes(2 * e) > 0 || g.carLanes(2 * e + 1) > 0 ? (SHARED.has(g.className(e)) ? 3 : 1) : 2;
     }
-    return r === 1;
+    return r;
   }
 
-  /** Is (x, z), walking the way (hx, hz), across a car lane of a street, or a step short of one? */
-  _crosses(x, z, hx, hz) {
+  /**
+   * Is (x, z), walking the way (hx, hz), across a car lane of a street, or less than `near` metres short of it, or
+   * anywhere in the lane of a yard?
+   */
+  _crosses(x, z, hx, hz, near) {
     const g = this.g;
     const vx = g.vx;
     const vz = g.vz;
     const n = g.edgesInRadius(x, z, 9, _near, 1);
     for (let k = 0; k < n; k++) {
       const e = _near[k];
-      if (!this._isRoad(e)) continue;
+      const kind = this._kind(e);
+      if (kind === 2) continue;
       for (let v = g.edgeV0[e], v1 = g.edgeV0[e + 1] - 1; v < v1; v++) {
         const ax = vx[v];
         const az = vz[v];
@@ -91,7 +103,7 @@ export class OnRoad {
         const at = (x - ax) * ux + (z - az) * uz;
         if (at < 0 || at > len) continue;
         const along = hx * ux + hz * uz;
-        if (along > ALONG || along < -ALONG) continue;
+        if (kind === 1 && (along > ALONG || along < -ALONG)) continue;
         // metres right of a -> b, and which way they walk across
         const lat = (z - az) * ux - (x - ax) * uz;
         const way = hz * ux - hx * uz;
@@ -100,7 +112,7 @@ export class OnRoad {
           for (let l = 0, L = g.carLanes(de); l < L; l++) {
             const off = lat - (dir === 0 ? 1 : -1) * g.laneOffset(de, l);
             if (off < IN_LANE && off > -IN_LANE) return true;
-            if (off < NEAR_LANE && off > -NEAR_LANE && off * way < 0) return true;
+            if (kind === 1 && off < near && off > -near && off * way < 0) return true;
           }
         }
       }

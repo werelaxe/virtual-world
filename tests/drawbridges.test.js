@@ -25,6 +25,9 @@ import { LIGHT_STRIDE } from '../src/world/lamps/catalog.js';
 import { BRIDGE as LOMONOSOV } from '../src/cities/spb/landmarks/lomonosov-bridge.js';
 import { Group, MeshStandardMaterial, ShaderLib, Vector3 } from 'three';
 import { PropRenderer } from '../src/world/props/renderer.js';
+import { extendMaterial } from '../src/core/shader.js';
+import { Env } from '../src/core/env.js';
+import { createFarGroundMaterial } from '../src/world/far/material.js';
 import { makeUniforms, makeModelMaterial } from '../src/world/props/material.js';
 import { BARRIER_MODELS, buildBarrierModels } from '../src/world/barriers/models.js';
 
@@ -730,7 +733,25 @@ describe('runtime helpers', () => {
       const shader = { vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader, uniforms: {} };
       p.mesh.material.onBeforeCompile(shader, {});
       expect(shader.vertexShader, 'the shader that draws it turns it with the leaf').toContain('uDrawLeafN > 0');
+      expect(shader.vertexShader, 'a bay does not stick out over the tip').toContain('min(dot(dlQ, dlD.xy), dlD.z + 0.1)');
     }
+  });
+
+  it('turns the painted deck of the far ground into river under a raised span, and leaves no hole', () => {
+    const env = new Env();
+    const m = createFarGroundMaterial({ env }, { embankment: { value: 0 }, land: { value: 0 }, tileSize: 250 });
+    extendMaterial(m, gapCutExt(env));
+    const sh = { vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader, uniforms: {} };
+    m.onBeforeCompile(sh, {});
+    const f = sh.fragmentShader;
+    // the water plane draws nothing where the city picture has a deck: the top of the ground must stay and be water,
+    // only the shore walls along the deck go
+    expect(f).toContain('if (dgRiver && vFarGround > 0.5) discard;');
+    expect(f).not.toMatch(/uDrawGapB\[dgI\]\.y\) discard/);
+    const at = (x) => f.indexOf(x);
+    expect(at('totalEmissiveRadiance = mix(')).toBeGreaterThan(at('totalEmissiveRadiance += fgEmis'));
+    expect(at('#include <lights_physical_fragment>')).toBeGreaterThan(at('totalEmissiveRadiance = mix('));
+    for (const [k, u] of Object.entries(sh.uniforms)) expect(u, k).toBeTruthy();
   });
 
   it('paints the booms in hard red and white stripes', () => {

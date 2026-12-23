@@ -85,6 +85,50 @@ export function mergeBlocks(maps) {
 }
 
 /**
+ * Follow the surface where the descent lost it. A field that rises faster than its distance (a loft drawn in at the
+ * throat, slope 4 to 5) lets `sampleBand` skip a block the surface runs through, and the skin gets a slot. Every crossed
+ * lattice edge needs the four cells round it: their missing corners are sampled here, and so on from there until the
+ * skin is closed. Nothing else changes: a band without a gap gets no sample.
+ * @returns {number} how many samples were added
+ */
+export function closeBand(field, grid, blocks) {
+  const { o, h, nb, n } = grid, nbx = nb[0], nby = nb[1];
+  const keyOf = (i, j, k) => (i >> 4) + nbx * ((j >> 4) + nby * (k >> 4)), at = (i, j, k) => (i & 15) + 16 * ((j & 15) + 16 * (k & 15));
+  const valueAt = (i, j, k) => { if (i < 0 || j < 0 || k < 0 || i > n[0] || j > n[1] || k > n[2]) return NaN; const a = blocks.get(keyOf(i, j, k)); return a ? a[at(i, j, k)] : NaN; };
+  let added = 0, queue = [];
+  for (const [key, a] of [...blocks].sort((p, q) => p[0] - q[0])) {
+    const bi = (key % nbx) * BS, bj = (Math.floor(key / nbx) % nby) * BS, bk = Math.floor(key / (nbx * nby)) * BS;
+    for (let q = 0; q < B3; q++) if (a[q] === a[q]) queue.push(bi + (q & 15), bj + ((q >> 4) & 15), bk + (q >> 8));
+  }
+  // the corners of the cells round the crossed edges that start or end in a sample of the queue
+  while (queue.length) {
+    const next = [];
+    for (let s = 0; s < queue.length; s += 3) {
+      const p = [queue[s], queue[s + 1], queue[s + 2]], v = valueAt(p[0], p[1], p[2]);
+      for (let a = 0; a < 3; a++) for (const d of [-1, 1]) {
+        const w = p.slice(); w[a] += d;
+        const u = valueAt(w[0], w[1], w[2]);
+        if (u !== u || (u < 0) === (v < 0)) continue;
+        const e = d < 0 ? w : p, b = (a + 1) % 3, c = (a + 2) % 3;
+        for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) for (let z = 0; z <= 1; z++) {
+          const r = e.slice(); r[a] += z; r[b] += x; r[c] += y;
+          if (r[0] < 0 || r[1] < 0 || r[2] < 0 || r[0] > n[0] || r[1] > n[1] || r[2] > n[2]) continue;
+          const key = keyOf(r[0], r[1], r[2]), q = at(r[0], r[1], r[2]);
+          let m = blocks.get(key);
+          if (!m) blocks.set(key, (m = new Float32Array(B3).fill(NaN)));
+          if (m[q] === m[q]) continue;
+          m[q] = field(o[0] + r[0] * h, o[1] + r[1] * h, o[2] + r[2] * h);
+          added++;
+          next.push(r[0], r[1], r[2]);
+        }
+      }
+    }
+    queue = next;
+  }
+  return added;
+}
+
+/**
  * Surface nets over the sampled band.
  * @param {(i: number, j: number, k: number, axis: number) => boolean} [only] which crossed lattice edges make a quad
  *   (all when left out); `at(i, j, k)` and `value(i, j, k)` of the result let another lattice be joined on

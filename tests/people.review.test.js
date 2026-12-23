@@ -159,6 +159,18 @@ describe.skipIf(!have)('the street figures on the real city', () => {
     expect(n).toBeGreaterThan(50);
   }, 120000);
 
+  it('stands Peter and Catherine on Palace Square, at the Kazan Cathedral, at St Isaac\'s and by the Horseman (life.md 6.5)', () => {
+    for (const [e, n, pairs] of [[10, -40, 3], [560, -410, 1], [-530, -640, 1], [-770, -260, 1]]) {
+      const w = make(e, n, 14, 226);
+      w.run(12);
+      const c = w.crowd;
+      const at = [];
+      for (let i = 0; i < c.cap; i++) if (c.mode[i] !== MODE.FREE && (c.kind[i] === KIND.PETER || c.kind[i] === KIND.CATHERINE)) at.push(i);
+      expect(at.length, `at ${e}, ${n}`).toBe(pairs * 2);
+      for (const i of at) expect(places.blockedAt(c.x[i], c.z[i]), `at ${e}, ${n}`).toBe(BLOCK.FREE);
+    }
+  }, 120000);
+
   it('stands the smokers at the bars nearest the player first (Rubinshteina, a Friday night)', () => {
     const w = make(1299, -556, 23.5, 170);
     w.run(1);

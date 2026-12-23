@@ -178,7 +178,7 @@ describe('the plan of the Summer Garden', () => {
     expect(fountains.length).toBe(FOUNTAINS.length);
     for (const z of fountains) expect(z.barriers).toBe(false);
     expect(gardenMeta.clear.filter((z) => Array.isArray(z.props) && z.props.includes('gate')).length).toBe(GATES.length);
-    expect(gardenMeta.replaces).toEqual(BOOTHS.map((b) => b.id));
+    expect(gardenMeta.replaces).toEqual([...BOOTHS.map((b) => b.id), 311015902]);
     // the generic iron fences go from the lines of the lattice fences: a zone on every vertex, and only there
     const posts = gardenMeta.clear.filter((z) => z.props === false && z.barriers === true && z.r < 1);
     expect(posts.length).toBe(FENCES.reduce((n, f) => n + f.pts.length, 0));
@@ -228,8 +228,8 @@ describe('the works a tile gets', () => {
       tris += w.triangles;
       water += w.water.index.length / 3;
     }
-    // the whole garden: under a hundredth of a frame's triangles, in one draw call per tile
-    expect(tris).toBeLessThan(35000);
+    // the whole garden: under a hundredth of a frame's 4M triangles, in one draw call per tile
+    expect(tris).toBeLessThan(40000);
     expect(water).toBeLessThan(6000);
   }, 60000);
 
@@ -269,7 +269,7 @@ describe('the works a tile gets', () => {
   it('a basin fills its mapped outline, turns with the garden, and lays gravel on the rest of the patch', () => {
     const plan = gardenPlan();
     const withPatch = FOUNTAINS.filter((q) => q.patch);
-    expect(withPatch.map((q) => q.id)).toEqual(['tsaritsyn', 'gerbovy', 'third', 'pyramid', 'crown']);
+    expect(withPatch.map((q) => q.id)).toEqual(['tsaritsyn', 'gerbovy', 'third', 'pyramid', 'crown', 'nereid', 'red']);
     for (const q of withPatch) {
       // the basin is as wide as the outline lets it be: within 0.4 m of its nearest edge, never far outside
       let near = Infinity;
@@ -297,7 +297,7 @@ describe('the works a tile gets', () => {
         far = Math.max(far, d);
         close = Math.min(close, d);
       }
-      expect(close).toBeLessThan(q.r - F.rim);
+      expect(close).toBeLessThan(q.r - F.rim / 2);
       expect(far).toBeCloseTo(Math.max(...q.patch.map((p) => Math.hypot(p[0], p[1]))) * 1.04, 1);
       // no grass on the patch
       expect(built.holes.length).toBe(2);

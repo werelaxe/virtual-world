@@ -379,7 +379,7 @@ class Far {
     // busy (screenshots wait) while a group that should be on screen is not there yet
     let missing = 0;
     for (const g of this.groups) {
-      if (g.empty || g.dist > D) continue;
+      if (g.empty || g.dist > D || !this.hasData) continue; // (nothing will come in a city without a far file)
       const w = g.want;
       if (!g.levels[w] && g.failed[w] < 3) missing++;
     }

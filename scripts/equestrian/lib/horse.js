@@ -52,12 +52,16 @@ export function horsePoints(o) {
  *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean, crease?: boolean, fold?: Object, meshEyes?: boolean}} o `crease` false: no furrow in the hamstrings,
  *   `fold: { HL: 1, HR: 1 }`: a hind leg folded deep under a rearing horse, its thigh and gaskin two masses with a crease between them, `fine` 1 = every muscle and
  *   the features of the head (the near level), 0 = the masses only; `pastern: { HL: 20 }` lets the pastern of a standing
- *   leg lie that many degrees flatter
+ *   leg lie that many degrees flatter; `cable` false: a neck too fleshy to show its muscles; `slide: { FL, FR }` (h): a foreleg rooted that much further forward, the shoulder with it,
+ *   `long: { FR: 1.1 }` how much longer its forearm is;
+ *   `warp(u, v)` moves the outline of the trunk and the neck: `[dy, dz]` (h) at the station `u` (that of `K.surface`), `v` 0 at the top
+ *   line, 1 at the under line
  */
 export function sculptHorse(C, o) {
   const h = o.h;
   const R = restOf(o.build), B = R.B;
-  const pose = poseOf(o.pose, R);
+  const pose = poseOf(o.pose, R), slide = o.slide || {};
+  for (const name of Object.keys(slide)) if (!Array.isArray(pose[name])) pose[name] = { ...pose[name], z: (pose[name].z === undefined ? 0.348 : pose[name].z) - slide[name] };
   let S = solvePose(R, pose);
   if (o.pastern) {
     // a fetlock that sinks under the weight: the pastern lies flatter, the hoof stays flat where it was
@@ -73,7 +77,9 @@ export function sculptHorse(C, o) {
       S.legs[name].th[4] -= flat[name];
     }
   }
-  const K = horsePoints(o);
+  for (const name of Object.keys(slide)) { const d = S.legs[name].delta; S.legs[name].delta = [d[0], d[1], d[2] + slide[name]]; }
+  const K = horsePoints(o), warp = o.warp ? (u, v, p) => { const [y, z] = o.warp(u, v); return [p[0], p[1] + y * h, p[2] + z * h]; } : (u, v, p) => p;
+  if (o.warp) { const skin = K.surface; K.surface = (u, a, off) => warp(u, (1 - Math.cos((a * Math.PI) / 180)) / 2, skin(u, a, off)); }
   const fine = o.fine === undefined ? 1 : o.fine;
   const mus = B.muscle / 1.3; // relief of the muscles
   const sy = R.sy;
@@ -89,7 +95,14 @@ export function sculptHorse(C, o) {
     const J = L.front ? [L.root, st.knee || L.knee, st.fet || L.fet, L.cof] : [L.root, L.stifle, st.hock || L.hock, st.fet || L.fet, L.cof];
     for (let d = Math.min(depth, J.length - 1); d >= 0; d--) p = rx(p, J[d], th[d]);
     if (st.delta && (st.delta[1] || st.delta[2])) p = [p[0], p[1] + st.delta[1], p[2] + st.delta[2]];
-    return at(p, PART.rigid);
+    return stretch(name, depth ? 0 : sy(q[1]), at(p, PART.rigid));
+  };
+  /** A longer forearm: all that lies below the elbow goes down the bone, the more the nearer to the knee. */
+  const bones = {}, stretch = (name, y, p) => {
+    const f = o.long && o.long[name];
+    if (!f || bones[name] === 0) return p;
+    if (!bones[name]) { bones[name] = 0; const L = S.rest[name], a = seg(name, 0, [L.root[0] * L.side, 0.6, L.root[2]]), b = seg(name, 0, [L.knee[0] * L.side, 0.335, L.knee[2]]); bones[name] = mul(sub(b, a), f - 1); }
+    return madd(p, bones[name], clamp((sy(0.6) - y) / (sy(0.6) - sy(0.335)), 0, 1));
   };
   const r = (v) => v * h;
 
@@ -102,7 +115,7 @@ export function sculptHorse(C, o) {
   const n = R.trunk.length;
   for (let i = 0; i < n; i++) {
     const [zt, yt, zb, yb, w, m, eu, el] = R.trunk[i];
-    const top = at([0, yt, zt]), bot = at([0, yb, zb]);
+    const top = warp(i, 0, at([0, yt, zt])), bot = warp(i, 1, at([0, yb, zb]));
     const v = 1 - m;
     let s = [1, 0, 0];
     if (i >= 12) {
@@ -133,7 +146,7 @@ export function sculptHorse(C, o) {
     const rows = [];
     for (let i = front ? 1 : 3; i < table.length; i++) {
       const [y, zc, dep, xc, rxx, e] = table[i], rz = dep * (front ? 1 : mix(1, i === 3 ? 0.7 : i === 4 ? 0.88 : 1, foldOf(name)));
-      const c = at([side * xc, y, zc], part), f = at([side * xc, y, zc + rz], part), b = at([side * xc, y, zc - rz], part), sd = at([side * (xc + rxx), y, zc], part);
+      const on = (q) => stretch(name, y, at(q, part)), c = on([side * xc, y, zc]), f = on([side * xc, y, zc + rz]), b = on([side * xc, y, zc - rz]), sd = on([side * (xc + rxx), y, zc]);
       const mid = mul(add(f, b), 0.5);
       void c;
       rows.push({ c: mid, u: norm(sub(f, b)), s: norm(sub(sd, c)), rs: r(rxx), ru: len(sub(f, b)) / 2, n: e });
@@ -157,18 +170,18 @@ export function sculptHorse(C, o) {
 
   function foreMuscles(name, s) {
     const a = seg.bind(null, name);
-    const X = (v) => v * cx * s;
+    const X = (v) => v * cx * s, sl = (slide[name] || 0) * 0.65;
     // the shoulder: the blade with a muscle on either side of its spine
-    C.add(cone(T(X(0.085), 0.9, 0.25), T(X(0.118), 0.7, 0.42), r(0.052), r(0.058)), r(0.085));
-    if (fine) C.add(cone(T(X(0.066), 0.91, 0.305), T(X(0.12), 0.695, 0.478), r(0.026), r(0.04)), r(0.05));
+    C.add(cone(T(X(0.085), 0.9, 0.25), T(X(0.118), 0.7, 0.42 + sl * 0.7), r(0.052), r(0.058)), r(0.085));
+    if (fine) C.add(cone(T(X(0.066), 0.91, 0.305), T(X(0.12), 0.695, 0.478 + sl * 0.7), r(0.026), r(0.04)), r(0.05));
     // the triceps from the blade to the point of the elbow, in two heads
-    C.add(cone(T(X(0.112), 0.79, 0.235), a(0, [0.112 * cx, 0.62, 0.262]), r(0.066), r(0.047)), r(0.06));
-    if (fine) C.add(cone(T(X(0.12), 0.73, 0.175), a(0, [0.116 * cx, 0.605, 0.238]), r(0.036), r(0.026)), r(0.025));
+    C.add(cone(T(X(0.112), 0.79, 0.235 + sl * 0.5), a(0, [0.112 * cx, 0.62, 0.262]), r(0.066), r(0.047)), r(0.06));
+    if (fine) C.add(cone(T(X(0.12), 0.73, 0.175 + sl * 0.6), a(0, [0.116 * cx, 0.605, 0.238]), r(0.036), r(0.026)), r(0.025));
     // the upper arm from the point of the shoulder back to the elbow, the biceps in front of it
-    C.add(cone(T(X(0.112), 0.68, 0.45), a(0, [0.105 * cx, 0.615, 0.31]), r(0.058), r(0.052)), r(0.05));
-    C.add(ell(T(X(0.118), 0.685, 0.482), [r(0.04), r(0.048), r(0.038)]), r(0.055));
+    C.add(cone(T(X(0.112), 0.68, 0.45 + sl * 0.7), a(0, [0.105 * cx, 0.615, 0.31]), r(0.058), r(0.052)), r(0.05));
+    C.add(ell(T(X(0.118), 0.685, 0.482 + sl * 0.7), [r(0.04), r(0.048), r(0.038)]), r(0.055));
     // the breast
-    C.add(cone(T(X(0.045), 0.7, 0.5), a(0, [0.078 * cx, 0.59, 0.36]), r(0.052), r(0.046)), r(0.055));
+    C.add(cone(T(X(0.045), 0.7, 0.5 + sl * 0.5), a(0, [0.078 * cx, 0.59, 0.36]), r(0.052), r(0.046)), r(0.055));
     // forearm: the extensors in front and outside, the flexors behind
     C.add(cone(a(0, [0.108 * cx, 0.585, 0.326]), a(0, [0.092, 0.43, 0.322]), r(0.046 * mix(1, B.bone, 0.5)), r(0.024)), r(0.02));
     C.add(cone(a(0, [0.092 * cx, 0.59, 0.27]), a(0, [0.088, 0.41, 0.283]), r(0.042 * mix(1, B.bone, 0.5)), r(0.018)), r(0.02));
@@ -253,6 +266,7 @@ export function sculptHorse(C, o) {
       // the neck runs into the shoulder in one slope
       C.add(cone(K.surface(15.4, s * 66, -0.05), T(s * 0.075 * cx, 0.86, 0.29), r(0.05), r(0.055)), r(0.09));
       C.add(cone(K.surface(15, s * 40, -0.045), T(s * 0.05 * cx, 0.95, 0.2), r(0.045), r(0.04)), r(0.09));
+      if (o.cable === false) continue;
       // the cable of the neck from the jaw to the shoulder and the furrow under it
       const nk = [];
       for (let u = 13.2; u <= 17.6; u += 0.55) nk.push(K.surface(u, s * mix(116, 108, (u - 13.2) / 4.4), -0.034));
@@ -419,7 +433,7 @@ function sculptHead(C, K, o) {
  * poll) as offsets `[out, up, along]` in h (out = to its side, up = off the crest, along = towards the poll); without it
  * the locks fall down one side of the neck. `o.n` locks, `o.side` (1 = the horse's left, 0 = both), `o.len`, `o.w`,
  * `o.th` (h), `o.spread` (h) how far to its side a lock is rooted, `o.t0`, `o.t1` where the mane begins and ends, `o.cling`, `o.drop`,
- * `o.root`, `o.full`, `o.tip`, `o.rows` as for `lockMesh`.
+ * `o.root`, `o.full`, `o.tip`, `o.rows` as for `lockMesh`. With `o.follow` a lock that runs along the crest bends with it.
  */
 export function maneOf(g, F, C, K, o = {}) {
   const h = K.h, rnd = prng((o.seed || 7) * 131 + 3);
@@ -432,7 +446,7 @@ export function maneOf(g, F, C, K, o = {}) {
   }
   crest.push(K.headPoint(-0.08, 0.1, 0), K.headPoint(-0.0, 0.17, 0));
   deep.push(K.headPoint(0.2, -0.3, 0), K.headPoint(0.3, -0.33, 0));
-  const top = crest.length - 1, t0 = o.t0 || 0;
+  const top = crest.length - 1, t0 = o.t0 || 0, long = crest.reduce((a, p, i) => a + (i ? Math.hypot(...sub(p, crest[i - 1])) : 0), 0);
   for (let i = 0; i < n; i++) {
     const t = clamp(t0 + ((i + 0.5 + (rnd() - 0.5) * 0.6) / n) * ((o.t1 || 1) - t0), 0, 1);
     const s = side || (i % 2 ? 1 : -1);
@@ -459,6 +473,11 @@ export function maneOf(g, F, C, K, o = {}) {
     const th = (o.th || 0.013) * h;
     const path = off.map(([a, b, c], q) => {
       let p = madd(madd(madd(p0, O, a * h), U, b * h), ax, c * h);
+      if (o.follow) {
+        // the root carried along the crest, with the frame it finds there
+        const e1 = chainAt(crest, clamp(t + (c * h) / long, 0, 1) * top), U1 = norm(sub(e1.p, chainAt(deep, clamp(t + (c * h) / long, 0, 1) * top).p)), O1 = mul(norm(cross(e1.t, U1)), dot(cross(e1.t, U1), O) < 0 ? -1 : 1);
+        p = madd(madd(e1.p, O1, sp + a * h), norm(cross(O1, e1.t), U1), (dot(cross(O1, e1.t), U1) < 0 ? -1 : 1) * b * h);
+      }
       if (o.drop) p = madd(p, [0, -1, 0], o.drop * h * ln * (q / (off.length - 1)) ** 2);
       if (q > 0) {
         const d = C.at(p[0], p[1], p[2]), want = th * 0.55;

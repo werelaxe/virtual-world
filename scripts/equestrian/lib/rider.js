@@ -24,7 +24,7 @@ const TAU = Math.PI * 2, DEG = Math.PI / 180;
  *   seat above and before the seat point (figure heights); `legR` / `legL`: `{ a, b, toe, out, fat, gap }`: the thigh
  *   and the shin from the vertical (degrees, + = forward), the fall of the toe, how far the toe turns out, the
  *   thickness of the limb and what lies between it and the horse (figure heights); `long`: a longer leg; `spread`: how far the thighs stand
- *   apart at least (8 degrees)
+ *   apart at least (8 degrees); `slope` (figure heights): how much lower the shoulders hang (a head that stands free of them)
  */
 export function seatRider(C, K, o) {
   const H = o.H;
@@ -40,7 +40,7 @@ export function seatRider(C, K, o) {
   };
   for (const s of [-1, 1]) {
     const a = S.arms[s];
-    B.arm[s] = { sh: at(a.sh), el: at(a.el), wr: at(a.wr), hand: at(a.hand), fo: a.fo, up: a.up, pn: a.pn };
+    B.arm[s] = { sh: o.slope ? add(at(a.sh), B.d([-s * 0.4 * o.slope * H, -o.slope * H, 0])) : at(a.sh), el: at(a.el), wr: at(a.wr), hand: at(a.hand), fo: a.fo, up: a.up, pn: a.pn };
     const l = { a: 58, b: -12, toe: 12, out: 18, fat: 1, gap: 0.004, ...(s < 0 ? o.legR : o.legL) };
     const hip = B.p(s * 0.07, 0.495, 0);
     const L1 = 0.245 * H * (l.long || 1), L2 = 0.232 * H * (l.long || 1);
@@ -70,7 +70,7 @@ const TRUNK = [
   [0.785, 0.107, 0.064, 0.067, -0.003], [0.815, 0.092, 0.05, 0.057, -0.007], [0.84, 0.056, 0.041, 0.045, -0.006], [0.862, 0.037, 0.035, 0.037, -0.003], [0.9, 0.034, 0.034, 0.035, 0.002],
 ];
 
-/** The trunk: `o.t` thickness of the clothes (a number or a function of the height), `o.belly`, `o.w` (width). */
+/** The trunk: `o.t` thickness of the clothes (a number or a function of the height), `o.belly`, `o.w` (width), `o.traps` 0..1 how full the nape slopes into the shoulders (1). */
 export function torsoOf(C, B, o = {}) {
   const H = B.H;
   const T = typeof o.t === 'function' ? o.t : () => o.t || 0.006;
@@ -85,7 +85,8 @@ export function torsoOf(C, B, o = {}) {
   C.add(loft(rows, { sub: 2, capA: 0.02 * H, capB: 0.01 * H }), (o.k === undefined ? 0.02 : o.k) * H);
   // the slope of the shoulders
   if (!(o.to < 0.85)) for (const s of [-1, 1]) {
-    C.add(cone(B.p(s * 0.022, 0.845, -0.012), add(B.arm[s].sh, B.d([0, 0.012 * H, 0])), (0.03 + T(0.83) * 0.7) * H, (0.036 + T(0.8) * 0.7) * H), 0.025 * H);
+    const q = o.traps === undefined ? 1 : o.traps;
+    C.add(cone(B.p(s * 0.022, mix(0.822, 0.845, q), -0.012), add(B.arm[s].sh, B.d([0, 0.012 * H * q, 0])), (mix(0.022, 0.03, q) + T(0.83) * 0.7) * H, (0.036 + T(0.8) * 0.7) * H), 0.025 * H);
   }
 }
 
@@ -250,7 +251,8 @@ export function wrinkles(C, a, b, r, n, amp, o = {}) {
 
 /**
  * The head from the figure kit in its place, as one part: `o` = the head options of `figure` (`face`, `hair`, `beard`,
- * `moustache`, `headdress`). With `o.flat` the hair lies flat (under a helmet or a cap).
+ * `moustache`, `headdress`). With `o.flat` the hair lies flat (under a helmet or a cap); `o.size`: a larger or smaller head
+ * (1), scaled about the chin, so that it stays on its neck.
  */
 export function drawHead(g, B, o) {
   const S = B.S, R = resTable(g, 3), F = new Finish(g, B.H, false);
@@ -259,16 +261,19 @@ export function drawHead(g, B, o) {
   const hs = o.flat && hs0 ? { ...hs0, st: { ...hs0.st, T: 0.03, G: 0.012, curl: null, puff: 0, roll: 0 } } : hs0;
   const wreath = o.headdress === 'wreath', slim = o.neck ? { ...S, limb: 1 + (o.neck - 1) / 0.6 } : S; // (the kit thickens a neck by 0.6 of the limbs)
   part(g, 0.012 * B.H, () => kitNeck(g, F, slim, R, {}), { pn: 3 });
+  const size = o.size || 1, chin = add(S.headC, mv(S.Rh, [0, -0.063 * B.H, 0])), hc = add(chin, mul(sub(S.headC, chin), size));
+  if (size !== 1) g.push().at(...chin).scale(size, size, size).at(-chin[0], -chin[1], -chin[2]);
   // (a soft seam to the neck; over the hair, the lids and the lips the head is one mesh and stays sharp)
   part(g, 0.006 * B.H, () => {
     const hf = carvedHead(g, F, S, R, { face: faceParams(o, S), covered: !!hs, ears: !hidesEars(hs) });
     carvedHair(g, F, S, R, hf, hs, bs, { moustache: o.moustache, seed: o.seed || 1 });
     if (o.headdress && !wreath) headdress(g, F, S, R, o.headdress, { hair: hs ? hs.low : 'bald' });
   }, { pn: 3 });
+  if (size !== 1) g.pop();
   g.pop();
   // a point of the head (head half heights: +x left, +y up, +z front) in the frame of the monument
-  const hu = 0.063 * B.H;
-  const hd = { hu, at: (x, y, z) => add(B.off, add(S.headC, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir: (v) => mv(S.Rh, v) };
+  const hu = 0.063 * B.H * size;
+  const hd = { hu, at: (x, y, z) => add(B.off, add(hc, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir: (v) => mv(S.Rh, v) };
   if (wreath) wreathOf(g, F, hd, o.wreath);
   return hd;
 }
@@ -296,7 +301,7 @@ function wreathOf(g, F, hd, o = {}) {
 /**
  * Long hair round the back of a head drawn by `drawHead` (`hd`): curling locks from ear to ear, falling to the collar or
  * on the shoulders. Lengths in half heights of the head: `o.len`, `o.w`; `o.n` locks in a row, `o.rows` rows,
- * `o.from` (degrees from the face), `o.y` where they are rooted, `o.out` how far the mass stands off, `o.curl`.
+ * `o.from` (degrees from the face), `o.y` where they are rooted, `o.out` how far the mass stands off, `o.curl`, `o.tip` how blunt a lock ends.
  */
 export function curlsOf(g, F, hd, o = {}) {
   const rnd = prng((o.seed || 3) * 71 + 5);
@@ -313,7 +318,7 @@ export function curlsOf(g, F, hd, o = {}) {
       pts.push(hd.at(0.7 * rr * Math.sin(t), yr - ln * e, 0.84 * rr * Math.cos(t) - 0.03));
       ups.push(hd.dir([Math.sin(t), 0.1, Math.cos(t)]));
     }
-    lockMesh(g, F, pts, w * (0.8 + 0.4 * rnd()), w * 0.62, { up: (e) => ups[Math.round(e * 8)], ridges: 3, cut: 0.5, root: 0.5, full: 0.55, tip: 0.2, ph: rnd() * 2 });
+    lockMesh(g, F, pts, w * (0.8 + 0.4 * rnd()), w * 0.62, { up: (e) => ups[Math.round(e * 8)], ridges: 3, cut: 0.5, root: 0.5, full: 0.55, tip: o.tip || 0.2, ph: rnd() * 2 });
   }
 }
 

@@ -15,6 +15,7 @@
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { noise3, smooth } from '../../../world/landmark/kit/figure/mesh.js';
 import { topAt, INSCR, plainRock } from '../../../world/landmark/ext/equestrian/rock.js';
+import { verdigris, alongLine } from '../../../world/landmark/ext/equestrian/verdigris.js';
 import stoneFar from './bronze-horseman/sculpts/thunder-stone.far.js';
 import groupFar from './bronze-horseman/sculpts/falconet.far.js';
 
@@ -39,6 +40,9 @@ export const sculpts = (q) => sculptFiles(['thunder-stone', 'falconet'], q, (nam
 
 /** The origin of the group along the axis: the hind hooves stand 0.7 and 1.3 m behind it. */
 const GROUP = 0.55;
+/** Where the bronze has turned turquoise all over [K]: the tail and the serpent, on which the rain of the whole group runs off. */
+const TAIL = alongLine([[0, 1.75, -1.95], [0.03, 1.51, -2.31], [0.07, 1.19, -2.5], [0.14, 0.65, -2.63], [0.26, 0.09, -2.79], [0.38, -0.29, -3.08], [0.46, -0.57, -3.59]], 0.3, 0.12);
+const SNAKE = alongLine([[-1.55, 0.2, 0.1], [-0.95, 0.11, -0.15], [-0.4, 0.07, -0.37], [-0.2, 0.22, -0.87], [-0.06, 0.17, -1.15], [0.14, -0.22, -1.67], [0.26, -0.04, -2.15], [0.36, -0.06, -2.39], [0.44, -0.78, -2.99], [0.33, -1.21, -3.75], [0.02, -1.54, -4.31], [0.44, -1.77, -4.65], [1.05, -2.06, -5.01]], 0.17, 0.05);
 
 /** The letters on one flank, big words with small ones after them; `side` 1 = the Senate side. */
 function inscription(g, k, side, lines) {
@@ -83,10 +87,13 @@ export function build(k, env) {
     inscription(g, k, 1, [['PETRO', 'PRIMO', 0.23, -0.8, 0.92, 0.62], ['CATHARINA', 'SECUNDA', 0.23, -1.4, 1.74, 0.9], ['', 'MDCCLXXXII', 0.25, -0.55, 0, 1.36]]);
     inscription(g, k, -1, [['ПЕТРУ', 'ПЕРЬВОМУ', 0.23, -1.1, 0.96, 0.94], ['ЕКАТЕРИНА', 'ВТОРАЯ', 0.23, -1.4, 1.76, 0.82], ['', 'ЛѢТА 1782·', 0.25, -0.75, 0, 1.36]]);
   }
-  g.mat(k.mat(k.KIND.patina, '#5A605A')).flood(0.8); // dark bronze, greener in the folds
-  g.push().at(0, topAt(GROUP) - 0.02, GROUP);
+  // brown-black bronze; the colours of its skin are laid on below
+  g.mat(k.mat(k.KIND.bronze, g.far ? '#35322B' : '#322C25')).flood(0.85);
+  const y0 = topAt(GROUP) - 0.02, v0 = g.nv;
+  g.push().at(0, y0, GROUP);
   if (!drawSculpt(g, env, 'falconet', { far: groupFar })) standIn(g);
   g.pop();
+  if (!g.far) verdigris(g, v0, { dark: '#26221D', worn: '#453E34', green: '#64998A', edge: 0.5, run: 0.26, where: (x, y, z) => Math.max(SNAKE(x, y - y0, z - GROUP), 0.66 * TAIL(x, y - y0, z - GROUP)) });
   return g;
 }
 

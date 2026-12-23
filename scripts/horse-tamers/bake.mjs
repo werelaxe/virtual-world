@@ -20,7 +20,7 @@ if (!names.length || typeof args.out !== 'string') { console.error('usage: node 
 const url = new URL(`./groups/${names[0]}.js`, import.meta.url).href, params = { base: false }, scale = Number(args.scale || 1), t0 = Date.now();
 const field = await (await import(url)).build(params);
 const pool = await startPool(url, 'build', params, Number(args.threads || 3));
-const mesh = await pool.polygonise({ bounds: field.b.map((v, i) => v + (i < 3 ? -0.03 : 0.03)), cell: Number(args.cell || 0.006) });
+const mesh = await pool.polygonise({ bounds: field.b.map((v, i) => v + (i < 3 ? -0.03 : 0.03)), cell: Number(args.cell || 0.006), field });
 await pool.close();
 // loose crumbs (a strand thinner than a cell breaks into beads) go: only pieces of some size stay
 const n = mesh.pos.length / 3, root = Int32Array.from({ length: n }, (_, i) => i);

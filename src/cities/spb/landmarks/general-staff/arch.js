@@ -643,6 +643,9 @@ function secondArch(k, g, mat, ring) {
       g.mat(mat.trim);
       k.box(g, { w: JAMB + 0.1, h: 1.5, d: D + 0.1, x, y: spring - 1.5, z: -D / 2, open: '' });
       k.box(g, { w: JAMB + 0.3, h: 0.28, d: D + 0.3, x, y: spring - 0.28, z: -D / 2, open: '' });
+      // the back of the face beside the vault: past its edge one would see through it to the sky
+      const j = JAMB / 2, top = C.par - 0.6;
+      g.mat(mat.wall).quad([x + j, spring, -D], [x - j, spring, -D], [x - j, top, -D], [x + j, top, -D]);
       if (g.near) { g.push().at(x, spring - 1.26, 0.06); greekKey(g, JAMB, 0.68, 2); g.pop(); }
     }
     k.box(g, { w: 0.8, h: BRIDGE.arch - crown + 0.05, d: 0.4, x: mid, y: crown - 0.05, z: 0.2, open: 'kt' });

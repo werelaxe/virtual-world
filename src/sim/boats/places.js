@@ -130,7 +130,7 @@ export const PLACES = {
         label: 'Нева: от Петропавловской крепости до Смольного',
         closed: true,
         points: [
-          [59.9488, 30.3275, 'Нева', 'turn'],
+          [59.9465, 30.3190, 'Нева', 'turn'],
           [59.9527, 30.3560, 'Нева'],
           [59.9545, 30.3830, 'Нева'],
           [59.9450, 30.4000, 'Нева', 'turn'],
@@ -143,12 +143,13 @@ export const PLACES = {
         night: true,
       },
       {
-        // past the cruiser Aurora up the Bolshaya Nevka
+        // from the reach above Liteyny Bridge past the cruiser Aurora up the Bolshaya Nevka (the way from the Trinity
+        // side would be a hairpin round the corner of the two rivers)
         id: 'nevka',
         label: 'Нева и Большая Невка мимо «Авроры»',
         closed: true,
         points: [
-          [59.9478, 30.3230, 'Нева', 'turn'],
+          [59.9530, 30.3600, 'Нева', 'turn'],
           [59.9540, 30.3395, 'Большая Невка'],
           [59.9612, 30.3390, 'Большая Невка'],
           [59.9700, 30.3310, 'Большая Невка', 'turn'],

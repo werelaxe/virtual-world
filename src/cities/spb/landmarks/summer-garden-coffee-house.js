@@ -126,6 +126,8 @@ export function build(k, env) {
   g.mat(roof).flood(0.3);
   // the low hipped roof of the house (the attic stands through it), the flat dome on top
   g.wedge({ w: 2 * L + 0.9, h: 1.0, d: 2 * DE + 0.9, y: AY, hip: DE });
+  // the same slope carried over the projections in the middle of both fronts
+  g.wedge({ w: 2 * RW + 0.9, h: (RD + 0.45) / (DE + 0.45), d: 2 * RD + 0.9, y: AY, hip: 0.9 });
   g.box({ w: AW + 0.3, h: 0.06, d: AD + 0.3, y: AY + ATTIC + 0.27 });
   g.lathe({ profile: [[AD / 2 - 0.2, AY + ATTIC + 0.28], [AD / 2 - 1.2, AY + ATTIC + 0.75], [AD / 2 - 2.6, AY + ATTIC + 1.05], [0, AY + ATTIC + 1.2]], segments: g.seg(28, 14, 8) });
   g.flood(1);

@@ -80,6 +80,7 @@ import { BODY, pickMovingVehicle, pickUrgentVehicle, rearAxleZ } from '../vehicl
 import { laneDensity, laneFlow, densityKind, densityShare, streetTier, carFactor, weatherFactor } from './clock.js';
 import { Roles, ROLE } from './roles.js';
 import { OnRoad } from './onroad.js';
+import { yardShift } from './parked.js';
 
 /** Light bits (same values as vehicles/batch.js `LIGHTS`). */
 const L_LOW = 1;
@@ -197,6 +198,10 @@ const FLOW_V = 2.5;
 const CROSS_SHORT = 2.5;
 /** Braking a driver uses for a person stepping onto the crossing ahead, m/s² (never drive through people). */
 const B_PEDS = 6;
+/** ... and for a queue beyond the junction that has just come to a stand: who would have to brake harder drives on, m/s². */
+const B_LATE = 5;
+/** ... and to get down to the speed of a bend or a slower street, m/s². */
+const B_SLOW = 3.4;
 /**
  * An ambulance or a patrol car on a call drives through the area this often by day, seconds (life.md §3.3: one
  * passes a tier B point with its siren every 15-25 min; the area holds four or five such streets); at night
@@ -261,6 +266,9 @@ const STUCK_S = 150; // a car not visible that has stood this long is taken away
 const PATIENCE = 90;
 /** Lateral acceleration in turns, m/s². */
 const A_LAT = 2.6;
+
+/** Seconds of its way a moving bus or tram keeps clear before it, for the cars that would cross it. */
+const BIG_AHEAD = 1.3;
 
 /** Spatial hash of the cars: cell size, metres, and bucket count. */
 const CELL = 10;
@@ -435,6 +443,13 @@ export class TrafficSim {
    */
   constructor(nav, opts = {}) {
     this.nav = nav;
+    /**
+     * The buses and trams, when there are any (`{ vehicles }`, each with `pose`, `def`, `v`): set by the owner,
+     * for the last guard against their bodies (`_gatherBig`).
+     */
+    this.transit = null;
+    this._big = [];
+    this._bigN = 0;
     this.g = nav.streets;
     this.occ = nav.occupancy;
     this.signals = nav.signals;
@@ -1305,7 +1320,10 @@ export class TrafficSim {
     if (body.cls === 'moto') c.aMax *= 1.35;
     c.idle();
     c.main = body.cls === 'bus';
-    c.cur.offset = 0;
+    c.cur.offset = c.offTo = this._yardShift(de);
+    c.cur.offsetTo = NaN;
+    /** On a yard driveway beside its row of parked cars (`yardShift`). */
+    c.yard = c.offTo !== 0;
     c.zebraYield = r.next() < 0.85;
     c.id = this.occ.add(MOVER.CAR, L, body.W);
     this._byId[c.id] = c;
@@ -1711,6 +1729,13 @@ export class TrafficSim {
     return nx;
   }
 
+  /** `yardShift` of a directed edge, looked up once. */
+  _yardShift(de) {
+    const m = this._yards || (this._yards = new Float32Array(this.g.edgeCount * 2).fill(NaN));
+    const y = m[de];
+    return y === y ? y : (m[de] = yardShift(this.g, de));
+  }
+
   /** Speed through the turn of `at` radians from `de` into `nx`, m/s. */
   _turnSpeed(de, nx, at) {
     const g = this.g;
@@ -2075,6 +2100,12 @@ export class TrafficSim {
         if (limit - ls - ahead < (impatient ? c.L * 0.5 : c.L + 0.3)) why = WHY.ROOM;
         else by = -1;
       }
+    }
+    // the queue beyond came to a stand too late for this one to stop before the junction with the brakes a driver
+    // has: it goes on, up to the last car of that queue (who follows close behind it could not stop either)
+    if (why === WHY.ROOM && v > 2 && (v * v) / (2 * B_LATE) > (committed ? cur.toEnd() - 0.2 : dStop)) {
+      why = 0;
+      by = -1;
     }
     if (!why && !committed) {
       const o = this._mergeYield(c);
@@ -2677,6 +2708,89 @@ export class TrafficSim {
   }
 
   /**
+   * The bodies of the buses and trams near the area, section by section, and before the first section of a moving
+   * one the way it covers in the next second or so (once a step, before driving). The register knows them by lane;
+   * a tram that crosses a junction on its own rails, or a bus that pulls out over two lanes, is in no lane of the
+   * car that turns into it.
+   */
+  _gatherBig() {
+    const t = this.transit;
+    let n = 0;
+    const all = t && t.vehicles;
+    if (all) {
+      const list = this._big;
+      const r2 = (this.radius + 40) * (this.radius + 40);
+      for (let k = 0; k < all.length; k++) {
+        const v = all[k];
+        const p = v.pose;
+        const info = v.def.sections;
+        if (!p || !info) continue;
+        const ax = p.sx[0] - this.cx;
+        const az = p.sz[0] - this.cz;
+        if (ax * ax + az * az > r2) continue;
+        for (let i = 0; i < info.length; i++) {
+          const o = list[n] || (list[n] = { x: 0, y: 0, z: 0, bx: 0, bz: 0, L: 0, W: 0, v: 0, reach: false });
+          n++;
+          o.x = p.sx[i];
+          o.y = v.cy;
+          o.z = p.sz[i];
+          o.bx = -Math.sin(p.yaw[i]);
+          o.bz = -Math.cos(p.yaw[i]);
+          o.L = info[i].L;
+          o.W = v.def.hw * 2;
+          o.v = v.v;
+          o.reach = false;
+        }
+        if (v.v > 1.5) {
+          const f = list[n - info.length];
+          const o = list[n] || (list[n] = { x: 0, y: 0, z: 0, bx: 0, bz: 0, L: 0, W: 0, v: 0, reach: false });
+          n++;
+          const go = Math.min(14, v.v * BIG_AHEAD);
+          o.x = f.x + f.bx * (f.L + go) * 0.5;
+          o.y = f.y;
+          o.z = f.z + f.bz * (f.L + go) * 0.5;
+          o.bx = f.bx;
+          o.bz = f.bz;
+          o.L = go;
+          o.W = f.W;
+          o.v = v.v;
+          o.reach = true;
+        }
+      }
+    }
+    this._bigN = n;
+  }
+
+  /** Room in front of the bonnet up to a bus or a tram across the way of the car (Infinity: none). Sets `_geoSpeed`. */
+  _bigLeader(c, v) {
+    if (this._bigN === 0 || c.geoWait > (c.seen ? GEO_GIVE_UP_SEEN : GEO_GIVE_UP)) return Infinity;
+    const ext = Math.max(1.2, v * 1.1 + 0.6);
+    let best = Infinity;
+    for (let i = 0; i < this._bigN; i++) {
+      const o = this._big[i];
+      const dx = o.x - c.x;
+      const dz = o.z - c.z;
+      if (dx > 34 || dx < -34 || dz > 34 || dz < -34 || Math.abs(o.y - c.y) > 4.5) continue;
+      const fwd = dx * c.bx + dz * c.bz;
+      const cos = o.bx * c.bx + o.bz * c.bz;
+      const along = (o.L / 2) * Math.abs(cos) + (o.W / 2) * Math.abs(-o.bz * c.bx + o.bx * c.bz);
+      // (what lies behind the middle of the car is not in its way)
+      if (fwd + along <= 0 || !probeHits(c, ext, o)) continue;
+      if (o.reach) {
+        // the way it is about to cover: only across mine, and not once I am on it (then I clear it)
+        if (cos > 0.7 || cos < -0.7 || probeHits(c, 0.3, o)) continue;
+      } else if (probeHits(c, 0, o)) continue; // (inside it already: out of it)
+      const gap = Math.max(0, fwd - c.L / 2 - along);
+      if (gap < best) {
+        best = gap;
+        this._geoId = -1;
+        this._geoSpeed = o.reach ? 0 : Math.max(0, o.v * cos);
+      }
+    }
+    return best;
+  }
+
+  /**
    * The nearest of my cars whose body is in the way of this one's next metres (an oriented-box test), when
    * this one has to give way to it; Infinity when none. Sets `_geoSpeed`.
    */
@@ -3072,7 +3186,8 @@ export class TrafficSim {
     // acceleration
     const v = c.v;
     const vmax = this._vmax(c);
-    const aFree = c.aMax * (1 - Math.pow(Math.min(v / Math.max(vmax, 0.5), 1.5), 4));
+    // (above the speed of the place, a bend taken up at the last moment: off the pedal and the brakes, no stop)
+    const aFree = Math.max(-B_SLOW, c.aMax * (1 - Math.pow(Math.min(v / Math.max(vmax, 0.5), 1.5), 4)));
     let a = aFree;
     let hard = Infinity;
     const range = Math.max(50, v * 5);
@@ -3161,9 +3276,19 @@ export class TrafficSim {
       }
       hard = Math.min(hard, geo - 0.15);
     }
+    const big = this._bigLeader(c, v);
+    if (big < Infinity) {
+      const ab = aFree + (this._geoSpeed > 0.5 ? this._idm(c, v, big, this._geoSpeed) : this._idmStop(c, v, big));
+      if (ab < a) {
+        a = ab;
+        why = WHY.GEO;
+        by = -1;
+      }
+      hard = Math.min(hard, big - 0.15);
+    }
     const wg = this._walkerGap(c, v);
     if (wg < Infinity) {
-      const aw = aFree + this._idm(c, v, wg + S0 * 0.5, 0);
+      const aw = aFree + this._idmStop(c, v, wg);
       if (aw < a) {
         a = aw;
         why = WHY.PEDS;
@@ -3222,8 +3347,18 @@ export class TrafficSim {
       const k = ds * (c.haltDe >= 0 ? 0.08 : 0.045);
       cur.offset = Math.abs(c.offTo - cur.offset) <= k ? c.offTo : cur.offset + Math.sign(c.offTo - cur.offset) * k;
     }
+    // into a yard with a row of parked cars along the driveway, and out of it: past the row from the first metre
+    if (cur.next >= 0 && !cur.onConn && ds > 0 && c.haltDe !== cur.next) {
+      const y = this._yardShift(cur.next);
+      cur.offsetTo = y !== 0 || c.yard ? y : NaN;
+    }
     const ev = ds > 0 ? cur.advance(ds) : 0;
     if (ev === EV_HELD) c.held += dt;
+    if (cur.de !== prevDe && !cur.onConn) {
+      const y = this._yardShift(cur.de);
+      if (y !== 0 || c.yard) c.offTo = y;
+      c.yard = y !== 0;
+    }
     // an edge too short to wait on (between two close junctions) is crossed in one go: its end is part of
     // the junction just entered, so only a leader or the room beyond can stop the car there
     if (cur.de !== prevDe && !cur.onConn) {
@@ -3363,6 +3498,7 @@ export class TrafficSim {
     }
     this.roles.step(dt);
     this._hashCars();
+    this._gatherBig();
     this._gatherWalkers();
     for (let i = 0; i < this.cars.length; i++) this._drive(this.cars[i], dt);
     // despawn: far away, leaving the city, stuck; never in sight

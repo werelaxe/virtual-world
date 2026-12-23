@@ -50,6 +50,8 @@ export class LaneCursor {
     this.conn = createConnection();
     /** Extra lateral offset, metres right of the lane centre (a bus pulling in to the kerb). */
     this.offset = 0;
+    /** The `offset` it will have on the next edge, reached along the connection (NaN: the one it has). */
+    this.offsetTo = NaN;
     /** Remaining lateral shift of a lane change, metres (runs out to 0). */
     this.shift = 0;
     /** Lane the cursor is leaving during a lane change, -1 otherwise. */
@@ -147,6 +149,10 @@ export class LaneCursor {
         this.nextLane = 0;
         this.onConn = false;
         this.d = 0;
+        if (this.offsetTo === this.offsetTo) {
+          this.offset = this.offsetTo;
+          this.offsetTo = NaN;
+        }
         ev = EV_JOINED;
         continue;
       }
@@ -171,7 +177,7 @@ export class LaneCursor {
       if (this.next < 0) return EV_HELD;
       // across the junction, from where the vehicle is (a lane change still running is finished on the curve)
       const off = g.laneOffset(this.de, this.lane) + this.shift + this.offset;
-      g.connect(this.de, off, this.next, g.laneOffset(this.next, this.nextLane) + this.offset, this.conn, 1);
+      g.connect(this.de, off, this.next, g.laneOffset(this.next, this.nextLane) + (this.offsetTo === this.offsetTo ? this.offsetTo : this.offset), this.conn, 1);
       this.shift = 0;
       this.fromLane = -1;
       this.onConn = true;

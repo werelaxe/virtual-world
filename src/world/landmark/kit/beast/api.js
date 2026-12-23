@@ -84,7 +84,7 @@ export function griffin(g, o = {}) {
  * globe); `relief` (a depth factor under 1: a flat eagle for a gable, a shield or a fence).
  * `detail`: `'tiny'` (about 200 triangles: the 136 eagles of a railing), `'low'` (700 to 1 000), `'medium'`
  * (2 100 to 2 800: feathers in rows), `'high'` (3 900 to 4 700); by size when not given (under 0.45 m `'tiny'`,
- * from 2 m `'medium'`, else `'low'`). The mid level draws the tiny eagle, the far level a box.
+ * from 1.4 m `'medium'`, else `'low'`). The mid level draws the tiny eagle, the far level a box.
  * Returns `{ top, head, span, tips }`.
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]

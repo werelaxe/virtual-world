@@ -367,6 +367,26 @@ function nearRank(ranks, x, z) {
   return false;
 }
 
+/** Clear width between the middle of a parked car and the middle of one that drives past it in a yard, metres. */
+const YARD_PASS = 2;
+
+/**
+ * Where a car drives on a yard driveway that carries a row of parked cars: the shift off its lane, metres to its
+ * right (0 on every other edge). The driveway is some 4 m wide and has a lane each way on paper; the row takes
+ * the half of one of them, so both ways use the strip that is left.
+ * @param {import('../nav/graph.js').NavGraph} g @param {number} de directed edge
+ */
+export function yardShift(g, de) {
+  const e = de >> 1;
+  if (g.className(e) !== 'service') return 0;
+  const row = parkingRows(g, e)[0];
+  if (!row || !row.yard) return 0;
+  // metres right of a -> b, towards the row: where the lane is, and the nearest to the row a car may drive
+  const lane = (de & 1 ? -1 : 1) * g.laneOffset(de, 0) * row.side;
+  const most = Math.max(row.offset * row.side - YARD_PASS, 0.95 - g.edgeWidth[e] / 2);
+  return lane <= most ? 0 : (most - lane) * row.side * (de & 1 ? -1 : 1);
+}
+
 /**
  * Write the parked cars of one edge.
  * @param {import('../nav/graph.js').NavGraph} g street graph

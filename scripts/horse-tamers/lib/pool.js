@@ -3,7 +3,7 @@
  * samples bands or refines vertices on request. Results do not depend on the number of workers.
  */
 import { Worker } from 'node:worker_threads';
-import { makeGrid, rootsOf, mergeBlocks, surfaceNets } from './mesh.js';
+import { makeGrid, rootsOf, mergeBlocks, surfaceNets, closeBand } from './mesh.js';
 
 /** Start `threads` workers that build `module[entry](params)`. */
 export async function startPool(module, entry, params, threads = 2) {
@@ -28,8 +28,8 @@ export async function startPool(module, entry, params, threads = 2) {
       let at = 0;
       await Promise.all(workers.map(async (w) => { while (at < jobs.length) { const i = at++, m = jobs[i](); done(await call(w, m, transfer(m)), i); } }));
     },
-    /** Polygonise the field of the workers inside `bounds` with cells of `cell` metres. */
-    async polygonise({ bounds, cell, safety = 1.25, slack = 0, aoRadii = null }) {
+    /** Polygonise the field of the workers inside `bounds` with cells of `cell` metres. `field`: the same field, built here, to close gaps of the band (`closeBand`). */
+    async polygonise({ bounds, cell, safety = 1.25, slack = 0, aoRadii = null, field = null }) {
       const grid = makeGrid(bounds, cell);
       const roots = rootsOf(grid);
       // deal the root blocks out in small runs so every worker gets a fair share of the surface
@@ -51,6 +51,7 @@ export async function startPool(module, entry, params, threads = 2) {
       }));
       // a fixed merge order keeps the result independent of timing (values agree anyway)
       const blocks = mergeBlocks(maps.map((q) => q[1]));
+      if (field) closeBand(field, grid, blocks);
       const mesh = surfaceNets(grid, blocks);
       const nv = mesh.pos.length / 3, nrm = new Float32Array(nv * 3);
       const ao = aoRadii ? new Float32Array(nv * aoRadii.length) : null;

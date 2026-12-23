@@ -24,9 +24,10 @@ const DEG = Math.PI / 180;
 
 /**
  * The head of an eagle at `c`, looking along `dir`, of radius `s`: the flat skull, the brows, the hooked upper
- * beak over the lower one (a little open), a few hackles at the nape.
+ * beak over the lower one (a little open), a few hackles at the nape. `nape`: where the tips of the hackles end, along
+ * `dir` and up in radii: on the back of the neck, or they stand off it like thorns.
  */
-function head(g, F, c, dir, s, r) {
+function head(g, F, c, dir, s, r, nape) {
   const up = perp([0, 1, 0], dir, [0, 0, 1]);
   const side = cross(up, dir);
   const P = (a, b, d = 0) => [c[0] + dir[0] * a * s + up[0] * b * s + side[0] * d * s, c[1] + dir[1] * a * s + up[1] * b * s + side[1] * d * s, c[2] + dir[2] * a * s + up[2] * b * s + side[2] * d * s];
@@ -47,11 +48,11 @@ function head(g, F, c, dir, s, r) {
       blob(g, F, P(0.62, 0.42, k * 0.54), [s * 0.22, s * 0.14, s * 0.46], { seg: 5, rings: 3, axes: [side, up, norm(add(dir, mul(up, -0.25)))] });
       blob(g, F, P(0.6, 0.16, k * 0.72), [s * 0.1, s * 0.12, s * 0.13], { seg: 5, rings: 3, axes: [side, up, dir], cav: 0.9 });
     }
-    // hackles standing off the nape
+    // hackles lying on the nape
     const nh = r >= 3 ? 5 : 3;
     for (let i = 0; i < nh; i++) {
       const k = nh === 1 ? 0 : mix(-1, 1, i / (nh - 1));
-      plate(g, F, P(-0.55, 0.35 - 0.2 * Math.abs(k), k * 0.5), P(-1.5, -0.35 - 0.25 * Math.abs(k), k * 0.75), { w: s * 0.5, side, out: add(up, mul(dir, -0.6)), n: 2, rib: s * 0.07, bow: s * 0.08, back: true });
+      plate(g, F, P(-0.55, 0.35 - 0.2 * Math.abs(k), k * 0.5), P(nape[0] + 0.4 * Math.abs(k), nape[1], k * 0.75), { w: s * 0.5, side, out: add(mul(up, 0.4), mul(dir, -1)), n: 2, rib: s * 0.07, bow: s * 0.08, back: true });
     }
   }
 }
@@ -93,7 +94,7 @@ function scales(g, F, loft, o) {
  * origin is then under the support). `relief`: a depth factor (0.35) to flatten it for a gable or a fence.
  * `regalia: false` leaves the sceptre and the orb out. `look`: `'left'` | `'right'` turns the single head.
  * `detail`: `'tiny'` | `'low'` | `'medium'` | `'high'` (by size when not given: tiny under 0.45 m, medium from
- * 2 m, else low). Returns `{ top, head, span, tips }` in the current frame.
+ * 1.4 m, else low). Returns `{ top, head, span, tips }` in the current frame.
  * @param {import('../geo.js').Geo} g
  * @param {Object} [o]
  */
@@ -108,7 +109,7 @@ export function eagle(g, o = {}) {
   const topAt = single ? (o.crown ? 1.12 : 1.0) : o.crown ? (heads === 3 ? 1.3 : 1.2) : 1.0;
   const out = { top: [0, lift + h * topAt, 0], head: [0, lift + h * 0.9, 0], span: 2 * (len * Math.cos(raise) + 0.13 * h), tips: [] };
   // by size when the caller names no detail: most eagles sit on a gable, a spire or a gate, far from the eye
-  let r = o.detail === 'tiny' ? (g.far ? -1 : 0) : resOf(g, o.detail || (h >= 2 ? 'medium' : 'low'));
+  let r = o.detail === 'tiny' ? (g.far ? -1 : 0) : resOf(g, o.detail || (h >= 1.4 ? 'medium' : 'low'));
   if (!o.detail && h < 0.45 && r > 0) r = 0;
   g.push();
   if (o.relief) g.scale(1, 1, o.relief === true ? 0.35 : o.relief);
@@ -144,8 +145,11 @@ export function eagle(g, o = {}) {
   const nphi = r >= 3 ? 20 : r === 2 ? 14 : r === 1 ? 8 : 5;
   const rows = body.rows({ s0: 0, s1: st.length - 1, ns: r >= 3 ? 22 : r === 2 ? 14 : r === 1 ? 7 : 3, nphi, capStart: 0.01 * h, capEnd: 0.012 * h });
   grid(g, F, rows.rows, { closed: true, flip: true });
-  // the breast in rows of feathers (the breast is the side of phi = PI)
-  if (r >= 2) scales(g, F, body, { rows: r >= 3 ? 7 : 4, count: r >= 3 ? 7 : 5, s0: 1.5, s1: single ? 6.4 : 5.0, phi0: Math.PI - 1.25, phi1: Math.PI + 1.25, len: r >= 3 ? 0.62 : 1.0, w: (r >= 3 ? 0.075 : 0.1) * h, lift: 0.004 * h });
+  // the breast in rows of feathers (the breast is the side of phi = PI), every row over the roots of the one below it, round to the wings
+  if (r >= 2) {
+    const s1 = single ? 7.6 : 5.0, n = r >= 3 ? (single ? 10 : 7) : single ? 7 : 5;
+    scales(g, F, body, { rows: n, count: r >= 3 ? 9 : 7, s0: 1.5, s1, phi0: Math.PI - 1.75, phi1: Math.PI + 1.75, len: ((s1 - 1.5) / (n - 1)) * 1.2, w: (r >= 3 ? 0.075 : 0.1) * h, lift: 0.004 * h });
+  }
   // ------------------------------------------------------------------------------------ the tail fan
   const nt = r >= 3 ? 7 : r === 2 ? 5 : r === 1 ? 3 : 1;
   for (let i = 0; i < nt; i++) {
@@ -201,7 +205,7 @@ export function eagle(g, o = {}) {
   if (single) {
     const look = o.look === 'left' ? 55 : o.look === 'right' ? -55 : 0;
     const c = V(Math.sin(look * DEG) * 0.02, 0.922, 0.115);
-    head(g, F, c, norm([Math.sin(look * DEG), -0.2, Math.cos(look * DEG)]), hs, r);
+    head(g, F, c, norm([Math.sin(look * DEG), -0.2, Math.cos(look * DEG)]), hs, r, [-1.0, -1.55]);
     if (o.crown) crown(g, F, [c[0], c[1] + hs * 0.74, c[2]], [0, 1, 0], hs * 0.85, r);
     out.head = c;
   } else {
@@ -211,14 +215,14 @@ export function eagle(g, o = {}) {
       const path = s ? [V(s * 0.06, 0.66, 0), V(s * 0.1, 0.76, 0), V(s * 0.145, 0.855, 0)] : [V(0, 0.68, 0.005), V(0, 0.8, 0.012), V(0, 0.92, 0.02)];
       if (r >= 1) tube(g, F, path, [[0, 0.086 * h, 0.07 * h], [1, 0.068 * h, 0.064 * h, 0, null, ruff], [2, 0.056 * h, 0.058 * h]], { seg: r >= 3 ? 12 : r === 2 ? 8 : 5, ref: [0, 0, 1] });
       else tube(g, F, [path[0], path[2]], [[0, 0.07 * h, 0.06 * h], [1, 0.05 * h, 0.05 * h]], { seg: 3, ref: [0, 0, 1] });
-      head(g, F, c, s ? norm([s, -0.12, 0.1]) : norm([0, -0.12, 1]), hs, r);
+      head(g, F, c, s ? norm([s, -0.12, 0.1]) : norm([0, -0.12, 1]), hs, r, s ? [-1.4, -1.0] : [-1.0, -1.55]);
       if (o.crown) crown(g, F, [c[0] - s * 0.008 * h, c[1] + hs * 0.72, c[2]], [s * 0.1, 1, 0], hs * 0.82, r);
     }
     if (o.crown) {
-      // the great crown over the heads, its two ribbons flying down to them
+      // the great crown over the heads, its two ribbons flying down to them (without them it hangs in the air)
       const base = V(0, heads === 3 ? 1.14 : 1.03, 0);
       crown(g, F, base, [0, 1, 0], hs * 1.3, r);
-      if (r >= 2) {
+      if (r >= 1) {
         for (const s of [-1, 1]) {
           const y0 = heads === 3 ? 1.14 : 1.03;
           const pts = [V(s * 0.03, y0 + 0.01, -0.005), V(s * 0.09, y0 - 0.015, -0.01), V(s * 0.15, y0 + 0.005, -0.012), V(s * 0.21, y0 - 0.05, -0.015)];
@@ -233,7 +237,7 @@ export function eagle(g, o = {}) {
     for (const s of [-1, 1]) {
       const arm = norm([s * Math.cos(raise), Math.sin(raise), -0.06]);
       const root = V(s * (single ? 0.125 : 0.13), single ? 0.64 : 0.62, single ? -0.03 : -0.025);
-      const w = wing(g, F, { root, len, arm, fan: [s * Math.sin(raise) * 0.6, -1, 0], shape: 'spread', r, curl: 0, long: single ? 1.28 : 1.12, rootLen: single ? 0.9 : 0.95, droop: single ? 0 : 8 });
+      const w = wing(g, F, { root, len, arm, fan: [s * Math.sin(raise) * 0.6, -1, 0], shape: 'spread', r, curl: 0, long: single ? 1.28 : 1.12, rootLen: single ? 0.9 : 0.95, droop: single ? 0 : 8, wide: r >= 2 ? 1.5 : 1.15 });
       out.tips.push(w.tip);
     }
   }

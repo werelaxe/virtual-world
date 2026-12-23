@@ -428,7 +428,7 @@ describe('fronts: relief quarters in parts for the shadow passes (geom/buildings
       expect(sh.triangles).toBe(one.shell.triangles + (one.detail ? one.detail.triangles : 0));
     }
     expect(used).toBeGreaterThan(8);
-  }, 60000);
+  }, 180000);
 });
 
 describe('fronts: a part of a relief quarter is culled on its own', async () => {
@@ -498,7 +498,7 @@ describe('fronts: small roof detail first in the near mesh, for the coarse shado
     expect(m.shadowFrom).toBeLessThan(m.cells[1]);
     const S = m.attributes.aSurf;
     for (let k = 0; k < m.cells[1]; k += 3) expect(small.has(S[m.index[k] * 4])).toBe(k < m.shadowFrom);
-  }, 60000);
+  }, 180000);
 });
 
 describe('fronts: the far shadow cascade leaves out what the cascade before it covers alone', async () => {

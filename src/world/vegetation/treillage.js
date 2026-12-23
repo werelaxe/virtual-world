@@ -882,7 +882,7 @@ function fountain(B, W, S, w, y, A) {
   else if (F.sides) {
     out = circle(F.sides, Math.PI / F.sides + gr);
     inner = Math.cos(Math.PI / F.sides);
-  } else out = circle(r > 3 ? 36 : 24, gr);
+  } else out = circle(r > 5 ? 64 : r > 3 ? 48 : 24, gr);
   if (A && w.patch && w.patch.length > 2) {
     const P = w.patch, m = P.length, rin = r * inner * 0.86;
     const at = (p) => {

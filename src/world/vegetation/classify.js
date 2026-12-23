@@ -825,7 +825,8 @@ export function classifyTile(tile, opts) {
     const row = !!(prop && prop.row);
     const ctx = contextOf(x, y, f, row);
     const [pe, pn] = toPlanar(x, y);
-    const g = ctx.garden ? gardenAt(pe, pn, rules) : null;
+    // a tree in the gravel of a yard or a square inside a garden is a tree of that garden
+    const g = ctx.garden || ctx.context === CONTEXT.YARD ? gardenAt(pe, pn, rules) : null;
     // the pipeline fills woods with one conifer in five; a garden of broad-leaved trees has none of those
     const needle = !!(prop && prop.lt === 'n' && !(prop.g && g && g.broadleaved));
     let override = g && g.mix ? g.mix : null;
@@ -846,7 +847,7 @@ export function classifyTile(tile, opts) {
     // old garden trees over the clipped walls carry their crowns high (no branch through a trellis)
     if (boulevard || (ctx.context === CONTEXT.STREET && ctx.wayDist < 4) || (g && g.liftCrowns)) flags |= TREE_FLAG.LIFTED;
     if (s.id === 'elm' && r.next() < 0.25) flags |= TREE_FLAG.DEAD;
-    if ((ctx.context === CONTEXT.YARD || ctx.context === CONTEXT.SOVIET) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
+    if (!g && (ctx.context === CONTEXT.YARD || ctx.context === CONTEXT.SOVIET) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
     if (!prop) {
       h = 7 + 9 * r.next();
       if (h < 9) flags |= TREE_FLAG.YOUNG;

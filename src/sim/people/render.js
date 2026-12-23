@@ -373,8 +373,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     skirtA = vec3(mix(mix(thL, thR, wr), ext, abs(fb)) * tt, Lt, -sitKn * sitW);
     if ((int(round(iD.x)) & ${FEAT.WIG}) != 0) {
       // the hooped gown: 1.3 m across at the hem, barely moved by the legs
-      sc.x *= 1.0 + 2.6 * tt * tt;
-      sc.z *= 1.0 + 1.9 * tt * tt;
+      float hoop = clamp(-p0.y / 0.15, 0.0, 1.0);
+      sc.x *= 1.0 + 2.6 * hoop * hoop;
+      sc.z *= 1.0 + 1.9 * hoop * hoop;
       skirtA.x *= 0.15;
       skirtA.z *= 0.15;
     }

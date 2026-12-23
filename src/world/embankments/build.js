@@ -310,8 +310,12 @@ export function bankStretches(tile, opts) {
     }
   }
   const decks = [];
+  // decks whose landmark model closes their wings towards the water
+  const closed = new Set();
   for (const b of tile.bridges || []) {
-    if (b && ok(b.p)) decks.push(b.p.map((ring) => Array.from(ring, (v) => v / 100)));
+    if (!b || !ok(b.p)) continue;
+    decks.push(b.p.map((ring) => Array.from(ring, (v) => v / 100)));
+    if (OWN_CORNERS.has(b.n)) closed.add(decks[decks.length - 1]);
   }
   const onEdge = (x, y) => x < 0.03 || y < 0.03 || x > T - 0.03 || y > T - 0.03;
 
@@ -350,11 +354,11 @@ export function bankStretches(tile, opts) {
       const walled = walls.length > 0 && distToLines(mx, my, walls) < 5;
       const c = classifyBank(water.n, water.k, e0 + mx, n0 + my, walled);
       let covered = false;
-      // (the end of a deck often lies right on the edge of the bank: iron there would bar the way onto the bridge)
+      // (where the end of such a deck lies right on the edge of the bank, iron there would bar the way onto the bridge)
       const px = mx + (0.3 * (pts[2 * k + 3] - pts[2 * k + 1])) / (len || 1);
       const py = my - (0.3 * (pts[2 * k + 2] - pts[2 * k])) / (len || 1);
       for (const d of decks) {
-        if (inPolygon(d, mx, my) || (len < 12 && inPolygon(d, px, py))) {
+        if (inPolygon(d, mx, my) || (closed.has(d) && inPolygon(d, px, py))) {
           covered = true;
           break;
         }

@@ -11,8 +11,9 @@
  *   from a single leaf to the deck beyond its free end) would be stretched across the open water: it is
  *   discarded. Costs nothing while every leaf is down (`uDrawLeafN` = 0).
  *   Limits: shadows and frustum culling of those meshes still use the positions with the leaf down.
- * - `gapCutExt`: for the far ground, which paints bridge decks flat on its picture: the painted deck is cut away
- *   over an open draw span, so the far level shows the gap too. Needs `vVwWorldPos` (core/shader.js worldPosExt).
+ * - `gapCutExt`: for the far ground, which paints bridge decks flat on its picture: over an open draw span the
+ *   painted deck becomes river, so the far level shows the gap too. Needs `vVwWorldPos` (core/shader.js worldPosExt)
+ *   and `vFarGround` (far/material.js).
  * - `createLeafMaterial`: the material of a leaf's own mesh while it is not down: the granite / steel / asphalt
  *   material of the bridges plus the light of the leaf's own lamps (baked per vertex, `aLeaf.x`) and the white
  *   floodlight on the steel under the deck (`aLeaf.y`). It opts out of the plan-projected lamp light map, which
@@ -20,6 +21,7 @@
  */
 import { Vector4 } from 'three';
 import { extendMaterial, cloneExtended } from '../../core/shader.js';
+import { WATER_LOOK } from '../water/material.js';
 
 /** Leaves carried by the vertex extension at once (the nearest ones). */
 export const MAX_CARRIED = 6;
@@ -96,7 +98,7 @@ function carryVertex(instance) {
       if (dlA > ${lo} && dlA < ${hi}) {
         // turn the vertex itself about the axis of the leaf
         vec2 dlQ = dlW.xz - dlP.xz;
-        float dlVa = dot(dlQ, dlD.xy);
+        ${instance ? '// a bay that reaches over the joint ends at the tip of its leaf\n        float dlVa = min(dot(dlQ, dlD.xy), dlD.z + 0.1);' : 'float dlVa = dot(dlQ, dlD.xy);'}
         float dlVc = dot(dlQ, vec2(-dlD.y, dlD.x));
         float dlVh = dlW.y - dlP.y;
         float dlCs = cos(dlP.w);
@@ -204,29 +206,61 @@ export function leafCarryExt(env, instance = false, lit = true) {
   };
 }
 
+/** The colour of the Neva itself, linear, as the water plane has it. */
+const RIVER_BODY = `vec3(${WATER_LOOK.bodyRiver.map((v) => v.toFixed(4)).join(', ')})`;
+
 /**
- * The extension that cuts open draw spans out of a flat painted ground (the far ground).
+ * The extension that opens the draw spans in a flat painted ground (the far ground). The painted deck becomes river:
+ * it must not merely be cut away, for the water plane leaves out everything the city picture shows as land, bridge
+ * decks too, wherever no tile is loaded, and the sky would shine through the hole. The river is painted with what the
+ * water plane shows from afar (its body colour and the sky it mirrors); the shore walls along the deck are cut.
  * @param {{uniforms: Object}} env
  * @returns {import('../../core/shader.js').MaterialExtension}
  */
 export function gapCutExt(env) {
   const u = drawUniforms(env);
+  const U = env.uniforms;
+  const light = {};
+  for (const k of ['uLightDir', 'uSunColor', 'uSunIntensity', 'uAmbientSky', 'uAmbientIntensity', 'uSkyZenith', 'uSkyHorizon']) light[k] = U[k];
   return {
     id: 'vw-draw-gap-cut',
-    uniforms: { uDrawGapN: u.uDrawGapN, uDrawGapA: u.uDrawGapA, uDrawGapB: u.uDrawGapB },
+    uniforms: { uDrawGapN: u.uDrawGapN, uDrawGapA: u.uDrawGapA, uDrawGapB: u.uDrawGapB, ...light },
     fragmentHeader: /* glsl */ `
       uniform int uDrawGapN;
       uniform vec4 uDrawGapA[${MAX_GAPS}];
       uniform vec4 uDrawGapB[${MAX_GAPS}];
+      uniform vec3 uLightDir;
+      uniform vec3 uSunColor;
+      uniform float uSunIntensity;
+      uniform vec3 uAmbientSky;
+      uniform float uAmbientIntensity;
+      uniform vec3 uSkyZenith;
+      uniform vec3 uSkyHorizon;
+      varying float vFarGround;
       varying vec3 vVwWorldPos;`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
+        bool dgRiver = false;
         for (int dgI = 0; dgI < ${MAX_GAPS}; dgI++) {
           if (dgI >= uDrawGapN) break;
           vec2 dgR = vVwWorldPos.xz - uDrawGapA[dgI].xy;
           vec2 dgD = uDrawGapA[dgI].zw;
-          if (abs(dot(dgR, dgD)) < uDrawGapB[dgI].x && abs(dot(dgR, vec2(-dgD.y, dgD.x))) < uDrawGapB[dgI].y) discard;
+          if (abs(dot(dgR, dgD)) < uDrawGapB[dgI].x && abs(dot(dgR, vec2(-dgD.y, dgD.x))) < uDrawGapB[dgI].y) dgRiver = true;
+        }
+        if (dgRiver && vFarGround > 0.5) discard;`,
+      emissivemap_fragment: {
+        after: /* glsl */ `
+        if (dgRiver) {
+          vec3 dgV = (cameraPosition - vVwWorldPos) / max(length(cameraPosition - vVwWorldPos), 0.01);
+          float dgUp = clamp(dgV.y, 0.0, 1.0);
+          // rough water seen from afar never quite mirrors: material.js, with the waves of a mean wind
+          float dgFres = 0.02 + 0.98 * pow(1.0 - max(dgUp, 0.15), 5.0);
+          vec3 dgSky = mix(uSkyZenith, uSkyHorizon, pow(1.0 - min(dgUp + 0.12, 1.0), 3.2));
+          vec3 dgIrr = uAmbientSky * uAmbientIntensity + uSunColor * uSunIntensity * max(uLightDir.y, 0.0);
+          diffuseColor.rgb = vec3(0.0);
+          totalEmissiveRadiance = mix(${RIVER_BODY} * dgIrr * RECIPROCAL_PI, dgSky, dgFres);
         }`,
+      },
     },
   };
 }
