@@ -3,7 +3,7 @@ import { union, add } from '../../horse-tamers/lib/sdf.js';
 import { lady, cloaked, pinned, wreath, laurel, move, scale, V, M3, TALL as ONE } from '../lib/lady.js';
 import { soldier, crested, hanging, across } from '../lib/soldier.js';
 import { drum, standard, spear } from '../lib/parts.js';
-import { shield, trophyA, trophyB, flyer } from '../lib/arms.js';
+import { shield, trophyA, trophyB, trophyC, flyer } from '../lib/arms.js';
 import { strap } from '../../horse-tamers/lib/clay.js';
 import { steed, fallen, heavyTail, yoke, forelock } from '../lib/steed.js';
 
@@ -34,7 +34,7 @@ export async function build({ part = 'outer' } = {}) {
   if (part === 'glory') return glory();
   if (part === 'leaderL') return leader(0);
   if (part === 'leaderR') return leader(1);
-  const own = { young, old, trophyA, trophyB, spandrel }[part];
+  const own = { young, old, trophyA, trophyB, trophyC, spandrel }[part];
   if (own) return own();
   const q = HORSES[part];
   const a = steed({ h: H, build: BUILD, muscle: 0.9, stout: 0.016, ears: { L: [0.05, 1, 0], R: [-0.05, 1, 0], len: 0.19 }, ...q }), h = a.h;

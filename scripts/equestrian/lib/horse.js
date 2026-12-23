@@ -124,13 +124,14 @@ export function sculptHorse(C, o) {
   }
 
   /* the legs */
+  const foldOf = (name) => (o.fold && o.fold[name]) || 0;
   for (const name of ['FL', 'FR', 'HL', 'HR']) {
     const side = name[1] === 'L' ? 1 : -1, front = name[0] === 'F';
     const part = PART[name];
     const table = front ? R.fore : R.hind;
     const rows = [];
     for (let i = front ? 1 : 3; i < table.length; i++) {
-      const [y, zc, rz, xc, rxx, e] = table[i];
+      const [y, zc, dep, xc, rxx, e] = table[i], rz = dep * (front ? 1 : mix(1, i === 3 ? 0.7 : i === 4 ? 0.88 : 1, foldOf(name)));
       const c = at([side * xc, y, zc], part), f = at([side * xc, y, zc + rz], part), b = at([side * xc, y, zc - rz], part), sd = at([side * (xc + rxx), y, zc], part);
       const mid = mul(add(f, b), 0.5);
       void c;
@@ -187,6 +188,8 @@ export function sculptHorse(C, o) {
 
   function hindMuscles(name, s) {
     const a = seg.bind(null, name);
+    // a leg folded deep under the horse: the flesh of the thigh and of the gaskin stay two masses (`fold` 0..1), else the wide seams between them fill the angle
+    const fold = foldOf(name), kf = mix(1, 0.3, fold);
     const X = (v) => v * qx * s, Q = (v) => v * qx;
     const hip = T(X(0.095), 0.79, -0.31);
     const stifle = a(0, [Q(0.108), 0.605, -0.165]);
@@ -196,8 +199,8 @@ export function sculptHorse(C, o) {
     // the muscles in front of the thigh from the point of the hip to the knee cap
     C.add(cone(T(X(0.125), 0.86, -0.215), a(0, [Q(0.108), 0.64, -0.165]), r(0.056), r(0.056)), r(0.1));
     // the hamstrings: the broad one over the side of the thigh, the round one down the back of it
-    C.add(cone(T(X(0.1), 0.8, -0.385), a(1, [Q(0.118), 0.53, -0.275]), r(0.09), r(0.052)), r(0.1));
-    C.add(cone(T(X(0.062), 0.79, -0.428), a(1, [Q(0.09), 0.485, -0.39]), r(0.066), r(0.034)), r(0.08));
+    C.add(cone(T(X(0.1), 0.8, -0.385), a(1, [Q(0.118), mix(0.53, 0.55, fold), mix(-0.275, -0.29, fold)]), r(0.09), r(mix(0.052, 0.036, fold))), r(0.1 * kf));
+    C.add(cone(T(X(0.062), 0.79, -0.428), a(1, [Q(0.09), mix(0.485, 0.53, fold), mix(-0.39, -0.37, fold)]), r(0.066), r(mix(0.034, 0.026, fold))), r(0.08 * kf));
     // the gaskin and its tendon to the point of the hock
     C.add(cone(a(1, [Q(0.104), 0.565, -0.245]), a(1, [0.098, 0.45, -0.392]), r(0.066), r(0.038)), r(0.04));
     if (fine) {
@@ -216,7 +219,14 @@ export function sculptHorse(C, o) {
       for (const q of [-1, 1]) C.add(ell(a(2, [0.098 + q * 0.02 * B.bone, 0.14, -0.424]), [r(0.014), r(0.02), r(0.018)]), r(0.012));
     }
     // the fold of the flank from the stifle into the belly
-    C.add(cone(T(X(0.125), 0.655, -0.07), a(0, [Q(0.108), 0.625, -0.155]), r(0.026), r(0.036)), r(0.08));
+    C.add(cone(T(X(0.125), 0.655, -0.07), a(0, [Q(0.108), 0.625, -0.155]), r(0.026), r(0.036)), r(mix(0.08, 0.045, fold)));
+    if (fine && fold) {
+      // where the thigh lies on the gaskin, the sinew of the gaskin, the cap of the stifle before the belly
+      groove([a(1, [Q(0.16), 0.475, -0.42]), a(1, [Q(0.19), 0.52, -0.385]), a(1, [Q(0.2), 0.555, -0.33]), a(1, [Q(0.2), 0.585, -0.26]), a(1, [Q(0.19), 0.605, -0.2])], 0.016, 0.009 * fold);
+      groove([a(1, [Q(0.19), 0.55, -0.235]), a(1, [Q(0.17), 0.49, -0.315]), a(1, [0.15, 0.44, -0.39])], 0.014, 0.007 * fold);
+      groove([T(X(0.2), 0.82, -0.135), T(X(0.2), 0.72, -0.11), T(X(0.17), 0.63, -0.075)], 0.03, 0.008 * fold);
+      C.add(ell(a(0, [Q(0.118), 0.612, -0.142]), [r(0.036), r(0.044), r(0.036)]), r(0.02));
+    }
     // the point of the hip
     C.bump(T(X(0.15), 0.915, -0.205), [r(0.04), r(0.04), r(0.045)], r(0.012 * mus));
     C.bump(T(X(0.165), 0.82, -0.12), [r(0.06), r(0.075), r(0.05)], -r(0.012 * mus));

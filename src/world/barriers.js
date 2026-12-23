@@ -211,6 +211,10 @@ export default {
     const G = this._ctx.world.ground;
     const curb = this._ctx.city.curbHeight;
     if (!G) return curb;
+    // on the leaf of a drawbridge that happens to be up: where the deck lies when it is down (the leaf carries them)
+    const draw = this._ctx.world.bridges && this._ctx.world.bridges.draw;
+    const rest = draw && typeof draw.restAt === 'function' ? draw.restAt(x, z) : null;
+    if (rest !== null) return rest;
     const s = G.surfaceAt(x, z, 9);
     if (s && s.type === 'deck') return s.y;
     const y = G.heightAt(x, z, 1.2);

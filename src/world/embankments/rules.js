@@ -40,7 +40,7 @@ export const POST = Object.freeze({
   CANDELABRA: 11, // Trinity Bridge: column with four lanterns on scrolls
   ROUND_OBELISK: 12, // Fontanka bridges: granite obelisk with a lantern (round in life, eight-sided here)
   PED_HORSE: 13, // Anichkov Bridge: granite pedestal 3.05 x 1.9 x 1.95 under a horse tamer (measured on photographs)
-  PED_SPHINX: 14, // Egyptian Bridge: pedestal 3.0 x 1.3 x 1.25 under a sphinx
+  PED_SPHINX: 14, // Egyptian Bridge: nothing here; its corners (obelisks, parapets, sphinxes) are the landmark model's (egyptian-bridge.js)
   PED_GRIFFIN: 15, // Bank Bridge: pedestal 1.7 x 1.2 x 1.5 under a griffin
   PED_LION: 16, // Lion Bridge: pedestal 2.0 x 1.1 x 1.4 under a lion
 });
@@ -51,7 +51,6 @@ export const POST = Object.freeze({
  */
 export const PEDESTALS = Object.freeze({
   [POST.PED_HORSE]: { top: 1.95, along: 3.05, across: 1.9 },
-  [POST.PED_SPHINX]: { top: 1.25, along: 3.0, across: 1.3 },
   [POST.PED_GRIFFIN]: { top: 1.5, along: 1.7, across: 1.2 },
   [POST.PED_LION]: { top: 1.4, along: 2.0, across: 1.1 },
 });

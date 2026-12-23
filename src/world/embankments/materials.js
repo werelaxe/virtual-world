@@ -77,7 +77,8 @@ const STONE_EXT = {
       } else if (embKind < 5.5) {
         // a grass bank that turns to wet earth at the water
         float embG = vwNoise2(embP.xz * 1.7) * 0.6 + vwNoise2(embP.xz * 9.0) * 0.4;
-        embC *= uLawnTint * (0.7 + 0.6 * embG);
+        // #4C7A34 in June, as the lawns (street.md 11.5)
+        embC = vec3(0.0723, 0.1946, 0.0343) * uLawnTint * (0.7 + 0.6 * embG);
         float embWet = 1.0 - smoothstep(0.15, 0.7, embP.y - uEmbWater + 0.3 * (embG - 0.5));
         embC = mix(embC, vec3(0.13, 0.105, 0.07) * (0.7 + 0.5 * embG), embWet);
       } else if (embKind < 6.5) {

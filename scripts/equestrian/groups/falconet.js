@@ -27,7 +27,7 @@ const ground = (z) => topAt(z + GROUP) - topAt(GROUP);
 
 const POSE = {
   base: 'pesade', pitch: 28.5, drop: 0.29, turn: 5, neck: 7, arch: 34, head: 27, tilt: 0, twist: 0,
-  FL: [99, 14, -36], FR: [100, 52, -6], HL: { z: -0.35, tilt: 33 }, HR: { z: -0.19, tilt: 54 },
+  FL: [99, 14, -36], FR: [100, 52, -6], HL: { z: -0.17, tilt: 57 }, HR: { z: -0.095, tilt: 60 },
 };
 
 /**
@@ -38,12 +38,12 @@ export function model(C) {
   const h = HORSE, H = PETER, G = ground;
   const pose = { ...POSE, HL: { ...POSE.HL, y: G(POSE.HL.z * h) / h }, HR: { ...POSE.HR, y: G(POSE.HR.z * h) / h } };
   const K = sculptHorse(C, {
-    h, pose, fine: 1, meshEyes: true, mouth: 1.6, earL: 0.9, earR: 0.6, flare: 1, ribs: 0.3, crease: false,
+    h, pose, fine: 1, meshEyes: true, mouth: 1.6, earL: 0.9, earR: 0.6, flare: 1, ribs: 0.3, crease: false, fold: { HL: 1, HR: 1 },
     build: { base: 'parade', legs: 0.93, tailSet: -8, neckThick: 1.3, crest: 0.05, neckLen: 0.98, barrel: 1.07, chest: 1.06, quarters: 1.12, muscle: 1.6, bone: 1.22, head: 0.96, feather: 0 },
   });
 
   /* the tail: up out of the croup, then down in one long sweep to the back of the serpent */
-  const hz = POSE.HL.z * h, hy = G(hz), rz = POSE.HR.z * h;
+  const hz = -0.35 * h, hy = G(hz), rz = POSE.HR.z * h;
   const tail = [K.surface(0.9, 0, -0.09), K.surface(0.25, 0, 0.03), [0.03, hy + 1.72, hz - 1.02], [0.07, hy + 1.4, hz - 1.2], [0.14, hy + 0.86, hz - 1.33], [0.26, hy + 0.3, hz - 1.5], [0.38, hy - 0.08, hz - 1.78], [0.45, hy - 0.3, hz - 2.08], [0.46, hy - 0.36, hz - 2.3]];
   const tw = (t) => 0.044 + 0.017 * smooth(0.05, 0.3, t) + 0.007 * smooth(0.4, 0.75, t) - 0.012 * smooth(0.85, 1, t);
   tailCore(C, K, tail.slice(0, -1), { w: (t) => tw(t) * (1 - 0.35 * smooth(0.6, 1, t)), flat: 0.85, up: [1, 0, 0], core: 0.74 });
@@ -128,7 +128,7 @@ export function trim(g, { K, B, C, snake, sr, tail, tw, blade }) {
   blade.draw(g, F);
   bridle(g, F, C, K, B);
   const hd = drawHead(g, B, {
-    hair: { style: 'curls', T: 0.15, G: 0.06, line: 'male', falls: 0 }, headdress: 'wreath', wreath: { front: 0.66, back: 0.12, off: 0.17 }, neck: 0.88,
+    hair: { style: 'curls', T: 0.15, G: 0.06, line: 'male', falls: 0 }, headdress: 'wreath', wreath: { front: 0.7, back: 0.16, off: 0.19, n: 8, leaf: 1.55 }, neck: 0.8,
     face: { type: 'portrait', cheeks: 0.55, noseProj: 0.92, noseHook: 0, noseDip: 0.4, noseTip: 1.15, brow: 1.25, chin: 1.05, jawW: 1.08, eyeW: 1.12, eyeOpen: 1.15, lips: 1.05, cheekbone: 1.1 },
     moustache: true, seed: 17,
   });
@@ -312,7 +312,7 @@ function dress(g, F, C, K, B) {
     [at(-0.075, 0.842, -0.032), at(-0.08, 0.74, -0.095), at(-0.076, 0.63, -0.118), at(-0.075, 0.55, -0.15), at(-0.08, 0.5, -0.175), cr(4.4, -14, 0.06), cr(3.3, -6, 0.08)],
     [at(-0.102, 0.83, -0.008), at(-0.14, 0.74, -0.055), at(-0.152, 0.65, -0.095), at(-0.158, 0.575, -0.14), at(-0.162, 0.525, -0.17), at(-0.164, 0.49, -0.2), at(-0.17, 0.468, -0.235)],
   ];
-  const Q = cloth(g, F, C, back, { n: 10, env: (v, u) => mix(0.3 + 0.5 * smooth(0.6, 1, v), 1.15, smooth(0.3, 0.75, u)), depth: S(0.026), th: S(0.006), back: B.p(0, 0.62, 0.05), seed: 13, top: 0.6, wander: 1.6, born: 0.5, lean: 0.7, soft: 1.5, roll: 1.5, swell: S(0.004), zig: 0.02 });
+  const Q = cloth(g, F, C, back, { n: 13, env: (v, u) => mix(0.62 + 0.4 * smooth(0.6, 1, v), 1.2, smooth(0.2, 0.65, u)), depth: S(0.027), th: S(0.006), back: B.p(0, 0.62, 0.05), seed: 13, top: 0.6, wander: 2.4, born: 0.25, lean: 0.7, soft: 1.5, roll: 1.5, swell: S(0.004), zig: 0.02 });
   border(g, F, Q, 0.025, 0.175);
   // the part on the breast: from the right shoulder under the chin and over the left upper arm like a sleeve
   {

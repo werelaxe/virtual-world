@@ -178,9 +178,9 @@ export const RECIPES = {
   'mikhailovsky-west': { title: 'Лев Михайловского дворца, западный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_WEST) },
   'mikhailovsky-east': { title: 'Лев Михайловского дворца, восточный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_EAST) },
   'egyptian-bridge': {
-    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 49000, lite: 17000, mid: 1200, far: 280 }, face: { near: 18000, lite: 5200, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
+    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 49000, lite: 17000, mid: 1400, far: 280 }, face: { near: 18000, lite: 5200, mid: 0, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
     // (the low steps of the hood and of the shoulder blade want triangles of their own)
-    regions: [{ name: 'hood', box: [-0.36, 0.26, -0.29, 0.36, 1.2, 0.5], tris: { near: 21000, lite: 7600, mid: 420, far: 0 } }], smooth: true,
+    regions: [{ name: 'hood', box: [-0.36, 0.26, -0.29, 0.36, 1.2, 0.5], tris: { near: 21000, lite: 7600, mid: 0, far: 0 } }],
     // (the plume of the two on the Malaya Nevka bends forward, that of the four on the bridge back)
     more: Object.fromEntries([['gold', 'back'], ['gold-fore', 'fore']].map(([k, lean]) => [k, { floor: 0, levels: { near: 17000, lite: 6000, mid: 500, far: 90 }, press: (C, B) => empireGold(C, B, lean) }])),
   },

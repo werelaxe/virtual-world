@@ -34,6 +34,7 @@ export const PARTS = {
   'staff-old': ['staff', 'old', 'man', 'Арка Главного штаба: старый воин правого пилона', { levels: { near: 24000, lite: 10000, mid: 720, far: 130 } }],
   'staff-trophy': ['staff', 'trophyA', 'thing', 'Арка Главного штаба: большая арматура', { levels: { near: 26000, lite: 11000, mid: 720, far: 120 }, cell: 0.014 }],
   'staff-spray': ['staff', 'trophyB', 'thing', 'Арка Главного штаба: арматура под капителями', { levels: { near: 9000, lite: 4500, mid: 380, far: 60 } }],
+  'staff-leaning': ['staff', 'trophyC', 'thing', 'Арка Главного штаба: арматура над аркой со стороны двора', { levels: { near: 11000, lite: 5000, mid: 420, far: 64 } }],
   'staff-spandrel': ['staff', 'spandrel', 'thing', 'Арка Главного штаба: летящая Слава', { levels: { near: 20000, lite: 8500, mid: 700, far: 100 } }],
   'narva-inner': ['narva', 'inner', 'horse', 'Нарвские ворота: конь у дышла (П. Клодт, 1833)'],
   'narva-middle': ['narva', 'middle', 'horse', 'Нарвские ворота: средний конь (П. Клодт)'],

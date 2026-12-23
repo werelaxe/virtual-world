@@ -356,11 +356,16 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     R = Rp;
     T = pelvisPos;
     float len = iD.y / 0.4;
-    sc = vec3(wid * thin, p0.y < 0.0 ? len * kH : trunkS, wid * thin);
+    // (a slim figure's hip joints stand as wide as anyone's: under its waist the skirt keeps the width of the
+    // thighs, or bare skin comes through the cloth at the hips; a coat is thick enough by itself)
+    float slim = clamp((0.08 - p0.y) / 0.08, 0.0, 1.0) * (1.0 - sitW) * (1.0 - smoothstep(0.2, 0.6, bulk));
+    float half0 = mix(1.0, build, 0.5);
+    sc = vec3(wid * mix(thin, max(thin, min(1.05 * half0, 1.0)), slim), p0.y < 0.0 ? len * kH : trunkS, wid * mix(thin, max(thin, min(half0, 1.0)), slim));
     float wr = clamp(0.5 + p0.x / 0.3, 0.0, 1.0);
     // turns with the legs fully from a hand below the hip joints (a ramp down to the hem left mid-thigh
     // behind the thigh, which came through)
-    float tt = clamp(-p0.y / 0.15, 0.0, 1.0);
+    // (a hand of cloth, not of the pattern: a long one is stretched)
+    float tt = clamp(-p0.y * mix(max(len, 1.0), 1.0, sitW) / 0.15, 0.0, 1.0);
     // each side follows the leg on that side; the front follows the leg that is ahead and the back the one
     // behind (th > 0 swings forward), so no knee comes through the skirt or the coat
     float fb = clamp(-p0.z / 0.09, -1.0, 1.0);
@@ -536,6 +541,12 @@ function poseCode(lod) {
     float pedK = 1.0 - 0.2 * smoothstep(-0.08, 0.03, position.y);
     pedP.x *= pedK;
     pedP.z = 0.004 + (pedP.z - 0.004) * pedK;
+  }
+  if ((pedFlags & ${FEAT.SKIRT}) != 0 && (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R})) {
+    // under a skirt too: the bare tops of the thighs stood out of the hips and of the skirt's waist at every step
+    float pedK = 1.0 - 0.5 * smoothstep(-0.15, 0.0, position.y) * (1.0 - pedSitOf(iB.z));
+    pedP.x *= pedK;
+    pedP.z *= pedK;
   }
   // a handbag slides to the crook of the arm when its hand has something else to do (a phone, a photograph, a cup,
   // crossed arms), and hangs from there; in the raised hand it covered the face

@@ -137,7 +137,7 @@ function pierPlan() {
 function front(g, k, F) {
   const near = g.near;
   if (g.far) return void g.box({ w: 0.75, h: 0.6, d: 0.1, y: 3.5 });
-  g.push().at(0, 3.42, 0.14);
+  g.push().at(0, 3.45, 0.14);
   g.eagle({ h: 0.68, heads: 2, crown: true, detail: near ? 'medium' : 'low', raise: 40 });
   if (near) {
     // the shield of Moscow over a star of rays
@@ -160,7 +160,7 @@ function front(g, k, F) {
   g.pop();
   if (!near) return;
   // the first letter of each word is a third taller, all widely spaced
-  for (const [t, y, h] of [['ПРАДѢДУ', 3.22, 0.15], ['ПРАВНУКЪ', 2.78, 0.15], ['1800', 2.26, 0.17]]) {
+  for (const [t, y, h] of [['ПРАДѢДУ', 3.13, 0.15], ['ПРАВНУКЪ', 2.72, 0.15], ['1800', 2.26, 0.17]]) {
     const wd = (c, i) => (i === 0 && c === 'П' ? 1.35 : 1) * h * (c === '1' ? 0.75 : 1.12);
     let u = -[...t].reduce((q, c, i) => q + wd(c, i), 0) / 2;
     [...t].forEach((c, i) => {

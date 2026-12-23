@@ -30,9 +30,9 @@ export function theatreMask(g, dark, r) {
   g.pop();
 }
 
-/** A Greek key in relief `w` wide and `h` high (its foot on y = 0), `n` turns, the hooks facing each other. */
+/** A Greek key in relief `w` wide and `h` high (its foot on y = 0), `n` turns, the hooks facing each other; seen from below. */
 export function greekKey(g, w, h, n) {
-  const p = w / n, t = h * 0.13, bar = (x0, x1, y0, y1) => g.box({ w: x1 - x0, h: y1 - y0, d: 0.045, x: (x0 + x1) / 2, y: y0, z: 0.022, open: 'k' });
+  const p = w / n, t = h * 0.13, bar = (x0, x1, y0, y1) => g.box({ w: x1 - x0, h: y1 - y0, d: 0.045, x: (x0 + x1) / 2, y: y0, z: 0.022, open: 'kt' });
   bar(-w / 2, w / 2, h - t, h);
   bar(-w / 2, w / 2, 0, t);
   for (let i = 0; i < n; i++) {

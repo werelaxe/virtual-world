@@ -21,6 +21,7 @@ import {
   AdditiveBlending,
   Color,
 } from 'three';
+import { WAKE_TEXELS, wakeExtent, wakeLevel } from './wakeSpan.js';
 
 const VERT = /* glsl */ `
 attribute vec4 aPuff;   // x, z, birth, width
@@ -65,13 +66,14 @@ void main() {
 export class Wakes {
   /**
    * @param {{uTime: {value: number}}} uniforms shared env uniforms
-   * @param {{size?: number, extent?: number, max?: number, life?: number}} [opts] texture size in texels, covered
-   *   square in metres, number of puffs kept, seconds a puff lives
+   * @param {{max?: number, life?: number}} [opts] number of puffs kept, seconds a puff lives. The covered square and
+   *   its texels follow the height of the camera (wakeSpan.js)
    */
   constructor(uniforms, opts = {}) {
-    this.size = opts.size || 512;
-    this.extent = opts.extent || 384;
-    this.max = opts.max || 600;
+    this.level = 0;
+    this.size = WAKE_TEXELS[0];
+    this.extent = wakeExtent(0);
+    this.max = opts.max || 2000;
     this.life = opts.life || 26;
     this._time = uniforms.uTime;
     /** World rectangle of the texture: minX, minZ, 1 / extent, 1 / extent. */
@@ -157,12 +159,21 @@ export class Wakes {
    * Paint the texture around the camera when there is anything to paint.
    * @param {import('three').WebGLRenderer} renderer
    * @param {import('three').Vector3} camPos
+   * @param {number} [waterY] height of the water surface
    * @returns {boolean} true while the texture is in use
    */
-  update(renderer, camPos) {
+  update(renderer, camPos, waterY = -2.6) {
     if (!this.target || this._time.value - this._newest > this.life) {
       this.active = false;
       return false;
+    }
+    const level = wakeLevel(camPos.y - waterY, this.level);
+    if (level !== this.level) {
+      this.level = level;
+      this.extent = wakeExtent(level);
+      this.size = WAKE_TEXELS[level > 0 ? 1 : 0];
+      this.target.setSize(this.size, this.size);
+      this.rect.z = this.rect.w = 1 / this.extent;
     }
     const texel = this.extent / this.size;
     this.rect.x = Math.round((camPos.x - this.extent / 2) / texel) * texel;

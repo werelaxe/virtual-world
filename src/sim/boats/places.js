@@ -124,6 +124,42 @@ export const PLACES = {
         night: true,
       },
       {
+        // the upper river: from the fortress under the Trinity and Liteyny bridges round the bend at Smolny, turning
+        // before Bolsheokhtinsky Bridge (life.md 8.2)
+        id: 'neva-east',
+        label: 'Нева: от Петропавловской крепости до Смольного',
+        closed: true,
+        points: [
+          [59.9488, 30.3275, 'Нева', 'turn'],
+          [59.9527, 30.3560, 'Нева'],
+          [59.9545, 30.3830, 'Нева'],
+          [59.9450, 30.4000, 'Нева', 'turn'],
+          [59.9545, 30.3830, 'Нева'],
+          [59.9527, 30.3560, 'Нева'],
+        ],
+        types: ['neva', 'banquet', 'fontanka', 'taxi', 'rib', 'launch', 'tug'],
+        typeWeights: [5, 1, 3, 2, 2, 1, 1],
+        weight: 1,
+        night: true,
+      },
+      {
+        // past the cruiser Aurora up the Bolshaya Nevka
+        id: 'nevka',
+        label: 'Нева и Большая Невка мимо «Авроры»',
+        closed: true,
+        points: [
+          [59.9478, 30.3230, 'Нева', 'turn'],
+          [59.9540, 30.3395, 'Большая Невка'],
+          [59.9612, 30.3390, 'Большая Невка'],
+          [59.9700, 30.3310, 'Большая Невка', 'turn'],
+          [59.9612, 30.3390, 'Большая Невка'],
+          [59.9540, 30.3395, 'Большая Невка'],
+        ],
+        types: ['neva', 'fontanka', 'taxi', 'rib', 'launch', 'tug'],
+        typeWeights: [2, 3, 2, 3, 3, 0.6],
+        weight: 0.8,
+      },
+      {
         // the big glazed Fontanka boats from the Anichkov Bridge down the Fontanka to the Neva and back
         id: 'fontanka-neva',
         label: 'Фонтанка и Нева',

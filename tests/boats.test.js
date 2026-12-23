@@ -465,6 +465,51 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     expect(s.stats.calls).toBeGreaterThan(0);
   }, 120000);
 
+  it('leaves a landing without swinging its stern into the pontoon or jerking round', () => {
+    const s = sim(9);
+    const q = query(59.9277, 30.3357, { hours: 14 });
+    const yaw = new Map();
+    let deep = 0;
+    let spin = 0;
+    let left = 0;
+    for (let k = 0; k < 6000; k++) {
+      s.update(0.1, q);
+      q.warm = false;
+      for (const b of s.boats) {
+        const y = Math.atan2(b.hz, b.hx);
+        const was = yaw.get(b.id);
+        if (was !== undefined && b.t.length > 15) spin = Math.max(spin, Math.abs(Math.atan2(Math.sin(y - was), Math.cos(y - was))) * 10);
+        yaw.set(b.id, y);
+        const c = b.call;
+        if (!c || c.raft || b.mode !== MODE.RUN || b.lane.delta(c.s, b.s) < 0) continue;
+        left++;
+        // the right side of the hull at its square stern and amidships
+        for (const f of [-1, -0.5, 0]) {
+          const x = b.x + b.hx * f * b.t.length * 0.5 - b.hz * b.t.beam * 0.46 - c.x;
+          const z = b.z + b.hz * f * b.t.length * 0.5 + b.hx * b.t.beam * 0.46 - c.z;
+          if (Math.abs(x * c.hx + z * c.hz) < c.landing.length / 2) deep = Math.max(deep, -(x * c.hz - z * c.hx));
+        }
+      }
+    }
+    expect(left).toBeGreaterThan(50);
+    expect(deep).toBeLessThan(0.1);
+    expect((spin * 180) / Math.PI).toBeLessThan(14);
+  }, 120000);
+
+  it('sails the upper Neva to Smolny and the Bolshaya Nevka past the Aurora (life.md 8.2, 8.3)', () => {
+    for (const [lat, lon, w] of [[59.953, 30.375, 'Нева'], [59.9612, 30.339, 'Большая Невка']]) {
+      const s = sim(5);
+      const q = query(lat, lon);
+      let n = 0;
+      for (let k = 0; k < 600; k++) {
+        s.update(0.1, q);
+        q.warm = false;
+        for (const b of s.boats) if (b.on === w) n++;
+      }
+      expect(n / 600, w).toBeGreaterThan(2);
+    }
+  }, 60000);
+
   it('does not draw a hydrofoil over to a boat that runs beside it', () => {
     const s = sim();
     const b = { t: TYPES.meteor, cr: 3, x: 0, z: 0, hx: 1, hz: 0 };

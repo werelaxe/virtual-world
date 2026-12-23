@@ -331,6 +331,12 @@ Alexander Column framed with the palace behind.
 - Vault: ≈ 17 m wide, ≈ 19 m to the crown [E, same photograph]; three rows of nineteen white coffers with ochre sides and a copper rosette in each,
   and along both edges a continuous band of arms in copper with a double eagle at the crown. In each wall of the
   passage a trophy stands in a square niche [S: photos].
+- The court and the second arch [E, same photographs; plan M]: both arches carry a white entablature over the court, its ochre frieze
+  with white shields on crossed spears every 4.3 m; in the corners over each arch a **leaning trophy** in copper (draped
+  cuirass, open helmet, shields, eagle standard, oak twigs) 4.3 m high. The second arch: crown 17.4 m, two bands of copper arms
+  with a row of ochre coffers between over the court, one band over the street, whose face is turned by 37°; between them a plain
+  ochre vault that bends with the street and walls without upper windows. A black two-faced **street clock** on an iron console
+  hangs on the left jamb of the street face, its dial ≈ 1.8 m across, at the height of the key.
 - **Chariot of Glory** on top: six horses abreast fanning outwards, the outer two led by foot soldiers in Roman
   armour with spears; in the chariot a winged Victory standing upright, a laurel wreath held out in the right hand,
   a standard with the double-headed eagle in the left, her wings folded down behind her to the rim of a drum-shaped
@@ -1910,19 +1916,20 @@ guidebook; without them the canals are anonymous.
 | `lomonosov-bridge` Мост Ломоносова (P2) | 59.92844, 30.33582, Fontanka | 62.9 × 16.1 m overall (bridge authority passport, fact-checked); Wikipedia and `street.md` §8.3 give 57.1 × 14.7 m; 3 spans | 1785–1787 | the last of the Fontanka's towered bridges: on each river pier a pair of open **granite pavilions with small domes** (four in all), joined in pairs by heavy hanging chains that once lifted the middle span. Four granite obelisks with lamps at the ends |
 | `egyptian-bridge` Египетский мост (P3) | 59.91691, 30.29726, Fontanka | 53.3 × 27.6 m, one span | bridge of 1954–1955; sculpture of 1826 by P. Sokolov | four black cast-iron **sphinxes** with gilded headdresses on granite pedestals at the corners, and iron obelisk lamp posts with six-sided lanterns |
 
-**The sphinxes of the Egyptian Bridge as built (wave 4, `beasts`).** Read off one photograph from the side (Wikimedia Commons,
-"Egyptian Bridge", the sphinx before its obelisk); its camera was fitted to the corners of the iron plate, taken as 2.9 m long:
+**The sphinxes of the Egyptian Bridge as built (wave 4, `beasts`).** Measured on five photographs of Wikimedia Commons at once: the
+sphinx before its obelisk at the bridge, and four of the pair on the Malaya Nevka, which was cast in the same mould (from both sides,
+from the front and from behind). Five cameras and 17 points of the figure were fitted together (2.3 to 4.6 pixels off in pictures
+960 wide); the iron plate, taken as 2.9 m long, gives the scale:
 
 | thing | as built | mark |
 |---|---|---|
-| size | 2.55 m from the heel to the toes; over the plate: the tip of the crest 2.17 m, the crown of the hood 1.7 m, the eyes 1.37 m, the chin 1.04 m, the back 0.68 m; the plate 2.9 × 1.1 × 0.06 m | [E], measured |
-| body | dull grey-green iron, smooth as a cast; a deep level trunk, a round shoulder with the edge of the blade as a half-moon behind it, an egg-shaped thigh with the knee drawn up to the flank, a long low paw on the plate | [E] |
-| face | a calm full oval, the nose in one line with the forehead, heavy lids without pupils, large ears free of the hood | [E] |
-| hood | plain iron, close behind the face, straight down to the shoulders, then a queue along the spine | [E] |
-| diadem | an iron band with gilded half-round drops and two lotus buds over the brow; its gilded border is flat over the brow between two corners and falls to the ears; over it a row of shells grows into a plume 0.55 m high, folded along a forward spine, its tip bent back | [E] |
-| lappets | from the diadem behind the ears to the breast, gilded bars with the iron showing between them, twice as wide at the end as at the ear | [E] |
+| size | 2.75 m from the rump to the toes; over the plate: the tip of the crest 2.0 m, the crown of the hood 1.57 m, the lips 1.12 m, the back 0.65 m; the plate 2.9 × 1.1 × 0.06 m | [E], measured |
+| body | dull grey-green iron, smooth as a cast; a deep level trunk, a round shoulder with the edge of the blade as a half-moon behind it, an egg-shaped thigh with a sharp edge before the flank, the foot drawn up under the belly, closed paws, the tail tucked under the rump | [E] |
+| face | a calm full oval, the nose in one line with the forehead, heavy lids without pupils, no smile, large ears before the hood | [E] |
+| hood | plain iron, one stiff cloth 0.68 m wide, half as wide again as the head; from a point on the back of the skull two flaps part over a tongue that runs out between the shoulder blades and ends in a cut edge; the flaps hang to the shoulders | [E] |
+| diadem | an iron band with gilded half-round drops and two lotus buds over the brow; its gilded border is flat over the brow between two corners and falls to the ears; over it a row of shells grows into a plume 0.5 m high; its tip bends **back** at the bridge and **forward** on the Malaya Nevka | [E] |
+| lappets | from beside the diadem down the front edge of the hood to the breast, 31 gilded bars with the iron showing between them, twice as wide at the breast as at the brow | [E] |
 | pedestal | three blocks of coarse pink-grey granite with black flecks one behind the other, open joints, no plinth, no cornice | [E] |
-| the front, the left side, the tail | not in the photograph: mirrored; the tail lies round the left haunch like the other lying beasts of the period | guess |
 
 | id | position [M] | facts | pedestal and pose |
 |---|---|---|---|
@@ -1940,7 +1947,7 @@ carved after photographs on Wikimedia Commons; the origin, the photographs and w
 | `mikhailovsky-lions` | cheek walls of the front stair, §3.15 | cast iron, 1824, the mark of the foundry on the plinth [S: photo] | white; they stand **along** the front facing each other, the forepaw nearer the square on a ball; two models, not a mirrored pair: the western one parts its lips, the eastern one grins and has turned its head to the square; 1.37 m high [E] |
 | `yelagin-lions` | western front of Yelagin Palace, terrace `173206736` [M] | casts of the same two models, 1822 [S: photo] | on low blocks at the foot of the stairs, the ball on the side of the stairs; terrace of grey limestone, white railing of crossed spears |
 | `yelagin-spit-lions` | the two nodes «Лев» at the western tip of Yelagin Island [M] | brought from the Stroganov dacha in the 1920s [S:W] | naive cousins of the Medici lions in white-painted stone, 2.08 m long [E], on pink granite: a flat mane of wavy locks, round eyes, ribs cut into the flank |
-| `malaya-nevka-sphinxes` | «Пристань со сфинксами», Kamenny Island [M] | trial casts for the Egyptian Bridge, 1820s, here since 1971 [S:W] | the sphinx of the bridge painted **fresh green**, plume, diadem and lappets dull gold; on pale grey granite, looking at the river |
+| `malaya-nevka-sphinxes` | «Пристань со сфинксами», Kamenny Island [M] | trial casts for the Egyptian Bridge, 1820s, here since 1971 [S:W] | the sphinx of the bridge painted **fresh green**, plume, diadem and lappets dull gold; on blocks of pale grey granite at the head of a landing paved with granite slabs, iron mooring rings beside them, looking at the river |
 | `stroganov-sphinxes` | court of the Stroganov Palace, the two nodes «Сфинкс» [M] | end of the 18th century, at the dacha pier until the 20th [S:W] | pink granite, 1.5 m long [E]: a low cap pleated to a fringe over the brow, two lappets like ladders, ears before the cloth, the tail round the outer haunch; on rough blocks of limestone |
 | `bezborodko-pier` | Sverdlovskaya Embankment, the four nodes «Сфинкс» [M] | terrace of the 1780s, sphinxes cut anew by A. Rotach's design, 1959–1960 [S:W] | grey granite with black flecks; the cap smooth, its edge a roll over the brow; short furrowed ends of the cloth on the breast |
 | `bezborodko-lions`, `bezborodko-lions-east` | Sverdlovskaya Embankment 40, the fence and its gates [M] | 29 lions, 1784 [S:W] | seated cast-iron lions 1.03 m high [E], 2.56 m apart, a chain of thick links from mouth to mouth, a plain iron fence behind; at both ends a gate between stone piers with vases |

@@ -41,6 +41,8 @@ import { drawUniforms, leafCarryExt, gapCutExt, createLeafMaterial, MAX_CARRIED,
 
 /** Slope from which a walker slides off a rising leaf, radians (about 12 degrees) [E]. */
 export const SLIDE_FROM = 0.21;
+/** A walker whose roadway rises by more than this in one frame (a jump of the clock) is set down on firm ground, metres. */
+const JUMP_RISE = 0.3;
 /** Foreign things on a leaf are carried by the shader within this distance of the camera, metres. */
 const CARRY_RANGE = 3000;
 /** Ground, collision, booms and lights are kept up to date within this distance of the camera, metres. */
@@ -92,19 +94,21 @@ function defineSettings(settings) {
 }
 
 /** A unit boom: 1 m long along +x from the hinge, red and white stripes. */
-function boomGeometry() {
-  const g = new BoxGeometry(1, 0.1, 0.07, 10, 1, 1);
+export function boomGeometry() {
+  // no shared vertices: the stripes meet in a hard edge instead of running into each other
+  const box = new BoxGeometry(1, 0.1, 0.07, 10, 1, 1);
+  const g = box.toNonIndexed();
+  box.dispose();
   g.translate(0.5, 0, 0);
   const pos = g.getAttribute('position');
   const col = new Float32Array(pos.count * 3);
-  // a face of the box is striped by the stripe its centre lies in: colour per vertex from x, flat per segment
-  const idx = g.getIndex();
+  // a triangle has the colour of the stripe its centre lies in
   const red = [0.55, 0.03, 0.03];
   const white = [0.8, 0.8, 0.78];
-  for (let t = 0; t < idx.count; t += 3) {
-    const cx = (pos.getX(idx.getX(t)) + pos.getX(idx.getX(t + 1)) + pos.getX(idx.getX(t + 2))) / 3;
+  for (let t = 0; t < pos.count; t += 3) {
+    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
     const c = Math.floor(Math.min(0.999, Math.max(0, cx)) * 10) % 2 === 0 ? red : white;
-    for (let k = 0; k < 3; k++) col.set(c, idx.getX(t + k) * 3);
+    for (let k = 0; k < 3; k++) col.set(c, (t + k) * 3);
   }
   g.setAttribute('color', new BufferAttribute(col, 3));
   return g;
@@ -156,10 +160,10 @@ export function clipRingToConvex(ring, clip) {
  * the tail behind the pivot as it goes down, or steps into the open pit, is set down there too.
  * @param {import('./draw.js').Leaf} leaf @param {number} angle radians
  * @param {{x: number, y: number, z: number}} pos his feet, world metres (changed)
- * @param {number} dt seconds @param {number} [curb]
+ * @param {number} dt seconds @param {number} [curb] @param {number} [before] angle of the leaf a frame ago
  * @returns {0|1|2} 0: not on the leaf, or riding it while it is gentle; 1: moved; 2: set down on the fixed deck
  */
-export function moveWalker(leaf, angle, pos, dt, curb = 0.15) {
+export function moveWalker(leaf, angle, pos, dt, curb = 0.15, before = angle) {
   if (!(angle > 0)) return 0;
   leafPlan(leaf, pos.x, pos.z, _pl);
   const c = _pl.c;
@@ -171,6 +175,14 @@ export function moveWalker(leaf, angle, pos, dt, curb = 0.15) {
     pos.y = leaf.py + leafRest(leaf, a, curb);
     return 2;
   };
+  if (angle > before) {
+    // the clock was moved, or runs fast: the roadway is gone from under him within one frame
+    const y0 = leafHeightAt(leaf, pos.x, pos.z, before, curb);
+    if (Number.isFinite(y0) && Math.abs(pos.y - y0) < 0.9) {
+      const y1 = leafHeightAt(leaf, pos.x, pos.z, angle, curb);
+      if (Number.isFinite(y1) ? y1 - y0 > JUMP_RISE : angle - before > 0.02) return setDown();
+    }
+  }
   if (_pl.a < 0.4 && leaf.tail > 0) {
     // the tail and the pit: gone from under the feet once it is lower than a step
     const h = pos.y - leaf.py;
@@ -265,6 +277,7 @@ export class DrawBridges {
           mesh: null,
           data: null,
           angle: -1,
+          before: -1,
           axis: new Vector3(-leaf.dz, 0, leaf.dx),
           up: false,
           walk: null,
@@ -521,6 +534,8 @@ export class DrawBridges {
     const w = this.ctx.world;
     if (w.roads && w.roads.material) this._carry(w.roads.material, false);
     if (w.wires && w.wires.batches) for (const b of w.wires.batches) if (b && b.material) this._carry(b.material, false);
+    // the mapped guard rails and fences on the decks (Blagoveshchensky: three rows of guard rail along the roadway)
+    if (w.barriers && w.barriers.root) for (const o of w.barriers.root.children) if (o.isInstancedMesh) this._carry(o.material, true);
     if (w.far && w.far.root && !this._farDone) {
       w.far.root.traverse((o) => {
         const m = o.isMesh ? o.material : null;
@@ -531,6 +546,23 @@ export class DrawBridges {
         }
       });
     }
+  }
+
+  /**
+   * Height of the deck at a point of a leaf as it lies when it is down, or null off the leaves and where the leaf is
+   * down anyway (`ctx.world.ground` has the deck then). For things that are set on the deck once, whatever the hour
+   * at which their tile happens to load: the ground of a raised leaf is up in the air, or the river bed.
+   * @param {number} x @param {number} z world @returns {number|null}
+   */
+  restAt(x, z) {
+    for (const st of this.leaves) {
+      if (!st.up) continue;
+      const leaf = st.leaf;
+      leafPlan(leaf, x, z, _pl);
+      if (_pl.a < -leaf.tail || _pl.a > leaf.len || Math.abs(_pl.c) > leaf.hw) continue;
+      return leaf.py + leafRest(leaf, _pl.a, this.curb);
+    }
+    return null;
   }
 
   /** Angle of a leaf now, radians (0 while down). @param {string} name @param {number} [k] */
@@ -583,6 +615,7 @@ export class DrawBridges {
         if (st.group.visible !== vis) st.group.visible = vis;
         if (vis) shown++;
         if (angle > 0) raised++;
+        st.before = st.angle < 0 ? angle : st.angle;
         if (angle !== st.angle) {
           const was = st.angle;
           st.angle = angle;
@@ -822,8 +855,10 @@ export class DrawBridges {
               }
             }
           }
-          const set = store._sets && store._sets.get(`g:${i}_${j}`);
-          if (set && set.segs) {
+          // the parapets of the ground and the mapped guard rails along the leaf (they turn with it in the picture)
+          for (const kind of ['g', 'barriers']) {
+            const set = store._sets && store._sets.get(`${kind}:${i}_${j}`);
+            if (!set || !set.segs) continue;
             const s = set.segs;
             for (let o = 0; o < s.length; o += 6) {
               leafPlan(leaf, set.ox + (s[o] + s[o + 2]) / 2, set.oz + (s[o + 1] + s[o + 3]) / 2, _pl);
@@ -839,6 +874,15 @@ export class DrawBridges {
     st.storeVersion = store.version;
   }
 
+  /** One small glowing sphere: instance `k` of the lights, bigger with the distance so that it stays a point. */
+  _light(k, cam, x, y, z, r, g, b) {
+    const s = 0.13 * Math.max(1, Math.min(8, Math.hypot(cam.x - x, cam.y - y, cam.z - z) / 80));
+    _m.makeScale(s, s, s);
+    _m.setPosition(x, y, z);
+    this.lights.setMatrixAt(k, _m);
+    this.lights.setColorAt(k, _c.setRGB(r, g, b));
+  }
+
   /** Booms and lights of the bridges near the camera. */
   _fixtures(cam, nearAny, lampsOn) {
     const booms = this.booms;
@@ -852,15 +896,6 @@ export class DrawBridges {
     let nb = 0;
     let nl = 0;
     const blink = Math.floor(this._time * 2) % 2;
-    const light = (x, y, z, r, g, b2) => {
-      const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z);
-      const s = 0.13 * Math.max(1, Math.min(8, d / 80));
-      _m.makeScale(s, s, s);
-      _m.setPosition(x, y, z);
-      lights.setMatrixAt(nl, _m);
-      lights.setColorAt(nl, _c.setRGB(r, g, b2));
-      nl++;
-    };
     for (const b of this.bridges) {
       if (b.dist >= NEAR_RANGE) continue;
       // angle of the booms from the horizontal
@@ -898,12 +933,12 @@ export class DrawBridges {
           booms.setMatrixAt(nb++, _m);
           if (bm.road) {
             // two red lamps on the head of the post, flashing in turn while the span is closed
-            for (const side of [-1, 1]) {
+            for (let side = -1; side <= 1; side += 2) {
               const on = b.closed && (side > 0 ? blink === 0 : blink === 1);
               const lx = hx - l.dz * 0.17 * side + l.dx * line.out * 0.16;
               const lz = hz + l.dx * 0.17 * side + l.dz * line.out * 0.16;
-              if (on) light(lx, line.y + 2.28, lz, 7, 0.25, 0.12);
-              else light(lx, line.y + 2.28, lz, 0.05, 0.004, 0.004);
+              if (on) this._light(nl++, cam, lx, line.y + 2.28, lz, 7, 0.25, 0.12);
+              else this._light(nl++, cam, lx, line.y + 2.28, lz, 0.05, 0.004, 0.004);
             }
           }
         }
@@ -919,18 +954,18 @@ export class DrawBridges {
           const tp = st.data.tips;
           for (let k = 0; k < tp.length; k += 3) {
             const a2 = tp[k] * cs2 - tp[k + 1] * sn2;
-            light(l.px + l.dx * a2 - l.dz * tp[k + 2], l.py + tp[k] * sn2 + tp[k + 1] * cs2, l.pz + l.dz * a2 + l.dx * tp[k + 2], 6, 0.2, 0.1);
+            this._light(nl++, cam, l.px + l.dx * a2 - l.dz * tp[k + 2], l.py + tp[k] * sn2 + tp[k + 1] * cs2, l.pz + l.dz * a2 + l.dx * tp[k + 2], 6, 0.2, 0.1);
           }
         }
         // lights for the ships on the pier, both faces: red, green while the span is fully open
         if (lampsOn > 0.3 || ang > 0) {
           const open = b.opening >= 1;
-          for (const side of [-1, 1]) {
+          for (let side = -1; side <= 1; side += 2) {
             const c = (l.hw + 0.55) * side;
             const x = l.px - l.dx * 0.6 - l.dz * c;
             const z = l.pz - l.dz * 0.6 + l.dx * c;
-            if (open) light(x, l.py - 1.3, z, 0.25, 5, 0.9);
-            else light(x, l.py - 1.3, z, 5, 0.2, 0.1);
+            if (open) this._light(nl++, cam, x, l.py - 1.3, z, 0.25, 5, 0.9);
+            else this._light(nl++, cam, x, l.py - 1.3, z, 5, 0.2, 0.1);
           }
         }
       }
@@ -953,7 +988,7 @@ export class DrawBridges {
     const pos = p.position;
     for (const st of this.leaves) {
       if (!st.up) continue;
-      const did = moveWalker(st.leaf, st.angle, pos, dt, this.curb);
+      const did = moveWalker(st.leaf, st.angle, pos, dt, this.curb, st.before);
       if (!did) continue;
       if (did === 2) {
         if (p.velocity) p.velocity.set(0, 0, 0);

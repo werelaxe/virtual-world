@@ -18,7 +18,7 @@
  */
 import { entProfile, notchedPanel, DEG } from '../../../../world/landmark/ext/palace-square/classic.js';
 import { PIER, PASSAGE_NICHE, STAFF, STAFF_BASE, TROPHY_PED, WARRIOR_PED } from '../chariots/layout.js';
-import { greekKey, lionMask } from '../chariots/ornament.js';
+import { greekKey } from '../chariots/ornament.js';
 
 /**
  * Plan and levels of the first arch, metres in the model frame. Height and span are sourced [S:W]; the levels between are measured
@@ -227,9 +227,8 @@ function firstArch(k, g, mat) {
   arcB.push([bc + A.span / 2, spring]);
   arcB[0][1] = arcB[arcB.length - 1][1] = A.ped;
   k.sweepV(g, { path: arcB, profile: g.near ? [[-0.05, -0.09], [0.12, -0.09], [0.12, 0.3], [0.16, 0.34], [0.16, 0.66], [0.24, 0.74], [0.24, 0.92], [0, 0.96]] : [[0, 0], [0.2, 0], [0.2, 0.9], [0, 0.9]], z: 0, caps: true });
-  if (g.near) for (let i = -2; i <= 2; i++) { g.push().at(bc + i * 4.2, A.ent + 0.95, 0.02); lionMask(g, 0.78); g.pop(); }
   k.box(g, { w: 1.1, h: 1.4, d: 0.4, x: bc, y: A.crown - 0.4, z: 0.2, open: 'k' });
-  k.sweep(g, { path: [[-A.x1, -0.6], [-A.x1, 0], [-A.x0, 0], [-A.x0, -0.6]], profile: entProfile(A.entH, 0.7, true), y: A.ent, caps: true });
+  courtEntablature(k, g, mat, bx0, bx1, bc, { arch: A.ent - 0.08, frieze: A.ent + 0.7, cor: A.ent + 1.56, top: attic0 });
   g.pop();
   g.pop();
 
@@ -297,22 +296,22 @@ function wreathFrieze(k, g, mat) {
   for (const y of [-0.04, h - 0.08]) k.box(g, { w: w + 0.5, h: 0.12, d: 0.14, y, z: 0.07, open: 'k' });
   const upright = g.part((q) => {
     k.box(q, { w: 0.36, h: h - 0.12, d: 0.1, y: 0.06, z: 0.05, open: 'kbt' });
-    for (const x of [-0.11, 0, 0.11]) k.box(q, { w: 0.055, h: h - 0.5, d: 0.05, x, y: 0.2, z: 0.12, open: 'k' });
+    for (const x of [-0.11, 0, 0.11]) k.box(q, { w: 0.055, h: h - 0.5, d: 0.05, x, y: 0.2, z: 0.12, open: 'kbt' });
     for (const y of [0.06, h - 0.26]) k.box(q, { w: 0.46, h: 0.1, d: 0.16, y, z: 0.08, open: 'k' });
   });
   const wreath = g.part((q) => {
     // the ring: laurel in two rows of leaves on a thick torus, bound below
     const ring = [], rad = [];
-    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; ring.push([Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0.13]); rad.push(i % 2 ? 0.155 : 0.125); }
-    k.tube(q, { path: ring, radii: rad, closed: true, segments: 5 });
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; ring.push([Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0.13]); rad.push(i % 2 ? 0.155 : 0.125); }
+    k.tube(q, { path: ring, radii: rad, closed: true, segments: 4 });
     k.box(q, { w: 0.16, h: 0.34, d: 0.32, y: -0.62, z: 0.14, open: 'k' });
     // a helmet hung in it by its crest, a bow with ends over it
-    k.ball(q, { rx: 0.17, ry: 0.16, rz: 0.15, y: 0.06, z: 0.1, segments: 8, rings: 4 });
+    k.ball(q, { rx: 0.17, ry: 0.16, rz: 0.15, y: 0.06, z: 0.1, segments: 7, rings: 3 });
     k.box(q, { w: 0.38, h: 0.05, d: 0.2, y: -0.06, z: 0.12, open: 'k' });
     k.tube(q, { path: [[0, 0.16, 0.24], [0, 0.34, 0.2], [0, 0.52, 0.12]], radii: [0.05, 0.08, 0.06], segments: 4 });
     for (const s of [-1, 1]) {
       k.tube(q, { path: [[0, 0.5, 0.12], [s * 0.2, 0.62, 0.14], [s * 0.36, 0.5, 0.14], [s * 0.3, 0.3, 0.1]], radii: [0.07, 0.09, 0.07, 0.03], segments: 4 });
-      k.ball(q, { rx: 0.07, ry: 0.14, rz: 0.05, x: s * 0.2, y: 0.24, z: 0.1, segments: 5, rings: 3 });
+      k.ball(q, { rx: 0.07, ry: 0.14, rz: 0.05, x: s * 0.2, y: 0.24, z: 0.1, segments: 4, rings: 2 });
     }
   });
   for (let i = 0; i <= n; i++) g.put(upright, -w / 2 + i * p, 0, 0);
@@ -335,8 +334,38 @@ function soffitBands(k, g, mat, spring, inset = 0) {
   g.ao(1);
 }
 
+/** The same three pieces as on the first arch for the bands of the second, which nobody sees from nearer than ten metres. */
+function lightArms(k, g) {
+  const shield = (q, sides, y, tilt) => {
+    q.push().at(0, y, 0.02).rotZ(tilt).scale(0.74, 1, 1).rotX(90);
+    k.lathe(q, { profile: [[0.56, 0], [0.52, 0.11], [0.42, 0.08], [0, 0.2]], segments: sides });
+    q.pop();
+  };
+  return [
+    (q) => {
+      for (const s of [-1, 1]) k.tube(q, { path: [[-s * 0.66, -0.74, 0.06], [s * 0.66, 0.74, 0.06]], r: 0.05, segments: 3 });
+      shield(q, 6, -0.16, 14);
+      shield(q, 10, 0.3, -20);
+    },
+    (q) => {
+      k.ball(q, { rx: 0.34, ry: 0.42, rz: 0.26, y: 0.05, z: 0.04, segments: 8, rings: 4 });
+      for (const s of [-1, 1]) {
+        k.ball(q, { rx: 0.16, ry: 0.13, rz: 0.15, x: s * 0.33, y: 0.33, z: 0.04, segments: 5, rings: 3 });
+        k.tube(q, { path: [[s * 0.2, -0.5, 0.04], [s * 0.52, -0.3, 0.1], [s * 0.7, 0.1, 0.05], [s * 0.6, 0.55, 0.09]], radii: [0.06, 0.15, 0.13, 0.04], segments: 4 });
+      }
+      for (let i = -1; i <= 1; i++) k.tube(q, { path: [[i * 0.17, -0.3, 0.14], [i * 0.22, -0.66, 0.08]], r: 0.09, segments: 4 });
+    },
+    (q) => {
+      for (const s of [-1, 1]) k.tube(q, { path: [[s * 0.12, -0.7, 0.07], [s * 0.56, 0.5, 0.09]], radii: [0.09, 0.14], segments: 5 });
+      k.ball(q, { rx: 0.26, ry: 0.28, rz: 0.24, y: 0.16, z: 0.08, segments: 8, rings: 4 });
+      k.tube(q, { path: [[0, -0.02, 0.32], [0, 0.34, 0.34], [0, 0.56, 0.18], [0, 0.6, 0.02]], radii: [0.05, 0.1, 0.12, 0.07], segments: 4 });
+      k.box(q, { w: 0.62, h: 0.08, d: 0.3, y: 0.0, z: 0.14, open: 'k' });
+    },
+  ].map((f) => g.part(f));
+}
+
 /**
- * The relief of the first arch, for somebody who stands before it or under it: the white arms in the frieze over the columns;
+ * The relief of both arches, for somebody who stands before it or under it: the white arms in the frieze over the columns;
  * the soffit of the vault with three rows of sunk ochre panels with copper rosettes, and arms in copper on the bands along both
  * edges with a double eagle at the crown. In the frame of the building; drawn by `general-staff-arms.js`, whose near level ends
  * sooner than that of the wings: from farther away the pattern of the vault says the same.
@@ -387,6 +416,13 @@ export function archRelief(k, g, mat) {
     k.ball(q, { rx: 0.24, ry: 0.3, rz: 0.12, y: 0.82, z: 0.26, segments: 10, rings: 5 });
     q.pop();
   });
+  // arms on a band of the second arch: smaller, meeting at the crown
+  for (const e of secondFaces(SECOND_RING)) {
+    const at = onSecond(g, e, CROWN2), n = 2 * Math.round((Math.PI * (e.len / 2 - JAMB)) / 3.0);
+    g.mat(mat.copper);
+    const few = lightArms(k, g);
+    for (const z of e.bands) for (let i = 0; i < n; i++) at(((i + 0.5) * 180) / n, z, 0.06, () => { if (i >= n / 2) g.rotZ(180); g.scale(0.92, 0.98, 0.8).put(few[(i < n / 2 ? i : n - 1 - i) % 3], 0, 0, 0); });
+  }
   const m = 20;
   for (const s of [-1, 1]) {
     for (let i = 0; i < m; i++) if (i !== m / 2 && i !== m / 2 - 1) on(((i + 0.5) * 180) / m, R - 0.03, () => { if (i >= m / 2) g.rotZ(180); g.put(pieces[(i < m / 2 ? i : m - 1 - i) % 3], (i >= m / 2 ? -1 : 1) * s * edge, 0, 0); });
@@ -407,6 +443,15 @@ export function archRelief(k, g, mat) {
     q.pop();
   });
   for (let i = 0; i < c; i++) for (const r of [-1, 0, 1]) on(((i + 0.5) * 180) / c, R - 0.03, () => g.put(coffer, r * 1.42, 0, 0));
+  const over = secondFaces(SECOND_RING)[0], at = onSecond(g, over, CROWN2);
+  const small = g.part((q) => {
+    q.mat({ ...mat.trim, aux: mat.coffers.aux });
+    k.sweepV(q, { path: [[-w / 2, -w / 2], [-w / 2, w / 2], [w / 2, w / 2], [w / 2, -w / 2]], closed: true, z: 0, profile: [[0.12, 0], [0.12, 0.09], [0, 0.11]] });
+    q.mat(mat.copper).push().at(0, 0, 0.02).rotX(90);
+    k.lathe(q, { profile: [[0.34, 0.01], [0.28, 0.09], [0.13, 0.05], [0, 0.15]], segments: 8 });
+    q.pop();
+  });
+  for (let i = 0; i < COFFERS; i++) at(((i + 0.5) * 180) / COFFERS, over.row, 0.07, () => g.put(small, 0, 0, 0));
 }
 
 /**
@@ -441,56 +486,181 @@ function secondFaces(ring) {
   }
   const front = edges.filter((e) => e.nz > 0.8).sort((p, q) => q.len - p.len)[0];
   const back = edges.filter((e) => e.nz < -0.4).sort((p, q) => q.len - p.len)[0];
-  return [front, back].filter(Boolean);
+  return [front, back].filter(Boolean).map((e, i) => ({ ...e, depth: i ? 1.6 : 3.2, bands: i ? [0.8] : [0.62, 2.58], row: i ? 0 : 1.6 }));
+}
+
+/** The second arch of the outline (OSM 102048766) in the frame of the building, for the relief that `general-staff-arms.js` draws on it. */
+export const SECOND_RING = [[9.614, -25.552], [9.447, -36.279], [11.353, -38.8], [-4.039, -50.552], [-6.434, -47.273], [-7.667, -41.816], [-7.419, -25.468]];
+
+/** `fn` in a frame on the soffit of the face `e` of the second arch: x runs along the passage, y along the arc, z towards its middle. */
+function onSecond(g, e, crown) {
+  const r = e.len / 2 - JAMB;
+  return (a, z, inset, fn) => {
+    g.push().at(e.a[0], 0, e.a[1]).rotY(Math.atan2(e.b[0] - e.a[0], e.b[1] - e.a[1]) / DEG - 90).at(e.len / 2, crown - r, -z).rotZ(a).at(r - inset, 0, 0).rotY(-90);
+    fn();
+    g.pop();
+  };
+}
+
+/** The white shield with a head on it, on crossed spears between leaves, of the ochre friezes over the court; `h` high, its middle at the origin. */
+function friezeShield(k, g, h) {
+  const s = h / 2;
+  return g.part((q) => {
+    for (const d of [1, -1]) {
+      k.tube(q, { path: [[-d * s * 1.5, -s * 0.8, 0.05], [d * s * 1.5, s * 0.8, 0.05]], r: s * 0.09, segments: 3 });
+      for (const e of [1, -1]) k.ball(q, { rx: s * 0.26, ry: s * 0.2, rz: 0.05, x: d * s * 1.42, y: e * s * 0.62, z: 0.06, segments: 5, rings: 2 });
+      k.ball(q, { rx: s * 0.4, ry: s * 0.3, rz: 0.06, x: d * s * 1.15, z: 0.05, segments: 5, rings: 2 });
+    }
+    q.push().rotX(90);
+    k.lathe(q, { profile: [[s * 0.92, 0], [s * 0.88, 0.12], [s * 0.7, 0.08], [0, 0.1]], segments: 12 });
+    q.pop();
+    k.ball(q, { rx: s * 0.42, ry: s * 0.5, rz: 0.12, z: 0.1, segments: 7, rings: 4 });
+    k.ball(q, { rx: s * 0.14, ry: s * 0.18, rz: 0.06, y: -s * 0.06, z: 0.21, segments: 4, rings: 2 });
+  });
+}
+
+/** Coffers in the row over the court of the second arch, and the crown of both its faces as it shows through the first [K]. */
+const COFFERS = 17, CROWN2 = 17.4;
+
+/** Levels over the second arch: the foot of its architrave (on the keystone), of the ochre frieze and of the cornice, its top. */
+const BRIDGE = { arch: 18.35, frieze: 19.08, cor: 19.85, top: CORNICE.cor };
+
+/**
+ * What both arches carry over the court between them: an architrave of three steps, an ochre frieze (the wall behind) with a
+ * shield on crossed spears every 4.3 m from the middle `mid`, a cornice on dentils and modillions. From `x0` to `x1` on z = 0.
+ */
+function courtEntablature(k, g, mat, x0, x1, mid, B) {
+  const path = [[x0, 0], [x1, 0]], h = B.top - B.cor, a = B.frieze - B.arch;
+  const band = (y, profile) => k.sweep(g, { path, caps: true, y, profile, crease: 40 });
+  g.mat(mat.trim);
+  if (!g.near) {
+    band(B.arch, [[0, 0], [0.12, 0], [0.22, a], [0, a]]);
+    band(B.cor, [[0, 0], [0.2, h * 0.4], [0.85, h * 0.5], [0.95, h], [0, h]]);
+    return;
+  }
+  band(B.arch, [[0, 0], [0.06, 0], [0.06, a * 0.3], [0.1, a * 0.31], [0.1, a * 0.62], [0.14, a * 0.63], [0.14, a * 0.84], [0.24, a * 0.93], [0.24, a], [0, a]]);
+  band(B.cor, [[0, 0], [0.07, 0.02], [0.12, 0.1], [0.12, 0.34], [0.24, 0.4], [0.24, 0.6], [0.86, 0.63], [0.86, 0.84], [1.0, 1.02], [1.0, h], [0, h]]);
+  const row = (pitch, box) => { const n = Math.floor((x1 - x0) / pitch); for (let i = 0; i < n; i++) k.box(g, { ...box, x: (x0 + x1) / 2 + (i - (n - 1) / 2) * pitch, open: 'kt' }); };
+  row(0.34, { w: 0.19, h: 0.17, d: 0.1, y: B.cor + 0.15, z: 0.17 });
+  row(0.7, { w: 0.34, h: 0.17, d: 0.5, y: B.cor + 0.46, z: 0.49 });
+  const piece = friezeShield(k, g, B.cor - B.frieze);
+  for (let i = -3; i <= 3; i++) if (Math.abs(i * 4.3) < Math.min(mid - x0, x1 - mid) - 0.8) g.put(piece, mid + i * 4.3, (B.frieze + B.cor) / 2, 0);
+}
+
+/**
+ * The street bends under the second arch: an ochre vault and two walls drawn from the inner edge of one face to that of the
+ * other, which is turned against it.
+ */
+function secondPassage(k, g, mat, ring, crown) {
+  const [F, B] = secondFaces(ring).map((e) => {
+    const dx = (e.b[0] - e.a[0]) / e.len, dz = (e.b[1] - e.a[1]) / e.len, r = e.len / 2 - JAMB;
+    return { r, spring: crown - r, dx, dz, at: (x) => [e.a[0] + dx * (e.len / 2 + x) - e.nx * e.depth, e.a[1] + dz * (e.len / 2 + x) - e.nz * e.depth] };
+  });
+  if (!B) return;
+  const n = g.seg(24, 12), pts = k.archPoints(2, 1, n), lit = { aux: mat.coffers.aux };
+  // the same point of both arcs: the far one runs the other way
+  const pair = (p) => [[F, 1], [B, -1]].map(([e, s]) => { const q = e.at(s * p[0] * e.r); return [q[0], e.spring + p[1] * e.r, q[1], -s * p[0] * e.dx, -p[1], -s * p[0] * e.dz]; });
+  g.push().mat({ ...mat.wall, ...lit });
+  for (let i = 0; i < n; i++) {
+    const [a, d] = pair(pts[i]), [b, c] = pair(pts[i + 1]), v = g.vert(...b, 0, 0);
+    g.vert(...a, 0, 0);
+    g.vert(...d, 0, 0);
+    g.vert(...c, 0, 0);
+    g.quadi(v, v + 1, v + 2, v + 3);
+  }
+  for (const s of [-1, 1]) {
+    const f = F.at(s * F.r), b = B.at(-s * B.r), [p, q, y, z] = s < 0 ? [b, f, B.spring, F.spring] : [f, b, F.spring, B.spring];
+    for (const [m, u0, u1] of [[mat.rustic, 0, 1.5], [mat.trim, 1.5, 0]]) {
+      const lo = (h) => (u0 ? h - u0 : 0), hi = (h) => h - u1;
+      g.mat(m).quad([p[0], lo(y), p[1]], [q[0], lo(z), q[1]], [q[0], hi(z), q[1]], [p[0], hi(y), p[1]]);
+    }
+  }
+  g.pop();
+}
+
+/**
+ * The street clock under the second arch: a black drum with a dial to either side on a tall iron console, on the jamb of the
+ * street face `e` that is on the left when one comes from the square; its middle as high as the band with the Greek key [K].
+ */
+function archClock(k, g, e, crown) {
+  if (!e) return;
+  const dx = (e.b[0] - e.a[0]) / e.len, r = e.len / 2 - JAMB, s = dx > 0 ? -1 : 1, R = 0.88, T = 0.27;
+  const iron = k.mat(k.KIND.metal, '#1D1F1F');
+  g.push().at(e.a[0], 0, e.a[1]).rotY(Math.atan2(e.b[0] - e.a[0], e.b[1] - e.a[1]) / DEG - 90).at(e.len / 2 + s * r, crown - r - 0.75, -0.8).mat(iron);
+  // the console, its thick end on the wall
+  const out = [[0, -0.86], [1.72, -0.86], [1.78, -1.2], [1.58, -1.3], [1.5, -1.72], [1.02, -1.98], [0.82, -2.4], [0.78, -3.0], [0.56, -3.55], [0.3, -3.7], [0, -3.4]].map(([x, y]) => [-s * x, y]);
+  k.extrude(g, { pts: g.near ? out : [out[0], out[1], out[5], out[10]], z0: -0.17, z1: 0.17 });
+  g.at(-s * 1.12, 0, 0);
+  g.push().rotX(90);
+  k.lathe(g, { profile: [[R * 1.05, -T], [R * 1.05, T]], segments: g.near ? 20 : 8 });
+  g.pop();
+  if (g.near) k.lathe(g, { profile: [[0.1, R], [0.05, R + 0.2], [0.1, R + 0.32], [0.03, R + 0.44], [0.08, R + 0.6], [0, R + 0.85]], segments: 6 });
+  for (const t of [0, 180]) {
+    g.push().rotY(t).at(0, 0, T - 0.03);
+    if (g.near) k.clock(g, { r: R, face: '#C9C6B2', ink: '#141311', numerals: 'roman' });
+    else g.mat(k.M.flat('#A5A28F')).push().rotX(90).lathe({ profile: [[R * 1.05, 0.03], [0, 0.03]], segments: 8 }).pop();
+    g.pop();
+  }
+  g.pop();
 }
 
 function secondArch(k, g, mat, ring) {
   const C = CORNICE;
-  // the crown and the springing as they show through the first arch on the photograph from the square
-  const crown = 17.4;
+  const crown = CROWN2;
   for (const e of secondFaces(ring)) {
     const deg = Math.atan2(e.b[0] - e.a[0], e.b[1] - e.a[1]) / DEG - 90;
     const span = e.len - 2 * JAMB, mid = e.len / 2;
     g.push().at(e.a[0], 0, e.a[1]).rotY(deg);
     if (g.far) {
       g.mat(mat.wall);
-      notchedPanel(k, g, 0, e.len, 0, C.par, [{ x: mid, w: span, top: crown }]);
+      notchedPanel(k, g, 0, e.len, 0, C.ent, [{ x: mid, w: span, top: crown }]);
+      g.quad([0, C.cor, 0.7], [e.len, C.cor, 0.7], [e.len, C.par, 0], [0, C.par, 0]);
+      g.mat(mat.trim).quad([0, C.ent, 0], [e.len, C.ent, 0], [e.len, C.cor, 0.7], [0, C.cor, 0.7]);
       g.pop();
       continue;
     }
     const spring = crown - span / 2;
     g.mat(mat.wall);
-    notchedPanel(k, g, 0, e.len, 0, C.ent + 0.1, [{ x: mid, w: span, top: crown }]);
-    // the same faces seen from under the bridge
-    g.push().rotY(180).at(-e.len, 0, 0);
+    notchedPanel(k, g, 0, e.len, 0, C.cor, [{ x: mid, w: span, top: crown }]);
+    courtEntablature(k, g, mat, 0, e.len, mid, BRIDGE);
+    // the parapet of the wings goes on over it
+    const over = (y, profile) => k.sweep(g, { path: [[0, 0], [e.len, 0]], caps: true, y, profile });
     g.mat(mat.wall);
-    notchedPanel(k, g, 0, e.len, 0, crown + 0.2, [{ x: e.len - mid, w: span, top: crown }]);
-    g.pop();
+    over(C.cor, [[0, 0], [0.02, 0], [0.02, 0.86], [-0.45, 0.86], [-0.45, 0]]);
+    g.mat(mat.trim);
+    over(C.par - 0.14, [[0.08, 0], [0.08, 0.14], [-0.5, 0.14], [-0.5, 0]]);
     g.mat(mat.trim);
     const arc = k.archPoints(span, span / 2, g.seg(20, 8)).map((p) => [mid + p[0], spring + p[1]]);
     k.sweepV(g, { path: arc, profile: [[0, 0], [0.2, 0], [0.2, 0.7], [0, 0.7]], z: 0, caps: true });
-    // the depth of the face: a white soffit with a dark band of copper, the piers under a socle with the Greek key
-    k.vault(g, { w: span, rise: span / 2, z0: 0, z1: -1.6, x: mid, y: spring, segments: g.near ? 20 : 10 });
-    g.push().mat(mat.copper);
-    k.vault(g, { w: span - 0.08, rise: span / 2 - 0.04, z0: -0.5, z1: -1.35, x: mid, y: spring, segments: g.near ? 20 : 10 });
-    g.pop();
+    // the depth of the face: a white soffit with a dark band of copper (two over the court, ochre coffers between), the piers
+    // under a socle with the Greek key
+    const D = e.depth, steps = g.near ? 20 : 10;
+    k.vault(g, { w: span, rise: span / 2, z0: 0, z1: -D, x: mid, y: spring, segments: steps });
+    g.push().mat(mat.copper).ao(g.near ? 0.55 : 1);
+    for (const z of e.bands) k.vault(g, { w: span - 0.08, rise: span / 2 - 0.04, z0: 0.42 - z, z1: -0.42 - z, x: mid, y: spring, segments: steps });
+    g.ao(1).pop();
     for (const s of [-1, 1]) {
       const x = mid + (s * (span + JAMB)) / 2;
       g.mat(mat.rustic);
-      k.box(g, { w: JAMB, h: spring - 1.5, d: 1.6, x, z: -0.8, open: 'bt' });
+      k.box(g, { w: JAMB, h: spring - 1.5, d: D, x, z: -D / 2, open: 'bt' });
       g.mat(mat.trim);
-      k.box(g, { w: JAMB + 0.1, h: 1.5, d: 1.7, x, y: spring - 1.5, z: -0.8, open: '' });
-      k.box(g, { w: JAMB + 0.3, h: 0.28, d: 1.9, x, y: spring - 0.28, z: -0.8, open: '' });
+      k.box(g, { w: JAMB + 0.1, h: 1.5, d: D + 0.1, x, y: spring - 1.5, z: -D / 2, open: '' });
+      k.box(g, { w: JAMB + 0.3, h: 0.28, d: D + 0.3, x, y: spring - 0.28, z: -D / 2, open: '' });
       if (g.near) { g.push().at(x, spring - 1.26, 0.06); greekKey(g, JAMB, 0.68, 2); g.pop(); }
     }
-    k.box(g, { w: 0.8, h: C.ent - crown + 0.1, d: 0.4, x: mid, y: crown - 0.05, z: 0.2, open: 'kt' });
+    k.box(g, { w: 0.8, h: BRIDGE.arch - crown + 0.05, d: 0.4, x: mid, y: crown - 0.05, z: 0.2, open: 'kt' });
     g.pop();
+    if (e.row && g.near) {
+      const on = onSecond(g, e, crown), c = COFFERS, w = 0.4;
+      g.push().mat(mat.wall).ao(0.6);
+      for (let i = 0; i < c; i++) on(((i + 0.5) * 180) / c, e.row, (span / 2) * (1 - Math.cos(Math.PI / 40)) + 0.03, () => g.quad([-w, -w, 0], [w, -w, 0], [w, w, 0], [-w, w, 0]));
+      g.ao(1).pop();
+    }
   }
   if (g.far) return;
-  // the coffered ceiling under the bridge and the roof over it
-  g.push().mat(mat.coffers);
-  g.face(ring.slice().reverse().map((p) => [p[0], crown, p[1]]), { concave: true });
-  g.mat(mat.roof);
+  secondPassage(k, g, mat, ring, crown);
+  archClock(k, g, secondFaces(ring)[1], crown);
+  g.push().mat(mat.roof);
   g.face(ring.map((p) => [p[0], C.par - 0.6, p[1]]), { concave: true });
   g.pop();
 }
@@ -510,9 +680,9 @@ export function archCollision(c, second) {
   c.box({ x: A.cx, z: STAFF_BASE.front - STAFF_BASE.d / 2, w: STAFF_BASE.top.w, d: STAFF_BASE.d, y0: A.attic, y1: A.attic + STAFF_BASE.low.h + STAFF_BASE.top.h });
   if (!second) return;
   c.floor(second.ring, CORNICE.par - 0.6);
-  // the piers of its two faces stand clear of the wings' walls
-  for (const e of secondFaces(second.ring)) for (const at of [0, e.len - JAMB]) {
-    const ux = (e.b[0] - e.a[0]) / e.len, uz = (e.b[1] - e.a[1]) / e.len, p = (s, t) => [e.a[0] + ux * (at + s) - e.nx * t, e.a[1] + uz * (at + s) - e.nz * t];
-    c.ring([p(0, 0), p(JAMB, 0), p(JAMB, 1.6), p(0, 1.6)], 0, 17);
-  }
+  // the walls of the passage under it stand clear of the wings, from a pier of one face to a pier of the other
+  const [F, B] = secondFaces(second.ring), p = (e, x) => [e.a[0] + ((e.b[0] - e.a[0]) / e.len) * x, e.a[1] + ((e.b[1] - e.a[1]) / e.len) * x];
+  if (!B) return;
+  c.ring([p(F, 0), p(F, JAMB), p(B, B.len - JAMB), p(B, B.len)], 0, 17);
+  c.ring([p(F, F.len - JAMB), p(F, F.len), p(B, 0), p(B, JAMB)], 0, 17);
 }

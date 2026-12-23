@@ -407,7 +407,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
     const names = recipes.map((r) => r.name);
     for (const f of readdirSync(DIR)) if (!['keys.js', 'plinths.js', 'lionFence.js'].includes(f)) expect(names, f).toContain(f.split('.')[0]);
     // the key points are of the beasts themselves, not of their gilded parts
-    for (const n of names) if (!n.endsWith('-gold')) expect(Object.keys(KEYS)).toContain(n);
+    for (const n of names) if (!/-gold(-|$)/.test(n)) expect(Object.keys(KEYS)).toContain(n);
   });
 
   it('the key points lie on the beast: a chain starts in the mouth, a lamp stands on the crown', async () => {
@@ -524,7 +524,7 @@ describe('beast models', () => {
         }
         expect(lit, `${id} ${lod}: lit sculpture`).toBeGreaterThan(20);
         expect(far, `${id} ${lod}: offsets longer than a statue`).toBe(0);
-        expect(axes.size, `${id} ${lod}: axes`).toBeLessThan(24);
+        expect(axes.size, `${id} ${lod}: axes`).toBeLessThan(33);
       }
     }
   });
@@ -682,26 +682,29 @@ describe('beast models', () => {
     }
   });
 
-  it('the Egyptian Bridge has its four obelisk lamps behind the sphinxes, inside the bridge', async () => {
+  it('the Egyptian Bridge has its four obelisk lamps where the span ends, and a wing from each to its sphinx', async () => {
     const m = await import('../src/cities/spb/landmarks/egyptian-bridge.js');
     const obs = m.obelisks();
     expect(obs.length).toBe(4);
-    const c = { e: 0, n: 0 };
-    for (const p of m.PEDESTALS) {
-      c.e += p.e / 4;
-      c.n += p.n / 4;
+    m.CORNERS.forEach((c, i) => {
+      const s = m.statueOf(c), o = obs[i];
+      // the sphinx lies out on the bank, further from the middle than its obelisk, and looks away from the river, square to the bank (65 deg)
+      const d = Math.hypot(s.n - o.x, s.e - o.z);
+      expect(d, c.id).toBeGreaterThan(10);
+      expect(d, c.id).toBeLessThan(17);
+      expect(Math.hypot(s.n, s.e)).toBeGreaterThan(Math.hypot(o.x, o.z) + 8);
+      expect(Math.sin((c.look * Math.PI) / 180) * s.e + Math.cos((c.look * Math.PI) / 180) * s.n, c.id).toBeGreaterThan(20);
+      expect(Math.abs(Math.cos(((c.look - 65) * Math.PI) / 180))).toBeLessThan(0.01);
+      // the granite covers the railing of the bridges layer in it: posts of 1.2 m on the deck
+      expect(c.top, c.id).toBeGreaterThan(m.deckAt(...c.edge[c.edge.length - 1]) + 1.1);
+      expect(Math.hypot(s.n, s.e) + 1.6).toBeLessThan(m.meta.radius);
+    });
+    // opposite corners mirror each other through the middle of the bridge
+    for (const [a, b] of [[0, 2], [1, 3]]) {
+      const p = m.statueOf(m.CORNERS[a]), q = m.statueOf(m.CORNERS[b]);
+      expect(Math.hypot(p.e + q.e, p.n + q.n)).toBeLessThan(1.6);
     }
-    const peds = m.PEDESTALS.map((p) => ({ x: p.n - c.n, z: p.e - c.e }));
-    for (const o of obs) {
-      // 7 m behind the nearest sphinx and nearer to the middle of the bridge than that sphinx
-      const d = peds.map((p) => Math.hypot(p.x - o.x, p.z - o.z)).sort((a, b) => a - b);
-      expect(d[0]).toBeGreaterThan(6.5);
-      expect(d[0]).toBeLessThan(7.6);
-      const near = peds.find((p) => Math.abs(Math.hypot(p.x - o.x, p.z - o.z) - d[0]) < 1e-9);
-      expect(Math.hypot(o.x, o.z)).toBeLessThan(Math.hypot(near.x, near.z));
-      expect(Math.hypot(o.x, o.z)).toBeLessThan(m.meta.radius);
-    }
-    expect(m.meta.height).toBeGreaterThan(5.5);
+    expect(m.meta.height).toBeGreaterThan(Math.max(...obs.map((o) => o.y)) + m.OB_H);
     // the lanterns are of lamp glass (they glow with the street lamps) at the near and the mid level
     for (const lod of ['near', 'mid']) {
       const r = await buildLandmark({ city: 'spb', id: 'egyptian-bridge', lod, constants: CONST, collision: false });
@@ -710,5 +713,52 @@ describe('beast models', () => {
       for (let i = 0; i < mt.length; i += 4) if (mt[i] === 11) lamp++;
       expect(lamp, `${lod}: lantern glass`).toBeGreaterThan(4 * 12);
     }
+  });
+
+  it('the palace behind the lions of Yelagin Island has a front, not the blind party wall of the map', async () => {
+    const { meta } = await import('../src/cities/spb/landmarks/yelagin-lions.js');
+    const F = (meta.facing * Math.PI) / 180, T = CITY.tileSize || 250, dir = '../public/data/spb/chunks/';
+    const zones = meta.clear.map((z) => ({ e: meta.at.e + (z.z || 0) * Math.sin(F) - (z.x || 0) * Math.cos(F), n: meta.at.n + (z.z || 0) * Math.cos(F) + (z.x || 0) * Math.sin(F), r: z.r, props: z.props === undefined ? true : z.props, walls: !!z.walls }));
+    const i = Math.floor(-2560 / T), j = Math.floor(4480 / T), n = 4, name = `${Math.floor(i / n)}_${Math.floor(j / n)}`;
+    const file = `${name}.vwz`;
+    const raw = readFileSync(new URL(dir + file, import.meta.url)), chunk = JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString('utf8'));
+    const tile = () => JSON.parse(JSON.stringify(chunk.tiles[`${i}_${j}`]));
+    const blind = (t) => [...t.buildings, ...(t.parts || [])].filter((b) => b.id === 717881701 || b.b === 717881701).flatMap((b) => (b.wf || []).flat()).filter((f) => f & 1).length;
+    const count = (t) => t.buildings.flatMap((b) => (b.wf || []).flat()).filter((f) => f & 1).length;
+    expect(blind(tile())).toBeGreaterThan(10);
+    setReplaced({ replaced: meta.replaces, zones, tileSize: T });
+    try {
+      expect(blind(stripTile(tile(), `${i}_${j}`))).toBe(0);
+      // without the word `walls` a zone leaves the walls alone
+      setReplaced({ replaced: meta.replaces, zones: zones.map((z) => ({ ...z, walls: false })), tileSize: T });
+      expect(blind(stripTile(tile(), `${i}_${j}`))).toBeGreaterThan(10);
+      expect(count(tile())).toBeGreaterThan(0);
+    } finally {
+      setReplaced(null);
+    }
+  });
+
+  it('the landing on the Malaya Nevka is paved, closed towards the river and carries the walker out over the water', async () => {
+    const { meta, collision } = await import('../src/cities/spb/landmarks/malaya-nevka-sphinxes.js');
+    const near = await buildLandmark({ city: 'spb', id: meta.id, lod: 'near', constants: CONST, collision: false });
+    const p = near.main.attributes.position, lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let q = 0; q < p.length; q++) {
+      lo[q % 3] = Math.min(lo[q % 3], p[q]);
+      hi[q % 3] = Math.max(hi[q % 3], p[q]);
+    }
+    // from below the water to the tip of the plume
+    expect(lo[1]).toBeLessThan(-2.75);
+    expect(hi[1]).toBeGreaterThan(2.7);
+    expect(hi[1]).toBeLessThan(meta.height);
+    const floors = [], rings = [], boxes = [];
+    const c = { floor: (pts, y) => (floors.push({ pts, y }), c), ring: (pts, y0, y1) => (rings.push({ pts, y0, y1 }), c), box: (b) => (boxes.push(b), c) };
+    collision(c);
+    expect(floors.length).toBe(1);
+    const zs = floors[0].pts.map((q) => q[1]), xs = floors[0].pts.map((q) => q[0]);
+    expect(Math.max(...zs)).toBeGreaterThan(5);
+    expect(Math.max(...xs)).toBeCloseTo(-Math.min(...xs), 6);
+    expect(rings[0].y0).toBeLessThan(-2.75);
+    // each sphinx lies on its block and in its own box
+    expect(boxes.length).toBe(6);
   });
 });

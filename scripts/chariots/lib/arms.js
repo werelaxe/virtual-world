@@ -1,6 +1,6 @@
 /** Trophies in clay: shields with their reliefs, helmets, the trunk of armour, laurel and oak, and the flying Glories of the spandrels. */
 import { V, M3, skirt, move, scale, add, carve, union, intersect, sphere, cone, torus, box, ellipsoid, limb, hash, lady, pinned, raised, soaring, wreath, laurel, TALL, smoothstep } from './lady.js';
-import { lathe } from './parts.js';
+import { lathe, standard } from './parts.js';
 import { strap } from '../../horse-tamers/lib/clay.js';
 
 const D = Math.PI / 180;
@@ -117,6 +117,73 @@ export function trophyB() {
   const dome = add(lathe([[2.26, 0.3], [2.34, 0.4], [2.46, 0.42], [2.66, 0.4], [2.9, 0.33], [3.12, 0.17], [3.2, 0.08]]), [[union(0.015, ...H), 0.015], [torus([0, 2.5, 0], 0.415, 0.03), 0.01], [torus([0, 2.35, 0], 0.4, 0.025), 0.01], ...Array.from({ length: 13 }, (_, i) => [rosette([Math.sin((i - 6) * 0.24) * 0.41, 2.425, Math.cos((i - 6) * 0.24) * 0.41], 0.04, 4), 0.003])]);
   parts.push(move(carve(dome, [[ellipsoid([0, 2.2, 0.05], [0.3, 0.2, 0.3]), 0.02]]), null, [0, 0, 0.02]), cone([0, 2.1, 0.05], [0, 2.4, 0.05], 0.17, 0.2));
   return union(0.008, ...parts);
+}
+/** An oak twig: three lobed leaves in a fan from `at` along `dir` in the plane of the wall, two acorns; `s` its length. */
+function oak(at, dir, s = 0.5, seed = 1) {
+  const u = V.norm(dir), list = [];
+  for (const [i, a] of [[0, -46], [1, 2], [2, 44]]) {
+    const w = V.norm(V.add(M3.apply(M3.rotZ(a + 14 * (hash(seed, i, 1) - 0.5)), u), [0, 0, 0.22 * hash(seed, i, 2)])), l = s * (i === 1 ? 1 : 0.78), q = V.norm(V.cross([0, 0, 1], w));
+    list.push(ellipsoid(V.mad(at, w, l * 0.5), [l * 0.11, l * 0.5, 0.032], M3.alongY(w, [0, 0, 1])), limb([[...V.add(at, [0, 0, 0.02]), 0.018], [...V.add(V.mad(at, w, l * 0.9), [0, 0, 0.03]), 0.01]]));
+    for (const [c, r] of [[0.3, 0.1], [0.52, 0.13], [0.74, 0.11]]) for (const e of [1, -1]) list.push(ellipsoid(V.add(V.mad(at, w, l * (c + 0.04 * e)), V.mul(q, e * l * 0.13)), [l * r, l * r * 0.85, 0.028]));
+  }
+  for (const e of [1, -1]) list.push(ellipsoid(V.add(V.mad(at, u, s * 0.24), [e * u[1] * 0.07, -e * u[0] * 0.07, 0.06]), [0.032, 0.045, 0.032]));
+  return union(0.012, ...list);
+}
+/**
+ * The leaning trophy over an arch, 4.2 m high and 3.6 m wide, for the side of the vault on its right: a trunk in a draped
+ * cuirass under an open helmet with an oak crest, round it a many-sided shield above, a round one below, a large one on the
+ * right, a sword, a standard with an eagle, a bundle of spears and quivers at the foot, twigs of oak between them. The wall is z = 0.
+ */
+export function trophyC() {
+  const lean = M3.rotZ(-20), foot = [-0.42, 1.31, 0.2], at = (x, y, z = 0) => V.add(M3.apply(lean, [x, y, z]), foot);
+  // the trunk, upright in its own frame: the skirt of straps, the belly, the breast
+  const BODY = [[-0.02, 0.46], [0.12, 0.45], [0.5, 0.39], [0.62, 0.41], [0.8, 0.43], [1.1, 0.46], [1.34, 0.48], [1.5, 0.42], [1.6, 0.27], [1.72, 0.19]];
+  let f = skirt(BODY.map(([y, r]) => [y, 0, 0, r, r * 0.7]), null, { hollow: 0.06, soft: 0.8, lid: 0.03 });
+  // a point on the front of the trunk
+  const on = (x, y, out = 0) => { let i = 0; while (i < BODY.length - 2 && BODY[i + 1][0] < y) i++; const [a, q] = BODY[i], [b, w] = BODY[i + 1], r = q + (w - q) * Math.min(1, Math.max(0, (y - a) / (b - a))), k = Math.min(0.985, Math.abs(x) / r); return [Math.sign(x) * k * r, y, 0.7 * r * Math.sqrt(1 - k * k) + out]; };
+  const L = [], A = (e) => L.push(e);
+  for (let i = -4; i <= 4; i++) { const a = i * 0.34, r = 0.43, z = Math.cos(a) * r * 0.72; A([box([Math.sin(a) * r, 0.24, z], [0.06, 0.25, 0.03], 0.014, M3.rotY(a / D)), 0.004]); A([ellipsoid([Math.sin(a) * (r + 0.03), 0.06, Math.cos(a) * (r + 0.03) * 0.72 + 0.01], [0.034, 0.045, 0.02], M3.rotY(a / D)), 0.004]); }
+  // the lower edge of the cuirass dips in the middle over the belly; a belt of cloth over it
+  for (const [y, r] of [[0.62, 0.028], [0.69, 0.018]]) A([limb(Array.from({ length: 33 }, (_, i) => { const t = i / 16 - 1; return [...on(0.42 * t, y - 0.13 * Math.max(0, 1 - (t / 0.55) ** 2) + 0.045 * Math.sin(t * 9)), r]; }), 64), 0.006]);
+  A([ellipsoid(on(0, 0.8, -0.05), [0.22, 0.16, 0.09]), 0.04]); A([ellipsoid(on(0, 0.79, 0.045), [0.028, 0.034, 0.02]), 0.008]);
+  for (const d of [1, -1]) A([ellipsoid(on(0.18 * d, 1.22, -0.03), [0.18, 0.13, 0.06], M3.rotZ(10 * d)), 0.05]);
+  // the mantle: from the shoulder on the right it falls in folds across the breast and tucks under the arm on the left
+  for (const [a, b, dip, r, x1] of [[1.5, 1.44, 0.05, 0.034, -0.4], [1.48, 1.3, 0.12, 0.044, -0.44], [1.45, 1.2, 0.2, 0.034, -0.45], [1.41, 1.02, 0.16, 0.052, -0.44], [1.37, 0.96, 0.26, 0.036, -0.4], [1.31, 0.82, 0.2, 0.046, -0.42]]) A([limb(Array.from({ length: 25 }, (_, j) => { const t = j / 24, x = 0.43 + (x1 - 0.43) * t, y = a + (b - a) * t - dip * Math.sin(Math.PI * t ** 0.8); return [...on(x, y, 0.004 + 0.022 * Math.sin(Math.PI * t)), r * (0.55 + 0.6 * Math.sin(Math.PI * Math.min(1, 0.1 + t * 0.85)))]; }), 48), 0.045]);
+  for (const [y, r] of [[1.56, 0.05], [1.49, 0.04]]) A([limb([-0.34, -0.2, 0, 0.2, 0.36].map((x, i) => [...on(x, y - 0.02 * Math.abs(i - 2), 0.02), r])), 0.02]);
+  f = add(f, L);
+  // the short sleeve on the right with its folds, the arm-hole on the left
+  const S = [[0.42, 1.42, 0.12], [0.6, 0.94, 0.22]], sl = add(cone(S[0], S[1], 0.13, 0.185), Array.from({ length: 5 }, (_, i) => { const a = -1.3 + i * 0.65, o = (r) => [Math.sin(a) * r, 0, Math.cos(a) * r]; return [limb([[...V.add(S[0], o(0.12)), 0.026], [...V.add(V.lerp(S[0], S[1], 0.5), o(0.155)), 0.036], [...V.add(S[1], o(0.17)), 0.044]]), 0.02]; }));
+  const parts = [move(union(0.02, f, carve(sl, [[ellipsoid(V.add(S[1], [0.03, -0.1, 0.02]), [0.13, 0.14, 0.13]), 0.02]])), lean, foot)];
+  // the post and the open helmet, a rolled brow, cheek pieces, a comb of oak
+  parts.push(cone(at(0, 1.5, 0.02), at(0.06, 2.3, 0.0), 0.2, 0.2));
+  const hf = M3.mul(M3.rotZ(-16), M3.mul(M3.rotX(8), M3.rotY(-10))), h = [0.2, 3.52, 0.24];
+  let dome = ellipsoid([0, 0.04, -0.02], [0.41, 0.46, 0.43]);
+  dome = carve(dome, [[ellipsoid([0, -0.36, 0.26], [0.27, 0.36, 0.42]), 0.02], [box([0, -0.62, 0], [0.6, 0.3, 0.6], 0.01), 0.02]]);
+  const H = [], arc = (y, r, t, k = 1) => limb(Array.from({ length: 25 }, (_, i) => { const a = (i / 12 - 1) * 1.75; return [Math.sin(a) * r, y - 0.13 * (1 - Math.cos(a)) * k, Math.cos(a) * r - 0.01, t]; }), 48);
+  H.push([arc(0.06, 0.43, 0.04), 0.015], [arc(0.14, 0.415, 0.022), 0.008], [arc(-0.01, 0.455, 0.026), 0.008]);
+  for (let i = -3; i <= 3; i++) { const a = i * 0.36; H.push([leaf([Math.sin(a) * 0.4, 0.19, Math.cos(a) * 0.4], [Math.sin(a) * -0.25, 1, -0.35], [Math.sin(a), 0.3, Math.cos(a)], 0.17, 0.05, 0.02), 0.006]); }
+  for (const d of [1, -1]) H.push([ellipsoid([0.35 * d, -0.25, 0.1], [0.06, 0.25, 0.17], M3.rotX(-14)), 0.02], [move(rosette([0, 0, 0], 0.075, 6), M3.rotY(66 * d), [0.4 * d, -0.06, 0.16]), 0.006], [limb(Array.from({ length: 13 }, (_, i) => { const a = i / 12 * 5.2, q = 0.15 - 0.009 * i; return [(0.4 + 0.012 * i) * d, 0.06 + Math.cos(a) * q, -0.12 + Math.sin(a) * q, 0.05 - 0.0015 * i]; }), 30), 0.02]);
+  H.push([limb([[0, 0.42, 0.2, 0.05], [0, 0.56, 0.04, 0.08], [0, 0.54, -0.16, 0.09], [0, 0.34, -0.34, 0.07]]), 0.03]);
+  parts.push(move(add(dome, H), hf, h), oak([0.24, 3.98, 0.26], [-0.12, 1, 0], 0.42, 3), oak([0.42, 3.92, 0.22], [0.55, 1, 0], 0.46, 5));
+  // the shields: many-sided above, round below, the large one on the right
+  parts.push(move(shield({ w: 0.98, h: 1.0, seed: 21 }), M3.mul(M3.rotZ(6), M3.mul(M3.rotY(-16), M3.rotX(-6))), [-0.84, 3.0, 0.2]));
+  parts.push(move(shield({ w: 0.88, h: 1.06, kind: 'oval', seed: 23 }), M3.mul(M3.rotZ(-8), M3.rotY(-20)), [-0.95, 2.1, 0.2]));
+  parts.push(move(shield({ w: 1.1, h: 1.3, seed: 25, dome: 0.08 }), M3.mul(M3.rotZ(-16), M3.mul(M3.rotY(16), M3.rotX(-4))), [0.72, 2.12, 0.24]));
+  // the sword
+  const p = [-0.87, 2.78, 0.34], q = [-0.78, 2.42, 0.38], e = [-0.5, 1.86, 0.36], u = V.norm(V.sub(q, p)), sd = V.norm(V.cross(u, [0, 0, 1]));
+  parts.push(union(0.01, sphere(p, 0.075), cone(p, q, 0.05, 0.045), ...[0.25, 0.5, 0.75].map((t) => torus(V.lerp(p, q, t), 0.048, 0.012, M3.alongY(u, [0, 0, 1]))), limb([[...V.mad(q, sd, -0.27), 0.05], [...q, 0.055], [...V.mad(q, sd, 0.27), 0.05]]), sphere(V.mad(q, sd, 0.29), 0.06), sphere(V.mad(q, sd, -0.29), 0.06)), box(V.lerp(q, e, 0.5), [0.075, 0.34, 0.03], 0.012, M3.alongY(V.norm(V.sub(q, e)), [0, 0, 1])));
+  // the standard
+  const st = standard({ up: [0.62, 0.8, 0.05], face: [0, 0, 1], below: 0.75, ring: [0.84, 0.13], tablet: [0.38, 0.42, 0.26], top: 0.8, bird: 0.78 });
+  parts.push(move(union(0.01, st.field, cone([0, 0.8, 0], [0, 1.3, 0], 0.03, 0.05)), st.R, [0.74, 2.7, 0.2]));
+  // at the foot: butts of spears fanned to the left, a quiver with bands, two points, a second quiver
+  for (const [a, b, c] of [[-1.13, 1.52, 0.055], [-1.04, 1.32, 0.06], [-0.93, 1.16, 0.062], [-0.8, 1.04, 0.06]]) { const k = [a, b, 0.1], o = [-0.45, 1.75, 0.16]; parts.push(cone(o, k, c * 0.8, c), torus(V.lerp(k, o, 0.12), c, 0.014, M3.alongY(V.norm(V.sub(k, o)), [0, 0, 1]))); }
+  const qa = [-0.42, 1.5, 0.2], qb = [-0.66, 0.52, 0.17], qu = V.norm(V.sub(qb, qa));
+  parts.push(cone(qa, V.lerp(qa, qb, 0.97), 0.15, 0.16), ...[[0.62, 0.028], [0.78, 0.034], [0.97, 0.03]].map(([t, r]) => torus(V.lerp(qa, qb, t), 0.165, r, M3.alongY(qu, [0, 0, 1]))), ...[-1, 0, 1].map((i) => cone(V.add(V.lerp(qa, qb, 0.5), [0.1 * i, 0, 0.12 - 0.03 * i * i]), V.add(V.lerp(qa, qb, 0.76), [0.1 * i, 0, 0.13 - 0.03 * i * i]), 0.028, 0.028)), cone(qb, V.mad(qb, qu, 0.26), 0.11, 0.05), sphere(V.mad(qb, qu, 0.27), 0.055));
+  parts.push(cone([-0.34, 1.4, 0.2], [-0.38, 0.42, 0.16], 0.06, 0.07), sphere([-0.38, 0.38, 0.16], 0.075), cone([-0.16, 1.4, 0.18], [-0.18, 0.8, 0.16], 0.1, 0.12), torus([-0.18, 0.82, 0.16], 0.12, 0.03), torus([-0.175, 0.94, 0.165], 0.115, 0.02));
+  // the oak
+  for (const [i, [x, y, a, b, s]] of [[-0.78, 3.42, -0.1, 1, 0.42], [-1.12, 3.22, -0.9, 0.55, 0.42], [-1.2, 2.72, -1, -0.12, 0.4], [-1.12, 1.84, -0.85, -0.6, 0.42], [1.2, 2.14, 0.9, 0.5, 0.4], [0.9, 1.62, 0.5, -0.85, 0.36], [1.12, 2.66, 0.9, 0.5, 0.4], [0.0, 0.86, 0.75, -0.55, 0.4], [-0.74, 0.8, -1, -0.1, 0.36], [-0.72, 0.42, -0.55, -0.7, 0.44], [-0.4, 0.38, 0.7, -0.7, 0.4]].entries()) parts.push(oak([x, y, 0.08], [a, b, 0], s, 31 + i));
+  const all = union(0.007, ...parts), b = all.b;
+  return intersect(all, box([(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, 0.95], [(b[3] - b[0]) / 2 + 0.1, (b[4] - b[1]) / 2 + 0.1, 0.97], 0.004), 0.004);
 }
 /**
  * A flying woman in high relief for a spandrel, facing to +x: `tilt` degrees her body leans forward, `yaw` how far she shows her profile,

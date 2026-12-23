@@ -307,7 +307,8 @@ export class Clay {
         continue;
       }
       const v = this.dist([{ m: { ...m, cut: false, k: 0, strands: 0, disp: null }, idx: e.idx }], c[0], c[1], c[2]);
-      if (v > reach) continue;
+      // (the distance of a free solid is right only near its surface: further out it may be told twice too far)
+      if ((m.type === 4 ? 0.4 * v : v) > reach) continue;
       k = own;
       out.push(e);
     }

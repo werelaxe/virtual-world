@@ -489,6 +489,7 @@ defineChunk(
 #include <vw_veg_common>
 uniform sampler2D uVegImpAtlas;
 uniform vec2 uVegImpGrid; // columns, rows of the atlas
+vec3 vegFacing; // which way the leaf of this pixel faces, off the round of the crown
 varying vec4 vVegA;
 varying vec4 vVegB;
 varying vec4 vVegC;
@@ -508,6 +509,7 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
   col = vec3(0.0);
   kind = 0.0;
   ao = 1.0;
+  vegFacing = vec3(0.0);
   float order = fract(l.g / max(l.r, 0.004) + vVegC.w * 0.27);
   if (l.r > 0.4 && order >= vVegC.x) {
     vec3 summer = vegSp(1, sp).rgb;
@@ -518,6 +520,8 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
     if (fract(order * 13.7) < aa.w * 0.45) col = vegSp(5, sp).rgb;
     ao = l.b / max(l.r, 0.004);
     kind = 2.0;
+    // the leaves of the full model face every way: against the sun some of them catch it, others are in shade
+    vegFacing = vec3(fract(order * 23.1), fract(order * 41.7), fract(order * 67.3)) - 0.5;
     return true;
   }
   vec4 w = mix(vegImpCell(2.0, uv), vegImpCell(3.0, uv), top);
@@ -573,7 +577,7 @@ export function createImpostorMaterial(shared, imp) {
           diffuseColor.rgb = vc * mix(0.45, 1.0, ao);
         }`,
       },
-      normal_fragment_begin: { after: 'normal *= faceDirection;' },
+      normal_fragment_begin: { after: 'normal = normalize(normal * faceDirection + vegFacing * 1.7 + vec3(0.0, 0.0, 1e-4));' },
     },
   });
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });

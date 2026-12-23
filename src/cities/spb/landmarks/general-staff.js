@@ -198,6 +198,8 @@ export function build(k, env) {
     : null;
 
   const entProf = entProfile(H.entH, 0.75, !g.near);
+  // under the vault of the second arch the walls of the wings have no upper windows: the vault would cut them
+  const vaulted = (e, x) => arch2 && inside([e.a[0] + e.dx * x - e.dz * 0.6, e.a[1] + e.dz * x + e.dx * 0.6], arch2.ring);
   const holesOf = (list, sz) => (g.near ? list.map((x) => ({ x, y: sz.sill, w: sz.w, h: sz.h, head: 'flat' })) : []);
 
   /* ------------------------------------------------------------------------------------------ one run */
@@ -230,7 +232,7 @@ export function build(k, env) {
       g.pop();
       return;
     }
-    const xs = B.list;
+    const xs = B.list, up = xs.filter((x) => !vaulted(e, x));
     // plinth, the rusticated base, the upper wall
     g.mat(mat.plinth);
     g.quad([0, 0, 0], [len, 0, 0], [len, H.plinth, 0], [0, H.plinth, 0]);
@@ -241,12 +243,13 @@ export function build(k, env) {
       g.mat(mat.rustic);
       k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.upper - H.plinth, holes: [...holesOf(xs, W.g), ...holesOf(xs, W.s)] });
       g.mat(mat.wall);
-      k.wallOpenings(g, { x0: 0, y0: H.upper, w: len, h: H.ent - H.upper, holes: [...holesOf(xs, W.m), ...holesOf(xs, W.t)] });
+      k.wallOpenings(g, { x0: 0, y0: H.upper, w: len, h: H.ent - H.upper, holes: [...holesOf(up, W.m), ...holesOf(up, W.t)] });
     }
     const set = win[cls === 'front' ? 'front' : cls === 'street' ? 'street' : 'court'];
     for (const x of xs) {
       g.put(set.g, x, W.g.sill, 0);
       g.put(set.s, x, W.s.sill, 0);
+      if (!up.includes(x)) continue;
       g.put(set.m, x, W.m.sill, 0);
       g.put(set.t, x, W.t.sill, 0);
     }

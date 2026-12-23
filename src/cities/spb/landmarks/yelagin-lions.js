@@ -86,6 +86,8 @@ export const meta = {
   nearTo: 95, // carved finer than a pixel further out (landmark/README.md §11)
   midTo: 480,
   clear: [
+    // (the map has the terrace as a house of 10 m, and so the front of the palace over it as a blind party wall)
+    { x: 0, z: -22, r: 22, props: false, walls: true },
     { x: 0, z: -7, r: 11, props: true }, ...[-1, 1].map((s) => ({ x: s * LION.x, z: 0, r: 2, props: ['artwork'] })),
     { x: 13, z: -10, r: 5, props: true }, { x: -14, z: -10, r: 5, props: true },
     ...SECTION.flatMap((r) => r.filter((_, i) => i % 3 === 1).map(([a, b]) => ({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, r: 3.2, props: true }))),

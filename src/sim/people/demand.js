@@ -371,7 +371,8 @@ export const SPB_STRETCHES = Object.freeze({
   nevskyFontankaX: 1534,
   nevskyVosstaniyaX: 2492,
   // the Griboyedov embankment between Nevsky (south end) and the Church of the Saviour (north end)
-  gribZ: [-480, -320], // world z range
+  // (world z = -north: the church stands at z -120, Kazansky Bridge at z 410)
+  gribZ: [-175, 420],
 });
 
 /**

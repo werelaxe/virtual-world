@@ -2,7 +2,7 @@
  * Faults found in the check of the street figures (src/sim/people/crowd.js, riders.js, scenes.js): nobody hangs in
  * the air on a raised draw span after the clock was set to the night in the menu, the figures of a scene go to the
  * doors nearest the player first, no two of them get the same place on a descent, nobody waits for a bridge on the
- * nights without raising. Skipped without the baked data (public/data/spb).
+ * nights without raising, the queues move up, the far specks walk. Skipped without the baked data (public/data/spb).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
@@ -12,6 +12,10 @@ import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK, PLACE } from '../src/sim/people/places.js';
+import { FEAT } from '../src/sim/people/model.js';
+import { KIND, LAYOUT, STRIDE, makeLook } from '../src/sim/people/look.js';
+import { rng } from '../src/core/rng.js';
+import { ZONE, streetZone } from '../src/sim/people/demand.js';
 import { ROLE } from '../src/sim/people/roles.js';
 import { Riders } from '../src/sim/people/riders.js';
 import { FarDots } from '../src/sim/people/fardots.js';
@@ -20,6 +24,29 @@ import { DRAW_SPANS, drawOpening } from '../src/world/bridges/schedule.js';
 const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');
 const text = (bytes) => (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8'));
+
+describe('who walks in the street', () => {
+  it('has no bald boys and no bald students', () => {
+    const w = { temp: 18, rain: 0, snow: 0, sun: 0.5, school: true };
+    const out = new Float32Array(STRIDE);
+    const HAIR = FEAT.HAIR_SHORT | FEAT.HAIR_LONG | FEAT.PONYTAIL | FEAT.HAIR_BUN;
+    let men = 0;
+    let bald = 0;
+    for (let k = 0; k < 600; k++) {
+      for (const kind of [KIND.CHILD, KIND.STUDENT, KIND.CADET, KIND.RESIDENT]) {
+        makeLook(rng('review-hair', kind, k), kind, w, out, 0, {});
+        const none = !(out[LAYOUT.FLAGS] & HAIR);
+        if (kind !== KIND.RESIDENT) expect(none).toBe(false);
+        else if (out[LAYOUT.FEM] < 0.5) {
+          men++;
+          if (none) bald++;
+        }
+      }
+    }
+    expect(bald).toBeGreaterThan(0);
+    expect(bald / men).toBeLessThan(0.2);
+  });
+});
 
 describe.skipIf(!have)('the street figures on the real city', () => {
   let nav;
@@ -116,6 +143,22 @@ describe.skipIf(!have)('the street figures on the real city', () => {
     }
   }, 240000);
 
+  it('fills the walk from Nevsky to the Saviour: 70 people per 100 m of the Griboyedov Canal in a July afternoon (life.md 6.2)', () => {
+    const at = (cls, x, z) => streetZone(cls, 'набережная канала Грибоедова', 1, x, z);
+    // the bank by the House of Books, by the Italian Bridge, before the church; not beyond Nevsky, not by Theatre Square
+    expect(at('residential', 612, 371)).toBe(ZONE.GRIB);
+    expect(at('residential', 654, 157)).toBe(ZONE.GRIB);
+    expect(at('pedestrian', 696, -47)).toBe(ZONE.GRIB);
+    expect(at('residential', 579, 458)).toBe(ZONE.EMB);
+    expect(at('residential', -600, 1400)).toBe(ZONE.EMB);
+    const w = make(655, -160, 15, 200);
+    w.run(3);
+    const c = w.crowd;
+    let n = 0;
+    for (let i = 0; i < c.cap; i++) if (c.mode[i] !== MODE.FREE && Math.hypot(c.x[i] - 655, c.z[i] - 160) < 50) n++;
+    expect(n).toBeGreaterThan(50);
+  }, 120000);
+
   it('stands the smokers at the bars nearest the player first (Rubinshteina, a Friday night)', () => {
     const w = make(1299, -556, 23.5, 170);
     w.run(1);
@@ -176,6 +219,44 @@ describe.skipIf(!have)('the street figures on the real city', () => {
     expect(far.shown).toBeGreaterThan(300);
     expect(walk).toBeGreaterThan(far.shown * 0.45);
     expect(off).toBeLessThan(walk * 0.03);
+  }, 120000);
+
+  it('moves the queue of the Hermitage up every 20-40 s, three in at the gate, nobody jumping', () => {
+    const w = make(20, 140, 12, 211);
+    w.run(2);
+    const c = w.crowd;
+    const line = () => {
+      const out = new Map();
+      for (let i = 0; i < c.cap; i++) if (c.mode[i] !== MODE.FREE && c.role[i] === ROLE.QUEUER) out.set(`${i}:${c.gen[i]}`, [c.x[i], c.z[i], c._fixedList[c.fixedId[i]].x, c._fixedList[c.fixedId[i]].z]);
+      return out;
+    };
+    const first = line();
+    expect(first.size).toBeGreaterThan(40);
+    let before = first;
+    let jump = 0;
+    for (let k = 0; k < 80; k++) {
+      w.run(1);
+      const now = line();
+      for (const [id, p] of now) if (before.has(id)) jump = Math.max(jump, Math.hypot(p[0] - before.get(id)[0], p[1] - before.get(id)[1]));
+      before = now;
+    }
+    // at a walking pace, not in jumps
+    expect(jump).toBeGreaterThan(0.5);
+    expect(jump).toBeLessThan(1.4);
+    let moved = 0;
+    let kept = 0;
+    for (const [id, p] of first) {
+      if (!before.has(id)) continue;
+      kept++;
+      if (Math.hypot(before.get(id)[0] - p[0], before.get(id)[1] - p[1]) > 1) moved++;
+    }
+    expect(kept).toBeGreaterThan(first.size * 0.75);
+    expect(kept).toBeLessThan(first.size);
+    expect(moved).toBeGreaterThan(kept * 0.8);
+    expect(before.size).toBeGreaterThan(first.size * 0.7);
+    // every one in its own place
+    const taken = new Set([...before.values()].map((p) => `${p[2]},${p[3]}`));
+    expect(taken.size).toBe(before.size);
   }, 120000);
 
   it('has nobody waiting for the bridge on the nights without raising (the May holidays)', () => {

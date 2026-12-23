@@ -300,7 +300,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     const r = rng.next();
     const [pl, pp, pb] = elderly ? [0.12, 0.16, 0.5] : child ? [0.5, 0.85, 0.92] : [0.42, 0.62, 0.76];
     flags |= r < pl ? FEAT.HAIR_LONG : r < pp ? FEAT.PONYTAIL : r < pb ? FEAT.HAIR_BUN : FEAT.HAIR_SHORT;
-  } else flags |= rng.chance(elderly ? 0.75 : 0.93) ? FEAT.HAIR_SHORT : 0; // bald men
+  } else flags |= rng.chance(elderly ? 0.75 : 0.93) || child || kind === KIND.STUDENT || kind === KIND.CADET ? FEAT.HAIR_SHORT : 0; // bald men, no bald boys
   if (!female && !child && rng.chance(elderly ? 0.2 : 0.14)) flags |= FEAT.BEARD;
   if (!child && rng.chance(elderly ? 0.5 : 0.12)) flags |= FEAT.GLASSES;
   if (!child && w.sun > 0.5 && summer && rng.chance(kind === KIND.TOURIST ? 0.35 : 0.2)) flags |= FEAT.GLASSES; // sunglasses

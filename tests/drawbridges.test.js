@@ -14,7 +14,7 @@ import {
 import { buildLeaf, barrierLines, lampStations, drawStyle, END_POST, PIT_WALL } from '../src/world/bridges/leaf.js';
 import { buildBridges, tableSpans } from '../src/world/bridges/build.js';
 import { wholeDeck, bridgeStyle } from '../src/world/bridges/types.js';
-import { DrawBridges, clipRingToConvex, moveWalker, SLIDE_FROM } from '../src/world/bridges/leaves.js';
+import { DrawBridges, boomGeometry, clipRingToConvex, moveWalker, SLIDE_FROM } from '../src/world/bridges/leaves.js';
 import { drawUniforms, leafCarryExt, gapCutExt, leafPointUniforms, LEAF_POINT_GLSL, MAX_CARRIED, MAX_GAPS } from '../src/world/bridges/leafShader.js';
 import { leaf as leafTask } from '../src/workers/tasks/drawbridge.js';
 import { deckProfile } from '../src/world/bridges.js';
@@ -671,6 +671,64 @@ describe('runtime helpers', () => {
       expect(moveWalker(l, LEAF_ANGLE, at(l.len / 2, WATER), 0.03, CURB)).toBe(0);
       expect(moveWalker(l, 0, at(1, l.py), 0.03, CURB)).toBe(0);
     }
+  });
+
+  it('sets the walker down on firm ground when the clock jumps over the rise', () => {
+    for (const l of allLeaves(CURB, WATER)) {
+      for (const [from, to] of [[0, LEAF_ANGLE], [0, 0.4], [0.1, LEAF_ANGLE]]) {
+        for (const a0 of [1, l.len / 2, l.len - 0.5]) {
+          const at = { x: l.px + l.dx * a0, y: 0, z: l.pz + l.dz * a0 };
+          at.y = leafHeightAt(l, at.x, at.z, from, CURB);
+          if (!Number.isFinite(at.y)) continue; // the raised free end has drawn in from there
+          const did = moveWalker(l, to, at, 1 / 60, CURB, from);
+          if (did === 2) expect(at.y).toBeCloseTo(l.py + leafRest(l, -l.tail - 1.4, CURB), 6);
+          else {
+            // close to the pivot the roadway rises by less than a step: he still stands on it
+            const y = leafHeightAt(l, at.x, at.z, to, CURB);
+            expect(Number.isFinite(y) && Math.abs(at.y - y) < 0.8, `${l.name} ${l.k} a=${a0} ${from}->${to}`).toBe(true);
+          }
+        }
+      }
+      // in real time nothing changes: he rides the first degrees; a swimmer under the leaf is let be
+      const ride = { x: l.px + l.dx * 8, y: l.py + leafRest(l, 8, CURB), z: l.pz + l.dz * 8 };
+      expect(moveWalker(l, 0.0004, ride, 1 / 60, CURB, 0)).toBe(0);
+      expect(moveWalker(l, LEAF_ANGLE, { x: ride.x, y: WATER, z: ride.z }, 1 / 60, CURB, 0)).toBe(0);
+    }
+  });
+
+  it('knows where the deck lies when a raised leaf is down again, for what is set on it once', () => {
+    const leaves = drawLeaves('Благовещенский мост', CURB, WATER);
+    const ask = (up, x, z) => DrawBridges.prototype.restAt.call({ leaves: leaves.map((leaf) => ({ leaf, up })), curb: CURB }, x, z);
+    for (const l of leaves) {
+      const x = l.px + l.dx * 12;
+      const z = l.pz + l.dz * 12;
+      expect(ask(true, x, z)).toBeCloseTo(l.py + leafRest(l, 12, CURB), 6);
+      expect(ask(false, x, z), 'down: the ground knows').toBe(null);
+      expect(ask(true, l.px - l.dx * 20, l.pz - l.dz * 20), 'the fixed deck').toBe(null);
+      expect(ask(true, x - l.dz * (l.hw + 1), z + l.dx * (l.hw + 1)), 'beside the bridge').toBe(null);
+    }
+  });
+
+  it('takes along the guard rails and fences that stand on a leaf', () => {
+    const carried = [];
+    const guard = { isInstancedMesh: true, material: { name: 'guard' } };
+    const self = { ctx: { world: { barriers: { root: { children: [guard, { material: { name: 'other' } }] } } } }, _carry: (m, inst) => carried.push([m.name, inst]), _farDone: true };
+    DrawBridges.prototype._adoptForeign.call(self);
+    expect(carried).toEqual([['guard', true]]);
+  });
+
+  it('paints the booms in hard red and white stripes', () => {
+    const g = boomGeometry();
+    const p = g.getAttribute('position');
+    const c = g.getAttribute('color');
+    expect(g.getIndex()).toBe(null);
+    const seen = new Set();
+    for (let t = 0; t < p.count; t += 3) {
+      const rgb = [0, 1, 2].map((k) => [c.getX(t + k), c.getY(t + k), c.getZ(t + k)].map((v) => v.toFixed(2)).join());
+      expect(new Set(rgb).size, 'one colour per triangle').toBe(1);
+      seen.add(rgb[0]);
+    }
+    expect(seen.size).toBe(2);
   });
 
   it('puts the lamps of a raised leaf out of the ground light map, and draws the map again', () => {

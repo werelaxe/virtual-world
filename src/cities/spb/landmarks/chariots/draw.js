@@ -21,7 +21,7 @@ export function drawFigures(g, env, list, fars, standIn = simple) {
 function simple(g, q) {
   if (/inner|middle|outer/.test(q.name)) g.horse({ h: 2.9, pose: { base: /staff/.test(q.name) ? 'walk' : 'prance' }, tail: true });
   else if (/car$/.test(q.name)) g.cyl({ r: 0.9, r2: 1.1, h: 2.6, y: 0.9, segments: 9 });
-  else if (/trophy|spray/.test(q.name)) g.trophy({ h: 3.5 });
+  else if (/trophy|spray|leaning/.test(q.name)) g.trophy({ h: 3.5 });
   else if (/spandrel|glory$|genius|victory/.test(q.name)) g.figure({ h: 3.4, pose: 'victory', robe: 'long', female: true, wings: true });
   else g.figure({ h: 3.4, pose: 'stand', robe: 'short', helmet: true });
 }

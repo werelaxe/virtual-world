@@ -7,16 +7,16 @@
 
 /** @type {Set<number>} */
 let replaced = new Set();
-/** Clear zones: `{ x, z, r2, props: boolean|string[], barriers: boolean }` in planar metres (x = east, z = north). */
+/** Clear zones: `{ e, n, r, props: boolean|string[], barriers: boolean, walls: boolean }` in planar metres (east, north). */
 let zones = [];
 let tileSize = 250;
 
 /**
- * @param {{replaced?: number[], zones?: {e: number, n: number, r: number, props?: boolean|string[], barriers?: boolean}[], tileSize?: number}} state
+ * @param {{replaced?: number[], zones?: {e: number, n: number, r: number, props?: boolean|string[], barriers?: boolean, walls?: boolean}[], tileSize?: number}} state
  */
 export function setReplaced(state) {
   replaced = new Set((state && state.replaced) || []);
-  zones = ((state && state.zones) || []).map((z) => ({ e: z.e, n: z.n, r: z.r, props: z.props, barriers: z.barriers }));
+  zones = ((state && state.zones) || []).map((z) => ({ e: z.e, n: z.n, r: z.r, props: z.props, barriers: z.barriers, walls: z.walls }));
   if (state && state.tileSize > 0) tileSize = state.tileSize;
 }
 
@@ -34,6 +34,25 @@ function inZone(e, n, what, kind) {
     if (dx * dx + dn * dn <= z.r * z.r) return true;
   }
   return false;
+}
+
+/**
+ * A blind party wall behind a model that is lower than the house of the map it replaces (the terrace of Yelagin Palace is mapped as a
+ * building of 10 m) is a front in truth: in a zone with `walls` the edges flagged PARTY (1) become STREET (2).
+ */
+function openWalls(list, ox, on) {
+  for (const b of list) {
+    if (!Array.isArray(b.wf) || !Array.isArray(b.p)) continue;
+    b.p.forEach((ring, r) => {
+      const wf = b.wf[r], n = ring.length >> 1;
+      if (wf && wf.some((f) => f & 1)) {
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, e = ox + (ring[2 * k] + ring[2 * j]) / 200, m = on + (ring[2 * k + 1] + ring[2 * j + 1]) / 200;
+          if (wf[k] & 1 && inZone(e, m, 'walls')) wf[k] = (wf[k] & ~1) | 2;
+        }
+      }
+    });
+  }
 }
 
 /**
@@ -62,6 +81,7 @@ export function stripTile(tile, key) {
       if (z.e + z.r >= ox - 60 && z.e - z.r <= ox + tileSize + 60 && z.n + z.r >= on - 60 && z.n - z.r <= on + tileSize + 60) near = true;
     }
     if (near) {
+      if (zones.some((z) => z.walls)) for (const list of [tile.buildings, tile.parts]) if (Array.isArray(list)) openWalls(list, ox, on);
       if (Array.isArray(tile.props)) {
         tile.props = tile.props.filter((p) => !(Number.isFinite(p.x) && inZone(ox + p.x / 100, on + p.y / 100, 'props', p.k)));
       }

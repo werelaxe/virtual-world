@@ -34,6 +34,7 @@ export const meta = {
   clear: [                           // optional: street furniture inside circles the model draws itself
     { x: 0, z: 0, r: 14, barriers: true, props: false },   // local centre, radius; barriers: all kinds
     { r: 17, props: ['lamp'] },                              // props: true (all) or a list of prop kinds
+    { x: 0, z: -16, r: 9, props: false, walls: true },       // walls: the neighbour's blind party walls become fronts (§6)
   ],
   flood: { color: '#FFF1DC', strength: 1.15 },              // optional night floodlight (life.md §10.2)
   studio: { detail: [0, 42.6, 0, 9, 28, 4] },               // optional close-up: target x, y, z, distance, az, el
@@ -425,8 +426,11 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   shallow furrows (`cleft` below 1) or lie closed (`web`). To cut a beast after a photograph, fit its camera first
   (the corners of a plate or a slab of known size, then points seen on both sides of the figure: they must meet), read the
   tables of the pose off the picture and lay the clay over it from the same camera: the first guess by eye had the head of
-  the Egyptian Bridge sphinx 0.2 m too high. A wide flat strip (a head-cloth) is one long piece
-  (`n: 1, smoothPts: false`): cut short, it swells at every joint. Where two photographs show the same statue from two
+  the Egyptian Bridge sphinx 0.2 m too high, and with one camera alone its hood stayed a third too narrow until four more pictures were
+  fitted with it. A wide flat strip (a head-cloth) is one long piece (`n: 1, smoothPts: false`): cut short, it swells at every joint.
+  A stiff cloth is a solid of its own, `C.field(lo, hi, f)` with `f` its signed distance, its outline from tables over the height (`HOOD` in
+  `sphinx.js`); run the tables on well inside what it melts into, or the blend ends in a step. Low steps on a wide even skin want triangles of
+  their own: `regions` in the recipe (boxes in units of the beast; they take what the head leaves). Where two photographs show the same statue from two
   sides, measure before carving: the sphinx of Amenhotep III had its eyes 0.3 m too high while it was carved by eye.
   `hollow(C, S)` in a recipe cuts into body and legs before the paws are laid down (the flank of that sphinx); set `flow: true`
   for a new beast, or the relief of the trunk steps 3 mm at every joint (the older recipes keep the step, so that they bake
@@ -479,7 +483,8 @@ and they stand in here until a file has arrived.
 - `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
 - Budgets: a rider and horse 116 000 to 120 000 triangles near (Nicholas I 76 000, because his pedestal takes 150 000; a virtue 17 500,
   the Thunder Stone 60 000), 7 000 to 8 000 mid, 640 far; a whole monument 159 000 to 298 000 near, 10 000 to 13 500 mid, under
-  1 700 far, 0.9 to 1.6 MB of files, 0.1 to 0.4 s of processor time. The free-standing ones name `nearTo` (78 to 90 m) and `midTo`
+  2 000 far, 0.9 to 1.5 MB of files, 0.1 to 0.5 s of processor time. Alexander III takes 1 800 mid: his level is the palace's and
+  begins some 300 m away, where he is 13 pixels tall. The free-standing ones name `nearTo` (78 to 90 m) and `midTo`
   (200 to 240 m, about forty times the height of the group: it is then 20 pixels tall) in `meta`.
 - Plain stone with `param: 2` is a boulder of coarse granite (crystals readable from across a square); rock is cut with flat
   facets and sharp edges (`groups/thunder-stone.js`), because smooth noise turns granite into dough.
@@ -562,7 +567,9 @@ at close range: give it the right silhouette and colours.
 `meta.replaces` lists OSM building ids; their parts (from the `.osm.json`) go too. They disappear from the
 near and mid tiles (the tile worker strips them in `tiles.loadChunk`) and from the far skyline (the far system
 asks `ctx.world.landmarks.isReplaced(id)`). `meta.clear` circles remove mapped lamps, benches, fences inside
-them that your model draws itself. The ground is never cut.
+them that your model draws itself. The ground is never cut. A model that is much lower than the house it replaces (a terrace mapped as a
+building) leaves its neighbour with a blind party wall: `{ x, z, r, props: false, walls: true }` turns the party walls inside the circle into
+fronts with windows (`yelagin-lions.js`).
 
 ## 7. Studio and city pictures
 

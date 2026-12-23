@@ -1,0 +1,14 @@
+{
+  "name": "staff-leaning",
+  "title": "Арка Главного штаба: арматура над аркой со стороны двора",
+  "source": "scripts/chariots/groups/staff.js, part trophyC (node scripts/chariots/bake.mjs staff-leaning)",
+  "height": 4.379,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 11000,
+    "lite": 5000,
+    "mid": 420,
+    "far": 64
+  }
+}

@@ -505,17 +505,29 @@ export function buildEmbankments(tile, opts) {
       const foot = new Array(n * 2);
       const drop = top - (waterLevel - 0.3);
       for (let k = 0; k < n; k++) {
-        const a = Math.max(0, k - 1);
+        // the bisector of the corner, stretched so that the bank is as steep beside a corner as elsewhere
+        const a = Math.max(1, k);
         const b = Math.min(n - 1, k + 1);
-        let dx = pts[2 * b] - pts[2 * a];
-        let dy = pts[2 * b + 1] - pts[2 * a + 1];
+        let ax = pts[2 * a] - pts[2 * a - 2];
+        let ay = pts[2 * a + 1] - pts[2 * a - 1];
+        const la = Math.hypot(ax, ay) || 1;
+        ax /= la;
+        ay /= la;
+        const lb = Math.hypot(pts[2 * b] - pts[2 * b - 2], pts[2 * b + 1] - pts[2 * b - 1]) || 1;
+        const bx = (pts[2 * b] - pts[2 * b - 2]) / lb;
+        const by = (pts[2 * b + 1] - pts[2 * b - 1]) / lb;
+        let dx = ax + bx;
+        let dy = ay + by;
         const l = Math.hypot(dx, dy) || 1;
         dx /= l;
         dy /= l;
+        let mitre = 1 / Math.max(0.65, dx * ax + dy * ay);
         const width = waterWidth(grid, polyKind, S, pts[2 * k], pts[2 * k + 1], dy, -dx);
         const w = Math.max(0.5, Math.min(SLOPE_MAX_WIDTH, drop * (s.sand ? 2.4 : SLOPE_RUN), width * 0.3));
-        foot[2 * k] = pts[2 * k] + dy * w;
-        foot[2 * k + 1] = pts[2 * k + 1] - dx * w;
+        // where the banks of a short piece would run into each other at its foot they stay narrow
+        if (ax * by - ay * bx < 0 && w * mitre * Math.abs(dx * ay - dy * ax) > 0.8 * Math.min(la, lb)) mitre = 1;
+        foot[2 * k] = pts[2 * k] + dy * w * mitre;
+        foot[2 * k + 1] = pts[2 * k + 1] - dx * w * mitre;
       }
       const lineIn = offsetLine(pts, -0.05);
       st.strip(lineIn, top + 0.01, foot, waterLevel - 0.3, 2, colS, kindS, rnd);

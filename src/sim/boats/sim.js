@@ -24,6 +24,7 @@ import { TYPES, WATER, waterClass, CANAL_LIVERIES, BOAT_NAMES, NAMES_METEOR, NAM
 import { Rng, hashFloat } from '../../core/rng.js';
 import { boatsPerKm, flotillaFactor, flotillaHours, occupancy, inSeason, meteorTimes, supFactor, CONVOYS, convoyTimes, hourFactor } from './schedule.js';
 import { drawOpening, drawSpan } from '../../world/bridges/schedule.js';
+import { wakeExtent, wakeLevel } from '../../world/water/wakeSpan.js';
 import { laneOf } from './links.js';
 
 /** What a boat is doing. */
@@ -48,6 +49,9 @@ const LONG_GATE = 150;
 const LOOK = 0.2;
 /** Circles of a claim at most. */
 const CIRCLES = 48;
+
+/** Points of the starboard side of a hull that may touch a pontoon: parts of half its length and of half its beam. */
+const SIDE = [-1, 0.92, -0.8, 1, 0, 1, 0.5, 1, 0.8, 0.72, 1, 0.12];
 
 const _p = { x: 0, z: 0, hx: 0, hz: 0 };
 const _a = { x: 0, z: 0, hx: 0, hz: 0 };
@@ -120,6 +124,8 @@ export class BoatSim {
     this._links(o.links || null);
     this._convoys = CONVOYS.filter((c) => o.lanes[c.lane]);
     this._bigLanes = ['convoy-up', 'convoy-down'].map((id) => o.lanes[id] && o.lanes[id].lane);
+    /** hours of the ships of each convoy, worked out once a day */
+    this._convoyDays = {};
     this.convoyNear = false;
     this._nevaLane = o.lanes.neva ? o.lanes.neva.lane : null;
     /** 1..0: how freely the river traffic spreads over the lane (the flotilla needs the room) */
@@ -564,6 +570,23 @@ export class BoatSim {
       hx /= l;
       hz /= l;
     }
+    const past = c && !c.raft ? b.lane.delta(c.s, b.s) : 1e9;
+    if (c && !c.raft && past > -c.reach && past < c.reachOut + h) {
+      // As it leaves, the bow goes out and the stern swings in: it is pushed off so far that its side clears the pontoon.
+      const e = c.landing.length / 2;
+      let off = 0;
+      for (let k = 0; k < SIDE.length; k += 2) {
+        const f = (SIDE[k] * b.t.length) / 2;
+        const w = (SIDE[k + 1] * b.t.beam) / 2;
+        const ex = x + hx * f - hz * w - c.x;
+        const ez = z + hz * f + hx * w - c.z;
+        const along = Math.abs(ex * c.hx + ez * c.hz);
+        if (along < e + 2) off = Math.max(off, (0.12 - (ex * c.hz - ez * c.hx)) * Math.min(1, (e + 2 - along) / 2));
+      }
+      off = Math.min(off, 1.5);
+      x += c.hz * off;
+      z -= c.hx * off;
+    }
     b.x = x;
     b.z = z;
     b.hx = hx;
@@ -933,7 +956,9 @@ export class BoatSim {
     if (c) {
       const to = L.delta(b.s, c.s);
       if (to > -0.5 && !c.done) stop = Math.min(stop, Math.max(0, to));
-      if (to < -c.reachOut) {
+      // (its stern is still on the way out from the berth when its middle is back on the lane: let go sooner and the
+      // hull turns by some degrees at once)
+      if (to < -c.reachOut - b.t.length * 0.3 - 0.5) {
         this._freeCall(b);
         if (this.rng.next() < 0.55) this._nextCall(b, false);
       }
@@ -1642,7 +1667,9 @@ export class BoatSim {
       if (!mark) continue;
       const v = cargo.speed[2] * 0.98;
       const h = q.hours > 12 ? q.hours - 24 : q.hours;
-      const times = convoyTimes(c, q.doy, this.seed);
+      const T = this._convoyDays[c.lane] || (this._convoyDays[c.lane] = { doy: -1, times: null });
+      if (T.doy !== q.doy) (T.doy = q.doy), (T.times = convoyTimes(c, q.doy, this.seed));
+      const times = T.times;
       if (!times.length || h < times[0] - 0.8 || h > times[times.length - 1] + 1.2) continue;
       // near enough to be seen? they are followed all along the river, so that none appears in the open
       if (!this._nearLane(L, q, Math.max(1600, q.radius * 1.3))) {
@@ -1799,6 +1826,8 @@ export class BoatSim {
     const height = W.heightAt;
     const add = W.addWake;
     const T = this.time;
+    // boats leave a wake where the wake texture is (water/wakeSpan.js), further out from the air than from the bank
+    const reach = wakeExtent(wakeLevel(q.eye ?? 5)) * 0.6;
     for (const b of this.boats) {
       const t = b.t;
       const yaw = Math.atan2(-b.hx, -b.hz);
@@ -1839,7 +1868,7 @@ export class BoatSim {
         // holding station: a slow drift about the place
         b.yaw += Math.sin(T * 0.021 + b.phase) * 0.05;
       }
-      if (add && d2 < WAKE_REACH * WAKE_REACH && b.v > 0.35 && b.way - b.wakeAt > clamp(b.v * 0.22, 2.2, 4) && !t.sup) {
+      if (add && d2 < reach * reach && b.v > 0.35 && b.way - b.wakeAt > clamp(b.v * 0.22, 2.2, 4) && !t.sup) {
         const gap = clamp(b.v * 0.22, 2.2, 4);
         b.wakeAt = b.way;
         const up = t.foils ? b.lift / t.foils : 0;
@@ -1858,12 +1887,6 @@ export class BoatSim {
 
 const _near = [];
 const _wake = { width: 0, speed: 0, strength: 0 };
-
-/**
- * Boats leave a wake within this distance of the player, metres: the wake texture (water/wakes.js) covers
- * 192 m each way and holds 600 puffs, and puffs of boats beyond it would only push out those in view.
- */
-const WAKE_REACH = 230;
 
 /** Where a hydrofoil keeps in the river, a part of the room to the right of the middle. */
 const RIGHT = 0.92;

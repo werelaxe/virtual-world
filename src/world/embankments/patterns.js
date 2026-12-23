@@ -511,6 +511,9 @@ export function postGeometry(type) {
     // one plain block: its granite skin, with the scars of the shell, is the landmark model's (anichkov-bridge.js); this is the core
     const { top, along, across } = PEDESTALS[type], q = 0.2;
     s.box(-along / 2 + q, along / 2 - q, 0, top - q, -across / 2 + q, across / 2 - q, G, KIND.PLAIN);
+  } else if (type === POST.PED_SPHINX) {
+    // the landmark model builds the corners of the Egyptian Bridge where they really are: a stone out of sight under the deck
+    s.box(-0.1, 0.1, -0.35, -0.2, -0.1, 0.1, G, KIND.PLAIN);
   } else if (PEDESTALS[type]) {
     // sculpture pedestals: plinth, die, cornice; the sculpture itself is the landmark builders' (anchors)
     const { top, along, across } = PEDESTALS[type];

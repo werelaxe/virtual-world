@@ -22,7 +22,7 @@ const FILES = [
   ...['strength', 'faith', 'wisdom', 'justice'].map((name) => ({ model: 'nicholas-monument', name, near: 19000, mid: 1100 })),
   { model: 'peter-castle-monument', name: 'rastrelli-peter', near: 121000, mid: 8600 },
   { model: 'alexander-nevsky-monument', name: 'nevsky', near: 121000, mid: 8600 },
-  { model: 'marble-palace', name: 'trubetskoy', near: 121000, mid: 8600 },
+  { model: 'marble-palace', name: 'trubetskoy', near: 121000, mid: 2200 },
 ];
 const MODELS = [...new Set(FILES.map((f) => f.model))];
 const load = (id) => import(`../src/cities/spb/landmarks/${id}.js`);

@@ -1,7 +1,7 @@
 /**
- * The griffins of Bank Bridge, the lions of Lion Bridge and the sphinxes of Egyptian Bridge
- * (src/cities/spb/landmarks/{bank,lion,egyptian}-bridge.js) sit on the pedestals that the bridges layer draws at
- * the corners of those bridges. The models cannot read the run-time anchors, so they carry their positions; this
+ * The griffins of Bank Bridge and the lions of Lion Bridge (src/cities/spb/landmarks/{bank,lion}-bridge.js) sit on the
+ * pedestals that the bridges layer draws at the corners of those bridges; the sphinxes of the Egyptian Bridge have corners of
+ * their own, on the outline of its deck. The models cannot read the run-time anchors, so they carry their positions; this
  * test rebuilds the bridge tiles from the bake as the city does, with the shore field of the water system (it moves the
  * ends of some decks by metres), and fails when a pedestal moves, so that the sculptures never float beside it.
  */
@@ -13,7 +13,7 @@ import { buildBridges } from '../src/world/bridges/build.js';
 import { shoreField } from '../src/world/water/field.js';
 import { PEDESTALS as BANK } from '../src/cities/spb/landmarks/bank-bridge.js';
 import { PEDESTALS as LION } from '../src/cities/spb/landmarks/lion-bridge.js';
-import { PEDESTALS as EGYPT } from '../src/cities/spb/landmarks/egyptian-bridge.js';
+import { CORNERS, DECK, OSM_STATUES, meta as EGYPT, statueOf } from '../src/cities/spb/landmarks/egyptian-bridge.js';
 import { sidesOf } from '../src/world/landmark/ext/south-west/chain-bridge.js';
 import { BRIDGE as LOMONOSOV, PAVILIONS, deckAt } from '../src/cities/spb/landmarks/lomonosov-bridge.js';
 import { PAVILION } from '../src/world/landmark/ext/south-west/tower-bridge.js';
@@ -128,7 +128,7 @@ function anchorsAround(peds, kind) {
 }
 
 describe('sculpture of the south-west chain bridges', () => {
-  for (const [name, peds, kind] of [['Bank Bridge griffins', BANK, 'griffin'], ['Lion Bridge lions', LION, 'lion'], ['Egyptian Bridge sphinxes', EGYPT, 'sphinx']]) {
+  for (const [name, peds, kind] of [['Bank Bridge griffins', BANK, 'griffin'], ['Lion Bridge lions', LION, 'lion']]) {
     it(`${name} stand on the pedestals of the bridges layer`, () => {
       const found = anchorsAround(peds, kind);
       for (const p of peds) {
@@ -140,6 +140,36 @@ describe('sculpture of the south-west chain bridges', () => {
       }
     });
   }
+
+  it('the corners of the Egyptian Bridge follow the outline of its deck, and the bridges layer sets no post there', () => {
+    const m = JSON.parse(readFileSync(`${ROOT}manifest.json`, 'utf8')), T = m.tileSize, cache = {}, verts = [];
+    const { e: e0, n: n0 } = EGYPT.at, i0 = Math.floor(e0 / T), j0 = Math.floor(n0 / T);
+    let seen = 0;
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      for (let j = j0 - 1; j <= j0 + 1; j++) {
+        const tile = loadTile(i, j, cache);
+        for (const b of (tile && tile.bridges) || []) {
+          if (b.n !== 'Египетский мост') continue;
+          seen++;
+          for (let q = 0; q < b.p[0].length; q += 2) verts.push([i * T + b.p[0][q] / 100 - e0, j * T + b.p[0][q + 1] / 100 - n0]);
+          // the axis and the camber by which the model finds the height of the deck
+          expect(b.L).toBeCloseTo(DECK.L, 1);
+          expect(b.rise).toBeCloseTo(DECK.rise, 2);
+          expect(b.ramp).toBeCloseTo(DECK.ramp, 2);
+        }
+        for (const q of (tile && tile.props) || []) {
+          if (q.k !== 'artwork' || q.n !== 'Сфинкс') continue;
+          const p = [i * T + q.x / 100 - e0, j * T + q.y / 100 - n0];
+          expect(Math.min(...OSM_STATUES.map((s) => Math.hypot(s[0] - p[0], s[1] - p[1])))).toBeLessThan(0.4);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    for (const c of CORNERS) for (const p of c.edge) expect(Math.min(...verts.map((v) => Math.hypot(v[0] - p[0], v[1] - p[1]))), `${c.id} ${p}`).toBeLessThan(0.05);
+    // the figures lie by their nodes, not at the ends of the deck
+    CORNERS.forEach((c, i) => expect(Math.hypot(statueOf(c).e - OSM_STATUES[i][0], statueOf(c).n - OSM_STATUES[i][1]), c.id).toBeLessThan(0.8));
+    expect(anchorsAround([{ e: e0, n: n0 }], 'sphinx')).toEqual([]);
+  });
 
   it('pairs the pedestals of each side of a chain bridge across the water', () => {
     for (const peds of [BANK, LION]) {

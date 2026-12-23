@@ -1,9 +1,9 @@
 /**
  * The sphinxes pressed in clay: the body of a lying lion (body.js), the face of human.js, and what each wears.
  *
- * - `empire*`: the four of Egyptian Bridge (P. Sokolov, 1826): a woman's bust, a plain hood that hangs close behind
- *   the face and ends in a queue on the back, an iron diadem with gilded buds and drops; gilded are its border, the crest
- *   of feathers and the bars of the two lappets.
+ * - `empire*`: the four of Egyptian Bridge (P. Sokolov, 1826) and the two of the Malaya Nevka: a woman's bust, a hood of one
+ *   stiff cloth, half as wide again as the head, whose two flaps part over a tongue on the spine, an iron diadem with gilded
+ *   buds and drops; gilded are its border, the crest of feathers and the bars of the two lappets.
  * - `pharaoh*`: the pair of Amenhotep III: the pleated nemes, the uraeus, the double crown, the stump of the beard.
  * - `dacha*`: the small granite sphinxes: the pair in the court of the Stroganov Palace (late 18th century) and the four of
  *   the pier of the Kushelev-Bezborodko dacha, cut after it in 1959-1960: short and stout, a big head in a cloth like a hood.
@@ -241,7 +241,7 @@ export function empireDress(C, S, H) {
   C.dent(p(0, 0.46, 0.415), [0.024 * u, 0.03 * u, 0.035 * u], -0.008 * u, { to: p(0, 0.27, 0.425) });
   // the edge of the shoulder blade, a half-moon that ends in a tongue, and on it the edge of the shoulder
   C.cloth(p(-0.45, 0.25, -0.12), p(0.45, 0.66, 0.42), u, (x, y, z) => {
-    const X = Math.abs(x) / u, Y = y / u, Z = z / u, e = 0.0045;
+    const X = Math.abs(x) / u, Y = y / u, Z = z / u, e = 0.007;
     const zi = BLADE.in(Y), side = smooth(0.09, 0.12, X) * smooth(0.42, 0.3, Z);
     return side * (0.011 * smooth(-e, e, Z - BLADE.out(Y)) * smooth(0.284, 0.292, Y) * smooth(e, -e, Z - zi) + 0.02 * smooth(-e, e, Z - zi) * smooth(0.25, 0.42, Y) * smooth(0.6, 0.56, Y));
   });
@@ -258,10 +258,10 @@ export function empireDress(C, S, H) {
   // the tongue: between the flaps it lies lower than they do, and from under them it runs out over the shoulders and the spine
   C.cloth(p(-0.3, 0.44, -0.29), p(0.3, 1.08, 0.23), 0.013 * u, (x, y, z) => {
     const X = Math.abs(x) / u, Y = y / u, Z = z / u, over = smooth(0.69, 0.75, Y);
-    return (1 - over) * Math.max(smooth(0.0045, -0.0045, X - HEM(Z)) * smooth(-0.259, -0.25, Z), smooth(0.645, 0.655, Y)) * smooth(0.46, 0.48, Y) * smooth(0.232, 0.2, Z) - 0.85 * over * smooth(0.004, -0.004, X - FLAP(Y)) * smooth(1.07, 1.05, Y);
+    return smooth(0.232, 0.2, Z) * ((1 - over) * Math.max(smooth(0.0045, -0.0045, X - HEM(Z)) * smooth(-0.259, -0.25, Z), smooth(0.645, 0.655, Y)) * smooth(0.46, 0.48, Y) - 0.85 * over * smooth(0.004, -0.004, X - FLAP(Y)) * smooth(1.07, 1.05, Y));
   });
   // the lower end of a flap hangs on over the shoulder, from its slanting edge to the lappet
-  C.field(p(-0.26, 0.535, 0.02), p(0.26, 0.8, 0.3), (x, y, z) => Math.max(end(x, y, z), z - FLAP_END.front(y / u) * u, FLAP(y / u) * u - Math.abs(x), y - 0.8 * u, 0.535 * u - y), { k: 0.006 * u });
+  C.field(p(-0.26, 0.535, 0.02), p(0.26, 0.8, 0.3), (x, y, z) => Math.max(end(x, y, z), z - FLAP_END.front(y / u) * u, FLAP(y / u) * u - Math.abs(x), y - 0.8 * u, 0.535 * u - y), { k: 0.002 * u });
   // between the neck and the lappets there is a dark gap
   for (const s of [-1, 1]) C.chain([p(s * 0.112, 0.87, 0.225), p(s * 0.113, 0.76, 0.23), p(s * 0.112, 0.67, 0.25)], [[0, 0.008 * u, 0.03 * u], [1, 0.015 * u, 0.04 * u], [2, 0.008 * u, 0.03 * u]], { x: [1, 0, 0], n: 5, k: 0.008 * u, cut: true });
   // the lappets lie on the front edge of the hood and run on down to the breast

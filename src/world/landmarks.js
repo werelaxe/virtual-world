@@ -1517,7 +1517,7 @@ export default {
         // local centre (x, z) to planar
         const lx = z.x || 0, lz = z.z || 0;
         const X = frame.x + lx * frame.cos + lz * frame.sin, Z = frame.z - lx * frame.sin + lz * frame.cos;
-        zones.push({ e: X, n: -Z, r: z.r || model.radius, props: z.props === undefined ? true : z.props, barriers: !!z.barriers });
+        zones.push({ e: X, n: -Z, r: z.r || model.radius, props: z.props === undefined ? true : z.props, barriers: !!z.barriers, walls: !!z.walls });
       }
     }
     if (!studioId) {

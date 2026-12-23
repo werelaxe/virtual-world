@@ -158,11 +158,17 @@ export class Scenes {
     this._glows = new Map();
     this._soundPos = { x: 0, y: 0, z: 0 };
     this._acts = [];
+    /** The queues in sight of the crowd (`_queues`) and when each moves up next. */
+    this._lines = [];
+    this._lineAt = new Map();
+    this._row = [];
     this._placesVersion = -1;
     /** The ledge a walk lane runs along (`_ledgeOf`), by lane. */
     this._ledge = new Map();
     /** The places of the descents laid out so far: x, z pairs by cells of 0.6 m (`_descentPlace`). */
     this._descTaken = new Map();
+    // where people sit on the parapets now, x and z: the bridge watchers stand beside them, not in them
+    this._parAt = [];
   }
 
   /* ------------------------------------------------------------------------------------ the ground */
@@ -365,6 +371,8 @@ export class Scenes {
     this.listN = 0;
     this.ghostN = 0;
     this._acts.length = 0;
+    this._lines.length = 0;
+    this._parAt.length = 0;
     const k = this.counts;
     for (const q in k) k[q] = 0;
     if (!c.places || this.share <= 0) {
@@ -884,9 +892,10 @@ export class Scenes {
       const yaw = yawOf(s.face[0], -s.face[1]) + (hashFloat('dove-y', s.id, c.day) - 0.5) * 0.8;
       const fx = Math.sin(yaw);
       const fz = -Math.cos(yaw);
-      // two or three birds: on the forearm, on the wrist, on the left shoulder
-      const birds = [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.2, 1.215, 0.3, { turn: 0.5 }), held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, -0.2, 1.475, 0.0, { turn: -0.4 })];
-      if (hashFloat('dove-3', s.id, c.day) < 0.6) birds.push(held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.19, 1.21, 0.46, { turn: -0.9 }));
+      // two or three birds: on the forearm, on the wrist, on the left shoulder. Their feet on the arm as it lies
+      // (top 1.195 to 1.205 up, 0.15 to 0.17 out, the shoulder 1.45), across it as birds perch, not in each other
+      const birds = [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.194, 0.27, { turn: 1.15 }), held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, -0.155, 1.446, 0.0, { turn: -0.4 })];
+      if (hashFloat('dove-3', s.id, c.day) < 0.6) birds.push(held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.16, 1.19, 0.42, { turn: -1.2 }));
       this._spot(`dove:${s.id}:${c.day}`, ROLE.DOVES, lay.x, lay.z, yaw, { hold: true, variant: 0, gear: birds });
       // a visitor with a dove on the arm, facing the friend who photographs
       const sl = Math.floor(this._min / 4);
@@ -897,7 +906,7 @@ export class Scenes {
       const pz = gz + fz * 2.6;
       if (!this._free(gx, gz) || !this._free(px, pz)) continue;
       const life = 70 + 110 * hashFloat('dove-l', s.id, sl);
-      this._spot(`dove:${s.id}:g:${sl}`, ROLE.DOVES, gx, gz, yaw, { hold: true, variant: 1, kind: KIND.TOURIST, life, gear: [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.2, 1.215, 0.34, { turn: 0.3 })] });
+      this._spot(`dove:${s.id}:g:${sl}`, ROLE.DOVES, gx, gz, yaw, { hold: true, variant: 1, kind: KIND.TOURIST, life, gear: [held(GEAR.SMALL, VARIANT.SMALL_DOVE, undefined, undefined, 0.158, 1.194, 0.32, { turn: 0.9 })] });
       this._spot(`dove:${s.id}:p:${sl}`, 0, px, pz, yaw + Math.PI, { photo: true, kind: KIND.TOURIST, life });
     }
   }
@@ -1024,7 +1033,7 @@ export class Scenes {
     const W = c.weather;
     const fig = c.demand.figures;
     const h = c.hour;
-    const run = (id, x, z, dx, dz, n01, hours, shut) => {
+    const run = (id, x, z, dx, dz, n01, hours, shut, door) => {
       if (h < hours[0] || h >= hours[1] || c.demand.weekday === shut) return;
       const lay = this._layout(`queue:${id}`, x, z, () => this._queueLayout(id, x, z, dx, dz, Math.min(110, n01[1])), 60);
       if (!lay) return;
@@ -1032,6 +1041,7 @@ export class Scenes {
       const wet = W.rain > 0.5 ? 0.6 : 1;
       const n = Math.min(lay.length / 3, Math.round(lerp(n01[0], n01[1], fig * 0.5 * (c.demand.weekend ? 1.3 : 1)) * peak * wet * this._dens * 0.6));
       for (let m = 0; m < n; m++) this._spot(`queue:${id}:${m}:${c.day}`, ROLE.QUEUER, lay[m * 3], lay[m * 3 + 1], lay[m * 3 + 2], { life: 1e9 });
+      this._lines.push({ id, key: `queue:${id}:`, day: c.day, n, dx, dz, door });
     };
     for (const s of this.sites.queues) {
       const x = s.at[0];
@@ -1049,9 +1059,72 @@ export class Scenes {
         if (!f) return;
         // out of the door and along the wall
         const sg = hashFloat('queue-side', t.key, k) < 0.5 ? 1 : -1;
-        run(`cafe:${t.key}:${k}`, f.x + f.nx * 1.0, f.z + f.nz * 1.0, -f.nz * sg, f.nx * sg, s.n, s.hours, -1);
+        run(`cafe:${t.key}:${k}`, f.x + f.nx * 1.0, f.z + f.nz * 1.0, -f.nz * sg, f.nx * sg, s.n, s.hours, -1, f);
       });
     }
+  }
+
+  /**
+   * The queues move up (life.md 6.5: 2-3 m every 20-40 s): called a few times a second, works when one is due.
+   */
+  shuffle() {
+    const now = this.c._time;
+    for (const l of this._lines) {
+      const at = this._lineAt.get(l.id);
+      const pause = 20 + 20 * hashFloat('queue-w', l.id, Math.floor(now));
+      if (at === undefined || at > now + 60) this._lineAt.set(l.id, now + pause * 0.4);
+      else if (now >= at) {
+        this._lineAt.set(l.id, now + pause);
+        this._moveUp(l);
+      }
+    }
+  }
+
+  /** Three go in at the head, the rest close the gaps one after another, passers-by join the end. */
+  _moveUp(l) {
+    const c = this.c;
+    const row = this._row;
+    row.length = 0;
+    let full = 0;
+    for (let m = 0; m < l.n; m++) {
+      const f = c.fixed.get(`${l.key}${m}:${l.day}`);
+      if (!f || !f.wanted) continue;
+      row.push(f);
+      if (f.agent >= 0) full++;
+    }
+    if (full < 4) return;
+    // where they go: the door of the cafe, or the first wall or gate before the head; at a kiosk nothing, they walk off
+    let tx = NaN;
+    let tz = NaN;
+    const head = row[0];
+    if (l.door) {
+      tx = l.door.x - l.door.nx * 0.3;
+      tz = l.door.z - l.door.nz * 0.3;
+    } else {
+      for (let d = 1; d <= 9 && !(tx === tx); d += 0.5) {
+        if (this._free(head.x - l.dx * d, head.z - l.dz * d)) continue;
+        tx = head.x - l.dx * d;
+        tz = head.z - l.dz * d;
+      }
+    }
+    // (a queue that nobody has joined for a while waits: it does not melt away before the eyes)
+    let serve = full > row.length * 0.75 ? 3 : 0;
+    let w = 0;
+    for (let m = 0; m < row.length; m++) {
+      const i = row[m].agent;
+      if (i < 0) continue;
+      if (serve > 0) {
+        serve--;
+        c.leavePlace(i, tx, tz);
+        continue;
+      }
+      const f = row[w++];
+      if (f === row[m]) continue;
+      row[m].agent = -1;
+      c.takePlace(i, f, 0.3 + w * 0.13);
+    }
+    for (let k = 0; k < 3 && w < row.length; k++, w++) if (!c.recruit(row[w], 14)) break;
+    row.length = 0;
   }
 
   /**
@@ -1310,6 +1383,7 @@ export class Scenes {
             const a = ledge ? (q - 1.5) * 0.95 + (hashFloat('parapet-a', id, m, q) - 0.5) * 0.25 : 0;
             const px = x + fx * (back - 0.24) - fz * a;
             const pz = z + fz * (back - 0.24) + fx * a;
+            this._parAt.push(px, pz);
             this._spot(`par:${id}:${m}:${sl >> 1}${q ? `:${q}` : ''}`, ROLE.SITTER, px, pz, yaw + Math.PI + (hashFloat('parapet-y', id, m, q) - 0.5) * 0.5, { hold: true, seatY: c._heightAt(x, z) + 1.0, kind: hashFloat('parapet-k', id, m, q) < 0.5 ? KIND.STUDENT : KIND.TOURIST });
           }
         }
@@ -1942,7 +2016,7 @@ export class Scenes {
             if (t >= 1) continue;
             const px = x + (x1 - x) * t - fx * row * 0.62;
             const pz = z + (z1 - z) * t - fz * row * 0.62;
-            if (row && !this._free(px, pz)) continue;
+            if (row ? !this._free(px, pz) : this._sitsAt(px, pz)) continue;
             // looking at the bridge, not straight over the water
             let look = yawOf(mx - px, mz - pz);
             let dy = look - yaw;
@@ -1955,6 +2029,13 @@ export class Scenes {
         }
       }
     }
+  }
+
+  /** Somebody sits on the parapet here (within a man's width). */
+  _sitsAt(x, z) {
+    const P = this._parAt;
+    for (let k = 0; k < P.length; k += 2) if (hyp(P[k] - x, P[k + 1] - z) < 0.65) return true;
+    return false;
   }
 
   /* ------------------------------------------------------------------------------------------ draw */

@@ -72,11 +72,11 @@ export const STAFF_ARMS = [
   { name: 'staff-trophy', at: [-8.5 - 0.62, PASSAGE_NICHE.y + 1.1, -5.475], yaw: 90, s: 0.9 },
   { name: 'staff-trophy', at: [8.5 + 0.62, PASSAGE_NICHE.y + 1.1, -5.475], yaw: -90, s: 0.9, mirror: true },
   // in the spandrels of the back, over the court between the two arches
-  { name: 'staff-spray', at: [9.1, 15.4, -10.95 - 0.22], yaw: 180, roll: 28, s: 1.05 },
-  { name: 'staff-spray', at: [-9.1, 15.4, -10.95 - 0.22], yaw: 180, roll: -28, s: 1.05, mirror: true },
+  { name: 'staff-leaning', at: [8.5, 16.0, -10.95], yaw: 180 },
+  { name: 'staff-leaning', at: [-8.5, 16.0, -10.95], yaw: 180, mirror: true },
   // and over the second arch, seen through the first one from the square
-  { name: 'staff-spray', at: [-7.0, 15.05, -31.97], roll: -30, s: 1.05 },
-  { name: 'staff-spray', at: [6.2, 15.05, -31.97], roll: 30, s: 1.05, mirror: true },
+  { name: 'staff-leaning', at: [-7.65, 14.55, -32.19], s: 0.94 },
+  { name: 'staff-leaning', at: [6.85, 14.55, -32.19], s: 0.94, mirror: true },
 ];
 
 /* ---------------------------------------------------------------------------------------- the Narva Gate */

@@ -16,6 +16,7 @@ import * as layout from '../src/cities/spb/landmarks/chariots/layout.js';
 import points from '../src/cities/spb/landmarks/chariots/sculpts/points.js';
 import { rings } from '../src/cities/spb/landmarks/chariots/draw.js';
 import * as staff from '../src/cities/spb/landmarks/general-staff.js';
+import { SECOND_RING } from '../src/cities/spb/landmarks/general-staff/arch.js';
 import * as staffChariot from '../src/cities/spb/landmarks/general-staff-chariot.js';
 import * as staffArms from '../src/cities/spb/landmarks/general-staff-arms.js';
 import * as gate from '../src/cities/spb/landmarks/narva-gate.js';
@@ -77,8 +78,8 @@ function check(g) {
 }
 
 describe('the baked figures', () => {
-  it('are 29, each its own: no two recipes share a source part', () => {
-    expect(NAMES.length).toBe(29);
+  it('are 30, each its own: no two recipes share a source part', () => {
+    expect(NAMES.length).toBe(30);
     const parts = NAMES.map((n) => JSON.parse(readFileSync(`${DIR}${n}.sculpt.json`, 'utf8')).source.replace(/ \(.*/, ''));
     expect(new Set(parts).size).toBe(NAMES.length);
   });
@@ -154,6 +155,12 @@ describe('the models', () => {
       for (const n of names) expect(NAMES).toContain(n);
     });
   }
+
+  it('the relief of the second arch of the General Staff lies on the arch of the map', async () => {
+    const ring = (await siteEnv(staff, 'near', null)).outline(102048766).ring;
+    expect(SECOND_RING.length).toBe(ring.length);
+    ring.forEach((p, i) => { for (const c of [0, 1]) expect(Math.abs(p[c] - SECOND_RING[i][c]), `corner ${i}`).toBeLessThan(0.02); });
+  });
 
   it('stand where their buildings are, through the pipeline of the game', async () => {
     const pairs = [[staffChariot, staff], [staffArms, staff], [gateGroup, gate], [gateStatues, gate], [apollo, theatre]];

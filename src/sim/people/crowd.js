@@ -2022,6 +2022,7 @@ export class Crowd {
     this._buildGrid();
     this._simulate(dt);
     if (this.dogs) this.dogs.update(dt);
+    if (this.scenes && this._frame % 15 === 0) this.scenes.shuffle();
     if (this._frame % 30 === 0) this._despawnSurplus();
     this._sound(dt);
   }
@@ -3140,8 +3141,105 @@ export class Crowd {
     }
   }
 
+  /**
+   * One of a queue whose place has moved on (scenes.js `_moveUp`): a few steps up to it, when the one before has
+   * started. @returns {boolean} walking
+   */
+  _toPlace(i, dt) {
+    const f = this._fixedList[this.fixedId[i]];
+    if (!f) return false;
+    const dx = f.x - this.x[i];
+    const dz = f.z - this.z[i];
+    const d = hyp(dx, dz);
+    if (d < 0.04 || (this.v[i] <= 0 && d < 0.3)) return false;
+    if (this.blocked[i] > 0) {
+      this.blocked[i] -= dt;
+      return false;
+    }
+    // not through the player
+    if (this._hasPlayer) {
+      const ax = this.px - this.x[i];
+      const az = this.pz - this.z[i];
+      if (ax * ax + az * az < 0.75 * 0.75 && ax * dx + az * dz > 0) return false;
+    }
+    this.v[i] = Math.min(this.v[i] + 1.4 * dt, 0.3 + d * 0.6, 1.2);
+    const s = Math.min(d, this.v[i] * dt);
+    this.hx[i] = dx / d;
+    this.hz[i] = dz / d;
+    this.x[i] += this.hx[i] * s;
+    this.z[i] += this.hz[i] * s;
+    this.y[i] = this._heightAt(this.x[i], this.z[i]);
+    if (d > 0.25) turnTo(this, i, Math.atan2(-dx, -dz), dt * 4);
+    return true;
+  }
+
+  /** Agent `i` leaves its place in a queue: in at the door (`tx`, `tz`), or off with the passers-by (NaN). */
+  leavePlace(i, tx, tz) {
+    const f = this._fixedList[this.fixedId[i]];
+    if (f && f.agent === i) f.agent = NONE;
+    this.fixedId[i] = NONE;
+    this.pin[i] = 0;
+    this.act[i] = 0;
+    this.role[i] = 0;
+    this.blocked[i] = 0;
+    this.arms[i] = this.armsWalk[i];
+    if (tx === tx) {
+      this.tx[i] = tx;
+      this.tz[i] = tz;
+      this.mode[i] = MODE.LEAVE;
+    } else this.timer[i] = 0;
+  }
+
+  /** Agent `i`, whose place this was not, takes the place `f` of a queue and walks up to it after `delay` seconds. */
+  takePlace(i, f, delay) {
+    f.agent = i;
+    this.fixedId[i] = f.id;
+    this.tyaw[i] = -f.yaw;
+    this.blocked[i] = delay;
+  }
+
+  /** Somebody who walks past the place `f` alone, within `r` metres, stops and joins the queue. */
+  recruit(f, r) {
+    let best = NONE;
+    let bd = r * r;
+    for (let i = 0; i < this.cap; i++) {
+      if (this.mode[i] !== MODE.WALK || this.leader[i] >= 0 || this.role[i] !== 0 || this.key1[i] >= 0 || this.cursors[i].onStep) continue;
+      const k = this.kind[i];
+      if (k !== KIND.TOURIST && k !== KIND.STUDENT && k !== KIND.RESIDENT) continue;
+      const dx = this.x[i] - f.x;
+      const dz = this.z[i] - f.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= bd) continue;
+      let led = false;
+      for (let j = 0; j < this.cap && !led; j++) led = this.mode[j] !== MODE.FREE && this.leader[j] === i && this.leaderGen[j] === this.gen[i];
+      if (led) continue;
+      best = i;
+      bd = d2;
+    }
+    if (best < 0) return false;
+    const i = best;
+    const occ = this.nav && this.nav.occupancy;
+    if (this.waitKey[i] >= 0 && occ) occ.crossWait(this.waitKey[i], -1);
+    this.waitKey[i] = NONE;
+    if (this.lane[i] >= 0) this.laneCnt[this.lane[i]]--;
+    this.lane[i] = NONE;
+    this.nudge[i] = this.shift[i] = this.squeezeT[i] = 0;
+    this.carNear[i] = this.carHold[i] = 0;
+    const res = applyRole(this.rec, i * STRIDE, f.role, reseed(this._lookRng, seedFrom('role', f.key)), { temp: this.weather.temp });
+    this.role[i] = f.role;
+    this.pin[i] = 1;
+    this.act[i] = res.act;
+    this.arms[i] = res.arms;
+    this.mode[i] = MODE.IDLE;
+    this.why[i] = f.type;
+    this.timer[i] = 1e9;
+    this.takePlace(i, f, 0);
+    return true;
+  }
+
   /** Sitting, waiting at a stop, standing on a square: until the time runs out, then walk off. */
   _still(i, dt) {
+    if (this.role[i] === ROLE.QUEUER && this.fixedId[i] >= 0 && this._toPlace(i, dt)) return;
     this.v[i] = 0;
     turnTo(this, i, this.tyaw[i], dt * 2);
     this.timer[i] -= dt;
