@@ -203,7 +203,8 @@ bool hedgeSurface(out vec3 col) {
   vec3 dark = lilac ? vec3(0.035, 0.085, 0.024) : (trellis ? vec3(0.036, 0.092, 0.02) : vec3(0.055, 0.135, 0.026));
   vec3 light = lilac ? vec3(0.08, 0.17, 0.045) : (trellis ? vec3(0.112, 0.225, 0.04) : vec3(0.135, 0.29, 0.05));
   vec3 autumn = mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n2);
-  vec3 twig = vec3(0.085, 0.07, 0.058);
+  // bare lime shoots: grey-brown, the youngest reddish
+  vec3 twig = mix(vec3(0.15, 0.125, 0.105), vec3(0.17, 0.105, 0.075), n2);
 
   // snow lies on the top and, on the rounded shoulder of a high wall, hangs over the edge in a ragged lip
   float snow = uHedgeSeason.w * smoothstep(0.3, 0.8, vHedgeN.y);
@@ -218,7 +219,9 @@ bool hedgeSurface(out vec3 col) {
   // from afar: the tone of the leaves and of the shade between them
   float tone = clamp(0.32 + 0.3 * top + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.6, 0.0, 1.0);
   vec3 farLeaf = mix(mix(dark, light, tone), autumn, turned) * (0.5 + 0.6 * lump) * (0.62 + 0.5 * n3);
-  vec3 farTwig = twig * (0.4 + 0.7 * n3) * (0.75 + 0.4 * n1);
+  vec3 farTwig = twig * (0.34 + 0.6 * n3) * (0.75 + 0.4 * n1);
+  // what the snow leaves in the twigs of a bare wall
+  farTwig = mix(farTwig, vec3(0.8, 0.83, 0.88), uHedgeSeason.w * 0.09 * smoothstep(0.35, 0.65, n3));
   vec3 farCol = mix(farTwig, farLeaf, full);
   bool farGap = !trellis && leaves < 0.5 && n3 < 0.3 && n1 < 0.5;
   if (close > 0.0) {
@@ -228,7 +231,20 @@ bool hedgeSurface(out vec3 col) {
       c *= leaf.z * (0.62 + 0.62 * lump) * 1.12;
       hedgeRough = 0.72;
     } else if (hit > 0.25) c = twig * (0.55 + 0.7 * leaf.z);
-    else c = mix(vec3(0.02, 0.017, 0.013), dark * 0.3, full);
+    else {
+      // between the shoots of the face: in winter those behind them, deeper and dimmer, and the light through them
+      vec3 deep = vec3(0.034, 0.029, 0.025) * (0.7 + 0.6 * n1);
+      if (full < 0.6) {
+        float nd = max(dot(V, N), 0.3);
+        vec2 behind = uv - vec2(dot(V, T), dot(V, B)) / nd * 0.07 + 3.7;
+        vec4 l2;
+        if (lwLeaves(behind, cell * 0.8, 0.0, 0.95, l2) > 0.25) deep = twig * (0.28 + 0.4 * l2.z);
+        else if (lwLeaves(behind * 1.13 + 5.1, cell * 0.7, 0.0, 0.95, l2) > 0.25) deep = twig * (0.18 + 0.22 * l2.z);
+      }
+      c = mix(deep, dark * 0.3, full);
+    }
+    // a little snow caught where the shoots cross
+    if (full < 0.6 && hit > 0.25) c = mix(c, vec3(0.8, 0.83, 0.88), uHedgeSeason.w * step(0.86, leaf.w + 0.3 * (n1 - 0.5)));
     // the top of the wall ends in leaves, not in an edge (the back of the far face behind a gap is not drawn)
     float edge = trellis ? 2.65 - 0.09 : 1e3;
     if (close > 0.5 && !roof && hit < 0.25 && snow < 0.5 && vHedge.y > edge - 0.05 * n2) return false;
@@ -274,6 +290,10 @@ bool hedgeSurface(out vec3 col) {
     vec2 e = (fract(lp / mesh + 0.5) - 0.5) * mesh / 0.0125;
     vec2 bev = smoothstep(vec2(0.45), vec2(1.0), abs(e)) * sign(e) * (1.0 - veil) * (1.0 - smoothstep(0.003, 0.012, fw));
     vec3 wn = m.x > m.y ? N - T * bev.x * 0.7 : N - B * bev.y * 0.7;
+    // snow lies along the level laths and the rail
+    float ly = (fract(lp.y / mesh + 0.5) - 0.5) * mesh;
+    float ledge = max(m.y * below * smoothstep(0.001, 0.008, ly + fw * 0.5), rail * smoothstep(0.008, 0.02, lp.y - 2.2 + fw * 0.5));
+    paint = mix(paint, vec3(0.8, 0.83, 0.88), uHedgeSeason.w * ledge * smoothstep(0.35, 0.55, vwNoise2(uv * vec2(2.3, 5.0) + 11.0) + 0.12) * (1.0 - 0.6 * veil));
     col = mix(col, paint, wood);
     hedgeNrm = normalize(mix(hedgeNrm, wn, wood));
     hedgeRough = mix(hedgeRough, 0.75, wood);

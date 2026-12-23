@@ -1457,8 +1457,8 @@ north to south.
 cutwaters, everything faced with pink granite `#A8938B`. The deck is as wide as the avenue and almost level: from
 the street you hardly notice you are on a bridge, except for the horses.
 
-**Railing** (cast iron, painted **dark green `#3F5B4E`** as measured on a photograph in `street.md` §8.3, not
-black; on two close photographs a paler sage, `#717B69` in the shade; ≈ 1.05 m high): a copy of Schinkel's Palace
+**Railing** (cast iron, painted **grey-green `#717B69`**, two frontal photographs of the panels, `street.md` §8.3, not
+black and not the emerald it seems from afar; ≈ 1.05 m high): a copy of Schinkel's Palace
 Bridge in Berlin [S:B]. A closed parapet, not an open grille: a plinth, a broad moulded handrail, and between flat
 pilasters **pierced panels** ≈ 1.6 × 0.66 m in a border of **meander** with a rosette in each corner. Panels alternate:
 a pair of **seahorses** (horse front, coiled scaled fish tail) holding a trident between them, and a pair of seated

@@ -445,8 +445,9 @@ function bakeLight(mesh, leaf, lamps, rest) {
     const nz = nor[i * 3 + 2] / 127;
     let e = 0;
     const dep = rest(Math.max(0, a)) - y;
-    // the deck keeps the light of its lamps from the girders under it
-    const shaded = dep > 0.25 && Math.abs(c) < leaf.hw - 0.3;
+    // the deck keeps the light of its lamps from all the steel under it, out to the ends of the cross girders at its
+    // edges (a web lit at its two ends would show as a bright strip across the whole leaf)
+    const shaded = dep > 0.25;
     for (let k = shaded ? lamps.length : 0; k < lamps.length; k += 5) {
       const la = lamps[k] - a;
       const lh = lamps[k + 1] - y;

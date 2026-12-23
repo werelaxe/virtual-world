@@ -244,6 +244,7 @@ async function load(ctx, my) {
   my.sim.onAdd = (b) => {
     b.inst = my.batch.add(b.t.id, 2);
     b.rideSeat = models[b.t.id][0].rideSeat || 0;
+    b.rideFront = models[b.t.id][0].rideFront || 0;
   };
   my.sim.onRemove = (b) => {
     if (b.inst >= 0) my.batch.remove(b.inst);
@@ -489,6 +490,7 @@ function draw(ctx, dt, env, p, q) {
     const L = b.look;
     L.bits = lights(b.t, night, rain) | cold;
     L.hiddenSeat = b.ridden ? b.rideSeat || 0 : 0;
+    L.frontSeat = b.ridden ? b.rideFront || 0 : 0;
     B.set(b.inst, b.x, b.y, b.z, b.yaw, b.pitch, b.roll, L);
     if (night > 0.08) B.glowAdd(b.t.id, compose(b, _m), 3, lod === 0 ? 1 : 3, 1);
     S.spray.emit(dt, b, c.x, c.z);

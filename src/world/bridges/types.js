@@ -76,7 +76,7 @@ const NAMED = {
     nSpans: 7, pierW: 4, draw: 3, leaves: 2, footway: 3,
   },
   'Аничков мост': {
-    type: BRIDGE.ARCH, struct: STRUCT.STONE, rail: RAIL.ANI, railColor: 0x3f5b4e, nSpans: 3, pierW: 3.2, footway: 3.2,
+    type: BRIDGE.ARCH, struct: STRUCT.STONE, rail: RAIL.ANI, railColor: 0x717b69, nSpans: 3, pierW: 3.2, footway: 3.2,
     corner: POST.PED_HORSE, cornerAnchor: 'horse-tamer', archRise: 2.0,
   },
   'Красный мост': { type: BRIDGE.ARCH, struct: STRUCT.IRON, rail: RAIL.MOI, fascia: 0x8e2b2b, nSpans: 1, corner: POST.OBELISK, footway: 2.6 },

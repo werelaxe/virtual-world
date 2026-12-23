@@ -309,6 +309,7 @@ describe('leaf builder', () => {
       expect(pos.length).toBe(m.count * 3);
       let minY = Infinity;
       let maxLamp = 0;
+      let lampBelow = 0;
       let flood = 0;
       let finite = true;
       let minLight = 0;
@@ -324,6 +325,8 @@ describe('leaf builder', () => {
         maxLamp = Math.max(maxLamp, leaf[v * 2]);
         if (leaf[v * 2 + 1] > 0.9) flood++;
         minY = Math.min(minY, pos[v * 3 + 1]);
+        const along = Math.max(0, pos[v * 3] * l.dx + pos[v * 3 + 2] * l.dz);
+        if (leafRest(l, along, CURB) - pos[v * 3 + 1] > 0.33) lampBelow = Math.max(lampBelow, leaf[v * 2]);
         // metres from the pivot: nothing sticks out of the leaf
         const a = pos[v * 3] * l.dx + pos[v * 3 + 2] * l.dz;
         const c = -pos[v * 3] * l.dz + pos[v * 3 + 2] * l.dx;
@@ -338,6 +341,7 @@ describe('leaf builder', () => {
       expect(aHi).toBeLessThan(l.len + 0.05);
       expect(cMax).toBeLessThan(l.hw + 0.5);
       expect(maxLamp, 'lamp light is softly capped').toBeLessThanOrEqual(2.2 / Math.PI + 1e-6);
+      expect(lampBelow, 'the deck keeps its lamps from the steel under it').toBe(0);
       expect(flood, 'the steel under the deck takes the floodlight').toBeGreaterThan(20);
       expect(minY, 'the steel is as deep as the root').toBeCloseTo(-l.root, 1);
       expect(out.stats.triangles).toBeGreaterThan(400);

@@ -245,10 +245,15 @@ function moika(g, t, lod, rng) {
     for (const s of [-1, 1]) {
       const n = lod === 0 ? 34 : 8;
       for (let k = 0; k < n; k++) {
-        const a = z0 + ((z1 - z0) * k) / n, b = z0 + ((z1 - z0) * (k + 1)) / n, m = (a + b) / 2;
+        const a = z0 + ((z1 - z0) * k) / n, b = z0 + ((z1 - z0) * (k + 1)) / n;
         for (const f of [1, -1]) {
           g.quad([s * w, eave, a], [s * w, eave, b], [s * w, eave - 0.08, b], [s * w, eave - 0.08, a], f, 0, 0);
-          if (lod === 0) g.tri([s * w, eave - 0.08, a], [s * w, eave - 0.08, b], [s * w, eave - 0.15, m], f, 0, 0);
+          // rounded scallops: from the bench they are an arm's length away
+          if (lod === 0) for (let i = 0; i < 6; i++) {
+            const p = (j) => a + ((b - a) * j) / 6, drop = (j) => eave - 0.08 - 0.065 * Math.sqrt(Math.max(0, 1 - (j / 3 - 1) ** 2));
+            if (i === 0 || i === 5) g.tri([s * w, eave - 0.08, p(i)], [s * w, eave - 0.08, p(i + 1)], [s * w, drop(i ? 5 : 1), p(i ? 5 : 1)], f, 0, 0);
+            else g.quad([s * w, eave - 0.08, p(i)], [s * w, eave - 0.08, p(i + 1)], [s * w, drop(i + 1), p(i + 1)], [s * w, drop(i), p(i)], f, 0, 0);
+          }
         }
       }
     }
@@ -262,7 +267,7 @@ function moika(g, t, lod, rng) {
       g.tube([[-foot, hl.top(z), z], ...arch, [foot, hl.top(z), z]], 0.018, lod === 0 ? 5 : 3);
     }
   }
-  for (const s of [1, -1]) for (let k = 0; k < 20; k++) if (lod === 0 || k % 3 === 0) g.lamp(CODE.BULB, s * (w - 0.1), eave - 0.06, z0 + 0.35 + k * 0.66, lod === 0 ? 0.05 : 0);
+  for (const s of [1, -1]) for (let k = 0; k < 20; k++) if (lod === 0 || k % 3 === 0) g.lamp(CODE.BULB, s * (w - 0.1), eave - 0.06, z0 + 0.35 + k * 0.66, lod === 0 ? 0.036 : 0);
   const n = benches(g, lod, rng, 1, { y, z0: -5.35, z1: 5.9, step: 0.86, w: 2.02, aisle: 0.56, h: 0.42, hex: 0x6b4226, wAt: (z) => hl.at(z, 0.8) - 0.24 });
   // ahead of the canopy, his head would be in the cloth under it
   guide(g, lod, rng, 0.35, y, -6.84);
@@ -1192,6 +1197,7 @@ export const LEVELS = 3;
  * @property {number} deck height of the deck of the passengers
  * @property {number[]|null} ride where a rider sits `[x, eye y, z]` (local), or null
  * @property {number} seats passengers drawn (numbers 1..seats) @property {number} rideSeat whose place the rider takes (this one and the next stay empty)
+ * @property {number} rideFront the place in front of him, empty too with the next one, or 0
  */
 
 /**
@@ -1231,5 +1237,16 @@ export function buildModel(t, lod = 0) {
   // a neighbour at his elbow would be cut open by the near plane: the place beside goes too (the lower number is kept)
   const by = rideSeat && sum.get(rideSeat - 1);
   if (by && Math.hypot(by[0] / by[2] - info.ride[0], by[1] / by[2] - info.ride[2]) < 0.9) rideSeat--;
-  return { ...out, glass: g.glass && lod === 0 ? g.glass.pack() : null, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat };
+  // and nobody sits straight in front of him: a trip is for looking out
+  const across = (n) => {
+    const e = sum.get(n);
+    const ahead = e ? info.ride[2] - e[1] / e[2] : 0;
+    return ahead > 0.45 && ahead < 1.4 ? Math.abs(e[0] / e[2] - info.ride[0]) : Infinity;
+  };
+  let rideFront = 0;
+  if (info.ride) {
+    for (const n of sum.keys()) if (across(n) < Math.min(0.5, rideFront ? across(rideFront) : 1)) rideFront = n;
+    if (rideFront && across(rideFront - 1) < across(rideFront + 1)) rideFront--;
+  }
+  return { ...out, glass: g.glass && lod === 0 ? g.glass.pack() : null, deck: info.deck ?? 0.5, ride: info.ride || null, seats, rideSeat, rideFront };
 }

@@ -732,9 +732,10 @@ export function buildBridges(tile, opts) {
         const dirX = ux;
         const dirY = uy;
         if (!near) {
-          // from afar: a dark band where the iron stands
+          // from afar: a dark band where the iron stands (the painted parapet of the Anichkov Bridge keeps its colour)
+          const band = st.rail === RAIL.ANI ? lin(st.railColor) : C_RAILBAND;
           const at = (x, y, hh) => [x, hh, -y];
-          stone.quad(at(Rx0, Ry0, yR0), at(Rx1, Ry1, yR1), at(Rx1, Ry1, yR1 + def.ironH), at(Rx0, Ry0, yR0 + def.ironH), ox, 0, -oy, C_RAILBAND, 0, rlen, KIND.IRON, rnd);
+          stone.quad(at(Rx0, Ry0, yR0), at(Rx1, Ry1, yR1), at(Rx1, Ry1, yR1 + def.ironH), at(Rx0, Ry0, yR0 + def.ironH), ox, 0, -oy, band, 0, rlen, KIND.IRON, rnd);
         }
         const count = Math.max(1, Math.round(rlen / def.pitch));
         const railCol = st.railColor;

@@ -5,7 +5,7 @@
  *
  * The four floats of an instance's batching colour carry its look, decoded in the vertex shader:
  * `x` hull colour (sRGB 0xRRGGBB as a float), `y` band and canvas colour, `z` name index + 64 · seed, `w` = bits + 16 ·
- * hidden seat + occupancy (fraction). Passengers whose hash is above the occupancy are collapsed, so a boat is as full
+ * hidden seat + 4096 · seat in front of it + occupancy (fraction). Passengers whose hash is above the occupancy are collapsed, so a boat is as full
  * as the simulation says with one model; what they wear is picked by the hash of their number and the boat's seed.
  *
  * ```js
@@ -91,8 +91,9 @@ vec3 transformed = vec3(position);
   }
   if (aux.x > ${PERSON_FROM - 0.5} && aux.y < ${CREW - 0.5}) {
     float occ = fract(bd.w);
-    float hidden = floor(floor(bd.w) / 16.0);
-    bool gone = vbHash(aux.y, seed) > occ || hidden > 0.5 && (abs(aux.y - hidden) < 0.5 || abs(aux.y - hidden - 1.0) < 0.5);
+    float hidden = mod(floor(bd.w / 16.0), 256.0);
+    float front = floor(bd.w / 4096.0);
+    bool gone = vbHash(aux.y, seed) > occ || hidden > 0.5 && (abs(aux.y - hidden) < 0.5 || abs(aux.y - hidden - 1.0) < 0.5) || front > 0.5 && (abs(aux.y - front) < 0.5 || abs(aux.y - front - 1.0) < 0.5);
     if (${is(CODE.BLANKET)}) gone = gone || mod(floor(bd.w / 8.0), 2.0) < 0.5 || vbHash(aux.y + 7.0, seed) > 0.55;
     if (gone) transformed = vec3(0.0, -30.0, 0.0);
   }
@@ -346,7 +347,15 @@ function geometryOf(m) {
  * @property {number} hull sRGB hex @property {number} band sRGB hex @property {number} name index 0..31
  * @property {number} seed 0..1023 @property {number} bits BITS @property {number} occupancy 0..1
  * @property {number} [hiddenSeat] a seat left empty with the one after it (the player's, and room for his elbows)
+ * @property {number} [frontSeat] another one, with the one after it (in front of the player: nobody's head in the view)
  */
+
+/** Bits, seats and occupancy in one float. A 32 bit float keeps sixteenths beside a seat number in the thousands. */
+export function packLook(look) {
+  const front = look.frontSeat | 0;
+  const occ = Math.max(0, look.occupancy);
+  return (look.bits | 0) + 16 * (look.hiddenSeat | 0) + 4096 * front + (front ? Math.min(15, Math.round(occ * 16)) / 16 : Math.min(0.999, occ));
+}
 
 export class BoatBatch {
   /**
@@ -598,7 +607,7 @@ export class BoatBatch {
       L.x = look.hull & 0xffffff;
       L.y = look.band & 0xffffff;
       L.z = (look.name | 0) + 64 * (look.seed | 0);
-      L.w = (look.bits | 0) + 16 * (look.hiddenSeat | 0) + Math.min(0.999, Math.max(0, look.occupancy));
+      L.w = packLook(look);
       this.mesh.setColorAt(id, L);
       if (r.pane >= 0) this.glass.setColorAt(r.pane, L);
     }

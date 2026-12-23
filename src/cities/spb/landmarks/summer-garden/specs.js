@@ -31,6 +31,18 @@ const breast = (side) => ({ to: [side === 'R' ? -0.012 : 0.012, 0.735, 0.1], pol
 const akimbo = (side) => ({ to: [side === 'R' ? -0.1 : 0.1, 0.545, 0.012], pole: [side === 'R' ? -1 : 1, 0.25, -0.35], hand: 'flat' });
 /** The forearm across the waist, the hand at the other side. */
 const waist = (side) => ({ to: [side === 'R' ? 0.035 : -0.035, 0.6, 0.105], pole: [side === 'R' ? -0.7 : 0.7, -0.7, 0], hand: 'hold' });
+/**
+ * The sash of a half-nude allegory: one deep-folded mantle wound round the hips, the flesh above it and the lower legs bare
+ * (the museum photographs: nearly every statue of the garden wears it so). `side` 'L' | 'R' where it is gathered and hangs
+ * lowest, its folds sweeping down to that side. `top` the height of its roll in the middle, `slant` how much higher the roll
+ * lies on that side, `lo` / `hi` the hem there and at the other side, `at` where the hem is lowest (radians from the front),
+ * `fall` how far down its bunched end hangs behind that hip (figure heights; false = none), `vol`, `cling`, `folds`, `twist`,
+ * `deep` as in the kit.
+ */
+const sash = (side, { top = 0.55, slant = 0.045, lo = 0.2, hi = 0.36, at = 1.0, fall = 0.02, vol = 1.1, cling = 0.55, folds = 12, twist = 2.3, deep = 1, casc = 2.2 } = {}) => ({
+  over: side, folds, deep, cascade: fall !== false, cascadeTo: fall === false ? undefined : fall,
+  wrap: { kind: 'skirt', s0: 0, path: [2.7, 1.75, 1.05, 0.4, -0.4, -1.2, -2.0, -2.9].map((a) => [a, top + slant * Math.cos(a - 1.5)]), hem: lo, slant: hi - lo, rise: 0.04, vol, casc: [casc, top + slant * Math.cos(casc - 1.5)], twist, low: at, cling, folds },
+});
 /** Head: dossier yaw (to the own right > 0) and tilt (bowed > 0). */
 const head = (yaw, tilt) => ({ look: -yaw, bow: tilt });
 

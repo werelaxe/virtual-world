@@ -194,7 +194,7 @@ bool gwSurface(out vec3 col) {
       float tl = length(T);
       T = tl > 1e-9 ? T / tl : vec3(1.0, 0.0, 0.0);
       if (du1.x * du2.y - du1.y * du2.x < 0.0) T = -T;
-      if (tuft < 4.5) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell * exp2(tuft), full, tuft < 0.5 ? 0.4 * share * (1.0 - leaves) : 0.0, leaf);
+      if (tuft < 4.5) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell * exp2(tuft), full, tuft < 1.5 ? (0.25 + 0.55 * grown) * (1.0 - leaves) : 0.0, leaf);
       else hit = 0.0;
       if (tuft > 0.5) leaf.z = mix(leaf.z, 0.7, 0.3);
       // beyond the reach of the tufts: their share as a dithered cover
@@ -211,7 +211,11 @@ bool gwSurface(out vec3 col) {
           vec3 B = cross(N, T);
           gwNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.8 * close);
           gwRough = 0.65;
-        } else col = vec3(0.085, 0.07, 0.058) * (0.55 + 0.7 * leaf.z);
+        } else {
+          // bare shoots, dark against the sky from inside, a little snow where they cross
+          col = mix(vec3(0.15, 0.125, 0.105), vec3(0.17, 0.105, 0.075), n1) * (0.55 + 0.7 * leaf.z) * (outside ? 1.0 : 0.6);
+          col = mix(col, vec3(0.8, 0.83, 0.88), uGwSeason.w * step(0.86, leaf.w + 0.3 * (n1 - 0.5)));
+        }
         gwSheen = 0.12;
         cov = 1.0;
         far = 0.0;
