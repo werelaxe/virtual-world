@@ -32,6 +32,7 @@ import { Rng, seedFrom, hashFloat } from '../../core/rng.js';
 import { WalkCursor, EV_JUNCTION, EV_JOINED, EV_HELD } from '../nav/cursor.js';
 import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
+import { clearOfLanes } from '../nav/pavement.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
 import { FEAT, REGION } from './model.js';
 import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
@@ -106,6 +107,8 @@ const BUSY_SQUARE_LM = { 'alexander-column': 15, 'bronze-horseman': 10, isaac: 8
 /** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const _sample = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _range = { lo: 0, hi: 0 };
+const _near = new Int32Array(256);
 const _hit = { edge: -1, s: 0, dist: Infinity, x: 0, z: 0, side: 0, hx: 1, hz: 0 };
 const _whit = { wd: -1, s: 0, dist: Infinity, lateral: 0 };
 const _phit = createPlaceHit();
@@ -1006,6 +1009,14 @@ export class Crowd {
       // (a street's pavement with only carriageway round it is no pavement: `median`)
       this.laneRoomOk[lane] = side > 0 && road === n ? 3 : 2;
       return 2;
+    }
+    if (side === 0) {
+      // (the ends of a short one round a corner lie nearer to the lanes than its middle)
+      _range.lo = lo;
+      _range.hi = hi;
+      clearOfLanes(g, this.walk, wd0, _range, _near);
+      lo = _range.lo;
+      hi = _range.hi;
     }
     this.laneBandLo[lane] = lo;
     this.laneBandHi[lane] = hi;

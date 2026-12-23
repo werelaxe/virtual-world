@@ -198,6 +198,7 @@ export class TransitSim {
     this._body = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._other = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._carV = 0;
+    this._carId = -1;
     this._conn = createConnection();
     /** the player is riding this vehicle (it keeps it alive) */
     this.ridden = null;
@@ -846,7 +847,8 @@ export class TransitSim {
     if (this.traffic !== null && v.stall < CAR_GIVE_UP) {
       const gap = this._carGap(v);
       if (gap < Infinity) lim(this._carV, gap - 1.5 - (this._carV > 0 ? 0.6 * v.v : 0), WHY.LEADER);
-    }
+      v.carBy = gap < 4 ? this._carId : -1;
+    } else v.carBy = -1;
     // the barrier of a raised bridge on this edge of the run or on the next two
     const dr = this.draw;
     if (dr !== null && dr.any) {
@@ -1119,7 +1121,7 @@ export class TransitSim {
    * Metres the front of a vehicle can go on along its own way (rails, or the lane of a bus through the junction)
    * before it touches the body of a car that stands in it, or will be there by the time it comes (it crosses the
    * way, or goes the same way ahead where the two merge); Infinity when the way is free. Sets `_carV`, the speed
-   * of that car along the way.
+   * of that car along the way, and `_carId`.
    */
   _carGap(v) {
     const cars = this.traffic.cars;
@@ -1166,6 +1168,7 @@ export class TransitSim {
         o.bz = c.bz;
         o.L = c.L;
         o.W = c.W;
+        this._carId = c.id;
         if (!probeHits(b, 0, o)) {
           if (go > 0 || !probeHits(body, 0, o)) continue;
           if (d > 0) return d - 1;

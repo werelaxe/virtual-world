@@ -44,6 +44,8 @@ const DRIVEWAY_RANK = 1;
 const MAIN_CYCLE = 100;
 /** Lowest class rank (tertiary) whose controllers run the common cycle. */
 const MAIN_RANK = 5;
+/** The street an approach goes on from is looked for this far back, metres. */
+const LOAD_BACK = 60;
 /** Shortest green of a phase, seconds. */
 const MIN_GREEN = 15;
 /**
@@ -1758,6 +1760,36 @@ export function buildSignals(g) {
   }
   findUnlit();
 
+  /**
+   * Class rank of the traffic an approach brings: that of the street it goes on from without a turn. The last 37 m
+   * after Благовещенский мост are mapped as part of the square, a class below the bridge, and its four lanes got the
+   * green of a side street: a queue of twenty cars that hardly moved all day.
+   */
+  const loadRank = (de) => {
+    let r = classRank[edgeClass[de >> 1]];
+    if (r <= DRIVEWAY_RANK) return r;
+    let at = de;
+    for (let way = edgeLen[de >> 1]; way < LOAD_BACK; way += edgeLen[at >> 1]) {
+      const from = at & 1 ? edgeB[at >> 1] : edgeA[at >> 1];
+      let best = -1;
+      let least = 0.5;
+      for (let p = nodeAdj0[from]; p < nodeAdj0[from + 1]; p++) {
+        const q = adj[p] ^ 1; // arrives there
+        if (q === (at ^ 1) || !(deFlags[q] & DE.DRIVE)) continue;
+        // (the heading at the end of `q` against the one at the start of `at`)
+        const t = Math.abs(Math.atan2(deDirX[q ^ 1] * -deDirZ[at] + deDirZ[q ^ 1] * deDirX[at], -deDirX[q ^ 1] * deDirX[at] - deDirZ[q ^ 1] * deDirZ[at]));
+        if (t < least) {
+          least = t;
+          best = q;
+        }
+      }
+      if (best < 0) break;
+      at = best;
+      r = Math.max(r, classRank[edgeClass[at >> 1]]);
+    }
+    return r;
+  };
+
   for (let c = 0; c < C; c++) {
     const nodes = members[c];
     let sx = 0;
@@ -1793,7 +1825,7 @@ export function buildSignals(g) {
           innerCtl[de] = c;
           continue;
         }
-        appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
+        appr.push({ de, rank: classRank[edgeClass[e]], load: loadRank(de), width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
       }
     }
     for (const de of unlit[c] || []) {
@@ -1801,7 +1833,7 @@ export function buildSignals(g) {
       const out = de ^ 1;
       deCtl[de] = c;
       if (edgeWidth[e] > widest) widest = edgeWidth[e];
-      appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
+      appr.push({ de, rank: classRank[edgeClass[e]], load: loadRank(de), width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
     }
     // Phases: an approach joins a group only when it runs parallel (or opposite) to every member and its way
     // straight on crosses none of theirs; the main street (highest class, then the widest) seeds group 0.
@@ -1862,16 +1894,17 @@ export function buildSignals(g) {
         }
       }
       if (best < 0) {
-        groups.push({ bearing: modPi(a.bearing), rank: a.rank, speed: a.speed, members: [a] });
+        groups.push({ bearing: modPi(a.bearing), rank: a.rank, load: a.load, speed: a.speed, members: [a] });
         best = groups.length - 1;
       } else {
         groups[best].members.push(a);
         groups[best].rank = Math.max(groups[best].rank, a.rank);
+        groups[best].load = Math.max(groups[best].load, a.load);
         groups[best].speed = Math.max(groups[best].speed, a.speed);
       }
       deGroup[a.de] = best;
     }
-    if (groups.length === 0) groups.push({ bearing: 0, rank: 0, speed: 11, members: [] });
+    if (groups.length === 0) groups.push({ bearing: 0, rank: 0, load: 0, speed: 11, members: [] });
 
     const top = groups.reduce((m, q) => Math.max(m, q.rank), 0);
     const main = top >= MAIN_RANK;
@@ -1890,10 +1923,10 @@ export function buildSignals(g) {
       let other = 0;
       let low = 99;
       for (let k = 1; k < n; k++) {
-        other = Math.max(other, groups[k].rank);
-        low = Math.min(low, groups[k].rank);
+        other = Math.max(other, groups[k].load);
+        low = Math.min(low, groups[k].load);
       }
-      const share = MAIN_SHARE[Math.max(0, Math.min(3, groups[0].rank - other))];
+      const share = MAIN_SHARE[Math.max(0, Math.min(3, groups[0].load - other))];
       // ... but people must still get across it: the crossing phases last at least the walk over its width
       const wide0 = groups[0].members.reduce((m, a) => Math.max(m, a.width), 0);
       const ped = Math.max(18, Math.min(30, 8 + wide0 * 1.2));
@@ -1901,7 +1934,7 @@ export function buildSignals(g) {
       const rest = avail - green[0];
       let wsum = 0;
       const weight = new Array(n).fill(0);
-      for (let k = 1; k < n; k++) wsum += weight[k] = 1 + Math.min(2, 0.5 * (groups[k].rank - low));
+      for (let k = 1; k < n; k++) wsum += weight[k] = 1 + Math.min(2, 0.5 * (groups[k].load - low));
       for (let k = 1; k < n; k++) green[k] = (rest * weight[k]) / wsum;
       // phases below the minimum take their time from the others, the main road last
       let short = 0;
@@ -1925,7 +1958,7 @@ export function buildSignals(g) {
       let parts = 1;
       const part = new Array(n).fill(0);
       for (let k = 1; k < n; k++) {
-        const diff = groups[0].rank - groups[k].rank;
+        const diff = groups[0].load - groups[k].load;
         if (diff > 1) continue;
         const sh = MAIN_SHARE[Math.max(0, diff)];
         const lanesK = groups[k].members.reduce((m, a) => Math.max(m, a.lanes), 1);
@@ -1941,7 +1974,14 @@ export function buildSignals(g) {
         for (let k = 1; k < n; k++) if (part[k] > 0) green[k] = Math.max(green[k], g0 * part[k]);
         green[0] = Math.max(MIN_GREEN, g0);
       }
-      const sum = green.reduce((s, w) => s + w, 0);
+      let sum = green.reduce((s, w) => s + w, 0);
+      if (sum > avail && sum < avail + 4) {
+        // a second or two over: off the longest, the lights along the street keep their common cycle
+        const k = green.indexOf(Math.max(...green));
+        const cut = Math.min(sum - avail, Math.max(0, green[k] - MIN_GREEN));
+        green[k] -= cut;
+        sum -= cut;
+      }
       if (sum > avail + 1e-6) cyc = sum + n * LOST; // too many phases for the common cycle
       else green[0] += avail - sum;
     }

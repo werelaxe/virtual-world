@@ -10,12 +10,12 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
-import { inLanes } from '../src/sim/nav/pavement.js';
+import { inLanes, clearOfLanes } from '../src/sim/nav/pavement.js';
 import { NODE, EDGE, DE, LIGHT } from '../src/sim/nav/const.js';
 import { createProjection } from '../src/core/geo.js';
 import { Standing } from '../src/sim/traffic/standing.js';
 import { swept } from '../src/sim/traffic/sweep.js';
-import { TrafficSim, carsOverlap } from '../src/sim/traffic/sim.js';
+import { TrafficSim, carsOverlap, WHY } from '../src/sim/traffic/sim.js';
 import { TransitSim } from '../src/sim/transit/sim.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
@@ -34,7 +34,7 @@ const LOOK = { type: 0, colour: 0xb4b7ba, accent: 0, livery: 0, metallic: true, 
 /** A graph of the data format from `[name, east, north, flags]` nodes and `[a, b, columns]` edges. */
 function city(nodes, edges, { tram = null, cols = ['k', 'n', 'lf', 'lb', 'w', 'sp', 'f', 'sl', 'sr'] } = {}) {
   const index = new Map(nodes.map((q, i) => [q[0], i]));
-  const g = { classes: ['primary', 'residential', 'footway', 'service'], nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] };
+  const g = { classes: ['primary', 'residential', 'footway', 'service', 'secondary'], nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] };
   for (const c of cols) g.edges[c] = [];
   for (const [, e, n, f] of nodes) {
     g.nodes.x.push(Math.round(e * 10));
@@ -240,6 +240,52 @@ describe('pavements beside the lanes and the rails', () => {
     expect(w.halfWidth(wd(0, 2))).toBe(free.halfWidth(wd(0, 2)));
     expect(w.halfWidth(wd(2, 0))).toBe(free.halfWidth(wd(2, 0)));
   });
+
+  it('give people only the ground the lanes beside them leave', () => {
+    // a footway 5 m north of a street of two lanes; the paving measured round it reaches 4 m to either side
+    const nav = navOf(
+      [['W', -100, 0, NODE.BORDER], ['E', 100, 0, NODE.BORDER], ['A', -40, 5, 0], ['B', 40, 5, 0]],
+      [['W', 'E', { k: 0, n: 1, lf: 1, lb: 1, w: 70, sp: 40 }], ['A', 'B', { k: 2, w: 30, f: EDGE.WALK }]],
+    );
+    const g = nav.streets;
+    const near = new Int32Array(64);
+    const p = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+    const wd = (1 * 3) << 1;
+    const band = { lo: -4, hi: 4 };
+    clearOfLanes(g, nav.walk, wd, band, near);
+    expect(band.lo).toBe(-4); // nothing on that side
+    expect(band.hi).toBeLessThan(3);
+    expect(band.hi).toBeGreaterThan(0.5);
+    for (let s = 1; s < g.edgeLen[1]; s += 1) {
+      nav.walk.sample(wd, s, band.hi, p, 0);
+      expect(inLanes(g, p.x, p.z, 1, near, 1.3, p.hx, p.hz)).toBe(false);
+    }
+  });
+});
+
+describe('the light at the end of a bridge', () => {
+  /** A bridge of three lanes that ends at a light across an embankment; `k`: class of its last 37 m. */
+  const greenOf = (k) => {
+    const nav = navOf(
+      [['S', 0, -400, NODE.BORDER], ['P', 0, -37, 0], ['M', 0, 0, NODE.SIGNAL], ['N', 0, 200, NODE.BORDER], ['W', -300, 0, NODE.BORDER], ['E', 300, 0, NODE.BORDER]],
+      [
+        ['S', 'P', { k: 0, n: 1, lf: 3, lb: 0, w: 110, sp: 60 }],
+        ['P', 'M', { k, n: 2, lf: 3, lb: 0, w: 110, sp: 60 }],
+        ['M', 'N', { k: 0, n: 1, lf: 3, lb: 0, w: 110, sp: 60 }],
+        ['W', 'M', { k: 0, n: 0, lf: 2, lb: 2, w: 140, sp: 60 }],
+        ['M', 'E', { k: 0, n: 0, lf: 2, lb: 2, w: 140, sp: 60 }],
+      ],
+    );
+    const s = nav.streets.signals;
+    const de = fwd(1);
+    return s.phGreen[s.phase0[s.deCtl[de]] + s.deGroup[de]];
+  };
+
+  it('gives its last metres, mapped a class below it, the green of the bridge', () => {
+    const own = greenOf(0);
+    expect(own).toBeGreaterThan(30);
+    expect(greenOf(4)).toBeGreaterThan(own - 6);
+  });
 });
 
 describe('the deck of a bridge that several roads join', () => {
@@ -318,6 +364,87 @@ describe('a tram and the cars that turn across its rails', () => {
     const room = sim.leavesWay(c, sim.transit.vehicles[0], 60);
     expect(room).toBeLessThan(40);
     expect(room).toBeGreaterThan(30);
+  });
+});
+
+describe('a slip road into the kerb lane of a wide street', () => {
+  /** Three lanes W-E, and a slip road of one lane that joins them from the south-west (their right side). */
+  const run = () => {
+    const nav = navOf(
+      [['W', -300, 0, NODE.BORDER], ['M', 0, 0, 0], ['E', 300, 0, NODE.BORDER], ['S', -180, -90, NODE.BORDER]],
+      [
+        ['W', 'M', { k: 0, n: 1, lf: 3, lb: 0, w: 110, sp: 50 }],
+        ['M', 'E', { k: 0, n: 1, lf: 3, lb: 0, w: 110, sp: 50 }],
+        ['S', 'M', { k: 3, n: 2, lf: 1, lb: 0, w: 40, sp: 40 }],
+      ],
+    );
+    const sim = new TrafficSim(nav, { seed: 2, capacity: 6 });
+    sim.isVisible = () => true;
+    sim.setClock(13, 180, {}, 0, {});
+    sim.setArea(0, 0, 300);
+    sim.setPlayer(0, 0, 250, false);
+    sim.step(1 / 30);
+    const car = (de, lane, back, to, v) => {
+      const c = sim._addCar(de, lane, sim.g.laneEnd(de) - back, LOOK);
+      c.cur.setNext(to);
+      c.v = v;
+      c.cur.report(sim.occ, c.id, v);
+      return c;
+    };
+    return { sim, car, slip: car(fwd(2), 0, 1, fwd(1), 0) };
+  };
+  const waits = ({ sim, slip }) => sim._junctionBlocked(slip, fwd(2), fwd(1), 1.5);
+
+  it('leads into the lane at the kerb', () => {
+    const o = run();
+    expect(o.slip.cur.nextLane).toBe(2);
+    expect(waits(o)).toBe(-1);
+  });
+
+  it('is left without a wait for those who drive by further in, with one for who comes in that lane', () => {
+    const inner = run();
+    inner.car(fwd(0), 0, 14, fwd(1), 12);
+    inner.car(fwd(0), 1, 22, fwd(1), 12);
+    expect(waits(inner)).toBe(-1);
+    const outer = run();
+    const c = outer.car(fwd(0), 2, 14, fwd(1), 12);
+    expect(waits(outer)).toBe(c.id);
+    // one that is on its way over into it counts as in it
+    const over = run();
+    const m = over.car(fwd(0), 1, 14, fwd(1), 12);
+    m.wantLane = 2;
+    expect(waits(over)).toBe(m.id);
+  });
+
+  it('is left by the car a bus stands waiting for', () => {
+    const { sim, slip } = run();
+    const bus = { id: 900, v: 0, carBy: slip.id };
+    sim.transit = { vehicles: [bus] };
+    expect(sim._stuckBehind(900, slip)).toBe(true);
+    // before one that queues behind it, too
+    const next = sim._addCar(fwd(2), 0, sim.g.laneEnd(fwd(2)) - 8, LOOK);
+    Object.assign(next, { v: 0, why: WHY.LEADER, blockedBy: slip.id });
+    bus.carBy = next.id;
+    expect(sim._stuckBehind(900, slip)).toBe(true);
+    // not for a bus that rolls, or stands for a reason of its own
+    expect(sim._stuckBehind(900, next)).toBe(true);
+    bus.carBy = -1;
+    expect(sim._stuckBehind(900, slip)).toBe(false);
+    Object.assign(bus, { carBy: slip.id, v: 3 });
+    expect(sim._stuckBehind(900, slip)).toBe(false);
+  });
+
+  it('is no place to stand for a car whose flank the nose of a bus touches: on, out of its way', () => {
+    const { sim, slip } = run();
+    const { bx, bz } = slip;
+    // a bus square to the car, its nose 0.3 m in the flank: behind the middle of the car, then before its bumper
+    const at = (along, aside) => ({ x: slip.x + bx * along - bz * aside, y: slip.y, z: slip.z + bz * along + bx * aside, bx: bz, bz: -bx, L: 12, W: 2.5, v: 0, reach: false, who: { id: 900 } });
+    sim._big[0] = at(-1.2, 6 + slip.W / 2 - 0.3);
+    sim._bigN = 1;
+    expect(sim._bigLeader(slip, 0)).toBe(Infinity);
+    sim._big[0] = at(slip.L / 2 + 1.4, 0);
+    expect(sim._bigLeader(slip, 0)).toBeLessThan(0.5);
+    sim._bigN = 0;
   });
 });
 

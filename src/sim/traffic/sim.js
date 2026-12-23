@@ -2632,6 +2632,22 @@ export class TrafficSim {
 
   /** Does mover `id` stand in a queue whose first car waits for the body of `c` to be out of its way? */
   _stuckBehind(id, c) {
+    if (!this._byId[id]) {
+      // (a bus or a tram that stands before a car: before this one, or before one that queues behind it)
+      const all = this.transit && this.transit.vehicles;
+      for (let i = 0; all && i < all.length; i++) {
+        const v = all[i];
+        if (v.id !== id) continue;
+        if (v.v > 0.3) return false;
+        for (let k = 0, n = v.carBy; k < 6 && n >= 0; k++) {
+          if (n === c.id) return true;
+          const o = this._byId[n];
+          if (!o || o.v > 0.3 || (o.why !== WHY.GEO && o.why !== WHY.LEADER)) return false;
+          n = o.blockedBy;
+        }
+      }
+      return false;
+    }
     for (let k = 0, n = id; k < 6 && n >= 0; k++) {
       const o = this._byId[n];
       if (!o || o.id !== n || o.v > 0.3 || (o.why !== WHY.GEO && o.why !== WHY.LEADER)) return false;
@@ -2751,6 +2767,9 @@ export class TrafficSim {
     const time = occ.time;
     const myWait = c.wait;
     const iClear = occ.clearing(c.id, deIn) || this._pastRed(c, deIn);
+    // a slip road or a ramp that runs into the kerb lane: who drives by further in is no reason to wait
+    const bend = g.turn(deIn, deOut);
+    const slip = bend > 0.02 && bend <= 0.6 && g.deLanes[deOut] > 1 && c.cur.de === deIn && c.cur.next === deOut && c.cur.nextLane === g.deLanes[deOut] - 1;
     // an ambulance or a patrol car on a call waits at its red light here: whoever would cross its way lets it go
     if (this._urgentDe >= 0 && this.time - this._urgentAt < 0.6 && this._urgentDe !== deIn && this._urgentId !== c.id && g.endNode(this._urgentDe) === node) {
       if (g.conflicts(deIn, deOut, this._urgentDe, this._urgentOut)) return this._urgentId;
@@ -2768,6 +2787,7 @@ export class TrafficSim {
         const from = occ.from[m];
         if (from < 0 || from === deIn || g.endNode(from) !== node) continue;
         if (!g.conflicts(deIn, deOut, from, o)) continue;
+        if (slip && o === deOut && this._keepsIn(m, deOut)) continue;
         // (it has backed up to let this one by: past it, by where the bodies are)
         const mb = this._byId[m];
         if (mb && mb.id === m && holdsFor(mb, c.id)) continue;
@@ -2787,7 +2807,7 @@ export class TrafficSim {
       if (!iClear && g.edgeLen[inc >> 1] < SEE_BACK && g.deLanes[inc] > 0 && !(sig && (sig.inner(inc) || sig.controls(inc)))) {
         const to = this._straight(inc);
         if (to >= 0 && g.conflicts(deIn, deOut, inc, to) && this._givesWay(deIn, deOut, inc, to, lights)) {
-          const m = this._comesOver(inc, g.laneEnd(inc), eta + 4, deIn, c.id, 0);
+          const m = this._comesOver(inc, g.laneEnd(inc), eta + 4, deIn, c.id, 0, slip && to === deOut ? deOut : -1);
           if (m >= 0) return m;
         }
       }
@@ -2829,6 +2849,7 @@ export class TrafficSim {
         if (to < 0) to = this._straight(inc);
         if (to < 0 || !g.conflicts(deIn, deOut, inc, to)) continue;
         if (!this._givesWay(deIn, deOut, inc, to, lights)) continue;
+        if (slip && to === deOut && this._keepsIn(m, deOut)) continue;
         return m;
       }
     }
@@ -2848,11 +2869,22 @@ export class TrafficSim {
     return st !== LIGHT.GREEN && st !== LIGHT.NONE;
   }
 
+  /** Is mover `m` a car that comes into `deOut` further in than its kerb lane, and stays there? */
+  _keepsIn(m, deOut) {
+    const o = this._byId[m];
+    if (!o || o.id !== m || o.wantLane >= 0) return false;
+    const cur = o.cur;
+    const lane = cur.onConn ? cur.nextLane : cur.lane;
+    const own = this.g.deLanes[cur.onConn && cur.next >= 0 ? cur.next : cur.de];
+    return lane < own - 1 && lane < this.g.deLanes[deOut] - 1;
+  }
+
   /**
    * A mover further back that drives on over `e` (its next edge) and is `dist` metres after the start of `e` within
-   * `horizon` seconds: over the pieces of a street too short to look at one by one; -1 none.
+   * `horizon` seconds: over the pieces of a street too short to look at one by one; -1 none. `slipTo`: only those
+   * who come in its kerb lane.
    */
-  _comesOver(e, dist, horizon, not, self, depth) {
+  _comesOver(e, dist, horizon, not, self, depth, slipTo = -1) {
     const g = this.g;
     const occ = this.occ;
     const sig = this.signals;
@@ -2876,10 +2908,11 @@ export class TrafficSim {
         if ((len - occ.s[m] + dist) / v > horizon) continue;
         const o = this._byId[m];
         if (o && o.id === m && o.why >= WHY.LIGHT && o.why !== WHY.GEO && o.why !== WHY.PLAYER && (o.v * o.v) / 6 < o.cur.toStop() + 0.5) continue;
+        if (slipTo >= 0 && this._keepsIn(m, slipTo)) continue;
         return m;
       }
       if (on && depth < 2 && len + dist < SEE_BACK) {
-        const m = this._comesOver(de, len + dist, horizon, not, self, depth + 1);
+        const m = this._comesOver(de, len + dist, horizon, not, self, depth + 1, slipTo);
         if (m >= 0) return m;
       }
     }
@@ -3388,7 +3421,7 @@ export class TrafficSim {
         if (cos < -0.7 || fwd < c.L / 2 - 0.4) continue;
         // (it runs beside me and swings over my way further on: the one whose nose is behind waits)
         if (cos > 0.7 && (this._noseAhead(c, o.who) > 1 || this.backUp.clearWay(c, o, Math.max(4.5, ext)))) continue;
-      } else if (probeHits(c, 0, o) && depthOf(c, 0.4, o) < depthOf(c, 0, o)) continue; // (touching it: out of it, not in)
+      } else if (probeHits(c, 0, o) && depthOf(c, 0.4, o) <= depthOf(c, 0, o) + 0.01) continue; // (touching it: past it or out, not in)
       else if (o.v < 0.3 && v < 3.5 && cos < 0.9 && this.backUp.clearWay(c, o)) continue; // (it stands: round its corner)
       const gap = Math.max(0, fwd - c.L / 2 - along);
       if (gap < best) {

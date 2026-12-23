@@ -17,7 +17,7 @@
  */
 import { EDGE } from './const.js';
 import { NavGraph } from './graph.js';
-import { WalkNet, walkLane, createWalkStep } from './walk.js';
+import { WalkNet, walkLane, wdEdge, createWalkStep } from './walk.js';
 
 /** Steps that cost more than this are not taken by the people in the streets (`WalkNet.nextRandom`). */
 const STEP_COST = 100;
@@ -235,6 +235,29 @@ function holds(g, graph, walk, rails) {
   }
   return { wd: Int32Array.from(wds), d: Float32Array.from(ds) };
 }
+
+/**
+ * What is left of the ground `lo`..`hi` (metres to the right of a -> b) people use round the line of a footway where
+ * car lanes run beside it, all along it. The crowd measures that ground once, at a few points of the middle of the line,
+ * on the paving alone; a short footway round a corner reached 3 m out into the street at its end. Changes `band`.
+ * @param {{lo: number, hi: number}} band
+ */
+export function clearOfLanes(g, walk, wd, band, near) {
+  const p = _side;
+  const len = g.edgeLen[wdEdge(wd)];
+  const e = wdEdge(wd);
+  for (let s = Math.min(1, len / 2); s < len; s += 2.5) {
+    for (let k = 0; k < 2; k++) {
+      while (band.hi - band.lo > 0.6) {
+        walk.sample(wd, s, k === 0 ? band.lo : band.hi, p, 0);
+        if (!inLanes(g, p.x, p.z, e, near, LANE_HALF, p.hx, p.hz)) break;
+        if (k === 0) band.lo += 0.3;
+        else band.hi -= 0.3;
+      }
+    }
+  }
+}
+const _side = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 
 /**
  * The pavements that reach onto the way of a tram that runs along them (a crossing goes over the tracks at its full
