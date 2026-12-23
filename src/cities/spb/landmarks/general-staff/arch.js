@@ -167,7 +167,7 @@ function firstArch(k, g, mat) {
   /* the columns, white Corinthian on the pedestals */
   g.push().mat(mat.trim);
   const colPart = g.part((p) => {
-    p.column({ order: 'corinthian', h: A.colH, d: A.colD, z: A.colZ, fluted: false });
+    p.column({ order: 'corinthian', h: A.colH, d: A.colD, z: A.colZ, fluted: false, ...(g.near ? {} : { segments: 6, base: false }) });
     // the bases are of brown granite under the paint
     if (g.near) p.push().at(0, 0, A.colZ).mat(k.mat(k.KIND.stone, '#7A5549')).lathe({ profile: [[0.7, 0], [0.7, 0.16], [0.68, 0.2], [0.69, 0.27], [0.62, 0.33], [0.63, 0.4], [0.56, 0.46]].map(([r, y]) => [r * A.colD, y * A.colD]), segments: 14 }).pop();
   });
@@ -210,7 +210,7 @@ function firstArch(k, g, mat) {
     g.pop();
   }
   g.mat(mat.coffers);
-  k.vault(g, { w: A.span, rise: A.span / 2, z0: A.zf, z1: A.zb, x: A.cx, y: spring, segments: g.near ? 30 : undefined });
+  k.vault(g, { w: A.span, rise: A.span / 2, z0: A.zf, z1: A.zb, x: A.cx, y: spring, segments: g.near ? 30 : 12 });
   soffitBands(k, g, mat, spring);
   g.pop();
 
@@ -235,7 +235,8 @@ function firstArch(k, g, mat) {
 
   /* --- the attic: a block over the whole arch, trophies in relief, the cornice; the chariot on top */
   g.push().mat(mat.wall);
-  k.box(g, { w: A.x1 - A.x0, h: A.attic - A.ent, d: A.zf - A.zb, x: (A.x0 + A.x1) / 2, y: A.ent, z: (A.zf + A.zb) / 2, open: 'b' });
+  // closed below too: the shadow map takes the faces turned from the sun, and through an open bottom the sun fell on the vault
+  k.box(g, { w: A.x1 - A.x0, h: A.attic - A.ent, d: A.zf - A.zb, x: (A.x0 + A.x1) / 2, y: A.ent, z: (A.zf + A.zb) / 2 });
   g.mat(mat.trim);
   const ring = [[A.x0, A.zf], [A.x1, A.zf], [A.x1, A.zb], [A.x0, A.zb]];
   k.sweep(g, { path: ring, closed: true, y: A.attic - 0.8, profile: [[0, 0], [0.12, 0.08], [0.12, 0.3], [0.5, 0.62], [0.5, 0.8], [0, 0.8]] });
@@ -248,9 +249,11 @@ function firstArch(k, g, mat) {
 
 /** What carries the chariot: a low step as wide as the attic, on it the block with the shallow pitch of its sheet-iron top. */
 function chariotBase(k, g, mat) {
-  const B = STAFF_BASE, z = B.z - 0.7, w = B.top.w / 2, y = B.low.h, h = y + B.top.h, r = B.rise;
+  const B = STAFF_BASE, z = B.front - B.d / 2, w = B.top.w / 2, y = B.low.h, h = y + B.top.h, r = B.rise;
   g.push().mat(mat.wall).at(ARCH.cx, ARCH.attic, z);
-  k.box(g, { w: B.low.w, h: B.low.h, d: B.d + 1.4, open: g.far ? 'b' : 'bt' });
+  // the step stays behind the edge of the cornice under it (0.5 m out of the wall): over it one would see under the group
+  const low = { d: B.d + 0.8, z: -0.25 };
+  k.box(g, { w: B.low.w, h: B.low.h, ...low, open: g.far ? 'b' : 'bt' });
   const front = [[-w, y], [w, y], [w, h], [0, h + r], [-w, h]];
   for (const s of [1, -1]) g.face((s > 0 ? front : front.slice().reverse()).map(([a, b]) => [a, b, (s * B.d) / 2]));
   for (const s of [1, -1]) g.quad([s * w, y, (s * B.d) / 2], [s * w, y, (-s * B.d) / 2], [s * w, h, (-s * B.d) / 2], [s * w, h, (s * B.d) / 2]);
@@ -261,7 +264,7 @@ function chariotBase(k, g, mat) {
     g.face(s > 0 ? q : q.slice().reverse());
     if (g.near) { g.face(s > 0 ? [[b[0], b[1] - 0.07, d], [a[0], a[1] - 0.07, d], [a[0], a[1], d], [b[0], b[1], d]] : [[a[0], a[1] - 0.07, d], [b[0], b[1] - 0.07, d], [b[0], b[1], d], [a[0], a[1], d]]); }
   }
-  if (!g.far) k.box(g, { w: B.low.w + 0.16, h: 0.05, d: B.d + 1.56, y: B.low.h - 0.035, open: 'b' });
+  if (!g.far) k.box(g, { w: B.low.w + 0.16, h: 0.05, ...low, d: low.d + 0.16, y: B.low.h - 0.035, open: 'b' });
   g.pop();
 }
 
@@ -287,7 +290,7 @@ function wreathFrieze(k, g, mat) {
     // the rails and the rings as they read from the square
     for (const y of [0, h - 0.14]) k.box(g, { w: w + 0.4, h: 0.14, d: 0.1, y, z: 0.05, open: 'kb' });
     for (let i = 0; i <= n; i++) k.box(g, { w: 0.34, h, d: 0.12, x: -w / 2 + i * p, z: 0.06, open: 'kbt' });
-    for (let i = 0; i < n; i++) { g.push().at(-w / 2 + (i + 0.5) * p, h * 0.47, 0.06).rotX(90); k.torus(g, { R: 0.44, r: 0.17, segments: 8, tube: 3 }); g.pop(); }
+    for (let i = 0; i < n; i++) { g.push().at(-w / 2 + (i + 0.5) * p, h * 0.47, 0.06).rotX(90); k.lathe(g, { profile: [[0.6, 0.12], [0.29, 0.12]], segments: 8 }); g.pop(); }
     g.pop();
     return;
   }
@@ -300,16 +303,16 @@ function wreathFrieze(k, g, mat) {
   const wreath = g.part((q) => {
     // the ring: laurel in two rows of leaves on a thick torus, bound below
     const ring = [], rad = [];
-    for (let i = 0; i < 30; i++) { const a = (i / 30) * Math.PI * 2; ring.push([Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0.13]); rad.push(i % 2 ? 0.155 : 0.125); }
-    k.tube(q, { path: ring, radii: rad, closed: true, segments: 6 });
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; ring.push([Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0.13]); rad.push(i % 2 ? 0.155 : 0.125); }
+    k.tube(q, { path: ring, radii: rad, closed: true, segments: 5 });
     k.box(q, { w: 0.16, h: 0.34, d: 0.32, y: -0.62, z: 0.14, open: 'k' });
     // a helmet hung in it by its crest, a bow with ends over it
-    k.ball(q, { rx: 0.17, ry: 0.16, rz: 0.15, y: 0.06, z: 0.1, segments: 9, rings: 6 });
+    k.ball(q, { rx: 0.17, ry: 0.16, rz: 0.15, y: 0.06, z: 0.1, segments: 8, rings: 4 });
     k.box(q, { w: 0.38, h: 0.05, d: 0.2, y: -0.06, z: 0.12, open: 'k' });
-    k.tube(q, { path: [[0, 0.16, 0.24], [0, 0.34, 0.2], [0, 0.52, 0.12]], radii: [0.05, 0.08, 0.06], segments: 5 });
+    k.tube(q, { path: [[0, 0.16, 0.24], [0, 0.34, 0.2], [0, 0.52, 0.12]], radii: [0.05, 0.08, 0.06], segments: 4 });
     for (const s of [-1, 1]) {
-      k.tube(q, { path: [[0, 0.5, 0.12], [s * 0.2, 0.62, 0.14], [s * 0.36, 0.5, 0.14], [s * 0.3, 0.3, 0.1]], radii: [0.07, 0.09, 0.07, 0.03], segments: 5 });
-      k.ball(q, { rx: 0.07, ry: 0.14, rz: 0.05, x: s * 0.2, y: 0.24, z: 0.1, segments: 6, rings: 4 });
+      k.tube(q, { path: [[0, 0.5, 0.12], [s * 0.2, 0.62, 0.14], [s * 0.36, 0.5, 0.14], [s * 0.3, 0.3, 0.1]], radii: [0.07, 0.09, 0.07, 0.03], segments: 4 });
+      k.ball(q, { rx: 0.07, ry: 0.14, rz: 0.05, x: s * 0.2, y: 0.24, z: 0.1, segments: 5, rings: 3 });
     }
   });
   for (let i = 0; i <= n; i++) g.put(upright, -w / 2 + i * p, 0, 0);
@@ -323,19 +326,20 @@ const onVault = (g, spring) => (a, r, fn) => { g.push().at(ARCH.cx, spring, (ARC
 /** The dark copper bands along both edges of the vault. */
 function soffitBands(k, g, mat, spring, inset = 0) {
   const A = ARCH, R = A.span / 2 - inset, on = onVault(g, spring), edge = (A.zf - A.zb) / 2 - 1.0;
-  g.mat(mat.copper);
+  g.mat(mat.copper).ao(inset ? 0.5 : 0.75); // the ground of the relief darker than the arms on it: in the shade of the vault nothing else parts them
   const n = g.near ? 30 : 12;
-  for (let i = 0; i < n; i++) for (const s of [-1, 1]) on(((i + 0.5) * 180) / n, R - 0.035, () => {
+  for (let i = 0; i < n; i++) for (const s of [-1, 1]) on(((i + 0.5) * 180) / n, R * Math.cos(Math.PI / (2 * n)) - 0.025, () => { // on the chords of the vault's segments
     const h = ((Math.PI * R) / n) * 0.5 * 1.004, w = 0.78;
     g.quad([s * edge - w, -h, 0], [s * edge + w, -h, 0], [s * edge + w, h, 0], [s * edge - w, h, 0]);
   });
+  g.ao(1);
 }
 
 /**
  * The relief of the first arch, for somebody who stands before it or under it: the white arms in the frieze over the columns;
  * the soffit of the vault with three rows of sunk ochre panels with copper rosettes, and arms in copper on the bands along both
- * edges with a double eagle at the crown. In the frame of the building; drawn by `general-staff-chariot.js`, whose near level
- * ends sooner than that of the wings: from farther away the pattern of the vault says the same.
+ * edges with a double eagle at the crown. In the frame of the building; drawn by `general-staff-arms.js`, whose near level ends
+ * sooner than that of the wings: from farther away the pattern of the vault says the same.
  * @param {{wall: Object, trim: Object, copper: Object, coffers: Object}} mat as for `buildArch`
  */
 export function archRelief(k, g, mat) {
@@ -503,7 +507,7 @@ export function archCollision(c, second) {
   c.floor([[A.x0, A.zf], [A.x1, A.zf], [A.x1, A.zb], [A.x0, A.zb]], A.attic);
   // the pedestals of the trophies stand before the piers; the step under the chariot (the group itself is in its own model)
   for (const s of [-1, 1]) c.box({ x: A.cx + s * PIER.x, z: A.zf + PIER.front + TROPHY_PED.d / 2, w: TROPHY_PED.w + 0.6, d: TROPHY_PED.d + 0.4, y0: 0, y1: TROPHY_PED.h + 3.9 });
-  c.box({ x: A.cx, z: STAFF_BASE.z - 0.7, w: STAFF_BASE.top.w, d: STAFF_BASE.d, y0: A.attic, y1: A.attic + STAFF_BASE.low.h + STAFF_BASE.top.h });
+  c.box({ x: A.cx, z: STAFF_BASE.front - STAFF_BASE.d / 2, w: STAFF_BASE.top.w, d: STAFF_BASE.d, y0: A.attic, y1: A.attic + STAFF_BASE.low.h + STAFF_BASE.top.h });
   if (!second) return;
   c.floor(second.ring, CORNICE.par - 0.6);
   // the piers of its two faces stand clear of the wings' walls

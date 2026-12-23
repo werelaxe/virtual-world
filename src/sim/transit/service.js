@@ -117,7 +117,7 @@ class Service {
     if (!this._pools) {
       this._pools = [];
       for (let i = 0; i < 2; i++) {
-        this._pools.push({ h: null, p: { x: 0, y: 0, z: 0, dx: 0, dy: -0.12, dz: -1, color: 0xfff0d8, intensity: 1, range: 30, angle: 0.6, kind: 'headlight' } });
+        this._pools.push({ h: null, p: { x: 0, y: 0, z: 0, dx: 0, dy: -0.12, dz: -1, color: 0xfff0d8, intensity: 0.3, range: 30, angle: 0.6, kind: 'headlight' } });
       }
     }
     try {

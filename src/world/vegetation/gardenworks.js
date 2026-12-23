@@ -21,9 +21,8 @@ import { buildItemGrid } from '../geom/grid.js';
 import { GROUND_KIND } from '../geom/terrain.js';
 import { createGroundMaterial } from '../roads/groundShader.js';
 import { MAT } from '../roads/surfaces.js';
-import { foliage, SP } from './species.js';
 import { HEDGE_STRIDE, HEDGE_STYLE } from './classify.js';
-import './leafwall.js';
+import { wallLeaves } from './leafwall.js';
 
 /** First and last day of the year the fountains run (1 May .. 15 October). */
 export const WATER_DAYS = [121, 288];
@@ -132,6 +131,7 @@ ${FRAG_HEAD}
 #include <vw_veg_leafwall>
 float gwRough;
 float gwSheen; // the mirror of a low sun at a glancing angle: 1 of a smooth face, near none of leaves
+float gwThrough = 1.0; // skylight that comes through the leaves of a gallery from their other side
 vec3 gwNrm; // the normal of what is drawn, world, looking at the eye
 // rockwork: round lumps grown together. xyz out of the lump the point lies on, w how deep it lies between two of
 // them (0 in the crack, 1 on the lump); own: the lump's own number
@@ -251,11 +251,11 @@ bool gwSurface(out vec3 col) {
         if (shown > 0.75) {
           float turned = clamp((uGwSeason.z * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (leaf.w - 0.5) * 0.7) * smoothstep(0.0, 0.12, uGwSeason.z), 0.0, 1.0);
           vec3 green = mix(vec3(0.045, 0.115, 0.022), vec3(0.125, 0.25, 0.042), clamp(leaf.w * leaf.w + 0.3 * smoothstep(1.2, 2.4, uv.y) * float(!vault) + (vault ? 0.25 : 0.0), 0.0, 1.0));
-          col = mix(green, mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n1), turned) * leaf.z * (0.7 + 0.5 * n1) * 1.1;
-          // a leaf with the sky behind it glows through
-          if (!outside) col *= vec3(1.7, 1.75, 1.1);
+          col = mix(green, mix(vec3(0.52, 0.4, 0.045), vec3(0.36, 0.21, 0.03), n1), turned) * leaf.z * (0.7 + 0.5 * n1) * 1.1;
+          // seen from inside the leaves glow through: what lights them is the sky and the sun on their outer side
+          if (!outside) { col *= vec3(1.2, 1.25, 0.7); gwThrough = 1.8; }
           vec3 B = cross(N, T);
-          gwNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.8 * close);
+          gwNrm = normalize((outside ? N : -N) + (T * leaf.x + B * leaf.y) * 0.8 * close);
           gwRough = 0.65;
         } else {
           // bare wood, dark against the sky from inside, with lumps of snow on it
@@ -434,6 +434,7 @@ export class GardenWorks {
         roughnessmap_fragment: { after: 'roughnessFactor = gwRough;' },
         normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(gwNrm, 0.0)).xyz);' },
         lights_physical_fragment: { after: 'material.specularF90 = gwSheen;' },
+        lights_fragment_end: { after: 'reflectedLight.indirectDiffuse *= gwThrough;' },
       },
     });
     // the gravel round the basins lies in the plane of the ground: a decal over the area overlays of the land
@@ -651,8 +652,8 @@ if (vGwWater.x < 0.5) {
    */
   update(cam, day, snow) {
     const s = fountainSeason(day);
-    const f = foliage(SP.shrub, day);
-    this.season.value.set(s.boarded ? 1 : 0, (1 - f.fallen) * (0.55 + 0.45 * f.grow), f.turned, snow);
+    const w = wallLeaves(day);
+    this.season.value.set(s.boarded ? 1 : 0, w.leaves, w.turned, snow);
     this.waterOn = s.water;
     this.fade.value.z = s.water ? 1 : 0;
     for (const t of this.tiles.values()) {

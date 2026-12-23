@@ -16,7 +16,6 @@
 import { sculptFiles } from '../../../world/landmark/sculpt.js';
 import { STAFF, STAFF_GROUP, STAFF_TEAM, STAFF_CAR, STAFF_LEADERS, STAFF_COPPER, onMap } from './chariots/layout.js';
 import { drawFigures, placed, rings, hang } from './chariots/draw.js';
-import { archRelief } from './general-staff/arch.js';
 import inner from './chariots/sculpts/staff-inner.far.js';
 import middle from './chariots/sculpts/staff-middle.far.js';
 import outer from './chariots/sculpts/staff-outer.far.js';
@@ -29,7 +28,7 @@ const FAR = { 'staff-inner': inner, 'staff-middle': middle, 'staff-outer': outer
 const FIGURES = [...STAFF_TEAM, ...STAFF_CAR, ...STAFF_LEADERS];
 
 /** Night (life.md §10.2): lit from below by spots of its own, so that it stands out of the night sky [E]. */
-const NIGHT = 1.45;
+const NIGHT = 1;
 
 export const meta = {
   id: 'general-staff-chariot',
@@ -65,18 +64,8 @@ function harness(g) {
   }
 }
 
-/** The colours of the building (`general-staff.js`) for the relief of its arch. */
-const WALL = '#E8D08C', TRIM = '#F1EDE2';
-
 export function build(k, env) {
   const g = k.geo(env);
-  if (g.near) {
-    // the small relief of the arch under the group, seen from as near as the group itself; the vault is lit at night
-    const trim = k.mat(k.KIND.plaster, TRIM);
-    g.push().at(-STAFF.axis, 0, -STAFF_GROUP.z);
-    archRelief(k, g, { wall: k.M.plaster(WALL), trim, copper: k.mat(k.KIND.patina, STAFF_COPPER), coffers: { aux: Math.round(1.35 * 127.5) } });
-    g.pop();
-  }
   g.mat(k.mat(k.KIND.patina, STAFF_COPPER)).flood(NIGHT).ao(1);
   g.push().at(0, STAFF_GROUP.y, 0);
   drawFigures(g, env, FIGURES, FAR);

@@ -23,7 +23,7 @@ import { DRAW_TIMES, drawOpening } from '../src/world/bridges/schedule.js';
 import { WaterNet } from '../src/sim/boats/network.js';
 import { TYPE_LIST, TYPES, waterClass, WATER } from '../src/sim/boats/types.js';
 import { buildModel, CODE, CREW, LEVELS, PERSON_FROM } from '../src/sim/boats/models.js';
-import { packLook } from '../src/sim/boats/batch.js';
+import { packLook, lightSector } from '../src/sim/boats/batch.js';
 import { fairwayInput, makeLanes } from '../src/sim/boats/lanes.js';
 import { roofAt, clears } from '../src/sim/boats/fairway.js';
 import { dubins } from '../src/sim/boats/links.js';
@@ -261,6 +261,26 @@ describe('vessel models (life.md 8.1)', () => {
   });
 });
 
+describe('navigation lights', () => {
+  it('screens the side lights: green to starboard, red to port, neither from astern', () => {
+    const see = (deg) => {
+      const a = (deg * Math.PI) / 180; // from right ahead, to starboard
+      return [0, 1].map((kind) => Math.round(lightSector(kind, '', Math.sin(a), Math.cos(a)) * 100) / 100);
+    };
+    expect(see(45)).toEqual([0, 1]);
+    expect(see(90)).toEqual([0, 1]);
+    expect(see(-90)).toEqual([1, 0]);
+    expect(see(135)).toEqual([0, 0]);
+    expect(see(-170)).toEqual([0, 0]);
+    // right ahead both are seen
+    expect(Math.min(...see(0))).toBeGreaterThan(0.5);
+    // the masthead lights of a ship from ahead, its stern light from behind; a small boat's white light all round
+    expect([lightSector(2, 'mast', 0, 1), lightSector(2, 'stern', 0, 1)]).toEqual([1, 0]);
+    expect([lightSector(2, 'mast', 0, -1), lightSector(2, 'stern', 0, -1)]).toEqual([0, 1]);
+    expect(lightSector(2, '', 0.3, -1)).toBe(1);
+  });
+});
+
 describe('landing pontoons', () => {
   const L = { x: 100, z: 50, hx: 0.6, hz: -0.8, nx: 0.8, nz: 0.6, length: 16, beam: 4.4, type: 'pontoon', step: { sh: 5.9 } };
 
@@ -444,6 +464,21 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     expect(per).toBeLessThan(9.4);
     expect(s.stats.calls).toBeGreaterThan(0);
   }, 120000);
+
+  it('does not draw a hydrofoil over to a boat that runs beside it', () => {
+    const s = sim();
+    const b = { t: TYPES.meteor, cr: 3, x: 0, z: 0, hx: 1, hz: 0 };
+    const o = { t: TYPES.fontanka, cr: 2.5, x: 6, z: 8, hx: 1, hz: 0 };
+    s.boats = [b, o];
+    // east-bound: the right-hand side is the south, +z
+    expect(s._abreast(b, 1)).toBe(true);
+    expect(s._abreast(b, -1)).toBe(false);
+    o.z = 14;
+    expect(s._abreast(b, 1)).toBe(false);
+    o.z = 8;
+    o.x = 80;
+    expect(s._abreast(b, 1)).toBe(false);
+  });
 
   it('leaves the canals after 23:00, and the ice in winter', () => {
     const s = sim(5);

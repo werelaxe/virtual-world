@@ -13,22 +13,25 @@
 import { TRUNK, LEGS, TAIL, CROWN } from '../../src/world/landmark/kit/beast/cat.js';
 import { TAU, DEG, add, sub, madd, mv, norm, cross, mix, smooth, noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 
-// The four of the Egyptian Bridge, measured on one photograph from the side: its camera was fitted to the corners of the
-// iron plate (2.9 x 1.09 m); points seen on both sides of the figure then agree within 2 mm. From the heel to the toes it
-// is 1.7 u; the eyes stand at 0.91 u, the chin at 0.7, the tip of the crest at 1.45, the back at 0.455.
+// The four of the Egyptian Bridge and the two of the Malaya Nevka, cast in the same mould: five photographs (both sides, the
+// back, two from the front) were fitted together through seventeen points of the figure; they agree within 2 to 5 px of 960,
+// and the edges of the head-cloth followed from two sides meet within 1 mm. From the rump to the toes it is 2 u, the lips stand
+// at 0.82 u, the diadem ends at 1.12, the back lies at 0.47, the tip of the crest at 1.46.
 TRUNK.lieEmpire = {
   st: [
-    [0.2, -0.87, 0.04, 0.04, 0.04], [0.215, -0.81, 0.14, 0.13, 0.17], [0.225, -0.65, 0.185, 0.19, 0.205], [0.235, -0.4, 0.195, 0.215, 0.215],
-    [0.245, -0.16, 0.21, 0.23, 0.225], [0.275, 0.03, 0.225, 0.25, 0.25], [0.33, 0.17, 0.225, 0.22, 0.235], [0.43, 0.24, 0.19, 0.15, 0.15],
-    [0.55, 0.255, 0.125, 0.105, 0.11], [0.66, 0.262, 0.1, 0.105, 0.105], [0.8, 0.27, 0.1, 0.1, 0.1],
+    [0.1, -1.085, 0.06, 0.03, 0.08], [0.17, -1.055, 0.115, 0.055, 0.13], [0.19, -0.98, 0.16, 0.15, 0.17], [0.205, -0.9, 0.19, 0.218, 0.2],
+    [0.22, -0.75, 0.2, 0.252, 0.21], [0.225, -0.58, 0.2, 0.245, 0.21], [0.235, -0.4, 0.22, 0.235, 0.215], [0.245, -0.16, 0.245, 0.24, 0.225],
+    [0.275, 0.03, 0.245, 0.25, 0.25], [0.33, 0.17, 0.225, 0.22, 0.235], [0.43, 0.23, 0.18, 0.14, 0.15], [0.55, 0.24, 0.118, 0.1, 0.11],
+    [0.66, 0.245, 0.1, 0.1, 0.105], [0.8, 0.25, 0.1, 0.1, 0.1],
   ],
   head: [0.5, 0.87], pitch: 0,
 };
 LEGS.lieEmpire = {
-  F: [[0.13, 0.42, 0.2], [0.18, 0.33, 0.3], [0.205, 0.1, 0.2], [0.215, 0.075, 0.55], [0.22, 0.07, 0.635]],
-  H: [[0.16, 0.27, -0.68], [0.215, 0.3, -0.54], [0.22, 0.085, -0.82], [0.225, 0.06, -0.61]],
+  F: [[0.13, 0.42, 0.18], [0.185, 0.33, 0.27], [0.205, 0.1, 0.175], [0.2, 0.075, 0.55], [0.195, 0.07, 0.635]],
+  H: [[0.15, 0.27, -0.76], [0.19, 0.3, -0.6], [0.215, 0.085, -0.86], [0.22, 0.06, -0.62]],
 };
-TAIL.lieEmpire = [[0, 0.2, -0.82], [0.1, 0.08, -0.885], [0.24, 0.05, -0.89], [0.325, 0.048, -0.8], [0.338, 0.048, -0.62], [0.335, 0.05, -0.44], [0.325, 0.055, -0.3]];
+// (it falls down the rump and is tucked away under it)
+TAIL.lieEmpire = [[0, 0.33, -0.98], [0, 0.22, -1.055], [0, 0.11, -1.1], [0, 0.035, -1.095]];
 CROWN.lieEmpire = 1.05;
 
 // The pair of Amenhotep III, measured: two photographs of the quay were fitted together through the corners of the slab
@@ -71,6 +74,25 @@ TAIL.lieDacha = [[0, 0.2, -0.82], [0.12, 0.09, -0.9], [0.26, 0.05, -0.88], [0.33
 CROWN.lieDacha = 1.13;
 
 const smooth01 = (t) => Math.max(0, Math.min(1, t));
+/** A smooth line through the points `[t, v]` of a table (`t` rising or falling) that never swings past them. */
+const line = (tab) => {
+  const r = tab[0][0] > tab[tab.length - 1][0] ? [...tab].reverse() : tab, n = r.length - 1;
+  const s = r.slice(1).map((q, i) => (q[1] - r[i][1]) / (q[0] - r[i][0]));
+  const m = r.map((q, i) => (i === 0 ? s[0] : i === n ? s[n - 1] : s[i - 1] * s[i] <= 0 ? 0 : (2 * s[i - 1] * s[i]) / (s[i - 1] + s[i])));
+  return (t) => {
+    if (t <= r[0][0]) return r[0][1];
+    if (t >= r[n][0]) return r[n][1];
+    let i = 0;
+    while (t > r[i + 1][0]) i++;
+    const h = r[i + 1][0] - r[i][0], f = (t - r[i][0]) / h, f2 = f * f, f3 = f2 * f;
+    return r[i][1] * (2 * f3 - 3 * f2 + 1) + m[i] * h * (f3 - 2 * f2 + f) + r[i + 1][1] * (3 * f2 - 2 * f3) + m[i + 1] * h * (f3 - f2);
+  };
+};
+/** The solid `g(x, y, z) < 0` as a distance: `g` over the length of its slope, taken over a step of `e`. */
+const solid = (g, e) => (x, y, z) => {
+  const v = g(x, y, z);
+  return v / Math.max(0.2, Math.hypot(g(x + e, y, z) - g(x - e, y, z), g(x, y + e, z) - g(x, y - e, z), g(x, y, z + e) - g(x, y, z - e)) / (2 * e));
+};
 const mixv = (a, b, t) => [0, 1, 2].map((i) => mix(a[i], b[i], t));
 
 const back1 = [-1, 0, 0];
@@ -112,27 +134,31 @@ function ribbon(C, pts, st, lift, more, u, on = C) {
   };
 }
 
-/** The hind quarters of the four of the Egyptian Bridge: a thigh like an egg, its knee drawn up to the flank. */
+/** The hind quarters of the four of the Egyptian Bridge: a thigh like an egg with a sharp edge before the flank, the rump behind it. */
 export function empireHaunch(C, S) {
   const u = S.u, p = P(u);
   for (const s of [-1, 1]) {
-    // the thigh: from the rump up to the knee, with its own edge against the flank
-    C.muscle(p(s * 0.19, 0.17, -0.79), p(s * 0.2, 0.39, -0.52), 0.13 * u, 0.1 * u, [s, 0, 0], { k: 0.03 * u });
-    C.ell(p(s * 0.17, 0.29, -0.645), [0.12 * u, 0.135 * u, 0.17 * u], { k: 0.07 * u });
+    // the hip runs out into the rump; the thigh lies on it, its edge sharp in front and gone behind
+    C.ell(p(s * 0.12, 0.27, -0.84), [0.115 * u, 0.17 * u, 0.2 * u], { k: 0.06 * u });
+    C.chain([p(s * 0.165, 0.27, -0.6), p(s * 0.165, 0.29, -0.7), p(s * 0.15, 0.27, -0.84), p(s * 0.12, 0.23, -0.96)], [[0, 0.076 * u, 0.112 * u, 0.105 * u], [1, 0.083 * u, 0.17 * u, 0.165 * u], [2, 0.082 * u, 0.175 * u, 0.17 * u], [3, 0.06 * u, 0.12 * u, 0.12 * u]], { x: [1, 0, 0], n: 5, k: 0.01 * u, cap: 1 });
+    C.crease([p(s * 0.13, 0.482, -0.76), p(s * 0.145, 0.478, -0.67), p(s * 0.165, 0.462, -0.595), p(s * 0.19, 0.42, -0.55), p(s * 0.215, 0.33, -0.508), p(s * 0.225, 0.223, -0.538), p(s * 0.235, 0.16, -0.605)], 0.013 * u, -0.011 * u);
     // what fills the back between the thigh and the heel
-    C.ell(p(s * 0.17, 0.12, -0.77), [0.09 * u, 0.1 * u, 0.085 * u], { k: 0.04 * u });
+    C.ell(p(s * 0.17, 0.11, -0.84), [0.075 * u, 0.09 * u, 0.09 * u], { k: 0.04 * u });
     // the shank under the thigh, the heel, and the tendon that parts them
-    C.muscle(p(s * 0.225, 0.045, -0.88), p(s * 0.23, 0.13, -0.6), 0.05 * u, 0.055 * u, [s, 0, 0], { k: 0.022 * u });
-    C.dent(p(s * 0.3, 0.135, -0.79), [0.03 * u, 0.018 * u, 0.03 * u], -0.022 * u, { to: p(s * 0.3, 0.205, -0.62) });
-    C.dent(p(s * 0.3, 0.12, -0.83), [0.03 * u, 0.014 * u, 0.014 * u], -0.012 * u, { to: p(s * 0.3, 0.17, -0.76) });
+    C.muscle(p(s * 0.215, 0.045, -0.95), p(s * 0.222, 0.115, -0.6), 0.056 * u, 0.053 * u, [s, 0, 0], { k: 0.018 * u });
+    C.ell(p(s * 0.222, 0.055, -0.915), [0.036 * u, 0.055 * u, 0.05 * u], { k: 0.02 * u });
+    C.dent(p(s * 0.275, 0.115, -0.84), [0.03 * u, 0.014 * u, 0.03 * u], -0.007 * u, { to: p(s * 0.275, 0.15, -0.68) });
+    C.ell(p(s * 0.165, 0.1, -0.54), [0.07 * u, 0.1 * u, 0.1 * u], { k: 0.03 * u });
+    // the fold of skin from the flank to the knee
+    C.muscle(p(s * 0.185, 0.27, -0.5), p(s * 0.2, 0.08, -0.44), 0.03 * u, 0.02 * u, [s, 0, 0], { k: 0.04 * u });
   }
 }
 
-/** The rim of the diadem: a round that is flat over the brow. `t`: degrees from the front, `d`: metres in units outwards. */
-const RIM = { z: 0.24, rx: 0.172, rz: 0.228 };
+/** The rim of the diadem: a round about the head. `t`: degrees from the front, `d`: metres in units outwards. */
+const RIM = { z: 0.238, rx: 0.178, rz: 0.228 };
 const rim = (t, y, d = 0) => {
   const a = t * DEG, sn = Math.abs(Math.sin(a)), cs = Math.abs(Math.cos(a));
-  const r = ((sn / (RIM.rx + d)) ** 3 + (cs / (RIM.rz + d)) ** 3) ** (-1 / 3);
+  const r = ((sn / (RIM.rx + d)) ** 2.1 + (cs / (RIM.rz + d)) ** 2.1) ** (-1 / 2.1);
   return [Math.sin(a) * r, y, RIM.z + Math.cos(a) * r];
 };
 const along = (rows, t) => {
@@ -143,57 +169,121 @@ const along = (rows, t) => {
   return mix(rows[i][1], rows[i + 1][1], f);
 };
 /** The upper and the lower edge of the diadem over the angle: flat over the brow between two corners, then falling to the ears. */
-const EDGE = { up: [[0, 1.074], [17, 1.07], [30, 1.024], [42, 0.99], [54, 0.967], [75, 0.946], [100, 0.928]], low: [[0, 0.967], [42, 0.947], [54, 0.935], [75, 0.922], [100, 0.912]] };
-/** The middle of a lappet: from the diadem behind the ear down the hood on to the breast. */
-const LAPPET = [[0.166, 1.02, 0.272], [0.172, 0.94, 0.264], [0.176, 0.85, 0.272], [0.177, 0.75, 0.277], [0.167, 0.66, 0.288], [0.158, 0.57, 0.338], [0.153, 0.48, 0.41], [0.156, 0.4, 0.462], [0.16, 0.325, 0.49]];
-const LAPPET_W = [[0, 0.019], [1, 0.018], [3, 0.022], [5, 0.028], [8, 0.036]];
-/** From here on it hangs free of the neck, over the hollow between the shoulder and the breast, turned out by 36 degrees. */
-const LAPPET_X = [0.809, 0, -0.588];
+const EDGE = { up: [[0, 1.122], [17, 1.116], [30, 1.072], [42, 1.044], [54, 1.027], [75, 1.005], [100, 0.988]], low: [[0, 1.018], [42, 0.998], [54, 0.988], [75, 0.971], [100, 0.96]] };
+/**
+ * The head-cloth, measured. It is a wide, stiff hood, twice as wide as the neck, open in front: `back` = where its middle line
+ * runs behind the head and down on the spine, `half` its half width, `front` the plane of its front edge, `p` how round
+ * (2) or how sharp (1) it is behind, all over the height.
+ */
+const HOOD = {
+  // (above 1.1 it runs on inside the dome of the skull and ends there)
+  back: line([[1.2, 0.222], [1.16, 0.19], [1.12, 0.145], [1.1, 0.116], [1.069, 0.083], [1.037, 0.066], [0.96, 0.05], [0.87, 0.041], [0.784, 0.024], [0.721, 0.002], [0.672, -0.034], [0.618, -0.09], [0.565, -0.156], [0.53, -0.212], [0.507, -0.243], [0.49, -0.254], [0.46, -0.256]]),
+  half: line([[1.2, 0.025], [1.16, 0.05], [1.12, 0.09], [1.1, 0.126], [1.08, 0.163], [1.06, 0.198], [1.04, 0.222], [1.0, 0.241], [0.94, 0.249], [0.87, 0.25], [0.765, 0.25], [0.73, 0.224], [0.7, 0.198], [0.67, 0.18], [0.644, 0.169], [0.6, 0.163], [0.55, 0.16], [0.49, 0.15]]),
+  front: line([[1.1, 0.232], [0.99, 0.232], [0.86, 0.22], [0.75, 0.226], [0.68, 0.236], [0.6, 0.24]]),
+  p: line([[1.05, 2.2], [1.0, 1.95], [0.94, 1.5], [0.89, 1.27], [0.81, 1.16], [0.726, 1.13], [0.69, 1.25], [0.655, 1.65], [0.6, 2.1], [0.56, 1.8], [0.5, 1.7]]),
+};
+/** From a point on the back of the head two flaps part over the tongue that lies on the spine: how far out the edge of a flap runs, over the height. */
+const FLAP = line([[1.066, 0], [1.02, 0.018], [0.981, 0.029], [0.889, 0.058], [0.811, 0.098], [0.726, 0.14], [0.644, 0.17], [0.595, 0.206], [0.545, 0.24]]);
+const FLAP_END = { back: line([[0.8, 0.034], [0.75, 0.014], [0.7, 0.008], [0.65, 0.01], [0.595, 0.022]]), half: line([[0.8, 0.243], [0.76, 0.25], [0.5, 0.25]]), front: line([[0.8, 0.222], [0.75, 0.226], [0.68, 0.238], [0.644, 0.248], [0.595, 0.264], [0.545, 0.286]]), p: line([[0.8, 1.15], [0.726, 1.12], [0.5, 1.12]]) };
+/** Half the width of the tongue over z: from under the flaps it narrows to a cut end on the spine. */
+const HEM = line([[0.2, 0.175], [0.173, 0.17], [0.058, 0.142], [0.026, 0.135], [-0.034, 0.113], [-0.116, 0.079], [-0.226, 0.045], [-0.26, 0.04]]);
+/** The shoulder blade: the line of its back edge and the line of the shoulder on it, z over the height. They end in one tip. */
+const BLADE = { out: line([[0.6, -0.03], [0.585, -0.036], [0.54, -0.064], [0.5, -0.08], [0.45, -0.083], [0.41, -0.073], [0.353, -0.05], [0.316, -0.025], [0.287, 0.012]]), in: line([[0.57, 0.21], [0.558, 0.135], [0.535, 0.085], [0.503, 0.053], [0.456, 0.03], [0.4, 0.02], [0.335, 0.022], [0.287, 0.014]]) };
+/** A lappet, from the diadem down the front edge of the hood and on to the breast: the middle of it, half its width, and by how many degrees it is turned out. */
+const LAPPET = [[0.193, 1.052, 0.246, 0.022, -4], [0.203, 1.0, 0.24, 0.034, -4], [0.196, 0.93, 0.236, 0.046, -5], [0.186, 0.85, 0.231, 0.055, -5], [0.183, 0.75, 0.24, 0.061, -4], [0.185, 0.67, 0.254, 0.063, -1], [0.186, 0.6, 0.284, 0.064, 7], [0.187, 0.54, 0.325, 0.065, 15], [0.188, 0.47, 0.375, 0.064, 20], [0.184, 0.4, 0.411, 0.06, 20], [0.165, 0.325, 0.44, 0.052, 19]];
+/** Points along the lappet of the side `s`: place, half width, and its frame across, along (down), out. */
+function lappet(u, s, n) {
+  const f = [0, 1, 2, 3, 4].map((q) => line(LAPPET.map((r, i) => [i, r[q]])));
+  const at = (t) => [s * f[0](t) * u, f[1](t) * u, f[2](t) * u], last = LAPPET.length - 1;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = (i / n) * last, a = f[4](t) * DEG, T = norm(sub(at(Math.min(last, t + 0.05)), at(Math.max(0, t - 0.05))));
+    const X0 = [s * Math.cos(a), 0, -Math.sin(a)], N = norm(cross(X0, T)).map((e) => e * -s), X = norm(cross(T, N));
+    return { p: at(t), w: f[3](t) * u, X, T, N };
+  });
+}
+/** A flat strip along such points, one smooth piece: `up` and `lo` metres thick before and behind them, its edges rounded by `o.round`. */
+function strip(C, q, up, lo, grow, o) {
+  const n = q.length - 1, r = o.round, low = [Infinity, Infinity, Infinity], top = [-Infinity, -Infinity, -Infinity];
+  const D = q.slice(1).map((b, i) => sub(b.p, q[i].p)), L = D.map((d) => Math.hypot(...d));
+  for (const a of q) for (let e = 0; e < 3; e++) {
+    const m = a.w + grow + up + lo;
+    low[e] = Math.min(low[e], a.p[e] - m);
+    top[e] = Math.max(top[e], a.p[e] + m);
+  }
+  C.field(low, top, (x, y, z) => {
+    let best = 1e9, i = 0, t = 0, end = -1;
+    for (let j = 0; j < n; j++) {
+      const a = q[j].p, d = D[j], px = x - a[0], py = y - a[1], pz = z - a[2];
+      const raw = (px * d[0] + py * d[1] + pz * d[2]) / (L[j] * L[j]), f = Math.max(0, Math.min(1, raw));
+      const v = (px - d[0] * f) ** 2 + (py - d[1] * f) ** 2 + (pz - d[2] * f) ** 2;
+      if (v < best) { best = v; i = j; t = f; end = j === 0 ? -raw * L[j] : j === n - 1 ? (raw - 1) * L[j] : -1; }
+    }
+    const a = q[i], b = q[i + 1], m = (e) => a.p[e] + D[i][e] * t, v = [x - m(0), y - m(1), z - m(2)], A = (k) => v[0] * mix(a[k][0], b[k][0], t) + v[1] * mix(a[k][1], b[k][1], t) + v[2] * mix(a[k][2], b[k][2], t);
+    const c = Math.abs(A('X')) - (mix(a.w, b.w, t) + grow) + r, h = Math.abs(A('N') - (up - lo) / 2) - (up + lo) / 2 + r, l = end + r;
+    return Math.hypot(Math.max(0, c), Math.max(0, h), Math.max(0, l)) + Math.min(0, Math.max(c, h, l)) - r;
+  }, o);
+}
 
 /** The iron part of the head-dress of Egyptian Bridge, and the breast. Called before the face is seen as a whole. */
 export function empireDress(C, S, H) {
   const u = S.u, p = P(u);
-  const back = [-1, 0, 0];
+  // the back is broad and nearly flat between the shoulder blades
+  for (const s of [-1, 1]) C.ell(p(s * 0.12, 0.365, -0.03), [0.118 * u, 0.2 * u, 0.26 * u], { k: 0.06 * u }).ell(p(s * 0.15, 0.465, 0.085), [0.092 * u, 0.147 * u, 0.17 * u], { k: 0.05 * u });
   // the shoulders: a round boss of its own; the breast of a woman between them
   for (const s of [-1, 1]) {
-    C.ell(p(s * 0.178, 0.35, 0.265), [0.102 * u, 0.185 * u, 0.185 * u], { k: 0.045 * u });
-    C.muscle(p(s * 0.19, 0.46, 0.27), p(s * 0.215, 0.04, 0.2), 0.125 * u, 0.085 * u, [s, 0, 0], { k: 0.06 * u });
-    C.ell(p(s * 0.095, 0.31, 0.39), [0.088 * u, 0.09 * u, 0.093 * u], { k: 0.05 * u });
-    C.muscle(p(s * 0.03, 0.555, 0.31), p(s * 0.17, 0.5, 0.29), 0.035 * u, 0.03 * u, [0, 1, 0.4], { k: 0.06 * u });
+    C.ell(p(s * 0.182, 0.36, 0.19), [0.114 * u, 0.2 * u, 0.195 * u], { k: 0.045 * u });
+    C.muscle(p(s * 0.19, 0.46, 0.23), p(s * 0.215, 0.03, 0.16), 0.13 * u, 0.088 * u, [s, 0, 0], { k: 0.06 * u });
+    C.ell(p(s * 0.095, 0.305, 0.352), [0.092 * u, 0.096 * u, 0.1 * u], { k: 0.04 * u });
+    C.muscle(p(s * 0.03, 0.565, 0.285), p(s * 0.17, 0.52, 0.27), 0.035 * u, 0.03 * u, [0, 1, 0.4], { k: 0.06 * u });
   }
-  C.ell(p(0, 0.42, 0.33), [0.13 * u, 0.13 * u, 0.1 * u], { k: 0.05 * u });
-  // what the lappets lie on
-  for (const s of [-1, 1]) C.chain([5, 6, 7, 8].map((i) => madd(p(s * LAPPET[i][0], LAPPET[i][1] + (i === 8 ? 0.02 : 0), LAPPET[i][2]), [s * LAPPET_X[2] * -1, 0, LAPPET_X[0]], (i === 8 ? -0.036 : -0.027) * u)), [[0, 0.02 * u, 0.02 * u], [3, 0.024 * u, 0.02 * u]], { x: [s * LAPPET_X[0], 0, LAPPET_X[2]], n: 4, k: 0.06 * u, cap: 0.8 });
-  C.ell(p(0, 0.17, 0.27), [0.17 * u, 0.16 * u, 0.13 * u], { k: 0.05 * u });
-  C.dent(p(0, 0.46, 0.45), [0.02 * u, 0.03 * u, 0.035 * u], -0.012 * u, { to: p(0, 0.27, 0.46) });
-  // the hood: the cap on the skull; behind the ears it falls straight down, close to the neck, and runs out along the
-  // spine in a queue
-  C.ell(p(0, 0.945, 0.302), [0.166 * u, 0.19 * u, 0.16 * u], { k: 0.012 * u }).ell(p(0, 0.93, 0.235), [0.164 * u, 0.185 * u, 0.095 * u], { k: 0.05 * u });
-  C.chain([p(0, 0.95, 0.218), p(0, 0.86, 0.206), p(0, 0.75, 0.19), p(0, 0.65, 0.13), p(0, 0.54, 0.01), p(0, 0.41, -0.15), p(0, 0.33, -0.3)], [[0, 0.152 * u, 0.068 * u], [1, 0.16 * u, 0.07 * u], [2, 0.17 * u, 0.078 * u], [3, 0.19 * u, 0.095 * u], [4, 0.19 * u, 0.105 * u], [5, 0.14 * u, 0.095 * u], [6, 0.08 * u, 0.09 * u]], { x: back, n: 7, k: 0.05 * u, cap: 0.6 });
-  // (between it and the shoulder blade there is flesh, no gap)
-  for (const s of [-1, 1]) C.ell(p(s * 0.15, 0.4, 0.05), [0.09 * u, 0.12 * u, 0.15 * u], { k: 0.09 * u }).ell(p(s * 0.15, 0.49, 0.15), [0.07 * u, 0.07 * u, 0.1 * u], { k: 0.06 * u });
-  for (const s of [-1, 1]) C.chain([p(s * 0.12, 0.95, 0.22), p(s * 0.13, 0.86, 0.206), p(s * 0.136, 0.74, 0.205), p(s * 0.145, 0.63, 0.215), p(s * 0.15, 0.54, 0.22)], [[0, 0.036 * u, 0.05 * u], [2, 0.044 * u, 0.056 * u], [4, 0.06 * u, 0.07 * u]], { x: back, n: 5, k: 0.03 * u, cap: 0.5 });
-  // its hem: from the lappets over the top of the shoulders to the queue
-  C.cloth(p(-0.4, 0.38, -0.36), p(0.4, 1.4, 0.4), 0.011 * u, (x, y, z) => {
-    const X = Math.abs(x) / u, Y = y / u, Z = z / u;
-    const w = mix(0.04, 0.32, smooth(-0.24, 0.2, Z));
-    const front = mix(0.262, 0.3, smooth(0.75, 0.6, Y));
-    return smooth(-0.013, 0.013, w - X) * smooth(-0.27, -0.245, Z) * smooth(0.013, -0.013, Z - front) * smooth(0.535, 0.56, Y + 0.6 * Math.max(0, 0.12 - Z)) * smooth(1.13, 1.09, Y);
+  C.ell(p(0, 0.42, 0.295), [0.13 * u, 0.13 * u, 0.1 * u], { k: 0.05 * u });
+  C.ell(p(0, 0.17, 0.25), [0.17 * u, 0.16 * u, 0.13 * u], { k: 0.05 * u });
+  C.dent(p(0, 0.46, 0.415), [0.024 * u, 0.03 * u, 0.035 * u], -0.008 * u, { to: p(0, 0.27, 0.425) });
+  // the edge of the shoulder blade, a half-moon that ends in a tongue, and on it the edge of the shoulder
+  C.cloth(p(-0.45, 0.25, -0.12), p(0.45, 0.66, 0.42), u, (x, y, z) => {
+    const X = Math.abs(x) / u, Y = y / u, Z = z / u, e = 0.0045;
+    const zi = BLADE.in(Y), side = smooth(0.09, 0.12, X) * smooth(0.42, 0.3, Z);
+    return side * (0.011 * smooth(-e, e, Z - BLADE.out(Y)) * smooth(0.284, 0.292, Y) * smooth(e, -e, Z - zi) + 0.02 * smooth(-e, e, Z - zi) * smooth(0.25, 0.42, Y) * smooth(0.6, 0.56, Y));
   });
-  // the edge of the shoulder blade: a half-moon round the back of the shoulder that ends in a tongue
-  C.cloth(p(-0.45, 0.2, -0.05), p(0.45, 0.6, 0.36), 0.012 * u, (x, y, z) => {
-    const X = Math.abs(x) / u, Y = y / u, Z = z / u;
-    const q = Math.hypot((Y - 0.375) / 0.165, (Z - 0.25) / 0.245);
-    return smooth(1.035, 0.965, q) * smooth(0.262, 0.288, Y) * smooth(0.1, 0.14, X) * smooth(0.05, -0.05, Z - mix(0.09, 0.28, smooth(0.42, 0.53, Y)));
+  // the hood: the cap on the skull, and from it down to the shoulders and along the spine one stiff cloth
+  C.ell(p(0, 1.03, 0.262), [0.166 * u, 0.152 * u, 0.178 * u], { k: 0.012 * u }).ell(p(0, 0.985, 0.235), [0.166 * u, 0.2 * u, 0.166 * u], { k: 0.05 * u });
+  const cloth = (h) => solid((x, y, z) => {
+    const Y = y / u, F = h.front(Y), q = h.p(Y), D = F - h.back(Y), X = Math.abs(x) / u / h.half(Y), Z = Math.max(0, F - z / u) / D;
+    // (rounded a little at the ridge and at the sides, where a power below two would leave a corner)
+    const soft = (v) => Math.sqrt(v * v + 0.0025) - 0.00125;
+    return ((soft(X) ** q + soft(Z) ** q) ** (1 / q) - 1) * 0.2 * u;
+  }, 0.003 * u);
+  const hood = cloth(HOOD), end = cloth(FLAP_END);
+  C.field(p(-0.26, 0.45, -0.27), p(0.26, 1.14, 0.25), (x, y, z) => Math.max(hood(x, y, z), z - HOOD.front(y / u) * u, y - 1.19 * u, 0.45 * u - y), { k: 0.036 * u });
+  // the tongue: between the flaps it lies lower than they do, and from under them it runs out over the shoulders and the spine
+  C.cloth(p(-0.3, 0.44, -0.29), p(0.3, 1.08, 0.23), 0.013 * u, (x, y, z) => {
+    const X = Math.abs(x) / u, Y = y / u, Z = z / u, over = smooth(0.69, 0.75, Y);
+    return (1 - over) * Math.max(smooth(0.0045, -0.0045, X - HEM(Z)) * smooth(-0.259, -0.25, Z), smooth(0.645, 0.655, Y)) * smooth(0.46, 0.48, Y) * smooth(0.232, 0.2, Z) - 0.85 * over * smooth(0.004, -0.004, X - FLAP(Y)) * smooth(1.07, 1.05, Y);
   });
+  // the lower end of a flap hangs on over the shoulder, from its slanting edge to the lappet
+  C.field(p(-0.26, 0.535, 0.02), p(0.26, 0.8, 0.3), (x, y, z) => Math.max(end(x, y, z), z - FLAP_END.front(y / u) * u, FLAP(y / u) * u - Math.abs(x), y - 0.8 * u, 0.535 * u - y), { k: 0.006 * u });
+  // between the neck and the lappets there is a dark gap
+  for (const s of [-1, 1]) C.chain([p(s * 0.112, 0.87, 0.225), p(s * 0.113, 0.76, 0.23), p(s * 0.112, 0.67, 0.25)], [[0, 0.008 * u, 0.03 * u], [1, 0.015 * u, 0.04 * u], [2, 0.008 * u, 0.03 * u]], { x: [1, 0, 0], n: 5, k: 0.008 * u, cut: true });
+  // the lappets lie on the front edge of the hood and run on down to the breast
+  for (const s of [-1, 1]) {
+    strip(C, lappet(u, s, 44), 0.001 * u, 0.03 * u, 0.0015 * u, { round: 0.004 * u, k: 0.006 * u });
+  }
   // the iron band of the diadem
   const T = Array.from({ length: 41 }, (_, i) => mix(-92, 92, i / 40));
   C.chain(T.map((t) => p(...rim(t, (along(EDGE.up, t) + along(EDGE.low, t)) / 2, 0.002))), T.map((t, i) => [i, ((along(EDGE.up, t) - along(EDGE.low, t)) / 2) * u, 0.013 * u]), { x: [0, 1, 0], n: 1, k: 0.003 * u, cap: 0.4 });
+  // (what fills the gap between it and the skull)
+  C.chain(T.map((t) => p(...rim(t, (along(EDGE.up, t) + along(EDGE.low, t)) / 2 - 0.004, -0.02))), T.map((t, i) => [i, ((along(EDGE.up, t) - along(EDGE.low, t)) / 2 - 0.004) * u, 0.022 * u]), { x: [0, 1, 0], n: 1, k: 0.01 * u, cap: 0.4 });
   void H;
 }
 
-/** The gilded parts: `B.C` is the clay of the iron. */
-export function empireGold(C, B) {
+/** The plume: on the Egyptian Bridge its tip bends back, on the Malaya Nevka forward: z of its middle line and of the tips of the feathers. */
+const PLUME = {
+  back: { spine: [0.452, 0.45, 0.438, 0.418, 0.388, 0.355], tip: [0.386, 0.388, 0.392, 0.386, 0.362, 0.334] },
+  fore: { spine: [0.452, 0.454, 0.458, 0.462, 0.475, 0.498], tip: [0.386, 0.39, 0.4, 0.412, 0.432, 0.466] },
+};
+
+/** The gilded parts: `B.C` is the clay of the iron, `lean` which way the plume bends. */
+export function empireGold(C, B, lean = 'back') {
   const u = B.u, on = B.C, p = P(u);
   on.table = null;
   const run = [];
@@ -224,63 +314,38 @@ export function empireGold(C, B) {
       C.chain([at(-0.015, -0.034), at(0.015, -0.034)], [[0, 0.0042 * u], [1, 0.0042 * u]], { n: 1, k: 0.001 * u });
     });
   }
-  // the lappets: from the diadem behind the ears down the hood and on to the breast; the gilding lies in bars across
-  for (const s of [-1, 1]) {
-    const q = LAPPET.map((v) => on.onto(p(s * v[0], v[1], v[2]), u));
-    for (let k = 0; k < 2; k++) {
-      const c = q.map((a) => ({ ...a }));
-      for (let i = 1; i < q.length - 1; i++) q[i] = { p: [0, 1, 2].map((e) => c[i].p[e] * 0.6 + (c[i - 1].p[e] + c[i + 1].p[e]) * 0.2), n: norm([0, 1, 2].map((e) => c[i].n[e] * 0.4 + (c[i - 1].n[e] + c[i + 1].n[e]) * 0.3)) };
+  // the lappets: down the front edge of the hood and on to the breast; the gilding lies in bars across
+  for (const s of [-1, 1]) run.push(() => {
+    const q = lappet(u, s, 160);
+    strip(C, lappet(u, s, 44), 0.0105 * u, 0.003 * u, 0, { round: 0.003 * u });
+    const len = [0];
+    for (let i = 1; i < q.length; i++) len.push(len[i - 1] + Math.hypot(...sub(q[i].p, q[i - 1].p)));
+    const bars = 31, step = (len[len.length - 1] - 0.008 * u) / bars;
+    for (let b = 0, i = 0; b < bars; b++) {
+      while (len[i] < (b + 0.55) * step) i++;
+      // (a slit right through the gold: the iron of the hood shows in it)
+      C.box(madd(q[i].p, q[i].N, 0.004 * u), [q[i].w * 0.8, step * 0.27, 0.03 * u], { ax: [q[i].X, q[i].T, q[i].N], round: step * 0.2, k: 0.0015 * u, cut: true });
     }
-    // (its lower half hangs free: there the points and the turn are given)
-    const free = (i) => smooth(4, 6, i), hung = LAPPET.map((v) => p(s * v[0], v[1], v[2]));
-    const along1 = (i) => sub(q[Math.min(q.length - 1, i + 1)].p, q[Math.max(0, i - 1)].p);
-    q.forEach((a, i) => (a.p = mixv(a.p, hung[i], free(i))));
-    const X = q.map((a, i) => {
-      const x = norm(cross(a.n, along1(i))), to = [s * LAPPET_X[0], 0, LAPPET_X[2]];
-      return norm(mixv(x[0] * to[0] + x[2] * to[2] < 0 ? x.map((e) => -e) : x, to, free(i)));
-    });
-    q.forEach((a, i) => {
-      const n = norm(cross(along1(i), X[i]));
-      a.n = n[0] * s + n[2] < 0 ? n.map((e) => -e) : n;
-    });
-    run.push(() => {
-      C.chain(q.map((a) => madd(a.p, a.n, 0.003 * u)), LAPPET_W.map((r) => [r[0], r[1] * u, 0.011 * u]), { x: X, n: 6, cap: 0.15 });
-      const len = [0];
-      for (let i = 1; i < q.length; i++) len.push(len[i - 1] + Math.hypot(...sub(q[i].p, q[i - 1].p)));
-      const all = len[len.length - 1], bars = 25, step = all / bars;
-      for (let b = 0.5; b < bars - 0.3; b++) {
-        const d = b * step;
-        let i = 0;
-        while (i < q.length - 2 && len[i + 1] < d) i++;
-        const t = (d - len[i]) / (len[i + 1] - len[i]);
-        const c = mixv(q[i].p, q[i + 1].p, t), n = norm(mixv(q[i].n, q[i + 1].n, t)), x = norm(mixv(X[i], X[i + 1], t));
-        let k = 0;
-        while (k < LAPPET_W.length - 2 && LAPPET_W[k + 1][0] <= i + t) k++;
-        const w = mix(LAPPET_W[k][1], LAPPET_W[k + 1][1], smooth01((i + t - LAPPET_W[k][0]) / (LAPPET_W[k + 1][0] - LAPPET_W[k][0])));
-        // (a slit right through the gold: the iron of the hood shows in it)
-        C.box(c, [w * 0.74 * u, step * 0.2, 0.04 * u], { ax: [x, cross(n, x), n], round: 0.002 * u, k: 0.0015 * u, cut: true });
-      }
-    });
-  }
+  });
   // the crest: over the border a row of shells that grows, towards the middle, into the feathers of a tall plume. The plume
   // is folded like a leaf: its spine stands forward and bends back at the tip, the feathers sweep out and back from it
   for (const s of [-1, 1]) [[79, 0.017, 0.017], [68, 0.018, 0.02], [57.5, 0.0185, 0.023], [47.5, 0.019, 0.027], [38.5, 0.02, 0.031]].forEach(([t, w, h]) => run.push(() => {
     const y = along(EDGE.up, s * t) + h * 0.75, c = rim(s * t, y, -0.004), e = rim(s * t + 1, y, -0.004), X = norm(sub(e, c));
     C.ell(p(...c), [w * u, h * u, 0.015 * u], { ax: [X, [0, 1, 0], cross(X, [0, 1, 0])], k: 0.002 * u });
   }));
-  const spine = [[0, 1.055, 0.446], [0, 1.175, 0.449], [0, 1.25, 0.446], [0, 1.32, 0.43], [0, 1.39, 0.402], [0, 1.44, 0.38]];
+  const Z = PLUME[lean], spine = [1.1, 1.18, 1.25, 1.32, 1.39, 1.447].map((y, i) => [0, y, Z.spine[i]]);
   run.push(() => {
     // what is behind the feathers
-    C.chain(spine.map((q, i) => p(q[0], q[1], q[2] - [0.02, 0.018, 0.014, 0.01, 0.006, 0][i])), [[0, 0.075 * u, 0.02 * u], [1, 0.042 * u, 0.02 * u], [2, 0.028 * u, 0.018 * u], [3, 0.02 * u, 0.016 * u], [4, 0.016 * u, 0.014 * u], [5, 0.011 * u, 0.011 * u]], { x: back1, n: 5, k: 0.002 * u, cap: 0.8 });
+    C.chain(spine.map((q, i) => p(q[0], q[1], q[2] - [0.022, 0.022, 0.02, 0.016, 0.01, 0.004][i])), [[0, 0.085 * u, 0.02 * u], [1, 0.062 * u, 0.02 * u], [2, 0.048 * u, 0.018 * u], [3, 0.036 * u, 0.016 * u], [4, 0.026 * u, 0.013 * u], [5, 0.016 * u, 0.01 * u]], { x: back1, n: 5, k: 0.002 * u, cap: 0.8 });
     for (const s of [-1, 1]) {
-      // from the outer feathers to the inner ones: each lies on the one before. Foot x y z, tip x y z, half width
-[[0.1, 1.04, 0.44, 0.108, 1.105, 0.392, 0.021], [0.078, 1.05, 0.448, 0.084, 1.135, 0.4, 0.022], [0.056, 1.06, 0.453, 0.062, 1.17, 0.41, 0.023], [0.036, 1.07, 0.456, 0.045, 1.215, 0.413, 0.022], [0.022, 1.1, 0.458, 0.034, 1.265, 0.414, 0.019], [0.012, 1.17, 0.456, 0.024, 1.32, 0.404, 0.016], [0.008, 1.25, 0.446, 0.016, 1.38, 0.383, 0.013]].forEach(([x0, y0, z0, x1, y1, z1, w]) => {
-        const side = norm([s * 0.7, 0, -0.7]);
-        const m = (a, b, c) => p(s * mix(x0, x1, a), mix(y0, y1, b), mix(z0, z1, c));
-        C.chain([m(0, 0, 0), m(0.7, 0.4, 0.12), m(1, 0.8, 0.55), m(1, 1, 1)], [[0, w * 0.7 * u, 0.012 * u], [1, w * u, 0.0135 * u], [2, w * u, 0.0125 * u], [3, w * 0.5 * u, 0.009 * u]], { x: side, n: 4, k: 0.002 * u, cap: 0.9 });
+      // from the outer feathers to the inner ones: each lies on the one before. Foot x y z, tip x y, half width
+      [[0.105, 1.082, 0.43, 0.104, 1.15, 0.021], [0.08, 1.092, 0.44, 0.084, 1.193, 0.022], [0.058, 1.1, 0.446, 0.062, 1.247, 0.022], [0.04, 1.11, 0.45, 0.047, 1.313, 0.02], [0.024, 1.15, 0.452, 0.033, 1.388, 0.018], [0.012, 1.22, 0.449, 0.018, 1.446, 0.0145]].forEach(([x0, y0, z0, x1, y1, w], i) => {
+        const side = norm([s * 0.75, 0, -0.66]);
+        const m = (a, b, c) => p(s * mix(x0, x1, a), mix(y0, y1, b), mix(z0, Z.tip[i], c));
+        C.chain([m(0, 0, 0), m(0.7, 0.4, 0.2), m(1, 0.8, 0.62), m(1, 1, 1)], [[0, w * 0.7 * u, 0.012 * u], [1, w * u, 0.0135 * u], [2, w * u, 0.0125 * u], [3, w * 0.5 * u, 0.009 * u]], { x: side, n: 4, k: 0.002 * u, cap: 0.9 });
       });
     }
-    C.chain(spine.map((q) => p(q[0], q[1], q[2] + 0.004)), [[0, 0.013 * u, 0.017 * u], [3, 0.011 * u, 0.013 * u], [5, 0.007 * u, 0.007 * u]], { x: back1, n: 5, k: 0.003 * u });
+    C.chain(spine.map((q) => p(q[0], q[1], q[2] + 0.004)), [[0, 0.013 * u, 0.017 * u], [3, 0.011 * u, 0.013 * u], [5, 0.0095 * u, 0.008 * u]], { x: back1, n: 5, k: 0.003 * u });
   });
   for (const fn of run) fn();
   return { u };

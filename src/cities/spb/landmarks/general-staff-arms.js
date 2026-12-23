@@ -9,13 +9,16 @@
  * right, a wreath in the lowered hand. The trophies and the Glories are pairs in a mirror, as cast.
  *
  * Sculpted in clay by scripts/chariots/ after photographs, baked by scripts/pack-statue.mjs. The pedestals and the walls
- * are in `general-staff/arch.js`, the places in `chariots/layout.js`.
+ * are in `general-staff/arch.js`, the places in `chariots/layout.js`. The near level also draws the small relief of the arch
+ * (white arms in the frieze, the coffers of the vault with their rosettes, the bands of arms with the eagles): it is seen from
+ * the same places as the trophies, and the building is large.
  *
  * Local frame: origin on the pavement on the axis of the arch, in the plane of its front; +z = towards the Winter Palace.
  */
 import { sculptFiles } from '../../../world/landmark/sculpt.js';
 import { STAFF, STAFF_ARMS, STAFF_COPPER, onMap } from './chariots/layout.js';
 import { drawFigures } from './chariots/draw.js';
+import { archRelief } from './general-staff/arch.js';
 import young from './chariots/sculpts/staff-young.far.js';
 import old from './chariots/sculpts/staff-old.far.js';
 import trophy from './chariots/sculpts/staff-trophy.far.js';
@@ -41,9 +44,17 @@ export const meta = {
 
 export const sculpts = (q) => sculptFiles(Object.keys(FAR), q, (name) => new URL(`./chariots/sculpts/${name}.vws`, import.meta.url));
 
+/** The colours of the building (`general-staff.js`) for the relief of its arch; its vault is lit at night. */
+const WALL = '#E8D08C', TRIM = '#F1EDE2', LIT = Math.round(1.35 * 127.5);
+
 export function build(k, env) {
-  const g = k.geo(env);
-  g.mat(k.mat(k.KIND.patina, STAFF_COPPER)).ao(1);
+  const g = k.geo(env), copper = k.mat(k.KIND.patina, STAFF_COPPER);
+  if (g.near) {
+    g.push().at(-STAFF.axis, 0, -STAFF.front);
+    archRelief(k, g, { wall: k.M.plaster(WALL), trim: k.mat(k.KIND.plaster, TRIM), copper, coffers: { aux: LIT } });
+    g.pop();
+  }
+  g.mat(copper).ao(1);
   drawFigures(g, env, STAFF_ARMS, FAR);
   return g;
 }

@@ -20,25 +20,25 @@ const K = {
   thing: { cell: 0.0155, levels: { near: 18000, lite: 8000, mid: 2600, far: 110 } },
 };
 /** The arch stands among the heaviest models of the city: its middle levels are the lightest. */
-const STAFF_HORSE = { levels: { near: 21000, lite: 8500, mid: 1050, far: 130 } };
+const STAFF_HORSE = { levels: { near: 21000, lite: 8500, mid: 760, far: 130 } };
 /** name: [group, part, kind, title, overrides] */
 export const PARTS = {
   'staff-inner': ['staff', 'inner', 'horse', 'Колесница Славы, арка Главного штаба: конь у дышла (С. Пименов, В. Демут-Малиновский, 1828)', STAFF_HORSE],
   'staff-middle': ['staff', 'middle', 'horse', 'Колесница Славы: средний конь', STAFF_HORSE],
   'staff-outer': ['staff', 'outer', 'horse', 'Колесница Славы: крайний конь', STAFF_HORSE],
-  'staff-glory': ['staff', 'glory', 'lady', 'Колесница Славы: Слава с венком и штандартом', { levels: { near: 38000, lite: 15000, mid: 1600, far: 260 } }],
-  'staff-car': ['staff', 'car', 'thing', 'Колесница Славы: кузов', { levels: { near: 11000, lite: 5000, mid: 750, far: 110 } }],
-  'staff-leader-left': ['staff', 'leaderL', 'man', 'Колесница Славы: воин, ведущий крайнего коня, слева', { levels: { near: 19000, lite: 8000, mid: 950, far: 130 } }],
-  'staff-leader-right': ['staff', 'leaderR', 'man', 'Колесница Славы: воин справа (в зеркале)', { levels: { near: 19000, lite: 8000, mid: 950, far: 130 } }],
-  'staff-young': ['staff', 'young', 'man', 'Арка Главного штаба: молодой воин левого пилона', { levels: { near: 24000, lite: 10000, mid: 950, far: 130 } }],
-  'staff-old': ['staff', 'old', 'man', 'Арка Главного штаба: старый воин правого пилона', { levels: { near: 24000, lite: 10000, mid: 950, far: 130 } }],
-  'staff-trophy': ['staff', 'trophyA', 'thing', 'Арка Главного штаба: большая арматура', { levels: { near: 26000, lite: 11000, mid: 1100, far: 120 }, cell: 0.014 }],
-  'staff-spray': ['staff', 'trophyB', 'thing', 'Арка Главного штаба: арматура под капителями', { levels: { near: 14000, lite: 6000, mid: 550, far: 60 } }],
-  'staff-spandrel': ['staff', 'spandrel', 'thing', 'Арка Главного штаба: летящая Слава', { levels: { near: 20000, lite: 8500, mid: 950, far: 100 } }],
+  'staff-glory': ['staff', 'glory', 'lady', 'Колесница Славы: Слава с венком и штандартом', { levels: { near: 38000, lite: 15000, mid: 1250, far: 260 } }],
+  'staff-car': ['staff', 'car', 'thing', 'Колесница Славы: кузов', { levels: { near: 11000, lite: 5000, mid: 560, far: 110 } }],
+  'staff-leader-left': ['staff', 'leaderL', 'man', 'Колесница Славы: воин, ведущий крайнего коня, слева', { levels: { near: 19000, lite: 8000, mid: 700, far: 130 } }],
+  'staff-leader-right': ['staff', 'leaderR', 'man', 'Колесница Славы: воин справа (в зеркале)', { levels: { near: 19000, lite: 8000, mid: 700, far: 130 } }],
+  'staff-young': ['staff', 'young', 'man', 'Арка Главного штаба: молодой воин левого пилона', { levels: { near: 24000, lite: 10000, mid: 720, far: 130 } }],
+  'staff-old': ['staff', 'old', 'man', 'Арка Главного штаба: старый воин правого пилона', { levels: { near: 24000, lite: 10000, mid: 720, far: 130 } }],
+  'staff-trophy': ['staff', 'trophyA', 'thing', 'Арка Главного штаба: большая арматура', { levels: { near: 26000, lite: 11000, mid: 720, far: 120 }, cell: 0.014 }],
+  'staff-spray': ['staff', 'trophyB', 'thing', 'Арка Главного штаба: арматура под капителями', { levels: { near: 9000, lite: 4500, mid: 380, far: 60 } }],
+  'staff-spandrel': ['staff', 'spandrel', 'thing', 'Арка Главного штаба: летящая Слава', { levels: { near: 20000, lite: 8500, mid: 700, far: 100 } }],
   'narva-inner': ['narva', 'inner', 'horse', 'Нарвские ворота: конь у дышла (П. Клодт, 1833)'],
   'narva-middle': ['narva', 'middle', 'horse', 'Нарвские ворота: средний конь (П. Клодт)'],
   'narva-outer': ['narva', 'outer', 'horse', 'Нарвские ворота: крайний конь (П. Клодт)'],
-  'narva-victory': ['narva', 'victory', 'lady', 'Нарвские ворота: Победа (С. Пименов)', { levels: { near: 34000, lite: 14000, mid: 3000, far: 240 } }],
+  'narva-victory': ['narva', 'victory', 'lady', 'Нарвские ворота: Победа (С. Пименов)', { levels: { near: 34000, lite: 14000, mid: 3400, far: 240 } }],
   'narva-car': ['narva', 'car', 'thing', 'Нарвские ворота: колесница', { levels: { near: 15000, lite: 7000, mid: 1700, far: 130 } }],
   'narva-warrior-a': ['narva', 'warriorA', 'man', 'Нарвские ворота: витязь с венком (С. Пименов, В. Демут-Малиновский)', { levels: { near: 27000, lite: 11000, mid: 1800, far: 100 } }],
   'narva-warrior-b': ['narva', 'warriorB', 'man', 'Нарвские ворота: витязь с саблей', { levels: { near: 27000, lite: 11000, mid: 1800, far: 100 } }],

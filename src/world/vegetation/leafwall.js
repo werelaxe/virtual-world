@@ -22,6 +22,28 @@ import { defineChunk } from '../../core/shader.js';
 /** Length of a linden leaf of the walls, metres (4-8 cm on clipped shoots). */
 export const LEAF_CELL = 0.038;
 
+/**
+ * The calendar of the clipped lindens of the Summer Garden (walls and berceaux): leaves out, turning from, turned,
+ * bare. Young wood that is cut every month keeps its leaves long after the old trees: in the photographs the walls
+ * are still green when the trees over them are golden (mid-October), and yellow-green when those stand half bare and
+ * the statues are in their winter cases (the end of October).
+ */
+export const WALL_PHENO = Object.freeze([133, 274, 316, 326]);
+const ramp = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/**
+ * The leaves of those walls on a day of the year: how many are on (0..1, small ones in May count for less) and how
+ * far they have turned (0..1).
+ * @param {number} day
+ */
+export function wallLeaves(day) {
+  const [out, t0, t1, bare] = WALL_PHENO;
+  if (day < 200) return { leaves: ramp(out - 12, out + 2, day) * (0.55 + 0.45 * (0.4 + 0.6 * ramp(out - 8, out + 16, day))), turned: 0 };
+  return { leaves: 1 - ramp(t0 + (t1 - t0) * 0.6, bare, day), turned: ramp(t0, t1, day) };
+}
+
 defineChunk(
   'vw_veg_leafwall',
   /* glsl */ `

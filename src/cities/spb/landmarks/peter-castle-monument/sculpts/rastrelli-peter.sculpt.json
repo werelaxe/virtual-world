@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/rastrelli-peter.js (node scripts/equestrian/bake.mjs rastrelli-peter --out=<file>.vws)",
   "height": 4.52,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "horse-head",
@@ -37,15 +39,15 @@
       "name": "rider-head",
       "box": [-0.36, 3.86, -0.18, 0.35, 4.57, 0.58],
       "tris": {
-        "near": 9000,
-        "lite": 4200,
+        "near": 15000,
+        "lite": 5600,
         "mid": 420,
         "far": 34
       }
     }
   ],
   "levels": {
-    "near": 112000,
+    "near": 120000,
     "lite": 50000,
     "mid": 8000,
     "far": 640

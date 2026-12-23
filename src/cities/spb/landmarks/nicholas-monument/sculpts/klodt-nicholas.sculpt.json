@@ -1,0 +1,46 @@
+{
+  "name": "klodt-nicholas",
+  "title": "Николай I (П. К. Клодт, 1859)",
+  "source": "scripts/equestrian/groups/klodt-nicholas.js (node scripts/equestrian/bake.mjs klodt-nicholas --out=<file>.vws)",
+  "height": 6.336,
+  "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [-0.98, 3.86, 0.79, 1.06, 5.9, 2.83],
+      "tris": {
+        "near": 11000,
+        "lite": 4800,
+        "mid": 420,
+        "far": 50
+      }
+    },
+    {
+      "name": "rider-head",
+      "box": [-0.41, 5.21, -0.76, 0.41, 6.02, 0.05],
+      "tris": {
+        "near": 9000,
+        "lite": 4000,
+        "mid": 230,
+        "far": 60
+      }
+    },
+    {
+      "name": "rider-breast",
+      "box": [-0.35, 4.3, -0.15, 0.35, 4.99, 0.54],
+      "tris": {
+        "near": 7000,
+        "lite": 2800,
+        "mid": 130
+      }
+    }
+  ],
+  "levels": {
+    "near": 76000,
+    "lite": 34000,
+    "mid": 3400,
+    "far": 480
+  }
+}

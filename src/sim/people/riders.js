@@ -20,12 +20,17 @@ import { ROLE, roleKind, applyRole } from './roles.js';
 import { ACT, BIKE, SCOOTER } from './rig.js';
 import { GEAR, VARIANT } from './gear.js';
 import { ZONE, streetZone, monthOf, whiteNights } from './demand.js';
+import { drawOpening } from '../../world/bridges/schedule.js';
 
 /** Kinds of rider. */
 export const RIDER = Object.freeze({ CYCLIST: 0, SCOOTER: 1, COURIER: 2 });
 
 /** The lane index a rider reports while it keeps to the kerb strip (no car lane has it). */
 export const KERB_STRIP = 7;
+/** No rider is put within this of the lifting part of a drawbridge that is shut (its barriers stand 14 m off), metres. */
+const SPAN_KEEP = 18;
+/** A rider passes the player at this distance (m), centre to centre. */
+const PASS_BY = 1.25;
 
 /** life.md 2.2 "scooters and bicycles", January .. December. */
 export const WHEEL_MONTH = Object.freeze([0, 0, 0.2, 0.6, 1, 1, 1, 1, 0.9, 0.5, 0.15, 0]);
@@ -187,6 +192,9 @@ class Rider {
     this.gone = false;
     this.roll = 0;
     this.bell = 0;
+    /** Metres to the left of the line while going round the player, and how fast that changes (m/s). */
+    this.dodge = 0;
+    this.sway = 0;
     /** Two on one scooter: a passenger stands behind the one who steers. */
     this.pair = false;
   }
@@ -387,6 +395,8 @@ export class Riders {
     if (d2 < 30 * 30 || d2 > (R + 30) * (R + 30)) return false;
     // not out of thin air in front of the camera (the first seconds after a jump may)
     if (!fresh && d2 < (R - 25) * (R - 25) && H.visible(_sm.x, _sm.y, _sm.z)) return false;
+    // not between the barriers of a drawbridge that is shut
+    if (H._shut.length > 0 && H._shutSpanAt(_sm.x, _sm.z, SPAN_KEEP)) return false;
     // room on the line
     if (this.occ.leader(de, _line.strip ? KERB_STRIP : _line.lane, s - 9, -1, this._lead) && this._lead.gap < 12) return false;
     let r = null;
@@ -418,6 +428,8 @@ export class Riders {
     r.foot = 0;
     r.roll = 0;
     r.bell = 0;
+    r.dodge = 0;
+    r.sway = 0;
     const rng = this.rng;
     const u = rng.next();
     // 12-22 km/h on a bicycle, 15-20 on a scooter, 18-25 a courier (life.md 6.5)
@@ -484,6 +496,22 @@ export class Riders {
     r.z = _sm.z;
     r.hx = _sm.hx;
     r.hz = _sm.hz;
+    if (r.dodge !== 0) {
+      r.x += r.hz * r.dodge;
+      r.z -= r.hx * r.dodge;
+    }
+  }
+
+  /** No car beside a rider on the left, none about to pass him: he may leave his line to that side. */
+  _roomLeft(r) {
+    const cur = r.cur;
+    if (cur.onConn) return true;
+    const back = 14;
+    // (the lane beside the kerb strip; one who rides in the lane itself looks at the same lane behind him)
+    if (!this.occ.leader(cur.de, cur.lane, cur.s - back, r.occ, this._lead2)) return true;
+    const at = this._lead2.gap - back; // the tail of the first car from there on, metres before the rider
+    if (at > 2.5) return true;
+    return this._lead2.speed < 0.3 && at < -7;
   }
 
   _report(r) {
@@ -517,12 +545,19 @@ export class Riders {
       if (!r.live) continue;
       const dx = r.x - H.px;
       const dz = r.z - H.pz;
-      if (dx * dx + dz * dz > R * R) {
+      if (dx * dx + dz * dz > R * R || (H._shut.length > 0 && this._onRaised(r))) {
         this._remove(r);
         continue;
       }
       this._ride(r, dt);
     }
+  }
+
+  /** On a leaf that is up: the clock was set to the night while the rider was on the bridge. */
+  _onRaised(r) {
+    const H = this.host;
+    const b = H._shutSpanAt(r.x, r.z, 0);
+    return b !== null && drawOpening(b.name, H.hour, H.day) > 0.02;
   }
 
   /** Over the head of the kind: more riders than the hour asks for leave at the edge of the area. */
@@ -581,20 +616,34 @@ export class Riders {
       a = Math.min(a, aFree + idm(v, dStop + S0 * 0.7, 0));
       hard = Math.min(hard, dStop);
     }
-    // the player on foot in the way
+    // the player on foot in the way: the bell, slower, and round him - on the left, or between him and the kerb
+    let shift = 0;
     if (H._hasPlayer) {
-      const dx = H.px - r.x;
-      const dz = H.pz - r.z;
+      const dx = H.px - (r.x - r.hz * r.dodge);
+      const dz = H.pz - (r.z + r.hx * r.dodge);
       const along = dx * r.hx + dz * r.hz;
-      const side = Math.abs(dx * r.hz - dz * r.hx);
-      if (along > -0.3 && along < 12 && side < 1.1) {
-        a = Math.min(a, aFree + idm(v, Math.max(0, along - 0.9) + S0 * 0.5, 0));
-        hard = Math.min(hard, Math.max(0, along - 1.1));
-        if (along < 9 && v > 2 && r.bell <= 0) {
-          r.bell = 6;
-          const A = this.ctx.audio;
-          if (A && typeof A.has === 'function' && A.has('bike.bell') && r.kind !== RIDER.SCOOTER) A.playAt('bike.bell', { x: r.x, y: r.y + 1, z: r.z });
+      const left = dx * r.hz - dz * r.hx;
+      if (along > -1.2 && along < 14 && Math.abs(left) < PASS_BY) {
+        shift = left < 0.7 ? left + PASS_BY : left - PASS_BY;
+        if (along > -0.3 && along < 12 && Math.abs(left - r.dodge) < PASS_BY - 0.3) {
+          a = Math.min(a, aFree + idm(v, Math.max(0, along - 0.9) + S0 * 0.5, 0));
+          hard = Math.min(hard, Math.max(0, along - 1.1));
+          if (along < 9 && v > 2 && r.bell <= 0) {
+            r.bell = 6;
+            const A = this.ctx.audio;
+            if (A && typeof A.has === 'function' && A.has('bike.bell') && r.kind !== RIDER.SCOOTER) A.playAt('bike.bell', { x: r.x, y: r.y + 1, z: r.z });
+          }
         }
+      }
+    }
+    r.sway = 0;
+    if (shift !== r.dodge && (shift <= r.dodge || this._roomLeft(r))) {
+      const rate = Math.sign(shift - r.dodge) * (0.3 + 0.28 * v);
+      const step = Math.abs(rate) * dt;
+      if (Math.abs(shift - r.dodge) <= step) r.dodge = shift;
+      else {
+        r.dodge += Math.sign(rate) * step;
+        r.sway = rate;
       }
     }
     if (r.bell > 0) r.bell -= dt;
@@ -734,7 +783,7 @@ export class Riders {
       const out = l.data;
       const p = l.count * STRIDE;
       for (let k = 0; k < STRIDE; k++) out[p + k] = rec[o + k];
-      const yaw = Math.atan2(-r.hx, -r.hz);
+      const yaw = Math.atan2(-r.hx, -r.hz) + Math.max(-0.45, Math.min(0.45, r.sway / Math.max(r.v, 1.2)));
       const fade = Math.min(r.fade, d > D - 15 ? Math.max(0, (D - d) / 15) : 1);
       const scooter = r.kind === RIDER.SCOOTER;
       const fwd = r.pair ? PAIR_FRONT : 0;

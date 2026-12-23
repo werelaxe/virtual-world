@@ -43,6 +43,8 @@ const COL_D = 1.26;
 const LOG = { half: 13.76, step: 0.3, recess: 5.5, axis: 0.85, pitch: 4.15 };
 /** The loggias of the sides: recess and column axis. */
 const SIDE = { recess: 3.4, axis: 0.7 };
+/** Twenty-four columns: at the middle level six-sided (the shading rounds them) and without the bases behind the balustrades. */
+const slim = (g) => (g.mid ? { segments: 6, base: false } : {});
 /** The frieze of masks and garlands under the entablature. */
 const FRIEZE = { y: 16.05, h: 1.45 };
 
@@ -70,6 +72,7 @@ function materials(k) {
     case: k.mat(K.wood, '#7A4A24'),
     paper: k.mat(K.flat, '#E9E6DC'),
     void: k.mat(K.flat, '#1C1A18'),
+    hollow: k.mat(K.stone, '#7D766B'), // eyes and mouth of a stucco mask: shaded plaster, black would stare from across the square
   };
 }
 
@@ -127,7 +130,7 @@ function loggia(g, k, M, len, e0, e1, n) {
   g.quad([e0, top, -r], [e1, top, -r], [e1, top, 0], [e0, top, 0]);
   const inset = (e1 - e0) / (2 * n);
   g.mat(M.col);
-  g.colonnade({ path: [[e0 + inset, -SIDE.axis], [e1 - inset, -SIDE.axis]], n, inset: 0, order: 'corinthian', h: ENT_Y - G - 0.3, d: 1.1, y: G + 0.3, fluted: false, mat: M.col, entablature: false });
+  g.colonnade({ path: [[e0 + inset, -SIDE.axis], [e1 - inset, -SIDE.axis]], n, inset: 0, order: 'corinthian', h: ENT_Y - G - 0.3, d: 1.1, y: G + 0.3, fluted: false, mat: M.col, entablature: false, ...slim(g) });
   g.mat(M.trim);
   g.box({ w: e1 - e0, h: 0.3, d: 1.5, x: (e0 + e1) / 2, y: G, z: -SIDE.axis });
 }
@@ -144,7 +147,7 @@ function maskFrieze(g, M, len, n, h) {
   for (const y of [0, h - 0.1]) g.box({ w: len + 0.1, h: 0.1, d: 0.18, x: len / 2, y, z: 0.09, open: 'k' });
   if (!g.near) {
     g.mat(M.stucco);
-    for (let i = 0; i < n; i++) g.ball({ rx: h * 0.26, ry: h * 0.3, rz: 0.16, x: (i + 0.5) * c, y: h * 0.52, z: 0.1, segments: 6, rings: 4 });
+    for (let i = 0; i < n; i++) g.ball({ rx: h * 0.26, ry: h * 0.3, rz: 0.16, x: (i + 0.5) * c, y: h * 0.52, z: 0.1, segments: 4, rings: 2 });
     return;
   }
   const cell = g.part((q) => {
@@ -163,7 +166,7 @@ function maskFrieze(g, M, len, n, h) {
       q.ball({ rx: 0.11, ry: 0.11, rz: 0.06, x: s * c * 0.4, y: h * 0.84, z: 0.12, segments: 7, rings: 4 });
     }
     q.push().at(0, h * 0.52, 0.12);
-    theatreMask(q, M.void, h * 0.52);
+    theatreMask(q, M.hollow, h * 0.52);
     q.pop();
   });
   const candle = g.part((q) => {
@@ -285,7 +288,7 @@ function frontLoggia(g, M) {
   // six columns, two more half sunk into the ends, the balustrade between them
   const at = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((i) => i * L.pitch), ends = [-h - 0.12, h + 0.12];
   g.mat(M.col);
-  for (const x of [...at, ...(g.far ? [] : ends)]) g.column({ order: 'corinthian', x, y: G, z: -L.axis, h: ENT_Y - G, d: COL_D, fluted: false });
+  for (const x of [...at, ...(g.far ? [] : ends)]) g.column({ order: 'corinthian', x, y: G, z: -L.axis, h: ENT_Y - G, d: COL_D, fluted: false, ...slim(g) });
   if (g.far) return;
   const all = [ends[0], ...at, ends[1]];
   for (let i = 0; i + 1 < all.length; i++) {
@@ -388,14 +391,16 @@ function highBlock(g, M) {
   for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; g.quad([out[i][0], B.eaves, out[i][1]], [out[j][0], B.eaves, out[j][1]], [ring[j][0], up[0], ring[j][1]], [ring[i][0], up[0], ring[i][1]]); }
   if (g.far) g.mat(M.trim).wall({ path: ring, closed: true, y: up[0], h: up[1] - up[0] });
   else {
+    const fence = (lod, x0, x1) => g.withLod(lod, () => g.mat(M.trim).balustrade({ path: [[x0, -0.15], [x1, -0.15]], y: up[0], h: up[1] - up[0] - 0.08, spacing: 0.34, pedestals: 0, pedestalW: 0.05 }));
     for (let i = 0; i < 4; i++) onWall(g, ring[i], ring[(i + 1) % 4], (len) => {
       // broad piers at the corners, narrow ones between the fields; the balusters of the front are turned, the others slats
       const end = 1.95, n = Math.round((len - 2 * end + 0.8) / 4.16), p = (len - 2 * end + 0.8) / n, H = up[1] - up[0];
       for (let j = 0; j <= n; j++) {
         const x = j === 0 ? end / 2 : j === n ? len - end / 2 : end + j * p - 0.4;
-        g.mat(M.wall).box({ w: j % n ? 0.8 : end, h: H, d: 0.42, x, y: up[0], z: -0.15, open: 'b' });
-        if (j < n) g.withLod(g.near && i === 0 ? 'near' : 'mid', () => g.mat(M.trim).balustrade({ path: [[end + j * p, -0.15], [end + (j + 1) * p - 0.8, -0.15]], y: up[0], h: H - 0.08, spacing: 0.34, pedestals: 0, pedestalW: 0.05 }));
+        g.mat(M.wall).box({ w: j % n ? 0.8 : end, h: H, d: 0.42, x, y: up[0], z: -0.15, open: g.near ? 'b' : 'bklr' });
+        if (j < n && g.near) fence(i === 0 ? 'near' : 'mid', end + j * p, end + (j + 1) * p - 0.8);
       }
+      if (g.mid) fence('mid', end, len - end); // one slotted panel through the narrow piers
       g.mat(M.sheet).box({ w: len, h: 0.07, d: 0.6, x: len / 2, y: up[1] - 0.05, z: -0.15 });
     });
   }

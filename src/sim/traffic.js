@@ -504,6 +504,13 @@ export class ParkedRows {
 /* ------------------------------------------------------------------------------------ headlight pools */
 
 /**
+ * Strength of a dipped beam's pool on the road, in units of the lamp light's `headlight` source. A street lamp's
+ * pool is capped at `LAMP_CAP` (world/lamps/light.js); on a lit street a dipped beam brightens the asphalt a few
+ * metres ahead about as much as a lamp does and does not burn it out.
+ */
+const BEAM = 0.3;
+
+/**
  * Pools of headlight on the road in front of the nearest moving cars at night, through the lamp-light system
  * when there is one. Contract used (all optional, checked at every call):
  * `lampLight.addSource({ x, y, z, dx, dy, dz, color, intensity, range, angle, kind: 'headlight' }) -> handle`;
@@ -548,7 +555,7 @@ class HeadlightPools {
         p.z = c.fz + c.bz * 0.2;
         p.dx = c.bx;
         p.dz = c.bz;
-        p.intensity = 1;
+        p.intensity = BEAM;
         if (!s.h) s.h = LL.addSource(p) || null;
         else if (typeof s.h.set === 'function') s.h.set(p);
         else if (typeof s.h.update === 'function') s.h.update(p);

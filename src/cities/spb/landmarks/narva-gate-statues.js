@@ -34,7 +34,7 @@ export const meta = {
   height: 24,
   nearTo: 60,
   midTo: 330,
-  flood: { color: '#FFE8C8', strength: 1.2 },
+  flood: { color: '#FFE8C8', strength: 0.6 },
   studio: { detail: [-8.7, 5.6, 6, 9, 14, 0] },
 };
 

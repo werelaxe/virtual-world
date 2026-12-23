@@ -323,6 +323,72 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     expect(drawnPairs).toBeGreaterThan(0);
   }, 240000);
 
+  it('rides round the player who stands in the way, waits while a car is beside, and comes back to the line', () => {
+    const { crowd, ctx } = make(1566, -640, 18, 172, { density: 0.3, max: 400, tiles: 400 });
+    const riders = new Riders(ctx, crowd);
+    const occ = nav.occupancy;
+    const sig = nav.signals;
+    const dt = 1 / 30;
+    let f = 0;
+    const tick = () => {
+      sig.time += dt;
+      occ.time += dt;
+      if (f++ % 3 === 0) crowd.update(dt * 3);
+      riders.update(dt);
+    };
+    // somebody riding along a street with 40 m ahead of him
+    const free = () => riders.pool.find((r) => r.live && !r.gone && !r.cur.onConn && r.v > 2.5 && r.cur.toStop() > 45 && Math.abs(r.dodge) < 0.01 && Math.hypot(r.x - crowd.px, r.z - crowd.pz) < 200);
+    const pass = (car) => {
+      let r;
+      for (let k = 0; k < 90 * 30 && !(r = free()); k++) tick();
+      expect(r).toBeTruthy();
+      const p = ctx.player.position;
+      p.x = r.x + r.hx * 13;
+      p.z = r.z + r.hz * 13;
+      let id = -1;
+      if (car) {
+        id = occ.add(0, 4.5, 1.8);
+        occ.update(id, r.cur.de, r.cur.lane, r.cur.s + 1, 0.5);
+      }
+      const slot = r.slot;
+      let least = 99;
+      let shift = 0;
+      let t = 0;
+      let stood = 0;
+      for (; t < 25; t += dt) {
+        tick();
+        if (!r.live || r.slot !== slot) break;
+        if (car && t < 4) occ.update(id, r.cur.de, r.cur.lane, r.cur.s + 1, 0.5);
+        else if (id >= 0) {
+          // the car has gone by
+          occ.remove(id);
+          id = -1;
+        }
+        if (car && t < 4) expect(r.dodge).toBeLessThan(0.01);
+        const dx = p.x - r.x;
+        const dz = p.z - r.z;
+        least = Math.min(least, Math.hypot(dx, dz));
+        shift = Math.max(shift, Math.abs(r.dodge));
+        if (r.v < 0.3) stood += dt;
+        if (dx * r.hx + dz * r.hz < -6) break;
+      }
+      // past him, at arm's length, and back on the line
+      for (let k = 0; k < 150 && r.live && Math.abs(r.dodge) > 0.01; k++) tick();
+      expect(Math.abs(r.dodge)).toBeLessThan(0.01);
+      return { t, least, shift, stood };
+    };
+    const open = pass(false);
+    expect(open.t).toBeLessThan(12);
+    expect(open.least).toBeGreaterThan(0.9);
+    expect(open.shift).toBeGreaterThan(0.9);
+    expect(open.shift).toBeLessThan(2.1);
+    expect(open.stood).toBeLessThan(2);
+    const beside = pass(true);
+    expect(beside.t).toBeLessThan(20);
+    expect(beside.least).toBeGreaterThan(0.85);
+    riders.dispose();
+  }, 240000);
+
   it('leaves the bicycles and scooters at home in January', () => {
     const { crowd, ctx } = make(1566, -640, 18, 15, { density: 0.3, max: 400, temp: -8, tiles: 400 });
     const riders = new Riders(ctx, crowd);

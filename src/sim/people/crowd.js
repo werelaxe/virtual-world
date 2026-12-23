@@ -39,7 +39,7 @@ import { PLACE, BLOCK, createPlaceHit } from './places.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
 import { ROLE, applyRole, roleKind, roleFemale, wearTop } from './roles.js';
 import { Dogs, dogShare, WHY_DOG } from './dogs.js';
-import { DRAW_SPANS, drawClosed } from '../../world/bridges/schedule.js';
+import { DRAW_SPANS, drawClosed, drawOpening } from '../../world/bridges/schedule.js';
 
 /**
  * The lifting parts of the drawbridges as boxes along their axis. The barriers stand `SPAN_GATE` metres before
@@ -2965,6 +2965,13 @@ export class Crowd {
     for (const b of SPAN_BOXES) {
       if (hyp(b.mx - this.px, b.mz - this.pz) > this.radius + 150) continue;
       if (drawClosed(b.name, this.hour, this.day)) shut.push(b);
+    }
+    // the leaves are up: whoever still stands there or before them (the clock was set to the night in the menu) is gone at once
+    // rather than walking on in the air
+    for (let k = shut.length - 1; k >= 0; k--) {
+      const b = shut[k];
+      if (!(drawOpening(b.name, this.hour, this.day) > 0.02)) continue;
+      for (let i = 0; i < this.cap; i++) if (this.mode[i] !== MODE.FREE && this._shutSpanAt(this.x[i], this.z[i], SPAN_GATE - 1) === b) this.release(i);
     }
   }
 

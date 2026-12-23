@@ -6,7 +6,7 @@
  * `aEmb`: x = metres along the bank or bridge, y = KIND, z = a random number per piece (on bridge decks: the
  * distance from the axis in metres).
  */
-import { MeshLambertMaterial, DoubleSide, CanvasTexture, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, SRGBColorSpace } from 'three';
+import { MeshLambertMaterial, Vector3, DoubleSide, CanvasTexture, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, SRGBColorSpace } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { drawPattern } from './patterns.js';
 
@@ -24,6 +24,7 @@ const STONE_EXT = {
     uniform float uWetness;
     uniform float uSnow;
     uniform float uLampsOn;
+    uniform vec3 uLawnTint;
     varying vec3 vEmb;
     varying vec3 vVwWorldPos;
     varying vec3 vVwWorldNormal;
@@ -76,7 +77,7 @@ const STONE_EXT = {
       } else if (embKind < 5.5) {
         // a grass bank that turns to wet earth at the water
         float embG = vwNoise2(embP.xz * 1.7) * 0.6 + vwNoise2(embP.xz * 9.0) * 0.4;
-        embC *= 0.7 + 0.6 * embG;
+        embC *= uLawnTint * (0.7 + 0.6 * embG);
         float embWet = 1.0 - smoothstep(0.15, 0.7, embP.y - uEmbWater + 0.3 * (embG - 0.5));
         embC = mix(embC, vec3(0.13, 0.105, 0.07) * (0.7 + 0.5 * embG), embWet);
       } else if (embKind < 6.5) {
@@ -165,6 +166,8 @@ export function createStoneMaterial(ctx) {
       uWetness: eu.uWetness,
       uSnow: eu.uSnow,
       uLampsOn: eu.uLampsOn || eu.uNight,
+      // the season of the lawns, set by the vegetation (vegetation/ground.js): the banks turn with them
+      uLawnTint: eu.uLawnTint || (eu.uLawnTint = { value: new Vector3(1, 1, 1) }),
     },
   });
   return m;

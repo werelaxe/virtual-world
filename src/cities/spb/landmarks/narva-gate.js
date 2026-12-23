@@ -41,7 +41,7 @@ export const meta = {
   radius: 22,
   height: 34.5,
   clear: [{ x: 0, z: 0, r: 15.5, props: true }],
-  flood: { color: '#FFE8C8', strength: 1.2 },
+  flood: { color: '#FFE8C8', strength: 0.6 },
   studio: { detail: [0, 13, 12, 34, 8, 2] },
 };
 
@@ -58,20 +58,20 @@ const TEXTS = [
   },
 ];
 
-/** The green of the painted copper, in the sun of a clear day (the photographs of the front and of the corner). */
-const GREEN = '#3F6B54';
+/** The green of the painted copper: a mid green in the sun, dark only in its shadows (the photographs of the front, of the corner, from the air). */
+const GREEN = '#6A9776';
 
 function materials(k) {
   const K = k.KIND, P = k.PATTERN;
   return {
     copper: k.mat(K.patina, GREEN),
     sheet: k.mat(K.patina, GREEN, { pattern: P.ashlar, param: 95 }),
-    dark: k.mat(K.patina, '#24392F'),
-    vault: k.mat(K.patina, '#355744', { pattern: P.coffers, param: 11 }),
-    roof: k.mat(K.patina, '#4A7A61', { pattern: P.seams, param: 70 }),
-    granite: k.mat(K.stone, '#94695A', { pattern: P.ashlar, param: 75 }),
+    dark: k.mat(K.patina, '#38594A'),
+    vault: k.mat(K.patina, '#557D63', { pattern: P.coffers, param: 11 }),
+    roof: k.mat(K.patina, '#74A382', { pattern: P.seams, param: 70 }),
+    granite: k.mat(K.stone, '#9C8070', { pattern: P.ashlar, param: 75 }),
     glass: k.mat(K.glass, '#20262A'),
-    gold: k.M.gold,
+    gold: k.M.flat('#D9B355'), // letters in gold paint: they read yellow in the sun and in the shade, leaf would mirror the dark street
   };
 }
 

@@ -28,12 +28,13 @@ import {
   MeshStandardMaterial,
   RGBADepthPacking,
   Sphere,
+  Vector2,
   Vector3,
   Vector4,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { HEDGE_STRIDE } from './classify.js';
-import './leafwall.js';
+import { wallLeaves } from './leafwall.js';
 import { foliage, bedFlowers, SP } from './species.js';
 import { hashFloat } from '../../core/rng.js';
 
@@ -166,6 +167,7 @@ bool hedgeCasts() {
 const HEDGE_FRAG = /* glsl */ `
 ${HEDGE_FRAG_HEAD}
 #include <vw_veg_leafwall>
+uniform vec2 uHedgeWall; // the linden walls of the Summer Garden: leaves, turned
 vec3 hedgeNrm; // the normal of the leaf or lath, world
 float hedgeRough;
 bool hedgeSurface(out vec3 col) {
@@ -183,7 +185,9 @@ bool hedgeSurface(out vec3 col) {
   float style = vHedge.z;
   bool trellis = style > 0.5 && style < 1.5;
   bool lilac = style > 1.5;
-  float leaves = uHedgeSeason.x;
+  // the lindens of the walls have a calendar of their own
+  float leaves = trellis ? uHedgeWall.x : uHedgeSeason.x;
+  float turning = trellis ? uHedgeWall.y : uHedgeSeason.y;
   bool roof = abs(N.y) > 0.6;
   // metres on the face: along the wall and up it (or across its top)
   vec2 uv = vec2(vHedge.x, roof ? vHedgeT.w : vHedge.y);
@@ -202,7 +206,7 @@ bool hedgeSurface(out vec3 col) {
   float top = trellis ? smoothstep(2.05, 2.6, vHedge.y) : smoothstep(0.55, 1.0, vHedge.y / 1.2) * 0.6;
   vec3 dark = lilac ? vec3(0.035, 0.085, 0.024) : (trellis ? vec3(0.036, 0.092, 0.02) : vec3(0.055, 0.135, 0.026));
   vec3 light = lilac ? vec3(0.08, 0.17, 0.045) : (trellis ? vec3(0.112, 0.225, 0.04) : vec3(0.135, 0.29, 0.05));
-  vec3 autumn = mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n2);
+  vec3 autumn = trellis ? mix(vec3(0.52, 0.4, 0.045), vec3(0.36, 0.21, 0.03), n2) : mix(vec3(0.42, 0.27, 0.03), vec3(0.3, 0.14, 0.03), n2);
   // bare lime shoots: grey-brown, the youngest reddish
   vec3 twig = mix(vec3(0.25, 0.213, 0.175), vec3(0.26, 0.17, 0.125), n2);
 
@@ -215,7 +219,7 @@ bool hedgeSurface(out vec3 col) {
   if (close > 0.0) hit = lwLeaves(uv, cell, full, 0.0, leaf);
   // the wall turns together, a little ahead here and behind there, leaf by leaf at the edge of the change
   float own = close > 0.0 ? mix(n3, leaf.w, close) : n3;
-  float turned = clamp((uHedgeSeason.y * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (own - 0.5) * 0.7) * smoothstep(0.0, 0.12, uHedgeSeason.y), 0.0, 1.0);
+  float turned = clamp((turning * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (own - 0.5) * 0.7) * smoothstep(0.0, 0.12, turning), 0.0, 1.0);
   // from afar: the tone of the leaves and of the shade between them
   float tone = clamp(0.32 + 0.3 * top + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.6, 0.0, 1.0);
   vec3 farLeaf = mix(mix(dark, light, tone), autumn, turned) * (0.5 + 0.6 * lump) * (0.62 + 0.5 * n3);
@@ -325,7 +329,9 @@ export class Hedges {
     // a 3 m hedge is a couple of pixels high at 200 m: fade out there
     this.hedge = { value: new Vector4(o.groundY, 150, 210, 0) };
     this.season = { value: new Vector4(1, 0, 0, 0) };
-    const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uVegCam: o.shared.uVegCam };
+    /** Leaves and turning of the linden walls (leafwall.js `wallLeaves`). */
+    this.wall = { value: new Vector2(1, 0) };
+    const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uHedgeWall: this.wall, uVegCam: o.shared.uVegCam };
     this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: DoubleSide });
     this.material.name = 'vegetation-hedge';
     extendMaterial(this.material, {
@@ -474,6 +480,8 @@ export class Hedges {
     const f = foliage(SP.shrub, day);
     const l = foliage(SP.lilac, day);
     this.season.value.set((1 - f.fallen) * (0.55 + 0.45 * f.grow), f.turned, l.flower, snow);
+    const w = wallLeaves(day);
+    this.wall.value.set(w.leaves, w.turned);
   }
 
   triangles() {

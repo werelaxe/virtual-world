@@ -10,7 +10,8 @@
  * Corinthian pilasters of pink Tivdia marble `#B58D86` with white capitals; vases on the parapet. On the court
  * side an attic with a clock and two statues [S:W]. Heights [E]: cornice 20.5 m, parapet to 22 m.
  */
-import { trubetskoy } from '../../../world/landmark/ext/equestrian/trubetskoy.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import emperorFar from './marble-palace/sculpts/trubetskoy.far.js';
 
 const ID = -969622;
 const PLINTH = 0.5, G = 7.0, U1 = 7.0, U2 = 5.5;
@@ -31,6 +32,9 @@ export const meta = {
   flood: { color: '#FFF0DC', strength: 0.65 }, // unpainted grey stone, not one of the brilliantly lit (life.md 10.2): at 1 it read white
   studio: { detail: [-45.6, 4, 4, 16, 80, 8] },
 };
+
+/** The baked sculpture a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => sculptFiles('trubetskoy', q, (name) => new URL(`./marble-palace/sculpts/${name}.vws`, import.meta.url));
 
 function area2(r) {
   let a = 0;
@@ -120,12 +124,15 @@ export function build(k, env) {
     }
   }
   g.pop();
-  alexander(g, k);
+  alexander(g, k, env);
   return g;
 }
 
-/** Alexander III by P. Trubetskoy (ext/equestrian/trubetskoy.js) on the low granite block he has had here since 1994. */
-function alexander(g, k) {
+/**
+ * Alexander III by P. Trubetskoy on the low granite block he has had here since 1994: modelled in clay by
+ * scripts/equestrian/groups/trubetskoy.js; until the file has arrived the kit's horse and rider stand in.
+ */
+function alexander(g, k, env) {
   g.push().at(ALEX.x, 0, ALEX.z).rotY(-90);
   // a step, a battered die, a thin top course: dark brown-grey granite
   g.mat(k.mat(k.KIND.stone, '#6F6864', { flood: 0.55 }));
@@ -146,7 +153,7 @@ function alexander(g, k) {
   g.box({ w: 2.0, h: 0.22, d: 3.48, y: 0.72 });
   g.mat(k.mat(k.KIND.patina, '#5F6861', { flood: 0.7 }));
   g.push().at(0, 0.94, 0);
-  trubetskoy(g);
+  if (!drawSculpt(g, env, 'trubetskoy', { far: emperorFar })) g.rider({ h: 2.2, pose: 'brace', build: 'cob', detail: 'medium', rider: { h: 2.9, robe: 'short', beard: 'full', pose: { base: 'ride', armR: [30, 40, 80], armL: [30, 10, 80] } } });
   g.pop();
   g.pop();
 }

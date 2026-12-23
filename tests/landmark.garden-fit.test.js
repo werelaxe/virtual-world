@@ -14,6 +14,7 @@ import { SPECIES, FAMILY } from '../src/world/vegetation/species.js';
 import { gravelEdges } from '../src/world/vegetation/ground.js';
 import { buildWorks, KIND, WATER, NEREID_BASE, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
+import { wallLeaves } from '../src/world/vegetation/leafwall.js';
 import { GARDEN_FRAME, FOUNTAINS, BERCEAUX, CABINETS, GATES, PORTALS, BOOTHS, FENCES, POND_KERB, gardenPlan } from '../src/cities/spb/landmarks/summer-garden/plan.js';
 import { STATUES, winterOf } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { meta as gardenMeta } from '../src/cities/spb/landmarks/summer-garden.js';
@@ -479,6 +480,29 @@ describe('the lattice fences', () => {
     expect(cream[0]).toBeCloseTo(0.74, 5);
     expect(cream[2]).toBeCloseTo(0.56, 5);
     expect(gardenPlan().works.filter((w) => w.t === 'fence' && w.col).length).toBe(2);
+  });
+});
+
+describe('the calendar of the clipped linden walls', () => {
+  it('is green in summer, still green in mid-October, yellow when the cases go on, bare in winter', () => {
+    for (const day of [150, 196, 258, 274]) expect(wallLeaves(day)).toEqual({ leaves: 1, turned: 0 });
+    expect(wallLeaves(288).leaves).toBe(1);
+    expect(wallLeaves(288).turned).toBeLessThan(0.35); // the trees over them are golden by then
+    expect(wallLeaves(301).leaves).toBeGreaterThan(0.9);
+    expect(wallLeaves(301).turned).toBeGreaterThan(0.5);
+    for (const day of [1, 20, 80, 115, 330, 365]) expect(wallLeaves(day).leaves).toBe(0);
+  });
+
+  it('has no step anywhere in the year', () => {
+    let last = wallLeaves(1);
+    for (let day = 2; day <= 365; day++) {
+      const now = wallLeaves(day);
+      expect(now.leaves).toBeGreaterThanOrEqual(0);
+      expect(now.leaves).toBeLessThanOrEqual(1);
+      expect(Math.abs(now.leaves - last.leaves)).toBeLessThan(0.2);
+      if (day > 200) expect(Math.abs(now.turned - last.turned)).toBeLessThan(0.1);
+      last = now;
+    }
   });
 });
 

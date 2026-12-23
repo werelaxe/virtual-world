@@ -347,7 +347,7 @@ export class Fairway {
   _trim(list, landings) {
     for (const l of landings) {
       const keep = [];
-      let inner = false;
+      let inner = false; // (the one between it and the wall stays)
       for (const s of l.raft) {
         let ok = s.row === 0 || inner;
         for (const e of list) {
@@ -363,7 +363,7 @@ export class Fairway {
             }
           }
         }
-        if (s.row === 0) inner = ok;
+        inner = ok;
         if (ok) keep.push(s);
       }
       l.raft = keep;
@@ -637,7 +637,7 @@ export class Fairway {
       if (l.water !== 'Фонтанка' || l.width < 34) continue;
       const slots = [];
       for (const dir of [1, -1]) {
-        for (let k = 0; k < 2 && slots.length < 4; k++) {
+        for (let k = 0; k < 2 && slots.length < 5; k++) {
           const a = dir * (l.length / 2 + 24 + 11 + k * 24);
           const px = l.x + l.hx * a;
           const pz = l.z + l.hz * a;
@@ -648,8 +648,12 @@ export class Fairway {
           if (!this._free(inner.x, inner.z, w.hx, w.hz, 21.5, 5.2, 0, 14)) break;
           if (this.descents.some((d) => Math.hypot(d.x - inner.x, d.z - inner.z) < 22 && Math.abs((d.x - inner.x) * w.hx + (d.z - inner.z) * w.hz) < 10.5 + d.total)) break;
           slots.push(inner);
-          const outer = mk(1);
-          if (l.width > 40 && this._free(outer.x, outer.z, w.hx, w.hz, 21.5, 5.2, 0, 14)) slots.push(outer);
+          // others outside it, up to three abreast where the river leaves room for both ways
+          for (let row = 1; row < 3 && slots.length < 5 && l.width > 32 + row * 8; row++) {
+            const outer = mk(row);
+            if (!this._free(outer.x, outer.z, w.hx, w.hz, 21.5, 5.2, 0, 14)) break;
+            slots.push(outer);
+          }
         }
         if (slots.length) break;
       }

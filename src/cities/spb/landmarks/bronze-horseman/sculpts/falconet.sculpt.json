@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/falconet.js (node scripts/equestrian/bake.mjs falconet --out=<file>.vws)",
   "height": 5.42,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "horse-head",
@@ -46,15 +48,23 @@
       "name": "rider-head",
       "box": [-0.42, 4.75, -1.22, 0.42, 5.59, -0.38],
       "tris": {
-        "near": 9000,
-        "lite": 4200,
+        "near": 12000,
+        "lite": 5000,
         "mid": 420,
         "far": 34
+      }
+    },
+    {
+      "name": "rider",
+      "box": [-0.95, 2.85, -2, 0.95, 4.8, 0.2],
+      "tris": {
+        "near": 44000,
+        "lite": 18000
       }
     }
   ],
   "levels": {
-    "near": 112000,
+    "near": 120000,
     "lite": 52000,
     "mid": 7000,
     "far": 640

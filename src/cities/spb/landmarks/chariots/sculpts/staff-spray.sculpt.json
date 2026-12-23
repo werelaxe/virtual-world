@@ -6,9 +6,9 @@
   "floor": 0,
   "regions": [],
   "levels": {
-    "near": 14000,
-    "lite": 6000,
-    "mid": 850,
+    "near": 9000,
+    "lite": 4500,
+    "mid": 380,
     "far": 60
   }
 }

@@ -41,11 +41,14 @@ export function gravelEdges(ring) {
 /**
  * @param {import('three').Material} land
  * @param {{color: string, ring: number[][]}|null} [gravel]
+ * @param {Object} [env] `ctx.env.uniforms`: gets `uLawnTint`, the colour of the season over that of June, which the
+ *   grass banks of the canals and ponds take too (embankments/materials.js)
  * @returns {{update: (day: number) => void, extend: (material: import('three').Material) => Object, uniforms: Object}}
  */
-export function applyGroundSeason(land, gravel = null) {
+export function applyGroundSeason(land, gravel = null, env = {}) {
+  if (!env.uLawnTint) env.uLawnTint = { value: new Vector3(1, 1, 1) };
   const uniforms = {
-    uVegLawnTint: { value: new Vector3(1, 1, 1) },
+    uVegLawnTint: env.uLawnTint,
     uVegLitter: { value: 0 },
     uVegBeds: { value: 1 },
     uVegGravel: { value: new Vector3(1, 1, 1) },

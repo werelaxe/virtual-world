@@ -474,7 +474,7 @@ function draw(ctx, dt, env, p, q) {
     const n = detail * (t.length > 25 ? 1.7 : t.length < 12 ? 0.8 : 1);
     return d2 < n * n ? 0 : d2 < n * n * 16 ? 1 : 2;
   };
-  B.glowBegin();
+  B.glowBegin(c);
   for (const b of S.sim.boats) {
     if (b.inst < 0) continue;
     const dx = b.x - c.x, dz = b.z - c.z;

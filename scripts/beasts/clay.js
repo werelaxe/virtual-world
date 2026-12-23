@@ -186,6 +186,12 @@ export class Clay {
     return this;
   }
 
+  /** Any solid, given by its own signed distance `f(x, y, z)` (metres, negative inside; near the surface it must be right) in the box `lo` .. `hi`. */
+  field(lo, hi, f, o = {}) {
+    this.list.push({ type: 4, cut: !!o.cut, k: o.k || 0, lo, hi, f });
+    return this;
+  }
+
   /**
    * A soft swelling (`a` > 0, metres) or a dent (`a` < 0) of Gaussian fall-off round `c` with the radii `r` (a number
    * or three, along `ax`), or along the segment `c` .. `to` (a furrow, a fold).
@@ -395,6 +401,8 @@ export class Clay {
         const a = Math.abs(px * A[0][0] + py * A[0][1] + pz * A[0][2]) - r[0] + e, b = Math.abs(px * A[1][0] + py * A[1][1] + pz * A[1][2]) - r[1] + e, f = Math.abs(px * A[2][0] + py * A[2][1] + pz * A[2][2]) - r[2] + e;
         const ma = a > 0 ? a : 0, mb = b > 0 ? b : 0, mf = f > 0 ? f : 0;
         v = Math.sqrt(ma * ma + mb * mb + mf * mf) + Math.min(0, Math.max(a, b, f)) - e;
+      } else if (m.type === 4) {
+        v = m.f(x, y, z);
       } else {
         // a dent or a fold: shifts what is there
         if (m.f) {

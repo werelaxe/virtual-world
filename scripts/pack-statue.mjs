@@ -20,7 +20,11 @@
  *   sha256    of the source (a warning when it differs), source: where the source is kept
  *   floor     half the width of the pedestal top the statue stands on, metres (nothing is seen through it)
  *   regions   parts to keep dense: [{ name, box: [x0, y0, z0, x1, y1, z1], tris: { near, lite, mid, far } }]
+ *             (a box may lie round smaller ones that stand before it in the list: it gets what they leave)
  *   levels    { near, lite, mid, far }: triangles of each level (defaults below)
+ *   bounce    share of the light the stone throws back into its folds (0.75, white marble; bronze 0.3)
+ *   smooth    true: near and lite with even triangles and with normals fitted to the dense surface: for a group so large that
+ *             its triangles are wider than its folds (a horse and rider), whose flanks would look like crumpled paper otherwise
  *
  * Levels: `near` within arm's reach on the high preset, `lite` the same on low and medium, `mid` across the alley
  * (all three as `<name>.<level>.vws`), `far` a silhouette written as text into `<name>.far.js`, so that it is part of
@@ -443,13 +447,16 @@ const trisIn = (idx, mask) => {
 /** Thin the mesh to one level (see the head of the file, step 3). */
 function thin(m, level) {
   const w = NORMAL_WEIGHT[level], corner = extremes(m, m.idx), n = corner.length;
+  const even = recipe.smooth && (level === 'near' || level === 'lite') ? ['RegularizeLight'] : [];
   const cut = (idx, lock, target) =>
-    simplifier.simplifyWithAttributes(idx, m.pos, 3, m.nrm, 3, [w, w, w], lock, Math.max(0, Math.min(idx.length, Math.round(target) * 3)), 1)[0];
+    simplifier.simplifyWithAttributes(idx, m.pos, 3, m.nrm, 3, [w, w, w], lock, Math.max(0, Math.min(idx.length, Math.round(target) * 3)), 1, even)[0];
   let idx = m.idx;
   // what is seen from one look in ten or less, deep in the folds: a few big triangles do
   const shy = Uint8Array.from(m.seen, (v, i) => (v > 32 || corner[i] ? 0 : 1)), hidden = trisIn(idx, shy);
   idx = cut(idx, shy.map((v) => 1 - v), idx.length / 3 - hidden * 0.85);
   const regions = (recipe.regions || []).filter((r) => r.tris?.[level] > 0).map((r) => ({ name: r.name, mask: inside(m, r.box), want: r.tris[level] }));
+  // a region may lie round smaller ones that stand before it in the recipe: it takes what they leave
+  regions.forEach((r, i) => regions.slice(0, i).forEach((q) => q.mask.forEach((v, k) => v && (r.mask[k] = 0))));
   // a level that is thinned a lot goes down in rounds, regions and the rest in turn: the border between them is locked
   // in every pass, and in one step it would be left as a lace of tiny triangles
   const rounds = Math.max(1, Math.round(Math.log2(idx.length / 3 / levels[level] / 2)));
@@ -528,6 +535,142 @@ function average(m, idx) {
   const k = tone(m, m.idx) / Math.max(1e-6, tone(o, idx));
   for (let v = 0; v < n; v++) if (used[v]) o.cav[v] *= Math.min(1, k);
   return o;
+}
+
+/**
+ * Attributes of the thinned surface fitted to the dense one (`smooth` recipes, near and lite): the normals and the shade the
+ * triangles interpolate shall come as near as they can to those of the dense vertices that lie on them (least squares). A mean
+ * washes out the edge of a fold, the normal of one single dense vertex makes a smooth flank look crumpled; this does neither.
+ */
+function fitted(m, idx) {
+  const n = m.pos.length / 3, o = average(m, idx), CELL = 0.05;
+  const grid = new Map(), key = (x, y, z) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512), at = (v) => Math.floor(v / CELL);
+  for (let t = 0; t < idx.length; t += 3) {
+    const lo = [0, 0, 0], hi = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      const a = m.pos[idx[t] * 3 + k], b = m.pos[idx[t + 1] * 3 + k], c = m.pos[idx[t + 2] * 3 + k];
+      lo[k] = at(Math.min(a, b, c) - 0.012);
+      hi[k] = at(Math.max(a, b, c) + 0.012);
+    }
+    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+      const c = key(x, y, z), list = grid.get(c);
+      if (list) list.push(t);
+      else grid.set(c, [t]);
+    }
+  }
+  const area = new Float64Array(n);
+  for (let i = 0; i < m.idx.length; i += 3) {
+    const a = Math.hypot(...cross(m.pos, m.idx[i], m.idx[i + 1], m.idx[i + 2])) / 6;
+    for (let k = 0; k < 3; k++) area[m.idx[i + k]] += a;
+  }
+  // every dense vertex on the nearest triangle that looks the same way: its corners and their shares
+  const face = new Float64Array(idx.length);
+  for (let t = 0; t < idx.length; t += 3) {
+    const c = cross(m.pos, idx[t], idx[t + 1], idx[t + 2]), l = Math.hypot(...c) || 1;
+    for (let k = 0; k < 3; k++) face[t + k] = c[k] / l;
+  }
+  const S = [], share = [0, 0, 0];
+  for (let v = 0; v < n; v++) {
+    if (!area[v]) continue;
+    const p = [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]], list = grid.get(key(at(p[0]), at(p[1]), at(p[2])));
+    if (!list) continue;
+    let best = -1, far = 0.03, bary = null;
+    for (const t of list) {
+      const dot = face[t] * m.nrm[v * 3] + face[t + 1] * m.nrm[v * 3 + 1] + face[t + 2] * m.nrm[v * 3 + 2];
+      if (dot < 0) continue;
+      const d = onTriangle(m.pos, idx[t], idx[t + 1], idx[t + 2], p, share) * (1.5 - 0.5 * dot);
+      if (d < far) {
+        far = d;
+        best = t;
+        bary = share.slice();
+      }
+    }
+    if (best >= 0) S.push(area[v], v, idx[best], idx[best + 1], idx[best + 2], bary[0], bary[1], bary[2]);
+  }
+  // normal equations, a little tied to the mean, by conjugate gradients
+  const hold = new Float64Array(n);
+  for (let i = 0; i < S.length; i += 8) for (let k = 0; k < 3; k++) hold[S[i + 2 + k]] += S[i] * S[i + 5 + k];
+  const used = new Uint8Array(n);
+  for (const v of idx) used[v] = 1;
+  for (let v = 0; v < n; v++) hold[v] = used[v] ? 0.06 * hold[v] + 1e-7 : 0;
+  const mul = (x, y) => {
+    for (let v = 0; v < n; v++) y[v] = hold[v] * x[v];
+    for (let i = 0; i < S.length; i += 8) {
+      const a = S[i + 2], b = S[i + 3], c = S[i + 4], s = S[i] * (S[i + 5] * x[a] + S[i + 6] * x[b] + S[i + 7] * x[c]);
+      y[a] += s * S[i + 5];
+      y[b] += s * S[i + 6];
+      y[c] += s * S[i + 7];
+    }
+  };
+  const solve = (want, from) => {
+    const x = Float64Array.from(from), r = new Float64Array(n), q = new Float64Array(n);
+    mul(x, q);
+    for (let v = 0; v < n; v++) r[v] = hold[v] * from[v] - q[v];
+    for (let i = 0; i < S.length; i += 8) for (let k = 0; k < 3; k++) r[S[i + 2 + k]] += S[i] * S[i + 5 + k] * want(S[i + 1]);
+    const d = r.slice();
+    let rr = r.reduce((s, v) => s + v * v, 0);
+    const end = rr * 1e-8;
+    for (let it = 0; it < 80 && rr > end && rr > 0; it++) {
+      mul(d, q);
+      let dq = 0;
+      for (let v = 0; v < n; v++) dq += d[v] * q[v];
+      const a = rr / dq;
+      let r2 = 0;
+      for (let v = 0; v < n; v++) {
+        x[v] += a * d[v];
+        r[v] -= a * q[v];
+        r2 += r[v] * r[v];
+      }
+      for (let v = 0; v < n; v++) d[v] = r[v] + (r2 / rr) * d[v];
+      rr = r2;
+    }
+    return x;
+  };
+  const N = [0, 1, 2].map((k) => solve((v) => m.nrm[v * 3 + k], Float64Array.from({ length: n }, (_, v) => (used[v] ? o.nrm[v * 3 + k] : 0))));
+  const cav = solve((v) => m.cav[v], Float64Array.from({ length: n }, (_, v) => (used[v] ? o.cav[v] : 0)));
+  for (let v = 0; v < n; v++) {
+    if (!used[v]) continue;
+    const l = Math.hypot(N[0][v], N[1][v], N[2][v]);
+    // (a corner that lies on nothing, or where two sides meet back to back, keeps the mean)
+    if (l > 0.2 && N[0][v] * o.nrm[v * 3] + N[1][v] * o.nrm[v * 3 + 1] + N[2][v] * o.nrm[v * 3 + 2] > 0.3 * l) for (let k = 0; k < 3; k++) o.nrm[v * 3 + k] = N[k][v] / l;
+    o.cav[v] = Math.max(0, Math.min(2, cav[v]));
+  }
+  return o;
+}
+
+/** Distance from `p` to the triangle, and in `share` the weights of its corners at the nearest point. */
+function onTriangle(pos, ia, ib, ic, p, share) {
+  const A = ia * 3, B = ib * 3, C = ic * 3;
+  const ux = pos[B] - pos[A], uy = pos[B + 1] - pos[A + 1], uz = pos[B + 2] - pos[A + 2], vx = pos[C] - pos[A], vy = pos[C + 1] - pos[A + 1], vz = pos[C + 2] - pos[A + 2];
+  const wx = p[0] - pos[A], wy = p[1] - pos[A + 1], wz = p[2] - pos[A + 2];
+  const uu = ux * ux + uy * uy + uz * uz, uv = ux * vx + uy * vy + uz * vz, vv = vx * vx + vy * vy + vz * vz, wu = wx * ux + wy * uy + wz * uz, wv = wx * vx + wy * vy + wz * vz;
+  const det = uu * vv - uv * uv;
+  let b = -1, c = -1;
+  if (det > 1e-16) {
+    b = (vv * wu - uv * wv) / det;
+    c = (uu * wv - uv * wu) / det;
+  }
+  if (b < 0 || c < 0 || b + c > 1) { // outside: the nearest of the three edges
+    let far = Infinity, bb = 0, cc = 0;
+    const edge = (b0, c0, b1, c1) => {
+      const ex = (b1 - b0) * ux + (c1 - c0) * vx, ey = (b1 - b0) * uy + (c1 - c0) * vy, ez = (b1 - b0) * uz + (c1 - c0) * vz, qx = wx - b0 * ux - c0 * vx, qy = wy - b0 * uy - c0 * vy, qz = wz - b0 * uz - c0 * vz;
+      const l = ex * ex + ey * ey + ez * ez, s = l > 0 ? Math.max(0, Math.min(1, (qx * ex + qy * ey + qz * ez) / l)) : 0, d = (qx - s * ex) ** 2 + (qy - s * ey) ** 2 + (qz - s * ez) ** 2;
+      if (d < far) {
+        far = d;
+        bb = b0 + s * (b1 - b0);
+        cc = c0 + s * (c1 - c0);
+      }
+    };
+    edge(0, 0, 1, 0);
+    edge(0, 0, 0, 1);
+    edge(1, 0, 0, 1);
+    b = bb;
+    c = cc;
+  }
+  share[0] = 1 - b - c;
+  share[1] = b;
+  share[2] = c;
+  return Math.hypot(wx - b * ux - c * vx, wy - b * uy - c * vy, wz - b * uz - c * vz);
 }
 
 /** Mean cavity of what is seen of a surface. */
@@ -650,7 +793,7 @@ mesh = dropHidden(mesh, seen, 2);
  * sees half of the sky still gets four fifths of its light.
  */
 function cavityOf(s) {
-  const light = s / (1 - 0.75 * (1 - s));
+  const light = s / (1 - (recipe.bounce ?? 0.75) * (1 - s));
   return Math.max(0, Math.min(2, (1 - light) / 0.62));
 }
 
@@ -659,7 +802,7 @@ for (const level of only) {
   if (!(levels[level] > 0)) fail(`no such level: ${level}`);
   const from = level === 'far' ? whole : mesh;
   const { idx, note } = thin(from, level);
-  const src = level === 'mid' || level === 'far' ? average(from, idx) : from;
+  const src = level === 'mid' || level === 'far' ? average(from, idx) : recipe.smooth ? fitted(from, idx) : from;
   const small = arrange(src, idx);
   const plain = encodeSculpt({ ...small, step: level === 'far' ? 0.0005 : level === 'mid' ? 0.0002 : 0.0001 });
   const back = decodeSculpt(plain);

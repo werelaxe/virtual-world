@@ -78,7 +78,7 @@ export function metaOf(id, east) {
     midTo: 170,
     // the mapped fence (all five of its points) and its gates
     clear: [[-6.22, 0.26], [0, 0], [37.71, 0.15], [71.91, 0], [77.81, 0.24]].map(([a, z]) => ({ x: a - q.a0, z: -z, r: 1.5, props: ['gate', 'artwork'], barriers: true })),
-    flood: { color: '#FFE6C4', strength: 0.4, axes: true }, // no floodlight of its own: what the street lamps lend it
+    flood: { color: '#FFE6C4', strength: 0.28, axes: true }, // no floodlight of its own: what the street lamps lend it
     studio: { detail: [(east ? 62 : 6) - q.a0, 1.2, 0.5, 5, 25, 6] },
   };
 }

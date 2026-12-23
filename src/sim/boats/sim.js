@@ -571,8 +571,10 @@ export class BoatSim {
     // the hull as a row of circles
     const n = b.count;
     const e = b.t.length / 2 - b.t.beam * 0.38;
+    // (the stern is square: the last circle stands nearer to it, so that the corners of the transom are inside)
+    const f = b.t.length / 2 - b.t.beam * 0.2;
     for (let i = 0; i < n; i++) {
-      const a = n > 1 ? -e + (2 * e * i) / (n - 1) : 0;
+      const a = n > 1 ? -f + ((e + f) * i) / (n - 1) : 0;
       b.hull[2 * i] = x + hx * a;
       b.hull[2 * i + 1] = z + hz * a;
     }
@@ -634,6 +636,7 @@ export class BoatSim {
     }
     b.by = null;
     if (!near.length) return look;
+    look = this._swing(b, look, near);
     const step = Math.max(1.2, b.t.beam * 0.45);
     const s0 = b.s + b.t.length / 2 - b.t.beam * 0.38;
     const thin = b.over > 25 ? MARGIN * 0.4 : 0;
@@ -659,6 +662,61 @@ export class BoatSim {
     return look;
   }
 
+  /**
+   * In a bend the ends of the hull swing outside the line its middle follows: metres it can go on before its bow or its
+   * stern would brush a boat that lies at a pier or in a raft there. (Boats under way keep clear by their claims.)
+   */
+  _swing(b, look, near) {
+    let any = false;
+    for (const o of near) if (o.mode === MODE.MOORED || o.mode === MODE.RAFT) any = true;
+    if (!any) return look;
+    const h = b.t.length * 0.3;
+    const bow = b.t.length / 2 - b.t.beam * 0.38;
+    const stern = b.t.length / 2 - b.t.beam * 0.2;
+    const step = Math.max(1.2, b.t.beam * 0.35);
+    for (let a = step; a <= look + step; a += step) {
+      if (!b.lane.closed && (b.s + a - h < 0 || (!b.joint && b.s + a + h > b.lane.length))) break;
+      this._at(b, b.s + a + h, _a);
+      this._at(b, b.s + a - h, _b);
+      this._at(b, b.s + a, _p);
+      let hx = _a.x - _b.x;
+      let hz = _a.z - _b.z;
+      const l = Math.hypot(hx, hz) || 1;
+      hx /= l;
+      hz /= l;
+      for (const o of near) {
+        if (o.mode !== MODE.MOORED && o.mode !== MODE.RAFT) continue;
+        const r = b.cr + o.cr - 0.35;
+        for (let i = 0; i < o.count; i++) {
+          const ex = o.hull[2 * i] - _p.x;
+          const ez = o.hull[2 * i + 1] - _p.z;
+          if (Math.hypot(ex - hx * bow, ez - hz * bow) < r || Math.hypot(ex + hx * stern, ez + hz * stern) < r) {
+            // (one that lies so close already goes on: it would only stand there)
+            const was = Math.min(Math.hypot(o.hull[2 * i] - b.hull[0], o.hull[2 * i + 1] - b.hull[1]), Math.hypot(o.hull[2 * i] - b.hull[2 * b.count - 2], o.hull[2 * i + 1] - b.hull[2 * b.count - 1]));
+            if (was < r) continue;
+            b.by = o;
+            return Math.max(0, a - step);
+          }
+        }
+      }
+    }
+    return look;
+  }
+
+  /** Is somebody alongside on that side (1 right, -1 left), so near that it had better not draw over yet? */
+  _abreast(b, dir) {
+    for (const o of this.boats) {
+      if (o === b || o.dead) continue;
+      const dx = o.x - b.x;
+      const dz = o.z - b.z;
+      const along = dx * b.hx + dz * b.hz;
+      if (Math.abs(along) > (o.t.length + b.t.length) / 2 + 12) continue;
+      const right = (dz * b.hx - dx * b.hz) * dir;
+      if (right > 0 && right < b.cr + o.cr + 4) return true;
+    }
+    return false;
+  }
+
   /** Speed it would like here, m/s. */
   _cruise(b) {
     const L = b.lane;
@@ -667,6 +725,11 @@ export class BoatSim {
     const c = b.link ? WATER.RIVER : waterClass(L.half[i] * 2);
     let v = b.t.speed[c] || b.t.speed[2];
     if (b.link) v = Math.min(v, b.t.foils ? 5 : 2.6);
+    else if (b.t.foils && b.joint && b.side) {
+      // (somebody alongside kept it from drawing over to the middle, where the other way begins: it eases off)
+      const d = L.delta(b.s, b.joint.s);
+      if (d > 0) v = Math.min(v, Math.max(0.6, ((d - 8) * 0.02) / Math.abs(b.side)));
+    }
     if (!b.t.foils) v *= b.pace;
     if (L.under[i]) v = Math.min(v, b.t.canal ? 2.6 : v);
     return Math.min(v, L.vmax[i]);
@@ -849,8 +912,9 @@ export class BoatSim {
       if (b.t.foils && !b.link) {
         // the ways to and from the pier join the middle of the river: it draws over to its own side after the one
         // and back in good time before the other
-        const want = b.joint && L.delta(b.s, b.joint.s) < 480 ? 0 : RIGHT;
-        b.side += clamp(want - b.side, -0.02 * dt, 0.02 * dt);
+        const want = b.joint && L.delta(b.s, b.joint.s) < 800 ? 0 : RIGHT;
+        const d = clamp(want - b.side, -0.02 * dt, 0.02 * dt);
+        if (d && !this._abreast(b, Math.sign(d))) b.side += d;
       }
       this._pose(b);
     }
@@ -1223,7 +1287,7 @@ export class BoatSim {
     const li = this.landings.indexOf(l);
     const list = [];
     for (const r of this.routes) for (const c of this.calls[r.id] || []) if (c.landing === li && c.raft >= 0) list.push([r, c]);
-    const want = Math.round(l.raft.length * Math.min(1, 0.55 + 0.45 * this.rng.next()) * Math.min(1, 0.4 + 0.6 * (q.density ?? 1)));
+    const want = Math.max(Math.min(2, l.raft.length), Math.round(l.raft.length * Math.min(1, 0.55 + 0.45 * this.rng.next()) * Math.min(1, 0.4 + 0.6 * (q.density ?? 1))));
     let n = l.slots.filter((s) => s).length;
     for (let k = 0; k < l.raft.length && n < want; k++) {
       if (l.slots[k]) continue;
@@ -1272,8 +1336,9 @@ export class BoatSim {
       }
       if (!open || this.rng.next() > 0.3) continue;
       const used = l.slots.filter((s) => s).length;
-      if (used > 2 || (used > 1 && this.rng.next() < 0.5)) {
-        // the outermost of a pair goes
+      // (a pair at least stays: at every pier somebody waits for his turn, life.md 8.3)
+      if (used > 2 && this.rng.next() < 0.3 + 0.2 * (used - 2)) {
+        // the outermost of a row goes
         for (let k = l.raft.length - 1; k >= 0; k--) {
           const b = this.boats.find((o) => o.id === l.slots[k]);
           if (!b || b.mode !== MODE.RAFT || (l.raft[k + 1] && l.raft[k + 1].row > 0 && l.slots[k + 1])) continue;

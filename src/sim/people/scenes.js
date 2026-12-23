@@ -32,7 +32,7 @@ import { LAYOUT, STRIDE, KIND } from './look.js';
 import { ZONE, whiteNights } from './demand.js';
 import { sitesOf } from './sites.js';
 import { createWalkStep } from '../nav/walk.js';
-import { DRAW_SPANS, DRAW_TIMES, SEASON } from '../../world/bridges/schedule.js';
+import { DRAW_SPANS, DRAW_TIMES, SEASON, drawClosed } from '../../world/bridges/schedule.js';
 
 /** `WHY` code of the crowd for a figure of a scene. */
 export const WHY_SCENE = 13;
@@ -79,6 +79,8 @@ const BOAT_SEASON = [110, 319];
 const SCOOTER_TINTS = [0xf5d21f, 0x7a3fc2, 0xf2f2f0];
 /** Rings round the player in which the bridge watchers are placed, nearest first, metres. */
 const WATCH_RINGS = [0, 45, 90, 1e9];
+/** The same for the cafes and the bars: a scene's share of the figures goes to the doors the player is near. */
+const DOOR_RINGS = [0, 50, 100, 1e9];
 const _smp = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _wopt = new Int32Array(64);
 const _wcost = new Float32Array(64);
@@ -159,6 +161,8 @@ export class Scenes {
     this._placesVersion = -1;
     /** The ledge a walk lane runs along (`_ledgeOf`), by lane. */
     this._ledge = new Map();
+    /** The places of the descents laid out so far: x, z pairs by cells of 0.6 m (`_descentPlace`). */
+    this._descTaken = new Map();
   }
 
   /* ------------------------------------------------------------------------------------ the ground */
@@ -259,6 +263,20 @@ export class Scenes {
     return d;
   }
 
+  /** Every place of a kind within `r`, those near the player first (a scene's figures may run out on the way). */
+  _placesByRing(kind, r, fn) {
+    const c = this.c;
+    for (let ring = 0; ring < DOOR_RINGS.length - 1; ring++) {
+      const lo = DOOR_RINGS[ring];
+      const hi = DOOR_RINGS[ring + 1];
+      if (lo >= r) break;
+      c.places.forEach(kind, c.cx, c.cz, r, (x, z, a, b, t, k) => {
+        const d = hyp(x - c.cx, z - c.cz);
+        if (d >= lo && d < hi) fn(x, z, a, b, t, k);
+      });
+    }
+  }
+
   /** Are the tiles round a point read (a layout made earlier would miss ground)? */
   _read(x, z, r = 30) {
     const P = this.c.places;
@@ -277,7 +295,10 @@ export class Scenes {
     const now = this.c._time;
     if (this._none.get(key) > now - 40) return null;
     if (!this._read(x, z, r)) return null;
-    if (this.cache.size > 3000) this.cache.clear();
+    if (this.cache.size > 3000) {
+      this.cache.clear();
+      this._descTaken.clear();
+    }
     lay = make();
     if (lay === undefined) {
       if (this._none.size > 4000) this._none.clear();
@@ -1382,6 +1403,19 @@ export class Scenes {
     return out;
   }
 
+  /** A place on a descent, once: a long landing is seen from several spots of the bank, or from two walk lanes. */
+  _descentPlace(lay, x, z, yaw, y, seat) {
+    const T = this._descTaken;
+    const i = Math.floor(x / 0.6);
+    const j = Math.floor(z / 0.6);
+    for (let q = 0; q < 9; q++) {
+      const p = T.get((i + (q % 3) - 1) * 1048576 + (j + ((q / 3) | 0) - 1));
+      if (p && hyp(p[0] - x, p[1] - z) < 0.6) return;
+    }
+    T.set(i * 1048576 + j, [x, z]);
+    lay.push(x, z, yaw, y, seat);
+  }
+
   /**
    * A descent to the water in front of a point of the bank (`ex`, `ez` the water's edge, `(fx, fz)` out over
    * the water): places on its steps and its landing, from the built ground. Cached per rail spot.
@@ -1437,8 +1471,8 @@ export class Scenes {
       const hx = ex + tx * a + fx * out;
       const hz = ez + tz * a + fz * out;
       if (Math.abs(ground.heightAt(hx, hz, top + 0.4) - lowest) > 0.05) continue;
-      if (u < 0.5) lay.push(hx, hz, yawW + (u - 0.25) * 1.2, lowest - 0.3, 0.3);
-      else lay.push(hx, hz, yawW + (u - 0.75) * 1.6, lowest, 0);
+      if (u < 0.5) this._descentPlace(lay, hx, hz, yawW + (u - 0.25) * 1.2, lowest - 0.3, 0.3);
+      else this._descentPlace(lay, hx, hz, yawW + (u - 0.75) * 1.6, lowest, 0);
     }
     // on the flights: sitting on a step, facing down the stairs
     for (const sg of [-1, 1]) {
@@ -1455,7 +1489,7 @@ export class Scenes {
         const gz = hz - tz * sg * 0.45;
         const gy = ground.heightAt(gx, gz, top + 0.4);
         if (!(hy > lowest + 0.1 && hy < top - 0.05 && gy < hy && gy > water)) continue;
-        lay.push(hx, hz, yawOf(-tx * sg, -tz * sg) + (u - 0.5) * 0.5, gy, Math.min(0.4, Math.max(0.16, hy - gy + 0.1)));
+        this._descentPlace(lay, hx, hz, yawOf(-tx * sg, -tz * sg) + (u - 0.5) * 0.5, gy, Math.min(0.4, Math.max(0.16, hy - gy + 0.1)));
       }
     }
     this.cache.set(key, lay);
@@ -1530,7 +1564,7 @@ export class Scenes {
     const cold = W.temp < 15;
     const env = c.ctx && c.ctx.env;
     const lit = open && !!env && env.night > 0.2;
-    c.places.forEach(PLACE.CAFE, c.cx, c.cz, Math.min(c.radius, this.distance + 30), (x, z, a, b, t, k) => {
+    this._placesByRing(PLACE.CAFE, Math.min(c.radius, this.distance + 30), (x, z, a, b, t, k) => {
       // 30 % of the cafes on a pavement wide enough
       if (hashFloat('terrace', t.key, k) >= 0.3) return;
       const lay = this._layout(`ter:${t.key}:${k}`, x, z, () => this._terraceLayout(t.key, k, x, z), 20);
@@ -1719,7 +1753,7 @@ export class Scenes {
     const night = hh >= 24 ? (wd + 6) % 7 : wd;
     const busy = (night === 4 || night === 5 ? 1 : 0.55) * (hh < 22.5 ? 0.5 : hh >= 27 ? 0.5 : 1) * (W.rain > 0.3 ? 0.4 : 1) * (W.temp < -8 ? 0.5 : 1);
     const sl = Math.floor(this._min / 6);
-    c.places.forEach(PLACE.BAR, c.cx, c.cz, c.radius, (x, z, a, b, t, k) => {
+    this._placesByRing(PLACE.BAR, c.radius, (x, z, a, b, t, k) => {
       const lay = this._layout(`bar:${t.key}:${k}`, x, z, () => this._smokeLayout(t.key, k, x, z), 20);
       if (!lay) return;
       // 3-8 outside each bar at the peak
@@ -1867,6 +1901,8 @@ export class Scenes {
       const weight = names[sp.name];
       const times = DRAW_TIMES[sp.name];
       if (!weight || !times) continue;
+      // nobody comes on the nights without raising (the May holidays)
+      if (!drawClosed(sp.name, times[0][0], c.hour < 12 ? c.day : (c.day % 365) + 1)) continue;
       const mx = (sp.x0 + sp.x1) / 2;
       const mz = (sp.z0 + sp.z1) / 2;
       if (!this._near(mx, mz, 330)) continue;
@@ -2008,6 +2044,7 @@ export class Scenes {
     this._sound = null;
     this._glowsOut(true);
     this.cache.clear();
+    this._descTaken.clear();
     this._none.clear();
     this.listN = 0;
     this.held.length = 0;

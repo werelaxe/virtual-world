@@ -27,7 +27,7 @@ import glory from './chariots/sculpts/apollo-glory.far.js';
 const FAR = { 'apollo-inner': inner, 'apollo-outer': outer, 'apollo-car': car, 'apollo-apollo': apollo, 'apollo-youth': youth, 'apollo-erato': erato, 'apollo-glory': glory };
 
 /** The dark grey-green copper of the photographs, in which every form is seen. */
-export const COPPER = '#4A574F';
+export const COPPER = '#838F84';
 
 export const meta = {
   id: 'alexandrinsky-apollo',
@@ -58,7 +58,7 @@ function reins(g) {
 
 export function build(k, env) {
   const g = k.geo(env);
-  g.mat(k.mat(k.KIND.patina, COPPER)).flood(1.3).ao(1);
+  g.mat(k.mat(k.KIND.patina, COPPER)).flood(1).ao(1);
   g.push().at(0, ALEX_GROUP.y, ALEX_GROUP.z - ALEX.front);
   drawFigures(g, env, [...ALEX_TEAM, ...ALEX_CAR], FAR);
   if (g.near) reins(g);

@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/nevsky.js (node scripts/equestrian/bake.mjs nevsky --out=<file>.vws)",
   "height": 7.438,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "horse-head",
@@ -37,15 +39,15 @@
       "name": "rider-head",
       "box": [-0.4, 4.26, -0.21, 0.4, 5.06, 0.58],
       "tris": {
-        "near": 9000,
-        "lite": 4200,
+        "near": 15000,
+        "lite": 5600,
         "mid": 420,
         "far": 34
       }
     }
   ],
   "levels": {
-    "near": 112000,
+    "near": 120000,
     "lite": 50000,
     "mid": 7600,
     "far": 640

@@ -40,6 +40,22 @@ import {
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { CODE, CREW, FACE_U, FACE_V, PERSON_FROM } from './kit.js';
+import { TYPES } from './types.js';
+
+/**
+ * How much of a navigation light is seen from a side: red to port and green to starboard from right ahead to 22.5
+ * degrees abaft the beam, the masthead lights of a ship over both of these arcs, its stern light over the rest.
+ * @param {number} kind 0 red, 1 green, 2 white @param {'mast'|'stern'|''} post which white light it is, '' all round
+ * @param {number} right,ahead the watcher from the lamp, along the boat's own axes @returns {number} 0..1
+ */
+export function lightSector(kind, post, right, ahead) {
+  const d = Math.hypot(right, ahead);
+  if (d < 1e-3 || (kind === 2 && !post)) return 1;
+  const step = (v) => Math.max(0, Math.min(1, v / 0.05 + 0.5));
+  const fore = step(ahead / d + 0.3827);
+  if (kind === 2) return post === 'stern' ? 1 - fore : fore;
+  return fore * step(((kind === 1 ? right : -right) / d) + 0.02);
+}
 
 /** Bits of an instance look (`w`): lights on, lamps of the saloon, festoon bulbs, blankets given out. */
 export const BITS = Object.freeze({ NAV: 1, SALOON: 2, BULBS: 4, COLD: 8 });
@@ -156,6 +172,11 @@ varying vec3 vBLocal;
 varying vec2 vBWho;
 float vbBit(float bits, float b) { return mod(floor(bits / b), 2.0); }
 float vbHashF(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float vbNoiseF(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(vbHashF(i), vbHashF(i + vec2(1.0, 0.0)), f.x), mix(vbHashF(i + vec2(0.0, 1.0)), vbHashF(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 `;
 
 /**
@@ -293,7 +314,26 @@ vec3 vbEmit = vec3(0.0);
     float gr = vbHashF(vec2(floor(vBLocal.x * 90.0) + floor(vBLocal.y * 70.0), floor(vBLocal.z * 0.9)));
     diffuseColor.rgb *= 0.86 + 0.24 * gr;
   } else if (code < 14.5) {
+    // canvas: panels sewn across the boat, a pocket of double cloth round every hoop, folds running out from it to the
+    // eaves, and what the rain and the sun leave on it (the hoops of the "Moika" stand at -6.43 + 2.17 k)
     vbRough = 0.88;
+    float pz = (vBLocal.z + 6.43) / 1.0858;
+    float pw = max(fwidth(pz), 1e-4);
+    float pe = abs(fract(pz + 0.5) - 0.5);
+    float hoop = 1.0 - step(0.5, mod(floor(pz + 0.5), 2.0));
+    float near = 1.0 - smoothstep(0.03, 0.3, pw);
+    float half_ = mix(0.012, 0.045, hoop);
+    float stitch = 1.0 - smoothstep(0.004, 0.009 + pw, abs(pe - half_));
+    float pocket = (1.0 - smoothstep(half_, half_ + 0.004 + pw, pe)) * hoop;
+    float fold = vbNoiseF(vec2(vBLocal.x * 7.0 + floor(pz + 0.5) * 17.0, pe * 2.6)) - 0.5;
+    float soft = vbNoiseF(vBLocal.xz * vec2(1.7, 0.9) + floor(vBData.z / 64.0));
+    float rain = vbNoiseF(vec2(vBLocal.z * 5.5, vBLocal.x * 0.7 + 31.0));
+    float k = 1.0 + 0.2 * fold * exp(-pe * 7.0) * near + 0.13 * (soft - 0.5) + 0.12 * (rain - 0.5) * near;
+    k *= 1.0 - 0.3 * stitch * near;
+    k *= 1.0 - 0.1 * pocket * near;
+    // bleached a little on the crown
+    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) + 0.04, 0.1 * soft) * k;
   } else if (code < 15.5) {
     vbRough = 0.92;
   } else if (code < 16.5) {
@@ -576,7 +616,7 @@ export class BoatBatch {
           // (a negative size marks a navigation light: it is made to be seen from afar and never fades to nothing)
           float nav = step(color.a, 0.0);
           float s = uScale * abs(color.a) * 2.4 / d;
-          gl_PointSize = clamp(s, mix(1.6, 3.6, nav), mix(9.0, 15.0, nav));
+          gl_PointSize = clamp(s, mix(1.6, 4.0, nav), mix(9.0, 15.0, nav));
           // a bulb smaller than a pixel is dimmer instead: a string far off is a faint thread, not a bar of light
           vC.rgb *= mix(pow(clamp(s / 1.6, 0.001, 1.0), 1.3), 0.35 + 0.65 * clamp(s / 1.4, 0.0, 1.0), nav);
           gl_Position = projectionMatrix * mv;
@@ -685,9 +725,10 @@ export class BoatBatch {
     }
   }
 
-  /** Start filling the night glow. */
-  glowBegin() {
+  /** Start filling the night glow. @param {{x: number, z: number}} [eye] who looks: the navigation lights are screened */
+  glowBegin(eye = null) {
     this.glowCount = 0;
+    this.glowEye = eye;
   }
 
   /**
@@ -701,6 +742,8 @@ export class BoatBatch {
     const P = this.glowPos;
     const C = this.glowCol;
     let k = 0;
+    // a ship's lights are lanterns made to be seen two miles off
+    const ship = TYPES[type].length > 60 ? 3 : 1;
     for (let i = 0; i < L.length; i += 4) {
       const kind = L[i + 3];
       if (kind < 3 ? !(mask & 1) : !(mask & 2)) continue;
@@ -715,9 +758,18 @@ export class BoatBatch {
       C[c] = kind === 1 ? 0.1 : 1.0;
       C[c + 1] = kind === 0 ? 0.08 : kind === 1 ? 1.0 : kind === 2 ? 0.95 : 0.7;
       C[c + 2] = kind === 0 ? 0.05 : kind === 1 ? 0.35 : kind === 2 ? 0.85 : 0.35;
-// the halo in units of 2.4 m: that of a bulb is no wider than the space to the next one; navigation
+      // the halo in units of 2.4 m: that of a bulb is no wider than the space to the next one; navigation
       // lights are marked by the sign
-      C[c + 3] = (kind === 3 ? 0.2 : kind === 2 ? -0.3 : -0.26) * bright;
+      C[c + 3] = (kind === 3 ? 0.2 : (kind === 2 ? -0.3 : -0.26) * ship) * bright;
+      if (kind !== 3 && this.glowEye) {
+        const dx = this.glowEye.x - P[o];
+        const dz = this.glowEye.z - P[o + 2];
+        const s = lightSector(kind, ship === 1 ? '' : z > TYPES[type].length / 2 - 1 ? 'stern' : 'mast', dx * e[0] + dz * e[2], -(dx * e[8] + dz * e[10]));
+        if (s <= 0.02) continue;
+        C[c] *= s;
+        C[c + 1] *= s;
+        C[c + 2] *= s;
+      }
       this.glowCount++;
     }
   }

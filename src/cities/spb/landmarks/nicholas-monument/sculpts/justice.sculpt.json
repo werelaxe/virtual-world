@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/virtues.js (node scripts/equestrian/bake.mjs virtues:justice --out=<file>.vws)",
   "height": 3.276,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "head",

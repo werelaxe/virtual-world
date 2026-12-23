@@ -1000,6 +1000,43 @@ function souvenirs(b, W, y) {
   }
 }
 
+/**
+ * The cloth over a folding table `W` x `D`, `y` high: flat on the top, hanging in folds to a hand above the ground,
+ * a darker border along the hem, the shade of the table under it.
+ */
+function tableCloth(b, W, D, y) {
+  const hem = 0.07;
+  const at = [];
+  const side = (x0, z0, x1, z1, nx, nz, n) => {
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      // out on the ridge of a fold, in between two, the corners stand out most
+      const f = k === 0 ? 0.045 : k % 2 ? -0.014 : 0.03 + 0.012 * Math.sin(k * 2.7 + x0 * 3);
+      const cx = k === 0 ? Math.sign(x0) * f : nx * f;
+      const cz = k === 0 ? Math.sign(z0) * f : nz * f;
+      at.push({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, cx, cz, in: k % 2 === 1 });
+    }
+  };
+  const w = W / 2;
+  const d = D / 2;
+  side(-w, -d, w, -d, 0, -1, 14);
+  side(w, -d, w, d, 1, 0, 6);
+  side(w, d, -w, d, 0, 1, 10);
+  side(-w, d, -w, -d, -1, 0, 6);
+  b.face([[-w, y, -d], [w, y, -d], [w, y, d], [-w, y, d]], WHITE, [0, 1, 0]);
+  const rows = [[y, 0], [hem + 0.11, 0.88], [hem, 1]];
+  for (let k = 0; k < at.length; k++) {
+    const p = at[k];
+    const q = at[(k + 1) % at.length];
+    const P = (v, r) => [v.x + v.cx * r[1], r[0], v.z + v.cz * r[1]];
+    const out = [(p.x + q.x) / w, 0, (p.z + q.z) / d];
+    // (the flank of a fold that turns away lies in its shade)
+    const sh = p.in ? 0.97 : 0.84;
+    b.face([P(p, rows[0]), P(q, rows[0]), P(q, rows[1]), P(p, rows[1])], scl(WHITE, sh), out);
+    b.face([P(p, rows[1]), P(q, rows[1]), P(q, rows[2]), P(p, rows[2])], scl(WHITE, sh * 0.6), out);
+  }
+}
+
 function buildStall() {
   const b = new GearBuilder();
   const topY = 0.78;
@@ -1008,7 +1045,7 @@ function buildStall() {
   // the table under its cloth, a stepped shelf at the back (the seller stands behind, at +z; buyers at -z)
   {
     b.set({ tag: 16 + VARIANT.STALL_TABLE, tint: 2 });
-    b.box([0, (topY + 0.04) / 2, 0], [W, topY - 0.04, D], WHITE);
+    tableCloth(b, W, D, topY);
     b.box([0, topY + 0.11, 0.2], [W - 0.1, 0.22, 0.3], scl(WHITE, 0.85));
     b.set({ tint: 0 });
     souvenirs(b, W, topY);

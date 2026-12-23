@@ -421,7 +421,8 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   close it closes round the face), `fringe` (rows of small curls along the belly), `trim` and `elbow` (where it stops on bare skin); the
   curls of the fringe have a random stream of their own, so changing them does not move the mane. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
   the recipe skin the head finer, `human.bold` cuts its lines broader, `human.duct` fills the inner corner of the eye, `human.greek`
-  runs the nose into the forehead, `human.full` rounds the cheeks. To cut a beast after a photograph, fit its camera first
+  runs the nose into the forehead, `human.full` rounds the cheeks, `human.skullTop` lowers the crown under a flat cap. Paws of granite have
+  shallow furrows (`cleft` below 1) or lie closed (`web`). To cut a beast after a photograph, fit its camera first
   (the corners of a plate or a slab of known size, then points seen on both sides of the figure: they must meet), read the
   tables of the pose off the picture and lay the clay over it from the same camera: the first guess by eye had the head of
   the Egyptian Bridge sphinx 0.2 m too high. A wide flat strip (a head-cloth) is one long piece
@@ -446,30 +447,42 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
 - `kit/beast/plinth.js`: `reliefBand` (a four-sided moulding of any profile with a relief on its faces) and
   `xumizuo` (the waisted lotus plinth of a Chinese guardian lion); both return nothing but geometry and the height.
 
-**The five equestrian monuments** (ext/equestrian/) are portraits of one original each, carved in clay (signed distance
-fields, `clay.js`) over the skeleton of the horse kit, with hair, straps and thin cloth laid on as meshes. The kit horse and
-rider stay the choice for a chariot team or a small group; use this folder for a statue that people walk up to.
-- One file per group, its header says what makes the original unlike any other: `falconet.js` (Bronze Horseman, with
-  `thunder-stone.js`), `klodt-nicholas.js` (with `seated.js`, the four virtues), `rastrelli-peter.js`, `nevsky.js`,
-  `trubetskoy.js`. Each takes `(g)` with the bronze as current material, +z the way the horse goes, and
-  returns `{ K, B, C, st }`: the horse, the rider, the clay, counts. 100 000–260 000 triangles near, 4–6 s of CPU in the
-  worker; mid 12 000–34 000 for the whole monument, far under 2 500. The free-standing ones name `nearTo` (78–90 m) and
-  `midTo` (340 m) in `meta`: a net this fine is not drawn from the other side of the square.
-- `seated.js` and `plainHead` (rider.js) show how the middle level saves: heads and hands go into the clay as balls.
+**The five equestrian monuments** (the Bronze Horseman on the Thunder Stone, Nicholas I with the four virtues, Peter I at the
+Mikhailovsky Castle, Alexander Nevsky, Alexander III in the court of the Marble Palace) are portraits of one original each.
+They are modelled in clay by **`scripts/equestrian/`** and baked: the browser only loads the `.vws` files of
+`src/cities/<id>/landmarks/<monument>/sculpts/` (section 11). Nothing in `src/` sculpts clay; sculpting them near the player
+took 3 to 6 seconds of the shared worker each. The kit horse and rider stay the choice for a chariot team or a small group,
+and they stand in here until a file has arrived.
+- One file per group, its header says what makes the original unlike any other: `groups/falconet.js`, `groups/thunder-stone.js`,
+  `groups/klodt-nicholas.js`, `groups/virtues.js` with `seated.js`, `groups/rastrelli-peter.js`, `groups/nevsky.js`,
+  `groups/trubetskoy.js`. Each exports `cast` (the cell in metres, `stretch`, `lift` of the plate), `model(C, params)`, the
+  masses of clay with the balls `fine` that are cast in half the cell (faces, hands, bridles), and `trim(g, state)`, the hair,
+  straps, cloth and mail laid on as closed meshes. The caster melts every one of them into the clay: one skin, no gaps.
+- Look at one: `node scripts/equestrian/bake.mjs falconet --cell=0.014 --png=<file>.png --views=left,front,30/5` (`--zoom=x,y,z,span`
+  for a close view, `--keep=` and `--from=` to look again without casting). Bake it: `--out=<file>.vws`, then
+  `node scripts/pack-statue.mjs <recipe> --source=<file>.vws`. A virtue is `virtues:faith`. A group takes 5 to 20 minutes.
+  `--box=x0,y0,z0,x1,y1,z1` casts only that box, in seconds: use it while one fold or a strap is being tuned.
+- The recipes set `"smooth": true` (even triangles, normals fitted to the dense surface at near and lite: without it a flank of a
+  horse this big shades like crumpled paper) and `"bounce": 0.3` (bronze throws little light back into its folds, marble 0.75).
 - To pose one from a photograph: a side view gives a scale (pixels per metre) and the angles; draw the offline render
   over it and correct `pose` until the silhouettes match. That took the Bronze Horseman from "a rearing horse" to itself.
-- `sculptHorse(C, { h, build, pose, fine, meshEyes })` → `K` with `headPoint(l, d, x)` (head lengths), `surface(u, angle, off)`
-  (a point of the hide along the trunk); then `maneOf`, `forelockOf`, `tailCore` + `tailOf`, `horseEyes`. `seatRider(C, K, o)` → `B`
-  with `p(x, y, z)` in heights of the figure, `d(v)`, `arm[s]`, `leg[s]`; then `torsoOf`, `armOf`, `legOf`, `footOf`, `wrinkles`,
-  `handOf` (a hand of clay that holds a bar), `drawHead`, `curlsOf`.
-- `dress.js`: `cloth(g, F, C, guides, o)` spans a sheet over guide lines that run along the folds and lays it on the clay;
-  `lockMesh` one carved lock or tuft, `strap` (`sink` buries its end), `furMesh`. `tack.js`: `bridleOf`, `stirrupOf`, `boss`, `tassel`.
-- `ornament.js`: `tier(g, plan, profile)` runs a moulding profile round any plan (`ovalPlan`, `boxPlan`), `along` repeats
-  an ornament on it, `reliefOn` a framed bronze relief that follows the wall, `armsTrophy`, `crownedShield`, `acanthus`, `festoon`.
-  `relief-scene.js`: `sceneTools(...)` figures, horses, ships, waves and clouds in low relief for a scene of your own.
+- `lib/horse.js`: `sculptHorse(C, { h, build, pose, fine, meshEyes })` gives `K` with `headPoint(l, d, x)` (head lengths) and
+  `surface(u, angle, off)` (a point of the hide along the trunk); then `maneOf`, `forelockOf`, `tailCore` + `tailOf`, `horseEyes`.
+  `lib/rider.js`: `seatRider(C, K, o)` gives `B` with `p(x, y, z)` in heights of the figure, `d(v)`, `arm[s]`, `leg[s]`; then
+  `torsoOf`, `armOf`, `legOf`, `footOf`, `wrinkles`, `handOf` (a hand that holds a bar), `drawHead`, `curlsOf`. `lib/dress.js`:
+  `cloth` spans a sheet over guide lines that run along the folds, `lockMesh` one lock or tuft, `strap`, `furMesh`.
+  `lib/tack.js`: `bridleOf`, `stirrupOf`, `shellOf` (helmets), `boss`, `tassel`.
+- What the browser draws itself is in `ext/equestrian/`: `ornament.js` (`tier(g, plan, profile)` runs a moulding round any plan,
+  `along` repeats an ornament on it, `reliefOn` a framed bronze relief that follows the wall, `armsTrophy`, `crownedShield`,
+  `acanthus`, `festoon`), `relief-scene.js` (`sceneTools(...)`: figures, horses, ships, waves and clouds in low relief),
+  `rock.js` (the faces of the Thunder Stone that carry letters, and the plain rock that stands in), `trimmings.js`.
 - `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
-- Plain stone with `param: 2` is a boulder of coarse granite (crystals readable from across a square); rock is hewn with
-  `hewn()` in `thunder-stone.js`: flat triangles with sharp edges, because smooth noise turns granite into dough.
+- Budgets: a rider and horse 116 000 to 120 000 triangles near (Nicholas I 76 000, because his pedestal takes 150 000; a virtue 17 500,
+  the Thunder Stone 60 000), 7 000 to 8 000 mid, 640 far; a whole monument 159 000 to 298 000 near, 10 000 to 13 500 mid, under
+  1 700 far, 0.9 to 1.6 MB of files, 0.1 to 0.4 s of processor time. The free-standing ones name `nearTo` (78 to 90 m) and `midTo`
+  (200 to 240 m, about forty times the height of the group: it is then 20 pixels tall) in `meta`.
+- Plain stone with `param: 2` is a boulder of coarse granite (crystals readable from across a square); rock is cut with flat
+  facets and sharp edges (`groups/thunder-stone.js`), because smooth noise turns granite into dough.
 - Floodlight of a statue at eye level: bronze 0.45–0.8, its granite 0.3–0.45; at 1 the pedestal is a white block, above 1 (an
   aimed spot, section 5) bronze burns pale green. Write the weight into the material, `k.mat(kind, hex, { flood })`: every
   `g.mat()` sets it anew, to 1 when the material names none, so a `g.flood()` before it is lost.

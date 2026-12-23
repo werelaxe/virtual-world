@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/trubetskoy.js (node scripts/equestrian/bake.mjs trubetskoy --out=<file>.vws)",
   "height": 3.823,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "horse-head",
@@ -37,16 +39,16 @@
       "name": "rider-head",
       "box": [-0.31, 3.31, -0.28, 0.31, 3.92, 0.34],
       "tris": {
-        "near": 9000,
-        "lite": 4200,
+        "near": 15000,
+        "lite": 5600,
         "mid": 420,
         "far": 34
       }
     }
   ],
   "levels": {
-    "near": 100000,
-    "lite": 46000,
+    "near": 116000,
+    "lite": 48000,
     "mid": 7600,
     "far": 640
   }

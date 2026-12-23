@@ -76,7 +76,7 @@ async function bake(name) {
   const R = RECIPES[name];
   if (!R) throw new Error(`no such beast: ${name} (${Object.keys(RECIPES).join(', ')})`);
   const t0 = performance.now();
-  const parts = [{ id: name, press: R.press, levels: R.levels, face: R.face }, ...Object.entries(R.more || {}).map(([k, p]) => ({ id: `${name}-${k}`, ...p }))];
+  const parts = [{ id: name, press: R.press, levels: R.levels, face: R.face, regions: R.regions, smooth: R.smooth }, ...Object.entries(R.more || {}).map(([k, p]) => ({ id: `${name}-${k}`, ...p }))];
   let first = null;
   for (const part of parts) {
     const C = new Clay();
@@ -100,7 +100,9 @@ async function bake(name) {
       const { C: h, hs } = made.H, r = part.faceBox || [1.7, 1.8, 1.6, 1.7, 1.6, 2.2];
       regions.push({ name: 'head', box: round([h[0] - r[0] * hs, h[1] - r[1] * hs, h[2] - r[2] * hs, h[0] + r[3] * hs, h[1] + r[4] * hs, h[2] + r[5] * hs]), tris: part.face });
     }
-    const recipe = { name: part.id, title: R.title, source: `scripts/beasts/recipes.js (node scripts/pack-beasts.mjs ${name})`, height: Math.round(top * 1000) / 1000, floor: part.floor ?? R.floor ?? 0, regions, levels: part.levels };
+    // more regions of the recipe, their boxes in units of the beast; they take what the head leaves
+    for (const q of part.regions || []) regions.push({ name: q.name, box: round(q.box.map((v) => v * u)), tris: q.tris });
+    const recipe = { name: part.id, title: R.title, source: `scripts/beasts/recipes.js (node scripts/pack-beasts.mjs ${name})`, height: Math.round(top * 1000) / 1000, floor: part.floor ?? R.floor ?? 0, regions, levels: part.levels, ...(part.smooth ? { smooth: true } : {}) };
     const file = join(args.dry ? tmp : OUT, `${part.id}.sculpt.json`);
     writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`);
     const r = spawnSync(process.execPath, [join(here, 'pack-statue.mjs'), file, `--source=${dense}`, `--cache=${dense}.rays`], { stdio: 'inherit' });

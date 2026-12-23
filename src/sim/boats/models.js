@@ -56,7 +56,9 @@ function sitter(g, lod, _, n, x, y, z, h, o = {}) {
   // some lean to the neighbour, some hold up a phone, some rest an arm on the back
   const act = o.act ?? rng.next();
   const k = p.height / 1.75;
-  if (p.height > 1.45) {
+  // those about the place the player takes are looked at from a metre away: no arms held up across his view
+  const off = lod === 0 && rideAt && Math.abs(y + 1.25 - rideAt[1]) < 0.8 ? Math.hypot(x - rideAt[0], z - rideAt[2]) : 99;
+  if (p.height > 1.45 && off > 2.6) {
     if (act < 0.09) {
       p.left = [-0.1 * k, 0.62 * k, -0.34 * k];
       p.right = [0.1 * k, 0.62 * k, -0.34 * k];
@@ -66,8 +68,6 @@ function sitter(g, lod, _, n, x, y, z, h, o = {}) {
     else if (act < 0.24) p.left = [0.02, 0.2 * k, -0.24 * k];
   }
   p.lean = rng.range(-0.14, 0.05);
-  // those about the place the player takes are looked at from a metre away
-  const off = lod === 0 && rideAt && Math.abs(y + 1.25 - rideAt[1]) < 0.8 ? Math.hypot(x - rideAt[0], z - rideAt[2]) : 99;
   const beside = off < 1.75 && z < rideAt[2] + 0.3;
   p.hands = off < 3.2; // fingers instead of blocks
   putFigure(g, beside ? 0 : (o.coarse && off > 4.5) || lod > 0 ? 2 : 1, x, y, z, n, p);
@@ -250,14 +250,19 @@ function moika(g, t, lod, rng) {
   // the canopy: shallow arch, a scalloped valance, hoops under it
   const eave = 1.82, crown = 2.04;
   const cs = lod === 2 ? [-1, 0, 1] : lod === 1 ? [-1, -0.6, 0, 0.6, 1] : [-1, -0.88, -0.6, -0.3, 0, 0.3, 0.6, 0.88, 1];
-  const nz = lod === 0 ? 12 : lod === 1 ? 4 : 1;
-  const top = [];
-  for (let i = 0; i <= nz; i++) {
-    const z = z0 + ((z1 - z0) * i) / nz;
-    // the cloth sags a little between the hoops
-    const sag = 0;
-    top.push(cs.map((c) => [c * w, eave + (crown - eave) * (1 - Math.pow(Math.abs(c), 2.2)) - sag, z]));
+  // the stations of the cloth: its two ends, the hoops, and between them (near) where it hangs a little
+  const hoops = lod === 0 ? 7 : 4, bay = (z1 - z0 - 0.24) / (hoops - 1);
+  const zs = [[z0, 0]];
+  if (lod === 2) zs.push([z1, 0]);
+  else {
+    for (let k = 0; k < hoops; k++) {
+      zs.push([z0 + 0.12 + bay * k, 0]);
+      if (lod === 0 && k < hoops - 1) for (const f of [0.17, 0.5, 0.83]) zs.push([z0 + 0.12 + bay * (k + f), 0.17 * f * (1 - f)]);
+    }
+    zs.push([z1, 0]);
   }
+  const nz = zs.length - 1;
+  const top = zs.map(([z, sag]) => cs.map((c) => [c * w, eave + (crown - eave) * (1 - Math.pow(Math.abs(c), 2.2)) - sag * (1 - c ** 4), z]));
   g.set(0xffffff, CODE.CLOTH);
   g.sheet(top, null, [0, -6, 0]);
   if (lod < 2) {
@@ -281,9 +286,8 @@ function moika(g, t, lod, rng) {
     }
     for (const [e, f] of [[top[0], -1], [top[nz], 1]]) for (let k = 0; k < cs.length - 1; k++) for (const d of [1, -1]) g.quad(e[k], e[k + 1], [e[k + 1][0], e[k + 1][1] - 0.1, e[k + 1][2]], [e[k][0], e[k][1] - 0.1, e[k][2]], 0, 0, f * d);
     g.set(0xd9dad6, CODE.METAL);
-    const hoops = lod === 0 ? 7 : 4;
     for (let k = 0; k < hoops; k++) {
-      const z = z0 + 0.12 + ((z1 - z0 - 0.24) * k) / (hoops - 1);
+      const z = z0 + 0.12 + bay * k;
       const foot = Math.min(1.98, hl.at(z, fb) - 0.06);
       const arch = cs.map((c) => [c * (w - 0.03), eave - 0.045 + (crown - eave) * (1 - Math.pow(Math.abs(c), 2.2)), z]);
       g.tube([[-foot, hl.top(z), z], ...arch, [foot, hl.top(z), z]], 0.018, lod === 0 ? 5 : 3);

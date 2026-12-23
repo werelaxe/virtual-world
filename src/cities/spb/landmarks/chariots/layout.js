@@ -20,10 +20,13 @@ const pair = (list) => list.flatMap((q) => [q, { ...q, at: [-q.at[0], q.at[1], q
 
 /** The frame of general-staff.js on the map (its `meta.at` in metres). */
 export const STAFF = { e: 84.76, n: -106.87, facing: 324, axis: 1.5, front: 6.7, attic: 26.95 };
-/** Black-green sheet copper as it photographs: a dull green-brown in which every form is seen, not a black cut-out. */
-export const STAFF_COPPER = '#555843';
-/** The stepped pedestal of the group on the attic: a low step nearly as wide as the attic, the block on it. */
-export const STAFF_BASE = { low: { w: 25.3, h: 0.6 }, top: { w: 16.7, h: 1.0 }, rise: 0.33, z: 3.4, d: 8.2 };
+/**
+ * Black-green sheet copper as it photographs against the yellow wall: a dull green-brown in which every form is seen, not a black
+ * cut-out. The front looks north and is lit by the sky alone for most of the day, so the colour is that of the shade.
+ */
+export const STAFF_COPPER = '#838462';
+/** The stepped pedestal of the group on the attic: a low step nearly as wide as the attic, the block on it (its front, its depth). */
+export const STAFF_BASE = { low: { w: 25.3, h: 0.6 }, top: { w: 16.7, h: 1.0 }, rise: 0.33, front: 6.65, d: 8.05 };
 /** The origin of the group (between the forehand of the horses), from the axis of the arch. */
 export const STAFF_GROUP = { y: STAFF.attic + STAFF_BASE.low.h + STAFF_BASE.top.h, z: 5.1 };
 /** The height of the pitched top of the pedestal at `x` over its edge: the middle of the group stands higher. */
@@ -80,7 +83,7 @@ export const STAFF_ARMS = [
 
 export const NARVA = { e: -2337.37, n: -4243.23, facing: 155 };
 /** The copper of the statues: the green of the gate, a shade lighter where the weather gets at it. */
-export const NARVA_GREEN = '#46745A';
+export const NARVA_GREEN = '#73A080';
 /**
  * The gate, metres: half width and half depth of the core, the arch, the stylobate, the columns (`colX` on the faces, `flankZ`
  * on the flanks, `stand` = their axes before the wall), entablature, attic; the pedestals of the warriors and the geniuses.

@@ -12,6 +12,9 @@
  * hour, the weather or the density setting changes. Each speck carries a priority, so thinning the whole set to
  * the cap takes the same specks every time and nothing flickers.
  *
+ * They walk: each speck goes to and fro at a walking pace along a straight piece of its lane (on a square most
+ * stroll across it, the others stand), worked out in the vertex shader from the clock, so nothing is uploaded.
+ *
  * A speck is hidden nearer than the draw distance of the figures (`near`): there the real people stand.
  *
  * ```js
@@ -34,6 +37,11 @@ export const FAR_CAP = 8000;
 const CELL_MAX = 1400;
 /** Share of the real crowd that gets a speck at density 1. */
 const SHARE = 0.5;
+/** Longest way a speck walks from its middle before it turns round, metres. */
+const STROLL = 34;
+/** Share of the people of a lane and of a square who stand. */
+const STAND_LANE = 0.1;
+const STAND_SQUARE = 0.45;
 /** Edges looked at between two looks at the clock while a cell is worked out. */
 const BATCH = 12;
 
@@ -71,6 +79,8 @@ export function farColor(u, day, out, o) {
 }
 
 const _s = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _a = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _b = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 
 export class FarDots {
   /**
@@ -88,7 +98,7 @@ export class FarDots {
     /** Specks nearer than this to the camera are hidden (the draw distance of the figures), metres. */
     this.near = 220;
     this.cap = Math.round(FAR_CAP * 2);
-    /** @type {Map<number, {key: number, cx: number, cz: number, n: number, pos: Float32Array, col: Uint8Array, pri: Float32Array, epoch: number, done: boolean}>} */
+    /** @type {Map<number, {key: number, cx: number, cz: number, n: number, pos: Float32Array, col: Uint8Array, pri: Float32Array, walk: Float32Array, epoch: number, done: boolean}>} */
     this.cells = new Map();
     this._queue = [];
     this._job = null;
@@ -96,6 +106,7 @@ export class FarDots {
     this._jPos = new Float32Array(CELL_MAX * 3);
     this._jCol = new Uint8Array(CELL_MAX * 3);
     this._jPri = new Float32Array(CELL_MAX);
+    this._jWalk = new Float32Array(CELL_MAX * 4);
     this._jIdx = new Uint32Array(CELL_MAX);
     this._zone = null; // zones of edges the crowd could not keep (their tile not read)
     this._epoch = 0;
@@ -113,6 +124,9 @@ export class FarDots {
     this.total = 0;
     this.pos = new Float32Array(this.cap * 3);
     this.col = new Uint8Array(this.cap * 3);
+    /** Per speck: half of the way it walks (x, y, z metres; 0 stands) and its phase 0..1. */
+    this.walk = new Float32Array(this.cap * 4);
+    this._time = 0;
     this.points = null;
     if (!opts.headless && ctx.scene) {
       const g = new BufferGeometry();
@@ -122,16 +136,29 @@ export class FarDots {
       ca.setUsage(DynamicDrawUsage);
       g.setAttribute('position', pa);
       g.setAttribute('color', ca);
+      const wa = new BufferAttribute(this.walk, 4);
+      wa.setUsage(DynamicDrawUsage);
+      g.setAttribute('aWalk', wa);
       g.setDrawRange(0, 0);
       g.boundingSphere = new Sphere(new Vector3(), 1e7);
       const m = new PointsMaterial({ size: 1.9, sizeAttenuation: true, vertexColors: true, fog: true });
-      this.uniforms = { uFarNear: { value: this.near }, uFarLight: { value: 1 } };
+      this.uniforms = { uFarNear: { value: this.near }, uFarLight: { value: 1 }, uFarTime: { value: 0 } };
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uFarNear = this.uniforms.uFarNear;
         sh.uniforms.uFarLight = this.uniforms.uFarLight;
+        sh.uniforms.uFarTime = this.uniforms.uFarTime;
         // an upright mark of at least 1.4 x 3 pixels; nothing where the real figures are drawn
         sh.vertexShader = sh.vertexShader
-          .replace('void main() {', 'uniform float uFarNear;\nvoid main() {')
+          .replace('void main() {', 'uniform float uFarNear;\nuniform float uFarTime;\nattribute vec4 aWalk;\nvoid main() {')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            float farA = length(aWalk.xyz);
+            if (farA > 0.5) {
+              float farT = fract(uFarTime * (1.1 + 0.45 * fract(aWalk.w * 7.31)) / (4.0 * farA) + aWalk.w);
+              transformed += aWalk.xyz * (4.0 * abs(farT - 0.5) - 1.0);
+            }`,
+          )
           .replace(
             '#include <fog_vertex>',
             `#include <fog_vertex>
@@ -198,7 +225,9 @@ export class FarDots {
       this._since = 0;
       this._assemble();
     }
+    this._time += dt;
     if (this.uniforms) {
+      this.uniforms.uFarTime.value = this._time;
       this.uniforms.uFarNear.value = Math.max(0, this.near - 6);
       const env = this.ctx.env || {};
       // (a little under the lit ground: clothes in shade and in sun, seen from afar)
@@ -227,7 +256,7 @@ export class FarDots {
         const key = (i + 4096) * 8192 + (j + 4096);
         let c = this.cells.get(key);
         if (!c) {
-          c = { key, cx, cz, n: 0, pos: null, col: null, pri: null, epoch: -1, done: false, d: 0 };
+          c = { key, cx, cz, n: 0, pos: null, col: null, pri: null, walk: null, epoch: -1, done: false, d: 0 };
           this.cells.set(key, c);
         }
         c.d = d;
@@ -250,7 +279,7 @@ export class FarDots {
     let n = g.edgesInRadius(cell.cx, cell.cz, FAR_CELL * 0.75, this._edges, 2);
     if (n > this._edges.length) n = this._edges.length;
     // one cell at a time: the scratch buffers are shared
-    return { cell, edges: this._edges, count: n, i: 0, n: 0, pos: this._jPos, col: this._jCol, pri: this._jPri, epoch: this._epoch, squares: false };
+    return { cell, edges: this._edges, count: n, i: 0, n: 0, pos: this._jPos, col: this._jCol, pri: this._jPri, walk: this._jWalk, epoch: this._epoch, squares: false };
   }
 
   /** Work on a cell until `until` (performance.now() time); true when it is finished. */
@@ -309,13 +338,17 @@ export class FarDots {
           const hw = Math.min(3.5, Math.max(0.4, w.halfWidth(id << 1) * 0.8));
           for (let j = 0; j + u < exp && job.n < CELL_MAX; j++) {
             const s = rnd() * len;
-            w.sample(id << 1, s, (rnd() - 0.5) * 2 * hw, _s, 2);
+            const lat = (rnd() - 0.5) * 2 * hw;
+            w.sample(id << 1, s, lat, _s, 2);
             const o = job.n * 3;
             job.pos[o] = _s.x;
             job.pos[o + 1] = _s.y + 1.0;
             job.pos[o + 2] = _s.z;
             farColor(rnd(), day, job.col, o);
             job.pri[job.n] = (j + u) / exp;
+            const ph = rnd();
+            this._stroll(job.walk, job.n * 4, id << 1, s, rnd() < STAND_LANE ? 0 : Math.min(STROLL, s, len - s), lat, g.edgeBridge && g.edgeBridge[e] > 0 ? 2 : 0);
+            job.walk[job.n * 4 + 3] = ph;
             job.n++;
           }
         }
@@ -331,6 +364,7 @@ export class FarDots {
     const pos = new Float32Array(n * 3);
     const col = new Uint8Array(n * 3);
     const pri = new Float32Array(n);
+    const walk = new Float32Array(n * 4);
     for (let k = 0; k < n; k++) {
       const q = idx[k];
       pos[k * 3] = job.pos[q * 3];
@@ -340,14 +374,34 @@ export class FarDots {
       col[k * 3 + 1] = job.col[q * 3 + 1];
       col[k * 3 + 2] = job.col[q * 3 + 2];
       pri[k] = job.pri[q];
+      for (let c = 0; c < 4; c++) walk[k * 4 + c] = job.walk[q * 4 + c];
     }
     cell.pos = pos;
     cell.col = col;
     cell.pri = pri;
+    cell.walk = walk;
     cell.n = n;
     cell.epoch = job.epoch;
     cell.done = true;
     return true;
+  }
+
+  /**
+   * The way a speck walks: the straight piece of the lane round its place, `half` metres at most each way (halved
+   * while the lane bends away from it). Writes x, y, z of half the way at `out[o]`; zeros for one who stands.
+   */
+  _stroll(out, o, wd, s, half, lat, mode) {
+    const w = this.crowd.walk;
+    out[o] = out[o + 1] = out[o + 2] = 0;
+    for (let h = half; h >= 2.5; h *= 0.5) {
+      w.sample(wd, s - h, lat, _a, mode);
+      w.sample(wd, s + h, lat, _b, mode);
+      if (Math.abs((_a.x + _b.x) * 0.5 - _s.x) + Math.abs((_a.z + _b.z) * 0.5 - _s.z) > 0.7) continue;
+      out[o] = (_b.x - _a.x) * 0.5;
+      out[o + 1] = mode === 2 ? (_b.y - _a.y) * 0.5 : 0;
+      out[o + 2] = (_b.z - _a.z) * 0.5;
+      return;
+    }
   }
 
   /** People standing and strolling on the pedestrian squares (the part of each that lies in the job's cell). */
@@ -376,6 +430,9 @@ export class FarDots {
         const z = b[1] + rnd() * bh;
         const pr = rnd();
         const cu = rnd();
+        const ph = rnd();
+        const dir = rnd() * Math.PI * 2;
+        let half = rnd() < STAND_SQUARE ? 0 : 8 + (STROLL - 8) * rnd();
         if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
         if (!w.inSquare(i, x, z)) continue;
         // a square is level: its height is asked once
@@ -397,6 +454,15 @@ export class FarDots {
         farColor(cu, day, job.col, o);
         // about `exp` candidates fall inside the outline: each is one person, shown while its priority allows
         job.pri[job.n] = pr;
+        // who strolls keeps inside the square
+        const ux = Math.cos(dir);
+        const uz = Math.sin(dir);
+        while (half > 0 && !(w.inSquare(i, x + ux * half, z + uz * half) && w.inSquare(i, x - ux * half, z - uz * half))) half = half > 4 ? half * 0.5 : 0;
+        const q = job.n * 4;
+        job.walk[q] = ux * half;
+        job.walk[q + 1] = 0;
+        job.walk[q + 2] = uz * half;
+        job.walk[q + 3] = ph;
         job.n++;
       }
     }
@@ -421,11 +487,13 @@ export class FarDots {
     let o = 0;
     const pos = this.pos;
     const col = this.col;
+    const walk = this.walk;
     for (const c of order) {
       const m = Math.min(this._prefix(c, scale), this.cap - o);
       if (m <= 0) continue;
       pos.set(c.pos.subarray(0, m * 3), o * 3);
       col.set(c.col.subarray(0, m * 3), o * 3);
+      walk.set(c.walk.subarray(0, m * 4), o * 4);
       o += m;
     }
     this.scale = scale;
@@ -461,6 +529,10 @@ export class FarDots {
       ca.addUpdateRange(0, n * 3);
       pa.needsUpdate = true;
       ca.needsUpdate = true;
+      const wa = g.attributes.aWalk;
+      wa.clearUpdateRanges();
+      wa.addUpdateRange(0, n * 4);
+      wa.needsUpdate = true;
     }
     this.points.visible = n > 0;
   }

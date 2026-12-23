@@ -128,7 +128,7 @@ describe('the models', () => {
         n[lod] = c.tris;
         expect(c.bad, lod).toBe(0);
         // a cast cut down to its budget keeps the normals of the fine one: a few slivers in the folds turn over, more on a hundred triangles
-        expect(c.back, lod).toBeLessThan({ near: 0.012, mid: 0.09, far: 0.3 }[lod]);
+        expect(c.back, lod).toBeLessThan({ near: 0.012, mid: 0.15, far: 0.3 }[lod]);
         if (lod !== 'near') expect(Array.from(mod.build(k, e).pos.slice(0, 3000))).toEqual(Array.from(g.pos.slice(0, 3000)));
       }
       expect(n.near).toBeLessThan(300000);

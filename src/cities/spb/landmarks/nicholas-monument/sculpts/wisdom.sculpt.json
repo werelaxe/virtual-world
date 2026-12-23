@@ -4,6 +4,8 @@
   "source": "scripts/equestrian/groups/virtues.js (node scripts/equestrian/bake.mjs virtues:wisdom --out=<file>.vws)",
   "height": 3.279,
   "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
   "regions": [
     {
       "name": "head",

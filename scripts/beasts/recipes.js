@@ -140,9 +140,9 @@ export const BANK_BRIDGE = {
 
 /** Египетский мост, P. Sokolov, 1826: a woman's classical face and bust on a lying lion, on a plate 2.9 m long. */
 export const EGYPTIAN_BRIDGE = {
-  unit: 2.8 / 1.87, pose: 'lie', seat: 'empire', headAt: [0.911, 0.299], headSize: 0.14 / 0.175, headTall: 1, headDeep: 1.07, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.07, brawn: 0.86, lean: 0, tail: 1, tuft: false,
-  human: { bold: 1.6, lidLow: 0.95, duct: 1, greek: 1, mouthUp: 0.05, skull: 0.75, full: 1, lips: 1.2, mouth: 0.82, noseLong: 1.04, noseWide: 0.92, cheeks: 1.1, eyeLong: 1.08, eyeHigh: 1.32, jaw: 0.98, ears: 1.12, earTall: 1.04, earFront: 0.2, earUp: -0.135, earOut: 0.45, earSide: 0.07, brow: 0.8, browIn: 0.05, smile: 0.2 },
-  pawF: { size: 0.85, high: 0.92 }, pawH: { size: 0.88 },
+  unit: 1.37, pose: 'lie', seat: 'empire', headAt: [0.941, 0.262], headSize: 0.135 / 0.175, headTall: 1, headDeep: 1.07, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.07, brawn: 0.86, lean: 0, tail: 1, tuft: false,
+  human: { bold: 1.6, lidLow: 0.95, duct: 1, greek: 1, mouthUp: 0.05, skull: 0.75, full: 1, lips: 1.2, mouth: 0.82, noseLong: 1.04, noseWide: 0.92, cheeks: 1.1, eyeLong: 1.08, eyeHigh: 1.32, jaw: 0.98, ears: 1.12, earTall: 1.04, earFront: 0.2, earUp: -0.135, earOut: 0.45, earSide: 0.07, brow: 0.8, browIn: 0.05, smile: 0 },
+  pawF: { size: 0.94, high: 1.05, long: 0.92, web: true }, pawH: { size: 0.92, high: 1.05, long: 0.95, web: true },
   hollow: empireHaunch, dress: empireDress, flow: true,
 };
 
@@ -178,8 +178,11 @@ export const RECIPES = {
   'mikhailovsky-west': { title: 'Лев Михайловского дворца, западный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_WEST) },
   'mikhailovsky-east': { title: 'Лев Михайловского дворца, восточный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_EAST) },
   'egyptian-bridge': {
-    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 45000, lite: 16000, mid: 1100, far: 260 }, face: { near: 20000, lite: 5600, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
-    more: { gold: { floor: 0, levels: { near: 17000, lite: 6000, mid: 500, far: 90 }, press: empireGold } },
+    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 49000, lite: 17000, mid: 1200, far: 280 }, face: { near: 18000, lite: 5200, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
+    // (the low steps of the hood and of the shoulder blade want triangles of their own)
+    regions: [{ name: 'hood', box: [-0.36, 0.26, -0.29, 0.36, 1.2, 0.5], tris: { near: 21000, lite: 7600, mid: 420, far: 0 } }], smooth: true,
+    // (the plume of the two on the Malaya Nevka bends forward, that of the four on the bridge back)
+    more: Object.fromEntries([['gold', 'back'], ['gold-fore', 'fore']].map(([k, lean]) => [k, { floor: 0, levels: { near: 17000, lite: 6000, mid: 500, far: 90 }, press: (C, B) => empireGold(C, B, lean) }])),
   },
   'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, faceCell: 0.0032, dense: 420000, levels: { near: 90000, lite: 30000, mid: 2200, far: 420 }, face: { near: 48000, lite: 15000, mid: 900, far: 0 }, press: (C) => press(C, PHARAOH) },
   'quay-lion': { title: 'Крылатый лев скамьи на пристани со сфинксами', floor: 0.3, levels: { near: 12000, lite: 5200, mid: 600, far: 110 }, face: { near: 5000, lite: 2100, mid: 0, far: 0 }, press: (C) => press(C, QUAY_LION) },

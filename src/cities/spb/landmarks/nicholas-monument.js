@@ -5,7 +5,9 @@
  * Local frame: origin = the mapped point of the monument on the square, +z = where the horse looks: the
  * cathedral (≈ 324°) [K]; +x = 54°.
  *
- * The horse stands on its two hind legs only, with no third support [S:W]: src/world/landmark/ext/equestrian/klodt-nicholas.js.
+ * The horse stands on its two hind legs only, with no third support [S:W]. The rider and the four women are modelled in clay by
+ * scripts/equestrian/ (groups/klodt-nicholas.js, groups/virtues.js) and baked into nicholas-monument/sculpts/; until a file has
+ * arrived figures of the kit stand in.
  * 16.3 m in all [K] above three steps of red granite, the statue 6 m [S:W]. The pedestal follows the photographs and
  * the prints of 1859 [K]: a plain step and a socle of raised panels, of dark grey Serdobol granite; a tier of crimson Shoksha quartzite, a curved wall between
  * four projecting piers, with a fluted foot, a dentil cornice, a dated bronze relief on every side and a crowned shield on
@@ -17,13 +19,15 @@
  * the reward of Speransky for the code of laws of 1832, the railway bridge of 1851 [S:W]; which side carries which is
  * not known for sure, and their crowds are free compositions on those themes.
  */
-import { klodtNicholas } from '../../../world/landmark/ext/equestrian/klodt-nicholas.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ovalPlan, boxPlan, tier, along, alongFaces, ribbon, acanthus, festoon, armsTrophy, crownedShield, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
-import { seatedVirtue } from '../../../world/landmark/ext/equestrian/seated.js';
-import { chainAt, grid } from '../../../world/landmark/kit/figure/mesh.js';
-import { gripOf } from '../../../world/landmark/ext/equestrian/rider.js';
-import { strap } from '../../../world/landmark/ext/equestrian/dress.js';
-import { add, sub, mul, madd, norm, cross, smooth } from '../../../world/landmark/ext/equestrian/clay.js';
+import { chainAt, grid, add, mul, norm, smooth } from '../../../world/landmark/kit/figure/mesh.js';
+import { strap } from '../../../world/landmark/ext/equestrian/trimmings.js';
+import groupFar from './nicholas-monument/sculpts/klodt-nicholas.far.js';
+import strengthFar from './nicholas-monument/sculpts/strength.far.js';
+import faithFar from './nicholas-monument/sculpts/faith.far.js';
+import wisdomFar from './nicholas-monument/sculpts/wisdom.far.js';
+import justiceFar from './nicholas-monument/sculpts/justice.far.js';
 
 export const meta = {
   id: 'nicholas-monument',
@@ -35,7 +39,7 @@ export const meta = {
   radius: 12,
   height: 17.3,
   nearTo: 90, // carved finer than a pixel further out (landmark/README.md §11)
-  midTo: 340,
+  midTo: 240,
   clear: [{ x: 0.25, z: 0.55, r: 11.4, props: true, barriers: true }],
   flood: { color: '#FFE6C4', strength: 1.1 },
   studio: { detail: [0, 9, 3, 14, 30, 10] },
@@ -51,98 +55,20 @@ const LAMP = { x: 5.35, z: 6.65, h: 6.5 }; // the four iron lamps stand on the c
 const STEP = { n: 3, h: 0.3, tread: 0.37, x: 6.05, z: 7.35, cut: 0.85 }; // the red granite steps [E: photographs]
 const RISE = STEP.n * STEP.h + 0.1; // how high the numbers of the pedestal stand above the square
 
-const VIRTUE_H = 4.2;
-
 /**
  * Four seated bronze women (Zaleman; said to carry the likenesses of the empress and the daughters), round from +z to +x, after
  * the prints of 1859: each sits before her scroll, the toes over the edge of the pier.
  */
+const VIRTUE_H = 4.2; // the height each would have standing
 const VIRTUES = [
-  {
-    // Strength: a wreath of oak, a long spear slanting from her right shoulder down to her foot, the round shield behind her left hand
-    sx: 1, sz: 1,
-    o: { seed: 5, over: 1, bareMantle: true, handR: 'hold', handL: 'flat', head: { headdress: 'wreath', hair: 'bun' }, pose: { armR: { to: [-0.105, 0.6, 0.16], pole: [-0.9, -0.3, -0.5] }, armL: { to: [0.24, 0.66, 0.02], pole: [0.6, -0.2, -0.8] }, look: 24, bow: 2, lean: 2, twist: 6 }, legR: { a: 3, out: 12, b: 4, turn: 8 }, legL: { a: -3, out: 20, b: 14, turn: 22 } },
-    draw(g, F, B, S) {
-      const c = gripOf(B, -1), d = norm([0.42, -0.8, 0.44]);
-      strap(g, F, null, [madd(c, d, -S(0.42)), c, madd(c, d, S(0.34))], S(0.014), S(0.007), { free: true, up: [0.6, 0.2, -0.7], n: 3 });
-      blade(g, F, madd(c, d, S(0.33)), d, [0.6, 0.2, -0.7], S(0.15), S(0.024));
-      g.push().at(S(0.255), S(0.5), S(-0.2)).rotY(68).rotX(74);
-      g.lathe({ profile: [[S(0.01), -S(0.03)], [S(0.1), -S(0.016)], [S(0.142), 0], [S(0.148), S(0.012)], [S(0.13), S(0.012)], [S(0.12), S(0.004)], [0, -S(0.018)]], segments: g.seg(24, 10) });
-      g.pop();
-    },
-  },
-  {
-    // Faith: a cloth over the head, a small cross held at the breast, the left hand on the book on her knee
-    sx: 1, sz: -1,
-    o: { seed: 11, over: 1, bareMantle: true, veil: true, handR: 'fist', handL: 'flat', head: { hair: 'parted' }, pose: { armR: { to: [-0.012, 0.745, 0.125], pole: [-0.8, -0.6, -0.1] }, armL: { to: [0.075, 0.605, 0.2], pole: [0.9, -0.3, -0.3] }, look: -14, bow: 7, lean: 3 }, legR: { a: 2, out: 14, b: 10, turn: 16 }, legL: { a: 5, out: 10, b: -4, turn: 12 } },
-    draw(g, F, B, S) {
-      const c = gripOf(B, -1);
-      g.push().at(c[0], c[1], c[2]).rotX(-12).rotZ(-8);
-      g.box({ w: S(0.011), h: S(0.15), d: S(0.009), y: -S(0.055) });
-      g.box({ w: S(0.066), h: S(0.011), d: S(0.009), y: S(0.052) });
-      g.pop();
-      const h = B.arm[1].hand;
-      g.push().at(h[0] - S(0.005), h[1] - S(0.052), h[2] + S(0.01)).rotY(-22).rotX(9);
-      g.box({ w: S(0.12), h: S(0.006), d: S(0.155) });
-      g.box({ w: S(0.112), h: S(0.026), d: S(0.147), y: S(0.005), x: S(0.002) });
-      g.box({ w: S(0.12), h: S(0.006), d: S(0.155), y: S(0.03) });
-      g.pop();
-    },
-  },
-  {
-    // Wisdom: a diadem, the mirror raised by its handle in the left hand, the right on a serpent in her lap, the mantle falling at her right
-    sx: -1, sz: -1,
-    o: { seed: 17, over: -1, handR: 'fist', handL: 'hold', head: { headdress: 'diadem', hair: 'bun' }, pose: { armL: { to: [0.29, 0.725, 0.16], pole: [0.5, -0.9, -0.2] }, armR: { to: [-0.055, 0.605, 0.19], pole: [-0.9, -0.3, -0.4] }, look: 14, bow: 0, lean: 1 }, legR: { a: 4, out: 12, b: 2, turn: 10 }, legL: { a: -2, out: 18, b: 12, turn: 24 } },
-    draw(g, F, B, S) {
-      const c = gripOf(B, 1);
-      g.push().at(c[0], c[1], c[2]).rotZ(-5).rotY(35);
-      g.lathe({ profile: [[0, -S(0.05)], [S(0.011), -S(0.04)], [S(0.006), -S(0.026)], [S(0.008), S(0.03)], [S(0.013), S(0.04)], [S(0.006), S(0.05)]], segments: g.seg(8, 5) });
-      g.at(0, S(0.115), 0).scale(0.62, 1, 1).rotX(90);
-      g.lathe({ profile: [[0, -S(0.009)], [S(0.058), -S(0.009)], [S(0.068), -S(0.002)], [S(0.068), S(0.004)], [S(0.058), S(0.009)], [S(0.052), S(0.004)], [0, S(0.004)]], segments: g.seg(20, 10) });
-      g.pop();
-      const h = gripOf(B, -1), p = [];
-      for (let i = 0; i <= 14; i++) p.push([h[0] + S(-0.05 + 0.021 * i), h[1] + S(0.012 * Math.cos(i * 0.9) - 0.0006 * i * i), h[2] + S(0.016 * Math.sin(i * 1.05) + 0.004 * i)]);
-      g.tube({ path: p, r: S(0.0075), segments: g.seg(6, 4) });
-      blade(g, F, p[14], norm([1, 0.35, 0.3]), [0, 1, 0], S(0.03), S(0.011));
-    },
-  },
-  {
-    // Justice: a diadem, the right arm held out on the hilt of a sword that stands on its point, the scales hanging from the hand on her knee
-    sx: -1, sz: 1,
-    o: { seed: 23, over: 1, handR: 'hold', handL: 'fist', head: { headdress: 'diadem', hair: 'parted' }, pose: { armR: { to: [-0.29, 0.69, 0.14], pole: [-0.3, -0.9, -0.3] }, armL: { to: [0.05, 0.61, 0.2], pole: [0.9, -0.3, -0.3] }, look: 12, bow: 1, lean: -1, tilt: 2 }, legR: { a: -2, out: 18, b: 13, turn: 20 }, legL: { a: 4, out: 10, b: 0, turn: 10 } },
-    draw(g, F, B, S) {
-      const c = gripOf(B, -1), top = c[1] + S(0.05), ln = top - S(0.012);
-      blade(g, F, [c[0], top - S(0.115), c[2]], [0, -1, 0], [0.5, 0, 0.86], ln - S(0.115), S(0.0145), 1);
-      g.push().at(c[0], 0, c[2]).rotY(-30);
-      g.box({ w: S(0.092), h: S(0.013), d: S(0.015), y: top - S(0.122) });
-      g.lathe({ profile: [[S(0.0085), top - S(0.11)], [S(0.011), top - S(0.06)], [S(0.0085), top - S(0.018)], [S(0.018), top - S(0.008)], [S(0.018), top + S(0.008)], [0, top + S(0.02)]], segments: g.seg(8, 5) });
-      g.pop();
-      const h = gripOf(B, 1);
-      if (!g.near) return;
-      g.box({ w: S(0.17), h: S(0.008), d: S(0.008), x: h[0], y: h[1] - S(0.012), z: h[2] + S(0.02) });
-      for (const s of [-1, 1]) {
-        const e = [h[0] + s * S(0.082), h[1] - S(0.01), h[2] + S(0.022)], y = e[1] - S(s > 0 ? 0.085 : 0.1), z = e[2] + S(0.035);
-        for (const k of [-1, 0, 1]) g.tube({ path: [e, [e[0] + k * S(0.035), y, z + (k ? 0 : S(0.03))]], r: S(0.0022), segments: 3 });
-        g.lathe({ profile: [[0, y - S(0.014)], [S(0.026), y - S(0.01)], [S(0.04), y], [S(0.036), y], [0, y - S(0.008)]], x: e[0], z, segments: 14 });
-      }
-    },
-  },
+  { name: 'strength', sx: 1, sz: 1, far: strengthFar, kit: { headdress: 'wreath', holdR: { type: 'spear', h: 1.2 }, holdL: 'shield' } },
+  { name: 'faith', sx: 1, sz: -1, far: faithFar, kit: { headdress: 'veil', holdR: 'cross', holdL: 'book' } },
+  { name: 'wisdom', sx: -1, sz: -1, far: wisdomFar, kit: { headdress: 'diadem', holdL: 'mirror' } },
+  { name: 'justice', sx: -1, sz: 1, far: justiceFar, kit: { headdress: 'diadem', holdR: 'sword', holdL: 'scales' } },
 ];
 
-/** A blade from `p` along `d`, `l` long, `w` half wide, a ridge on each side; `straight` 0..1: how far its edges run parallel. */
-function blade(g, F, p, d, up, l, w, straight = 0) {
-  const X = norm(cross(d, up)), N = norm(cross(X, d)), rows = straight ? [[0, 1], [0.93, 0.8], [1, 0.02]] : [[0, 0.4], [0.3, 1], [1, 0.03]], P = [];
-  for (const [t, a] of rows) for (const [x, z] of [[-1, 0], [0, 0.32], [1, 0], [0, -0.32]]) P.push(madd(madd(madd(p, d, l * t), X, w * a * x), N, w * a * z));
-  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < 4; j++) {
-    const q = [P[i * 4 + j], P[i * 4 + ((j + 1) % 4)], P[i * 4 + 4 + ((j + 1) % 4)], P[i * 4 + 4 + j]], c = mul(add(q[0], add(q[1], add(q[2], q[3]))), 0.25);
-    let n = norm(cross(sub(q[1], q[0]), sub(q[3], q[0])));
-    const out = sub(c, madd(p, d, l * rows[i][0])), flip = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0;
-    if (flip) n = mul(n, -1);
-    const v = g.nv;
-    for (const e of q) F.vert(e, n, 0);
-    if (flip) { g.tri(v, v + 2, v + 1); g.tri(v, v + 3, v + 2); } else { g.tri(v, v + 1, v + 2); g.tri(v, v + 2, v + 3); }
-  }
-}
+/** The baked sculpture a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => sculptFiles(['klodt-nicholas', ...VIRTUES.map((v) => v.name)], q, (name) => new URL(`./nicholas-monument/sculpts/${name}.vws`, import.meta.url));
 
 /* ---- the four reliefs of Ramazanov: `man(u, y, depth, deg, scale, pose, options)`, u and y in shares of the panel ---- */
 const KNEEL = { armR: [70, 20, 60], armL: [60, 20, 70], legR: [20, 105, 4], legL: [75, 90, 6], lean: 24, bow: 14 };
@@ -213,7 +139,7 @@ function crowd(g, F, sc, w, h) {
     if (!g.near) return;
     const U = (u) => u * (w / 2 - 0.27), lo = 0.13, ih = h - 0.28, Y = (y) => lo + y * ih;
     let n = 0;
-    const line = (p, ww, th) => strap(g, F, null, p, ww, th, { free: true, up: [0, 0, 1], n: p.length - 1 });
+    const line = (p, ww, th) => strap(g, F, p, ww, th, { up: [0, 0, 1], n: p.length - 1 });
     const q = {
       man(u, y, depth, deg, scale, pose, o = {}) {
         const { hero, raise, ...rest } = o, H = ih * 0.68 * scale;
@@ -307,7 +233,11 @@ function lampStandard(g, k, M) {
     g.box({ w: 0.8, h: 1.5, d: 0.8, open: 'b' });
     g.box({ w: 0.22, h: H - 2.6, d: 0.22, y: 1.5, open: 'bt' });
     g.mat(M.lamp);
-    g.box({ w: 1.5, h: 0.7, d: 1.5, y: H - 1.5 });
+    for (let i = 0; i < 4; i++) {
+      const a = ((i + 0.5) * Math.PI) / 2;
+      g.box({ w: 0.36, h: 0.5, d: 0.36, x: Math.sin(a) * 0.76, y: H - 1.5, z: Math.cos(a) * 0.76, open: 'b' });
+    }
+    g.box({ w: 0.4, h: 0.6, d: 0.4, y: H - 0.95, open: 'b' });
     return;
   }
   g.push();
@@ -333,10 +263,22 @@ function lampStandard(g, k, M) {
       ribbon(g, F, [p(0.24, 1.22), p(0.36, 1.34), p(0.42, 1.52), p(0.4, 1.72), p(0.46, 1.86), p(0.55, 1.9), p(0.57, 1.83)], (t) => 0.3 * (1 - t) + 0.05, 0.06, [D[2], 0, -D[0]], { flutes: 2 });
     }
   }
-  g.lathe({ profile: [[0.42, 1.23], [0.42, 1.3], [0.33, 1.36], [0.37, 1.5], [0.36, 1.66], [0.24, 1.82], [0.17, 1.92], [0.2, 2.02], [0.26, 2.12], [0.22, 2.24], [0.14, 2.34], [0.17, 2.42], [0.12, 2.48]], segments: g.seg(12, 6), lobes: g.near ? 6 : 0, lobeDepth: 0.06 });
-  g.lathe({ profile: [[0.105, 2.48], [0.1, 3.1], [0.14, 3.14], [0.14, 3.22], [0.095, 3.26], [0.085, H - 2.2], [0.15, H - 2.12], [0.2, H - 2.0], [0.12, H - 1.86], [0.09, H - 1.7], [0.08, H - 1.12], [0.13, H - 1.05], [0.05, H - 1.0]], segments: g.seg(10, 5), lobes: g.near ? 10 : 0, lobeDepth: 0.05 });
+  if (!g.near) {
+    g.lathe({ profile: [[0.42, 1.23], [0.35, 1.6], [0.17, 1.92], [0.25, 2.12], [0.12, 2.48]], segments: 6 });
+    g.lathe({ profile: [[0.105, 2.48], [0.09, H - 2.2], [0.19, H - 2.0], [0.08, H - 1.7], [0.05, H - 1.0]], segments: 5 });
+  } else {
+    g.lathe({ profile: [[0.42, 1.23], [0.42, 1.3], [0.33, 1.36], [0.37, 1.5], [0.36, 1.66], [0.24, 1.82], [0.17, 1.92], [0.2, 2.02], [0.26, 2.12], [0.22, 2.24], [0.14, 2.34], [0.17, 2.42], [0.12, 2.48]], segments: 12, lobes: 6, lobeDepth: 0.06 });
+    g.lathe({ profile: [[0.105, 2.48], [0.1, 3.1], [0.14, 3.14], [0.14, 3.22], [0.095, 3.26], [0.085, H - 2.2], [0.15, H - 2.12], [0.2, H - 2.0], [0.12, H - 1.86], [0.09, H - 1.7], [0.08, H - 1.12], [0.13, H - 1.05], [0.05, H - 1.0]], segments: 10, lobes: 10, lobeDepth: 0.05 });
+  }
   const lantern = (x, y, z, s) => {
     g.mat(M.lamp);
+    if (!g.near) {
+      g.lathe({ profile: [[0.12 * s, y], [0.2 * s, y + 0.46 * s]], x, z, sides: 5 });
+      g.mat(M.iron);
+      g.lathe({ profile: [[0, y - 0.1 * s], [0.13 * s, y]], x, z, sides: 5 });
+      g.lathe({ profile: [[0.235 * s, y + 0.45 * s], [0.09 * s, y + 0.68 * s], [0, y + 0.88 * s]], x, z, sides: 5 });
+      return;
+    }
     g.lathe({ profile: [[0.12 * s, y], [0.2 * s, y + 0.46 * s], [0.0, y + 0.47 * s]], x, z, sides: 6 });
     g.mat(M.iron);
     g.lathe({ profile: [[0.0, y - 0.1 * s], [0.07 * s, y - 0.06 * s], [0.135 * s, y]], x, z, sides: 6 });
@@ -399,11 +341,12 @@ function railing(g, k, M, paving) {
   g.mat(M.iron).flood(0.5);
   const post = g.part((p) => {
     p.mat(M.iron).flood(0.5);
-    p.box({ w: 0.17, h: 0.17, d: 0.17, open: 'b' });
-    p.box({ w: 0.125, h: 0.86, d: 0.125, y: 0.17, open: 'bt' });
-    p.box({ w: 0.165, h: 0.1, d: 0.165, y: 1.03, open: '' });
+    if (g.near) p.box({ w: 0.17, h: 0.17, d: 0.17, open: 'b' });
+    p.box({ w: 0.125, h: g.near ? 0.86 : 1.03, d: 0.125, y: g.near ? 0.17 : 0, open: 'bt' });
+    p.box({ w: 0.165, h: 0.1, d: 0.165, y: 1.03, open: g.near ? '' : 'b' });
     if (g.near) for (const s of [1, -1]) for (const y of [0.24, 0.72]) p.box({ w: 0.07, h: 0.24, d: 0.02, y, z: s * 0.07, open: s > 0 ? 'k' : 'f' });
-    p.lathe({ profile: [[0.05, 1.13], [0.035, 1.16], [0.062, 1.2], [0.058, 1.26], [0.035, 1.31], [0.0, 1.34]], segments: g.near ? 7 : 4 });
+    if (g.near) p.lathe({ profile: [[0.05, 1.13], [0.035, 1.16], [0.062, 1.2], [0.058, 1.26], [0.035, 1.31], [0.0, 1.34]], segments: 7 });
+    else p.lathe({ profile: [[0.06, 1.13], [0.0, 1.34]], segments: 4 });
   });
   const w = half - 0.07;
   const bay = g.part((p) => {
@@ -521,22 +464,24 @@ export function build(k, env) {
 
   /* the crimson Shoksha quartzite */
   g.mat(Q.crimson);
-  tier(g, body, [[0.62, T1], [0.62, T1 + 0.16], [0.5, T1 + 0.2], [0.44, T1 + 0.68], [0.5, T1 + 0.74], [0.3, T1 + 0.84], [0.12, T1 + 0.98], [0, T1 + 1.02], [0, T2 - 0.62], [0.07, T2 - 0.58], [0.07, T2 - 0.46], [0.24, T2 - 0.44], [0.36, T2 - 0.3], [0.42, T2 - 0.14], [0.42, T2], [-0.5, T2]], { cap: false });
-  if (!g.far) {
-    if (near) {
-      const flute = g.part((p) => {
-        p.mat(Q.crimson);
-        // a round-headed niche in a raised frame
-        const arch = (w, y0, y1, z) => [[-w, y0], [-w, y1 - w], [-w * 0.62, y1 - w * 0.24], [0, y1], [w * 0.62, y1 - w * 0.24], [w, y1 - w], [w, y0]].map(([x, y]) => [x, y, z]);
-        const R = [arch(0.115, 0, 0.47, 0), arch(0.115, 0, 0.47, 0.045), arch(0.078, 0.035, 0.425, 0.045), arch(0.07, 0.04, 0.415, 0.012)];
-        for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) { const k = (i + 1) % 7; if (j || i < 6) p.quad(R[j][k], R[j][i], R[j + 1][i], R[j + 1][k]); }
-        for (let i = 1; i < 6; i++) { const [a, b, c] = [R[3][0], R[3][i + 1], R[3][i]].map((q) => p.vert(q[0], q[1], q[2], 0, 0, 1)); p.tri(a, b, c); }
-      });
-      alongFaces(body, 0.46, (l) => (l < 0.4 ? 0 : Math.floor(l / 0.29)), (x, z, deg) => g.put(flute, x, T1 + 0.21, z, deg));
-    }
-    alongFaces(body, 0.13, (l) => Math.max(1, Math.round(l / (near ? 0.2 : 0.45))), (x, z, deg) => {
+  // the ledge runs on under the drum: from the air one looks down behind the women
+  if (g.far) {
+    tier(g, body, [[0.62, T1], [0, T1 + 1.02], [0, T2 - 0.46]]);
+    tier(g, body, [[0, T2 - 0.46], [0.42, T2 - 0.25], [0.42, T2]], { cap: true });
+  } else tier(g, body, [[0.62, T1], [0.62, T1 + 0.16], [0.5, T1 + 0.2], [0.44, T1 + 0.68], [0.5, T1 + 0.74], [0.3, T1 + 0.84], [0.12, T1 + 0.98], [0, T1 + 1.02], [0, T2 - 0.62], [0.07, T2 - 0.58], [0.07, T2 - 0.46], [0.24, T2 - 0.44], [0.36, T2 - 0.3], [0.42, T2 - 0.14], [0.42, T2]], { cap: true });
+  if (near) {
+    const flute = g.part((p) => {
+      p.mat(Q.crimson);
+      // a round-headed niche in a raised frame
+      const arch = (w, y0, y1, z) => [[-w, y0], [-w, y1 - w], [-w * 0.62, y1 - w * 0.24], [0, y1], [w * 0.62, y1 - w * 0.24], [w, y1 - w], [w, y0]].map(([x, y]) => [x, y, z]);
+      const R = [arch(0.115, 0, 0.47, 0), arch(0.115, 0, 0.47, 0.045), arch(0.078, 0.035, 0.425, 0.045), arch(0.07, 0.04, 0.415, 0.012)];
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) { const k = (i + 1) % 7; if (j || i < 6) p.quad(R[j][k], R[j][i], R[j + 1][i], R[j + 1][k]); }
+      for (let i = 1; i < 6; i++) { const [a, b, c] = [R[3][0], R[3][i + 1], R[3][i]].map((q) => p.vert(q[0], q[1], q[2], 0, 0, 1)); p.tri(a, b, c); }
+    });
+    alongFaces(body, 0.46, (l) => (l < 0.4 ? 0 : Math.floor(l / 0.29)), (x, z, deg) => g.put(flute, x, T1 + 0.21, z, deg));
+    alongFaces(body, 0.13, (l) => Math.max(1, Math.round(l / 0.2)), (x, z, deg) => {
       g.push().at(x, T2 - 0.58, z).rotY(deg);
-      g.box({ w: near ? 0.1 : 0.22, h: 0.13, d: 0.13, open: 'kt' });
+      g.box({ w: 0.1, h: 0.13, d: 0.13, open: 'kt' });
       g.pop();
     });
   }
@@ -545,7 +490,7 @@ export function build(k, env) {
   g.mat(Q.bronze);
   const F = finishOf(g, 4);
   for (let s = 0; s < 4; s++) {
-    const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s);
+    const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s, g.far ? 0.12 : 0);
     g.mat(Q.bronze);
     reliefOn(g, F, at, w, h, y, {}, crowd(g, F, sc, w, h));
     if (near) {
@@ -575,16 +520,22 @@ export function build(k, env) {
     const p = (r, y) => [D[0] * r, y, D[2] * r];
     if (!g.far) {
       // the scroll: up the drum, out under the cornice and rolled in over her head
-      const way = [p(2.2, T2 + 0.5), p(2.16, 6.5), p(2.2, 7.5), p(2.34, 8.4), p(2.62, 9.02), p(3.0, 9.3), p(3.36, 9.24), p(3.52, 8.98), p(3.42, 8.74), p(3.2, 8.72), p(3.1, 8.9), p(3.2, 9.02), p(3.3, 8.95)], n = near ? 24 : 10, W = [];
+      const way = [p(2.2, T2 + 0.5), p(2.16, 6.5), p(2.2, 7.5), p(2.34, 8.4), p(2.62, 9.02), p(3.0, 9.3), p(3.36, 9.24), p(3.52, 8.98), p(3.42, 8.74), p(3.2, 8.72), p(3.1, 8.9), p(3.2, 9.02), p(3.3, 8.95)], n = near ? 24 : 8, W = [];
       for (let i = 0; i <= n; i++) W.push(chainAt(way, (i / n) * (way.length - 1)).p);
       ribbon(g, B, W, (t) => 0.78 + 0.14 * smooth(0.4, 0.7, t), 0.15, X, { flutes: 3 });
       // the leaves that crown it, their tips drooping, and those that climb along its sides
       for (const e of near ? [-0.62, 0, 0.62] : [0]) acanthus(g, B, p(2.35, 9.5).map((c, i) => c + X[i] * e * 0.42), norm(add(D, add(mul(X, e * 0.55), [0, 0.5, 0]))), norm([D[0] * 0.25, -1, D[2] * 0.25]), 1.0, 0.5, { curl: 0.62, blunt: true });
       if (near) for (const e of [-1, 1]) for (const [y, l] of [[8.05, 1.1], [7.2, 1.15], [6.3, 1.1]]) acanthus(g, B, p(2.0, y - 0.42).map((c, i) => c + X[i] * e * 0.4), norm([X[0] * e * 0.22 + D[0] * 0.08, 1, X[2] * e * 0.22 + D[2] * 0.08]), norm([X[0] * e * 0.75 + D[0] * 0.65, 0, X[2] * e * 0.75 + D[2] * 0.65]), l, 0.4, { curl: 0.3, blunt: true, few: true });
-    } else g.box({ w: 1.1, h: 4.0, d: 1.1, x: D[0] * 2.4, y: T2 + 0.4, z: D[2] * 2.4 });
+    } else {
+      // from afar two slabs: the climb up the drum and the head of the scroll over hers
+      g.push().rotY((Math.atan2(D[0], D[2]) * 180) / Math.PI);
+      g.box({ w: 0.8, h: 3.4, d: 0.3, y: T2 + 0.4, z: 2.22, open: 'bt' });
+      g.box({ w: 0.9, h: 0.55, d: 1.3, y: T2 + 3.55, z: 2.75 });
+      g.pop();
+    }
     // the woman herself
     g.push().at(D[0] * 4.12, T2, D[2] * 4.12).rotY(v.sx * (v.sz > 0 ? PIER.deg - 2 : 180 - PIER.deg + 2));
-    seatedVirtue(g, { H: VIRTUE_H, ...v.o, head: { face: 'classical', ...v.o.head }, draw: (q, hd, C, S) => v.draw(g, B, q, S) });
+    if (!drawSculpt(g, env, v.name, { far: v.far })) g.figure({ h: VIRTUE_H, female: true, pose: 'seated', seat: true, robe: 'long', cloak: true, ...v.kit });
     g.pop();
   }
   for (let s = 0; s < 4; s++) {
@@ -628,7 +579,11 @@ export function build(k, env) {
         }
         g.mat(Q.bronze);
       }
-    } else g.box({ w: 2.2, h: 2.6, d: 0.4, y: 8.2 });
+    } else {
+      // from afar the eagle is a body and two spread wings
+      g.box({ w: 0.55, h: 2.2, d: 0.3, y: 8.12, z: 0.2 });
+      g.box({ w: 1.75, h: 0.85, d: 0.12, y: 8.85, z: 0.2 });
+    }
     g.pop();
   }
   // the crowned shields on the piers
@@ -646,7 +601,7 @@ export function build(k, env) {
   /* the statue */
   g.mat(Q.horse);
   g.push().at(0, TOP, -0.35);
-  klodtNicholas(g);
+  if (!drawSculpt(g, env, 'klodt-nicholas', { far: groupFar })) g.rider({ h: 3.6, pose: 'pesade', detail: 'medium', rider: { h: 3.86, robe: 'short', headdress: 'helmet', pose: { base: 'ride', armR: [20, 20, 80], armL: [25, 10, 80] } } });
   g.pop();
   g.flood(1);
   g.pop();

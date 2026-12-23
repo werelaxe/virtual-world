@@ -35,7 +35,7 @@ export const meta = {
   height: NARVA_GROUP.y + 9,
   nearTo: 90,
   midTo: 420,
-  flood: { color: '#FFE8C8', strength: 1.2 },
+  flood: { color: '#FFE8C8', strength: 0.6 },
   studio: { detail: [0, NARVA_GROUP.y + 3.6, 0, 16, 14, -6] },
 };
 

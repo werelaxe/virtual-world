@@ -5,7 +5,7 @@
  * Local frame: origin = the mapped memorial node in the middle of the round lawn (59.92360, 30.38536 [M]);
  * +z = azimuth 290° [E], the way the rider looks: up Nevsky Prospekt towards the city.
  *
- * Read from the photographs: the horse walks (world/landmark/ext/equestrian/nevsky.js), it does not stand square. The
+ * Read from the photographs: the horse walks (scripts/equestrian/groups/nevsky.js), it does not stand square. The
  * pedestal, 3.74 m [S:W], is a tall narrow block of pink-grey granite whose sides lean in: below, a rectangular base; above it the
  * corners are cut off and die into the base in sloping stops; round the top runs a prayer to the prince in carved
  * Slavonic letters; a stone cross stands in a cross-shaped niche in front; two bronze reliefs of 2005 fill the middle course of the long
@@ -13,12 +13,12 @@
  * bronze carries the horse. The block stands on a terrace of three steps with square blocks at the corners;
  * before the horse a wedge of granite carries a bronze scroll with the dedication. Round it a paved court, clipped shrubs, a low railing between granite posts [M].
  */
-import { nevsky } from '../../../world/landmark/ext/equestrian/nevsky.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { tier, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
 import { sceneTools } from '../../../world/landmark/ext/equestrian/relief-scene.js';
-import { lockMesh, strap } from '../../../world/landmark/ext/equestrian/dress.js';
-import { grid } from '../../../world/landmark/kit/figure/mesh.js';
-import { prng } from '../../../world/landmark/ext/equestrian/clay.js';
+import { lockMesh, strap } from '../../../world/landmark/ext/equestrian/trimmings.js';
+import { grid, prng } from '../../../world/landmark/kit/figure/mesh.js';
+import groupFar from './alexander-nevsky-monument/sculpts/nevsky.far.js';
 
 const TAU = Math.PI * 2;
 /** The terrace, the joints of the block, its top, the top of the bronze plate. */
@@ -37,7 +37,7 @@ export const meta = {
   radius: 10,
   height: 11.1,
   nearTo: 78, // carved finer than a pixel further out (landmark/README.md §11)
-  midTo: 340,
+  midTo: 200,
   clear: [{ r: 10.4, props: ['memorial', 'tree', 'bush', 'bench', 'bin'], barriers: true }],
   flood: { color: '#FFE6C4', strength: 1.1 },
   studio: { detail: [0, 6.5, 0, 9, 40, 8] },
@@ -47,6 +47,9 @@ export const meta = {
 const plan = (a, b, ca, cb) => [[-a + ca, b], [a - ca, b], [a, b - cb], [a, -b + cb], [a - ca, -b], [-a + ca, -b], [-a, -b + cb], [-a, b - cb]];
 /** Half sizes of the cut block at the height `y`: its sides lean in. */
 const upper = (y) => { const t = (y - Y1) / (Y3 - Y1); return [1.11 - 0.11 * t, 2.21 - 0.09 * t]; };
+
+/** The baked sculpture a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => sculptFiles('nevsky', q, (name) => new URL(`./alexander-nevsky-monument/sculpts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND, near = g.near, far = g.far;
@@ -114,8 +117,9 @@ export function build(k, env) {
 
   /* the statue */
   g.mat(Q.bronze);
-  g.push().at(0, TOP, 0.12).scale(1.12);
-  nevsky(g);
+  g.push().at(0, TOP, 0.12);
+  // until the file has arrived the kit's horse and rider stand in
+  if (!drawSculpt(g, env, 'nevsky', { far: groupFar })) g.rider({ h: 2.95, pose: 'walk', detail: 'medium', rider: { h: 3.45, robe: 'short', cloak: true, beard: 'short', headdress: 'helmet', pose: { base: 'ride', armR: [30, 70, 10], armL: [40, 40, 60] }, holdL: { type: 'spear', h: 1.4 } } });
   g.pop();
   g.flood(1);
   return g;
@@ -143,7 +147,7 @@ function joints(g, F, Q) {
     const t = Math.min(1, (y - Y0) / (Y1 - 0.34 - Y0)), a = 1.275 - 0.075 * t, b = 2.395 - 0.085 * t;
     return p[0] === 0 ? [a, y, p[1]] : [p[1], y, b];
   };
-  const line = (pts, up) => strap(g, F, null, pts, w, 0.003, { free: true, up, n: pts.length - 1 });
+  const line = (pts, up) => strap(g, F, pts, w, 0.003, { up, n: pts.length - 1 });
   for (const s of [-1, 1]) {
     const m = (p) => [p[0] * s, p[1], p[2] * s];
     for (const y of [Y1, Y2]) {
@@ -240,7 +244,7 @@ function scroll(g, k, F, Q) {
   g.push().at(0, at(0, 0)[1], at(0, 0)[0]).rotX((Math.atan2(-t[1], t[0]) * 180) / Math.PI - 90 + 90);
   g.pop();
   const P = (x, e, o = 0.036) => { const q = at(e, o); return [x, q[1], q[0]]; }, up = [0, n[1], n[0]];
-  const S = (pts, ww = 0.02) => strap(g, F, null, pts.map(([x, e]) => P(x, e)), ww, 0.007, { free: true, up, n: pts.length * 2 });
+  const S = (pts, ww = 0.02) => strap(g, F, pts.map(([x, e]) => P(x, e)), ww, 0.007, { up, n: pts.length * 2 });
   S(Array.from({ length: 21 }, (_, i) => { const a = (i / 20) * TAU; return [Math.sin(a) * 0.25, 0.26 + Math.cos(a) * 0.2]; }), 0.022);
   S([[-0.13, 0.17], [0.13, 0.35]], 0.026);
   S([[0.13, 0.17], [-0.13, 0.35]], 0.026);
@@ -259,7 +263,16 @@ function court(g, Q) {
   g.push().at(x, 0, z);
   g.mat(Q.lawn).lathe({ profile: [[r - 0.05, 0], [r - 0.05, 0.05], [6.1, 0.07], [6.1, 0]], segments: N });
   g.mat(Q.pave).lathe({ profile: [[6.15, 0], [6.15, 0.085], [0, 0.085]], segments: N });
-  if (g.far) return void g.pop();
+  if (g.far) {
+    // from afar the shrubs are one low ring, the railing its posts
+    g.mat(Q.green).lathe({ profile: [[r - 0.45, 0.05], [r - 0.5, 0.42], [r - 1.2, 0.42], [r - 1.3, 0.05]], segments: N });
+    g.mat(Q.post);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      g.box({ w: 0.3, h: 0.72, d: 0.3, x: Math.sin(a) * r, z: Math.cos(a) * r, open: 'b' });
+    }
+    return void g.pop();
+  }
   // the shrubs, clipped knee-high, broken by four paths
   g.mat(Q.green);
   const rnd = prng(41), F = finishOf(g, 1), m = near ? 26 : 9;

@@ -5,19 +5,20 @@
  * Local frame: origin = the dossier's point (59.93921, 30.33854 [M]) on the axis of the castle's south front,
  * 140 m in front of it; +z = 161°, the way the horse walks (away from the castle, down the alley).
  *
- * The group (world/landmark/ext/equestrian/rastrelli-peter.js) is a calm baroque parade, the opposite of the Bronze
- * Horseman. The pedestal from the photographs: two courses of light grey granite with a weathered top; a die of pink and
+ * The group is a calm baroque parade, the opposite of the Bronze Horseman: modelled in clay by
+ * scripts/equestrian/groups/rastrelli-peter.js and baked into peter-castle-monument/sculpts/. The pedestal from the photographs: two courses of light grey granite with a weathered top; a die of pink and
  * white marble with corner piers and narrow grey insets; dark mouldings round a pink frieze, a heavy grey cornice, a pink
  * attic and a plinth of dark bronze. In front a slab of grey marble with the gilt words «ПРАДѢДУ ПРАВНУКЪ 1800», over it
  * the gilt eagle with the shield of Moscow and, higher up on the cornice, the crown; behind, a gilt wreath over a trophy
  * of banners and a cannon; on the long sides two bronze reliefs: the sea fight of Gangut on the horse's right, the battle
  * of Poltava on its left. Heights and widths are read from the photographs against the 9.8 m of the whole [E].
  */
-import { rastrelliPeter } from '../../../world/landmark/ext/equestrian/rastrelli-peter.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { boxPlan, tier, reliefOn, finishOf, tassel } from '../../../world/landmark/ext/equestrian/ornament.js';
-import { lockMesh, strap } from '../../../world/landmark/ext/equestrian/dress.js';
+import { lockMesh, strap } from '../../../world/landmark/ext/equestrian/trimmings.js';
 import { sceneTools } from '../../../world/landmark/ext/equestrian/relief-scene.js';
 import { grid } from '../../../world/landmark/kit/figure/mesh.js';
+import groupFar from './peter-castle-monument/sculpts/rastrelli-peter.far.js';
 
 const TOP = 5.12;
 /** The die: width, length; the corner piers on the long sides. */
@@ -35,11 +36,14 @@ export const meta = {
   radius: 7,
   height: 9.8,
   nearTo: 78, // carved finer than a pixel further out (landmark/README.md §11)
-  midTo: 340,
+  midTo: 200,
   clear: [{ r: 5.5, props: true, barriers: true }],
   flood: { color: '#FFE6C4', strength: 1.1 },
   studio: { detail: [0, 6.5, 0, 9, 40, 8] },
 };
+
+/** The baked sculpture a level needs (src/world/landmark/sculpt.js). */
+export const sculpts = (q) => sculptFiles('rastrelli-peter', q, (name) => new URL(`./peter-castle-monument/sculpts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND, M = k.M, near = g.near;
@@ -111,7 +115,8 @@ export function build(k, env) {
   /* the statue: the horse stands on two low mounds of the plinth */
   g.mat(Q.bronze);
   g.push().at(0, TOP, -0.12);
-  rastrelliPeter(g);
+  // until the file has arrived the kit's horse and rider stand in
+  if (!drawSculpt(g, env, 'rastrelli-peter', { far: groupFar })) g.rider({ h: 2.75, pose: 'walk', detail: 'medium', rider: { h: 3.5, robe: 'short', cloak: true, hair: 'curls', headdress: 'wreath', pose: { base: 'ride', armR: [40, 20, 50], armL: [25, 10, 80] } } });
   if (near) for (const [x, z, rx, rz, h] of [[-0.2, -1.62, 0.34, 0.6, 0.1], [0.15, -0.52, 0.36, 0.75, 0.05]]) {
     g.push().at(x, -0.01, z).scale(rx, h, rz);
     g.lathe({ profile: [[1, 0], [0.93, 0.35], [0.7, 0.75], [0.35, 0.96], [0, 1]], segments: 14 });
@@ -168,7 +173,7 @@ function front(g, k, F) {
 
 /** Behind: a laurel wreath over banners, a cannon with a ball, a helmet and a sword, all gilt. */
 function trophy(g, F) {
-  const near = g.near, line = (p, w, th, n) => strap(g, F, null, p, w, th, { free: true, up: [0, 0, 1], n: n || p.length - 1 });
+  const near = g.near, line = (p, w, th, n) => strap(g, F, p, w, th, { up: [0, 0, 1], n: n || p.length - 1 });
   // the wreath
   const n = near ? 11 : 5, R = 0.23, cy = 3.16;
   for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
