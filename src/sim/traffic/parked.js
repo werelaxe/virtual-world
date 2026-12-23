@@ -81,6 +81,38 @@ function onOtherCarriageway(g, e, x, z, margin) {
   return false;
 }
 
+/** Half the width of a tram and the room a driver leaves to it, metres: nobody parks nearer to the rails. */
+const TRAM_FREE = 1.25 + 0.35;
+
+/** Would a tram on the rails of `tram` (the tram graph) hit a body of length `L`, half-width `hw` at the pose `at`? */
+function onRails(tram, at, L, hw) {
+  const n = tram.edgesInRadius(at.x, at.z, L / 2 + 6, _near, 1);
+  const vx = tram.vx;
+  const vz = tram.vz;
+  const lim = TRAM_FREE + hw;
+  for (let k = 0; k < n; k++) {
+    const o = _near[k];
+    for (let v = tram.edgeV0[o], v1 = tram.edgeV0[o + 1] - 1; v < v1; v++) {
+      const ax = vx[v];
+      const az = vz[v];
+      const dx = vx[v + 1] - ax;
+      const dz = vz[v + 1] - az;
+      const l2 = dx * dx + dz * dz;
+      // the middle of the body and its two ends
+      for (let q = -1; q <= 1; q++) {
+        const x = at.x + (at.hx * L * q) / 2;
+        const z = at.z + (at.hz * L * q) / 2;
+        let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ax + dx * t - x;
+        const qz = az + dz * t - z;
+        if (qx * qx + qz * qz < lim * lim) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Do two parked footprints (centre, unit heading, length, width) overlap, with a margin? Separating-axis
  * test on the four axes of the two rectangles.
@@ -285,9 +317,10 @@ const POLICE_AT = [
  * The edges on which one of the parked cars is a patrol car on its post. For `parkedOnEdge(..., { posts })`.
  * @param {import('../nav/graph.js').NavGraph} g
  * @param {ReturnType<typeof stopGrid>} [stops]
+ * @param {import('../nav/graph.js').NavGraph} [rails] the tram graph (see `parkedOnEdge`)
  * @returns {number[]}
  */
-export function policePosts(g, stops) {
+export function policePosts(g, stops, rails) {
   const out = [];
   const tmp = new Float32Array(REC * 64);
   // the edges of the streets asked for, in one pass (a name is looked at once)
@@ -313,7 +346,7 @@ export function policePosts(g, stops) {
     list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     // the nearest with somebody at the kerb whose place a patrol car can take
     for (const [, e] of list) {
-      const n = parkedOnEdge(g, e, { stops, posts: [e], dayOfYear: 172 }, tmp, 0, 64);
+      const n = parkedOnEdge(g, e, { stops, rails, posts: [e], dayOfYear: 172 }, tmp, 0, 64);
       let found = false;
       for (let i = 0; i < n && !found; i++) found = tmp[i * REC + P.LIVERY] === LIVERY.POLICE;
       if (!found) continue;
@@ -338,9 +371,10 @@ function nearRank(ranks, x, z) {
  * Write the parked cars of one edge.
  * @param {import('../nav/graph.js').NavGraph} g street graph
  * @param {number} e edge
- * @param {{stops?: ReturnType<typeof stopGrid>, dayOfYear?: number, density?: number}} opts `density` multiplies
- *   the tier's occupancy (the setting); `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at
- *   their places now; `posts`: the edges with a patrol car on its post (`policePosts`)
+ * @param {{stops?: ReturnType<typeof stopGrid>, rails?: import('../nav/graph.js').NavGraph, dayOfYear?: number,
+ *   density?: number}} opts `density` multiplies the tier's occupancy (the setting); `rails`: the tram graph, nobody
+ *   parks where its trams run; `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at their
+ *   places now; `posts`: the edges with a patrol car on its post (`policePosts`)
  * @param {Float32Array} out records, `REC` floats each
  * @param {number} at first record index to write
  * @param {number} [max] most records to write
@@ -453,6 +487,11 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       }
       // the inner kerb of one half of a dual carriageway, or a corner reaching into a crossing street
       if (onOtherCarriageway(g, e, _s.x, _s.z, 0.6)) {
+        s += 2;
+        continue;
+      }
+      // trams run here (a reserved track mapped as a service road, rails beside the kerb): nobody parks on the rails
+      if (opts.rails && onRails(opts.rails, _s, L, body.W / 2)) {
         s += 2;
         continue;
       }

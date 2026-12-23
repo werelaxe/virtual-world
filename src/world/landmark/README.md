@@ -402,6 +402,11 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   each beast and `ownLight(g, from)` from `kit/beast/light.js` after it. Without it the lamps of §5 stand round the
   middle of the model and light the backs of beasts that look at each other. Every part in marble, bronze, patina or
   gold needs the call then, lamp columns and plinths included.
+- Beasts on a bridge: Bank and Lion Bridge use the pedestals the bridges layer sets at the ends of the deck
+  (`ctx.world.bridges.anchors(kind)`). Where the real corners are elsewhere the model builds them itself, wings, quay wall and
+  collision included, on the baked outline of the deck and at the height `bridgeDeckHeight` (`core/geo.js`) gives; put the
+  name of the bridge into `OWN_CORNERS` of `src/world/embankments/rules.js` then, so that the quay railing runs into your
+  stone without a pedestal of its own (`egyptian-bridge.js`).
 - **The famous beasts are carved offline.** The kit's beasts are lofts: right for an attic or a gate, but a walker
   who stands a metre from the lions of Lion Bridge sees that nothing in them grows out of anything. Those are pressed
   in "clay" (`scripts/beasts/`, never shipped: `clay.js` signed distances melted into each other and skinned,

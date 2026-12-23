@@ -55,6 +55,9 @@ export const PEDESTALS = Object.freeze({
   [POST.PED_LION]: { top: 1.4, along: 2.0, across: 1.1 },
 });
 
+/** Bridges (data name) whose landmark model builds their corners in stone: the embankment sets no pedestal of its own there. */
+export const OWN_CORNERS = Object.freeze(new Set(['Египетский мост']));
+
 /** Wall treatments. */
 export const WALL = Object.freeze({ NONE: 0, CANAL: 1, NEVA: 2, SLOPE: 3, LOW: 4 });
 

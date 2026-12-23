@@ -23,6 +23,10 @@ import { KIND } from '../src/world/embankments/patterns.js';
 import { LampLight } from '../src/world/lamps/light.js';
 import { LIGHT_STRIDE } from '../src/world/lamps/catalog.js';
 import { BRIDGE as LOMONOSOV } from '../src/cities/spb/landmarks/lomonosov-bridge.js';
+import { Group, MeshStandardMaterial, ShaderLib, Vector3 } from 'three';
+import { PropRenderer } from '../src/world/props/renderer.js';
+import { makeUniforms, makeModelMaterial } from '../src/world/props/material.js';
+import { BARRIER_MODELS, buildBarrierModels } from '../src/world/barriers/models.js';
 
 const JULY = 200;
 const hm = (h, m) => h + m / 60;
@@ -710,11 +714,23 @@ describe('runtime helpers', () => {
   });
 
   it('takes along the guard rails and fences that stand on a leaf', () => {
-    const carried = [];
-    const guard = { isInstancedMesh: true, material: { name: 'guard' } };
-    const self = { ctx: { world: { barriers: { root: { children: [guard, { material: { name: 'other' } }] } } } }, _carry: (m, inst) => carried.push([m.name, inst]), _farDone: true };
+    // the real renderer of the barriers system: it keeps its meshes in a group of its own below the system's root
+    const root = new Group();
+    const U = makeUniforms({ uTime: { value: 0 }, uNight: { value: 0 }, uLampsOn: { value: 0 }, uWind: { value: new Vector3() }, uSnow: { value: 0 }, uWetness: { value: 0 } });
+    const material = makeModelMaterial(U);
+    const models = buildBarrierModels();
+    const r = new PropRenderer({ parent: root, models, material, water: material, faces: new MeshStandardMaterial(), uniforms: U, defs: BARRIER_MODELS, faceReach: () => 1, name: 'barriers' });
+    const used = ['guard', 'guard_post'].map((id) => r.pools.find((p) => p.def.id === id));
+    for (const p of used) r._grow(p, 4);
+    r._grow(r.facePool, 4);
+    const self = { ctx: { env: { uniforms: {} }, world: { barriers: { root } } }, _extended: new Set(), _carry: DrawBridges.prototype._carry, _farDone: true };
     DrawBridges.prototype._adoptForeign.call(self);
-    expect(carried).toEqual([['guard', true]]);
+    for (const p of [...used, r.facePool]) {
+      expect(self._extended.has(p.mesh.material)).toBe(true);
+      const shader = { vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader, uniforms: {} };
+      p.mesh.material.onBeforeCompile(shader, {});
+      expect(shader.vertexShader, 'the shader that draws it turns it with the leaf').toContain('uDrawLeafN > 0');
+    }
   });
 
   it('paints the booms in hard red and white stripes', () => {

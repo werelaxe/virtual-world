@@ -35,6 +35,7 @@ import { MOTION, MODELS, WIRE, pickModel, destinationOf } from './catalog.js';
 import { headwayAt, phaseOf, departuresIn, corridorCrowding, AVG_SPEED, serviceAt } from './schedule.js';
 import { mulberry32, hash32, hashString } from '../../core/rng.js';
 import { wrapAngle } from './trail.js';
+import { OnRoad } from '../traffic/onroad.js';
 
 /** Vehicle states. */
 export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
@@ -285,8 +286,10 @@ export class TransitSim {
       const k1 = w.key1;
       const k2 = w.key2;
       const moving = !!(w.hx && w.hz && w.v);
+      const road = this._onRoad || (this._onRoad = new OnRoad(this.nav.streets));
+      road.scan(w, this.cx, this.cz, 170 * 170);
       for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
-        if ((k1[i] < 0 && k2[i] < 0) || w.mode[i] === 0) continue;
+        if ((k1[i] < 0 && k2[i] < 0 && !road.on(i)) || w.mode[i] === 0) continue;
         const dx = w.x[i] - this.cx;
         const dz = w.z[i] - this.cz;
         if (dx * dx + dz * dz > r2) continue;

@@ -134,7 +134,7 @@ export const meta = {
     ...CORNERS.map((c) => ({ x: c.pier.n, z: c.pier.e, r: 1.2, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n, z: e, r: 1.5, props: ['artwork'] })),
   ],
-  flood: { color: '#FFE4C0', strength: 0.75, axes: true },
+  flood: { color: '#FFE4C0', strength: 0.6, axes: true },
   studio: { detail: [42.1, 2.1, 18.4, 5, 70, 8] },
 };
 
@@ -232,18 +232,22 @@ function wing(g, c, M) {
       ownLight(g, from);
     }
   }
-  // the wall goes on round the pedestal to the bank
-  const z = line[line.length - 1], d = [Math.sin(c.look * RAD), Math.cos(c.look * RAD)], f = (q) => ({ ...q, y: z.y });
-  const end = { e: z.e, n: z.n, ne: Math.sin((c.look + c.river * 90) * RAD), nn: Math.cos((c.look + c.river * 90) * RAD) };
-  const runs = [line, [f(end), f({ ...end, e: z.e + d[0] * c.back, n: z.n + d[1] * c.back })]];
-  for (const r of runs) {
+  // the wall goes on round the pedestal to the bank; the two runs meet at the corner, `x` out from the edge
+  const z = line[line.length - 1], d = [Math.sin(c.look * RAD), Math.cos(c.look * RAD)], az = (c.look + c.river * 90) * RAD;
+  const end = (t) => ({ e: z.e + d[0] * t, n: z.n + d[1] * t, ne: Math.sin(az), nn: Math.cos(az), y: z.y });
+  const runs = (x) => [[...line, { ...z, e: z.e - c.river * z.nn * x, n: z.n + c.river * z.ne * x }], [end(-x), end(c.back)]];
+  // (its top lies over the dark edge of the deck)
+  const over = (y) => y + 0.04;
+  for (const r of runs(0.17)) {
     g.mat(M.plain);
-    if (g.near) sweep(g, r, [[-0.2, (y) => y - 0.3], [0.13, (y) => y - 0.3], [0.17, (y) => y - 0.24], [0.17, (y) => y - 0.03], [0.14, (y) => y], [-0.2, (y) => y]], true);
-    else sweep(g, r, [[0.15, (y) => y - 0.3], [0.15, (y) => y], [-0.2, (y) => y]], false);
+    if (g.near) sweep(g, r, [[-0.2, (y) => y - 0.3], [0.13, (y) => y - 0.3], [0.17, (y) => y - 0.24], [0.17, (y) => y + 0.01], [0.14, over], [-0.2, over]], true);
+    else sweep(g, r, [[0.15, (y) => y - 0.3], [0.15, over], [-0.2, over]], false);
+  }
+  for (const r of runs(0.1)) {
     g.mat(M.wall);
-    sweep(g, r, [[0.14, WING.wet], [0.06, (y) => y - 0.28]], false);
+    sweep(g, r, [[0.1, WING.wet], [0.1, (y) => y - 0.28]], false);
     g.mat(M.wet);
-    sweep(g, r, [[0.2, WING.foot], [0.14, WING.wet]], false);
+    sweep(g, r, [[0.11, WING.foot], [0.11, WING.wet]], false);
   }
 }
 
@@ -407,7 +411,7 @@ export function build(k, env) {
   const stone = (hex, o) => k.mat(k.KIND.stone, hex, { flood: 0.2, ...o });
   const M = {
     granite: stone('#A29490', { param: 3 }), stones: ['#A29490', '#A6978F', '#9C8F8C', '#A09188'].map((h) => stone(h, { param: 3 })),
-    plain: stone('#A29490'), dark: stone('#4E4644', { flood: 0.1 }), wall: stone('#97897F', { pattern: 'ashlar', param: 56 }), wet: stone('#4F4B42', { pattern: 'ashlar', param: 56, flood: 0.1 }),
+    plain: stone('#A29490', { flood: 0.07 }), dark: stone('#4E4644', { flood: 0.1 }), wall: stone('#97897F', { pattern: 'ashlar', param: 56, flood: 0.07 }), wet: stone('#4F4B42', { pattern: 'ashlar', param: 56, flood: 0.1 }),
     iron: k.mat(k.KIND.patina, '#486058', { flood: 0.4 }), gilt: k.mat(k.KIND.bronze, '#A8874A', { flood: 0.5 }), glass: k.M.lamp,
   };
   abutments(g, M);

@@ -243,6 +243,7 @@ class Far {
   _request(g, detail) {
     if (g.loading[detail] || g.levels[detail] || this._inflight >= MAX_INFLIGHT) return;
     if (g.failed[detail] >= 3) return;
+    if (!this.hasData) return; // a city without baked tiles (the test city) has no far file to ask for
     const ctx = this.ctx;
     const ov = this.ov;
     const t0 = performance.now();
@@ -429,6 +430,7 @@ class Far {
     const ctx = this.ctx;
     const ov = this.ov;
     this._farUrl = absolute(ctx.city.dataUrl('far.vwz'));
+    this.hasData = !!(ctx.city.manifest.chunks && ctx.city.manifest.chunks.length);
     this._ovUrl = ov && ov.file ? absolute(ctx.city.dataUrl(ov.file)) : null;
     this._replacedIds = this._replaced();
     this.groundMaterial = createFarGroundMaterial(ctx, {

@@ -163,7 +163,7 @@ export const meta = {
     { x: 0, z: 0, r: 2, props: ['artwork'] },
     ...[-1, 1].map((s) => ({ x: s * B.x, z: B.z1 - B.d / 2, r: 2, props: true })),
   ],
-  flood: { color: '#FFF1DC', strength: 0.34, axes: true },
+  flood: { color: '#FFF1DC', strength: 0.28, axes: true },
   studio: { detail: [B.x, 1.7, 3, 6.5, 320, 3] },
 };
 

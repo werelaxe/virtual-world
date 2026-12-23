@@ -11,7 +11,7 @@
  *
  * Sculpted in clay by scripts/chariots/ after photographs, baked by scripts/pack-statue.mjs. The pedestals and the walls
  * are in `general-staff/arch.js`, the places in `chariots/layout.js`. The near level also draws the small relief of the arch
- * (white arms in the frieze, the coffers of the vault with their rosettes, the bands of arms with the eagles): it is seen from
+ * (white arms in the frieze, the coffers of the vault with their rosettes, the bands of arms under both arches): it is seen from
  * the same places as the trophies, and the building is large.
  *
  * Local frame: origin on the pavement on the axis of the arch, in the plane of its front; +z = towards the Winter Palace.

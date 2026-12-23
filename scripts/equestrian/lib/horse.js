@@ -49,7 +49,8 @@ export function horsePoints(o) {
  * Model a horse into the clay.
  * @param {import('./clay.js').Clay} C
  * @param {{h: number, build: Object, pose: Object, mouth?: number, ears?: number, earL?: number, earR?: number,
- *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean, crease?: boolean, meshEyes?: boolean}} o `crease` false: no furrow in the hamstrings, `fine` 1 = every muscle and
+ *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean, crease?: boolean, fold?: Object, meshEyes?: boolean}} o `crease` false: no furrow in the hamstrings,
+ *   `fold: { HL: 1, HR: 1 }`: a hind leg folded deep under a rearing horse, its thigh and gaskin two masses with a crease between them, `fine` 1 = every muscle and
  *   the features of the head (the near level), 0 = the masses only; `pastern: { HL: 20 }` lets the pastern of a standing
  *   leg lie that many degrees flatter
  */

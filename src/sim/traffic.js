@@ -296,7 +296,9 @@ export class ParkedRows {
     this.stops = stopGrid(nav.transit);
     /** Where taxis wait: by the stations, round the squares. */
     this.ranks = taxiRanks(nav);
-    this.posts = policePosts(this.g, this.stops);
+    /** The tram graph: nobody parks on the rails. */
+    this.rails = nav.tram || null;
+    this.posts = policePosts(this.g, this.stops, this.rails);
     this.density = 1;
     this.dayOfYear = 172;
     /** Tourist coaches stand at their places (by the hour, see `setHour`). */
@@ -472,7 +474,7 @@ export class ParkedRows {
 
   _make(e) {
     const g = this.g;
-    const n = parkedOnEdge(g, e, { stops: this.stops, ranks: this.ranks, posts: this.posts, coaches: this.coaches, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
+    const n = parkedOnEdge(g, e, { stops: this.stops, rails: this.rails, ranks: this.ranks, posts: this.posts, coaches: this.coaches, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
     if (n === 0) {
       this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
       return;

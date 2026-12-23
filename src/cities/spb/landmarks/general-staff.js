@@ -11,7 +11,7 @@
  */
 import { column, entProfile, ressaut, ringRoof, ringEdges, inside, rayHit, DEG } from '../../../world/landmark/ext/palace-square/classic.js';
 import { gsWindows } from './general-staff/parts.js';
-import { ARCH, buildArch, archCollision } from './general-staff/arch.js';
+import { ARCH, buildArch, archCollision, behindSecond } from './general-staff/arch.js';
 import { STAFF_COPPER } from './chariots/layout.js';
 
 export const meta = {
@@ -198,8 +198,9 @@ export function build(k, env) {
     : null;
 
   const entProf = entProfile(H.entH, 0.75, !g.near);
-  // under the vault of the second arch the walls of the wings have no upper windows: the vault would cut them
-  const vaulted = (e, x) => arch2 && inside([e.a[0] + e.dx * x - e.dz * 0.6, e.a[1] + e.dz * x + e.dx * 0.6], arch2.ring);
+  // under the vault of the second arch the walls of the wings have no upper windows, and none behind its piers: they would be cut
+  const out = (e, x) => [e.a[0] + e.dx * x - e.dz * 0.6, e.a[1] + e.dz * x + e.dx * 0.6];
+  const vaulted = (e, x) => arch2 && inside(out(e, x), arch2.ring);
   const holesOf = (list, sz) => (g.near ? list.map((x) => ({ x, y: sz.sill, w: sz.w, h: sz.h, head: 'flat' })) : []);
 
   /* ------------------------------------------------------------------------------------------ one run */
@@ -232,7 +233,7 @@ export function build(k, env) {
       g.pop();
       return;
     }
-    const xs = B.list, up = xs.filter((x) => !vaulted(e, x));
+    const xs = B.list.filter((x) => !vaulted(e, x) || !behindSecond(arch2.ring, out(e, x))), up = xs.filter((x) => !vaulted(e, x));
     // plinth, the rusticated base, the upper wall
     g.mat(mat.plinth);
     g.quad([0, 0, 0], [len, 0, 0], [len, H.plinth, 0], [0, H.plinth, 0]);

@@ -128,7 +128,7 @@ export function trim(g, { K, B, C }) {
     rugFur(g, F, C, K);
     tack(g, F, C, K, B);
     const hd = drawHead(g, B, {
-      hair: 'short', flat: true, beard: { style: 'full', len: 0.5, T: 0.2, n: 30 }, moustache: true, seed: 29,
+      hair: 'short', flat: true, beard: { style: 'full', len: 0.25, T: 0.16, n: 30 }, moustache: true, seed: 29,
       face: { type: 'portrait', cheeks: 0.7, jawW: 1.15, noseProj: 0.95, noseW: 1.15, brow: 1.15, cheekbone: 1.0, eyeOpen: 0.85 },
     });
     papakha(g, F, hd);
@@ -154,7 +154,7 @@ function fist(C, B, s) {
 function belts(g, F, C, B) {
   const S = (v) => v * B.H, P = (L) => L.map((q) => B.p(...q));
   strap(g, F, C, P([[-0.06, 0.84, -0.045], [-0.066, 0.85, 0.0], [-0.066, 0.8, 0.085], [-0.045, 0.74, 0.118], [0.0, 0.68, 0.128], [0.05, 0.63, 0.122], [0.1, 0.59, 0.09]]), S(0.02), S(0.004), { n: 26 });
-  for (const e of [0, 1]) strap(g, F, C, P([[-0.115, 0.83, 0.01], [-0.1, 0.785 - e * 0.02, 0.08], [-0.06, 0.755 - e * 0.028, 0.115], [-0.015, 0.76 - e * 0.022, 0.12], [0.03, 0.8 - e * 0.012, 0.1]]), S(0.009), S(0.006), { n: 20 });
+  for (const e of [0, 1]) strap(g, F, C, P([[-0.115, 0.83, 0.01], [-0.1, 0.785 - e * 0.02, 0.08], [-0.06, 0.755 - e * 0.028, 0.115], [-0.015, 0.76 - e * 0.022, 0.12], [0.03, 0.8 - e * 0.012, 0.1]]), S(0.014), S(0.011), { n: 24 });
   // the shoulder boards and the edge of the collar
   for (const s of [-1, 1]) strap(g, F, C, P([[s * 0.052, 0.87, 0.0], [s * 0.085, 0.86, 0.0], [s * 0.116, 0.84, 0.0]]), S(0.026), S(0.006), { n: 8, sink: 0.2 });
   const ring = [];
@@ -175,15 +175,15 @@ function rug(C, K) {
     const lean = z + 0.16 * (y - y0) - 0.02; // the fore edge follows the slope of the shoulder
     const m = smooth(z0 + w, z0 + 0.035 + w, z) * smooth(z1 + w, z1 - 0.035 + w, lean) * smooth(y0 + w, y0 + 0.045 + w, y);
     if (m <= 0) return 0;
-    const a = Math.abs(noise3(x * 25 + 3, y * 22, z * 25) - 0.5) * 2, b = noise3(x * 47, y * 41 + 7, z * 47) - 0.5;
+    const a = Math.abs(noise3(x * 30 + 3, y * 26, z * 30) - 0.5) * 2, b = noise3(x * 52, y * 46 + 7, z * 52) - 0.5;
     const roll = Math.exp(-Math.pow((lean - z1 + 0.05) / 0.045, 2)) * 0.03 + Math.exp(-Math.pow((z - z0 - 0.05) / 0.05, 2)) * 0.008;
-    return m * h * (0.017 + roll + 0.017 * a + 0.009 * b);
+    return m * h * (0.02 + roll + 0.009 * a + 0.007 * b);
   }, [-0.62 * h, y0 - 0.1, z0 - 0.1, 0.62 * h, h * 1.3, z1 + 0.25], 0.09 * h);
   // the fore edge is rolled over: a thick shaggy roll from the withers down in front of either thigh
   for (const s of [-1, 1]) {
     const way = [[11.1, 0], [11.0, 22], [10.85, 42], [10.6, 58], [10.25, 72], [9.85, 84]].map(([u, a]) => K.surface(u, s * a, 0.016 * h));
     C.add(tube(way, [0.03, 0.034, 0.038, 0.04, 0.04, 0.03].map((v) => v * h), { sub: 3 }), 0.02 * h);
-    shag(C, way, 0.07 * h, 0.027 * h, 0.016 * h, 1.6);
+    shag(C, way, 0.07 * h, 0.014 * h, 0.011 * h, 1.9);
   }
 }
 function rugFur(g, F, C, K) {
@@ -226,15 +226,15 @@ function shag(C, way, R, a, b, f0 = 1) {
   }, [...lo, ...hi], a);
 }
 
-/** The cap of lambskin: a low drum of small curls. */
+/** The cap of lambskin: a drum that widens upwards, cropped close, with a turned-up band round the brow. */
 function papakha(g, F, hd) {
-  const n = 168, R = [[-0.02, 0.84], [0.0, 0.94], [0.06, 1.0], [0.22, 1.02], [0.38, 1.01], [0.54, 1.02], [0.7, 1.02], [0.84, 1.02], [0.94, 0.95], [0.99, 0.82], [1.01, 0.5], [1.0, 0.12]], rows = [];
+  const n = 180, R = [[-0.02, 0.84], [0.0, 0.95], [0.05, 0.99], [0.2, 1.0], [0.33, 1.01], [0.38, 0.965], [0.55, 1.0], [0.75, 1.04], [0.9, 1.055], [0.98, 1.0], [1.02, 0.84], [1.02, 0.5], [1.0, 0.12]], rows = [];
   for (let j = 0; j <= 56; j++) {
     const q = (j / 56) * (R.length - 1), k = Math.min(R.length - 2, Math.floor(q)), y0 = mix(R[k][0], R[k + 1][0], q - k), r0 = mix(R[k][1], R[k + 1][1], q - k), row = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.2832, x = Math.sin(a) * r0, z = Math.cos(a) * r0;
-      // curls: round knobs with a dark parting between them
-      const c = Math.abs(noise3(x * 7.4 + 9, y0 * 7.5 + 2, z * 7.4) - 0.5) * 2, f = noise3(x * 13 + 3, y0 * 13, z * 13 + 5) - 0.5, w = 0.12 * Math.min(1, c * 2.2) - 0.06 + 0.05 * f, top = smooth(0.8, 1, y0);
+      // cropped curls: low knobs, close together
+      const c = Math.abs(noise3(x * 9.5 + 9, y0 * 9.5 + 2, z * 9.5) - 0.5) * 2, f = noise3(x * 17 + 3, y0 * 17, z * 17 + 5) - 0.5, w = 0.05 * Math.min(1, c * 2.2) - 0.025 + 0.035 * f, top = smooth(0.8, 1, y0);
       const q2 = r0 + w * (1 - top), y = y0 + w * top;
       row.push(hd.at(0.9 * q2 * Math.sin(a), 0.4 + y * 0.86 - 0.1 * Math.cos(a) * (1 - y), 1.02 * q2 * Math.cos(a) - 0.04));
     }

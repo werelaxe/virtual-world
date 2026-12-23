@@ -279,8 +279,11 @@ void main() {
   // ---- lamps of the embankments shimmering along the banks
   float lampBand = uLampsOn * exp(-max(shore, 0.0) / 7.0) * (1.0 - iceCover);
   if (lampBand > 0.003) {
-    float streak = pow(clamp(0.5 + 3.5 * r1.x + 2.5 * sl.y, 0.0, 1.0), 3.0);
-    col += uLamp * lampBand * streak * mix(0.35, 0.12, uReflOn);
+    // a lamp mirrors where the water is seen at its own low angle, across the canal, in broken glints on black water:
+    // at one's feet the water shows the sky
+    float graze = 1.0 - smoothstep(0.16, 0.5, V.y);
+    float streak = pow(clamp(0.2 + 2.4 * r1.x + 1.8 * sl.y, 0.0, 1.0), 3.0);
+    col += uLamp * lampBand * graze * streak * mix(0.35, 0.12, uReflOn);
   }
 
   // ---- wake foam: air beaten into the water makes it milky, bubbles lie on it as a lace whose holes grow as it dies

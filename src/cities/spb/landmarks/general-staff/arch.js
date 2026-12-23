@@ -13,8 +13,9 @@
  * `general-staff-chariot.js` and `general-staff-arms.js`; here are the pedestals, to the numbers of `chariots/layout.js`.
  *
  * The second arch, 30 m behind it on Bolshaya Morskaya, is the bridge `102048766` between the wings, turned with
- * the street: a plain round opening on both faces under a flat coffered ceiling, the wings' cornice and parapet
- * running over it.
+ * the street: over the court two bands of arms with a row of coffers between them, over the street one, between the two faces
+ * a plain ochre vault that bends with the street; a black street clock on its console by the street face. Both arches carry
+ * the same white entablature over the court, with shields on crossed spears in the ochre frieze.
  */
 import { entProfile, notchedPanel, DEG } from '../../../../world/landmark/ext/palace-square/classic.js';
 import { PIER, PASSAGE_NICHE, STAFF, STAFF_BASE, TROPHY_PED, WARRIOR_PED } from '../chariots/layout.js';
@@ -492,6 +493,9 @@ function secondFaces(ring) {
 /** The second arch of the outline (OSM 102048766) in the frame of the building, for the relief that `general-staff-arms.js` draws on it. */
 export const SECOND_RING = [[9.614, -25.552], [9.447, -36.279], [11.353, -38.8], [-4.039, -50.552], [-6.434, -47.273], [-7.667, -41.816], [-7.419, -25.468]];
 
+/** Whether a pier of the second arch would cut a window 1.5 m wide at `[x, z]` in the walls under its vault. */
+export const behindSecond = (ring, [x, z]) => secondFaces(ring).some((e) => { const d = (e.a[0] - x) * e.nx + (e.a[1] - z) * e.nz; return d > -0.7 && d < e.depth + 0.8; });
+
 /** `fn` in a frame on the soffit of the face `e` of the second arch: x runs along the passage, y along the arc, z towards its middle. */
 function onSecond(g, e, crown) {
   const r = e.len / 2 - JAMB;
@@ -548,8 +552,8 @@ function courtEntablature(k, g, mat, x0, x1, mid, B) {
 }
 
 /**
- * The street bends under the second arch: an ochre vault and two walls drawn from the inner edge of one face to that of the
- * other, which is turned against it.
+ * The street bends under the second arch: an ochre vault drawn from the inner edge of one face to that of the other, which is
+ * turned against it. The walls under it are those of the wings, with their windows and their band; they stand a little behind.
  */
 function secondPassage(k, g, mat, ring, crown) {
   const [F, B] = secondFaces(ring).map((e) => {
@@ -567,13 +571,6 @@ function secondPassage(k, g, mat, ring, crown) {
     g.vert(...d, 0, 0);
     g.vert(...c, 0, 0);
     g.quadi(v, v + 1, v + 2, v + 3);
-  }
-  for (const s of [-1, 1]) {
-    const f = F.at(s * F.r), b = B.at(-s * B.r), [p, q, y, z] = s < 0 ? [b, f, B.spring, F.spring] : [f, b, F.spring, B.spring];
-    for (const [m, u0, u1] of [[mat.rustic, 0, 1.5], [mat.trim, 1.5, 0]]) {
-      const lo = (h) => (u0 ? h - u0 : 0), hi = (h) => h - u1;
-      g.mat(m).quad([p[0], lo(y), p[1]], [q[0], lo(z), q[1]], [q[0], hi(z), q[1]], [p[0], hi(y), p[1]]);
-    }
   }
   g.pop();
 }
@@ -680,9 +677,9 @@ export function archCollision(c, second) {
   c.box({ x: A.cx, z: STAFF_BASE.front - STAFF_BASE.d / 2, w: STAFF_BASE.top.w, d: STAFF_BASE.d, y0: A.attic, y1: A.attic + STAFF_BASE.low.h + STAFF_BASE.top.h });
   if (!second) return;
   c.floor(second.ring, CORNICE.par - 0.6);
-  // the walls of the passage under it stand clear of the wings, from a pier of one face to a pier of the other
-  const [F, B] = secondFaces(second.ring), p = (e, x) => [e.a[0] + ((e.b[0] - e.a[0]) / e.len) * x, e.a[1] + ((e.b[1] - e.a[1]) / e.len) * x];
-  if (!B) return;
-  c.ring([p(F, 0), p(F, JAMB), p(B, B.len - JAMB), p(B, B.len)], 0, 17);
-  c.ring([p(F, F.len - JAMB), p(F, F.len), p(B, 0), p(B, JAMB)], 0, 17);
+  // its four piers; the walls between them are those of the wings
+  for (const e of secondFaces(second.ring)) {
+    const p = (x, d) => [e.a[0] + ((e.b[0] - e.a[0]) / e.len) * x - e.nx * d, e.a[1] + ((e.b[1] - e.a[1]) / e.len) * x - e.nz * d];
+    for (const x of [0, e.len - JAMB]) c.ring([p(x, 0), p(x + JAMB, 0), p(x + JAMB, e.depth), p(x, e.depth)], 0, 17);
+  }
 }

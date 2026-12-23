@@ -535,7 +535,7 @@ export class DrawBridges {
     if (w.roads && w.roads.material) this._carry(w.roads.material, false);
     if (w.wires && w.wires.batches) for (const b of w.wires.batches) if (b && b.material) this._carry(b.material, false);
     // the mapped guard rails and fences on the decks (Blagoveshchensky: three rows of guard rail along the roadway)
-    if (w.barriers && w.barriers.root) for (const o of w.barriers.root.children) if (o.isInstancedMesh) this._carry(o.material, true);
+    if (w.barriers && w.barriers.root) w.barriers.root.traverse((o) => o.isInstancedMesh && this._carry(o.material, true));
     if (w.far && w.far.root && !this._farDone) {
       w.far.root.traverse((o) => {
         const m = o.isMesh ? o.material : null;

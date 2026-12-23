@@ -829,10 +829,11 @@ function cargo(g, t, lod, rng) {
   storeys.forEach(([w, a, b, y, h], k) => {
     g.set(0xeeece4, CODE.PLAIN);
     g.box(-w, y, a, w, y + h, b, 'b');
-    if (lod === 2) return;
+    // (from far too: a house with its cabins lit, not a grey stack)
     ports(g, lod, -w, w, a, b, y + 1.15, 5, 'f');
     for (const f of ['l', 's']) ports(g, lod, -w, w, a, b, y + 1.15, Math.round((b - a) / 2.3), f);
     ports(g, lod, -w, w, a, b, y + 1.15, 4, 'r');
+    if (lod === 2) return;
     g.set(0xd8d6cc, CODE.PLAIN);
     g.box(-w - 0.5, y + h - 0.08, a - 0.4, w + 0.5, y + h + 0.06, b + 1.2);
     rail(g, lod, [[-w - 0.42, y + h + 0.06, b + 1.1], [-w - 0.42, y + h + 0.06, a - 0.3], [w + 0.42, y + h + 0.06, a - 0.3], [w + 0.42, y + h + 0.06, b + 1.1], [-w - 0.42, y + h + 0.06, b + 1.1]], 1.0, 1.9, { wires: 2, hex: 0xf4f3ee, r: 0.03 });

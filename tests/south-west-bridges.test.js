@@ -10,6 +10,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildBridges } from '../src/world/bridges/build.js';
+import { buildEmbankments } from '../src/world/embankments/build.js';
 import { shoreField } from '../src/world/water/field.js';
 import { PEDESTALS as BANK } from '../src/cities/spb/landmarks/bank-bridge.js';
 import { PEDESTALS as LION } from '../src/cities/spb/landmarks/lion-bridge.js';
@@ -169,6 +170,37 @@ describe('sculpture of the south-west chain bridges', () => {
     // the figures lie by their nodes, not at the ends of the deck
     CORNERS.forEach((c, i) => expect(Math.hypot(statueOf(c).e - OSM_STATUES[i][0], statueOf(c).n - OSM_STATUES[i][1]), c.id).toBeLessThan(0.8));
     expect(anchorsAround([{ e: e0, n: n0 }], 'sphinx')).toEqual([]);
+  });
+
+  it('no railing of the embankment bars the way onto the Egyptian Bridge', () => {
+    const m = JSON.parse(readFileSync(`${ROOT}manifest.json`, 'utf8')), T = m.tileSize, cache = {};
+    const { e: e0, n: n0 } = EGYPT.at, i0 = Math.floor(e0 / T), j0 = Math.floor(n0 / T);
+    // the bank between the two outer corners of the deck on either side
+    const banks = [[[-25.86, 22.19], [18.65, 42.79]], [[-18.77, -42.13], [26.18, -21.83]]];
+    let railing = 0, inStone = 0;
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      for (let j = j0 - 1; j <= j0 + 1; j++) {
+        const tile = loadTile(i, j, cache);
+        if (!tile) continue;
+        const { segs, posts } = buildEmbankments(tile, { i, j, tileSize: T, curbHeight: m.curbHeight, waterLevel: m.waterLevel, lod: 'near' });
+        for (let k = 0; k < posts.length; k += 8) {
+          const e = i * T + posts[k] - e0, n = j * T - posts[k + 2] - n0;
+          if (posts[k + 1] > 0 && CORNERS.some((c) => Math.hypot(e - statueOf(c).e, n - statueOf(c).n) < 1.8)) inStone++;
+        }
+        for (let k = 0; k < segs.length; k += 6) {
+          const x = i * T + (segs[k] + segs[k + 2]) / 2 - e0, y = j * T - (segs[k + 1] + segs[k + 3]) / 2 - n0;
+          if (Math.hypot(x, y) < 70) railing++;
+          for (const [a, b] of banks) {
+            const l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            const s = (x - a[0]) * u[0] + (y - a[1]) * u[1], d = Math.abs((x - a[0]) * u[1] - (y - a[1]) * u[0]);
+            expect(s > 0.5 && s < l - 0.5 && d < 2, `railing at ${x.toFixed(1)}, ${y.toFixed(1)}`).toBe(false);
+          }
+        }
+      }
+    }
+    expect(railing).toBeGreaterThan(8);
+    // and no pedestal of it stands in the stone of the sphinxes
+    expect(inStone).toBe(0);
   });
 
   it('pairs the pedestals of each side of a chain bridge across the water', () => {

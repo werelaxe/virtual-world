@@ -79,6 +79,7 @@ import { Rng, seedFrom } from '../../core/rng.js';
 import { BODY, pickMovingVehicle, pickUrgentVehicle, rearAxleZ } from '../vehicles/catalog.js';
 import { laneDensity, laneFlow, densityKind, densityShare, streetTier, carFactor, weatherFactor } from './clock.js';
 import { Roles, ROLE } from './roles.js';
+import { OnRoad } from './onroad.js';
 
 /** Light bits (same values as vehicles/batch.js `LIGHTS`). */
 const L_LOW = 1;
@@ -164,6 +165,7 @@ const QUEUE_GAP = [2.0, 3.0];
 const S0 = 2.0; // jam distance, metres
 const B_COMF = 2.2; // comfortable deceleration, m/s²
 const A_MIN = -9; // emergency
+const FAR_MIN = -4; // for what is still pieces of street away (`_farAhead`)
 const LOOK = 70; // metres ahead at which the next edge is chosen
 const LANE_FREE_AHEAD = 5;
 /**
@@ -1588,6 +1590,16 @@ export class TrafficSim {
     return -c.aMax * (sStar / s) * (sStar / s);
   }
 
+  /**
+   * The interaction term for a place to stop at, `gap` metres ahead (a line, a kerb, the barrier of a bridge). The
+   * IDM answers a line that appears late with the square of the braking it takes (4 m/s² needed, 8 given): a car
+   * stands on its nose and then creeps up. A driver brakes evenly to the line: a sixth more than it takes.
+   */
+  _idmStop(c, v, gap) {
+    const need = (v * v) / (2 * Math.max(0.3, gap - 0.5));
+    return Math.max(this._idm(c, v, gap + S0 * 0.75, 0), -c.aMax - Math.max(B_COMF, need * 1.17));
+  }
+
   /** Choose where to go at the end of the edge, and the lane for it. */
   _choose(c) {
     const g = this.g;
@@ -1699,6 +1711,14 @@ export class TrafficSim {
     return nx;
   }
 
+  /** Speed through the turn of `at` radians from `de` into `nx`, m/s. */
+  _turnSpeed(de, nx, at) {
+    const g = this.g;
+    const leg = Math.max(2, 0.5 * (g.deTrim[de] + g.laneStart(nx)));
+    const R = Math.max(3.5, leg / Math.tan(Math.min(at, 2.6) / 2));
+    return Math.max(2.5, Math.sqrt(A_LAT * R));
+  }
+
   _planLane(c) {
     const g = this.g;
     const cur = c.cur;
@@ -1710,9 +1730,7 @@ export class TrafficSim {
     const at = Math.abs(t);
     if (at < 0.2) c.vTurn = 99;
     else {
-      const leg = Math.max(2, 0.5 * (g.deTrim[de] + g.laneStart(nx)));
-      const R = Math.max(3.5, leg / Math.tan(Math.min(at, 2.6) / 2));
-      c.vTurn = Math.max(2.5, Math.sqrt(A_LAT * R));
+      c.vTurn = this._turnSpeed(de, nx, at);
     }
     // the lane for the move, keeping out of a bus lane unless turning right from it
     let mask = g.lanesToward(de, nx);
@@ -2125,6 +2143,57 @@ export class TrafficSim {
       e = s;
     }
     return Infinity;
+  }
+
+  /**
+   * How hard to slow down now for what lies beyond the next edge: the back of a queue on the pieces after it and
+   * the turns the car has planned there. The register answers for the car's own edge and the one after it, and a
+   * street is cut into pieces of a few metres by its crossings and yard entries: looking no further, a driver at
+   * 50 km/h saw a standing queue one piece away and stood on the brake at 9 m/s². This only slows a car that is
+   * moving; who is close to something is stopped by the nearer checks of `_drive`. `queue`: look for queues
+   * (false when somebody is ahead already on the nearer edges). Returns an acceleration, Infinity when free.
+   */
+  _farAhead(c, v, queue) {
+    const g = this.g;
+    const occ = this.occ;
+    const cur = c.cur;
+    let e = cur.next;
+    // from the nose to the end of the lanes of `e`
+    let d = (cur.onConn ? cur.conn.length - cur.d : cur.toEnd() + g.edgeLen[cur.de >> 1] - g.laneEnd(cur.de) + g.laneStart(e)) + g.laneEnd(e) - g.laneStart(e);
+    const reach = (v * v) / (2 * B_COMF) + v * c.T + 6;
+    let lane = cur.nextLane;
+    let a = Infinity;
+    this._farId = -1;
+    for (let k = 0; k < 6 && d < reach; k++) {
+      const known = k < c.thruN;
+      const n = known ? c.thru[k] : occ.straight(e);
+      if (n < 0 || g.startNode(n) !== g.endNode(e)) break;
+      const t = Math.abs(g.turn(e, n));
+      if (!known && t > 0.6) break;
+      if (t >= 0.2) {
+        const vt = this._turnSpeed(e, n, t);
+        if (v > vt) a = Math.min(a, -(v * v - vt * vt) / (2 * Math.max(1, d)));
+      }
+      const link = g.edgeLen[e >> 1] - g.laneEnd(e) + g.laneStart(n);
+      const lanes = g.deLanes[n];
+      if (lane >= lanes) lane = lanes - 1;
+      if (queue && occ.leader(n, lane, g.laneStart(n) - link - 0.01, c.id, _info)) {
+        // no room behind it for the whole car: it will stop before that piece, not at the bumper
+        const room = _info.speed < FLOW_V && _info.gap - link < c.L + 1;
+        const gap = room ? Math.min(d, d + _info.gap - 0.5) : d + _info.gap - 0.5;
+        if (gap > S0 && _info.speed < v) {
+          const q = room ? this._idmStop(c, v, gap) : this._idm(c, v, gap, _info.speed);
+          if (q < a) {
+            a = q;
+            this._farId = _info.id;
+          }
+        }
+        break;
+      }
+      d += link + g.laneEnd(n) - g.laneStart(n);
+      e = n;
+    }
+    return a;
   }
 
   /**
@@ -2837,8 +2906,10 @@ export class TrafficSim {
       const k2 = w.key2;
       const moving = !!(w.hx && w.hz && w.v);
       const cs = w.cursors || null;
+      const road = this._onRoad || (this._onRoad = new OnRoad(this.nav.streets));
+      road.scan(w, cx, cz, 170 * 170);
       for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
-        if ((k1[i] < 0 && k2[i] < 0) || w.mode[i] === 0) continue;
+        if ((k1[i] < 0 && k2[i] < 0 && !road.on(i)) || w.mode[i] === 0) continue;
         const dx = w.x[i] - cx;
         const dz = w.z[i] - cz;
         if (dx * dx + dz * dz > r2) continue;
@@ -3034,7 +3105,7 @@ export class TrafficSim {
     }
     const dStop = this._stopDistance(c);
     if (dStop < Infinity) {
-      const as = aFree + this._idm(c, v, dStop + S0 * 0.75, 0);
+      const as = aFree + this._idmStop(c, v, dStop);
       if (as < a) {
         a = as;
         why = c.why;
@@ -3045,7 +3116,7 @@ export class TrafficSim {
     // business at the kerb
     const hg = this.roles.haltGap(c, dt);
     if (hg < Infinity) {
-      const ah = aFree + this._idm(c, v, hg + S0 * 0.75, 0);
+      const ah = aFree + this._idmStop(c, v, hg);
       if (ah < a) {
         a = ah;
         why = WHY.HALT;
@@ -3056,7 +3127,7 @@ export class TrafficSim {
     // the barrier of a raised bridge
     const gg = this._gateGap(c, v);
     if (gg < Infinity) {
-      const ab = aFree + this._idm(c, v, gg + S0 * 0.75, 0);
+      const ab = aFree + this._idmStop(c, v, gg);
       if (ab < a) {
         a = ab;
         why = WHY.BRIDGE;
@@ -3068,6 +3139,15 @@ export class TrafficSim {
     if (!cur.onConn && cur.next >= 0 && v > c.vTurn) {
       const d = Math.max(1, cur.toEnd());
       a = Math.min(a, -(v * v - c.vTurn * c.vTurn) / (2 * d));
+    }
+    // the queue and the turns beyond the next edge
+    if (cur.next >= 0 && v > 3) {
+      const af = this._farAhead(c, v, !led);
+      if (af < Infinity && Math.max(FAR_MIN, aFree + af) < a) {
+        a = Math.max(FAR_MIN, aFree + af);
+        why = this._farId >= 0 ? WHY.LEADER : why;
+        by = this._farId;
+      }
     }
     // anything of mine in front of the body, whatever lane or edge it is on (merges, crossing curves, edges
     // that run close together): the last guard against overlaps

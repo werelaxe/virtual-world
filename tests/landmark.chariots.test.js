@@ -16,7 +16,7 @@ import * as layout from '../src/cities/spb/landmarks/chariots/layout.js';
 import points from '../src/cities/spb/landmarks/chariots/sculpts/points.js';
 import { rings } from '../src/cities/spb/landmarks/chariots/draw.js';
 import * as staff from '../src/cities/spb/landmarks/general-staff.js';
-import { SECOND_RING } from '../src/cities/spb/landmarks/general-staff/arch.js';
+import { SECOND_RING, archCollision } from '../src/cities/spb/landmarks/general-staff/arch.js';
 import * as staffChariot from '../src/cities/spb/landmarks/general-staff-chariot.js';
 import * as staffArms from '../src/cities/spb/landmarks/general-staff-arms.js';
 import * as gate from '../src/cities/spb/landmarks/narva-gate.js';
@@ -160,6 +160,17 @@ describe('the models', () => {
     const ring = (await siteEnv(staff, 'near', null)).outline(102048766).ring;
     expect(SECOND_RING.length).toBe(ring.length);
     ring.forEach((p, i) => { for (const c of [0, 1]) expect(Math.abs(p[c] - SECOND_RING[i][c]), `corner ${i}`).toBeLessThan(0.02); });
+  });
+
+  it('the passage under the second arch is open from wall to wall: only its four piers stand in it', () => {
+    const rings = [], c = { box: () => c, floor: () => c, ring: (p) => rings.push(p) };
+    archCollision(c, { ring: SECOND_RING });
+    expect(rings.length).toBe(4);
+    for (const r of rings) {
+      const side = (i) => Math.hypot(r[(i + 1) % 4][0] - r[i][0], r[(i + 1) % 4][1] - r[i][1]);
+      expect(side(0)).toBeCloseTo(1.2, 3);
+      expect(side(1)).toBeLessThan(3.3);
+    }
   });
 
   it('stand where their buildings are, through the pipeline of the game', async () => {

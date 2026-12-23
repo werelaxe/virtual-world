@@ -56,7 +56,7 @@ function inscription(g, k, side, lines) {
 /** The granite: large weathered patches, rain runs down the flanks, a coarse grain, dirt in the hollows: never one grey. */
 function stone(g, k, env) {
   // param 2: a boulder of coarse grain, modelled by the floodlights at night (material.js)
-  g.mat(k.mat(k.KIND.stone, '#ADA59E', { param: 2 })).flood(0.42);
+  g.mat(k.mat(k.KIND.stone, '#C6BFB7', { param: 2 })).flood(0.34);
   const v0 = g.nv;
   if (!drawSculpt(g, env, 'thunder-stone', { far: stoneFar })) plainRock(g, g.near ? 44 : 16, g.near ? 14 : 6);
   if (g.far) return;

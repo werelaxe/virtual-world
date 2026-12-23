@@ -1930,6 +1930,9 @@ from the front and from behind). Five cameras and 17 points of the figure were f
 | diadem | an iron band with gilded half-round drops and two lotus buds over the brow; its gilded border is flat over the brow between two corners and falls to the ears; over it a row of shells grows into a plume 0.5 m high; its tip bends **back** at the bridge and **forward** on the Malaya Nevka | [E] |
 | lappets | from beside the diadem down the front edge of the hood to the breast, 31 gilded bars with the iron showing between them, twice as wide at the breast as at the brow | [E] |
 | pedestal | three blocks of coarse pink-grey granite with black flecks one behind the other, open joints, no plinth, no cornice | [E] |
+| place | where the wings of the bridge meet the embankment, within 0.8 m of the four OSM nodes «Сфинкс»; each lies square to the bank with its back to the river (335° on the north bank, 155° on the south) | [M] nodes, [E] heading (camera fitted to the photograph) |
+| obelisks | four, alike, at the notches of the bridge's OSM outline where the steel span meets the abutment, 10 to 17 m from the sphinx of their corner; 7.3 m of dark green iron: a moulded foot 1.1 m wide, a needle from 0.76 to 0.46 m wide over 6.3 m, a point of 0.6 m; every face framed by ribs into tall plain panels and four square ones, in each square a dull gilt rosette, 0.37 m across at the bottom, 0.25 m at the top; a scrolled bracket towards the roadway with a six-sided lantern 0.74 m high | [E], measured |
+| wings | from the obelisk to the sphinx a curved parapet of plain granite blocks about 1.2 m over the footway, a cornice under it and a granite wall down into the water; the iron railing stands on the span only | [E] |
 
 | id | position [M] | facts | pedestal and pose |
 |---|---|---|---|

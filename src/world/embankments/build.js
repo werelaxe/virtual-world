@@ -15,7 +15,7 @@ import { MeshBuf } from '../geom/meshbuf.js';
 import { buildPolyGrid, classify, buildItemGrid } from '../geom/grid.js';
 import { hashFloat } from '../../core/rng.js';
 import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt, inPolygon } from './shore.js';
-import { classifyBank, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR } from './rules.js';
+import { classifyBank, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, OWN_CORNERS } from './rules.js';
 import { KIND } from './patterns.js';
 
 /** Depth of the river bed below the water (the same as terrain.js). */
@@ -350,8 +350,11 @@ export function bankStretches(tile, opts) {
       const walled = walls.length > 0 && distToLines(mx, my, walls) < 5;
       const c = classifyBank(water.n, water.k, e0 + mx, n0 + my, walled);
       let covered = false;
+      // (the end of a deck often lies right on the edge of the bank: iron there would bar the way onto the bridge)
+      const px = mx + (0.3 * (pts[2 * k + 3] - pts[2 * k + 1])) / (len || 1);
+      const py = my - (0.3 * (pts[2 * k + 2] - pts[2 * k])) / (len || 1);
       for (const d of decks) {
-        if (inPolygon(d, mx, my)) {
+        if (inPolygon(d, mx, my) || (len < 12 && inPolygon(d, px, py))) {
           covered = true;
           break;
         }
@@ -437,6 +440,13 @@ export function buildEmbankments(tile, opts) {
   const bed = waterLevel - BED_DEPTH;
   const seed = ((opts.i + 512) * 4099 + (opts.j + 512)) | 0;
   const { stretches, grid, polyKind, S } = bankStretches(tile, opts);
+  // corners of the bridges whose landmark model builds them in stone: the iron runs into that stone, without a pedestal
+  const own = [];
+  for (const b of tile.bridges || []) if (b && OWN_CORNERS.has(b.n) && Array.isArray(b.p) && b.p[0]) own.push(b.p[0]);
+  const ownCorner = (x, y) => {
+    for (const r of own) for (let q = 0; q < r.length; q += 2) if (Math.hypot(r[q] / 100 - x, r[q + 1] / 100 - y) < 1.2) return true;
+    return false;
+  };
   const st = new Stone();
   const bays = [];
   const posts = [];
@@ -594,20 +604,25 @@ export function buildEmbankments(tile, opts) {
           if (gap) for (const g of gap.gaps) if (s1 > g[0] + 0.05 && s0 < g[1] - 0.05) inGap = true;
           // the pedestal at the start of the bay
           const firstOfAll = pi === 0 && k === 0;
-          if (def.post !== POST.NONE) {
+          const last = pi === parts.length - 1 && k === count - 1;
+          const bare0 = firstOfAll && s.startJoin === 2 && ownCorner(x0, y0);
+          const bare1 = last && s.endJoin === 2 && ownCorner(x1, y1);
+          if (def.post !== POST.NONE && !bare0) {
             const corner = firstOfAll && s.startJoin === 2;
             posts.push(x0, top, -y0, dx, -dy, corner ? POST.CORNER : def.post, 0xffffff, 1);
           }
           if (!inGap) {
             const h = def.postW / 2;
-            bays.push(x0 + dx * h, top + def.lift, -(y0 + dy * h), x1 - dx * h, top + def.lift, -(y1 - dy * h), s.rail, iron);
+            const h0 = bare0 ? -0.25 : h;
+            const h1 = bare1 ? -0.25 : h;
+            bays.push(x0 + dx * h0, top + def.lift, -(y0 + dy * h0), x1 - dx * h1, top + def.lift, -(y1 - dy * h1), s.rail, iron);
             // collision: the land side is blocked (segment reversed so that its solid side faces the land)
             const ox = -dy * 0.12;
             const oy = dx * 0.12;
             segs.push(x1 + ox, -(y1 + oy), x0 + ox, -(y0 + oy), top, top + def.ironH + def.lift);
           }
           // the last pedestal of the stretch; at a tile border the next tile starts with one
-          if (pi === parts.length - 1 && k === count - 1 && def.post !== POST.NONE && s.endJoin !== 1) {
+          if (last && def.post !== POST.NONE && s.endJoin !== 1 && !bare1) {
             posts.push(x1, top, -y1, dx, -dy, s.endJoin === 2 ? POST.CORNER : def.post, 0xffffff, 1);
           }
         }
