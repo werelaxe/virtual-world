@@ -275,7 +275,10 @@ describe('landmarks system', () => {
     const col = api.get('alexander-column');
     moveCamera(ctx, col.x, 1.7, col.z + 60);
     await settle(ctx);
-    await settle(ctx, 30);
+    // one model is tested a frame and it takes two hidden answers in a row: `settle` alone may stop after five
+    // frames, as soon as nothing is loading, which is too few when the walls in front came last
+    for (let i = 0; i < 60; i++) system.update(0.1, ctx);
+    await settle(ctx);
     const pb = api.get('palace-bridge');
     expect(pb.occluded).toBe(true);
     expect(pb.shown).not.toBe('near');
