@@ -165,7 +165,8 @@ export function build(k, env) {
     g.pop();
   }
   if (!env.studio) {
-    g.mat(M.rustic);
+    // the floodlight stands on the pavilions: down at the water the piers stay dark
+    g.mat(M.rustic).flood(0);
     for (const pl of BRIDGE.platforms) pierHead(g, pl, wl);
   }
   // the chains: from the faces of the two pavilions of each side that look at each other, on the line of the outer
