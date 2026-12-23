@@ -7,6 +7,10 @@
  * a wall over a court) has its own `pool: { y, radius, intensity }`, `y` its height. The sources follow the floodlights
  * (`level`, LandmarkMaterials.flood), exist only while the model is on screen within `RANGE` and it is dark, and go with
  * the lamp system when that is made again (`ctx.world.lampLight` changes).
+ *
+ * The lanterns a model draws itself (the globes of the griffins, the candelabra of the Alexander Column) take the place
+ * of mapped lamps that `meta.clear` removes, light and all. `meta.lamps = [{ x, y, z, I, R }]` (local metres, the scale
+ * of `light` in lamps/catalog.js) gives them their light back: they burn with the floodlights, seen or not.
  */
 import { toWorld } from './frame.js';
 
@@ -16,6 +20,8 @@ export const POOL_RANGE = 140;
 const STEPS = 16;
 /** Height of the lamps over the ground, metres. */
 const LAMP_Y = 0.35;
+/** Colour of the lanterns of `meta.lamps`: warm white like the lamps of the streets round them. */
+const LAMP_COLOR = '#FFD9A0';
 
 export class FloodPools {
   constructor() {
@@ -33,6 +39,24 @@ export class FloodPools {
     });
   }
 
+  /** What a model asks for (pure): the parameters of its sources of the lamp light, `intensity` with the lamps full on. */
+  static sources(model) {
+    const { flood, lamps, anchors } = model.meta;
+    const hex = (c) => parseInt(c.slice(1), 16);
+    const out = [];
+    if (flood && flood.pool) {
+      FloodPools.points(model).forEach(([x, y, z], i) => {
+        const p = { ...flood.pool, ...anchors[i].pool };
+        out.push({ x, y, z, color: hex(flood.color || '#FFE2B8'), radius: p.radius, intensity: p.intensity });
+      });
+    }
+    for (const l of lamps || []) {
+      const [x, z] = toWorld(model.frame, l.x, l.z);
+      out.push({ x, y: (model.frame.y || 0) + l.y, z, color: hex(l.color || LAMP_COLOR), radius: l.R, intensity: l.I, raw: true });
+    }
+    return out;
+  }
+
   /**
    * Once a frame.
    * @param {object|null} light `ctx.world.lampLight`
@@ -48,17 +72,15 @@ export class FloodPools {
     const step = light ? Math.round(Math.max(0, Math.min(1, level || 0)) * STEPS) : 0;
     if (!step && !this.lit.size) return;
     for (const m of models) {
-      const pool = m.meta.flood && m.meta.flood.pool;
-      if (!pool) continue;
+      if (!(m.meta.flood && m.meta.flood.pool) && !m.meta.lamps) continue;
       let set = this.lit.get(m);
-      if (!step || !m.shown || m.distance - (m.radius || 0) > POOL_RANGE) {
+      if (!step || (!m.shown && !m.meta.lamps) || m.distance - (m.radius || 0) > POOL_RANGE) {
         if (set) this.drop(m);
         continue;
       }
       if (!set) {
-        const color = parseInt((m.meta.flood.color || '#FFE2B8').slice(1), 16);
-        const own = (m.meta.anchors || []).map((a) => ({ ...pool, ...a.pool }));
-        set = { step: -1, own, handles: FloodPools.points(m).map(([x, y, z], i) => light.addSource({ x, y, z, color, radius: own[i].radius, intensity: 0 })) };
+        const own = FloodPools.sources(m);
+        set = { step: -1, own, handles: own.map((o) => light.addSource({ ...o, intensity: 0 })) };
         this.lit.set(m, set);
       }
       if (set.step !== step) {

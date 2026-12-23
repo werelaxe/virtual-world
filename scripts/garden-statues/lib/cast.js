@@ -86,3 +86,62 @@ export async function castSplit(pool, { bounds, cell, split, safety = 2, aoRadii
   idx.set(seam, low.idx.length + high.idx.length);
   return { pos, nrm, ao, idx, dropped, seam: seam.length / 3 };
 }
+
+/**
+ * A closer look at a few places of a cast: inside every box each triangle is cut into four and the new corners are laid on the clay, `rounds`
+ * times over; then the corners are spread evenly over the surface. An eyelid 2.7 mm wide is a frayed edge at 1.65 mm and a clean line at 0.8.
+ * @param {{pos: Float32Array, nrm: Float32Array, idx: Uint32Array}} mesh   @param {number} h its cell in the boxes, metres
+ * @param {{box: number[], rounds?: number}[]} places the first round of all of them is done together, then the second of those that want it
+ */
+export async function closer(pool, mesh, h, places) {
+  let pos = Array.from(mesh.pos), nrm = Array.from(mesh.nrm), idx = Array.from(mesh.idx);
+  const lay = async (list, cell) => {                       // the vertices `list` onto the surface, a few thousand at a time
+    const parts = [];
+    for (let a = 0; a < list.length; a += 20000) parts.push(list.slice(a, a + 20000));
+    const pick = (src, l) => { const o = new Float32Array(l.length * 3); l.forEach((v, i) => { for (let k = 0; k < 3; k++) o[i * 3 + k] = src[v * 3 + k]; }); return o; };
+    await pool.run(parts.map((l) => () => ({ op: 'refine', pos: pick(pos, l), grad: pick(nrm, l), opts: { maxMove: cell * 0.7, eps: cell * 0.45, aoRadii: null, block: cell * 17 } })), (r, i) => {
+      parts[i].forEach((v, j) => { for (let k = 0; k < 3; k++) { pos[v * 3 + k] = r.pos[j * 3 + k]; nrm[v * 3 + k] = r.nrm[j * 3 + k]; } });
+    }, (m) => [m.pos.buffer, m.grad.buffer]);
+  };
+  const most = Math.max(...places.map((p) => p.rounds ?? 1));
+  for (let round = 1; round <= most; round++) {
+    const boxes = places.filter((p) => (p.rounds ?? 1) >= round).map((p) => p.box), cell = h / 2 ** round, n = pos.length / 3, mids = new Map(), out = [];
+    const near = Uint8Array.from({ length: n }, (_, v) => (boxes.some((b) => [0, 1, 2].every((k) => pos[v * 3 + k] >= b[k] && pos[v * 3 + k] <= b[k + 3])) ? 1 : 0));
+    const mid = (a, b) => {
+      if (!near[a] || !near[b]) return -1;
+      const key = a < b ? a * 2097152 + b : b * 2097152 + a;
+      if (!mids.has(key)) {
+        mids.set(key, pos.length / 3);
+        const l = Math.hypot(nrm[a * 3] + nrm[b * 3], nrm[a * 3 + 1] + nrm[b * 3 + 1], nrm[a * 3 + 2] + nrm[b * 3 + 2]) || 1;
+        for (let k = 0; k < 3; k++) { pos.push((pos[a * 3 + k] + pos[b * 3 + k]) / 2); nrm.push((nrm[a * 3 + k] + nrm[b * 3 + k]) / l); }
+      }
+      return mids.get(key);
+    };
+    for (let t = 0; t < idx.length; t += 3) {
+      const c = [idx[t], idx[t + 1], idx[t + 2]], m = [mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[0])], cut = m.filter((v) => v >= 0).length;
+      if (!cut) out.push(...c);
+      else if (cut === 3) out.push(c[0], m[0], m[2], m[0], c[1], m[1], m[2], m[1], c[2], m[0], m[1], m[2]);
+      else { const i = m.findIndex((v) => v >= 0), a = c[i], b = c[(i + 1) % 3], d = c[(i + 2) % 3]; out.push(a, m[i], d, m[i], b, d); }   // two whole corners: one edge cut
+    }
+    idx = out;
+    const list = [];
+    for (let v = 0; v < pos.length / 3; v++) if (v >= n || near[v]) list.push(v);
+    await lay(list, cell);
+    // evenly: every corner to the middle of its neighbours, along the surface, then back onto it
+    const move = Uint8Array.from({ length: pos.length / 3 }, (_, v) => (v >= n || near[v] ? 1 : 0));
+    for (let t = 0; t < idx.length; t += 3) if (!(move[idx[t]] && move[idx[t + 1]] && move[idx[t + 2]])) for (let k = 0; k < 3; k++) if (move[idx[t + k]]) move[idx[t + k]] = 2;      // the border stays
+    for (let pass = 0; pass < 3; pass++) {
+      const sum = new Float64Array(pos.length), num = new Uint32Array(pos.length / 3);
+      for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) { const a = idx[t + k], b = idx[t + (k + 1) % 3]; if (move[a] === 1) { for (let q = 0; q < 3; q++) sum[a * 3 + q] += pos[b * 3 + q]; num[a]++; } }
+      const go = [];
+      for (const v of list) {
+        if (move[v] !== 1 || num[v] < 3) continue;
+        const d = [0, 1, 2].map((k) => sum[v * 3 + k] / num[v] - pos[v * 3 + k]), along = d[0] * nrm[v * 3] + d[1] * nrm[v * 3 + 1] + d[2] * nrm[v * 3 + 2];
+        for (let k = 0; k < 3; k++) pos[v * 3 + k] += 0.6 * (d[k] - along * nrm[v * 3 + k]);
+        go.push(v);
+      }
+      await lay(go, cell);
+    }
+  }
+  return { ...mesh, pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), idx: Uint32Array.from(idx) };
+}

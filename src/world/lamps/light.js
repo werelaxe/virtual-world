@@ -100,6 +100,13 @@ export const LAMP_PROFILE = Object.freeze({ side: 0.06, c0: 0.1, c1: 0.75, nadir
  */
 export const LAMP_CAP = 2.2;
 /**
+ * The same cap for the beams of headlights together: on the road before a bumper `I / d²` runs away, and a dipped beam
+ * that lights asphalt twice as much as a street lamp does is one white patch with a hard edge.
+ */
+export const SPOT_CAP = 2.6;
+/** Intensity of a headlight of `intensity` 1. */
+const HEADLIGHT_I = 300;
+/**
  * Point sources of `addSource` (shop windows, carriage lanterns) are small and low; the luminaire profile above
  * would keep their light off the pavement in front of them. They are drawn into the map as if hung `POINT_LIFT`
  * metres higher and `POINT_GAIN` times stronger, which gives the same pool on the pavement (about 1 at the foot
@@ -284,7 +291,8 @@ if (uLampLightParams.x > 0.5) {
     }
     float sl = length(sL);
     if (sl > 1e-6) {
-      llLight.color = sE;
+      float sK = dot(sE, vec3(0.2126, 0.7152, 0.0722)) * ${(1 / SPOT_CAP).toFixed(4)};
+      llLight.color = sE / sqrt(1.0 + sK * sK);
       llLight.direction = normalize((viewMatrix * vec4(sL / sl, 0.0)).xyz);
       RE_Direct(llLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
     }
@@ -764,11 +772,11 @@ export class LampLight {
         }
         const range = p.range || 25;
         const ang = Math.min(1.3, Math.max(0.05, p.angle || 0.6));
-        const I = (p.kind === 'headlight' ? 420 : 1) * (p.intensity ?? 1) * this.intensity * adapt;
+        const I = (p.kind === 'headlight' ? HEADLIGHT_I : 1) * (p.intensity ?? 1) * this.intensity * adapt;
         linear(p.color, _c);
         P[n].set(p.x, p.y, p.z, range);
         D[n].set(dx, dy, dz, Math.cos(ang));
-        C[n].set(_c.r * I, _c.g * I, _c.b * I, Math.cos(ang * 0.55));
+        C[n].set(_c.r * I, _c.g * I, _c.b * I, Math.cos(ang * 0.35));
         n++;
       }
     }

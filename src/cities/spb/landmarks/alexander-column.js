@@ -67,6 +67,8 @@ export const meta = {
   ],
   // life.md §10.2: four narrow beams, the angel the brightest thing on the square, 4000 K
   flood: { color: '#FFF1DC', strength: 1.15 },
+  // the candelabra, five lanterns each (landmark/pools.js)
+  lamps: [45, 135, 225, 315].map((deg) => ({ x: Math.sin((deg * Math.PI) / 180) * 15, y: 4.5, z: Math.cos((deg * Math.PI) / 180) * 15, I: 150, R: 27 })),
   studio: { detail: [0, 42.6, 0, 9, 28, 4] },
 };
 

@@ -26,7 +26,7 @@
  * Local frame: origin = the middle of the four pedestals on the roadway level (ground 'road', so local y = world
  * y), facing 90: +z = east, +x = north.
  */
-import { centreOf, frameOf, humpDeck, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
+import { centreOf, frameOf, humpDeck, inFrame, sidesOf, sideChains, rods, studioPedestal } from '../../../world/landmark/ext/south-west/chain-bridge.js';
 import { seatedLion } from '../../../world/landmark/ext/south-west/beasts.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';
@@ -74,6 +74,11 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.8, axes: true },
+  // the globes over the heads: small lamps, but the only ones at the bridge (landmark/pools.js)
+  lamps: PEDESTALS.map((p) => {
+    const [x, y, z] = inFrame(frameOf(p, C), 0, SLAB.h + KEYS['bank-bridge'].globe[1], SHIFT + KEYS['bank-bridge'].globe[2]);
+    return { x, y, z, I: 75, R: 22 };
+  }),
   studio: { detail: [-8.7, 2.8, 9.6, 5.5, 30, 8] },
 };
 

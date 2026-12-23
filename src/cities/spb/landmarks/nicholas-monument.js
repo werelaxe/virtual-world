@@ -57,6 +57,8 @@ const DRUM = [1.62, 2.78], DRUM_E = 2.6; // of the marble drum, squarer than an 
 const PIER = { w: 1.95, d: 4.5, deg: 42 }; // the piers under the virtues
 const LAMP = { x: 5.35, z: 6.65, h: 6.5 }; // the four iron lamps stand on the corners of the top step
 const STEP = { n: 3, h: 0.3, tread: 0.37, x: 6.05, z: 7.35, cut: 0.85 }; // the red granite steps [E: photographs]
+// the light of the four standards, five lanterns each (landmark/pools.js)
+meta.lamps = [1, -1].flatMap((sx) => [1, -1].map((sz) => ({ x: sx * LAMP.x + RAIL.x * 0.5, y: STEP.n * STEP.h + LAMP.h - 1.1, z: sz * LAMP.z + RAIL.z * 0.5, I: 170, R: 28 })));
 const RISE = STEP.n * STEP.h + 0.1; // how high the numbers of the pedestal stand above the square
 
 /**

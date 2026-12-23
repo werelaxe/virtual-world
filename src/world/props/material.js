@@ -343,7 +343,7 @@ uniform vec2 uPropFade;
 varying vec2 vFaceInfo;
 varying vec3 vFaceWorld;
 float faceDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-bool faceHas(float flags, float bit) { return mod(floor(flags / bit), 2.0) > 0.5; }`,
+bool faceHas(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bit), 2.0) > 0.5; }`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
 {
@@ -357,7 +357,7 @@ if (!gl_FrontFacing && !faceHas(vFaceInfo.x, ${FACE_FLAG.BACKART}.0)) diffuseCol
       },
       roughnessmap_fragment: 'roughnessFactor = faceHas(vFaceInfo.x, 4.0) ? 0.18 : 0.45;',
       emissivemap_fragment: /* glsl */ `
-if (gl_FrontFacing && faceHas(vFaceInfo.x, ${FACE_FLAG.LIT}.0)) totalEmissiveRadiance += diffuseColor.rgb * 1.3 * clamp(max(uLampsOn, uNight), 0.0, 1.0);`,
+if (gl_FrontFacing && faceHas(vFaceInfo.x, ${FACE_FLAG.LIT}.0)) totalEmissiveRadiance += diffuseColor.rgb * 0.7 * clamp(max(uLampsOn, uNight), 0.0, 1.0);`,
     },
   });
   return mat;

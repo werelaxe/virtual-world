@@ -585,6 +585,9 @@ at close range: give it the right silhouette and colours.
   through `ctx.world.lampLight`), so that the lawn and the hedge glow with the marble. A lamp higher up (on a bracket over a court) gives its anchor its own
   `pool: { y, radius, intensity }` (`marble-palace.js`). Use `g.flood(v)` below 1 for the
   lowest step, which stands under the lamps' beams.
+- Lanterns the model draws itself (`clear` removed the mapped lamps and their light) give light through
+  `meta.lamps = [{ x, y, z, I, R }]`: the glass in local metres, intensity and reach as in `light` of `src/world/lamps/catalog.js`
+  (a globe of 3.9 m 75 to 100, a candelabrum of five 150). `bank-bridge.js`, `alexander-column.js`.
 - The floodlit walls light the street before them by themselves: every outside wall of the outline sidecar over 6 m is a row
   of lamp-map sources (`src/world/landmark/frontLight.js`), as strong as `flood.strength`, cut at the houses around. A model
   without `meta.flood` or without a sidecar lights nothing. In the dusk all floodlight counts for less (`env.lampAdapt`).
@@ -738,7 +741,7 @@ statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` ca
 | `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands, `snail`, `loop`, `ringlet`, `plait`, `combed` hair; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
 | `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, the open `ringFlower`, `anemone` and `bud`, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
 | `lib/sheet.js` | paper: a leaf by its rim in space, laid over the body, and a roll with its open spiral end (plans, charts); `outline`, the distance to a closed line |
-| `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide) |
+| `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide). `closer` cuts the cast finer still in the boxes of `CLOSE` and lays it on the clay again: eyes and lips |
 | `statues/<name>.js` | one statue: its joints and cloth in metres, read off a metric grid laid on the museum photograph and a frontal one; `VIEWS` holds the cameras of the photographs. Two photographs with cameras 60 to 70 degrees apart give every joint in depth as well (Truth) |
 
 The recipe of such a sculpt names its module as the `source`, so nothing heavy is kept. Its `regions` must not overlap
@@ -746,12 +749,24 @@ The recipe of such a sculpt names its module as the `source`, so nothing heavy i
 `mouth`, `chin`, with most of the triangles in the second and the fourth. What lies in no region has its own share too: give
 the regions about 43 000 of the 60 000 of a nude, and look at `the rest` in the line that the packer prints for each level.
 
-**Eyes and lips as crisp as the clay.** Rows are not enough: a row of 3 000 triangles spends them on temples and hair, and before any region
-is reached the whole cast is thinned to 600 000, which tears the lids. Put a tight box round each eye (some 45 x 35 mm: lids, fold and both
-corners) and round the lips *before* the rows, 1 500 to 2 900 triangles each, which is all the cast has there, and name the three in
-`"fine": ["left-eye", "right-eye", "lips"]`: the first pass leaves them alone. Their rows can then do with 600 to 900 (`justice.sculpt.json`,
-`flora.sculpt.json`). A carved inscription is torn in the same way: add its region too, a box that holds the whole height of the letters and
-stays below the toes (they would eat its triangles), with about 250 to 450 triangles a letter. The boxes are in the frame of the finished cast, after a last `move` of the statue onto its slab: 3 cm beside the eye they protect the cheek.
+**What survives the packing: `"crisp": 0.06`.** Put it into every new recipe whose source is a clean cast. The thinning then weighs the turn
+of the surface twenty times as much as before and works in frames of 0.32 m (over a whole statue its 32-bit sums are noise below half a
+millimetre). At the same 60 000 triangles eyelids stay lines, laps of cloth keep their lips, planes stay plain, and `lite` with 26 000 looks better
+than `near` did without it. The older statues are packed without; each would gain by a new cast and pack, their clay needs no change.
+
+**Eyes and lips.** They are frayed in three places, and each has its cure. *In the cast*: a lid is 2.7 mm wide, the lattice of a head 1.65 mm; export
+`CLOSE = [{ box, rounds: 2 }, …]` from the statue, a box round both eyes and one round the lips (and one of one round for the tip of the
+nose), and `sculpt.mjs` cuts the cast finer there (some 65 000 vertices more, so watch the million). *In the first pass of the packer*, from two
+millions to 600 000: tight boxes round each eye (some 50 x 35 mm: lids, fold and both corners), the lips and a carved name, first in `regions` and named
+in `"fine"`, go through it untouched. *In the last pass*: 1 600 to 2 000 triangles for an eye and for the lips, then the rows `brow`, `eyes`,
+`nose`, `mouth`, `chin` with 900 to 1 700 each, so that no polygon shows on a cheek or a chin; the hair over the forehead has a region of its own
+(3 500), for that is where a walker looks after the eyes. A name wants 250 to 450 triangles a letter, in a box that holds the whole height of the
+letters and stays below the toes. The boxes are in the frame of the finished cast, after a last `move` of the statue onto its slab: 3 cm
+beside the eye they protect the cheek. Look at the packed face with a light from the side, next to the cast (`justice.sculpt.json`, `flora.sculpt.json`).
+
+**Bare skin beside cloth.** Left to `the rest`, folds take the triangles and skin goes hungry: the whole bare trunk of Justice had got 927, her
+navel became a hole with six corners and a nipple vanished. Small forms get boxes of 3 to 4 cm (navel 600 asked, a nipple 220), listed before
+a region `torso` with 3 400 round breast and belly.
 
 #### A draped marble, step by step
 
@@ -773,14 +788,15 @@ Under every free edge there is air. Few folds, wide, deep, of unequal size: a pl
 | 7. The head: marks of the face on the same photographs | `headFrom([[MUSEUM, { eyeL: [x, y], … }]])` gives place, turn, size and the measures for `visage({ high, eye, nose, mouth, jaw, … })` | the head beside the photograph at 1.6 mm, the cell of the cast; the head of a statue is an eighth of it, not more. A lid needs `lid: 0.0027` and more, the lower lip is fuller than one thinks | 20 min |
 | 8. Hair on the finished skull, from the hairline out | `combed`, `waveLock`, `snail`, `loop`, `ringlet`, `plait` | strands grow out of the forehead; no cap with an edge | |
 | 9. The sides and the back, where there is no photograph | **the laps of the photograph carried on past its outline**: the same `lines` go on as `{ t: degrees round the axis, y: height }` round the hip and over the back; only then new ones, or `fall({ t, y, n, seed })` for a curtain that hangs | a lap rises again towards the point where the cloth hangs; one that ends at the outline of the photograph, or turns down there, looks like a tongue. A bare plane between two laps gets one or two soft ridges. Never even flutes. Look from 80, 125, 180, 230, 265 and 310 degrees | 20 min |
-| 10. Cast, pack, wire | `export const CLOSED = true` (deep laps leave pinholes otherwise), `--cell=3.3`; `"folds": 1` in the recipe (normals and shade of the packed file are fitted to the dense cast, so planes stay clean and folds end sharply; and every groove, which thinning makes shallower, gets its darkness back), tight `fine` boxes round eyes and lips; the five steps of §11 | the packed folds as dark as the dense ones | cast 6 min, pack 10, wiring and tests 10 |
+| 10. Cast, pack, wire | `export const CLOSED = true` (deep laps leave pinholes otherwise), `--cell=3.3`; `"folds": 1` in the recipe (normals and shade of the packed file are fitted to the dense cast, so planes stay clean and folds end sharply; and every groove, which thinning makes shallower, gets its darkness back), `"crisp": 0.06`, `CLOSE` and `fine` boxes for eyes and lips; the five steps of §11 | the packed statue beside the cast, whole, face and folds: no wedge of dark at the end of a lap, no dents in a plane | cast 3 to 8 min, pack 4, wiring and tests 10 |
 
 Look at 4 mm while the lines are being drawn (`--parts=` one sheet: 10 to 20 seconds), at 1.6 mm for the head only, at the whole
 from eight sides before the cast. `lib/shell.js` makes any open mesh into clay with a thickness, if a cloth does not fit `mantle()`.
 The times are those of Justice, by an agent on a machine with ten others on it (load 30): the whole clay stood after an hour, some
 40 minutes went into corrections after the first cast had been looked at (sides, back, face), and she was cast and packed again.
-The packed file is the limit: at 60 000 triangles strands of hair under 6 mm and
-letters under 25 mm go soft, whatever the clay says. Give hair, hands and a hilt regions of their own.
+The packed file is the limit: at 60 000 triangles strands of hair under 5 mm and
+letters under 25 mm go soft, whatever the clay says. Give hair, hands and a hilt regions of their own. Hair combed back from a forehead is
+many low strands that start as points in the skin (17 of 8 mm for Justice): few thick ones look like fingers laid on it.
 
 ### 11.3 A sculpt from code: the chariot groups
 

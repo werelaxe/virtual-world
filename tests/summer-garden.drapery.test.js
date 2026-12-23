@@ -1,7 +1,10 @@
 // The parts a draped marble is made of (scripts/garden-statues/lib): the camera solver, the sheet with its laps and its
 // thickness, the gripping hand, the measured face, curls and flowers, and the fold shading of the packer.
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { V, M3, cone, ellipsoid, castRay } from '../scripts/horse-tamers/lib/sdf.js';
 import { match } from '../scripts/garden-statues/match.mjs';
@@ -10,6 +13,9 @@ import { shell } from '../scripts/garden-statues/lib/shell.js';
 import { wrap, net, mantle, fall } from '../scripts/garden-statues/lib/mantle.js';
 import { hold } from '../scripts/garden-statues/lib/anatomy.js';
 import { visage } from '../scripts/garden-statues/lib/visage.js';
+import { closer } from '../scripts/garden-statues/lib/cast.js';
+import { polygonise, refineVertices } from '../scripts/horse-tamers/lib/mesh.js';
+import { openSculpt } from '../src/world/landmark/sculptFormat.js';
 import { snail, loop, ringlet, plait, combed } from '../scripts/garden-statues/lib/hair.js';
 import { ringFlower, bud, anemone } from '../scripts/garden-statues/lib/flowers.js';
 
@@ -117,6 +123,29 @@ describe('hand, face, hair and flowers', () => {
     }
   });
 
+  it('the two lids meet in the corners of the eye without a step', () => {
+    const eye = { gap: 0.0342, w: 0.016, open: 0.0136, lid: 0.0034, fold: 0.0026 }, f = visage({ eye });
+    const front = (x, y) => 0.3 - castRay(f, [x, y, 0.3], [0, 0, -1], 0.4);
+    for (const u of [-1.2, -1.1, -1, 1, 1.1]) {
+      let most = 0;
+      for (let y = -0.001; y < 0.009; y += 0.0004) most = Math.max(most, Math.abs(front(eye.gap + u * eye.w, y + 0.0004) - front(eye.gap + u * eye.w, y)));
+      expect(most, `at ${u}`).toBeLessThan(0.0005);                        // over 0.4 mm of height; it was 0.9, which the lattice tears
+    }
+  });
+
+  it('closer() cuts a cast finer in a box: on the clay, without a crack, the rest untouched', async () => {
+    const ball = ellipsoid([0, 0, 0], [0.05, 0.05, 0.05]), m = polygonise(ball, { bounds: [-0.06, -0.06, -0.06, 0.06, 0.06, 0.06], cell: 0.006 });
+    const pool = { run: async (jobs, done) => jobs.forEach((job, i) => { const j = job(), nrm = new Float32Array(j.pos.length); refineVertices(ball, j.pos, j.grad, nrm, 0, j.pos.length / 3, j.opts); done({ pos: j.pos, nrm }, i); }) };
+    const fine = await closer(pool, m, 0.006, [{ box: [-0.02, -0.02, 0, 0.02, 0.02, 0.06], rounds: 2 }]), edges = new Map();
+    expect(fine.idx.length).toBeGreaterThan(m.idx.length * 1.5);
+    for (let i = 0; i < fine.idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = fine.idx[i + k], b = fine.idx[i + (k + 1) % 3]; edges.set(`${a},${b}`, (edges.get(`${a},${b}`) || 0) + 1); }
+    for (const [key, n] of edges) { expect(n).toBe(1); expect(edges.has(key.split(',').reverse().join(','))).toBe(true); }        // closed, every edge there and back
+    for (let v = 0; v < fine.pos.length; v += 3) {
+      const r = Math.hypot(fine.pos[v], fine.pos[v + 1], fine.pos[v + 2]);
+      expect(Math.abs(r - 0.05)).toBeLessThan(0.0004);
+    }
+  });
+
   it('curls and flowers stand where they are put', () => {
     const up = [0, 0, 1];
     alive(snail([0, 0, 0], up, 0.012), [0, 0, 0], 0.015);
@@ -131,5 +160,22 @@ describe('hand, face, hair and flowers', () => {
     for (let a = 0; a < 6.28; a += 0.02) deep = Math.max(deep, hair(Math.sin(a) * 0.09, 0, Math.cos(a) * 0.11));
     expect(deep).toBeGreaterThan(0.001);
     expect(deep).toBeLessThan(0.0045);
+  });
+});
+
+describe('the packer (scripts/pack-statue.mjs)', () => {
+  it('thins with "crisp" to the number asked for, the same bytes every time', async () => {
+    const root = fileURLToPath(new URL('..', import.meta.url)), dir = mkdtempSync(join(tmpdir(), 'pack-')), source = join(root, 'src/cities/spb/landmarks/summer-garden/sculpts/justice.mid.vws');
+    try {
+      writeFileSync(join(dir, 'x.sculpt.json'), JSON.stringify({ name: 'x', folds: 1, crisp: 0.06, regions: [{ name: 'head', box: [-0.1, 1.58, -0.2, 0.3, 1.95, 0.45], tris: { near: 1200 } }], levels: { near: 4000 } }));
+      const pack = () => { execFileSync(process.execPath, [join(root, 'scripts/pack-statue.mjs'), join(dir, 'x.sculpt.json'), `--source=${source}`, '--only=near']); return readFileSync(join(dir, 'x.near.vws')); };
+      const a = pack(), b = pack(), mesh = await openSculpt(a);
+      expect(a.equals(b)).toBe(true);
+      expect(mesh.triangles).toBeGreaterThan(3600);
+      expect(mesh.triangles).toBeLessThanOrEqual(4100);
+      for (let i = 0; i < mesh.nrm.length; i += 3) expect(Math.abs(Math.hypot(mesh.nrm[i], mesh.nrm[i + 1], mesh.nrm[i + 2]) - 1)).toBeLessThan(0.02);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

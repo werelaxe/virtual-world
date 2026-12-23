@@ -66,6 +66,11 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.6, axes: true }, // white paint: at 0.7 and an even wash the lions burned out to a flat cream
+  // the two lanterns at mid-span (landmark/pools.js)
+  lamps: sidesOf(PEDESTALS).map((s) => {
+    const a = frameOf(PEDESTALS[s.a], C), b = frameOf(PEDESTALS[s.b], C), step = PED.across / 2 - 0.3;
+    return { x: (a.x + b.x) / 2 + s.out[0] * step, y: DECK_MID + 2.6, z: (a.z + b.z) / 2 + s.out[1] * step, I: 60, R: 18 };
+  }),
   studio: { detail: [11.2, 2.6, -4.4, 5, 30, 8] },
 };
 

@@ -22,6 +22,11 @@ import * as sincerity from '../src/cities/spb/landmarks/summer-garden-statues-si
 import * as justice from '../src/cities/spb/landmarks/summer-garden-statues-justice.js';
 import * as truth from '../src/cities/spb/landmarks/summer-garden-statues-truth.js';
 import * as vertumnus from '../src/cities/spb/landmarks/summer-garden-statues-vertumnus.js';
+import * as alexanderColumn from '../src/cities/spb/landmarks/alexander-column.js';
+import * as bankBridge from '../src/cities/spb/landmarks/bank-bridge.js';
+import * as egyptianBridge from '../src/cities/spb/landmarks/egyptian-bridge.js';
+import * as lionBridge from '../src/cities/spb/landmarks/lion-bridge.js';
+import * as nicholasMonument from '../src/cities/spb/landmarks/nicholas-monument.js';
 import { makeGrid } from '../scripts/horse-tamers/lib/mesh.js';
 import { sampleBand, refineVertices } from '../scripts/horse-tamers/lib/mesh.js';
 import { castSplit } from '../scripts/garden-statues/lib/cast.js';
@@ -92,6 +97,24 @@ describe('the pools of light under the statues', () => {
     pools.dispose();
     pools.update(null, [], 0);
     expect(pools.lit.size).toBe(0);
+  });
+
+  it('lanterns of a model are lamps: at their glass, seen or not, without a pool', () => {
+    const pools = new FloodPools(), light = lamp();
+    const m = model({ meta: { flood: { color: '#FFE4C0' }, lamps: [{ x: 1, y: 3.9, z: 2, I: 75, R: 22 }] }, shown: null });
+    pools.update(light, [m], 1);
+    expect(light.live.size).toBe(1);
+    const [s] = light.live;
+    expect(s).toMatchObject({ raw: true, intensity: 75, radius: 22 });
+    expect(s.y).toBeCloseTo(4.05, 5);
+    for (const { meta } of [bankBridge, lionBridge, egyptianBridge, alexanderColumn, nicholasMonument]) {
+      expect(meta.lamps.length).toBe(meta.id === 'lion-bridge' ? 2 : 4);
+      for (const l of meta.lamps) {
+        expect(l.y).toBeGreaterThan(3);
+        expect(l.y).toBeLessThan(9);
+        expect(Math.hypot(l.x, l.z)).toBeLessThan(meta.radius);
+      }
+    }
   });
 
   it('every statue of the garden has one', () => {

@@ -19,6 +19,8 @@ import { drawFrom, drawRound, roll, column, under, all, lineThrough, relief, hol
 /** From the throat up the cells are half as wide (lib/cast.js). */
 export const CLOSED = true;
 export const FINE = 1.615;
+/** Both eyes and the lips are cast finer (lib/cast.js `closer`). */
+export const CLOSE = [{ box: [0.011, 1.776, 0.05, 0.113, 1.817, 0.25], rounds: 2 }, { box: [0.043, 1.704, 0.05, 0.099, 1.7395, 0.25], rounds: 2 }];
 export const BOUNDS = [-0.36, -0.01, -0.31, 0.42, 2.03, 0.29];
 const SLAB = 0.12;
 const MUSEUM = -16;      // the azimuth of the museum photograph, the main record of the drapery: (u, y) below are its axes

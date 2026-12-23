@@ -310,8 +310,8 @@ export function build(k, env) {
   if (east && !g.far) {
     // the space inside the wings, split by four cross wings into five glazed courtyards
     const glass = k.offsetPath(east.ring, true, -17);
-    const yG = H.cor + 1.75;
-    g.push().mat({ kind: K.glass, rgb: [58, 72, 80], pattern: k.PATTERN.seams, param: 120, aux: g.litAux(0) }).flood(0);
+    const yG = H.cor + 1.75; // (glazing over white halls: from the air a pale grey sheet, not a dark hole)
+    g.push().mat({ kind: K.glass, rgb: [116, 128, 134], pattern: k.PATTERN.seams, param: 120, aux: g.litAux(0) }).flood(0);
     g.face(glass.map((p) => [p[0], yG, p[1]]), { concave: true });
     g.mat(mat.roof);
     const [c, u, v, t0, t1] = axisOf(glass);

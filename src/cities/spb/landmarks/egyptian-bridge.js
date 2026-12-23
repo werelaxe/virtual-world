@@ -136,6 +136,8 @@ export const meta = {
     ...OSM_STATUES.map(([e, n]) => ({ x: n, z: e, r: 1.5, props: ['artwork'] })),
   ],
   flood: { color: '#FFE4C0', strength: 0.6, axes: true },
+  // the lanterns of the four obelisks, 0.95 m before them towards the roadway (landmark/pools.js)
+  lamps: obelisks().map((o) => ({ x: o.x + Math.sin(o.ry * RAD) * 0.95, y: o.y + OB.foot + 5.1, z: o.z + Math.cos(o.ry * RAD) * 0.95, I: 120, R: 27 })),
   studio: { detail: [42.1, 2.1, 18.4, 5, 70, 8] },
 };
 

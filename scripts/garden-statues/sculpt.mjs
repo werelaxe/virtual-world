@@ -11,6 +11,7 @@
  * A statue that exports `FINE` is cast in cells half as wide above that height (its head: lib/cast.js); --fine does it in a preview.
  *
  * A file holds a million vertices; a cloak that is hollow has an inside too and needs --cell=3.3. A cast that would not fit says so half way and names the cell.
+ * A statue that exports `CLOSE` (`[{ box, rounds }]`: its eyes, lips and the tip of the nose) has the cast cut finer there and laid on the clay again (`closer` in lib/cast.js).
  * A statue that exports `CLOSED = true` has the gaps of the sampled band closed (deep laps, lib/mantle.js, leave pinholes in the grooves otherwise).
  *
  * A statue module exports `build(params)` (the field; `params.parts` limits it to some parts), `BOUNDS` and `VIEWS`
@@ -23,7 +24,7 @@ import { gzipSync } from 'node:zlib';
 import { startPool } from '../horse-tamers/lib/pool.js';
 import { renderView } from '../horse-tamers/lib/raster.js';
 import { writePNG } from '../horse-tamers/lib/png.js';
-import { castSplit } from './lib/cast.js';
+import { castSplit, closer } from './lib/cast.js';
 import { encodeSculpt, openSculpt } from '../../src/world/landmark/sculptFormat.js';
 
 const args = {}, names = [];
@@ -41,6 +42,7 @@ if (args.from) {
   const bounds = args.box ? args.box.split(',').map(Number) : mod.BOUNDS, split = args.fine === true ? mod.FINE : args.fine ? Number(args.fine) : args.out ? mod.FINE : null;
   const job = { bounds, cell: Number(args.cell || (args.out ? (split ? 2.8 : 2.5) : 4)) / 1000, safety: Number(args.safety || (args.out ? 2 : 1.25)), aoRadii: args.out ? null : [0.004, 0.012, 0.035, 0.1], field: mod.CLOSED && !args.box ? mod.build(params) : null };
   mesh = crumbs(await (split ? castSplit(pool, { ...job, split, limit: args.out ? 1 << 20 : Infinity }) : pool.polygonise(job)));
+  if (args.out && mod.CLOSE) mesh = await closer(pool, mesh, split ? job.cell / 2 : job.cell, mod.CLOSE);
   await pool.close();
 }
 console.log(`${names[0]}: ${mesh.pos.length / 3} vertices, ${mesh.idx.length / 3} triangles, ${mesh.dropped || 0} holes, ${secs()}`);

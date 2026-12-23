@@ -27,6 +27,9 @@
  *   levels    { near, lite, mid, far }: triangles of each level (defaults below)
  *   folds     draped figures: normals and shade of near and lite are fitted to the dense surface, and the folds made darker by this
  *             much, for the depth that thinning takes out of them (0, none; draped marble 1; see `deepen`)
+ *   crisp     weight of the normals in the thinning of near and lite (0.003 when it is left out). At 0.05 the triangles go where the
+ *             surface turns and lie along an edge, not across it: with the same number of them an eyelid stays a line and a lap of
+ *             cloth keeps its lip, while a plane gets few. Regions and blocks are then thinned each in a frame of its own (`cutLocal`). For a clean, dense source; the noise of a rough one would be kept too
  *   bounce    share of the light the stone throws back into its folds (0.75, white marble; bronze 0.3)
  *   smooth    true: near and lite with even triangles and with normals fitted to the dense surface: for a group so large that
  *             its triangles are wider than its folds (a horse and rider), whose flanks would look like crumpled paper otherwise
@@ -451,7 +454,8 @@ const trisIn = (idx, mask) => {
 
 /** Thin the mesh to one level (see the head of the file, step 3). */
 function thin(m, level) {
-  const w = NORMAL_WEIGHT[level], corner = extremes(m, m.idx), n = corner.length;
+  const crisp = (level === 'near' || level === 'lite') && recipe.crisp > 0;
+  const w = crisp ? recipe.crisp : NORMAL_WEIGHT[level], corner = extremes(m, m.idx), n = corner.length;
   const even = recipe.smooth && (level === 'near' || level === 'lite') ? ['RegularizeLight'] : [];
   const cut = (idx, lock, target) =>
     simplifier.simplifyWithAttributes(idx, m.pos, 3, m.nrm, 3, [w, w, w], lock, Math.max(0, Math.min(idx.length, Math.round(target) * 3)), 1, even)[0];
@@ -465,7 +469,7 @@ function thin(m, level) {
   regions.forEach((r, i) => regions.slice(0, i).forEach((q) => q.mask.forEach((v, k) => v && (r.mask[k] = 0))));
   // a level that is thinned a lot goes down in rounds, regions and the rest in turn: the border between them is locked
   // in every pass, and in one step it would be left as a lace of tiny triangles
-  const rounds = Math.max(1, Math.round(Math.log2(idx.length / 3 / levels[level] / 2)));
+  const rounds = Math.max(1, Math.round(Math.log2(idx.length / 3 / levels[level] / 2))) + (crisp ? 1 : 0);
   // the rest has a share of its own in every round: measured against the whole, regions that start much too dense would
   // squeeze it to a few hundred triangles before they are thin themselves
   const any = Uint8Array.from({ length: n }, (_, i) => (regions.some((r) => r.mask[i]) ? 1 : 0));
@@ -475,13 +479,65 @@ function thin(m, level) {
     const kept = corner.slice();
     for (const r of regions) {
       const had = trisIn(idx, r.mask);
-      idx = cut(idx, Uint8Array.from({ length: n }, (_, i) => (r.mask[i] && !corner[i] ? 0 : 1)), idx.length / 3 - had + part(had, r.want));
+      if (crisp) idx = cutLocal(m, idx, (v) => r.mask[v] && !corner[v], had - part(had, r.want), w);
+      else idx = cut(idx, Uint8Array.from({ length: n }, (_, i) => (r.mask[i] && !corner[i] ? 0 : 1)), idx.length / 3 - had + part(had, r.want));
       for (let i = 0; i < n; i++) if (r.mask[i]) kept[i] = 1;
     }
     const dense = trisIn(idx, any);
-    idx = cut(idx, kept, k === rounds ? levels[level] : dense + part(idx.length / 3 - dense, rest));
+    const next = cut(idx, kept, k === rounds ? levels[level] : dense + part(idx.length / 3 - dense, rest));
+    idx = crisp ? cutBlocks(m, idx, next, kept, k, w) : next;
   }
   return { idx, note: regions.map((r) => `${r.name} ${trisIn(idx, r.mask)}`).concat(regions.length ? `the rest ${idx.length / 3 - trisIn(idx, any)}` : []).join(', ') };
+}
+
+/**
+ * Take `less` triangles out of the part of the mesh whose vertices are `free`, in a frame of its own. The simplifier reckons with 32-bit
+ * numbers on a mesh scaled to one unit: over a whole statue all it knows of differences below half a millimetre is noise, and an eyelid
+ * comes out frayed however many triangles it gets. Cut out and scaled up the same lid stays a line.
+ */
+function cutLocal(m, idx, free, less, w) {
+  const mine = [], others = [], map = new Map(), pos = [], nrm = [], lock = [];
+  for (let i = 0; i < idx.length; i += 3) (free(idx[i]) || free(idx[i + 1]) || free(idx[i + 2]) ? mine : others).push(idx[i], idx[i + 1], idx[i + 2]);
+  if (!(less >= 1) || !mine.length) return idx;
+  const back = [], sub = Uint32Array.from(mine, (v) => {
+    if (!map.has(v)) {
+      map.set(v, back.length);
+      back.push(v);
+      for (let k = 0; k < 3; k++) {
+        pos.push(m.pos[v * 3 + k]);
+        nrm.push(m.nrm[v * 3 + k]);
+      }
+      lock.push(free(v) ? 0 : 1);
+    }
+    return map.get(v);
+  });
+  const P = Float32Array.from(pos), own = w * simplifier.getScale(m.pos, 3) / simplifier.getScale(P, 3); // the weight goes by the size of the mesh
+  const target = Math.max(0, Math.round(sub.length / 3 - less)) * 3;
+  const small = simplifier.simplifyWithAttributes(sub, P, 3, Float32Array.from(nrm), 3, [own, own, own], Uint8Array.from(lock), target, 1)[0];
+  const o = new Uint32Array(others.length + small.length);
+  o.set(others);
+  small.forEach((v, i) => (o[others.length + i] = back[v]));
+  return o;
+}
+
+/**
+ * The same for all that lies in no region, in blocks of 0.32 m. `next` is the plain result over the whole: it says how many triangles each
+ * block gives up. The borders of the blocks stay as they are, so every round has them in another place.
+ */
+function cutBlocks(m, idx, next, kept, round, w) {
+  const SIDE = 0.32, shift = (round * 0.38196601 * SIDE) % SIDE;
+  const block = (x, y, z) => ((Math.floor((x + shift) / SIDE) + 512) * 1024 + (Math.floor((y + shift) / SIDE) + 512)) * 1024 + Math.floor((z + shift) / SIDE) + 512;
+  const of = Float64Array.from({ length: m.pos.length / 3 }, (_, v) => block(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2])), less = new Map();
+  const count = (list, sign) => {
+    for (let i = 0; i < list.length; i += 3) {
+      const mid = [0, 1, 2].map((k) => (m.pos[list[i] * 3 + k] + m.pos[list[i + 1] * 3 + k] + m.pos[list[i + 2] * 3 + k]) / 3), b = block(...mid);
+      less.set(b, (less.get(b) || 0) + sign);
+    }
+  };
+  count(idx, 1);
+  count(next, -1);
+  for (const [b, number] of [...less].sort((p, q) => p[0] - q[0])) idx = cutLocal(m, idx, (v) => of[v] === b && !kept[v], number, w);
+  return idx;
 }
 
 /**
@@ -791,13 +847,14 @@ if (mesh.idx.length / 3 > DENSE) {
   // more than anybody sees at arm's length: down to what the rays can go through in minutes
   const as = fine.length ? Uint8Array.from({ length: mesh.pos.length / 3 }) : null; // what stays as it was cast
   for (const r of fine) inside(mesh, r.box).forEach((v, i) => v && (as[i] = 1));
-  mesh.idx = simplifier.simplifyWithAttributes(mesh.idx, mesh.pos, 3, mesh.nrm, 3, [0.001, 0.001, 0.001], as, DENSE * 3, 1)[0];
+  const less = simplifier.simplifyWithAttributes(mesh.idx, mesh.pos, 3, mesh.nrm, 3, [0.001, 0.001, 0.001], as, DENSE * 3, 1)[0];
+  mesh.idx = recipe.crisp > 0 ? cutBlocks(mesh, mesh.idx, less, as || new Uint8Array(mesh.pos.length / 3), 0, recipe.crisp) : less;
   const { pos, nrm, idx } = arrange({ ...mesh, cav: new Float32Array(mesh.pos.length / 3) }, mesh.idx);
   mesh = { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), idx };
   console.log(`thinned to ${idx.length / 3} triangles`);
 }
 
-const stamp = Buffer.from(createHash('sha256').update(`${sha} ${recipe.floor ?? 0.32} ${JSON.stringify(recipe.fit || 0)} 3${fine.length ? JSON.stringify(fine.map((r) => r.box)) : ''}`).digest('hex'));
+const stamp = Buffer.from(createHash('sha256').update(`${sha} ${recipe.floor ?? 0.32} ${JSON.stringify(recipe.fit || 0)} 3${fine.length ? JSON.stringify(fine.map((r) => r.box)) : ''}${recipe.crisp > 0 ? ` crisp ${recipe.crisp}` : ''}`).digest('hex'));
 let sky, seen;
 if (typeof args.cache === 'string' && existsSync(args.cache) && readFileSync(args.cache).subarray(0, 64).equals(stamp)) {
   const kept = readFileSync(args.cache).subarray(64), n = kept.length / 2;

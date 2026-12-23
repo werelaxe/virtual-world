@@ -93,8 +93,11 @@ export function visage(o = {}) {
     const ball = 0.0098 * Math.sqrt(q), a = smoothstep(-0.0012, 0.0015, dy - top), b = smoothstep(-0.0013, 0.0019, low - dy);
     // the edge of the lid is its thickest, above it a fold
     const crest = eye.lid * (1 + 0.35 * Math.exp(-(((dy - top - 0.0014) / 0.0014) ** 2))), fold = eye.fold * Math.exp(-(((dy - top - 0.0052) / 0.0016) ** 2)) * Math.sqrt(l);
-    let z = zc - 0.0098 + ball - slope * dx + a * crest - fold + b * eye.lid * 0.75;
-    z -= 0.0016 * (bump((u - 1.03) / 0.2, dy / 0.0032) + bump((u + 1.03) / 0.2, (dy + 0.0004) / 0.003));   // both corners
+    // towards both corners the two lids become one: left at their own thickness they meet in a step of two millimetres, which the lattice tears;
+    // beside the nose they thin out into the hollow of the socket; and the whole patch sinks away before it ends, or its rim would be a jump
+    const meet = smoothstep(0.7, 1.02, Math.abs(u)), rim = smoothstep(0.03, 0.3, q), thin = 1 - 0.72 * smoothstep(-0.5, -1.02, u);
+    let z = zc - 0.0098 + ball - slope * Math.max(dx, -eye.w) + rim * (a * mix(crest, eye.lid * 0.85, meet) - fold + b * eye.lid * mix(0.75, 0.85, meet)) * thin - 0.007 * (1 - rim);
+    z -= 0.0016 * (bump((u - 1.0) / 0.24, dy / 0.0036) + bump((u + 1.02) / 0.26, (dy + 0.0005) / 0.0036));   // both corners
     if (eye.pupil) z -= eye.pupil * bump((dx - 0.0006) / 0.0032, (dy - 0.0008) / 0.0034) + eye.pupil * 0.35 * Math.exp(-(((Math.hypot(dx, dy - 0.0008) - 0.0056) / 0.0007) ** 2));
     return z;
   };

@@ -18,6 +18,8 @@ export const GARDEN2 = photo({ eye: [0.076, 0.645, 2.985], yaw: 1.26, pitch: -5.
 
 export const CLOSED = true;
 export const FINE = 1.5;
+/** The tip of the nose, both eyes and the lips are cast finer (lib/cast.js `closer`). */
+export const CLOSE = [{ box: [0.08, 1.668, 0.17, 0.165, 1.695, 0.27] }, { box: [0.07, 1.698, 0.15, 0.18, 1.7375, 0.26], rounds: 2 }, { box: [0.092, 1.636, 0.15, 0.149, 1.67, 0.26], rounds: 2 }];
 export const BOUNDS = [-0.42, -0.01, -0.3, 0.42, 1.93, 0.42];
 const EDGE = 0.066;
 
@@ -267,7 +269,10 @@ function hair() {
   const parts = [], lay = (list, w, o) => parts.push([waveLock(px(list, w), out, o), 0.0022]);
   // over the forehead the hair rises from the hairline in a soft roll of waves and runs back to the foot of the knot
   const on = (az, el, l) => { const a = az * Math.PI / 180, e = el * Math.PI / 180, d = [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)], t = castRay(full, V.mad(c, d, 0.3), V.mul(d, -1), 0.3); return V.mad(c, d, 0.3 - t + l); };
-  for (let i = -5; i <= 5; i++) { const a = i * 11.5 + 2 * Math.sin(i * 2.3), e = 21 - 0.16 * i * i + 1.2 * Math.sin(i * 3.7), w = 0.0112 * (1 + 0.14 * Math.sin(i * 4.1)), sw = i < 0 ? -1 : 1; parts.push([waveLock([[...on(a, e, -0.0125), w * 0.9], [...on(a + 2 * sw, e + 8, -0.0045), w * 1.1], [...on(a + 5 * sw, e + 18, -0.0005), w * 1.1], [...on(a * 0.95 + 3 * sw, e + 30, -0.0005), w], [...on(a * 0.75, e + 44, -0.002), w * 0.75]], out, { strands: 3, wind: 0.7, wave: 0.34, waves: 1.5, phase: i * 1.7 }), 0.005]); }
+  for (let i = -8; i <= 8; i++) {
+    const a = i * 7.6 + 1.3 * Math.sin(i * 2.3), e = 24 - 0.105 * i * i + 1.1 * Math.sin(i * 3.7), w = 0.0086 * (1 + 0.16 * Math.sin(i * 4.1)), sw = Math.tanh(i / 2);
+    parts.push([waveLock([[...on(a - 1.2 * sw, e - 1.5, -0.0085), w * 0.3], [...on(a, e + 4, -0.0062), w * 0.85], [...on(a + 1.5 * sw, e + 11, -0.0036), w * 1.1], [...on(a + 2.2 * sw, e + 20, -0.002), w * 1.05], [...on(a * 0.94 + sw, e + 31, -0.0018), w * 0.9], [...on(a * 0.78, e + 44, -0.003), w * 0.7]], out, { strands: 2, wind: 0.3, wave: 0.2, waves: 1.4, phase: i * 1.7 }), 0.003]);
+  }
   // her right side: strands from the temple that swell out, turn down and run back over the ear
   parts.push([ellipsoid([-0.082, 0.034, -0.014], [0.028, 0.052, 0.046]), 0.01], [ellipsoid([-0.072, 0.046, 0.016], [0.012, 0.032, 0.03]), 0.008], [ellipsoid([-0.071, -0.036, -0.045], [0.021, 0.036, 0.03]), 0.01]);
   lay([[394, 93, 0.05, 0.36], [380, 97, 0.026], [368, 105, 0.004, 1.15], [360, 119, -0.012, 1.2], [359, 135, -0.018, 1.2], [364, 149, -0.02, 1], [373, 158, -0.018, 0.7]], 0.0125, { strands: 3, wind: 0.8, wave: 0.3, waves: 1.6 });
