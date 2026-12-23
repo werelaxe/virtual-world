@@ -100,7 +100,7 @@ export function build(k, env) {
   cross(g, F, Q);
 
   /* the reliefs */
-  g.mat(Q.bronze).flood(1.15);
+  g.mat(Q.bronze).flood(0.55);
   F.sync();
   for (const s of [-1, 1]) {
     const x0 = upper(Y1)[0], lean = Math.atan2(upper(Y1)[0] - upper(Y2)[0], Y2 - Y1);
@@ -113,7 +113,7 @@ export function build(k, env) {
   if (near) prayer(g, k, Q);
 
   /* the statue */
-  g.mat(Q.bronze).flood(1.3);
+  g.mat(Q.bronze).flood(0.65);
   g.push().at(0, TOP, 0.12).scale(1.12);
   nevsky(g);
   g.pop();

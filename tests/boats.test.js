@@ -438,6 +438,36 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     expect(bad).toBe(0);
   }, 120000);
 
+  it('holds the hydrofoil to the city speed and lets it rise on its foils below Blagoveshchensky Bridge', () => {
+    const s = sim(4);
+    const q = query(59.9385, 30.2985, { hours: 13.49, radius: 1500 });
+    let city = 0;
+    let open = 0;
+    let rise = 0;
+    let sunk = 0;
+    for (let k = 0; k < 3600; k++) {
+      s.update(0.2, q);
+      q.warm = false;
+      q.hours = 13.49 + (k * 0.2) / 3600;
+      for (const b of s.boats) {
+        if (b.t.id !== 'meteor' || b.link || b.r.id !== 'meteor') continue;
+        const c = b.lane.crossings.find((o) => o.name === 'Благовещенский мост');
+        if (b.s < c.s1) {
+          city = Math.max(city, b.v);
+          sunk = Math.max(sunk, b.lift);
+        } else {
+          open = Math.max(open, b.v);
+          rise = Math.max(rise, b.lift);
+        }
+      }
+    }
+    expect(city).toBeGreaterThan(5.5);
+    expect(city).toBeLessThan(6.95); // 20-25 km/h
+    expect(sunk).toBeLessThan(0.05);
+    expect(open).toBeGreaterThan(14);
+    expect(rise).toBeCloseTo(TYPES.meteor.foils, 1);
+  }, 120000);
+
   it('brings a boat to the player, takes him round and puts him ashore', () => {
     const s = sim(9);
     const l = plan.landings.find((o) => /Мойка, 12/.test(o.label)) || plan.landings[0];

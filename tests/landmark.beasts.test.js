@@ -11,8 +11,11 @@ import * as southWest from '../src/world/landmark/ext/south-west/beasts.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { openSculpt } from '../src/world/landmark/sculptFormat.js';
+import { setReplaced, stripTile } from '../src/world/landmark/replace.js';
 import { KEYS } from '../src/cities/spb/landmarks/beasts/keys.js';
+import { mix } from '../src/world/landmark/kit/beast/mesh.js';
 import { reliefBand, xumizuo } from '../src/world/landmark/kit/beast/plinth.js';
 import { Clay } from '../scripts/beasts/clay.js';
 import { RECIPES } from '../scripts/beasts/recipes.js';
@@ -368,6 +371,32 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
     }
   });
 
+  it('the far level is the silhouette of the beast, not a tent over it', async () => {
+    // the reach in x and z of the section at the height `y`
+    const cut = (m, y) => {
+      const b = [Infinity, -Infinity, Infinity, -Infinity];
+      for (let t = 0; t < m.idx.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const p = m.idx[t + k] * 3, q = m.idx[t + ((k + 1) % 3)] * 3, yp = m.pos[p + 1], yq = m.pos[q + 1];
+          if (yp < y === yq < y) continue;
+          const f = (y - yp) / (yq - yp), x = mix(m.pos[p], m.pos[q], f), z = mix(m.pos[p + 2], m.pos[q + 2], f);
+          b[0] = Math.min(b[0], x);
+          b[1] = Math.max(b[1], x);
+          b[2] = Math.min(b[2], z);
+          b[3] = Math.max(b[3], z);
+        }
+      }
+      return b;
+    };
+    for (const name in KEYS) {
+      const near = await open(name, 'near'), far = await open(name, 'far'), h = near.bounds[4];
+      for (const q of [0.1, 0.3, 0.5]) {
+        const a = cut(near, q * h), b = cut(far, q * h);
+        for (let i = 0; i < 4; i++) expect(Math.abs(a[i] - b[i]) / h, `${name} at ${q} of its height`).toBeLessThan(0.15);
+      }
+    }
+  });
+
   it('there is no file without a recipe', () => {
     const names = recipes.map((r) => r.name);
     for (const f of readdirSync(DIR)) if (f !== 'keys.js') expect(names, f).toContain(f.split('.')[0]);
@@ -504,6 +533,46 @@ describe('beast models', () => {
       expect(m.meta.replaces).toEqual([]);
       expect(typeof m.collision).toBe('function');
       expect(m.meta.clear.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('the landing with the sphinxes draws the two mapped parapets itself, and leaves the embankment wall', async () => {
+    const { meta, collision } = await import('../src/cities/spb/landmarks/sphinxes.js');
+    const T = 250, a = (meta.facing * Math.PI) / 180, zdir = [Math.sin(a), Math.cos(a)], xdir = [-zdir[1], zdir[0]];
+    const planar = (x, z) => ({ e: meta.at.e + x * xdir[0] + z * zdir[0], n: meta.at.n + x * xdir[1] + z * zdir[1] });
+    const near = [];
+    for (let i = -7; i <= -5; i++) {
+      for (let j = -2; j <= 0; j++) {
+        const file = fileURLToPath(new URL(`../public/data/spb/chunks/${Math.floor(i / 4)}_${Math.floor(j / 4)}.vwz`, import.meta.url));
+        const raw = readFileSync(file);
+        const tile = JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString('utf8')).tiles[`${i}_${j}`];
+        for (const b of (tile && tile.barriers) || []) {
+          const pts = [];
+          for (let q = 0; q < b.pl.length; q += 2) pts.push({ e: i * T + b.pl[q] / 100, n: j * T + b.pl[q + 1] / 100 });
+          if (pts.some((p) => Math.hypot(p.e - meta.at.e, p.n - meta.at.n) < 26)) near.push({ k: b.k, pts, key: `${i}_${j}`, b });
+        }
+      }
+    }
+    // (`wt`: the wall of the embankment itself)
+    const walls = near.filter((b) => b.k === 'retaining_wall' && !b.b.wt);
+    expect(walls.length).toBe(2);
+    expect(near.length).toBeGreaterThan(2);
+    setReplaced({ replaced: [], zones: meta.clear.map((z) => ({ ...planar(z.x, z.z), r: z.r, props: z.props, barriers: !!z.barriers })), tileSize: T });
+    try {
+      for (const w of near) {
+        const tile = stripTile({ barriers: [w.b] }, w.key);
+        expect(tile.barriers.length, `${w.k}`).toBe(walls.includes(w) ? 0 : 1);
+      }
+    } finally {
+      setReplaced(null);
+    }
+    // what was taken away stands again as a solid parapet: every point of the mapped lines is within 0.7 m of a box
+    const boxes = [];
+    collision({ box: (b) => boxes.push(b) });
+    for (const p of walls.flatMap((w) => w.pts)) {
+      const de = p.e - meta.at.e, dn = p.n - meta.at.n, x = de * xdir[0] + dn * xdir[1], z = de * zdir[0] + dn * zdir[1];
+      const d = Math.min(...boxes.map((b) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2))));
+      expect(d, `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeLessThan(0.7);
     }
   });
 

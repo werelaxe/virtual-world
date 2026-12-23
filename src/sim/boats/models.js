@@ -170,6 +170,17 @@ function fontanka(g, t, lod, rng) {
   // the saloon: raked windscreen of three panes, big side windows, a low white roof with hatches
   house(g, lod, { plan: [[1.12, -8.55, 0.62], [1.86, -7.75, 0.5], [2.13, -6.7, 0.12], [2.13, -0.35, 0]], y0: 0.42, ys: 1.06, yh: 1.8, yr: 1.88, yc: 2.05, lean: 0.05, pane: 1.28, pillar: 0.07, see: true, over: 0.05, fascia: 0.06, blind: 'b' });
   let n = saloon(g, lod, rng, 1, { y: 0.2, z0: -6.7, z1: -1.1, step: 0.92, w: 2.0, aisle: 0.7, ceil: 1.82 });
+  // its after wall, a metre from those on the first bench: a glazed door on either side of the wheelhouse
+  if (lod < 2) for (const s of [-1, 1]) {
+    g.set(0xc9ccca, CODE.METAL);
+    g.box(s * 1.5 - 0.36, 0.44, -0.36, s * 1.5 + 0.36, 1.76, -0.325, 'f');
+    g.set(0xf4f3ee, CODE.PLAIN);
+    g.box(s * 1.5 - 0.325, 0.47, -0.34, s * 1.5 + 0.325, 1.73, -0.31, 'f');
+    g.set(0x1a2228, CODE.GLASS);
+    g.box(s * 1.5 - 0.24, 1.0, -0.33, s * 1.5 + 0.24, 1.64, -0.3, 'f');
+    g.set(0x9ea3a4, CODE.METAL);
+    g.box(s * 1.24 - 0.02, 0.82, -0.32, s * 1.24 + 0.02, 0.96, -0.27, 'f');
+  }
   if (lod === 0) {
     for (const z of [-5.6, -3.6, -1.6]) {
       g.set(0x26323c, CODE.GLASS);
@@ -720,7 +731,7 @@ function meteor(g, t, lod) {
     }
   }
   flag(g, lod, 0, fb + 0.05, L / 2 - 0.4, 0.7, 1.7);
-  if (lod < 2) names(g, hl, -11.8, 4.4, 1.02, 1.4, lod);
+  if (lod < 2) names(g, hl, -11.8, 4.2, 0.78, 1.14, lod);
   navLights(g, lod, 1.36, fb + 2.5, -4.8, [fb + 1.7, L / 2 - 0.4], [t.height - 0.05, -3.0]);
   return { deck: fb };
 }

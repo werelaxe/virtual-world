@@ -22,21 +22,26 @@ LEGS.lieEmpire = LEGS.lie;
 TAIL.lieEmpire = TAIL.lie;
 CROWN.lieEmpire = 1.05;
 
+// The pair of Amenhotep III, measured: two photographs of the quay were fitted together through the corners of the slab
+// (5.24 m long, 4.5 m to the top of the crown) and points that stand on both sides of the figure; the points agree within 3 px.
+// The eyes stand at 0.71 u, the chin at 0.56, the corners of the head-cloth at (0.28, 0.54, 0.275), the ends of the
+// lappets at (0.09 to 0.19, 0.28, 0.42), the hips at 0.41, the edge of the slab at 0.29.
 TRUNK.liePharaoh = {
   st: [
-    [0.2, -0.8, 0.04, 0.04, 0.04], [0.23, -0.74, 0.16, 0.13, 0.15], [0.27, -0.58, 0.23, 0.17, 0.22], [0.28, -0.33, 0.2, 0.135, 0.21],
-    [0.285, -0.08, 0.21, 0.14, 0.23], [0.3, 0.12, 0.235, 0.17, 0.26], [0.34, 0.24, 0.255, 0.18, 0.24], [0.43, 0.285, 0.24, 0.16, 0.185],
-    [0.51, 0.295, 0.16, 0.13, 0.135], [0.59, 0.295, 0.11, 0.11, 0.1], [0.75, 0.3, 0.112, 0.11, 0.1],
+    [0.2, -0.86, 0.04, 0.04, 0.04], [0.215, -0.8, 0.15, 0.12, 0.14], [0.245, -0.64, 0.21, 0.155, 0.2], [0.265, -0.35, 0.195, 0.14, 0.2],
+    [0.275, -0.1, 0.205, 0.145, 0.22], [0.285, 0.06, 0.225, 0.17, 0.24], [0.325, 0.14, 0.235, 0.165, 0.23], [0.42, 0.19, 0.22, 0.14, 0.145],
+    [0.5, 0.23, 0.15, 0.12, 0.115], [0.57, 0.25, 0.105, 0.1, 0.1], [0.7, 0.28, 0.11, 0.1, 0.1],
   ],
   head: [0.5, 0.87], pitch: 0,
 };
 LEGS.liePharaoh = {
-  F: [[0.13, 0.42, 0.2], [0.21, 0.32, 0.42], [0.215, 0.12, 0.28], [0.195, 0.1, 0.64], [0.19, 0.1, 0.76]],
-  H: LEGS.lie.H,
+  F: [[0.13, 0.38, 0.16], [0.18, 0.3, 0.34], [0.18, 0.115, 0.22], [0.17, 0.085, 0.56], [0.17, 0.08, 0.66]],
+  H: [[0.15, 0.232, -0.67], [0.195, 0.205, -0.31], [0.19, 0.09, -0.64], [0.195, 0.065, -0.42]],
 };
-TAIL.liePharaoh = TAIL.lie;
+TAIL.liePharaoh = [[0, 0.2, -0.83], [0.1, 0.09, -0.9], [0.2, 0.05, -0.875], [0.262, 0.05, -0.74], [0.27, 0.07, -0.58], [0.262, 0.16, -0.5], [0.24, 0.25, -0.5]];
 CROWN.liePharaoh = 1.05;
 
+const smooth01 = (t) => Math.max(0, Math.min(1, t));
 const mixv = (a, b, t) => [0, 1, 2].map((i) => mix(a[i], b[i], t));
 
 const P = (u) => (x, y, z) => [x * u, y * u, z * u];
@@ -148,75 +153,102 @@ export function empireGold(C, B) {
   return { u };
 }
 
-/** The nemes, the crowns, the uraeus and the broken beard of Amenhotep III. */
+/**
+ * The nemes, the crowns, the uraeus and the broken beard of Amenhotep III. The head-cloth is what makes the outline: a
+ * high smooth cap from the brow into the crown; behind the ears a flat sheet that widens in one straight line from the
+ * crown to two corners, cut across by fine pleats; from the corners the cloth sweeps in and falls on the breast in two
+ * broad lappets.
+ */
 export function pharaohDress(C, S, H) {
-  const u = S.u, p = P(u), h = headAt(H), hs = H.hs, ax = [mv(H.R, [1, 0, 0]), mv(H.R, [0, 1, 0]), mv(H.R, [0, 0, 1])];
+  const u = S.u, p = P(u), h = headAt(H), hs = H.hs;
   const back = [-1, 0, 0];
-  // the shoulders stand high, up to the corners of the head-cloth
-  for (const s of [-1, 1]) C.ell(p(s * 0.165, 0.41, 0.18), [0.115 * u, 0.14 * u, 0.17 * u], { k: 0.07 * u });
-  // the smooth cap with its band over the brow
-  C.ell(h(0, 0.42, -0.24), [1.06 * hs, 0.98 * hs, 1.24 * hs], { ax, k: 0.003 * u });
-  // the wings: from the temples out to the shoulders, pleated across, their lower corners standing free
-  C.chain([p(0, 0.99, 0.245), p(0, 0.89, 0.22), p(0, 0.79, 0.205), p(0, 0.69, 0.2), p(0, 0.59, 0.205), p(0, 0.51, 0.21)], [[0, 0.155 * u, 0.12 * u, 0.055 * u], [1, 0.19 * u, 0.12 * u, 0.045 * u], [2, 0.222 * u, 0.12 * u, 0.045 * u], [3, 0.254 * u, 0.12 * u, 0.045 * u], [4, 0.288 * u, 0.11 * u, 0.045 * u], [4.12, 0.28 * u, 0.1 * u, 0.045 * u], [5, 0.17 * u, 0.06 * u, 0.04 * u]], { x: back, n: 8, k: 0.004 * u, cap: 0.12 });
-  // their front: a flat sheet on either side of the face, from the temple behind the ear out to the corner
-  const front = (t) => ({ x: mix(0.158, 0.218, t), w: mix(0.034, 0.08, t ** 0.85), z: 0.262 + 0.05 * t * t, y: mix(1.0, 0.59, t) });
-  for (const s of [-1, 1]) {
-    const at = [0, 0.25, 0.5, 0.75, 1].map(front);
-    C.chain(at.map((q) => p(s * q.x, q.y, q.z)), at.map((q, i) => [i, q.w * u, (0.05 + 0.03 * (i / 4)) * u, 0.03 * u]), { x: back, n: 4, k: 0.02 * u, cap: 0.12 });
-  }
-  // the pleats: furrows across the wings, in front and behind
-  const rows = 19;
+  // the shoulders: round, high and close under the corners of the cloth; the breast before them
+  for (const s of [-1, 1]) C.ell(p(s * 0.165, 0.365, 0.19), [0.112 * u, 0.14 * u, 0.175 * u], { k: 0.06 * u });
+  C.ell(p(0, 0.255, 0.23), [0.2 * u, 0.16 * u, 0.2 * u], { k: 0.06 * u });
+  C.ell(p(0, 0.14, 0.29), [0.185 * u, 0.2 * u, 0.17 * u], { k: 0.07 * u });
+  // the rump: one broad mass over both hips
+  C.ell(p(0, 0.265, -0.63), [0.21 * u, 0.137 * u, 0.19 * u], { k: 0.07 * u });
+  // the cap
+  C.ell(p(0, 0.812, 0.278), [0.15 * u, 0.16 * u, 0.196 * u], { k: 0.04 * u });
+  // the sheet behind the ears. `edge(y)`: its half width; its front stands in the plane z = 0.285
+  const edge = (y) => mix(0.283, 0.16, smooth01((y - 0.538) / (0.885 - 0.538)));
+  C.chain([p(0, 0.885, 0.25), p(0, 0.538, 0.25)], [[0, edge(0.885) * u, 0.05 * u, 0.034 * u], [1, edge(0.538) * u, 0.05 * u, 0.034 * u]], { x: back, n: 1, k: 0.004 * u, cap: 0.05 });
+  // the cloth behind it, gathered to the queue
+  C.chain([p(0, 0.89, 0.245), p(0, 0.81, 0.215), p(0, 0.68, 0.2), p(0, 0.56, 0.17), p(0, 0.47, 0.1)], [[0, 0.136 * u, 0.105 * u, 0.09 * u], [1, 0.152 * u, 0.125 * u, 0.07 * u], [2, 0.158 * u, 0.115 * u, 0.06 * u], [3, 0.14 * u, 0.085 * u, 0.06 * u], [4, 0.09 * u, 0.05 * u, 0.05 * u]], { x: back, n: 6, k: 0.02 * u, cap: 0.2 });
+  // the pleats: fine furrows straight across the sheet, in front and behind
+  const rows = 24;
   for (let i = 0; i < rows; i++) {
-    const t = i / (rows - 1), y = mix(0.97, 0.605, t), w = mix(0.164, 0.284, t), zc = mix(0.242, 0.2, Math.min(1, t * 1.75));
+    const y = mix(0.862, 0.552, i / (rows - 1)), w = edge(y);
     for (const s of [-1, 1]) {
-      const f = front((1 - y) / 0.41);
-      const a = [...[-0.75, 0, 0.6, 0.86, 1].map((q) => [f.x + f.w * q, f.z + 0.026 * Math.sqrt(1 - q * q)]), [f.x + f.w * 0.94, f.z - 0.025]];
-      const b = [0, w * 0.4, w * 0.75, w * 0.93, w].map((x) => [x, zc - 0.118 * Math.sqrt(Math.max(0.02, 1 - (x / w) ** 2))]);
-      for (const line of [a, b]) C.crease(line.map((q) => p(s * q[0], y, q[1])), [0.02 * u, 0.0052 * u, 0.02 * u], -0.0036 * u);
+      const front = [0.52, 0.68, 0.84, 0.97].map((q) => p(s * w * q, y, 0.25 + 0.034 * Math.sqrt(1 - q * q)));
+      const behind = [0.3, 0.55, 0.8, 0.97].map((q) => p(s * w * q, y, 0.25 - 0.05 * Math.sqrt(1 - q * q) - 0.09 * Math.max(0, 0.75 - q)));
+      for (const line of [front, behind]) C.crease(line, [0.02 * u, 0.0044 * u, 0.02 * u], -0.0026 * u);
     }
   }
   C.table = null;
   const run = [];
   for (const s of [-1, 1]) {
-    // broad and smooth, narrowing from the corner of the wing to a square end
-    const pts = [[0.192, 0.615, 0.35], [0.184, 0.55, 0.4], [0.168, 0.47, 0.46], [0.152, 0.38, 0.49], [0.143, 0.285, 0.51]].map((q) => p(s * q[0], q[1], q[2]));
-    run.push(ribbon(C, pts, [[0, 0.07 * u, 0.012 * u], [1, 0.077 * u, 0.015 * u], [2, 0.074 * u, 0.015 * u], [4, 0.06 * u, 0.014 * u]], 0.004 * u, { cap: 0.1, n: 8 }, u));
+    // under the last pleat the same cloth goes on smooth: as wide as the sheet at the corners, then the edge sweeps in and
+    // the lappet falls on the breast to a square end
+    // (few and long pieces: a wide flat strip cut short swells at every joint)
+    const lay = [[0.158, 0.455, 0.37], [0.143, 0.35, 0.43], [0.139, 0.283, 0.46]].map((q) => {
+      const a = C.onto(p(s * q[0], q[1], q[2]), u);
+      return { p: madd(a.p, a.n, 0.005 * u), n: a.n };
+    });
+    const q = [{ p: p(s * 0.189, 0.556, 0.265), n: norm([s * 0.1, 0.3, 0.95]) }, ...lay];
+    const X = q.map((a, i) => norm(cross(a.n, sub(q[Math.min(q.length - 1, i + 1)].p, q[Math.max(0, i - 1)].p))));
+    run.push(() => C.chain(q.map((a) => a.p), [[0, 0.093 * u, 0.019 * u, 0.02 * u], [1, 0.059 * u, 0.017 * u, 0.03 * u], [2, 0.052 * u, 0.015 * u, 0.03 * u], [3, 0.05 * u, 0.014 * u, 0.03 * u]], { x: X, n: 1, smoothPts: false, k: 0.003 * u, cap: 0.05 }));
   }
-  // the band over the brow, from one ear to the other
+  // the line of the band low on the brow, from one ear to the other: hardly raised
   const N = 20;
   run.push(ribbon(C, Array.from({ length: N + 1 }, (_, i) => {
-    const a = mix(-84, 84, i / N) * DEG;
-    return h(Math.sin(a) * 1.2, 0.5 + 0.08 * Math.cos(a), -0.15 + Math.cos(a) * 1.4);
-  }), [[0, 0.085 * hs, 0.05 * hs], [N, 0.085 * hs, 0.05 * hs]], 0.002 * u, { n: 2 }, u));
+    const a = mix(-80, 80, i / N) * DEG;
+    return p(Math.sin(a) * 0.17, 0.762 + 0.034 * Math.cos(a), 0.28 + Math.cos(a) * 0.23);
+  }), [[0, 0.006 * u, 0.003 * u], [N / 2, 0.005 * u, 0.0014 * u], [N, 0.006 * u, 0.003 * u]], -0.0004 * u, { n: 2 }, u));
   // the plaited queue down the back
-  run.push(ribbon(C, [p(0, 0.6, 0.0), p(0, 0.5, 0.0), p(0, 0.46, -0.08), p(0, 0.44, -0.2)], [[0, 0.06 * u, 0.02 * u], [3, 0.045 * u, 0.018 * u]], 0.004 * u, { n: 6, cap: 0.2, bars: 9, barDeep: 0.006 * u }, u));
+  run.push(ribbon(C, [p(0, 0.56, 0.02), p(0, 0.48, 0.0), p(0, 0.45, -0.1), p(0, 0.43, -0.22)], [[0, 0.06 * u, 0.02 * u], [3, 0.045 * u, 0.018 * u]], 0.004 * u, { n: 6, cap: 0.2, bars: 9, barDeep: 0.006 * u }, u));
   for (const fn of run) fn();
-  // the uraeus: the coil to either side, the raised body with its hood (the head is broken off)
-  const b = C.onto(h(0, 0.62, 1.2), u);
+  // the fine pleats of the cap where it turns back over the temples
   C.table = null;
-  C.chain([add(b.p, [0, -0.02 * u, 0]), add(madd(b.p, b.n, 0.016 * u), [0, 0.02 * u, 0]), add(madd(b.p, b.n, 0.02 * u), [0, 0.05 * u, 0]), add(madd(b.p, b.n, 0.014 * u), [0, 0.072 * u, 0])], [[0, 0.01 * u, 0.012 * u], [1, 0.024 * u, 0.013 * u], [2, 0.029 * u, 0.012 * u], [3, 0.018 * u, 0.011 * u]], { k: 0.008 * u, n: 4 });
-  for (const s of [-1, 1]) {
-    const c = [[0.0, 0.62, 1.12], [0.16, 0.74, 1.08], [0.3, 0.68, 1.04], [0.26, 0.55, 1.08], [0.12, 0.58, 1.12]].map((q) => h(s * q[0], q[1], q[2]));
-    const q = c.map((v) => C.onto(v, u));
-    C.table = null;
-    C.chain(q.map((v) => madd(v.p, v.n, 0.002 * u)), [[0, 0.011 * u], [4, 0.008 * u]], { k: 0.005 * u, n: 4 });
+  const temple = [];
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) {
+    const a = (62 + i * 5.2) * DEG, b = (74 + i * 2.6) * DEG;
+    temple.push([[a, 0.884, 0.152], [mix(a, b, 0.45), 0.85, 0.16], [b, 0.8, 0.165]].map(([t, y, w]) => C.onto(p(s * w * Math.sin(t), y, 0.278 + Math.cos(t) * 0.2), u).p));
   }
-  // the beard: only its stump under the chin and the rough scar on the breast are left
-  const rough = (t, a) => 0.009 * u * noise3(t * 2.6, 1.6 * Math.sin(a) + 3.2, 1.6 * Math.cos(a) + 1.7);
-  C.chain([h(0, -1.5, 0.92), p(0, 0.52, 0.445), p(0, 0.43, 0.47), p(0, 0.35, 0.49)], [[0, 0.04 * u, 0.03 * u], [1, 0.044 * u, 0.022 * u], [2, 0.042 * u, 0.014 * u], [3, 0.03 * u, 0.007 * u]], { k: 0.014 * u, n: 8, disp: rough });
-  // the red crown: a drum that widens upwards, a stub of its tall back; the white one inside it, with its knob
-  C.chain([p(0, 0.95, 0.27), p(0, 1.235, 0.25)], [[0, 0.162 * u, 0.17 * u], [1, 0.206 * u, 0.212 * u]], { x: back, n: 1, cap: 0.05, k: 0.004 * u, disp: (t) => -0.011 * u * Math.sin(Math.PI * t) });
-  // its rim is a round lip
-  const rim = Array.from({ length: 33 }, (_, i) => p(0.197 * Math.sin((i / 32) * TAU), 1.234, 0.25 + 0.203 * Math.cos((i / 32) * TAU)));
-  C.chain(rim, [[0, 0.013 * u], [32, 0.013 * u]], { x: [0, 1, 0], n: 1, k: 0.006 * u });
-  C.chain([p(0, 0.955, 0.27), p(0, 0.99, 0.268)], [[0, 0.169 * u, 0.177 * u], [1, 0.171 * u, 0.179 * u]], { x: back, n: 1, cap: 0.05, k: 0.004 * u });
-  C.chain([p(0, 1.2, 0.253), p(0, 1.28, 0.25), p(0, 1.36, 0.246), p(0, 1.425, 0.242), p(0, 1.47, 0.24), p(0, 1.52, 0.238), p(0, 1.55, 0.237)], [[0, 0.168 * u], [1, 0.152 * u], [2, 0.116 * u], [3, 0.064 * u], [4, 0.044 * u], [5, 0.045 * u], [6, 0.032 * u]], { x: back, n: 6, cap: 0.8, k: 0.004 * u });
-  C.box(p(0, 1.45, 0.172), [0.032 * u, 0.098 * u, 0.018 * u], { k: 0.012 * u, round: 0.012 * u });
+  for (const l of temple) C.crease(l, [0.012 * u, 0.02 * u, 0.0042 * u], -0.0022 * u);
+  // the uraeus: the coil to either side, the raised body, flat and broad with its hood (the head is broken off)
+  C.table = null;
+  const cap = (x, y) => p(x, y, 0.29 + 0.196 * Math.sqrt(Math.max(0.05, 1 - (x / 0.15) ** 2 - ((y - 0.812) / 0.16) ** 2)));
+  const body = [0.785, 0.812, 0.85, 0.89].map((y) => C.onto(cap(0, y), u));
+  C.table = null;
+  C.chain(body.map((q, i) => madd(q.p, q.n, [0.001, 0.003, 0.004, 0.002][i] * u)), [[0, 0.014 * u, 0.01 * u], [1, 0.021 * u, 0.011 * u], [2, 0.023 * u, 0.011 * u], [3, 0.017 * u, 0.01 * u]], { k: 0.004 * u, n: 4, x: [1, 0, 0], cap: 0.3 });
+  for (const s of [-1, 1]) {
+    const c = [[0.012, 0.862], [0.034, 0.882], [0.066, 0.878], [0.078, 0.86], [0.06, 0.846], [0.036, 0.85]].map((q) => C.onto(cap(s * q[0], q[1]), u));
+    C.table = null;
+    C.chain(c.map((v) => madd(v.p, v.n, 0.0005 * u)), [[0, 0.0085 * u], [5, 0.0055 * u]], { k: 0.004 * u, n: 4 });
+  }
+  // the beard: broken away and the chin with it. What is left is one straight band of coarse broken stone, square to the
+  // front, from under the lower lip down the throat, that runs out on the breast
+  // (the noise is as wide across as it is along: drawn out along the band it reads as hair)
+  const rough = (t, a) => 0.0085 * u * Math.abs(Math.sin(2 * a)) ** 1.5 * (t < 5 ? 1 : 0.4)
+    + 0.0042 * u * noise3(t * 3.1, 2.4 * Math.sin(a) + 3.2, 2.4 * Math.cos(a) + 1.7) + 0.0034 * u * noise3(t * 6.7 + 5, 5.2 * Math.sin(a), 5.2 * Math.cos(a));
+  C.ell(p(0, 0.553, 0.476), [0.05 * u, 0.026 * u, 0.022 * u], { k: 0.004 * u, cut: true });
+  C.chain([p(0, 0.597, 0.432), p(0, 0.56, 0.413), p(0, 0.515, 0.385), p(0, 0.455, 0.362), p(0, 0.39, 0.358), p(0, 0.33, 0.37), p(0, 0.27, 0.39)],
+    [[0, 0.034 * u, 0.028 * u, 0.03 * u], [1, 0.036 * u, 0.033 * u, 0.03 * u], [2, 0.03 * u, 0.045 * u, 0.03 * u], [3, 0.0265 * u, 0.052 * u, 0.03 * u], [4, 0.0265 * u, 0.05 * u, 0.03 * u], [5, 0.027 * u, 0.041 * u, 0.03 * u], [6, 0.027 * u, 0.026 * u, 0.03 * u]],
+    { x: back, k: 0.006 * u, n: 8, cap: 0.3, disp: rough });
+  // the red crown: a drum that widens upwards to a plain edge; the white one stands inside it, a tall cone with its knob
+  // that leans back, and behind it the stub of the red crown's tall back
+  C.chain([p(0, 0.9, 0.288), p(0, 1.03, 0.289), p(0, 1.14, 0.29)], [[0, 0.148 * u, 0.15 * u], [1, 0.161 * u, 0.163 * u], [2, 0.182 * u, 0.184 * u]], { x: back, n: 1, smoothPts: false, cap: 0.03, k: 0.003 * u });
+  C.crease(Array.from({ length: 33 }, (_, i) => p(0.164 * Math.sin((i / 32) * TAU), 1.03, 0.289 + 0.166 * Math.cos((i / 32) * TAU))), [0.018 * u, 0.0065 * u, 0.018 * u], -0.004 * u);
+  C.chain([p(0, 1.12, 0.287), p(0, 1.18, 0.285), p(0, 1.248, 0.273), p(0, 1.313, 0.255), p(0, 1.362, 0.235), p(0, 1.4, 0.22), p(0, 1.435, 0.21), p(0, 1.468, 0.205)], [[0, 0.14 * u], [1, 0.13 * u], [2, 0.108 * u], [3, 0.079 * u], [4, 0.053 * u], [5, 0.039 * u], [6, 0.038 * u], [7, 0.03 * u]], { x: back, n: 6, cap: 0.6, k: 0.003 * u });
+  // behind the cone what is left of the back of the red crown
+  C.box(p(0, 1.24, 0.186), [0.036 * u, 0.125 * u, 0.042 * u], { k: 0.008 * u, round: 0.008 * u });
+  C.box(p(0, 1.4, 0.158), [0.031 * u, 0.062 * u, 0.017 * u], { k: 0.004 * u, round: 0.007 * u });
   // the lines the carver cut round the shoulder and the ribs
   C.table = null;
   const cuts = [];
   for (const s of [-1, 1]) {
-    cuts.push(ribbon(C, [[0.25, 0.42, 0.1], [0.26, 0.33, 0.02], [0.26, 0.22, 0.0], [0.26, 0.13, 0.06]].map((q) => p(s * q[0], q[1], q[2])), [[0, 0.004 * u], [1, 0.009 * u], [3, 0.004 * u]], 0, { cut: true, k: 0.02 * u }, u));
+    cuts.push(ribbon(C, [[0.25, 0.4, 0.06], [0.26, 0.31, 0.0], [0.26, 0.21, -0.02], [0.26, 0.12, 0.04]].map((q) => p(s * q[0], q[1], q[2])), [[0, 0.004 * u], [1, 0.008 * u], [3, 0.004 * u]], 0, { cut: true, k: 0.02 * u }, u));
   }
   for (const fn of cuts) fn();
 }

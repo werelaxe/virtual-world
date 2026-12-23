@@ -6,8 +6,8 @@
  * cathedral (≈ 324°) [K]; +x = 54°.
  *
  * The horse stands on its two hind legs only, with no third support [S:W]: src/world/landmark/ext/equestrian/klodt-nicholas.js.
- * 16.3 m in all [K], the statue 6 m [S:W]. The pedestal follows the photographs and the prints of 1859 [K]: a plain
- * step and a panelled socle of grey Serdobol granite; a tier of crimson Shoksha quartzite, a curved wall between
+ * 16.3 m in all [K] above three steps of red granite, the statue 6 m [S:W]. The pedestal follows the photographs and
+ * the prints of 1859 [K]: a plain step and a socle of raised panels, of dark grey Serdobol granite; a tier of crimson Shoksha quartzite, a curved wall between
  * four projecting piers, with a fluted foot, a dentil cornice, a dated bronze relief on every side and a crowned shield on
  * every pier; on the piers four seated bronze women before great scrolls that run up to the cornice: Strength with a
  * spear and a shield and Justice with a sword and scales in front, Faith under a veil with a book and a cross and Wisdom
@@ -18,7 +18,7 @@
  * not known for sure, and their crowds are free compositions on those themes.
  */
 import { klodtNicholas } from '../../../world/landmark/ext/equestrian/klodt-nicholas.js';
-import { ovalPlan, tier, along, ribbon, acanthus, festoon, armsTrophy, crownedShield, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
+import { ovalPlan, boxPlan, tier, along, alongFaces, ribbon, acanthus, festoon, armsTrophy, crownedShield, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
 import { seatedVirtue } from '../../../world/landmark/ext/equestrian/seated.js';
 import { chainAt, grid } from '../../../world/landmark/kit/figure/mesh.js';
 import { gripOf } from '../../../world/landmark/ext/equestrian/rider.js';
@@ -33,7 +33,7 @@ export const meta = {
   facing: 324,
   ground: 'curb',
   radius: 12,
-  height: 16.3,
+  height: 17.3,
   nearTo: 90, // carved finer than a pixel further out (landmark/README.md §11)
   midTo: 340,
   clear: [{ x: 0.25, z: 0.55, r: 11.4, props: true, barriers: true }],
@@ -41,13 +41,15 @@ export const meta = {
   studio: { detail: [0, 9, 3, 14, 30, 10] },
 };
 
-const RAIL = { x: 0.25, z: 0.55, r: 10.7 }; // the railing (OSM fence) round the monument
+const RAIL = { x: 0.25, z: 0.55, r: 10.7, n: 22 }; // the railing (OSM fence) round the monument
 const TOP = 10.3; // the top of the pedestal, under the bronze plate
 const T1 = 1.75, T2 = 5.2; // grey granite up to T1, crimson quartzite up to T2, white marble up to TOP
 const BODY = [3.35, 4.35]; // half axes (x, z) of the crimson wall
 const DRUM = [1.62, 2.78], DRUM_E = 2.6; // of the marble drum, squarer than an ellipse
 const PIER = { w: 1.95, d: 4.5, deg: 42 }; // the piers under the virtues
-const LAMP = { r: 8.9, h: 6.5 };
+const LAMP = { x: 5.35, z: 6.65, h: 6.5 }; // the four iron lamps stand on the corners of the top step
+const STEP = { n: 3, h: 0.3, tread: 0.37, x: 6.05, z: 7.35, cut: 0.85 }; // the red granite steps [E: photographs]
+const RISE = STEP.n * STEP.h + 0.1; // how high the numbers of the pedestal stand above the square
 
 const VIRTUE_H = 4.2;
 
@@ -294,31 +296,45 @@ function crowd(g, F, sc, w, h) {
   };
 }
 
-/** A cast-iron lamp standard: a granite block, a foot of scrolls and masks, a fluted shaft in rings, five crowned lanterns. */
+/**
+ * A cast-iron lamp standard: a square pedestal with a panel of leaves on each face, a bulb between four horns, a fluted
+ * shaft in rings, five crowned lanterns.
+ */
 function lampStandard(g, k, M) {
   const H = LAMP.h;
   if (g.far) {
     g.mat(M.iron).flood(0.5);
-    g.box({ w: 0.9, h: 1.4, d: 0.9, open: 'b' });
-    g.box({ w: 0.22, h: H - 2.6, d: 0.22, y: 1.4, open: 'bt' });
+    g.box({ w: 0.8, h: 1.5, d: 0.8, open: 'b' });
+    g.box({ w: 0.22, h: H - 2.6, d: 0.22, y: 1.5, open: 'bt' });
     g.mat(M.lamp);
     g.box({ w: 1.5, h: 0.7, d: 1.5, y: H - 1.5 });
     return;
   }
   g.push();
-  g.mat(M.graniteGrey).flood(0.4);
-  g.box({ w: 1.15, h: 0.35, d: 1.15, open: 'b' });
-  g.box({ w: 0.95, h: 0.75, d: 0.95, y: 0.35, open: 'b' });
-  g.box({ w: 1.08, h: 0.12, d: 1.08, y: 1.1 });
   g.mat(M.iron).flood(0.5);
-  g.lathe({ profile: [[0.4, 1.22], [0.42, 1.34], [0.3, 1.42], [0.24, 1.6], [0.3, 1.85], [0.33, 2.02], [0.22, 2.2], [0.14, 2.32], [0.17, 2.4], [0.12, 2.48]], segments: g.seg(12, 6), lobes: g.near ? 6 : 0, lobeDepth: 0.06 });
-  g.lathe({ profile: [[0.105, 2.48], [0.1, 3.1], [0.14, 3.14], [0.14, 3.22], [0.095, 3.26], [0.085, H - 2.2], [0.15, H - 2.12], [0.2, H - 2.0], [0.12, H - 1.86], [0.09, H - 1.7], [0.08, H - 1.12], [0.13, H - 1.05], [0.05, H - 1.0]], segments: g.seg(10, 5), lobes: g.near ? 10 : 0, lobeDepth: 0.05 });
+  tier(g, boxPlan(0.7, 0.7), g.near ? [[0.17, 0], [0.17, 0.09], [0.1, 0.15], [0.07, 0.24], [0, 0.3], [0, 1.0], [0.04, 1.03], [0.05, 1.1], [0.13, 1.17], [0.13, 1.23]] : [[0.17, 0], [0.05, 0.26], [0, 0.3], [0, 1.0], [0.13, 1.17], [0.13, 1.23]], { cap: true });
   const F = finishOf(g, 6);
-  if (g.near) for (let i = 0; i < 4; i++) {
-    // scrolls at the foot
-    const a = (i * Math.PI) / 2, D = [Math.sin(a), 0, Math.cos(a)], p = (r, y) => [D[0] * r, y, D[2] * r];
-    ribbon(g, F, [p(0.22, 2.1), p(0.32, 1.95), p(0.36, 1.7), p(0.42, 1.5), p(0.52, 1.42), p(0.56, 1.5), p(0.5, 1.56), p(0.46, 1.5)], 0.12, 0.05, [D[2], 0, -D[0]], { flutes: 2 });
+  if (g.near) {
+    for (let i = 0; i < 4; i++) {
+      g.push().rotY(i * 90);
+      for (const [w, h, x, y] of [[0.56, 0.03, 0, 0.36], [0.56, 0.03, 0, 0.91], [0.03, 0.52, -0.265, 0.39], [0.03, 0.52, 0.265, 0.39]]) g.box({ w, h, d: 0.03, x, y, z: 0.36, open: 'k' });
+      for (const s of [-1, 1]) for (const v of [-1, 1]) {
+        const q = (x, y) => [s * x, 0.65 + v * y, 0.362];
+        g.tube({ path: [q(0.03, 0.05), q(0.06, 0.15), q(0.14, 0.2), q(0.21, 0.14), q(0.17, 0.06), q(0.11, 0.09)], r: 0.024, segments: 3 });
+      }
+      g.push().at(0, 0.65, 0.35).rotX(90);
+      g.lathe({ profile: [[0.09, 0], [0.07, 0.035], [0.0, 0.055]], segments: 7 });
+      g.pop();
+      g.pop();
+    }
+    // the four horns of leaves that spread from the corners of the bulb
+    for (let i = 0; i < 4; i++) {
+      const a = ((i + 0.5) * Math.PI) / 2, D = [Math.sin(a), 0, Math.cos(a)], p = (r, y) => [D[0] * r, y, D[2] * r];
+      ribbon(g, F, [p(0.24, 1.22), p(0.36, 1.34), p(0.42, 1.52), p(0.4, 1.72), p(0.46, 1.86), p(0.55, 1.9), p(0.57, 1.83)], (t) => 0.3 * (1 - t) + 0.05, 0.06, [D[2], 0, -D[0]], { flutes: 2 });
+    }
   }
+  g.lathe({ profile: [[0.42, 1.23], [0.42, 1.3], [0.33, 1.36], [0.37, 1.5], [0.36, 1.66], [0.24, 1.82], [0.17, 1.92], [0.2, 2.02], [0.26, 2.12], [0.22, 2.24], [0.14, 2.34], [0.17, 2.42], [0.12, 2.48]], segments: g.seg(12, 6), lobes: g.near ? 6 : 0, lobeDepth: 0.06 });
+  g.lathe({ profile: [[0.105, 2.48], [0.1, 3.1], [0.14, 3.14], [0.14, 3.22], [0.095, 3.26], [0.085, H - 2.2], [0.15, H - 2.12], [0.2, H - 2.0], [0.12, H - 1.86], [0.09, H - 1.7], [0.08, H - 1.12], [0.13, H - 1.05], [0.05, H - 1.0]], segments: g.seg(10, 5), lobes: g.near ? 10 : 0, lobeDepth: 0.05 });
   const lantern = (x, y, z, s) => {
     g.mat(M.lamp);
     g.lathe({ profile: [[0.12 * s, y], [0.2 * s, y + 0.46 * s], [0.0, y + 0.47 * s]], x, z, sides: 6 });
@@ -344,51 +360,97 @@ function lampStandard(g, k, M) {
   g.pop();
 }
 
-/** The cast-iron railing on a granite kerb round the lawn: posts with cones, panels of rings and scrolls between two rails. */
-function railing(g, k, M) {
-  const n = g.near ? 32 : 16;
+/** A flat bar bent along the points `[x, y]` at the depth `z`, seen from both sides: the thin castings of a frieze. `w` its width, a number or one for each point. */
+function fret(p, pts, w, z) {
+  const n = pts.length, off = pts.map((q, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], l1 = Math.hypot(q[0] - a[0], q[1] - a[1]) || 1, l2 = Math.hypot(b[0] - q[0], b[1] - q[1]) || 1;
+    const u = i ? [(q[0] - a[0]) / l1, (q[1] - a[1]) / l1] : [(b[0] - q[0]) / l2, (b[1] - q[1]) / l2], v = i < n - 1 ? [(b[0] - q[0]) / l2, (b[1] - q[1]) / l2] : u;
+    const m = [-(u[1] + v[1]), u[0] + v[0]], c = Math.max(0.5, 1 + u[0] * v[0] + u[1] * v[1]);
+    const b2 = (Array.isArray(w) ? w[i] : w) * 0.5;
+    return [(m[0] / c) * b2, (m[1] / c) * b2];
+  });
+  for (const s of [1, -1]) {
+    let v0 = 0;
+    pts.forEach((q, i) => {
+      const v = p.vert(q[0] + off[i][0], q[1] + off[i][1], z, 0, 0, s);
+      if (!i) v0 = v;
+      p.vert(q[0] - off[i][0], q[1] - off[i][1], z, 0, 0, s);
+    });
+    for (let i = 0; i + 1 < n; i++) {
+      const a = v0 + 2 * i;
+      if (s > 0) { p.tri(a, a + 1, a + 3); p.tri(a, a + 3, a + 2); } else { p.tri(a, a + 3, a + 1); p.tri(a, a + 2, a + 3); }
+    }
+  }
+}
+
+/**
+ * The cast-iron railing, after the photographs [K]: square posts with pine cones, turned balusters 18 cm apart between a frieze of
+ * the Greek key and a low band of arches, a scroll of leaves running through them at half height; a flat stone kerb.
+ */
+function railing(g, k, M, paving) {
+  const n = RAIL.n, half = RAIL.r * Math.sin(Math.PI / n), rb = RAIL.r * Math.cos(Math.PI / n), K = 0.1;
   g.push().at(RAIL.x, 0, RAIL.z);
-  g.mat(M.graniteGrey).flood(0.4);
-  const segs = g.seg(72, 32, 16);
-  g.lathe({ profile: [[RAIL.r + 0.25, 0], [RAIL.r + 0.25, 0.25], [RAIL.r - 0.25, 0.25]], segments: segs });
-  if (!g.far) g.lathe({ profile: [[RAIL.r - 0.25, 0.25], [RAIL.r - 0.25, 0]], segments: segs });
+  g.mat(paving).flood(0.4);
+  g.lathe({ profile: [[RAIL.r + 0.22, 0], [RAIL.r + 0.22, K], [RAIL.r - 0.22, K], [RAIL.r - 0.22, 0.04], [0, 0.04]].slice(0, g.far ? 3 : 5), segments: g.far ? 16 : n });
   if (g.far) {
     g.pop();
     return;
   }
   g.mat(M.iron).flood(0.5);
-  for (const y of [0.4, 1.02, 1.24]) g.torus({ R: RAIL.r, r: 0.026, y, segments: g.seg(96, 32, 16), tube: g.seg(4, 3, 3) });
-  if (g.mid) {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      g.box({ w: 0.12, h: 1.25, d: 0.12, x: Math.sin(a) * RAIL.r, y: 0.25, z: Math.cos(a) * RAIL.r, open: 'b' });
-    }
-    g.pop();
-    return;
-  }
   const post = g.part((p) => {
     p.mat(M.iron).flood(0.5);
-    p.box({ w: 0.15, h: 0.16, d: 0.15, open: 'b' });
-    p.lathe({ profile: [[0.05, 0.16], [0.05, 0.4], [0.065, 0.42], [0.045, 0.46], [0.045, 0.98], [0.07, 1.0], [0.07, 1.04], [0.03, 1.08], [0.065, 1.16], [0.06, 1.22], [0.0, 1.34]], segments: 8 });
+    p.box({ w: 0.17, h: 0.17, d: 0.17, open: 'b' });
+    p.box({ w: 0.125, h: 0.86, d: 0.125, y: 0.17, open: 'bt' });
+    p.box({ w: 0.165, h: 0.1, d: 0.165, y: 1.03, open: '' });
+    if (g.near) for (const s of [1, -1]) for (const y of [0.24, 0.72]) p.box({ w: 0.07, h: 0.24, d: 0.02, y, z: s * 0.07, open: s > 0 ? 'k' : 'f' });
+    p.lathe({ profile: [[0.05, 1.13], [0.035, 1.16], [0.062, 1.2], [0.058, 1.26], [0.035, 1.31], [0.0, 1.34]], segments: g.near ? 7 : 4 });
   });
+  const w = half - 0.07;
   const bay = g.part((p) => {
     p.mat(M.iron).flood(0.5);
-    // a ring in the middle with a rosette, two pairs of scrolls, small rings in the upper band
-    const arc = (cx, cy, r, a0, a1, m) => Array.from({ length: m + 1 }, (_, i) => [cx + Math.cos(((a0 + ((a1 - a0) * i) / m) * Math.PI) / 180) * r, cy + Math.sin(((a0 + ((a1 - a0) * i) / m) * Math.PI) / 180) * r, 0]);
-    p.tube({ path: arc(0, 0.46, 0.27, 0, 332, 11), r: 0.016, segments: 3, closed: true });
-    p.tube({ path: arc(0, 0.46, 0.1, 0, 315, 7), r: 0.02, segments: 3, closed: true });
-    for (let i = 0; i < 4; i++) p.tube({ path: [arc(0, 0.46, 0.1, i * 90 + 45, i * 90 + 45, 1)[0], arc(0, 0.46, 0.27, i * 90 + 45, i * 90 + 45, 1)[0]], r: 0.014, segments: 3 });
-    for (const s of [-1, 1]) for (const v of [-1, 1]) {
-      const c = [s * 0.55, 0.46 + v * 0.14];
-      p.tube({ path: [[s * 0.28, 0.46, 0], [s * 0.38, 0.46 + v * 0.02, 0], ...arc(c[0], c[1], 0.13, s > 0 ? -v * 120 : 180 + v * 120, s > 0 ? -v * 120 + v * 290 : 180 + v * 120 - v * 290, 5)], r: 0.015, segments: 3 });
+    const bar = (y, h, d) => p.box({ w: 2 * w, h, d, y, open: 'lr' });
+    bar(1.06, 0.035, 0.09);
+    bar(0.05, 0.03, 0.05);
+    if (!g.near) {
+      bar(0.92, 0.12, 0.03);
+      return;
     }
-    for (const s of [-1, 1]) p.box({ w: 0.024, h: 0.62, d: 0.024, x: s * 0.8, y: 0.15, open: 'bt' });
-    for (let i = -2; i <= 2; i++) p.tube({ path: arc(i * 0.37, 0.88, 0.085, 0, 300, 5), r: 0.012, segments: 3, closed: true });
+    bar(0.925, 0.022, 0.04);
+    bar(0.155, 0.02, 0.04);
+    // the Greek key
+    const u = 0.19, m = Math.round((2 * w) / u), U = (2 * w) / m, y0 = 0.945, y1 = 1.05;
+    for (let i = 0; i < m; i++) {
+      const x = -w + i * U;
+      fret(p, [[x + 0.02, y0], [x + 0.02, y1 - 0.012], [x + U * 0.8, y1 - 0.012], [x + U * 0.8, y0 + 0.034], [x + U * 0.4, y0 + 0.034]], 0.02, 0);
+    }
+    // the band of arches at the foot
+    const ar = [], na = 34;
+    for (let i = 0; i <= na; i++) ar.push([-w + (2 * w * i) / na, i % 2 ? 0.145 : 0.085]);
+    fret(p, ar, 0.022, 0);
+    // the turned balusters
+    const nb = 16;
+    for (let i = 0; i < nb; i++) {
+      p.lathe({ profile: [[0.02, 0.165], [0.029, 0.2], [0.015, 0.25], [0.014, 0.87], [0.027, 0.925]], segments: 3, x: -w + ((i + 0.5) * 2 * w) / nb });
+    }
+    // the scroll of leaves: a stem that waves up and down, a curl rolled up in every bend, two leaves at every turn
+    const c = 8, L = (2 * w) / c, Y = 0.53, rx = L * 0.5, ry = 0.135;
+    for (let i = 0; i < c; i++) {
+      const s = i % 2 ? -1 : 1, x = -w + (i + 0.5) * L, at = (deg, k) => [x + Math.cos((deg * Math.PI) / 180) * rx * k, Y + s * Math.sin((deg * Math.PI) / 180) * ry * k];
+      fret(p, [180, 144, 108, 72, 36, 0].map((d) => at(d, 1)), 0.03, 0.03);
+      const sp = [], wd = [];
+      for (let q = 0; q <= 9; q++) {
+        const e = q / 9;
+        sp.push(at(75 - 455 * e, 0.98 - 0.78 * Math.pow(e, 0.8)));
+        wd.push(q === 9 ? 0.05 : 0.044 - 0.018 * e);
+      }
+      fret(p, sp, wd, 0.036);
+      for (const v of [-1, 1]) fret(p, [[x + rx - v * 0.01, Y], [x + rx + v * 0.045, Y + v * s * 0.085], [x + rx + v * 0.012, Y + v * s * 0.17]], [0.02, 0.055, 0.004], 0.026);
+    }
   });
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, b = ((i + 0.5) / n) * Math.PI * 2, rb = RAIL.r * Math.cos(Math.PI / n) + 0.03;
-    g.put(post, Math.sin(a) * RAIL.r, 0.25, Math.cos(a) * RAIL.r, (a * 180) / Math.PI);
-    g.put(bay, Math.sin(b) * rb, 0.25, Math.cos(b) * rb, (b * 180) / Math.PI);
+    const a = (i / n) * Math.PI * 2, b = ((i + 0.5) / n) * Math.PI * 2;
+    g.put(post, Math.sin(a) * RAIL.r, K, Math.cos(a) * RAIL.r, (a * 180) / Math.PI);
+    g.put(bay, Math.sin(b) * rb, K, Math.cos(b) * rb, (b * 180) / Math.PI);
   }
   g.pop();
 }
@@ -412,23 +474,48 @@ export function build(k, env) {
     greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55 }),
     // night (life.md §10.2): the dark crimson quartzite stays a deep red under the wash; at the full weight it
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
-    crimson: k.mat(k.KIND.polished, '#6C3832', { flood: 0.5 }),
+    crimson: k.mat(k.KIND.polished, '#864239', { flood: 0.3 }),
     marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
     // dark bronze under a grey-green patina [K]
-    bronze: k.mat(k.KIND.patina, '#70787A'),
+    bronze: k.mat(k.KIND.patina, '#667270'),
+    // the horse and the rider, washed by the rain, are greener and lighter than the figures under the cornice [K]
+    horse: k.mat(k.KIND.patina, '#7E8886'),
+    // the steps and the paving inside the railing: red granite, bush-hammered [K]
+    red: k.mat(k.KIND.stone, '#8A5448', { flood: 0.5 }),
+    paving: k.mat(k.KIND.stone, '#A07C70', { flood: 0.4 }),
     letters: k.mat(k.KIND.bronze, '#4A4638'),
+    // the gilding of the letters is old and orange [K]: the common gold mirrors a blue sky and turns lemon here
+    gilt: k.mat(k.KIND.gold, '#DE9A44', { flood: 1.4 }),
   };
   const body = ovalPlan(g, BODY[0], BODY[1], PIER.w, PIER.d, PIER.deg);
   const drum = ovalPlan(g, DRUM[0], DRUM[1], 0, 0, 45, DRUM_E);
 
-  /* the grey Serdobol granite: a high plain step, and the socle whose wall and piers are cut into panels */
+  /* three steps of red granite, their corners cut */
+  g.push().at(RAIL.x * 0.5, 0, RAIL.z * 0.5);
+  for (let i = 0; i < (g.far ? 1 : STEP.n); i++) {
+    const out = (STEP.n - 1 - i) * STEP.tread, hh = g.far ? STEP.n * STEP.h : STEP.h, y = i * STEP.h, P = boxPlan(2 * (STEP.x + out), 2 * (STEP.z + out), STEP.cut + out * 0.6);
+    g.mat(Q.red);
+    tier(g, P, g.near ? [[0, y], [0, y + hh - 0.035], [0.025, y + hh - 0.03], [0.025, y + hh]] : [[0, y], [0, y + hh]]);
+    g.mat(Q.paving);
+    tier(g, P, [[g.near ? 0.025 : 0, y + hh], [i === STEP.n - 1 || g.far ? -2.6 : -STEP.tread - 0.02, y + hh]]);
+  }
+  g.pop();
+
+  g.push().at(0, RISE, 0);
+  /* the grey Serdobol granite: a high plain step, and the socle of raised panels */
   g.mat(Q.greyRough).flood(0.8);
-  tier(g, body, [[1.35, 0], [1.35, 0.72], [1.28, 0.8], [0.85, 0.8]]);
+  tier(g, body, [[1.35, -0.1], [1.35, 0.72], [1.28, 0.8], [0.85, 0.8]]);
   g.mat(Q.grey).flood(0.9);
-  tier(g, body, [[0.95, 0.8], [0.95, 0.92], [0.85, 0.98], [0.82, T1 - 0.16], [0.95, T1 - 0.1], [0.95, T1], [0.3, T1]]);
-  if (near) along(body, 0.83, 1.12, (x, z, deg) => {
-    g.push().at(x, 1.06, z).rotY(deg);
-    for (const [w, h, y, px] of [[0.94, 0.03, 0, 0], [0.94, 0.03, 0.42, 0], [0.03, 0.4, 0.03, -0.455], [0.03, 0.4, 0.03, 0.455]]) g.box({ w, h, d: 0.05, x: px, y, open: 'k' });
+  tier(g, body, [[0.95, 0.8], [0.95, 0.88], [0.86, 0.92], [0.86, T1 - 0.14], [0.95, T1 - 0.1], [0.95, T1], [0.3, T1]]);
+  // one long panel on a pier, three on the wall between two piers
+  if (near) alongFaces(body, 0.86, (l) => (l < 1.2 ? 0 : l < 3.1 ? 1 : 3), (x, z, deg, pitch) => {
+    const hw = Math.min(pitch - 0.3, 2.3) / 2;
+    g.push().at(x, 1.28, z).rotY(deg);
+    // a frame, and in it a field rising like the back of a wedge
+    for (const [w, h, y, px] of [[2 * hw + 0.16, 0.05, -0.33, 0], [2 * hw + 0.16, 0.05, 0.28, 0], [0.05, 0.56, -0.28, -hw - 0.055], [0.05, 0.56, -0.28, hw + 0.055]]) g.box({ w, h, d: 0.08, x: px, y, open: 'k' });
+    const R = (a, b, c) => [[-a, -b, c], [a, -b, c], [a, b, c], [-a, b, c]], o = R(hw, 0.24, 0.0), q = R(hw, 0.24, 0.035), t = R(hw - 0.14, 0.1, 0.095);
+    for (const [A, B] of [[o, q], [q, t]]) for (let i = 0; i < 4; i++) g.quad(A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i]);
+    g.quad(...t);
     g.pop();
   });
 
@@ -439,11 +526,15 @@ export function build(k, env) {
     if (near) {
       const flute = g.part((p) => {
         p.mat(Q.crimson);
-        p.lathe({ profile: [[0.07, 0], [0.07, 0.36], [0.0, 0.44]], segments: 5, start: -90, sweep: 180 });
+        // a round-headed niche in a raised frame
+        const arch = (w, y0, y1, z) => [[-w, y0], [-w, y1 - w], [-w * 0.62, y1 - w * 0.24], [0, y1], [w * 0.62, y1 - w * 0.24], [w, y1 - w], [w, y0]].map(([x, y]) => [x, y, z]);
+        const R = [arch(0.115, 0, 0.47, 0), arch(0.115, 0, 0.47, 0.045), arch(0.078, 0.035, 0.425, 0.045), arch(0.07, 0.04, 0.415, 0.012)];
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) { const k = (i + 1) % 7; if (j || i < 6) p.quad(R[j][k], R[j][i], R[j + 1][i], R[j + 1][k]); }
+        for (let i = 1; i < 6; i++) { const [a, b, c] = [R[3][0], R[3][i + 1], R[3][i]].map((q) => p.vert(q[0], q[1], q[2], 0, 0, 1)); p.tri(a, b, c); }
       });
-      along(body, 0.46, 0.19, (x, z, deg) => g.put(flute, x, T1 + 0.23, z, deg));
+      alongFaces(body, 0.46, (l) => (l < 0.4 ? 0 : Math.floor(l / 0.29)), (x, z, deg) => g.put(flute, x, T1 + 0.21, z, deg));
     }
-    along(body, 0.13, near ? 0.2 : 0.45, (x, z, deg) => {
+    alongFaces(body, 0.13, (l) => Math.max(1, Math.round(l / (near ? 0.2 : 0.45))), (x, z, deg) => {
       g.push().at(x, T2 - 0.58, z).rotY(deg);
       g.box({ w: near ? 0.1 : 0.22, h: 0.13, d: 0.13, open: 'kt' });
       g.pop();
@@ -451,7 +542,7 @@ export function build(k, env) {
   }
 
   /* the four reliefs with their dates */
-  g.mat(Q.bronze).flood(1.2);
+  g.mat(Q.bronze).flood(0.6);
   const F = finishOf(g, 4);
   for (let s = 0; s < 4; s++) {
     const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s);
@@ -477,7 +568,7 @@ export function build(k, env) {
   }
 
   /* the bronze on it: scrolls behind the figures, festoons, trophies, the eagle and the words in front */
-  g.mat(Q.bronze).flood(1.35);
+  g.mat(Q.bronze).flood(0.65);
   const B = finishOf(g, 5);
   for (const v of VIRTUES) {
     const u = (PIER.deg * Math.PI) / 180, D = [v.sx * Math.sin(u), 0, v.sz * Math.cos(u)], X = [D[2], 0, -D[0]];
@@ -531,7 +622,7 @@ export function build(k, env) {
             if (c === ' ') continue;
             // `at` stands at the middle of the wall in the frame of the monument
             g.push().at(e.p[0] - m.p[0], 0, e.p[1] - m.p[1]).rotY((Math.atan2(e.n[0], e.n[1]) * 180) / Math.PI);
-            g.text({ text: c, h, x: 0, y: y0, z: -0.045, mat: M.gold, align: 'center', bold: true });
+            g.text({ text: c, h, x: 0, y: y0, z: -0.045, mat: Q.gilt, align: 'center', bold: true });
             g.pop();
           }
         }
@@ -546,24 +637,24 @@ export function build(k, env) {
     g.push().at(v.sx * Math.sin(u) * PIER.d, T1 + 1.1, v.sz * Math.cos(u) * PIER.d).rotY(v.sx * (v.sz > 0 ? PIER.deg : 180 - PIER.deg));
     if (!g.far) {
       crownedShield(g, B, 1.62);
-      if (near) g.text({ text: 'Н I', h: 0.3, x: 0, y: 0.44, z: 0.175, mat: M.gold, align: 'center', bold: true, font: 'serif' });
-      g.mat(Q.bronze).flood(1.35);
+      if (near) g.text({ text: 'Н I', h: 0.3, x: 0, y: 0.44, z: 0.175, mat: Q.gilt, align: 'center', bold: true, font: 'serif' });
+      g.mat(Q.bronze).flood(0.65);
     }
     g.pop();
   }
 
   /* the statue */
-  g.mat(Q.bronze).flood(1.7);
+  g.mat(Q.horse).flood(0.7);
   g.push().at(0, TOP, -0.35);
   klodtNicholas(g);
   g.pop();
   g.flood(1);
+  g.pop();
 
   /* the railing and the four lamp standards */
-  railing(g, k, M);
-  for (let i = 0; i < 4; i++) {
-    const a = ((45 + i * 90) * Math.PI) / 180;
-    g.push().at(Math.sin(a) * LAMP.r + RAIL.x * 0.5, 0, Math.cos(a) * LAMP.r + RAIL.z * 0.5);
+  railing(g, k, M, Q.paving);
+  for (const sx of [1, -1]) for (const sz of [1, -1]) {
+    g.push().at(sx * LAMP.x + RAIL.x * 0.5, STEP.n * STEP.h, sz * LAMP.z + RAIL.z * 0.5);
     lampStandard(g, k, M);
     g.pop();
   }
@@ -580,16 +671,20 @@ export function collision(c) {
     }
     return pts;
   };
-  c.ring(ring(BODY[0] + 1.35, BODY[1] + 1.35), 0, 0.8);
-  c.floor(ring(BODY[0] + 1.35, BODY[1] + 1.35), 0.8);
-  c.ring(ring(BODY[0] + 0.7, BODY[1] + 0.6), 0, T2);
-  c.floor(ring(BODY[0] + 0.7, BODY[1] + 0.6), T2);
-  c.ring(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), T2, TOP);
-  c.floor(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), TOP);
-  const rail = ring(RAIL.r, RAIL.r, 32).map(([x, z]) => [x + RAIL.x, z + RAIL.z]);
-  c.ring(rail, 0, 1.5);
-  for (let i = 0; i < 4; i++) {
-    const a = ((45 + i * 90) * Math.PI) / 180;
-    c.cylinder({ x: Math.sin(a) * LAMP.r + RAIL.x * 0.5, z: Math.cos(a) * LAMP.r + RAIL.z * 0.5, r: 0.6, y0: 0, y1: LAMP.h, n: 6 });
+  for (let i = 0; i < STEP.n; i++) {
+    const out = (STEP.n - 1 - i) * STEP.tread, P = boxPlan(2 * (STEP.x + out), 2 * (STEP.z + out), STEP.cut + out * 0.6).map(([x, z]) => [x + RAIL.x * 0.5, z + RAIL.z * 0.5]);
+    c.ring(P, i * STEP.h, (i + 1) * STEP.h);
+    c.floor(P, (i + 1) * STEP.h);
+  }
+  c.ring(ring(BODY[0] + 1.35, BODY[1] + 1.35), 0, RISE + 0.8);
+  c.floor(ring(BODY[0] + 1.35, BODY[1] + 1.35), RISE + 0.8);
+  c.ring(ring(BODY[0] + 0.7, BODY[1] + 0.6), 0, RISE + T2);
+  c.floor(ring(BODY[0] + 0.7, BODY[1] + 0.6), RISE + T2);
+  c.ring(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), RISE + T2, RISE + TOP);
+  c.floor(ring(DRUM[0] + 0.2, DRUM[1] + 0.2), RISE + TOP);
+  const rail = ring(RAIL.r, RAIL.r, RAIL.n).map(([x, z]) => [x + RAIL.x, z + RAIL.z]);
+  c.ring(rail, 0, 1.3);
+  for (const sx of [1, -1]) for (const sz of [1, -1]) {
+    c.cylinder({ x: sx * LAMP.x + RAIL.x * 0.5, z: sz * LAMP.z + RAIL.z * 0.5, r: 0.6, y0: 0, y1: STEP.n * STEP.h + LAMP.h, n: 6 });
   }
 }

@@ -8,18 +8,20 @@
  *
  * A long plain hall 139 × 35 m [M], eaves 13.1 m, a low gabled roof 4.5 m high [M]. The show is the end towards
  * +z: a deep portico of eight Tuscan-Doric columns [K] under a pediment that is the gable of the hall itself.
- * Wall `#ECE3C0`, columns and trim white.
+ * Walls a pale warm grey, columns and trim white: every daylight photograph of 2008–2016 (no yellow anywhere).
  *
  * From photographs (Commons, day 2016, dusk 2010, night 2012): the portico stands on a terrace of the pavement side, 1.17 m
  * high, faced with thin courses of split limestone under a granite coping, nine steps between two blocks in front, a
  * ramp down along each long wall (the plan is OSM's: `manege/plan.js`); the columns have bases of red granite; on the
  * roof over the ends and the top of the pediment three white statues on plastered pedestals: helmeted women in long robes, the
  * middle one with a spear. The long walls: ashlar with plain tall windows below, a string course, a blind arch with
- * a lunette above each window. The side risalit's pilasters are an estimate in Quarenghi's manner, not a survey.
+ * a lunette above each window. In the portico a frieze of horsemen runs over the string course from pilaster to pilaster (no
+ * lunette there), the ceiling is white with a sunk rosette in each bay; the metopes are grey between white triglyphs. The side risalit's pilasters are an estimate in Quarenghi's manner, not a survey.
  *
  * The marble Dioscuri on the terrace are a model of their own: `manege-dioscuri.js`.
  */
 import { portico } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { hash01 } from '../../../world/landmark/ext/nevsky/russian.js';
 import { TERRACE, STEPS, FLANKS, WIDE } from './manege/plan.js';
 
 export const meta = {
@@ -147,10 +149,8 @@ function hall(g, k, Q) {
     segments: { 0: { bays: 7, margin: 1.4 }, 4: { blank: true }, 6: { blank: true }, 5: { bays: 3, margin: 1.2 } },
     each: ({ seg, bay, bays, storey }) => {
       if (seg === 0) {
-        // the end wall in the portico: the great door in the middle under a lunette, blank either side
-        if (storey === 0 && bay === 3) return { door: { w: 3.0, h: 5.4 } };
-        if (storey === 1 && bay === 3) return { w: 3.0, h: 3.2, sill: 0.5, head: 'round', keystone: true, surround: { type: 'band', w: 0.25 }, bars: [4, 3], lit: 0.2 };
-        return null;
+        // the end wall in the portico: the great door in the middle, the rest blank (its frieze: `porticoWall`)
+        return storey === 0 && bay === 3 ? { door: { w: 2.4, h: 4.6 } } : null;
       }
       if (seg === 5) {
         // the side entrance: the bays of the risalit are narrow
@@ -160,7 +160,66 @@ function hall(g, k, Q) {
       return undefined;
     },
     order: near ? { order: 'tuscan', type: 'pilaster', from: 0, to: 1, where: (j, bays, seg) => seg === 5 } : undefined,
-    cornice: { h: ENT, proj: 1.0, entablature: true, order: 'doric', dentils: false, triglyphs: g.near },
+    cornice: { h: ENT, proj: 1.0, entablature: true, order: 'doric', dentils: false, triglyphs: g.near, friezeMat: Q.wall },
+  });
+}
+
+/**
+ * What the portico `P` (its measures) holds: the frieze of horsemen on the wall, the cornice over the door, the ceiling
+ * with a rosette in each bay, the triglyphs of its front as real stone.
+ */
+function porticoWall(g, k, Q, P) {
+  const w = (P.xs[7] - P.xs[0]) / 7, y0 = LEDGE + 0.62, h = 2.5, pil = 1.25;
+  g.mat(Q.trim).flood(1).ao(1);
+  // over the door: a shelf on two brackets
+  g.box({ w: 3.6, h: 0.26, d: 0.42, x: CX, y: 5.62, z: ZW + 0.21, open: 'k' });
+  for (const s of [-1, 1]) g.box({ w: 0.26, h: 0.62, d: 0.26, x: CX + s * 1.5, y: 5.0, z: ZW + 0.13, open: 'kt' });
+  for (let i = 0; i < 7; i++) {
+    const x = (P.xs[i] + P.xs[i + 1]) / 2, L = w - pil;
+    g.mat(Q.trim);
+    g.box({ w: L, h: 0.16, d: 0.14, x, y: y0 - 0.16, z: ZW + 0.07, open: 'k' });
+    g.box({ w: L, h: 0.2, d: 0.2, x, y: y0 + h, z: ZW + 0.1, open: 'k' });
+    if (g.near) horsemen(g, Q, x, y0, L, h, 41 + i * 7);
+    // the ceiling: a beam over each column, between them a sunk square with a rosette
+    const zc = (ZW + P.front) / 2, yc = P.colTop, d = P.front - ZW - 0.6;
+    g.mat(Q.trim).ao(0.7);
+    if (i > 0) g.box({ w: 1.05, h: 0.24, d, x: P.xs[i], y: yc - 0.24, z: zc, open: 't' });
+    if (!g.near) continue;
+    const a = 1.36, b = 0.62;
+    for (const [bw, bd, dx, dz] of [[2 * a, 0.12, 0, a], [2 * a, 0.12, 0, -a], [0.12, 2 * a, a, 0], [0.12, 2 * a, -a, 0], [2 * b, 0.1, 0, b], [2 * b, 0.1, 0, -b], [0.1, 2 * b, b, 0], [0.1, 2 * b, -b, 0]]) g.box({ w: bw, h: 0.07, d: bd, x: x + dx, y: yc - 0.07, z: zc + dz, open: 't' });
+    g.mat(Q.shade).ao(0.8).box({ w: 2 * b, h: 0.02, d: 2 * b, x, y: yc - 0.02, z: zc, open: 't' });
+    g.mat(Q.trim).ao(0.85);
+    for (let q = 0; q < 8; q++) g.ball({ r: 0.15, x: x + Math.cos((q * Math.PI) / 4) * 0.3, y: yc - 0.05, z: zc + Math.sin((q * Math.PI) / 4) * 0.3, segments: 6, rings: 4 });
+    g.ball({ r: 0.17, x, y: yc - 0.07, z: zc, segments: 8, rings: 4 });
+  }
+  g.ao(1);
+  if (!g.near) return;
+  // the triglyphs of the front: three shanks under a band
+  const run = P.xr - P.xl, n = 29, tw = 0.62;
+  const one = g.part((p) => {
+    p.mat(Q.trim).flood(1.2);
+    p.box({ w: tw, h: P.friezeH, d: 0.04, z: 0.02, open: 'kbt' });
+    for (const s of [-1, 0, 1]) p.box({ w: tw * 0.23, h: P.friezeH * 0.86, d: 0.05, x: s * tw * 0.345, z: 0.065, open: 'kbt' });
+    p.box({ w: tw + 0.04, h: P.friezeH * 0.14, d: 0.1, y: P.friezeH * 0.86, z: 0.05, open: 'kt' });
+  });
+  for (let i = 0; i < n; i++) g.put(one, P.xl + tw / 2 + 0.02 + (i * (run - tw - 0.04)) / (n - 1), P.friezeY, P.zf);
+}
+
+/** A panel of the frieze: horsemen at the gallop, one behind the other, a man on foot between them. */
+function horsemen(g, Q, x, y, w, h, seed) {
+  const n = 2, dir = seed % 2 ? 1 : -1;
+  g.mat(Q.wall).ao(0.9).box({ w, h, d: 0.02, x, y, z: ZW + 0.01, open: 'k' });
+  g.mat(Q.relief).ao(1);
+  g.withLod('mid', () => {
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n - 0.5, k = hash01(seed, i), rear = (i + (seed >> 1)) % 2 === 0;
+      g.push().at(x + u * w * 0.94 - dir * 0.12, y + 0.03, ZW + 0.05).scale(1, 1, 0.26).rotY(dir * (82 - 14 * k));
+      g.rider({ h: h * 0.55, pose: rear ? 'levade' : 'prance', rider: { h: h * 0.56, robe: 'short', helmet: k > 0.4, cloak: k > 0.55, pose: { base: 'ride', armR: k > 0.5 ? [120, 40, 40] : [60, 30, 60] } } });
+      g.pop();
+    }
+    g.push().at(x + dir * w * 0.02, y + 0.03, ZW + 0.05).scale(1, 1, 0.24).rotY(dir * 60);
+    g.figure({ h: h * 0.8, pose: seed % 3 ? 'stride' : 'victory', robe: 'short', helmet: seed % 4 > 1, detail: 'low' });
+    g.pop();
   });
 }
 
@@ -176,16 +235,18 @@ export function build(k, env) {
   const g = k.geo(env);
   const M = k.M;
   const Q = {
-    wall: k.mat(k.KIND.plaster, '#ECE3C0'),
-    trim: k.mat(k.KIND.plaster, '#F3EFE4'),
+    wall: k.mat(k.KIND.plaster, '#DCD7D0'),
+    trim: k.mat(k.KIND.plaster, '#F6F3EC'),
     plinth: M.granitePinkBlocks,
-    ashlar: k.withPattern(k.mat(k.KIND.plaster, '#ECE3C0'), 'ashlar', 52),
+    ashlar: k.withPattern(k.mat(k.KIND.plaster, '#DCD7D0'), 'ashlar', 52),
     statue: k.mat(k.KIND.plaster, '#EFEBE0'),
-    slabs: k.mat(k.KIND.porous, '#A9A08C', { pattern: 'brick', param: 45 }),
+    slabs: k.mat(k.KIND.porous, '#CBC4B5', { pattern: 'brick', param: 45 }),
     base: k.mat(k.KIND.stone, '#A0786C'),
+    relief: k.mat(k.KIND.plaster, '#E9E5DD'),
+    shade: k.mat(k.KIND.plaster, '#8F8A84'),
     roof: M.roofGrey,
-    col: k.mat(k.KIND.plaster, '#F3EFE4'),
-    steps: k.mat(k.KIND.stone, '#9A938D'),
+    col: k.mat(k.KIND.plaster, '#F6F3EC'),
+    steps: k.mat(k.KIND.stone, '#ADA69F'),
   };
 
   hall(g, k, Q);
@@ -202,7 +263,7 @@ export function build(k, env) {
   /* the portico: eight Tuscan columns, a second pair behind the corners, the hall's gable as its pediment */
   g.mat(Q.trim).flood(1.2);
   const cw = 2 * HW - 2.6;
-  portico(g, k, {
+  const P = portico(g, k, {
     order: 'tuscan',
     x: CX,
     y: 0,
@@ -220,11 +281,12 @@ export function build(k, env) {
     rows: [{ dz: (ZE - 1.2 - ZW) / 2, idx: [0, 7] }],
     pilasters: true,
     pilasterMat: Q.trim,
-    entablature: { h: ENT, proj: 1.0, order: 'doric', triglyphs: g.near },
-    ceilingMat: k.withPattern(Q.trim, 'coffers', 12),
+    entablature: { h: ENT, proj: 1.0, order: 'doric', friezeMat: Q.wall },
+    ceilingMat: Q.trim,
     pediment: { rise: RISE, tympanumMat: Q.wall },
     roofMat: Q.roof,
   });
+  if (!g.far) porticoWall(g, k, Q, P);
   terrace(g, Q);
   roofStatues(g, k, Q);
   return g;

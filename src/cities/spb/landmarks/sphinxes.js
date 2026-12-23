@@ -10,21 +10,29 @@
  * followed): each sphinx lies on a tall granite pedestal at the outer end of its half of the pier, and they face
  * each other along the river front. The statue is 5.24 m long and 4.5 m high with its own base [S]: here a sphinx
  * carved offline after photographs (scripts/beasts/sphinx.js, recipe `sphinx-amenhotep`; landmark/sculpt.js): the
- * broad, full-lipped, smiling face of Amenhotep III with long eyes, the pleated head-cloth with its lappets and the
- * uraeus, the tall double crown with the stub of its back, the stump of the broken beard and its scar on the breast,
- * a heavy smooth lion's body with the tail round the haunch, 4.9 m long (without the baked file the kit's sphinx,
+ * broad, short, smiling face of Amenhotep III with long downcast eyes, the head-cloth that spreads behind the ears in two
+ * flat pleated sheets to sharp corners and falls on the breast in two smooth lappets, the uraeus with its coil, the tall
+ * double crown with the stub of its back, the scar of the broken beard down to the breast, a heavy smooth lion's body with
+ * straight-toed Egyptian paws and the tail round the haunch, 4.9 m long. Its proportions are measured: two photographs
+ * were fitted together through the slab and points on both sides of the figure (without the baked file the kit's sphinx,
  * `kit/beast/sphinx.js`, stands in) on its own slab 5.24 m long, rounded behind, its edges worn and broken, with a band
- * of hieroglyphs round it (signs made up of bars, discs and cartouches: they read as writing, they are not the real text). Pedestal ≈ 6.4 × 2.6 m and 2.7 m high
- * [E] with the gilt inscription on its river face. The stone is drawn `#AC8B7E`: the dossier's `#A9766C` [E] came
+ * of hieroglyphs round it, cut in thin outline and set in groups with the king's names in their rings (real signs in a
+ * made-up order: they read as writing, they are not the real text).
+ * Pedestal: a plain block 5.8 × 2.5 m on a course a little wider that comes up to the top of the parapet, 2.7 m high
+ * together (measured on photographs against the slab of 5.24 m), the cut inscription on the side of the STREET. The stone is drawn `#AC8B7E`: the dossier's `#A9766C` [E] came
  * out terracotta next to photographs of the grey-pink granite.
  *
- * The furniture of the landing, all bronze: a papyrus column (an unlit candelabrum) on a granite post on either side of
- * the head of the stair, and two half-round granite benches that end in winged lions: Empire monopods, a lion's head
+ * The landing is shut off from the pavement by a granite parapet, 1 m high, of single blocks, on the line OpenStreetMap
+ * maps as retaining walls: from beside each pedestal inwards to a pier that carries a bronze column. The way down is
+ * the opening of 20 m between the two piers. The model draws these walls and takes the generic ones away (`clear`).
+ *
+ * The furniture of the landing, all bronze: a papyrus column (an unlit candelabrum) on the pier at the end of each
+ * parapet, and two half-round granite benches that end in winged lions: Empire monopods, a lion's head
  * and breast on one clawed leg with the wings swept out behind, the two of a bench facing each other across it (recipe
  * `quay-lion`, scripts/beasts/quay.js; the kit's griffin stands in without the file). Shapes and sizes of both are
  * measured on a photograph of the quay from across the Neva: columns 2.9 m, lions 1.25 m, about 5 m from lion to lion.
- * The generic embankment draws the pier as a flat deck without the stair, so the benches, which in the city stand
- * half-way down the descent, are set on the deck behind the lamp columns [E]. OpenStreetMap knows the landing only as
+ * The benches stand against the foot of the parapet, facing the river; in the city that is a landing 1.5 m down the
+ * descent, here the flat deck that the generic embankment draws without the stair [E]. OpenStreetMap knows the landing only as
  * a `pier` without a surface, which the ground layers floor with boards: the granite paving is laid here (`DECK`).
  */
 import { rng } from '../../../core/rng.js';
@@ -34,13 +42,18 @@ import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import sphinxFar from './beasts/sphinx-amenhotep.far.js';
 
 const SPH = [{ x: 21.25, z: -0.2, face: -1 }, { x: -21.25, z: 0.1, face: 1 }];
-const PED = { l: 6.4, w: 2.6, h: 2.7 };
+const PED = { l: 5.8, w: 2.5, h: 2.7, base: { l: 6.1, w: 2.8, h: 1.02 } };
 /** The statue: the length of the animal, and its own slab (length, half width, height, the radius of its rear). */
 const L = 4.9;
-const SLAB = { z0: -2.5, z1: 2.74, hw: 0.88, h: 0.58, r: 0.55 };
-/** The lamp columns `[x, z]` and the benches (the back of the half circle; it opens towards the river). */
-const LAMPS = [[10, 0.55], [-10, 0.55]];
-const BENCHES = [[14.15, 0.75], [-14.15, 0.75]];
+const SLAB = { z0: -2.5, z1: 2.74, hw: 0.79, h: 0.58, r: 0.5 };
+/** The line of hieroglyphs round the slab: how high it begins, how high it is. */
+const BAND = { y: 0.245, h: 0.225 };
+/** The parapet towards the street: its middle line, thickness, height, from the pier to beside the pedestal; the river
+ * side of the block that closes the corner between the pedestal and the parapet of the embankment. */
+const WALL = { z: -3.4, t: 0.5, h: 0.98, x0: 10.73, x1: 19.35, river: 2.18 };
+/** The bronze columns `[x, z]` on the piers and the benches (the back of the half circle; it opens towards the river). */
+const LAMPS = [[10.25, WALL.z], [-10.25, WALL.z]];
+const BENCHES = [[14.7, WALL.z + 0.32], [-14.7, WALL.z + 0.32]];
 /** Radii of the seat's edge, the seat's back and the outer face; half the angle of the arc (degrees); heights; the
  * lions: how far from the middle, how far from the back, how high to the crown. */
 const BENCH = { rIn: 2.12, rSeat: 2.62, rOut: 2.88, half: 62, seat: 0.47, back: 1.08, lion: { x: 2.36, z: 1.85, h: 1.25, base: 0.09 } };
@@ -63,92 +76,123 @@ export const meta = {
     ...SPH.map((s) => ({ x: s.x, z: s.z, r: 4, props: true })),
     ...BENCHES.map(([x, z]) => ({ x, z: z + 1.2, r: 3.2, props: true })),
     ...LAMPS.map(([x, z]) => ({ x, z, r: 1.2, props: true })),
+    // the two mapped retaining walls: `parapet` draws them
+    ...SPH.map((s) => ({ x: Math.sign(s.x) * 16.1, z: -0.7, r: 6, props: false, barriers: true })),
   ],
   flood: { color: '#FFE6C8', strength: 0.8, axes: true },
   studio: { detail: [21.25, 4, 0, 11, 30, 10] },
 };
 
 /**
- * A run of hieroglyphs: signs between two ruled lines, on the plane z = 0 facing +z, from x = -len/2 to len/2,
- * the band `h` high standing on y = 0. Each sign is a few raised bars and discs.
+ * Signs of the inscription as strokes: the unit is the height of the line of writing, x from the middle of the sign. A
+ * sign is `[width, line, line, …]`; a line that ends where it began is a closed outline.
  */
-function glyphs(g, len, h, R) {
-  const d = 0.012;
-  const bar = (x, y, w, hh) => g.box({ w, h: hh, d, x, y, z: d / 2, open: 'k' });
-  const disc = (x, y, r) => {
-    g.push().at(x, y, 0).rotX(90);
-    g.cyl({ r, h: d, sides: 8 });
-    g.pop();
+const ring = (cx, cy, rx, ry, n = 10) => Array.from({ length: n + 1 }, (_, i) => [cx + rx * Math.sin((i / n) * 2 * Math.PI), cy + ry * Math.cos((i / n) * 2 * Math.PI)]);
+const shut = (...pts) => [...pts, pts[0]];
+const SIGNS = {
+  // as tall as the line and narrow
+  tall: [
+    [0.3, shut([-0.05, 0], [0.03, 0], [0.04, 0.5], [0.14, 0.72], [0.1, 1], [-0.04, 0.92], [-0.1, 0.7], [-0.04, 0.5])], // reed
+    [0.3, [[0, 0], [0, 0.86], [0.09, 1], [0.19, 0.9]]], // crook
+    [0.46, [[0, 0], [0, 0.52]], [[-0.18, 0.54], [0.18, 0.54]], ring(0, 0.77, 0.1, 0.23, 8)], // ankh
+    [0.42, shut([-0.09, 0], [-0.05, 0.55], [0.05, 0.55], [0.09, 0]), [[-0.15, 0.64], [0.15, 0.64]], [[-0.15, 0.76], [0.15, 0.76]], [[-0.15, 0.88], [0.15, 0.88]], [[-0.1, 1], [0.1, 1]]], // djed
+    [0.34, [[0.08, 0], [0, 0.1], [0.02, 0.82], [-0.14, 0.9], [0.02, 1], [0.1, 0.9]]], // sceptre
+    [0.28, shut([-0.04, 0], [0.04, 0], [0.06, 0.8], [0.15, 0.95], [0.02, 1], [-0.06, 0.85])], // feather
+    [0.36, [[-0.08, 0], [-0.08, 1], [0.16, 0.92], [0.16, 0.74], [-0.08, 0.68]]], // pennant
+    [0.34, [[-0.09, 0.1], [-0.09, 0.9]], [[0.09, 0.1], [0.09, 0.9]]],
+    [0.4, [[0, 0.32], [0, 1]], [[-0.12, 0.8], [0.12, 0.8]], ring(0, 0.16, 0.1, 0.16, 8)], // heart and windpipe
+  ],
+  // as tall as the line and broad
+  wide: [
+    [0.82, shut([-0.36, 0], [0.26, 0], [0.16, 0.1], [0.24, 0.45], [0.3, 0.62], [0.24, 0.92], [0.08, 1], [-0.06, 0.94], [-0.1, 0.62], [-0.28, 0.34], [-0.42, 0.06]), [[0.0, 0.06], [-0.14, 0.46]]], // owl
+    [0.86, shut([-0.4, 0.2], [-0.16, 0.2], [-0.02, 0.0], [0.1, 0.02], [0.14, 0.24], [0.3, 0.5], [0.26, 0.74], [0.38, 0.8], [0.26, 0.96], [0.12, 0.96], [0.08, 0.64], [-0.12, 0.46])], // vulture
+    [0.62, shut([-0.26, 0], [0.24, 0], [0.26, 0.22], [0.1, 0.32], [0.08, 0.46], [0.27, 0.58], [0.08, 0.66], [0.12, 0.86], [0.02, 1], [-0.1, 0.94], [-0.12, 0.72], [-0.24, 0.5])], // seated man
+    [0.76, [[-0.3, 1], [-0.34, 0.86], [-0.3, 0.3], [-0.18, 0.16], [0.18, 0.16], [0.3, 0.3], [0.34, 0.86], [0.3, 1]]], // the raised arms
+    [0.56, shut([-0.22, 0], [0.22, 0], [0, 1]), [[-0.12, 0.14], [0.12, 0.14], [0, 0.62]]], // the offered loaf
+    [0.7, [[-0.28, 0], [-0.28, 1], [0.28, 1], [0.28, 0.66], [-0.02, 0.66], [-0.02, 0.36], [0.28, 0.36], [0.28, 0], [-0.28, 0]]], // the palace
+    [0.7, shut([-0.12, 1], [0.04, 1], [0.05, 0.22], [0.3, 0.14], [0.3, 0], [-0.14, 0])], // the leg
+  ],
+  // a third of the line high: laid over each other in threes
+  flat: [
+    [0.8, [[-0.36, 0.05], [-0.27, 0.21], [-0.18, 0.05], [-0.09, 0.21], [0, 0.05], [0.09, 0.21], [0.18, 0.05], [0.27, 0.21], [0.36, 0.05]]], // water
+    [0.76, shut([-0.35, 0.12], [-0.15, 0.22], [0.15, 0.22], [0.35, 0.12], [0.15, 0.03], [-0.15, 0.03])], // mouth
+    [0.8, shut([-0.36, 0.23], [0.36, 0.23], [0.22, 0.05], [0.06, 0], [-0.06, 0], [-0.22, 0.05])], // basket
+    [0.76, shut([-0.34, 0.2], [0.34, 0.2], [0.34, 0.06], [-0.34, 0.06])], // pool
+    [0.8, [[-0.37, 0.06], [-0.2, 0.13], [-0.02, 0.05], [0.16, 0.13], [0.28, 0.08], [0.36, 0.2], [0.27, 0.27]]], // viper
+    [0.72, [[-0.32, 0.12], [0.32, 0.12]], [[-0.07, 0.02], [-0.07, 0.22]], [[0.07, 0.02], [0.07, 0.22]]], // bolt
+    [0.74, shut([-0.32, 0.14], [-0.08, 0.25], [0.2, 0.2], [0.34, 0.1], [0.1, 0.03], [-0.12, 0.04]), ring(0, 0.14, 0.07, 0.08, 6)], // eye
+  ],
+  small: [
+    [0.34, shut([-0.13, 0.02], [0.13, 0.02], [0.1, 0.16], [0, 0.22], [-0.1, 0.16])], // loaf
+    [0.34, ring(0, 0.13, 0.11, 0.12, 8)], // sun
+    [0.34, shut([-0.11, 0.02], [0.11, 0.02], [0.11, 0.24], [-0.11, 0.24])], // stool
+    [0.26, [[0, 0.02], [0, 0.25]]],
+  ],
+};
+
+/**
+ * A run of hieroglyphs on the plane z = 0 facing +z, from x = -len/2 to len/2: one line of writing between two ruled lines,
+ * `h` high from y = 0, its signs cut in outline and set in groups as the Egyptians set them (a tall one alone, flat ones
+ * over each other, small ones side by side), with the king's names in their rings.
+ */
+function glyphs(g, M, len, h, R) {
+  const s = h * 0.74, y0 = h * 0.13, signs = [];
+  const put = (kind, x, y) => {
+    const q = SIGNS[kind][Math.floor(R.next() * SIGNS[kind].length)];
+    for (const l of q.slice(1)) signs.push(l.map((p) => [x + p[0] * s, y0 + (y + p[1]) * s]));
+    return q[0] * s;
   };
-  bar(0, 0, len, 0.014);
-  bar(0, h - 0.014, len, 0.014);
-  const s = h - 0.11, y0 = 0.055, pitch = h * 0.72;
-  const n = Math.floor(len / pitch);
-  const x0 = (-(n - 1) * pitch) / 2;
-  // a cartouche (a royal name in a ring) takes three places
-  const ring = n > 8 ? 2 + Math.floor(R.next() * (n - 6)) : -1;
-  for (let i = 0; i < n; i++) {
-    const x = x0 + i * pitch;
-    if (i === ring) {
-      const w = pitch * 3 - 0.05, xc = x + pitch;
-      bar(xc, y0 - 0.02, w, 0.016);
-      bar(xc, y0 + s + 0.004, w, 0.016);
-      bar(xc - w / 2, y0 - 0.02, 0.016, s + 0.04);
-      bar(xc + w / 2, y0 - 0.02, 0.016, s + 0.04);
-      bar(xc + w / 2 + 0.028, y0 - 0.02, 0.016, s + 0.04);
+  // the names stand at two thirds and near the end of the text
+  const names = len > 3 ? [0.3, 0.68] : [];
+  let x = -len / 2 + 0.05, last = '';
+  const group = () => {
+    let kind = R.next() < 0.36 ? 'tall' : R.next() < 0.5 ? 'wide' : 'flat';
+    if (kind === last && kind !== 'tall') kind = 'tall';
+    last = kind;
+    if (kind === 'tall') {
+      const w = 0.32 * s;
+      return void ((x += w / 2), (x += put('tall', x, 0) - w / 2 + 0.05 * s));
     }
-    const inRing = ring >= 0 && i >= ring && i < ring + 3;
-    const k = inRing ? 0.72 : 1, y = y0 + (inRing ? s * 0.14 : 0), q = s * k;
-    switch (Math.floor(R.next() * 10)) {
-      case 0: // the reed
-        bar(x, y, 0.024, q);
-        bar(x + 0.03, y + q * 0.6, 0.05, 0.03);
-        break;
-      case 1: // water
-        bar(x, y + q * 0.28, pitch * 0.74, 0.02);
-        bar(x, y + q * 0.58, pitch * 0.74, 0.02);
-        break;
-      case 2: // the sun
-        disc(x, y + q * 0.5, q * 0.27);
-        break;
-      case 3: // the loaf
-        bar(x, y, pitch * 0.55, q * 0.22);
-        bar(x, y + q * 0.22, pitch * 0.34, q * 0.16);
-        break;
-      case 4: // two strokes
-        bar(x - 0.03, y + q * 0.15, 0.02, q * 0.7);
-        bar(x + 0.03, y + q * 0.15, 0.02, q * 0.7);
-        break;
-      case 5: // the ankh
-        bar(x, y, 0.024, q * 0.58);
-        bar(x, y + q * 0.5, pitch * 0.56, 0.024);
-        disc(x, y + q * 0.8, q * 0.17);
-        break;
-      case 6: // the basket
-        bar(x, y + q * 0.2, pitch * 0.74, q * 0.2);
-        bar(x, y + q * 0.08, pitch * 0.46, q * 0.12);
-        break;
-      case 7: // a bird
-        g.push().at(x, y + q * 0.5, 0).rotZ(24);
-        bar(0, -q * 0.12, pitch * 0.62, q * 0.26);
-        g.pop();
-        bar(x + pitch * 0.2, y + q * 0.72, q * 0.2, q * 0.2);
-        bar(x - 0.01, y, 0.02, q * 0.36);
-        break;
-      case 8: // the eye
-        bar(x, y + q * 0.52, pitch * 0.74, 0.022);
-        disc(x, y + q * 0.4, q * 0.15);
-        break;
-      default: // the sceptre
-        bar(x, y, 0.024, q);
-        bar(x - 0.03, y + q * 0.8, 0.08, q * 0.2);
+    const w = 0.84 * s, c = x + w / 2;
+    if (kind === 'wide') put('wide', c, 0);
+    else {
+      put('flat', c, 0);
+      if (R.next() < 0.45) {
+        put('small', c - 0.2 * s, 0.36);
+        put('small', c + 0.2 * s, 0.36);
+      } else put('flat', c, 0.36);
+      put('flat', c, 0.73);
+    }
+    x += w + 0.08 * s;
+  };
+  while (x < len / 2 - 0.9 * s - 0.05) {
+    if (names.length && x > -len / 2 + names[0] * len) {
+      names.shift();
+      const a = x + 0.08 * s;
+      x = a + 0.1 * s;
+      for (let i = 0; i < 4; i++) group();
+      const b = x + 0.06 * s, e = 0.09 * s, lo = y0 - 0.06 * s, hi = y0 + 1.06 * s;
+      signs.push(shut([a + e, lo], [b - e, lo], [b, lo + e], [b, hi - e], [b - e, hi], [a + e, hi], [a, hi - e], [a, lo + e]), [[b + 0.05 * s, lo], [b + 0.05 * s, hi]]);
+      x = b + 0.16 * s;
+    } else group();
+  }
+  signs.push([[-len / 2, 0], [len / 2, 0]], [[-len / 2, h], [len / 2, h]]);
+  // a stroke is a dark furrow with a lit lower lip
+  for (const [mat, w, dx, dy, z] of [[M.lip, 0.0055, 0.004, -0.005, 0.0045], [M.cut, 0.0048, 0, 0, 0.0065]]) {
+    g.mat(mat);
+    for (const l of signs) {
+      for (let i = 0; i + 1 < l.length; i++) {
+        const [ax, ay] = l[i], [bx, by] = l[i + 1], d = Math.hypot(bx - ax, by - ay) || 1, tx = ((bx - ax) / d) * w, ty = ((by - ay) / d) * w;
+        g.face([[ax - tx + ty, ay - ty - tx], [bx + tx + ty, by + ty - tx], [bx + tx - ty, by + ty + tx], [ax - tx - ty, ay - ty + tx]].map((q) => [q[0] + dx, q[1] + dy, z]));
+      }
     }
   }
 }
 
 /**
  * The slab after three and a half thousand years: the plan `pts` (closed, x-z), `h` high, its edges rounded and chipped, the
- * lower edge and the front corners broken away. The band of the inscription, 0.1 to 0.46 m up, stays true.
+ * lower edge and the front corners broken away. The band of the inscription (`BAND`) stays true; under it the granite is
+ * streaked black by the weather.
  */
 function wornSlab(g, pts, h, seed) {
   // the outline in even steps, the corners cut a little
@@ -172,16 +216,20 @@ function wornSlab(g, pts, h, seed) {
     const n = (f, q) => noise3(x * f + q, y * f * 0.8 + seed * 17.3, z * f - q);
     const front = smooth(z1 - 0.9, z1 - 0.1, z), corner = Math.exp(-(((hw - Math.abs(x)) ** 2 + (z1 - z) ** 2) / 0.03));
     const low = smooth(0.13, 0, y) * (0.016 + 0.13 * (0.5 + 0.8 * front) * Math.max(0, n(1.9, 3.1)));
-    const top = smooth(h - 0.09, h, y) ** 2 * (0.014 + 0.06 * Math.max(0, n(2.6, 8.7)));
+    const top = smooth(h - 0.022, h, y) ** 2 * 0.009 + smooth(h - 0.09, h, y) ** 2 * 0.075 * Math.max(0, n(2.6, 8.7) - 0.12);
     return low + top + corner * (0.02 + 0.05 * smooth(0.12, 0.02, y) + 0.05 * smooth(h - 0.1, h, y) * Math.max(0, 0.4 + n(3, 1))) + 0.0035 * n(11, 5);
   };
-  const ys = [0, 0.03, 0.065, 0.1, 0.2, 0.33, h - 0.1, h - 0.05, h - 0.02, h - 0.006, h];
+  const ys = [0, 0.03, 0.065, 0.1, 0.15, 0.2, BAND.y, 0.36, BAND.y + BAND.h, h - 0.05, h - 0.02, h - 0.006, h];
   const rows = ys.map((y) => line.map((p, i) => {
     const d = loss(p[0], p[1], y);
     return [p[0] - out[i][0] * d, y, p[1] - out[i][1] * d];
   }));
   const F = new Finish(g, 1.2, true);
-  grid(g, F, rows, { closed: true, flip: turn > 0, cav: rows.map((r, j) => r.map(() => (j < 2 ? 0.35 : 0.05))) });
+  grid(g, F, rows, { closed: true, flip: turn > 0, cav: rows.map((r, j) => r.map((p) => {
+    // the streaks: tongues of dark that rise from the foot, each to a height of its own
+    const q = noise3(p[0] * 3.7 + 9, seed * 5.1, p[2] * 3.7) + 0.6 * noise3(p[0] * 11, 3 + seed, p[2] * 11);
+    return Math.max(j < 2 ? 0.35 : 0.05, 0.95 * smooth(0, 0.35, q) * smooth(0.26, 0.05, ys[j] + 0.1 * (0.5 - q)));
+  })) });
   g.face(rows[rows.length - 1].map((p) => [p[0], h, p[2]]), { concave: true });
 }
 
@@ -201,17 +249,16 @@ function statue(g, M, seed, env) {
   if (g.near) wornSlab(g, pts, h, seed);
   else g.prism({ pts, y0: 0, h, smooth: false });
   if (g.near) {
-    g.mat(M.cut);
     const R = rng('sphinx-glyphs', seed);
     const lz = z1 - z0 - r - 0.1, zc = (z1 + z0 + r) / 2;
-    g.push().at(hw, 0.1, zc).rotY(90);
-    glyphs(g, lz, 0.36, R);
+    g.push().at(hw, BAND.y, zc).rotY(90);
+    glyphs(g, M, lz, BAND.h, R);
     g.pop();
-    g.push().at(-hw, 0.1, zc).rotY(-90);
-    glyphs(g, lz, 0.36, R);
+    g.push().at(-hw, BAND.y, zc).rotY(-90);
+    glyphs(g, M, lz, BAND.h, R);
     g.pop();
-    g.push().at(0, 0.1, z1);
-    glyphs(g, 2 * hw - 0.12, 0.36, R);
+    g.push().at(0, BAND.y, z1);
+    glyphs(g, M, 2 * hw - 0.12, BAND.h, R);
     g.pop();
   }
   g.mat(M.aswan);
@@ -220,13 +267,50 @@ function statue(g, M, seed, env) {
   g.pop();
 }
 
-/** A bronze lamp column on its granite post, standing on the origin. */
+/** A squared block from `a` to `b` (`[x, y, z]`), its upper edges and corners taken off by `c`: near level only. */
+function block(g, a, b, c = 0.022) {
+  const ring = (y, q) => [[a[0] + q, y, b[2] - q], [b[0] - q, y, b[2] - q], [b[0] - q, y, a[2] + q], [a[0] + q, y, a[2] + q]];
+  const rows = g.near ? [ring(a[1], 0), ring(b[1] - c, 0), ring(b[1], c)] : [ring(a[1], 0), ring(b[1], 0)];
+  for (let r = 0; r + 1 < rows.length; r++) {
+    for (let i = 0; i < 4; i++) g.face([rows[r][i], rows[r][(i + 1) % 4], rows[r + 1][(i + 1) % 4], rows[r + 1][i]]);
+  }
+  g.face(rows[rows.length - 1]);
+}
+
+/** The parapet on the side `s` (1, -1): single blocks as high as the wall, the return to the pedestal and the corner. */
+function parapet(g, M, s, ped) {
+  const W = WALL, z0 = W.z - W.t / 2, z1 = W.z + W.t / 2, front = ped.z - PED.base.w / 2, back = ped.z + PED.base.w / 2;
+  const put = (x0, x1, za, zb, h = W.h) => block(g, [Math.min(s * x0, s * x1), 0, za], [Math.max(s * x0, s * x1), h, zb]);
+  if (!g.near) {
+    g.mat(M.wall[0]);
+    put(W.x0, W.x1, z0, z1);
+    put(W.x1 - W.t, W.x1, z1, front);
+    put(W.x1 - W.t, 21.2, back, W.river);
+    return;
+  }
+  const R = rng('sphinx-parapet', s), n = 5, joint = 0.012;
+  // the joints: a darker core a little inside
+  g.mat(M.bed);
+  g.box({ w: W.x1 - W.x0 - 0.04, h: W.h - 0.03, d: W.t - 0.03, x: (s * (W.x0 + W.x1)) / 2, z: W.z, open: 'b' });
+  let x = W.x0;
+  for (let i = 0; i < n; i++) {
+    const e = i === n - 1 ? W.x1 : W.x0 + ((W.x1 - W.x0) * (i + 1 + R.range(-0.12, 0.12))) / n;
+    g.mat(M.wall[Math.floor(R.next() * 3)]);
+    put(x, e - (i === n - 1 ? 0 : joint), z0 + R.range(-0.003, 0.003), z1 + R.range(-0.003, 0.003), W.h - R.range(0, 0.006));
+    x = e;
+  }
+  g.mat(M.wall[1]);
+  put(W.x1 - W.t, W.x1, z1 + joint, front - 0.005);
+  g.mat(M.wall[2]);
+  put(W.x1 - W.t, 21.2, back + 0.005, W.river);
+}
+
+/** A bronze lamp column on the granite pier at the end of the parapet, standing on the origin. */
 function lampColumn(g, M) {
-  g.mat(M.granite);
-  g.box({ w: 1.0, h: 0.22, d: 1.0 });
-  g.box({ w: 0.86, h: 0.78, d: 0.86, y: 0.22 });
-  g.box({ w: 0.96, h: 0.12, d: 0.96, y: 1.0 });
-  const y0 = 1.12;
+  g.mat(M.pier);
+  block(g, [-0.53, 0, -0.53], [0.53, 0.16, 0.53]);
+  block(g, [-0.48, 0.16, -0.48], [0.48, 1.0, 0.48]);
+  const y0 = 1.0;
   g.mat(M.bronze);
   if (g.far) {
     g.lathe({ profile: [[0.3, y0], [0.17, y0 + 0.3], [0.14, y0 + 2.4], [0.36, y0 + 2.8], [0, y0 + 2.86]], segments: 5 });
@@ -317,25 +401,28 @@ export function build(k, env) {
     // floodlight weights live in the materials (`g.mat` sets the weight): the sphinxes are what is lit, their
     // pedestals half as much (at one weight the pale granite burned white), the bronze furniture hardly
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 45, flood: 0.3 }),
-    polished: k.mat(k.KIND.polished, '#9A8A84', { flood: 0.3 }),
+    die: k.mat(k.KIND.stone, '#A58C82', { flood: 0.3 }),
+    wall: ['#A18A80', '#A99086', '#98827A'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.3 })),
+    pier: k.mat(k.KIND.stone, '#A39A94', { flood: 0.3 }),
     slabs: ['#98877F', '#A08F87', '#8F8078'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.25 })),
     bed: k.mat(k.KIND.stone, '#5E524C', { flood: 0.2 }),
     // (param 1: a carved stone, modelled by the lamps at night like marble)
     aswan: k.mat(k.KIND.polished, '#AC8B7E', { param: 1, flood: 1 }),
     cut: k.mat(k.KIND.stone, '#715B52', { flood: 0.3 }),
+    lip: k.mat(k.KIND.stone, '#C2A295', { flood: 0.6 }),
+    letters: k.mat(k.KIND.stone, '#4A3B36', { flood: 0.3 }),
     bronze: k.mat(k.KIND.patina, '#3C463C', { flood: 0.35 }),
     statue: k.mat(k.KIND.patina, '#3C463C', { flood: 0.35 }),
   };
   paving(g, M);
   SPH.forEach((s, i) => {
     g.push().at(s.x, 0, s.z);
-    // the pedestal: a plinth, the die with a moulded cornice
-    g.mat(M.granite);
-    g.box({ w: PED.l + 0.5, h: 0.45, d: PED.w + 0.5 });
-    g.mat(M.polished);
-    g.box({ w: PED.l, h: PED.h - 0.75, d: PED.w, y: 0.45 });
-    g.mat(M.granite);
-    g.box({ w: PED.l + 0.25, h: 0.3, d: PED.w + 0.25, y: PED.h - 0.3 });
+    // the pedestal: a course as high as the parapet and a plain block on it, no cornice
+    const b = PED.base;
+    g.mat(M.wall[0]);
+    block(g, [-b.l / 2, 0, -b.w / 2], [b.l / 2, b.h, b.w / 2]);
+    g.mat(M.die);
+    block(g, [-PED.l / 2, b.h, -PED.w / 2], [PED.l / 2, PED.h, PED.w / 2], 0.03);
     // the sphinx on top, looking along the embankment at its twin
     g.push().at(0, PED.h, 0).rotY(s.face > 0 ? 90 : -90);
     const from = g.nv;
@@ -344,6 +431,7 @@ export function build(k, env) {
     g.pop();
     g.pop();
   });
+  if (!g.far) for (const s of SPH) parapet(g, M, Math.sign(s.x), s);
   for (const [x, z] of LAMPS) {
     g.push().at(x, 0, z);
     const from = g.nv;
@@ -356,18 +444,27 @@ export function build(k, env) {
     bench(g, M, env);
     g.pop();
   }
-  // the inscriptions: on the long side of each pedestal that faces the river
+  // the inscriptions: on the long side of each pedestal that faces the street
   if (!g.far) {
     for (const s of SPH) {
-      g.text({ text: TEXT, x: s.x, y: 1.75, z: s.z + PED.w / 2 + 0.01, h: 0.13, w: PED.l - 1.2, mat: k.M.gold, font: 'serif' });
+      g.push().at(s.x, 0, s.z - PED.w / 2 - 0.01).rotY(180);
+      g.text({ text: TEXT, x: 0, y: 1.98, z: 0, h: 0.13, w: PED.l - 1.2, mat: M.letters, font: 'serif' });
+      g.pop();
     }
   }
   return g;
 }
 
 export function collision(c) {
-  for (const s of SPH) c.box({ x: s.x, z: s.z, w: PED.l + 0.5, d: PED.w + 0.5, y0: 0, y1: PED.h });
-  for (const [x, z] of LAMPS) c.box({ x, z, w: 1.0, d: 1.0, y0: 0, y1: 4.2 });
+  for (const s of SPH) {
+    c.box({ x: s.x, z: s.z, w: PED.base.l, d: PED.base.w, y0: 0, y1: PED.h });
+    // the parapet, its return to the pedestal, the block at the corner of the embankment
+    const q = Math.sign(s.x), W = WALL, z1 = W.z + W.t / 2, front = s.z - PED.base.w / 2, back = s.z + PED.base.w / 2;
+    c.box({ x: (q * (W.x0 + W.x1)) / 2, z: W.z, w: W.x1 - W.x0, d: W.t, y0: 0, y1: W.h });
+    c.box({ x: q * (W.x1 - W.t / 2), z: (z1 + front) / 2, w: W.t, d: front - z1, y0: 0, y1: W.h });
+    c.box({ x: (q * (W.x1 - W.t + 21.2)) / 2, z: (back + W.river) / 2, w: 21.2 - W.x1 + W.t, d: W.river - back, y0: 0, y1: W.h });
+  }
+  for (const [x, z] of LAMPS) c.box({ x, z, w: 1.0, d: 1.0, y0: 0, y1: 3.9 });
   for (const [x, z] of BENCHES) {
     const e = BENCH.rOut * Math.sin((BENCH.half * Math.PI) / 180);
     c.box({ x, z: z + 0.35, w: 2.9, d: 0.8, y0: 0, y1: BENCH.back });

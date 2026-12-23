@@ -116,6 +116,37 @@ export function along(plan, off, step, fn) {
 }
 
 /**
+ * The same face by face: the plan is taken `off` metres out with its corners mitred, cut where it turns sharply (over 20°), and
+ * every face gets a whole number of pieces, centred. `count(len)` pieces on a face `len` metres long (0 leaves it bare);
+ * `fn(x, z, deg, pitch, len)`.
+ */
+export function alongFaces(plan, off, count, fn) {
+  const n = plan.length, nm = plan.map((p, i) => {
+    const q = plan[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    return [-(q[1] - p[1]) / l, (q[0] - p[0]) / l];
+  });
+  const at = plan.map((p, i) => {
+    const a = nm[(i + n - 1) % n], b = nm[i], k = off / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
+  const corner = plan.map((_, i) => nm[(i + n - 1) % n][0] * nm[i][0] + nm[(i + n - 1) % n][1] * nm[i][1] < 0.94);
+  const first = Math.max(0, corner.indexOf(true));
+  for (let i = 0; i < n;) {
+    const run = [at[(first + i) % n]];
+    do run.push(at[(first + ++i) % n]); while (i < n && !corner[(first + i) % n]);
+    const L = [0];
+    for (let q = 1; q < run.length; q++) L.push(L[q - 1] + Math.hypot(run[q][0] - run[q - 1][0], run[q][1] - run[q - 1][1]));
+    const len = L[L.length - 1], m = count(len);
+    for (let e = 0, q = 1; e < m; e++) {
+      const d = ((e + 0.5) / m) * len;
+      while (q < run.length - 1 && L[q] < d) q++;
+      const p = run[q - 1], r = run[q], t = (d - L[q - 1]) / (L[q] - L[q - 1] || 1), dx = r[0] - p[0], dz = r[1] - p[1];
+      fn(p[0] + dx * t, p[1] + dz * t, (Math.atan2(-dz, dx) * 180) / Math.PI, len / m, len);
+    }
+  }
+}
+
+/**
  * A strip bent along `path` (metres): the scroll of a volute, the ribbon of a cartouche. `w` its width (a number or a
  * function of 0..1), `th` its thickness, `side` the direction of its width, `flutes` grooves along it.
  */

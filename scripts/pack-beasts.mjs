@@ -38,14 +38,14 @@ mkdirSync(OUT, { recursive: true });
  * The skin of a clay, thinned where it is even to `DENSE` triangles (what the rays of pack-statue.mjs can bear), with
  * its vertices in the order the triangles first use them (what the file format wants).
  */
-function skinOf(C, u, cell) {
+function skinOf(C, u, cell, face, dense = DENSE) {
   const b = C.bounds();
   const pad = 2 * cell;
   const c = b.lo.map((v, i) => (v + b.hi[i]) / 2), half = b.lo.map((v, i) => (b.hi[i] - v) / 2 + pad);
-  const sk = C.skin([{ c, half, cell }], { ao: [0.03 * u, 0.08 * u, 0.17 * u] });
+  const sk = C.skin([...(face ? [face] : []), { c, half, cell }], { ao: [0.03 * u, 0.08 * u, 0.17 * u] });
   const n = sk.cav.length, map = new Int32Array(n).fill(-1);
   const pos = [], nrm = [], cav = [];
-  const less = sk.idx.length > DENSE * 3 ? simplifier.simplifyWithAttributes(sk.idx, sk.pos, 3, sk.nrm, 3, [0.004 * u, 0.004 * u, 0.004 * u], null, DENSE * 3, 1)[0] : sk.idx;
+  const less = sk.idx.length > dense * 3 ? simplifier.simplifyWithAttributes(sk.idx, sk.pos, 3, sk.nrm, 3, [0.004 * u, 0.004 * u, 0.004 * u], null, dense * 3, 1)[0] : sk.idx;
   // counter-clockwise from outside
   let turn = 0;
   for (let i = 0; i < less.length; i += 3) {
@@ -84,7 +84,9 @@ async function bake(name) {
     first = first || made;
     const u = first.u;
     const cell = Number(args.cell || part.cell || R.cell || 0.0055) * u;
-    const mesh = skinOf(C, u, cell);
+    const fc = args.cell ? 0 : (part.faceCell || (part === parts[0] && R.faceCell) || 0) * u;
+    const face = fc && made.H ? { c: made.H.C, half: [1.35, 1.35, 1.6].map((v) => v * made.H.hs), cell: fc } : null;
+    const mesh = skinOf(C, u, cell, face, part.dense || R.dense);
     let top = -Infinity, bottom = Infinity;
     for (let i = 1; i < mesh.pos.length; i += 3) {
       top = Math.max(top, mesh.pos[i]);

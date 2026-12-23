@@ -141,18 +141,32 @@ export class Lane {
     }
     /** speed the bends allow, m/s, with room to slow down for them */
     this.vmax = new Float32Array(n);
-    for (let i = 0; i < n; i++) this.vmax[i] = Math.min(30, Math.sqrt((r.half[i] * 2 >= 90 ? 0.5 : 0.24) / Math.max(1e-4, Math.abs(this.curv[i]))));
-    for (let i = n * 2 - 2; i >= 0; i--) {
-      if (!this.closed && i >= n - 1) continue;
-      const q = this.vmax[(i + 1) % n];
-      this.vmax[i % n] = Math.min(this.vmax[i % n], Math.sqrt(q * q + 2 * 0.2 * r.step));
-    }
+    // (the hydrofoil leans into its bends)
+    const open = r.types.every((t) => t.foils) ? 1.1 : 0.5;
+    for (let i = 0; i < n; i++) this.vmax[i] = Math.min(30, Math.sqrt((r.half[i] * 2 >= 90 ? open : 0.24) / Math.max(1e-4, Math.abs(this.curv[i]))));
+    this._slowInTime();
     /** is the point under a deck? (the crossing index + 1) */
     this.under = new Uint8Array(n);
     this.crossings.forEach((c, k) => {
       const m = Math.ceil(this.ahead(c.s0, c.s1) / r.step);
       for (let q = 0; q <= m; q++) this.under[this._i(Math.floor(c.s0 / r.step) + q)] = k + 1;
     });
+  }
+
+  /** Room to slow down before every slow stretch. */
+  _slowInTime() {
+    const { n, vmax } = this;
+    for (let i = n * 2 - 2; i >= 0; i--) {
+      if (!this.closed && i >= n - 1) continue;
+      const q = vmax[(i + 1) % n];
+      vmax[i % n] = Math.min(vmax[i % n], Math.sqrt(q * q + 2 * 0.2 * this.step));
+    }
+  }
+
+  /** A speed limit from `a` to `b` metres along the lane. */
+  limit(a, b, v) {
+    for (let i = Math.max(0, Math.floor(a / this.step)); i < this.n && i * this.step <= b; i++) this.vmax[i] = Math.min(this.vmax[i], v);
+    this._slowInTime();
   }
 
   _i(i) {
@@ -287,6 +301,11 @@ export function makeLanes(plan, input, places) {
     const def = defs.get(r.id);
     if (!def) continue;
     const lane = new Lane(r, names);
+    if (def.city) {
+      const c = lane.crossings.find((q) => q.name === def.city.bridge);
+      if (c && def.city.below) lane.limit(0, c.s1 + 40, def.city.v);
+      else if (c) lane.limit(c.s0 - 40, lane.length, def.city.v);
+    }
     const weights = r.types.map((t) => (def.typeWeights ? def.typeWeights[def.types.indexOf(t)] : 1));
     out[r.id] = { id: r.id, label: def.label || r.id, lane, types: r.types, weights, weight: def.weight || 0, night: !!def.night, def };
   }

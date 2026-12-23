@@ -374,6 +374,15 @@ if (uLmFade.y != 0.0) {
   float lmH = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (uLmFade.y > 0.0 ? lmH >= uLmFade.x : lmH < uLmFade.x) discard;
 }`,
+      // inscriptions: a mip level thins the strokes below the alpha test; give the coverage back, or letters fall to bits
+      map_fragment: { after: /* glsl */ `
+#ifdef USE_ALPHATEST
+{
+  vec2 lmTq = vMapUv * vec2(textureSize(map, 0));
+  float lmTl = 0.5 * log2(max(1.0, max(dot(dFdx(lmTq), dFdx(lmTq)), dot(dFdy(lmTq), dFdy(lmTq)))));
+  diffuseColor.a *= 1.0 + 0.45 * lmTl;
+}
+#endif` },
       color_fragment: COLOR_FRAGMENT,
       roughnessmap_fragment: 'roughnessFactor = lmRough;',
       metalnessmap_fragment: 'metalnessFactor = lmMetal;',

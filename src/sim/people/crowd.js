@@ -128,6 +128,8 @@ const SPAWN_CLEAR2 = 2.5 * 2.5;
 const STOP_CLEAR2 = 3.2 * 3.2;
 /** Nobody is put on a fixed spot (a bench, a stop, a place in a scene) within this of the player (squared, m²). */
 const FIXED_CLEAR2 = 3 * 3;
+/** ... but those at work (a player of a quartet, a vendor) are not left out of their scene unless he stands on them. */
+const HOLD_CLEAR2 = 1.6 * 1.6;
 
 function reseed(r, seed) {
   r.seed = seed >>> 0;
@@ -1655,7 +1657,7 @@ export class Crowd {
       if (dx * dx + dz * dz > this.radius * this.radius) continue;
       const ex = f.x - this.px;
       const ez = f.z - this.pz;
-      if (ex * ex + ez * ez < FIXED_CLEAR2) continue;
+      if (ex * ex + ez * ez < (f.hold ? HOLD_CLEAR2 : FIXED_CLEAR2)) continue;
       const y = this._heightAt(f.x, f.z);
       // nobody appears before the eyes: only out of view, far away (a few pixels, fading in like the walkers
       // at the edge), or in the first seconds after a jump while the place is still being read

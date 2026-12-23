@@ -404,8 +404,9 @@ class Car {
     this.straight = false;
     this.main = false;
     this.keepLane = false;
-    /** Halting at the kerb: the stretch (-1 no), the spot, the lane, for how long, seconds left (standing). */
+    /** Halting at the kerb: the stretch (-1 no), the spot, the lane, how far out of its middle, for how long, seconds left (standing). */
     this.haltDe = -1;
+    this.haltIn = 0;
     this.haltS = 0;
     this.haltLane = 0;
     this.haltFor = 0;
@@ -3080,7 +3081,7 @@ export class TrafficSim {
     const prevDe = cur.de;
     // closer to the kerb, or back to the middle of the lane
     if (cur.offset !== c.offTo && !cur.onConn && ds > 0) {
-      const k = ds * 0.045;
+      const k = ds * (c.haltDe >= 0 ? 0.08 : 0.045);
       cur.offset = Math.abs(c.offTo - cur.offset) <= k ? c.offTo : cur.offset + Math.sign(c.offTo - cur.offset) * k;
     }
     const ev = ds > 0 ? cur.advance(ds) : 0;

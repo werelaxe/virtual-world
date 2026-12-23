@@ -103,7 +103,7 @@ function body(x, y, z) {
     w += 0.2 * smooth(1.6, 0.4, y) * smooth(-3.0, -3.5, z) * smooth(-8.8, -7.5, z) - 0.1 * smooth(0.5, 0.05, y) * smooth(-3, -4, z);
   }
   // hammered planes: very shallow facets and waves, none under the letters
-  w += (0.22 * (noise3(z * 0.5 + 4, y * 0.5, 2 * s) - 0.5) + 0.05 * (noise3(z * 1.3, y * 1.4 + 9, 3 * s) - 0.5)) * (1 - calm);
+  w += (0.22 * (noise3(z * 0.5 + 4, y * 0.5, 2 * s) - 0.5) + 0.1 * (noise3(z * 1.3, y * 1.4 + 9, 3 * s) - 0.5) + 0.05 * (noise3(z * 2.9 + y, y * 2.6 + 3, 5 * s) - 0.5)) * (1 - calm);
   const flank = (ax - Math.max(0.25, w)) * 0.84;
   // the nose: a flat face that leans in below, its edges cut sharp, one corner of the crest struck off
   const nose = (z - (4.6 - 0.11 * (5 - y) - 0.1 * x)) * 0.97;

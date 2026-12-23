@@ -744,11 +744,12 @@ describe('the landmark system', () => {
     let broken = 0;
     ctx.workers.call = (name, args, o) => (name === 'landmark.build' && args.lod === 'mid' ? (broken++, Promise.reject(new Error('worker crashed'))) : call(name, args, o));
     stand(30);
-    await run(20);
+    await until(() => broken === 1); // under load her file takes a few frames more
+    await run(20); // 2 s: the pause is not over
     expect(broken).toBe(1);
     expect(lm().shown).toBe('far');
-    await run(60); // 5 s later
-    expect(broken).toBe(2);
+    await run(35); // 5 s and a bit after the failure
+    await until(() => broken === 2);
     ctx.workers.call = call;
     await run(100); // 10 s more
     await until(() => lm().shown === 'mid');

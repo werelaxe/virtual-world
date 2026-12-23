@@ -189,12 +189,14 @@ describe('somebody who stands in the kerb lane', () => {
     van.v = 9;
     expect(sim.roles.haltOn(van, 40)).toBe(true);
     let stood = 0;
+    let kerb = -1;
     let hazard = false;
     let car = null;
     let passed = -1;
     let touch = 0;
     run(110, (t) => {
       if (van.halt > 0) {
+        if (stood === 0) kerb = 5.5 - van.z - van.W / 2; // the carriageway is 11 m wide
         stood += 1 / 30;
         hazard = hazard || (van.lights & 12) === 12;
         if (!car && stood > 3) {
@@ -209,10 +211,33 @@ describe('somebody who stands in the kerb lane', () => {
     expect(stood).toBeGreaterThan(30);
     expect(stood).toBeLessThan(45);
     expect(hazard).toBe(true);
+    expect(kerb, 'metres between the side of the van and the kerb').toBeGreaterThan(0.1);
+    expect(kerb).toBeLessThan(0.6);
     expect(passed).toBeGreaterThan(0);
     expect(touch).toBe(0);
     expect(van.v).toBeGreaterThan(5);
     expect(sim.stats.passes).toBeGreaterThan(0);
+  });
+
+  it('is got round by a column that drove close behind it, not only by those who come later', () => {
+    const { sim, run } = avenueSim();
+    sim.isVisible = () => true;
+    const van = sim._addCar(fwd(1), 2, 80, { ...LOOK, type: BODY_INDEX.van || 0, livery: LIVERY.PARCEL });
+    const column = [66, 53, 40].map((s) => sim._addCar(fwd(1), 2, s, { ...LOOK }));
+    for (const c of [van, ...column]) {
+      c.v = 8;
+      c.keepLane = false;
+    }
+    expect(sim.roles.haltOn(van, 100)).toBe(true);
+    let left = -1;
+    let touch = 0;
+    run(110, (t) => {
+      for (const c of column) if (carsOverlap(c, van, 0.05)) touch++;
+      if (left < 0 && van.halt > 0 && column.every((c) => c.fx > van.fx + 6)) left = van.halt;
+      return left < 0;
+    });
+    expect(left, 'seconds the van still stood when the last one was past').toBeGreaterThan(30);
+    expect(touch).toBe(0);
   });
 
   it('is waited for behind a bus as behind a car: nobody drives through a mover of another system', () => {

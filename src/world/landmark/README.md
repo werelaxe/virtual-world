@@ -410,7 +410,12 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   mirrored twin is `g.push().scale(-1, 1, 1)` round the same call. To change a beast, change its recipe and bake
   again: the same recipe gives the same bytes. Look at a baked level or a clay before baking with any viewer of
   `.vws`; keep reliefs wider than the triangles of the near level (about 25 mm): barbs of feathers and sharp steps
-  finer than that come out torn.
+  finer than that come out torn. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
+  the recipe skin the head finer, `human.bold` cuts its lines broader. A wide flat strip (a head-cloth) is one long piece
+  (`n: 1, smoothPts: false`): cut short, it swells at every joint. Where two photographs show the same statue from two
+  sides, measure before carving: the sphinx of Amenhotep III had its eyes 0.3 m too high while it was carved by eye.
+  The far level is one budget for the whole beast: leave `face.far` at 0. A head that keeps triangles of its own there
+  takes them from the body, and the simplifier folds the legs into a tent (`tests/landmark.beasts.test.js` compares the sections).
 - `kit/beast/plinth.js`: `reliefBand` (a four-sided moulding of any profile with a relief on its faces) and
   `xumizuo` (the waisted lotus plinth of a Chinese guardian lion); both return nothing but geometry and the height.
 
@@ -421,7 +426,9 @@ rider stay the choice for a chariot team or a small group; use this folder for a
   `thunder-stone.js`), `klodt-nicholas.js` (with `seated.js`, the four virtues), `rastrelli-peter.js`, `nevsky.js`,
   `trubetskoy.js`. Each takes `(g)` with the bronze as current material, +z the way the horse goes, and
   returns `{ K, B, C, st }`: the horse, the rider, the clay, counts. 100 000–260 000 triangles near, 4–6 s of CPU in the
-  worker; mid ≈ 25 000, far ≈ 1 000.
+  worker; mid 12 000–34 000 for the whole monument, far under 2 500. The free-standing ones name `nearTo` (78–90 m) and
+  `midTo` (340 m) in `meta`: a net this fine is not drawn from the other side of the square.
+- `seated.js` and `plainHead` (rider.js) show how the middle level saves: heads and hands go into the clay as balls.
 - To pose one from a photograph: a side view gives a scale (pixels per metre) and the angles; draw the offline render
   over it and correct `pose` until the silhouettes match. That took the Bronze Horseman from "a rearing horse" to itself.
 - `sculptHorse(C, { h, build, pose, fine, meshEyes })` → `K` with `headPoint(l, d, x)` (head lengths), `surface(u, angle, off)`

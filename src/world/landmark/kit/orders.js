@@ -467,8 +467,10 @@ export function pediment(g, o = {}) {
   if (o.tympanumMat) g.mat(o.tympanumMat);
   const keep = g.cur[7];
   g.cur[7] = Math.round(keep * 0.85);
-  const ty = seg ? line.slice().reverse().map((p) => [p[0], p[1], z - recess]) : [[x + hw, y, z - recess], [x, y + rise, z - recess], [x - hw, y, z - recess]];
-  g.face(seg ? ty : [ty[2], ty[0], ty[1]], { concave: seg });
+  // it runs up behind the raking cornice: seen from below, the sky would show through the recess
+  const up = Math.min(ch * 0.6, recess * 5), zt = z - recess;
+  if (seg) g.face(line.slice().reverse().map((p) => [p[0], p[1], zt]), { concave: true });
+  else g.face([[x - hw, y, zt], [x + hw, y, zt], [x + hw, y + up, zt], [x, y + rise + up, zt], [x - hw, y + up, zt]]);
   g.cur[7] = keep;
   g.cur = base.slice();
   const depth = o.depth || 0;

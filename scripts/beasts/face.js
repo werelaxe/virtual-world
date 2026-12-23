@@ -16,10 +16,11 @@ import { add, sub, mv, DEG, mix } from '../../src/world/landmark/kit/beast/mesh.
 
 /** Placing helpers for the head frame `H`: points, lengths and axes from head units. */
 export function headFrame(H) {
-  const hs = H.hs;
-  const at = (x, y, z) => add(H.C, mv(H.R, [x * hs, y * hs, z * hs]));
+  // `sy`: a broad, short face (or a long one): the heights in the head, scaled
+  const hs = H.hs, sy = H.sy || 1;
+  const at = (x, y, z) => add(H.C, mv(H.R, [x * hs, y * hs * sy, z * hs]));
   const ax = [mv(H.R, [1, 0, 0]), mv(H.R, [0, 1, 0]), mv(H.R, [0, 0, 1])];
-  return { hs, at, ax, s: (v) => v * hs, r: (a, b, c) => [a * hs, b * hs, c * hs] };
+  return { hs, at, ax, s: (v) => v * hs, r: (a, b, c) => [a * hs, b * hs * sy, c * hs] };
 }
 
 /**

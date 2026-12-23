@@ -90,7 +90,7 @@ export function seatedVirtue(g, o) {
     g.box({ w: S(0.1), h: S(0.15), d: S(0.12), y: S(0.61), z: S(hz + 0.01), open: 'b' });
     return { B, C };
   } else {
-    const cell = o.cell || (near ? 0.062 : 0.15);
+    const cell = o.cell || (near ? 0.066 : 0.15);
     if (!near) {
       plain = plainHead(E, B, { knot: true });
       for (const s of [-1, 1]) E.add(ell(B.arm[s].hand, [S(0.02), S(0.022), S(0.022)]), S(0.01));
@@ -107,7 +107,7 @@ export function seatedVirtue(g, o) {
   const floor = (p, y) => [p[0], S(y), p[2]];
   const mx = (L[1].knee[0] + L[-1].knee[0]) / 2, kz = (L[1].knee[2] + L[-1].knee[2]) / 2, ky = (L[1].knee[1] + L[-1].knee[1]) / 2, az = (L[1].ankle[2] + L[-1].ankle[2]) / 2;
   const inside = [0, S(hipY - 0.05), S(hz + 0.08)];
-  const fold = (G, p) => cloth(g, F, C, G, { th: S(0.0045), lean: 0.75, soft: 0.75, single: true, back: inside, ...p, cols: near ? p.cols || 5 : 3, rows: near ? p.rows || 20 : 5, n: near ? p.n : Math.max(3, Math.round(p.n * 0.35)) });
+  const fold = (G, p) => cloth(g, F, C, G, { th: S(0.0045), lean: 0.75, soft: 0.75, single: true, back: inside, ...p, cols: near ? p.cols || 5 : 3, rows: near ? Math.round((p.rows || 20) * 0.92) : 5, n: near ? p.n : Math.max(3, Math.round(p.n * 0.35)) });
   {
     /* the gown: from the belt over the belly, the lap and the knees to the hem */
     const side = (s) => [

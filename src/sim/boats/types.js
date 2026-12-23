@@ -179,7 +179,8 @@ export const TYPE_LIST = [
     top: 2.6,
     roof: [[2.7, 5.63], [4.75, 2]],
     draught: 2.35,
-    speed: [0, 0, 6.5],
+    // (60-65 km/h on its foils; the city reach holds it to 20-25 off them: places.js `city`)
+    speed: [0, 0, 17.4],
     seats: 0,
     accel: 0.35,
     turn: 0.12,

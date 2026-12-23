@@ -220,9 +220,11 @@ export const PLACES = {
         points: [
           [59.9433, 30.3160, 'Нева'],
           [59.9410, 30.3075, 'Большая Нева'],
-          [59.9230, 30.2600, 'Большая Нева'],
+          [59.9172, 30.2606, 'Большая Нева'],
         ],
         types: ['meteor'],
+        // (off the foils inside the city reach, 20-25 km/h; it rises below Blagoveshchensky Bridge: life.md 8.1)
+        city: { bridge: 'Благовещенский мост', below: true, v: 6.6 },
       },
       {
         id: 'meteor-back',
@@ -231,11 +233,12 @@ export const PLACES = {
         gated: false,
         calls: false,
         points: [
-          [59.9230, 30.2600, 'Большая Нева'],
+          [59.9172, 30.2606, 'Большая Нева'],
           [59.9410, 30.3075, 'Большая Нева'],
           [59.9465, 30.3190, 'Нева'],
         ],
         types: ['meteor'],
+        city: { bridge: 'Благовещенский мост', below: false, v: 6.6 },
       },
     ],
     /**

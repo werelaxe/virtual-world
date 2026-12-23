@@ -24,7 +24,7 @@ import { Rng, seedFrom } from '../../core/rng.js';
 import { DE, EDGE } from '../nav/const.js';
 import { BODY, BODY_INDEX, LIVERY, pickRoleVehicle } from '../vehicles/catalog.js';
 import { streetTier } from './clock.js';
-import { stopGrid, nearStop } from './parked.js';
+import { stopGrid, nearStop, parkingRows } from './parked.js';
 
 /** `car.role`. */
 export const ROLE = Object.freeze({ NONE: 0, WASH: 1, PLOUGH: 2, SWEEP: 3, REFUSE: 4, TOUR: 5, FIRE: 6 });
@@ -60,8 +60,12 @@ const HALT_MAX = 3;
 /** ... and not within these metres of the start of a stretch and of its stop line. */
 const HALT_FROM = 14;
 const HALT_TO = 48;
-/** A car that stands at the kerb stands this much closer to it than its lane's middle, metres. */
-const HALT_IN = 0.45;
+/** A car that stands at the kerb leaves this much between its side and the kerb (or the row parked there), metres ... */
+const HALT_SIDE = 0.35;
+/** ... but moves no further out of its lane's middle than this. */
+const HALT_IN = 2;
+/** ... and this far before the spot, metres, it shows that it is about to. */
+const HALT_SHOW = 28;
 
 const _s = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
 
@@ -316,6 +320,11 @@ export class Roles {
     c.haltDe = de;
     c.haltLane = lanes - 1;
     c.haltS = s;
+    // to the kerb where no cars are parked, to the edge of the lane beside a parked row
+    const side = de & 1 ? -1 : 1;
+    let edge = g.edgeWidth[e] / 2 - g.laneOffset(de, lanes - 1);
+    for (const row of parkingRows(g, e)) if (row.side === side && !row.half) edge = g.deLaneW[de] / 2;
+    c.haltIn = Math.min(HALT_IN, Math.max(0, Math.max(edge, g.deLaneW[de] / 2) - c.W / 2 - HALT_SIDE));
     c.haltFor = alone ? Math.min(25, seconds) : seconds;
     c.halt = 0;
     return true;
@@ -324,6 +333,7 @@ export class Roles {
   /** Room before the spot where the car halts (0 while it stands there); Infinity when it has no such spot. */
   haltGap(c, dt) {
     if (c.haltDe < 0) return Infinity;
+    const sim = this.sim;
     const cur = c.cur;
     if (cur.onConn || cur.de !== c.haltDe) {
       this.moveOff(c);
@@ -340,10 +350,13 @@ export class Roles {
       this.moveOff(c); // it did not get to the kerb in time
       return Infinity;
     }
-    c.offTo = d < 28 ? HALT_IN : 0;
+    c.offTo = d < HALT_SHOW ? c.haltIn : 0;
+    // the indicator is on: those behind keep the room to pull out, or pass already (who only closes up to a
+    // halted van like to any car in front is too near to get round it, and so is everybody behind him)
+    if (d < HALT_SHOW && cur.lane === c.haltLane) sim.occ.halt[c.id] = 1;
     if (d < 1.6 && c.v < 0.3) {
       c.halt = c.haltFor;
-      this.sim.occ.halt[c.id] = 2;
+      sim.occ.halt[c.id] = 2;
       this.stats.halts++;
     }
     return Math.max(0, d);

@@ -226,7 +226,7 @@ function portico(k, g, m, env) {
     g.pop();
     g.push().at(PXC + s * LION_X, 0, LION_Z);
     pedestal(g, { w: 1.5, d: 2.6, h: 1.9, mat: m.granite });
-    g.mat(m.lion).flood(1.2);
+    g.mat(m.lion).flood(0.68);
     g.push().at(0, 1.9, 0);
     // a mirrored pair after the Medici lions: the inner forepaw on the ball, the heads turned to the stair
     g.push().scale(s, 1, 1);

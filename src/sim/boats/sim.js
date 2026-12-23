@@ -591,7 +591,7 @@ export class BoatSim {
       // (it gathers way until the next look)
       const v = Math.min(b.vt, b.v + b.t.accel * LOOK) + 0.05;
       const reach = Math.min(free, (v * v) / (2 * brake(b.t)) + v * LOOK * 1.6);
-      const step = Math.max(1.6, b.t.beam * 0.6);
+      const step = Math.max(1.6, b.t.beam * 0.6, reach / (CIRCLES - 10));
       const s0 = b.s + b.t.length / 2 - b.t.beam * 0.38;
       for (let a = Math.min(step, reach); reach > 0.05 && n < CIRCLES; ) {
         if (!b.lane.closed && !b.joint && s0 + a > b.lane.length) break;
@@ -667,7 +667,7 @@ export class BoatSim {
     const c = b.link ? WATER.RIVER : waterClass(L.half[i] * 2);
     let v = b.t.speed[c] || b.t.speed[2];
     if (b.link) v = Math.min(v, b.t.foils ? 5 : 2.6);
-    v *= b.pace;
+    if (!b.t.foils) v *= b.pace;
     if (L.under[i]) v = Math.min(v, b.t.canal ? 2.6 : v);
     return Math.min(v, L.vmax[i]);
   }
@@ -882,7 +882,7 @@ export class BoatSim {
       stop = Math.min(stop, to);
     }
     const cruise = this._cruise(b);
-    const look = Math.min(170, (cruise * cruise) / (2 * br) + cruise * 1.6 + 5);
+    const look = Math.min(b.t.foils ? 380 : 170, (cruise * cruise) / (2 * br) + cruise * 1.6 + 5);
     let free = this._freeAhead(b, look);
     // a boat behind another keeps its distance under way
     if (free < look && b.by && b.by.v > 0.4 && b.by.mode === MODE.RUN) free = Math.max(0, free - 1.1 * b.v);
@@ -1794,6 +1794,7 @@ const WAKE_REACH = 230;
 
 /** Braking a boat plans with, m/s2: a big ship begins early. */
 function brake(t) {
+  if (t.foils) return 0.5; // (it falls off its foils and stops in 300 m)
   return t.length > 60 ? 0.045 : t.length > 25 ? 0.16 : t.length > 14 ? 0.24 : t.sup ? 0.6 : 0.5;
 }
 

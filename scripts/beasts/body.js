@@ -132,7 +132,7 @@ function hindleg(C, S, s, o) {
 
 /**
  * The frame of a paw: `P(x, y, z)` (across, up from the ground, forward), its half width, length and height. Same
- * placing as the lofted paw of cat.js.
+ * placing as the lofted paw of cat.js. `o.high`: its height, 1.
  */
 function pawFrame(S, kind, s, o = {}) {
   const u = S.u;
@@ -145,16 +145,32 @@ function pawFrame(S, kind, s, o = {}) {
   const k = (kind === 'F' ? 1 : 0.9) * (o.size || 1);
   const drop = o.ground === undefined ? root[1] : o.ground;
   const base = madd(root, up, -drop);
-  return { X, up, fwd, W: 0.225 * u * k, L: 0.235 * u * k, H: 0.14 * u * k, base, P: (x, y, z) => madd(madd(madd(base, X, x), up, y), fwd, z), size: k };
+  return { X, up, fwd, W: 0.225 * u * k, L: 0.235 * u * k, H: 0.14 * u * k * (o.high || 1), base, P: (x, y, z) => madd(madd(madd(base, X, x), up, y), fwd, z), size: k };
 }
 
-/** A paw: the instep, four toes with a high knuckle and a rounded last joint, claws in their sheaths, the thumb. */
+/**
+ * A paw: the instep, four toes with a high knuckle and a rounded last joint, claws in their sheaths, the thumb.
+ * `o.cut: 'egypt'`: the long straight-toed paw of the pharaohs' lions.
+ */
 export function paw(C, S, kind, s, o) {
   const u = S.u;
   const f = pawFrame(S, kind, s, o);
   const { P, W, L, H, X, up, fwd } = f;
   const ax = [X, up, fwd];
   const k = 0.024 * u * f.size;
+  if (o.cut === 'egypt') {
+    // the paw of an Egyptian lion: a long low block, four straight toes side by side, parted by saw-cut grooves, blunt in
+    // front with a flat nail each
+    const w = W * 0.117;
+    C.chain([P(0, H * 0.52, -L * 0.35), P(0, H * 0.5, L * 0.3), P(0, H * 0.42, L * 0.62)], [[0, W * 0.42, H * 0.5], [1, W * 0.47, H * 0.46], [2, W * 0.46, H * 0.36]], { x: X, n: 4, k: 0.03 * u, cap: 0.3 });
+    for (const [tx, tl] of [[-0.36, 0.93], [-0.12, 1], [0.12, 1], [0.36, 0.93]]) {
+      const q = (z, y) => P(tx * W * (0.94 + 0.06 * (z / L)), y, z * tl);
+      C.chain([q(L * 0.25, H * 0.56), q(L * 0.62, H * 0.6), q(L * 0.9, H * 0.52), q(L * 1.0, H * 0.4)], [[0, w * 0.95, H * 0.36], [1, w * 1.03, H * 0.38], [2, w * 1.05, H * 0.42], [3, w * 0.98, H * 0.34]], { k: 0.007 * u, n: 4, x: X, cap: 0.35 });
+      C.box(q(L * 1.035, H * 0.6), [w * 0.62, H * 0.17, 0.006 * u], { ax, k: 0.006 * u, round: 0.005 * u });
+    }
+    for (const c of [-0.24, 0, 0.24]) C.crease([P(c * W * 0.94, H * 0.98, L * 0.3), P(c * W * 0.97, H * 0.96, L * 0.6), P(c * W, H * 0.8, L * 0.9), P(c * W, H * 0.35, L * 1.0)], [0.012 * u, 0.03 * u, 0.02 * u], -0.012 * u);
+    return;
+  }
   // the instep: a wedge that falls from the leg to the roots of the toes
   C.ell(P(0, H * 0.62, L * 0.16), [W * 0.44, H * 0.66, L * 0.42], { ax, k: 0.045 * u });
   C.ell(P(0, H * 0.5, L * 0.42), [W * 0.48, H * 0.52, L * 0.36], { ax, k: 0.03 * u });

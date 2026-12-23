@@ -144,7 +144,7 @@ function alexander(g, k) {
   };
   wall(0.2, 0.72, 1.14, 1.9, 0.98, 1.72);
   g.box({ w: 2.0, h: 0.22, d: 3.48, y: 0.72 });
-  g.mat(k.mat(k.KIND.patina, '#4C5A50')).flood(1.2);
+  g.mat(k.mat(k.KIND.patina, '#5A675C')).flood(0.6);
   g.push().at(0, 0.94, 0);
   trubetskoy(g);
   g.pop();

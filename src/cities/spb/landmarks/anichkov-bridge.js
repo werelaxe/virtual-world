@@ -419,12 +419,13 @@ function slab(g, k, M, corner, side) {
 
 function materials(k) {
   return {
-    // Klodt's bronze as it is today: dark brown with a dull sheen, greenish grey in the hollows; as near-black metal
-    // (`#3B3A33`) the groups read as black cut-outs [E]
-    bronze: k.mat(k.KIND.patina, '#4E4A40'),
-    bronzeDark: k.mat(k.KIND.patina, '#3A372E'),
-    letters: k.mat(k.KIND.patina, '#8A8474'),
-    granite: k.mat(k.KIND.stone, '#AE8E82'),
+    // Klodt's bronze as it is today: dark, neutral, with the grey sheen of the sky on it. The base is much lighter than the eye
+    // expects: without a mirrored sky a truly dark metal reads as a black cut-out against the light (medians of the
+    // photographs 60 to 117 of 255; `#4E4A40` gave 18 to 58)
+    bronze: k.mat(k.KIND.patina, '#877D7B', { flood: 0.8 }),
+    bronzeDark: k.mat(k.KIND.patina, '#5F5855', { flood: 0.8 }),
+    letters: k.mat(k.KIND.patina, '#BDB3A4', { flood: 0.8 }),
+    granite: k.mat(k.KIND.stone, '#AE8E82', { flood: 0.45 }),
   };
 }
 

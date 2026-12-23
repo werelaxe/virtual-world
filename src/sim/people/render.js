@@ -126,7 +126,7 @@ vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float 
   if (code == 5) return vec4(0.35 * amp * sw, 0.06, 0.14 + 0.08 * bulk, 0.0); // a heavy bag
   if (code == 6) return vec4(0.12 + 0.3 * amp * sw, 0.22, 0.33, 0.1); // holding hands
   if (code == 7) return vec4(2.8, 0.25, 0.18, 0.0);              // raised (a guide's flag)
-  if (code == 8) return vec4(1.1, 1.75, 0.7, 0.2);               // taking a photograph, both hands before the face
+  if (code == 8) return vec4(1.22, 1.72, 0.62, 0.2);              // taking a photograph, both hands before the face
   if (code == 9) return vec4(0.35 + 0.25 * bulk, 2.75, 0.1, 0.0); // arms crossed over the chest (and the coat)
   if (code == 10) return vec4(-0.42, 0.75, 0.12, 0.0);           // hands behind the back
   if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping
@@ -531,8 +531,22 @@ function poseCode(lod) {
     pedP.x *= pedK;
     pedP.z = 0.004 + (pedP.z - 0.004) * pedK;
   }
+  // a handbag slides to the crook of the arm when its hand has something else to do (a phone, a photograph, a cup,
+  // crossed arms), and hangs from there; in the raised hand it covered the face
+  bool pedCrook = false;
+  if (pedMask == ${FEAT.HANDBAG} && pedSitOf(iB.z) < 0.35) {
+    int pedLc = int(floor(iD.z / 16.0) + 0.5);
+    pedCrook = pedLc == 1 || pedLc == 2 || pedLc == 3 || pedLc == 8 || pedLc == 9 || pedLc == 12 || pedLc >= 14;
+    if (pedCrook) pedBone = ${BONE.FARM_L};
+  }
   mat3 pedR; vec3 pedT; vec3 pedSc; vec3 pedSkirt;
   pedPose(pedBone, pedP, pedR, pedT, pedSc, pedSkirt);
+  if (pedCrook) {
+    float pedKc = iC.x / 1.75;
+    pedT += pedR * vec3(0.0, -0.05 * pedKc, 0.0) + vec3(-0.012, 0.06, 0.0) * pedKc;
+    pedR = mat3(1.0);
+    pedSc = vec3(pedKc);
+  }
   vec3 pedN = normalize(normal / pedSc);
   vec3 pedLocal = pedP * pedSc;
   float pedSitW = pedSitOf(iB.z);

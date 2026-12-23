@@ -70,7 +70,7 @@ function blocks(g, k, c, y, seed) {
   for (const s of [-1, 1]) {
     const cut = (list) => [0, ...list, 1].map((u) => (s > 0 ? u : 1 - u)).sort((a, b) => a - b);
     const F1 = cut(c.front), S1 = cut(c.side);
-    const tone = () => k.mat(k.KIND.stone, k.mix('#8C8A86', '#A3A09B', hash01(seed, 11 + n++)));
+    const tone = () => k.mat(k.KIND.stone, k.mix('#A39F97', '#B9B4AA', hash01(seed, 11 + n++)));
     for (let i = 0; i + 1 < F1.length; i++) {
       const x0 = -half + F1[i] * c.w + (i ? J : 0), x1 = -half + F1[i + 1] * c.w - (i + 2 < F1.length ? J : 0);
       g.mat(tone());
@@ -96,7 +96,7 @@ function mould(g, w, y, pts) {
 
 /** The pedestal: squared blocks of grey granite, a rounded step over the base, the marble slab. Foot at y = 0. */
 function pedestal(g, k, seed) {
-  const granite = k.mat(k.KIND.stone, '#97948F');
+  const granite = k.mat(k.KIND.stone, '#AEA9A0');
   g.flood(0.5).ao(1);
   if (!g.near) {
     g.mat(granite);
@@ -124,7 +124,7 @@ function pedestal(g, k, seed) {
     g.mat(granite);
     g.quad([-PED.die / 2, PED.h - 0.005, PED.die / 2], [PED.die / 2, PED.h - 0.005, PED.die / 2], [PED.die / 2, PED.h - 0.005, -PED.die / 2], [-PED.die / 2, PED.h - 0.005, -PED.die / 2]);
   }
-  g.mat(k.mat(k.KIND.marble, '#DEDAD0')).flood(1.2);
+  g.mat(k.mat(k.KIND.marble, '#E9E1D1')).flood(1.2);
   const { slab: h, slabW: w, slabD: d } = PED, b = g.near ? 0.018 : 0;
   g.box({ w, d, h: h - b, y: PED.h, open: b ? 'bt' : 'b' });
   if (b) {
@@ -159,7 +159,7 @@ export function build(k, env) {
     pedestal(g, k, s.seed);
     g.at(0, PED.h + PED.slab, 0);
     // white Carrara marble a little greyed by the street (the day photographs)
-    g.mat(k.mat(k.KIND.marble, '#E2DED4')).flood(1.4).ao(1);
+    g.mat(k.mat(k.KIND.marble, '#EEE6D5')).flood(1.4).ao(1);
     if (!drawSculpt(g, env, s.name, { far: s.far, height: 3.6 })) standIn(g, s);
     g.pop();
   }
