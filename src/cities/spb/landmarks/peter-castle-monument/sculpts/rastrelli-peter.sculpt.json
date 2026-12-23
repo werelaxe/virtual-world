@@ -2,14 +2,14 @@
   "name": "rastrelli-peter",
   "title": "Пётр I (Б. К. Растрелли, 1716-1747)",
   "source": "scripts/equestrian/groups/rastrelli-peter.js (node scripts/equestrian/bake.mjs rastrelli-peter --out=<file>.vws)",
-  "height": 4.52,
+  "height": 4.465,
   "floor": 0,
   "bounce": 0.3,
   "smooth": true,
   "regions": [
     {
       "name": "horse-head",
-      "box": [-0.82, 2.31, 1.11, 0.75, 3.88, 2.79],
+      "box": [-0.76, 2.4, 1.03, 0.69, 3.85, 2.58],
       "tris": {
         "near": 13000,
         "lite": 5600,
@@ -19,7 +19,7 @@
     },
     {
       "name": "hand-right",
-      "box": [-0.69, 2.94, 0.66, -0.13, 3.5, 1.25],
+      "box": [-0.69, 3.01, 0.5, -0.14, 3.57, 1.09],
       "tris": {
         "near": 3000,
         "lite": 1300,
@@ -28,7 +28,7 @@
     },
     {
       "name": "hand-left",
-      "box": [-0.09, 2.9, 0.51, 0.46, 3.46, 1.1],
+      "box": [-0.08, 2.83, 0.3, 0.47, 3.39, 0.89],
       "tris": {
         "near": 3000,
         "lite": 1300,
@@ -37,7 +37,7 @@
     },
     {
       "name": "rider-head",
-      "box": [-0.36, 3.86, -0.18, 0.35, 4.57, 0.58],
+      "box": [-0.36, 3.88, -0.46, 0.35, 4.59, 0.3],
       "tris": {
         "near": 15000,
         "lite": 5600,
@@ -47,9 +47,9 @@
     }
   ],
   "levels": {
-    "near": 120000,
+    "near": 118000,
     "lite": 50000,
-    "mid": 8000,
+    "mid": 5300,
     "far": 640
   }
 }

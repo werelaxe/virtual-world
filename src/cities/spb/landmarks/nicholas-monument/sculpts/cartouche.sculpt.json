@@ -1,0 +1,15 @@
+{
+  "name": "cartouche",
+  "title": "Картуш под короной на устое пьедестала Николая I (1859)",
+  "source": "scripts/equestrian/groups/nicholas-ornament.js (node scripts/equestrian/bake.mjs nicholas-ornament:cartouche --out=<file>.vws)",
+  "height": 1.858,
+  "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
+  "regions": [],
+  "levels": {
+    "near": 3800,
+    "lite": 2400,
+    "mid": 190
+  }
+}

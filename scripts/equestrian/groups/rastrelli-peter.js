@@ -144,7 +144,7 @@ export function trim(g, { K, B, C, tail, tw, R, batonDir }) {
     size: 0.94, hair: { style: 'curls', T: 0.07, G: 0.04, line: 'male', falls: 0 }, moustache: true, seed: 17,
     face: { type: 'portrait', cheeks: 1.25, noseProj: 0.85, noseDip: 0.2, noseTip: 1.15, brow: 1.1, chin: 0.9, jawW: 1.2, eyeW: 1.1, eyeOpen: 1.1, lips: 1.05, cheekbone: 1.0 },
   });
-  curlsOf(g, F, hd, { n: 15, rows: 4, from: 60, len: 1.0, w: 0.15, out: 0.08, y: 0.06, curl: 0.1, seed: 9, tuck: 0.03, tip: 0.55 });
+  curlsOf(g, F, hd, { n: 16, rows: 4, from: 52, len: 1.18, w: 0.15, out: 0.14, y: 0.1, curl: 0.17, seed: 9, tuck: 0.03, tip: 0.5 });
   wreath(g, F, hd);
   // the baton
   const c = R ? R.c : gripOf(B, -1), d = batonDir;
@@ -157,20 +157,20 @@ function wreath(g, F, hd) {
   const n = 14;
   for (let r = 0; r < (3); r++) for (let i = 0; i < n; i++) {
     const a = ((i + 0.5 * (r % 2)) / n) * TAU, x = Math.sin(a), z = Math.cos(a), t = (i * 7 + r) % 3, fr = Math.max(0, z);
-    const l = [0.72, 0.6, 0.46][r] * (0.8 + 0.16 * t + 0.12 * fr), y0 = [0.62, 0.5, 0.34][r], k0 = 1.02 + 0.03 * r;
+    const l = [0.52, 0.45, 0.42][r] * (0.8 + 0.16 * t + 0.12 * fr), y0 = [0.62, 0.5, 0.34][r], k0 = 1.02 + 0.03 * r;
     const lean = r === 2 ? 0.35 * Math.sign(x || 1) : 0; // the lowest leaves sweep back along the temples
     const at = (k, y, dz = 0) => hd.at(x * 0.76 * k, y, z * 0.92 * k - 0.06 - dz);
-    lockMesh(g, F, [at(k0, y0), at(k0 + 0.13, y0 + l * 0.35, 0.06 * Math.abs(lean)), at(k0 + 0.1, y0 + l * 0.72, 0.2 * Math.abs(lean)), at(k0 + 0.1 + 0.06 * r, y0 + l, 0.42 * Math.abs(lean))], (0.13 + 0.02 * t) * hd.hu, 0.05 * hd.hu, { up: hd.dir([x, 0.1, z]), ridges: 2, root: 0.4, full: 0.4, tip: 0.03, pn: 3 });
+    lockMesh(g, F, [at(k0, y0), at(k0 + 0.13, y0 + l * 0.35, 0.06 * Math.abs(lean)), at(k0 + 0.1, y0 + l * 0.72, 0.2 * Math.abs(lean)), at(k0 + 0.1 + 0.06 * r, y0 + l, 0.42 * Math.abs(lean))], (0.11 + 0.02 * t) * hd.hu, 0.05 * hd.hu, { up: hd.dir([x, 0.1, z]), ridges: 2, root: 0.4, full: 0.4, tip: 0.03, pn: 3 });
   }
 }
 
 /**
- * A row of lappets hanging from the points `T` (outer sides `N`), `l` long, `w` wide: they fall plumb and slide over what
+ * A row of lappets hanging from the points `T` (outer sides `N`), `l0` long (one length or one for each), `w` wide: they fall plumb and slide over what
  * lies under them, `o.lift` above it; `o.rings` crescents chased on each, `o.boss` a boss, `o.fringe` threads at the end, `o.dir` instead of plumb, `o.fall` how they bend down again at the end.
  */
-function lappets(g, F, C, T, N, l, w, o = {}) {
+function lappets(g, F, C, T, N, l0, w, o = {}) {
   T.forEach((p, i) => {
-    const m = 8, lift = o.lift || 0.01, d0 = o.dir ? o.dir[i] : [0, -1, 0];
+    const l = Array.isArray(l0) ? l0[i] : l0, m = 8, lift = o.lift || 0.01, d0 = o.dir ? o.dir[i] : [0, -1, 0];
     const pts = [p];
     let c = p;
     for (let q = 1; q <= m; q++) {
@@ -223,14 +223,16 @@ function dress(g, F, C, K, B) {
     cloth(g, F, C, G, { n: 15, depth: S(0.0095), th: S(0.005), back: mix3(L.hip, L.knee, 0.55), seed: 7 + s, top: 0.6, wander: 0.4, born: 0.2, roll: 1.8, soft: 0.8, lean: 0.4 });
     // the long lappets over it, spreading from the belt to the hem as the thigh spreads them
     const hem = [W(-0.055, 0.075, 0.01), W(-0.005, 0.07, 0.02), W(0.045, 0.04, -0.005), W(0.06, 0.01, -0.06), W(0.06, 0, -0.125), W(0.05, 0.0, -0.19)];
-    const nl = 9, T = [], N = [], D = [];
+    const nl = 8, T = [], N = [], D = [], lg = [];
     for (let i = 0; i < nl; i++) {
       const e = (i + 0.5) / nl, a = mix(0.05, 2.5, e), q = e * (hem.length - 1), k = Math.min(hem.length - 2, Math.floor(q));
       T.push(B.p(s * 0.112 * Math.sin(a), 0.583 - 0.008 * e, 0.1 * Math.cos(a) - 0.004));
       N.push(norm([s * Math.sin(a), 0.2, Math.cos(a)]));
-      D.push(norm(sub(mix3(hem[k], hem[k + 1], q - k), T[i])));
+      const down = sub(mix3(hem[k], hem[k + 1], q - k), T[i]);
+      D.push(norm(down));
+      lg.push(Math.hypot(...down) * 0.93);
     }
-    lappets(g, F, C, T, N, S(0.17), S(0.036), { lift: S(0.026), dir: D, rings: 5, fringe: 1.2, out: 0.03, fall: 0.35 });
+    lappets(g, F, C, T, N, lg, S(0.036), { lift: S(0.03), dir: D, rings: 6, fringe: 0.9, out: 0.05, fall: 0.2 });
     // the lappets of the arms under the mantle
     const A = B.arm[s], ad = norm(sub(A.el, A.sh)), O = norm(cross(ad, [0, 0, s])), n2 = 8, Ta = [], Da = [], Na = [];
     for (let i = 0; i < n2; i++) {

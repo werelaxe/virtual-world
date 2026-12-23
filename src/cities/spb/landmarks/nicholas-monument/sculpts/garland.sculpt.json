@@ -1,0 +1,15 @@
+{
+  "name": "garland",
+  "title": "Гирлянда у подножия барабана пьедестала Николая I (1859)",
+  "source": "scripts/equestrian/groups/nicholas-ornament.js (node scripts/equestrian/bake.mjs nicholas-ornament:garland --out=<file>.vws)",
+  "height": 0.772,
+  "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
+  "regions": [],
+  "levels": {
+    "near": 4400,
+    "lite": 2200,
+    "mid": 210
+  }
+}

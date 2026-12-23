@@ -2,14 +2,14 @@
   "name": "strength",
   "title": "Сила (Р. К. Залеман, 1859)",
   "source": "scripts/equestrian/groups/virtues.js (node scripts/equestrian/bake.mjs virtues:strength --out=<file>.vws)",
-  "height": 3.272,
+  "height": 3.266,
   "floor": 0,
   "bounce": 0.3,
   "smooth": true,
   "regions": [
     {
       "name": "head",
-      "box": [-0.41, 2.58, -1.07, 0.43, 3.42, -0.23],
+      "box": [-0.41, 2.57, -1.01, 0.43, 3.41, -0.17],
       "tris": {
         "near": 3600,
         "lite": 1500,
@@ -19,7 +19,7 @@
     },
     {
       "name": "hand-right",
-      "box": [-0.69, 1.31, -0.38, -0.17, 1.83, 0.14],
+      "box": [-0.68, 1.38, 0.01, -0.16, 1.9, 0.53],
       "tris": {
         "near": 1300,
         "lite": 500
@@ -27,17 +27,26 @@
     },
     {
       "name": "hand-left",
-      "box": [0.75, 1.57, -1.01, 1.27, 2.09, -0.49],
+      "box": [0.75, 1.57, -1, 1.27, 2.09, -0.48],
       "tris": {
         "near": 1300,
         "lite": 500
       }
+    },
+    {
+      "name": "lion-head",
+      "box": [0.71, 0.43, -0.65, 1.71, 1.44, 0.36],
+      "tris": {
+        "near": 3000,
+        "lite": 1200,
+        "mid": 60
+      }
     }
   ],
   "levels": {
-    "near": 17500,
-    "lite": 7600,
-    "mid": 480,
-    "far": 110
+    "near": 17000,
+    "lite": 8400,
+    "mid": 560,
+    "far": 130
   }
 }

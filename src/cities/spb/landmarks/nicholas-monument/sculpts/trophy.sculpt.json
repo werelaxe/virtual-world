@@ -1,0 +1,15 @@
+{
+  "name": "trophy",
+  "title": "Трофей на барабане пьедестала Николая I (1859)",
+  "source": "scripts/equestrian/groups/nicholas-ornament.js (node scripts/equestrian/bake.mjs nicholas-ornament:trophy --out=<file>.vws)",
+  "height": 2.063,
+  "floor": 0,
+  "bounce": 0.3,
+  "smooth": true,
+  "regions": [],
+  "levels": {
+    "near": 8200,
+    "lite": 4600,
+    "mid": 430
+  }
+}

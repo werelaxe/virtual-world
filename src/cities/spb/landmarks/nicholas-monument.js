@@ -7,12 +7,14 @@
  *
  * The horse stands on its two hind legs only, with no third support [S:W]. The rider and the four women are modelled in clay by
  * scripts/equestrian/ (groups/klodt-nicholas.js, groups/virtues.js) and baked into nicholas-monument/sculpts/; until a file has
- * arrived figures of the kit stand in.
+ * arrived figures of the kit stand in. The ornament that almost hides the drum (a heap of arms and banners between bundled fasces
+ * on each side, the swag of oak and laurel round its foot) and the crowned cartouches of the piers are cast the same way from
+ * groups/nicholas-ornament.js and bent round the walls here (`bendOn`).
  * 16.3 m in all [K] above three steps of red granite, the statue 6 m [S:W]. The pedestal follows the photographs and
  * the prints of 1859 [K]: a plain step and a socle of raised panels, of dark grey Serdobol granite; a tier of crimson Shoksha quartzite, a curved wall between
  * four projecting piers, with a fluted foot, a dentil cornice, a dated bronze relief on every side and a crowned shield on
  * every pier; on the piers four seated bronze women before great scrolls that run up to the cornice: Strength with a
- * spear and a shield and Justice with a sword and scales in front, Faith under a veil with a book and a cross and Wisdom
+ * spear, the lion lying round her seat, and Justice with a sword and a pair of scales in front, Faith under a veil with a book and a cross and Wisdom
  * with a mirror behind; between them an oval drum of white marble with festoons at its foot, trophies of arms on three
  * sides and in front the imperial eagle over the words «НИКОЛАЮ I ИМПЕРАТОРУ ВСЕРОССІЙСКОМУ. 1859.». Heights of the tiers are
  * measured on the photographs against the 16.3 m. The reliefs: the square in December 1825, the cholera riot of 1831,
@@ -23,6 +25,8 @@ import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ovalPlan, boxPlan, tier, along, alongFaces, ribbon, acanthus, festoon, armsTrophy, crownedShield, reliefOn, finishOf } from '../../../world/landmark/ext/equestrian/ornament.js';
 import { chainAt, grid, add, mul, norm, smooth } from '../../../world/landmark/kit/figure/mesh.js';
 import { strap } from '../../../world/landmark/ext/equestrian/trimmings.js';
+import { verdigris, stained } from '../../../world/landmark/ext/equestrian/verdigris.js';
+import { bendOn } from '../../../world/landmark/ext/equestrian/onwall.js';
 import groupFar from './nicholas-monument/sculpts/klodt-nicholas.far.js';
 import strengthFar from './nicholas-monument/sculpts/strength.far.js';
 import faithFar from './nicholas-monument/sculpts/faith.far.js';
@@ -67,8 +71,11 @@ const VIRTUES = [
   { name: 'justice', sx: -1, sz: 1, far: justiceFar, kit: { headdress: 'diadem', holdR: 'sword', holdL: 'scales' } },
 ];
 
+/** The bronze ornament of the pedestal: the arms on the drum, the swag at its foot, the crowned cartouche of the piers. */
+const ORNAMENT = ['trophy', 'garland', 'cartouche'];
+
 /** The baked sculpture a level needs (src/world/landmark/sculpt.js). */
-export const sculpts = (q) => sculptFiles(['klodt-nicholas', ...VIRTUES.map((v) => v.name)], q, (name) => new URL(`./nicholas-monument/sculpts/${name}.vws`, import.meta.url));
+export const sculpts = (q) => sculptFiles(['klodt-nicholas', ...VIRTUES.map((v) => v.name), ...ORNAMENT], q, (name) => new URL(`./nicholas-monument/sculpts/${name}.vws`, import.meta.url));
 
 /* ---- the four reliefs of Ramazanov: `man(u, y, depth, deg, scale, pose, options)`, u and y in shares of the panel ---- */
 const KNEEL = { armR: [70, 20, 60], armL: [60, 20, 70], legR: [20, 105, 4], legL: [75, 90, 6], lean: 24, bow: 14 };
@@ -364,27 +371,27 @@ function railing(g, k, M, paving) {
     const u = 0.19, m = Math.round((2 * w) / u), U = (2 * w) / m, y0 = 0.945, y1 = 1.05;
     for (let i = 0; i < m; i++) {
       const x = -w + i * U;
-      fret(p, [[x + 0.02, y0], [x + 0.02, y1 - 0.012], [x + U * 0.8, y1 - 0.012], [x + U * 0.8, y0 + 0.034], [x + U * 0.4, y0 + 0.034]], 0.02, 0);
+      fret(p, [[x + 0.02, y0], [x + 0.02, y1 - 0.012], [x + U * 0.8, y1 - 0.012], [x + U * 0.8, y0 + 0.028]], 0.022, 0);
     }
     // the band of arches at the foot
-    const ar = [], na = 34;
+    const ar = [], na = 24;
     for (let i = 0; i <= na; i++) ar.push([-w + (2 * w * i) / na, i % 2 ? 0.145 : 0.085]);
     fret(p, ar, 0.022, 0);
     // the turned balusters
     const nb = 16;
     for (let i = 0; i < nb; i++) {
-      p.lathe({ profile: [[0.02, 0.165], [0.029, 0.2], [0.015, 0.25], [0.014, 0.87], [0.027, 0.925]], segments: 3, x: -w + ((i + 0.5) * 2 * w) / nb });
+      p.lathe({ profile: [[0.026, 0.165], [0.015, 0.26], [0.014, 0.87], [0.027, 0.925]], segments: 3, x: -w + ((i + 0.5) * 2 * w) / nb });
     }
     // the scroll of leaves: a stem that waves up and down, a curl rolled up in every bend, two leaves at every turn
     const c = 8, L = (2 * w) / c, Y = 0.53, rx = L * 0.5, ry = 0.135;
     for (let i = 0; i < c; i++) {
       const s = i % 2 ? -1 : 1, x = -w + (i + 0.5) * L, at = (deg, k) => [x + Math.cos((deg * Math.PI) / 180) * rx * k, Y + s * Math.sin((deg * Math.PI) / 180) * ry * k];
-      fret(p, [180, 144, 108, 72, 36, 0].map((d) => at(d, 1)), 0.03, 0.03);
+      fret(p, [180, 135, 90, 45, 0].map((d) => at(d, 1)), 0.03, 0.03);
       const sp = [], wd = [];
-      for (let q = 0; q <= 9; q++) {
-        const e = q / 9;
+      for (let q = 0; q <= 7; q++) {
+        const e = q / 7;
         sp.push(at(75 - 455 * e, 0.98 - 0.78 * Math.pow(e, 0.8)));
-        wd.push(q === 9 ? 0.05 : 0.044 - 0.018 * e);
+        wd.push(q === 7 ? 0.05 : 0.044 - 0.018 * e);
       }
       fret(p, sp, wd, 0.036);
       for (const v of [-1, 1]) fret(p, [[x + rx - v * 0.01, Y], [x + rx + v * 0.045, Y + v * s * 0.085], [x + rx + v * 0.012, Y + v * s * 0.17]], [0.02, 0.055, 0.004], 0.026);
@@ -396,6 +403,20 @@ function railing(g, k, M, paving) {
     g.put(bay, Math.sin(b) * rb, K, Math.cos(b) * rb, (b * 180) / Math.PI);
   }
   g.pop();
+}
+
+/** The skin of the bronze under the cornice, and that of the horse and the rider above it, open to the rain. */
+const SHELTERED = { dark: '#363A33', worn: '#5D6256', green: '#678F80', edge: 0.6, run: 0.3, scale: 1.5 };
+const OPEN = { dark: '#465049', worn: '#7D8979', green: '#82AC9C', edge: 1, run: 0.95, scale: 1.1 };
+
+/** A leaf hanging from the cornice, out from the wall and down: `x` along it, turned by `rot` degrees, `l` long. */
+function blade(g, F, x, rot, l) {
+  const a = (rot * Math.PI) / 180, P = [], S = [Math.cos(a), Math.sin(a)];
+  for (const [t, w, z] of [[0, 0.018, 0.02], [0.35, 0.046, 0.1], [0.72, 0.036, 0.12], [1, 0.004, 0.09]]) {
+    const c = [x + Math.sin(a) * l * t, -Math.cos(a) * l * t];
+    P.push([-1, 0, 1].map((e) => [c[0] + S[0] * w * e, c[1] + S[1] * w * e, z + (e ? 0 : 0.014)]));
+  }
+  grid(g, F, P, { closed: false });
 }
 
 /** A wall point of an oval side: `side` 0 = front, 1 = +x, 2 = back, 3 = −x; `u` metres to the right of its middle as one faces it. */
@@ -413,16 +434,17 @@ export function build(k, env) {
   const g = k.geo(env);
   const M = k.M, near = g.near;
   const Q = {
-    grey: k.mat(k.KIND.polished, '#5C6064', { param: 1, flood: 0.5 }),
-    greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55, flood: 0.4 }),
+    // (both granites and the quartzite are dull with age [K]: `polished` mirrors the blue sky, and the crimson turns purple)
+    grey: k.mat(k.KIND.stone, '#5A5751', { param: 1, flood: 0.5 }),
+    greyRough: k.mat(k.KIND.stone, '#57544F', { pattern: k.PATTERN.ashlar, param: 55, flood: 0.4 }),
     // night (life.md §10.2): the dark crimson quartzite stays a deep red under the wash; at the full weight it
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
-    crimson: k.mat(k.KIND.polished, '#74403A', { flood: 0.34 }),
-    marble: k.mat(k.KIND.marble, '#DBD6C9', { flood: 0.8 }),
-    // dark bronze under a grey-green patina [K]
-    bronze: k.mat(k.KIND.patina, '#667270', { flood: 0.38 }),
+    crimson: k.mat(k.KIND.stone, '#692F28', { flood: 0.36 }),
+    marble: k.mat(k.KIND.marble, '#CFCBC0', { flood: 0.8 }),
+    // nearly black bronze; the green on it is laid by `verdigris` where the rain stands and runs [K: photographs]
+    bronze: k.mat(k.KIND.patina, '#3D3D36', { flood: 0.78 }),
     // the horse and the rider, washed by the rain, are greener and lighter than the figures under the cornice [K]
-    horse: k.mat(k.KIND.patina, '#7E8886', { flood: 0.62 }),
+    horse: k.mat(k.KIND.patina, '#5E6B61', { flood: 0.8 }),
     // the steps and the paving inside the railing: red granite, bush-hammered [K]
     red: k.mat(k.KIND.stone, '#8A5448', { flood: 0.3 }),
     paving: k.mat(k.KIND.stone, '#A07C70', { flood: 0.3 }),
@@ -488,6 +510,7 @@ export function build(k, env) {
 
   /* the four reliefs with their dates */
   g.mat(Q.bronze);
+  const cast = g.nv;
   const F = finishOf(g, 4);
   for (let s = 0; s < 4; s++) {
     const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s, g.far ? 0.12 : 0);
@@ -501,9 +524,13 @@ export function build(k, env) {
     }
   }
 
-  /* the marble drum: an oval step, the die, the fluted frieze, the cornice */
+  /* the marble drum: an oval step, the band of the swag, a torus, the die, the fluted frieze, the cornice */
+  verdigris(g, cast, { ...SHELTERED, edge: 0.3, run: 0.12 });
+  const marble = g.nv;
   g.mat(Q.marble);
-  tier(g, drum, [[0.75, T2], [0.75, T2 + 0.12], [0.45, T2 + 0.16], [0.4, T2 + 0.36], [0.2, T2 + 0.42], [0.1, T2 + 0.55], [0, T2 + 0.62], [0, TOP - 1.36], [0.09, TOP - 1.3], [0.09, TOP - 1.2], [0.0, TOP - 1.16], [0.0, TOP - 0.62], [0.12, TOP - 0.55], [0.2, TOP - 0.36], [0.36, TOP - 0.26], [0.38, TOP - 0.1], [0.3, TOP], [0.02, TOP]], { cap: true });
+  // (courses in the height of the die and of the band only so that the stains have vertices to run on)
+  const die = near ? [0.2, 0.4, 0.6, 0.8].map((t) => [0, T2 + 1.34 + t * (TOP - 2.7 - T2)]) : [];
+  tier(g, drum, [[0.75, T2], [0.75, T2 + 0.12], [0.45, T2 + 0.16], [0.42, T2 + 0.28], [0.26, T2 + 0.33], [0.12, T2 + 0.38], ...(near ? [[0.12, T2 + 0.7]] : []), [0.12, T2 + 1.06], [0.21, T2 + 1.1], [0.23, T2 + 1.17], [0.2, T2 + 1.24], [0.1, T2 + 1.27], [0, T2 + 1.34], ...die, [0, TOP - 1.36], [0.09, TOP - 1.3], [0.09, TOP - 1.2], [0.0, TOP - 1.16], [0.0, TOP - 0.62], [0.12, TOP - 0.55], [0.2, TOP - 0.36], [0.36, TOP - 0.26], [0.38, TOP - 0.13]]);
   if (near) {
     const rib = g.part((p) => {
       p.mat(Q.marble);
@@ -511,10 +538,28 @@ export function build(k, env) {
     });
     along(drum, 0.02, 0.13, (x, z, deg) => g.put(rib, x, TOP - 1.13, z, deg));
   }
+  // the water that comes off the bronze: green under the plate and on the steps, brown in between
+  stained(g, marble, '#8FA392', (x, y) => { const e = y - RISE; return 0.55 * smooth(TOP - 0.9, TOP - 0.2, e) + 0.6 * (1 - smooth(T2 + 0.3, T2 + 0.75, e)); });
+  stained(g, marble, '#A39478', (x, y) => { const e = y - RISE; return 0.5 * smooth(T2 + 0.4, T2 + 1.0, e) * (1 - smooth(TOP - 1.3, TOP - 0.5, e)) + 0.2; });
 
   /* the bronze on it: scrolls behind the figures, festoons, trophies, the eagle and the words in front */
+  g.mat(Q.horse);
+  let skin = g.nv;
+  tier(g, drum, [[0.39, TOP - 0.13], [0.4, TOP - 0.03], [0.36, TOP], [0.02, TOP]], { cap: true });
+  verdigris(g, skin, { ...OPEN, edge: 0.8 });
   g.mat(Q.bronze);
+  skin = g.nv;
   const B = finishOf(g, 5);
+  // the row of leaves that hangs under the cornice
+  if (!g.far) {
+    const sprig = g.part((p) => {
+      p.mat(Q.bronze);
+      const L = finishOf(p, 5);
+      if (near) for (const [x, r, l] of [[-0.05, 32, 0.2], [0.05, -30, 0.2], [0, 4, 0.25]]) blade(p, L, x, r, l);
+      else p.box({ w: 0.44, h: 0.2, d: 0.1, y: -0.2, open: 'kt' });
+    });
+    along(drum, 0.12, near ? 0.17 : 0.44, (x, z, deg) => g.put(sprig, x, TOP - 0.36, z, deg));
+  }
   for (const v of VIRTUES) {
     const u = (PIER.deg * Math.PI) / 180, D = [v.sx * Math.sin(u), 0, v.sz * Math.cos(u)], X = [D[2], 0, -D[0]];
     const p = (r, y) => [D[0] * r, y, D[2] * r];
@@ -525,7 +570,7 @@ export function build(k, env) {
       ribbon(g, B, W, (t) => 0.78 + 0.14 * smooth(0.4, 0.7, t), 0.15, X, { flutes: 3 });
       // the leaves that crown it, their tips drooping, and those that climb along its sides
       for (const e of near ? [-0.62, 0, 0.62] : [0]) acanthus(g, B, p(2.35, 9.5).map((c, i) => c + X[i] * e * 0.42), norm(add(D, add(mul(X, e * 0.55), [0, 0.5, 0]))), norm([D[0] * 0.25, -1, D[2] * 0.25]), 1.0, 0.5, { curl: 0.62, blunt: true });
-      if (near) for (const e of [-1, 1]) for (const [y, l] of [[8.05, 1.1], [7.2, 1.15], [6.3, 1.1]]) acanthus(g, B, p(2.0, y - 0.42).map((c, i) => c + X[i] * e * 0.4), norm([X[0] * e * 0.22 + D[0] * 0.08, 1, X[2] * e * 0.22 + D[2] * 0.08]), norm([X[0] * e * 0.75 + D[0] * 0.65, 0, X[2] * e * 0.75 + D[2] * 0.65]), l, 0.4, { curl: 0.3, blunt: true, few: true });
+      if (near) for (const e of [-1, 1]) for (const [y, l] of [[8.1, 0.85], [7.5, 0.85]]) acanthus(g, B, p(2.0, y - 0.42).map((c, i) => c + X[i] * e * 0.4), norm([X[0] * e * 0.22 + D[0] * 0.08, 1, X[2] * e * 0.22 + D[2] * 0.08]), norm([X[0] * e * 0.75 + D[0] * 0.65, 0, X[2] * e * 0.75 + D[2] * 0.65]), l, 0.26, { curl: 0.3, blunt: true, few: true });
     } else {
       // from afar two slabs: the climb up the drum and the head of the scroll over hers
       g.push().rotY((Math.atan2(D[0], D[2]) * 180) / Math.PI);
@@ -538,16 +583,31 @@ export function build(k, env) {
     if (!drawSculpt(g, env, v.name, { far: v.far })) g.figure({ h: VIRTUE_H, female: true, pose: 'seated', seat: true, robe: 'long', cloak: true, ...v.kit });
     g.pop();
   }
+  verdigris(g, skin, SHELTERED);
   for (let s = 0; s < 4; s++) {
-    const at = wallAt(DRUM[0], DRUM[1], s, 0.06, DRUM_E), hw = s % 2 ? 1.35 : 0.82;
-    const a = at(-hw), b = at(hw), m = at(0), y = T2 + 1.42;
-    // the festoon follows the curve of the wall
-    if (!g.far) for (const [q, r] of [[a, m], [m, b]]) if (s % 2) festoon(g, B, [q.p[0], y, q.p[1]], [r.p[0], y, r.p[1]], 0.5, 0.17, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 24 });
-    if (!g.far && s % 2 === 0) festoon(g, B, [a.p[0], y, a.p[1]], [b.p[0], y, b.p[1]], 0.62, 0.19, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 34 });
+    skin = g.nv;
+    const at = wallAt(DRUM[0], DRUM[1], s, 0.06, DRUM_E), hw = s % 2 ? 1.35 : 0.82, y = T2 + 1.0;
+    const a = at(-hw), b = at(hw), m = at(0);
+    // the swag and the arms are bent to the curve of the wall; without their files the ornament of the kit stands in
+    const carved = (name, y0, scale, off) => {
+      const from = g.nv;
+      g.push().at(0, y0, 0).scale(...scale);
+      const got = !g.far && drawSculpt(g, env, name);
+      g.pop();
+      if (got) bendOn(g, from, wallAt(DRUM[0], DRUM[1], s, off, DRUM_E));
+      return got;
+    };
+    if (!g.far && !carved('garland', T2 + 0.4, s % 2 ? [1.12, 1.12, 1.1] : [0.74, 0.86, 0.9], 0.11)) {
+      if (s % 2) for (const [q, r] of [[a, m], [m, b]]) festoon(g, B, [q.p[0], y, q.p[1]], [r.p[0], y, r.p[1]], 0.5, 0.17, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 24 });
+      else festoon(g, B, [a.p[0], y, a.p[1]], [b.p[0], y, b.p[1]], 0.62, 0.19, [m.n[0], 0, m.n[1]], { seed: 3 + s, n: 34 });
+    }
+    const arms = s > 0 && carved('trophy', T2 + 1.36, s % 2 ? [1.42, 1.13, 1.05] : [0.98, 1, 0.9], -0.01);
     g.push().at(m.p[0], 0, m.p[1]).rotY(s * 90);
     if (s) {
-      g.at(0, T2 + 1.75, -0.02);
-      armsTrophy(g, B, 1.95, { w: s % 2 ? 2.9 : 2.0 });
+      if (!arms) {
+        g.at(0, T2 + 1.5, -0.02);
+        armsTrophy(g, B, 2.1, { w: s % 2 ? 2.9 : 2.0 });
+      }
     } else if (!g.far) {
       // the imperial eagle: its crown stands above the cornice
       g.push().at(0, 8.12, 0.24);
@@ -561,6 +621,7 @@ export function build(k, env) {
         g.pop();
       }
       g.pop();
+      verdigris(g, skin, SHELTERED);
       if (near) {
         g.mat(Q.letters);
         // letter by letter round the curve of the wall
@@ -583,16 +644,26 @@ export function build(k, env) {
       // from afar the eagle is a body and two spread wings
       g.box({ w: 0.55, h: 2.2, d: 0.3, y: 8.12, z: 0.2 });
       g.box({ w: 1.75, h: 0.85, d: 0.12, y: 8.85, z: 0.2 });
+      verdigris(g, skin, SHELTERED);
     }
+    if (s) verdigris(g, skin, SHELTERED);
     g.pop();
   }
-  // the crowned shields on the piers
+  // the crowned cartouches on the piers, the gilt cipher in their middle
   for (const v of VIRTUES) {
     const u = (PIER.deg * Math.PI) / 180;
-    g.push().at(v.sx * Math.sin(u) * PIER.d, T1 + 1.1, v.sz * Math.cos(u) * PIER.d).rotY(v.sx * (v.sz > 0 ? PIER.deg : 180 - PIER.deg));
+    g.push().at(v.sx * Math.sin(u) * PIER.d, T1 + 1.03, v.sz * Math.cos(u) * PIER.d).rotY(v.sx * (v.sz > 0 ? PIER.deg : 180 - PIER.deg));
     if (!g.far) {
-      crownedShield(g, B, 1.62);
-      if (near) g.text({ text: 'Н I', h: 0.3, x: 0, y: 0.44, z: 0.175, mat: Q.gilt, align: 'center', bold: true, font: 'serif' });
+      skin = g.nv;
+      if (!drawSculpt(g, env, 'cartouche')) crownedShield(g, B, 1.62);
+      verdigris(g, skin, SHELTERED);
+      if (near) {
+        g.text({ text: 'Н', h: 0.58, x: 0, y: 0.44, z: 0.05, mat: Q.gilt, align: 'center', bold: true, font: 'serif' });
+        g.text({ text: 'I', h: 0.82, x: 0, y: 0.32, z: 0.09, mat: Q.gilt, align: 'center', bold: true, font: 'serif' });
+        g.mat(Q.crimson);
+        for (const e of [-1, 1]) g.box({ w: 0.055, h: 1.95, d: 0.05, x: e * 0.6, y: -0.06, open: 'k' });
+        for (const y of [-0.115, 1.89]) g.box({ w: 1.255, h: 0.055, d: 0.05, y, open: 'k' });
+      }
       g.mat(Q.bronze);
     }
     g.pop();
@@ -600,9 +671,11 @@ export function build(k, env) {
 
   /* the statue */
   g.mat(Q.horse);
+  skin = g.nv;
   g.push().at(0, TOP, -0.35);
   if (!drawSculpt(g, env, 'klodt-nicholas', { far: groupFar })) g.rider({ h: 3.6, pose: 'pesade', detail: 'medium', rider: { h: 3.86, robe: 'short', headdress: 'helmet', pose: { base: 'ride', armR: [20, 20, 80], armL: [25, 10, 80] } } });
   g.pop();
+  verdigris(g, skin, OPEN);
   g.flood(1);
   g.pop();
 

@@ -2,14 +2,14 @@
   "name": "justice",
   "title": "Правосудие (Р. К. Залеман, 1859)",
   "source": "scripts/equestrian/groups/virtues.js (node scripts/equestrian/bake.mjs virtues:justice --out=<file>.vws)",
-  "height": 3.276,
+  "height": 3.268,
   "floor": 0,
   "bounce": 0.3,
   "smooth": true,
   "regions": [
     {
       "name": "head",
-      "box": [-0.42, 2.58, -1.17, 0.42, 3.42, -0.33],
+      "box": [-0.42, 2.58, -1.04, 0.42, 3.42, -0.2],
       "tris": {
         "near": 3600,
         "lite": 1500,
@@ -19,7 +19,7 @@
     },
     {
       "name": "hand-right",
-      "box": [-1.48, 1.7, -0.48, -0.96, 2.22, 0.04],
+      "box": [-1.48, 1.67, -0.44, -0.96, 2.19, 0.08],
       "tris": {
         "near": 1300,
         "lite": 500
@@ -27,7 +27,7 @@
     },
     {
       "name": "hand-left",
-      "box": [-0.05, 1.36, -0.22, 0.47, 1.88, 0.3],
+      "box": [0.1, 1.38, 0, 0.62, 1.9, 0.52],
       "tris": {
         "near": 1300,
         "lite": 500
@@ -35,8 +35,8 @@
     }
   ],
   "levels": {
-    "near": 17500,
-    "lite": 7600,
+    "near": 14000,
+    "lite": 7000,
     "mid": 480,
     "far": 110
   }

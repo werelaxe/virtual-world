@@ -3,7 +3,8 @@
  * of the hedge, so that a lit marble stands in its light and does not glow by itself.
  *
  * A model asks for it with `meta.flood.pool = { radius, intensity }` (metres; the scale of `lampLight.addSource`): every
- * place of `meta.anchors` gets one point source of the colour of the floodlight. The sources follow the floodlights
+ * place of `meta.anchors` gets one point source of the colour of the floodlight. An anchor of another make (a lamp on
+ * a wall over a court) has its own `pool: { y, radius, intensity }`, `y` its height. The sources follow the floodlights
  * (`level`, LandmarkMaterials.flood), exist only while the model is on screen within `RANGE` and it is dark, and go with
  * the lamp system when that is made again (`ctx.world.lampLight` changes).
  */
@@ -18,7 +19,7 @@ const LAMP_Y = 0.35;
 
 export class FloodPools {
   constructor() {
-    /** @type {Map<object, {handles: object[], step: number}>} model -> its sources */
+    /** @type {Map<object, {handles: object[], own: object[], step: number}>} model -> its sources */
     this.lit = new Map();
     this.light = null;
   }
@@ -28,7 +29,7 @@ export class FloodPools {
     const f = model.frame;
     return (model.meta.anchors || []).map((a) => {
       const [x, z] = toWorld(f, a.x || 0, a.z || 0);
-      return [x, (f.y || 0) + LAMP_Y, z];
+      return [x, (f.y || 0) + ((a.pool && a.pool.y) || LAMP_Y), z];
     });
   }
 
@@ -56,11 +57,12 @@ export class FloodPools {
       }
       if (!set) {
         const color = parseInt((m.meta.flood.color || '#FFE2B8').slice(1), 16);
-        set = { step: -1, handles: FloodPools.points(m).map(([x, y, z]) => light.addSource({ x, y, z, color, radius: pool.radius, intensity: 0 })) };
+        const own = (m.meta.anchors || []).map((a) => ({ ...pool, ...a.pool }));
+        set = { step: -1, own, handles: FloodPools.points(m).map(([x, y, z], i) => light.addSource({ x, y, z, color, radius: own[i].radius, intensity: 0 })) };
         this.lit.set(m, set);
       }
       if (set.step !== step) {
-        for (const h of set.handles) h.update({ intensity: (pool.intensity * step) / STEPS });
+        for (let i = 0; i < set.handles.length; i++) set.handles[i].update({ intensity: (set.own[i].intensity * step) / STEPS });
         set.step = step;
       }
     }

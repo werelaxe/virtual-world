@@ -2,7 +2,7 @@
   "name": "falconet",
   "title": "Пётр I и конь (Э. М. Фальконе, голова М. А. Колло, змея Ф. Г. Гордеева, 1782)",
   "source": "scripts/equestrian/groups/falconet.js (node scripts/equestrian/bake.mjs falconet --out=<file>.vws)",
-  "height": 5.42,
+  "height": 5.412,
   "floor": 0,
   "bounce": 0.3,
   "smooth": true,
@@ -64,9 +64,9 @@
     }
   ],
   "levels": {
-    "near": 120000,
-    "lite": 52000,
-    "mid": 7000,
+    "near": 114000,
+    "lite": 50000,
+    "mid": 4700,
     "far": 640
   }
 }

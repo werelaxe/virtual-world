@@ -6,7 +6,7 @@
  * fruit and leaves on the foot of the drum). Frame: x along the wall, y up from the lower edge, +z out of the wall; the model bends
  * them round its walls (nicholas-monument.js, `onWall`).
  */
-import { ell, tube, loft, cone, add, mul, madd, cross, norm, mix, prng } from '../lib/clay.js';
+import { ell, tube, loft, cone, add, mul, madd, cross, norm, mix, smooth, prng } from '../lib/clay.js';
 import { cloth, body, strap, lockMesh, finishOf } from '../lib/dress.js';
 import { part } from '../lib/soup.js';
 
@@ -14,20 +14,26 @@ export const cast = { cell: 0.0075, edge: 0.011 };
 const TAU = Math.PI * 2;
 
 /** A body turned round the axis `d` from `p`: `rows` = `[along, radius]`. */
-function turned(p, d, rows, squash = 1) {
+function turned(p, d, rows, squash = 1, cap = 0.004) {
   const u0 = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0], s = norm(cross(d, u0)), u = cross(s, d);
-  return loft(rows.map(([t, r]) => ({ c: madd(p, d, t), u, s, rs: r, ru: r * squash })), { capA: 0.004, capB: 0.004 });
+  return loft(rows.map(([t, r]) => ({ c: madd(p, d, t), u, s, rs: r, ru: r * squash })), { capA: cap, capB: cap });
 }
 
 /* ------------------------------------------------------------------------------------------------------ the arms */
 
 const HUB = [0, 0.72, 0.03]; // where the lances cross behind the breast
 /** `[degrees from plumb, how long, what stands on it]`, to either side. */
-const POLES = [[9, 1.12, 'spear'], [17, 1.2, 'axe'], [27, 1.24, 'banner'], [36, 1.33, 'spear'], [47, 1.42, 'banner'], [56, 1.46, 'axe'], [66, 1.5, 'banner'], [75, 1.5, 'spear'], [85, 1.44, 'banner']];
+const POLES = [[7, 1.06, 'spear'], [13, 1.16, 'spear'], [19, 1.08, 'axe'], [25, 1.22, 'spear'], [30, 1.16, 'banner'], [37, 1.31, 'spear'], [43, 1.24, 'axe'], [49, 1.38, 'banner'], [56, 1.46, 'spear'], [62, 1.36, 'spear'], [69, 1.48, 'banner'], [75, 1.42, 'axe'], [81, 1.5, 'spear'], [89, 1.42, 'banner']];
 
 function trophy(C) {
   /* the coat of plate: breast, waist, the skirt of its tail */
   C.add(loft([[0.2, 0.3, 0.16], [0.3, 0.27, 0.16], [0.42, 0.225, 0.145], [0.58, 0.235, 0.15], [0.78, 0.3, 0.18], [0.95, 0.31, 0.175], [1.06, 0.24, 0.13], [1.14, 0.13, 0.095]].map(([y, rs, ru]) => ({ c: [0, y, 0.13], u: [0, 0, 1], s: [1, 0, 0], rs, ru, n: 2.3 })), { capA: 0.01, capB: 0.02 }));
+  // rows of scales, every other row shifted by half
+  C.relief((x, y, z) => {
+    if (z < 0.1) return 0;
+    const v = (1.06 - y) / 0.062, r = Math.floor(v), t = v - r, u = Math.atan2(x, z - 0.1) * 5.2 + 0.5 * (r & 1), c = Math.abs(u - Math.round(u)) * 2, tip = 1 - 0.55 * c * c - t;
+    return tip > 0 ? 0.004 + 0.016 * t * (1 - 0.35 * c * c) * smooth(0, 0.12, tip) : 0;
+  }, [-0.36, 0.4, 0.08, 0.36, 1.06, 0.4], 0.02);
   for (const s of [-1, 1]) {
     C.bump([s * 0.13, 0.86, 0.3], [0.12, 0.09, 0.07], 0.022);
     // the shoulder pieces in three lames
@@ -40,7 +46,7 @@ function trophy(C) {
   plate(0, 0.56, 0.275, 0.055, 0.02);
   /* the pointed helmet, a hood of mail under it */
   C.add(loft([[1.1, 0.2], [1.17, 0.18], [1.25, 0.158], [1.31, 0.158]].map(([y, r]) => ({ c: [0, y, 0.13], u: [0, 0, 1], s: [1, 0, 0], rs: r, ru: r })), {}));
-  C.cut(ell([0, 1.225, 0.29], [0.075, 0.07, 0.07]), 0.02);
+  C.cut(ell([0, 1.24, 0.3], [0.06, 0.045, 0.05]), 0.03);
   C.add(turned([0, 1.29, 0.13], [0, 1, 0], [[0, 0.17], [0.03, 0.176], [0.05, 0.168], [0.12, 0.155], [0.2, 0.115], [0.28, 0.06], [0.33, 0.03], [0.42, 0.019], [0.54, 0.012], [0.62, 0.006]]), 0.004);
   C.add(turned([0, 1.292, 0.13], [0, 1, 0], [[0, 0.178], [0.034, 0.178]]), 0.004);
   C.add(cone([0, 1.36, 0.27], [0, 1.2, 0.31], 0.012, 0.009), 0.004); // the nose bar
@@ -63,8 +69,8 @@ function trophy(C) {
     const e = madd([s * 0.25, y, 0.13], d, 1.07);
     C.cut(cone(madd(e, d, -0.06), madd(e, d, 0.04), 0.045), 0.004);
   }
-  C.add(turned([-0.42, 0.14, 0.2], norm([-0.5, 0.12, 1]), [[-0.13, 0.13], [0.13, 0.13]]), 0.004);
-  for (const t of [-0.12, 0.12]) C.add(turned(madd([-0.42, 0.14, 0.2], norm([-0.5, 0.12, 1]), t), norm([-0.5, 0.12, 1]), [[-0.018, 0.146], [0.018, 0.146]]), 0.004);
+  C.add(turned([-0.42, 0.15, 0.24], norm([-0.5, 0.12, 1]), [[-0.12, 0.13], [0.12, 0.13]], 1, 0.02), 0.004);
+  for (const t of [-0.12, 0.12]) C.add(turned(madd([-0.42, 0.15, 0.24], norm([-0.5, 0.12, 1]), t), norm([-0.5, 0.12, 1]), [[-0.018, 0.146], [0.018, 0.146]]), 0.004);
   for (const [x, y, z] of [[0.0, 0.075, 0.27], [0.15, 0.07, 0.25], [0.075, 0.18, 0.24], [0.3, 0.065, 0.28]]) C.add(ell([x, y, z], [0.078, 0.078, 0.078]), 0.003);
   return {};
 }
@@ -93,13 +99,7 @@ function dressTrophy(g, F, C) {
       body(g, F, [[-0.02, 0.024, 0.022], [0.03, 0.05, 0.02], [0.07, 0.026, 0.02], [0.12, 0.04, 0.016], [0.2, 0.003, 0.004]].map(([t, w, th]) => ring(madd(tip, d, t), X, [0, 0, 1], w, th, 8)), { k: 0.001 });
     }
   });
-  // the scales of the coat, the lappets of its skirt and of its sleeves
-  for (let r = 0; r < 9; r++) for (let i = 0; i < 9; i++) {
-    const a = ((i + 0.5 * (r % 2) - 4) / 9) * 2.5, y = 1.0 - r * 0.068, p0 = [Math.sin(a) * 0.34, y, 0.13 + Math.cos(a) * 0.22];
-    if (Math.hypot(p0[0], y - 0.8) < 0.13 || Math.abs(p0[0]) > 0.31) continue;
-    const q = [0, 0.045, 0.085].map((t, k) => C.snap([p0[0], y - t, p0[2]], 0.003 + 0.004 * k, 4)), N = C.normal(q[1], 0.02);
-    lockMesh(g, F, q, 0.034, 0.011, { up: N, ridges: 1, cut: 0.3, root: 0.9, full: 0.5, tip: 0.55 });
-  }
+  // the lappets of its skirt
   for (let i = 0; i < 9; i++) {
     const a = ((i - 4) / 9) * 2.8, x = Math.sin(a), z = Math.cos(a), p = [x * 0.28, 0.3, 0.13 + z * 0.16], N = norm([x, 0, z]);
     lockMesh(g, F, [p, madd([p[0], 0.2, p[2]], N, 0.03), madd([p[0], 0.07, p[2]], N, 0.055)], 0.042, 0.016, { up: N, ridges: 1, cut: 0.3, root: 0.95, full: 0.7, tip: 0.8 });
@@ -108,7 +108,7 @@ function dressTrophy(g, F, C) {
   // a sabre and branches of oak and laurel along the foot
   lockMesh(g, F, [[0.9, 0.62, 0.1], [0.72, 0.34, 0.2], [0.5, 0.12, 0.24], [0.26, 0.0, 0.2]], 0.034, 0.018, { up: [0, 0, 1], ridges: 1, root: 0.7, full: 0.5, tip: 0.2 });
   for (const s of [-1, 1]) {
-    const stem = (t) => [s * mix(0.1, 1.42, t), 0.03 + 0.16 * t * t, 0.25 - 0.15 * t];
+    const stem = (t) => [s * mix(0.1, 1.42, t), 0.03 + 0.16 * t * t, 0.2 - 0.1 * t];
     part(g, 0.004, () => g.tube({ path: Array.from({ length: 9 }, (_, i) => stem(i / 8)), r: 0.018, segments: 14 }));
     for (let i = 0; i < 34; i++) {
       const t = (i + 0.4) / 34, d = norm([s * (0.9 + 0.3 * rnd()), [1, -0.55, 0.25][i % 3] * (0.8 + 0.4 * rnd()), 0.35]), p = stem(t);
@@ -126,10 +126,10 @@ function leaf(g, F, p, d, l, w, o = {}) {
   const lobe = (ang, ll, ww, s0) => {
     const a = norm(add(mul(d, Math.cos(ang)), mul(S, Math.sin(ang)))), c0 = madd(p, d, l * s0), q = [];
     for (let i = 0; i <= 6; i++) { const t = i / 6; q.push(madd(madd(c0, a, ll * (t - 0.12 * curl * t * t)), out, 0.012 + ll * curl * (Math.sin(t * 2.6) * 0.5 - 0.02))); }
-    lockMesh(g, F, q, ww, w * 0.16, { up: out, ridges: 2, cut: 0.5, root: 0.5, full: 0.5, tip: 0.25 });
+    lockMesh(g, F, q, ww, 0.016, { up: out, ridges: 2, cut: 0.5, root: 0.5, full: 0.5, tip: 0.25 });
   };
-  lobe(0, l, w * 0.36, 0);
-  for (const s of [-1, 1]) { lobe(s * 0.5, l * 0.68, w * 0.26, 0.05); lobe(s * 0.95, l * 0.42, w * 0.22, 0.12); }
+  lobe(0, l, w * 0.24, 0);
+  for (const s of [-1, 1]) for (const [ang, ll, ww, s0] of [[0.24, 0.62, 0.17, 0.3], [0.42, 0.62, 0.19, 0.14], [0.68, 0.56, 0.19, 0.06], [1.0, 0.46, 0.18, 0.02], [1.4, 0.34, 0.16, 0]]) lobe(s * ang, l * ll, w * ww, s0);
 }
 
 function cartouche(C) {

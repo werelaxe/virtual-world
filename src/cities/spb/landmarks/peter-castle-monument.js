@@ -15,6 +15,7 @@
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { boxPlan, tier, reliefOn, finishOf, tassel } from '../../../world/landmark/ext/equestrian/ornament.js';
+import { verdigris } from '../../../world/landmark/ext/equestrian/verdigris.js';
 import { lockMesh, strap } from '../../../world/landmark/ext/equestrian/trimmings.js';
 import { sceneTools } from '../../../world/landmark/ext/equestrian/relief-scene.js';
 import { grid } from '../../../world/landmark/kit/figure/mesh.js';
@@ -25,6 +26,8 @@ const TOP = 5.12;
 const W = 2.5, L = 5.4, PIER = 1.05;
 const REL = { w: 2.6, h: 1.76, y: 1.72 };
 const TAU = Math.PI * 2;
+/** The skin of the bronze: near black, a grey green on what lies open to the rain. */
+const SKIN = { dark: '#343831', worn: '#5F675B', green: '#739889', edge: 0.5, run: 0.3, scale: 1.5 };
 
 export const meta = {
   id: 'peter-castle-monument',
@@ -53,9 +56,10 @@ export function build(k, env) {
     pink: k.mat(K.marble, '#B5A59E', { flood: 0.42 }),
     grey: k.mat(K.marble, '#7C8388', { flood: 0.4 }),
     dark: k.mat(K.polished, '#7E766C', { flood: 0.34 }),
-    // very dark bronze, green only where the rain has run
-    bronze: k.mat(K.patina, '#626A62', { flood: 0.52 }),
+    // very dark bronze; the green, only where the rain has run, is laid on vertex by vertex
+    bronze: k.mat(K.patina, g.far ? '#464B43' : '#40443C', { flood: 0.62 }),
   };
+  const aged = (from) => { if (!g.far) verdigris(g, from, SKIN); };
 
   /* the steps and the granite */
   g.mat(Q.step);
@@ -77,7 +81,9 @@ export function build(k, env) {
   g.mat(Q.pink);
   tier(g, top, [[0, 4.44], [0, 4.76], [-0.02, 4.78], [-0.13, 4.785]]);
   g.mat(Q.bronze);
+  const plate = g.nv;
   tier(g, top, [[-0.13, 4.785], [-0.13, TOP - 0.04], [-0.15, TOP], [-0.16, TOP]], { cap: true });
+  aged(plate);
 
   const F = finishOf(g, 5);
   /* narrow grey insets on the corner piers, the frames of the reliefs, the slabs of the short sides */
@@ -107,6 +113,7 @@ export function build(k, env) {
   /* the reliefs */
   g.mat(Q.bronze);
   F.sync();
+  const cast = g.nv;
   for (const s of [-1, 1]) {
     const x = s * (W / 2 - 0.075);
     reliefOn(g, F, (u) => ({ p: [x, -s * u], n: [s, 0] }), REL.w, REL.h, REL.y, { frame: 0.075 }, near ? (place) => (s < 0 ? gangut : poltava)(sceneTools(g, F, place, REL.w - 0.17, REL.h - 0.17)) : null);
@@ -123,6 +130,7 @@ export function build(k, env) {
     g.pop();
   }
   g.pop();
+  aged(cast);
   g.flood(1);
   return g;
 }

@@ -36,7 +36,8 @@
  *   A small piece modelled as densely as a building (one sculpted statue) names its own distances in `meta.nearTo` and
  *   `meta.midTo`: near and mid end there, metres to its centre on a screen of 1080 lines with a field of view of 70°
  *   (further on a finer screen: what counts is the size of its triangles in pixels; past a few to the pixel a marble
- *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`.
+ *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`. A model that names no `midTo` ends
+ *   its mid level at 60 of its heights: a garden statue a kilometre away is not worth thousands of triangles.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -163,6 +164,8 @@ const RETRY_S = [5, 300];
 /** The screen `meta.nearTo` and `meta.midTo` are given for: pixels of a metre at one metre (1080 lines, 70°), and its `landmarks.minSize`. */
 const REF_K = 540 / Math.tan((35 * Math.PI) / 180);
 const REF_MIN_SIZE = 38;
+/** A model that names no `midTo` is a silhouette (far) from this many of its heights on: some 13 pixels tall on that screen. */
+const MID_HEIGHTS = 60;
 /** A level shown by `nearTo` / `midTo` stays until this much further out. */
 const RANGE_KEEP = 1.12;
 
@@ -393,6 +396,8 @@ class Model {
     this.frame = frame;
     this.radius = entry.meta.radius > 0 ? entry.meta.radius : 30;
     this.height = entry.meta.height > 0 ? entry.meta.height : 30;
+    /** Metres to its centre up to which it shows its mid level: `meta.midTo`, or by its size (`MID_HEIGHTS`). */
+    this.midTo = entry.meta.midTo > 0 ? entry.meta.midTo : this.height * MID_HEIGHTS + this.radius;
     this.object = new Group();
     this.object.name = `landmark:${entry.id}`;
     if (opts.studio) {
@@ -805,13 +810,13 @@ class Landmarks {
   }
 
   /** Keep a built level at this distance? (wider than `wanted`, so that levels are not thrown away at once) */
-  keep(lod, d, meta) {
+  keep(lod, d, meta, midTo) {
     if (this.studioId) return true;
     if (lod === 'far') return true;
     const s = this.ctx.settings;
     // a model with distances of its own: its files stay in memory for a while, the geometry need not
     if (lod === 'near' && meta && meta.nearTo > 0) return d <= meta.nearTo * 4 + 40;
-    if (lod === 'mid' && meta && meta.midTo > 0) return d <= meta.midTo * 3 + 40;
+    if (lod === 'mid' && midTo > 0) return d <= Math.min(midTo * 3 + 40, s.get('landmarks.mid') * 1.2);
     if (lod === 'near') return d <= s.get('landmarks.detail') * 1.25 + 40;
     return d <= s.get('landmarks.mid') * 1.2;
   }
@@ -878,9 +883,9 @@ class Landmarks {
     const nearScale = (this.density * REF_MIN_SIZE) / Math.max(minPx, 1);
     for (const m of this.models) {
       let base = this.wanted(m.distance, m.shown);
-      // `meta.midTo`: a statue is a silhouette long before a cathedral is
-      if (m.meta.midTo > 0 && (base === 'near' || base === 'mid') && !this.studioId) {
-        const to = m.meta.midTo * this.density * (m.shown === 'far' ? 1 : RANGE_KEEP);
+      // a statue is a silhouette long before a cathedral is
+      if ((base === 'near' || base === 'mid') && !this.studioId) {
+        const to = m.midTo * this.density * (m.shown === 'far' ? 1 : RANGE_KEEP);
         if (m.centreDistance > to) base = 'far';
       }
       m.want = base;
@@ -1037,7 +1042,7 @@ class Landmarks {
         const lv = m.levels[lod];
         if (!lv || lod === m.shown || lod === m.leaving) continue;
         // a failed level stays (as a marker, so it is not asked for again at once) until the camera has gone away
-        if (!this.keep(lod, d, m.meta)) {
+        if (!this.keep(lod, d, m.meta, m.midTo)) {
           if (m.pending[lod]) {
             m.pending[lod].dispose(this.mats);
             m.pending[lod] = null;
@@ -1549,7 +1554,7 @@ export default {
       get(id) {
         const m = sys && sys.models.find((x) => x.id === id);
         if (!m) return null;
-        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, shown: m.shown, distance: m.distance, px: m.px, boxPx: m.boxPx, inView: m.inView, demoted: m.demoted, occluded: m.occluded, nearTris: m.nearTris, collision: m.collision };
+        return { id: m.id, meta: m.meta, frame: m.frame, x: m.frame.x, z: m.frame.z, radius: m.radius, height: m.height, midTo: m.midTo, shown: m.shown, distance: m.distance, px: m.px, boxPx: m.boxPx, inView: m.inView, demoted: m.demoted, occluded: m.occluded, nearTris: m.nearTris, collision: m.collision };
       },
       /** Local `[x, z]` of a planar point in a model's frame. */
       toLocal(id, e, n) {

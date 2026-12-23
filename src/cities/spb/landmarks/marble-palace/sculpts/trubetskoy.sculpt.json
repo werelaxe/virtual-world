@@ -2,7 +2,7 @@
   "name": "trubetskoy",
   "title": "Александр III (П. П. Трубецкой, 1909)",
   "source": "scripts/equestrian/groups/trubetskoy.js (node scripts/equestrian/bake.mjs trubetskoy --out=<file>.vws)",
-  "height": 3.823,
+  "height": 3.828,
   "floor": 0,
   "bounce": 0.3,
   "smooth": true,

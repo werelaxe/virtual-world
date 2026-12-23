@@ -52,7 +52,9 @@ export function collision(c, env) {} // optional, see §8
 
 Keep the module light: the city reads every model's metadata at startup, on the main thread and in every worker.
 A statue sculpted for this project comes as baked files; its module exports one more function, `sculpts`, and its
-`meta` two distances, `nearTo` and `midTo`. See §11.
+`meta` two distances, `nearTo` and `midTo`. See §11. A model that names no `midTo` shows its far level from 60 of its
+heights on (plus its radius), where it is some 13 pixels tall: give low and long things (a railing, a group of garden
+statues) a true `height`, and a `midTo` of their own if their detail reads from further away.
 
 `env`: `{ lod: 'near'|'mid'|'far', quality, seed, meta, frame, outline(osmId?), curbHeight, waterLevel, studio }`.
 `quality` is the tessellation factor of the settings (0.5 low .. 1 high .. 1.4 ultra): `g.seg()` applies it for
