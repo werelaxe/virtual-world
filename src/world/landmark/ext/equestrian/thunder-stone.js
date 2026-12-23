@@ -36,6 +36,23 @@ const flute = (t) => {
 };
 
 /**
+ * Hewn stone: a relief of flat triangles that meet in sharp edges, 0..1. (Smooth noise turns granite into dough.)
+ * `u`, `v` in units of a facet.
+ */
+const hash = (i, j, s) => {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(s, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+};
+function hewn(u, v, s) {
+  const k = (u + v) * 0.366, i = Math.floor(u + k), j = Math.floor(v + k), a = u + k - i, b = v + k - j;
+  const h0 = hash(i, j, s), h2 = hash(i + 1, j + 1, s);
+  if (a > b) { const h1 = hash(i + 1, j, s); return h0 + (h1 - h0) * (a - b) + (h2 - h0) * b; }
+  const h1 = hash(i, j + 1, s);
+  return h0 + (h1 - h0) * (b - a) + (h2 - h0) * a;
+}
+
+/**
  * The flanks as facets: long ridges from the back to the nose, each a line of [z, y, |x|]; between two of them the stone
  * is flat. The first ridge is the edge of the crest, whose height is the top of the rock.
  */
@@ -102,8 +119,8 @@ function body(x, y, z) {
     // the slab behind: a rounded back of its own
     w += 0.2 * smooth(1.6, 0.4, y) * smooth(-3.0, -3.5, z) * smooth(-8.8, -7.5, z) - 0.1 * smooth(0.5, 0.05, y) * smooth(-3, -4, z);
   }
-  // hammered planes: very shallow facets and waves, none under the letters
-  w += (0.22 * (noise3(z * 0.5 + 4, y * 0.5, 2 * s) - 0.5) + 0.1 * (noise3(z * 1.3, y * 1.4 + 9, 3 * s) - 0.5) + 0.05 * (noise3(z * 2.9 + y, y * 2.6 + 3, 5 * s) - 0.5)) * (1 - calm);
+  // hewn planes over the ridges: shallow, none under the letters
+  w += (0.34 * (hewn(z * 0.42 + y * 0.2, y * 0.62, 2 + s) - 0.5) + 0.13 * (hewn(z * 1.05 - y * 0.35 + 5, y * 1.2, 7 + s) - 0.5)) * (1 - calm);
   const flank = (ax - Math.max(0.25, w)) * 0.84;
   // the nose: a flat face that leans in below, its edges cut sharp, one corner of the crest struck off
   const nose = (z - (4.6 - 0.11 * (5 - y) - 0.1 * x)) * 0.97;
@@ -121,11 +138,12 @@ const JOINT = [
 /** The block in front: a low spreading foot under the hollow. */
 function foot(x, y, z) {
   const ax = Math.abs(x);
-  const T = 2.42 - 0.3 * Math.max(0, z - 3.6) - 0.62 * Math.max(0, z - 4.4) - 0.1 * ax + 0.1 * (noise3(x * 0.8, 1, z * 0.8) - 0.5);
+  const T = 2.42 - 0.3 * Math.max(0, z - 3.6) - 0.62 * Math.max(0, z - 4.4) - 0.1 * ax + 0.26 * (hewn(x * 0.7 + 3, z * 0.8, 4) - 0.5);
   const top = (y - T) * 0.78;
   const low = smooth(1.9, 0.2, y);
   const a = Math.atan2(x, Math.max(0.1, z - 1.6));
-  const cut = low * (0.22 + 0.34 * noise3(x * 0.6, 6, z * 0.6)) * (flute(a * 2.6 + 0.9 * noise3(x * 0.6, y * 0.4, z * 0.6) - 0.22 * y) + 0.3);
+  let cut = low * (0.22 + 0.34 * noise3(x * 0.6, 6, z * 0.6)) * (flute(a * 2.6 + 0.9 * noise3(x * 0.6, y * 0.4, z * 0.6) - 0.22 * y) + 0.3);
+  cut += 0.24 * (hewn(a * 1.9 + 2, y * 0.7, 11) - 0.5);
   const side = (ax - (1.66 + 0.6 * (2.5 - y) + cut)) * 0.84;
   const front = (Math.hypot(x * 0.66, z - 1.6) - (3.35 + 0.5 * (2.5 - y) + cut)) * 0.84;
   // its joint with the great stone: a winding line, far back on the Senate side

@@ -28,17 +28,18 @@ CROWN.lieEmpire = 1.05;
 // lappets at (0.09 to 0.19, 0.28, 0.42), the hips at 0.41, the edge of the slab at 0.29.
 TRUNK.liePharaoh = {
   st: [
-    [0.2, -0.86, 0.04, 0.04, 0.04], [0.215, -0.8, 0.15, 0.12, 0.14], [0.245, -0.64, 0.21, 0.155, 0.2], [0.265, -0.35, 0.195, 0.14, 0.2],
-    [0.275, -0.1, 0.205, 0.145, 0.22], [0.285, 0.06, 0.225, 0.17, 0.24], [0.325, 0.14, 0.235, 0.165, 0.23], [0.42, 0.19, 0.22, 0.14, 0.145],
+    [0.2, -0.86, 0.04, 0.04, 0.04], [0.215, -0.8, 0.14, 0.1, 0.14], [0.235, -0.64, 0.165, 0.12, 0.2], [0.255, -0.35, 0.18, 0.14, 0.2],
+    [0.275, -0.1, 0.195, 0.145, 0.22], [0.285, 0.06, 0.225, 0.17, 0.24], [0.325, 0.14, 0.235, 0.165, 0.23], [0.42, 0.19, 0.22, 0.14, 0.145],
     [0.5, 0.23, 0.15, 0.12, 0.115], [0.57, 0.25, 0.105, 0.1, 0.1], [0.7, 0.28, 0.11, 0.1, 0.1],
   ],
   head: [0.5, 0.87], pitch: 0,
 };
 LEGS.liePharaoh = {
   F: [[0.13, 0.38, 0.16], [0.18, 0.3, 0.34], [0.18, 0.115, 0.22], [0.17, 0.085, 0.56], [0.17, 0.08, 0.66]],
-  H: [[0.15, 0.232, -0.67], [0.195, 0.205, -0.31], [0.19, 0.09, -0.64], [0.195, 0.065, -0.42]],
+  H: [[0.145, 0.25, -0.65], [0.175, 0.18, -0.56], [0.195, 0.08, -0.74], [0.2, 0.065, -0.56]],
 };
-TAIL.liePharaoh = [[0, 0.2, -0.83], [0.1, 0.09, -0.9], [0.2, 0.05, -0.875], [0.262, 0.05, -0.74], [0.27, 0.07, -0.58], [0.262, 0.16, -0.5], [0.24, 0.25, -0.5]];
+// (from behind round the corner of the slab and up over the left thigh to the hip)
+TAIL.liePharaoh = [[0, 0.18, -0.82], [0.07, 0.08, -0.875], [0.17, 0.045, -0.885], [0.255, 0.05, -0.825], [0.29, 0.095, -0.74], [0.288, 0.175, -0.645], [0.255, 0.27, -0.565], [0.2, 0.34, -0.51], [0.165, 0.36, -0.485]];
 CROWN.liePharaoh = 1.05;
 
 const smooth01 = (t) => Math.max(0, Math.min(1, t));
@@ -154,6 +155,24 @@ export function empireGold(C, B) {
 }
 
 /**
+ * The hind quarters of the pharaoh's lion, before the paws are laid down: on either side an upright thigh that leans
+ * forward, its hip a boss of its own over the line of the back; in front of it the flank ends in a sharp edge that
+ * falls from the hip to the paw, and under the edge there is a hollow.
+ */
+export function pharaohHaunch(C, S) {
+  const u = S.u, p = P(u);
+  for (const s of [-1, 1]) {
+    C.chain([p(s * 0.195, 0.05, -0.735), p(s * 0.195, 0.17, -0.69), p(s * 0.165, 0.29, -0.635), p(s * 0.148, 0.335, -0.62)], [[0, 0.075 * u, 0.125 * u], [1, 0.082 * u, 0.14 * u], [2, 0.07 * u, 0.105 * u], [3, 0.055 * u, 0.075 * u]], { x: [1, 0, 0], k: 0.03 * u, n: 4, cap: 0.7 });
+    // between the thigh and the tail there is stone, no gap
+    C.ell(p(s * 0.09, 0.08, -0.79), [0.11 * u, 0.09 * u, 0.075 * u], { k: 0.03 * u });
+    const a = -41 * DEG, ax = [[1, 0, 0], [0, Math.cos(a), -Math.sin(a)], [0, Math.sin(a), Math.cos(a)]];
+    // the corner of this box is the hollow: its upper side the edge of the flank, its back the front of the thigh
+    const h = [0.12 * u, 0.065 * u, 0.12 * u], tip = p(s * 0.24, 0.225, -0.445);
+    C.box([0, 1, 2].map((i) => tip[i] - ax[1][i] * h[1] + ax[2][i] * h[2]), h, { ax, k: 0.012 * u, round: 0.006 * u, cut: true });
+  }
+}
+
+/**
  * The nemes, the crowns, the uraeus and the broken beard of Amenhotep III. The head-cloth is what makes the outline: a
  * high smooth cap from the brow into the crown; behind the ears a flat sheet that widens in one straight line from the
  * crown to two corners, cut across by fine pleats; from the corners the cloth sweeps in and falls on the breast in two
@@ -166,8 +185,6 @@ export function pharaohDress(C, S, H) {
   for (const s of [-1, 1]) C.ell(p(s * 0.165, 0.365, 0.19), [0.112 * u, 0.14 * u, 0.175 * u], { k: 0.06 * u });
   C.ell(p(0, 0.255, 0.23), [0.2 * u, 0.16 * u, 0.2 * u], { k: 0.06 * u });
   C.ell(p(0, 0.14, 0.29), [0.185 * u, 0.2 * u, 0.17 * u], { k: 0.07 * u });
-  // the rump: one broad mass over both hips
-  C.ell(p(0, 0.265, -0.63), [0.21 * u, 0.137 * u, 0.19 * u], { k: 0.07 * u });
   // the cap
   C.ell(p(0, 0.812, 0.278), [0.15 * u, 0.16 * u, 0.196 * u], { k: 0.04 * u });
   // the sheet behind the ears. `edge(y)`: its half width; its front stands in the plane z = 0.285

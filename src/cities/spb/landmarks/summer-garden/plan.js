@@ -148,11 +148,12 @@ export const POND_KERB = {
 
 /**
  * The gravel of the garden: reddish-brown granite screenings, redder and a little darker than the ochre of the city's
- * other park paths. Colour [S: eight Commons photographs of the fountains, the Dovecote and the Coffee House, the
- * paths in them measured in linear light: red to green 1.6, blue to green 0.8]. `ring`: four corners round the
+ * other park paths. Colour [S: eight Commons photographs of the fountains, the Dovecote and the Coffee House: the paths
+ * in them measured in linear light, red to green 1.65 and blue to green 0.81 on average; the albedo is set so that the
+ * drawn path, sun and shade together, comes out at those ratios]. `ring`: four corners round the
  * garden, between its canal and its rivers.
  */
-export const GRAVEL = { color: '#a07f70', ring: [[120, 12], [-150, 12], [42, -625], [171, -625]] };
+export const GRAVEL = { color: '#9b8077', ring: [[120, 12], [-150, 12], [42, -625], [171, -625]] };
 
 /**
  * The plan in planar metres (east, north) for the vegetation system: `works` (treillage.js `buildWorks`) and

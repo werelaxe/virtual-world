@@ -237,6 +237,10 @@ const COLOR_FRAGMENT = /* glsl */ `
   float lmGl = dot(lmGN, lmGN);
   lmGN = lmGl > 1e-12 ? lmGN * inversesqrt(lmGl) : vec3(0.0, 1.0, 0.0);
   lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
+  if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 1.5) {
+    // plain stone with param 2: a boulder of coarse granite, its crystals read from across a square
+    lmAlbedo *= 1.0 + 0.55 * (1.0 - smoothstep(0.02, 0.06, lmFp)) * (vwHash13(floor(vLmPos * 30.0)) - 0.5) + 0.5 * (1.0 - smoothstep(0.04, 0.13, lmFp)) * (vwNoise3(vLmPos * 11.0) - 0.5);
+  }
   if (lmPat > 10.5) {
     // far level: dark window openings (uv.x = bays, uv.y = storeys), lit at night
     float wsh = floor(vLmMat.z / 16.0) / 15.0, hsh = mod(vLmMat.z, 16.0) / 15.0;

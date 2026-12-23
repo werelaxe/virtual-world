@@ -787,11 +787,16 @@ void vvSurface() {
     // thrown water: sheets of drops, thinner the further they fly; the rest of the sheet is cut out
     float L2w = 0.5 * T0.x;
     float t = clamp((-L2w - 0.1 - P.z) / 1.9, 0.0, 1.0);
-    vec2 q = vec2(P.x * 26.0, P.z * 9.0 + uTime * 34.0);
-    float h = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453);
-    float jets = 0.55 + 0.45 * sin(P.x * 21.0);
-    if (h > (0.85 - 0.45 * t) * jets) discard;
-    vvAlbedo = vec3(0.72, 0.76, 0.8);
+    // streaks that run outwards, denser in the jets of the nozzles; what is thin is dithered pixel by pixel, so
+    // that it reads as a veil of water both from the kerb and from across the street
+    vec2 q = vec2(floor(P.x * 44.0), P.z * 5.0 + uTime * 19.0);
+    float h0 = fract(sin(dot(vec2(q.x, floor(q.y)), vec2(12.9898, 78.233))) * 43758.5453);
+    float h1 = fract(sin(dot(vec2(q.x, floor(q.y) + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float run = mix(h0, h1, smoothstep(0.0, 1.0, fract(q.y)));
+    float jets = 0.6 + 0.4 * sin(P.x * 21.0);
+    float cover = clamp((0.95 - 0.6 * t) * jets * (0.35 + 0.75 * run), 0.04, 0.85);
+    if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > cover) discard;
+    vvAlbedo = vec3(0.66, 0.7, 0.74);
     vvRough = 0.25;
     vvEmit += uAmbientSky * uAmbientIntensity * 0.05;
   } else {

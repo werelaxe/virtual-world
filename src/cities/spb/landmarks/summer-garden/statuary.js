@@ -615,6 +615,21 @@ function ownLight(g, from, x, z) {
   }
 }
 
+/**
+ * The lamps lie in the grass and look up: the last step of a pedestal and the foot of a case get the least of them, and
+ * the light grows to full over `FOOT` metres. Without it the block at the grass is as bright as the marble and the whole
+ * thing seems to glow by itself. The vertices drawn since `from` (pedestals stand on y = 0 of the model).
+ */
+const FOOT = 0.42;
+function footLight(g, from) {
+  for (let i = from; i < g.nv; i++) {
+    const y = g.pos[i * 3 + 1];
+    if (y >= FOOT) continue;
+    const a = i * 4 + 3;
+    g.mt[a] = Math.round(g.mt[a] * (0.3 + 0.7 * Math.max(0, y) / FOOT));
+  }
+}
+
 /** One position: statue, bust, group or vase (or its winter case), in the frame turned to the alley. */
 function position(g, m, i, winter, env, far) {
   const s = SPECS[i];
@@ -685,7 +700,8 @@ export function statueModel(key, far) {
     }),
     // the plank cases go on and come off on these days (rebuilt by the landmark system when the day crosses one)
     seasons: [WINTER.uncoverTo + 1, WINTER.coverFrom],
-    flood: { color: '#FFE6C4', strength: 0.9, axes: true },
+    // `pool`: what the same lamps leave on the grass and the hedge round each pedestal (landmark/pools.js)
+    flood: { color: '#FFE6C4', strength: 0.9, axes: true, pool: { radius: 3, intensity: 5 } },
     studio: { detail: sculpted.length ? [0, 2.35, 0, 1.32, YAW[grp.ids[0]], 0] : [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
   };
   return {
@@ -702,6 +718,7 @@ export function statueModel(key, far) {
         const from = g.nv;
         position(g, m, i, winter, env, far);
         ownLight(g, from, r.x - cx, r.z - cz);
+        footLight(g, from);
         g.pop();
       }
       return g;

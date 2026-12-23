@@ -50,16 +50,16 @@ function inscription(g, k, side, lines) {
 /** The granite: calm planes, the hollows and the foot a little darker. */
 function stone(g, k) {
   const C = thunderStone();
-  // param 1: a sculpted stone, modelled by the floodlights at night (material.js)
-  g.mat(k.mat(k.KIND.stone, '#A79D95', { param: 1 })).flood(0.42);
+  // param 2: a boulder of coarse grain, modelled by the floodlights at night (material.js)
+  g.mat(k.mat(k.KIND.stone, '#ADA59E', { param: 2 })).flood(0.42);
   const v0 = g.nv;
-  const cell = g.near ? 0.15 : g.mid ? 0.42 : 1.1;
-  C.emit(g, { cell, eps: cell * 0.62, ao: g.near ? 0.9 : 1.2, finish: false, paint: g.far ? null : (p, n, cav) => g.ao(1 - 0.55 * cav * cav - 0.12 * Math.max(0, 0.6 - p[1])) });
+  const cell = g.near ? 0.135 : g.mid ? 0.42 : 1.1;
+  C.emit(g, { cell, eps: g.near ? cell * 0.34 : cell * 0.62, ao: g.near ? 0.9 : 1.2, finish: false, paint: g.far ? null : (p, n, cav) => g.ao(1 - 0.55 * cav * cav - 0.12 * Math.max(0, 0.6 - p[1])) });
   // the granite is never one grey: large weathered patches, rain runs down the flanks, a coarse grain, dirt in the hollows
   if (!g.far) for (let i = v0; i < g.nv; i++) {
     const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2], c = i * 4;
     const patch = noise3(x * 0.8 + 3, y * 0.8, z * 0.7) - 0.5, grain = noise3(x * 4.1, y * 4.1 + 7, z * 4.1) - 0.5, run = smooth(0.56, 0.8, noise3(z * 1.7 + x, y * 0.22, x * 1.7 + 11));
-    const m = (1 + 0.2 * patch + (g.near ? 0.15 : 0.06) * grain - 0.13 * run) * (0.7 + (0.3 * g.col[c + 3]) / 255);
+    const m = (1 + 0.09 * patch + (g.near ? 0.09 : 0.04) * grain - 0.07 * run) * (0.62 + (0.38 * g.col[c + 3]) / 255);
     g.col[c] *= m * (1 + 0.05 * patch);
     g.col[c + 1] *= m;
     g.col[c + 2] *= m * (1 - 0.05 * patch);
@@ -99,7 +99,7 @@ export function build(k, env) {
     inscription(g, k, -1, [['ПЕТРУ', 'ПЕРЬВОМУ', 0.23, -1.1, 0.96, 0.94], ['ЕКАТЕРИНА', 'ВТОРАЯ', 0.23, -1.4, 1.76, 0.82], ['', 'ЛѢТА 1782·', 0.25, -0.75, 0, 1.36]]);
   }
   if (env.rockOnly) return g;
-  g.mat(k.mat(k.KIND.patina, '#5A605A')).flood(0.6); // dark bronze, greener in the folds
+  g.mat(k.mat(k.KIND.patina, '#5A605A')).flood(0.8); // dark bronze, greener in the folds
   const y = topAt(GROUP) - 0.02;
   g.push().at(0, y, GROUP);
   falconet(g, { ground: (z) => topAt(z + GROUP) - 0.02 - y });

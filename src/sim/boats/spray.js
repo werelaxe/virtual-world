@@ -126,13 +126,15 @@ export class Spray {
         out = 0.8 + this._r() * 1.8 * k;
         size = 0.22 + this._r() * 0.35;
       }
+      // (all along the way it made since the last frame)
+      along -= this._r() * b.v * dt;
       const drag = b.v * (foils ? 0.3 : 0.4);
       this._drop(b.x + b.hx * along + rx * side * s, -2.55, b.z + b.hz * along + rz * side * s, b.hx * drag + rx * out * s, up, b.hz * drag + rz * out * s, size, (foils ? 0.7 : 0.55) + this._r() * (0.7 + 0.5 * lift), thick);
     }
   }
 
-  /** @param {number} dt @param {number} height pixels of the view */
-  update(dt, height) {
+  /** The drops fly on. */
+  fly(dt) {
     let n = 0;
     const { p, v, a, life } = this;
     for (let i = 0; i < MAX; i++) {
@@ -147,8 +149,13 @@ export class Spray {
       n++;
     }
     this.alive = n;
-    this.mesh.visible = n > 0;
-    if (!n) return;
+  }
+
+  /** @param {number} dt @param {number} height pixels of the view */
+  update(dt, height) {
+    this.fly(dt);
+    this.mesh.visible = this.alive > 0;
+    if (!this.alive) return;
     const env = this.ctx.env;
     const day = 1 - (env.night || 0);
     this.light.value.set(0.05 + 0.78 * day, 0.06 + 0.8 * day, 0.08 + 0.83 * day);

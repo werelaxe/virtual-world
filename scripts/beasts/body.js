@@ -235,7 +235,7 @@ function tail(C, S, o) {
 
 /**
  * Press the body. `o` as `drawBody` of cat.js: `lean`, `brawn`, `pawF`, `pawH`, `tail: false`, `tuft: false`,
- * `forelegs: false`, `orb: false`, `seed`.
+ * `forelegs: false`, `orb: false`, `seed`; `hollow(C, S)` works on the body before the paws are pressed on.
  */
 export function pressBody(C, S, o = {}) {
   trunk(C, S, o);
@@ -244,6 +244,8 @@ export function pressBody(C, S, o = {}) {
     hindleg(C, S, s, o);
   }
   if (o.tail !== false) tail(C, S, o);
+  // what is cut out of the body and the legs before the paws are laid on the ground (`o.hollow`)
+  if (o.hollow) o.hollow(C, S);
   // the ball first, then the paw on it: the toes lie over its curve
   if (S.ball && o.orb !== false) C.ell(S.ball.c, S.ball.r, { k: 0.002 * S.u });
   for (const s of [-1, 1]) {

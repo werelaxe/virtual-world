@@ -425,10 +425,11 @@ export class Dogs {
       const hxw = H.x[i] + c * bx + s * bz;
       const hzw = H.z[i] - s * bx + c * bz;
       const hyw = y + 0.9 * kH;
-      const fwd = sitting ? 0.1 : -DOG.collarZ;
+      // (to the ring at the nape: aimed at the middle of the neck it went into the shoulders on its way)
+      const fwd = sitting ? 0.04 : -DOG.collarZ - 0.065;
       const cx = x + Math.sin(this.yaw[k]) * fwd * sc;
       const cz = z - Math.cos(this.yaw[k]) * fwd * sc;
-      const cy = y + (sitting ? 0.66 : DOG.collarY - 0.28 * this.pose[k]) * sc;
+      const cy = y + (sitting ? 0.685 : DOG.collarY + 0.075 - 0.28 * this.pose[k]) * sc;
       const ex = cx - hxw;
       const ez = cz - hzw;
       const eh = Math.hypot(ex, ez);
@@ -436,7 +437,7 @@ export class Dogs {
       if (dist < 0.05) continue;
       // a slack lead sags
       const slack = Math.max(0, Math.min(1, (this.len[k] - dist) / this.len[k]));
-      _lead.scale = 1 + 2.2 * slack;
+      _lead.scale = 1 + 1.3 * slack;
       _lead.stretch = dist / _lead.scale;
       _lead.pitch = Math.atan2(cy - hyw, eh);
       _lead.tint = this.leadTint[k];

@@ -60,6 +60,8 @@
  *   the pieces of a model stand on the ground, for other systems: `ctx.world.landmarks.anchors(kind)` in world
  *   metres, event `landmarks:anchors` once they are known (the trellis walls of the Summer Garden make a niche
  *   round every 'statue').
+ * - Pools: with `meta.flood.pool` the floodlights of the pieces at `meta.anchors` light the ground round them too
+ *   (landmark/pools.js: one point source of the lamp light each, while the model is on screen after dark).
  * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
  *   on a neutral ground under the real sky; `ctx.world.landmarks.studio` takes the pictures.
  */
@@ -86,6 +88,7 @@ import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
 import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
 import { SculptStore } from './landmark/sculptFiles.js';
+import { FloodPools } from './landmark/pools.js';
 
 const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
@@ -523,6 +526,8 @@ class Landmarks {
     this.day = ctx.env ? ctx.env.dayOfYear : undefined;
     /** @type {Model[]} */
     this.seasonal = [];
+    /** The light of the statues' floodlights on the ground (`meta.flood.pool`). */
+    this.pools = new FloodPools();
     /** Pixels of a metre at one metre against the reference screen (`REF_K`). */
     this.density = 1;
     /** The files of the sculpted statues; the engine is busy while one is on its way (screenshots wait). */
@@ -1053,6 +1058,7 @@ class Landmarks {
       const shown = m.shown && m.levels[m.shown];
       if (shown && shown.atlas) shown.atlas.update(hours);
     }
+    if (!this.studioId) this.pools.update(ctx.world.lampLight, this.models, this.mats.flood);
     // screenshots wait for fades to end
     if (fading && this.fadeToken === null) this.fadeToken = ctx.engine.busy.begin('landmark fade');
     else if (!fading && this.fadeToken !== null) {
@@ -1242,6 +1248,7 @@ class Landmarks {
       for (const lod of LODS) if (m.pending[lod]) m.pending[lod].dispose(this.mats);
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
+    this.pools.dispose();
     this.store.dispose();
     this.root.removeFromParent();
     this.mats.dispose();

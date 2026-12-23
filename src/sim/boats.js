@@ -888,6 +888,8 @@ const api = {
       S.q.pz = S.riding.z;
     }
     S.sim.update(dt, S.q);
+    for (const b of S.sim.boats) S.spray.emit(dt, b, S.q.px, S.q.pz);
+    S.spray.fly(dt);
   },
   /**
    * The boats within `r` metres of a point.

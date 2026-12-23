@@ -441,6 +441,9 @@ rider stay the choice for a chariot team or a small group; use this folder for a
   an ornament on it, `reliefOn` a framed bronze relief that follows the wall, `armsTrophy`, `crownedShield`, `acanthus`, `festoon`.
   `relief-scene.js`: `sceneTools(...)` figures, horses, ships, waves and clouds in low relief for a scene of your own.
 - `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
+- Plain stone with `param: 2` is a boulder of coarse granite (crystals readable from across a square); rock is hewn with
+  `hewn()` in `thunder-stone.js`: flat triangles with sharp edges, because smooth noise turns granite into dough.
+- Floodlight on bronze: a weight of 0.5–0.7. Above 1 it is an aimed spot (section 5): a statue at eye level burns pale green.
 
 **Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
 `griffin` and `eagle` (see *The beasts* above),

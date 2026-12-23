@@ -438,7 +438,7 @@ export class BoatSim {
       v: 0, vt: 0, room: 0, next: rng.next() * LOOK, x: 0, y: -2.6, z: 0, hx: 1, hz: 0, yaw: 0, pitch: 0, roll: 0, lift: 0, turn: 0,
       mode: MODE.RUN, call: null, slide: 0, timer: 0, wait: 0, over: 0,
       // slow boats keep right of the lane, fast ones left (rivers only)
-      side: clamp((TYPES.launch.speed[2] - t.speed[2]) * 0.12 + rng.range(-0.55, 0.55), -1, 1),
+      side: t.foils ? 0 : clamp((TYPES.launch.speed[2] - t.speed[2]) * 0.12 + rng.range(-0.55, 0.55), -1, 1),
       pace: rng.range(0.9, 1.06),
       passes: [], asked: null, link: null, station: null, convoy: null,
       hull: new Float32Array(2 * count), count,
@@ -846,6 +846,12 @@ export class BoatSim {
     b.way += go;
     if (go > 0) {
       b.s = L.wrap(b.s + go);
+      if (b.t.foils && !b.link) {
+        // the ways to and from the pier join the middle of the river: it draws over to its own side after the one
+        // and back in good time before the other
+        const want = b.joint && L.delta(b.s, b.joint.s) < 480 ? 0 : RIGHT;
+        b.side += clamp(want - b.side, -0.02 * dt, 0.02 * dt);
+      }
       this._pose(b);
     }
     if (b.back && L.delta(b.back.at, b.s) > 60) b.back = null;
@@ -1694,7 +1700,7 @@ export class BoatSim {
         const d = Math.hypot(x - q.px, z - q.pz);
         if (d < q.radius * 0.8 && !this._hidden(x, z, q, d)) break;
         if (d > q.radius * 1.4) continue;
-        const b = this._place(t, this.pierIn.from, L, s, q, { extra: true, inbound: true, side: 0 });
+        const b = this._place(t, this.pierIn.from, L, s, q, { extra: true, inbound: true, side: RIGHT });
         if (b) {
           this._meteorIn = T.index;
           b.joint = { s: this.pierIn.at, lane: this.pierIn.lane, at: 0, link: { pier: true } };
@@ -1791,6 +1797,9 @@ const _wake = { width: 0, speed: 0, strength: 0 };
  * 192 m each way and holds 600 puffs, and puffs of boats beyond it would only push out those in view.
  */
 const WAKE_REACH = 230;
+
+/** Where a hydrofoil keeps in the river, a part of the room to the right of the middle. */
+const RIGHT = 0.92;
 
 /** Braking a boat plans with, m/s2: a big ship begins early. */
 function brake(t) {

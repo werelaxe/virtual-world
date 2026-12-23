@@ -13,7 +13,7 @@ import { ruff, shoulders, griffinGold, GLOBE } from './griffin.js';
 import { monopod } from './quay.js';
 import { guardianDress, cub } from './guardian.js';
 import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
-import { empireDress, empireGold, pharaohDress } from './sphinx.js';
+import { empireDress, empireGold, pharaohDress, pharaohHaunch } from './sphinx.js';
 
 /** Triangles of the levels: the whole beast, and its head and mane within that. */
 const LEVELS = { near: 44000, lite: 17000, mid: 3400, far: 300 };
@@ -111,8 +111,8 @@ export const EGYPTIAN_BRIDGE = {
 export const PHARAOH = {
   unit: 4.9 / 1.87, pose: 'lie', seat: 'pharaoh', headAt: [0.713, 0.314], headSize: 0.145 / 0.175, headTall: 0.72, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, brawn: 1.0, lean: 0, tail: 1, tuft: false,
   human: { bold: 1.9, lips: 1.15, mouth: 0.9, noseWide: 1.02, noseLong: 1.12, noseOut: 0.72, eyeLong: 1.36, eyeHigh: 1.12, lidLow: 0.55, ballTall: 1.15, slant: 0.03, cheeks: 1.0, jaw: 0.88, smile: 1, ears: 1.24, earTall: 1.14, earUp: 0.0, earOut: 0.45, earFront: 0.28, brow: 0.6, browIn: 0.1, browUp: 0.1, cosmetic: 0.7 },
-  pawF: { cut: 'egypt', high: 0.85, size: 1.0 }, pawH: { cut: 'egypt', high: 0.8 },
-  dress: pharaohDress,
+  pawF: { cut: 'egypt', high: 0.85, size: 1.0 }, pawH: { cut: 'egypt', high: 0.98 },
+  hollow: pharaohHaunch, dress: pharaohDress,
 };
 
 export const RECIPES = {
