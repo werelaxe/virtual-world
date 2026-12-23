@@ -38,7 +38,7 @@
  *   `meta.midTo`: near and mid end there, metres to its centre on a screen of 1080 lines with a field of view of 70°
  *   (further on a finer screen: what counts is the size of its triangles in pixels; past a few to the pixel a marble
  *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`. A model that names no `midTo` ends
- *   its mid level at 60 of its heights: a garden statue a kilometre away is not worth thousands of triangles.
+ *   its mid level at 50 of its heights: a garden statue a kilometre away is not worth thousands of triangles.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -167,8 +167,8 @@ const RETRY_S = [5, 300];
 /** The screen `meta.nearTo` and `meta.midTo` are given for: pixels of a metre at one metre (1080 lines, 70°), and its `landmarks.minSize`. */
 const REF_K = 540 / Math.tan((35 * Math.PI) / 180);
 const REF_MIN_SIZE = 38;
-/** A model that names no `midTo` is a silhouette (far) from this many of its heights on: some 13 pixels tall on that screen. */
-const MID_HEIGHTS = 60;
+/** A model that names no `midTo` is a silhouette (far) from this many of its heights on: some 15 pixels tall on that screen. */
+const MID_HEIGHTS = 50;
 /** A level shown by `nearTo` / `midTo` stays until this much further out. */
 const RANGE_KEEP = 1.12;
 

@@ -148,7 +148,7 @@ describe('landmarks system', () => {
     expect(api.get('admiralty').inView).toBe(false);
     expect(api.get('admiralty').shown).toBe('mid');
     expect(api.get('kazan-colonnade-west').shown).toBe('mid');
-    // a low model a kilometre away is a silhouette, not thousands of triangles (60 of its heights: Model.midTo)
+    // a low model a kilometre away is a silhouette, not thousands of triangles (50 of its heights: Model.midTo)
     const low = api.get('summer-garden-statues-h');
     expect(low.distance).toBeGreaterThan(low.midTo);
     expect(low.shown).toBe('far');
