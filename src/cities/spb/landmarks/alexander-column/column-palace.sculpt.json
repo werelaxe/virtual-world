@@ -1,0 +1,80 @@
+{
+  "name": "column-palace",
+  "title": "Александровская колонна, рельеф «Висла и Неман»",
+  "source": "scripts/palace-column/panels/palace.js (node scripts/palace-column/bake.mjs palace)",
+  "height": 3.1,
+  "floor": 0,
+  "bounce": 0.3,
+  "regions": [
+    {
+      "name": "head-a",
+      "box": [
+        -1.7,
+        2.45,
+        -0.1,
+        -1.28,
+        2.9,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-b",
+      "box": [
+        1.28,
+        2.45,
+        -0.1,
+        1.7,
+        2.9,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-c",
+      "box": [
+        -2.4,
+        1.2,
+        -0.1,
+        -1.85,
+        1.66,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-d",
+      "box": [
+        1.85,
+        1.2,
+        -0.1,
+        2.4,
+        1.66,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    }
+  ],
+  "levels": {
+    "near": 57000,
+    "lite": 24000,
+    "mid": 3000,
+    "far": 80
+  }
+}

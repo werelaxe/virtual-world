@@ -7,7 +7,8 @@
  * - street artists with easels, their boards of portraits and views, a sitter now and then;
  * - souvenir stalls with a vendor behind and people looking;
  * - queues at the museum doors and the doughnut cafe;
- * - wedding parties on Fridays and Saturdays: the couple, the photographer, the guests;
+ * - wedding parties on Fridays and Saturdays: the couple, the photographer, the guests; every few minutes a couple
+ *   lets a pair of white doves go (their cars are the traffic's: traffic/parked.js);
  * - fishermen at the parapets of the Neva (many in the smelt run of April and May);
  * - people sitting on the steps of the colonnade, of the descents to the water and on the parapet;
  * - cafe terraces: tables, chairs and parasols from May to October, people at the tables on dry warm days;
@@ -27,9 +28,10 @@ import { hashFloat } from '../../core/rng.js';
 import { PLACE, BLOCK } from './places.js';
 import { ROLE } from './roles.js';
 import { GEAR, VARIANT, TERRACE_SPAN } from './gear.js';
-import { lowSeat, hipDrop } from './rig.js';
-import { LAYOUT, STRIDE, KIND } from './look.js';
-import { ZONE, whiteNights } from './demand.js';
+import { lowSeat, hipDrop, ACT } from './rig.js';
+import { DOVE_EVERY, DOVE_TAKE, DOVE_GO, DOVE_FLY, doveHands, doveAt, doveFlight } from './doves.js';
+import { LAYOUT, STRIDE, KIND, ARM } from './look.js';
+import { ZONE, weddingSeason, whiteNights } from './demand.js';
 import { sitesOf } from './sites.js';
 import { createWalkStep } from '../nav/walk.js';
 import { DRAW_SPANS, DRAW_TIMES, SEASON, drawClosed } from '../../world/bridges/schedule.js';
@@ -140,6 +142,10 @@ export class Scenes {
     this.cache = new Map();
     /** When a layout that needs the built ground was last looked for in vain (crowd seconds). */
     this._none = new Map();
+    /** The wedding parties in sight of the crowd: the couple's spots and where their doves are in their minutes. */
+    this._couples = [];
+    this._coupleN = 0;
+    this._dove = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1, up: 0, fwd: 0 };
     /** How far the things are drawn, metres, and the share of the scenes' people (settings). */
     this.distance = 160;
     this.share = 1;
@@ -373,6 +379,7 @@ export class Scenes {
     this._acts.length = 0;
     this._lines.length = 0;
     this._parAt.length = 0;
+    this._coupleN = 0;
     const k = this.counts;
     for (const q in k) k[q] = 0;
     if (!c.places || this.share <= 0) {
@@ -400,7 +407,7 @@ export class Scenes {
     scene('art', this._art, 40);
     scene('stalls', this._stalls, 70);
     scene('wedding', this._weddings, 60);
-    scene('queue', this._queues, 110);
+    scene('queue', this._queues, 130);
     scene('steps', this._steps, 100);
     scene('fish', this._fishers, 30);
     scene('terrace', this._terraces, 90);
@@ -715,6 +722,9 @@ export class Scenes {
         item(GEAR.EASEL, ex, ez, ayaw + Math.PI, VARIANT.EASEL_WORK),
         item(GEAR.SMALL, ax, az, ayaw, VARIANT.SMALL_STOOL, pick(STOOL, u)),
       ];
+      // (other pictures on every board: goods.js)
+      items[0].phase = hashFloat('art-g', s.id, q);
+      items[1].phase = hashFloat('art-w', s.id, q);
       // the sitter's stool before the artist, towards the public
       const mx = ax + fx * 1.5 + tx * 0.5;
       const mz = az + fz * 1.5 + tz * 0.5;
@@ -785,6 +795,7 @@ export class Scenes {
       const u = hashFloat('stall-u', s.id, q);
       const v = hashFloat('stall-v', s.id, q);
       const it = item(GEAR.STALL, px, pz, yaw + (u - 0.5) * 0.12, v < 0.6 ? VARIANT.STALL_TABLE : VARIANT.STALL_TENT, pick(STALL_A, u), pick(STALL_B, v));
+      it.phase = hashFloat('stall-g', s.id, q); // (other goods on every stall: goods.js)
       out.push({ item: it, tx, tz, fx, fz, yaw, vx: px - fx * 0.9 + tx * (v - 0.5) * 0.8, vz: pz - fz * 0.9 + tz * (v - 0.5) * 0.8 });
     }
     return out.length ? out : null;
@@ -1034,21 +1045,36 @@ export class Scenes {
     const W = c.weather;
     const fig = c.demand.figures;
     const h = c.hour;
-    const run = (id, x, z, dx, dz, n01, hours, shut, door) => {
+    const run = (id, x, z, dx, dz, n01, hours, shut, door, most = 110) => {
       if (h < hours[0] || h >= hours[1] || c.demand.weekday === shut) return;
       const lay = this._layout(`queue:${id}`, x, z, () => this._queueLayout(id, x, z, dx, dz, Math.min(110, n01[1])), 60);
       if (!lay) return;
       const peak = Math.min(1, (h - hours[0]) / 1, 0.2 + (hours[1] - h) / 2);
       const wet = W.rain > 0.5 ? 0.6 : 1;
-      const n = Math.min(lay.length / 3, Math.round(lerp(n01[0], n01[1], fig * 0.5 * (c.demand.weekend ? 1.3 : 1)) * peak * wet * this._dens * 0.6));
+      const n = Math.min(most, lay.length / 3, Math.round(lerp(n01[0], n01[1], fig * 0.5 * (c.demand.weekend ? 1.3 : 1)) * peak * wet * this._dens * 0.6));
       for (let m = 0; m < n; m++) this._spot(`queue:${id}:${m}:${c.day}`, ROLE.QUEUER, lay[m * 3], lay[m * 3 + 1], lay[m * 3 + 2], { life: 1e9 });
       this._lines.push({ id, key: `queue:${id}:`, day: c.day, n, dx, dz, door });
     };
+    // two long queues in one view share the people (the Hermitage's, at the gates and in the Great Courtyard): the
+    // nearer one the most
+    let first = null;
+    let best = Infinity;
+    let lines = 0;
+    for (const s of this.sites.queues) {
+      if (!this._near(s.at[0], -s.at[1], 60)) continue;
+      lines++;
+      const d = hyp(s.at[0] - c.cx, -s.at[1] - c.cz);
+      if (d < best) {
+        best = d;
+        first = s;
+      }
+    }
+    const all = this._budget;
     for (const s of this.sites.queues) {
       const x = s.at[0];
       const z = -s.at[1];
       if (!this._near(x, z, 60)) continue;
-      run(s.id, x, z, s.dir[0], -s.dir[1], s.n, s.hours, s.shut);
+      run(s.id, x, z, s.dir[0], -s.dir[1], s.n, s.hours, s.shut, null, lines < 2 ? 110 : Math.floor(all * (s === first ? 0.62 : 0.38)));
     }
     for (const s of this.sites.queueNames) {
       if (!this._near(s.near[0], -s.near[1], s.within)) continue;
@@ -1258,13 +1284,11 @@ export class Scenes {
     const c = this.c;
     const W = c.weather;
     const h = c.hour;
-    const wd = c.demand.weekday;
-    if ((wd !== 4 && wd !== 5) || h < 12 || h >= 18 || W.rain > 0.3 || W.snow > 0.2) return;
-    const fig = c.demand.figures;
-    if (fig < 0.45) return;
+    const season = weddingSeason(c.day, h, W);
+    if (season < 0) return;
     const sl = Math.floor(this._min / 30);
     for (const s of this.sites.weddings) {
-      const parties = Math.round(lerp(s.parties[0], s.parties[1], (fig - 0.45) / 0.55) * (h < 13 || h >= 17 ? 0.6 : 1));
+      const parties = Math.round(lerp(s.parties[0], s.parties[1], season) * (h < 13 || h >= 17 ? 0.6 : 1));
       // the spots taken in this half hour: the first `parties` of a shuffle
       for (let q = 0; q < s.spots.length; q++) {
         let rank = 0;
@@ -1281,10 +1305,115 @@ export class Scenes {
         const fl = hashFloat('wed-fl', key);
         this._spot(`${key}:b`, ROLE.BRIDE, lay.bx, lay.bz, lay.yaw + 0.12, { hold: true, kind: KIND.RESIDENT, gear: [held(GEAR.SMALL, VARIANT.SMALL_BOUQUET, pick(FLOWERS, fl), pick(FLOWERS, 1 - fl), 0.0, 1.1, 0.22)] });
         this._spot(`${key}:g`, ROLE.GROOM, lay.gx, lay.gz, lay.yaw - 0.12, { hold: true, kind: KIND.RESIDENT });
+        this._couple(key, lay, c.fixed.get(`${key}:b`), c.fixed.get(`${key}:g`));
         this._spot(`${key}:p`, ROLE.PHOTOGRAPHER, lay.px, lay.pz, lay.yaw + Math.PI, { hold: true, kind: KIND.RESIDENT });
         const n = Math.min(lay.guests.length / 3, Math.round((4 + 6 * hashFloat('wed-n', key)) * Math.min(1, this._dens)));
         for (let m = 0; m < n; m++) this._spot(`${key}:${m}`, ROLE.GUEST, lay.guests[m * 3], lay.guests[m * 3 + 1], lay.guests[m * 3 + 2], { hold: true, kind: KIND.RESIDENT });
       }
+    }
+  }
+
+  /** A couple that lets doves go now and then (`_doves`). */
+  _couple(key, lay, b, g) {
+    if (!b || !g) return;
+    let o = this._couples[this._coupleN];
+    if (!o) o = this._couples[this._coupleN] = { key: '', x: 0, z: 0, yaw: 0, off: 0, b: null, g: null, flown: -1 };
+    this._coupleN++;
+    if (o.key !== key) {
+      o.key = key;
+      o.off = hashFloat('wed-dove', key) * DOVE_EVERY;
+      o.flown = -1;
+    }
+    o.x = lay.bx;
+    o.z = lay.bz;
+    o.yaw = lay.yaw;
+    o.b = b;
+    o.g = g;
+  }
+
+  /** The hands of the couples with their doves, and the birds: every frame. @returns {number} birds drawn */
+  _doves(G, max) {
+    const c = this.c;
+    const o = this._o;
+    const D = this._dove;
+    let drawn = 0;
+    for (let k = 0; k < this._coupleN; k++) {
+      const w = this._couples[k];
+      const at = c._time + w.off;
+      const turn = Math.floor(at / DOVE_EVERY);
+      const t = at - turn * DOVE_EVERY;
+      const step = c.weather.rain > 0.1 || c.weather.snow > 0.1 ? -1 : doveHands(t);
+      if (t < DOVE_GO) w.flown = -1;
+      for (let m = 0; m < 2; m++) {
+        const f = m ? w.g : w.b;
+        const i = f.agent;
+        if (i < 0 || c.fixedId[i] !== f.id) continue;
+        // (their own pose again: the bouquet in the bride's hands, the groom's arms down: roles.js)
+        const own = m ? 0 : ACT.BOUQUET;
+        f.bird = step >= 0;
+        if (step < 0) {
+          if (c.act[i] >= ACT.DOVE) {
+            c.act[i] = own;
+            c.arms[i] = m ? ARM.HANG + 16 * ARM.HOLD : ARM.HOLD + 16 * ARM.ACT;
+          }
+          continue;
+        }
+        c.act[i] = ACT.DOVE + step;
+        c.arms[i] = ARM.ACT + 16 * ARM.ACT;
+        const kH = c.rec[i * STRIDE + L.H] / 1.75;
+        const s = t - DOVE_GO;
+        const x = c.x[i];
+        const z = c.z[i];
+        const ex = x - c.camX;
+        const ez = z - c.camZ;
+        if (ex * ex + ez * ez > max * max) continue;
+        doveAt(s < 0 ? step : 999, D);
+        const yaw = c.yaw[i];
+        const hx = x - Math.sin(yaw) * D.fwd * kH;
+        const hz = z - Math.cos(yaw) * D.fwd * kH;
+        const hy = c.y[i] + D.up * kH;
+        o.scale = 1;
+        o.tint = o.tint2 = 0xffffff;
+        o.fade = 1;
+        o.spin = o.pose = o.drop = 0;
+        o.stretch = 1;
+        o.phase = hashFloat('dove-w', w.key, m);
+        if (s < 0) {
+          // in the hands: a little to the side of the camera
+          o.aux = VARIANT.SMALL_DOVE;
+          o.roll = o.pitch = 0;
+          o.fade = Math.min(1, t / DOVE_TAKE + 0.01);
+          G.put(GEAR.SMALL, hx, hy, hz, yaw + (m ? -0.9 : 0.9), o);
+          drawn++;
+        } else if (s < DOVE_FLY) {
+          doveFlight(s, m ? -1 : 1, -yaw + (m ? 0.3 : -0.3), D);
+          o.aux = VARIANT.SMALL_DOVE_FLY;
+          o.roll = D.roll;
+          o.pitch = D.pitch;
+          o.fade = D.scale;
+          G.put(GEAR.SMALL, hx + D.x, hy + D.y, hz + D.z, D.yaw, o);
+          drawn++;
+          if (!m && w.flown !== turn) {
+            w.flown = turn;
+            if (s < 0.5) this._clap(hx, hy, hz);
+          }
+        }
+      }
+    }
+    return drawn;
+  }
+
+  /** The clap of the wings of the doves let go, near by. */
+  _clap(x, y, z) {
+    const c = this.c;
+    const A = c.ctx && c.ctx.audio;
+    const dx = x - c.px;
+    const dz = z - c.pz;
+    if (dx * dx + dz * dz > 60 * 60 || !A || typeof A.has !== 'function' || typeof A.playAt !== 'function') return;
+    try {
+      if (A.has('pigeon.flap')) A.playAt('pigeon.flap', { x, y, z }, { gain: 0.35 });
+    } catch (err) {
+      /* the audio system went away */
     }
   }
 
@@ -1957,7 +2086,8 @@ export class Scenes {
   static watchShare(hour, t0, day) {
     // the night belongs to the evening before
     const eve = hour < 12 ? day - 1 : day;
-    if (eve < SEASON[0] || eve > SEASON[1]) return 0;
+    // (the season is counted by the calendar day of the opening, after midnight)
+    if (eve + 1 < SEASON[0] || eve + 1 > SEASON[1]) return 0;
     const season = whiteNights(eve) ? 1 : (eve >= 121 && eve < 145) || (eve >= 213 && eve <= 273) ? 0.3 : (eve >= 274 && eve <= 304) || (eve > 198 && eve < 213) ? (eve > 198 && eve < 213 ? 0.6 : 0.05) : 0.04;
     const h = hour < 12 ? hour : hour - 24;
     const d = h - t0;
@@ -2023,7 +2153,7 @@ export class Scenes {
             let dy = look - yaw;
             dy = dy - Math.round(dy / 6.2832) * 6.2832;
             look = yaw + Math.max(-1.1, Math.min(1.1, dy)) + (hashFloat('watch-y', id, m, q) - 0.5) * 0.3;
-            if (!this._spot(`watch:${id}:${m}:${q}:${c.day}`, ROLE.WATCHER, px, pz, look, { life: 1e9 })) {
+            if (!this._spot(`watch:${id}:${m}:${q}:${c.day}`, ROLE.WATCHER, px, pz, look, { life: 1e9, variant: 1 })) {
               if (this._budget <= 0) return;
             }
           }
@@ -2087,6 +2217,7 @@ export class Scenes {
       const fade = d > max - 12 ? (max - d) / 12 : 1;
       for (let g = 0; g < f.gear.length; g++) {
         const h = f.gear[g];
+        if (f.bird && h.aux === VARIANT.SMALL_BOUQUET) continue; // (a guest keeps the flowers while she has the dove)
         const bx = h.right * kH;
         const bz = -h.fwd * kH;
         o.scale = h.fixedScale ? 1 : kH;
@@ -2107,7 +2238,7 @@ export class Scenes {
         drawn++;
       }
     }
-    this.drawn = drawn;
+    this.drawn = drawn + this._doves(G, max);
   }
 
   stats() {

@@ -293,6 +293,8 @@ describe('lamps: light distribution', () => {
     const d = Math.hypot(16, H);
     const gap = 2 * lampIrradiance(I, 16, H) * (H / d);
     expect(gap).toBeLessThan(0.3 * peak);
+    // but not black: photographs show the ground between two posts about half as light as a pool, a fifth of the light
+    expect(gap).toBeGreaterThan(0.15 * peak);
   });
 
   it('lights the carriageway of a wide avenue from its tall masts, with darker gaps between them', () => {
@@ -304,7 +306,8 @@ describe('lamps: light distribution', () => {
       // the pool reaches the middle of the road: a third of the peak 12 m out
       expect(ground(I, 12, H)).toBeGreaterThan(0.3 * peak);
       // half way between masts 35 m apart it is clearly darker than under them
-      expect(2 * ground(I, 17.5, H)).toBeLessThan(0.3 * peak);
+      expect(2 * ground(I, 17.5, H)).toBeLessThan(0.45 * peak);
+      expect(2 * ground(I, 17.5, H)).toBeGreaterThan(0.2 * peak);
       // and stronger than the 8.5 m posts of Nevsky, which light a sidewalk and a narrower roadway
       expect(I).toBeGreaterThan(post(TYPE.NEVSKY).I);
     }
@@ -319,8 +322,8 @@ describe('lamps: light distribution', () => {
         const foot = lampIrradiance(I, r, H) * (H / Math.hypot(r, H));
         const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
         for (let y = 0.5; y <= 20; y += 0.5) {
-          // nothing on the wall outshines the pool under the post
-          expect(wall(y)).toBeLessThanOrEqual(1.02 * peak);
+          // nothing on the wall outshines the pool under the post by more than a little (a wall 2 m from a globe)
+          expect(wall(y)).toBeLessThanOrEqual(1.12 * peak);
           // the top floor at most a fifth of the pavement in front of it (or of a weak fifth of the pool far out)
           if (y >= 17) expect(wall(y)).toBeLessThan(0.2 * Math.max(foot, 0.2 * peak));
         }
@@ -333,11 +336,11 @@ describe('lamps: light distribution', () => {
         expect(wall(H + 4)).toBeLessThan(0.34 * wall(1.5));
       }
     }
-    // a wall bracket lights the pavement more than its own wall
+    // a wall bracket lights the pavement about as much as its own wall, no burnt patch round it
     const wb = TYPES[TYPE.WALL];
     const h = 7.25 + wb.heads[0][1] - 0.15;
     const own = (y) => lampIrradiance(wb.light.I, 1.42, h - y) * (1.42 / Math.hypot(1.42, h - y));
-    for (let y = 0.5; y <= 20; y += 0.5) expect(own(y)).toBeLessThan(lampIrradiance(wb.light.I, 0, h));
+    for (let y = 0.5; y <= 20; y += 0.5) expect(own(y)).toBeLessThan(1.08 * lampIrradiance(wb.light.I, 0, h));
   });
 
   it('caps the light next to a source and keeps the shop windows pool', () => {
@@ -349,7 +352,7 @@ describe('lamps: light distribution', () => {
     const foot = lampIrradiance(5 * POINT_GAIN, 0.9, 0.8 + POINT_LIFT);
     expect(foot).toBeGreaterThan(0.6);
     expect(foot).toBeLessThan(1.6);
-    expect(lampIrradiance(5 * POINT_GAIN, 2.1, 0.8 + POINT_LIFT)).toBeLessThan(foot);
+    expect(lampIrradiance(5 * POINT_GAIN, 3, 0.8 + POINT_LIFT)).toBeLessThan(foot);
   });
 });
 

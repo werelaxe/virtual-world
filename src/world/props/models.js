@@ -38,7 +38,8 @@ export const COL = Object.freeze({
   bronze: '#4A4431',
   bronzeLight: '#6B5F3E',
   gold: '#D4AF37',
-  glass: '#3F4A52',
+  glass: '#8D999D', // toughened glass of a shelter: nearly clear, a pale grey-green film
+  polycarbonate: '#A3ADB0', // its roof sheet
   glassDark: '#2A3138',
   white: '#E8E8E4',
   soil: '#3A2E24',
@@ -919,7 +920,7 @@ function shelter(b, board) {
   // roof frame and the slab (shallow vault)
   b.box(-W / 2 - 0.3, H, zb - 0.1, W / 2 + 0.3, H + 0.08, zb + 0.02);
   b.box(-W / 2 - 0.3, H, zf - 0.04, W / 2 + 0.3, H + 0.08, zf + 0.25);
-  b.mat(COL.glass, 0.2, 0.1).flags(FLAG.GLASS);
+  b.mat(COL.polycarbonate, 0.3, 0).flags(FLAG.GLASS);
   const xs = [-W / 2 - 0.3, W / 2 + 0.3];
   const prof = [
     [zb - 0.1, H + 0.08],

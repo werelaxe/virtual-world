@@ -81,8 +81,17 @@ export function hoof(F, P, s, o = {}) {
 
 /* ------------------------------------------------------------------------------------------------ legs */
 
-/** From the elbow to the hoof. `j`: E elbow, K knee, F fetlock, P coronet; `sd` +1 = left. */
-export function foreleg(j, sd, s, o = {}) {
+/**
+ * How stout a limb is against the size of the horse: every section of it grows about the bones, the joints and the hooves stay.
+ * Klodt's stallions and the horses of the triumphal chariots are heavy, their hind legs most (measured on photographs against the head).
+ */
+export const HEFT = { fore: 1.24, hind: 1.34, quarter: 1.12, hoof: 1.1, shank: 1 };
+/** A horse without `heft` is built as it always was (the riders' monuments are measured each on its own photographs). */
+const LEAN = { fore: 1, hind: 1, quarter: 1, hoof: 1 };
+
+/** From the elbow to the hoof. `j`: E elbow, K knee, F fetlock, P coronet; `sd` +1 = left; `s0` size of the horse, `o.heft.fore` stoutness. */
+export function foreleg(j, sd, s0, o = {}) {
+  const s = s0 * ((o.heft || LEAN).fore ?? 1);
   const fo = bone(j.E, j.K, dorsal(j.E, j.K)), ca = bone(j.K, j.F, dorsal(j.K, j.F)), pa = bone(j.F, j.P, dorsal(j.F, j.P));
   const out = -sd; // the local x of a bone that runs down points to the horse's right
   const L = fo.len;
@@ -141,8 +150,9 @@ function cannonAndFoot(j, ca, pa, out, s, g) {
   return add(cannon, [[fet, 0.02 * s], [pastern, 0.014 * s]]);
 }
 
-/** From the stifle to the coronet. `j`: T stifle, C hock, F fetlock, P coronet. */
-export function hindleg(j, sd, s, o = {}) {
+/** From the stifle to the coronet. `j`: T stifle, C hock, F fetlock, P coronet; `o.heft.hind` stoutness. */
+export function hindleg(j, sd, s0, o = {}) {
+  const s = s0 * ((o.heft || LEAN).hind ?? 1);
   const ga = bone(j.T, j.C, dorsal(j.T, j.C)), ca = bone(j.C, j.F, dorsal(j.C, j.F)), pa = bone(j.F, j.P, dorsal(j.F, j.P));
   const out = -sd, L = ga.len, m = o.muscle ?? 1;
   // the point of the hock stands back along the cannon
@@ -155,6 +165,12 @@ export function hindleg(j, sd, s, o = {}) {
     e(0.3, 0.036, 0.006, [0.03, 0.34, 0.036]),
     e(0.18, 0.014, -0.054, [0.05, 0.36, 0.056]),             // gastrocnemius
     e(0.18, -0.024, -0.044, [0.044, 0.36, 0.056]),
+    ...(o.heft ? [
+      e(0.06, 0.006, -0.02, [0.074, 0.36, 0.084]),            // the full top of the gaskin, one with the thigh
+      e(0.24, 0.03, -0.03, [0.046, 0.4, 0.05]),                // its outer and inner sides: from behind a gaskin is as wide as it is deep
+      e(0.22, -0.026, -0.016, [0.042, 0.4, 0.046]),
+    ] : []),
+    ...(o.heft && o.heft.shank ? [e(0.62, 0.002, -0.022, [0.046, 0.38, 0.066].map((v) => v * o.heft.shank))] : []),   // it stays deep down to the hock: as deep as the youth's calf is wide
   );
   const achilles = cord([[...ga.at(0.3, 0.002 * out * s, -0.07 * s), 0.024 * s], [...ga.at(0.62, 0, -0.068 * s), 0.0125 * s], [...V.lerp(ga.at(0.85, 0, -0.07 * s), PH, 0.4), 0.0125 * s], [...PH, 0.018 * s]], 12);
   const C = (x, y, z) => V.add(j.C, ca.dir([x * out * s, y * s, z * s]));
@@ -169,7 +185,7 @@ export function hindleg(j, sd, s, o = {}) {
   );
   let f = add(gaskin, [
     [achilles, 0.016 * s],
-    [ellipsoid(V.lerp(ga.at(0.62, 0, -0.03 * s), PH, 0.2), [0.011 * s, L * 0.36, 0.034 * s], ga.R), 0.02 * s],   // the web of skin between shin and tendon
+    [ellipsoid(V.lerp(ga.at(0.62, 0, -0.03 * s), PH, 0.2), [(o.heft ? 0.021 : 0.011) * s, L * 0.36, 0.034 * s], ga.R), (o.heft ? 0.024 : 0.02) * s],   // the web of skin between shin and tendon
     [cord([[...ga.at(0.5, 0.012 * out * s, 0.036 * s), 0.013 * s], [...ga.at(0.85, 0.004 * out * s, 0.036 * s), 0.011 * s], [...C(0, 0.0, 0.045), 0.011 * s], [...C(0, 0.08, 0.034), 0.009 * s]]), 0.014 * s],
     [cord([[...ga.at(0.35, 0.05 * out * s, -0.004 * s), 0.013 * s], [...ga.at(0.75, 0.036 * out * s, -0.004 * s), 0.01 * s], [...C(0.036, -0.02, 0.0), 0.012 * s]]), 0.016 * s],
     [cord([[...ga.at(0.2, -0.046 * out * s, 0.012 * s), 0.018 * s], [...ga.at(0.6, -0.034 * out * s, 0.01 * s), 0.02 * s], [...C(-0.034, -0.03, 0.012), 0.018 * s]]), 0.016 * s],  // the bare inner side of the shin bone
@@ -177,7 +193,7 @@ export function hindleg(j, sd, s, o = {}) {
     [cannonAndFoot(j, ca, pa, out, s, 1.08), 0.018 * s],
   ]);
   // the hollow between the shin and the tendon
-  f = carve(f, [1, -1].map((q) => [ellipsoid(ga.at(0.78, 0.042 * q * s, -0.036 * s), [0.016 * s, 0.17 * L, 0.02 * s], ga.R), 0.016 * s]));
+  f = carve(f, [1, -1].map((q) => [ellipsoid(ga.at(0.78, 0.042 * q * s, -0.036 * s), o.heft ? [0.011 * s, 0.16 * L, 0.017 * s] : [0.016 * s, 0.17 * L, 0.02 * s], ga.R), (o.heft ? 0.022 : 0.016) * s]));
   return { ga, ca, pa, PH, field: f };
 }
 
@@ -334,6 +350,8 @@ export function horseHead(o, s0) {
 /**
  * @param {object} o
  * @param {number} o.s size against a real horse of 1.6 m
+ * @param {{fore?: number, hind?: number, quarter?: number, hoof?: number, shank?: number}} [o.heft] stoutness of the limbs, see HEFT (none: lean; `shank`: the lower half of the gaskin filled out)
+ * @param {number} [o.soft] how gently one muscle passes into the next (1 = drawn hard, 1.5 with `heft`)
  * @param {{top: number[], bot: number[], w: number, mid?: number}[]} o.trunk seven sections from the breast to the
  *   buttocks: 0 breast, 1 withers and breastbone, 2 behind the elbow, 3 middle, 4 loins and flank, 5 croup, 6 root of the tail
  * @param {object[]} o.neck five sections from the breast up to the throat, same shape
@@ -354,7 +372,7 @@ export function horse(o) {
     const sd = side === 'L' ? 1 : -1, f = o.fore[side], h = o.hind[side];
     const fore = foreleg(f, sd, s, o), hind = hindleg(h, sd, s, o);
     const th = bone(h.H, h.T, dorsal(h.H, h.T)), Lt = th.len, ox = -sd;
-    const Q = (t, x, z) => th.at(t, x * ox * s, z * s);
+    const Q = (t, x, z) => th.at(t, x * ox * s, z * s), hq = s * ((o.heft || LEAN).quarter ?? 1);
     const hip = T(4.35, 50 * sd, -0.02), seat = T(5.8, 74 * sd, -0.04);
     legs[side] = { fore, hind, th, Q, hip, seat, sd, out: [sd, 0, 0] };
     bulk.push(
@@ -363,16 +381,18 @@ export function horse(o) {
       [cone(V.lerp(breast, f.S, 0.25), V.lerp(f.E, f.K, 0.05), 0.06 * s, 0.05 * s), 0.06 * s],
       [ellipsoid(V.add(V.lerp(f.E, T((o.blade ?? 1.15) + 0.6, 40 * sd), 0.36), [0.012 * sd * s, 0, 0]), [0.085 * s, 0.23 * s, 0.125 * s], M3.alongY(V.sub(T((o.blade ?? 1.15) + 0.6, 40 * sd), f.E), [sd, 0, 0]).map((v, i, m) => [m[2], m[1], -m[0], m[5], m[4], -m[3], m[8], m[7], -m[6]][i])), 0.07 * s],   // the mass of the triceps
       [ellipsoid(fore.fo.at(0.1, 0, 0), [0.066 * s, 0.13 * s, 0.085 * s], fore.fo.R), 0.05 * s],
-      [ellipsoid(Q(0.4, 0.0, 0.03), [0.085 * s, Lt * 0.62, 0.12 * s], th.R), 0.06 * s],
-      [ellipsoid(Q(0.42, -0.012, -0.07), [0.08 * s, Lt * 0.6, 0.12 * s], th.R), 0.06 * s],
-      [cone(V.mad(seat, [0, 0, 1], 0.03 * s), hind.ga.at(0.12, 0, -0.025 * s), 0.1 * s, 0.055 * s), 0.06 * s],
-      [cone(V.lerp(seat, h.T, 0.45), hind.ga.at(0.42, 0, -0.045 * s), 0.1 * s, 0.05 * s), 0.05 * s],                              // the breech down to the shin
+      [ellipsoid(Q(0.4, o.heft ? 0.008 : 0, 0.03), [0.085 * hq, Lt * 0.62, 0.12 * hq], th.R), 0.06 * s],
+      [ellipsoid(Q(0.42, o.heft ? -0.004 : -0.012, -0.07), [(o.heft ? 0.085 : 0.08) * hq, Lt * (o.heft ? 0.62 : 0.6), 0.12 * hq], th.R), 0.06 * s],
+      [cone(V.mad(seat, [0, 0, 1], 0.03 * s), hind.ga.at(0.12, 0, -0.025 * s), 0.1 * hq, (o.heft ? 0.066 : 0.055) * hq), 0.06 * s],
+      [cone(V.lerp(seat, h.T, 0.45), hind.ga.at(0.42, 0, -0.045 * s), 0.1 * hq, (o.heft ? 0.056 : 0.05) * hq), 0.05 * s],                              // the breech down to the shin
+      ...(o.heft ? [[ellipsoid(V.add(V.lerp(seat, hind.ga.at(0.12, 0, -0.025 * s), 0.42), V.mul(th.dir([0, 0, -1]), 0.03 * hq)), [0.088 * hq, 0.17 * hq, 0.092 * hq], th.R), 0.06 * s]] : []),   // the round of the ham
       [sphere(h.T, 0.062 * s), 0.03 * s],
     );
   }
   let base = add(trunk, bulk);
   // ---- muscles
-  const on = (pts, sink, k) => [strap(base, pts, sink), k * s];
+  const soft = o.soft ?? (o.heft ? 1.5 : 1), on = (pts, sink, k) => [strap(base, pts, sink + (1 - sink) * 0.36 * (soft - 1)), k * s * soft];      // `soft`: how gently one muscle passes into the next (1 = drawn hard)
+  const by = (a, b) => (o.heft ? b : a);
   const R = (p, r) => [...p, r * s];
   const mus = [], cuts = [];
   for (const side of ['L', 'R']) {
@@ -398,15 +418,15 @@ export function horse(o) {
     // quarter
     mus.push(
       on([R(T(3.9, 32 * sd), 0.04), R(T(4.6, 34 * sd), 0.095), R(T(5.2, 46 * sd), 0.09), R(O(V.lerp(Q(0.0, 0, 0), T(5.3, 74 * sd), 0.5), 0.12), 0.05)], 0.84, 0.05),     // gluteus
-      on([R(hip, 0.036), R(O(Q(0.25, 0.06, 0.1), 0.12), 0.05), R(O(Q(0.62, 0.05, 0.085), 0.12), 0.05), R(O(Q(0.95, 0.03, 0.03), 0.12), 0.034)], 0.7, 0.036),              // tensor
-      on([R(O(Q(0.0, 0, -0.01), 0.12), 0.05), R(O(Q(0.4, 0, -0.012), 0.12), 0.08), R(O(Q(0.8, 0, -0.02), 0.12), 0.06), R(O(hind.ga.at(0.12, 0, 0.0), 0.12), 0.034)], 0.72, 0.036), // biceps, front part
-      on([R(O(T(5.35, 72 * sd), 0.05), 0.045), R(O(Q(0.42, 0, -0.105), 0.12), 0.07), R(O(Q(0.85, 0, -0.1), 0.12), 0.055), R(O(hind.ga.at(0.2, 0, -0.035 * s), 0.12), 0.032)], 0.7, 0.036), // biceps, rear part
-      on([R(seat, 0.045), R(V.add(Q(0.45, 0.02, -0.3), [0, 0, 0]), 0.064), R(V.add(Q(0.85, 0.01, -0.24), [0, 0, 0]), 0.05), R(hind.ga.at(0.34, 0, -0.14 * s), 0.028)], 0.66, 0.034),   // semitendinosus
+      on([R(hip, 0.036), R(O(Q(0.25, 0.06, 0.1), 0.12), 0.05), R(O(Q(0.62, 0.05, 0.085), 0.12), 0.05), R(O(Q(0.95, 0.03, 0.03), 0.12), 0.034)], by(0.7, 0.9), by(0.036, 0.05)),              // tensor
+      on([R(O(Q(0.0, 0, -0.01), 0.12), 0.05), R(O(Q(0.4, 0, -0.012), 0.12), 0.08), R(O(Q(0.8, 0, -0.02), 0.12), 0.06), R(O(hind.ga.at(0.12, 0, 0.0), 0.12), 0.034)], by(0.72, 0.93), by(0.036, 0.05)), // biceps, front part
+      on([R(O(T(5.35, 72 * sd), 0.05), 0.045), R(O(Q(0.42, 0, -0.105), 0.12), 0.07), R(O(Q(0.85, 0, -0.1), 0.12), 0.055), R(O(hind.ga.at(0.2, 0, -0.035 * s), 0.12), 0.032)], by(0.7, 0.88), by(0.036, 0.05)), // biceps, rear part
+      on([R(seat, 0.045), R(V.add(Q(0.45, 0.02, -0.3), [0, 0, 0]), 0.064), R(V.add(Q(0.85, 0.01, -0.24), [0, 0, 0]), 0.05), R(hind.ga.at(0.34, 0, -0.14 * s), 0.028)], by(0.66, 0.78), by(0.034, 0.05)),   // semitendinosus
     );
     // neck
     mus.push(
-      on([R(N(2.75, 88 * sd), 0.024), R(N(2.1, 96 * sd), 0.042), R(N(1.4, 104 * sd), 0.062), R(O(V.mad(f.S, [0, 1, 0], 0.03 * s), 0.12), 0.05)], 0.76, 0.036),       // brachiocephalic
-      on([R(N(2.5, 136 * sd), 0.018), R(N(1.9, 142 * sd), 0.03), R(N(1.2, 148 * sd), 0.04), R(V.add(V.lerp(breast, f.S, 0.36), [0, 0.08 * s, 0.1 * s]), 0.036)], 0.72, 0.03),   // sternocephalic
+      on([R(N(2.75, 88 * sd), 0.024), R(N(2.1, 96 * sd), 0.042), R(N(1.4, 104 * sd), 0.062), R(O(V.mad(f.S, [0, 1, 0], 0.03 * s), 0.12), 0.05)], by(0.76, 0.86), by(0.036, 0.04)),       // brachiocephalic
+      on([R(N(2.5, 136 * sd), 0.018), R(N(1.9, 142 * sd), 0.03), R(N(1.2, 148 * sd), 0.04), R(V.add(V.lerp(breast, f.S, 0.36), [0, 0.08 * s, 0.1 * s]), 0.036)], by(0.72, 0.82), by(0.03, 0.036)),   // sternocephalic
       on([R(N(3.3, 40 * sd), 0.03), R(N(2.2, 46 * sd), 0.05), R(N(1.0, 50 * sd), 0.06)], 0.88, 0.05),
       on([R(N(2.4, 72 * sd), 0.03), R(N(1.4, 74 * sd), 0.05), R(N(0.5, 66 * sd), 0.05)], 0.88, 0.05),
     );
@@ -415,7 +435,7 @@ export function horse(o) {
   let f = add(base, mus);
   f = add(f, Object.values(legs).flatMap((l) => [[l.fore.field, 0.03 * s], [l.hind.field, 0.03 * s]]));
   // ---- furrows
-  const cut = (pts, r = 0.009, k = 0.022, lift = 0.1) => cuts.push(furrow(f, pts, r * s, k * s, lift));
+  const cut = (pts, r = 0.009, k = 0.022, lift = 0.1) => cuts.push(furrow(f, pts, r * s, k * s * soft, lift + 0.25 * (soft - 1)));
   for (const side of ['L', 'R']) {
     const { hind, Q, sd } = legs[side], fo = o.fore[side];
     const bl = o.blade ?? 1.15, Wf = T(bl, 24 * sd), Wr = T(bl + 0.75, 38 * sd), O = (p, d = 0.16) => V.add(p, [sd * d * s, 0, 0]);
@@ -424,8 +444,8 @@ export function horse(o) {
     cut([sh(0.2, 0.7), sh(0.45, 0.72), sh(0.75, 0.74)], 0.008, 0.034, 0.4);                           // blade | triceps
     cut([O(V.lerp(fo.S, fo.E, 0.35)), O(V.lerp(V.lerp(fo.S, fo.E, 0.8), sh(0.3, 0.4), 0.25))], 0.008, 0.02);
     cut([O(V.lerp(fo.E, Wr, 0.05), 0.1).map((v, i) => v + [0, 0, -0.1 * s][i]), O(V.lerp(fo.E, Wr, 0.35), 0.16).map((v, i) => v + [0, 0, -0.13 * s][i]), O(V.lerp(fo.E, Wr, 0.7), 0.16).map((v, i) => v + [0, 0, -0.08 * s][i])], 0.008, 0.03); // triceps | ribs
-    cut([O(Q(0.12, 0, 0.045)), O(Q(0.45, 0, 0.04)), O(Q(0.85, 0, 0.03))], 0.008, 0.03, 0.5);          // thigh | biceps
-    cut([O(Q(0.15, 0, -0.06)), O(Q(0.5, 0, -0.065)), O(Q(0.9, 0, -0.062)), O(hind.ga.at(0.12, 0, -0.03 * s))], 0.007, 0.028, 0.6);
+    cut([O(Q(0.12, 0, 0.045)), O(Q(0.45, 0, 0.04)), O(Q(0.85, 0, 0.03))], by(0.008, 0.006), by(0.03, 0.036), by(0.5, 0.8));          // thigh | biceps
+    cut([O(Q(0.15, 0, -0.06)), O(Q(0.5, 0, -0.065)), O(Q(0.9, 0, -0.062)), O(hind.ga.at(0.12, 0, -0.03 * s))], by(0.007, 0.006), by(0.028, 0.034), by(0.6, 0.85));
     cut([O(T(5.15, 72 * sd), 0.08), O(Q(0.4, 0, -0.175)), O(Q(0.8, 0, -0.16)), O(hind.ga.at(0.22, 0, -0.072 * s))], 0.009, 0.03, 0.4);
     cut([N(2.7, 118 * sd), N(2.0, 122 * sd), N(1.1, 128 * sd)], 0.008, 0.03, 0.4);                    // the jugular
   }
@@ -489,10 +509,10 @@ export function throatFolds(h, { t = 2.5, deg = 105, r = 0.36, pitch = 0.03, amp
 
 /** Hooves of a posed horse, `shod` or not. */
 export function hooves(h, { shod = false } = {}) {
-  const out = {};
+  const out = {}, s = h.s * ((h.o.heft || LEAN).hoof ?? 1);
   for (const side of ['L', 'R']) {
-    out['F' + side] = hoof(h.o.fore[side].F, h.o.fore[side].P, h.s, { shod, ...h.o.fore[side].hoof });
-    out['H' + side] = hoof(h.o.hind[side].F, h.o.hind[side].P, h.s, { shod, ground: true, ...h.o.hind[side].hoof });
+    out['F' + side] = hoof(h.o.fore[side].F, h.o.fore[side].P, s, { shod, ...h.o.fore[side].hoof });
+    out['H' + side] = hoof(h.o.hind[side].F, h.o.hind[side].P, s, { shod, ground: true, ...h.o.hind[side].hoof });
   }
   return out;
 }

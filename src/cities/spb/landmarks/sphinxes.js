@@ -47,7 +47,7 @@ const PED = { l: 5.8, w: 2.5, h: 2.7, base: { l: 6.1, w: 2.8, h: 1.02 } };
 const L = 4.9;
 const SLAB = { z0: -2.5, z1: 2.74, hw: 0.79, h: 0.58, r: 0.5 };
 /** The line of hieroglyphs round the slab: how high it begins, how high it is. */
-const BAND = { y: 0.245, h: 0.225 };
+const BAND = { y: 0.215, h: 0.315 };
 /** The parapet towards the street: its middle line, thickness, height, from the pier to beside the pedestal; the river
  * side of the block that closes the corner between the pedestal and the parapet of the embankment. */
 const WALL = { z: -3.4, t: 0.5, h: 0.98, x0: 10.73, x1: 19.35, river: 2.18 };
@@ -114,7 +114,7 @@ const SIGNS = {
     [0.7, [[-0.28, 0], [-0.28, 1], [0.28, 1], [0.28, 0.66], [-0.02, 0.66], [-0.02, 0.36], [0.28, 0.36], [0.28, 0], [-0.28, 0]]], // the palace
     [0.7, shut([-0.12, 1], [0.04, 1], [0.05, 0.22], [0.3, 0.14], [0.3, 0], [-0.14, 0])], // the leg
   ],
-  // a third of the line high: laid over each other in threes
+  // a third of the line high: laid over each other in twos
   flat: [
     [0.8, [[-0.36, 0.05], [-0.27, 0.21], [-0.18, 0.05], [-0.09, 0.21], [0, 0.05], [0.09, 0.21], [0.18, 0.05], [0.27, 0.21], [0.36, 0.05]]], // water
     [0.76, shut([-0.35, 0.12], [-0.15, 0.22], [0.15, 0.22], [0.35, 0.12], [0.15, 0.03], [-0.15, 0.03])], // mouth
@@ -135,10 +135,10 @@ const SIGNS = {
 /**
  * A run of hieroglyphs on the plane z = 0 facing +z, from x = -len/2 to len/2: one line of writing between two ruled lines,
  * `h` high from y = 0, its signs cut in outline and set in groups as the Egyptians set them (a tall one alone, flat ones
- * over each other, small ones side by side), with the king's names in their rings.
+ * over each other in twos, small ones side by side), with the king's names in their rings.
  */
 function glyphs(g, M, len, h, R) {
-  const s = h * 0.74, y0 = h * 0.13, signs = [];
+  const s = h * 0.8, y0 = h * 0.1, signs = [];
   const put = (kind, x, y) => {
     const q = SIGNS[kind][Math.floor(R.next() * SIGNS[kind].length)];
     for (const l of q.slice(1)) signs.push(l.map((p) => [x + p[0] * s, y0 + (y + p[1]) * s]));
@@ -158,12 +158,11 @@ function glyphs(g, M, len, h, R) {
     const w = 0.84 * s, c = x + w / 2;
     if (kind === 'wide') put('wide', c, 0);
     else {
-      put('flat', c, 0);
+      put('flat', c, 0.12);
       if (R.next() < 0.45) {
-        put('small', c - 0.2 * s, 0.36);
-        put('small', c + 0.2 * s, 0.36);
-      } else put('flat', c, 0.36);
-      put('flat', c, 0.73);
+        put('small', c - 0.2 * s, 0.6);
+        put('small', c + 0.2 * s, 0.6);
+      } else put('flat', c, 0.6);
     }
     x += w + 0.08 * s;
   };
@@ -179,8 +178,8 @@ function glyphs(g, M, len, h, R) {
     } else group();
   }
   signs.push([[-len / 2, 0], [len / 2, 0]], [[-len / 2, h], [len / 2, h]]);
-  // a stroke is a dark furrow with a lit lower lip
-  for (const [mat, w, dx, dy, z] of [[M.lip, 0.0055, 0.004, -0.005, 0.0045], [M.cut, 0.0048, 0, 0, 0.0065]]) {
+  // a stroke is a dark furrow two fingers wide with a lit lower lip
+  for (const [mat, w, dx, dy, z] of [[M.lip, 0.0075, 0.005, -0.007, 0.0045], [M.cut, 0.0068, 0, 0, 0.0065]]) {
     g.mat(mat);
     for (const l of signs) {
       for (let i = 0; i + 1 < l.length; i++) {
@@ -217,11 +216,13 @@ function wornSlab(g, pts, h, seed) {
   const loss = (x, z, y) => {
     const n = (f, q) => noise3(x * f + q, y * f * 0.8 + seed * 17.3, z * f - q);
     const front = smooth(z1 - 0.9, z1 - 0.1, z), corner = Math.exp(-(((hw - Math.abs(x)) ** 2 + (z1 - z) ** 2) / 0.03));
-    const low = smooth(0.13, 0, y) * (0.016 + 0.13 * (0.5 + 0.8 * front) * Math.max(0, n(1.9, 3.1)));
+    // the lower edge: broken away in long shells, higher and deeper towards the front, the bed of the break rough
+    const q = noise3(x * 1.7 + 3.1, seed * 9.7, z * 1.7 - 3.1) + 0.45 * noise3(x * 5.3, 2 + seed * 3, z * 5.3), broke = smooth(0.72 - 0.12 * front, 1.08 - 0.08 * front, q);
+    const up = 0.05 + 0.15 * broke, low = smooth(up, up * 0.45, y) * (0.014 + (0.05 + 0.055 * front) * broke * (0.7 + 0.6 * n(9, 2)));
     const top = smooth(h - 0.022, h, y) ** 2 * 0.009 + smooth(h - 0.09, h, y) ** 2 * 0.075 * Math.max(0, n(2.6, 8.7) - 0.12);
     return low + top + corner * (0.02 + 0.05 * smooth(0.12, 0.02, y) + 0.05 * smooth(h - 0.1, h, y) * Math.max(0, 0.4 + n(3, 1))) + 0.0035 * n(11, 5);
   };
-  const ys = [0, 0.03, 0.065, 0.1, 0.15, 0.2, BAND.y, 0.36, BAND.y + BAND.h, h - 0.05, h - 0.02, h - 0.006, h];
+  const ys = [0, 0.03, 0.055, 0.08, 0.105, 0.13, 0.155, 0.18, BAND.y, 0.36, BAND.y + BAND.h, h - 0.03, h - 0.018, h - 0.006, h];
   const rows = ys.map((y) => line.map((p, i) => {
     const d = loss(p[0], p[1], y);
     return [p[0] - out[i][0] * d, y, p[1] - out[i][1] * d];
@@ -265,7 +266,7 @@ function statue(g, M, seed, env) {
   }
   g.mat(M.aswan);
   g.push().at(0, h, 0);
-  if (!drawSculpt(g, env, 'sphinx-amenhotep', { far: sphinxFar, height: 3.95 })) g.sphinx({ l: L, crown: true, beard: 'broken', detail: 'medium', tail: seed ? 1 : -1 });
+  if (!drawSculpt(g, env, 'sphinx-amenhotep', { far: sphinxFar, height: 4.15 })) g.sphinx({ l: L, crown: true, beard: 'broken', detail: 'medium', tail: seed ? 1 : -1 });
   g.pop();
 }
 

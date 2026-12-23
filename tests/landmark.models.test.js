@@ -138,10 +138,9 @@ describe('landmark models', () => {
     expect(b[4]).toBeLessThan(48.2);
     // the fence is 16.5 m square, the candelabra stand outside its corners
     expect(b[3] - b[0]).toBeGreaterThan(20);
-    // the inscription and the years are text items
-    const texts = r.items.filter((i) => i.type === 'text').map((i) => i.text).join('|');
-    expect(texts).toContain('БЛАГОДАРНАЯ');
-    expect(texts).toContain('1812');
+    // the inscription is a text item of the reliefs (the years on the shield are carved in theirs)
+    const reliefs = await buildLandmark({ city: 'spb', id: 'alexander-column-reliefs', lod: 'near', constants: CONST, collision: false });
+    expect(reliefs.items.filter((i) => i.type === 'text').map((i) => i.text).join('|')).toContain('БЛАГОДАРНАЯ');
     // collision: walkable steps under 0.55 m each and the fence
     expect(r.collision.tris.length / 9).toBeGreaterThan(10);
     expect(r.collision.segGrid).toBeTruthy();

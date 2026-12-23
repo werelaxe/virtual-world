@@ -15,6 +15,10 @@ import { pose as south, mane, tail, marble, ground, SIDE } from './dioscuri-sout
 export const FRONT = camera({ eye: [10.45, -1.47, 36.45], yaw: 20.58, pitch: 0, focal: 4400, cx: 800, cy: 800 });
 export const CAM = FRONT;
 export const VIEWS = { front: { cam: FRONT, photo: '.shots/w4-klodt-groups/refs/rid/n-front.jpg', crop: [900, 160, 1420, 700, 1.8] } };
+/** The other brother: longer curls thrown back from the brow. */
+export const HEAD = { visage: { width: 0.99, taper: 1.05, eye: { open: 0.012 }, mouth: { part: 0.0028 }, nose: { tip: 0.027 } }, hair: { locks: { seed: 211, n: 150, len: 0.074, width: 0.0095, combs: 3, wave: 0.7, waves: 1.7, turn: 1.6, line: 0.03, nape: -0.55, lift: 0.016, up: 0.7, wind: [0.1, -0.15, -0.35] } } };
+/** What the caster looks at closely: the head (lib/lens.js). */
+export const LENS = { c: [0.4951, 2.5376, 0.04], r: 0.22, m: 2.3 };
 const D = -0.56, TURN = -8 * Math.PI / 180;
 /** From the southern horse to this one: the mirror, and a turn, so that its croup comes behind the man. */
 const m = (v) => { const x = -v[0] + 0.68 + D, c = Math.cos(TURN), s = Math.sin(TURN), a = x - D; return [D + a * c + v[2] * s, v[1], v[2] * c - a * s]; };
@@ -41,7 +45,7 @@ export function joints() {
     sh: { L: q(490, 298, -0.12), R: q(414, 288, 0.12) }, el: { L: q(502, 356, -0.2), R: q(352, 278, 0.24) }, wr: { L: q(500, 388, 0.12), R: q(312, 234, 0.12) },
     foot: { L: { toe: [0.7, 0, 0.72], up: [0, 1, 0] }, R: { toe: [-0.05, 0, 1], up: [0, 1, 0] } },
     hand: { L: { dir: [0.05, -0.15, 0.98], back: [0.8, 0.6, 0], kind: 'grip' }, R: { dir: [-0.6, 0.75, -0.2], back: [0.3, 0.5, 0.8], kind: 'grip' } },
-    head: { at: q(449, 236, 0.04), look: [-0.82, 0.12, 0.55], up: [0.1, 0.99, 0.05], hair: { seed: 211, n: 190, wind: [0.4, -0.5, -0.4], len: 0.055 } },
+    head: { at: q(449, 236, 0.04), look: [-0.82, 0.12, 0.55], up: [0.1, 0.99, 0.05], ...HEAD },
   };
 }
 export const youth = () => man(joints());

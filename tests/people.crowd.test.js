@@ -293,7 +293,8 @@ describe.skipIf(!have)('the crowd on the real city', () => {
       let samples = 0;
       let inside = 0;
       let touch = 0;
-      for (let s = 0; s < 40 * 30; s++) {
+      // (two minutes: since people keep to the paving of the yards few of them come near a parked car)
+      for (let s = 0; s < 120 * 30; s++) {
         crowd.update(dt);
         if (s < 150 || s % 10 !== 0) continue;
         for (let i = 0; i < crowd.cap; i++) {

@@ -15,6 +15,7 @@ import { BODY } from '../src/sim/vehicles/catalog.js';
 import { parkedOnEdge, parkingRows, yardShift, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 import { OnRoad } from '../src/sim/traffic/onroad.js';
 import { TrafficSim } from '../src/sim/traffic/sim.js';
+import { TransitSim } from '../src/sim/transit/sim.js';
 
 // the machine these run on is shared: a test that takes 1 s alone can take ten times that
 vi.setConfig({ testTimeout: 90000, hookTimeout: 90000 });
@@ -89,7 +90,8 @@ describe('a tram across the street, on its own rails', () => {
     const sim = new TrafficSim(nav, { seed: 3, capacity: 4 });
     sim.isVisible = () => true;
     const pose = { sx: [0], sz: [z(0)], yaw: [0] };
-    sim.transit = { vehicles: [{ pose, def: { hw: 1.25, sections: [{ L: 15 }] }, v: speed, cy: 1.6 }] };
+    const cur = { peek: (d, out) => ((out.x = 0), (out.y = 0), (out.z = pose.sz[0] - 5.5 - d), (out.hx = 0), (out.hz = -1), true) };
+    sim.transit = { vehicles: [{ pose, cur, def: { hw: 1.25, frontRef: 2, sections: [{ L: 15 }] }, v: speed, cy: 1.6 }] };
     const dt = 1 / 30;
     let t = 0;
     let c = null;
@@ -130,6 +132,97 @@ describe('a tram across the street, on its own rails', () => {
   });
 });
 
+describe('a car across the rails of a tram', () => {
+  // a tram that drives north at 8 m/s, its front at (0, 0)
+  const cur = { peek: (d, out) => ((out.x = 0), (out.z = 2 - d), (out.hx = 0), (out.hz = -1), true) }; // the rails: straight on
+  const trail = { x: [0], z: [2], head: 0, at: (back, o) => ((o[0] = 0), (o[2] = 2 + back), o) };
+  const tram = { v: 8, cy: 1.6, cur, headingX: 0, headingZ: -1, pose: { yaw: [0] }, info: { sections: [{ L: 14, chord: 7 }] }, def: { hw: 1.25, frontRef: 2 }, trail };
+  const car = (x, z, bx, bz, v = 0, y = 0) => ({ x, y, z, bx, bz, v, L: 4.6, W: 1.8 });
+  const gap = (...cars) => {
+    const sim = new TransitSim(createNav(buildNav(pieces(2, 60))), { seed: 1 });
+    sim.traffic = { cars };
+    return sim._carGap(tram);
+  };
+
+  it('is seen when it stands or creeps there, whatever street it is on', () => {
+    // (it looks along its way metre by metre: up to one short of the side of the car)
+    const at = (got, want) => {
+      expect(got).toBeLessThanOrEqual(want);
+      expect(got).toBeGreaterThan(want - 1.01);
+    };
+    at(gap(car(0, -20, 1, 0)), 20 - 0.9);
+    at(gap(car(3, -20, 1, 0, 0.3)), 19.1); // its nose over the rail
+    at(gap(car(0, -30, 1, 0), car(0, -14, 1, 0)), 13.1); // the nearest
+  });
+
+  it('is no reason to brake when it is off the rails, drives on, stands beside them or passes underneath', () => {
+    for (const c of [car(4.5, -20, 1, 0), car(0, -20, 1, 0, 6), car(2, -20, 0, -1), car(0, 5, 1, 0), car(0, -90, 1, 0), car(0, -20, 1, 0, 0, -6)]) expect(gap(c)).toBe(Infinity);
+  });
+});
+
+describe('a footway mapped inside the carriageway', () => {
+  /** A one-way street W-E, 11.4 m wide with three lanes, and a path 5.5 m to its right (south), or across it. */
+  const street = (cls, path, br = 0) => {
+    const nodes = { x: [-1000, 1000], y: [0, 0], f: [NODE.BORDER, NODE.BORDER] };
+    for (const [x, y] of path) {
+      nodes.x.push(x);
+      nodes.y.push(y);
+      nodes.f.push(NODE.BORDER);
+    }
+    const edges = { a: [0, 2], b: [1, 3], pn: [0, 0], k: [0, 1], n: [1, 0], lf: [3, 0], lb: [0, 0], w: [114, 30], sp: [50, 5], f: [0, 0], br: [br, 0] };
+    const empty = () => ({ nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] });
+    const map = { format: 1, scale: 10, bounds: [-900, -500, 900, 500], names: ['', 'Улица'], streets: { classes: [cls, 'footway'], nodes, edges, pl: [] }, tram: empty(), rail: empty(), water: empty(), squares: [], routes: [] };
+    return createNav(buildNav(map)).streets;
+  };
+  const beside = [[-1000, -55], [1000, -55]];
+
+  it('keeps the lanes off those who walk there, all of them', () => {
+    const g = street('primary', beside);
+    expect(g.deLanes[0]).toBe(3);
+    // half a car right of the middle of the outside lane, half a metre and more from the line of the path
+    expect(g.laneOffset(0, 2) + 0.95).toBeLessThan(5.5 - 0.9);
+    expect(g.laneOffset(0, 0)).toBeGreaterThan(-5.7 + 0.95);
+  });
+
+  it('means nothing when the path crosses, runs on another level, or cars park between the two', () => {
+    const free = street('primary', [[-1000, -300], [1000, -300]]);
+    for (const g of [street('primary', [[0, -300], [10, 300]]), street('primary', beside, 7), street('residential', beside)]) {
+      const want = g.className(0) === 'residential' ? street('residential', [[-1000, -300], [1000, -300]]) : free;
+      expect(g.laneOffset(0, 2)).toBeCloseTo(want.laneOffset(0, 2), 5);
+    }
+  });
+});
+
+describe('the tram bed in the middle of an avenue', () => {
+  /** A one-way street W-E, 8 m wide, a pavement 6 m from its middle on either side; tram rails at `n` metres north. */
+  const street = (n, lanesBack = 0) => {
+    const empty = () => ({ nodes: { x: [], y: [], f: [] }, edges: { a: [], b: [], pn: [] }, pl: [] });
+    const line = (y) => ({ x: [-1000, 1000], y: [y, y], f: [NODE.BORDER, NODE.BORDER] });
+    const edges = { a: [0], b: [1], pn: [0], k: [0], n: [0], lf: [2], lb: [lanesBack], w: [80], sp: [50], f: [0], br: [0], sl: [60], sr: [60] };
+    const tram = { classes: ['tram'], nodes: line(n * 10), edges: { a: [0], b: [1], pn: [0] }, pl: [] };
+    const map = { format: 1, scale: 10, bounds: [-900, -500, 900, 500], names: [''], streets: { classes: ['primary'], nodes: line(0), edges, pl: [] }, tram, rail: empty(), water: empty(), squares: [], routes: [] };
+    return createNav(buildNav(map)).walk;
+  };
+
+  it('is no pavement: nobody walks between the rails, the houses keep theirs', () => {
+    const w = street(6.5);
+    expect(w.walkable(0, 1)).toBe(false);
+    expect(w.walkable(0, 2)).toBe(true);
+  });
+
+  it('leaves the pavement clear of the body of a tram, that of the other side and that of a two-way street', () => {
+    expect(street(9).walkable(0, 1)).toBe(true);
+    expect(street(-7.8).walkable(0, 2)).toBe(true);
+    expect(street(7.8, 1).walkable(0, 1)).toBe(true);
+  });
+
+  it('takes any pavement whose line runs in the body of the tram itself (Камчатская улица)', () => {
+    expect(street(-6.5).walkable(0, 2)).toBe(false);
+    expect(street(6.5, 1).walkable(0, 1)).toBe(false);
+    expect(street(6.5, 1).walkable(0, 2)).toBe(true);
+  });
+});
+
 describe('walkers on a carriageway without a crossing', () => {
   const crowd = (x, z, hx, hz, v) => ({ cap: 1, mode: new Uint8Array([1]), key1: new Int32Array([-1]), x: [x], z: [z], hx: [hx], hz: [hz], v: [v] });
   it('are found when they walk across a lane, not along it, beside it or standing', () => {
@@ -163,6 +256,24 @@ describe('walkers on a carriageway without a crossing', () => {
     expect(look(crowd(-200, lane, 0, 1, 1.3))).toBe(true);
     expect(look(crowd(-200, lane, 1, 0, 0))).toBe(false);
     expect(look(crowd(-200, 6, 0, -1, 1.3))).toBe(false);
+  });
+
+  it('are seen by the driver of a tram on its bed beside the road, where no car lane is', () => {
+    const map = pieces(2, 60);
+    // a track 20 m north of the street (z = -20)
+    map.tram = { classes: ['tram'], nodes: { x: [-3000, 3000], y: [200, 200], f: [NODE.BORDER, NODE.BORDER] }, edges: { a: [0], b: [1], pn: [0] }, pl: [] };
+    const nav = createNav(buildNav(map));
+    const look = (w, rails) => {
+      const r = new OnRoad(nav.streets, rails);
+      for (let i = 0; i < 10; i++) r.scan(w, 0, 0, 1e9);
+      return r.on(0);
+    };
+    expect(look(crowd(-200, -20, 0, 1, 1.3), nav.tram)).toBe(true);
+    expect(look(crowd(-200, -20, 0, 1, 1.3), null)).toBe(false); // a car does not mind
+    expect(look(crowd(-200, -24, 0, 1, 1.3), nav.tram)).toBe(true); // three steps short of the rails
+    expect(look(crowd(-200, -24, 0, -1, 1.3), nav.tram)).toBe(false); // and walking away from them
+    expect(look(crowd(-200, -20, 1, 0, 1.3), nav.tram)).toBe(false); // along the track
+    expect(look(crowd(-200, -23, 0, 1, 0), nav.tram)).toBe(false); // waiting beside it
   });
 });
 

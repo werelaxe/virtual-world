@@ -112,6 +112,10 @@ export const FEAT = Object.freeze({
   // both); a piece masked PEAKED shows only with both bits, and with both neither the baseball cap nor the tricorn
   // shows (pieceShown, render.js)
   PEAKED: 16 | 131072,
+  // likewise the hussar's shako is BEANIE and TRICORN together (without CAP); the costume of a courtier is TRICORN
+  // and WIG: his own powdered hair and no hat, and no hoops under the skirts of his coat (render.js)
+  SHAKO: 8 | 131072,
+  COURT: 131072 | 2097152,
 });
 
 /**
@@ -122,7 +126,11 @@ export const FEAT = Object.freeze({
 export function pieceShown(mask, flags) {
   if (mask === 0) return true;
   const peak = (flags & FEAT.PEAKED) === FEAT.PEAKED;
+  const shako = !peak && (flags & FEAT.SHAKO) === FEAT.SHAKO;
   if (mask === FEAT.PEAKED) return peak;
+  if (mask === FEAT.SHAKO) return shako;
+  if (shako && (mask === FEAT.BEANIE || mask === FEAT.TRICORN)) return false;
+  if (mask === FEAT.TRICORN && (flags & FEAT.WIG) !== 0) return false;
   if (peak && (mask === FEAT.CAP || (mask & FEAT.TRICORN) !== 0)) return false;
   return (mask & flags) !== 0;
 }
@@ -1541,7 +1549,73 @@ function peakedFar(b, lod) {
   strips(b, { ...peak, out: () => [0, -1, 0.3], rows: [{ pts: under, ao: 0.5 }, { pts: tip.map((p) => [p[0], p[1] - 0.004, p[2]]), ao: 0.62 }] });
 }
 
-/** Knitted hats, headscarves, caps, hoods (with an inside), the tricorn and scarves. */
+/**
+ * The shako of a hussar of 1812 (life.md 6.5; FEAT.SHAKO), close and middle levels: a tall black felt cylinder a
+ * little wider at its flat top, set on the head like the service cap, a short lacquered peak and a white plume
+ * upright at the front. The cords and the badge are painted (render.js).
+ */
+function shako(b, lod) {
+  const C = HC;
+  const su = lod === 0 ? 10 : 6;
+  const front = (u) => -Math.sin(u * TAU);
+  const uAt = (j) => 0.75 + j / su;
+  const vb = PEAKED_V;
+  const tb = (u) => (lod === 0 ? 0.0045 + 0.006 * (1 - sstep(0.3, 0.6, front(u))) : 0.0135 - 0.0065 * sstep(0.3, 0.6, front(u)));
+  const cz = C[2] + 0.004;
+  const bot = [];
+  const top = [];
+  const tuck = [];
+  for (let j = 0; j < su; j++) {
+    const u = uAt(j);
+    const p = headAt(u, vb, tb(u));
+    bot.push(p);
+    const a = u * TAU;
+    top.push([C[0] + 0.115 * Math.cos(a), p[1] + SHAKO_H, cz + 0.006 + 0.127 * Math.sin(a)]);
+    tuck.push(headAt(u, vb + 0.014, 0.0005));
+  }
+  const mf = headFem;
+  const cap = { bone: BONE.HEAD, mask: FEAT.SHAKO, region: REGION.HAT, closed: true, mf };
+  const flat = (p) => [p[0] - C[0], 0, p[2] - C[2]];
+  if (lod === 0) strips(b, { ...cap, out: flat, rows: [{ pts: tuck, ao: 0.6 }, { pts: bot, ao: 0.8 }] });
+  strips(b, { ...cap, out: flat, rows: [{ pts: bot, ao: 0.85 }, { pts: top }] });
+  strips(b, { ...cap, out: () => [0, 1, 0], rows: [{ pts: top }, { pts: [[C[0], top[0][1] - 0.006, cz]] }] });
+  // the peak over the front columns, its top and its underside
+  const root = [];
+  const tip = [];
+  const under = [];
+  const nk = lod === 0 ? 2 : 1;
+  for (let k = -nk; k <= nk; k++) {
+    const p = headAt(0.75 + (0.15 * k) / nk, vb, tb(0.75) + 0.002);
+    const s = (0.85 * k) / nk;
+    let dx = (p[0] - C[0]) * 0.45;
+    let dz = (p[2] - C[2]) * 0.45 - 0.06;
+    const l = Math.hypot(dx, dz);
+    dx /= l;
+    dz /= l;
+    const L = PEAK.len * Math.sqrt(1 - 0.7 * s * s);
+    root.push([p[0], p[1] + 0.004, p[2]]);
+    tip.push([p[0] + dx * L * PEAK.out, p[1] + 0.004 - L * PEAK.down, p[2] + dz * L * PEAK.out]);
+    under.push([p[0] - dx * 0.002, p[1] - 0.001, p[2] - dz * 0.002]);
+  }
+  const peak = { bone: BONE.HEAD, mask: FEAT.SHAKO, region: REGION.EYE, mf };
+  strips(b, { ...peak, out: () => [0, 1, -0.4], rows: [{ pts: root }, { pts: tip }] });
+  strips(b, { ...peak, out: () => [0, -1, 0.3], rows: [{ pts: under, ao: 0.5 }, { pts: tip.map((p) => [p[0], p[1] - 0.004, p[2]]), ao: 0.62 }] });
+  // the plume, from the top edge at the front
+  const [px, py, pz] = top[0];
+  const plume = lod === 0 ? [[-0.03, 0.013], [0.05, 0.024], [0.15, 0.021], [0.19, 0.004]] : [[-0.03, 0.02], [0.17, 0.016]];
+  b.loft({
+    bone: BONE.HEAD,
+    region: REGION.WHITE,
+    mask: FEAT.SHAKO,
+    segs: lod === 0 ? 5 : 3,
+    a0: -PI / 2,
+    rings: plume.map(([dy, r], k) => ({ y: py + dy, rx: r, rz: r, cx: px, cz: pz - 0.008 - 0.012 * Math.max(0, dy / 0.19), ao: k ? 1 : 0.8 })),
+  });
+}
+/** Height of the shako's wall, metres (its top 20 cm above the brows). */
+const SHAKO_H = 0.17;
+
+/** Knitted hats, headscarves, caps, hoods (with an inside), the tricorn, the shako and scarves. */
 function hats(b, lod, G) {
   const C = HC;
   const R = HR;
@@ -1576,8 +1650,8 @@ function hats(b, lod, G) {
       mask: FEAT.HEADSCARF,
       c: C,
       r: grow(0.017),
-      su: 16,
-      sv: 10,
+      su: 14,
+      sv: 9,
       deform: headDeform,
       keep: (u, v) => v < (front(u) > 0.45 ? 0.33 : 0.8),
     });
@@ -1668,6 +1742,7 @@ function hats(b, lod, G) {
     }
     visor(b, { root: proot, tip: ptip, under: punder, thick: 0.003, arch: 0, centre: C, region: REGION.EYE, mask: FEAT.PEAKED });
   } else peakedFar(b, lod);
+  if (lod < 2) shako(b, lod);
   // hood (up): a roomy shell with a peak at the back, closed under the chin (the jacket zipped up to it),
   // open round the face, which a thick rolled rim frames (fur on the coldest days: render.js), and its dark
   // inside; its lower edge flares onto the collar and the shoulders, so no neck shows between hood and coat
@@ -1719,7 +1794,7 @@ function hats(b, lod, G) {
     // the rolled rim round the face (region ACC: the coat's colour, or fur): a torus along an ellipse in front
     // of the face, its section turned in the plane of the opening (no twisting frame)
     const n = lod === 0 ? 12 : 8;
-    const segs = lod === 0 ? 5 : 4;
+    const segs = lod === 0 ? 5 : 3;
     const rr = 0.0115;
     b.begin();
     const base = b.count;
@@ -1753,18 +1828,24 @@ function hats(b, lod, G) {
     }
     b.smooth();
   }
-  // tricorn of "Peter I": a flat crown with three upturned brims
+  // tricorn of "Peter I": three brims turned up round a low crown, one corner over the forehead
   if (lod < 2) {
     b.loft({
       bone: BONE.HEAD,
       region: REGION.HAT,
-      mask: FEAT.TRICORN | FEAT.WIG,
+      mask: FEAT.TRICORN,
       segs: 3,
-      a0: PI / 2,
+      a0: -PI / 2,
       capTop: true,
       rings: [
-        { y: C[1] + 0.075, rx: 0.2, rz: 0.2, cz: C[2], mask: FEAT.TRICORN },
-        { y: C[1] + 0.13, rx: 0.16, rz: 0.16, cz: C[2], mask: FEAT.TRICORN },
+        { y: C[1] + 0.052, rx: 0.172, rz: 0.172, cz: C[2] },
+        { y: C[1] + 0.122, rx: 0.212, rz: 0.212, cz: C[2] },
+        ...(lod === 0
+          ? [
+              { y: C[1] + 0.105, rx: 0.165, rz: 0.165, cz: C[2] },
+              { y: C[1] + 0.138, rx: 0.12, rz: 0.12, cz: C[2] },
+            ]
+          : []),
       ],
     });
   }
@@ -1774,13 +1855,13 @@ function hats(b, lod, G) {
       bone: BONE.HEAD,
       region: REGION.HAT,
       mask: FEAT.SCARF,
-      segs: lod === 0 ? 12 : 6,
+      segs: lod === 0 ? 10 : 6,
       capTop: lod === 0,
       capBottom: lod === 0,
       rings: [
         { y: -0.03, rx: 0.09, rz: 0.086, cz: 0.012, ao: 0.85 },
-        { y: 0.005, rx: 0.088, rz: 0.084, cz: 0.01 },
-        { y: 0.04, rx: 0.08, rz: 0.078, cz: 0.008 },
+        ...(lod === 0 ? [{ y: 0.005, rx: 0.088, rz: 0.084, cz: 0.01 }] : []),
+        { y: lod === 0 ? 0.04 : 0.024, rx: lod === 0 ? 0.08 : 0.084, rz: lod === 0 ? 0.078 : 0.081, cz: 0.008 },
         { y: 0.07, rx: 0.068, rz: 0.066, cz: 0.006, ao: 0.9 },
       ],
     });
@@ -1789,7 +1870,7 @@ function hats(b, lod, G) {
     // (begun lower they hung on a padded chest like a board)
     const end = (x0, len, w, th, lift) => {
       const rings = [];
-      const nr = lod === 0 ? 6 : 3;
+      const nr = lod === 0 ? 5 : 3;
       for (let k = 0; k < nr; k++) {
         const t = k / (nr - 1);
         const y = 0.425 - (len + 0.04) * t;

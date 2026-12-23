@@ -29,7 +29,9 @@
  * - `lamps`: heights and spans of the lamps in body coordinates (fragment shader masks), see `lampParams`.
  * - `bottom`: optional `[u, y]` points of the underside where it is not `gc` (the box of a truck).
  * - `width`: optional `[u, hw]` points where the half width changes along the body (cab narrower than box).
- * - `extras`: geometry added on top: `taxiSign`, `lightBar`, `chassis`, `roofRails`.
+ * - `extras`: geometry added on top: `taxiSign`, `lightBar`, `chassis`, `roofRails`, `wedding` (rings on the roof,
+ *   ribbons over the bonnet in the look's accent, flowers: wedding.js).
+ * - `near`, `mid`: numbers of a level (build.js `LOD_DEFS`) this body has its own of.
  * - `build`: the body is not a lofted car but made by this builder of `special.js` (motorcycles, working machines,
  *   coaches); the shape parameters above then only feed the shader (lamps, plates) and the wheels. `wx`: lateral
  *   position of the wheels where it is not at the sides; `tandem`: a second rear axle `TANDEM` behind the first.
@@ -58,6 +60,8 @@ export const MAT = Object.freeze({
   SHIRT: 12 + 4 / 16,
   RED: 12 + 5 / 16,
   ALU: 12 + 6 / 16,
+  /** Gilt: the rings on the roof of a wedding car. */
+  GOLD: 12 + 7 / 16,
   /** Amber beacon (flashes with `LIGHTS.BEACON`). */
   AMBER: 13,
   /** Water thrown by a washing truck, drawn as drops while `LIGHTS.SPRAY` is set. */
@@ -99,7 +103,7 @@ export const LIVERY = Object.freeze({
  * @property {number[]} doors door gap positions (u)
  * @property {Object} lamps
  * @property {number[][]} [bottom] @property {number[][]} [width]
- * @property {string[]} [extras]
+ * @property {string[]} [extras] @property {Object} [near] @property {Object} [mid]
  * @property {boolean} [cladding] black plastic arches and sills (crossovers)
  * @property {string} cls class used by the shares: `car`, `van`, `truck`, `bus`, `moto`
  * @property {string} [build] builder of special.js @property {number} [wx] @property {boolean} [tandem]
@@ -525,6 +529,34 @@ BODY.push(
     lamps: lamps(0.72, 0.8, 0.45, 0.6, 1.275, { headX0: 0.72, headX1: 1.08, headH: 0.08, tailX0: 0.95, tailX1: 1.2, tailH: 0.16, grilleY: -1, grilleH: 0.01, grilleW: 0 }),
   },
 );
+/* The wedding cars (life.md §3.3): a large sedan and the stretch limousine, 8.5-10 x 1.9 x 1.5 m: the same sedan cut
+   behind the front doors and let out by `STRETCH` metres. Both wear rings, ribbons and flowers. */
+const STRETCH = 4.05;
+{
+  const base = BODY.find((b) => b.id === 'bigsedan');
+  // (every body of a level is drawn with the vertex count of the largest: these pay for what they wear)
+  const thrift = { arch: 6, wheelSegs: 12 };
+  BODY.push({ ...base, id: 'wedcar', name: 'свадебная машина', extras: ['wedding'], near: thrift });
+  const far = (u) => (u > 3 ? u + STRETCH : u);
+  BODY.push({
+    ...base,
+    id: 'limo',
+    name: 'свадебный лимузин',
+    L: base.L + STRETCH,
+    W: 1.92,
+    H: 1.5,
+    hw: 0.96,
+    wb: base.wb + STRETCH,
+    top: base.top.map(([u, y, k]) => [far(u), u > 2 && u < 4 ? y + 0.03 : y, ...(k ? [k] : [])]),
+    side: [base.side[0], far(base.side[1])],
+    // the front doors, two long panes of the saloon, the rear doors
+    bp: [[2.95, 0.13], [6.72, 0.13], [4.85, 0.09]],
+    doors: [1.72, 2.95, far(base.doors[2])],
+    extras: ['wedding'],
+    near: { ...thrift, step: 1.9, nose: [0, 0.25, 0.55, 0.8, 1] },
+    mid: { step: 3.4 },
+  });
+}
 Object.freeze(BODY);
 
 /** Index of a body type by id. @type {Readonly<Record<string, number>>} */
@@ -595,6 +627,8 @@ export const LIVERY_COLOURS = Object.freeze({
   /** Backpack boxes and coats of the food couriers: yellow, red, green. */
   courier: [0xffdd2d, 0xff335f, 0x21a038],
   coach: [0xf1f2f0, 0xf1f2f0, 0xb4b7ba, 0x7b1a1a, 0x1e2f4f],
+  /** Ribbons of the wedding cars: red, pink, gold, blue, white. */
+  ribbon: [0xb3141f, 0xe58aae, 0xd9a72c, 0x5f8fd0, 0xf4f1ea],
   refuse: [0xf1f2f0, 0x2f8f4e, 0x3c7a45],
 });
 
@@ -823,6 +857,20 @@ function coach(look, rng, day, wetness) {
  */
 export function pickCoach(rng, opts = {}) {
   return coach({ type: 0, colour: 0, accent: 0, livery: LIVERY.NONE, metallic: false, dirt: 0, beacon: false }, rng, opts.dayOfYear || 172, 0);
+}
+
+/**
+ * A car of a wedding party waiting at the kerb (life.md §3.3): the limousine white, the sedans white or black, clean,
+ * in ribbons.
+ * @param {import('../../core/rng.js').Rng} rng @param {'limo'|'wedcar'} id @returns {VehicleLook}
+ */
+export function pickWeddingCar(rng, id) {
+  const white = rng.next() < 0.6 || id === 'limo';
+  const colour = white ? 0xf1f2f0 : 0x0e0f11;
+  // (white ribbons do not show on a white car)
+  const ribbons = LIVERY_COLOURS.ribbon;
+  const accent = ribbons[Math.min(ribbons.length - 1, Math.floor(rng.next() * (ribbons.length - (white ? 1 : 0))))];
+  return { type: BODY_INDEX[id], colour, accent, livery: LIVERY.NONE, metallic: !white, dirt: 0, beacon: false };
 }
 
 /**

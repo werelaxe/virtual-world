@@ -317,6 +317,13 @@ export class Roles {
       if (Math.hypot(o.fx - _s.x, o.fz - _s.z) < HALT_APART) return false;
     }
     if (n >= HALT_MAX) return false;
+    // nor among or behind cars that stand there for good (a wedding, traffic/parked.js): he would never get out
+    let held = false;
+    const occ = sim.occ;
+    occ.forEachOn(de, (id) => {
+      if (occ.halt[id] === 2 && occ.s[id] > cur.s && occ.s[id] - occ.len[id] < s + HALT_APART) held = true;
+    });
+    if (held) return false;
     c.haltDe = de;
     c.haltLane = lanes - 1;
     c.haltS = s;

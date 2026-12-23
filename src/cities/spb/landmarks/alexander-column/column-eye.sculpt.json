@@ -1,0 +1,31 @@
+{
+  "name": "column-eye",
+  "title": "Александровская колонна, рельеф «Всевидящее око в дубовом венке»",
+  "source": "scripts/palace-column/panels/eye.js (node scripts/palace-column/bake.mjs eye)",
+  "height": 1.092,
+  "floor": 0,
+  "bounce": 0.3,
+  "regions": [
+    {
+      "name": "eye",
+      "box": [
+        -0.32,
+        0.1,
+        -0.1,
+        0.32,
+        0.74,
+        0.6
+      ],
+      "tris": {
+        "near": 4500,
+        "lite": 2000
+      }
+    }
+  ],
+  "levels": {
+    "near": 12000,
+    "lite": 5000,
+    "mid": 700,
+    "far": 60
+  }
+}

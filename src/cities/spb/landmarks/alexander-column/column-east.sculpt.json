@@ -1,0 +1,80 @@
+{
+  "name": "column-east",
+  "title": "Александровская колонна, рельеф «Мудрость и Изобилие»",
+  "source": "scripts/palace-column/panels/east.js (node scripts/palace-column/bake.mjs east)",
+  "height": 3.1,
+  "floor": 0,
+  "bounce": 0.3,
+  "regions": [
+    {
+      "name": "head-l",
+      "box": [
+        -2.1,
+        2.48,
+        -0.1,
+        -1.62,
+        3,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-r",
+      "box": [
+        1.62,
+        2.45,
+        -0.1,
+        2.14,
+        3.08,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "skin",
+      "box": [
+        0.2,
+        1.8,
+        -0.1,
+        0.62,
+        2.4,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "ram",
+      "box": [
+        -1.6,
+        0.02,
+        -0.1,
+        -1,
+        0.5,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    }
+  ],
+  "levels": {
+    "near": 57000,
+    "lite": 24000,
+    "mid": 3000,
+    "far": 80
+  }
+}

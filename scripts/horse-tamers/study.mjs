@@ -10,6 +10,7 @@
  */
 import { resolve } from 'node:path';
 import { startPool } from './lib/pool.js';
+import { lens, unbend } from './lib/lens.js';
 import { renderView } from './lib/raster.js';
 import { writePNG } from './lib/png.js';
 
@@ -20,11 +21,14 @@ const url = new URL(`./groups/${name}.js`, import.meta.url).href;
 const mod = await import(url);
 const entry = args.entry || 'build';
 const t0 = Date.now();
-const field = await mod[entry]({});
+const params = {};
+if (args.lens) params.lens = args.lens === true ? mod.LENS : (([x, y, z, r, m]) => ({ c: [x, y, z], r, m }))(args.lens.split(',').map(Number));   // cast that ball finer, lib/lens.js
+const built = await mod[entry]({}), field = params.lens ? lens(built, params.lens) : built;
 const b = field.b.map((v, i) => v + (i < 3 ? -0.03 : 0.03));
-const pool = await startPool(url, entry, {}, Number(args.threads || 3));
+const pool = await startPool(url, entry, params, Number(args.threads || 3));
 const mesh = await pool.polygonise({ bounds: args.box ? args.box.split(',').map(Number) : b, cell: Number(args.cell || 0.012), aoRadii: [0.01, 0.03, 0.08] });
 await pool.close();
+if (params.lens) unbend(mesh.pos, mesh.nrm, params.lens);
 const nv = mesh.pos.length / 3, col = new Uint8Array(nv * 3);
 for (let i = 0; i < nv; i++) {
   const o = 0.3 * mesh.ao[i * 3] + 0.35 * mesh.ao[i * 3 + 1] + 0.35 * mesh.ao[i * 3 + 2];

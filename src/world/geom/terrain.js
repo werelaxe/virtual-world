@@ -26,10 +26,10 @@ import { MeshBuf } from './meshbuf.js';
 import { triangulate, centroid, pointInRings } from './poly.js';
 import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
 import { clipTrianglesByLevels } from './clip.js';
+import { gravelAreas } from './gravel.js';
 import { closestOnPolyline, polylineLength, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { deckProfile } from '../bridges.js';
-import { deckPlans, guardedEdges, guardSegs } from '../bridges/edges.js';
-import { offsetLine } from '../embankments/shore.js';
+import { closeNotches, deckPlans, guardedEdges, guardSegs, slits, wallLine } from '../bridges/edges.js';
 import {
   hexToRgb,
   srgbToLinearByte,
@@ -243,6 +243,7 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
  * @property {Array<{ring: number[], angle?: number}>} [plazas] outlines (planar metres, flat e/n) of the squares
  *   paved with the city's plaza pattern, and the direction of the pattern (radians from east towards north)
  * @property {number} [yardReach] pavement farther than this from every street is courtyard ground (14)
+ * @property {Array} [gravel] zones (planar metres) inside which mapped lawn is gravel (gravel.js `gravelAreas`)
  */
 
 /**
@@ -445,12 +446,13 @@ export function buildTerrain(tile, opts) {
   const e0 = opts.i * T;
   const n0 = opts.j * T;
   const special = opts.special || null;
+  closeNotches(tile, T);
 
   const okPoly = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
   const roads = (tile.roads || []).filter((r) => r && okPoly(r.p));
   const waters = (tile.water || []).filter((w) => w && okPoly(w.p));
   const lands = (tile.land || []).filter(okPoly);
-  const areas = (tile.areas || []).filter((a) => a && okPoly(a.p));
+  const areas = gravelAreas((tile.areas || []).filter((a) => a && okPoly(a.p)), special && special.gravel, { i: opts.i, j: opts.j, tileSize: T });
 
   /* ---- city zones that reach this tile */
   const parade = paradeLines(special, e0, n0, T);
@@ -892,8 +894,10 @@ export function buildTerrain(tile, opts) {
     // no invisible wall stands across the way onto a bridge or between two decks.
     plans = plans || deckPlans(tile, { ...opts, tileSize: S / 100, curbHeight: curb });
     const topAt = (x, y) => hAt(sAt(x * 100, y * 100));
-    for (const c of guardedEdges(plans.find((d) => d.b === b), { grid, polyKind, S, curb, decks: plans }, topAt)) {
-      guardSegs(segs, offsetLine(c.pts, -PARAPET_WIDTH, c.closed), topAt, th, PARAPET_HEIGHT);
+    const plan = plans.find((d) => d.b === b);
+    const ground = { grid, polyKind, S, curb, decks: plans };
+    for (const c of guardedEdges(plan, ground, topAt)) {
+      guardSegs(segs, wallLine(c, PARAPET_WIDTH), topAt, th, PARAPET_HEIGHT);
     }
 
     // Lookup data.
@@ -909,6 +913,16 @@ export function buildTerrain(tile, opts) {
       maxY = Math.max(maxY, b.p[0][k + 1]);
     }
     decks.push({ id: b.id, k: b.k || 'road', mat: deckMat, rings, bbox: [minX, minY, maxX, maxY], ax: Float64Array.from(b.ax), L, rise, ramp, th });
+
+    // Sills over the slits between the end of the deck and what it leads to, a hair under both.
+    for (const q of slits(plan, ground)) {
+      const v = bridges.vertices(4);
+      for (let k = 0; k < 4; k++) put(bridges, v + k, q[2 * k], topAt(q[2 * k], q[2 * k + 1]) - 0.012, -q[2 * k + 1], 0, 1, 0, cDeck, GROUND_KIND.DECK, 0, deckMat, deckAng);
+      bridges.quad(v + 3, v + 2, v + 1, v);
+      const xs = [q[0], q[2], q[4], q[6]].map((c) => c * 100);
+      const ys = [q[1], q[3], q[5], q[7]].map((c) => c * 100);
+      decks.push({ ...decks[decks.length - 1], rings: [Float32Array.from(q, (c) => c * 100)], bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+    }
   }
 
   const segArr = new Float32Array(segs);

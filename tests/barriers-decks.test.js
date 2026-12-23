@@ -61,19 +61,32 @@ describe('a barrier along the railing of a bridge', () => {
     expect(railCuts(line(0.2), S2, [1.8, 0, 9, 0, 11, 0, 18.3, 0])).toEqual([[0, 20]]);
   });
 
+  it('of a retaining wall takes only what stands on the deck', () => {
+    // the deck lies north of its edge y = 0, from x = 4 to 14
+    const deck = [[[400, 0, 1400, 0, 1400, 900, 400, 900]]];
+    const rails = [5, 0, 15, 0];
+    const on = railCuts(line(0.3), S2, rails, deck);
+    expect(on.length).toBe(1);
+    expect(on[0][0]).toBeGreaterThan(3);
+    expect(on[0][1]).toBeLessThan(15);
+    expect(railCuts(line(-0.3), S2, rails, deck)).toEqual([]);
+  });
+
   it('asks nothing of a tile without bridges', () => {
     expect(deckContext({ barriers: [{ k: 'fence', pl: [0, 0, 1000, 0] }] }, { i: 0, j: 0, tileSize: T })).toBe(null);
     expect(deckContext({ bridges: [], barriers: [] }, { i: 0, j: 0, tileSize: T })).toBe(null);
   });
 
   // Liteyny: the railing is mapped as two fences on both sides over four tiles; Anichkov, Ioannovsky, Belinsky the same
-  it.each([[7, 4], [7, 5], [7, 6], [6, -3], [6, -1], [1, 5], [19, 1]])('stands once on the bridge of tile %i_%i', (i, j) => {
+  it.each([[7, 4], [7, 5], [7, 6], [6, -3], [6, -1], [1, 5], [4, 0]])('stands once on the bridge of tile %i_%i', (i, j) => {
     const tile = bakedTile(i, j);
     const ctx = deckContext(tile, { i, j, tileSize: T });
     const along = (list) => list.filter((b) => {
       if (!(b.l > 0) || b.id === 'guard') return false;
       const mx = (b.x0 + b.x1) / 2;
       const my = (b.y0 + b.y1) / 2;
+      // (the retaining wall at the foot of a ramp is no railing)
+      if (b.id === 'retain' && !tile.bridges.some((g) => inPolygon(g.p, mx * 100, my * 100))) return false;
       for (let r = 0; r < ctx.rails.length; r += 4) {
         const dx = ctx.rails[r + 2] - ctx.rails[r];
         const dy = ctx.rails[r + 3] - ctx.rails[r + 1];
@@ -92,7 +105,7 @@ describe('a barrier along the railing of a bridge', () => {
   it('puts no fence of Liteyny Bridge on the bed of the Neva', () => {
     for (const [i, j] of [[7, 5], [7, 6]]) {
       const tile = bakedTile(i, j);
-        const wet = bays(placeBarriers(tile, { i, j, tileSize: T })).filter((b) => {
+      const wet = bays(placeBarriers(tile, { i, j, tileSize: T })).filter((b) => {
         const x = ((b.x0 + b.x1) / 2) * 100;
         const y = ((b.y0 + b.y1) / 2) * 100;
         return tile.water.some((w) => inPolygon(w.p, x, y)) && !tile.bridges.some((g) => inPolygon(g.p, x, y));

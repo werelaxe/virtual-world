@@ -78,15 +78,16 @@ describe('figure geometry', () => {
     expect(plain).toBeGreaterThan(500);
     expect(dressed).toBeGreaterThan(plain);
     // every piece shows for some flags; CAP and TRICORN together are the peaked cap (police, cadets), which
-    // hides the baseball cap and the tricorn
+    // hides the baseball cap and the tricorn; BEANIE and TRICORN the hussar's shako (not with CAP: all flags are none)
     const cap = visibleTriangles(f, FEAT.CAP) - plain;
     const tricorn = visibleTriangles(f, FEAT.TRICORN) - plain;
     const peaked = visibleTriangles(f, FEAT.PEAKED) - plain;
+    const shako = visibleTriangles(f, FEAT.SHAKO) - plain;
     expect(cap).toBeGreaterThan(100);
     expect(tricorn).toBeGreaterThan(5);
     expect(peaked).toBeGreaterThan(100);
-    expect(visibleTriangles(f, 0xffffff) + cap + tricorn).toBe(f.triangles);
-    expect(visibleTriangles(f, 0xffffff & ~FEAT.TRICORN)).toBe(f.triangles - tricorn - peaked);
+    expect(visibleTriangles(f, 0xffffff) + cap + tricorn + shako).toBe(f.triangles);
+    expect(visibleTriangles(f, 0xffffff & ~FEAT.TRICORN)).toBe(f.triangles - tricorn - peaked - shako);
     // the new pieces: a turned-up collar and a ponytail
     expect(visibleTriangles(f, FEAT.COLLAR)).toBeGreaterThan(plain + 20);
     expect(visibleTriangles(f, FEAT.PONYTAIL)).toBeGreaterThan(plain + 50);

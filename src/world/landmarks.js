@@ -27,7 +27,8 @@
  *      always the smallest on screen (a model not yet near needs 5% headroom; one that misses only that is
  *      skipped). The biggest in view is always near, and so is any model whose sphere spans half the screen
  *      height or more, budget or not (what fills the view is never simplified; the budget can then be exceeded
- *      by those alone). Unknown near triangles are guessed as 5× the mid ones. A model just demoted waits 1.5 s
+ *      by those alone); so is a statue (`meta.nearTo`) whose sphere the camera stands in, while it shows at that size.
+ *      Unknown near triangles are guessed as 5× the mid ones. A model just demoted waits 1.5 s
  *      before it may be near again (the view swinging back and forth).
  *   4. it is not hidden behind houses (setting `landmarks.occlusion`): lines from the eye to 50 points of its box
  *      are tested against the walls of the near tiles (landmark/screenSize.js `boxHidden`, the collision solids),
@@ -85,10 +86,12 @@ import {
 } from 'three';
 import { loadAll } from './landmark/registry.js';
 import { frameOf, toLocal, toWorld } from './landmark/frame.js';
+import { basinsOf } from './landmark/basin.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { TextAtlas } from './landmark/atlas.js';
 import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
 import { SculptStore } from './landmark/sculptFiles.js';
+import { FrontLight } from './landmark/frontLight.js';
 import { FloodPools } from './landmark/pools.js';
 
 const LODS = ['near', 'mid', 'far'];
@@ -533,6 +536,8 @@ class Landmarks {
     this.seasonal = [];
     /** The light of the statues' floodlights on the ground (`meta.flood.pool`). */
     this.pools = new FloodPools();
+    /** The light the floodlit fronts throw back on the ground before them. */
+    this.fronts = new FrontLight();
     /** Pixels of a metre at one metre against the reference screen (`REF_K`). */
     this.density = 1;
     /** The files of the sculpted statues; the engine is busy while one is on its way (screenshots wait). */
@@ -927,7 +932,9 @@ class Landmarks {
       const t = m.nearTris || (mid && mid.state === 'ready' ? mid.tris * NEAR_PER_MID : NEAR_GUESS);
       const isNear = m.shown === 'near';
       const room = isNear ? budget : budget * FIT_PROMOTE;
-      if (i === 0 || m.px >= this.mustPx) sum += t; // the biggest, and what fills the view, are always near
+      // the biggest, and what fills the view, are always near; so is a statue the walker stands beside: of a pair (the lions
+      // of a pier) the middle can lie behind him, and by its sphere it ranks under a palace across the square
+      if (i === 0 || m.px >= this.mustPx || (m.meta.nearTo > 0 && m.distance <= 0 && m.boxPx >= minPx)) sum += t;
       else if (!isNear && this.time < m.holdUntil) this.demote(m); // just demoted: wait (takes nothing)
       else if (!full && sum + t <= room) sum += t;
       else {
@@ -1063,7 +1070,11 @@ class Landmarks {
       const shown = m.shown && m.levels[m.shown];
       if (shown && shown.atlas) shown.atlas.update(hours);
     }
-    if (!this.studioId) this.pools.update(ctx.world.lampLight, this.models, this.mats.flood);
+    if (!this.studioId) {
+      this.pools.update(ctx.world.lampLight, this.models, this.mats.flood);
+      this.fronts.update(ctx.world.lampLight, this.models, this.mats.flood, ctx.world);
+      if (this.fronts.casting) fading = true;
+    }
     // screenshots wait for fades to end
     if (fading && this.fadeToken === null) this.fadeToken = ctx.engine.busy.begin('landmark fade');
     else if (!fading && this.fadeToken !== null) {
@@ -1254,6 +1265,7 @@ class Landmarks {
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
     this.pools.dispose();
+    this.fronts.dispose();
     this.store.dispose();
     this.root.removeFromParent();
     this.mats.dispose();
@@ -1493,10 +1505,38 @@ export default {
       }
       sys.models.push(model);
     }
+    // what the models replace and clear
+    const replaced = new Set();
+    const zones = [];
+    const basins = []; // water the models open in the land (landmark/basin.js)
+    const announce = async () => {
+      replaced.clear();
+      zones.length = basins.length = 0;
+      if (studioId) return;
+      for (const model of sys.models) {
+        const meta = model.meta, frame = model.frame, side = model.sidecar;
+        for (const id of meta.replaces || []) {
+          replaced.add(id);
+          if (side && Array.isArray(side.volumes)) for (const v of side.volumes) if (v.b === id) replaced.add(v.id);
+        }
+        basins.push(...basinsOf(meta, frame));
+        for (const z of meta.clear || []) {
+          // local centre (x, z) to planar
+          const lx = z.x || 0, lz = z.z || 0;
+          const X = frame.x + lx * frame.cos + lz * frame.sin, Z = frame.z - lx * frame.sin + lz * frame.cos;
+          zones.push({ e: X, n: -Z, r: z.r || model.radius, props: z.props === undefined ? true : z.props, barriers: !!z.barriers, walls: !!z.walls });
+        }
+      }
+      await ctx.workers.broadcast('landmark.setup', { replaced: [...replaced], zones: [...zones], basins: [...basins], tileSize: city.tileSize });
+    };
+    // Before the levels are built, not after: that takes longer than `initTimeout` on a slow machine, the tiles start
+    // without this system then, and the chunks they load by that time would keep the buildings and the ground of the map.
+    await announce();
     if (!studioId) {
       // the skyline level and the collision of every model, before the first frame; a model whose far level
       // fails is dropped and replaces nothing, so the generic building stays (no hole)
       await Promise.all(sys.models.map((m) => sys.request(m, 'far')));
+      const all = sys.models.length;
       sys.models = sys.models.filter((m) => {
         const ok = m.levels.far && m.levels.far.state === 'ready' && m.levels.far.mesh;
         if (!ok) {
@@ -1506,28 +1546,9 @@ export default {
         }
         return ok;
       });
+      if (sys.models.length < all) await announce();
     }
 
-    // what the models replace and clear
-    const replaced = new Set();
-    const zones = [];
-    for (const model of sys.models) {
-      if (studioId) break;
-      const meta = model.meta, frame = model.frame, side = model.sidecar;
-      for (const id of meta.replaces || []) {
-        replaced.add(id);
-        if (side && Array.isArray(side.volumes)) for (const v of side.volumes) if (v.b === id) replaced.add(v.id);
-      }
-      for (const z of meta.clear || []) {
-        // local centre (x, z) to planar
-        const lx = z.x || 0, lz = z.z || 0;
-        const X = frame.x + lx * frame.cos + lz * frame.sin, Z = frame.z - lx * frame.sin + lz * frame.cos;
-        zones.push({ e: X, n: -Z, r: z.r || model.radius, props: z.props === undefined ? true : z.props, barriers: !!z.barriers, walls: !!z.walls });
-      }
-    }
-    if (!studioId) {
-      await ctx.workers.broadcast('landmark.setup', { replaced: [...replaced], zones, tileSize: city.tileSize });
-    }
     sys.seasonal = sys.seasonal.filter((m) => sys.models.includes(m));
 
     // where the pieces of the models stand (meta.anchors), world metres

@@ -233,7 +233,7 @@ bool hedgeSurface(out vec3 col) {
     if (hit > 0.75) {
       c = mix(mix(dark, light, clamp(leaf.w * leaf.w * 0.95 + 0.32 * top, 0.0, 1.0)), autumn * (0.75 + 0.5 * leaf.w), turned);
       c *= leaf.z * (0.62 + 0.62 * lump) * 1.12;
-      hedgeRough = 0.72;
+      hedgeRough = lwRough + 0.02;
     } else if (full < 0.9) {
       // the bare wood of the wall: its shoots, those behind them, deeper and dimmer, and the daylight of the far
       // side coming through here and there

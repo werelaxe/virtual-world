@@ -15,7 +15,14 @@
  * They walk: each speck goes to and fro at a walking pace along a straight piece of its lane (on a square most
  * stroll across it, the others stand), worked out in the vertex shader from the clock, so nothing is uploaded.
  *
- * A speck is hidden nearer than the draw distance of the figures (`near`): there the real people stand.
+ * A speck is hidden nearer than the draw distance of the figures (`near`): there the real people stand. From the air,
+ * where a street is looked down on and the figures (a share of the real numbers, setting `pedestrians.density`) look
+ * sparse, half of the specks stand between the far half of the figures too and make the numbers up.
+ *
+ * They have to be seen: from 80 m up Nevsky is two dark streams on the snow. So from the air a speck is never under
+ * 2 x 4 pixels of a 720-line picture within 500 m, and the coats of the cold months are dark. A coat is lit as the
+ * figures are, by the light of the hour (a dark one is nearly black against the snow); over wet stone, which is dark
+ * itself, it is a little lighter. At eye level the marks are smaller: the people of the far bank are no picket fence.
  *
  * ```js
  * const far = new FarDots(ctx, crowd);   // crowd: zones, demand, the walk graph
@@ -32,11 +39,15 @@ import { ZONE } from './demand.js';
 /** Side of a cell, metres. */
 export const FAR_CELL = 250;
 /** Most specks drawn at density 1 (the set is thinned evenly beyond it). */
-export const FAR_CAP = 8000;
+export const FAR_CAP = 12000;
 /** Most specks kept for one cell. */
-const CELL_MAX = 1400;
+const CELL_MAX = 2400;
 /** Share of the real crowd that gets a speck at density 1. */
-const SHARE = 0.5;
+const SHARE = 0.8;
+/** From this height over the ground on the specks begin to fill in between the figures, metres; from the second on they do in full. */
+const AIR = [25, 60];
+/** ... from this share of the figures' draw distance on. */
+const AIR_NEAR = 0.45;
 /** Longest way a speck walks from its middle before it turns round, metres. */
 const STROLL = 34;
 /** Share of the people of a lane and of a square who stand. */
@@ -50,6 +61,8 @@ const COATS = [
   [38, 40, 48], [30, 32, 38], [52, 56, 66], [70, 72, 78], [44, 52, 74], [58, 70, 96], [92, 96, 104], [120, 112, 100],
   [150, 138, 120], [176, 168, 154], [198, 196, 190], [84, 60, 50], [110, 44, 44], [150, 52, 48], [52, 84, 70], [176, 150, 60],
 ];
+/** How many of them, from the front of the list, are worn in the cold months besides the dark red, the green and the mustard. */
+const COLD = [0, 1, 2, 3, 4, 5, 0, 1, 2, 4, 6, 11, 12, 14, 0, 1, 3, 13, 15];
 /** Summer adds light shirts and dresses. */
 const SUMMER = [[214, 212, 206], [190, 200, 214], [222, 206, 180], [200, 96, 84], [96, 140, 176], [226, 226, 224], [180, 190, 150], [214, 170, 80]];
 
@@ -70,6 +83,13 @@ export function farExpect(per100, len, k) {
  */
 export function farColor(u, day, out, o) {
   const summer = day > 135 && day < 260;
+  if (day < 100 || day > 304) {
+    const w = COATS[COLD[Math.min(COLD.length - 1, Math.floor(u * COLD.length))]];
+    out[o] = w[0];
+    out[o + 1] = w[1];
+    out[o + 2] = w[2];
+    return;
+  }
   const n = COATS.length + (summer ? SUMMER.length * 2 : 0);
   const i = Math.min(n - 1, Math.floor(u * n));
   const c = i < COATS.length ? COATS[i] : SUMMER[(i - COATS.length) % SUMMER.length];
@@ -141,15 +161,19 @@ export class FarDots {
       g.setAttribute('aWalk', wa);
       g.setDrawRange(0, 0);
       g.boundingSphere = new Sphere(new Vector3(), 1e7);
-      const m = new PointsMaterial({ size: 1.9, sizeAttenuation: true, vertexColors: true, fog: true });
-      this.uniforms = { uFarNear: { value: this.near }, uFarLight: { value: 1 }, uFarTime: { value: 0 } };
+      const m = new PointsMaterial({ size: 1.8, sizeAttenuation: true, vertexColors: true, fog: true });
+      this.uniforms = { uFarNear: { value: this.near }, uFarFull: { value: this.near }, uFarLight: { value: 1 }, uFarTime: { value: 0 }, uFarAir: { value: 0 } };
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uFarNear = this.uniforms.uFarNear;
+        sh.uniforms.uFarFull = this.uniforms.uFarFull;
         sh.uniforms.uFarLight = this.uniforms.uFarLight;
         sh.uniforms.uFarTime = this.uniforms.uFarTime;
-        // an upright mark of at least 1.4 x 3 pixels; nothing where the real figures are drawn
+        sh.uniforms.uFarAir = this.uniforms.uFarAir;
+        // an upright mark the size of a man, of at least 2 x 4 pixels of 720 lines from the air (1 x 2 far off), of
+        // 1.5 x 3 (1 x 2) at eye level; nothing where the real figures are drawn, half of them where they thin out
+        // as seen from the air. Seen from above a man is shorter; from 6 pixels on he has a head and narrower legs
         sh.vertexShader = sh.vertexShader
-          .replace('void main() {', 'uniform float uFarNear;\nuniform float uFarTime;\nattribute vec4 aWalk;\nvoid main() {')
+          .replace('void main() {', 'uniform float uFarNear;\nuniform float uFarFull;\nuniform float uFarTime;\nuniform float uFarAir;\nattribute vec4 aWalk;\nvarying float vFarHalf;\nvarying float vFarMan;\nvoid main() {')
           .replace(
             '#include <begin_vertex>',
             `#include <begin_vertex>
@@ -159,14 +183,29 @@ export class FarDots {
               transformed += aWalk.xyz * (4.0 * abs(farT - 0.5) - 1.0);
             }`,
           )
+          .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb = pow(max(vColor.rgb, vec3(1e-4)), vec3(2.2));') // (the coats are kept in sRGB)
           .replace(
             '#include <fog_vertex>',
             `#include <fog_vertex>
-            gl_PointSize = clamp(gl_PointSize, 3.0, 7.0);
-            if (length(mvPosition.xyz) < uFarNear) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
+            float farD = length(mvPosition.xyz);
+            float farOff = smoothstep(500.0, 1400.0, farD);
+            float farMin = max(2.0, scale * mix(mix(0.0084, 0.0052, farOff), mix(0.0112, 0.0062, farOff), uFarAir));
+            float farDown = clamp(-(viewMatrix[1].x * mvPosition.x + viewMatrix[1].y * mvPosition.y + viewMatrix[1].z * mvPosition.z) / max(farD, 1.0), 0.0, 1.0);
+            gl_PointSize = clamp(gl_PointSize * projectionMatrix[1][1] * (sqrt(1.0 - farDown * farDown) + 0.2 * farDown), farMin, max(farMin, scale * 0.028));
+            vFarHalf = clamp(1.0 / gl_PointSize, 0.15, 0.27);
+            vFarMan = smoothstep(5.0, 6.0, gl_PointSize);
+            if (farD < uFarNear || (farD < uFarFull && fract(aWalk.w * 13.7) > 0.5)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
           );
         sh.fragmentShader = sh.fragmentShader
-          .replace('void main() {', 'uniform float uFarLight;\nvoid main() {\n  if (abs(gl_PointCoord.x - 0.5) > 0.24) discard;')
+          .replace(
+            'void main() {',
+            `uniform float uFarLight;
+varying float vFarHalf;
+varying float vFarMan;
+void main() {
+  float farW = gl_PointCoord.y < 0.17 ? 0.55 : gl_PointCoord.y < 0.58 ? 1.0 : 0.7;
+  if (abs(gl_PointCoord.x - 0.5) > vFarHalf * mix(1.0, farW, vFarMan)) discard;`,
+          )
           .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= uFarLight * (gl_PointCoord.y < 0.28 ? 1.25 : 1.0);');
       };
       this.points = new Points(g, m);
@@ -175,6 +214,28 @@ export class FarDots {
       this.points.matrixAutoUpdate = false;
       ctx.scene.add(this.points);
     }
+  }
+
+  /** 0 at eye height .. 1 from the height at which the specks fill in between the figures. */
+  static air(y) {
+    const u = Math.max(0, Math.min(1, (y - AIR[0]) / (AIR[1] - AIR[0])));
+    return u * u * (3 - 2 * u);
+  }
+
+  /**
+   * The light on somebody who stands in the street, as a factor of the colour of the coat: half of the sky and of
+   * the ground round him, the sun on a part of what is seen of him, the lamps at night. A little less over snow (the
+   * eye takes the white for its measure), more over wet stone.
+   * @param {Object} env `ambientSky`, `ambientGround`, `sunColor`, their intensities, `snowCover`, `wetness`, `lampsOn`
+   */
+  static light(env) {
+    const lum = (c, d) => (c ? 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b : d);
+    const num = (v, d) => (typeof v === 'number' && v >= 0 ? v : d);
+    const s = Math.min(1, num(env.snowCover, 0));
+    const w = Math.min(1, num(env.wetness, 0)) * (1 - s);
+    const sky = 0.5 * (lum(env.ambientSky, 0.73) + lum(env.ambientGround, 0.4)) * num(env.ambientIntensity, 1.5);
+    const sun = 0.4 * lum(env.sunColor, 0.96) * num(env.sunIntensity, 3);
+    return ((sky + sun) / Math.PI + 0.1 * Math.min(1, num(Number(env.lampsOn), 0))) * (1 - 0.2 * s) * (1 + 0.55 * w);
   }
 
   /** The cell that holds (x, z). */
@@ -228,10 +289,14 @@ export class FarDots {
     this._time += dt;
     if (this.uniforms) {
       this.uniforms.uFarTime.value = this._time;
-      this.uniforms.uFarNear.value = Math.max(0, this.near - 6);
       const env = this.ctx.env || {};
-      // (a little under the lit ground: clothes in shade and in sun, seen from afar)
-      this.uniforms.uFarLight.value = 0.82 * (1 - 0.8 * Math.max(0, Math.min(1, env.night || 0)));
+      const cam = this.ctx.camera;
+      const full = Math.max(0, this.near - 6);
+      const air = FarDots.air(cam && cam.position ? cam.position.y : 0);
+      this.uniforms.uFarFull.value = full;
+      this.uniforms.uFarNear.value = full * (1 - (1 - AIR_NEAR) * air);
+      this.uniforms.uFarAir.value = air;
+      this.uniforms.uFarLight.value = FarDots.light(env);
     }
     this.ms = this.ms * 0.95 + (performance.now() - t0) * 0.05;
   }

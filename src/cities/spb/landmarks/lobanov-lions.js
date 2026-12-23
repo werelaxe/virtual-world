@@ -12,8 +12,8 @@
  * long and 1.6 m to the crown of the head.
  *
  * Real data: the two OSM `artwork` nodes «Лев» (planar -461.71, -409.17 and -466.31, -412.76: 5.83 m apart),
- * 1.6 m in front of the 23.9 m edge of the portico of building -3077276, which runs at azimuth 232.4°. The house
- * itself is the generic classicist building of the tile layer: this model only adds the pair.
+ * 1.6 m in front of the 23.9 m edge of the portico of building -3077276, which runs at azimuth 232.4°. The house has a model
+ * of its own, `lobanov-house.js`: this one adds the pair to its portico.
  *
  * Local frame: origin = midway between the two nodes at pavement level, +z = out of the portico into the street
  * (azimuth 322.4), +x = along the front to the south-west.

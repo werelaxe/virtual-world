@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .tags import is_yes, parse_float, parse_length
+from .widths import fit_widths
 
 DRIVABLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
             "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "road",
@@ -106,7 +107,8 @@ def resolve_way(tags: dict) -> dict | None:
                 lanes = _DEFAULT_LANES.get(base, (2, 1))[1 if ow else 0]
         lanes = int(round(lanes))
         w = parse_length(tags.get("width"))
-        if w is None or not (2.0 <= w <= 60.0):
+        guess = w is None or not (2.0 <= w <= 60.0)
+        if guess:
             if base == "service":
                 w = _SERVICE_WIDTH.get(tags.get("service"), 4.0) if lanes <= 1 else lanes * 3.0
             elif base == "track":
@@ -115,6 +117,7 @@ def resolve_way(tags: dict) -> dict | None:
                 w = lanes * _LANE_WIDTH.get(base, 3.1) + _SIDE_SPACE.get(base, 1.5)
     else:
         cls = "foot"
+        guess = False
         lanes = 0
         w = parse_length(tags.get("width"))
         if w is None or not (0.4 <= w <= 60.0):
@@ -128,6 +131,8 @@ def resolve_way(tags: dict) -> dict | None:
         out["n"] = name
     if is_yes(tags.get("lit")):
         out["lit"] = 1
+    if guess:
+        out["guess"] = 1  # the width is a guess: `widths.fit_widths` checks it against the pavements
     return out
 
 
@@ -189,4 +194,5 @@ def load_network(ways: list[dict]) -> list[Seg]:
             fam = "tram" if rk == "tram" else "rail"
             out.append(Seg(w, fam, {"k": rk}, bridge, tun, False, layer, 1.4 if fam == "tram" else 2.3,
                            3.2 if fam == "tram" else 6.5))
+    fit_widths(out)
     return out

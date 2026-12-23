@@ -4,12 +4,12 @@
  * crossed edge of the finer lattice in the plane joins its two fine cells above with the one or two coarse cells below).
  * Eyelids and lips are two millimetres wide: at 2.5 mm they break into teeth.
  */
-import { makeGrid, rootsOf, mergeBlocks, surfaceNets } from '../../horse-tamers/lib/mesh.js';
+import { makeGrid, rootsOf, mergeBlocks, surfaceNets, closeBand } from '../../horse-tamers/lib/mesh.js';
 
 const ROOT = 64;
 
-/** `pool` from horse-tamers/lib/pool.js. Returns `{ pos, nrm, ao, idx, dropped }` like its `polygonise`. */
-export async function castSplit(pool, { bounds, cell, split, safety = 2, aoRadii = null }) {
+/** `pool` from horse-tamers/lib/pool.js. Returns `{ pos, nrm, ao, idx, dropped }` like its `polygonise`. `field`: the same field, built here, to close gaps of the band (`closeBand`). `limit`: the most vertices the file can hold; more throws before the long last pass. */
+export async function castSplit(pool, { bounds, cell, split, safety = 2, aoRadii = null, field = null, limit = Infinity }) {
   const A = makeGrid(bounds, cell), J = Math.round((split - A.o[1]) / cell);
   const B = { o: A.o, h: cell / 2, n: A.n.map((v) => v * 2), nb: A.n.map((v) => v / 8 + 1) };
   const sample = async (grid, keep) => {
@@ -21,8 +21,17 @@ export async function castSplit(pool, { bounds, cell, split, safety = 2, aoRadii
     await pool.run(jobs, (r, i) => { const m = new Map(); r.keys.forEach((k, n) => m.set(k, r.arrays[n])); m.evals = r.evals; maps[i] = m; });
     return mergeBlocks(maps);
   };
-  const low = surfaceNets(A, await sample(A, (j) => j <= J), (i, j) => j < J);
-  const blocks = await sample(B, (j) => j + ROOT >= 2 * J - 2), high = surfaceNets(B, blocks, (i, j, k, a) => j > 2 * J || (a === 1 && j === 2 * J));
+  const coarseBlocks = await sample(A, (j) => j <= J), blocks = await sample(B, (j) => j + ROOT >= 2 * J - 2);
+  if (field) {
+    // each lattice only on its own side of the plane: `closeBand` follows the surface wherever it goes, so a lid of air ends its way
+    const under = A.o[1] + (J + 2.5) * cell, over = B.o[1] + (2 * J - 3.5) * B.h;
+    closeBand((x, y, z) => (y < under ? field(x, y, z) : 1), A, coarseBlocks);
+    closeBand((x, y, z) => (y > over ? field(x, y, z) : 1), B, blocks);
+  }
+  const low = surfaceNets(A, coarseBlocks, (i, j) => j < J), high = surfaceNets(B, blocks, (i, j, k, a) => j > 2 * J || (a === 1 && j === 2 * J));
+
+  const many = (low.idx.length + high.idx.length) / 6 * 1.01, least = many / limit;      // half as many vertices as triangles
+  if (least > 1) throw new Error(`${Math.round(many)} vertices are too many: cast again with --cell=${(Math.ceil(cell * 1e4 * Math.sqrt(least) + 0.5) / 10).toFixed(1)}`);
 
   // the seam: the edges along x and z of the fine lattice in the plane
   const nl = low.pos.length / 3, nh = high.pos.length / 3, more = [], moreGrad = [], extra = new Map(), seam = [];

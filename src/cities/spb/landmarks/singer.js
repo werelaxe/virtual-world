@@ -13,9 +13,11 @@
  * windows in threes, the sixth floor arched), steep dark mansard with round and oval dormers to 29, the corner
  * drum, the ribbed glass dome (oval in plan) to 43, three bronze women holding the glass globe «ЗИНГЕРЪ» to 47.
  * Two bronze Valkyries on ship's prows stand at the third and fourth floors either side of the corner; an eagle
- * spreads its wings at the foot of the dome; «ДОМ КНИГИ» in gold over the corner door.
+ * spreads its wings on a fall of drapery at the foot of the dome; «ДОМ КНИГИ» in gold over the corner door.
  */
 import { kitOrder } from '../../../world/landmark/ext/nevsky/common.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import eagleFar from './eagles/singer-eagle.far.js';
 
 export const meta = {
   id: 'singer',
@@ -354,7 +356,7 @@ function mansard(g, k, Q) {
 
 /* -------------------------------------------------------------------------------------------- tower */
 
-function tower(g, k, Q) {
+function tower(g, k, Q, env) {
   // oriented on the corner diagonal (local +z of this frame points at the chamfer)
   const az = Math.atan2(16.6 - T[0], 24.4 - T[1]) * (180 / Math.PI);
   g.push().at(T[0], 0, T[1]).rotY(az);
@@ -391,7 +393,9 @@ function tower(g, k, Q) {
   // the eagle at the foot of the dome, facing the corner
   g.mat(Q.patina).flood(1.6);
   g.push().at(0, DRUM, 3.55);
-  g.eagle({ h: 2.3, heads: 1, spread: 0.9 });
+  // (its wings are thrown up in a V, each half as long again as the bird is high; it stands on drapery that falls over the
+  // cornice, an olive branch in its claws: carved offline after photographs from the roof, scripts/beasts/eagles.js)
+  if (!drawSculpt(g, env, 'singer-eagle', { far: eagleFar })) g.eagle({ h: 2.1, heads: 1, spread: 1.6, raise: 54 });
   g.pop();
   // the crown: three bronze women hold the glass globe
   const yt = y0 + 11.0;
@@ -438,6 +442,8 @@ function tower(g, k, Q) {
 
 /* -------------------------------------------------------------------------------------------- build */
 
+export const sculpts = (q) => sculptFiles('singer-eagle', q, (name) => new URL(`./eagles/${name}.vws`, import.meta.url));
+
 export function build(k, env) {
   const g = k.geo(env);
   const Q = materials(k);
@@ -446,7 +452,7 @@ export function build(k, env) {
   corner(g, k, Q);
   backWalls(g, Q);
   mansard(g, k, Q);
-  tower(g, k, Q);
+  tower(g, k, Q, env);
   return g;
 }
 

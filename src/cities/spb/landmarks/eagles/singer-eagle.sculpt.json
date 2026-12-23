@@ -1,0 +1,32 @@
+{
+  "name": "singer-eagle",
+  "title": "Орёл дома Зингера",
+  "source": "scripts/beasts/eagles.js (node scripts/beasts/eagles-bake.mjs singer-eagle)",
+  "height": 4.555,
+  "floor": 3,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.611,
+        1.692,
+        -0.282,
+        0.611,
+        2.397,
+        0.611
+      ],
+      "tris": {
+        "near": 7360,
+        "lite": 2520,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 46000,
+    "lite": 18000,
+    "mid": 2600,
+    "far": 300
+  }
+}

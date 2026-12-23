@@ -29,6 +29,7 @@
 import { klodtHorse, athlete, horseSection } from '../../../world/landmark/ext/nevsky/sculpt.js';
 import { hash01 } from '../../../world/landmark/ext/nevsky/russian.js';
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { verdigris } from '../../../world/landmark/ext/equestrian/verdigris.js';
 import { noise3 } from '../../../world/landmark/kit/figure/mesh.js';
 import walkFar from './anichkov-bridge/sculpts/klodt-walk.far.js';
 import bridleFar from './anichkov-bridge/sculpts/klodt-bridle.far.js';
@@ -42,7 +43,7 @@ import kneelFar from './anichkov-bridge/sculpts/klodt-kneel.far.js';
 export const PEDESTALS = Object.freeze([
   { corner: 'NW', e: 1517.582, n: -616.099, y: 2.102, away: -75.7 },
   { corner: 'NE', e: 1573.062, n: -628.489, y: 2.101, away: 101.97 },
-  { corner: 'SW', e: 1514.281, n: -654.898, y: 2.304, away: -75.75 },
+  { corner: 'SW', e: 1505.092, n: -656.2, y: 2.1, away: -75.2 },
   { corner: 'SE', e: 1562.024, n: -670.033, y: 2.103, away: 107.12 },
 ]);
 /** The pedestal size of the bridges layer (src/world/embankments/rules.js `PEDESTALS[POST.PED_HORSE]`). */
@@ -58,7 +59,7 @@ const POST = { along: 0.92, across: 0.46, h: 1.12, cap: 0.13 };
 /** The bronze slab under each group, metres. */
 const SLAB = { w: 1.4, h: 0.22, d: 2.44 };
 
-const E0 = 1541.7425, N0 = -642.382;
+const E0 = 1539.44, N0 = -642.705;
 
 /** Planar (e, n) of the OSM `artwork=statue` nodes of the four groups: the props layer would draw a generic statue on each. */
 const OSM_STATUES = [[1521.0, -617.9], [1556.0, -666.8], [1511.2, -656.1], [1567.4, -628.5]];
@@ -422,12 +423,16 @@ function materials(k) {
     // Klodt's bronze as it is today: dark, neutral, with the grey sheen of the sky on it. The base is much lighter than the eye
     // expects: without a mirrored sky a truly dark metal reads as a black cut-out against the light (medians of the
     // photographs 60 to 117 of 255; `#4E4A40` gave 18 to 58)
-    bronze: k.mat(k.KIND.patina, '#827C7A', { flood: 0.7 }),
-    bronzeDark: k.mat(k.KIND.patina, '#5B5654', { flood: 0.7 }),
-    letters: k.mat(k.KIND.patina, '#ADA598', { flood: 0.7 }),
-    granite: k.mat(k.KIND.stone, '#AE8E82', { flood: 0.45 }),
+    // at night the bridge has its lanterns and a few weak lamps at the pedestals: more light than this turns bronze into plaster
+    bronze: k.mat(k.KIND.patina, '#827C7A', { flood: 0.16 }),
+    bronzeDark: k.mat(k.KIND.patina, '#5B5654', { flood: 0.18 }),
+    letters: k.mat(k.KIND.patina, '#ADA598', { flood: 0.32 }),
+    granite: k.mat(k.KIND.stone, '#AE8E82', { flood: 0.16 }),
   };
 }
+
+/** The skin of the casts (verdigris.js). */
+const SKIN = { dark: '#6A625D', worn: '#96908C', green: '#76857A', edge: 0.16, run: 0.1, scale: 1.3 };
 
 /** Group frame of a pedestal in the model frame: position, the turn `rotY` (degrees), the side of the roadway (+1: +x). */
 export function frameOf(p) {
@@ -443,7 +448,10 @@ export function build(k, env) {
     if (scarred && g.near) plaque(g, k, M);
     slab(g, k, M, p.corner, f.side);
     g.at(0, SLAB.h, 0).mat(M.bronze);
-    if (!drawSculpt(g, env, c.name, { far: c.far, height: 4 })) {
+    const from = g.nv;
+    // brown-black in the hollows, grey where the sky lies on it, a breath of green on the backs
+    if (drawSculpt(g, env, c.name, { far: c.far, height: 4 })) verdigris(g, from, SKIN);
+    else {
       if (c.mirror) g.mirrorX();
       tamer(g, { kind: c.kit, shod: c.shod, seed: 17 + i * 31 }, M);
     }

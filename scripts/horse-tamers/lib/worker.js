@@ -1,9 +1,10 @@
 /** Worker thread of the sculpt pool: builds the field of the sculpt module, then samples and refines on request. */
 import { parentPort, workerData } from 'node:worker_threads';
 import { sampleBand, refineVertices } from './mesh.js';
+import { lens } from './lens.js';
 
 const mod = await import(workerData.module);
-const field = await mod[workerData.entry](workerData.params);
+const built = await mod[workerData.entry](workerData.params), field = workerData.params?.lens ? lens(built, workerData.params.lens) : built;
 parentPort.on('message', (msg) => {
   if (msg.op === 'sample') {
     const blocks = sampleBand(field, msg.grid, msg.roots, msg.opts);

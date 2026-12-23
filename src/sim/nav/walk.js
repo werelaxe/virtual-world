@@ -125,6 +125,22 @@ export class WalkNet {
     this._id = 0;
     this._heap = null;
     this._step = createWalkStep();
+    /** Directed walk lanes that lead nowhere and run out into car lanes: metres left out at their end (pavement.js). */
+    this.cuts = new Map();
+    const wc = graph.walkCut;
+    if (wc) for (let i = 0; i < wc.wd.length; i++) this.cuts.set(wc.wd[i], wc.cut[i]);
+    /** Directed walk lanes whose kerb at a crossing is on the way of a tram or a car: how far before the node to wait. */
+    this.holds = new Map();
+    const wh = graph.walkHold;
+    if (wh) for (let i = 0; i < wh.wd.length; i++) this.holds.set(wh.wd[i], wh.d[i]);
+    /** Pavements and footways beside a tram track (`edge * 3 + side`): half of the width the trams leave to walk on. */
+    this.bands = new Map();
+    const wb = graph.walkBand;
+    if (wb) for (let i = 0; i < wb.id.length; i++) this.bands.set(wb.id[i], wb.half[i]);
+    /** Footways that lie inside a car lane: edge -> metres to the right of a -> b where people walk beside it. */
+    this.shifts = new Map();
+    const ws = graph.walkShift;
+    if (ws) for (let i = 0; i < ws.e.length; i++) this.shifts.set(ws.e[i], ws.d[i]);
     /** Lanes expanded by the last route search. */
     this.expanded = 0;
   }
@@ -143,7 +159,10 @@ export class WalkNet {
     const g = this.graph;
     const e = wdEdge(wd);
     const side = wdSide(wd);
-    if (side === 0) return 0;
+    if (side === 0) {
+      const d = this.shifts.size > 0 ? this.shifts.get(e) : undefined;
+      return d === undefined ? 0 : wd & 1 ? -d : d;
+    }
     const ab = side === 1 ? -g.edgeSl[e] : g.edgeSr[e];
     return wd & 1 ? -ab : ab;
   }
@@ -154,13 +173,26 @@ export class WalkNet {
     const e = wdEdge(wd);
     const side = wdSide(wd);
     const hw = g.edgeWidth[e] * 0.5;
-    if (side === 0) return Math.max(0.5, hw);
-    return Math.max(0.5, Math.min(3, (side === 1 ? g.edgeSl[e] : g.edgeSr[e]) - hw));
+    const free = side === 0 ? Math.max(0.5, hw) : Math.max(0.5, Math.min(3, (side === 1 ? g.edgeSl[e] : g.edgeSr[e]) - hw));
+    const band = this.bands.size > 0 ? this.bands.get(wd >> 1) : undefined;
+    return band < free ? band : free;
   }
 
   /** Length of the lane, metres (the length of its edge). */
   length(wd) {
     return this.graph.edgeLen[wdEdge(wd)];
+  }
+
+  /** How far a walker with nowhere to go from there walks along the lane: its length, less where it lies in the road. */
+  reach(wd) {
+    const len = this.graph.edgeLen[wdEdge(wd)];
+    const cut = this.cuts.size > 0 ? this.cuts.get(wd) : undefined;
+    return cut === undefined ? len : len - cut;
+  }
+
+  /** Is `s` on the part of the lane nobody walks on (see `reach`), at either end of it? */
+  offLimits(wd, s) {
+    return this.cuts.size > 0 && (s > this.reach(wd) || this.graph.edgeLen[wdEdge(wd)] - s > this.reach(wd ^ 1));
   }
 
   /** Node the directed lane ends at. */
@@ -326,6 +358,7 @@ export class WalkNet {
     const max2 = Math.min(lenOut * 0.9, 30);
     let t1 = o1 !== 0 || o2 !== 0 ? Math.min(2, lenIn * 0.45) : 0;
     let t2 = o1 !== 0 || o2 !== 0 ? Math.min(2, lenOut * 0.45) : 0;
+    let met = false;
     if (_an.cross === CROSS.NONE) {
       // a corner: where the two walking lines meet
       const bx = -u2z * o2 + u1z * o1;
@@ -337,7 +370,14 @@ export class WalkNet {
         if (a >= 0 && b >= 0 && a <= max1 && b <= max2) {
           t1 = a;
           t2 = b;
+          met = true;
         }
+      }
+      // two ways that part at a sharp angle: their pavements meet far out, or not at all, and the point between them
+      // near the node is roadway. Over from one to the other where both are clear of it
+      if (!met && (o1 !== 0 || o2 !== 0)) {
+        t1 = Math.min(Math.max(t1, this._clearOf(deOut, u1x, u1z, o1)), Math.min(lenIn * 0.9, 60));
+        t2 = Math.min(Math.max(t2, this._clearOf(deIn ^ 1, u2x, u2z, o2)), Math.min(lenOut * 0.9, 60));
       }
     } else {
       // a crossing: stop at the near kerb, land on the far kerb
@@ -354,6 +394,15 @@ export class WalkNet {
         if (leg !== legIn) t1 = Math.max(t1, clear(lx, lz, u1x, u1z, o1, c));
         if (leg !== legOut) t2 = Math.max(t2, clear(lx, lz, u2x, u2z, o2, c));
       }
+      // and clear of the street next to it on the side of that pavement (a slip road that parts there)
+      if (o1 !== 0) t1 = Math.max(t1, this._clearOf(this._beside(node, legIn, o1), u1x, u1z, o1));
+      if (o2 !== 0) t2 = Math.max(t2, this._clearOf(this._beside(node, legOut, o2), u2x, u2z, o2));
+      if (this.holds.size > 0) {
+        const h1 = this.holds.get(wdIn);
+        const h2 = this.holds.get(wdOut ^ 1);
+        if (h1 > t1) t1 = h1;
+        if (h2 > t2) t2 = h2;
+      }
       t1 = Math.min(t1, max1);
       t2 = Math.min(t2, max2);
     }
@@ -369,6 +418,26 @@ export class WalkNet {
     out.y1 = _sample.y;
     out.length = Math.hypot(out.x1 - out.x0, out.z1 - out.z0);
     return out;
+  }
+
+  /** The leg of `node` next to leg `k` on the side its pavement lies on (`o` metres right of it), as a directed edge. */
+  _beside(node, k, o) {
+    const g = this.graph;
+    const a0 = g.nodeAdj0[node];
+    const d = g.nodeAdj0[node + 1] - a0;
+    return g.adj[a0 + ((o > 0 ? k + 1 : k - 1 + d) % d)];
+  }
+
+  /** From how far on along `u` the line `o` metres right of it is clear of the carriageway of the leg `de`. */
+  _clearOf(de, ux, uz, o) {
+    const g = this.graph;
+    if (!((g.deFlags[de] | g.deFlags[de ^ 1]) & DE.DRIVE)) return 0;
+    const lx = g.deDirX[de];
+    const lz = g.deDirZ[de];
+    const t = clear(lx, lz, ux, uz, o, g.edgeWidth[de >> 1] * 0.5 + 0.4);
+    // (the leg begins at the node: where it leads the other way, the line is soon beside its start and past it)
+    const cs = lx * ux + lz * uz;
+    return cs < -0.05 ? Math.max(0, Math.min(t, (o * (lx * uz - lz * ux)) / cs)) : t;
   }
 
   /**

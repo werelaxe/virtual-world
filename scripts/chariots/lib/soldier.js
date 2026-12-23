@@ -152,7 +152,7 @@ export function soldier(o) {
   }
   if (o.boots) for (const q of ['L', 'R']) {
     const a = knee[q], b = o.legs[q].ankle, T = o.boots.top ?? 0.14, F2 = (x, y, z) => { const d = V.sub(b, a), t = V.dot(V.sub([x, y, z], a), d) / V.dot(d, d); return (T - t) * 0.42; }; F2.b = [-2, -1, -2, 2, 3, 2]; F2.slack = 0;
-    const d = V.norm(V.sub(b, a)), c = V.mad(a, d, 0.42 * T + 0.01), n = V.norm(o.legs[q].front), toe = foot[q].toe, tn = V.norm(toe), bt = union(0.02, m.legs[q].field, ellipsoid(V.add(b, V.add(V.mul(tn, 0.082), [0, -0.034, 0])), [0.05, 0.036, 0.132], M3.fromAxes(V.cross([0, 1, 0], tn), [0, 1, 0], tn)), ellipsoid(V.add(b, V.add(V.mul(tn, 0.15), [0, -0.047, 0])), [0.05, 0.03, 0.074], M3.fromAxes(V.cross([0, 1, 0], tn), [0, 1, 0], tn)), cone(b, V.add(b, V.add(V.mul(tn, -0.012), [0, -0.034, 0])), 0.038, 0.034));
+    const d = V.norm(V.sub(b, a)), c = V.mad(a, d, 0.42 * T + 0.01), n = V.norm(o.legs[q].front), toe = foot[q].toe, tn = V.norm(toe), fit = o.boots.fit ?? 1, bt = union(0.02, m.legs[q].field, ellipsoid(V.add(b, V.add(V.mul(tn, 0.082), [0, -0.034, 0])), [0.05 * fit, 0.036 * fit, 0.132 * fit], M3.fromAxes(V.cross([0, 1, 0], tn), [0, 1, 0], tn)), ellipsoid(V.add(b, V.add(V.mul(tn, 0.15), [0, -0.047, 0])), [0.05 * fit, 0.03 * fit, 0.074 * fit], M3.fromAxes(V.cross([0, 1, 0], tn), [0, 1, 0], tn)), cone(b, V.add(b, V.add(V.mul(tn, -0.012), [0, -0.034, 0])), 0.038, 0.034));
     wear.push([intersect(offset(bt, 0.01), F2, 0.004), 0.003], [torus(c, 0.064, 0.012, M3.alongY(d, n)), 0.006]);
     if (o.boots.greave) wear.push([ellipsoid(V.mad(V.lerp(a, b, 0.0), n, 0.045), [0.045, 0.055, 0.025], M3.alongY(d, n)), 0.01]);
   }

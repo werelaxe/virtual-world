@@ -4,24 +4,58 @@
  * street.md (Palace Square, "column"); night: docs/style/life.md §10.2.
  *
  * Local frame: origin = centre of the OSM footprint of relation 2000648 on the ground of the square, +z = the
- * palace face (323.5°, the azimuth of the mapped square; the dossier gives 324°), +x = towards 53.5°.
+ * palace face (323.5°, the azimuth of the mapped square; the dossier gives 324°), +x = towards 233.5°.
  *
- * Heights bottom to top (the dossier's, the OSM parts agree within 0.4 m): three pink granite steps to 1.6 m;
- * red granite pedestal 6.3 m square to 8.6 m with bronze base moulding, four bronze reliefs 5.24 x 3.1 m, a
- * cornice with bronze eagles on the corners holding oak garlands, and two attic steps; bronze base ring with a
- * laurel torus to 10 m; the polished shaft 25.6 m, 3.66 → 3.17 m; bronze Doric capital to 38.2 m (abacus 5.2 m);
- * bronze cylinder with a hemispherical top to 41.2 m; the angel 4.26 m with a cross of 6.4 m (top 47.6 m).
+ * Heights bottom to top: three granite steps to 1.6 m and a red granite block to 3.1 m; from there up to the shaft all is
+ * dark bronze: a plain block, a base moulding, the die with its four reliefs 5.24 x 3.1 m, a cornice with eagles on the corners
+ * holding oak garlands, the attic, and at 10 m the ring wound in laurel (heights in `alexander-column/layout.js`); the
+ * polished shaft 25.6 m, 3.66 → 3.17 m; bronze Doric capital to 38.2 m (abacus 5.2 m); bronze cylinder with a
+ * hemispherical top to 41.2 m; the angel 4.26 m with a cross of 6.4 m (top 47.6 m).
+ *
+ * The reliefs, the ornament of the mouldings and the All-Seeing Eye are a model of their own, `alexander-column-reliefs.js`,
+ * drawn within some 300 m; here the panels are their plain ground.
  */
 
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import eagleFar from './eagles/column-eagle.far.js';
+import { Finish, plate } from '../../../world/landmark/kit/beast/mesh.js';
+import { BRONZE, CORNICE, DIE, GROUND, PLACE, Y } from './alexander-column/layout.js';
+
 const R2 = Math.SQRT2;
+
+/**
+ * A rope of leaves (the oak garlands, the laurel wreath): `path(t)` = the axis, t = 0..1, `r` its radius, `rows`
+ * overlapping rows of `round` leaves each, `leaf` = [length, width];
+ * `seen(P, N)`: false for a leaf that looks at the wall. Near level.
+ */
+function leafRope(g, path, r, rows, round, leaf, seen) {
+  const F = new Finish(g, 1.6, true);
+  F.brown = true;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  for (let i = 0; i < rows; i++) {
+    const t = i / rows, P = path(t), T = unit(sub(path(t + 0.5 / rows), path(t - 0.5 / rows)));
+    const A = unit(cross(T, [0, 1, 0])), B = cross(A, T);
+    for (let j = 0; j < round; j++) {
+      const a = ((j + (i % 2) / 2) / round) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
+      const N = [0, 1, 2].map((k) => A[k] * c + B[k] * d);
+      if (!seen(P, N)) continue;
+      // the leaf grows out of the rope, bends back over the next row and stands its tip well off it; no two alike
+      const S = cross(N, T), v = ((i * 7 + j * 3) % 5) / 4, w = ((i * 3 + j * 5) % 7) / 3 - 1;
+      const from = P.map((q, k) => q + N[k] * r * 0.8), to = P.map((q, k) => q + T[k] * leaf[0] + S[k] * leaf[1] * 0.28 * w + N[k] * r * (1.16 + 0.22 * v));
+      plate(g, F, from, to, { w: leaf[1], side: S, out: N, n: 2, rib: leaf[1] * 0.16, bow: r * 0.22, root: 0.55, tip: 0.5 });
+    }
+  }
+}
 
 export const meta = {
   id: 'alexander-column',
   name: 'Александровская колонна',
   replaces: [-2000648],
   // the centre of the mapped footprint (the city origin, the dossier's point, is 3 m to the south-west of it)
-  at: { e: 2.585, n: 1.475 },
-  facing: 323.5,
+  at: PLACE.at,
+  facing: PLACE.facing,
   ground: 'curb',
   radius: 24,
   height: 47.6,
@@ -39,70 +73,6 @@ export const meta = {
 /** A square moulding drawn as a 4-sided lathe: `prof` = `[[half width, y], ...]` bottom to top. */
 function squareMould(g, prof, y = 0) {
   g.lathe({ profile: prof.map(([a, h]) => [a * R2, h]), sides: 4, y, crease: 20 });
-}
-
-/** The pedestal relief of one face, on the plane z = 0 of the current frame (facing +z), bottom at y = 0. */
-function reliefPanel(g, k, side, M, env) {
-  const w = 5.24, h = 3.1;
-  const bronze = M.bronze;
-  g.push().mat(bronze).flood(1);
-  // the slab and its moulded frame
-  g.box({ w, h, d: 0.06, y: 0, z: 0.03, open: 'k' });
-  if (!g.far) {
-    const f = 0.14;
-    for (const [bw, bh, bx, by] of [[w, f, 0, 0], [w, f, 0, h - f], [f, h - 2 * f, -w / 2 + f / 2, f], [f, h - 2 * f, w / 2 - f / 2, f]]) {
-      g.box({ w: bw, h: bh, d: 0.12, x: bx, y: by, z: 0.06, open: 'k' });
-    }
-  }
-  if (g.near) {
-    // flattened figures: the depth of a high relief. Their raised surfaces are worn lighter than the dark
-    // ground of the panel, which is what makes a dark bronze relief readable from the square
-    g.mat(k.mat(k.KIND.bronze, '#5E5544'));
-    const fig = (x, y, o, rot = 0, lean = 0) => {
-      g.push().at(x, y, 0.07).scale(1, 1, 0.32).rotY(rot).rotZ(lean);
-      const r = g.figure(o);
-      g.pop();
-      return r;
-    };
-    if (side === 'palace') {
-      // two winged women holding a tablet with the inscription, armour below, two reclining river gods
-      fig(-1.15, 0.95, { h: 1.95, female: true, robe: 'long', wings: { span: 0.45, raise: 30, sweep: 10 }, pose: { base: 'stand', armR: [70, 40, 60], armL: [100, 25, 30] } }, 18);
-      fig(1.15, 0.95, { h: 1.95, female: true, robe: 'long', wings: { span: 0.45, raise: 30, sweep: 10 }, pose: { base: 'stand', armL: [70, 40, 60], armR: [100, 25, 30] } }, -18);
-      g.push().mat(M.bronze);
-      g.box({ w: 1.9, h: 0.95, d: 0.08, y: 1.75, z: 0.12 });
-      g.box({ w: 2.0, h: 0.06, d: 0.1, y: 1.72, z: 0.13 });
-      g.box({ w: 2.0, h: 0.06, d: 0.1, y: 2.7, z: 0.13 });
-      g.pop();
-      g.text({ text: 'АЛЕКСАНДРУ I-му\nБЛАГОДАРНАЯ\nРОССIЯ', h: 0.17, w: 1.75, x: 0, y: 2.42, z: 0.16, mat: k.mat(k.KIND.bronze, '#9C8A5C'), font: 'serif', spacing: 0.06 });
-      // armour: a helmet, a shield and a cuirass on the ground line
-      g.push().at(0, 0.16, 0.08).scale(1, 1, 0.35);
-      g.trophy({ h: 1.45 });
-      g.pop();
-      // river gods, reclining
-      fig(-1.95, 0.2, { h: 1.45, robe: 'none', pose: 'sit' }, 70, -70);
-      fig(1.95, 0.2, { h: 1.45, robe: 'none', pose: 'sit' }, -70, 70);
-    } else {
-      const pairs = {
-        arch: [{ pose: 'victory', wings: { span: 0.45, raise: 30, sweep: 10 }, holdR: 'wreath' }, { pose: 'contrapposto', holdL: 'branch' }],
-        left: [{ pose: 'blessing', holdL: 'staff' }, { pose: 'contrapposto', holdR: 'branch' }],
-        right: [{ pose: 'blessing', holdR: 'sword' }, { pose: 'orant' }],
-      }[side];
-      fig(-1.2, 0.16, { h: 2.6, female: true, robe: 'long', ...pairs[0] }, 15);
-      fig(1.2, 0.16, { h: 2.6, female: true, robe: 'long', ...pairs[1] }, -15);
-      if (side === 'arch') {
-        // the shield with the years of the war
-        g.push().at(0, 1.25, 0.1).rotX(90);
-        g.lathe({ profile: [[0.62, 0], [0.6, 0.06], [0.5, 0.09], [0, 0.11]], segments: g.seg(28, 12), capBottom: true });
-        g.pop();
-        g.text({ text: '1812\n1813\n1814', h: 0.15, w: 0.7, x: 0, y: 1.43, z: 0.22, mat: k.mat(k.KIND.bronze, '#9C8A5C'), font: 'serif', spacing: 0.04 });
-      } else {
-        g.push().at(0, 0.16, 0.08).scale(1, 1, 0.35);
-        g.vase({ h: 1.0, type: side === 'left' ? 'amphora' : 'urn' });
-        g.pop();
-      }
-    }
-  }
-  g.pop();
 }
 
 /** One of the twelve cannon barrels standing upright as fence posts, crowned with a three-headed eagle. */
@@ -133,8 +103,8 @@ function fence(g, M) {
   const staff = g.near
     ? g.part((p) => {
         p.mat(M.iron).flood(0.5);
-        p.cyl({ r: 0.024, h: 1.62, segments: 6, caps: true });
-        p.lathe({ profile: [[0.04, 1.6], [0.045, 1.64], [0.02, 1.68]], segments: 6 });
+        p.cyl({ r: 0.024, h: 1.62, segments: 5, caps: false });
+        p.lathe({ profile: [[0.04, 1.6], [0.045, 1.64], [0.02, 1.68]], segments: 5 });
         p.mat(M.gold).flood(0.8);
         p.push().at(0, 1.66, 0);
         p.eagle({ h: 0.26, heads: 2, crown: true });
@@ -144,7 +114,7 @@ function fence(g, M) {
   const spear = g.near
     ? g.part((p) => {
         p.mat(M.iron).flood(0.5);
-        p.box({ w: 0.022, h: 1.42, d: 0.022 });
+        p.box({ w: 0.022, h: 1.42, d: 0.022, open: 'tb' });
         p.lathe({ profile: [[0.05, 1.42], [0.012, 1.58]], sides: 4 });
       })
     : null;
@@ -217,74 +187,93 @@ function candelabrum(g, M) {
   g.pop();
 }
 
+/** The eagles at the corners, carved offline (scripts/beasts/eagles.js); the kit's bird stands in without the file. */
+export const sculpts = (q) => sculptFiles('column-eagle', q, (name) => new URL(`./eagles/${name}.vws`, import.meta.url));
+
 export function build(k, env) {
   const g = k.geo(env);
   const M = k.M;
-  const stepMat = M.granitePink;
+  // (the photographs show the steps of the same dark red granite as the shaft, not the pink of the fence's curb)
+  const stepMat = { ...M.graniteRed, aux: Math.round(0.45 * 127.5) };
 
-  /* -------------------------------------------------------------------- steps and pedestal (granite) */
-  g.mat(stepMat).flood(0.8).ao(0.95);
+  /* -------------------------------------------------------------------- steps and block (granite) */
+  g.mat(stepMat).flood(0.45).ao(0.95);
   const steps = [[10.1, 0], [9.1, 0.533], [8.1, 1.066]];
   for (const [w, y] of steps) g.box({ w, h: 0.534, d: w, y, open: 'b' });
   // the four granite blocks at the corners of the second step (mapped as parts)
   if (!g.far) for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) g.box({ w: 0.95, h: 0.75, d: 0.95, x: sx * 4.58, y: 1.066, z: sz * 4.58 });
 
-  // the pedestal is the same red granite, unpolished: under the full wash it read a pale salmon pink brighter
-  // than the shaft; a little less light keeps it the warm red of the stone (night only) [E]
-  const graniteRed = { ...M.graniteRed, aux: Math.round(0.75 * 127.5) };
-  g.mat(graniteRed);
-  // plinth 6.3 m square
-  g.box({ w: 6.3, h: 1.0, d: 6.3, y: 1.6, open: 'b' });
-  // bronze base moulding: torus and cavetto, from 3.0 to 2.75 m half width
-  g.mat(M.bronze);
-  if (g.far) g.box({ w: 6.0, h: 0.6, d: 6.0, y: 2.6, open: 'b' });
-  else squareMould(g, [[3.0, 2.6], [3.0, 2.68], [3.06, 2.78], [3.04, 2.88], [2.92, 2.95], [2.82, 3.02], [2.78, 3.12], [2.75, 3.2]]);
-  // the die
-  g.mat(graniteRed);
-  g.box({ w: 5.5, h: 3.8, d: 5.5, y: 3.2, open: 'tb' });
-  // the reliefs on the four faces (palace, right = 53.5°, arch, left = 233.5°)
-  const sides = ['palace', 'right', 'arch', 'left'];
-  for (let i = 0; i < 4; i++) {
-    g.push().rotY(i * 90).at(0, 3.55, 2.75);
-    reliefPanel(g, k, sides[i], M, env);
+  // red granite, unpolished: under the full wash it read a pale salmon pink brighter than the shaft; a little less light
+  // keeps it the warm red of the stone (night only) [E]
+  g.mat({ ...M.graniteRed, aux: Math.round(0.45 * 127.5) });
+  if (g.far) g.box({ w: 6.7, h: Y.bronze - Y.block, d: 6.7, y: Y.block, open: 'b' });
+  else {
+    squareMould(g, [[3.35, Y.block], [3.35, Y.bronze - 0.03], [3.32, Y.bronze], [3.1, Y.bronze]]);
+    // two courses of great blocks: fine joints
+    g.push().mat({ ...M.graniteRed, aux: 30 }).ao(0.35);
+    for (let i = 0; i < 4; i++) {
+      g.push().rotY(i * 90);
+      g.box({ w: 6.71, h: 0.012, d: 0.02, y: 2.34, z: 3.345, open: 'k' });
+      for (const [x, y] of [[-1.7, 1.61], [1.7, 1.61], [0, 2.35]]) g.box({ w: 0.012, h: 0.74, d: 0.02, x, y, z: 3.345, open: 'k' });
+      g.pop();
+    }
     g.pop();
   }
-  // cornice 7.0 to 7.7 m, projecting to 6.3 m
-  g.mat(graniteRed);
-  if (g.far) g.box({ w: 6.3, h: 0.7, d: 6.3, y: 7.0 });
-  else squareMould(g, [[2.75, 7.0], [2.82, 7.06], [2.86, 7.16], [2.98, 7.3], [3.1, 7.44], [3.15, 7.52], [3.15, 7.7], [2.86, 7.7]]);
-  // attic: two steps to 8.6 m
-  g.box({ w: 5.7, h: 0.45, d: 5.7, y: 7.7, open: 'b' });
-  g.box({ w: 5.2, h: 0.45, d: 5.2, y: 8.15, open: 'b' });
+
+  /* ------------------------------------------------------------------------------- pedestal (bronze) */
+  g.mat(k.mat(k.KIND.bronze, BRONZE.plain)).flood(0.28).ao(1); // brown metal in the beams, not plaster
+  if (g.far) {
+    g.box({ w: 6.4, h: Y.base - Y.bronze, d: 6.4, y: Y.bronze, open: 'tb' });
+    g.box({ w: 6.1, h: Y.die - Y.base, d: 6.1, y: Y.base, open: 'b' });
+    g.box({ w: 2 * DIE, h: Y.cornice - Y.die, d: 2 * DIE, y: Y.die, open: 'tb' });
+    g.box({ w: 2 * CORNICE, h: Y.attic - Y.cornice, d: 2 * CORNICE, y: Y.cornice });
+  } else {
+    // the plain block and the base moulding: fillet, a leafed ogee, a bead (their ornament is with the reliefs)
+    squareMould(g, [[3.2, Y.bronze], [3.2, Y.base], [3.24, Y.base + 0.005], [3.24, Y.base + 0.05], [3.2, Y.base + 0.07], [3.17, Y.base + 0.13], [3.07, Y.base + 0.22], [2.96, Y.base + 0.29], [2.92, Y.base + 0.34], [2.94, Y.base + 0.36], [2.92, Y.base + 0.4], [DIE, Y.die]]);
+    // the die: a frame of plain strips at the corners, the ground of the reliefs set back between them
+    g.ao(0.62).box({ w: 2 * GROUND, h: Y.cornice - Y.die, d: 2 * GROUND, y: Y.die, open: 'tb' }).ao(1);
+    for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) g.box({ w: 0.2, h: Y.cornice - Y.die, d: 0.2, x: sx * (DIE - 0.1), y: Y.die, z: sz * (DIE - 0.1), open: 'tb' });
+    // the cornice: a bead, a leafed cavetto, eggs, the deep soffit, the plain corona and a small ogee
+    squareMould(g, [[GROUND, Y.cornice - 0.02], [DIE + 0.02, Y.cornice - 0.02], [DIE + 0.04, Y.cornice + 0.02], [DIE + 0.02, Y.cornice + 0.05], [DIE + 0.03, Y.cornice + 0.1], [DIE + 0.07, Y.cornice + 0.2], [DIE + 0.15, Y.cornice + 0.27], [DIE + 0.16, Y.cornice + 0.3], [DIE + 0.2, Y.cornice + 0.34], [CORNICE - 0.05, Y.cornice + 0.36], [CORNICE - 0.05, Y.cornice + 0.48], [CORNICE - 0.03, Y.cornice + 0.5], [CORNICE, Y.cornice + 0.57], [CORNICE, Y.attic], [2.5, Y.attic]]);
+  }
+  // the attic: a low step behind the garlands, over it the block that carries the ring
+  g.box({ w: 5.1, h: Y.attic2 - Y.attic, d: 5.1, y: Y.attic, open: 'b' });
+  g.box({ w: 4.78, h: Y.ring - Y.attic2, d: 4.78, y: Y.attic2, open: 'b' });
   // bronze double-headed eagles on the four corners, oak garlands swagging between them along the attic
-  g.mat(M.bronze).flood(1.1);
+  g.flood(0.3);
+  // (each bird stands on a small block, its wings raised and laid back along the attic; the garland is a rope of oak leaves
+  // 0.35 m thick that hangs from claw to claw down on to the cornice)
+  const swag = (t) => { const x = 2 * t - 1; return [2.78 * x, Y.attic + 0.2 + 0.36 * x * x * x * x + 0.1 * x * x, 2.92 + 0.04 * x * x]; };
   for (let i = 0; i < 4; i++) {
-    g.push().rotY(i * 90 + 45).at(0, 7.7, 4.05);
-    g.eagle({ h: 1.25, heads: 2, crown: true, spread: 0.62, detail: 'medium' });
+    g.push().rotY(i * 90 + 45).at(0, Y.attic, 3.92);
+    if (!g.far) g.lathe({ profile: [[0.4, 0], [0.36, 0.12], [0.26, 0.3], [0.24, 0.44]], sides: 4, capTop: true });
+    g.at(0, g.far ? 0 : 0.42, 0);
+    if (!drawSculpt(g, env, 'column-eagle', { far: eagleFar, brown: true })) g.eagle({ h: 1.12, heads: 2, crown: false, spread: 1.2, wings: 'half', raise: 30, sweep: 42, detail: 'medium' });
     g.pop();
     if (!g.far) {
-      g.push().rotY(i * 90);
-      g.garland([-2.35, 8.3, 2.88], [2.35, 8.3, 2.88], 0.42, g.near ? 0.11 : 0.08);
+      g.push().rotY(i * 90).ao(g.near ? 0.35 : 0.9); // near: what shows between the leaves
+      g.tube({ path: Array.from({ length: g.seg(13, 7) }, (_, j, a = g.seg(13, 7)) => swag(j / (a - 1))), r: g.near ? 0.14 : 0.18, segments: g.seg(8, 5) });
+      g.ao(1);
+      if (g.near) leafRope(g, swag, 0.17, 40, 7, [0.21, 0.17], (P, N) => N[2] > -0.2 && N[1] > -0.93);
       g.pop();
     }
   }
 
   /* ------------------------------------------------------------------------------ base ring and shaft */
-  g.mat(M.bronze).flood(1);
-  g.box({ w: 4.7, h: 0.2, d: 4.7, y: 8.6, open: 'b' });
-  g.lathe({ profile: [[2.25, 8.8], [2.32, 8.9], [2.38, 9.1], [2.36, 9.35], [2.28, 9.55], [2.1, 9.68], [1.98, 9.72], [1.94, 9.8], [1.98, 9.88], [1.9, 9.95], [1.83, 10.0]], segments: g.seg(48, 24, 8) });
-  // the laurel wreath wrapped round the torus
+  // the thick laurel wreath the shaft stands in, tied with ribbons
+  g.flood(0.28);
+  const RING = 2.02, TUBE = 0.36, yRing = Y.ring + TUBE * 0.92;
+  g.lathe({ profile: [[RING + 0.2, Y.ring], [RING + TUBE, yRing - 0.1], [RING + TUBE, yRing + 0.08], [RING + 0.2, yRing + 0.31], [1.96, yRing + 0.35], [1.9, Y.shaft - 0.06], [1.83, Y.shaft]], segments: g.seg(48, 24, 8) });
   if (g.near) {
-    g.torus({ R: 2.27, r: 0.3, y: 9.25, segments: 64, tube: 8, lobes: 56, lobeDepth: 0.02 });
-    for (let i = 0; i < 4; i++) {
-      // crossing ribbons
-      const a0 = i * 90 + 20;
-      const path = [];
+    leafRope(g, (t) => [Math.sin(t * Math.PI * 2) * RING, yRing, Math.cos(t * Math.PI * 2) * RING], TUBE - 0.04, 60, 11, [0.36, 0.27], (P, N) => (P[0] * N[0] + P[2] * N[2]) / RING > -0.15 && N[1] > -0.7);
+    for (let i = 0; i < 8; i++) {
+      // the ribbon goes round the rope
+      const a0 = i * 45 + 22.5, path = [];
       for (let t = 0; t <= 8; t++) {
-        const a = ((a0 + t * 5) * Math.PI) / 180, y = 8.95 + t * 0.075;
-        path.push([Math.sin(a) * 2.58, y, Math.cos(a) * 2.58]);
+        const a = ((a0 + (i % 2 ? t - 4 : 4 - t) * 1.1) * Math.PI) / 180, b = ((-62 + t * 22) * Math.PI) / 180, q = RING + Math.cos(b) * (TUBE + 0.045);
+        path.push([Math.sin(a) * q, yRing + Math.sin(b) * (TUBE + 0.045), Math.cos(a) * q]);
       }
-      g.tube({ path, r: 0.05, segments: 5 });
+      g.tube({ path, r: 0.045, segments: 5 });
     }
   }
 
@@ -306,7 +295,7 @@ export function build(k, env) {
     const m = (((a01 * 360 - 45) % 90) + 90) % 90;
     const d = Math.min(m, 90 - m); // degrees from the nearest beam axis
     const beam = Math.exp(-((d / 17) ** 2));
-    return { aux: Math.round((0.22 + 0.6 * beam) * (1.12 - 0.42 * t) * 127.5) };
+    return { aux: Math.round((0.35 + 0.85 * beam) * (1.12 - 0.42 * t) * 127.5) };
   };
   g.lathe({ profile: shaft, segments: g.seg(96, 32, 8), crease: 60, paint: g.far ? undefined : beamW });
   // astragal
@@ -383,8 +372,10 @@ export function build(k, env) {
  */
 export function collision(c) {
   c.steps({ x: 0, z: 0, w: 10.1, d: 10.1, n: 3, rise: 0.533, run: 0.5 });
-  c.box({ w: 6.3, d: 6.3, y0: 1.6, y1: 8.6 });
-  c.cylinder({ r: 1.9, n: 16, y0: 8.6, y1: 38.2 });
+  c.box({ w: 6.7, d: 6.7, y0: Y.block, y1: Y.bronze });
+  c.box({ w: 6.4, d: 6.4, y0: Y.bronze, y1: Y.attic });
+  c.box({ w: 4.9, d: 4.9, y0: Y.attic, y1: Y.ring });
+  c.cylinder({ r: 2.1, n: 16, y0: Y.ring, y1: 38.2 });
   c.box({ w: 5.2, d: 5.2, y0: 37.35, y1: 38.2 });
   const F = 8.25 + 0.22;
   const sq = [[-F, F], [F, F], [F, -F], [-F, -F]];

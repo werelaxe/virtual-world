@@ -9,10 +9,18 @@
  * storeys at every bay; a central risalit of three bays on each street front with coupled columns; hipped roof.
  * The masks and cupids of the window frames are read as keystones and aprons.
  *
+ * The court (after three photographs of its western wall, Commons, category "Sphinxes in Stroganov Palace"): smooth
+ * pale pink plaster on a plinth of rough grey limestone, tall round-headed windows with dark brown frames and a fan of
+ * bars in the head, white reveals and thin white sills; the ground floor of the other walls is rusticated, its joints
+ * white. In the middle of the western wall, between the two sphinxes (stroganov-sphinxes.js), the entrance: a double
+ * door of dark brown panels under a fanlight, a wrought lantern on a scrolled bracket on either side. The windows of
+ * the upper floors are not in the pictures and follow the street fronts without their masks [E].
+ *
  * Local frame: origin = the middle of the Nevsky front on the building line, facing 13.4 (+z = out onto
  * Nevsky, +x = towards the Moika and the Green Bridge; the Moika front runs back from x = 36.7).
  */
 import { hipBand } from '../../../world/landmark/ext/nevsky/roof.js';
+import { arcBand, fan, smoothPath } from '../../../world/landmark/ext/south-west/fanlight.js';
 import { offsetPath, planLine } from '../../../world/landmark/kit/facade.js';
 
 export const meta = {
@@ -43,6 +51,10 @@ function materials(k) {
     rustic: k.mat(K.plaster, '#DC9C95', { pattern: k.PATTERN.rustic, param: 44 }),
     trim: k.mat(K.plaster, '#F5F1E8'),
     court: k.mat(K.plaster, '#DDA59E'),
+    courtRustic: k.mat(K.plaster, '#DBA59D', { pattern: k.PATTERN.rustic, param: 40 }),
+    limestone: k.mat(K.porous || K.stone, '#A79E8C', { pattern: k.PATTERN.ashlar, param: 30 }),
+    frame: k.mat(K.wood, '#3A2D27'),
+    iron: k.mat(K.flat, '#17181A'),
     plinth: k.M.graniteGreyRough || k.mat(K.stone, '#8A847E'),
     roof: k.mat(K.roof, '#6A706E', { pattern: k.PATTERN.seams, param: 55 }),
     gold: k.M.gold,
@@ -179,12 +191,119 @@ function otherFronts(g, k, M, o) {
     back.push(ring[i]);
     if (i === i1) break;
   }
+  const far = g.far; // (inside `withLod` the level reads far)
   g.withLod('far', () => {
     g.mat(M.court);
     const storeys = [{ h: LEVEL.ground, window: { w: 1.4, h: 1.8, sill: 1.4 } }, { h: LEVEL.nobile, window: { w: 1.6, h: 3.0, sill: 1.0 } }, { h: LEVEL.upper + LEVEL.cornice, window: { w: 1.5, h: 2.3, sill: 0.9 } }];
     if (back.length > 1) g.facade({ path: back, y: 0, bay: 4.3, storeys, trimMat: M.trim, cornice: { h: 0.6, proj: 0.4 } });
-    for (const h of o.holes) g.facade({ path: h, closed: true, y: 0, bay: 3.8, storeys, trimMat: M.trim, cornice: { h: 0.5, proj: 0.3 } });
+    if (far) for (const h of o.holes) g.facade({ path: h, closed: true, y: 0, bay: 3.8, storeys, trimMat: M.trim, cornice: { h: 0.5, proj: 0.3 } });
   });
+  if (!far) for (const h of o.holes) court(g, k, M, h);
+}
+
+/** The middle of the western wall of the court, where the entrance is. */
+const ENTRANCE = [14.42, -16.72];
+const REVEAL = 0.26;
+
+/** The walls of the court with their cut windows, the plinth and the string courses. */
+function court(g, k, M, ring) {
+  if (!ring.length) return;
+  const n = ring.length, found = ring.findIndex((a, i) => Math.hypot((a[0] + ring[(i + 1) % n][0]) / 2 - ENTRANCE[0], (a[1] + ring[(i + 1) % n][1]) / 2 - ENTRANCE[1]) < 1), west = found < 0 ? 0 : found;
+  const ground = { w: 1.5, h: 2.75, sill: 0.8, head: 'round', reveal: REVEAL, frame: 0.1, bars: [2, 2], lit: 0.4, surround: { type: 'band', w: 0.1, proj: 0.025 }, frameMat: M.frame };
+  const nobile = { w: 1.6, h: 3.2, sill: 1.1, head: 'segment', rise: 0.22, frame: 0.09, bars: [2, 4], lit: 0.45, surround: { type: 'architrave', w: 0.18 }, frameMat: M.frame, pediment: { type: 'cornice', h: 0.16, proj: 0.16, gap: 0.2, brackets: false } };
+  const upper = { w: 1.5, h: 2.2, sill: 1.0, frame: 0.09, bars: [2, 3], lit: 0.45, surround: { type: 'band', w: 0.16 }, frameMat: M.frame };
+  const narrow = { ...ground, w: 1.36, h: 2.68 };
+  // the western wall with its return is smooth, the others are rusticated below: two runs that meet half a metre round the corner
+  const at = (i) => ring[(i + 2 * n) % n], [p, q] = [at(west + 1), at(west + 2)], L = Math.hypot(q[0] - p[0], q[1] - p[1]), joint = [p[0] + ((q[0] - p[0]) * 0.5) / L, p[1] + ((q[1] - p[1]) * 0.5) / L];
+  const run = (path, mat, extra) => g.facade({
+    path, y: 0, bay: 3.7, margin: 0.5,
+    plinth: { h: 0.55, proj: 0.07, mat: M.limestone },
+    storeys: [
+      { h: LEVEL.ground - 0.55, mat, window: ground, belt: { h: 0.32, proj: 0.12 } },
+      { h: LEVEL.nobile, mat: M.court, window: nobile, belt: { h: 0.2, proj: 0.08 } },
+      { h: LEVEL.upper + LEVEL.cornice - 0.6, mat: M.court, window: upper },
+    ],
+    trimMat: M.trim,
+    cornice: { h: 0.6, proj: 0.42 },
+    ...extra,
+  });
+  const smooth = run([at(west - 1), at(west), p, joint], M.court, {
+    segments: { 1: { bays: 3, margin: 0 }, 2: { blank: true } },
+    // (the entrance is drawn by `entrance`: the door starts at the pavement, below the plinth)
+    each: ({ seg, bay, storey }) => (seg !== 1 || storey ? undefined : bay === 1 ? null : narrow),
+  });
+  const rest = [joint];
+  for (let i = 2; i < n; i++) rest.push(at(west + i));
+  const others = run(rest, M.courtRustic), door = smooth.segments[1];
+  if (g.mid) {
+    door.frame(() => g.mat(M.frame).box({ w: 2.3, h: 4.0, d: 0.1, x: door.len / 2, y: 0, z: 0.05, open: 'bk' }));
+    return;
+  }
+  // the fans of the round heads
+  const fans = [ground, narrow].map((w) => [g.part((p) => fan(p, M.frame, w.w - 0.2)), 0.55 + w.sill + w.h - w.w / 2]);
+  for (const s of [...smooth.segments, ...others.segments]) s.frame(() => {
+    const [part, y] = fans[s === door ? 1 : 0];
+    s.centres.forEach((x, i) => { if (s !== door || i !== 1) g.put(part, x, y, 0.045 - REVEAL); });
+    if (s === door) {
+      entrance(g, k, M, s.len / 2);
+      // the downpipe in the corner
+      g.mat(M.court).tube({ path: [[s.len - 0.16, WALL + 0.6, 0.12], [s.len - 0.16, 0.42, 0.12], [s.len - 0.16, 0.26, 0.2], [s.len - 0.16, 0.2, 0.34]], r: 0.065, segments: 8 });
+      for (const y of [1.2, 3.6, 6.4, 9.2, 12]) g.box({ w: 0.17, h: 0.05, d: 0.2, x: s.len - 0.16, y, z: 0.1, open: 'k' });
+    }
+  });
+}
+
+/** The entrance from the court: the panelled door under its fanlight in a wooden case, and the two lanterns. */
+function entrance(g, k, M, x) {
+  const W = 2.44, H = 4.02, LEAF = 2.72;
+  g.push().at(x, 0, 0);
+  // the case stands on the wall, its arch on top of it: the void behind is a dark pane
+  g.mat(M.frame);
+  for (const s of [-1, 1]) g.box({ w: 0.2, h: LEAF, d: 0.18, x: (s * (W - 0.2)) / 2, z: 0.09, open: 'bk' });
+  g.box({ w: W + 0.16, h: 0.2, d: 0.24, y: LEAF, z: 0.12, open: 'k' }).box({ w: W + 0.06, h: 0.09, d: 0.2, y: LEAF - 0.09, z: 0.1, open: 'k' });
+  g.mat({ ...k.M.glass, aux: g.litAux(0.8) });
+  const R = W / 2, y = LEAF + 0.2, n = 16;
+  for (let i = 0; i < n; i++) { const a = (i * Math.PI) / n, b = ((i + 1) * Math.PI) / n; g.quad([0, y, 0.03], [Math.cos(a) * R, y + Math.sin(a) * (H - y), 0.03], [Math.cos(b) * R, y + Math.sin(b) * (H - y), 0.03], [0, y, 0.03]); }
+  g.push().at(0, y, 0.05).scale(1, (H - y) / R, 1);
+  fan(g, M.frame, W - 0.26);
+  g.pop();
+  g.mat(M.trim).push().at(0, y, 0.045).scale(1, (H - y) / R, 1);
+  arcBand(g, R, R + 0.12, 0, n);
+  g.pop();
+  // two leaves: a pane above, two panels below
+  for (const s of [-1, 1]) {
+    const lw = (W - 0.4) / 2, cx = (s * lw) / 2;
+    g.mat(M.frame).box({ w: lw - 0.012, h: LEAF - 0.1, d: 0.06, x: cx, y: 0.01, z: 0.05, open: 'bk' });
+    g.mat({ ...k.M.glass, aux: g.litAux(0.6) }).box({ w: lw * 0.56, h: 1.22, d: 0.01, x: cx, y: 1.2, z: 0.084, open: 'k' });
+    g.mat(M.frame);
+    for (const [px, py, w, h] of [[0, 1.13, lw * 0.7, 0.07], [0, 2.42, lw * 0.7, 0.07], [-lw * 0.32, 1.2, 0.06, 1.22], [lw * 0.32, 1.2, 0.06, 1.22]]) g.box({ w, h, d: 0.035, x: cx + px, y: py, z: 0.095, open: 'k' });
+    for (const [py, h] of [[0.16, 0.42], [0.68, 0.36]]) g.box({ w: lw * 0.62, h, d: 0.03, x: cx, y: py, z: 0.09, open: 'k' }).box({ w: lw * 0.46, h: h - 0.14, d: 0.02, x: cx, y: py + 0.07, z: 0.115, open: 'k' });
+    g.mat(M.gold).box({ w: 0.035, h: 0.24, d: 0.03, x: s * 0.06, y: 1.0, z: 0.1 });
+    lantern(g, k, M, s * 1.62);
+  }
+  g.pop();
+}
+
+/** A wrought lantern hanging from a bracket of scrolls on the wall at `x`. */
+function lantern(g, k, M, x) {
+  g.push().at(x, 3.05, 0).mat(M.iron);
+  const T = (path, r) => g.tube({ path: path.length > 3 ? smoothPath(path, 3) : path, r, segments: 5 });
+  g.box({ w: 0.07, h: 0.86, d: 0.03, y: -0.1, z: 0.015, open: 'k' });
+  T([[0, 0.7, 0.02], [0, 0.74, 0.35], [0, 0.68, 0.62], [0, 0.55, 0.66], [0, 0.5, 0.57], [0, 0.57, 0.52]], 0.016);
+  T([[0, 0.02, 0.02], [0, 0.1, 0.2], [0, 0.3, 0.3], [0, 0.5, 0.26], [0, 0.56, 0.14], [0, 0.46, 0.09], [0, 0.4, 0.16]], 0.014);
+  T([[0, 0.69, 0.55], [0, 0.4, 0.55]], 0.008);
+  // the cage: six panes between ribs, a dome of scrolls over it, a knob with leaves under it
+  g.at(0, -0.22, 0.55);
+  g.mat({ ...k.M.lamp, aux: g.litAux(1) }).lathe({ profile: [[0.035, 0.08], [0.035, 0.3], [0.012, 0.34]], segments: 6 });
+  g.mat(M.iron);
+  g.lathe({ profile: [[0.012, -0.12], [0.035, -0.08], [0.02, -0.04], [0.06, 0], [0.13, 0.03], [0.14, 0.05], [0.12, 0.06]], segments: 8, capTop: true });
+  g.lathe({ profile: [[0.15, 0.44], [0.17, 0.46], [0.15, 0.49], [0.08, 0.55], [0.04, 0.62], [0.05, 0.65], [0.01, 0.68]], segments: 8, capTop: true });
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
+    T([[c * 0.12, 0.05, s * 0.12], [c * 0.155, 0.45, s * 0.155]], 0.009);
+    T([[c * 0.155, 0.46, s * 0.155], [c * 0.21, 0.5, s * 0.21], [c * 0.19, 0.55, s * 0.19], [c * 0.15, 0.52, s * 0.15]], 0.007);
+  }
+  g.pop();
 }
 
 function roof(g, k, M, o) {

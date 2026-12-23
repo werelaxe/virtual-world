@@ -27,8 +27,8 @@ export const STRUCT = Object.freeze({ STONE: 'stone', IRON: 'iron', STEEL: 'stee
 
 /** Granite of piers, abutments, parapets: weathered pink `#A8938B` (README 4.7). */
 export const GRANITE = 0xa8938b;
-/** Asphalt of the roadway `#4A4C50`, granite slabs of the footways `#9A9792`, planks. */
-export const ASPHALT = 0x4a4c50;
+/** Asphalt of the roadway `#626365`, granite slabs of the footways `#9A9792`, planks. */
+export const ASPHALT = 0x626365;
 export const SLABS = 0x9a9792;
 export const PLANKS = 0x6b5a45;
 

@@ -37,7 +37,7 @@ function hex(s) {
  * One row per sun elevation `e` (degrees). Display colours ("neutral exposure" of life.md §9.3):
  * z zenith, h horizon away from the sun, hs pale horizon band on the sun's side, g glow at the horizon under
  * the sun (ga its amount), cl / cs sunlit and shaded cloud, ch high cloud, oz / oh overcast zenith / horizon,
- * s sunlight (si its intensity). Shape: hp exponent of the horizon band, gp of the glow band, ap how tightly
+ * s sunlight (si its intensity). After dark the city lights the clouds from below: cs (their bases) is the lighter. Shape: hp exponent of the horizon band, gp of the glow band, ap how tightly
  * both keep to the sun's azimuth. x: automatic exposure for this elevation.
  */
 function row(e, o) {
@@ -48,9 +48,9 @@ function row(e, o) {
 
 /* eslint-disable prettier/prettier */
 const KEYS = [
-  row(-18, { z: '070B16', h: '1B1F2C', hs: '1B1F2C', g: '2A2630', ga: 0.0, hp: 2.4, gp: 5, ap: 2.0, cl: '4A4144', cs: '2C2A31', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
-  row(-12, { z: '0B1630', h: '18233F', hs: '283250', g: '4E4250', ga: 0.35, hp: 2.2, gp: 5, ap: 2.2, cl: '45404A', cs: '262833', ch: '2A2E40', oz: '4A4246', oh: '6A544A', s: 'C8D4E8', si: 0, x: 1.6 }),
-  row(-9, { z: '142852', h: '273A66', hs: '4E5674', g: '9A6E62', ga: 0.6, hp: 2.0, gp: 5, ap: 2.4, cl: '474858', cs: '23293F', ch: '4A4E66', oz: '47454C', oh: '60524E', s: 'C8D4E8', si: 0, x: 1.5 }),
+  row(-18, { z: '070B16', h: '1B1F2C', hs: '1B1F2C', g: '2A2630', ga: 0.0, hp: 2.4, gp: 5, ap: 2.0, cl: '2C2A31', cs: '4A4144', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
+  row(-12, { z: '0B1630', h: '18233F', hs: '283250', g: '4E4250', ga: 0.35, hp: 2.2, gp: 5, ap: 2.2, cl: '2E303E', cs: '45404A', ch: '2A2E40', oz: '4A4246', oh: '6A544A', s: 'C8D4E8', si: 0, x: 1.6 }),
+  row(-9, { z: '142852', h: '273A66', hs: '4E5674', g: '9A6E62', ga: 0.6, hp: 2.0, gp: 5, ap: 2.4, cl: '3E4256', cs: '383A4A', ch: '4A4E66', oz: '47454C', oh: '60524E', s: 'C8D4E8', si: 0, x: 1.5 }),
   row(-6.6, { z: '213C74', h: '3F5688', hs: '8F8690', g: 'D08E6E', ga: 0.8, hp: 1.9, gp: 5, ap: 2.4, cl: '505672', cs: '2B3350', ch: '8E7C8C', oz: '444851', oh: '565962', s: 'FF8C3C', si: 0, x: 1.4 }),
   row(-4, { z: '34558F', h: '5E77A8', hs: 'C79A8E', g: 'E9A27A', ga: 0.9, hp: 1.8, gp: 5, ap: 2.2, cl: '6E6C86', cs: '3E4868', ch: 'D8A49A', oz: '4C525E', oh: '5E636E', s: 'FF8C3C', si: 0, x: 1.25 }),
   row(-2, { z: '46669E', h: '8088A6', hs: 'E3A27E', g: 'F08A4E', ga: 0.95, hp: 1.8, gp: 5, ap: 2.0, cl: 'A48A8E', cs: '505878', ch: 'F0B090', oz: '5A606C', oh: '6E737D', s: 'FF8C3C', si: 0, x: 1.15 }),
@@ -69,7 +69,7 @@ const KEYS = [
  * southern horizon #6A7895 at 01:00 on 21 June). Blended in by `whiteNight(dayOfYear)`.
  */
 const KEYS_WN = [
-  row(-18, { z: '0C1428', h: '1B2234', hs: '222A40', g: '3A3440', ga: 0.2, hp: 2.4, gp: 4, ap: 2.0, cl: '4A4144', cs: '2C2A31', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
+  row(-18, { z: '0C1428', h: '1B2234', hs: '222A40', g: '3A3440', ga: 0.2, hp: 2.4, gp: 4, ap: 2.0, cl: '2C2A31', cs: '4A4144', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
   row(-12, { z: '1E2F58', h: '222F50', hs: '4A5670', g: '8A6A64', ga: 0.6, hp: 2.0, gp: 4, ap: 2.2, cl: '3E4458', cs: '262B3E', ch: '5A5E70', oz: '4A4E58', oh: '5A5C64', s: 'C8D4E8', si: 0, x: 1.6 }),
   row(-9, { z: '4A6898', h: '4C5C80', hs: '9DB0AE', g: 'E0A080', ga: 0.9, hp: 1.7, gp: 3.5, ap: 2.0, cl: '6C748C', cs: '424A66', ch: 'B8A8A8', oz: '6A707C', oh: '7A7E88', s: 'C8D4E8', si: 0, x: 1.5 }),
   row(-6.6, { z: '6E8FB5', h: '6A7895', hs: 'C8DCCB', g: 'F3B48E', ga: 1.0, hp: 1.5, gp: 3.2, ap: 1.8, cl: '98A0B0', cs: '5E6880', ch: 'F0C0A8', oz: '8D94A0', oh: '959AA4', s: 'FF8C3C', si: 0, x: 1.4 }),
@@ -265,8 +265,12 @@ export const TUNE = {
   wallBounce: 0.13,
   /** Ambient floor of a clear night: starlight plus the city's own scattered light (radiance). */
   nightFloor: [0.014, 0.018, 0.028],
+  /** Lamp light that the fronts of a street hand on to one another, on a clear night (radiance). */
+  lampBounce: [0.024, 0.0178, 0.0115],
   /** Extra light under cloud at night (the cloud is lit by the city): radiance added per unit overcast. */
   nightCloudGlow: [0.012, 0.009, 0.007],
+  /** What a daytime overcast adds to the exposure (a clear day has 1). */
+  overcastExposure: 0.42,
   /** Sun disc radiance relative to the sunlight colour. */
   sunDisc: 42,
   moonLight: 0.2,
@@ -278,6 +282,7 @@ const _k = makeSample();
 const _t0 = [0, 0, 0];
 const _t1 = [0, 0, 0];
 const _t2 = [0, 0, 0];
+const _t3 = [0, 0, 0];
 const MOON = hex('C8D4E8');
 /** Light thrown back by sunlit plaster is a little warmer than the sun. */
 const WALL_TINT = [1, 0.93, 0.82];
@@ -318,8 +323,9 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   const day = smoothstep(-2, 6, e);
   const dark = smoothstep(-4, -12, e) * (1 - wn * 0.6);
 
-  // Exposure: the keys, a little more under a daytime overcast (a grey day is dim), never below the user's eye.
-  const exposure = k.x + 0.16 * overcast * day;
+  // Exposure: the keys, more under a daytime overcast: a camera (and the eye) opens up on a grey day until the sky
+  // over the roofs is nearly white (display 200-225) and wet and dry asphalt keep their greys (docs/style/life.md 9.3).
+  const exposure = k.x + TUNE.overcastExposure * overcast * day;
   const inv = 1 / k.x; // the keys are display colours: take the key's own exposure out again
 
   /* ---- clear sky ---- */
@@ -337,8 +343,10 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   // overcast palette with a little relief.
   const oz = scale3(_t0, k.oz, inv);
   const oh = scale3(_t1, k.oh, inv);
-  mix3(out.cloudLit, scale3(_t2, k.cl, inv), scale3(_t2, oh, 1.1), overcast);
-  mix3(out.cloudShade, scale3(_t2, k.cs, inv), scale3(_t2, oz, 0.84), overcast);
+  // (two scratch vectors: with one, both arguments of the mix were the overcast colour and no cloud was ever white)
+  // A closed night cover keeps the colour of the zenith: darker than the lamp-lit street under it.
+  mix3(out.cloudLit, scale3(_t2, k.cl, inv), scale3(_t3, oh, lerp(0.7, 1.1, smoothstep(-8, 0, e))), overcast);
+  mix3(out.cloudShade, scale3(_t2, k.cs, inv), scale3(_t3, oz, 0.84), overcast);
   scale3(out.cloudHigh, k.ch, inv);
 
   /* ---- the sky as a whole (what fog, water and windows see) ---- */
@@ -382,7 +390,8 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   up[2] += dark * (f[2] + cg[2] * overcast);
   const desat = lerp(TUNE.ambientDesatDusk, lerp(TUNE.ambientDesatDay, 0.9, overcast), day);
   desat3(out.ambientSky, up, desat);
-  const gain = lerp(TUNE.ambientGainNight, lerp(TUNE.ambientGainClear, TUNE.ambientGain, overcast), smoothstep(-6, 3, e));
+  // The sky of a White Night is bright low in the north only: streets get less of it than its look says.
+  const gain = lerp(TUNE.ambientGainNight, lerp(TUNE.ambientGainClear, TUNE.ambientGain, overcast), smoothstep(-6, 3, e)) * (1 - 0.2 * wn * smoothstep(0, -4, e));
   scale3(out.ambientSky, out.ambientSky, gain);
   out.ambientDesat = desat;
 
@@ -394,6 +403,10 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   for (let c = 0; c < 3; c++) out.ambientGround[c] = ga[c] * (sunOnGround * k.s[c] + out.ambientSky[c]);
   // Lamps warm the underside of things a little at night.
   const lamps = (i.lampsOn || 0) * dark;
+  // And their light goes on from front to front: paving between two lamps, or round a corner from one, reads 15-25 of
+  // 255 in photographs, not black. Under cloud the glow of the whole city already does it (nightCloudGlow).
+  const L = TUNE.lampBounce;
+  for (let c = 0; c < 3; c++) out.ambientSky[c] += L[c] * lamps * (1 - 0.75 * overcast);
   out.ambientGround[0] += 0.012 * lamps;
   out.ambientGround[1] += 0.008 * lamps;
   out.ambientGround[2] += 0.004 * lamps;
@@ -427,6 +440,16 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
 
 /** @type {WeakMap<object, {frame: number, atmo: Atmosphere, key: string}>} */
 const BOUND = new WeakMap();
+
+/**
+ * How strong lamp light and floodlights are drawn, 0..1, by the height of the sun (degrees, lowered under cloud).
+ * The city by night is painted with an eye that has got used to the dark. When the lamps come on, at -2°, the sky
+ * still gives the street twice the light of its lamps and they hardly show on the paving; at -6° they win, and from
+ * -7.5° they are all there is. In photographs of dusk the paving reads 0.05-0.15 of the light of the sky.
+ */
+export function lampAdapt(altDeg) {
+  return 0.25 + 0.75 * (1 - smoothstep(-7.5, -2.5, altDeg));
+}
 
 /**
  * Compute the atmosphere for this frame (once per frame, whoever calls first) and write the public part to
@@ -486,5 +509,6 @@ export function updateAtmosphere(ctx) {
     const alt = env.sunAltitude * RAD2DEG - 3.5 * a.overcast;
     env.lampsOn = Math.max(env.lampsOn, 1 - smoothstep(-2.5, -2, alt));
   }
+  env.lampAdapt = lampAdapt(env.sunAltitude * RAD2DEG - 3.5 * (a.overcast || 0));
   return a;
 }

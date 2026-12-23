@@ -65,7 +65,17 @@ export const ACT = {
   FIRE: 16,
   BRASS: 17,
   FLUTE: 18,
+  /** Walking beside a bicycle, both hands on its bars: it stands `PUSH_X` to the right (riders.js). */
+  PUSH: 19,
+  /**
+   * Letting a dove go: DOVE .. DOVE + DOVE_UP, the hands from the sides (0) to the breast, where they hold the bird
+   * (DOVE_HOLD), and up over the head (DOVE_UP). Whole numbers: the fraction of an act is the sitting weight.
+   */
+  DOVE: 20,
 };
+export const PUSH_X = 0.37;
+export const DOVE_HOLD = 12;
+export const DOVE_UP = 40;
 
 /** The sitting-channel value of a low seat `h` metres above the feet (0.45 and more is a chair). */
 export function lowSeat(h) {

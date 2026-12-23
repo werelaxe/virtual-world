@@ -1,31 +1,31 @@
 {
   "name": "mikhailovsky-west",
   "title": "Лев Михайловского дворца, западный",
-  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs mikhailovsky-west)",
-  "height": 1.391,
-  "floor": 0.55,
+  "source": "scripts/beasts/lions/medici.js (node scripts/beasts/lions/bake.mjs mikhailovsky-west)",
+  "height": 1.389,
+  "floor": 0.45,
   "regions": [
     {
       "name": "head",
       "box": [
-        -0.3842,
-        0.5354,
-        0.7627,
-        0.3394,
-        1.2589,
-        1.5714
+        -0.571,
+        0.572,
+        0.539,
+        0.19,
+        1.439,
+        1.276
       ],
       "tris": {
-        "near": 18000,
-        "lite": 6500,
+        "near": 30000,
+        "lite": 9000,
         "mid": 0,
         "far": 0
       }
     }
   ],
   "levels": {
-    "near": 41000,
-    "lite": 17000,
+    "near": 56000,
+    "lite": 20000,
     "mid": 1000,
     "far": 300
   }

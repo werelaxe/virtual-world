@@ -63,7 +63,7 @@ float gndCells(vec2 f) {
 
 const cEarth = glslColor(ROAD_COLORS.ground);
 const cGravel = glslColor(ROAD_COLORS.gravel);
-const cFresh = glslColor('#34363a');
+const cFresh = glslColor('#46474a'); // docs/style/street.md 9.1: fresh asphalt
 const cPink = glslColor('#a8968e');
 const cRed = glslColor('#8e5a4e');
 const cStrip = glslColor('#b9a79c');
@@ -108,7 +108,7 @@ const COLOR = /* glsl */ `
       gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.3 : 0.2) * gFine + (gGrit - 0.5) * (gRoad ? 0.34 : 0.22) * gFiner;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
       float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.55 : 0.3);
-      gCol = mix(gCol, gCol * 1.7 + 0.015, gAgg);
+      gCol = mix(gCol, gCol * 1.5 + 0.015, gAgg);
       // patches of repair: rectangles along the street, fresh and dark or old and pale, cut by saw
       vec2 pcs = gRoad ? vec2(9.0, 3.2) : vec2(6.0, 2.2);
       vec2 pc = gL / pcs;
@@ -176,7 +176,7 @@ const COLOR = /* glsl */ `
         vec2 pz = vwPlaza(gPl, gFw);
         strip = pz.x;
         // dust and the stones re-laid every spring make the square greyer than the wet stone
-        base = mix(${cDiabase} * (1.08 + 0.1 * smoothstep(0.55, 0.7, vwNoise2(gPl * 0.07 + 13.0))), ${cStrip}, strip);
+        base = mix(${cDiabase} * (1.04 + 0.1 * smoothstep(0.55, 0.7, vwNoise2(gPl * 0.07 + 13.0))), ${cStrip}, strip);
       } else if (gPav) {
         // bands of red pavers: a frame every few metres
         float bq = gL.x / 4.8;

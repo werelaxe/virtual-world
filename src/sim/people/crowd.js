@@ -72,6 +72,12 @@ const CELL = 3;
 const ROOM_MAX = 5.6;
 /** How far from the middle of a one-way road the other road of a divided street is looked for, metres. */
 const MEDIAN_REACH = 14;
+/** A short piece of a street's pavement with a mapped footway this near along all of it is that footway once more, metres. */
+const TWIN_REACH = 3.2;
+const TWIN_LENGTH = 40;
+const _twins = new Int32Array(48);
+/** A yard's drive this much emptier than the way one is on is not turned into by chance alone. */
+const QUIET_TURN = 0.2;
 /** Most walkers per square metre of a pavement, both ways together: more is a queue, not a stream. */
 const AREA_MAX = 0.16;
 /** Mean air temperature of the months (life.md 9.5), when nobody tells the weather. */
@@ -123,7 +129,13 @@ const CAR_CLEAR = 0.45;
 const CAR_HOLD = 0.8;
 /** A walker may leave its lane's band by this much to pass a parked car where the ground is free. */
 const CAR_EXT = 0.9;
-const _car = { x: 0, z: 0, fx: 0, fz: 1, hl: 0, hw: 0, px: 0, pz: 0 };
+const _car = { x: 0, z: 0, fx: 0, fz: 1, hl: 0, hw: 0, px: 0, pz: 0, live: false };
+/** On a crossing: how far off their line people go round the bumper of a car that stands on it, and how long they
+ * wait for one they cannot get round (then they squeeze past). */
+const STEP_ROUND = 3.4;
+const CAR_PATIENCE = 9;
+/** Walking along a lane, people step aside for what comes no faster than this, m/s. */
+const CREEP_V = 4;
 /** The player's personal space: nobody stands or walks closer than this (m); nobody appears closer than SPAWN_CLEAR. */
 const PLAYER_SPACE = 0.72;
 /** ... and an open umbrella keeps its canopy (about 0.5 m round the hand) out of the player's face. */
@@ -244,6 +256,8 @@ export class Crowd {
     this.carHold = new Float32Array(cap);
     this.carLat = new Float32Array(cap);
     this.carSlow = new Uint8Array(cap);
+    /** Seconds spent waiting before a vehicle that stands in the way with no way round it (`carSlow` = 2). */
+    this.carWait = new Float32Array(cap);
     /** For the stats and the tests: parked-car probes made and lines changed because of a parked car. */
     this.carProbes = 0;
     this.carSteps = 0;
@@ -581,8 +595,10 @@ export class Crowd {
       const zone = this.zoneOf(e);
       if (this.edgeIndoor[e]) continue;
       let d = this.demand.density(zone);
-      // metro entrances (life.md 4.7, 6.2): tier B x 2.5 within 80 m
-      if (subway && subway.nearest(PLACE.SUBWAY, mx, mz, 150, _phit)) d = Math.max(d, dB * metroFactor(_phit.d) * (zone === ZONE.D || zone === ZONE.GARDEN ? 0.3 : 1));
+      // metro entrances (life.md 4.7, 6.2): tier B x 2.5 within 80 m (on the pavements and the paths, not in the
+      // drives of the yards behind the houses: eight people walked up and down one by the canal)
+      const drive = zone === ZONE.D && ((this.g.deFlags[e * 2] | this.g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0;
+      if (!drive && subway && subway.nearest(PLACE.SUBWAY, mx, mz, 150, _phit)) d = Math.max(d, dB * metroFactor(_phit.d) * (zone === ZONE.D || zone === ZONE.GARDEN ? 0.3 : 1));
       const lump = 0.5 + hashFloat('ped-lump', e) * 1.0;
       const dm = hyp(mx - this.cx, mz - this.cz);
       const near = boost > 1 ? 1 + (boost - 1) * (1 - Math.max(0, Math.min(1, (dm - 70) / 60))) : 1;
@@ -893,8 +909,8 @@ export class Crowd {
    * Measure once the ground a walk lane may use (a footway, a pedestrian street, the pavement of a street):
    * from a few points of its middle part, look sideways for walls, the roadway, water and lawns. A line drawn
    * on the carriageway or in a wall (common for mapped sidewalks) is moved onto the pavement beside it.
-   * Returns 1 when measured, 2 when not applicable (a lane shared with cars, no ground), 0 when its tiles are
-   * not read yet.
+   * Returns 1 when measured, 2 when not applicable (a lane shared with cars with no paving beside it, no ground),
+   * 0 when its tiles are not read yet.
    */
   _measureRoom(lane) {
     const g = this.g;
@@ -902,6 +918,7 @@ export class Crowd {
     const e = (lane / 3) | 0;
     const side = lane - e * 3;
     const shared = side === 0 && ((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0;
+    if (shared && P && typeof P.blockedAt === 'function') return this._measureYard(lane);
     if (shared || (g.edgeFlags[e] & EDGE.CROSSING) !== 0 || !P || typeof P.blockedAt !== 'function') {
       this.laneRoomOk[lane] = 2;
       return 2;
@@ -992,6 +1009,70 @@ export class Crowd {
     }
     this.laneBandLo[lane] = lo;
     this.laneBandHi[lane] = hi;
+    this.laneRoomOk[lane] = 1;
+    return 1;
+  }
+
+  /**
+   * The drive of a yard, a lane shared with cars: people keep to the paving beside the asphalt where there is any all
+   * along it (the side with more of it), and walk on the asphalt only where there is none. As `_measureRoom`.
+   */
+  _measureYard(lane) {
+    const e = (lane / 3) | 0;
+    const len = this.g.edgeLen[e];
+    const n = Math.max(2, Math.min(10, Math.round(len / 5)));
+    let ok = 3; // bit 0: paving all along the right (a -> b), bit 1: the left
+    let nearR = 0;
+    let farR = 9;
+    let nearL = 0;
+    let farL = 9;
+    for (let k = 0; k < n && ok; k++) {
+      this.walk.sample(lane << 1, (len * (k + 0.5)) / n, 0, _sample, 0);
+      const x = _sample.x;
+      const z = _sample.z;
+      const rx = -_sample.hz;
+      const rz = _sample.hx;
+      const b0 = this.places.blockedAt(x, z);
+      if (b0 === BLOCK.UNKNOWN) return this._roomLater(lane);
+      if (b0 !== BLOCK.ROADWAY) {
+        ok = 0;
+        break;
+      }
+      for (let q = 0; q < 2; q++) {
+        if (!(ok & (1 << q))) continue;
+        const s = q ? -1 : 1;
+        const d1 = this._scan(x, z, rx * s, rz * s, 0, SCAN_OFFROAD);
+        if (d1 === -2) return this._roomLater(lane);
+        let d2 = -1;
+        if (d1 >= 0 && this._scanKind === BLOCK.FREE) {
+          d2 = this._scan(x, z, rx * s, rz * s, d1, SCAN_BLOCKED);
+          if (d2 === -2) return this._roomLater(lane);
+          if (d2 < 0) d2 = d1 + ROOM_MAX;
+        }
+        if (d2 - d1 < 0.9) {
+          ok &= ~(1 << q);
+          continue;
+        }
+        if (q) {
+          nearL = Math.max(nearL, d1);
+          farL = Math.min(farL, d2);
+        } else {
+          nearR = Math.max(nearR, d1);
+          farR = Math.min(farR, d2);
+        }
+      }
+    }
+    if (farR - nearR < 0.9) ok &= ~1;
+    if (farL - nearL < 0.9) ok &= ~2;
+    if (!ok) {
+      this.laneRoomOk[lane] = 2;
+      return 2;
+    }
+    const right = ok === 1 || (ok === 3 && farR - nearR >= farL - nearL);
+    const near = (right ? nearR : nearL) + 0.1;
+    const far = Math.max(near + 0.5, Math.min(near + 2.4, (right ? farR : farL) - 0.4));
+    this.laneBandLo[lane] = right ? near : -far;
+    this.laneBandHi[lane] = right ? far : -near;
     this.laneRoomOk[lane] = 1;
     return 1;
   }
@@ -1215,6 +1296,7 @@ export class Crowd {
       const wd = (id << 1) | (rng.next() < 0.5 ? 1 : 0);
       const len = this.walk.length(wd);
       const s = rng.next() * len;
+      if (this.walk.offLimits(wd, s)) continue; // (out in the lanes of the street it joins)
       this.walk.sample(wd, s, 0, _sample, 2);
       const dx = _sample.x - this.cx;
       const dz = _sample.z - this.cz;
@@ -1516,6 +1598,14 @@ export class Crowd {
         for (let m = 0; m < 2; m++) {
           const off = m === 0 ? -0.55 : 0.75;
           want(`costume:${site.id}:${m}`, () => ({ type: WHY.COSTUME, x: x - fz * off, z: z + fx * off, yaw: yaw + (m === 0 ? 0.25 : -0.25), kind: m === 0 ? KIND.PETER : KIND.CATHERINE }));
+        }
+        // "sometimes a hussar or a courtier in a wig" (life.md 6.5), beside "Peter I", a step back: who came today
+        const third = hashFloat('costume-3', site.id, this.day);
+        const tx = x + fz * 1.55 - fx * 0.3;
+        const tz = z - fx * 1.55 - fz * 0.3;
+        if (third < 0.55 && !isBlocked(P.blockedAt(tx, tz))) {
+          const kind = third < 0.3 ? KIND.HUSSAR : KIND.COURTIER;
+          want(`costume:${site.id}:2:${kind}`, () => ({ type: WHY.COSTUME, x: tx, z: tz, yaw: yaw + 0.4, kind }));
         }
       }
     }
@@ -1825,8 +1915,14 @@ export class Crowd {
     _opts.crossing = 1;
     // two candidates; the busier lane wins more often, so the crowd stays on the busy streets (rule 25)
     const a = w.nextRandom(c.wd, rng.next(), _opts);
-    const b = w.nextRandom(c.wd, rng.next(), _opts);
+    let b = w.nextRandom(c.wd, rng.next(), _opts);
     let pick = a;
+    // (off a busy pavement nobody turns into an empty yard because the dice fell on it twice: a tenth of the stream
+    // of the Griboyedov Canal went in and out of the drives of its houses)
+    if (a === b && a !== (c.wd ^ 1)) {
+      const here = this._laneDensity(c.wd);
+      for (let k = 0; k < 3 && b === a && this._laneDensity(a) < QUIET_TURN * here; k++) b = w.nextRandom(c.wd, rng.next(), _opts);
+    }
     if (a !== b) {
       const da = this._laneDensity(a);
       const db = this._laneDensity(b);
@@ -1852,7 +1948,8 @@ export class Crowd {
   /**
    * Is the walk lane `id` a pavement that does not exist: the inner side of a street of two one-way roads (the
    * navigation gives every side with free ground a pavement, and Liteyny's tram bed is free ground: people
-   * strolled down the middle of the avenue among the cars), or a line with nothing but carriageway round it?
+   * strolled down the middle of the avenue among the cars), a line with nothing but carriageway round it, or the
+   * mapped footway once more (`_twin`)?
    * @param {number} id edge * 3 + side
    */
   median(id) {
@@ -1863,6 +1960,10 @@ export class Crowd {
     const e = (id / 3) | 0;
     if (id === e * 3) return false;
     const g = this.g;
+    if (this._twin(id)) {
+      this.laneMedian[id] = 2;
+      return true;
+    }
     // one way only
     if (((g.deFlags[e * 2] ^ g.deFlags[e * 2 + 1]) & DE.DRIVE) === 0) return false;
     const name = g.nameOf(e);
@@ -1880,6 +1981,31 @@ export class Crowd {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Is the pavement `id` of a street a second line along a footway that is mapped on its own? The navigation gives a
+   * street its pavements unless the map says they are drawn apart, and the short pieces between a bridge and a
+   * junction often do not say so: people walked over the mouth of the canal embankment beside the crossing.
+   */
+  _twin(id) {
+    const g = this.g;
+    const e = (id / 3) | 0;
+    const len = g.edgeLen[e];
+    if (len > TWIN_LENGTH) return false;
+    for (let k = 1; k <= 3; k++) {
+      this.walk.sample(id << 1, (len * k) / 4, 0, _sample, 0);
+      const { x, z, hx, hz } = _sample;
+      let found = false;
+      const n = Math.min(_twins.length, g.edgesInRadius(x, z, TWIN_REACH, _twins, 2));
+      for (let q = 0; q < n && !found; q++) {
+        const e2 = _twins[q];
+        if (e2 === e || (g.edgeFlags[e2] & EDGE.WALK) === 0 || ((g.deFlags[e2 * 2] | g.deFlags[e2 * 2 + 1]) & DE.DRIVE) !== 0) continue;
+        found = Math.abs(g.deDirX[e2 * 2] * hx + g.deDirZ[e2 * 2] * hz) > 0.85;
+      }
+      if (!found) return false;
+    }
+    return true;
   }
 
   _laneDensity(wd) {
@@ -2188,7 +2314,8 @@ export class Crowd {
     let dl = px * -this.hz[i] + pz * this.hx[i];
     if (c.onStep) {
       const nd = this.nudge[i] + (dl > lim ? lim : dl < -lim ? -lim : dl);
-      this.nudge[i] = nd > NUDGE ? NUDGE : nd < -NUDGE ? -NUDGE : nd;
+      const mx = Math.max(NUDGE, Math.abs(this.nudge[i])); // (further out only round a car)
+      this.nudge[i] = nd > mx ? mx : nd < -mx ? -mx : nd;
       return;
     }
     const pl = hyp(px, pz);
@@ -2518,7 +2645,11 @@ export class Crowd {
     let vCap = Math.min(this.vCap[i], kerbCap);
     if (ld >= 0 && vCap > target) vCap = 9;
     // stepping aside round a parked car just ahead: slower until clear of it
-    if (this.carSlow[i] && this.carHold[i] > 0 && !c.onStep && vCap > 0.5) vCap = 0.5;
+    if (this.carSlow[i] && this.carHold[i] > 0) {
+      const cap = this.carSlow[i] === 2 ? 0 : 0.5;
+      if (vCap > cap) vCap = cap;
+      this.carWait[i] = cap === 0 ? this.carWait[i] + dt : 0;
+    } else if (this.carWait[i] > 0) this.carWait[i] = Math.max(0, this.carWait[i] - dt);
     // held up by someone (not by a kerb) for a while
     this.blocked[i] = this.vCap[i] < 0.1 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
     // two people nose to nose on the curve between two paths cannot turn round: after a few seconds they edge
@@ -2608,10 +2739,11 @@ export class Crowd {
     } else {
       // on a step: sidestep off the curve (it starts from nothing and goes over into the next lane's lateral),
       // away from a parked car on it
-      if (this._park) this._carsStep(i);
+      if (this._park) this._carsStep(i, dt);
       const sh = this.shift[i];
-      const nT = sh > NUDGE ? NUDGE : sh < -NUDGE ? -NUDGE : sh;
-      const rate = (0.18 + 0.35 * Math.min(1, v)) * dt;
+      const round = this.carHold[i] > 0;
+      const nT = round ? this.carLat[i] : sh > NUDGE ? NUDGE : sh < -NUDGE ? -NUDGE : sh;
+      const rate = (round || this.nudge[i] > NUDGE || this.nudge[i] < -NUDGE ? 0.7 : 0.18 + 0.35 * Math.min(1, v)) * dt;
       const dn = nT - this.nudge[i];
       this.nudge[i] += dn > rate ? rate : dn < -rate ? -rate : dn;
     }
@@ -2633,6 +2765,7 @@ export class Crowd {
       if (was && !c.onStep && this.nudge[i] !== 0) {
         c.lateral += this.nudge[i];
         this.nudge[i] = 0;
+        this.carHold[i] = this.carSlow[i] = 0;
       }
       // the lane changes only when the next one is joined; a step starts when the cursor leaves a lane
       if (c.wd !== prev) this._joined(i, prev, c, occ);
@@ -2662,22 +2795,69 @@ export class Crowd {
   }
 
   /**
-   * On a step (a corner curve, a kerb ramp; no band to keep to) a car parked over the curve just ahead: the
-   * sidestep goes to the side away from the car's middle, as far as a step allows, and the walker slows while it
-   * is close. One probe every 4th frame. Allocation-free.
+   * On a step (a corner curve, a crossing; no band to keep to) a car stands over the line just ahead, parked there
+   * or caught in the queue: round its nearer end, as far off the line as `STEP_ROUND`; where the next car stands
+   * bumper to bumper they wait for it to move on, for a while. A probe every 4th frame. Allocation-free.
    */
-  _carsStep(i) {
+  _carsStep(i, dt) {
+    if (this.carHold[i] > 0) this.carHold[i] -= dt;
     if (((this._frame + i) & 3) !== 0) return;
     const T = this._park;
     const hx = this.hx[i];
     const hz = this.hz[i];
+    const x = this.x[i];
+    const z = this.z[i];
+    const y = this.y[i];
     this.carProbes++;
-    if (!T.parkedAt(this.x[i] + hx * 1.1, this.z[i] + hz * 1.1, CAR_PAD + 0.1, _car)) return;
-    const oc = (_car.x - this.x[i]) * -hz + (_car.z - this.z[i]) * hx;
-    const want = oc > 0 ? -NUDGE : NUDGE;
-    if (this.shift[i] !== want) this.carSteps++;
-    this.shift[i] = want;
-    if (this.v[i] > 0.6) this.v[i] = Math.max(0.6, this.v[i] - 0.25);
+    const nd = this.nudge[i];
+    // ahead on the line itself (where they come back to), and ahead of where they are now
+    const ox = x + hz * nd;
+    const oz = z - hx * nd;
+    let near = 0;
+    if (T.parkedAt(x + hx * 0.7, z + hz * 0.7, CAR_PAD, _car, y)) near = 0.7;
+    else if (T.parkedAt(ox + hx * 1.7, oz + hz * 1.7, CAR_PAD + 0.1, _car, y)) near = 1.7;
+    else if (nd !== 0 && T.parkedAt(ox, oz, CAR_PAD + 0.1, _car, y)) near = 2; // still beside it
+    if (near === 0) {
+      if (this.carSlow[i] === 2) this.carSlow[i] = 0;
+      return;
+    }
+    // its extent across this walker's line
+    const fr = _car.fz * hx - _car.fx * hz;
+    const ec = _car.hl * Math.abs(fr) + _car.hw * Math.sqrt(Math.max(0, 1 - fr * fr));
+    const oc = (_car.z - oz) * hx - (_car.x - ox) * hz;
+    const left = oc - ec - CAR_CLEAR;
+    const right = oc + ec + CAR_CLEAR;
+    const cx = _car.x;
+    const cz = _car.z;
+    const live = _car.live;
+    const first = Math.abs(left - nd) <= Math.abs(right - nd) ? left : right;
+    let pick = NaN;
+    for (let k = 0; k < 2 && pick !== pick; k++) {
+      const cand = k === 0 ? first : left + right - first;
+      if (cand > STEP_ROUND || cand < -STEP_ROUND) continue;
+      // beside the car they pass, half a body each way, no other one stands
+      const along = (cx - ox) * hx + (cz - oz) * hz;
+      if (T.parkedAt(ox - hz * cand + hx * along, oz + hx * cand + hz * along, 0.15, null, y)) continue;
+      pick = cand;
+    }
+    if (pick !== pick) {
+      // (caught against it already, or out of patience: past it as they can)
+      if (live && this.carWait[i] < CAR_PATIENCE && !T.parkedAt(x, z, 0.1, null, y)) {
+        this.carSlow[i] = 2;
+        this.carLat[i] = nd;
+        this.carHold[i] = 0.5;
+      } else {
+        this.carSlow[i] = 0;
+        this.shift[i] = oc > 0 ? -NUDGE : NUDGE;
+      }
+      return;
+    }
+    if (this.carHold[i] <= 0 || Math.abs(pick - this.carLat[i]) > 0.3) this.carSteps++;
+    this.carLat[i] = pick;
+    this.carHold[i] = 0.6;
+    // not into its wing while they are still stepping aside
+    const off = Math.abs(pick - nd);
+    this.carSlow[i] = near < 1 && off > 0.35 ? (live ? 2 : 1) : off > 0.8 ? 1 : 0;
   }
 
   /**
@@ -2700,13 +2880,16 @@ export class Crowd {
     const rz = hx;
     const xi = this.x[i];
     const zi = this.z[i];
+    const yi = this.y[i];
+    // (somebody walking along a lane makes way for a car that comes at a crawl; on a crossing the car waits)
+    const creep = this.g.edgeFlags[wdEdge(c.wd)] & EDGE.CROSSING ? undefined : CREEP_V;
     if (this.carNear[i] > 0) {
       this.carNear[i] -= dt;
       if (f % 2 !== 0) return keep;
     } else {
       if (f % 8 !== 0) return keep;
       this.carProbes++;
-      if (!T.parkedAt(xi + hx * 1.5, zi + hz * 1.5, 1.6, null)) return keep;
+      if (!T.parkedAt(xi + hx * 1.5, zi + hz * 1.5, 1.6, null, yi, creep)) return keep;
       this.carNear[i] = 1.5;
     }
     // look along the line this walker wants, not the one it keeps while passing (that would weave)
@@ -2717,10 +2900,11 @@ export class Crowd {
     for (let k = 0; k < 3 && !hit; k++) {
       a0 = k === 0 ? 0.2 : k === 1 ? 1.3 : 2.5;
       this.carProbes++;
-      hit = T.parkedAt(ox + hx * a0, oz + hz * a0, CAR_PAD, _car);
+      hit = T.parkedAt(ox + hx * a0, oz + hz * a0, CAR_PAD, _car, yi, creep);
     }
     if (!hit) return keep;
     this.carNear[i] = 1.5;
+    const live = _car.live;
     // the car's extent across this walker's line, as laterals
     const fr = _car.fx * rx + _car.fz * rz;
     const ec = _car.hl * Math.abs(fr) + _car.hw * Math.sqrt(Math.max(0, 1 - fr * fr));
@@ -2753,7 +2937,7 @@ export class Crowd {
       const pz = zi + rz * d + hz * 1.3;
       // another car there (both sides of a yard lane): not this way
       this.carProbes++;
-      if (T.parkedAt(px, pz, CAR_PAD - 0.1, null)) continue;
+      if (T.parkedAt(px, pz, CAR_PAD - 0.1, null, yi, creep)) continue;
       // beyond the band only where the ground is free (not a wall, the water, a lawn; not out onto the carriageway
       // from a pavement)
       if ((cand < lo || cand > hi) && this.places) {
@@ -2763,7 +2947,16 @@ export class Crowd {
       }
       pick = cand;
     }
-    if (pick !== pick) return keep;
+    if (pick !== pick) {
+      // no way round a vehicle that will move on (a tram at its stop, a car across the entry): wait for it a while
+      if (live && a0 > 1 && this.carWait[i] < CAR_PATIENCE) {
+        this.carLat[i] = c.lateral;
+        this.carHold[i] = 0.4;
+        this.carSlow[i] = 2;
+        return c.lateral;
+      }
+      return keep;
+    }
     if (!holding || Math.abs(pick - this.carLat[i]) > 0.1) this.carSteps++;
     this.carLat[i] = pick;
     this.carHold[i] = CAR_HOLD;
@@ -2847,6 +3040,7 @@ export class Crowd {
 
   _enterStep(i, c, occ) {
     const st = c.step;
+    this.carHold[i] = this.carSlow[i] = 0;
     if (this.waitKey[i] >= 0) {
       occ.crossWait(this.waitKey[i], -1);
       this.waitKey[i] = NONE;

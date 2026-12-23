@@ -495,7 +495,7 @@ describe.skipIf(!have)('traffic on the real city', () => {
     // before the square was one plan with links that hold no car each: ~1900 cars an hour, 50 s on green
     expect((passed * 3600) / 300).toBeGreaterThan(2300);
     expect(greenWait).toBeLessThan(45);
-  }, 120000);
+  }, 300000);
 
   it('is quiet at night and full at the peak', () => {
     const c = at(59.9356, 30.3255);

@@ -4,17 +4,20 @@
  * pedestal of split tufa and the water belong to the vegetation system (src/world/vegetation/treillage.js,
  * kind 'nereid'); this model is the figure on top of the pedestal (`NEREID_BASE`) and its winter case.
  *
- * Read off the museum's photographs [S]: nude, the weight on her left leg, the right knee before the left one; her
- * left hand at her breast, the right one holding a scarf across her lap that comes round her hips from behind and
- * falls down her left side; a cloth-hung support at her right; the head turned to her left, the hair piled up under
- * a scallop shell. She looks down the open gallery at the gate of the Gerbovy square, as in a photograph of the
- * promenade [S].
+ * She is a sculpt (landmark/sculpt.js, README §11.2): scripts/garden-statues/statues/nereid.js, set on the cameras of the
+ * museum's three photographs [S]: nude, the weight on her left leg; a small shell in the left hand before her breast, the
+ * right one holding a scarf that comes round from behind and falls behind her left leg to the slab; at her right a broken
+ * trunk under a cloth; a scallop over the piled hair; NAREIDS cut in the front of the slab. Until the file has come the
+ * figure of the kit stands in (`SPEC`, `dress`). She looks down the open gallery at the gate of the Gerbovy square, as in
+ * a photograph of the promenade [S].
  */
 import { EXTRA } from './summer-garden/statues.js';
 import { FOUNTAINS, GARDEN_FRAME, GATES } from './summer-garden/plan.js';
 import { carvedFigure, mats, plankCase, winterOf } from './summer-garden/statuary.js';
 import { NEREID_BASE } from '../../../world/vegetation/treillage.js';
 import { frameOf, toWorld } from '../../../world/landmark/frame.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import far from './summer-garden/sculpts/nereid.far.js';
 
 const REC = EXTRA.find((r) => r.ls === 44);
 const F = FOUNTAINS.find((f) => f.id === 'nereid');
@@ -22,7 +25,7 @@ const [X, Z] = toWorld(frameOf(GARDEN_FRAME), F.x, F.z);
 /** Local yaw: down the gallery, to the gate. */
 const YAW = (Math.atan2(GATES[0].x - F.x, GATES[0].z - F.z) * 180) / Math.PI;
 
-/** The figure, in the terms of `summer-garden/specs.js`; the shell and the support are its own (`dress`). */
+/** The figure that stands in, in the terms of `summer-garden/specs.js`; the shell and the support are its own (`dress`). */
 const SPEC = {
   k: 's', f: 1, h: REC.h, robe: 'none', hair: 'bun',
   wrap: { knot: 'R', long: 'L', top: 0.492, slant: 0.04, lo: 0.34, hi: 0.415, fall: true, longBack: true },
@@ -63,10 +66,15 @@ export const meta = {
   ground: 'curb',
   radius: 1.4,
   height: NEREID_BASE + REC.h,
+  // as the other sculpted statues of the garden (statuary.js): beyond 11 m the dense mesh only sparkles, at 45 m she is 30 pixels tall
+  nearTo: 11, midTo: 45,
   seasons: [112, 297],
   flood: { color: '#FFE6C4', strength: 0.9 },
-  studio: { detail: [0, NEREID_BASE + 1.05, 0, 3.2, YAW, 4] },
+  studio: { detail: [0, NEREID_BASE + 1.05, 0, 1.45, YAW, 0] },
 };
+
+/** The baked files a level needs: none in winter, under the case. */
+export const sculpts = (q) => (winterOf(q) ? [] : sculptFiles('nereid', q, (n) => new URL(`./summer-garden/sculpts/${n}.vws`, import.meta.url)));
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -76,12 +84,13 @@ export function build(k, env) {
   else {
     g.mat(m.marble).flood(0.75);
     g.push().at(0, NEREID_BASE, 0);
-    // her own slab of marble reaches under the support
-    if (!g.far) g.box({ w: 0.68, d: 0.5, h: 0.11, x: -0.09, z: 0.01 });
-    g.push().at(0, g.far ? 0 : 0.11, 0);
-    const H = REC.h - 0.11;
-    dress(g, H, carvedFigure(g, SPEC, H, 44));
-    g.pop();
+    if (!drawSculpt(g, env, 'nereid', { far, height: REC.h })) {
+      if (!g.far) g.box({ w: 0.68, d: 0.5, h: 0.11, x: -0.09, z: 0.01 });
+      g.push().at(0, g.far ? 0 : 0.11, 0);
+      const H = REC.h - 0.11;
+      dress(g, H, carvedFigure(g, SPEC, H, 44));
+      g.pop();
+    }
     g.pop();
   }
   g.pop();

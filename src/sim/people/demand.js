@@ -174,6 +174,23 @@ export function weekdayOf(dayOfYear) {
   return (3 + Math.round(dayOfYear) - 1) % 7;
 }
 
+/** The hours of the wedding parties at the sights, Fridays and Saturdays (life.md 6.5). */
+export const WEDDING_HOURS = Object.freeze([12, 18]);
+
+/**
+ * Are wedding parties out now (life.md 6.5: Fridays and Saturdays 12-18, not in rain or snow, none in the cold
+ * months)? The season 0..1 (0 the first parties of the spring, 1 the summer), or -1 when there are none. Asked by
+ * the scenes for the couples and by the traffic for their cars.
+ * @param {number} dayOfYear @param {number} hour @param {{rain?: number, snow?: number}} [weather] 0..1 each
+ */
+export function weddingSeason(dayOfYear, hour, weather) {
+  const wd = weekdayOf(dayOfYear);
+  if ((wd !== 4 && wd !== 5) || hour < WEDDING_HOURS[0] || hour >= WEDDING_HOURS[1]) return -1;
+  if (weather && ((weather.rain || 0) > 0.3 || (weather.snow || 0) > 0.2)) return -1;
+  const fig = MONTH_FIGURES[monthOf(dayOfYear).month];
+  return fig < 0.45 ? -1 : (fig - 0.45) / 0.55;
+}
+
 /** Russian public holidays that count as weekend days (life.md 2.3 "we"), by day of year. */
 const HOLIDAYS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 54, 67, 121, 129, 163, 308]);
 

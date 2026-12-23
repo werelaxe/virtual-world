@@ -72,13 +72,13 @@ describe('the site table', () => {
 });
 
 describe('the roles', () => {
-  const dress = (role, seed, temp = 18) => {
+  const dress = (role, seed, temp = 18, variant = 0) => {
     const rec = new Float32Array(STRIDE);
     const info = createLookInfo();
     const rng = new Rng(seedFrom('test-role', role, seed));
     const u = rng.next();
     makeLook(rng, roleKind(role, u), { temp, rain: 0, female: roleFemale(role, u) }, rec, 0, info);
-    const res = applyRole(rec, 0, role, new Rng(seedFrom('test-role-2', role, seed)), { temp, seat: 1.6, sitting: false });
+    const res = applyRole(rec, 0, role, new Rng(seedFrom('test-role-2', role, seed)), { temp, seat: 1.6, sitting: false, variant });
     return { rec, res, info };
   };
 
@@ -142,7 +142,8 @@ describe('the roles', () => {
         expect(flags & FEAT.SKIRT).toBe(0);
         expect(rec[LAYOUT.COAT]).toBe(0);
       }
-      if (Math.floor(dress(ROLE.WATCHER, seed).res.act) === ACT.PHONE_UP) phones++;
+      // (in the crowd at a raised bridge; one who looks at the water holds it before the face: people.fix.test.js)
+      if (Math.floor(dress(ROLE.WATCHER, seed, 18, 1).res.act) === ACT.PHONE_UP) phones++;
     }
     // a good part of the crowd at the bridges films the rise, not all of it
     expect(phones).toBeGreaterThan(10);

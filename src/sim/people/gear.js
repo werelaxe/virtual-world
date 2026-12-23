@@ -11,11 +11,12 @@
  * position, normal, colour (linear RGB) and four control numbers `ctl`:
  *
  * - `ctl.x = tint + 4 * tag`: tint 0 keeps the vertex colour, 1 multiplies it by the instance's first tint, 2 by the
- *   second; tag 0 always shows, 1..15 shows only on instances whose `aux` equals it, 16 + n on those with
+ *   second, 3 by the colour its good draws on this instance (goods.js); tag 0 always shows, 1..15 shows only on instances whose `aux` equals it, 16 + n on those with
  *   `aux >= n`;
  * - `ctl.y`: how the vertex moves (`MOVE`), `ctl.z`, `ctl.w`: its parameters (a pivot, an amplitude).
  */
 import { BIKE, SCOOTER } from './rig.js';
+import { GOODS, good } from './goods.js';
 
 /** Ways a vertex moves (the vertex shader of gearRender.js). */
 export const MOVE = Object.freeze({
@@ -42,6 +43,8 @@ export const MOVE = Object.freeze({
   POI: 10,
   /** A flame standing on its bowl: sways and leaps above y = z-param. */
   FLAME: 11,
+  /** A wing of a bird on the wing: beats about the line x = +-z-param, y = w-param by the instance's `phase`. */
+  WING: 12,
 });
 
 /** Kinds of gear, one instanced mesh each. */
@@ -96,6 +99,7 @@ export const VARIANT = Object.freeze({
   SMALL_PLUSH_BEAR: 7, // the head of a plush costume, worn over the head: a bear
   SMALL_PLUSH_HORSE: 8, // ... a horse or a zebra
   SMALL_DOVE: 9, // a white dove perched on an arm or a shoulder
+  SMALL_DOVE_FLY: 10, // ... on the wing
   MUSIC_GUITAR: 1,
   MUSIC_VIOLIN: 2,
   MUSIC_SAX: 3,
@@ -148,7 +152,11 @@ function rot(ry = 0, rx = 0, rz = 0) {
 const mul = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scl = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const scl = (a, k) => {
+  const r = [a[0] * k, a[1] * k, a[2] * k];
+  if (a.good) r.good = a.good; // (a good in its shade, goods.js)
+  return r;
+};
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 function norm(a) {
@@ -213,7 +221,8 @@ export class GearBuilder {
     this.p.push(q[0], q[1], q[2]);
     this.n.push(d[0], d[1], d[2]);
     this.c.push(col[0], col[1], col[2]);
-    this.k.push(this.tint + 4 * this.tag, this.move, this.ma, this.mb);
+    if (col.good) this.k.push(3 + 4 * this.tag, 0, col.good[0], col.good[1]);
+    else this.k.push(this.tint + 4 * this.tag, this.move, this.ma, this.mb);
     return this.p.length / 3 - 1;
   }
 
@@ -964,39 +973,40 @@ function doll(b, x, y, z, h, coat, shawl) {
 
 /** What a souvenir stall sells, on a counter at height `y` with a shelf 0.22 m higher behind it. */
 function souvenirs(b, W, y) {
-  const c = (k) => rgb(['#C22A2A', '#1F4E9C', '#2E6C54', '#7A1E2B', '#E8C21E', '#D9541E'][k]);
+  // (every thing a good: its colour differs from stall to stall, some are sold)
+  const doll2 = (n) => [good(n, GOODS.DOLL), good(n + 50, GOODS.DOLL)];
   // two sets of nesting dolls in a row by size on the counter, a third of large ones on the shelf
   let x = -W / 2 + 0.12;
   for (const h of [0.2, 0.165, 0.13, 0.1, 0.072]) {
-    doll(b, x, y, -0.24, h, c(0), c(4));
+    doll(b, x, y, -0.24, h, ...doll2(1));
     x += h * 0.62 + 0.03;
   }
   x += 0.05;
   for (const h of [0.17, 0.14, 0.11, 0.085]) {
-    doll(b, x, y, -0.23, h, c(1), c(0));
+    doll(b, x, y, -0.23, h, ...doll2(2));
     x += h * 0.62 + 0.03;
   }
-  for (let k = 0; k < 3; k++) doll(b, 0.1 + k * 0.2, y + 0.22, 0.16, [0.26, 0.23, 0.2][k], c([2, 3, 1][k]), c([4, 5, 0][k]));
+  for (let k = 0; k < 3; k++) doll(b, 0.1 + k * 0.2, y + 0.22, 0.16, [0.26, 0.23, 0.2][k], ...doll2(3 + k));
   // black lacquer boxes with a painted lid, mugs, a snow globe
   for (let k = 0; k < 3; k++) {
     const bx = -0.62 + k * 0.24;
     b.box([bx, y + 0.035, -0.02], [0.17, 0.07, 0.11], rgb('#17120F'));
-    b.disc([bx, y + 0.0715, -0.02], [0, 1, 0], 0.045, 6, c([0, 5, 4][k]));
+    b.disc([bx, y + 0.0715, -0.02], [0, 1, 0], 0.045, 6, good(7 + k, GOODS.DOLL));
   }
   for (let k = 0; k < 4; k++) {
     const bx = 0.12 + k * 0.13;
-    const col = [rgb('#F0EEE8'), c(1), rgb('#F0EEE8'), c(3)][k];
+    const col = good(11 + k, GOODS.MUG);
     b.tube([bx, y, 0], [bx, y + 0.095, 0], 0.04, 0.042, 7, col, 0);
     b.disc([bx, y + 0.08, 0], [0, 1, 0], 0.04, 7, rgb('#3A302A'));
     b.box([bx + 0.052, y + 0.05, 0], [0.025, 0.055, 0.012], col);
   }
   // fur hats on the shelf: a round crown with the flaps tied over it
   for (let k = 0; k < 3; k++) {
-    const fur = [rgb('#4A3222'), rgb('#8E8A84'), rgb('#1E1A18')][k];
+    const fur = good(16 + k, GOODS.FUR);
     const hx = -W / 2 + 0.2 + k * 0.27;
     const ring = (dy, r, col) => [y + 0.22 + dy, 0.18, r, r * 1.12, FLAT, undefined, hx, col];
     b.loft([ring(0, 0.105, fur), ring(0.05, 0.122, fur), ring(0.11, 0.118, fur), ring(0.115, 0.1, scl(fur, 0.75)), ring(0.15, 0.06, scl(fur, 0.75))], 8, fur, 2);
-    b.disc([hx, y + 0.3, 0.044], [0, 0, -1], 0.018, 5, c(0));
+    b.disc([hx, y + 0.3, 0.044], [0, 0, -1], 0.018, 5, C.red);
   }
 }
 
@@ -1051,8 +1061,7 @@ function buildStall() {
     souvenirs(b, W, topY);
     // a board of fridge magnets leaning at one end
     b.box([W / 2 - 0.22, topY + 0.2, -0.3], [0.36, 0.4, 0.015], rgb('#2B2C30'), 0, 0.3);
-    const mg = ['#E8C21E', '#69A9DA', '#C22A2A', '#F0EEE8', '#2E9C74', '#E58AAE'].map(rgb);
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) b.panel([W / 2 - 0.352 + c * 0.088, topY + 0.08 + r * 0.086, -0.352 + r * 0.0266], 0.06 + 0.012 * ((r + c) % 2), 0.055, 0.3, mg[(r * 5 + c * 3) % 6]);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) b.panel([W / 2 - 0.352 + c * 0.088, topY + 0.1 + r * 0.1, -0.346 + r * 0.031], 0.06 + 0.012 * ((r + c) % 2), 0.055, 0.3, good(20 + r * 4 + c, GOODS.MAGNET));
   }
   b.set({ tag: VARIANT.STALL_TABLE, tint: 0 });
   // a round sun umbrella in broad stripes on a pole behind the table
@@ -1107,11 +1116,19 @@ function buildStall() {
     true,
   );
   b.set({ tint: 0 });
-  const shawl = ['#B3262B', '#1F2A44', '#2E6C54', '#E8C21E', '#7A1E2B', '#F0EEE8'].map(rgb);
+  // shawls of Pavlovo Posad over the rail: a fringe, a border and a bunch of flowers on the ground
   for (let k = 0; k < 6; k++) {
     const x = -hw + 0.2 + k * 0.34;
-    b.panel([x, 1.55 - (k % 2) * 0.12, z1 - 0.03], 0.28, 0.62, 0, shawl[k]);
-    b.panel([x, 1.55 - (k % 2) * 0.12, z1 - 0.04], 0.12, 0.2, 0, shawl[(k + 3) % 6]);
+    const y = 1.55 - (k % 2) * 0.12;
+    const ground = good(40 + k, GOODS.SHAWL);
+    const print = good(100 + k, GOODS.SHAWL);
+    b.panel([x, y - 0.015, z1 - 0.026], 0.29, 0.67, 0, scl(ground, 0.45));
+    b.panel([x, y, z1 - 0.03], 0.29, 0.6, 0, print);
+    b.panel([x, y, z1 - 0.034], 0.23, 0.53, 0, ground);
+    b.at([x, y, z1 - 0.038], 0, 0, Math.PI / 4, () => {
+      b.panel([0, 0, 0], 0.13, 0.13, 0, print);
+      b.panel([0, 0, -0.004], 0.065, 0.065, 0, good(160 + k, GOODS.SHAWL));
+    });
   }
   // a ticket booth of the boat trips (life.md 6.5): 1.2 x 1.2 x 2.3, the window to -z; the body takes tint2, the
   // fascia and the stripe the instance's tint
@@ -1162,7 +1179,11 @@ function buildStall() {
   return b.done();
 }
 
-/** A framed picture on a board: a mount of paper and a painted patch (`kind` 0 a portrait, 1 a view). */
+/**
+ * A framed picture on a board: a mount of paper and a painted patch (`kind` 0 a portrait, 1 a view). What is on it is
+ * a good (goods.js) of the number `seed`: the sitter's colouring and hair, the light, the houses and the sight differ
+ * from board to board.
+ */
 function picture(b, c, w, h, tilt, kind, seed) {
   b.panel(c, w, h, tilt, C.paper);
   const fr = (k) => {
@@ -1171,15 +1192,11 @@ function picture(b, c, w, h, tilt, kind, seed) {
   };
   b.at(c, 0, tilt, 0, () => {
     if (kind === 0) {
-      // head and shoulders in sanguine, sepia, charcoal or pastel: the paper is the light on the face
-      const ink = [rgb('#8A4A32'), rgb('#4A3A30'), rgb('#3A3A3C'), rgb('#6E4B3A')][Math.floor(fr(1) * 4)];
-      const pastel = fr(6) < 0.4;
-      const mix = (p, q, t) => p.map((v, k) => v + (q[k] - v) * t);
-      const face = pastel ? rgb('#E2B48F') : mix(ink, C.paper, 0.62);
-      const hair = pastel ? [rgb('#5A3A22'), rgb('#C79A55'), rgb('#2A1E18')][Math.floor(fr(7) * 3)] : ink;
-      const coat = pastel ? [rgb('#3E5A80'), rgb('#8A2F3A'), rgb('#4F6B45')][Math.floor(fr(8) * 3)] : mix(ink, C.paper, 0.25);
-      const dark = pastel ? rgb('#4A2C22') : scl(ink, 0.7);
-      const long = fr(9) < 0.55;
+      // head and shoulders in sanguine, sepia, charcoal, pastel
+      const P = (role, o) => good(seed, GOODS.PORTRAIT, { role, ...o });
+      const hair = P(1);
+      const face = P(3);
+      const dark = P(4);
       const turn = (fr(10) - 0.5) * 0.05 * w; // the head a little to one side
       const hy = h * 0.11;
       const oval = (x, y, rx, ry, a0, a1, n, z, col) => {
@@ -1190,46 +1207,47 @@ function picture(b, c, w, h, tilt, kind, seed) {
         }
         b.face(pts, col, [0, 0, -1]);
       };
-      b.panel([0, h * 0.03, -0.002], w * 0.84, h * 0.84, 0, pastel ? rgb('#B9C2C4') : mix(ink, C.paper, 0.86));
+      b.panel([0, h * 0.03, -0.002], w * 0.84, h * 0.84, 0, P(0));
       // hair behind the face, down to the shoulders or cropped
-      oval(turn, hy + h * 0.03, w * 0.235, h * 0.215, 0, 6.2832, 10, -0.004, hair);
-      if (long) b.face([[turn - w * 0.235, hy, -0.004], [turn + w * 0.235, hy, -0.004], [turn + w * 0.25, -h * 0.17, -0.004], [turn - w * 0.25, -h * 0.17, -0.004]], hair, [0, 0, -1]);
-      b.face([[-w * 0.42, -h * 0.39, -0.006], [w * 0.42, -h * 0.39, -0.006], [w * 0.36, -h * 0.25, -0.006], [w * 0.12, -h * 0.17, -0.006], [-w * 0.12, -h * 0.17, -0.006], [-w * 0.36, -h * 0.25, -0.006]], coat, [0, 0, -1]);
-      b.face([[-w * 0.075, -h * 0.2, -0.008], [w * 0.075, -h * 0.2, -0.008], [turn + w * 0.075, 0, -0.008], [turn - w * 0.075, 0, -0.008]], mix(face, dark, 0.25), [0, 0, -1]);
+      oval(turn, hy + h * 0.03, w * 0.235, h * 0.215, 0, 6.2832, 8, -0.004, hair);
+      b.face([[turn - w * 0.235, hy, -0.004], [turn + w * 0.235, hy, -0.004], [turn + w * 0.25, -h * 0.17, -0.004], [turn - w * 0.25, -h * 0.17, -0.004]], P(1, { opt: 0, of: 2 }), [0, 0, -1]);
+      b.face([[-w * 0.42, -h * 0.39, -0.006], [w * 0.42, -h * 0.39, -0.006], [w * 0.36, -h * 0.25, -0.006], [w * 0.12, -h * 0.17, -0.006], [-w * 0.12, -h * 0.17, -0.006], [-w * 0.36, -h * 0.25, -0.006]], P(2), [0, 0, -1]);
+      b.face([[-w * 0.075, -h * 0.2, -0.008], [w * 0.075, -h * 0.2, -0.008], [turn + w * 0.075, 0, -0.008], [turn - w * 0.075, 0, -0.008]], P(6), [0, 0, -1]);
       oval(turn, hy, w * 0.165, h * 0.17, 0, 6.2832, 10, -0.01, face);
-      // the fringe, the eyes, the shadow of the nose, the mouth
+      // the fringe, the eyes, the shadow of the nose, the mouth; some of the cropped heads have a beard
       oval(turn, hy + h * 0.055, w * 0.19, h * 0.15, 0.25, 2.9, 6, -0.012, hair);
+      b.face([[turn - w * 0.155, hy - h * 0.05, -0.011], [turn - w * 0.09, hy - h * 0.2, -0.011], [turn + w * 0.09, hy - h * 0.2, -0.011], [turn + w * 0.155, hy - h * 0.05, -0.011]], P(1, { opt: 2, of: 3 }), [0, 0, -1]);
       for (const e of [-1, 1]) b.panel([turn * 1.6 + e * w * 0.066, hy + h * 0.012, -0.013], w * 0.05, h * 0.02, 0, dark);
-      b.panel([turn * 1.8, hy - h * 0.035, -0.013], w * 0.022, h * 0.05, 0, mix(face, dark, 0.3));
-      b.panel([turn * 1.6, hy - h * 0.088, -0.013], w * 0.085, h * 0.018, 0, pastel ? rgb('#A8483E') : dark);
+      b.panel([turn * 1.8, hy - h * 0.035, -0.013], w * 0.022, h * 0.05, 0, P(6));
+      b.panel([turn * 1.6, hy - h * 0.088, -0.013], w * 0.085, h * 0.018, 0, P(5));
     } else {
-      // a view of the Neva: sky, a row of houses with a spire, a dome or the raised leaves of a bridge, water
-      const sky = [rgb('#9DB9D6'), rgb('#E3B98A'), rgb('#C7CBD2'), rgb('#6F8FB8'), rgb('#D9A9A0')][Math.floor(fr(2) * 5)];
-      const wall = [rgb('#B98A4E'), rgb('#8E8478'), rgb('#7A4A3A'), rgb('#5E6B72')][Math.floor(fr(3) * 4)];
-      const gold = rgb('#E0B540');
+      // a view of the Neva: sky, a row of houses, water, and over them a spire, a dome or the raised leaves of a bridge
+      const sky = (k) => good(seed, GOODS.SKY, { k });
+      const wall = (k, o) => good(seed, GOODS.WALL, { k, ...o });
+      const gold = (opt) => {
+        const col = [0.72, 0.46, 0.04];
+        col.good = good(seed, GOODS.ONE, { opt, of: 3 }).good;
+        return col;
+      };
       const y0 = -h * 0.06;
       const tx = w * (fr(5) - 0.5) * 0.45;
-      b.panel([0, h * 0.18, -0.004], w * 0.86, h * 0.5, 0, sky);
-      b.panel([0, h * 0.36, -0.005], w * 0.86, h * 0.14, 0, scl(sky, 0.86));
-      b.panel([0, -h * 0.24, -0.004], w * 0.86, h * 0.36, 0, scl(sky, 0.5));
+      b.panel([0, h * 0.18, -0.004], w * 0.86, h * 0.5, 0, sky(1));
+      if (seed % 2) b.panel([0, h * 0.36, -0.005], w * 0.86, h * 0.14, 0, sky(0.86)); // (a bank of cloud)
+      b.panel([0, -h * 0.24, -0.004], w * 0.86, h * 0.36, 0, sky(0.5));
       // houses of different heights
-      for (let k = 0; k < 5; k++) b.panel([w * (-0.344 + k * 0.172), y0 + h * (0.05 + 0.025 * fr(20 + k)), -0.006], w * 0.172, h * (0.1 + 0.05 * fr(20 + k)), 0, scl(wall, 0.75 + 0.5 * fr(30 + k)));
-      const m = fr(4);
-      if (m < 0.4) {
-        b.panel([tx, h * 0.12, -0.008], w * 0.05, h * 0.16, 0, scl(wall, 1.2));
-        b.face([[tx - w * 0.022, h * 0.2, -0.008], [tx + w * 0.022, h * 0.2, -0.008], [tx, h * 0.4, -0.008]], gold, [0, 0, -1]);
-      } else if (m < 0.75) {
-        b.panel([tx, h * 0.1, -0.008], w * 0.13, h * 0.1, 0, scl(wall, 1.25));
-        const dome = [];
-        for (let k = 0; k < 7; k++) dome.push([tx + w * 0.075 * Math.cos((k / 6) * 3.1416), h * 0.15 + h * 0.13 * Math.sin((k / 6) * 3.1416), -0.008]);
-        b.face(dome, gold, [0, 0, -1]);
-        b.panel([tx, h * 0.31, -0.008], w * 0.012, h * 0.08, 0, gold);
-      } else {
-        for (const e of [-1, 1]) b.face([[tx + e * w * 0.2, y0, -0.009], [tx + e * w * 0.17, y0, -0.009], [tx + e * w * 0.06, h * 0.26, -0.009], [tx + e * w * 0.085, h * 0.26, -0.009]], rgb('#2E3A40'), [0, 0, -1]);
-      }
+      for (let k = 0; k < 5; k++) b.panel([w * (-0.344 + k * 0.172), y0 + h * (0.05 + 0.025 * fr(20 + k)), -0.006], w * 0.172, h * (0.1 + 0.05 * fr(20 + k)), 0, wall(0.6 + 0.4 * fr(30 + k)));
+      b.panel([tx, h * 0.12, -0.008], w * 0.05, h * 0.16, 0, wall(1, { opt: 0, of: 3 }));
+      b.face([[tx - w * 0.022, h * 0.2, -0.008], [tx + w * 0.022, h * 0.2, -0.008], [tx, h * 0.4, -0.008]], gold(0), [0, 0, -1]);
+      b.panel([tx, h * 0.1, -0.008], w * 0.13, h * 0.1, 0, wall(1, { opt: 1, of: 3 }));
+      const dome = [];
+      for (let k = 0; k < 6; k++) dome.push([tx + w * 0.075 * Math.cos((k / 5) * 3.1416), h * 0.15 + h * 0.13 * Math.sin((k / 5) * 3.1416), -0.008]);
+      b.face(dome, gold(1), [0, 0, -1]);
+      const iron = [0.027, 0.042, 0.051];
+      iron.good = good(seed, GOODS.ONE, { opt: 2, of: 3 }).good;
+      for (const e of [-1, 1]) b.face([[tx + e * w * 0.2, y0, -0.009], [tx + e * w * 0.17, y0, -0.009], [tx + e * w * 0.06, h * 0.26, -0.009], [tx + e * w * 0.085, h * 0.26, -0.009]], iron, [0, 0, -1]);
       // light on the water under it
-      b.panel([tx, -h * 0.2, -0.006], w * 0.05, h * 0.16, 0, scl(m < 0.75 ? gold : sky, 0.8));
-      b.panel([w * (fr(6) - 0.5) * 0.4, -h * 0.32, -0.006], w * 0.3, h * 0.012, 0, sky);
+      b.panel([tx, -h * 0.2, -0.006], w * 0.05, h * 0.16, 0, sky(1));
+      b.panel([w * (fr(6) - 0.5) * 0.4, -h * 0.32, -0.006], w * 0.3, h * 0.012, 0, sky(1));
     }
   });
 }
@@ -1403,6 +1421,18 @@ function buildSmall() {
     b.tube([sx * 0.018, 0, -0.01], [sx * 0.018, 0.05, 0.0], 0.004, 0.004, 3, pink, 0);
     b.disc([sx * 0.027, 0.172, -0.108], [sx, 0, -0.2], 0.005, 4, dark);
   }
+  // 10: ... on the wing: the body along z about the origin, the tail spread, the wings beat
+  b.set({ tag: VARIANT.SMALL_DOVE_FLY, tint: 0 });
+  b.tube([0, -0.005, 0.12], [0, 0, 0.0], 0.018, 0.05, 5, scl(dove, 0.95), 0);
+  b.tube([0, 0, 0.0], [0, 0.012, -0.12], 0.05, 0.024, 5, dove, 0);
+  b.tube([0, 0.012, -0.12], [0, 0.014, -0.175], 0.026, 0.006, 5, dove, 0);
+  b.face([[-0.018, 0, 0.1], [0.018, 0, 0.1], [0.085, -0.005, 0.23], [-0.085, -0.005, 0.23]], dove, [0, 1, 0], true);
+  b.set({ move: MOVE.WING, a: 0.03, b: 0.02 });
+  for (const sx of [-1, 1]) {
+    b.face([[sx * 0.03, 0.02, -0.075], [sx * 0.17, 0.02, -0.095], [sx * 0.17, 0.02, 0.045], [sx * 0.03, 0.02, 0.07]], dove, [0, 1, 0], true);
+    b.face([[sx * 0.17, 0.02, -0.095], [sx * 0.33, 0.02, 0.015], [sx * 0.31, 0.02, 0.05], [sx * 0.17, 0.02, 0.045]], scl(dove, 0.97), [0, 1, 0], true);
+  }
+  b.set({ move: 0 });
   b.set({ tag: 0, tint: 0 });
   return b.done();
 }

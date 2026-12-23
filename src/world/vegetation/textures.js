@@ -151,28 +151,31 @@ function cellLayout(kind, seed) {
     }
     return { twigs, leaves };
   }
-  // leaves at the twig ends and along them
-  const sizes = {
-    [LEAF.HEART]: 30,
-    [LEAF.PALMATE]: 40,
-    [LEAF.OVATE]: 32,
-    [LEAF.SMALL]: 20,
-    [LEAF.PINNATE]: 58,
-    [LEAF.CHESTNUT]: 56,
-    [LEAF.OAK]: 36,
-    [LEAF.NARROW]: 36,
-    [LEAF.SHRUB]: 13,
-  };
-  const L0 = sizes[kind] || 28;
-  const count = kind === LEAF.SHRUB ? 150 : kind === LEAF.SMALL ? 85 : kind === LEAF.PINNATE || kind === LEAF.CHESTNUT ? 26 : 52;
+  // Leaves on the shoots round every twig. A cell is about 2.1 m of a tree twenty metres high, 8 mm to the pixel:
+  // the leaf of a lime is 9 cm, of a birch 5, of a maple 14, the whole leaf of an ash or a chestnut 25. `[size,
+  // number]`: together they cover well over half of the cell, in clumps
+  // (an old lime of the Summer Garden shows little sky through its crown).
+  const [L0, count, reach] = {
+    [LEAF.HEART]: [12, 480, 16],
+    [LEAF.PALMATE]: [17, 340, 17],
+    [LEAF.OVATE]: [12, 480, 16],
+    [LEAF.SMALL]: [8, 880, 14],
+    [LEAF.PINNATE]: [31, 210, 8],
+    [LEAF.CHESTNUT]: [32, 84, 9],
+    [LEAF.OAK]: [15, 450, 15],
+    [LEAF.NARROW]: [14, 460, 15],
+    [LEAF.SHRUB]: [13, 150, 0],
+  }[kind] || [14, 300, 12];
   for (let k = 0; k < count; k++) {
     const t = twigs[Math.floor(r.next() * twigs.length)];
     const f = 0.25 + 0.75 * r.next();
-    const x = t.x0 + (t.x1 - t.x0) * f;
-    const y = t.y0 + (t.y1 - t.y0) * f;
     const along = Math.atan2(t.x1 - t.x0, t.y1 - t.y0);
-    const a = along + (r.next() < 0.5 ? -1 : 1) * (0.5 + r.next() * 0.8);
-    leaves.push({ x, y, a, L: L0 * (0.75 + 0.5 * r.next()), id: r.next(), kind });
+    const side = r.next() < 0.5 ? -1 : 1, a = along + side * (0.5 + r.next() * 0.8);
+    // the leaf stands off its twig by a shoot too fine to draw
+    const off = reach * r.next() ** 0.7, b = along + side * (0.7 + 0.9 * r.next());
+    const x = t.x0 + (t.x1 - t.x0) * f + Math.sin(b) * off;
+    const y = t.y0 + (t.y1 - t.y0) * f + Math.cos(b) * off;
+    leaves.push({ x, y, a, L: L0 * (0.7 + 0.5 * r.next()), id: r.next(), kind });
   }
   return { twigs, leaves };
 }
@@ -356,25 +359,45 @@ function tileNoise(n, seed) {
   };
 }
 
+/** Fissures of furrowed bark round a trunk (even: every other one swings the other way). */
+const FISSURES = 58;
+
 /**
- * Bark, 256 x 256, tileable in both directions (u around the trunk, v along it).
+ * Bark, 512 x 256, tileable in both directions (u around the trunk, v along it).
+ *
+ * R is the bark of old lindens and oaks: dark fissures that run up the trunk and swing towards each other, so that
+ * they meet and part again round long narrow plates; now and then one closes up. A plate is rounded across and finely
+ * ribbed along. The shader repeats it every tenth of the tree's height, some 2 m, lays it once more,
+ * finer, over the plates and lights it as a relief.
  * @returns {DataTexture}
  */
 export function createBarkTexture() {
+  const W = 512;
   const N = 256;
-  const data = new Uint8Array(N * N * 4);
+  const data = new Uint8Array(W * N * 4);
   const n1 = tileNoise(8, 11);
   const n2 = tileNoise(32, 12);
   const n3 = tileNoise(16, 13);
   const n4 = tileNoise(64, 14);
+  const n5 = tileNoise(16, 15);
+  const at = new Float32Array(FISSURES + 4), open = new Float32Array(FISSURES + 4);
   for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const u = x / N;
-      const v = y / N;
-      // furrows: ridges along v, wandering
-      const warp = n1(u * 8, v * 8) * 1.5;
-      const ridge = Math.abs(Math.sin((u * 10 + warp) * Math.PI));
-      const furrow = Math.pow(ridge, 0.6) * (0.75 + 0.25 * n2(u * 32, v * 4)) * (0.85 + 0.3 * n4(u * 64, v * 64));
+    const v = y / N;
+    // where each fissure is at this height, and how wide it gapes (in the pitch of the fissures)
+    for (let k = 0; k < FISSURES + 4; k++) {
+      const c = k % FISSURES;
+      const swing = Math.cos(2 * Math.PI * (4 * v + n1((c * 8) / FISSURES, v * 8) * 1.3 + n5(c, 5) * 0.4));
+      at[k] = k - 2 + (k & 1 ? 0.36 : -0.36) * swing + (n5(c, v * 16) - 0.5) * 0.5;
+      open[k] = 0.24 * n5(c + 0.5, v * 16 + 9) - 0.03;
+    }
+    for (let x = 0; x < W; x++) {
+      const u = x / W;
+      const f = u * FISSURES, k0 = Math.floor(f) + 1;
+      let gap = 9;
+      for (let k = k0 - 1; k <= k0 + 3; k++) if (k >= 0) gap = Math.min(gap, Math.abs(f - at[k]) - open[k]);
+      const plate1 = Math.min(1, Math.max(0, gap / 0.3));
+      const rib = 0.86 + 0.14 * n4(u * 64 * 4, v * 64 * 0.5) - 0.12 * n4(u * 64 * 2, v * 64) * (1 - plate1);
+      const furrow = (0.16 + 0.84 * plate1 * (2 - plate1)) * rib * (0.84 + 0.24 * n2(u * 32, v * 32));
       // birch: white, horizontal dark lenticels, black patches
       const lent = n4(u * 8, v * 64) > 0.78 ? 0.35 : 1;
       const patch = n3(u * 16, v * 8) > 0.72 ? 0.18 : 1;
@@ -382,14 +405,14 @@ export function createBarkTexture() {
       // plates: cells of scales
       const pc = n3(u * 16 + n2(u * 32, v * 32) * 0.6, v * 16) ;
       const plate = 0.55 + 0.45 * Math.abs(Math.sin(pc * 14)) * (0.8 + 0.2 * n4(u * 64, v * 64));
-      const p = (y * N + x) * 4;
+      const p = (y * W + x) * 4;
       data[p] = Math.round(Math.min(1, furrow) * 255);
       data[p + 1] = Math.round(birch * 255);
       data[p + 2] = Math.round(plate * 255);
       data[p + 3] = 255;
     }
   }
-  const tex = new DataTexture(data, N, N, RGBAFormat, UnsignedByteType);
+  const tex = new DataTexture(data, W, N, RGBAFormat, UnsignedByteType);
   tex.wrapS = RepeatWrapping;
   tex.wrapT = RepeatWrapping;
   tex.magFilter = LinearFilter;

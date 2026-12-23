@@ -11,13 +11,13 @@ import { gunzipSync } from 'node:zlib';
 import { buildEmbankments, bankStretches } from '../src/world/embankments/build.js';
 import { buildBridges } from '../src/world/bridges/build.js';
 import { drawDeck } from '../src/world/bridges/draw.js';
-import { deckPlans, guardedEdges, guardSegs } from '../src/world/bridges/edges.js';
+import { closeNotches, deckPlans, guardedEdges, guardSegs, slits, wallLine } from '../src/world/bridges/edges.js';
 import { deckHeightAt, deckStation } from '../src/world/bridges.js';
 import { buildPolyGrid, classify } from '../src/world/geom/grid.js';
-import { PARAPET_HEIGHT, PARAPET_WIDTH } from '../src/world/geom/terrain.js';
+import { buildTerrain, PARAPET_HEIGHT, PARAPET_WIDTH } from '../src/world/geom/terrain.js';
 import { KIND } from '../src/world/embankments/patterns.js';
 import { OWN_CORNERS, PEDESTALS, POST, RAIL, WALL } from '../src/world/embankments/rules.js';
-import { inPolygon, offsetLine } from '../src/world/embankments/shore.js';
+import { inPolygon, lineLength } from '../src/world/embankments/shore.js';
 import { bridgeStyle } from '../src/world/bridges/types.js';
 
 const ROOT = new URL('../public/data/spb/', import.meta.url).pathname;
@@ -55,6 +55,8 @@ describe.skipIf(!has)('the ends of every bridge', () => {
   const walls = new Map(); // 4 m cells of collision segments
   const steps = new Map(); // 4 m cells of the triangles of the descents
   const wild = new Map(); // 4 m cells of natural banks, open by design
+  const sills = new Map(); // 4 m cells of the sills over the slits between decks and banks
+  const chains = []; // the runs of the walls of the ground: a deck, the run along its edge, its wall and the decks round it
   const CELL = 4;
   const keyOf = (x, y) => Math.floor(x / CELL) * 1e6 + Math.floor(y / CELL);
 
@@ -206,9 +208,10 @@ describe.skipIf(!has)('the ends of every bridge', () => {
   /**
    * Whether somebody who stands safely (1.4 m from any fall, or 1 m where there is no such place) within 3 m of a point
    * gets into the water there: a flood fill in steps of 0.2 m with the walls and the width of a person. A slit in which a
-   * body does not fit does not count, nor do the entries of descents and natural banks.
+   * body does not fit does not count, nor do the entries of descents and natural banks. `dry`: a fall onto land or a road
+   * counts as well.
    */
-  const fallsIn = (x, y, h) => {
+  const fallsIn = (x, y, h, dry = false) => {
     const N = 20;
     const W = 2 * N + 1;
     const q = 0.2;
@@ -252,7 +255,7 @@ describe.skipIf(!has)('the ends of every bridge', () => {
           if (shore.some((s) => toSegment(p, o, s) < 1)) continue;
           let fits = true;
           for (let w = 0; w < 8 && fits; w++) fits = floorAt(p + 0.25 * Math.cos((w * Math.PI) / 4), o + 0.25 * Math.sin((w * Math.PI) / 4), f) < f - FALL;
-          if (fits && y1 === NOWHERE) return [p, o];
+          if (fits && (dry || y1 === NOWHERE)) return [p, o];
           y1 = f;
         }
         feet[n] = y1;
@@ -289,7 +292,16 @@ describe.skipIf(!has)('the ends of every bridge', () => {
         const segs = [];
         for (const d of decks) {
           if (!d.b.ax || d.b.ax.length < 4) continue;
-          for (const c of guardedEdges(d, { grid, polyKind, S, curb, decks }, d.top)) guardSegs(segs, offsetLine(c.pts, -PARAPET_WIDTH, c.closed), d.top, d.th, PARAPET_HEIGHT);
+          const ground = { grid, polyKind, S, curb, decks };
+          for (const c of guardedEdges(d, ground, d.top)) {
+            const line = wallLine(c, PARAPET_WIDTH);
+            guardSegs(segs, line, d.top, d.th, PARAPET_HEIGHT);
+            chains.push({ i, j, d, c, line, decks });
+          }
+          for (const q of slits(d, ground)) {
+            const v = q.map((c, k) => c + (k % 2 ? j : i) * T);
+            put(sills, Math.min(v[0], v[2], v[4], v[6]), Math.min(v[1], v[3], v[5], v[7]), Math.max(v[0], v[2], v[4], v[6]), Math.max(v[1], v[3], v[5], v[7]), v);
+          }
         }
         addSegs(segs, i, j, 'ground');
         for (const s of stretches) {
@@ -299,7 +311,7 @@ describe.skipIf(!has)('the ends of every bridge', () => {
             put(wild, v[0], v[1], v[2], v[3], v);
           }
         }
-        (bridges ? tiles : waters).push({ i, j, tile, stretches, posts: br && [['quay', emb.posts], ['bridge', br.posts]] });
+        (bridges ? tiles : waters).push({ i, j, tile, stretches, posts: br && [['quay', emb.posts], ['bridge', br.posts]], bays: br && [emb.bays, br.bays] });
       }
     }
   }, 180000);
@@ -380,11 +392,17 @@ describe.skipIf(!has)('the ends of every bridge', () => {
 
   it('has no hole in the railing of a stone quay', () => {
     let bank = 0;
+    let landings = 0;
     const holes = [];
     const tried = [];
     for (const { i, j, stretches } of [...tiles, ...waters]) {
       for (const s of stretches) {
         if ((s.wall !== WALL.CANAL && s.wall !== WALL.NEVA) || (s.under && !s.rail && !s.parapet && !s.low)) continue;
+        // (the front of a landing, a mapped pier or a short break in the wall, is open to the water: boats lie there)
+        if (s.landing && !s.rail && !s.parapet && !s.low) {
+          landings += lineLength(s.pts);
+          continue;
+        }
         for (let q = 0; q + 3 < s.pts.length; q += 2) {
           const ax = s.pts[q] + i * T;
           const ay = s.pts[q + 1] + j * T;
@@ -412,7 +430,233 @@ describe.skipIf(!has)('the ends of every bridge', () => {
       }
     }
     expect(bank).toBeGreaterThan(50000);
+    // (the wharves of the port, 22 km: more would be quays that lost their railings)
+    expect(landings).toBeLessThan(25000);
     expect(holes).toEqual([]);
+  });
+
+  it('stops whoever would fall from a viaduct onto the road below', () => {
+    let edge = 0;
+    const holes = [];
+    const tried = [];
+    alongDecks((e, n, ox, oy, h, b) => {
+      const y = floorAt(e + ox * 0.6, n + oy * 0.6, h);
+      if (Math.abs(floorAt(e - ox * 0.1, n - oy * 0.1, h) - h) > 0.4 || y === NOWHERE || y > h - 1.3) return;
+      // (the bake ends here: the deck goes on where there is no tile)
+      for (const [a, c] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) if (!groundOf(Math.floor((e + a) / T), Math.floor((n + c) / T))) return;
+      edge++;
+      if (wallBetween(e - ox * 1.1, n - oy * 1.1, e + ox * 0.8, n + oy * 0.8, h) || OWN_CORNERS.has(b.n) || tried.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1)) return;
+      tried.push([e, n]);
+      const p = fallsIn(e, n, h, true);
+      if (p && !isFault(...p)) holes.push(`${b.n || `(${b.k})`} ${p.map((v) => v.toFixed(1))}`);
+    });
+    expect(edge).toBeGreaterThan(20000);
+    expect(holes).toEqual([]);
+  });
+
+  it('has a sill over every slit between a deck and what it leads to', () => {
+    let seen = 0;
+    const open = [];
+    alongDecks((e, n, ox, oy, h, b) => {
+      const floor = (w) => floorAt(e + ox * w, n + oy * w, h);
+      if (Math.abs(floorAt(e - ox * 0.1, n - oy * 0.1, h) - h) > 0.4 || floor(0.04) > h - 0.65 || ![0.12, 0.2, 0.28, 0.36, 0.44].some((w) => floor(w) > h - 0.55)) return;
+      seen++;
+      const x = e + ox * 0.04;
+      const y = n + oy * 0.04;
+      if (!(sills.get(keyOf(x, y)) || []).some((q) => inPolygon([q], x, y))) open.push(`${b.n || b.k} ${e.toFixed(1)},${n.toFixed(1)}`);
+    });
+    expect(seen).toBeGreaterThan(500);
+    // (hardly any: the very ends of some, where the slit is as wide as a step again)
+    expect(open.length / seen, open.join('\n')).toBeLessThan(0.03);
+    // and the ground of the game has them: feet find a floor in the slit
+    const at = tiles.find(({ i, j }) => i === Math.floor(1819 / T) && j === Math.floor(1216 / T));
+    const { decks } = buildTerrain(at.tile, optsOf(at.i, at.j, 'mid')).query;
+    const own = deckPlans(at.tile, optsOf(at.i, at.j)).length;
+    expect(decks.length).toBeGreaterThan(own + 5);
+  });
+
+  it('shuts the strip between the railing of a bank and the water at the end of a deck', () => {
+    let seen = 0;
+    const open = [];
+    for (const { i, j, d, c, line, decks } of chains) {
+      if (c.closed || c.nub) continue;
+      for (const q of [0, 1]) {
+        const at = q ? c.pts.length - 2 : 0;
+        const from = q ? at - 2 : 2;
+        const [x, y] = [c.pts[at], c.pts[at + 1]];
+        const l = Math.hypot(x - c.pts[from], y - c.pts[from + 1]);
+        if (!c.joins[q] || l < 0.5) continue;
+        // along the edge beyond the end of the chain, and out of the deck
+        const [ux, uy] = [(x - c.pts[from]) / l, (y - c.pts[from + 1]) / l];
+        const [ox, oy] = q ? [uy, -ux] : [-uy, ux];
+        if (decks.some((o) => o !== d && [0.1, 0.25, 0.4].some((w) => inPolygon(o.rings, x + ox * w + ux * 0.05, y + oy * w + uy * 0.05)))) continue;
+        seen++;
+        const end = q ? line.length - 2 : 0;
+        if ((line[end] - x) * ox + (line[end + 1] - y) * oy < 0.4) open.push(`${d.b.n || d.b.k} ${(i * T + x).toFixed(1)},${(j * T + y).toFixed(1)}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(500);
+    expect(open).toEqual([]);
+  });
+
+  it('closes the well that the outline of a deck leaves in a street', () => {
+    // Kazansky Bridge: 1.2 x 2.3 m of open water in the carriageway of Nevsky, with a railing round it
+    expect(floorAt(583.9, -409.9, 0.6)).toBeGreaterThan(-0.1);
+    for (const { i, j, bays } of tiles) for (const set of bays) for (let k = 0; k < set.length; k += 8) expect(Math.hypot(i * T + set[k] - 583.9, j * T - set[k + 2] + 409.9)).toBeGreaterThan(4);
+    const box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
+    const tile = (x) => ({ water: [{ p: [box(x, 1000, x + 2000, 3000)] }], bridges: [{ p: [[x - 200, 1500, x + 2200, 1500, x + 2200, 2500, x - 200, 2500, x - 200, 2150, x + 120, 2150, x + 120, 1950, x - 200, 1950]] }] });
+    const closed = tile(1000);
+    closeNotches(closed);
+    expect(closed.bridges[0].p[0]).toEqual([800, 1500, 3200, 1500, 3200, 2500, 800, 2500, 800, 1950]);
+    // at the border of a tile the notch goes on in the next one
+    const cut = tile(200);
+    cut.bridges[0].p[0] = cut.bridges[0].p[0].map((v) => v);
+    const before = [...cut.bridges[0].p[0]];
+    closeNotches(cut);
+    expect(cut.bridges[0].p[0]).toEqual(before);
+  });
+
+  it('puts one railing where a deck and a bank end on one line, and none under another deck', () => {
+    let twice = 0;
+    let buried = 0;
+    const where = [];
+    for (const { i, j, bays: [quay, bridge] } of tiles) {
+      for (let k = 0; k < bridge.length; k += 8) {
+        const [ax, ay, az, bx, by, bz] = bridge.slice(k, k + 6);
+        const y = (ay + by) / 2;
+        const l = Math.hypot(bx - ax, bz - az);
+        const x = (ax + bx) / 2;
+        const z = (az + bz) / 2;
+        let hit = false;
+        for (let q = 0; q < quay.length && !hit; q += 8) {
+          if (Math.abs(quay[q] - x) > 6 || Math.abs(quay[q + 2] - z) > 6 || Math.abs(quay[q + 1] - y) > 0.6) continue;
+          const dx = quay[q + 3] - quay[q];
+          const dz = quay[q + 5] - quay[q + 2];
+          hit = toSegment(x, z, [quay[q], quay[q + 2], quay[q + 3], quay[q + 5]]) < 0.5 && Math.abs(dx * (bx - ax) + dz * (bz - az)) > 0.95 * l * Math.hypot(dx, dz);
+        }
+        if (hit) twice += l;
+        const e = i * T + x;
+        const n = j * T - z;
+        for (const d of groundOf(i, j).decks) {
+          if (!inPolygon(d.b.p, x * 100, -z * 100)) continue;
+          const top = deckHeightAt(d.b, e, n, curb);
+          if (top > y + 0.6 && top - (d.b.th || 0.6) < y + 1.5) {
+            buried += l;
+            where.push(`${d.b.n || d.b.k} ${e.toFixed(1)},${n.toFixed(1)}`);
+            break;
+          }
+        }
+      }
+    }
+    expect(twice).toBeLessThan(5);
+    expect(buried, where.join('\n')).toBeLessThan(5);
+  });
+
+  it('draws one line of iron along a bank, and one from a deck to a corner of it', () => {
+    let along = 0;
+    let forks = 0;
+    const where = [];
+    for (const { i, j, bays: [quay, bridge] } of tiles) {
+      // the map lays a roadway and the land beside it along one line of the shore
+      for (let k = 0; k < quay.length; k += 8) {
+        const [ax, , az, bx, , bz] = quay.slice(k, k + 6);
+        const l = Math.hypot(bx - ax, bz - az);
+        for (let q = 0; q < quay.length; q += 8) {
+          if (q === k || Math.abs(quay[q] - ax) > 4 || Math.abs(quay[q + 2] - az) > 4) continue;
+          const dx = quay[q + 3] - quay[q];
+          const dz = quay[q + 5] - quay[q + 2];
+          if (Math.abs(dx * (bx - ax) + dz * (bz - az)) < 0.97 * l * Math.hypot(dx, dz)) continue;
+          if (toSegment((ax + bx) / 2, (az + bz) / 2, [quay[q], quay[q + 2], quay[q + 3], quay[q + 5]]) > 0.25) continue;
+          along += l;
+          break;
+        }
+      }
+      // two runs that leave one point of the railing of a bridge side by side
+      const ends = [];
+      for (let k = 0; k < bridge.length; k += 8) {
+        const [ax, ay, az, bx, by, bz] = bridge.slice(k, k + 6);
+        const l = Math.hypot(bx - ax, bz - az);
+        if (l < 0.4) continue;
+        ends.push([ax, az, (bx - ax) / l, (bz - az) / l, ay], [bx, bz, (ax - bx) / l, (az - bz) / l, by]);
+      }
+      for (let k = 0; k < ends.length; k++) {
+        for (let q = 0; q < k; q++) {
+          const [a, b] = [ends[k], ends[q]];
+          if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.25 || Math.abs(a[4] - b[4]) > 0.4 || a[2] * b[2] + a[3] * b[3] < Math.cos(0.2)) continue;
+          forks++;
+          where.push(`${(i * T + a[0]).toFixed(1)},${(j * T - a[1]).toFixed(1)}`);
+        }
+      }
+    }
+    expect(along).toBeLessThan(5);
+    expect(forks, where.join('\n')).toBeLessThan(3);
+  });
+
+  it('is as high over the crown of a hump as at its foot', () => {
+    const top = (x) => 1 - 0.3 * Math.abs(x - 2.4);
+    const segs = [];
+    guardSegs(segs, [0, 0, 4.8, 0], top, 0.6, 1);
+    for (let x = 0.05; x < 4.8; x += 0.1) {
+      const over = [];
+      for (let k = 0; k < segs.length; k += 6) if (x >= Math.min(segs[k], segs[k + 2]) && x <= Math.max(segs[k], segs[k + 2])) over.push(segs[k + 5]);
+      expect(Math.max(...over)).toBeGreaterThan(top(x) + STEP + 0.05);
+    }
+  });
+
+  it('runs the asphalt down to the street at the end of a deck, where no painted side shows', () => {
+    // Green Bridge: its girders are dark green, and their cornice went across Nevsky like a kerb
+    const { i, j, tile } = tiles.find((t) => t.i === 0 && t.j === -2);
+    const { attributes, index } = buildBridges(tile, optsOf(i, j)).mesh;
+    const pos = attributes.position.array || attributes.position;
+    const emb = attributes.aEmb.array || attributes.aEmb;
+    const painted = [];
+    for (let k = 0; k < index.length; k += 3) {
+      if (emb[3 * index[k] + 1] !== KIND.STEEL) continue;
+      const v = [0, 1, 2].map((q) => [pos[3 * index[k + q]] + i * T, pos[3 * index[k + q] + 1], j * T - pos[3 * index[k + q] + 2]]);
+      painted.push(...[0, 1, 2].map((q) => [v[q], v[(q + 1) % 3]]));
+    }
+    let ways = 0;
+    const seen = [];
+    alongDecks((e, n, ox, oy, h, b, t) => {
+      if (t.i !== i || t.j !== j || b.n !== 'Зелёный мост') return;
+      if (![0.3, 0.5, 0.7].every((w) => [-0.8, 0, 0.8].every((q) => Math.abs(h - floorAt(e + ox * w - oy * q, n + oy * w + ox * q, h)) < 0.25))) return;
+      ways++;
+      if (painted.some(([p, q]) => Math.max(p[1], q[1]) > h - 0.1 && toSegment(e, n, [p[0], p[2], q[0], q[2]]) < 0.3)) seen.push(`${e.toFixed(1)},${n.toFixed(1)}`);
+    });
+    expect(ways).toBeGreaterThan(40);
+    expect(seen).toEqual([]);
+
+    // two ramps meet round the outer corner of Demidov Bridge: a wedge was open between them, one ended in the air
+    const d = tiles.find((t) => t.i === -1 && t.j === -5);
+    const mesh = buildBridges(d.tile, optsOf(d.i, d.j)).mesh;
+    const at = mesh.attributes.position.array || mesh.attributes.position;
+    const [x, y] = [-26.3 + T, -1139.65 + 5 * T];
+    let covered = false;
+    for (let k = 0; k < mesh.index.length && !covered; k += 3) {
+      const v = [0, 1, 2].map((q) => mesh.index[k + q] * 3);
+      if (v.some((q) => at[q + 1] < -0.05 || at[q + 1] > 0.3)) continue;
+      const ring = v.flatMap((q) => [at[q], -at[q + 2]]);
+      const side = [0, 1, 2].map((q) => (ring[(2 * q + 2) % 6] - ring[2 * q]) * (y - ring[2 * q + 1]) - (ring[(2 * q + 3) % 6] - ring[2 * q + 1]) * (x - ring[2 * q]));
+      covered = side.every((w) => w > 1e-6) || side.every((w) => w < -1e-6);
+    }
+    expect(covered).toBe(true);
+  });
+
+  it('stands the horses of Anichkov Bridge on the corners, where its railing meets that of the bank', () => {
+    const far = [];
+    let n = 0;
+    for (const { posts: sets, bays: [quay] } of tiles) {
+      const posts = sets[1][1];
+      for (let k = 0; k < posts.length; k += 8) {
+        if (posts[k + 5] !== POST.PED_HORSE) continue;
+        n++;
+        let d = Infinity;
+        for (let q = 0; q < quay.length; q += 8) d = Math.min(d, toSegment(posts[k], posts[k + 2], [quay[q], quay[q + 2], quay[q + 3], quay[q + 5]]));
+        far.push(+d.toFixed(1));
+      }
+    }
+    expect(n).toBe(4);
+    expect(Math.max(...far), far.join()).toBeLessThan(4);
   });
 
   it('sets no pedestal or post in the middle of a pavement or a carriageway', () => {

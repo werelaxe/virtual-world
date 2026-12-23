@@ -26,13 +26,13 @@ import { build as workerBuild } from '../src/workers/tasks/vehicles.js';
 
 describe('vehicle catalog', () => {
   it('has the body types with sane dimensions', () => {
-    expect(BODY.length).toBe(26);
+    expect(BODY.length).toBe(28);
     for (const b of BODY) {
       expect(BODY_INDEX[b.id]).toBe(BODY.indexOf(b));
       // the motorcycles, working machines and coaches of special.js: tests/traffic.special.test.js
       if (b.build) continue;
       expect(b.L).toBeGreaterThan(3);
-      expect(b.L).toBeLessThan(8.5);
+      expect(b.L).toBeLessThan(b.id === 'limo' ? 10 : 8.5); // (the stretch limousine of the newlyweds, life.md 3.3)
       expect(b.W).toBeGreaterThan(1.5);
       expect(b.W).toBeLessThan(2.6);
       expect(b.H).toBeGreaterThan(1.3);

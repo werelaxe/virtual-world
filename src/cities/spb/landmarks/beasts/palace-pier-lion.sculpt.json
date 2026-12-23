@@ -1,31 +1,31 @@
 {
   "name": "palace-pier-lion",
   "title": "Лев Дворцовой пристани",
-  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs palace-pier-lion)",
-  "height": 2.118,
+  "source": "scripts/beasts/lions/medici.js (node scripts/beasts/lions/bake.mjs palace-pier-lion)",
+  "height": 1.853,
   "floor": 1.3,
   "regions": [
     {
       "name": "head",
       "box": [
-        -0.5513,
-        1.1032,
-        0.9635,
-        0.3802,
-        2.0346,
-        2.0044
+        -0.907,
+        0.739,
+        0.631,
+        0.119,
+        1.903,
+        1.57
       ],
       "tris": {
-        "near": 17000,
-        "lite": 6500,
+        "near": 30000,
+        "lite": 9000,
         "mid": 0,
         "far": 0
       }
     }
   ],
   "levels": {
-    "near": 44000,
-    "lite": 17000,
+    "near": 56000,
+    "lite": 20000,
     "mid": 1000,
     "far": 300
   }

@@ -15,7 +15,7 @@
  *
  * Local frame: origin = the middle between the lions; +z = away from the palace (azimuth 272.6), +x = to the south.
  *
- * The lions are carved offline (scripts/beasts/recipes.js `mikhailovsky-west`, `mikhailovsky-east`).
+ * The lions are carved offline (scripts/beasts/lions/medici.js; scripts/beasts/lions/bake.mjs casts them).
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';

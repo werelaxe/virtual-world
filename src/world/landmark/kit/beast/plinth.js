@@ -5,6 +5,8 @@
  * Everything stands on y = 0 of the current frame, `w` along x, `d` along z, in the current material.
  */
 
+import { drawHan } from './han.js';
+
 const TAU = Math.PI * 2;
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -93,8 +95,9 @@ function vines(s, v, h) {
  * The waisted plinth: from the ground up a footing, a moulding of lotus leaves standing up, the waist with sunk panels
  * between posts, a moulding of hanging leaves, a rope edge, and the slab with vines the beast is cut in one piece with.
  * @param {import('../geo.js').Geo} g
- * @param {{w: number, d: number, h: number, slab: number, out?: number}} o the slab `w` x `d`, `slab` high; the plinth
- *   `h` high without it, standing `out` (0.05) further out than the slab
+ * @param {{w: number, d: number, h: number, slab: number, out?: number, signs?: string[]}} o the slab `w` x `d`, `slab` high; the
+ *   plinth `h` high without it, standing `out` (0.05) further out than the slab; `signs` = the characters (`han.js`) in the three
+ *   panels of a long side, from left to right as one stands before it
  * @returns {number} the height of the top
  */
 export function xumizuo(g, o) {
@@ -117,21 +120,29 @@ export function xumizuo(g, o) {
   const cw = W - 2 * inset, cd = D - 2 * inset;
   reliefBand(g, { w: cw, d: cd, y, h: low, prof: cyma, nv: near ? 11 : 2, nu: near ? 105 : 0, rel: near ? (s, v, len) => lotus(s, 1 - v, len, 0.135, 0.015) : undefined });
   y += low;
-  // the waist
-  g.box({ w: cw - 0.03, d: cd - 0.03, h: waist, y, open: 'bt' });
+  // the waist: deep panels, three on a long side and two on an end, between plain flat posts and rails
+  const sunk = near ? 0.1 : 0.03;
+  g.box({ w: cw - sunk, d: cd - sunk, h: waist, y, open: 'bt' });
   if (near) {
     const b = 0.05 * h;
     for (const [len, dep, ry] of [[cw, cd, 0], [cd, cw, 90], [cw, cd, 180], [cd, cw, 270]]) {
       g.push().rotY(ry);
-      const z = dep / 2 - 0.012, t = 0.05;
+      const z = dep / 2 - 0.024, t = 0.074, pw = 0.055;
       g.box({ w: len + 0.024, h: b, d: t, y, z: z, open: 'k' });
       g.box({ w: len + 0.024, h: b, d: t, y: y + waist - b, z: z, open: 'k' });
       const posts = len > dep ? 3 : 2;
       for (let i = 0; i <= posts; i++) {
-        const x = -len / 2 + 0.03 + ((len - 0.06) * i) / posts;
-        // a post of beads one over the other
-        const hb = (waist - 2 * b) / 3;
-        for (let q = 0; q < 3; q++) g.ball({ rx: 0.03, ry: hb * 0.56, rz: 0.02, x, y: y + b + hb * (q + 0.5), z: z + t / 2, segments: 9, rings: 6 });
+        // (the corner posts stop at the corner: the one of the next side is the other half of it)
+        const x = -len / 2 + (pw / 2 - 0.013) + ((len - pw + 0.026) * i) / posts;
+        g.box({ w: pw, h: waist - 2 * b, d: t, x, y: y + b, z, open: 'kbt' });
+      }
+      if (posts === 3 && o.signs) {
+        const hh = (waist - 2 * b) * 0.86, step = (len - pw + 0.026) / 3;
+        o.signs.forEach((text, i) => {
+          g.push().at((i - 1) * step, y + waist / 2 - hh / 2, (dep - sunk) / 2);
+          drawHan(g, text, { h: hh, pitch: step * 0.42 });
+          g.pop();
+        });
       }
       g.pop();
     }

@@ -7,10 +7,9 @@ import { faceOf } from '../../src/world/landmark/kit/beast/head.js';
 import { pressBody } from './body.js';
 import { pressMane } from './locks.js';
 import * as lions from './face.js';
-import * as guardian from './guardian.js';
 import { humanFace } from './human.js';
 
-const faces = { ...lions, ...guardian, humanFace };
+const faces = { ...lions, humanFace };
 
 /** The features of a face that a recipe may set directly. */
 const FEATURES = ['size', 'long', 'wide', 'deep', 'brow', 'pads', 'eye', 'nose', 'cheek', 'chin', 'sad', 'smile', 'gaze', 'eyeX', 'eyeY', 'iris', 'jowl', 'fang', 'ear', 'plane', 'soft', 'grind', 'teeth'];
@@ -29,8 +28,7 @@ export function press(C, o = {}) {
   const H = { C: S.headC, R: S.Rh, hs: S.hs, sy: o.headTall, sz: o.headDeep };
   if (o.body !== false) pressBody(C, S, o);
   const maned = o.mane !== false && o.mane !== 'fringe';
-  if (o.mane === 'snails') guardian.guardianMane(C, S, H, o);
-  else if (maned) pressMane(C, S, H, o);
+  if (maned) pressMane(C, S, H, o);
   const kp = faces[o.head3 || 'lionFace'](C, H, f, { ears: !maned, ...o });
   if (o.dress) o.dress(C, S, H, o, kp);
   return { u, S, H, f, kp, C };

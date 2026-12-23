@@ -653,7 +653,9 @@ export class DrawBridges {
     let nearest = null;
     for (const b of this.bridges) if (!nearest || b.dist < nearest.dist) nearest = b;
     const up = nearest ? Math.min(1, Math.max(0, (nearest.opening - 0.02) / 0.5)) : 0;
-    this.u.uLeafLight.value.set(lampsOn * LAMP_GAIN * (1 + LAMP_UP * up * up * (3 - 2 * up)), lampsOn * FLOOD_GAIN, 0, 0);
+    // in the dusk the lamps count for less (atmosphere.js `lampAdapt`)
+    const lit = lampsOn * (Number.isFinite(env.lampAdapt) ? env.lampAdapt : 1);
+    this.u.uLeafLight.value.set(lit * LAMP_GAIN * (1 + LAMP_UP * up * up * (3 - 2 * up)), lit * FLOOD_GAIN, 0, 0);
     this._carried(cam);
     this._fixtures(cam, nearAny, lampsOn);
     this._player(dt);

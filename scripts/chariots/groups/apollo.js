@@ -3,13 +3,14 @@ import { union, add } from '../../horse-tamers/lib/sdf.js';
 import { waved } from '../../horse-tamers/lib/man.js';
 import { headstall } from '../../horse-tamers/lib/tack.js';
 import { steed, fallen, heavyTail, yoke, forelock } from '../lib/steed.js';
-import { soldier, hanging, across, limb, V, M3, move, scale, sphere, ellipsoid, sheet, folds, skirt, pleats, box } from '../lib/soldier.js';
+import { soldier, hanging, across, limb, V, M3, move, scale, sphere, ellipsoid, sheet, folds, skirt, pleats, box, spline, hash, smoothstep } from '../lib/soldier.js';
 import { wreath, lady, laurel } from '../lib/lady.js';
 import { currus, lyre } from '../lib/parts.js';
 import { flyer } from '../lib/arms.js';
 
 export const H = 2.65, APOLLO = 4.1, CAR = { z: -2.25, floor: 2.5, rider: 0.45 };
-const BUILD = { base: 'parade', neckThick: 1.04, neckLen: 1.1, crest: 0.025, barrel: 1.04, belly: 0.02, chest: 1.0, quarters: 1.12, bone: 1.2, hoof: 1.38, legs: 0.97, head: 1.21, muscle: 1.3 };
+const HEFT = { fore: 1.1, hind: 1.24, quarter: 1.26, hoof: 1.05 };
+const BUILD = { base: 'parade', neckThick: 1.2, neckLen: 1.1, crest: 0.025, barrel: 1.2, belly: 0.025, chest: 1.06, quarters: 1.36, bone: 1.2, hoof: 1.38, legs: 0.97, head: 1.21, muscle: 1.3 };
 const REAR = { base: 'prance', arch: 8, drop: 0.18, neck: 13 };
 const HORSES = {
   // as they stand on the left of the group (+x); the right ones are their mirror images
@@ -29,7 +30,7 @@ export function build({ part = 'outer' } = {}) {
   const own = { car: () => currus({ floor: CAR.floor, low: 1.52, rim: 3.27, tip: 3.12, wheel: 1.36, track: 1.7, axle: -0.62 }), apollo, youth, erato, glory }[part];
   if (own) return own();
   if (part === 'edge') return box([0, -0.5, -2.55], [6.5, 0.5, 2.9], 0.02);
-  const q = HORSES[part], a = steed({ h: H, build: BUILD, muscle: 0.95, wide: [0.03, 0.12], ears: { L: [0.16, 1, 0.12], R: [-0.16, 1, 0.12], len: 0.18 }, ...q }), h = a.h;
+  const q = HORSES[part], a = steed({ h: H, build: BUILD, muscle: 0.95, heft: HEFT, wide: [0.03, 0.14], ears: { L: [0.16, 1, 0.12], R: [-0.16, 1, 0.12], len: 0.18 }, ...q }), h = a.h;
   const y = yoke(h, a.body, { w: 0.115, t: 0.012, band: false, boss: 0, ring: false, chased: 1.35, apron: 1 }), tack = headstall(h, { nose: true, brow: true });
   return union(0.004, add(a.body, [[fallen(h, { side: -1, len: 0.3, w: 0.036, n: 26, fly: 0.35 }), 0.012], [forelock(h, { len: 1.15 }), 0.01], [heavyTail(h), 0.03]]), y.field, tack.field);
 }
@@ -47,14 +48,27 @@ export function apollo() {
   let f = m.field;
   // the mantle: across the breast, over the right arm down to the knee
   const a = V.lerp(m.sh.R, m.neck, 0.5), T = [[0, 0.0], [0.3, 0.05], [0.62, 0.05], [1, 0.04]].map(([t, u]) => V.add(t < 0.4 ? V.lerp(a, m.sh.R, t * 1.6) : V.lerp(m.sh.R, V.lerp(m.el.R, m.wr.R, 0.55), (t - 0.35) / 0.65), [0, 0.055 + u * 0.3, 0]));
-  const back = hanging(T, [[-0.03, 0.4, -0.2], [-0.12, 0.38, -0.25], [-0.23, 0.54, -0.18], [-0.38, 0.88, 0.04]], { n: 5, amp: 0.044, seed: 6, mid: T.map((p) => [p[0], p[1] - 0.06, p[2] - 0.15]) });
-  const front = hanging(T.slice(1), [[-0.25, 0.98, 0.08], [-0.34, 0.82, 0.15], [-0.42, 0.9, 0.26]], { n: 3, amp: 0.036, seed: 2, side: -1, mid: T.slice(1).map((p) => [p[0], p[1] + 0.02, p[2] + 0.1]) });
+  const back = hanging(T, [[-0.03, 0.4, -0.2], [-0.12, 0.38, -0.25], [-0.23, 0.54, -0.18], [-0.38, 0.88, 0.04]], { n: 6, amp: 0.05, seed: 6, start: 0.45, mid: T.map((p) => [p[0], p[1] - 0.06, p[2] - 0.15]) });
+  const front = hanging(T.slice(1), [[-0.25, 0.98, 0.08], [-0.34, 0.82, 0.15], [-0.42, 0.9, 0.26]], { n: 4.6, amp: 0.044, seed: 2, side: -1, start: 0.5, mid: T.slice(1).map((p) => [p[0], p[1] + 0.02, p[2] + 0.1]) });
   f = add(f, [[across(m, { from: 'R', sag: [0.06, 0.15], n: 4, amp: 0.018 }), 0.008], [union(0.012, back, front), 0.01]]);
-  // from the left forearm it is drawn over the thigh
-  const L0 = V.lerp(m.el.L, m.wr.L, 0.35), W = [[0.0, 0.86, 0.2], [0.1, 0.96, 0.18], [0.22, 1.0, 0.14], [L0[0] + 0.03, L0[1] + 0.04, L0[2]]], low = [[0.0, 0.74, 0.22], [0.08, 0.58, 0.22], [0.19, 0.46, 0.17], [0.31, 0.4, -0.02]];
-  const wrap = hanging(W, low, { n: 4, amp: 0.044, seed: 13, body: f, gap: 0.022, mid: W.map((p, i) => [p[0] * 0.6 + low[i][0] * 0.4, p[1] - 0.08, p[2] + 0.07]) });
+  // from the left forearm a roll of it runs down to the loins; from the roll it is wound round the left thigh in slanting folds, and its end falls behind the leg
+  const L0 = V.lerp(m.el.L, m.wr.L, 0.35), hipL = [[-0.045, 0.775, 0.17], [0.04, 0.845, 0.2], [0.14, 0.9, 0.18], [0.235, 0.945, 0.1], [0.255, 0.98, -0.05]];
+  const slant = (u, v) => { const q = u * 4.4 + v * 4.1 + 0.2 * Math.sin(u * 5 + v * 3) + 0.08 * Math.sin(v * 9 - u * 4) + 0.4, i = Math.floor(q); return 0.003 + 0.036 * (0.4 + 0.8 * hash(5, i)) * (1 - Math.abs(2 * (q - i) - 1) ** 1.25) * (0.35 + 0.65 * smoothstep(0.02, 0.35, v)) * (1 - 0.4 * smoothstep(0.85, 1, v)); };
+  const wrap = sheet([
+    hipL,
+    [[-0.035, 0.7, 0.17], [0.05, 0.735, 0.2], [0.15, 0.76, 0.18], [0.24, 0.78, 0.08], [0.24, 0.79, -0.09]],
+    [[-0.005, 0.6, 0.17], [0.07, 0.6, 0.2], [0.165, 0.59, 0.17], [0.245, 0.57, 0.05], [0.235, 0.56, -0.14]],
+    [[0.03, 0.51, 0.16], [0.09, 0.48, 0.18], [0.18, 0.43, 0.15], [0.255, 0.38, 0.0], [0.23, 0.35, -0.19]],
+    [[0.06, 0.45, 0.14], [0.11, 0.4, 0.15], [0.19, 0.32, 0.12], [0.265, 0.22, -0.04], [0.23, 0.18, -0.23]],
+  ], { nu: 120, nv: 120, thick: 0.017, body: f, gap: 0.012, side: -1, hem: 1.4, hold: (u, v) => 0.75 * (1 - smoothstep(0.75, 1, u)) * (1 - 0.6 * v), fold: slant });
+  // (the roll: seven folds that fan out over the loins and are gathered in the hand)
+  const roll = spline([...hipL.slice(0, 4), [L0[0] + 0.02, L0[1] + 0.02, L0[2]]], 30);
+  const twist = Array.from({ length: 7 }, (_, k) => limb(roll.map((p, i) => {
+    const t = i / 30, g = k * 0.9 + t * 3.4, c = hash(31, k), fan = (1 - smoothstep(0, 0.55, t)) * (k / 6 - 0.35), w = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.6 + 0.2));
+    return [p[0] + 0.02 * Math.cos(g) - 0.03 * fan, p[1] + 0.026 * Math.sin(g) - 0.085 * fan + 0.006 * Math.sin(9 * t + 6 * c), p[2] + 0.014 + 0.016 * Math.cos(g + 1), (0.0125 + 0.006 * c) * w];
+  })));
   const behind = hanging([[0.18, 1.5, -0.1], [0.24, 1.4, -0.12], [0.3, 1.24, -0.12], [L0[0] + 0.03, L0[1] + 0.04, L0[2] - 0.05]], [[0.16, 0.5, -0.24], [0.28, 0.44, -0.2], [0.38, 0.5, -0.12], [0.42, 0.62, 0.0]], { n: 5, amp: 0.034, seed: 8 });
-  f = add(f, [[wrap, 0.012], [behind, 0.012]]);
+  f = add(f, [[union(0.012, wrap, ...twist), 0.01], [behind, 0.012]]);
   const ly = move(lyre(0.52), M3.euler(-4, -10, -21), V.add(m.wr.L, [-0.075, -0.08, 0.08]));
   f = union(0.004, f, ly, wreath(V.add(m.wr.R, [-0.13, 0.075, 0.07]), [0.05, 1, -0.1], 0.118, 0.024, 20));
   return scale(f, APOLLO / 1.85);

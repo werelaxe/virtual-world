@@ -159,15 +159,19 @@ varying vec4 vPropMat;
 varying vec3 vPropEmit;
 varying vec3 vPropNormalW;
 float propDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-bool propHasF(float flags, float bit) { return mod(floor(flags / bit), 2.0) > 0.5; }`,
+// (the varying is a hair off the whole number on some pixels: round it first, or a flag flickers from pixel to pixel)
+bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bit), 2.0) > 0.5; }`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
 {
   float d = length(vPropWorld.xz - cameraPosition.xz);
   float fade = clamp((uPropFade.y - d) / max(uPropFade.y - uPropFade.x, 1.0), 0.0, 1.0);
   if (fade < propDither(gl_FragCoord.xy)) discard;
-  // glass: screen-door transparency
-  if (propHasF(vPropMat.z, ${FLAG.GLASS}.0) && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;
+  // glass: screen-door transparency; clear walls (no snow lies on them) keep one pixel in four, roof sheet two
+  if (propHasF(vPropMat.z, ${FLAG.GLASS}.0)) {
+    vec2 gp = mod(floor(gl_FragCoord.xy), 2.0);
+    if (propHasF(vPropMat.z, ${FLAG.NOSNOW}.0) ? gp.x + gp.y > 0.5 : abs(gp.x - gp.y) < 0.5) discard;
+  }
 }`,
       color_fragment: /* glsl */ `
 {
@@ -234,6 +238,13 @@ if (vPropPat.z > 17.5 && vPropPat.z < 18.5) {
   if (abs(pdet) > 1e-14 && pl > 1e-14) normal = pn / pl;
 }`,
       emissivemap_fragment: 'totalEmissiveRadiance += vPropEmit;',
+      // glass and polycarbonate let the light of the far side through: a shelter roof is bright from below
+      lights_fragment_end: {
+        after: /* glsl */ `
+#if NUM_HEMI_LIGHTS > 0
+if (propHasF(vPropMat.z, ${FLAG.GLASS}.0)) reflectedLight.indirectDiffuse += 0.8 * getHemisphereLightIrradiance(hemisphereLights[0], -normal) * BRDF_Lambert(diffuseColor.rgb);
+#endif`,
+      },
     },
   });
   return mat;

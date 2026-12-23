@@ -780,11 +780,12 @@ void vvSurface() {
       if (!fr) vvEmit += vvAlbedo * vec3(1.0, 0.95, 0.85) * 0.35 * lowBeam;
     }
   } else if (mat < 12.5) {
-    // the second colour, or a fixed one: skin, white, yellow, a light shirt, red
+    // the second colour, or a fixed one: skin, white, yellow, a light shirt, red, aluminium, gilt
     int k = int((vVWheel.z - 12.0) * 16.0 + 0.5);
-    vvAlbedo = k == 0 ? accent : k == 1 ? vec3(0.5, 0.31, 0.22) : k == 2 ? vec3(0.8) : k == 3 ? vec3(0.86, 0.56, 0.02) : k == 4 ? vec3(0.32, 0.4, 0.5) : k == 5 ? vec3(0.45, 0.02, 0.02) : vec3(0.42, 0.43, 0.44);
-    vvRough = k == 0 ? 0.42 : k == 6 ? 0.38 : 0.62;
+    vvAlbedo = k == 0 ? accent : k == 1 ? vec3(0.5, 0.31, 0.22) : k == 2 ? vec3(0.8) : k == 3 ? vec3(0.86, 0.56, 0.02) : k == 4 ? vec3(0.32, 0.4, 0.5) : k == 5 ? vec3(0.45, 0.02, 0.02) : k == 7 ? vec3(0.86, 0.55, 0.14) : vec3(0.42, 0.43, 0.44);
+    vvRough = k == 0 ? 0.42 : k == 6 ? 0.38 : k == 7 ? 0.24 : 0.62;
     if (k == 6) vvMetal = 0.4;
+    if (k == 7) vvMetal = 0.7;
   } else if (mat < 13.5) {
     // amber beacon: a lamp turning inside a plastic dome
     float on = vvBit(bits, 16.0);
@@ -1190,6 +1191,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
   endStatic() {
     for (const l of this.lods) {
       l.staticCount = l.count;
+      l.staticDue = l.count > 0;
       this._flush(l, 0, l.count);
     }
   }
@@ -1210,8 +1212,13 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
     const m = l.mesh;
     m.count = l.count;
     const attrs = [m.instanceMatrix, l.aBody, l.aPaint, l.aAccent, l.aMove];
+    // the renderer empties the ranges when it has sent them: a static range laid out in this very frame (or in one
+    // that was not drawn) still waits there and goes together with the dynamic one
+    if (l.staticDue && start > 0 && m.instanceMatrix.updateRanges.length === 0) l.staticDue = false;
+    const due = l.staticDue && start > 0;
     for (const a of attrs) {
       a.clearUpdateRanges();
+      if (due) a.addUpdateRange(0, start * a.itemSize);
       if (n > 0) a.addUpdateRange(start * a.itemSize, n * a.itemSize);
       a.needsUpdate = n > 0;
     }

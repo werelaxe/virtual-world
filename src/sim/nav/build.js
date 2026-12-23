@@ -6,6 +6,7 @@
  * (dir 0 = a -> b). "Right" means to the right of the direction of travel.
  */
 import { hash32 } from '../../core/rng.js';
+import { tidyPavements } from './pavement.js';
 import {
   NODE,
   EDGE,
@@ -58,6 +59,8 @@ const MAIN_SHARE = [0.54, 0.6, 0.66, 0.7];
 const CROSS_PART = 0.75;
 /** The green wave travels at this share of the main road's speed limit (cruise between signals, life.md §3.4). */
 const WAVE_SPEED = 0.8;
+/** Lights this close behind one another, metres, are timed to each other whatever the names of their streets. */
+const JOIN_REACH = 170;
 /** Narrowest lane the layout accepts before it gives up a lane, metres. */
 const MIN_LANE = 2.7;
 /** Narrowest channel per direction that still leaves room for a parking strip, metres. */
@@ -117,7 +120,10 @@ export function buildNav(json, opts = {}) {
   const tram = buildGraph(json.tram, 'tram', scale);
   const rail = buildGraph(json.rail, 'rail', scale);
   const water = buildGraph(json.water, 'water', scale);
+  clearTramBeds(streets, tram);
+  cutUnderpasses(streets);
   streets.signals = buildSignals(streets);
+  tidyPavements(streets, tram);
   const squares = buildSquares(json.squares || [], streets, scale, names);
   streets.walkComp = walkComponents(streets, squares);
   const transit = buildRoutes(json.routes || [], streets, tram, scale, names);
@@ -356,6 +362,8 @@ export function buildGraph(src, kind, scale) {
     for (let k = 0; k < E; k++) edgeMedian[k] = cml[k] * 0.1;
   } else if (kind === 'streets') edgeMedian = medianLimits({ edgeCount: E, edgeV0, vx, vz, vs, edgeLen, edgeLf, edgeLb, edgeWidth });
   else edgeMedian = new Float32Array(E);
+  // footways mapped inside a carriageway of the data
+  const foot = kind === 'streets' ? footLimits({ edgeCount: E, edgeV0, vx, vz, vs, edgeLen, edgeLf, edgeLb, edgeWidth, edgeBridge, edgeClass, classes }) : null;
 
   /* ---- directed edges: lanes */
   const D = E * 2;
@@ -391,6 +399,15 @@ export function buildGraph(src, kind, scale) {
       const med = dirs === 1 && edgeMedian[k] > 0 && edgeMedian[k] < w / 2 ? edgeMedian[k] : 0;
       if (med > 0 && lf > 0) wl = med;
       else if (med > 0) wr = med;
+      // ... and less beside a footway mapped inside the carriageway, where no car parks between the two (a bridge,
+      // an embankment): never so much that a lane is lost
+      if (!classPark[c] || edgeBridge[k] || edgeFlags[k] & noPark) {
+        const fl = foot[2 * k];
+        const fr = foot[2 * k + 1];
+        const least = n * MIN_LANE;
+        if (fr > 0 && fr < wr) wr = Math.min(wr, Math.max(fr, least - wl));
+        if (fl > 0 && fl < wl) wl = Math.min(wl, Math.max(fl, least - wr));
+      }
       let rows = 0;
       if (classPark[c] && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
         if (med > 0) rows = wl + wr - PARKING_STRIP >= MIN_CHANNEL ? 1 : 0;
@@ -1086,6 +1103,252 @@ export function medianLimits(d) {
   return out;
 }
 
+/** Classes of the paths `footLimits` looks for. */
+const FOOT_CLASSES = new Set(['footway', 'path', 'pedestrian', 'steps']);
+/** A path runs along a street within this cosine of its heading. */
+const FOOT_COS = 0.96;
+/** Room between the centre line of a footway and the lanes beside it: half of those who walk there, metres. */
+const FOOT_KEEP = 0.9;
+
+/**
+ * Footways mapped inside the carriageway of the data (the width of a street is often a guess from its number of
+ * lanes, and wider than the real one: the Bolsheokhtinsky bridge, the embankments): how far the lanes of a street
+ * may reach to the left and to the right of its centre line a -> b, so that cars keep off those who walk there.
+ * Looked at at 1/4, 1/2 and 3/4 of the length, on the same bridge or both on the ground; a side counts when the
+ * path is there at two of the three (one that only crosses or meets the street is not), the smallest is taken.
+ * @param {{edgeCount: number, edgeV0: Int32Array, vx: Float32Array, vz: Float32Array, vs: Float32Array,
+ *   edgeLen: Float32Array, edgeLf: Uint8Array, edgeLb: Uint8Array, edgeWidth: Float32Array,
+ *   edgeBridge: Uint16Array, edgeClass: Uint8Array, classes: string[]}} d
+ * @returns {Float32Array} two per edge, left and right of a -> b, metres (0 = no limit)
+ */
+export function footLimits(d) {
+  const { edgeCount: E, edgeV0, vx, vz, vs, edgeLen, edgeLf, edgeLb, edgeWidth, edgeBridge, edgeClass, classes } = d;
+  const out = new Float32Array(2 * E);
+  if (!classes) return out;
+  const foot = classes.map((c) => FOOT_CLASSES.has(c));
+  const CELL = 32;
+  const cells = new Map();
+  for (let k = 0; k < E; k++) {
+    if (!foot[edgeClass[k]] || edgeLf[k] + edgeLb[k] > 0) continue;
+    for (let v = edgeV0[k]; v < edgeV0[k + 1] - 1; v++) {
+      const i0 = Math.floor(Math.min(vx[v], vx[v + 1]) / CELL);
+      const i1 = Math.floor(Math.max(vx[v], vx[v + 1]) / CELL);
+      const j0 = Math.floor(Math.min(vz[v], vz[v + 1]) / CELL);
+      const j1 = Math.floor(Math.max(vz[v], vz[v + 1]) / CELL);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const key = j * 65536 + i;
+          let list = cells.get(key);
+          if (!list) cells.set(key, (list = []));
+          list.push(k, v);
+        }
+      }
+    }
+  }
+  if (cells.size === 0) return out;
+  const near = [0, 0]; // the nearest path at the point looked at, left and right
+  const best = [0, 0];
+  const seen = [0, 0];
+  for (let k = 0; k < E; k++) {
+    const w = edgeWidth[k];
+    if (edgeLf[k] + edgeLb[k] === 0 || !(w > 0)) continue;
+    const reach = w / 2 + FOOT_KEEP;
+    best[0] = best[1] = Infinity;
+    seen[0] = seen[1] = 0;
+    for (let q = 1; q <= 3; q++) {
+      const s = (edgeLen[k] * q) / 4;
+      let v = edgeV0[k];
+      const vEnd = edgeV0[k + 1] - 2;
+      while (v < vEnd && vs[v + 1] < s) v++;
+      const sx = vx[v + 1] - vx[v];
+      const sz = vz[v + 1] - vz[v];
+      const sl = Math.hypot(sx, sz);
+      if (!(sl > 0)) continue;
+      const t = Math.min(1, Math.max(0, (s - vs[v]) / sl));
+      const px = vx[v] + sx * t;
+      const pz = vz[v] + sz * t;
+      const hx = sx / sl;
+      const hz = sz / sl;
+      near[0] = near[1] = Infinity;
+      const i0 = Math.floor((px - reach) / CELL);
+      const i1 = Math.floor((px + reach) / CELL);
+      const j0 = Math.floor((pz - reach) / CELL);
+      const j1 = Math.floor((pz + reach) / CELL);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const list = cells.get(j * 65536 + i);
+          if (!list) continue;
+          for (let m = 0; m < list.length; m += 2) {
+            if (edgeBridge[list[m]] !== edgeBridge[k]) continue;
+            const u = list[m + 1];
+            const ox = vx[u + 1] - vx[u];
+            const oz = vz[u + 1] - vz[u];
+            const ol = Math.hypot(ox, oz);
+            if (!(ol > 0) || Math.abs(ox * hx + oz * hz) < FOOT_COS * ol) continue;
+            const a = ((px - vx[u]) * ox + (pz - vz[u]) * oz) / (ol * ol);
+            if (a < 0 || a > 1) continue;
+            const right = -(vx[u] + ox * a - px) * hz + (vz[u] + oz * a - pz) * hx;
+            const side = right < 0 ? 0 : 1;
+            const dist = right < 0 ? -right : right;
+            // (one along the middle belongs to another drawing of the place: no room beside it anyway)
+            if (dist > 1.8 && dist < reach && dist < near[side]) near[side] = dist;
+          }
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        if (near[i] === Infinity) continue;
+        seen[i]++;
+        if (near[i] < best[i]) best[i] = near[i];
+      }
+    }
+    for (let i = 0; i < 2; i++) if (seen[i] >= 2) out[2 * k + i] = best[i] - FOOT_KEEP;
+  }
+  return out;
+}
+
+/** Half of the body of a tram and the room walkers take beside their line, metres: nearer to a track nobody strolls. */
+const TRAM_CLEAR = 2.7;
+/** Half of the body of a tram and a little, metres: whose line runs that near to a track walks in the tram. */
+const TRAM_IN = 1.6;
+
+/**
+ * The tram beds of the avenues are nobody's pavement: a street of two one-way roads has its rails between them
+ * (Sredny, Sadovaya at Sennaya, Liteyny, Novocherkassky), the data gives every side of a road with free ground
+ * beside it a pavement, and people strolled between the rails with the trams going through them. The left side of
+ * a one-way road whose walking line runs in the body of a tram at half of its length or more loses its pavement;
+ * the way across the street by the crossings stays. Any other pavement goes when its line runs in the body of a
+ * tram for most of its length (the right side of Камчатская улица), and so do the ways to walk on that do (the
+ * tracks of a depot yard, mapped as driveways).
+ * @param {GraphData} g street graph, changed in place (`edgeSl`, `edgeSr`, `edgeFlags`) @param {GraphData} tram
+ * @returns {number} metres of pavement taken away
+ */
+export function clearTramBeds(g, tram) {
+  if (!tram.edgeCount) return 0;
+  const { edgeV0, vx, vz, edgeLen, deLanes } = g;
+  const { grid } = tram;
+  let gone = 0;
+  /** Is there a track within `clear` (<= `TRAM_CLEAR`) of a point that runs the way (hx, hz) does? */
+  const onRails = (x, z, hx, hz, clear) => {
+    const i0 = Math.max(0, Math.floor((x - TRAM_CLEAR - grid.minX) / grid.cell));
+    const i1 = Math.min(grid.cols - 1, Math.floor((x + TRAM_CLEAR - grid.minX) / grid.cell));
+    const j0 = Math.max(0, Math.floor((z - TRAM_CLEAR - grid.minZ) / grid.cell));
+    const j1 = Math.min(grid.rows - 1, Math.floor((z + TRAM_CLEAR - grid.minZ) / grid.cell));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const c = j * grid.cols + i;
+        for (let q = grid.start[c]; q < grid.start[c + 1]; q++) {
+          const e = grid.items[q];
+          for (let v = tram.edgeV0[e]; v < tram.edgeV0[e + 1] - 1; v++) {
+            const ox = tram.vx[v + 1] - tram.vx[v];
+            const oz = tram.vz[v + 1] - tram.vz[v];
+            const l2 = ox * ox + oz * oz;
+            if (!(l2 > 0) || Math.abs(ox * hx + oz * hz) < 0.9 * Math.sqrt(l2)) continue;
+            const t = Math.min(1, Math.max(0, ((x - tram.vx[v]) * ox + (z - tram.vz[v]) * oz) / l2));
+            const dx = tram.vx[v] + ox * t - x;
+            const dz = tram.vz[v] + oz * t - z;
+            if (dx * dx + dz * dz < clear * clear) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+  /** Which share of the line `off` metres to the right of `e` runs within `clear` of a track. */
+  const share = (e, off, clear) => {
+    let n = 0;
+    let on = 0;
+    for (let v = edgeV0[e]; v < edgeV0[e + 1] - 1; v++) {
+      const sx = vx[v + 1] - vx[v];
+      const sz = vz[v + 1] - vz[v];
+      const l = Math.sqrt(sx * sx + sz * sz);
+      if (!(l > 0)) continue;
+      const hx = sx / l;
+      const hz = sz / l;
+      const m = Math.max(1, Math.round(l / 4));
+      for (let k = 0; k < m; k++) {
+        const s = (l * (k + 0.5)) / m;
+        n += l / m;
+        if (onRails(vx[v] + hx * s - hz * off, vz[v] + hz * s + hx * off, hx, hz, clear)) on += l / m;
+      }
+    }
+    return n > 0 ? on / n : 0;
+  };
+  for (let e = 0; e < g.edgeCount; e++) {
+    const fw = deLanes[2 * e] > 0;
+    const oneWay = fw !== deLanes[2 * e + 1] > 0;
+    for (let side = 0; side < 2; side++) {
+      const pave = side === 0 ? g.edgeSl : g.edgeSr;
+      if (pave[e] === 0) continue;
+      const off = side === 0 ? -pave[e] : pave[e]; // to the right of a -> b
+      const left = oneWay && fw === (side === 0); // left of the traffic
+      if (left ? share(e, off, TRAM_CLEAR) < 0.5 : share(e, off, TRAM_IN) < 0.6) continue;
+      pave[e] = 0;
+      gone += edgeLen[e];
+    }
+    if (g.edgeFlags[e] & EDGE.WALK && edgeLen[e] > 6 && share(e, 0, TRAM_IN) >= 0.6) {
+      g.edgeFlags[e] &= ~EDGE.WALK;
+      gone += edgeLen[e];
+    }
+  }
+  return gone;
+}
+
+/** A footway over a street of this rank or above needs a crossing (`CLASS_RANK`: tertiary). */
+const CUT_RANK = 5;
+
+/**
+ * Footways that cross the carriageway of a real street and have no node there pass under it (the galleries and
+ * stairs below the deck of the Bolsheokhtinsky and the Kantemirovsky bridge, passages mapped without a layer).
+ * The ground of the city has one level there, the deck: people came up through the lanes with no crossing and no
+ * light, and no driver expects them. They are nobody's way (`EDGE.WALK` is taken off); their ends stay.
+ * @param {GraphData} g street graph, changed in place (`edgeFlags`)
+ * @returns {number} edges cut
+ */
+export function cutUnderpasses(g) {
+  const { edgeV0, vx, vz, edgeA, edgeB, edgeFlags, edgeBridge, deLanes, classRank, edgeClass, grid } = g;
+  let cut = 0;
+  const crossed = (f) => {
+    for (let u = edgeV0[f]; u < edgeV0[f + 1] - 1; u++) {
+      const ax = vx[u];
+      const az = vz[u];
+      const bx = vx[u + 1];
+      const bz = vz[u + 1];
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - grid.minX) / grid.cell));
+      const i1 = Math.min(grid.cols - 1, Math.floor((Math.max(ax, bx) - grid.minX) / grid.cell));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - grid.minZ) / grid.cell));
+      const j1 = Math.min(grid.rows - 1, Math.floor((Math.max(az, bz) - grid.minZ) / grid.cell));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const c = j * grid.cols + i;
+          for (let q = grid.start[c]; q < grid.start[c + 1]; q++) {
+            const e = grid.items[q];
+            if (deLanes[2 * e] + deLanes[2 * e + 1] === 0 || classRank[edgeClass[e]] < CUT_RANK) continue;
+            // (one of the two on the ground and the other on a deck: a real way under or over it)
+            if ((edgeBridge[e] === 0) !== (edgeBridge[f] === 0) || (edgeFlags[e] ^ edgeFlags[f]) & EDGE.TUNNEL) continue;
+            if (edgeA[e] === edgeA[f] || edgeA[e] === edgeB[f] || edgeB[e] === edgeA[f] || edgeB[e] === edgeB[f]) continue;
+            for (let v = edgeV0[e]; v < edgeV0[e + 1] - 1; v++) {
+              const s1 = (bx - ax) * (vz[v] - az) - (bz - az) * (vx[v] - ax);
+              const s2 = (bx - ax) * (vz[v + 1] - az) - (bz - az) * (vx[v + 1] - ax);
+              if (s1 * s2 >= 0) continue;
+              const ox = vx[v + 1] - vx[v];
+              const oz = vz[v + 1] - vz[v];
+              if ((ox * (az - vz[v]) - oz * (ax - vx[v])) * (ox * (bz - vz[v]) - oz * (bx - vx[v])) < 0) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  };
+  for (let f = 0; f < g.edgeCount; f++) {
+    if (!(edgeFlags[f] & EDGE.WALK) || edgeFlags[f] & EDGE.CROSSING || deLanes[2 * f] + deLanes[2 * f + 1] > 0) continue;
+    if (!crossed(f)) continue;
+    edgeFlags[f] &= ~EDGE.WALK;
+    cut++;
+  }
+  return cut;
+}
+
 /* ---------------------------------------------------------------------------------------------- signals */
 
 /**
@@ -1120,6 +1383,11 @@ export function medianLimits(d) {
  *   several nodes (from one of its nodes, or from between them, to another): it has no light of its own, a
  *   vehicle that passed the stop line of an approach drives on over it until it is out of the junction. The
  *   links of the middle count too when the lights stand at the stop lines around it and no node of it has any.
+ *
+ * The map often carries lights on some of the ways into a junction only (Sredny Avenue at the 8th and 9th lines:
+ * the two lines have them, the avenue has none). A street that runs into the inner links of a junction without
+ * passing a light of it gets one there, in the phase its direction belongs to: otherwise it would drive through
+ * the green of the cross street. Driveways do not, they give way.
  */
 export function buildSignals(g) {
   const { nodeCount: N, edgeCount: E, nodeX, nodeZ, nodeFlags, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeFlags, edgeClass, edgeName, edgeBridge, edgeWidth, edgeSpeed, deFlags, deDirX, deDirZ, classRank } = g;
@@ -1128,6 +1396,7 @@ export function buildSignals(g) {
   const deGroup = new Uint8Array(D).fill(255);
   const deLeg = new Uint8Array(D).fill(255);
   const deInner = new Uint8Array(D);
+  const innerCtl = new Int32Array(D).fill(-1); // the controller of an inner link
   const nodeCtl = new Int32Array(N).fill(-1);
   const drivable = (e) => ((deFlags[2 * e] | deFlags[2 * e + 1]) & DE.DRIVE) !== 0;
   const controlled = new Uint8Array(N);
@@ -1426,7 +1695,10 @@ export function buildSignals(g) {
       if (middle[n] !== c) continue;
       for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
         const de = adj[p] ^ 1; // arrives at n
-        if (deFlags[de] & DE.DRIVE && inside(from(de)) && edgeLen[de >> 1] <= INTERNAL_REACH) deInner[de] = 1;
+        if (deFlags[de] & DE.DRIVE && inside(from(de)) && edgeLen[de >> 1] <= INTERNAL_REACH) {
+          deInner[de] = 1;
+          innerCtl[de] = c;
+        }
       }
     }
   }
@@ -1457,6 +1729,34 @@ export function buildSignals(g) {
     }
     return false;
   };
+
+  // ways into a junction that pass none of its lights, by controller
+  const unlit = new Array(C);
+  const findUnlit = () => {
+    for (let de = 0; de < D; de++) {
+      if (!(deFlags[de] & DE.DRIVE) || deInner[de] || classRank[edgeClass[de >> 1]] <= DRIVEWAY_RANK) continue;
+      const n = de & 1 ? edgeA[de >> 1] : edgeB[de >> 1];
+      const from = de & 1 ? edgeB[de >> 1] : edgeA[de >> 1];
+      if (controlled[n]) continue;
+      let c = -1;
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) if (adj[p] !== (de ^ 1) && innerCtl[adj[p]] >= 0) c = innerCtl[adj[p]];
+      if (c < 0 || nodeCtl[from] === c || (!controlled[from] && insideOf(from, c, de >> 1))) continue;
+      (unlit[c] || (unlit[c] = [])).push(de);
+    }
+  };
+  // (the inner links at the lighted nodes are known only after every controller has been looked at)
+  for (let c = 0; c < C; c++) {
+    for (const n of members[c]) {
+      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+        const de = adj[p] ^ 1;
+        const e = de >> 1;
+        if (!(deFlags[de] & DE.DRIVE)) continue;
+        const from = de & 1 ? edgeB[e] : edgeA[e];
+        if (from !== n && (controlled[from] ? nodeCtl[from] === c : insideOf(from, c, e))) innerCtl[de] = c;
+      }
+    }
+  }
+  findUnlit();
 
   for (let c = 0; c < C; c++) {
     const nodes = members[c];
@@ -1490,10 +1790,18 @@ export function buildSignals(g) {
         if ((from !== n && nodeCtl[from] === c) || (from !== n && controlled[from] && find(from) === find(n)) || (from !== n && !controlled[from] && insideOf(from, c, e))) {
           // a link inside the junction (the last case: one that starts between its nodes)
           deInner[de] = 1;
+          innerCtl[de] = c;
           continue;
         }
         appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
       }
+    }
+    for (const de of unlit[c] || []) {
+      const e = de >> 1;
+      const out = de ^ 1;
+      deCtl[de] = c;
+      if (edgeWidth[e] > widest) widest = edgeWidth[e];
+      appr.push({ de, rank: classRank[edgeClass[e]], width: edgeWidth[e], lanes: g.deLanes[de], bearing: Math.atan2(-deDirX[out], deDirZ[out]), speed: edgeSpeed[e] });
     }
     // Phases: an approach joins a group only when it runs parallel (or opposite) to every member and its way
     // straight on crosses none of theirs; the main street (highest class, then the widest) seeds group 0.
@@ -1685,10 +1993,12 @@ export function buildSignals(g) {
         deLeg[out ^ 1] = best;
       }
     }
+    for (const de of unlit[c] || []) deLeg[de] = deGroup[de];
   }
   phase0[C] = phStart.length;
 
-  corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup);
+  const corridor = corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup);
+  joinCorridors(g, corridor, { cycle, offset, phase0, phStart, mainAppr, mainSpeed, nodeCtl, deCtl, deGroup });
   return {
     count: C,
     cycle,
@@ -1714,10 +2024,13 @@ export function buildSignals(g) {
  * distance along that street over the cruise speed. Distances come from a Dijkstra over the edges of that name
  * and the bridges that carry it, from one end of every connected piece. The wave runs in the direction of travel
  * of a one-way street and towards the centre (the origin of the city) on a two-way one.
+ * @returns {Int32Array} the corridor of every controller, -1 for one that stands alone
  */
 function corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed, mainAppr, deGroup) {
   const { nodeCount: N, nodeAdj0, adj, edgeA, edgeB, edgeLen, edgeName, edgeBridge, edgeClass, classRank, deFlags } = g;
   const C = members.length;
+  const corridor = new Int32Array(C).fill(-1);
+  let corridors = 0;
   const byName = new Map();
   for (let c = 0; c < C; c++) {
     if (cycle[c] !== MAIN_CYCLE || !mainName[c]) continue;
@@ -1866,8 +2179,88 @@ function corridorOffsets(g, members, cycle, offset, cx, cz, mainName, mainSpeed,
         if (s[i] === Infinity) return;
         const x = dir > 0 ? s[i] : sMax - s[i];
         offset[c] = (x / v) % MAIN_CYCLE;
+        corridor[c] = corridors;
       });
+      corridors++;
     }
+  }
+  return corridor;
+}
+
+/**
+ * Lights that stand close behind one another on streets of different names (a quay that changes its name at a
+ * junction, the crossing just beyond the corner): the corridors, and the lights that belong to none, are shifted as
+ * a whole so that the green of the one behind comes when the traffic the one in front lets through gets there.
+ * Without that the crossing 40 m past the junction of Адмиралтейская наб. turned red with the green of the junction,
+ * its queue stood across the junction, and the green was lost. The closest pairs first; every piece is shifted to
+ * fit one neighbour, so the waves inside the corridors stay as they are.
+ */
+function joinCorridors(g, corridor, sig) {
+  const { nodeAdj0, adj, edgeA, edgeB, edgeLen, deFlags, deDirX, deDirZ } = g;
+  const { cycle, offset, phase0, phStart, mainAppr, mainSpeed, nodeCtl, deCtl, deGroup } = sig;
+  const C = corridor.length;
+  const links = [];
+  for (let b = 0; b < C; b++) {
+    if (cycle[b] !== MAIN_CYCLE) continue;
+    for (const de of mainAppr[b] || []) {
+      let cur = de;
+      let d = edgeLen[de >> 1];
+      for (let hop = 0; hop < 12 && d < JOIN_REACH; hop++) {
+        const node = cur & 1 ? edgeB[cur >> 1] : edgeA[cur >> 1];
+        // the straightest way in
+        let inc = -1;
+        let best = 0.7;
+        for (let p = nodeAdj0[node]; p < nodeAdj0[node + 1]; p++) {
+          const o = adj[p];
+          if (o === cur || !(deFlags[o ^ 1] & DE.DRIVE)) continue;
+          const cos = -(deDirX[o] * deDirX[cur] + deDirZ[o] * deDirZ[cur]);
+          if (cos > best) {
+            best = cos;
+            inc = o ^ 1;
+          }
+        }
+        if (inc < 0) break;
+        const a = nodeCtl[node];
+        if (a >= 0 && a !== b && deCtl[inc] === a && deGroup[inc] !== 255) {
+          if (cycle[a] === MAIN_CYCLE) links.push({ a, b, d, k: deGroup[inc] });
+          break;
+        }
+        d += edgeLen[inc >> 1];
+        cur = inc;
+      }
+    }
+  }
+  links.sort((p, q) => p.d - q.d || p.a - q.a || p.b - q.b);
+  // the pieces that are shifted as a whole
+  const piece = new Int32Array(C);
+  const list = [];
+  const at = new Map();
+  for (let c = 0; c < C; c++) {
+    const k = corridor[c];
+    if (k >= 0 && at.has(k)) piece[c] = at.get(k);
+    else {
+      piece[c] = list.length;
+      list.push([]);
+      if (k >= 0) at.set(k, piece[c]);
+    }
+    list[piece[c]].push(c);
+  }
+  for (const l of links) {
+    const pa = piece[l.a];
+    const pb = piece[l.b];
+    if (pa === pb) continue;
+    const v = Math.max(8, WAVE_SPEED * (mainSpeed[l.b] || 11));
+    const by = offset[l.a] + phStart[phase0[l.a] + l.k] + l.d / v - offset[l.b];
+    const small = list[pb].length <= list[pa].length ? pb : pa;
+    const big = small === pb ? pa : pb;
+    for (const c of list[small]) {
+      let o = (offset[c] + (small === pb ? by : -by)) % MAIN_CYCLE;
+      if (o < 0) o += MAIN_CYCLE;
+      offset[c] = o;
+      piece[c] = big;
+      list[big].push(c);
+    }
+    list[small] = [];
   }
 }
 

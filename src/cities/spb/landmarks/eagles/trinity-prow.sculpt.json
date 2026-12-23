@@ -1,0 +1,14 @@
+{
+  "name": "trinity-prow",
+  "title": "Нос галеры на обелиске Троицкого моста",
+  "source": "scripts/beasts/trinity.js (node scripts/beasts/eagles-bake.mjs trinity-prow)",
+  "height": 0.62,
+  "floor": 3,
+  "regions": [],
+  "levels": {
+    "near": 11000,
+    "lite": 5000,
+    "mid": 600,
+    "far": 60
+  }
+}

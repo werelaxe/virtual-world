@@ -317,7 +317,7 @@ export { M as MASTER, WALLS as WALL_WEIGHTS, COURT as COURT_WEIGHTS, FIREWALL as
  * colour is what the surface fades to in the distance and at the mid level.
  */
 export const ROAD_COLORS = {
-  asphalt: '#4a4c50',
+  asphalt: '#626365',
   sett: '#847c77',
   paving_stones: '#8b8a86',
   concrete: '#9b9a95',
@@ -334,11 +334,11 @@ export const ROAD_COLORS = {
  * Palace Square, `steps` granite steps, `ballast` crushed stone under rails.
  */
 export const PAVING_COLORS = {
-  pavement: '#45474a',
+  pavement: '#5d5e5f',
   slabs: '#9a9792',
   pavers: '#8b8a86',
   flags: '#9a968c',
-  plaza: '#3f444b',
+  plaza: '#595a5d',
   steps: '#9c9891',
   ballast: '#6e665c',
 };
@@ -349,7 +349,7 @@ export const LAND_COLOR = PAVING_COLORS.pavement;
 export const KERB_COLOR = '#9b948e';
 export const EMBANKMENT_COLOR = '#8e8580';
 export const WATER_COLOR = '#3c5260';
-export const DECK_COLOR = '#5d5e60';
+export const DECK_COLOR = '#646567';
 export const DECK_SIDE_COLOR = '#8a857f';
 
 /** Area colours by kind; a surface `s` refines some of them (see `areaColor`). Mean colours, as above. */

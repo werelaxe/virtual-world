@@ -63,6 +63,8 @@ export class LaneCursor {
      */
     this.ahead = null;
     this._shiftPerM = 0;
+    /** The shift it had when it left the last lane for the connection (`retreat`). */
+    this._shift0 = 0;
   }
 
   /**
@@ -178,6 +180,7 @@ export class LaneCursor {
       // across the junction, from where the vehicle is (a lane change still running is finished on the curve)
       const off = g.laneOffset(this.de, this.lane) + this.shift + this.offset;
       g.connect(this.de, off, this.next, g.laneOffset(this.next, this.nextLane) + (this.offsetTo === this.offsetTo ? this.offsetTo : this.offset), this.conn, 1);
+      this._shift0 = this.shift;
       this.shift = 0;
       this.fromLane = -1;
       this.onConn = true;
@@ -185,6 +188,70 @@ export class LaneCursor {
       ev = EV_JUNCTION;
     }
     return ev;
+  }
+
+  /**
+   * Where the cursor will be `d` metres on: along its lane, over the connection and into the lane after it.
+   * @param {number} d metres (>= 0) @param {import('./graph.js').NavSample} out
+   * @param {import('./graph.js').NavConnection} conn scratch for the connection ahead (built here when needed)
+   * @returns {boolean} false beyond what is chosen: `out` is then the last pose known
+   */
+  peek(d, out, conn) {
+    const g = this.graph;
+    const toNext = this.offsetTo === this.offsetTo ? this.offsetTo : this.offset;
+    if (this.onConn) {
+      if (this.d + d <= this.conn.length) {
+        g.sampleConnection(this.conn, this.d + d, out);
+        return true;
+      }
+      const s = g.laneStart(this.next) + this.d + d - this.conn.length;
+      g.sample(this.next, Math.min(s, g.laneEnd(this.next)), g.laneOffset(this.next, this.nextLane) + toNext, out, 1);
+      return s <= g.laneEnd(this.next);
+    }
+    const off = g.laneOffset(this.de, this.lane) + this.shift + this.offset;
+    const left = g.laneEnd(this.de) - this.s;
+    if (d <= left || this.next < 0) {
+      g.sample(this.de, this.s + Math.min(d, left), off, out, 1);
+      return d <= left;
+    }
+    const to = g.laneOffset(this.next, this.nextLane) + toNext;
+    g.connect(this.de, off, this.next, to, conn, 1);
+    if (d - left <= conn.length) {
+      g.sampleConnection(conn, d - left, out);
+      return true;
+    }
+    const s = g.laneStart(this.next) + d - left - conn.length;
+    g.sample(this.next, Math.min(s, g.laneEnd(this.next)), to, out, 1);
+    return s <= g.laneEnd(this.next);
+  }
+
+  /** Metres `retreat` can go back: along the lane, or back over the connection onto the lane before it. */
+  retreatable() {
+    const g = this.graph;
+    return this.onConn ? this.d + Math.max(0, this.s - g.laneStart(this.de)) : Math.max(0, this.s - g.laneStart(this.de));
+  }
+
+  /**
+   * Go `ds` metres back the way it came, not further than the start of the lane.
+   * @param {number} ds metres (>= 0) @returns {number} metres it went
+   */
+  retreat(ds) {
+    const g = this.graph;
+    let left = ds;
+    if (this.onConn) {
+      if (left < this.d) {
+        this.d -= left;
+        return ds;
+      }
+      left -= this.d;
+      this.onConn = false;
+      this.d = 0;
+      this.shift = this._shift0;
+    }
+    const s = Math.max(g.laneStart(this.de), this.s - left / g.stretch(this.de, Math.max(0, this.s - 1e-3), g.laneOffset(this.de, this.lane) + this.shift + this.offset));
+    left -= this.s - s;
+    this.s = s;
+    return ds - Math.max(0, left);
   }
 
   /**
@@ -369,7 +436,7 @@ export class WalkCursor {
   /** Metres until the cursor leaves its lane (the kerb before a crossing); negative while on the step. */
   toEnd() {
     if (this.onStep) return -this.d;
-    return (this.next >= 0 ? this.s0 : this.walk.length(this.wd)) - this.s;
+    return (this.next >= 0 ? this.s0 : this.walk.reach(this.wd)) - this.s;
   }
 
   /**
@@ -395,7 +462,7 @@ export class WalkCursor {
         ev = EV_JOINED;
         continue;
       }
-      const end = this.next >= 0 ? this.s0 : this.walk.length(this.wd);
+      const end = this.next >= 0 ? this.s0 : this.walk.reach(this.wd);
       if (this.s < end) {
         const g = this.walk.graph;
         const de = wdDe(this.wd);

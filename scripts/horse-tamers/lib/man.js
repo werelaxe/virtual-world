@@ -5,6 +5,8 @@
 import { V, M3, offset, sphere, ellipsoid, cone, tube, union, add, carve, spline, hash, displace, noise3 } from './sdf.js';
 import { bone, strap, furrow, vein, snap } from './clay.js';
 import { head as headClay } from './head.js';
+import { locks } from './hair.js';
+import { visage } from '../../garden-statues/lib/visage.js';
 
 const cord = (pts, n = 10) => tube(spline(pts, n));
 
@@ -113,13 +115,13 @@ function arm(sh, el, wr, out, s, flex = 0.6) {
 }
 
 /** Leg from the hip joint to the ankle; `front` = where the knee cap looks. */
-function leg(hip, kn, an, side, front, s) {
+function leg(hip, kn, an, side, front, s, brawn = 1) {
   const th = bone(hip, kn, front);
   const sh = bone(kn, an, front);
   const o = side === 'L' ? 1 : -1;
   // local x of a bone that runs down points to his right when z is the front
   const T = (t, x, z) => th.at(t, -x * o * s, z * s), C = (t, x, z) => sh.at(t, -x * o * s, z * s);   // x > 0 = outer side
-  const Lt = th.len, Lc = sh.len, e = (F, B, t, x, z, r, L) => ellipsoid(F(t, x, z), [r[0] * s, L * r[1], r[2] * s], B.R);
+  const Lt = th.len, Lc = sh.len, e = (F, B, t, x, z, r, L) => ellipsoid(F(t, x * brawn, z * brawn), [r[0] * s * brawn, L * r[1], r[2] * s * brawn], B.R);
   let f = union(0.018 * s,
     cone(T(0, 0, 0), T(1, 0, 0), 0.084 * s, 0.052 * s),
     e(T, th, 0.42, 0.006, 0.038, [0.05, 0.4, 0.044], Lt),                 // rectus femoris
@@ -308,6 +310,7 @@ export function waved({ seed = 1, pitch = 0.0215, amp = 0.0052, wave = 0.0115, t
 /**
  * @param {object} o
  * @param {number} o.s
+ * @param {number} [o.girth] fullness of the whole body @param {number} [o.brawn] swell of the muscles of the thighs and calves (1 = lean) @param {number} [o.lax] 0..1 softer passages between the muscles of the trunk
  * @param {number[]} o.pelvis middle between the hip joints @param {number[]} o.pelvisFront @param {number[]} [o.pelvisUp]
  * @param {number[]} o.neck pit of the neck (between the collar bones, inside) @param {number[]} o.chestFront
  * @param {{L: number[], R: number[]}} o.hip @param o.knee @param o.ankle @param o.sh @param o.el @param o.wr
@@ -337,7 +340,7 @@ export function man(o) {
     e(P, 0, -0.03, 0.02, [0.1, 0.075, 0.075]),
     ...both((d) => e(P, 0.074 * d, -0.045, -0.045, [0.08, 0.09, 0.075])),
   );
-  const hipL = leg(o.hip.L, o.knee.L, o.ankle.L, 'L', o.kneeFront.L, s), hipR = leg(o.hip.R, o.knee.R, o.ankle.R, 'R', o.kneeFront.R, s);
+  const hipL = leg(o.hip.L, o.knee.L, o.ankle.L, 'L', o.kneeFront.L, s, o.brawn), hipR = leg(o.hip.R, o.knee.R, o.ankle.R, 'R', o.kneeFront.R, s, o.brawn);
   for (const l of [hipL, hipR]) l.field = offset(l.field, 0.0055 * s * (o.girth ?? 1));
   const legs = { L: hipL, R: hipR }, arms = {};
   // shoulders: caps over the joints, the trapezius to the neck
@@ -367,6 +370,7 @@ export function man(o) {
   }
   f = add(f, [[hipL.field, 0.04 * s], [hipR.field, 0.04 * s]]);
   // ---- muscles of the trunk
+  const lax = o.lax ?? 0;
   const line = (t) => V.lerp(C.at(0, -0.09, 0.115), P.at(0, -0.06, 0.09), t);        // down the front from the breastbone to the pubis
   const lx = (t, x) => V.add(line(t), V.mul(Mf.x, x * s));
   const parts = [];
@@ -381,14 +385,14 @@ export function man(o) {
       [strap(f, [[...C.at(0.026 * d, 0.0, -0.12), 0.022 * s], [...V.lerp(C.at(0.028 * d, -0.16, -0.1), P.at(0.032 * d, 0.13, -0.09), 0.5), 0.032 * s], [...P.at(0.03 * d, 0.05, -0.1), 0.022 * s]], 0.45), 0.02 * s],  // the ropes beside the spine
       [strap(f, [[...C.at(0.128 * d, -0.13, 0.04), 0.022 * s], [...V.lerp(C.at(0.13 * d, -0.17, 0.02), P.at(0.13 * d, 0.12, 0.02), 0.6), 0.038 * s], [...P.at(0.128 * d, 0.062, 0.04), 0.026 * s]], 0.5), 0.022 * s],  // the flank above the hip
       [strap(f, [[...P.at(0.05 * d, 0.03, -0.09), 0.036 * s], [...P.at(0.085 * d, -0.03, -0.11), 0.052 * s], [...P.at(0.1 * d, -0.08, -0.09), 0.04 * s]], 0.62), 0.03 * s],   // buttock
-      ...[0, 1, 2, 3].map((i) => [strap(f, [[...C.at((0.105 + i * 0.004) * d, 0.0 - i * 0.034, 0.085 - i * 0.004), 0.008 * s], [...C.at((0.128 + i * 0.002) * d, -0.012 - i * 0.034, 0.05), 0.017 * s], [...C.at(0.142 * d, 0.004 - i * 0.034, 0.004), 0.012 * s]], 0.26, 9), 0.01 * s]),   // the saw of the serratus
-      ...[0.06, 0.235, 0.41, 0.66].map((t, i) => [ellipsoid(snap(f, lx(t, 0.031 * d), -0.0065 * s), [0.031 * s, (i === 3 ? 0.07 : 0.034) * s, 0.0165 * s], Mf.R), 0.016 * s]),
+      ...[0, 1, 2, 3].map((i) => [strap(f, [[...C.at((0.105 + i * 0.004) * d, 0.0 - i * 0.034, 0.085 - i * 0.004), 0.008 * s], [...C.at((0.128 + i * 0.002) * d, -0.012 - i * 0.034, 0.05), 0.017 * s], [...C.at(0.142 * d, 0.004 - i * 0.034, 0.004), 0.012 * s]], 0.26 + 0.3 * lax, 9), (0.01 + 0.012 * lax) * s]),   // the saw of the serratus
+      ...[0.06, 0.235, 0.41, 0.66].map((t, i) => [ellipsoid(snap(f, lx(t, 0.031 * d), -(0.0065 + 0.0022 * lax) * s), [0.031 * s, (i === 3 ? 0.07 : 0.034) * s, 0.0165 * s], Mf.R), (0.016 + 0.008 * lax) * s]),
       [strap(f, [[...V.mad(o.neck, C.x, 0.012 * d * s).map((v, i) => v + C.z[i] * 0.03 * s), 0.01 * s], [...C.at(0.075 * d, 0.128, 0.075), 0.0085 * s], [...V.add(S, V.add(V.mul(C.y, 0.03 * s), V.mul(C.z, 0.012 * s))), 0.011 * s]], 0.2, 9), 0.014 * s],  // collar bone
     );
   }
   f = add(f, parts);
   // ---- furrows: breastbone, white line, the arch of the ribs, spine, hips
-  const cut = (pts, r, k, l = 0.2) => furrow(f, pts, r * s, k * s, l);
+  const cut = (pts, r, k, l = 0.2) => furrow(f, pts, r * s, k * (1 + 0.4 * lax) * s, l + 0.22 * lax);
   f = carve(f, [
     cut([C.at(0, 0.1, 0.14), C.at(0, 0.02, 0.16), C.at(0, -0.07, 0.15)], 0.007, 0.024),
     cut([line(0.02), line(0.3), line(0.56)].map((p) => V.mad(p, Mf.z, 0.03 * s)), 0.005, 0.018),
@@ -419,11 +423,26 @@ export function man(o) {
     ...both((d) => [cord([[...Hd([0.062 * d, -0.045, -0.02]), 0.0135 * s], [...V.lerp(Hd([0.05 * d, -0.09, 0.01]), pit, 0.45), 0.015 * s], [...V.mad(pit, C.x, 0.014 * d * s), 0.009 * s]]), 0.012 * s]),
     [sphere(V.lerp(Hd([0, -0.11, 0.03]), pit, 0.4), 0.017 * s), 0.014 * s],
   ]);
-  const face = o.head.face || headClay({ cheek: 0.55, jaw: 0.94, mouth: 1.2, pout: 0.001, smile: -0.0012, lidU: 24, lidL: 14, brow: 1, open: 0.6, ...(o.head.features || {}) });
-  const hair = o.head.hairField || (o.head.hair?.flow ? flowing(o.head.hair) : o.head.hair?.waved ? waved(o.head.hair) : curls(o.head.hair || {}));
+  const face = o.head.face || (o.head.visage ? youthFace(o.head.visage) : null) || headClay({ cheek: 0.55, jaw: 0.94, mouth: 1.2, pout: 0.001, smile: -0.0012, lidU: 24, lidL: 14, brow: 1, open: 0.6, ...(o.head.features || {}) });
+  const hair = o.head.hairField || (o.head.hair?.locks ? locks(o.head.hair.locks) : o.head.hair?.flow ? flowing(o.head.hair) : o.head.hair?.waved ? waved(o.head.hair) : curls(o.head.hair || {}));
   const local = union(0.004, face, hair);
   f = add(f, [[posed(local, HR, o.head.at, hs), 0.014 * s]]);
   return { field: f, C, P, M: Mf, arms, legs, hands, Hd, s };
+}
+
+/**
+ * The calm face of a classical youth: whole lips, the upper lid drawn clearly over a blank eye, a straight nose out of the forehead.
+ * `o` are the measures of `visage` (scripts/garden-statues/lib/visage.js) that make one youth different from another.
+ */
+export function youthFace(o = {}) {
+  const f = visage({
+    male: 0.55, width: 1.0, jaw: 1.03, taper: 1.05, cheek: 0.0035, chin: 0.0065, bone: 0.0022, ...o,
+    eye: { open: 0.0112, lid: 0.0024, fold: 0.002, w: 0.0172, ...o.eye }, brow: { edge: 0.85, deep: 0.0125, out: 0.0038, ...o.brow },
+    nose: { root: 0.0135, tip: 0.0268, bridge: 0.0072, wings: 0.0168, ...o.nose }, mouth: { w: 0.0215, upper: 0.0078, lower: 0.0094, full: 0.0056, part: 0.0026, smile: -0.0004, ...o.mouth },
+  });
+  // ears, half under the hair
+  const g = add(f, [1, -1].map((s) => [ellipsoid([0.0735 * s, -0.004, -0.004], [0.0075, 0.03, 0.017], M3.euler(-18 * s, 0, 8 * s)), 0.004]));
+  return carve(g, [1, -1].map((s) => [ellipsoid([0.0805 * s, -0.002, 0.0], [0.005, 0.018, 0.009], M3.euler(-18 * s, 0, 8 * s)), 0.004]));
 }
 
 /** A field built in a local frame, set into the world by rotation R, origin and scale. */

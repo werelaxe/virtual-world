@@ -23,7 +23,7 @@
  */
 import { DirectionalLight, HemisphereLight, FogExp2, PCFShadowMap, NoToneMapping } from 'three';
 import { updateAtmosphere } from './sky/atmosphere.js';
-import { applyShaderPatches, fogUniforms } from './sky/patches.js';
+import { applyShaderPatches, fogUniforms, NEUTRAL_TOE } from './sky/patches.js';
 import { Cascades } from './sky/cascades.js';
 
 /** Clear-weather fog density (life.md §9.4: 1.98 / visibility, 16 km). */
@@ -153,7 +153,7 @@ function neutral(c) {
   let g = c[1];
   let b = c[2];
   const x = Math.min(r, g, b);
-  const offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  const offset = x < 2 * NEUTRAL_TOE ? x - (x * x) / (4 * NEUTRAL_TOE) : NEUTRAL_TOE;
   r -= offset;
   g -= offset;
   b -= offset;

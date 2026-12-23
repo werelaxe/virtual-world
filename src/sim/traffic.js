@@ -26,7 +26,7 @@
  * T.stats();            // { moving, drawn, parked, parkedDrawn, lod: [n0, n1, n2], triangles, ms, ... }
  * T.sim.cars            // the moving cars: { x, y, z, yaw, v, look, lights, why, ... } (traffic/sim.js)
  * T.lineup([{ x, z, yaw: 45, type: 'sedan', colour: 0x2a4a8a, lights: T.LIGHTS.LOW }]);   // inspection; null ends
- * T.parkedAt(x, z, 0.3, out)   // walkers: is (x, z) within 0.3 m of a parked car? out: centre, heading, push out
+ * T.parkedAt(x, z, 0.3, out)   // walkers: is (x, z) within 0.3 m of a car that stands? out: centre, heading, push out
  * ```
  * The moving cars are in `ctx.world.nav.occupancy` (lanes, junctions, crossings); the parked ones are not movers
  * and are answered by `parkedAt` (a hashed grid of the rows kept around the player).
@@ -41,7 +41,11 @@ import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
 import { buildAllLods, packLod } from './vehicles/build.js';
 import { TrafficSim, WHY } from './traffic/sim.js';
 import { Occlusion } from './traffic/occlusion.js';
-import { parkedOnEdge, stopGrid, taxiRanks, policePosts, coachStand, COACH_HOURS, REC, P } from './traffic/parked.js';
+import { parkedOnEdge, stopGrid, taxiRanks, policePosts, coachStand, weddingRow, COACH_HOURS, REC, P } from './traffic/parked.js';
+import { MOVER } from './nav/const.js';
+import { createLeaderInfo } from './nav/occupancy.js';
+import { sitesOf } from './people/sites.js';
+import { weddingSeason } from './people/demand.js';
 import { seedFrom } from '../core/rng.js';
 
 const CATEGORY = 'Движение';
@@ -62,6 +66,13 @@ const ARRIVE_JUMP = 60;
 /** Milliseconds a frame the parked rows may take to generate. */
 const PARK_MS_PER_FRAME = 0.5;
 const PARK_TMP = 600;
+/** Wedding cars come and go no nearer to the player than this (metres), unless he moved the clock or has just come. */
+const WED_SEEN = 150;
+/** Where he does not look they may come nearer than that, but no nearer than this (metres). */
+const WED_NEAR = 40;
+/** An arrival or a moved clock takes this long to settle: the weather of the new place and hour comes after it (seconds). */
+const WED_SETTLE = 3;
+const _wed = createLeaderInfo();
 
 function defineSettings(settings) {
   const def = (d) => settings.define({ category: CATEGORY, ...d });
@@ -282,10 +293,21 @@ function obsHash(ix, iz) {
  * (a few dozen edges per frame) and laid out into the batch's static range.
  */
 export class ParkedRows {
-  constructor(nav) {
+  /** @param {Object} nav @param {{id: string, at: number[], n: number}[]} [weddings] rows of wedding cars (people/sites.js `cars`) */
+  constructor(nav, weddings = []) {
     this.nav = nav;
     this.g = nav.streets;
-    /** @type {Map<number, {n: number, recs: Float32Array, x: number, z: number, r: number}>} */
+    this.weddings = weddings;
+    /** Rows asked for while the player stands by (he moved the clock), waiting for a gap in the traffic. */
+    this._wedAsk = [];
+    this._wx = Infinity;
+    this._wz = Infinity;
+    /** The clock was moved by hand since the last look at the wedding rows. */
+    this._leapt = false;
+    /** When he last came or moved the clock (`occupancy.time`), and the rows laid out for a day. */
+    this._freeAt = -Infinity;
+    this._wedRows = [];
+    /** Rows by edge; those of the wedding cars under -1, -2, ... @type {Map<number, {n: number, recs: Float32Array, x: number, z: number, r: number}>} */
     this.edges = new Map();
     this._q = new Int32Array(8192);
     this._tmp = new Float32Array(PARK_TMP * REC);
@@ -400,6 +422,13 @@ export class ParkedRows {
     }
   }
 
+  /** The day of the year (a new one is a moved clock to the rows of the wedding cars). */
+  setDay(day) {
+    if (day === this.dayOfYear) return;
+    this.dayOfYear = day;
+    this._leapt = true;
+  }
+
   /**
    * The hour of the day: the coaches come in the morning and leave in the evening. Rows in front of the player
    * stay as they are (nothing appears or vanishes there), unless the clock was moved by hand.
@@ -407,6 +436,7 @@ export class ParkedRows {
   setHour(h, x, z, on = true) {
     const coaches = on && h >= COACH_HOURS[0] && h < COACH_HOURS[1];
     const jump = this._hour >= 0 && Math.abs(h - this._hour) > 0.5;
+    if (jump) this._leapt = true;
     this._hour = h;
     if (coaches === this.coaches) return;
     this.coaches = coaches;
@@ -420,7 +450,90 @@ export class ParkedRows {
     }
   }
 
+  /**
+   * The cars of the wedding parties (parked.js `weddingRow`): they stand in the kerb lane of streets without a
+   * parking strip, so each is a halted mover of the occupancy register too, and the traffic, the buses and the
+   * carriages go round it. Call before the traffic moves: a row is laid out where no car of the simulation can be
+   * yet (beyond `r`), at an arrival, or when its lane has a gap; it goes when it is out of sight. A party that comes
+   * while the player stands by (the rain is over, it strikes twelve) gets its cars where he does not look.
+   * @param {boolean} on parties are out (people/demand.js `weddingSeason`)
+   * @param {number} r the traffic lives this far round (x, z)
+   * @param {import('./traffic/sim.js').TrafficSim} [sim] whose cars make room at an arrival; its `isVisible` tells
+   *   where the player looks
+   */
+  setWeddings(on, x, z, r, sim = null) {
+    const occ = this.nav.occupancy;
+    if (!this.weddings.length || !occ) return;
+    const jump = Math.hypot(x - this._wx, z - this._wz) > ARRIVE_JUMP;
+    if (jump || this._leapt) this._freeAt = occ.time;
+    const free = Math.abs(occ.time - this._freeAt) <= WED_SETTLE;
+    const seen = sim && sim.isVisible;
+    this._wx = x;
+    this._wz = z;
+    this._leapt = false;
+    for (let i = 0; i < this.weddings.length; i++) {
+      const w = this.weddings[i];
+      const d = Math.hypot(w.at[0] - x, -w.at[1] - z);
+      const key = -1 - i;
+      const ent = this.edges.get(key);
+      if (ent && (d > r + 140 || ((!on || ent.day !== this.dayOfYear) && (free || d > WED_SEEN)))) this._dropWedding(key, ent);
+      const stands = this.edges.has(key);
+      if (free) this._wedAsk[i] = on && !stands;
+      if (!on || d > r + 90 || stands) continue;
+      const come = this._wedAsk[i] || d > WED_SEEN;
+      if (!come && (!seen || d < WED_NEAR || seen(w.at[0], 0, -w.at[1]))) continue;
+      const row = this._wedRow(i);
+      if (!row) continue;
+      if (!come) {
+        let k = 0;
+        while (k < row.n && !seen(row.recs[k * REC + P.X], row.recs[k * REC + P.Y], row.recs[k * REC + P.Z])) k++;
+        if (k < row.n) continue;
+      }
+      // cars of the simulation may be there already: at an arrival they make room, else wait for a gap in the lane
+      const from = row.s[row.n - 1] - BODY[row.recs[(row.n - 1) * REC + P.TYPE]].L - 25;
+      if (free && sim && !jump) sim.clearStretch(row.de, row.lane, from, row.s[0] + 2);
+      if (!jump && d < r + 20 && occ.leader(row.de, row.lane, from, -1, _wed) && from + _wed.gap < row.s[0] + 2) continue;
+      this._wedAsk[i] = false;
+      const made = this._entry(row.recs.slice(), row.n);
+      made.day = this.dayOfYear;
+      made.ids = row.s.map((s, k) => {
+        const b = BODY[row.recs[k * REC + P.TYPE]];
+        const id = occ.add(MOVER.CAR, b.L, b.W);
+        occ.update(id, row.de, row.lane, s, 0);
+        occ.halt[id] = 2;
+        return id;
+      });
+      this.edges.set(key, made);
+    }
+  }
+
+  /** The cars of place `i` today (kept: the place may wait for a gap in the traffic). */
+  _wedRow(i) {
+    const had = this._wedRows[i];
+    if (had && had.day === this.dayOfYear) return had.row;
+    const row = weddingRow(this.g, this.weddings[i], { stops: this.stops, dayOfYear: this.dayOfYear }, this._tmp);
+    const kept = row && row.n > 0 ? { ...row, recs: this._tmp.slice(0, row.n * REC) } : null;
+    this._wedRows[i] = { day: this.dayOfYear, row: kept };
+    return kept;
+  }
+
+  _dropWedding(key, ent) {
+    for (const id of ent.ids) this.nav.occupancy.remove(id);
+    this.edges.delete(key);
+    this.count -= ent.n;
+    this.dirty = true;
+    this.version++;
+  }
+
+  /** Take the wedding cars off the streets (the traffic is switched off or goes). */
+  clearWeddings() {
+    for (const [e, ent] of this.edges) if (e < 0) this._dropWedding(e, ent);
+    this._wx = Infinity;
+    this._freeAt = -Infinity;
+  }
+
   clear() {
+    this.clearWeddings();
     this.edges.clear();
     this._pending.length = 0;
     this._at.x = Infinity;
@@ -447,7 +560,7 @@ export class ParkedRows {
         if (!this.edges.has(e)) this._pending.push(e);
       }
       for (const [e, rec] of this.edges) {
-        if (this._seen[e] !== stamp) {
+        if (e >= 0 && this._seen[e] !== stamp) {
           this.edges.delete(e);
           this.count -= rec.n;
           this.dirty = true;
@@ -479,7 +592,11 @@ export class ParkedRows {
       this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
       return;
     }
-    const recs = this._tmp.slice(0, n * REC);
+    this.edges.set(e, this._entry(this._tmp.slice(0, n * REC), n));
+  }
+
+  /** The records of a row as an entry of `edges`: linear colours, the middle and the reach of the row. */
+  _entry(recs, n) {
     let mx = 0;
     let mz = 0;
     for (let k = 0; k < n; k++) {
@@ -496,10 +613,10 @@ export class ParkedRows {
     mz /= n;
     let r = 0;
     for (let k = 0; k < n; k++) r = Math.max(r, Math.hypot(recs[k * REC + P.X] - mx, recs[k * REC + P.Z] - mz));
-    this.edges.set(e, { n, recs, x: mx, z: mz, r: r + 4 });
     this.count += n;
     this.dirty = true;
     this.version++;
+    return { n, recs, x: mx, z: mz, r: r + 4 };
   }
 }
 
@@ -794,7 +911,7 @@ export default {
         c.lin = linearColours(c.look, c.lin || new Float32Array(6));
       };
     }
-    const parked = hasNav ? new ParkedRows(nav) : null;
+    const parked = hasNav ? new ParkedRows(nav, sitesOf(ctx.city.id).weddings.flatMap((w) => w.cars || [])) : null;
     const s = {
       ctx,
       batch,
@@ -879,11 +996,19 @@ export default {
        * lanes. True when (x, z) is within `pad` metres of a parked car's footprint; with `out` it receives
        * `{ x, z, fx, fz, hl, hw, px, pz }` (centre, unit heading, half length and width, and the shortest move
        * out of the padded footprint). Only the rows kept around the player exist (`traffic.parkedDistance`).
-       * Allocation-free, a hashed grid of 12 m cells.
-       * @param {number} x @param {number} z @param {number} [pad] @param {object|null} [out]
+       * Allocation-free, a hashed grid of 12 m cells. The same goes for whatever stands still in the traffic
+       * now, a car in a queue or at its line, a bus, a tram (`out.live` tells them from the parked ones): people
+       * walk round the bumper or wait until it moves on. `y`: the height of who asks (a queue on a bridge is in
+       * nobody's way below it). `vMax`: count those that creep up to this speed too, with a second's way ahead of them.
+       * @param {number} x @param {number} z @param {number} [pad] @param {object|null} [out] @param {number} [y] @param {number} [vMax]
        */
-      parkedAt(x, z, pad = 0, out = null) {
-        return !!parked && !s.lineup && parked.at(x, z, pad, out);
+      parkedAt(x, z, pad = 0, out = null, y = NaN, vMax) {
+        if (s.lineup) return false;
+        if (parked && parked.at(x, z, pad, out)) {
+          if (out) out.live = false;
+          return true;
+        }
+        return !!sim && sim.standingAt(x, z, pad, out, y, vMax);
       },
       /** The moving cars (empty without a street graph). */
       get cars() {
@@ -937,6 +1062,7 @@ export default {
       if (s.wasEnabled) {
         s.sound.stopAll();
         s.pools.dispose();
+        if (s.parked) s.parked.clearWeddings();
         s.wasEnabled = false;
       }
       return;
@@ -980,6 +1106,13 @@ export default {
       sim.transit = ctx.world.transit || null; // (its `vehicles`: the bodies of the buses and trams)
       const people = ctx.world.pedestrians;
       sim.walkers = people && people.crowd && people.crowd.key1 ? people.crowd : null;
+      // the wedding cars stand before the traffic of an arrival is laid out round them
+      if (s.parked) {
+        const hour = typeof env.time === 'number' ? env.time : 12;
+        s.parked.setDay(env.dayOfYear || 172);
+        s.parked.setHour(hour, cp.x, cp.z, sim.halts);
+        s.parked.setWeddings(sim.halts && weddingSeason(s.parked.dayOfYear, hour, _weather) >= 0, p.x, p.z, set.get('traffic.distance'), sim);
+      }
       sim.step(dt);
     }
 
@@ -987,8 +1120,6 @@ export default {
     const parked = s.parked;
     if (parked) {
       parked.density = set.get('traffic.parkedDensity');
-      parked.dayOfYear = env.dayOfYear || 172;
-      parked.setHour(typeof env.time === 'number' ? env.time : 12, cp.x, cp.z, set.get('traffic.service') !== false);
       parked.update(cp.x, cp.z, set.get('traffic.parkedDistance'));
     }
     cam.getWorldDirection(_dir);
@@ -1043,6 +1174,7 @@ export default {
     s.sound.stopAll();
     s.pools.dispose();
     if (s.sim) s.sim.dispose();
+    if (s.parked) s.parked.clearWeddings();
     for (const m of s.batch.meshes) if (m.parent) m.parent.remove(m);
     s.batch.dispose();
     const w = s.ctx.world;

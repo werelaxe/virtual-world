@@ -35,13 +35,14 @@ export const FLOOD_DEFAULT = Object.freeze({ color: '#FFE2B8', strength: 1 });
 
 /**
  * Soft cap of the floodlight's own luminance on a surface (display units, before the night exposure): `wash` for
- * the walls a model floods evenly, `spot` for what it aims a spot at (a weight above 1). A pale wall in the
- * floodlight reads about twice as bright as a pale pavement in the pool of a street lamp (lamps/light.js: about 1.7
- * x 0.4 / pi), warm and modelled, not white; dark stone and bronze stay under the cap and keep their contrast; the
- * gilded spire or the angel on its column still outshines the walls. [E], tuned on the night pictures
- * (life.md 10.2).
+ * the walls a model floods, `spot` for what it aims a spot at (a weight above 1). `FLOOD_GAIN` is the light itself
+ * (radiance per albedo at weight and strength 1). In photographs a pale floodlit wall reads 150-185 of 255, brightest
+ * near the lamps at its foot and falling off upwards, with the folds and reveals dark; so the light stays under the
+ * cap for all but the palest surfaces: a wall at the cap is one flat glow. The gilded spire or the angel on its column
+ * still outshines the walls. [E], tuned on night pictures beside photographs (life.md 10.2).
  */
-export const FLOOD_CAP = Object.freeze({ wash: 0.38, spot: 1.4 });
+export const FLOOD_CAP = Object.freeze({ wash: 0.62, spot: 1.4 });
+export const FLOOD_GAIN = Object.freeze({ wash: 0.75, spot: 1.1, figure: 0.58 });
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aCol;
@@ -212,11 +213,12 @@ vec3 lmCrystal(vec3 p, float f) {
 // Grain of a kind on the object-space position p; fp = size of a pixel in metres.
 float lmGrain(int k, vec3 p, float fp) {
   float fine = 1.0 - smoothstep(0.01, 0.05, fp);
+  float speck = 1.0 - smoothstep(0.005, 0.025, fp); // crystals of a centimetre: gone before they flicker
   float mid = 1.0 - smoothstep(0.08, 0.4, fp);
   float big = vwNoise3(p * 0.45) - 0.5;
   if (k == 0) return 1.0 + 0.10 * big + 0.05 * mid * (vwNoise3(p * 3.1) - 0.5);
-  if (k == 1) return 1.0 + 0.06 * big + 0.16 * fine * (vwHash13(lmCrystal(p, 70.0)) - 0.5);
-  if (k == 2) return 1.0 + 0.05 * big + 0.24 * fine * (vwHash13(lmCrystal(p, 55.0)) - 0.5);
+  if (k == 1) return 1.0 + 0.06 * big + 0.16 * speck * (vwHash13(lmCrystal(p, 125.0)) - 0.5);
+  if (k == 2) return 1.0 + 0.05 * big + 0.24 * speck * (vwHash13(lmCrystal(p, 100.0)) - 0.5);
   if (k == 3) return 1.0 + 0.10 * big + 0.14 * mid * (vwNoise3(p * 6.0) - 0.5) - 0.12 * fine * step(0.8, vwHash13(lmCrystal(p, 40.0)));
   if (k == 4) return 1.0 + 0.06 * big + 0.10 * mid * (abs(sin(p.x * 2.1 + p.y * 1.3 + 6.0 * vwNoise3(p * 0.8))) - 0.5);
   if (k == 5 || k == 6) return 1.0 + 0.12 * big;
@@ -269,7 +271,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     lmRough = mix(lmRough, 0.2, win);
     float seed = vwHash12(floor(vLmUv) + floor(vLmPos.xz * 0.01) * 17.0);
     float lit = step(seed, uLmWin * 0.55);
-    lmEmit += vec3(1.0, 0.72, 0.42) * 0.9 * win * mix(lit, uLmWin * 0.55, lmFarW);
+    lmEmit += vec3(1.0, 0.72, 0.42) * 0.36 * win * mix(lit, uLmWin * 0.55, lmFarW);
   } else if (lmPat > 0.5) {
     vec2 per = lmPeriod(lmPat, vLmMat.z);
     vec2 ratio = vec2(per.x > 0.0 ? lmFw.x / per.x : 0.0, per.y > 0.0 ? lmFw.y / per.y : 0.0);
@@ -313,7 +315,9 @@ const COLOR_FRAGMENT = /* glsl */ `
       float s = aux / 255.0;
       float lit = step(s, uLmWin);
       vec3 lamp = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.88, 0.7), fract(s * 7.31));
-      lmEmit += lamp * lit * (0.9 + 0.5 * fract(s * 3.7));
+      // a lit room is no lamp: photographs show panes of 120-190 of 255, uneven (ceiling, curtain, furniture)
+      float room = 0.8 + 0.4 * vwNoise3(vec3(vLmPos.xz * 0.9, vLmPos.y * 1.3) + s * 40.0);
+      lmEmit += lamp * lit * (0.2 + 0.24 * fract(s * 3.7)) * room;
     }
   } else if (lmK == 11) {
     // lantern glass glows with the street lamps
@@ -324,25 +328,46 @@ const COLOR_FRAGMENT = /* glsl */ `
     // that 2 (a figure on top of a column) outshines the washed walls even in dark bronze
     float fw = aux / 127.5;
     float spot = clamp(fw - 1.0, 0.0, 1.0);
-    float prof = mix(mix(1.0, 0.6, h), 1.0, spot);
+    // the lamps stand at the foot of the wall: most light low down, half of it under the cornice, in soft scallops of
+    // one lamp every 3.6 m that run into one another higher up
+    float wash = mix(1.25, 0.6, smoothstep(0.0, 1.0, h));
+    vec2 beat = 0.5 - 0.5 * cos(vLmPos.xz * 1.745);
+    float dip = mix(beat.y, beat.x, clamp(vLmON.z * vLmON.z / max(dot(vLmON.xz, vLmON.xz), 1e-6), 0.0, 1.0));
+    wash *= 1.0 - 0.34 * dip * (1.0 - smoothstep(0.05, 0.5, h)) * (1.0 - smoothstep(0.6, 1.8, lmFp));
+    float prof = mix(wash, 1.0, spot);
     fw += spot * 1.5;
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));
-    float fold = 1.0;
-    // sculpture (marble, bronze, patina, gilding) is modelled by the lamps standing round the model on the
-    // ground: light from outside the model's vertical axis and from below; walls stay evenly washed. Several
-    // statues in one model have an axis each (meta.flood.axes): then uv is the offset from it. A statue of granite is
-    // plain stone or polished granite with param 1: it keeps its grain and is modelled too
+    // from below: soffits and the undersides of cornices catch more; and the rows of lamps stand square to the fronts,
+    // so the flanks of a round column are dimmer than its face, or a colonnade reads as one flat sheet
+    face *= 1.0 + 0.3 * smoothstep(0.15, 0.9, -lmGN.y);
+    face *= 1.0 - 0.35 * clamp(2.0 * abs(vLmON.x * vLmON.z) / max(dot(vLmON, vLmON), 1e-6), 0.0, 1.0);
+    // the lamps do not reach into the folds; after the cap, which would even them out
+    float fold = mix(1.0, lmAo, 0.8);
+    float gain = mix(${FLOOD_GAIN.wash.toFixed(3)}, ${FLOOD_GAIN.spot.toFixed(3)}, spot);
+    vec3 lmFlA = lmAlbedo;
+    // sculpture (marble, bronze, patina, gilding) is modelled by three lamps on the ground round it, a strong one,
+    // one of half its light and a weak one, so that every side has light and shade (a ring of equal lamps made a
+    // statue one flat white shape). Several statues in one model have an axis each (meta.flood.axes): then uv is the
+    // offset from it, and each has its lamps turned another way. A statue of granite is plain stone or polished
+    // granite with param 1: it keeps its grain and is modelled too
     if (lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8 || ((lmK == 1 || lmK == 2) && vLmMat.y < 0.5 && vLmMat.z > 0.5)) {
-      vec2 rad = uLmFloodAxes > 0.5 && vLmMat.y < 0.5 ? vLmUv : vLmPos.xz;
-      float rl = length(rad);
-      vec2 out2 = rl > 0.05 ? rad / rl : vec2(0.0, 1.0);
-      vec3 toLamp = normalize(vec3(out2.x, -0.6, out2.y));
-      float lam = max(dot(vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12)), toLamp), 0.0);
-      face = mix(face, 0.25 + 1.0 * lam, 0.8);
-      // the lamps do not reach into the folds; after the cap, which would even them out
+      vec2 axis = uLmFloodAxes > 0.5 && vLmMat.y < 0.5 ? floor(vLmPos.xz - vLmUv + 0.5) : vec2(0.0);
+      float turn = 0.75 + (dot(axis, axis) > 0.0 ? 6.2832 * vwHash12(axis) : 0.0);
+      vec3 lmOn = vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12));
+      // a boulder or a granite pedestal stands on the ground among the lamps, a figure stands above them
+      vec2 lamp = lmK < 3 ? vec2(0.985, -0.17) : vec2(0.857, -0.515);
+      vec3 lam = max(vec3(
+        dot(lmOn, vec3(lamp.x * sin(turn), lamp.y, lamp.x * cos(turn))),
+        dot(lmOn, vec3(lamp.x * sin(turn + 2.2), lamp.y, lamp.x * cos(turn + 2.2))),
+        dot(lmOn, vec3(lamp.x * sin(turn - 2.0), lamp.y, lamp.x * cos(turn - 2.0)))), 0.0);
+      face = 0.1 + dot(lam, vec3(1.25, 0.7, 0.45));
       fold = mix(1.0, lmAo, 0.75);
+      gain = mix(${FLOOD_GAIN.figure.toFixed(3)} * (lmK == 4 ? 1.0 : 1.7), ${FLOOD_GAIN.spot.toFixed(3)}, spot);
+      // bronze is nearly black by its colour; at night it is drawn by the sheen where it faces a lamp: in photographs
+      // 0.14-0.28 of the lit stone under it, with bright edges
+      if (lmK == 5 || lmK == 6) lmFlA += vec3(0.105, 0.1, 0.088) * (0.12 + dot(lam * lam * lam, vec3(1.0, 0.7, 0.5)));
     }
-    vec3 lmFl = lmAlbedo * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * 1.6;
+    vec3 lmFl = lmFlA * uLmFloodCol * fw * prof * face * uLmFlood * (1.0 - 0.6 * snow) * gain;
     // the soft cap (FLOOD_CAP): a pale wall in the floodlight glows, it does not burn white at close range
     float lmFlL = dot(lmFl, vec3(0.2126, 0.7152, 0.0722));
     float lmFlCap = mix(${FLOOD_CAP.wash.toFixed(3)}, ${FLOOD_CAP.spot.toFixed(3)}, spot);
@@ -503,7 +528,9 @@ export class LandmarkMaterials {
     const night = env.night || 0;
     const lamps = Number.isFinite(env.lampsOn) ? env.lampsOn : 0;
     this.flood = Math.max(lamps, smooth(0.75, 0.95, night));
-    this.shared.uLmFlood.value = this.flood;
+    // in the dusk the sky still outshines the projectors (atmosphere.js `lampAdapt`), but a floodlit front shows
+    // sooner than the pools of the street lamps
+    this.shared.uLmFlood.value = this.flood * (Number.isFinite(env.lampAdapt) ? Math.sqrt(env.lampAdapt) : 1);
     const sys = this.ctx.engine && this.ctx.engine.systems;
     const lighting = sys && typeof sys.isReady === 'function' && sys.isReady('lighting');
     const wl = lighting ? (env.windowLight || 0) / 0.6 : smooth(0.4, 0.85, night) * 0.9;

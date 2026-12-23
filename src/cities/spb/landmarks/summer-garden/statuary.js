@@ -31,6 +31,7 @@
  * Local frame: the frame of `summer-garden.js` (same facing), shifted to the group's middle.
  */
 import { STATUE_INFO } from './statues.js';
+import { STATUES } from './plan.js';
 import { SPECS } from './specs.js';
 import { hipWrap, backFall, leafSkirt, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
 import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
@@ -42,8 +43,7 @@ import { drawSculpt, sculptFiles } from '../../../../world/landmark/sculpt.js';
 
 /** The anchor and facing of summer-garden.js (the frame the dossier's x, z are in). */
 const SG = { at: { e: 1031.27, n: 909.42 }, facing: 335.71, ground: 'curb' };
-/** The mapped positions (summer-garden.js frame): [x, z, kind ('s' statue, 'b' bust, 'g' group), female, yaw]. */
-export const STATUES = [[34.4,-234.3,'s',0,90],[40.6,-233.8,'s',1,-90],[33.1,-212.7,'b',0,90],[38.8,-212.1,'b',1,-90],[-68.3,-196.0,'s',0,90],[-54.7,-194.7,'b',1,0],[31.4,-193.5,'s',1,12],[36.8,-193.1,'s',1,-12],[-32.5,-192.5,'b',1,0],[-9.4,-190.9,'b',1,78],[26.0,-189.8,'b',1,78],[-69.2,-187.9,'s',0,90],[-55.8,-187.5,'b',0,180],[43.7,-186.8,'b',1,-78],[-33.1,-186.2,'b',0,180],[59.2,-185.1,'b',1,0],[-10.1,-184.6,'b',1,102],[76.2,-184.2,'s',1,78],[86.2,-183.2,'s',1,-78],[43.2,-181.3,'b',0,-102],[25.5,-180.9,'b',0,102],[58.8,-180.3,'b',1,180],[75.4,-178.7,'s',1,102],[85.5,-178.1,'s',1,-102],[30.4,-176.7,'s',1,168],[35.5,-176.3,'s',1,-168],[29.1,-162.4,'b',0,90],[34.4,-162.0,'b',1,-90],[74.2,-161.1,'b',1,90],[83.8,-160.5,'b',1,-90],[101.3,-154.5,'g',0,-90],[27.6,-147.4,'s',1,12],[33.1,-146.9,'s',1,-12],[72.0,-137.8,'s',1,78],[71.6,-132.7,'s',1,102],[26.1,-131.3,'s',1,168],[31.3,-130.8,'s',1,-168],[24.9,-118.4,'b',1,90],[30.3,-117.8,'b',1,-90],[97.8,-112.2,'g',0,-90],[69.3,-109.1,'b',1,90],[23.8,-104.8,'s',0,12],[29.1,-104.2,'s',1,-12],[14.2,-96.6,'s',1,78],[96.2,-96.5,'b',0,-5],[37.0,-94.1,'b',1,-78],[87.8,-93.5,'b',0,55],[103.6,-92.3,'b',0,-60],[67.7,-92.0,'s',1,78],[13.6,-91.5,'s',1,102],[36.8,-89.7,'b',1,-102],[67.7,-86.6,'s',0,102],[87.0,-83.4,'b',0,120],[102.7,-82.4,'b',0,-125],[21.8,-82.1,'s',1,168],[27.0,-81.8,'s',1,-168],[94.7,-79.3,'b',0,175],[20.5,-68.3,'b',0,90],[65.5,-67.9,'b',1,90],[26.1,-67.8,'b',0,-90],[93.6,-64.1,'g',0,-90],[18.9,-51.5,'s',1,12],[25.0,-51.0,'s',0,-12],[63.5,-45.9,'s',1,78],[30.1,-45.8,'b',1,-78],[12.2,-45.3,'b',1,78],[-23.3,-45.0,'b',1,60],[-18.0,-45.0,'b',1,-60],[-47.4,-44.9,'b',0,0],[-68.7,-44.5,'b',1,-78],[62.9,-40.7,'s',1,102],[30.3,-40.5,'b',0,-102],[12.3,-40.0,'b',0,102],[-47.4,-39.7,'b',0,180],[-18.7,-39.7,'b',0,-120],[-69.0,-39.6,'b',0,-102],[-23.6,-39.6,'b',0,120],[17.6,-34.0,'s',1,168],[23.4,-33.8,'s',0,-168],[90.8,-30.3,'b',0,-90],[71.9,-19.9,'s',0,0],[-28.1,-19.7,'s',1,12],[-20.4,-19.7,'s',1,-12],[-69.8,-19.5,'s',1,0],[-47.7,-19.4,'b',1,0],[42.4,-19.4,'b',0,0],[61.3,-19.4,'s',0,0],[-3.5,-19.2,'b',0,0],[14.8,-19.2,'s',1,12],[24.2,-19.2,'s',1,-12],[-96.3,-19.0,'g',0,0]];
+export { STATUES };
 const YAW = STATUES.map((s) => s[4]);
 
 /**
@@ -62,7 +62,8 @@ export const GROUPS = [
   { key: 'sincerity', name: 'Искренность', ids: [36] },
   { key: 'architecture', name: 'Архитектура', ids: [54] },
   { key: 'navigation', name: 'Мореплавание', ids: [55] },
-  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 37, 38] },
+  { key: 'justice', name: 'Правосудие', ids: [31] },
+  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 32, 37, 38] },
   { key: 'd', name: 'Главная аллея, южный конец', ids: [0, 1, 2, 3] },
   { key: 'e', name: 'Философы и «Похищение сабинянки»', ids: [39, 44, 46, 47, 52, 53, 56, 60] },
   { key: 'f', name: 'Аллея у Лебяжьей канавки, север', ids: [63, 70, 79, 80, 86] },
@@ -103,9 +104,13 @@ export function mats(k) {
     carved: k.mat(K.marble, '#DEDBD4'),
     granite: k.mat(K.polished, '#9C847C'),
     graniteDark: k.mat(K.polished, '#7A6460'),
+    graniteBrown: k.mat(K.stone, '#6E4E46'),
     granitePink: k.mat(K.polished, '#9A7A70'),
     graniteGrey: k.mat(K.polished, '#8E8B87'),
     iron: k.mat(K.iron, '#2A2C2B'),
+    leaf: ['#4A6B34', '#5D8040', '#3A562C'].map((c) => k.mat(K.flat, c)),
+    petal: k.mat(K.flat, '#D9628F'),
+    blade: ['#4B2A2C', '#5A3A30'].map((c) => k.mat(K.flat, c)),
     case: k.mat(K.wood, '#BDBEB8', { pattern: k.PATTERN.planks, param: 13 }),
     caseLid: k.mat(K.wood, '#7E807C', { pattern: k.PATTERN.planks, param: 15 }),
   };
@@ -225,12 +230,6 @@ function pedestal(g, m, type, h, o = {}) {
     g.box({ w: 1.7, d: 1.15, h: 0.25 });
     g.box({ w: 1.45, d: 0.95, h: h - 0.45, y: 0.25 });
     g.box({ w: 1.6, d: 1.08, h: 0.2, y: h - 0.2 });
-    return h;
-  }
-  if (type === 'vase') {
-    g.mat(m.granite).flood(0.5);
-    if (g.far) g.box({ w: 0.6, d: 0.6, h });
-    else sq(g, [[0.36, 0], [0.36, 0.1], [0.3, 0.16], [0.28, h - 0.12], [0.33, h - 0.05], [0.33, h], [0, h]]);
     return h;
   }
   // a square die: white marble (die) or polished granite (granite)
@@ -438,13 +437,103 @@ function bustOf(g, m, s, i) {
   g.pop();
 }
 
-/** A cast-iron vase of Rossi's design on its pedestal (the pair at the door of the Coffee House). */
-function vaseOf(g, m, s) {
-  const top = pedestal(g, m, 'vase', s.ped[1]);
-  g.mat(m.iron).flood(0.4);
-  g.push().at(0, top, 0);
-  g.vase({ h: 0.95, type: 'urn', handles: true });
+/**
+ * A cast-iron vase of Rossi's design, one of the pair at the door of the Coffee House [S: photograph]: on a low broad
+ * block of dark granite a stepped foot, three bowed legs and a baluster between them, a wide gadrooned bowl. From May to
+ * October it is planted: greenery that hangs over the rim, pink flowers, a dracaena standing up in the middle.
+ */
+function vaseOf(g, m, s, env) {
+  g.mat(m.graniteBrown).flood(0.4);
+  g.box({ w: 0.92, d: 0.92, h: VASE_BLOCK });
+  g.push().at(0, VASE_BLOCK, 0);
+  g.mat(m.iron);
+  const planted = !env || !Number.isFinite(env.dayOfYear) || (env.dayOfYear >= PLANTED[0] && env.dayOfYear < PLANTED[1]);
+  if (g.far) {
+    g.lathe({ profile: [[0.32, 0], [0.12, 0.6], [0.46, 1.4], [0.001, 1.5]], sides: 5 });
+    if (planted) g.mat(m.leaf[0]).lathe({ profile: [[0.4, 1.3], [0.55, 1.5], [0.001, 1.9]], sides: 5 });
+    g.pop();
+    return;
+  }
+  sq(g, [[0.33, 0], [0.33, 0.07], [0.27, 0.1], [0.235, 0.2], [0.265, 0.24], [0.265, 0.3], [0.21, 0.34], [0, 0.34]]);
+  g.lathe({ profile: [[0.1, 0.33], [0.06, 0.4], [0.055, 0.5], [0.1, 0.6], [0.085, 0.72], [0.05, 0.86], [0.075, 0.9], [0.05, 0.95], [0.09, 1.04], [0.16, 1.1]], segments: g.seg(14, 7) });
+  g.lathe({ profile: [[0.05, 1.05], [0.2, 1.07], [0.33, 1.15], [0.405, 1.27], [0.415, 1.33]], segments: g.seg(72, 10), ...(g.near ? { lobes: 18, lobeDepth: 0.035 } : {}) });
+  g.lathe({ profile: [[0.4, 1.32], [0.425, 1.35], [0.41, 1.38], [0.43, 1.43], [0.475, 1.47], [0.475, 1.51], [0.41, 1.51], [0.4, 1.45], [0.001, 1.45]], segments: g.seg(28, 10), crease: 40 });
+  for (let i = 0; i < 3; i++) {
+    // a leg: a paw, a shank bowed outwards, a scroll and a mask under the bowl
+    g.push().rotY(60 + i * 120);
+    g.tube({ path: [[0, 0.36, 0.19], [0, 0.46, 0.17], [0, 0.66, 0.19], [0, 0.88, 0.26], [0, 1.08, 0.33], [0, 1.2, 0.41]], radii: [0.036, 0.034, 0.036, 0.046, 0.052, 0.03], segments: g.seg(8, 4) });
+    if (g.near) {
+      g.ball({ y: 0.37, z: 0.215, rx: 0.05, ry: 0.038, rz: 0.066, segments: 10, rings: 6 });
+      for (const x of [-0.028, 0, 0.028]) g.ball({ x, y: 0.36, z: 0.27, r: 0.02, segments: 6, rings: 4 });
+      g.ball({ y: 1.05, z: 0.36, rx: 0.055, ry: 0.07, rz: 0.05, segments: 12, rings: 8 });
+      g.ball({ y: 1.045, z: 0.41, rx: 0.014, ry: 0.024, rz: 0.018, segments: 6, rings: 4 });
+      for (const x of [-1, 1]) g.tube({ path: [[x * 0.05, 1.08, 0.34], [x * 0.085, 1.05, 0.33], [x * 0.09, 0.99, 0.32], [x * 0.06, 0.96, 0.31]], r: 0.016, segments: 5 });
+    }
+    g.pop();
+  }
+  if (planted) plants(g, m, s);
   g.pop();
+}
+const VASE_BLOCK = 0.42;
+/** The days on which the vases are planted and emptied [E]. */
+const PLANTED = [135, 288];
+
+/** What grows in a vase at the door of the Coffee House; the rim of the bowl is at y = 1.5, 0.45 m from the axis. */
+function plants(g, m) {
+  let h = 90713;
+  const rnd = () => {
+    h = (Math.imul(h, 1103515245) + 12345) & 0x7fffffff;
+    return h / 0x7fffffff;
+  };
+  g.mat(m.leaf[2]);
+  g.lathe({ profile: [[0.43, 1.46], [0.45, 1.54], [0.3, 1.64], [0.001, 1.68]], segments: g.seg(12, 7) });
+  const leaf = (x, y, z, a, tip, l, w) => {
+    // a pointed oval folded along its rib, its tip `tip` below or above the stalk
+    const dx = Math.sin(a), dz = Math.cos(a), A = [x, y, z], B = [x + dx * l, y + tip, z + dz * l];
+    const L = [x + dx * l * 0.42 + dz * w, y + tip * 0.3 + 0.014, z + dz * l * 0.42 - dx * w], R = [x + dx * l * 0.42 - dz * w, y + tip * 0.3 + 0.014, z + dz * l * 0.42 + dx * w];
+    g.face([A, B, L]).face([A, L, B]).face([A, R, B]).face([A, B, R]);
+  };
+  const n = g.near ? 460 : 40, big = g.near ? 1 : 2.4;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, a = i * 2.39996 + rnd() * 0.4, r = 0.08 + 0.44 * Math.sqrt(t) + 0.05 * rnd(), y = 1.74 - 0.9 * Math.max(0, r - 0.2) ** 2 - 0.13 * t + 0.09 * (rnd() - 0.4);
+    g.mat(m.leaf[i % 3]);
+    leaf(Math.sin(a) * r, y, Math.cos(a) * r, a + (rnd() - 0.5) * 1.6, -0.06 + 0.07 * rnd(), (0.095 + 0.04 * rnd()) * big, (0.036 + 0.014 * rnd()) * big);
+  }
+  // shoots hanging over the rim, longest at one side
+  const shoots = g.near ? 26 : 8;
+  for (let i = 0; i < shoots; i++) {
+    const a = (i / shoots) * 2 * Math.PI + rnd() * 0.2, len = 0.16 + 0.42 * Math.max(0, Math.cos(a - 1.1)) ** 1.5 + 0.16 * rnd(), k = g.near ? Math.ceil(len / 0.035) : 2;
+    for (let j = 0; j < k; j++) {
+      const t = (j + 1) / k, r = 0.53 + 0.06 * Math.sin(t * 2.4) + 0.02 * rnd(), y = 1.6 - len * t - 0.02 * rnd();
+      g.mat(m.leaf[(i + j) % 3]);
+      leaf(Math.sin(a) * r, y, Math.cos(a) * r, a + (j % 2 ? 1 : -1) * (0.7 + 0.5 * rnd()), -0.06, (0.075 + 0.025 * rnd()) * big, (0.028 + 0.01 * rnd()) * big);
+    }
+  }
+  if (g.near) {
+    g.mat(m.petal);
+    for (let i = 0; i < 17; i++) {
+      const a = i * 2.39996 + 0.5, r = 0.3 + 0.3 * rnd(), y = 1.79 - 1.5 * Math.max(0, r - 0.2) ** 2 + 0.03 * rnd();
+      g.push().at(Math.sin(a) * r, y, Math.cos(a) * r).rotY((a * 180) / Math.PI).rotX(35 + 50 * rnd());
+      g.lathe({ profile: [[0.044, 0.008], [0.03, 0.02], [0.001, 0.004]], segments: 15, lobes: 5, lobeDepth: 0.22 });
+      g.pop();
+    }
+  }
+  // the dracaena: long narrow blades, the inner ones upright
+  const blades = g.near ? 34 : 9;
+  for (let i = 0; i < blades; i++) {
+    const t = i / blades, a = i * 2.39996, lean = 0.05 + 0.95 * t ** 1.2, L = 0.72 - 0.14 * t + 0.1 * rnd(), w = g.near ? 0.013 : 0.026, k = g.near ? 4 : 2, dx = Math.sin(a), dz = Math.cos(a);
+    g.mat(m.blade[i % 2]);
+    let x = 0.02, y = 1.68, q = [[dz * w * 0.6 + dx * x, y, -dx * w * 0.6 + dz * x], [-dz * w * 0.6 + dx * x, y, dx * w * 0.6 + dz * x]];
+    for (let j = 1; j <= k; j++) {
+      const b = lean * (0.55 + 0.75 * (j / k)), v = j === k ? 0.001 : w * (1 - 0.5 * (j / k));
+      x += (Math.sin(b) * L) / k;
+      y += (Math.cos(b) * L) / k;
+      const p = [[dz * v + dx * x, y, -dx * v + dz * x], [-dz * v + dx * x, y, dx * v + dz * x]];
+      g.quad(q[0], q[1], p[1], p[0]);
+      g.quad(q[1], q[0], p[0], p[1]);
+      q = p;
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------------------------- groups */
@@ -597,7 +686,7 @@ const CARVED_CASE = 0.95;
 /** Plan of the case of a position: round the foot of its pedestal and the arms of the figure [E]. */
 function caseOf(s, i) {
   if (s.k === 'b') return [0.86, 0.86];
-  if (s.k === 'v') return [0.96, 0.96];
+  if (s.k === 'v') return [1.06, 1.06];
   if (s.k === 'g') return s.ped && s.ped[0] === 'drum' ? [1.42, 1.42] : [1.6, 1.2];
   const [w, d] = footprintOf(i);
   return s.ped[0] === 'carved' ? [CARVED_CASE, CARVED_CASE] : [Math.max(1.0, Math.min(1.42, w)) + 0.12, Math.max(1.0, Math.min(1.42, d)) + 0.12];
@@ -606,7 +695,7 @@ function caseOf(s, i) {
 /** Height of the case of a position. */
 function caseHeight(s) {
   if (s.k === 'b') return (s.ped === 'pillar' ? 1.6 : s.ped === 'granite' ? 1.4 : 1.0) + 0.3 + s.h + 0.1;
-  if (s.k === 'v') return s.ped[1] + 1.1;
+  if (s.k === 'v') return VASE_BLOCK + 1.7;
   return s.ped[1] + (s.k === 'g' ? 2.1 : s.h) + 0.14;
 }
 
@@ -645,7 +734,7 @@ function position(g, m, i, winter, env, far) {
   if (!s) return;
   if (winter) return winterCase(g, m, s, i);
   if (s.k === 'b') bustOf(g, m, s, i);
-  else if (s.k === 'v') vaseOf(g, m, s);
+  else if (s.k === 'v') vaseOf(g, m, s, env);
   else if (s.k === 'g') group(g, m, s, i);
   else statue(g, m, s, i, env, s.sculpt && far ? far[s.sculpt] : undefined);
 }
@@ -660,7 +749,7 @@ const SCULPT_RANGE = { nearTo: 11, midTo: 45 };
 function footprintOf(i) {
   const s = SPECS[i] || {};
   if (s.k === 'b') return [0.66, 0.66];
-  if (s.k === 'v') return [0.75, 0.75];
+  if (s.k === 'v') return [0.92, 0.92];
   if (s.k === 'g') return [1.5, 1.1];
   if (s.ped && s.ped[0] === 'carved') return [CARVED_CASE, CARVED_CASE];
   return s.ped && s.ped[0] === 'drum' ? [1.3, 1.3] : [1.1, 1.1];
@@ -707,8 +796,9 @@ export function statueModel(key, far) {
       const [w, d] = footprintOf(i);
       return { kind: 'statue', x: r.x - cx, z: r.z - cz, yaw: YAW[i], w, d };
     }),
-    // the plank cases go on and come off on these days (rebuilt by the landmark system when the day crosses one)
-    seasons: [WINTER.uncoverTo + 1, WINTER.coverFrom],
+    // the plank cases go on and come off on these days, the vases are planted and emptied on theirs (rebuilt by the
+    // landmark system when the day crosses one)
+    seasons: [WINTER.uncoverTo + 1, ...(grp.ids.some((i) => SPECS[i].k === 'v') ? PLANTED : []), WINTER.coverFrom],
     // `pool`: what the same lamps leave on the grass and the hedge round each pedestal (landmark/pools.js)
     flood: { color: '#FFE6C4', strength: 0.9, axes: true, pool: { radius: 3, intensity: 5 } },
     studio: { detail: sculpted.length ? [0, 2.35, 0, 1.32, YAW[grp.ids[0]], 0] : [recs[0].x - cx, 2.2, recs[0].z - cz, 5, 30, 8] },
@@ -738,7 +828,7 @@ export function statueModel(key, far) {
         const s = SPECS[i] || {};
         const x = r.x - cx, z = r.z - cz;
         if (s.k === 'b') c.box({ x, z, w: 0.66, d: 0.66, y0: 0, y1: (s.ped === 'pillar' ? 1.9 : s.ped === 'granite' ? 1.7 : 1.3) + (s.h || 0.7) });
-        else if (s.k === 'v') c.box({ x, z, w: 0.75, d: 0.75, y0: 0, y1: 1.9 });
+        else if (s.k === 'v') c.box({ x, z, w: 0.92, d: 0.92, y0: 0, y1: 2 });
         else if (s.k === 'g') c.box({ x, z, w: 1.5, d: 1.1, deg: YAW[i], y0: 0, y1: (s.ped ? s.ped[1] : 0.6) + 2.0 });
         else {
           const carved = s.ped && s.ped[0] === 'carved', w = carved ? 0.7 : 1;

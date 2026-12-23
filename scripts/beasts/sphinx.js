@@ -389,14 +389,14 @@ export function pharaohDress(C, S, H) {
   C.chain([p(0, 0.885, 0.25), p(0, 0.538, 0.25)], [[0, edge(0.885) * u, 0.05 * u, 0.034 * u], [1, edge(0.538) * u, 0.05 * u, 0.034 * u]], { x: back, n: 1, k: 0.004 * u, cap: 0.05 });
   // the cloth behind it, gathered to the queue
   C.chain([p(0, 0.89, 0.245), p(0, 0.81, 0.215), p(0, 0.68, 0.2), p(0, 0.56, 0.17), p(0, 0.47, 0.1)], [[0, 0.136 * u, 0.105 * u, 0.09 * u], [1, 0.152 * u, 0.125 * u, 0.07 * u], [2, 0.158 * u, 0.115 * u, 0.06 * u], [3, 0.14 * u, 0.085 * u, 0.06 * u], [4, 0.09 * u, 0.05 * u, 0.05 * u]], { x: back, n: 6, k: 0.02 * u, cap: 0.2 });
-  // the pleats: fine furrows straight across the sheet, in front and behind
+  // the pleats: weathered to a breath of fine furrows straight across the sheet, in front and behind
   const rows = 24;
   for (let i = 0; i < rows; i++) {
     const y = mix(0.862, 0.552, i / (rows - 1)), w = edge(y);
     for (const s of [-1, 1]) {
       const front = [0.52, 0.68, 0.84, 0.97].map((q) => p(s * w * q, y, 0.25 + 0.034 * Math.sqrt(1 - q * q)));
       const behind = [0.3, 0.55, 0.8, 0.97].map((q) => p(s * w * q, y, 0.25 - 0.05 * Math.sqrt(1 - q * q) - 0.09 * Math.max(0, 0.75 - q)));
-      for (const line of [front, behind]) C.crease(line, [0.02 * u, 0.0044 * u, 0.02 * u], -0.0026 * u);
+      for (const line of [front, behind]) C.crease(line, [0.02 * u, 0.005 * u, 0.02 * u], -0.0008 * u);
     }
   }
   C.table = null;
@@ -429,7 +429,7 @@ export function pharaohDress(C, S, H) {
     const a = (62 + i * 5.2) * DEG, b = (74 + i * 2.6) * DEG;
     temple.push([[a, 0.884, 0.152], [mix(a, b, 0.45), 0.85, 0.16], [b, 0.8, 0.165]].map(([t, y, w]) => C.onto(p(s * w * Math.sin(t), y, 0.278 + Math.cos(t) * 0.2), u).p));
   }
-  for (const l of temple) C.crease(l, [0.012 * u, 0.02 * u, 0.0042 * u], -0.0022 * u);
+  for (const l of temple) C.crease(l, [0.012 * u, 0.02 * u, 0.0042 * u], -0.001 * u);
   // the uraeus: the coil to either side, the raised body, flat and broad with its hood (the head is broken off)
   C.table = null;
   const cap = (x, y) => p(x, y, 0.29 + 0.196 * Math.sqrt(Math.max(0.05, 1 - (x / 0.15) ** 2 - ((y - 0.812) / 0.16) ** 2)));
@@ -450,14 +450,16 @@ export function pharaohDress(C, S, H) {
   C.chain([p(0, 0.597, 0.432), p(0, 0.56, 0.413), p(0, 0.515, 0.385), p(0, 0.455, 0.362), p(0, 0.39, 0.358), p(0, 0.33, 0.37), p(0, 0.27, 0.39)],
     [[0, 0.034 * u, 0.028 * u, 0.03 * u], [1, 0.036 * u, 0.033 * u, 0.03 * u], [2, 0.03 * u, 0.045 * u, 0.03 * u], [3, 0.0265 * u, 0.052 * u, 0.03 * u], [4, 0.0265 * u, 0.05 * u, 0.03 * u], [5, 0.027 * u, 0.041 * u, 0.03 * u], [6, 0.027 * u, 0.026 * u, 0.03 * u]],
     { x: back, k: 0.006 * u, n: 8, cap: 0.3, disp: rough });
-  // the red crown: a drum that widens upwards to a plain edge; the white one stands inside it, a tall cone with its knob
+  // the double crown, `t` its height over the brow, on the photographs half as high again as the head and its rim wider than
+  // the head with the cloth. The red crown: a drum that widens upwards to a plain edge; the white one stands inside it, a tall cone with its knob
   // that leans back, and behind it the stub of the red crown's tall back
-  C.chain([p(0, 0.9, 0.288), p(0, 1.03, 0.289), p(0, 1.14, 0.29)], [[0, 0.148 * u, 0.15 * u], [1, 0.161 * u, 0.163 * u], [2, 0.182 * u, 0.184 * u]], { x: back, n: 1, smoothPts: false, cap: 0.03, k: 0.003 * u });
-  C.crease(Array.from({ length: 33 }, (_, i) => p(0.164 * Math.sin((i / 32) * TAU), 1.03, 0.289 + 0.166 * Math.cos((i / 32) * TAU))), [0.018 * u, 0.0065 * u, 0.018 * u], -0.004 * u);
-  C.chain([p(0, 1.12, 0.287), p(0, 1.18, 0.285), p(0, 1.248, 0.273), p(0, 1.313, 0.255), p(0, 1.362, 0.235), p(0, 1.4, 0.22), p(0, 1.435, 0.21), p(0, 1.468, 0.205)], [[0, 0.14 * u], [1, 0.13 * u], [2, 0.108 * u], [3, 0.079 * u], [4, 0.053 * u], [5, 0.039 * u], [6, 0.038 * u], [7, 0.03 * u]], { x: back, n: 6, cap: 0.6, k: 0.003 * u });
+  const t = (y) => 0.9 + (y - 0.9) * 1.13;
+  C.chain([p(0, 0.9, 0.288), p(0, t(1.03), 0.289), p(0, t(1.14), 0.29)], [[0, 0.152 * u, 0.153 * u], [1, 0.169 * u, 0.17 * u], [2, 0.204 * u, 0.204 * u]], { x: back, n: 1, smoothPts: false, cap: 0.03, k: 0.003 * u });
+  C.crease(Array.from({ length: 33 }, (_, i) => p(0.172 * Math.sin((i / 32) * TAU), t(1.03), 0.289 + 0.173 * Math.cos((i / 32) * TAU))), [0.018 * u, 0.0065 * u, 0.018 * u], -0.004 * u);
+  C.chain([p(0, t(1.12), 0.287), p(0, t(1.18), 0.285), p(0, t(1.248), 0.273), p(0, t(1.313), 0.255), p(0, t(1.362), 0.235), p(0, t(1.4), 0.22), p(0, t(1.435), 0.21), p(0, t(1.468), 0.205)], [[0, 0.158 * u], [1, 0.146 * u], [2, 0.122 * u], [3, 0.09 * u], [4, 0.06 * u], [5, 0.043 * u], [6, 0.042 * u], [7, 0.034 * u]], { x: back, n: 6, cap: 0.6, k: 0.003 * u });
   // behind the cone what is left of the back of the red crown
-  C.box(p(0, 1.24, 0.186), [0.036 * u, 0.125 * u, 0.042 * u], { k: 0.008 * u, round: 0.008 * u });
-  C.box(p(0, 1.4, 0.158), [0.031 * u, 0.062 * u, 0.017 * u], { k: 0.004 * u, round: 0.007 * u });
+  C.box(p(0, t(1.24), 0.176), [0.038 * u, 0.14 * u, 0.044 * u], { k: 0.008 * u, round: 0.008 * u });
+  C.box(p(0, t(1.4), 0.15), [0.033 * u, 0.07 * u, 0.018 * u], { k: 0.004 * u, round: 0.007 * u });
   // the lines the carver cut round the shoulder and the ribs
   C.table = null;
   const cuts = [];

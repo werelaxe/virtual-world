@@ -909,6 +909,14 @@ export class CarriageSim {
       const rl = rightLane(g, cur.de);
       if (cur.lane !== rl) cur.changeLane(rl, 30);
     }
+    // round cars that stand in the kerb lane (a wedding, a van with its hazard lights on), and back beyond them
+    if (c.occ >= 0 && !cur.onConn && cur.shift === 0 && c.arriveS < 0 && c.pull0 === 0) {
+      const rl = rightLane(g, cur.de);
+      const held = rl > 0 && this.occ.leader(cur.de, rl, cur.s - c.t.length, c.occ, _info) && _info.gap < c.t.length + 22 && this.occ.halt[_info.id] === 2;
+      const to = held ? rl - 1 : rl;
+      const room = held ? _info.gap - c.t.length : 20;
+      if (to !== cur.lane && room > 2 && !(this.occ.leader(cur.de, to, cur.s - c.t.length - 14, c.occ, _info) && _info.gap < c.t.length + 18)) cur.changeLane(to, Math.max(5, Math.min(9, room)));
+    }
     // pull out from the kerb, pull in to it
     if (c.pull0 !== 0) {
       c.pullD += ds;

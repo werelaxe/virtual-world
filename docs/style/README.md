@@ -294,7 +294,7 @@ only.
 | bronze | dark `#3B3A33`; green patina `#4F6F62` | statues | `landmarks.md` §1.3 |
 | `trim.white` (`D1`) | `#f1eee6` | relief on generated facades | `architecture.md` §5.2 |
 | red brick | `#9b4b3a`, old `#7e3f33`, mortar `#b8b2a4` | brick style, factories, firewalls | `architecture.md` §5.5 |
-| asphalt | roadway `#4A4C50`, fresh `#34363A`, pavement `#45474A` | | `street.md` §9.1, §12 |
+| asphalt | roadway `#626365`, fresh `#46474A`, pavement `#5D5E5F` | | `street.md` §9.1, §12 |
 | granite slab pavement / old flags | `#9A9792` / `#9A968C` | parade streets / canal footways | `street.md` §9.5, §12 |
 | road markings | white `#E6E4DA`, yellow `#E9B000` | | `street.md` §9.2 |
 | gas pipe yellow | `#D9B300` | yard walls | `street.md` §5.4 |

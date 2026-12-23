@@ -1,0 +1,32 @@
+{
+  "name": "trinity-eagle",
+  "title": "Орёл обелиска Троицкого моста",
+  "source": "scripts/beasts/eagles.js (node scripts/beasts/eagles-bake.mjs trinity-eagle)",
+  "height": 1.681,
+  "floor": 3,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.312,
+        0.864,
+        -0.144,
+        0.312,
+        1.224,
+        0.312
+      ],
+      "tris": {
+        "near": 5440,
+        "lite": 1960,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 34000,
+    "lite": 14000,
+    "mid": 1600,
+    "far": 200
+  }
+}

@@ -3,16 +3,17 @@
  * granite, brought from Girin (Jilin) in Manchuria and set up in 1907; ≈ 4.5 m with the pedestals [K]. They flank the
  * wide granite stair down to the Neva in front of Peter's cabin and look at the river.
  *
- * The beasts are carved offline (scripts/beasts/guardian.js after photographs, landmark/sculpt.js): the wide mask with
- * bulging eyes under cloud-shaped brows, leaf ears, the open mouth with a tongue, the mane in rows of snail curls, a
- * collar with a bell and tassels, scales and flames on the haunches, the flame-shaped tail that hangs over the back
- * edge of the slab. The male rests his right forepaw on a ball with a ribbon, the female her left on a cub. Without
- * the baked files the squat lion of the beast kit stands in.
+ * The beasts are carved offline (scripts/beasts/shi-tsza.js after photographs of both sides, landmark/sculpt.js): an
+ * upright, narrow, hunched body 1.35 times as high as its slab is long, the forelegs like columns, the head a third of
+ * the height; ears like flat leaves laid over the skull, the mouth a smooth dark cave with one tongue and no teeth, three
+ * rows of flat whorls for a mane, a collar with a bell and two purses, scales, a notched rim and flames in low relief, the
+ * flame of the tail against the back, running down over the edge of the slab. The male rests his right forepaw on a ball
+ * with a ribbon, the female her left on a cub. Without the baked files the squat lion of the beast kit stands in.
  *
  * The pedestal, from the pavement up (photographs; heights and plan measured on them against the lion [E]): two blocks
  * of grey granite with bevelled tops, the upper one with the inscription on the side towards the stair, a step of
  * red granite with a sloping top, and the Chinese plinth that came with the lions: leaves of lotus, a waist with
- * sunk panels, leaves again, a rope edge, a slab with vines (`kit/beast/plinth.js` `xumizuo`).
+ * sunk panels and the characters 大清光緒三十 in them (right to left; read on one long side, given to both [E]), leaves again, a rope edge, a slab with vines (`kit/beast/plinth.js` `xumizuo`).
  *
  * Real data: the two OSM `artwork` nodes «Ши-Цза» (planar 861.72, 1504.43 and 880.86, 1513.23: 21.1 m apart)
  * and the embankment's retaining wall, which runs at azimuth 65.5° with the river to the south-south-east.
@@ -43,10 +44,10 @@ const BLOCKS = [
 ];
 const B_TOP = BLOCKS.reduce((s, b) => s + b.h, 0);
 /** The Chinese plinth: the slab under the lion and what stands under the slab. */
-const P = { w: 0.76, d: 1.2, slab: 0.26, h: 0.62 };
+const P = { w: 0.735, d: 1.16, slab: 0.25, h: 0.6, signs: ['十三', '緒光', '清大'] };
 const P_TOP = B_TOP + P.h + P.slab;
-/** Height of a lion to the top of its head (with P_TOP = 3.0: 4.55 m in all). */
-const H = 1.55;
+/** Height of a lion to the top of its head (with P_TOP = 2.97: 4.58 m in all). */
+const H = 1.61;
 const INSCRIPTION = 'ШИ-ЦЗА\nИЗЪ ГОРОДА ГИРИНА ВЪ МАНЧ-\nЖУРIИ ПЕРЕВЕЗЕНА ВЪ САНКТЪ-\nПЕТЕРБУРГЪ ВЪ 1907 ГОДУ.';
 const GIFT = 'ДАРЪ ГЕНЕРАЛА ОТЪ ИНФАНТЕРIИ\nНИКОЛАЯ ИВАНОВИЧА ГРОДЕКОВА';
 

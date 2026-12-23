@@ -77,7 +77,8 @@ const mat3 VW_SRGB_TO_REC2020 = mat3(
 );
 
 // Khronos PBR Neutral with an adjustable black offset ('toe'; 0.04 is the published curve). The stock toe
-// crushes everything under 0.08 quadratically, which turns a lamp-lit street into black: the night uses less.
+// crushes everything under 0.08 quadratically, which turns asphalt in the shade and a lamp-lit street into
+// black: see NEUTRAL_TOE in sky/patches.js.
 // The published curve subtracts the offset from every channel, which multiplies the hue of dark colours
 // (slightly cool asphalt in the shade turns navy, a pale ochre wall in the shade turns yolk, s 0.42 -> 0.6):
 // up to the mid tones the offset is taken in proportion to each channel instead. Greys and bright colours
@@ -161,10 +162,11 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
 ${bloom ? `	c += vwClean( texture2D( bloomMap, uv ).rgb, ${HALF_MAX} ) * bloomIntensity;
 ` : ''}	c *= exposure;
 
-	// Night vision, before the curve: dim light loses its colour and turns bluish; lit things keep theirs.
+	// Night vision, before the curve: only what no lamp reaches loses its colour and turns bluish. Paving under
+	// warm lamps (0.03-0.2 here) keeps the colour of its light, as in photographs.
 	if ( night > 0.001 ) {
 		float l = gradeLuma( c );
-		float scot = night * ( 1.0 - smoothstep( 0.015, 0.22, l ) );
+		float scot = night * ( 1.0 - smoothstep( 0.004, 0.045, l ) );
 		c = mix( c, vec3( l ) * vec3( 0.86, 0.96, 1.16 ), scot * 0.55 );
 	}
 
@@ -256,7 +258,7 @@ export class FinalEffect extends Effect {
         ['grade', new Uniform(1)],
         ['night', new Uniform(0)],
         ['vignette', new Uniform(0.12)],
-        ['toe', new Uniform(0.04)],
+        ['toe', new Uniform(0.01)],
         // Offsets in display space, at full grade: cool shade, warm light.
         ['shadowTint', new Uniform(new Vector3(-0.006, 0.0, 0.012))],
         ['highlightTint', new Uniform(new Vector3(0.010, 0.004, -0.008))],

@@ -36,6 +36,7 @@ export const meta = {
     { r: 17, props: ['lamp'] },                              // props: true (all) or a list of prop kinds
     { x: 0, z: -16, r: 9, props: false, walls: true },       // walls: the neighbour's blind party walls become fronts (§6)
   ],
+  basin: [[[-14, -2], [14, -2], [14, 12], [-14, 12]]],      // optional: water where the map has land (basin.js, §11.4)
   flood: { color: '#FFF1DC', strength: 1.15 },              // optional night floodlight (life.md §10.2)
   studio: { detail: [0, 42.6, 0, 9, 28, 4] },               // optional close-up: target x, y, z, distance, az, el
 };
@@ -379,13 +380,13 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   `{ crown, head, top, chest, u }`. Without `style` it is the pharaoh of the University Embankment.
 - `griffin({ h | total, wingMat, wing, splay, sweep, wingWide, wingLong, ...lion options })` → the lion's key
   points and `wingTips`.
-- `eagle({ h, heads: 1 | 2 | 3, crown, spread, raise, on: 'globe' | 'wreath', relief, regalia, look, detail })` →
+- `eagle({ h, heads: 1 | 2 | 3, crown, spread, raise, wings: 'half', sweep, on: 'globe' | 'wreath', relief, regalia, look, detail })` →
   `{ top, head, span, tips }`.
 - Levels and budget, triangles near / mid / far. Lion `'low'` 1 900–2 200, `'medium'` (the default from 0.6 m)
   6 700–7 000, `'high'` 27 000–27 600 near (with curls 3 100, 10 500 and 20 600); 1 000–1 200 mid and 48 far
   whatever the detail. Pharaoh sphinx 2 600, 7 100 and 15 800 near, 1 650 mid, 60 far; the Empire sphinx the same
   within 200. Winged lion 2 500, 8 500 and 18 800 near, 1 090 mid, 72 far. Imperial eagle with crowns `'tiny'`
-  (the default under 0.45 m) 218, `'low'` 1 000, `'medium'` 2 800, `'high'` 4 700 near, 218 mid, a box far.
+  (the default under 0.45 m) 218, `'low'` 1 050, `'medium'` (the default from 1.4 m) 2 900, `'high'` 4 800 near, 218 mid, a box far.
   `'high'` only where a walker comes within a few metres (a bridge pedestal, a pier); `'medium'` on a gate or a
   porch; a beast on a roof or an obelisk takes the default. The mid level does not depend on `detail`: every
   model within two kilometres is drawn at it, so it is kept the same and cheap.
@@ -412,7 +413,7 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
 - **The famous beasts are carved offline.** The kit's beasts are lofts: right for an attic or a gate, but a walker
   who stands a metre from the lions of Lion Bridge sees that nothing in them grows out of anything. Those are pressed
   in "clay" (`scripts/beasts/`, never shipped: `clay.js` signed distances melted into each other and skinned,
-  `body.js` muscles and paws, `face.js` / `human.js` / `guardian.js` heads, `locks.js` a mane of hundreds of separate
+  `body.js` muscles and paws, `face.js` / `human.js` heads, `locks.js` a mane of hundreds of separate
   locks, `griffin.js`, `sphinx.js`, `quay.js` what each wears) after photographs, one recipe each in `recipes.js`, and baked by
   `node scripts/pack-beasts.mjs <name>` (three to fifteen minutes) into `src/cities/spb/landmarks/beasts/` as sculpts
   (section 11): `<name>.near|lite|mid.vws`, `<name>.far.js`, and `keys.js` with the key points (`mouth`, `mouthSide`,
@@ -488,7 +489,23 @@ and they stand in here until a file has arrived.
   `acanthus`, `festoon`), `relief-scene.js` (`sceneTools(...)`: figures, horses, ships, waves and clouds in low relief),
   `rock.js` (the faces of the Thunder Stone that carry letters, and the plain rock that stands in), `trimmings.js`.
 - `finishOf(g, H)` takes the current material when it is made: call it again after `g.mat(...)`.
-- Budgets: a rider and horse 116 000 to 120 000 triangles near (Nicholas I 76 000, because his pedestal takes 150 000; a virtue 17 500,
+- *The colour of old bronze* is laid on vertex by vertex after `drawSculpt`: `const from = g.nv; drawSculpt(...); verdigris(g, from,
+  { dark, worn, green, edge, run, scale, where })` (`ext/equestrian/verdigris.js`). One hex for the whole cast tints all of it alike,
+  and in sunlight a statue of one grey-green turned green all over: the photographs show brown-black metal with turquoise only where
+  water stands (`edge`: tops of folds) and runs (`run`: streaks down steep sides), or on parts of their own (`where`, for example
+  `alongLine(points, r)`: the snake and the tail of the Bronze Horseman). Draw the cast in
+  `KIND.patina`: `KIND.bronze` is bare metal that only mirrors, and so dark a one is a black cut-out in the city. `stained(g, from, hex, amount)`
+  runs the green down the marble under it.
+- *Ornament cast flat, hung on a curved wall*: `groups/nicholas-ornament.js` casts a trophy, a swag and a cartouche on the plane z = 0;
+  `bendOn(g, from, at)` (`ext/equestrian/onwall.js`) carries the vertices from `from` onto the wall `at(u) => { p, n }` (`u` metres along it).
+- Options that keep two riders from being brothers, all off by default: `sculptHorse` takes `slide` (a foreleg rooted further
+  forward, the shoulder with it), `long` (a longer forearm on one leg), `warp(u, v)` (moves the outline of trunk and neck); `maneOf` takes `follow`
+  (curls that ride on the crest); `seatRider` takes `slope` (how far the points of the shoulders fall), `torsoOf` takes `traps` (the
+  muscle from neck to shoulder, 0 for a long bare neck), `drawHead` takes `size`, `curlsOf` takes `tip`.
+- Before you call a rider done, put the render beside the photograph **at the same view** and look at five things: how much neck is
+  bare, where the knee hangs against the belly, how wide the chest is against the waist, how far the lifted foreleg reaches, and
+  what the original has that yours lacks (the lion of Strength, the second pan of the scales, a third cord on the breast).
+- Budgets: a rider and horse 116 000 to 120 000 triangles near (Nicholas I 64 000, because his pedestal takes 170 000; a virtue 14 000 to 17 000,
   the Thunder Stone 60 000), 7 000 to 8 000 mid, 640 far; a whole monument 159 000 to 298 000 near, 10 000 to 13 500 mid, under
   2 000 far, 0.9 to 1.5 MB of files, 0.1 to 0.5 s of processor time. Alexander III takes 1 800 mid: his level is the palace's and
   begins some 300 m away, where he is 13 pixels tall. The free-standing ones name `nearTo` (78 to 90 m) and `midTo`
@@ -565,8 +582,12 @@ at close range: give it the right silhouette and colours.
   statue (`ownLight` in `summer-garden/statuary.js`): each is then lit from round itself.
 - A lamp at the foot of a statue lights the ground too: `meta.flood.pool = { radius, intensity }` with one entry in
   `meta.anchors` per lamp puts a point source of the flood's colour at each while it is dark (`src/world/landmark/pools.js`,
-  through `ctx.world.lampLight`), so that the lawn and the hedge glow with the marble. Use `g.flood(v)` below 1 for the
+  through `ctx.world.lampLight`), so that the lawn and the hedge glow with the marble. A lamp higher up (on a bracket over a court) gives its anchor its own
+  `pool: { y, radius, intensity }` (`marble-palace.js`). Use `g.flood(v)` below 1 for the
   lowest step, which stands under the lamps' beams.
+- The floodlit walls light the street before them by themselves: every outside wall of the outline sidecar over 6 m is a row
+  of lamp-map sources (`src/world/landmark/frontLight.js`), as strong as `flood.strength`, cut at the houses around. A model
+  without `meta.flood` or without a sidecar lights nothing. In the dusk all floodlight counts for less (`env.lampAdapt`).
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 
 ## 6. Replacing the generic building
@@ -682,10 +703,17 @@ Nothing heavy is kept: the recipe names the module, and the same module always g
 | `lib/sdf.js`, `lib/clay.js` | fields and what flesh is made of: lofts, bones, straps of muscle, veins laid on the skin, wrinkles, locks of hair |
 | `lib/horse.js`, `lib/head.js`, `lib/man.js` | a stallion and a naked athlete **posed by points read from a photograph**: the outline of the trunk, the joints |
 | `lib/tack.js`, `lib/drape.js`, `lib/antique.js` | bridle, reins, girth; cloth and skins over a body; the Roman cuirass, a chlamys, the marble post under the belly |
+| `lib/hair.js` | `mass`: a tail or a mane as one swinging body of hair, covered by flat combed tufts that close to points; `locks`: the curls of a head |
+| `lib/settle.js` | cloth hung up and left to fall (a net of points with its true lengths, stopped by the bodies and the ground); its rows go into `sheet` of `drape.js`. Pin what lies on a back: stuff that is only gravity slides smooth |
+| `lib/lens.js` | the ball round a face is cast 2.3 times finer than the rest (the group exports `LENS`), without a seam: lids and lips survive a cell of 8 mm. The recipe names the same boxes in `fine`, or the first thinning in `pack-statue.mjs` tears them again |
 | `lib/camera.js` | the camera of a photograph: `project(p)` and `at(px, py, x)`, so that a point of the picture becomes a point in space |
 | `groups/<name>.js` | one group: `pose()`, `joints()`, `build()`, and `VIEWS`, the photographs it is compared with |
 | `study.mjs` | a coarse mesh and a software render, also from the cameras of the photographs: no browser needed |
-| `bake.mjs` | the dense mesh (cell 6.5 mm, 1.5 to 1.8 million triangles) as a `.vws` for `pack-statue.mjs --source=` |
+| `bake.mjs` | the dense mesh (`--cell=0.008`, the group with the long tail 0.0085: 1.6 to 2 million triangles; with the lens a finer cell passes the million vertices a file holds) as a `.vws` for `pack-statue.mjs --source=` |
+
+A horse is lean unless its pose says `heft` (`HEFT` of `lib/horse.js`: Klodt's stallions, their hind legs most); a man takes
+`head.visage` (measures of a classical face), `brawn` and `lax`. The riders' monuments (`scripts/equestrian/`) share the horse, so new shapes
+are options and the horse without them stays as it was.
 
 The order of work: match the camera of the best photograph, read the joints off it, look at the second and the third
 view, only then hair, veins and cloth. A group takes about 5 minutes to bake and 7 to pack.
@@ -697,15 +725,18 @@ cards beyond. Scales are laid on after the thinning, shell by shell: a thinned s
 
 ### 11.2 A sculpt from code: the statues of the garden
 
-Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigation of the Summer Garden are clay too (`scripts/garden-statues/`), on the fields and the
+Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture, Navigation, Justice and the Nereid of the Summer Garden are clay too (`scripts/garden-statues/`), on the fields and the
 polygoniser of 11.1: `node scripts/garden-statues/sculpt.mjs <name> --preview=<file>.png --views=museum,front` shows a
 statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` casts it for `pack-statue.mjs --source=`.
 
 | part | what it does |
 |---|---|
-| `lib/anatomy.js`, `lib/body.js`, `lib/face.js` | hands, feet, limbs between given joints, shoulders, a head from its measures (width, jaw, lids, lips) |
-| `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
-| `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
+| `lib/anatomy.js`, `lib/body.js`, `lib/face.js` | hands, feet, limbs between given joints, shoulders, a head from its measures (width, jaw, lids, lips); `hold`, a hand closed round a bar or a bunch of cloth |
+| `lib/visage.js` | the face for new statues: the heights of brow, eyes, nose, mouth and chin as measured on the photograph, jaw, cheek, brow, bridge and tip of the nose, lips, lids, pupils, `age`, `male` |
+| `lib/photo.js`, `match.mjs` | the camera of a photograph from marks on it; from there a pixel becomes a point on the body, at a depth, or on two photographs a point in space; `headFrom`, the stand and the measures of a head |
+| `lib/mantle.js`, `lib/shell.js` | heavy cloth: `mantle` (a sheet with a thickness that lies off the body, its edges and laps drawn over the photograph), `net` (a free piece from rows of points), `fall` (laps of a hanging curtain) |
+| `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands, `snail`, `loop`, `ringlet`, `plait`, `combed` hair; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
+| `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, the open `ringFlower`, `anemone` and `bud`, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
 | `lib/sheet.js` | paper: a leaf by its rim in space, laid over the body, and a roll with its open spiral end (plans, charts); `outline`, the distance to a closed line |
 | `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide) |
 | `statues/<name>.js` | one statue: its joints and cloth in metres, read off a metric grid laid on the museum photograph and a frontal one; `VIEWS` holds the cameras of the photographs. Two photographs with cameras 60 to 70 degrees apart give every joint in depth as well (Truth) |
@@ -714,6 +745,42 @@ The recipe of such a sculpt names its module as the `source`, so nothing heavy i
 (the later one would thin the earlier); a face keeps its lids and lips when it is cut into rows, `brow`, `eyes`, `nose`,
 `mouth`, `chin`, with most of the triangles in the second and the fourth. What lies in no region has its own share too: give
 the regions about 43 000 of the 60 000 of a nude, and look at `the rest` in the line that the packer prints for each level.
+
+**Eyes and lips as crisp as the clay.** Rows are not enough: a row of 3 000 triangles spends them on temples and hair, and before any region
+is reached the whole cast is thinned to 600 000, which tears the lids. Put a tight box round each eye (some 45 x 35 mm: lids, fold and both
+corners) and round the lips *before* the rows, 1 500 to 2 900 triangles each, which is all the cast has there, and name the three in
+`"fine": ["left-eye", "right-eye", "lips"]`: the first pass leaves them alone. Their rows can then do with 600 to 900 (`justice.sculpt.json`,
+`flora.sculpt.json`). A carved inscription is torn in the same way: add its region too, a box that holds the whole height of the letters and
+stays below the toes (they would eat its triangles), with about 250 to 450 triangles a letter. The boxes are in the frame of the finished cast, after a last `move` of the statue onto its slab: 3 cm beside the eye they protect the cheek.
+
+#### A draped marble, step by step
+
+Justice (`statues/justice.js`, with her marks in `statues/justice.marks.json`) and the back of Flora are made this way.
+All carved cloth is a handful of forms. Nine tenths of it is the **lap**: a broad plane ends in a lip that hangs over, there is
+a black line under the lip, and the next plane comes out from beneath it. It is a saw, not a wave. The rest: a soft **ridge**
+that dies at both ends, a short sharp **dart** where two pulls meet, the thick turned **hem** that shows the inside of the
+cloth and zigzags where laps run out over it, and the **gather**, where laps run together on a fist, a belt or a hip.
+Under every free edge there is air. Few folds, wide, deep, of unequal size: a pleat under 10 mm turns into facets at 60 000 triangles.
+
+| step | with | look for | time |
+|---|---|---|---|
+| 1. Cameras: mark the corners of the slab and a dozen sharp points on two or three photographs | `node scripts/garden-statues/match.mjs <marks>.json` prints the `photo()` lines, the slab and the points in space | a mean error of 1 to 2 px; one mark off by more is a wrong mark | 10 min |
+| 2. The nude under the cloth, joints from the same points (`meetAll` for a point on two pictures) | `trunk`, `leg`, `arm`, `shoulders`; `MUSEUM.view()` in `VIEWS` renders from the camera of the photograph | outline on outline with the photograph; `dimples: 0` for a knee that bends, or it gets a crater | 10 min |
+| 3. The hull: the body in a few cones, and clay where the cloth stands off it | `union(0.05, offset(limb, 0.013), cone(…))` | it stands off the body by **half the deepest fold**. Lying on the body it flattens every fold | |
+| 4. One `mantle()` for every separate sheet; its edges and laps drawn in pixels | `mantle(wrap(hull, { axis }), { photo, against: body, top, bottom, lines, hem })` | each lap has heights of its own along the line and an end; no two alike; planes stay plain | 25 min |
+| 5. Sheets over sheets: the turned edge, the end that wells over the fist, the heap on the slab | `net(rows)` for a free piece, `add(main.field, [[sleeve.field, 0.002]])` with a join of 1 to 3 mm | the join must not fill the black line under the upper sheet | 15 min |
+| 6. Hands that hold | `hold({ wrist, at, dir, r, side, back })`: the fingers go round the bar whatever its thickness; `r` may be a list for a bunch | fingers touch, the knuckles are the highest | 5 min |
+| 7. The head: marks of the face on the same photographs | `headFrom([[MUSEUM, { eyeL: [x, y], … }]])` gives place, turn, size and the measures for `visage({ high, eye, nose, mouth, jaw, … })` | the head beside the photograph at 1.6 mm, the cell of the cast; the head of a statue is an eighth of it, not more. A lid needs `lid: 0.0027` and more, the lower lip is fuller than one thinks | 20 min |
+| 8. Hair on the finished skull, from the hairline out | `combed`, `waveLock`, `snail`, `loop`, `ringlet`, `plait` | strands grow out of the forehead; no cap with an edge | |
+| 9. The sides and the back, where there is no photograph | **the laps of the photograph carried on past its outline**: the same `lines` go on as `{ t: degrees round the axis, y: height }` round the hip and over the back; only then new ones, or `fall({ t, y, n, seed })` for a curtain that hangs | a lap rises again towards the point where the cloth hangs; one that ends at the outline of the photograph, or turns down there, looks like a tongue. A bare plane between two laps gets one or two soft ridges. Never even flutes. Look from 80, 125, 180, 230, 265 and 310 degrees | 20 min |
+| 10. Cast, pack, wire | `export const CLOSED = true` (deep laps leave pinholes otherwise), `--cell=3.3`; `"folds": 1` in the recipe (normals and shade of the packed file are fitted to the dense cast, so planes stay clean and folds end sharply; and every groove, which thinning makes shallower, gets its darkness back), tight `fine` boxes round eyes and lips; the five steps of §11 | the packed folds as dark as the dense ones | cast 6 min, pack 10, wiring and tests 10 |
+
+Look at 4 mm while the lines are being drawn (`--parts=` one sheet: 10 to 20 seconds), at 1.6 mm for the head only, at the whole
+from eight sides before the cast. `lib/shell.js` makes any open mesh into clay with a thickness, if a cloth does not fit `mantle()`.
+The times are those of Justice, by an agent on a machine with ten others on it (load 30): the whole clay stood after an hour, some
+40 minutes went into corrections after the first cast had been looked at (sides, back, face), and she was cast and packed again.
+The packed file is the limit: at 60 000 triangles strands of hair under 6 mm and
+letters under 25 mm go soft, whatever the clay says. Give hair, hands and a hilt regions of their own.
 
 ### 11.3 A sculpt from code: the chariot groups
 
@@ -734,3 +801,31 @@ turn (`src/cities/spb/landmarks/chariots/layout.js`). The files stay small, and 
 to all of them, are drawn by the model between the points of the horses (`chariots/draw.js`). A building with much
 sculpture is several models: the walls, the group on the roof, the figures of the front, each under 300 000 triangles with
 distances of its own. The pedestals are built by the wall model to the numbers of the same `layout.js`.
+The copper of the Narva Gate and its figures gets its tones from `chariots/weather.js`: `plated` lays a wall out of sheets,
+`weathered` darkens what sees little sky, bleaches what lies open and hangs dirty runs under the ledges.
+
+### 11.4 Later beasts: lions, Shi-Tsza, eagles, reliefs
+
+The first beasts were pressed from capsules (`recipes.js`, §3.7). Where a walker stands before the face that was not enough; these are fields
+on the polygoniser of 11.1, cast by `scripts/chariots/cast.mjs` and thinned by `pack-statue.mjs`:
+
+| part | what it does |
+|---|---|
+| `scripts/beasts/lions/` | `medici.js` the Medici lions of the Mikhailovsky and Yelagin palaces and of the Palace Pier, `bridge.js` the lions of Lion Bridge; `face.js` a lion's face from measures (brow, lids, muzzle, lip line, teeth), `hair.js` a mane of tapering locks in ranks. `look-face.js` shows a head in half a minute; `bake.mjs <name>` writes the levels and the key points in `keys.js` |
+| `scripts/beasts/shi-tsza.js` | the guardians of Petrovskaya Embankment, `shi-tsza-bake.mjs`; the characters on their pedestals are strokes (`kit/beast/han.js`) |
+| `scripts/beasts/eagles.js`, `trinity.js` | the bronze eagles of the Alexander Column, Singer House, the Rumyantsev obelisk and Trinity Bridge, with every feather, and the ship's prows and arms of the obelisks; `eagles-bake.mjs` |
+| `scripts/palace-column/` | the four flat reliefs of the Alexander Column: figures and trophies as heights over a plate, from the panels in `panels/` |
+
+A caller keeps the beast of the kit as its stand-in: `if (!drawSculpt(g, env, 'column-eagle', { far })) g.eagle({ … })`.
+Bronze gets verdigris in its folds; a monument that is kept waxed asks for `drawSculpt(…, { brown: true })` (`Finish.brown` for the parts of the kit).
+
+**The far level sets the size.** The system ranks a model, and looks whether houses hide it, by the box of its *far* level. A model of
+details whose far level is only a stub (the reliefs of the Alexander Column: the column itself draws them from afar) must
+still span what the near level spans, or it counts as tiny or hidden and never gets near. The software viewers do not show this.
+
+**The kit eagle** (`kit/beast/eagle.js`) has broad blunt feathers in three or four clear rows, scales on the breast, feathered neck and thighs. `wing({ rows })`
+of `wing.js` takes the rows as a table, the quills first: `[from, to, count, length, width, angle at the shoulder, at the tip, segments]` (`ROWS`).
+
+**A basin.** The ground of the city is level and a model cannot cut it. `meta.basin` (rings in the frame of the model) turns the land
+inside into river before any system reads the tile: ground height, swimming, water, embankment and railings all follow. The model
+owns what stands in it: the walls round the opening, their parapet, the stair, the collision (`palace-pier/stair.js`).

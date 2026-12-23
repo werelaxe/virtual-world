@@ -4,9 +4,7 @@
  * - `lionFace`: the lions of the Empire and their Italian models: a broad flat nose bridge running down from the
  *   furrow between two swollen brows, deep-set round eyes with lids and a drilled pupil, the nose leather with its
  *   comma-shaped nostrils, two whisker pads with the cleft between them, an open mouth with the lips drawn back
- *   from the teeth. The same masses, drawn longer and smoother, make the lioness of Bank Bridge;
- * - `guardianFace`: the Manchurian guardian lions (Shi-Tsza): a wide mask with bulging eyes under cloud-shaped
- *   brows, a short flat nose with round wings, a mouth like a frog's, open to the ears, the tongue on its floor.
+ *   from the teeth. The same masses, drawn longer and smoother, make the lioness of Bank Bridge.
  *
  * Head units: 1 = half the width of the skull (`hs` metres), +x across, +y the crown, +z the nose; `H = { C, R, hs }`
  * places them. Every function returns the key points of head.js `lionHead` (`mouth`, `nose`, `chin`, `crown`,

@@ -335,7 +335,7 @@ export function placeBarriers(tile, opts) {
     }
     if (decks) {
       // (a guard rail stands along the roadway, whatever the railing at the edge of the deck)
-      if (b.k !== 'guard_rail') for (const c of railCuts(pts, S, decks.rails)) cuts.push(c);
+      if (b.k !== 'guard_rail') for (const c of railCuts(pts, S, decks.rails, b.k === 'retaining_wall' ? decks.plans : null)) cuts.push(c);
       if (decks.leaves.length) for (const c of leafCuts(pts, S, decks)) cuts.push(c);
     }
     const fam = cls.family;

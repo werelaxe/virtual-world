@@ -1,6 +1,8 @@
 /**
  * The carved beasts of the city, one recipe each: what is pressed in clay (press.js and the modules beside it), how
- * big it is, and how many triangles its levels get. `node scripts/pack-beasts.mjs <name>` bakes them.
+ * big it is, and how many triangles its levels get. `node scripts/pack-beasts.mjs <name>` bakes them. The other beasts of
+ * the folder are fields of clay with their own bakers: the big lions (lions/bake.mjs), the guardian lions
+ * (shi-tsza-bake.mjs), the eagles (eagles-bake.mjs).
  *
  * A recipe: `title`, `cell` (the finest grid, in units of the beast), `faceCell` (a finer one round the head), `dense`
  * (triangles handed to the packer, 260 000), `floor` (half the top of the pedestal, metres),
@@ -13,7 +15,6 @@ import { castEars } from './cast.js';
 import { bowlEars, fenceChin } from './fence.js';
 import { ruff, shoulders, griffinGold, GLOBE } from './griffin.js';
 import { monopod } from './quay.js';
-import { guardianDress, cub } from './guardian.js';
 import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 import { pressLaval } from './laval.js';
 import { empireDress, empireGold, empireHaunch, pharaohDress, pharaohHaunch, dachaDress, dachaHaunch, pleatedCap } from './sphinx.js';
@@ -22,21 +23,6 @@ import { empireDress, empireGold, empireHaunch, pharaohDress, pharaohHaunch, dac
 const LEVELS = { near: 44000, lite: 17000, mid: 1000, far: 300 };
 /** (`mid: 0, far: 0`: a head kept dense there leaves the body too few triangles, and the simplifier folds it to a tent) */
 const HEAD = { near: 17000, lite: 6500, mid: 0, far: 0 };
-
-/** Львиный мост, P. Sokolov, 1825: seated far back, broad face, round eyes, wide open mouth, long waving locks. */
-export const LION_BRIDGE = {
-  total: 2.1, pose: 'sit', seat: 'long', girth: 1.15, brawn: 1.3, lean: 0.4, open: 15, headSize: 1.12, tail: 1,
-  wide: 1.03, long: 1.05, chin: 1.15, pads: 1.34, cheek: 1.05, nose: 1.24, eye: 1.0, eyeX: 0.6, eyeY: 0.42, iris: false, gaze: 1.12, brow: 1.25, jowl: 0.85, smile: 1, sad: 0.2, fang: 0.05,
-  beard: 0.95, whiskers: false, volume: 1.1, browBare: 0.46,
-};
-
-/** Львы Дворцовой пристани, hammered copper, 1832, after the Medici lions: a sorrowful face, a great mane of short thick
- * curls, the right forepaw on a ball, the head turned to that side. The twin is its mirror image. */
-export const PIER_LION = {
-  total: 1.85, pose: 'stand', ball: -1, orb: true, turn: -24, bow: 9, open: 9, girth: 1.2, brawn: 1.22, lean: 0.45, headSize: 1.1, tail: 1,
-  wide: 1.12, long: 1.08, chin: 1.05, pads: 1.14, cheek: 1.06, nose: 1.18, eye: 1.14, smile: 0.1, sad: 0.65, fang: 0.2, beard: 1,
-  volume: 1.1, lockSize: 1.02, lockLong: 0.82, lockThick: 1.3, curl: 1.45, wave: 1, tuck: 0.85, seed: 31,
-};
 
 /** Львы дома Лобанова-Ростовского, P. Triscorni, about 1810, Carrara marble: the same model by another hand: the head
  * carried low, the mane in dense small curls, a rough stump of the block left under the belly. */
@@ -59,19 +45,14 @@ export const LOBANOV_LION = {
   },
 };
 
-/** Львы у Михайловского дворца (Русский музей), cast iron painted white, St Petersburg foundry, 1824 (cast.js): the pair is
- * not one model mirrored: the western lion looks along the stair, the eastern one has turned its head to the square. */
+/** What the lions of the spit share with the cast-iron lions of the Mikhailovsky Palace, their model (cast.js). Those themselves,
+ * like the lions of the Palace Pier and of Lion Bridge, are fields of clay now: lions/bake.mjs. */
 const CAST = {
   unit: 1.12, pose: 'stand', seat: 'cast', girth: 1, brawn: 1.06, lean: 0.3, headSize: 0.19 / 0.175, claws: true, orb: true,
   wide: 1.06, long: 1.04, chin: 0.98, pads: 1.05, cheek: 1.02, nose: 1, eye: 1.2, eyeY: 0.4, gaze: 1.15, brow: 0.95, plane: 1, soft: 1, grind: true, beard: false, whiskers: false,
   volume: 1, crest: 0.5, crestZ: -0.36, hairline: 0.2, oval: 0.92, dense: 0.74, edge: [5.7, 6.5, 6.0], fringe: [2.6, 6.7, 50, 78], elbow: 1.5, faceTop: 0.92, trim: 0.55, bareY: 0.33, clear: 0.12,
   lockSize: 0.82, lockLong: 1.05, lockThick: 1.5, hairs: 4, strands: 0.7, curl: 1.5, wave: 1.4, fall: 1, tuck: 0.95,
   dress: (C, S, H) => castEars(C, H),
-};
-export const MIKHAILOVSKY_WEST = { ...CAST, ball: -1, tail: -1, turn: -12, bow: 16, open: 4, smile: 0.3, sad: 0.6, fang: 0.1, headAt: [0.82, 0.985, -0.02], seed: 47 };
-export const MIKHAILOVSKY_EAST = {
-  ...CAST, ball: 1, tail: 1, turn: 48, bow: 20, open: 13, smile: 0.9, sad: 0.6, fang: 0.25, headAt: [0.86, 0.9, 0.11], seed: 53,
-  edge: [4.3, 6.8, 6.4], neck: [[0.79, 0.65, 0.165, 0.2, 0.28, 0.01], [0.82, 0.74, 0.15, 0.17, 0.2, 0.05], [0.84, 0.81, 0.14, 0.15, 0.16, 0.09]],
 };
 
 /** The lions of the pier on the western spit of Yelagin Island, white-painted stone, naive cousins of the same model: a flatter
@@ -101,23 +82,6 @@ export const FENCE_LION = {
     bowlEars(C, H);
   },
 };
-
-/** Ши-цза, Jilin, 1906: `inner` = the side of the paw on the ball (the male, his right) or on the cub (the female). */
-export const SHI_TSZA = (male) => ({
-  total: 1.55, pose: 'sit', seat: 'guardian', headAt: [1.19, 0.29], headSize: 0.25 / 0.175, bow: 2, brawn: 1.4, lean: 0, plain: true, mane: 'snails',
-  face: 'classical', size: 0.175, head3: 'guardianFace', ball: male ? -1 : 1, orb: male, tail: false,
-  dress(C, S, H, o) {
-    guardianDress(C, S, H, o);
-    // the ball is carved with a ribbon; the cub lies on its back across the front of the plinth
-    const b = S.ball;
-    if (male) for (const t of [-0.35, 0.35]) C.chain(ringOf(b.c, b.r, t), [[0, 0.018 * S.u, 0.011 * S.u], [40, 0.018 * S.u, 0.011 * S.u]], { k: 0.006 * S.u, n: 1 });
-    else cub(C, [b.c[0] - 0.02 * S.u, 0.12 * S.u, b.c[2] + 0.03 * S.u], 0.125 * S.u, -1.25);
-  },
-});
-const ringOf = (c, r, t) => Array.from({ length: 41 }, (_, i) => {
-  const a = (i / 40) * Math.PI * 2, q = Math.sqrt(1 - t * t);
-  return [c[0] + r * t, c[1] + Math.cos(a) * r * q, c[2] + Math.sin(a) * r * q];
-});
 
 /** The bronze lion monopods that end the benches of the sphinx landing (quay.js): only the head and its short mane are the
  * big cat's; breast, leg and wings are pressed by `monopod`. */
@@ -169,14 +133,11 @@ export const STROGANOV = {
 
 export const RECIPES = {
   'laval-lion': { title: 'Лев дома Лаваль', floor: 0.35, levels: { near: 36000, lite: 14000, mid: 900, far: 260 }, face: { near: 15000, lite: 6000, mid: 0, far: 0 }, faceBox: [1.7, 1.8, 1.7, 2.2, 1.6, 1.7], press: (C) => pressLaval(C) },
-  'palace-pier-lion': { title: 'Лев Дворцовой пристани', floor: 1.3, levels: LEVELS, face: HEAD, press: (C) => press(C, PIER_LION) },
   'lobanov-lion': { title: 'Лев дома Лобанова-Ростовского', floor: 1.0, levels: LEVELS, face: HEAD, press: (C) => press(C, LOBANOV_LION) },
   'dacha-sphinx': { title: 'Сфинкс пристани дачи Кушелева-Безбородко', floor: 0.45, levels: LEVELS, face: HEAD, press: (C) => press(C, DACHA) },
   'stroganov-sphinx': { title: 'Сфинкс во дворе Строгановского дворца', floor: 0.45, levels: LEVELS, face: HEAD, press: (C) => press(C, STROGANOV) },
   'fence-lion': { title: 'Лев ограды дачи Безбородко', floor: 0.25, levels: { near: 12500, lite: 5200, mid: 340, far: 80 }, face: { near: 5600, lite: 2200, mid: 0, far: 0 }, press: (C) => press(C, FENCE_LION) },
   'spit-lion': { title: 'Лев пристани на стрелке Елагина острова', floor: 0.55, levels: { ...LEVELS, near: 48000 }, face: HEAD, press: (C) => press(C, SPIT_LION) },
-  'mikhailovsky-west': { title: 'Лев Михайловского дворца, западный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_WEST) },
-  'mikhailovsky-east': { title: 'Лев Михайловского дворца, восточный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_EAST) },
   'egyptian-bridge': {
     title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 49000, lite: 17000, mid: 1400, far: 280 }, face: { near: 18000, lite: 5200, mid: 0, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
     // (the low steps of the hood and of the shoulder blade want triangles of their own)
@@ -194,7 +155,4 @@ export const RECIPES = {
     },
     more: { gold: { floor: 0, levels: { near: 26000, lite: 11000, mid: 700, far: 200 }, press: griffinGold } },
   },
-  'shi-tsza-male': { title: 'Ши-цза с шаром', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(true)) },
-  'shi-tsza-female': { title: 'Ши-цза с детёнышем', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(false)) },
-  'lion-bridge': { title: 'Лев Львиного моста', floor: 0.9, cell: 0.0048, levels: { ...LEVELS, near: 62000 }, face: { ...HEAD, near: 32000 }, press: (C) => press(C, LION_BRIDGE) },
 };

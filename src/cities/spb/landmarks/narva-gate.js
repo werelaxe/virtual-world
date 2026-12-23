@@ -30,6 +30,7 @@
 import { entProfile } from '../../../world/landmark/ext/palace-square/classic.js';
 import { gridNormals } from '../../../world/landmark/kit/beast/mesh.js';
 import { NARVA_BASE, NARVA_GATE as G } from './chariots/layout.js';
+import { SKIN, plated, weathered } from './chariots/weather.js';
 
 export const meta = {
   id: 'narva-gate',
@@ -41,7 +42,7 @@ export const meta = {
   radius: 22,
   height: 34.5,
   clear: [{ x: 0, z: 0, r: 15.5, props: true }],
-  flood: { color: '#FFE8C8', strength: 0.6 },
+  flood: { color: '#FFE8C8', strength: 0.72 },
   studio: { detail: [0, 13, 12, 34, 8, 2] },
 };
 
@@ -49,26 +50,27 @@ export const meta = {
 const DEDICATION = 'ПОБѢДОНОСНОЙ РОССIЙСКОЙ ИМПЕРАТОРСКОЙ ГВАРДIИ\nПРИЗНАТЕЛЬНОЕ ОТЕЧЕСТВО ВЪ 17 Д. АВГУСТА 1834.\nVICTRICIBUS ROSSICIS LEGION. IMP. CORP. CUSTOD.\nGRATA PATRIA D. XVII. M. AUG. AN. MDCCCXXXIV.';
 const TEXTS = [
   {
+    seed: 3,
     battles: ['КУЛЬМЪ.\nЛЕЙПЦИГЪ.', 'Ф.ШАМПЕНУАЗЪ.\nПАРИЖЪ.'],
     guards: ['ПОЛКИ\nИМПЕРАТОРСКОЙ ГВАРДIИ\nКОННИЦА\nКАВАЛЕРГАРДСКIЙ\nКОННЫЙ\nКИРАСИРСКIЙ\nКОННАЯ АРТИЛЛЕРIЯ', 'ПОЛКИ\nИМПЕРАТОРСКОЙ ГВАРДIИ\nКОННИЦА\nДРАГУНСКIЙ\nГУСАРСКIЙ\nУЛАНСКIЙ\nКАЗАЧIЙ'],
   },
   {
+    seed: 8,
     battles: ['БОРОДИНО.\nТАРУТИНО.', 'М.ЯРОСЛАВЕЦЪ.\nКРАСНОЕ.'],
     guards: ['ПОЛКИ\nИМПЕРАТОРСКОЙ ГВАРДIИ\nПѢХОТА\nПРЕОБРАЖЕНСКIЙ\nСЕМЕНОВСКIЙ\nИЗМАЙЛОВСКIЙ\nЕГЕРСКIЙ', 'ПОЛКИ\nИМПЕРАТОРСКОЙ ГВАРДIИ\nПѢХОТА\nЛИТОВСКIЙ\nГРЕНАДЕРСКIЙ\nПАВЛОВСКIЙ\nФИНЛЯНДСКIЙ'],
   },
 ];
 
-/** The green of the painted copper: a mid green in the sun, dark only in its shadows (the photographs of the front, of the corner, from the air). */
-const GREEN = '#6A9776';
+/** The paint of the copper; `weathered` gives it the tones of the place: black-green behind the columns, pale on top, runs under the ledges. */
+const GREEN = SKIN.dry;
 
 function materials(k) {
   const K = k.KIND, P = k.PATTERN;
   return {
     copper: k.mat(K.patina, GREEN),
-    sheet: k.mat(K.patina, GREEN, { pattern: P.ashlar, param: 95 }),
-    dark: k.mat(K.patina, '#38594A'),
-    vault: k.mat(K.patina, '#557D63', { pattern: P.coffers, param: 11 }),
-    roof: k.mat(K.patina, '#74A382', { pattern: P.seams, param: 70 }),
+    dark: k.mat(K.patina, '#2A4A3C'),
+    vault: k.mat(K.patina, GREEN, { pattern: P.coffers, param: 11 }),
+    roof: k.mat(K.patina, GREEN, { pattern: P.seams, param: 70 }),
     granite: k.mat(K.stone, '#9C8070', { pattern: P.ashlar, param: 75 }),
     glass: k.mat(K.glass, '#20262A'),
     gold: k.M.flat('#D9B355'), // letters in gold paint: they read yellow in the sun and in the shade, leaf would mirror the dark street
@@ -158,7 +160,7 @@ function columnPart(k, g, M) {
     k.lathe(p, { profile: [...T(0.34, 0.13, R * 1.2), [R * 1.12, 0.62], [R * 1.08, 0.7], ...T(0.72, 0.09, R * 1.06), [R * 1.02, 0.94], [R, 1.02]], segments: 20, crease: 50 });
     p.mat({ pattern: k.PATTERN.flutes, param: 24 });
     const ent = (t) => R + (top - R) * Math.max(0, (t - 0.3) / 0.7) ** 1.4;
-    k.lathe(p, { profile: [0, 0.3, 0.55, 0.8, 1].map((t) => [ent(t), 1.02 + (H - cap - 1.02) * t]), segments: 20, crease: 60 });
+    k.lathe(p, { profile: [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88, 1].map((t) => [ent(t), 1.02 + (H - cap - 1.02) * t]), segments: 20, crease: 60 });
     p.mat({ ...M.copper });
     p.push().at(0, H - cap, 0);
     capital(k, p, top, cap);
@@ -196,9 +198,9 @@ function frame(k, g, x, y, w, h, z = 0, b = 0.12, p = 0.07) {
 /** One face of the gate; its frame has z = 0 on the wall of the core and looks out of it. */
 function face(k, g, M, T) {
   const { hw, span, spring, base, colX } = G, L = span / 2, crown = spring + L;
-  const hole = { x: 0, y: base, w: span, h: crown - base, head: 'round' };
-  g.mat(M.sheet);
-  k.wallOpenings(g, { x0: -hw, y0: base, w: hw * 2, h: G.colTop - base, holes: [hole], depth: 0, segments: g.seg(20, 12, 8) });
+  g.mat(M.copper);
+  if (g.far) k.wallOpenings(g, { x0: -hw, y0: base, w: hw * 2, h: G.colTop - base, holes: [{ x: 0, y: base, w: span, h: crown - base, head: 'round' }], depth: 0, segments: 8 });
+  else plated(g, { x0: -hw, x1: hw, y0: base, y1: G.colTop, seed: T.seed, cut: (y) => (y < spring ? L : y >= crown + 0.1 ? 0 : Math.sqrt(Math.max(0, (L + 0.1) ** 2 - (y - spring) ** 2))) });
   if (g.far) return;
   g.mat(M.copper);
   // archivolt, impost
@@ -246,6 +248,31 @@ function entPlan() {
   return [...right, ...right.map(([x, z]) => [-x, -z])];
 }
 
+/** A closed line with a point at least every `step` metres (its corners stay): the runs of dirt need vertices to hang on. */
+function finely(path, step) {
+  return path.flatMap((a, i) => { const b = path[(i + 1) % path.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n }, (_, j) => [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); });
+}
+
+/** How much of the sky a place on the gate sees, 1 = all of it: under the entablature, behind the columns and in the passage it is dark all day. */
+function sky(x, y, z, nx, up, nz) {
+  const { hw, hd, span, spring, colX, colD, colTop, entTop, ent, stand } = G, ax = Math.abs(x), az = Math.abs(z), step = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  let v = 1;
+  if (ax < span / 2 + 0.03 && az < hd + 0.02 && y < spring + span / 2 + 0.1) return 0.82 - 0.36 * step(0, 0.8, 1 - az / hd) - 0.14 * step(spring - 2, spring + span / 2, y); // the passage
+  if (y < colTop + 0.05) {
+    const below = colTop - y, bay = az > hd - 0.1 && ax > colX[0] - colD && ax < hw + 0.3, flank = ax > hw - 0.1 && az < hd;
+    if (az < hd + 0.6 && ax < hw + 0.6) { // the wall itself and what is on it
+      v *= bay || flank ? 0.4 + 0.42 * step(0, 6.5, below) : 0.66 + 0.34 * step(0, 2.6, below);
+      if (bay) v *= 1 - 0.16 * step(colD * 1.5, 0, Math.min(Math.abs(ax - colX[0]), Math.abs(ax - colX[1])));
+    } else v *= 0.62 + 0.38 * step(0.2, 4.2, below);                                                               // the shafts and capitals
+    if ((az > hd + 0.6 || ax > hw + 0.6) && below > 1.8) { // the inner side of a shaft looks at the wall
+      const inward = az > hd + 0.6 ? -nz * Math.sign(z) : -nx * Math.sign(x);
+      v *= 1 - 0.38 * step(-0.2, 0.9, inward);
+    }
+  } else if (y < entTop - 0.05) v *= up < -0.5 ? 0.42 : 1 - 0.42 * step(0.28, 0.6, (y - colTop) / ent) * (1 - step(0.74, 0.8, (y - colTop) / ent)); // the frieze under its corona
+  if (up < -0.6) v *= 0.7;
+  return v;
+}
+
 export function build(k, env) {
   const g = k.geo(env), M = materials(k), { hw, hd, base, colX, stand, span, spring, flankZ, colTop, entTop, top } = G;
   // the stylobate: two courses of red granite on both sides of the passage
@@ -264,9 +291,14 @@ export function build(k, env) {
   // the flanks: an arched niche with a lattice at the foot, a square lattice over it
   for (const s of [-1, 1]) {
     g.push().at(s * hw, 0, 0).rotY(s * 90);
-    g.mat(M.sheet);
-    const n = { x: 0, y: base + 0.35, w: 2.5, h: 7.4, head: 'round' };
-    k.wallOpenings(g, { x0: -hd, y0: base, w: hd * 2, h: colTop - base, holes: g.near ? [n] : [], depth: 0 });
+    g.mat(M.copper);
+    const n = { x: 0, y: base + 0.35, w: 2.5, h: 7.4, head: 'round' }, foot = base + 8.25;
+    if (g.far) k.wallOpenings(g, { x0: -hd, y0: base, w: hd * 2, h: colTop - base, holes: [], depth: 0 });
+    else {
+      // plain sheet round the niche, courses over it
+      k.wallOpenings(g, { x0: -hd, y0: base, w: hd * 2, h: foot - base, holes: g.near ? [n] : [], depth: 0 });
+      plated(g, { x0: -hd, x1: hd, y0: foot, y1: colTop, seed: 20 + s });
+    }
     if (!g.far) {
       g.mat(M.copper);
       if (g.near) k.niche(g, { ...n, depth: 0.9, z: 0, floor: true });
@@ -280,10 +312,9 @@ export function build(k, env) {
     g.pop();
   }
   // the passage: its walls with a blind door, the coffered vault
-  g.mat(M.sheet);
+  g.mat(M.copper);
   const px = span / 2;
-  g.quad([-px, 0, hd], [-px, 0, -hd], [-px, spring, -hd], [-px, spring, hd]);
-  g.quad([px, 0, -hd], [px, 0, hd], [px, spring, hd], [px, spring, -hd]);
+  for (const s of [-1, 1]) { g.push().at(s * px, 0, 0).rotY(-s * 90); plated(g, { x0: -hd, x1: hd, y0: 0, y1: spring, width: 2, seed: 30 + s }); g.pop(); }
   g.mat(M.vault);
   k.vault(g, { w: span, rise: span / 2, z0: hd, z1: -hd, y: spring });
   if (!g.far) for (const s of [-1, 1]) {
@@ -316,7 +347,7 @@ export function build(k, env) {
   // the entablature with its blocks over the pairs, their soffits and tops
   const plan = entPlan(), P = (y, up) => (up ? plan : plan.slice().reverse()).map(([x, z]) => [x, y, z]);
   g.mat(M.copper);
-  k.sweep(g, { path: plan, closed: true, y: colTop, crease: 40, profile: entProfile(G.ent, 0.95, !g.near) });
+  k.sweep(g, { path: g.near ? finely(plan, 0.8) : plan, closed: true, y: colTop, crease: 40, profile: entProfile(G.ent, 0.95, !g.near) });
   g.face(P(colTop, false), { concave: true });
   g.face(P(entTop - 0.02, true), { concave: true });
   if (g.near) {
@@ -344,13 +375,14 @@ export function build(k, env) {
   }
   // the attic: a plinth, the walls with their panels, the crowning moulding, the roof
   const T = G.attic, aw = G.atticW, ad = hd;
-  g.mat(M.sheet);
-  k.box(g, { w: aw * 2, h: T, d: ad * 2, y: entTop, open: 'bt' });
+  if (g.far) k.box(g, { w: aw * 2, h: T, d: ad * 2, y: entTop, open: 'bt' });
+  else for (const [q, w, d] of [[0, aw, ad], [90, ad, aw], [180, aw, ad], [270, ad, aw]]) { g.push().rotY(q).at(0, 0, d); plated(g, { x0: -w, x1: w, y0: entTop, y1: top, course: 1.04, width: 1.9, seed: 40 + q }); g.pop(); }
   const ring = [[-aw, ad], [aw, ad], [aw, -ad], [-aw, -ad]];
   g.mat(M.copper);
   if (!g.far) {
-    k.sweep(g, { path: ring, closed: true, y: entTop, profile: [[0, 0], [0.28, 0], [0.28, 0.45], [0, 0.55]] });
-    k.sweep(g, { path: ring, closed: true, y: top - 0.6, profile: g.near ? [[0, 0], [0.12, 0.06], [0.14, 0.2], [0.42, 0.34], [0.45, 0.5], [0.4, 0.6], [0, 0.6]] : [[0, 0], [0.42, 0.34], [0.42, 0.6], [0, 0.6]] });
+    const rim = g.near ? finely(ring, 0.8) : ring;
+    k.sweep(g, { path: rim, closed: true, y: entTop, profile: [[0, 0], [0.28, 0], [0.28, 0.45], [0, 0.55]] });
+    k.sweep(g, { path: rim, closed: true, y: top - 0.6, profile: g.near ? [[0, 0], [0.12, 0.06], [0.14, 0.2], [0.42, 0.34], [0.45, 0.5], [0.4, 0.6], [0, 0.6]] : [[0, 0], [0.42, 0.34], [0.42, 0.6], [0, 0.6]] });
     // the plinths of the geniuses before the attic, one under each pair
     const [q0, q1] = G.geniusAt;
     for (const s of [-1, 1]) for (const z of [1, -1]) k.box(g, { w: q1 - q0 + 1.6, h: G.geniusY - entTop, d: G.geniusZ + 0.7 - ad, x: (s * (q0 + q1)) / 2, y: entTop, z: (z * (G.geniusZ + 0.7 + ad)) / 2, open: 'b' });
@@ -394,6 +426,7 @@ export function build(k, env) {
     k.box(g, { w: 1.05, h: 1.0, d: 0.6, x: s * x, z, y: top + 0.35, open: 'b' });
     k.box(g, { w: 1.2, h: 0.08, d: 0.75, x: s * x, z, y: top + 1.35 });
   }
+  weathered(g, 0, { shade: sky, ledges: [spring - 0.3, colTop + G.ent * 0.3, colTop + G.ent * 0.68, entTop, entTop + 0.4, top - 0.5, NARVA_BASE.y] });
   return g;
 }
 

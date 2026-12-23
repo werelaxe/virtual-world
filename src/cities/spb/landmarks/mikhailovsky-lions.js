@@ -14,7 +14,7 @@
  *
  * Local frame: that of the palace moved to the middle between the lions (`STAIR_LIONS`), +z = towards Arts Square, +x = east.
  *
- * The lions are carved offline (scripts/beasts/recipes.js `mikhailovsky-west`, `mikhailovsky-east`).
+ * The lions are carved offline (scripts/beasts/lions/medici.js; scripts/beasts/lions/bake.mjs casts them).
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';

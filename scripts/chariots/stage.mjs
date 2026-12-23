@@ -46,7 +46,7 @@ let v0 = 0, i0 = 0;
 for (const q of stage) {
   const m = meshes[q.part], n = m.pos.length / 3, c = Math.cos((q.yaw || 0) * Math.PI / 180), s = Math.sin((q.yaw || 0) * Math.PI / 180), mx = q.mirror ? -1 : 1, [ax, ay, az] = q.at || [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    const put = (A, o, X, Y, Z, w) => { const x = X * mx; A[o] = x * c + Z * s + w * ax; A[o + 1] = Y + w * ay; A[o + 2] = -x * s + Z * c + w * az; };
+    const put = (A, o, X, Y, Z, w) => { const x = X * mx, e = w ? q.s || 1 : 1; A[o] = e * (x * c + Z * s) + w * ax; A[o + 1] = e * Y + w * ay; A[o + 2] = e * (-x * s + Z * c) + w * az; };
     put(all.pos, (v0 + i) * 3, m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2], 1);
     put(all.nrm, (v0 + i) * 3, m.nrm[i * 3], m.nrm[i * 3 + 1], m.nrm[i * 3 + 2], 0);
     const a = 20 + 110 * (0.2 * m.ao[i * 3] + 0.35 * m.ao[i * 3 + 1] + 0.45 * m.ao[i * 3 + 2]) / 255;

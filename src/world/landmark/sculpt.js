@@ -45,20 +45,21 @@ export function sculptFiles(names, q, urlOf) {
   return [names].flat().map((name) => ({ key: `${name}.${level}`, name, level, url: urlOf(`${name}.${level}`) }));
 }
 
+/** Far levels by their text, not by name: two monuments may each have a `justice`. */
 const inline = new Map();
 
 /** The far level, from the text in the code; null when it is damaged. */
 function farLevel(name, text) {
-  if (!inline.has(name)) {
+  if (!inline.has(text)) {
     let s = null;
     try {
       s = decodeSculpt(fromBase64(text));
     } catch (err) {
       console.warn(`[landmarks] ${name}.far.js:`, err && err.message ? err.message : err);
     }
-    inline.set(name, s);
+    inline.set(text, s);
   }
-  return inline.get(name);
+  return inline.get(text);
 }
 
 /**
@@ -67,8 +68,9 @@ function farLevel(name, text) {
  * @param {import('./kit/geo.js').Geo} g its level (`g.lod`) decides which level is drawn
  * @param {Object} env the build environment (`env.sculpt`, build.js)
  * @param {string} name
- * @param {{far?: string, height?: number}} [o] `far`: the default export of `<name>.far.js`; `height`: metres of the
- *   figure with its slab, for the scale of the weathering (default: the height of the mesh)
+ * @param {{far?: string, height?: number, brown?: boolean}} [o] `far`: the default export of `<name>.far.js`; `height`: metres of the
+ *   figure with its slab, for the scale of the weathering (default: the height of the mesh); `brown`: bronze that is kept
+ *   waxed, dark brown in the folds instead of green
  * @returns {{level: string, tris: number, bounds: number[]}|null} bounds `[x0, y0, z0, x1, y1, z1]` in the frame the
  *   statue was drawn in; null when there is nothing to draw and the model has to draw a figure of its own
  */
@@ -78,6 +80,7 @@ export function drawSculpt(g, env, name, o = {}) {
   if (!mesh) return null;
   const { pos, nrm, cav, idx, bounds } = mesh;
   const finish = new Finish(g, o.height || bounds[4] - bounds[1], true);
+  finish.brown = !!o.brown;
   const first = g.nv;
   const p = [0, 0, 0], n = [0, 0, 0];
   for (let i = 0; i < mesh.count; i++) {

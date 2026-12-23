@@ -6,7 +6,7 @@
  */
 import { V, union, add, hash, offset, cone, intersect, plane, smoothstep } from '../lib/sdf.js';
 import { camera, meet } from '../lib/camera.js';
-import { horse, hooves, skin, lock, tress } from '../lib/horse.js';
+import { horse, hooves, skin, lock, tress, HEFT } from '../lib/horse.js';
 import { sheet, folds } from '../lib/drape.js';
 import { man } from '../lib/man.js';
 import { pillar, cuirass } from '../lib/antique.js';
@@ -19,6 +19,10 @@ export const VIEWS = {
   front: { cam: FRONT, photo: '.shots/w4-klodt-groups/refs/rid/s-front.jpg', crop: [0, 40, 330, 580, 1.8] },
 };
 export const S = 1.13;
+/** The hero's face and his short thick curls, combed forward over the brow. */
+export const HEAD = { visage: { jaw: 1.06, width: 1.01, eye: { open: 0.0126 }, mouth: { w: 0.0205, part: 0.0034 }, brow: { out: 0.004 } }, hair: { locks: { seed: 107, n: 165, len: 0.06, width: 0.0092, combs: 3, wave: 0.75, waves: 1.5, turn: 2.0, line: 0.05, nape: -0.52, lift: 0.015, wind: [-0.05, -0.1, -0.3] } } };
+/** What the caster looks at closely: the head (lib/lens.js). */
+export const LENS = { c: [-0.7396, 2.5791, 0.2504], r: 0.22, m: 2.3 };
 /** A point of the enlarged study picture of the side view, `x` metres to the horse's left. */
 const p = (X, Y, x) => SIDE.at((1283.1 - 360 + X / 2.2446) * 2, (784.1 - 760 + Y / 2.2446) * 2, x);
 /** The same place marked on the side view (sx, sy) and on the front view (fx, fy). */
@@ -28,7 +32,7 @@ const D = 0.68;
 export function pose() {
   const q = (X, Y, d = 0) => p(X, Y, D + d), P = (X, d) => { const v = q(X, 590, d); return [v[0], 0.082 * S, v[2]]; };
   return {
-    s: S, muscle: 0.9, ribs: 0, breast: 0,
+    s: S, heft: HEFT, muscle: 0.9, ribs: 0, breast: 0,
     trunk: [
       { top: q(396, 268), bot: q(390, 345), w: 0.182 },
       { top: q(300, 276), bot: q(362, 368), w: 0.239 },
@@ -66,7 +70,7 @@ export function joints() {
     sh: { L: J(318, 266, 198, 238), R: J(258, 288, 106, 266) }, el: { L: [0.02, 2.29, 0.66], R: J(250, 350, 97, 330) }, wr: { L: J(343, 232, 244, 182), R: J(268, 395, 86, 374) },
     foot: { L: { toe: [0.55, 0, 0.84], up: [0, 1, 0] }, R: { toe: [-0.86, 0, 0.5], up: [0, 1, 0] } },
     hand: { L: { dir: [0.05, 0.99, 0.1], back: [0.75, 0, -0.65], kind: 'grip' }, R: { dir: [-0.12, -0.85, 0.5], back: [-0.95, 0.1, -0.1], kind: 'grip' } },
-    head: { at: J(283, 232, 130, 207), look: [0.62, 0.14, 0.77], up: [-0.12, 0.98, -0.1], hair: { seed: 107, n: 190, wind: [-0.1, -0.45, -0.75], len: 0.052 } },
+    head: { at: J(283, 232, 130, 207), look: [0.62, 0.14, 0.77], up: [-0.12, 0.98, -0.1], ...HEAD },
   };
 }
 export const youth = () => man(joints());
@@ -102,6 +106,8 @@ export function tail(q = (X, Y, d = 0) => p(X, Y, D + d)) {
 function chlamys(y) {
   const row = (yy, x0, x1, z0, z1) => [0, 0.33, 0.66, 1].map((u) => [x0 + (x1 - x0) * u, yy, z0 + (z1 - z0) * u]);
   const h5 = (v) => 0.05 * smoothstep(0.2, 0.5, v), pleats = (seed) => folds([{ u: 0.14, w: 0.12, h: h5, sharp: 0.6, bend: 0.03 }, { u: 0.4, w: 0.13, h: (v) => 1.2 * h5(v), sharp: 0.7, bend: -0.03 }, { u: 0.66, w: 0.12, h: h5, sharp: 0.6, bend: 0.03 }, { u: 0.9, w: 0.11, h: h5, sharp: 0.5 }], { n: 8, amp: 0.012, seed, warp: 0.15, crisp: true, grow: (u, v) => 0.55 + 0.45 * smoothstep(0.2, 0.5, v) });
+  // the short end: few soft folds that leave the elbow together, turn as they fall and spread to the corner of the cloth
+  const soft = (u, v) => { const w = u * (2.6 + 0.9 * v) + 0.5 * v + 0.12 * Math.sin(5 * v + 7 * u), r = 0.5 + 0.5 * Math.cos(2 * Math.PI * w); return smoothstep(0.18, 0.42, v) * (0.052 - 0.014 * v) * r ** 1.5 + 0.01 * smoothstep(0.3, 0.6, v) * Math.sin(23 * u + 5 * v); };
   const behind = sheet([
     [[-0.46, 2.36, 0.46], [-0.38, 2.43, 0.5], [-0.3, 2.45, 0.53], [-0.2, 2.44, 0.55]], [[-0.47, 2.46, 0.3], [-0.38, 2.49, 0.36], [-0.29, 2.48, 0.4], [-0.18, 2.46, 0.44]],
     row(2.24, -0.48, -0.1, 0.12, 0.34), row(1.85, -0.5, -0.08, 0.08, 0.28), row(1.35, -0.48, -0.1, 0.06, 0.24), row(0.8, -0.44, -0.12, 0.06, 0.2), row(0.3, -0.44, -0.12, 0.08, 0.17), row(-0.01, -0.45, -0.1, 0.08, 0.17),
@@ -109,8 +115,8 @@ function chlamys(y) {
   // the other half hangs over the arm to the hip
   const over = sheet([
     [[-0.3, 2.4, 0.62], [-0.2, 2.42, 0.64], [-0.1, 2.4, 0.68], [0.0, 2.36, 0.72]], [[-0.3, 2.5, 0.44], [-0.19, 2.49, 0.5], [-0.08, 2.45, 0.55], [0.03, 2.4, 0.62]],
-    row(2.2, -0.24, 0.08, 0.28, 0.5), row(1.95, -0.2, 0.09, 0.27, 0.46), row(1.7, -0.16, 0.07, 0.27, 0.42), [[-0.14, 1.52, 0.27], [-0.07, 1.46, 0.32], [0.0, 1.5, 0.36], [0.06, 1.42, 0.4]],
-  ], { nu: 70, nv: 90, thick: 0.03, body: y.field, gap: 0.014, side: 1, hem: 1.4, fold: pleats(29) });
+    row(2.2, -0.24, 0.08, 0.28, 0.5), row(1.95, -0.19, 0.09, 0.27, 0.46), row(1.72, -0.13, 0.08, 0.28, 0.42), [[-0.09, 1.6, 0.3], [-0.04, 1.5, 0.33], [0.01, 1.43, 0.36], [0.05, 1.33, 0.39]],
+  ], { nu: 84, nv: 100, thick: 0.02, body: y.field, gap: 0.014, side: 1, hem: 1.05, fold: soft });
   return union(0.008, behind, over);
 }
 
@@ -119,7 +125,7 @@ export const ground = (...a) => intersect(union(...a), plane([0, -0.015, 0], [0,
 
 /** Marble wants more flesh than bronze: the whole beast a finger thicker, the gaskins full. */
 export function marble(h) {
-  const legs = ['L', 'R'].map((k) => { const q = h.o.hind[k]; return [cone(V.lerp(q.T, q.C, -0.05), V.lerp(q.T, q.C, 0.62), 0.105 * S, 0.056 * S), 0.07]; });
+  const legs = ['L', 'R'].map((k) => { const q = h.o.hind[k]; return [cone(V.lerp(q.T, q.C, -0.05), V.lerp(q.T, q.C, 0.62), 0.098 * S, 0.05 * S), 0.07]; });
   h.flesh = offset(add(h.flesh, [...legs, [offset(h.trunk, 0.018 * S), 0.05]]), 0.01);
   return h;
 }

@@ -15,6 +15,7 @@
  * - The green architecture of the formal gardens (vegetation/gardenworks.js, built per tile by
  *   vegetation/treillage.js from the garden's plan): berceaux, lattice gates and domes, the basins of the fountains
  *   with their water in season and their boarding in winter.
+ * - Its pools with a level of their own (vegetation/pond.js): still water that mirrors the sky and the trees.
  *
  * Season: `ctx.env.dayOfYear` (setting `sky.day`), wind `ctx.env.uniforms.uWind`, snow cover `uSnow`.
  *
@@ -32,6 +33,7 @@ import { TreeRenderer } from './vegetation/trees.js';
 import { Grass } from './vegetation/grass.js';
 import { Hedges, Baskets } from './vegetation/hedges.js';
 import { GardenWorks } from './vegetation/gardenworks.js';
+import { GardenPonds } from './vegetation/pond.js';
 import { applyGroundSeason } from './vegetation/ground.js';
 import { FAMILY, FAMILY_COUNT, SPECIES, foliage, seasonOf } from './vegetation/species.js';
 import { INSTANCE_STRIDE, INST } from './vegetation/classify.js';
@@ -188,6 +190,7 @@ export default {
     this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null, env: ctx.env, season: this.groundSeason });
     this.works.setDistance(settings.get('vegetation.worksDistance'));
     this.works.setShadows(settings.get('vegetation.shadows'));
+    this.ponds = new GardenPonds({ ctx, parent: this.root, ponds: rules.ponds });
     // every vegetation draw (main and shadow passes) lands in the trees' frame counter: stats().lastFrame
     const counted = (mesh, per) => {
       const c = this.trees.counter;
@@ -372,6 +375,7 @@ export default {
     this.grass.update(this._tiles, cam, day, env, Number.isFinite(gy) ? gy : 0);
     this.hedges.update(this._tiles, cam, day, snow);
     this.works.update(cam, day, snow);
+    this.ponds.update(dt, cam, day);
     // baskets hang on lamp posts: none while no system draws the posts (street.md §6.3)
     this.baskets.posts = ctx.world.lampPosts || null; // `has(x, z)`: a post stands there (src/world/lamps.js)
     this.baskets.update(this._tiles, cam, day);
@@ -387,6 +391,7 @@ export default {
     if (this.hedges) this.hedges.dispose();
     if (this.baskets) this.baskets.dispose();
     if (this.works) this.works.dispose();
+    if (this.ponds) this.ponds.dispose();
     if (this.root) this.root.removeFromParent();
     for (const t of [this.leaves, this.bark, this.species && this.species.texture]) if (t) t.dispose();
     if (this.impostors) this.impostors.target.dispose();

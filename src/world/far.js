@@ -38,7 +38,7 @@ import { geometryFromMeshData, releaseAfterUpload } from './meshdata.js';
 import { farGroups, compactTiles, FAR_ITEM_SIZES } from './far/build.js';
 import { GROUND_ITEM_SIZES } from './far/ground.js';
 import { createFarBuildingMaterial, createFarGroundMaterial, createOuterLandMaterial } from './far/material.js';
-import { EMBANKMENT_COLOR, hexToRgb } from './palette.js';
+import { EMBANKMENT_COLOR, LAND_COLOR, hexToRgb } from './palette.js';
 
 /** Tiles per side of a group. */
 const GROUP_TILES = 8;
@@ -435,7 +435,7 @@ class Far {
     this._replacedIds = this._replaced();
     this.groundMaterial = createFarGroundMaterial(ctx, {
       embankment: linear(EMBANKMENT_COLOR),
-      land: linear('#45474a'),
+      land: linear(LAND_COLOR),
       tileSize: this.T,
     });
     const u = this.groundMaterial.userData.farUniforms;

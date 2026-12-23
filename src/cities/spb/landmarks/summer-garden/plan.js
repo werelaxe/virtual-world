@@ -123,16 +123,24 @@ export const BOOTHS = [
 const CREAM = [0.74, 0.69, 0.56];
 
 /**
- * The low lattice fences of the garden, on the mapped fence lines: the green diamond-lattice fence, 1 m high, on
- * the top of the banks of the Karpiev pond and round the Menagerie pond, and the low cream-white lattice fences
- * either side of the Aviary bosquet (`col`: linear rgb, default the green of the garden's timber).
- * `summer-garden.js` takes the generic iron fences off these lines (a clear zone on every vertex).
+ * The Menagerie pond (Менажерийный, or Птичий, пруд), a walled pool with its own still water high under the kerb:
+ * the middle of the water, its half axes along x and z (the mapped outline is that ellipse within 1.3 % [M]), the
+ * radius of the island, the world height of the water [E: off a photograph, 0.8 m below the kerb of brick]. Walls,
+ * kerb, fence, bird houses and pavilion: `summer-garden-menagerie.js`; the water: src/world/vegetation/pond.js.
+ */
+export const POND = { x: 2.5, z: -68.8, A: 11.5, B: 16.0, island: 2.62, y: -0.55 };
+
+/**
+ * The low fences of the garden, on the mapped fence lines: the green diamond-lattice fence, 1 m high, on the top of the
+ * banks of the Karpiev pond (`col`: linear rgb, default the green of the garden's timber), and the white fence of
+ * frames (`frames`, its yard on the `side`: 1 left, -1 right of the way of the line) with green benches before it on
+ * the two sides of the yard of the Dovecote [S: photographs of the yard]. The fence of the Menagerie pond is a part of
+ * its model. `summer-garden.js` takes the generic iron fences off these lines (a clear zone on every vertex).
  */
 export const FENCES = [
   { h: 1.0, pts: [[145.62, -554.69], [144.71, -565.52], [137.66, -576.53], [130.17, -581.9], [127.05, -584.14], [114.38, -587.3], [104.01, -585.95], [101.69, -585.64], [91.76, -578.9], [83.76, -569.82], [80.47, -559.83], [73.27, -560.18], [69.51, -516.81], [147.67, -511.07], [151.43, -554.19], [145.62, -554.69]] },
-  { h: 1.0, pts: [[3.02, -87.3], [0.09, -86.98], [-2.68, -85.9], [-5.16, -84.14], [-7.31, -81.83], [-9.03, -79.08], [-10.31, -75.98], [-11.13, -72.62], [-11.47, -69.16], [-11.32, -65.67], [-10.67, -62.28], [-9.55, -59.12], [-7.96, -56.28], [-5.95, -53.86], [-3.57, -51.97], [-0.85, -50.74], [2.05, -50.27], [4.97, -50.58], [7.73, -51.68], [10.23, -53.43], [12.36, -55.74], [14.09, -58.5], [15.37, -61.61], [16.2, -64.95], [16.54, -68.42], [16.38, -71.91], [15.73, -75.28], [14.61, -78.46], [13.03, -81.31], [11.03, -83.73], [8.63, -85.6], [5.91, -86.83], [3.02, -87.3]] },
-  { h: 0.95, col: CREAM, pts: [[40.73, -127.47], [39.06, -106.4], [39.32, -104.98], [39.63, -103.74], [39.95, -102.4], [40.39, -100.62]] },
-  { h: 0.95, col: CREAM, pts: [[66.43, -125.11], [64.58, -97.89], [64.16, -97.9]] },
+  { h: 1.12, col: CREAM, frames: true, side: 1, pts: [[40.73, -127.47], [39.06, -106.4], [39.32, -104.98], [39.63, -103.74], [39.95, -102.4], [40.39, -100.62]] },
+  { h: 1.12, col: CREAM, frames: true, side: -1, pts: [[66.43, -125.11], [64.58, -97.89], [64.16, -97.9]] },
 ];
 
 /**
@@ -155,11 +163,45 @@ export const POND_KERB = {
  */
 export const GRAVEL = { color: '#9b8077', ring: [[120, 12], [-150, 12], [42, -625], [171, -625]] };
 
+/** The statues as mapped: [x, z, kind ('s' statue, 'b' bust, 'g' group), female, yaw]; drawn by statuary.js. */
+export const STATUES = [[34.4,-234.3,'s',0,90],[40.6,-233.8,'s',1,-90],[33.1,-212.7,'b',0,90],[38.8,-212.1,'b',1,-90],[-68.3,-196.0,'s',0,90],[-54.7,-194.7,'b',1,0],[31.4,-193.5,'s',1,12],[36.8,-193.1,'s',1,-12],[-32.5,-192.5,'b',1,0],[-9.4,-190.9,'b',1,78],[26.0,-189.8,'b',1,78],[-69.2,-187.9,'s',0,90],[-55.8,-187.5,'b',0,180],[43.7,-186.8,'b',1,-78],[-33.1,-186.2,'b',0,180],[59.2,-185.1,'b',1,0],[-10.1,-184.6,'b',1,102],[76.2,-184.2,'s',1,78],[86.2,-183.2,'s',1,-78],[43.2,-181.3,'b',0,-102],[25.5,-180.9,'b',0,102],[58.8,-180.3,'b',1,180],[75.4,-178.7,'s',1,102],[85.5,-178.1,'s',1,-102],[30.4,-176.7,'s',1,168],[35.5,-176.3,'s',1,-168],[29.1,-162.4,'b',0,90],[34.4,-162.0,'b',1,-90],[74.2,-161.1,'b',1,90],[83.8,-160.5,'b',1,-90],[101.3,-154.5,'g',0,-90],[27.6,-147.4,'s',1,12],[33.1,-146.9,'s',1,-12],[72.0,-137.8,'s',1,78],[71.6,-132.7,'s',1,102],[26.1,-131.3,'s',1,168],[31.3,-130.8,'s',1,-168],[24.9,-118.4,'b',1,90],[30.3,-117.8,'b',1,-90],[97.8,-112.2,'g',0,-90],[69.3,-109.1,'b',1,90],[23.8,-104.8,'s',0,12],[29.1,-104.2,'s',1,-12],[14.2,-96.6,'s',1,78],[96.2,-96.5,'b',0,-5],[37.0,-94.1,'b',1,-78],[87.8,-93.5,'b',0,55],[103.6,-92.3,'b',0,-60],[67.7,-92.0,'s',1,78],[13.6,-91.5,'s',1,102],[36.8,-89.7,'b',1,-102],[67.7,-86.6,'s',0,102],[87.0,-83.4,'b',0,120],[102.7,-82.4,'b',0,-125],[21.8,-82.1,'s',1,168],[27.0,-81.8,'s',1,-168],[94.7,-79.3,'b',0,175],[20.5,-68.3,'b',0,90],[65.5,-67.9,'b',1,90],[26.1,-67.8,'b',0,-90],[93.6,-64.1,'g',0,-90],[18.9,-51.5,'s',1,12],[25.0,-51.0,'s',0,-12],[63.5,-45.9,'s',1,78],[30.1,-45.8,'b',1,-78],[12.2,-45.3,'b',1,78],[-23.3,-45.0,'b',1,60],[-18.0,-45.0,'b',1,-60],[-47.4,-44.9,'b',0,0],[-68.7,-44.5,'b',1,-78],[62.9,-40.7,'s',1,102],[30.3,-40.5,'b',0,-102],[12.3,-40.0,'b',0,102],[-47.4,-39.7,'b',0,180],[-18.7,-39.7,'b',0,-120],[-69.0,-39.6,'b',0,-102],[-23.6,-39.6,'b',0,120],[17.6,-34.0,'s',1,168],[23.4,-33.8,'s',0,-168],[90.8,-30.3,'b',0,-90],[71.9,-19.9,'s',0,0],[-28.1,-19.7,'s',1,12],[-20.4,-19.7,'s',1,-12],[-69.8,-19.5,'s',1,0],[-47.7,-19.4,'b',1,0],[42.4,-19.4,'b',0,0],[61.3,-19.4,'s',0,0],[-3.5,-19.2,'b',0,0],[14.8,-19.2,'s',1,12],[24.2,-19.2,'s',1,-12],[-96.3,-19.0,'g',0,0]];
+
+/**
+ * Where the gravel runs from trellis to trellis. The restored garden has no grass along its alleys: the screenings fill
+ * the alleys, the four squares and the walks between the bosquets up to the foot of the clipped walls [S: photographs
+ * of the four fountains, of the main alley, of the Coffee House]. The map draws each path as a ribbon of its own width
+ * and leaves lawn beside it, so inside `rings[0]` of a zone (the other rings are left out of it) mapped lawn is
+ * ground as gravel (src/world/geom/gravel.js). Lawn stays inside the bosquets of the Cross promenade and round the
+ * Tea House beyond the paths that frame it, in the yard of the Summer Palace, round the Crown fountain, in the Red
+ * garden and south of the bosquets. The outer row of the School alley's trellis is the eastern edge.
+ */
+export const GRAVEL_ZONES = [
+  {
+    rings: [
+      [[-83.5, -11.6], [67.7, -11.6], [68.4, -19], [70.3, -46.5], [74, -86.1], [78.7, -139.4], [82.7, -183.8], [84, -199.6], [86.5, -200.2], [86.2, -187], [121, -183.5], [121, -175.5], [89, -179], [89.4, -190], [86.7, -236], [-0.5, -243.4], [-9.6, -245.2], [-10, -213], [-22, -226], [-30, -226.5], [-41, -207], [-57, -197], [-57.5, -208.6], [-53.5, -209], [-57.8, -234], [-62, -239], [-65.5, -209.6], [-82, -211.8], [-88.8, -178], [-90.5, -175.4], [-70.2, -172.6], [-76.4, -66.6], [-79.5, -57], [-81.5, -30]],
+      // the bosquet of the Cross promenade, to the middle of its trellis
+      [[31.6, -45.1], [54.7, -45.3], [62.3, -45.4], [62.4, -47.1], [64.4, -47.1], [66.2, -67], [64.6, -67.1], [64.8, -68.9], [66.4, -68.8], [67.9, -85.3], [66.3, -85.4], [66.4, -87.4], [37.7, -89.7], [36.8, -87.1], [35.7, -84.7], [33.8, -82.8], [31.8, -81.6], [29.8, -81.1], [26.9, -80.8], [26.1, -69.2], [28, -69], [27.7, -66.4], [25.8, -66.5], [24.6, -52.2], [26.1, -52.1], [26.1, -50.3], [28.1, -50.3], [28.2, -52.1], [31.6, -52.1], [31.6, -48.7], [29.6, -48.7], [29.6, -46.8], [31.6, -46.8]],
+      // the lawns with trees round the Tea House
+      [[-13.5, -140.2], [-42.3, -142.7], [-63.7, -144.4], [-66.2, -101.3], [-45.7, -100.2], [-41.7, -99.8], [-17.7, -97.9]],
+      // the flower bed in the middle of the French parterre
+      [[2.5, -122], [12, -122], [12, -112], [2.5, -112]],
+      // the flower bed in the yard of the Aviary
+      [[58, -109], [66, -109], [66, -97], [58, -97]],
+    ],
+  },
+  // from the gates of the Neva fence to the first walk
+  { rings: [[[-31.5, -0.4], [-26.4, -0.4], [-23.5, -11.7], [-34.5, -11.7]]] },
+  { rings: [[[7.5, -0.4], [28, -0.4], [28, -11.7], [7.5, -11.7]]] },
+  { rings: [[[61.7, -0.4], [66.8, -0.4], [69, -11.7], [59.5, -11.7]]] },
+  // round the Tea House, up to the cobbles at its foot [S: photograph of the house]
+  { rings: [[[-23.5, -119.3], [-22.4, -130.6], [-40.1, -132.1], [-41.9, -109.8], [-24.5, -108.3]]] },
+];
+
 /**
  * The plan in planar metres (east, north) for the vegetation system: `works` (treillage.js `buildWorks`) and
  * `openings`, the stretches of mapped trellis the works replace (classify.js `cutOpening`: x0, y0, x1, y1, half
- * width, 0).
- * @returns {{works: Object[], openings: number[], gravel: {color: string, ring: number[][]}}}
+ * width, 0), `ponds` the pools with a level of their own (src/world/vegetation/pond.js).
+ * @returns {{works: Object[], openings: number[], gravel: {color: string, ring: number[][], zones: Array}, ponds: {id: string, ring: number[][], hole: number[][], y: number}[]}}
  */
 export function gardenPlan() {
   const frame = frameOf(GARDEN_FRAME);
@@ -192,7 +234,44 @@ export function gardenPlan() {
   for (const g of GATES) works.push({ t: 'gate', c: P([g.x, g.z]), ends: g.ends.map(P), w: 2.6 });
   for (const p of PORTALS) works.push({ t: 'portal', ends: p.ends.map(P) });
   for (const b of BOOTHS) works.push({ t: 'booth', ring: b.ring.map(P) });
-  for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}) });
+  for (const f of FENCES) works.push({ t: 'fence', pts: f.pts.map(P), h: f.h, ...(f.col ? { col: f.col } : {}), ...(f.frames ? { frames: true, side: f.side } : {}) });
   works.push({ t: 'kerb', ring: POND_KERB.ring, run: POND_KERB.run, y: POND_KERB.y });
-  return { works, openings, gravel: { color: GRAVEL.color, ring: GRAVEL.ring.map(P) } };
+  const round = (a, b, n) => Array.from({ length: n }, (_, i) => P([POND.x + a * Math.sin((i / n) * 2 * Math.PI), POND.z + b * Math.cos((i / n) * 2 * Math.PI)]));
+  const ponds = [{ id: 'menagerie', ring: round(POND.A - 0.1, POND.B - 0.1, 64), hole: round(POND.island - 0.1, POND.island - 0.1, 8), y: POND.y }];
+  return { works, openings, gravel: { color: GRAVEL.color, ring: GRAVEL.ring.map(P), zones: gravelZones() }, ponds };
+}
+
+/**
+ * `GRAVEL_ZONES` in planar metres, each zone a polygon of flat rings `[e, n, ...]`, outline first, for the ground
+ * (`GroundSpecial.gravel`, src/cities/spb/ground.js) and the lawns of the vegetation. After them the niches: where a
+ * statue stands before a wall the wall steps back round it (classify.js `statueZones`) and the gravel follows it to the
+ * foot of the leaves, over what the map calls the wood of the bosquet (`wood: true`).
+ * @returns {(number[][]|{rings: number[][], wood: boolean})[]}
+ */
+export function gravelZones() {
+  const frame = frameOf(GARDEN_FRAME);
+  const flat = (ring) => ring.flatMap(([x, zz]) => {
+    const [X, Z] = toWorld(frame, x, zz);
+    return [Math.round(X * 100) / 100, Math.round(-Z * 100) / 100];
+  });
+  const zones = GRAVEL_ZONES.map((z) => z.rings.map(flat));
+  for (const [x, z, kind, , yaw] of STATUES) {
+    // those that stand on the gravel; round the Crown fountain, in the hall and before the palace they stand in grass
+    if (!GRAVEL_ZONES.some((g) => inRing(g.rings[0], x, z) && !g.rings.slice(1).some((h) => inRing(h, x, z)))) continue;
+    // the back of the niche, the splay of its sides (1.5 m to a metre) and how far the map's wood reaches past the statue
+    const half = kind === 'b' ? 0.33 : 0.55, a = Math.max(0.9, half + 0.45) + 0.45, b = half + 0.7, F = 0.8, w = a + 1.5 * (F + b);
+    const s = Math.sin((yaw * Math.PI) / 180), c = Math.cos((yaw * Math.PI) / 180);
+    zones.push({ wood: true, rings: [flat([[-a, -b], [a, -b], [w, F], [-w, F]].map(([u, v]) => [x + c * u + s * v, z - s * u + c * v]))] });
+  }
+  return zones;
+}
+
+/** Is a point inside a ring of points? @param {number[][]} ring @param {number} x @param {number} z */
+function inRing(ring, x, z) {
+  let q = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[j];
+    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) q = !q;
+  }
+  return q;
 }

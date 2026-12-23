@@ -117,6 +117,8 @@ export class Finish {
     this.stone = STONEY.has(this.kind);
     this.metal = METAL.has(this.kind);
     this.s = 9 / Math.max(H, 0.2);
+    /** Bronze that is kept waxed: brown and dark in the folds, no verdigris. */
+    this.brown = false;
   }
 
   /** Re-read the current material (after the caller's `mat` for an attribute). */
@@ -156,9 +158,10 @@ export class Finish {
       const nz = noise3(p[0] * this.s, p[1] * this.s, p[2] * this.s);
       const green = clamp(cav * 0.8 + 0.2 * nz, 0, 1);
       const worn = clamp((1 - cav * 2.5) * (0.25 + 0.75 * Math.max(0, up)) * (0.6 + 0.4 * nz), 0, 1);
-      c[4] = Math.round(clamp(rgb[0] * (1 - 0.35 * green) + 46 * worn, 0, 255));
-      c[5] = Math.round(clamp(rgb[1] * (1 - 0.12 * green) + 8 * green + 38 * worn, 0, 255));
-      c[6] = Math.round(clamp(rgb[2] * (1 - 0.18 * green) + 22 * worn, 0, 255));
+      const G = this.brown ? 0 : green, dark = this.brown ? 1 - 0.45 * green : 1;
+      c[4] = Math.round(clamp(rgb[0] * dark * (1 - 0.35 * G) + 46 * worn, 0, 255));
+      c[5] = Math.round(clamp(rgb[1] * dark * (1 - 0.12 * G) + 8 * G + 38 * worn, 0, 255));
+      c[6] = Math.round(clamp(rgb[2] * dark * (1 - 0.18 * G) + 22 * worn, 0, 255));
     } else if (deep < 1) {
       c[4] = Math.round(rgb[0]);
       c[5] = Math.round(rgb[1]);

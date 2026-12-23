@@ -251,7 +251,8 @@ void main() {
   // The lamps along a canal light its murk a little: between the columns the water reads 4-18 of 255, not black.
   irr += vec3(1.0, 0.68, 0.38) * (uLampColsOn * mix(0.08, 0.02, open));
   // Houses along a canal hide the low sky: a stand-in when there is no real reflection.
-  float canyon = (1.0 - open) * smoothstep(0.8, 0.3, R.y);
+  // The roofs stand 20-35 degrees over the water; the ripples break their edge, or the canal is one even plate.
+  float canyon = (1.0 - open) * smoothstep(0.6, 0.36, R.y + 1.6 * dot(sl, normalize(P.xz - cameraPosition.xz + 1e-4)));
   vec3 bank = uBank * (uAmbientSky * uAmbientIntensity + 0.35 * uSunColor * uSunIntensity * max(L.y, 0.0)) * RECIPROCAL_PI;
   vec3 refl = mix(sky, bank, canyon * 0.85) * mix(0.72, 1.0, bankAo);
   #ifdef WATER_REFLECTION

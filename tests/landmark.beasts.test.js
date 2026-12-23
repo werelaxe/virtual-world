@@ -272,8 +272,9 @@ describe('beast kit: sphinx, winged lion, eagle', () => {
     expect(r.nan).toBe(0);
     expect(r.unit).toBe(0);
     expect(run(beast.eagle, { h: 0.55, heads: 3, crown: true }).tris).toBeLessThan(1500);
-    expect(run(beast.eagle, { h: 2.3, heads: 1 }).tris).toBeLessThan(2600);
-    expect(run(beast.eagle, { h: 2.3, heads: 2, crown: true, detail: 'high' }).tris).toBeLessThan(6000);
+    // (a big one is close or huge: broad feathers in three or four rows, scales on the breast)
+    expect(run(beast.eagle, { h: 2.3, heads: 1 }).tris).toBeLessThan(4000);
+    expect(run(beast.eagle, { h: 2.3, heads: 2, crown: true, detail: 'high' }).tris).toBeLessThan(7600);
     expect(run(beast.eagle, { h: 2.3, heads: 2, crown: true, detail: 'high' }, 'far').tris).toBeLessThan(40);
   });
 

@@ -2,18 +2,18 @@
   "name": "staff-outer",
   "title": "Колесница Славы: крайний конь",
   "source": "scripts/chariots/groups/staff.js, part outer (node scripts/chariots/bake.mjs staff-outer)",
-  "height": 4.599,
+  "height": 4.578,
   "floor": 0,
   "regions": [
     {
       "name": "head",
       "box": [
-        -0.316,
-        3.329,
-        0.58,
-        1.079,
-        4.724,
-        1.975
+        -0.332,
+        3.311,
+        0.31,
+        1.062,
+        4.705,
+        1.704
       ],
       "tris": {
         "near": 6300,

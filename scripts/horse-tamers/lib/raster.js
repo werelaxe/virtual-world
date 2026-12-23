@@ -53,9 +53,10 @@ function rasterise(P, idx, W, H, zbuf, tri, bu, bv) {
  * @param {number} o.width @param {number} o.height
  * @param {number[]} o.target point looked at
  * @param {number} [o.yaw] degrees: 0 looks at the front (camera on +z), positive moves the camera towards +x
- * @param {number} [o.pitch] degrees of camera elevation
+ * @param {number} [o.pitch] degrees of camera elevation @param {number} [o.roll] degrees the camera leans
  * @param {number} [o.dist] metres from the target
  * @param {number} o.span world height covered by the frame at the target
+ * @param {number[]} [o.centre] where the axis of the lens meets the picture, as shares of its width and height ([0.5, 0.5]; else a crop of a larger one)
  * @param {number[]} [o.light] direction to the key light relative to the camera: [right, up, towards camera]
  * @param {number} [o.ss] supersampling factor
  * @returns {Uint8Array} RGB bytes
@@ -66,17 +67,18 @@ export function renderView(mesh, o) {
   const T = o.target;
   const dir = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];  // target -> eye
   const eye = [T[0] + dir[0] * dist, T[1] + dir[1] * dist, T[2] + dir[2] * dist];
-  const right = norm3(cross([0, 1, 0], dir)), up = cross(dir, right);
+  let right = norm3(cross([0, 1, 0], dir)), up = cross(dir, right);
+  if (o.roll) { const c = Math.cos(o.roll * Math.PI / 180), s = Math.sin(o.roll * Math.PI / 180), r = right, u = up; right = r.map((v, i) => v * c + u[i] * s); up = u.map((v, i) => v * c - r[i] * s); }   // a camera that was not held level
   const focal = H * dist / o.span;                  // pixels per (metre / metre of depth)
-  const { pos, nrm, col, idx } = mesh;
+  const { pos, nrm, col, idx } = mesh, [cx, cy] = o.centre || [0.5, 0.5];
   const nv = pos.length / 3;
   const P = new Float32Array(nv * 3);
   for (let i = 0; i < nv; i++) {
     const x = pos[i * 3] - eye[0], y = pos[i * 3 + 1] - eye[1], z = pos[i * 3 + 2] - eye[2];
     const depth = -(x * dir[0] + y * dir[1] + z * dir[2]);
     const f = focal / depth;
-    P[i * 3] = W / 2 + (x * right[0] + y * right[1] + z * right[2]) * f;
-    P[i * 3 + 1] = H / 2 - (x * up[0] + y * up[1] + z * up[2]) * f;
+    P[i * 3] = W * cx + (x * right[0] + y * right[1] + z * right[2]) * f;
+    P[i * 3 + 1] = H * cy - (x * up[0] + y * up[1] + z * up[2]) * f;
     P[i * 3 + 2] = depth;
   }
   const zbuf = new Float32Array(W * H).fill(Infinity), tri = new Int32Array(W * H).fill(-1);

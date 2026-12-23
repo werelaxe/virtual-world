@@ -21,7 +21,7 @@ createKit(); // the key points of the kit horse are found by drawing it
 
 /**
  * The joints and sections of `horse(o)` for a kit pose.
- * @param {{h: number, build?: *, pose: Object, muscle?: number, ribs?: number, open?: number, flare?: number, ears?: Object, roll?: number, thin?: number}} o
+ * @param {{h: number, build?: *, pose: Object, muscle?: number, ribs?: number, open?: number, flare?: number, ears?: Object, roll?: number, thin?: number, heft?: Object}} o `heft` { fore, hind, quarter, hoof }: how stout the legs and the haunches are, see `horse`
  */
 export function points(o) {
   const h = o.h, R = restOf(o.build), B = R.B, sy = R.sy, S = solvePose(R, poseOf(o.pose, R)), s = h / 1.6;
@@ -84,7 +84,7 @@ export function points(o) {
   const pose = {
     s, muscle: o.muscle ?? 1, ribs: o.ribs ?? 0, blade: 1.15, trunk, neck,
     head: { poll, muzzle, face: M3.apply(RL, K.headUp), open: o.open ?? 5, flare: o.flare ?? 1.12, roll: o.roll || 0, ears: { L: [0.16, 1, -0.12], R: [-0.16, 1, -0.12], faceL: [0.55, 0, 1], faceR: [-0.55, 0, 1], len: 0.155, ...(o.ears || {}) } },
-    fore, hind, breast: o.breast,
+    fore, hind, breast: o.breast, heft: o.heft, soft: o.soft,
   };
   return { pose, K, s };
 }

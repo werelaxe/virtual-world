@@ -1085,7 +1085,7 @@ Material response is in street.md §12 (albedo × 0.6–0.7, roughness 0.2–0.3
 | lifetime | 1–2 h in summer sun, 6–12 h under cloud, days in autumn |
 | what a puddle shows | the sky, and at night every lamp, sign, window, signal and headlight as a vertical streak twice as long as the source is tall; rings in rain; wind ripples; splashes from wheels |
 | pink granite | from `#B5958A` dry to `#7A5E55` wet, with the crystals standing out; polished faces (pedestals, the Column, parapet tops) turn to dark mirrors |
-| diabase setts | from `#3F444B` to near black `#1E2126` and glossy: Palace Square after rain reflects the whole Winter Palace |
+| diabase setts | from `#595A5D` to near black `#1E2126` and glossy: Palace Square after rain reflects the whole Winter Palace |
 | plaster walls | darken in vertical streaks below every cornice break, sill and drainpipe; dry in an hour |
 | drainpipes | run with a rattle and gush onto the pavement for 30–60 min after rain stops (§11.2) |
 
@@ -1108,9 +1108,13 @@ March, 110–145 days [S:CL].
 
 | water | overcast | sun | night |
 |---|---|---|---|
-| Neva | steel `#4E5D6B`, flat and bright near the far bank | deep blue `#2F5E8C` with a glitter path | black `#0B0F16` with long reflections of the embankment lamps, each a shivering column |
-| canals and small rivers | green-brown `#3F4A3A`, opaque: nothing is visible below 0.5 m | olive `#4A5A3C` with the sky in it; the facades reflected whole when no boat has passed for a minute | black with gold lamps |
+| Neva | steel `#5F6B75`, flat and bright near the far bank | blue `#4A6C92` with a glitter path | black `#0B0F16` with long reflections of the embankment lamps, each a shivering column |
+| canals and small rivers | green-brown `#5A6353`, opaque: nothing is visible below 0.5 m | olive `#66704F` with the sky in it; the facades reflected whole when no boat has passed for a minute | black with gold lamps |
 | under bridges | near black; light ripples reflected onto the vault of the arch (a moving caustic net: cheap and telling) | | |
+
+How light: in 15 photographs of the city by day the water reads 0.15–0.7 of the light of the low sky (median 0.4,
+linear), so it is never the darkest thing in the frame. The colours are for water seen 20–40° down; towards the far
+bank it lightens to the colour of the low sky.
 
 Current of the Neva 0.8–1.2 m/s towards the west [E]; the canals have no visible current.
 
@@ -1176,6 +1180,28 @@ years old [S:LGT]. Per-object treatment [E]:
 | New Year garlands, 1 December–15 January | nets of white and gold lamps strung across Nevsky from facade to facade every 30–40 m at 8–10 m, lit trees on squares, a 25 m tree and a market on Palace Square (market dates 13 December–23 January in 2022–23 [S:DP23]) |
 | fireworks | from the beach of the Peter and Paul Fortress at **21:00 on 27 January** (the hour given in the city administration's announcements; fact-checked, the earlier "22:00" was wrong for this date) and at 22:00 on 9 May and Navy Day [N], and after midnight on New Year: 10 min, bursts 150–250 m up, each one mirrored in the Neva and echoing between the embankments (§11.2) |
 
+**How light things are after dark** [E, measured on 59 photographs of the city at night, ratios of light inside one
+frame, median and middle half; the display values are what the picture should read, 0–255]. The render is tuned to
+this table (`src/world/lamps/light.js`, `src/world/landmark/material.js`, `src/world/landmark/frontLight.js`,
+`src/world/water/lampColumns.js`, `src/render/post.js`):
+
+| relation | photographs | reads as |
+|---|---|---|
+| floodlit front : the ground before it | 4.9 (3.3–18) | walls 150–185, granite paving near them 35–60: **a lit palace lights its square**, the ground is never black |
+| inside one floodlit wall, bright tenth : dark tenth | about 9 | bright over the belts and at the foot, dark reveals and folds; never one flat glow |
+| lit marble statue, bright tenth : dark tenth | 9–11 | 110–150 in the middle, one side in shade; its pedestal at most 0.8 of it |
+| dark bronze or red granite : the lit stone beside it | 0.19 (0.14–0.28) | a statue of bronze is a dark shape with bright edges on a rock or pedestal of 110–150; it never goes out against the sky |
+| pool under a lamp : ground between two lamps | 2.3 (1.3–2.6) | asphalt 80–115 under a lamp, 40–50 between, 20–35 in the middle of a wide crossroad |
+| lamp-lit ground, red : blue | 5 | warm; the eye keeps the colour of a lamp's pool |
+| overcast sky : lamp-lit ground | 0.21 (0.07–0.41) | the sky (45–70, brownish) is darker than the lit road; the city lights the bases of the clouds, their tops stay dark |
+| clear sky : floodlit front | 0.03 (0.02–0.07) | 5–15 |
+| lit window : the unlit wall round it | 2.6–5.9 | panes 120–190, uneven; only a bulb itself is white |
+| water, column of a lamp : dark water beside it | 18 (6–36) | black water (4–18) with one long broken warm column to each lamp and window, 3–20 % of the surface; no glow along the bank by itself |
+
+At dusk the lamps come on at −2° but the sky still gives the street more light than they do: the paving reads 20–50 and
+shows no pools yet. The lamps win from about −6° (`lampAdapt` in `src/render/sky/atmosphere.js`: a quarter of their light
+at −2.5°, all of it at −7.5°; cloud brings the change forward); floodlit fronts show sooner, half at −2.5° [E].
+
 ### 10.4 The drawbridges
 
 Schedule for the 2026 navigation season [S:MOST]. Clock times; a second pair means the bridge closes for traffic
@@ -1195,7 +1221,11 @@ for city events [S:MOST].
 | Сампсониевский, Гренадерский, Кантемировский | Bolshaya Nevka | 01:30 – 04:30, only on a request made two days ahead: treat as closed | |
 | Володарский (outside the data rectangle) | Neva | 02:00 – 03:45 | 04:15 – 05:30 |
 
-Season: 10 April to 30 November [S:MOST]. From December to early April all bridges stay down.
+Season: 10 April to 30 November [S:MOST]. The dates are calendar dates at the hour of the opening, both included:
+every bridge opens after midnight, so the first opening of the year is in the small hours of 10 April (01:10 at
+Palace Bridge) and the last in the small hours of 30 November; nothing opens in the small hours of 1 December
+(decision for the simulation: the source gives only the two dates, and the boats of §8.1 keep the same calendar
+days). The holiday nights are named by the evening they begin on. From December to early April all bridges stay down.
 
 Palace Bridge as a mechanism [S:WP-PA]: five spans, the middle one a double-leaf bascule with a clear opening of
 56.6 m; each leaf weighs about 700 t and is balanced by a counterweight of about 1 400 t that swings down into

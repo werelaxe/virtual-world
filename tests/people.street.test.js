@@ -249,7 +249,8 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     }
     expect(people).toBeGreaterThan(0);
     expect(people).toBe(riders.drawn);
-    expect((things.bike || 0) + (things.scooter || 0)).toBe(people);
+    // (two on one scooter have one machine)
+    expect((things.bike || 0) + (things.scooter || 0)).toBe(people - st.pairs);
     riders.dispose();
     expect(riders.count).toBe(0);
   }, 240000);
@@ -774,8 +775,15 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
       if (((g.deFlags[e * 2] ^ g.deFlags[e * 2 + 1]) & DE.DRIVE) === 0) continue;
       let both = 0;
       for (let side = 1; side < 3; side++) {
-        if (!crowd.walk.walkable(e, side)) continue;
-        if (crowd.median(e * 3 + side)) {
+        // (the navigation takes the walk lanes in the body of a tram away itself: `clearTramBeds`, nav/build.js)
+        const inner = side === (g.deFlags[e * 2] & DE.DRIVE ? 1 : 2);
+        if (!crowd.walk.walkable(e, side) && !inner) continue;
+        // (a short piece of the pavement that is mapped as a footway of its own as well: people walk on that one)
+        if (!inner && crowd._twin(e * 3 + side)) {
+          kerbs++;
+          continue;
+        }
+        if (!crowd.walk.walkable(e, side) || crowd.median(e * 3 + side)) {
           medians++;
           both++;
           middle.add(e * 3 + side);

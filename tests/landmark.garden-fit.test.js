@@ -178,7 +178,7 @@ describe('the plan of the Summer Garden', () => {
     expect(fountains.length).toBe(FOUNTAINS.length);
     for (const z of fountains) expect(z.barriers).toBe(false);
     expect(gardenMeta.clear.filter((z) => Array.isArray(z.props) && z.props.includes('gate')).length).toBe(GATES.length);
-    expect(gardenMeta.replaces).toEqual([...BOOTHS.map((b) => b.id), 311015902]);
+    expect(gardenMeta.replaces).toEqual(BOOTHS.map((b) => b.id)); // the pavilion of the Menagerie pond is a model of its own
     // the generic iron fences go from the lines of the lattice fences: a zone on every vertex, and only there
     const posts = gardenMeta.clear.filter((z) => z.props === false && z.barriers === true && z.r < 1);
     expect(posts.length).toBe(FENCES.reduce((n, f) => n + f.pts.length, 0));
@@ -461,11 +461,12 @@ describe('the lattice fences', () => {
     expect(buildWorks([w], { i: 3, j: 2, tileSize: T, y: 0.15 })).toBe(null);
   });
 
-  it('are green at the ponds and low and cream white either side of the Aviary', () => {
+  it('are green at the ponds, low and white, of open frames, either side of the yard of the Aviary', () => {
     const aviary = FENCES.filter((f) => f.col);
     expect(aviary.length).toBe(2);
     for (const f of aviary) {
-      expect(f.h).toBeLessThan(1.0);
+      expect(f.h).toBeLessThan(1.2);
+      expect(f.frames).toBe(true);
       // either side of the fountain of the bosquet
       expect(Math.min(...f.pts.map((p) => Math.abs(p[0] - 52.6)))).toBeGreaterThan(10);
     }

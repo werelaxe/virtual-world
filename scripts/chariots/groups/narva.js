@@ -8,7 +8,8 @@ import { flyer } from '../lib/arms.js';
 import { steed, brush, heavyTail, yoke, forelock } from '../lib/steed.js';
 
 export const H = 3.1;
-const BUILD = { base: 'parade', neckThick: 1.33, neckLen: 1.08, crest: 0.04, barrel: 1.14, belly: 0.03, chest: 1.12, quarters: 1.12, bone: 1.2, hoof: 1.2, legs: 0.96, head: 1.14 };
+const HEFT = { fore: 1.12, hind: 1.22, quarter: 1.24, hoof: 1.05 };
+const BUILD = { base: 'parade', neckThick: 1.42, neckLen: 1.08, crest: 0.04, barrel: 1.26, belly: 0.03, chest: 1.14, quarters: 1.34, bone: 1.2, hoof: 1.2, legs: 0.96, head: 1.14 };
 const LEV = { base: 'prance', arch: 18, drop: 0.07, neck: 22 };
 const HORSES = {
   // from the car outwards; each stands on the left of the group (+x), its twin on the right is its mirror image
@@ -30,7 +31,7 @@ export function build({ part = 'outer' } = {}) {
   const own = { car: () => scale(biga({ floor: CAR.floor }), CAR.s), victory, geniusA, geniusB, warriorA, warriorB, spandrel }[part];
   if (own) return own();
   const q = HORSES[part];
-  const a = steed({ h: H, build: BUILD, muscle: 0.8, wide: [0.03, 0.2], ...q }), h = a.h;
+  const a = steed({ h: H, build: BUILD, muscle: 0.8, heft: HEFT, wide: [0.03, 0.2], ...q }), h = a.h;
   const y = yoke(h, a.body, { w: 0.115, t: 0.008, edge: 0.007, vee: 24, band: false, girth: false, boss: 0.05, ring: false, high: 0.46 });
   return union(0.004, add(a.body, [[brush(h), 0.012], [forelock(h), 0.01], [heavyTail(h), 0.03]]), y.field);
 }

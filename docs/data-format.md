@@ -455,7 +455,10 @@ Drivable classes (`motorway` … `service`, `living_street`) form the roadway po
   wholly on the ground. `s0` always measures along the whole OSM way.
 - Default widths when OSM has no `width`: lanes × lane width (3.1 … 3.75 m by class) plus kerb-side space;
   `service` 4 m (driveway and alley 3.6, parking aisle 5.5); `footway` 2.6, `path` 1.5, `steps` 2.4,
-  `cycleway` 2.2, `pedestrian` 8.
+  `cycleway` 2.2, `pedestrian` 8. A default width of a carriageway (not on a bridge, not `service`) is a guess and
+  yields to the pavements mapped along the street: the kerbs come in to 0.9 m from the nearer footway, down to
+  2.6 … 3.2 m a lane by class and 3.5 m in all (`tools/vw/widths.py`; some 265 km of 1 070 km of streets, 7 m
+  instead of 8.4 m as a rule). The drawn roadway, the props and the navigation graph all take the same number.
 
 ### Rail
 

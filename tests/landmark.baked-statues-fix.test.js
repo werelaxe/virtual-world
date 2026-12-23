@@ -10,6 +10,7 @@ import { FloodPools, POOL_RANGE } from '../src/world/landmark/pools.js';
 import { createKit } from '../src/world/landmark/kit/index.js';
 import { drawFigure } from '../src/world/landmark/kit/figure/index.js';
 import { fuse } from '../src/world/landmark/kit/figure/fuse.js';
+import { drawSculpt } from '../src/world/landmark/sculpt.js';
 import { openSculpt } from '../src/world/landmark/sculptFormat.js';
 import { GROUPS, statueModel } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { SPECS } from '../src/cities/spb/landmarks/summer-garden/specs.js';
@@ -18,6 +19,7 @@ import * as flora from '../src/cities/spb/landmarks/summer-garden-statues-flora.
 import * as navigation from '../src/cities/spb/landmarks/summer-garden-statues-navigation.js';
 import * as pomona from '../src/cities/spb/landmarks/summer-garden-statues-pomona.js';
 import * as sincerity from '../src/cities/spb/landmarks/summer-garden-statues-sincerity.js';
+import * as justice from '../src/cities/spb/landmarks/summer-garden-statues-justice.js';
 import * as truth from '../src/cities/spb/landmarks/summer-garden-statues-truth.js';
 import * as vertumnus from '../src/cities/spb/landmarks/summer-garden-statues-vertumnus.js';
 import { makeGrid } from '../scripts/horse-tamers/lib/mesh.js';
@@ -93,7 +95,7 @@ describe('the pools of light under the statues', () => {
   });
 
   it('every statue of the garden has one', () => {
-    for (const { meta } of [flora, pomona, vertumnus, truth, sincerity, architecture, navigation]) {
+    for (const { meta } of [flora, pomona, vertumnus, truth, sincerity, architecture, navigation, justice]) {
       expect(meta.flood.pool.radius).toBeGreaterThan(2);
       expect(meta.anchors.length).toBe(1);
     }
@@ -238,10 +240,10 @@ describe('the cast in two sizes of cell (scripts/garden-statues/lib/cast.js)', (
   });
 });
 
-describe('Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigation', () => {
+describe('Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture, Navigation and Justice', () => {
   const DIR = fileURLToPath(new URL('../src/cities/spb/landmarks/summer-garden/sculpts/', import.meta.url));
   for (const [name, index, model] of [['flora', 49, flora], ['pomona', 42, pomona], ['vertumnus', 41, vertumnus], ['truth', 35, truth], ['sincerity', 36, sincerity],
-    ['architecture', 54, architecture], ['navigation', 55, navigation]]) {
+    ['architecture', 54, architecture], ['navigation', 55, navigation], ['justice', 31, justice]]) {
     it(`${name}: a model of its own, made from its own clay, within the budget, with a face that keeps its triangles`, async () => {
       expect(SPECS[index].sculpt).toBe(name);
       expect(GROUPS.filter((g) => g.ids.includes(index)).map((g) => g.key)).toEqual([name]);
@@ -269,6 +271,14 @@ describe('Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigatio
     });
   }
 
+  it('Justice of the garden is not Justice of the monument to Nicholas I, though both files are called justice', async () => {
+    const theirs = (await import('../src/cities/spb/landmarks/nicholas-monument/sculpts/justice.far.js')).default, ours = (await import('../src/cities/spb/landmarks/summer-garden/sculpts/justice.far.js')).default;
+    const heights = [theirs, ours, theirs].map((far) => { const g = k.geo({ lod: 'far' }); g.mat(k.M.statueMarble); return drawSculpt(g, {}, 'justice', { far }).bounds[4]; });
+    expect(heights[1]).toBeCloseTo(1.9, 1);
+    expect(Math.abs(heights[0] - heights[1])).toBeGreaterThan(0.05);
+    expect(heights[2]).toBe(heights[0]);
+  });
+
   it('are not one another: their outlines differ', async () => {
     const outline = async (name) => {
       const s = await openSculpt(new Uint8Array(readFileSync(`${DIR}${name}.mid.vws`))), rows = Array.from({ length: 24 }, () => [Infinity, -Infinity]);
@@ -279,7 +289,7 @@ describe('Flora, Vertumnus, Pomona, Truth, Sincerity, Architecture and Navigatio
       }
       return rows.flat();
     };
-    const all = await Promise.all(['flora', 'pomona', 'vertumnus', 'ceres', 'truth', 'sincerity', 'architecture', 'navigation'].map(outline));
+    const all = await Promise.all(['flora', 'pomona', 'vertumnus', 'ceres', 'truth', 'sincerity', 'architecture', 'navigation', 'justice'].map(outline));
     for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
       // a row without a vertex of its own (a coarse slab) says nothing
       const d = all[a].map((v, i) => Math.abs(v - all[b][i])).filter(Number.isFinite), mean = d.reduce((s, v) => s + v, 0) / d.length;

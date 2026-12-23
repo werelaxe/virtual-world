@@ -10,7 +10,7 @@
 import { V, M3, ellipsoid, tube, spline, add, carve, smax } from '../../horse-tamers/lib/sdf.js';
 
 /** Monotone-ish cubic through [t, value] knots, tabulated for speed. */
-function curve(knots, lo, hi, n = 256) {
+export function curve(knots, lo, hi, n = 256) {
   const k = knots.slice().sort((a, b) => a[0] - b[0]);
   const at = (t) => {
     if (t <= k[0][0]) return k[0][1];
@@ -34,7 +34,7 @@ function curve(knots, lo, hi, n = 256) {
 }
 
 /** A smooth bump: 1 at the centre, 0 from distance 1 on. */
-const bump = (dx, dy) => { const q = 1 - dx * dx - dy * dy; return q <= 0 ? 0 : q * q; };
+export const bump = (dx, dy) => { const q = 1 - dx * dx - dy * dy; return q <= 0 ? 0 : q * q; };
 
 /**
  * @param {object} [o]

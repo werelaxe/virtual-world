@@ -621,25 +621,90 @@ export class NavGraph {
       if (lo > 0) return Math.max(0, nOut - 1 - Math.max(0, hi - laneIn)); // the right branch: from the kerb
       if (hi < nIn - 1) return Math.min(laneIn, nOut - 1);
     }
+    if (nOut < nIn) {
+      const lo = this._throughFrom(deIn, nOut);
+      if (lo >= 0) return Math.max(0, Math.min(nOut - 1, laneIn - lo));
+    }
     return Math.round((laneIn * (nOut - 1)) / (nIn - 1));
+  }
+
+  /**
+   * Straight on into a street with fewer lanes (`own`) where others turn off: the first of the lanes that lead on.
+   * The kerb lane is left to those who turn right, then the inside lane to those who turn left. -1: nobody turns
+   * off here, the lanes merge.
+   */
+  _throughFrom(deIn, own) {
+    if (!this._offs) this._offs = new Int8Array(this.edgeCount * 2).fill(-1);
+    let v = this._offs[deIn];
+    if (v < 0) {
+      v = 0;
+      const n = this.endNode(deIn);
+      for (let p = this.nodeAdj0[n]; p < this.nodeAdj0[n + 1]; p++) {
+        const o = this.adj[p];
+        if (o === (deIn ^ 1) || this.deLanes[o] === 0 || !(this.deFlags[o] & DE.PUBLIC)) continue;
+        const t = this.turn(deIn, o);
+        if (t < -0.6) v |= 1;
+        else if (t > 0.6) v |= 2;
+      }
+      this._offs[deIn] = v;
+    }
+    if (v === 0) return -1;
+    const more = this.deLanes[deIn] - own;
+    return v === 1 ? more : v === 2 ? 0 : more >> 1;
   }
 
   /**
    * Bit mask of the lanes of `deIn` from which the move to `deOut` is made: bit i = lane i. Left turns and
    * U-turns from the inside lane, right turns from the kerb lane, straight on from any lane; where the way forks
-   * without a turn (a slip road, a ramp) each branch from the lanes on its side, so that nobody cuts across.
+   * without a turn (a slip road, a ramp) each branch from the lanes on its side, so that nobody cuts across. Where
+   * nothing leads straight on, the turns share the lanes between them (the middle one of three serves both), as many
+   * as the street they lead into can take.
    */
   lanesToward(deIn, deOut) {
     const n = this.deLanes[deIn];
     if (n <= 1) return 1;
     const t = this.turn(deIn, deOut);
-    if (t < -0.6) return 1;
-    if (t > 0.6) return 1 << (n - 1);
+    if (Math.abs(t) > 0.6) {
+      const w = this._turnsOnly(deIn);
+      const k = w === 0 ? 1 : Math.min(this.deLanes[deOut], w === 1 ? n : (n + 1) >> 1);
+      return t < 0 ? (1 << k) - 1 : ((1 << k) - 1) << (n - k);
+    }
     if (this._fork(deIn)) {
       const f = this._forkLanes(deIn, deOut, t);
       return ((1 << ((f >> 4) + 1)) - 1) & ~((1 << (f & 15)) - 1);
     }
+    const own = this.deLanes[deOut];
+    if (own < n) {
+      const lo = this._throughFrom(deIn, own);
+      if (lo >= 0) return ((1 << own) - 1) << lo;
+    }
     return (1 << n) - 1;
+  }
+
+  /**
+   * Can one only turn at the end of `deIn`? 1: into one street and no other, 2: to the left or to the right,
+   * 0: no (something leads straight on, or two streets lead off to the same side). Cached.
+   */
+  _turnsOnly(deIn) {
+    if (!this._turns) this._turns = new Int8Array(this.edgeCount * 2).fill(-1);
+    let v = this._turns[deIn];
+    if (v < 0) {
+      const n = this.endNode(deIn);
+      let left = 0;
+      let right = 0;
+      let on = 0;
+      for (let p = this.nodeAdj0[n]; p < this.nodeAdj0[n + 1]; p++) {
+        const o = this.adj[p];
+        if (o === (deIn ^ 1) || this.deLanes[o] === 0 || !(this.deFlags[o] & DE.PUBLIC)) continue;
+        const t = this.turn(deIn, o);
+        if (t < -0.6) left++;
+        else if (t > 0.6) right++;
+        else on++;
+      }
+      v = on > 0 || left > 1 || right > 1 ? 0 : left + right;
+      this._turns[deIn] = v;
+    }
+    return v;
   }
 
   /** Does `deIn` lead on into two streets or more without a turn? Cached. */

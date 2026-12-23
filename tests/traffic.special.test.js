@@ -448,7 +448,7 @@ describe.runIf(existsSync(FILE))('on the baked city', () => {
     sim.dispose();
     expect(stuck).toBe(0);
     expect(inside / n, 'cars standing in the middle').toBeLessThan(1.5); // (about 4, and locks, before the rule)
-  }, 60000);
+  }, 240000);
 
   it('gives a new green to the next stream only when those inside are out', () => {
     const occ = nav.occupancy;

@@ -36,6 +36,8 @@ import { headwayAt, phaseOf, departuresIn, corridorCrowding, AVG_SPEED, serviceA
 import { mulberry32, hash32, hashString } from '../../core/rng.js';
 import { wrapAngle } from './trail.js';
 import { OnRoad } from '../traffic/onroad.js';
+import { probeHits } from '../traffic/probe.js';
+import { createConnection } from '../nav/graph.js';
 
 /** Vehicle states. */
 export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
@@ -44,6 +46,15 @@ export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
 export const WHY = Object.freeze({ NONE: 0, STOP: 1, LIGHT: 2, JUNCTION: 3, PEDS: 4, LEADER: 5, PLAYER: 6, CURVE: 7, END: 8, BRIDGE: 9 });
 /** Walkers on a carriageway the vehicles look at in one step, at most. */
 const WALKERS = 192;
+
+/** A car slower than this will not be off the rails when the tram is there, m/s. */
+const CAR_CREEPS = 1.5;
+/** Metres it takes off the width of its flanks (its nose keeps its own) for cars that stand beside its way. */
+const SLIM = 0.7;
+/** ... and in the middle of a junction, where it does not drive straight on. */
+const CAR_TURNS = 3.5;
+/** Seconds a tram or a bus waits before a car in its way, then it goes on (against a lock of the two). */
+const CAR_GIVE_UP = 45;
 
 /** Metres the front axle stands past the stop point. */
 const STOP_AHEAD = 1.0;
@@ -57,7 +68,11 @@ const KEEP = 160;
 const _S = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _W = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _P = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+const _T = new Float64Array(8);
 const _pos = { index: 0, de: -1, s: 0 };
+/** How far before a turn a bus begins to look for its lane, metres. */
+const LANE_AHEAD = 150;
+
 const _lead = createLeaderInfo();
 const _lead2 = createLeaderInfo();
 const _block = createBlockInfo();
@@ -166,11 +181,24 @@ export class TransitSim {
      * the carriageway in front of it, whatever the crossing registry says.
      */
     this.walkers = null;
+    /**
+     * The moving cars (`TrafficSim`: `cars` with `x, y, z, bx, bz, L, W, v`), when there are any. A bus follows them
+     * by the register of its lane; the tram bed of an avenue is no lane, and a car of a queue that reaches back
+     * across the rails stands on another street: a tram looks for it with its own eyes (`_carGap`).
+     * @type {{cars: Array<Object>}|null}
+     */
+    this.traffic = null;
     this._wx = new Float32Array(WALKERS);
     this._wz = new Float32Array(WALKERS);
     this._wvx = new Float32Array(WALKERS);
     this._wvz = new Float32Array(WALKERS);
     this._wn = 0;
+    this._near = [];
+    this._nose = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
+    this._body = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
+    this._other = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
+    this._carV = 0;
+    this._conn = createConnection();
     /** the player is riding this vehicle (it keeps it alive) */
     this.ridden = null;
     this._spawnAt = 0;
@@ -286,7 +314,7 @@ export class TransitSim {
       const k1 = w.key1;
       const k2 = w.key2;
       const moving = !!(w.hx && w.hz && w.v);
-      const road = this._onRoad || (this._onRoad = new OnRoad(this.nav.streets));
+      const road = this._onRoad || (this._onRoad = new OnRoad(this.nav.streets, this.nav.tram));
       road.scan(w, this.cx, this.cz, 170 * 170);
       for (let i = 0, cap = Math.min(w.cap, k1.length); i < cap && n < WALKERS; i++) {
         if ((k1[i] < 0 && k2[i] < 0 && !road.on(i)) || w.mode[i] === 0) continue;
@@ -514,6 +542,42 @@ export class TransitSim {
     return Math.max(0, g.deLanes[de] - 1);
   }
 
+  /**
+   * The lane a bus should be in: the kerb lane, or the one its next turn is made from. Looks over the next pieces
+   * of its way: on a street cut into pieces of forty metres the two lanes to the inside do not fit into the last.
+   */
+  _wantLane(v, run) {
+    const g = v.cur.graph;
+    const des = run.des;
+    let k = v.idx;
+    let d = v.cur.toEnd();
+    let want = -1;
+    for (; k + 1 < des.length && k < v.idx + 6 && d < LANE_AHEAD; k++) {
+      const mask = g.lanesToward(des[k], des[k + 1]);
+      const n = g.deLanes[des[k]];
+      if (mask !== (1 << n) - 1) {
+        for (want = n - 1; want > 0 && !(mask & (1 << want)); want--);
+        break;
+      }
+      d += g.edgeLen[des[k + 1] >> 1];
+    }
+    if (want < 0) return this._kerbLane(g, des[v.idx]);
+    // back along the way: the lanes that lead there
+    for (k--; k >= v.idx; k--) {
+      let best = 0;
+      let off = 99;
+      for (let l = g.deLanes[des[k]] - 1; l >= 0; l--) {
+        const o = Math.abs(g.laneInto(des[k], l, des[k + 1]) - want);
+        if (o < off) {
+          off = o;
+          best = l;
+        }
+      }
+      want = best;
+    }
+    return want;
+  }
+
   _layTrail(v, s0) {
     const tr = this.transit;
     const r = v.route;
@@ -649,20 +713,9 @@ export class TransitSim {
     if (!cur.onConn && cur.next < 0 && cur.toEnd() < 60) this._chooseNext(v, cur);
 
     // ---- lanes (buses): the inside lane before a left turn, the kerb lane otherwise
+    let laneHold = Infinity;
     if (!tram && !cur.onConn && g.deLanes[cur.de] > 1 && cur.shift === 0) {
-      let want = this._kerbLane(g, cur.de);
-      if (cur.next >= 0) {
-        const mask = g.lanesToward(cur.de, cur.next);
-        if (!(mask & (1 << want))) {
-          want = 0;
-          for (let l = g.deLanes[cur.de] - 1; l >= 0; l--) {
-            if (mask & (1 << l)) {
-              want = l;
-              break;
-            }
-          }
-        }
-      }
+      let want = this._wantLane(v, run);
       // not right before the stop: stay at the kerb
       const toStop = v.stopK >= 0 ? v.stopAt - v.runS : Infinity;
       // round a van that stands there with its hazard lights on, or a sweeper (traffic/roles.js)
@@ -670,10 +723,17 @@ export class TransitSim {
         const occ = this.occStreets;
         if (occ.leader(cur.de, want, cur.s + v.def.frontRef, v.id, _lead2) && _lead2.gap < 50 && occ.halt[_lead2.id] === 2) want--;
       }
-      if (want !== cur.lane && cur.toEnd() > 12 && !(toStop < 40 && want < cur.lane)) {
-        // only into a free gap
-        if (!this.occStreets.leader(cur.de, want, cur.s + v.def.frontRef - v.info.length - 6, v.id, _lead2) || _lead2.gap > v.info.length + 14) {
-          cur.changeLane(want, Math.max(12, Math.min(30, cur.toEnd() - 6)));
+      if (want !== cur.lane && !(toStop < 40 && want < cur.lane)) {
+        // one lane at a time, and only into a free gap (a slow one needs less of it)
+        const to = cur.lane + (want > cur.lane ? 1 : -1);
+        const left = cur.toEnd();
+        const behind = v.v < 3 ? 3.5 : 6;
+        const free = !this.occStreets.leader(cur.de, to, cur.s + v.def.frontRef - v.info.length - behind, v.id, _lead2) || _lead2.gap > v.info.length + behind + 2.5 + v.v * 0.7;
+        if (left > 12 && free) cur.changeLane(to, Math.max(12, Math.min(30, left - 6)));
+        else if (cur.next >= 0 && v.stall < 40 && !(g.lanesToward(cur.de, cur.next) & (1 << cur.lane))) {
+          // the turn is not made from this lane: it waits for a gap with room left to pull over
+          const need = 13 * Math.abs(want - cur.lane) + 1;
+          if (left > need - 3) laneHold = left - need;
         }
       }
     }
@@ -759,6 +819,7 @@ export class TransitSim {
       this._junction(v, lim);
       this._lightsAhead(v, lim);
     } else this._tramRules(v, lim);
+    if (laneHold < Infinity) lim(0, laneHold, WHY.LEADER);
     // the vehicle ahead
     if (cur.leader(v.occ, v.id, 120, _lead)) {
       // (room to pull out where the one ahead stands for a while)
@@ -780,6 +841,11 @@ export class TransitSim {
     }
     if (tram && v.streetDe >= 0 && this.occStreets.leader(v.streetDe, v.streetLane, v.streetS, v.sid, _lead2)) {
       lim(_lead2.speed, _lead2.gap - 3 - 0.9 * v.v, WHY.LEADER);
+    }
+    // a car that stands in the way: across the rails, or with its tail in the junction
+    if (this.traffic !== null && v.stall < CAR_GIVE_UP) {
+      const gap = this._carGap(v);
+      if (gap < Infinity) lim(this._carV, gap - 1.5 - (this._carV > 0 ? 0.6 * v.v : 0), WHY.LEADER);
     }
     // the barrier of a raised bridge on this edge of the run or on the next two
     const dr = this.draw;
@@ -981,6 +1047,142 @@ export class TransitSim {
       }
       back = line;
     }
+  }
+
+  /**
+   * Where the reference point of a vehicle (`def.frontRef` behind its nose) will be `d` metres on along its run:
+   * the pieces after the next one too, which its cursor does not know yet.
+   * @param {Object} v one of `vehicles` @param {number} d metres @param {import('../nav/graph.js').NavSample} out
+   * @returns {boolean} false beyond the end of the run
+   */
+  wayAt(v, d, out) {
+    if (v.cur.peek(d, out, this._conn)) return true;
+    const run = v.route && v.route.runs[v.run];
+    if (!run) return false;
+    const g = v.cur.graph;
+    const at = this._runPos(v) + d;
+    for (let k = v.idx + 1; k < run.des.length && k < v.idx + 8; k++) {
+      const de = run.des[k];
+      const s = at - run.cum[k];
+      if (s > g.edgeLen[de >> 1]) continue;
+      if (s < 0) break;
+      g.sample(de, s, g.laneOffset(de, v.def.mode === 'tram' ? 0 : this._kerbLane(g, de)), out, 1);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * The first section of a vehicle when its front has gone `d` metres on: both its axles follow the lane, so its nose
+   * swings out of a bend and its flank cuts the inside of it. `L` metres of it from the nose, a little slimmer than
+   * it is (who stands beside it is not in it).
+   * @param {Object} v one of `vehicles` @param {number} d @param {number} L metres of the body, from its nose
+   * @param {{x: number, z: number, bx: number, bz: number, L: number, W: number}} b filled
+   * @returns {boolean} false beyond the end of the run
+   */
+  bodyAt(v, d, L, b) {
+    const s = v.info.sections[0];
+    const fr = v.def.frontRef;
+    let hx = -Math.sin(v.pose.yaw[0]);
+    let hz = -Math.cos(v.pose.yaw[0]);
+    let x = v.trail.x[v.trail.head];
+    let z = v.trail.z[v.trail.head];
+    if (d > 0) {
+      let qx = 0;
+      let qz = 0;
+      if (d < s.chord) {
+        v.trail.at(s.chord - d, _T);
+        qx = _T[0];
+        qz = _T[2];
+      } else {
+        if (!this.wayAt(v, d - s.chord, _S)) return false;
+        qx = _S.x;
+        qz = _S.z;
+      }
+      if (!this.wayAt(v, d, _S)) return false;
+      x = _S.x;
+      z = _S.z;
+      const l = Math.hypot(x - qx, z - qz);
+      hx = l > 0.5 ? (x - qx) / l : _S.hx;
+      hz = l > 0.5 ? (z - qz) / l : _S.hz;
+    }
+    b.bx = hx;
+    b.bz = hz;
+    b.L = L;
+    b.W = v.def.hw * 2 - 0.22;
+    b.x = x + hx * (fr - L / 2);
+    b.z = z + hz * (fr - L / 2);
+    return true;
+  }
+
+  /**
+   * Metres the front of a vehicle can go on along its own way (rails, or the lane of a bus through the junction)
+   * before it touches the body of a car that stands in it, or will be there by the time it comes (it crosses the
+   * way, or goes the same way ahead where the two merge); Infinity when the way is free. Sets `_carV`, the speed
+   * of that car along the way.
+   */
+  _carGap(v) {
+    const cars = this.traffic.cars;
+    if (!cars) return Infinity;
+    const hx = v.headingX;
+    const hz = v.headingZ;
+    const ax = v.trail.x[v.trail.head];
+    const az = v.trail.z[v.trail.head];
+    const fr = v.def.frontRef;
+    const L = v.info.sections[0].L;
+    const far = Math.min(45, (v.v * v.v) / 2 + 20);
+    const near = this._near;
+    let n = 0;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const dx = c.x - ax;
+      const dz = c.z - az;
+      const r = far + L + c.L / 2;
+      const along = dx * hx + dz * hz;
+      if (dx * dx + dz * dz > r * r || along < -L || Math.abs(c.y - v.cy) > 4) continue;
+      if (along < 0 && c.v > CAR_CREEPS) continue;
+      // (one that goes the same way beside it is no obstacle, nor is one that brakes to let it by)
+      if (c.v > CAR_CREEPS && (c.geoBig === v || (c.bx * hx + c.bz * hz > 0.5 && along < fr))) continue;
+      near[n++] = c;
+    }
+    if (n === 0) return Infinity;
+    // its nose, metre by metre along the way, and the whole of its first section for those that stand beside it
+    const b = this._nose;
+    const body = this._body;
+    const o = this._other;
+    this._carV = 0;
+    for (let d = 0; d <= far; d += 1) {
+      if (!this.bodyAt(v, d, 2.4, b)) break;
+      this.bodyAt(v, d, L, body);
+      body.W -= SLIM;
+      for (let k = 0; k < n; k++) {
+        const c = near[k];
+        if (!c) continue;
+        // (a moving one is so much further by then)
+        const go = c.v > (c.cur && c.cur.onConn ? CAR_TURNS : CAR_CREEPS) ? (c.v * d) / Math.max(v.v, 3) : 0;
+        o.x = c.x + c.bx * go;
+        o.z = c.z + c.bz * go;
+        o.bx = c.bx;
+        o.bz = c.bz;
+        o.L = c.L;
+        o.W = c.W;
+        if (!probeHits(b, 0, o)) {
+          if (go > 0 || !probeHits(body, 0, o)) continue;
+          if (d > 0) return d - 1;
+          near[k] = null; // (against its flank already: on, out of it)
+          continue;
+        }
+        if (d > 0) {
+          if (go > 0) this._carV = Math.max(0, c.v * (c.bx * b.bx + c.bz * b.bz));
+          // (before its way out, when it turns across: else the two would stand nose to nose)
+          return c.cur && c.cur.onConn && this.traffic.leavesWay ? Math.min(d - 1, this.traffic.leavesWay(c, v, d)) : d - 1;
+        }
+        // (its flank against ours already: past it; but not into one that stands before the nose)
+        if ((o.x - b.x) * hx + (o.z - b.z) * hz > 1) return 0;
+        near[k] = null;
+      }
+    }
+    return Infinity;
   }
 
   /** A tram: the street lights where the track runs in the roadway, the junctions of the track. */

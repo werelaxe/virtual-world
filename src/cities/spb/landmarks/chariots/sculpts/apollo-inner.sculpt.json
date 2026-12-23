@@ -2,7 +2,7 @@
   "name": "apollo-inner",
   "title": "Квадрига Аполлона, Александринский театр: конь у дышла (С. Пименов, 1832)",
   "source": "scripts/chariots/groups/apollo.js, part inner (node scripts/chariots/bake.mjs apollo-inner)",
-  "height": 4.354,
+  "height": 4.355,
   "floor": 0,
   "regions": [
     {
@@ -10,10 +10,10 @@
       "box": [
         -0.757,
         2.981,
-        0.128,
+        0.123,
         0.789,
         4.528,
-        1.675
+        1.669
       ],
       "tris": {
         "near": 8400,

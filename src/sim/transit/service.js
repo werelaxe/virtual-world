@@ -85,6 +85,8 @@ class Service {
     // the people of the city, where that system runs: a bus or a tram brakes for anybody on the carriageway
     const people = ctx.world && ctx.world.pedestrians;
     sim.walkers = people && people.crowd && people.crowd.key1 ? people.crowd : null;
+    const cars = ctx.world.traffic;
+    sim.traffic = cars && cars.sim ? cars.sim : null; // a tram stops before a car on its rails
     sim.step(dt);
 
     // lights

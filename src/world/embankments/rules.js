@@ -133,12 +133,23 @@ export function classifyBank(name, kind, e, n, walled, boxes = SPB_BOXES) {
   }
   if (name === 'канал Грибоедова' || KRYUKOV.has(name)) return { wall: WALL.CANAL, rail: RAIL.GRI, parapet: false };
   if (name === 'Лебяжья канавка') return { wall: WALL.LOW, rail: RAIL.NONE, parapet: false };
+  // a walled pool of the Summer Garden: its brick walls and kerb are the landmark model's (summer-garden-menagerie.js)
+  if (name === 'Менажерийный пруд') return { wall: WALL.NONE, rail: RAIL.NONE, parapet: false };
   if (SOVIET.has(name) || OUTER_NEVA.has(name) || kind === 'sea') {
     return walled ? { wall: WALL.CANAL, rail: RAIL.SOV, parapet: false } : { wall: WALL.SLOPE, rail: RAIL.NONE, parapet: false };
   }
   // everything else: ponds, ditches, unnamed arms
   if (walled) return { wall: WALL.CANAL, rail: RAIL.DEF, parapet: false };
   return { wall: WALL.SLOPE, rail: RAIL.NONE, parapet: false };
+}
+
+/**
+ * Whether an unwalled bank is a beach: the shore of Zayachy Island and the open gulf. Everywhere else on the Neva and
+ * the Nevkas a bank without a wall is grass. Arguments as for `classifyBank`.
+ */
+export function isBeach(name, kind, e, n, boxes = SPB_BOXES) {
+  if (kind === 'sea' || name === 'Невская губа' || name === 'Финский залив') return true;
+  return NEVA.has(name) && inBox(boxes.fortress, e, n);
 }
 
 /** Steepness of a grass bank as run over rise, and the widest it may get. */

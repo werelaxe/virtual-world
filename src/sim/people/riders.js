@@ -9,15 +9,18 @@
  * (`KERB_STRIP`, a lane index no car uses): the cars go by, other riders and the junction rules still see it.
  * Where the roadway is too narrow, the rider takes the lane and the cars follow.
  *
+ * Nobody rides over Nevsky: a cyclist gets off at the stop line and walks the bicycle across (life.md 6.5), then
+ * mounts and goes on (`_onFoot`).
+ *
  * The figures are drawn by the people renderer (render.js: the riding poses of rig.js `ACT`), the bicycles and
  * scooters by gearRender.js. Hosted by pedestrians.js: `update(dt)`, then `draw(R, G)` after the crowd's.
  */
 import { Rng, seedFrom } from '../../core/rng.js';
 import { DE, LIGHT, MOVER, NODE } from '../nav/const.js';
 import { parkingRows } from '../traffic/parked.js';
-import { LAYOUT, STRIDE, KIND, makeLook, createLookInfo } from './look.js';
+import { LAYOUT, STRIDE, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
 import { ROLE, roleKind, applyRole } from './roles.js';
-import { ACT, BIKE, SCOOTER } from './rig.js';
+import { ACT, BIKE, SCOOTER, PUSH_X } from './rig.js';
 import { GEAR, VARIANT } from './gear.js';
 import { ZONE, streetZone, monthOf, whiteNights } from './demand.js';
 import { drawOpening } from '../../world/bridges/schedule.js';
@@ -45,6 +48,13 @@ const T_HEAD = 1.0;
 const S0 = 1.0;
 const V_TURN = 2.6;
 const PATIENCE = 20;
+/** Walking the bicycle, m/s, and how long it takes to get off or on, seconds. */
+const V_FOOT = 1.35;
+const MOUNT_S = 0.7;
+/** The carriageway of Nevsky, its bridges among it. */
+const NEVSKY = /невский проспект|(казанский|аничков|зел[её]ный|народный) мост/i;
+/** A link between the two carriageways, or from a crossing to them, is part of the way across up to this length. */
+const CROSS_LINK = 40;
 const BIKE_TINTS = [0xb3262b, 0x2e6c54, 0x1e1f22, 0x4f6d93, 0xd8d3c8, 0xc77a1e, 0x2b4a7a, 0x6e6a64, 0x8a1e2b, 0x2f7f86];
 /** Fleet colours of the rental scooters (street.md 10.12): yellow, purple, white-black. */
 export const SCOOTER_FLEETS = Object.freeze([0xf5d21f, 0x7a3fc2, 0xf2f2f0]);
@@ -177,6 +187,8 @@ class Rider {
     this.side = 1;
     this.sideDe = -1;
     this.strip = true;
+    /** The same for the street he turns into next. */
+    this.nextStrip = true;
     this.target = 0;
     this.wheel = 0;
     this.crank = 0;
@@ -195,6 +207,12 @@ class Rider {
     /** Metres to the left of the line while going round the player, and how fast that changes (m/s). */
     this.dodge = 0;
     this.sway = 0;
+    /** Walking the bicycle (0 riding .. 1 on foot), whether that is wanted, the phase of the steps. */
+    this.walk = 0;
+    this.afoot = false;
+    this.gait = 0;
+    /** The junction of Nevsky whose carriageway is being crossed on foot, -1 none: the cars stop as for walkers. */
+    this.crossing = -1;
     /** Two on one scooter: a passenger stands behind the one who steers. */
     this.pair = false;
   }
@@ -242,8 +260,10 @@ export class Riders {
     this._weighDe = -1;
     this._area.weigh = (o) => this._weigh(o);
     this._zone = new Map();
+    this._nevNodes = null;
+    this._overs = new Map();
     this.drawn = 0;
-    this.stats_ = { spawned: 0, removed: 0, redStops: 0, yields: 0 };
+    this.stats_ = { spawned: 0, removed: 0, redStops: 0, yields: 0, walked: 0 };
   }
 
   /** Which side of a one-way embankment the water is on: +1 right of `de`, -1 left, 0 unknown or not an embankment. */
@@ -300,6 +320,93 @@ export class Riders {
       this._zone.set(e, z);
     }
     return z;
+  }
+
+  /** Is this junction on Nevsky? */
+  _onNevsky(node) {
+    if (!this._nevNodes) {
+      const g = this.g;
+      this._nevNodes = new Uint8Array(g.nodeAdj0.length);
+      for (let e = 0; e < g.edgeCount; e++) {
+        if (!(g.lanes(2 * e) > 0 || g.lanes(2 * e + 1) > 0) || !NEVSKY.test(g.nameOf(e) || '')) continue;
+        this._nevNodes[g.endNode(2 * e)] = 1;
+        this._nevNodes[g.endNode(2 * e + 1)] = 1;
+      }
+    }
+    return this._nevNodes[node] === 1;
+  }
+
+  /** The way straight over Nevsky (or one of its two carriageways) from the end of `de`, -1 when there is none. */
+  _over(de) {
+    let o = this._overs.get(de);
+    if (o === undefined) {
+      const g = this.g;
+      o = -1;
+      const node = g.endNode(de);
+      if (this._onNevsky(node) && !NEVSKY.test(g.nameOf(de >> 1) || '')) {
+        let best = 0.8;
+        for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+          const q = g.adj[p];
+          if (q === (de ^ 1) || !(g.lanes(q) > 0) || !(g.deFlags[q] & DE.DRIVE) || NEVSKY.test(g.nameOf(q >> 1) || '')) continue;
+          const t = Math.abs(g.turn(de, q));
+          if (t < best) {
+            best = t;
+            o = q;
+          }
+        }
+      }
+      this._overs.set(de, o);
+    }
+    return o;
+  }
+
+  /**
+   * Where a cyclist goes on foot: 2 here (on the way over Nevsky), 1 from the end of this street on (off the
+   * bicycle at the stop line), 0 not at all.
+   */
+  _onFoot(r) {
+    if (r.kind !== RIDER.CYCLIST) return 0;
+    const g = this.g;
+    const cur = r.cur;
+    const de = cur.de;
+    const nx = cur.next;
+    const over = this._over(de);
+    // the short link that leads to Nevsky from the crossing before it
+    const link = nx >= 0 && g.length(nx) <= CROSS_LINK && this._over(nx) >= 0;
+    if (cur.onConn) return (over >= 0 && nx === over) || link ? 2 : 0;
+    if (over >= 0) return g.length(de) <= CROSS_LINK ? 2 : 1;
+    // across: a few steps more, to the kerb
+    if (r.afoot && this._onNevsky(g.endNode(de ^ 1)) && !NEVSKY.test(g.nameOf(de >> 1) || '') && cur.s < Math.min(g.length(de) - 1, g.laneStart(de) + 7)) return 2;
+    return link ? 1 : 0;
+  }
+
+  /** Tell the cars on Nevsky that somebody on foot is on the crossing at `node` (-1: no longer). */
+  _setCrossing(r, node) {
+    if (r.crossing === node) return;
+    if (r.crossing >= 0) this._crossLegs(r.crossing, false);
+    r.crossing = node;
+    if (node >= 0) this._crossLegs(node, true);
+  }
+
+  _crossLegs(node, enter) {
+    const g = this.g;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const q = g.adj[p];
+      if (!NEVSKY.test(g.nameOf(q >> 1) || '') || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
+      if (enter) this.occ.crossEnter(q ^ 1);
+      else this.occ.crossLeave(q ^ 1);
+    }
+  }
+
+  /** On foot at the edge of the carriageway: is no car about to drive over the way across within `horizon` seconds? */
+  _wayClear(node, horizon) {
+    const g = this.g;
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const q = g.adj[p];
+      if (!NEVSKY.test(g.nameOf(q >> 1) || '') || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
+      if (!this.occ.crossingClear(q ^ 1, horizon)) return false;
+    }
+    return true;
   }
 
   /** Weight of a way out of a junction: riders keep to their street and off the motorways. */
@@ -419,6 +526,7 @@ export class Riders {
     r.side = side;
     r.sideDe = de;
     r.strip = _line.strip;
+    r.nextStrip = _line.strip;
     r.target = _line.offset;
     r.commitDe = -1;
     r.red = false;
@@ -430,6 +538,10 @@ export class Riders {
     r.bell = 0;
     r.dodge = 0;
     r.sway = 0;
+    r.walk = 0;
+    r.afoot = false;
+    r.gait = 0;
+    r.crossing = -1;
     const rng = this.rng;
     const u = rng.next();
     // 12-22 km/h on a bicycle, 15-20 on a scooter, 18-25 a courier (life.md 6.5)
@@ -484,6 +596,7 @@ export class Riders {
     if (!r.live) return;
     if (r.occ >= 0) this.occ.remove(r.occ);
     r.occ = -1;
+    this._setCrossing(r, -1);
     r.live = false;
     this.count--;
     this.stats_.removed++;
@@ -516,8 +629,23 @@ export class Riders {
 
   _report(r) {
     const c = r.cur;
-    this.occ.update(r.occ, c.occDe, r.strip ? KERB_STRIP : c.occLane, c.occS, r.v);
+    // (in a junction he is on the line of the street he comes to, and on that of the other kind while he changes)
+    const strip = c.onConn ? r.nextStrip : r.strip;
+    const other = c.onConn && r.nextStrip !== r.strip ? (strip ? c.occLane : KERB_STRIP) : -1;
+    this.occ.update(r.occ, c.occDe, strip ? KERB_STRIP : c.occLane, c.occS, r.v, other);
     if (!c.onConn) this.occ.setNext(r.occ, c.next);
+  }
+
+  /**
+   * Whoever is in front on the rider's line, into the next street too: there he looks at the line he will keep to,
+   * the kerb strip or the lane (`LaneCursor.leader` knows of car lanes only, and a rider who stood at the kerb just
+   * round the corner was ridden into).
+   */
+  _ahead(r, range) {
+    const cur = r.cur;
+    if (cur.onConn || cur.next < 0) return this.occ.leaderAhead(r.occ, -1, 0, 0, range, this._lead);
+    const len = Math.max(1, this.g.deTrim[cur.de] + this.g.laneStart(cur.next));
+    return this.occ.leaderAhead(r.occ, cur.next, r.nextStrip ? KERB_STRIP : cur.nextLane, len, range, this._lead);
   }
 
   /* ------------------------------------------------------------------------------------------ riding */
@@ -575,10 +703,13 @@ export class Riders {
     // the way on
     if (!cur.onConn && cur.next < 0 && cur.toEnd() < 45) {
       this._weighDe = cur.de;
-      const nx = this.router.nextRandom(cur.de, this.rng.next(), this._area);
+      // (who has got off to cross Nevsky crosses it)
+      const over = r.kind === RIDER.CYCLIST ? this._over(cur.de) : -1;
+      const nx = over >= 0 ? over : this.router.nextRandom(cur.de, this.rng.next(), this._area);
       if (nx >= 0 && nx !== (cur.de ^ 1)) {
         riderLine(g, nx, this._sideOf(nx), _line);
         cur.setNext(nx, _line.lane);
+        r.nextStrip = _line.strip;
       } else if (cur.toEnd() < 1) {
         // nowhere to go: leave when nobody looks, at once at the edge of the city
         r.held += dt;
@@ -592,11 +723,23 @@ export class Riders {
       const d = Math.max(0.5, cur.toEnd());
       vmax = Math.min(vmax, Math.sqrt(V_TURN * V_TURN + 2 * 1.2 * d));
     } else if (cur.onConn && Math.abs(g.turn(cur.de, cur.next)) > 0.45) vmax = Math.min(vmax, V_TURN);
+    // over Nevsky on foot, beside the bicycle: off at the stop line, on again behind the crossing
+    const foot = this._onFoot(r);
+    if (foot === 2 && !r.afoot) vmax = 0;
+    if (r.afoot) {
+      if (foot === 0) r.afoot = false;
+    } else if (v < 0.35 && (foot === 2 || (foot === 1 && cur.toStop() < 2))) {
+      r.afoot = true;
+      this.stats_.walked++;
+    }
+    const wk = r.afoot ? 1 : 0;
+    if (r.walk !== wk) r.walk = wk ? Math.min(1, r.walk + dt / MOUNT_S) : Math.max(0, r.walk - dt / MOUNT_S);
+    if (r.walk > 0) vmax = Math.min(vmax, r.walk < 1 ? 0.05 : V_FOOT);
     let a = v <= vmax ? A_MAX * (1 - Math.pow(v / Math.max(vmax, 0.3), 4)) : -Math.min(1.6, (v - vmax) * 1.5);
     const aFree = a;
     let hard = Infinity;
     // whoever rides in front on my line
-    if (cur.leader(this.occ, r.occ, Math.max(25, v * 5), this._lead)) {
+    if (this._ahead(r, Math.max(25, v * 5))) {
       a = Math.min(a, aFree + idm(v, this._lead.gap - 0.4, this._lead.speed));
       hard = Math.min(hard, this._lead.gap - 0.5);
     }
@@ -611,7 +754,8 @@ export class Riders {
         } else if (this._lead2.speed < 1 && this._lead2.gap < 10 && v > 2.8) a = Math.min(a, -1.2);
       }
     }
-    const dStop = Math.min(this._stopDistance(r), this._gateGap(r));
+    let dStop = Math.min(this._stopDistance(r), this._gateGap(r));
+    if (foot === 1 && r.walk < 1) dStop = Math.min(dStop, Math.max(0, cur.toStop()));
     if (dStop < Infinity) {
       a = Math.min(a, aFree + idm(v, dStop + S0 * 0.7, 0));
       hard = Math.min(hard, dStop);
@@ -674,6 +818,11 @@ export class Riders {
         r.commitDe = -1;
       }
     }
+    // on the carriageway of Nevsky on foot: from the kerb until the back wheel is off it
+    if (r.walk > 0 && r.afoot) {
+      if (cur.onConn) this._setCrossing(r, this._over(cur.de) === cur.next ? g.endNode(cur.de) : -1);
+      else if (r.crossing >= 0 && (g.endNode(cur.de ^ 1) !== r.crossing || cur.s > g.laneStart(cur.de) + 1.5)) this._setCrossing(r, -1);
+    } else if (r.crossing >= 0) this._setCrossing(r, -1);
     // drift to the line (no jump when the street changes)
     if (!cur.onConn) {
       const d = r.target - cur.offset;
@@ -692,6 +841,7 @@ export class Riders {
     r.wheel = (r.wheel + ds / wr) % (Math.PI * 2000);
     // pedal while holding or gaining speed, coast when braking and into a turn
     if (r.kind !== RIDER.SCOOTER && a > -0.25 && v2 > 0.5) r.crank = (r.crank + ds / 5.2) % 1000;
+    if (r.walk > 0.5) r.gait = (r.gait + ds / strideOf(this.rec[r.slot * STRIDE + L.H], Math.max(v2, 0.4), this.rec[r.slot * STRIDE + L.SEED])) % 1000;
     // a foot down at a stand
     const down = v2 < 0.6 ? 1 : 0;
     r.foot += (down - r.foot) * Math.min(1, dt * (down ? 5 : 7));
@@ -735,7 +885,13 @@ export class Riders {
       return dStop;
     }
     if (st === LIGHT.AMBER) r.commitDe = de;
+    // on foot it takes three times as long: not into a green that is nearly over
+    if (st === LIGHT.GREEN && r.afoot) {
+      const full = sig.greenShare(de) * sig.data.cycle[sig.controller(de)];
+      if (sig.greenLeft(de) < Math.min(16, full * 0.6)) return dStop;
+    }
     const node = g.endNode(de);
+    if (r.afoot && this._over(de) === nx) return this._wayClear(node, r.stall < 12 ? 4.5 : 2.5) ? Infinity : dStop;
     if (occ.pedsCrossing(de, nx) > 0) return dStop;
     if (st === LIGHT.NONE && g.nodeFlags[node] & NODE.CROSSING && occ.pedsWaiting(de, nx) > 0) return dStop;
     if (g.degree(node) >= 3 && r.stall < PATIENCE) {
@@ -795,6 +951,19 @@ export class Riders {
       out[p + L.SPEED] = 0;
       out[p + L.SIT] = (scooter ? ACT.SCOOTER : ACT.BIKE) + 0.9 * r.foot;
       out[p + L.HEAD] = 0;
+      if (r.walk > 0) {
+        // beside the bicycle, on its left, both hands on the bars
+        const k = r.walk * r.walk * (3 - 2 * r.walk) * PUSH_X;
+        out[p + L.X] = r.x + r.hz * k;
+        out[p + L.Z] = r.z - r.hx * k;
+        if (r.walk > 0.5) {
+          out[p + L.SIT] = ACT.PUSH;
+          out[p + L.PHASE] = r.gait % 1;
+          out[p + L.SPEED] = r.v;
+          out[p + L.ARMS] = ARM.ACT + 16 * ARM.ACT;
+          out[p + L.LEAN] = 0.04;
+        }
+      }
       out[p + L.FADE] = fade;
       l.count++;
       drawn++;
@@ -830,7 +999,7 @@ export class Riders {
       _put.phase = scooter ? 0 : r.crank % 1;
       _put.fade = fade;
       // a standing bicycle leans on the foot that is down
-      _put.roll = r.roll * (1 - r.foot) - 0.07 * r.foot * (scooter ? 0.5 : 1);
+      _put.roll = (r.roll * (1 - r.foot) - 0.07 * r.foot * (scooter ? 0.5 : 1)) * (1 - r.walk);
       G.put(scooter ? GEAR.SCOOTER : GEAR.BIKE, r.x, r.y, r.z, yaw, _put);
     }
     this.drawn = drawn;

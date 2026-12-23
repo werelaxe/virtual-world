@@ -21,7 +21,12 @@
  *   floor     half the width of the pedestal top the statue stands on, metres (nothing is seen through it)
  *   regions   parts to keep dense: [{ name, box: [x0, y0, z0, x1, y1, z1], tris: { near, lite, mid, far } }]
  *             (a box may lie round smaller ones that stand before it in the list: it gets what they leave)
+ *   fine      names of regions that go into their own thinning as they were cast, for example the rows of a face. A cast of over
+ *             600 000 triangles is first thinned as a whole (step 2 below), and that pass, which only sees fractions of a millimetre,
+ *             tears eyelids and the line between the lips before a region is ever reached
  *   levels    { near, lite, mid, far }: triangles of each level (defaults below)
+ *   folds     draped figures: normals and shade of near and lite are fitted to the dense surface, and the folds made darker by this
+ *             much, for the depth that thinning takes out of them (0, none; draped marble 1; see `deepen`)
  *   bounce    share of the light the stone throws back into its folds (0.75, white marble; bronze 0.3)
  *   smooth    true: near and lite with even triangles and with normals fitted to the dense surface: for a group so large that
  *             its triangles are wider than its folds (a horse and rider), whose flanks would look like crumpled paper otherwise
@@ -451,9 +456,10 @@ function thin(m, level) {
   const cut = (idx, lock, target) =>
     simplifier.simplifyWithAttributes(idx, m.pos, 3, m.nrm, 3, [w, w, w], lock, Math.max(0, Math.min(idx.length, Math.round(target) * 3)), 1, even)[0];
   let idx = m.idx;
-  // what is seen from one look in ten or less, deep in the folds: a few big triangles do
+  // what is seen from one look in ten or less, deep in the folds: a few big triangles do. Not where the folds are made
+  // darker: a big triangle that ends on the lit cloth would carry the dark of the hollow out into it as a wedge
   const shy = Uint8Array.from(m.seen, (v, i) => (v > 32 || corner[i] ? 0 : 1)), hidden = trisIn(idx, shy);
-  idx = cut(idx, shy.map((v) => 1 - v), idx.length / 3 - hidden * 0.85);
+  if (!(recipe.folds > 0 && (level === 'near' || level === 'lite'))) idx = cut(idx, shy.map((v) => 1 - v), idx.length / 3 - hidden * 0.85);
   const regions = (recipe.regions || []).filter((r) => r.tris?.[level] > 0).map((r) => ({ name: r.name, mask: inside(m, r.box), want: r.tris[level] }));
   // a region may lie round smaller ones that stand before it in the recipe: it takes what they leave
   regions.forEach((r, i) => regions.slice(0, i).forEach((q) => q.mask.forEach((v, k) => v && (r.mask[k] = 0))));
@@ -673,6 +679,23 @@ function onTriangle(pos, ia, ib, ic, p, share) {
   return Math.hypot(wx - b * ux - c * vx, wy - b * uy - c * vy, wz - b * uz - c * vz);
 }
 
+/**
+ * Folds that keep their depth after thinning. Two things go wrong at 60 000 triangles. A corner at the end of a fold carries the black of
+ * the crevice far out over a bright plane, in triangles: so normals and shade are fitted to the dense surface (`fitted`), and each corner
+ * gets what makes the triangles round it look right. And the grooves get shallower and wider, so the real shadow in them is weaker and
+ * the cloth looks paler: so what is shaded is shaded a little more. Open planes stay as they are. The seam under the plinth is no fold: a
+ * thinned plinth has no corner between its foot and its upper edge, and a dark foot would run up the whole side; it is held at 0.3.
+ * @param {number} amount the recipe's `folds`: 1 (draped marble) makes the folds a third darker, never darker than 1.65, where a crevice turns black
+ */
+function deepen(m, idx, amount) {
+  const f = fitted(m, idx), o = { ...m, nrm: f.nrm, cav: Float32Array.from(f.cav) };
+  for (const v of new Set(idx)) {
+    const c = f.cav[v], t = Math.max(0, Math.min(1, (c - 0.12) / 0.4));
+    o.cav[v] = m.pos[v * 3 + 1] < 0.008 ? Math.min(c, 0.3) : Math.min(Math.max(c, 1.65), c * (1 + 0.35 * amount * t * t * (3 - 2 * t)));
+  }
+  return o;
+}
+
 /** Mean cavity of what is seen of a surface. */
 function tone(m, idx) {
   let sum = 0, all = 0;
@@ -763,15 +786,18 @@ let top = -Infinity;
 for (let i = 1; i < mesh.pos.length; i += 3) top = Math.max(top, mesh.pos[i]);
 if (recipe.height && Math.abs(top - recipe.height) > 0.02) fail(`the mesh is ${top.toFixed(3)} m tall, the recipe says ${recipe.height}`);
 
+const fine = (recipe.fine || []).map((name) => (recipe.regions || []).find((r) => r.name === name) || fail(`"fine" names no region: ${name}`));
 if (mesh.idx.length / 3 > DENSE) {
   // more than anybody sees at arm's length: down to what the rays can go through in minutes
-  mesh.idx = simplifier.simplifyWithAttributes(mesh.idx, mesh.pos, 3, mesh.nrm, 3, [0.001, 0.001, 0.001], null, DENSE * 3, 1)[0];
+  const as = fine.length ? Uint8Array.from({ length: mesh.pos.length / 3 }) : null; // what stays as it was cast
+  for (const r of fine) inside(mesh, r.box).forEach((v, i) => v && (as[i] = 1));
+  mesh.idx = simplifier.simplifyWithAttributes(mesh.idx, mesh.pos, 3, mesh.nrm, 3, [0.001, 0.001, 0.001], as, DENSE * 3, 1)[0];
   const { pos, nrm, idx } = arrange({ ...mesh, cav: new Float32Array(mesh.pos.length / 3) }, mesh.idx);
   mesh = { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), idx };
   console.log(`thinned to ${idx.length / 3} triangles`);
 }
 
-const stamp = Buffer.from(createHash('sha256').update(`${sha} ${recipe.floor ?? 0.32} ${JSON.stringify(recipe.fit || 0)} 3`).digest('hex'));
+const stamp = Buffer.from(createHash('sha256').update(`${sha} ${recipe.floor ?? 0.32} ${JSON.stringify(recipe.fit || 0)} 3${fine.length ? JSON.stringify(fine.map((r) => r.box)) : ''}`).digest('hex'));
 let sky, seen;
 if (typeof args.cache === 'string' && existsSync(args.cache) && readFileSync(args.cache).subarray(0, 64).equals(stamp)) {
   const kept = readFileSync(args.cache).subarray(64), n = kept.length / 2;
@@ -802,7 +828,7 @@ for (const level of only) {
   if (!(levels[level] > 0)) fail(`no such level: ${level}`);
   const from = level === 'far' ? whole : mesh;
   const { idx, note } = thin(from, level);
-  const src = level === 'mid' || level === 'far' ? average(from, idx) : recipe.smooth ? fitted(from, idx) : from;
+  const src = level === 'mid' || level === 'far' ? average(from, idx) : recipe.smooth ? fitted(from, idx) : recipe.folds > 0 ? deepen(from, idx, recipe.folds) : from;
   const small = arrange(src, idx);
   const plain = encodeSculpt({ ...small, step: level === 'far' ? 0.0005 : level === 'mid' ? 0.0002 : 0.0001 });
   const back = decodeSculpt(plain);

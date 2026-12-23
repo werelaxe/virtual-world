@@ -21,6 +21,7 @@ import { DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, 
 import { extendMaterial } from '../../core/shader.js';
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildGear, GEAR, MOVE } from './gear.js';
+import { GOODS_GLSL } from './goods.js';
 
 /** Floats per gear instance. */
 export const GSTRIDE = 16;
@@ -34,7 +35,7 @@ export const G = Object.freeze({
   SCALE: 4,
   TINT: 5, // packed sRGB 0xRRGGBB
   SPIN: 6, // wheels: radians rolled; a dog: the swing of its legs, radians
-  PHASE: 7, // cranks: cycles; instruments: the player's seed; a dog: its gait, cycles
+  PHASE: 7, // cranks: cycles; instruments: the player's seed; a dog: its gait, cycles; a stall, a board: its goods
   FADE: 8, // 0..1 scale (draw-distance fade)
   TINT2: 9,
   ROLL: 10, // lean to the side, radians (a parked scooter on its stand)
@@ -48,7 +49,7 @@ export const G = Object.freeze({
 /** Kinds whose shadow is worth a real one (tall or wide things standing still or ridden). */
 const CASTERS = new Set([GEAR.PARASOL, GEAR.STALL, GEAR.EASEL, GEAR.BIKE, GEAR.TABLE]);
 
-const GEAR_VERT_HEADER = /* glsl */ `
+const GEAR_VERT_HEADER = GOODS_GLSL + /* glsl */ `
 attribute vec3 aCol;
 attribute vec4 aCtl;
 attribute vec4 gA;
@@ -83,6 +84,9 @@ const GEAR_POSE = /* glsl */ `
     if (gTag > 15.5) gHide = gD.x < gTag - 16.5;
     else if (gTag > 0.5) gHide = abs(gD.x - gTag) > 0.5;
   }
+  // (the shawls, the dolls, the portraits: another colour on every stall, some things not there: goods.js)
+  vec3 gGood = vec3(1.0);
+  if (gTint > 2.5 && !gearGood(aCtl.z, aCtl.w, gB.w, gGood)) gHide = true;
   vec3 gP = position;
   vec3 gN = normal;
   float gT = uTime + gB.w * 61.0;
@@ -125,6 +129,17 @@ const GEAR_POSE = /* glsl */ `
     gP.x += h * h * 0.8 * sin(uTime * 5.3 + gA.x);
     gP.z += h * h * 0.8 * cos(uTime * 4.1 + gA.z);
   }
+  else if (gMove == ${MOVE.WING}) {
+    // (the hand of the wing bends further than the arm)
+    float th = (0.15 + 1.0 * sin(uTime * 37.0 + gB.w * 61.0)) * (0.75 + 1.1 * abs(gP.x));
+    float sd = gP.x < 0.0 ? -1.0 : 1.0;
+    float c = cos(th);
+    float s = sin(th);
+    vec2 d = vec2(abs(gP.x) - aCtl.z, gP.y - aCtl.w);
+    gP.x = sd * (aCtl.z + d.x * c - d.y * s);
+    gP.y = aCtl.w + d.x * s + d.y * c;
+    gN.xy = vec2(gN.x * c - sd * gN.y * s, sd * gN.x * s + gN.y * c);
+  }
   float gDrop = gMove == ${MOVE.LINE} ? aCtl.z * gD.w : 0.0;
   gP *= gB.x;
   gP.z *= gD.y;
@@ -146,7 +161,7 @@ const GEAR_POSE = /* glsl */ `
   vec3 objectNormal = normalize(vec3(gCy * gN.x + gSy * gN.z, gN.y, -gSy * gN.x + gCy * gN.z));
   // (a colour above 1 is a light: the part over 1 shines by itself; a flame, which moves, flickers)
   vGearGlow = max(aCol - 1.0, 0.0) * (gMove == ${MOVE.POI} || gMove == ${MOVE.FLAME} ? 0.85 + 0.15 * sin(uTime * 23.0 + gA.x * 5.0) : 1.0);
-  vGearCol = min(aCol, vec3(1.0)) * (gTint > 1.5 ? gearUnpack(gC.y) : gTint > 0.5 ? gearUnpack(gB.y) : vec3(1.0));
+  vGearCol = min(aCol, vec3(1.0)) * (gTint > 2.5 ? gGood : gTint > 1.5 ? gearUnpack(gC.y) : gTint > 0.5 ? gearUnpack(gB.y) : vec3(1.0));
 `;
 
 function gearExtension(uniforms) {

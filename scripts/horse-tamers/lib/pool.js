@@ -7,12 +7,8 @@ import { makeGrid, rootsOf, mergeBlocks, surfaceNets, closeBand } from './mesh.j
 
 /** Start `threads` workers that build `module[entry](params)`. */
 export async function startPool(module, entry, params, threads = 2) {
-  const workers = [];
-  for (let i = 0; i < threads; i++) {
-    const w = new Worker(new URL('./worker.js', import.meta.url), { workerData: { module, entry, params } });
-    await new Promise((res, rej) => { w.once('message', res); w.once('error', rej); });
-    workers.push(w);
-  }
+  const workers = Array.from({ length: threads }, () => new Worker(new URL('./worker.js', import.meta.url), { workerData: { module, entry, params } }));
+  await Promise.all(workers.map((w) => new Promise((res, rej) => { w.once('message', res); w.once('error', rej); })));   // they build the field side by side
   let next = 0;
   const call = (w, msg, transfer = []) => new Promise((res, rej) => {
     const id = ++next;

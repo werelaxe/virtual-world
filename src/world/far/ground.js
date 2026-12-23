@@ -2,7 +2,7 @@
  * The far ground over the data (pure: runs in the far worker and in the unit tests).
  *
  * - `remapOverview`: overview.png is drawn in daylight map colours (tools/vw/overview.py); the tile ground is
- *   much darker (src/world/palette.js: the pavement is `#45474a`). Every colour of the picture is mapped to the
+ *   much darker (src/world/palette.js: the pavement is `#5d5e5f`). Every colour of the picture is mapped to the
  *   colour its surface has in the tiles, so the far ground continues the near one without a step in tone. The
  *   picture is a palette PNG, so this is a lookup table of a few hundred colours; the antialiased mixes of two
  *   surfaces land between their targets. Water keeps alpha 0 (the water plane draws it).

@@ -540,6 +540,9 @@ Mix sodium and LED street by street, not lamp by lamp. Switch on and off when th
 (`ctx.env.night` ≈ 0.39; clock times in life.md §9.1 and §10.1, which is the authority). In the white nights
 (25 May–16 July) the lamps are on only for the darkest hours, about 4 h 40 min at the solstice (22:43–03:19,
 life.md §9.2); bridges and landmarks stay floodlit [E]. Of every 40 lamps one is dead and one flickers [E].
+A road luminaire throws most of its light 40–55° off the vertical, along the street: the ground half way between two
+posts gets about a fifth to a third of what the pool under a post gets, and reads about half as light (life.md §10.3)
+[E, photographs].
 
 ### 6.5 Trolleybus and tram overhead
 
@@ -554,6 +557,7 @@ Generate along ways that carry a trolleybus route and along every `Rail` with `k
 | fixing to walls | where the pavement is narrower than 3 m: anchor plates ("розетки") on the facades at 7.5–9 m, a round or four-lobed cast plate 0.25 across with an eye bolt; span wire runs wall to wall with a porcelain insulator 1.5 m from each end | [E] |
 | at junctions | the frogs and crossings of two trolleybus lines make a visible web: 8–16 extra short wires within 20 m of the centre of the crossing | [E] |
 | tram on bridges | poles on the central reserve (21 on Trinity Bridge [S:WP-TR]) or decorated side supports (Palace Bridge, now trolleybus only: its tram tracks went in 1997 [S:WP-PA]) | |
+| over a drawbridge | a wire does not run on over a joint that opens: it is anchored at a portal (a pole at each edge of the deck and a span wire) on both sides of the joint, about 1.2 from it at the pit and at the free end, 7 from the axis on the leaf; one short bridging piece spans the joint while the leaf is down and is gone while it is up (`src/world/wires/joints.js`) | [E] |
 
 Which streets: trust the route data. As a sanity list, trolleybuses run the whole length of Nevsky, and across
 Palace Bridge; trams run on Sadovaya, Liteyny (north), Sredny prospekt V.O., Kronverksky and across
@@ -661,7 +665,7 @@ Rules for laying out a railing along an embankment edge:
 |---|---|---|---|---|
 | `D-OVAL` | Neva, left bank and Vasilyevsky Island | a half-oval bastion 22–26 long projecting 6–8 into the river. The parapet follows the oval. Two mirror-image flights 2.6 wide start at the two ends of the oval, run down along the inside of its curved wall toward each other and meet on a landing 6 × 3 at the nose, 0.4 above the water | granite steps 0.14 × 0.36; a granite bench is worked into the parapet on the street side; iron mooring rings on the landing | oval and projecting [S:WP-DN][S:FG]; sizes [E] |
 | `D-CANAL` | Fontanka, Moika, Griboyedov, Kryukov | a recess: over 9–14 m the wall steps back 2.2–3.0. One flight (60 %) or two mirrored flights (40 %) of 14–16 steps, 1.6–2.2 wide, run parallel to the embankment down to a landing 3–5 long, 0.35 above the water | the railing is interrupted by two pedestals 1.6 apart closed by a chain or a small iron gate; the recess walls are the same ashlar; a ring at the landing | [E]; a former sloping descent by the Anichkov Palace was later rebuilt as wall [S:MT] |
-| `D-PIER` | Admiralty embankment by the Palace Bridge (Дворцовая пристань) | a straight monumental stair 15 wide projecting 8 into the Neva | two bronze lions, each with a paw on a ball, on granite pedestals 2 m high flanking the top; two porphyry vases; by Rossi, 1820s | [S:FG]; sizes [E] |
+| `D-PIER` | Admiralty embankment by the Palace Bridge (Дворцовая пристань) | a straight monumental stair the whole width of the opening between the lions, **28.9 wide** [M: the mapped pier]: two flights of seven steps with a landing 2.7 deep between them, then the pier, 2.1 under the street, which stands 3.4 out into the Neva and ends in three more steps [E] | two bronze lions, each with a paw on a ball, on granite pedestals 2 m high flanking the top; two porphyry vases below on the pier; by Rossi, 1820s | [S:FG]; sizes [E] |
 | `D-SPHINX` | Университетская набережная before the Academy of Arts | straight stair 12 wide | two Egyptian granite sphinxes on tall pedestals facing each other across the stair; bronze griffins and lamp standards below | griffins restored 1934 [S:FG]; form [E] |
 | `D-STRELKA` | the Spit of Vasilyevsky Island | a semicircular esplanade with two curved ramps descending to the water, a granite ball 2 m across at the foot of each; lion-mask wall fountains | landmark, hand-built | [S:FG] two semicircular descents; rest [E] |
 
@@ -749,17 +753,18 @@ and for small ones with sculpture (Почтамтский chain bridge with four
 
 | property | value [E] |
 |---|---|
-| colour | fresh `#34363A`; normal `#4A4C50`; old and polished in the wheel tracks `#5C5E61`; repaired patches (rectangles 1–6 m², darker, with a tar-sealed edge) on 1 in 5 tiles of tier C/D |
+| colour (albedo) | fresh `#46474A`; normal `#626365`; old and polished in the wheel tracks `#777778`; repaired patches (rectangles 1–6 m², darker, with a tar-sealed edge) on 1 in 5 tiles of tier C/D |
 | relief | two shallow wheel ruts per lane (0.01–0.02 deep, normal-map only) on tier B; standing water collects in them |
 | lane width | 3.0–3.25 in the centre, 3.5 on tier E arterials; parallel parking lane 2.0–2.2 |
 | crossfall | 2 % to both kerbs; a darker gutter strip 0.3 wide at the kerb with grit and leaves |
+| how light it looks | dry asphalt is not black. Medians over 40 photographs of the city, ratios of linear light inside one frame: granite slabs are 1.7–2.5 times as light as the roadway beside them; the roadway has 0.13–0.30 of the light of a sunlit plaster front, 0.3–0.5 under an overcast sky, about 0.25 of the wall in open shade. The albedos here give those ratios; do not darken them to get "black asphalt" |
 | wet look | wetness from `ctx.env`: lower roughness to 0.15–0.25 and darken to 55 %; this is the normal state for 150 days a year |
 
 Other `Way.s` values:
 
 | `s` | look |
 |---|---|
-| `sett` | squared diabase or granite setts, top face 0.10 × 0.20, laid in straight rows across the street, joints 0.01 sand; colour dark grey-blue `#3F444B` (diabase) or grey-pink `#8E8580` (granite); slightly domed stones, polished and slippery when wet |
+| `sett` | squared diabase or granite setts, top face 0.10 × 0.20, laid in straight rows across the street, joints 0.01 sand; colour dark grey `#595A5D`, a shade bluer than asphalt (diabase) or grey-pink `#8E8580` (granite); slightly domed stones, polished and slippery when wet |
 | `paving_stones` | concrete pavers 0.10 × 0.20 × 0.06 in herringbone or basket bond, grey `#8B8A86` with 10–20 % red `#8E5A4E` or yellow blocks forming bands; or, on tier A, sawn granite slabs (§9.5) |
 | `concrete` | slabs 3 × 1.75 with tarred joints, light grey `#9B9A95`; tram track panels |
 | `gravel` | park paths: fine granite screenings, pinkish ochre `#B0957C`, compacted, edged with granite [V:P9] |
@@ -823,7 +828,7 @@ yellow or grey tiles across the dropped kerb [E].
 | id | look | where | source |
 |---|---|---|---|
 | granite slabs | sawn, flamed slabs 0.40–0.60 wide × 0.60–1.00 long × 0.08, laid in courses at right angles to the kerb with staggered joints 5 mm; grey `#9A9792` with 15 % pinkish `#A8968E` slabs at random; a darker band of small setts 0.6 wide against the kerb on some streets | all tier A pavements; squares; rebuilt stretches of tier B | [V:P14]; sizes [E] |
-| asphalt | cast asphalt, finer and blacker than the roadway `#45474A`, many trenches patched in strips 0.6–1.0 wide along the facades, puddles in the hollows, a granite kerb | 70 % of tier B and C pavements, all of tier E | [V:P10] |
+| asphalt | cast asphalt, finer and a little darker than the roadway `#5D5E5F`, many trenches patched in strips 0.6–1.0 wide along the facades, puddles in the hollows, a granite kerb | 70 % of tier B and C pavements, all of tier E | [V:P10] |
 | concrete pavers | 0.10 × 0.20 grey with a red or dark-grey border course; or 0.30 × 0.30 chamfered slabs | 20 % of tier B/C (renewed since 2010), tier E paths | [E] |
 | old stone flags | large flags of limestone ("Putilov slab") and granite, 0.6–1.0 × 0.8–1.6, irregular courses, joints 0.02–0.04 filled with earth and moss, surface worn hollow, grey-beige `#9A968C` with rust and lichen spots | the water-side footway along canal railings; inside carriage arches; a few old pavements | [V:P4] |
 | setts and cobbles | small squared setts, or rounded field cobbles 0.10–0.20 `#77726C` with granite slab "wheel tracks" 0.6 wide through them | Peter and Paul Fortress, some yards and arch passages | [E] |
@@ -841,7 +846,7 @@ sand bed heaves and visitors carry stones away [S:WP-PS][S:F25p]. The pattern, r
 
 | element | geometry |
 |---|---|
-| ground | the whole square in dark grey-blue setts `#3F444B`, top face about 0.10 × 0.20, in straight rows |
+| ground | the whole square in dark grey setts `#595A5D` with a cast of blue, top face about 0.10 × 0.20, in straight rows |
 | central field | a figure like a **shield or a rounded trapezoid**: its long base (about 145–155 m) lies parallel to the Winter Palace about 45 m in front of it; its two sides converge toward the arch of the General Staff; all corners are rounded on a radius of about 12 m; the apex is a broad arc about 40 m wide. Outlined by one light line |
 | grid | inside the outline a **square grid** of light granite strips `#B9A79C`, parallel and perpendicular to the Winter Palace: about 26–27 cells along the base and about 14 rows deep, so a cell is about 5.5 m (5–6) and a strip about 0.55 wide [cell size E from the photo]. The grid is cut off by the outline, so the cells along the slanting sides are triangles and trapezoids |
 | column frame | around the Alexander Column a rectangular frame of a double light line, about seven cells wide and five deep, centred on the column; the grid continues inside it up to the column's own granite platform |
@@ -1228,9 +1233,9 @@ Night: nothing is self-lit except lamps, lit signs, windows, type B plates and s
 | pink rapakivi granite | `#B5958A` | weathered granite | `#A8938B` |
 | grey granite | `#9C9A94` | granite below the splash line | × `#5A6048` |
 | kerb granite | `#9B948E` | old stone flags | `#9A968C` |
-| asphalt, normal | `#4A4C50` | asphalt, fresh | `#34363A` |
-| pavement asphalt | `#45474A` | granite slab pavement | `#9A9792` |
-| diabase setts | `#3F444B` | light strips, Palace Square | `#B9A79C` |
+| asphalt, normal | `#626365` | asphalt, fresh | `#46474A` |
+| pavement asphalt | `#5D5E5F` | granite slab pavement | `#9A9792` |
+| diabase setts | `#595A5D` | light strips, Palace Square | `#B9A79C` |
 | garden path screenings | `#B0957C` | road-marking white / yellow | `#E6E4DA` / `#E9B000` |
 | iron, black paint | `#1C1E1F` | old iron, brown-black | `#2A2420` |
 | Anichkov railing green | `#717B69` | gilding | `#D4AF37` |

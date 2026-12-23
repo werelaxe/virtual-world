@@ -47,8 +47,8 @@ export const STAFF_CAR = [
 ];
 /** The two leaders are two men, not one man and his reflection; the right one was sculpted facing the other way. */
 export const STAFF_LEADERS = [
-  { name: 'staff-leader-left', at: [-6.7, rise(6.7), 0.6], s: 1.13 },
-  { name: 'staff-leader-right', at: [6.7, rise(6.7), 0.6], s: 1.13, mirror: true },
+  { name: 'staff-leader-left', at: [-6.9, rise(6.9), 0.75], s: 1.13 },
+  { name: 'staff-leader-right', at: [6.9, rise(6.9), 0.75], s: 1.13, mirror: true },
 ];
 
 /** The piers of the arch: their middle from the axis, width, the front of the mass under the columns, its top, the columns from the middle. */
@@ -82,8 +82,6 @@ export const STAFF_ARMS = [
 /* ---------------------------------------------------------------------------------------- the Narva Gate */
 
 export const NARVA = { e: -2337.37, n: -4243.23, facing: 155 };
-/** The copper of the statues: the green of the gate, a shade lighter where the weather gets at it. */
-export const NARVA_GREEN = '#73A080';
 /**
  * The gate, metres: half width and half depth of the core, the arch, the stylobate, the columns (`colX` on the faces, `flankZ`
  * on the flanks, `stand` = their axes before the wall), entablature, attic; the pedestals of the warriors and the geniuses.

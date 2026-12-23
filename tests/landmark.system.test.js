@@ -357,7 +357,7 @@ describe('landmarks system', () => {
     expect(seasonKey(null, 180)).toBe(-1);
     const api = ctx.world.landmarks;
     const seasonal = api.ids.filter((id) => api.get(id).meta.seasons);
-    expect(seasonal.filter((id) => id.startsWith('summer-garden-statues-'))).toHaveLength(20);
+    expect(seasonal.filter((id) => id.startsWith('summer-garden-statues-'))).toHaveLength(21);
     expect(seasonal).toContain('summer-garden-statues-ceres');
     moveCamera(ctx, 0, 1.7, 5000); // far away: the far levels only
     await settle(ctx);

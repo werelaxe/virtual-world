@@ -1,21 +1,32 @@
 /**
  * Румянцевский обелиск «Румянцова победамъ» (V. Brenna, 1799; on the Field of Mars until 1818, here since then) in
  * the Rumyantsev Garden on the University Embankment. Dossier docs/style/landmarks.md §4.2: ≈ 21 m; a grey granite
- * obelisk on a pedestal of pink and white stone, topped by a bronze eagle on a ball; the inscription
- * «РУМЯНЦОВА ПОБѢДАМЪ».
+ * obelisk on a pedestal of pink and white stone, topped by a bronze eagle on a ball.
+ *
+ * Read off a photograph (Commons, «Румянцевский обелиск..JPG», from the Neva side) with the whole height as the measure:
+ * three low steps; a pedestal of pale weathered blocks that steps in towards the top; on its front a black plaque with the
+ * gilt inscription «РУМЯНЦОВА ПОБѢДАМЪ», a bronze wreath with two laurel branches over it, and at either side a block with
+ * arms in relief that carries a bronze garland; the obelisk, a needle 1.4 m wide at the foot and 0.72 m at the shoulders,
+ * stands on four blocks at its corners, and one sees through between them; the ball and the eagle are gilt, the wings half
+ * open and hanging. No railing stands round it. Not seen from behind [E]: the back repeats the front without the plaque.
  *
  * Origin = the OSM memorial node (planar −1297.0, −64.6) on the garden ground; +z = 150° (towards the Neva, where
- * the inscription faces). Proportions [E]: three granite steps to 7 m square, the pink pedestal 3.6 m square and
- * 4.4 m tall with white base and cornice, the obelisk 12.5 m tapering from 2.2 to 1.2 m with its pyramidion, the
- * ball and the eagle with spread wings, a low iron railing round the steps. The generic memorial prop on the node
- * is cleared.
+ * the inscription faces). The generic memorial prop on the node is cleared.
  */
-const STEP = 0.3;
-const PED0 = 3 * STEP; // the pedestal stands on the top step
-const PED1 = PED0 + 4.4;
-const OB0 = PED1 + 0.35;
-const OB1 = OB0 + 12.5;
-const TIP = OB1 + 1.0;
+import { Finish, plate } from '../../../world/landmark/kit/beast/mesh.js';
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import eagleFar from './eagles/rumyantsev-eagle.far.js';
+
+/** The steps `[width, height]` and the courses of the pedestal `[width, height, bevel of the upper edge]`, from the ground up. */
+const STEPS = [[5.9, 0.22], [5.1, 0.22], [4.4, 0.22]];
+const COURSES = [[3.2, 0.78, 0], [3.2, 0.74, 0.04], [3.0, 0.43, 0.04], [2.76, 0.3, 0.16], [2.3, 2.34, 0], [2.14, 0.51, 0], [2.0, 0.38, 0], [1.86, 0.34, 0]];
+const PED0 = STEPS.reduce((y, [, h]) => y + h, 0);
+const DIE = PED0 + 0.78 + 0.74 + 0.43 + 0.3; // the foot of the die with the plaque
+const PED1 = PED0 + COURSES.reduce((y, [, h]) => y + h, 0);
+const OB0 = PED1 + 0.32;
+const OB1 = OB0 + 12.2;
+const TIP = OB1 + 0.62;
+const W = 1.15; // half the width of the die
 
 export const meta = {
   id: 'rumyantsev-obelisk',
@@ -24,101 +35,133 @@ export const meta = {
   at: { e: -1297.0, n: -64.6 },
   facing: 150,
   ground: 'curb',
-  radius: 6,
-  height: 21.5,
+  radius: 5,
+  height: 21.1,
   clear: [{ x: 0, z: 0, r: 4.5, props: true }],
   flood: { color: '#FFE4C4', strength: 1.2 },
   studio: { detail: [0, 4, 0, 12, 20, 8] },
 };
 
+/** The eagle, carved offline after photographs (scripts/beasts/eagles.js); the kit's bird stands in without the file. */
+export const sculpts = (q) => sculptFiles('rumyantsev-eagle', q, (name) => new URL(`./eagles/${name}.vws`, import.meta.url));
+
+const square = (w, y) => [[w / 2, y, w / 2], [w / 2, y, -w / 2], [-w / 2, y, -w / 2], [-w / 2, y, w / 2]];
+
 export function build(k, env) {
   const g = k.geo(env);
-  const { KIND, PATTERN } = k;
-  const granite = k.mat(KIND.stone, '#A8938B', { pattern: PATTERN.ashlar, param: 30 });
-  const pink = k.mat(KIND.polished, '#B48C84');
-  const white = k.mat(KIND.marble, '#E6E2DA');
-  const grey = k.mat(KIND.polished, '#7E7E7C');
+  const { KIND } = k;
+  const pale = [k.mat(KIND.stone, '#A79C8F', { param: 1 }), k.mat(KIND.stone, '#9C9185', { param: 1 }), k.mat(KIND.stone, '#B0A599', { param: 1 })];
+  const step = k.mat(KIND.stone, '#918880', { param: 1 });
+  const grey = k.mat(KIND.stone, '#84847F', { param: 3 });
   const bronze = k.M.bronze;
-  const iron = k.mat(KIND.iron, '#1F2421');
   g.flood(1.2);
 
   /* ------------------------------------------------------------------ steps and pedestal */
-  g.mat(granite);
-  for (let i = 0; i < 3; i++) {
-    const w = 7.0 - i * 0.8;
-    g.box({ w, h: STEP, d: w, y: i * STEP, open: 'b' });
+  let y = 0;
+  for (const [w, h] of STEPS) {
+    g.mat(step).box({ w, h, d: w, y, open: 'b' });
+    y += h;
   }
-  g.mat(white);
-  g.box({ w: 4.1, h: 0.45, d: 4.1, y: PED0 });
-  if (g.near) g.sweep({ path: k.rectPath(3.6, 3.6), closed: true, y: PED0 + 0.45, profile: [[0, 0], [0.18, 0], [0.18, 0.1], [0.06, 0.25], [0, 0.3]] });
-  g.mat(pink);
-  g.box({ w: 3.6, h: PED1 - PED0 - 0.95, d: 3.6, y: PED0 + 0.45 });
-  g.mat(white);
-  if (g.near) {
-    g.sweep({ path: k.rectPath(3.6, 3.6), closed: true, y: PED1 - 0.5, profile: [[0, 0], [0.06, 0.08], [0.22, 0.25], [0.32, 0.4], [0.32, 0.5], [0, 0.5]] });
-  } else {
-    g.box({ w: 4.2, h: 0.5, d: 4.2, y: PED1 - 0.5 });
-  }
-  // the plinth of the obelisk
+  COURSES.forEach(([w, h, b], i) => {
+    g.mat(pale[i % 3]);
+    if (g.far) {
+      if (i !== 1 && i !== 3) g.box({ w, h: i === 0 ? h + COURSES[1][1] : i === 2 ? h + COURSES[3][1] : h, d: w, y, open: 'b' });
+    } else if (b) {
+      g.box({ w, h: h - b, d: w, y, open: 'bt' });
+      g.loft({ rings: [square(w, y + h - b), square(w - 2 * b, y + h)], closed: true });
+      g.box({ w: w - 2 * b, h: 0.001, d: w - 2 * b, y: y + h - 0.001, open: 'b' });
+    } else if (g.near) {
+      // two or three blocks to a side, a true joint between them
+      const n = i === 1 || i === 4 ? 2 : 3, J = 0.008, bw = w / n;
+      const rows = i === 4 ? 3 : 1;
+      for (let r = 0; r < rows; r++) for (let q = 0; q < n * n; q++) {
+        const c = q % n, d = (q - c) / n;
+        if (c > 0 && c < n - 1 && d > 0 && d < n - 1) continue;
+        g.mat(pale[(i + r + c * 2 + d) % 3]).box({ w: bw - J, h: h / rows - J, d: bw - J, x: -w / 2 + bw * (c + 0.5), y: y + (h / rows) * r, z: -w / 2 + bw * (d + 0.5) });
+      }
+      g.mat(step).box({ w: w - 0.05, h, d: w - 0.05, y, open: 'b' });
+    } else g.box({ w, h, d: w, y, open: 'b' });
+    y += h;
+  });
+  // the four blocks the obelisk stands on, daylight between them
   g.mat(grey);
-  g.box({ w: 2.7, h: 0.35, d: 2.7, y: PED1 });
+  if (g.far) g.box({ w: 1.4, h: OB0 - PED1, d: 1.4, y: PED1, open: 'bt' });
+  else for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) g.box({ w: 0.52, h: OB0 - PED1, d: 0.52, x: sx * 0.5, y: PED1, z: sz * 0.5 });
 
   /* ------------------------------------------------------------------ the obelisk */
-  g.loft({
-    rings: [
-      k.rectPath(2.2, 2.2).map(([x, z]) => [x, OB0, z]),
-      k.rectPath(1.25, 1.25).map(([x, z]) => [x, OB1, z]),
-    ],
-    closed: true,
-  });
-  // pyramidion
-  g.loft({
-    rings: [
-      k.rectPath(1.25, 1.25).map(([x, z]) => [x, OB1, z]),
-      k.rectPath(0.02, 0.02).map(([x, z]) => [x, TIP, z]),
-    ],
-    closed: true,
-  });
+  g.loft({ rings: [square(1.4, OB0), square(0.72, OB1), square(0.05, TIP)], closed: true });
+  g.box({ w: 1.4, h: 0.001, d: 1.4, y: OB0 });
 
   /* ------------------------------------------------------------------ the ball and the eagle */
-  g.mat(bronze).flood(1.4);
-  g.ball({ r: 0.55, y: TIP + 0.5, segments: g.seg(14, 8, 6), rings: g.seg(9, 5, 4) });
-  g.push().at(0, TIP + 1.0, 0);
-  if (g.far) g.box({ w: 2.0, h: 1.0, d: 0.4, y: 0.1 });
-  else g.withLod(g.near ? 'near' : 'mid', () => g.eagle({ h: 1.4, heads: 1, crown: false, spread: 1.0, detail: 'medium' }));
+  g.mat(k.M.gold).flood(1.2);
+  g.ball({ r: 0.29, y: TIP + 0.24, segments: g.seg(22, 8, 5), rings: g.seg(12, 6, 3) });
+  g.push().at(0, TIP + 0.51, 0);
+  if (!drawSculpt(g, env, 'rumyantsev-eagle', { far: eagleFar })) g.eagle({ h: 0.86, heads: 1, spread: 0.8, wings: 'half', detail: 'medium' });
   g.pop();
 
-  /* ------------------------------------------------------------------ inscription, plaque and railing */
-  if (g.near) {
-    g.mat(bronze).flood(1);
-    // a bronze plaque with the gilt inscription and a laurel wreath above it, on the river face of the pedestal
-    g.box({ w: 2.4, h: 1.0, d: 0.05, y: PED0 + 1.6, z: 1.8 });
-    g.push().at(0, PED0 + 3.15, 1.82).rotX(90);
-    g.torus({ R: 0.4, r: 0.07, segments: 16, tube: 4 });
-    g.pop();
-    g.text({ text: 'РУМЯНЦОВА\nПОБѢДАМЪ', x: 0, y: PED0 + 2.22, z: 1.84, h: 0.25, w: 2.1, mat: k.M.gold, font: 'serif' });
-    // the railing: iron posts with a top rail round the steps
-    g.mat(iron).flood(0.4);
-    const hw = 4.2;
-    for (const [x, z, w, d] of [[0, hw, 2 * hw, 0.05], [0, -hw, 2 * hw, 0.05], [hw, 0, 0.05, 2 * hw], [-hw, 0, 0.05, 2 * hw]]) {
-      g.box({ w: w + 0.05, h: 0.05, d: d + 0.05, x, y: 0.85, z });
-      g.box({ w: w + 0.04, h: 0.04, d: d + 0.04, x, y: 0.12, z });
-    }
-    for (let i = 0; i <= 16; i++) {
-      const t = -hw + (i * 2 * hw) / 16;
-      for (const [x, z] of [[t, hw], [t, -hw], [hw, t], [-hw, t]]) g.box({ w: 0.03, h: 0.85, d: 0.03, x, y: 0, z });
-    }
-    for (const [x, z] of [[hw, hw], [hw, -hw], [-hw, hw], [-hw, -hw]]) {
-      g.box({ w: 0.16, h: 1.0, d: 0.16, x, y: 0, z });
-      g.ball({ r: 0.1, x, y: 1.08, z, segments: 8, rings: 5 });
+  /* ------------------------------------------------------------------ plaque, wreath, arms, garlands */
+  if (!g.far) {
+    for (const s of [1, -1]) {
+      g.push().rotY(s > 0 ? 0 : 180);
+      // the blocks with arms at the corners of the die, over the edge to the sides too
+      for (const e of [-1, 1]) {
+        g.mat(pale[2]).flood(1.2).box({ w: 0.68, h: 0.86, d: 0.68, x: e * (W + 0.1 - 0.34), y: DIE + 0.98, z: W + 0.1 - 0.34 });
+        if (g.near) arms(g, k, e);
+      }
+      if (s > 0) {
+        g.mat(k.mat(KIND.polished, '#1C1B1A')).flood(0.8).box({ w: 1.18, h: 1.7, d: 0.07, y: DIE + 0.14, z: W + 0.02 });
+        if (g.near) g.text({ text: 'РУМЯНЦОВА\n\nПОБѢДАМЪ', x: 0, y: DIE + 1.02, z: W + 0.062, h: 0.2, w: 1.08, mat: k.M.gold, font: 'serif' });
+      }
+      if (g.near) laurels(g, bronze);
+      g.pop();
     }
   }
   return g;
 }
 
+/** A helmet over a shield and crossed blades in relief on the front of a corner block, and the garland that hangs from it. */
+function arms(g, k, e) {
+  const x = e * (W + 0.1 - 0.34), z = W + 0.1, y = DIE + 0.98;
+  g.push().at(x, y, z);
+  for (const s of [-1, 1]) g.box({ w: 0.05, h: 0.78, d: 0.03, y: 0.04, z: 0.015, x: s * 0.27 });
+  g.push().at(0, 0.4, 0.01).rotZ(38).box({ w: 0.05, h: 0.74, d: 0.05, y: -0.37 }).pop();
+  g.push().at(0, 0.4, 0.01).rotZ(-38).box({ w: 0.05, h: 0.74, d: 0.05, y: -0.37 }).pop();
+  g.push().at(0, 0.33, 0).rotX(90).scale(0.8, 1, 1);
+  g.lathe({ profile: [[0.24, 0], [0.24, 0.05], [0.19, 0.07], [0.06, 0.09], [0.05, 0.13], [0, 0.14]], segments: 20 });
+  g.pop();
+  g.push().at(0, 0.58, 0.02).scale(0.8, 1, 0.7);
+  g.lathe({ profile: [[0.17, 0], [0.15, 0.03], [0.14, 0.1], [0.09, 0.18], [0, 0.21]], segments: 16 });
+  g.pop();
+  g.pop();
+  g.mat(k.M.bronze);
+  const a = [x - 0.27, y + 0.02, z - 0.04], b = [x + 0.27, y + 0.02, z - 0.04];
+  g.tube({ path: Array.from({ length: 9 }, (_, i) => { const t = i / 4 - 1; return [x + 0.27 * t, y + 0.02 - 0.34 * (1 - t * t), z - 0.02]; }), radii: Array.from({ length: 9 }, (_, i) => 0.03 + 0.035 * Math.sin((i / 8) * Math.PI)), segments: 7 });
+  for (const p of [a, b]) g.box({ w: 0.07, h: 0.34, d: 0.05, x: p[0], y: p[1] - 0.36, z: p[2] + 0.02 });
+}
+
+/** The bronze wreath over the plaque with a laurel branch lying out to either side. */
+function laurels(g, bronze) {
+  const F = new Finish(g, 1, true), y = DIE + 2.14, z = W + 0.05;
+  g.mat(bronze).flood(1);
+  g.push().at(0, y, z).rotX(90).torus({ R: 0.33, r: 0.055, segments: 28, tube: 6 }).pop();
+  const leaf = (p, a, l) => plate(g, F, p, [p[0] + Math.cos(a) * l, p[1] + Math.sin(a) * l, p[2] + 0.03], { w: l * 0.42, side: [-Math.sin(a), Math.cos(a), 0], out: [0, 0, 1], n: 2, rib: 0.012, bow: 0.02, root: 0.4 });
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    for (const o of [-0.45, 0.45]) leaf([Math.cos(a) * 0.33, y + Math.sin(a) * 0.33, z + 0.045], a + Math.PI / 2 + o, 0.15);
+  }
+  for (const s of [-1, 1]) {
+    const at = (t) => [s * (0.3 + 0.72 * t), y - 0.2 + 0.16 * Math.sin(t * 2.6), z + 0.02];
+    g.tube({ path: [0, 0.25, 0.5, 0.75, 1].map(at), r: 0.018, segments: 5 });
+    for (let i = 0; i < 9; i++) for (const o of [-0.7, 0.7]) leaf(at(i / 9), (s > 0 ? 0 : Math.PI) + s * (0.25 - i * 0.06) + o, 0.2);
+  }
+}
+
 export function collision(c) {
-  c.box({ x: 0, z: 0, w: 7.0, d: 7.0, y0: 0, y1: STEP });
-  c.box({ x: 0, z: 0, w: 6.2, d: 6.2, y0: STEP, y1: 2 * STEP });
-  c.box({ x: 0, z: 0, w: 5.4, d: 5.4, y0: 2 * STEP, y1: 3 * STEP });
-  c.box({ x: 0, z: 0, w: 4.1, d: 4.1, y0: PED0, y1: OB1 });
+  let y = 0;
+  for (const [w, h] of STEPS) {
+    c.box({ x: 0, z: 0, w, d: w, y0: y, y1: y + h });
+    y += h;
+  }
+  c.box({ x: 0, z: 0, w: COURSES[0][0], d: COURSES[0][0], y0: PED0, y1: DIE });
+  c.box({ x: 0, z: 0, w: 2 * W + 0.2, d: 2 * W + 0.2, y0: DIE, y1: OB1 });
 }

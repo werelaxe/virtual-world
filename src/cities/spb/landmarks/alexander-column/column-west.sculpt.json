@@ -1,0 +1,80 @@
+{
+  "name": "column-west",
+  "title": "Александровская колонна, рельеф «Правосудие и Милосердие»",
+  "source": "scripts/palace-column/panels/west.js (node scripts/palace-column/bake.mjs west)",
+  "height": 3.1,
+  "floor": 0,
+  "bounce": 0.3,
+  "regions": [
+    {
+      "name": "head-l",
+      "box": [
+        -2.08,
+        2.48,
+        -0.1,
+        -1.6,
+        2.98,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-r",
+      "box": [
+        1.62,
+        2.48,
+        -0.1,
+        2.1,
+        2.98,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "lion",
+      "box": [
+        -0.25,
+        0.55,
+        -0.1,
+        0.45,
+        1.05,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "mask",
+      "box": [
+        0.58,
+        2.06,
+        -0.1,
+        0.9,
+        2.42,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    }
+  ],
+  "levels": {
+    "near": 57000,
+    "lite": 24000,
+    "mid": 3000,
+    "far": 80
+  }
+}

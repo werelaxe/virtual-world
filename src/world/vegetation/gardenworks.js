@@ -256,7 +256,7 @@ bool gwSurface(out vec3 col) {
           if (!outside) { col *= vec3(1.2, 1.25, 0.7); gwThrough = 1.8; }
           vec3 B = cross(N, T);
           gwNrm = normalize((outside ? N : -N) + (T * leaf.x + B * leaf.y) * 0.8 * close);
-          gwRough = 0.65;
+          gwRough = lwRough - 0.05;
         } else {
           // bare wood, dark against the sky from inside, with lumps of snow on it
           col = mix(vec3(0.25, 0.213, 0.175), vec3(0.26, 0.17, 0.125), n1) * (0.55 + 0.6 * shoot.y) * (outside ? 1.0 : 0.6);

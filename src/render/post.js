@@ -31,6 +31,7 @@ import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPr
 import { HalfFloatType, Vector2 } from 'three';
 import { FinalEffect, SanitizeEffect, TONE_MODES } from './post/final.js';
 import { clamp, smoothstep } from '../core/geo.js';
+import { NEUTRAL_TOE } from './sky/patches.js';
 
 /** Bloom threshold in exposed scene units (a white wall in the noon sun is about 1.1). */
 const BLOOM_THRESHOLD = 1.25;
@@ -340,9 +341,8 @@ export default {
     const grading = settings.get('post.grading') ? 1 : 0;
     u.get('grade').value = grading;
     u.get('vignette').value = 0.11 * grading;
-    // The black offset of the neutral curve eases off as the sky darkens (the night lives in the low values).
+    u.get('toe').value = NEUTRAL_TOE;
     const skyDark = Number.isFinite(env.skyDark) ? clamp(env.skyDark, 0, 1) : 0;
-    u.get('toe').value = 0.04 - 0.025 * skyDark;
     // Night vision only once the sky is truly dark (not in the White Nights).
     u.get('night').value = grading * skyDark * (Number.isFinite(env.night) ? smoothstep(0.2, 0.9, env.night) : 0);
 

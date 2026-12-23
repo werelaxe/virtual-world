@@ -14,8 +14,9 @@
  */
 import { rng as makeRng } from '../../core/rng.js';
 import { EDGE, NODE, DE } from '../nav/const.js';
-import { BODY, BODY_INDEX, LIVERY, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi, policeLook } from '../vehicles/catalog.js';
+import { BODY, BODY_INDEX, LIVERY, LIVERY_COLOURS, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi, pickWeddingCar, policeLook } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
+import { swept } from './sweep.js';
 
 /** Fields of a parked-car record (Float32Array, `REC` floats each). Same layout as the batch's packed record. */
 export const P = Object.freeze({
@@ -305,12 +306,13 @@ export function taxiRanks(nav, terminus = RANK_TERMINUS) {
 
 /**
  * Where a patrol car stands (life.md §3.3: one at each end of Palace Square, one at площадь Восстания): a street
- * with cars at its kerb, the piece of it nearest to `by` when that is given.
+ * with cars at its kerb, the piece of it nearest to `by` when that is given. Where nobody can stand on the street
+ * itself (the square is all lanes), the piece of the street `or` nearest to it.
  */
 const POLICE_AT = [
   { street: /^Адмиралтейский проезд$/, by: /^Дворцовая площадь$/ },
   { street: /^набережная реки Мойки$/, by: /^Дворцовая площадь$/ },
-  { street: /^площадь Восстания$/, by: null },
+  { street: /^площадь Восстания$/, by: null, or: /^улица Восстания$/ },
 ];
 
 /**
@@ -325,36 +327,37 @@ export function policePosts(g, stops, rails) {
   const tmp = new Float32Array(REC * 64);
   // the edges of the streets asked for, in one pass (a name is looked at once)
   const known = new Map();
-  const of = new Map(POLICE_AT.flatMap((at) => [at.street, at.by]).filter(Boolean).map((re) => [re, []]));
+  const of = new Map(POLICE_AT.flatMap((at) => [at.street, at.by, at.or]).filter(Boolean).map((re) => [re, []]));
   for (let e = 0; e < g.edgeCount; e++) {
     let hits = known.get(g.edgeName[e]);
     if (!hits) known.set(g.edgeName[e], (hits = [...of].filter(([re]) => re.test(g.nameOf(e))).map(([, l]) => l)));
     for (const l of hits) l.push(e);
   }
   for (const at of POLICE_AT) {
-    const px = [];
-    if (at.by) for (const e of of.get(at.by)) px.push(g.nodeX[g.edgeA[e]], g.nodeZ[g.edgeA[e]]);
-    if (at.by && !px.length) continue;
+    if (at.by && !of.get(at.by).length) continue;
+    let e = postOn(of.get(at.street), at.by ? of.get(at.by) : null);
+    if (e < 0 && at.or && of.get(at.street).length) e = postOn(of.get(at.or), of.get(at.street));
+    if (e >= 0) out.push(e);
+  }
+  return out;
+
+  /** Of the edges `own`: the nearest to the edges `by` (else the longest) with a car whose place a patrol car can take. */
+  function postOn(own, by) {
     const list = [];
-    for (const e of of.get(at.street)) {
+    for (const e of own) {
       const x = (g.nodeX[g.edgeA[e]] + g.nodeX[g.edgeB[e]]) / 2;
       const z = (g.nodeZ[g.edgeA[e]] + g.nodeZ[g.edgeB[e]]) / 2;
-      let d = at.by ? Infinity : -g.edgeLen[e];
-      for (let i = 0; i < px.length; i += 2) d = Math.min(d, Math.hypot(px[i] - x, px[i + 1] - z));
+      let d = by ? Infinity : -g.edgeLen[e];
+      if (by) for (const o of by) d = Math.min(d, Math.hypot(g.nodeX[g.edgeA[o]] - x, g.nodeZ[g.edgeA[o]] - z));
       list.push([d, e]);
     }
     list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    // the nearest with somebody at the kerb whose place a patrol car can take
     for (const [, e] of list) {
       const n = parkedOnEdge(g, e, { stops, rails, posts: [e], dayOfYear: 172 }, tmp, 0, 64);
-      let found = false;
-      for (let i = 0; i < n && !found; i++) found = tmp[i * REC + P.LIVERY] === LIVERY.POLICE;
-      if (!found) continue;
-      out.push(e);
-      break;
+      for (let i = 0; i < n; i++) if (tmp[i * REC + P.LIVERY] === LIVERY.POLICE) return e;
     }
+    return -1;
   }
-  return out;
 }
 
 function nearRank(ranks, x, z) {
@@ -377,6 +380,15 @@ const YARD_PASS = 2;
  * @param {import('../nav/graph.js').NavGraph} g @param {number} de directed edge
  */
 export function yardShift(g, de) {
+  let known = shifts.get(g);
+  if (!known) shifts.set(g, (known = new Float32Array(g.edgeCount * 2).fill(NaN)));
+  const y = known[de];
+  return y === y ? y : (known[de] = shiftBesideRow(g, de));
+}
+
+const shifts = new WeakMap();
+
+function shiftBesideRow(g, de) {
   const e = de >> 1;
   if (g.className(e) !== 'service') return 0;
   const row = parkingRows(g, e)[0];
@@ -515,6 +527,11 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
         s += 2;
         continue;
       }
+      // where the traffic passes with its tail in a turn, or cuts the inside of a bend: nobody leaves a car there
+      if (swept(g, e, _s, sc, L, row.half ? body.W - 0.3 : body.W, yardShift)) {
+        s += 1.5;
+        continue;
+      }
       if (prev >= 0) {
         const q = prev * REC;
         const pb = BODY[out[q + P.TYPE]];
@@ -566,6 +583,128 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
     }
   }
   return n;
+}
+
+/** Cars of a wedding stand this far from the kerb, and from each other (min, max), metres. */
+const WED_KERB = 0.2;
+const WED_GAP = [0.9, 1.7];
+/**
+ * Kept free before the first of them where the street begins (whoever turns into it must see the row and pull out),
+ * after it at the stop line, and at a stop line whose right turn needs the kerb lane (whoever has driven round the row
+ * must get back into it: traffic/sim.js `PASS_BACK` and a coach's length).
+ */
+const WED_START = 10;
+const WED_END = 4;
+const WED_BACK = 34;
+const _wide = new Int32Array(256);
+
+/**
+ * The cars of the wedding parties (life.md §3.3): a white limousine and one or two large sedans to a party, nose to
+ * tail at the right-hand kerb of the street nearest to `site.at`, on the side where that point lies. These streets
+ * have no parking strip: the row stands in the kerb lane, as it does in the city, so it only stands where another lane
+ * leads past it, and the caller must register every car as a halted mover (`occupancy.halt` 2).
+ * @param {import('../nav/graph.js').NavGraph} g street graph
+ * @param {{id: string, at: number[], n: number}} site `at` planar metres (e, n), `n` cars wanted
+ * @param {{stops?: ReturnType<typeof stopGrid>, dayOfYear?: number, density?: number}} opts
+ * @param {Float32Array} out records, `REC` floats each, from the first on
+ * @returns {{de: number, lane: number, s: number[], n: number}|null} the directed edge and lane, where each front stands
+ */
+export function weddingRow(g, site, opts, out) {
+  const x = site.at[0];
+  const z = -site.at[1];
+  const m = g.edgesInRadius(x, z, 75, _wide, 1);
+  let best = -1;
+  let bestD = Infinity;
+  let bestS = 0;
+  for (let k = 0; k < m; k++) {
+    const e = _wide[k];
+    if (g.edgeFlags[e] & (EDGE.TUNNEL | EDGE.PASSAGE | EDGE.ROUNDABOUT) || g.edgeBridge[e] || g.edgeLen[e] < 30) continue;
+    let along = 0;
+    for (let v = g.edgeV0[e], v1 = g.edgeV0[e + 1] - 1; v < v1; v++) {
+      const dx = g.vx[v + 1] - g.vx[v];
+      const dz = g.vz[v + 1] - g.vz[v];
+      const l = Math.hypot(dx, dz);
+      if (!(l > 0)) continue;
+      const t = Math.max(0, Math.min(1, ((x - g.vx[v]) * dx + (z - g.vz[v]) * dz) / (l * l)));
+      const d = Math.hypot(g.vx[v] + dx * t - x, g.vz[v] + dz * t - z);
+      // on the right of a -> b, or of b -> a
+      const right = dx * (z - g.vz[v]) - dz * (x - g.vx[v]) > 0;
+      const de = right ? 2 * e : 2 * e + 1;
+      if (d < bestD && g.carLanes(de) >= 2 && !g.busLane(de)) {
+        bestD = d;
+        best = de;
+        bestS = right ? along + l * t : g.edgeLen[e] - along - l * t;
+      }
+      along += l;
+    }
+  }
+  if (best < 0) return null;
+  const de = best;
+  const e = de >> 1;
+  const lane = g.deLanes[de] - 1;
+  let end = WED_END;
+  for (let i = 0, node = g.endNode(de); i < g.degree(node); i++) {
+    const o = g.out(node, i);
+    if (o !== (de ^ 1) && g.deLanes[o] > 0 && !((g.lanesToward(de, o) >> (lane - 1)) & 1)) end = WED_BACK;
+  }
+  const s0 = g.laneStart(de) + WED_START;
+  const s1 = g.stopS(de) - end;
+  const want = Math.round(site.n * Math.min(1, opts.density !== undefined ? opts.density : 1));
+  const r = makeRng('wedding', site.id, opts.dayOfYear || 0);
+  // party by party, the limousine in front; ribbons of one colour
+  const looks = [];
+  const gaps = [];
+  let total = 0;
+  for (let k = 0, left = 0, accent = 0; k < want; k++) {
+    const lead = left === 0;
+    if (lead) left = 1 + (r.next() < 0.6 ? 2 : 1);
+    left--;
+    // (a sedan where the last limousine would not fit)
+    const long = lead && total + BODY[BODY_INDEX.limo].L + 0.4 <= s1 - s0;
+    const look = pickWeddingCar(r, long ? 'limo' : 'wedcar');
+    if (lead) accent = look.accent;
+    else if (!(look.colour === 0xf1f2f0 && accent === LIVERY_COLOURS.ribbon[4])) look.accent = accent;
+    const gap = r.range(WED_GAP[0], WED_GAP[1]);
+    if (total + BODY[look.type].L + 0.4 > s1 - s0) break;
+    looks.push(look);
+    gaps.push(gap);
+    total += BODY[look.type].L + gap;
+  }
+  if (!looks.length) return null;
+  // the first car in front (the largest `s`), the row about the point asked for
+  let front = Math.max(s0 + total - gaps[gaps.length - 1], Math.min(s1, bestS + total / 2));
+  const res = { de, lane, s: [], n: 0 };
+  for (let k = 0; k < looks.length; k++) {
+    const look = looks[k];
+    const body = BODY[look.type];
+    const mid = front - body.L / 2;
+    const seed = r.next();
+    const off = g.edgeWidth[e] / 2 - body.W / 2 - WED_KERB;
+    g.sample(de, mid, off, _s, 1);
+    if (!(opts.stops && nearStop(opts.stops, _s.x, _s.z, STOP_FREE))) {
+      const o = res.n * REC;
+      out[o + P.X] = _s.x;
+      out[o + P.Y] = _s.y;
+      out[o + P.Z] = _s.z;
+      out[o + P.YAW] = Math.atan2(-_s.hx, -_s.hz) + (seed - 0.5) * 0.02;
+      out[o + P.PITCH] = Math.atan(_s.slope || 0);
+      out[o + P.ROLL] = 0;
+      out[o + P.TYPE] = look.type;
+      out[o + P.LIVERY] = look.livery;
+      out[o + P.SEED] = seed;
+      out[o + P.DIRT] = look.dirt;
+      writeHex(out, o + P.PAINT, look.colour);
+      writeHex(out, o + P.ACCENT, look.accent);
+      out[o + P.METALLIC] = look.metallic ? 1 : 0;
+      out[o + P.LIGHTS] = 32;
+      out[o + P.SPIN] = seed * 6.28;
+      out[o + P.STEER] = 0;
+      res.s.push(front);
+      res.n++;
+    }
+    front -= body.L + gaps[k];
+  }
+  return res.n ? res : null;
 }
 
 function writeHex(out, o, hex) {

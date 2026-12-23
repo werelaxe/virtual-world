@@ -6,6 +6,7 @@
  *   raised granite kerb, asphalt roadway (planks on the chain bridges);
  * - the sides along the real deck edges, from the underside up to the deck, with a cornice: coursed granite
  *   over stone arches, painted steel or iron sheets over metal ones, and a band along the arch ring;
+ *   where a street goes on from the end of the deck there is no side: a short ramp of asphalt, or the kerb of the pavement;
  * - the underside: a vault over each span (segmental, or elliptic when the deck is high), flat elsewhere;
  * - granite piers with pointed cutwaters between the spans, and abutment faces at the banks;
  * - instance lists for the railing kit (src/world/embankments/railings.js): the iron bays of the bridge's
@@ -40,7 +41,8 @@ import { Stone, lin, bankStretches, guardInset } from '../embankments/build.js';
 import { KIND } from '../embankments/patterns.js';
 import { RAIL, POST, RAILINGS, PEDESTALS, OWN_CORNERS } from '../embankments/rules.js';
 import { inPolygon, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength } from '../embankments/shore.js';
-import { guardedEdges, guardSegs } from './edges.js';
+import { roadwayOf, ROADWAY_STEP } from './roadway.js';
+import { closeNotches, floorAt, guardedEdges, guardSegs, onDeck, CLIMB, DROP } from './edges.js';
 import { SHORE_ZERO } from '../water/field.js';
 import { bridgeStyle, spanLayout, wholeDeck, straightDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
 import { drawDeck, drawLeaves, leafRest, PIT_DEPTH } from './draw.js';
@@ -228,6 +230,7 @@ export function buildBridges(tile, opts) {
   const e0 = (opts.i || 0) * T;
   const n0 = (opts.j || 0) * T;
   const S = T * 100;
+  closeNotches(tile, T);
   const stone = new Stone();
   const bays = [];
   const posts = [];
@@ -255,6 +258,14 @@ export function buildBridges(tile, opts) {
     const ends = [];
     const lines = stretches.filter((s) => s.parapet || s.rail !== RAIL.NONE);
     const railed = (x, y) => lines.some((s) => closestOnPolyline(x, y, s.pts, near1).d < 0.6);
+    /** whether the railing of a bank runs along an edge whose outward normal is (ox, oy), right beside it */
+    const along = (x, y, ox, oy) => lines.some((s) => {
+      if (closestOnPolyline(x, y, s.pts, near1).d > 0.4) return false;
+      const k = near1.seg * 2;
+      const dx = s.pts[k + 2] - s.pts[k];
+      const dy = s.pts[k + 3] - s.pts[k + 1];
+      return dy * ox - dx * oy > 0.9 * Math.hypot(dx, dy);
+    });
     for (const s of lines) {
       const n = s.pts.length;
       for (const [join, a, b, end] of [
@@ -271,7 +282,7 @@ export function buildBridges(tile, opts) {
         ends.push({ ex: s.pts[end], ey: s.pts[end + 1], x, y, dx, dy, guard: at(guardInset(s)), block: !s.parapet && RAILINGS[s.rail].post !== POST.NONE });
       }
     }
-    around = { ends, ground: { grid, polyKind, S, curb, railed, decks } };
+    around = { ends, ground: { grid, polyKind, S, curb, railed, along, decks } };
     return around;
   };
   const hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
@@ -468,7 +479,30 @@ export function buildBridges(tile, opts) {
     // kerb lines: d = +kl (left) and d = -kr (right); the kerb stone lies between them and the footway
     const kl = dl - footway - KERB_W;
     const kr = dr - footway - KERB_W;
+    // where the carriageways leave the straight strip (ramps, merging roads) the kerb follows them; there, and where
+    // the axis bends, the triangles of the top are cut small first, each point with its own offset from the axis
+    const road = footway ? roadwayOf(tile.ways, b, (x, y) => (station(x, y, sd), { s: sd.s, d: sd.d, out: sd.d >= 0 ? sd.d - kl : -sd.d - kr })) : null;
     let top = soup;
+    if (footway) {
+      const box = (road && road.box) || [Infinity, Infinity, -Infinity, -Infinity];
+      for (let t = 0; t < soup.length; t += 12) {
+        const x = (soup[t] + soup[t + 4] + soup[t + 8]) / 3;
+        const y = (soup[t + 1] + soup[t + 5] + soup[t + 9]) / 3;
+        if (Math.abs(station(x, y, sd).d - (soup[t + 3] + soup[t + 7] + soup[t + 11]) / 3) < 0.3) continue;
+        for (let k = t; k < t + 12; k += 4) {
+          box[0] = Math.min(box[0], soup[k]);
+          box[1] = Math.min(box[1], soup[k + 1]);
+          box[2] = Math.max(box[2], soup[k]);
+          box[3] = Math.max(box[3], soup[k + 1]);
+        }
+      }
+      if (box[2] > box[0]) {
+        const grid = (a, c) => Array.from({ length: Math.max(1, Math.ceil((c - a) / ROADWAY_STEP)) }, (_, k) => a + k * ROADWAY_STEP);
+        top = clipTrianglesByLevels(top, 4, 0, grid(box[0], box[2]));
+        top = clipTrianglesByLevels(top, 4, 1, grid(box[1], box[3]));
+        for (let k = 0; k < top.length; k += 4) top[k + 3] = station(top[k], top[k + 1], sd).d;
+      }
+    }
     {
       const across = footway ? [-kr - KERB_W, -kr, kl, kl + KERB_W] : [];
       // beside a tail a strip of fixed deck stays on each wall of the pit
@@ -476,7 +510,24 @@ export function buildBridges(tile, opts) {
       if (dd) across.push(leafOff - leafHw, leafOff + leafHw);
       across.sort((p, q) => p - q);
       const lvD = across.filter((v, k) => k === 0 || v - across[k - 1] > 0.01);
-      if (lvD.length) top = clipTrianglesByLevels(soup, 4, 3, lvD);
+      if (lvD.length) top = clipTrianglesByLevels(top, 4, 3, lvD);
+    }
+    // `q`: how far outside the roadway a point lies; cut along both edges of the kerb, q = 0 and q = KERB_W
+    let q = null;
+    if (road) {
+      const soup5 = [];
+      for (let k = 0; k < top.length; k += 4) {
+        const d = top[k + 3];
+        station(top[k], top[k + 1], sd);
+        soup5.push(top[k], top[k + 1], top[k + 2], d, Math.min(d >= 0 ? d - kl : -d - kr, road.outside(top[k], top[k + 1], sd.s, d)));
+      }
+      const cut = clipTrianglesByLevels(soup5, 5, 4, [0, KERB_W]);
+      top = [];
+      q = [];
+      for (let k = 0; k < cut.length; k += 5) {
+        top.push(cut[k], cut[k + 1], cut[k + 2], cut[k + 3]);
+        q.push(cut[k + 4]);
+      }
     }
     const allFoot = b.k === 'foot' || st.type === BRIDGE.CHAIN;
     const zoneOf = (d) => {
@@ -509,7 +560,7 @@ export function buildBridges(tile, opts) {
         const tl = tailAt(sc);
         if (tl && Math.abs(dc - tl.leaf.off) < tl.leaf.hw - PIT_WALL) continue;
       }
-      const zone = zoneOf(dc);
+      const zone = q ? ((v) => (v < 0 ? 0 : v < KERB_W ? 2 : 1))((q[t / 4] + q[t / 4 + 1] + q[t / 4 + 2]) / 3) : zoneOf(dc);
       const lift = zone === 2 ? KERB_H : 0;
       const P = [];
       for (let k = 0; k < 3; k++) {
@@ -539,15 +590,16 @@ export function buildBridges(tile, opts) {
           const o2 = t + ((k + 1) % 3) * 4;
           const d1 = top[o1 + 3];
           const d2 = top[o2 + 3];
-          if (Math.abs(d1 - d2) > 1e-4 || !kerbLevel(d1)) continue;
+          const q1 = q && q[o1 / 4];
+          if (q ? Math.abs(q1 - q[o2 / 4]) > 1e-4 || Math.min(Math.abs(q1), Math.abs(q1 - KERB_W)) > 1e-3 : Math.abs(d1 - d2) > 1e-4 || !kerbLevel(d1)) continue;
           const y1 = deck(top[o1 + 2]);
           const y2 = deck(top[o2 + 2]);
           // facing away from the middle of the kerb strip
           const out = Math.sign(d1 - dc);
           station(top[o1], top[o1 + 1], sd);
           pointAtPolyline(b.ax, sd.s, pt);
-          const hx = -pt.dy * out;
-          const hy = pt.dx * out;
+          const hx = q ? (top[o1] + top[o2]) / 2 - (top[t] + top[t + 4] + top[t + 8]) / 3 : -pt.dy * out;
+          const hy = q ? (top[o1 + 1] + top[o2 + 1]) / 2 - (top[t + 1] + top[t + 5] + top[t + 9]) / 3 : pt.dx * out;
           stone.quad(
             [top[o1], y1, -top[o1 + 1]],
             [top[o2], y2, -top[o2 + 1]],
@@ -588,8 +640,15 @@ export function buildBridges(tile, opts) {
     const railRuns = [];
     const inset = def ? (def.post !== POST.BRG && def.post !== POST.NONE ? def.postW / 2 + 0.03 : 0.12) : 0.25;
 
+    const { ground: about } = surroundings();
+    const self = about.decks.find((d) => d.b === piece);
+    /** how far below the deck lies what goes on from a point of its edge */
+    const belowEdge = (x, y, h, ox, oy) => h - floorAt(about, x + ox * 0.5, y + oy * 0.5, h + CLIMB, self);
+
     for (const ring of b.p) {
       const n = ring.length;
+      /** the ramps from this outline down to the street: top and foot of both ends, station, offset */
+      const ramps = [];
       for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
         const ax0 = ring[j];
         const ay0 = ring[j + 1];
@@ -608,8 +667,10 @@ export function buildBridges(tile, opts) {
         const oy = -ux;
         const sA = station(Ax, Ay, sd).s;
         const kA = sA - skew * sd.d;
+        const dA = sd.d;
         const sB = station(Bx, By, sd).s;
         const kB = sB - skew * sd.d;
+        const dB = sd.d;
         // points along the edge where it crosses the cut levels
         const cuts = [0];
         if (Math.abs(sB - sA) > 1e-3) {
@@ -620,6 +681,11 @@ export function buildBridges(tile, opts) {
         // (and, where the piers are skewed, their own levels)
         if (skew && Math.abs(kB - kA) > 1e-3) {
           for (const v of lv) if (v > Math.min(kA, kB) && v < Math.max(kA, kB)) cuts.push((v - kA) / (kB - kA));
+        }
+        // (across the end of the deck: where the kerbs come down, and often enough to tell the street from the water)
+        if (Math.abs(sB - sA) < 0.5 * len) {
+          for (const v of [kl, kl + KERB_W, -kr, -kr - KERB_W]) if (footway && v > Math.min(dA, dB) && v < Math.max(dA, dB)) cuts.push((v - dA) / (dB - dA));
+          for (let q = 1.5; q < len; q += 1.5) cuts.push(q / len);
         }
         cuts.push(1);
         cuts.sort((p, q) => p - q);
@@ -666,6 +732,27 @@ export function buildBridges(tile, opts) {
               stone.quad(at(P0, y0 - 0.45), at(P1, y1 - 0.45), at(Q1, y1 - 0.45), at(Q0, y0 - 0.45), 0, -1, 0, C_GRANITE, s0, s1, KIND.PLAIN, rnd);
               stone.quad(at(P0, y0), at(P1, y1), at(Q1, y1), at(Q0, y0), 0, 1, 0, C_GRANITE, s0, s1, KIND.PLAIN, rnd);
             }
+            continue;
+          }
+          // where a street goes on from the deck there is no side to see: the asphalt runs down to the roadway, a pavement
+          // ends with its kerb, and level with the deck there is nothing at all
+          const [g0, gm, g1] = [0.05, 0.5, 0.95].map((t) => belowEdge(p0x + (p1x - p0x) * t, p0y + (p1y - p0y) * t, y0 + (y1 - y0) * t, ox, oy));
+          if (Math.max(g0, gm, g1) < DROP && Math.min(g0, gm, g1) > -CLIMB) {
+            if (gm < 0.03) continue;
+            const dm = dA + ((dB - dA) * (t0 + t1)) / 2;
+            const street = zoneOf(dm) === 0 || !!(road && road.outside((p0x + p1x) / 2, (p0y + p1y) / 2, sm, dm) < 0);
+            const col = street ? C_ASPHALT : C_KERB;
+            const foot = Math.max(g0, gm, g1) + 0.1;
+            stone.quad(at(P0, y0 - foot), at(P1, y1 - foot), at(P1, y1), at(P0, y0), hx, 0, hz, col, s0, s1, KIND.PLAIN, rnd);
+            if (!street) continue;
+            const w = Math.max(0.6, Math.min(1.5, 3 * gm));
+            const R0 = [p0x + ox * w, y0 - Math.max(0, g0) - 0.005, -(p0y + oy * w)];
+            const R1 = [p1x + ox * w, y1 - Math.max(0, g1) - 0.005, -(p1y + oy * w)];
+            const [d0, d1] = [dA + (dB - dA) * t0, dA + (dB - dA) * t1];
+            const [e0s, e1s] = [station(p0x + ox * w, p0y + oy * w, sd).s, station(p1x + ox * w, p1y + oy * w, sd).s];
+            triangle(stone, at(P0, y0), at(P1, y1), R1, 0, 1, 0, col, sm, KIND.DECK, dm, [d0, d1, d1], [s0, s1, e1s]);
+            triangle(stone, at(P0, y0), R1, R0, 0, 1, 0, col, sm, KIND.DECK, dm, [d0, d1, d0], [s0, e1s, e0s]);
+            ramps.push({ T0: at(P0, y0), T1: at(P1, y1), R0, R1, s: sm, d: dm });
             continue;
           }
           const faceKind = isStone ? (span || runs.length ? wallKind : KIND.CANAL) : KIND.STEEL;
@@ -741,12 +828,29 @@ export function buildBridges(tile, opts) {
           }
         }
       }
+      // round an outer corner two ramps are joined by a fan, and where the next piece is none the ramp ends in a cheek
+      for (let k = 0; k < ramps.length; k++) {
+        const a = ramps[k];
+        const c = ramps[(k + 1) % ramps.length];
+        const meet = (p, q) => Math.hypot(p[0] - q[0], p[2] - q[2]) < 0.25;
+        const joined = ramps.length > 1 && meet(a.T1, c.T0);
+        const before = ramps.length > 1 && meet(a.T0, ramps[(k + ramps.length - 1) % ramps.length].T1);
+        const flat = (t, f) => [t[0], Math.min(t[1], f[1]) - 0.05, t[2]];
+        const [lx, lz] = [a.T1[0] - a.T0[0], a.T1[2] - a.T0[2]];
+        // (at an inner corner they run into each other)
+        const outer = joined && lz * (c.T1[0] - c.T0[0]) - lx * (c.T1[2] - c.T0[2]) > 0;
+        if (outer && Math.hypot(a.R1[0] - c.R0[0], a.R1[2] - c.R0[2]) > 0.02) triangle(stone, a.T1, a.R1, c.R0, 0, 1, 0, C_ASPHALT, a.s, KIND.DECK, a.d, [a.d, a.d, a.d], [a.s, a.s, a.s]);
+        if (!joined) triangle(stone, a.T1, a.R1, flat(a.T1, a.R1), lx, 0, lz, C_ASPHALT, a.s, KIND.PLAIN, a.d, [a.d, a.d, a.d], [a.s, a.s, a.s]);
+        if (!before) triangle(stone, a.T0, a.R0, flat(a.T0, a.R0), -lx, 0, -lz, C_ASPHALT, a.s, KIND.PLAIN, a.d, [a.d, a.d, a.d], [a.s, a.s, a.s]);
+      }
     }
 
     // ---- railings: along every edge of the deck beside which there is a drop, wings and slanting ends included, up to
     // the bank, where they meet the railing of the embankment
     const seated = !!PEDESTALS[st.corner];
     const own = OWN_CORNERS.has(b.n);
+    /** where the railing of each side meets the bank */
+    const corners = [];
     {
       const { ends, ground } = surroundings();
       const topAt = (x, y) => deck(station(x, y, sd).s);
@@ -767,7 +871,6 @@ export function buildBridges(tile, opts) {
       if (own) rule.skip = (x, y, long) => !long || !inRun(x, y);
       // the iron runs on over the bank to the sculptures
       if (seated) rule.extra = (x, y, long) => long && inRun(x, y);
-      const corners = [];
       for (const chain of guardedEdges(ground.decks.find((d) => d.b === piece), ground, topAt, rule)) {
         if (chain.nub) continue; // (the ground stops a walker there: terrain.js)
         const edge = simplifyLine(chain.pts, 0.03).pts;
@@ -788,8 +891,20 @@ export function buildBridges(tile, opts) {
             const d = Math.hypot(e.ex - edge[at], e.ey - edge[at + 1]);
             if (d < best) (best = d), (c = e);
           }
-          const ext = c ? Math.max(0, Math.min(0.7, (c.x - edge[at]) * ux + (c.y - edge[at + 1]) * uy)) : 0;
-          meets[q] = { c, ux, uy, x: edge[at], y: edge[at + 1] };
+          let ext = c ? Math.max(0, Math.min(0.7, (c.x - edge[at]) * ux + (c.y - edge[at + 1]) * uy)) : 0;
+          if (c && best > 0.55) {
+            // (over another deck that one's own railing goes on to the bank)
+            const w = q ? inset : -inset;
+            const mx = (c.x + edge[at] + ux * ext - uy * w) / 2;
+            const my = (c.y + edge[at + 1] + uy * ext + ux * w) / 2;
+            if (ground.decks.some((d) => d.b !== piece && onDeck(d, mx, my) && Math.abs(d.top(mx, my) - topAt(edge[at], edge[at + 1])) < DROP)) (c = null), (ext = 0);
+          }
+          // (and a corner takes one end of a railing, the nearer one)
+          if (c && meets[0] && meets[0].c === c) {
+            if (meets[0].off < best) (c = null), (ext = 0);
+            else meets[0].c = null;
+          }
+          meets[q] = { c, off: best, ux, uy, x: edge[at], y: edge[at + 1] };
           edge[at] += ux * ext;
           edge[at + 1] += uy * ext;
         }
@@ -910,7 +1025,14 @@ export function buildBridges(tile, opts) {
         const atStart = firstIsLow === wantLow;
         ends.push(atStart ? [r, r.Rx0, r.Ry0, r.rs0, -1] : [r, r.Rx1, r.Ry1, r.rs1, 1]);
       }
-      for (const [r, X, Y, sEnd, sgn] of ends) {
+      for (let [r, X, Y, sEnd, sgn] of ends) {
+        // (a side that widens into a wing on its way to the bank ends at the bank, not where it starts to widen)
+        const c = corners.find((c) => c.side === side && (c.x - X) * r.dxu * sgn + (c.y0 - Y) * r.dyu * sgn > 1);
+        if (c && seated) {
+          const [ux, uy] = [c.ux * sgn, c.uy * sgn];
+          r = { dxu: ux, dyu: uy, ox: uy, oy: -ux, dirX: ux, dirY: uy };
+          [X, Y, sEnd] = [c.x, c.y0, c.s];
+        }
         if (X < 0.6 || Y < 0.6 || X > T - 0.6 || Y > T - 0.6) continue;
         const { dxu, dyu, ox, oy, dirX, dirY } = r;
           const ped = PEDESTALS[st.corner];

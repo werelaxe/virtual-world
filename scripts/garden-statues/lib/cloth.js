@@ -175,6 +175,103 @@ export function roll(draw, knots, { lift = 0, n = 0, crest = 1.7, life = 0.16, r
   return f;
 }
 
+/**
+ * Cloth as cloth hangs: narrow ridges with hollows between them, not rolls laid side by side. `relief` raises and sinks the
+ * surface of a mass along strokes drawn on it, each stroke with its own slope to either side:
+ *   { draw, knots: [[a, b, left, right, height], ...], sharp, life, p }
+ * `draw` is from drawFrom or drawRound (or null: the knots are then [x, y, z, left, right, height] on the surface), `left`
+ * and `right` are the reach of the fold to each side as one looks along it from outside, `height` is negative for a valley.
+ * `sharp` 0 gives a round crest, 1 a pinched one with hollow flanks. Ridges that run together merge instead of piling up, so
+ * a bundle can be gathered to a point. The field is returned at `lip` of its slope to stay a safe distance.
+ */
+export function relief(field, strokes, { fade = 0.045, lip = 0.6 } = {}) {
+  const S = [];
+  for (const s of strokes.filter(Boolean)) {
+    const own = !s.draw, base = s.draw || { field };
+    const n = s.n || Math.max(8, (s.knots.length - 1) * 5), pts = [], seed = s.seed ?? (s.knots[0][0] * 37.7 + s.knots[0][1] * 91.3), life = s.life ?? 0.12;
+    const k = s.knots, w = k[0].length;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n * (k.length - 1), j = Math.min(k.length - 2, Math.floor(u)), t = u - j;
+      const p0 = k[Math.max(0, j - 1)], p1 = k[j], p2 = k[j + 1], p3 = k[Math.min(k.length - 1, j + 2)], q = new Array(w);
+      for (let c = 0; c < w; c++) {
+        // positions along a smooth curve, widths and heights without overshoot
+        q[c] = c < w - 3 ? 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t * t + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * t * t * t)
+          : p1[c] + (p2[c] - p1[c]) * t * t * (3 - 2 * t);
+      }
+      const c = own ? q.slice(0, 3) : base(q[0], q[1]);
+      if (!c) continue;
+      const f = base.field, e = 3e-3;
+      const g = V.norm([f(c[0] + e, c[1], c[2]) - f(c[0] - e, c[1], c[2]), f(c[0], c[1] + e, c[2]) - f(c[0], c[1] - e, c[2]), f(c[0], c[1], c[2] + e) - f(c[0], c[1], c[2] - e)]);
+      pts.push([...c, Math.max(1e-3, q[w - 3] * (1 + life * 0.5 * Math.sin(i * 0.71 + seed))), Math.max(1e-3, q[w - 2] * (1 + life * 0.5 * Math.sin(i * 0.57 + seed * 1.3 + 1))), q[w - 1] * (1 + life * Math.sin(i * 0.47 + seed * 1.7 + 2)), ...g]);
+    }
+    const m = pts.length;
+    if (m < 2) continue;
+    const { nearest, T } = sweepTable(pts), Q = new Float64Array(m * 9), bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    pts.forEach((p, i) => {
+      const nn = p.slice(6, 9), r = V.norm(V.cross(T[i], nn)), e = Math.max(p[3], p[4]) + fade;
+      for (let c = 0; c < 3; c++) { bb[c] = Math.min(bb[c], p[c] - e); bb[c + 3] = Math.max(bb[c + 3], p[c] + e); }
+      Q.set([p[3], p[4], p[5], ...nn, ...r], i * 9);
+    });
+    S.push({ nearest, Q, bb, sharp: s.sharp ?? 0.25 });
+  }
+  const B = new Float64Array(S.length * 6);
+  S.forEach((s, i) => B.set(s.bb, i * 6));
+  const E = 0.13;
+  const f = (x, y, z) => {
+    const d = field(x, y, z), a = d < 0 ? -d : d;
+    if (a > fade) return d * lip;
+    let up = 0, down = 0;
+    for (let i = 0; i < S.length; i++) {
+      const o = i * 6;
+      if (x < B[o] || y < B[o + 1] || z < B[o + 2] || x > B[o + 3] || y > B[o + 4] || z > B[o + 5]) continue;
+      const s = S[i], q = s.nearest(x, y, z), Q = s.Q, k = q.i * 9, t = q.t, v = 1 - t;
+      const vx = x - q.x, vy = y - q.y, vz = z - q.z;
+      const nx = Q[k + 3] * v + Q[k + 12] * t, ny = Q[k + 4] * v + Q[k + 13] * t, nz = Q[k + 5] * v + Q[k + 14] * t;
+      const side = vx * (Q[k + 6] * v + Q[k + 15] * t) + vy * (Q[k + 7] * v + Q[k + 16] * t) + vz * (Q[k + 8] * v + Q[k + 17] * t);
+      const n1 = (vx * nx + vy * ny + vz * nz), n2 = n1 * n1 / (nx * nx + ny * ny + nz * nz + 1e-12), lat = Math.sqrt(q.d2 > n2 ? q.d2 - n2 : 0);
+      // the reach of its own side; round the end of the stroke one passes smoothly into the other
+      let e = 0.5 + 0.55 * side / (lat + 1e-9);
+      e = e < 0 ? 0 : e > 1 ? 1 : e * e * (3 - 2 * e);
+      const l = lat / ((Q[k] * v + Q[k + 9] * t) * (1 - e) + (Q[k + 1] * v + Q[k + 10] * t) * e);
+      if (l >= 1) continue;
+      const h = Q[k + 2] * v + Q[k + 11] * t, r = 1 - l, soft = r * r * (1 + 2 * l);
+      let pin = 1 + E * 0.5 - Math.sqrt(l * l + E * E * 0.25);
+      pin = pin > 0 ? pin : 0;
+      const g = h * (soft * (1 - s.sharp) + pin * pin * r * s.sharp);
+      if (g > 0) up += g * g * g; else down += g * g;
+    }
+    if (up === 0 && down === 0) return d * lip;
+    let win = (fade - a) / (fade * 0.45);
+    if (win > 1) win = 1;
+    return (d - (Math.cbrt(up) - Math.sqrt(down)) * win) * lip;
+  };
+  let mx = 0;
+  for (const s of S) for (let i = 2; i < s.Q.length; i += 9) mx = Math.max(mx, s.Q[i]);
+  // the field runs low by `lip`: its box is wider by what a soft join of 2 cm would otherwise miss
+  const m = mx + 0.02;
+  f.b = field.b.map((v, i) => v + (i < 3 ? -m : m));
+  f.slack = Math.max(field.slack || 0, mx);
+  return f;
+}
+
+/**
+ * Cloth of a true thickness: the solid is hollowed `th` behind its own surface wherever `where` is negative (usually the
+ * strip above a hem), so a hem waves with the folds that run into it and throws a shadow under its edge.
+ */
+export function hollowed(field, th, where, k = 0.004) {
+  const f = (x, y, z) => {
+    const d = field(x, y, z), i = d + th, w = where(x, y, z);
+    let h = i > w ? i : w;                                       // the hollow
+    const q = k - Math.abs(i - w);
+    if (q > 0) h += q * q / (4 * k);
+    const c = -h, r = k - Math.abs(d - c);
+    return (d > c ? d : c) + (r > 0 ? r * r / (4 * k) : 0);
+  };
+  f.b = field.b;
+  f.slack = field.slack || 0;
+  return f;
+}
+
 /** A region cut by any height function: negative below y = H(x, z) (above it with `above`). */
 export function under(H, { above = false, steep = 1.5 } = {}) {
   const lip = 1 / Math.hypot(1, steep);

@@ -91,16 +91,7 @@ uniform float uTime;
 #include <vw_noise>
 #include <vw_sky>
 
-float skyFbm( vec2 p ) {
-	float a = 0.5;
-	float s = 0.0;
-	for ( int i = 0; i < 5; i ++ ) {
-		s += a * vwNoise2( p );
-		p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 17.3;
-		a *= 0.5;
-	}
-	return s / 0.96875;
-}
+#define CLOUD_STEPS 6
 
 float skyFbm3( vec2 p ) {
 	float s = 0.5 * vwNoise2( p );
@@ -109,6 +100,33 @@ float skyFbm3( vec2 p ) {
 	p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 17.3;
 	s += 0.125 * vwNoise2( p );
 	return s / 0.875;
+}
+
+// Noise whose octaves fade out where they fall under the pixel (fw: footprint of p), so that nothing crawls
+// towards the horizon.
+float skyFbmL( vec2 p, float fw, int octaves, float gain ) {
+	float a = 0.5;
+	float s = 0.0;
+	float t = 0.0;
+	float f = fw;
+	for ( int i = 0; i < octaves; i ++ ) {
+		float w = 1.0 - smoothstep( 0.35, 1.0, f );
+		s += a * ( w > 0.0 ? mix( 0.5, vwNoise2( p ), w ) : 0.5 );
+		t += a;
+		p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 17.3;
+		a *= gain;
+		f *= 2.0;
+	}
+	return s / t;
+}
+
+// Fibres of cirrus: noise stretched along the angle ang, bent by a slow warp.
+float skyFibres( vec2 p, float ang, float seed, float fw ) {
+	float ca = cos( ang );
+	float sa = sin( ang );
+	vec2 q = vec2( ( ca * p.x - sa * p.y ) * 1.5, ( sa * p.x + ca * p.y ) * 3.4 ) + seed;
+	q += ( vec2( vwNoise2( q * 0.55 + 7.0 ), vwNoise2( q * 0.55 + 29.0 ) ) - 0.5 ) * 1.9;
+	return skyFbmL( q, fw * 3.4, 4, 0.6 );
 }
 
 vec3 skyFog( vec3 d ) {
@@ -135,48 +153,95 @@ void main() {
 	vec3 lowCol = uCloudFlat;
 
 	#ifdef SKY_CLOUDS
+	// Footprint of the pixel on the cloud planes, taken outside the branch (inside one it is undefined).
+	vec2 footLow = fwidth( d.xz / ( max( y, 0.0 ) + 0.1 ) );
+	vec2 footHigh = fwidth( d.xz / ( max( y, 0.0 ) + 0.3 ) );
 	if ( y > -0.02 ) {
 
 		float yy = max( y, 0.0 );
 
-		// High layer: thin streaks that keep the light long after the ground has lost it.
-		vec2 ph = d.xz / ( yy + 0.22 );
-		ph = mat2( 0.8, 0.6, -0.6, 0.8 ) * ph;
-		ph = ph * vec2( 0.55, 1.9 ) + uCloudMove.zw;
-		float wh = skyFbm3( ph * 0.7 + 3.1 );
-		float nh = skyFbm3( ph + vec2( wh * 1.6, 0.0 ) );
+		// High layer: patches of fibres that keep the light long after the ground has lost it. Two directions cross
+		// at a wide angle, each in its own patches: one direction alone lines up into shafts under its vanishing point.
+		vec2 ph = d.xz / ( yy + 0.3 ) * 1.15 + uCloudMove.zw;
+		float pt = skyFbm3( ph * 0.45 + 3.1 );
 		float highAmount = 0.2 + 0.8 * smoothstep( 0.08, 0.5, uCloud.x );
-		cloudHigh = smoothstep( 0.5, 0.86, nh ) * 0.62 * highAmount * above;
+		float patches = smoothstep( 0.4, 0.66, pt );
+		if ( patches > 0.0 ) {
+			float fh = max( footHigh.x, footHigh.y ) * 1.15;
+			float sel = smoothstep( 0.42, 0.58, vwNoise2( ph * 0.7 + 51.0 ) );
+			float nh = 0.0;
+			if ( sel < 0.999 ) nh += ( 1.0 - sel ) * skyFibres( ph, 0.35, 0.0, fh );
+			if ( sel > 0.001 ) nh += sel * skyFibres( ph, 1.75, 41.0, fh );
+			cloudHigh = smoothstep( 0.3, 0.95, nh * 0.6 + pt * 0.4 ) * patches * 0.55 * highAmount * above * ( 1.0 - 0.35 * smoothstep( 0.5, 1.0, yy ) );
+		}
 
-		// Low layer: heaps with lit sides and grey bases, closing into a deck as the cover grows.
-		vec2 pl = d.xz / ( yy + 0.085 ) * 0.62 + uCloudMove.xy;
-		vec2 warp = vec2( vwNoise2( pl * 0.5 + 9.7 ), vwNoise2( pl * 0.5 + 31.9 ) ) - 0.5;
-		pl += warp * 0.7;
-		float n = skyFbm( pl );
-		float th = mix( 0.7, 0.22, uCloud.x );
-		float edge = mix( 0.16, 0.3, uCloud.y );
-		cloudLow = smoothstep( th, th + edge, n ) * above;
-		// A full cover is a closed deck: no blue holes, only the swells of its underside (below).
-		cloudLow = max( cloudLow, smoothstep( 0.8, 0.97, uCloud.x ) * above );
+		// Low layer: heaps with a flat grey base and domed, sunlit sides, seen from below. The noise is a height over
+		// the base; the ray climbs through it in a few steps, so between two heaps one sees the lit flank of the far
+		// one. As the cover grows the heaps flatten and close into a deck.
+		vec2 pb = d.xz / ( yy + 0.1 ) * 1.35;
+		vec2 off = uCloudMove.xy;
+		vec2 warp = ( vec2( vwNoise2( ( pb + off ) * 0.6 + 9.7 ), vwNoise2( ( pb + off ) * 0.6 + 31.9 ) ) - 0.5 ) * 0.55;
+		float fl = max( footLow.x, footLow.y ) * 1.35 * 4.0;
+		float th = 0.745 - 0.41 * uCloud.x;
+		float heap = 1.0 - uCloud.y;
+		vec2 toSun = normalize( uSunDir.xz + vec2( 1e-4 ) );
+		float azSun = clamp( dot( normalize( d.xz + vec2( 1e-4 ) ), toSun ) * 0.5 + 0.5, 0.0, 1.0 );
+		float trans = 1.0;
+		float light = 0.0;
+		float prev = -1.0;
+		float enter = -1.0;
+		for ( int i = 0; i < CLOUD_STEPS; i ++ ) {
+			float t = ( float( i ) + 0.5 ) / float( CLOUD_STEPS );
+			vec2 p = pb * ( 1.0 + 0.42 * t * ( 1.0 - 0.8 * uCloud.y ) ) + off + warp;
+			vec2 p2 = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 17.3;
+			float big = 0.62 * vwNoise2( p ) + 0.38 * vwNoise2( p2 );
+			float rise = ( 0.17 * t * t + 0.02 * t ) * heap;
+			float over = big * 0.72 + 0.28 - th - rise;
+			// how deep in the heap the ray is before the fine shape: tells where between two steps it came in, so that
+			// the steps leave no contour lines
+			float deep = over - 0.14;
+			if ( over <= 0.0 ) enter = -1.0;
+			if ( over > 0.0 ) {
+				float det = skyFbmL( mat2( 1.6, 1.2, -1.2, 1.6 ) * p2 + 17.3, fl, 4, 0.55 );
+				over += ( det - 1.0 ) * 0.28;
+				float al = smoothstep( 0.0, mix( 0.05 + 0.05 * t, 0.3, uCloud.y ), over );
+				if ( al > 0.0 ) {
+					// lit by the height at which the ray came into the heap, a little by how high it is now
+					if ( enter < 0.0 ) enter = t - ( i > 0 ? ( prev < 0.0 ? clamp( deep / max( deep - prev, 1e-4 ), 0.0, 1.0 ) : 1.0 ) / float( CLOUD_STEPS ) : 0.0 );
+					float h = mix( enter, t, 0.35 );
+					float lit = smoothstep( 0.0, 0.52, h * ( 0.45 + 1.1 * det ) + ( det - 0.5 ) * 0.4 );
+					// towards the sun one looks at the shaded flanks
+					lit = mix( lit, lit * 0.6 + 0.08, azSun );
+					// thin parts of the base let the light through; edges glow, most against the sun
+					lit = max( lit, ( 1.0 - t ) * ( 0.2 - 1.2 * over + 0.7 * ( det - 0.5 ) ) );
+					lit = max( lit, ( 1.0 - smoothstep( 0.0, 0.1, over ) ) * ( 0.5 + 0.35 * azSun ) );
+					light += trans * al * lit;
+					trans *= 1.0 - al;
+					if ( trans < 0.02 ) break;
+				}
+			}
+			prev = deep;
+		}
+		float thick = 1.0 - trans;
+		float lit = light / max( thick, 1e-3 );
+		// A full cover is a closed deck: no blue holes, only the swells of its underside.
+		cloudLow = max( thick, smoothstep( 0.8, 0.97, uCloud.x ) ) * above;
 
 		if ( cloudLow > 0.002 ) {
 
-			vec2 toSun = normalize( uSunDir.xz + vec2( 1e-4 ) );
-			float n2 = skyFbm3( pl + toSun * 0.3 );
-			float thick = smoothstep( th, th + 0.42, n );
-			// Sides that fall away towards the sun are lit; the thick middle is seen from below, in shade.
-			float lit = clamp( 0.5 + ( n - n2 ) * 4.5, 0.0, 1.0 );
-			lit = mix( lit, 0.35, thick * 0.55 );
-			// A deck has no sides: slow swells and soft rolls (stretched across the wind) of lighter and darker
-			// grey instead, and it is darker overhead than towards the horizon (life.md §9.3: #A9AEB4 / #C2C5C8).
-			float swell = skyFbm3( pl * 0.8 + 5.0 );
-			float rolls = skyFbm3( mat2( 0.8, 0.6, - 0.6, 0.8 ) * pl * vec2( 2.6, 0.8 ) + 11.0 );
-			float deck = smoothstep( 0.22, 0.78, swell * 0.62 + rolls * 0.38 );
-			lit = mix( lit, 0.12 + 0.88 * deck * ( 0.55 + 0.45 * ( 1.0 - thick ) ), uCloud.y );
-			lowCol = mix( uCloudShade, uCloudLit, lit );
+			if ( uCloud.y > 0.001 ) {
+				// A deck has no sides: slow swells and soft rolls of lighter and darker grey instead, and it is darker
+				// overhead than towards the horizon (life.md §9.3: #A9AEB4 / #C2C5C8).
+				vec2 pd = pb * 0.62 + off;
+				float swell = skyFbm3( pd * 0.8 + 5.0 );
+				float rolls = skyFbm3( mat2( 0.8, 0.6, - 0.6, 0.8 ) * pd * vec2( 1.8, 1.0 ) + 11.0 );
+				float deck = smoothstep( 0.22, 0.78, swell * 0.62 + rolls * 0.38 );
+				lit = mix( lit, 0.12 + 0.88 * deck * ( 0.55 + 0.45 * ( 1.0 - thick * 0.6 ) ), uCloud.y );
+			}
+			lowCol = mix( uCloudShade, uCloudLit, clamp( lit, 0.0, 1.0 ) );
 			lowCol *= 1.0 - 0.36 * smoothstep( 0.08, 0.85, yy ) * uCloud.y;
 			// Thin edges let the sun through: the silver lining, and the bright patch where the sun stands.
-			lowCol += uSunAureole * ( 1.6 * sd8 * ( 1.0 - thick ) + 0.5 * sd2 * sd2 * uCloud.y ) * uCloud.w;
+			lowCol += uSunAureole * ( 1.6 * sd8 * ( 1.0 - smoothstep( 0.5, 1.0, thick ) ) + 0.5 * sd2 * sd2 * uCloud.y ) * uCloud.w;
 
 		}
 
@@ -347,10 +412,10 @@ export function createSkyDome(env, opts = {}) {
       lastElapsed = t;
       const m = uniforms.uCloudMove.value;
       const k = (dts * 4) / 1500;
-      m.x -= env.wind.x * k * 0.62;
-      m.y -= env.wind.z * k * 0.62;
-      m.z -= (env.wind.x * 0.8 - env.wind.z * 0.6) * k * 0.2;
-      m.w -= (env.wind.x * 0.6 + env.wind.z * 0.8) * k * 0.2;
+      m.x -= env.wind.x * k * 1.35;
+      m.y -= env.wind.z * k * 1.35;
+      m.z -= env.wind.x * k * 0.3;
+      m.w -= env.wind.z * k * 0.3;
       uniforms.uHaze.value.set(o.density, HAZE_HEIGHT, a.stars * (1 - 0.0), o.noctilucent);
     },
     dispose() {

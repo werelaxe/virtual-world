@@ -13,22 +13,23 @@
  * against the lion (2.1 m to the top of the mane): slab 3.45 × 0.37 m, block 3.67 × 0.55 m, step 5.7 × 0.32 m, bolster
  * 1.02 × 0.5 m; the widths and the height of the granite, 1.8 m, are estimates [E] (street.md: 2 m).
  *
- * Real data: the OSM `artwork` node «Львы» (one node for the pair, planar -384.36, 96.86) on the axis of the
- * stair (`highway=steps`, 8.8 m long, running out to the river at azimuth 323.3°), and the gap of 28.6 m in the
- * parapet where the stair meets the water. The stair itself is the generic embankment's: this model adds the
- * lions at its two upper corners, 15.3 m either side of the axis [E]. The two porphyry vases of the pier are not
- * modelled.
+ * Real data: the mapped pier (`man_made=pier`) that fills the opening of 28.9 m between the walls of the embankment, the OSM
+ * `artwork` node «Львы» (one node for the pair, planar -384.36, 96.86) and the line of the steps (`highway=steps`, 8.8 m long,
+ * running out to the river at azimuth 323.3°) on its axis. The lions stand at the two upper corners of that opening,
+ * 15.3 m either side of the axis [E]. The stair down to the water, the pier and the two porphyry vases on it:
+ * `palace-pier/stair.js`; the ground is opened for them by `meta.basin`.
  *
  * Local frame: origin = on the axis of the stair at its top, pavement level; +z = towards the river (azimuth
  * 323.3), +x = along the embankment to the south-west.
  *
- * The lion is carved offline after the photographs (scripts/beasts/recipes.js, `palace-pier-lion`; landmark/sculpt.js):
- * the drawn-up brows, the great mane of thick curls, the paw on the ball; its twin is drawn as the mirror image.
+ * The lion is carved offline after the photographs (scripts/beasts/lions/medici.js; landmark/sculpt.js):
+ * the drawn-up brows, the great mane of heavy locks, the paw on the ball; its twin is drawn as the mirror image.
  * Without the baked file the kit's lion stands in.
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { ownLight } from '../../../world/landmark/kit/beast/light.js';
 import { scrollConsole } from './beasts/plinths.js';
+import { BASIN, stair, stairCollision } from './palace-pier/stair.js';
 import lionFar from './beasts/palace-pier-lion.far.js';
 
 /** Half the distance between the lions, and how far behind the top of the stair the pedestals are centred. */
@@ -48,18 +49,21 @@ export const meta = {
   id: 'palace-pier-lions',
   name: 'Львы Дворцовой пристани',
   replaces: [],
-  at: { e: -384.15, n: 95.15 },
+  at: { e: -383.59, n: 95.57 }, // the middle of the mapped opening
   facing: 323.3,
   ground: 'curb',
-  radius: 20,
+  radius: 24,
   height: TOP + LION + 0.3,
   nearTo: 85, // carved finer than a pixel further out (landmark/README.md §11)
   midTo: 380,
   clear: [
     ...[-1, 1].map((s) => ({ x: s * HALF, z: PZ, r: 3.3, props: true })),
     // the OSM node of the pair, on the axis: no generic statue there
-    { x: -0.85, z: 1.5, r: 1.5, props: ['artwork'] },
+    { x: -0.15, z: 1.5, r: 1.5, props: ['artwork'] },
+    // nothing of the street stands in the opening
+    { x: 0, z: 6, r: 14, props: true },
   ],
+  basin: BASIN,
   flood: { color: '#FFF1DC', strength: 0.6, axes: true },
   studio: { detail: [-HALF, 3.4, 0, 7, 215, 4] },
 };
@@ -99,6 +103,13 @@ export function build(k, env) {
     ownLight(g, from);
     g.pop();
   }
+  g.push();
+  stair(g, k, {
+    stone: k.mat(k.KIND.stone, '#A8938B', { flood: 0.1 }),
+    wall: k.mat(k.KIND.stone, '#A5887E', { pattern: k.PATTERN.ashlar, param: 46, flood: 0.1 }),
+    porphyry: k.mat(k.KIND.polished, '#5B3330', { flood: 0.5 }),
+  });
+  g.pop();
   return g;
 }
 
@@ -125,6 +136,7 @@ function plinth(g, metal) {
 
 /** The pedestals stop the walker. */
 export function collision(c) {
+  stairCollision(c);
   for (const s of [-1, 1]) {
     c.box({ x: s * HALF, z: PZ, w: PED.w + 0.2, d: PED.d + 0.2, y0: 0, y1: PED.h + PL.step.h });
     c.box({ x: s * HALF, z: PZ, w: PL.w, d: PL.block.d, y0: PED.h, y1: TOP + 1.2 });

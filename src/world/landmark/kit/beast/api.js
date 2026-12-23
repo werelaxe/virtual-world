@@ -78,12 +78,13 @@ export function griffin(g, o = {}) {
 /**
  * An eagle `h` metres high with spread wings, facing +z. `heads`: 1, 2 (the imperial eagle) or 3; `crown` (one
  * on each head and a larger one between them); `spread` (wing length in 0.9 h; 0 = none); `raise` (degrees);
+ * `wings: 'half'` (half open, the feathers hanging); `sweep` (degrees they lean back);
  * `look: 'left' | 'right'` turns a single head; `regalia: false` leaves out the sceptre and the orb the
  * imperial eagle holds;
  * `on: 'globe' | 'wreath'` (it stands on one: the obelisks, Singer House; `top` then counts from the foot of the
  * globe); `relief` (a depth factor under 1: a flat eagle for a gable, a shield or a fence).
- * `detail`: `'tiny'` (about 200 triangles: the 136 eagles of a railing), `'low'` (700 to 1 000), `'medium'`
- * (2 100 to 2 800: feathers in rows), `'high'` (3 900 to 4 700); by size when not given (under 0.45 m `'tiny'`,
+ * `detail`: `'tiny'` (about 200 triangles: the 136 eagles of a railing), `'low'` (600 to 1 050), `'medium'`
+ * (2 100 to 2 900: feathers in rows), `'high'` (3 800 to 4 800); by size when not given (under 0.45 m `'tiny'`,
  * from 1.4 m `'medium'`, else `'low'`). The mid level draws the tiny eagle, the far level a box.
  * Returns `{ top, head, span, tips }`.
  * @param {import('../geo.js').Geo} g

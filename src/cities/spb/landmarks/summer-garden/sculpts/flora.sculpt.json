@@ -1,14 +1,24 @@
 {
   "name": "flora",
   "title": "Флора (ЛС-57), Гербовый фонтан",
-  "source": "Clay in code, made for this project: scripts/garden-statues/statues/flora.js. node scripts/garden-statues/sculpt.mjs flora --out=flora.vws, then node scripts/pack-statue.mjs <this file> --source=flora.vws",
-  "height": 1.995,
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/flora.js. node scripts/garden-statues/sculpt.mjs flora --out=flora.vws --cell=3, then node scripts/pack-statue.mjs <this file> --source=flora.vws",
+  "height": 1.944,
   "floor": 0.24,
+  "folds": 1,
+  "fine": ["left-eye", "right-eye", "lips", "name"],
   "regions": [
-    { "name": "face", "box": [-0.02, 1.68, 0.02, 0.17, 1.9, 1], "tris": { "near": 11000, "lite": 5500, "mid": 1500 } },
-    { "name": "flowers", "box": [-0.06, 0.93, 0.0, 0.42, 1.12, 1], "tris": { "near": 11000, "lite": 4500, "mid": 1300 } },
-    { "name": "wreath", "box": [-0.14, 1.84, -0.18, 0.17, 2.02, 1], "tris": { "near": 8500, "lite": 3600, "mid": 1100, "far": 130 } },
-    { "name": "name", "box": [-0.13, 0.02, 0.14, 0.13, 0.1, 0.3], "tris": { "near": 2000, "lite": 900, "mid": 150 } }
+    {"name": "left-eye", "box": [0.067, 1.779, 0.0, 0.111, 1.819, 0.25], "tris": {"near": 2900, "lite": 1700, "mid": 200}},
+    {"name": "right-eye", "box": [0.013, 1.774, 0.0, 0.061, 1.814, 0.25], "tris": {"near": 2000, "lite": 1250, "mid": 180}},
+    {"name": "lips", "box": [0.045, 1.705, 0.0, 0.097, 1.739, 0.25], "tris": {"near": 2400, "lite": 1350, "mid": 220}},
+    {"name": "brow", "box": [-0.01, 1.808, 0.0, 0.15, 1.836, 0.25], "tris": {"near": 900, "lite": 420, "mid": 110}},
+    {"name": "eyes", "box": [-0.01, 1.774, 0.0, 0.15, 1.808, 0.25], "tris": {"near": 700, "lite": 350, "mid": 110}},
+    {"name": "nose", "box": [-0.01, 1.74, 0.0, 0.15, 1.774, 0.25], "tris": {"near": 1500, "lite": 700, "mid": 190}},
+    {"name": "mouth", "box": [-0.01, 1.706, 0.0, 0.15, 1.74, 0.25], "tris": {"near": 600, "lite": 300, "mid": 90}},
+    {"name": "chin", "box": [-0.01, 1.653, 0.0, 0.15, 1.706, 0.25], "tris": {"near": 800, "lite": 380, "mid": 110}},
+    {"name": "wreath", "box": [-0.2, 1.653, -0.2, 0.2, 2.04, 0.25], "tris": {"near": 7600, "lite": 2900, "mid": 1200, "far": 130}},
+    {"name": "posy", "box": [0.2, 1.36, 0.02, 0.42, 1.6, 0.3], "tris": {"near": 3600, "lite": 1500, "mid": 500, "far": 50}},
+    {"name": "flowers", "box": [-0.06, 0.93, 0.0, 0.42, 1.14, 0.4], "tris": {"near": 7600, "lite": 3200, "mid": 1000}},
+    {"name": "name", "box": [-0.13, 0.003, 0.14, 0.13, 0.0785, 0.3], "tris": {"near": 2400, "lite": 1000, "mid": 150}}
   ],
-  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+  "levels": {"near": 60000, "lite": 26000, "mid": 9000, "far": 1000}
 }

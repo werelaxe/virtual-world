@@ -4,13 +4,15 @@
  * - a bridge that is dressed by the bridge kit has a railing on both edges already (src/world/bridges/build.js, and
  *   the leaves of a drawbridge theirs, bridges/leaf.js). The same railing is often mapped as a `fence` too, a hand's
  *   breadth beside it: Liteyny, Anichkov, Belinsky, Ioannovsky bridges. Laid as a fence it stands twice, and where
- *   the mapped line runs just outside the outline of the deck, on the river bed. `railCuts` takes those stretches out;
+ *   the mapped line runs just outside the outline of the deck, on the river bed. `railCuts` takes those stretches out
+ *   (of a retaining wall only what would stand on the deck as a second parapet: the wall at the foot of a ramp stays);
  * - the guard rails and fences along the roadway of a drawbridge (Blagoveshchensky) have a joint where the leaf
  *   parts from the fixed deck: `leafCuts` cuts them there, so that no bay reaches over the joint and hangs over the
  *   open pit or sticks into the foot of the raised leaf.
  *
  * Coordinates are those of the barrier lines: tile-local metres, x east, y north.
  */
+import { inPolygon } from '../embankments/shore.js';
 import { buildBridges } from '../bridges/build.js';
 import { drawDeck, drawLeaves } from '../bridges/draw.js';
 
@@ -87,8 +89,9 @@ function tileLeaves(tile, opts) {
  * What of the bridges of a tile the barriers have to know.
  * @param {Object} tile decoded Tile
  * @param {{i: number, j: number, tileSize: number, curbHeight?: number, waterLevel?: number}} opts
- * @returns {{rails: Float64Array, leaves: Object[], ox: number, oy: number}|null} `rails`: `[x0, y0, x1, y1]` of every
- *   railing of the kit; null when no barrier has to do with a bridge
+ * @returns {{rails: Float64Array, plans: number[][][], leaves: Object[], ox: number, oy: number}|null} `rails`:
+ *   `[x0, y0, x1, y1]` of every railing of the kit; `plans`: the outlines of the decks (rings, centimetres); null when no
+ *   barrier has to do with a bridge
  */
 export function deckContext(tile, opts) {
   if (!(tile.bridges || []).length || !(tile.barriers || []).some(mapped)) return null;
@@ -108,16 +111,17 @@ export function deckContext(tile, opts) {
       rails.push(...at(-l.tail), ...at(l.len));
     }
   }
-  return { rails: Float64Array.from(rails), leaves, ox, oy };
+  return { rails: Float64Array.from(rails), plans: tile.bridges.map((b) => b.p || []), leaves, ox, oy };
 }
 
 /**
  * The stretches of a line that are the railing of a bridge.
  * @param {number[]} pts x, y pairs @param {ArrayLike<number>} S arc length at each point
  * @param {ArrayLike<number>} rails
+ * @param {number[][][]|null} [plans] outlines: only what stands on one of them counts
  * @returns {[number, number][]} intervals of arc length
  */
-export function railCuts(pts, S, rails) {
+export function railCuts(pts, S, rails, plans = null) {
   const out = [];
   const L = S[S.length - 1];
   if (!rails.length) return out;
@@ -143,7 +147,7 @@ export function railCuts(pts, S, rails) {
         const t = Math.max(0, Math.min(1, (rx * dx + ry * dy) / (d * d)));
         hit = (rx - dx * t) ** 2 + (ry - dy * t) ** 2 < SAME_RAIL * SAME_RAIL;
       }
-      if (!hit) continue;
+      if (!hit || (plans && !plans.some((p) => inPolygon(p, x * 100, y * 100)))) continue;
       const a = S[k] + s - l / n / 2;
       const b = a + l / n;
       if (open && a - open[1] < CRUMB) open[1] = b;

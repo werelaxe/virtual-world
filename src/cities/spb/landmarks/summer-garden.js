@@ -14,7 +14,9 @@
  * cap) on a pink granite plinth, topped alternately by a tall vase and a squat urn; 32 sections of square iron
  * pickets 0.14 m apart with gilded spearheads, a band two-thirds up, a gilded rosette in a square frame in the
  * middle of each section and a gilded running ornament under the top rail; three gates (the middle one on the
- * main alley), denser and gilded. Black and gold, nothing else.
+ * main alley), denser and gilded. Black and gold, nothing else. The gates stand open, as they do while the garden
+ * receives visitors: a footway goes through each, so its two leaves are swung in against the columns (`leaves`),
+ * nothing spans the opening, and each leaf stops who walks into it.
  *
  * The statues: the 91 mapped artworks inside the garden are their own models, `summer-garden-statues-<key>.js`,
  * one per stretch of alley, each statue carved from its dossier record (`summer-garden/statuary.js`, `specs.js`,
@@ -24,8 +26,11 @@
 import { BOOTHS, FENCES, FOUNTAINS, GATES as BOSQUET_GATES } from './summer-garden/plan.js';
 
 const L = 117.99; // half the length of the fence
-const GATES = [{ x: -28.95, w: 4.5 }, { x: 17.7, w: 6.2, main: true }, { x: 64.24, w: 4.5 }];
+export const GATES = [{ x: -28.95, w: 4.5 }, { x: 17.7, w: 6.2, main: true }, { x: 64.24, w: 4.5 }];
 const PLINTH = 0.8, COL_H = 5.0, PICKET_TOP = 4.45;
+const GATE_TOP = (q) => (q.main ? 5.3 : 4.8);
+/** Where a gate leaf hangs: clear of the foot of its column; how far it stands open (degrees from the line of the fence). */
+const HINGE = 0.64, OPEN = 85;
 
 /** The 36 column axes along the fence: the ends, both sides of every gate, the rest spread evenly. */
 function columns() {
@@ -63,7 +68,7 @@ export const meta = {
   id: 'summer-garden',
   name: 'Летний сад',
   // the booths, and the roof mapped over the foundations in the Menagerie pond: a flat disc hanging in the air
-  replaces: [...BOOTHS.map((b) => b.id), 311015902],
+  replaces: [...BOOTHS.map((b) => b.id)],
   at: { e: 1031.27, n: 909.42 },
   facing: 335.71,
   ground: 'curb',
@@ -133,13 +138,102 @@ function fence(k, g, m) {
   // the iron sections and the gates
   for (let i = 0; i + 1 < xs.length; i++) {
     const gate = isGate(xs[i], xs[i + 1]);
-    section(g, m, xs[i] + 0.5, xs[i + 1] - 0.5, gate);
+    if (!gate) section(g, m, xs[i] + 0.5, xs[i + 1] - 0.5);
+    else {
+      for (const q of leaves(gate)) {
+        g.push().at(q.x, 0, 0).rotY(q.deg);
+        leaf(g, m, q.w, GATE_TOP(gate), gate.main);
+        g.pop();
+      }
+    }
   }
 }
 
-/** One iron section from x = a to x = b (or a gate): pickets, rails, the band, rosette, ornament. */
-function section(g, m, a, b, gate) {
-  const y0 = gate ? 0 : PLINTH, top = gate ? (gate.main ? 5.3 : 4.8) : PICKET_TOP;
+/** The two leaves of a gate, where they hang when open: hinge, turn (degrees, `rotY`), width. */
+export function leaves(q) {
+  const half = q.w / 2 + 0.55 - HINGE;
+  return [{ x: q.x - half, deg: OPEN, w: half - 0.03 }, { x: q.x + half, deg: 180 - OPEN, w: half - 0.03 }];
+}
+
+/** A gilded rosette of eight lobed petals round a boss, on both faces of a section. */
+function rose(g, x, y, r) {
+  for (const s of [-1, 1]) {
+    g.push().at(x, y, s * 0.035).rotX(s * 90);
+    g.lathe({ profile: [[0.001, -0.07], [r * 0.95, -0.06], [r, -0.03], [r * 0.55, 0], [0.001, 0]], segments: g.seg(24, 12), lobes: 8, lobeDepth: 0.32 });
+    g.lathe({ profile: [[0.001, -0.01], [r * 0.38, 0], [r * 0.3, 0.035], [0.001, 0.05]], segments: g.seg(12, 8), lobes: 12, lobeDepth: 0.12 });
+    g.pop();
+  }
+}
+
+/**
+ * One leaf of a gate from its hinge (x = 0) to the stile that meets the other leaf (x = w): a frame of its own, denser
+ * pickets, a rosette in a square frame below, a garland under the top rail; on the rail a gilded C-scroll and its half
+ * of the wreathed medallion that crowns the closed gate.
+ */
+function leaf(g, m, w, top, main) {
+  const y0 = 0.06, band = top * 0.66, low = top * 0.34;
+  g.mat(m.iron).flood(0.6);
+  if (g.mid) {
+    for (const y of [y0, band, top - 0.32]) g.box({ w, h: 0.08, d: 0.06, x: w / 2, y, open: 'lr' });
+    for (const x of [0.04, w - 0.04]) g.box({ w: 0.08, h: top - y0, d: 0.08, x, y: y0, open: 'b' });
+    g.mat({ pattern: 10, param: 14 });
+    g.quad([0, y0, 0.02], [w, y0, 0.02], [w, top, 0.02], [0, top, 0.02]);
+    g.quad([w, y0, -0.02], [0, y0, -0.02], [0, top, -0.02], [w, top, -0.02]);
+    return;
+  }
+  for (const y of [y0, y0 + 0.62, band, top - 0.32]) g.box({ w: w - 0.1, h: 0.07, d: 0.055, x: w / 2, y, open: 'lr' });
+  g.box({ w: 0.09, h: top - y0 + 0.02, d: 0.09, x: 0.045, y: y0 });
+  g.box({ w: 0.08, h: top - y0 + 0.02, d: 0.08, x: w - 0.04, y: y0 });
+  // the hinge pins let into the column
+  for (const y of [0.55, top - 0.75]) g.box({ w: 0.24, h: 0.09, d: 0.07, x: -0.08, y });
+  const n = Math.max(2, Math.round((w - 0.18) / 0.12)), px = (i) => 0.09 + ((i + 0.5) * (w - 0.17)) / n;
+  for (let i = 0; i < n; i++) g.box({ w: 0.026, h: top - y0, d: 0.026, x: px(i), y: y0, open: 'tb' });
+  // short bars between the pickets at the foot, so that no dog slips through
+  for (let i = 0; i + 1 < n; i++) g.box({ w: 0.02, h: 0.72, d: 0.02, x: (px(i) + px(i + 1)) / 2, y: y0, open: 'b' });
+  // the square frame of the lower rosette
+  const xc = w / 2, fr = Math.min(0.5, w * 0.3), ft = 0.05;
+  for (const sy of [-1, 1]) g.box({ w: 2 * fr, h: ft, d: 0.05, x: xc, y: low + sy * fr - ft / 2 });
+  for (const sx of [-1, 1]) g.box({ w: ft, h: 2 * fr, d: 0.05, x: xc + sx * fr, y: low - fr });
+  g.mat(m.gold).flood(0.9);
+  rose(g, xc, low, fr * 0.68);
+  rose(g, xc, band + 0.035, 0.2);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) g.ball({ r: 0.05, x: xc + sx * fr, y: low + sy * fr, segments: 6, rings: 4 });
+  for (let i = 0; i < n; i++) {
+    g.lathe({ profile: [[0.026, top], [0.045, top + 0.07], [0, top + 0.24]], sides: 4, x: px(i) });
+    g.lathe({ profile: [[0.018, 0.78 + y0], [0.034, 0.83 + y0], [0, 0.95 + y0]], sides: 4, x: px(i) });
+  }
+  const nsw = Math.max(2, Math.round(w / 0.7));
+  for (const sz of [0.045, -0.045]) {
+    for (let i = 0; i < nsw; i++) g.garland([0.1 + (i * (w - 0.2)) / nsw, top - 0.38, sz], [0.1 + ((i + 1) * (w - 0.2)) / nsw, top - 0.38, sz], 0.14, 0.02);
+    g.garland([0.14, top - 0.75, sz], [w - 0.12, top - 0.75, sz], 0.32, 0.035);
+  }
+  // its half of the crown: the medallion is cut at the meeting stile, the scroll leans against it
+  const R = main ? 0.42 : 0.32, half = [], rim = [], scroll = [];
+  for (let i = 0; i <= 14; i++) {
+    const a = Math.PI * (0.5 + i / 14);
+    half.push([w + Math.cos(a) * R * 0.78, top + 0.12 + R + Math.sin(a) * R]);
+    rim.push([w - 0.02 + Math.cos(a) * R * 0.86, top + 0.12 + R + Math.sin(a) * R * 1.1, 0]);
+  }
+  g.extrude({ pts: half, z0: -0.03, z1: 0.03 });
+  g.tube({ path: rim, r: 0.045 });
+  g.ball({ r: 0.085, x: w - 0.05, y: top + 0.2 + R * 2.1, segments: 8, rings: 5 });
+  for (let i = 0; i <= 18; i++) {
+    const t = i / 18, a = Math.PI * (-0.42 + 1.9 * t), rr = R * (1 - 0.62 * t);
+    scroll.push([w - R * 1.72 + rr * Math.cos(a), top + 0.03 + R * 0.86 + rr * Math.sin(a) * 0.88, 0]);
+  }
+  g.tube({ path: scroll, r: 0.028 });
+  // and a long low one that runs out to the hinge
+  const tail = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    tail.push([w - R * 1.75 - t * (w - R * 1.75 - 0.2), top + 0.09 + 0.2 * (1 - t) ** 1.6 + 0.05 * Math.sin(t * Math.PI * 2), 0]);
+  }
+  g.tube({ path: tail, r: 0.024 });
+}
+
+/** One iron section from x = a to x = b: pickets, rails, the band, rosette, ornament. */
+function section(g, m, a, b) {
+  const y0 = PLINTH, top = PICKET_TOP;
   const L2 = b - a, xc = (a + b) / 2;
   const band = y0 + (top - y0) * 0.66;
   g.mat(m.iron).flood(0.6);
@@ -150,8 +244,7 @@ function section(g, m, a, b, gate) {
     g.quad([b, y0, -0.02], [a, y0, -0.02], [a, top, -0.02], [b, top, -0.02]);
     return;
   }
-  const pitch = gate ? 0.12 : 0.14;
-  const n = Math.max(2, Math.round(L2 / pitch));
+  const n = Math.max(2, Math.round(L2 / 0.14));
   const px = (i) => a + ((i + 0.5) * L2) / n;
   for (let i = 0; i < n; i++) g.box({ w: 0.028, h: top - y0, d: 0.028, x: px(i), y: y0, open: 'tb' });
   g.mat(m.gold).flood(0.9);
@@ -162,54 +255,15 @@ function section(g, m, a, b, gate) {
     const u0 = a + (i * L2) / nsw, u1 = a + ((i + 1) * L2) / nsw;
     g.garland([u0, top - 0.38, 0.04], [u1, top - 0.38, 0.04], 0.14, 0.02);
   }
-  // a rosette in a square frame in the middle of the section, on the band: a gilded flower of eight lobed petals
-  // round a boss, held in an open iron square (the pickets run on behind it), with a gilded bead at each corner
-  const rose = (x, y, r) => {
-    for (const s of [-1, 1]) {
-      g.push().at(x, y, s * 0.035).rotX(s * 90);
-      g.lathe({ profile: [[0.001, -0.07], [r * 0.95, -0.06], [r, -0.03], [r * 0.55, 0], [0.001, 0]], segments: g.seg(24, 12), lobes: 8, lobeDepth: 0.32 });
-      g.lathe({ profile: [[0.001, -0.01], [r * 0.38, 0], [r * 0.3, 0.035], [0.001, 0.05]], segments: g.seg(12, 8), lobes: 12, lobeDepth: 0.12 });
-      g.pop();
-    }
-  };
+  // a rosette in an open iron square in the middle of the section, on the band (the pickets run on behind it), with a
+  // gilded bead at each corner
   g.mat(m.iron).flood(0.6);
   const fr = 0.5, ft = 0.05;
   for (const sy of [-1, 1]) g.box({ w: 2 * fr, h: ft, d: 0.05, x: xc, y: band + sy * fr - ft / 2 });
   for (const sx of [-1, 1]) g.box({ w: ft, h: 2 * fr, d: 0.05, x: xc + sx * fr, y: band - fr });
   g.mat(m.gold).flood(0.9);
-  rose(xc, band, 0.34);
+  rose(g, xc, band, 0.34);
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) g.ball({ r: 0.05, x: xc + sx * fr, y: band + sy * fr, z: 0, segments: 6, rings: 4 });
-  if (gate) {
-    // the gates: rosettes on both leaves, two light garlands per face, and over the middle a crowning medallion
-    // between two C-scrolls (gilded); the leaves meet in a heavier middle stile
-    for (const t of [0.25, 0.75]) rose(a + L2 * t, y0 + (top - y0) * 0.35, 0.3);
-    g.mat(m.iron).flood(0.6);
-    g.box({ w: 0.08, h: top - y0, d: 0.08, x: xc, y: y0 });
-    g.mat(m.gold).flood(0.9);
-    for (const sz of [0.05, -0.05]) {
-      g.garland([a + 0.15, top - 0.75, sz], [xc - 0.08, top - 0.75, sz], 0.32, 0.035);
-      g.garland([xc + 0.08, top - 0.75, sz], [b - 0.15, top - 0.75, sz], 0.32, 0.035);
-    }
-    const R = gate.main ? 0.42 : 0.32;
-    g.push().at(xc, top + 0.12 + R, 0);
-    g.ball({ rx: R * 0.78, ry: R, rz: 0.05, segments: g.seg(16, 8), rings: g.seg(8, 4) });
-    g.push().scale(0.86, 1.1, 1);
-    g.wreath({ r: R, thick: 0.045 });
-    g.pop();
-    g.ball({ r: 0.09, y: R * 1.1 + 0.12, segments: 8, rings: 4 });
-    // the C-scrolls either side of the medallion, standing on the top rail
-    for (const sx of [-1, 1]) {
-      const pts = [];
-      for (let i = 0; i <= 10; i++) {
-        const t = i / 10;
-        const ang = Math.PI * (0.2 + 1.5 * t);
-        const rr = R * (1.0 - 0.55 * t);
-        pts.push([sx * (R * 0.9 + R * 0.9 + rr * Math.cos(ang) * -1), -R + 0.05 + R * 0.9 + rr * Math.sin(ang) * -0.9, 0]);
-      }
-      g.tube({ path: pts, r: 0.028 });
-    }
-    g.pop();
-  }
 }
 
 export function collision(c) {
@@ -217,7 +271,15 @@ export function collision(c) {
   for (const x of xs) c.box({ x, z: 0, w: 1.15, d: 1.15, y0: 0, y1: COL_H });
   for (let i = 0; i + 1 < xs.length; i++) {
     const mid = (xs[i] + xs[i + 1]) / 2;
-    if (GATES.some((q) => Math.abs(mid - q.x) < 0.8)) continue;
+    const gate = GATES.find((q) => Math.abs(mid - q.x) < 0.8);
+    if (gate) {
+      // the way is free between the open leaves; a leaf itself is not
+      for (const q of leaves(gate)) {
+        const t = (q.deg * Math.PI) / 180;
+        c.box({ x: q.x + (Math.cos(t) * q.w) / 2, z: -(Math.sin(t) * q.w) / 2, w: q.w, d: 0.1, deg: q.deg, y0: 0, y1: GATE_TOP(gate) });
+      }
+      continue;
+    }
     c.box({ x: mid, z: 0, w: xs[i + 1] - xs[i], d: 0.6, y0: 0, y1: PICKET_TOP });
   }
 }

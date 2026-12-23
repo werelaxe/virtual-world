@@ -1,0 +1,80 @@
+{
+  "name": "column-arch",
+  "title": "Александровская колонна, рельеф «Победа и Мир»",
+  "source": "scripts/palace-column/panels/arch.js (node scripts/palace-column/bake.mjs arch)",
+  "height": 3.1,
+  "floor": 0,
+  "bounce": 0.3,
+  "regions": [
+    {
+      "name": "head-l",
+      "box": [
+        -2.05,
+        2.45,
+        -0.1,
+        -1.55,
+        2.95,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "head-r",
+      "box": [
+        1.62,
+        2.45,
+        -0.1,
+        2.1,
+        2.98,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "hands-l",
+      "box": [
+        -1.62,
+        1.45,
+        -0.1,
+        -1.3,
+        1.72,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    },
+    {
+      "name": "hands-r",
+      "box": [
+        0.75,
+        2.72,
+        -0.1,
+        1.05,
+        2.96,
+        0.6
+      ],
+      "tris": {
+        "near": 3200,
+        "lite": 1400,
+        "mid": 150
+      }
+    }
+  ],
+  "levels": {
+    "near": 57000,
+    "lite": 24000,
+    "mid": 3000,
+    "far": 80
+  }
+}

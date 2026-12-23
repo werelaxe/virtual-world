@@ -14,7 +14,8 @@
  * Local frame: origin on the pavement under the middle of the team; +z = the way it drives, 155°.
  */
 import { sculptFiles } from '../../../world/landmark/sculpt.js';
-import { NARVA, NARVA_GROUP, NARVA_TEAM, NARVA_CAR, NARVA_GREEN, onMap } from './chariots/layout.js';
+import { NARVA, NARVA_GROUP, NARVA_TEAM, NARVA_CAR, onMap } from './chariots/layout.js';
+import { SKIN, weathered } from './chariots/weather.js';
 import { drawFigures, rings, hang } from './chariots/draw.js';
 import inner from './chariots/sculpts/narva-inner.far.js';
 import middle from './chariots/sculpts/narva-middle.far.js';
@@ -35,7 +36,7 @@ export const meta = {
   height: NARVA_GROUP.y + 9,
   nearTo: 90,
   midTo: 420,
-  flood: { color: '#FFE8C8', strength: 0.6 },
+  flood: { color: '#FFE8C8', strength: 0.7 },
   studio: { detail: [0, NARVA_GROUP.y + 3.6, 0, 16, 14, -6] },
 };
 
@@ -66,11 +67,12 @@ function chains(g) {
 
 export function build(k, env) {
   const g = k.geo(env);
-  g.mat(k.mat(k.KIND.patina, NARVA_GREEN)).ao(1);
+  g.mat(k.mat(k.KIND.patina, SKIN.dry)).ao(1);
   g.push().at(0, NARVA_GROUP.y, 0);
   drawFigures(g, env, [...NARVA_TEAM, ...NARVA_CAR], FAR);
   if (!g.far) chains(g);
   g.pop();
+  weathered(g, 0, { fold: 1.25, rust: 0.35, ledges: [NARVA_GROUP.y + 2.3, NARVA_GROUP.y + 6.2] });
   return g;
 }
 

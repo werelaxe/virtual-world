@@ -2,7 +2,7 @@
   "name": "sphinx-amenhotep",
   "title": "Сфинкс Аменхотепа III",
   "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs sphinx-amenhotep)",
-  "height": 3.895,
+  "height": 4.094,
   "floor": 0.9,
   "regions": [
     {

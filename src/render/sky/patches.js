@@ -213,8 +213,17 @@ function patchFog() {
 }
 
 /**
- * Without the post chain (the low preset) the renderer's own Neutral curve is used: give it the same dark-hue
- * fix as post/final.js (the stock offset, subtracted from every channel, turns cool dark asphalt navy).
+ * Black offset of the Khronos Neutral curve, the same in the post chain (post/final.js), in the renderer's own
+ * curve (the low preset) and in the CPU copy for the stock fog (lighting.js). The published 0.04 squares
+ * everything under 0.08: asphalt in the shade, dark setts, black iron and the whole night fell into one black.
+ * Photographs of the city keep them apart (docs/style/street.md 9.1); this much still anchors the black point.
+ */
+export const NEUTRAL_TOE = 0.01;
+
+/**
+ * Without the post chain (the low preset) the renderer's own Neutral curve is used: give it the same black
+ * offset and dark-hue fix as post/final.js (the stock offset, subtracted from every channel, turns cool dark
+ * asphalt navy).
  */
 function patchNeutralToe() {
   const src = ShaderChunk.tonemapping_pars_fragment;
@@ -222,9 +231,10 @@ function patchNeutralToe() {
   if (!re.test(src)) return false;
   ShaderChunk.tonemapping_pars_fragment = src.replace(
     re,
-    /* glsl */ `float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    /* glsl */ `const float vwToe = ${NEUTRAL_TOE.toFixed(4)};
+	float offset = x < 2.0 * vwToe ? x - x * x / ( 4.0 * vwToe ) : vwToe;
 	float vwTop = max( color.r, max( color.g, color.b ) );
-	float vwKeepHue = 1.0 - smoothstep( 0.04, 0.16, vwTop );
+	float vwKeepHue = 1.0 - smoothstep( vwToe, 12.0 * vwToe, vwTop );
 	color -= offset * mix( vec3( 1.0 ), color / max( vwTop, 1e-6 ), vwKeepHue );`,
   );
   return true;

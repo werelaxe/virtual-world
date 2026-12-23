@@ -52,6 +52,9 @@ export const SITES = {
      */
     queues: [
       { id: 'hermitage', at: [-55.4, 74.2], dir: [-0.807, -0.59], n: [50, 300], shut: 0, hours: [10.5, 17] },
+      // ... and through the gates, across the Great Courtyard: from the doors in the middle of its Neva side, along the
+      // front and folded back beside itself
+      { id: 'hermitage-yard', at: [-141, 187.4], dir: [-0.807, -0.59], n: [30, 160], shut: 0, hours: [10.5, 17] },
       { id: 'kunstkamera', at: [-606, 292], dir: [-0.55, -0.83], n: [30, 100], shut: 0, hours: [10.5, 17] },
       { id: 'isaac', at: [-471, -546], dir: [0.7, 0.7], n: [20, 60], shut: 2, hours: [10.5, 17] },
       { id: 'saviour', at: [698, 122], dir: [0, -1], n: [20, 50], shut: 2, hours: [10.5, 17] },
@@ -60,7 +63,8 @@ export const SITES = {
     queueNames: [{ match: 'пышечная', near: [400, -260], within: 400, n: [10, 30], hours: [10, 19] }],
     /**
      * Wedding parties (Fridays and Saturdays 12-18): `spots` where a couple stands, `back` what is behind them
-     * in the photograph (a point), `parties` how many at once at the peak.
+     * in the photograph (a point), `parties` how many at once at the peak, `cars` where their limousines and sedans
+     * stand: at the right-hand kerb of the street next to `at`, `n` of them (sim/traffic/parked.js `weddingRow`).
      */
     weddings: [
       {
@@ -73,11 +77,12 @@ export const SITES = {
           { at: [-505, 546], back: [-380, 700] },
           { at: [-512, 500], back: [-498, 458] },
         ],
+        cars: [{ id: 'strelka', at: [-522, 502], n: 4 }, { id: 'strelka-s', at: [-509, 436], n: 1 }],
       },
-      { id: 'horseman', parties: [1, 2], spots: [{ at: [-770, -268], back: [-757, -293] }, { at: [-745, -276], back: [-757, -293] }] },
+      { id: 'horseman', parties: [1, 2], spots: [{ at: [-770, -268], back: [-757, -293] }, { at: [-745, -276], back: [-757, -293] }], cars: [{ id: 'horseman', at: [-770, -262], n: 4 }] },
       // the Palace Embankment by the Hermitage pier with the fortress over the water; the railings of the Summer Garden
-      { id: 'palace-emb', parties: [1, 1], spots: [{ at: [-96, 330], back: [-15, 1250] }] },
-      { id: 'summer-garden', parties: [1, 1], spots: [{ at: [1078, 937], back: [1086, 918] }, { at: [1096, 944], back: [1104, 925] }] },
+      { id: 'palace-emb', parties: [1, 1], spots: [{ at: [-96, 330], back: [-15, 1250] }], cars: [{ id: 'palace-emb', at: [-92, 318], n: 3 }] },
+      { id: 'summer-garden', parties: [1, 1], spots: [{ at: [1078, 937], back: [1086, 918] }, { at: [1096, 944], back: [1104, 925] }], cars: [{ id: 'summer-garden', at: [1066, 931], n: 3 }] },
     ],
     /**
      * People sitting on the steps of a colonnade: rays from `at` over the built ground find the foot of the

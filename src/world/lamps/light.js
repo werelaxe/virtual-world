@@ -15,7 +15,7 @@
  * One shader extension (`apply(material)`) adds that light to a lit material: from the world position of the
  * fragment it reads the map (two texture reads), turns the stored ground-level irradiance into the irradiance at
  * the fragment's height (`(r² + h0²) / (r² + v² + d0²)`) through the light distribution of the luminaires
- * (`LAMP_PROFILE`: a cone down onto the pavement, little sideways, almost nothing above the lamp) and a soft cap
+ * (`LAMP_PROFILE`: most at 40-55 degrees along the street, little sideways, almost nothing above the lamp) and a soft cap
  * (`LAMP_CAP`), builds the mean direction to the lamps and hands it to three.js' own `RE_Direct`, so every
  * material keeps its BRDF, its roughness, its wet look. A post makes a warm pool with darker gaps to the next one;
  * a facade gets its ground and first floor and fades above the lamp to a few per cent at the top floor
@@ -34,7 +34,9 @@
  * h.set({ x, y, z }); h.update({...}); h.remove();      // or LL.updateSource(h, p) / LL.removeSource(h)
  * ```
  * A point source's `intensity` is `I` of catalog.js (irradiance `I / d²`); a headlight's is a multiplier of a
- * low beam. Uniforms live in `ctx.env.uniforms` (`uLampLight*`, `uLampSpot*`). A material opts out with
+ * low beam. With `raw: true` a point source is drawn exactly as given (no `POINT_LIFT`, no `POINT_GAIN`), and `rays`
+ * (`RAYS` bytes, share of the radius that is free in each direction, 0 = north, clockwise) keep it to one side of a
+ * wall. Uniforms live in `ctx.env.uniforms` (`uLampLight*`, `uLampSpot*`). A material opts out with
  * `material.userData.lampLight = false`.
  */
 import {
@@ -84,13 +86,14 @@ const D0SQ = 36;
 
 /**
  * Light distribution of the street luminaires (street.md 6.4, life.md 10.1; the numbers are [E], tuned on the
- * night pictures): relative intensity by the cosine `c` of the angle from straight down. A wide cone that pools
- * on the pavement (full to about 25° from the vertical, half at about 55°) and still reaches the ground floor of
- * the facade behind the pavement, little sideways (`side`: the walls at the height of the heads get no white
- * patch) and, above the lamp, a fifth of that again, gone `upFade` metres above it, so that the top floors stay
- * dark.
+ * night pictures): relative intensity by the cosine `c` of the angle from straight down. The "batwing" of a road
+ * luminaire: most at 40-55 degrees from the vertical, so that the light reaches half way to the next post, `nadir`
+ * of it straight down, half at about 65 degrees, little sideways (`side`: the walls at the height of the heads get no
+ * white patch) and, above the lamp, a fifth of that again, gone `upFade` metres above it, so that the top floors stay
+ * dark. In photographs of the city at night the ground between two posts reads about half as light as the pool under
+ * one (a fourth of the light), and the middle of a crossroad is dim, never black.
  */
-export const LAMP_PROFILE = Object.freeze({ side: 0.1, c0: 0.2, c1: 0.9, up: 0.2, upFade: 6 });
+export const LAMP_PROFILE = Object.freeze({ side: 0.06, c0: 0.1, c1: 0.75, nadir: 0.85, up: 0.2, upFade: 6 });
 /**
  * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 1.7, and nothing near a
  * source gets beyond the pool of its own post (`E / sqrt(1 + (E / cap)²)`).
@@ -121,7 +124,7 @@ export function lampIrradiance(I, r, v) {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
   };
-  const prof = v >= 0 ? P.side + (1 - P.side) * ss(P.c0, P.c1, c) : P.side * (1 + (P.up - 1) * ss(0, P.upFade, -v));
+  const prof = v >= 0 ? (P.side + (1 - P.side) * ss(P.c0, P.c1, c)) * (1 - (1 - P.nadir) * ss(P.c1, 1, c)) : P.side * (1 + (P.up - 1) * ss(0, P.upFade, -v));
   const e = (I * prof) / (d2 + D0SQ);
   return e / Math.sqrt(1 + (e / LAMP_CAP) ** 2);
 }
@@ -229,11 +232,11 @@ bool llSample(vec3 wp, out vec3 E, out vec3 L) {
   float v = Ym - wp.y;
   float d2 = r2m + v * v;
   float k = (r2m + uLampLightParams.y) / (d2 + uLampLightParams.z);
-  // the luminaires (LAMP_PROFILE): a cone that pools on the pavement under the post, little sideways, so that a
-  // facade gets its ground and first floor and fades above the lamp instead of washing out round it
+  // the luminaires (LAMP_PROFILE): most of it at 40-55 degrees along the street, little sideways, so that a facade
+  // gets its ground and first floor and fades above the lamp instead of washing out round it
   float c = v * inversesqrt(d2 + 1e-4);
   float prof = v >= 0.0
-    ? mix(${LAMP_PROFILE.side.toFixed(3)}, 1.0, smoothstep(${LAMP_PROFILE.c0.toFixed(3)}, ${LAMP_PROFILE.c1.toFixed(3)}, c))
+    ? mix(${LAMP_PROFILE.side.toFixed(3)}, 1.0, smoothstep(${LAMP_PROFILE.c0.toFixed(3)}, ${LAMP_PROFILE.c1.toFixed(3)}, c)) * (1.0 - ${(1 - LAMP_PROFILE.nadir).toFixed(3)} * smoothstep(${LAMP_PROFILE.c1.toFixed(3)}, 1.0, c))
     : ${LAMP_PROFILE.side.toFixed(3)} * mix(1.0, ${LAMP_PROFILE.up.toFixed(3)}, smoothstep(0.0, ${LAMP_PROFILE.upFade.toFixed(1)}, -v));
   E = min(A.rgb * (k * prof * uLampLightParams.w), vec3(1e4));
   // intensity cap (LAMP_CAP), soft and on the luminance: nothing near a source outshines its pool
@@ -632,7 +635,7 @@ export class LampLight {
         const R = p.radius || p.range || 15;
         if (p.x + R < x0 || p.x - R > x1 || p.z + R < z0 || p.z - R > z1) continue;
         linear(p.color, _c);
-        put(p.x, p.y + POINT_LIFT, p.z, R, p.intensity * POINT_GAIN, _c.r, _c.g, _c.b, null, 0);
+        put(p.x, p.raw ? p.y : p.y + POINT_LIFT, p.z, R, p.raw ? p.intensity : p.intensity * POINT_GAIN, _c.r, _c.g, _c.b, p.rays || null, 0);
       }
     }
     const g = this.splatGeom;
@@ -682,8 +685,11 @@ export class LampLight {
     version = version * 1024 + this._maskStep;
     const lampsOn = this.ctx.env.uniforms.uLampsOn.value || 0;
     const on = this.enabled && lampsOn > 0.001;
+    // the eye gets used to the dark: in the dusk the same lamps count for less (atmosphere.js `lampAdapt`)
+    const adapt = Number.isFinite(this.ctx.env.lampAdapt) ? this.ctx.env.lampAdapt : 1;
     this.u.uLampLightParams.value.x = on ? 1 : 0;
-    this._spotUniforms(on, cam);
+    this.u.uLampLightParams.value.w = adapt / SPLAT_SCALE;
+    this._spotUniforms(on, cam, adapt);
     if (!on) {
       this.c0.valid = this.c1.valid = false;
       return;
@@ -727,7 +733,7 @@ export class LampLight {
     if (dirty0) this.stats.ms = performance.now() - t0;
   }
 
-  _spotUniforms(on, cam) {
+  _spotUniforms(on, cam, adapt = 1) {
     const P = this.u.uLampSpotP.value;
     const D = this.u.uLampSpotD.value;
     const C = this.u.uLampSpotC.value;
@@ -758,7 +764,7 @@ export class LampLight {
         }
         const range = p.range || 25;
         const ang = Math.min(1.3, Math.max(0.05, p.angle || 0.6));
-        const I = (p.kind === 'headlight' ? 420 : 1) * (p.intensity ?? 1) * this.intensity;
+        const I = (p.kind === 'headlight' ? 420 : 1) * (p.intensity ?? 1) * this.intensity * adapt;
         linear(p.color, _c);
         P[n].set(p.x, p.y, p.z, range);
         D[n].set(dx, dy, dz, Math.cos(ang));

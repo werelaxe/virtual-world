@@ -35,7 +35,7 @@ import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
 import { STRIDE, UMB_STRIDE } from './look.js';
-import { BIKE, SCOOTER, ACT } from './rig.js';
+import { BIKE, SCOOTER, ACT, DOVE_HOLD, PUSH_X, DOVE_UP } from './rig.js';
 
 /** GLSL shared by the figure materials (colour, depth). */
 export const FIGURE_VERT_HEADER = /* glsl */ `
@@ -126,7 +126,7 @@ vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float 
   if (code == 5) return vec4(0.35 * amp * sw, 0.06, 0.14 + 0.08 * bulk, 0.0); // a heavy bag
   if (code == 6) return vec4(0.12 + 0.3 * amp * sw, 0.22, 0.33, 0.1); // holding hands
   if (code == 7) return vec4(2.8, 0.25, 0.18, 0.0);              // raised (a guide's flag)
-  if (code == 8) return vec4(1.3, 1.5, 0.55, 0.2);              // taking a photograph, both hands before the face
+  if (code == 8) return vec4(1.05, 1.7, 0.45, 0.15);            // taking a photograph: the phone 1.53 m up, both hands
   if (code == 9) return vec4(0.35 + 0.25 * bulk, 2.75, 0.1, 0.0); // arms crossed over the chest (and the coat)
   if (code == 10) return vec4(-0.42, 0.75, 0.12, 0.0);           // hands behind the back
   if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping
@@ -141,7 +141,7 @@ vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float 
 float pedFin(int code) {
   if (code == 1) return -0.85;
   if (code == 2) return -0.1;
-  if (code == 8) return -1.1;
+  if (code == 8) return -1.25;
   if (code == 9) return -1.4;
   if (code == 12) return -0.6;
   return 0.0;
@@ -167,7 +167,15 @@ vec3 pedActHand(int act, float side, float t) {
   if (act == ${ACT.ROD}) return side < 0.0 ? vec3(-0.03, 0.19, -0.27) : vec3(0.12, 0.1, -0.3);
   if (act == ${ACT.PHONE_UP}) return vec3(side * 0.07 + 0.05, 0.84 + 0.02 * sin(t * 0.7), -0.25);
   if (act == ${ACT.LEAD}) return vec3(side * 0.25, 0.03, -0.16);
+  // (the grips of a bicycle that is walked: rig.js ACT.PUSH)
+  if (act == ${ACT.PUSH}) return vec3(${PUSH_X.toFixed(2)} + (side < 0.0 ? -${(BIKE.barHalf - 0.02).toFixed(3)} : ${(BIKE.barHalf - 0.06).toFixed(3)}), ${(BIKE.barY - 0.875).toFixed(3)}, ${(BIKE.barZ + 0.065).toFixed(3)});
   if (act == ${ACT.BOUQUET}) return vec3(side * 0.05, 0.2, -0.2);
+  // (a dove let go: rig.js ACT.DOVE)
+  if (act >= ${ACT.DOVE}) {
+    float u = float(act - ${ACT.DOVE});
+    vec3 q = mix(vec3(side * 0.23, -0.04, -0.06), vec3(side * 0.05, 0.2, -0.24), smoothstep(0.0, ${DOVE_HOLD.toFixed(1)}, u));
+    return mix(q, vec3(side * 0.15, 0.86, -0.3), smoothstep(${DOVE_HOLD.toFixed(1)}, ${DOVE_UP.toFixed(1)}, u));
+  }
   // (small circles that keep the burning balls turning, half a turn apart: gear.js FIRE_POI)
   if (act == ${ACT.FIRE}) {
     float w = t * 6.4 + (side > 0.0 ? 3.14159 : 0.0);
@@ -371,7 +379,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     float fb = clamp(-p0.z / 0.09, -1.0, 1.0);
     float ext = fb > 0.0 ? max(thL, thR) : min(thL, thR);
     skirtA = vec3(mix(mix(thL, thR, wr), ext, abs(fb)) * tt, Lt, -sitKn * sitW);
-    if ((int(round(iD.x)) & ${FEAT.WIG}) != 0) {
+    if ((int(round(iD.x)) & ${FEAT.COURT}) == ${FEAT.WIG}) {
       // the hooped gown: 1.3 m across at the hem, barely moved by the legs
       float hoop = clamp(-p0.y / 0.15, 0.0, 1.0);
       sc.x *= 1.0 + 2.6 * hoop * hoop;
@@ -448,6 +456,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     tgt = pelvisPos + vec3(side * (${SKEL.hipHalf} * wid + 0.05 * kH), -Lt * cos(thK) + 0.07 * kH, -Lt * sin(thK) + 0.05 * kH);
   } else if (act >= 7 && code == 15) {
     reach = true;
+    grip = act == ${ACT.PUSH};
     tgt = pelvisPos + pedActHand(act, side, t) * kH;
   }
   float armYaw = 0.0;
@@ -518,6 +527,15 @@ function poseCode(lod) {
   bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
   if (pedMask == ${FEAT.PEAKED}) pedHidden = !pedPeak;
   else if (pedPeak && (pedMask == ${FEAT.CAP} || (pedMask & ${FEAT.TRICORN}) != 0)) pedHidden = true;
+  ${
+    lod < 2
+      ? `// the hussar's shako is BEANIE and TRICORN together; a courtier's powdered head (TRICORN and WIG) is bare
+  bool pedShako = !pedPeak && (pedFlags & ${FEAT.SHAKO}) == ${FEAT.SHAKO};
+  if (pedMask == ${FEAT.SHAKO}) pedHidden = !pedShako;
+  else if (pedShako && (pedMask == ${FEAT.BEANIE} || pedMask == ${FEAT.TRICORN})) pedHidden = true;
+  if (pedMask == ${FEAT.TRICORN} && (pedFlags & ${FEAT.WIG}) != 0) pedHidden = true;`
+      : ''
+  }
   // a headscarf covers all the hair
   ${lod < 3 ? `if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;` : ''}
   vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
@@ -726,6 +744,9 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     float nearK = 1.0 - smoothstep(9.0, 16.0, dist);
     float midK = 1.0 - smoothstep(30.0, 50.0, dist);
     vec3 col = diffuseColor.rgb;
+    // who is in costume (life.md 6.5): 1 "Peter I" (the tricorn), 2 a hussar (the shako), 3 a courtier in his wig
+    int costume = (pflags & ${FEAT.PEAKED}) == ${FEAT.TRICORN} ? ((pflags & ${FEAT.WIG}) != 0 ? 3 : (pflags & ${FEAT.BEANIE}) != 0 ? 2 : 1) : 0;
+    const vec3 PED_GOLD = vec3(0.62, 0.38, 0.07);
     bool cloth = pr == ${REGION.TOP} || pr == ${REGION.UARM} || pr == ${REGION.FARM} || pr == ${REGION.HIPS} || pr == ${REGION.SKIRT};
     if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN}) {
       float dy = q.y - 0.18;
@@ -779,6 +800,12 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
       float lip = 1.0 - smoothstep(0.55, 1.0, dot(lp, lp));
       col *= mix(vec3(1.0), dy > -0.052 ? vec3(0.78, 0.55, 0.52) : vec3(0.88, 0.66, 0.62), lip * nearK);
       col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.0005, 0.0013 + px, abs(dy + 0.052))) * (1.0 - smoothstep(0.014, 0.018, ax));
+      // the moustache of "Peter I" and of the hussar, turned up at the ends
+      if (costume == 1 || costume == 2) {
+        float mx = ax / 0.026;
+        float my = dy + 0.0415 - 0.006 * mx * mx;
+        col = mix(col, vPedHair * 0.45, (1.0 - smoothstep(0.8, 1.0, mx)) * (1.0 - smoothstep(0.0032 * (1.25 - 0.8 * mx), 0.0032 * (1.25 - 0.8 * mx) + px, abs(my))) * nearK);
+      }
       // nostrils
       vec2 ns = vec2((ax - 0.0075) / 0.0035, (dy + 0.0285) / 0.0022);
       col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.4, 1.0, dot(ns, ns)));
@@ -799,6 +826,16 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
       float pp = (pmask == ${FEAT.HAIR_SHORT} ? 0.022 : fract(sd) < 0.4 ? 0.0 : 0.02) * (fract(sd * 3.1) < 0.5 ? 1.0 : -1.0);
       float part = (1.0 - smoothstep(0.0008, 0.0018 + px, abs(q.x - pp))) * smoothstep(0.05, 0.075, q.y - 0.18) * (1.0 - smoothstep(-0.01, 0.03, q.z)) * step(fract(sd * 1.7), 0.7);
       col = mix(col, vPedSkin * 0.7, part * 0.75 * nearK);
+    }
+    if (pmask == ${FEAT.SHAKO} && pr == ${REGION.HAT}) {
+      // the shako: a gold band at the top, white cords hung across the front and a gold badge
+      float hy = q.y - 0.24;
+      float band = 1.0 - smoothstep(0.007, 0.007 + px, abs(hy - 0.158));
+      float sag = 0.085 + 0.05 * clamp(q.x * q.x / 0.0081, 0.0, 1.6);
+      float cord = (1.0 - smoothstep(0.005, 0.005 + px, abs(hy - sag))) * step(q.z, 0.02);
+      float badge = (1.0 - smoothstep(0.023, 0.023 + px, length(vec2(q.x, hy - 0.05) * vec2(1.0, 0.8)))) * step(q.z, 0.0);
+      col = mix(col, vec3(0.75, 0.74, 0.7), cord * midK);
+      col = mix(col, PED_GOLD, max(band, badge) * midK);
     }
     if (pmask == ${FEAT.BEANIE} || pmask == ${FEAT.SCARF}) {
       // knitting: ribs round the hat (up the crown) and along the scarf
@@ -838,7 +875,7 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     }
     // the open front of a down jacket keeps the relief of its edges (no seam of the bump at the border)
     bool innerQ = pr == ${REGION.INNER} && quilt > 0.5;
-    if ((cloth || innerQ) && midK > 0.0) {
+    if ((cloth || innerQ || (costume == 2 && pr == ${REGION.INNER})) && midK > 0.0) {
       // the weave and the slack of cloth: a faint, irregular variation
       col *= 1.0 + 0.035 * midK * sin(q.x * 37.0 + q.y * 23.0) * sin(q.z * 41.0 - q.y * 19.0);
       if (quilt > 0.5) {
@@ -861,6 +898,55 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
         float cuff = (1.0 - smoothstep(-0.236, -0.228, q.y)) * sleeve;
         col *= 1.0 - 0.16 * cuff * midK;
         pedBumpH += 0.0025 * cuff * midK;
+        // the wide cuffs of the costumes: red for "Peter I", blue under a gold chevron for the hussar, a pair of
+        // gold braids for the courtier
+        if (costume > 0) {
+          float cuffK = (1.0 - smoothstep(-0.142, -0.138, q.y)) * sleeve;
+          if (costume == 1) col = mix(col, vec3(0.366, 0.016, 0.025), cuffK);
+          else if (costume == 2) {
+            col = mix(col, vec3(0.018, 0.045, 0.16), cuffK);
+            col = mix(col, PED_GOLD, (1.0 - smoothstep(0.004, 0.004 + px, abs(q.y + 0.13 + 0.5 * abs(q.x)))) * sleeve * midK);
+          } else col = mix(col, PED_GOLD, (1.0 - smoothstep(0.0045, 0.0045 + px, min(abs(q.y + 0.142), abs(q.y + 0.2)))) * cuffK * midK);
+        }
+      }
+      if (costume > 0 && midK > 0.0) {
+        float edge = max(0.0, (q.y - 0.17) * 0.36);
+        float ax = abs(q.x);
+        bool tors = pb == ${BONE.TORSO} && (pr == ${REGION.TOP} || costume == 2) && pmask == 0 && q.z < -0.02;
+        bool tail = pb == ${BONE.SKIRT} && q.z < 0.0;
+        float gold = 0.0;
+        if (costume == 2) {
+          if (tors && q.y > 0.0) {
+            // the dolman: nine gold cords across the chest, shorter towards the waist, with three rows of buttons
+            float half0 = 0.07 + 0.16 * q.y;
+            float r = (fract(q.y / 0.036) - 0.5) * 0.036;
+            float row = 1.0 - smoothstep(0.0038, 0.0038 + px, abs(r));
+            float inside = 1.0 - smoothstep(half0, half0 + 0.004 + px, ax);
+            vec2 bt = vec2(min(ax, abs(ax - half0)), r);
+            gold = max(row * inside, (1.0 - smoothstep(0.0075, 0.0075 + px, length(bt))) * step(ax, half0 + 0.01));
+          } else if (pb == ${BONE.TORSO} && pmask == 0 && q.y <= 0.0) {
+            // the sash: blue cords with gold slides
+            col = vec3(0.018, 0.045, 0.16);
+            gold = 1.0 - smoothstep(0.3, 0.36, abs(fract(atan(q.x, q.z + 1e-4) * 2.5) - 0.5));
+          } else if (pmask == ${FEAT.COLLAR}) {
+            col = vec3(0.018, 0.045, 0.16);
+            gold = 1.0 - smoothstep(0.004, 0.004 + px, abs(q.y - 0.462));
+          }
+        } else if (tors || tail) {
+          // the coat's front: gold buttons down both edges, on "Peter I" beside a narrow braid, on the courtier in
+          // a broad band of embroidery that runs on round the hem
+          float yy = tail ? q.y : q.y + 0.4;
+          vec2 bt = vec2(ax - (tail ? 0.02 : edge + 0.02), (fract(yy / 0.052) - 0.5) * 0.052);
+          float btn = 1.0 - smoothstep(0.008, 0.008 + px, length(bt));
+          if (costume == 1) gold = max(tail && q.y < -0.16 ? 0.0 : btn, 1.0 - smoothstep(0.003, 0.003 + px, abs(ax - (tail ? 0.003 : edge + 0.004))));
+          else {
+            float w = (tail ? ax : ax - edge) / 0.036;
+            float leaf = 0.5 + 0.5 * sin(q.y * 190.0) * sin(ax * 260.0 + q.y * 95.0);
+            gold = max(btn, step(0.0, w) * (1.0 - smoothstep(0.92, 1.0, w)) * mix(0.45, 0.95, smoothstep(0.35, 0.6, leaf)));
+          }
+        }
+        if (costume == 3 && pb == ${BONE.SKIRT}) gold = max(gold, (1.0 - smoothstep(0.008, 0.008 + px, abs(q.y + 0.37))) * 0.9);
+        col = mix(col, PED_GOLD, clamp(gold, 0.0, 1.0) * midK);
       }
     }
     diffuseColor.rgb = col;

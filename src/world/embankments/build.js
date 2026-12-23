@@ -19,8 +19,8 @@ import { MeshBuf } from '../geom/meshbuf.js';
 import { buildPolyGrid, classify, buildItemGrid } from '../geom/grid.js';
 import { hashFloat } from '../../core/rng.js';
 import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt } from './shore.js';
-import { deckPlans, cutAtDecks, onDeck, DROP } from '../bridges/edges.js';
-import { classifyBank, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, OWN_CORNERS } from './rules.js';
+import { closeNotches, deckPlans, cutAtDecks, onDeck, DROP } from '../bridges/edges.js';
+import { classifyBank, isBeach, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, OWN_CORNERS } from './rules.js';
 import { KIND } from './patterns.js';
 
 /** Depth of the river bed below the water (the same as terrain.js). */
@@ -229,6 +229,31 @@ function distToLines(px, py, lines) {
  * @property {number} endJoin
  */
 
+/** A break in a mapped wall up to this long is a landing, and so is a bank this near the edge of a mapped pier, metres. */
+const LANDING = 25;
+const LANDING_EDGE = 1.6;
+
+/**
+ * The front of a landing is stone down into the water, not a slope: where the map has a pier, and where it breaks off
+ * the wall of a bank for a few metres (the pier of the Bezborodko dacha, the sphinxes on the Malaya Nevka).
+ * @param {{wall: number, sand: boolean, landing: boolean, covered: boolean, under: boolean, len: number}[]} seg
+ * @param {boolean} closed the bank is a ring
+ */
+function stoneLandings(seg, closed) {
+  const n = seg.length;
+  const stone = (s) => s && !s.covered && !s.under && (s.wall === WALL.NEVA || s.wall === WALL.CANAL);
+  for (const s of seg) if (s.landing) Object.assign(s, { wall: WALL.CANAL, sand: false });
+  for (let k = 0; k < n; k++) {
+    const before = seg[k > 0 ? k - 1 : closed ? n - 1 : -1];
+    if (seg[k].wall !== WALL.SLOPE || !stone(before)) continue;
+    let e = k;
+    let len = 0;
+    while (e < n && seg[e].wall === WALL.SLOPE && len <= LANDING) len += seg[e++].len;
+    if (len > LANDING || !stone(e < n ? seg[e] : closed ? seg[0] : null)) continue;
+    for (; k < e; k++) Object.assign(seg[k], { wall: before.wall, sand: false, landing: true });
+  }
+}
+
 /**
  * Split the banks of a tile into stretches of one treatment each.
  * @param {Object} tile decoded Tile
@@ -242,6 +267,7 @@ export function bankStretches(tile, opts) {
   const e0 = opts.i * T;
   const n0 = opts.j * T;
   const ok = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
+  closeNotches(tile, T);
   const roads = (tile.roads || []).filter((r) => r && ok(r.p));
   const waters = (tile.water || []).filter((w) => w && ok(w.p));
   const lands = (tile.land || []).filter(ok);
@@ -272,12 +298,17 @@ export function bankStretches(tile, opts) {
     tops.push(0);
   }
   const runs = chainRuns(shoreSegments(srcPolys, tops, S, grid, polyKind));
+  // the outlines of the basins a landmark opens in the land: its walls and parapets are the model's (world/landmark/basin.js)
+  const basins = (tile.basins || []).map((r) => [...r, r[0], r[1]].map((v) => v / 100));
+  const piers = (tile.areas || []).filter((a) => a && a.k === 'pier' && ok(a.p)).map((a) => [...a.p[0], a.p[0][0], a.p[0][1]].map((v) => v / 100));
   const walls = [];
   for (const b of tile.barriers || []) {
     if (b && b.wt && Array.isArray(b.pl) && b.pl.length >= 4 && (b.k === 'retaining_wall' || b.k === 'wall' || b.k === 'city_wall')) {
       walls.push(b.pl.map((v) => v / 100));
     }
   }
+  /** the roadways of the other runs at the water: where one lies along the very line of the land, its railing is enough */
+  const roadShore = (run) => runs.flatMap((r) => (r === run ? [] : r.top.flatMap((top, k) => (top > 0 ? [] : [r.pts.slice(2 * k, 2 * k + 4)]))));
   const onEdge = (x, y) => x < 0.03 || y < 0.03 || x > T - 0.03 || y > T - 0.03;
 
   for (const run of runs) {
@@ -291,6 +322,7 @@ export function bankStretches(tile, opts) {
     const cut = cutAtDecks(pts, (k) => run.top[attrOf(k)], decks);
     pts = cut.pts;
     const n = pts.length >> 1;
+    const beside = roadShore(run);
     // per segment: treatment key
     const seg = [];
     for (let k = 0; k < n - 1; k++) {
@@ -309,6 +341,11 @@ export function bankStretches(tile, opts) {
         c.wall = WALL.CANAL;
       }
       // (a roadway that reaches the water where no deck goes on keeps its railing: there is nothing to drive onto)
+      if (run.top[o] > 0 && distToLines(mx, my, beside) < 0.15) {
+        c.rail = RAIL.NONE;
+        c.parapet = false;
+      }
+      if (basins.length && distToLines(mx, my, basins) < 0.1) Object.assign(c, { wall: WALL.NONE, rail: RAIL.NONE, parapet: false });
       seg.push({
         wall: c.wall,
         rail: covered || low ? RAIL.NONE : c.rail,
@@ -317,12 +354,14 @@ export function bankStretches(tile, opts) {
         under,
         low: low && (c.parapet || c.rail !== RAIL.NONE),
         top: run.top[o],
-        sand: c.wall === WALL.SLOPE && water.n !== undefined && /Нева|Невка|залив|губа/.test(water.n),
+        sand: c.wall === WALL.SLOPE && isBeach(water.n, water.k, e0 + mx, n0 + my),
+        landing: c.wall === WALL.SLOPE && piers.length > 0 && distToLines(mx, my, piers) < LANDING_EDGE,
         len,
         key: '',
       });
     }
-    for (const s of seg) s.key = `${s.wall}|${s.rail}|${s.parapet ? 1 : 0}|${s.covered ? 1 : 0}|${s.under ? 1 : 0}${s.low ? 1 : 0}|${s.top}`;
+    stoneLandings(seg, run.closed);
+    for (const s of seg) s.key = `${s.wall}|${s.rail}|${s.parapet ? 1 : 0}|${s.covered ? 1 : 0}|${s.under ? 1 : 0}${s.low ? 1 : 0}|${s.top}|${s.sand ? 1 : 0}`;
     // short odd pieces take the treatment of what comes before them (never across a bridge edge)
     for (let k = 1; k < seg.length; k++) {
       if (seg[k].key === seg[k - 1].key || seg[k].covered !== seg[k - 1].covered || seg[k].under !== seg[k - 1].under || seg[k].top !== seg[k - 1].top) continue;
@@ -351,6 +390,7 @@ export function bankStretches(tile, opts) {
         under: s.under,
         low: s.low,
         sand: s.sand,
+        landing: s.landing,
         startJoin: join(first, first > 0 ? seg[first - 1] : run.closed ? seg[seg.length - 1] : null),
         endJoin: join(k, k < seg.length ? seg[k] : run.closed ? seg[0] : null),
       });
@@ -531,7 +571,8 @@ export function buildEmbankments(tile, opts) {
     if (s.parapet) {
       const pieces = gap ? cutLine(pts, gap.gaps) : [pts];
       for (const piece of pieces) {
-        guard(piece, guardInset(s), top, top + W.parapetH);
+        // (a hand higher than the stone: nobody steps over it from the plinth of a monument)
+        guard(piece, guardInset(s), top, top + W.parapetH + 0.1);
         if (lineLength(piece) >= 0.4) parapet(st, piece, top, rnd, near);
       }
       if (near) {

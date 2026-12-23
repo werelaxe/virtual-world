@@ -357,9 +357,12 @@ function broadleaf(family, lod, rng) {
   // limb tubes
   const branches = [];
   for (const L of limbs) {
-    const n = L.path.length;
-    const radii = L.path.map((p, k) => L.radius * (1 - 0.86 * Math.pow(k / (n - 1), 0.8)) + 0.0006);
-    tube(b, L.path, radii, full ? 5 : 3, { pivot: L.pivot, level: 1, ao: (p) => 0.5 + 0.3 * depthIn(family, p), phase: L.phase, vScale: 6 });
+    // the cheap model draws two thirds of a limb, down to a point inside the cluster that hangs on its last third: its few
+    // big cards do not hide a tip, and the bare tips of thick old limbs stood over the crowns like poles
+    const wood = full ? L.path : [0, 0.24, 0.48, 0.7].map((t) => pointAlong(L.path, t));
+    const n = wood.length;
+    const radii = wood.map((p, k) => L.radius * (1 - (full ? 0.86 : 0.94) * Math.pow(k / (n - 1), 0.8)) + 0.0006);
+    tube(b, wood, radii, full ? 5 : 3, { pivot: L.pivot, level: 1, ao: (p) => 0.5 + 0.3 * depthIn(family, p), phase: L.phase, vScale: 6 });
     branches.push({ path: L.path, pivot: L.pivot, phase: L.phase, radius: L.radius });
     if (!full) continue;
     // branches off the limb
@@ -388,7 +391,7 @@ function broadleaf(family, lod, rng) {
   }
 
   // leaf cards on the skin of the crown, each tied by a twig to the nearest branch
-  const cardsN = family === FAMILY.SHRUB ? (full ? 70 : 22) : family === FAMILY.NARROW ? (full ? 130 : 30) : full ? 150 : 30;
+  const cardsN = family === FAMILY.SHRUB ? (full ? 70 : 22) : family === FAMILY.NARROW ? (full ? 150 : 36) : full ? 175 : 38;
   const sizeBase = (family === FAMILY.NARROW ? 0.38 : family === FAMILY.SHRUB ? 0.42 : 0.35) * s.radius * (full ? 1 : 1.95);
   const samples = [];
   for (const B of branches) {

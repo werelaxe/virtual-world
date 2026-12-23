@@ -1,0 +1,14 @@
+{
+  "name": "trinity-arms",
+  "title": "Герб на обелиске Троицкого моста",
+  "source": "scripts/beasts/trinity.js (node scripts/beasts/eagles-bake.mjs trinity-arms)",
+  "height": 1.535,
+  "floor": 3,
+  "regions": [],
+  "levels": {
+    "near": 9000,
+    "lite": 5000,
+    "mid": 500,
+    "far": 60
+  }
+}

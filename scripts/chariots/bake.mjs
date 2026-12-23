@@ -26,7 +26,7 @@ export const PARTS = {
   'staff-inner': ['staff', 'inner', 'horse', 'Колесница Славы, арка Главного штаба: конь у дышла (С. Пименов, В. Демут-Малиновский, 1828)', STAFF_HORSE],
   'staff-middle': ['staff', 'middle', 'horse', 'Колесница Славы: средний конь', STAFF_HORSE],
   'staff-outer': ['staff', 'outer', 'horse', 'Колесница Славы: крайний конь', STAFF_HORSE],
-  'staff-glory': ['staff', 'glory', 'lady', 'Колесница Славы: Слава с венком и штандартом', { levels: { near: 38000, lite: 15000, mid: 1250, far: 260 } }],
+  'staff-glory': ['staff', 'glory', 'lady', 'Колесница Славы: Слава с венком и штандартом', { levels: { near: 38000, lite: 15000, mid: 1250, far: 340 } }],
   'staff-car': ['staff', 'car', 'thing', 'Колесница Славы: кузов', { levels: { near: 11000, lite: 5000, mid: 560, far: 110 } }],
   'staff-leader-left': ['staff', 'leaderL', 'man', 'Колесница Славы: воин, ведущий крайнего коня, слева', { levels: { near: 19000, lite: 8000, mid: 700, far: 130 } }],
   'staff-leader-right': ['staff', 'leaderR', 'man', 'Колесница Славы: воин справа (в зеркале)', { levels: { near: 19000, lite: 8000, mid: 700, far: 130 } }],

@@ -13,8 +13,8 @@
  * within 2 m of the OSM sculpture nodes «Лев».
  *
  * Look: four seated lions ≈ 2.2 m [K], cast iron painted white `#E8E6E0`, each pair facing across the water at
- * the other, the chains coming out of their mouths. The lion is carved offline (scripts/beasts/, recipe
- * `lion-bridge`, after photographs; landmark/sculpt.js): the broad face of the Empire lions under knitted brows,
+ * the other, the chains coming out of their mouths. The lion is carved offline (scripts/beasts/lions/bridge.js,
+ * after photographs; landmark/sculpt.js): the broad face of the Empire lions under knitted brows,
  * round eyes with drilled pupils, the mouth open on its teeth, the mane in heavy wavy locks down to the chest, the
  * long forelegs, the tail laid round the haunch. All four are casts of one model, as in life. Without the baked file
  * the seated lion of the beast kit stands in. The chains are what they are in life: round iron bars a metre long

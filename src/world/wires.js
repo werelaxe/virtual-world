@@ -18,7 +18,7 @@
  */
 import { Group, InstancedMesh, LatheGeometry, Matrix4, MeshStandardMaterial, Vector2 } from 'three';
 import { WireBatch } from './wires/batch.js';
-import { contactLines, contactWires } from './wires/contact.js';
+import { contactLines, contactWires, followDecks } from './wires/contact.js';
 import { WIRE, festive } from './wires/kinds.js';
 import { leafJoints, portalWires, POLE_HEIGHT } from './wires/joints.js';
 import { SPAN_STRIDE } from './lamps/catalog.js';
@@ -98,6 +98,8 @@ const sys = {
       spans,
       contact: null,
       contactPrepared: null,
+      contactRev: 0,
+      wireOpts: null,
       joints: [],
       poles: null,
       distance: ctx.settings.get('wires.distance'),
@@ -115,7 +117,9 @@ const sys = {
       try {
         S.contact = contactLines(ctx.world.nav, { tileSize: ctx.city.tileSize });
         const joints = leafJoints(ctx.city.curbHeight, ctx.city.waterLevel);
-        S.contactPrepared = contactWires(S.contact, { bay: BAY, sag: CONTACT_SAG, joints });
+        S.wireOpts = { bay: BAY, sag: CONTACT_SAG, joints };
+        S.contactPrepared = contactWires(S.contact, S.wireOpts);
+        S.contactRev = S.contact.rev;
         S.joints = joints.map((j) => ({ j, ...portalWires(j, S.contactPrepared) })).filter((q) => q.poles.length);
         S.poles = portalPoles(S.joints.reduce((n, q) => n + q.poles.length, 0));
         root.add(S.poles);
@@ -157,6 +161,10 @@ const sys = {
       S.festive = fest0;
       S.dirty = true;
     }
+    if (S.contact) {
+      followDecks(S.contact);
+      if (S.contact.rev !== S.contactRev) lift();
+    }
     const lamps = ctx.world.lamps;
     const lv = lamps ? lamps.version : 0;
     const moved = Math.abs(cam.x - S.lastX) + Math.abs(cam.z - S.lastZ) + Math.abs(cam.y - S.lastY) > REBUILD_STEP;
@@ -185,6 +193,18 @@ const sys = {
     S = null;
   },
 };
+
+/** The deck of a bridge has become known: its wires, and the portals they hang on, move up to it. */
+function lift() {
+  const lines = S.contact.lines;
+  const rev = S.contactRev;
+  S.contactRev = S.contact.rev;
+  for (let k = 0; k < lines.length; k++) {
+    if (lines[k].rev > rev) S.contactPrepared[k] = contactWires({ lines: [lines[k]] }, S.wireOpts)[0];
+  }
+  for (const q of S.joints) Object.assign(q, portalWires(q.j, S.contactPrepared));
+  S.dirty = true;
+}
 
 function rebuild(cam, lamps, lv) {
   S.lastX = cam.x;

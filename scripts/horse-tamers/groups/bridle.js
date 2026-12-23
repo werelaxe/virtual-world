@@ -4,9 +4,15 @@
  */
 import { V, M3, union, add, carve, sphere, box, torus, hash } from '../lib/sdf.js';
 import { camera } from '../lib/camera.js';
-import { horse, hooves, skin, throatFolds, cord, lock, fan, snap } from '../lib/horse.js';
+import { horse, hooves, skin, throatFolds, cord, lock, fan, snap, HEFT } from '../lib/horse.js';
 import { sheet, folds, strapOn } from '../lib/drape.js';
+import { mass } from '../lib/hair.js';
 import { man } from '../lib/man.js';
+
+/** The youth's face and hair (lib/man.js `youthFace`, lib/hair.js `locks`). */
+export const HEAD = { visage: { width: 1.01, cheek: 0.0028, mouth: { part: 0.0036 }, eye: { open: 0.0118 } }, hair: { locks: { seed: 11, n: 175, len: 0.056, width: 0.0088, combs: 3, wave: 0.8, waves: 1.6, turn: 2.3, line: 0.045, nape: -0.5, lift: 0.016, wind: [0, 0.05, -0.25] } } };
+/** His head is cast finer than the rest (lib/lens.js). */
+export const LENS = { c: [-0.82, 2.2, -0.1], r: 0.21, m: 2.3 };
 
 /** The camera of the photograph the joints are read from (960 x 640). */
 export const CAM = camera({ eye: [7.007, -0.65, 3.164], yaw: 65.13, pitch: -17.1, focal: 1298, cx: 480, cy: 320 });
@@ -18,7 +24,7 @@ export function pose() {
   const ground = (x, y, d) => { const q = p(x, y, d); return q; };
   const foot = (hx, hy, d, cx, cy) => ({ F: ground(hx, hy, d), P: (() => { const q = ground(cx, cy, d); return [q[0], 0.082 * S, q[2]]; })() });
   return {
-    s: S, muscle: 1.05, ribs: 0.06,
+    s: S, heft: HEFT, muscle: 1.05, ribs: 0,
     trunk: [
       { top: p(470, 470), bot: p(395, 690), w: 0.14 },
       { top: p(730, 498), bot: p(480, 765), w: 0.18 },
@@ -51,14 +57,14 @@ export function pose() {
 export function youth() {
   const s = 1.43;
   return man({
-    s, girth: 2.2, pelvis: [-0.545, 1.26, 0.575], pelvisFront: [0.75, -0.1, -0.66], pelvisUp: [-0.1, 0.95, -0.3],
+    s, girth: 2.8, brawn: 1.08, lax: 1, pelvis: [-0.545, 1.26, 0.575], pelvisFront: [0.75, -0.1, -0.66], pelvisUp: [-0.1, 0.95, -0.3],
     neck: [-0.7, 2.0, 0.17], chestFront: [0.72, -0.1, -0.62],
     hip: { L: [-0.63, 1.21, 0.48], R: [-0.47, 1.24, 0.68] }, knee: { L: [-0.3, 0.72, 0.2], R: [-0.545, 0.655, 0.93] }, ankle: { L: [-0.275, 0.13, 0.29], R: [-0.47, 0.19, 1.33] },
     kneeFront: { L: [0.5, 0.1, -0.85], R: [0.2, 0.1, -1] },
     sh: { L: [-0.86, 1.8, 0.0], R: [-0.5, 2.18, 0.33] }, el: { L: [-0.93, 1.47, -0.22], R: [-0.45, 2.52, 0.52] }, wr: { L: [-0.68, 1.42, -0.5], R: [-0.36, 2.88, 0.39] },
     foot: { L: { toe: [0.35, 0, -0.95], up: [0, 1, 0] }, R: { toe: [0.1, -0.42, -0.9], up: [0.1, 0.9, -0.42], bend: 26 } },
     hand: { L: { dir: [0.5, 0.25, -0.8], back: [-0.8, 0.1, -0.5], kind: 'grip' }, R: { dir: [0.1, 0.95, -0.25], back: [-0.7, 0.1, 0.7], kind: 'grip' } },
-    head: { at: [-0.82, 2.2, -0.1], look: [0.72, 0.42, 0.45], up: [-0.3, 0.9, -0.3], hair: { seed: 11, wind: [0, 0.1, -0.5], len: 0.06 } },
+    head: { at: [-0.82, 2.2, -0.1], look: [0.72, 0.42, 0.45], up: [-0.3, 0.9, -0.3], ...HEAD },
   });
 }
 
@@ -75,16 +81,14 @@ const h4 = (x, y) => [x / 3.8 + 330, y / 3.8];
 
 export function mane(h) {
   const N = h.N, list = [];
-  // a comb of wavy locks from the crest over the left side of the neck, blown off it; the upper ones are flung back
-  const rows = 19;
+  // the hair comes over the left of the crest and is blown off it in ringlets; the upper part is flung back
+  const rows = 10, lines = [];
   for (let i = 0; i < rows; i++) {
-    const t = 0.35 + 3.4 * i / (rows - 1), H = (k) => hash(41, i, k), top = i / (rows - 1), wild = Math.max(0, (top - 0.74) / 0.26) * 0.8;
-    const len = 0.15 + 0.12 * H(1) - 0.02 * wild, w = 0.025 + 0.013 * H(4);
-    const p0 = N(t, 6 + 8 * H(3), -0.01), p1 = N(Math.max(0, t - 0.1 + 0.25 * wild), 20, 0.05 + 0.03 * H(5));
-    const d = V.norm([0.45 + 0.5 * H(2), -0.8 - 0.5 * H(6) + 1.35 * wild, -0.45 - 0.5 * wild]), e = V.norm([0.6 * H(7) - 0.3 * wild, -1 + 1.4 * wild, 0.35 - 0.7 * H(8) - 0.7 * wild]);
-    const p2 = V.mad(p1, d, len * 0.6), p3 = V.mad(p2, e, len * 0.62);
-    list.push(lock([[...p0, w], [...p1, w * 1.1], [...p2, w * 0.9], [...p3, w * 0.28]], { n: 4, seed: 100 + i, wave: 0.8, waves: 1.4 + 0.6 * H(9), flat: 0.9, tip: 0.22, up: [1, 0, 0], k: 0.006 }));
+    const top = i / (rows - 1), t = 0.3 + 3.5 * top, wild = Math.max(0, (top - 0.74) / 0.26) * 0.8, len = 0.3 - 0.05 * top;
+    const p1 = N(Math.max(0, t - 0.08 + 0.25 * wild), 20, 0.05), d = V.norm([0.6, -0.95 + 1.2 * wild, -0.45 - 0.5 * wild]), e = V.norm([0.05 - 0.2 * wild, -1 + 1.2 * wild, -0.15 - 0.8 * wild]), p2 = V.mad(p1, d, len * 0.45);
+    lines.push([N(t, 6, -0.012), N(t, 14, 0.02), p1, p2, V.mad(p2, e, len * 0.62)]);
   }
+  list.push(mass(lines, { seed: 41, tufts: 15, combs: 3, depth: 0.026, face: [0.9, 0.3, 0], part: 0.3, ends: [0.66, 1.06], waves: 2.2, sway: 0.016, loose: 0.03, curl: 0.05, amp: 0.009, blunt: 0.16 }));
   return union(0.004, ...list);
 }
 
@@ -101,7 +105,7 @@ export function forelock() {
 
 export function tail() {
   const root = [[1172, 852, 0], [1225, 836, 0]];
-  return fan([
+  return mass([
     [...root, [1326, 824, 0], [1394, 860, 0], [1414, 936, 0], [1404, 1026, 0]],
     [...root, [1322, 822, 0], [1388, 885, 0], [1392, 985, 0], [1352, 1085, 0]],
     [...root, [1300, 832, 0], [1355, 915, 0], [1350, 1030, 0], [1292, 1150, 0]],
@@ -109,7 +113,7 @@ export function tail() {
     [[1174, 858, 0], [1232, 852, 0], [1284, 920, 0], [1262, 1050, 0], [1172, 1240, 0]],
     [[1175, 862, 0], [1225, 866, 0], [1254, 925, 0], [1226, 1020, 0], [1165, 1105, 0]],
     [[1176, 868, 0], [1212, 882, 0], [1222, 930, 0], [1196, 990, 0], [1160, 1030, 0]],
-  ].map((g) => g.map((a) => p(...a))), { seed: 21, n: 18, waves: 3.2, sway: 0.032, depth: 0.075 });
+  ].map((g) => g.map((a) => p(...a))), { seed: 21, tufts: 10, waves: 3, sway: 0.026, depth: 0.07, part: 0.38, ends: [0.7, 1.05], combs: 3 });
 }
 
 /** The saddle cloth: knotted on the chest, spread over the withers, gathered by the youth's left hand, blown across his thighs. */
@@ -185,7 +189,7 @@ export const draft = () => union(0.002, raw(), youth().field);
 
 export function build({ base = true } = {}) {
   const h = horse(pose()), hv = hooves(h, { shod: true }), y = youth();
-  const beast = add(skin(h, { w: throatFolds(h, { amp: 0.002 }) }), [...Object.values(hv).map((q) => [q.field, 0.008]), [mane(h), 0.012], [forelock(), 0.01], [tail(), 0.016]]);
+  const beast = add(skin(h, { w: throatFolds(h, { t: 2.75, r: 0.27, pitch: 0.024, amp: 0.0013 }) }), [...Object.values(hv).map((q) => [q.field, 0.008]), [mane(h), 0.012], [forelock(), 0.01], [tail(), 0.016]]);
   return union(0.004, beast, y.field, cloak(h, y), bridle(h, y), base && slab());
 }
 export const slab = () => box([0, -0.12, 0], [0.75 - 0.012, 0.12 - 0.012, 1.31 - 0.012], 0.012);

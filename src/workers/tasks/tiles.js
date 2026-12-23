@@ -11,6 +11,7 @@ import { decodeVwz } from '../../core/vwz.js';
 import { buildBuildings } from '../../world/geom/buildings.js';
 import { buildTerrain } from '../../world/geom/terrain.js';
 import { stripTile } from '../../world/landmark/replace.js'; // landmarks: drop what the hand-built models replace
+import { carveTile } from '../../world/landmark/basin.js'; // and open the water their stairs go down to
 
 const city = { style: {}, tileSize: 250, curbHeight: 0.15, waterLevel: -2.6 };
 let groundSpecial = null;
@@ -54,7 +55,7 @@ export async function loadChunk(args) {
   let bytes = 0;
   const src = (chunk && chunk.tiles) || {};
   for (const key in src) {
-    const b = encoder.encode(JSON.stringify(stripTile(src[key], key)));
+    const b = encoder.encode(JSON.stringify(carveTile(stripTile(src[key], key), key)));
     keys.push(key);
     tiles.push(b);
     bytes += b.byteLength;

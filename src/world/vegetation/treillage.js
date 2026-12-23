@@ -21,8 +21,9 @@ export const vaultKind = (share) => KIND.VAULT + Math.max(0, Math.min(0.95, shar
 
 /** Linear colours. */
 const C = {
-  paint: [0.046, 0.135, 0.06], // the green of the garden's timber [S: photographs of the Cross promenade]
-  paintDark: [0.038, 0.112, 0.05],
+  // the green of the garden's timber, a warm one [S: photographs of the Cross promenade and of the Gerbovy square]
+  paint: [0.056, 0.135, 0.043],
+  paintDark: [0.046, 0.112, 0.036],
   gate: [0.032, 0.092, 0.05], // the darker, bluer green of the portals [S: photograph of the Crown fountain]
   gateDark: [0.024, 0.07, 0.038],
   gilt: [0.83, 0.56, 0.12],
@@ -56,7 +57,8 @@ export const FOUNTAINS = {
   pyramid: { rim: 0.42, h: 0.32, col: C.marble, square: true, floor: KIND.TILES, floorCol: C.tiles, mid: 'pyramid', jet: 0 },
   crown: { rim: 0.5, h: 0.28, col: C.marble, step: true, floorCol: C.marble, mid: 'crown', jet: 1.1, ring: [8, 0, 0.7] },
   nereid: { rim: 0.24, h: 0.24, col: C.marble, floor: KIND.TILES, floorCol: C.marble, mid: 'figure', jet: 0, ring: [4, 0.62, 0.35] },
-  'plain-dark': { rim: 0.32, h: 0.36, col: C.black, floor: KIND.TILES, floorCol: C.floor, mid: 'none', jet: 2.0 },
+  // the yard of the Dovecote: a low heap of tufa in the middle [S: photographs of the yard]
+  'plain-dark': { rim: 0.32, h: 0.36, col: C.black, floor: KIND.TILES, floorCol: C.floor, mid: 'tufa', jet: 1.8 },
   plain: { rim: 0.32, h: 0.36, col: C.grey, floor: KIND.TILES, floorCol: C.floor, mid: 'none', jet: 1.6 },
 };
 /** Where the marble of the Nereid stands: the height of the top of her pedestal over the ground (summer-garden-nereid.js). */
@@ -882,7 +884,7 @@ function fountain(B, W, S, w, y, A) {
   else if (F.sides) {
     out = circle(F.sides, Math.PI / F.sides + gr);
     inner = Math.cos(Math.PI / F.sides);
-  } else out = circle(r > 5 ? 64 : r > 3 ? 48 : 24, gr);
+  } else out = circle(r > 5 ? 64 : r > 3 ? 48 : 36, gr);
   if (A && w.patch && w.patch.length > 2) {
     const P = w.patch, m = P.length, rin = r * inner * 0.86;
     const at = (p) => {
@@ -1013,6 +1015,12 @@ function fence(B, S, w, y, o) {
     };
     if (edge(-dx, a[0] - x0) && edge(dx, x1 - a[0]) && edge(-dn, a[1] - n0) && edge(dn, n1 - a[1]) && t1 - t0 > 1e-6) {
       const ax = a[0] + dx * t0, az = -(a[1] + dn * t0), bx = a[0] + dx * t1, bz = -(a[1] + dn * t1);
+      if (w.frames) {
+        frames(B, S, w, a, b, l, t0, t1, y);
+        S.push(ax, az, bx, bz, y, y + h, bx, bz, ax, az, y, y + h);
+        any = true;
+        continue;
+      }
       B.panel(ax, az, bx, bz, y + 0.04, y + h, col, KIND.FENCE, 0, u + l * t0);
       // the cap rail
       const tx = (bx - ax) / (l * (t1 - t0)), tz = (bz - az) / (l * (t1 - t0));
@@ -1026,28 +1034,85 @@ function fence(B, S, w, y, o) {
 }
 
 /**
- * The stone kerb of a pond at the foot of its grass banks: a course of dark blocks `run` metres inside the mapped
- * outline (each corner moved the way the embankments move the foot of their banks), its top a hand over the water.
+ * The fence of the yard of the Dovecote along the stretch `t0..t1` of the line a-b (planar, `l` metres long) [S:
+ * photographs of the yard]: white joinery, wide flat posts, between them a plinth board, a rail and a moulded cap,
+ * the field divided by broad stiles into open lights through which one sees the hedge; before it, on the side of the
+ * yard (`w.side`: 1 the left hand of the way a-b, -1 the right), green benches of one plank on turned legs.
+ */
+function frames(B, S, w, a, b, l, t0, t1, y) {
+  const tx = (b[0] - a[0]) / l, tz = -(b[1] - a[1]) / l, h = w.h || 1.1, side = w.side || 1;
+  // the left hand of the way in the world (x, z)
+  const nx = tz * side, nz = -tx * side;
+  const white = w.col || C.marble, shade = [white[0] * 0.9, white[1] * 0.9, white[2] * 0.9];
+  const u0 = l * t0, u1 = l * t1;
+  const beam = (from, to, hb, y0, y1, col, off = 0, kind = KIND.TIMBER) => {
+    const f = Math.max(from, u0), g = Math.min(to, u1);
+    if (g - f < 0.02) return;
+    const m = (f + g) / 2;
+    B.box(a[0] + tx * m + nx * off, -a[1] + tz * m + nz * off, tx, tz, (g - f) / 2, hb, y + y0, y + y1, col, kind);
+  };
+  beam(0, l, 0.05, 0, 0.16, shade);
+  beam(0, l, 0.035, 0.16, 0.27, white);
+  beam(0, l, 0.035, h - 0.17, h - 0.03, white);
+  beam(-0.05, l + 0.05, 0.075, h - 0.03, h + 0.015, white);
+  beam(-0.05, l + 0.05, 0.1, h + 0.015, h + 0.05, white);
+  // short pieces of a bend are too small for a field
+  const n = Math.max(1, Math.round(l / 2.7)), pitch = l / n, green = [0.03, 0.1, 0.055], dark = [0.022, 0.075, 0.042];
+  for (let k = 0; k <= n; k++) {
+    const u = k * pitch;
+    if (l > 2 || k === 0) {
+      beam(u - 0.13, u + 0.13, 0.07, 0, h - 0.03, white);
+      beam(u - 0.075, u + 0.075, 0.082, 0.24, h - 0.2, shade);
+    }
+    if (k === n || l < 2) continue;
+    const m = pitch > 2.2 ? 3 : 2;
+    for (let q = 1; q < m; q++) beam(u + (q * pitch) / m - 0.075, u + (q * pitch) / m + 0.075, 0.035, 0.27, h - 0.17, white);
+    // a bench before two fields of three
+    const c = u + pitch / 2, off = 0.62, L = Math.min(2.2, pitch - 0.4);
+    if (k % 3 === 2 || c < u0 || c >= u1) continue;
+    const cx = a[0] + tx * c + nx * off, cz = -a[1] + tz * c + nz * off;
+    B.box(cx, cz, tx, tz, L / 2, 0.18, y + 0.41, y + 0.46, green, KIND.TIMBER);
+    B.box(cx, cz, tx, tz, L / 2 - 0.12, 0.05, y + 0.35, y + 0.41, dark, KIND.TIMBER);
+    for (const q of [-1, 0, 1]) {
+      const x = cx + tx * q * (L / 2 - 0.25), z = cz + tz * q * (L / 2 - 0.25);
+      for (const [r0, y0, y1] of [[0.13, 0, 0.05], [0.055, 0.05, 0.15], [0.085, 0.15, 0.25], [0.05, 0.25, 0.36]]) B.box(x, z, tx, tz, r0 * 0.55, r0, y + y0, y + y1, dark, KIND.TIMBER);
+    }
+    // its four sides stop the walker
+    const e = L / 2, d = 0.18, P = (i, j) => [cx + tx * i * e + nx * j * d, cz + tz * i * e + nz * j * d], Q = [P(-1, -1), P(1, -1), P(1, 1), P(-1, 1)];
+    for (let i = 0; i < 4; i++) { const A = Q[i], C1 = Q[(i + 1) % 4]; S.push(A[0], A[1], C1[0], C1[1], y, y + 0.46, C1[0], C1[1], A[0], A[1], y, y + 0.46); }
+  }
+}
+
+/**
+ * The stone kerb of a pond at the foot of its grass banks: a course of blocks `run` metres inside the mapped outline,
+ * its top 0.16 m over the water. At a corner it turns where the foot of the bank does (the mitre of
+ * world/embankments/build.js, narrow where a short side would fold), or the bank would bury it along the straight sides.
  */
 function kerb(B, w) {
-  const R = w.ring, n = R.length, y = w.y;
+  const n = w.ring.length, y = w.y;
   let area = 0;
-  for (let k = 0; k < n; k++) area += R[k][0] * R[(k + 1) % n][1] - R[(k + 1) % n][0] * R[k][1];
-  const sd = area > 0 ? 1 : -1;
-  const line = (off) => R.map((p, k) => {
+  for (let k = 0; k < n; k++) area += w.ring[k][0] * w.ring[(k + 1) % n][1] - w.ring[(k + 1) % n][0] * w.ring[k][1];
+  // the banks are laid with the water on the right hand: round the pond clockwise
+  const R = area > 0 ? [...w.ring].reverse() : w.ring;
+  const dir = R.map((p, k) => {
     const a = R[(k + n - 1) % n], b = R[(k + 1) % n];
-    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
-    return [p[0] - (dy / l) * sd * off, -(p[1] + (dx / l) * sd * off)];
+    const la = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, lb = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
+    const ax = (p[0] - a[0]) / la, ay = (p[1] - a[1]) / la, bx = (b[0] - p[0]) / lb, by = (b[1] - p[1]) / lb;
+    const l = Math.hypot(ax + bx, ay + by) || 1, dx = (ax + bx) / l, dy = (ay + by) / l;
+    let mitre = 1 / Math.max(0.65, dx * ax + dy * ay);
+    if (ax * by - ay * bx < 0 && w.run * 1.1 * mitre * Math.abs(dx * ay - dy * ax) > 0.8 * Math.min(la, lb)) mitre = 1;
+    return [dy * mitre, -dx * mitre];
   });
-  const back = line(w.run - 0.2), front = line(w.run + 0.14);
+  const line = (off) => R.map((p, k) => [p[0] + dir[k][0] * off, -(p[1] + dir[k][1] * off)]).reverse(); // (faces up and out)
+  const back = line(w.run - 0.24), front = line(w.run + 0.16);
   let u = 0;
   for (let k = 0; k < n; k++) {
     const i = (k + 1) % n, l = Math.hypot(front[i][0] - front[k][0], front[i][1] - front[k][1]);
-    const top = y + 0.12, uv = (v0, v1) => [[u, v0], [u + l, v0], [u + l, v1], [u, v1]];
+    const top = y + 0.16, uv = (v0, v1) => [[u, v0], [u + l, v0], [u + l, v1], [u, v1]];
     const at = (p, h) => [p[0], h, p[1]];
-    B.quad(at(back[k], top), at(back[i], top), at(front[i], top), at(front[k], top), uv(0, 0.34), C.curb, KIND.STONE);
-    B.quad(at(front[k], top), at(front[i], top), at(front[i], y - 0.3), at(front[k], y - 0.3), uv(0, 0.42), C.curb, KIND.STONE);
-    B.quad(at(back[k], y - 0.2), at(back[i], y - 0.2), at(back[i], top), at(back[k], top), uv(0, 0.32), C.curb, KIND.STONE);
+    B.quad(at(back[k], top), at(back[i], top), at(front[i], top), at(front[k], top), uv(0, 0.4), C.curb, KIND.STONE);
+    B.quad(at(front[k], top), at(front[i], top), at(front[i], y - 0.3), at(front[k], y - 0.3), uv(0, 0.46), C.curb, KIND.STONE);
+    B.quad(at(back[k], y - 0.2), at(back[i], y - 0.2), at(back[i], top), at(back[k], top), uv(0, 0.36), C.curb, KIND.STONE);
     u += l;
   }
 }

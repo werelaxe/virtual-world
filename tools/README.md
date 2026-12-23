@@ -195,6 +195,7 @@ tools/vw/tiles.py       TileLayer: the per-tile output of one stage
 tools/vw/tags.py        parsing of OSM values (lengths, levels, years, directions)
 tools/vw/colors.py      colour names -> #rrggbb; wall colours of the tags mapped onto the facade palette (wall_paint)
 tools/vw/roads.py       street classes, resolved lanes / width / surface, the Seg network
+tools/vw/widths.py      guessed carriageway widths fitted to the pavements mapped along them
 tools/vw/heights.py     resolved height / levels / roof of a volume, era and style classes
 tools/vw/wallflags.py   PARTY / STREET flags per wall edge
 tools/vw/osm_extract.py stage extract

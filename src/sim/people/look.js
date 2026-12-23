@@ -78,6 +78,9 @@ export const KIND = Object.freeze({
   PETER: 10,
   CATHERINE: 11,
   CADET: 12,
+  /** Beside the pair now and then (life.md 6.5): a hussar of 1812, a courtier in a powdered wig. */
+  HUSSAR: 13,
+  COURTIER: 14,
 });
 
 /**
@@ -260,7 +263,7 @@ export function makeLook(rng, kind, w, out, o, info) {
   const child = kind === KIND.CHILD;
   const elderly = kind === KIND.ELDERLY;
   let female = rng.chance(kind === KIND.POLICE || kind === KIND.CADET || kind === KIND.COURIER || kind === KIND.CLEANER ? 0.15 : kind === KIND.PARENT ? 0.7 : 0.54);
-  if (kind === KIND.PETER) female = false;
+  if (kind === KIND.PETER || kind === KIND.HUSSAR || kind === KIND.COURTIER) female = false;
   if (kind === KIND.CATHERINE) female = true;
   let h;
   let chi = 0;
@@ -273,6 +276,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (elderly) h -= 0.03;
     if (kind === KIND.STUDENT) h -= 0.01;
     if (kind === KIND.PETER) h = rng.range(1.92, 2.02);
+    if (kind === KIND.HUSSAR || kind === KIND.COURTIER) h = rng.range(1.74, 1.86);
   }
   let build = child ? rng.range(0.9, 1.02) : Math.max(0.86, Math.min(1.36, rng.gauss(elderly ? 1.07 : 1.0, 0.085)));
   if (kind === KIND.STUDENT) build = Math.min(build, 1.05);
@@ -431,7 +435,7 @@ export function makeLook(rng, kind, w, out, o, info) {
   let left = 0;
   let phone = !child && rng.chance(0.8);
   const bagR = rng.next();
-  const bag = pickCol(rng, BAGS);
+  let bag = pickCol(rng, BAGS);
   if (child) {
     if (w.school && rng.chance(0.7)) flags |= FEAT.CHILD_BAG;
   } else if (kind === KIND.TOURIST) {
@@ -518,8 +522,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     left = 0;
   } else if (kind === KIND.PETER) {
     const green = hex('#254B36');
-    top = uarm = hips = skirtCol = green;
-    farm = hex('#A3222C'); // red cuffs
+    top = uarm = farm = hips = skirtCol = green; // the red cuffs: render.js (the forearm's colour reaches above the elbow)
     inner = hex('#F0EEE8'); // the jabot
     thigh = hex('#2A3A2E');
     shin = shoes = sole = hex('#101010'); // boots to the knee
@@ -541,6 +544,37 @@ export function makeLook(rng, kind, w, out, o, info) {
     coat = 0.86;
     thigh = shin = gown;
     shoes = sole = hex('#D8CFC0');
+    right = ARM.GESTURE;
+    left = ARM.HANG;
+    phone = false;
+  } else if (kind === KIND.HUSSAR) {
+    // the Life Guard Hussars: a scarlet dolman with gold cords (render.js), blue breeches, a black shako
+    top = inner = uarm = farm = hex('#B3202A');
+    hips = thigh = skirtCol = hex('#23407E');
+    shin = shoes = sole = hex('#101010');
+    hat = hex('#16161A');
+    bag = hex('#23407E'); // the sabretache, on its strap over the shoulder
+    flags = FEAT.HAIR_SHORT | FEAT.SHAKO | FEAT.COLLAR | FEAT.SHOULDERBAG;
+    hair = pick(rng, H('#2A1E16', '#4A3220'));
+    out[C + REGION.HAIR] = hair;
+    build = Math.min(build, 1.02);
+    out[o + L.BUILD] = build;
+    out[o + L.OLD] = 0;
+    coat = 0;
+    right = ARM.GESTURE;
+    left = ARM.HANG;
+    phone = false;
+  } else if (kind === KIND.COURTIER) {
+    // a coat of silk to the knee with gold embroidery (render.js), an ivory waistcoat, white stockings
+    top = uarm = farm = hips = skirtCol = pick(rng, H('#8E2436', '#7FA6C8', '#6E5A8E'));
+    inner = hex('#F2EEE2');
+    thigh = hex('#E6DEC8');
+    shin = hex('#F0EEE8');
+    shoes = sole = hex('#141414');
+    hat = hex('#E6E2DA');
+    flags = FEAT.PONYTAIL | FEAT.SKIRT | FEAT.COURT;
+    out[C + REGION.HAIR] = hat; // a powdered wig with its queue
+    coat = 0.42;
     right = ARM.GESTURE;
     left = ARM.HANG;
     phone = false;
@@ -590,7 +624,7 @@ export function makeLook(rng, kind, w, out, o, info) {
   out[C + REGION.HANDS] = out[C + REGION.HANDS] || skin;
   out[o + L.FLAGS] = flags;
   out[o + L.COAT] = coat;
-  out[o + L.BULK] = kind === KIND.PETER || kind === KIND.CATHERINE ? 0.3 : bulk;
+  out[o + L.BULK] = special && kind >= KIND.PETER && kind !== KIND.CADET ? 0.3 : bulk;
   out[o + L.ARMS] = right + 16 * left;
 
   // walking speed (life.md 6.3): commuters 1.4–1.6, tourists 0.8–1.1, elderly 0.8–1.0, with children 0.9–1.1

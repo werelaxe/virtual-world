@@ -13,13 +13,13 @@
  * Plan coordinates are tile-local metres (x east, y north) unless said otherwise.
  */
 import { classify } from '../geom/grid.js';
-import { inPolygon } from '../embankments/shore.js';
+import { inPolygon, offsetLine } from '../embankments/shore.js';
 import { deckHeightAt } from '../bridges.js';
 
 /** A floor this much lower than the deck is a drop: the same height as in terrain.js. */
 export const DROP = 0.6;
 /** A deck beside the edge that is higher than this is out of reach: just under what the player climbs (collision.js, 0.55). */
-const CLIMB = 0.54;
+export const CLIMB = 0.54;
 /**
  * A deck that ends short of the bank, or beside another deck, by no more than this adjoins it, metres. The outlines of
  * the map meet to within a few decimetres, and nobody (radius 0.3) falls through a slit of this width.
@@ -82,6 +82,77 @@ export function deckPlans(tile, opts) {
     out.push({ b, rings, x0, y0, x1, y1, top: line ? (x, y) => deckHeightAt(b, e0 + x, n0 + y, curb) : () => curb, th: b.th > 0 ? b.th : 0.6, tips });
   }
   return out;
+}
+
+/** The largest notch in the outline of a deck that is paved over: its opening, metres, and its area, square metres. */
+const NOTCH_WIDTH = 6;
+const NOTCH_AREA = 8;
+/** Less open water than this in a notch is left to the sills (`slits`), square metres. */
+const WELL_AREA = 0.25;
+/** Tiles whose decks have been closed. */
+const closed = new WeakSet();
+
+/**
+ * Pave the notches in the ends of the decks. Where the outlines of a roadway and of its footways are joined the map
+ * leaves a bite of a metre or two between the deck and the bank: a well of open water in the middle of a street (at
+ * Kazansky Bridge, with a railing round it). Every builder that reads the outlines of the decks calls this first; the
+ * tile is changed once.
+ * @param {Object} tile decoded tile @param {number} [tileSize] metres
+ */
+export function closeNotches(tile, tileSize = 250) {
+  if (closed.has(tile)) return;
+  closed.add(tile);
+  const wet = (x, y) => (tile.water || []).some((w) => w && Array.isArray(w.p) && inPolygon(w.p, x, y));
+  for (const b of tile.bridges || []) {
+    if (!b || !Array.isArray(b.p) || !b.p.length || b.p[0].length < 14) continue;
+    let ring = b.p[0];
+    let turn = 0;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) turn += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
+    for (let i = 0; i < ring.length; i += 2) {
+      for (let m = 2; m <= 6; m++) {
+        const n = ring.length >> 1;
+        if (n - m < 3) continue;
+        const at = (k) => 2 * (((i >> 1) + k) % n);
+        const ax = ring[at(0)];
+        const ay = ring[at(0) + 1];
+        const dx = ring[at(m)] - ax;
+        const dy = ring[at(m) + 1] - ay;
+        if (Math.hypot(dx, dy) > NOTCH_WIDTH * 100) continue;
+        // (what the tile border cuts off goes on in the next tile)
+        if ([[ax, dx], [ay, dy]].some(([v, d]) => Math.abs(d) < 2 && (v < 2 || v > tileSize * 100 - 2))) continue;
+        // the area the path cuts out of the deck, and whether it reaches out over the water
+        let area = 0;
+        let well = false;
+        for (let k = 0; k <= m; k++) {
+          const q = at(k);
+          const r = at(k === m ? 0 : k + 1);
+          area += ring[q] * ring[r + 1] - ring[r] * ring[q + 1];
+          if (k > 0 && k < m) well = well || wet(ring[q], ring[q + 1]);
+        }
+        area *= -Math.sign(turn) / 2e4;
+        if (area < 0.05 || area > NOTCH_AREA || !well || [0.1, 0.5, 0.9].some((t) => wet(ax + dx * t, ay + dy * t))) continue;
+        const path = [];
+        for (let k = 0; k <= m; k++) path.push(ring[at(k)], ring[at(k) + 1]);
+        if (wetArea(path, wet) < WELL_AREA) continue;
+        const gone = new Set();
+        for (let k = 1; k < m; k++) gone.add(at(k));
+        ring = ring.filter((_, k) => !gone.has(k - (k % 2)));
+        b.p = [ring, ...b.p.slice(1)];
+        i = -2;
+        break;
+      }
+    }
+  }
+}
+
+/** Square metres of water inside a small ring (centimetres). */
+function wetArea(ring, wet) {
+  const xs = ring.filter((_, k) => k % 2 === 0);
+  const ys = ring.filter((_, k) => k % 2 === 1);
+  const q = 15;
+  let n = 0;
+  for (let x = Math.min(...xs) + q / 2; x < Math.max(...xs); x += q) for (let y = Math.min(...ys) + q / 2; y < Math.max(...ys); y += q) if (inPolygon([ring], x, y) && wet(x, y)) n++;
+  return (n * q * q) / 1e4;
 }
 
 /** Whether a plan point lies on a deck. @param {DeckPlan} d */
@@ -184,8 +255,9 @@ function crossings(ax, ay, dx, dy, rings, ts) {
 
 /**
  * Height of the highest floor under `y` at a plan point: a deck, land, roadway, or nothing (water).
- * @param {{grid: Object, polyKind: Uint8Array, S: number, curb: number, decks: DeckPlan[], railed?: (x: number, y: number) => boolean}} ground
- *   `grid` as bankStretches gives it; `railed`: whether a bank with a railing or a parapet runs past a point
+ * @param {{grid: Object, polyKind: Uint8Array, S: number, curb: number, decks: DeckPlan[], railed?: (x: number, y: number) => boolean, along?: (x: number, y: number, ox: number, oy: number) => boolean}} ground
+ *   `grid` as bankStretches gives it; `railed`: whether a bank with a railing or a parapet runs past a point; `along`: whether it
+ *   runs along the edge with this outward normal
  * @param {number} x @param {number} y @param {number} h only decks up to here count
  * @param {DeckPlan} [skip] this deck does not count
  */
@@ -208,6 +280,7 @@ export function floorAt(ground, x, y, h, skip) {
  * @property {number[]} pts flat x, y along the edge of the deck, the drop on the right
  * @property {boolean} closed a whole ring (the last point repeats the first)
  * @property {[boolean, boolean]} joins whether its start and its end lie where a bank, a road or a deck adjoins
+ * @property {[number, number]} [slit] how far off the adjoining thing is there, up to `JOIN`, metres
  * @property {boolean} [nub] only the notch of a corner, shorter than half a metre: no iron, but nobody walks there
  */
 
@@ -218,7 +291,7 @@ export function floorAt(ground, x, y, h, skip) {
  * @param {(x: number, y: number) => number} topAt height of the deck surface
  * @param {{mouths?: boolean, skip?: (x: number, y: number, long: boolean) => boolean, extra?: (x: number, y: number, long: boolean) => boolean,
  *   long?: (ax: number, ay: number, bx: number, by: number) => boolean}} [rule] `mouths`: no railing where the road of one deck
- *   goes on over another, though a step may lie between them (for what is seen; what stops a walker stays); `skip`: no railing here whatever lies beside (a leaf that
+ *   goes on over another, though a step may lie between them, nor where another deck lies right on top (for what is seen; what stops a walker stays); `skip`: no railing here whatever lies beside (a leaf that
  *   opens); `extra`: a railing here all the same; `long`: whether an edge runs along the axis
  * @returns {EdgeChain[]}
  */
@@ -246,6 +319,8 @@ export function guardedEdges(d, ground, topAt, rule = {}) {
       const long = rule.long ? rule.long(ax, ay, bx, by) : true;
       /** whether the axis of a deck ends at this edge, running through it, near a point of it */
       const mouth = (q, x, y) => q.tips.some((t) => Math.abs(t.dx * oy - t.dy * ox) < 0.6 && Math.abs((t.x - x) * ox + (t.y - y) * oy) < 2.5 && Math.hypot(t.x - x, t.y - y) < MOUTH);
+      /** whether a deck lies over this one so low that nobody walks between them: iron would stick out of its surface */
+      const buried = (q, x, y, h) => q.top(x, y) > h + CLIMB && q.top(x, y) - q.th < h + HEADROOM && onDeck(q, x - ox * 0.05, y - oy * 0.05);
       /** 1 a railing, 0 something adjoins, 2 only this same deck beyond a slit in it, -1 none for another reason */
       const state = (t) => {
         const x = ax + (bx - ax) * t;
@@ -253,11 +328,13 @@ export function guardedEdges(d, ground, topAt, rule = {}) {
         if (rule.skip && rule.skip(x, y, long)) return -1;
         if (rule.extra && rule.extra(x, y, long)) return 1;
         const h = topAt(x, y);
+        // (a deck that ends on the edge of a bank: one railing there, that of the bank)
+        if (ground.along && h - ground.curb < DROP && ground.along(x, y, ox, oy)) return 0;
         for (const q of PROBES) {
           const px = x + ox * q;
           const py = y + oy * q;
           // (where pieces of one road meet end to end the map can give them different heights: never iron across it)
-          if (rule.mouths) for (const o of ground.decks) if (o !== d && onDeck(o, px, py) && (mouth(d, x, y) || mouth(o, x, y))) return 0;
+          if (rule.mouths) for (const o of ground.decks) if (o !== d && onDeck(o, px, py) && (mouth(d, x, y) || mouth(o, x, y) || buried(o, x, y, h))) return 0;
           if (h - floorAt(ground, px, py, h + CLIMB, d) > DROP) continue;
           // a strip of bank narrower than a foot beside the deck needs the railing here, unless the bank has its own
           if (q === JOIN || !ground.railed || ground.railed(px, py) || h - floorAt(ground, x + ox * JOIN, y + oy * JOIN, h + CLIMB, d) <= DROP) return 0;
@@ -318,21 +395,94 @@ export function guardedEdges(d, ground, topAt, rule = {}) {
       out.push({ pts: turned, closed: true, joins: [false, false] });
       continue;
     }
+    /**
+     * How far what adjoins lies off the edge, at the end of a chain (`e` 1) or its start (-1). At a bank the whole
+     * `JOIN`: the strip between its railing and the water is no way round either.
+     */
+    const slitAt = (p, e) => {
+      const l = Math.hypot(p.bx - p.ax, p.by - p.ay) || 1;
+      const ux = (p.bx - p.ax) / l;
+      const uy = (p.by - p.ay) / l;
+      const x = (e > 0 ? p.bx : p.ax) + ux * e * 0.05;
+      const y = (e > 0 ? p.by : p.ay) + uy * e * 0.05;
+      const h = topAt(x, y);
+      for (let w = 0.05; w < JOIN; w += 0.05) {
+        if (h - floorAt(ground, x + uy * w, y - ux * w, h + CLIMB, d) > DROP) continue;
+        return ground.decks.some((o) => o !== d && onDeck(o, x + uy * w, y - ux * w)) ? w : JOIN;
+      }
+      return JOIN;
+    };
     let chain = null;
     let before = null;
+    let last = null;
     for (let q = 0; q <= parts.length; q++) {
       const p = parts[(first + q) % parts.length];
       if (q < parts.length && !p.gap && p.s === 1) {
         if (!chain) {
-          chain = { pts: [p.ax, p.ay], closed: false, joins: [!!before && !before.gap && before.s === 0, false] };
+          chain = { pts: [p.ax, p.ay], closed: false, joins: [!!before && !before.gap && before.s === 0, false], slit: [JOIN, JOIN] };
+          if (chain.joins[0]) chain.slit[0] = slitAt(p, -1);
           out.push(chain);
         }
         chain.pts.push(p.bx, p.by);
+        last = p;
       } else if (chain) {
         chain.joins[1] = !p.gap && p.s === 0;
+        if (chain.joins[1]) chain.slit[1] = slitAt(last, 1);
         chain = null;
       }
       before = p;
+    }
+  }
+  return out;
+}
+
+/**
+ * The slits beside a deck: the outlines of the map meet to within a few decimetres, and where the deck ends `JOIN` or
+ * less short of a bank or of another deck one looks down to the water between the two, and falls through (the ground is
+ * asked under the middle of a walker). The terrain covers them with sills (geom/terrain.js).
+ * @param {DeckPlan} d @param {Object} ground see `floorAt`
+ * @returns {number[][]} rings of four points in tile metres: two on the edge of the deck and two beyond the slit
+ */
+export function slits(d, ground) {
+  const T = ground.S / 100;
+  const out = [];
+  const low = (x, y, h) => h - floorAt(ground, x, y, h + CLIMB) > DROP;
+  for (const ring of d.rings) {
+    for (let q = 0, p = ring.length - 2; q < ring.length; p = q, q += 2) {
+      const ax = ring[p];
+      const ay = ring[p + 1];
+      const dx = ring[q] - ax;
+      const dy = ring[q + 1] - ay;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.02 || (ax < 0.02 && ring[q] < 0.02) || (ay < 0.02 && ring[q + 1] < 0.02) || (ax > T - 0.02 && ring[q] > T - 0.02) || (ay > T - 0.02 && ring[q + 1] > T - 0.02)) continue;
+      const ox = dy / len;
+      const oy = -dx / len;
+      const m = Math.max(1, Math.ceil(len / 0.25));
+      let from = -1;
+      let wide = 0;
+      for (let k = 0; k <= m; k++) {
+        let w = 0;
+        if (k < m) {
+          const t = (k + 0.5) / m;
+          const x = ax + dx * t;
+          const y = ay + dy * t;
+          const h = d.top(x, y);
+          if (low(x + ox * 0.03, y + oy * 0.03, h)) {
+            for (w = 0.06; w < JOIN + 0.05 && low(x + ox * w, y + oy * w, h); w += 0.04);
+            if (w >= JOIN + 0.05) w = 0;
+          }
+        }
+        // (one sill for a slit as wide as before, another where it widens)
+        if (from >= 0 && (!w || Math.abs(w - wide) > 0.1)) {
+          const s = Math.max(0, from - 0.5) / m;
+          const e = Math.min(m, k + 0.5) / m;
+          const c = wide + 0.1;
+          out.push([ax + dx * s, ay + dy * s, ax + dx * e, ay + dy * e, ax + dx * e + ox * c, ay + dy * e + oy * c, ax + dx * s + ox * c, ay + dy * s + oy * c]);
+          from = -1;
+        }
+        if (w && from < 0) from = k;
+        wide = from === k ? w : Math.max(wide, w);
+      }
     }
   }
   return out;
@@ -377,6 +527,30 @@ function sharpest(pts) {
 }
 
 /**
+ * The walls that stop a walker along an edge, a little inside it. Where something adjoins, the iron ends up to `JOIN`
+ * before it; there the wall turns outwards and shuts the wedge between the two, so that nobody gets round the end of the
+ * railing. (It runs along the edge of the neighbour: across no way.)
+ * @param {EdgeChain} c @param {number} inset metres @returns {number[]} polyline, the drop on its right
+ */
+export function wallLine(c, inset) {
+  const line = offsetLine(c.pts, -inset, c.closed);
+  if (c.closed || c.nub) return line;
+  for (const q of [0, 1]) {
+    if (!c.joins[q]) continue;
+    const a = q ? c.pts.length - 4 : 0;
+    const dx = c.pts[a + 2] - c.pts[a];
+    const dy = c.pts[a + 3] - c.pts[a + 1];
+    const w = ((c.slit ? c.slit[q] : JOIN) + inset) / (Math.hypot(dx, dy) || 1);
+    const at = q ? a + 2 : 0;
+    const x = c.pts[at] + dy * w;
+    const y = c.pts[at + 1] - dx * w;
+    if (q) line.push(x, y);
+    else line.unshift(x, y);
+  }
+  return line;
+}
+
+/**
  * Collision along a railing (a polyline in tile metres, the drop on its right), blocking from the left: cut into lengths
  * where the deck rises and falls, so that it is as high over the crown of a hump as at its foot.
  * @param {number[]} segs out: `x1, z1, x2, z2, y0, y1` @param {ArrayLike<number>} pts flat x, y
@@ -391,7 +565,8 @@ export function guardSegs(segs, pts, topAt, below, above) {
     const dy = pts[k + 3] - y;
     const len = Math.hypot(dx, dy);
     if (len < 0.02) continue;
-    const m = Math.max(1, Math.ceil(len / 5));
+    // (the crown of a hump lies between the ends of a short deck: look every metre or so)
+    const m = Math.max(1, Math.ceil(len / 1.25));
     let from = 0;
     let last = topAt(x, y);
     let lo = last;
@@ -400,7 +575,7 @@ export function guardSegs(segs, pts, topAt, below, above) {
     for (let q = 1; q <= m; q++) {
       const h = topAt(x + (dx * q) / m, y + (dy * q) / m);
       // (a flat stretch is one piece)
-      if (from < (q - 1) / m && Math.max(hi, h) - Math.min(lo, h) > 0.12) {
+      if (from < (q - 1) / m && Math.max(hi, h) - Math.min(lo, h) > 0.25) {
         put(from, (q - 1) / m);
         from = (q - 1) / m;
         lo = hi = last;

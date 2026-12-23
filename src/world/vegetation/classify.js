@@ -19,6 +19,7 @@ import { seedFrom, Rng } from '../../core/rng.js';
 import { pointInRing, distSqToSegment } from '../../core/geo.js';
 import { SPECIES, SP, CONTEXT, FAMILY, speciesWeights, pickSpecies } from './species.js';
 import { buildWorks } from './treillage.js';
+import { gravelAreas } from '../geom/gravel.js';
 
 /** Floats per instance. */
 export const INSTANCE_STRIDE = 12;
@@ -110,12 +111,13 @@ function toMetres(ring) {
 /**
  * Prepared features of a tile in tile metres, with bounding boxes.
  * @param {Object} tile decoded Tile of docs/data-format.md
+ * @param {Object[]} mapped its areas (`gravelAreas`: the lawns that are gravel in life are gravel)
  */
-function prepare(tile) {
+function prepare(tile, mapped) {
   const areas = [];
-  for (const a of tile.areas || []) {
+  for (const a of mapped || []) {
     const rings = a.p.map(toMetres);
-    areas.push({ k: a.k, s: a.s, rings, box: ringBox(rings[0]) });
+    areas.push({ k: a.k, s: a.s, was: a.was, rings, box: ringBox(rings[0]) });
   }
   const water = [];
   for (const w of tile.water || []) {
@@ -194,16 +196,17 @@ function contextOf(x, y, f, row) {
   let garden = false;
   let onGrass = false;
   for (const a of f.areas) {
-    if (!GARDEN_KINDS.has(a.k) && a.k !== 'grass' && a.k !== 'scrub') continue;
+    const k = a.was || a.k; // the gravel of a garden is still the garden
+    if (!GARDEN_KINDS.has(k) && k !== 'grass' && k !== 'scrub') continue;
     if (!inPoly(x, y, a.rings, a.box)) continue;
-    if (GARDEN_KINDS.has(a.k) || a.k === 'scrub') garden = true;
+    if (GARDEN_KINDS.has(k) || k === 'scrub') garden = true;
     else onGrass = true;
     break;
   }
   if (onGrass && !garden) {
     // a lawn inside a park is cut out of the park polygon: look for the park around it
     for (const a of f.areas) {
-      if (GARDEN_KINDS.has(a.k) && boxDist(x, y, a.box) < 25 && edgeDistSq(x, y, a.rings) < 25 * 25) {
+      if (GARDEN_KINDS.has(a.was || a.k) && boxDist(x, y, a.box) < 25 && edgeDistSq(x, y, a.rings) < 25 * 25) {
         garden = true;
         break;
       }
@@ -800,7 +803,7 @@ export function classifyTile(tile, opts) {
   const ox = i * T; // world x of the tile's west edge
   const oz = -j * T; // world z of the tile's south edge (north is -z)
   const toPlanar = (x, y) => [i * T + x, j * T + y];
-  const f = prepare(tile);
+  const f = prepare(tile, gravelAreas(tile.areas, rules && rules.gravel && rules.gravel.zones, { i, j, tileSize: T }));
   const stats = { trees: 0, mapped: 0, synth: 0, verge: 0, shrubs: 0, hedges: 0, baskets: 0, contexts: [0, 0, 0, 0, 0] };
 
   const props = tile.props || [];

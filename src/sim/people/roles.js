@@ -109,6 +109,18 @@ export function roleFemale(role, u = 0.5) {
   return undefined;
 }
 
+/** The hair of a couple getting married, where the passer-by they are made of is grey. */
+const YOUNG_HAIR = ['#3B2A20', '#6B4E37', '#B8976A', '#33241B', '#7A5A40'].map(hex);
+
+/** Young: no grey hair, no stoop. */
+function young(out, o, u) {
+  const C = o + L.COL;
+  const h = out[C + REGION.HAIR];
+  const grey = ((h >> 16) & 255) > 0x80 && ((h >> 16) & 255) - (h & 255) < 0x18;
+  if (grey) out[C + REGION.HAIR] = YOUNG_HAIR[Math.floor(u * 41) % YOUNG_HAIR.length];
+  out[o + L.OLD] = 0;
+}
+
 /** Clothes one can ride, crouch or sit low in: no skirt or coat tail, nothing held in the hands. */
 function practical(out, o, pick) {
   const C = o + L.COL;
@@ -249,6 +261,7 @@ export function applyRole(out, o, role, rng, w) {
       let f = (flags0 & ~(BAGS | HEADGEAR | HANDS | FEAT.SCARF | FEAT.COLLAR | FEAT.GLASSES | FEAT.TRICORN | FEAT.PONYTAIL | FEAT.HAIR_SHORT)) | FEAT.SKIRT;
       if (!(f & (FEAT.HAIR_LONG | FEAT.HAIR_BUN))) f |= FEAT.HAIR_BUN;
       out[o + L.FLAGS] = f;
+      young(out, o, u);
       out[o + L.COAT] = 0.86;
       for (const r of [REGION.TOP, REGION.INNER, REGION.HIPS, REGION.SKIRT, REGION.SHOES, REGION.SOLE]) out[C + r] = white;
       // bare arms in summer, a white fur wrap over the shoulders when it is cold
@@ -263,6 +276,7 @@ export function applyRole(out, o, role, rng, w) {
     }
     case ROLE.GROOM: {
       const suit = SUIT[Math.floor(u * SUIT.length) % SUIT.length];
+      young(out, o, u);
       out[o + L.FLAGS] = (flags0 & ~(BAGS | HEADGEAR | HANDS | FEAT.SCARF | FEAT.SKIRT | FEAT.HAIR_LONG | FEAT.HAIR_BUN | FEAT.PONYTAIL | FEAT.TRICORN)) | FEAT.HAIR_SHORT | FEAT.COLLAR;
       out[o + L.COAT] = 0;
       for (const r of [REGION.TOP, REGION.UARM, REGION.FARM, REGION.HIPS, REGION.THIGH, REGION.SHIN]) out[C + r] = suit;
@@ -377,7 +391,10 @@ export function applyRole(out, o, role, rng, w) {
       break;
     case ROLE.WATCHER:
       out[o + L.FLAGS] &= ~(FEAT.HANDBAG | FEAT.CUP);
-      if (v < 0.42) {
+      // (one who looks at the water photographs it with the phone before the face, in both hands; `w.variant` 1: in
+      // the crowd at a raised bridge the phones go up over the heads in front)
+      if (v < 0.42 && !(w && w.variant === 1)) res.arms = ARM.PHOTO + 16 * ARM.PHOTO;
+      else if (v < 0.42) {
         res.arms = ARM.ACT + 16 * ARM.HANG;
         res.act = ACT.PHONE_UP;
         out[o + L.FLAGS] |= FEAT.PHONE;

@@ -1,0 +1,19 @@
+{
+  "name": "nereid",
+  "title": "Нереида (ЛС-44), круглый зал Крестового променада",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/nereid.js. node scripts/garden-statues/sculpt.mjs nereid --out=nereid.vws, then node scripts/pack-statue.mjs <this file> --source=nereid.vws",
+  "height": 1.95,
+  "floor": 0.24,
+  "folds": 1,
+  "smooth": true,
+  "regions": [
+    { "name": "face", "box": [0.0, 1.638, 0.06, 0.2, 1.8, 1], "tris": { "near": 8200, "lite": 3900, "mid": 1200 } },
+    { "name": "hair", "box": [-0.2, 1.8, -0.2, 0.3, 2.0, 1], "tris": { "near": 8200, "lite": 3500, "mid": 1100, "far": 140 } },
+    { "name": "lock", "box": [0.09, 1.49, 0.02, 0.18, 1.625, 1], "tris": { "near": 1900, "lite": 800, "mid": 260 } },
+    { "name": "shell", "box": [0.0, 1.22, 0.17, 0.17, 1.4, 1], "tris": { "near": 4600, "lite": 2000, "mid": 600 } },
+    { "name": "bunch", "box": [-0.06, 0.84, 0.13, 0.22, 0.975, 1], "tris": { "near": 5600, "lite": 2400, "mid": 750 } },
+    { "name": "feet", "box": [-0.14, 0.075, 0.03, 0.24, 0.17, 1], "tris": { "near": 4000, "lite": 1700, "mid": 500 } },
+    { "name": "name", "box": [-0.3, -0.1, 0.17, 0.3, 0.072, 0.3], "tris": { "near": 2600, "lite": 1200, "mid": 200 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

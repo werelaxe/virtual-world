@@ -31,6 +31,8 @@ export const WING_SHAPES = Object.freeze({
   spread: [[0, 0], [0.3, -0.06], [0.58, -0.07], [0.85, 0.0], [1.0, 0.12]],
   /** Half folded against the body. */
   folded: [[0, 0], [0.3, -0.1], [0.5, -0.02], [0.62, 0.2], [0.66, 0.46]],
+  /** Half open: arched up to the wrist and down again, the feathers hanging (`turn` near 0): the eagle of the Rumyantsev obelisk. */
+  hung: [[0, 0], [0.35, -0.24], [0.72, -0.2], [0.98, 0.06], [1.04, 0.42]],
 });
 
 /**
@@ -40,7 +42,7 @@ export const WING_SHAPES = Object.freeze({
  * silhouette), `curl` (how far the tip bends off the plane, in wing lengths, towards the face `arm` x `fan`),
  * `long` (a factor on the flight feathers), `rootLen` (the length of the first flight feathers, of the last:
  * 0.66), `droop` (degrees the feathers at the root hang further from the arm), `feathers` (a factor on their
- * number), `wide` (a factor on their width: broad feathers that overlap make the heavy wing of a cast griffin).
+ * number), `turn` (how far the feathers turn towards `arm` at the tip, 1), `rows` (rows of its own, in the form of `ROWS`), `wide` (a factor on their width: broad feathers that overlap make the heavy wing of a cast griffin).
  * Returns `{ tip, top }`.
  * @param {import('../geo.js').Geo} g
  * @param {import('./mesh.js').Finish} F
@@ -81,7 +83,7 @@ export function wing(g, F, o) {
     }
     tube(g, F, pts, st, { seg: r >= 3 ? 8 : r === 2 ? 6 : 4, ref: N, startCap: 'pole', endCap: 'pole', cav: () => 0.08 });
   }
-  const rows = ROWS[r];
+  const rows = o.rows || ROWS[r];
   const wide = o.wide || 1;
   rows.forEach(([t0, t1, cnt, len, wd, a0, a1, seg], row) => {
     const count = Math.max(3, Math.round(cnt * (o.feathers || 1)));
@@ -91,14 +93,14 @@ export function wing(g, F, o) {
       for (let i = 0; i < count; i++) {
         const t = mix(t0, t1, i / (count - 1));
         const e = at(t).p;
-        const ang = (mix(a0 - (o.droop || 0), a1, t ** 0.9) * Math.PI) / 180;
+        const ang = (mix(a0 - (o.droop || 0), a1 * (o.turn === undefined ? 1 : o.turn), t ** 0.9) * Math.PI) / 180;
         const dir = add(mul(Fd, Math.cos(ang)), mul(A, Math.sin(ang)));
         // flight feathers grow towards the tip
         const fl = L * len * (row === 0 ? mix(o.rootLen || 0.66, 1, smooth(0, 0.8, t)) * (o.long || 1) : 1);
         const off = face * th * (0.7 + 0.55 * row) + (row === 0 ? (i % 2 ? 0.25 : -0.25) * th : 0);
         const a = madd(e, N, off), b = madd(madd(e, dir, fl), N, off * 0.4 + curl * L * 0.25 * (row === 0 ? t : 0));
         const side = cross(N, dir);
-        plate(g, F, a, b, { w: L * wd * wide, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * wide * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: row === 0 ? 0.7 : 0.55, blunt: row > 0, cav: 0.1 + 0.08 * row, root: row === 0 && r <= 1 ? 1 : undefined });
+        plate(g, F, a, b, { w: L * wd * wide, side, out: face < 0 ? mul(N, -1) : N, n: seg, rib: L * wd * wide * (row === 0 ? 0.1 : 0.14), bow: face * L * 0.012 * (row ? 1 : 0), back: row === 0, tip: o.rows ? 0.8 : row === 0 ? 0.7 : 0.55, blunt: row > 0 || !!o.rows, cav: 0.1 + 0.08 * row, root: row === 0 && r <= 1 ? 1 : o.rows ? 0.75 : undefined });
       }
     }
   });

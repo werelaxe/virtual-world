@@ -39,6 +39,7 @@ import {
 } from './catalog.js';
 import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
 import { hashFloat } from '../../core/rng.js';
+import { bridgeDeckHeight } from '../../core/geo.js';
 import { bridgeStyle } from '../bridges/types.js';
 import { drawDeck } from '../bridges/draw.js';
 import { HEADS as BRIDGE_HEADS, FILL as BRIDGE_FILL, lampStations } from '../bridges/leaf.js';
@@ -142,6 +143,12 @@ function polysOf(list, get) {
     out.push({ rings, x0, y0, x1, y1, item });
   }
   return out;
+}
+
+/** Height of the deck of a BridgePiece above its ends at a planar point. */
+function deckRise(b, e, n) {
+  if (!b || !b.ax || b.ax.length < 4) return 0;
+  return bridgeDeckHeight({ ax: b.ax, L: b.L, rise: b.rise || 0, ramp: b.ramp > 0 ? b.ramp : 0.5 }, e, n, 0);
 }
 
 function inAny(polys, x, y) {
@@ -298,7 +305,7 @@ export function castRays(E, x, y, R, out, o, scratch) {
 }
 
 /** Metres round a tile in which the lights of a neighbour can reach its houses (the largest pool radius, plus). */
-export const BORDER_REACH = 34;
+export const BORDER_REACH = 48;
 
 /**
  * The building edges of a tile that the lights of its neighbours can reach: every edge that comes within
@@ -402,6 +409,8 @@ export function clipRays(lights, rays, edges) {
  * @property {Int32Array|number[]} offs start of each line in points, plus the end
  * @property {Uint8Array|number[]} pair 1: a trolleybus pair (two wires `PAIR_SPACING` apart), 0: one tram wire
  * @property {Uint8Array|number[]} primary 1: this line seeds span stations (one direction of each street edge)
+ * @property {Int32Array|number[]} [bridge] id of the bridge a line runs over when `pts` has it at the height of a flat
+ *   deck still (wires/contact.js `linesForTile`): it is lifted here by the profile in the tile
  */
 
 /**
@@ -522,10 +531,11 @@ class Placer {
       let y0 = Infinity;
       let x1 = -Infinity;
       let y1 = -Infinity;
+      const over = W.bridge && W.bridge[l] ? (this.tile.bridges || []).find((q) => q.id === W.bridge[l]) : null;
       for (let k = a; k < b; k++) {
         x[k - a] = W.pts[k * 3] - this.ox;
         y[k - a] = this.oz - W.pts[k * 3 + 2];
-        h[k - a] = W.pts[k * 3 + 1];
+        h[k - a] = W.pts[k * 3 + 1] + (over ? deckRise(over, W.pts[k * 3], -W.pts[k * 3 + 2]) : 0);
         x0 = Math.min(x0, x[k - a]);
         x1 = Math.max(x1, x[k - a]);
         y0 = Math.min(y0, y[k - a]);
@@ -691,6 +701,13 @@ class Placer {
   }
 
   /* ---------------------------------------------------------------------------------------------- output */
+
+  /** Where the foot of a wire pole stands: the pavement, or the deck of the bridge it is on. */
+  _footAt(x, y) {
+    let rise = 0;
+    for (const p of this.bridges) if (inAny([p], x, y)) rise = Math.max(rise, deckRise(p.item, this.ox + x, y - this.oz));
+    return PAVE + rise;
+  }
 
   /**
    * Add a lamp. `x, y` plan metres, `h` height of the origin (world y), `yaw` compass radians.
@@ -1270,7 +1287,9 @@ class Placer {
       const toward = -side * 0.13;
       return { x: l.x + nx * toward, y: l.y + ny * toward, h: eyeOf(l) };
     };
-    if (pole) {
+    // over the ramp of a bridge the wires climb with the deck: what stands beside it on the street is too low
+    const low = ySpan + 0.2;
+    if (pole && eyeOf(pole) > low) {
       const p = proj(pole);
       if (Math.sign(p.t) === side && side * (p.t - tOut) > 0.6) {
         const at = atPole(pole);
@@ -1283,6 +1302,7 @@ class Placer {
     for (const l of this.lamps) {
       if (l.claimed || l === pole) continue;
       if (l.type !== TYPE.POLE && l.type !== TYPE.NEVSKY && l.type !== TYPE.WIREPOLE) continue;
+      if (eyeOf(l) < low) continue;
       const p = proj(l);
       const beyond = side * (p.t - tOut);
       if (beyond < 0.6 || beyond > 14) continue;
@@ -1349,13 +1369,16 @@ class Placer {
       const y = fy + ny * t;
       if (hit && hit.t < off + 0.5) break;
       if (!this.onLand(x, y)) continue;
-      const rec = { type: TYPE.WIREPOLE, x, y, h: PAVE };
+      const foot = this._footAt(x, y);
+      // too low for wires on a ramp, or on the deck of a bridge the wires pass under
+      if (foot + 8.62 < low || foot > ySpan - 4) continue;
+      const rec = { type: TYPE.WIREPOLE, x, y, h: foot };
       return {
         x: x - nx * side * 0.13,
         y: y - ny * side * 0.13,
-        h: PAVE + 8.62,
+        h: foot + 8.62,
         commit: () => {
-          const l = this.addLamp(TYPE.WIREPOLE, rec.x, rec.y, PAVE, Math.atan2(-nx * side, -ny * side), LIGHT.WARM, 0, 0);
+          const l = this.addLamp(TYPE.WIREPOLE, rec.x, rec.y, foot, Math.atan2(-nx * side, -ny * side), LIGHT.WARM, 0, 0);
           l.claimed = true;
           this.stats.wirePoles++;
         },

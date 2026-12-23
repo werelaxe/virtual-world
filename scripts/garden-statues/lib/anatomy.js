@@ -86,6 +86,45 @@ export function hand(wrist, R, pose, s = 1, fat = 1) {
 }
 
 /**
+ * A hand closed round something: the hilt of a sword, a staff, a bunch of cloth. The fingers are laid round the bar joint by
+ * joint, so they touch it whatever its thickness; the back of the hand runs from the wrist to the knuckles.
+ * @param {object} o
+ * @param {number[]} o.wrist where the forearm ends
+ * @param {number[]} o.at the middle of the grip, on the axis of the bar   @param {number[]} o.dir the axis, from the little finger to the forefinger
+ * @param {number|number[]} o.r radius of the bar (one for every finger, forefinger first, where a bunch swells)
+ * @param {number} o.side +1 the left hand, -1 the right   @param {number[]} o.back from the bar to the back of the hand
+ * @param {number} [o.s] scale   @param {number} [o.fat] thickness of the fingers   @param {number} [o.knuckle] degrees from `back` to the knuckles
+ * @param {number[]} [o.fan] metres each finger is moved along the bar   @param {number[]} [o.tight] 1 = the finger lies on the bar
+ * @param {number[][]|null} [o.thumb] its joints as [degrees round the bar (against the fingers), metres along it, metres off it]; null hides it
+ * @returns {{field: Function, fingers: number[][][], place: Function}}
+ */
+export function hold({ wrist, at, dir, r, side, back, s = 1, fat = 1, knuckle = 58, fan = [0, 0, 0, 0], tight = [1, 1, 1, 1], thumb = [[25, 0.03, 0.012], [75, 0.044, 0.006], [128, 0.046, 0.002], [172, 0.04, 0.001]] }) {
+  const x = V.norm(dir), e0 = V.norm(V.sub(back, V.mul(x, V.dot(back, x)))), e1 = V.mul(V.cross(e0, x), side), RAD = Math.PI / 180;
+  const place = (deg, up, rho) => V.add(V.mad(at, x, up * s), V.add(V.mul(e0, Math.cos(deg * RAD) * rho), V.mul(e1, Math.sin(deg * RAD) * rho)));
+  const along = [0.0315, 0.0105, -0.0105, -0.03], seg = [[0.047, 0.029, 0.023], [0.052, 0.033, 0.024], [0.048, 0.031, 0.023], [0.038, 0.023, 0.02]], rad = [0.0102, 0.0106, 0.0099, 0.0087], fingers = [], fields = [], knuckles = [];
+  for (let i = 0; i < 4; i++) {
+    const R = Array.isArray(r) ? r[i] : r, f = rad[i] * fat * s, up = along[i] + fan[i];
+    let deg = knuckle - i * 3, rho = R + f + 0.007 * s;
+    const p = [place(deg, up, rho)];
+    for (let j = 0; j < 3; j++) { const next = R + f * (1 - 0.08 * j) + (1 - tight[i]) * 0.012 * j, L = seg[i][j] * s, c = Math.max(-1, Math.min(1, (rho * rho + next * next - L * L) / (2 * rho * next))); deg += Math.acos(c) / RAD; rho = next; p.push(place(deg, up * (1 - 0.05 * (j + 1)), rho)); }
+    fingers.push(p);
+    const parts = [];
+    for (let j = 0; j < 3; j++) { parts.push(cone(p[j], p[j + 1], f * (1 - 0.09 * j), f * (1 - 0.09 * (j + 1)) * (j === 2 ? 0.94 : 1))); if (j) parts.push(sphere(V.mad(p[j], V.norm(V.sub(p[j], V.mad(at, x, up * s))), 0.0012 * s), f * (1 - 0.09 * j) * 1.02)); }
+    fields.push(union(0.003 * s, ...parts));
+    knuckles.push(sphere(V.mad(p[0], e0, 0.001 * s), f * 1.16));
+  }
+  const root = [0, 1, 2, 3].map((i) => V.lerp(wrist, fingers[i][0], 0.16)), mean = V.mul(fingers.reduce((q, f) => V.add(q, f[0]), [0, 0, 0]), 0.25), heel = V.mad(V.lerp(wrist, mean, 0.45), e0, -0.006 * s);
+  const palm = union(0.016 * s, ...root.map((p, i) => cone(p, fingers[i][0], 0.0165 * s, 0.0115 * s)), sphere(heel, 0.021 * s), sphere(wrist, 0.0225 * s), ...knuckles);
+  let f = add(palm, fields.map((q) => [q, 0.0045 * s]));
+  if (thumb) {
+    const R = Array.isArray(r) ? r[0] : r, t = thumb.map(([d, up, off], j) => place(-d, up, R + [0.016, 0.0135, 0.012, 0.0105][j] * fat * s + off)), tr = [0.0165, 0.0135, 0.012, 0.0098].map((v) => v * fat * s);
+    f = add(f, [[union(0.004 * s, cone(V.lerp(wrist, t[0], 0.45), t[0], 0.018 * s, tr[0]), cone(t[0], t[1], tr[0], tr[1]), cone(t[1], t[2], tr[1], tr[2]), cone(t[2], t[3], tr[2], tr[3])), 0.01 * s]]);
+    fingers.push(t);
+  }
+  return { field: f, fingers, place };
+}
+
+/**
  * A fleshy limb as one form: a soft tube through [x, y, z, r] points. Baroque arms have no joints to speak of, only
  * a swelling and a taper; the elbow and the wrist are where the radius falls.
  */

@@ -2,7 +2,7 @@
   "name": "staff-glory",
   "title": "Колесница Славы: Слава с венком и штандартом",
   "source": "scripts/chariots/groups/staff.js, part glory (node scripts/chariots/bake.mjs staff-glory)",
-  "height": 6.445,
+  "height": 6.446,
   "floor": 0,
   "regions": [
     {
@@ -57,6 +57,6 @@
     "near": 38000,
     "lite": 15000,
     "mid": 1250,
-    "far": 260
+    "far": 340
   }
 }

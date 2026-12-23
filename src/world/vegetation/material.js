@@ -19,9 +19,11 @@
  * - season: per species and day (species.js `foliage`, recomputed here per instance with a few days of jitter):
  *   leaves unfold small in May, turn colour leaf by leaf, fall in the order they turned; the twigs show through;
  *   lime blossom, lilac, chestnut candles, rowan berries; snow on the upper side of branches (`uSnow`);
- * - level of detail: every instance fades in and out over distance bands with a dithered pattern; the next level
- *   uses the complementary pattern, so the cross-fade has no seam and no popping. Vertices of an instance that is
- *   not shown collapse to one point. Shadows switch hard at the middle of a band.
+ * - level of detail: every instance fades in and out over distance bands. Leaves change over cluster by cluster: in a
+ *   band the cards of the leaving level shrink into their twigs one after another while those of the next level
+ *   unfold in the complementary share (`vegCards`), the pictures of the far trees fill in clump by clump; only the
+ *   wood, the same in both levels, is dithered. (A crown dithered pixel by pixel dissolved into dust.) Vertices of
+ *   what is not shown collapse to one point. Shadows switch hard at the middle of a band.
  *
  * Species data lives in a small float texture (`speciesTexture`), one row per species, rewritten when the day
  * changes; see `SPECIES_TEXELS`.
@@ -268,6 +270,14 @@ void vegPlace(vec3 p, vec3 n, out vec3 op, out vec3 on) {
   on = nn;
   vVegN = nn;
 }
+// the share of each leaf card in the bands: 1 the whole cluster, 0 gone; a card has its own turn (all but the shadows)
+void vegCards(inout vec3 op) {
+  if (aInfo.x < 0.5) return;
+  float turn = fract(aInfo.w * 37.719 + iShp.z * 5.31);
+  float s = min(clamp((vVegB.y * 1.25 - turn) * 4.0, 0.0, 1.0), clamp((vVegB.x * 1.25 - 1.0 + turn) * 4.0, 0.0, 1.0));
+  if (s <= 0.02) op = iPos.xyz;
+  vVegC.z *= max(s, 0.02);
+}
 `,
 );
 
@@ -277,22 +287,29 @@ defineChunk(
 #include <vw_veg_common>
 uniform sampler2D uVegLeaves;
 uniform sampler2D uVegBarkTex;
+uniform vec4 uVegFam;
 varying vec4 vVegA;
 varying vec4 vVegB;
 varying vec4 vVegC;
 varying vec2 vVegUv;
 varying vec3 vVegN;
+float vegRidge; // the relief of the bark, 0 in a fissure to 1 on a plate
 // colour of the leaf or twig pixel of a card, or of the bark; kind: 2 leaf, 1 twig, 0 bark; false = nothing
 bool vegSurface(out vec3 col, out float kind) {
   float sp = vVegA.w;
   col = vec3(0.0);
   kind = 0.0;
+  vegRidge = 0.0;
   vec4 bark = vegSp(4, sp);
   if (vVegA.x < 0.5) {
     vec4 t = texture2D(uVegBarkTex, vec2(vVegUv.x, vVegUv.y * 0.6));
+    // furrows, and over the plates the same again, finer: cracks for whoever stands at the trunk
+    t.r = texture2D(uVegBarkTex, vec2(vVegUv.x, vVegUv.y * 1.7)).r
+      * (0.68 + 0.5 * texture2D(uVegBarkTex, vec2(vVegUv.x * 3.0 + 0.37, vVegUv.y * 6.3)).r);
     float st = bark.w;
     vec3 b = bark.rgb;
-    if (st < 0.5) col = b * (0.62 + 0.6 * t.r);
+    vegRidge = st < 1.5 ? t.r : t.b;
+    if (st < 0.5) col = b * (0.5 + 0.85 * t.r);
     else if (st < 1.5) {
       col = mix(vec3(0.03, 0.03, 0.028), b, t.g);
       col = mix(b * (0.35 + 0.4 * t.r), col, smoothstep(0.6, 2.2, vVegB.z)); // dark, cracked foot of a birch
@@ -305,12 +322,26 @@ bool vegSurface(out vec3 col, out float kind) {
   vec2 c0 = vec2(mod(cell, ${ATLAS_GRID}.0), floor(cell / ${ATLAS_GRID}.0));
   vec2 uv = vVegUv;
   // young leaves unfold small: the cluster shrinks towards its twig
-  vec2 gu = (uv - vec2(0.5, 0.0)) / vVegC.z + vec2(0.5, 0.0);
+  vec2 lu = uv;
+  float part = 0.0;
+  // the cards of the cheap broad-leaved model are twice as big: four clusters each, turned four ways, so that a leaf
+  // keeps its size from one level to the next
+  float four = uVegFam.w > 0.5 && uVegFam.x > 0.2 ? 2.0 : 1.0;
+  if (four > 1.5) {
+    vec2 q = step(vec2(0.5), uv);
+    lu = fract(uv * 2.0);
+    if (q.x + q.y > 1.5) lu = 1.0 - lu;
+    else if (q.x > 0.5) lu = vec2(1.0 - lu.y, lu.x);
+    else if (q.y > 0.5) lu = vec2(lu.y, 1.0 - lu.x);
+    part = dot(q, vec2(0.37, 0.59));
+  }
+  vec2 gu = (lu - vec2(0.5, 0.0)) / vVegC.z + vec2(0.5, 0.0);
   float inside = step(0.0, gu.x) * step(gu.x, 1.0) * step(gu.y, 1.0);
-  vec4 t = texture2D(uVegLeaves, (c0 + clamp(gu, 0.004, 0.996)) / ${ATLAS_GRID}.0);
+  float scale = four / (max(vVegC.z, 0.05) * ${ATLAS_GRID}.0);
+  vec4 t = textureGrad(uVegLeaves, (c0 + clamp(gu, 0.004, 0.996)) / ${ATLAS_GRID}.0, dFdx(vVegUv) * scale, dFdy(vVegUv) * scale);
   float cover = t.r * inside;
   float id = t.g / max(t.r, 0.004);
-  float order = fract(id * 0.731 + vVegA.z * 0.618 + vVegC.w * 0.27);
+  float order = fract(id * 0.731 + vVegA.z * 0.618 + vVegC.w * 0.27 + part);
   if (cover > 0.42 && order >= vVegC.x) {
     vec3 summer = vegSp(1, sp).rgb;
     vec4 ab = vegSp(3, sp);
@@ -322,7 +353,7 @@ bool vegSurface(out vec3 col, out float kind) {
     kind = 2.0;
     return true;
   }
-  float tw = inside > 0.5 && vVegC.z > 0.99 ? t.a : texture2D(uVegLeaves, (c0 + clamp(uv, 0.004, 0.996)) / ${ATLAS_GRID}.0).a;
+  float tw = four < 1.5 && inside > 0.5 && vVegC.z > 0.99 ? t.a : texture2D(uVegLeaves, (c0 + clamp(uv, 0.004, 0.996)) / ${ATLAS_GRID}.0).a;
   // fine twigs melt away down the mip chain: once the cell is minified, test their coverage stochastically, so a
   // bare crown keeps its grey haze of twigs at any distance instead of turning into a few sticks
   vec2 fw = fwidth(vVegUv) * ${LEAF_CELL_PX}.0;
@@ -365,6 +396,24 @@ export function createSharedUniforms(envUniforms, tex) {
 }
 
 /**
+ * The leaves of a crown hide the sky from each other: without this the sheen of a grey sky lay on whole clumps deep in
+ * the crown and turned them grey (`vegSheen`, set where the colour is).
+ */
+const SHEEN = 'material.specularColor *= vegSheen; material.specularColorBlended *= vegSheen; material.specularF90 *= vegSheen;';
+
+/** Plates 1.2 cm proud of their fissures: the slope of `vegRidge` over the surface, off its change from pixel to pixel. */
+const BARK_RELIEF = /* glsl */ `
+if (vegKind < 0.5) {
+  vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+  vec3 r1 = cross(py, normal), r2 = cross(normal, px);
+  float det = dot(px, r1);
+  vec2 dh = vec2(dFdx(vegRidge), dFdy(vegRidge)) * 0.012;
+  vec3 bent = abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2);
+  float bl = length(bent);
+  if (bl > 1e-7) normal = normalize(mix(normal, bent / bl, 0.8) + vec3(0.0, 0.0, 1e-5));
+}`;
+
+/**
  * Material and shadow material of the instanced tree models of one family and level.
  * @param {Object} shared createSharedUniforms
  * @param {{radius: number, base: number, girth: number}} fam canonical shape of the family (treegeom.js)
@@ -384,15 +433,17 @@ export function createTreeMaterial(shared, fam, lod) {
     vertexHeader: '#include <vw_veg_tree_vertex>\nvec3 vegP; vec3 vegN;',
     vertex: {
       beginnormal_vertex: { after: 'vegPlace(position, normal, vegP, vegN); objectNormal = vegN;' },
-      begin_vertex: { after: 'transformed = vegP;' },
+      begin_vertex: { after: 'vegCards(vegP); transformed = vegP;' },
     },
-    fragmentHeader: '#include <vw_veg_tree_fragment>\nuniform float uSnow;\nuniform float uWetness;\nfloat vegKind;',
+    fragmentHeader: '#include <vw_veg_tree_fragment>\nuniform float uSnow;\nuniform float uWetness;\nfloat vegKind; float vegSheen;',
     fragment: {
       map_fragment: {
         after: /* glsl */ `
         {
           float nz = vegDither(gl_FragCoord.xy);
-          if (nz >= vVegB.y || nz < 1.0 - vVegB.x) discard;
+          // one of the two levels always holds its wood whole: their limbs do not lie quite on each other, and a
+          // complementary dither let the sky through along every edge
+          if (vVegA.x < 0.5 && (nz >= vVegB.y * 2.0 || nz < 1.0 - vVegB.x * 2.0)) discard;
           vec3 vc;
           if (!vegSurface(vc, vegKind)) discard;
           // snow lies on the upper side of limbs; on twigs it clings all round, so a snowy crown is white even
@@ -405,10 +456,12 @@ export function createTreeMaterial(shared, fam, lod) {
           if (vegKind < 1.5) vc *= 1.0 - 0.35 * uWetness;
           vc = mix(vc, vec3(0.86, 0.88, 0.92), clamp(snow, 0.0, 0.92));
           diffuseColor.rgb = vc * mix(vegKind < 0.5 ? 0.62 : 0.42, 1.0, vVegA.y);
+          vegSheen = (vegKind > 1.5 ? 0.5 : 0.85) * (0.3 + 0.7 * vVegA.y);
         }`,
       },
-      roughnessmap_fragment: { after: 'roughnessFactor = vegKind > 1.5 ? 0.78 - 0.3 * vegSp(1, vVegA.w).w : 0.92;' },
-      normal_fragment_begin: { after: 'normal *= faceDirection;' },
+      roughnessmap_fragment: { after: 'roughnessFactor = vegKind > 1.5 ? 0.87 - 0.3 * vegSp(1, vVegA.w).w : 0.92;' },
+      normal_fragment_begin: { after: `normal *= faceDirection;\n${BARK_RELIEF}` },
+      lights_physical_fragment: { after: SHEEN },
     },
   });
 
@@ -495,6 +548,13 @@ varying vec4 vVegB;
 varying vec4 vVegC;
 varying vec4 vVegI;
 varying vec3 vVegN;
+// clumps of leaves in the picture of a crown: 0..1, about evenly spread
+float vegClump(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233)), dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233)), dot(i + 1.0, vec2(12.9898, 78.233)))) * 43758.5453);
+  return smoothstep(0.12, 0.88, mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y));
+}
 vec4 vegImpCell(float col, vec2 uv) {
   vec2 c = vec2(col, vVegI.y);
   return texture2D(uVegImpAtlas, (c + clamp(uv, 0.003, 0.997)) / uVegImpGrid);
@@ -561,23 +621,27 @@ export function createImpostorMaterial(shared, imp) {
       beginnormal_vertex: { after: 'vegImpostor(position, vegP, vegN); objectNormal = vegN;' },
       begin_vertex: { after: 'transformed = vegP;' },
     },
-    fragmentHeader: '#include <vw_veg_impostor_fragment>\nuniform float uSnow;\nfloat vegKind;',
+    fragmentHeader: '#include <vw_veg_impostor_fragment>\nuniform float uSnow;\nfloat vegKind; float vegSheen;',
     fragment: {
       map_fragment: {
         after: /* glsl */ `
         {
           float nz = vegDither(gl_FragCoord.xy);
-          if (nz >= vVegB.y || nz < 1.0 - vVegB.x) discard;
+          if (nz >= vVegB.y) discard;
           vec3 vc;
           float ao;
           if (!vegImpSurface(vc, vegKind, ao)) discard;
+          // the leaves of the picture fill in clump by clump, the wood by a dither
+          if (vegKind > 1.5 ? vegClump(vVegI.zw * vec2(9.0, 12.0) + vVegC.w * 37.0) < 1.0 - vVegB.x : nz < 1.0 - vVegB.x * 2.0) discard;
           float evergreen = vegSp(6, vVegA.w).z;
           float snow = uSnow * (vegKind < 1.5 ? 0.55 : evergreen * 0.5) * (0.5 + 0.5 * vVegA.z);
           vc = mix(vc, vec3(0.86, 0.88, 0.92), snow);
           diffuseColor.rgb = vc * mix(0.45, 1.0, ao);
+          vegSheen = 0.5 * (0.3 + 0.7 * ao);
         }`,
       },
       normal_fragment_begin: { after: 'normal = normalize(normal * faceDirection + vegFacing * 1.7 + vec3(0.0, 0.0, 1e-4));' },
+      lights_physical_fragment: { after: SHEEN },
     },
   });
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });

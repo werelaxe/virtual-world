@@ -13,7 +13,8 @@
  * Local frame: that of the gate.
  */
 import { sculptFiles } from '../../../world/landmark/sculpt.js';
-import { NARVA, NARVA_GATE, NARVA_FACE, NARVA_GREEN } from './chariots/layout.js';
+import { NARVA, NARVA_GATE, NARVA_FACE } from './chariots/layout.js';
+import { SKIN, weathered } from './chariots/weather.js';
 import { drawFigures } from './chariots/draw.js';
 import warriorA from './chariots/sculpts/narva-warrior-a.far.js';
 import warriorB from './chariots/sculpts/narva-warrior-b.far.js';
@@ -34,7 +35,7 @@ export const meta = {
   height: 24,
   nearTo: 60,
   midTo: 330,
-  flood: { color: '#FFE8C8', strength: 0.6 },
+  flood: { color: '#FFE8C8', strength: 1.2 },
   studio: { detail: [-8.7, 5.6, 6, 9, 14, 0] },
 };
 
@@ -42,12 +43,14 @@ export const sculpts = (q) => sculptFiles(Object.keys(FAR), q, (name) => new URL
 
 export function build(k, env) {
   const g = k.geo(env);
-  g.mat(k.mat(k.KIND.patina, NARVA_GREEN)).ao(1);
+  g.mat(k.mat(k.KIND.patina, SKIN.dry)).ao(1);
   for (const back of [false, true]) {
     g.push().rotY(back ? 180 : 0).at(0, 0, NARVA_GATE.hd);
     drawFigures(g, env, NARVA_FACE, FAR);
     g.pop();
   }
+  // the warriors stand under the entablature, the Glories in its shadow, the geniuses in the open
+  weathered(g, 0, { fold: 1.25, rust: 0.35, shade: (x, y) => (y > NARVA_GATE.entTop ? 1 : y > 10 ? 0.72 : 0.86), ledges: [NARVA_GATE.base + 5, NARVA_GATE.entTop + 2.4] });
   return g;
 }
 

@@ -6,9 +6,11 @@
  *   `node src/world/roads/tools/gen-parade.mjs public/data/spb`; regenerate after a new bake.
  * - `plazas`: Palace Square, paved with dark diabase setts and a pattern of light granite strips (9.6).
  * - `plazaGlsl`: that pattern for the ground shader.
+ * - `gravel`: where the Summer Garden is gravelled from trellis to trellis (landmarks/summer-garden/plan.js).
  *
  * The data part (`ground`) is plain JSON: it is handed to the mesh workers as it is.
  */
+import { gravelZones } from './landmarks/summer-garden/plan.js';
 
 // Palace Square: the Alexander Column and the axes of the square, from the baked footprints.
 const COLUMN = [2.6, 1.5]; // planar metres (east, north)
@@ -22,6 +24,7 @@ export const ground = {
   paradeReach: 9,
   yardReach: 14,
   plazas: [{ ring: squareRing, angle: Math.atan2(U[1], U[0]) }],
+  gravel: gravelZones(),
   // prettier-ignore
   parade: [
   [4,-815.8,-569.3,-883.4,-609,-902.7,-620.5],

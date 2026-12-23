@@ -128,7 +128,7 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     vec2 f = setts ? sF.yx / vec2(0.2, 0.1) : sF.yx / vec2(1.2, 2.2);
     float vis = 1.0 - smoothstep(0.3, 0.9, max(f.x, f.y));
     float h = mix(0.5, vwHash12(floor(q) + sSeed), vis);
-    sCol = setts ? ${glslColor('#4a4d52')} * (0.8 + 0.4 * h) : ${glslColor('#7a7873')} * (0.92 + 0.16 * h);
+    sCol = setts ? ${glslColor('#5e6063')} * (0.8 + 0.4 * h) : ${glslColor('#7a7873')} * (0.92 + 0.16 * h);
     float jt = max(stJoint(q.x, setts ? 0.035 : 0.012, f.x), stJoint(q.y, setts ? 0.07 : 0.008, f.y));
     sCol *= 1.0 - 0.5 * jt;
     sCol *= 0.85 + 0.3 * sN;
@@ -201,7 +201,7 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
   } else if (sT == ${DECAL.STAIN}) {
     float r = length(sUv) + (vwNoise2(sUv * 2.3 + sSeed) - 0.5) * 0.7;
     sA = (1.0 - smoothstep(0.25, 0.95, r)) * 0.62;
-    sCol = vec3(0.012, 0.011, 0.012);
+    sCol = vec3(0.022, 0.021, 0.022);
     stRough = 0.35;
     stSky = 0.3;
     sWetDark = 1.0;
@@ -215,17 +215,17 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     float k = smoothstep(0.25, 0.65, along) * (0.55 + 0.45 * sWear);
     if (sV == 1) {
       float drip = vwNoise2(sP * 2.3 + sSeed) * 0.6 + vwNoise2(sP * 0.7) * 0.4;
-      sCol = ${glslColor('#222326')} * (0.9 + 0.2 * sN);
+      sCol = ${glslColor('#303133')} * (0.9 + 0.2 * sN);
       sA = prof * smoothstep(0.3, 0.7, along * 0.6 + drip * 0.4) * (0.18 + 0.2 * sWear);
     } else {
-      sCol = ${glslColor('#6a6b6d')} * (0.92 + 0.16 * sN);
+      sCol = ${glslColor('#848484')} * (0.92 + 0.16 * sN);
       sA = prof * k * 0.42;
     }
     stRough = sV == 1 ? 0.6 : 0.78;
     // after rain the water stays in the troughs longest
     // (in stretches: the water gathers in the low spots; a thin dark film that mirrors the sky like the wet road)
     float wet = uWetness * smoothstep(0.42, 0.62, along) * smoothstep(0.25, 0.7, prof) * (sV == 1 ? 0.0 : 1.0);
-    sCol = mix(sCol, vec3(0.02, 0.021, 0.024), wet);
+    sCol = mix(sCol, vec3(0.032, 0.033, 0.036), wet);
     sA = mix(sA, 0.45 * prof, wet);
     stRough = mix(stRough, 0.03, wet);
     stSky = wet;

@@ -48,7 +48,7 @@ function disc(e, n, r, sides = 12) {
  * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
  */
 
-/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[], gravel?: {color: string, ring: number[][]}}>} */
+/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[], gravel?: {color: string, ring: number[][]}, ponds?: Object[]}>} */
 export const CITY_GARDENS = {
   spb: {
     gardens: [

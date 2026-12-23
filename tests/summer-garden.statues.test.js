@@ -125,12 +125,13 @@ describe('Summer Garden statues', () => {
     for (const g of GROUPS) {
       const { meta } = statueModel(g.key);
       expect(meta.anchors.length).toBe(g.ids.length);
-      expect(meta.seasons).toEqual([112, 297]);
+      // the two vases by the Coffee House are planted in the middle of May and emptied in the middle of October
+      expect(meta.seasons).toEqual(g.key === 'i' ? [112, 135, 288, 297] : [112, 297]);
       // the case dates are where winterOf changes
       expect(winterOf({ dayOfYear: meta.seasons[0] - 1 })).toBe(true);
       expect(winterOf({ dayOfYear: meta.seasons[0] })).toBe(false);
-      expect(winterOf({ dayOfYear: meta.seasons[1] - 1 })).toBe(false);
-      expect(winterOf({ dayOfYear: meta.seasons[1] })).toBe(true);
+      expect(winterOf({ dayOfYear: meta.seasons.at(-1) - 1 })).toBe(false);
+      expect(winterOf({ dayOfYear: meta.seasons.at(-1) })).toBe(true);
       for (const [j, a] of meta.anchors.entries()) {
         expect(a.kind).toBe('statue');
         expect(a.w).toBeGreaterThanOrEqual(0.66);

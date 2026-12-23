@@ -21,6 +21,7 @@
 import { BODY, MAT, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
 import { buildSpecial } from './special.js';
 import { roundedBox } from './shapes.js';
+import { dressWedding } from './wedding.js';
 
 /**
  * Levels of detail, nearest first. `ring` selects points of the half cross-section (`section`); the mid level
@@ -875,6 +876,7 @@ function farBox(soup, b, info) {
  * @returns {{pos: Float32Array, nrm: Float32Array, code: Float32Array, tris: number}}
  */
 export function buildBody(b, lod) {
+  if (b[lod.name]) lod = { ...lod, ...b[lod.name] };
   const info = bodyInfo(b);
   if (lod.round) info.rounds = topRounding(b);
   const soup = new Soup();
@@ -892,6 +894,7 @@ export function buildBody(b, lod) {
       plates(soup, b);
     }
     if (lod.extras) extras(soup, b, info);
+    if (lod.extras && b.extras && b.extras.includes('wedding')) dressWedding(soup, b, info, !!lod.details, (u) => section(b, info, u));
   }
   underShadow(soup, b);
   return {
