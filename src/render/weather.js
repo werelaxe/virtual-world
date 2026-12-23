@@ -564,7 +564,9 @@ export default {
     state.flash = flash;
     const lit = engine && engine.systems && typeof engine.systems.isReady === 'function' && engine.systems.isReady('lighting');
     if (drive && lit) {
-      const gloom = 1 - 0.32 * clamp((m.dark - 0.42) / 0.58, 0, 1) * (1 - env.skyDark);
+      // a camera meets most of it with a longer exposure: photographs of rainy streets are bright, their sky nearly
+      // white (docs/style/life.md 9.3), so only a little of the weight of the cloud is left to see
+      const gloom = 1 - 0.1 * clamp((m.dark - 0.42) / 0.58, 0, 1) * (1 - env.skyDark);
       if (gloom < 0.999) {
         env.exposure *= gloom;
         if (renderer.toneMapping !== NoToneMapping) renderer.toneMappingExposure *= gloom;

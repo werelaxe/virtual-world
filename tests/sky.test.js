@@ -63,6 +63,21 @@ describe('atmosphere model', () => {
     expect(maxStep).toBeLessThan(0.03);
   });
 
+  it('opens up on a grey day until the sky is light, longer under the dark deck of winter, never at night', () => {
+    const june = atmo(172, 13, 1).a;
+    const december = atmo(355, 13, 1).a;
+    expect(atmo(172, 13, 0.05).a.exposure).toBeCloseTo(1, 1);
+    expect(june.exposure).toBeGreaterThan(1.2);
+    expect(december.exposure).toBeGreaterThan(june.exposure);
+    expect(december.exposure).toBeLessThan(2);
+    // the sky overhead stays darker in winter, but by less than the light does
+    const sky = (x) => luma(x.effZenith);
+    expect(sky(december) * december.exposure).toBeLessThanOrEqual(1.02 * sky(june) * june.exposure);
+    expect((sky(december) * december.exposure) / (sky(june) * june.exposure)).toBeGreaterThan(sky(december) / sky(june));
+    // the cloud changes nothing about how a night is exposed
+    expect(atmo(355, 23, 1).a.exposure).toBeCloseTo(atmo(355, 23, 0.05).a.exposure, 2);
+  });
+
   it('keeps the night darker than the day in the proportions of life.md §9.2', () => {
     const overcastNoon = sceneUp(atmo(172, 13, 1));
     const whiteNight01 = sceneUp(atmo(172, 1, 0.05));

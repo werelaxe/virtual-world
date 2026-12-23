@@ -328,12 +328,12 @@ const COLOR_FRAGMENT = /* glsl */ `
     // that 2 (a figure on top of a column) outshines the washed walls even in dark bronze
     float fw = aux / 127.5;
     float spot = clamp(fw - 1.0, 0.0, 1.0);
-    // the lamps stand at the foot of the wall: most light low down, half of it under the cornice, in soft scallops of
-    // one lamp every 3.6 m that run into one another higher up
-    float wash = mix(1.25, 0.6, smoothstep(0.0, 1.0, h));
+    // the lamps stand at the foot of the wall: most light low down, a third of it under the cornice, in soft scallops
+    // of one lamp every 3.6 m that run into one another higher up
+    float wash = mix(1.35, 0.42, smoothstep(0.0, 1.0, h));
     vec2 beat = 0.5 - 0.5 * cos(vLmPos.xz * 1.745);
     float dip = mix(beat.y, beat.x, clamp(vLmON.z * vLmON.z / max(dot(vLmON.xz, vLmON.xz), 1e-6), 0.0, 1.0));
-    wash *= 1.0 - 0.34 * dip * (1.0 - smoothstep(0.05, 0.5, h)) * (1.0 - smoothstep(0.6, 1.8, lmFp));
+    wash *= 1.0 - 0.42 * dip * (1.0 - smoothstep(0.05, 0.5, h)) * (1.0 - smoothstep(0.6, 1.8, lmFp));
     float prof = mix(wash, 1.0, spot);
     fw += spot * 1.5;
     float face = mix(1.0, 0.3, smoothstep(0.35, 0.9, lmGN.y));

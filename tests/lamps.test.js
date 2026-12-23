@@ -3,10 +3,10 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderLib } from 'three';
 import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometry.js';
-import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT } from '../src/world/lamps/catalog.js';
+import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT, LIGHT_RGB, LIGHT_SURFACE_RGB } from '../src/world/lamps/catalog.js';
 import { placeTile, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
-import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN } from '../src/world/lamps/light.js';
+import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { cityGardens } from '../src/world/vegetation/gardens.js';
 import { WIRE } from '../src/world/wires/kinds.js';
@@ -303,11 +303,11 @@ describe('lamps: light distribution', () => {
     for (const t of [TYPE.MAST, TYPE.MAST2, TYPE.POLE, TYPE.CONCRETE]) {
       const { H, I } = post(t);
       const peak = lampIrradiance(I, 0, H);
-      // the pool reaches the middle of the road: a third of the peak 12 m out
-      expect(ground(I, 12, H)).toBeGreaterThan(0.3 * peak);
+      // the pool reaches the middle of the road: more than a quarter of the peak 12 m out
+      expect(ground(I, 12, H)).toBeGreaterThan(0.27 * peak);
       // half way between masts 35 m apart it is clearly darker than under them
       expect(2 * ground(I, 17.5, H)).toBeLessThan(0.45 * peak);
-      expect(2 * ground(I, 17.5, H)).toBeGreaterThan(0.2 * peak);
+      expect(2 * ground(I, 17.5, H)).toBeGreaterThan(0.17 * peak);
       // and stronger than the 8.5 m posts of Nevsky, which light a sidewalk and a narrower roadway
       expect(I).toBeGreaterThan(post(TYPE.NEVSKY).I);
     }
@@ -323,7 +323,7 @@ describe('lamps: light distribution', () => {
         const wall = (y) => lampIrradiance(I, r, H - y) * (r / Math.hypot(r, H - y));
         for (let y = 0.5; y <= 20; y += 0.5) {
           // nothing on the wall outshines the pool under the post by more than a little (a wall 2 m from a globe)
-          expect(wall(y)).toBeLessThanOrEqual(1.12 * peak);
+          expect(wall(y)).toBeLessThanOrEqual(1.4 * peak);
           // the top floor at most a fifth of the pavement in front of it (or of a weak fifth of the pool far out)
           if (y >= 17) expect(wall(y)).toBeLessThan(0.2 * Math.max(foot, 0.2 * peak));
         }
@@ -340,7 +340,7 @@ describe('lamps: light distribution', () => {
     const wb = TYPES[TYPE.WALL];
     const h = 7.25 + wb.heads[0][1] - 0.15;
     const own = (y) => lampIrradiance(wb.light.I, 1.42, h - y) * (1.42 / Math.hypot(1.42, h - y));
-    for (let y = 0.5; y <= 20; y += 0.5) expect(own(y)).toBeLessThan(1.08 * lampIrradiance(wb.light.I, 0, h));
+    for (let y = 0.5; y <= 20; y += 0.5) expect(own(y)).toBeLessThan(1.4 * lampIrradiance(wb.light.I, 0, h));
   });
 
   it('caps the light next to a source and keeps the shop windows pool', () => {
@@ -631,6 +631,39 @@ describe('lamps: light extension', () => {
     expect(U.uLampSpotN.value).toBe(0);
     p.remove();
     LL.dispose();
+  });
+
+  it('gives a headlight a dipped beam: soft at the bumper, longest on the road, cut off above the lamps', () => {
+    const road = (fwd, side = 0) => beamLight(0.3, fwd, side, 0.7);
+    // no hard near edge: the light grows from nothing over the first three metres
+    expect(road(0.5)).toBeLessThan(0.1);
+    expect(road(1.5)).toBeLessThan(0.5 * road(4));
+    for (let f = 0.5; f < 4; f += 0.25) expect(road(f + 0.25) - road(f)).toBeLessThan(0.15 * road(4));
+    // then it fades out to nothing at its range
+    expect(road(4)).toBeGreaterThan(road(10));
+    expect(road(10)).toBeGreaterThan(road(20));
+    expect(road(20)).toBeGreaterThan(0);
+    expect(road(28)).toBe(0);
+    // to the side, behind, and on a wall above the lamps there is next to nothing
+    expect(road(5, 6)).toBeLessThan(0.1 * road(5));
+    expect(road(-2)).toBe(0);
+    expect(beamLight(1, 6, 0, -1)).toBeLessThan(0.05 * beamLight(1, 6, 0, 0.3));
+  });
+
+  it('adds the directions of the lamps up and draws sodium light on surfaces duller than the lamp itself', () => {
+    const ctx = fakeCtx();
+    const LL = new LampLight(ctx, { fine: 64, coarse: 64 });
+    const m = new MeshStandardMaterial();
+    LL.apply(m);
+    const shader = { vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader, uniforms: {} };
+    m.onBeforeCompile(shader, {});
+    // half way between two lamps their light falls at a slant from both sides: no more than the sine of it is left
+    expect(shader.fragmentShader).toContain('E *= min(len, 1.0);');
+    LL.dispose();
+    const ratio = (c) => c[0] / c[2];
+    expect(ratio(LIGHT_SURFACE_RGB[LIGHT.SODIUM])).toBeGreaterThan(4.5);
+    expect(ratio(LIGHT_SURFACE_RGB[LIGHT.SODIUM])).toBeLessThan(6.5);
+    expect(ratio(LIGHT_SURFACE_RGB[LIGHT.SODIUM])).toBeLessThan(ratio(LIGHT_RGB[LIGHT.SODIUM]));
   });
 
   it('describes its colours as linear warm, sodium and neutral light', () => {

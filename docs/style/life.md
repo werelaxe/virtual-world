@@ -998,6 +998,14 @@ Hex values are display colours for a neutral exposure, zenith / horizon.
 | clear winter night | `#070B16` | `#1B1F2C` | moon `#C8D4E8` | 100–200 stars at most: limiting magnitude about 3.5 in the centre |
 | overcast winter night | `#4A4144` | `#6E5548` | — | **the cloud glows orange-brown** with the city's light, brighter over snow; this, not black, is the normal winter night sky |
 
+How the picture is exposed [E, tuned on the medians of photographs of the city, `src/render/sky/atmosphere.js`,
+`src/render/adapt.js`]. A sunlit street is the reference (1). Under a closed overcast the exposure rises to 1.4 in June
+and to about 1.9 at a December noon, whose deck is a third darker: in photographs of both the sky over the roofs is
+nearly white (200–225 of 255), snow reads about 200, dry asphalt about 118. Rain cloud takes only a tenth of it back.
+Where most of what is in view on a clear day lies in the shade of the houses, the exposure opens by up to 0.55 of a
+stop: asphalt in full shade then reads about 55, a sunlit front at the end of the lane is almost white. Lamps lit by
+day in shops and offices read 120–170 behind the glass.
+
 ### 9.4 Weather states
 
 Climate [S:CL]: average cloud cover 7.3 tenths; over 80 % in winter, about 50 % in summer; about 30 cloudless

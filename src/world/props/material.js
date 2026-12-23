@@ -9,7 +9,7 @@
  * TINT parts (0: keep), A and B the state of a signal head (nav.js codes: LIGHT for vehicle heads, WALK for
  * pedestrian heads; B = seconds left).
  */
-import { MeshStandardMaterial, DoubleSide, FrontSide, Vector2 } from 'three';
+import { MeshStandardMaterial, DoubleSide, FrontSide, NoToneMapping, Vector2 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { FLAG, PART } from './geom.js';
 import { FACE_FLAG } from './kinds.js';
@@ -29,7 +29,25 @@ export function makeUniforms(env) {
     uPropClock: { value: 12 }, // local clock hours
     uPropDay: { value: 172 }, // day of the year
     uPropFade: { value: new Vector2(150, 180) }, // dither-out band of the draw distance, metres
+    // 1: the frame is multisampled, glass covers part of the samples of a pixel (alpha to coverage); 0: it is a
+    // screen door of whole pixels
+    uPropMsaa: { value: 0 },
   };
+}
+
+/**
+ * Whether the picture is drawn with several samples a pixel, by the post chain or by the canvas itself.
+ * @param {import('../../core/engine.js').Ctx} ctx
+ * @returns {boolean}
+ */
+export function multisampled(ctx) {
+  const r = ctx.renderer;
+  if (!r) return false;
+  // (the post chain does the tone mapping itself: post.js)
+  if (r.toneMapping === NoToneMapping) return /msaa/.test(String(ctx.settings.get('post.aa') || ''));
+  const gl = r.getContext && r.getContext();
+  const a = gl && gl.getContextAttributes && gl.getContextAttributes();
+  return !!(a && a.antialias);
 }
 
 const COMMON_V = /* glsl */ `
@@ -58,6 +76,7 @@ bool propHas(float flags, float bit) { return mod(floor(flags / bit), 2.0) > 0.5
  */
 export function makeModelMaterial(U) {
   const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, side: FrontSide });
+  mat.alphaToCoverage = true; // glass on a multisampled frame (uPropMsaa); without samples it does nothing
   mat.name = 'props';
   extendMaterial(mat, {
     id: 'props',
@@ -154,6 +173,7 @@ varying vec3 vPropPat;
 uniform float uSnow;
 uniform float uWetness;
 uniform vec2 uPropFade;
+uniform float uPropMsaa;
 varying vec3 vPropWorld;
 varying vec4 vPropMat;
 varying vec3 vPropEmit;
@@ -168,7 +188,7 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
   float fade = clamp((uPropFade.y - d) / max(uPropFade.y - uPropFade.x, 1.0), 0.0, 1.0);
   if (fade < propDither(gl_FragCoord.xy)) discard;
   // glass: screen-door transparency; clear walls (no snow lies on them) keep one pixel in four, roof sheet two
-  if (propHasF(vPropMat.z, ${FLAG.GLASS}.0)) {
+  if (uPropMsaa < 0.5 && propHasF(vPropMat.z, ${FLAG.GLASS}.0)) {
     vec2 gp = mod(floor(gl_FragCoord.xy), 2.0);
     if (propHasF(vPropMat.z, ${FLAG.NOSNOW}.0) ? gp.x + gp.y > 0.5 : abs(gp.x - gp.y) < 0.5) discard;
   }
@@ -201,6 +221,23 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
       float f = fract(u / 0.2);
       diffuseColor.rgb *= 0.78 + 0.3 * smoothstep(0.1, 0.2, f) * (1.0 - smoothstep(0.45, 0.55, f)) + 0.08 * step(0.55, f);
       diffuseColor.rgb *= 0.9 + 0.15 * vwNoise2(vec2(u * 0.5, v * 2.0));
+    } else if (pp > 20.5) {
+      // dressed granite: 1.5 m blocks in two courses under the coping, no two of one shade; coarse grain near by,
+      // rain runs from the coping, the foot dark with road dirt
+      float sRow = floor(v / 0.46);
+      float sU = u / 1.5 + 0.5 * mod(sRow, 2.0);
+      float sPx = max(fwidth(u), fwidth(v));
+      float sJ = min(min(fract(sU), 1.0 - fract(sU)) * 1.5, min(fract(v / 0.46), 1.0 - fract(v / 0.46)) * 0.46);
+      float sTone = vwHash12(vec2(floor(sU), sRow + 3.7));
+      float sGrain = vwNoise2(vec2(u, v) * 95.0) * (1.0 - smoothstep(0.004, 0.02, sPx))
+        + 0.7 * (vwNoise2(vec2(u, v) * 23.0 + 4.1) - 0.5) * (1.0 - smoothstep(0.02, 0.09, sPx)) + 0.5 * smoothstep(0.004, 0.02, sPx);
+      vec2 sP = vec2(vPropWorld.x + vPropWorld.z, v);
+      float sBlot = vwNoise2(sP * vec2(0.9, 1.4)) * 0.6 + vwNoise2(sP * vec2(2.7, 3.6) + 9.2) * 0.4;
+      float sRun = smoothstep(0.52, 0.85, vwNoise2(vec2(sP.x * 4.3, v * 0.5))) * smoothstep(0.05, 0.75, v);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.35);
+      diffuseColor.rgb *= (0.72 + 0.26 * sTone) * (0.8 + 0.36 * sGrain) * (0.72 + 0.5 * sBlot) * (1.0 - 0.32 * sRun);
+      diffuseColor.rgb *= 1.0 - 0.4 * smoothstep(0.32, 0.0, v);
+      diffuseColor.rgb *= 1.0 - 0.6 * (1.0 - smoothstep(0.005, 0.009 + sPx, sJ)) * clamp(0.02 / max(sPx, 0.001), 0.0, 1.0);
     } else {
       // planks: 0.12 m boards, 0.015 m gaps
       float f = fract(u / 0.135);
@@ -214,6 +251,7 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
   float snow = propHasF(vPropMat.z, ${FLAG.NOSNOW}.0) ? 0.0 : uSnow * smoothstep(0.55, 0.9, up);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.9), snow);
   diffuseColor.rgb *= 1.0 - 0.25 * uWetness * (1.0 - snow);
+  if (uPropMsaa > 0.5 && propHasF(vPropMat.z, ${FLAG.GLASS}.0)) diffuseColor.a = propHasF(vPropMat.z, ${FLAG.NOSNOW}.0) ? 0.27 : 0.52;
 }`,
       roughnessmap_fragment: /* glsl */ `
 roughnessFactor = clamp(vPropMat.x / 255.0, 0.04, 1.0);

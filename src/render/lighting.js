@@ -16,6 +16,8 @@
  *   comes from the sky and depends on the direction (patches.js). The weather system drives `env.fogDensity`;
  *   when it does not (absent, or in the mode «как задано небом») this system does: 16 km visibility in clear
  *   air, about 10 km under a closed deck, less in rain.
+ * - `env.exposure` of the atmosphere (hour and weather) is opened a little further here when most of what is in view
+ *   lies in the shade of the houses (adapt.js; `env.shadeShare` is that share).
  * - Without a post chain the automatic exposure (`env.exposure`) goes into `renderer.toneMappingExposure`.
  *
  * Settings: `sky.time`, `sky.day`, `sky.timeSpeed`, `sky.cloudCover`, `sky.haze` (world); `sky.shadows`,
@@ -23,6 +25,7 @@
  */
 import { DirectionalLight, HemisphereLight, FogExp2, PCFShadowMap, NoToneMapping } from 'three';
 import { updateAtmosphere } from './sky/atmosphere.js';
+import { EyeAdaptation } from './adapt.js';
 import { applyShaderPatches, fogUniforms, NEUTRAL_TOE } from './sky/patches.js';
 import { Cascades } from './sky/cascades.js';
 
@@ -192,6 +195,9 @@ const state = {
   sweptAt: -1000,
   prevFog: null,
   prevShadowEnabled: false,
+  /** @type {EyeAdaptation|null} */ eye: null,
+  /** Topmost surface of the city at a world point (made once the ground is there). */
+  height: null,
 };
 
 function applyShadowSettings(ctx) {
@@ -301,6 +307,8 @@ export default {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     state.cascades = new Cascades(scene, sun);
+    state.eye = new EyeAdaptation();
+    state.height = null;
     applyShadowSettings(ctx);
     for (const key of ['sky.shadows', 'sky.shadowMapSize', 'sky.shadowCascades', 'sky.shadowDistance']) {
       state.off.push(settings.onChange(key, () => applyShadowSettings(ctx)));
@@ -360,6 +368,10 @@ export default {
 
     /* ---- lights ---- */
     const a = updateAtmosphere(ctx);
+    const ground = ctx.world && ctx.world.ground;
+    if (!state.height && ground && typeof ground.heightAt === 'function') state.height = (x, z) => ground.heightAt(x, z);
+    env.exposure = a.exposure * state.eye.update(dt, camera, env.sunDir, a.sunVisible, state.height, !!engine.shot);
+    env.shadeShare = state.eye.shade;
     sun.color.copy(env.sunColor);
     sun.intensity = env.sunIntensity;
     hemi.color.copy(env.ambientSky);
@@ -434,7 +446,7 @@ export default {
       if (l && l.parent) l.parent.remove(l);
       if (l && l.dispose) l.dispose();
     }
-    state.sun = state.hemi = state.side = state.cascades = null;
+    state.sun = state.hemi = state.side = state.cascades = state.eye = state.height = null;
     state.fog = null;
   },
 };

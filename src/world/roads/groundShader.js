@@ -337,11 +337,15 @@ const COLOR = /* glsl */ `
       float pth = mix(0.9, 0.67, gW) + (1.0 - gPud) * 0.12; // life.md §9.8: 5-15 % of pavements, 20-30 % of yards
       float pud = gUp * step(0.01, gPud) * smoothstep(pth, pth + 0.03, pn);
       gCol *= mix(1.0, mix(1.0, 0.64, clamp(gPor, 0.0, 1.0)) / (gPor > 1.0 ? gPor * 0.5 + 0.5 : 1.0), damp);
-      gRough = mix(gRough, mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)), damp);
+      // the film is never even: where water runs it lies smooth as glass and mirrors the fronts across the street, on
+      // the grain between it is broken (docs/style/life.md 9.8)
+      float sheet = gUp * damp * smoothstep(0.34, 0.6, pn) * smoothstep(0.35, 1.0, gW);
+      gRough = mix(gRough, mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)) * (1.0 - 0.5 * sheet), damp);
+      gTl *= 1.0 - 0.6 * sheet;
       gCol = mix(gCol, gCol * 0.6, pud);
       gRough = mix(gRough, 0.04, pud);
       gTl *= 1.0 - pud;
-      gndSky = mix(0.55 * damp, 1.0, pud);
+      gndSky = mix((0.55 + 0.06 * sheet) * damp, 1.0, pud); // above 0.62 the weather takes it for standing water
     }
     // ---- snow: lies on what is not driven or trodden, grey slush where it is
     float gS = uSnow;

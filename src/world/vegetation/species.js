@@ -243,16 +243,16 @@ export function summerColor(speciesIndex, day) {
 }
 
 /**
- * Colour of a lawn on a day (street.md §11.5): `#4C7A34` in June, yellowing `#7F8A45` in a dry August, brown-green
+ * Colour of a lawn on a day (street.md §11.5): `#6A8446` in June, yellowing `#7F8A45` in a dry August, brown-green
  * `#6B6A45` November–April, with the fresh green of May in between.
  * @param {number} day
  * @returns {number[]} sRGB bytes
  */
 export function lawnColor(day) {
   const winter = hexRgb('#6b6a45');
-  const may = hexRgb('#5d8a38');
-  const june = hexRgb('#4c7a34');
-  const aug = hexRgb('#6f8040');
+  const may = hexRgb('#75964a');
+  const june = hexRgb('#6a8446');
+  const aug = hexRgb('#7c8849');
   if (day < 105 || day > 320) return winter;
   if (day < 135) return mixRgb(winter, may, smooth(105, 135, day));
   if (day < 165) return mixRgb(may, june, smooth(135, 165, day));

@@ -16,12 +16,16 @@
  * fragment it reads the map (two texture reads), turns the stored ground-level irradiance into the irradiance at
  * the fragment's height (`(r² + h0²) / (r² + v² + d0²)`) through the light distribution of the luminaires
  * (`LAMP_PROFILE`: most at 40-55 degrees along the street, little sideways, almost nothing above the lamp) and a soft cap
- * (`LAMP_CAP`), builds the mean direction to the lamps and hands it to three.js' own `RE_Direct`, so every
- * material keeps its BRDF, its roughness, its wet look. A post makes a warm pool with darker gaps to the next one;
+ * (`LAMP_CAP`), builds the vector sum of the directions to the lamps and hands it to three.js' own `RE_Direct`, so
+ * every material keeps its BRDF, its roughness, its wet look. The length of that sum counts: paving halfway between
+ * two posts is grazed by both from opposite sides and gets half of what the same light would give from overhead, and
+ * a wall between them gets only what comes across the street. A post makes a warm pool with darker gaps to the next one;
  * a facade gets its ground and first floor and fades above the lamp to a few per cent at the top floor
  * (`lampIrradiance` is the same formula on the CPU).
  *
- * Moving sources (car headlights) are evaluated analytically as up to `MAX_SPOTS` cones in the same extension.
+ * Moving sources (car headlights) are evaluated analytically as up to `MAX_SPOTS` dipped beams in the same extension
+ * (`beamLight` is the same formula on the CPU): cut off at the height of the lamps, weaker towards the bumper, brightest
+ * on the road some 4-6 m ahead, thinning out along the road and to both sides without an edge.
  *
  * ## API
  *
@@ -34,7 +38,7 @@
  * h.set({ x, y, z }); h.update({...}); h.remove();      // or LL.updateSource(h, p) / LL.removeSource(h)
  * ```
  * A point source's `intensity` is `I` of catalog.js (irradiance `I / d²`); a headlight's is a multiplier of a
- * low beam. With `raw: true` a point source is drawn exactly as given (no `POINT_LIFT`, no `POINT_GAIN`), and `rays`
+ * low beam, `range` its reach and `angle` how far it spreads to the sides (the direction's height is not used). With `raw: true` a point source is drawn exactly as given (no `POINT_LIFT`, no `POINT_GAIN`), and `rays`
  * (`RAYS` bytes, share of the radius that is free in each direction, 0 = north, clockwise) keep it to one side of a
  * wall. Uniforms live in `ctx.env.uniforms` (`uLampLight*`, `uLampSpot*`). A material opts out with
  * `material.userData.lampLight = false`.
@@ -67,7 +71,7 @@ import {
   DoubleSide,
 } from 'three';
 import { extendMaterial, getExtensions } from '../../core/shader.js';
-import { LIGHT_RGB, LIGHT_STRIDE, RAYS, FLAG } from './catalog.js';
+import { LIGHT_SURFACE_RGB, LIGHT_STRIDE, RAYS, FLAG } from './catalog.js';
 
 /** Analytic moving sources at most (headlights). */
 export const MAX_SPOTS = 6;
@@ -95,17 +99,42 @@ const D0SQ = 36;
  */
 export const LAMP_PROFILE = Object.freeze({ side: 0.06, c0: 0.1, c1: 0.75, nadir: 0.85, up: 0.2, upFade: 6 });
 /**
- * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 1.7, and nothing near a
- * source gets beyond the pool of its own post (`E / sqrt(1 + (E / cap)²)`).
+ * Soft cap of the lamp irradiance (luminance, sky units): the pool under a post is about 1.8, and nothing near a
+ * source burns (`E / sqrt(1 + (E / cap)²)`). It stays well above the pools: at 2.2, with lamps twice as strong, it
+ * pressed them down to the level of the ground between the posts, and the street was lit like the floor of a stage.
  */
-export const LAMP_CAP = 2.2;
+export const LAMP_CAP = 3;
 /**
- * The same cap for the beams of headlights together: on the road before a bumper `I / d²` runs away, and a dipped beam
- * that lights asphalt twice as much as a street lamp does is one white patch with a hard edge.
+ * The same cap for the beams of headlights together: whatever stands right before a bumper would be burnt white.
  */
-export const SPOT_CAP = 2.6;
+export const SPOT_CAP = 2.2;
 /** Intensity of a headlight of `intensity` 1. */
-const HEADLIGHT_I = 300;
+const HEADLIGHT_I = 1750;
+/**
+ * The dipped beam. `down`: how fast it weakens below the axis (per unit of slope, so the road at the bumper, which
+ * lies steeply under the lamp, gets little and the light begins softly); `up`: how sharply it is cut off above the
+ * lamps; `soft`: softening of the distance falloff, metres²; `lift`: the light is taken as coming from a little
+ * higher than the lamp, or a grazed road would stay black.
+ */
+export const BEAM_SHAPE = Object.freeze({ down: 7.5, up: 35, soft: 60, lift: 2.2 });
+
+/**
+ * Irradiance of one headlight of the shader below on the CPU, the cosine of a level road included.
+ * @param {number} I intensity @param {number} fwd metres ahead of the lamp @param {number} side metres to the side
+ * @param {number} drop height of the lamp above the point @param {number} [range] @param {number} [angle] spread, radians
+ */
+export function beamLight(I, fwd, side, drop, range = 28, angle = 0.55) {
+  if (fwd <= 0) return 0;
+  const B = BEAM_SHAPE;
+  const f = Math.max(fwd, 0.3);
+  const d2 = fwd * fwd + side * side + drop * drop;
+  const q = Math.min(1, d2 / (range * range));
+  const sl = drop / f;
+  const t = side / f / Math.tan(angle);
+  const e = (I * HEADLIGHT_I * Math.exp(sl > 0 ? -sl * B.down : sl * B.up) * Math.exp(-2 * t * t) * (1 - q) ** 2) / (d2 + B.soft);
+  const h = drop + B.lift;
+  return (e * h) / Math.sqrt(fwd * fwd + side * side + h * h);
+}
 /**
  * Point sources of `addSource` (shop windows, carriage lanterns) are small and low; the luminaire profile above
  * would keep their light off the pavement in front of them. They are drawn into the map as if hung `POINT_LIFT`
@@ -249,9 +278,12 @@ bool llSample(vec3 wp, out vec3 E, out vec3 L) {
   // intensity cap (LAMP_CAP), soft and on the luminance: nothing near a source outshines its pool
   float lum = dot(E, vec3(0.2126, 0.7152, 0.0722));
   E *= inversesqrt(1.0 + lum * lum * ${(1 / (LAMP_CAP * LAMP_CAP)).toFixed(5)});
-  float rm = sqrt(r2m);
-  vec2 hd = m / max(length(m), 0.3 * rm + 1e-3) * rm;
-  L = normalize(vec3(hd.x, v, hd.y) + vec3(0.0, 1e-3, 0.0));
+  // the vector sum of the light: lamps on opposite sides of a point cancel along the ground, and what is left is
+  // only their height. Its length (1 for one lamp) is the share of E that a surface facing the sum receives.
+  vec3 sum = vec3(m.x, v, m.y) * inversesqrt(d2 + 1e-4);
+  float len = length(sum);
+  E *= min(len, 1.0);
+  L = len > 1e-3 ? sum / len : vec3(0.0, 1.0, 0.0);
   return true;
 }
 `;
@@ -278,16 +310,19 @@ if (uLampLightParams.x > 0.5) {
       vec3 to = P.xyz - llW;
       float d2 = dot(to, to);
       if (d2 >= P.w * P.w) continue;
-      vec4 D = uLampSpotD[i];
-      vec4 C = uLampSpotC[i];
-      float dist = sqrt(d2) + 1e-4;
-      float cone = smoothstep(D.w, C.w, dot(-to / dist, D.xyz));
+      vec4 D = uLampSpotD[i];   // xz the unit heading, w 1 / tan(spread)
+      float fwd = -dot(to.xz, D.xz);
+      if (fwd <= 0.0) continue;
+      float f = max(fwd, 0.3);
+      float drop = to.y / f;
+      float sd = (to.x * D.z - to.z * D.x) / f * D.w;
+      float beam = exp((drop > 0.0 ? -${BEAM_SHAPE.down.toFixed(1)} : ${BEAM_SHAPE.up.toFixed(1)}) * drop - 2.0 * sd * sd);
       float q = d2 / (P.w * P.w);
       float win = (1.0 - q) * (1.0 - q);
-      vec3 e = C.rgb * (cone * win / (d2 + 4.0));
+      vec3 e = uLampSpotC[i].rgb * (beam * win / (d2 + ${BEAM_SHAPE.soft.toFixed(1)}));
       sE += e;
       // seen from a little above the lamp, so that a low beam lights the road it grazes
-      sL += normalize(to + vec3(0.0, 2.2, 0.0)) * (e.r + e.g + e.b);
+      sL += normalize(to + vec3(0.0, ${BEAM_SHAPE.lift.toFixed(1)}, 0.0)) * (e.r + e.g + e.b);
     }
     float sl = length(sL);
     if (sl > 1e-6) {
@@ -448,8 +483,8 @@ export class LampLight {
   /* ------------------------------------------------------------------------------------------ sources */
 
   /**
-   * Add a light source. With a direction (`dx, dy, dz`) or `kind: 'headlight'` it is a cone evaluated in the
-   * shader (`range`, `angle` half-angle radians); otherwise a point source drawn into the light map like a lamp
+   * Add a light source. With a direction (`dx, dy, dz`) or `kind: 'headlight'` it is a dipped beam evaluated in the
+   * shader (`range`, `angle` half its spread, radians); otherwise a point source drawn into the light map like a lamp
    * (`radius` or `range`, `intensity` as `I`).
    * @param {Object} p
    * @returns {{set: Function, update: Function, remove: Function}}
@@ -622,7 +657,7 @@ export class LampLight {
         if (this._mask) on *= this._mask(x, z);
         if (on <= 0.001) continue;
         const group = L[o + 5] | 0;
-        const c = LIGHT_RGB[group] || LIGHT_RGB[0];
+        const c = LIGHT_SURFACE_RGB[group] || LIGHT_SURFACE_RGB[0];
         let cr = c[0];
         let cg = c[1];
         let cb = c[2];
@@ -757,26 +792,16 @@ export class LampLight {
       for (const h of list) {
         if (n >= MAX_SPOTS) break;
         const p = h.p;
-        let dx = p.dx;
-        let dy = p.dy;
-        let dz = p.dz;
-        const l = Math.hypot(dx, dy, dz);
-        if (l < 1e-6) {
-          dx = 0;
-          dy = -1;
-          dz = 0;
-        } else {
-          dx /= l;
-          dy /= l;
-          dz /= l;
-        }
+        const l = Math.hypot(p.dx, p.dz);
+        const dx = l > 1e-6 ? p.dx / l : 0;
+        const dz = l > 1e-6 ? p.dz / l : -1;
         const range = p.range || 25;
         const ang = Math.min(1.3, Math.max(0.05, p.angle || 0.6));
-        const I = (p.kind === 'headlight' ? HEADLIGHT_I : 1) * (p.intensity ?? 1) * this.intensity * adapt;
+        const I = HEADLIGHT_I * (p.intensity ?? 1) * this.intensity * adapt;
         linear(p.color, _c);
         P[n].set(p.x, p.y, p.z, range);
-        D[n].set(dx, dy, dz, Math.cos(ang));
-        C[n].set(_c.r * I, _c.g * I, _c.b * I, Math.cos(ang * 0.35));
+        D[n].set(dx, 0, dz, 1 / Math.tan(ang));
+        C[n].set(_c.r * I, _c.g * I, _c.b * I, 0);
         n++;
       }
     }

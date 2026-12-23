@@ -680,6 +680,8 @@ void vvSurface() {
       vvAlbedo *= 1.0 - 0.78 * gap;
       vvRough = mix(vvRough, 0.8, gap);
     }
+    // black lacquer with the dust on it still sends back 3 % besides its gloss: a black car in the shade or under the lamps keeps its shape
+    vvAlbedo += 0.03 * exp(-max(dot(vvAlbedo, vec3(0.2126, 0.7152, 0.0722)), 0.0) / 0.015);
   } else if (mat < 1.5) {
     // glass: dark and glossy (the sky reflection comes from the environment); the cabin shows through it
     vvAlbedo = vec3(0.012, 0.015, 0.018);
@@ -716,7 +718,7 @@ void vvSurface() {
     vvRough = 0.08;
   } else if (mat < 4.5) {
     // tyre: black rubber, the sidewall a touch lighter with a faint lettering band
-    vvAlbedo = vec3(0.014);
+    vvAlbedo = vec3(0.021);
     vvRough = 0.82;
     float r = length(vVWheel.xy);
     if (abs(N.x) > 0.8 && r > 0.8 && r < 0.92 && fract(atan(vVWheel.y, vVWheel.x) * 3.0) < 0.35) vvAlbedo = vec3(0.022);

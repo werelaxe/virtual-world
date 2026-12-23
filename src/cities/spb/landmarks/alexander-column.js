@@ -296,8 +296,8 @@ export function build(k, env) {
   const beamW = (a01, t) => {
     const m = (((a01 * 360 - 45) % 90) + 90) % 90;
     const d = Math.min(m, 90 - m); // degrees from the nearest beam axis
-    const beam = Math.exp(-((d / 17) ** 2));
-    return { aux: Math.round((0.35 + 0.85 * beam) * (1.12 - 0.42 * t) * 127.5) };
+    const beam = Math.exp(-((d / 15) ** 2));
+    return { aux: Math.round((0.14 + 0.92 * beam) * (1.18 - 0.68 * t) * 127.5) };
   };
   g.lathe({ profile: shaft, segments: g.seg(96, 32, 8), crease: 60, paint: g.far ? undefined : beamW });
   // astragal

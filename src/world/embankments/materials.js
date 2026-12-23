@@ -62,6 +62,15 @@ const STONE_EXT = {
         // grain, and streaks of weather running down the face
         embC *= 0.86 + 0.28 * vwNoise2(vec2(embU * 5.0, embP.y * 5.0));
         embC *= 0.88 + 0.24 * vwNoise2(vec2(embU * 0.9, embP.y * 0.12) + vEmb.z * 13.0);
+        if (embKind > 1.5) {
+          // A parapet is one course of big blocks at eye level, a slab of one colour without its age: blotches a hand
+          // to a metre across, dark runs from under the cap, dirt of the road along the foot, greyer than a quarry face.
+          embC = mix(vec3(dot(embC, vec3(0.3, 0.59, 0.11))), embC, 0.72);
+          embC *= 0.92 + 0.2 * vwHash12(vec2(floor(embUu) + 11.0, 3.0));
+          embC *= 0.84 + 0.2 * vwNoise2(vec2(embU * 1.9, embP.y * 2.6) + 3.0) + 0.2 * vwNoise2(vec2(embU * 9.0, embP.y * 7.0));
+          embC *= 1.0 - 0.2 * smoothstep(0.5, 0.85, vwNoise2(vec2(embU * 2.7, embP.y * 0.35 + 9.0)));
+          embC *= 0.8 + 0.2 * smoothstep(0.02, 0.4, embP.y - uEmbTop - 0.3 + 0.2 * (vwNoise2(vec2(embU * 1.1, 5.0)) - 0.5));
+        }
         // the foot of the wall: algae up to 0.35 m over the water, a paler tide line above it
         float embHw = embP.y - uEmbWater + 0.07 * (vwNoise2(vec2(embU * 0.7, 3.0)) - 0.5);
         float embAlgae = 1.0 - smoothstep(0.24, 0.4, embHw);
@@ -77,8 +86,8 @@ const STONE_EXT = {
       } else if (embKind < 5.5) {
         // a grass bank that turns to wet earth at the water
         float embG = vwNoise2(embP.xz * 1.7) * 0.6 + vwNoise2(embP.xz * 9.0) * 0.4;
-        // the colour of the lawns, #4C7A34 in June (street.md 11.5), as dull as they are (roads/groundShader.js)
-        embC = vec3(0.0723, 0.1946, 0.0343) * uLawnTint;
+        // the colour of the lawns, #6A8446 in June (street.md 11.5), as dull as they are (roads/groundShader.js)
+        embC = vec3(0.1441, 0.2307, 0.0612) * uLawnTint;
         embC = mix(vec3(dot(embC, vec3(0.3, 0.59, 0.11))), embC, 0.72) * vec3(1.05, 0.98, 1.0) * (0.7 + 0.6 * embG);
         float embWet = 1.0 - smoothstep(0.15, 0.7, embP.y - uEmbWater + 0.3 * (embG - 0.5));
         embC = mix(embC, vec3(0.13, 0.105, 0.07) * (0.7 + 0.5 * embG), embWet);

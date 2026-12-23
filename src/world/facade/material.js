@@ -472,7 +472,8 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     lamp = mix(vec3(1.0, 0.84, 0.62), vec3(0.88, 0.93, 1.0), step(0.65, h.x)) * mix(0.6, 1.18, day);
     // (a room lit by lamps is several times darker than a sunlit street: the goods show, the window stays darker
     // than the wall)
-    on = max(on, day * step(h.y, 0.9) * 0.11);
+    // (with the lamps of a dark winter noon on too: a lit room behind glass reads 120-170 then, not a white board)
+    on = max(on * mix(1.0, 0.2, day), day * step(h.y, 0.9) * 0.11);
   } else if (lit == 4) {
     // offices, schools, museums (life.md 10.5): lit in office hours, then a guard's window or two, and from 19:00 to
     // 21:00 the cleaner's floor; cold white tubes and panels, some warm
@@ -537,6 +538,8 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec3 gT = mix(gN * 1.15, goodsTint, dayShop);
   vec3 roomLight = lampCol * glow * mix(lit == 2 ? FAC_SHOP_NIGHT : FAC_ROOM_NIGHT, FAC_ROOM_GAIN, dayShop) * mix(lit == 2 ? 0.4 + 0.6 * shelf : 1.0, mix(1.0, 1.25, shelf), dayShop) * mix(vec3(1.0), gT, shelf * max(dayShop, float(lit == 2)));
   emis = glass * (sky * recess * 0.5 * (1.0 - 0.9 * pane.x) + on * (roomLight * (1.0 - 0.92 * sill) + bulb * lampCol * 1.8) + step(0.01, on) * spots * lampCol * 1.6);
+  // a lamp in a flat or an office is a faint thing by day: the picture is exposed for the street
+  if (lit != 2) emis -= glass * on * (roomLight * (1.0 - 0.92 * sill) + bulb * lampCol * 1.8) * (0.6 * curDay);
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
   return mix(mix(inside * recess, painted, pane.y), frameCol, bars);

@@ -952,6 +952,14 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     diffuseColor.rgb = col;
   }
 #endif
+  {
+    // Black cloth is not black: worn wool, denim and leather send back 4-6 % of the light, and a black coat in the sun
+    // reads 20-27 of 255 in photographs, its folds visible. The dyes of look.js go down to 1 %: lift those, not skin.
+    // (the pattern of a sole or a seam can go below zero: exp of it would be a lamp on the shoe)
+    diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.0));
+    float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb += vec3(0.048, 0.048, 0.0495) * exp(-pl / 0.02) * (distance(vPedCol, vPedSkin) < 0.004 ? 0.0 : 1.0);
+  }
 `;
 
 /** Skin catches light softly: warmer, lighter shade (light scattered under the skin). After the lights. */
@@ -962,6 +970,11 @@ const FIGURE_FRAG_SKIN = /* glsl */ `
     if (ps == ${REGION.SKIN} || (ps == ${REGION.HANDS} && length(vPedCol - vPedSkin) < 0.06)) {
       reflectedLight.indirectDiffuse *= vec3(1.22, 1.07, 0.97);
       reflectedLight.directDiffuse *= vec3(1.02, 0.99, 0.97);
+    } else {
+      // the nap of dark cloth catches the sky at the turn of a sleeve: its outline and folds stand off the black
+      float dk = exp(-max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0) / 0.06);
+      float rim = 1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+      reflectedLight.indirectDiffuse *= 1.0 + 1.6 * dk * rim * rim * rim;
     }
   }
 #endif

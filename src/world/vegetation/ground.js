@@ -2,7 +2,7 @@
  * The season on the ground: a shader extension stacked on the shared land material
  * (`ctx.world.tiles.materials.land`, drawn by src/world/roads/groundShader.js), as materials.js invites.
  *
- * - lawns (`MAT.GRASS`, `FOREST`, `WORN`) take the colour of the season (street.md §11.5): `#4C7A34` in June,
+ * - lawns (`MAT.GRASS`, `FOREST`, `WORN`) take the colour of the season (street.md §11.5): `#6A8446` in June,
  *   yellowing in a dry August, brown-green from November to April, fresh in May;
  * - the gravel of the garden the city's rules name (`gravel`: a colour and four corners) takes its colour;
  * - flower beds (`MAT.FLOWERBED`) are dug earth outside the season of the bedding plants (late May to the end of

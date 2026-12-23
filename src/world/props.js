@@ -37,7 +37,7 @@
  */
 import { Group, Object3D } from 'three';
 import { PropRenderer, composeMatrix } from './props/renderer.js';
-import { makeUniforms, makeModelMaterial, makeWaterMaterial, makeFaceMaterial } from './props/material.js';
+import { makeUniforms, multisampled, makeModelMaterial, makeWaterMaterial, makeFaceMaterial } from './props/material.js';
 import { createAtlas, cellUv, drawName, drawRoutes } from './props/atlas.js';
 import { MODEL, MODELS } from './props/models.js';
 import { STRIDE, I, TEXT_BASE, HEAD_STRIDE, HEAD, SEAT_STRIDE } from './props/kinds.js';
@@ -503,6 +503,7 @@ export default {
     const env = ctx.env;
     this.U.uPropClock.value = Number.isFinite(env.time) ? env.time : 12;
     this.U.uPropDay.value = Number.isFinite(env.dayOfYear) ? env.dayOfYear : 172;
+    this.U.uPropMsaa.value = multisampled(ctx) ? 1 : 0;
     const cam = ctx.camera.position;
     const G = ctx.world.ground;
     // resolve the heights of up to two tiles a frame, once their ground is in

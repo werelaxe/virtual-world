@@ -317,10 +317,10 @@ function stuccoPost(b) {
 /** Retaining wall 3.0 × 1.0 × 0.5 of dressed granite (TINT), coping slab. */
 function retainBay(b) {
   const L = 3.0;
-  b.mat(COL.granite, 0.8, 0).flags(FLAG.TINT);
+  b.mat(COL.granite, 0.8, 0).flags(FLAG.TINT).part(PART.STONE);
   b.box(0, 0, -0.25, L, 0.92, 0.25, 3);
   b.box(0, 0.92, -0.3, L, 1.0, 0.3, 3);
-  b.flags(0);
+  b.part(0).flags(0);
 }
 
 /** Road guard rail (W-beam) on posts, 4.0 bay, top 0.75. */

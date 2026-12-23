@@ -269,8 +269,15 @@ export const TUNE = {
   lampBounce: [0.024, 0.0178, 0.0115],
   /** Extra light under cloud at night (the cloud is lit by the city): radiance added per unit overcast. */
   nightCloudGlow: [0.012, 0.009, 0.007],
-  /** What a daytime overcast adds to the exposure (a clear day has 1). */
-  overcastExposure: 0.42,
+  /**
+   * Exposure under a daytime overcast (a clear day has 1) when the grey sky overhead is as light as at a sun of 45
+   * degrees (`overcastLuma`). A darker deck, of a low winter sun, is met by a longer exposure, not in full
+   * (`overcastPower` of the ratio), up to `overcastMax`.
+   */
+  overcastExposure: 1.42,
+  overcastLuma: 0.41,
+  overcastPower: 0.75,
+  overcastMax: 1.95,
   /** Sun disc radiance relative to the sunlight colour. */
   sunDisc: 42,
   moonLight: 0.2,
@@ -325,7 +332,9 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
 
   // Exposure: the keys, more under a daytime overcast: a camera (and the eye) opens up on a grey day until the sky
   // over the roofs is nearly white (display 200-225) and wet and dry asphalt keep their greys (docs/style/life.md 9.3).
-  const exposure = k.x + TUNE.overcastExposure * overcast * day;
+  // The deck of a winter noon is a third darker than that of June and still white in photographs, snow under it too.
+  const deck = Math.pow(TUNE.overcastLuma / Math.max(luma(k.oz), 0.02), TUNE.overcastPower);
+  const exposure = k.x + (Math.min(TUNE.overcastExposure * deck, TUNE.overcastMax) - 1) * overcast * day;
   const inv = 1 / k.x; // the keys are display colours: take the key's own exposure out again
 
   /* ---- clear sky ---- */

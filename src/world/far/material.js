@@ -69,7 +69,20 @@ varying vec4 vFar;
 varying vec2 vFarUv;
 varying vec3 vVwWorldPos;
 varying vec3 vVwWorldNormal;
-${GLSL_COMMON}`;
+${GLSL_COMMON}
+// One soft dot of light in a cell of c x c windows (p in windows, px the size of a pixel in windows): its colour and
+// strength. Four cells in ten are dark, most of the others faint; warm but for one in eight.
+vec4 farPoints(vec2 p, vec2 px, float c, float seed) {
+  vec2 q = p / c;
+  vec2 k = floor(q);
+  vec2 h = vwHash22(k * 1.7 + vec2(seed * 0.113 + 3.5, seed * 0.031 + 1.7));
+  vec2 g = vwHash22(k * 2.3 + vec2(seed * 0.071 + 9.1, seed * 0.017 + 4.3));
+  vec2 d = (q - k - (0.25 + 0.5 * h)) * c / px;
+  float a = clamp((g.x - 0.4) / 0.6, 0.0, 1.0);
+  a = (0.1 * step(0.4, g.x) + 0.5 * a * a * a + 1.7 * pow(a, 14.0)) * exp(-min(dot(d, d), 40.0) * 0.8);
+  vec3 col = g.y < 0.6 ? vec3(1.0, 0.66, 0.3) : g.y < 0.87 ? vec3(1.0, 0.8, 0.52) : vec3(0.86, 0.92, 1.0);
+  return vec4(col * a, a);
+}`;
 
 /*
  * Kinds (aFar.x): 0 street wall, 1 courtyard wall, 2 blind wall, 3 roof, 4 gilding, 5 glass curtain wall,
@@ -122,11 +135,12 @@ if (farKind <= 1 || farKind == 5) {
   float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(farV, farN), 0.0, 1.0), 5.0);
   vec3 sky = farSky(R) * (0.55 + fres * 0.9) * (farKind == 5 ? 0.8 : 0.5);
   // Lit windows. Up close every window is lit or not on its own. Once windows shrink under a pixel, averaging
-  // them would read as a floodlit facade (the eye averages after tone mapping, where near windows are points
-  // clipped to white over a dark wall), and picking single windows would flicker. So the pick is made on a
-  // grid of blocks of 2^L x 2^L windows, L chosen so that a block always spans 2.5 px or more, crossfading
-  // between L and L + 1 as with a mipmap: a stable field of lights over dark masses at every distance. Each
-  // building has its own share (some dark, some busy) around uWindowLight.
+  // them would read as a floodlit facade, and lighting whole blocks of them read as white static. What a night
+  // photograph from a tower shows is a field of small separate lights, most of them faint and warm, a few bright,
+  // over dark masses in a faint warm haze. So far away a wall carries points: one at most in a block of 2^L x 2^L
+  // windows, L chosen so that a block always spans some 3 px or more, crossfading between L and L + 1 as with a
+  // mipmap (stable while the camera moves). A point is a soft dot of about 1.5 px; the rest of the light of the
+  // windows is the glow of the wall. Each building has its own share (some dark, some busy) around uWindowLight.
   float bldShare = 0.45 + 1.1 * vwHash12(vec2(farSeed * 0.37 + 1.3, farSeed * 0.011 + 7.1));
   float share = clamp(uWindowLight * bldShare, 0.0, 0.95) * (farKind == 5 ? 0.6 : 0.9);
   float lod = max(log2(max(max(wu, ws), 1e-4)) + 1.3, 0.0);
@@ -134,12 +148,11 @@ if (farKind <= 1 || farKind == 5) {
   float lodT = lod - lod0;
   float c0 = exp2(lod0);
   vec2 k0 = floor(vec2(u, s) / c0);
-  vec2 k1 = floor(vec2(u, s) / (c0 * 2.0));
   float on0 = step(vwHash12(k0 * 1.7 + vec2(farSeed * 0.113 + 3.5 + lod0 * 7.3, lod0 * 3.1)), share);
-  float on1 = step(vwHash12(k1 * 1.7 + vec2(farSeed * 0.113 + 10.8 + lod0 * 7.3, lod0 * 3.1 + 3.1)), share);
-  float far01 = smoothstep(0.0, 2.0, lod);
-  // a lit block of windows seen from afar carries a little less than one lit window (estimate, night shots)
-  float on = mix(on0, on1, lodT) * mix(1.0, 0.6, far01);
+  float far01 = smoothstep(0.3, 1.6, lod);
+  vec2 farPx = vec2(max(wu, 1e-5), max(ws, 1e-5));
+  vec4 pts = mix(farPoints(vec2(u, s), farPx, c0 * 2.0, farSeed + lod0 * 7.3), farPoints(vec2(u, s), farPx, c0 * 4.0, farSeed + lod0 * 7.3 + 7.3), lodT);
+  float haze = share * 0.055 * farRange(s, ws, 0.0, farLv);
   vec2 h = vwHash22(k0 + farSeed * 0.731 + 0.5);
   float tone = fract(h.x * 13.7 + h.y * 3.1);
   vec3 lamp = vec3(1.0, 0.71, 0.36);
@@ -147,10 +160,10 @@ if (farKind <= 1 || farKind == 5) {
   else if (tone > 0.85) lamp = vec3(1.0, 0.6, 0.45);
   else if (tone > 0.75) lamp = vec3(0.8, 0.88, 1.0);
   else if (tone > 0.55) lamp = vec3(1.0, 0.89, 0.72);
-  lamp = mix(lamp, vec3(0.93, 0.76, 0.5), far01);
   vec3 room = vec3(0.025, 0.024, 0.022);
   farCol = mix(wall, room, win);
-  farEmis = win * (sky + on * lamp * 2.0);
+  float farLit = grid ? step(1e-4, share) * smoothstep(0.0, 0.12, share) * farRange(s, ws, 0.0, farLv) : 0.0;
+  farEmis = win * sky + mix(win * on0 * lamp * 2.0, pts.rgb * farLit * (0.45 + share) + vec3(1.0, 0.62, 0.3) * haze, far01);
   farRough = mix(0.9, 0.12, win);
   if (farKind == 1) farCol *= 0.93; // courtyards: plainer, in the shade of the yard
 } else if (farKind == 2) {

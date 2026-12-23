@@ -10,6 +10,9 @@
  * and only when the sky has visibly changed.
  *
  * Diffuse light is *not* taken from this map (see patches.js): the hemisphere lights do that.
+ *
+ * At night the sky has nothing to show, but the street has: a band of lamp-lit fronts, lamps and windows stands round
+ * the horizon (`STREET_GLOW`). Without it a black car under the lamps was a hole in the picture.
  */
 import {
   BackSide,
@@ -29,6 +32,8 @@ import { defineSkyChunks } from './dome.js';
 
 const SIZE = 32;
 const LEVELS = 5; // 32, 16, 8, 4, 2
+/** What the lit street sends back at eye level at night, linear, scene units [E]. */
+const STREET_GLOW = [0.13, 0.098, 0.062];
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -47,6 +52,7 @@ uniform vec3 uGlow;
 uniform vec4 uShape;
 uniform vec3 uSunDir;
 uniform vec3 uGround;
+uniform vec3 uStreet;
 uniform float uBlur; // 0 sharp .. 1 the whole sphere averaged
 uniform float uDesat; // how grey the ambient light is (atmosphere.js), applied to the rough levels
 #include <vw_sky>
@@ -61,7 +67,15 @@ void main() {
 	float g = uDesat * smoothstep( 0.15, 0.6, uBlur );
 	sky = mix( sky, vec3( dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), g );
 	float t = smoothstep( -w, w, d.y );
-	gl_FragColor = vec4( mix( uGround, sky, t ), 1.0 );
+	vec3 c = mix( uGround, sky, t );
+	if ( uStreet.r > 0.0 ) {
+		// fronts up to some 25 degrees, brighter and darker houses along them where the mirror is sharp enough
+		float band = smoothstep( - 0.12 - 0.5 * w, 0.02 + 0.2 * w, d.y ) * ( 1.0 - smoothstep( 0.22 - 0.1 * w, 0.5 + 0.4 * w, d.y ) );
+		float az = dot( normalize( d.xz + vec2( 1e-5 ) ), vec2( 0.8, 0.6 ) );
+		float houses = 0.55 + 0.45 * sin( az * 9.0 + 1.3 ) * sin( az * 23.0 + d.x * 4.0 );
+		c += uStreet * band * mix( houses, 0.5, clamp( uBlur * 2.0, 0.0, 1.0 ) ) * ( 1.0 - 0.35 * uBlur );
+	}
+	gl_FragColor = vec4( c, 1.0 );
 }
 `;
 
@@ -91,6 +105,7 @@ export function createSkyEnvironment(renderer) {
     uShape: { value: new Vector4(3, 5, 1.5, 0) },
     uSunDir: { value: new Vector3(0, 1, 0) },
     uGround: v3(),
+    uStreet: v3(),
     uBlur: { value: 0 },
     uDesat: { value: 0.8 },
   };
@@ -109,8 +124,8 @@ export function createSkyEnvironment(renderer) {
   box.frustumCulled = false;
   const camera = new CubeCamera(0.1, 10, target);
 
-  const last = new Float32Array(21).fill(-1);
-  const now = new Float32Array(21);
+  const last = new Float32Array(22).fill(-1);
+  const now = new Float32Array(22);
   let drawn = false;
 
   function pack(a, env) {
@@ -125,6 +140,7 @@ export function createSkyEnvironment(renderer) {
     now[18] = env.sunDir.z;
     now[19] = a.shape[2];
     now[20] = a.ambientDesat;
+    now[21] = (env.lampsOn || 0) * (Number.isFinite(env.lampAdapt) ? env.lampAdapt : 1);
   }
 
   return {
@@ -136,7 +152,7 @@ export function createSkyEnvironment(renderer) {
       pack(a, env);
       let diff = 0;
       for (let i = 0; i < 17; i++) diff = Math.max(diff, Math.abs(now[i] - last[i]) / (0.02 + Math.abs(now[i]) * 0.04));
-      diff = Math.max(diff, Math.abs(now[17] - last[17]) * 20, Math.abs(now[18] - last[18]) * 20, Math.abs(now[20] - last[20]) * 20);
+      diff = Math.max(diff, Math.abs(now[17] - last[17]) * 20, Math.abs(now[18] - last[18]) * 20, Math.abs(now[20] - last[20]) * 20, Math.abs(now[21] - last[21]) * 20);
       if (drawn && diff < 1) return false;
       last.set(now);
       drawn = true;
@@ -150,6 +166,7 @@ export function createSkyEnvironment(renderer) {
       uniforms.uDesat.value = a.ambientDesat;
       // What a mirror facing down would show: the street, lit by the sun and the sky.
       uniforms.uGround.value.fromArray(a.ambientGround);
+      uniforms.uStreet.value.fromArray(STREET_GLOW).multiplyScalar(now[21]);
 
       const prevTarget = renderer.getRenderTarget();
       const prevTone = renderer.toneMapping;

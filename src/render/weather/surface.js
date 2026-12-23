@@ -46,6 +46,15 @@ varying vec3 vVwWorldNormal;
 #include <vw_weather_cover>
 #include <vw_weather_kerb>
 float wxPud = 0.0;
+// What the mirror of the wet ground shows of a house by day: q where the ray meets it (world plane), y how high.
+// Each front some 15 m long has its own plaster, dark windows and a pale band between the storeys; sharp 0..1.
+vec3 wxFront(vec2 q, float y, float sharp) {
+  float h = vwHash12(floor(q / 15.0) + 5.0);
+  vec3 c = h < 0.3 ? vec3(1.12, 0.98, 0.72) : h < 0.5 ? vec3(1.0, 0.84, 0.72) : h < 0.68 ? vec3(0.86, 0.96, 0.9) : h < 0.85 ? vec3(1.08, 1.05, 0.98) : vec3(0.72, 0.7, 0.68);
+  float wx = abs(fract(dot(q, vec2(0.7071)) / 2.1) - 0.5);
+  float win = (1.0 - smoothstep(0.17, 0.27, wx)) * mix(0.62, 1.0 - smoothstep(0.24, 0.34, abs(fract(y / 3.4) - 0.5)), sharp);
+  return c * (1.0 - (0.35 + 0.3 * sharp) * win) * (1.0 + 0.12 * sharp);
+}
 
 // Footprints of one grid (trodden snow): p planar metres in the grid's own frame, cell its size, dens the share of
 // cells with a print, way the unit direction of walking in that frame, spread the scatter of the turn. Returns x how
@@ -166,29 +175,53 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
                    * (1.0 - smoothstep(0.022, 0.05, wxKb)) * (1.0 - wxRidge);
     float wxLaneSharp = wxLaneOn * (1.0 - smoothstep(0.15, 0.5, wxLw));
     float wxT = mix(0.38, wxTr, wxLaneSharp);
-    // the slush between the tracks: long brown ridges along the lane, broken now and then; elsewhere (a square, the
-    // middle of a junction, anything off the kerb map, every mid tile) clots on black. Either way half the roadway
-    // is slush on average, so no line shows where the map or the near tiles end.
+    // Slush is lumpy and has an edge. One field of lumps (0.6 m, 0.17 m and 4 cm across, each only while it is
+    // larger than a pixel) is cut at the share of slush wanted at the place: sharp clots and ridges near by, their
+    // mean far off. Between the tracks the share follows long streaks along the lane, broken now and then; elsewhere
+    // (a square, the middle of a junction, anything off the kerb map, every mid tile) it wanders. Either way some four
+    // tenths of the roadway are slush, so no line shows where the map or the near tiles end.
     float wxStk = vwNoise3(vec3(wxU * 1.7, wxPl * 0.05));
-    float wxClot = vwNoise2(wxPl * 0.6 + 11.0) * 0.6 + wxN2 * 0.4;
-    float wxSlLane = (1.0 - wxTr) * smoothstep(0.14, 0.38, wxStk * 0.75 + wxN2 * 0.25);
-    // (clots smaller than a pixel far off would only sparkle: there they are their mean)
-    float wxSlClot = mix(smoothstep(0.42, 0.58, wxClot), 0.5, smoothstep(0.3, 1.2, wxFoot));
-    float wxSl = mix(wxSlClot, wxSlLane, wxLaneSharp);
-    wxSl = max(wxSl, wxRidge * smoothstep(0.25, 0.45, wxStk * 0.6 + wxN2 * 0.4));
+    float wxMedK = 1.0 - smoothstep(0.05, 0.16, wxFoot);
+    float wxFinK = 1.0 - smoothstep(0.012, 0.035, wxFoot);
+    float wxL1 = vwNoise2(wxPl * 1.7 + 11.0);
+    float wxL2 = 0.5;
+    float wxL3 = 0.5;
+    vec2 wxLg = vec2(0.0);   // gradient of the lumps, planar, height units per metre
+    if (wxMedK > 0.0) {
+      vec2 wxQ2 = wxPl * 6.1 + 3.0;
+      float wxA = vwNoise2(wxQ2);
+      wxL2 = mix(0.5, wxA, wxMedK);
+      wxLg = vec2(vwNoise2(wxQ2 + vec2(0.2, 0.0)) - wxA, vwNoise2(wxQ2 + vec2(0.0, 0.2)) - wxA) * (30.5 * wxMedK);
+    }
+    if (wxFinK > 0.0) wxL3 = mix(0.5, vwNoise2(wxPl * 24.0 + 17.0), wxFinK);
+    float wxLm = wxL1 * 0.5 + wxL2 * 0.32 + wxL3 * 0.18;
+    float wxShLane = mix(0.28 + 0.4 * smoothstep(0.2, 0.7, wxStk), 0.27, wxTr);
+    float wxShClot = 0.47 + 0.3 * (vwNoise2(wxPl * 0.21 + 11.0) - 0.5);
+    float wxSh = mix(wxShClot, wxShLane, wxLaneSharp);
+    wxSh = max(wxSh, wxRidge * (0.42 + 0.3 * wxStk));
     // the gutter: slush pushed off the lanes
     float wxGut = wxK * (1.0 - smoothstep(1.4, 2.1, wxDr + (wxN2 - 0.5) * 0.3));
-    wxSl = max(wxSl, wxGut * smoothstep(0.15, 0.4, wxN2 * 0.5 + wxClot * 0.5));
+    wxSh = max(wxSh, wxGut * 0.6);
+    float wxCut = 0.025 + 0.22 * smoothstep(0.05, 0.5, wxFoot);
+    float wxTk = wxSh - wxLm;
+    float wxSl = smoothstep(-wxCut, wxCut, wxTk);
     // heaps along the kerb (street.md 9.10: grey, 0.5-1.2 m high), 0.9-1.5 m wide on the roadway, broken by gaps
-    // where cars park and people cross
+    // where cars park and people cross; shovelled there in clods, so the foot is a ragged line
     float wxHw = 1.0 + 0.4 * vwNoise2(wxPl * 0.15 + 9.0) + (wxN2 - 0.5) * 0.2;
     float wxGap = smoothstep(0.66, 0.72, vwNoise2(wxPl * 0.06 + 57.0));
-    float wxHeap = wxK * (1.0 - smoothstep(wxHw - 0.12 - wxKfw.x, wxHw + 0.12 + wxKfw.x, wxDr)) * (1.0 - wxGap);
-    vec3 wxBlack = vec3(0.022, 0.024, 0.027);
-    vec3 wxSlushC = vec3(0.2, 0.17, 0.135) * (0.75 + 0.3 * wxStk + 0.3 * wxN2);
+    float wxHe = wxDr + (wxL1 - 0.5) * 0.5 + (wxL2 - 0.5) * 0.3 - wxHw;
+    float wxHeap = wxK * (1.0 - smoothstep(-0.03 - wxKfw.x, 0.03 + wxKfw.x, wxHe)) * (1.0 - wxGap);
+    // Between the clots the asphalt is black and wet, a film of melt water on it here, only damp there, its grain
+    // showing near by; the slush is grey-brown, thin and soaked at its edges, paler where it lies thick.
+    float wxWet = smoothstep(0.35, 0.68, vwNoise2(wxPl * 0.8 + 71.0) * 0.7 + wxN1 * 0.3);
+    vec3 wxBlack = vec3(0.033, 0.0315, 0.0295) * (1.25 - 0.45 * wxWet) * (0.7 + 0.6 * wxL3);
+    float wxThick = smoothstep(0.0, 0.2, wxTk);
+    vec3 wxSlushC = mix(vec3(0.081, 0.074, 0.065), vec3(0.262, 0.244, 0.218), wxThick) * (0.62 + 0.35 * wxL2 + 0.4 * wxL3);
     // the heap: grey snow, lighter on its crest by the kerb, crusted with the dirt of the road towards its foot
     float wxHf = smoothstep(0.25, 1.0, wxDr / max(wxHw, 0.3));
     vec3 wxHeapC = mix(vec3(0.62, 0.62, 0.62), vec3(0.26, 0.235, 0.2), clamp(smoothstep(0.45, 0.85, wxN1 * 0.5 + wxN2 * 0.5) * 0.35 + smoothstep(0.55, 1.0, wxHf) * 0.75, 0.0, 1.0));
+    wxHeapC *= 0.72 + 0.32 * wxL2 + 0.24 * wxL3;
+    wxHeapC = mix(wxHeapC, vec3(0.1, 0.088, 0.074), smoothstep(0.66, 0.78, wxL3) * wxFinK * (0.25 + 0.5 * wxHf));
     // Its relief (0.5-1.2 m high): a bank across the kerb, the crest a few decimetres out on the roadway, the foot
     // here at the edge of the heap and 0.7 m in on the pavement (the white rim there is its inner flank). The
     // slope of that profile tilts the normal across the kerb, so the low sun lights one flank and leaves the other
@@ -204,16 +237,21 @@ if (gndRough >= 0.0 && uWxState.z > 0.003 && vVwWorldNormal.y > 0.7) {
     float wxHH = 0.55 + 0.45 * vwNoise2(wxPl * 0.13 + 23.0);
     float wxHr = wxHeap * (1.0 - smoothstep(0.2, 0.6, wxKfw.x));
     wxHeapC *= mix(1.0, 0.72 + 0.36 * wxHs * wxHs * wxHs, wxHr);
-    vec3 wxCol = mix(mix(wxBlack, wxSlushC, wxSl), wxHeapC, wxHeap);
+    vec3 wxCol = mix(wxBlack, wxSlushC, wxSl);
+    // the shadow at the foot of the heap
+    wxCol *= 1.0 - 0.45 * wxK * (1.0 - wxGap) * (1.0 - smoothstep(0.0, 0.2 + wxKfw.x, max(wxHe, 0.0)));
+    wxCol = mix(wxCol, wxHeapC, wxHeap);
     // fresh snow: the whole roadway white at night (uWxSnow.x near 1); by day under traffic (about 0.7) the wheel
     // tracks are black slush and only the strips between them stay white; below 0.3 white is left in patches
     float wxNew = smoothstep(0.0, 0.2, uWxSnow.x * 1.5 - 0.35 - wxT * 0.75 - wxN2 * 0.2);
     wxCol = mix(wxCol, vec3(0.78, 0.81, 0.86) * (0.94 + 0.08 * wxN2), wxNew);
-    float wxSoft = max(max(wxSl, wxHeap), wxNew);
     diffuseColor.rgb = mix(diffuseColor.rgb, wxCol, wxCov);
-    gndRough = mix(gndRough, mix(0.2, 0.8, wxSoft), wxCov);
-    gndSky = mix(gndSky, 0.6 * (1.0 - wxSoft), wxCov);
+    float wxDry = max(max(wxSl * (0.55 + 0.45 * wxThick), wxHeap), wxNew);
+    gndRough = mix(gndRough, mix(0.4 - 0.26 * wxWet, 0.8, wxDry), wxCov);
+    gndSky = mix(gndSky, (0.5 + 0.11 * wxWet) * (1.0 - wxDry), wxCov);
     gndTilt *= 1.0 - wxCov;
+    // the clods catch the light on one side (a height falls away where its gradient points: planar y is -z)
+    gndTilt += vec2(-wxLg.x, wxLg.y) * (wxCov * (1.0 - 0.7 * wxNew) * (0.028 * wxSl * (1.0 - wxHeap) + 0.075 * wxHeap));
     gndTilt += wxHg * (3.0 * wxHH * wxHx * wxHs / wxHa) * (wxHr * wxCov);
     wxRoadSnow = wxCov;
   } else if (wxKind == 1.0 && wxYard) {
@@ -400,7 +438,7 @@ if (gndRough >= 0.0 && uWetness > 0.002) {
 `;
 
 const GROUND_LIGHTS = /* glsl */ `
-if (gndRough >= 0.0 && uWetness > 0.01 && vVwWorldNormal.y > 0.7) {
+if (gndRough >= 0.0 && (uWetness > 0.01 || wxRoadSnow > 0.01) && vVwWorldNormal.y > 0.7) {
   float wxG = (1.0 - gndRough) * (1.0 - gndRough);
   if (wxG > 0.1) {
     vec3 wxV = normalize(cameraPosition - vVwWorldPos);
@@ -419,10 +457,11 @@ if (gndRough >= 0.0 && uWetness > 0.01 && vVwWorldNormal.y > 0.7) {
         // grazes a cornice or a corner half sees it), so that the mirror image has no hard outline
         float wxHit = -1.0;
         float wxSeen = 0.0;
+        float wxBlur = 0.55 * smoothstep(0.05, 0.3, gndRough);   // the rougher the ground, the softer the outline
         float wxT = 1.5;
         for (int i = 0; i < 6; i++) {
           float wxH = wxCoverHeight(wxCoverSample(vVwWorldPos.xz + wxDir * wxT));
-          float wxIn = smoothstep(-0.6, 1.4 + 0.08 * wxT, wxH - vVwWorldPos.y - max(wxSlope * wxT + 0.6, 2.5));
+          float wxIn = smoothstep(-0.6 - 0.5 * wxBlur * wxT, 1.4 + (0.08 + wxBlur) * wxT, wxH - vVwWorldPos.y - max(wxSlope * wxT + 0.6, 2.5));
           if (wxHit < 0.0 && wxIn > 0.5) wxHit = wxT;
           wxSeen = max(wxSeen, wxIn * (1.0 - smoothstep(30.0, 37.0, wxT)));
           wxT *= 1.9;
@@ -442,7 +481,7 @@ if (gndRough >= 0.0 && uWetness > 0.01 && vVwWorldNormal.y > 0.7) {
           float wxSharp = smoothstep(0.4, 0.85, wxG);
           float wxGlow = mix(uWxLight.y * 0.22, wxLit * wxWin, wxSharp);
           vec3 wxTone = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.85, 0.6), vwHash13(wxI + 3.0));
-          vec3 wxRefl = uWxWall + wxTone * (wxGlow * 0.9);
+          vec3 wxRefl = uWxWall * wxFront(wxQ, wxY, wxSharp) + wxTone * (wxGlow * 0.9);
           float wxOcc = wxOk * uWxLight.z * wxSeen * mix(0.55, 1.0, wxSharp);
           reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, wxRefl * (wxF * wxG * (0.35 + 0.65 * gndSky)), wxOcc);
         }

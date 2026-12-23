@@ -542,7 +542,9 @@ Mix sodium and LED street by street, not lamp by lamp. Switch on and off when th
 life.md §9.2); bridges and landmarks stay floodlit [E]. Of every 40 lamps one is dead and one flickers [E].
 A road luminaire throws most of its light 40–55° off the vertical, along the street: the ground half way between two
 posts gets about a fifth to a third of what the pool under a post gets, and reads about half as light (life.md §10.3)
-[E, photographs].
+[E, photographs]. The hex of the sodium light above is the colour of the lamp and of its glow. On asphalt, stone and
+plaster the same light measures about R : G : B = 5.5 : 2.9 : 1 in photographs: a dull orange-brown road, not an orange
+sheet (`LIGHT_SURFACE_RGB` in `src/world/lamps/catalog.js`) [E, photographs].
 
 ### 6.5 Trolleybus and tram overhead
 
@@ -889,7 +891,7 @@ parked against every wall, and in 15 % a tiny fenced lawn with one or two poplar
 | state | effect on the ground |
 |---|---|
 | rain / after rain | puddles in pavement hollows and along the kerb gutter; reflections of lamps and signs; drainpipes run |
-| snow (December–March, unreliable) | roadway black and wet between brown slush ridges; pavements trodden grey-white with a sanded brown track down the middle; grey heaps 0.5–1.2 high along the kerb between the parked cars; clean white only in gardens and on roofs, parapets, railings and statues |
+| snow (December–March, unreliable) | roadway black and wet, its grain showing, between brown slush ridges and clots with a sharp ragged edge, dark and soaked at the rim, paler where they lie thick; pavements trodden grey-white with a sanded brown track down the middle; grey heaps 0.5–1.2 high along the kerb between the parked cars; clean white only in gardens and on roofs, parapets, railings and statues |
 | ice | cones under drainpipes, icicles on cornices (taped-off pavements, §5.4), the canals frozen white with dark thaw holes under the bridges |
 | leaf fall (late September–October) | yellow linden and maple leaves banked in the gutters and against railings in and near gardens |
 
@@ -1199,7 +1201,7 @@ defaults for each.
 
 | item | value | source |
 |---|---|---|
-| lawn | mown 0.05–0.08, `#4C7A34` in June, yellowing `#7F8A45` in a dry August, brown-green `#6B6A45` November–April; edged with granite 0.08 or with a `G2` fence 0.3–0.5 [S:R961]; walking on it is not done in the old gardens (signs `ПО ГАЗОНАМ НЕ ХОДИТЬ`) | [E][V:P12] |
+| lawn | mown 0.05–0.08, `#6A8446` in June (the colour of the material; in photographs a sunlit lawn reads about 1.5 times as light as the asphalt beside it and dull rather than green, R : G : B about 0.7 : 1 : 0.35 of the light), yellowing `#7F8A45` in a dry August, brown-green `#6B6A45` November–April; edged with granite 0.08 or with a `G2` fence 0.3–0.5 [S:R961]; walking on it is not done in the old gardens (signs `ПО ГАЗОНАМ НЕ ХОДИТЬ`) | [E][V:P12] |
 | hedge | clipped cotoneaster, hawthorn or privet, a box section 0.5–1.2 high × 0.6–0.9 wide, bright green `#5E8F3A`; in parade beds a low hedge 0.4–0.5 clipped in scallops or key patterns around the flowers [V:P9] | |
 | lilac hedge | unclipped, 2.5–3.5 high (Field of Mars, Kazan Cathedral) [V:P12] | |
 | trellis | green wall 3 m (Summer Garden) | [E] |
@@ -1248,7 +1250,7 @@ Night: nothing is self-lit except lamps, lit signs, windows, type B plates and s
 | sign red / blue / yellow | `#C8201E` / `#0B4EA2` / `#F5C400` | crossing-sign frame | `#C8E000` |
 | galvanised steel | `#8E9296` | graphite street furniture | `#4A4D52` |
 | bench white | `#ECEAE2` | bin black | `#1E1E1E` |
-| lawn, June | `#4C7A34` | clipped hedge | `#5E8F3A` |
+| lawn, June | `#6A8446` | clipped hedge | `#5E8F3A` |
 | marigold | `#F06A1C` | petunia magenta | `#B81E7A` |
 
 ---

@@ -83,7 +83,7 @@ describe('species', () => {
   });
 
   it('lawns, leaves and beds through the year', () => {
-    expect(lawnColor(172)).toEqual([0x4c, 0x7a, 0x34]);
+    expect(lawnColor(172)).toEqual([0x6a, 0x84, 0x46]);
     expect(lawnColor(20)).toEqual([0x6b, 0x6a, 0x45]);
     expect(leafLitter(172)).toBe(0);
     expect(leafLitter(290)).toBeGreaterThan(0.9);

@@ -47,6 +47,7 @@ export const PART = Object.freeze({
   PO2: 18, // the diamond relief of a PO-2 concrete fence panel
   RIBS: 19, // the ribs of a profiled sheet
   PLANKS: 20, // vertical planks with gaps
+  STONE: 21, // dressed granite blocks (courses along the instance's x), weathered
 });
 
 /** sRGB bytes of a colour given as '#rrggbb', 0xrrggbb or [r, g, b] (bytes). */
