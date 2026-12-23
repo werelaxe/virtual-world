@@ -1,0 +1,23 @@
+{
+  "name": "peter-seated",
+  "title": "Памятник Петру I в Петропавловской крепости (М. М. Шемякин, 1991)",
+  "source": "Clay in code, made for this project: scripts/monuments/peter-shemyakin.js. scripts/monuments/cast.sh peter-shemyakin <this file> 5",
+  "height": 1.89,
+  "floor": 0.4,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "fine": ["left-eye", "right-eye", "lips"],
+  "regions": [
+    {"name": "left-eye", "box": [0.0160, 1.7745, -0.0438, 0.0668, 1.8046, 0.0093], "tris": {"near": 1500, "lite": 700, "mid": 60}},
+    {"name": "right-eye", "box": [-0.0560, 1.7745, -0.0559, -0.0052, 1.8046, -0.0028], "tris": {"near": 1500, "lite": 700, "mid": 60}},
+    {"name": "lips", "box": [-0.0320, 1.7080, -0.0450, 0.0390, 1.7460, 0.0148], "tris": {"near": 1700, "lite": 700, "mid": 60}},
+    {"name": "face", "box": [-0.0722, 1.6676, -0.0892, 0.0827, 1.8383, 0.0376], "tris": {"near": 4600, "lite": 1800, "mid": 260}},
+    {"name": "head", "box": [-0.1022, 1.6599, -0.2571, 0.1382, 1.9540, 0.0446], "tris": {"near": 7500, "lite": 3200, "mid": 480, "far": 60}},
+    {"name": "linen", "box": [-0.0900, 1.2300, 0.0000, 0.1700, 1.6700, 0.1500], "tris": {"near": 10500, "lite": 4200, "mid": 700, "far": 36}},
+    {"name": "right-cuff", "box": [-0.5100, 0.8600, -0.0300, -0.2700, 1.1200, 0.3000], "tris": {"near": 4200, "lite": 1700, "mid": 330, "far": 40}},
+    {"name": "left-cuff", "box": [0.3200, 0.8600, -0.0300, 0.5700, 1.1300, 0.3400], "tris": {"near": 4200, "lite": 1700, "mid": 330, "far": 40}},
+    {"name": "shoes", "box": [-0.2700, -0.0100, 0.2600, 0.3000, 0.2000, 0.8400], "tris": {"near": 5000, "lite": 2000, "mid": 420, "far": 40}}
+  ],
+  "levels": {"near": 57000, "lite": 24500, "mid": 4800, "far": 460}
+}

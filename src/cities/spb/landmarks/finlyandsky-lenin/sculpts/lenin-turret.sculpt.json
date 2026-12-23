@@ -1,0 +1,22 @@
+{
+  "name": "lenin-turret",
+  "title": "Памятник В. И. Ленину у Финляндского вокзала (С. А. Евсеев, 1926)",
+  "source": "Clay in code, made for this project: scripts/monuments/lenin.js. scripts/monuments/cast.sh lenin <this file> 4.6",
+  "height": 1.82,
+  "floor": 0.4,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "fine": ["left-eye", "right-eye", "lips"],
+  "regions": [
+    {"name": "left-eye", "box": [-0.0185, 1.6514, 0.09, 0.0491, 1.6863, 0.1594], "tris": {"near": 1400, "lite": 700, "mid": 90}},
+    {"name": "right-eye", "box": [-0.0927, 1.6514, 0.06, -0.0251, 1.6863, 0.1294], "tris": {"near": 1400, "lite": 700, "mid": 90}},
+    {"name": "lips", "box": [-0.0675, 1.5686, 0.0827, 0.0152, 1.6035, 0.1582], "tris": {"near": 1600, "lite": 700, "mid": 90}},
+    {"name": "face", "box": [-0.1191, 1.5134, 0.0185, 0.078, 1.7271, 0.1946], "tris": {"near": 4200, "lite": 1700, "mid": 300}},
+    {"name": "head", "box": [-0.1523, 1.5045, -0.1722, 0.1821, 1.8573, 0.2098], "tris": {"near": 7500, "lite": 3200, "mid": 560, "far": 60}},
+    {"name": "right-hand", "box": [-0.66, 1.42, 0.62, -0.38, 1.86, 0.96], "tris": {"near": 4200, "lite": 1800, "mid": 420, "far": 56}},
+    {"name": "fist", "box": [0.2, 1.17, 0.0, 0.46, 1.38, 0.2], "tris": {"near": 4200, "lite": 1700, "mid": 300}},
+    {"name": "waistcoat", "box": [-0.12, 0.95, 0.06, 0.2, 1.5, 0.22], "tris": {"near": 5200, "lite": 2000, "mid": 360}}
+  ],
+  "levels": {"near": 56000, "lite": 24000, "mid": 5600, "far": 460}
+}

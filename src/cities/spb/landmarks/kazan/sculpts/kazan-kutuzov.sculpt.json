@@ -1,0 +1,22 @@
+{
+  "name": "kazan-kutuzov",
+  "title": "Памятник М. И. Кутузову (Б. И. Орловский, 1837)",
+  "source": "Clay in code, made for this project: scripts/monuments/kutuzov.js. scripts/monuments/cast.sh kutuzov <this file> 4.7",
+  "height": 1.8,
+  "floor": 0.5,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "fine": ["left-eye", "right-eye", "lips"],
+  "regions": [
+    {"name": "left-eye", "box": [0.0222, 1.6655, 0.0466, 0.0813, 1.6947, 0.1071], "tris": {"near": 1300, "lite": 650, "mid": 24}},
+    {"name": "right-eye", "box": [-0.0324, 1.6666, 0.0781, 0.0267, 1.6958, 0.1386], "tris": {"near": 1300, "lite": 650, "mid": 24}},
+    {"name": "lips", "box": [-0.0029, 1.5946, 0.0755, 0.0679, 1.624, 0.1427], "tris": {"near": 1000, "lite": 550, "mid": 24}},
+    {"name": "face", "box": [-0.0579, 1.5473, 0.0163, 0.1077, 1.7313, 0.1734], "tris": {"near": 3400, "lite": 1500, "mid": 78}},
+    {"name": "head", "box": [-0.1641, 1.5307, -0.1418, 0.1306, 1.8269, 0.1841], "tris": {"near": 9500, "lite": 4000, "mid": 174, "far": 60}},
+    {"name": "orders", "box": [-0.32, 1.38, 0.02, 0.1, 1.535, 0.24], "tris": {"near": 3600, "lite": 1200, "mid": 50}},
+    {"name": "baton", "box": [0.36, 1.4, 0.4, 0.62, 1.66, 0.86], "tris": {"near": 3200, "lite": 1300, "mid": 62, "far": 30}},
+    {"name": "sword", "box": [-0.45, 0.02, -0.08, -0.255, 0.96, 0.33], "tris": {"near": 3200, "lite": 1300, "mid": 73, "far": 24}}
+  ],
+  "levels": {"near": 52000, "lite": 22000, "mid": 1400, "far": 420}
+}

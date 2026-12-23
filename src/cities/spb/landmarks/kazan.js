@@ -24,7 +24,7 @@
  * generals (`kazan-colonnade-west.js`, `kazan-colonnade-east.js`), so that each loads its near level by its own
  * distance. This model replaces the OSM relation, colonnade included.
  */
-import { KAZAN_AT, KAZAN_FACING, buildBody, collideBody } from './kazan/parts.js';
+import { KAZAN_AT, KAZAN_FACING, bodySculpts, buildBody, collideBody } from './kazan/parts.js';
 
 export const meta = {
   id: 'kazan',
@@ -39,6 +39,9 @@ export const meta = {
   flood: { color: '#FFE2B8', strength: 0.8 },
   studio: { detail: [-16, 9, 44, 30, 20, 8] },
 };
+
+/** Saint Vladimir in the east niche. */
+export const sculpts = bodySculpts;
 
 export function build(k, env) {
   return buildBody(k, env);

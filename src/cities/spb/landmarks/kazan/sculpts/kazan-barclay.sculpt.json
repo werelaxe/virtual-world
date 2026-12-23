@@ -1,0 +1,21 @@
+{
+  "name": "kazan-barclay",
+  "title": "Памятник М. Б. Барклаю де Толли (Б. И. Орловский, 1837)",
+  "source": "Clay in code, made for this project: scripts/monuments/barclay.js. scripts/monuments/cast.sh barclay <this file> 4.7",
+  "height": 1.8,
+  "floor": 0.5,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "fine": ["left-eye", "right-eye", "lips"],
+  "regions": [
+    {"name": "left-eye", "box": [-0.043, 1.6516, 0.0887, 0.0198, 1.6831, 0.152], "tris": {"near": 1300, "lite": 650, "mid": 24}},
+    {"name": "right-eye", "box": [-0.1068, 1.6504, 0.0629, -0.044, 1.6819, 0.1262], "tris": {"near": 1300, "lite": 650, "mid": 24}},
+    {"name": "lips", "box": [-0.0855, 1.5687, 0.0858, -0.0087, 1.6004, 0.1548], "tris": {"near": 1000, "lite": 550, "mid": 24}},
+    {"name": "face", "box": [-0.1339, 1.5133, 0.028, 0.0498, 1.7225, 0.1844], "tris": {"near": 3400, "lite": 1500, "mid": 78}},
+    {"name": "head", "box": [-0.1648, 1.5043, -0.1487, 0.1463, 1.8334, 0.1942], "tris": {"near": 8500, "lite": 3600, "mid": 162, "far": 60}},
+    {"name": "orders", "box": [-0.05, 1.15, 0.05, 0.33, 1.53, 0.22], "tris": {"near": 5200, "lite": 1800, "mid": 67}},
+    {"name": "baton", "box": [0.22, 0.82, 0.04, 0.63, 1.0, 0.32], "tris": {"near": 3200, "lite": 1300, "mid": 62, "far": 30}}
+  ],
+  "levels": {"near": 52000, "lite": 22000, "mid": 1400, "far": 420}
+}

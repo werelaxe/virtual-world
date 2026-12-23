@@ -6,6 +6,10 @@
  */
 import { onArc, arcPts, bandPoly, kitOrder, pedestal, frieze, nicheFront, DEG } from '../../../../world/landmark/ext/nevsky/common.js';
 import { statue, baton } from '../../../../world/landmark/ext/monuments/figures.js';
+import { drawSculpt, sculptFiles } from '../../../../world/landmark/sculpt.js';
+import { rng } from '../../../../core/rng.js';
+import kutuzovFar from './sculpts/kazan-kutuzov.far.js';
+import barclayFar from './sculpts/kazan-barclay.far.js';
 
 /* --------------------------------------------------------------------------------------- constants */
 export const C = [0, 72.5]; // centre of the colonnade circles
@@ -49,10 +53,9 @@ export function materials(k) {
     rib: k.mat(k.KIND.roof, '#6E9D88'),
     bronze: k.mat(k.KIND.bronze, '#3B3A33'),
     statue: k.mat(k.KIND.bronze, '#44412F'),
+    saint: k.mat(k.KIND.bronze, '#6E6F6C'), // the four in the niches: grey and dull on the photographs, and always in the shade of the columns
     // the generals: dark green-brown patina, greener in the folds (not black)
     general: k.mat(k.KIND.patina, '#433F33'),
-    // the generals' pedestals: polished dark red granite [S: photos]
-    genGranite: k.mat(k.KIND.polished, '#6C4741'),
     doors: k.mat(k.KIND.bronze, '#4A4536', { pattern: k.PATTERN.coffers, param: 9 }),
     gold: M.gold,
     letters: k.mat(k.KIND.gold, '#C9A23A'),
@@ -140,7 +143,7 @@ export function wingTop(g, k, Q, side) {
  * The pier between the portico and a wing: a solid block filling the band from the side of the portico to just
  * before the first line of columns, with a niche and a bronze saint facing the garden.
  */
-export function wingPylon(g, k, Q, side, saint) {
+export function wingPylon(g, k, Q, side, saint, env) {
   const p0 = B0, p1 = A0 - 3.2;
   const [ga, gb] = side < 0 ? [wingAngle(side, p0), wingAngle(side, p1)] : [wingAngle(side, p1), wingAngle(side, p0)];
   const n = g.seg(6, 3, 2);
@@ -157,13 +160,34 @@ export function wingPylon(g, k, Q, side, saint) {
   const deg = Math.atan2(C[0] - x, C[1] - z) / DEG;
   g.push().at(x, FLOOR, z).rotY(deg);
   g.mat(Q.stone);
-  const foot = nicheFront(g, k, { sw: 3.2, sh: COL_H, proj: 0.9, nw: 2.1, nh: 6.0, ny: 2.0, depth: 1.0 });
+  const N = { nw: 2.5, nh: 5.3, ny: 2.0, proj: 0.95, depth: 0.93 }, foot = nicheFront(g, k, { sw: 3.24, sh: COL_H, ...N });
+  if (g.near) rosettes(g, { r: N.nw / 2, depth: N.depth, y: N.ny + N.nh - N.nw / 2, z: N.proj });
   // the bronze saint, ≈ 4 m
-  g.mat(Q.statue).flood(1.2);
+  g.mat(Q.saint).flood(0.7);
   g.push().at(foot[0], foot[1], foot[2]);
-  g.withLod(g.near ? 'near' : 'mid', () => g.figure({ h: 3.9, ...saint }));
+  // Vladimir is clay (scripts/monuments/saint-vladimir.js: 1.8 units a man, his plinth 0.085); he stands off the middle, so that the arm of his cross
+  // reaches over the frame of the niche and not past the pier
+  let done = null;
+  if (saint.clay) { g.push().at(0.28, 0.085 * SAINT, 0.1).scale(SAINT, SAINT, SAINT); done = drawSculpt(g, env, saint.clay, { height: 3.6, brown: true }); g.pop(); }
+  if (!done) g.withLod(g.near ? 'near' : 'mid', () => g.figure({ h: 3.9, ...saint, ...(g.near ? saint.near : null) }));
   g.pop();
   g.pop();
+}
+
+/** Metres of the city in one of the clay of a saint: 1.8 become 3.6 (our pier is 3.3 m wide, the figure has to fit). */
+const SAINT = 3.6 / 1.8;
+
+/** The coffers of a niche head: large rosettes in three rows, small ones in the gaps between them; `y` its springing, `z` the face of the wall. */
+function rosettes(g, { r, depth, y, z }) {
+  for (const [el, n, s, petals] of [[14, 5, 1, 12], [41, 5, 0.82, 12], [66, 3, 0.62, 10], [28, 4, 0.42, 4], [54, 4, 0.34, 4]]) {
+    for (let i = 0; i < n; i++) {
+      const az = ((i + 0.5) / n - 0.5) * 164 * DEG, ce = Math.cos(el * DEG), se = Math.sin(el * DEG), d = [-Math.sin(az) * ce / r, -se / r, Math.cos(az) * ce / depth], q = 1 - 0.035 / r, R = 0.2 * s * (r / 1.05);
+      g.push().at(r * q * ce * Math.sin(az), y + r * q * se, z - depth * q * ce * Math.cos(az)).aim(...d); // off the true curve, whose chords the kit's niche is
+      if (petals > 4) g.lathe({ profile: [[R * 1.16, 0], [R * 1.16, 0.022], [R * 1.05, 0.022], [R * 1.05, 0]], segments: 8, crease: 20 });
+      g.lathe({ profile: [[R * 0.98, 0.004], [R * 0.8, 0.045], [R * 0.36, 0.028], [R * 0.3, 0.05], [R * 0.16, 0.07], [0, 0.074]], segments: petals * 3, lobes: petals, lobeDepth: petals > 4 ? 0.1 : 0.22 });
+      g.pop();
+    }
+  }
 }
 
 /** The north portico: 6 x 4 columns, entablature on three sides, coffered ceiling, pediment, the doors. */
@@ -222,16 +246,20 @@ export function northPortico(g, k, Q, colPart) {
       g.mat(Q.statue);
       for (let c = 0; c < 2; c++) for (let r = 0; r < 5; r++) g.relief({ w: 1.8, h: 1.25, x: (c - 0.5) * 2.3, y: 0.65 + r * 1.55, z: 0.26, figures: 3, seed: 31 + c * 5 + r, frame: 0 });
     }
-    // two more bronze saints in niches either side of the doors
-    g.mat(Q.stone).flood(0.8);
+    // two more bronze saints in niches either side of the doors: a slab before the wall with the hollow in it (a plain wall has no hole to look into)
     for (const s of [-1, 1]) {
-      const x = s * 4.5;
-      if (g.near) g.niche({ w: 1.7, h: 5.0, depth: 0.7, x, y: 1.8, z: 0.0 });
-      g.mat(Q.statue).flood(1.1);
-      g.push().at(x, 1.8, -0.3);
-      g.figure({ h: 3.6, pose: s < 0 ? 'blessing' : 'contrapposto', robe: 'long', cloak: s > 0, holdL: s < 0 ? 'cross' : 'staff' });
+      const x = s * 4.62;
+      let foot = [x, 1.8, 0.42];
+      if (g.near) { g.mat(Q.stone).flood(0.8); foot = nicheFront(g, k, { x, sw: 2.3, sh: 8.4, nw: 1.75, nh: 5.4, ny: 1.8, proj: 0.75, depth: 0.74 }); }
+      g.mat(Q.saint).flood(0.7);
+      g.push().at(...foot);
+      // John the Baptist (I. Martos) with his thin cross, Andrew the First-Called (V. Demut-Malinovsky) before the beams of his: kit figures still
+      if (g.near && s > 0) for (const t of [-1, 1]) { g.push().at(0, 1.98, -0.16).rotZ(t * 33); g.box({ w: 0.2, h: 4.2, d: 0.13, y: -2.1 }); g.pop(); }
+      g.figure({
+        h: 3.6, pose: s < 0 ? 'blessing' : 'contrapposto', robe: 'long', cloak: s > 0 && !g.near, holdL: s < 0 ? { type: 'cross', h: 1.22 } : undefined,
+        ...(g.near ? { detail: 'high', face: s < 0 ? 'mature' : 'old', hair: s < 0 ? 'long' : 'balding', beard: s < 0 ? 'full' : 'long', moustache: true, mantle: { wrap: s < 0 ? 'diagonal' : 'toga', vol: 1.25, deep: 1.3, pull: 1 } } : { holdR: s > 0 ? 'staff' : undefined }),
+      });
       g.pop();
-      g.mat(Q.stone).flood(0.8);
     }
     g.pop();
   }
@@ -643,28 +671,105 @@ function barclay(g) {
   }
 }
 
-/** The general at the end of wing `side` on his pedestal. */
-export function generals(g, k, Q, side) {
-  if (g.far) return;
+/**
+ * The stand of a general, measured on photographs against the 3.9 m of bronze [S: Commons, the monuments from the front, from the side and from behind]:
+ * a die of red granite 2.4 m wide with a plain coping, a plinth, one broad step, all on a round platform of granite with four domed stubs at its edge; round
+ * it a bed of flowers in summer inside a kerb, with low iron posts and a chain along its edge (the ring of 7.1 m that OSM maps as a fence).
+ */
+const STAND = { die: 2.4, platform: 3.95, py: 0.5, step: 3.7, stepH: 0.45, plinth: 2.76, plinthH: 0.72, coping: 0.38, slab: [2.19, 0.31, 2.12], bed: 6.75, posts: 6.42, flowers: [140, 283] };
+
+/** The general at the end of wing `side` on his pedestal: clay in code (scripts/monuments/kutuzov.js, barclay.js), the kit's figure until the files have come. */
+export function generals(g, k, Q, side, env) {
   // Night (life.md §10.2): pedestal() sets its own material, so a `.flood()` before it was lost and the red granite
   // took the full wash: a flat salmon block (sRGB 0.68 0.40 0.26) brighter than the bronze. The weight lives in the
   // material; about half keeps it a dark polished red under the colonnade's light. [E], tuned on the night picture.
-  const granite = { ...Q.genGranite, aux: Math.round(0.5 * 127.5) };
+  // speckled rose-brown granite [S: photos]
+  const granite = k.mat(k.KIND.stone, '#87645A', { flood: 0.4, param: 3 });
   for (const o of GENERALS.filter((v) => v.side === side)) {
     g.push().at(o.x, 0, o.z);
-    g.mat(granite);
-    const p = pedestal(g, k, { w: 2.5, d: 2.5, h: 4.4, steps: 2, mat: granite, text: { text: o.text, h: 0.15, mat: Q.letters, at: 0.62 } });
-    g.mat(Q.statue).flood(1.4);
-    g.push().at(0, p.top, 0);
-    // the bronze plinth slab under the feet
-    g.box({ w: 1.6, h: 0.18, d: 1.6 });
-    g.push().at(0, 0.18, 0);
+    const top = stand(g, k, Q, o, granite, env);
     g.mat(Q.general);
-    if (o.who === 'kutuzov') kutuzov(g);
-    else barclay(g);
+    const [w, h, d] = STAND.slab, scale = GEN_H / 1.8;
+    g.box({ w, h, d, x: -0.04, y: top, open: 'b' });
+    g.push().at(0, top + h, 0);
+    g.push().scale(scale);
+    const done = drawSculpt(g, env, `kazan-${o.who}`, { far: o.who === 'kutuzov' ? kutuzovFar : barclayFar, height: 1.8 });
+    g.pop();
+    if (!done && !g.far) {
+      if (o.who === 'kutuzov') kutuzov(g);
+      else barclay(g);
+    }
     g.pop();
     g.pop();
-    g.pop();
+  }
+}
+
+/** The pedestal, the platform and the bed round it; returns the height of the granite under the bronze. */
+function stand(g, k, Q, o, granite, env) {
+  const S = STAND, top = 4.4, y1 = S.py + S.stepH, y2 = y1 + S.plinthH, hw = S.die / 2;
+  g.mat(granite);
+  if (g.far) {
+    g.box({ w: S.plinth, h: y2, d: S.plinth, open: 'tb' });
+    g.box({ w: S.die, h: top - y2, d: S.die, y: y2, open: 'b' });
+    return top;
+  }
+  const rough = k.mat(k.KIND.stone, '#8A7268', { flood: 0.35 }), square = (pts) => g.lathe({ profile: pts.map(([r, y]) => [r * Math.SQRT2, y]), sides: 4, phase: 45, crease: 20 });
+  // the platform, the step, the plinth with its moulded top, the die and the coping
+  g.mat(rough);
+  g.lathe({ profile: [[S.platform, 0], [S.platform, S.py - 0.05], [S.platform - 0.05, S.py], [0, S.py]], segments: g.seg(56, 20, 12), crease: 40 });
+  g.box({ w: S.step, h: S.stepH, d: S.step, y: S.py, open: 'b' });
+  g.mat(granite);
+  square(g.near ? [[S.plinth / 2, y1], [S.plinth / 2, y2 - 0.02], [S.plinth / 2 - 0.02, y2], [S.plinth / 2 - 0.05, y2 + 0.03], [hw + 0.06, y2 + 0.09], [hw + 0.045, y2 + 0.14], [hw, y2 + 0.17], [hw, top - S.coping - 0.1], [hw + 0.03, top - S.coping - 0.09], [hw + 0.045, top - S.coping - 0.05], [hw + 0.1, top - S.coping], [hw + 0.115, top - S.coping + 0.02], [hw + 0.115, top - 0.02], [hw + 0.095, top], [0, top]]
+    : [[S.plinth / 2, y1], [S.plinth / 2, y2], [hw, y2 + 0.17], [hw, top - S.coping - 0.05], [hw + 0.115, top - S.coping + 0.02], [hw + 0.115, top], [0, top]]);
+  // the name in gilded letters high on the die
+  o.text.split('\n').forEach((line, i) => g.text({ text: line, h: i === 3 ? 0.13 : 0.145, w: 2.0, x: 0, y: y2 + (top - y2) * 0.7 - i * 0.29, z: hw + 0.012, mat: Q.letters, font: 'serif', spacing: 0.06 }));
+  // the stubs on the diagonals
+  g.mat(rough);
+  const n = g.seg(20, 7, 6), stub = [[0.5, 0], [0.5, 0.74], [0.56, 0.76], [0.56, 0.84], [0.42, 0.92], [0.2, 0.97], [0, 0.98]];
+  for (let i = 0; i < 4; i++) { const a = (45 + i * 90) * DEG; g.lathe({ profile: g.near ? stub : [[0.52, 0], [0.55, 0.84], [0, 0.98]], segments: n, x: Math.sin(a) * (S.platform + 0.12), z: Math.cos(a) * (S.platform + 0.12), crease: 50 }); }
+  bed(g, k, o, env);
+  return top;
+}
+
+/** The ring of flowers round a platform: ground, plants, kerb, posts with a chain. */
+function bed(g, k, o, env) {
+  const S = STAND, day = env && Number.isFinite(env.dayOfYear) ? env.dayOfYear : 180, planted = day >= S.flowers[0] && day < S.flowers[1], seg = g.seg(48, 20, 10);
+  const earth = k.mat(k.KIND.stone, '#4A3E33', { flood: 0.3 }), pink = k.mat(k.KIND.flat, o.who === 'kutuzov' ? '#D88A2C' : '#B4606A', { flood: 0.35 }), silver = k.mat(k.KIND.flat, o.who === 'kutuzov' ? '#7A5C94' : '#8C9A92', { flood: 0.35 }), leaf = k.mat(k.KIND.flat, '#44592F', { flood: 0.3 }), iron = k.mat(k.KIND.iron, '#26292A', { flood: 0.25 }), kerb = k.mat(k.KIND.stone, '#8A7E78', { flood: 0.3 });
+  const r0 = S.platform, r1 = S.bed;
+  g.mat(kerb);
+  g.lathe({ profile: [[r1 + 0.16, 0], [r1 + 0.16, 0.13], [r1, 0.13], [r1, 0.05]], segments: seg, crease: 20 });
+  if (!g.near) { // two bands of colour seen from afar
+    if (!planted) { g.mat(earth); g.lathe({ profile: [[r1, 0.08], [r0, 0.1]], segments: seg }); }
+    else { g.mat(silver); g.lathe({ profile: [[r1, 0.1], [r1 - 0.35, 0.22]], segments: seg }); g.mat(pink); g.lathe({ profile: [[r1 - 0.35, 0.22], [r0, 0.25]], segments: seg }); }
+  } else {
+    g.mat(earth);
+    g.lathe({ profile: [[r1, 0.09], [r0, 0.12]], segments: seg });
+    if (planted) {
+      const r = rng('kazan-bed', o.who), step = 0.24 / Math.sqrt(Math.max(0.3, g.quality || 1));
+      for (let q = r0 + 0.12; q < r1 - 0.06; q += step) for (let i = 0, m = Math.round((6.2832 * q) / step); i < m; i++) {
+        const a = ((i + r.range(-0.35, 0.35)) / m) * 6.2832, x = Math.sin(a) * (q + r.range(-0.05, 0.05)), z = Math.cos(a) * (q + r.range(-0.05, 0.05)), edge = q > r1 - 0.3, h = r.range(0.22, 0.32), t = r.range(0, 6.28), w = r.range(0.115, 0.15);
+        const P = (b, s, y) => [x + Math.sin(t + b) * s, y, z + Math.cos(t + b) * s];
+        g.mat(edge ? silver : leaf);
+        for (let j = 0; j < 3; j++) g.face([P(j * 2.09, w * 1.15, h * 0.6), P(j * 2.09 + 1.6, w * 0.5, h * 0.78), [x, 0.08, z]]);
+        g.mat(edge ? silver : pink);
+        for (let q2 = 0; q2 < 3; q2++) { // three heads of petals, low pyramids
+          const b = t + q2 * 2.09 + 0.5, o = r.range(0.045, 0.085), c = r.range(0.042, 0.056), hx = x + Math.sin(b) * o, hz = z + Math.cos(b) * o, hy = h - r.range(0, 0.05), H = (e) => [hx + Math.sin(b + e * 1.571) * c, hy, hz + Math.cos(b + e * 1.571) * c];
+          for (let e = 0; e < 4; e++) g.face([H(e), H(e + 1), [hx, hy + 0.028, hz]]);
+        }
+      }
+    }
+  }
+  // the iron posts: a drum foot, a ringed shaft, a ball
+  g.mat(iron);
+  const N = 14, post = g.part((p) => p.lathe({ profile: p.near ? [[0.13, 0], [0.13, 0.12], [0.095, 0.15], [0.085, 0.5], [0.12, 0.53], [0.12, 0.6], [0.075, 0.64], [0.1, 0.7], [0.085, 0.77], [0, 0.81]] : [[0.12, 0], [0.1, 0.62], [0, 0.8]], segments: p.near ? 12 : 4, crease: 50 })), link = g.near ? g.part((p) => p.torus({ R: 0.062, r: 0.015, y: 0, segments: 6, tube: 4 })) : null;
+  const at = (i) => { const a = ((i + 0.5) / N) * 6.2832; return [Math.sin(a) * S.posts, Math.cos(a) * S.posts]; };
+  for (let i = 0; i < N; i++) {
+    const [x0, z0] = at(i), [x1, z1] = at(i + 1), l = Math.hypot(x1 - x0, z1 - z0), m = Math.round(l / 0.125), sag = 0.3, P = (t) => [x0 + (x1 - x0) * t, 0.56 - 4 * sag * t * (1 - t), z0 + (z1 - z0) * t], yaw = Math.atan2(x1 - x0, z1 - z0) / DEG;
+    if (link || i % 2) g.put(post, x0, 0, z0);
+    if (!link) continue; // the wings turn to the mid level a street away: no chain there
+    for (let j = 0; j < m; j++) {
+      g.push().at(...P((j + 0.5) / m)).rotY(yaw).rotX(Math.atan2(4 * sag * (1 - (2 * j + 1) / m), l) / DEG).rotZ(j % 2 ? 90 : 0).scale(0.72, 1, 1.15); g.put(link, 0, 0, 0); g.pop();
+    }
   }
 }
 
@@ -676,8 +781,9 @@ export const KAZAN_FACING = 17;
 const FLOOD = { color: '#FFE2B8', strength: 0.8 }; // life.md §10.2: each column lit from its base, 3000 K (0.8: the pale Pudost stone washes out at 1)
 
 const SAINTS = [
-  { pose: 'blessing', robe: 'long', cloak: true, holdL: 'cross' }, // St Vladimir
-  { pose: 'contrapposto', robe: 'short', cloak: true, helmet: true, holdR: 'sword', holdL: 'shield' }, // St Alexander Nevsky
+  { clay: 'kazan-vladimir', pose: 'blessing', robe: 'long', cloak: true, holdL: 'cross' }, // St Vladimir
+  // St Alexander Nevsky: a kit figure still; `near` is what only the near level carries
+  { pose: 'contrapposto', robe: 'short', cloak: true, helmet: true, holdR: 'sword', holdL: 'shield', near: { detail: 'high', armor: 'cuirass', boots: true, face: 'mature', hair: 'long', beard: 'short', moustache: true, cloak: { style: 'back', to: 0.04, deep: 1.4 } } },
 ];
 
 /** The Corinthian column of the colonnade and the portico, built once and stamped (null at the far level). */
@@ -689,12 +795,15 @@ function columnPart(g, Q) {
   });
 }
 
+/** The files of the body (`sculpt.js`). */
+export const bodySculpts = (q) => sculptFiles(['kazan-vladimir'], q, (name) => new URL(`./sculpts/${name}.vws`, import.meta.url));
+
 /** The cathedral: body, porticos, roofs, dome, and the pylons between the north portico and the wings. */
 export function buildBody(k, env) {
   const g = k.geo(env);
   const Q = materials(k);
   const colPart = columnPart(g, Q);
-  for (const side of [-1, 1]) wingPylon(g, k, Q, side, SAINTS[side < 0 ? 0 : 1]);
+  for (const side of [-1, 1]) wingPylon(g, k, Q, side, SAINTS[side < 0 ? 0 : 1], env);
   northPortico(g, k, Q, colPart);
   body(g, k, Q);
   roofs(g, k, Q);
@@ -704,7 +813,7 @@ export function buildBody(k, env) {
 }
 
 /** One wing of the colonnade (`side` −1 east, +1 west) with its gate pavilion and general, in the cathedral frame. */
-function drawWing(g, k, Q, side) {
+function drawWing(g, k, Q, side, env) {
   wingFloor(g, k, Q, side);
   g.mat(Q.column).flood(1.1);
   if (g.far) {
@@ -719,7 +828,7 @@ function drawWing(g, k, Q, side) {
   }
   wingTop(g, k, Q, side);
   pavilion(g, k, Q, side, { seed: side < 0 ? 17 : 41 });
-  generals(g, k, Q, side);
+  generals(g, k, Q, side, env);
 }
 
 /** Collision of the cathedral: the body to the attic, the pylons, the north portico. */
@@ -766,7 +875,10 @@ function collideWing(c, side) {
   const xl = Math.min(xa, xb), xr = Math.max(xa, xb), pl = xm - PAV.passW / 2, pr = xm + PAV.passW / 2;
   for (const [a, b] of [[xl, pl], [pr, xr]]) c.box({ x: (a + b) / 2, z: (PAV.z0 + PAV.z1) / 2, w: b - a, d: PAV.z1 - PAV.z0, y0: 0, y1: ENT_TOP + PAV.attic });
   c.box({ x: xm, z: (PAV.z0 + PAV.z1) / 2, w: PAV.passW, d: PAV.z1 - PAV.z0, y0: PAV.passH - 0.4, y1: ENT_TOP + PAV.attic });
-  for (const o of GENERALS) if (o.side === side) c.box({ x: o.x, z: o.z, w: 3.5, d: 3.5, y0: 0, y1: 8.4 });
+  for (const o of GENERALS) if (o.side === side) {
+    c.cylinder({ x: o.x, z: o.z, r: STAND.platform, n: 16, y0: 0, y1: STAND.py });
+    c.box({ x: o.x, z: o.z, w: STAND.plinth, d: STAND.plinth, y0: 0, y1: 8.6 });
+  }
 }
 
 /** A collision recorder that takes points in the cathedral frame and records them in a frame shifted by `ox, oz`. */
@@ -801,7 +913,7 @@ export function wingModel(side) {
       // the colonnade, its garden steps and the gate pavilion (the garden fountain and benches in the middle stay)
       { x: side * 47 - OX, z: 52 - OZ, r: 14, props: ['lamp', 'bench', 'bollard'], barriers: true },
       // the general and his pedestal
-      ...GENERALS.filter((o) => o.side === side).map((o) => ({ x: o.x - OX, z: o.z - OZ, r: 4, props: true, barriers: true })),
+      ...GENERALS.filter((o) => o.side === side).map((o) => ({ x: o.x - OX, z: o.z - OZ, r: 8.2, props: true, barriers: true })),
     ],
     flood: FLOOD,
     // the middle of the arc seen from the garden (the centre of the colonnade circles)
@@ -809,11 +921,13 @@ export function wingModel(side) {
   };
   return {
     meta,
+    /** The files of the general of this wing. */
+    sculpts: (q) => sculptFiles([side < 0 ? 'kazan-kutuzov' : 'kazan-barclay'], q, (name) => new URL(`./sculpts/${name}.vws`, import.meta.url)),
     build(k, env) {
       const g = k.geo(env);
       const Q = materials(k);
       g.push().at(-OX, 0, -OZ);
-      drawWing(g, k, Q, side);
+      drawWing(g, k, Q, side, env);
       g.pop();
       return g;
     },

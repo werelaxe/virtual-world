@@ -1,0 +1,16 @@
+{
+  "name": "kazan-vladimir",
+  "title": "Святой Владимир в нише Казанского собора (С. С. Пименов, 1807)",
+  "source": "Clay in code, made for this project: scripts/monuments/saint-vladimir.js. scripts/monuments/cast.sh saint-vladimir <this file> 6",
+  "height": 2.282,
+  "floor": 0.45,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "head", "box": [-0.13, 1.42, -0.16, 0.18, 1.86, 0.24], "tris": {"near": 7000, "lite": 3000, "mid": 60}},
+    {"name": "right-hand", "box": [-0.62, 1.72, 0.0, -0.4, 1.96, 0.3], "tris": {"near": 2200, "lite": 900, "mid": 14}},
+    {"name": "left-hand", "box": [0.12, 1.14, 0.12, 0.32, 1.33, 0.33], "tris": {"near": 1800, "lite": 700, "mid": 12}}
+  ],
+  "levels": {"near": 30000, "lite": 13000, "mid": 360, "far": 900}
+}

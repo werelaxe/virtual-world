@@ -1,0 +1,21 @@
+{
+  "name": "suvorov-mars",
+  "title": "Памятник Суворову: Марс (М. И. Козловский, 1801)",
+  "source": "Clay in code, made for this project: scripts/monuments/suvorov.js. scripts/monuments/cast.sh suvorov <this file> 3.6 --parts=mars",
+  "height": 1.9,
+  "floor": 0.5,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "fine": ["left-eye", "right-eye", "lips"],
+  "regions": [
+    {"name": "left-eye", "box": [-0.1774, 1.6409, 0.2059, -0.1273, 1.6628, 0.2459], "tris": {"near": 1300, "lite": 700, "mid": 90}},
+    {"name": "right-eye", "box": [-0.2205, 1.6384, 0.1602, -0.1774, 1.661, 0.2088], "tris": {"near": 1300, "lite": 700, "mid": 90}},
+    {"name": "lips", "box": [-0.2099, 1.5717, 0.19, -0.1547, 1.5953, 0.2418], "tris": {"near": 1200, "lite": 650, "mid": 90}},
+    {"name": "face", "box": [-0.235, 1.52, 0.13, -0.09, 1.69, 0.26], "tris": {"near": 3600, "lite": 1700, "mid": 330}},
+    {"name": "helmet", "box": [-0.26, 1.44, -0.2, 0.2, 1.93, 0.32], "tris": {"near": 14000, "lite": 5600, "mid": 1300, "far": 150}},
+    {"name": "hand", "box": [-0.24, 1.12, 0.58, 0.08, 1.44, 0.88], "tris": {"near": 5000, "lite": 2200, "mid": 420, "far": 45}},
+    {"name": "shield", "box": [0.075, 0.73, -0.12, 0.44, 1.38, 0.34], "tris": {"near": 13000, "lite": 5400, "mid": 1150, "far": 90}}
+  ],
+  "levels": {"near": 60000, "lite": 26000, "mid": 4300, "far": 560}
+}

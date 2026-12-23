@@ -9,6 +9,8 @@ const wing = wingModel(1);
 
 export const meta = wing.meta;
 
+export const sculpts = wing.sculpts;
+
 export function build(k, env) {
   return wing.build(k, env);
 }

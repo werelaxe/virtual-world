@@ -1,0 +1,15 @@
+{
+  "name": "suvorov-altar",
+  "title": "Памятник Суворову: жертвенник с тиарой и коронами, ножны",
+  "source": "Clay in code, made for this project: scripts/monuments/suvorov.js. scripts/monuments/cast.sh suvorov <this file> 3.3 --parts=altar",
+  "height": 0.95,
+  "floor": 0.5,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.06,
+  "regions": [
+    {"name": "crowns", "box": [-0.02, 0.646, -0.2, 0.46, 0.9, 0.36], "tris": {"near": 9000, "lite": 3600, "mid": 800, "far": 70}},
+    {"name": "cherubs", "box": [-0.1, 0.43, -0.3, 0.5, 0.646, 0.38], "tris": {"near": 9000, "lite": 4000, "mid": 640, "far": 40}}
+  ],
+  "levels": {"near": 30000, "lite": 13000, "mid": 2300, "far": 190}
+}
