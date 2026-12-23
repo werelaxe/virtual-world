@@ -5,12 +5,14 @@
  *
  * World frame of a statue: y up, +z in front, +x her left. Sizes are metres of a figure about 1.8 m tall.
  */
-import { V, M3, sphere, ellipsoid, union, add, carve } from '../../horse-tamers/lib/sdf.js';
+import { V, M3, sphere, ellipsoid as ball, union, add, carve } from '../../horse-tamers/lib/sdf.js';
 import { loft, furrow, strap, snap } from '../../horse-tamers/lib/clay.js';
 import { limb } from './anatomy.js';
 
 /** The same field with a wider box: an ellipsoid runs lower than the true distance, and a soft join must feel it in time. */
-export const wide = (f, m = 0.03) => { const g = (x, y, z, lim) => f(x, y, z, lim); g.b = f.b.map((v, i) => v + (i < 3 ? -m : m)); g.slack = f.slack; g.local = f.local; return g; };
+export const wide = (f, m = 0.06) => { const g = (x, y, z, lim) => f(x, y, z, lim); g.b = f.b.map((v, i) => v + (i < 3 ? -m : m)); g.slack = f.slack; g.local = f.local; return g; };
+
+const ellipsoid = (c, r, R) => wide(ball(c, r, R));
 
 /** A frame of a body part: origin, up, front; `at(x, y, z)`: x to the left of the figure, y up, z to the front. */
 export function frame(o, up, front) {
@@ -26,10 +28,11 @@ export function trunk(sections, n = 44) {
 const axis = (a, b, front) => { const y = V.norm(V.sub(b, a)), z = V.norm(V.mad(front, y, -V.dot(front, y))); return { y, z, x: V.cross(y, z), len: V.dist(a, b) }; };
 
 /**
- * A leg from the hip joint to the ankle. `front` is where the knee looks, `side` +1 for the left one; `male` draws the muscles.
- * @param {{hip: number[], knee: number[], ankle: number[], front?: number[], side: number, s?: number, male?: number, thigh?: number}} o
+ * A leg from the hip joint to the ankle. `front` is where the knee looks, `side` +1 for the left one; `male` draws the muscles, `dimples` 0 leaves out
+ * the pits beside the knee cap (a knee bent far).
+ * @param {{hip: number[], knee: number[], ankle: number[], front?: number[], side: number, s?: number, male?: number, thigh?: number, dimples?: number}} o
  */
-export function leg({ hip, knee, ankle, front = [0, 0, 1], side, s = 1, male = 0, thigh = 1 }) {
+export function leg({ hip, knee, ankle, front = [0, 0, 1], side, s = 1, male = 0, thigh = 1, dimples = 1 }) {
   const t = axis(hip, knee, front), c = axis(knee, ankle, front);
   // out: away from the other leg. The axes run down, so their x points to the right of the figure
   const T = (k, out, z) => V.add(V.lerp(hip, knee, k), V.add(V.mul(t.x, -out * side * s), V.mul(t.z, z * s)));
@@ -50,8 +53,8 @@ export function leg({ hip, knee, ankle, front = [0, 0, 1], side, s = 1, male = 0
     [ellipsoid(T(0.84, 0.028, 0.022), [0.02 * s, 0.05 * s, 0.024 * s], RT), 0.024 * s],
     [limb([q(C(0.055, 0, 0.034), 0.011), q(C(0.115, 0, 0.032), 0.013)]), 0.012 * s],
     [sphere(T(1.03, -0.03, 0.006), 0.03 * s), 0.024 * s]]);
-  const cuts = [[ellipsoid(C(0.02, 0, -0.077), [0.028 * s, 0.05 * s, 0.018 * s], RC), 0.034 * s]];                       // the hollow of the knee
-  for (const o of [-1, 1]) cuts.push([ellipsoid(C(0.03, 0.0315 * o, 0.0545), [0.009 * s, 0.026 * s, 0.013 * s], RC), 0.022 * s]);   // the dimples beside the knee cap
+  const cuts = [[ellipsoid(C(0.02, 0, -0.077), [0.026 * s, 0.05 * s, 0.014 * s], RC), 0.034 * s]];                       // the hollow of the knee
+  if (dimples) for (const o of [-1, 1]) cuts.push([ellipsoid(C(0.03, 0.0315 * o, 0.0545), [0.009 * s, 0.026 * s, 0.0105 * s], RC), 0.024 * s]);   // the dimples beside the knee cap
   f = carve(f, cuts);
   if (male) {
     const g = (pts, r, k) => furrow(f, pts, r * s * male, k * s, 0.35);
@@ -72,7 +75,7 @@ export function arm({ sh, el, wr, into = null, root = null, front = [0, 0, 1], s
   let f = union(0.024 * s, limb(pts),
     ellipsoid(U(0.5, 0, 0.014 + 0.007 * male), [0.036 * s, u.len * 0.3, 0.036 * s * r], RU),              // biceps
     ellipsoid(U(0.42, 0, -0.016 - 0.006 * male), [0.036 * s, u.len * 0.32, 0.036 * s * r], RU),          // triceps
-    sphere(V.add(el, V.mul(V.norm(V.sub(V.lerp(sh, wr, 0.5), el)), -0.022 * s)), 0.021 * s * m * 1.4));  // the point of the elbow
+    sphere(V.add(el, V.mul(V.norm(V.sub(V.lerp(sh, wr, 0.5), el)), -0.018 * s)), 0.021 * s * (0.8 + 0.4 * male)));  // the point of the elbow
   if (male) f = carve(f, [furrow(f, [U(0.25, 0.05, 0), U(0.55, 0.05, 0), U(0.85, 0.045, 0)], 0.005 * s * male, 0.022 * s, 0.35), furrow(f, [U(0.25, -0.05, 0), U(0.55, -0.05, 0), U(0.85, -0.045, 0)], 0.005 * s * male, 0.022 * s, 0.35), furrow(f, [E(0.05, 0.0, 0.05), E(0.3, 0.006, 0.05), E(0.55, 0.006, 0.04)], 0.0045 * s * male, 0.02 * s, 0.35)]);
   return { field: f, U, E };
 }
@@ -98,7 +101,8 @@ export function shoulders(f, { C, head, skull, sh, el, s = 1, male = 0, neck = 0
     // the muscle that turns the head, strong on the side away from the look
     parts.push([limb([[...V.add(head, skull([0.052 * d, -0.055, -0.016])), 0.012 * s], [...V.lerp(V.add(head, skull([0.045 * d, -0.1, 0.0])), C.at(0.008 * d, 0.0, 0.0), 0.5), 0.0125 * s], [...C.at(0.009 * d, -0.002, 0.0), 0.009 * s]]), (0.018 + (turn * d > 0 ? 0 : 0.008)) * s]);
   }
-  return carve(add(f, parts), [[sphere(C.at(0, 0.004, 0.018), 0.0085 * s), 0.018 * s]]);
+  const whole = add(f, parts);
+  return carve(whole, [[ellipsoid(V.mad(snap(whole, C.at(0, 0.004, 0.03)), C.z, 0.0052 * s), [0.013 * s, 0.0105 * s, 0.0075 * s], C.R), 0.008 * s]]);      // the pit of the neck
 }
 
 /** The fold where the arm lies against the chest: from the front of the armpit down between them. */

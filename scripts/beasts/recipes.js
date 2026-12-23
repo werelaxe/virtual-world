@@ -16,9 +16,9 @@ import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 import { empireDress, empireGold, pharaohDress, pharaohHaunch } from './sphinx.js';
 
 /** Triangles of the levels: the whole beast, and its head and mane within that. */
-const LEVELS = { near: 44000, lite: 17000, mid: 3400, far: 300 };
-/** (`far: 0`: a head kept dense there leaves the body too few triangles, and the simplifier folds it to a tent) */
-const HEAD = { near: 17000, lite: 6500, mid: 1100, far: 0 };
+const LEVELS = { near: 44000, lite: 17000, mid: 1000, far: 300 };
+/** (`mid: 0, far: 0`: a head kept dense there leaves the body too few triangles, and the simplifier folds it to a tent) */
+const HEAD = { near: 17000, lite: 6500, mid: 0, far: 0 };
 
 /** Львиный мост, P. Sokolov, 1825: seated far back, broad face, round eyes, wide open mouth, long waving locks. */
 export const LION_BRIDGE = {
@@ -103,7 +103,7 @@ export const BANK_BRIDGE = {
 /** Египетский мост, P. Sokolov, 1826: a woman's classical face and bust on a lying lion, 2.8 m long. */
 export const EGYPTIAN_BRIDGE = {
   unit: 2.8 / 1.87, pose: 'lie', seat: 'empire', headAt: [1.02, 0.32], headSize: 0.145 / 0.175, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, breast: false, melt: 0.11, brawn: 0.86, lean: 0.1, tail: 1, tuft: false,
-  human: { lips: 1.1, mouth: 0.88, noseLong: 0.94, noseWide: 0.9, cheeks: 1.05, eyeLong: 1.0, eyeHigh: 1.1, jaw: 0.88, ears: 0.95, earFront: 0.12, earUp: 0.06, brow: 0.6, browIn: 0.05, smile: 0.4 },
+  human: { bold: 1.7, lidLow: 0.75, duct: 1, lips: 1.1, mouth: 0.88, noseLong: 0.94, noseWide: 0.9, cheeks: 1.05, eyeLong: 1.0, eyeHigh: 1.1, jaw: 0.88, ears: 0.95, earFront: 0.12, earUp: 0.06, brow: 0.6, browIn: 0.05, smile: 0.4 },
   dress: empireDress,
 };
 
@@ -112,26 +112,26 @@ export const PHARAOH = {
   unit: 4.9 / 1.87, pose: 'lie', seat: 'pharaoh', headAt: [0.713, 0.314], headSize: 0.145 / 0.175, headTall: 0.72, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, brawn: 1.0, lean: 0, tail: 1, tuft: false,
   human: { bold: 1.9, lips: 1.15, mouth: 0.9, noseWide: 1.02, noseLong: 1.12, noseOut: 0.72, eyeLong: 1.36, eyeHigh: 1.12, lidLow: 0.55, ballTall: 1.15, slant: 0.03, cheeks: 1.0, jaw: 0.88, smile: 1, ears: 1.24, earTall: 1.14, earUp: 0.0, earOut: 0.45, earFront: 0.28, brow: 0.6, browIn: 0.1, browUp: 0.1, cosmetic: 0.7 },
   pawF: { cut: 'egypt', high: 0.85, size: 1.0 }, pawH: { cut: 'egypt', high: 0.98 },
-  hollow: pharaohHaunch, dress: pharaohDress,
+  hollow: pharaohHaunch, dress: pharaohDress, flow: true,
 };
 
 export const RECIPES = {
   'palace-pier-lion': { title: 'Лев Дворцовой пристани', floor: 1.3, levels: LEVELS, face: HEAD, press: (C) => press(C, PIER_LION) },
   'lobanov-lion': { title: 'Лев дома Лобанова-Ростовского', floor: 1.0, levels: LEVELS, face: HEAD, press: (C) => press(C, LOBANOV_LION) },
-  'mikhailovsky-lion': { title: 'Лев Михайловского дворца', floor: 0.9, levels: { near: 34000, lite: 13000, mid: 2600, far: 220 }, face: { near: 14000, lite: 5200, mid: 900, far: 0 }, press: (C) => press(C, MIKHAILOVSKY_LION) },
+  'mikhailovsky-lion': { title: 'Лев Михайловского дворца', floor: 0.9, levels: { near: 34000, lite: 13000, mid: 1000, far: 220 }, face: { near: 14000, lite: 5200, mid: 0, far: 0 }, press: (C) => press(C, MIKHAILOVSKY_LION) },
   'egyptian-bridge': {
-    title: 'Сфинкс Египетского моста', cell: 0.0038, floor: 0.7, levels: { near: 46000, lite: 16000, mid: 2800, far: 260 }, face: { near: 19000, lite: 5200, mid: 1000, far: 80 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
-    more: { gold: { floor: 0, levels: { near: 11000, lite: 5000, mid: 1100, far: 90 }, press: empireGold } },
+    title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 46000, lite: 16000, mid: 1100, far: 260 }, face: { near: 19000, lite: 5200, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
+    more: { gold: { floor: 0, levels: { near: 11000, lite: 5000, mid: 500, far: 90 }, press: empireGold } },
   },
-  'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, faceCell: 0.0032, dense: 420000, levels: { near: 90000, lite: 30000, mid: 5600, far: 420 }, face: { near: 48000, lite: 15000, mid: 2200, far: 0 }, press: (C) => press(C, PHARAOH) },
-  'quay-lion': { title: 'Крылатый лев скамьи на пристани со сфинксами', floor: 0.3, levels: { near: 12000, lite: 5200, mid: 2400, far: 110 }, face: { near: 5000, lite: 2100, mid: 700, far: 0 }, press: (C) => press(C, QUAY_LION) },
+  'sphinx-amenhotep': { title: 'Сфинкс Аменхотепа III', floor: 0.9, faceCell: 0.0032, dense: 420000, levels: { near: 90000, lite: 30000, mid: 2200, far: 420 }, face: { near: 48000, lite: 15000, mid: 900, far: 0 }, press: (C) => press(C, PHARAOH) },
+  'quay-lion': { title: 'Крылатый лев скамьи на пристани со сфинксами', floor: 0.3, levels: { near: 12000, lite: 5200, mid: 600, far: 110 }, face: { near: 5000, lite: 2100, mid: 0, far: 0 }, press: (C) => press(C, QUAY_LION) },
   'bank-bridge': {
-    title: 'Грифон Банковского моста', floor: 0.85, levels: { near: 34000, lite: 13000, mid: 2600, far: 240 }, face: { near: 14000, lite: 5200, mid: 900, far: 70 },
+    title: 'Грифон Банковского моста', floor: 0.85, levels: { near: 34000, lite: 13000, mid: 1000, far: 240 }, face: { near: 14000, lite: 5200, mid: 360, far: 0 },
     press(C) {
       const b = press(C, BANK_BRIDGE);
       return { ...b, keys: { globe: [0, GLOBE.y * b.u, GLOBE.z * b.u], globeR: GLOBE.r * b.u } };
     },
-    more: { gold: { floor: 0, levels: { near: 26000, lite: 11000, mid: 2400, far: 200 }, press: griffinGold } },
+    more: { gold: { floor: 0, levels: { near: 26000, lite: 11000, mid: 700, far: 200 }, press: griffinGold } },
   },
   'shi-tsza-male': { title: 'Ши-цза с шаром', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(true)) },
   'shi-tsza-female': { title: 'Ши-цза с детёнышем', floor: 0.4, levels: LEVELS, face: HEAD, press: (C) => press(C, SHI_TSZA(false)) },

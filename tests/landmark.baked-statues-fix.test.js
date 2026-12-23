@@ -1,0 +1,224 @@
+// What the review of the sculpted statues asked for: no dots in the shade of the sun (the fixed shadow filter), a pool of
+// light at the foot of every lit statue, shoulders without joints in the figure kit, a cast without gaps between its
+// two sizes of cell, and Flora, Vertumnus and Pomona as sculpts of their own.
+import { describe, it, expect, vi } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { ShaderChunk } from 'three';
+import { applyShaderPatches } from '../src/render/sky/patches.js';
+import { FloodPools, POOL_RANGE } from '../src/world/landmark/pools.js';
+import { createKit } from '../src/world/landmark/kit/index.js';
+import { fuse } from '../src/world/landmark/kit/figure/fuse.js';
+import { openSculpt } from '../src/world/landmark/sculptFormat.js';
+import { GROUPS } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
+import { SPECS } from '../src/cities/spb/landmarks/summer-garden/specs.js';
+import * as flora from '../src/cities/spb/landmarks/summer-garden-statues-flora.js';
+import * as pomona from '../src/cities/spb/landmarks/summer-garden-statues-pomona.js';
+import * as sincerity from '../src/cities/spb/landmarks/summer-garden-statues-sincerity.js';
+import * as truth from '../src/cities/spb/landmarks/summer-garden-statues-truth.js';
+import * as vertumnus from '../src/cities/spb/landmarks/summer-garden-statues-vertumnus.js';
+import { makeGrid } from '../scripts/horse-tamers/lib/mesh.js';
+import { sampleBand, refineVertices } from '../scripts/horse-tamers/lib/mesh.js';
+import { castSplit } from '../scripts/garden-statues/lib/cast.js';
+
+vi.setConfig({ testTimeout: 60000 });
+
+const k = createKit();
+
+describe('the shadow filter', () => {
+  it('replaces the turned samples of three.js, whose turn changes from pixel to pixel', () => {
+    expect(applyShaderPatches().shadowFilter).toBe(true);
+    const src = ShaderChunk.shadowmap_pars_fragment;
+    expect(src).toContain('shadow = vwShadowFilter( shadowMap, shadowMapSize, shadowCoord.xyz, shadowRadius );');
+    const sun = src.slice(src.indexOf('float getShadow( sampler2DShadow shadowMap, vec2'), src.indexOf('vwShadowFilter( shadowMap, shadowMapSize') + 200);
+    expect(sun).not.toContain('interleavedGradientNoise( gl_FragCoord');
+  });
+});
+
+describe('the pools of light under the statues', () => {
+  const lamp = () => {
+    const live = new Set();
+    return {
+      live,
+      addSource(o) {
+        const s = { ...o, update: (v) => Object.assign(s, v), remove: () => live.delete(s) };
+        live.add(s);
+        return s;
+      },
+    };
+  };
+  const model = (over = {}) => ({
+    meta: { flood: { color: '#FFE6C4', pool: { radius: 3, intensity: 5 } }, anchors: [{ x: 2, z: -1 }, { x: 5, z: 4 }] },
+    frame: { x: 100, z: 50, y: 0.15, sin: 0, cos: 1 }, shown: 'near', distance: 20, radius: 6, ...over,
+  });
+
+  it('come with the floodlights, one for every statue, and go with them, with the distance and with the model', () => {
+    const pools = new FloodPools(), light = lamp(), m = model();
+    pools.update(light, [m], 0);
+    expect(light.live.size).toBe(0);
+    pools.update(light, [m], 0.5);
+    expect(light.live.size).toBe(2);
+    for (const s of light.live) {
+      expect(s.intensity).toBeCloseTo(2.5, 5);
+      expect(s.radius).toBe(3);
+      expect(s.color).toBe(0xffe6c4);
+      expect(Number.isFinite(s.x + s.y + s.z)).toBe(true);
+    }
+    pools.update(light, [m], 1);
+    for (const s of light.live) expect(s.intensity).toBe(5);
+    m.distance = POOL_RANGE + m.radius + 1;
+    pools.update(light, [m], 1);
+    expect(light.live.size).toBe(0);
+    m.distance = 20;
+    pools.update(light, [m], 1);
+    expect(light.live.size).toBe(2);
+    m.shown = null; // in its winter case, or taken away
+    pools.update(light, [m], 1);
+    expect(light.live.size).toBe(0);
+  });
+
+  it('are made again for a new lamp system, and leave nothing behind', () => {
+    const pools = new FloodPools(), a = lamp(), b = lamp(), m = model();
+    pools.update(a, [m], 1);
+    pools.update(b, [m], 1);
+    expect(b.live.size).toBe(2);
+    pools.update(null, [m], 1);
+    pools.update(b, [m], 1);
+    pools.dispose();
+    pools.update(null, [], 0);
+    expect(pools.lit.size).toBe(0);
+  });
+
+  it('every statue of the garden has one', () => {
+    for (const { meta } of [flora, pomona, vertumnus, truth, sincerity]) {
+      expect(meta.flood.pool.radius).toBeGreaterThan(2);
+      expect(meta.anchors.length).toBe(1);
+    }
+  });
+});
+
+describe('flesh without joints (kit/figure/fuse.js)', () => {
+  const figure = (o = {}) => { const g = k.geo({ lod: 'near' }); g.mat(k.M.statueMarble); g.figure({ h: 1.9, detail: 'high', robe: false, seed: 2, ...o }); return g; };
+  const normalAt = (g, i) => [g.nrm[i * 3], g.nrm[i * 3 + 1], g.nrm[i * 3 + 2]];
+
+  it('joins two crossing tubes: normals of both agree at the seam, no triangle is added, nothing far away moves', () => {
+    const g = k.geo({ lod: 'near' });
+    g.mat(k.M.statueMarble);
+    const ball = (x, r) => {
+      const from = g.nv;
+      for (let j = 0; j <= 24; j++) for (let i = 0; i <= 48; i++) {
+        const a = (j / 24) * Math.PI, b = (i / 48) * Math.PI * 2, n = [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)];
+        g.vert(x + n[0] * r, 1 + n[1] * r, n[2] * r, n[0], n[1], n[2], 0, 0);
+      }
+      return [from, g.nv];
+    };
+    const a = ball(0, 0.1), b = ball(0.13, 0.08), before = Array.from(g.pos.slice(0, g.nv * 3)), ni = g.ni;
+    expect(fuse(g, [{ a, b, k: 0.03 }])).toBeGreaterThan(20);
+    expect(g.ni).toBe(ni);
+    let worst = 1, still = 0;
+    for (let i = a[0]; i < a[1]; i++) {
+      const p = [g.pos[i * 3], g.pos[i * 3 + 1], g.pos[i * 3 + 2]], n = normalAt(g, i);
+      expect(Math.hypot(...n)).toBeCloseTo(1, 4);
+      const move = Math.hypot(p[0] - before[i * 3], p[1] - before[i * 3 + 1], p[2] - before[i * 3 + 2]);
+      expect(move).toBeLessThan(0.0125);
+      if (before[i * 3] < 0) { expect(move).toBe(0); still++; }
+      // where the vertex lies on the seam, the nearest vertex of the other ball looks the same way
+      if (Math.abs(Math.hypot(before[i * 3] - 0.13, before[i * 3 + 1] - 1, before[i * 3 + 2]) - 0.08) > 0.002) continue;
+      let q = -1, d = Infinity;
+      for (let j = b[0]; j < b[1]; j++) { const l = Math.hypot(g.pos[j * 3] - p[0], g.pos[j * 3 + 1] - p[1], g.pos[j * 3 + 2] - p[2]); if (l < d) { d = l; q = j; } }
+      if (d < 0.004) worst = Math.min(worst, n[0] * g.nrm[q * 3] + n[1] * g.nrm[q * 3 + 1] + n[2] * g.nrm[q * 3 + 2]);
+    }
+    expect(still).toBeGreaterThan(200);
+    expect(worst).toBeGreaterThan(0.8); // 0.2 at the bare crossing of the two balls
+  });
+
+  it('keeps a figure whole: finite, unit normals, the same figure every time', () => {
+    for (const o of [{}, { female: true }, { female: true, mantle: { wrap: 'hips' } }, { child: true, h: 1 }]) {
+      const g = figure(o), h = figure(o);
+      expect(g.ni).toBe(h.ni);
+      for (let i = 0; i < g.nv * 3; i++) if (!Number.isFinite(g.pos[i]) || g.pos[i] !== h.pos[i]) throw new Error(`position ${i}`);
+      for (let i = 0; i < g.nv; i++) if (Math.abs(Math.hypot(...normalAt(g, i)) - 1) > 0.01) throw new Error(`normal ${i}`);
+    }
+  });
+});
+
+describe('the cast in two sizes of cell (scripts/garden-statues/lib/cast.js)', () => {
+  it('closes over the plane between them: every edge has its two sides, and the volume is right', async () => {
+    // a ball with a rough skin and a thin ring on it, cut by the plane
+    const field = (x, y, z) => {
+      const skin = Math.hypot(x, y, z) - 0.1 + 0.004 * Math.sin(x * 260) * Math.sin(y * 240) * Math.sin(z * 250);
+      return Math.min(skin, Math.hypot(Math.hypot(x - 0.1, z) - 0.05, y - 0.003) - 0.0045) * 0.7;
+    };
+    const pool = {
+      async run(jobs, done) {
+        jobs.forEach((make, i) => {
+          const m = make();
+          if (m.op === 'sample') { const b = sampleBand(field, m.grid, m.roots, m.opts); done({ keys: [...b.keys()], arrays: [...b.values()], evals: b.evals }, i); return; }
+          const nrm = new Float32Array(m.pos.length);
+          refineVertices(field, m.pos, m.grad, nrm, 0, nrm.length / 3, m.opts);
+          done({ pos: m.pos, nrm }, i);
+        });
+      },
+    };
+    const bounds = [-0.16, -0.13, -0.16, 0.17, 0.13, 0.16];
+    expect(makeGrid(bounds, 0.005).h).toBe(0.005);
+    for (const split of [0, 0.021]) {
+      const m = await castSplit(pool, { bounds, cell: 0.005, split });
+      expect(m.dropped).toBe(0);
+      expect(m.seam).toBeGreaterThan(100);
+      const edges = new Map();
+      let volume = 0;
+      for (let i = 0; i < m.idx.length; i += 3) {
+        const t = [m.idx[i], m.idx[i + 1], m.idx[i + 2]], [a, b, c] = t.map((v) => m.pos.subarray(v * 3, v * 3 + 3));
+        for (let e = 0; e < 3; e++) { const q = `${t[e]},${t[(e + 1) % 3]}`; edges.set(q, (edges.get(q) || 0) + 1); }
+        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+      }
+      for (const [q, n] of edges) { const [a, b] = q.split(','); expect(edges.get(`${b},${a}`)).toBe(n); }
+      expect(volume).toBeGreaterThan(0.0041);
+      expect(volume).toBeLessThan(0.0044);
+    }
+  });
+});
+
+describe('Flora, Vertumnus, Pomona, Truth and Sincerity', () => {
+  const DIR = fileURLToPath(new URL('../src/cities/spb/landmarks/summer-garden/sculpts/', import.meta.url));
+  for (const [name, index, model] of [['flora', 49, flora], ['pomona', 42, pomona], ['vertumnus', 41, vertumnus], ['truth', 35, truth], ['sincerity', 36, sincerity]]) {
+    it(`${name}: a model of its own, made from its own clay, within the budget, with a face that keeps its triangles`, async () => {
+      expect(SPECS[index].sculpt).toBe(name);
+      expect(GROUPS.filter((g) => g.ids.includes(index)).map((g) => g.key)).toEqual([name]);
+      expect(model.meta.id).toBe(`summer-garden-statues-${name}`);
+      const recipe = JSON.parse(readFileSync(`${DIR}${name}.sculpt.json`, 'utf8'));
+      expect(recipe.source).toContain(`scripts/garden-statues/statues/${name}.js`);
+      expect(existsSync(fileURLToPath(new URL(`../scripts/garden-statues/statues/${name}.js`, import.meta.url)))).toBe(true);
+      const face = recipe.regions.filter((r) => ['face', 'brow', 'eyes', 'nose', 'mouth', 'chin'].includes(r.name)).map((r) => r.box);      // whole or in rows
+      for (const [level, most, least] of [['near', 60000, 5000], ['lite', 26000, 2000], ['mid', 9000, 500]]) {
+        const s = await openSculpt(new Uint8Array(readFileSync(`${DIR}${name}.${level}.vws`)));
+        expect(s.triangles).toBeLessThanOrEqual(most);
+        expect(s.bounds[4]).toBeCloseTo(recipe.height, 1);
+        let n = 0;
+        for (let t = 0; t < s.idx.length; t += 3) {
+          const c = [0, 1, 2].map((q) => (s.pos[s.idx[t] * 3 + q] + s.pos[s.idx[t + 1] * 3 + q] + s.pos[s.idx[t + 2] * 3 + q]) / 3);
+          if (face.some((b) => c.every((v, q) => v >= b[q] && v <= b[q + 3]))) n++;
+        }
+        expect(n, `${level} face`).toBeGreaterThan(least);
+      }
+    });
+  }
+
+  it('are not one another: their outlines differ', async () => {
+    const outline = async (name) => {
+      const s = await openSculpt(new Uint8Array(readFileSync(`${DIR}${name}.mid.vws`))), rows = Array.from({ length: 24 }, () => [Infinity, -Infinity]);
+      for (let i = 0; i < s.count; i++) {
+        const r = rows[Math.min(23, Math.max(0, Math.floor((s.pos[i * 3 + 1] / s.bounds[4]) * 24)))];
+        r[0] = Math.min(r[0], s.pos[i * 3]);
+        r[1] = Math.max(r[1], s.pos[i * 3]);
+      }
+      return rows.flat();
+    };
+    const all = await Promise.all(['flora', 'pomona', 'vertumnus', 'ceres', 'truth', 'sincerity'].map(outline));
+    for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
+      const mean = all[a].reduce((s, v, i) => s + Math.abs(v - all[b][i]), 0) / all[a].length;
+      expect(mean).toBeGreaterThan(0.02);
+    }
+  });
+});

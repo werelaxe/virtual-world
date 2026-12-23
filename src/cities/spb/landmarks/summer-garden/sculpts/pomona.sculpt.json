@@ -1,0 +1,16 @@
+{
+  "name": "pomona",
+  "title": "Помона (ЛС-75), Гербовый фонтан",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/pomona.js. node scripts/garden-statues/sculpt.mjs pomona --out=pomona.vws, then node scripts/pack-statue.mjs <this file> --source=pomona.vws",
+  "height": 1.957,
+  "floor": 0.24,
+  "regions": [
+    { "name": "face", "box": [-0.2, 1.7, 0.02, 0.05, 1.86, 1], "tris": { "near": 9000, "lite": 4500, "mid": 1300 } },
+    { "name": "hair", "box": [-0.25, 1.86, -0.3, 0.1, 2.02, 0.3], "tris": { "near": 4200, "lite": 1800, "mid": 600, "far": 80 } },
+    { "name": "nape", "box": [-0.25, 1.7, -0.3, 0.1, 1.86, 0.02], "tris": { "near": 3000, "lite": 1300, "mid": 400 } },
+    { "name": "fruit", "box": [-0.5, 0.0, -0.3, -0.17, 0.34, 0.3], "tris": { "near": 7000, "lite": 3000, "mid": 1000 } },
+    { "name": "name", "box": [-0.14, 0.02, 0.15, 0.16, 0.09, 0.3], "tris": { "near": 2600, "lite": 1200, "mid": 200 } },
+    { "name": "hands", "box": [-0.41, 0.82, -0.04, -0.26, 1.02, 0.2], "tris": { "near": 4500, "lite": 1900, "mid": 500 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

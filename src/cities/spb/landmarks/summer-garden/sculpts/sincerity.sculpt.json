@@ -1,0 +1,23 @@
+{
+  "name": "sincerity",
+  "title": "Искренность (ЛС-68)",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/sincerity.js. node scripts/garden-statues/sculpt.mjs sincerity --out=sincerity.vws --cell=3.2, then node scripts/pack-statue.mjs <this file> --source=sincerity.vws",
+  "height": 1.983,
+  "floor": 0.24,
+  "regions": [
+    { "name": "brow", "box": [-0.05, 1.86, 0.035, 0.13, 1.872, 0.3], "tris": { "near": 500, "lite": 250, "mid": 80 } },
+    { "name": "eyes", "box": [-0.05, 1.825, 0.035, 0.13, 1.86, 0.3], "tris": { "near": 3700, "lite": 1850, "mid": 470 } },
+    { "name": "nose", "box": [-0.05, 1.79, 0.035, 0.13, 1.825, 0.3], "tris": { "near": 1600, "lite": 800, "mid": 220 } },
+    { "name": "mouth", "box": [-0.05, 1.758, 0.035, 0.13, 1.79, 0.3], "tris": { "near": 2400, "lite": 1150, "mid": 300 } },
+    { "name": "chin", "box": [-0.05, 1.71, 0.035, 0.13, 1.758, 0.3], "tris": { "near": 1200, "lite": 550, "mid": 140 } },
+    { "name": "hair", "box": [-0.17, 1.872, -0.16, 0.14, 2.02, 0.3], "tris": { "near": 5000, "lite": 2000, "mid": 700, "far": 80 } },
+    { "name": "temple", "box": [-0.17, 1.71, -0.16, -0.05, 1.872, 0.3], "tris": { "near": 2600, "lite": 1100, "mid": 350 } },
+    { "name": "nape", "box": [-0.05, 1.71, -0.16, 0.13, 1.872, 0.035], "tris": { "near": 1800, "lite": 800, "mid": 250 } },
+    { "name": "curls", "box": [0.03, 1.53, 0.0, 0.19, 1.71, 0.3], "tris": { "near": 3500, "lite": 1500, "mid": 400 } },
+    { "name": "lion", "box": [0.2, 0.77, 0.0, 0.49, 1.07, 0.3], "tris": { "near": 9500, "lite": 4200, "mid": 1300, "far": 110 } },
+    { "name": "mane", "box": [0.12, 0.54, -0.06, 0.49, 0.77, 0.3], "tris": { "near": 5000, "lite": 2000, "mid": 600 } },
+    { "name": "hand", "box": [-0.29, 1.19, 0.03, -0.05, 1.36, 0.3], "tris": { "near": 4500, "lite": 1900, "mid": 500 } },
+    { "name": "name", "box": [-0.14, 0.02, 0.16, 0.16, 0.09, 0.3], "tris": { "near": 2400, "lite": 1100, "mid": 200 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

@@ -10,7 +10,7 @@
  *
  * Frame: +z the nose, +x the Senate side (Latin inscription), y = 0 the pavement; metres.
  */
-import { Clay, clamp, smooth, mix, noise3, ell } from './clay.js';
+import { Clay, smooth, mix, noise3, ell } from './clay.js';
 
 /** The top of the rock along its axis. */
 const TOP = [[-9.2, -0.4], [-8.5, 0.35], [-7.4, 1.15], [-6.2, 1.95], [-5.2, 2.6], [-3.9, 3.35], [-2.8, 4.02], [-1.6, 4.6], [-0.5, 4.97], [0.4, 5.1], [1.6, 5.12], [3.0, 5.04], [4.8, 4.92]];
@@ -172,4 +172,3 @@ export const CRACKS = [
   [-1, 0.012, [[-1.9, 3.72], [-2.1, 3.5], [-2.5, 3.32], [-2.95, 3.24], [-3.3, 3.2]]],
   [-1, 0.018, [[-5.3, 2.2], [-4.7, 1.96], [-4.2, 1.9], [-3.7, 1.62], [-3.25, 1.3], [-3.0, 1.1], [-3.12, 0.7], [-3.2, 0.3], [-3.1, 0]]],
 ];
-void clamp;

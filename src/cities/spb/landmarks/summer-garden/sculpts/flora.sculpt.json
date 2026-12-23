@@ -1,0 +1,14 @@
+{
+  "name": "flora",
+  "title": "Флора (ЛС-57), Гербовый фонтан",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/flora.js. node scripts/garden-statues/sculpt.mjs flora --out=flora.vws, then node scripts/pack-statue.mjs <this file> --source=flora.vws",
+  "height": 1.995,
+  "floor": 0.24,
+  "regions": [
+    { "name": "face", "box": [-0.02, 1.68, 0.02, 0.17, 1.9, 1], "tris": { "near": 11000, "lite": 5500, "mid": 1500 } },
+    { "name": "flowers", "box": [-0.06, 0.93, 0.0, 0.42, 1.12, 1], "tris": { "near": 11000, "lite": 4500, "mid": 1300 } },
+    { "name": "wreath", "box": [-0.14, 1.84, -0.18, 0.17, 2.02, 1], "tris": { "near": 8500, "lite": 3600, "mid": 1100, "far": 130 } },
+    { "name": "name", "box": [-0.13, 0.02, 0.14, 0.13, 0.1, 0.3], "tris": { "near": 2000, "lite": 900, "mid": 150 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

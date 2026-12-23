@@ -45,8 +45,8 @@ export function build(k, env) {
   const g = k.geo(env), K = k.KIND, M = k.M, near = g.near;
   const Q = {
     step: k.mat(K.stone, '#8A8078'),
-    granite: k.mat(K.stone, '#ABA7A1', { pattern: k.PATTERN.ashlar, param: 58 }),
-    pink: k.mat(K.marble, '#C3A59B'),
+    granite: k.mat(K.stone, '#B9B7B2', { pattern: k.PATTERN.ashlar, param: 58 }),
+    pink: k.mat(K.marble, '#B5A59E'),
     grey: k.mat(K.marble, '#7C8388'),
     dark: k.mat(K.polished, '#7E766C'),
     // very dark bronze, green only where the rain has run
@@ -54,14 +54,14 @@ export function build(k, env) {
   };
 
   /* the steps and the granite */
-  g.flood(0.8).mat(Q.step);
+  g.flood(0.4).mat(Q.step);
   g.box({ w: 5.5, h: 0.12, d: 8.4, open: 'b' });
   g.box({ w: 4.2, h: 0.22, d: 7.1, y: 0.12, open: 'b' });
   const plan = near || g.mid ? pierPlan() : boxPlan(W, L);
   g.mat(Q.granite);
   tier(g, plan, [[0.24, 0.34], [0.24, 0.84], [0.225, 0.845], [0.225, 1.3], [0.2, 1.34], [0.035, 1.52]]);
   /* the marble */
-  g.flood(0.6).mat(Q.pink);
+  g.flood(0.42).mat(Q.pink);
   tier(g, plan, [[0.035, 1.52], [0.035, 1.56], [0, 1.6], [0, 3.7]]);
   g.mat(Q.dark);
   tier(g, plan, [[0, 3.7], [0.05, 3.71], [0.065, 3.745], [0.05, 3.78], [0.01, 3.79]]);

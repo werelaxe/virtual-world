@@ -22,6 +22,12 @@
  * 4. **Neutral tone mapping keeps the hue of dark colours** (used only without the post chain, the low preset;
  *    the post chain has the same curve in post/final.js).
  *
+ * 5. **Soft shadow edges without noise.** Stock three turns its five shadow taps by a per-pixel noise and leaves
+ *    the averaging to a temporal pass; without one every half shade (under a tree, along a cornice) carries a fine
+ *    dotted pattern that reads as knitted cloth on pale stone. Here the taps stand in a fixed pattern whose weights
+ *    follow the place inside the texel (nine taps, a smooth 5 x 5 texel filter, for the map round the player; four
+ *    taps, 3 x 3, for the wider maps), so the edge is as soft and perfectly smooth.
+ *
  * Every patch checks that the stock text it replaces is really there (the three.js version is pinned, but if
  * it ever changes the patch reports `false` and the lighting system falls back to stock behaviour).
  */
@@ -41,7 +47,7 @@ export const fogUniforms = {
 };
 
 /** What was applied; filled by `applyShaderPatches`. */
-export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false };
+export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false, shadowFilter: false };
 
 /** Where a cascade starts to fade into the next one, as a share of its half-size. */
 const FADE_START = '0.84';
@@ -240,6 +246,61 @@ function patchSafeNormal() {
   return true;
 }
 
+/**
+ * The fixed shadow filter: bilinear comparison taps (the hardware's 2 x 2) placed and weighted so that together they
+ * are a tent over 5 x 5 (or 3 x 3) texels at every position between the texels. `uv` in shadow map space, `z` the
+ * depth to compare, `radius` the softness of the light in texels: above 1.5 the wide filter, else the narrow one.
+ */
+const SHADOW_FILTER = /* glsl */ `
+		// vw: fixed shadow filter, see src/render/sky/patches.js
+		float vwShadowTap( sampler2DShadow shadowMap, vec2 base, float u, float v, vec2 texel, float z ) {
+
+			return texture( shadowMap, vec3( base + vec2( u, v ) * texel, z ) );
+
+		}
+
+		float vwShadowFilter( sampler2DShadow shadowMap, vec2 mapSize, vec3 at, float radius ) {
+
+			vec2 texel = 1.0 / mapSize;
+			vec2 q = at.xy * mapSize;
+			vec2 cell = floor( q + 0.5 );
+			vec2 f = q + 0.5 - cell;
+			vec2 base = ( cell - 0.5 ) * texel;
+			float z = at.z;
+
+			if ( radius > 1.5 ) {
+
+				vec2 w0 = 4.0 - 3.0 * f, w2 = 1.0 + 3.0 * f;
+				vec2 o0 = ( 3.0 - 2.0 * f ) / w0 - 2.0, o1 = ( 3.0 + f ) / 7.0, o2 = f / w2 + 2.0;
+				float a = w0.x * vwShadowTap( shadowMap, base, o0.x, o0.y, texel, z ) + 7.0 * vwShadowTap( shadowMap, base, o1.x, o0.y, texel, z ) + w2.x * vwShadowTap( shadowMap, base, o2.x, o0.y, texel, z );
+				float b = w0.x * vwShadowTap( shadowMap, base, o0.x, o1.y, texel, z ) + 7.0 * vwShadowTap( shadowMap, base, o1.x, o1.y, texel, z ) + w2.x * vwShadowTap( shadowMap, base, o2.x, o1.y, texel, z );
+				float c = w0.x * vwShadowTap( shadowMap, base, o0.x, o2.y, texel, z ) + 7.0 * vwShadowTap( shadowMap, base, o1.x, o2.y, texel, z ) + w2.x * vwShadowTap( shadowMap, base, o2.x, o2.y, texel, z );
+				return ( w0.y * a + 7.0 * b + w2.y * c ) / 144.0;
+
+			}
+
+			vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f;
+			vec2 o0 = ( 2.0 - f ) / w0 - 1.0, o1 = f / w1 + 1.0;
+			return ( w0.y * ( w0.x * vwShadowTap( shadowMap, base, o0.x, o0.y, texel, z ) + w1.x * vwShadowTap( shadowMap, base, o1.x, o0.y, texel, z ) )
+				+ w1.y * ( w0.x * vwShadowTap( shadowMap, base, o0.x, o1.y, texel, z ) + w1.x * vwShadowTap( shadowMap, base, o1.x, o1.y, texel, z ) ) ) / 16.0;
+
+		}
+
+`;
+
+function patchShadowFilter() {
+  const src = ShaderChunk.shadowmap_pars_fragment;
+  const fn = 'float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {';
+  const taps = /vec2 texelSize = vec2\( 1\.0 \) \/ shadowMapSize;[\s\S]*?shadow = \(\s*texture\( shadowMap,[\s\S]*?\) \* 0\.2;/;
+  const at = src.indexOf(fn);
+  const m = taps.exec(src);
+  if (at < 0 || !m || m.index < at || m[0].length > 1400) return false;
+  ShaderChunk.shadowmap_pars_fragment =
+    src.slice(0, at) + SHADOW_FILTER.trim() + '\n\n\t\t' + src.slice(at, m.index) +
+    'shadow = vwShadowFilter( shadowMap, shadowMapSize, shadowCoord.xyz, shadowRadius );' + src.slice(m.index + m[0].length);
+  return true;
+}
+
 function patchIbl() {
   const src = ShaderChunk.lights_fragment_maps;
   const line = 'iblIrradiance += getIBLIrradiance( geometryNormal );';
@@ -250,7 +311,7 @@ function patchIbl() {
 
 /**
  * Apply the patches (idempotent). Call before the first frame.
- * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean, safeNormal: boolean}}
+ * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean, safeNormal: boolean, shadowFilter: boolean}}
  */
 export function applyShaderPatches() {
   if (patchState.applied) return patchState;
@@ -279,6 +340,11 @@ export function applyShaderPatches() {
     patchState.safeNormal = patchSafeNormal();
   } catch (err) {
     patchState.safeNormal = false;
+  }
+  try {
+    patchState.shadowFilter = patchShadowFilter();
+  } catch (err) {
+    patchState.shadowFilter = false;
   }
   if (!patchState.cascades) console.warn('[lighting] the light loop of this three.js version is not the expected one: single shadow map only');
   if (!patchState.fog) console.warn('[lighting] the fog chunks of this three.js version are not the expected ones: stock fog');

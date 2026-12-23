@@ -83,12 +83,12 @@ export function face(o = {}) {
     }
     h += 0.0024 * brow * bump((ax - 0.034) / 0.027, (y - by - 0.004) / 0.0105);
     // nose
-    const b = nb(y) * (0.5 + 0.5 * ns), t = ax / b;
+    const b = nb(y) * (0.5 + 0.5 * ns) * 1.12, t = ax / b;
     if (t < 1.6) {
       const H = Math.max(0, nh(y)) * ns;
       const q = t < 1 ? 1 - t * t : 0;
       // a firm flank below, running out softly into the cheek and, higher up, into the brow
-      const m = y < -0.03 ? 0.3 : y > 0.012 ? 1 : 0.3 + 0.7 * (y + 0.03) / 0.042;
+      const m = y < -0.034 ? 0.5 : y > 0.004 ? 1 : 0.5 + 0.5 * (y + 0.034) / 0.038;
       let n = H * q * (1 - m + m * q);
       // the wings, set off from the tip by a soft groove
       const wing = 0.0128 * ns * Math.pow(bump((ax - 0.0102 * ns) / 0.0084, (y + 0.0396) / 0.0096), 0.6);

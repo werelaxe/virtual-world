@@ -13,13 +13,14 @@ import { headFrame } from './face.js';
 /**
  * `f`: `lips` (how full), `mouth` (how wide), `noseWide`, `noseLong`, `eyeLong`, `eyeHigh`, `slant` (how far the outer
  * corner stands above the inner one), `cheeks`, `jaw`, `brow`, `browIn` (its inner end lifted: a calm look), `browUp` (the whole brow lifted), `smile`, `ears` (size, 0 = none), `earUp`, `earOut`,
+ * `duct` (the flesh in the inner corner of the eye, 0 = none: an open pit),
  * `earFront` (how far forward they sit), `earTall` (their height against their depth), `noseOut` (how far the nose stands out),
  * `lidLow` (how far the lower lid drops), `ballTall` (the height of the eyeball in a head pressed flat),
  * `bold` (how broad and deep the thin lines are cut, 1: a big face needs them broader than the grid of its skin),
  * `cosmetic` (the painted lines of the Egyptians in low relief: brows and the tails of the eyes).
  */
 export function humanFace(C, H, face, o = {}) {
-  const f = { lips: 1, mouth: 1, noseWide: 1, noseLong: 1, eyeLong: 1, eyeHigh: 1, slant: 0, cheeks: 1, jaw: 1, brow: 1, browIn: 0, browUp: 0, smile: 0, ears: 1, earUp: 0, earOut: 0, earFront: 0, earTall: 1, noseOut: 1, lidLow: 1, ballTall: 0, bold: 1, cosmetic: 0, ...(o.human || {}) };
+  const f = { lips: 1, mouth: 1, noseWide: 1, noseLong: 1, eyeLong: 1, eyeHigh: 1, slant: 0, cheeks: 1, jaw: 1, brow: 1, browIn: 0, browUp: 0, smile: 0, ears: 1, earUp: 0, earOut: 0, earFront: 0, earTall: 1, noseOut: 1, lidLow: 1, ballTall: 0, duct: 0, bold: 1, cosmetic: 0, ...(o.human || {}) };
   const { hs, at, ax, r } = headFrame(H);
   const E = (x, y, z, rx, ry, rz, k, more) => C.ell(at(x, y, z), r(rx, ry, rz), { ax, k: k * hs, ...more });
   const sec = (st) => st.map((q) => [q[0], ...q.slice(1).map((v) => v * hs)]);
@@ -75,6 +76,8 @@ export function humanFace(C, H, face, o = {}) {
     const st = rows.map(([t, a, b]) => (s > 0 ? [t, 0.2, b, a] : [t, 0.2, a, b]));
     C.chain([0, 1, 2, 3, 4, 5].map((i) => at(...P(i / 5))), sec(st), { x: ax[2], n: 5, k: 0.012 * hs, cut: true });
     E(s * ex, -0.005, 0.755 - back, 0.25 * mix(1, eL, 0.5), 0.235 * tall, 0.25, 0.004);
+    // the inner corner is filled with flesh, or it is a pit beside the nose
+    if (f.duct) E(s * (ex - 0.17), -0.02, 0.85, 0.1, 0.075, 0.095 * f.duct, 0.05);
     if (o.pupil) {
       const q = skin([[s * (ex - 0.02), 0.012, 1.01]])[0];
       C.ell(q, 0.07 * hs, { k: 0.01 * hs, cut: true });

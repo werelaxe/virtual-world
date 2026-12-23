@@ -371,7 +371,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
     }
   });
 
-  it('the far level is the silhouette of the beast, not a tent over it', async () => {
+  it('the mid and far levels are the silhouette of the beast, not a tent over it', async () => {
     // the reach in x and z of the section at the height `y`
     const cut = (m, y) => {
       const b = [Infinity, -Infinity, Infinity, -Infinity];
@@ -389,10 +389,13 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
       return b;
     };
     for (const name in KEYS) {
-      const near = await open(name, 'near'), far = await open(name, 'far'), h = near.bounds[4];
-      for (const q of [0.1, 0.3, 0.5]) {
-        const a = cut(near, q * h), b = cut(far, q * h);
-        for (let i = 0; i < 4; i++) expect(Math.abs(a[i] - b[i]) / h, `${name} at ${q} of its height`).toBeLessThan(0.15);
+      const near = await open(name, 'near'), h = near.bounds[4];
+      for (const [level, most] of [['mid', 0.12], ['far', 0.15]]) {
+        const m = await open(name, level);
+        for (const q of [0.1, 0.3, 0.5]) {
+          const a = cut(near, q * h), b = cut(m, q * h);
+          for (let i = 0; i < 4; i++) expect(Math.abs(a[i] - b[i]) / h, `${name}.${level} at ${q} of its height`).toBeLessThan(most);
+        }
       }
     }
   });
@@ -510,7 +513,7 @@ describe('beast models', () => {
         const axes = new Set();
         let far = 0, lit = 0;
         for (let i = 0; i < aMat.length / 4; i++) {
-          const carved = aMat[i * 4 + 2] === 1 && [k.KIND.stone, k.KIND.polished].includes(aMat[i * 4]);
+          const carved = aMat[i * 4 + 2] >= 1 && [k.KIND.stone, k.KIND.polished].includes(aMat[i * 4]);
           if (!(LIT.includes(aMat[i * 4]) || carved) || aMat[i * 4 + 1] || !aMat[i * 4 + 3]) continue;
           lit++;
           if (Math.hypot(uv[i * 2], uv[i * 2 + 1]) > 3.4) far++;

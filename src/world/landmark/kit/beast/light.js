@@ -9,7 +9,7 @@
  *   ownLight(g, from);
  *
  * A beast of granite takes `k.mat(KIND.stone | KIND.polished, hex, { param: 1 })`: it keeps the grain of the stone and is
- * modelled like marble. With `axes: true` every part of the model in one of these kinds needs the call, small ones included; a part with
+ * modelled like marble (`KIND.stone` with `param: 2`: the same in coarse granite, its crystals seen from afar). With `axes: true` every part of the model in one of these kinds needs the call, small ones included; a part with
  * a pattern keeps its uv (the shader does not read an offset there).
  */
 import { KIND } from '../../mats.js';
@@ -17,8 +17,8 @@ import { KIND } from '../../mats.js';
 const LIT = [KIND.marble, KIND.bronze, KIND.patina, KIND.gold];
 const STONE = [KIND.stone, KIND.polished];
 
-/** Does the shader read the uv of vertex `i` as an offset? (A plain stone does with param 1 = carved.) */
-const own = (mt, i) => !mt[i * 4 + 1] && (LIT.includes(mt[i * 4]) || (mt[i * 4 + 2] === 1 && STONE.includes(mt[i * 4])));
+/** Does the shader read the uv of vertex `i` as an offset? (A plain stone does with param 1 = carved, 2 = coarse granite.) */
+const own = (mt, i) => !mt[i * 4 + 1] && (LIT.includes(mt[i * 4]) || (mt[i * 4 + 2] >= 1 && STONE.includes(mt[i * 4])));
 
 /** Light what was drawn since vertex `from` from round the middle of its own plan. */
 export function ownLight(g, from) {

@@ -23,6 +23,11 @@ export async function startPool(module, entry, params, threads = 2) {
   });
   return {
     threads,
+    /** Deal `jobs` (messages for worker.js) out to the workers; `done(reply, i)` takes the answers. */
+    async run(jobs, done, transfer = () => []) {
+      let at = 0;
+      await Promise.all(workers.map(async (w) => { while (at < jobs.length) { const i = at++, m = jobs[i](); done(await call(w, m, transfer(m)), i); } }));
+    },
     /** Polygonise the field of the workers inside `bounds` with cells of `cell` metres. */
     async polygonise({ bounds, cell, safety = 1.25, slack = 0, aoRadii = null }) {
       const grid = makeGrid(bounds, cell);

@@ -1,0 +1,22 @@
+{
+  "name": "truth",
+  "title": "Истина (ЛС-27)",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/truth.js. node scripts/garden-statues/sculpt.mjs truth --out=truth.vws --cell=3, then node scripts/pack-statue.mjs <this file> --source=truth.vws",
+  "height": 1.989,
+  "floor": 0.24,
+  "regions": [
+    { "name": "brow", "box": [-0.08, 1.845, -0.01, 0.045, 1.885, 0.3], "tris": { "near": 1300, "lite": 600, "mid": 150 } },
+    { "name": "eyes", "box": [-0.08, 1.8, -0.01, 0.045, 1.845, 0.3], "tris": { "near": 3800, "lite": 1900, "mid": 480 } },
+    { "name": "nose", "box": [-0.08, 1.772, -0.01, 0.045, 1.8, 0.3], "tris": { "near": 1300, "lite": 650, "mid": 180 } },
+    { "name": "mouth", "box": [-0.08, 1.738, -0.01, 0.045, 1.772, 0.3], "tris": { "near": 2600, "lite": 1250, "mid": 320 } },
+    { "name": "chin", "box": [-0.08, 1.69, -0.01, 0.045, 1.738, 0.3], "tris": { "near": 1000, "lite": 450, "mid": 120 } },
+    { "name": "hair", "box": [-0.08, 1.885, -0.3, 0.3, 2.03, 0.3], "tris": { "near": 5000, "lite": 2000, "mid": 700, "far": 90 } },
+    { "name": "temple", "box": [0.045, 1.69, -0.3, 0.3, 1.885, 0.3], "tris": { "near": 4500, "lite": 1900, "mid": 600 } },
+    { "name": "sun", "box": [-0.4, 1.63, -0.02, -0.18, 1.84, 0.3], "tris": { "near": 6500, "lite": 2900, "mid": 900, "far": 60 } },
+    { "name": "cloth", "box": [-0.08, 0.78, 0.04, 0.26, 1.2, 0.3], "tris": { "near": 6000, "lite": 2500, "mid": 700 } },
+    { "name": "book", "box": [0.26, 0.88, -0.14, 0.52, 1.24, 0.3], "tris": { "near": 3600, "lite": 1600, "mid": 500 } },
+    { "name": "toes", "box": [-0.42, 0.25, -0.26, -0.2, 0.37, 0.05], "tris": { "near": 2600, "lite": 1000, "mid": 250 } },
+    { "name": "name", "box": [-0.13, 0.02, 0.12, 0.13, 0.066, 0.3], "tris": { "near": 2000, "lite": 900, "mid": 180 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "vertumnus",
+  "title": "Вертумн (ЛС-73), Гербовый фонтан",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/vertumnus.js. node scripts/garden-statues/sculpt.mjs vertumnus --out=vertumnus.vws, then node scripts/pack-statue.mjs <this file> --source=vertumnus.vws",
+  "height": 1.96,
+  "floor": 0.24,
+  "regions": [
+    { "name": "face", "box": [-0.02, 1.68, 0.05, 0.16, 1.855, 0.3], "tris": { "near": 8500, "lite": 4200, "mid": 1200 } },
+    { "name": "wreath", "box": [-0.16, 1.855, -0.14, 0.2, 2.03, 0.3], "tris": { "near": 8000, "lite": 3400, "mid": 1000, "far": 120 } },
+    { "name": "fruit", "box": [-0.24, 0.94, 0.05, -0.02, 1.32, 0.3], "tris": { "near": 9000, "lite": 3800, "mid": 1100, "far": 60 } },
+    { "name": "gifts", "box": [0.04, 0.2, -0.2, 0.25, 0.7, 0.12], "tris": { "near": 8500, "lite": 3500, "mid": 1000 } },
+    { "name": "name", "box": [-0.13, 0.02, 0.17, 0.14, 0.09, 0.3], "tris": { "near": 2400, "lite": 1100, "mid": 200 } }
+  ],
+  "levels": { "near": 60000, "lite": 26000, "mid": 9000, "far": 1000 }
+}

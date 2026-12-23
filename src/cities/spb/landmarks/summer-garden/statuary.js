@@ -7,7 +7,7 @@
  * split into landmark models by alley (`GROUPS`, one file `summer-garden-statues-<key>.js` each), anchored at
  * the middle of their statues with their own radius: the landmark system makes near only those close by and in
  * view, within its budget of near triangles in view, and shows the others at their mid level. The fence stays in
- * `summer-garden.js`. A sculpted statue (`sculpt` in its spec: Ceres) is drawn from the files in `sculpts/`
+ * `summer-garden.js`. A sculpted statue (`sculpt` in its spec: Ceres, Flora and others) is drawn from the files in `sculpts/`
  * (landmark/sculpt.js) and has a model of its own; its spec keeps the kit figure for when a file cannot be had.
  *
  * Levels: near = the carved statue (kit figure detail 'high', the drapery of carving.js, every attribute, the
@@ -52,10 +52,15 @@ const YAW = STATUES.map((s) => s[4]);
  */
 export const GROUPS = [
   { key: 'a', name: 'Главная аллея у Невской ограды', ids: [61, 62, 64, 65, 71, 72, 77, 78, 85, 88, 89] },
-  { key: 'b', name: 'Главная аллея, северная часть', ids: [41, 42, 45, 49, 50, 54, 55, 57, 59] },
+  { key: 'b', name: 'Главная аллея, северная часть', ids: [45, 50, 54, 55, 57, 59] },
   // a sculpted statue has a model of its own: its files, its distances (`nearTo`) and its cross-fade
   { key: 'ceres', name: 'Церера', ids: [43] },
-  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 35, 36, 37, 38] },
+  { key: 'flora', name: 'Флора', ids: [49] },
+  { key: 'vertumnus', name: 'Вертумн', ids: [41] },
+  { key: 'pomona', name: 'Помона', ids: [42] },
+  { key: 'truth', name: 'Истина', ids: [35] },
+  { key: 'sincerity', name: 'Искренность', ids: [36] },
+  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 31, 32, 37, 38] },
   { key: 'd', name: 'Главная аллея, южный конец', ids: [0, 1, 2, 3] },
   { key: 'e', name: 'Философы и «Похищение сабинянки»', ids: [39, 44, 46, 47, 52, 53, 56, 60] },
   { key: 'f', name: 'Аллея у Лебяжьей канавки, север', ids: [63, 70, 79, 80, 86] },

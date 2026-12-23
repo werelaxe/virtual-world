@@ -13,6 +13,8 @@ import { waveLock } from '../lib/hair.js';
 import { rose, floret, leaf } from '../lib/flowers.js';
 import { drawFrom, drawRound, roll, column, under, all, lineThrough } from '../lib/cloth.js';
 
+/** From the throat up the cells are half as wide (lib/cast.js). */
+export const FINE = 1.655;
 export const BOUNDS = [-0.36, -0.01, -0.3, 0.42, 2.03, 0.3];
 const SLAB = 0.12;
 const MUSEUM = -16;      // the azimuth of the museum photograph, the main record of the drapery: (u, y) below are its axes

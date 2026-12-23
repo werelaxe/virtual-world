@@ -384,7 +384,7 @@ if (uLmFade.y != 0.0) {
 {
   vec2 lmTq = vMapUv * vec2(textureSize(map, 0));
   float lmTl = 0.5 * log2(max(1.0, max(dot(dFdx(lmTq), dFdx(lmTq)), dot(dFdy(lmTq), dFdy(lmTq)))));
-  diffuseColor.a *= 1.0 + 0.45 * lmTl;
+  diffuseColor.a *= 1.0 + 0.35 * lmTl;
 }
 #endif` },
       color_fragment: COLOR_FRAGMENT,

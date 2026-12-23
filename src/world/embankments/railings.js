@@ -3,7 +3,8 @@
  *
  * The embankment and bridge builders hand over lists of bays and pedestals per tile ("sources"). A few times a
  * second the lists around the camera are sorted into instance buffers, one InstancedMesh per kind:
- * - iron bays near the camera: the real geometry of the pattern (patterns.js);
+ * - iron bays near the camera: the real geometry of the pattern (patterns.js), with cast figures in a finer version
+ *   within CLOSE metres;
  * - iron bays farther away: one textured card each, the same pattern painted into a texture;
  * - pedestals, obelisks, lanterns, mooring rings: their real geometry.
  * So the cost follows what is near the player, not what is loaded.
@@ -41,6 +42,9 @@ function cardGeometry(clear, height) {
   g.setIndex([0, 1, 2, 0, 2, 3]);
   return g;
 }
+
+/** Metres from the camera within which a bay with cast figures shows their finest version. */
+const CLOSE = 11;
 
 /** A growable InstancedMesh. */
 class Pool {
@@ -127,6 +131,7 @@ export class Railings {
       bridge: { detail: 45, cards: 300, posts: 400 },
     };
     this.detail = new Map();
+    this.close = new Map();
     this.cards = new Map();
     this.posts = new Map();
     this._textures = [];
@@ -142,6 +147,11 @@ export class Railings {
       this._materials.push(mat);
       this.cards.set(type, new Pool(ctx.scene, cardGeometry(r.clear, r.height), mat, `railing-card-${type}`, { renderOrder: 60 }));
       this.detail.get(type).clear = r.clear;
+      if (r.close) {
+        const fine = new Pool(ctx.scene, geometryOf(r.close, false), this.iron, `railing-close-${type}`, { castShadow: true, noReflection: true, nearShadow: true });
+        fine.clear = r.clear;
+        this.close.set(type, fine);
+      }
       this.cards.get(type).clear = r.clear;
     }
     for (const key of Object.keys(kit.posts)) {
@@ -236,6 +246,7 @@ export class Railings {
     at.y = cam.y;
     at.z = cam.z;
     for (const p of this.detail.values()) p.begin();
+    for (const p of this.close.values()) p.begin();
     for (const p of this.cards.values()) p.begin();
     for (const p of this.posts.values()) p.begin();
     const stats = this.stats;
@@ -265,7 +276,7 @@ export class Railings {
         const d2 = mx * mx + my * my + mz * mz;
         if (d2 > cc) continue;
         const type = b[k + 6];
-        const pool = d2 < dd ? this.detail.get(type) : this.cards.get(type);
+        const pool = d2 < dd ? (d2 < CLOSE * CLOSE && this.close.get(type)) || this.detail.get(type) : this.cards.get(type);
         if (!pool) continue;
         const i = pool.next();
         const hx = x1 - x0;
@@ -333,7 +344,7 @@ export class Railings {
     }
     let tris = 0;
     let calls = 0;
-    for (const group of [this.detail, this.cards, this.posts]) {
+    for (const group of [this.detail, this.close, this.cards, this.posts]) {
       for (const pool of group.values()) {
         pool.end();
         if (pool.count > 0) {
@@ -347,7 +358,7 @@ export class Railings {
   }
 
   dispose() {
-    for (const group of [this.detail, this.cards, this.posts]) for (const pool of group.values()) pool.dispose();
+    for (const group of [this.detail, this.close, this.cards, this.posts]) for (const pool of group.values()) pool.dispose();
     for (const t of this._textures) t.dispose();
     for (const m of this._materials) m.dispose();
     this.stone.dispose();

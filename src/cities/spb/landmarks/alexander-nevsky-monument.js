@@ -51,13 +51,13 @@ const upper = (y) => { const t = (y - Y1) / (Y3 - Y1); return [1.11 - 0.11 * t, 
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND, near = g.near, far = g.far;
   const Q = {
-    granite: k.mat(K.stone, '#B09688'),
-    step: k.mat(K.stone, '#A89488'),
-    post: k.mat(K.stone, '#A08C80'),
+    granite: k.mat(K.stone, '#AA998E'),
+    step: k.mat(K.stone, '#A2958C'),
+    post: k.mat(K.stone, '#9A8C83'),
     pave: k.mat(K.stone, '#968C84'),
     dark: k.mat(K.stone, '#57493F'),
-    cut: k.mat(K.stone, '#8B7467'),
-    letter: k.mat(K.stone, '#CDB5A4'),
+    cut: k.mat(K.stone, '#86766B'),
+    letter: k.mat(K.stone, '#CDBBAC'),
     green: k.mat(K.porous, '#4C6034'),
     lawn: k.mat(K.porous, '#5F7340'),
     iron: k.mat(K.iron, '#4B5250'),
@@ -67,7 +67,7 @@ export function build(k, env) {
   court(g, Q);
 
   /* the terrace: steps between square blocks at the corners */
-  g.flood(0.85).mat(Q.step);
+  g.flood(0.32).mat(Q.step);
   g.box({ w: 4.3, h: Y0, d: 6.1, open: 'b' });
   for (const i of far ? [2] : [1, 2]) {
     const y = Y0 - 0.15 * i, e = 0.36 * i;
@@ -80,7 +80,7 @@ export function build(k, env) {
   for (const x of [-1, 1]) for (const z of [-1, 1]) g.box({ w: 1.42, h: Y0 + 0.02, d: 1.42, x: x * 2.2, z: z * 2.74, open: 'b' });
 
   /* the block */
-  g.flood(1);
+  g.flood(0.4);
   const F = finishOf(g, 6);
   const lo = [[1.275, 2.395, Y0], [1.2, 2.31, Y1 - 0.34]], u1 = upper(Y1);
   const R = (a, b, y, ca = 0.002, cb = 0.002) => plan(a, b, ca, cb).map(([x, z]) => [x, y, z]);
@@ -113,7 +113,7 @@ export function build(k, env) {
   if (near) prayer(g, k, Q);
 
   /* the statue */
-  g.mat(Q.bronze).flood(0.65);
+  g.mat(Q.bronze).flood(0.55);
   g.push().at(0, TOP, 0.12).scale(1.12);
   nevsky(g);
   g.pop();
@@ -212,7 +212,7 @@ function prayer(g, k, Q) {
 /** The wedge of granite before the horse and the bronze scroll that slides down it. */
 function scroll(g, k, F, Q) {
   const near = g.near, z0 = 3.0, z1 = 4.55, h0 = 0.98, h1 = 0.22, hw = 0.46;
-  g.mat(Q.granite).flood(0.9);
+  g.mat(Q.granite).flood(0.2);
   F.sync();
   const pr = [[z0, 0], [z1, 0], [z1, h1], [z0 + 0.55, h0], [z0, h0]];
   for (const s of [-1, 1]) grid(g, F, [pr.map(([z, y]) => [s * hw, y, z]), pr.map(([z, y]) => [s * hw, 0.3 * y, z0 + (z - z0) * 0.02])], { closed: true, flip: s > 0 });
@@ -255,7 +255,7 @@ function scroll(g, k, F, Q) {
 /** The court: paving, a ring of lawn and clipped shrubs, granite posts with panels of railing. */
 function court(g, Q) {
   const near = g.near, { x, z, r, n } = RING, N = near ? 56 : g.mid ? 28 : 14;
-  g.flood(0.5);
+  g.flood(0.1);
   g.push().at(x, 0, z);
   g.mat(Q.lawn).lathe({ profile: [[r - 0.05, 0], [r - 0.05, 0.05], [6.1, 0.07], [6.1, 0]], segments: N });
   g.mat(Q.pave).lathe({ profile: [[6.15, 0], [6.15, 0.085], [0, 0.085]], segments: N });

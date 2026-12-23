@@ -11,7 +11,8 @@
  * the ground height under each instance once the ground of the tile is known.
  *
  * Mapped props are drawn where the map puts them (street.md §14: no lines of benches and bins along ordinary
- * pavements). Generated here, because the map has none: the posts, arms and heads of the signals and the
+ * pavements), except that a bench or a bin mapped into a hedge stands in front of it (vegetation/benches.js).
+ * Generated here, because the map has none: the posts, arms and heads of the signals and the
  * pedestrian heads of signalled crossings, controller cabinets, the 5.19 crossing signs, the other road signs
  * along the streets by tier, the shelter, sign, plates and bin of every stop, wheel guards at carriage arches
  * (§10.3), an urn by some garden benches.
@@ -19,6 +20,7 @@
 import { hashFloat } from '../../core/rng.js';
 import { wayTier, isDrivable } from '../roads/surfaces.js';
 import { tileCrossings } from '../roads/ramps.js';
+import { hedgeLines, benchByHedge, benchLine, clearOfHedge, clearOfBenches } from '../vegetation/benches.js';
 import { MODEL, ADCOLUMN_APOTHEM } from './models.js';
 import { TileMask, GROUND, AREA } from './mask.js';
 import { STRIDE, I, FACE, FACE_FLAG, POSTERS, TEXT_BASE, HEAD, HEAD_STRIDE, SEAT_STRIDE } from './kinds.js';
@@ -859,9 +861,11 @@ const BENCH = {
 
 function placeBenches(C, out, benches, bins) {
   const binSpots = bins.map((p) => [p.x / 100, p.y / 100]);
+  const hedges = benches.length ? hedgeLines(C.tile) : [];
+  const stood = [];
   for (const p of benches) {
-    const x = p.x / 100;
-    const y = p.y / 100;
+    let x = p.x / 100;
+    let y = p.y / 100;
     if (C.mask.at(x, y) === GROUND.BUILDING) continue;
     const seed = hashFloat('bench', C.key, p.x, p.y);
     const area = C.mask.areaAt(x, y);
@@ -889,8 +893,20 @@ function placeBenches(C, out, benches, bins) {
     else model = u < 0.6 ? MODEL.bench_bn1 : MODEL.bench_bn2;
     if (model === MODEL.bench_bn2) tint = seed < 0.55 ? TINTS.benchBrown : TINTS.benchGreen;
     else if (model === MODEL.bench_bn5) tint = [TINTS.benchGreen, TINTS.benchBlue, TINTS.benchBrown, TINTS.yellow][Math.floor(seed * 4)];
-    out.put(model, x, y, 0, yaw, 1, 1, 1, 0, tint, seed);
+    // against a hedge: its back to the leaves, clear of them; the short bench where the long one has no room
+    const by = benchByHedge(hedges, x, y, Math.sin(yaw), -Math.cos(yaw), [BENCH[model][1], BENCH[MODEL.bench_bn2][1]], stood);
+    if (by) {
+      x = by.x;
+      y = by.y;
+      yaw = yawFacing(by.fx, by.fy);
+      stood.push(...benchLine(x, y, by.fx, by.fy, by.L));
+      if (by.L < BENCH[model][1]) {
+        model = MODEL.bench_bn2;
+        tint = TINTS.benchGreen;
+      }
+    }
     const [seatH, L, back] = BENCH[model];
+    out.put(model, x, y, 0, yaw, 1, 1, 1, 0, tint, seed);
     out.seats.push(x, seatH, -y, yaw, L);
     out.box(x, y, yaw, L / 2, back, 0, 0.9);
     out.count('bench');
@@ -923,9 +939,9 @@ function placeBenches(C, out, benches, bins) {
 /* --------------------------------------------------------------------------------------------- bins */
 
 function placeBins(C, out, bins) {
+  const hedges = bins.length ? hedgeLines(C.tile) : [];
   for (const p of bins) {
-    const x = p.x / 100;
-    const y = p.y / 100;
+    const [x, y] = clearOfBenches(out.seats, ...clearOfHedge(hedges, p.x / 100, p.y / 100, 0.32), 0.3);
     if (C.mask.at(x, y) === GROUND.BUILDING) continue;
     const seed = hashFloat('bin', C.key, p.x, p.y);
     const area = C.mask.areaAt(x, y);

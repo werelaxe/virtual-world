@@ -5,9 +5,10 @@
  *
  *   node scripts/garden-statues/sculpt.mjs <name> --preview=<file>.png [--cell=4] [--views=museum,front,left] [--height=760]
  *        [--parts=head,bust] [--box=x0,y0,z0,x1,y1,z1]            a look without a browser (cell in millimetres)
- *   node scripts/garden-statues/sculpt.mjs <name> --out=<file>.vws [--cell=2.5]
+ *   node scripts/garden-statues/sculpt.mjs <name> --out=<file>.vws [--cell=2.8]
  *   node scripts/pack-statue.mjs src/cities/spb/landmarks/summer-garden/sculpts/<name>.sculpt.json --source=<file>.vws
  *   --from=<file>.vws previews a mesh cast earlier; --threads=3
+ * A statue that exports `FINE` is cast in cells half as wide above that height (its head: lib/cast.js); --fine does it in a preview.
  *
  * A statue module exports `build(params)` (the field; `params.parts` limits it to some parts), `BOUNDS` and `VIEWS`
  * (cameras of the software renderer: yaw 0 = in front, 90 = at the left hand of the figure).
@@ -19,7 +20,8 @@ import { gzipSync } from 'node:zlib';
 import { startPool } from '../horse-tamers/lib/pool.js';
 import { renderView } from '../horse-tamers/lib/raster.js';
 import { writePNG } from '../horse-tamers/lib/png.js';
-import { decodeSculpt, encodeSculpt, openSculpt } from '../../src/world/landmark/sculptFormat.js';
+import { castSplit } from './lib/cast.js';
+import { encodeSculpt, openSculpt } from '../../src/world/landmark/sculptFormat.js';
 
 const args = {}, names = [];
 for (const a of process.argv.slice(2)) { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] ?? true; else names.push(a); }
@@ -29,11 +31,13 @@ const secs = () => `${((Date.now() - t0) / 1000).toFixed(0)} s`;
 
 let mesh;
 if (args.from) {
-  mesh = decodeSculpt(await openSculpt(readFileSync(resolve(args.from))));
+  mesh = await openSculpt(readFileSync(resolve(args.from)));
 } else {
   const params = { parts: args.parts ? String(args.parts).split(',') : null };
   const pool = await startPool(url, 'build', params, Number(args.threads || 3));
-  mesh = crumbs(await pool.polygonise({ bounds: args.box ? args.box.split(',').map(Number) : mod.BOUNDS, cell: Number(args.cell || (args.out ? 2.5 : 4)) / 1000, safety: Number(args.safety || (args.out ? 2 : 1.25)), aoRadii: args.out ? null : [0.004, 0.012, 0.035, 0.1] }));
+  const bounds = args.box ? args.box.split(',').map(Number) : mod.BOUNDS, split = args.fine === true ? mod.FINE : args.fine ? Number(args.fine) : args.out ? mod.FINE : null;
+  const job = { bounds, cell: Number(args.cell || (args.out ? (split ? 2.8 : 2.5) : 4)) / 1000, safety: Number(args.safety || (args.out ? 2 : 1.25)), aoRadii: args.out ? null : [0.004, 0.012, 0.035, 0.1] };
+  mesh = crumbs(await (split ? castSplit(pool, { ...job, split }) : pool.polygonise(job)));
   await pool.close();
 }
 console.log(`${names[0]}: ${mesh.pos.length / 3} vertices, ${mesh.idx.length / 3} triangles, ${mesh.dropped || 0} holes, ${secs()}`);

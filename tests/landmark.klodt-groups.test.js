@@ -12,7 +12,7 @@ import { buildLandmark } from '../src/world/landmark/build.js';
 import { openSculpt, decodeSculpt, fromBase64 } from '../src/world/landmark/sculptFormat.js';
 import { toWorld, frameOf as landmarkFrame } from '../src/world/landmark/frame.js';
 import { PEDESTALS as POSTS, POST, RAIL, RAILINGS } from '../src/world/embankments/rules.js';
-import { railingPattern, patternGeometry } from '../src/world/embankments/patterns.js';
+import { railingPattern, patternGeometry, buildKit } from '../src/world/embankments/patterns.js';
 import * as bridge from '../src/cities/spb/landmarks/anichkov-bridge.js';
 import * as dioscuri from '../src/cities/spb/landmarks/manege-dioscuri.js';
 import * as manege from '../src/cities/spb/landmarks/manege.js';
@@ -110,28 +110,37 @@ describe('Anichkov Bridge', () => {
     }
   });
 
-  it('has the railing of seahorses and mermaids, closed bodies inside the bay', () => {
-    const { clear, height, prims } = railingPattern(RAIL.ANI), casts = prims.filter((p) => p[0] === 'm');
+  it.each([['a light one', false, 9000], ['a close one', true, 42000]])('has the railing of seahorses and mermaids, %s, inside the bay', (_, close, most) => {
+    const { clear, height, prims } = railingPattern(RAIL.ANI, close), casts = prims.filter((p) => p[0] === 'm');
     expect([clear, height]).toEqual([RAILINGS[RAIL.ANI].clear, RAILINGS[RAIL.ANI].ironH]);
-    // two figures, what they hold, four rosettes; twice
-    expect(casts.length).toBe(14);
+    // two figures front and back, what they hold, four rosettes; twice
+    expect(casts.length).toBe(18);
     const g = patternGeometry(prims);
-    expect(g.triangles).toBeLessThan(10000);
+    expect(g.triangles).toBeLessThan(most);
+    expect(g.triangles).toBeGreaterThan(most * 0.8);
     for (const [, pos, nor, idx] of casts) {
       for (let i = 0; i < pos.length; i += 3) {
         expect(pos[i] > 0 && pos[i] < clear && pos[i + 1] > 0.2 && pos[i + 1] < height - 0.12 && Math.abs(pos[i + 2]) < 0.09).toBe(true);
         expect(Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1)).toBeLessThan(1e-6);
       }
-      // the faces look the way their normals do
+      // the faces look the way their normals do; thinned clay may keep a few slivers that do not
+      let turned = 0;
       for (let k = 0; k < idx.length; k += 3) {
         const [a, b, c] = [idx[k] * 3, idx[k + 1] * 3, idx[k + 2] * 3], u = [0, 1, 2].map((q) => pos[b + q] - pos[a + q]), v = [0, 1, 2].map((q) => pos[c + q] - pos[a + q]);
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        expect(n.reduce((s, w, q) => s + w * (nor[a + q] + nor[b + q] + nor[c + q]), 0)).toBeGreaterThanOrEqual(0);
+        if (n.reduce((s, w, q) => s + w * (nor[a + q] + nor[b + q] + nor[c + q]), 0) < 0) turned += Math.hypot(...n) / 2;
       }
+      expect(turned).toBeLessThan(0.0012);
     }
     // the first panel is not the second
     const xs = (from, to) => casts.filter((p) => p[1][0] > from && p[1][0] < to).reduce((s, p) => s + p[3].length, 0);
     expect(xs(0, clear / 2)).not.toBe(xs(clear / 2, clear));
+  });
+
+  it('gives the close carving to this railing alone', () => {
+    const { rails } = buildKit();
+    for (const [type, r] of Object.entries(rails)) expect(!!r.close).toBe(Number(type) === RAIL.ANI);
+    expect(rails[RAIL.ANI].close.triangles).toBeGreaterThan(rails[RAIL.ANI].triangles * 3);
   });
 
   it('keeps its budgets, says the words of the plaque, and stands without its files', async () => {

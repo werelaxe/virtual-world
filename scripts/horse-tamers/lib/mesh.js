@@ -86,9 +86,11 @@ export function mergeBlocks(maps) {
 
 /**
  * Surface nets over the sampled band.
- * @returns {{pos: Float32Array, grad: Float32Array, idx: Uint32Array, dropped: number}}
+ * @param {(i: number, j: number, k: number, axis: number) => boolean} [only] which crossed lattice edges make a quad
+ *   (all when left out); `at(i, j, k)` and `value(i, j, k)` of the result let another lattice be joined on
+ * @returns {{pos: Float32Array, grad: Float32Array, idx: Uint32Array, dropped: number, at: Function, value: Function}}
  */
-export function surfaceNets(grid, blocks) {
+export function surfaceNets(grid, blocks, only = null) {
   const { o, h, nb } = grid;
   const nbx = nb[0], nby = nb[1], nbz = nb[2];
   const S = BS + 1, S2 = S * S;
@@ -174,7 +176,7 @@ export function surfaceNets(grid, blocks) {
         const v1 = a === 0 ? (i < 15 ? src[i + 1 + 16 * (j + 16 * k)] : valueAt(gi + 1, gj, gk))
           : a === 1 ? (j < 15 ? src[i + 16 * (j + 1 + 16 * k)] : valueAt(gi, gj + 1, gk))
             : (k < 15 ? src[i + 16 * (j + 16 * (k + 1))] : valueAt(gi, gj, gk + 1));
-        if (v1 !== v1 || (v0 < 0) === (v1 < 0)) continue;
+        if (v1 !== v1 || (v0 < 0) === (v1 < 0) || (only && !only(gi, gj, gk, a))) continue;
         const B = AX[(a + 1) % 3], C = AX[(a + 2) % 3];
         const q0 = vertexAt(gi - B[0] - C[0], gj - B[1] - C[1], gk - B[2] - C[2]);
         const q1 = vertexAt(gi - C[0], gj - C[1], gk - C[2]);
@@ -194,7 +196,7 @@ export function surfaceNets(grid, blocks) {
       }
     }
   }
-  return { pos: pos.slice(0, nv * 3), grad: grad.slice(0, nv * 3), idx: idx.slice(0, ni), dropped };
+  return { pos: pos.slice(0, nv * 3), grad: grad.slice(0, nv * 3), idx: idx.slice(0, ni), dropped, at: vertexAt, value: valueAt };
 }
 
 /**

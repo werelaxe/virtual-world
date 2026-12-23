@@ -20,6 +20,8 @@ import * as nereid from '../src/cities/spb/landmarks/summer-garden-nereid.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
 import { buildTerrain } from '../src/world/geom/terrain.js';
 import { MAT } from '../src/world/roads/surfaces.js';
+import { placeTile } from '../src/world/props/place.js';
+import { benchByHedge } from '../src/world/vegetation/benches.js';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const T = 250;
@@ -117,6 +119,27 @@ describe('the ground of the garden', () => {
       // a strip one can walk on stays what it was
       expect(paved(build(1.2, lod))).toBeCloseTo(300, 0);
     }
+  });
+});
+
+describe('a bench by a hedge', () => {
+  const wall = [0, 0, 20, 0, 0.45];
+  it('turns its back to the leaves and stands clear of them, on its own side', () => {
+    for (const [y, fy] of [[0.6, 1], [0.6, -1], [-0.6, 1]]) {
+      const b = benchByHedge(wall, 10, y, 0, fy, [2.7]);
+      expect(Math.sign(b.y)).toBe(Math.sign(y));
+      expect(b.fy).toBe(Math.sign(y));
+      expect(Math.abs(b.y)).toBeCloseTo(0.95, 5);
+      expect(b.x).toBeCloseTo(10, 5);
+    }
+    expect(benchByHedge(wall, 10, 1.6, 0, -1, [2.7])).toBe(null);
+    expect(benchByHedge([], 10, 0.6, 0, 1, [2.7])).toBe(null);
+  });
+  it('takes the short one in a narrow pocket and never goes through the wall', () => {
+    const pocket = [0, 0, 3.2, 0, 0.45, 0, 0, 0, 3.2, 0.45, 3.2, 0, 3.2, 3.2, 0.45, 0, 3.2, 3.2, 3.2, 0.45];
+    const b = benchByHedge(pocket, 1.2, 0.6, 0, 1, [2.7, 2]);
+    expect(b.x > 0 && b.x < 3.2 && b.y > 0 && b.y < 3.2).toBe(true);
+    expect(b.L).toBe(2);
   });
 });
 
@@ -486,6 +509,33 @@ describe('the trellis walls of the baked garden', () => {
       expect(Math.sign(nz)).toBe(Math.sign((z1 + z2) / 2 - 250));
       expect(Math.abs((z1 + z2) / 2 - 250)).toBeCloseTo(0.37);
     }
+  });
+
+  it('leave every bench in front of them, its back and the feet of its people clear of the leaves', async () => {
+    const chunks = {};
+    for (const ck of ['0_0', '1_0']) chunks[ck] = await decodeVwz(readFileSync(`${ROOT}public/data/spb/chunks/${ck}.vwz`));
+    const walls = [], seats = [];
+    for (let i = 3; i <= 4; i++) for (let j = 1; j <= 3; j++) {
+      const tile = chunks[`${Math.floor(i / 4)}_${Math.floor(j / 4)}`].tiles[`${i}_${j}`];
+      const H = classifyTile(tile, { i, j, tileSize: T, curbHeight: 0.15, rules, synth: 0 }).hedges;
+      for (let o = 0; o < H.length; o += HEDGE_STRIDE) if (H[o + 6] === HEDGE_STYLE.TRELLIS) walls.push([H[o], H[o + 1], H[o + 2], H[o + 3]]);
+      const S = placeTile(tile, { i, j, tileSize: T }).seats;
+      for (let o = 0; o < S.length; o += 5) if (inRing(i * T + S[o], j * T - S[o + 2])) seats.push([i * T + S[o], -j * T + S[o + 2], S[o + 3], S[o + 4]]);
+    }
+    expect(seats.length).toBeGreaterThan(200);
+    const stuck = [];
+    for (const [x, z, yaw, L] of seats) {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      for (const v of [-0.4, 0.85]) for (const u of [-L / 2, 0, L / 2]) {
+        const px = x + c * u + s * v, pz = z - s * u + c * v;
+        for (const w of walls) {
+          const dx = w[2] - w[0], dz = w[3] - w[1];
+          const t = Math.min(1, Math.max(0, ((px - w[0]) * dx + (pz - w[1]) * dz) / (dx * dx + dz * dz || 1e-9)));
+          if (Math.hypot(px - w[0] - dx * t, pz - w[1] - dz * t) < TRELLIS_WIDTH / 2 - 0.02) stuck.push([x.toFixed(1), z.toFixed(1), v, u]);
+        }
+      }
+    }
+    expect(stuck).toEqual([]);
   });
 
   it('all 91 statues stand clear of the lattice, a free lane in front, and are seen from along their alley', async () => {

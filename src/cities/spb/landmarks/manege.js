@@ -35,7 +35,7 @@ export const meta = {
   height: 19.2,
   // the street furniture on the terrace, and its retaining walls: the model draws them
   clear: [{ x: 1.3, z: 72, r: 17, props: true }, { x: 0.95, z: 63.5, r: 22.6, props: false, barriers: true }],
-  flood: { color: '#FFF1DC', strength: 1.05 },
+  flood: { color: '#FFF1DC', strength: 0.8 },
   studio: { detail: [-7, 4.5, 70, 24, -38, 5] },
 };
 
@@ -71,7 +71,7 @@ function terrace(g, Q) {
     [[W.x0, W.x1, ZW, W.z1], 'btk'],
     [[W.x0, XL, W.z0, ZW], 'btrkf'], [[XR, W.x1, W.z0, ZW], 'btlkf'],
   ];
-  g.flood(0.35).ao(1).mat(Q.slabs);
+  g.ao(1).mat(Q.slabs);
   for (const [r, open] of wall) slab(g, r, 0, T - C, open);
   // the coping: every stone comes 5 cm over the wall, on the open sides only
   g.mat(Q.steps);
@@ -240,13 +240,14 @@ export function build(k, env) {
     plinth: M.granitePinkBlocks,
     ashlar: k.withPattern(k.mat(k.KIND.plaster, '#DCD7D0'), 'ashlar', 52),
     statue: k.mat(k.KIND.plaster, '#EFEBE0'),
-    slabs: k.mat(k.KIND.porous, '#CBC4B5', { pattern: 'brick', param: 45 }),
-    base: k.mat(k.KIND.stone, '#A0786C'),
+    slabs: k.mat(k.KIND.porous, '#CBC4B5', { pattern: 'brick', param: 45, flood: 0.12 }),
+    base: k.mat(k.KIND.stone, '#A0786C', { flood: 0.25 }),
     relief: k.mat(k.KIND.plaster, '#E9E5DD'),
     shade: k.mat(k.KIND.plaster, '#8F8A84'),
     roof: M.roofGrey,
-    col: k.mat(k.KIND.plaster, '#F6F3EC'),
-    steps: k.mat(k.KIND.stone, '#ADA69F'),
+    // at night the lamps stand behind the columns: the wall and the pediment shine, the columns stand darker before them
+    col: k.mat(k.KIND.plaster, '#F6F3EC', { flood: 0.4 }),
+    steps: k.mat(k.KIND.stone, '#ADA69F', { flood: 0.12 }),
   };
 
   hall(g, k, Q);

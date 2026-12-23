@@ -443,7 +443,8 @@ export function neck(g, F, S, R, o) {
   const a = S.spine([S.pivot[0], H * 0.82, -H * 0.004]);
   const b = add(S.neck, mv(S.Rh, [0, H * 0.04, H * 0.004]));
   const c = add(S.neck, mv(S.Rh, [0, H * 0.075, -H * 0.004]));
-  const st = R.r >= 2 ? [[0, r * 1.12, r * 1.05], [0.6, r, r * 1.02], [1.2, r * 0.97, r], [2, r * 0.9, r * 0.9]] : [[0, r * 1.1, r], [2, r * 0.95, r * 0.95]];
+  // (rings close together at the root: fuse.js runs the neck into the shoulders there)
+  const st = R.r >= 2 ? [[0, r * 1.12, r * 1.05], ...(R.r >= 3 ? [[0.15, r * 1.095, r * 1.045], [0.3, r * 1.06, r * 1.04], [0.45, r * 1.03, r * 1.03]] : [[0.3, r * 1.06, r * 1.04]]), [R.r >= 3 ? 0.65 : 0.6, r, r * 1.02], [1.2, r * 0.97, r], [2, r * 0.9, r * 0.9]] : [[0, r * 1.1, r], [2, r * 0.95, r * 0.95]];
   tube(g, F, [a, b, c], st, { seg: R.k(R.limbU + (R.r >= 2 ? 2 : 0)), ref: mv(S.Rh, [0, 0, 1]), startCap: 'pole', endCap: 'pole' });
 }
 

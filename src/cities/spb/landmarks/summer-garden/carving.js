@@ -138,19 +138,22 @@ export function hipWrap(g, F, S, R, o = {}) {
     const hem = P[P.length - 1].concat([P[P.length - 1][0]]);
     tube(g, F, hem, hem.map((_, i) => [i, H * 0.0045, H * 0.0035]), { seg: 4, ref: UP, cav: () => 0.3 });
   }
+  // the upper edge is a sash: a band of flat pleats, gathered at the knot, fuller and hanging lower away from it (a round
+  // twisted roll reads as a hosepipe)
   const roll = P[0].map((p, j) => {
-    const th = ths[j];
-    return madd(p, [Math.sin(th), 0, Math.cos(th)], H * 0.004);
+    const th = ths[j], far = 0.5 - 0.5 * Math.cos(th - thK);
+    return madd(madd(p, [Math.sin(th), 0, Math.cos(th)], H * 0.0045), UP, -H * 0.014 * far);
   });
   roll.push(roll[0]);
   const cen = axis(H * top);
-  tube(g, F, roll, roll.map((_, i) => [i, H * 0.013, H * 0.009, 0, null, r >= 2 ? { n: 3, a: 0.25, ph: i * 0.9 } : null]), {
-    seg: r >= 3 ? 7 : r === 2 ? 6 : 4,
+  const full = (i) => { const far = 0.5 - 0.5 * Math.cos(((i / U) * TAU) - thK); return 0.62 + 0.38 * smooth(0, 0.45, far) + 0.07 * Math.sin(i * 0.83 + (o.seed || 1)); };
+  tube(g, F, roll, roll.map((_, i) => [i, H * 0.0225 * full(i), H * 0.0095 * (1.25 - 0.3 * full(i)), 0, null, r >= 2 ? { n: r >= 3 ? 7 : 5, a: 0.17, ph: 0.5 * Math.sin(i * 0.24 + (o.seed || 1)) } : null]), {
+    seg: r >= 3 ? 21 : r === 2 ? 12 : 4,
     refAt: (u) => {
       const p = roll[Math.max(0, Math.min(roll.length - 1, Math.round(u)))];
       return norm([p[0] - cen[0], 0, p[2] - cen[1]], [0, 0, 1]);
     },
-    cav: () => 0.25,
+    cav: (u, a) => (r >= 2 ? 0.08 + 0.5 * Math.pow(Math.max(0, -Math.cos((r >= 3 ? 7 : 5) * a + 0.5 * Math.sin(u * 0.24 + (o.seed || 1)))), 1.5) : 0.25),
   });
   // the knot on the hip and its two short tails
   const jK = Math.round(((thK + TAU) % TAU) / TAU * U) % U;

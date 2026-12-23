@@ -9,6 +9,7 @@ import { skirt, girdle, bodiceCloth, mantle, cloak, coatTop, clothRoll, outerAt 
 import { holdItem, itemHand, rod, lathe, cuboid, rockMass } from './attributes.js';
 import { carvedHead, faceParams } from './head.js';
 import { carvedHair, hairSpec, beardSpec, hidesEars } from './hair.js';
+import { fuse } from './fuse.js';
 import { dressOf, overfold, armDrape, cuirassTrim, epaulettes, orderSash, orderStar, standCollar, jabot, lapels, cuffs, bootCuffs } from './garments.js';
 
 /**
@@ -95,8 +96,11 @@ export function drawFigure(g, o, P) {
     if (coat) y0 = 0.46;
     if (!armor) cloth = bodiceCloth(S, R, { girdle: waist, coat: coat || cassock, seed: seed + 3, bare: bareSide });
   }
+  // the meshes of the body, as ranges of vertices: the joints between them are fused at the end (fuse.js)
+  const part = (draw) => { const from = g.nv; draw(); return [from, g.nv]; };
+  const body = { legs: {}, arms: {} };
   if (armor) torso(g, F, S, R, { y0: Math.min(y0, 0.54), shell: armor.shell === undefined ? 0.008 : armor.shell });
-  else torso(g, F, S, R, { y0, cloth, coat });
+  else body.torso = part(() => torso(g, F, S, R, { y0, cloth, coat }));
   const over = o.overfold && robe === 'long' ? overfold(g, F, S, R, { ...(o.overfold === true ? {} : o.overfold), seed }) : null;
   if (armor) {
     cuirassTrim(g, F, S, R, sk, { ...armor, shell: armor.shell === undefined ? 0.008 : armor.shell });
@@ -129,7 +133,7 @@ export function drawFigure(g, o, P) {
   const legsShown = robe !== 'long';
   const boot = o.boots ? 0.007 : 0;
   for (const side of [-1, 1]) {
-    if (legsShown) leg(g, F, S, R, side, { trousers: legCloth, trTo: breeches ? 1.08 : 0, boot, from: robe === 'none' ? 0 : 0.3 });
+    if (legsShown) body.legs[side] = part(() => leg(g, F, S, R, side, { trousers: legCloth, trTo: breeches ? 1.08 : 0, boot, from: robe === 'none' ? 0 : 0.3 }));
     const shoe = coat || o.shoes || o.boots || cassock;
     const sandal = !shoe && (o.sandals || (o.sandals === undefined && (robe === 'short' || !!armor)));
     if (robe === 'long') {
@@ -153,7 +157,7 @@ export function drawFigure(g, o, P) {
             ? { sleeve: 0.006, sleeveTo: 1.35, sleeveFolds: r >= 2 }
             : {};
   for (const side of [-1, 1]) {
-    arm(g, F, S, R, side, side === bareSide ? {} : sleeve);
+    body.arms[side] = part(() => arm(g, F, S, R, side, side === bareSide ? {} : sleeve));
     hand(g, F, S, R, side, shapes[side]);
     // the sleeve of a gown or a tunic is one cloth with the bodice: it lies over the shoulder from the root of the
     // neck to the arm in one slope (an arm that only butts against the bodice is a pauldron)
@@ -184,7 +188,17 @@ export function drawFigure(g, o, P) {
   if (trim.epaulettes) epaulettes(g, F, S, R, trim.epaulettes === true ? {} : trim.epaulettes);
 
   // ----------------------------------------------------------------------------------------- head
-  neck(g, F, S, R, { coat });
+  body.neck = part(() => neck(g, F, S, R, { coat }));
+  if (r >= 2 && body.torso && !coat && !cassock) {
+    // flesh runs on from the chest into the arm, the neck and the thigh: no ball joints, no collar
+    const K = H * Math.hypot(g.m[0], g.m[4], g.m[8]), join = [{ a: body.torso, b: body.neck, k: 0.036 * K }];
+    for (const side of [-1, 1]) {
+      join.push({ a: body.torso, b: body.arms[side], k: (!sleeve.sleeve || side === bareSide ? 0.034 : 0.022) * K, at: g.point(...S.arms[side].sh), r: 0.115 * K });
+      // (a mantle or a cloak is laid close over the hips: flesh must not swell through it)
+      if (robe === 'none' && !o.mantle && !o.cloak && body.legs[side]) join.push({ a: body.torso, b: body.legs[side], k: 0.026 * K });
+    }
+    fuse(g, join);
+  }
   headAndHair(g, F, S, R, o, o.child ? 'curls' : fem ? 'bun' : o.helmet || o.headdress === 'helmet' ? 'short' : 'curls');
   if (o.halo) {
     const n = R.r >= 2 ? 24 : R.r === 1 ? 12 : 8;

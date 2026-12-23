@@ -258,7 +258,7 @@ function statue(g, M, seed, env) {
     glyphs(g, M, lz, BAND.h, R);
     g.pop();
     g.push().at(0, BAND.y, z1);
-    glyphs(g, M, 2 * hw - 0.12, BAND.h, R);
+    glyphs(g, M, 2 * hw - 0.3, BAND.h, R);
     g.pop();
   }
   g.mat(M.aswan);
@@ -401,13 +401,15 @@ export function build(k, env) {
     // floodlight weights live in the materials (`g.mat` sets the weight): the sphinxes are what is lit, their
     // pedestals half as much (at one weight the pale granite burned white), the bronze furniture hardly
     granite: k.mat(k.KIND.stone, '#A8938B', { pattern: k.PATTERN.ashlar, param: 45, flood: 0.3 }),
-    die: k.mat(k.KIND.stone, '#A58C82', { flood: 0.3 }),
+    // (the pedestals: coarse red granite with dark flecks, the photographs show it from across the street)
+    die: ['#A67F70', '#9E7F73'].map((c) => k.mat(k.KIND.stone, c, { param: 2, flood: 0.3 })),
     wall: ['#A18A80', '#A99086', '#98827A'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.3 })),
     pier: k.mat(k.KIND.stone, '#A39A94', { flood: 0.3 }),
     slabs: ['#98877F', '#A08F87', '#8F8078'].map((c) => k.mat(k.KIND.stone, c, { flood: 0.25 })),
     bed: k.mat(k.KIND.stone, '#5E524C', { flood: 0.2 }),
-    // (param 1: a carved stone, modelled by the lamps at night like marble)
-    aswan: k.mat(k.KIND.polished, '#AC8B7E', { param: 1, flood: 1 }),
+    // (param 2: coarse granite, matt, its crystals read from across the landing; polished it looked like chocolate in
+    // the sun. The lamps at night model it like marble)
+    aswan: k.mat(k.KIND.stone, '#BAA69B', { param: 2, flood: 0.8 }),
     cut: k.mat(k.KIND.stone, '#715B52', { flood: 0.3 }),
     lip: k.mat(k.KIND.stone, '#C2A295', { flood: 0.6 }),
     letters: k.mat(k.KIND.stone, '#4A3B36', { flood: 0.3 }),
@@ -418,11 +420,12 @@ export function build(k, env) {
   SPH.forEach((s, i) => {
     g.push().at(s.x, 0, s.z);
     // the pedestal: a course as high as the parapet and a plain block on it, no cornice
-    const b = PED.base;
-    g.mat(M.wall[0]);
+    const b = PED.base, under = g.nv;
+    g.mat(M.die[1]);
     block(g, [-b.l / 2, 0, -b.w / 2], [b.l / 2, b.h, b.w / 2]);
-    g.mat(M.die);
+    g.mat(M.die[0]);
     block(g, [-PED.l / 2, b.h, -PED.w / 2], [PED.l / 2, PED.h, PED.w / 2], 0.03);
+    ownLight(g, under);
     // the sphinx on top, looking along the embankment at its twin
     g.push().at(0, PED.h, 0).rotY(s.face > 0 ? 90 : -90);
     const from = g.nv;

@@ -18,7 +18,7 @@ function trunk(C, S, o) {
   const u = S.u;
   const st = S.st;
   const lean = o.lean === undefined ? 0.6 : o.lean;
-  C.chain(st.map((q) => q.p), st.map((q, i) => [i, q.w, q.up, q.lo]), { x: st.map((q) => q.x || [1, 0, 0]), n: 14, disp: trunkRelief(u, 0) });
+  C.chain(st.map((q) => q.p), st.map((q, i) => [i, q.w, q.up, q.lo]), { x: st.map((q) => q.x || [1, 0, 0]), n: 14, disp: trunkRelief(u, 0), flow: o.flow });
   const T = S.trunk;
   // the ribs: furrows round the cage, deepest low on the flank (pressed one by one: as a relief of the trunk they broke
   // where its sections cross on the inside of the bend)
@@ -235,7 +235,8 @@ function tail(C, S, o) {
 
 /**
  * Press the body. `o` as `drawBody` of cat.js: `lean`, `brawn`, `pawF`, `pawH`, `tail: false`, `tuft: false`,
- * `forelegs: false`, `orb: false`, `seed`; `hollow(C, S)` works on the body before the paws are pressed on.
+ * `forelegs: false`, `orb: false`, `seed`; `hollow(C, S)` works on the body before the paws are pressed on; `flow: true`:
+ * the relief of the trunk without a step at its joints (clay.js; set it for a new beast).
  */
 export function pressBody(C, S, o = {}) {
   trunk(C, S, o);

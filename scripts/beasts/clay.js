@@ -73,7 +73,8 @@ export class Clay {
    * from the up side (`up` = tangent x `x`). `o`: `k` (blend radius with what is there), `x` (the lateral axis,
    * or an axis per point), `n` (how many straight pieces: 4 per span), `cut` (take it away instead), `strands` (that many grooves
    * along the limb, `sd` deep), `cap` (how far the round ends stand out, 1 = as round as the section), `disp(s, a)` (a push outwards; `s` in points, `a` = the angle round the section
-   * from the up side towards `x`), `smoothPts: false` (straight spans).
+   * from the up side towards `x`), `flow` (where a limb widens, the piece ahead shows before its joint is reached: read `disp`
+   * there at the place itself, not at the joint, or the push jumps from joint to joint), `smoothPts: false` (straight spans).
    */
   chain(pts, st, o = {}) {
     const n = pts.length - 1;
@@ -143,7 +144,7 @@ export class Clay {
         hi[q] = Math.max(hi[q], pa[q] + rm, pb[q] + rm);
       }
     }
-    this.list.push({ type: 0, cut: !!o.cut, k: o.k || 0, lo, hi, first, count: m, strands: o.strands || 0, sd: o.sd || 0, disp: o.disp || null, len: n, cap: o.cap || 1 });
+    this.list.push({ type: 0, cut: !!o.cut, k: o.k || 0, lo, hi, first, count: m, strands: o.strands || 0, sd: o.sd || 0, disp: o.disp || null, flow: !!o.flow, len: n, cap: o.cap || 1 });
     return this;
   }
 
@@ -337,8 +338,8 @@ export class Clay {
         for (let j = 0; j < idx.length; j++) {
           const o = idx[j];
           const px = x - S[o], py = y - S[o + 1], pz = z - S[o + 2];
-          let t = (px * S[o + 3] + py * S[o + 4] + pz * S[o + 5]) * S[o + 6];
-          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const raw = (px * S[o + 3] + py * S[o + 4] + pz * S[o + 5]) * S[o + 6];
+          const t = raw < 0 ? 0 : raw > 1 ? 1 : raw;
           const qx = px - S[o + 3] * t, qy = py - S[o + 4] * t, qz = pz - S[o + 5] * t;
           const a = qx * (S[o + 7] + S[o + 28] * t) + qy * (S[o + 8] + S[o + 29] * t) + qz * (S[o + 9] + S[o + 30] * t);
           const b = qx * (S[o + 10] + S[o + 31] * t) + qy * (S[o + 11] + S[o + 32] * t) + qz * (S[o + 12] + S[o + 33] * t);
@@ -364,7 +365,7 @@ export class Clay {
           const dd = k1 > 1e-9 ? (k0 * (k0 - 1)) / k1 : -Math.min(w, h);
           if (dd < v) {
             v = dd;
-            bs = S[o + 22] + S[o + 23] * t;
+            bs = S[o + 22] + S[o + 23] * (m.flow ? raw : t);
             bx = ka;
             by = kb;
           }
@@ -378,6 +379,7 @@ export class Clay {
             v += m.sd * f * (0.5 - 0.5 * q) ** 1.6;
           }
         }
+        if (m.flow) bs = bs < 0 ? 0 : bs > m.len ? m.len : bs;
         if (m.disp) v -= m.disp(bs, Math.atan2(bx, by));
       } else if (m.type === 1) {
         const c = m.c, r = m.r, A = m.A;

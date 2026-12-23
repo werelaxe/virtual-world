@@ -470,12 +470,12 @@ export function build(k, env) {
   const g = k.geo(env);
   const M = k.M, near = g.near;
   const Q = {
-    grey: k.mat(k.KIND.polished, '#5C6064'),
+    grey: k.mat(k.KIND.polished, '#5C6064', { param: 1 }),
     greyRough: k.mat(k.KIND.stone, '#5C6064', { pattern: k.PATTERN.ashlar, param: 55 }),
     // night (life.md §10.2): the dark crimson quartzite stays a deep red under the wash; at the full weight it
     // read as a bright saturated red, the white marble as a white block [E], tuned on the night pictures
-    crimson: k.mat(k.KIND.polished, '#864239', { flood: 0.3 }),
-    marble: k.mat(k.KIND.marble, '#E6E2D8', { flood: 0.85 }),
+    crimson: k.mat(k.KIND.polished, '#74403A', { flood: 0.34 }),
+    marble: k.mat(k.KIND.marble, '#DBD6C9', { flood: 0.85 }),
     // dark bronze under a grey-green patina [K]
     bronze: k.mat(k.KIND.patina, '#667270'),
     // the horse and the rider, washed by the rain, are greener and lighter than the figures under the cornice [K]
@@ -494,7 +494,7 @@ export function build(k, env) {
   g.push().at(RAIL.x * 0.5, 0, RAIL.z * 0.5);
   for (let i = 0; i < (g.far ? 1 : STEP.n); i++) {
     const out = (STEP.n - 1 - i) * STEP.tread, hh = g.far ? STEP.n * STEP.h : STEP.h, y = i * STEP.h, P = boxPlan(2 * (STEP.x + out), 2 * (STEP.z + out), STEP.cut + out * 0.6);
-    g.mat(Q.red);
+    g.mat(Q.red).flood(0.45);
     tier(g, P, g.near ? [[0, y], [0, y + hh - 0.035], [0.025, y + hh - 0.03], [0.025, y + hh]] : [[0, y], [0, y + hh]]);
     g.mat(Q.paving);
     tier(g, P, [[g.near ? 0.025 : 0, y + hh], [i === STEP.n - 1 || g.far ? -2.6 : -STEP.tread - 0.02, y + hh]]);
@@ -503,9 +503,9 @@ export function build(k, env) {
 
   g.push().at(0, RISE, 0);
   /* the grey Serdobol granite: a high plain step, and the socle of raised panels */
-  g.mat(Q.greyRough).flood(0.8);
+  g.mat(Q.greyRough).flood(0.42);
   tier(g, body, [[1.35, -0.1], [1.35, 0.72], [1.28, 0.8], [0.85, 0.8]]);
-  g.mat(Q.grey).flood(0.9);
+  g.mat(Q.grey).flood(0.55);
   tier(g, body, [[0.95, 0.8], [0.95, 0.88], [0.86, 0.92], [0.86, T1 - 0.14], [0.95, T1 - 0.1], [0.95, T1], [0.3, T1]]);
   // one long panel on a pier, three on the wall between two piers
   if (near) alongFaces(body, 0.86, (l) => (l < 1.2 ? 0 : l < 3.1 ? 1 : 3), (x, z, deg, pitch) => {
@@ -520,7 +520,7 @@ export function build(k, env) {
   });
 
   /* the crimson Shoksha quartzite */
-  g.mat(Q.crimson);
+  g.mat(Q.crimson).flood(0.9);
   tier(g, body, [[0.62, T1], [0.62, T1 + 0.16], [0.5, T1 + 0.2], [0.44, T1 + 0.68], [0.5, T1 + 0.74], [0.3, T1 + 0.84], [0.12, T1 + 0.98], [0, T1 + 1.02], [0, T2 - 0.62], [0.07, T2 - 0.58], [0.07, T2 - 0.46], [0.24, T2 - 0.44], [0.36, T2 - 0.3], [0.42, T2 - 0.14], [0.42, T2], [-0.5, T2]], { cap: false });
   if (!g.far) {
     if (near) {
@@ -542,7 +542,7 @@ export function build(k, env) {
   }
 
   /* the four reliefs with their dates */
-  g.mat(Q.bronze).flood(0.6);
+  g.mat(Q.bronze).flood(0.42);
   const F = finishOf(g, 4);
   for (let s = 0; s < 4; s++) {
     const w = s % 2 ? 3.5 : 2.95, h = 1.66, y = T1 + 1.09, sc = SCENES[s], at = wallAt(BODY[0], BODY[1], s);
@@ -557,7 +557,7 @@ export function build(k, env) {
   }
 
   /* the marble drum: an oval step, the die, the fluted frieze, the cornice */
-  g.mat(Q.marble).flood(1);
+  g.mat(Q.marble).flood(0.8);
   tier(g, drum, [[0.75, T2], [0.75, T2 + 0.12], [0.45, T2 + 0.16], [0.4, T2 + 0.36], [0.2, T2 + 0.42], [0.1, T2 + 0.55], [0, T2 + 0.62], [0, TOP - 1.36], [0.09, TOP - 1.3], [0.09, TOP - 1.2], [0.0, TOP - 1.16], [0.0, TOP - 0.62], [0.12, TOP - 0.55], [0.2, TOP - 0.36], [0.36, TOP - 0.26], [0.38, TOP - 0.1], [0.3, TOP], [0.02, TOP]], { cap: true });
   if (near) {
     const rib = g.part((p) => {
@@ -568,7 +568,7 @@ export function build(k, env) {
   }
 
   /* the bronze on it: scrolls behind the figures, festoons, trophies, the eagle and the words in front */
-  g.mat(Q.bronze).flood(0.65);
+  g.mat(Q.bronze).flood(0.5);
   const B = finishOf(g, 5);
   for (const v of VIRTUES) {
     const u = (PIER.deg * Math.PI) / 180, D = [v.sx * Math.sin(u), 0, v.sz * Math.cos(u)], X = [D[2], 0, -D[0]];
@@ -638,7 +638,7 @@ export function build(k, env) {
     if (!g.far) {
       crownedShield(g, B, 1.62);
       if (near) g.text({ text: 'Н I', h: 0.3, x: 0, y: 0.44, z: 0.175, mat: Q.gilt, align: 'center', bold: true, font: 'serif' });
-      g.mat(Q.bronze).flood(0.65);
+      g.mat(Q.bronze).flood(0.5);
     }
     g.pop();
   }

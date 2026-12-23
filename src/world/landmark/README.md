@@ -199,6 +199,9 @@ g.figure({ h: 2.6, pose: 'seated', seat: 'rock', detail: 'high', dress: 'frock',
 g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'balding', beard: 'sideburns', holdR: 'scroll' });
 ```
 
+- Where the arms, the neck and bare legs grow out of the trunk the skins are joined by `kit/figure/fuse.js`: the vertices
+  near the seam move onto the smooth union of the two surfaces and share its normals, so that the shoulder is one flesh
+  and not an egg stuck to a box. No triangle is added; mid and far are left alone.
 - Body: an eight-head canon with muscles (pectorals, the arch of the ribs, the abdomen, the blades and the
   groove of the spine; deltoid, biceps, forearm; thigh, knee cap, calf, ankle bones), collar bones, hands whose
   fingers close on what they hold (`handR` / `handL`: `'open' | 'hold' | 'fist' | 'point' | 'breast' | 'flat' |
@@ -389,7 +392,9 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   (`k.mat(kind, hex, { flood })` or `{ ...k.M.granitePink, aux }`): `g.mat` sets the weight, so a `g.flood` before it
   does nothing. Pale pedestals want about half the weight of the statue or they burn white; stone, paint and
   cast iron are washed evenly at night (no modelling), so keep them low (0.2–0.6). A carved beast of granite takes
-  `param: 1` on `KIND.stone` or `KIND.polished` (no pattern): the lamps then model it like marble.
+  `param: 1` on `KIND.stone` or `KIND.polished` (no pattern): the lamps then model it like marble. Old or coarse granite
+  is `KIND.stone` with `param: 2`: matt, with crystals that read from ten metres. `KIND.polished` on a carved figure looks
+  like chocolate in the sun (the CPU viewers do not show that: look at it once in `npm run lm`).
 - Several beasts in one model (a bridge, a pair at a porch): `meta.flood = { …, axes: true }`, `const from = g.nv` before
   each beast and `ownLight(g, from)` from `kit/beast/light.js` after it. Without it the lamps of §5 stand round the
   middle of the model and light the backs of beasts that look at each other. Every part in marble, bronze, patina or
@@ -411,11 +416,16 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   again: the same recipe gives the same bytes. Look at a baked level or a clay before baking with any viewer of
   `.vws`; keep reliefs wider than the triangles of the near level (about 25 mm): barbs of feathers and sharp steps
   finer than that come out torn. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
-  the recipe skin the head finer, `human.bold` cuts its lines broader. A wide flat strip (a head-cloth) is one long piece
+  the recipe skin the head finer, `human.bold` cuts its lines broader, `human.duct` fills the inner corner of the eye. A wide flat strip (a head-cloth) is one long piece
   (`n: 1, smoothPts: false`): cut short, it swells at every joint. Where two photographs show the same statue from two
   sides, measure before carving: the sphinx of Amenhotep III had its eyes 0.3 m too high while it was carved by eye.
-  The far level is one budget for the whole beast: leave `face.far` at 0. A head that keeps triangles of its own there
-  takes them from the body, and the simplifier folds the legs into a tent (`tests/landmark.beasts.test.js` compares the sections).
+  `hollow(C, S)` in a recipe cuts into body and legs before the paws are laid down (the flank of that sphinx); set `flow: true`
+  for a new beast, or the relief of the trunk steps 3 mm at every joint (the older recipes keep the step, so that they bake
+  to the same bytes; checked on `bank-bridge` and `quay-lion`).
+  The mid level takes over at about 50 m, where a lion is thirty to seventy pixels tall: 1000 triangles are plenty, and the mid
+  levels of all models within two kilometres are drawn together (`landmark.system.test` caps the sum). Mid and far are one
+  budget for the whole beast: leave `face.mid` and `face.far` at 0. A head that keeps triangles of its own there takes them from
+  the body, and the simplifier folds the legs into a tent (`tests/landmark.beasts.test.js` compares the sections).
 - `kit/beast/plinth.js`: `reliefBand` (a four-sided moulding of any profile with a relief on its faces) and
   `xumizuo` (the waisted lotus plinth of a Chinese guardian lion); both return nothing but geometry and the height.
 
@@ -509,6 +519,10 @@ at close range: give it the right silhouette and colours.
 - In that light the occlusion of marble, bronze and gilding (`ao`) keeps folds dark. A model of several statues sets
   `meta.flood.axes` and gives the plain marble or bronze of each statue uv = its offset (x, z) from the axis of that
   statue (`ownLight` in `summer-garden/statuary.js`): each is then lit from round itself.
+- A lamp at the foot of a statue lights the ground too: `meta.flood.pool = { radius, intensity }` with one entry in
+  `meta.anchors` per lamp puts a point source of the flood's colour at each while it is dark (`src/world/landmark/pools.js`,
+  through `ctx.world.lampLight`), so that the lawn and the hedge glow with the marble. Use `g.flood(v)` below 1 for the
+  lowest step, which stands under the lamps' beams.
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 
 ## 6. Replacing the generic building
@@ -629,3 +643,26 @@ Nothing heavy is kept: the recipe names the module, and the same module always g
 
 The order of work: match the camera of the best photograph, read the joints off it, look at the second and the third
 view, only then hair, veins and cloth. A group takes about 5 minutes to bake and 7 to pack.
+
+The cast figures of the bridge railing (`groups/rail-seahorse.js`, `groups/rail-mermaid.js`) are clay too, modelled in the
+pixels of a frontal photograph with `lib/cast.js`. `rail.mjs` casts them into `src/world/embankments/anichkovRail.mesh.js`
+in two levels; `railings.js` shows the close one (39 600 triangles a bay) within 11 m and the light one (8 200) to 45 m,
+cards beyond. Scales are laid on after the thinning, shell by shell: a thinned surface cannot keep a regular pattern.
+
+### 11.2 A sculpt from code: the statues of the garden
+
+Flora, Vertumnus, Pomona, Truth and Sincerity of the Summer Garden are clay too (`scripts/garden-statues/`), on the fields and the
+polygoniser of 11.1: `node scripts/garden-statues/sculpt.mjs <name> --preview=<file>.png --views=museum,front` shows a
+statue while it is made (a cell of 4 mm: a minute or two), `--out=<file>.vws` casts it for `pack-statue.mjs --source=`.
+
+| part | what it does |
+|---|---|
+| `lib/anatomy.js`, `lib/body.js`, `lib/face.js` | hands, feet, limbs between given joints, shoulders, a head from its measures (width, jaw, lids, lips) |
+| `lib/hair.js`, `lib/sweep.js`, `lib/cloth.js` | locks with strands; a band swept along a line; a hanging cloth, its hem, deep and shallow folds, a sash |
+| `lib/flowers.js`, `lib/plants.js`, `lib/plinth.js` | roses, fruit, grapes, vine leaves, tree stumps; the worn slab with the carved name |
+| `lib/cast.js` | the dense mesh in two sizes of cell: 2.8 to 3.2 mm (`--cell=`; the file holds a million vertices), and half of it above `FINE` (eyelids and lips are two millimetres wide) |
+| `statues/<name>.js` | one statue: its joints and cloth in metres, read off a metric grid laid on the museum photograph and a frontal one; `VIEWS` holds the cameras of the photographs. Two photographs with cameras 60 to 70 degrees apart give every joint in depth as well (Truth) |
+
+The recipe of such a sculpt names its module as the `source`, so nothing heavy is kept. Its `regions` must not overlap
+(the later one would thin the earlier); a face keeps its lids and lips when it is cut into rows, `brow`, `eyes`, `nose`,
+`mouth`, `chin`, with most of the triangles in the second and the fourth.

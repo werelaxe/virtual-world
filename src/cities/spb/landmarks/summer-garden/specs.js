@@ -93,19 +93,21 @@ export const SPECS = {
   34: { k: 's', f: 1, h: 1.75, pl: 'sq', robe: 'long', mantle: { over: 'R', hem: 0.32 }, hair: 'bun', hd: 'cap',
     pose: { legR: [0, 0, 3], legL: [8, 16, -10], weight: 'R', armR: A(60, 10, 100), armL: A(20, 30, 70), ...head(-15, 20) },
     support: { type: 'stump', at: [-0.2, -0.04], h: 0.5 }, place: [['flower', -1, { h: 0.18, at: [-0.2, 0.06] }]], ped: ['die', 1.2] },
-  35: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'L', lo: 0.43, hi: 0.47, slant: 0.02 }, hair: 'bun',
+  // these two sculpted in code as well (scripts/garden-statues); the kit figures stand in while the files are on their way
+  35: { k: 's', f: 1, h: 2.0, sculpt: 'truth', pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'L', lo: 0.43, hi: 0.47, slant: 0.02 }, hair: 'bun',
     pose: { legL: [0, 0, 3], legR: [28, 45, 8], weight: 'L', armR: A(120, 40, 110), armL: A(15, 15, 40), ...head(25, -25) }, itemR: ['sunface'], holdL: { type: 'book', open: true },
     place: [['globe', -1]], support: { type: 'stump', at: [-0.1, -0.09], h: 0.34 }, ped: ['carved', 0.9], carve: 'rosette' },
-  36: { k: 's', f: 1, h: 1.98, pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.08 }, hair: 'curls',
+  36: { k: 's', f: 1, h: 1.98, sculpt: 'sincerity', pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.08 }, hair: 'curls',
     pose: { ...W('R'), armR: A(20, 60, 120), armL: A(10, 10, 5), ...head(20, 10) }, holdR: 'sceptre', place: [['lion', 1, { at: [0.115, -0.05], h: 0.36 }]], ped: ['carved', 0.9], carve: 'rosette' },
   37: { k: 'b', f: 1, h: 0.74, hair: 'bun', head: ['topknot'], drape: 'L', look: -25, ped: 'block' },
   38: { k: 'b', f: 1, h: 0.76, hair: 'curls', head: ['topknot'], chest: ['sun'], drape: 'R', look: 20, bow: 10, ped: 'block' },
   39: { k: 'g', ped: ['drum', 0.5] },
   40: { k: 'b', f: 1, h: 0.7, hair: 'bun', head: ['flower'], drape: 'R', clothed: true, look: 25, ped: 'block' },
-  41: { k: 's', h: 1.97, pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.26, hi: 0.38, fall: true }, hair: 'curls', hd: 'wreath',
+  // sculpted in code (scripts/garden-statues), like Pomona and Flora; the kit figure stands in while the file is on its way
+  41: { k: 's', h: 1.97, sculpt: 'vertumnus', pl: 'sq', robe: 'none', wrap: { knot: 'R', long: 'L', lo: 0.26, hi: 0.38, fall: true }, hair: 'curls', hd: 'wreath',
     pose: { ...W('R'), armR: A(25, 130, 90), armL: A(10, 10, 20), ...head(-25, 15) }, itemR: ['fruit'], support: { type: 'stump', at: [-0.115, -0.06], h: 0.38 },
     place: [['fruitHeap', 1, { at: [0.1, 0.1] }]], ped: ['carved', 0.9], carve: 'fruit' },
-  42: { k: 's', f: 1, h: 1.94, pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.24, hi: 0.38, fall: true }, hair: 'locks',
+  42: { k: 's', f: 1, h: 1.94, sculpt: 'pomona', pl: 'sq', robe: 'none', wrap: { knot: 'L', long: 'R', lo: 0.24, hi: 0.38, fall: true }, hair: 'locks',
     pose: { ...W('R'), armR: A(15, 10, 30), armL: { to: [0.1, 0.8, 0.045], pole: [1, -0.6, -0.2], hand: 'open' }, ...head(-25, 5) }, place: [['fruitHeap', -1, { at: [-0.1, 0.09] }], ['trunkVine', 1, { h: 0.74, at: [0.125, -0.07] }]], ped: ['carved', 0.9], carve: 'fruit' },
   // sculpted (`sculpts/ceres.*`); the kit figure is for when a file of hers cannot be had
   43: { k: 's', f: 1, h: 1.91, sculpt: 'ceres', pl: 'sq', robe: 'long', mantle: { over: 'L', hem: 0.3 }, hair: 'bun', head: ['wheat'],
@@ -120,7 +122,7 @@ export const SPECS = {
     pose: { ...W('L'), armR: A(20, 10, 20), armL: A(60, 60, 130), ...head(-30, -20) }, holdL: { type: 'garland', to: [0.13, 0.5, 0.08] }, place: [['post', -1]], ped: ['die', 1.2] },
   // Flora: the right hand lifts the skirt at the hip with the flowers heaped in its fold, the left holds a small
   // bunch at the shoulder (the photographs)
-  49: { k: 's', f: 1, h: 2.0, pl: 'sq', robe: 'long', hair: 'curls', hd: 'wreath',
+  49: { k: 's', f: 1, h: 2.0, sculpt: 'flora', pl: 'sq', robe: 'long', hair: 'curls', hd: 'wreath',
     pose: { ...W('L'), armR: { to: [-0.07, 0.53, 0.085], pole: [-0.55, -0.7, -0.3], hand: 'hold' }, armL: A(30, 60, 112), ...head(-25, 5) }, itemR: ['apron'], holdL: 'flowers', ped: ['carved', 0.9], carve: 'garland' },
   50: { k: 'b', f: 1, h: 0.74, hair: 'locks', hd: 'wreath', drape: 'L', look: 20, bow: 10, ped: 'block' },
   51: { k: 's', h: 2.0, pl: 'oct', robe: 'none', mantle: { over: 'R', hem: 0.32 }, hair: 'short',

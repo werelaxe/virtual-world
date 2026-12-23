@@ -33,6 +33,8 @@ const GROUPS = [
   { name: 'dioscuri-north', far: northFar, at: DIOSCURI.north, side: -1, seed: 8 },
 ].map((s) => ({ ...s, x: s.at[0] - MX, z: s.at[1] - MZ }));
 
+/** No lamp is turned on the groups: at night they stand dark before the shining portico (photographs of 2010 and 2012). */
+const NIGHT = 0.12;
 const TOP = TERRACE + PED.h + PED.slab;
 
 export const meta = {
@@ -70,7 +72,7 @@ function blocks(g, k, c, y, seed) {
   for (const s of [-1, 1]) {
     const cut = (list) => [0, ...list, 1].map((u) => (s > 0 ? u : 1 - u)).sort((a, b) => a - b);
     const F1 = cut(c.front), S1 = cut(c.side);
-    const tone = () => k.mat(k.KIND.stone, k.mix('#A39F97', '#B9B4AA', hash01(seed, 11 + n++)));
+    const tone = () => k.mat(k.KIND.stone, k.mix('#A39F97', '#B9B4AA', hash01(seed, 11 + n++)), { flood: NIGHT });
     for (let i = 0; i + 1 < F1.length; i++) {
       const x0 = -half + F1[i] * c.w + (i ? J : 0), x1 = -half + F1[i + 1] * c.w - (i + 2 < F1.length ? J : 0);
       g.mat(tone());
@@ -96,15 +98,15 @@ function mould(g, w, y, pts) {
 
 /** The pedestal: squared blocks of grey granite, a rounded step over the base, the marble slab. Foot at y = 0. */
 function pedestal(g, k, seed) {
-  const granite = k.mat(k.KIND.stone, '#AEA9A0');
-  g.flood(0.5).ao(1);
+  const granite = k.mat(k.KIND.stone, '#AEA9A0', { flood: NIGHT });
+  g.ao(1);
   if (!g.near) {
     g.mat(granite);
     g.box({ w: PED.base, d: PED.base, h: 0.6, open: 'b' });
     g.box({ w: PED.die, d: PED.die, h: PED.h - 0.6, y: 0.6, open: 'b' });
   } else {
     // the core seen in the joints, in the shade
-    g.mat(k.mat(k.KIND.stone, '#4A4845')).ao(0.5);
+    g.mat(k.mat(k.KIND.stone, '#4A4845', { flood: NIGHT })).ao(0.5);
     g.box({ w: PED.base - 0.03, d: PED.base - 0.03, h: 0.52, open: 'bt' });
     g.box({ w: PED.die - 0.03, d: PED.die - 0.03, h: PED.h - 0.52, y: 0.52, open: 'b' });
     g.ao(1);
@@ -124,7 +126,7 @@ function pedestal(g, k, seed) {
     g.mat(granite);
     g.quad([-PED.die / 2, PED.h - 0.005, PED.die / 2], [PED.die / 2, PED.h - 0.005, PED.die / 2], [PED.die / 2, PED.h - 0.005, -PED.die / 2], [-PED.die / 2, PED.h - 0.005, -PED.die / 2]);
   }
-  g.mat(k.mat(k.KIND.marble, '#E9E1D1')).flood(1.2);
+  g.mat(k.mat(k.KIND.marble, '#E9E1D1')).flood(NIGHT);
   const { slab: h, slabW: w, slabD: d } = PED, b = g.near ? 0.018 : 0;
   g.box({ w, d, h: h - b, y: PED.h, open: b ? 'bt' : 'b' });
   if (b) {
@@ -159,7 +161,7 @@ export function build(k, env) {
     pedestal(g, k, s.seed);
     g.at(0, PED.h + PED.slab, 0);
     // white Carrara marble a little greyed by the street (the day photographs)
-    g.mat(k.mat(k.KIND.marble, '#EEE6D5')).flood(1.4).ao(1);
+    g.mat(k.mat(k.KIND.marble, '#EEE6D5')).flood(NIGHT).ao(1);
     if (!drawSculpt(g, env, s.name, { far: s.far, height: 3.6 })) standIn(g, s);
     g.pop();
   }

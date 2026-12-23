@@ -14,7 +14,7 @@ const LETTERS = {
 };
 
 /** Cutters of a name on a vertical face at z, `h` high, from x0 to x1. */
-export function inscription(text, x0, x1, y0, z, h, depth = 0.0032) {
+export function inscription(text, x0, x1, y0, z, h, depth = 0.0021) {
   const step = (x1 - x0) / text.length, w = Math.min(h * 0.72, step * 0.78), cuts = [];
   [...text].forEach((ch, i) => { for (const s of LETTERS[ch] || []) for (let k = 0; k + 1 < s.length; k++) cuts.push(cone([x0 + i * step + s[k][0] * w, y0 + s[k][1] * h, z], [x0 + i * step + s[k + 1][0] * w, y0 + s[k + 1][1] * h, z], depth, depth)); });
   return union(0, ...cuts);
@@ -35,7 +35,7 @@ export function slab({ half: [a, b], cut = 0, h = 0.1, top = () => 0, name = nul
   f.b = [-a, 0, -b, a, h + 0.12, b]; f.slack = 0;
   const worn = displace(f, (x, y, z) => 0.0011 * noise3(x * 14, y * 14, z * 14) + 0.0003 * noise3(x * 90, y * 90, z * 90), 0.002, 0.012), chips = [];
   for (let i = 0; i < 30; i++) {
-    const s = i % 4, t = (hash(i, seed + 1) * 2 - 1), up = hash(i, seed + 2) > 0.45, r = 0.006 + 0.012 * hash(i, seed + 3), p = s === 0 ? [t * (a - cut), b] : s === 1 ? [a, t * (b - cut)] : s === 2 ? [t * (a - cut), -b] : [-a, t * (b - cut)];
+    const s = i % 4, t = (hash(i, seed + 1) * 2 - 1), up = hash(i, seed + 2) > 0.45, r = 0.004 + 0.008 * hash(i, seed + 3) ** 2, p = s === 0 ? [t * (a - cut), b] : s === 1 ? [a, t * (b - cut)] : s === 2 ? [t * (a - cut), -b] : [-a, t * (b - cut)];
     chips.push([ellipsoid([p[0] * 1.012, up ? h + top(...p) + r * 0.35 : -r * 0.2, p[1] * 1.012], [r * (0.8 + hash(i, seed + 4)), r * 0.75, r * (0.8 + hash(i, seed + 5))]), 0.002]);
   }
   return carve(worn, [...chips, ...(name ? [[inscription(...name), 0.0008]] : [])]);

@@ -445,12 +445,18 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     let open = 0;
     let rise = 0;
     let sunk = 0;
+    let step = 0;
+    const last = new Map();
     for (let k = 0; k < 3600; k++) {
       s.update(0.2, q);
       q.warm = false;
       q.hours = 13.49 + (k * 0.2) / 3600;
       for (const b of s.boats) {
-        if (b.t.id !== 'meteor' || b.link || b.r.id !== 'meteor') continue;
+        if (b.t.id !== 'meteor') continue;
+        const p = last.get(b.id);
+        if (p) step = Math.max(step, Math.hypot(b.x - p[0], b.z - p[1]) / 0.2);
+        last.set(b.id, [b.x, b.z]);
+        if (b.link || b.r.id !== 'meteor') continue;
         const c = b.lane.crossings.find((o) => o.name === 'Благовещенский мост');
         if (b.s < c.s1) {
           city = Math.max(city, b.v);
@@ -466,6 +472,8 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     expect(sunk).toBeLessThan(0.05);
     expect(open).toBeGreaterThan(14);
     expect(rise).toBeCloseTo(TYPES.meteor.foils, 1);
+    // from the pier onto the river without a jump
+    expect(step).toBeLessThan(19);
   }, 120000);
 
   it('brings a boat to the player, takes him round and puts him ashore', () => {

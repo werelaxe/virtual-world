@@ -24,9 +24,10 @@ const ring = (p, cx, cy, r, w, n) => arc(p, cx, cy, r, r, 0, TAU, w, n);
 /**
  * The primitives of a railing pattern.
  * @param {number} type RAIL
+ * @param {boolean} [close] the finest carving, for the bays within arm's reach (only the kinds in CLOSE have one)
  * @returns {{clear: number, height: number, prims: Array[]}}
  */
-export function railingPattern(type) {
+export function railingPattern(type, close = false) {
   const def = RAILINGS[type];
   if (!def) return { clear: 1, height: 1, prims: [] };
   const L = def.clear;
@@ -110,7 +111,7 @@ export function railingPattern(type) {
     }
   } else if (type === RAIL.ANI) {
     // Anichkov Bridge: seahorses and mermaids in turn, each pair in a frame of meander (anichkovRail.js)
-    p.push(...anichkovRail(L, H));
+    p.push(...anichkovRail(L, H, close));
   } else if (type === RAIL.PAL) {
     // Palace Bridge: a framed lattice of diagonals with a wreath in the middle
     bar(p, 0, 0.08, L, 0.08, 0.04, 0.05);
@@ -524,10 +525,13 @@ export function postGeometry(type) {
   return s.finish();
 }
 
+/** Railings with cast figures: they carry a second, finer geometry (`close`) for the bays next to the walker. */
+const CLOSE = new Set([RAIL.ANI]);
+
 /**
  * Everything instanced, built once (in a worker).
  * @returns {{rails: Object<number, Object>, posts: Object<number, Object>}} geometry arrays by RAIL / POST id;
- *   rails also carry `clear`, `height` and their `prims` for the card textures
+ *   rails also carry `clear`, `height`, their `prims` for the card textures and, some of them, `close`
  */
 export function buildKit() {
   const rails = {};
@@ -536,6 +540,7 @@ export function buildKit() {
     if (!type) continue;
     const pat = railingPattern(type);
     rails[type] = { ...patternGeometry(pat.prims), clear: pat.clear, height: pat.height, prims: pat.prims };
+    if (CLOSE.has(type)) rails[type].close = patternGeometry(railingPattern(type, true).prims);
   }
   const posts = {};
   for (const key of Object.keys(POST)) {

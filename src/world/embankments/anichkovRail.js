@@ -4,9 +4,14 @@
  * with the pair of mermaids holding a shell, as they alternate along the bridge. Every panel is pierced inside a border
  * of meander with a rosette in each corner; under it a plinth, over it a broad handrail.
  *
- * The figures are little cast bodies (swept tubes, ellipsoids), the same on both sides, drawn in the pixels of the two
- * photographs they were read from: x 251, y 148 is the middle of the window, `S` metres a pixel. DOM-free.
+ * The figures are sculpted in clay (scripts/horse-tamers/groups/rail-*.js, cast by scripts/horse-tamers/rail.mjs into
+ * anichkovRail.mesh.js), in two levels: `close` for the bays a walker stands at, a light one for the rest. The trident, the
+ * shell and the rosettes are built here, in the pixels of the two photographs all of it was read from: x 251, y 148 is the
+ * middle of the window, `S` metres a pixel. Everything is the same on both sides. DOM-free.
  */
+import { decodeSculpt, fromBase64 } from '../landmark/sculptFormat.js';
+import * as CAST from './anichkovRail.mesh.js';
+
 const PI = Math.PI;
 const S = 0.0034;
 /** The figures stand out of the plane of the frame, but not as deep as they are wide. */
@@ -52,10 +57,9 @@ class Cast {
     else this.idx.push(a, c, b);
   }
 
-  /** A limb: a tube along [x, y, radius] points, round-ended; `scales`: every other ring drawn in, a scaled tail. */
+  /** A limb: a tube along [x, y, radius] points, round-ended. */
   tube(pts, o = {}) {
     const n = o.n || 6, P = smooth(pts, o.sub || 2), flat = o.flat || FLAT, z = o.z || 0;
-    if (o.scales) for (let i = 1; i < P.length - 1; i += 2) P[i] = [P[i][0], P[i][1], P[i][2] * (1 - o.scales)];
     let prev = null;
     P.forEach((p, i) => {
       const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -70,6 +74,20 @@ class Cast {
         for (let k = 0; k < n; k++) this.tri(tip, ring[k], ring[(k + 1) % n]);
       }
       prev = ring;
+    });
+  }
+
+  /** A flat bar of iron `z` thick to each side: the convex outline `P` with square edges. */
+  plate(P, z) {
+    const mx = P.reduce((q, p) => q + p[0], 0) / P.length, my = P.reduce((q, p) => q + p[1], 0) / P.length;
+    for (const s of [1, -1]) { const v = P.map(([x, y]) => this.vert(x, y, s * z, 0, 0, s)); for (let i = 2; i < v.length; i++) this.tri(v[0], v[i - 1], v[i]); }
+    P.forEach(([x0, y0], i) => {
+      const [x1, y1] = P[(i + 1) % P.length];
+      let nx = y1 - y0, ny = x0 - x1;
+      if (nx * ((x0 + x1) / 2 - mx) + ny * ((y0 + y1) / 2 - my) < 0) { nx = -nx; ny = -ny; }
+      const v = [[x0, y0, z], [x1, y1, z], [x1, y1, -z], [x0, y0, -z]].map((q) => this.vert(...q, nx, ny, 0));
+      this.tri(v[0], v[1], v[2]);
+      this.tri(v[0], v[2], v[3]);
     });
   }
 
@@ -89,12 +107,45 @@ class Cast {
   /** A ribbed fan on both sides: rim points round (x, y) from angle a0 to a1, the ribs raised. */
   fan(x, y, r0, r1, a0, a1, ribs, h) {
     for (const s of [1, -1]) {
-      const hub = this.vert(x, y, s * h, 0, 0, s), rim = [];
+      const hub = this.vert(x, y, s * h * 0.7, 0, 0, s), rim = [];
       for (let k = 0; k <= ribs * 2; k++) {
-        const a = a0 + ((a1 - a0) * k) / (ribs * 2), up = k % 2, r = up ? r1 : r0, t = up ? 0 : (k % 4 ? 0.5 : -0.5);
-        rim.push(this.vert(x + Math.cos(a) * r, y + Math.sin(a) * r, s * h * (up ? 0.85 : 0.35), -Math.sin(a) * t, Math.cos(a) * t, s));
+        const a = a0 + ((a1 - a0) * k) / (ribs * 2), up = k % 2, r = up ? r1 : r0, t = up ? 0 : k % 4 ? 1.1 : -1.1;
+        rim.push(this.vert(x + Math.cos(a) * r, y + Math.sin(a) * r, s * h * (up ? 1 : 0.3), -Math.sin(a) * t, Math.cos(a) * t, s));
       }
       for (let k = 0; k < ribs * 2; k++) this.tri(hub, rim[k], rim[k + 1]);
+    }
+  }
+
+  /**
+   * A dish of `n` flutes round (x, y) on both sides, from the ellipse `[rx, ry, z]` `inner` to `outer`, angle a0 to a1: broad
+   * ribs, between them slots `deep` that the outer rim closes, the edge scalloped.
+   */
+  flutes(x, y, inner, outer, a0, a1, n, deep) {
+    const da = (a1 - a0) / n;
+    for (const s of [1, -1]) {
+      // t: 0 at the inner ellipse, 1 at the outer
+      const at = (a, t, z, out = 1) => { const q = (k) => inner[k] + (outer[k] - inner[k]) * t; return [x + Math.cos(a) * q(0) * out, y + Math.sin(a) * q(1) * out, s * (q(2) + z)]; };
+      const quad = (P, N) => { const v = P.map((p, i) => this.vert(...p, ...(N[i] || N[0]))); this.tri(v[0], v[1], v[2]); this.tri(v[0], v[2], v[3]); };
+      const lean = (a, t) => [-Math.sin(a) * t, Math.cos(a) * t, s], w = 0.3;
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (k + 0.5) * da, l = a - w * da, r = a + w * da, e = r + (1 - 2 * w) * da, side = (q) => [[-Math.sin(q), Math.cos(q), 0.2 * s]];
+        // the rib, a little round, to its scallop
+        quad([at(l, 0, -0.3), at(a, 0, 0.3), at(a, 1, 0.3, 1.02), at(l, 1, -0.3, 0.985)], [lean(l, -0.5), lean(a, 0), lean(a, 0), lean(l, -0.5)]);
+        quad([at(a, 0, 0.3), at(r, 0, -0.3), at(r, 1, -0.3, 0.985), at(a, 1, 0.3, 1.02)], [lean(a, 0), lean(r, 0.5), lean(r, 0.5), lean(a, 0)]);
+        if (k === n - 1) continue;
+        const f = 0.84;
+        quad([at(r, f, -0.3), at(e, f, -0.3), at(e, 1, -0.3, 0.985), at(r, 1, -0.3, 0.985)], [[0, 0, s]]);
+        quad([at(r, 0.04, -deep), at(e, 0.04, -deep), at(e, f, -deep), at(r, f, -deep)], [[0, 0, s]]);
+        quad([at(r, 0, -0.3), at(r, f, -0.3), at(r, f, -deep), at(r, 0.04, -deep)], side(r));
+        quad([at(e, 0, -0.3), at(e, f, -0.3), at(e, f, -deep), at(e, 0.04, -deep)], side(e).map((q) => [-q[0], -q[1], q[2]]));
+        quad([at(r, f, -0.3), at(e, f, -0.3), at(e, f, -deep), at(r, f, -deep)], [[-Math.cos((r + e) / 2), -Math.sin((r + e) / 2), 0.2 * s]]);
+      }
+      // the lip: over the edge to the middle plane
+      if (s > 0) for (let k = 0; k < n * 2; k++) {
+        const p = a0 + (k / (n * 2)) * (a1 - a0), q = p + da / 2, m = (v) => [Math.cos(v), Math.sin(v), 0], z = outer[2] - 0.3;
+        const P = (v, h) => [x + Math.cos(v) * outer[0], y + Math.sin(v) * outer[1], h];
+        quad([P(p, z), P(q, z), P(q, -z), P(p, -z)], [m(p), m(q), m(q), m(p)]);
+      }
     }
   }
 
@@ -109,73 +160,96 @@ class Cast {
   }
 }
 
-/** The left one of the pair: a horse to the waist, a coiled fish tail behind, hooves on the trident. */
-function seahorse() {
-  const c = new Cast();
-  c.tube([[182, 174, 25], [158, 178, 25], [128, 182, 21], [101, 185, 18], [79, 174, 15], [73, 155, 13], [85, 141, 12], [107, 144, 10.5], [127, 144, 9.5], [138, 133, 8.5], [130, 121, 7.5], [114, 120, 6.5]], { n: 7, sub: 3, scales: 0.1 });
-  c.tube([[114, 121, 6], [98, 128, 8], [82, 126, 7], [65, 131, 2]], { flat: 0.4 }); // the two lobes of the tail fin
-  c.tube([[112, 118, 6], [100, 108, 9], [92, 101, 7], [112, 97, 3]], { flat: 0.4 });
-  c.ball(181, 171, 27, 29, 18, 0, 9, 5);
-  c.tube([[180, 172, 25], [174, 150, 21], [174, 130, 16.5], [182, 112, 13.5]], { n: 8 }); // chest and neck
-  c.tube([[180, 109, 13], [195, 110, 12], [208, 115, 8.5], [217, 118, 7], [221, 120, 6]]); // head
-  c.tube([[180, 103, 4], [177, 93, 1.5]]); // ear
-  for (const [x, y, dx, dy] of [[167, 101, -5, -6], [162, 111, -7, -4], [158, 122, -7, -2], [155, 134, -7, 1], [153, 146, -7, 3]]) c.tube([[x + 6, y + 2, 7], [x + dx, y + dy, 1.5]], { sub: 1, n: 4, flat: 0.5 }); // the crest
-  c.tube([[190, 160, 11], [205, 158, 9], [213, 147, 6.5], [232, 143, 4.5], [241, 150, 5.5]], { z: 5 }); // the hoof on the trident
-  c.tube([[190, 182, 13], [212, 178, 10], [231, 171, 6], [236, 187, 4.5], [240, 199, 6.5]], { z: -5 });
-  c.tube([[98, 201, 3], [128, 197, 7], [158, 197, 8], [184, 200, 3]], { flat: 0.45 }); // fin along the ground
-  return c;
-}
-
-/** The left one of the pair: seated, legs drawn under her, two scaled tails rolling away behind, a hand on the shell. */
-function mermaid() {
-  const c = new Cast();
-  c.ball(200, 109, 11.5, 14, 11, 0, 8, 5);
-  c.tube([[190, 98, 5], [201, 94, 7], [212, 99, 5], [214, 112, 4]], { n: 5 }); // hair
-  c.tube([[188, 100, 5], [187, 114, 5.5], [190, 124, 3]], { n: 5 });
-  c.tube([[200, 122, 7], [199, 132, 18], [198, 148, 19], [196, 164, 17.5], [194, 180, 25], [195, 190, 24]], { n: 8 }); // neck to hips
-  for (const x of [189, 208]) for (const z of [9, -9]) c.ball(x, 145, 7.5, 7.5, 6.5, z, 6, 4);
-  c.tube([[182, 133, 8], [168, 150, 8], [160, 169, 6.5], [156, 186, 6], [148, 198, 6]]); // the arm she leans on
-  c.tube([[216, 133, 8], [229, 150, 7.5], [239, 146, 6.5], [247, 132, 5.5]]); // the arm to the shell
-  c.tube([[192, 188, 17], [214, 190, 14], [231, 178, 10], [240, 194, 7], [250, 200, 5]], { z: 4 }); // legs
-  c.tube([[196, 197, 11], [225, 199, 8], [250, 202, 4]], { z: -4 });
-  c.tube([[178, 188, 15], [152, 183, 19], [124, 184, 20], [97, 189, 18], [75, 180, 16], [68, 162, 15], [80, 148, 14], [99, 149, 11], [110, 142, 9], [112, 131, 8]], { n: 7, sub: 3, scales: 0.1 }); // tail
-  for (const L of [[[112, 131, 7], [119, 116, 9], [135, 108, 9], [153, 116, 3]], [[112, 131, 7], [110, 114, 9], [120, 101, 8], [141, 98, 2]], [[92, 142, 8], [88, 126, 9.5], [74, 116, 10], [56, 118, 3]], [[92, 142, 8], [96, 122, 9], [90, 106, 8.5], [72, 98, 2]]]) c.tube(L, { flat: 0.45 }); // fins
-  c.tube([[150, 172, 4], [144, 158, 6], [136, 154, 2]], { flat: 0.45, sub: 1 });
-  return c;
+const cast = new Map();
+/**
+ * A sculpted figure as primitives of patterns.js: the half towards the viewer and its mirror behind, in the window whose
+ * middle is (cx, cy); `mx` -1 is the other one of the pair.
+ */
+function figure(name, cx, cy, mx) {
+  let m = cast.get(name);
+  if (!m) cast.set(name, (m = decodeSculpt(fromBase64(CAST[name]))));
+  const sill = cy - 58 * S, out = [];
+  for (const mz of [1, -1]) {
+    const pos = new Array(m.pos.length), nor = new Array(m.pos.length), idx = Array.from(m.idx);
+    for (let i = 0; i < pos.length; i += 3) {
+      pos[i] = cx + mx * m.pos[i];
+      pos[i + 1] = sill + m.pos[i + 1];
+      pos[i + 2] = mz * m.pos[i + 2];
+      nor[i] = mx * m.nrm[i];
+      nor[i + 1] = m.nrm[i + 1];
+      nor[i + 2] = mz * m.nrm[i + 2];
+    }
+    if (mx * mz < 0) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+    out.push(['m', pos, nor, idx]);
+  }
+  return out;
 }
 
 function trident() {
   const c = new Cast();
-  c.tube([[251, 204, 5], [251, 134, 5]], { sub: 1 });
-  c.tube([[230, 130, 5], [272, 130, 5]], { sub: 1 });
-  for (const x of [233, 251, 269]) c.tube([[x, 130, 4.5], [x, 97, 4.5]], { sub: 1 });
+  c.plate([[247.2, 204], [247.2, 130], [253.8, 130], [253.8, 204]], 4);
+  // the yoke, wider below, and the three prongs with barbs
+  c.plate([[226.8, 133.6], [230.2, 124.6], [271.8, 124.6], [275.2, 133.6]], 4.6);
+  for (const [x, w, b] of [[233.2, 2.9, 4.8], [250.5, 3.5, 7.3], [268.8, 2.9, 4.8]]) {
+    c.plate([[x - w, 125], [x - w, 100], [x + w, 100], [x + w, 125]], 4);
+    c.plate([[x - w, 101.5], [x - b, 97.6], [x - b + 1.4, 94], [x + b - 1.4, 94], [x + b, 97.6], [x + w, 101.5]], 4.5);
+  }
   return c;
 }
 
-function shell() {
-  const c = new Cast();
-  c.fan(251, 133, 34, 37, -PI * 1.12, PI * 0.12, 9, 7);
-  c.fan(251, 135, 19, 22, -PI * 1.05, PI * 0.05, 6, 11);
-  c.tube([[238, 137, 5], [251, 141, 6], [264, 137, 5]], { sub: 1 });
-  return c;
-}
-
-/** A flower of eight petals on both faces. */
-function rosette() {
-  const c = new Cast();
+/** The shell the mermaids lift: two tiers of flutes, the small one out of the bowl of the great one, on a hinge rolled up at both ends. */
+function shell(close) {
+  const c = new Cast(), hinge = (z, r) => c.tube([[235, 129.5, r * 1.1], [243, 130, r], [259, 130, r], [267, 129.5, r * 1.1]], { sub: 1, n: 8, z, flat: 0.8 });
+  if (!close) {
+    c.fan(251, 130, 28, 33, -PI * 1.13, PI * 0.13, 11, 7);
+    hinge(0, 9);
+    return c;
+  }
+  c.flutes(251, 127, [14, 11, 4], [30.5, 33, 7.5], -PI * 1.16, PI * 0.16, 15, 3.4);
+  c.flutes(251, 127.5, [4, 1.2, 5], [17.5, 16.5, 8.6], -PI, 0, 9, 3);
   for (const s of [1, -1]) {
-    const hub = c.vert(251, 148, s * 11, 0, 0, s), rim = [];
-    for (let k = 0; k < 16; k++) { const a = (k * PI) / 8, r = k % 2 ? 7 : 11; rim.push(c.vert(251 + Math.cos(a) * r, 148 + Math.sin(a) * r, s * (k % 2 ? 7 : 9), Math.cos(a) * 0.5, Math.sin(a) * 0.5, s)); }
-    for (let k = 0; k < 16; k++) c.tri(hub, rim[k], rim[(k + 1) % 16]);
+    hinge(s * 5.5, 4.6);
+    // the hand that holds it: four fingers bent over the hinge
+    for (let k = 0; k < 4; k++) c.tube([[245.6 + k * 3.1, 124.6, 1.3], [247.6 + k * 3.1, 128, 1.6], [247.8 + k * 2.8, 132, 1.5], [246.6 + k * 2.5, 135.4, 1.3]], { sub: 2, n: 5, z: s * 9.6, flat: 1.1 });
+    // the rolls: a ring with an eye in it
+    for (const x of [235, 267]) {
+      let was = null;
+      for (let k = 0; k <= 10; k++) {
+        const a = (k / 10) * 2 * PI, u = Math.cos(a), v = Math.sin(a), ring = [[5.6, 6.5, 1], [4.6, 10.6, 0.5], [3.2, 10.8, -0.5], [2.4, 8.6, -1]].map(([r, z, n]) => c.vert(x + u * r, 129.5 + v * r, s * z, u * n, v * n, s * 0.7));
+        if (was) for (let q = 0; q < 3; q++) { c.tri(was[q], ring[q], ring[q + 1]); c.tri(was[q], ring[q + 1], was[q + 1]); }
+        was = ring;
+      }
+      c.ball(x, 129.5, 2.5, 2.5, 2.2, s * 8.6, 6, 3);
+    }
+  }
+  return c;
+}
+
+/** A flower of twelve round petals about a button, on both faces. */
+function rosette(close) {
+  const c = new Cast(), n = 12, m = 0.84, at = (a, r, z, t, o) => c.vert(251 + Math.cos(a) * r * m, 148 + Math.sin(a) * r * m, z, -Math.sin(a) * t + Math.cos(a) * o, Math.cos(a) * t + Math.sin(a) * o, z > 0 ? 1 : -1);
+  for (const s of [1, -1]) {
+    const hub = c.vert(251, 148, s * 11, 0, 0, s);
+    for (let k = 0; k < n; k++) {
+      const a = (k * 2 * PI) / n, d = PI / n;
+      if (!close) { c.tri(hub, at(a - d, 10.5, s * 6, -0.9, 0.3), at(a, 11.5, s * 8.5, 0, 0.5)); c.tri(hub, at(a, 11.5, s * 8.5, 0, 0.5), at(a + d, 10.5, s * 6, 0.9, 0.3)); continue; }
+      const root = at(a, 3.2, s * 8, 0, -0.3), top = at(a, 8.6, s * 10, 0, 0.1), tip = at(a, 11.8, s * 7.6, 0, 1.2);
+      for (const q of [1, -1]) {
+        const foot = at(a + q * d * 0.8, 3.4, s * 6.4, q, -0.2), wide = at(a + q * d * 0.93, 9, s * 6.6, q * 1.3, 0.1), end = at(a + q * d * 0.62, 11.2, s * 6.8, q * 0.8, 1);
+        c.tri(root, foot, wide); c.tri(root, wide, top); c.tri(top, wide, end); c.tri(top, end, tip);
+      }
+    }
+    if (close) c.ball(251, 148, 2.7, 2.7, 2.4, s * 9, 8, 4);
   }
   return c;
 }
 
 /**
  * @param {number} L length of the bay (two panels) @param {number} H height of the iron
+ * @param {boolean} [close] the figures as a walker at the rail sees them
  * @returns {Array[]} primitives of patterns.js: bars `b` and meshes `m`
  */
-export function anichkovRail(L, H) {
+export function anichkovRail(L, H, close = false) {
   const p = [], W = L / 2, bar = (x0, y0, x1, y1, w, d) => p.push(['b', x0, y0, x1, y1, w, d]), cy = 0.565;
   // plinth and handrail, unbroken along the bridge
   bar(0, 0.035, L, 0.035, 0.07, 0.15);
@@ -184,7 +258,7 @@ export function anichkovRail(L, H) {
   bar(0, H - 0.135, L, H - 0.135, 0.03, 0.115);
   bar(0, H - 0.1, L, H - 0.1, 0.04, 0.085);
   bar(0, H - 0.04, L, H - 0.04, 0.08, 0.17);
-  const kinds = [[seahorse(), trident()], [mermaid(), shell()]], rose = rosette();
+  const level = close ? 'close' : 'light', kinds = [['seahorse', trident()], ['mermaid', shell(close)]], rose = rosette(close);
   // half sizes: the frame, the band of meander, the window
   const FX = W / 2 - 0.075, FY = 0.33, LIP = 0.02, BAND = 0.068, IN = 0.04;
   const y0 = 0.226, y1 = H - 0.15;
@@ -224,7 +298,7 @@ export function anichkovRail(L, H) {
       run(cx + s * hx, cy + s * hy, 0, -s, s, 0, 2 * hy);
     }
     const [one, middle] = kinds[q];
-    for (const s of [1, -1]) p.push(one.place(cx, cy, s));
+    for (const s of [1, -1]) p.push(...figure(`${one}_${level}`, cx, cy, s));
     p.push(middle.place(cx, cy, 1));
     // the lines between the frame and the bands above and below
     bar(cx - W / 2, (cy + FY + y1) / 2, cx + W / 2, (cy + FY + y1) / 2, Math.max(0.004, y1 - cy - FY), 0.06);
