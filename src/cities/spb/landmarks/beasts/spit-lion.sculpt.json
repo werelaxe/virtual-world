@@ -1,0 +1,32 @@
+{
+  "name": "spit-lion",
+  "title": "Лев пристани на стрелке Елагина острова",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs spit-lion)",
+  "height": 1.407,
+  "floor": 0.55,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.3198,
+        0.6514,
+        0.6395,
+        0.3198,
+        1.291,
+        1.3543
+      ],
+      "tris": {
+        "near": 17000,
+        "lite": 6500,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 48000,
+    "lite": 17000,
+    "mid": 1000,
+    "far": 300
+  }
+}

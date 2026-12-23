@@ -133,9 +133,22 @@ ${FRAG_HEAD}
 float gwRough;
 float gwSheen; // the mirror of a low sun at a glancing angle: 1 of a smooth face, near none of leaves
 vec3 gwNrm; // the normal of what is drawn, world, looking at the eye
-// a tilt of the normal from the slope of a height field (metres), square to it
-vec3 gwBump(vec3 n, vec3 g) { return normalize(n - (g - n * dot(n, g))); }
-float gwRock(vec3 p) { return vwNoise3(p * 9.0) * 0.6 + vwNoise3(p * 23.0) * 0.4; }
+// rockwork: round lumps grown together. xyz out of the lump the point lies on, w how deep it lies between two of
+// them (0 in the crack, 1 on the lump); own: the lump's own number
+vec4 gwLumps(vec3 p, out float own) {
+  vec3 c = floor(p), f = p - c;
+  float d1 = 9.0, d2 = 9.0;
+  vec3 out1 = vec3(0.0, 1.0, 0.0);
+  own = 0.5;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 o = vec3(float(x), float(y), float(z));
+    vec3 h = vec3(vwHash13(c + o), vwHash13(c + o + 17.3), vwHash13(c + o + 41.7));
+    vec3 v = f - o - 0.12 - h * 0.76;
+    float d = dot(v, v);
+    if (d < d1) { d2 = d1; d1 = d; out1 = v; own = h.x; } else if (d < d2) d2 = d;
+  }
+  return vec4(out1 / max(sqrt(d1), 1e-3), clamp((sqrt(d2) - sqrt(d1)) * 2.4, 0.0, 1.0));
+}
 bool gwSurface(out vec3 col) {
   vec3 toEye = uVegCam - vGwW;
   float dist = length(toEye);
@@ -194,14 +207,15 @@ bool gwSurface(out vec3 col) {
       float tl = length(T);
       T = tl > 1e-9 ? T / tl : vec3(1.0, 0.0, 0.0);
       if (du1.x * du2.y - du1.y * du2.x < 0.0) T = -T;
-      if (tuft < 4.5) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell * exp2(tuft), full, tuft < 1.5 ? (0.25 + 0.55 * grown) * (1.0 - leaves) : 0.0, leaf);
+      if (tuft < 4.5) hit = lwLeaves(uv + (outside ? vec2(0.0) : vec2(0.013, 0.021)), cell * exp2(tuft), full, 0.0, leaf);
       else hit = 0.0;
       if (tuft > 0.5) leaf.z = mix(leaf.z, 0.7, 0.3);
       // beyond the reach of the tufts: their share as a dithered cover
       float cover = 1.0 - exp(-2.27 * full);
       float shown = tuft < 4.5 ? hit : step(mix(mix(veil, dith, 0.15), 0.5, 0.25), cover);
       bool behind = !outside && cov > 0.5; // from inside the timber hides the leaves
-      if (shown > 0.25 && !behind) {
+      vec2 shoot = shown < 0.75 && !behind ? lwShoots(uv, (0.36 + 0.42 * grown) * (1.0 - 0.75 * leaves), 1.0, fw) : vec2(0.0);
+      if ((shown > 0.75 && !behind) || shoot.x > mix(0.5, dith, clamp((fw - 0.002) / 0.005, 0.0, 1.0))) {
         if (shown > 0.75) {
           float turned = clamp((uGwSeason.z * 1.25 - 0.12 + (slow - 0.5) * 0.45 + (leaf.w - 0.5) * 0.7) * smoothstep(0.0, 0.12, uGwSeason.z), 0.0, 1.0);
           vec3 green = mix(vec3(0.045, 0.115, 0.022), vec3(0.125, 0.25, 0.042), clamp(leaf.w * leaf.w + 0.3 * smoothstep(1.2, 2.4, uv.y) * float(!vault) + (vault ? 0.25 : 0.0), 0.0, 1.0));
@@ -212,9 +226,9 @@ bool gwSurface(out vec3 col) {
           gwNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.8 * close);
           gwRough = 0.65;
         } else {
-          // bare shoots, dark against the sky from inside, a little snow where they cross
-          col = mix(vec3(0.15, 0.125, 0.105), vec3(0.17, 0.105, 0.075), n1) * (0.55 + 0.7 * leaf.z) * (outside ? 1.0 : 0.6);
-          col = mix(col, vec3(0.8, 0.83, 0.88), uGwSeason.w * step(0.86, leaf.w + 0.3 * (n1 - 0.5)));
+          // bare wood, dark against the sky from inside, with lumps of snow on it
+          col = mix(vec3(0.25, 0.213, 0.175), vec3(0.26, 0.17, 0.125), n1) * (0.55 + 0.6 * shoot.y) * (outside ? 1.0 : 0.6);
+          col = mix(col, vec3(0.8, 0.83, 0.88), uGwSeason.w * smoothstep(0.67, 0.71, vwNoise2(uv * vec2(13.0, 21.0) + 3.0)) * (outside ? 1.0 : 0.4));
         }
         gwSheen = 0.12;
         cov = 1.0;
@@ -242,23 +256,29 @@ bool gwSurface(out vec3 col) {
     col *= 0.9 + 0.25 * n1;
     gwRough = 0.34;
   } else if (kind < 7.5 && kind > 6.5) {
-    // tufa: split and porous lumps, light on the edges, black in the pores
-    float near = 1.0 - smoothstep(10.0, 30.0, dist);
-    vec4 flake;
-    // the lumps are drawn on the plane they face most: their own coordinates would pull the flakes into strokes
-    vec3 an = abs(N);
-    vec2 ruv = (an.y > max(an.x, an.z) ? vGwW.xz : an.x > an.z ? vGwW.zy : vGwW.xy) + (vec2(n1, n2) - 0.5) * 0.12;
-    float hit = near > 0.0 ? lwLeaves(ruv, 0.075, 0.9, 0.0, flake) : 1.0;
-    if (near <= 0.0) flake = vec4(0.0, 0.0, 0.75, n2);
-    float e = 0.012;
-    float h0 = gwRock(vGwW);
-    vec3 g = vec3(gwRock(vGwW + vec3(e, 0.0, 0.0)), gwRock(vGwW + vec3(0.0, e, 0.0)), gwRock(vGwW + vec3(0.0, 0.0, e))) - h0;
-    gwNrm = gwBump(N, g / e * 0.05 * near);
-    vec3 side = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-4, 0.0, 0.0));
-    gwNrm = normalize(gwNrm + (side * flake.x + vec3(0.0, 1.0, 0.0) * flake.y) * 0.75 * near);
-    float pit = smoothstep(0.25, 0.6, h0);
-    float shade = hit > 0.5 ? mix(1.0, flake.z * 1.3, near) : 0.3;
-    col *= (0.4 + 0.8 * pit) * shade * (0.8 + 0.4 * n1) * mix(vec3(1.0), vec3(1.12, 1.0, 0.8), flake.w);
+    // tufa: lumps the size of a fist grown together, black in the cracks between them, pitted, pale on top
+    float near = 1.0 - smoothstep(14.0, 40.0, dist);
+    float shade = 0.62, own = n2;
+    if (near > 0.0) {
+      // no two lumps of a size, their outlines crumbled
+      float w3 = vwNoise3(vGwW * 13.0 + 8.0), w4 = vwNoise3(vGwW * 47.0);
+      vec3 wp = vGwW + (vec3(n1, w3, 1.0 - n1) - 0.5) * 0.05 + (vec3(w4, n2, 1.0 - w4) - 0.5) * 0.014;
+      float o2;
+      vec4 l = gwLumps(wp / 0.1, own);
+      float fine = 1.0 - smoothstep(4.0, 12.0, dist);
+      vec4 s = fine > 0.0 ? gwLumps(wp / 0.037 + 3.0, o2) : vec4(0.0, 0.3, 0.0, 1.0);
+      vec3 b = l.xyz * 0.95 + s.xyz * 0.5 * fine;
+      gwNrm = normalize(N + (b - N * min(dot(b, N), 0.0)) * near);
+      // the light of the sky reaches the round of a lump, less its sides, not the cracks
+      // (in places the big lumps give way to rubble of the small ones)
+      float big = smoothstep(0.3, 0.55, vwNoise3(vGwW * 3.1 + 2.0));
+      float lump = mix(1.0, 0.16 + 0.84 * smoothstep(0.0, 0.9, l.w), mix(0.35, 1.0, big)) * mix(0.8, 0.45 + 0.55 * smoothstep(0.0, 0.8, s.w), fine) * (0.85 + 0.35 * l.y + 0.25 * s.y * fine);
+      shade = mix(shade, 0.1 + 1.25 * max(lump, 0.0), near);
+    }
+    // the tops are bleached, moss sits in the shade
+    float up = clamp(gwNrm.y, 0.0, 1.0);
+    col *= shade * (0.75 + 0.5 * own) * (0.85 + 0.55 * up * up);
+    col *= mix(vec3(1.0), vec3(0.86, 1.0, 0.66), 0.7 * smoothstep(0.6, 0.8, n2) * (1.0 - up));
     gwRough = 0.95;
   } else {
     // the floor of a basin: a chequer of dark green and white marble, or pale tiles, with the light of the water

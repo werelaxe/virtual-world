@@ -9,11 +9,12 @@
  */
 import { press } from './press.js';
 import './stand.js';
+import { castEars } from './cast.js';
 import { ruff, shoulders, griffinGold, GLOBE } from './griffin.js';
 import { monopod } from './quay.js';
 import { guardianDress, cub } from './guardian.js';
 import { noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
-import { empireDress, empireGold, empireHaunch, pharaohDress, pharaohHaunch } from './sphinx.js';
+import { empireDress, empireGold, empireHaunch, pharaohDress, pharaohHaunch, dachaDress, dachaHaunch } from './sphinx.js';
 
 /** Triangles of the levels: the whole beast, and its head and mane within that. */
 const LEVELS = { near: 44000, lite: 17000, mid: 1000, far: 300 };
@@ -56,12 +57,34 @@ export const LOBANOV_LION = {
   },
 };
 
-/** Львы у Михайловского дворца (Русский музей), white marble after the Medici lions: bulky, the mane in longer waving locks
- * that hang from the breast. */
-export const MIKHAILOVSKY_LION = {
-  total: 1.495, pose: 'stand', ball: -1, orb: true, turn: -30, bow: 8, open: 13, girth: 1.26, brawn: 1.34, lean: 0.35, headSize: 1.12, tail: 1,
-  wide: 1.1, long: 0.98, chin: 1.05, pads: 1.08, cheek: 1.06, nose: 1.1, eye: 1.12, smile: -0.4, sad: 0.6, fang: 0.35, beard: 1,
-  volume: 1.15, lockSize: 1.0, lockLong: 0.95, lockThick: 1.1, curl: 1.2, wave: 1.0, tuck: 0.85, seed: 47,
+/** Львы у Михайловского дворца (Русский музей), cast iron painted white, St Petersburg foundry, 1824 (cast.js): the pair is
+ * not one model mirrored: the western lion looks along the stair, the eastern one has turned its head to the square. */
+const CAST = {
+  unit: 1.12, pose: 'stand', seat: 'cast', girth: 1, brawn: 1.06, lean: 0.3, headSize: 0.19 / 0.175, claws: true, orb: true,
+  wide: 1.06, long: 1.04, chin: 0.98, pads: 1.05, cheek: 1.02, nose: 1, eye: 1.2, eyeY: 0.4, gaze: 1.15, brow: 0.95, plane: 1, soft: 1, grind: true, beard: false, whiskers: false,
+  volume: 1, crest: 0.5, crestZ: -0.36, hairline: 0.2, oval: 0.92, dense: 0.74, edge: [5.7, 6.5, 6.0], fringe: [2.6, 6.7, 50, 78], elbow: 1.5, faceTop: 0.92, trim: 0.55, bareY: 0.33, clear: 0.12,
+  lockSize: 0.82, lockLong: 1.05, lockThick: 1.5, hairs: 4, strands: 0.7, curl: 1.5, wave: 1.4, fall: 1, tuck: 0.95,
+  dress: (C, S, H) => castEars(C, H),
+};
+export const MIKHAILOVSKY_WEST = { ...CAST, ball: -1, tail: -1, turn: -12, bow: 16, open: 4, smile: 0.3, sad: 0.6, fang: 0.1, headAt: [0.82, 0.985, -0.02], seed: 47 };
+export const MIKHAILOVSKY_EAST = {
+  ...CAST, ball: 1, tail: 1, turn: 48, bow: 20, open: 13, smile: 0.9, sad: 0.6, fang: 0.25, headAt: [0.86, 0.9, 0.11], seed: 53,
+  edge: [4.3, 6.8, 6.4], neck: [[0.79, 0.65, 0.165, 0.2, 0.28, 0.01], [0.82, 0.74, 0.15, 0.17, 0.2, 0.05], [0.84, 0.81, 0.14, 0.15, 0.16, 0.09]],
+};
+
+/** The lions of the pier on the western spit of Yelagin Island, white-painted stone, naive cousins of the same model: a flatter
+ * mane of fine wavy locks combed back from the forehead, round staring eyes, a jaw that hangs open without teeth, ribs
+ * cut into the flank. One model and its mirror image. */
+export const SPIT_LION = {
+  ...CAST, unit: 0.99, ball: -1, tail: -1, turn: -10, bow: 12, open: 19, smile: 0.55, sad: 0.2, fang: 0, teeth: false, headAt: [1.0, 0.95], brawn: 1.02, eye: 1.36, gaze: 1.35, brow: 0.85, seed: 71,
+  crest: 0.6, hairline: 0.14, lockSize: 0.86, lockLong: 1.1, lockThick: 1.0, strands: 1.15, hairs: 5, wave: 1.5, curl: 1.1, fringe: [2.6, 6.7, 54, 84],
+  dress(C, S, H) {
+    castEars(C, H);
+    C.table = null;
+    const u = S.u, cuts = [];
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) cuts.push([0.9, 0.8, 0.7, 0.62].map((y, q) => C.onto([s * 0.3 * u, y * u, (0.27 - i * 0.075 - q * 0.012) * u], u).p));
+    for (const l of cuts) C.crease(l, [0.02 * u, 0.011 * u, 0.02 * u], -0.008 * u);
+  },
 };
 
 /** Ши-цза, Jilin, 1906: `inner` = the side of the paw on the ball (the male, his right) or on the cub (the female). */
@@ -116,10 +139,27 @@ export const PHARAOH = {
   hollow: pharaohHaunch, dress: pharaohDress, flow: true,
 };
 
+/** The four of the pier of the Kushelev-Bezborodko dacha, grey granite, 1959-1960: a stout beast with the broad face of a man. */
+export const DACHA = {
+  unit: 1.5 / 1.87, pose: 'lie', seat: 'dacha', headAt: [0.79, 0.31], headSize: 0.15 / 0.175, headTall: 0.82, claws: false, size: 0.175, mane: false, head3: 'humanFace', plain: true, brawn: 1.05, lean: 0, tail: 1, tuft: false,
+  human: { bold: 1.7, lips: 1.2, mouth: 0.95, noseWide: 1.15, noseLong: 1.0, noseOut: 0.72, eyeLong: 1.2, eyeHigh: 1.55, lidLow: 0.9, cheeks: 1.12, jaw: 1.04, smile: 0.1, ears: 1.3, earTall: 1.12, earUp: 0.0, earOut: 0.5, earFront: 0.3, brow: 1.25, browIn: 0.06, full: 0.6 },
+  pawF: { high: 1.12, size: 1.08, long: 0.74 }, pawH: { size: 1.0, long: 0.85 },
+  hollow: dachaHaunch, dress: (C, S, H, o) => dachaDress(C, S, H, o), flow: true,
+};
+/** Their models, the pair in the court of the Stroganov Palace, pink granite, late 18th century: slimmer in the face, the head-cloth pleated. */
+export const STROGANOV = {
+  ...DACHA, stripes: true, lappet: 1, brawn: 0.98,
+  human: { ...DACHA.human, bold: 1.5, noseWide: 0.98, noseOut: 0.95, cheeks: 0.98, jaw: 0.94, lips: 1.05, smile: 0.35, ears: 1.15 },
+};
+
 export const RECIPES = {
   'palace-pier-lion': { title: 'Лев Дворцовой пристани', floor: 1.3, levels: LEVELS, face: HEAD, press: (C) => press(C, PIER_LION) },
   'lobanov-lion': { title: 'Лев дома Лобанова-Ростовского', floor: 1.0, levels: LEVELS, face: HEAD, press: (C) => press(C, LOBANOV_LION) },
-  'mikhailovsky-lion': { title: 'Лев Михайловского дворца', floor: 0.9, levels: { near: 34000, lite: 13000, mid: 1000, far: 220 }, face: { near: 14000, lite: 5200, mid: 0, far: 0 }, press: (C) => press(C, MIKHAILOVSKY_LION) },
+  'dacha-sphinx': { title: 'Сфинкс пристани дачи Кушелева-Безбородко', floor: 0.45, levels: LEVELS, face: HEAD, press: (C) => press(C, DACHA) },
+  'stroganov-sphinx': { title: 'Сфинкс во дворе Строгановского дворца', floor: 0.45, levels: LEVELS, face: HEAD, press: (C) => press(C, STROGANOV) },
+  'spit-lion': { title: 'Лев пристани на стрелке Елагина острова', floor: 0.55, levels: { ...LEVELS, near: 48000 }, face: HEAD, press: (C) => press(C, SPIT_LION) },
+  'mikhailovsky-west': { title: 'Лев Михайловского дворца, западный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_WEST) },
+  'mikhailovsky-east': { title: 'Лев Михайловского дворца, восточный', floor: 0.55, levels: { ...LEVELS, near: 41000 }, face: { ...HEAD, near: 18000 }, press: (C) => press(C, MIKHAILOVSKY_EAST) },
   'egyptian-bridge': {
     title: 'Сфинкс Египетского моста', cell: 0.0038, faceCell: 0.0024, dense: 420000, floor: 0.7, levels: { near: 45000, lite: 16000, mid: 1100, far: 260 }, face: { near: 20000, lite: 5600, mid: 420, far: 0 }, press: (C) => press(C, EGYPTIAN_BRIDGE),
     more: { gold: { floor: 0, levels: { near: 17000, lite: 6000, mid: 500, far: 90 }, press: empireGold } },

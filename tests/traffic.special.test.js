@@ -16,6 +16,7 @@ import { rng as makeRng } from '../src/core/rng.js';
 import { BODY, BODY_INDEX, LIVERY, pickMovingVehicle, pickRoleVehicle, coachSeason } from '../src/sim/vehicles/catalog.js';
 import { buildBody, LOD_DEFS } from '../src/sim/vehicles/build.js';
 import { TrafficSim, WHY, carsOverlap } from '../src/sim/traffic/sim.js';
+import { TransitSim } from '../src/sim/transit/sim.js';
 import { ROLE, VISITS } from '../src/sim/traffic/roles.js';
 import { parkedOnEdge, coachStand, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 
@@ -427,7 +428,7 @@ describe.runIf(existsSync(FILE))('on the baked city', () => {
       const c = { thruN: 0, thru: [] };
       const nx = nav.occupancy._straight(de);
       for (let e = nx; nav.signals.inner(e) && c.thruN < 6; ) c.thru[c.thruN++] = e = nav.occupancy._straight(e);
-      expect(sim._boxNode(g.endNode(de))).toBe(false);
+      expect(nav.occupancy.boxNode(g.endNode(de))).toBe(false);
       expect(sim._boxWay(c, g.endNode(de), nx)).toBe(true);
     }
     let inside = 0;
@@ -477,4 +478,129 @@ describe.runIf(existsSync(FILE))('on the baked city', () => {
     expect(occ.clearing(id, inner)).toBe(true);
     occ.remove(id);
   });
+
+  it('stops at a red light at the end of a piece too short to stand on, before it drives onto the piece', () => {
+    // (a quarter of the lights of the city stand like that; before the rule a tenth of all line crossings on
+    // Литейный were on a light that had been red for seconds, a fifth on Средний проспект В.О.)
+    let short = 0;
+    let all = 0;
+    for (let de = 0; de < g.edgeCount * 2; de++) {
+      if (!g.deLanes[de] || !nav.signals.controls(de)) continue;
+      all++;
+      if (g.stopS(de) - g.laneStart(de) < 5) short++;
+    }
+    expect(short / all).toBeGreaterThan(0.2);
+    for (const [lat, lon] of [[59.9445, 30.3488], [59.9422, 30.2785]]) {
+      const C = ll(lat, lon);
+      nav.signals.time = 0;
+      nav.occupancy.time = 0;
+      const sim = new TrafficSim(nav, { seed: 5, capacity: 260 });
+      sim.isVisible = (x, y, z) => Math.hypot(x - C.x, z - C.z) < 150;
+      const was = new Map();
+      const redAt = new Map();
+      let crossed = 0;
+      let red = 0;
+      for (let k = 0; k < 20 * 150; k++) {
+        const t = k * 0.05;
+        nav.signals.time += 0.05;
+        nav.occupancy.time += 0.05;
+        sim.setClock(18.5, 172, {}, 1);
+        sim.setArea(C.x, C.z, 400);
+        sim.setPlayer(C.x, 60, C.z, true);
+        sim.step(0.05);
+        for (const c of sim.cars) {
+          const de = c.cur.de;
+          const p = was.get(c.serial);
+          was.set(c.serial, de);
+          if (p !== undefined && p !== de && nav.signals.controls(p) && !c.urgent) {
+            crossed++;
+            if (nav.signals.vehicle(p) === LIGHT.RED && redAt.has(p) && t - redAt.get(p) > 2) red++;
+          }
+        }
+        for (const c of sim.cars) {
+          const de = c.cur.de;
+          if (!nav.signals.controls(de) || nav.signals.vehicle(de) !== LIGHT.RED) redAt.delete(de);
+          else if (!redAt.has(de)) redAt.set(de, t);
+        }
+        for (const de of redAt.keys()) if (nav.signals.vehicle(de) !== LIGHT.RED) redAt.delete(de);
+      }
+      const stuck = sim.stats.stuck;
+      sim.dispose();
+      expect(crossed).toBeGreaterThan(150);
+      expect(red / crossed, `${red} of ${crossed} on red`).toBeLessThan(0.02);
+      expect(stuck).toBe(0);
+    }
+  }, 120000);
+
+  it('lets a green light work: nobody waits through it for a car that stands past its own red one', () => {
+    // Литейный проспект northwards at улица Пестеля: a car of the cross street over its line, held by the first
+    // ones of the avenue, and they by it, stood through whole greens
+    const C = ll(59.9433, 30.3486);
+    const node = arriving(59.9433, 30.3486, 90).filter((de) => /Литейный/.test(g.nameOf(de >> 1)) && nav.signals.controls(de) && g.edgeLen[de >> 1] > 60);
+    expect(node.length).toBeGreaterThan(0);
+    nav.signals.time = 0;
+    nav.occupancy.time = 0;
+    const sim = new TrafficSim(nav, { seed: 5, capacity: 260 });
+    sim.isVisible = (x, y, z) => Math.hypot(x - C.x, z - C.z) < 150;
+    let green = 0;
+    let blocked = 0;
+    for (let k = 0; k < 20 * 200; k++) {
+      nav.signals.time += 0.05;
+      nav.occupancy.time += 0.05;
+      sim.setClock(18.5, 172, {}, 1);
+      sim.setArea(C.x, C.z, 400);
+      sim.setPlayer(C.x, 60, C.z, true);
+      sim.step(0.05);
+      if (k < 600) continue;
+      for (const de of node) {
+        if (nav.signals.vehicle(de) !== LIGHT.GREEN) continue;
+        green++;
+        if (sim.cars.some((c) => c.cur.de === de && !c.cur.onConn && c.wait > 12 && c.cur.toStop() < 4)) blocked++;
+      }
+    }
+    sim.dispose();
+    expect(green).toBeGreaterThan(400);
+    expect(blocked / green).toBeLessThan(0.12);
+  }, 120000);
+
+  it('stops buses at such a light too', () => {
+    const C = ll(59.9355, 30.3265); // Невский by Большая Морская and Мойка
+    nav.signals.time = 180 * 86400 + 13 * 3600;
+    nav.occupancy.time = 0;
+    const sim = new TransitSim(nav, { seed: 11 });
+    const redAt = new Map();
+    const was = new Map();
+    let crossed = 0;
+    let red = 0;
+    for (let k = 0; k < 20 * 240; k++) {
+      const t = k * 0.05;
+      nav.signals.time += 0.05;
+      nav.occupancy.time += 0.05;
+      sim.setArea(C.x, C.z, 900);
+      sim.setPlayer(C.x, 40, C.z, false);
+      sim.setClock(13, 1, 100);
+      sim.step(0.05);
+      for (const v of sim.vehicles) {
+        if (v.def.mode === 'tram') continue;
+        const run = v.route.runs[v.run];
+        const nose = v.runS + v.def.frontRef;
+        const list = was.get(v) || new Map();
+        was.set(v, list);
+        for (let i = v.idx; i < Math.min(run.des.length, v.idx + 4); i++) {
+          const de = run.des[i];
+          if (!nav.signals.controls(de)) continue;
+          if (nav.signals.vehicle(de) !== LIGHT.RED) redAt.delete(de);
+          else if (!redAt.has(de)) redAt.set(de, t);
+          const over = nose > run.cum[i] + g.stopS(de) + 0.5;
+          if (over && list.get(i) === false) {
+            crossed++;
+            if (redAt.has(de) && t - redAt.get(de) > 1.5) red++;
+          }
+          list.set(i, over);
+        }
+      }
+    }
+    expect(crossed).toBeGreaterThan(30);
+    expect(red / crossed, `${red} of ${crossed} on red`).toBeLessThan(0.05); // (0.18 before)
+  }, 120000);
 });

@@ -69,6 +69,12 @@ const L = LAYOUT;
 const CELL = 3;
 /** How far beside a footway the free ground is looked for, metres. */
 const ROOM_MAX = 5.6;
+/** How far from the middle of a one-way road the other road of a divided street is looked for, metres. */
+const MEDIAN_REACH = 14;
+/** Most walkers per square metre of a pavement, both ways together: more is a queue, not a stream. */
+const AREA_MAX = 0.16;
+/** Mean air temperature of the months (life.md 9.5), when nobody tells the weather. */
+const MONTH_TEMP = [-5.5, -5.8, -1.3, 5.1, 11.6, 16, 19, 17.2, 11.6, 5.6, 0.1, -3.4];
 /** Beyond this distance (squared) from the player people are simulated every other frame. */
 const FAR2 = 80 * 80;
 /** The furthest sidestep off a step's curve, metres. */
@@ -303,6 +309,10 @@ export class Crowd {
     this.density = 0.6;
     this.maxAgents = 700;
     this.weather = { temp: 15, rain: 0, snow: 0, sun: 0.5, school: true };
+    /** Grows by one each time everybody was replaced because the season leapt (`_leap`). */
+    this.seasonLeaps = 0;
+    this._dressT = NaN;
+    this._lastT = NaN;
     this.benches = !!(ctx.world && ctx.world.props);
     // player
     this.px = 0;
@@ -323,6 +333,7 @@ export class Crowd {
     this._murmurLevel = 0;
     this._stepBudget = 0;
     this._soundFailed = false;
+    this._capC = 0;
     /** Where the murmur sounds: the listener (one object, updated in place). */
     this._ear = { x: 0, y: 0, z: 0 };
     this._earFn = () => this._ear;
@@ -360,6 +371,8 @@ export class Crowd {
     this.laneBandHi = new Float32Array(g.edgeCount * 3);
     this.laneRoomOk = new Uint8Array(g.edgeCount * 3);
     this.laneRoomVer = new Int32Array(g.edgeCount * 3).fill(-1);
+    /** Pavements nobody walks on: 0 not looked at, 1 a real one, 2 between the two roads of a divided street. */
+    this.laneMedian = new Uint8Array(g.edgeCount * 3);
     this._scanKind = 0;
     this._laneOf = new Int32Array(g.edgeCount * 3).fill(NONE);
     const ahead = (c) => this._ahead(c);
@@ -394,11 +407,11 @@ export class Crowd {
     const w = ctx.world && ctx.world.weather;
     const day = env.dayOfYear || 172;
     const hour = typeof env.time === 'number' ? env.time : 13;
+    this._envDay = env.dayOfYear;
     this.demand.setClock({ hour, dayOfYear: day, weather: w && w.factors ? w.factors : { residents: 1, tourists: 1, sitting: 1 } });
     const month = this.demand.month;
-    const MEAN = [-5.5, -5.8, -1.3, 5.1, 11.6, 16, 19, 17.2, 11.6, 5.6, 0.1, -3.4];
-    let temp = w && typeof w.temperature === 'number' ? w.temperature : typeof env.temperature === 'number' ? env.temperature : MEAN[month];
-    if (!Number.isFinite(temp)) temp = MEAN[month];
+    let temp = this._airTemp();
+    if (!Number.isFinite(temp)) temp = MONTH_TEMP[month];
     const W = this.weather;
     W.temp = temp;
     W.rain = w && typeof w.rain === 'number' ? w.rain : 0;
@@ -407,6 +420,43 @@ export class Crowd {
     W.school = !this.demand.weekend && (month < 5 || month > 7);
     this.hour = hour;
     this.day = day;
+  }
+
+  /** Air temperature now, NaN when nobody tells. */
+  _airTemp() {
+    const w = this.ctx.world && this.ctx.world.weather;
+    if (w && typeof w.temperature === 'number') return w.temperature;
+    const env = this.ctx.env;
+    return env && typeof env.temperature === 'number' ? env.temperature : NaN;
+  }
+
+  /**
+   * The clock, the calendar or the weather set to another hour or season in the menu: what the hour asks for is
+   * worked out at once, and when the air is some 8 degrees off what the people are dressed for they are
+   * replaced: nobody strolls through the snow in a T-shirt, nor sits at a table that is gone for the winter.
+   * Slow changes (a day going by, a front coming in) are taken by people leaving and others arriving.
+   */
+  _leap(dt) {
+    const env = this.ctx.env || {};
+    const w = this.ctx.world && this.ctx.world.weather;
+    if (this._clockAt >= 0 && this._time - this._clockAt > 0.5) {
+      const dh = typeof env.time === 'number' ? Math.abs(env.time - this.hour) : 0;
+      const rain = w && typeof w.rain === 'number' ? w.rain : 0;
+      if (Math.min(dh, 24 - dh) > 0.4 || env.dayOfYear !== this._envDay || Math.abs(rain - this.weather.rain) > 0.25) this._clockAt = -1;
+    }
+    const T = this._airTemp();
+    if (!(T === T)) return;
+    if (!(this._dressT === this._dressT)) this._dressT = T;
+    const still = Math.abs(T - this._lastT) < 0.6 * dt; // (the weather eases over to its new state)
+    this._lastT = T;
+    if (Math.abs(T - this._dressT) < 8) {
+      this._dressT += (T - this._dressT) * Math.min(1, dt / 300);
+      return;
+    }
+    if (!still) return;
+    this._dressT = T;
+    this.seasonLeaps++;
+    this.reset();
   }
 
   /* ------------------------------------------------------------------------------------------ zones */
@@ -538,10 +588,18 @@ export class Crowd {
       for (let side = 0; side < 3; side++) {
         if (!w.walkable(e, side)) continue;
         const id = e * 3 + side;
+        if (side > 0 && this.median(id)) continue;
         laneOf[id] = nl;
         this.laneId[nl] = id;
         this.laneZone[nl] = zone;
-        const exp = (d * this.edgeSideK[id] * lump * dens * near * len * inside) / 500;
+        let perM = (d * this.edgeSideK[id] * lump * dens * near) / 100;
+        // a passage or a strip along a wall holds no more than its width lets walk: two streams through a metre
+        // of paving at the density of Nevsky stand still
+        if (perM > 0.2) {
+          if (this.laneRoomOk[id] === 0) this._measureRoom(id);
+          if (this.laneRoomOk[id] === 1) perM = Math.min(perM, AREA_MAX * (this.laneBandHi[id] - this.laneBandLo[id] + 1));
+        }
+        const exp = (perM * len * inside) / 5;
         this.laneExp[nl] = exp;
         this.laneCnt[nl] = 0;
         total += exp;
@@ -708,6 +766,7 @@ export class Crowd {
     this._settle = 4;
     // the hour may have jumped with the place
     this._clockAt = -1;
+    this._dressT = NaN;
   }
 
   /**
@@ -855,6 +914,7 @@ export class Crowd {
     let sumLo = 0;
     let sumHi = 0;
     let used = 0;
+    let road = 0;
     for (let k = 0; k < n; k++) {
       const s = len * (0.2 + (0.6 * (k + 0.5)) / n);
       this.walk.sample(wd0, s, 0, _sample, 0);
@@ -886,7 +946,10 @@ export class Crowd {
         const right = r1 >= 0 && (l1 < 0 || r1 <= l1);
         const d1 = right ? r1 : l1;
         const k1 = right ? rk : lk;
-        if (d1 < 0 || d1 > 4.5) continue;
+        if (d1 < 0 || d1 > 4.5) {
+          if (b0 === BLOCK.ROADWAY) road++;
+          continue;
+        }
         let near;
         let far;
         if (k1 === BLOCK.FREE) {
@@ -922,7 +985,8 @@ export class Crowd {
       hi = sumHi / used;
     }
     if (used === 0 || hi - lo < 0.5) {
-      this.laneRoomOk[lane] = 2;
+      // (a street's pavement with only carriageway round it is no pavement: `median`)
+      this.laneRoomOk[lane] = side > 0 && road === n ? 3 : 2;
       return 2;
     }
     this.laneBandLo[lane] = lo;
@@ -1791,21 +1855,54 @@ export class Crowd {
       const db = this._laneDensity(b);
       pick = rng.next() * (da + db) < da ? a : b;
     }
-    // never into a house: rather turn back
+    // never into a house nor down the middle of an avenue: rather turn back
     if (pick >= 0 && this._indoor(pick)) {
-      const other = pick === a ? b : a;
-      if (other >= 0 && !this._indoor(other)) pick = other;
-      else return;
+      pick = pick === a ? b : a;
+      for (let k = 0; k < 6 && pick >= 0 && this._indoor(pick); k++) pick = w.nextRandom(c.wd, rng.next(), _opts);
+      if (pick < 0 || this._indoor(pick)) return;
     }
     if (pick === (c.wd ^ 1)) return; // a dead end: turn back (EV_HELD)
-    if (!c.setNext(pick, 0) && pick !== a) c.setNext(a, 0);
+    if (!c.setNext(pick, 0) && pick !== a && !this._indoor(a)) c.setNext(a, 0);
   }
 
   /** Does the walk lane `wd` run inside a building? */
   _indoor(wd) {
     const e = Math.floor((wd >> 1) / 3);
     this.zoneOf(e);
-    return this.edgeIndoor[e] === 1;
+    return this.edgeIndoor[e] === 1 || this.median(wd >> 1);
+  }
+
+  /**
+   * Is the walk lane `id` a pavement that does not exist: the inner side of a street of two one-way roads (the
+   * navigation gives every side with free ground a pavement, and Liteyny's tram bed is free ground: people
+   * strolled down the middle of the avenue among the cars), or a line with nothing but carriageway round it?
+   * @param {number} id edge * 3 + side
+   */
+  median(id) {
+    if (this.laneRoomOk[id] === 3) return true;
+    const known = this.laneMedian[id];
+    if (known) return known === 2;
+    this.laneMedian[id] = 1;
+    const e = (id / 3) | 0;
+    if (id === e * 3) return false;
+    const g = this.g;
+    // one way only
+    if (((g.deFlags[e * 2] ^ g.deFlags[e * 2 + 1]) & DE.DRIVE) === 0) return false;
+    const name = g.nameOf(e);
+    if (!name) return false;
+    const wd = id << 1;
+    const off = this.walk.offset(wd);
+    const out = off > 0 ? 1 : -1;
+    const s = g.edgeLen[e] * 0.5;
+    for (let d = 2; Math.abs(off) + d <= MEDIAN_REACH; d += 3) {
+      this.walk.sample(wd, s, out * d, _sample, 0);
+      const e2 = g.nearest(_sample.x, _sample.z, 6, _hit, 1);
+      if (e2 < 0 || e2 === e || g.nameOf(e2) !== name || _hit.dist > 3) continue;
+      if (((g.deFlags[e2 * 2] ^ g.deFlags[e2 * 2 + 1]) & DE.DRIVE) === 0) continue;
+      this.laneMedian[id] = 2;
+      return true;
+    }
+    return false;
   }
 
   _laneDensity(wd) {
@@ -1826,7 +1923,7 @@ export class Crowd {
       const o = g.adj[a0 + ((k0 + k) % n)];
       const e = o >> 1;
       if (g.edgeFlags[e] & EDGE.CROSSING) continue;
-      for (let side = 0; side < 3; side++) if (this.walk.walkable(e, side)) return walkLane(e, side, o & 1);
+      for (let side = 0; side < 3; side++) if (this.walk.walkable(e, side) && !this.median(e * 3 + side)) return walkLane(e, side, o & 1);
     }
     return NONE;
   }
@@ -1847,6 +1944,7 @@ export class Crowd {
     dt = Math.min(dt, 0.1);
     this._time += dt;
     this._frame++;
+    this._leap(dt);
     // parked cars (traffic is optional and may load later): walkers step round them
     const tr = this.ctx.world && this.ctx.world.traffic;
     this._park = tr && typeof tr.parkedAt === 'function' ? tr : null;
@@ -2145,7 +2243,8 @@ export class Crowd {
     let crowd = 0;
     let lo = -9;
     let hi = 9;
-    let headOn = 0;
+    let capC = 0; // and how far to our right that one is
+    let headOn = 0; // held up by: 1 somebody coming nose to nose, 2 somebody standing in the way
     const n = this._gn;
     const ci = Math.floor((xi - this._gx0) / CELL);
     const cj = Math.floor((zi - this._gz0) / CELL);
@@ -2221,7 +2320,10 @@ export class Crowd {
             if (bw < 1.0 && ahead < 3.5 && this.squeezeT[i] < 1.5) this.squeezeT[i] = 1.5;
             if (ahead < 1.4 && c < 0.45 && c > -0.45) {
               const cap = (ahead - 0.55) * 1.2;
-              if (cap < vCap) vCap = cap;
+              if (cap < vCap) {
+                vCap = cap;
+                capC = c;
+              }
               headOn = 1;
             }
           } else {
@@ -2246,7 +2348,12 @@ export class Crowd {
             }
             if (near && (!room || ahead < 0.8)) {
               const cap = (ahead - 0.6) * 1.2;
-              if (cap < vCap) vCap = cap;
+              if (cap < vCap) {
+                vCap = cap;
+                capC = c;
+              }
+              // (not one who waits at the kerb or in the flow ahead: nobody pushes to the front)
+              if (headOn === 0 && this.mode[j] !== MODE.WALK) headOn = 2;
             }
           }
         }
@@ -2304,6 +2411,7 @@ export class Crowd {
     if (crowd > 4) vCap = Math.min(vCap, this.vPref[i] * Math.max(0.72, 1 - 0.035 * (crowd - 4)));
     this.vCap[i] = vCap < 0 ? 0 : vCap;
     this.headOn[i] = headOn;
+    this._capC = capC;
     this.byPlayer[i] = byP;
     this.sideLo[i] = sLo;
     this.sideHi[i] = sHi;
@@ -2437,16 +2545,22 @@ export class Crowd {
     this.blocked[i] = this.vCap[i] < 0.1 && target > 0.3 && kerbCap > 1 ? this.blocked[i] + dt : 0;
     // two people nose to nose on the curve between two paths cannot turn round: after a few seconds they edge
     // past each other slowly (the separation pushes them apart sideways)
-    if (c.onStep && this.blocked[i] > (this.headOn[i] ? 2.5 : 5) && vCap < 0.4) vCap = 0.4;
-    // nose to nose on a path too narrow to pass: both step onto its edges for a few seconds and squeeze by
-    if (!c.onStep && this.headOn[i] === 1 && this.blocked[i] > 1.5 && this._hi - this._lo < 1.5) this.squeezeT[i] = 3;
+    if (c.onStep && this.blocked[i] > (this.headOn[i] === 1 ? 2.5 : 5) && vCap < 0.4) vCap = 0.4;
+    // nose to nose with no room to pass (a narrow path, neighbours on both sides in a dense stream), or behind
+    // somebody who stands in the way: after a moment they edge by slowly, out to the very edges of the path, a
+    // shoulder turned; two who wait for each other would hold up everybody behind them
+    if (!c.onStep && this.headOn[i] > 0 && this.blocked[i] > (this.headOn[i] === 1 ? 1 : 2)) this.squeezeT[i] = 3;
     // the player stands in the way: round them over the edge of the pavement after a moment (nobody stops in
     // front of the player to stare; with no way round at all they turn back, see below)
     if (!c.onStep && this.byPlayer[i] === 1 && this.blocked[i] > 0.8) this.squeezeT[i] = 3;
     const squeeze = !c.onStep && this.squeezeT[i] > 0;
     if (squeeze) {
       this.squeezeT[i] -= dt;
-      if (this.squeezeT[i] < 2.2 && vCap < 0.35 && this.byPlayer[i] === 0) vCap = 0.35;
+      if (this.squeezeT[i] < 2.2 && vCap < 0.35 && this.byPlayer[i] === 0) {
+        // first aside, then past
+        const slow = this._capC < 0.42 && this._capC > -0.42 && this.blocked[i] < 2.5 ? 0.12 : 0.35;
+        if (vCap < slow) vCap = slow;
+      }
     } else this.squeezeT[i] = 0;
     const goal = Math.min(target, vCap);
     const v0 = this.v[i];
@@ -2509,7 +2623,7 @@ export class Crowd {
       // a parked car on the line: keep to a lateral that passes it, stepping aside briskly
       latT = this._cars(i, c, latT, dt);
       const hold = this.carHold[i] > 0;
-      const rate = (hold ? 0.45 + 0.6 * Math.min(1, v) : off ? 0.3 + 0.8 * Math.min(1, v) : 0.18 + 0.35 * Math.min(1, v)) * dt;
+      const rate = (hold ? 0.45 + 0.6 * Math.min(1, v) : off || squeeze ? 0.3 + 0.8 * Math.min(1, v) : 0.18 + 0.35 * Math.min(1, v)) * dt;
       const dl = latT - c.lateral;
       c.lateral += dl > rate ? rate : dl < -rate ? -rate : dl;
       this.nudge[i] = 0;

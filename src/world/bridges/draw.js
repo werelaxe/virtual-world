@@ -25,7 +25,7 @@
  * pivot axis, `c` metres to the right of the direction of the leaf as seen on the map. World = P + u a + Y h + k c with
  * u = (dx, 0, dz) and k = (-dz, 0, dx); raising by `t` radians maps (a, h) to (a cos t - h sin t, a sin t + h cos t).
  */
-import { DRAW_SPANS, drawSpan, LEAF_ANGLE } from './schedule.js';
+import { DRAW_SPANS, drawSpan, raisedAngle } from './schedule.js';
 import { deckProfile } from '../bridges.js';
 
 /** Roadway behind the pivot axis that belongs to the leaf and goes down into the pit, metres [E]. */
@@ -261,7 +261,7 @@ export function leafRect(leaf, grow = 0) {
   return [...P(a0, -w), ...P(a1, -w), ...P(a1, w), ...P(a0, w)];
 }
 
-/** Angle of a leaf (radians) for an opening 0..1. */
-export function leafAngle(opening) {
-  return LEAF_ANGLE * Math.max(0, Math.min(1, opening));
+/** Angle of a leaf (radians) for an opening 0..1. @param {number} opening @param {string} [name] bridge */
+export function leafAngle(opening, name) {
+  return raisedAngle(name) * Math.max(0, Math.min(1, opening));
 }

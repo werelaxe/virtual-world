@@ -167,9 +167,10 @@ export function skeleton(u, o = {}) {
   const tab = TRUNK[other] ? other : pose;
   const T = TRUNK[tab];
   const k = o.girth || 1; // a heavier or a leaner body
-  // `neck`: other stations for the neck base, the neck and the base of the skull (a sphinx carries its head upright)
+  // `neck`: other stations for the neck base, the neck and the base of the skull (a sphinx carries its head upright); a
+  // sixth number moves a station sideways
   const rowsT = o.neck ? T.st.slice(0, 8).concat(o.neck) : T.st;
-  const st = rowsT.map(([y, z, w, up, lo], i) => ({ p: [0, y * u, z * u], w: w * u * (i < 8 ? k : 1), up: up * u * (i < 8 ? k : 1), lo: lo * u * (i < 8 ? k : 1), e: i >= 2 && i <= 7 ? 0.86 : 1 }));
+  const st = rowsT.map(([y, z, w, up, lo, x = 0], i) => ({ p: [x * u, y * u, z * u], w: w * u * (i < 8 ? k : 1), up: up * u * (i < 8 ? k : 1), lo: lo * u * (i < 8 ? k : 1), e: i >= 2 && i <= 7 ? 0.86 : 1 }));
   // a heavier body still rests on the plinth: the belly does not sink into it
   if (pose !== 'stand') for (let i = 1; i < 8; i++) st[i].lo = Math.min(st[i].lo, st[i].p[1] + 0.01 * u);
   const turn = o.turn || 0, bow = (o.bow || 0) + (o.headAt ? 0 : T.pitch);
@@ -183,8 +184,8 @@ export function skeleton(u, o = {}) {
   const Rh = mm(rotY(turn), rotX(bow));
   // the head centre turns about the base of the skull
   const rel = [0, T.head[0] * hs * 0.8, T.head[1] * hs * 0.8];
-  // `headAt` = [y, z] in units puts the centre of the head itself
-  const headC = o.headAt ? [0, o.headAt[0] * u, o.headAt[1] * u] : add(base, mv(mm(rotY(turn), rotX((o.bow || 0) * 0.6)), rel));
+  // `headAt` = [y, z] (or [y, z, x], for a head turned far to the side) in units puts the centre of the head itself
+  const headC = o.headAt ? [(o.headAt[2] || 0) * u, o.headAt[0] * u, o.headAt[1] * u] : add(base, mv(mm(rotY(turn), rotX((o.bow || 0) * 0.6)), rel));
   // the last section of the neck lies inside the skull
   if (!o.headAt) st[10].p = [(base[0] + headC[0]) / 2, (base[1] + headC[1]) / 2, (base[2] + headC[2]) / 2];
   if (turn) {
@@ -204,7 +205,7 @@ export function skeleton(u, o = {}) {
       ball = L.ball ? { c: [s * L.ball[0] * u, L.ball[1] * u, L.ball[2] * u], r: L.ball[3] * u } : pose === 'sit' ? { c: [s * 0.2 * u, 0.15 * u, (tab === 'sitLong' ? 0.54 : 0.36) * u], r: 0.15 * u } : { c: [s * 0.19 * u, 0.185 * u, 0.83 * u], r: 0.185 * u };
     }
     legs.F[s] = F.map((p) => [p[0] * s * u, p[1] * u, p[2] * u]);
-    legs.H[s] = L.H.map((p) => [p[0] * s * u, p[1] * u, p[2] * u]);
+    legs.H[s] = (L.Hball && ballSide === s ? L.Hball : L.H).map((p) => [p[0] * s * u, p[1] * u, p[2] * u]);
   }
   if (pose === 'lie' && o.paws === 'crossed') {
     // the paw of the side `cross` lies over the other wrist

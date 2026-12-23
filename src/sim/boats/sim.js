@@ -20,7 +20,7 @@
  * sim.boats;           // Boat[]
  * ```
  */
-import { TYPES, WATER, waterClass, CANAL_LIVERIES, BOAT_NAMES } from './types.js';
+import { TYPES, WATER, waterClass, CANAL_LIVERIES, BOAT_NAMES, NAMES_METEOR, NAMES_CARGO } from './types.js';
 import { Rng, hashFloat } from '../../core/rng.js';
 import { boatsPerKm, flotillaFactor, flotillaHours, occupancy, inSeason, meteorTimes, supFactor, CONVOYS, convoyTimes, hourFactor } from './schedule.js';
 import { drawOpening, drawSpan } from '../../world/bridges/schedule.js';
@@ -1775,12 +1775,14 @@ export class BoatSim {
         b.yaw += Math.sin(T * 0.021 + b.phase) * 0.05;
       }
       if (add && d2 < WAKE_REACH * WAKE_REACH && b.v > 0.35 && b.way - b.wakeAt > clamp(b.v * 0.22, 2.2, 4) && !t.sup) {
+        const gap = clamp(b.v * 0.22, 2.2, 4);
         b.wakeAt = b.way;
         const up = t.foils ? b.lift / t.foils : 0;
-        const e = t.length * (0.47 - 0.1 * up);
+        // half a gap ahead of the transom: the wash begins at the stern, not where the last puff was left
+        const e = t.length * (0.49 - 0.1 * up) - gap * 0.6;
         const dir = b.mode === MODE.ASTERN ? -1 : 1;
         // (wide enough for the puffs to run into one trail behind a small fast boat)
-        _wake.width = Math.max(t.beam * (1 - 0.35 * up), 1.75 * clamp(b.v * 0.22, 2.2, 4));
+        _wake.width = Math.max(t.beam * (1 - 0.35 * up), 1.75 * gap);
         _wake.speed = b.v;
         _wake.strength = Math.min(1, 0.28 + b.v / 6) * (1 - 0.25 * up);
         add(b.x - b.hx * e * dir, b.z - b.hz * e * dir, _wake);
@@ -1809,7 +1811,10 @@ function brake(t) {
 
 /** Colours, name and seed of a boat. */
 export function lookFor(t, rng) {
-  const look = { hull: 0xf2f1ec, band: 0x1d3f8a, name: rng.int(0, Math.min(32, BOAT_NAMES.length) - 1), seed: rng.int(0, 1023), bits: 1, occupancy: 0.6, hiddenSeat: 0 };
+  const n = rng.int(0, Math.min(32, BOAT_NAMES.length) - 1);
+  // (a hydrofoil and a cargo ship have names of their own)
+  const name = n >= NAMES_METEOR[0] && n <= NAMES_CARGO[1] ? n - NAMES_METEOR[0] : n;
+  const look = { hull: 0xf2f1ec, band: 0x1d3f8a, name, seed: rng.int(0, 1023), bits: 1, occupancy: 0.6, hiddenSeat: 0 };
   if (t.canal) {
     const L = CANAL_LIVERIES[rng.weighted(CANAL_LIVERIES.map((l) => l.w))];
     look.hull = L.hull;
@@ -1820,9 +1825,9 @@ export function lookFor(t, rng) {
   if (t.id === 'runabout') (look.hull = 0x7a3f1e), (look.band = 0xd8d0c0);
   if (t.id === 'neva') (look.hull = 0xf4f4f0), (look.band = rng.pick([0x1d3f8a, 0x1f5fa8, 0x1d6a4a]));
   if (t.id === 'banquet') (look.hull = rng.pick([0xf4f4f0, 0x1c2b4a, 0xf4f4f0])), (look.band = rng.pick([0xc9a54a, 0x1d3f8a, 0xb3262a]));
-  if (t.id === 'meteor') (look.hull = 0xf0f0ec), (look.band = rng.pick([0x1f5fa8, 0x1d3f8a, 0xb3262a])), (look.name = 24 + rng.int(0, 1));
+  if (t.id === 'meteor') (look.hull = 0xf0f0ec), (look.band = rng.pick([0x1f5fa8, 0x1d3f8a, 0xb3262a])), (look.name = rng.int(NAMES_METEOR[0], NAMES_METEOR[1]));
   if (t.id === 'tug') (look.hull = 0x161616), (look.band = 0xf0f0ec);
-  if (t.id === 'cargo') (look.hull = rng.pick([0x5a1d1a, 0x161616, 0x1c2b4a])), (look.band = 0xf0f0ec);
+  if (t.id === 'cargo') (look.hull = rng.pick([0x5a1d1a, 0x161616, 0x1c2b4a])), (look.band = 0xf0f0ec), (look.name = rng.int(NAMES_CARGO[0], NAMES_CARGO[1]));
   if (t.id === 'sup') (look.hull = rng.pick([0x2f9fb0, 0xf2f1ec, 0xe86a1a, 0x1f5fa8])), (look.band = rng.pick([0xf2f1ec, 0xf2c21b]));
   return look;
 }

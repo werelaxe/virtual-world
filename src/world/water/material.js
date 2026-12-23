@@ -283,8 +283,16 @@ void main() {
     col += uLamp * lampBand * streak * mix(0.35, 0.12, uReflOn);
   }
 
-  // ---- wake foam
-  col = mix(col, uFoam * irr * RECIPROCAL_PI, clamp(foam, 0.0, 1.0) * 0.7 * (1.0 - iceCover));
+  // ---- wake foam: air beaten into the water makes it milky, bubbles lie on it as a lace whose holes grow as it dies
+  if (foam > 0.004) {
+    float f = clamp(foam, 0.0, 1.0);
+    vec2 fp = P.xz + sl * 1.6;
+    float lace = vwNoise2(fp / 0.85 + uTime * 0.07) * 0.56 + vwNoise2(fp / 0.31 - uTime * 0.05) * 0.44;
+    float seen = 1.0 - smoothstep(0.12, 0.6, dist * 0.0016 / max(V.y, 0.06));
+    float web = smoothstep(0.8 - 0.95 * f, 1.02 - 0.75 * f, lace) * smoothstep(0.0, 0.12, f);
+    col = mix(col, uFoam * vec3(0.42, 0.55, 0.52) * irr * RECIPROCAL_PI, f * 0.3 * (1.0 - iceCover));
+    col = mix(col, uFoam * irr * RECIPROCAL_PI, mix(f * 0.62, web * 0.88, seen) * (1.0 - iceCover));
+  }
 
   // ---- ice and snow
   #ifdef WATER_ICE

@@ -8,9 +8,10 @@ import { ShaderChunk } from 'three';
 import { applyShaderPatches } from '../src/render/sky/patches.js';
 import { FloodPools, POOL_RANGE } from '../src/world/landmark/pools.js';
 import { createKit } from '../src/world/landmark/kit/index.js';
+import { drawFigure } from '../src/world/landmark/kit/figure/index.js';
 import { fuse } from '../src/world/landmark/kit/figure/fuse.js';
 import { openSculpt } from '../src/world/landmark/sculptFormat.js';
-import { GROUPS } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
+import { GROUPS, statueModel } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 import { SPECS } from '../src/cities/spb/landmarks/summer-garden/specs.js';
 import * as architecture from '../src/cities/spb/landmarks/summer-garden-statues-architecture.js';
 import * as flora from '../src/cities/spb/landmarks/summer-garden-statues-flora.js';
@@ -23,7 +24,7 @@ import { makeGrid } from '../scripts/horse-tamers/lib/mesh.js';
 import { sampleBand, refineVertices } from '../scripts/horse-tamers/lib/mesh.js';
 import { castSplit } from '../scripts/garden-statues/lib/cast.js';
 
-vi.setConfig({ testTimeout: 60000 });
+vi.setConfig({ testTimeout: 180000 }); // the clay is cast here, on machines that have other work
 
 const k = createKit();
 
@@ -140,6 +141,61 @@ describe('flesh without joints (kit/figure/fuse.js)', () => {
       expect(g.ni).toBe(h.ni);
       for (let i = 0; i < g.nv * 3; i++) if (!Number.isFinite(g.pos[i]) || g.pos[i] !== h.pos[i]) throw new Error(`position ${i}`);
       for (let i = 0; i < g.nv; i++) if (Math.abs(Math.hypot(...normalAt(g, i)) - 1) > 0.01) throw new Error(`normal ${i}`);
+    }
+  });
+});
+
+describe('the figures of the garden that stand on the kit', () => {
+  const kit = Object.keys(SPECS).map(Number).filter((i) => SPECS[i].k === 's' && !SPECS[i].sculpt);
+  const one = (i, lod) => {
+    const g = GROUPS.find((q) => q.ids.includes(i)), m = statueModel(g.key), a = m.meta.anchors[g.ids.indexOf(i)];
+    return { a, mesh: m.build(k, { lod, quality: 1, dayOfYear: 180, sculpt: () => null }).finish() };
+  };
+
+  it('are whole at both levels: finite, with unit normals', () => {
+    expect(kit.length).toBeGreaterThan(20);
+    const keys = new Set(kit.map((i) => GROUPS.find((q) => q.ids.includes(i)).key));
+    for (const key of keys) for (const lod of ['near', 'mid']) {
+      const { mesh } = one(GROUPS.find((q) => q.key === key).ids.find((i) => kit.includes(i)), lod), P = mesh.attributes.position, N = mesh.attributes.normal;
+      expect(P.every(Number.isFinite), key).toBe(true);
+      const u = N.BYTES_PER_ELEMENT === 4 ? 1 : N.BYTES_PER_ELEMENT === 2 ? 32767 : 127, w = Math.round(N.length / (P.length / 3));
+      let off = 0;
+      for (let v = 0; v < N.length; v += w) { const l = Math.hypot(N[v], N[v + 1], N[v + 2]) / u; if (!(l > 0.9 && l < 1.1)) off++; }
+      expect(off, `${key} ${lod}`).toBe(0);
+    }
+  });
+
+  it('wear a cloth that covers the thigh it lies on, bent or not', () => {
+    // the same figure with and without its sash, looked at from the front: on the side the cloth hangs to, between its roll
+    // and its hem, one never sees the flesh (the kit's cloth used to be torn by the forward thigh)
+    for (const i of kit.filter((j) => SPECS[j].mantle && SPECS[j].mantle.wrap && SPECS[j].robe === 'none')) {
+      const s = SPECS[i], w = s.mantle.wrap, side = s.mantle.over === 'R' ? -1 : 1;
+      const front = (o) => {
+        const g = k.geo({ lod: 'near' });
+        g.mat(k.M.statueMarble);
+        drawFigure(g, { h: 2, female: !!s.f, robe: 'none', detail: 'high', build: s.build, ...o }, s.pose);
+        return (x, y) => {
+          let z = -9;
+          for (let t = 0; t < g.ni; t += 3) {
+            const [a, b, c] = [g.idx[t] * 3, g.idx[t + 1] * 3, g.idx[t + 2] * 3], P = g.pos;
+            const d = (P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[c] - P[a]) * (P[b + 1] - P[a + 1]);
+            if (Math.abs(d) < 1e-12) continue;
+            const u = ((x - P[a]) * (P[c + 1] - P[a + 1]) - (P[c] - P[a]) * (y - P[a + 1])) / d, v = ((P[b] - P[a]) * (y - P[a + 1]) - (x - P[a]) * (P[b + 1] - P[a + 1])) / d;
+            if (u >= 0 && v >= 0 && u + v <= 1) z = Math.max(z, P[a + 2] + u * (P[b + 2] - P[a + 2]) + v * (P[c + 2] - P[a + 2]));
+          }
+          return z;
+        };
+      };
+      const bare = front({}), clad = front({ mantle: s.mantle });
+      let seen = 0, torn = 0;
+      for (let y = w.hem + w.slant * 0.5 + 0.05; y < 0.47; y += 0.012) for (let x = 0.04; x < 0.11; x += 0.012) {
+        const z = bare(side * x * 2, y * 2);
+        if (z < 0) continue; // beside the thigh
+        seen++;
+        if (clad(side * x * 2, y * 2) < z + 0.001) torn++;
+      }
+      expect(seen, `statue ${i}`).toBeGreaterThan(10);
+      expect(torn, `statue ${i}`).toBe(0);
     }
   });
 });

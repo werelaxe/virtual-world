@@ -40,6 +40,9 @@ function disc(e, n, r, sides = 12) {
  * @property {number} [hedgeHeight] height of those hedges, metres (overrides the data's default 1.2)
  * @property {number} [minHeight] the old trees of the garden are at least this tall (the data's synthesised
  *   heights are generic)
+ * @property {boolean} [sofa] the benches before its green walls are green sofas (`benches.js` `treillageSofa`)
+ * @property {number} [old] share of the mapped trees that are old ones of that height too (the map gives their
+ *   places, the data fills in a generic height)
  * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
  */
 
@@ -56,7 +59,9 @@ export const CITY_GARDENS = {
         mix: { lime: 0.82, oak: 0.07, maple: 0.07, elm: 0.04 },
         hedge: 'trellis',
         hedgeHeight: 2.65,
-        minHeight: 17,
+        sofa: true,
+        minHeight: 23,
+        old: 0.9,
         liftCrowns: true,
       },
       {

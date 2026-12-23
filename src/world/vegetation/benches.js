@@ -5,6 +5,9 @@
  * benches of 258, the wall at the feet of 27). A bench within `REACH` of a hedge therefore turns its back to it
  * squarely and steps forward until the back is clear of the face. Pure functions, run in the props worker
  * (`props/place.js`).
+ *
+ * `treillageSofa` is the bench of the restored Summer Garden, which stands before the green walls in the photographs
+ * of the Gerbovy square: a sofa of painted timber with a balustered back (landmarks.md §3.16).
  */
 
 /** A hedge further than this from the bench has nothing to do with it, m (centre line to the mapped point). */
@@ -165,4 +168,74 @@ export function clearOfBenches(seats, x, y, r) {
     y += d * s;
   }
   return [x, y];
+}
+
+/** Whether a point (planar metres) lies in one of the gardens whose benches are such sofas (`gardens.js` `sofa`). */
+export function sofaGarden(rings, e, n) {
+  for (const r of rings || []) {
+    let inside = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      if (r[i + 1] > n !== r[j + 1] > n && e < ((r[j] - r[i]) * (n - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
+/** Length of the sofa and height of its seat, m. */
+export const SOFA = { L: 2.4, seat: 0.45, back: 0.3 };
+
+/** Half the width of a splat of the back up its height (0..1): two bulbs between necks, as sawn from a board. */
+const SPLAT = [[0, 0.03], [0.12, 0.03], [0.2, 0.014], [0.38, 0.034], [0.5, 0.013], [0.62, 0.034], [0.8, 0.014], [0.88, 0.03], [1, 0.03]];
+
+/**
+ * The garden sofa on the furniture builder (props/geom.js), facing +z: two panels of splats between broad rails, a
+ * plank seat with an apron, turned legs that run on over the seat to carry the scrolled arms.
+ * @param {import('../props/geom.js').Builder} b
+ */
+export function treillageSofa(b) {
+  const { L, seat } = SOFA;
+  const X = L / 2 - 0.06;
+  b.mat('#5B8A6A', 0.6, 0);
+  // seat: two planks with a rounded front edge, the apron under it
+  b.box(-L / 2, seat - 0.035, -0.02, L / 2, seat, 0.24);
+  b.box(-L / 2, seat - 0.035, -0.24, L / 2, seat, -0.03, 32);
+  b.box(-X, seat - 0.115, 0.165, X, seat - 0.035, 0.195, 4 | 8);
+  b.box(-X, seat - 0.1, -0.2, X, seat - 0.035, -0.175, 4 | 8);
+  // turned legs in front, square ones behind
+  const leg = [[0.032, 0], [0.024, 0.02], [0.03, 0.05], [0.021, 0.075], [0.034, 0.24], [0.022, 0.275], [0.036, 0.29], [0.036, seat - 0.035]];
+  for (const x of [-X, 0, X]) {
+    b.push().translate(x, 0, 0.18);
+    b.lathe(leg, 6, {});
+    b.pop();
+    b.box(x - 0.024, 0, -0.215, x + 0.024, seat - 0.035, -0.167, 4 | 8);
+  }
+  // the back leans a little
+  b.push().translate(0, seat, -0.2).rotateX(-0.17);
+  const y0 = 0.075, y1 = 0.355;
+  b.box(-X - 0.02, 0.02, -0.018, X + 0.02, y0, 0.018);
+  b.box(-X - 0.02, y1, -0.02, X + 0.02, 0.455, 0.02);
+  for (const x of [-X, 0, X]) b.box(x - 0.035, y0, -0.017, x + 0.035, y1, 0.017, 4 | 8);
+  const n = 10;
+  for (const sd of [-1, 1]) {
+    for (let k = 0; k < n; k++) {
+      const x = sd * (0.035 + ((X - 0.07) * (k + 0.5)) / n);
+      const at = (t) => y0 + (y1 - y0) * t;
+      const pts = [...SPLAT.map(([t, w]) => [x + w, at(t)]), ...SPLAT.slice().reverse().map(([t, w]) => [x - w, at(t)])];
+      // sawn from a board: the two faces, and for the cuts one narrow plank down the middle
+      b.prism(pts, -0.011, 0.011, { sides: false });
+      b.box(x - 0.013, y0, -0.01, x + 0.013, y1, 0.01, 4 | 8 | 16 | 32);
+    }
+  }
+  b.pop();
+  // arms: a post on the front leg, a rail from the back that rolls over at its end
+  for (const x of [-X, X]) {
+    b.push().translate(x, seat, 0.18);
+    b.lathe([[0.03, 0], [0.02, 0.03], [0.032, 0.1], [0.018, 0.16], [0.03, 0.18]], 6, {});
+    b.pop();
+    b.box(x - 0.026, seat + 0.18, -0.22, x + 0.026, seat + 0.215, 0.2);
+    b.push().translate(x, seat + 0.185, 0.21).rotateZ(Math.PI / 2);
+    b.cyl(0.036, -0.03, 0.03, 8);
+    b.pop();
+  }
 }

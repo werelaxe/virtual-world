@@ -202,12 +202,17 @@ export class Dogs {
     const i = this.owner[k];
     if (H.cursors[i].onStep) return;
     const P = H.places;
+    // where the walker comes to a halt (they slow down at 3 m/s2): the dogs meet between the two halted walkers
+    const bi = (H.v[i] * H.v[i]) / 6;
+    const xi = H.x[i] + H.hx[i] * bi;
+    const zi = H.z[i] + H.hz[i] * bi;
     for (let q = 0; q < this.n; q++) {
       if (q === k || this.met[q] > 0 || this.halt[q]) continue;
       const j = this.owner[q];
       if (H.mode[j] !== MODE_WALK || j === this.mate[k] || H.cursors[j].onStep) continue;
-      const dx = H.x[j] - H.x[i];
-      const dz = H.z[j] - H.z[i];
+      const bj = (H.v[j] * H.v[j]) / 6;
+      const dx = H.x[j] + H.hx[j] * bj - xi;
+      const dz = H.z[j] + H.hz[j] * bj - zi;
       const d = Math.hypot(dx, dz);
       if (d > MEET_R || Math.abs(H.y[j] - H.y[i]) > 0.5) continue;
       // not every pair is curious: half pass each other by
@@ -222,8 +227,8 @@ export class Dogs {
       const gq = 0.5 * DOG.length * this.scale[q] + 0.05;
       if (d < 4 * Math.max(gk, gq) + 0.3) continue;
       if (d * 0.5 - gk > this.len[k] * 0.95 - 0.05 || d * 0.5 - gq > this.len[q] * 0.95 - 0.05) continue;
-      const mx = H.x[i] + dx * 0.5;
-      const mz = H.z[i] + dz * 0.5;
+      const mx = xi + dx * 0.5;
+      const mz = zi + dz * 0.5;
       if (P && P.blockedAt(mx, mz) !== BLOCK.FREE) continue;
       const ux = dx / d;
       const uz = dz / d;

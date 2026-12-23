@@ -72,6 +72,8 @@ export const meta = {
   ground: 'curb',
   radius: 26,
   height: 7.5,
+  nearTo: 130, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 600,
   clear: [
     ...SPH.map((s) => ({ x: s.x, z: s.z, r: 4, props: true })),
     ...BENCHES.map(([x, z]) => ({ x, z: z + 1.2, r: 3.2, props: true })),

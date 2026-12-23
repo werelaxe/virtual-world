@@ -15,7 +15,7 @@ import { createProjection } from '../src/core/geo.js';
 import { BODY, BODY_INDEX, LIVERY, pickUrgentVehicle, pickRankTaxi } from '../src/sim/vehicles/catalog.js';
 import { rng as makeRng } from '../src/core/rng.js';
 import { densityShare, laneDensityAt, laneDensity, laneFlow, carFactor } from '../src/sim/traffic/clock.js';
-import { parkedOnEdge, taxiRanks, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
+import { parkedOnEdge, taxiRanks, policePosts, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
 import { STREETS, HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
 import { TrafficSim, WHY, carsOverlap } from '../src/sim/traffic/sim.js';
 import { TransitSim, WHY as TRANSIT_WHY } from '../src/sim/transit/sim.js';
@@ -586,37 +586,46 @@ describe.skipIf(!have)('traffic of the real city, wave 4', () => {
     const want = (stretchTarget(g, s.des, 13, 70) * s.laneM) / 100;
     const on = new Uint8Array(g.edgeCount * 2);
     for (const de of s.des) on[de] = 1;
-    const sim = new TrafficSim(nav, { seed: 9, capacity: 300 });
-    nav.signals.time = 70 * 86400 + 13 * 3600;
-    const count = () => sim.cars.filter((c) => on[c.cur.de] && !c.cur.onConn).length;
-    const step = (sec, x, z) => {
-      for (let i = 0; i < sec * 20; i++) {
-        nav.signals.time += 0.05;
-        nav.occupancy.time += 0.05;
-        sim.setClock(13, 70, {}, 1, {});
-        sim.setArea(x, z, 400);
-        sim.setPlayer(x, 0.15, z, true);
-        sim.step(0.05);
-      }
-    };
-    // somewhere else first, then the jump
-    step(5, p.x + 3000, p.z + 2000);
-    step(0.1, p.x, p.z);
-    const at0 = count();
-    step(5, p.x, p.z);
-    const at5 = count();
-    // spread: cars in each third of the stretch, not only at its ends
+    // the mean of a few drivers' draws: one draw is a car or two more or less than the next
+    const seeds = [9, 1, 2, 3];
     const thirds = [0, 0, 0];
-    for (const c of sim.cars) {
-      if (!on[c.cur.de]) continue;
-      const along = (c.x - p.x) * s.hx + (c.z - p.z) * s.hz;
-      thirds[along < -66 ? 0 : along > 66 ? 2 : 1]++;
+    let at0 = 0;
+    let at5 = 0;
+    for (const seed of seeds) {
+      const sim = new TrafficSim(nav, { seed, capacity: 300 });
+      nav.signals.time = 70 * 86400 + 13 * 3600;
+      const count = () => sim.cars.filter((c) => on[c.cur.de]).length;
+      const step = (sec, x, z) => {
+        for (let i = 0; i < sec * 20; i++) {
+          nav.signals.time += 0.05;
+          nav.occupancy.time += 0.05;
+          sim.setClock(13, 70, {}, 1, {});
+          sim.setArea(x, z, 400);
+          sim.setPlayer(x, 0.15, z, true);
+          sim.step(0.05);
+        }
+      };
+      // somewhere else first, then the jump
+      step(5, p.x + 3000, p.z + 2000);
+      step(0.1, p.x, p.z);
+      at0 += count() / seeds.length;
+      step(5, p.x, p.z);
+      const n = count();
+      expect(n).toBeGreaterThan(want * 0.55);
+      expect(n).toBeLessThan(want * 1.45);
+      at5 += n / seeds.length;
+      // spread: cars in each third of the stretch, not only at its ends
+      for (const c of sim.cars) {
+        if (!on[c.cur.de]) continue;
+        const along = (c.x - p.x) * s.hx + (c.z - p.z) * s.hz;
+        thirds[along < -66 ? 0 : along > 66 ? 2 : 1]++;
+      }
+      sim.clear();
     }
-    sim.clear();
-    expect(at0).toBeGreaterThan(want * 0.6);
-    expect(at5).toBeGreaterThan(want * 0.66);
-    expect(at5).toBeLessThan(want * 1.45);
-    expect(Math.min(...thirds)).toBeGreaterThan(0);
+    expect(at0).toBeGreaterThan(want * 0.7);
+    expect(at5).toBeGreaterThan(want * 0.8);
+    expect(at5).toBeLessThan(want * 1.3);
+    expect(Math.min(...thirds)).toBeGreaterThan(seeds.length);
   }, 120000);
 
   it('sends an ambulance or a patrol car on a call through the area now and then, and can be told not to', () => {
@@ -719,5 +728,29 @@ describe.skipIf(!have)('traffic of the real city, wave 4', () => {
     expect(taxis).toBeLessThanOrEqual(150);
     // most delivery vans at the kerb blink (life.md 3.3)
     if (vans >= 5) expect(hazardVans / vans).toBeGreaterThan(0.5);
+  });
+  it('keeps a patrol car on its post at each end of Palace Square and at площадь Восстания (life.md 3.3)', () => {
+    const stops = stopGrid(nav.transit);
+    const posts = policePosts(g, stops);
+    expect(posts.length).toBe(3);
+    const a = new Float32Array(REC * 64);
+    const at = [];
+    for (const e of posts) {
+      const n = parkedOnEdge(g, e, { stops, posts, dayOfYear: 172 }, a, 0, 64);
+      const plain = parkedOnEdge(g, e, { stops, dayOfYear: 172 }, new Float32Array(REC * 64), 0, 64);
+      expect(n).toBe(plain); // in the place of a parked car, not one more
+      const cars = [];
+      for (let i = 0; i < n; i++) if (a[i * REC + P.LIVERY] === LIVERY.POLICE) cars.push({ x: a[i * REC + P.X], z: a[i * REC + P.Z] });
+      expect(cars.length).toBe(1);
+      expect(a[P.TYPE]).toBeGreaterThanOrEqual(0);
+      at.push(cars[0]);
+    }
+    const near = (c, lat, lon, r) => {
+      const p = toWorld(lat, lon);
+      return Math.hypot(c.x - p.x, c.z - p.z) < r;
+    };
+    expect(near(at[0], 59.9384, 30.312, 120)).toBe(true); // by the Admiralty
+    expect(near(at[1], 59.9398, 30.319, 120)).toBe(true); // by the Moika
+    expect(near(at[2], 59.9308, 30.3612, 120)).toBe(true);
   });
 });

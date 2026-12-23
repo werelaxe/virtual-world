@@ -13,15 +13,17 @@
  * From the ground up [E] (the dossier's table): granite plinth to 0.8; rusticated ground floor to 6.5; the main
  * floor to 17.5 with tall round-headed windows and relief panels above them; the white entablature to 20; a
  * solid parapet to 21; the low roof to 23.5. On the square: the eight-column Corinthian portico (H 11, D 1.1)
- * on an arcade of seven arches, its pediment to ≈ 24 m; a broad stair with a ramp each side and the two Medici
- * lions; three-quarter columns along the wings; the arched three-part windows of the end pavilions. On the
+ * on an arcade of seven arches, its pediment to ≈ 24 m; a broad stair between two granite cheek walls as high as the
+ * porch, and on each of them a lion of the Medici model; three-quarter columns along the wings; the arched three-part windows of the end pavilions. On the
  * garden: a loggia of twelve Corinthian columns on an arcade with a wide stair down to the lawn [K for 12].
  * In front, 60 m out on the mapped line: the cast-iron fence with gilded spears, pillars with trophies and
  * three gates.
+ *
+ * The lions and their white pedestals are a model of their own, `mikhailovsky-lions.js`: carved finer than a palace is drawn.
+ * The cheek walls they stand on are about 2.3 m high in truth; here they end with the porch at 1.4 m, which the arcade of this
+ * model allows.
  */
-import { ringRoof, deck, pedestal, flight, statues } from '../../../world/landmark/ext/east-gardens/common.js';
-import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
-import lionFar from './beasts/mikhailovsky-lion.far.js';
+import { ringRoof, deck, flight, statues } from '../../../world/landmark/ext/east-gardens/common.js';
 
 const PL = 0.8, G1 = 6.5, M1 = 17.5, ENT = 2.5, CT = M1 + ENT, PAR = 1.0, ROOF = 2.5;
 // the square front: the portico block, the wall behind its columns, the wings, the pavilions
@@ -34,9 +36,12 @@ const XL = -55.8, XR = 55.8;
 const FZ = 90.1, FX0 = -55.9, FX1 = 54.0, GATE = -0.7;
 const GATES = [{ x: GATE, w: 6.2, main: true }, { x: GATE - 30.5, w: 4.2 }, { x: GATE + 30.5, w: 4.2 }];
 // the stairs: a low one up to the arcade on the square, a long one from the loggia to the lawn
-const STAIR = { w: 21, n: 6, rise: 0.15, run: 0.42 };
+const STAIR = { w: 16.6, n: 9, rise: 0.155, run: 0.36 };
 const GSTAIR = { w: 21, n: 40, rise: G1 / 40, run: 0.36 };
-const LION_X = 11.35, LION_Z = PZ + 1.9;
+/** The granite cheek walls of the stair, from the front of the arcade forward; the lions of mikhailovsky-lions.js stand on them. */
+const CHEEK = { x0: STAIR.w / 2, x1: 14.95, d: 3.75 };
+/** Where the pair stands, in the frame of this model: the middle between them on top of the cheek walls. */
+export const STAIR_LIONS = { x: PXC, y: STAIR.n * STAIR.rise, z: PZ + 1.95 };
 
 /** The outer ring in kit order (the square front first, left to right) and the kind of every run. */
 const RING = [
@@ -83,14 +88,11 @@ function mats(k) {
     steps: k.mat(K.stone, '#9A928C'),
     roof: k.M.roof('#6E7478'),
     metal: k.M.metal('#6E7478'),
-    lion: k.M.marbleOf('#E6E2D8'),
+    cheek: k.mat(K.stone, '#7D6157', { pattern: 'ashlar', param: 70 }),
     iron: k.mat(K.iron, '#1C1E1F'),
     gold: k.M.gold,
   };
 }
-
-// the lions of the stair are carved offline (scripts/beasts/recipes.js `mikhailovsky-lion`)
-export const sculpts = (q) => sculptFiles('mikhailovsky-lion', q, (name) => new URL(`./beasts/${name}.vws`, import.meta.url));
 
 export function build(k, env) {
   const g = k.geo(env);
@@ -166,7 +168,7 @@ export function build(k, env) {
   ringRoof(k, g, { outer: k.offsetPath(ring, true, -0.6), courts: WELLS, y: CT + 0.05, h: ROOF, run: 5.5, mat: m.roof });
   g.flood(1);
 
-  portico(k, g, m, env);
+  portico(k, g, m);
   gardenLoggia(k, g, m);
   fence(k, g, m);
   return g;
@@ -174,8 +176,8 @@ export function build(k, env) {
 
 /* ---------------------------------------------------------------------------------------------------------- */
 
-/** The portico on the square: arcade, stair with ramps and lions, eight Corinthian columns, pediment. */
-function portico(k, g, m, env) {
+/** The portico on the square: arcade, stair between its cheek walls, eight Corinthian columns, pediment. */
+function portico(k, g, m) {
   const D = 1.1, cz = PZ - 0.8, H = STAIR.n * STAIR.rise;
   // the arcade of seven arches carrying the portico, its ends, the porch floor inside and the floor above
   g.mat(m.rustic);
@@ -213,29 +215,12 @@ function portico(k, g, m, env) {
     });
     g.pop();
   }
-  // the stair up to the arcade, with a ramp each side, and the Medici lions on their pedestals
+  // the stair up to the arcade between its cheek walls
   g.mat(m.steps).flood(0.8);
-  flight(g, { x: PXC, z0: PZ + STAIR.n * STAIR.run, y: 0, w: STAIR.w, n: STAIR.n, rise: STAIR.rise, run: STAIR.run, mat: m.steps });
+  flight(g, { x: PXC, z0: PZ + STAIR.n * STAIR.run, y: 0, w: STAIR.w + 0.08, n: STAIR.n, rise: STAIR.rise, run: STAIR.run, mat: m.steps });
   for (const s of [-1, 1]) {
-    // the carriage ramps: a gentle slope from the outer arches forward to the street
-    const xa = PXC + s * (LION_X + 0.9), xb = PXC + s * (PW / 2);
-    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), L = 6.5;
-    g.mat(m.steps);
-    g.push().at(x0, 0, PZ).rotY(90);
-    g.extrude({ pts: [[0, 0], [-L, 0], [0, H]], z0: 0, z1: x1 - x0 });
-    g.pop();
-    g.push().at(PXC + s * LION_X, 0, LION_Z);
-    pedestal(g, { w: 1.5, d: 2.6, h: 1.9, mat: m.granite });
-    g.mat(m.lion).flood(0.68);
-    g.push().at(0, 1.9, 0);
-    // a mirrored pair after the Medici lions: the inner forepaw on the ball, the heads turned to the stair
-    g.push().scale(s, 1, 1);
-    const carved = drawSculpt(g, env, 'mikhailovsky-lion', { far: lionFar, height: 1.5 });
-    g.pop();
-    if (!carved) g.lion({ h: 1.15, pose: 'stand', ball: -s, turn: -s * 30, bow: 10, open: 10, girth: 1.22, brawn: 1.35, headSize: 1.12, tail: s, detail: 'medium' });
-    g.pop();
-    g.flood(0.8);
-    g.pop();
+    g.mat(m.cheek).flood(0.55);
+    g.box({ w: CHEEK.x1 - CHEEK.x0, h: H, d: CHEEK.d, x: PXC + (s * (CHEEK.x0 + CHEEK.x1)) / 2, z: PZ + CHEEK.d / 2, open: 'kb' });
   }
   g.flood(1);
 }
@@ -354,8 +339,10 @@ export function collision(c) {
   // the arcade blocks on both fronts (the arcades themselves are not walked through)
   c.box({ x: PXC, z: (PZ + PWALL) / 2, w: PW, d: PZ - PWALL, y0: 0, y1: CT + 3 });
   c.box({ x: LXC, z: (LZ + LWALL) / 2, w: LW, d: LWALL - LZ, y0: 0, y1: G1 });
-  // the lions' pedestals, the front stair and ramps, the garden stair up to the loggia
-  for (const s of [-1, 1]) c.box({ x: PXC + s * LION_X, z: LION_Z, w: 1.7, d: 2.8, y0: 0, y1: 3.1 });
+  // the cheek walls, the front stair, the garden stair up to the loggia
+  for (const s of [-1, 1]) {
+    c.box({ x: PXC + (s * (CHEEK.x0 + CHEEK.x1)) / 2, z: PZ + CHEEK.d / 2, w: CHEEK.x1 - CHEEK.x0, d: CHEEK.d, y0: 0, y1: STAIR.n * STAIR.rise });
+  }
   const H = STAIR.n * STAIR.rise, z0 = PZ + STAIR.n * STAIR.run;
   c.ramp([PXC - STAIR.w / 2, 0, z0], [PXC + STAIR.w / 2, 0, z0], [PXC + STAIR.w / 2, H, PZ], [PXC - STAIR.w / 2, H, PZ]);
   const gz0 = LZ - GSTAIR.n * GSTAIR.run;

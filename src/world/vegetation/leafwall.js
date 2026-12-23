@@ -9,6 +9,9 @@
  *   the edge of a gap is then made of whole leaves). Returns 1 on a leaf, 0.5 on a bare twig (`twigs` 0..1: how
  *   many of the missing leaves left one), 0 in a gap. `leaf`: xy the tilt of the leaf in the plane of the wall
  *   (add to the normal), z its shade (edge, midrib, depth in the layer), w its own hash.
+ * - `vec2 lwShoots(vec2 p, float on, float size, float fw)`: the bare wood: long stems half a metre apart (times
+ *   `size`) and shoots aslant either way, ever thinner, `on` 0..1 of them there. Returns x the coverage over a pixel
+ *   of `fw` metres, y the shoot's own tone.
  * - `vec2 lwLath(vec2 p, float cell, float half, float fw)`: coverage of the upright and of the level laths of a
  *   square lattice at p, filtered over a pixel of `fw` metres.
  *
@@ -67,6 +70,26 @@ float lwLeaves(vec2 p, float cell, float full, float twigs, out vec4 leaf) {
     }
   }
   return hit;
+}
+vec2 lwShoots(vec2 p, float on, float size, float fw) {
+  vec2 r = vec2(0.0, 0.5);
+  for (int k = 0; k < 4; k++) {
+    float fk = float(k);
+    float a = k == 0 ? 0.0 : (k == 1 ? 0.62 : (k == 2 ? -0.55 : 1.2));
+    float s = (k == 0 ? 0.5 : (k == 3 ? 0.085 : 0.12)) * size;
+    vec2 q = vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));
+    vec2 o = q / size;
+    // they bend together and never run straight
+    q.x += (vwNoise2(o * vec2(1.3, 1.9) + fk * 9.1) - 0.5) * (k == 0 ? 0.24 * size : s * 1.7) + (vwNoise2(o * vec2(4.0, 6.0) + fk * 5.3) - 0.5) * 0.06 * size;
+    float id = floor(q.x / s);
+    float h = vwHash12(vec2(id, fk * 3.7 + 1.0));
+    float d = abs(q.x - (id + 0.3 + 0.4 * h) * s);
+    float there = k == 0 ? 1.0 : step(vwNoise2(vec2(id * 7.3 + fk, o.y * 1.5 + h * 20.0)), on);
+    float w = (k == 0 ? 0.0085 : (k == 3 ? 0.002 : 0.0034)) * (0.7 + 0.6 * h);
+    float c = (1.0 - smoothstep(w - fw * 0.6, w + fw * 0.6, d)) * min(1.0, 3.0 * w / fw) * there;
+    if (c > r.x) r = vec2(c, h);
+  }
+  return r;
 }
 vec2 lwLath(vec2 p, float cell, float hw, float fw) {
   vec2 d = (0.5 - abs(fract(p / cell) - 0.5)) * cell;

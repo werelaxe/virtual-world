@@ -19,6 +19,9 @@ import { mix } from '../src/world/landmark/kit/beast/mesh.js';
 import { reliefBand, xumizuo } from '../src/world/landmark/kit/beast/plinth.js';
 import { Clay } from '../scripts/beasts/clay.js';
 import { RECIPES } from '../scripts/beasts/recipes.js';
+import { createProjection } from '../src/core/geo.js';
+
+const CITY = JSON.parse(readFileSync(new URL('../cities/spb/city.json', import.meta.url), 'utf8'));
 
 // a lion at the high step is 27 000 triangles and a model holds four: seconds on a machine shared with other builds
 vi.setConfig({ testTimeout: 120000 });
@@ -402,7 +405,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
 
   it('there is no file without a recipe', () => {
     const names = recipes.map((r) => r.name);
-    for (const f of readdirSync(DIR)) if (f !== 'keys.js') expect(names, f).toContain(f.split('.')[0]);
+    for (const f of readdirSync(DIR)) if (f !== 'keys.js' && f !== 'plinths.js') expect(names, f).toContain(f.split('.')[0]);
     // the key points are of the beasts themselves, not of their gilded parts
     for (const n of names) if (!n.endsWith('-gold')) expect(Object.keys(KEYS)).toContain(n);
   });
@@ -423,7 +426,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
   });
 
   it('a model without its file shows the beast of the kit', async () => {
-    for (const [id, files] of [['lion-bridge', 1], ['bank-bridge', 2], ['egyptian-bridge', 2], ['sphinxes', 2], ['shi-tsza', 2], ['palace-pier-lions', 1], ['lobanov-lions', 1], ['russian-museum', 1]]) {
+    for (const [id, files] of [['lion-bridge', 1], ['bank-bridge', 2], ['egyptian-bridge', 2], ['sphinxes', 2], ['shi-tsza', 2], ['palace-pier-lions', 1], ['lobanov-lions', 1], ['mikhailovsky-lions', 2], ['yelagin-lions', 2], ['yelagin-spit-lions', 1], ['malaya-nevka-sphinxes', 2], ['bezborodko-pier', 1], ['stroganov-sphinxes', 1]]) {
       for (const lod of ['near', 'mid']) {
         const args = { city: 'spb', id, lod, constants: CONST, collision: false };
         const whole = await buildLandmark(args);
@@ -477,7 +480,7 @@ describe('beast kit: plinths', () => {
 });
 
 describe('beast models', () => {
-  const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions'];
+  const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions', 'mikhailovsky-lions', 'yelagin-lions', 'yelagin-spit-lions', 'malaya-nevka-sphinxes', 'bezborodko-pier', 'stroganov-sphinxes'];
 
   it('keep the budgets of the three levels and hold no bad number', async () => {
     for (const id of IDS) {
@@ -536,6 +539,63 @@ describe('beast models', () => {
       expect(m.meta.replaces).toEqual([]);
       expect(typeof m.collision).toBe('function');
       expect(m.meta.clear.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('the pairs of the islands, the pier and the court stand on their OSM nodes, on something, and stop the walker', async () => {
+    // planar nodes «Лев» / «Сфинкс» of each model, and how far its beasts may stand from them
+    const NODES = {
+      'yelagin-lions': [[[-2579.0, 4492.4], [-2579.4, 4480.0]], 0.5],
+      'yelagin-spit-lions': [[[-4418.8, 4553.0], [-4426.1, 4580.8]], 0.4],
+      'bezborodko-pier': [[[4680.44, 2147.51], [4688.95, 2144.04], [4672.57, 2138.68], [4689.0, 2131.68]], 1.3],
+      'stroganov-sphinxes': [[[256.4, -362.7]], 2.4],
+    };
+    for (const id in NODES) {
+      const { meta, collision } = await import(`../src/cities/spb/landmarks/${id}.js`);
+      const a = (meta.facing * Math.PI) / 180, zdir = [Math.sin(a), Math.cos(a)], xdir = [-zdir[1], zdir[0]];
+      const boxes = [];
+      const c = new Proxy({}, { get: (_, fn) => (o) => { if (fn === 'box') boxes.push(o); return c; } });
+      collision(c);
+      const [nodes, most] = NODES[id];
+      for (const [e, n] of nodes) {
+        const de = e - meta.at.e, dn = n - meta.at.n, x = de * xdir[0] + dn * xdir[1], z = de * zdir[0] + dn * zdir[1];
+        const near = boxes.filter((b) => b.y1 > 1.2 && Math.hypot(b.x - x, b.z - z) < most);
+        expect(near.length, `${id}: a beast at its node ${e}, ${n}`).toBeGreaterThan(0);
+        expect(meta.clear.some((q) => Math.hypot(q.x - x, q.z - z) < q.r), `${id}: the mapped statue is cleared`).toBe(true);
+      }
+    }
+    // the terrace of Yelagin Palace and the grotto of the pier are mapped as houses of ten metres
+    expect((await import('../src/cities/spb/landmarks/yelagin-lions.js')).meta.replaces).toEqual([173206736]);
+    expect((await import('../src/cities/spb/landmarks/bezborodko-pier.js')).meta.replaces).toEqual([-7357196]);
+  });
+
+  it('the lions of the Mikhailovsky Palace stand on the cheek walls of its stair', async () => {
+    const lions = await import('../src/cities/spb/landmarks/mikhailovsky-lions.js');
+    const palace = await import('../src/cities/spb/landmarks/russian-museum.js');
+    const { lat, lon } = palace.meta.at, p = createProjection(CITY.origin.lat, CITY.origin.lon).project(lat, lon), a = (palace.meta.facing * Math.PI) / 180;
+    const { x, y, z } = palace.STAIR_LIONS, zdir = [Math.sin(a), Math.cos(a)], xdir = [-zdir[1], zdir[0]];
+    expect(lions.meta.facing).toBe(palace.meta.facing);
+    expect(lions.meta.at.e).toBeCloseTo(p.e + x * xdir[0] + z * zdir[0], 1);
+    expect(lions.meta.at.n).toBeCloseTo(p.n + x * xdir[1] + z * zdir[1], 1);
+    // every pedestal rests on a cheek wall of the palace, inside its edges
+    const boxesOf = (m) => {
+      const out = [], c = new Proxy({}, { get: (_, fn) => (o) => { if (fn === 'box') out.push(o); return c; } });
+      m.collision(c);
+      return out;
+    };
+    const walls = boxesOf(palace).filter((b) => Math.abs(b.y1 - y) < 1e-6);
+    const slabs = boxesOf(lions).filter((b) => Math.abs(b.y0 - y) < 1e-6);
+    expect(slabs).toHaveLength(2);
+    for (const s of slabs) expect(walls.some((w) => Math.abs(x + s.x - w.x) + s.w / 2 <= w.w / 2 + 1e-6 && Math.abs(z + (s.z || 0) - w.z) + s.d / 2 <= w.d / 2 + 1e-6)).toBe(true);
+  });
+
+  it('a pair of small beasts is drawn near and mid only as far as its carving can be seen', async () => {
+    for (const id of IDS) {
+      const { meta } = await import(`../src/cities/spb/landmarks/${id}.js`);
+      expect(meta.nearTo, id).toBeGreaterThan(40);
+      expect(meta.nearTo, id).toBeLessThanOrEqual(130);
+      expect(meta.midTo, id).toBeGreaterThan(meta.nearTo * 3);
+      expect(meta.midTo, id).toBeLessThan(700);
     }
   });
 

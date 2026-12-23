@@ -492,7 +492,7 @@ function draw(ctx, dt, env, p, q) {
     L.hiddenSeat = b.ridden ? b.rideSeat || 0 : 0;
     L.frontSeat = b.ridden ? b.rideFront || 0 : 0;
     B.set(b.inst, b.x, b.y, b.z, b.yaw, b.pitch, b.roll, L);
-    if (night > 0.08) B.glowAdd(b.t.id, compose(b, _m), 3, lod === 0 ? 1 : 3, 1);
+    if (night > 0.08) B.glowAdd(b.t.id, compose(b, _m), 3, lod === 0 ? 1 : lod === 1 ? 2 : 3, 1);
     S.spray.emit(dt, b, c.x, c.z);
   }
   // pontoons and ships that do not move ride on the waves

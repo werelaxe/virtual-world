@@ -661,6 +661,19 @@ export function taxiShare(hour) {
   return 0.15;
 }
 
+/** A patrol car standing on its post: the same car as the one that drives by, the light bar dark. */
+export function policeLook(rng, day = 172, wetness = 0) {
+  return {
+    type: BODY_INDEX.police,
+    colour: 0xf1f2f0,
+    accent: LIVERY_COLOURS.police,
+    livery: LIVERY.POLICE,
+    metallic: false,
+    dirt: pickDirt(rng, day, wetness),
+    beacon: false,
+  };
+}
+
 /**
  * Choose a moving vehicle.
  * @param {import('../../core/rng.js').Rng} rng

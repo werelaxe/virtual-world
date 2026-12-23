@@ -20,7 +20,7 @@
 import { hashFloat } from '../../core/rng.js';
 import { wayTier, isDrivable } from '../roads/surfaces.js';
 import { tileCrossings } from '../roads/ramps.js';
-import { hedgeLines, benchByHedge, benchLine, clearOfHedge, clearOfBenches } from '../vegetation/benches.js';
+import { SOFA, hedgeLines, benchByHedge, benchLine, clearOfHedge, clearOfBenches, sofaGarden } from '../vegetation/benches.js';
 import { MODEL, ADCOLUMN_APOTHEM } from './models.js';
 import { TileMask, GROUND, AREA } from './mask.js';
 import { STRIDE, I, FACE, FACE_FLAG, POSTERS, TEXT_BASE, HEAD, HEAD_STRIDE, SEAT_STRIDE } from './kinds.js';
@@ -857,6 +857,7 @@ const BENCH = {
   [MODEL.bench_bn2]: [0.42, 2.0, 0.3],
   [MODEL.bench_bn3]: [0.46, 3.0, 0.32],
   [MODEL.bench_bn5]: [0.45, 1.5, 0.28],
+  [MODEL.bench_bn6]: [SOFA.seat, SOFA.L, SOFA.back],
 };
 
 function placeBenches(C, out, benches, bins) {
@@ -894,19 +895,26 @@ function placeBenches(C, out, benches, bins) {
     if (model === MODEL.bench_bn2) tint = seed < 0.55 ? TINTS.benchBrown : TINTS.benchGreen;
     else if (model === MODEL.bench_bn5) tint = [TINTS.benchGreen, TINTS.benchBlue, TINTS.benchBrown, TINTS.yellow][Math.floor(seed * 4)];
     // against a hedge: its back to the leaves, clear of them; the short bench where the long one has no room
-    const by = benchByHedge(hedges, x, y, Math.sin(yaw), -Math.cos(yaw), [BENCH[model][1], BENCH[MODEL.bench_bn2][1]], stood);
+    const sofa = hedges.length > 0 && C.special && sofaGarden(C.special.sofas, C.e0 + x, C.n0 + y);
+    const by = benchByHedge(hedges, x, y, Math.sin(yaw), -Math.cos(yaw), [sofa ? SOFA.L : BENCH[model][1], BENCH[MODEL.bench_bn2][1]], stood);
+    let scale = 1;
     if (by) {
       x = by.x;
       y = by.y;
       yaw = yawFacing(by.fx, by.fy);
       stood.push(...benchLine(x, y, by.fx, by.fy, by.L));
-      if (by.L < BENCH[model][1]) {
+      if (sofa) {
+        model = MODEL.bench_bn6;
+        tint = 0;
+        scale = by.L / SOFA.L;
+      } else if (by.L < BENCH[model][1]) {
         model = MODEL.bench_bn2;
         tint = TINTS.benchGreen;
       }
     }
-    const [seatH, L, back] = BENCH[model];
-    out.put(model, x, y, 0, yaw, 1, 1, 1, 0, tint, seed);
+    const [seatH, L0, back] = BENCH[model];
+    const L = L0 * scale;
+    out.put(model, x, y, 0, yaw, scale, 1, 1, 0, tint, seed);
     out.seats.push(x, seatH, -y, yaw, L);
     out.box(x, y, yaw, L / 2, back, 0, 0.9);
     out.count('bench');
@@ -1315,6 +1323,9 @@ function placeFountains(C, out, fountains) {
 
 const SKIP_TYPES = new Set(['plaque', 'mural', 'graffiti', 'mosaic', 'painting', 'relief', 'tilework', 'street_art', 'pavement_plaque', 'blue_plaque', 'stolperstein', 'wall_painting', 'inscription', 'ghost_bike', 'tile', 'bench']);
 
+/** Lions, sphinxes and griffins by name: the famous ones are landmark models, and no other may turn into a man on a pedestal. */
+const BEASTS = /^(\S+[ -])?(лев|львы|сфинксы?|грифоны?)$/i;
+
 function placeMonuments(C, out, list, kind) {
   for (const p of list) {
     const x = p.x / 100;
@@ -1322,6 +1333,7 @@ function placeMonuments(C, out, list, kind) {
     if (C.mask.at(x, y) === GROUND.BUILDING) continue;
     const t = typeof p.t === 'string' ? p.t.toLowerCase() : '';
     if (SKIP_TYPES.has(t)) continue;
+    if (typeof p.n === 'string' && BEASTS.test(p.n)) continue;
     const seed = hashFloat(kind, C.key, p.x, p.y);
     const wall = C.nearWall(x, y, 2.2);
     if (!t && wall) continue; // untyped against a wall: a plaque or a mural

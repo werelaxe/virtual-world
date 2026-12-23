@@ -253,13 +253,15 @@ function writeTree(out, o, wx, wy, wz, h, cr, species, flags, r) {
 
 /**
  * Crown radius when the data has none, and a sane one when it has (street.md §11.2 crown envelopes).
- * Mapped crowns win; synthesised ones lean towards the species' proportions.
+ * Mapped crowns win; synthesised ones, and those of trees `raised` to the height of an old garden, lean towards
+ * the species' proportions.
  */
-function crownRadius(prop, h, species, r) {
+function crownRadius(prop, h, species, r, raised = false) {
   const s = SPECIES[species];
   const own = (s.width * h) / 2;
   let cr = prop && prop.cr > 0 ? prop.cr : own;
   if (prop && prop.g) cr = cr * 0.5 + own * 0.5;
+  else if (raised) cr = cr * 0.65 + own * 0.35;
   if (s.family === FAMILY.CONIFER) cr = Math.min(cr, own * 1.15);
   return Math.max(0.6, cr * (0.92 + 0.16 * r.next()));
 }
@@ -822,7 +824,9 @@ export function classifyTile(tile, opts) {
     const species = pickSpecies(speciesWeights(ctx.context, needle, override), r.next());
     const s = SPECIES[species];
     let h = prop && prop.h > 0 ? prop.h : (s.id === 'poplar' ? 24 : 13) * (0.8 + 0.4 * r.next());
-    if (g && g.minHeight && prop && prop.g) h = Math.max(h, g.minHeight * (0.85 + 0.3 * r.next()));
+    // the heights of the data are fillers, those of mapped trees too (8-17 m where the map gives none)
+    const old = !!(g && g.minHeight && prop && (prop.g || (g.old && r.next() < g.old)));
+    if (old) h = Math.max(h, g.minHeight * (0.85 + 0.3 * r.next()));
     if (s.id === 'rowan') h = Math.min(h, 5 + 3 * r.next());
     if (s.id === 'boxelder') h = Math.min(h, 7 + 5 * r.next());
     let flags = 0;
@@ -836,7 +840,7 @@ export function classifyTile(tile, opts) {
       h = 7 + 9 * r.next();
       if (h < 9) flags |= TREE_FLAG.YOUNG;
     }
-    const cr = crownRadius(prop, h, species, r);
+    const cr = crownRadius(prop, h, species, r, old);
     writeTree(trees, o, ox + x, curb, oz - y, h, cr, species, flags, r);
     o += INSTANCE_STRIDE;
     stats.contexts[ctx.context]++;

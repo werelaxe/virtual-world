@@ -22,7 +22,8 @@ import {
 import { DRAW_TIMES, drawOpening } from '../src/world/bridges/schedule.js';
 import { WaterNet } from '../src/sim/boats/network.js';
 import { TYPE_LIST, TYPES, waterClass, WATER } from '../src/sim/boats/types.js';
-import { buildModel, LEVELS, PERSON_FROM } from '../src/sim/boats/models.js';
+import { buildModel, CODE, CREW, LEVELS, PERSON_FROM } from '../src/sim/boats/models.js';
+import { packLook } from '../src/sim/boats/batch.js';
 import { fairwayInput, makeLanes } from '../src/sim/boats/lanes.js';
 import { roofAt, clears } from '../src/sim/boats/fairway.js';
 import { dubins } from '../src/sim/boats/links.js';
@@ -209,6 +210,54 @@ describe('vessel models (life.md 8.1)', () => {
       }
       expect(near, id).toBeGreaterThan(0.3);
     }
+  });
+
+  it('keeps the heads of the skippers under their roofs and paints the faces in front only', () => {
+    // [type, x and z of the skipper, underside of his roof]
+    for (const [id, x, z, roof] of [['fontanka', 0, 0.5, 1.94], ['moika', 0, 7.75, 1.82], ['launch', 0.45, -0.28, 1.6], ['taxi', 0.45, -1.75, 1.8], ['neva', 0.3, -8.7, 4.2], ['tug', 0, -2.3, 4.12]]) {
+      const m = model(id);
+      let top = -9;
+      let face = 0;
+      for (let v = 0; v < m.aux.length / 2; v++) {
+        if (m.aux[v * 2] < PERSON_FROM || m.aux[v * 2 + 1] !== CREW) continue;
+        if (Math.hypot(m.position[v * 3] - x, m.position[v * 3 + 2] - z) > 0.5) continue;
+        top = Math.max(top, m.position[v * 3 + 1]);
+        if (m.aux[v * 2] === CODE.FACE) face++;
+      }
+      expect(top, id).toBeGreaterThan(roof - 0.35);
+      expect(top, id).toBeLessThan(roof);
+      if (id === 'fontanka' || id === 'moika') expect(face, id).toBeGreaterThan(40);
+    }
+    // the guide of the canopy boat faces aft (+z): what is painted on his head is on that side of it
+    const m = model('moika');
+    const at = [];
+    for (let v = 0; v < m.aux.length / 2; v++) {
+      if (m.aux[v * 2] !== CODE.FACE || m.aux[v * 2 + 1] !== CREW || m.position[v * 3 + 2] > -6) continue;
+      at.push([m.position[v * 3 + 2], m.uv[v * 2 + 1] / 65535]);
+    }
+    const mid = at.reduce((s, p) => s + p[0], 0) / at.length;
+    const painted = at.filter((p) => p[1] > 0.2);
+    expect(painted.length).toBeGreaterThan(40);
+    expect(painted.filter((p) => p[0] < mid - 0.03)).toHaveLength(0);
+  });
+
+  it('leaves the row in front of the player open, and packs both places into one float with the lights', () => {
+    for (const id of ['fontanka', 'moika', 'neva']) {
+      const m = model(id);
+      expect(m.rideFront, id).toBeGreaterThan(0);
+      expect(m.rideFront + 1, id).toBeLessThan(m.rideSeat);
+      // no head within a metre and a half straight ahead of the eye
+      for (let v = 0; v < m.aux.length / 2; v++) {
+        const n = m.aux[v * 2 + 1];
+        if (m.aux[v * 2] < PERSON_FROM || [0, m.rideSeat, m.rideSeat + 1, m.rideFront, m.rideFront + 1].includes(n)) continue;
+        const dx = m.position[v * 3] - m.ride[0], dy = m.position[v * 3 + 1] - m.ride[1], dz = m.ride[2] - m.position[v * 3 + 2];
+        expect(dz > 0.1 && dz < 1.4 && Math.abs(dx) < 0.3 && dy > -0.2, id).toBe(false);
+      }
+    }
+    const w = Math.fround(packLook({ bits: 15, hiddenSeat: 200, frontSeat: 190, occupancy: 0.97 }));
+    expect([Math.floor(w) % 16, Math.floor(w / 16) % 256, Math.floor(w / 4096)]).toEqual([15, 200, 190]);
+    expect(w % 1).toBeGreaterThan(0.9);
+    expect(Math.fround(packLook({ bits: 3, hiddenSeat: 0, occupancy: 0.4 })) % 1).toBeCloseTo(0.4, 3);
   });
 });
 

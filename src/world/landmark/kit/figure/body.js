@@ -234,7 +234,9 @@ export function skeleton(H, P, o) {
 function torsoBumps(fem, clothed, r, b = 1, cut = 1) {
   const B = [];
   if (fem) {
-    for (const s of [-1, 1]) B.push([s * 0.047, 0.737, 'f', 0.036, 0.05, 0.03, clothed ? 0.026 : 0.031]);
+    // bare: two round forms apart from each other, each with its own lower edge (one swelling across the chest is a shelf)
+    if (!clothed && r >= 3) for (const s of [-1, 1]) B.push([s * 0.0465, 0.732, 'f', 0.0285, 0.041, 0.0235, 0.037]);
+    else for (const s of [-1, 1]) B.push([s * 0.047, 0.737, 'f', 0.036, 0.05, 0.03, clothed ? 0.026 : 0.031]);
     B.push([0, 0.585, 'f', 0.06, 0.04, 0.05, 0.008]);
     for (const s of [-1, 1]) B.push([s * 0.046, 0.515, 'b', 0.045, 0.05, 0.03, 0.03]);
   } else {
@@ -290,6 +292,9 @@ function torsoLines(fem, b = 1) {
     L.push([-0.04, 0.647, 0.04, 0.647, 0.0045, -0.0022 * b, 'f']);
   } else {
     L.push([0, 0.6, 0, 0.7, 0.007, -0.0015, 'f']);
+    // the breast bone between the breasts, and the fold under each
+    L.push([0, 0.69, 0, 0.79, 0.009, -0.005, 'f']);
+    for (const s of [-1, 1]) L.push([s * 0.018, 0.703, s * 0.074, 0.712, 0.006, -0.0032, 'f']);
   }
   L.push([0, 0.53, 0, 0.8, 0.008, -0.005, 'b']);
   // the cleft of the buttocks and the fold under each
@@ -408,13 +413,14 @@ export function torso(g, F, S, R, o) {
   for (const y of ys) {
     const row = [], cr = [];
     for (let j = 0; j < U; j++) {
-      const a = flow ? flow((j / U) * TAU, y) : (j / U) * TAU;
+      // (a bare woman has more to show in front: her columns stand closer there)
+      const a = flow ? flow((j / U) * TAU, y) : bare && S.fem ? (j / U) * TAU - 0.28 * Math.sin((j / U) * TAU) : (j / U) * TAU;
       const cl = o.cloth ? o.cloth(a, y) : null;
       const p = torsoPoint(S.fem, bumps, a, y, cl ? cl[0] : shell ? (shell + 0.004 * smooth(0.62, 0.58, y)) * smooth(0.85, 0.835, y) : 0, lines, bw);
       // between the arms and the flanks, and under the breasts, less light reaches
       const side = Math.abs(Math.sin(a));
       let cv = (cl ? cl[1] : 0) + (y > 0.68 && y < 0.79 ? 0.25 * smooth(0.8, 1, side) : 0);
-      if (S.fem && y > 0.685 && y < 0.72 && Math.cos(a) > 0.5) cv += 0.25;
+      if (S.fem && !bare && y > 0.685 && y < 0.72 && Math.cos(a) > 0.5) cv += 0.25;
       if (p[3]) cv += 0.3 * clamp(p[3] / 0.004, 0, 1);
       row.push(S.spine([S.pivot[0] + p[0] * H, p[1] * H, p[2] * H]));
       cr.push(cv);

@@ -32,7 +32,7 @@
  */
 import { STATUE_INFO } from './statues.js';
 import { SPECS } from './specs.js';
-import { hipWrap, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
+import { hipWrap, backFall, leafSkirt, strap, belt, headItem, chestItem, handItem, placeItem, snake, bustMantle } from './carving.js';
 import { drawFigure, drawBust } from '../../../../world/landmark/kit/figure/index.js';
 import { Finish, tube } from '../../../../world/landmark/kit/figure/mesh.js';
 import { cascade, hangAxis } from '../../../../world/landmark/kit/figure/drapery.js';
@@ -335,6 +335,8 @@ export function carvedFigure(g, s, H, seed) {
   const F = new Finish(g, H, true);
   const near = g.near;
   if (s.wrap) hipWrap(g, F, S, R, { seed, ...s.wrap, top: s.wrap.top || (S.sitting ? S.hipY / H + 0.02 : undefined) });
+  if (s.fall) backFall(g, F, S, R, s.fall.side === 'R' ? -1 : 1, { seed, ...s.fall });
+  if (s.leaves) leafSkirt(g, F, S, R, s.leaves);
   if (near) {
     if (s.strap) strap(g, F, S, R, s.strap);
     if (s.belt) belt(g, F, S, R, { ...s.belt, leafy: s.belt.leafy || (s.wrap && s.wrap.leafy) });

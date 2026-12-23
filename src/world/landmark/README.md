@@ -245,7 +245,8 @@ g.figure({ h: 3, detail: 'high', dress: 'greatcoat', face: 'mature', hair: 'bald
   far the crests hang over the valleys (0.75), `blow: { a, w, amount }` blows the hem out. `mantle: true | 'L' | 'R'
   | { over, wrap, vol, hem, folds, deep, pull, cling, twist, fly, arm, armTo, cascade }`: `wrap` is `'diagonal'` (a
   himation: over one shoulder, across to the other hip), `'toga'`, `'hips'` or `'swag'` (slung low across the hips,
-  the hem slanting and flying on the `over` side); `fly` 0..1 blows the free end out, `arm: 'L' | 'R'` lays the
+  the hem slanting and flying on the `over` side), or an object of its own (`sash()` in `summer-garden/specs.js`: the hip
+  cloth of a half-nude statue; its `off: true` keeps the cloth clear of a bare bent thigh); `fly` 0..1 blows the free end out, `arm: 'L' | 'R'` lays the
   end over that forearm, `twist` winds the folds round the body, `pull` 0..1.6 makes the swags of a diagonal
   mantle run down from the shoulder to the far hip instead of sagging evenly (a general's cloak: `pull: 1.3`). `cloak: true | { style: 'back' | 'chlamys' |
   'cape' | 'ermine' | 'shoulder', to, fur, side, fly }` (`'shoulder'`: the end of a mantle thrown over one shoulder
@@ -416,7 +417,9 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   mirrored twin is `g.push().scale(-1, 1, 1)` round the same call. To change a beast, change its recipe and bake
   again: the same recipe gives the same bytes. Look at a baked level or a clay before baking with any viewer of
   `.vws`; keep reliefs wider than the triangles of the near level (about 25 mm): barbs of feathers and sharp steps
-  finer than that come out torn. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
+  finer than that come out torn. A mane of cast iron is flatter than one of marble: `dense` (more roots), `oval` and `faceTop` (how
+  close it closes round the face), `fringe` (rows of small curls along the belly), `trim` and `elbow` (where it stops on bare skin); the
+  curls of the fringe have a random stream of their own, so changing them does not move the mane. On a big face the grid itself is too coarse for lids and lips: `faceCell` and `dense` in
   the recipe skin the head finer, `human.bold` cuts its lines broader, `human.duct` fills the inner corner of the eye, `human.greek`
   runs the nose into the forehead, `human.full` rounds the cheeks. To cut a beast after a photograph, fit its camera first
   (the corners of a plate or a slab of known size, then points seen on both sides of the figure: they must meet), read the
@@ -431,6 +434,12 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   levels of all models within two kilometres are drawn together (`landmark.system.test` caps the sum). Mid and far are one
   budget for the whole beast: leave `face.mid` and `face.far` at 0. A head that keeps triangles of its own there takes them from
   the body, and the simplifier folds the legs into a tent (`tests/landmark.beasts.test.js` compares the sections).
+- A model of carved beasts names its own distances, `nearTo` and `midTo` in `meta` (45–130 m and 260–620 m, by the size of the beasts;
+  where near and mid look alike on a screen of 1080 lines). A pair before a palace is a model of its own for that reason
+  (`mikhailovsky-lions.js`, the stair under it in `russian-museum.js`). What makes the outline of a mid level (the rail of a terrace, gilded
+  rosettes) stays in it, in fewer triangles, or the change is seen.
+- `src/cities/spb/landmarks/beasts/plinths.js`: what Rossi's cast-iron lions stand on, for the two palaces that have them
+  (`castPlinth` with the mark of the foundry, `scrollConsole`).
 - `kit/beast/plinth.js`: `reliefBand` (a four-sided moulding of any profile with a relief on its faces) and
   `xumizuo` (the waisted lotus plinth of a Chinese guardian lion); both return nothing but geometry and the height.
 

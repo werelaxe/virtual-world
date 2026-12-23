@@ -2,9 +2,8 @@
  * Bronze reliefs with a story: ships, clouds, water, flags, men on foot and on horseback, wings, each squeezed into the
  * depth of the panel. Used by the pedestals of Peter I at the castle (Gangut, Poltava) and of Alexander Nevsky.
  */
-import { grid } from '../../kit/figure/mesh.js';
-import { lockMesh, strap } from './dress.js';
-import { prng } from './clay.js';
+import { grid, prng } from '../../kit/figure/mesh.js';
+import { lockMesh, strap } from './trimmings.js';
 
 const TAU = Math.PI * 2;
 
@@ -18,7 +17,7 @@ export function sceneTools(g, F, place, iw, ih, m = 0.085) {
   const rnd = prng(77);
   /** Draw in the frame of the whole panel: x to the right, y up (metres from its lower left corner), z out. */
   const sheet = (fn) => place(0, 0, 1, () => fn((u, v, z = 0.02) => [U(u), V(v), z]));
-  const line = (p, w, th, n) => strap(g, F, null, p, w, th, { free: true, up: [0, 0, 1], n: n || p.length - 1 });
+  const line = (p, w, th, n) => strap(g, F, p, w, th, { up: [0, 0, 1], n: n || p.length - 1 });
   /** A three-cornered hat on a man `h` metres high. */
   const hat = (h) => g.lathe({ profile: [[0.05, 0.945], [0.088, 0.965], [0.082, 0.985], [0.05, 0.96], [0.045, 1.0], [0.02, 1.018], [0, 1.02]].map(([a, b]) => [a * h, b * h]), sides: 3 });
   const T = {

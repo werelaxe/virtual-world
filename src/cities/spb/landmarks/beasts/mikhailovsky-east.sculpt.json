@@ -1,0 +1,32 @@
+{
+  "name": "mikhailovsky-east",
+  "title": "Лев Михайловского дворца, восточный",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs mikhailovsky-east)",
+  "height": 1.445,
+  "floor": 0.55,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.2386,
+        0.5802,
+        0.6675,
+        0.485,
+        1.3037,
+        1.4762
+      ],
+      "tris": {
+        "near": 18000,
+        "lite": 6500,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 41000,
+    "lite": 17000,
+    "mid": 1000,
+    "far": 300
+  }
+}

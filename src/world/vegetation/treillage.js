@@ -35,7 +35,9 @@ const C = {
   slab: [0.17, 0.215, 0.27], // the blue-grey cushion under the Nereid [S: photograph of the Cross promenade]
   gravel: [0.434, 0.3, 0.201], // the rolled gravel of the squares: the footways of the ground (palette.js ROAD_COLORS.gravel)
   tufa: [0.4, 0.33, 0.22],
-  tufaDark: [0.17, 0.13, 0.095], // the rockwork of the Crown
+  tufaDark: [0.15, 0.127, 0.1], // the rockwork of the Crown
+  rubble: [0.4, 0.37, 0.31], // the pale stones heaped round its foot
+  mask: [0.5, 0.39, 0.17], // its ochre masks
   tiles: [0.6, 0.72, 0.66], // pale greenish floors
   floor: [0.3, 0.34, 0.31],
   roof: [0.045, 0.1, 0.06],
@@ -317,15 +319,15 @@ class Builder {
     for (const i of faces) this.idx.push(v0 + i);
   }
 
-  /** A white shell set into the rockwork, looking along (dx, dz): a ribbed half round, `r` big. */
-  shell(x, y, z, dx, dz, r) {
+  /** A shell set into the rockwork, looking along (dx, dz): a ribbed half round, `r` big; white unless told otherwise. */
+  shell(x, y, z, dx, dz, r, col = C.marble) {
     const n = 7, sx = -dz, sz = dx;
-    const c = this.vert(x + dx * r * 0.35, y, z + dz * r * 0.35, dx, 0.2, dz, 0, 0, C.marble, KIND.STONE);
+    const c = this.vert(x + dx * r * 0.35, y, z + dz * r * 0.35, dx, 0.2, dz, 0, 0, col, KIND.STONE);
     const ring = [];
     for (let k = 0; k <= n; k++) {
       const a = (k / n) * Math.PI * 1.3 - 0.15 * Math.PI, q = r * (k % 2 ? 1 : 0.86);
       const ca = Math.cos(a), sa = Math.sin(a);
-      ring.push(this.vert(x + sx * ca * q, y + sa * q, z + sz * ca * q, dx + sx * ca * (k % 2 ? 1 : 0.5), sa * 0.8, dz + sz * ca * (k % 2 ? 1 : 0.5), k * 0.05, r, C.marble, KIND.STONE));
+      ring.push(this.vert(x + sx * ca * q, y + sa * q, z + sz * ca * q, dx + sx * ca * (k % 2 ? 1 : 0.5), sa * 0.8, dz + sz * ca * (k % 2 ? 1 : 0.5), k * 0.05, r, col, KIND.STONE));
     }
     for (let k = 0; k < n; k++) this.idx.push(c, ring[k + 1], ring[k]);
   }
@@ -830,21 +832,28 @@ function pyramidPlatform(B, W, cx, cz, y, yw, gr) {
 
 /** The rockwork of the Crown: the column in the raised basin with its shells and masks, the heaps in the channel. */
 function crownRocks(B, cx, cz, y, yb, gr, rh) {
-  // a heap of rubble at the foot, a waist, a belly, a neck and the flaring crown
-  const P = [[1.45, 0], [1.3, 0.2], [0.95, 0.42], [0.62, 0.7], [0.54, 0.95], [0.6, 1.2], [0.86, 1.42], [0.98, 1.66], [0.92, 1.92], [0.66, 2.14], [0.56, 2.3], [0.68, 2.48], [0.92, 2.66], [1.0, 2.84], [0.8, 2.93], [0.35, 2.9], [0, 2.9]];
-  B.rock(cx, cz, P.map(([r, h]) => [r, yb + h]), 18, 0.13, 0.24, C.tufaDark);
+  // a waist over the rubble of the foot, a belly, a neck and the flaring crown
+  const P = [[1.1, 0], [0.95, 0.3], [0.68, 0.6], [0.54, 0.92], [0.6, 1.2], [0.86, 1.42], [0.98, 1.66], [0.92, 1.92], [0.66, 2.14], [0.56, 2.3], [0.68, 2.48], [0.92, 2.66], [1.0, 2.84], [0.8, 2.93], [0.35, 2.9], [0, 2.9]];
+  B.rock(cx, cz, P.map(([r, h]) => [r, yb + h]), 22, 0.15, 0.2, C.tufaDark);
+  // pale stones lie heaped against the foot, the lowest in the water
+  for (let k = 0; k < 9; k++) {
+    const a = gr + ((k + 0.5) * Math.PI * 2) / 9 + (hash2(k, cx) - 0.5) * 0.3, d = 1.12 + 0.16 * hash2(cz, k), s = 0.8 + 0.4 * hash2(k, cz);
+    B.rock(cx + Math.cos(a) * d, cz + Math.sin(a) * d, [[0.5 * s, yb], [0.46 * s, yb + 0.14 * s], [0.28 * s, yb + 0.29 * s], [0, yb + 0.33 * s]], 7, 0.3, 0.17, C.rubble, 1.2, a + Math.PI / 2);
+  }
   for (let k = 0; k < 8; k++) {
     const a = gr + (k * Math.PI) / 4, dx = Math.cos(a), dz = Math.sin(a);
-    // white masks and shells on the belly, shells round the crown
-    B.shell(cx + dx * 1.0, yb + (k % 2 ? 1.78 : 1.62), cz + dz * 1.0, dx, dz, k % 2 ? 0.11 : 0.17);
+    // ochre masks and white shells by turns on the belly and round the crown
+    B.shell(cx + dx * 1.02, yb + (k % 2 ? 1.78 : 1.62), cz + dz * 1.02, dx, dz, k % 2 ? 0.12 : 0.18, k % 2 ? C.marble : C.mask);
     const b = a + 0.39, ex = Math.cos(b), ez = Math.sin(b);
-    B.shell(cx + dx * 1.0, yb + 2.72, cz + dz * 1.0, dx, dz, 0.13);
-    if (k % 2) B.shell(cx + ex * 0.99, yb + 2.76, cz + ez * 0.99, ex, ez, 0.09);
+    B.shell(cx + dx * 1.02, yb + 2.72, cz + dz * 1.02, dx, dz, k % 2 ? 0.16 : 0.11, k % 2 ? C.mask : C.marble);
+    if (k % 2) B.shell(cx + ex * 1.01, yb + 2.76, cz + ez * 1.01, ex, ez, 0.09);
   }
+  // the ridges of the channel: humps of uneven size run together, with a white shell here and there
   for (let q = 0; q < 4; q++) {
     for (let m = -2; m <= 2; m++) {
-      const a = gr + Math.PI / 4 + (q * Math.PI) / 2 + m * 0.2, sz = (1 - 0.13 * Math.abs(m)) * (0.88 + 0.24 * hash2(q * 3 + m, cz));
-      B.rock(cx + Math.cos(a) * rh, cz + Math.sin(a) * rh, [[0.72, 0], [0.7, 0.2], [0.58, 0.42], [0.36, 0.6], [0.12, 0.66], [0, 0.66]].map(([r, h]) => [r * sz, y + 0.05 + h * sz]), 11, 0.22, 0.26, C.tufaDark, 1.15, a + Math.PI / 2);
+      const a = gr + Math.PI / 4 + (q * Math.PI) / 2 + m * 0.2, sz = (1 - 0.1 * Math.abs(m)) * (0.8 + 0.36 * hash2(q * 3 + m, cz));
+      B.rock(cx + Math.cos(a) * rh, cz + Math.sin(a) * rh, [[0.72, 0], [0.76, 0.16], [0.68, 0.36], [0.54, 0.52], [0.33, 0.64], [0.14, 0.69], [0, 0.68]].map(([r, h]) => [r * sz, y + 0.05 + h * sz]), 13, 0.34, 0.2, C.tufaDark, 1.2, a + Math.PI / 2);
+      if (hash2(q + 7 * m, cx) > 0.45) B.shell(cx + Math.cos(a) * (rh + 0.62 * sz), y + 0.05 + 0.42 * sz, cz + Math.sin(a) * (rh + 0.62 * sz), Math.cos(a), Math.sin(a), 0.07);
     }
   }
 }

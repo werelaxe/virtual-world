@@ -9,6 +9,7 @@
  * Sizes and colours follow street.md §10.1–10.14 and the palette §12; anything marked [E] there may be tuned.
  */
 import { Builder, PART, FLAG, shade } from './geom.js';
+import { treillageSofa } from '../vegetation/benches.js';
 
 /* ------------------------------------------------------------------------------------------- palette */
 
@@ -1469,6 +1470,7 @@ export const MODELS = [
   { id: 'bench_bn2', build: benchBN2, shadow: true, reach: 0.8 },
   { id: 'bench_bn3', build: benchBN3, shadow: true, reach: 0.8 },
   { id: 'bench_bn5', build: benchBN5, shadow: true, reach: 0.7 },
+  { id: 'bench_bn6', build: treillageSofa, shadow: true, reach: 0.8 },
   { id: 'bin_u1', build: (b) => binU1(b, false), shadow: false, reach: 0.6 },
   { id: 'bin_u1h', build: (b) => binU1(b, true), shadow: false, reach: 0.6 },
   { id: 'bin_u2', build: binU2, shadow: false, reach: 0.7 },

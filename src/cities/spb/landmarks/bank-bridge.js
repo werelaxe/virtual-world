@@ -67,6 +67,8 @@ export const meta = {
   ground: 'road',
   radius: 17,
   height: 4.5,
+  nearTo: 95, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 480,
   clear: [
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.1, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - C.n, z: e - C.e, r: 0.9, props: ['artwork'] })),

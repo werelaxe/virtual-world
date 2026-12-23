@@ -80,6 +80,8 @@ export class Occupancy {
     this._wait = new Uint8Array(graph.edgeCount * 2);
     /** Per node: 0 unknown, 1 no footway joins the street there, 2 one does (`footNode`). */
     this._foot = new Uint8Array(graph.nodeCount);
+    /** Per node: 1 when standing in it is in someone's way (`boxNode`), 0 not, -1 not worked out yet. */
+    this._box = new Int8Array(graph.nodeCount).fill(-1);
     /** Per directed edge: the edge straight on from its end + 2 (0 unknown, 1 none). */
     this._str = new Int32Array(graph.edgeCount * 2);
     /**
@@ -460,6 +462,27 @@ export class Occupancy {
    */
   pedsCrossing(deIn, deOut = -1) {
     return this._cross[deIn] + (deOut >= 0 ? this._cross[deOut ^ 1] : 0);
+  }
+
+  /**
+   * Is standing in `node` in someone's way: at least two ways in and two ways out (streams that cross), or a
+   * pedestrian crossing? Cached per node.
+   */
+  boxNode(node) {
+    let v = this._box[node];
+    if (v < 0) {
+      const g = this.graph;
+      let inn = 0;
+      let out = 0;
+      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+        const o = g.adj[p];
+        if (g.deFlags[o] & DE.DRIVE) out++;
+        if (g.deFlags[o ^ 1] & DE.DRIVE) inn++;
+      }
+      v = (inn >= 2 && out >= 2) || g.nodeFlags[node] & (NODE.CROSSING | NODE.CROSSING_SIGNALS) ? 1 : 0;
+      this._box[node] = v;
+    }
+    return v === 1;
   }
 
   /**

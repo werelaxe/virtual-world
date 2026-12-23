@@ -97,6 +97,8 @@ export const meta = {
   ground: 'road',
   radius: 48,
   height: OB_H + 0.2,
+  nearTo: 130, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 620,
   clear: [
     ...PEDESTALS.map((p) => ({ x: p.n - C.n, z: p.e - C.e, r: 1.7, props: true })),
     ...obelisks().map((o) => ({ x: o.x, z: o.z, r: 0.9, props: true })),
@@ -146,15 +148,14 @@ function obelisk(g, M) {
   g.mat(M.glass);
   g.cyl({ r: 0.094, r2: 0.165, h: 0.35, y: -0.37, sides: 6, caps: false });
   g.pop();
-  if (!g.near) return;
   // gilding: three rosettes on each face of the upper half, each between two thin bands, and one low down
   g.mat(M.gold);
   for (const t of [0.14, 0.44, 0.58, 0.72]) {
     const w = hw(t), r = w * 0.56;
     for (let f = 0; f < 4; f++) {
       g.push().rotY(f * 90).at(0, y2 + OB.shaft * t, w - 0.006).rotX(90);
-      g.cyl({ r, r2: r * 0.8, h: 0.022, sides: 12 });
-      g.cyl({ r: r * 0.42, r2: r * 0.2, h: 0.05, sides: 8 });
+      g.cyl({ r, r2: r * 0.8, h: 0.022, sides: g.near ? 12 : 6 });
+      if (g.near) g.cyl({ r: r * 0.42, r2: r * 0.2, h: 0.05, sides: 8 });
       g.pop();
     }
     if (t < 0.3) continue;

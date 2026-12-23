@@ -59,6 +59,8 @@ export const meta = {
   ground: 'curb',
   radius: 14,
   height: P_TOP + H,
+  nearTo: 80, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 340,
   clear: [-1, 1].map((s) => ({ x: s * HALF, z: 0, r: 2.2, props: true })),
   flood: { color: '#FFE8CC', strength: 0.7, axes: true },
   studio: { detail: [HALF, 3.4, 0, 6, 200, 6] },

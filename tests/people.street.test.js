@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
+import { DE } from '../src/sim/nav/const.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
@@ -693,6 +694,135 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
       expect(c.gate).toBe(0);
     }
     expect(env.time).toBeGreaterThan(1 + 10 / 60);
+  }, 240000);
+
+  it('keeps people off the tram bed in the middle of a divided avenue (Liteyny)', () => {
+    const { crowd } = make(1850, 800, 18, 172);
+    const g = nav.streets;
+    crowd.update(1 / 30);
+    let medians = 0;
+    let kerbs = 0;
+    const middle = new Set();
+    for (let e = 0; e < g.edgeCount; e++) {
+      if (g.nameOf(e) !== 'Литейный проспект') continue;
+      if (((g.deFlags[e * 2] ^ g.deFlags[e * 2 + 1]) & DE.DRIVE) === 0) continue;
+      let both = 0;
+      for (let side = 1; side < 3; side++) {
+        if (!crowd.walk.walkable(e, side)) continue;
+        if (crowd.median(e * 3 + side)) {
+          medians++;
+          both++;
+          middle.add(e * 3 + side);
+        } else kerbs++;
+      }
+      expect(both).toBeLessThan(2);
+    }
+    // the inner side of each half is the tram bed; the pavements at the houses are kerb sides or footways of
+    // their own in the data and stay open
+    expect(medians).toBeGreaterThan(40);
+    expect(kerbs).toBeGreaterThan(5);
+    let seen = 0;
+    let inMiddle = 0;
+    let along = 0;
+    for (let k = 0; k < 1500; k++) {
+      crowd.update(1 / 30);
+      if (k % 15) continue;
+      for (let i = 0; i < crowd.cap; i++) {
+        if (crowd.mode[i] !== MODE.WALK || crowd.cursors[i].onStep) continue;
+        seen++;
+        if (Math.abs(crowd.x[i] - 1845) < 22 && Math.abs(-crowd.z[i] - 800) < 150) along++;
+        if (middle.has(crowd.cursors[i].wd >> 1)) inMiddle++;
+      }
+    }
+    expect(seen).toBeGreaterThan(5000);
+    expect(inMiddle).toBe(0);
+    // and the avenue itself is not deserted for it (its pavements hold the people)
+    expect(along / 100).toBeGreaterThan(20);
+  }, 240000);
+
+  it('keeps the evening crowd of Nevsky moving: few stand in the flow for long, few stop beside the player', () => {
+    const { crowd } = make(400, -344, 18, 172);
+    const still = new Float32Array(crowd.cap);
+    const gen = new Int32Array(crowd.cap);
+    let walk = 0;
+    let stuck = 0;
+    let beside = 0;
+    let looks = 0;
+    for (let k = 0; k < 2700; k++) {
+      crowd.update(1 / 30);
+      if (k < 300 || k % 6) continue;
+      looks++;
+      for (let i = 0; i < crowd.cap; i++) {
+        const slow = crowd.v[i] < 0.15;
+        if (crowd.mode[i] !== MODE.FREE && slow && Math.hypot(crowd.x[i] - 400, crowd.z[i] - 344) < 1.6) beside++;
+        // (who waits at a kerb for the green man, or behind one who does, stands with good reason)
+        if (crowd.mode[i] !== MODE.WALK || crowd.cursors[i].onStep || crowd.waitKey[i] >= 0) {
+          still[i] = 0;
+          continue;
+        }
+        if (gen[i] !== crowd.gen[i]) {
+          gen[i] = crowd.gen[i];
+          still[i] = 0;
+        }
+        walk++;
+        still[i] = slow ? still[i] + 0.2 : 0;
+        if (still[i] > 3) stuck++;
+      }
+    }
+    expect(walk / looks).toBeGreaterThan(600);
+    // (it was 22 % before walkers learned to edge past one another and passages to hold what they can)
+    expect(stuck / walk).toBeLessThan(0.08);
+    expect(beside / looks).toBeLessThan(0.6);
+    // a passage a metre wide does not get the crowd of the avenue
+    let narrow = 0;
+    for (let q = 0; q < crowd.nLanes; q++) {
+      const id = crowd.laneId[q];
+      if (crowd.laneRoomOk[id] !== 1) continue;
+      const width = crowd.laneBandHi[id] - crowd.laneBandLo[id] + 1;
+      const len = Math.max(1, nav.streets.edgeLen[Math.floor(id / 3)]);
+      expect(crowd.laneExp[q] / len).toBeLessThanOrEqual(Math.max(0.2, 0.16 * width) + 1e-3);
+      if (width < 2.2) narrow++;
+    }
+    expect(narrow).toBeGreaterThan(3);
+  }, 240000);
+
+  it('dresses everybody anew when the season is changed in the menu, not when a day goes by', () => {
+    const { crowd, ctx, env } = make(400, -344, 18, 172, { temp: 21 });
+    const run = (n) => {
+      for (let k = 0; k < n; k++) crowd.update(1 / 30);
+    };
+    const dressed = () => {
+      let n = 0;
+      let warm = 0;
+      for (let i = 0; i < crowd.cap; i++) {
+        if (crowd.mode[i] === MODE.FREE) continue;
+        n++;
+        if (crowd.rec[i * STRIDE + LAYOUT.BULK] >= 0.4) warm++;
+      }
+      return { n, warm: warm / n };
+    };
+    run(60);
+    const jul = dressed();
+    expect(jul.n).toBeGreaterThan(700);
+    expect(jul.warm).toBeLessThan(0.1);
+    // the evening cools by six degrees: nobody vanishes
+    for (let k = 0; k < 300; k++) {
+      ctx.world.weather.temperature = 21 - (6 * k) / 300;
+      crowd.update(1 / 30);
+    }
+    expect(crowd.seasonLeaps).toBe(0);
+    // January, picked in the menu: the weather eases over in some seconds
+    env.dayOfYear = 15;
+    for (let k = 0; k < 600; k++) {
+      ctx.world.weather.temperature = -7 + 22 * Math.exp(-k / 90);
+      crowd.update(1 / 30);
+    }
+    expect(crowd.seasonLeaps).toBe(1);
+    const jan = dressed();
+    expect(jan.n).toBeGreaterThan(300);
+    expect(jan.warm).toBeGreaterThan(0.95);
+    // and nobody sits at the terraces of July
+    expect(crowd.stats().scenes.terrace).toBe(0);
   }, 240000);
 
   it('fills the far cells along the avenues and the squares, thins them at night and in winter', () => {

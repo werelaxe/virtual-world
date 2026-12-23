@@ -49,6 +49,8 @@ export const meta = {
   ground: 'curb',
   radius: 20,
   height: TOP + LION + 0.3,
+  nearTo: 85, // carved finer than a pixel further out (landmark/README.md §11)
+  midTo: 380,
   clear: [
     ...[-1, 1].map((s) => ({ x: s * HALF, z: PZ, r: 2.6, props: true })),
     // the OSM node of the pair, on the axis: no generic statue there

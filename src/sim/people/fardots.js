@@ -300,6 +300,7 @@ export class FarDots {
         for (let side = 0; side < 3; side++) {
           if (!w.walkable(e, side)) continue;
           const id = e * 3 + side;
+          if (side > 0 && C.median(id)) continue;
           const exp = farExpect(per, len, C.edgeSideK[id] * lump * K);
           if (exp <= 0) continue;
           // the lane's own stream of numbers: the same specks whenever it is worked out

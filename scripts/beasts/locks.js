@@ -12,11 +12,20 @@
  * `o`: `mane` (`'full'`: to the withers and down the breast; `'short'`: round the head and the throat; `'ruff'`: one
  * band from the ears round the jaw), `volume` (how far the mane stands off, 1), and the habits of the hair, factors
  * about 1: `lockSize` (width), `lockLong` (length), `lockThick`, `wave` (how far the locks swing), `curl` (how far the
- * tips hook), `strands` (depth of the grooves), `fall` (how soon the hair of the head turns down), `hairline` (how far
+ * tips hook), `strands` (depth of the grooves), `hairs` (how many
+ * grooves a lock has, 3), `fall` (how soon the hair of the head turns down), `hairline` (how far
  * back it starts, head units), `browBare` (no hair over the forehead in front of this line, head units towards the
  * nose), `tuck` (0..1: how closely the last row lies on the skin), `clear` (units kept bare round the
  * forearms of a standing beast), `core: 'short'` (the hair adds its bulk to the head and the throat only), `edge` (`[back,
- * flank, breast]`: the stations of the trunk the full mane reaches down to, `[6, 6.7, 6]`), `seed`.
+ * flank, breast]`: the stations of the trunk the full mane reaches down to, `[6, 6.7, 6]`), `dense` (the spacing of the roots, 1: smaller
+ * where thick short locks leave gaps), `oval` (half the width of the bare face, 1.5 head units: narrower where
+ * a turned head leaves the hair of the neck beside it), `faceTop` (above this height, head
+ * units, the hair hangs over the forehead), `crest`, `crestZ` (hair piled up over the crown, and
+ * where, head units), `fringe` (`[from, to, back, front]`:
+ * curls along the belly between two stations of the trunk, up the flank to so many degrees from its lowest line behind and
+ * in front), `elbow` (how much more than `clear` the elbows stay bare, a factor), `trim` (the length of a
+ * lock that would end on the bare skin, 1), `bareY` (no hair
+ * lower than this on a standing beast, 0.4 units), `seed`.
  */
 import { TAU, DEG, add, sub, madd, mv, dot, norm, cross, smooth, mix, prng, noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 
@@ -33,6 +42,7 @@ function core(C, S, H, o, style) {
   // round the skull, and under the jaw
   C.ell(at(0, 0.16, -0.42), [1.24 * hs * mix(1, k, 0.7), 1.12 * hs * mix(1, k, 0.6), 1.12 * hs], { ax, k: blend });
   C.ell(at(0, -0.62 - 0.4 * drop, -0.3), [1.16 * hs * mix(1, k, 0.7), 0.95 * hs, 0.98 * hs], { ax, k: blend });
+  if (o.crest) C.ell(at(0, 0.62 + 0.35 * o.crest, o.crestZ || -0.5), [1.12 * hs, (0.62 + 0.65 * o.crest) * hs, 1.05 * hs], { ax, k: blend });
   // the neck, the shoulders and the breast
   const rows = style === 'short' || o.core === 'short' ? [[9, 0.09, 0.05, 0.1], [8, 0.055, 0.025, 0.08], [7.3, 0.0, 0.0, 0.03]] : [[9, 0.12, 0.08, 0.13], [8, 0.115, 0.07, 0.15], [7, 0.085, 0.05, 0.135], [6, 0.045, 0.03, 0.08], [5.4, 0.0, 0.0, 0.02]];
   const pts = [], st = [], x = [];
@@ -81,7 +91,7 @@ export function pressMane(C, S, H, o = {}) {
   const faceLine = (q) => 0.68 - hair - 0.2 * smooth(0.3, -0.9, q[1]) + 0.04 * smooth(0.8, 1.1, q[1]);
 
   // which way the hair falls at `p` (unit, along the surface)
-  const flow = (p, n) => {
+  const flow = (p, n, belly) => {
     const q = local(p);
     const far = smooth(1.35, 2.5, Math.hypot(q[0], q[1] * 0.9, q[2]));
     // on the head: away from the middle of the face and back, bending down behind the ears
@@ -92,11 +102,12 @@ export function pressMane(C, S, H, o = {}) {
     // on the neck and the shoulders: down, and along the back towards the withers
     const sp = S.trunk.frame(6.5).T; // from the rump to the head
     const body = [0.12 * Math.sign(p[0]), -1, 0];
-    const back = 0.75 * smooth(-0.1, 0.7, n[1] - 0.3 * n[2]) + 0.12;
+    // (under the belly they lie back: there is no `down` along the skin)
+    const back = belly ? 1.1 : 0.75 * smooth(-0.1, 0.7, n[1] - 0.3 * n[2]) + 0.12;
     for (let i = 0; i < 3; i++) body[i] -= sp[i] * back;
-    let d = [0, 1, 2].map((i) => mix(head[i], body[i], far));
+    let d = [0, 1, 2].map((i) => mix(head[i], body[i], belly ? 1 : far));
     // clumps lean a little one way or the other
-    const w = noise3(p[0] / (0.24 * u) + 31.4, p[1] / (0.24 * u), p[2] / (0.24 * u) + seed * 1.7) * 0.75;
+    const w = noise3(p[0] / (0.24 * u) + 31.4, p[1] / (0.24 * u), p[2] / (0.24 * u) + seed * 1.7) * (belly ? 0.35 : 0.75);
     d = madd(d, n, -dot(d, n));
     d = norm(d, [0, -1, 0]);
     return norm(madd(d, cross(n, d), w), [0, -1, 0]);
@@ -109,14 +120,25 @@ export function pressMane(C, S, H, o = {}) {
       if (q[2] > o.browBare && q[1] > 0.3 && Math.abs(q[0]) < 0.85) return true;
     }
     if (S.pose !== 'stand') return false;
-    if (p[1] < 0.4 * u) return true;
+    if (p[1] < (o.bareY || 0.4) * u) return true;
     if (S.ball && Math.hypot(...sub(p, S.ball.c)) < S.ball.r * 1.35) return true;
     for (const s of [-1, 1]) {
       const A = S.legs.F[s];
       for (let i = 2; i < A.length - 1; i++) {
         const d = sub(A[i + 1], A[i]), v = sub(p, A[i]);
         const t = Math.max(0, Math.min(1, dot(v, d) / (dot(d, d) || 1e-9)));
-        if (Math.hypot(...sub(v, d.map((q) => q * t))) < (o.clear || 0.16) * u) return true;
+        if (Math.hypot(...sub(v, d.map((q) => q * t))) < (o.clear || 0.16) * (o.elbow && i === 2 ? mix(o.elbow, 1, smooth(0, 0.6, t)) : 1) * u) return true;
+      }
+    }
+    return false;
+  };
+
+  // the hind legs and the elbows, round which the curls of the belly part
+  const legs = (p) => {
+    for (const s of [-1, 1]) for (const [A, i0, i1, r] of [[S.legs.H[s], 0, 2, 0.16], [S.legs.F[s], 1, 3, 0.1]]) {
+      for (let i = i0; i <= i1 && i + 1 < A.length; i++) {
+        const d = sub(A[i + 1], A[i]), v = sub(p, A[i]), t = Math.max(0, Math.min(1, dot(v, d) / (dot(d, d) || 1e-9)));
+        if (Math.hypot(...sub(v, d.map((q) => q * t))) < r * u) return true;
       }
     }
     return false;
@@ -129,7 +151,7 @@ export function pressMane(C, S, H, o = {}) {
     // the oval of the face, leaning back under the jaw
     const line = faceLine(q);
     const jaw = -0.98 - 0.62 * drop;
-    if (q[2] > line && q[1] > jaw && Math.abs(q[0]) < 1.5) return false;
+    if (q[2] > line && q[1] > jaw && Math.abs(q[0]) < (o.oval || 1.5) && !(q[1] > o.faceTop)) return false;
     if (style === 'ruff') return Math.abs(q[2] - line + 0.28) < 0.34 && q[1] < 0.85 && Math.hypot(q[0], q[1]) < 2;
     // the nearest station of the trunk
     let best = 0, bd = Infinity;
@@ -157,7 +179,7 @@ export function pressMane(C, S, H, o = {}) {
   const B = C.bounds();
   const lo = [0, 1, 2].map((i) => Math.max(B.lo[i], Math.min(H.C[i], S.trunk.frame(6).p[i]) - 0.75 * u)), hi = [0, 1, 2].map((i) => Math.min(B.hi[i], Math.max(H.C[i], S.trunk.frame(6).p[i]) + 0.75 * u));
   const roots = [];
-  const da = lw * 0.84, dl = long * 0.27;
+  const da = lw * 0.84 * (o.dense || 1), dl = long * 0.27 * (o.dense || 1);
   let miss = 0;
   for (let i = 0; i < 90000 && miss < 9000; i++) {
     const p0 = [mix(lo[0], hi[0], rnd()), mix(lo[1], hi[1], rnd()), mix(lo[2], hi[2], rnd())];
@@ -167,12 +189,14 @@ export function pressMane(C, S, H, o = {}) {
     if (Math.abs(d0) > 0.1 * u) continue;
     miss++;
     const { p, n } = project(p0);
-    if (!Number.isFinite(p[0]) || !inside(p, n)) continue;
+    if (!Number.isFinite(p[0])) continue;
+    if (!inside(p, n)) continue;
+    const size = 1;
     const d = flow(p, n), s = cross(n, d);
     let ok = true;
     for (const r of roots) {
       const v = sub(p, r.p);
-      const a = dot(v, s) / da, b = dot(v, d) / dl, c = dot(v, n) / da;
+      const a = dot(v, s) / (da * size), b = dot(v, d) / (dl * size), c = dot(v, n) / (da * size);
       if (a * a + b * b + c * c < 1) {
         ok = false;
         break;
@@ -180,7 +204,26 @@ export function pressMane(C, S, H, o = {}) {
     }
     if (!ok) continue;
     miss = 0;
-    roots.push({ p, n, d });
+    roots.push({ p, n, d, size });
+  }
+
+  // the curls of the belly: in rows along it from the flank down to the middle, half the size of the locks of the mane
+  if (o.fringe) {
+    const [from, to, back, front] = o.fringe;
+    const T = S.trunk, size = 0.62, own = prng(seed * 11 + 907);
+    const along = Math.hypot(...sub(T.frame(to).p, T.frame(from).p)), step = lw * size * 1.05;
+    const n1 = Math.max(2, Math.round(along / step));
+    for (const s of [-1, 1]) for (let i = 0; i <= n1; i++) {
+      const t = i / n1, top = mix(back, front, smooth(0, 0.75, t));
+      const f0 = T.frame(mix(from, to, t)), rows = Math.max(1, Math.round((top * DEG * (f0.lo + f0.w) * 0.5) / (long * size * 0.42)));
+      for (let r = 0; r < rows; r++) {
+        const f = T.frame(mix(from, to, t) + ((r % 2) * 0.5 + 0.3 * (own() - 0.5)) * ((to - from) / n1));
+        const a = (top * (r + 0.6 + 0.3 * (own() - 0.5)) / rows) * DEG;
+        const { p, n } = project([0, 1, 2].map((q) => f.p[q] + f.X[q] * s * Math.sin(a) * f.w - f.U[q] * Math.cos(a) * f.lo));
+        if (!Number.isFinite(p[0]) || bare(p) || legs(p)) continue;
+        roots.push({ p, n, d: flow(p, n, true), size });
+      }
+    }
   }
 
   // the locks, traced on the bare surface before any of them is pressed on
@@ -189,7 +232,7 @@ export function pressMane(C, S, H, o = {}) {
     const j1 = rnd(), j2 = rnd(), j3 = rnd(), j4 = rnd();
     const q0 = local(root.p);
     const nearFace = smooth(0.7, 0.0, faceLine(q0) - q0[2]) * smooth(-1.4, -0.6, q0[1]);
-    const L = long * (0.82 + 0.4 * j1) * mix(1, 0.85, nearFace), w = lw * (0.5 + 0.13 * j3);
+    const L = long * (0.82 + 0.4 * j1) * mix(1, 0.85, nearFace) * root.size, w = lw * (0.5 + 0.13 * j3) * root.size;
     const hand = (root.p[0] >= 0 ? 1 : -1) * (j2 < 0.25 ? -1 : 1);
     const m = 9;
     const phase = 0.55 * noise3(root.p[0] / (0.3 * u), root.p[1] / (0.3 * u) + 9.1, root.p[2] / (0.3 * u)) + 0.22 * (j4 - 0.5);
@@ -197,8 +240,9 @@ export function pressMane(C, S, H, o = {}) {
     const line = [{ p, n, s: cross(n, root.d) }];
     // a lock that would run down on to a bare leg or the ball stops short of it
     let len = L, free = true;
+    const belly = root.size < 1;
     for (let q = 1; q <= m; q++) {
-      const d = flow(p, n);
+      const d = flow(p, n, belly);
       ({ p, n } = project(madd(p, d, len / m)));
       if (bare(p)) {
         free = q > 4 && len === L;
@@ -212,16 +256,27 @@ export function pressMane(C, S, H, o = {}) {
       line.push({ p, n, s: cross(n, d) });
     }
     if (!free) continue;
+    // (`trim`) and one that would run out over the bare skin stops short of it
+    if (o.trim && !belly && len === L && !inside(p, n)) {
+      len = L * o.trim;
+      ({ p, n } = root);
+      line.length = 1;
+      for (let q = 1; q <= m; q++) {
+        const d = flow(p, n, belly);
+        ({ p, n } = project(madd(p, d, len / m)));
+        line.push({ p, n, s: cross(n, d) });
+      }
+    }
     // the last row lies close on the bare skin (`tuck`)
-    const loose = o.tuck && !inside(p, n) ? 1 - o.tuck : 1;
+    const loose = o.tuck && !belly && !inside(p, n) ? 1 - o.tuck : 1;
     const pts = [], xs = [], sec = [];
     line.forEach((c, q) => {
       const t = q / m;
-      const swing = hand * (wave * Math.sin(TAU * (1.25 * t + phase)) * smooth(0, 0.25, t) + curl * smooth(0.7, 1, t) ** 1.4);
-      const lift = th * (mix(mix(-1.1, -0.75, nearFace), 0.5 + 0.45 * j4, smooth(0, mix(0.42, 0.28, nearFace), t)) * mix(1, loose, smooth(0.3, 0.9, t)) + 0.35 * loose * smooth(0.72, 1, t));
+      const swing = hand * (wave * Math.sin(TAU * (1.25 * t + phase)) * smooth(0, 0.25, t) + curl * smooth(0.7, 1, t) ** 1.4) * root.size;
+      const lift = th * (mix(mix(-1.1, -0.75, nearFace), 0.5 + 0.45 * j4, smooth(0, mix(0.42, 0.28, nearFace), t)) * mix(1, loose, smooth(0.3, 0.9, t)) + 0.35 * loose * smooth(0.72, 1, t)) * (belly ? 0.42 : 1);
       pts.push(madd(madd(c.p, c.s, swing), c.n, lift));
       const k = t < 0.4 ? mix(0.4, 1, smooth(0, 0.4, t)) : mix(1, 0.24, smooth(0.4, 1, t) ** 1.6);
-      sec.push([q, w * k, th * (0.3 + 0.7 * k)]);
+      sec.push([q, w * k, th * root.size * (0.3 + 0.7 * k)]);
     });
     for (let q = 0; q <= m; q++) {
       const T = norm(sub(pts[Math.min(m, q + 1)], pts[Math.max(0, q - 1)]), [0, 0, 1]);
@@ -233,9 +288,9 @@ export function pressMane(C, S, H, o = {}) {
       }
       xs.push(norm(c, [1, 0, 0]));
     }
-    locks.push({ pts, sec, xs });
+    locks.push({ pts, sec, xs, belly });
   }
-  for (const l of locks) C.chain(l.pts, l.sec, { x: l.xs, n: 5, k: 0.006 * u, strands: 3, sd: th * 0.18 * (o.strands === undefined ? 1 : o.strands) });
+  for (const l of locks) C.chain(l.pts, l.sec, { x: l.xs, n: 5, k: 0.006 * u, strands: l.belly ? 2 : o.hairs || 3, sd: th * 0.18 * (o.strands === undefined ? 1 : o.strands) });
   C.table = null;
   return locks.length;
 }

@@ -132,7 +132,7 @@ function hindleg(C, S, s, o) {
 
 /**
  * The frame of a paw: `P(x, y, z)` (across, up from the ground, forward), its half width, length and height. Same
- * placing as the lofted paw of cat.js. `o.high`: its height, 1.
+ * placing as the lofted paw of cat.js. `o.high`: its height, 1; `o.long`: its length, 1.
  */
 function pawFrame(S, kind, s, o = {}) {
   const u = S.u;
@@ -145,7 +145,7 @@ function pawFrame(S, kind, s, o = {}) {
   const k = (kind === 'F' ? 1 : 0.9) * (o.size || 1);
   const drop = o.ground === undefined ? root[1] : o.ground;
   const base = madd(root, up, -drop);
-  return { X, up, fwd, W: 0.225 * u * k, L: 0.235 * u * k, H: 0.14 * u * k * (o.high || 1), base, P: (x, y, z) => madd(madd(madd(base, X, x), up, y), fwd, z), size: k };
+  return { X, up, fwd, W: 0.225 * u * k, L: 0.235 * u * k * (o.long || 1), H: 0.14 * u * k * (o.high || 1), base, P: (x, y, z) => madd(madd(madd(base, X, x), up, y), fwd, z), size: k };
 }
 
 /**

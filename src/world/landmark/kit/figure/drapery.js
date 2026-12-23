@@ -849,7 +849,8 @@ export function mantle(g, Fi, S, R, sk, o = {}) {
     // how closely the cloth is drawn round the legs (0 a loose bell, 1 wound tight: the thighs show through)
     const cling = clamp(o.cling !== undefined ? o.cling : W.cling || 0, 0, 1);
     const folds = makeFolds(o.seed || 11, { n: nf, yTop, startMin: 0.0 * H, startMax: 0.06 * H, grow: 0.06 * H, amp: 0.025 * H * vol * (o.deep || 1) * (R.r === 1 ? 0.5 : 1), drift: 0.5, vary: 0.6, lean: R.r >= 2 ? 0.8 : 0, swell: 0.6 });
-    const sup = bodySupport(S, { torsoEase: 0.006, shoulders: !!W.shoulders });
+    // (`off`: over bare legs the cloth stands off the flesh, for the muscles of a bent thigh swell past the round support)
+    const sup = bodySupport(S, { torsoEase: 0.006, shoulders: !!W.shoulders, legExtra: sk || !W.off ? 0 : S.fem ? 0.007 : 0.012 });
     const tall = yTop - hemLo > 0.45 * H;
     const dr = ringDrape(g, Fi, S, {
       U: R.r >= 1 ? 14 : 8,

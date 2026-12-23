@@ -143,6 +143,10 @@ const AHEAD = 160;
 const AHEAD_TURN = 0.6;
 /** ... and hands this share of it on to the stretch behind. */
 const AHEAD_KEEP = 0.8;
+/** A car that has stood this long, seconds, on a short piece before a light now red waits there for the next green. */
+const CAUGHT_S = 2;
+/** Seconds that those with a new green wait for somebody who stands past the line of a light that has changed. */
+const CLEAR_WAIT = 6;
 /** The player moves "fast" above this speed, m/s (faster than the traffic: a flight). */
 const FAST_V = 22;
 /** A car appears only on a stretch with this much lane between its junctions, metres. */
@@ -357,6 +361,8 @@ class Car {
     this.wantLane = -1;
     this.laneT = 0;
     this.commitDe = -1;
+    /** The short piece whose light this car clears whatever it shows (`_commit`), -1 none. */
+    this.lightOff = -1;
     this.stoppedAt = -1;
     this.zebraYield = true;
     this.vTurn = 99;
@@ -624,8 +630,6 @@ export class TrafficSim {
     this._setbacks = new Float32Array(this.g.edgeCount * 2).fill(-1);
     /** Per directed edge: 1 when it is a link inside a junction too short to stand on (`_noRoom`), -1 not known. */
     this._tight = new Int8Array(this.g.edgeCount * 2).fill(-1);
-    /** Per node: 1 when standing in it is in someone's way (`_boxNode`), 0 not, -1 not worked out yet. */
-    this._box = new Int8Array(this.g.nodeCount).fill(-1);
     this._conn = createConnection();
     this._pts = new Float32Array(8192);
     this._probe = { x: 0, z: 0, bx: 0, bz: -1, L: 4, W: 2 };
@@ -1308,6 +1312,7 @@ export class TrafficSim {
     c.wantLane = -1;
     c.laneT = r.range(0, 2);
     c.commitDe = -1;
+    c.lightOff = -1;
     c.stoppedAt = -1;
     c.vTurn = 99;
     c.turnSign = 0;
@@ -1880,7 +1885,10 @@ export class TrafficSim {
       c.why = WHY.HELD;
       return Math.max(0, cur.toEnd());
     }
-    if (dStop < -0.5 && c.commitDe !== de) c.commitDe = de;
+    if (dStop < -0.5 && c.commitDe !== de) this._commit(c, de, nx);
+    // caught before the line of a short piece when its light changed (the queue ahead did not move on): it
+    // stays there for the next green
+    else if (c.commitDe === de && dStop > -0.5 && c.stall > CAUGHT_S && this._red(de)) c.commitDe = -1;
     // committed (past the point where it could stop for the light): only the room beyond and people still count
     const committed = c.commitDe === de;
     const node = g.endNode(de);
@@ -1925,14 +1933,15 @@ export class TrafficSim {
     }
     // room beyond the junction for the whole body: never stand inside a junction box (the queue on the next
     // edge, and on a short edge between two close junctions the light at its end). Only where the box is in
-    // anyone's way: a node where streams cross or a zebra; at a bend, a merge or a fork the queue just closes up.
+    // anyone's way: a node where streams cross or a zebra, or the start of a slip road too short to stand on (its
+    // tail would stand in the lane it left); at a bend, a merge or another fork the queue just closes up.
     // A junction drawn as several nodes is one box: the room that counts is the room on the way out of it, less
     // the cars already inside on the same way; who is inside drives on (else every short link inside holds one
     // car and a three-lane approach lets nine cars through a green)
     const patience = this.patience * (0.8 + 0.4 * c.seed);
     if (why === WHY.JUNCTION && this.patienceJunction && c.stall > patience * 1.5) why = 0;
     const inside = !!sig && sig.inner(de);
-    if (!why && this.roomRule && !inside && this._boxWay(c, node, nx)) {
+    if (!why && this.roomRule && !inside && (this._boxWay(c, node, nx) || this._bentPiece(de, nx, c.L))) {
       // an impatient driver (standing longer than their patience) squeezes in with half the body beyond the
       // junction and no longer looks two junctions ahead
       const impatient = this.patienceRoom && c.stall > patience;
@@ -1977,12 +1986,13 @@ export class TrafficSim {
             why = WHY.PEDS;
             break;
           }
-          if (sig && sig.controls(e)) {
-            const st2 = sig.vehicle(e);
-            if (st2 === LIGHT.RED || st2 === LIGHT.RED_AMBER || st2 === LIGHT.AMBER) {
-              why = WHY.ROOM;
-              break;
-            }
+        }
+        // the light at the end of a piece too short to stand on counts here already (nobody loses patience with it)
+        if (sig && sig.controls(e)) {
+          const st2 = sig.vehicle(e);
+          if (st2 === LIGHT.RED || st2 === LIGHT.RED_AMBER || (st2 === LIGHT.AMBER && (v * v) / (2 * B_COMF * 1.4) < dStop)) {
+            why = WHY.LIGHT;
+            break;
           }
         }
         lane = g.laneInto(e, lane, n2);
@@ -2063,28 +2073,47 @@ export class TrafficSim {
     }
     if (redGo) {
       // nothing else holds it (room beyond, people): it goes, and that is settled
-      c.commitDe = de;
+      this._commit(c, de, nx);
       c.redRun = de;
       this.stats.redRuns++;
     }
-    if (!committed && dStop < Math.max(1.5, v * 0.25)) c.commitDe = de;
+    if (!committed && dStop < Math.max(1.5, v * 0.25)) this._commit(c, de, nx);
     return this._peopleAhead(c, nx, cur.toEnd() + g.edgeLen[de >> 1] - g.laneEnd(de) + g.laneStart(nx));
   }
 
   /**
-   * People on a crossing further along the way than the junction in front: on a street cut into pieces of a
-   * dozen metres by its yard entries, and across a square with two stop lines twenty metres apart, a driver
-   * sees the people three nodes on and brakes in time, not only when the last piece begins. `e` is the edge
-   * the car drives onto next, `d` the distance from its nose to where the lanes of `e` start; the way beyond
+   * People on a crossing and red lights further along the way than the junction in front: on a street cut into
+   * pieces of a dozen metres by its yard entries, and across a square with two stop lines twenty metres apart, a
+   * driver sees the people three nodes on and brakes in time, not only when the last piece begins. The same for the
+   * light at the end of such a piece: a quarter of all lights in the city stand at the end of one too short to
+   * stand on, and a driver who looked only at the piece he is on would be over the line before he saw it. The
+   * nose stops at the line of that light and the tail stays over the node behind, unless people or streams cross
+   * there or the piece bends off from another way on (the tail of a car on a slip road would stand in the lane it
+   * left): then the car stops before that node. `e` is the edge the car drives onto next, `d` the distance from
+   * its nose to where the lanes of `e` start; the way beyond
    * `e` is taken to be straight on. Returns the distance to the line it stops at (Infinity: nobody).
    */
   _peopleAhead(c, e, d) {
     const g = this.g;
     const occ = this.occ;
+    const sig = this.signals;
     const reach = (c.v * c.v) / (2 * B_COMF) + 12;
+    let back = -1;
+    let from = -1;
     for (let k = 0; k < 4 && d < reach; k++) {
       const node = g.endNode(e);
       const on = g.edgeLen[e >> 1];
+      const line = d + g.stopS(e) - g.laneStart(e) - (sig && sig.controls(e) ? this._setback(e) : 0);
+      if (sig && sig.controls(e) && !this._clearsLight(c, e)) {
+        const st = sig.vehicle(e);
+        if (st === LIGHT.RED || st === LIGHT.RED_AMBER || (st === LIGHT.AMBER && (c.v * c.v) / (2 * B_COMF * 1.4) < line)) {
+          c.why = WHY.LIGHT;
+          c.blockedBy = -1;
+          return Math.max(0, back >= 0 && ((this._short(e, c.L) && occ.boxNode(g.startNode(e))) || this._bentPiece(from, e, c.L)) ? back : line);
+        }
+      }
+      back = line;
+      from = e;
       const s = occ.straight(e);
       if (occ.pedsCrossing(e) > 0 || (s >= 0 && occ.pedsCrossing(s ^ 1) > 0) || (occ.footNode(node) && occ.pedsAt(node) > 0)) {
         c.why = WHY.PEDS;
@@ -2126,39 +2155,31 @@ export class TrafficSim {
   }
 
   /**
-   * Is standing in `node` in someone's way: at least two ways in and two ways out (streams that cross), or a
-   * pedestrian crossing? Cached per node.
-   */
-  _boxNode(node) {
-    let v = this._box[node];
-    if (v < 0) {
-      const g = this.g;
-      let inn = 0;
-      let out = 0;
-      for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
-        const o = g.adj[p];
-        if (g.deFlags[o] & DE.DRIVE) out++;
-        if (g.deFlags[o ^ 1] & DE.DRIVE) inn++;
-      }
-      v = (inn >= 2 && out >= 2) || g.nodeFlags[node] & (NODE.CROSSING | NODE.CROSSING_SIGNALS) ? 1 : 0;
-      this._box[node] = v;
-    }
-    return v === 1;
-  }
-
-  /**
-   * The same for the whole way of `c` through a junction drawn as several nodes: the first of them (`node`, which
-   * leads into `nx`) is often no more than the place where a crossing or a tram track meets the approach
-   * (площадь Восстания, on all its sides), and the streams cross further in.
+   * Is standing in this node in someone's way (`occ.boxNode`), or anywhere on the whole way of `c` through a
+   * junction drawn as several nodes: the first of them (`node`, which leads into `nx`) is often no more than the
+   * place where a crossing or a tram track meets the approach (площадь Восстания, on all its sides), and the
+   * streams cross further in.
    */
   _boxWay(c, node, nx) {
-    if (this._boxNode(node)) return true;
+    if (this.occ.boxNode(node)) return true;
     const g = this.g;
     const sig = this.signals;
     let e = nx;
     for (let k = 0; k < c.thruN && sig && sig.inner(e); k++) {
-      if (this._boxNode(g.endNode(e))) return true;
+      if (this.occ.boxNode(g.endNode(e))) return true;
       e = c.thru[k];
+    }
+    return false;
+  }
+
+  /** Does `de` bend off from another way on at the end of `from`, too short for a car of length `L` to stand on? */
+  _bentPiece(from, de, L) {
+    const g = this.g;
+    if (!this._short(de, L) || Math.abs(g.turn(from, de)) <= 0.25) return false;
+    const node = g.endNode(from);
+    for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+      const o = g.adj[p];
+      if (o !== de && o !== (from ^ 1) && g.deFlags[o] & DE.DRIVE) return true;
     }
     return false;
   }
@@ -2167,6 +2188,28 @@ export class TrafficSim {
   _waitsForMe(id, c) {
     const o = this._byId[id];
     return !!o && o.id === id && o.why === WHY.GEO && o.blockedBy === c.id;
+  }
+
+  /**
+   * Past the line of `de` for good. When a piece too short to stand on follows, the light at its end is settled
+   * here too: not red now, so the car clears it even when it changes while the car is on the piece.
+   */
+  _commit(c, de, nx) {
+    c.commitDe = de;
+    c.lightOff = nx >= 0 && this.signals && this.signals.controls(nx) && this._short(nx, c.L) && !this._red(nx) ? nx : -1;
+  }
+
+  /** Does `c` clear the light of the short piece `de` whatever it shows now (see `_commit`)? Not once it stands. */
+  _clearsLight(c, de) {
+    return c.lightOff === de && c.stall <= CAUGHT_S;
+  }
+
+  /** Has `de` a light at its end that is red (or red and amber)? */
+  _red(de) {
+    const sig = this.signals;
+    if (!sig || !sig.controls(de)) return false;
+    const st = sig.vehicle(de);
+    return st === LIGHT.RED || st === LIGHT.RED_AMBER;
   }
 
   /** True when a car of length `L` cannot stand on `de` without reaching back into the junction behind. */
@@ -2256,7 +2299,7 @@ export class TrafficSim {
     const nextEnt = occ._next;
     const time = occ.time;
     const myWait = c.wait;
-    const iClear = occ.clearing(c.id, deIn);
+    const iClear = occ.clearing(c.id, deIn) || this._pastRed(c, deIn);
     // an ambulance or a patrol car on a call waits at its red light here: whoever would cross its way lets it go
     if (this._urgentDe >= 0 && this.time - this._urgentAt < 0.6 && this._urgentDe !== deIn && this._urgentId !== c.id && g.endNode(this._urgentDe) === node) {
       if (g.conflicts(deIn, deOut, this._urgentDe, this._urgentOut)) return this._urgentId;
@@ -2326,6 +2369,19 @@ export class TrafficSim {
   }
 
   /**
+   * Is `c` over its stop line although its light has changed (it was too close to stop, or the piece between the
+   * line and the junction is too short to stand on), and looks from there at the end of the link `deIn` further
+   * in? It clears the junction like somebody on that link already (`occupancy.clearing`): who has green lets it
+   * out. Without this the two wait for each other through the whole green (Литейный at улица Пестеля).
+   */
+  _pastRed(c, deIn) {
+    const de = c.cur.de;
+    if (de === deIn || c.commitDe !== de || c.cur.onConn) return false;
+    const st = this.signals ? this.signals.vehicle(de) : LIGHT.NONE;
+    return st !== LIGHT.GREEN && st !== LIGHT.NONE;
+  }
+
+  /**
    * Somebody one link further back who clears the junction (their light has changed) over the inner link `inc`
    * and then crosses the move `deIn -> deOut`; -1 none.
    */
@@ -2350,6 +2406,8 @@ export class TrafficSim {
           if (!mine || o.commitDe !== de) continue;
           const st = sig.vehicle(de);
           if (st === LIGHT.GREEN || st === LIGHT.NONE) continue;
+          // (one that stands there, short of where the streams cross, has missed its moment: they drive on)
+          if (o.stall > CLEAR_WAIT) continue;
         }
         const to = mine && o.thruN > 0 && g.startNode(o.thru[0]) === g.endNode(inc) ? o.thru[0] : this._straight(inc);
         if (to >= 0 && g.conflicts(deIn, deOut, inc, to)) return m;
@@ -3070,7 +3128,7 @@ export class TrafficSim {
     c.acc = dt > 0 ? (v2 - v) / dt : 0;
     c.v = v2;
     // the car stands: count the wait, remember a stop sign served
-    if (v2 < 2.5 && c.halt <= 0) c.stall += dt;
+    if (v2 < 2.5 && c.halt <= 0 && why !== WHY.LIGHT) c.stall += dt; // (nobody loses patience with a light)
     else c.stall = 0;
     if (v2 < 0.3) {
       // (waiting for a bridge to come down is no being stuck)
@@ -3089,7 +3147,7 @@ export class TrafficSim {
     // an edge too short to wait on (between two close junctions) is crossed in one go: its end is part of
     // the junction just entered, so only a leader or the room beyond can stop the car there
     if (cur.de !== prevDe && !cur.onConn) {
-      if (this._short(cur.de, c.L) && c.waitIn !== cur.de) c.commitDe = cur.de;
+      if (this._short(cur.de, c.L) && c.waitIn !== cur.de && (!this._red(cur.de) || this._clearsLight(c, cur.de))) c.commitDe = cur.de;
       c.waitIn = -1;
       if (c.thruN > 0 && cur.next < 0 && g.endNode(cur.de) === g.startNode(c.thru[0])) {
         cur.setNext(c.thru[0]);

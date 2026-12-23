@@ -14,7 +14,7 @@
  */
 import { rng as makeRng } from '../../core/rng.js';
 import { EDGE, NODE, DE } from '../nav/const.js';
-import { BODY, LIVERY, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi } from '../vehicles/catalog.js';
+import { BODY, BODY_INDEX, LIVERY, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi, policeLook } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
 
 /** Fields of a parked-car record (Float32Array, `REC` floats each). Same layout as the batch's packed record. */
@@ -231,18 +231,6 @@ export function parkingRows(g, e) {
   return rows;
 }
 
-/**
- * Write the parked cars of one edge.
- * @param {import('../nav/graph.js').NavGraph} g street graph
- * @param {number} e edge
- * @param {{stops?: ReturnType<typeof stopGrid>, dayOfYear?: number, density?: number}} opts `density` multiplies
- *   the tier's occupancy (the setting); `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at
- *   their places now
- * @param {Float32Array} out records, `REC` floats each
- * @param {number} at first record index to write
- * @param {number} [max] most records to write
- * @returns {number} records written
- */
 /** Of the cars at the kerb within reach of a taxi rank, this share are taxis waiting for a fare. */
 const RANK_SHARE = 0.35;
 /** A railway station's rank reaches this far, a square's this far beyond its edge, metres. */
@@ -283,6 +271,59 @@ export function taxiRanks(nav, terminus = RANK_TERMINUS) {
   return out;
 }
 
+/**
+ * Where a patrol car stands (life.md §3.3: one at each end of Palace Square, one at площадь Восстания): a street
+ * with cars at its kerb, the piece of it nearest to `by` when that is given.
+ */
+const POLICE_AT = [
+  { street: /^Адмиралтейский проезд$/, by: /^Дворцовая площадь$/ },
+  { street: /^набережная реки Мойки$/, by: /^Дворцовая площадь$/ },
+  { street: /^площадь Восстания$/, by: null },
+];
+
+/**
+ * The edges on which one of the parked cars is a patrol car on its post. For `parkedOnEdge(..., { posts })`.
+ * @param {import('../nav/graph.js').NavGraph} g
+ * @param {ReturnType<typeof stopGrid>} [stops]
+ * @returns {number[]}
+ */
+export function policePosts(g, stops) {
+  const out = [];
+  const tmp = new Float32Array(REC * 64);
+  // the edges of the streets asked for, in one pass (a name is looked at once)
+  const known = new Map();
+  const of = new Map(POLICE_AT.flatMap((at) => [at.street, at.by]).filter(Boolean).map((re) => [re, []]));
+  for (let e = 0; e < g.edgeCount; e++) {
+    let hits = known.get(g.edgeName[e]);
+    if (!hits) known.set(g.edgeName[e], (hits = [...of].filter(([re]) => re.test(g.nameOf(e))).map(([, l]) => l)));
+    for (const l of hits) l.push(e);
+  }
+  for (const at of POLICE_AT) {
+    const px = [];
+    if (at.by) for (const e of of.get(at.by)) px.push(g.nodeX[g.edgeA[e]], g.nodeZ[g.edgeA[e]]);
+    if (at.by && !px.length) continue;
+    const list = [];
+    for (const e of of.get(at.street)) {
+      const x = (g.nodeX[g.edgeA[e]] + g.nodeX[g.edgeB[e]]) / 2;
+      const z = (g.nodeZ[g.edgeA[e]] + g.nodeZ[g.edgeB[e]]) / 2;
+      let d = at.by ? Infinity : -g.edgeLen[e];
+      for (let i = 0; i < px.length; i += 2) d = Math.min(d, Math.hypot(px[i] - x, px[i + 1] - z));
+      list.push([d, e]);
+    }
+    list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    // the nearest with somebody at the kerb whose place a patrol car can take
+    for (const [, e] of list) {
+      const n = parkedOnEdge(g, e, { stops, posts: [e], dayOfYear: 172 }, tmp, 0, 64);
+      let found = false;
+      for (let i = 0; i < n && !found; i++) found = tmp[i * REC + P.LIVERY] === LIVERY.POLICE;
+      if (!found) continue;
+      out.push(e);
+      break;
+    }
+  }
+  return out;
+}
+
 function nearRank(ranks, x, z) {
   for (let i = 0; i < ranks.length; i++) {
     const k = ranks[i];
@@ -293,6 +334,18 @@ function nearRank(ranks, x, z) {
   return false;
 }
 
+/**
+ * Write the parked cars of one edge.
+ * @param {import('../nav/graph.js').NavGraph} g street graph
+ * @param {number} e edge
+ * @param {{stops?: ReturnType<typeof stopGrid>, dayOfYear?: number, density?: number}} opts `density` multiplies
+ *   the tier's occupancy (the setting); `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at
+ *   their places now; `posts`: the edges with a patrol car on its post (`policePosts`)
+ * @param {Float32Array} out records, `REC` floats each
+ * @param {number} at first record index to write
+ * @param {number} [max] most records to write
+ * @returns {number} records written
+ */
 export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   const rows = parkingRows(g, e);
   if (!rows.length) return 0;
@@ -311,6 +364,7 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   const seedZ = Math.round(g.nodeZ[a] * 10);
   const seedX2 = Math.round(g.nodeX[b] * 10);
   let n = 0;
+  let post = !!opts.posts && opts.posts.includes(e);
   for (const row of rows) {
     const r = makeRng('parked', seedX, seedZ, seedX2, row.side, g.edgeName[e]);
     const rowOcc = row.half ? occ * 0.45 : occ;
@@ -421,6 +475,12 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
           lk = pickRankTaxi(rr, { dayOfYear: opts.dayOfYear });
           lights = 64;
         }
+      }
+      // the patrol car on its post stands in the place of the first car of about its size
+      if (post && L >= BODY[BODY_INDEX.police].L - 0.45) {
+        lk = policeLook(makeRng('post', Math.round(_s.x * 10), Math.round(_s.z * 10)), opts.dayOfYear);
+        lights = 32;
+        post = false;
       }
       const o = (at + n) * REC;
       prev = at + n;

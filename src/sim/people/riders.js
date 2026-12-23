@@ -498,6 +498,11 @@ export class Riders {
   update(dt) {
     if (!this.nav) return;
     const H = this.host;
+    if (H.seasonLeaps !== this._leaps) {
+      // another season: other riders, other clothes
+      if (this._leaps !== undefined) this.reset();
+      this._leaps = H.seasonLeaps;
+    }
     this._plan -= dt;
     const fresh = H._settle > 0;
     if (this._plan <= 0 || (fresh && this._plan < 1.2)) {

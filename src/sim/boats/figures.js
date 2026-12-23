@@ -10,7 +10,7 @@
  * Frame: x to the right, y up, -z forward (as the figures and the boats).
  */
 import { buildFigure, pieceShown, BONE, REGION, FEAT, SKEL } from '../people/model.js';
-import { CODE } from './kit.js';
+import { CODE, FACE_U, FACE_V } from './kit.js';
 
 /* 3x3 matrices as nine numbers by rows */
 const mul = (a, b) => {
@@ -38,8 +38,12 @@ const figure = (lod) => FIG[lod] || (FIG[lod] = buildFigure(lod));
  * @property {number[]|null} [left] @property {number[]|null} [right] where the wrists are, metres from the middle of
  *   the hips (x right, y up, z back); null: on the lap or hanging
  * @property {number} [spread] how far the knees or the feet are apart, radians
+ * @property {boolean} [hands] fingers at the close level too
  * @property {Object<number, [number, number]>} colors region -> [sRGB hex, code]
  */
+
+/** The middle of the head in the frame of its bone (people/model.js). */
+const HEAD_Y = 0.18;
 
 /** The bones of a pose: rotation and origin of each. */
 function skeleton(o) {
@@ -127,34 +131,65 @@ function skeleton(o) {
  * @param {number} seat passenger number (aux.y) @param {FigureOptions} o
  */
 export function putFigure(g, lod, x, y, z, seat, o) {
-  const f = figure(lod);
   const { R, T, k } = skeleton(o);
-  const flags = o.flags ?? FEAT.HAIR_SHORT;
+  let flags = o.flags ?? FEAT.HAIR_SHORT;
+  // the coarser figures have no cap of their own: the middle one borrows the close one's, on the far one the mass of
+  // the hair takes its colour
+  const cap = lod > 0 && !!(flags & FEAT.CAP) && (flags & FEAT.PEAKED) !== FEAT.PEAKED;
+  const colors = cap && lod > 1 ? { ...o.colors, [REGION.HAIR]: o.colors[REGION.HAT] } : o.colors;
+  if (cap && lod > 1) flags |= FEAT.HAIR_SHORT;
   const fem = o.female ?? 0;
   const hv = o.heavy ?? 0;
   const yaw = ry(o.yaw ?? 0);
-  const map = new Map();
-  const P = f.position, N = f.normal, I = f.info, M = f.morph, V = f.heavy;
-  const vert = (i) => {
-    let q = map.get(i);
-    if (q !== undefined) return q;
-    const b = Math.round(I[i * 4]);
-    const p = add(T[b], app(R[b], (P[i * 3] + M[i * 3] * fem + V[i * 3] * hv) * k, (P[i * 3 + 1] + M[i * 3 + 1] * fem + V[i * 3 + 1] * hv) * k, (P[i * 3 + 2] + M[i * 3 + 2] * fem + V[i * 3 + 2] * hv) * k));
-    const w = app(yaw, p[0], p[1], p[2]);
-    const n = app(yaw, ...app(R[b], N[i * 3], N[i * 3 + 1], N[i * 3 + 2]));
-    const c = o.colors[Math.round(I[i * 4 + 1])] || o.colors[REGION.TOP];
-    // the shade baked into the figure (creases, the inside of a hood, the sockets of the eyes)
-    const ao = Math.min(1, Math.max(0.25, I[i * 4 + 3]));
-    q = g.vertex(x + w[0], y + w[1], z + w[2], n[0], n[1], n[2], c[0], c[1], seat, ao);
-    map.set(i, q);
-    return q;
+  const isHand = (b) => b === BONE.HAND_L || b === BONE.HAND_R;
+  /** `want` 0 all of the figure, 1 without the hands, 2 the hands alone, 3 the cap alone */
+  const put = (f, faces, want) => {
+    const map = new Map();
+    const P = f.position, N = f.normal, I = f.info, M = f.morph, V = f.heavy;
+    const vert = (i) => {
+      let q = map.get(i);
+      if (q !== undefined) return q;
+      const b = Math.round(I[i * 4]);
+      const lx = P[i * 3] + M[i * 3] * fem + V[i * 3] * hv, ly = P[i * 3 + 1] + M[i * 3 + 1] * fem + V[i * 3 + 1] * hv, lz = P[i * 3 + 2] + M[i * 3 + 2] * fem + V[i * 3 + 2] * hv;
+      const p = add(T[b], app(R[b], lx * k, ly * k, lz * k));
+      const w = app(yaw, p[0], p[1], p[2]);
+      const n = app(yaw, ...app(R[b], N[i * 3], N[i * 3 + 1], N[i * 3 + 2]));
+      const r = Math.round(I[i * 4 + 1]);
+      const c = colors[r] || colors[REGION.TOP];
+      // the shade baked into the figure (creases, the inside of a hood, the sockets of the eyes)
+      const ao = Math.min(1, Math.max(0.25, I[i * 4 + 3]));
+      const face = faces && b === BONE.HEAD && r === REGION.SKIN;
+      q = g.vertex(x + w[0], y + w[1], z + w[2], n[0], n[1], n[2], c[0], face ? CODE.FACE : c[1], seat, ao);
+      if (face) {
+        g.u[q * 2] = Math.min(0.98, Math.max(0.02, 0.5 + lx * FACE_U));
+        g.u[q * 2 + 1] = lz > -0.03 ? 0 : Math.min(0.98, Math.max(0, 0.5 + (ly - HEAD_Y) * FACE_V));
+      }
+      map.set(i, q);
+      return q;
+    };
+    const idx = f.index;
+    for (let t = 0; t < idx.length; t += 3) {
+      if (!pieceShown(I[idx[t] * 4 + 2], flags)) continue;
+      if (want === 3) {
+        if (I[idx[t] * 4 + 2] !== FEAT.CAP) continue;
+      } else if (want && isHand(Math.round(I[idx[t] * 4])) !== (want === 2)) continue;
+      const r = Math.round(I[idx[t] * 4 + 1]);
+      if (r === REGION.SKIRT && !(flags & FEAT.SKIRT)) continue;
+      g.index(vert(idx[t]), vert(idx[t + 1]), vert(idx[t + 2]));
+    }
   };
-  const idx = f.index;
-  for (let t = 0; t < idx.length; t += 3) {
-    if (!pieceShown(I[idx[t] * 4 + 2], flags)) continue;
-    const r = Math.round(I[idx[t] * 4 + 1]);
-    if (r === REGION.SKIRT && !(flags & FEAT.SKIRT)) continue;
-    g.index(vert(idx[t]), vert(idx[t + 1]), vert(idx[t + 2]));
+  const fine = o.hands && lod === 1;
+  put(figure(lod), lod < 2, fine ? 1 : 0);
+  if (fine) put(figure(0), false, 2);
+  if (cap && lod === 1) put(figure(0), false, 3);
+  if (lod > 1) {
+    // the far figure of the street has no neck: seen over a bench its head would float
+    const at = (dy) => {
+      const p = app(yaw, ...add(T[BONE.HEAD], app(R[BONE.HEAD], 0, dy * k, 0.012 * k)));
+      return [x + p[0], y + p[1], z + p[2]];
+    };
+    g.set(o.colors[REGION.SKIN][0], CODE.SKIN, seat);
+    g.tube([at(-0.05), at(0.11)], 0.05 * k, 4);
   }
 }
 
@@ -198,6 +233,9 @@ export function somebody(rng, o = {}) {
   if (o.crew) {
     colors[REGION.TOP] = colors[REGION.UARM] = colors[REGION.FARM] = [o.crew, CODE.CLOTHES];
     colors[REGION.HIPS] = colors[REGION.THIGH] = colors[REGION.SHIN] = [0x1a2233, CODE.CLOTHES];
+    // a skipper's peaked cap: white top, black band, the badge
+    if ((o.flags & FEAT.PEAKED) === FEAT.PEAKED) colors[REGION.HAT] = [0xf0eee6, CODE.CLOTHES];
+    colors[REGION.GOLD] = [0xc09a3e, CODE.CLOTHES];
   }
   const height = (child ? rng.range(1.18, 1.42) : female ? rng.range(1.58, 1.72) : rng.range(1.7, 1.86));
   return { height, female, heavy: child ? 0 : Math.max(0, rng.range(-0.5, 0.9)), flags, colors, headYaw: rng.range(-0.9, 0.9), headPitch: rng.range(-0.12, 0.12), ...o };

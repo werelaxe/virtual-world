@@ -36,9 +36,11 @@ export function build(k, env) {
   if (!lo) {
     g.lathe({ profile: [[0.82 * Math.SQRT2, 2.3], [0.86 * Math.SQRT2, 2.42], [0.78 * Math.SQRT2, 2.52], [0.62 * Math.SQRT2, 2.56]], sides: 4, start: 45 });
   }
-  g.lathe({ profile: [[0.56 * Math.SQRT2, 2.5], [0.26 * Math.SQRT2, 8.15], [0.02, 8.45]], sides: 4, start: 45, capTop: true });
+  g.lathe({ profile: [[0.56 * Math.SQRT2, 2.5], [0.26 * Math.SQRT2, 8.15], [0.17 * Math.SQRT2, 8.26]], sides: 4, start: 45, capTop: true });
   g.mat(M.bronze).flood(1.2);
-  g.push().at(0, 8.3, 0);
+  // a bronze slab under its claws
+  g.box({ w: 0.42, h: 0.06, d: 0.42, y: 8.25 });
+  g.push().at(0, 8.31, 0);
   if (lo) g.box({ w: 0.8, h: 0.6, d: 0.2 });
   else g.eagle({ h: 0.8, heads: 1, spread: 1, detail: 'medium' });
   g.pop();

@@ -13,7 +13,7 @@
  *   compass card, grapes, patera, partridge, lotus, fasces, beads, a child, a cloth over the forearm, ...);
  * - `placeItem`: what stands by the figure (a lion, a globe under the foot, a money bag, a crocodile, a dragon,
  *   a monkey on a rock, a heap of fruit, a tall flower, a Medusa head, a square post, an altar, an obelisk, a
- *   rusticated pier, a rudder, a vine-wrapped trunk, a cloud, a rock).
+ *   rusticated pier, a rudder, a vine-wrapped trunk, a cloud, a crag, a tree trunk, a rock).
  *
  * Every size is in figure heights (`S.H`) unless it says metres. Pure and deterministic (seeded `prng`).
  */
@@ -260,16 +260,26 @@ export function strap(g, F, S, R, from = 'R', o = {}) {
   const H = S.H;
   if (R.r < 1) return;
   const s = from === 'L' ? 1 : -1;
-  const sp = (x, y, z) => S.spine([S.pivot[0] + x * H, y * H, z * H]);
+  const sp = (x, y, z) => [S.pivot[0] + x * H, y * H, z * H], bend = skirtXform(S);
   const w = o.w || 0.012;
-  const pts = [sp(s * 0.075, 0.815, -0.03), sp(s * 0.06, 0.8, 0.05), sp(s * 0.0, 0.69, 0.083), sp(-s * 0.065, 0.58, 0.075), sp(-s * 0.1, 0.53, 0.0), sp(-s * 0.05, 0.6, -0.07), sp(s * 0.04, 0.72, -0.075), sp(s * 0.075, 0.815, -0.03)];
+  const key = [sp(s * 0.07, 0.838, -0.02), sp(s * 0.062, 0.822, 0.04), sp(s * 0.0, 0.69, 0.083), sp(-s * 0.065, 0.58, 0.075), sp(-s * 0.1, 0.53, 0.0), sp(-s * 0.05, 0.6, -0.07), sp(s * 0.04, 0.72, -0.075), sp(s * 0.07, 0.838, -0.02)];
   const sup = bodySupport(S, { torsoEase: 0.004 });
-  // pushed out onto the body surface
+  // drawn through the points and pushed out onto the upright body all the way, then bent into the pose with it: a straight
+  // piece between two points would run under the breast and leave bits of a strap in the air
+  const n = R.r >= 3 ? 5 : 3, pts = [];
+  for (let i = 0; i + 1 < key.length; i++) {
+    const p0 = key[Math.max(0, i - 1)], p1 = key[i], p2 = key[i + 1], p3 = key[Math.min(key.length - 1, i + 2)];
+    for (let k = 0; k < n; k++) {
+      const t = k / n, t2 = t * t, t3 = t2 * t;
+      pts.push(p1.map((v, c) => 0.5 * (2 * v + (p2[c] - p0[c]) * t + (2 * p0[c] - 5 * v + 4 * p2[c] - p3[c]) * t2 + (3 * v - p0[c] - 3 * p2[c] + p3[c]) * t3)));
+    }
+  }
+  pts.push(key[key.length - 1]);
   const out = pts.map((p) => {
     const hit = sup(p[1]);
     const d = norm([p[0] - S.pivot[0], 0, p[2]], [0, 0, 1]);
     const rr = hit(S.pivot[0], 0, d[0], d[2]);
-    return rr > 0 ? [S.pivot[0] + d[0] * (rr + 0.004 * H), p[1], d[2] * (rr + 0.004 * H)] : p;
+    return bend(rr > 0 && p[1] < 0.8 * H ? [S.pivot[0] + d[0] * (rr + 0.007 * H), p[1], d[2] * (rr + 0.007 * H)] : p);
   });
   tube(g, F, out, out.map((_, i) => [i, w * H, 0.0035 * H]), {
     seg: 4,
@@ -299,6 +309,51 @@ export function belt(g, F, S, R, o = {}) {
   tube(g, F, ring, ring.map((_, i) => [i, H * (o.r || 0.008), H * (o.r || 0.008) * 0.7, 0, null, lob ? { ...lob, ph: i * 1.7 } : null]), { seg: 5, refAt: () => [0, 1, 0], cav: () => 0.25 });
 }
 
+/**
+ * The end of the sash falling behind the legs to the slab: a broad sheet in deep pleats that spreads on the stone (it holds the
+ * marble up, and fills the gap between the calves as in the photographs). `side` 1 | -1: the hip it comes from, `from` the
+ * height it starts at (under the sash), `w` its width at the slab, `z` how far behind (figure heights).
+ */
+export function backFall(g, F, S, R, side, o = {}) {
+  const H = S.H, r = R.r;
+  if (r < 1) return;
+  const top = (o.from || 0.42) * H, W1 = (o.w || 0.17) * H, np = r >= 3 ? 5 : r === 2 ? 3 : 2, q4 = r >= 2 ? 4 : 2, K = np * q4, nT = r >= 3 ? 12 : r === 2 ? 7 : 2, rnd = prng((o.seed || 1) * 11 + 5);
+  const xt = S.legs[side].hip ? S.legs[side].hip[0] : side * 0.05 * H, xb = (o.x === undefined ? side * 0.02 : o.x) * H, zb = -(o.z || 0.06) * H;
+  const dep = Array.from({ length: np + 1 }, () => 0.6 + 0.7 * rnd()), hem = Array.from({ length: np + 1 }, () => 0.02 * rnd());
+  const rows = [], cav = [];
+  for (let i = 0; i <= nT; i++) {
+    const t = i / nT, tt = smooth(0, 1, t), row = [], cr = [];
+    const y0 = mix(top, 0.004 * H, t), w = mix(W1 * 0.5, W1, tt) * (1 + 0.16 * smooth(0.85, 1, t)), xc = mix(mix(xt, S.pivot[0], 0.3), xb, tt), zc = mix(-0.045 * H, zb, tt);
+    const pt = (k, back) => {
+      const u = k / K - 0.5, q = Math.min(np, Math.round(k / q4)), f = 0.5 - 0.5 * Math.cos((k * TAU) / q4);
+      const d = f * dep[q] * mix(0.012, 0.034, tt) * H;
+      // folded round the calves at its edges, the crests lying out on the stone
+      const z = zc + d - 0.05 * H * (2 * Math.abs(u)) ** 2 * tt + (back ? -0.007 * H : 0.003 * H) + 0.02 * H * f * smooth(0.88, 1, t);
+      return [xc + u * w, Math.max(0.002 * H, y0 + (i === nT ? hem[q] * H * (1 - f) : 0)), z, 0.65 * (1 - f)];
+    };
+    for (let k = 0; k <= K; k++) { const p = pt(k, false); row.push([p[0], p[1], p[2]]); cr.push(p[3]); }
+    for (let k = K; k >= 0; k--) { const p = pt(k, true); row.push([p[0], p[1], p[2]]); cr.push(0.4); }
+    rows.push(row);
+    cav.push(cr);
+  }
+  grid(g, F, rows, { closed: true, flip: false, cav });
+}
+
+/** Noon's skirt: two rows of broad leaves hanging from a girdle round the hips, their ribs carved. */
+export function leafSkirt(g, F, S, R, o = {}) {
+  const H = S.H, r = R.r, y = (o.y || 0.5) * H, l = (o.l || 0.1) * H;
+  if (r < 1) return;
+  const sup = bodySupport(S, { torsoEase: 0.006, legExtra: 0.004 }), ax = hangAxis(S)(y), n = r >= 3 ? 13 : r === 2 ? 9 : 6;
+  for (const [row, dy, ll] of r >= 2 ? [[1, -0.014 * H, l], [0, 0, l * 0.72]] : [[0, 0, l]]) {
+    for (let i = 0; i < n; i++) {
+      const a = ((i + row * 0.5) / n) * TAU, d = [Math.sin(a), 0, Math.cos(a)], w = (TAU * 0.085 * H) / n;
+      const at = (yy, off) => { const q = Math.max(sup(yy)(ax[0], ax[1], d[0], d[2]), 0.07 * H) + off; return [ax[0] + d[0] * q, yy, ax[1] + d[2] * q]; };
+      const y0 = y + dy, pts = [at(y0, 0.006 * H), at(y0 - ll * 0.5, (0.016 - row * 0.005) * H), at(y0 - ll, 0.012 * H)];
+      tube(g, F, pts, [[0, w * 0.35, 0.004 * H], [0.6, w * 0.92, 0.006 * H, 0, null, { n: 5, a: 0.16 }], [1.4, w * 0.8, 0.005 * H, 0, null, { n: 5, a: 0.16 }], [2, w * 0.12, 0.002 * H]], { seg: r >= 3 ? 9 : 6, ref: d, startCap: true, endCap: 'pole', capRings: 1, cav: () => 0.22 });
+    }
+  }
+}
+
 /* ------------------------------------------------------------------------------------------ head items */
 
 /** Point in the head frame (offsets in figure heights). */
@@ -322,8 +377,13 @@ export function headItem(g, F, S, R, type, o = {}) {
   const sg = r >= 3 ? 8 : r === 2 ? 6 : 4;
   switch (type) {
     case 'topknot': {
-      const a = P(0, ry * 0.85, -rz * 0.25), b = P(0, ry * 1.5, -rz * 0.4);
-      tube(g, F, [a, b], [[0, H * 0.026, H * 0.026], [0.5, H * 0.03, H * 0.028, 0, null, r >= 2 ? { n: 6, a: 0.18 } : null], [1, H * 0.018, H * 0.018]], { seg: sg + 2, ref: dirH(0, 0, 1), endCap: true, capRings: 1, cav: () => 0.25 });
+      // a small knot tied over the forehead: two loops of hair and the lock drawn through them (not a cone on the crown)
+      const c = P(0, ry * 0.98, rz * 0.12);
+      if (r >= 2) for (const d of [-1, 1]) {
+        const o1 = P(d * 0.021, ry * 1.13, rz * 0.06);
+        tube(g, F, [c, P(d * 0.012, ry * 1.2, rz * 0.12), o1, P(d * 0.026, ry * 1.0, -rz * 0.05)], [[0, H * 0.009, H * 0.008], [1, H * 0.012, H * 0.011, 0, null, { n: 3, a: 0.2 }], [2, H * 0.012, H * 0.011], [3, H * 0.006, H * 0.006]], { seg: sg, ref: dirH(0, 0, 1), startCap: true, endCap: true, capRings: 1, cav: () => 0.2 });
+      }
+      blob(g, F, P(0, ry * 1.08, rz * 0.14), [H * 0.013, H * 0.016, H * 0.012], { seg: sg, rings: 4, cav: 0.25 });
       break;
     }
     case 'wheat': {
@@ -369,19 +429,15 @@ export function headItem(g, F, S, R, type, o = {}) {
     }
     case 'fan':
     case 'sunDisk': {
-      // a radiant crest standing on the head (the Nymph of the Air, Noon): a lobed disc
-      const big = type === 'fan';
-      const c = P(0, ry * (big ? 1.25 : 1.2), -rz * (big ? 0.2 : 0.1));
-      const rr = H * (big ? 0.065 : 0.045);
-      lathe(g, F, c, dirH(0, 0.15, 1), [[0, -H * 0.006], [rr, -H * 0.004, true], [rr * 0.9, H * 0.003], [rr * 0.3, H * 0.01], [0, H * 0.012]], r >= 3 ? 20 : 12);
-      if (r >= 2) {
-        const n = 14;
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU;
-          const X = mv(M, [Math.cos(a), Math.sin(a), 0]);
-          rod(g, F, madd(c, X, rr * 0.95), madd(c, X, rr * 1.3), H * 0.004, H * 0.001, 4);
-        }
+      // a crest standing over the forehead: a fan of feathers bound at the foot (the Nymph of the Air), five short tongues of
+      // flame (Noon)
+      const big = type === 'fan', n = big ? (r >= 3 ? 9 : 5) : 5, c = P(0, ry * 0.92, rz * (big ? 0.15 : 0.35));
+      for (let i = 0; i < n; i++) {
+        const u = (i / (n - 1)) * 2 - 1, d = dirH(Math.sin(u * 1.15), Math.cos(u * 1.15), -0.12), l = H * (big ? 0.062 : 0.034) * (1 - 0.18 * u * u);
+        const f = dirH(0, 0.12, 1), q = madd(c, d, l * 0.55);
+        tube(g, F, [c, q, madd(madd(c, d, l), f, -l * 0.1)], [[0, l * 0.07, l * 0.06], [1, l * (big ? 0.15 : 0.2), l * 0.06], [1.7, l * (big ? 0.14 : 0.1), l * 0.05], [2, l * 0.02, l * 0.02]], { seg: 6, ref: f, startCap: 'pole', endCap: 'pole', cav: (w) => 0.3 * (1 - Math.min(1, w)) });
       }
+      blob(g, F, c, [H * (big ? 0.016 : 0.012), H * 0.01, H * 0.01], { seg: sg, rings: 3, cav: 0.3 });
       break;
     }
     case 'beret': {
@@ -793,10 +849,11 @@ export function placeItem(g, F, S, R, type, side, o = {}) {
       break;
     }
     case 'crocodile': {
-      const pts = [[-0.22 * H, 0.03 * H, 0.06 * H], [-0.08 * H, 0.04 * H, 0.12 * H], [0.08 * H, 0.04 * H, 0.1 * H], [0.18 * H, 0.03 * H, 0.0], [0.2 * H, 0.02 * H, -0.1 * H]];
+      // small, curled round the outside of the foot, on the slab
+      const pts = [[0.045 * H, 0.022 * H, 0.15 * H], [0.09 * H, 0.026 * H, 0.125 * H], [0.125 * H, 0.026 * H, 0.05 * H], [0.12 * H, 0.02 * H, -0.04 * H], [0.06 * H, 0.012 * H, -0.1 * H]];
       if (s < 0) for (const p of pts) p[0] = -p[0];
-      tube(g, F, pts, [[0, 0.025 * H, 0.018 * H], [1, 0.04 * H, 0.03 * H, 0, null, r >= 2 ? { n: 8, a: 0.08 } : null], [2, 0.035 * H, 0.025 * H], [3, 0.02 * H, 0.015 * H], [4, 0.004 * H, 0.004 * H]], { seg: sg, ref: UP, startCap: true, endCap: 'pole', cav: () => 0.15 });
-      rod(g, F, pts[0], add(pts[0], [-s * 0.08 * H, -0.01 * H, 0.04 * H]), 0.02 * H, 0.008 * H, sg, { start: true });
+      tube(g, F, pts, [[0, 0.018 * H, 0.015 * H], [1, 0.024 * H, 0.022 * H, 0, null, r >= 2 ? { n: 8, a: 0.1 } : null], [2, 0.026 * H, 0.022 * H, 0, null, r >= 2 ? { n: 8, a: 0.1 } : null], [3, 0.014 * H, 0.014 * H], [4, 0.004 * H, 0.004 * H]], { seg: sg, ref: UP, startCap: true, endCap: 'pole', cav: () => 0.15 });
+      rod(g, F, pts[0], add(pts[0], [-s * 0.055 * H, -0.008 * H, -0.02 * H]), 0.013 * H, 0.007 * H, sg, { start: true });
       break;
     }
     case 'dragon': {
@@ -831,11 +888,20 @@ export function placeItem(g, F, S, R, type, side, o = {}) {
       break;
     }
     case 'flower': {
+      // a tall flower growing up the crag beside the leg (Noon's sunflower, Sunset's thistle): a stalk as thick as marble needs,
+      // broad leaves lying against it, the head turned to the front
       const p = at || [s * 0.16 * H, 0.05 * H];
-      const h = (o.h || 0.3) * H;
-      rod(g, F, [p[0], 0, p[1]], [p[0], h, p[1]], 0.008 * H, 0.006 * H, 5);
-      lathe(g, F, [p[0], h, p[1]], norm([s * 0.2, 1, 0.4]), [[0, 0], [0.02 * H, 0.015 * H], [0.045 * H, 0.04 * H], [0.03 * H, 0.045 * H], [0, 0.03 * H]], sg + 2, { cav: () => 0.2 });
-      if (r >= 2) for (const d of [-1, 1]) blob(g, F, [p[0] + d * 0.03 * H, h * 0.45, p[1] + 0.01 * H], [0.03 * H, 0.004 * H, 0.015 * H], { seg: 6, rings: 3 });
+      const h = (o.h || 0.3) * H, d = norm([s * 0.35, 0.45, 0.85]), top = [p[0] + s * 0.012 * H, h, p[1] + 0.01 * H];
+      tube(g, F, [[p[0], 0, p[1] - 0.012 * H], [p[0] - s * 0.008 * H, h * 0.5, p[1] - 0.008 * H], top], [[0, 0.02 * H, 0.018 * H, 0, null, { n: 5, a: 0.15 }], [1, 0.013 * H, 0.012 * H], [2, 0.011 * H, 0.01 * H]], { seg: sg, ref: [0, 0, 1], endCap: true, capRings: 1, cav: () => 0.2 });
+      if (r >= 2) {
+        const rnd = prng(29 + Math.round(h * 100));
+        flowerHead(g, F, madd(top, d, 0.008 * H), d, (o.r || 0.034) * H, R, rnd);
+        for (let i = 0; i < 4; i++) {
+          const a = (i % 2 ? 1 : -1) * (0.9 + 0.5 * rnd()), y = h * (0.16 + 0.19 * i);
+          const c0 = [p[0], y, p[1]], out = norm([Math.sin(a), 0.55, Math.cos(a)]);
+          tube(g, F, [c0, madd(c0, out, 0.035 * H), madd(madd(c0, out, 0.06 * H), [0, -1, 0], 0.016 * H)], [[0, 0.006 * H, 0.005 * H], [1, 0.02 * H, 0.0045 * H], [2, 0.003 * H, 0.003 * H]], { seg: 5, ref: norm(cross(cross(out, UP), out)), startCap: true, endCap: 'pole', capRings: 1, cav: () => 0.25 });
+        }
+      } else blob(g, F, top, [0.03 * H, 0.012 * H, 0.03 * H], { seg: 5, rings: 3 });
       break;
     }
     case 'medusa': {
@@ -930,9 +996,53 @@ export function placeItem(g, F, S, R, type, side, o = {}) {
       }
       break;
     }
-    case 'cloud': {
-      const rnd = prng(71);
-      for (let i = 0; i < (r >= 2 ? 5 : 2); i++) blob(g, F, [(rnd() - 0.5) * 0.18 * H, (0.06 + i * 0.07) * H, -0.08 * H - rnd() * 0.03 * H], [0.08 * H, 0.06 * H, 0.06 * H], { seg: sg, rings: 4, cav: 0.25 });
+    case 'cloud':
+    case 'crag':
+    case 'trunk': {
+      // what holds the marble up behind the legs: a crag of broken stone (`cloud`: of billows; `trunk`: a gnarled tree trunk
+      // with two cut boughs) grown together with the calf, wider at the foot, tufts of leaves on the stone
+      const tree = type === 'trunk';
+      const x = at ? at[0] : S.legs[s].knee[0] * 0.75, z = at ? at[1] : -0.055 * H, h = (o.h || 0.34) * H, w = (o.w || (tree ? 0.05 : 0.062)) * H;
+      const rnd = prng(71 + Math.round(h * 50) + (o.seed || 0)), nU = r >= 3 ? 26 : r === 2 ? 14 : 7, nV = r >= 3 ? (tree ? 14 : 18) : r === 2 ? 8 : 4;
+      const lumps = Array.from({ length: tree ? 15 : 30 }, () => (tree
+        ? { a: rnd() * TAU, y: rnd(), r: 0.22 + 0.24 * rnd(), h: 0.2 + 0.3 * rnd(), k: 0.2 + 0.2 * rnd() }
+        : { a: rnd() * TAU, y: rnd(), r: 0.32 + 0.4 * rnd(), h: 0.07 + 0.08 * rnd(), k: 0.35 + 0.5 * rnd() }));
+      const rows = [], cav = [];
+      for (let i = 0; i <= nV; i++) {
+        const t = tree ? Math.min(1, i / (nV - 1)) : i / nV, y = h * t - (tree && i === nV ? 0.006 * H : 0), row = [], cr = [], shut = tree ? (i === nV ? 0 : 1) : Math.sqrt(Math.max(0, 1 - smooth(0.86, 1, t) ** 2));
+        for (let j = 0; j < nU; j++) {
+          const a = (j / nU) * TAU;
+          let q = 0.7;
+          for (const l of lumps) {
+            const da = wrapA(a - l.a) / l.r, dy = (t - l.y) / l.h, d2 = da * da + dy * dy;
+            // a billow is round, a broken stone has a flat face and an edge
+            if (d2 < 1) q = Math.max(q, 0.7 + l.k * (type === 'crag' ? Math.min(1, 2.2 * (1 - Math.sqrt(d2))) : Math.sqrt(1 - d2)));
+          }
+          const rr = w * q * (tree ? mix(1.05, 0.82, t) + 0.55 * (1 - smooth(0, 0.16, t)) : mix(1.25, 0.72, smooth(0, 0.8, t))) * shut;
+          row.push([x + rr * Math.sin(a), y, z + rr * 0.85 * Math.cos(a)]);
+          cr.push(clamp((1.02 - q) * 1.4, 0, 0.6));
+        }
+        rows.push(row);
+        cav.push(cr);
+      }
+      grid(g, F, rows, { closed: true, flip: false, cav });
+      if (tree && r >= 2) for (const [y, a, l] of [[0.62, s * 1.0, 0.05], [0.84, -s * 0.9, 0.035]]) {
+        // a bough cut off short: a stub with a flat end
+        const c0 = [x + w * 0.5 * Math.sin(a), h * y, z + w * 0.45 * Math.cos(a)], d = norm([Math.sin(a), 0.75, Math.cos(a)]);
+        lathe(g, F, c0, d, [[w * 0.42, 0], [w * 0.3, l * 0.5 * H], [w * 0.32, l * H, true], [0, l * H - 0.003 * H]], sg, { cav: (u) => (u > l * 0.9 * H ? 0.3 : 0.1) });
+      }
+      // flower heads carved against it (`blooms`: how many, `br` their size)
+      if (r >= 2) for (let i = 0; i < (o.blooms || 0); i++) {
+        const a = (o.blooms > 1 ? -0.5 + i / (o.blooms - 1) : 0) * 1.3 + 0.25 * s, y = h * (0.9 - (0.5 * ((i * 2) % 3)) / 2), d = norm([Math.sin(a), 0.3, Math.cos(a)]);
+        const c0 = [x + w * 0.78 * Math.sin(a), y, z + w * 0.7 * Math.cos(a)];
+        flowerHead(g, F, c0, d, (o.br || 0.034) * H, R, rnd);
+        if (r >= 3) for (let j = 0; j < 7; j++) { const q = (j / 7) * TAU, X = norm(cross(UP, d)), Y = norm(cross(d, X)); leaf(g, F, madd(c0, d, -0.004 * H), norm(add(mul(X, Math.cos(q)), mul(Y, Math.sin(q)))), d, (o.br || 0.034) * 1.35 * H, 0.016 * H); }
+      }
+      if (r >= 2 && !tree) for (let i = 0; i < (r >= 3 ? 9 : 5); i++) {
+        const a = -2.2 + (4.4 * i) / (r >= 3 ? 8 : 4) + 0.3 * rnd(), y = h * (0.12 + 0.75 * rnd()), c0 = [x + w * 0.85 * Math.sin(a), y, z + w * 0.72 * Math.cos(a)];
+        const out = norm([Math.sin(a), 0.7, Math.cos(a)]);
+        tube(g, F, [c0, madd(c0, out, 0.026 * H), madd(madd(c0, out, 0.046 * H), [0, -1, 0], 0.012 * H)], [[0, 0.007 * H, 0.006 * H], [1, 0.016 * H, 0.004 * H, 0, null, { n: 3, a: 0.25 }], [2, 0.003 * H, 0.003 * H]], { seg: 6, ref: norm(cross(cross(out, UP), out)), startCap: true, endCap: 'pole', capRings: 1, cav: () => 0.3 });
+      }
       break;
     }
     case 'rock': {

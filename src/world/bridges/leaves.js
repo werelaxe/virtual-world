@@ -4,7 +4,7 @@
  *
  * - **Leaves.** One mesh per leaf (leaf.js, built once in a worker at start: 14 leaves, about 22 thousand
  *   triangles in all), under a group at the pivot point that is turned about the axis across the bridge by
- *   `opening(name) * LEAF_ANGLE`. Down, a leaf is drawn with the bridge stone material and lit like the fixed deck
+ *   `opening(name) * raisedAngle(name)`. Down, a leaf is drawn with the bridge stone material and lit like the fixed deck
  *   beside it; raised, with the leaf material (leafShader.js: its own lamps and the floodlight from below). A leaf
  *   is drawn while its tile is shown at near or mid level, and, raised, out to `bridges.leafDistance` over the far
  *   level, whose painted deck is cut open under it. One draw call per leaf in view.
@@ -34,7 +34,7 @@ import { buildItemGrid } from '../geom/grid.js';
 import { tileNum } from '../query.js';
 import { closestOnPolyline } from '../../core/geo.js';
 import { extendMaterial } from '../../core/shader.js';
-import { DRAW_SPANS, drawOpening, drawClosed, LEAF_ANGLE } from './schedule.js';
+import { DRAW_SPANS, drawOpening, drawClosed } from './schedule.js';
 import { DRAW_DECKS, drawLeaves, leafRest, leafDepth, leafPlan, leafHeightAt, PIT_DEPTH } from './draw.js';
 import { barrierLines } from './leaf.js';
 import { drawUniforms, leafCarryExt, gapCutExt, createLeafMaterial, MAX_CARRIED, MAX_GAPS } from './leafShader.js';
@@ -561,7 +561,7 @@ export class DrawBridges {
       const forced = this.debugOpening !== null && this.debugOpening >= 0;
       const o = forced ? Math.min(1, this.debugOpening) : drawOpening(b.name, env.time, env.dayOfYear);
       const closed = forced ? true : drawClosed(b.name, env.time, env.dayOfYear);
-      const angle = LEAF_ANGLE * o;
+      const angle = b.span.angle * o;
       b.dist = Math.hypot(cam.x - b.cx, cam.z - b.cz);
       const near = b.dist < NEAR_RANGE;
       if (near) nearAny = true;

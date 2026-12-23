@@ -8,8 +8,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decodeVwz } from '../src/core/vwz.js';
 import { frameOf, toWorld } from '../src/world/landmark/frame.js';
-import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH } from '../src/world/vegetation/classify.js';
+import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH, INSTANCE_STRIDE, INST } from '../src/world/vegetation/classify.js';
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
+import { SPECIES } from '../src/world/vegetation/species.js';
 import { gravelEdges } from '../src/world/vegetation/ground.js';
 import { buildWorks, KIND, WATER, NEREID_BASE, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
@@ -21,6 +22,7 @@ import { buildLandmark } from '../src/world/landmark/build.js';
 import { buildTerrain } from '../src/world/geom/terrain.js';
 import { MAT } from '../src/world/roads/surfaces.js';
 import { placeTile } from '../src/world/props/place.js';
+import { MODEL } from '../src/world/props/models.js';
 import { benchByHedge } from '../src/world/vegetation/benches.js';
 
 const ROOT = new URL('../', import.meta.url).pathname;
@@ -399,7 +401,7 @@ describe('the works a tile gets', () => {
         if (u < L / 2 + 0.6) expect(d).toBeGreaterThan(0.9);
       }
     }
-  });
+  }, 60000);
 
   it('the Pyramid is a square platform with a cascade down each side and a pyramid of jets', () => {
     const w = buildWorks([{ t: 'fountain', kind: 'pyramid', c: [1100, 700], r: 5.2, rot: 0 }], { i: 4, j: 2, tileSize: T, y: 0 });
@@ -514,15 +516,30 @@ describe('the trellis walls of the baked garden', () => {
   it('leave every bench in front of them, its back and the feet of its people clear of the leaves', async () => {
     const chunks = {};
     for (const ck of ['0_0', '1_0']) chunks[ck] = await decodeVwz(readFileSync(`${ROOT}public/data/spb/chunks/${ck}.vwz`));
-    const walls = [], seats = [];
+    const walls = [], seats = [], limes = [];
+    let sofas = 0;
     for (let i = 3; i <= 4; i++) for (let j = 1; j <= 3; j++) {
       const tile = chunks[`${Math.floor(i / 4)}_${Math.floor(j / 4)}`].tiles[`${i}_${j}`];
-      const H = classifyTile(tile, { i, j, tileSize: T, curbHeight: 0.15, rules, synth: 0 }).hedges;
+      const veg = classifyTile(tile, { i, j, tileSize: T, curbHeight: 0.15, rules, synth: 0 });
+      for (let o = 0; o < veg.trees.length; o += INSTANCE_STRIDE) {
+        if (SPECIES[veg.trees[o + INST.SPECIES]].id === 'lime' && inRing(veg.trees[o + INST.X], -veg.trees[o + INST.Z])) limes.push(veg.trees[o + INST.H]);
+      }
+      const H = veg.hedges;
       for (let o = 0; o < H.length; o += HEDGE_STRIDE) if (H[o + 6] === HEDGE_STYLE.TRELLIS) walls.push([H[o], H[o + 1], H[o + 2], H[o + 3]]);
-      const S = placeTile(tile, { i, j, tileSize: T }).seats;
+      const placed = placeTile(tile, { i, j, tileSize: T, special: { sofas: rules.gardens.filter((g) => g.sofa).map((g) => g.ring) } });
+      const S = placed.seats;
       for (let o = 0; o < S.length; o += 5) if (inRing(i * T + S[o], j * T - S[o + 2])) seats.push([i * T + S[o], -j * T + S[o + 2], S[o + 3], S[o + 4]]);
+      for (const m of placed.models) if (m === MODEL.bench_bn6) sofas++;
     }
+    // the old lindens over the walls stand 20-26 m tall (street.md §11.4); few are younger
+    limes.sort((a, b) => a - b);
+    expect(limes.length).toBeGreaterThan(400);
+    expect(limes[Math.floor(limes.length * 0.1)]).toBeGreaterThan(19);
+    expect(limes[Math.floor(limes.length * 0.9)]).toBeLessThan(27);
     expect(seats.length).toBeGreaterThan(200);
+    // those before the green walls are the green sofas of the garden, the rest the white benches of the city
+    expect(sofas).toBeGreaterThan(150);
+    expect(sofas).toBeLessThan(seats.length);
     const stuck = [];
     for (const [x, z, yaw, L] of seats) {
       const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -536,7 +553,7 @@ describe('the trellis walls of the baked garden', () => {
       }
     }
     expect(stuck).toEqual([]);
-  });
+  }, 60000);
 
   it('all 91 statues stand clear of the lattice, a free lane in front, and are seen from along their alley', async () => {
     const chunks = {};

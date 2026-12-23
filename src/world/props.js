@@ -42,6 +42,7 @@ import { createAtlas, cellUv, drawName, drawRoutes } from './props/atlas.js';
 import { MODEL, MODELS } from './props/models.js';
 import { STRIDE, I, TEXT_BASE, HEAD_STRIDE, HEAD, SEAT_STRIDE } from './props/kinds.js';
 import { cityGround } from './roads/cityGround.js';
+import { cityGardens } from './vegetation/gardens.js';
 import { buildItemGrid } from './geom/grid.js';
 import { layoutBins, CONTAINER_COLOURS } from '../sim/animals/bins.js';
 import { tintOf } from './props/place.js';
@@ -114,7 +115,7 @@ export default {
     const ground = cityGround(ctx.city.id).ground;
     await ctx.workers.broadcast('props.setup', {
       tileSize: T,
-      special: ground ? { parade: ground.parade || [], plazas: ground.plazas || [] } : null,
+      special: ground ? { parade: ground.parade || [], plazas: ground.plazas || [], sofas: cityGardens(ctx.city.id).gardens.filter((g) => g.sofa).map((g) => g.ring) } : null,
       zones,
       style: ctx.city.style || {},
       density: settings.get('props.density'),

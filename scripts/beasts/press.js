@@ -13,7 +13,7 @@ import { humanFace } from './human.js';
 const faces = { ...lions, ...guardian, humanFace };
 
 /** The features of a face that a recipe may set directly. */
-const FEATURES = ['size', 'long', 'wide', 'deep', 'brow', 'pads', 'eye', 'nose', 'cheek', 'chin', 'sad', 'smile', 'gaze', 'eyeX', 'eyeY', 'iris', 'jowl', 'fang', 'ear'];
+const FEATURES = ['size', 'long', 'wide', 'deep', 'brow', 'pads', 'eye', 'nose', 'cheek', 'chin', 'sad', 'smile', 'gaze', 'eyeX', 'eyeY', 'iris', 'jowl', 'fang', 'ear', 'plane', 'soft', 'grind', 'teeth'];
 
 /**
  * @param {import('./clay.js').Clay} C

@@ -39,7 +39,7 @@ import {
   Sphere,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
-import { CODE, CREW, PERSON_FROM } from './kit.js';
+import { CODE, CREW, FACE_U, FACE_V, PERSON_FROM } from './kit.js';
 
 /** Bits of an instance look (`w`): lights on, lamps of the saloon, festoon bulbs, blankets given out. */
 export const BITS = Object.freeze({ NAV: 1, SALOON: 2, BULBS: 4, COLD: 8 });
@@ -120,6 +120,8 @@ vColor = vec4(color.rgb * color.rgb, 1.0);
   vBData = bd; vBCode = aux.x; vBUv = buv; vBLocal = position;
   // y: inside a lit saloon
   vBWho = vec2(vbHash(aux.y + 3.0, seed), (buv.x > 0.995 && buv.y > 0.995 && (aux.x < 0.5 || aux.x > 11.5) && !(${is(CODE.BLANKET)})) ? 1.0 : 0.0);
+  // a face: the number of the hair colour, for the brows
+  if (aux.x > ${CODE.FACE - 0.5}) vBWho = vec2(vbHash(aux.y, seed + 37.0), aux.x > ${CODE.FACE_LIT - 0.5} ? 1.0 : 0.0);
   // the cloth from below: daylight comes through it
   if (${is(CODE.CLOTH)}) vBWho.y = clamp(-normal.y, 0.0, 1.0);
   if (${is(CODE.HULL)} || ${is(CODE.NAME)}) vColor.rgb = vbUnpack(bd.x);
@@ -156,6 +158,65 @@ float vbBit(float bits, float b) { return mod(floor(bits / b), 2.0); }
 float vbHashF(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
 
+/**
+ * The painted face of a passenger, as the walkers of the street have it (people/render.js, FIGURE_FRAG_DETAIL): eyes,
+ * brows, lips and nostrils close, soft shadows in their places farther away. `vBUv` is the point of the face.
+ */
+const FACE = /* glsl */ `
+void vbFace(inout vec3 col, float dist, vec2 fw) {
+  if (vBUv.y < 0.12 || dist > 50.0) return;
+  float x = (vBUv.x - 0.5) / ${FACE_U.toFixed(1)};
+  float dy = (vBUv.y - 0.5) / ${FACE_V.toFixed(1)};
+  float ax = abs(x);
+  float px = length(fw / vec2(${FACE_U.toFixed(1)}, ${FACE_V.toFixed(1)}));
+  float nearK = 1.0 - smoothstep(9.0, 16.0, dist);
+  float midK = 1.0 - smoothstep(30.0, 50.0, dist);
+  const vec3 H[${HAIRS.length}] = vec3[${HAIRS.length}](${HAIRS.map(v3).join(', ')});
+  vec3 hair = H[int(clamp(vBWho.x, 0.0, 0.999) * ${HAIRS.length - 0.01})];
+  vec3 skin = col;
+  // living skin: warmer cheeks, nose, lips and ears
+  vec2 ck = vec2((ax - 0.04) / 0.022, (dy + 0.024) / 0.02);
+  vec2 nk = vec2(x / 0.011, (dy + 0.014) / 0.02);
+  float ear = smoothstep(0.066, 0.076, ax) * (1.0 - smoothstep(0.018, 0.04, abs(dy + 0.006)));
+  float warm = clamp(0.75 * exp(-dot(ck, ck)) + 0.55 * exp(-dot(nk, nk)) + 0.45 * ear, 0.0, 1.0);
+  col *= mix(vec3(1.0), vec3(1.06, 0.9, 0.86), warm * midK);
+  float farF = (1.0 - nearK) * midK;
+  if (farF > 0.0) {
+    float pw = 0.35 * px;
+    vec2 ee = vec2((ax - 0.031) / (0.0125 + pw), (dy - 0.0115) / (0.0055 + pw));
+    float eyeF = (1.0 - smoothstep(0.3, 1.0, dot(ee, ee))) * min(1.0, 0.0075 / max(pw, 0.0075));
+    vec2 bb = vec2((ax - 0.032) / (0.017 + pw), (dy - 0.029) / (0.0035 + pw));
+    float browF = (1.0 - smoothstep(0.3, 1.0, dot(bb, bb))) * min(1.0, 0.005 / max(pw, 0.005));
+    vec2 mm = vec2(x / (0.016 + pw), (dy + 0.052) / (0.0035 + pw));
+    float mouthF = (1.0 - smoothstep(0.3, 1.0, dot(mm, mm))) * min(1.0, 0.005 / max(pw, 0.005));
+    col *= 1.0 - farF * (0.62 * eyeF + 0.32 * mouthF);
+    col = mix(col, hair * 0.4, farF * 0.6 * browF);
+  }
+  if (nearK > 0.0) {
+    vec2 e = vec2((ax - 0.031) / 0.0105, (dy - 0.0115) / 0.005);
+    float eye = 1.0 - smoothstep(0.7, 1.0, dot(e, e));
+    vec2 ir = vec2((ax - 0.0305) / 0.0053, (dy - 0.011) / 0.0055);
+    float iris = 1.0 - smoothstep(0.5, 1.0, dot(ir, ir));
+    vec3 eyeCol = mix(vec3(0.42, 0.4, 0.38) * (0.4 + dot(skin, vec3(0.3, 0.5, 0.2))), vec3(0.025, 0.018, 0.014), iris);
+    float lid = (1.0 - smoothstep(0.0011, 0.0021 + px, abs(dy - 0.0115 - 0.0046 * (1.0 - min(e.x * e.x, 1.0))))) * (1.0 - smoothstep(0.9, 1.15, abs(e.x)));
+    vec2 fo = vec2((ax - 0.031) / 0.014, (dy - 0.0185) / 0.004);
+    float fold = 1.0 - smoothstep(0.3, 1.0, dot(fo, fo));
+    col = mix(col, eyeCol, eye * nearK);
+    col *= 1.0 - (0.55 * lid + 0.12 * fold) * nearK;
+    float bx = (ax - 0.032) / 0.018;
+    float by = dy - 0.0305 - 0.0045 * (1.0 - bx * bx);
+    float brow = (1.0 - smoothstep(0.7, 1.0, abs(bx))) * (1.0 - smoothstep(0.0013 + 0.0007 * (1.0 - bx), 0.0032 + px, abs(by)));
+    col = mix(col, hair * 0.5, brow * 0.85 * nearK);
+    vec2 lp = vec2(x / 0.019, (dy + 0.0525) / 0.0062);
+    float lip = 1.0 - smoothstep(0.55, 1.0, dot(lp, lp));
+    col *= mix(vec3(1.0), dy > -0.052 ? vec3(0.78, 0.55, 0.52) : vec3(0.88, 0.66, 0.62), lip * nearK);
+    col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.0005, 0.0013 + px, abs(dy + 0.052))) * (1.0 - smoothstep(0.014, 0.018, ax));
+    vec2 ns = vec2((ax - 0.0075) / 0.0035, (dy + 0.0285) / 0.0022);
+    col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.4, 1.0, dot(ns, ns)));
+  }
+}
+`;
+
 const SURFACE = /* glsl */ `
 float vbRough = 0.6;
 float vbMetal = 0.0;
@@ -168,6 +229,7 @@ vec3 vbEmit = vec3(0.0);
   float bulbs = vbBit(bits, 4.0);
   float night = uNight;
   float dusk = smoothstep(0.12, 0.5, night);
+  vec2 faceFw = fwidth(vBUv);
   if (code < 0.5) {
     vbRough = 0.55;
   } else if (code < 1.5) {
@@ -245,6 +307,11 @@ vec3 vbEmit = vec3(0.0);
     diffuseColor.rgb *= mix(0.93, (0.72 + 0.28 * edge) * (0.88 + 0.22 * tone), seen);
   } else if (code < 24.5) {
     vbRough = code < 20.5 ? 0.6 : 0.86;
+  } else if (code > ${CODE.FACE - 0.5}) {
+    vbRough = 0.6;
+    vec3 face = diffuseColor.rgb;
+    vbFace(face, length(vViewPosition), faceFw);
+    diffuseColor.rgb = face;
   } else {
     // blankets: red tartan or plain fleece
     vbRough = 0.95;
@@ -383,7 +450,7 @@ export class BoatBatch {
       id: 'boats',
       uniforms: shared,
       vertexHeader: VERTEX_HEADER,
-      fragmentHeader: FRAGMENT_HEADER,
+      fragmentHeader: FRAGMENT_HEADER + FACE,
       vertex: { begin_vertex: { replace: BEGIN_VERTEX }, color_vertex: { replace: COLOR_VERTEX } },
       fragment: {
         color_fragment: SURFACE,
@@ -506,7 +573,10 @@ export class BoatBatch {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vC = color;
           float d = max(1.0, -mv.z);
-          gl_PointSize = clamp(uScale * color.a * 2.4 / d, 1.5, 22.0);
+          float s = uScale * color.a * 2.4 / d;
+          gl_PointSize = clamp(s, 1.6, 22.0);
+          // smaller than a pixel: dimmer instead (a string of lamps far off is a faint thread, not a bar of light)
+          vC.rgb *= pow(clamp(s / 1.6, 0.001, 1.0), 1.3);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -643,7 +713,8 @@ export class BoatBatch {
       C[c] = kind === 1 ? 0.1 : 1.0;
       C[c + 1] = kind === 0 ? 0.08 : kind === 1 ? 1.0 : kind === 2 ? 0.95 : 0.7;
       C[c + 2] = kind === 0 ? 0.05 : kind === 1 ? 0.35 : kind === 2 ? 0.85 : 0.35;
-      C[c + 3] = (kind === 3 ? 0.9 : kind === 2 ? 1.5 : 1.6) * bright;
+      // the size of the halo: that of a bulb is no wider than the space to the next one
+      C[c + 3] = (kind === 3 ? 0.3 : kind === 2 ? 1.0 : 1.1) * bright;
       this.glowCount++;
     }
   }

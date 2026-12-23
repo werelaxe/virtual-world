@@ -1785,22 +1785,23 @@ function hats(b, lod, G) {
       ],
     });
     // the scarf's two hanging ends in front, lying on the chest: knitted bands with rounded edges, the longer
-    // one over the shorter, a little wider at the fringed end
+    // one over the shorter, a little wider at the fringed end; they come out from under the ring at the neck
+    // (begun lower they hung on a padded chest like a board)
     const end = (x0, len, w, th, lift) => {
       const rings = [];
-      const nr = lod === 0 ? 5 : 3;
+      const nr = lod === 0 ? 6 : 3;
       for (let k = 0; k < nr; k++) {
         const t = k / (nr - 1);
-        const y = 0.385 - len * t;
-        const x = x0 + 0.012 * t;
-        const pz = onTorso(x, y, -1, 0.004 + lift)[2];
+        const y = 0.425 - (len + 0.04) * t;
+        const x = x0 * (0.7 + 0.3 * t) + 0.012 * t;
+        const pz = onTorso(x, y, -1, 0.006 + lift)[2];
         const m = torsoMorph([x, y, pz]);
-        rings.push({ y, rx: (w / 2) * (0.85 + 0.15 * t), rz: th / 2, cx: x, cz: pz - th / 2, sq: 3, f: [0, 0, m[0][2], m[0][0]], h: [0, 0, m[1][2], m[1][0]], ao: k === 0 ? 0.8 : 1 });
+        rings.push({ y, rx: (w / 2) * (0.72 + 0.28 * t), rz: th / 2, cx: x, cz: pz - th / 2, sq: 3, f: [0, 0, m[0][2], m[0][0]], h: [0, 0, m[1][2], m[1][0]], ao: k === 0 ? 0.8 : 1 });
       }
       b.loft({ bone: BONE.TORSO, region: REGION.HAT, mask: FEAT.SCARF, segs: lod === 0 ? 6 : 4, rings, capBottom: true, capBulge: 0.2 });
     };
-    end(-0.068, 0.17, 0.07, 0.016, 0);
-    end(-0.04, 0.24, 0.075, 0.018, 0.012);
+    end(-0.062, 0.15, 0.058, 0.016, 0);
+    end(-0.03, 0.22, 0.062, 0.018, 0.012);
   }
 }
 

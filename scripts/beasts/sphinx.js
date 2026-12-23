@@ -5,6 +5,8 @@
  *   the face and ends in a queue on the back, an iron diadem with gilded buds and drops; gilded are its border, the crest
  *   of feathers and the bars of the two lappets.
  * - `pharaoh*`: the pair of Amenhotep III: the pleated nemes, the uraeus, the double crown, the stump of the beard.
+ * - `dacha*`: the small granite sphinxes: the pair in the court of the Stroganov Palace (late 18th century) and the four of
+ *   the pier of the Kushelev-Bezborodko dacha, cut after it in 1959-1960: short and stout, a big head in a cloth like a hood.
  *
  * Measured on photographs, in units of `u` (the length from the rump to the paws is 1.87 u).
  */
@@ -48,6 +50,23 @@ LEGS.liePharaoh = {
 // (from behind round the corner of the slab and up over the left thigh to the hip)
 TAIL.liePharaoh = [[0, 0.18, -0.82], [0.07, 0.08, -0.875], [0.17, 0.045, -0.885], [0.255, 0.05, -0.825], [0.29, 0.095, -0.74], [0.288, 0.175, -0.645], [0.255, 0.27, -0.565], [0.2, 0.34, -0.51], [0.165, 0.36, -0.485]];
 CROWN.liePharaoh = 1.05;
+
+// The small granite sphinxes, read off three photographs (from the front, from the front corner, from the side): 1.76 times as
+// long as high; the head with its cloth is two fifths of the height, the breast a ball under it.
+TRUNK.lieDacha = {
+  st: [
+    [0.2, -0.86, 0.05, 0.05, 0.05], [0.22, -0.8, 0.15, 0.13, 0.17], [0.24, -0.63, 0.2, 0.17, 0.2], [0.27, -0.36, 0.205, 0.19, 0.22],
+    [0.3, -0.12, 0.215, 0.21, 0.235], [0.33, 0.05, 0.235, 0.22, 0.26], [0.38, 0.17, 0.235, 0.2, 0.25], [0.47, 0.23, 0.205, 0.15, 0.17],
+    [0.57, 0.255, 0.155, 0.12, 0.13], [0.66, 0.265, 0.13, 0.105, 0.115], [0.8, 0.28, 0.12, 0.1, 0.105],
+  ],
+  head: [0.5, 0.87], pitch: 0,
+};
+LEGS.lieDacha = {
+  F: [[0.15, 0.4, 0.17], [0.2, 0.31, 0.32], [0.2, 0.12, 0.22], [0.185, 0.09, 0.56], [0.18, 0.085, 0.66]],
+  H: [[0.16, 0.26, -0.64], [0.21, 0.24, -0.52], [0.22, 0.085, -0.78], [0.225, 0.065, -0.56]],
+};
+TAIL.lieDacha = [[0, 0.2, -0.82], [0.1, 0.09, -0.885], [0.22, 0.05, -0.89], [0.3, 0.05, -0.8], [0.32, 0.05, -0.64], [0.32, 0.05, -0.5]];
+CROWN.lieDacha = 1.07;
 
 const smooth01 = (t) => Math.max(0, Math.min(1, t));
 const mixv = (a, b, t) => [0, 1, 2].map((i) => mix(a[i], b[i], t));
@@ -379,4 +398,73 @@ export function pharaohDress(C, S, H) {
     cuts.push(ribbon(C, [[0.25, 0.4, 0.06], [0.26, 0.31, 0.0], [0.26, 0.21, -0.02], [0.26, 0.12, 0.04]].map((q) => p(s * q[0], q[1], q[2])), [[0, 0.004 * u], [1, 0.008 * u], [3, 0.004 * u]], 0, { cut: true, k: 0.02 * u }, u));
   }
   for (const fn of cuts) fn();
+}
+
+/** The thigh of a small granite sphinx: an egg with a doubled edge against the flank. */
+export function dachaHaunch(C, S) {
+  const u = S.u, p = P(u);
+  for (const s of [-1, 1]) {
+    C.ell(p(s * 0.175, 0.23, -0.63), [0.115 * u, 0.185 * u, 0.215 * u], { k: 0.03 * u });
+    C.ell(p(s * 0.17, 0.1, -0.74), [0.11 * u, 0.1 * u, 0.11 * u], { k: 0.04 * u });
+    // the second line: a roll of the flank laid round the front of the thigh
+    C.chain([p(s * 0.2, 0.38, -0.5), p(s * 0.215, 0.3, -0.41), p(s * 0.22, 0.2, -0.385), p(s * 0.215, 0.1, -0.41)], [[0, 0.02 * u, 0.03 * u], [1, 0.03 * u, 0.034 * u], [3, 0.03 * u, 0.03 * u]], { k: 0.02 * u, n: 6 });
+  }
+}
+
+/**
+ * The head-cloth of the small granite sphinxes: a hood with a thick rolled edge from ear to ear over the brow; behind
+ * the ears it hangs straight down in one mass that goes over into the back; before the shoulders two short broad lappets
+ * with square ends, cut across by a few furrows, and a plain band from the one to the other. `o.lappet`: 1 = the longer ones of the Stroganov Palace. `o.stripes`: the cloth is
+ * pleated from the brow to the nape (Stroganov Palace).
+ */
+export function dachaDress(C, S, H, o = {}) {
+  const u = S.u, p = P(u);
+  // the breast: a ball between round shoulders
+  C.ell(p(0, 0.32, 0.27), [0.225 * u, 0.2 * u, 0.21 * u], { k: 0.06 * u });
+  C.ell(p(0, 0.16, 0.26), [0.2 * u, 0.2 * u, 0.2 * u], { k: 0.12 * u });
+  for (const s of [-1, 1]) C.ell(p(s * 0.17, 0.36, 0.17), [0.12 * u, 0.15 * u, 0.18 * u], { k: 0.06 * u });
+  // short round toes: the instep reaches far over them
+  for (const s of [-1, 1]) C.ell(p(s * 0.18, 0.06, 0.68), [0.086 * u, 0.075 * u, 0.12 * u], { k: 0.02 * u }).ell(p(s * 0.225, 0.05, -0.5), [0.072 * u, 0.056 * u, 0.1 * u], { k: 0.02 * u });
+  // the hood: over the skull, down the nape and out along the back
+  C.ell(p(0, 0.9, 0.25), [0.176 * u, 0.176 * u, 0.19 * u], { k: 0.03 * u });
+  C.ell(p(0, 0.94, 0.29), [0.17 * u, 0.115 * u, 0.135 * u], { k: 0.02 * u });
+  C.chain([p(0, 0.92, 0.19), p(0, 0.8, 0.165), p(0, 0.68, 0.16), p(0, 0.57, 0.12), p(0, 0.49, 0.0), p(0, 0.44, -0.14)],
+    [[0, 0.165 * u, 0.1 * u, 0.1 * u], [1, 0.18 * u, 0.09 * u, 0.09 * u], [2, 0.195 * u, 0.09 * u, 0.09 * u], [3, 0.205 * u, 0.1 * u, 0.09 * u], [4, 0.17 * u, 0.09 * u, 0.09 * u], [5, 0.1 * u, 0.07 * u, 0.07 * u]], { x: back1, k: 0.02 * u, cap: 0.3 });
+  // its sides: broad sheets behind the ears that stand out past them, down on the shoulders
+  for (const s of [-1, 1]) C.chain([p(s * 0.12, 1.0, 0.24), p(s * 0.165, 0.9, 0.22), p(s * 0.178, 0.78, 0.2), p(s * 0.18, 0.68, 0.205), p(s * 0.175, 0.59, 0.24)],
+    [[0, 0.03 * u, 0.05 * u], [1, 0.034 * u, 0.05 * u], [2, 0.042 * u, 0.046 * u], [4, 0.05 * u, 0.056 * u]], { x: back1, k: 0.02 * u, n: 4 });
+  // the thick roll of its edge: one arch from shoulder to shoulder, over the brow and outside the ears
+  const arch = [[0.2, 0.6, 0.262], [0.208, 0.69, 0.236], [0.206, 0.78, 0.232], [0.194, 0.87, 0.258], [0.166, 0.94, 0.318], [0.112, 0.98, 0.385], [0.05, 0.998, 0.42]];
+  const roll = [...arch.map((q) => p(-q[0], q[1], q[2])), p(0, 1.002, 0.428), ...arch.slice().reverse().map((q) => p(q[0], q[1], q[2]))];
+  C.chain(roll, [[0, 0.02 * u, 0.02 * u], [4, 0.026 * u, 0.026 * u], [7, 0.028 * u, 0.028 * u], [10, 0.026 * u, 0.026 * u], [14, 0.02 * u, 0.02 * u]], { k: 0.01 * u, n: 4 });
+  C.table = null;
+  const run = [];
+  // the band across the breast, then the lappets over its ends
+  const M = 12;
+  run.push(ribbon(C, Array.from({ length: M + 1 }, (_, i) => {
+    const x = mix(-0.15, 0.15, i / M);
+    return p(x, 0.505 - 0.02 * Math.cos((x / 0.15) * 1.4), 0.46);
+  }), [[0, 0.016 * u, 0.009 * u], [M, 0.016 * u, 0.009 * u]], 0.001 * u, { n: 2 }, u));
+  for (const s of [-1, 1]) {
+    run.push(ribbon(C, [[0.17, 0.635, 0.3], [0.174, 0.58, 0.35], [0.168, 0.53, 0.4], [0.162, 0.475, 0.44], [0.16, 0.43 - 0.07 * (o.lappet || 0), 0.458 + 0.01 * (o.lappet || 0)]].map((q) => p(s * q[0], q[1], q[2])),
+      [[0, 0.06 * u, 0.016 * u], [2, 0.066 * u, 0.016 * u], [4, 0.07 * u, 0.016 * u]], 0.004 * u, { n: 1, smoothPts: false, cap: 0.06, k: 0.003 * u, bars: 5 + 2 * (o.lappet || 0), barDeep: 0.006 * u }, u));
+  }
+  for (const fn of run) fn();
+  if (o.stripes) {
+    // the pleats of the cloth: from the edge back over the crown, and down behind the ears
+    C.table = null;
+    const lines = [];
+    for (let i = -7; i <= 7; i++) {
+      const a = (i / 7) * 80 * DEG;
+      lines.push([0.56, 0.3, -0.05, -0.45, -0.85].map((q) => {
+        const w = Math.sqrt(Math.max(0, 1 - q * q));
+        return C.onto(p(Math.sin(a) * 0.172 * w, 0.9 + Math.cos(a) * 0.172 * w, 0.275 + q * 0.2), u).p;
+      }));
+    }
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+      const y = 0.83 - i * 0.045;
+      lines.push([0.29, 0.24, 0.17, 0.1].map((z) => C.onto(p(s * 0.24, y - (0.29 - z) * 0.2, z), u).p));
+    }
+    for (const l of lines) C.crease(l, [0.018 * u, 0.0055 * u, 0.018 * u], -0.0045 * u);
+  }
 }

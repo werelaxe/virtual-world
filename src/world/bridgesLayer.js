@@ -19,7 +19,7 @@
  * ctx.events.on('bridges:anchors', () => {...});   // the set of anchors changed
  * b.opening(112);                // 0..1 how far the draw span is up now (life.md 10.4 timetable)
  * b.closed('Дворцовый мост');     // true from 5 min before the leaves start to rise until they are down again
- * b.leafAngle;                   // radians of a fully raised leaf
+ * b.leafAngle;                   // radians of a fully raised leaf, about (each bridge its own: schedule.js `raisedAngle`)
  * b.draw;                        // the leaves at run time (bridges/leaves.js), or null
  * ctx.events.on('bridges:draw', ({ name, phase }) => {...});   // warning | rising | open | lowering | down
  * ```
@@ -105,7 +105,7 @@ class BridgesApi {
   constructor(events, env) {
     this._events = events;
     this._env = env;
-    /** Raised angle of the leaves when fully open, radians. */
+    /** Raised angle of the leaves when fully open, radians (`raisedAngle(name)` of schedule.js for one bridge). */
     this.leafAngle = LEAF_ANGLE;
     /** @type {Map<number, Object>} */
     this._info = new Map();

@@ -1,0 +1,32 @@
+{
+  "name": "stroganov-sphinx",
+  "title": "Сфинкс во дворе Строгановского дворца",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs stroganov-sphinx)",
+  "height": 0.86,
+  "floor": 0.45,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.2045,
+        0.4171,
+        0.0561,
+        0.2045,
+        0.8262,
+        0.5134
+      ],
+      "tris": {
+        "near": 17000,
+        "lite": 6500,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 44000,
+    "lite": 17000,
+    "mid": 1000,
+    "far": 300
+  }
+}

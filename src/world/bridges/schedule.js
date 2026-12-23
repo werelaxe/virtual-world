@@ -3,7 +3,7 @@
  * A pure module (no three.js, no DOM): importable anywhere, workers and tests included.
  *
  * ```js
- * drawOpening('Дворцовый мост', 1.5, 200);   // -> 0..1: how far the leaves are up (1 = about 70°)
+ * drawOpening('Дворцовый мост', 1.5, 200);   // -> 0..1: how far the leaves are up (1 = about 70°, `raisedAngle`)
  * drawClosed('Дворцовый мост', 1.1, 200);    // -> true: barriers down, nobody may enter the draw span
  * DRAW_SPANS;                                // where the lifting part of each deck is, world metres
  * drawSpan('Дворцовый мост');                // the entry of one bridge, or null
@@ -24,6 +24,17 @@ export const DRAW_TIMES = Object.freeze({
   'Тучков мост': [[2, 2 + 55 / 60], [3 + 35 / 60, 4 + 55 / 60]],
 });
 
+/** Raised angle of the leaves where the sources give none, radians: about 70° (life.md 10.4 [E−], 65-75° [K]). */
+export const LEAF_ANGLE = (70 * Math.PI) / 180;
+/** Sourced raised angles, degrees: Trinity opens to 72° [S:WP-TR], Liteyny to 67° [S:B] (landmarks.md 4.2). */
+const RAISED = Object.freeze({ 'Троицкий мост': 72, 'Литейный мост': 67 });
+
+/** How far the leaves of a bridge stand up when fully open, radians. @param {string|null|undefined} [name] */
+export function raisedAngle(name) {
+  const deg = name ? RAISED[name] : 0;
+  return deg ? (deg * Math.PI) / 180 : LEAF_ANGLE;
+}
+
 /**
  * The lifting part of every deck of the timetable that lies inside the city rectangle, world metres (x east,
  * z south; the height is the deck's: `ctx.world.ground`).
@@ -32,6 +43,7 @@ export const DRAW_TIMES = Object.freeze({
  * runs along one carriageway), `hw` its half-width (the deck with its footways, railing to railing).
  * - `leaves: 2`: both ends are pivots; the two leaves part in the middle of the axis and turn up about their ends.
  * - `leaves: 1`: `(x0, z0)` is the pivot, `(x1, z1)` the free end, which rises.
+ * `angle`: how far a leaf stands up when fully open, radians (`raisedAngle`).
  * `y0`, `y1`: deck surface at the two ends when down. `piers`: thickness along the axis of the pier that stands
  * behind each end (the bridge builder puts the piers of the draw span there).
  *
@@ -54,7 +66,7 @@ export const DRAW_SPANS = Object.freeze(
     { name: 'мост Александра Невского', x0: 4430.33, z0: 1491.66, x1: 4477.1, z1: 1472.61, hw: 17.93, leaves: 2, y0: 5.45, y1: 5.45, piers: [6.5, 5.8] },
     { name: 'Биржевой мост', x0: -693, z0: -780.68, x1: -689.64, z1: -833.48, hw: 13.56, leaves: 2, y0: 3.94, y1: 4, piers: [9.1, 9.2] },
     { name: 'Тучков мост', x0: -1672.88, z0: -1125.95, x1: -1702.37, z1: -1082.51, hw: 18.08, leaves: 2, y0: 3.65, y1: 3.55, piers: [8, 7.5] },
-  ].map((s) => Object.freeze({ ...s, piers: Object.freeze(s.piers) })),
+  ].map((s) => Object.freeze({ ...s, angle: raisedAngle(s.name), piers: Object.freeze(s.piers) })),
 );
 
 const SPAN_BY_NAME = new Map(DRAW_SPANS.map((s) => [s.name, s]));
@@ -63,7 +75,7 @@ const SPAN_BY_NAME = new Map(DRAW_SPANS.map((s) => [s.name, s]));
  * The lifting part of a bridge.
  * @param {string|null|undefined} name `BridgePiece.n`
  * @returns {{name: string, x0: number, z0: number, x1: number, z1: number, hw: number, leaves: number, y0: number,
- *   y1: number, piers: number[]}|null}
+ *   y1: number, angle: number, piers: number[]}|null}
  */
 export function drawSpan(name) {
   return (name && SPAN_BY_NAME.get(name)) || null;
@@ -72,8 +84,6 @@ export function drawSpan(name) {
 /** Hours before the leaves start to rise when the barriers come down (5 min, life.md 10.4). */
 export const CLOSE_AHEAD = 5 / 60;
 
-/** Raised angle of the leaves, radians (about 70°, life.md 10.4 [E−]). */
-export const LEAF_ANGLE = (70 * Math.PI) / 180;
 /** Hours the leaves take to rise or come down (about 4 min). */
 export const LEAF_TIME = 4 / 60;
 /** Navigation season: 10 April (day 100) to 30 November (day 334). */

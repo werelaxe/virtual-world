@@ -752,8 +752,10 @@ export class TransitSim {
       if (d < 1 && v.v < 0.3) v.state = STATE.END;
     }
     // lights, junction, pedestrians
-    if (!tram) this._junction(v, lim);
-    else this._tramRules(v, lim);
+    if (!tram) {
+      this._junction(v, lim);
+      this._lightsAhead(v, lim);
+    } else this._tramRules(v, lim);
     // the vehicle ahead
     if (cur.leader(v.occ, v.id, 120, _lead)) {
       // (room to pull out where the one ahead stands for a while)
@@ -946,6 +948,38 @@ export class TransitSim {
     else if (dStop < Math.max(1.5, v.v * 0.3)) v.commitDe = de;
   }
 
+  /**
+   * Red lights further along the run than the edge the bus is on. A quarter of the lights of the city stand at
+   * the end of a piece a few metres long: a driver who looked only at his own edge would be over the line before
+   * he saw it. The front stops at that line; where the vehicle would then stand across a crossing or a junction,
+   * it stops at the line before.
+   */
+  _lightsAhead(v, lim) {
+    const sig = this.signals;
+    if (!sig) return;
+    const g = v.cur.graph;
+    const run = v.route.runs[v.run];
+    const nose = v.runS + v.def.frontRef;
+    const reach = (v.v * v.v) / (2 * 1.6) + 15;
+    const k = v.idx; // (while the vehicle turns into the next edge, still the one it comes from)
+    let back = v.cur.onConn ? -1 : run.cum[k] + g.stopS(run.des[k]) - nose - 0.5;
+    for (let i = k + 1; i < run.des.length && i <= k + 4; i++) {
+      const de = run.des[i];
+      if (run.cum[i] - nose > reach) return;
+      const line = run.cum[i] + g.stopS(de) - nose - 0.5;
+      if (line > reach) return;
+      if (sig.controls(de) && line > -0.3) {
+        const st = sig.vehicle(de);
+        if (st === LIGHT.RED || st === LIGHT.RED_AMBER || (st === LIGHT.AMBER && (v.v * v.v) / (2 * 1.6) < line)) {
+          const over = line - v.info.length < run.cum[i] - nose && this.occStreets.boxNode(g.startNode(de));
+          lim(0, over && back > -0.3 ? back : line, WHY.LIGHT);
+          return;
+        }
+      }
+      back = line;
+    }
+  }
+
   /** A tram: the street lights where the track runs in the roadway, the junctions of the track. */
   _tramRules(v, lim) {
     const cur = v.cur;
@@ -959,15 +993,21 @@ export class TransitSim {
         else if (d < 2) v.commitDe = cur.de;
       }
     }
-    // the street light ahead of the front
-    const sd = v.streetDe;
-    if (sd >= 0 && this.signals && this.signals.controls(sd)) {
-      const ss = this.streets.stopS(sd);
-      const dStop = ss - v.streetS - 0.5;
-      if (dStop > -0.3 && dStop < 70) {
-        const st = this.signals.vehicle(sd);
-        if (st === LIGHT.RED || st === LIGHT.RED_AMBER || (st === LIGHT.AMBER && (v.v * v.v) / (2 * 1.6) < dStop)) lim(0, dStop, WHY.LIGHT);
+    // the street light ahead of the front: at the end of this piece of the street, or of a short one after it
+    const sig = this.signals;
+    let sd = v.streetDe;
+    let base = -v.streetS - 0.5;
+    for (let k = 0; k < 3 && sd >= 0 && sig && base < 40; k++) {
+      if (sig.controls(sd)) {
+        const dStop = base + this.streets.stopS(sd);
+        if (dStop > -0.3 && dStop < 70) {
+          const st = sig.vehicle(sd);
+          if (st === LIGHT.RED || st === LIGHT.RED_AMBER || (st === LIGHT.AMBER && (v.v * v.v) / (2 * 1.6) < dStop)) lim(0, dStop, WHY.LIGHT);
+        }
+        if (dStop > -0.3) break;
       }
+      base += this.streets.edgeLen[sd >> 1];
+      sd = this.occStreets.straight(sd);
     }
   }
 

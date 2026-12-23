@@ -28,7 +28,9 @@ export function headFrame(H) {
  * `chin`, and `sad`: how far the inner ends of the brows are drawn up, `smile`: how far the corners of the mouth, `fang`: how
  * long the fangs are, 0.6; `eyeX`, `eyeY`: where the eyes sit, 0.5 and 0.36, the brows go with them; `jowl`: flesh beside
  * the mouth, 0; `iris: false`: only the drilled pupil, for a face looked at from close by, where the thin ring of the
- * iris is finer than the triangles).
+ * iris is finer than the triangles; `plane`: how far the forehead is filled out to one line with the nose, 0; `soft`: how far
+ * the brows melt into the forehead, 0; `grind`: blunt small teeth, and none in the upper row but the fangs;
+ * `teeth: false`: none at all).
  * `o`: `open` (degrees the jaw drops), `tongue: false`, `ears`, `pupil: false` (blank eyeballs, as the antique lions
  * have).
  */
@@ -60,6 +62,7 @@ export function lionFace(C, H, f, o = {}) {
   // the muzzle: a block rounded in front, and over it the broad flat bridge that widens to the nostrils
   L([[0, -0.06, 0.45], [0, -0.22, z(0.95)], [0, -0.32, z(1.3)]], [[0, 0.62 * W, 0.42, 0.42], [1, 0.52 * W, 0.34, 0.3], [2, 0.42 * W, 0.24, 0.24]], 0.18);
   L([[0, 0.62, 0.58], [0, 0.42, z(0.94)], [0, 0.17, z(1.2)], [0, -0.01, z(1.42)]], [[0, 0.21, 0.14, 0.3], [1, 0.24 * ns, 0.13, 0.3], [2, 0.25 * ns, 0.13, 0.28], [3, 0.27 * ns, 0.12, 0.2]], 0.09);
+  if (f.plane) L([[0, 1.2, 0.5], [0, 0.88, 0.62 + 0.14 * f.plane], [0, 0.5, z(0.86 + 0.12 * f.plane)], [0, 0.17, z(1.2)]], [[0, 0.4, 0.05, 0.3], [1, 0.36, 0.08, 0.35], [2, 0.27, 0.12, 0.35], [3, 0.24, 0.1, 0.3]], 0.16, { n: 5 });
   // the whisker pads, swollen like two eggs, hanging over the lower lip; behind them the lip runs to its corner
   two((s) => {
     E(s * 0.31 * W, -0.42, z(1.25), 0.31 * W * pd, 0.3 * pd, 0.31, 0.05);
@@ -106,13 +109,17 @@ export function lionFace(C, H, f, o = {}) {
     L(roll, [[0, 0.05], [4, 0.05], [8, 0.05]], 0.08, { x: ax[1] });
     // teeth: the fangs, the row between them, the cheek teeth behind the lower lip
     const tooth = (p, q, rad) => L([p, [mix(p[0], q[0], 0.5), mix(p[1], q[1], 0.5), mix(p[2], q[2], 0.5) + 0.01], q], [[0, rad], [1, rad * 0.8], [2, rad * 0.25]], 0.015, { n: 2 });
-    two((s) => {
+    if (f.teeth !== false) two((s) => {
       tooth([s * 0.27 * W, -0.56, z(1.32)], [s * 0.265 * W, -0.68 - 0.2 * fang, z(1.34)], 0.055 + 0.02 * fang);
       tooth(J(s * 0.27 * jw, top - 0.03, z(1.14)), J(s * 0.27 * jw, top + 0.14 + 0.12 * fang, z(1.18)), 0.065);
       for (const [x, zz, h] of [[0.4, 1.02, 0.11], [0.45, 0.86, 0.12], [0.49, 0.7, 0.09]]) tooth(J(s * x * jw, top - 0.03, z(zz)), J(s * x * jw, top + h, z(zz)), 0.08);
     });
-    for (let i = 0; i < 6; i++) {
+    if (f.teeth !== false) for (let i = 0; i < 6; i++) {
       const x = (i - 2.5) * 0.068;
+      if (f.grind) {
+        E(...J(x * jw, top + 0.05, z(1.21) - Math.abs(x) * 0.25), 0.034, 0.055, 0.034, 0.012);
+        continue;
+      }
       tooth(J(x * jw, top - 0.03, z(1.2) - Math.abs(x) * 0.25), J(x * jw, top + 0.12, z(1.22) - Math.abs(x) * 0.25), 0.052);
       tooth([x * W, -0.58, z(1.4) - Math.abs(x) * 0.3], [x * W, -0.7, z(1.41) - Math.abs(x) * 0.3], 0.04);
     }
@@ -179,7 +186,7 @@ export function lionFace(C, H, f, o = {}) {
     lid(40 * (f.gaze === undefined ? 1 : f.gaze), 0.05, 0.012);
     lid(-31, 0.036, 0.004);
     // the brow: a swollen boss beside the furrow, then the arch running out over the eye to the temple
-    E(s * (0.27 + bx * 0.5), 0.68 + by + 0.08 * sad, 0.84, 0.18, 0.2 + 0.03 * sad, 0.17 * b, 0.06);
+    E(s * (0.27 + bx * 0.5), 0.68 + by + 0.08 * sad, 0.84, 0.18, 0.2 + 0.03 * sad, 0.17 * b, 0.06 + 0.14 * (f.soft || 0));
     L([[s * (0.26 + bx * 0.5), 0.64 + by + 0.12 * sad, 0.88], [s * (0.47 + bx), 0.72 + by + 0.02 * sad, 0.84 - 0.35 * bx], [s * (0.7 + bx), 0.64 + by - 0.05 * sad, 0.68 - 0.6 * bx], [s * (0.86 + bx * 0.6), 0.42 + by - 0.1 * sad, 0.46]], [[0, 0.09 * b, 0.1], [1, 0.08 * b, 0.085], [2, 0.075 * b, 0.08], [3, 0.05, 0.06]], 0.06);
     // the bosses of the forehead above
     E(s * 0.32, 0.82, 0.55, 0.27, 0.19, 0.26, 0.12);

@@ -67,8 +67,10 @@ function sitter(g, lod, _, n, x, y, z, h, o = {}) {
   }
   p.lean = rng.range(-0.14, 0.05);
   // those about the place the player takes are looked at from a metre away
-  const beside = lod === 0 && rideAt && Math.hypot(x - rideAt[0], z - rideAt[2]) < 1.75 && z < rideAt[2] + 0.3;
-  putFigure(g, beside ? 0 : o.coarse || lod > 0 ? 2 : 1, x, y, z, n, p);
+  const off = lod === 0 && rideAt && Math.abs(y + 1.25 - rideAt[1]) < 0.8 ? Math.hypot(x - rideAt[0], z - rideAt[2]) : 99;
+  const beside = off < 1.75 && z < rideAt[2] + 0.3;
+  p.hands = off < 3.2; // fingers instead of blocks
+  putFigure(g, beside ? 0 : (o.coarse && off > 4.5) || lod > 0 ? 2 : 1, x, y, z, n, p);
   if (o.blanket !== false) putBlanket(g, x, y, z, n, p, lod === 0 ? 9 : 4);
 }
 
@@ -96,12 +98,25 @@ function guide(g, lod, rng, x, y, z, yaw = Math.PI) {
   }
 }
 
-/** The skipper at the wheel. */
+/**
+ * The skipper at the wheel, `y` the floor. The cabins of the boats that pass under the canal bridges are too low to
+ * stand in: there he sits on a high stool (`o.sit`, the seat above the floor).
+ */
 function skipper(g, lod, rng, x, y, z, o = {}) {
-  stander(g, lod, rng, CREW, x, y, z, 0, { crew: 0x1c2940, height: 1.7, left: [-0.17, 0.2, -0.36], right: [0.17, 0.2, -0.36], headYaw: 0, flags: FEAT.CAP, coarse: true, ...o });
+  const sit = o.sit ?? 0;
+  const wy = sit ? sit + 0.36 : 1.0;
+  if (sit && lod < 2) {
+    g.set(0x2c3036, CODE.RUBBER);
+    g.box(x - 0.2, y + sit - 0.07, z - 0.16, x + 0.2, y + sit, z + 0.2);
+    g.box(x - 0.19, y + sit + 0.08, z + 0.19, x + 0.19, y + sit + 0.4, z + 0.24);
+    g.set(0x8f9496, CODE.METAL);
+    g.tube([[x, y, z + 0.03], [x, y + sit - 0.06, z + 0.03]], 0.04, 5);
+  }
+  const hands = sit ? [0.17, 0.3, -0.4] : [0.17, 0.2, -0.36];
+  stander(g, lod, rng, CREW, x, y - (sit && lod === 2 ? 0.35 : 0), z, 0, { crew: 0x1c2940, height: 1.7, left: [-hands[0], hands[1], hands[2]], right: hands, headYaw: 0, flags: FEAT.CAP, coarse: true, ...(sit ? { pose: 'sit', seat: sit, spread: 0.2, lean: 0.03 } : null), ...o });
   if (lod === 0) {
     g.set(0x2a2320, CODE.WOOD);
-    g.torus(x, y + 1.0, z - 0.43, 0.2, 0.016, 'z', 12, 4);
+    g.torus(x, y + wy, z - 0.43, 0.2, 0.016, 'z', 12, 4);
   }
 }
 
@@ -181,6 +196,13 @@ function fontanka(g, t, lod, rng) {
     g.set(0x9ea3a4, CODE.METAL);
     g.box(s * 1.24 - 0.02, 0.82, -0.32, s * 1.24 + 0.02, 0.96, -0.27, 'f');
   }
+  // and the window the skipper looks through, over the heads of those in the saloon
+  if (lod < 2) {
+    g.set(0xf4f3ee, CODE.PLAIN);
+    g.box(-0.72, 1.08, -0.35, 0.72, 1.8, -0.32, 'f');
+    g.set(0x1a2228, CODE.GLASS);
+    for (const s of [-1, 1]) g.box(s * 0.35 - 0.32, 1.13, -0.335, s * 0.35 + 0.32, 1.75, -0.305, 'f');
+  }
   if (lod === 0) {
     for (const z of [-5.6, -3.6, -1.6]) {
       g.set(0x26323c, CODE.GLASS);
@@ -193,7 +215,7 @@ function fontanka(g, t, lod, rng) {
   }
   // the wheelhouse, a hand higher than the roof
   house(g, lod, { plan: [[0.72, -0.35, 0.2], [0.95, 0.0, 0.1], [0.95, 1.15, 0]], y0: 0.42, ys: 1.15, yh: 1.94, yr: 2.0, yc: 2.09, lean: 0.03, pane: 0.8, pillar: 0.06, see: true, over: 0.06, fascia: 0.05 });
-  skipper(g, lod, rng, 0, 0.42, 0.45);
+  skipper(g, lod, rng, 0, 0.42, 0.5, { sit: 0.52, coarse: false, flags: FEAT.PEAKED | FEAT.HAIR_SHORT });
   // the open deck
   const first = n;
   n = benches(g, lod, rng, n, { y: 0.42, z0: 3.0, z1: 9.0, step: 0.86, w: 2.3, aisle: 0.62, wAt: (z) => hl.at(z, 0.9) - 0.26 });
@@ -273,7 +295,7 @@ function moika(g, t, lod, rng) {
   guide(g, lod, rng, 0.35, y, -6.84);
   // the wheelhouse
   house(g, lod, { plan: [[0.62, 7.0, 0.16], [0.82, 7.25, 0.08], [0.82, 8.25, 0]], y0: y, ys: 1.08, yh: 1.82, yr: 1.88, yc: 1.97, lean: 0.03, pane: 0.8, pillar: 0.055, see: true, over: 0.05, fascia: 0.05 });
-  skipper(g, lod, rng, 0, y, 7.75, { height: 1.62 });
+  skipper(g, lod, rng, 0, y, 7.75, { sit: 0.5, coarse: false, flags: FEAT.PEAKED | FEAT.HAIR_SHORT });
   rail(g, lod, [[-1.0, fb + 0.06, -7.45], [-0.5, fb + 0.12, -8.2], [0, fb + 0.15, -8.62], [0.5, fb + 0.12, -8.2], [1.0, fb + 0.06, -7.45]], 0.45, 0.8);
   foredeck(g, lod, 0.66, -7.8, 0.3);
   fenders(g, lod, hl, [-4.8, -1.5, 1.8, 5.2], 0.58, 'tyre');
@@ -312,7 +334,7 @@ function launch(g, t, lod, rng) {
     g.set(0x3a2c22, CODE.WOOD);
     g.box(0.1, y, -1.0, 0.8, 1.12, -0.75, 'b');
   }
-  skipper(g, lod, rng, 0.45, y, -0.35, { height: 1.52 });
+  skipper(g, lod, rng, 0.45, y, -0.28, { sit: 0.44, coarse: false });
   let n = 1;
   for (const [x, z, yaw] of [[-0.95, 1.3, Math.PI / 2], [-0.95, 1.9, Math.PI / 2], [-0.95, 2.6, Math.PI / 2], [0.95, 1.35, -Math.PI / 2], [0.95, 2.05, -Math.PI / 2], [0.95, 2.7, -Math.PI / 2], [-0.3, 3.4, 0], [0.32, 3.4, 0]]) sitter(g, lod, rng, n++, x, y, z, 0.42, { yaw: -yaw, headYaw: rng.range(-0.8, 0.8) });
   rail(g, lod, [[-0.75, fb + 0.1, -2.5], [-0.35, fb + 0.2, -3.5], [0, fb + 0.24, -3.95], [0.35, fb + 0.2, -3.5], [0.75, fb + 0.1, -2.5]], 0.35, 0.9);
@@ -512,6 +534,7 @@ function sup(g, t, lod, rng) {
   // both hands on the paddle, the blade in the water to starboard
   const p = somebody(rng, { pose: 'stand', height: 1.72, spread: 0.16, lean: 0.12, left: [0.1, 0.42, -0.34], right: [0.36, 0.05, -0.28], headYaw: 0, headPitch: 0.08 });
   p.colors[REGION.UARM] = p.colors[REGION.TOP] = [0xe2571c, CODE.CLOTHES];
+  p.hands = true;
   putFigure(g, lod === 0 ? 1 : 2, 0, 0.1, 0.05, CREW, p);
   g.set(0x2a2d30, CODE.PLAIN);
   g.tube([[0.06, 1.42, -0.27], [0.4, 0.93, -0.24], [0.62, 0.12, -0.2]], 0.014, 4);
@@ -535,7 +558,7 @@ function neva(g, t, lod, rng) {
   roof(g, lod, { ring: deckRing, half: 4, yr: yu, yc: yu + 0.02, hex: 0x8d7a62, code: CODE.DECK, fascia: 0.16, fasciaHex: 0xffffff, fasciaCode: CODE.BAND });
   // wheelhouse and the forward shelter
   house(g, lod, { plan: [[0.95, -9.6, 0.16], [1.42, -9.0, 0.08], [1.5, -8.3, 0.02], [1.5, -6.9, 0]], y0: yu, ys: yu + 0.85, yh: yu + 1.72, yr: yu + 1.86, yc: yu + 1.98, lean: 0.03, pane: 0.85, pillar: 0.09, see: true, over: 0.14, fascia: 0.08, blind: 'b' });
-  skipper(g, lod, rng, 0.3, yu, -8.7);
+  skipper(g, lod, rng, 0.3, yu, -8.7, { flags: FEAT.PEAKED | FEAT.HAIR_SHORT });
   // the awning over the forward half of the deck
   const aw = [[2.3, -6.6], [2.55, -6.2], [2.55, 2.4]];
   const ay = yu + 1.86;
@@ -862,7 +885,7 @@ function tug(g, t, lod, rng) {
   const hl = hull(g, lod, { L, B, fb, dr: t.draught, bow: 0.4, bp: 2.4, bq: 1.6, stern: 0.3, transom: 0.7, rake: 0.7, sheer: 0.95, sternSheer: 0.1, band: 0.22, hullHex: 0x17191c, hullCode: CODE.PLAIN, bandHex: 0xb3262a, bandCode: CODE.PLAIN, decks: [{ z0: -L / 2, z1: L / 2, y: 0.85, hex: 0x5a3a2e, code: CODE.PLAIN }], strake: 0.16, inner: 0x3a3d40 });
   house(g, lod, { plan: [[1.2, -4.6, 0.05], [1.85, -3.9, 0.02], [1.95, -3.0, 0], [1.95, 2.6, 0]], y0: 0.85, ys: 1.65, yh: 2.15, yr: 2.75, yc: 2.85, lean: 0, pane: 1.4, pillar: 0.55, over: 0.12, fascia: 0.1, glass: CODE.WINDOW });
   house(g, lod, { plan: [[0.85, -3.6, 0.1], [1.35, -3.0, 0.06], [1.5, -2.2, 0], [1.5, -0.4, 0]], y0: 2.8, ys: 3.35, yh: 4.1, yr: 4.25, yc: 4.38, lean: 0.02, pane: 0.8, pillar: 0.08, over: 0.18, fascia: 0.1, see: true });
-  skipper(g, lod, rng, 0, 2.8, -2.3, { height: 1.55 });
+  skipper(g, lod, rng, 0, 2.45, -2.3, { height: 1.62 }); // the floor of the wheelhouse is sunk into the house below
   g.set(0xf2b705, CODE.PLAIN);
   g.tube([[0, 2.8, 1.2], [0, 4.3, 1.25]], [0.55, 0.5], lod === 0 ? 12 : 6);
   g.set(0x17191c, CODE.PLAIN);
@@ -1237,14 +1260,14 @@ export function buildModel(t, lod = 0) {
   // a neighbour at his elbow would be cut open by the near plane: the place beside goes too (the lower number is kept)
   const by = rideSeat && sum.get(rideSeat - 1);
   if (by && Math.hypot(by[0] / by[2] - info.ride[0], by[1] / by[2] - info.ride[2]) < 0.9) rideSeat--;
-  // and nobody sits straight in front of him: a trip is for looking out
+  // and on the big boats nobody sits straight in front of him: a trip is for looking out
   const across = (n) => {
     const e = sum.get(n);
     const ahead = e ? info.ride[2] - e[1] / e[2] : 0;
     return ahead > 0.45 && ahead < 1.4 ? Math.abs(e[0] / e[2] - info.ride[0]) : Infinity;
   };
   let rideFront = 0;
-  if (info.ride) {
+  if (info.ride && seats > 20) {
     for (const n of sum.keys()) if (across(n) < Math.min(0.5, rideFront ? across(rideFront) : 1)) rideFront = n;
     if (rideFront && across(rideFront - 1) < across(rideFront + 1)) rideFront--;
   }

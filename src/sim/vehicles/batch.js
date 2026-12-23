@@ -269,6 +269,7 @@ uniform highp sampler2D uVType;
 uniform float uTime;
 uniform float uNight;
 uniform float uWetness;
+uniform float uSnow; // the snow cover, as in every surface shader (render/weather.js)
 uniform vec3 uAmbientSky;
 uniform float uAmbientIntensity;
 uniform vec3 uSkyHorizon;
@@ -284,6 +285,14 @@ vec4 vvT(int k) { return texelFetch(uVType, ivec2(k, vvType), 0); }
 float vvBit(float bits, float b) { return mod(floor(bits / b + 0.001), 2.0); }
 vec3 vvLin(vec3 s) { return pow(s, vec3(2.2)); }
 float vvHash(float x) { return fract(sin(x * 91.17 + 3.1) * 43758.5453); }
+// smooth patches 0..1 over the plane of the car (snow)
+float vvPatches(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float k = i.x + i.y * 57.0;
+  return mix(mix(vvHash(k), vvHash(k + 1.0), f.x), mix(vvHash(k + 57.0), vvHash(k + 58.0), f.x), f.y);
+}
 // a dark line of half width w at distance d, antialiased by the pixel footprint
 float vvLine(float d, float w) {
   float f = max(fwidth(d), 1e-4);
@@ -998,6 +1007,21 @@ void vvSurface() {
   }
   // wet bodywork is glossier
   if (mat < 1.5 || mat > 8.5) vvRough *= 1.0 - 0.45 * uWetness;
+  // snow lying on the car (life.md 3.2): parked ones wear a cap on roof, bonnet, boot and screens, some came lately
+  // and carry patches, one in twelve has not moved for weeks and is a white mound; a car that drives has been
+  // brushed, a quarter of them not on the roof
+  if (uSnow > 0.01 && N.y > 0.2 && (mat < 3.5 || abs(mat - 9.0) < 0.5 || abs(mat - 12.0) < 0.5)) {
+    float own = fract(seed * 53.0);
+    float lay = parked ? (own < 0.083 ? 1.4 : own < 0.3 ? 0.4 : 1.0) : (own > 0.75 && P.y > belt + 0.25 ? 0.6 : 0.0);
+    float patches = vvPatches(P.xz * 2.3 + seed * 40.0);
+    float edge = lay > 1.1 ? 0.3 : 0.44;
+    float cap = smoothstep(edge, edge + 0.3, N.y + 0.16 * (patches - 0.5))
+      * smoothstep(patches - 0.12, patches + 0.12, uSnow * lay * 1.15) * step(0.01, lay);
+    vvAlbedo = mix(vvAlbedo, vec3(0.86, 0.88, 0.92), cap);
+    vvRough = mix(vvRough, 0.85, cap);
+    vvMetal *= 1.0 - cap;
+    vvEmit *= 1.0 - cap;
+  }
 }
 `;
 
@@ -1094,6 +1118,7 @@ export class VehicleBatch {
       uTime: u.uTime,
       uNight: u.uNight,
       uWetness: u.uWetness,
+      uSnow: u.uSnow || { value: 0 },
       uAmbientSky: u.uAmbientSky || { value: new Color(0.5, 0.6, 0.75) },
       uAmbientIntensity: u.uAmbientIntensity || { value: 1 },
       uSkyHorizon: u.uSkyHorizon || { value: new Color(0.7, 0.75, 0.8) },

@@ -35,10 +35,18 @@ export const CODE = Object.freeze({
   LEGS: 23,
   HAIR: 24,
   BLANKET: 25,
+  FACE: 26, // the skin of a head: eyes, brows and lips are painted on it (figures.js puts the place into uv)
+  FACE_LIT: 27, // the same inside a saloon
 });
 
 /** Codes from here on belong to a passenger. */
 export const PERSON_FROM = 20;
+/**
+ * The point of a face in `uv`: metres from the middle of the head, across times FACE_U and up times FACE_V, about 0.5.
+ * What is not in front of the head goes to v = 0, below the chin.
+ */
+export const FACE_U = 5;
+export const FACE_V = 3.5;
 /** The number of the crew, who are always aboard. */
 export const CREW = 999;
 
@@ -57,6 +65,9 @@ const linOf = (hex) => {
   if (!c) LIN.set(hex, (c = lin(hex)));
   return c;
 };
+
+/** Sides of a glass bulb. */
+const SIDES = [0, 1, 2, 3, 4, 5, 6, 7];
 
 /** A mesh in the making. */
 export class Soup {
@@ -312,7 +323,11 @@ export class Soup {
 
   /** Everything added since `v0` is inside a lit saloon: full marks in `uv` (the shader warms it when the lamps are on). */
   indoor(v0) {
-    for (let v = v0; v < this.p.length / 3; v++) if (this.a[v * 2] !== CODE.BULB) this.u[v * 2] = this.u[v * 2 + 1] = 1;
+    for (let v = v0; v < this.p.length / 3; v++) {
+      const c = this.a[v * 2];
+      if (c === CODE.FACE) this.a[v * 2] = CODE.FACE_LIT;
+      else if (c !== CODE.BULB && c !== CODE.FACE_LIT) this.u[v * 2] = this.u[v * 2 + 1] = 1;
+    }
   }
 
   /** Lamp: a small emissive box of a code, recorded for the far glow. */
@@ -322,13 +337,13 @@ export class Soup {
     if (code === CODE.BULB && s > 0) {
       // a glass bulb on its socket: it hangs a hand above the heads
       const rings = [[0.75, 0.3], [0.2, 0.62], [-0.35, 0.68], [-0.8, 0.34], [-0.95, 0.02]];
-      const ids = rings.map(([h, q]) => [0, 1, 2, 3, 4, 5].map((k) => {
-        const a = (k * Math.PI) / 3;
+      const ids = rings.map(([h, q]) => SIDES.map((k) => {
+        const a = (k * Math.PI) / 4;
         const l = Math.hypot(0.8, h + 0.1);
         return this.vertex(x + Math.cos(a) * q * s, y + h * s, z + Math.sin(a) * q * s, (Math.cos(a) * 0.8) / l, (h + 0.1) / l, (Math.sin(a) * 0.8) / l, 0xffd890, code, 0);
       }));
-      for (let i = 1; i < ids.length; i++) for (let k = 0; k < 6; k++) {
-        const n = (k + 1) % 6;
+      for (let i = 1; i < ids.length; i++) for (let k = 0; k < 8; k++) {
+        const n = (k + 1) % 8;
         this.index(ids[i][k], ids[i - 1][k], ids[i - 1][n]);
         this.index(ids[i][k], ids[i - 1][n], ids[i][n]);
       }
@@ -517,11 +532,18 @@ export function hull(g, lod, o) {
       if (d.y === null) continue;
       for (const s of [1, -1]) {
         const ta = inner(a, top(a)), tb = inner(b, top(b));
-        g.set(o.inner ?? 0xe6e4de, o.innerCode ?? CODE.PLAIN);
-        g.quad([wa * s, y(a), a], [wb * s, y(b), b], [tb * s, top(b), b], [ta * s, top(a), a], -s, 0.05, 0);
         g.set(o.cap ?? 0x6b4a2e, o.capCode ?? CODE.WOOD);
         g.quad([ta * s, top(a), a], [at(a, top(a)) * s, top(a), a], [at(b, top(b)) * s, top(b), b], [tb * s, top(b), b], 0, 1, 0);
       }
+    }
+    // the inside of the bulwarks, one smooth face along the boat (it is twisted: flat pieces show every triangle)
+    if (d.y !== null) for (const s of [1, -1]) {
+      g.set(o.inner ?? 0xe6e4de, o.innerCode ?? CODE.PLAIN);
+      const col = lod === 0 ? [0, 0.5, 1] : [0, 1];
+      g.sheet(zs.map((z) => col.map((f) => {
+        const h = y(z) + (top(z) - y(z)) * f;
+        return [inner(z, h) * s, h, z];
+      })), null, [s * 1000, 0, 0]);
     }
     // the step to the deck behind
     const nx = decks[k + 1];

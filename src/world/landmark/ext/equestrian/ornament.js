@@ -3,10 +3,8 @@
  * piers (`ovalPlan`, `tier`), curved relief panels with crowds of figures (`reliefOn`), scrolls (`ribbon`), acanthus
  * leaves, festoons, trophies of arms, crowned shields.
  */
-import { grid } from '../../kit/figure/mesh.js';
-import { lockMesh, strap, finishOf } from './dress.js';
-import { tassel } from './tack.js';
-import { add, sub, mul, madd, cross, norm, mix, prng } from './clay.js';
+import { grid, add, sub, mul, madd, cross, norm, mix, prng } from '../../kit/figure/mesh.js';
+import { lockMesh, strap, finishOf, tassel } from './trimmings.js';
 
 const TAU = Math.PI * 2;
 
@@ -18,7 +16,7 @@ const TAU = Math.PI * 2;
 export function ovalPlan(g, a, b, w = 0, d = 0, deg = 45, e = 2) {
   const k = 2 / e, pw = (v) => Math.sign(v) * Math.pow(Math.abs(v), k);
   const E = (t) => (e === 2 ? [a * Math.sin(t), b * Math.cos(t)] : [a * pw(Math.sin(t)), b * pw(Math.cos(t))]);
-  const n = g.near ? 10 : g.mid ? 5 : 2, out = [];
+  const n = g.near ? 10 : g.mid ? (w ? 3 : 4) : 2, out = [];
   if (!w) {
     for (let i = 0; i < n * 8; i++) out.push(E((i / (n * 8)) * TAU));
     return out;
@@ -57,7 +55,8 @@ export function boxPlan(w, l, c = 0) {
  * parallel to every side and mitre at the corners. `o.cap` closes the top; `o.crease` degrees (28).
  */
 export function tier(g, plan, profile, o = {}) {
-  // far away only the big steps are left of a moulding
+  // from the mid level on a moulding keeps the steps one can still see, far away only the big ones
+  if (g.mid) profile = plain(profile, 0.05);
   if (g.far) profile = profile.filter((p, i) => i === 0 || i === profile.length - 1 || Math.abs(p[0] - profile[i - 1][0]) > 0.24 || Math.abs((profile[i + 1] || p)[1] - p[1]) > 0.9);
   const n = plan.length, cr = Math.cos(((o.crease || 28) * Math.PI) / 180);
   const en = plan.map((p, i) => {
@@ -97,6 +96,18 @@ export function tier(g, plan, profile, o = {}) {
     }
     for (let i = 0; i < n; i++) g.tri(c, v0 + i, v0 + i + 1);
   }
+}
+
+/** The points of a profile without which it would be more than `eps` off (Douglas and Peucker). */
+function plain(q, eps) {
+  if (q.length < 3) return q;
+  const [a, b] = [q[0], q[q.length - 1]], d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]);
+  let far = 0, at = 0;
+  for (let i = 1; i < q.length - 1; i++) {
+    const e = [q[i][0] - a[0], q[i][1] - a[1]], off = l > 1e-6 ? Math.abs(e[0] * d[1] - e[1] * d[0]) / l : Math.hypot(e[0], e[1]);
+    if (off > far) { far = off; at = i; }
+  }
+  return far <= eps ? [a, b] : [...plain(q.slice(0, at + 1), eps).slice(0, -1), ...plain(q.slice(at), eps)];
 }
 
 /** Walk round a plan (offset by `off`) and call `fn(x, z, deg)` every `step` metres on its sides (dentils, flutes). */
@@ -263,13 +274,13 @@ export function armsTrophy(g, F, h, o = {}) {
   for (let i = 0; i < n; i++) {
     const a = mix(-1.15, 1.15, i / (n - 1)), l = h * (0.62 + 0.1 * (i % 2)) * (1 - 0.12 * Math.abs(a)), c = [0, h * 0.34, 0.04 + 0.02 * (i % 3)];
     const d = [Math.sin(a) * (w / h) * 0.85, Math.cos(a) * 0.95, 0], dn = norm(d), e = madd(c, dn, l);
-    strap(g, F, null, [madd(c, dn, -h * 0.3), c, e], h * 0.026, h * 0.013, { free: true, up: [0, 0, 1], n: 2 });
+    strap(g, F, [madd(c, dn, -h * 0.3), c, e], h * 0.026, h * 0.013, { up: [0, 0, 1], n: 2 });
     lockMesh(g, F, [madd(e, dn, -h * 0.02), madd(e, dn, h * 0.05), madd(e, dn, h * 0.15)], h * 0.034, h * 0.014, { up: [0, 0, 1], ridges: 2, rows: 4, seg: 6, root: 0.35, full: 0.4 });
     if (near && i !== 4 && i % 2 === 0) banner(g, F, madd(c, dn, l * 0.95), madd(c, dn, l * 0.45), a < 0 ? -1 : 1, h * (Math.abs(a) > 0.8 ? 0.3 : 0.36), i);
   }
   // the coat of mail on its stand and the pointed helmet over it
-  const lathe = (rows, y0, z, sx, sz, m = near ? 18 : 8) => {
-    const P = rows.map(([r, y]) => Array.from({ length: m }, (_, i) => [Math.sin((i / m) * TAU) * r * sx, y0 + y, z + Math.cos((i / m) * TAU) * r * sz]));
+  const lathe = (rows, y0, z, sx, sz, m = near ? 18 : 6) => {
+    const P = (near ? rows : plain(rows, h * 0.02)).map(([r, y]) => Array.from({ length: m }, (_, i) => [Math.sin((i / m) * TAU) * r * sx, y0 + y, z + Math.cos((i / m) * TAU) * r * sz]));
     grid(g, F, P, { closed: true });
   };
   lathe([[0.01, 0], [0.17, 0.0], [0.15, 0.09], [0.135, 0.17], [0.175, 0.3], [0.19, 0.36], [0.12, 0.42], [0.06, 0.45], [0.01, 0.46]].map((q) => [q[0] * h, q[1] * h]), h * 0.26, 0.1, 1, 0.6);
@@ -277,13 +288,13 @@ export function armsTrophy(g, F, h, o = {}) {
   // shields leaning on both sides, the drum and the gun barrels at the foot
   for (const s of [-1, 1]) {
     g.push().at(s * h * 0.25, h * 0.33, 0.16).rotY(s * 28).rotX(82);
-    g.lathe({ profile: [[h * 0.15, 0], [h * 0.155, h * 0.015], [h * 0.13, h * 0.02], [h * 0.09, h * 0.045], [h * 0.03, h * 0.055], [h * 0.025, h * 0.09], [0, h * 0.1]], segments: g.seg(18, 8) });
+    g.lathe({ profile: near ? [[h * 0.15, 0], [h * 0.155, h * 0.015], [h * 0.13, h * 0.02], [h * 0.09, h * 0.045], [h * 0.03, h * 0.055], [h * 0.025, h * 0.09], [0, h * 0.1]] : [[h * 0.155, 0], [h * 0.09, h * 0.045], [0, h * 0.08]], segments: g.seg(18, 6) });
     g.pop();
-    strap(g, F, null, [[s * h * 0.05, h * 0.12, 0.12], [s * w * 0.5, h * 0.2, 0.06]], h * 0.07, h * 0.035, { free: true, up: [0, 0, 1], n: 2 });
+    strap(g, F, [[s * h * 0.05, h * 0.12, 0.12], [s * w * 0.5, h * 0.2, 0.06]], h * 0.07, h * 0.035, { up: [0, 0, 1], n: 2 });
     lockMesh(g, F, [[s * h * 0.1, h * 0.02, 0.12], [s * h * 0.3, h * 0.0, 0.16], [s * w * 0.47, h * 0.12, 0.08]], h * 0.055, h * 0.02, { up: [0, 0, 1] });
   }
   g.push().at(0, h * 0.1, 0.16).rotZ(90).rotY(0);
-  g.lathe({ profile: [[h * 0.085, -h * 0.12], [h * 0.092, -h * 0.12], [h * 0.092, -h * 0.095], [h * 0.082, -h * 0.09], [h * 0.082, h * 0.09], [h * 0.092, h * 0.095], [h * 0.092, h * 0.12], [h * 0.085, h * 0.12]], segments: g.seg(16, 8), capTop: true, capBottom: true });
+  g.lathe({ profile: near ? [[h * 0.085, -h * 0.12], [h * 0.092, -h * 0.12], [h * 0.092, -h * 0.095], [h * 0.082, -h * 0.09], [h * 0.082, h * 0.09], [h * 0.092, h * 0.095], [h * 0.092, h * 0.12], [h * 0.085, h * 0.12]] : [[h * 0.09, -h * 0.12], [h * 0.09, h * 0.12]], segments: g.seg(16, 6), capTop: true, capBottom: true });
   g.pop();
 }
 
@@ -291,11 +302,11 @@ export function armsTrophy(g, F, h, o = {}) {
 export function crownedShield(g, F, h, o = {}) {
   if (g.far) return void g.box({ w: h * 0.5, h: h * 0.9, d: 0.1 });
   const m = g.near ? 20 : 8, rows = [];
-  for (const [r, z] of [[1.08, 0], [1.1, 0.05], [0.95, 0.085], [0.88, 0.05], [0.6, 0.085], [0.0, 0.11]]) rows.push(Array.from({ length: m }, (_, i) => [Math.sin((i / m) * TAU) * -r * h * 0.2, h * 0.36 + Math.cos((i / m) * TAU) * r * h * 0.26, z * h * 0.9]));
+  for (const [r, z] of g.near ? [[1.08, 0], [1.1, 0.05], [0.95, 0.085], [0.88, 0.05], [0.6, 0.085], [0.0, 0.11]] : [[1.1, 0], [0.98, 0.085], [0.0, 0.1]]) rows.push(Array.from({ length: m }, (_, i) => [Math.sin((i / m) * TAU) * -r * h * 0.2, h * 0.36 + Math.cos((i / m) * TAU) * r * h * 0.26, z * h * 0.9]));
   grid(g, F, rows, { closed: true });
   // the crown: a band, two swelling halves, the cross
   g.push().at(0, h * 0.66, 0.045 * h);
-  g.lathe({ profile: [[0.1, 0], [0.115, 0.01], [0.115, 0.04], [0.1, 0.045], [0.135, 0.11], [0.12, 0.17], [0.05, 0.215], [0.02, 0.22], [0.028, 0.245], [0.005, 0.27]].map(([r, y]) => [r * h, y * h]), segments: g.seg(16, 8), lobes: g.near ? 8 : 0, lobeDepth: 0.06 });
+  g.lathe({ profile: (g.near ? [[0.1, 0], [0.115, 0.01], [0.115, 0.04], [0.1, 0.045], [0.135, 0.11], [0.12, 0.17], [0.05, 0.215], [0.02, 0.22], [0.028, 0.245], [0.005, 0.27]] : [[0.11, 0], [0.135, 0.11], [0.04, 0.22], [0.005, 0.27]]).map(([r, y]) => [r * h, y * h]), segments: g.seg(16, 6), lobes: g.near ? 8 : 0, lobeDepth: 0.06 });
   g.box({ w: 0.012 * h, h: 0.07 * h, d: 0.012 * h, y: 0.265 * h });
   g.box({ w: 0.045 * h, h: 0.012 * h, d: 0.012 * h, y: 0.3 * h });
   g.pop();
@@ -328,7 +339,7 @@ export function reliefOn(g, F, at, w, h, y, o = {}, draw) {
     q.push(P(-a, b1, d), P(-a, mix(b0, b1, 0.5), d));
     return q;
   };
-  const prof = g.far ? [[0, 0.02], [0, 0.08]] : [[0, 0.0], [0, 0.09], [0.03, 0.12], [fr * 0.55, 0.12], [fr * 0.62, 0.085], [fr * 0.85, 0.09], [fr, 0.05]];
+  const prof = g.far ? [[0, 0.02], [0, 0.08]] : g.mid ? [[0, 0.0], [0, 0.11], [fr * 0.7, 0.11], [fr, 0.05]] : [[0, 0.0], [0, 0.09], [0.03, 0.12], [fr * 0.55, 0.12], [fr * 0.62, 0.085], [fr * 0.85, 0.09], [fr, 0.05]];
   const R = prof.map(([k, d]) => ring(k, d));
   for (let i = 0; i + 1 < R.length; i++) grid(g, F, [R[i], R[i + 1]], { closed: true, cav: [R[i].map(() => (i % 2 ? 0.1 : 0.5)), R[i].map(() => 0.2)] });
   const a = w / 2 - (g.far ? 0 : fr), v0 = g.nv, m = g.near ? 5 : 1, lo = g.far ? 0 : fr, d0 = g.far ? 0.08 : 0.05;

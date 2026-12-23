@@ -1,0 +1,9 @@
+{
+  "name": "thunder-stone",
+  "title": "Гром-камень под Медным всадником",
+  "source": "scripts/equestrian/groups/thunder-stone.js (node scripts/equestrian/bake.mjs thunder-stone --out=<file>.vws)",
+  "height": 5.157,
+  "floor": 0,
+  "regions": [],
+  "levels": { "near": 60000, "lite": 26000, "mid": 3600, "far": 520 }
+}

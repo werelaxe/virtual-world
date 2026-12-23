@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
-  drawOpening, drawClosed, drawSpan, DRAW_SPANS, DRAW_TIMES, CLOSE_AHEAD, LEAF_TIME, LEAF_ANGLE,
+  drawOpening, drawClosed, drawSpan, DRAW_SPANS, DRAW_TIMES, CLOSE_AHEAD, LEAF_TIME, LEAF_ANGLE, raisedAngle,
 } from '../src/world/bridges/schedule.js';
 import {
   DRAW_DECKS, drawDeck, drawLeaves, allLeaves, leafRest, leafDepth, leafPoint, leafPlan, leafHeightAt, leafRect, leafAngle,
@@ -237,6 +237,14 @@ describe('leaf frames', () => {
     expect(leafAngle(0)).toBe(0);
     expect(leafAngle(1)).toBeCloseTo((70 * Math.PI) / 180, 9);
     expect(leafAngle(2)).toBe(LEAF_ANGLE);
+    // each bridge its own: sourced for Trinity (72 degrees) and Liteyny (67 degrees)
+    expect((raisedAngle('Троицкий мост') * 180) / Math.PI).toBeCloseTo(72, 9);
+    expect((leafAngle(1, 'Литейный мост') * 180) / Math.PI).toBeCloseTo(67, 9);
+    for (const s of DRAW_SPANS) {
+      expect(s.angle).toBe(raisedAngle(s.name));
+      expect(s.angle).toBeGreaterThan((65 * Math.PI) / 180 - 1e-9);
+      expect(s.angle).toBeLessThan((75 * Math.PI) / 180 + 1e-9);
+    }
     const [l0, l1] = drawLeaves('Дворцовый мост', CURB, WATER);
     const p = { x: 0, y: 0, z: 0 };
     leafPoint(l0, 0, 0, 5, LEAF_ANGLE, p);
@@ -642,7 +650,7 @@ describe('runtime helpers', () => {
           let down = null;
           for (let t = 0; t < 240 && down === null; t += dt) {
             // the four minutes of the rise
-            const angle = leafAngle(drawOpening(l.name, DRAW_TIMES[l.name][0][0] + t / 3600, 190));
+            const angle = leafAngle(drawOpening(l.name, DRAW_TIMES[l.name][0][0] + t / 3600, 190), l.name);
             // his feet follow the ground: the raised roadway where there is one
             const y = leafHeightAt(l, pos.x, pos.z, angle, CURB);
             if (Number.isFinite(y)) pos.y = y;
