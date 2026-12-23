@@ -10,13 +10,15 @@ import { placeBarriers } from '../../world/barriers/place.js';
 import { buildBarrierModels } from '../../world/barriers/models.js';
 import { TileMask } from '../../world/props/mask.js';
 
-const state = { tileSize: 250, special: null };
+const state = { tileSize: 250, curbHeight: 0.15, waterLevel: -2.6, special: null };
 const decoder = new TextDecoder();
 
-/** @param {{tileSize?: number, special?: Object}} args */
+/** @param {{tileSize?: number, curbHeight?: number, waterLevel?: number, special?: Object}} args */
 export function setup(args) {
   if (!args) return true;
   if (args.tileSize > 0) state.tileSize = args.tileSize;
+  if (Number.isFinite(args.curbHeight)) state.curbHeight = args.curbHeight;
+  if (Number.isFinite(args.waterLevel)) state.waterLevel = args.waterLevel;
   if (args.special !== undefined) state.special = args.special;
   return true;
 }
@@ -37,7 +39,7 @@ export function tile(args) {
   }
   const T = state.tileSize;
   const mask = new TileMask(data, T);
-  const out = placeBarriers(data, { i: args.i, j: args.j, tileSize: T, special: state.special, mask });
+  const out = placeBarriers(data, { i: args.i, j: args.j, tileSize: T, curbHeight: state.curbHeight, waterLevel: state.waterLevel, special: state.special, mask });
   out.stats.ms = performance.now() - t0;
   return out;
 }

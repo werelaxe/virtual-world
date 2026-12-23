@@ -57,7 +57,7 @@ export const PEDESTALS = Object.freeze({
 
 /**
  * Bridges (data name) whose landmark model builds their corners in stone, the parapet of the wings included: the embankment sets no
- * pedestal of its own there and no railing between the bank and the deck.
+ * pedestal of its own there and lets its iron run into the stone, and the bridges layer puts no iron on the wings.
  */
 export const OWN_CORNERS = Object.freeze(new Set(['Египетский мост']));
 

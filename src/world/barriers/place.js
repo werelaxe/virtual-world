@@ -12,6 +12,8 @@
  *   model); posts or piers at the ends, at the vertices and between bays.
  * - Gates: a `gate` prop within 1 m of the line cuts it; in a garden the gate stands open (piers only), elsewhere
  *   closed leaves fill it. A `liftgate` (drawn by the furniture) cuts an open gap.
+ * - Bridges (decks.js): a line along a railing of the bridge kit is that railing and is left out; the joints of the
+ *   leaves of a drawbridge cut a line, so that a bay belongs either to the leaf or to the fixed deck.
  * - Solid barriers become one-sided segment pairs for the collision (`segs`, y relative to the ground).
  *
  * Output records use the furniture's layout (props/kinds.js): instances and faces (the cards) in tile-local
@@ -20,6 +22,7 @@
 import { hashFloat } from '../../core/rng.js';
 import { BMODEL, BARRIER_MODELS } from './models.js';
 import { CARD } from './cards.js';
+import { deckContext, railCuts, leafCuts } from './decks.js';
 import { Context, Out, tintOf, yawAlong } from '../props/place.js';
 import { AREA } from '../props/mask.js';
 import { STRIDE, FACE_FLAG } from '../props/kinds.js';
@@ -258,13 +261,14 @@ export function layStretch(out, pts, S, s0, s1, fam, cls, base, seed, opts = {})
 /**
  * Place the barriers of one tile.
  * @param {Object} tile decoded Tile
- * @param {{i: number, j: number, tileSize?: number, special?: Object, mask?: Object}} opts
+ * @param {{i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number, special?: Object, mask?: Object}} opts
  */
 export function placeBarriers(tile, opts) {
   const C = new Context(tile, { ...opts, zones: [] });
   const out = new Out();
   const counts = {};
   let metres = 0;
+  const decks = deckContext(tile, { ...opts, tileSize: opts.tileSize || 250 });
   const gates = (tile.props || []).filter((p) => p && (p.k === 'gate' || p.k === 'liftgate') && Number.isFinite(p.x));
   let idx = 0;
   for (const b of tile.barriers || []) {
@@ -328,6 +332,11 @@ export function placeBarriers(tile, opts) {
       const w = Math.max(1.0, Math.min(6, g.w > 0 ? g.w : 1.4));
       cuts.push([sAt - w / 2, sAt + w / 2]);
       if (g.k === 'gate') gateSpots.push([sAt, w]);
+    }
+    if (decks) {
+      // (a guard rail stands along the roadway, whatever the railing at the edge of the deck)
+      if (b.k !== 'guard_rail') for (const c of railCuts(pts, S, decks.rails)) cuts.push(c);
+      if (decks.leaves.length) for (const c of leafCuts(pts, S, decks)) cuts.push(c);
     }
     const fam = cls.family;
     const seed = u;

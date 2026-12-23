@@ -534,6 +534,8 @@ export class DrawBridges {
     const w = this.ctx.world;
     if (w.roads && w.roads.material) this._carry(w.roads.material, false);
     if (w.wires && w.wires.batches) for (const b of w.wires.batches) if (b && b.material) this._carry(b.material, false);
+    // the poles the contact wires are anchored at beside the joints (wires/joints.js)
+    if (w.wires && w.wires.poles) this._carry(w.wires.poles.material, true);
     // the mapped guard rails and fences on the decks (Blagoveshchensky: three rows of guard rail along the roadway)
     if (w.barriers && w.barriers.root) w.barriers.root.traverse((o) => o.isInstancedMesh && this._carry(o.material, true));
     if (w.far && w.far.root && !this._farDone) {

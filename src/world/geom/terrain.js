@@ -28,6 +28,8 @@ import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
 import { clipTrianglesByLevels } from './clip.js';
 import { closestOnPolyline, polylineLength, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { deckProfile } from '../bridges.js';
+import { deckPlans, guardedEdges, guardSegs } from '../bridges/edges.js';
+import { offsetLine } from '../embankments/shore.js';
 import {
   hexToRgb,
   srgbToLinearByte,
@@ -764,6 +766,7 @@ export function buildTerrain(tile, opts) {
   const bridges = new MeshBuf(LAYOUT, 512);
   const decks = [];
   const segs = [];
+  let plans = null;
   const cDeck = linear(DECK_COLOR);
   const cSide = linear(DECK_SIDE_COLOR);
   const hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
@@ -877,14 +880,20 @@ export function buildTerrain(tile, opts) {
               put(bridges, v + 3, ix0, ph + P, -iy0, 0, 1, 0, cSide, GROUND_KIND.PARAPET, 0);
               bridges.quad(v, v + 1, v + 2, v + 3);
             }
-            // Collision: blocks from the deck side only (reversed direction).
-            segs.push(ix1, -iy1, ix0, -iy0, Math.min(ph, qh) - th, Math.max(ph, qh) + PARAPET_HEIGHT);
           }
           px = qx;
           py = qy;
           ph = qh;
         }
       }
+    }
+
+    // Collision: blocks from the deck side only, along the same edges as the railing of the bridges layer, so that
+    // no invisible wall stands across the way onto a bridge or between two decks.
+    plans = plans || deckPlans(tile, { ...opts, tileSize: S / 100, curbHeight: curb });
+    const topAt = (x, y) => hAt(sAt(x * 100, y * 100));
+    for (const c of guardedEdges(plans.find((d) => d.b === b), { grid, polyKind, S, curb, decks: plans }, topAt)) {
+      guardSegs(segs, offsetLine(c.pts, -PARAPET_WIDTH, c.closed), topAt, th, PARAPET_HEIGHT);
     }
 
     // Lookup data.

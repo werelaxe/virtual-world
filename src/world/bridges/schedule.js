@@ -86,16 +86,21 @@ export const CLOSE_AHEAD = 5 / 60;
 
 /** Hours the leaves take to rise or come down (about 4 min). */
 export const LEAF_TIME = 4 / 60;
-/** Navigation season: 10 April (day 100) to 30 November (day 334). */
+/**
+ * Navigation season: 10 April (day 100) to 30 November (day 334), both included (life.md 10.4). The dates are those
+ * of the calendar at the hour of the opening: every bridge opens after midnight, so the first opening of the year is
+ * in the small hours of 10 April and the last in the small hours of 30 November.
+ */
 export const SEASON = Object.freeze([100, 334]);
-/** Nights without raising: 1-2 May and 9-10 May (the night after the day listed). */
+/** Nights without raising: 1-2 May and 9-10 May, by the evening they begin on (the night after the day listed). */
 const HOLIDAY_NIGHTS = new Set([121, 122, 129, 130]);
 
-/** Whether the night that holds clock time `h` of calendar day `day` is one on which the bridges are raised. */
+/** Whether the bridges are raised in the night that holds clock time `h` of calendar day `day`. */
 function nightInSeason(h, day) {
-  // the night belongs to the evening before it
+  // the evening the night begins on, and the calendar day its openings fall on
   const eve = h < 12 ? day - 1 : day;
-  return eve >= SEASON[0] && eve <= SEASON[1] && !HOLIDAY_NIGHTS.has(eve);
+  const on = eve + 1;
+  return on >= SEASON[0] && on <= SEASON[1] && !HOLIDAY_NIGHTS.has(eve);
 }
 
 /**

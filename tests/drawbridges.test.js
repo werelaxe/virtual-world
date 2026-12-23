@@ -97,13 +97,14 @@ describe('drawbridge contract', () => {
 
   it('keeps every bridge down in winter, on the holiday nights and for bridges that do not open', () => {
     for (const s of DRAW_SPANS) {
-      for (const day of [20, 99, 336, 360, 122, 130]) {
-        // day 100 is 10 April: its small hours still belong to the night of 9 April
+      for (const day of [20, 99, 335, 360, 122, 130]) {
         expect(drawClosed(s.name, 2.5, day), `${s.name} day ${day}`).toBe(false);
         expect(drawOpening(s.name, 2.5, day)).toBe(0);
       }
-      expect(drawClosed(s.name, 2.5, 101)).toBe(true);
-      expect(drawClosed(s.name, 2.5, 335)).toBe(true); // the night of 30 November
+      // the first and the last opening of the year: the small hours of 10 April and of 30 November (life.md 10.4)
+      expect(drawClosed(s.name, 2.5, 100)).toBe(true);
+      expect(drawOpening(s.name, 2.5, 100)).toBeGreaterThan(0);
+      expect(drawClosed(s.name, 2.5, 334)).toBe(true);
     }
     expect(drawClosed('Сампсониевский мост', 2.5, JULY)).toBe(false);
     expect(drawClosed(null, 2.5, JULY)).toBe(false);

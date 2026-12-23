@@ -66,11 +66,12 @@ export function drawUniforms(env) {
 
 /**
  * Vertex code of the carry extension.
- * @param {boolean} instance true: instanced kit pieces, decided as a whole by where the instance stands (never
- *   the tail: what stands beside it is fixed); false: every vertex for itself, tail included (decals, wires)
+ * @param {boolean} instance true: instanced kit pieces, decided as a whole by where the instance stands (on the
+ *   tail only what stands inside the deck, a guard rail along the roadway: the railing and the lamps at the edge
+ *   stand on the walls of the pit); false: every vertex for itself, tail included (decals, wires)
  */
 function carryVertex(instance) {
-  const lo = instance ? '0.08' : '-dlE.x - 0.03';
+  const lo = instance ? 'dlLo' : '-dlE.x - 0.03';
   const hi = instance ? 'dlD.z - 0.08' : 'dlD.z + 0.03';
   const body = /* glsl */ `
   if (uDrawLeafN > 0) {
@@ -95,7 +96,7 @@ function carryVertex(instance) {
       float dlC = dot(dlR, vec2(-dlD.y, dlD.x));
       float dlH = dlT.y - dlP.y;
       if (abs(dlC) > dlD.w + 1.2 || dlH < -3.0 || dlH > 13.0) continue;
-      if (dlA > ${lo} && dlA < ${hi}) {
+${instance ? '      float dlLo = abs(dlC) < dlD.w - 1.0 ? -dlE.x - 0.03 : 0.08;\n' : ''}      if (dlA > ${lo} && dlA < ${hi}) {
         // turn the vertex itself about the axis of the leaf
         vec2 dlQ = dlW.xz - dlP.xz;
         ${instance ? '// a bay that reaches over the joint ends at the tip of its leaf\n        float dlVa = min(dot(dlQ, dlD.xy), dlD.z + 0.1);' : 'float dlVa = dot(dlQ, dlD.xy);'}

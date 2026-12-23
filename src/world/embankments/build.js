@@ -5,7 +5,11 @@
  * - one mesh: battered granite wall faces with a crown stone, the solid parapet of the Neva with its piers,
  *   grass banks, the low granite course of the garden banks, descents to the water;
  * - instance lists for the railing kit (patterns.js): iron bays and granite pedestals, mooring rings;
- * - collision segments along parapets and railings, and the walkable triangles of the descents.
+ * - collision segments along parapets and railings, unbroken round every corner, and the walkable triangles of the
+ *   descents.
+ *
+ * A bank is cut exactly where the decks of the bridges begin and end (bridges/edges.js): where a deck lies level with
+ * it there is the way onto the bridge and no railing, and the railing of the bridge takes over at that very corner.
  *
  * Mesh layout: `position` Float32 x3 (tile-local metres: x east, y up, z south), `normal` Int8 x3,
  * `color` Uint8 x3 (linear), `aEmb` Float32 x3: x = metres along the bank (block pattern), y = KIND of
@@ -14,7 +18,8 @@
 import { MeshBuf } from '../geom/meshbuf.js';
 import { buildPolyGrid, classify, buildItemGrid } from '../geom/grid.js';
 import { hashFloat } from '../../core/rng.js';
-import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt, inPolygon } from './shore.js';
+import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt } from './shore.js';
+import { deckPlans, cutAtDecks, onDeck, DROP } from '../bridges/edges.js';
 import { classifyBank, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, OWN_CORNERS } from './rules.js';
 import { KIND } from './patterns.js';
 
@@ -193,45 +198,6 @@ export class Stone {
   }
 }
 
-/** Insert vertices where a polyline crosses the edges of polygons (rings of flat coordinates, same units). */
-function splitAtPolygons(pts, polys) {
-  if (!polys.length) return pts;
-  const out = [pts[0], pts[1]];
-  for (let k = 0; k + 3 < pts.length; k += 2) {
-    const ax = pts[k];
-    const ay = pts[k + 1];
-    const bx = pts[k + 2];
-    const by = pts[k + 3];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const ts = [];
-    for (const rings of polys) {
-      for (const ring of rings) {
-        for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
-          const cx = ring[j];
-          const cy = ring[j + 1];
-          const ex = ring[i] - cx;
-          const ey = ring[i + 1] - cy;
-          const den = dx * ey - dy * ex;
-          if (Math.abs(den) < 1e-12) continue;
-          const t = ((cx - ax) * ey - (cy - ay) * ex) / den;
-          const s = ((cx - ax) * dy - (cy - ay) * dx) / den;
-          if (t > 1e-4 && t < 1 - 1e-4 && s >= 0 && s <= 1) ts.push(t);
-        }
-      }
-    }
-    ts.sort((p, q) => p - q);
-    let prev = -1;
-    for (const t of ts) {
-      if (t - prev < 1e-4) continue;
-      out.push(ax + dx * t, ay + dy * t);
-      prev = t;
-    }
-    out.push(bx, by);
-  }
-  return out;
-}
-
 function distToLines(px, py, lines) {
   let best = Infinity;
   for (const pl of lines) {
@@ -254,7 +220,9 @@ function distToLines(px, py, lines) {
  * @property {number[]} pts flat x, y (tile metres, water on the right)
  * @property {number} top height of the wall top
  * @property {number} wall WALL @property {number} rail RAIL @property {boolean} parapet
- * @property {boolean} covered under a bridge deck
+ * @property {boolean} covered a bridge deck lies level with it: the way onto the bridge, without a railing
+ * @property {boolean} under a bridge deck lies over it, but higher than a step: the railing stays
+ * @property {boolean} low so near above it that the railing would come through the deck: only the collision of it stays
  * @property {boolean} sand
  * @property {number} startJoin what the stretch touches at its start: 0 nothing (end of the bank), 1 the tile
  *   border, 2 a bridge, 3 another treatment
@@ -265,7 +233,7 @@ function distToLines(px, py, lines) {
  * Split the banks of a tile into stretches of one treatment each.
  * @param {Object} tile decoded Tile
  * @param {{i: number, j: number, tileSize?: number, curbHeight?: number, waterLevel?: number}} opts
- * @returns {{stretches: Stretch[], grid: Object, polyKind: Uint8Array, S: number}}
+ * @returns {{stretches: Stretch[], grid: Object, polyKind: Uint8Array, S: number, decks: import('../bridges/edges.js').DeckPlan[]}}
  */
 export function bankStretches(tile, opts) {
   const T = opts.tileSize || 250;
@@ -289,7 +257,8 @@ export function bankStretches(tile, opts) {
   }
   const grid = buildPolyGrid(S, 64, polys);
   const polyKind = Uint8Array.from(kinds);
-  const out = { stretches: [], grid, polyKind, S };
+  const decks = deckPlans(tile, { ...opts, tileSize: T, curbHeight: curb });
+  const out = { stretches: [], grid, polyKind, S, decks };
   if (!waters.length) return out;
 
   const srcPolys = [];
@@ -309,14 +278,6 @@ export function bankStretches(tile, opts) {
       walls.push(b.pl.map((v) => v / 100));
     }
   }
-  const decks = [];
-  // decks whose landmark model closes their wings towards the water
-  const closed = new Set();
-  for (const b of tile.bridges || []) {
-    if (!b || !ok(b.p)) continue;
-    decks.push(b.p.map((ring) => Array.from(ring, (v) => v / 100)));
-    if (OWN_CORNERS.has(b.n)) closed.add(decks[decks.length - 1]);
-  }
   const onEdge = (x, y) => x < 0.03 || y < 0.03 || x > T - 0.03 || y > T - 0.03;
 
   for (const run of runs) {
@@ -325,23 +286,10 @@ export function bankStretches(tile, opts) {
     // remember which original segment each simplified vertex starts
     const segOf = simp.index;
     let pts = simp.pts;
-    const attrAt = (x, y) => {
-      // nearest original segment by walking the simplified ones: cheap and good enough for names and tops
-      let best = 0;
-      let bd = Infinity;
-      for (let k = 0; k + 3 < pts0.length; k += 2) {
-        const mx = (pts0[k] + pts0[k + 2]) / 2;
-        const my = (pts0[k + 1] + pts0[k + 3]) / 2;
-        const d = (mx - x) * (mx - x) + (my - y) * (my - y);
-        if (d < bd) {
-          bd = d;
-          best = k >> 1;
-        }
-      }
-      return Math.min(run.w.length - 1, segOf[Math.min(segOf.length - 1, best)]);
-    };
-    const pts0 = pts;
-    pts = splitAtPolygons(pts, decks);
+    const attrOf = (k) => Math.min(run.w.length - 1, segOf[Math.min(segOf.length - 1, k)]);
+    // the bank is cut exactly where decks begin and end (edges.js), so that no iron runs across a way onto a bridge
+    const cut = cutAtDecks(pts, (k) => run.top[attrOf(k)], decks);
+    pts = cut.pts;
     const n = pts.length >> 1;
     // per segment: treatment key
     const seg = [];
@@ -349,42 +297,35 @@ export function bankStretches(tile, opts) {
       const mx = (pts[2 * k] + pts[2 * k + 2]) / 2;
       const my = (pts[2 * k + 1] + pts[2 * k + 3]) / 2;
       const len = Math.hypot(pts[2 * k + 2] - pts[2 * k], pts[2 * k + 3] - pts[2 * k + 1]);
-      const o = attrAt(mx, my);
+      const o = attrOf(cut.src[k]);
       const water = waters[run.w[o] - roads.length] || {};
       const walled = walls.length > 0 && distToLines(mx, my, walls) < 5;
       const c = classifyBank(water.n, water.k, e0 + mx, n0 + my, walled);
-      let covered = false;
-      // (where the end of such a deck lies right on the edge of the bank, iron there would bar the way onto the bridge)
-      const px = mx + (0.3 * (pts[2 * k + 3] - pts[2 * k + 1])) / (len || 1);
-      const py = my - (0.3 * (pts[2 * k + 2] - pts[2 * k])) / (len || 1);
-      for (const d of decks) {
-        if (inPolygon(d, mx, my) || (closed.has(d) && inPolygon(d, px, py))) {
-          covered = true;
-          break;
-        }
-      }
+      const covered = cut.deck[k] === 1;
+      const under = cut.deck[k] >= 2;
+      const low = cut.deck[k] === 3;
       // a bank under a bridge is an abutment: always a wall
-      if (covered && (c.wall === WALL.SLOPE || c.wall === WALL.LOW || c.wall === WALL.NONE)) {
+      if ((covered || under) && (c.wall === WALL.SLOPE || c.wall === WALL.LOW || c.wall === WALL.NONE)) {
         c.wall = WALL.CANAL;
       }
-      // the roadway itself reaching the water is a bridge approach: the bridge brings its own railings, and
-      // iron or a parapet across a carriageway would block it
-      const bare = covered || run.top[o] < 0.05;
+      // (a roadway that reaches the water where no deck goes on keeps its railing: there is nothing to drive onto)
       seg.push({
         wall: c.wall,
-        rail: bare ? RAIL.NONE : c.rail,
-        parapet: bare ? false : c.parapet,
+        rail: covered || low ? RAIL.NONE : c.rail,
+        parapet: covered || low ? false : c.parapet,
         covered,
+        under,
+        low: low && (c.parapet || c.rail !== RAIL.NONE),
         top: run.top[o],
         sand: c.wall === WALL.SLOPE && water.n !== undefined && /Нева|Невка|залив|губа/.test(water.n),
         len,
         key: '',
       });
     }
-    for (const s of seg) s.key = `${s.wall}|${s.rail}|${s.parapet ? 1 : 0}|${s.covered ? 1 : 0}|${s.top}`;
+    for (const s of seg) s.key = `${s.wall}|${s.rail}|${s.parapet ? 1 : 0}|${s.covered ? 1 : 0}|${s.under ? 1 : 0}${s.low ? 1 : 0}|${s.top}`;
     // short odd pieces take the treatment of what comes before them (never across a bridge edge)
     for (let k = 1; k < seg.length; k++) {
-      if (seg[k].key === seg[k - 1].key || seg[k].covered !== seg[k - 1].covered || seg[k].top !== seg[k - 1].top) continue;
+      if (seg[k].key === seg[k - 1].key || seg[k].covered !== seg[k - 1].covered || seg[k].under !== seg[k - 1].under || seg[k].top !== seg[k - 1].top) continue;
       let len = 0;
       let e = k;
       while (e < seg.length && seg[e].key === seg[k].key) len += seg[e++].len;
@@ -407,6 +348,8 @@ export function bankStretches(tile, opts) {
         rail: s.rail,
         parapet: s.parapet,
         covered: s.covered,
+        under: s.under,
+        low: s.low,
         sand: s.sand,
         startJoin: join(first, first > 0 ? seg[first - 1] : run.closed ? seg[seg.length - 1] : null),
         endJoin: join(k, k < seg.length ? seg[k] : run.closed ? seg[0] : null),
@@ -443,7 +386,7 @@ export function buildEmbankments(tile, opts) {
   const waterLevel = opts.waterLevel !== undefined ? opts.waterLevel : -2.6;
   const bed = waterLevel - BED_DEPTH;
   const seed = ((opts.i + 512) * 4099 + (opts.j + 512)) | 0;
-  const { stretches, grid, polyKind, S } = bankStretches(tile, opts);
+  const { stretches, grid, polyKind, S, decks } = bankStretches(tile, opts);
   // corners of the bridges whose landmark model builds them in stone: the iron runs into that stone, without a pedestal
   const own = [];
   for (const b of tile.bridges || []) if (b && OWN_CORNERS.has(b.n) && Array.isArray(b.p) && b.p[0]) own.push(b.p[0]);
@@ -461,6 +404,29 @@ export function buildEmbankments(tile, opts) {
   const W = WALLS;
   const P = { x: 0, y: 0, dx: 1, dy: 0, seg: 0 };
 
+  /**
+   * Collision along a piece of bank, `inset` inside its edge and without a break at the corners (the bays leave bits
+   * out there); the segments run against the bank, so that their solid side faces the land.
+   */
+  const guards = [];
+  const guard = (line, inset, y0, y1) => {
+    const face = offsetLine(line, -inset);
+    const m = face.length;
+    for (let k = 0; k + 3 < m; k += 2) {
+      // (a deck that runs along the bank can lie half a metre above it: from there the railing must not be a step)
+      const deckY = highestDeck(decks, face[k], face[k + 1], face[k + 2], face[k + 3], y0 + DROP);
+      const dx = face[k + 2] - face[k];
+      const dy = face[k + 3] - face[k + 1];
+      const pieces = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 5));
+      for (let q = 0; q < pieces; q++) {
+        const a = q / pieces;
+        const b = (q + 1) / pieces;
+        segs.push(face[k] + dx * b, -(face[k + 1] + dy * b), face[k] + dx * a, -(face[k + 1] + dy * a), y0, Math.max(y1, deckY + 1));
+      }
+    }
+    guards.push({ ax: line[0], ay: line[1], bx: line[m - 2], by: line[m - 1], fx: face[0], fy: face[1], tx: face[m - 2], ty: face[m - 1], y0, y1 });
+  };
+
   let si = 0;
   for (const s of stretches) {
     si++;
@@ -475,7 +441,7 @@ export function buildEmbankments(tile, opts) {
 
     /* ---- where a descent goes (decided first: parapets and railings leave a gap for it) */
     let gap = null;
-    if (near && !s.covered && (s.wall === WALL.CANAL || s.wall === WALL.NEVA) && (s.rail !== RAIL.NONE || s.parapet)) {
+    if (near && !s.covered && !s.under && (s.wall === WALL.CANAL || s.wall === WALL.NEVA) && (s.rail !== RAIL.NONE || s.parapet)) {
       gap = planDescent(s, length, seed, si, tile, T, waterLevel);
     }
     // the boats (src/sim/boats/worker.js) only ask where the descents are: no geometry
@@ -500,7 +466,7 @@ export function buildEmbankments(tile, opts) {
         st.strip(lineC, top - 0.04, lineC, top - W.crownH + 0.05, 1, col, KIND.PLAIN, rnd);
         st.strip(lineC, top - W.crownH + 0.05, lineF, top - W.crownH, 1, col, KIND.PLAIN, rnd);
         // mooring rings in the face
-        if (!s.covered && length > 10) {
+        if (!s.covered && !s.under && length > 10) {
           const count = Math.max(1, Math.round(length / W.ringPitch));
           for (let k = 0; k < count; k++) {
             const at = (length * (k + 0.5)) / count + (hashFloat(seed, si * 131 + k) - 0.5) * 3;
@@ -556,13 +522,17 @@ export function buildEmbankments(tile, opts) {
     }
 
     if (s.covered) continue;
+    if (s.low && near) {
+      // nobody creeps between the bank and the deck above it into the water (the deck is walked on over this)
+      guard(pts, W.parapetW, top, top + DROP + 0.4);
+    }
 
     /* ---- the solid parapet of the Neva */
     if (s.parapet) {
       const pieces = gap ? cutLine(pts, gap.gaps) : [pts];
       for (const piece of pieces) {
-        if (lineLength(piece) < 0.4) continue;
-        parapet(st, piece, top, rnd, near, segs);
+        guard(piece, guardInset(s), top, top + W.parapetH);
+        if (lineLength(piece) >= 0.4) parapet(st, piece, top, rnd, near);
       }
       if (near) {
         const count = Math.floor(length / W.pierPitch);
@@ -579,58 +549,48 @@ export function buildEmbankments(tile, opts) {
     /* ---- iron railings between pedestals */
     if (near && s.rail !== RAIL.NONE) {
       const def = RAILINGS[s.rail];
-      const inset = def.post === POST.NONE ? 0.12 : 0.26;
-      const line = offsetLine(pts, -inset);
+      const inset = railInset(s.rail);
       const iron = s.rail === RAIL.GRI ? IRON_GRI_COLOR : IRON_COLOR;
-      const parts = splitAtCorners(line, (12 * Math.PI) / 180);
-      let run = 0;
-      for (let pi = 0; pi < parts.length; pi++) {
-        const [a, b] = parts[pi];
-        let len = 0;
-        for (let k = a; k < b; k++) len += Math.hypot(line[2 * k + 2] - line[2 * k], line[2 * k + 3] - line[2 * k + 1]);
-        if (len < 0.3) {
-          run += len;
-          continue;
-        }
-        const count = bayCount(len, def.pitch);
-        const div = divideLine(line, a, b, count);
-        for (let k = 0; k < count; k++) {
-          const x0 = div[2 * k];
-          const y0 = div[2 * k + 1];
-          const x1 = div[2 * k + 2];
-          const y1 = div[2 * k + 3];
-          const l = Math.hypot(x1 - x0, y1 - y0) || 1;
-          const dx = (x1 - x0) / l;
-          const dy = (y1 - y0) / l;
-          const s0 = run + (len * k) / count;
-          const s1 = run + (len * (k + 1)) / count;
-          let inGap = false;
-          if (gap) for (const g of gap.gaps) if (s1 > g[0] + 0.05 && s0 < g[1] - 0.05) inGap = true;
-          // the pedestal at the start of the bay
-          const firstOfAll = pi === 0 && k === 0;
-          const last = pi === parts.length - 1 && k === count - 1;
-          const bare0 = firstOfAll && s.startJoin === 2 && ownCorner(x0, y0);
-          const bare1 = last && s.endJoin === 2 && ownCorner(x1, y1);
-          if (def.post !== POST.NONE && !bare0) {
-            const corner = firstOfAll && s.startJoin === 2;
-            posts.push(x0, top, -y0, dx, -dy, corner ? POST.CORNER : def.post, 0xffffff, 1);
-          }
-          if (!inGap) {
+      // (the line is cut where a descent begins and ends: beside its entry the iron goes on to a pedestal)
+      const pieces = gap ? cutLine(pts, gap.gaps) : [pts];
+      for (let q = 0; q < pieces.length; q++) {
+        const line = offsetLine(pieces[q], -inset);
+        guard(pieces[q], guardInset(s), top, top + def.ironH + def.lift);
+        const parts = splitAtCorners(line, (12 * Math.PI) / 180).filter(([a, b]) => pathLength(line, a, b) >= 0.3);
+        // what the piece touches at its two ends (see Stretch)
+        const startJoin = q === 0 && !(gap && gap.gaps[0][0] < 0.05) ? s.startJoin : 0;
+        const endJoin = q === pieces.length - 1 ? s.endJoin : 0;
+        for (let pi = 0; pi < parts.length; pi++) {
+          const [a, b] = parts[pi];
+          const count = bayCount(pathLength(line, a, b), def.pitch);
+          const div = divideLine(line, a, b, count);
+          for (let k = 0; k < count; k++) {
+            const x0 = div[2 * k];
+            const y0 = div[2 * k + 1];
+            const x1 = div[2 * k + 2];
+            const y1 = div[2 * k + 3];
+            const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+            const dx = (x1 - x0) / l;
+            const dy = (y1 - y0) / l;
+            // the pedestal at the start of the bay
+            const firstOfAll = pi === 0 && k === 0;
+            const last = pi === parts.length - 1 && k === count - 1;
+            const bare0 = firstOfAll && startJoin === 2 && ownCorner(x0, y0);
+            const bare1 = last && endJoin === 2 && ownCorner(x1, y1);
+            if (def.post !== POST.NONE && !bare0) {
+              const corner = firstOfAll && startJoin === 2;
+              posts.push(x0, top, -y0, dx, -dy, corner ? POST.CORNER : def.post, 0xffffff, 1);
+            }
             const h = def.postW / 2;
             const h0 = bare0 ? -0.25 : h;
             const h1 = bare1 ? -0.25 : h;
             bays.push(x0 + dx * h0, top + def.lift, -(y0 + dy * h0), x1 - dx * h1, top + def.lift, -(y1 - dy * h1), s.rail, iron);
-            // collision: the land side is blocked (segment reversed so that its solid side faces the land)
-            const ox = -dy * 0.12;
-            const oy = dx * 0.12;
-            segs.push(x1 + ox, -(y1 + oy), x0 + ox, -(y0 + oy), top, top + def.ironH + def.lift);
-          }
-          // the last pedestal of the stretch; at a tile border the next tile starts with one
-          if (last && def.post !== POST.NONE && s.endJoin !== 1 && !bare1) {
-            posts.push(x1, top, -y1, dx, -dy, s.endJoin === 2 ? POST.CORNER : def.post, 0xffffff, 1);
+            // the last pedestal of the stretch; at a tile border the next tile starts with one
+            if (last && def.post !== POST.NONE && endJoin !== 1 && !bare1) {
+              posts.push(x1, top, -y1, dx, -dy, endJoin === 2 ? POST.CORNER : def.post, 0xffffff, 1);
+            }
           }
         }
-        run += len;
       }
     }
 
@@ -638,6 +598,15 @@ export function buildEmbankments(tile, opts) {
     if (gap) {
       descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris);
       stats.descents++;
+    }
+  }
+
+  // where two stretches of different treatment meet at a corner their lines end apart
+  for (const g of guards) {
+    for (const o of guards) {
+      // (the water polygons of the map meet to within centimetres; the entry of a descent is wider than this)
+      if (Math.hypot(g.bx - o.ax, g.by - o.ay) > 0.3 || Math.hypot(g.tx - o.fx, g.ty - o.fy) < 0.02) continue;
+      segs.push(o.fx, -o.fy, g.tx, -g.ty, Math.min(g.y0, o.y0), Math.max(g.y1, o.y1));
     }
   }
 
@@ -657,6 +626,41 @@ export function buildEmbankments(tile, opts) {
     triGrid: buildItemGrid(triArr, triArr.length / 9, 9, 0, 2, 3, 3, 8),
     stats,
   };
+}
+
+/** Height of the highest deck, not above `max`, beside a piece of railing (looked at 0.3 m to its left), or -Infinity. */
+function highestDeck(decks, ax, ay, bx, by, max) {
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const ox = (-(by - ay) / len) * 0.3;
+  const oy = ((bx - ax) / len) * 0.3;
+  let best = -Infinity;
+  for (const d of decks) {
+    if (Math.max(ax, bx) + 0.3 < d.x0 || Math.min(ax, bx) - 0.3 > d.x1 || Math.max(ay, by) + 0.3 < d.y0 || Math.min(ay, by) - 0.3 > d.y1) continue;
+    const m = Math.max(1, Math.ceil(len));
+    for (let q = 0; q <= m; q++) {
+      const x = ax + ((bx - ax) * q) / m + ox;
+      const y = ay + ((by - ay) * q) / m + oy;
+      if (!onDeck(d, x, y)) continue;
+      const h = d.top(x, y);
+      if (h <= max && h > best) best = h;
+    }
+  }
+  return best;
+}
+
+/** How far inside the edge of the bank the iron stands. */
+const railInset = (rail) => (RAILINGS[rail].post === POST.NONE ? 0.12 : 0.26);
+
+/** How far inside the edge of the bank the collision of its railing or parapet runs. @param {Stretch} s */
+export function guardInset(s) {
+  return s.parapet ? WALLS.parapetW + WALLS.plinthOut : railInset(s.rail) + 0.12;
+}
+
+/** Length of a polyline between two of its vertices. */
+function pathLength(pts, a, b) {
+  let len = 0;
+  for (let k = a; k < b; k++) len += Math.hypot(pts[2 * k + 2] - pts[2 * k], pts[2 * k + 3] - pts[2 * k + 1]);
+  return len;
 }
 
 /** The parts of a polyline outside the intervals `[from, to]` of its length (sorted, not overlapping). */
@@ -687,7 +691,7 @@ function cutLine(pts, gaps) {
 }
 
 /** The granite parapet of the Neva along a line: 1.0 high, 0.45 wide, a plinth on the pavement side. */
-function parapet(st, pts, top, rnd, near, segs) {
+function parapet(st, pts, top, rnd, near) {
   const W = WALLS;
   const outer = offsetLine(pts, 0.0);
   const inner = offsetLine(pts, -W.parapetW);
@@ -731,12 +735,6 @@ function parapet(st, pts, top, rnd, near, segs) {
     st.strip(outer, top, outer, h, 1, C_NEVA, KIND.PLAIN, rnd);
     st.strip(outer, h, inner, h, 2, C_NEVA, KIND.PLAIN, rnd);
     st.strip(inner, h, inner, top, -1, C_NEVA, KIND.PLAIN, rnd);
-  }
-  if (segs) {
-    const face = offsetLine(pts, -W.parapetW - W.plinthOut);
-    for (let k = 0; k < n - 1; k++) {
-      segs.push(face[2 * k + 2], -face[2 * k + 3], face[2 * k], -face[2 * k + 1], top, h);
-    }
   }
 }
 
@@ -890,8 +888,8 @@ function descent(st, s, gap, top, waterLevel, bed, rnd, segs, tris) {
     endCap(a0, bed, top + balH, -sgn);
     st.quad(at(a0, 0, top), at(a0, w, top), at(a0, w, top + balH), at(a0, 0, top + balH), dx * sgn, 0, -dy * sgn, col, 0, w, KIND.ASHLAR, rnd);
     {
-      // nobody walks off the far end of the platform
-      const c0 = at(a0, 0, top);
+      // nobody walks off the far end of the platform, nor through the slit between it and the railing of the bank
+      const c0 = at(a0, -guardInset(s), top);
       const c1 = at(a0, w, top);
       if (sgn > 0) segs.push(c1[0], c1[2], c0[0], c0[2], top, top + balH);
       else segs.push(c0[0], c0[2], c1[0], c1[2], top, top + balH);

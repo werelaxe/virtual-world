@@ -9,6 +9,7 @@
  */
 import { CONTACT_HEIGHT, PAIR_SPACING } from './kinds.js';
 import { hashFloat } from '../../core/rng.js';
+import { jointed } from './joints.js';
 
 /**
  * @typedef {Object} ContactLine
@@ -140,9 +141,10 @@ export function linesForTile(C, i, j) {
 
 /**
  * The wires of every contact line, ready to draw: one polyline per wire (two for a trolleybus pair, `PAIR_SPACING`
- * apart across the line), each point lowered by the sag of its bay between two hangers `bay` metres apart.
+ * apart across the line), each point lowered by the sag of its bay between two hangers `bay` metres apart, and cut at
+ * the joints of the drawbridges (`joints`, wires/joints.js).
  * @param {{lines: ContactLine[]}} C `contactLines` result
- * @param {{bay?: number, sag?: number}} [o]
+ * @param {{bay?: number, sag?: number, joints?: import('./joints.js').JointedSpan[]}} [o]
  * @returns {Array<{wires: Float32Array[], x0: number, z0: number, x1: number, z1: number}>}
  */
 export function contactWires(C, o = {}) {
@@ -174,7 +176,7 @@ export function contactWires(C, o = {}) {
         w[k * 3 + 1] = p[k * 3 + 1] - sag * 4 * u * (1 - u);
         w[k * 3 + 2] = p[k * 3 + 2] + dx * off;
       }
-      return w;
+      return o.joints ? jointed(w, L, o.joints) : w;
     });
     out.push({ wires, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1 });
   }

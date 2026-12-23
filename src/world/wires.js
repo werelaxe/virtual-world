@@ -8,16 +8,19 @@
  *   their droppers, the steel cables of the cable-hung lamps and the black data cables slung from roof to roof
  *   (tier C streets: 4-6 per 100 m), all placed by the lamp placement (`ctx.world.lamps.tiles[].spans`).
  *
+ * - at the drawbridges, the portals the contact wires are anchored at on both sides of every joint (wires/joints.js):
+ *   one more instanced draw for their poles, only near a drawbridge;
  * - from 1 December to 15 January, the festive light strings under the span wires of the tier A streets.
  *
  * Two instanced draws (wires/batch.js): straight pieces of the contact wires, and sagging spans. Only what is
  * within the draw distance (`wires.distance`) is drawn, fading out before it; `wires.density` keeps a share of
  * the data cables.
  */
-import { Group, Vector2 } from 'three';
+import { Group, InstancedMesh, LatheGeometry, Matrix4, MeshStandardMaterial, Vector2 } from 'three';
 import { WireBatch } from './wires/batch.js';
 import { contactLines, contactWires } from './wires/contact.js';
 import { WIRE, festive } from './wires/kinds.js';
+import { leafJoints, portalWires, POLE_HEIGHT } from './wires/joints.js';
 import { SPAN_STRIDE } from './lamps/catalog.js';
 import { hashFloat } from '../core/rng.js';
 
@@ -56,6 +59,22 @@ const REBUILD_STEP = 8;
 
 let S = null;
 const _px = new Vector2();
+const _m = new Matrix4();
+
+/** The poles of the portals at the drawbridges: a tapered steel pole on a collar, the same few for the whole city. */
+function portalPoles(count) {
+  const H = POLE_HEIGHT;
+  const g = new LatheGeometry([[0.2, 0], [0.2, 0.05], [0.15, 0.1], [0.14, 3.6], [0.11, H - 0.1], [0, H]].map((p) => new Vector2(p[0], p[1])), 8);
+  const m = new MeshStandardMaterial({ color: 0x2c3431, roughness: 0.6, metalness: 0.2 });
+  m.name = 'wire-poles';
+  const mesh = new InstancedMesh(g, m, Math.max(1, count));
+  mesh.name = 'wire-poles';
+  mesh.count = 0;
+  mesh.visible = false;
+  // a drawbridge is seen whole or not at all, and a raised leaf carries its poles out of any box
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 const sys = {
   id: 'wires',
@@ -79,6 +98,8 @@ const sys = {
       spans,
       contact: null,
       contactPrepared: null,
+      joints: [],
+      poles: null,
       distance: ctx.settings.get('wires.distance'),
       density: ctx.settings.get('wires.density'),
       lastX: 1e9,
@@ -88,12 +109,16 @@ const sys = {
       dirty: true,
       festive: false,
       off: [],
-      stats: { contact: 0, spans: 0, data: 0, garlands: 0, festive: false, tris: 0, calls: 0 },
+      stats: { portals: 0, contact: 0, spans: 0, data: 0, garlands: 0, festive: false, tris: 0, calls: 0 },
     };
     if (ctx.world.nav) {
       try {
         S.contact = contactLines(ctx.world.nav, { tileSize: ctx.city.tileSize });
-        S.contactPrepared = contactWires(S.contact, { bay: BAY, sag: CONTACT_SAG });
+        const joints = leafJoints(ctx.city.curbHeight, ctx.city.waterLevel);
+        S.contactPrepared = contactWires(S.contact, { bay: BAY, sag: CONTACT_SAG, joints });
+        S.joints = joints.map((j) => ({ j, ...portalWires(j, S.contactPrepared) })).filter((q) => q.poles.length);
+        S.poles = portalPoles(S.joints.reduce((n, q) => n + q.poles.length, 0));
+        root.add(S.poles);
       } catch (err) {
         console.warn('[wires] no contact lines:', err && err.message);
       }
@@ -111,6 +136,10 @@ const sys = {
       get batches() {
         return S ? [S.lines, S.spans] : [];
       },
+      /** The poles of the portals at the drawbridges: instanced, a pole on a raised leaf turns with it (or null). */
+      get poles() {
+        return S ? S.poles : null;
+      },
     };
   },
 
@@ -121,6 +150,7 @@ const sys = {
     if (LL && typeof LL.apply === 'function') {
       LL.apply(S.lines.material);
       LL.apply(S.spans.material);
+      if (S.poles) LL.apply(S.poles.material);
     }
     const fest0 = festive(ctx.env.dayOfYear || 172);
     if (fest0 !== S.festive) {
@@ -145,6 +175,11 @@ const sys = {
     for (const f of S.off) f();
     S.lines.dispose();
     S.spans.dispose();
+    if (S.poles) {
+      S.poles.geometry.dispose();
+      S.poles.material.dispose();
+      S.poles.dispose();
+    }
     S.root.removeFromParent();
     if (S.ctx.world.wires) S.ctx.world.wires = null;
     S = null;
@@ -181,6 +216,17 @@ function rebuild(cam, lamps, lv) {
       }
     }
   }
+  let nP = 0;
+  for (const { j, spans: hung, poles } of S.joints) {
+    if (Math.hypot(j.x - cam.x, cam.y, j.z - cam.z) > D + j.r) continue;
+    for (const w of hung) spans.add(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7] ? WIRE.DROPPER : WIRE.SPAN);
+    for (const p of poles) S.poles.setMatrixAt(nP++, _m.makeTranslation(p[0], p[1], p[2]));
+  }
+  if (S.poles) {
+    S.poles.count = nP;
+    S.poles.visible = nP > 0;
+    S.poles.instanceMatrix.needsUpdate = nP > 0;
+  }
   let nS = 0;
   let nD = 0;
   let nG = 0;
@@ -212,12 +258,13 @@ function rebuild(cam, lamps, lv) {
   spans.end();
   const st = S.stats;
   st.contact = nC;
+  st.portals = nP / 2;
   st.spans = nS;
   st.data = nD;
   st.garlands = nG;
   st.festive = S.festive;
-  st.tris = lines.triangles() + spans.triangles();
-  st.calls = (lines.count ? 1 : 0) + (spans.count ? 1 : 0);
+  st.tris = lines.triangles() + spans.triangles() + (nP ? (nP * S.poles.geometry.index.count) / 3 : 0);
+  st.calls = (lines.count ? 1 : 0) + (spans.count ? 1 : 0) + (nP ? 1 : 0);
 }
 
 export default sys;

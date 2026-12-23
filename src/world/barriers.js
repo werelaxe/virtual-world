@@ -92,6 +92,8 @@ export default {
     const ground = cityGround(ctx.city.id).ground;
     await ctx.workers.broadcast('barriers.setup', {
       tileSize: T,
+      curbHeight: ctx.city.curbHeight,
+      waterLevel: ctx.city.waterLevel,
       special: ground ? { parade: ground.parade || [], plazas: ground.plazas || [] } : null,
     });
     const models = await ctx.workers.call('barriers.models', {});
