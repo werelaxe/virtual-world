@@ -1,0 +1,62 @@
+{
+  "name": "falconet",
+  "title": "Пётр I и конь (Э. М. Фальконе, голова М. А. Колло, змея Ф. Г. Гордеева, 1782)",
+  "source": "scripts/equestrian/groups/falconet.js (node scripts/equestrian/bake.mjs falconet --out=<file>.vws)",
+  "height": 5.42,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [-0.99, 3.61, 0.02, 1.11, 5.7, 2.12],
+      "tris": {
+        "near": 13000,
+        "lite": 5600,
+        "mid": 760,
+        "far": 60
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-1.84, 4.23, -0.08, -1.18, 4.88, 0.57],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [-0.19, 3.6, -0.48, 0.46, 4.26, 0.18],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "hilt",
+      "box": [0.28, 3.67, -0.78, 0.76, 4.15, -0.3],
+      "tris": {
+        "near": 2600,
+        "lite": 1100,
+        "mid": 80
+      }
+    },
+    {
+      "name": "rider-head",
+      "box": [-0.42, 4.75, -1.22, 0.42, 5.59, -0.38],
+      "tris": {
+        "near": 9000,
+        "lite": 4200,
+        "mid": 420,
+        "far": 34
+      }
+    }
+  ],
+  "levels": {
+    "near": 112000,
+    "lite": 52000,
+    "mid": 7000,
+    "far": 640
+  }
+}

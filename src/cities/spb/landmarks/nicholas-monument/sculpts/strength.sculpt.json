@@ -1,0 +1,41 @@
+{
+  "name": "strength",
+  "title": "Сила (Р. К. Залеман, 1859)",
+  "source": "scripts/equestrian/groups/virtues.js (node scripts/equestrian/bake.mjs virtues:strength --out=<file>.vws)",
+  "height": 3.272,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [-0.41, 2.58, -1.07, 0.43, 3.42, -0.23],
+      "tris": {
+        "near": 3600,
+        "lite": 1500,
+        "mid": 90,
+        "far": 12
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-0.69, 1.31, -0.38, -0.17, 1.83, 0.14],
+      "tris": {
+        "near": 1300,
+        "lite": 500
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [0.75, 1.57, -1.01, 1.27, 2.09, -0.49],
+      "tris": {
+        "near": 1300,
+        "lite": 500
+      }
+    }
+  ],
+  "levels": {
+    "near": 17500,
+    "lite": 7600,
+    "mid": 480,
+    "far": 110
+  }
+}

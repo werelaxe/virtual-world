@@ -37,7 +37,7 @@ const VASES = [[-13.56, -11.85], [-7.55, -11.74], [-3.62, -11.0], [5.05, -10.95]
 const VASE = { ped: 1.0, w: 0.72, h: 1.12 };
 /** The vases joined by a railing. */
 const STREET = [[0, 1], [4, 5]];
-const HEAD = 0.87;
+const HEAD = 0.9;
 
 export const meta = {
   id: 'bezborodko-pier',
@@ -92,7 +92,9 @@ export function build(k, env) {
     ownLight(g, under);
     const from = g.nv;
     g.mat(m.sphinx).box({ w: PED.sw, d: PED.sd, h: PED.slab, y: PED.h, open: 'b' });
+    // (the two of a pair are twins in a mirror, the tail on the inner side)
     g.push().at(0, PED.h + PED.slab, 0.02);
+    if (p.x > 0) g.scale(-1, 1, 1);
     if (!drawSculpt(g, env, 'dacha-sphinx', { far: sphinxFar, height: HEAD })) g.sphinx({ l: 1.5, style: 'egypt', crown: false, detail: 'medium' });
     g.pop();
     ownLight(g, from);

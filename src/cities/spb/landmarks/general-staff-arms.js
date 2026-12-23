@@ -1,0 +1,54 @@
+/**
+ * The hammered copper of the front of the General Staff arch (S. Pimenov and V. Demut-Malinovsky, 1828): on every pier a
+ * warrior in Roman armour between the columns, a great trophy of arms before the pier and a hanging one under the capitals;
+ * in the spandrels two Glories flying to the keystone with wreaths, their feet on globes.
+ * Two more of the great trophies stand in niches in the passage, two of the hanging ones in the spandrels of the back.
+ * Dossier: docs/style/landmarks.md §3.3.
+ *
+ * The warriors are two men: a young one on the left pier, his hand on the rim of the shield, and an old bearded one on the
+ * right, a wreath in the lowered hand. The trophies and the Glories are pairs in a mirror, as cast.
+ *
+ * Sculpted in clay by scripts/chariots/ after photographs, baked by scripts/pack-statue.mjs. The pedestals and the walls
+ * are in `general-staff/arch.js`, the places in `chariots/layout.js`.
+ *
+ * Local frame: origin on the pavement on the axis of the arch, in the plane of its front; +z = towards the Winter Palace.
+ */
+import { sculptFiles } from '../../../world/landmark/sculpt.js';
+import { STAFF, STAFF_ARMS, STAFF_COPPER, onMap } from './chariots/layout.js';
+import { drawFigures } from './chariots/draw.js';
+import young from './chariots/sculpts/staff-young.far.js';
+import old from './chariots/sculpts/staff-old.far.js';
+import trophy from './chariots/sculpts/staff-trophy.far.js';
+import spray from './chariots/sculpts/staff-spray.far.js';
+import spandrel from './chariots/sculpts/staff-spandrel.far.js';
+
+const FAR = { 'staff-young': young, 'staff-old': old, 'staff-trophy': trophy, 'staff-spray': spray, 'staff-spandrel': spandrel };
+
+export const meta = {
+  id: 'general-staff-arms',
+  name: 'Арка Главного штаба: воины и арматуры',
+  replaces: [],
+  at: onMap(STAFF, STAFF.axis, STAFF.front),
+  facing: STAFF.facing,
+  ground: 'curb',
+  radius: 15,
+  height: 20.5,
+  nearTo: 62,
+  midTo: 330,
+  flood: { color: '#FFF1DC', strength: 0.6 },
+  studio: { detail: [-11.2, 10.5, 1, 26, -14, 0] },
+};
+
+export const sculpts = (q) => sculptFiles(Object.keys(FAR), q, (name) => new URL(`./chariots/sculpts/${name}.vws`, import.meta.url));
+
+export function build(k, env) {
+  const g = k.geo(env);
+  g.mat(k.mat(k.KIND.patina, STAFF_COPPER)).ao(1);
+  drawFigures(g, env, STAFF_ARMS, FAR);
+  return g;
+}
+
+/** The piers and the pedestals are walls of the building; a flier meets the warriors on theirs. */
+export function collision(c) {
+  for (const q of STAFF_ARMS) if (/young|old/.test(q.name)) c.box({ x: q.at[0], z: q.at[2], w: 1.5, d: 1.2, y0: q.at[1], y1: q.at[1] + 3.6 });
+}

@@ -1,0 +1,62 @@
+{
+  "name": "apollo-erato",
+  "title": "Александринский театр: муза с лирой в правой нише",
+  "source": "scripts/chariots/groups/apollo.js, part erato (node scripts/chariots/bake.mjs apollo-erato)",
+  "height": 2.959,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.265,
+        2.467,
+        -0.137,
+        0.265,
+        2.997,
+        0.393
+      ],
+      "tris": {
+        "near": 4420,
+        "lite": 1785,
+        "mid": 476,
+        "far": 24
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.386,
+        2.021,
+        0.291,
+        0.713,
+        2.348,
+        0.618
+      ],
+      "tris": {
+        "near": 910,
+        "lite": 368
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.006,
+        1.852,
+        0.353,
+        0.321,
+        2.179,
+        0.681
+      ],
+      "tris": {
+        "near": 910,
+        "lite": 368
+      }
+    }
+  ],
+  "levels": {
+    "near": 26000,
+    "lite": 10500,
+    "mid": 3400,
+    "far": 90
+  }
+}

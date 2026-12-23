@@ -1,0 +1,32 @@
+{
+  "name": "fence-lion",
+  "title": "Лев ограды дачи Безбородко",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs fence-lion)",
+  "height": 1.077,
+  "floor": 0.25,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.216,
+        0.6194,
+        0.0851,
+        0.216,
+        1.0513,
+        0.5679
+      ],
+      "tris": {
+        "near": 5600,
+        "lite": 2200,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 12500,
+    "lite": 5200,
+    "mid": 340,
+    "far": 80
+  }
+}

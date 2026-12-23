@@ -1,0 +1,32 @@
+{
+  "name": "narva-middle",
+  "title": "Нарвские ворота: средний конь (П. Клодт)",
+  "source": "scripts/chariots/groups/narva.js, part middle (node scripts/chariots/bake.mjs narva-middle)",
+  "height": 5.699,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.478,
+        4.211,
+        -0.226,
+        1.227,
+        5.915,
+        1.479
+      ],
+      "tris": {
+        "near": 6300,
+        "lite": 2550,
+        "mid": 1080,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 21000,
+    "lite": 8500,
+    "mid": 3600,
+    "far": 130
+  }
+}

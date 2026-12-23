@@ -1,0 +1,62 @@
+{
+  "name": "narva-victory",
+  "title": "Нарвские ворота: Победа (С. Пименов)",
+  "source": "scripts/chariots/groups/narva.js, part victory (node scripts/chariots/bake.mjs narva-victory)",
+  "height": 6.586,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.391,
+        3.638,
+        0.293,
+        0.391,
+        4.42,
+        1.075
+      ],
+      "tris": {
+        "near": 5780,
+        "lite": 2380,
+        "mid": 728,
+        "far": 24
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.503,
+        1.595,
+        0.085,
+        0.986,
+        2.078,
+        0.568
+      ],
+      "tris": {
+        "near": 1190,
+        "lite": 490
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.956,
+        2.511,
+        0.894,
+        -0.473,
+        2.994,
+        1.377
+      ],
+      "tris": {
+        "near": 1190,
+        "lite": 490
+      }
+    }
+  ],
+  "levels": {
+    "near": 34000,
+    "lite": 14000,
+    "mid": 5200,
+    "far": 240
+  }
+}

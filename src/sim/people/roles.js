@@ -190,6 +190,8 @@ export function applyRole(out, o, role, rng, w) {
       const sitting = w && w.sitting !== undefined ? !!w.sitting : role === ROLE.DRUMMER || (role === ROLE.ACCORDIONIST && v < 0.6);
       res.act = { [ROLE.GUITARIST]: ACT.GUITAR, [ROLE.VIOLINIST]: ACT.VIOLIN, [ROLE.SAXOPHONIST]: ACT.SAX, [ROLE.ACCORDIONIST]: ACT.ACCORDION, [ROLE.DRUMMER]: ACT.DRUM }[role] + (sitting ? 0.97 : 0);
       res.sit = sitting;
+      // (variant 1 of the wind player: a flute held to the right of the mouth)
+      if (role === ROLE.SAXOPHONIST && w && w.variant === 1) res.act = ACT.FLUTE;
       break;
     }
     case ROLE.BRASS: {

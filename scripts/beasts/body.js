@@ -150,6 +150,8 @@ function pawFrame(S, kind, s, o = {}) {
 
 /**
  * A paw: the instep, four toes with a high knuckle and a rounded last joint, claws in their sheaths, the thumb.
+ * `o.cleft` (0 .. 1, below 1: shallow furrows between the toes, as in granite, in place of the deep clefts).
+ * `o.web`: a closed paw, its toes side by side without a gap.
  * `o.cut: 'egypt'`: the long straight-toed paw of the pharaohs' lions.
  */
 export function paw(C, S, kind, s, o) {
@@ -175,7 +177,8 @@ export function paw(C, S, kind, s, o) {
   C.ell(P(0, H * 0.62, L * 0.16), [W * 0.44, H * 0.66, L * 0.42], { ax, k: 0.045 * u });
   C.ell(P(0, H * 0.5, L * 0.42), [W * 0.48, H * 0.52, L * 0.36], { ax, k: 0.03 * u });
   // four toes, short and thick: the high knuckle, the last joint falling steeply, the ball it stands on
-  const toes = [[-0.35, -13, 0.88], [-0.12, -4, 1.0], [0.12, 4, 1.0], [0.35, 13, 0.88]];
+  const fan = o.web ? 0.3 : 1, toes = [[-0.35, -13 * fan, 0.88], [-0.12, -4 * fan, 1.0], [0.12, 4 * fan, 1.0], [0.35, 13 * fan, 0.88]];
+  if (o.web) C.ell(P(0, H * 0.36, L * 0.68), [W * 0.5, H * 0.4, L * 0.3], { ax, k: 0.02 * u });
   for (const [tx, fan, tl] of toes) {
     const ca = Math.cos(fan * DEG), sa = Math.sin(fan * DEG);
     const q = (z, y) => P(tx * W + sa * (z - L * 0.4), y, L * 0.4 + ca * (z - L * 0.4));
@@ -187,9 +190,19 @@ export function paw(C, S, kind, s, o) {
     C.ell(q(L * 1.02 * tl, H * 0.4), [r * 0.52, r * 0.55, r * 0.6], { ax, k: k * 0.8 });
     C.chain([q(L * 1.05 * tl, H * 0.36), q(L * 1.13 * tl, H * 0.22), q(L * 1.14 * tl, H * 0.07)], [[0, r * 0.3, r * 0.34], [1, r * 0.22, r * 0.26], [2, r * 0.09, r * 0.1]], { k: k * 0.25, n: 2, x: X });
   }
-  // the clefts between the toes
+  // the clefts between the toes; in granite the last joint is a knob of its own under the knuckle
+  if (o.cleft < 1) for (const [tx, fan, tl] of toes) {
+    const sa = Math.sin(fan * DEG), x = tx * W + sa * L * 0.55;
+    C.ell(P(x, H * 0.27, L * 0.97 * tl), [W * 0.125, H * 0.27, L * 0.13], { ax, k: k * 0.4 });
+    C.dent(P(x - W * 0.1, H * 0.56, L * 1.03 * tl), 0.016 * u, -0.012 * u, { to: P(x + W * 0.1, H * 0.56, L * 1.03 * tl) });
+  }
+  const cf = o.cleft === undefined ? 1 : o.cleft;
   for (const c of [-0.25, 0, 0.25]) {
     const w = 0.0055 * u * f.size;
+    if (cf < 1) {
+      C.crease([P(c * W * 0.92, H * 1.0, L * mix(0.7, 0.56, cf)), P(c * W, H * 0.85, L * 0.82), P(c * W * 1.06, H * 0.45, L * 0.97), P(c * W * 1.1, H * 0.05, L * 1.0)], [0.016 * u, 0.03 * u, 0.02 * u], -0.03 * u * mix(0.4, 1, cf));
+      continue;
+    }
     C.chain([P(c * W * 0.92, H * 1.06, L * 0.56), P(c * W, H * 0.9, L * 0.78), P(c * W * 1.08, H * 0.45, L * 0.98), P(c * W * 1.12, H * 0.0, L * 1.02)], [[0, w * 0.5, w], [1, w, H * 0.12], [2, w, H * 0.24], [3, w, H * 0.26]], { k: 0.016 * u, cut: true, n: 3, x: X });
   }
   if (kind === 'F') {

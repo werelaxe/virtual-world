@@ -89,6 +89,7 @@ const ACTS = {
   v: { role: ROLE.VIOLINIST, aux: VARIANT.MUSIC_VIOLIN, sound: 'busker.violin', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL },
   s: { role: ROLE.SAXOPHONIST, aux: VARIANT.MUSIC_SAX, sound: 'busker.sax', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL },
   a: { role: ROLE.ACCORDIONIST, aux: VARIANT.MUSIC_ACCORDION, sound: 'busker.accordion', tints: ACCORDION, kase: VARIANT.MUSIC_HAT },
+  f: { role: ROLE.SAXOPHONIST, variant: 1, aux: VARIANT.MUSIC_FLUTE, sound: 'busker.flute', tints: [0xffffff], kase: VARIANT.MUSIC_CASE_SMALL },
   // two violins; two trumpets, a trombone and a tuba in a shallow arc (`more`: metres to the right and forward of
   // the first player, the turn towards the others)
   d: { role: ROLE.VIOLINIST, aux: VARIANT.MUSIC_VIOLIN, sound: 'busker.violin', tints: WOOD, kase: VARIANT.MUSIC_CASE_SMALL, more: [{ aux: VARIANT.MUSIC_VIOLIN, r: 1.15, f: 0.1, turn: -0.45 }] },
@@ -432,7 +433,7 @@ export class Scenes {
     });
     P.forEach(PLACE.SUBWAY, c.cx, c.cz, c.radius, (x, z, a, b, t, k) => {
       if (hashFloat('metro-music', t.key, k, day) >= 0.35 * (0.4 + 0.6 * fig)) return;
-      this._act(`mm:${t.key}:${k}`, x, z, 7, 'asgv', false, [0, 4], hh, false, 3.5);
+      this._act(`mm:${t.key}:${k}`, x, z, 7, 'agfgaf', false, [0, 4], hh, false, 3.5);
     });
   }
 
@@ -498,7 +499,7 @@ export class Scenes {
       const a = ACTS[acts[Math.floor(u * acts.length) % acts.length]] || ACTS.g;
       const sitting = a.role === ROLE.ACCORDIONIST && hashFloat('music-sit', id, c.day, cyc) < 0.6;
       const tint = pick(a.tints, hashFloat('music-tint', id, c.day, cyc));
-      this._spot(`${key}:p`, a.role, lay.x, lay.z, yaw, { hold: true, sitting, gear: [held(GEAR.MUSIC, a.aux, tint, undefined, 0, 0, 0, { sync: true })] });
+      this._spot(`${key}:p`, a.role, lay.x, lay.z, yaw, { hold: true, sitting, variant: a.variant, gear: [held(GEAR.MUSIC, a.aux, tint, undefined, 0, 0, 0, { sync: true })] });
       if (a.more) {
         for (let m = 0; m < a.more.length; m++) {
           const e = a.more[m];

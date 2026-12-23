@@ -1,0 +1,32 @@
+{
+  "name": "staff-middle",
+  "title": "Колесница Славы: средний конь",
+  "source": "scripts/chariots/groups/staff.js, part middle (node scripts/chariots/bake.mjs staff-middle)",
+  "height": 4.508,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.812,
+        3.264,
+        0.571,
+        0.582,
+        4.659,
+        1.966
+      ],
+      "tris": {
+        "near": 6300,
+        "lite": 2550,
+        "mid": 315,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 21000,
+    "lite": 8500,
+    "mid": 1050,
+    "far": 130
+  }
+}

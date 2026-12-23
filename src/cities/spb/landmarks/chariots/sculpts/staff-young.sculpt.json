@@ -1,0 +1,62 @@
+{
+  "name": "staff-young",
+  "title": "Арка Главного штаба: молодой воин левого пилона",
+  "source": "scripts/chariots/groups/staff.js, part young (node scripts/chariots/bake.mjs staff-young)",
+  "height": 4.312,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.311,
+        2.92,
+        -0.264,
+        0.353,
+        3.584,
+        0.4
+      ],
+      "tris": {
+        "near": 4080,
+        "lite": 1700,
+        "mid": 224,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.644,
+        1.488,
+        0.025,
+        1.054,
+        1.898,
+        0.435
+      ],
+      "tris": {
+        "near": 840,
+        "lite": 350
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.036,
+        2.64,
+        0.016,
+        -0.626,
+        3.05,
+        0.426
+      ],
+      "tris": {
+        "near": 840,
+        "lite": 350
+      }
+    }
+  ],
+  "levels": {
+    "near": 24000,
+    "lite": 10000,
+    "mid": 1600,
+    "far": 130
+  }
+}

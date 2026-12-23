@@ -109,7 +109,7 @@ export function drapeVirtue(g, { B, C, o }) {
       [W(s * 0.22), B.p(s * 0.018, 0.565, 0.105), thigh(s, 0.55, -0.04, 0.055), add(L[s].knee, q(-s * 0.045, -0.004, 0.035)), shin(s, 0.5, -0.045, 0.035), floor(shin(s, 1, -0.04, 0.06), 0.012)],
     ];
     const G = [...side(-1), [W(0), B.p(0, 0.565, 0.105), q(mx / H, hipY + 0.045, mix(hz, kz / H, 0.55)), [mx, ky - S(0.045), kz + S(0.0)], [mx, ky * 0.5, mix(kz, az, 0.5) + S(0.0)], [mx, S(0.008), az + S(0.035)]], ...side(1).reverse()];
-    fold(G, { n: 18, depth: S(0.021), seed: sd, top: 0.3, wander: 0.9, born: 0.45, roll: 1.8, swell: S(0.004), env: (v, u) => 1 - 0.45 * Math.exp(-(((u - 0.55) / 0.12) ** 2)) });
+    fold(G, { n: 23, depth: S(0.02), soft: 1.05, seed: sd, top: 0.3, wander: 1.2, born: 0.5, roll: 1.8, swell: S(0.004), env: (v, u) => 1 - 0.45 * Math.exp(-(((u - 0.55) / 0.12) ** 2)) });
     /* the breast: from the shoulders into the belt */
     const br = [[-1.45, 0.094, 0.842, -0.004], [-0.85, 0.072, 0.852, 0.012], [-0.32, 0.036, 0.826, 0.044], [0.32, -0.036, 0.812, 0.052], [0.85, -0.072, 0.852, 0.012], [1.45, -0.094, 0.842, -0.004]].map(([e, tx, ty, tz]) => {
       const x = Math.sin(e), z = Math.cos(e);
@@ -134,7 +134,8 @@ export function drapeVirtue(g, { B, C, o }) {
         [q(m * 0.16, hipY - 0.06, hz + 0.12), add(L[m].knee, q(m * 0.01, 0.01, 0.062)), [mx, ky - S(0.05), kz + S(0.035)], add(L[-m].knee, q(0, 0.035, 0.05)), add(L[-m].knee, q(-m * 0.075, -0.05, 0.02)), shin(-m, 0.75, 0.09, 0.015)],
         [q(m * 0.165, hipY - 0.12, hz + 0.13), shin(m, 0.3, 0.02, 0.066), [mx + m * S(0.01), ky - S(0.135), kz + S(0.055)], add(L[-m].knee, q(m * 0.005, -0.03, 0.068)), shin(-m, 0.45, 0.055, 0.055), shin(-m, 0.95, 0.075, 0.055)],
       ];
-      fold(M, { n: 8, depth: S(0.022), seed: sd + 5, top: 0.7, wander: 0.8, born: 0.3, roll: 1, out: S(0.02), span: 2 });
+      // many narrow crests with broad hollows between them: thick even rolls read as a stuffed cushion
+      fold(M, { n: 15, depth: S(0.0165), soft: 1.25, lean: 1.0, seed: sd + 5, top: 0.6, wander: 1.5, born: 0.6, roll: 1, out: S(0.014), span: 2 });
     }
     /* the mantle from the shoulder over the arm down to the seat and the ground */
     if (!o.bareMantle) {
@@ -145,7 +146,7 @@ export function drapeVirtue(g, { B, C, o }) {
         [B.p(m * 0.075, 0.868, -0.03), arm(0.45, 0.035, 0.0, -0.04), arm(0.95, 0.045, 0.0, -0.045), arm(1, 0.045, -0.1, -0.04), q(m * 0.19, hipY - 0.01, hz - 0.02), q(m * 0.225, 0.13, hz - 0.015), q(m * 0.24, 0.008, hz - 0.01)],
         [B.p(m * 0.03, 0.87, -0.05), B.p(m * 0.08, 0.75, -0.085), B.p(m * 0.085, 0.65, -0.095), B.p(m * 0.09, 0.55, -0.12), q(m * 0.15, hipY - 0.01, hz - 0.12), q(m * 0.17, 0.13, hz - 0.12), q(m * 0.18, 0.008, hz - 0.12)],
       ];
-      fold(M, { n: 9, depth: S(0.022), seed: sd + 9, top: 0.55, wander: 0.8, born: 0.35, roll: 1.5, back: B.p(0, 0.6, 0) });
+      fold(M, { n: 14, depth: S(0.018), soft: 1.15, lean: 0.9, seed: sd + 9, top: 0.55, wander: 1.2, born: 0.5, roll: 1.5, back: B.p(0, 0.6, 0) });
     }
   }
   const hd = drawHead(g, B, { female: true, hair: 'parted', seed: sd, ...o.head });

@@ -1,0 +1,32 @@
+{
+  "name": "staff-inner",
+  "title": "Колесница Славы, арка Главного штаба: конь у дышла (С. Пименов, В. Демут-Малиновский, 1828)",
+  "source": "scripts/chariots/groups/staff.js, part inner (node scripts/chariots/bake.mjs staff-inner)",
+  "height": 4.547,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.505,
+        3.294,
+        0.609,
+        0.89,
+        4.688,
+        2.003
+      ],
+      "tris": {
+        "near": 6300,
+        "lite": 2550,
+        "mid": 315,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 21000,
+    "lite": 8500,
+    "mid": 1050,
+    "far": 130
+  }
+}

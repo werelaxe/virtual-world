@@ -42,7 +42,7 @@ export const sculpts = (q) => sculptFiles('stroganov-sphinx', q, (name) => new U
 
 export function build(k, env) {
   const g = k.geo(env);
-  const pink = k.mat(k.KIND.stone, '#A5776A', { param: 3, flood: 0.9 }), lime = k.mat(k.KIND.porous, '#A39A88', { flood: 0.3 });
+  const pink = k.mat(k.KIND.stone, '#A9826F', { param: 3, flood: 0.9 }), lime = k.mat(k.KIND.porous, '#A39A88', { flood: 0.3 });
   for (const s of [-1, 1]) {
     g.push().at(s * HALF, 0, Z);
     // two rough stones, no edge quite straight
@@ -50,8 +50,10 @@ export function build(k, env) {
     for (const [z0, z1, dw] of [[-BLOCK.d / 2, 0.16, 0], [0.175, BLOCK.d / 2, 0.03]]) g.box({ w: BLOCK.w + dw, d: z1 - z0, h: BLOCK.h - dw * 0.3, z: (z0 + z1) / 2, open: 'b' });
     const from = g.nv;
     g.mat(pink).box({ w: SLAB.w, d: SLAB.d, h: SLAB.h, y: BLOCK.h, open: 'b' });
+    // (twins in a mirror: the tail of either lies round its outer haunch)
     g.push().at(0, BLOCK.h + SLAB.h, 0.02);
-    if (!drawSculpt(g, env, 'stroganov-sphinx', { far: sphinxFar, height: 0.87 })) g.sphinx({ l: 1.5, style: 'egypt', crown: false, detail: 'medium' });
+    if (s < 0) g.scale(-1, 1, 1);
+    if (!drawSculpt(g, env, 'stroganov-sphinx', { far: sphinxFar, height: 0.91 })) g.sphinx({ l: 1.5, style: 'egypt', crown: false, detail: 'medium' });
     g.pop();
     ownLight(g, from);
     g.pop();
@@ -60,5 +62,5 @@ export function build(k, env) {
 }
 
 export function collision(c) {
-  for (const s of [-1, 1]) c.box({ x: s * HALF, z: Z, w: BLOCK.w, d: BLOCK.d, y0: 0, y1: 1.25 });
+  for (const s of [-1, 1]) c.box({ x: s * HALF, z: Z, w: BLOCK.w, d: BLOCK.d, y0: 0, y1: 1.36 });
 }

@@ -74,7 +74,7 @@ export const meta = {
   height: 6.2,
   // the near level is as dense as four cathedrals of bronze: it is drawn while a walker is on the bridge or beside it
   nearTo: 78,
-  midTo: 330,
+  midTo: 240, // (a group is some twenty pixels tall there: the far level looks the same)
   clear: [
     ...PEDESTALS.map((p) => ({ x: p.n - N0, z: p.e - E0, r: 2.2, props: true })),
     ...OSM_STATUES.map(([e, n]) => ({ x: n - N0, z: e - E0, r: 1.2, props: ['artwork'] })),
@@ -449,7 +449,7 @@ export function build(k, env) {
     }
     g.pop();
   }
-  if (env.lod !== 'far') for (const p of PIER_POSTS) {
+  for (const p of PIER_POSTS) { // (at every level: seen from the quay they stand out of the railing)
     g.push().at(p.n - N0, p.y, p.e - E0).rotY(RAIL_RY[p.n > N0 ? 0 : 1]);
     pierPost(g, M);
     g.pop();

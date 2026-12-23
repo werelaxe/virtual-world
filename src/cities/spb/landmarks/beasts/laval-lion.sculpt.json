@@ -1,0 +1,32 @@
+{
+  "name": "laval-lion",
+  "title": "Лев дома Лаваль",
+  "source": "scripts/beasts/recipes.js (node scripts/pack-beasts.mjs laval-lion)",
+  "height": 0.678,
+  "floor": 0.35,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.134,
+        0.2349,
+        0.0477,
+        0.3618,
+        0.7307,
+        0.6017
+      ],
+      "tris": {
+        "near": 15000,
+        "lite": 6000,
+        "mid": 0,
+        "far": 0
+      }
+    }
+  ],
+  "levels": {
+    "near": 36000,
+    "lite": 14000,
+    "mid": 900,
+    "far": 260
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "narva-car",
+  "title": "Нарвские ворота: колесница",
+  "source": "scripts/chariots/groups/narva.js, part car (node scripts/chariots/bake.mjs narva-car)",
+  "height": 3.574,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 15000,
+    "lite": 7000,
+    "mid": 2600,
+    "far": 130
+  }
+}

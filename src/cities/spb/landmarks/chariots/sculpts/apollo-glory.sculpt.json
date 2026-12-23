@@ -1,0 +1,14 @@
+{
+  "name": "apollo-glory",
+  "title": "Александринский театр: летящая Слава на аттике",
+  "source": "scripts/chariots/groups/apollo.js, part glory (node scripts/chariots/bake.mjs apollo-glory)",
+  "height": 2.917,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 18000,
+    "lite": 7500,
+    "mid": 2400,
+    "far": 70
+  }
+}

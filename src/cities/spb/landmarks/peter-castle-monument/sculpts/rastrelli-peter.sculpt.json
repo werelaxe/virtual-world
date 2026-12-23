@@ -1,0 +1,53 @@
+{
+  "name": "rastrelli-peter",
+  "title": "Пётр I (Б. К. Растрелли, 1716-1747)",
+  "source": "scripts/equestrian/groups/rastrelli-peter.js (node scripts/equestrian/bake.mjs rastrelli-peter --out=<file>.vws)",
+  "height": 4.52,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [-0.82, 2.31, 1.11, 0.75, 3.88, 2.79],
+      "tris": {
+        "near": 13000,
+        "lite": 5600,
+        "mid": 760,
+        "far": 60
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-0.69, 2.94, 0.66, -0.13, 3.5, 1.25],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [-0.09, 2.9, 0.51, 0.46, 3.46, 1.1],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "rider-head",
+      "box": [-0.36, 3.86, -0.18, 0.35, 4.57, 0.58],
+      "tris": {
+        "near": 9000,
+        "lite": 4200,
+        "mid": 420,
+        "far": 34
+      }
+    }
+  ],
+  "levels": {
+    "near": 112000,
+    "lite": 50000,
+    "mid": 8000,
+    "far": 640
+  }
+}

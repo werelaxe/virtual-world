@@ -13,7 +13,7 @@
  */
 
 /** Surface kinds of `aux.z` (gardenworks.js draws them). */
-export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8, GRAVEL: 9, TILES: 10, VAULT: 11 });
+export const KIND = Object.freeze({ TIMBER: 0, LATTICE: 1, BERCEAU: 2, STONE: 3, PLANKS: 4, GILT: 5, CHEQUER: 6, TUFA: 7, FENCE: 8, GRAVEL: 9, TILES: 10, VAULT: 11, MASK: 12, SHELL: 13 });
 /** Kinds of the water geometry's `aux.x`: `FALL` is a sheet of water running over a step. */
 export const WATER = Object.freeze({ SURFACE: 0, JET: 1, VEIL: 2, FALL: 3 });
 /** A vault or dome of hoops and laths with `share` (0..1) of it grown over: the share travels in the fraction of the kind. */
@@ -34,7 +34,7 @@ const C = {
   curb: [0.2, 0.185, 0.17], // the granite kerb of the pond
   slab: [0.17, 0.215, 0.27], // the blue-grey cushion under the Nereid [S: photograph of the Cross promenade]
   gravel: [0.434, 0.3, 0.201], // the rolled gravel of the squares: the footways of the ground (palette.js ROAD_COLORS.gravel)
-  tufa: [0.4, 0.33, 0.22],
+  tufa: [0.44, 0.31, 0.22], // pinkish, as in the basins of the Gerbovy square
   tufaDark: [0.15, 0.127, 0.1], // the rockwork of the Crown
   rubble: [0.4, 0.37, 0.31], // the pale stones heaped round its foot
   mask: [0.5, 0.39, 0.17], // its ochre masks
@@ -319,17 +319,20 @@ class Builder {
     for (const i of faces) this.idx.push(v0 + i);
   }
 
-  /** A shell set into the rockwork, looking along (dx, dz): a ribbed half round, `r` big; white unless told otherwise. */
-  shell(x, y, z, dx, dz, r, col = C.marble) {
-    const n = 7, sx = -dz, sz = dx;
-    const c = this.vert(x + dx * r * 0.35, y, z + dz * r * 0.35, dx, 0.2, dz, 0, 0, col, KIND.STONE);
-    const ring = [];
-    for (let k = 0; k <= n; k++) {
-      const a = (k / n) * Math.PI * 1.3 - 0.15 * Math.PI, q = r * (k % 2 ? 1 : 0.86);
-      const ca = Math.cos(a), sa = Math.sin(a);
-      ring.push(this.vert(x + sx * ca * q, y + sa * q, z + sz * ca * q, dx + sx * ca * (k % 2 ? 1 : 0.5), sa * 0.8, dz + sz * ca * (k % 2 ? 1 : 0.5), k * 0.05, r, col, KIND.STONE));
+  /**
+   * A mask or a shell set into the rockwork: a plate bent round its middle, looking along (dx, dz), `w` and `h` half
+   * its width and height. Its outline and its relief are the shader's (gardenworks.js, `KIND.MASK`, `KIND.SHELL`).
+   */
+  plate(x, y, z, dx, dz, w, h, col, kind) {
+    const v = [];
+    for (const u of [-1, 0, 1]) for (const t of [-1, 1]) {
+      const out = u ? 0 : w * 0.35;
+      v.push(this.vert(x + dz * u * w + dx * out, y + t * h, z - dx * u * w + dz * out, dx + dz * u * 0.5, 0.1, dz - dx * u * 0.5, u, t, col, kind));
     }
-    for (let k = 0; k < n; k++) this.idx.push(c, ring[k + 1], ring[k]);
+    for (const k of [0, 2]) this.idx.push(v[k], v[k + 2], v[k + 3], v[k], v[k + 3], v[k + 1]);
+  }
+  shell(x, y, z, dx, dz, r) {
+    this.plate(x, y, z, dx, dz, r * 0.75, r, C.marble, KIND.SHELL);
   }
 
   /** The acorn on a small post, gilded unless told otherwise. */
@@ -840,13 +843,16 @@ function crownRocks(B, cx, cz, y, yb, gr, rh) {
     const a = gr + ((k + 0.5) * Math.PI * 2) / 9 + (hash2(k, cx) - 0.5) * 0.3, d = 1.12 + 0.16 * hash2(cz, k), s = 0.8 + 0.4 * hash2(k, cz);
     B.rock(cx + Math.cos(a) * d, cz + Math.sin(a) * d, [[0.5 * s, yb], [0.46 * s, yb + 0.14 * s], [0.28 * s, yb + 0.29 * s], [0, yb + 0.33 * s]], 7, 0.3, 0.17, C.rubble, 1.2, a + Math.PI / 2);
   }
-  for (let k = 0; k < 8; k++) {
-    const a = gr + (k * Math.PI) / 4, dx = Math.cos(a), dz = Math.sin(a);
-    // ochre masks and white shells by turns on the belly and round the crown
-    B.shell(cx + dx * 1.02, yb + (k % 2 ? 1.78 : 1.62), cz + dz * 1.02, dx, dz, k % 2 ? 0.12 : 0.18, k % 2 ? C.marble : C.mask);
-    const b = a + 0.39, ex = Math.cos(b), ez = Math.sin(b);
-    B.shell(cx + dx * 1.02, yb + 2.72, cz + dz * 1.02, dx, dz, k % 2 ? 0.16 : 0.11, k % 2 ? C.mask : C.marble);
-    if (k % 2) B.shell(cx + ex * 1.01, yb + 2.76, cz + ez * 1.01, ex, ez, 0.09);
+  for (let k = 0; k < 12; k++) {
+    // ochre masks and white shells by turns, six of each, round the belly and round the crown [S: photograph]
+    const a = gr + (k * Math.PI) / 6, dx = Math.cos(a), dz = Math.sin(a), e = a + Math.PI / 6, ex = Math.cos(e), ez = Math.sin(e);
+    if (k % 2) {
+      B.shell(cx + dx * 1.01, yb + 1.56 + 0.08 * hash2(k, cx), cz + dz * 1.01, dx, dz, 0.11);
+      B.shell(cx + ex * 1.03, yb + 2.7 + 0.06 * hash2(k, cz), cz + ez * 1.03, ex, ez, 0.11);
+    } else {
+      B.plate(cx + dx * 0.99, yb + 1.62, cz + dz * 0.99, dx, dz, 0.19, 0.24, C.mask, KIND.MASK);
+      B.plate(cx + ex * 1.0, yb + 2.7, cz + ez * 1.0, ex, ez, 0.15, 0.2, C.mask, KIND.MASK);
+    }
   }
   // the ridges of the channel: humps of uneven size run together, with a white shell here and there
   for (let q = 0; q < 4; q++) {

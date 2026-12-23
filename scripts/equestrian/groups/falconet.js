@@ -19,7 +19,7 @@ import { topAt } from '../../../src/world/landmark/ext/equestrian/rock.js';
 
 /** The horse and the rider's proportions (metres): withers of the standing horse, height of the standing rider. */
 export const HORSE = 3.7, PETER = 4.2;
-export const cast = { cell: 0.011, edge: 0.016 };
+export const cast = { cell: 0.011, edge: 0.016, safety: 3.5 };
 
 /** The group stands on the crest of the Thunder Stone, its hind hooves `GROUP` metres before the middle of the rock. */
 export const GROUP = 0.55;
@@ -108,7 +108,8 @@ export function trim(g, { K, B, C, snake, sr, tail, tw, blade }) {
   const stream = (o) => maneOf(g, F, C, K, {
     t0: 0.03, t1: 0.88, th: 0.012, cling: 0.75, full: 0.4, tip: 0.1, ...o,
     fall: (t, i, rnd) => {
-      const l = o.l * (0.75 + 0.5 * rnd()) * (1.1 - 0.3 * smooth(0.6, 0.9, t)), ph = 26 * t + 1.2 * rnd() + (o.seed || 0), a = [];
+      const l = o.l * (0.75 + 0.5 * rnd()) * (1.1 - 0.3 * smooth(0.6, 0.9, t)) * (0.3 + 0.7 * smooth(0.06, 0.34, t)), // short before the saddle
+        ph = 26 * t + 1.2 * rnd() + (o.seed || 0), a = [];
       for (let q = 0; q <= 8; q++) {
         const e = q / 8, wv = 0.075 * Math.sin(e * 7 + ph) * smooth(0, 0.35, e);
         a.push([l * (o.out * Math.sin(e * 1.7) + wv * 0.6), l * (0.12 * Math.sin(e * 3) - o.down * e * (0.4 + 0.6 * e) + o.free * e * e + wv), -l * (0.12 * e + 0.8 * Math.pow(e, 1.2))]);
@@ -127,7 +128,7 @@ export function trim(g, { K, B, C, snake, sr, tail, tw, blade }) {
   blade.draw(g, F);
   bridle(g, F, C, K, B);
   const hd = drawHead(g, B, {
-    hair: { style: 'curls', T: 0.15, G: 0.06, line: 'male', falls: 0 }, headdress: 'wreath',
+    hair: { style: 'curls', T: 0.15, G: 0.06, line: 'male', falls: 0 }, headdress: 'wreath', wreath: { front: 0.66, back: 0.12, off: 0.17 }, neck: 0.88,
     face: { type: 'portrait', cheeks: 0.55, noseProj: 0.92, noseHook: 0, noseDip: 0.4, noseTip: 1.15, brow: 1.25, chin: 1.05, jawW: 1.08, eyeW: 1.12, eyeOpen: 1.15, lips: 1.05, cheekbone: 1.1 },
     moustache: true, seed: 17,
   });
@@ -155,7 +156,7 @@ function hide(C, K) {
     const pw = pawOf(K, s, w), L = w[4];
     C.add(tube(pw, [0.13, 0.12, 0.1, 0.095, 0.105, 0.075].map((r) => [r * L, 0.06]), { up: pw.map((p) => C.normal(p, 0.03)), sub: 2 }), 0.02);
     const e = pw[5], d = norm(sub(pw[5], pw[4])), N = C.normal(e, 0.03), X = cross(d, N);
-    for (let c = -1.5; c <= 1.5; c++) {
+    if (w[0] < 10) for (let c = -1.5; c <= 1.5; c++) { // (the fore paws are lost in their fur)
       // a toe and the claw bent down out of it
       const a = madd(madd(e, d, 0.02), X, c * 0.05 * L), b = madd(madd(madd(e, d, 0.085 * L), X, c * 0.056 * L), N, 0.012);
       C.add(cone(a, b, 0.032 * L, 0.024 * L), 0.012);
@@ -195,7 +196,7 @@ function shag(g, F, C, P, dir, l, w, th, seed) {
       const t = i / 5;
       let c = madd(madd(p, d, ll * (t - 0.15)), s, ll * (a * t + b * Math.sin(t * 5)));
       const e = C.at(...c);
-      c = madd(c, C.normal(c, 0.04), Math.max(-0.05, -e));
+      c = madd(c, C.normal(c, 0.04), e < 0 ? -e : -0.8 * Math.max(0, e - 0.02)); // it lies on what is under it
       pts.push(madd(c, N, i === 0 ? -th * 1.6 : th * (0.3 + 0.5 * Math.sin(t * 3)) + 0.02 * t * t));
     }
     lockMesh(g, F, pts, w * (0.8 + 0.45 * rnd()), th, { up: N, ridges: 4, cut: 0.55, root: 1, full: 0.2, tip: 0.2, ph: rnd() * 2, k: 0.008 });
@@ -272,7 +273,7 @@ function dress(g, F, C, K, B) {
     const z = (f, b) => (i > 1 && i < 8 ? f * Math.sqrt(Math.max(0.05, 1 - (x / 0.115) ** 2)) : i === 1 || i === 8 ? 0 : -b);
     return [B.p(x * 0.8, 0.838 - Math.abs(x) * 0.25, z(0.03, 0.03)), B.p(x, 0.76, z(0.078, 0.06)), B.p(x * 0.92, 0.68, z(0.072, 0.055)), B.p(x * 0.82, 0.6, z(0.066, 0.05))];
   });
-  cloth(g, F, C, breast, { n: 15, depth: S(0.012), th: S(0.004), back: B.p(0, 0.7, -0.02), seed: 31, top: 0.5, wander: 1.8, born: 0.45 });
+  cloth(g, F, C, breast, { n: 14, depth: S(0.018), th: S(0.004), back: B.p(0, 0.7, -0.02), seed: 31, top: 0.6, wander: 1.8, born: 0.4, soft: 1.1, lean: 0.9 });
 
   // the skirt of the shirt: one broad sheet over each thigh, its folds running from the hip to the knee, its long edge with the
   // border hanging level under the thigh
@@ -289,7 +290,7 @@ function dress(g, F, C, K, B) {
       [W(112, 0.585), at2(h, 0.03, -0.028, 0.092), at2(h, 0.14, -0.03, 0.074), at2(k, -0.03, -0.036, 0.053), at2(k, -0.012, -0.05, 0.043, 0.012)],
       [W(138, 0.565), at2(h, -0.05, -0.09, 0.09), at2(h, 0.08, -0.09, 0.082), at2(k, -0.07, -0.09, 0.062), at2(k, -0.036, -0.098, 0.048, 0.008)],
     ];
-    const q = cloth(g, F, C, G, { n: 6, depth: S(0.017), env: (v, u) => (0.8 + 0.4 * smooth(0.25, 0.9, v)) * (1 - 0.45 * smooth(0.75, 1, u)), th: S(0.005), back: mix3(L.hip, L.knee, 0.5), seed: 7 + s, top: 0.7, wander: 1.8, born: 0.3, roll: 1.5, soft: 1.5, lean: 0.8 });
+    const q = cloth(g, F, C, G, { n: 9, depth: S(0.026), env: (v, u) => (0.8 + 0.3 * smooth(0.25, 0.9, v)) * (1 - 0.35 * smooth(0.75, 1, u)), out: S(0.004), th: S(0.005), back: mix3(L.hip, L.knee, 0.5), seed: 7 + s, top: 0.7, wander: 1.8, born: 0.45, roll: 1.5, soft: 1.15, lean: 0.9 });
     border(g, F, q, 0.005, 0.12, { side: true });
   }
   // the belt

@@ -1,0 +1,62 @@
+{
+  "name": "narva-warrior-a",
+  "title": "Нарвские ворота: витязь с венком (С. Пименов, В. Демут-Малиновский)",
+  "source": "scripts/chariots/groups/narva.js, part warriorA (node scripts/chariots/bake.mjs narva-warrior-a)",
+  "height": 3.621,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.307,
+        2.913,
+        -0.223,
+        0.351,
+        3.571,
+        0.435
+      ],
+      "tris": {
+        "near": 4590,
+        "lite": 1870,
+        "mid": 476,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        1.153,
+        2.512,
+        0.337,
+        1.559,
+        2.918,
+        0.743
+      ],
+      "tris": {
+        "near": 945,
+        "lite": 385
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.645,
+        1.55,
+        -0.228,
+        -0.239,
+        1.956,
+        0.178
+      ],
+      "tris": {
+        "near": 945,
+        "lite": 385
+      }
+    }
+  ],
+  "levels": {
+    "near": 27000,
+    "lite": 11000,
+    "mid": 3400,
+    "far": 100
+  }
+}

@@ -210,7 +210,7 @@ export function leaf(s, t) {
  * A lock of hair (a tuft of fur) along `path` (metres): flat, combed into strands, pointed: `w` half width and `th`
  * half thickness at its fullest, `o.up` its outer side (a vector or a function of 0..1), `o.root` 0..1 the width at the
  * root, `o.tip` 0..1 at the end, `o.ridges` (3), `o.cut` depth of the grooves (0.4), `o.full` where it is widest (0..1),
- * `o.k` the width of its seam.
+ * `o.k` the width of its seam, `o.pn` 2 = twice as smooth (a broad leaf seen close).
  */
 export function lockMesh(g, F, path, w, th, o = {}) {
   let long = 0;
@@ -240,7 +240,7 @@ export function lockMesh(g, F, path, w, th, o = {}) {
     }
     rows.push(row);
   }
-  part(g, o.k === undefined ? Math.max(MELT, 0.4 * g.fine) : o.k, () => grid(g, F, [new Array(S).fill(path[0]), ...rows, new Array(S).fill(path[L])], { closed: true, flip: false }));
+  part(g, o.k === undefined ? Math.max(MELT, 0.4 * g.fine) : o.k, () => grid(g, F, [new Array(S).fill(path[0]), ...rows, new Array(S).fill(path[L])], { closed: true, flip: false }), { pn: o.pn });
 }
 
 /**

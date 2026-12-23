@@ -1,0 +1,14 @@
+{
+  "name": "staff-spandrel",
+  "title": "Арка Главного штаба: летящая Слава",
+  "source": "scripts/chariots/groups/staff.js, part spandrel (node scripts/chariots/bake.mjs staff-spandrel)",
+  "height": 3.527,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 20000,
+    "lite": 8500,
+    "mid": 1400,
+    "far": 100
+  }
+}

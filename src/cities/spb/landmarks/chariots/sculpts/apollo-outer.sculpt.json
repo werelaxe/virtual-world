@@ -1,0 +1,32 @@
+{
+  "name": "apollo-outer",
+  "title": "Квадрига Аполлона: крайний конь",
+  "source": "scripts/chariots/groups/apollo.js, part outer (node scripts/chariots/bake.mjs apollo-outer)",
+  "height": 4.364,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.421,
+        2.998,
+        0.033,
+        1.126,
+        4.544,
+        1.58
+      ],
+      "tris": {
+        "near": 8400,
+        "lite": 3300,
+        "mid": 1380,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 28000,
+    "lite": 11000,
+    "mid": 4600,
+    "far": 170
+  }
+}

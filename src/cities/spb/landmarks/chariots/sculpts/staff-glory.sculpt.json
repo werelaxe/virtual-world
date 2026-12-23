@@ -1,0 +1,62 @@
+{
+  "name": "staff-glory",
+  "title": "Колесница Славы: Слава с венком и штандартом",
+  "source": "scripts/chariots/groups/staff.js, part glory (node scripts/chariots/bake.mjs staff-glory)",
+  "height": 6.445,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.336,
+        3.13,
+        -0.174,
+        0.336,
+        3.803,
+        0.499
+      ],
+      "tris": {
+        "near": 6460,
+        "lite": 2550,
+        "mid": 392,
+        "far": 24
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.73,
+        3.94,
+        -0.013,
+        1.145,
+        4.356,
+        0.402
+      ],
+      "tris": {
+        "near": 1330,
+        "lite": 525
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.179,
+        2.651,
+        0.73,
+        -0.764,
+        3.066,
+        1.146
+      ],
+      "tris": {
+        "near": 1330,
+        "lite": 525
+      }
+    }
+  ],
+  "levels": {
+    "near": 38000,
+    "lite": 15000,
+    "mid": 2800,
+    "far": 260
+  }
+}

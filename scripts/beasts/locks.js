@@ -25,7 +25,7 @@
  * curls along the belly between two stations of the trunk, up the flank to so many degrees from its lowest line behind and
  * in front), `elbow` (how much more than `clear` the elbows stay bare, a factor), `trim` (the length of a
  * lock that would end on the bare skin, 1), `bareY` (no hair
- * lower than this on a standing beast, 0.4 units), `seed`.
+ * lower than this on a standing beast, 0.4 units), `stray` (how far clumps of hair lean out of the common fall, 1), `seed`.
  */
 import { TAU, DEG, add, sub, madd, mv, dot, norm, cross, smooth, mix, prng, noise3 } from '../../src/world/landmark/kit/beast/mesh.js';
 
@@ -107,7 +107,7 @@ export function pressMane(C, S, H, o = {}) {
     for (let i = 0; i < 3; i++) body[i] -= sp[i] * back;
     let d = [0, 1, 2].map((i) => mix(head[i], body[i], belly ? 1 : far));
     // clumps lean a little one way or the other
-    const w = noise3(p[0] / (0.24 * u) + 31.4, p[1] / (0.24 * u), p[2] / (0.24 * u) + seed * 1.7) * (belly ? 0.35 : 0.75);
+    const w = noise3(p[0] / (0.24 * u) + 31.4, p[1] / (0.24 * u), p[2] / (0.24 * u) + seed * 1.7) * (belly ? 0.35 : 0.75 * (o.stray === undefined ? 1 : o.stray));
     d = madd(d, n, -dot(d, n));
     d = norm(d, [0, -1, 0]);
     return norm(madd(d, cross(n, d), w), [0, -1, 0]);

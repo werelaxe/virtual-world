@@ -241,7 +241,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     // plain stone with param 3: cut coarse granite, crystals of 7 mm and black flecks, clouded further away. The
     // lattice stands askew and is warped: parallel to the axes a flat face would cut it into squares
     vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * vLmPos, w = q + 0.0076 * (vwNoise3(q * 64.0) - 0.5);
-    lmAlbedo *= 1.0 + (1.0 - smoothstep(0.006, 0.022, lmFp)) * (0.5 * (vwHash13(floor(w * 150.0)) - 0.5) - 0.62 * (step(0.75, vwHash13(floor(w.yzx * 124.0 + 11.0))) - 0.25))
+    lmAlbedo *= 1.0 + (1.0 - smoothstep(0.004, 0.014, lmFp)) * (0.5 * (vwHash13(floor(w * 150.0)) - 0.5) - 0.62 * (step(0.75, vwHash13(floor(w.yzx * 124.0 + 11.0))) - 0.25))
       + 0.34 * (1.0 - smoothstep(0.018, 0.06, lmFp)) * (vwNoise3(q * 48.0) - 0.5) + 0.2 * (1.0 - smoothstep(0.05, 0.2, lmFp)) * (vwNoise3(q * 5.0) - 0.5);
   } else if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 1.5) {
     // plain stone with param 2: a boulder of coarse granite, its crystals read from across a square

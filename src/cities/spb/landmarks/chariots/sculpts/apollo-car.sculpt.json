@@ -1,0 +1,14 @@
+{
+  "name": "apollo-car",
+  "title": "Квадрига Аполлона: колесница",
+  "source": "scripts/chariots/groups/apollo.js, part car (node scripts/chariots/bake.mjs apollo-car)",
+  "height": 3.422,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 24000,
+    "lite": 10000,
+    "mid": 3400,
+    "far": 150
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "name": "narva-genius-b",
+  "title": "Нарвские ворота: гений аттика с венком",
+  "source": "scripts/chariots/groups/narva.js, part geniusB (node scripts/chariots/bake.mjs narva-genius-b)",
+  "height": 4.226,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.355,
+        3.299,
+        -0.184,
+        0.355,
+        4.008,
+        0.526
+      ],
+      "tris": {
+        "near": 2550,
+        "lite": 1190,
+        "mid": 364,
+        "far": 24
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        1.018,
+        3.553,
+        0.217,
+        1.456,
+        3.991,
+        0.655
+      ],
+      "tris": {
+        "near": 525,
+        "lite": 245
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.115,
+        1.767,
+        0.085,
+        -0.677,
+        2.204,
+        0.523
+      ],
+      "tris": {
+        "near": 525,
+        "lite": 245
+      }
+    }
+  ],
+  "levels": {
+    "near": 15000,
+    "lite": 7000,
+    "mid": 2600,
+    "far": 90
+  }
+}

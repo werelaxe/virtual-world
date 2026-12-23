@@ -405,7 +405,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
 
   it('there is no file without a recipe', () => {
     const names = recipes.map((r) => r.name);
-    for (const f of readdirSync(DIR)) if (f !== 'keys.js' && f !== 'plinths.js') expect(names, f).toContain(f.split('.')[0]);
+    for (const f of readdirSync(DIR)) if (!['keys.js', 'plinths.js', 'lionFence.js'].includes(f)) expect(names, f).toContain(f.split('.')[0]);
     // the key points are of the beasts themselves, not of their gilded parts
     for (const n of names) if (!n.endsWith('-gold')) expect(Object.keys(KEYS)).toContain(n);
   });
@@ -426,7 +426,7 @@ describe('the carved beasts (scripts/beasts/, baked by scripts/pack-beasts.mjs)'
   });
 
   it('a model without its file shows the beast of the kit', async () => {
-    for (const [id, files] of [['lion-bridge', 1], ['bank-bridge', 2], ['egyptian-bridge', 2], ['sphinxes', 2], ['shi-tsza', 2], ['palace-pier-lions', 1], ['lobanov-lions', 1], ['mikhailovsky-lions', 2], ['yelagin-lions', 2], ['yelagin-spit-lions', 1], ['malaya-nevka-sphinxes', 2], ['bezborodko-pier', 1], ['stroganov-sphinxes', 1]]) {
+    for (const [id, files] of [['lion-bridge', 1], ['bank-bridge', 2], ['egyptian-bridge', 2], ['sphinxes', 2], ['shi-tsza', 2], ['palace-pier-lions', 1], ['lobanov-lions', 1], ['mikhailovsky-lions', 2], ['yelagin-lions', 2], ['yelagin-spit-lions', 1], ['malaya-nevka-sphinxes', 2], ['bezborodko-pier', 1], ['stroganov-sphinxes', 1], ['bezborodko-lions', 1], ['bezborodko-lions-east', 1], ['laval-lions', 1]]) {
       for (const lod of ['near', 'mid']) {
         const args = { city: 'spb', id, lod, constants: CONST, collision: false };
         const whole = await buildLandmark(args);
@@ -480,7 +480,7 @@ describe('beast kit: plinths', () => {
 });
 
 describe('beast models', () => {
-  const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions', 'mikhailovsky-lions', 'yelagin-lions', 'yelagin-spit-lions', 'malaya-nevka-sphinxes', 'bezborodko-pier', 'stroganov-sphinxes'];
+  const IDS = ['lion-bridge', 'bank-bridge', 'egyptian-bridge', 'sphinxes', 'shi-tsza', 'palace-pier-lions', 'lobanov-lions', 'mikhailovsky-lions', 'yelagin-lions', 'yelagin-spit-lions', 'malaya-nevka-sphinxes', 'bezborodko-pier', 'stroganov-sphinxes', 'bezborodko-lions', 'bezborodko-lions-east', 'laval-lions'];
 
   it('keep the budgets of the three levels and hold no bad number', async () => {
     for (const id of IDS) {
@@ -567,6 +567,49 @@ describe('beast models', () => {
     // the terrace of Yelagin Palace and the grotto of the pier are mapped as houses of ten metres
     expect((await import('../src/cities/spb/landmarks/yelagin-lions.js')).meta.replaces).toEqual([173206736]);
     expect((await import('../src/cities/spb/landmarks/bezborodko-pier.js')).meta.replaces).toEqual([-7357196]);
+  });
+
+  it('the fence of the Bezborodko dacha has twenty-nine lions between the wings of the house, and one open gate', async () => {
+    const west = await import('../src/cities/spb/landmarks/bezborodko-lions.js'), east = await import('../src/cities/spb/landmarks/bezborodko-lions-east.js');
+    const { LIONS } = await import('../src/cities/spb/landmarks/beasts/lionFence.js');
+    expect(LIONS).toHaveLength(29);
+    // the ends of the mapped fence and its two gates, planar metres
+    const from = [4661.78, 2202.71], to = [4738.62, 2168.7], gates = [[4667.57, 2200.43], [4702.11, 2185.29], [4733.32, 2171.31]];
+    const L = Math.hypot(to[0] - from[0], to[1] - from[1]), way = [(to[0] - from[0]) / L, (to[1] - from[1]) / L];
+    const spans = [], tall = [];
+    for (const m of [west, east]) {
+      const { meta } = m, a = (meta.facing * Math.PI) / 180, zdir = [Math.sin(a), Math.cos(a)], xdir = [-zdir[1], zdir[0]];
+      const c = new Proxy({}, { get: (_, fn) => (o) => {
+        if (fn === 'wall') return c; // the leaves of the open gate
+        const e = meta.at.e + o.x * xdir[0] + o.z * zdir[0] - from[0], n = meta.at.n + o.x * xdir[1] + o.z * zdir[1] - from[1];
+        const s = e * way[0] + n * way[1], off = Math.abs(e * way[1] - n * way[0]);
+        expect(fn).toBe('box');
+        expect(off, meta.id).toBeLessThan(1.6);
+        if (o.y0 < 0.6 && o.y1 > 1.5) spans.push([s - o.w / 2, s + o.w / 2]);
+        if (o.y1 - o.y0 > 1.2 && o.d > 0.9 && o.w < 0.6) tall.push(s);
+        return c;
+      } });
+      m.collision(c);
+      for (const [e, n] of [from, to, ...gates]) {
+        const d = [e - meta.at.e, n - meta.at.n], x = d[0] * xdir[0] + d[1] * xdir[1], z = d[0] * zdir[0] + d[1] * zdir[1];
+        expect(meta.clear.some((q) => q.barriers && Math.hypot(q.x - x, q.z - z) < q.r), `${meta.id}: the mapped fence is taken down`).toBe(true);
+      }
+    }
+    expect(tall, 'lions').toHaveLength(29);
+    tall.sort((p, q) => p - q);
+    for (let i = 2; i < 28; i++) expect(Math.abs(tall[i] - tall[i - 1] - 2.56)).toBeLessThan(0.6);
+    // no gap a walker could slip through, from wing to wing, but for the two iron gates (the eastern one is shut)
+    spans.sort((p, q) => p[0] - q[0]);
+    const gaps = [];
+    let end = 0.1;
+    for (const [s0, s1] of spans) {
+      if (s0 - end > 0.3) gaps.push((s0 + end) / 2);
+      end = Math.max(end, s1);
+    }
+    expect(end).toBeGreaterThan(L - 0.3);
+    expect(gaps).toHaveLength(2);
+    // OpenStreetMap has the middle gate at planar 4702.11, 2185.29
+    expect(Math.abs(gaps[0] - ((4702.11 - from[0]) * way[0] + (2185.29 - from[1]) * way[1]))).toBeLessThan(0.5);
   });
 
   it('the lions of the Mikhailovsky Palace stand on the cheek walls of its stair', async () => {

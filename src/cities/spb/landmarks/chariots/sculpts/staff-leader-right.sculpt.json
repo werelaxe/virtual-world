@@ -1,0 +1,62 @@
+{
+  "name": "staff-leader-right",
+  "title": "Колесница Славы: воин справа (в зеркале)",
+  "source": "scripts/chariots/groups/staff.js, part leaderR (node scripts/chariots/bake.mjs staff-leader-right)",
+  "height": 3.816,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.269,
+        2.616,
+        -0.191,
+        0.326,
+        3.211,
+        0.404
+      ],
+      "tris": {
+        "near": 3230,
+        "lite": 1360,
+        "mid": 196,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.764,
+        2.767,
+        0.481,
+        1.132,
+        3.135,
+        0.848
+      ],
+      "tris": {
+        "near": 665,
+        "lite": 280
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.068,
+        1.507,
+        0.146,
+        -0.7,
+        1.875,
+        0.513
+      ],
+      "tris": {
+        "near": 665,
+        "lite": 280
+      }
+    }
+  ],
+  "levels": {
+    "near": 19000,
+    "lite": 8000,
+    "mid": 1400,
+    "far": 130
+  }
+}

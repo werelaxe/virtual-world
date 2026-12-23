@@ -1,0 +1,14 @@
+{
+  "name": "staff-trophy",
+  "title": "Арка Главного штаба: большая арматура",
+  "source": "scripts/chariots/groups/staff.js, part trophyA (node scripts/chariots/bake.mjs staff-trophy)",
+  "height": 3.893,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 26000,
+    "lite": 11000,
+    "mid": 1700,
+    "far": 120
+  }
+}

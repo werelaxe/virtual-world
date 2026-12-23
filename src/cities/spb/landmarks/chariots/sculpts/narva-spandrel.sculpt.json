@@ -1,0 +1,14 @@
+{
+  "name": "narva-spandrel",
+  "title": "Нарвские ворота: Слава над архивольтом (И. Леппе)",
+  "source": "scripts/chariots/groups/narva.js, part spandrel (node scripts/chariots/bake.mjs narva-spandrel)",
+  "height": 2.74,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 12000,
+    "lite": 5500,
+    "mid": 2000,
+    "far": 70
+  }
+}

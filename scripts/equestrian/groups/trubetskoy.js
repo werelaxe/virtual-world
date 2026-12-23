@@ -19,7 +19,7 @@ export const HORSE = 2.2, EMPEROR = 2.95;
 
 /** The slab of earth under the hooves is `D` thick: y = 0 of the clay is its upper side, of the cast the top of the pedestal. */
 const D = 0.15;
-export const cast = { cell: 0.0066, edge: 0.0098, lift: D };
+export const cast = { cell: 0.0066, edge: 0.0098, lift: D, safety: 3.5 };
 
 /** The clay; +z the way the horse looks. */
 export function model(C) {
@@ -44,7 +44,7 @@ export function model(C) {
   const S = (v) => v * H;
   /* the tunic: a barrel with a sash round it, its skirt over the thighs */
   torsoOf(C, B, { t: (y) => (0.02 + 0.012 * smooth(0.6, 0.72, y)) * (1 - 0.85 * smooth(0.8, 0.85, y)), belly: 0.9, w: 1.16, to: 0.87 });
-  C.add(loft([[0.5, 0.172, 0.15], [0.535, 0.163, 0.146], [0.572, 0.15, 0.134]].map(([y, w, d]) => ({ c: B.p(0, y, 0.0), u: B.d([0, 0, 1]), s: [1, 0, 0], rs: S(w), ru: S(d), rd: S(d * 0.78), n: 2.3 })), { capA: S(0.012), capB: S(0.02) }), S(0.008));
+  C.add(loft([[0.5, 0.172, 0.15], [0.535, 0.163, 0.146], [0.572, 0.15, 0.134]].map(([y, w, d]) => ({ c: B.p(0, y, 0.0), u: B.d([0, 0, 1]), s: [1, 0, 0], rs: S(w), ru: S(d), rd: S(d * 0.78), n: 2.3 })), { capA: S(0.022), capB: S(0.02) }), S(0.012));
   for (const s of [-1, 1]) {
     const A = B.arm[s], L = B.leg[s];
     // heavy sleeves, narrow at the cuff
@@ -103,10 +103,10 @@ export function model(C) {
   {
     const c = B.p(0, 0.535, 0);
     C.relief((x, y, z) => {
-      const dx = x - c[0], dz = z - c[2], e = (y - c[1]) / H, m = smooth(-0.075, -0.045, e) * smooth(0.036, 0.01, e) * Math.min(...[-1, 1].map((q) => smooth(0.06, 0.1, Math.hypot(...sub([x, y, z], B.arm[q].hand)) / H)));
+      const dx = x - c[0], dz = z - c[2], e = (y - c[1]) / H, m = smooth(-0.055, -0.01, e) * smooth(0.036, 0.01, e) * Math.min(...[-1, 1].map((q) => smooth(0.06, 0.1, Math.hypot(...sub([x, y, z], B.arm[q].hand)) / H)));
       if (m <= 0) return 0;
       const a = Math.atan2(dx, dz), q = a * 5.2 + 2.6 * noise3(dx * 3, y * 5, dz * 3);
-      return m * S(0.011) * (1 - Math.abs(Math.sin(q)) ** 0.8 * 1.6);
+      return m * S(0.0095) * (1 - 1.5 * Math.sin(q) ** 2);
     }, [c[0] - S(0.21), c[1] - S(0.08), c[2] - S(0.2), c[0] + S(0.21), c[1] + S(0.04), c[2] + S(0.2)], S(0.012));
   }
   /* the thumb of the sculptor: the whole surface is dabbed */
@@ -175,26 +175,26 @@ function rug(C, K) {
     const lean = z + 0.16 * (y - y0) - 0.02; // the fore edge follows the slope of the shoulder
     const m = smooth(z0 + w, z0 + 0.035 + w, z) * smooth(z1 + w, z1 - 0.035 + w, lean) * smooth(y0 + w, y0 + 0.045 + w, y);
     if (m <= 0) return 0;
-    const a = Math.abs(noise3(x * 17 + 3, y * 15, z * 17) - 0.5) * 2, b = noise3(x * 33, y * 27 + 7, z * 33) - 0.5;
+    const a = Math.abs(noise3(x * 25 + 3, y * 22, z * 25) - 0.5) * 2, b = noise3(x * 47, y * 41 + 7, z * 47) - 0.5;
     const roll = Math.exp(-Math.pow((lean - z1 + 0.05) / 0.045, 2)) * 0.03 + Math.exp(-Math.pow((z - z0 - 0.05) / 0.05, 2)) * 0.008;
-    return m * h * (0.014 + roll + 0.022 * a + 0.012 * b);
+    return m * h * (0.017 + roll + 0.017 * a + 0.009 * b);
   }, [-0.62 * h, y0 - 0.1, z0 - 0.1, 0.62 * h, h * 1.3, z1 + 0.25], 0.09 * h);
   // the fore edge is rolled over: a thick shaggy roll from the withers down in front of either thigh
   for (const s of [-1, 1]) {
     const way = [[11.1, 0], [11.0, 22], [10.85, 42], [10.6, 58], [10.25, 72], [9.85, 84]].map(([u, a]) => K.surface(u, s * a, 0.016 * h));
     C.add(tube(way, [0.03, 0.034, 0.038, 0.04, 0.04, 0.03].map((v) => v * h), { sub: 3 }), 0.02 * h);
-    shag(C, way, 0.075 * h, 0.045 * h, 0.03 * h);
+    shag(C, way, 0.07 * h, 0.027 * h, 0.016 * h, 1.6);
   }
 }
 function rugFur(g, F, C, K) {
   const rnd = prng(41);
   for (const s of [-1, 1]) {
     const pts = [];
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 64; i++) {
       const u = mix(4.7, 9.2, rnd());
-      pts.push(K.surface(u, s * mix(78, 85, rnd()), 0.05));
+      pts.push(K.surface(u, s * mix(76, 84, rnd()), 0.035));
     }
-    furMesh(g, F, C, pts, (p) => [Math.sign(p[0]) * 0.15, -1, 0.7 * Math.sin(p[2] * 13 + p[1] * 7)], 0.09, 0.02, 0.022, { seed: 3 + s, lift: 0.05, spread: 1.4 });
+    furMesh(g, F, C, pts, (p) => [Math.sign(p[0]) * 0.15, -1, 0.7 * Math.sin(p[2] * 13 + p[1] * 7)], 0.055, 0.017, 0.016, { seed: 3 + s, lift: 0.02, spread: 1.4 });
   }
 }
 
@@ -204,11 +204,11 @@ function ridge(C, K) {
   for (let u = 11.8; u <= 17.4; u += 0.7) way.push(K.surface(u, 0, -0.008 * h));
   way.push(K.headPoint(-0.05, 0.12, 0), K.headPoint(0.05, 0.17, 0));
   C.add(tube(way, way.map((_, i) => h * mix(0.02, 0.028, smooth(0, 3, i))), { sub: 3 }), 0.02 * h);
-  shag(C, way, 0.062 * h, 0.055 * h, 0.03 * h);
+  shag(C, way, 0.062 * h, 0.04 * h, 0.022 * h);
 }
 
 /** Tear the clay along a line into lumps and wisps: `R` how far from it, `a` and `b` the coarse and the fine noise (m). */
-function shag(C, way, R, a, b) {
+function shag(C, way, R, a, b, f0 = 1) {
   const pts = [], m = 6;
   for (let i = 0; i < way.length - 1; i++) for (let e = 0; e < m; e++) pts.push(add(mul(way[i], 1 - e / m), mul(way[i + 1], e / m)));
   const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])) - 1.5 * R), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) + 1.5 * R);
@@ -222,7 +222,7 @@ function shag(C, way, R, a, b) {
       if (f < d) d = f;
     }
     const k = smooth(R, R * 0.5, Math.sqrt(d));
-    return k > 0 ? k * (a * (noise3(x * 22 + 3, y * 13, z * 13) - 0.42) + b * (noise3(x * 40, y * 30 + 7, z * 30) - 0.5)) : 0;
+    return k > 0 ? k * (a * (noise3(x * 22 * f0 + 3, y * 13 * f0, z * 13 * f0) - 0.42) + b * (noise3(x * 40 * f0, y * 30 * f0 + 7, z * 30 * f0) - 0.5)) : 0;
   }, [...lo, ...hi], a);
 }
 
@@ -234,7 +234,7 @@ function papakha(g, F, hd) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.2832, x = Math.sin(a) * r0, z = Math.cos(a) * r0;
       // curls: round knobs with a dark parting between them
-      const c = Math.abs(noise3(x * 5.2 + 9, y0 * 6 + 2, z * 5.2) - 0.5) * 2, f = noise3(x * 13 + 3, y0 * 13, z * 13 + 5) - 0.5, w = 0.17 * Math.min(1, c * 2.2) - 0.09 + 0.06 * f, top = smooth(0.8, 1, y0);
+      const c = Math.abs(noise3(x * 7.4 + 9, y0 * 7.5 + 2, z * 7.4) - 0.5) * 2, f = noise3(x * 13 + 3, y0 * 13, z * 13 + 5) - 0.5, w = 0.12 * Math.min(1, c * 2.2) - 0.06 + 0.05 * f, top = smooth(0.8, 1, y0);
       const q2 = r0 + w * (1 - top), y = y0 + w * top;
       row.push(hd.at(0.9 * q2 * Math.sin(a), 0.4 + y * 0.86 - 0.1 * Math.cos(a) * (1 - y), 1.02 * q2 * Math.cos(a) - 0.04));
     }
@@ -297,7 +297,7 @@ function plate(g, F) {
     const a = e(i, nx), b = e(j, nz), m = Math.max(Math.abs(a), Math.abs(b));
     const ed = 1 + 0.07 * (noise3(a * 3 + 5, 2, b * 5) - 0.5) + 0.02 * (noise3(a * 14 + 5, 2, b * 28) - 0.5);
     // trodden earth: level under the hoofs, ridges and clods along the middle, worn down at the rim
-    const clods = 0.17 * smooth(0.42, 0.75, noise3(a * 2.1 + 3, 1, b * 4.4)) + 0.05 * (noise3(a * 6 + 3, 4, b * 12) - 0.5) + 0.03 * (Math.abs(noise3(a * 11, 9, b * 21) - 0.5) - 0.2) + 0.012 * (noise3(a * 26, 3, b * 52) - 0.5);
+    const clods = 0.11 * smooth(0.42, 0.75, noise3(a * 2.1 + 3, 1, b * 4.4)) + 0.04 * (noise3(a * 6 + 3, 4, b * 12) - 0.5) + 0.026 * (Math.abs(noise3(a * 11, 9, b * 21) - 0.5) - 0.2) + 0.012 * (noise3(a * 26, 3, b * 52) - 0.5);
     const hoof = Math.exp(-Math.pow((Math.abs(b) - 0.36) / 0.13, 2)) * smooth(0.1, 0.3, Math.abs(a));
     const y = -0.015 + clods * (1 - 0.85 * hoof) * smooth(1, 0.75, m) - 0.06 * smooth(0.84, 1, m) * (0.5 + noise3(a * 5, 8, b * 9));
     return [a * w * ed, y, mix(l0, l1, (b * ed + 1) / 2)];

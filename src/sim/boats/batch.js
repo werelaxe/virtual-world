@@ -573,10 +573,12 @@ export class BoatBatch {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vC = color;
           float d = max(1.0, -mv.z);
-          float s = uScale * color.a * 2.4 / d;
-          gl_PointSize = clamp(s, 1.6, 22.0);
-          // smaller than a pixel: dimmer instead (a string of lamps far off is a faint thread, not a bar of light)
-          vC.rgb *= pow(clamp(s / 1.6, 0.001, 1.0), 1.3);
+          // (a negative size marks a navigation light: it is made to be seen from afar and never fades to nothing)
+          float nav = step(color.a, 0.0);
+          float s = uScale * abs(color.a) * 2.4 / d;
+          gl_PointSize = clamp(s, mix(1.6, 3.6, nav), mix(9.0, 15.0, nav));
+          // a bulb smaller than a pixel is dimmer instead: a string far off is a faint thread, not a bar of light
+          vC.rgb *= mix(pow(clamp(s / 1.6, 0.001, 1.0), 1.3), 0.35 + 0.65 * clamp(s / 1.4, 0.0, 1.0), nav);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -713,8 +715,9 @@ export class BoatBatch {
       C[c] = kind === 1 ? 0.1 : 1.0;
       C[c + 1] = kind === 0 ? 0.08 : kind === 1 ? 1.0 : kind === 2 ? 0.95 : 0.7;
       C[c + 2] = kind === 0 ? 0.05 : kind === 1 ? 0.35 : kind === 2 ? 0.85 : 0.35;
-      // the size of the halo: that of a bulb is no wider than the space to the next one
-      C[c + 3] = (kind === 3 ? 0.3 : kind === 2 ? 1.0 : 1.1) * bright;
+// the halo in units of 2.4 m: that of a bulb is no wider than the space to the next one; navigation
+      // lights are marked by the sign
+      C[c + 3] = (kind === 3 ? 0.2 : kind === 2 ? -0.3 : -0.26) * bright;
       this.glowCount++;
     }
   }

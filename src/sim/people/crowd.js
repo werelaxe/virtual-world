@@ -1361,7 +1361,8 @@ export class Crowd {
           }
         });
       }
-      // smokers by the doors (life.md 6.5): one door in fifteen has someone out for 3-5 minutes, by day
+      // smokers by the doors (life.md 6.5: one in four of the office and bar doors by day, that is about one in
+      // fifteen of all the doors here, the stairs of the flats among them), out for 3-5 minutes
       if (hour >= 8 && hour < 23 && this.weather.rain < 0.3) {
         const share = (0.067 * (hour >= 18 ? 1.4 : 1)) * Math.min(1.2, dens * 1.6);
         P.forEach(PLACE.DOOR, this.cx, this.cz, Math.min(this.radius, 160), (x, z, nx, nz, t, k) => {
@@ -1788,7 +1789,7 @@ export class Crowd {
         else if ((arms & 15) === ARM.SWING) arms = this.rng.next() < 0.3 ? ARM.PHONE : this.rng.next() < 0.3 ? ARM.CROSSED + 16 * ARM.CROSSED : ARM.HANG + 16 * ARM.HANG;
         if (f.type === WHY.COSTUME) arms = this.armsWalk[i];
         else if (f.type === WHY.LEAFLET) arms = ARM.HOLD + 16 * ARM.HANG; // a leaflet held out
-        else if (f.type === WHY.SMOKE) arms = (this.rng.next() < 0.5 ? ARM.EAR : ARM.PHONE) + 16 * (this.rng.next() < 0.5 ? ARM.CROSSED : ARM.POCKETS);
+        else if (f.type === WHY.SMOKE) arms = (this.rng.next() < 0.6 ? ARM.CUP : ARM.PHONE) + 16 * (this.rng.next() < 0.5 ? ARM.CROSSED : ARM.POCKETS);
         else if (f.type === WHY.RAIL) {
           // elbows on the rail, a phone held over the water, hands in pockets
           const u = this.rng.next();

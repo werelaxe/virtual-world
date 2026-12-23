@@ -6,9 +6,9 @@ import { modelVirtue, drapeVirtue } from './seated.js';
 import { gripOf } from '../lib/rider.js';
 import { body, strap, finishOf } from '../lib/dress.js';
 import { part } from '../lib/soup.js';
-import { madd, norm, cross } from '../lib/clay.js';
+import { madd, norm, cross, dot } from '../lib/clay.js';
 
-export const cast = { cell: 0.0095, edge: 0.014 };
+export const cast = { cell: 0.0095, edge: 0.014, safety: 3.5 };
 
 const VIRTUE_H = 4.2;
 
@@ -25,7 +25,11 @@ const VIRTUES = [
       const c = gripOf(B, -1), d = norm([0.42, -0.8, 0.44]);
       strap(g, F, null, [madd(c, d, -S(0.42)), c, madd(c, d, S(0.34))], S(0.014), S(0.007), { free: true, up: [0.6, 0.2, -0.7], n: 3 });
       blade(g, F, madd(c, d, S(0.33)), d, [0.6, 0.2, -0.7], S(0.15), S(0.024));
-      g.push().at(S(0.284), S(0.5), S(-0.19)).rotY(68).rotX(74);
+      // the shield hangs on her forearm: its plane runs along the arm, a strap goes round the wrist
+      const A = B.arm[1], ax = norm(madd([0.85, -0.3, 0.1], A.fo, -dot([0.85, -0.3, 0.1], A.fo))), q = cross(A.fo, ax), e = madd(madd(A.wr, A.fo, -S(0.03)), ax, S(0.034)), w = madd(A.wr, A.fo, -S(0.035)), loop = [];
+      for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI; loop.push(madd(madd(madd(w, q, Math.cos(t) * S(0.03)), ax, -Math.sin(t) * S(0.026)), ax, i % 8 ? 0 : S(0.024))); }
+      strap(g, F, null, loop, S(0.006), S(0.007), { free: true, up: A.fo, n: 16 }); // stands on its edge: `up` is one direction for the whole loop
+      g.push().at(...e).rotY((Math.atan2(ax[0], ax[2]) * 180) / Math.PI).rotX((Math.acos(ax[1]) * 180) / Math.PI);
       g.lathe({ profile: [[S(0.01), -S(0.03)], [S(0.1), -S(0.016)], [S(0.142), 0], [S(0.148), S(0.012)], [S(0.13), S(0.012)], [S(0.12), S(0.004)], [0, -S(0.018)]], segments: 72 });
       g.pop();
     },

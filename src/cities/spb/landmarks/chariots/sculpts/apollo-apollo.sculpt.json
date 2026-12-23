@@ -1,0 +1,62 @@
+{
+  "name": "apollo-apollo",
+  "title": "Квадрига Аполлона: Аполлон с лирой и венком",
+  "source": "scripts/chariots/groups/apollo.js, part apollo (node scripts/chariots/bake.mjs apollo-apollo)",
+  "height": 4.083,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.36,
+        3.335,
+        -0.31,
+        0.394,
+        4.089,
+        0.443
+      ],
+      "tris": {
+        "near": 6800,
+        "lite": 2720,
+        "mid": 784,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.568,
+        1.857,
+        0.323,
+        1.033,
+        2.323,
+        0.788
+      ],
+      "tris": {
+        "near": 1400,
+        "lite": 560
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.324,
+        2.56,
+        0.745,
+        -0.859,
+        3.026,
+        1.211
+      ],
+      "tris": {
+        "near": 1400,
+        "lite": 560
+      }
+    }
+  ],
+  "levels": {
+    "near": 40000,
+    "lite": 16000,
+    "mid": 5600,
+    "far": 240
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "name": "narva-warrior-b",
+  "title": "Нарвские ворота: витязь с саблей",
+  "source": "scripts/chariots/groups/narva.js, part warriorB (node scripts/chariots/bake.mjs narva-warrior-b)",
+  "height": 3.787,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.351,
+        2.913,
+        -0.232,
+        0.307,
+        3.571,
+        0.426
+      ],
+      "tris": {
+        "near": 4590,
+        "lite": 1870,
+        "mid": 476,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.207,
+        1.747,
+        0.127,
+        0.613,
+        2.153,
+        0.533
+      ],
+      "tris": {
+        "near": 945,
+        "lite": 385
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.434,
+        2.068,
+        0.265,
+        -1.027,
+        2.474,
+        0.671
+      ],
+      "tris": {
+        "near": 945,
+        "lite": 385
+      }
+    }
+  ],
+  "levels": {
+    "near": 27000,
+    "lite": 11000,
+    "mid": 3400,
+    "far": 100
+  }
+}

@@ -313,7 +313,7 @@ vec3 vvPlate(vec2 uv, float seed) {
 
 float vvText(vec2 uv, float row) {
   if (uVHasAtlas < 0.5) return step(0.5, fract(uv.x * 7.0)) * step(0.2, uv.y) * step(uv.y, 0.8);
-  vec2 a = vec2(uv.x, (row + uv.y * 32.0) / 512.0);
+  vec2 a = vec2(uv.x, (row + (1.0 - uv.y) * 32.0) / 512.0);
   return texture2D(uVAtlas, vec2(a.x, 1.0 - a.y)).r;
 }
 
@@ -599,9 +599,10 @@ void vvSurface() {
           float z0 = T4.y;
           float z1 = T4.w > -90.0 ? T4.w : T4.z + 0.9;
           if (P.z > z0 && P.z < z1 && P.y > belt - 0.38 && P.y < belt - 0.19) {
-            vec2 uv = vec2((P.z - z0) / (z1 - z0), (P.y - belt + 0.38) / 0.19);
-            if (P.x > 0.0) uv.x = 1.0 - uv.x;
-            uv.x = 0.5 + (1.0 - uv.x - 0.5) * 1.05;
+            // read from the nose to the tail on the left side, from the tail to the nose on the right one; the
+            // 512 x 32 px of the text keep their proportions
+            float along = (P.z - (z0 + z1) * 0.5) * (P.x < 0.0 ? 1.0 : -1.0);
+            vec2 uv = vec2(0.5 + along / (0.19 * 16.0), (P.y - belt + 0.38) / 0.19);
             vvAlbedo = mix(accent, vec3(0.92), vvText(vec2(clamp(uv.x, 0.0, 1.0), uv.y), 400.0));
           }
         }
@@ -612,7 +613,7 @@ void vvSurface() {
         float z0 = T5.x - 3.0 > -L2 ? -L2 + 2.3 : -L2 + 2.0;
         if (P.y > belt + 0.35 && P.y < belt + 0.62 && P.z > z0 && P.z < L2 - 0.4) {
           vec2 uv = vec2((P.z - z0) / (L2 - 0.4 - z0), (P.y - belt - 0.35) / 0.27);
-          if (P.x < 0.0) uv.x = 1.0 - uv.x;
+          if (P.x > 0.0) uv.x = 1.0 - uv.x;
           vvAlbedo = mix(paint, accent, vvText(uv, 436.0));
         }
       }

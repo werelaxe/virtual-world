@@ -1,0 +1,62 @@
+{
+  "name": "staff-leader-left",
+  "title": "Колесница Славы: воин, ведущий крайнего коня, слева",
+  "source": "scripts/chariots/groups/staff.js, part leaderL (node scripts/chariots/bake.mjs staff-leader-left)",
+  "height": 3.784,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.269,
+        2.616,
+        -0.191,
+        0.326,
+        3.211,
+        0.404
+      ],
+      "tris": {
+        "near": 3230,
+        "lite": 1360,
+        "mid": 196,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.879,
+        2.883,
+        0.36,
+        1.246,
+        3.25,
+        0.727
+      ],
+      "tris": {
+        "near": 665,
+        "lite": 280
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -0.972,
+        1.386,
+        0.012,
+        -0.604,
+        1.753,
+        0.379
+      ],
+      "tris": {
+        "near": 665,
+        "lite": 280
+      }
+    }
+  ],
+  "levels": {
+    "near": 19000,
+    "lite": 8000,
+    "mid": 1400,
+    "far": 130
+  }
+}

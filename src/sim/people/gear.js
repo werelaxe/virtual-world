@@ -108,6 +108,7 @@ export const VARIANT = Object.freeze({
   MUSIC_TRUMPET: 10,
   MUSIC_TROMBONE: 11,
   MUSIC_TUBA: 12,
+  MUSIC_FLUTE: 13,
   FIRE_POI: 1, // two burning balls on chains, swung beside the body
   FIRE_BOWL: 2, // a bowl of fire on the ground
   // what edges a cafe terrace (street.md 10.11, 10.13)
@@ -1504,6 +1505,11 @@ function buildMusic() {
     b.tube([0.05, 1.02 + k * 0.045, -0.345], [-0.05, 1.05 + k * 0.045, -0.345], 0.02, 0.02, 6, pale, 3);
     b.tube([0.05, 1.02 + k * 0.045, -0.345], [0.08, 1.01 + k * 0.045, -0.345], 0.01, 0.01, 5, C.chrome, 2);
   }
+  // 13: a flute across the lips to the player's right: the head joint, the body with its keys, the foot
+  b.set({ tag: VARIANT.MUSIC_FLUTE });
+  b.tube([-0.12, 1.588, -0.128], [0.55, 1.562, -0.215], 0.0105, 0.0105, 6, C.chrome, 3);
+  b.tube([-0.025, 1.586, -0.137], [0.025, 1.584, -0.143], 0.0135, 0.0135, 6, C.chrome, 3);
+  for (let k = 0; k < 7; k++) b.box([0.17 + k * 0.045, 1.587 - k * 0.0017, -0.166 - k * 0.0058], [0.024, 0.012, 0.017], scl(C.chrome, 1.15));
   // 4: an accordion on the chest: keys to the right, bellows, the bass side moving with the left hand
   b.set({ tag: VARIANT.MUSIC_ACCORDION, tint: 1 });
   b.box([0.17, 1.2, -0.21], [0.1, 0.36, 0.19], WHITE);

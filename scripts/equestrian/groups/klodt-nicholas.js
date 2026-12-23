@@ -25,15 +25,16 @@ const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2
 
 /** The group stands on a bronze plate `D` thick: y = 0 of the clay is its upper side, of the cast the top of the pedestal. */
 const D = 0.14;
-export const cast = { cell: 0.0095, edge: 0.014, lift: D };
+export const cast = { cell: 0.0095, edge: 0.014, lift: D, safety: 3.5 };
 
 /** The clay; +z the way the horse looks. */
 export function model(C) {
   const h = HORSE, H = NICHOLAS;
   const K = sculptHorse(C, {
     h, fine: 1, meshEyes: true, mouth: 0.4, ears: 0.85, flare: 0.7, ribs: 0.2, veins: true, stallion: true,
-    build: { base: 'light', neckThick: 1.0, crest: 0.03, neckLen: 1.02, barrel: 0.94, chest: 0.98, quarters: 1.06, muscle: 1.5, bone: 1.06, head: 0.99, feather: 0 },
-    pose: { base: 'pesade', pitch: 23, drop: 0.2, neck: 5, arch: 44, turn: 3, head: 2, FL: [52, -34, -44], FR: [82, 34, 52], HL: { z: -0.12, tilt: 38 }, HR: { z: 0.1, tilt: 46 } },
+    build: { base: 'light', neckThick: 1.14, crest: 0.036, neckLen: 1.24, barrel: 0.94, chest: 0.98, quarters: 1.06, muscle: 1.5, bone: 1.06, head: 0.99, feather: 0 },
+    pastern: { HL: 22, HR: 22 },
+    pose: { base: 'pesade', pitch: 23, drop: 0.15, neck: -25, arch: 51, turn: 3, head: 2, FL: [66, -26, -48], FR: [94, 40, 50], HL: { z: -0.23, tilt: 47 }, HR: { z: 0.05, tilt: 54 } },
   });
 
   /* the tail: lifted out of the dock, streaming back and down, free of the ground */
@@ -47,7 +48,7 @@ export function model(C) {
     H, build: 'slim', up: 0.03, fwd: -0.042,
     pose: { armR: { to: [-0.05, 0.6, 0.135], pole: [-0.9, -0.4, -0.35] }, armL: { to: [0.035, 0.63, 0.15], pole: [0.9, -0.4, -0.4] }, look: 3, bow: 0, lean: -2, twist: 0 },
     handR: 'fist', handL: 'fist',
-    legR: { a: 43, b: -1, toe: 16, out: 12, gap: 0.012 }, legL: { a: 43, b: -1, toe: 16, out: 12, gap: 0.012 },
+    legR: { a: 50, b: -7, toe: 16, out: 12, gap: 0.012, long: 1.12 }, legL: { a: 50, b: -7, toe: 16, out: 12, gap: 0.012, long: 1.12 },
   });
   saddle(C, K);
 
@@ -238,7 +239,7 @@ function helmet(g, F, hd) {
   g.push().at(top[0], top[1], top[2]);
   part(g, 0.003, () => g.lathe({ profile: [[0, -0.05], [0.09, -0.05], [0.09, 0], [0.12, 0.05], [0.08, 0.09], [0, 0.1]], segments: 40 }));
   g.push().at(0, 0.08, 0);
-  part(g, 0.003, () => g.eagle({ h: 0.56, heads: 1, detail: 'high' }), { pn: 2 });
+  part(g, 0.003, () => g.eagle({ h: 0.42, heads: 1, detail: 'high' }), { pn: 2 });
   g.pop();
   g.pop();
 }

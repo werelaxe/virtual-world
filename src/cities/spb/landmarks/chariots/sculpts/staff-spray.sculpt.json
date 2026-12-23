@@ -1,0 +1,14 @@
+{
+  "name": "staff-spray",
+  "title": "Арка Главного штаба: арматура под капителями",
+  "source": "scripts/chariots/groups/staff.js, part trophyB (node scripts/chariots/bake.mjs staff-spray)",
+  "height": 3.409,
+  "floor": 0,
+  "regions": [],
+  "levels": {
+    "near": 14000,
+    "lite": 6000,
+    "mid": 850,
+    "far": 60
+  }
+}

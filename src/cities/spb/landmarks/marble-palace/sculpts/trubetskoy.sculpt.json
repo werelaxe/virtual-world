@@ -1,0 +1,53 @@
+{
+  "name": "trubetskoy",
+  "title": "Александр III (П. П. Трубецкой, 1909)",
+  "source": "scripts/equestrian/groups/trubetskoy.js (node scripts/equestrian/bake.mjs trubetskoy --out=<file>.vws)",
+  "height": 3.823,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "horse-head",
+      "box": [-0.77, 1.05, 1.1, 0.66, 2.48, 2.53],
+      "tris": {
+        "near": 13000,
+        "lite": 5600,
+        "mid": 760,
+        "far": 60
+      }
+    },
+    {
+      "name": "hand-right",
+      "box": [-0.72, 2.17, 0.21, -0.39, 2.5, 0.54],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "hand-left",
+      "box": [-0.09, 2.41, 0.37, 0.24, 2.74, 0.7],
+      "tris": {
+        "near": 3000,
+        "lite": 1300,
+        "mid": 90
+      }
+    },
+    {
+      "name": "rider-head",
+      "box": [-0.31, 3.31, -0.28, 0.31, 3.92, 0.34],
+      "tris": {
+        "near": 9000,
+        "lite": 4200,
+        "mid": 420,
+        "far": 34
+      }
+    }
+  ],
+  "levels": {
+    "near": 100000,
+    "lite": 46000,
+    "mid": 7600,
+    "far": 640
+  }
+}

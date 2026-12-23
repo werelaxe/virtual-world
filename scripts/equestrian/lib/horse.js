@@ -50,13 +50,28 @@ export function horsePoints(o) {
  * @param {import('./clay.js').Clay} C
  * @param {{h: number, build: Object, pose: Object, mouth?: number, ears?: number, earL?: number, earR?: number,
  *   flare?: number, fine?: number, ribs?: number, veins?: number, stallion?: boolean, crease?: boolean, meshEyes?: boolean}} o `crease` false: no furrow in the hamstrings, `fine` 1 = every muscle and
- *   the features of the head (the near level), 0 = the masses only
+ *   the features of the head (the near level), 0 = the masses only; `pastern: { HL: 20 }` lets the pastern of a standing
+ *   leg lie that many degrees flatter
  */
 export function sculptHorse(C, o) {
   const h = o.h;
   const R = restOf(o.build), B = R.B;
   const pose = poseOf(o.pose, R);
-  const S = solvePose(R, pose);
+  let S = solvePose(R, pose);
+  if (o.pastern) {
+    // a fetlock that sinks under the weight: the pastern lies flatter, the hoof stays flat where it was
+    const flat = {}, P = { ...pose };
+    for (const name of Object.keys(o.pastern)) {
+      const L = S.rest[name], up = (a) => rx(L.cof, L.fet, a)[1], a = Math.sign(up(5) - up(-5)) * o.pastern[name], q = rx(L.cof, L.fet, a);
+      flat[name] = a;
+      P[name] = { ...pose[name], z: pose[name].z - (q[2] - L.cof[2]), y: -(q[1] - L.cof[1]) };
+    }
+    S = solvePose(R, P);
+    for (const name of Object.keys(flat)) {
+      S.legs[name].th[3] += flat[name];
+      S.legs[name].th[4] -= flat[name];
+    }
+  }
   const K = horsePoints(o);
   const fine = o.fine === undefined ? 1 : o.fine;
   const mus = B.muscle / 1.3; // relief of the muscles
@@ -478,9 +493,10 @@ export function tailCore(C, K, path, o = {}) {
   for (let i = 0; i < n; i++) {
     const t = (i / (n - 1)) * 0.94;
     core.push(chainAt(path, t * (path.length - 1)).p);
-    rad.push([w(t) * h * (o.core || 0.8), w(t) * h * flat * (o.core || 0.8)]);
+    const c = (o.core || 0.8) * (1 - (o.taper || 0) * smooth(0.62, 0.9, t)); // `taper`: only the locks reach the end
+    rad.push([w(t) * h * c, w(t) * h * flat * c]);
   }
-  C.add(tube(core, rad, { up, capB: w(0.94) * h * 0.8 }), 0.012 * h);
+  C.add(tube(core, rad, { up, capB: w(0.94) * h * 0.8 * (1 - (o.taper || 0)) }), 0.012 * h);
 }
 export function tailOf(g, F, C, K, path, o = {}) {
   const h = K.h, rnd = prng((o.seed || 7) * 37 + 11);

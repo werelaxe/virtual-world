@@ -436,7 +436,10 @@ of feathers), `sphinx.js` (the bust, the headcloth, the crowns, the beard), `eag
   the body, and the simplifier folds the legs into a tent (`tests/landmark.beasts.test.js` compares the sections).
 - A model of carved beasts names its own distances, `nearTo` and `midTo` in `meta` (45–130 m and 260–620 m, by the size of the beasts;
   where near and mid look alike on a screen of 1080 lines). A pair before a palace is a model of its own for that reason
-  (`mikhailovsky-lions.js`, the stair under it in `russian-museum.js`). What makes the outline of a mid level (the rail of a terrace, gilded
+  (`mikhailovsky-lions.js`, the stair under it in `russian-museum.js`). A long row is two models with one builder and one sculpt of
+  12 500 triangles (`bezborodko-lions.js`, `bezborodko-lions-east.js`, `beasts/lionFence.js`: 29 lions on 84 m), so that only the half
+  the walker stands at is drawn finely. A beast whose legs are not a pair, or whose head looks square to its body, is pressed by a
+  function of its own with the pieces of the kit (`scripts/beasts/laval.js`). What makes the outline of a mid level (the rail of a terrace, gilded
   rosettes) stays in it, in fewer triangles, or the change is seen.
 - `src/cities/spb/landmarks/beasts/plinths.js`: what Rossi's cast-iron lions stand on, for the two palaces that have them
   (`castPlinth` with the mark of the foundry, `scrollConsole`).
@@ -474,7 +477,7 @@ rider stay the choice for a chariot team or a small group; use this folder for a
 **Other sculpture.** `wings({ h, span, raise, sweep })`, `horse` and `rider` (see *The horse* above), `lion`, `sphinx`,
 `griffin` and `eagle` (see *The beasts* above),
 `vase({ h, type: 'urn'|'bowl'|'amphora'|'flame' })`, `wreath({ r, thick })`, `garland(g, a, b, sag, r)`,
-`trophy({ h })`, `quadriga({ h, horses, figure, attendants })`, `relief({ w, h, x, y, z, figures, seed, frame,
+`trophy({ h, spears, banners, shields, detail })`, `quadriga({ h, horses, spread, pose, figure, attendants, harness })` (kit/chariot/api.js), `relief({ w, h, x, y, z, figures, seed, frame,
 depth })`. Flatten a figure into a high relief with `g.push().scale(1, 1, 0.3)`. Statues out of reach:
 `g.withLod('mid', () => g.figure(...))`.
 
@@ -684,3 +687,23 @@ The recipe of such a sculpt names its module as the `source`, so nothing heavy i
 (the later one would thin the earlier); a face keeps its lids and lips when it is cut into rows, `brow`, `eyes`, `nose`,
 `mouth`, `chin`, with most of the triangles in the second and the fourth. What lies in no region has its own share too: give
 the regions about 43 000 of the 60 000 of a nude, and look at `the rest` in the line that the packer prints for each level.
+
+### 11.3 A sculpt from code: the chariot groups
+
+The chariots of the General Staff arch, the Narva Gate and the Alexandrinsky Theatre, with the warriors, trophies, geniuses
+and statues of those fronts, are clay as well (`scripts/chariots/`), on the fields, the stallion and the nudes of 11.1 and 11.2.
+
+| part | what it does |
+|---|---|
+| `lib/steed.js` | a horse posed **in the words of the kit horse** (`pitch`, `FL`, `neck`, `head`, `turn`): the photographs show a team from the front and from below, so there is no side view to read joints from; breast straps, girths, manes, tails |
+| `lib/lady.js`, `lib/soldier.js` | a draped woman (pleats as a height over a tube of cloth, the leg pressing through; wings, wreaths, palms) and a man in Roman or Old Russian armour |
+| `lib/parts.js`, `lib/arms.js` | cars, the standard, spears; shields with reliefs, helmets, cuirasses, flying Glories |
+| `groups/<staff, narva, apollo>.js` | every part of one monument, `STAGE` (who stands where) and `VIEWS` (the cameras of the photographs) |
+| `cast.mjs`, `stage.mjs` | look at one part while it is made; the whole group beside its photograph |
+| `bake.mjs` | all of it: cast (cell 14 to 19 mm), recipe, `pack-statue.mjs`; `--pack` alone tunes the levels. Writes the points of the harness into `sculpts/points.js` |
+
+A group is **not one sculpt**: a horse is baked once and stands twice, the second time as its mirror image, each with its own
+turn (`src/cities/spb/landmarks/chariots/layout.js`). The files stay small, and the reins, chains and the pole, which belong
+to all of them, are drawn by the model between the points of the horses (`chariots/draw.js`). A building with much
+sculpture is several models: the walls, the group on the roof, the figures of the front, each under 300 000 triangles with
+distances of its own. The pedestals are built by the wall model to the numbers of the same `layout.js`.

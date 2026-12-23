@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
-import { Places, BLOCK } from '../src/sim/people/places.js';
+import { Places, PLACE, BLOCK } from '../src/sim/people/places.js';
 import { SITES, sitesOf } from '../src/sim/people/sites.js';
 import { ROLE, roleKind, roleFemale, applyRole, wearTop } from '../src/sim/people/roles.js';
 import { GEAR, VARIANT, DOG, buildGear, buildAllGear } from '../src/sim/people/gear.js';
@@ -242,6 +242,19 @@ describe('the roles', () => {
       expect(res.arms).toBe(ARM.ACT + 16 * ARM.ACT);
       expect(rec[LAYOUT.FLAGS] & (FEAT.SKIRT | FEAT.CUP | FEAT.HANDBAG | FEAT.PHONE | FEAT.BACKPACK | FEAT.SCARF)).toBe(0);
       expect(rec[LAYOUT.COL + REGION.TOP]).toBe(rec[LAYOUT.COL + REGION.SHIN]);
+    }
+  });
+
+  it('give the flautist both hands on the flute, no bag, no cup', () => {
+    const rec = new Float32Array(STRIDE);
+    for (let seed = 0; seed < 12; seed++) {
+      const rng = new Rng(seedFrom('test-flute', seed));
+      makeLook(rng, roleKind(ROLE.SAXOPHONIST, rng.next()), { temp: 18, rain: 0 }, rec, 0, createLookInfo());
+      const res = applyRole(rec, 0, ROLE.SAXOPHONIST, new Rng(seedFrom('test-flute-2', seed)), { temp: 18, variant: 1 });
+      expect(res.act).toBe(ACT.FLUTE);
+      expect(res.arms).toBe(ARM.ACT + 16 * ARM.ACT);
+      expect(sitWeight(res.act)).toBeLessThan(0.01);
+      expect(rec[LAYOUT.FLAGS] & (FEAT.CUP | FEAT.HANDBAG | FEAT.BACKPACK | FEAT.SCARF)).toBe(0);
     }
   });
 
@@ -560,6 +573,29 @@ describe.skipIf(!have)('the scenes on the real city', () => {
       expect(wrong.t(GEAR.MUSIC)).toBe(0);
     }
   }, 120000);
+
+  it('plays a flute, an accordion and a guitar at the metro doors, a few steps from the door, few listeners', () => {
+    const seen = new Set();
+    let sets = 0;
+    let listeners = 0;
+    for (let day = 160; day < 178; day++) {
+      const { crowd: c } = scene(850, -520, 17, day);
+      for (const f of c._fixedList) {
+        if (!f.wanted || !f.key.startsWith('mm:')) continue;
+        if (f.role === ROLE.LISTENER) listeners++;
+        if (!f.gear || ![ROLE.SAXOPHONIST, ROLE.GUITARIST, ROLE.ACCORDIONIST].includes(f.role)) continue;
+        sets++;
+        seen.add(f.gear[0].aux);
+        expect(places.blockedAt(f.x, f.z)).toBe(BLOCK.FREE);
+        const door = {};
+        expect(places.nearest(PLACE.SUBWAY, f.x, f.z, 20, door)).toBeTruthy();
+        expect(door.d).toBeGreaterThan(2.5);
+        if (f.gear[0].aux === VARIANT.MUSIC_FLUTE) expect(f.variant).toBe(1);
+      }
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual([VARIANT.MUSIC_GUITAR, VARIANT.MUSIC_ACCORDION, VARIANT.MUSIC_FLUTE]);
+    expect(listeners / sets).toBeLessThan(4.5);
+  }, 240000);
 
   it('has a brass quartet among the acts under the arch of the General Staff, one act at a time', () => {
     const seen = new Set();

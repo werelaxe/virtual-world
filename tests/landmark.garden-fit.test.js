@@ -8,9 +8,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decodeVwz } from '../src/core/vwz.js';
 import { frameOf, toWorld } from '../src/world/landmark/frame.js';
-import { classifyTile, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH, INSTANCE_STRIDE, INST } from '../src/world/vegetation/classify.js';
+import { classifyTile, LAWN, HEDGE_STRIDE, HEDGE_STYLE, TRELLIS_WIDTH, INSTANCE_STRIDE, INST } from '../src/world/vegetation/classify.js';
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
-import { SPECIES } from '../src/world/vegetation/species.js';
+import { SPECIES, FAMILY } from '../src/world/vegetation/species.js';
 import { gravelEdges } from '../src/world/vegetation/ground.js';
 import { buildWorks, KIND, WATER, NEREID_BASE, FOUNTAINS as FOUNTAIN_KINDS } from '../src/world/vegetation/treillage.js';
 import { fountainSeason, trellisSolids } from '../src/world/vegetation/gardenworks.js';
@@ -30,13 +30,14 @@ const T = 250;
 const frame = frameOf(GARDEN_FRAME);
 const rules = cityGardens('spb');
 const ring = rules.gardens.find((g) => g.id === 'summer-garden').ring;
-const inRing = (e, n) => {
+const inRing = (e, n) => inPolygon(ring, e, n);
+function inPolygon(ring, e, n) {
   let c = false;
   for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
     if (ring[i + 1] > n !== ring[j + 1] > n && e < ring[i] + ((n - ring[i + 1]) / (ring[j + 1] - ring[i + 1])) * (ring[j] - ring[i])) c = !c;
   }
   return c;
-};
+}
 /** Inside the mapped outline of the Karpiev pond (planar). */
 const inPond = (e, n) => {
   let c = false;
@@ -217,7 +218,9 @@ describe('the works a tile gets', () => {
         if (!((y >= 0.15 - 1e-6 && y < 6) || (Math.abs(y - POND_KERB.y) < 0.31 && inPond(x, nn)))) bad++;
         const kind = g.aux[k * 4 + 2];
         // the share of a vault that is grown over travels in the fraction of its kind; gravel is the apron's
-        if (!(kind >= KIND.TIMBER && kind < KIND.VAULT + 0.5) || (kind < KIND.VAULT && kind % 1 !== 0) || kind === KIND.GRAVEL) bad++;
+        // whole kinds; a vault carries its share of leaves in the fraction
+        const whole = kind % 1 === 0 && kind >= KIND.TIMBER && kind <= KIND.SHELL && kind !== KIND.GRAVEL;
+        if (!whole && !(kind > KIND.VAULT && kind < KIND.VAULT + 0.5)) bad++;
       }
       expect(bad).toBe(0);
       expect(w.solids.length % 6).toBe(0);
@@ -512,6 +515,42 @@ describe('the trellis walls of the baked garden', () => {
       expect(Math.abs((z1 + z2) / 2 - 250)).toBeCloseTo(0.37);
     }
   });
+
+  it('the old trees and the mown grass reach the whole garden, to the Fontanka, the Swan Canal and the pond', async () => {
+    const land = rules.gardens.filter((g) => g.id === 'summer-garden');
+    expect(land.map((g) => g.hedge)).toEqual(['trellis', 'clipped']); // walls round the bosquets, low hedges outside
+    const inLand = (e, n) => land.some((g) => inPolygon(g.ring, e, n));
+    const chunks = {};
+    for (const ck of ['0_0', '1_0']) chunks[ck] = await decodeVwz(readFileSync(`${ROOT}public/data/spb/chunks/${ck}.vwz`));
+    const all = [], edge = [];
+    let mown = 0, rough = 0, conifers = 0;
+    for (let i = 3; i <= 4; i++) for (let j = 1; j <= 3; j++) {
+      const tile = chunks[`${Math.floor(i / 4)}_${Math.floor(j / 4)}`].tiles[`${i}_${j}`];
+      const veg = classifyTile(tile, { i, j, tileSize: T, curbHeight: 0.15, rules, synth: 0 });
+      for (let o = 0; o < veg.trees.length; o += INSTANCE_STRIDE) {
+        const e = veg.trees[o + INST.X], n = -veg.trees[o + INST.Z], sp = SPECIES[veg.trees[o + INST.SPECIES]];
+        if (!inLand(e, n)) continue;
+        if (sp.family === FAMILY.CONIFER) conifers++;
+        if (sp.id !== 'lime') continue;
+        all.push(veg.trees[o + INST.H]);
+        if (!inRing(e, n)) edge.push(veg.trees[o + INST.H]);
+      }
+      for (const l of veg.lawns) for (const g of l.rings) for (let k = 0; k < g.length; k += 2) {
+        if (!inLand(i * T + g[k], j * T + g[k + 1])) continue;
+        if (l.k === LAWN.MOWN) mown++;
+        else if (l.k !== LAWN.BED) rough++;
+      }
+    }
+    const share = (a, h) => a.filter((v) => v > h).length / a.length;
+    // lindens, oaks, maples and elms (landmarks.md §3.16); the map gives no conifer, the data's fillers do
+    expect(conifers).toBe(0);
+    expect(edge.length).toBeGreaterThan(80);
+    expect(share(all, 19)).toBeGreaterThan(0.85);
+    expect(share(edge, 19)).toBeGreaterThan(0.8);
+    // mown under the trees of the bosquets too (street.md §11.5)
+    expect(mown).toBeGreaterThan(900);
+    expect(rough).toBe(0);
+  }, 60000);
 
   it('leave every bench in front of them, its back and the feet of its people clear of the leaves', async () => {
     const chunks = {};

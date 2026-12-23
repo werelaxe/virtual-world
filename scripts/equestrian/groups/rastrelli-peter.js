@@ -37,7 +37,7 @@ export function model(C) {
   const T0 = K.surface(1.4, 0, -0.03), T1 = K.surface(0.7, 0, 0.02);
   const tail = [T0, T1, add(T1, [0, -0.06, -0.18]), add(T1, [0.01, -0.45, -0.33]), add(T1, [0.03, -1.0, -0.4]), add(T1, [0, -1.6, -0.5]), [0.02, 0.16, T1[2] - 0.56]];
   const tw = (t) => 0.045 + 0.035 * smooth(0.02, 0.35, t) - 0.03 * smooth(0.8, 1, t);
-  tailCore(C, K, tail, { w: tw, flat: 0.95, up: [1, 0, 0], core: 0.85 });
+  tailCore(C, K, tail, { w: tw, flat: 0.95, up: [1, 0, 0], core: 0.85, taper: 0.7 });
 
   const B = seatRider(C, K, {
     H, build: 'heroic', up: -0.025, fwd: -0.03,
@@ -128,7 +128,7 @@ export function trim(g, { K, B, C, tail, tw, R, batonDir }) {
     hair: { style: 'curls', T: 0.16, G: 0.06, line: 'male', falls: 0 }, moustache: true, seed: 17,
     face: { type: 'portrait', cheeks: 1.0, noseProj: 0.9, noseDip: 0.3, noseTip: 1.1, brow: 1.2, chin: 1.0, jawW: 1.12, eyeW: 1.1, eyeOpen: 1.1, lips: 1.05, cheekbone: 1.0 },
   });
-  curlsOf(g, F, hd, { n: 15, rows: 4, from: 58, len: 0.8, w: 0.125, out: 0.2, y: 0.02, curl: 0.15, seed: 9 });
+  curlsOf(g, F, hd, { n: 16, rows: 4, from: 58, len: 1.0, w: 0.12, out: 0.2, y: 0.02, curl: 0.15, seed: 9 });
   wreath(g, F, hd);
   // the baton
   const c = R ? R.c : gripOf(B, -1), d = batonDir;
@@ -144,7 +144,7 @@ function wreath(g, F, hd) {
     const l = [0.72, 0.6, 0.46][r] * (0.8 + 0.16 * t + 0.12 * fr), y0 = [0.62, 0.5, 0.34][r], k0 = 1.02 + 0.03 * r;
     const lean = r === 2 ? 0.35 * Math.sign(x || 1) : 0; // the lowest leaves sweep back along the temples
     const at = (k, y, dz = 0) => hd.at(x * 0.76 * k, y, z * 0.92 * k - 0.06 - dz);
-    lockMesh(g, F, [at(k0, y0), at(k0 + 0.13, y0 + l * 0.35, 0.06 * Math.abs(lean)), at(k0 + 0.1, y0 + l * 0.72, 0.2 * Math.abs(lean)), at(k0 + 0.1 + 0.06 * r, y0 + l, 0.42 * Math.abs(lean))], (0.13 + 0.02 * t) * hd.hu, 0.05 * hd.hu, { up: hd.dir([x, 0.1, z]), ridges: 2, root: 0.4, full: 0.4, tip: 0.03 });
+    lockMesh(g, F, [at(k0, y0), at(k0 + 0.13, y0 + l * 0.35, 0.06 * Math.abs(lean)), at(k0 + 0.1, y0 + l * 0.72, 0.2 * Math.abs(lean)), at(k0 + 0.1 + 0.06 * r, y0 + l, 0.42 * Math.abs(lean))], (0.13 + 0.02 * t) * hd.hu, 0.05 * hd.hu, { up: hd.dir([x, 0.1, z]), ridges: 2, root: 0.4, full: 0.4, tip: 0.03, pn: 3 });
   }
 }
 
@@ -258,8 +258,8 @@ function dress(g, F, C, K, B) {
   cloth(g, F, C, col, { n: 12, depth: S(0.009), th: S(0.006), back: B.p(0, 0.76, 0), seed: 13, top: 0.5, wander: 0.8, born: 0.3, lean: 0.8, roll: 1.9, zig: 0.05, out: S(0.006) });
   // ... rolled in thick folds that run together at the clasp
   for (const s of [-1, 1]) for (const [y0, x1, y1, z1, w, ph] of [[0.799, 0.082, 0.858, 0.055, 0.011, 0], [0.793, 0.118, 0.846, 0.058, 0.0125, 1], [0.786, 0.146, 0.822, 0.056, 0.013, 2], [0.78, 0.162, 0.79, 0.046, 0.0125, 3], [0.774, 0.168, 0.762, 0.04, 0.009, 4]]) {
-    const p = [[0.006, y0, 0.114], [0.4 * x1, mix(y0, y1, 0.3), 0.118], [0.76 * x1, mix(y0, y1, 0.8), z1 + 0.036], [x1, y1, 0.012], [0.92 * x1, y1 + 0.002, -0.05], [0.6 * x1, y1 + 0.008, -0.092], [0.25 * x1, y1 + 0.012, -0.1]].map(([a, b, c]) => C.snap(at(s * a, b, c), S(0.0165), 3));
-    lockMesh(g, F, p, S(w), S(0.0115), { up: (e) => C.normal(p[Math.round(e * 6)], 0.07), ridges: 1, cut: 0.2, root: 0.5, full: 0.5, tip: 0.5, ph });
+    const p = [[0.006, y0, 0.114], [0.44 * x1, mix(y0, y1, 0.42), 0.108], [0.78 * x1, mix(y0, y1, 0.84), z1 + 0.024], [x1, y1, 0.012], [0.92 * x1, y1 + 0.002, -0.05], [0.6 * x1, y1 + 0.008, -0.092], [0.25 * x1, y1 + 0.012, -0.1]].map(([a, b, c]) => C.snap(at(s * a, b, c), S(0.0165), 3));
+    lockMesh(g, F, p, S(w), S(0.0115), { up: (e) => C.normal(p[Math.round(e * 6)], 0.07), ridges: 3, cut: 0.42, root: 0.5, full: 0.5, tip: 0.5, ph });
   }
   {
     const q = at(0, 0.787, 0.116);
@@ -277,8 +277,8 @@ function dress(g, F, C, K, B) {
   ];
   cloth(g, F, C, G, { n: 15, depth: S(0.026), th: S(0.006), back: B.p(0, 0.62, 0.05), seed: 23, top: 0.4, wander: 1.4, born: 0.3, lean: 0.9, soft: 0.7, roll: 1.6, zig: 0.05 });
   for (const [dx, dz, k, w, ph] of [[0.01, -0.03, 1, 0.046, 0.3], [0.05, -0.015, 0.8, 0.036, 1.4], [-0.035, -0.02, 0.84, 0.038, 2.3]]) {
-    const p = [[0.085, 0.8, -0.08], [0.09, 0.8 + 0.022 * k, -0.08 - 0.07 * k], [0.09, 0.8 + 0.005 * k, -0.08 - 0.13 * k], [0.08, 0.735, -0.08 - 0.115 * k], [0.065, 0.665, -0.145], [0.055, 0.6, -0.16]].map(([a, b, c]) => at(a + dx, b, c + dz));
-    lockMesh(g, F, p, S(w), S(0.034), { up: (e) => B.d(e < 0.25 ? [0.2, 1, 0] : [0.2, 0.3, -1]), ridges: 4, cut: 0.6, root: 0.5, full: 0.4, tip: 0.35, ph });
+    const p = [[0.085, 0.8, -0.08], [0.09, 0.8 + 0.022 * k, -0.08 - 0.07 * k], [0.09, 0.8 + 0.005 * k, -0.08 - 0.13 * k], [0.08, 0.735, -0.08 - 0.115 * k], [0.065, 0.665, -0.142], [0.055, 0.6, -0.115]].map(([a, b, c]) => at(a + dx, b, c + dz));
+    lockMesh(g, F, p, S(w), S(0.034), { up: (e) => B.d(e < 0.25 ? [0.2, 1, 0] : [0.2, 0.3, -1]), ridges: 4, cut: 0.6, root: 0.5, full: 0.4, tip: 0.75, ph });
   }
 }
 

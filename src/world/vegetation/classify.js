@@ -176,6 +176,16 @@ function gardenAt(e, n, rules) {
   return null;
 }
 
+/** Whether a piece of parkland or wood (outline in tile metres) lies in a garden whose grass is kept short throughout. */
+function mownGarden(ring, ox, oy, rules) {
+  let inside = 0;
+  for (let k = 0; k < ring.length; k += 2) {
+    const g = gardenAt(ox + ring[k], oy + ring[k + 1], rules);
+    if (g && g.mown) inside++;
+  }
+  return inside * 4 > ring.length; // more than half of its corners
+}
+
 /**
  * Context of a tree (street.md §11.2) and what the neighbourhood says about it.
  * @returns {{context: number, way: Object|null, wayDist: number}}
@@ -816,7 +826,8 @@ export function classifyTile(tile, opts) {
     const ctx = contextOf(x, y, f, row);
     const [pe, pn] = toPlanar(x, y);
     const g = ctx.garden ? gardenAt(pe, pn, rules) : null;
-    const needle = !!(prop && prop.lt === 'n');
+    // the pipeline fills woods with one conifer in five; a garden of broad-leaved trees has none of those
+    const needle = !!(prop && prop.lt === 'n' && !(prop.g && g && g.broadleaved));
     let override = g && g.mix ? g.mix : null;
     const wayName = ctx.way && ctx.wayDist < 12 ? ctx.way.n : '';
     const boulevard = !!(rules && wayName && rules.boulevards.includes(wayName)) && ctx.context !== CONTEXT.GARDEN;
@@ -903,6 +914,7 @@ export function classifyTile(tile, opts) {
     else if (a.k === 'scrub') k = LAWN.SCRUB;
     else if (a.k === 'forest') k = LAWN.WILD;
     if (!k) continue;
+    if (k !== LAWN.BED && k !== LAWN.MOWN && mownGarden(a.rings[0], ox, j * T, rules)) k = LAWN.MOWN;
     lawns.push({ k, rings: a.rings.map((r) => Float32Array.from(r)), box: a.box });
   }
   // areas are not cut by buildings: the pavilions and palaces that stand on a lawn are holes in it

@@ -161,6 +161,7 @@ vec3 pedActHand(int act, float side, float t) {
     return side < 0.0 ? vec3(-0.36, 0.47, -0.43) : vec3(0.09 + 0.083 * b, 0.47, -0.38 - 0.073 * b);
   }
   if (act == ${ACT.SAX}) return side < 0.0 ? vec3(-0.03, 0.34, -0.2) : vec3(0.05, 0.17, -0.24);
+  if (act == ${ACT.FLUTE}) return side < 0.0 ? vec3(0.075, 0.6, -0.235) : vec3(0.345, 0.585 + 0.006 * step(0.3, sin(t * 6.0)), -0.235);
   if (act == ${ACT.BRASS}) return side < 0.0 ? vec3(-0.085, 0.525, -0.25) : vec3(0.095, 0.52 + 0.006 * step(0.4, sin(t * 7.0)), -0.255);
   if (act == ${ACT.ACCORDION}) return vec3(side < 0.0 ? -0.19 - 0.07 * (0.5 + 0.5 * sin(t * 1.7)) : 0.24, 0.26, -0.21);
   if (act == ${ACT.ROD}) return side < 0.0 ? vec3(-0.03, 0.19, -0.27) : vec3(0.12, 0.1, -0.3);
@@ -336,6 +337,11 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     // the lips stay at the mouthpiece; the violinist's chin lies on the violin
     float roll = 0.0;
     if (act == ${ACT.SAX} || act == ${ACT.BRASS}) look = pitch = 0.0;
+    if (act == ${ACT.FLUTE}) {
+      // the head turned a little to the left and tilted along the flute
+      look = 0.2;
+      pitch = -0.04;
+    }
     if (act == ${ACT.VIOLIN}) {
       look = 0.42 + 0.3 * (look - iB.w);
       pitch = -0.1;

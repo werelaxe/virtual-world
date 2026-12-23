@@ -1,0 +1,32 @@
+{
+  "name": "narva-inner",
+  "title": "Нарвские ворота: конь у дышла (П. Клодт, 1833)",
+  "source": "scripts/chariots/groups/narva.js, part inner (node scripts/chariots/bake.mjs narva-inner)",
+  "height": 5.738,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.826,
+        4.264,
+        -0.347,
+        0.878,
+        5.968,
+        1.358
+      ],
+      "tris": {
+        "near": 6300,
+        "lite": 2550,
+        "mid": 1080,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 21000,
+    "lite": 8500,
+    "mid": 3600,
+    "far": 130
+  }
+}

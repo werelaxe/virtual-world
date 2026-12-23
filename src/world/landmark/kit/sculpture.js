@@ -10,6 +10,7 @@
 import { box, lathe, ball, capsule, cyl, torus, tube, extrude } from './solids.js';
 import { POSES as FIGURE_POSES, figure as carvedFigure, bust as carvedBust, wings as carvedWings } from './figure/api.js';
 import * as beasts from './beast/api.js';
+import * as chariots from './chariot/api.js';
 import { HORSE_POSES as OLD_HORSE_POSES, horse as carvedHorse, rider as carvedRider } from './horse/api.js';
 
 
@@ -194,101 +195,27 @@ export function garland(g, a, b, sag = 0.3, r = 0.08) {
 }
 
 /**
- * A trophy of arms `h` metres high against a wall or on a pedestal (facing +z): cuirass and helmet on a post,
- * a round shield, crossed spears and banners.
+ * A trophy of arms `h` metres high against a wall or on a pedestal (facing +z): a muscle cuirass with straps and a plumed
+ * helmet on a post, oval shields, banners, spears, an axe and a quiver. `spears`, `banners`, `shields`: `false` leaves them
+ * out; `detail`: `'low'` (the default under 1.2 m) | `'medium'`: kit/chariot/api.js.
  * @param {import('./geo.js').Geo} g
- * @param {{h?: number}} o
+ * @param {{h?: number, spears?: boolean, banners?: boolean, shields?: boolean, detail?: string}} o
  */
 export function trophy(g, o = {}) {
-  const h = o.h || 2.5;
-  g.push();
-  if (g.far) {
-    box(g, { w: h * 0.5, h, d: h * 0.2 });
-    g.pop();
-    return g;
-  }
-  // cuirass and helmet
-  g.push().scale(1, 1, 0.6);
-  lathe(g, { profile: [[h * 0.11, h * 0.28], [h * 0.13, h * 0.4], [h * 0.16, h * 0.56], [h * 0.06, h * 0.64]], segments: g.seg(8, 5) });
-  g.pop();
-  ball(g, { r: h * 0.075, y: h * 0.72, segments: g.seg(8, 5), rings: g.seg(5, 3) });
-  box(g, { w: h * 0.02, h: h * 0.1, d: h * 0.16, y: h * 0.76, z: -h * 0.01 });
-  // skirt of straps
-  lathe(g, { profile: [[h * 0.15, h * 0.14], [h * 0.11, h * 0.28]], segments: g.seg(8, 5), lobes: 8, lobeDepth: 0.12 });
-  box(g, { w: h * 0.06, h: h * 0.3, d: h * 0.06 });
-  // shield
-  g.push().at(-h * 0.16, h * 0.36, h * 0.1).rotX(78).rotZ(12);
-  lathe(g, { profile: [[h * 0.17, 0], [h * 0.14, h * 0.025], [0, h * 0.045]], segments: g.seg(12, 7), capBottom: true });
-  g.pop();
-  // crossed spears and a banner
-  for (const s of [-1, 1]) {
-    const a = [s * h * 0.2, 0, -h * 0.03], b = [-s * h * 0.26, h, -h * 0.03];
-    capsule(g, a, b, h * 0.012, h * 0.01, { segments: 4, caps: false });
-    g.push().at(b[0], b[1], b[2]).aim(b[0] - a[0], b[1] - a[1], 0);
-    lathe(g, { profile: [[h * 0.012, 0], [h * 0.03, h * 0.03], [0, h * 0.11]], sides: 4 });
-    g.pop();
-  }
-  g.quad([h * 0.22, h * 0.6, -h * 0.02], [h * 0.42, h * 0.5, -h * 0.02], [h * 0.36, h * 0.82, -h * 0.02], [h * 0.24, h * 0.9, -h * 0.02]);
-  g.pop();
-  return g;
+  return chariots.trophy(g, o);
 }
 
 /**
- * A chariot group facing +z: `horses` (4 = quadriga, 6 = the General Staff arch) abreast, fanning out, a
- * two-wheeled chariot and a standing figure. `h` = height of the horses at the withers; `figure`: options of the
- * driver (default a winged Victory holding a wreath, 1.5 h tall); `spread`: degrees between neighbouring horses;
- * `pose`: horse pose (default `'prance'`); `attendants: true` adds two warriors leading the outer horses.
+ * A chariot group facing +z: `horses` (4 = quadriga, 6 = the General Staff arch) abreast, each in a pose of its own and in
+ * harness, a car with a garland rim, spoked wheels, pole and yoke, and a standing figure. `h` = height of the horses at the
+ * withers; `figure`: options of the driver (default a winged Victory holding a wreath, 1.5 h tall; `false`: none);
+ * `spread`: degrees between neighbouring horses; `pose`: horse pose (default `'prance'`); `attendants: true` adds two
+ * warriors leading the outer horses; `build`, `mane`, `tail`, `detail`, `harness`: kit/chariot/api.js.
  * @param {import('./geo.js').Geo} g
  * @param {Object} o
  */
 export function quadriga(g, o = {}) {
-  const h = o.h || 3;
-  const n = o.horses || 4;
-  const spread = o.spread === undefined ? 7 : o.spread;
-  g.push();
-  for (let i = 0; i < n; i++) {
-    const k = i - (n - 1) / 2;
-    g.push().at(k * h * 0.5, 0, h * 0.9).rotY(k * spread);
-    // alternate the poses a little so the team does not look stamped
-    const base = o.pose || 'prance';
-    const P = HORSE_POSES[base] || HORSE_POSES.prance;
-    horse(g, { h, pose: i % 2 ? { ...P, FL: P.FR, FR: P.FL } : P });
-    g.pop();
-  }
-  // chariot: floor, curved front, wheels
-  const cw = h * 0.62;
-  box(g, { w: cw, h: h * 0.06, d: h * 0.6, y: h * 0.42, z: -h * 0.55 });
-  if (!g.far) {
-    lathe(g, { profile: [[cw * 0.52, h * 0.48], [cw * 0.56, h * 0.75], [cw * 0.5, h * 0.95]], z: -h * 0.6, segments: g.seg(10, 6), start: -100, sweep: 200 });
-    for (const s of [-1, 1]) {
-      g.push().at(s * (cw / 2 + h * 0.04), h * 0.4, -h * 0.6).rotZ(90);
-      torus(g, { R: h * 0.36, r: h * 0.03, segments: g.seg(14, 8), tube: 4 });
-      cyl(g, { r: h * 0.06, h: h * 0.08, y: -h * 0.04, segments: 6, capBottom: true });
-      if (g.near) for (let a = 0; a < 4; a++) {
-        g.push().rotY(a * 45);
-        box(g, { w: h * 0.7, h: h * 0.03, d: h * 0.03, y: -h * 0.015 });
-        g.pop();
-      }
-      g.pop();
-    }
-    // pole
-    capsule(g, [0, h * 0.44, -h * 0.3], [0, h * 0.6, h * 0.9], h * 0.025, h * 0.02, { segments: 4, caps: false });
-  }
-  const fo = o.figure === undefined ? { pose: 'victory', wings: { raise: 55, sweep: 50, span: 0.8 }, holdR: 'wreath' } : o.figure;
-  if (fo) {
-    g.push().at(0, h * 0.48, -h * 0.58);
-    figure(g, { h: h * 1.5, ...fo });
-    g.pop();
-  }
-  if (o.attendants) {
-    for (const s of [-1, 1]) {
-      g.push().at(s * ((n / 2) * h * 0.5 + h * 0.45), 0, h * 1.2).rotY(-s * 20);
-      figure(g, { h: h * 1.25, pose: { base: 'stride', armR: s < 0 ? [20, 60, 20] : [110, 60, 30], armL: s < 0 ? [110, 60, 30] : [20, 60, 20] }, robe: 'short', helmet: true, [s < 0 ? 'holdR' : 'holdL']: { type: 'spear', h: 1.35 } });
-      g.pop();
-    }
-  }
-  g.pop();
-  return g;
+  return chariots.quadriga(g, o);
 }
 
 /**

@@ -47,7 +47,7 @@ export const meta = {
   radius: 16,
   height: TOP + 3.65,
   nearTo: 72,
-  midTo: 330,
+  midTo: 200, // (a group is some twenty pixels tall there: the far level looks the same)
   clear: GROUPS.map((s) => ({ x: s.x, z: s.z, r: 2.4, props: true })),
   flood: { color: '#FFF1DC', strength: 0.9 },
   studio: { detail: [GROUPS[0].x, TOP + 1.7, GROUPS[0].z, 7.5, -20, 4] },

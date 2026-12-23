@@ -1,0 +1,32 @@
+{
+  "name": "narva-outer",
+  "title": "Нарвские ворота: крайний конь (П. Клодт)",
+  "source": "scripts/chariots/groups/narva.js, part outer (node scripts/chariots/bake.mjs narva-outer)",
+  "height": 5.619,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.271,
+        4.115,
+        -0.315,
+        1.434,
+        5.82,
+        1.39
+      ],
+      "tris": {
+        "near": 6300,
+        "lite": 2550,
+        "mid": 1080,
+        "far": 40
+      }
+    }
+  ],
+  "levels": {
+    "near": 21000,
+    "lite": 8500,
+    "mid": 3600,
+    "far": 130
+  }
+}

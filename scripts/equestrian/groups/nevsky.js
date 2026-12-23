@@ -24,7 +24,7 @@ export const HORSE = 2.62, PRINCE = 3.08;
 const TAU = Math.PI * 2;
 const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
-export const cast = { cell: 0.0072, edge: 0.0105, stretch: [1.12, 1.12, 1.12] };
+export const cast = { cell: 0.0072, edge: 0.0105, stretch: [1.12, 1.12, 1.12], safety: 3 };
 
 /** The clay; y = 0 the top of the bronze plinth, +z the way the horse walks. */
 export function model(C) {
@@ -186,26 +186,28 @@ function mail(g, F, C, B) {
   };
   const trunk = (y, rx, rz) => (a) => B.p(rx * Math.sin(a), y, rz * Math.cos(a));
   {
-    // each row a chain of links: a thin wavy cord
+    // each row a chain of links: a thin wavy cord, its waves set against those of the row below, so that the links lock
+    let odd = 0;
     const links = (at, n) => {
+      odd ^= 1;
       const p = [];
       for (let i = 0; i < n; i++) p.push(at(((i + 0.5) / n) * TAU));
       const q = p.map((e) => C.snap(e, S(0.0008), 3)), nr = q.map((e) => C.normal(e, 0.04)), rows = [[], [], []];
       for (let i = 0; i < n; i++) {
-        const a = q[i], b = q[(i + 1) % n], t = norm(sub(b, a)), N = nr[i], u = cross(N, t), k = i % 2 ? 1 : -1;
+        const a = q[i], b = q[(i + 1) % n], t = norm(sub(b, a)), N = nr[i], u = cross(N, t), k = (i + odd) % 2 ? 1 : -1;
         rows[0].push(madd(madd(a, u, -S(0.0062)), N, -S(0.0035)));
-        rows[1].push(madd(madd(a, u, k * S(0.002)), N, S(0.0034)));
+        rows[1].push(madd(madd(a, u, k * S(0.0032)), N, S(0.0038)));
         rows[2].push(madd(madd(a, u, S(0.0062)), N, -S(0.0035)));
       }
       part(g, S(0.0006), () => grid(g, F, [...rows, rows[0]], { closed: true, flip: true }));
     };
     for (let y = 0.605; y < 0.795; y += 0.0118) links(trunk(y, 0.13, 0.11), 46);
-    for (let y = 0.5; y < 0.556; y += 0.0118) links(trunk(y, 0.16, 0.13), 50);
+    for (let y = 0.53; y < 0.556; y += 0.0118) links(trunk(y, 0.16, 0.13), 50);
     for (const s of [-1, 1]) {
       const A = B.arm[s], ad = norm(sub(A.el, A.sh)), [X, U] = frameTo(ad, [0, 1, 0]);
       for (let a = 0.03; a < 0.118; a += 0.0118) links((t) => madd(madd(madd(A.sh, ad, S(a)), X, Math.sin(-t) * S(0.06)), U, Math.cos(-t) * S(0.06)), 24);
       const L = B.leg[s], th = norm(sub(L.knee, L.hip)), [X2, U2] = frameTo(th, [0, 0, 1]);
-      for (let a = 0.05; a < 0.145; a += 0.0118) links((t) => madd(madd(madd(L.hip, th, S(a)), X2, Math.sin(-t) * S(0.085)), U2, Math.cos(-t) * S(0.085)), 34);
+      for (let a = 0.036; a < 0.145; a += 0.0118) links((t) => madd(madd(madd(L.hip, th, S(a)), X2, Math.sin(-t) * S(0.085)), U2, Math.cos(-t) * S(0.085)), 34);
     }
   }
   // hems: a border at the end of the sleeves and of the skirts
@@ -328,23 +330,23 @@ function harness(g, F, C, K, B) {
     const us = [10.4, 9.7, 8.8, 7.9, 7.0, 6.3, 5.7], low = [66, 84, 92, 94, 92, 84, 66];
     const G = us.map((u, i) => [K.surface(u, s * 10, 0.016), K.surface(u, s * low[i] * 0.45, 0.018), K.surface(u, s * low[i] * 0.75, 0.018), K.surface(u, s * low[i], 0.018)]);
     cloth(g, F, C, G, { n: 7, depth: 0.007 * h, th: 0.006 * h, seed: 13 + s, top: 0.2, back: K.surface(8, 0, -0.3), roll: 1.9, born: 0.6, lean: 0.2, soft: 1.0 });
-    const edge = (k) => us.map((u, i) => K.surface(mix(u, 8.05, k * 0.5), s * low[i] * (1 - k), 0.024));
-    strap(g, F, C, edge(0.015), 0.02 * h, 0.0075 * h, { n: 26, off: 0.012 * h });
+    const run = [[10.4, 24], ...us.map((u, i) => [u, low[i]]), [5.7, 24]], edge = (k) => run.map(([u, a]) => K.surface(mix(u, 8.05, k * 0.5), s * a * (1 - k), 0.024));
+    strap(g, F, C, edge(0.015), 0.02 * h, 0.0075 * h, { n: 34, off: 0.012 * h });
     {
-      strap(g, F, C, edge(0.13), 0.009 * h, 0.006 * h, { n: 26, off: 0.012 * h });
+      strap(g, F, C, edge(0.13), 0.009 * h, 0.006 * h, { n: 34, off: 0.012 * h });
       const e = edge(0.07);
-      for (let i = 0; i <= 18; i++) { const q = (i / 18) * (e.length - 1), k = Math.min(e.length - 2, Math.floor(q)); boss(g, F, C, C.snap(mix3(e[k], e[k + 1], q - k), 0.015 * h, 3), 0.0085 * h); }
+      for (let i = 0; i <= 24; i++) { const q = (i / 24) * (e.length - 1), k = Math.min(e.length - 2, Math.floor(q)); boss(g, F, C, C.snap(mix3(e[k], e[k + 1], q - k), 0.015 * h, 3), 0.0085 * h); }
     }
   }
   const bp = [];
-  for (const [u, a] of [[10.4, -58], [11.5, -84], [12.4, -110], [12.9, -142], [13.05, 180], [12.9, 142], [12.4, 110], [11.5, 84], [10.4, 58]]) bp.push(K.surface(u, a, 0.012));
-  const pts = strap(g, F, C, bp, 0.05 * h, 0.009 * h, { groove: false, n: 54 });
+  for (const [u, a] of [[9.4, -40], [10.4, -58], [11.5, -84], [12.4, -110], [12.9, -142], [13.05, 180], [12.9, 142], [12.4, 110], [11.5, 84], [10.4, 58], [9.4, 40]]) bp.push(K.surface(u, a, 0.012));
+  const pts = strap(g, F, C, bp, 0.05 * h, 0.009 * h, { groove: false, n: 60 });
   {
     pts.forEach((p, i) => { if (i > 1 && i < pts.length - 2 && i % 2 === 0) boss(g, F, C, C.snap(p, 0.009 * h, 3), 0.0115 * h); });
-    const M = pts[27], N = C.normal(M, 0.04);
+    const M = pts[pts.length >> 1], N = C.normal(M, 0.04);
     for (const [r, k] of [[0.036, 0.004], [0.02, 0.022]]) boss(g, F, { snap: (e) => e, normal: () => N }, madd(M, N, k * h), r * h);
     // the crupper: a strap from the saddle to the dock and one round the quarters
-    for (const s of [-1, 1]) strap(g, F, C, [K.surface(5.6, s * 46, 0.012), K.surface(4.0, s * 62, 0.012), K.surface(2.2, s * 78, 0.012), K.surface(1.0, s * 92, 0.012)], 0.026 * h, 0.007 * h, { n: 22, groove: true });
+    for (const s of [-1, 1]) strap(g, F, C, [K.surface(5.6, s * 46, 0.012), K.surface(4.0, s * 58, 0.012), K.surface(2.4, s * 66, 0.012), K.surface(1.0, s * 62, 0.012), K.surface(0.35, s * 40, 0.012), K.surface(0.1, s * 12, 0.012)], 0.026 * h, 0.007 * h, { n: 32, groove: true });
   }
   const gi = [];
   for (let i = 0; i <= 10; i++) gi.push(K.surface(9.3, mix(86, 274, i / 10), 0.01));

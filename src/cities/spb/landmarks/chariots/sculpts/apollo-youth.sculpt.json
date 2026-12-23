@@ -1,0 +1,62 @@
+{
+  "name": "apollo-youth",
+  "title": "Александринский театр: юноша в левой нише",
+  "source": "scripts/chariots/groups/apollo.js, part youth (node scripts/chariots/bake.mjs apollo-youth)",
+  "height": 2.87,
+  "floor": 0,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.267,
+        2.385,
+        -0.214,
+        0.271,
+        2.924,
+        0.325
+      ],
+      "tris": {
+        "near": 4420,
+        "lite": 1785,
+        "mid": 476,
+        "far": 20
+      }
+    },
+    {
+      "name": "handL",
+      "box": [
+        0.181,
+        1.331,
+        -0.175,
+        0.514,
+        1.664,
+        0.157
+      ],
+      "tris": {
+        "near": 910,
+        "lite": 368
+      }
+    },
+    {
+      "name": "handR",
+      "box": [
+        -1.026,
+        1.595,
+        0.345,
+        -0.693,
+        1.928,
+        0.677
+      ],
+      "tris": {
+        "near": 910,
+        "lite": 368
+      }
+    }
+  ],
+  "levels": {
+    "near": 26000,
+    "lite": 10500,
+    "mid": 3400,
+    "far": 90
+  }
+}

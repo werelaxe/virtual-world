@@ -15,7 +15,7 @@ import { lockMesh } from './dress.js';
 import { part } from './soup.js';
 import { cone, ell, loft, tube, frameTo, add, sub, mul, madd, dot, cross, len, norm, clamp, smooth, mix, prng } from './clay.js';
 
-const DEG = Math.PI / 180;
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
 
 /**
  * Seat a rider on the horse `K` modelled in `C`.
@@ -23,7 +23,7 @@ const DEG = Math.PI / 180;
  *   legR?: Object, legL?: Object}} o `pose` = arms, look, bow, tilt, lean, twist of the figure kit; `up`, `fwd`: the
  *   seat above and before the seat point (figure heights); `legR` / `legL`: `{ a, b, toe, out, fat, gap }`: the thigh
  *   and the shin from the vertical (degrees, + = forward), the fall of the toe, how far the toe turns out, the
- *   thickness of the limb and what lies between it and the horse (figure heights); `spread`: how far the thighs stand
+ *   thickness of the limb and what lies between it and the horse (figure heights); `long`: a longer leg; `spread`: how far the thighs stand
  *   apart at least (8 degrees)
  */
 export function seatRider(C, K, o) {
@@ -43,7 +43,7 @@ export function seatRider(C, K, o) {
     B.arm[s] = { sh: at(a.sh), el: at(a.el), wr: at(a.wr), hand: at(a.hand), fo: a.fo, up: a.up, pn: a.pn };
     const l = { a: 58, b: -12, toe: 12, out: 18, fat: 1, gap: 0.004, ...(s < 0 ? o.legR : o.legL) };
     const hip = B.p(s * 0.07, 0.495, 0);
-    const L1 = 0.245 * H, L2 = 0.232 * H;
+    const L1 = 0.245 * H * (l.long || 1), L2 = 0.232 * H * (l.long || 1);
     const seek = (from, L, ang, o0, r0, r1) => {
       const c = Math.cos(ang * DEG), sn = Math.sin(ang * DEG);
       let q = null;
@@ -257,17 +257,39 @@ export function drawHead(g, B, o) {
   g.push().at(B.off[0], B.off[1], B.off[2]);
   const hs0 = hairSpec(o, S), bs = beardSpec(o);
   const hs = o.flat && hs0 ? { ...hs0, st: { ...hs0.st, T: 0.03, G: 0.012, curl: null, puff: 0, roll: 0 } } : hs0;
-  part(g, 0.012 * B.H, () => kitNeck(g, F, S, R, {}), { pn: 3 });
+  const wreath = o.headdress === 'wreath', slim = o.neck ? { ...S, limb: 1 + (o.neck - 1) / 0.6 } : S; // (the kit thickens a neck by 0.6 of the limbs)
+  part(g, 0.012 * B.H, () => kitNeck(g, F, slim, R, {}), { pn: 3 });
   // (a soft seam to the neck; over the hair, the lids and the lips the head is one mesh and stays sharp)
   part(g, 0.006 * B.H, () => {
     const hf = carvedHead(g, F, S, R, { face: faceParams(o, S), covered: !!hs, ears: !hidesEars(hs) });
     carvedHair(g, F, S, R, hf, hs, bs, { moustache: o.moustache, seed: o.seed || 1 });
-    if (o.headdress) headdress(g, F, S, R, o.headdress, { hair: hs ? hs.low : 'bald' });
+    if (o.headdress && !wreath) headdress(g, F, S, R, o.headdress, { hair: hs ? hs.low : 'bald' });
   }, { pn: 3 });
   g.pop();
   // a point of the head (head half heights: +x left, +y up, +z front) in the frame of the monument
   const hu = 0.063 * B.H;
-  return { hu, at: (x, y, z) => add(B.off, add(S.headC, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir: (v) => mv(S.Rh, v) };
+  const hd = { hu, at: (x, y, z) => add(B.off, add(S.headC, mv(S.Rh, [x * hu, y * hu, z * hu]))), dir: (v) => mv(S.Rh, v) };
+  if (wreath) wreathOf(g, F, hd, o.wreath);
+  return hd;
+}
+
+/**
+ * A wreath of thick leaves on the hair: two branches from the nape to the brow, the leaves in pairs that point forward, the last
+ * ones rising to a peak. `o.front`, `o.back`: its height there, `o.off`: how thick the hair is (half heights of the head).
+ */
+function wreathOf(g, F, hd, o = {}) {
+  const hu = hd.hu, front = o.front === undefined ? 0.56 : o.front, back = o.back === undefined ? 0.2 : o.back, off = o.off || 0.14, n = o.n || 10;
+  const at = (a, out = 0, up = 0) => {
+    const y = mix(back, front, (Math.cos(a) + 1) / 2) + up, k = Math.sqrt(Math.max(0.1, 1 - ((y - 0.05) / 1.03) ** 2)) + off + out;
+    return hd.at(0.746 * k * Math.sin(a), y, 0.889 * k * Math.cos(a) - 0.02);
+  };
+  const N = (a) => hd.dir([Math.sin(a), 0.25, Math.cos(a)]), ring = Array.from({ length: 33 }, (_, i) => at((i / 32) * TAU));
+  lockMesh(g, F, ring, 0.045 * hu, 0.045 * hu, { up: (e) => N(e * TAU), ridges: 0, root: 1, full: 0.5, tip: 1 });
+  for (const s of [-1, 1]) for (let k = 0; k < n; k++) for (const v of [-1, 1]) {
+    const e = (k + (v > 0 ? 0.55 : 0.2)) / n, a = s * mix(Math.PI - 0.05, 0.1, e), last = smooth(0.75, 1, e), l = 0.5 * (0.85 + 0.15 * ((k * 5) % 3)) * (1 - 0.25 * last), rise = v * (0.24 - 0.02 * (k % 3)) + 0.16 * last;
+    const p = [0, 0.33, 0.66, 1].map((t) => at(a - s * l * t * (0.95 - 0.25 * last), 0.015 + 0.06 * Math.sin(t * 2.2) + 0.05 * t * t, rise * l * t * 1.7));
+    lockMesh(g, F, p, 0.105 * hu, 0.034 * hu, { up: (t) => N(a - s * l * t), ridges: 1, cut: 0.35, root: 0.25, full: 0.45, tip: 0.06, pn: 2 });
+  }
 }
 
 /**

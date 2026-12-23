@@ -457,12 +457,20 @@ export class Clay {
     const make = (L) => {
       const f = (x, y, z) => evalList(L, x, y, z);
       f.local = (c, r) => {
-        const e = r + 0.04, bx = [c[0] - e, c[1] - e, c[2] - e, c[0] + e, c[1] + e, c[2] + e], near = L.filter((p) => hit(p.b, bx, p.k));
+        const e = r + 0.04, bx = [c[0] - e, c[1] - e, c[2] - e, c[0] + e, c[1] + e, c[2] + e], near = L.filter((p) => hit(p.b, bx, p.far));
         return make(cullAll(near, bx, 0));
       };
       return f;
     };
-    const f = make(this.L);
+    // a mass out of reach of the surface still bends the seam between two others: it stays while it is nearer than its own
+    // softness and the greatest one that follows (else the skin steps by a millimetre from block to block)
+    let k = 0;
+    const all = this.L.map((p) => ({ ...p, far: p.k }));
+    for (let i = all.length - 1; i >= 0; i--) {
+      all[i].far += k;
+      if (all[i].op === UNION) k = Math.max(k, all[i].k);
+    }
+    const f = make(all);
     f.b = this.bounds();
     return f;
   }
@@ -476,9 +484,9 @@ function cullAll(L, c, grow) {
       out.push(p);
       continue;
     }
-    const e = p.k + grow;
+    const e = (p.far === undefined ? p.k : p.far) + grow;
     const q = p.src.cull([c[0] - e, c[1] - e, c[2] - e, c[3] + e, c[4] + e, c[5] + e]);
-    if (q) out.push(q === p.src ? p : { op: p.op, k: p.k, f: q.f, b: q.b, src: q });
+    if (q) out.push(q === p.src ? p : { op: p.op, k: p.k, far: p.far, f: q.f, b: q.b, src: q });
   }
   return out;
 }

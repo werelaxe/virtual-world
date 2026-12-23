@@ -41,6 +41,8 @@ function disc(e, n, r, sides = 12) {
  * @property {number} [minHeight] the old trees of the garden are at least this tall (the data's synthesised
  *   heights are generic)
  * @property {boolean} [sofa] the benches before its green walls are green sofas (`benches.js` `treillageSofa`)
+ * @property {boolean} [broadleaved] no conifers but the mapped ones: the data plants a wood with one in five
+ * @property {boolean} [mown] all its grass is kept short, that between the walls of the bosquets too
  * @property {number} [old] share of the mapped trees that are old ones of that height too (the map gives their
  *   places, the data fills in a generic height)
  * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
@@ -57,12 +59,30 @@ export const CITY_GARDENS = {
         name: 'Летний сад',
         ring: [927, 859, 1137, 945, 1223, 376, 1103, 368],
         mix: { lime: 0.82, oak: 0.07, maple: 0.07, elm: 0.04 },
+        broadleaved: true,
         hedge: 'trellis',
         hedgeHeight: 2.65,
         sofa: true,
         minHeight: 23,
         old: 0.9,
         liftCrowns: true,
+        // street.md §11.5: a mown lawn, 5-8 cm; the photographs show it short under the trees of the bosquets too
+        mown: true,
+      },
+      {
+        // the rest of the same garden, outside the walled bosquets: the strip along the Fontanka, the row on the
+        // Swan Canal, the land round the Karpiev pond. The same old trees and mown grass, but its hedges are low
+        // and stand free (the photographs of the pond show no lattice there)
+        id: 'summer-garden', // the first ring that holds a point decides
+        name: 'Летний сад',
+        ring: gardenPlan().gravel.ring.flat(),
+        mix: { lime: 0.82, oak: 0.07, maple: 0.07, elm: 0.04 },
+        broadleaved: true,
+        hedge: 'clipped',
+        minHeight: 23,
+        old: 0.9,
+        liftCrowns: true,
+        mown: true,
       },
       {
         // street.md §11.4: clumps of very old oaks and lindens round a great lawn

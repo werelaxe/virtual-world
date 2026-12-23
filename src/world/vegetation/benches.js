@@ -186,7 +186,7 @@ export function sofaGarden(rings, e, n) {
 export const SOFA = { L: 2.4, seat: 0.45, back: 0.3 };
 
 /** Half the width of a splat of the back up its height (0..1): two bulbs between necks, as sawn from a board. */
-const SPLAT = [[0, 0.03], [0.12, 0.03], [0.2, 0.014], [0.38, 0.034], [0.5, 0.013], [0.62, 0.034], [0.8, 0.014], [0.88, 0.03], [1, 0.03]];
+const SPLAT = [[0, 0.032], [0.17, 0.014], [0.36, 0.035], [0.5, 0.013], [0.64, 0.035], [0.83, 0.014], [1, 0.032]];
 
 /**
  * The garden sofa on the furniture builder (props/geom.js), facing +z: two panels of splats between broad rails, a
@@ -203,10 +203,10 @@ export function treillageSofa(b) {
   b.box(-X, seat - 0.115, 0.165, X, seat - 0.035, 0.195, 4 | 8);
   b.box(-X, seat - 0.1, -0.2, X, seat - 0.035, -0.175, 4 | 8);
   // turned legs in front, square ones behind
-  const leg = [[0.032, 0], [0.024, 0.02], [0.03, 0.05], [0.021, 0.075], [0.034, 0.24], [0.022, 0.275], [0.036, 0.29], [0.036, seat - 0.035]];
+  const leg = [[0.026, 0], [0.031, 0.045], [0.021, 0.075], [0.034, 0.24], [0.022, 0.275], [0.036, 0.29], [0.036, seat - 0.035]];
   for (const x of [-X, 0, X]) {
     b.push().translate(x, 0, 0.18);
-    b.lathe(leg, 6, {});
+    b.lathe(leg, 5, {});
     b.pop();
     b.box(x - 0.024, 0, -0.215, x + 0.024, seat - 0.035, -0.167, 4 | 8);
   }
@@ -231,7 +231,7 @@ export function treillageSofa(b) {
   // arms: a post on the front leg, a rail from the back that rolls over at its end
   for (const x of [-X, X]) {
     b.push().translate(x, seat, 0.18);
-    b.lathe([[0.03, 0], [0.02, 0.03], [0.032, 0.1], [0.018, 0.16], [0.03, 0.18]], 6, {});
+    b.lathe([[0.03, 0], [0.02, 0.03], [0.032, 0.1], [0.018, 0.16], [0.03, 0.18]], 5, {});
     b.pop();
     b.box(x - 0.026, seat + 0.18, -0.22, x + 0.026, seat + 0.215, 0.2);
     b.push().translate(x, seat + 0.185, 0.21).rotateZ(Math.PI / 2);

@@ -92,7 +92,7 @@ float gwGrown(vec3 w, float share, float up) {
 vec2 gwWood(vec2 uv, float kind, float fw) {
   bool berceau = kind > 1.5 && kind < 2.5;
   bool low = kind > 7.5 && kind < 8.5;
-  bool vault = kind > 10.75;
+  bool vault = kind > 10.75 && kind < 11.75;
   vec2 cell = berceau ? vec2(0.2) : (low ? vec2(0.16) : (vault ? vec2(0.6, 0.17) : vec2(0.19)));
   vec2 p = (berceau || low) ? vec2(uv.x + uv.y, uv.x - uv.y) * 0.70710678 : uv;
   float cov = gwMesh(p, cell, vault ? 0.036 : 0.028, fw * 0.7);
@@ -113,7 +113,7 @@ bool gwCasts() {
   float dith = gwDither(gl_FragCoord.xy);
   if (dith < smoothstep(uGwFade.x, uGwFade.y, distance(vGwW, uVegCam))) return false;
   float kind = vGw.z;
-  bool vault = kind > 10.75;
+  bool vault = kind > 10.75 && kind < 11.75;
   bool berceau = kind > 1.5 && kind < 2.5;
   if (!(vault || berceau || (kind > 0.5 && kind < 1.5) || (kind > 7.5 && kind < 8.5))) return true;
   float fw = clamp(max(fwidth(vGw.x), fwidth(vGw.y)), 1e-4, 1.0);
@@ -149,6 +149,38 @@ vec4 gwLumps(vec3 p, out float own) {
   }
   return vec4(out1 / max(sqrt(d1), 1e-3), clamp((sqrt(d2) - sqrt(d1)) * 2.4, 0.0, 1.0));
 }
+float gwBump(vec2 p, vec2 s) {
+  p /= s;
+  return exp(-dot(p, p));
+}
+// an ochre grotesque of the Crown (p -1..1, y up): x its relief, y how open to the light, z on it or off
+vec3 gwMask(vec2 p) {
+  float ax = abs(p.x), r = length(p);
+  float an = atan(ax + 1e-4, -p.y);
+  float curl = cos(an * 13.0 + 2.5 * sin(r * 9.0));
+  float lock = smoothstep(0.52, 0.72, r + 0.12 * p.y); // locks and leaves round the face
+  float eye = gwBump(vec2(ax - 0.25, p.y - 0.2), vec2(0.12, 0.075));
+  float ball = gwBump(vec2(ax - 0.25, p.y - 0.2), vec2(0.05, 0.04));
+  float mouth = gwBump(vec2(ax, p.y + 0.45), vec2(0.2, 0.095));
+  float h = 0.55 * sqrt(max(1.0 - 0.8 * r * r, 0.0)) + lock * 0.07 * curl
+    + 0.17 * gwBump(vec2(ax - 0.26, p.y - 0.37 + 0.5 * (ax - 0.26) * (ax - 0.26)), vec2(0.24, 0.07))
+    + 0.24 * gwBump(vec2(ax, p.y - 0.06), vec2(0.085, 0.26)) + 0.13 * gwBump(vec2(ax - 0.08, p.y + 0.15), vec2(0.07, 0.06))
+    + 0.12 * gwBump(vec2(ax - 0.36, p.y + 0.06), vec2(0.15, 0.16)) - 0.24 * eye + 0.13 * ball - 0.42 * mouth
+    + 0.13 * gwBump(vec2(ax - 0.2, p.y + 0.3 + 0.5 * ax * ax), vec2(0.17, 0.05));
+  float light = clamp(1.0 - 1.15 * mouth - 0.62 * eye + 0.35 * ball - 0.2 * lock * (1.0 - curl), 0.05, 1.0);
+  return vec3(h, light, 0.86 + 0.075 * cos(an * 9.0 + 0.6) + 0.05 * cos(an * 4.0) - r);
+}
+// a white whelk, its point down: whorls aslant, a wide lip
+vec3 gwShell(vec2 p) {
+  float t = clamp((p.y + 1.0) * 0.5, 0.0, 1.0);
+  float w = 0.12 + 0.72 * sin(pow(t + 1e-4, 0.8) * 2.35);
+  float over = max(t - 0.68, 0.0) / 0.32;
+  w *= sqrt(max(1.0 - over * over, 0.0));
+  float u = (p.x + 0.12 * sin(t * 5.0)) / max(w, 0.05);
+  float rib = cos((p.y - 0.35 * p.x) * 19.0), lip = gwBump(p - vec2(0.3, 0.3), vec2(0.12, 0.3));
+  float h = 0.6 * w * sqrt(max(1.0 - u * u, 0.0)) + 0.05 * rib * (1.0 - t * 0.5) - 0.25 * lip;
+  return vec3(h, (1.0 - 0.35 * smoothstep(0.1, 0.5, -rib) * (1.0 - t * 0.6)) * (1.0 - 0.55 * lip), min(1.0 - abs(u), w - 0.1));
+}
 bool gwSurface(out vec3 col) {
   vec3 toEye = uVegCam - vGwW;
   float dist = length(toEye);
@@ -167,7 +199,7 @@ bool gwSurface(out vec3 col) {
   float n1 = vwNoise3(vGwW * 5.5);
   float n2 = mix(vwNoise3(vGwW * 21.0 + 4.0), 0.5, smoothstep(15.0, 50.0, dist));
   bool up = N.y > 0.5;
-  bool vault = kind > 10.75;
+  bool vault = kind > 10.75 && kind < 11.75;
   if (kind < 0.5) {
     // painted timber
     col *= 0.84 + 0.32 * n2;
@@ -255,6 +287,20 @@ bool gwSurface(out vec3 col) {
     // gilding
     col *= 0.9 + 0.25 * n1;
     gwRough = 0.34;
+  } else if (kind > 11.75) {
+    // a mask or a shell set into the rockwork: its outline cut out of the plate, its relief in the normal
+    bool mask = kind < 12.5;
+    vec3 m = mask ? gwMask(uv) : gwShell(uv);
+    if (m.z < 0.0) return false;
+    float even = smoothstep(9.0, 26.0, dist);
+    const float E = 0.03;
+    float hx = (mask ? gwMask(uv + vec2(E, 0.0)).x : gwShell(uv + vec2(E, 0.0)).x) - m.x;
+    float hy = (mask ? gwMask(uv + vec2(0.0, E)).x : gwShell(uv + vec2(0.0, E)).x) - m.x;
+    vec2 g = clamp(vec2(hx, hy) / E * 0.8, -3.0, 3.0) * (1.0 - even);
+    vec3 side = normalize(vec3(N.z + 1e-5, 0.0, -N.x));
+    gwNrm = normalize(N - side * g.x - vec3(0.0, 1.0, 0.0) * g.y);
+    col *= mix(m.y, 0.8, even) * (0.8 + 0.3 * n2);
+    gwRough = 0.6;
   } else if (kind < 7.5 && kind > 6.5) {
     // tufa: lumps the size of a fist grown together, black in the cracks between them, pitted, pale on top
     float near = 1.0 - smoothstep(14.0, 40.0, dist);
@@ -264,15 +310,18 @@ bool gwSurface(out vec3 col) {
       float w3 = vwNoise3(vGwW * 13.0 + 8.0), w4 = vwNoise3(vGwW * 47.0);
       vec3 wp = vGwW + (vec3(n1, w3, 1.0 - n1) - 0.5) * 0.05 + (vec3(w4, n2, 1.0 - w4) - 0.5) * 0.014;
       float o2;
-      vec4 l = gwLumps(wp / 0.1, own);
+      // the dark rockwork of the Crown is grown together of small lumps; the pale mounds of the other basins are
+      // stacked of loose stones, longer than high
+      bool stones = vGwCol.r > 0.25;
+      vec4 l = gwLumps(stones ? wp / vec3(0.15, 0.105, 0.15) : wp / 0.1, own);
       float fine = 1.0 - smoothstep(4.0, 12.0, dist);
       vec4 s = fine > 0.0 ? gwLumps(wp / 0.037 + 3.0, o2) : vec4(0.0, 0.3, 0.0, 1.0);
-      vec3 b = l.xyz * 0.95 + s.xyz * 0.5 * fine;
+      vec3 b = l.xyz * 0.95 + s.xyz * (stones ? 0.22 : 0.5) * fine;
       gwNrm = normalize(N + (b - N * min(dot(b, N), 0.0)) * near);
       // the light of the sky reaches the round of a lump, less its sides, not the cracks
       // (in places the big lumps give way to rubble of the small ones)
-      float big = smoothstep(0.3, 0.55, vwNoise3(vGwW * 3.1 + 2.0));
-      float lump = mix(1.0, 0.16 + 0.84 * smoothstep(0.0, 0.9, l.w), mix(0.35, 1.0, big)) * mix(0.8, 0.45 + 0.55 * smoothstep(0.0, 0.8, s.w), fine) * (0.85 + 0.35 * l.y + 0.25 * s.y * fine);
+      float big = stones ? 1.0 : smoothstep(0.3, 0.55, vwNoise3(vGwW * 3.1 + 2.0));
+      float lump = mix(1.0, 0.16 + 0.84 * smoothstep(0.0, 0.9, l.w), mix(0.35, 1.0, big)) * mix(0.8, stones ? 0.76 + 0.24 * smoothstep(0.0, 0.5, s.w) : 0.45 + 0.55 * smoothstep(0.0, 0.8, s.w), fine) * (0.85 + 0.35 * l.y + 0.25 * s.y * fine);
       shade = mix(shade, 0.1 + 1.25 * max(lump, 0.0), near);
     }
     // the tops are bleached, moss sits in the shade
