@@ -1674,12 +1674,14 @@ function drainpipes(em, r, b, rings, flags, vp, P) {
       }
     }
     // corners inside the chain: outer ones on the street, inner ones in the yard
+    // (the facets of an apse are one round wall: a church has a pipe at its square corners only)
+    const bend = vp && vp.sacral ? 1.2 : 0.3;
     for (let k = 0; k + 1 < chain.length || (closed && k < chain.length); k++) {
       const a = runs[chain[k]];
       const nb = runs[chain[(k + 1) % chain.length]];
       const turn = a.turn1;
       const at = k + 1 < chain.length ? offs[k + 1] : Lc;
-      if (street ? turn > 0.3 && a.L >= 1.2 && nb.L >= 1.2 : turn < -0.5) {
+      if (street ? turn > bend && a.L >= 1.2 && nb.L >= 1.2 : turn < -0.5) {
         const fwd = nb.L >= a.L;
         cand.push({ s: fwd ? at + 0.45 : at - 0.45, shift: 1.0, dir: fwd ? 1 : -1, fixed: true });
       }

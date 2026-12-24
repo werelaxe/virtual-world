@@ -14,7 +14,9 @@ Rules that are easy to get wrong (each one was a defect once):
     through it, wall flags see it;
   * a part that only crowns the body (starts at the body's cornice or above) does not make a hole in the body;
   * an object tagged both `building` and `building:part` is a part when it lies inside a larger building;
-  * levels of a part are counted in the storeys of its building (`heights.storey_height`).
+  * levels of a part are counted in the storeys of its building (`heights.storey_height`);
+  * a dome never covers a whole church or house: buildings without mapped parts get a body, a drum and a dome by the
+    rules of `domes.py`.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ from .config import TILE_SIZE, City
 from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, inset, pairs, polygonal, polygons, thinner_than
 from .heights import (POINTED, RELIGIOUS, STYLE_SOURCES, YEAR_SOURCES, canonical_style, era_from, guess_era,
                       normalize_roof_shape, read_tags, resolve_volume, storey_height)
-from . import passages
+from . import domes, passages
 from .roads import STREET as STREET_CLASSES
 from .roads import load_network
 from .store import Cache
@@ -474,6 +476,8 @@ def load_volume_overrides(city: City, log=print) -> dict:
 
 
 _VOLUME_KEYS = ("h", "mh", "rs", "rh", "lv")
+#: an entry of volumes.json with one of these says what stands on the outline: the rules of domes.py keep off
+_RULE_KEYS = _VOLUME_KEYS + ("add", "drop")
 
 
 def _override_volume(vol: dict, ov: dict) -> dict:
@@ -517,6 +521,44 @@ def _added_footprint(city: City, spec: dict) -> Polygon | None:
     return poly if poly.area >= MIN_AREA else None
 
 
+def _apply_dome_rules(city: City, B: list[dict], P: list[dict], children: dict[int, list[int]], neigh,
+                      modelled: set[int], log=print) -> dict[str, list[int]]:
+    """Give the buildings without mapped parts the body, drums, domes and bell towers of `domes.py`. A building with an
+    entry in volumes.json is left to that entry, unless the entry asks for it with `church`; a building drawn by a
+    landmark model (`modelled`) is left as it is. Returns {rule: ids}."""
+    ovs = load_volume_overrides(city, lambda *_: None)
+    done: dict[str, list[int]] = defaultdict(list)
+    towers = [b["g"] for b in B if b["k"] in ("bell_tower", "campanile")]
+    for bi, b in enumerate(B):
+        ov = ovs.get(b["id"]) or {}
+        spec = ov.get("church")
+        if b.get("split") or b["id"] in modelled or (spec is None and any(k in ov for k in _RULE_KEYS)):
+            continue
+        if spec is None and any(not P[pi].get("drop") for pi in children.get(bi, ())):
+            continue
+        own_tower = any(0.0 < t.distance(b["g"]) <= domes.OWN_TOWER for t in towers)
+        res = domes.apply_rule(b, bool(neigh[bi]), spec if isinstance(spec, dict) else None, city.proj.to_en, own_tower)
+        if res is None:
+            continue
+        rule, vol, parts = res
+        b["vol"] = _override_volume(b["vol"], vol)
+        b["vol_override"] = True
+        b["nw"] = b["solid"]
+        done[rule].append(b["id"])
+        tag = {k: b["tag"][k] for k in ("yr", "ys", "ar", "as") if k in b["tag"]}
+        for p in parts:
+            common = {k: v for k, v in b["common"].items() if k in ("c", "rc", "m", "rm")}
+            if p.get("rc"):
+                common["rc"] = p["rc"]
+            children[bi].append(len(P))
+            P.append({"id": b["id"], "tags": {}, "g": p["g"], "parent": bi, "k": b["k"], "tag": tag, "added": True,
+                      "common": common, "era": b["era"], "nw": bool(p["nw"]),
+                      "vol": _override_volume({"h": 0.0, "mh": 0.0, "rs": "flat", "rh": 0.0, "lv": 1},
+                                              {k: v for k, v in p.items() if k in _VOLUME_KEYS})})
+    log(f"  roofs by rule (domes.py): " + (", ".join(f"{k} {len(v)}" for k, v in sorted(done.items())) or "none"))
+    return dict(done)
+
+
 def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: dict[int, list[int]], log=print) -> int:
     """Apply cities/<id>/volumes.json to the resolved volumes: per-id `h`, `mh`, `rs`, `rh`, `lv`, `nw` on buildings
     (their own volume: the remainder of a building with parts) and on mapped parts, `c` and `rc` on parts; `drop`
@@ -532,8 +574,8 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
         if not ov:
             continue
         seen.add(b["id"])
-        if not b.get("split") and all(k == "split" or k.startswith("_") for k in ov):
-            continue                       # an entry that only splits the outline: the rest keeps its volume
+        if not b.get("split") and all(k in ("split", "k", "church") or k.startswith("_") for k in ov):
+            continue                       # an entry that only splits the outline or names its kind keeps the volume
         b["vol"] = _override_volume(b["vol"], ov)
         b["vol_override"] = True
         if "nw" in ov:
@@ -708,6 +750,9 @@ def run(city: City, cache: Cache, log=print) -> None:
     paint_p: dict[str, int] = defaultdict(int)
     n_enriched = 0
     unknown_src: dict[str, int] = defaultdict(int)
+    kinds = {i: str(ov["k"]) for i, ov in load_volume_overrides(city, lambda *_: None).items() if ov.get("k")}
+    n_kind = 0
+    modelled = domes.modelled_ids(city)
     for b in B:
         t = b["tags"]
         k = t.get("building", "yes")
@@ -725,9 +770,15 @@ def run(city: City, cache: Cache, log=print) -> None:
             # the piece's facts; its `lv` and `h` are volume keys, applied after the volumes are resolved, so that
             # they do not count as tagged storeys for the default storeys of its neighbours
             _apply_facts(b, {k: v for k, v in b["split"].items() if k not in ("lv", "h")}, unknown_src, True)
+        if not b.get("split") and b["id"] not in modelled:
+            # what the building is: volumes.json `k`, else its tag, corrected for churches (domes.sacred_kind)
+            k = kinds.get(b["id"]) or domes.sacred_kind(b)
+            n_kind += k != b["k"]
+            b["k"] = k
         b["metrics"] = _shape_metrics(b["g"])
     if enrich:
         log(f"  enrich.json applied to {n_enriched} footprints")
+    log(f"  {n_kind} buildings get another kind than their tag (volumes.json `k`, places of worship)")
     log(f"  wall colours of the tags: {paint_b['tagged']} building footprints, {paint_b['changed']} of them mapped to "
         f"a facade paint (colors.wall_paint)")
     if unknown_src:
@@ -812,6 +863,7 @@ def run(city: City, cache: Cache, log=print) -> None:
                                   storey=storey_height(par["vol"], religious(par)) if par else None, religious=rel)
         p["nw"] = (_solid_by_tags(t, t.get("building:part", "yes"), True) or bool(par and par["solid"])
                    or _too_thin_for_windows(p["g"], p["vol"]))
+    dome_rules = _apply_dome_rules(city, B, P, children, neigh, modelled, log)
     n_over = _apply_volume_overrides(city, B, P, children, log)
     n_cut = _cut_sibling_overlaps(P, children)
     n_rem = n_crown = 0
@@ -1041,7 +1093,8 @@ def run(city: City, cache: Cache, log=print) -> None:
     worst = max(((_overhang(x), x["id"]) for x in B + P if x.get("ok") and not x.get("drop")), default=(0.0, None))
     cache.save_json("buildings_info", {"maxOverhang": round(worst[0], 1), "maxOverhangId": worst[1],
                                        "buildings": n_b, "parts": n_p, "overrides": n_over,
-                                       "siblingCuts": n_cut, "remainders": n_rem, "crowns": n_crown})
+                                       "siblingCuts": n_cut, "remainders": n_rem, "crowns": n_crown,
+                                       "domeRules": {k: sorted(v) for k, v in sorted(dome_rules.items())}})
     eras: dict[str, int] = defaultdict(int)
     for r in resolved:
         if not r["part"]:

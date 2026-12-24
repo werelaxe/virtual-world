@@ -43,6 +43,11 @@ describe('barriers: models', () => {
       expect(m.triangles, def.id).toBeGreaterThan(0);
       expect(m.triangles, def.id).toBeLessThan(def.detail ? 800 : 200);
       for (const v of m.attributes.position) expect(Number.isFinite(v), def.id).toBe(true);
+      if (def.id === 'well_step') {
+        // a tread hangs one unit down from its top: the thickness is its scale
+        expect([m.bounds[1], m.bounds[4]]).toEqual([-1, 0]);
+        return;
+      }
       expect(m.bounds[1], def.id).toBeGreaterThan(-0.35);
       // the nominal height is about the real one (the plinth scales with the railing it carries)
       if (def.id !== 'g3_plinth') expect(m.bounds[4], def.id).toBeGreaterThan(def.h * 0.8);

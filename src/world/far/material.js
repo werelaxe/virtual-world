@@ -251,7 +251,7 @@ varying float vFarGround;`;
 
 const GROUND_FRAGMENT_HEADER = /* glsl */ `
 uniform sampler2D uFarMap;
-uniform sampler2D uFarLamp;
+uniform sampler2D uFarCut;
 uniform vec4 uFarMapRect;
 uniform float uFarMapOn;
 uniform sampler2D uFarMask;
@@ -288,10 +288,11 @@ if (fgKind == 1) {
   fgRough = 0.85;
 } else if (uFarMapOn > 0.5) {
   // water is read unfiltered (a stable edge at any distance, where the skirts stand), the colour mipmapped
-  float a = textureLod(uFarMap, clamp(fgUv, vec2(0.0), vec2(1.0)), 0.0).a;
+  float a = textureLod(uFarCut, clamp(fgUv, vec2(0.0), vec2(1.0)), 0.0).r;
   if (a < 0.5) discard;
-  fgCol = texture2D(uFarMap, fgUv).rgb;
-  fgLamp = texture2D(uFarLamp, fgUv).r;
+  vec4 fgMap = texture2D(uFarMap, fgUv);
+  fgCol = fgMap.rgb;
+  fgLamp = fgMap.a;
 }
 float fgWet = clamp(uWetness, 0.0, 1.0);
 fgCol *= 1.0 - 0.3 * fgWet;
@@ -314,7 +315,7 @@ export function createFarGroundMaterial(ctx, opts) {
   m.name = 'far-ground';
   const own = {
     uFarMap: { value: null },
-    uFarLamp: { value: null },
+    uFarCut: { value: null },
     uFarMapRect: { value: new Vector4(0, 0, 1, 1) },
     uFarMapOn: { value: 0 },
     uFarMask: { value: null },

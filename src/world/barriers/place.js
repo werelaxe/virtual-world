@@ -14,6 +14,7 @@
  *   closed leaves fill it. A `liftgate` (drawn by the furniture) cuts an open gap.
  * - Bridges (decks.js): a line along a railing of the bridge kit is that railing and is left out; the joints of the
  *   leaves of a drawbridge cut a line, so that a bay belongs either to the leaf or to the fixed deck.
+ * - The low wall round the stairs of an underpass (roads/wells.js) becomes its whole stair well (`layWell`).
  * - Solid barriers become one-sided segment pairs for the collision (`segs`, y relative to the ground).
  *
  * Output records use the furniture's layout (props/kinds.js): instances and faces (the cards) in tile-local
@@ -23,8 +24,9 @@ import { hashFloat } from '../../core/rng.js';
 import { BMODEL, BARRIER_MODELS } from './models.js';
 import { CARD } from './cards.js';
 import { deckContext, railCuts, leafCuts } from './decks.js';
-import { Context, Out, tintOf, yawAlong } from '../props/place.js';
+import { Context, Out, tintOf, yawAlong, yawFacing } from '../props/place.js';
 import { AREA } from '../props/mask.js';
+import { tileWells, WELL_DEPTH, WELL_DOOR, WELL_RISER, WELL_STEPS, WELL_WALL } from '../roads/wells.js';
 import { STRIDE, FACE_FLAG } from '../props/kinds.js';
 
 /**
@@ -44,6 +46,8 @@ export const FAMILY = {
   stucco: { bay: 'stucco', post: 'stucco_post', every: 3, card: -1, thick: 0.42, solid: true },
   retain: { bay: 'retain', post: null, every: 0, card: -1, thick: 0.5, solid: true },
   guard: { bay: 'guard', post: 'guard_post', every: 1, card: -1, thick: 0.12, solid: true },
+  well: { bay: 'well_side', post: null, every: 0, card: -1, thick: 0.5, solid: true },
+  wellrail: { bay: 'well_rail', post: null, every: 0, card: -1, thick: 0.05, solid: false },
   hand: { bay: 'hand', post: 'hand_post', every: 1, card: -1, thick: 0.05, solid: true },
 };
 
@@ -258,6 +262,61 @@ export function layStretch(out, pts, S, s0, s1, fam, cls, base, seed, opts = {})
   return bays;
 }
 
+/** A tint darkened by `k` (0..1). */
+const darker = (t, k) => (Math.round(((t >> 16) & 255) * k) << 16) | (Math.round(((t >> 8) & 255) * k) << 8) | Math.round((t & 255) * k);
+
+/**
+ * The stair well of an underpass (roads/wells.js): a granite parapet with a steel rail round three sides, granite
+ * walls down to the floor, the stairs and the lit doorway at the foot. The hole itself is the terrain's.
+ * @param {Object} out @param {import('../roads/wells.js').Well} w @param {number} tint @param {boolean} metro
+ */
+export function layWell(out, w, tint, metro, seed) {
+  const cls = { family: 'retain', h: 1.0, tint, postTint: tint, gilt: false };
+  const nx = -w.dy;
+  const ny = w.dx;
+  const at = (s, t) => [w.x + w.dx * s + nx * t, w.y + w.dy * s + ny * t];
+  const t = w.half + WELL_WALL + 0.02;
+  const foot = w.L + WELL_WALL + 0.02;
+  // (the lines go round so that the hole lies on their left)
+  const pts = [...at(0, t), ...at(foot, t), ...at(foot, -t), ...at(0, -t)];
+  const S = arcLengths(pts);
+  const L = S[3];
+  layStretch(out, pts, S, 0, L, 'retain', cls, 0, seed);
+  layStretch(out, pts, S, 0, L, 'wellrail', { ...cls, h: 0.15 }, 1.0, seed);
+  const deep = WELL_DEPTH + 0.02;
+  const m = (S[1] + S[2]) / 2;
+  const d0 = m - WELL_DOOR.w / 2;
+  const d1 = m + WELL_DOOR.w / 2;
+  const low = { ...cls, h: deep, tint: darker(tint, 0.82) };
+  const wide = d0 - S[1] > 0.1;
+  if (wide) {
+    layStretch(out, pts, S, 0, d0, 'well', low, -deep, seed, { noSolid: true });
+    layStretch(out, pts, S, d1, L, 'well', low, -deep, seed, { noSolid: true });
+    layStretch(out, pts, S, d0, d1, 'well', { ...low, h: deep - WELL_DOOR.h }, WELL_DOOR.h - WELL_DEPTH, seed, { noSolid: true });
+  } else {
+    layStretch(out, pts, S, 0, S[1], 'well', low, -deep, seed, { noSolid: true });
+    layStretch(out, pts, S, S[2], L, 'well', low, -deep, seed, { noSolid: true });
+    layStretch(out, pts, S, S[1], S[2], 'well', { ...low, h: deep - WELL_DOOR.h }, WELL_DOOR.h - WELL_DEPTH, seed, { noSolid: true });
+  }
+  // nobody walks through the walls below the street either, nor through the doors
+  for (let k = 0; k < 3; k++) out.wall(pts[2 * k], pts[2 * k + 1], pts[2 * k + 2], pts[2 * k + 3], -deep, 0.05, 0.5);
+  const yaw = yawFacing(w.dx, w.dy);
+  for (const q of [t, -t]) out.put(BMODEL.well_post, ...at(-0.05, q), 0, yaw, 1, 1, 1, 0, tint, seed);
+  // the stairs: every tread is a slab one riser thick, a landing half way, the floor
+  // (set out from the wall: heights count from the ground at the origin of a model, and in the hole that is a tread)
+  const slab = (s, len, drop) => out.put(BMODEL.well_step, ...at(s, -t), -drop, yaw, 2 * t, WELL_RISER + 0.02, len + 0.03, 0, darker(tint, 1.04 - 0.13 * drop), seed);
+  const half = WELL_STEPS / 2;
+  for (let k = 0; k < WELL_STEPS - 1; k++) {
+    const land = k === half - 1 ? w.land : 0;
+    slab(k * w.tread + (k >= half ? w.land : 0), w.tread + land, (k + 1) * WELL_RISER);
+  }
+  const s0 = (WELL_STEPS - 1) * w.tread + w.land;
+  slab(s0, foot - s0, WELL_DEPTH);
+  // the doorway stands turned round: its way out is the way up
+  out.put(BMODEL.well_door, ...at(foot, 0), -WELL_DEPTH, yawFacing(-w.dx, -w.dy), 1, 1, 1, 0, 0, seed);
+  if (metro) out.put(BMODEL.well_sign, ...at(-0.05, 0), 0, yaw, t / 2, 1, 1, 0, 0, seed);
+}
+
 /**
  * Place the barriers of one tile.
  * @param {Object} tile decoded Tile
@@ -268,12 +327,21 @@ export function placeBarriers(tile, opts) {
   const out = new Out();
   const counts = {};
   let metres = 0;
+  const wells = tileWells(tile, opts.tileSize || 250);
+  const taken = new Set();
+  for (const w of wells) {
+    for (const b of w.walls) taken.add(b);
+    const u = hashFloat('well', C.key, Math.round(w.x * 10), Math.round(w.y * 10));
+    const metro = (tile.props || []).some((p) => p && p.k === 'subway' && (p.x / 100 - w.x) ** 2 + (p.y / 100 - w.y) ** 2 < 30 * 30);
+    layWell(out, w, pick(u, [TINT.granite, TINT.granitePink, TINT.granite2]), metro, u);
+    counts.well = (counts.well || 0) + 1;
+  }
   const decks = deckContext(tile, { ...opts, tileSize: opts.tileSize || 250 });
   const gates = (tile.props || []).filter((p) => p && (p.k === 'gate' || p.k === 'liftgate') && Number.isFinite(p.x));
   let idx = 0;
   for (const b of tile.barriers || []) {
     idx++;
-    if (!b || !Array.isArray(b.pl) || b.pl.length < 4 || b.wt || b.k === 'hedge') continue;
+    if (!b || !Array.isArray(b.pl) || b.pl.length < 4 || b.wt || b.k === 'hedge' || taken.has(b)) continue;
     const pts = b.pl.map((v) => v / 100);
     const S = arcLengths(pts);
     const L = S[S.length - 1];

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
 import { DE } from '../src/sim/nav/const.js';
-import { Crowd, MODE } from '../src/sim/people/crowd.js';
+import { Crowd, MODE, paveMost } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { ZONE } from '../src/sim/people/demand.js';
 import { KIND, STRIDE, LAYOUT, ARM } from '../src/sim/people/look.js';
@@ -630,7 +630,8 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
             sbb += (backs[k] - mb) ** 2;
             sbs += (backs[k] - mb) * (sides[k] - ms);
           }
-          expect(Math.abs(sbs / Math.max(1e-6, sbb))).toBeLessThan(0.35);
+          // (three abreast and three deep is a block: its slope says nothing)
+          if (Math.max(...backs) - Math.min(...backs) > 2.5) expect(Math.abs(sbs / Math.max(1e-6, sbb))).toBeLessThan(0.35);
           expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(3.2);
         });
       }
@@ -888,7 +889,7 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
       if (crowd.laneRoomOk[id] !== 1) continue;
       const width = crowd.laneBandHi[id] - crowd.laneBandLo[id] + 1;
       const len = Math.max(1, nav.streets.edgeLen[Math.floor(id / 3)]);
-      expect(crowd.laneExp[q] / len).toBeLessThanOrEqual(Math.max(0.2, 0.16 * width) + 1e-3);
+      expect(crowd.laneExp[q] / len).toBeLessThanOrEqual(Math.max(0.2, paveMost(width - 1)) + 1e-3);
       if (width < 2.2) narrow++;
     }
     expect(narrow).toBeGreaterThan(3);

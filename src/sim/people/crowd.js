@@ -77,10 +77,15 @@ const MEDIAN_REACH = 14;
 const TWIN_REACH = 3.2;
 const TWIN_LENGTH = 40;
 const _twins = new Int32Array(48);
+const _tramHit = { edge: -1, dist: 0, s: 0, x: 0, z: 0 };
 /** A yard's drive this much emptier than the way one is on is not turned into by chance alone. */
 const QUIET_TURN = 0.2;
-/** Most walkers per square metre of a pavement, both ways together: more is a queue, not a stream. */
-const AREA_MAX = 0.16;
+/**
+ * Most walkers per metre of a pavement whose band is `band` metres wide, both ways together. In a passage two streams
+ * step round each other (0.16 a square metre, more is a queue); on a pavement one can overtake: 0.27, about where
+ * people begin to walk at the pace of the others.
+ */
+export const paveMost = (band) => (band + 1) * (0.16 + 0.11 * Math.max(0, Math.min(1, (band - 1.2) / 1.6)));
 /** Mean air temperature of the months (life.md 9.5), when nobody tells the weather. */
 const MONTH_TEMP = [-5.5, -5.8, -1.3, 5.1, 11.6, 16, 19, 17.2, 11.6, 5.6, 0.1, -3.4];
 /** Beyond this distance (squared) from the player people are simulated every other frame. */
@@ -369,6 +374,15 @@ export class Crowd {
     if (nav && !nav.empty) this._bindNav(nav);
   }
 
+  /** Does a street carry a trolleybus or a tram (tier B of street.md 2.1)? Gorokhovaya is `tertiary` on the map. */
+  _mainStreet(e, x, z) {
+    if (this.edgeWired[e]) return true;
+    const cls = this.g.className(e);
+    if (cls === 'service' || cls === 'living_street') return false;
+    const tram = this.nav.tram;
+    return !!tram && typeof tram.nearest === 'function' && tram.nearest(x, z, 9, _tramHit) >= 0;
+  }
+
   _bindNav(nav) {
     this.nav = nav;
     const g = nav.streets;
@@ -377,6 +391,12 @@ export class Crowd {
     for (let i = 0; i < this.cap; i++) this.cursors.push(new WalkCursor(nav.walk));
     this.edgeZone = new Uint8Array(g.edgeCount).fill(255);
     this.edgeSideK = new Float32Array(g.edgeCount * 3).fill(1);
+    /** Streets with the wires of a trolleybus over them: main streets (tier B, street.md 2.1) whatever their class. */
+    this.edgeWired = new Uint8Array(g.edgeCount);
+    for (const r of (nav.transit && nav.transit.routes) || []) {
+      if (r.type !== 'trolleybus' || nav.transit.graphOf(r) !== g) continue;
+      for (const run of r.runs) for (const de of run.des) this.edgeWired[de >> 1] = 1;
+    }
     /** Paths that run inside a building (indoor corridors, a roof garden over a hall): nobody spawns there. */
     this.edgeIndoor = new Uint8Array(g.edgeCount);
     // footways beside a street: on which side of a -> b the carriageway lies (+1 right, -1 left, 0 none) and how
@@ -438,6 +458,17 @@ export class Crowd {
     W.school = !this.demand.weekend && (month < 5 || month > 7);
     this.hour = hour;
     this.day = day;
+    if (W.rain < 0.04) this._foldUmbrellas();
+  }
+
+  /** The rain is over (or has turned to dry snow): the umbrellas come down, the arm swings again. */
+  _foldUmbrellas() {
+    for (let i = 0; i < this.cap; i++) {
+      if (this.umb[i] < 0) continue;
+      this.umb[i] = -1;
+      if ((this.arms[i] & 15) === ARM.UMBRELLA) this.arms[i] = (this.arms[i] & ~15) | ARM.SWING;
+      if ((this.armsWalk[i] & 15) === ARM.UMBRELLA) this.armsWalk[i] = (this.armsWalk[i] & ~15) | ARM.SWING;
+    }
   }
 
   /** Air temperature now, NaN when nobody tells. */
@@ -501,6 +532,7 @@ export class Crowd {
     else if (this.walk.squareAt(mx, mz) >= 0) zone = ZONE.SQUARE;
     else if (drivable) {
       zone = cls === 'service' || cls === 'living_street' ? (name ? ZONE.C : ZONE.D) : streetZone(cls, name, (g.deLanes[e * 2] || 0) + (g.deLanes[e * 2 + 1] || 0), mx, mz, stretch);
+      if (zone === ZONE.C && this._mainStreet(e, mx, mz)) zone = ZONE.B;
       // pavement sides: side 1 is left of a -> b, which is north when the edge runs east
       this.edgeSideK[e * 3 + 1] = sideK(zone, hx > 0 ? 1 : 0);
       this.edgeSideK[e * 3 + 2] = sideK(zone, hx > 0 ? 0 : 1);
@@ -514,6 +546,7 @@ export class Crowd {
         const c2 = g.className(e2);
         const n2 = g.nameOf(e2) || '';
         zone = c2 === 'service' || c2 === 'living_street' ? (n2 ? ZONE.C : ZONE.D) : streetZone(c2, n2, (g.deLanes[e2 * 2] || 0) + (g.deLanes[e2 * 2 + 1] || 0), mx, mz, stretch);
+        if (zone === ZONE.C && n2 && this._mainStreet(e2, _hit.x, _hit.z)) zone = ZONE.B;
         north = mz < _hit.z ? 1 : 0;
         if (!sidewalk && zone !== ZONE.D) zone = zone === ZONE.N1 || zone === ZONE.N2 || zone === ZONE.A ? zone : ZONE.C;
         // keep off the carriageway: the kerb is half the street's width from its centre line
@@ -617,7 +650,7 @@ export class Crowd {
         // of paving at the density of Nevsky stand still
         if (perM > 0.2) {
           if (this.laneRoomOk[id] === 0) this._measureRoom(id);
-          if (this.laneRoomOk[id] === 1) perM = Math.min(perM, AREA_MAX * (this.laneBandHi[id] - this.laneBandLo[id] + 1));
+          if (this.laneRoomOk[id] === 1) perM = Math.min(perM, paveMost(this.laneBandHi[id] - this.laneBandLo[id]));
         }
         const exp = (perM * len * inside) / 5;
         this.laneExp[nl] = exp;
@@ -2788,6 +2821,11 @@ export class Crowd {
       this.walked[i] += v * dt;
     }
     this._pose(i, c);
+    // down the stairs of an underpass and in at the doors at their foot (the passage itself is not there)
+    if (this.y[i] < -2 && this._atUnderpass(i)) {
+      this.release(i);
+      return;
+    }
     // the body turns smoothly
     const hx = _sample.hx;
     const hz = _sample.hz;
@@ -3211,6 +3249,14 @@ export class Crowd {
     this.v[i] = 0;
     // a leader turning round would walk into its own group: the others go on alone
     for (let j = 0; j < this.cap; j++) if (this.leader[j] === i) this.leader[j] = NONE;
+  }
+
+  /** Has the walker reached the doors at the foot of a stair well (world/roads/wells.js)? */
+  _atUnderpass(i) {
+    const g = this.g.heights.ground;
+    if (!g || typeof g.heightAt !== 'function') return false;
+    g.heightAt(this.x[i], this.z[i], 1);
+    return g.inWell === true && g.wellLeft < 0.55;
   }
 
   /** Occasional decisions of a walker: stop at a shop window, take a photograph, look around. */

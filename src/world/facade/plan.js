@@ -228,7 +228,8 @@ function planFront(vp, seg, ctx, main) {
   const { st, B, stack } = vp;
   const fl0 = stack.floors[0];
   const raised = vp.raised;
-  layAxes(seg, vp.sacral ? Math.max(3.4, B.pitch * 1.4) : B.pitch, B.em);
+  // The windows of a church stand wide apart, but each facet of an apse, of an octagon or of a small chapel has its own.
+  layAxes(seg, vp.sacral ? Math.min(Math.max(3.4, B.pitch * 1.4), Math.max(2, seg.L)) : B.pitch, B.em);
   const N = seg.N;
   seg.cols = new Uint8Array(N);
   seg.ris = new Uint8Array(N);
@@ -259,7 +260,7 @@ function planFront(vp, seg, ctx, main) {
       // A church door: on the middle axis.
       const k = N >> 1;
       const xc = cellX(seg, k) + a / 2;
-      const w = clamp(a * 0.5, 1.4, 2.2);
+      const w = Math.min(clamp(a * 0.5, 1.4, 2.2), seg.L - 0.5);
       addOpening(seg, { type: COL_DOOR, x0: xc - w / 2, x1: xc + w / 2, y0: 0.3, y1: Math.min(0.3 + w * 1.9, stack.H * 0.5), head: HEAD_ROUND, rise: w / 2 });
       seg.cols[k] = COL_DOOR;
     }
@@ -539,7 +540,8 @@ function baseWindowAt(vp, seg, k, fi) {
     door = true;
   }
   // the windows over a front door light the stair behind it all night (life.md 10.5: one lit column per stair)
-  const lit = front && col === COL_DOOR ? LIT_STAIR : LIT_HOME;
+  // (nobody lives behind the windows of a church: no curtains, no pot plants, no lamp in the evening)
+  const lit = vp.sacral ? LIT_NEVER : front && col === COL_DOOR ? LIT_STAIR : LIT_HOME;
   return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: seg.bay ? HEAD_FLAT : row.head, treat, key: row.key && !seg.bay, lit, door, stair: false };
 }
 
@@ -584,9 +586,11 @@ function planVolumeShape(vol, ctx) {
   const palace = PALACE_KINDS.has(kind) || FREE_STANDING.has(kind);
   const drum = CURVED_ROOFS.has(shape) && (area < 260 || base > 3);
   const lvData = Math.max(1, Math.round(v.lv) || 1);
+  // The drum of a church dome and the tiers of a bell tower have their arched openings, unless the data says `nw`.
+  const light = sacral && drum && base > 3 && H >= 3;
   const blank =
-    // (a low sacral volume is a colonnade, a porch or a parapet: no row of windows)
-    !!v.nw || WINDOWLESS_KINDS.has(kind) || NOT_HOUSES.has(v.id) || NOT_HOUSES.has(bid) || H < 2.2 || drum || (sacral && H < 6.5) ||
+    // (a low sacral volume is a colonnade, a porch or a parapet: no row of windows; a chapel is that low itself)
+    !!v.nw || WINDOWLESS_KINDS.has(kind) || NOT_HOUSES.has(v.id) || NOT_HOUSES.has(bid) || H < 2.2 || (!light && (drum || (sacral && H < (kind === 'chapel' && base < 0.5 ? 3.6 : 6.5)))) ||
     (st.windowless && (lvData <= 1 || area < 60)) || !!vol.passageOnly;
   let xmin = Infinity;
   let ymin = Infinity;
@@ -699,6 +703,25 @@ function partBelts(vp, ctx, lv) {
   done.push({ bbox: vp.bbox, segs: vp.segs, y: vp.base + vp.stack.beltA.y0 });
 }
 
+/** Highest head of a window above the foot of its panel that the vertex format holds (writer.js: 4 cm in a byte), metres. */
+const WINDOW_TOP = 9.9;
+/** A church wall at least this high between plinth and frieze has two rows of windows, metres. */
+const TWO_LIGHTS = 10.5;
+
+/**
+ * The wall of a church has no storeys, no belt of a ground floor and no blind attic: the plinth, one or two rows of
+ * windows, the cornice. The `floors` only cut the wall for the emitter.
+ * @param {Stack} s
+ */
+function sacralStack(s) {
+  const { plinth, friezeY } = s;
+  const lv = !plinth || friezeY - plinth < TWO_LIGHTS ? 1 : 2;
+  const cut = lv === 2 ? plinth + 0.56 * (friezeY - plinth) : friezeY;
+  const floors = [{ y0: plinth, y1: cut, role: s.floors[0].role }];
+  if (lv === 2) floors.push({ y0: cut, y1: friezeY, role: 'b' });
+  return { ...s, lv, f: (friezeY - plinth) / lv, floors, beltA: null, attic: null };
+}
+
 function composeVolume(vp, ctx) {
   modernPrepare(vp, ctx);
   const { v, st, B, segs } = vp;
@@ -712,6 +735,7 @@ function composeVolume(vp, ctx) {
   vp.seed = hashFloat('bld', vp.bid);
   const lv = vp.sacral ? 1 : vp.lvData;
   vp.stack = solveStack(st, vp.H, lv, { t: B.t, raised: vp.raised, plain: vp.blank });
+  if (vp.sacral && !vp.blank) vp.stack = sacralStack(vp.stack);
   partBelts(vp, ctx, lv);
   // Which sides are fronts: plastered houses keep a bare courtyard side, everything else is alike all round.
   vp.allFront = !!st.freeStanding || vp.sacral || vp.palace || st.name === 'contemporary' || st.name === 'industrial' || st.name === 'utility' || st.name === 'soviet_modernism';
@@ -725,16 +749,37 @@ function composeVolume(vp, ctx) {
   if (st.name === 'utility' && vp.colors.key && /brick/i.test(vp.colors.key)) vp.wallMat = MAT_BRICK;
   vp.courtMat = st.wallMat === MAT_BRICK || vp.allFront ? vp.wallMat : MAT_COURT;
   modernDress(vp, ctx);
+  if (vp.sacral && vp.wallMat === MAT_PLASTER) {
+    // One coat of paint from the plinth to the cornice: the other colour and the rustication of a ground floor are a house's.
+    vp.colors = { ...vp.colors, ground: vp.colors.wall };
+    vp.groundMat = MAT_PLASTER;
+  }
   if (vp.blank) return;
 
   vp.rowsS = makeRows(vp, true);
   vp.rowsC = vp.allFront ? vp.rowsS : makeRows(vp, false);
   if (vp.sacral) {
-    // One tall order of arched windows instead of storeys.
+    // Tall arched windows instead of storeys; a high body has a second, smaller light over them.
     const s = vp.stack;
-    const y0 = s.plinth + Math.max(1.4, 0.2 * vp.H);
-    const y1 = Math.min(s.friezeY - 0.6, y0 + Math.max(2.2, 0.5 * vp.H));
-    vp.rowsS = vp.rowsC = [y1 - y0 > 1.2 ? { y0, y1, w: clamp(B.winW, 1.0, 1.5), treat: T_BAND, key: false, head: HEAD_ROUND, role: 'b' } : null];
+    const row = (y0, y1, w) => (y1 - y0 > 1.2 ? { y0, y1, w, treat: T_BAND, key: false, head: HEAD_ROUND, role: 'b' } : null);
+    const f0 = s.floors[0];
+    const w = clamp(B.winW, 1.0, 1.5);
+    if (s.lv === 2) {
+      const h0 = f0.y1 - f0.y0;
+      const f1 = s.floors[1];
+      const h1 = f1.y1 - f1.y0;
+      vp.rowsS = vp.rowsC = [
+        row(f0.y0 + 0.2 * h0, Math.min(WINDOW_TOP, f0.y1 - 0.12 * h0), clamp(w * 1.15, 1.2, 1.7)),
+        row(f1.y0 + 0.16 * h1, f1.y1 - 0.26 * h1, w),
+      ];
+    } else if (vp.drum) {
+      // under the cornice: the foot of a drum stands behind the roof of the church
+      const y1 = s.friezeY - 0.35;
+      vp.rowsS = vp.rowsC = [row(Math.max(0.4, y1 - clamp(0.5 * vp.H, 1.8, 4.5)), y1, w)];
+    } else {
+      const y0 = s.plinth + Math.max(vp.H < 6.5 ? 0.8 : 1.4, 0.2 * vp.H);
+      vp.rowsS = vp.rowsC = [row(y0, Math.min(s.friezeY - 0.6, y0 + Math.max(2.2, 0.5 * vp.H)), w)];
+    }
   }
   let main = null;
   for (const s of segs) {

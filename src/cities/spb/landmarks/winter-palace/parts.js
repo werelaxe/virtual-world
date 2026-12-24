@@ -5,6 +5,7 @@
  */
 
 import { win } from '../../../../world/landmark/ext/palace-square/classic.js';
+import { TRANSOM } from '../../../../world/landmark/glazing.js';
 
 /** Golden-ochre lion mask on a keystone, facing +z, centred on x, y (about 0.5 m high). */
 export function mask(k, g, x, y, z, s = 1) {
@@ -47,7 +48,7 @@ export function windowParts(k, g, W, mats, side = false) {
     return p;
   };
   const ground = mk((p) => {
-    win(k, p, { w: W.g.w, h: W.g.h, head: 'segment', rise: 0.32, sw: 0.16, sp: 0.07, trimMat: trim, bars: [2, 3], lit: 0.25 });
+    win(k, p, { w: W.g.w, h: W.g.h, head: 'segment', rise: 0.32, sw: 0.16, sp: 0.07, trimMat: trim, bars: [2, TRANSOM], lit: 0.25 });
     if (p.near && !side) {
       p.push().mat(orn);
       mask(k, p, 0, W.g.h + 0.08, 0.08, 0.9);
@@ -55,7 +56,7 @@ export function windowParts(k, g, W, mats, side = false) {
     }
   });
   const first = mk((p) => {
-    win(k, p, { w: W.f.w, h: W.f.h, head: 'round', sw: side ? 0.18 : 0.26, sp: side ? 0.07 : 0.12, trimMat: trim, bars: [2, 4], lit: 0.4 });
+    win(k, p, { w: W.f.w, h: W.f.h, head: 'round', sw: side ? 0.18 : 0.26, sp: side ? 0.07 : 0.12, trimMat: trim, bars: [2, TRANSOM], lit: 0.4 });
     if (p.near && !side) {
       p.push().mat(orn);
       cartouche(k, p, 0, W.f.h + 0.1, 0.1, 0.72, 0.85);
@@ -67,7 +68,7 @@ export function windowParts(k, g, W, mats, side = false) {
     }
   });
   const second = mk((p) => {
-    win(k, p, { w: W.s.w, h: W.s.h, head: 'segment', rise: 0.45, sw: 0.18, sp: 0.08, trimMat: trim, bars: [2, 3], lit: 0.3 });
+    win(k, p, { w: W.s.w, h: W.s.h, head: 'segment', rise: 0.45, sw: 0.18, sp: 0.08, trimMat: trim, bars: [2, TRANSOM], lit: 0.3 });
     if (p.near && !side) {
       p.push().mat(orn);
       shell(k, p, 0, W.s.h + 0.12, 0.09, 0.34);

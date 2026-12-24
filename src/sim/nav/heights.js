@@ -78,6 +78,7 @@ export class NavHeights {
     // the water edge of an embankment stays at kerb height instead of dropping to the bed.
     const lim = this.curb + 0.05;
     const y = g.heightAt(x, z, lim);
+    if (g.inWell) return y; // on the stairs of an underpass
     if (y < -0.01) return this.curb;
     return y > 0 && y <= lim ? y : 0;
   }

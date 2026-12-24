@@ -128,6 +128,49 @@ describe('nearShadowsOnly (cascade 0 only)', () => {
     expect(cascades.lights[2].shadow.needsUpdate).toBe(true);
     expect(cascades.lights[3].shadow.needsUpdate).toBe(true);
   });
+
+  it('turning on the spot redraws no far map, a changed city at most one of them in a frame', () => {
+    cascades.configure({ enabled: true, count: 4 });
+    sun.intensity = 3;
+    const look = new PerspectiveCamera();
+    look.position.set(0, 1.7, 0);
+    const dir = new Vector3(0.4, 0.6, 0.3).normalize();
+    const drawn = () => {
+      const n = [0, 1, 2, 3].map((i) => (cascades.lights[i].shadow.autoUpdate || cascades.lights[i].shadow.needsUpdate ? 1 : 0));
+      for (const l of cascades.lights) {
+        l.shadow.map = l.shadow.map || { dispose() {} };
+        l.shadow.needsUpdate = false;
+      }
+      return n;
+    };
+    for (let k = 0; k < 12; k++) {
+      look.updateMatrixWorld();
+      cascades.update(dir, look, 0, 1 / 60);
+      drawn();
+    }
+    let far = 0;
+    for (let k = 0; k < 60; k++) {
+      look.rotation.y = (k / 60) * Math.PI * 2;
+      look.updateMatrixWorld();
+      cascades.update(dir, look, 0, 1 / 60);
+      const n = drawn();
+      expect(n[0]).toBe(1); // the map round the player: every frame
+      far += n[2] + n[3];
+    }
+    expect(far).toBe(0);
+    cascades.invalidate();
+    let sum = 0;
+    let skipped = 0;
+    for (let k = 0; k < 8; k++) {
+      cascades.update(dir, look, 0, 1 / 60);
+      const n = drawn();
+      expect(n[2] + n[3]).toBeLessThanOrEqual(1);
+      if (!n[1]) skipped++;
+      sum += n[2] + n[3];
+    }
+    expect(sum).toBe(2);
+    expect(skipped).toBeLessThanOrEqual(2);
+  });
 });
 
 /* ---------------------------------------------------------------------------------- water visibility */

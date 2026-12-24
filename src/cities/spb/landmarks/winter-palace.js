@@ -28,7 +28,9 @@ const hiddenRun = (mx, mz, deg) => mx > 66 && mz > -80 && mz < 78 && Math.abs(de
 export const meta = {
   id: 'winter-palace',
   name: 'Зимний дворец',
-  replaces: [-69424],
+  // the second: a pavilion of one storey (9 x 5 m, OSM: building=yes, nothing else known of it) in the great court, which the
+  // generic builder makes a brick shed with graffiti before the south-east wing: left out
+  replaces: [-69424, 1230807517],
   at: { lat: 59.94044, lon: 30.31388 },
   facing: 144,
   ground: 'curb',

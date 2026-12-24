@@ -236,7 +236,7 @@ function flatWindows(g, M, s, W, yard) {
   const one = (o, x, y, mat = frame) => {
     const e = o.surround.w, r = o.w / 2, arch = o.head === 'round';
     g.mat(mat); field(x, r + e, y - e / 2, y + o.h + e, 0.04, arch);
-    g.mat({ ...M.pane, aux: g.litAux(o.lit) }); field(x, r, y, y + o.h, 0.08, arch);
+    g.mat({ ...M.pane, aux: g.litAux(o.lit) }).pane({ x, y, w: o.w, h: o.h, z: 0.08, head: o.head, bars: o.bars, frame: M.sash.rgb, drawn: 1 });
   };
   s.centres.forEach((x, b) => {
     if (centre) one({ ...W.arched, h: b % 4 ? 4.35 : 4 }, x, b % 4 ? Y.plinth : Y.plinth + 0.95, M.porch);

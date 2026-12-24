@@ -995,7 +995,7 @@ Hex values are display colours for a neutral exposure, zenith / horizon.
 | low cloud with drizzle | `#8C9299` | `#A7ABAF` | none | cloud base 100–300 m: the top of the St Isaac dome (101.5 m) fades, the Lakhta tower is cut off |
 | golden hour, sun 0–6° | `#5F86B9` | `#F2B27A` | `#FFB869` | 80 min at each end of the June day, 55 min at the equinox |
 | blue hour, sun −2° to −6° | `#2D4D8A` | `#5E77A8` (and `#E9A27A` under the sun) | — | lamps and windows at their best against it; lasts 32 min at the equinox, 45 min in December, hours in June [C] |
-| clear winter night | `#070B16` | `#1B1F2C` | moon `#C8D4E8` | 100–200 stars at most: limiting magnitude about 3.5 in the centre |
+| clear winter night | `#0F1626` | `#4A3E39` [E] | moon `#C8D4E8` | the lamps of the city lie over the roofs as a dim warm haze, never a black sky; 100–200 stars at most, none in the haze: limiting magnitude about 3.5 in the centre |
 | overcast winter night | `#4A4144` | `#6E5548` | — | **the cloud glows orange-brown** with the city's light, brighter over snow; this, not black, is the normal winter night sky |
 
 How the picture is exposed [E, tuned on the medians of photographs of the city, `src/render/sky/atmosphere.js`,

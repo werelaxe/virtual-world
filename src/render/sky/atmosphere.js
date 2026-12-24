@@ -48,8 +48,9 @@ function row(e, o) {
 
 /* eslint-disable prettier/prettier */
 const KEYS = [
-  row(-18, { z: '070B16', h: '1B1F2C', hs: '1B1F2C', g: '2A2630', ga: 0.0, hp: 2.4, gp: 5, ap: 2.0, cl: '2C2A31', cs: '4A4144', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
-  row(-12, { z: '0B1630', h: '18233F', hs: '283250', g: '4E4250', ga: 0.35, hp: 2.2, gp: 5, ap: 2.2, cl: '2E303E', cs: '45404A', ch: '2A2E40', oz: '4A4246', oh: '6A544A', s: 'C8D4E8', si: 0, x: 1.6 }),
+  // the lamps of five million people: a dim warm haze over the roofs, dark blue-grey overhead, never black
+  row(-18, { z: '0F1626', h: '4A3E39', hs: '4A3E39', g: '2A2630', ga: 0.0, hp: 3.4, gp: 5, ap: 2.0, cl: '2C2A31', cs: '4A4144', ch: '1C1E28', oz: '4A4144', oh: '6E5548', s: 'C8D4E8', si: 0, x: 1.7 }),
+  row(-12, { z: '0F1A36', h: '323346', hs: '3A3D53', g: '4E4250', ga: 0.35, hp: 2.2, gp: 5, ap: 2.2, cl: '2E303E', cs: '45404A', ch: '2A2E40', oz: '4A4246', oh: '6A544A', s: 'C8D4E8', si: 0, x: 1.6 }),
   row(-9, { z: '142852', h: '273A66', hs: '4E5674', g: '9A6E62', ga: 0.6, hp: 2.0, gp: 5, ap: 2.4, cl: '3E4256', cs: '383A4A', ch: '4A4E66', oz: '47454C', oh: '60524E', s: 'C8D4E8', si: 0, x: 1.5 }),
   row(-6.6, { z: '213C74', h: '3F5688', hs: '8F8690', g: 'D08E6E', ga: 0.8, hp: 1.9, gp: 5, ap: 2.4, cl: '505672', cs: '2B3350', ch: '8E7C8C', oz: '444851', oh: '565962', s: 'FF8C3C', si: 0, x: 1.4 }),
   row(-4, { z: '34558F', h: '5E77A8', hs: 'C79A8E', g: 'E9A27A', ga: 0.9, hp: 1.8, gp: 5, ap: 2.2, cl: '6E6C86', cs: '3E4868', ch: 'D8A49A', oz: '4C525E', oh: '5E636E', s: 'FF8C3C', si: 0, x: 1.25 }),

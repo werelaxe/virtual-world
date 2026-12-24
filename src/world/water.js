@@ -40,6 +40,7 @@ import {
   RepeatWrapping,
   ClampToEdgeWrapping,
   Sphere,
+  Vector2,
   Vector3,
 } from 'three';
 import { createWaterMaterial, createWaterProbeMaterial, setWaterFeatures } from './water/material.js';
@@ -61,6 +62,9 @@ const REFLECTION_CEILING = 260;
  * between two cars or at the edge of the view.
  */
 const REFLECTION_HOLD = 1.5;
+/** Share of the picture water must fill to be worth a mirror (some 20 x 20 pixels of a 960 x 540 frame). */
+const MIRROR_SHARE = 0.0008;
+const _size = new Vector2();
 
 function defineSettings(settings) {
   settings.define({
@@ -494,6 +498,8 @@ class Water {
     // the sky and the tallest landmarks, and the shader's own sky stands in); in flight the reach grows.
     const camH = ctx.camera.position.y - this.level;
     this.probe.material.uniforms.uProbeReach.value = Math.max(300, this.reflection.distance) + 3 * Math.max(0, camH - 5);
+    ctx.renderer.getDrawingBufferSize(_size);
+    this.probe.material.uniforms.uProbeEvery.value = Math.max(1, _size.x * _size.y * MIRROR_SHARE);
     let refl = 0;
     if (this._reflections && this.seen.hiddenFor < REFLECTION_HOLD) {
       const cam = ctx.camera.position;

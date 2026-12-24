@@ -593,12 +593,35 @@ at close range: give it the right silhouette and colours.
   without `meta.flood` or without a sidecar lights nothing. In the dusk all floodlight counts for less (`env.lampAdapt`).
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 
+### Windows by day
+
+By day the glass mirrors the sky, the square or the houses opposite (Fresnel, every casement tilted by a hair) and shows what
+hangs behind it, with the functions of the ordinary houses (`src/world/facade/interior.js`); see `glazing.js` (what, no DOM) and
+`glass.js` (the shader). After dark it is black; a pane whose lit seed has come up shows its room or its blind in the light of a lamp.
+
+- **What hangs behind the glass** is a use of the building: `palace` (gathered white festoon blinds), `state` (plain white roller
+  blinds, most of them down), `room` (tulle, a blind here and there: the default), `church` (dark, a glint), `hall` (stations,
+  theatres: bare), `shop` (a lit shop), `none` (ships, lanterns: plain dark glass). The table of `glazing.js` gives every model its
+  use and the metres from its front, right, back and left side to the houses opposite (negative = over water); a new model
+  brings its own row: `meta.glass = { use: 'state', look: [120, 60, 25, 30], trade: 4 }` (`trade`: facade/trades.js, only for a
+  building whose shop windows are all one shop).
+- One window of another kind: `g.window({ ..., glass: 'shop' })`; a run of them: `g.glass('shop')` ... `g.glass()`.
+- `window`, `door` and `oculus` need nothing more. A glazed opening of your own: `g.mat(M.glass).pane({ x, y, w, h, z, head,
+  bars: [cols, rows], frame: rgb, drawn })` (`bars: [2, TRANSOM]` = two leaves under one transom, one great pane each). The
+  pane carries its size and the place in it (`uv`), so the shader knows how high a blind hangs. `drawn: 1` lets the shader draw frame, bars and the arch of the head: use it at the middle level instead of
+  geometry; `drawn: 2` only the outer frame. A plain upright `quad` or `face` of `M.glass` between 0.5 and 10 x 15 m becomes a
+  pane of its own size by itself (one light = one window: draw a whole window as one sheet, with the bars before it).
+- The number of a window, and with it its blind, comes from where the window stands, so near and middle agree as long as both
+  put it in the same place. The far level paints the mean of it all (`PATTERN.windows`). The arches of an open
+  gallery have no glass: `window: { ..., open: true }` of a `facade` storey paints them there as wall in shade.
+
 ## 6. Replacing the generic building
 
 `meta.replaces` lists OSM building ids; their parts (from the `.osm.json`) go too. They disappear from the
 near and mid tiles (the tile worker strips them in `tiles.loadChunk`) and from the far skyline (the far system
 asks `ctx.world.landmarks.isReplaced(id)`). `meta.clear` circles remove mapped lamps, benches, fences inside
-them that your model draws itself. The ground is never cut. A model that is much lower than the house it replaces (a terrace mapped as a
+them that your model draws itself; the kind `metro` keeps the entrances of a station in the data (the crowd gathers at them) but draws neither the
+stairs nor the letter М there (`ploshchad-vosstaniya-metro.js`). The ground is never cut. A model that is much lower than the house it replaces (a terrace mapped as a
 building) leaves its neighbour with a blind party wall: `{ x, z, r, props: false, walls: true }` turns the party walls inside the circle into
 fronts with windows (`yelagin-lions.js`).
 

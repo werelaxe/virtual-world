@@ -7,7 +7,8 @@
  *   (`uSigAwning`, `uSigFlags`), and a dithered fade towards the draw distance (`uSigFade`).
  * - **glyphs**: every letter and pictogram as an instanced quad on the SDF atlas. MeshStandardMaterial,
  *   alpha-blended, the edge cut from the distance field with a screen-space width so letters stay crisp at
- *   every distance; modes for the sides of volumetric letters, halos, neon tubes and engraved letters.
+ *   every distance; modes for the sides of volumetric letters, halos, neon tubes, engraved letters and the light
+ *   a lit sign throws on the wall round it.
  *
  * Attribute layouts: see writer.js. A NaN would black out the frame through bloom: normals are normalised with
  * a floor and every division is guarded.
@@ -18,6 +19,7 @@ import {
 } from 'three';
 import { extendMaterial, defineChunk } from '../../core/shader.js';
 import { geometryFromMeshData } from '../meshdata.js';
+import { GLOW_EDGE } from './writer.js';
 
 defineChunk(
   'vw_signage',
@@ -158,6 +160,7 @@ uniform vec3 uSigAtlasInfo;
 varying vec2 vSigUv;
 varying vec4 vSigColor;
 varying vec4 vSigInfo;
+varying vec4 vSigQ;
 varying vec3 vSigWorld;`,
     vertex: {
       beginnormal_vertex: {
@@ -178,6 +181,8 @@ vec3 transformed = iPos + iRight * position.x + iUp * position.y;
   vSigUv = vec2((cx + position.x) * uSigAtlasInfo.y, (cy + 1.0 - position.y) * uSigAtlasInfo.z);
   vSigColor = iColor;
   vSigInfo = iInfo;
+  vec2 half2 = 0.5 * vec2(length(iRight), length(iUp));
+  vSigQ = vec4((position.xy * 2.0 - 1.0) * half2, half2);
   float gVis = iInfo.w - 8.0 * floor(iInfo.w / 8.0 + 0.01);
   if (gVis > 0.5 && gVis < 1.5 && uSigAwning < 0.5) transformed = vec3(0.0);
 }`,
@@ -192,12 +197,14 @@ uniform float uLampsOn;
 varying vec2 vSigUv;
 varying vec4 vSigColor;
 varying vec4 vSigInfo;
+varying vec4 vSigQ;
 varying vec3 vSigWorld;
 #include <vw_signage>`,
     fragment: {
       color_fragment: /* glsl */ `
 float sigAlpha;
 float sigGlow = 0.0;
+float sigCore = 1.0; // share of the letter itself in what is drawn, the rest is the dark rim round it
 {
   float d = texture2D(uSigAtlas, vSigUv).r;
   float t = 0.5 - (vSigInfo.z - 128.0) / 256.0;
@@ -205,12 +212,24 @@ float sigGlow = 0.0;
   float mode = vSigInfo.x;
   vec3 c = sigLinear(vSigColor.rgb);
   float lamps = clamp(uLampsOn, 0.0, 1.0);
-  if (mode > 1.5 && mode < 2.5) {
+  if (mode > 4.5) {
+    // the light of a lit sign on the wall round it, only after dark
+    float e = clamp(length(max(abs(vSigQ.xy) - vSigQ.zw + ${GLOW_EDGE.toFixed(2)}, 0.0)) / ${GLOW_EDGE.toFixed(2)}, 0.0, 1.0);
+    sigAlpha = 0.42 * (1.0 - e) * (1.0 - e) * lamps;
+    sigGlow = 1.0;
+  } else if (mode > 1.5 && mode < 2.5) {
     // halo: a soft glow on the wall behind the letters, only after dark
     sigAlpha = smoothstep(t - 0.32, t + 0.02, d) * 0.7 * lamps;
     sigGlow = 1.0;
   } else {
     sigAlpha = smoothstep(t - w, t + w, d);
+    if (mode < 0.5 && vSigInfo.y > 0.5 && vSigInfo.y < 1.5) {
+      // a letter lit from inside sits in a dark can: by night its rim keeps the strokes and the letters apart
+      float a = max(sigAlpha, smoothstep(t - 0.17 - w, t, d) * 0.62 * lamps * (1.0 - smoothstep(0.2, 0.42, w)));
+      sigCore = sigAlpha / max(a, 1e-3);
+      sigAlpha = a;
+      c *= sigCore;
+    }
     if (mode > 3.5) c *= 0.72 + 0.28 * smoothstep(t + w, t + 0.1, d);
     if (mode > 2.5 && mode < 3.5) c = mix(c, vec3(1.0), 0.35 * (1.0 - lamps));
   }
@@ -227,11 +246,19 @@ float sigGlow = 0.0;
   float lamps = clamp(uLampsOn, 0.0, 1.0);
   vec3 c = diffuseColor.rgb;
   float k = 0.0;
-  if (lit > 0.5 && lit < 1.5) k = 2.0 * lamps;
+  // Far down the street a letter is a stroke of a pixel or less, and what the eye keeps of it is its light; from the
+  // pavement opposite the same light would melt the letters together (bloom starts at 1.25).
+  float far = smoothstep(25.0, 120.0, length(vSigWorld - cameraPosition));
+  if (lit > 0.5 && lit < 1.5) {
+    // the face is acrylic with lamps behind it: by night its colour is that of the light, not of the paint
+    if (vSigInfo.x < 0.5) c *= clamp(0.85 / max(max(c.r, max(c.g, c.b)) / max(sigCore, 1e-3), 0.02), 1.0, 4.0);
+    // the sides of the letters let little of it out
+    k = (vSigInfo.x > 0.5 && vSigInfo.x < 1.5 ? 0.35 : mix(1.05, 2.4, far)) * lamps;
+  }
   else if (lit > 1.5 && lit < 2.5) k = 0.5 + 1.6 * lamps;
-  else if (lit > 2.5 && lit < 3.5) k = 0.5 + 3.0 * lamps;
+  else if (lit > 2.5 && lit < 3.5) k = 0.5 + mix(1.6, 3.0, far) * lamps;
   else if (lit > 3.5 && lit < 4.5) k = 1.8 * lamps;
-  else if (lit > 4.5) k = 1.5 * lamps;
+  else if (lit > 4.5) k = (vSigInfo.x > 4.5 ? 1.0 : mix(1.1, 1.7, far)) * lamps;
   totalEmissiveRadiance += c * k;
   if (sigGlow > 0.5) diffuseColor.rgb *= 0.15;
 }`,

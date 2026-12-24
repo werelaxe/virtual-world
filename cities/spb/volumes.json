@@ -99,6 +99,107 @@
   ]},
   "-69424": {"_": "Winter Palace, landmarks.md 3.1: walls to the balustrade top 23.5, low roof", "h": 26.5, "rs": "hipped", "rh": 3},
   "-11490110": {"_": "Winter Palace: drum and gilded onion of the Great Church, top ~38", "h": 38, "rs": "onion", "rh": 7, "rc": "#c9a648"},
-  "-11490111": {"_": "Winter Palace: an untagged 50 m2 stub inside the roof", "drop": true}
+  "-11490111": {"_": "Winter Palace: an untagged 50 m2 stub inside the roof", "drop": true},
+  "38611014": {"_": "Vladimir Cathedral: five dark domes on drums over the crossing; the body two tall storeys [E]", "church": {"at": [59.9282026, 30.3484014], "az": 90, "walls": 15, "rh": 3, "d": 8.6, "drum": 8.5, "dome": "onion", "cap": 8.6, "rc": "#4c565c", "domes": 5, "off": 8.0, "small": 4.2, "smallDrum": 6.5, "belfry": false}},
+  "84046074": {"_": "St Andrew's Cathedral, Vasilievsky Island: dome on a drum, four small ones, tiered bell tower with a spire over the west front (6th Line) [E]", "church": {"at": [59.9398079, 30.2833467], "az": 60, "walls": 14, "rh": 3.5, "d": 9, "drum": 8, "dome": "dome", "cap": 5.5, "rc": "#a3adb1", "domes": 5, "off": 7.6, "small": 2.8, "smallDrum": 5, "smallDome": "onion", "belfry": {"w": 7, "shaft": 18, "tent": false, "spire": 12, "rc": "#a3adb1"}}},
+  "84046107": {"_": "Church of the Three Saints beside it: a low plain body with one small dome [E]", "church": {"walls": 9, "rh": 3, "d": 4.6, "drum": 5, "dome": "dome", "cap": 2.8, "domes": 1, "belfry": false}},
+  "96827444": {"_": "St Panteleimon: low body, dome on an octagonal drum, bell tower with a spire at the west end (Solyanoy Lane) [E]", "church": {"at": [59.9425298, 30.3411187], "walls": 11, "rh": 3, "d": 9.4, "drum": 7.5, "dome": "dome", "cap": 5, "rc": "#5f8577", "domes": 1, "belfry": {"w": 6.6, "shaft": 17, "tent": false, "spire": 10, "rc": "#5f8577"}}},
+  "96148838": {"_": "St Simeon and St Anna: hipped body, small dome over the crossing, three-tier bell tower with a spire at the west end (Mokhovaya) [E]", "church": {"at": [59.9385907, 30.3458961], "walls": 11.5, "rh": 3.5, "d": 8, "drum": 7, "dome": "dome", "cap": 5, "rc": "#5f8577", "domes": 1, "belfry": {"w": 7, "shaft": 18, "tent": false, "spire": 14, "rc": "#5f8577"}}},
+  "28893613": {"_": "Church of the Resurrection at the Warsaw Station: one broad dome over the crossing, a tent-roofed bell tower at the west end [E]", "church": {"at": [59.9081513, 30.3098162], "az": 90.7, "walls": 15, "rh": 4, "d": 13, "drum": 8.5, "dome": "dome", "cap": 7.5, "rc": "#4c565c", "domes": 5, "off": 8.6, "small": 3.2, "smallDrum": 6, "belfry": {"w": 8, "shaft": 24, "tent": true, "rc": "#4c565c"}}},
+  "-6319253": {"_": "Fyodorovsky Cathedral: white cube with five helmet domes on tall drums, after the churches of Rostov [E]", "church": {"walls": 19, "rh": 3.5, "d": 8.4, "drum": 9, "dome": "onion", "cap": 8, "rc": "#4c565c", "domes": 5, "off": 8.8, "small": 5, "smallDrum": 7, "belfry": false}},
+  "-15746145": {"_": "Sacristy chapel of the Saviour on the Blood: a low square body, an octagon with a steep tent roof, a small gilded dome [E]", "k": "chapel", "h": 9.4, "rs": "hipped", "rh": 2.6, "lv": 1, "add": [
+    {"lat": 59.9408886, "lon": 30.3292092, "d": 11, "sides": 8, "mh": 6.8, "h": 24, "rs": "pyramidal", "rh": 10.5, "nw": false},
+    {"lat": 59.9408886, "lon": 30.3292092, "d": 1.8, "sides": 8, "mh": 23.3, "h": 26.3, "rs": "onion", "rh": 2, "rc": "#c9a648"},
+    {"lat": 59.9408886, "lon": 30.3292092, "d": 0.96, "sides": 6, "mh": 25.9, "h": 27.9, "rs": "cone", "rh": 2, "rc": "#c9a648"}
+  ]},
+  "-4164970": {"_": "Optina Pustyn Podvorye: the five domes of the church at the corner (part -17488566) [E]", "add": [
+    {"lat": 59.9335099, "lon": 30.2756174, "d": 7.4, "sides": 16, "mh": 19.8, "h": 36.6, "rs": "onion", "rh": 7.8, "rc": "#4c565c"},
+    {"lat": 59.9335099, "lon": 30.2756174, "d": 1.1, "sides": 8, "mh": 36.2, "h": 39.7, "rs": "cone", "rh": 3.2, "rc": "#c9a648"},
+    {"lat": 59.933485, "lon": 30.2758037, "d": 3.8, "sides": 8, "mh": 19.8, "h": 29.8, "rs": "onion", "rh": 4, "rc": "#4c565c"},
+    {"lat": 59.933485, "lon": 30.2758037, "d": 1.1, "sides": 8, "mh": 29.4, "h": 31.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.9336032, "lon": 30.275667, "d": 3.8, "sides": 8, "mh": 19.8, "h": 29.8, "rs": "onion", "rh": 4, "rc": "#4c565c"},
+    {"lat": 59.9336032, "lon": 30.275667, "d": 1.1, "sides": 8, "mh": 29.4, "h": 31.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.9335347, "lon": 30.2754312, "d": 3.8, "sides": 8, "mh": 19.8, "h": 29.8, "rs": "onion", "rh": 4, "rc": "#4c565c"},
+    {"lat": 59.9335347, "lon": 30.2754312, "d": 1.1, "sides": 8, "mh": 29.4, "h": 31.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.9334165, "lon": 30.2755679, "d": 3.8, "sides": 8, "mh": 19.8, "h": 29.8, "rs": "onion", "rh": 4, "rc": "#4c565c"},
+    {"lat": 59.9334165, "lon": 30.2755679, "d": 1.1, "sides": 8, "mh": 29.4, "h": 31.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"}
+  ]},
+  "-17488566": {"_": "Optina Pustyn Podvorye: the church, walls 19.8, a low roof under the domes", "h": 22.3, "rs": "hipped", "rh": 2.5},
+  "-17026343": {"_": "Kresty: low domes over the crossings of the two prison crosses, and the five domes of the church of St Alexander Nevsky between them (part -17026341) [E]", "add": [
+    {"lat": 59.9533914, "lon": 30.3640428, "d": 8.6, "sides": 16, "mh": 24, "h": 41, "rs": "onion", "rh": 9, "rc": "#4c565c"},
+    {"lat": 59.9533914, "lon": 30.3640428, "d": 1.1, "sides": 8, "mh": 40.6, "h": 44.5, "rs": "cone", "rh": 3.6, "rc": "#c9a648"},
+    {"lat": 59.9533331, "lon": 30.3642152, "d": 4.0, "sides": 16, "mh": 24, "h": 33.7, "rs": "onion", "rh": 4.2, "rc": "#4c565c"},
+    {"lat": 59.9533331, "lon": 30.3642152, "d": 1.1, "sides": 8, "mh": 33.4, "h": 35.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.9534777, "lon": 30.364159, "d": 4.0, "sides": 16, "mh": 24, "h": 33.7, "rs": "onion", "rh": 4.2, "rc": "#4c565c"},
+    {"lat": 59.9534777, "lon": 30.364159, "d": 1.1, "sides": 8, "mh": 33.4, "h": 35.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.9534496, "lon": 30.3638703, "d": 4.0, "sides": 16, "mh": 24, "h": 33.7, "rs": "onion", "rh": 4.2, "rc": "#4c565c"},
+    {"lat": 59.9534496, "lon": 30.3638703, "d": 1.1, "sides": 8, "mh": 33.4, "h": 35.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.953305, "lon": 30.3639265, "d": 4.0, "sides": 16, "mh": 24, "h": 33.7, "rs": "onion", "rh": 4.2, "rc": "#4c565c"},
+    {"lat": 59.953305, "lon": 30.3639265, "d": 1.1, "sides": 8, "mh": 33.4, "h": 35.7, "rs": "cone", "rh": 2.1, "rc": "#c9a648"},
+    {"lat": 59.953783, "lon": 30.3631891, "d": 15, "sides": 16, "mh": 20.8, "h": 31, "rs": "dome", "rh": 4.5, "rc": "#7f8a90", "nw": false},
+    {"lat": 59.953783, "lon": 30.3631891, "d": 3, "sides": 8, "mh": 30.2, "h": 33.4, "rs": "dome", "rh": 1.5, "rc": "#7f8a90"},
+    {"lat": 59.9535935, "lon": 30.3654774, "d": 15, "sides": 16, "mh": 20.8, "h": 31, "rs": "dome", "rh": 4.5, "rc": "#7f8a90", "nw": false},
+    {"lat": 59.9535935, "lon": 30.3654774, "d": 3, "sides": 8, "mh": 30.2, "h": 33.4, "rs": "dome", "rh": 1.5, "rc": "#7f8a90"}
+  ]},
+  "-17026341": {"_": "Kresty: the church, walls 24, a low roof under the domes", "h": 27, "rs": "hipped", "rh": 3},
+  "28712204": {"_": "Nakhimov Naval School: corner pavilions with mansards and a tower with a spire over the wing on the Bolshaya Nevka [E]", "k": "public", "add": [
+    {"lat": 59.9559767, "lon": 30.3358463, "w": 15, "l": 15, "az": 154, "mh": 0, "h": 24.5, "rs": "mansard", "rh": 7, "rc": "#7f8a90", "nw": false},
+    {"lat": 59.955303, "lon": 30.3365367, "w": 15, "l": 15, "az": 154, "mh": 0, "h": 24.5, "rs": "mansard", "rh": 7, "rc": "#7f8a90", "nw": false},
+    {"lat": 59.9554782, "lon": 30.3363484, "w": 7.5, "l": 7.5, "az": 154, "mh": 0, "h": 29, "rs": "flat", "nw": false},
+    {"lat": 59.9554782, "lon": 30.3363484, "d": 6, "sides": 8, "mh": 29, "h": 34.5, "rs": "dome", "rh": 3, "rc": "#7f8a90"},
+    {"lat": 59.9554782, "lon": 30.3363484, "d": 1.4, "sides": 8, "mh": 34.2, "h": 45, "rs": "cone", "rh": 10.6, "rc": "#c9a648"}
+  ]},
+  "-1101399": {"_": "Former German Embassy: flat roof behind the attic; no shops", "k": "government", "h": 17.2, "rs": "flat", "lv": 3},
+  "-1102506": {"_": "Main Post Office: no shop windows", "k": "government"},
+  "235984453": {"_": "Museum of Ethnography: 16 m walls in three rows of windows, an attic over the portico of the front [E]", "h": 18.5, "rs": "hipped", "rh": 3, "lv": 3, "add": [{"lat": 59.9377185, "lon": 30.3341803, "w": 13, "l": 36, "az": 102.8, "mh": 0, "h": 20.5, "rs": "flat", "nw": false, "lv": 3}]},
+  "28691706": {"_": "Traction substation No. 11: an office block with windows, not a utility box", "k": "public"},
+  "28691685": {"_": "Ciniselli circus: a shallow dome over the ring [E]", "add": [
+    {"lat": 59.9386132, "lon": 30.3411097, "d": 38, "sides": 32, "mh": 12.5, "h": 24, "rs": "dome", "rh": 6.5, "rc": "#7f8a90"},
+    {"lat": 59.9386132, "lon": 30.3411097, "d": 5, "sides": 12, "mh": 23.3, "h": 26.4, "rs": "dome", "rh": 1.5, "rc": "#7f8a90"}
+  ]},
+  "-1394028": {"_": "Stieglitz Museum: two very tall storeys over a basement, a glass dome over the hall [E]", "k": "museum", "h": 20, "rs": "hipped", "rh": 3.5, "lv": 3, "add": [{"lat": 59.9429745, "lon": 30.3404605, "d": 24, "sides": 24, "mh": 16.5, "h": 26, "rs": "dome", "rh": 6.5, "rc": "#a9bcc0"}]},
+  "-3801091": {"_": "Fountain House: a palace, no shop windows", "k": "palace"},
+  "-7033586": {"_": "Pavlovsky Regiment Barracks: no shop windows", "k": "public"},
+  "43679385": {"_": "Kshesinskaya Mansion: a museum, no shop windows", "k": "museum"},
+  "62295243": {"_": "Philharmonic: three storeys at the same height", "k": "theatre", "h": 20.4, "lv": 3},
+  "-1502548": {"_": "Mikhailovsky Theatre: no shop windows", "k": "theatre"},
+  "-1404109": {"_": "Nikolaevsky Palace: three tall storeys [E]", "k": "palace", "h": 21.5, "rs": "hipped", "rh": 4, "lv": 3},
+  "-6209776": {"_": "Nikolaevsky Palace: a turret, raised with the palace", "mh": 17, "h": 21.5},
+  "69741370": {"_": "Zubov house: an institute, no shop windows", "k": "public"},
+  "717881701": {"_": "Yelagin Palace: a low dome over the middle [E]", "k": "palace", "add": [{"lat": 59.9793176, "lon": 30.2700545, "d": 11.5, "sides": 24, "mh": 13.4, "h": 19, "rs": "dome", "rh": 3.8, "rc": "#8d9499"}]},
+  "-7033683": {"_": "Imperial Stables: two storeys; the dome of the church in the middle of the front on the square [E]", "h": 11, "rs": "hipped", "rh": 2.5, "lv": 2, "add": [
+    {"lat": 59.9414078, "lon": 30.3263488, "d": 9.0, "sides": 16, "mh": 15, "h": 25.1, "rs": "dome", "rh": 4.6, "rc": "#5f8577"},
+    {"lat": 59.9414078, "lon": 30.3263488, "d": 1.8, "sides": 8, "mh": 24.0, "h": 27.3, "rs": "onion", "rh": 1.3, "rc": "#5f8577"},
+    {"lat": 59.9414078, "lon": 30.3263488, "d": 1.1, "sides": 8, "mh": 26.9, "h": 30.8, "rs": "cone", "rh": 3.7, "rc": "#c9a648"}
+  ]},
+  "84837975": {"_": "Imperial Stables: a range of two storeys", "h": 11, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837982": {"_": "Imperial Stables: a range of two storeys", "h": 11, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837993": {"_": "Imperial Stables: a range of two storeys", "h": 11, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84838001": {"_": "Imperial Stables: a range of two storeys", "h": 11, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837977": {"_": "Imperial Stables: the curved ends, two storeys", "h": 11.5, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837981": {"_": "Imperial Stables: the curved ends, two storeys", "h": 11.5, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837986": {"_": "Imperial Stables: the pavilion on the Moika", "h": 13.5, "rs": "hipped", "rh": 2.5, "lv": 2},
+  "84837996": {"_": "Imperial Stables: the church block", "h": 17, "rs": "hipped", "rh": 2, "lv": 2, "nw": false},
+  "-4080817": {"_": "House with Towers: a hexagonal tower over the square", "h": 35, "lv": 6},
+  "-4080818": {"_": "House with Towers: a hexagonal tower over the square", "h": 35, "lv": 6},
+  "-4080820": {"_": "House with Towers: the top of a tower [E]", "mh": 35, "h": 39, "rs": "flat"},
+  "-4080819": {"_": "House with Towers: the top of a tower [E]", "mh": 35, "h": 39, "rs": "flat"},
+  "31018309": {"_": "Warsaw Station: OSM draws the head building and the 180 m train shed behind it as one outline. The shed becomes a building of its own; the head keeps the address, with a barrel roof over the middle hall [E]", "k": "public", "h": 16.7, "rs": "hipped", "rh": 3.5, "lv": 2, "split": [
+    {"poly": [[59.9072746, 30.3064447], [59.9072746, 30.308238], [59.9055228, 30.308238], [59.9055228, 30.3064447]], "n": "Дебаркадер Варшавского вокзала", "k": "commercial", "yr": 1860, "yrSrc": "landmark", "ar": "eclectic", "arSrc": "source", "architect": "П. О. Сальмонович", "h": 13, "rs": "gabled", "rh": 5, "lv": 1}
+  ], "add": [
+    {"lat": 59.9078225, "lon": 30.3073665, "w": 24, "l": 103, "az": 0.6, "mh": 0, "h": 20.5, "rs": "round", "rh": 6.5, "rc": "#7f8a90", "nw": false}
+  ]},
+  "85416499": {"_": "Metro Gorkovskaya, the pavilion of 2009: a shallow disc, wider than the glazed hall it stands on (street.md 10.5) [E]", "h": 3.4, "rs": "flat", "lv": 1, "add": [
+    {"lat": 59.9561448, "lon": 30.3187616, "d": 49, "sides": 40, "mh": 3.4, "h": 9.2, "rs": "dome", "rh": 4.6, "nw": true}
+  ]},
+  "52111190": {"_": "Metro Frunzenskaya, the pavilion of 1961: a round hall under a shallow dome, a lower lobby and a service wing beside it [E]", "h": 5, "rs": "flat", "lv": 1, "add": [
+    {"lat": 59.9062529, "lon": 30.3175469, "d": 28.4, "sides": 32, "mh": 0, "h": 12.6, "rs": "dome", "rh": 5, "rc": "#7f8a90", "nw": false, "lv": 1}
+  ]},
+  "61490767": {"_": "The Edinoverie church of St Nicholas, now the Arctic museum (A. Melnikov, 1820-1838): a cruciform block with tall arched windows, one broad dome on a low drum; not a house of five storeys [E]", "k": "church", "church": {"walls": 17, "rs": "hipped", "rh": 3, "d": 17, "drum": 6.5, "dome": "dome", "cap": 6.5, "domes": 1, "belfry": false}},
+  "53647973": {"_": "The gate bell tower of the Cossack cathedral, Ligovsky 128 (1810-1812): a low range with the gate, a square tier, a round one with a dome and a spire [E]", "k": "bell_tower", "h": 11.5, "rs": "hipped", "rh": 1.5, "lv": 1, "add": [
+    {"lat": 59.9164604, "lon": 30.3523108, "w": 10, "l": 10, "az": 107.5, "mh": 10, "h": 20, "rs": "flat", "nw": false},
+    {"lat": 59.9164604, "lon": 30.3523108, "d": 7.6, "sides": 12, "mh": 20, "h": 31, "rs": "dome", "rh": 3.6, "rc": "#5f8577", "nw": false},
+    {"lat": 59.9164604, "lon": 30.3523108, "d": 1.4, "sides": 8, "mh": 30.6, "h": 38, "rs": "cone", "rh": 7.2, "rc": "#c9a648"}
+  ]}
  }
 }

@@ -16,7 +16,7 @@
 import { STREET, REAR, Y, materials } from './mariinsky-palace/plan.js';
 import { streets, rear } from './mariinsky-palace/front.js';
 import { details } from './mariinsky-palace/doors.js';
-import { porch, porchCollision, BLOCK, LANTERN } from './mariinsky-palace/porch.js';
+import { porch, porchCollision, porchShade, BLOCK, LANTERN } from './mariinsky-palace/porch.js';
 import { attic, ATTIC_HALF, ATTIC_DEPTH } from './mariinsky-palace/attic.js';
 import { roofs, HALL } from './mariinsky-palace/roof.js';
 import { evening } from './mariinsky-palace/evening.js';
@@ -46,6 +46,7 @@ export function build(k, env) {
   attic(g, k, M);
   roofs(g, k, M);
   evening(g, M);
+  porchShade(g);
   return g;
 }
 

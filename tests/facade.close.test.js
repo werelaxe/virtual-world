@@ -3,14 +3,17 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { MeshStandardMaterial, ShaderLib } from 'three';
 import { planTile, COL_SHOP, COL_SHOPDOOR } from '../src/world/facade/plan.js';
 import { tradeOf, assignTrades, TRADE_CAFE, TRADE_FLOWERS, TRADE_VACANT, TRADE_PHARMACY, TRADE_BOOKS, TRADE_CLOTHES, TRADE_FOOD, TRADE_GOODS, TRADE_BANK } from '../src/world/facade/trades.js';
 import { bayAxes } from '../src/world/facade/elements/balcony.js';
 import { facadeZones } from '../src/world/facade/zones.js';
-import { SURF_WINDOW, SURF_PLAIN } from '../src/world/facade/writer.js';
+import { SURF_WINDOW, SURF_PLAIN, TRIM_MOULD } from '../src/world/facade/writer.js';
+import { jambs } from '../src/world/facade/elements/window.js';
 import { KIND_STREET } from '../src/world/facade/segments.js';
 import { INTERIOR_GLSL } from '../src/world/facade/interior.js';
 import { WEAR_GLSL } from '../src/world/facade/wear.js';
+import { applyFacadeMaterial, setFacadeDetail, FACADE_DETAIL } from '../src/world/facade/material.js';
 import { buildBuildings } from '../src/world/geom/buildings.js';
 import { placeTile } from '../src/world/signage/place.js';
 import { defaultMetrics } from '../src/world/signage/glyphs.js';
@@ -143,6 +146,20 @@ describe.skipIf(!KAZAN)('relief level', () => {
   });
 });
 
+describe('the band round an opening', () => {
+  it('its mouldings go up the jambs: uv runs across the band from the edge of the opening', () => {
+    const faces = [];
+    let cell = [];
+    const W = { cell: (...a) => (cell = a), box() {}, face: (u0, v0, u1, v1, w, s0, t0, s1) => faces.push({ cell, u0, u1, s0, s1 }) };
+    jambs(W, 1, 2, 0, 2, 0.17, 0.05, TRIM_MOULD);
+    expect(faces.map((f) => f.cell)).toEqual([[TRIM_MOULD, 1], [TRIM_MOULD, 1]]);
+    // 0 at the opening, the width of the band at its outer edge, on both sides
+    expect([faces[0].u1, faces[0].s1, faces[0].s0]).toEqual([1, 0, 0.17]);
+    expect([faces[1].u0, faces[1].s0, faces[1].s1]).toEqual([2, 0, 0.17]);
+    expect(cell).toEqual([TRIM_MOULD]);
+  });
+});
+
 describe('shader text', () => {
   it('has no texture reads and no powers of numbers that may be negative', () => {
     for (const g of [INTERIOR_GLSL, WEAR_GLSL]) {
@@ -150,5 +167,61 @@ describe('shader text', () => {
       expect(g).not.toMatch(/\bpow\s*\(/);
       expect((g.match(/\{/g) || []).length).toBe((g.match(/\}/g) || []).length);
     }
+  });
+});
+
+describe('setting `facade.detail` (the define FAC_DETAIL)', () => {
+  /** What is left of a shader for one value of FAC_DETAIL (the other directives stay). */
+  const strip = (src, v) => {
+    const out = [], on = [];
+    for (const l of src.split('\n')) {
+      const m = /^\s*#(if|ifdef|ifndef|else|endif)\b(.*)/.exec(l);
+      const live = on.every((x) => x.live);
+      if (!m) {
+        if (live) out.push(l);
+        continue;
+      }
+      if (m[1] === 'else') {
+        if (on[on.length - 1].own) on[on.length - 1].live = !on[on.length - 1].live;
+      } else if (m[1] === 'endif') on.pop();
+      else {
+        const q = /^\s*FAC_DETAIL > (\d)/.exec(m[2]);
+        on.push({ own: !!q, live: q ? v > Number(q[1]) : true });
+      }
+    }
+    expect(on.length).toBe(0);
+    return out.join('\n');
+  };
+  const mat = new MeshStandardMaterial();
+  applyFacadeMaterial(mat, {});
+  const shader = { vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader, uniforms: {} };
+  mat.onBeforeCompile(shader, null);
+  const calls = (src, fn) => (src.match(new RegExp(`\\b${fn}\\(`, 'g')) || []).length - (src.match(new RegExp(`(vec3|vec4|float|int|void) ${fn}\\(`, 'g')) || []).length;
+
+  it('leaves the rooms, the shops and the wear out of the program', () => {
+    const at = [0, 1, 2].map((v) => strip(shader.fragmentShader, v));
+    for (const src of at) expect((src.match(/\{/g) || []).length).toBe((src.match(/\}/g) || []).length);
+    for (const fn of ['facRoom', 'facShop', 'facSill']) {
+      expect(calls(at[0], fn)).toBe(0);
+      expect(calls(at[2], fn)).toBeGreaterThan(0);
+    }
+    expect(calls(at[1], 'facShop')).toBeGreaterThan(0);
+    // the long function of the shelves is inlined at every call: once for the room, once for the display at the glass
+    expect(calls(at[2], 'facShelf')).toBe(2);
+    expect(calls(at[1], 'facShelf')).toBe(1);
+    const size = at.map((src) => src.length);
+    expect(size[0]).toBeLessThan(size[1]);
+    expect(size[1]).toBeLessThan(size[2]);
+  });
+
+  it('is part of the program key and asks for a new program only when it changes', () => {
+    const v0 = mat.version;
+    expect(setFacadeDetail(mat, 'simple')).toBe(true);
+    expect(mat.defines.FAC_DETAIL).toBe(FACADE_DETAIL.simple);
+    expect(mat.version).toBeGreaterThan(v0);
+    expect(setFacadeDetail(mat, 'simple')).toBe(false);
+    expect(setFacadeDetail(mat, 'no such level')).toBe(true);
+    expect(mat.defines.FAC_DETAIL).toBe(FACADE_DETAIL.full);
+    expect(mat.defines.STANDARD).toBe('');
   });
 });

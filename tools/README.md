@@ -12,7 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python -I tools/validate.py cities/spb              # check every invariant, print a summary
 .venv/bin/python -I tools/preview.py cities/spb --landmark kazan --size 500 --labels -o .shots/pipeline/kazan.png
 .venv/bin/python -I tools/dump_area.py cities/spb --landmark isaac --radius 80 --raw --json .shots/isaac.json
-.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 202 tests, a few seconds
+.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 207 tests, a few seconds
 ```
 
 ## Как добавить новый город
@@ -199,6 +199,7 @@ tools/vw/roads.py       street classes, resolved lanes / width / surface, the Se
 tools/vw/widths.py      guessed carriageway widths fitted to the pavements mapped along them
 tools/vw/streets.py     stage streets (carriageways that grow out to their pavements, rows of parked cars: `pk`)
 tools/vw/paving.py      leftover strips between a paved footway and the kerb or the wall (used by stage ground)
+tools/vw/trams.py       what lies between two carriageways where a tram runs: roadway, or the tram's own strip (stage ground)
 tools/vw/heights.py     resolved height / levels / roof of a volume, era and style classes
 tools/vw/wallflags.py   PARTY / STREET flags per wall edge
 tools/vw/osm_extract.py stage extract
@@ -206,6 +207,7 @@ tools/vw/water.py       stage water
 tools/vw/bridges.py     stage bridges (+ deck_height, the format's profile function)
 tools/vw/ground.py      stage ground (roadway, land, water, areas, deck pieces; one process per tile batch)
 tools/vw/buildings.py   stage buildings (footprints, volumes, parts, wall flags, entrances, enrich.json)
+tools/vw/domes.py       roofs of one-outline churches, bell towers and domed halls (body, drum, dome, spire)
 tools/vw/passages.py    building passages: corridors, the split into lower and upper halves, mouths
                         (called by stage buildings)
 tools/vw/features.py    stage features (ways, rails, barriers, props, pois)

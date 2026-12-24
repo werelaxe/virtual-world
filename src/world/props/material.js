@@ -153,6 +153,7 @@ if (propPart > 10.5 && propPart < 11.5) {
   else if (p > 4.5 && p < 5.5) { if (st > 0.5 && st < 1.5 || st > 1.5 && st < 2.5 && blink > 0.5) e = vec3(0.15, 1.0, 0.6) * k; }
   else if (p > 8.5 && p < 9.5) e = c * 2.2 * clamp(max(uLampsOn, uNight), 0.0, 1.0);
   else if (p > 9.5 && p < 10.5) e = vec3(1.0, 0.55, 0.08) * mix(0.6, 1.6, uNight);
+  else if (p > 21.5 && p < 22.5) e = c * mix(0.8, 0.45, uNight);
   vPropEmit = e;
   if (dot(e, e) > 0.0) vColor.rgb = mix(vColor.rgb, normalize(e + 1e-4) * 0.6, 0.7);
 }`,
@@ -196,7 +197,7 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
       color_fragment: /* glsl */ `
 {
   float pp = vPropPat.z;
-  if (pp > 16.5) {
+  if (pp > 16.5 && pp < 21.5) {
     float u = vPropPat.x;
     float v = vPropPat.y;
     if (pp < 17.5) {
@@ -224,14 +225,18 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
     } else if (pp > 20.5) {
       // dressed granite: 1.5 m blocks in two courses under the coping, no two of one shade; coarse grain near by,
       // rain runs from the coping, the foot dark with road dirt
+      // (a tread or a coping lies flat: there the height says nothing, slabs across and the grain of the plan)
+      bool sFlat = abs(vPropNormalW.y) > 0.7;
+      vec2 sG = sFlat ? vPropWorld.xz : vec2(u, v);
+      if (sFlat) v = 0.8;
       float sRow = floor(v / 0.46);
       float sU = u / 1.5 + 0.5 * mod(sRow, 2.0);
-      float sPx = max(fwidth(u), fwidth(v));
+      float sPx = max(fwidth(sG.x), fwidth(sG.y));
       float sJ = min(min(fract(sU), 1.0 - fract(sU)) * 1.5, min(fract(v / 0.46), 1.0 - fract(v / 0.46)) * 0.46);
       float sTone = vwHash12(vec2(floor(sU), sRow + 3.7));
-      float sGrain = vwNoise2(vec2(u, v) * 95.0) * (1.0 - smoothstep(0.004, 0.02, sPx))
-        + 0.7 * (vwNoise2(vec2(u, v) * 23.0 + 4.1) - 0.5) * (1.0 - smoothstep(0.02, 0.09, sPx)) + 0.5 * smoothstep(0.004, 0.02, sPx);
-      vec2 sP = vec2(vPropWorld.x + vPropWorld.z, v);
+      float sGrain = vwNoise2(sG * 95.0) * (1.0 - smoothstep(0.004, 0.02, sPx))
+        + 0.7 * (vwNoise2(sG * 23.0 + 4.1) - 0.5) * (1.0 - smoothstep(0.02, 0.09, sPx)) + 0.5 * smoothstep(0.004, 0.02, sPx);
+      vec2 sP = sFlat ? vPropWorld.xz : vec2(vPropWorld.x + vPropWorld.z, v);
       float sBlot = vwNoise2(sP * vec2(0.9, 1.4)) * 0.6 + vwNoise2(sP * vec2(2.7, 3.6) + 9.2) * 0.4;
       float sRun = smoothstep(0.52, 0.85, vwNoise2(vec2(sP.x * 4.3, v * 0.5))) * smoothstep(0.05, 0.75, v);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.35);

@@ -631,8 +631,8 @@ function reliefBay(g, m) {
   const cy = 0.66, R = 0.56;
   g.mat(m.relief);
   g.push().at(0, cy, 0).rotX(90);
-  const n = g.seg(16, 8);
-  g.lathe({ profile: [[R, 0], [R, 0.05], [R - 0.06, 0.09], [R - 0.13, 0.06], [R - 0.17, 0.035], [R - 0.22, 0.06], [R - 0.27, 0.02], [0, 0.02]], segments: n, crease: 50 });
+  const n = g.seg(14, 8);
+  g.lathe({ profile: [[R, 0], [R - 0.05, 0.09], [R - 0.17, 0.035], [R - 0.22, 0.06], [R - 0.27, 0.02], [0, 0.02]], segments: n, crease: 50 });
   g.pop();
   // the star
   g.mat(m.reliefTop);
@@ -646,7 +646,7 @@ function reliefBay(g, m) {
     g.push();
     if (s < 0) g.mirrorX();
     // a banner that hangs in folds from the staff, wider at the foot
-    const cols = 7, rows = 3, at = (i, j) => {
+    const cols = 7, rows = 2, at = (i, j) => {
       const u = i / cols, v = j / rows, fold = Math.cos(u * Math.PI * 5 + v * 0.6);
       const x0 = 0.58 - 0.1 * v * (1 - v) * 4, x1 = 0.98 - 0.34 * v * v;
       return [x0 + (x1 - x0) * u + 0.05 * Math.sin(v * 3), 0.17 + 0.86 * v, 0.055 + 0.032 * fold * (1 - 0.35 * v)];
@@ -662,8 +662,12 @@ function reliefBay(g, m) {
   }
 }
 
+/**
+ * Everything above the parapet. Nobody comes nearer to it than about 17 m (the hall below is wider and it starts 11 m up),
+ * so its rings are 72 sided (1 cm off the circle) and its columns and reliefs keep only the profile points that show from there.
+ */
 function upper(g, m, k) {
-  const N = g.seg(96, 36, 16);
+  const N = g.seg(72, 36, 16);
   /* pedestal */
   g.mat(m.plaster);
   if (g.far) g.lathe({ profile: [[PEDESTAL, 10.7], [PEDESTAL, 12.6], [11.35, 12.9], [11.35, 13.1]], segments: N });
@@ -675,10 +679,8 @@ function upper(g, m, k) {
       const leaf = g.part((p) => {
         p.mat(m.plaster);
         const w = 0.125;
-        p.face([[-w, 0, 0.02], [0, 0, 0.075], [0, 0.17, 0.085], [-w, 0.17, 0.03]]);
-        p.face([[0, 0, 0.075], [w, 0, 0.02], [w, 0.17, 0.03], [0, 0.17, 0.085]]);
-        p.face([[-w, 0.17, 0.03], [0, 0.17, 0.085], [0, 0.3, 0.13], [-w * 0.8, 0.3, 0.11]]);
-        p.face([[0, 0.17, 0.085], [w, 0.17, 0.03], [w * 0.8, 0.3, 0.11], [0, 0.3, 0.13]]);
+        p.face([[-w, 0, 0.02], [0, 0, 0.075], [0, 0.3, 0.13], [-w * 0.8, 0.3, 0.11]]);
+        p.face([[0, 0, 0.075], [w, 0, 0.02], [w * 0.8, 0.3, 0.11], [0, 0.3, 0.13]]);
       });
       for (let i = 0; i < 216; i++) {
         const a = (360 / 216) * (i + 0.5), [x, z] = pol(a, PEDESTAL);
@@ -734,8 +736,8 @@ function upper(g, m, k) {
       p.lathe({ profile: [[R + 0.12, 0], [R + 0.1, 0.2], [R, 0.22], [rt, 5.2], [rt + 0.2, 5.4]], segments: 8, crease: 50 });
       p.box({ w: 1.22, d: 1.22, h: 0.12, y: 5.39, open: 't' });
     } else {
-      const s = Math.max(10, Math.round(16 * p.quality));
-      p.lathe({ profile: [[R + 0.13, 0], [R + 0.15, 0.06], [R + 0.13, 0.13], [R + 0.04, 0.15], [R + 0.03, 0.2], [R, 0.23], [R - 0.004, 1.9], [R - 0.028, 3.5], [rt, 4.95], [rt + 0.035, 4.97], [rt + 0.035, 5.01], [rt, 5.03], [rt, 5.27], [rt + 0.03, 5.29], [rt + 0.14, 5.36], [rt + 0.17, 5.41]], segments: s, crease: 42 });
+      const s = Math.max(10, Math.round(14 * p.quality));
+      p.lathe({ profile: [[R + 0.13, 0], [R + 0.15, 0.06], [R + 0.13, 0.14], [R, 0.2], [R - 0.006, 2.2], [rt, 4.95], [rt + 0.035, 4.99], [rt, 5.03], [rt, 5.27], [rt + 0.17, 5.41]], segments: s, crease: 42 });
       p.box({ w: 1.18, d: 1.18, h: 0.1, y: 5.41, open: 't' });
     }
   });

@@ -40,7 +40,8 @@ export class PropRenderer {
    * @param {{parent: import('three').Object3D, models: Object[], material: import('three').Material,
    *   water: import('three').Material, faces: import('three').Material, uniforms: Object,
    *   defs?: Object[], faceReach?: (id: number) => number, name?: string}} o `defs`: the model catalogue
-   *   (default: the furniture's MODELS); a def may carry `near` (metres: drawn only beyond it)
+   *   (default: the furniture's MODELS); a def may carry `near` (metres: drawn only beyond it), `until` (metres: not
+   *   beyond it) and `of` (the id of the model whose instances it draws: a far level)
    */
   constructor(o) {
     this.root = new Group();
@@ -59,6 +60,7 @@ export class PropRenderer {
     this.defs.forEach((def, k) => {
       const geo = geometryFromMeshData(o.models[k], ITEM_SIZES);
       const pool = { mesh: null, geo, cap: 0, reach: def.reach || 1, tris: o.models[k].triangles || (o.models[k].count || 0) / 3, def, count: 0 };
+      pool.src = def.of !== undefined ? this.defs.findIndex((d) => d.id === def.of) : k;
       pool.farShadow = def.farShadow !== undefined ? !!def.farShadow : castsFarShadow(o.models[k].bounds);
       // each pool its own copy of the material (one shared program): three uploads a material's uniforms only
       // when the material changes between draws, and the fade distance (uPropFade) differs per pool
@@ -151,13 +153,14 @@ export class PropRenderer {
     }
     for (let m = 0; m < this.pools.length; m++) {
       const pool = this.pools[m];
-      const R = D * pool.reach;
+      const R = pool.def.until > 0 ? Math.min(D * pool.reach, pool.def.until) : D * pool.reach;
       const R2 = R * R;
+      const src = pool.src;
       const N2 = pool.def.near > 0 ? pool.def.near * pool.def.near : -1;
       let n = 0;
       // count first, so the pool grows once
       for (const e of list) {
-        const ids = e.byModel[m];
+        const ids = e.byModel[src];
         if (!ids || !ids.length) continue;
         if ((e.cx - cam.x) ** 2 + (e.cz - cam.z) ** 2 > (R + 180) ** 2) continue;
         for (let q = 0; q < ids.length; q++) {
@@ -184,7 +187,7 @@ export class PropRenderer {
       const A = S.array;
       let c = 0;
       for (const e of list) {
-        const ids = e.byModel[m];
+        const ids = e.byModel[src];
         if (!ids || !ids.length) continue;
         for (let q = 0; q < ids.length; q++) {
           const k = ids[q];

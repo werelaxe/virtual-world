@@ -35,6 +35,7 @@
 import { GROUPS, LIBRARY, ALIASES, DISPATCH } from './library.js';
 import { Rng, Biquad, analyze, fillNoise, drift, seamless, len } from './dsp.js';
 import { makeImpulse, REVERB } from './reverb.js';
+import { renderSound } from './render.js';
 import { seedFrom } from '../core/rng.js';
 
 /**
@@ -98,6 +99,8 @@ export function airCutoff(d) {
   return Math.max(500, Math.min(20000, 20000 / (1 + d / 60)));
 }
 
+/** Seconds a one-shot may come late while its buffer is rendered elsewhere. */
+const LATE = 0.6;
 /** Rendered buffer data shared by every engine (and every context: AudioBuffers are context-free). */
 const DATA = new Map();
 
@@ -110,9 +113,7 @@ export function renderData(name, def, variant = 0) {
   const key = `${name}#${variant}`;
   let d = DATA.get(key);
   if (!d) {
-    const sr = def.sr || 32000;
-    const out = def.recipe(sr, new Rng(seedFrom('sound', name, variant)), def.opts || {});
-    d = { channels: Array.isArray(out) ? out : [out], sr };
+    d = renderSound(name, def, variant);
     DATA.set(key, d);
   }
   return d;
@@ -200,10 +201,19 @@ export class AudioEngine {
    * @param {Object} [opts]
    * @param {Function|null} [opts.AudioContext] constructor to use (tests pass a fake; null: no audio)
    * @param {Function|null} [opts.OfflineAudioContext] constructor for `measure`
+   * @param {(name: string, variant: number) => Promise<{channels: Float32Array[], sr: number}>} [opts.render] renders a
+   *   buffer sound of the library elsewhere (a worker). A sound that is not there yet does not stall the frame: a loop
+   *   begins when it has come, a one-shot is played up to `LATE` seconds late or not at all
    */
   constructor(opts = {}) {
     const g = globalThis;
     this.AC = opts.AudioContext !== undefined ? opts.AudioContext : g.AudioContext || g.webkitAudioContext || null;
+    this._render = opts.render || null;
+    /** `name#variant` being rendered, and those the renderer could not do (rendered here). */
+    this._asked = new Set();
+    this._local = new Set();
+    /** One-shots waiting for their buffers: [handle, audio time wanted]. */
+    this._late = [];
     this.OAC = opts.OfflineAudioContext !== undefined ? opts.OfflineAudioContext : g.OfflineAudioContext || g.webkitOfflineAudioContext || null;
     /** @type {AudioContext|null} */
     this.ac = null;
@@ -557,6 +567,10 @@ export class AudioEngine {
       let delay = Math.max(0, finite(h.o.delay, 0));
       if (h.o.travel && h.spatial) delay += h.dist / SPEED_OF_SOUND;
       const when = h.o.when !== undefined ? Math.max(this.ac.currentTime, h.o.when) : this.ac.currentTime + delay;
+      if (!this._ready(h)) {
+        this._late.push([h, when]);
+        return h;
+      }
       this._realize(h, when, 0);
       this.counters.played++;
       return h.voice ? h : DEAD;
@@ -645,6 +659,7 @@ export class AudioEngine {
           }
         }
       }
+      if (this._late.length) this._playLate();
       this._warmOne();
     } catch (err) {
       this._error(err);
@@ -838,6 +853,7 @@ export class AudioEngine {
    * @param {SoundHandle} h @param {number} when audio time @param {number} fadeIn seconds (0: at once)
    */
   _realize(h, when, fadeIn) {
+    if (h.loop && !this._ready(h)) return; // the next choice of loops asks again
     const ac = this.ac;
     const def = h.def;
     const gainNode = ac.createGain();
@@ -905,7 +921,7 @@ export class AudioEngine {
     if (def.kind === 'sequence') return this._sequence(ac, def, o, out, when);
     // buffer
     const nv = def.variants || 1;
-    const variant = Number.isInteger(o.variant) ? ((o.variant % nv) + nv) % nv : Math.floor(this.rng.next() * nv);
+    const variant = this._variant(name, def, Number.isInteger(o.variant) ? ((o.variant % nv) + nv) % nv : Math.floor(this.rng.next() * nv));
     const buf = this._buffer(ac, name, variant);
     if (!buf) throw new Error(`sound "${name}" has no buffer`);
     const src = ac.createBufferSource();
@@ -958,7 +974,7 @@ export class AudioEngine {
           i++;
           const d = engine.library.get(name);
           if (!d || d.kind !== 'buffer') continue;
-          const buf = engine._buffer(ac, name, Math.floor(engine.rng.next() * (d.variants || 1)));
+          const buf = engine._buffer(ac, name, engine._variant(name, d, Math.floor(engine.rng.next() * (d.variants || 1))));
           if (!buf) continue;
           const src = ac.createBufferSource();
           src.buffer = buf;
@@ -1063,6 +1079,67 @@ export class AudioEngine {
     };
   }
 
+  /** Is the data of a buffer sound here? If not, it is asked for. */
+  _has(name, variant) {
+    const key = `${name}#${variant}`;
+    if (!this._render || DATA.has(key) || this._local.has(key)) return true;
+    // a sound another system defined is known only here
+    const own = this.library.get(name);
+    if (!own || !LIBRARY[name] || LIBRARY[name].recipe !== own.recipe) return true;
+    if (!this._asked.has(key)) {
+      this._asked.add(key);
+      this._render(name, variant).then(
+        (d) => {
+          this._asked.delete(key);
+          if (!DATA.has(key)) DATA.set(key, d);
+        },
+        () => {
+          this._asked.delete(key);
+          this._local.add(key);
+        },
+      );
+    }
+    return false;
+  }
+
+  /** Can a sound start now: every buffer it is made of there in one variant at least? */
+  _ready(h) {
+    const def = h.def;
+    if (!this._render || def.kind === 'live') return true;
+    if (def.kind === 'buffer') return this._has(h.name, this._variant(h.name, def, 0));
+    let all = true;
+    for (const n of def.score(h.o, new Rng(1)) || []) {
+      const d = this.library.get(n[1]);
+      if (d && d.kind === 'buffer' && !this._has(n[1], 0)) all = false;
+    }
+    return all;
+  }
+
+  /** The variant wanted, or another one while that is still being rendered. */
+  _variant(name, def, wanted) {
+    if (this._has(name, wanted)) return wanted;
+    for (let v = 0; v < (def.variants || 1); v++) if (DATA.has(`${name}#${v}`)) return v;
+    return wanted;
+  }
+
+  /** The one-shots whose buffers have come; those too late are dropped. */
+  _playLate() {
+    const t = this.ac.currentTime;
+    for (let i = this._late.length - 1; i >= 0; i--) {
+      const [h, when] = this._late[i];
+      const over = !h.alive || t > when + LATE;
+      if (!over && !this._ready(h)) continue;
+      this._late.splice(i, 1);
+      if (over) {
+        h.alive = false;
+        this.counters.dropped++;
+        continue;
+      }
+      this._realize(h, Math.max(when, t), 0);
+      this.counters.played++;
+    }
+  }
+
   /** The AudioBuffer of a buffer sound (rendered on first use). */
   _buffer(ac, name, variant = 0) {
     const key = `${name}#${variant}`;
@@ -1132,8 +1209,9 @@ export class AudioEngine {
   }
 
   _warmOne() {
+    if (this._render && this._asked.size >= 2) return;
     const job = this._warm.shift();
-    if (job && this.ac) this._buffer(this.ac, job[0], job[1]);
+    if (job && this.ac && this._has(job[0], job[1])) this._buffer(this.ac, job[0], job[1]);
   }
 
   /* --------------------------------------------------------------------------------- measurement */

@@ -19,6 +19,7 @@
  * The sky is part of the picture, so beyond `distance` the water mirrors the real sky.
  */
 import { PerspectiveCamera, WebGLRenderTarget, Matrix4, Vector3, Vector4, Plane, LinearFilter, SRGBColorSpace } from 'three';
+import { withoutCoverage } from '../../render/coverage.js';
 
 /** Tile layers that never show in a reflection. */
 const FLAT_LAYERS = new Set(['ground', 'areas', 'water', 'roads', 'markings', 'road-markings', 'surfaces']);
@@ -204,7 +205,8 @@ export class WaterReflection {
     renderer.state.buffers.depth.setMask(true);
     if (renderer.autoClear === false) renderer.clear();
     try {
-      renderer.render(scene, vc);
+      // no samples in this target: thin things keep their dither here
+      withoutCoverage(() => renderer.render(scene, vc));
     } finally {
       renderer.xr.enabled = prevXr;
       renderer.shadowMap.autoUpdate = prevShadow;

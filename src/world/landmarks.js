@@ -88,6 +88,7 @@ import { loadAll } from './landmark/registry.js';
 import { frameOf, toLocal, toWorld } from './landmark/frame.js';
 import { basinsOf } from './landmark/basin.js';
 import { LandmarkMaterials } from './landmark/material.js';
+import { glazingOf } from './landmark/glazing.js';
 import { TextAtlas } from './landmark/atlas.js';
 import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
 import { SculptStore } from './landmark/sculptFiles.js';
@@ -743,7 +744,7 @@ class Landmarks {
     const flood = meta.flood || {};
     const y0 = res.bounds ? res.bounds[1] : 0;
     const h = res.bounds ? res.bounds[4] - res.bounds[1] : model.height;
-    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, floodAxes: !!flood.axes, y0, height: h };
+    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, floodAxes: !!flood.axes, y0, height: h, glazing: glazingOf(model.id, meta) };
     const near = lv.lod === 'near';
     if (res.main) {
       const geo = geometryOf(res.main);

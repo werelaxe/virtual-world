@@ -36,7 +36,9 @@ export const IMPOSTOR_MARGIN = 1.18;
 export const IMPOSTOR_TOP = 1.04;
 export const IMPOSTOR_COLS = 4;
 export const IMPOSTOR_ROWS = 8;
-const CELL = 256;
+/** Pixels of one cell of the atlas. */
+export const IMPOSTOR_CELL = 256;
+const CELL = IMPOSTOR_CELL;
 
 /** The leaf atlas cell a family is baked with. */
 const FAMILY_LEAF = [LEAF.HEART, LEAF.PALMATE, LEAF.SMALL, LEAF.SPRUCE, LEAF.SHRUB];

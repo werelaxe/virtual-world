@@ -550,6 +550,14 @@ export function drawSign(bw, gw, m, f, yc, o) {
   const ls = logo ? l.cap * 1.15 : 0;
   if (logo) a0 += (ls + l.cap * 0.35) / 2;
   const a1 = a0 + l.w;
+  if (o.lit === LIT.NIGHT || o.kind === 'neon') {
+    // The light on the wall, first: glyphs are blended in the order they are written.
+    // (letters throw their own colour on the wall, much paler; dark ones with the lamps behind them a warm white)
+    const own = o.kind === 'neon' || (o.kind !== 'panel' && !o.halo);
+    const col = own ? o.col.map((v) => Math.round(v + (255 - v) * 0.45)) : hex('#FFE2BC');
+    const left = logo ? a0 - ls - l.cap * 0.35 : a0;
+    gw.glow(f, left + 0.1, a1 - 0.1, base + 0.05, base + l.cap - 0.05, 0.003, [col[0], col[1], col[2], o.halo ? 255 : 190]);
+  }
   if (o.kind === 'panel') {
     const H = Math.min(0.62, l.cap + Math.max(0.16, l.cap * 0.7));
     const pad = Math.max(0.15, l.cap * 0.6);
@@ -588,8 +596,9 @@ export function drawSign(bw, gw, m, f, yc, o) {
       for (const k of [0.3, 0.7]) bw.box(a0 + 0.05, a1 - 0.05, base + l.cap * k - 0.01, base + l.cap * k + 0.01, 0, so, 61);
     }
     const depth = o.depth || 0.05;
-    gw.line(f, l, a0, base, so + depth, { col: o.col, lit: o.halo ? LIT.NONE : o.lit, layers: o.layers || 4, depth, side: o.side });
+    // the light behind the letters goes in before them: glyphs write no depth, written later it would veil the faces
     if (o.halo) gw.line(f, l, a0, base, 0.004, { col: hex('#FFE6C4'), mode: MODE.HALO, lit: LIT.HALO, bias: 40 });
+    gw.line(f, l, a0, base, so + depth, { col: o.col, lit: o.halo ? LIT.NONE : o.lit, layers: o.layers || 4, depth, side: o.side });
   }
   if (logo) {
     const la = a0 - l.cap * 0.35 - ls / 2;

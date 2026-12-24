@@ -108,6 +108,8 @@ export const LAMP_CAP = 3;
  * The same cap for the beams of headlights together: whatever stands right before a bumper would be burnt white.
  */
 export const SPOT_CAP = 2.2;
+/** How much more the street lamps count for an eye high over the roofs. */
+const AIR_GAIN = 1.9;
 /** Intensity of a headlight of `intensity` 1. */
 const HEADLIGHT_I = 1750;
 /**
@@ -731,7 +733,6 @@ export class LampLight {
     // the eye gets used to the dark: in the dusk the same lamps count for less (atmosphere.js `lampAdapt`)
     const adapt = Number.isFinite(this.ctx.env.lampAdapt) ? this.ctx.env.lampAdapt : 1;
     this.u.uLampLightParams.value.x = on ? 1 : 0;
-    this.u.uLampLightParams.value.w = adapt / SPLAT_SCALE;
     this._spotUniforms(on, cam, adapt);
     if (!on) {
       this.c0.valid = this.c1.valid = false;
@@ -740,6 +741,10 @@ export class LampLight {
     const t0 = performance.now();
     const ground = this.ctx.world && this.ctx.world.ground ? this.ctx.world.ground.heightAt(cam.x, cam.z) : 0;
     const alt = Math.max(0, cam.y - (Number.isFinite(ground) ? ground : 0));
+    // from the air the lit streets are what one sees of the city in the dark: ribbons of light between dark roofs
+    // (the eye, no longer among the lamps, opens for them)
+    const air = Math.min(1, Math.max(0, (alt - 35) / 90));
+    this.u.uLampLightParams.value.w = (adapt * (1 + AIR_GAIN * air * air * (3 - 2 * air))) / SPLAT_SCALE;
     // fine map: bigger from the air, recentred when the camera has moved a fifth of it
     const half = Math.min(700, Math.max(this.fineHalf, alt * 2.6));
     const c0 = this.c0;

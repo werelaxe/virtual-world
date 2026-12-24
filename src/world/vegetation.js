@@ -35,7 +35,8 @@ import { Hedges, Baskets } from './vegetation/hedges.js';
 import { GardenWorks } from './vegetation/gardenworks.js';
 import { GardenPonds } from './vegetation/pond.js';
 import { applyGroundSeason } from './vegetation/ground.js';
-import { FAMILY, FAMILY_COUNT, SPECIES, foliage, seasonOf } from './vegetation/species.js';
+import { LitterMask } from './vegetation/litter.js';
+import { FAMILY, FAMILY_COUNT, SPECIES, foliage, leafLitter, seasonOf } from './vegetation/species.js';
 import { INSTANCE_STRIDE, INST } from './vegetation/classify.js';
 import { cityGardens, keepOutOf } from './vegetation/gardens.js';
 import { cityGround } from './roads/cityGround.js';
@@ -186,7 +187,8 @@ export default {
     this.grass.configure(settings.get('vegetation.grassDistance'), settings.get('vegetation.grassDensity'));
     this.hedges = new Hedges({ parent: this.root, shared: this.shared, groundY: ctx.city.curbHeight });
     this.baskets = new Baskets({ parent: this.root, shared: this.shared });
-    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land, rules.gravel, ctx.env.uniforms) : null;
+    this.litter = new LitterMask();
+    this.groundSeason = tiles.materials && tiles.materials.land ? applyGroundSeason(tiles.materials.land, rules.gravel, ctx.env.uniforms, this.litter) : null;
     this.works = new GardenWorks({ parent: this.root, shared: this.shared, query: tiles.query || null, env: ctx.env, season: this.groundSeason });
     this.works.setDistance(settings.get('vegetation.worksDistance'));
     this.works.setShadows(settings.get('vegetation.shadows'));
@@ -367,6 +369,7 @@ export default {
       this.grass.tilesChanged();
       this.hedges.tilesChanged();
       this.baskets.tilesChanged();
+      this.litter.tilesChanged();
     }
     const cam = ctx.camera.position;
     const snow = env.uniforms.uSnow ? env.uniforms.uSnow.value : 0;
@@ -380,6 +383,7 @@ export default {
     this.baskets.posts = ctx.world.lampPosts || null; // `has(x, z)`: a post stands there (src/world/lamps.js)
     this.baskets.update(this._tiles, cam, day);
     if (this.groundSeason) this.groundSeason.update(day);
+    this.litter.update(dt, this._tiles, cam, leafLitter(day));
   },
 
   dispose() {
@@ -392,6 +396,7 @@ export default {
     if (this.baskets) this.baskets.dispose();
     if (this.works) this.works.dispose();
     if (this.ponds) this.ponds.dispose();
+    if (this.litter) this.litter.dispose();
     if (this.root) this.root.removeFromParent();
     for (const t of [this.leaves, this.bark, this.species && this.species.texture]) if (t) t.dispose();
     if (this.impostors) this.impostors.target.dispose();

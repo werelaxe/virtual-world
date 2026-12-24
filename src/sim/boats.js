@@ -370,7 +370,7 @@ const system = {
       if (e && e.object === my.rideObj && my.riding) endRide(ctx, false);
     }));
     const onInteract = () => interact(ctx);
-    if (ctx.ui && ctx.ui.claimInteract) my.offs.push(ctx.ui.claimInteract(onInteract));
+    if (ctx.ui && ctx.ui.claimInteract) my.offs.push(ctx.ui.claimInteract(onInteract, () => S.ready && !!(S.riding || boardable(ctx.player.position))));
     else if (ctx.input && ctx.input.onAction) my.offs.push(ctx.input.onAction('interact', onInteract));
     if (ctx.ui && ctx.ui.describeAction) ctx.ui.describeAction('interact', 'Сесть на теплоход у причала и сойти с него', 'Город');
     ctx.world.boats = api;

@@ -13,7 +13,7 @@
  * Close: about 6 900 triangles with every optional piece, 4 000 to 4 900 on one person; middle: about 1 600, 900 to 1 100.
  */
 import { BONE, REGION, FEAT, SKEL, Builder, hats, accessories, torsoAt } from './model.js';
-import { headNet, hairIndex, hairStrand, HAIR_CORNERS } from './shapes.js';
+import { headNet, hairIndex, hairStrand, onSkull, HAIR_CORNERS } from './shapes.js';
 import { TILE } from './cloth.js';
 
 const TAU = Math.PI * 2;
@@ -325,10 +325,15 @@ function head(b, lod) {
   for (const i of idx) b.idx.push(base + i);
   base = b.count;
   const h = hairIndex(lod), num = new Map();
-  for (const i of h) {
-    let v = num.get(i);
-    if (v === undefined) { const [u, d] = hairStrand(i); v = b.vert([0, 0.2, 0], [0, 1, 0], [BONE.HEAD, REGION.HAIR, 0, 1], [i, 2, 0], null, [0, 0, u, d]); num.set(i, v); }
-    b.idx.push(v);
+  for (let t = 0; t < h.length; t += 3) {
+    // (a triangle over the line where the strands' numbers start again goes on counting: its corners there are written twice)
+    const s = [hairStrand(h[t]), hairStrand(h[t + 1]), hairStrand(h[t + 2])], top = Math.max(s[0][0], s[1][0], s[2][0]);
+    for (let q = 0; q < 3; q++) {
+      const [u0, d, round] = s[q], i = h[t + q], on = top - u0 > round * 0.5, key = on ? i + 0.5 : i;
+      let v = num.get(key);
+      if (v === undefined) { v = b.vert([0, 0.2, 0], [0, 1, 0], [BONE.HEAD, REGION.HAIR, 0, 1], [i, 2, 0], null, [0, 0, on ? u0 + round : u0, d]); num.set(key, v); }
+      b.idx.push(v);
+    }
   }
   if (lod === 0) glasses(b);
 }
@@ -343,7 +348,7 @@ const hatGrid = (lod) => (lod === 0 ? { su: 18, sv: 12, warp: 0.3 } : { su: 10, 
 export function buildPerson(lod) {
   const b = new Cloth();
   head(b, lod);
-  hats(b, lod, hatGrid(lod));
+  hats(b, lod, hatGrid(lod), onSkull());
   trunk(b, lod);
   collar(b, lod);
   hips(b, lod);

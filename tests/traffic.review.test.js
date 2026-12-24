@@ -335,6 +335,35 @@ describe.skipIf(!real)('parked cars of the real city', () => {
     expect(with1).toBe(0);
   });
 
+  it('a row goes on past the gateways of a street, and leaves them open', () => {
+    const g = nav.streets;
+    const out = new Float32Array(128 * REC);
+    const s = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
+    let len = 0;
+    let cars = 0;
+    let gates = 0;
+    for (let e = 0; e < g.edgeCount; e++) {
+      if (g.nameOf(e) !== 'Моховая улица') continue;
+      const n = parkedOnEdge(g, e, { dayOfYear: 172 }, out, 0, 128);
+      len += g.edgeLen[e];
+      cars += n;
+      for (const node of [g.edgeA[e], g.edgeB[e]]) for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+        const de = g.adj[p];
+        const o = de >> 1;
+        if (g.className(o) !== 'service') continue;
+        gates++;
+        // the middle of the drive, from the middle of the street to the kerb, stays clear of the parked cars
+        for (let d = 2; d <= Math.min(5, g.edgeLen[o]); d += 1) {
+          g.sample(de, d, 0, s, 0);
+          for (let k = 0; k < n; k++) expect(Math.hypot(out[k * REC + P.X] - s.x, out[k * REC + P.Z] - s.z)).toBeGreaterThan(1.6);
+        }
+      }
+    }
+    expect(gates).toBeGreaterThan(10);
+    // two rows, nine places of ten taken (street.md 2.2, tier C): a car each 6 m a side less the corners and the gates
+    expect((cars / len) * 100).toBeGreaterThan(14);
+  });
+
   it('a car in a yard drives past the row, inside the driveway', () => {
     const g = nav.streets;
     let rows = 0;

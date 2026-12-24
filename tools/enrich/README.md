@@ -69,7 +69,8 @@ Only sources with an open licence are configured. Do not add a scraper for a sit
    block to skip that source.
 3. Optional: `tools/enrich/cities/<id>_landmarks.json` with corrections for famous buildings (format: see the
    comment at the top of `spb_landmarks.json`). Run `build.py` and read its log: it names every landmark it could
-   not find.
+   not find. A row with `"late": true` corrects its building after the styles of the unknown houses round it are
+   estimated: use it when a famous building is corrected later, so that the street beside it is not repainted.
 4. Run the chain. Then check, in this order: the match rates in `join_stats.json` (below 85 % means the street
    normalisation misses a local form: add it to `STREET_TYPES` or `NAME_REWRITES` in `vwe_address.py` with a test);
    a spike in a single year of `build_stats.json` `decades` (a filler year: add it to `GKH_PLACEHOLDER_YEARS` in

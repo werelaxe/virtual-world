@@ -4,8 +4,8 @@ import { gunzipSync } from 'node:zlib';
 import { sdfFromAlpha } from '../src/world/signage/sdf.js';
 import { defaultMetrics, CHARSET, FACES, ICONS, cellUv } from '../src/world/signage/glyphs.js';
 import { layout, fitLine, wrap, translit, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, charIndex, SIGN_POI } from '../src/world/signage/text.js';
-import { Frame, BodyWriter, GlyphWriter, MAT, VIS } from '../src/world/signage/writer.js';
-import { plateOutline, plateSize, drawPlateA, drawLanternB, drawPlateC, drawFlag, drawAwning, COLORS } from '../src/world/signage/build.js';
+import { Frame, BodyWriter, GlyphWriter, MAT, VIS, LIT, MODE } from '../src/world/signage/writer.js';
+import { plateOutline, plateSize, drawPlateA, drawLanternB, drawPlateC, drawFlag, drawAwning, drawSign, COLORS } from '../src/world/signage/build.js';
 import { wayTier, plateType, onPetrogradSide, placeTile, plaqueFacts, plaqueDateLine } from '../src/world/signage/place.js';
 import { rng } from '../src/core/rng.js';
 
@@ -163,6 +163,16 @@ describe('signage: writers', () => {
     expect(d.iPos[3 * 3 + 2]).toBeCloseTo(0.08);
     expect(d.iInfo[0]).toBe(1); // side layer
     expect(d.iInfo[3 * 4]).toBe(0); // the face
+  });
+  it('writes the light behind dark letters before the letters, so that it never veils them', () => {
+    const gw = new GlyphWriter(M);
+    const line = layout(M, 'БАНК', { face: 0, cap: 0.3 });
+    drawSign(new BodyWriter(), gw, M, new Frame([0, 0, 0], [1, 0, 0], [0, 0, 1]), 3, { kind: 'letters', line, col: [120, 20, 20], side: [90, 16, 16], lit: LIT.NIGHT, halo: true, wall: [200, 190, 170], layers: 3, depth: 0.05 });
+    const d = gw.data();
+    const modes = Array.from({ length: d.count }, (_, k) => d.iInfo[k * 4]);
+    expect(modes.filter((m) => m === MODE.HALO).length).toBe(4);
+    expect(modes.lastIndexOf(MODE.HALO)).toBeLessThan(modes.indexOf(MODE.SIDE));
+    expect(modes[modes.length - 1]).toBe(MODE.FILL);
   });
 });
 

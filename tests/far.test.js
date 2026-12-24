@@ -6,7 +6,7 @@ import {
 } from '../src/world/far/build.js';
 import { isoLines, simplifyLine, simplifyIso } from '../src/world/far/contour.js';
 import {
-  overviewMapper, OVERVIEW_PAIRS, remapOverview, buildGroundMesh, bilinear, GROUND_Y, SKIRT_BOTTOM,
+  overviewMapper, OVERVIEW_PAIRS, remapOverview, packOverview, buildGroundMesh, bilinear, GROUND_Y, SKIRT_BOTTOM,
   GROUND_TOP, GROUND_SKIRT, GROUND_EDGE,
 } from '../src/world/far/ground.js';
 import { outerWater, waterRaster, outerHeight, outerAxis, buildOuterLand, outerMap, LAKHTA, edgeRuns } from '../src/world/far/outer.js';
@@ -271,6 +271,11 @@ describe('far: ground', () => {
     expect(rgba[0]).toBeLessThan(100); // the land is dark like the tile pavements
     expect(lamp.lamp.length).toBe(1);
     expect(lamp.lamp[0]).toBeGreaterThan(0);
+    // packed: the water cut keeps every pixel, the colour is that of the land pixels alone, the lamps in the alpha
+    const p = packOverview(rgba, 2, 2, lamp);
+    expect([p.cut[0], p.cut[1]]).toEqual([255, 0]);
+    expect(p.color.length).toBe(4);
+    expect(p.color[3]).toBe(lamp.lamp[0]);
   });
 
   it('builds tile quads, a skirt round the edge and shore skirts facing the water', () => {

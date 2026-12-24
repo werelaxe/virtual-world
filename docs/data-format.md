@@ -145,7 +145,10 @@ across the line is of another class (`land` against `roads`, `roads` against `wa
   `footway` and `steps` are the buffered foot ways (see Way), `pedestrian` is pedestrian streets and squares,
   The strip that a drawn footway leaves between itself and the kerb or the wall (up to 3.6 m, never lawn, car park or
   open ground) belongs to the footway and has its surface; islands of up to 2500 m² in the middle of the traffic are
-  `pedestrian` with `paving_stones`.
+  `pedestrian` with `paving_stones`. Tram tracks never lie on such an island: the gap between two carriageways that the
+  tracks run along is roadway (`roads`, road level), and so is a bed 1.6 m to either side of a track that crosses an
+  island; where a street keeps its tram on a strip of its own (over 7 m wide on average and over 150 m long) the gap is
+  land of kind `railway`.
   `railway` is the ballast strip of rail tracks and of tram tracks outside the carriageway plus `landuse=railway`.
   The optional surface `s` is given for `footway`, `pedestrian`, `steps`, `parking` (Way surfaces) and `pitch`
   (`grass | sand | artificial_turf | tartan | asphalt | clay | concrete | ground | gravel | paving_stones | rubber |
@@ -340,6 +343,34 @@ parent (its wall height over its levels, when that is 2.4 … 6.5 m), not with a
 tiers), parts of churches as well, whatever `building:levels` says; a `building=yes` with
 `amenity=place_of_worship` counts as a church.
 
+#### Domes, drums and bell towers of one-outline buildings
+
+A church without mapped parts is one outline, often with `roof:shape=dome` or `onion`; drawn literally, the dome covers
+the whole footprint like an egg. `tools/vw/domes.py` writes a body and added parts instead (same `id`, `hp`, like the
+`add` parts below). It applies to buildings without parts, without volume fields in `volumes.json`, and not drawn by a
+landmark model (`src/cities/<id>/landmarks/*.osm.json`). The rules (all sizes are estimates [E] from the footprint;
+the test is `tools/tests/test_domes.py`):
+
+| rule | which buildings | what is written |
+|---|---|---|
+| `church` | an Orthodox, Old Believer or Armenian church or chapel, or one of no known confession | hipped body (a tagged hipped, gabled or flat roof stays); walls 2.4 m + half the free width of the nave, 6.6 to 17 m (lower only on a chapel under 4.2 m wide: the facades need 6.5 m for windows), bounded by tagged levels, at most half of a tagged height; over the crossing a drum 0.42 of that width (0.3 when it stands in a row; 1.4 to 12 m) with an onion (after 1835, up to 8 m wide) or a round dome with a lantern (classicism, baroque, wide drums), or a tent when the outline is tagged `pyramidal` and has 150 m² or more, gilded finial; four small drums on free-standing Russian churches from 330 m²; a bell tower at the west end of free-standing ones from 250 m², 1.5 times longer than wide and lying within 40° of east-west (a porch about as wide as the tower becomes its foot), unless a bell tower of its own stands within 60 m |
+| `nave` | a church of another confession, a synagogue | gabled nave (hipped synagogue), no dome |
+| `belfry` | a bell tower of its own (`building=yes` or `tower` with `tower:type=bell_tower` or a name that says so) | shaft, a square tier, an octagon with a small dome, a spire |
+| `dome` | any other building of 150 m² or more tagged dome or onion, outline not round (4πA/P² < 0.85) | hipped body, one dome of 4 to 10 m (16 m when the name is a church's) over the middle |
+| `round hall` | the same tag on an outline that follows its largest inscribed circle over 9/10 of the circumference (a gasholder with a stair beside it) | the round part keeps its dome, 0.18 of the width high; the annexe gets a flat roof |
+| `wide dome` | a round hall wider than 12 m, dome height not measured (tanks, gasholders, tents excepted) | the dome is 0.18 of the width high |
+| `long hip` | `pyramidal` from 150 m², 1.3 times longer than wide or filling less than 3/4 of its box, heights not measured | a hipped roof |
+
+The drum of a dome from 7 m wide and the tiers of a bell tower come without `nw`: on a place of worship the facades
+open an arched window in every face of them (other domes stay blind). The crossing is the centroid of the outline, or the centre of its largest inscribed circle when the outline is clearly
+wider there. `k` is corrected first: an untyped (`yes`) place of worship becomes `church`, `cathedral`, `chapel`,
+`bell_tower`, `synagogue`, `mosque` or `temple`; a school or an office block tagged `church` becomes `yes`. Gabled
+roofs with their gable on a wide front were looked at and left as tagged. Saint Petersburg (bake of 2026-12-24):
+the rules changed 101 baked buildings (`church` 81, `nave` 8, `dome` 2, `round hall` 1, `wide dome` 3, `long hip` 4,
+`belfry` 2) and 8 more only got the kind of a place of worship; the records of 26 002 of the 26 152 building ids of the
+bake before
+are the same in every field but `wf`.
+
 #### Volume overrides (`cities/<id>/volumes.json`)
 
 Some landmarks are not described by their tags: Smolny Cathedral is one 3 530 m² outline without parts, the
@@ -352,6 +383,16 @@ estimates):
   "<osm id>": {                  // a building (its own volume: the remainder when it has parts) or a mapped part
     "h": 30, "mh": 0, "rs": "hipped", "rh": 2, "lv": 2,   // any of the volume fields; the rest stay as resolved
     "nw": true,                  // optional
+    "k": "theatre",              // a building only: what it is, in place of its building tag (decides shops, church
+                                 // windows, blind walls; the volume defaults of the kind apply too)
+    "church": {                  // a building only: the numbers of the `church` rule above that differ (any of them;
+      "at": [59.9286, 30.3473], "az": 90,        //  {} = as the rule would): the crossing (lat, lon) and the axis
+      "walls": 15, "rs": "hipped", "rh": 3,      // the body
+      "d": 8.6, "drum": 8.5, "dome": "onion", "cap": 8.6, "rc": "#4c565c",     // drum width and height, dome height
+      "domes": 5, "off": 8, "small": 4.2, "smallDrum": 6.5, "smallDome": "onion",   // 1 or 5; the small ones stand
+                                                                                 // `off` m along both axes
+      "belfry": { "at": [59.93, 30.34], "w": 7, "shaft": 20, "tent": false, "spire": 13, "rc": "#4c565c" }  // or false
+    },
     "c": "#rrggbb", "rc": "#rrggbb",   // optional, parts only
     "drop": true,                // a mapped part only: remove it (a stub replaced by added parts)
     "split": [                   // a building only: pieces of one OSM outline that are two buildings
@@ -381,7 +422,8 @@ id is not a key, see above), the OSM tags of the outline minus its name, address
 the piece (the enrich.json keys `n`, `yr`/`yrSrc`, `ar`/`arSrc`, `architect`, `c`, `rc`; enrich.json's own entry
 for the id applies to the rest only) and its volume fields, applied like an override after the volumes are resolved
 (so its `lv` does not count as tagged storeys for the default storeys of its neighbours). The rest of the outline
-keeps everything else; an entry with nothing but `split` leaves its volume alone. Saint Petersburg has one: relation 2133719, the Smolny Institute (13 058 m²) and the convent cells round
+keeps everything else; an entry with nothing but `split`, `k` or `church` leaves its resolved volume alone. Saint Petersburg has
+two: the train shed of the Warsaw Station (way 31018309), and relation 2133719, the Smolny Institute (13 058 m²) and the convent cells round
 Smolny Cathedral (17 561 m²), cut where `src/cities/spb/landmarks/smolny-institute.js` cuts its model. The
 landmark models replace both pieces by id; the pieces matter where the models are not drawn, and for the cards.
 
@@ -479,7 +521,8 @@ Drivable classes (`motorway` … `service`, `living_street`) form the roadway po
   16 set nobody parks where no bit is set; without 16 (or without `pk`: yards, bridges, an older bake) a reader falls back
   to its own rule. Sides count along the line, whatever `ow` says. The lanes `ln` lie in what the rows leave of `w`,
   centred, at least 2.7 m each, else there are fewer of them (`src/world/roads/lanes.js` is the one rule for the painted
-  lines, the navigation graph and the cars). A row follows `parking:*` where it is mapped; else the room decides: the lanes
+  lines, the navigation graph and the cars). A row follows `parking:*` where it is mapped (a ban for the one
+  night a week when the street is washed does not count); else the room decides: the lanes
   keep 2.85 m each beside a row on `primary` and `secondary`, a direction 2.6 m on `tertiary`, `unclassified` and
   `residential`; a one-way main street of three lanes and more gives the lane at the kerb to the cars; no row on the side
   of a bus lane or where the trams run in it.

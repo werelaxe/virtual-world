@@ -42,6 +42,7 @@ import {
 import { MAT, roadMat, areaMat, matColor, areaMatColor, dominantAngle, angleByte, isDrivable, wayTier } from '../roads/surfaces.js';
 import { difference, intersection, bufferLines, bufferPolygons } from '../roads/clipping.js';
 import { offsetPolyline } from './offset.js';
+import { tileWells, wellIslands, wellRows } from '../roads/wells.js';
 import { tileCrossings, tileRamps, densifyNearRamps, rampHeight, rampPolygons, rampBoxes } from '../roads/ramps.js';
 
 /** Depth of the river bed below the water surface, metres: embankment walls go down to it. */
@@ -303,6 +304,7 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
  * @property {Uint8Array|null} matAttr per piece of `matGrid`: material code `MAT`
  * @property {Array<{id: number, k: string, mat: number, rings: Float32Array[], bbox: number[], ax: Float64Array, L: number, rise: number, ramp: number, th: number}>} decks
  *   bridge deck pieces: rings and bbox `[minX, minY, maxX, maxY]` in tile centimetres, axis in absolute metres
+ * @property {Float32Array|null} wells stair wells of underpasses (src/world/roads/wells.js `wellHeight`), near LOD
  * @property {Float32Array} ramps dropped kerbs at the crossings (src/world/roads/ramps.js: `rampHeight` gives the
  *   height of the land near them); empty at `mid`
  * @property {Float32Array} segs parapet segments for collision, `x1, z1, x2, z2, y0, y1` (tile-local metres)
@@ -486,6 +488,8 @@ export function buildTerrain(tile, opts) {
   const n0 = opts.j * T;
   const special = opts.special || null;
   closeNotches(tile, T);
+  const wells = tileWells(tile, T);
+  if (wells.length) wellIslands(tile, wells);
 
   const okPoly = (p) => Array.isArray(p) && p.length && p[0].length >= 6;
   const roads = (tile.roads || []).filter((r) => r && okPoly(r.p));
@@ -711,6 +715,15 @@ export function buildTerrain(tile, opts) {
       for (const p of difference([q.p], own)) kept.push({ ...q, p });
       for (const p of inside) kept.push({ ...q, p, ramp: true });
     }
+    pieces.length = 0;
+    for (const q of kept) pieces.push(q);
+  }
+
+  /* ---- the stair wells of underpasses (near only): the pavement is open over them, the barriers build the inside */
+  if (near && wells.length) {
+    const holes = wells.map((w) => [w.ring]);
+    const kept = [];
+    for (const q of pieces) for (const p of difference([q.p], holes)) kept.push({ ...q, p });
     pieces.length = 0;
     for (const q of kept) pieces.push(q);
   }
@@ -1046,6 +1059,7 @@ export function buildTerrain(tile, opts) {
       matGrid,
       matAttr,
       ramps,
+      wells: near && wells.length ? wellRows(wells) : null,
       decks,
       segs: segArr,
       segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),

@@ -98,7 +98,7 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     sA = max(dirt * (0.7 + 0.3 * sG), shade);
     float sand = smoothstep(0.02, 0.07, edge) * (1.0 - smoothstep(0.12, 0.36, edge)) * smoothstep(0.62 - 0.5 * uStreetSeason.y, 0.8 - 0.4 * uStreetSeason.y, vwNoise2(vec2(sUv.x * 0.8, sSeed + 31.0)));
     sCol = mix(sCol, ${glslColor('#8f8571')} * (0.8 + 0.4 * sG), sand);
-    sA = max(sA, 0.6 * sand);
+    sA = max(sA, 0.45 * sand);
     if (uStreetSeason.x > 0.01) {
       // leaves of some 6 cm, thick against the kerb
       vec2 lq = vec2(sUv.x, m) / vec2(0.085, 0.075);
@@ -185,7 +185,7 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     // the ribs are 7 cm apart, a sixth of the lid: gone before they get as small as a pixel, or they sparkle
     float vis = 1.0 - smoothstep(0.02, 0.075, fw);
     vec3 iron = sCol * (0.8 + 0.5 * sN);
-    vec3 worn = vec3(0.115, 0.11, 0.105);
+    vec3 worn = vec3(0.14, 0.134, 0.128);
     float pat = 0.5;
     if (sV == 0) {
       float r = length(sUv);
@@ -204,15 +204,20 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     } else if (sV == 2) {
       vec2 a = abs(sUv);
       float slot = step(0.45, fract(sUv.x * 5.0)) * step(a.y, 0.78) * step(a.x, 0.9) * step(0.06, abs(a.y - 0.0) + 1.0);
-      pat = 0.55;
-      iron = mix(iron, vec3(0.004), slot * vis + 0.45 * (1.0 - vis));
+      // the slots run across the grate: only the size of a pixel along it counts, or the grate is a black slab at 4 m
+      float vg = 1.0 - smoothstep(0.05, 0.13, sF.x);
+      float hole = slot * vg + 0.34 * (1.0 - vg);
+      iron *= 1.0 - 0.9 * hole;
+      pat = 0.65 * (1.0 - hole);
+      vis = 1.0;
       sA = 1.0;
     } else {
       pat = 0.9;
       iron = vec3(0.3, 0.3, 0.29);
     }
-    pat = mix(0.45, pat, vis);
-    sCol = mix(iron * 0.8, mix(iron, worn, 0.75), pat);
+    pat = mix(0.5, pat, vis);
+    // (dull iron, two thirds as light as the road: darker it is a hole in the street)
+    sCol = mix(iron * 1.2, mix(iron, worn, 0.75), pat);
     stRough = mix(0.75, mix(0.75, 0.5, pat), vis);
     stSky = 0.2 * vis;
     sSnowHide = 0.8;
@@ -308,8 +313,10 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     stSky = max(stSky, 0.5 * sSnow * (1.0 - sSl));
   }
   if (sT == ${DECAL.KERB}) {
-    sCol = mix(sCol, vec3(0.82, 0.85, 0.9), sSnow);
-    stRough = mix(stRough, 0.85, sSnow);
+    // the edge is scraped with every clearing of the pavement: bare wet granite in stretches, a grey crust between
+    float kCrust = sSnow * smoothstep(0.42, 0.56, vwNoise2(sP * 0.5 + 3.0) * 0.65 + sN * 0.35);
+    sCol = mix(sCol, vec3(0.6, 0.61, 0.63) * (0.8 + 0.3 * sN), kCrust);
+    stRough = mix(stRough, 0.85, kCrust);
   }
   sA *= 1.0 - sSnow * sSnowHide;
   sA *= 1.0 - smoothstep(uStreetFade * 0.8, uStreetFade, sDist);
@@ -339,7 +346,7 @@ const SKY = /* glsl */ `
  */
 export function gutterSeason(day, out = new Vector2()) {
   const up = (a, b) => Math.min(1, Math.max(0, (day - a) / (b - a)));
-  return out.set(up(255, 280) * (1 - 0.9 * up(305, 330)) * (1 - up(334, 345)), 0.45 + 0.55 * up(60, 85) * (1 - up(118, 150)));
+  return out.set(up(255, 280) * (1 - 0.9 * up(305, 330)) * (1 - up(334, 345)), 0.15 + 0.85 * up(60, 85) * (1 - up(118, 150)));
 }
 
 /**

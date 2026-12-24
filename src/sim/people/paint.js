@@ -26,6 +26,16 @@ vec3 pedDenim(vec3 c, float twill, float wear, float k) {
 }
 /** A line of half-width w round d = 0, never thinner than a pixel: it fades instead. */
 float pedLine(float d, float w, float px) { float s = max(w, 0.55 * px); return (1.0 - smoothstep(s * 0.6, s * 0.6 + max(0.6 * w, 0.7 * px), abs(d))) * min(1.0, w / s); }
+/** The hairline on the master head, millimetres (shapes.js, hairline: the hair is cut along the same line). */
+float pedHairline(float ax, float z, float rec) {
+  float y = 65.0 + rec * (0.45 + 0.55 * smoothstep(12.0, 42.0, ax));
+  y = mix(27.0, y, smoothstep(40.0, 66.0, z));
+  y = mix(rec < 0.0 ? 5.0 : -14.0, y, smoothstep(21.0, 37.0, z));
+  y = mix(31.0, y, smoothstep(3.0, 9.0, z));
+  y = mix(6.0, y, smoothstep(-30.0, -17.0, z));
+  y = mix(-40.0, y, smoothstep(-37.0, -27.0, z));
+  return mix(y, -63.0, (1.0 - smoothstep(-54.0, -42.0, z)) * (1.0 - smoothstep(38.0, 62.0, ax)));
+}
 /** Bend a normal by slopes along the two directions of the cloth's sheet. */
 vec3 pedBend(vec3 n, vec3 eye, vec2 uv, vec2 slope, float fd) {
   vec3 q0 = dFdx(eye); vec3 q1 = dFdy(eye); vec2 s0 = dFdx(uv); vec2 s1 = dFdy(uv);
@@ -67,11 +77,11 @@ ${near}
         float side = smoothstep(-6.0, 4.0, m.z);
         float edge = mix(-26.0, -60.0, smoothstep(8.0, 74.0, m.z)) + 4.0 * pedNoise(m.xz * 0.12);
         float bm = (1.0 - smoothstep(edge - 7.0, edge + 3.0, m.y)) * side * smoothstep(-140.0, -124.0, m.y);
-        bm = max(bm, fr * (1.0 - smoothstep(26.0, 31.0, mx)) * smoothstep(-66.0, -63.0, m.y) * (1.0 - smoothstep(-56.0, -52.0, m.y))); // the moustache
+        bool full = (pflags & ${FEAT.BEARD}) != 0;
+        bm = max(bm, (full ? 1.0 : 0.6) * fr * (1.0 - smoothstep(20.0, 33.0, mx)) * smoothstep(-67.0, -62.0, m.y) * (1.0 - smoothstep(-59.0, -51.0, m.y))); // the moustache
         vec2 lq = vec2(mx / 24.0, (m.y + 72.5) / 9.5);
         bm *= smoothstep(0.8, 1.15, dot(lq, lq));
-        bool full = (pflags & ${FEAT.BEARD}) != 0;
-        float hairy = full ? 0.94 : 0.12 + 0.3 * step(0.45, s3) * s1;
+        float hairy = full ? 0.94 : 0.1 + 0.24 * step(0.45, s3) * s1;
         float hs = 0.8 + 0.4 * pedNoise(vec2(m.x * 0.9, m.y * 0.22));
         col = mix(col, full ? vPedHair * hs * 0.85 : col * vec3(0.5, 0.52, 0.56), clamp(bm * hairy, 0.0, 1.0));
         if (full) pedSpec = 0.0;
@@ -87,10 +97,10 @@ ${near}
         vec3 lc = vPedSkin * mix(vec3(0.8, 0.5, 0.48), vec3(0.74, 0.44, 0.42), step(0.0, ly));
         if (vPedIn.w > 1.5) lc = mix(vPedSkin * vec3(0.7, 0.24, 0.26), vec3(0.42, 0.045, 0.06), fract(seed * 71.0));
         col = mix(col, lc, lip * mix(0.62, 0.9, step(1.5, vPedIn.w)) * (0.4 + 0.6 * nearK));
-        float ln = pedLine(ly, 0.75, mpx) * (1.0 - smoothstep(0.98, 1.12, u2)) * fr;
+        float ln = pedLine(ly, 0.75, mpx) * (1.0 - smoothstep(0.86, 1.02, u2)) * fr;
         col *= 1.0 - 0.6 * ln;
         float cn = exp(-dot(vec2((mx - 26.0) / 2.6, (m.y + 72.5) / 2.6), vec2((mx - 26.0) / 2.6, (m.y + 72.5) / 2.6))) * fr;
-        col *= 1.0 - 0.25 * cn;
+        col *= 1.0 - 0.16 * cn;
         pedSpec += 0.1 * lip * (1.0 - step(0.0, ly));
         // the furrow from the nose to the mouth, the shade under the lip, the nostrils
         float fx = 17.0 + (m.y + 44.0) * -0.42; float fs = smoothstep(-80.0, -66.0, m.y) * (1.0 - smoothstep(-48.0, -38.0, m.y));
@@ -142,12 +152,23 @@ ${near}
       }
       // the lines of age on the brow
       if (old > 0.05) col *= 1.0 - 0.17 * old * fr * smoothstep(24.0, 30.0, m.y) * (1.0 - smoothstep(50.0, 58.0, m.y)) * (1.0 - smoothstep(30.0, 44.0, mx)) * smoothstep(0.55, 0.95, sin((m.y + 2.0 * sin(mx * 0.09 + s1 * 6.0)) * 0.78)) * nearK;
-      // the roots of the hair darken the skin at the hairline: no cap set on a head
       pedSpec += 0.05 * fr; pedGloss = 9.0;
+      // the scalp has the colour of the hair up to its line, thinning out over it: the edge of the hair's own shape is lost in it
+      if (m.y > -80.0 && vPedLu.w > 0.0) {
+        float bald = step(50.0, vPedCu.w);
+        float hs = pedNoise(vec2((m.x + m.z) * 0.55, (m.y - 0.6 * m.z) * 0.13) + seed * 31.0);
+        float dh = m.y - pedHairline(mx, m.z, vPedCu.w * (1.0 - bald));
+        float in1 = smoothstep(-4.0, 6.0, dh + (m.z < 0.0 ? 4.0 : 7.0) * (hs - 0.5));
+        in1 *= 1.0 - bald * 0.9 * smoothstep(38.0, 58.0, m.y + 9.0 * (hs - 0.5));
+        in1 *= 1.0 - step(77.0, mx) * step(-34.0, m.z) * step(m.z, 14.0) * (1.0 - smoothstep(27.0, 31.0, m.y)); // (not on the ears)
+        float lu = dot(vPedHair, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(col, mix(vec3(lu), vPedHair, 0.82) * (mix(0.62, 0.86, clamp(2.0 * vPedHair.g, 0.0, 1.0)) + 0.4 * hs) * (0.7 + 0.3 * smoothstep(-40.0, 40.0, m.y)), in1 * vPedLu.w * (0.86 + 0.14 * smoothstep(4.0, 14.0, dh)));
+        pedSpec *= 1.0 - 0.8 * in1;
+      }
     }
     if (pr == ${REGION.HANDS} && distance(vPedCol, vPedSkin) < 0.12) {
       // knuckles and finger tips are redder, the backs paler
-      col *= mix(vec3(1.0), vec3(1.03, 0.84, 0.8), 0.5 * (1.0 - smoothstep(-0.165, -0.1, q.y)) + 0.35 * exp(-pow((q.y + 0.088) / 0.012, 2.0)));
+      col *= mix(vec3(1.0), vec3(1.03, 0.84, 0.8), 0.5 * (1.0 - smoothstep(-0.165, -0.1, q.y)) + 0.35 * exp(-(q.y + 0.088) * (q.y + 0.088) / 0.000144));
       pedSpec += 0.03;
     }
 `;
@@ -157,7 +178,8 @@ const HAIR = /* glsl */ `
       // strands along the way the hair lies: locks, then hairs; darker at the roots, a soft ring of light over the crown
       float u = vPedUv.x; float v = vPedUv.y;
       float wv = sin(v * 9.0 + seed * 40.0) * 0.006 + sin(v * 23.0 + u * 60.0) * 0.0018;
-      float lock = pedNoise(vec2((u + wv) * 95.0, v * 5.0 + seed * 7.0));
+      // (locks as wide as a finger and, across them, narrower ones; at the whorl, where they all meet, neither)
+      float lock = mix(0.5, 0.55 * pedNoise(vec2((u + wv) * 85.0, v * 4.0 + seed * 7.0)) + 0.45 * pedNoise(vec2((u - 0.6 * wv) * 210.0, v * 7.0 + seed * 11.0)), smoothstep(0.03, 0.22, v));
       float hr = pedNoise(vec2((u + wv) * 520.0, v * 9.0));
       float hk = nearK * (1.0 - smoothstep(0.0012, 0.0035, px));
       col *= 0.62 + 0.62 * lock + 0.45 * (hr - 0.5) * hk;
@@ -224,8 +246,10 @@ const CLOTH = /* glsl */ `
         pedBumpH += 0.0008 * st * kk;
       }
       if (quilt > 0.5) {
-        float qb = fract(q.y / 0.078 + 0.3); float puff = pow(max(sin(qb * 3.14159265), 0.0), 0.5);
-        float qs = 2.0 * qb - 1.0; pedSlope.y += 1.25 * qs * (0.35 + 0.65 * abs(qs)) * midK; col *= mix(0.68, 1.05, mix(1.0, puff, midK));
+        // down in channels, narrow ones or as wide as a hand: gone before they are finer than three pixels (from afar they were a sailor's stripes)
+        float qn = fract(seed * 19.7); float qw = 0.05 + 0.085 * qn * qn + 0.02 * qn; float qk = (1.0 - smoothstep(0.12, 0.3, px / qw)) * midK;
+        float qb = fract((q.y + 0.004 * sin(cm.x * 19.0 + seed * 30.0)) / qw + 0.3); float puff = sqrt(max(sin(qb * 3.14159265), 0.0));
+        float qs = 2.0 * qb - 1.0; pedSlope.y += (0.6 + 0.35 * fract(seed * 43.0)) * qs * (0.35 + 0.65 * abs(qs)) * qk; col *= mix(0.98, mix(0.76, 1.03, puff), qk);
         pedSpec = 0.14; pedGloss = 10.0;
         col *= 1.0 + 0.12 * (pedNoise(vec2(cm.x * 40.0, cm.y * 25.0)) - 0.5) * midK; pedSlope += (vec2(pedNoise(cm * vec2(46.0, 60.0)), pedNoise(cm * vec2(60.0, 40.0) + 7.0)) - 0.5) * 0.5 * nearK;
       }
@@ -257,7 +281,7 @@ const CLOTH = /* glsl */ `
         if (cut == ${CUT.VEST}) gap = vee;
         if (closes) {
           float in1 = gap > 0.002 ? 1.0 - smoothstep(gap, gap + 0.0015 + px, ax) : 0.0;
-          vec3 un = vPedInner * (0.62 + 0.3 * smoothstep(gap, 0.0, ax));
+          vec3 un = vPedInner * (0.62 + 0.3 * (1.0 - smoothstep(0.0, max(gap, 0.001), ax)));
           // under it a T-shirt with its neck, or a jumper, and the throat above
           float nk = hy - (0.375 + 0.5 * ax);
           un = mix(un, vPedSkin * 0.8, smoothstep(0.0, 0.002 + px, nk) * (cut == ${CUT.SHIRT} || fract(seed * 61.0) < 0.6 ? 1.0 : 0.0));
@@ -316,7 +340,7 @@ const CLOTH = /* glsl */ `
       if (legs == ${LEGS.JEANS}) {
         // denim: a twill, white thread showing on the thighs, the knees and every ridge, dark in the furrows and the seams; yellow stitching
         float tw = pedNoise(vec2((cm.x + cm.y) * 620.0, (cm.x - cm.y) * 160.0));
-        float bl = 0.35 + 0.75 * (1.0 - smoothstep(-0.16, -0.02, cm.y)) * smoothstep(-0.62, -0.4, cm.y) * (0.5 - 0.5 * sin(uu * 6.2831853)) + 0.35 * exp(-pow((cm.y + 0.42) / 0.07, 2.0)) * (0.5 - 0.5 * sin(uu * 6.2831853));
+        float bl = 0.35 + 0.75 * (1.0 - smoothstep(-0.16, -0.02, cm.y)) * smoothstep(-0.62, -0.4, cm.y) * (0.5 - 0.5 * sin(uu * 6.2831853)) + 0.35 * exp(-(cm.y + 0.42) * (cm.y + 0.42) / 0.0049) * (0.5 - 0.5 * sin(uu * 6.2831853));
         float wear = fract(seed * 37.0);
         col = pedDenim(col, tw, bl * (0.12 + 0.5 * wear) + (pedFold.a - 0.5) * 0.7 * midK, nearK);
         float dsm = pedLine(du * 0.42, 0.0012, px); col *= 1.0 - 0.4 * dsm * midK;

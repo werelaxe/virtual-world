@@ -395,4 +395,26 @@ describe.skipIf(!have)('transit service on the real city', () => {
     expect(night.sim.vehicles.length).toBe(0);
     expect(STATE.DWELL).toBe(1);
   }, 120000);
+
+  it('drives on through the loop after the last stop instead of ending on the rails before the player', () => {
+    const sim = new TransitSim(nav, { seed: 3 });
+    let inner = 0;
+    let on = 0;
+    for (const r of nav.transit.routes) {
+      const g = nav.transit.graphOf(r);
+      r.runs.forEach((run, k) => {
+        const last = run.des[run.des.length - 1];
+        if (g.isBorder(g.endNode(last))) return;
+        inner++;
+        const q = sim._onward(r, k);
+        if (!q) return;
+        on++;
+        const long = q.runs[k];
+        expect(long.length).toBeGreaterThan(run.length + 100);
+        for (let i = 0; i + 1 < long.des.length; i++) expect(g.endNode(long.des[i])).toBe(g.startNode(long.des[i + 1]));
+      });
+    }
+    expect(inner).toBeGreaterThan(20);
+    expect(on).toBeGreaterThan(inner * 0.95);
+  }, 120000);
 });

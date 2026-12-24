@@ -9,6 +9,7 @@
  */
 import { CanvasTexture, SRGBColorSpace, RepeatWrapping, ClampToEdgeWrapping, LinearMipmapLinearFilter, LinearFilter, MeshStandardMaterial, DoubleSide } from 'three';
 import { extendMaterial } from '../../core/shader.js';
+import { coverageMaterial, coverageUniform } from '../../render/coverage.js';
 
 /** Card bands: id → { band, period (m along the fence), y0, y1 (heights of the band's bottom and top edge, nominal) }. */
 export const CARD = Object.freeze({
@@ -137,16 +138,16 @@ export function createCards() {
 
 /**
  * The card material: instances carry `aUv` (u0, v0, u1, v1) and `aFace` (flags, seed) like the faces of the
- * furniture; coverage is dithered, thin patterns are thickened with distance.
+ * furniture; a pattern thinner than a pixel covers its share of it (render/coverage.js), a little thickened with distance.
  * @param {Object} U uniforms of props/material.js `makeUniforms`
  * @param {import('three').Texture} map
  */
 export function makeCardMaterial(U, map) {
-  const mat = new MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.3, side: DoubleSide, alphaTest: 0 });
+  const mat = coverageMaterial(new MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.3, side: DoubleSide, alphaTest: 0 }));
   mat.name = 'barrier-cards';
   extendMaterial(mat, {
     id: 'barrier-cards',
-    uniforms: U,
+    uniforms: { ...U, uVwA2C: coverageUniform },
     vertexHeader: /* glsl */ `
 attribute vec4 aUv;
 attribute vec2 aFace;
@@ -158,7 +159,8 @@ varying vec3 vCardWorld;`,
     fragmentHeader: /* glsl */ `
 uniform vec2 uPropFade;
 varying vec3 vCardWorld;
-float cardDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`,
+float cardDither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+#include <vw_coverage>`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
 float cardDist = length(vCardWorld.xz - cameraPosition.xz);
@@ -169,9 +171,10 @@ float cardDist = length(vCardWorld.xz - cameraPosition.xz);
       alphatest_fragment: {
         replace: /* glsl */ `
 {
-  float a = clamp(diffuseColor.a * (1.0 + cardDist / 25.0), 0.0, 1.0);
-  if (a < cardDither(gl_FragCoord.xy)) discard;
-  diffuseColor.a = 1.0;
+  // (the mip levels of the picture hold the share of a pixel its wires cover)
+  float a = clamp(diffuseColor.a * (1.0 + cardDist / (uVwA2C > 0.5 ? 60.0 : 25.0)), 0.0, 1.0);
+  diffuseColor.a = vwCoverage(a, cardDither(gl_FragCoord.xy));
+  if (diffuseColor.a <= 0.0) discard;
 }`,
       },
     },

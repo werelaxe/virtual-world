@@ -8,6 +8,7 @@ import { MAT_PLASTER, MAT_PASSAGE, GLZ_SHOP, HEAD_FLAT } from '../styles.js';
 import { COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, LIT_SHOP } from '../plan.js';
 import { IRON } from '../colors.js';
 import { sheetLeaf } from './modern.js';
+import { jambs } from './window.js';
 import { LEAF_STEEL } from '../modern/consts.js';
 
 const segHash = (seg) => (seg.key * 37 + 11) & 255;
@@ -81,9 +82,11 @@ export function doorRelief(E, seg, op, gTop) {
   // Portal: a moulded band, and over it either a shelf on consoles or an iron canopy.
   const bw = 0.16;
   W.surf(SURF_TRIM).cell(TRIM_MOULD).col(lin.trim);
-  W.box(x0 - bw, x0, y0, y1, 0, 0.05, 1 | 2);
-  W.box(x1, x1 + bw, y0, y1, 0, 0.05, 1 | 4);
-  if (o.head === HEAD_FLAT) W.box(x0 - bw, x1 + bw, y1, y1 + bw, 0, 0.05, 1 | 8);
+  jambs(W, x0, x1, y0, y1, bw, 0.05, TRIM_MOULD);
+  if (o.head === HEAD_FLAT) {
+    W.box(x0 - bw, x1 + bw, y1, y1 + bw, 0, 0.05, 8);
+    W.face(x0 - bw, y1, x1 + bw, y1 + bw, 0.05, 0, 0, x1 - x0 + 2 * bw, bw);
+  }
   const room = gTop - (y1 + bw);
   if (vp.B.canopy && room > 0.1) {
     const cy = y1 + bw + 0.02;

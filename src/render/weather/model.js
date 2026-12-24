@@ -116,7 +116,7 @@ export function stepGround(g, s, sunAltitude, depthCm, hour, dtHours) {
   const traffic = sstep((hour - 5.5) / 2.5) * (1 - sstep((hour - 22) / 2)); // 0 at night, 1 by day
   const thaw = s.temp > 0.5 ? 1 + (s.temp - 0.5) * 0.6 : 1;
   const roadTau = (2.6 - 1.7 * traffic) / thaw;
-  const paveTau = (20 - 11 * traffic) / thaw;
+  const paveTau = (20 - 15 * traffic) / thaw; // half a day under few feet, some hours under the crowds of the day
   const roadGain = dry ? s.snow * 5 : 0;
   const paveGain = s.snow * (dry ? 4 : 1.2);
   g.road += roadGain * dtHours * (1 - g.road) - g.road * (1 - Math.exp(-dtHours / roadTau));

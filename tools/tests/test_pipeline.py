@@ -51,7 +51,9 @@ def baked(tmp_path_factory):
     split_poly = [list(reversed(proj.to_lonlat(e, n))) for e, n in ((50, 30), (100, 30), (100, 80), (50, 80))]
     (city_dir / "volumes.json").write_text(json.dumps({"volumes": {"1005": {"_": "test", "split": [
         {"poly": split_poly, "n": "Корпус Б", "k": "university", "yr": 1769, "yrSrc": "landmark", "ar": "baroque",
-         "arSrc": "source", "architect": "В. Г. Строитель", "c": "#86b6dc", "h": 15, "lv": 2}]}}},
+         "arSrc": "source", "architect": "В. Г. Строитель", "c": "#86b6dc", "h": 15, "lv": 2}]},
+        # a tenement in the map that is a theatre, and two churches: one by the rule, one with numbers of its own
+        "1007": {"_": "test", "k": "theatre"}, "1008": {"_": "test", "church": {"walls": 8, "rh": 2, "d": 4, "belfry": False}}}},
         ensure_ascii=False), encoding="utf-8")
     city = load_city(city_dir, out_dir=out_dir)
     city.cache_dir = cache_dir
@@ -116,6 +118,10 @@ def baked(tmp_path_factory):
          "g": box(160, 110, 200, 140)},                                                   # way 10 passes through it
         {"id": 1005, "tags": {"building": "government", "name": "Институт", "architect": "Д. Е. Тагов",
                               "addr:street": "Мостовая улица", "addr:housenumber": "3"}, "g": box(20, 40, 80, 70)},
+        {"id": 1006, "tags": {"building": "church", "amenity": "place_of_worship", "religion": "christian",
+                              "denomination": "orthodox", "roof:shape": "dome"}, "g": box(320, 30, 344, 48)},
+        {"id": 1007, "tags": {"building": "apartments", "building:levels": "3"}, "g": box(370, 30, 390, 60)},
+        {"id": 1008, "tags": {"building": "church"}, "g": box(420, 30, 440, 44)},
     ]
     parts = [
         {"id": 2001, "tags": {"building:part": "yes", "height": "12", "start_date": "1910s"},
@@ -247,7 +253,7 @@ def test_ground_layers(baked):
 
 
 def test_buildings_parts_and_enrichment(baked):
-    b = {x["id"]: x for x in every(baked, "buildings") if x["id"] != 1005}
+    b = {x["id"]: x for x in every(baked, "buildings") if x["id"] < 1005}
     assert set(b) == {1001, 1002, 1003, 1004}
     a = b[1001]
     assert a["k"] == "apartments" and a["lv"] == 5 and a["era"] == "historic"
@@ -263,7 +269,7 @@ def test_buildings_parts_and_enrichment(baked):
     assert b[1003]["yr"] == 1975 and "ys" not in b[1003]  # an unknown label is left unknown, and said so
     assert any("yrSrc=guess" in line for line in baked["log"])
     assert all(("ys" in x) <= ("yr" in x) and ("as" in x) <= ("ar" in x) for x in b.values())
-    parts = [p for p in every(baked, "parts") if p["b"] != 1004]      # 1004 is carved: see the passage tests
+    parts = [p for p in every(baked, "parts") if p["b"] < 1004]       # 1004 is carved: see the passage tests
     assert all(p["b"] == 1002 for p in parts)
     by_id = {}
     for p in parts:
@@ -296,6 +302,24 @@ def test_a_split_outline_is_two_buildings(baked):
     xs = lambda x: (min(x["p"][0][0::2]), max(x["p"][0][0::2]))
     assert xs(piece)[0] == xs(rest)[1] == 5000                 # they meet at e = 50 m
     assert not any("arc" in p for p in every(baked, "parts"))  # buildings only
+
+
+def test_a_church_is_a_body_with_a_dome_and_not_an_egg(baked):
+    """domes.py: `roof:shape=dome` on the outline of a church is the dome over its crossing."""
+    b = next(x for x in every(baked, "buildings") if x["id"] == 1006)
+    parts = [p for p in every(baked, "parts") if p.get("b") == 1006]
+    body = next(p for p in parts if p["rs"] == "hipped")
+    assert b["hp"] == 1 and b["h"] == max(p["h"] for p in parts) and body["p"] == b["p"]
+    drum = max((p for p in parts if p["rs"] in ("dome", "onion")), key=lambda p: max(p["p"][0][0::2]) - min(p["p"][0][0::2]))
+    assert max(drum["p"][0][0::2]) - min(drum["p"][0][0::2]) < 1000                     # under 10 m of the 24
+    assert drum["mh"] == pytest.approx(body["h"] - body["rh"], abs=0.02)
+
+
+def test_volumes_json_can_name_the_kind_and_the_numbers_of_a_church(baked):
+    b = next(x for x in every(baked, "buildings") if x["id"] == 1007)
+    assert (b["k"], b["lv"]) == ("theatre", 3) and "hp" not in b                      # the volume stays as resolved
+    body = next(p for p in every(baked, "parts") if p.get("b") == 1008 and p["rs"] == "hipped")
+    assert (body["h"], body["rh"]) == (10.0, 2.0)
 
 
 def test_wall_flags_party_and_street(baked):
@@ -433,12 +457,13 @@ def test_synth_is_deterministic(baked, tmp_path):
 
 def test_far_has_every_building_once(baked):
     far = read_vwz(baked["out"] / "far.vwz")
-    assert far["format"] == 1 and set(far["tiles"]) == {"0_0", "1_1"}
+    assert far["format"] == 1 and set(far["tiles"]) == {"0_0", "1_0", "1_1"}
     objs = [o for t in far["tiles"].values() for o in t]
     ids = [o["id"] for o in objs]
     # 1001 as its outline; 1002 through its parts (two mapped ones and the two pieces of the remainder);
     # 1004 as its outline again: the carved passage does not exist in the far LOD; 1005 as its two split pieces
-    assert sorted(ids) == [1001, 1002, 1002, 1003, 1004, 1005, 1005, 2001, 2002]
+    assert sorted(x for x in ids if x not in (1006, 1008)) == [1001, 1002, 1002, 1003, 1004, 1005, 1005, 1007, 2001, 2002]
+    assert {o["rs"] for o in objs if o["id"] == 1006} >= {"hipped"} and ids.count(1006) > 2      # a church by its parts
     f4 = next(o for o in objs if o["id"] == 1004)
     assert f4["h"] == 16.0 and "mh" not in f4 and f4["lv"] == 4 and "tn" not in f4
     assert sorted(zip(f4["p"][0][0::2], f4["p"][0][1::2])) == [(16000, 11000), (16000, 14000), (20000, 11000), (20000, 14000)]

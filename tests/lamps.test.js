@@ -500,9 +500,11 @@ describe.runIf(hasData)('lamps: real tiles', () => {
   });
 
   it('puts a two-armed mast on the median of a dual carriageway', () => {
-    // Liteyny prospekt by Nevsky (tile 7, -3): the data has a row of lamps between its two carriageways
-    const out = place('7_-3');
+    // Sinopskaya embankment (tile 16, -4): the data has a row of lamps between its two carriageways
+    const out = place('16_-4');
     expect(out.stats.median).toBeGreaterThanOrEqual(2);
+    // the trams run in the middle of Liteyny: no mast between their tracks
+    expect(place('7_-3').stats.median || 0).toBe(0);
     let two = 0;
     for (let o = 0; o < out.lamps.length; o += LAMP_STRIDE) if (out.lamps[o + 4] === TYPE.MAST2) two++;
     expect(two).toBeGreaterThanOrEqual(out.stats.median);

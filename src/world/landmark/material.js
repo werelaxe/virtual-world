@@ -20,13 +20,17 @@
  *   spot (no fall-off with height, up to 3.5x at weight 2); a soft cap on the luminance of the light
  *   (`FLOOD_CAP`) keeps a pale wall from burning white; sculpture is modelled by lamps standing round the
  *   model, its occlusion (`aCol.a`) keeps the folds dark; lanterns glow; window panes
- *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises.
+ *   whose `aux` holds a lit seed come on one after another as `uWindowLight` rises;
+ * - windows by day (glass.js, glazing.js): a pane that knows its place in its window mirrors the sky, the square or the
+ *   houses opposite, and shows a blind, a dim room or a shop behind the glass, at every level of detail.
  *
  * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
  * the screen-door fade between levels of detail and the floodlight colour of its model.
  */
-import { Color, MeshStandardMaterial, Vector2, Vector3 } from 'three';
+import { Color, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { extendMaterial, cloneExtended } from '../../core/shader.js';
+import { FACADE_DETAIL } from '../facade/material.js';
+import { GLASS_GLSL, GLASS_IBL, GLASS_UNIFORMS } from './glass.js';
 
 export const LANDMARK_EXT_ID = 'vw-landmark';
 
@@ -69,7 +73,7 @@ uniform vec2 uLmFloodY;
 uniform float uLmFloodAxes;
 uniform float uWetness;
 uniform float uSnow;
-centroid varying vec4 vLmCol;
+${GLASS_UNIFORMS}centroid varying vec4 vLmCol;
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
 varying vec3 vLmPos;
@@ -203,7 +207,7 @@ vec2 lmPeriod(float pat, float par) {
   if (pat < 10.5) return vec2(max(par, 2.0) * 0.01, 0.0);
   return vec2(1.0, 1.0);
 }
-
+${GLASS_GLSL}
 // The crystal of a stone a point lies in, f of them to the metre. The lattice stands askew and is warped: parallel to
 // the axes a flat face would cut it into squares, like the pixels of a picture.
 vec3 lmCrystal(vec3 p, float f) {
@@ -257,8 +261,16 @@ const COLOR_FRAGMENT = /* glsl */ `
     // plain stone with param 2: a boulder of coarse granite, its crystals read from across a square
     lmAlbedo *= 1.0 + 0.55 * (1.0 - smoothstep(0.02, 0.06, lmFp)) * (vwHash13(floor(vLmPos * 30.0)) - 0.5) + 0.5 * (1.0 - smoothstep(0.04, 0.13, lmFp)) * (vwNoise3(vLmPos * 11.0) - 0.5);
   }
+#ifndef USE_ALPHATEST
+  if (lmK == 9 && lmPat > 15.5) {
+    lmWindow(max(lmFw.x, lmFw.y));
+  } else if (lmK == 9 && lmPat < 0.5) {
+    // glass without a window: roof lights, curved glass
+    lmEnvK = mix(1.0, 2.2, lmDay());
+  } else
+#endif
   if (lmPat > 10.5) {
-    // far level: dark window openings (uv.x = bays, uv.y = storeys), lit at night
+    // far level: window openings (uv.x = bays, uv.y = storeys), lit at night
     float wsh = floor(vLmMat.z / 16.0) / 15.0, hsh = mod(vLmMat.z, 16.0) / 15.0;
     vec2 q = fract(vLmUv) - 0.5;
     vec2 cov = vec2(
@@ -267,11 +279,23 @@ const COLOR_FRAGMENT = /* glsl */ `
     float win = cov.x * cov.y;
     float lmFarW = smoothstep(0.35, 0.7, max(lmFw.x, lmFw.y));
     win = mix(win, wsh * hsh, lmFarW);
+#ifdef USE_ALPHATEST
     lmAlbedo = mix(lmAlbedo, vec3(0.012, 0.014, 0.018), win * 0.9);
-    lmRough = mix(lmRough, 0.2, win);
+    float lmFarN = 1.0;
+#else
+    // an opening without glass ("open" of the kit's facade) is the wall behind it, in shade
+    bool lmFarO = lmPat > 16.5;
+    lmAlbedo = lmFarO ? lmAlbedo * (1.0 - 0.6 * win) : mix(lmAlbedo, lmFarWindow(int(lmPat - 10.5), floor(vLmUv), lmFarW), win * 0.9);
+    float lmFarD = lmFarO ? 0.0 : lmDay();
+    float lmFarN = lmFarO ? 0.0 : 1.0 - lmFarD;
+    lmEnvK = mix(1.0, 1.8, win * lmFarD);
+    // from afar the panes mirror the sky over the opposite roofs or the roofs themselves
+    lmEmit += win * lmFarD * 0.05 * mix(uSkyHorizon, uSkyZenith, 0.35) * lmAo;
+#endif
+    lmRough = mix(lmRough, 0.2, lmPat > 16.5 ? 0.0 : win);
     float seed = vwHash12(floor(vLmUv) + floor(vLmPos.xz * 0.01) * 17.0);
     float lit = step(seed, uLmWin * 0.55);
-    lmEmit += vec3(1.0, 0.72, 0.42) * 0.36 * win * mix(lit, uLmWin * 0.55, lmFarW);
+    lmEmit += vec3(1.0, 0.72, 0.42) * 0.36 * lmFarN * win * mix(lit, uLmWin * 0.55, lmFarW);
   } else if (lmPat > 0.5) {
     vec2 per = lmPeriod(lmPat, vLmMat.z);
     vec2 ratio = vec2(per.x > 0.0 ? lmFw.x / per.x : 0.0, per.y > 0.0 ? lmFw.y / per.y : 0.0);
@@ -311,7 +335,8 @@ const COLOR_FRAGMENT = /* glsl */ `
   float aux = vLmMat.w;
   if (lmK == 9) {
     // window glass: aux 1..255 = a pane that is lit at night, in the order of its seed
-    if (aux > 0.5) {
+    // (a pane that knows its place has shown its lit room above: lmWindow)
+    if (aux > 0.5 && lmPat < 15.5) {
       float s = aux / 255.0;
       float lit = step(s, uLmWin);
       vec3 lamp = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.88, 0.7), fract(s * 7.31));
@@ -319,10 +344,16 @@ const COLOR_FRAGMENT = /* glsl */ `
       float room = 0.8 + 0.4 * vwNoise3(vec3(vLmPos.xz * 0.9, vLmPos.y * 1.3) + s * 40.0);
       lmEmit += lamp * lit * (0.2 + 0.24 * fract(s * 3.7)) * room;
     }
+    // the frame the shader draws has the floodlight weight of a built one
+    if (lmFrameF > 0.0) {
+      aux = 100.0;
+      lmAlbedo = lmFrameC;
+    }
   } else if (lmK == 11) {
     // lantern glass glows with the street lamps
     lmEmit += vec3(1.0, 0.82, 0.58) * 3.0 * uLmFlood * (aux / 127.5);
-  } else if (aux > 0.5 && uLmFlood > 0.0) {
+  }
+  if (lmK != 11 && (lmK != 9 || lmFrameF > 0.0) && aux > 0.5 && uLmFlood > 0.0) {
     float h = clamp((vLmPos.y - uLmFloodY.x) * uLmFloodY.y, 0.0, 1.0);
     // a weight above 1 is an aimed spot: it does not fade with height and grows faster than the weight, so
     // that 2 (a figure on top of a column) outshines the washed walls even in dark bronze
@@ -371,7 +402,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     // the soft cap (FLOOD_CAP): a pale wall in the floodlight glows, it does not burn white at close range
     float lmFlL = dot(lmFl, vec3(0.2126, 0.7152, 0.0722));
     float lmFlCap = mix(${FLOOD_CAP.wash.toFixed(3)}, ${FLOOD_CAP.spot.toFixed(3)}, spot);
-    lmEmit += lmFl * fold * inversesqrt(1.0 + lmFlL * lmFlL * (1.0 / (lmFlCap * lmFlCap)));
+    lmEmit += lmFl * fold * inversesqrt(1.0 + lmFlL * lmFlL * (1.0 / (lmFlCap * lmFlCap))) * (lmK == 9 ? lmFrameF : 1.0);
   }
 }`;
 
@@ -417,20 +448,24 @@ if (uLmFade.y != 0.0) {
   float lmH = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (uLmFade.y > 0.0 ? lmH >= uLmFade.x : lmH < uLmFade.x) discard;
 }`,
-      // inscriptions: a mip level thins the strokes below the alpha test; give the coverage back, or letters fall to bits
+      // inscriptions: the empty texels of the atlas are black, a mip level mixes them into the letters: take them out again,
+      // and give the thinned strokes a little of their weight back
       map_fragment: { after: /* glsl */ `
 #ifdef USE_ALPHATEST
 {
   vec2 lmTq = vMapUv * vec2(textureSize(map, 0));
   float lmTl = 0.5 * log2(max(1.0, max(dot(dFdx(lmTq), dFdx(lmTq)), dot(dFdy(lmTq), dFdy(lmTq)))));
-  diffuseColor.a *= 1.0 + 0.35 * lmTl;
+  sampledDiffuseColor.rgb = min(sampledDiffuseColor.rgb / max(sampledDiffuseColor.a, 0.004), vec3(1.0));
+  diffuseColor = vec4(diffuse * sampledDiffuseColor.rgb, min(sampledDiffuseColor.a * (1.0 + 0.15 * lmTl), 1.0));
 }
 #endif` },
       color_fragment: COLOR_FRAGMENT,
       roughnessmap_fragment: 'roughnessFactor = lmRough;',
       metalnessmap_fragment: 'metalnessFactor = lmMetal;',
       normal_fragment_maps: NORMAL_FRAGMENT,
-      emissivemap_fragment: 'totalEmissiveRadiance += lmEmit;',
+      lights_fragment_maps: { after: GLASS_IBL },
+      // the floodlight falls on what the atlas draws (the numerals and hands of a dial), not on the white quad under it
+      emissivemap_fragment: '#ifdef USE_MAP\n  totalEmissiveRadiance += lmEmit * sampledDiffuseColor.rgb;\n#else\n  totalEmissiveRadiance += lmEmit;\n#endif',
       aomap_fragment: 'reflectedLight.indirectDiffuse *= lmAo;\nreflectedLight.indirectSpecular *= mix(1.0, lmAo, 0.8);',
     },
   };
@@ -446,21 +481,36 @@ export class LandmarkMaterials {
   constructor(ctx) {
     this.ctx = ctx;
     const u = ctx.env.uniforms;
+    const own = (k, v) => u[k] || { value: v };
     /** Uniforms shared by every landmark material. */
     this.shared = {
       uLmFlood: { value: 0 },
       uLmWin: { value: 0 },
       uWetness: u.uWetness,
       uSnow: u.uSnow,
+      uNight: own('uNight', 0),
+      uWindowLight: u.uWindowLight || own('uNight', 0),
+      uSkyZenith: own('uSkyZenith', [0.25, 0.45, 0.8]),
+      uSkyHorizon: own('uSkyHorizon', [0.7, 0.8, 0.9]),
+      uAmbientGround: own('uAmbientGround', [0.3, 0.3, 0.28]),
+      uAmbientSky: own('uAmbientSky', [0.6, 0.7, 0.85]),
+      uAmbientIntensity: own('uAmbientIntensity', 1.5),
+      uLightDir: own('uLightDir', [0.4, 0.75, 0.53]),
+      uSunColor: own('uSunColor', [1, 0.95, 0.88]),
+      uSunIntensity: own('uSunIntensity', 3),
     };
     this.base = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     this.base.name = 'landmark';
     extendMaterial(this.base, extension(this.ownUniforms()));
-    this.textBase = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, alphaTest: 0.45 });
+    // blended, not cut: at an alpha test the thin strokes of a small inscription fall to bits from across the street
+    this.textBase = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, alphaTest: 0.02, transparent: true, depthWrite: false });
     this.textBase.name = 'landmark-text';
     extendMaterial(this.textBase, extension(this.ownUniforms()));
     /** Materials handed out and not yet released. */
     this.live = 0;
+    this.given = new Set();
+    /** How much is compiled of the rooms behind the glass: the setting `facade.detail` of the houses. */
+    this.detail = FACADE_DETAIL.full;
     /** Floodlights on, 0..1 (after the fallback). */
     this.flood = 0;
   }
@@ -473,6 +523,8 @@ export class LandmarkMaterials {
       uLmFloodCol: { value: new Vector3(1, 0.76, 0.48) },
       uLmFloodY: { value: new Vector2(0, 1 / 30) },
       uLmFloodAxes: { value: 0 },
+      uLmLook: { value: new Vector4(40, 40, 40, 40) },
+      uLmTrade: { value: -1 },
     };
   }
 
@@ -487,6 +539,7 @@ export class LandmarkMaterials {
    * @param {number} [o.height] its height in metres (the floodlight wash fades over it)
    * @param {boolean} [o.floodAxes] the uv of its plain marble and bronze is the offset (x, z) from the axis of the
    *   statue the vertex belongs to: each statue is lit from round itself, not from round the middle of the model
+   * @param {{look: number[], trade: number}} [o.glazing] what is opposite its windows (glazing.js `glazingOf`)
    * @returns {MeshStandardMaterial & {lm: Object}}
    */
   forMesh(o = {}) {
@@ -497,10 +550,15 @@ export class LandmarkMaterials {
     own.uLmFloodCol.value.set(c.r * k, c.g * k, c.b * k);
     own.uLmFloodY.value.set(o.y0 || 0, 1 / Math.max(3, o.height || 30));
     own.uLmFloodAxes.value = o.floodAxes ? 1 : 0;
+    if (o.glazing) {
+      own.uLmLook.value.fromArray(o.glazing.look);
+      own.uLmTrade.value = o.glazing.trade;
+    }
     extendMaterial(m, extension(own));
     if (o.map) m.map = o.map;
     m.lm = own;
     this.live++;
+    this.given.add(m);
     return /** @type {any} */ (m);
   }
 
@@ -517,6 +575,7 @@ export class LandmarkMaterials {
     if (!material) return;
     material.dispose();
     this.live--;
+    this.given.delete(material);
   }
 
   /**
@@ -524,7 +583,15 @@ export class LandmarkMaterials {
    * lamps; windows follow `env.windowLight` (the lighting system), or the night without it.
    */
   update() {
-    const env = this.ctx.env;
+    const env = this.ctx.env, settings = this.ctx.settings;
+    const detail = settings && settings.has && settings.has('facade.detail') ? FACADE_DETAIL[settings.get('facade.detail')] : undefined;
+    if (detail !== undefined && detail !== this.detail) {
+      this.detail = detail;
+      for (const m of [this.base, ...this.given]) {
+        m.defines.FAC_DETAIL = detail;
+        m.needsUpdate = true;
+      }
+    }
     const night = env.night || 0;
     const lamps = Number.isFinite(env.lampsOn) ? env.lampsOn : 0;
     this.flood = Math.max(lamps, smooth(0.75, 0.95, night));

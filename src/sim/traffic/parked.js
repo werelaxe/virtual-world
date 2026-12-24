@@ -146,12 +146,69 @@ function drivableDegree(g, node) {
   return n;
 }
 
-function freeAtEnd(g, e, node, de) {
+/** Half the width of the way in kept free beside a gateway or a yard drive, beyond the drive itself, metres. */
+const GATE_FREE = 1.6;
+
+const _d = { x: 0, z: 0 };
+/** Unit direction in which edge `o` leaves `node`. */
+function leaving(g, o, node) {
+  const v0 = g.edgeV0[o];
+  const v1 = g.edgeV0[o + 1] - 1;
+  const at = g.edgeA[o] === node;
+  // (some metres on: the first piece of a drive is often a stub to the middle of the street)
+  let v = at ? v0 : v1;
+  const x0 = g.vx[v];
+  const z0 = g.vz[v];
+  let l = 0;
+  do {
+    v += at ? 1 : -1;
+    l = Math.hypot(g.vx[v] - x0, g.vz[v] - z0);
+  } while (l < 4 && (at ? v < v1 : v > v0));
+  _d.x = l > 0 ? (g.vx[v] - x0) / l : 0;
+  _d.z = l > 0 ? (g.vz[v] - z0) / l : 0;
+  return _d;
+}
+
+/**
+ * Where only gateways and yard drives join a street that goes straight on, its rows go on too: the way in is kept free,
+ * and nothing at the kerb across the street. A street cut at every archway into pieces of 20-30 m would else have
+ * hardly any room for a car.
+ * @returns {number} metres kept free from the node along edge `e` at the kerb `side` (of a -> b); -1: a real corner
+ */
+function gateFree(g, e, node, side) {
+  if (g.className(e) === 'service') return -1;
+  let d = leaving(g, e, node);
+  const hx = d.x;
+  const hz = d.z;
+  // the kerb asked for, on the right (+1) or left of the way that leaves the node
+  const s = g.edgeA[e] === node ? side : -side;
+  let on = 0;
+  let free = 0;
+  for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
+    const de = g.adj[p];
+    const o = de >> 1;
+    if (o === e || !(g.deFlags[de] & DE.DRIVE || g.deFlags[de ^ 1] & DE.DRIVE)) continue;
+    d = leaving(g, o, node);
+    const along = d.x * hx + d.z * hz;
+    if (g.className(o) !== 'service') {
+      if (++on > 1 || along > -0.9) return -1;
+      continue;
+    }
+    const across = -d.x * hz + d.z * hx; // > 0: to the right
+    if (Math.abs(across) < 0.4) return -1;
+    if (across * s > 0) free = Math.max(free, (g.edgeWidth[o] / 2 + GATE_FREE) / Math.abs(across) + (along > 0 ? along * 2 : 0));
+  }
+  return on === 1 ? free : -1;
+}
+
+function freeAtEnd(g, e, node, de, side) {
   const f = g.nodeFlags[node];
   let free = 0;
   if (f & (NODE.CROSSING | NODE.SIGNAL | NODE.CROSSING_SIGNALS)) free = Math.max(free, CROSSING_FREE + 2);
   const deg = drivableDegree(g, node);
-  if (deg >= 3) free = Math.max(free, g.deTrim[de] + CORNER_FREE);
+  const gate = deg >= 3 ? gateFree(g, e, node, side) : -1;
+  if (gate >= 0) free = Math.max(free, gate, 0.3);
+  else if (deg >= 3) free = Math.max(free, g.deTrim[de] + CORNER_FREE);
   else if (deg === 1) free = Math.max(free, 3); // dead end: room to turn
   // foot ways joining the node: a crossing or a path to a door; leave it free
   if (g.degree(node) > deg) free = Math.max(free, 4);
@@ -430,14 +487,11 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   if (!rows.length) return 0;
   const tier = streetTier(g, e);
   const name = g.nameOf(e);
-  let occ = kerbOccupancy(tier, name) * (opts.density !== undefined ? opts.density : 1);
+  let occ = kerbOccupancy(tier, name, !!(g.edgePark && g.edgePark[e] & PARK.DECIDED)) * (opts.density !== undefined ? opts.density : 1);
   if (occ <= 0) return 0;
   const len = g.edgeLen[e];
   const a = g.edgeA[e];
   const b = g.edgeB[e];
-  const s0 = freeAtEnd(g, e, a, 2 * e + 1);
-  const s1 = len - freeAtEnd(g, e, b, 2 * e);
-  if (s1 - s0 < 4) return 0;
   // seed from the geometry and the name, so a re-bake that renumbers edges keeps the same cars
   const seedX = Math.round(g.nodeX[a] * 10);
   const seedZ = Math.round(g.nodeZ[a] * 10);
@@ -445,6 +499,9 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   let n = 0;
   let post = !!opts.posts && opts.posts.includes(e);
   for (const row of rows) {
+    const s0 = freeAtEnd(g, e, a, 2 * e + 1, row.side);
+    const s1 = len - freeAtEnd(g, e, b, 2 * e, row.side);
+    if (s1 - s0 < 4) continue;
     const r = makeRng('parked', seedX, seedZ, seedX2, row.side, g.edgeName[e]);
     const rowOcc = row.half ? occ * 0.45 : occ;
     // where the row begins: a little jitter so that rows on both kerbs do not line up
@@ -498,21 +555,35 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
     }
     // the car placed before on this row: on a bend the inner kerb is shorter than the centre line
     let prev = -1;
+    let miss = 0;
+    // the place just tried would not do: the same car a little further on, not another throw of the dice
+    let again = false;
+    // Empty places are dealt out along the row, not thrown for each: on a kerb nine tenths full every tenth place or so
+    // is free, and a row of four between two gateways never stands empty by bad luck.
+    let owed = r.next();
     while (s < s1 && at + n < out.length / REC && n < max) {
       const look = pickParkedVehicle(r, { dayOfYear: opts.dayOfYear, tier });
       const body = BODY[look.type];
       const L = body.L;
-      if (s + L > s1) break;
+      if (s + L > s1) {
+        // the last place of the row: a smaller car may fit it
+        if (++miss > 3 || s1 - s < 3.8) break;
+        continue;
+      }
       const gap = r.range(GAP[0], GAP[1]);
-      const fill = r.next() < rowOcc || row.lone;
+      const spare = r.range(0.6, 1.4);
+      if (!again) owed += (1 - rowOcc) * spare;
+      const fill = owed < 1 || again || row.lone;
       const seed = r.next();
       const hazard = r.next() < 1 / 40;
       if (row.lone && L < BODY[BODY_INDEX.police].L - 0.45) continue;
       if (!fill) {
         // an empty space, about one car long
+        owed -= 1;
         s += r.range(4.5, 6.5) + gap;
         continue;
       }
+      again = true;
       const sc = s + L / 2;
       // position on the row: sample the edge in the direction the car faces
       const de = row.forward ? 2 * e : 2 * e + 1;
@@ -543,7 +614,7 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       }
       // where the traffic passes with its tail in a turn, or cuts the inside of a bend: nobody leaves a car there
       if (swept(g, e, _s, sc, L, row.half ? body.W - 0.3 : body.W, yardShift)) {
-        s += 1.5;
+        s += 0.75;
         continue;
       }
       if (prev >= 0) {
@@ -555,6 +626,7 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
           continue;
         }
       }
+      again = false;
       // a rank: every other car there is a taxi waiting with its lamp lit and the driver inside (its own dice,
       // so that the row keeps its cars whether or not somebody asks for ranks)
       let lk = look;

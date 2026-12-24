@@ -28,6 +28,7 @@ from .paving import MARGIN, neighbours, strip_fill
 from .roads import RANK, SURFACES, Seg, load_network, resolve_surface
 from .store import Cache
 from .tiles import TileLayer
+from .trams import BED, tram_ground
 
 #: surfaces of the roadway in the order a tile claims them: special surfaces first, asphalt takes what is left
 ROAD_SURFACE_ORDER = ("sett", "paving_stones", "concrete", "gravel", "ground", "wood", "metal", "asphalt")
@@ -402,6 +403,8 @@ def street_islands(roadway: dict, net: list[Seg], feats: list, walls: list) -> l
         return []
     main = shapely.buffer(np.array([g for g, _ in lines], dtype=object), np.array([w for _, w in lines]) + 2.5, quad_segs=2)
     mt = shapely.STRtree(main)
+    beds = [LineString(s.pts).buffer(BED + 0.3, quad_segs=2) for s in net if s.fam == "tram" and not s.tunnel and s.length > 0.5]
+    bt = shapely.STRtree(beds)
     ft = shapely.STRtree([g for _, _, g in feats]) if feats else None
     wt = shapely.STRtree(walls) if walls else None
     out = []
@@ -410,6 +413,8 @@ def street_islands(roadway: dict, net: list[Seg], feats: list, walls: list) -> l
         if not near:
             continue
         edge = h.exterior
+        # (the flush bed of a tram that cuts an island in two closes its parts as a street does)
+        near += [beds[k] for k in bt.query(h, predicate="intersects")]
         if edge.intersection(shapely.union_all(np.array(near, dtype=object))).length < 0.8 * edge.length:
             continue
         if wt is not None and sum(h.intersection(walls[k]).area for k in wt.query(h, predicate="intersects")) > 0.2 * h.area:
@@ -603,6 +608,13 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     shapely.prepare(water_union)
 
     roadway, water_cut = build_roadway(net, cuts, areas, water_union, log)
+    feats = collect_areas(net, cuts, areas, piers, window)
+    beds, strips, n = tram_ground(roadway, net, feats, ISLAND_MAX)
+    if beds:
+        roadway["asphalt"] = clean(shapely.union_all([roadway["asphalt"], *beds]), MIN_AREA)
+    feats.extend(strips)
+    log(f"  trams: {n['filled']} gaps between carriageways filled with roadway, {n['beds']} islands crossed by a flush bed "
+        f"({n['m2']:.0f} m2), {n['own']} strips of the tram's own")
     if not water_cut.is_empty:
         water_final = []
         for w in water:
@@ -615,7 +627,6 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     cache.save("water_final", water_final)
     log(f"  roadway + water ready ({time.time() - t0:.1f}s)")
 
-    feats = collect_areas(net, cuts, areas, piers, window)
     walls = [b["g"] for b in cache.load("buildings") if b["tags"].get("building") not in ("roof", "carport", "canopy")
              and (b["tags"].get("layer") or "0")[:1] != "-"]
     islands = street_islands(roadway, net, feats, walls)

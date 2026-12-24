@@ -39,9 +39,10 @@ const MASK_PX = 512;
  * @param {number} blades
  * @param {number} spread metres
  * @param {number} seed
+ * @param {number} [wide] share of the full width of a blade (2.4-5.2 cm at 1: a few strands in one)
  * @returns {{position: Float32Array, normal: Float32Array, blade: Float32Array, index: Uint16Array, triangles: number}}
  */
-export function tuftGeometry(blades, spread, seed) {
+export function tuftGeometry(blades, spread, seed, wide = 1) {
   const r = new Rng(seed);
   const pos = [];
   const nrm = [];
@@ -53,7 +54,7 @@ export function tuftGeometry(blades, spread, seed) {
     const cx = Math.cos(a) * d;
     const cz = Math.sin(a) * d;
     const face = r.next() * Math.PI;
-    const w = 0.012 + r.next() * 0.014;
+    const w = (0.012 + r.next() * 0.014) * wide;
     const lean = 0.15 + r.next() * 0.35;
     const la = a + (r.next() - 0.5) * 1.2;
     const lx = Math.cos(la) * lean;
@@ -144,8 +145,8 @@ void grassPlace(inout vec3 p, inout vec3 n) {
     p = vec3(wp.x, -100.0, wp.y);
     return;
   }
-  // length: mown 6-12 cm, rough up to 30, wild up to 45; in beds stems of flowers
-  float len = mix(0.08, 0.3, smoothstep(0.1, 0.65, m.g)) + 0.16 * smoothstep(0.7, 1.0, m.g);
+  // length: mown 5-9 cm (street.md §11.5), rough up to 20, wild up to 40; in beds stems of flowers
+  float len = mix(0.065, 0.17, smoothstep(0.1, 0.65, m.g)) + 0.2 * smoothstep(0.7, 1.0, m.g);
   len *= 0.7 + 0.6 * fract(iGrass.z * 13.7);
   if (bed > 0.5) len = 0.18 + 0.14 * fract(iGrass.z * 7.1);
   len *= mix(1.0, 0.45, uGrassSeason.z);
@@ -247,7 +248,7 @@ export class Grass {
             float h = vGrass.w;
             vec3 base = uGrassColor * (0.8 + 0.4 * fract(h * 31.7));
             // rough grass is paler and yellower at the tips, mown grass darker and even
-            vec3 tip = mix(base * 1.12, uGrassDry, 0.25 + 0.35 * vGrass.y);
+            vec3 tip = mix(base * 1.08, uGrassDry, 0.08 + 0.4 * vGrass.y);
             vec3 col = mix(base * 0.55, tip, smoothstep(0.0, 1.0, t));
             if (vGrass.z > 0.5) {
               // a bed: leafy stems, heads of flowers in season, in drifts of one colour
@@ -280,11 +281,11 @@ export class Grass {
     const dens = Math.max(0.2, this.density);
     const inner = Math.min(R, 7);
     const specs = [
-      { size: 2 * inner + 1, step: 0.26 / Math.sqrt(dens), radius: inner, fade: inner * 0.55, blades: 7, spread: 0.1, seed: 11 },
-      { size: 2 * R + 2, step: 0.6 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 4, spread: 0.2, seed: 12 },
+      { size: 2 * inner + 1, step: 0.24 / Math.sqrt(dens), radius: inner, fade: inner * 0.55, blades: 8, spread: 0.15, seed: 11, wide: 0.5 },
+      { size: 2 * R + 2, step: 0.6 / Math.sqrt(dens), radius: R, fade: R * 0.6, blades: 4, spread: 0.2, seed: 12, wide: 0.9 },
     ];
     for (const s of specs) {
-      const t = tuftGeometry(s.blades, s.spread, s.seed);
+      const t = tuftGeometry(s.blades, s.spread, s.seed, s.wide);
       const g = new InstancedBufferGeometry();
       g.setAttribute('position', new BufferAttribute(t.position, 3));
       g.setAttribute('normal', new BufferAttribute(t.normal, 3));

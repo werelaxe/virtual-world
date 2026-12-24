@@ -6,6 +6,8 @@
  * Plan coordinates as in the data: tile metres, x east, y north from the tile's south-west corner.
  */
 
+import { tileWells, wellIslands } from '../roads/wells.js';
+
 export const GROUND = Object.freeze({ LAND: 0, ROAD: 1, WATER: 2, BUILDING: 3, OUT: 255 });
 
 /** Area classes (`areaAt`). */
@@ -102,6 +104,8 @@ export class TileMask {
     const N = this.N;
     this.ground = new Uint8Array(N * N);
     this.area = new Uint8Array(N * N);
+    const wells = tileWells(tile, T);
+    if (wells.length) wellIslands(tile, wells);
     for (const r of tile.roads || []) if (r && r.p) fillRings(this.ground, N, cell, r.p, GROUND.ROAD);
     for (const w of tile.water || []) if (w && w.p) fillRings(this.ground, N, cell, w.p, GROUND.WATER);
     for (const a of tile.areas || []) {
@@ -113,6 +117,8 @@ export class TileMask {
       if (b.mh > 2.4) continue; // a volume in the air: the ground under it is free
       fillRings(this.ground, N, cell, b.p, GROUND.BUILDING);
     }
+    // nothing stands in the stair well of an underpass
+    for (const w of wells) fillRings(this.ground, N, cell, [w.ring], GROUND.BUILDING);
   }
 
   _idx(x, y) {

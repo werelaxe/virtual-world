@@ -29,28 +29,32 @@ export const FACES = LIST.map(([a]) => ({ sex: HEADS.people[a].sex, age: HEADS.p
 /** The faces of a sex, an age (`y m o c`) and a look (`e c a`, any when left out). */
 export const facesOf = (sex, age, kin) => FACES.map((f, i) => (f.sex === sex && f.age === age && (!kin || f.kin === kin) ? i : -1)).filter((i) => i >= 0);
 
-/** Hair styles, in the order of the rows; `cap` thickness in millimetres at the front, the top, the sides, the back; the rest is read below. */
+/**
+ * Hair styles, in the order of the rows. `cap` thickness in millimetres at the front, the top, the sides, the back; `full` 0..1 how much of it is left at
+ * the hairline (0 cut short there, 1 it hangs over); `rec` how far the hairline has gone back; `bangs` the height of a fringe over the eyes; `bald` a crown
+ * without hair; `part` a parting, in the middle or at the side; `curtain` what hangs below the crown: its end, half-widths, how far it turns in.
+ */
 const STYLES = [
-  { id: 'crew', cap: [5, 7, 3.2, 4], edge: 0 },
-  { id: 'side', cap: [15, 15, 6, 7], edge: 0, part: 1, up: 1 },
-  { id: 'tousled', cap: [20, 21, 13, 13], edge: 0, wave: 0.3 },
-  { id: 'fringe', cap: [12, 15, 9, 9], edge: 0, bangs: 34 },
-  { id: 'receding', cap: [5, 7, 7, 8], edge: 0, recede: 14 },
-  { id: 'rim', cap: [-4, -4, 6, 8], edge: 0, recede: 60 },
-  { id: 'curly', cap: [20, 24, 15, 17], edge: 0, wave: 0.42 },
-  { id: 'pixie', cap: [13, 17, 9, 12], edge: 3, bangs: 26, part: 1, wave: 0.16 },
-  { id: 'perm', cap: [21, 25, 22, 21], edge: 6, wave: 0.34 },
-  { id: 'bob', cap: [12, 14, 13, 14], edge: 5, bangs: 44, curtain: { end: -92, side: 86, back: 88, in: 10 } },
-  { id: 'bobpart', cap: [8, 13, 14, 14], edge: 4, part: 1, curtain: { end: -112, side: 87, back: 86, in: 4 } },
-  { id: 'long', cap: [6, 10, 11, 12], edge: 4, part: 0, curtain: { end: -262, side: 83, back: 88, front: 1 } },
-  { id: 'wavy', cap: [10, 15, 15, 15], edge: 4, part: 1, wave: 0.14, curtain: { end: -236, side: 90, back: 95, front: 1, wave: 7 } },
-  { id: 'longbangs', cap: [11, 12, 11, 13], edge: 5, bangs: 42, curtain: { end: -276, side: 83, back: 89 } },
-  { id: 'pony', cap: [6, 7.5, 5, 6], edge: 0, tail: [[62, -92, 15], [66, -120, 22], [30, -146, 26], [-40, -150, 25], [-110, -140, 19], [-170, -132, 6]] },
-  { id: 'lowpony', cap: [8, 10, 9, 8], edge: 2, bangs: 24, part: 1, tail: [[-22, -88, 14], [-34, -106, 19], [-80, -118, 22], [-140, -122, 20], [-196, -124, 15], [-236, -124, 5]] },
-  { id: 'bun', cap: [6, 7, 5, 6], edge: 0, tail: [[82, -66, 12], [96, -72, 27], [106, -84, 35], [104, -100, 35], [92, -112, 26], [84, -118, 6]] },
-  { id: 'lowbun', cap: [8, 9, 8, 7], edge: 1, part: 0, tail: [[-2, -86, 12], [-8, -94, 26], [-16, -104, 33], [-26, -112, 33], [-36, -114, 24], [-42, -112, 6]] },
-  { id: 'curls', cap: [27, 32, 32, 31], edge: 9, wave: 0.36, part: 1, curtain: { end: -150, side: 104, back: 112, wave: 12, in: 6 } },
-  { id: 'fade', cap: [13, 13, 2.2, 2.4], edge: 0, up: 1 },
+  { id: 'crew', cap: [6, 8, 3.4, 4.5], rec: 2 },
+  { id: 'side', cap: [15, 16, 6.5, 7.5], rec: 2, part: 1, up: 1, full: 0.15 },
+  { id: 'tousled', cap: [19, 21, 11, 12], wave: 0.3, full: 0.4 },
+  { id: 'fringe', cap: [10, 15, 8, 9], bangs: 42, sweep: 8, rag: 4, full: 0.2 },
+  { id: 'receding', cap: [6, 8, 7, 8], rec: 13 },
+  { id: 'rim', cap: [-5, -5, 7, 8], bald: 1 },
+  { id: 'curly', cap: [20, 24, 14, 16], wave: 0.36, full: 0.5 },
+  { id: 'pixie', cap: [12, 17, 9, 12], rec: -2, bangs: 44, sweep: -13, rag: 3.5, part: 1, wave: 0.14, full: 0.45 },
+  { id: 'perm', cap: [21, 25, 21, 21], rec: -3, wave: 0.28, full: 0.85 },
+  { id: 'bob', cap: [11, 15, 14, 15], rec: -4, bangs: 27, curtain: { end: -88, side: 87, back: 96, in: 10, slant: 6 } },
+  { id: 'bobpart', cap: [9, 14, 14, 15], rec: -3, part: 1, curtain: { end: -96, side: 87, back: 95, in: 5, slant: 20 } },
+  { id: 'long', cap: [7, 11, 12, 13], rec: -3, part: 0, curtain: { end: -262, side: 84, back: 95, front: 1, hem: 5 } },
+  { id: 'wavy', cap: [11, 16, 15, 16], rec: -3, part: 1, wave: 0.1, curtain: { end: -236, side: 90, back: 101, front: 1, wave: 5, hem: 6 } },
+  { id: 'longbangs', cap: [10, 13, 12, 14], rec: -3, bangs: 29, curtain: { end: -276, side: 84, back: 96, hem: 4 } },
+  { id: 'pony', cap: [6, 8, 5, 6], rec: -2, tail: [[62, -92, 15], [66, -120, 22], [30, -146, 26], [-40, -150, 25], [-110, -140, 19], [-170, -132, 6]] },
+  { id: 'lowpony', cap: [9, 11, 9, 8], rec: -2, bangs: 47, sweep: 12, rag: 2, part: 1, full: 0.2, tail: [[-22, -88, 14], [-34, -106, 19], [-80, -118, 22], [-140, -122, 20], [-196, -124, 15], [-236, -124, 5]] },
+  { id: 'bun', cap: [6, 8, 5, 6], rec: -2, tail: [[82, -66, 12], [96, -72, 27], [106, -84, 35], [104, -100, 35], [92, -112, 26], [84, -118, 6]] },
+  { id: 'lowbun', cap: [9, 10, 9, 8], rec: -3, part: 0, full: 0.15, tail: [[-2, -86, 12], [-8, -94, 26], [-16, -104, 33], [-26, -112, 33], [-36, -114, 24], [-42, -112, 6]] },
+  { id: 'curls', cap: [24, 29, 29, 29], rec: -2, wave: 0.24, part: 1, full: 0.6, curtain: { end: -146, side: 101, back: 112, wave: 8, in: 8, hem: 5 } },
+  { id: 'fade', cap: [13, 13, 2.6, 2.8], up: 1, full: 0.1 },
 ];
 /** Names of the styles in the order of the rows. */
 export const HAIR = STYLES.map((s) => s.id);
@@ -70,15 +74,23 @@ export const HAIR_OF = {
 };
 
 /** Corners of the hair: the cap (closed round), the curtain (open), the tail (closed round). */
-export const CAP = { cols: 24, rows: 8 };
+export const CAP = { cols: 24, rows: 9 };
 export const CURTAIN = { cols: 19, rows: 7 };
 export const TAIL = { cols: 8, rows: 8 };
+/** The cap's columns by the angle round the whorl from the face: close where the hairline turns (temple, sideburn, ear). */
+const COLS = [0, 18, 35, 48, 58, 68, 75, 83, 100, 114, 130, 153, 180];
+const colDeg = (j) => (j <= 12 ? COLS[j] : 360 - COLS[24 - j]);
+/** The curtain grows out of the cap: its columns 1..17 are the cap's columns 4..20, its first row lies on the cap's row `SEAM`; columns 0 and 18 turn in. */
+const SEAM = 4;
+const HANG = 4;
 const TAIL0 = CAP.cols * CAP.rows + CURTAIN.cols * CURTAIN.rows;
 export const HAIR_CORNERS = TAIL0 + TAIL.cols * TAIL.rows;
 export const TABLE_W = 512;
 export const TABLE_H = HAIR_ROW + STYLES.length * 2;
 /** Column of the head's own sizes: how much wider, higher and deeper than the master's. */
 export const SIZE_COL = HEADS.corners;
+/** Column of a style's hairline, painted on the skin (paint.js): how far it has gone back (mm; 100 and more: a bald crown), 1 when hair lies over the ears. */
+export const LINE_COL = HEADS.corners + 1;
 
 const bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; };
 const i16 = (s) => new Int16Array(bytes(s).buffer);
@@ -146,20 +158,34 @@ function skull() {
   };
 }
 
-/** Polar angle of the hairline from the whorl, by the angle round the head from the face (degrees). */
-const LINE = [[0, 75], [16, 74], [32, 70], [45, 67], [56, 74], [67, 97], [76, 101], [84, 88], [98, 87], [108, 98], [122, 112], [145, 119], [180, 121]];
-function lineAt(deg) {
-  const a = Math.abs(deg);
-  let k = 0;
-  while (k < LINE.length - 2 && LINE[k + 1][0] < a) k++;
-  const [x0, y0] = LINE[k], [x1, y1] = LINE[k + 1];
-  return y0 + ((y1 - y0) * (a - x0)) / (x1 - x0);
+/**
+ * The hairline: the height (mm over the eyes) at which hair begins, by how far to the side (`ax`) and forward (`z`) one is: the forehead, back at the
+ * temple, down before the ear, round it, down behind it and across the nape. paint.js draws the same line on the skin, so the hair starts in the skin and
+ * the edge of the cap, which is coarser, is lost in it.
+ * @param {number} ax @param {number} z @param {number} rec how far it has gone back over the forehead (below 0: a woman's or a child's, without sideburns)
+ * @param {number} [burn] where the sideburn ends
+ */
+export function hairline(ax, z, rec, burn = rec < 0 ? 5 : -14) {
+  const to = (a, b, t) => a + (b - a) * t;
+  let y = 65 + rec * (0.45 + 0.55 * ramp(12, 42, ax));
+  y = to(y, 27, ramp(66, 40, z));
+  y = to(y, burn, ramp(37, 21, z));
+  y = to(y, 31, ramp(9, 3, z));
+  y = to(y, 6, ramp(-17, -30, z)); // (close round the back of the ear)
+  y = to(y, -40, ramp(-27, -37, z));
+  return to(y, -63, ramp(-42, -54, z) * ramp(62, 38, ax));
 }
 /** Soft clumps: a smooth, repeatable unevenness round and down the hair. */
 const clump = (a, b, k) => Math.sin(a * 5 + k) * 0.35 + Math.sin(a * 9 - b * 7 + k * 2.3) * 0.4 + Math.sin(a * 3 + b * 11 + k * 1.7) * 0.25;
 
 const CENTRE = [0, 20, -12];
 const TILT = 0.36; // the whorl lies behind the top of the head
+/** How far down to the hairline the rows of the cap lie, and how much of the thickness they have: cut short at the edge, or hanging over it. */
+const DOWN = [0, 0.16, 0.36, 0.58, 0.78, 0.9, 0.97, 1.01, 1.06];
+const SHORT = [1, 1, 1, 1, 0.94, 0.66, 0.3, -0.03, -0.5];
+const FULL = [1, 1, 1, 1, 1, 0.97, 0.86, 0.45, -0.4];
+/** The same for a head whose hair hangs: down to the seam with the curtain, then in under it. */
+const DOWN_HANG = [0, 0.18, 0.42, 0.71, 1];
 
 /** Places of one style's corners, millimetres; `hat` presses it flat. */
 function hairOf(st, k, hat, reach) {
@@ -167,60 +193,76 @@ function hairOf(st, k, hat, reach) {
   const put = (i, p) => out.set(p, i * 3);
   const ct = Math.cos(TILT), sn = Math.sin(TILT);
   const [tf, tt, ts, tb] = hat ? st.cap.map((v) => Math.min(v, 4)) : st.cap;
-  const wave = hat ? 0 : st.wave || 0;
-  const { cols, rows } = CAP;
+  const wave = hat ? 0 : st.wave || 0, full = hat ? 0 : st.full || 0, rec = st.rec || 0, cu = st.curtain;
+  const { cols, rows } = CAP, seam = [];
   for (let j = 0; j < cols; j++) {
-    const ph = (j / cols) * TAU, deg = (ph * 180) / Math.PI > 180 ? (ph * 180) / Math.PI - 360 : (ph * 180) / Math.PI;
-    const ad = Math.abs(deg), fr = ramp(75, 20, ad), bk = ramp(100, 150, ad), sd = Math.max(0, 1 - fr - bk);
-    let edge = lineAt(deg) + (st.edge || 0) * ramp(40, 90, ad);
-    if (st.recede) edge -= st.recede * ramp(80, 30, ad) * (0.65 + 0.35 * ramp(0, 40, ad));
-    const bangs = !hat && st.bangs ? st.bangs * ramp(58, 34, ad) : 0;
+    const deg = colDeg(j), ph = (deg * Math.PI) / 180, ad = Math.min(deg, 360 - deg);
+    const fr = ramp(75, 20, ad), bk = ramp(100, 150, ad), sd = Math.max(0, 1 - fr - bk);
+    const dir = (th) => { const a = Math.sin(th) * Math.sin(ph), b = Math.cos(th), c = Math.sin(th) * Math.cos(ph); return [a, b * ct + c * sn, c * ct - b * sn]; };
+    const at = (d, t) => { const R = reach(CENTRE, d) + t; return [CENTRE[0] + d[0] * R, CENTRE[1] + d[1] * R, CENTRE[2] + d[2] * R]; };
+    // walk down the skull from the whorl to the hairline, or to where the hair leaves the head and hangs
+    const hangs = !!cu && ad > 57;
+    let end = 0.5;
+    for (; end < 2.6; end += 0.0125) { const p = at(dir(end), 0); if (p[1] < (hangs ? 40 : hairline(Math.abs(p[0]), p[2], rec, 25) + 6 * (1 - full) + 15 * ramp(-44, -58, p[2]))) break; }
+    const fringe = !hat && st.bangs ? (cu ? 1 : ramp(56, 40, ad)) : 0;
+    let y4 = 0;
     for (let r = 0; r < rows; r++) {
-      const s = [0, 0.3, 0.54, 0.73, 0.87, 0.96, 1, 1.02][r], th = ((edge * Math.min(s, 1.02)) * Math.PI) / 180;
-      const d0 = [Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * Math.cos(ph)];
-      const d = [d0[0], d0[1] * ct + d0[2] * sn, d0[2] * ct - d0[1] * sn];
+      const under = hangs && r > SEAM, s = hangs ? DOWN_HANG[Math.min(r, SEAM)] : DOWN[r], th = end * s + (under ? 0.09 * (r - SEAM) : 0), d = dir(th);
       const top = ramp(0.75, 0.2, s);
       let t = tt * top + (1 - top) * (tf * fr + ts * sd + tb * bk);
-      t *= 1 + wave * clump(ph, s * 3, k) * ramp(0.05, 0.4, s);
+      t *= 1 + wave * clump(ph, s * 3, k) * ramp(0.05, 0.4, s) * (hangs ? 1 - 0.7 * ramp(0.5, 1, s) : 1);
       if (!hat && st.part !== undefined) { // the parting: a shallow furrow from the forehead to the whorl, the hair lifted beside it
         const px = st.part ? 24 : 0, x = d[0] * 95 - px * (k % 2 ? 1 : -1);
         if (d[2] > -0.35) t += 2.5 * Math.exp(-(((Math.abs(x) - 13) / 9) ** 2)) * ramp(0.05, 0.3, s) - (t - 1.5) * 0.85 * Math.exp(-((x / 4.5) ** 2)) * ramp(-0.35, 0.1, d[2]);
       }
       if (!hat && st.up) t += 5 * fr * ramp(0.35, 0.8, s) * ramp(1.01, 0.85, s);
-      // the edge melts into the skin; a fringe hangs free of it
-      const free = bangs > 0 ? ramp(58, 40, ad) : 0;
-      const melt = Math.max(ramp(1.0, 0.8, s), st.curtain ? ramp(58, 72, ad) : 0);
-      const R = reach(CENTRE, d);
-      if (r === rows - 1) t = st.curtain && ad > 66 ? t - 6 : -5 * (1 - free) - 2 * free;
-      else t = t * (melt + (1 - melt) * (0.32 + 0.45 * free));
-      const p = [CENTRE[0] + d[0] * (R + t), CENTRE[1] + d[1] * (R + t), CENTRE[2] + d[2] * (R + t)];
-      if (bangs > 0 && s > 0.8) { const q = ramp(0.8, 1, s) * free; p[1] -= bangs * q * (r === rows - 1 ? 0.97 : 1) + 1.4 * clump(ph * 3, 0, k) * q; p[2] += (r === rows - 1 ? -3 : 2) * q; }
+      if (st.bald) { const y = at(d, 0)[1]; t = tf + (ts * sd + tb * (1 - sd) - tf) * ramp(47, 18, y); }
+      const f = Math.min(1, full + 0.35 * (st.up ? fr : 0)), keep = under ? [0.55, 0.1, -0.3, -0.4][r - SEAM - 1] : hangs ? 1 : SHORT[r] + (FULL[r] - SHORT[r]) * f;
+      t = keep >= 0 ? t * keep : keep * 10;
+      if (hat) { const y = at(d, 0)[1]; t = Math.min(t, y > 52 ? -5 : y > 22 && ad > 100 ? 0.5 : t); } // (under the hat: nothing to push through it, the scalp is painted anyway)
+      const p = at(d, t);
+      if (under && ad < 60) { // (the temple: the forehead's hair runs on to the front edge of what hangs, without a gap)
+        const q = [0.3, 0.7, 1, 1][r - SEAM - 1], e = seam[j], tuck = [0.985, 0.965, 0.945, 0.92][r - SEAM - 1];
+        put(r * cols + j, [e[0] * tuck, e[1] + ((st.bangs || 34) - e[1]) * q, e[2] - q]);
+        continue;
+      }
+      if (r === SEAM) y4 = p[1];
+      if (fringe > 0 && r > SEAM && !hangs) {
+        // a fringe hangs over the forehead, free of it, to one height; its last row turns in to the skin
+        const q = [0.36, 0.72, 1, 0.9][r - SEAM - 1], lip = r === rows - 1, y = y4 + (st.bangs + (st.rag || 0) * [0.8, -1, 0.2, -0.5, 1, -0.7, 0.5, -0.2][(j + k) % 8] + 1.5 * Math.sin(ph * 3 + k) + (st.sweep || 0) * Math.sin(ph) - y4) * q, a = Math.atan2(p[0], p[2] + 12), h = [Math.sin(a), 0, Math.cos(a)];
+        const R = reach([0, Math.min(y, 95), -12], h) + (lip ? (st.rag ? 1 : -1) : (st.rag ? 5.5 : 3.5) + 5 * (1 - q)), w = fringe;
+        p[0] += (h[0] * R - p[0]) * w; p[1] += (y - p[1]) * w; p[2] += (-12 + h[2] * R - p[2]) * w;
+      }
       put(r * cols + j, p);
+      if (hangs && r === SEAM) seam[j] = p;
     }
   }
-  const c0 = cols * rows, cu = st.curtain;
-  for (let j = 0; j < CURTAIN.cols; j++) {
-    const u = j / (CURTAIN.cols - 1), a0 = cu && !cu.front ? 66 : 58, roll = j === 0 || j === CURTAIN.cols - 1;
-    const deg = 360 * u + (1 - 2 * u) * a0, ph = (deg * Math.PI) / 180, ad = Math.min(deg, 360 - deg);
+  const c0 = cols * rows, last = CURTAIN.rows - 1;
+  for (let i = 0; i < CURTAIN.cols; i++) {
+    const roll = i === 0 ? 1 : i === CURTAIN.cols - 1 ? -1 : 0, j = HANG + Math.min(CURTAIN.cols - 2, Math.max(1, i)) - 1;
+    const deg = colDeg(j), ph = (deg * Math.PI) / 180, ad = Math.min(deg, 360 - deg);
     for (let r = 0; r < CURTAIN.rows; r++) {
-      const q = r / (CURTAIN.rows - 1);
-      if (!cu) { put(c0 + r * CURTAIN.cols + j, [0, 20, -12]); continue; }
-      const wv = (cu.wave || 0) * (hat ? 0.6 : 1), end = cu.end + 9 * clump(ph * 2, 1, k) - (cu.front ? 0 : 0);
-      const y = 62 + (end - 62) * q, last = r === CURTAIN.rows - 1;
+      const n = c0 + r * CURTAIN.cols + i;
+      if (!cu) { put(n, CENTRE); continue; }
+      const p0 = seam[j], sg = Math.sign(p0[0]) || 1, side = Math.min(1, Math.abs(Math.sin(ph)) * 3), q = Math.min(1, r / (last - 1)), lip = r === last;
+      const end = cu.end + (cu.hem || 1.5) * Math.sin(ph * 2 + k * 1.3) - (cu.front ? 14 * ramp(120, 180, ad) : 0) - (cu.slant || 0) * ramp(150, 62, ad), y = p0[1] + (end - p0[1]) * q;
       // the way the hair hangs: over the ears, in to the neck, out over the shoulders
-      const under = ramp(34, 62, y), ear = ramp(50, 15, y) * ramp(-75, -25, y), neck = ramp(-60, -130, y) * ramp(-215, -165, y), low = ramp(-165, -235, y);
-      let rs = cu.side + 1 + 7 * ear - 24 * under - 9 * neck + 10 * low + wv * clump(ph, y / 26, k), rb = cu.back + 8 + 3 * ear - 22 * under - 12 * neck + 24 * low + wv * clump(ph, y / 26, k + 3);
-      if (hat) { const h = ramp(-20, 40, y); rs -= h * 9; rb -= h * 8; }
-      // under the cap's edge it starts at the cap's own thickness, so the two are one mass
-      const bond = ramp(-45, 15, y);
-      if (bond > 0) { const R = reach([0, Math.min(y, 50), -12], [Math.sin(ph), 0, Math.cos(ph)]), sd = Math.abs(Math.sin(ph)), t = (hat ? 4 : st.cap[2] * sd + st.cap[3] * (1 - sd)) + 1.5 - 9 * under; rs += (Math.max(R + t, 76 + 5 * ear) - rs) * bond; rb += (R + t - rb) * bond; }
-      if (cu.in && q > 0.6) { const w = ((q - 0.6) / 0.4) ** 2; rs -= cu.in * w; rb -= cu.in * w; }
-      const inner = last ? 0.72 : roll ? 0.84 : 1;
-      const cz = -14 + 6 * ramp(-60, -200, y);
-      let z = cz + Math.cos(ph) * (Math.cos(ph) > 0 ? rs * 0.98 : rb) * inner, x = Math.sin(ph) * rs * inner;
-      // beside the cheek the front edge falls straight, not round the face
-      if (ad < 90) { const w = ramp(90, 58, ad); x = x * (1 - w) + Math.sign(x) * (72 + 7 * ear - 16 * under + (cu.front ? 10 * low - 4 * neck : 0) - (roll ? 9 : 0)) * w; z += (cu.front ? 12 : 4) * w * ramp(-40, -160, y); }
-      put(c0 + r * CURTAIN.cols + j, [x, last ? y + 4 : y, z]);
+      const neck = ramp(-50, -120, y) * ramp(-215, -165, y), low = ramp(-165, -235, y), wv = (cu.wave || 0) * (hat ? 0.6 : 1) * ramp(0, 0.35, q) * clump(ph, y / 26, k);
+      const flat = (v, w) => (hat ? w + (v - w) * 0.4 : v); // (a hat presses the curls flat)
+      let rs = flat(cu.side, 84) - 7 * neck + 10 * low + wv, rb = flat(cu.back, 95) - 10 * neck + 22 * low + wv;
+      if (hat) { rs -= 5 * ramp(-10, 30, y); rb -= 9 * ramp(-25, 25, y); }
+      if (cu.in && q > 0.5) { const w = ((q - 0.5) / 0.5) ** 2; rs -= cu.in * w; rb -= cu.in * w; }
+      const cz = -14 + 6 * ramp(-60, -200, y), a = Math.atan2(p0[0], p0[2] - cz), c = Math.cos(a), f = ramp(92, 58, ad);
+      let x = Math.sin(a) * rs, z = cz + c * (c > 0 ? rs * 0.98 : rb);
+      // beside the cheek the front edge falls along the jaw, not round the face, and is rolled in to it
+      x += (sg * (75 - 5 * ramp(-20, -75, y) * (1 - low) + (cu.front ? 10 * low - 11 * neck : cu.in ? -0.4 * cu.in * q * q : 0) + wv) - x) * f; z += (p0[2] - 3 + (cu.front ? 12 : 3) * ramp(-40, -160, y) - z) * f;
+      // it leaves the cap where the cap ends, in the same direction
+      const w = ramp(0, 0.45, q);
+      x = p0[0] + (x - p0[0]) * w; z = p0[2] + (z - p0[2]) * w;
+      if (lip) { x *= 0.84; z = cz + (z - cz) * 0.84; }
+      if (roll) { x -= sg * (9 + 7 * ramp(20, -60, y)); z -= 4; }
+      void side;
+      put(n, [x, lip ? y + 5 : y, z]);
     }
   }
   let tail = st.tail;
@@ -243,28 +285,34 @@ function hairOf(st, k, hat, reach) {
 /** The triangles of the hair over its corners at a level (0 close, 1 middle: every other corner). */
 export function hairIndex(lod) {
   const idx = [];
-  const grid = (base, cols, rows, closed, sc, sr) => {
-    const rs = [];
-    for (let r = 0; r < rows; r += sr) rs.push(r);
-    if (rs[rs.length - 1] !== rows - 1) rs.push(rows - 1);
-    for (let q = 0; q < rs.length - 1; q++) for (let j = 0; j < (closed ? cols : cols - 1); j += sc) {
-      const j1 = closed ? (j + sc) % cols : Math.min(cols - 1, j + sc), a = base + rs[q] * cols + j, b = base + rs[q] * cols + j1, c = base + rs[q + 1] * cols + j1, d = base + rs[q + 1] * cols + j;
-      if (rs[q] > 0 || base) idx.push(a, d, b);
+  const all = (n) => Array.from({ length: n }, (_, i) => i);
+  const grid = (base, width, cols, rows, closed) => {
+    for (let q = 0; q < rows.length - 1; q++) for (let j = 0; j < cols.length - (closed ? 0 : 1); j++) {
+      const j0 = cols[j], j1 = cols[(j + 1) % cols.length], a = base + rows[q] * width + j0, b = base + rows[q] * width + j1, c = base + rows[q + 1] * width + j1, d = base + rows[q + 1] * width + j0;
+      if (rows[q] > 0 || base) idx.push(a, d, b);
       idx.push(b, d, c);
     }
   };
-  const k = lod ? 2 : 1;
-  grid(0, CAP.cols, CAP.rows, true, k, lod ? 2 : 1);
-  grid(CAP.cols * CAP.rows, CURTAIN.cols, CURTAIN.rows, false, lod ? 3 : 1, k);
-  grid(TAIL0, TAIL.cols, TAIL.rows, true, k, lod ? 2 : 1);
+  const even = (n) => all(n).filter((i) => i % 2 === 0);
+  grid(0, CAP.cols, lod ? even(CAP.cols) : all(CAP.cols), lod ? even(CAP.rows) : all(CAP.rows), true);
+  grid(CAP.cols * CAP.rows, CURTAIN.cols, lod ? [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 18] : all(CURTAIN.cols), lod ? [0, 1, 3, 5] : all(CURTAIN.rows), false);
+  grid(TAIL0, TAIL.cols, lod ? even(TAIL.cols) : all(TAIL.cols), lod ? [0, 2, 4, 6, 7] : all(TAIL.rows), true);
   return idx;
 }
-/** Which strand a corner of the hair lies on (metres round the head) and how far down it is (0 the root .. 1 the end). */
+/** Moves a point of the head bone's frame along its ray from the middle of the head onto the skull (without the ears): what a hat sits on. */
+export function onSkull() {
+  const reach = skull(), o = [0, -3, 0];
+  return (p) => {
+    const d = [-p[0], p[1] - 0.18, -p[2] - 0.008], l = Math.hypot(d[0], d[1], d[2]) || 1, k = reach(o, d.map((v) => v / l)) / 1000 / l;
+    if (k > 0) { p[0] *= k; p[1] = 0.18 + (p[1] - 0.18) * k; p[2] = -0.008 + (p[2] + 0.008) * k; }
+  };
+}
+/** Which strand a corner of the hair lies on (metres round the head), how far down it is (0 the root .. 1 the end), and how many metres go round. */
 export function hairStrand(i) {
-  if (i < CAP.cols * CAP.rows) { const j = i % CAP.cols, r = (i - j) / CAP.cols; return [(j / CAP.cols) * 0.54, r / (CAP.rows - 1) * 0.5]; }
-  if (i < TAIL0) { const q = i - CAP.cols * CAP.rows, j = q % CURTAIN.cols, r = (q - j) / CURTAIN.cols; return [0.09 + (j / (CURTAIN.cols - 1)) * 0.36, 0.4 + 0.6 * (r / (CURTAIN.rows - 1))]; }
+  if (i < CAP.cols * CAP.rows) { const j = i % CAP.cols, r = (i - j) / CAP.cols; return [(colDeg(j) / 360) * 0.54, (r / SEAM) * 0.32, 0.54]; }
+  if (i < TAIL0) { const q = i - CAP.cols * CAP.rows, j = q % CURTAIN.cols, r = (q - j) / CURTAIN.cols; return [(colDeg(HANG + Math.min(CURTAIN.cols - 2, Math.max(1, j)) - 1) / 360) * 0.54, 0.32 + 0.68 * Math.min(1, r / (CURTAIN.rows - 2)), 0.54]; }
   const q = i - TAIL0, j = q % TAIL.cols, r = (q - j) / TAIL.cols;
-  return [(j / TAIL.cols) * 0.16, 0.3 + 0.7 * (r / (TAIL.rows - 1))];
+  return [(j / TAIL.cols) * 0.16, 0.3 + 0.7 * (r / (TAIL.rows - 1)), 0.16];
 }
 
 let table = null;
@@ -275,11 +323,15 @@ export function shapeTable() {
   const n = HEADS.corners, sky = bytes(HEADS.sky);
   const P = HEADS.people.map((h) => ({ p: i16(h.p), n: new Int8Array(bytes(h.n).buffer), size: h.size }));
   const oct = (a, i) => { let x = a[i * 2] / 127, y = a[i * 2 + 1] / 127; const z = 1 - Math.abs(x) - Math.abs(y); if (z < 0) { const t = x; x = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1); y = (1 - Math.abs(t)) * (y >= 0 ? 1 : -1); } return [x, y, z]; };
+  // The corners of the mouth are one corner of the net for the cheek and for the dark gap between the lips: with the normal of both, which looks at the
+  // ground, a wedge of shadow ran from there up the cheek and over the lip. They belong to the cheek; the gap is painted (paint.js).
+  const M = headNet().master, mouth = [];
+  for (let i = 0; i < n; i++) { const x = -M[i * 3] * 1000, y = (M[i * 3 + 1] - 0.183) * 1000, z = -(M[i * 3 + 2] + 0.008) * 1000; if (Math.abs(Math.abs(x) - 26) < 3 && Math.abs(y + 72) < 3 && z > 78) mouth[i] = Math.sign(x); }
   LIST.forEach(([a, b, t], row) => {
     const A = P[a], B = P[b], o = row * TABLE_W * 4;
     for (let i = 0; i < n; i++) {
       const p = [0, 1, 2].map((c) => (A.p[i * 3 + c] * (1 - t) + B.p[i * 3 + c] * t) / 100), na = oct(A.n, i), nb = oct(B.n, i);
-      const m = [0, 1, 2].map((c) => na[c] * (1 - t) + nb[c] * t);
+      const m = mouth[i] ? [0.55 * mouth[i], -0.1, 0.83] : [0, 1, 2].map((c) => na[c] * (1 - t) + nb[c] * t);
       // (ears closer to the head than a bare plaster head has them)
       if (Math.abs(p[0]) > 70 && p[1] < 40 && p[1] > -48) p[0] = Math.sign(p[0]) * (70 + (Math.abs(p[0]) - 70) * 0.7);
       // (and a living neck, not the broad foot of a bust: slimmer from the jaw down, no thicker than a neckband, and tucked in below it)
@@ -288,33 +340,38 @@ export function shapeTable() {
       p[0] = (p[0] * (1 - nk) + no(p[0] * 0.92, 50) * nk) * lo;
       if (p[2] < 0) p[2] = (p[2] * (1 - nk) + (no(p[2] - 8, 60) + 8) * nk) * lo;
       data.set(toBone(p[0], p[1], p[2]), o + i * 4);
-      data[o + i * 4 + 3] = packNormal(-m[0], m[1], -m[2], 0.3 + 0.7 * (sky[i] / 255));
+      data[o + i * 4 + 3] = packNormal(-m[0], m[1], -m[2], mouth[i] ? 0.96 : 0.3 + 0.7 * (sky[i] / 255));
     }
     data.set([0, 1, 2].map((c) => A.size[c] * (1 - t) + B.size[c] * t), o + SIZE_COL * 4);
   });
   const reach = skull();
   const cache = new Map();
-  const memo = (o, d) => { const key = d.map((v) => Math.round(v * 2e3)).join(); let v = cache.get(key); if (v === undefined) cache.set(key, (v = reach(o, d))); return v; };
-  const idx = hairIndex(0);
+  const memo = (o, d) => { const key = `${Math.round(o[1])},${d.map((v) => Math.round(v * 2e3)).join()}`; let v = cache.get(key); if (v === undefined) cache.set(key, (v = reach(o, d))); return v; };
+  const idx = hairIndex(0), capN = CAP.cols * CAP.rows;
   STYLES.forEach((st, k) => [0, 1].forEach((hat) => {
     const pts = hairOf(st, k, !!hat, memo), nrm = new Float64Array(pts.length), o = (HAIR_ROW + k * 2 + hat) * TABLE_W * 4;
+    // (what the cap has under the curtain is not seen: it must not bend the light at the seam)
+    const lost = (i) => { const j = i % CAP.cols; return !!st.curtain && i < capN && i >= (SEAM + 1) * CAP.cols && j > HANG && j < CAP.cols - HANG; };
     for (let t = 0; t < idx.length; t += 3) {
+      if (lost(idx[t]) || lost(idx[t + 1]) || lost(idx[t + 2])) continue;
       const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
       const u = [0, 1, 2].map((q) => pts[b + q] - pts[a + q]), v = [0, 1, 2].map((q) => pts[c + q] - pts[a + q]);
       const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       for (const w of [a, b, c]) for (let q = 0; q < 3; q++) nrm[w + q] += f[q];
     }
-    // (one normal at the whorl, where the first row is a point)
+    // (one normal at the whorl, where the first row is a point, and one where the curtain leaves the cap)
     const w = [0, 0, 0];
     for (let j = 0; j < CAP.cols; j++) for (let q = 0; q < 3; q++) w[q] += nrm[j * 3 + q];
     for (let j = 0; j < CAP.cols; j++) for (let q = 0; q < 3; q++) nrm[j * 3 + q] = w[q];
+    if (st.curtain) for (let i = 1; i < CURTAIN.cols - 1; i++) for (let q = 0; q < 3; q++) { const a = (SEAM * CAP.cols + HANG + i - 1) * 3 + q, b = (capN + i) * 3 + q; nrm[a] = nrm[b] = nrm[a] + nrm[b]; }
     for (let i = 0; i < HAIR_CORNERS; i++) {
-      const p = toBone(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]), y = pts[i * 3 + 1], curtain = i >= CAP.cols * CAP.rows && i < TAIL0;
+      const p = toBone(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]), y = pts[i * 3 + 1], curtain = i >= capN && i < TAIL0;
       data.set(p, o + i * 4);
       // darker where the hair lies close: under the ears, at the nape, at the roots of a tail
-      const shade = curtain ? 0.72 + 0.28 * ramp(-150, 0, y) : i < TAIL0 ? 0.78 + 0.22 * ramp(-40, 40, y) : 0.95;
+      const shade = curtain ? 0.76 + 0.24 * ramp(-150, 0, y) - ((i - capN) >= CURTAIN.cols * (CURTAIN.rows - 1) ? 0.3 : 0) : i < TAIL0 ? 0.78 + 0.22 * ramp(-40, 40, y) : 0.95;
       data[o + i * 4 + 3] = packNormal(-nrm[i * 3], nrm[i * 3 + 1], -nrm[i * 3 + 2], shade);
     }
+    data.set([st.bald ? 100 : st.rec || 0, st.curtain ? 1 : 0, 0, 0], o + LINE_COL * 4);
   }));
   table = { data, width: TABLE_W, height: TABLE_H };
   return table;

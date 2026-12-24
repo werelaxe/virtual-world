@@ -20,6 +20,7 @@ import { closestOnPolyline } from '../core/geo.js';
 import { tileNum } from './query.js';
 import { materialName } from './roads/surfaces.js';
 import { rampHeight } from './roads/ramps.js';
+import { wellHeight, wellHit } from './roads/wells.js';
 
 const _hit = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
 
@@ -71,6 +72,10 @@ export class Ground {
     this._attr = 0;
     this._bridge = 0;
     this._water = false;
+    /** True when the last height asked for lies on the stairs of an underpass (src/world/roads/wells.js). */
+    this.inWell = false;
+    /** There: metres left to the doors at the foot. */
+    this.wellLeft = 0;
   }
 
   /**
@@ -169,6 +174,7 @@ export class Ground {
     let attr = 0;
     let bridge = 0;
     let water = false;
+    this.inWell = false;
 
     if (!e || !e.query) {
       // No ground data: the plane y = 0, so that nothing falls through the world while tiles load.
@@ -185,6 +191,14 @@ export class Ground {
         // land; lower at the dropped kerbs of the crossings
         base = q.ramps && q.ramps.length ? rampHeight(q.ramps, qx / 100, qy / 100, this.curb) : this.curb;
         baseType = 1;
+        if (q.wells) {
+          const h = wellHeight(q.wells, qx / 100, qy / 100, this.curb);
+          if (h === h) {
+            base = h;
+            this.inWell = true;
+            this.wellLeft = wellHit.left;
+          }
+        }
       } else if (q.polyKind[p] === 1) {
         base = 0;
         baseType = 2;

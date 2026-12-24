@@ -15,7 +15,7 @@ const MARGIN = 0.25;
 /** A carriageway that reaches this much past the straight kerb line leaves the strip, metres. */
 const LEAVES = 0.3;
 /** The kerb comes back to the straight line over this length, metres. */
-const EASE = 6;
+export const EASE = 6;
 /** The triangles round it are at most about this big, metres. */
 export const ROADWAY_STEP = 2.4;
 

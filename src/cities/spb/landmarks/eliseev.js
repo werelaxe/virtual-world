@@ -101,7 +101,7 @@ function nevskyFront(g, k, M) {
   for (const w of wins) g.window({ ...w, reveal: 0.5, bars: w.w > 2 ? [3, 1] : [2, w.head === 'round' ? 3 : 2], frameMat: M.frame, frame: 0.08, lit: 0.45, surround: false, sill: { h: 0.14, proj: 0.12 } });
   for (const h of holes.slice(0, 5)) {
     if (h.y === 0) g.door({ w: h.w, h: h.h, head: 'segment', rise: 0.5, leaves: 2, transom: 1.1, reveal: 0.55, x: h.x, y: 0, z: 0, lit: 0.9 });
-    else g.window({ ...h, reveal: 0.55, bars: [3, 2], frameMat: M.frame, frame: 0.09, lit: 0.95, surround: false, sill: false });
+    else g.window({ ...h, reveal: 0.55, bars: [3, 2], frameMat: M.frame, frame: 0.09, lit: 0.95, glass: 'shop', surround: false, sill: false });
   }
   if (g.near) puppets(g, k, M);
   greatWindow(g, k, M, spring, rise);
@@ -226,7 +226,7 @@ function sideFront(g, k, M) {
     margin: 0.8,
     plinth: { h: 0.6, proj: 0.08, mat: M.plinth },
     storeys: [
-      { h: H.ground - 0.6, mat: M.granite, window: { w: 3.4, h: 3.6, sill: 0.3, head: 'segment', rise: 0.45, bars: [3, 1], lit: 0.9, frameMat: M.frame, surround: false, sill: false } },
+      { h: H.ground - 0.6, mat: M.granite, window: { w: 3.4, h: 3.6, sill: 0.3, head: 'segment', rise: 0.45, bars: [3, 1], lit: 0.9, glass: 'shop', frameMat: M.frame, surround: false, sill: false } },
       { h: H.f2 - H.ground, mat: M.granite, window: { w: 2.8, h: 7.4, sill: 0.9, head: 'flat', bars: [2, 5], lit: 0.5, frameMat: M.frame, surround: false }, belt: { h: 0.3, proj: 0.1 } },
       { h: H.f3 - H.f2, mat: M.granite, window: { w: 2.4, h: 2.8, sill: 0.9, head: 'round', bars: [2, 3], lit: 0.4, frameMat: M.frame, surround: false } },
       { h: H.wall - H.f3, mat: M.granite, window: { w: 2.2, h: 1.0, sill: 0.45, bars: [2, 1], lit: 0.3, frameMat: M.frame, surround: false } },

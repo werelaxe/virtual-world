@@ -87,6 +87,7 @@ const _smp = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
 const _wopt = new Int32Array(64);
 const _wcost = new Float32Array(64);
 const _wstep = createWalkStep();
+const _whit = { wd: -1, s: 0, d: 0, x: 0, z: 0 };
 
 const ACTS = {
   g: { role: ROLE.GUITARIST, aux: VARIANT.MUSIC_GUITAR, sound: 'busker.guitar', tints: WOOD, kase: VARIANT.MUSIC_CASE },
@@ -1769,9 +1770,12 @@ export class Scenes {
     const env = c.ctx && c.ctx.env;
     const lit = open && !!env && env.night > 0.2;
     this._placesByRing(PLACE.CAFE, Math.min(c.radius, this.distance + 30), (x, z, a, b, t, k) => {
-      // 30 % of the cafes on a pavement wide enough
-      if (hashFloat('terrace', t.key, k) >= 0.3) return;
-      const lay = this._layout(`ter:${t.key}:${k}`, x, z, () => this._terraceLayout(t.key, k, x, z), 20);
+      // 30 % of the cafes on a pavement wide enough, nearly all on the pedestrian streets and those of the bars
+      const u = hashFloat('terrace', t.key, k);
+      if (u >= 0.85) return;
+      const lively = this._lively(`tz:${t.key}:${k}`, x, z);
+      if (u >= 0.3 && !lively) return;
+      const lay = this._layout(`ter:${t.key}:${k}`, x, z, () => this._terraceLayout(t.key, k, x, z, lively), 20);
       if (!lay) return;
       for (let q = 0; q < lay.tables.length; q++) {
         const tb = lay.tables[q];
@@ -1802,10 +1806,26 @@ export class Scenes {
     });
   }
 
+  /** Is the street before a place one people come to sit in (closed to cars, or the bars of улица Рубинштейна)? */
+  _lively(key, x, z) {
+    const known = this.cache.get(key);
+    if (known !== undefined) return known;
+    const c = this.c;
+    if (!c._laneOf || c.walk.nearest(x, z, 16, _whit) < 0) return false;
+    const lane = c._laneOf[_whit.wd >> 1];
+    if (lane < 0) return false; // (not among the lanes round the player yet)
+    const zone = c.laneZone[lane];
+    const on = zone === ZONE.NIGHT || zone === ZONE.PEDESTRIAN;
+    this.cache.set(key, on);
+    return on;
+  }
+
   /** 3-8 tables along the wall beside the door, 1.2 m out, two chairs each along the wall, a parasol over some. */
-  _terraceLayout(tile, k, x, z) {
+  _terraceLayout(tile, k, x, z, lively) {
     const f = this._facade(`tf:${tile}:${k}`, x, z);
-    if (!f || f.room < 3.5) return null;
+    // (the bars of a narrow street put one row of small tables right against the wall)
+    const slim = lively && !!f && f.room < 3.5;
+    if (!f || f.room < (lively ? 2.5 : 3.5)) return null;
     const tx = -f.nz;
     const tz = f.nx;
     const want = 3 + Math.floor(hashFloat('terrace-n', tile, k) * 5.99);
@@ -1813,13 +1833,15 @@ export class Scenes {
     const v = hashFloat('terrace-v', tile, k);
     const round = u < 0.35;
     const four = f.room >= 5.2 && v < 0.5;
-    const out = four ? 1.75 : 1.2;
+    const out = four ? 1.75 : slim ? 0.62 : 1.2;
+    const reach = slim ? 0.55 : 0.95;
+    const pass = slim ? f.room - out - 0.2 : 1.9;
     const tables = [];
     const tint = pick(TABLE, u);
     const chair = pick(CHAIR, v);
     const blanket = pick(BLANKET, u);
     const sun = pick(PARASOL, hashFloat('terrace-p', tile, k));
-    const parasols = hashFloat('terrace-ps', tile, k) < 0.6;
+    const parasols = !slim && hashFloat('terrace-ps', tile, k) < 0.6;
     const yawWall = yawOf(f.nx, f.nz);
     for (let q = 0; tables.length < want && q < want + 4; q++) {
       // both ways from the door, which stays clear
@@ -1828,7 +1850,7 @@ export class Scenes {
       const px = f.x + f.nx * out + tx * along;
       const pz = f.z + f.nz * out + tz * along;
       // the table, and room to walk past beyond it
-      if (!this._clear(px, pz, 0.95) || !this._free(px + f.nx * 1.9, pz + f.nz * 1.9) || !this._free(px + f.nx * 2.6, pz + f.nz * 2.6)) continue;
+      if (!this._clear(px, pz, reach) || !this._free(px + f.nx * pass, pz + f.nz * pass) || (!slim && !this._free(px + f.nx * 2.6, pz + f.nz * 2.6))) continue;
       // it must stand before this wall, not round a corner
       if (this._free(px - f.nx * (out + 0.4), pz - f.nz * (out + 0.4))) continue;
       const table = item(GEAR.TABLE, px, pz, yawWall + (hashFloat('terrace-ty', tile, k, q) - 0.5) * 0.2, round ? VARIANT.TABLE_ROUND : VARIANT.TABLE_SQUARE, tint);
@@ -2042,7 +2064,7 @@ export class Scenes {
     // the kerb: the side on which the roadway is nearer
     let side = 0;
     let dist = 0;
-    for (let d = 0.6; d <= 6 && !side; d += 0.4) {
+    for (let d = 0.6; d <= 6 && !side; d += 0.2) {
       const r = P.blockedAt(x - hz * d, z + hx * d);
       const l = P.blockedAt(x + hz * d, z - hx * d);
       if (r === BLOCK.UNKNOWN || l === BLOCK.UNKNOWN) return undefined;
@@ -2051,11 +2073,11 @@ export class Scenes {
       dist = d;
     }
     if (!side) return null;
-    // unit vector to the kerb, and the row's middle 0.7 m inside it
+    // unit vector to the kerb, and the row's middle 0.9 m inside it (a scooter is 1.15 m long)
     const kx = -hz * side;
     const kz = hx * side;
-    const mx = x + kx * (dist - 0.75);
-    const mz = z + kz * (dist - 0.75);
+    const mx = x + kx * (dist - 0.9);
+    const mz = z + kz * (dist - 0.9);
     const out = [];
     const count = main ? 3 + Math.floor(hashFloat('scoot-n', id) * 7.99) : 1;
     const fleet0 = Math.floor(hashFloat('scoot-f', id) * 3);
@@ -2071,7 +2093,12 @@ export class Scenes {
         px -= kx * (0.5 + 0.6 * hashFloat('scoot-o', id, m));
         pz -= kz * (0.5 + 0.6 * hashFloat('scoot-o', id, m));
       }
-      if (!this._free(px, pz)) continue;
+      // where the kerb bends towards the row the scooter steps back; none hangs a wheel over the roadway
+      for (let q = 0; q < 6 && P.blockedAt(px + kx * 0.75, pz + kz * 0.75) === BLOCK.ROADWAY; q++) {
+        px -= kx * 0.2;
+        pz -= kz * 0.2;
+      }
+      if (!this._free(px, pz) || P.blockedAt(px + kx * 0.7, pz + kz * 0.7) === BLOCK.ROADWAY) continue;
       const fleet = (fleet0 + (hashFloat('scoot-m', id, m) < 0.25 ? 1 + Math.floor(hashFloat('scoot-k', id, m) * 2) : 0)) % 3;
       const it = item(GEAR.SCOOTER, px, pz, face + (hashFloat('scoot-y', id, m) - 0.5) * (lying ? 2.4 : 0.3), 0, SCOOTER_TINTS[fleet]);
       it.roll = lying ? 1.44 : 0.14;

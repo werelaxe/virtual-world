@@ -232,7 +232,8 @@ export function createHud(app) {
     const steady = now - candidateSince > 280;
     const cardKey = app.cards ? app.cards.currentKey : '';
     // The interact key works on everything; the labels can be switched off separately.
-    const labelled = !!aim && settings.get(aim.near ? 'ui.hints' : 'ui.target');
+    // (in a boat or at an open door the key does something else: no label then)
+    const labelled = !!aim && !(app.keyTaken && app.keyTaken()) && settings.get(aim.near ? 'ui.hints' : 'ui.target');
     const want = labelled && steady && key !== cardKey ? key : steady || !labelled ? '' : shownKey;
     if (want === shownKey) return;
     shownKey = want;

@@ -83,6 +83,7 @@ function dressing(g, o, sw) {
  * - `reveal`: depth of the reveal (0.22); `frame`: width of the frame members (0.07); `bars: [cols, rows]`
  *   panes across and up (default `[2, 3]`; `[1, 1]` = a single sheet);
  * - `lit`: probability that the window is lit at night (default 0.35; 0 = always dark);
+ * - `glass`: what hangs behind it, a name of `GLASS_USE` (`'shop'`; default: that of the model, see glazing.js);
  * - `frameMat`, `glassMat`, `trimMat` (material of surround, sill and pediment; default the current one);
  * - `surround`: `false` or `{ type: 'band' | 'architrave' | 'eared', w, proj, mat }` (a string is the type);
  * - `sill`: `false` or `{ h, proj }`; `pediment`: `false`, `'cornice' | 'triangle' | 'segment'` or
@@ -111,7 +112,7 @@ export function win(g, o = {}) {
     if (s && s.mat) g.mat(s.mat);
     g.quad([x - w / 2 - e, y - e * 0.5, z + 0.04], [x + w / 2 + e, y - e * 0.5, z + 0.04], [x + w / 2 + e, y + h + e, z + 0.04], [x - w / 2 - e, y + h + e, z + 0.04]);
     g.mat(glass);
-    g.quad([x - w / 2, y, z + 0.08], [x + w / 2, y, z + 0.08], [x + w / 2, y + h, z + 0.08], [x - w / 2, y + h, z + 0.08]);
+    g.pane({ x, y, w, h, z: z + 0.08, head, bars: o.bars || [2, 3], frame: (o.frameMat || FRAME).rgb, glass: o.glass, drawn: 1 });
     g.pop();
     return g;
   }
@@ -128,7 +129,7 @@ export function win(g, o = {}) {
   g.cur[7] = keep;
   // glass: one sheet behind everything (one pane = one light)
   g.mat(glass);
-  g.quad([x - w / 2, y, zr], [x + w / 2, y, zr], [x + w / 2, y + h, zr], [x - w / 2, y + h, zr]);
+  g.pane({ x, y, w, h, z: zr, head, bars: o.bars || [2, 3], frame: (o.frameMat || FRAME).rgb, glass: o.glass });
   // frame and glazing bars
   g.mat(o.frameMat || FRAME);
   g.cur[3] = 100;
@@ -156,6 +157,8 @@ export function win(g, o = {}) {
   g.pop();
   return g;
 }
+
+const leaves0 = (o) => o.leaves || 2;
 
 /**
  * A door or gate in a hole of the wall: leaves of planks or panels, an optional glazed transom, and the same
@@ -202,7 +205,9 @@ export function door(g, o = {}) {
   if (tr > 0) {
     if (o.transom === 0 && rise > 0) g.mat(wood);
     else g.mat({ ...GLASS, aux: g.litAux(o.lit === undefined ? 0.3 : o.lit) });
-    g.quad([xl, y + lh, zr], [xr, y + lh, zr], [xr, y + h, zr], [xl, y + h, zr]);
+    // (glass over a door is bare)
+    if (g.cur[0] === KIND.glass) g.pane({ x, y: y + lh, w, h: tr, z: zr, bars: [leaves0(o), 1], glass: 'church' });
+    else g.quad([xl, y + lh, zr], [xr, y + lh, zr], [xr, y + h, zr], [xl, y + h, zr]);
     g.mat(o.frameMat || wood);
     g.quad([xl, y + lh - 0.05, zr + 0.04], [xr, y + lh - 0.05, zr + 0.04], [xr, y + lh + 0.05, zr + 0.04], [xl, y + lh + 0.05, zr + 0.04]);
   }

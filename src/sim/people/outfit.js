@@ -9,6 +9,8 @@ import { LAYOUT } from './look.js';
 
 /** How the top is made. */
 export const CUT = Object.freeze({ TEE: 0, SHIRT: 1, JACKET: 2, COAT: 3, HOODIE: 4, SWEATER: 5, DENIM: 6, DRESS: 7, PUFFER: 8, BLAZER: 9, VEST: 10, NONE: 15 });
+/** How many of the winter jackets and coats are quilted down, about zero and in a frost: the rest are parkas and wool (render.js asks the seed the same). */
+export const QUILTED = Object.freeze([0.34, 0.5]);
 export const PATTERN = Object.freeze({ NONE: 0, STRIPES: 1, CHECK: 2, PRINT: 3, FLORAL: 4, MELANGE: 5, BLOCK: 6 });
 export const LEGS = Object.freeze({ CHINO: 0, JEANS: 1, SWEAT: 2, TIGHTS: 3, FORMAL: 4, WIDE: 5 });
 export const SHOE = Object.freeze({ LEATHER: 0, SNEAKER: 1, BOOT: 2 });
@@ -94,7 +96,7 @@ export function dressUp(out, o, hint) {
     else cut = child ? CUT.JACKET : share(q(10), old ? [[CUT.JACKET, 65], [CUT.BLAZER, 35]] : [[CUT.JACKET, 58], [CUT.BLAZER, 24], [CUT.SHIRT, 18]]);
   } else cut = bulk > 0.6 ? share(q(10), [[CUT.PUFFER, 62], [CUT.JACKET, 30], [CUT.COAT, 8]]) : share(q(10), [[CUT.JACKET, 60], [CUT.PUFFER, 16], [CUT.BLAZER, 10], [CUT.DENIM, denim ? 14 : 0]]);
   // (down is quilted where the renderer quilts it: render.js, the same question of the seed)
-  if (bulk > 0.6 && cut !== CUT.NONE && !peak) cut = (seed * 5.31) % 1 < 0.62 ? CUT.PUFFER : cut === CUT.PUFFER ? (tail ? CUT.COAT : CUT.JACKET) : cut;
+  if (bulk > 0.6 && cut !== CUT.NONE && !peak) cut = (seed * 5.31) % 1 < QUILTED[bulk > 0.9 ? 1 : 0] ? CUT.PUFFER : cut === CUT.PUFFER ? (tail ? CUT.COAT : CUT.JACKET) : cut;
 
   // how far it is open, 0..15
   const lapel = cut === CUT.COAT || cut === CUT.BLAZER;

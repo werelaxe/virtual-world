@@ -14,6 +14,8 @@
  *   while its relief is shown: its index buffer is sorted by quarter, and the ranges still shown are copied to
  *   the front of the drawn index, so the flat mesh stays one draw call too.
  *
+ * `facade.detail` says how much of the rooms and shops behind the glass is compiled into the facade shader.
+ *
  * The same plan (src/world/facade/plan.js) feeds all three, so the window grid, the colours and every seeded
  * choice are identical at every distance.
  *
@@ -28,7 +30,7 @@
 import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
-import { facadeDepthMaterial, FACADE_UNIFORMS } from '../facade/material.js';
+import { facadeDepthMaterial, setFacadeDetail, FACADE_UNIFORMS } from '../facade/material.js';
 import { MidBatches } from '../facade/midBatch.js';
 import { needlessIn, trackCascades } from '../facade/shadowCull.js';
 
@@ -59,6 +61,21 @@ function defineSettings(settings) {
     type: 'bool',
     default: true,
     presets: { low: false, medium: true, high: true, ultra: true },
+  });
+  settings.define({
+    key: 'facade.detail',
+    label: 'Витрины и комнаты за окнами',
+    description:
+      'Что видно за стёклами домов: «подробно» — товар, мебель, люди и лампы в магазинах и квартирах, «просто» — комнаты и полки без мелочей, «выключено» — ровный свет за стеклом. Меньше подробностей — легче видеокарте',
+    category: 'Графика',
+    type: 'select',
+    options: [
+      { value: 'off', label: 'Выключено' },
+      { value: 'simple', label: 'Просто' },
+      { value: 'full', label: 'Подробно' },
+    ],
+    default: 'full',
+    presets: { low: 'off', medium: 'simple', high: 'full', ultra: 'full' },
   });
 }
 
@@ -387,6 +404,12 @@ function staticMesh(geometry, material, name, castShadow) {
  */
 export function buildingsLayer(ctx, tiles) {
   defineSettings(ctx.settings);
+  // `facade.detail` is a define: the shader is compiled without the parts that are switched off
+  setFacadeDetail(tiles.materials.building, ctx.settings.get('facade.detail'));
+  ctx.events.on('settings:changed', (e) => {
+    if (e && e.key && e.key !== 'facade.detail') return;
+    setFacadeDetail(tiles.materials.building, ctx.settings.get('facade.detail'));
+  });
   /** Near objects that are alive (built and not disposed). @type {Set<Object>} */
   const live = new Set();
   const stats = {

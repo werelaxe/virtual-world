@@ -138,9 +138,24 @@ const ZINC_LIN = ZINC.map((v) => Math.round(Math.pow(v / 255, 2.2) * 255));
 /** A flat or moulded band round an opening: two jambs and, over a straight head, the lintel. */
 function band(W, col, x0, x1, y0, y1, bw, bp, arched, pattern, ear) {
   W.surf(SURF_TRIM).cell(pattern).col(col);
-  W.box(x0 - bw, x0, y0, y1, 0, bp, 1 | 2);
-  W.box(x1, x1 + bw, y0, y1, 0, bp, 1 | 4);
-  if (!arched) W.box(x0 - bw - ear, x1 + bw + ear, y1, y1 + bw, 0, bp, 1 | 8 | (ear ? 16 : 0));
+  jambs(W, x0, x1, y0, y1, bw, bp, pattern);
+  if (arched) return;
+  W.box(x0 - bw - ear, x1 + bw + ear, y1, y1 + bw, 0, bp, 8 | (ear ? 16 : 0));
+  W.face(x0 - bw - ear, y1, x1 + bw + ear, y1 + bw, bp, 0, 0, x1 - x0 + 2 * (bw + ear), bw);
+}
+
+/**
+ * The two uprights of a band round the opening `[x0, x1]`. Their uv runs across the band from the edge of the opening, and
+ * the cell says so: the mouldings of a jamb go up it and turn the corner into the lintel, they do not cross it like rungs.
+ */
+export function jambs(W, x0, x1, y0, y1, bw, bp, pattern) {
+  W.cell(pattern, 1);
+  // (the returns too: their uv runs from the wall outwards)
+  W.box(x0 - bw, x0, y0, y1, 0, bp, 2);
+  W.box(x1, x1 + bw, y0, y1, 0, bp, 4);
+  W.face(x0 - bw, y0, x0, y1, bp, bw, y0, 0, y1);
+  W.face(x1, y0, x1 + bw, y1, bp, 0, y0, bw, y1);
+  W.cell(pattern);
 }
 
 /** A pediment over `[x0, x1]` rising `rise` from `y`: triangular (`n` = 2) or segmental (`n` = 4). */

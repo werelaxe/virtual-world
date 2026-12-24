@@ -551,6 +551,7 @@ export class Builder {
         const d = vid(i + 1, j);
         if (i === 0) this.tri(a, cc, d);
         else if (i === sv - 1) this.tri(a, b, cc);
+        else if (o.mirror && Math.cos(uc * TAU) < 0) this.quad(b, cc, d, a); // (the diagonals of the two halves mirror each other)
         else this.quad(a, b, cc, d);
       }
     }
@@ -1283,13 +1284,14 @@ const LINE_BEANIE = [[-1, 0.62], [-0.4, 0.57], [0, 0.5], [0.3, 0.46], [0.6, 0.37
 /** The lower edge of a baseball cap's crown: the middle of the forehead, over the tops of the ears, the back of the head. */
 const LINE_CAP = [[-1, 0.47], [-0.5, 0.455], [0, 0.42], [0.45, 0.37], [0.8, 0.335], [1, 0.33]];
 
-/** A point of the shaped head at (u, v) of its ellipsoid, moved `t` metres out along the sphere direction. */
-function headAt(u, v, t) {
+/** A point of the shaped head at (u, v) of its ellipsoid, moved `t` metres out along the sphere direction; `fit` puts it on the net of the close head. */
+function headAt(u, v, t, fit) {
   const th = v * PI;
   const ph = u * TAU;
   const n = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
   const p = [HC[0] + HR[0] * n[0], HC[1] + HR[1] * n[1], HC[2] + HR[2] * n[2]];
   headDeform(p, n, u, v);
+  if (fit) fit(p);
   return [p[0] + n[0] * t, p[1] + n[1] * t, p[2] + n[2] * t];
 }
 
@@ -1357,11 +1359,13 @@ function headShell(b, lod, o) {
     ...(lod === 0 ? { su: SEGS[0].head, rows: SHELL_ROWS0, warp: 0.55 } : headGrid(lod)),
     deform: (p, n, u, v) => {
       headDeform(p, n, u, v);
+      if (o.fit) o.fit(p);
       const t = o.thick(u, v, lerpTab(o.line, front(u)) - v);
       p[0] += n[0] * t;
       p[1] += n[1] * t;
       p[2] += n[2] * t;
     },
+    mirror: true, // (an edge that slants down to the back is cut the same on both sides, no steps on one of them)
     // a cell is kept when one of its corners is above the skin
     keepCell: (a, b2, c, d) => {
       const cut = o.cut !== undefined ? o.cut : -0.004;
@@ -1610,8 +1614,9 @@ function shako(b, lod) {
 const SHAKO_H = 0.17;
 
 /** Knitted hats, headscarves, caps, hoods (with an inside), the tricorn, the shako and scarves. */
-export function hats(b, lod, G) {
+export function hats(b, lod, G, fit) {
   const C = HC;
+  const loose = fit ? 0 : 1; // (the ellipsoid is smaller than its hair; the hats of the close heads sit on the skull itself)
   const R = HR;
   const grow = (dr, top = 0.6) => [R[0] + dr, R[1] + dr * top, R[2] + dr];
   const front = (u) => -Math.sin(u * TAU);
@@ -1619,6 +1624,7 @@ export function hats(b, lod, G) {
   // (thicker, with a fold line) at its edge, which sits on the head; a little slack at the crown
   if (lod < 2) {
     headShell(b, lod, {
+      fit,
       region: REGION.HAT,
       mask: FEAT.BEANIE,
       line: LINE_BEANIE,
@@ -1626,7 +1632,7 @@ export function hats(b, lod, G) {
         const f = front(u);
         const crown = 0.0075 * (1 - sstep(0.0, 0.3, v)) + 0.0055 * Math.max(0, -f) * (1 - sstep(0.08, 0.34, v));
         const cuff = 0.0038 * (1 - sstep(0.058, 0.07, d));
-        return edgeIn(d, 0.0158 + crown + cuff, -0.006, 0.014);
+        return edgeIn(d, 0.0115 + (fit && lod ? 0.004 : 0) + 0.0043 * loose + crown + cuff, -0.006, 0.014);
       },
       cut: -0.006,
       aoAt: (u, v, d) => (d > 0.056 && d < 0.074 ? 0.74 : d < 0.012 ? 0.86 : 1),
@@ -1673,20 +1679,20 @@ export function hats(b, lod, G) {
     // on the head all round (it tucks under onto the hair: no gap) to the button; the front panels stand a little
     // proud of the forehead. The visor grows out of the edge's front, curved across and tipped down a little
     const lineAt = (u) => lerpTab(LINE_CAP, front(u));
-    const tCap = (u, v) => (lod === 0 ? 0.0165 : 0.021) + 0.0035 * (1 - sstep(0.0, 0.25, v)) + 0.0065 * Math.max(0, front(u)) * gs((v - 0.2) / 0.09);
+    const tCap = (u, v) => (lod === 0 ? 0.0165 : 0.021) - 0.0075 * (1 - loose) + 0.0035 * (1 - sstep(0.0, 0.25, v)) + 0.0065 * Math.max(0, front(u)) * gs((v - 0.2) / 0.09);
     const crown = [0.4, 0.76, 1].map((s) => {
       const pts = [];
       for (let j = 0; j < su; j++) {
         const u = j / su;
         const v = s * lineAt(u);
-        pts.push(headAt(u, v, tCap(u, v)));
+        pts.push(headAt(u, v, tCap(u, v), fit));
       }
       return { pts, ao: s === 1 ? 0.86 : 1, out: s === 1 ? flat : out };
     });
     const tuck = [];
-    for (let j = 0; j < su; j++) tuck.push(headAt(j / su, lineAt(j / su) + 0.012, 0.001));
+    for (let j = 0; j < su; j++) tuck.push(headAt(j / su, lineAt(j / su) + 0.012, 0.001, fit));
     const cap = { bone: BONE.HEAD, region: REGION.HAT, mask: FEAT.CAP, closed: true, out, mf: headFem };
-    strips(b, { ...cap, rows: [{ pts: [headAt(0, 0, tCap(0, 0))] }, ...crown, { pts: tuck, ao: 0.6, out: flat }] });
+    strips(b, { ...cap, rows: [{ pts: [headAt(0, 0, tCap(0, 0), fit)] }, ...crown, { pts: tuck, ao: 0.6, out: flat }] });
     const edge = crown[crown.length - 1].pts;
     const root = [];
     const tip = [];
@@ -1722,8 +1728,8 @@ export function hats(b, lod, G) {
     const bot = [];
     const btuck = [];
     for (let j = 0; j < su; j++) {
-      bot.push(headAt(j / su, vb, tb(j / su)));
-      btuck.push(headAt(j / su, vb + 0.014, 0.0005));
+      bot.push(headAt(j / su, vb, tb(j / su), fit));
+      btuck.push(headAt(j / su, vb + 0.014, 0.0005, fit));
     }
     const cz = C[2] + 0.004;
     const top = bot.map((p) => [C[0] + (p[0] - C[0]) * 1.07, p[1] + 0.04, cz + (p[2] - cz) * 1.07]);

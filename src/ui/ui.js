@@ -137,12 +137,23 @@ function create(ctx) {
    * @returns {() => void} remove it now
    */
   function toast(content, opts = {}) {
+    const life = (t) => {
+      const ms = Math.max(800, opts.ms || 3200);
+      t.timers.push(setTimeout(() => t.el.classList.add('vw-out'), ms), setTimeout(() => dropToast(t), ms + 450));
+    };
+    // the same hint again (a door is still open): it stays where it is, without coming in anew
+    const same = opts.id && typeof content === 'string' ? toasts.find((t) => t.id === opts.id && t.text === content && !t.el.classList.contains('vw-out')) : null;
+    if (same) {
+      for (const k of same.timers) clearTimeout(k);
+      same.timers.length = 0;
+      life(same);
+      return () => dropToast(same);
+    }
     if (opts.id) for (const t of toasts.filter((x) => x.id === opts.id)) dropToast(t);
     while (toasts.length >= 4) dropToast(toasts[0]);
     const el = h('div', { class: 'vw-toast', role: 'status' }, content);
-    const t = { el, id: opts.id, timers: [] };
-    const ms = Math.max(800, opts.ms || 3200);
-    t.timers.push(setTimeout(() => el.classList.add('vw-out'), ms), setTimeout(() => dropToast(t), ms + 450));
+    const t = { el, id: opts.id, text: content, timers: [] };
+    life(t);
     toasts.push(t);
     toastBox.appendChild(el);
     return () => dropToast(t);
@@ -333,10 +344,14 @@ function create(ctx) {
   /** Systems that may take the interact key first (boarding a boat): each returns true when it acted. */
   const interactClaims = [];
 
+  /** Would the interact key do something else than open a card: the player rides, or stands at an open door? */
+  app.keyTaken = () =>
+    !!(ctx.player && ctx.player.attachment) || interactClaims.some((c) => c.wants && c.wants()) || toasts.some((t) => t.id && typeof t.text === 'string' && /(^|\. )E — /.test(t.text));
+
   /** What the interact key does: the card of the thing under the crosshair, or close the open card. */
   function interact() {
     if (!state.shown || state.phase !== 'play' || state.menu || state.photo) return;
-    for (const fn of interactClaims) if (fn()) return;
+    for (const c of interactClaims) if (c.act()) return;
     const aim = hud.aim;
     if (cards.isOpen && (!aim || aim.key === cards.currentKey)) {
       cards.hide();
@@ -560,12 +575,15 @@ function create(ctx) {
     interact,
     /**
      * Let a system take the interact key before the building cards: `fn()` returns true when it acted.
-     * @param {() => boolean} fn @returns {() => void} removes the claim
+     * `wants()` tells without acting whether it would: the label "E — подробнее" makes way then (it does so too for a
+     * hint of the system that says what E does: a toast "E — сесть ...").
+     * @param {() => boolean} fn @param {() => boolean} [wants] @returns {() => void} removes the claim
      */
-    claimInteract(fn) {
-      interactClaims.push(fn);
+    claimInteract(fn, wants) {
+      const claim = { act: fn, wants };
+      interactClaims.push(claim);
       return () => {
-        const k = interactClaims.indexOf(fn);
+        const k = interactClaims.indexOf(claim);
         if (k >= 0) interactClaims.splice(k, 1);
       };
     },

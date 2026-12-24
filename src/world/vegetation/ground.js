@@ -7,12 +7,13 @@
  * - the gravel of the garden the city's rules name (`gravel`: a colour and four corners) takes its colour;
  * - flower beds (`MAT.FLOWERBED`) are dug earth outside the season of the bedding plants (late May to the end of
  *   September, tulips in May);
- * - autumn leaves lie on lawns, earth and gravel from the first yellow of late September until they are raked
- *   and the snow comes (species.js `leafLitter`), single leaves near the eye and a tint further away.
+ * - autumn leaves lie under the crowns (litter.js) from the first yellow of late September until they are raked
+ *   and the snow comes (species.js `leafLitter`): thick on lawns, thin on paths and pavements, large and small
+ *   leaves near the eye and a carpet of their colour further away.
  *
  * Reads the ground extension's attribute `aGround` and varyings `vGnd`, `vVwWorldPos`, `vVwWorldNormal`.
  */
-import { Color, Vector3 } from 'three';
+import { Color, Vector3, Vector4 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { MAT } from '../roads/surfaces.js';
 import { ROAD_COLORS } from '../palette.js';
@@ -43,13 +44,16 @@ export function gravelEdges(ring) {
  * @param {{color: string, ring: number[][]}|null} [gravel]
  * @param {Object} [env] `ctx.env.uniforms`: gets `uLawnTint`, the colour of the season over that of June, which the
  *   grass banks of the canals and ponds take too (embankments/materials.js)
+ * @param {import('./litter.js').LitterMask|null} [mask] where the leaves lie
  * @returns {{update: (day: number) => void, extend: (material: import('three').Material) => Object, uniforms: Object}}
  */
-export function applyGroundSeason(land, gravel = null, env = {}) {
+export function applyGroundSeason(land, gravel = null, env = {}, mask = null) {
   if (!env.uLawnTint) env.uLawnTint = { value: new Vector3(1, 1, 1) };
   const uniforms = {
     uVegLawnTint: env.uLawnTint,
     uVegLitter: { value: 0 },
+    uVegLitterMap: { value: mask ? mask.texture : null },
+    uVegLitterRect: { value: mask ? mask.rect : new Vector4(0, 0, 0, 0) },
     uVegBeds: { value: 1 },
     uVegGravel: { value: new Vector3(1, 1, 1) },
     uVegGravelEdge: { value: gravelEdges(gravel && gravel.ring) },
@@ -85,7 +89,26 @@ varying vec3 vVwWorldNormal;
 uniform float uVegLitter;
 uniform float uVegBeds;
 uniform float uSnow;
-#include <vw_noise>`,
+uniform sampler2D uVegLitterMap;
+uniform vec4 uVegLitterRect;
+#include <vw_noise>
+bool vegLeafy(int m) {
+  return m != ${MAT.BALLAST} && m != ${MAT.METAL} && m != ${MAT.SAND} && m != ${MAT.STEPS};
+}
+// single leaves scattered over cells of c metres: colour, cover
+vec4 vegLeaves(vec2 p, float c, float amount, float brown) {
+  vec2 q = p / c;
+  vec2 h = vwHash22(floor(q));
+  vec2 f = fract(q) - 0.5 - (h - 0.5) * 0.5;
+  float a = h.x * 43.98;
+  f = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
+  float size = 0.24 + 0.14 * fract(h.x * 13.7 + h.y);
+  float r = length(f * vec2(1.0, 1.5));
+  float leaf = (1.0 - smoothstep(size - 0.05, size + 0.05, r)) * step(h.y, amount);
+  float tone = fract(h.x * 7.3 + h.y * 3.1);
+  vec3 lc = tone < 0.6 - 0.45 * brown ? vec3(0.68, 0.47, 0.05) : tone < 0.85 - 0.3 * brown ? vec3(0.55, 0.3, 0.05) : vec3(0.27, 0.15, 0.06);
+  return vec4(lc * (0.7 + 0.5 * fract(h.y * 17.0)), leaf);
+}`,
     fragment: {
       color_fragment: /* glsl */ `
       {
@@ -98,25 +121,29 @@ uniform float uSnow;
           diffuseColor.rgb = mix(diffuseColor.rgb, earth, (1.0 - uVegBeds) * 0.9 * (1.0 - vegSnow) * vegUp);
         }
         float lit = uVegLitter * (1.0 - vegSnow) * vegUp;
-        if (lit > 0.001 && (vm == ${MAT.GRASS} || vm == ${MAT.FOREST} || vm == ${MAT.WORN} || vm == ${MAT.GRAVEL} || vm == ${MAT.EARTH} || vm == ${MAT.FLOWERBED})) {
+        if (lit > 0.001 && vegLeafy(vm)) {
           vec2 p = vec2(vVwWorldPos.x, -vVwWorldPos.z);
           vec2 fw2 = fwidth(p);
           float fw = max(fw2.x, fw2.y);
-          // drifts, thinner on the paths (they are swept)
-          float drift = vwNoise2(p * 0.07) * 0.6 + vwNoise2(p * 0.45 + 3.0) * 0.4;
-          float amount = lit * smoothstep(0.2, 0.7, drift) * ((vm == ${MAT.GRAVEL} || vm == ${MAT.EARTH}) ? 0.45 : 1.0);
-          vec2 q = p / 0.11;
-          vec2 h = vwHash22(floor(q));
-          vec2 f = fract(q) - 0.5 - (h - 0.5) * 0.4;
-          float a = h.x * 6.2832;
-          f = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
-          float leaf = smoothstep(0.42, 0.3, length(f * vec2(1.0, 1.45))) * step(h.y, amount * 1.2);
-          float tone = fract(h.x * 7.3 + h.y * 3.1);
-          vec3 lc = tone < 0.55 ? vec3(0.66, 0.46, 0.05) : tone < 0.8 ? vec3(0.52, 0.24, 0.04) : vec3(0.27, 0.17, 0.07);
-          lc *= 0.75 + 0.4 * h.y;
+          // under the crowns; beyond the painted square a thin even cover
+          vec2 lu = (vVwWorldPos.xz - uVegLitterRect.xy) * uVegLitterRect.z;
+          vec2 le = min(lu, 1.0 - lu);
+          vec2 crown = mix(vec2(0.35, 0.3), texture2D(uVegLitterMap, lu).rg, uVegLitterRect.w * smoothstep(0.0, 0.03, min(le.x, le.y)));
+          bool lawn = vm == ${MAT.GRASS} || vm == ${MAT.FOREST} || vm == ${MAT.WORN} || vm == ${MAT.FLOWERBED};
+          // the wind heaps them; paths, pavements and roadways are swept and driven
+          float heap = vwNoise2(p * 0.23) * 0.5 + vwNoise2(p * 0.9 + 3.0) * 0.5;
+          float lies = lawn ? 1.0 : vm == ${MAT.GRAVEL} || vm == ${MAT.EARTH} || vm == ${MAT.YARD} ? 0.5 : vm == ${MAT.ASPHALT} ? 0.12 : 0.26;
+          float amount = lit * lies * crown.r * mix(smoothstep(0.38, 0.78, heap), 1.0, 0.45 * crown.r * lies);
           float near = 1.0 - smoothstep(0.025, 0.1, fw);
-          diffuseColor.rgb = mix(diffuseColor.rgb, lc, leaf * near);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.3, 0.06), amount * 0.6 * (1.0 - near));
+          vec4 leaf = vec4(0.0);
+          if (near > 0.0) {
+            leaf = vegLeaves(p, 0.21, amount * 0.8, crown.g);
+            vec4 small = vegLeaves(p + 7.3, 0.083, amount * 0.95, crown.g);
+            leaf = mix(leaf, small, small.a * (1.0 - leaf.a));
+          }
+          vec3 carpet = mix(vec3(0.5, 0.34, 0.06), vec3(0.36, 0.2, 0.06), crown.g);
+          diffuseColor.rgb = mix(diffuseColor.rgb, leaf.rgb, leaf.a * near);
+          diffuseColor.rgb = mix(diffuseColor.rgb, carpet, amount * 0.8 * (1.0 - near));
         }
       }`,
     },

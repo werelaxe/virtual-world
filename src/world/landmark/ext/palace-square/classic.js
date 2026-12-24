@@ -8,6 +8,7 @@
  * Every function takes the kit `k` (for its solids) and a `Geo` `g`, draws in the current frame and material.
  * Frame of a wall element: the wall plane is z = 0 facing +z, x runs along the wall, y = 0 is its foot.
  */
+import { TRANSOM, TRANSOM_AT } from '../../glazing.js';
 
 const DEG = Math.PI / 180;
 
@@ -145,7 +146,8 @@ export function column(k, g, o) {
 /**
  * A window drawn into a hole the wall already has (cut it with `wallOpenings`), cheaper than the kit's:
  * `w`, `h`, `head` (`'flat' | 'segment' | 'round'`), `rise`; `sw`, `sp` width and projection of the band
- * surround (0 = none); `reveal`; `lit` probability; `bars` = `[cols, rows]`; `sill` (true). `x` middle, `y` sill
+ * surround (0 = none); `reveal`; `lit` probability; `bars` = `[cols, rows]`, or `[2, TRANSOM]`: two leaves under one
+ * transom, one great pane each; `sill` (true). `x` middle, `y` sill
  * line, wall plane z = 0. Near 50–95 triangles, mid 4 (no hole needed), far nothing.
  */
 export function win(k, g, o) {
@@ -164,7 +166,7 @@ export function win(k, g, o) {
       g.quad([x - w / 2 - sw, y - 0.05, 0.03], [x + w / 2 + sw, y - 0.05, 0.03], [x + w / 2 + sw, y + h + sw, 0.03], [x - w / 2 - sw, y + h + sw, 0.03]);
     }
     g.mat(glass);
-    g.quad([x - w / 2, y, 0.06], [x + w / 2, y, 0.06], [x + w / 2, y + h, 0.06], [x - w / 2, y + h, 0.06]);
+    g.pane({ x, y, w, h, z: 0.06, head, bars: o.bars || [2, 3], frame: FRAME.rgb, glass: o.glass, drawn: 1 });
     g.pop();
     return;
   }
@@ -177,22 +179,24 @@ export function win(k, g, o) {
     g.quad([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], -rv], [a[0], a[1], -rv]);
   }
   g.mat(glass);
-  g.face(out.map((p) => [p[0], p[1], -rv]));
+  g.pane({ x, y, w, h, z: -rv, head, bars: o.bars || [2, 3], frame: FRAME.rgb, glass: o.glass, drawn: 2, pts: out });
   g.mat(FRAME);
   g.cur[3] = 100;
-  const zf = -rv + 0.03, f = 0.06;
   const bars = o.bars || [2, 3];
+  const leaves = bars[1] === TRANSOM;
+  const zf = -rv + 0.03, f = leaves ? 0.1 : 0.06;
   const ys = h - rise;
   const bar = (x0, y0, x1, y1) => g.quad([x0, y0, zf], [x1, y0, zf], [x1, y1, zf], [x0, y1, zf]);
   for (let i = 1; i < bars[0]; i++) {
     const bx = x - w / 2 + (w * i) / bars[0];
     bar(bx - f / 2, y, bx + f / 2, y + h - (head === 'round' ? rise * 0.2 : 0));
   }
-  for (let j = 1; j < bars[1]; j++) {
+  if (leaves) bar(x - w / 2, y + h * TRANSOM_AT - f / 2, x + w / 2, y + h * TRANSOM_AT + f / 2);
+  else for (let j = 1; j < bars[1]; j++) {
     const by = y + (ys * j) / bars[1];
     bar(x - w / 2, by - f / 2, x + w / 2, by + f / 2);
   }
-  if (head !== 'flat') bar(x - w / 2, y + ys - f / 2, x + w / 2, y + ys + f / 2);
+  if (head !== 'flat' && !leaves) bar(x - w / 2, y + ys - f / 2, x + w / 2, y + ys + f / 2);
   g.cur = wallMat.slice();
   if (o.trimMat) g.mat(o.trimMat);
   if (sw > 0) {

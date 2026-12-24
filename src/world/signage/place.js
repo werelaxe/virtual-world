@@ -15,6 +15,7 @@
  */
 import { rng } from '../../core/rng.js';
 import { pointInRings } from '../geom/poly.js';
+import { tileWells } from '../roads/wells.js';
 import { BodyWriter, GlyphWriter, Frame, LIT, VIS, hex, shade, lum } from './writer.js';
 import { FACE } from './glyphs.js';
 import { layout, fitLine, wrap, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, SIGN_POI, INVENTED_TRADES } from './text.js';
@@ -841,6 +842,7 @@ class Placer {
   metro() {
     const props = this.tile.props || [];
     const seen = [];
+    const wells = props.some((p) => p && p.k === 'subway') ? tileWells(this.tile) : [];
     for (let pi = 0; pi < props.length; pi++) {
       const p = props[pi];
       if (!p || p.k !== 'subway') continue;
@@ -850,6 +852,19 @@ class Placer {
       if (seen.some((q) => Math.hypot(q[0] - x, q[1] - y) < 15)) continue;
       seen.push([x, y]);
       const name = String(p.n || '').trim();
+      // the stairs of an underpass: the pole stands beside the parapet, not before the first step
+      const well = wells.find((w) => Math.hypot(w.x - x, w.y - y) < 14);
+      if (well) {
+        const at = (t) => [well.x + well.dx * 0.7 - well.dy * t, well.y + well.dy * 0.7 + well.dx * t];
+        const t = well.half + 0.78;
+        const road = ([a, b]) => (this.tile.roads || []).some((r) => r && r.p && pointInRings(a * 100, b * 100, r.p));
+        const [px, py] = road(at(t)) ? at(-t) : at(t);
+        const pf = new Frame([px, PAVE, -py], [well.dx, 0, -well.dy], [well.dy, 0, well.dx]);
+        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name });
+        this.stats.metro++;
+        this.item('metro', `prop:${this.key}:${pi}`, [px, 5.2, -py], name);
+        continue;
+      }
       const hit = this.nearestWall(x, y, 14, (w) => w.kind === 'street' && !w.blank);
       if (hit) {
         const { w, u } = hit;

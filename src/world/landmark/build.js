@@ -5,7 +5,8 @@
 import { createKit } from './kit/index.js';
 import { loadModule, loadSidecar } from './registry.js';
 import { frameOf, outlineOf, toWorld, kitRing, toLocal } from './frame.js';
-import { triangulate2 } from './kit/geo.js';
+import { triangulate2, setModelGlass } from './kit/geo.js';
+import { glazingOf } from './glazing.js';
 import { buildItemGrid } from '../geom/grid.js';
 import { openSculpt } from './sculptFormat.js';
 import { readSculpt } from './sculptFiles.js';
@@ -191,6 +192,7 @@ export async function buildLandmark(args) {
   if (Number.isFinite(args.dayOfYear)) env.dayOfYear = args.dayOfYear;
   const sculpts = await loadSculpts(mod, { lod: env.lod, quality: env.quality, dayOfYear: env.dayOfYear }, args.sculpts, args.read);
   env.sculpt = sculpts.of;
+  setModelGlass(glazingOf(args.id, meta).use);
   const g = mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);

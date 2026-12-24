@@ -456,7 +456,7 @@ class Far {
   _installGround(res) {
     if (this._disposed) return null;
     const ctx = this.ctx;
-    const map = new DataTexture(res.rgba, res.width, res.height, RGBAFormat, UnsignedByteType);
+    const map = new DataTexture(res.color, res.lampWidth, res.lampHeight, RGBAFormat, UnsignedByteType);
     map.name = 'far-overview';
     map.colorSpace = SRGBColorSpace;
     map.wrapS = map.wrapT = ClampToEdgeWrapping;
@@ -467,23 +467,25 @@ class Far {
     map.flipY = false;
     map.needsUpdate = true;
     // the picture's row 0 is the north edge: v = (z - (-maxN)) / height runs south, as the rows do
-    const lamp = new DataTexture(res.lamp, res.lampWidth, res.lampHeight, RedFormat, UnsignedByteType);
-    lamp.name = 'far-lamps';
-    lamp.unpackAlignment = 1;
-    lamp.wrapS = lamp.wrapT = ClampToEdgeWrapping;
-    lamp.minFilter = LinearMipmapLinearFilter;
-    lamp.magFilter = LinearFilter;
-    lamp.generateMipmaps = true;
-    lamp.needsUpdate = true;
+    // where the ground ends at the water, at the full resolution of the picture and without mipmaps
+    const cut = new DataTexture(res.cut, res.width, res.height, RedFormat, UnsignedByteType);
+    cut.name = 'far-cut';
+    cut.unpackAlignment = 1;
+    cut.wrapS = cut.wrapT = ClampToEdgeWrapping;
+    cut.minFilter = cut.magFilter = LinearFilter;
+    cut.generateMipmaps = false;
+    cut.needsUpdate = true;
     const u = this.groundMaterial.userData.farUniforms;
     u.uFarMap.value = map;
-    u.uFarLamp.value = lamp;
+    u.uFarCut.value = cut;
     u.uFarMapOn.value = 1;
-    // free the CPU copy once the picture is on the GPU
-    map.onUpdate = () => {
-      map.image = { data: null, width: res.width, height: res.height };
-      map.onUpdate = null;
-    };
+    // free the CPU copies once the pictures are on the GPU
+    for (const t of [map, cut]) {
+      t.onUpdate = () => {
+        t.image = { data: null, width: t.image.width, height: t.image.height };
+        t.onUpdate = null;
+      };
+    }
     const geo = geometryFromMeshData(res.mesh, GROUND_ITEM_SIZES);
     releaseAfterUpload(geo);
     const mesh = new Mesh(geo, this.groundMaterial);
@@ -494,7 +496,7 @@ class Far {
     mesh.userData.noShadow = true;
     mesh.userData.noWaterReflection = true;
     this.root.add(mesh);
-    this.ground = { mesh, map, lamp, skirts: res.skirts, avgLand: res.avgLand, triangles: res.mesh.triangles };
+    this.ground = { mesh, map, cut, skirts: res.skirts, avgLand: res.avgLand, triangles: res.mesh.triangles };
     if (this.outerLandMaterial && res.avgLand) this._tuneOuterColors(res.avgLand);
     return this.ground;
   }
@@ -635,7 +637,7 @@ class Far {
     if (this.ground) {
       this.ground.mesh.geometry.dispose();
       this.ground.map.dispose();
-      this.ground.lamp.dispose();
+      this.ground.cut.dispose();
     }
     if (this.outer) {
       this.outer.land.geometry.dispose();

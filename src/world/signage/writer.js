@@ -33,7 +33,11 @@ export const LIT = Object.freeze({
 /** Visibility classes (`aInfo.w`, `iInfo.w`). */
 export const VIS = Object.freeze({ ALWAYS: 0, AWNING_OPEN: 1, AWNING_SHUT: 2, HOLIDAY: 3 });
 /** Glyph modes (`iInfo.x`). */
-export const MODE = Object.freeze({ FILL: 0, SIDE: 1, HALO: 2, TUBE: 3, ENGRAVED: 4 });
+export const MODE = Object.freeze({
+  FILL: 0, SIDE: 1, HALO: 2, TUBE: 3, ENGRAVED: 4,
+  /** not a letter: the light a lit sign throws on the wall round it, a soft-edged rectangle (`GlyphWriter.glow`) */
+  GLOW: 5,
+});
 
 class Grow {
   constructor(Type, n) {
@@ -337,6 +341,9 @@ export class BodyWriter {
   }
 }
 
+/** How far the light of a lit sign reaches over the wall round it, metres. */
+export const GLOW_EDGE = 0.5;
+
 export class GlyphWriter {
   /** @param {import('./glyphs.js').AtlasMetrics} metrics */
   constructor(metrics) {
@@ -416,6 +423,15 @@ export class GlyphWriter {
         else this.quad(line.cells[g], P, R, U, s.side || s.col, [MODE.SIDE, s.lit === LIT.HALO ? 0 : s.lit || 0, info[2] + 4, info[3]]);
       }
     }
+  }
+  /**
+   * The light of a lit sign on the wall round it: a rectangle of the frame plane that fades out over `GLOW_EDGE`.
+   * @param {Frame} f @param {number} a0 @param {number} a1 @param {number} b0 @param {number} b1 the sign itself
+   * @param {number} c depth along n @param {number[]} col sRGB bytes (+ alpha: how strong)
+   */
+  glow(f, a0, a1, b0, b1, c, col) {
+    const g = GLOW_EDGE;
+    this.quad(0, f.p(a0 - g, b0 - g, c), f.d(a1 - a0 + 2 * g, 0, 0), f.d(0, b1 - b0 + 2 * g, 0), col, [MODE.GLOW, LIT.HALO, 128, 0]);
   }
   /** One pictogram (icon cell) with its lower left pen corner at (a, b), `size` em in metres. */
   icon(f, cell, a, b, c, size, s) {

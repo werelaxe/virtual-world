@@ -247,17 +247,19 @@ function selectLamps(ctx) {
   }
 }
 
-/** Share of water around the camera, 0..1 (five probes). */
+/** Share of water around the camera, 0..1. */
 function waterAround(ctx) {
   const ground = ctx.world.ground;
   if (!ground || typeof ground.surfaceAt !== 'function') return 0;
   const { x, z } = ctx.camera.position;
-  let n = 0;
-  if (ground.surfaceAt(x, z).water) n += 2;
-  if (ground.surfaceAt(x + 30, z).water) n++;
-  if (ground.surfaceAt(x - 30, z).water) n++;
-  if (ground.surfaceAt(x, z + 30).water) n++;
-  if (ground.surfaceAt(x, z - 30).water) n++;
+  let n = ground.surfaceAt(x, z).water ? 3 : 0;
+  // two rings of eight: a canal is 12-20 m wide and begins behind the roadway of its embankment
+  for (let i = 0; i < 8 && n < 3; i++) {
+    const c = Math.cos(i * 0.7854);
+    const d = Math.sin(i * 0.7854);
+    if (ground.surfaceAt(x + 15 * c, z + 15 * d).water) n++;
+    if (ground.surfaceAt(x + 30 * c, z + 30 * d).water) n++;
+  }
   return Math.min(1, n / 3);
 }
 
@@ -526,8 +528,9 @@ export default {
       env.rain = rain;
       env.snow = snow;
       env.wetness = wetness;
-      // over the water the morning haze never lets the far bank stand sharp (visibility 2.5 km), and a fog is denser
-      let density = m.fogDensity * (1 + 0.8 * mist * state.nearWater);
+      // over the water the morning haze never lets the far bank stand sharp (visibility 2.5 km), and a mist or a fog
+      // lies thicker there: 400-600 m along a canal where the streets still see a kilometre and more
+      let density = Math.min(m.fogDensity * (1 + 2.4 * mist * state.nearWater), Math.max(m.fogDensity, 0.011));
       density = Math.max(density, 0.0008 * mist * state.nearWater);
       env.fogDensity = density;
       gustAt(env.elapsed, _gust);

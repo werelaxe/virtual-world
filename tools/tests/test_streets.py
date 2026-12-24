@@ -69,6 +69,10 @@ def test_what_the_map_forbids_and_allows():
     assert _pk({**main, "parking:both": "no"}) == PK_DECIDED
     assert _pk({**main, "parking:both:restriction": "no_stopping"}) == PK_DECIDED
     assert _pk({**main, "parking:lane:both": "no_stopping"}) == PK_DECIDED
+    # forbidden for the one night a week when the street is washed (Furshtatskaya): cars by day
+    wash = {"parking:lane:both": "no_stopping", "parking:condition:both:time_interval": "Th 00:00-07:00"}
+    assert _pk({**main, **wash}) == _pk(main)
+    assert _pk({**main, **wash, "parking:condition:both:time_interval": "Mo-Fr 08:00-20:00"}) == PK_DECIDED
     assert _pk({**main, "parking:right": "no"}) == PK_DECIDED | PK_LEFT
     assert _pk({**main, "busway:right": "lane"}) == PK_DECIDED | PK_LEFT
     assert _pk({**main, "parking:left": "half_on_kerb"}) == PK_DECIDED | PK_RIGHT | PK_HALF_LEFT

@@ -13,7 +13,7 @@
  *
  * Kinds that belong to other systems (embankment walls, deck sides, parapets, the bed) are left alone.
  * Names of the extension: attribute `aGround`, varying `vGnd`, fragment globals `gndRough`, `gndTilt`,
- * `gndMetal`; another extension stacked on the same material may read them after `color_fragment`.
+ * `gndMetal`, `gndBare`; another extension stacked on the same material may read them after `color_fragment`.
  */
 import { MeshStandardMaterial } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
@@ -47,6 +47,7 @@ float gndRough = -1.0;
 float gndMetal = 0.0;
 vec2 gndTilt = vec2(0.0);
 float gndSky = 0.0;
+vec3 gndBare = vec3(0.0); // the surface before any snow: the weather lets it show where the snow is worn through
 
 // Joints of a unit grid, box-filtered: q cell coordinate, j half width of the joint (cell units), f = fwidth.
 float gndJoint(vec2 q, vec2 j, vec2 f) {
@@ -349,6 +350,9 @@ const COLOR = /* glsl */ `
 
     // ---- rain: damp first in patches, then dark and glossy, water standing in the hollows
     float gW = uWetness;
+    // grass and earth drink the rain: no film, no mirror; setts and slabs are polished by feet and wheels
+    bool gSoft = gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED} || gMat == ${MAT.WORN};
+    bool gBlocks = gMat == ${MAT.SETT} || gMat == ${MAT.PLAZA} || gMat == ${MAT.PAVERS} || gMat == ${MAT.SLABS} || gMat == ${MAT.FLAGS};
     if (gW > 0.002) {
       float damp = clamp(gW * 1.6 - (1.0 - gW) * (gN2 * 0.7 + gN1 * 0.3), 0.0, 1.0);
       float pn = vwNoise2(gPl * 0.27 + 71.0) * 0.6 + gN1 * 0.25 + gN2 * 0.15;
@@ -358,13 +362,14 @@ const COLOR = /* glsl */ `
       // the film is never even: where water runs it lies smooth as glass and mirrors the fronts across the street, on
       // the grain between it is broken (docs/style/life.md 9.8)
       float sheet = gUp * damp * smoothstep(0.34, 0.6, pn) * smoothstep(0.35, 1.0, gW);
-      gRough = mix(gRough, mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)) * (1.0 - 0.5 * sheet), damp);
+      gRough = mix(gRough, gSoft ? 0.85 : gBlocks ? 0.3 - 0.12 * sheet : mix(0.6, 0.27, clamp(gPor, 0.0, 1.0)) * (1.0 - 0.5 * sheet), damp);
       gTl *= 1.0 - 0.6 * sheet;
       gCol = mix(gCol, gCol * 0.6, pud);
       gRough = mix(gRough, 0.04, pud);
       gTl *= 1.0 - pud;
-      gndSky = mix((0.55 + 0.06 * sheet) * damp, 1.0, pud); // above 0.62 the weather takes it for standing water
+      gndSky = mix((gSoft ? 0.12 : 0.55 + 0.06 * sheet) * damp, 1.0, pud); // above 0.62 the weather takes it for standing water
     }
+    gndBare = gCol;
     // ---- snow: lies on what is not driven or trodden, grey slush where it is
     float gS = uSnow;
     if (gS > 0.002) {

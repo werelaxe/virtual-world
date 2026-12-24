@@ -148,6 +148,43 @@ export function remapOverview(rgba, w, h) {
   return { lamp, lampWidth: lw, lampHeight: lh };
 }
 
+/**
+ * The two textures of the far ground: the colours at half resolution with the lamp map in their alpha, and the water
+ * cut (1 land, 0 water) at full resolution. Together less than half of the memory of the whole picture with mipmaps;
+ * the shore keeps its sharp edge and takes the colour of the land alone.
+ * @param {Uint8Array} rgba `w * h * 4`, remapped @param {number} w @param {number} h
+ * @param {{lamp: Uint8Array, lampWidth: number, lampHeight: number}} lamps of `remapOverview`
+ * @returns {{color: Uint8Array, cut: Uint8Array}}
+ */
+export function packOverview(rgba, w, h, lamps) {
+  const lw = lamps.lampWidth;
+  const color = new Uint8Array(lw * lamps.lampHeight * 4);
+  const cut = new Uint8Array(w * h);
+  for (let i = 0; i < cut.length; i++) cut[i] = rgba[i * 4 + 3];
+  for (let y = 0; y < lamps.lampHeight; y++) {
+    for (let x = 0; x < lw; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let k = 0; k < 4; k++) {
+        const o = (Math.min(h - 1, y * 2 + (k >> 1)) * w + Math.min(w - 1, x * 2 + (k & 1))) * 4;
+        const m = rgba[o + 3] >= 128 ? 1 : 0.001;
+        r += rgba[o] * m;
+        g += rgba[o + 1] * m;
+        b += rgba[o + 2] * m;
+        n += m;
+      }
+      const q = y * lw + x;
+      color[q * 4] = Math.round(r / n);
+      color[q * 4 + 1] = Math.round(g / n);
+      color[q * 4 + 2] = Math.round(b / n);
+      color[q * 4 + 3] = lamps.lamp[q];
+    }
+  }
+  return { color, cut };
+}
+
 /** Average linear-free (sRGB byte) colour of the land of a picture, for the land beyond the data. */
 export function averageLand(rgba, w, h, step = 7) {
   let r = 0;

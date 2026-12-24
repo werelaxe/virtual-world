@@ -9,7 +9,8 @@
  * The walls follow the real OSM outline (`env.outline()`), cleaned: the spike on the Perinnaya line goes,
  * collinear points merge and every rounded corner is re-cut into equal chords of about 5.4 m so that each
  * carries one arch. The lower tier is an open arcade in front of a gallery 4.2 m deep, with arched shop
- * windows on its back wall (lit at night); the upper tier has glazed arched windows. A hipped roof rises from
+ * windows on its back wall (lit at night); the upper tier is a second open gallery with a low railing and shop windows at its
+ * back (photographs of the Nevsky line). A hipped roof rises from
  * the cornice to a ridge 10.75 m in and falls to the courtyard wall 21.5 m in. The later buildings of the
  * courtyards are drawn as plain volumes from their OSM parts (the generic city drew them from the same data).
  *
@@ -73,9 +74,11 @@ const W = {
   bay: 4.5,
   archW: 3.3,
   archTop: 5.3,
-  winW: 2.3,
-  winSill: 7.55,
-  winH: 3.05,
+  upW: 2.6, // the arches of the upper gallery, from a photograph: 0.58 of the bay, down to the belt
+  upSill: 7.0,
+  upH: 3.6,
+  upShopW: 2.1,
+  upShopH: 2.9,
   shopW: 2.7,
   shopH: 4.4,
   shopSill: 0.3,
@@ -91,13 +94,13 @@ function materials(k) {
     wall: k.mat(K.plaster, '#ECD890'),
     trim: k.mat(K.plaster, '#F4F0E4'),
     plinth: k.mat(K.stone, '#8E8882', { pattern: P.ashlar, param: 45 }),
-    gallery: k.mat(K.plaster, '#E6D18E', { ao: 0.8 }),
-    ceiling: k.mat(K.plaster, '#EFE8D4', { ao: 0.7 }),
+    gallery: k.mat(K.plaster, '#E6D18E', { ao: 0.5, flood: 0.5 }),
+    ceiling: k.mat(K.plaster, '#EFE8D4', { ao: 0.4, flood: 0.5 }),
     roof: k.mat(K.roof, '#6B726C', { pattern: P.seams, param: 55 }),
     // the courtyards are not floodlit (life.md 10.2: the fronts are): their walls stay dark round the lit windows
     court: k.mat(K.plaster, '#E2CD92', { flood: 0 }),
     courtRoof: k.mat(K.roof, '#686D6C', { pattern: P.seams, param: 60, flood: 0 }),
-    shade: k.mat(K.flat, '#2A2C2B'),
+    iron: k.mat(K.metal, '#23282A'),
     shopFrame: k.mat(K.wood, '#3A2E26'),
     metro: k.mat(K.flat, '#1F57A8'),
     white: k.mat(K.flat, '#F7F7F2'),
@@ -284,23 +287,46 @@ function makeParts(g, k, M) {
       for (const s of [-1, 1]) p.box({ w: 0.3, h: 0.2, d: 0.1, x: s * (W.archW / 2 + 0.09), y: spring - 0.2, z: 0.05, open: 'k' });
     }
   });
-  P.win = g.part((p) => {
-    p.mat(M.wall);
-    p.window({ w: W.winW, h: W.winH, head: 'round', bars: [2, 4], lit: 0.45, reveal: 0.28, trimMat: M.trim, surround: { type: 'band', w: 0.16, proj: 0.05 }, sill: { h: 0.12, proj: 0.1 }, keystone: true });
+  // the arch of the upper gallery: archivolt, imposts, a low railing
+  P.archUp = g.part((p) => {
+    p.mat(M.trim);
+    if (!p.near) return;
+    const r = W.upW / 2, sp = W.upSill + W.upH - r, aw = 0.2, ap = 0.06;
+    const pts = k.archPoints(W.upW, r, p.seg(12, 8)).map((q) => [q[0], sp + q[1]]);
+    p.sweepV({ path: pts, profile: [[0, 0], [ap, 0], [ap, aw * 0.7], [ap * 0.4, aw], [0, aw]], z: 0, caps: true });
+    for (const s of [-1, 1]) p.box({ w: 0.36, h: 0.17, d: 0.09, x: s * (r + 0.12), y: sp - 0.17, z: 0.045, open: 'k' });
+    p.mat(M.iron);
+    p.box({ w: W.upW, h: 0.05, d: 0.05, x: 0, y: W.upSill + 0.86, z: -0.3, open: 'lr' });
+    for (let i = 1; i < 14; i++) {
+      const x = -r + (i * W.upW) / 14;
+      p.quad([x - 0.012, W.upSill, -0.3], [x + 0.012, W.upSill, -0.3], [x + 0.012, W.upSill + 0.88, -0.3], [x - 0.012, W.upSill + 0.88, -0.3]);
+    }
+  });
+  // the shop windows at the back; from as far as the mid level is seen the piers hide half of each
+  const half = g.near ? 1 : 0.5;
+  P.shopUp = g.part((p) => {
+    p.mat(M.gallery);
+    p.window({ w: W.upShopW * half, h: W.upShopH * (0.6 + 0.4 * half), head: 'round', bars: [2, 3], lit: 0.7, glass: 'shop', reveal: 0.16, frameMat: M.shopFrame, frame: 0.08, surround: false, sill: false });
   });
   P.shop = g.part((p) => {
     p.mat(M.gallery);
-    p.window({ w: W.shopW, h: W.shopH, head: 'round', bars: [3, 4], lit: 0.85, reveal: 0.16, frameMat: M.shopFrame, frame: 0.09, surround: false, sill: false });
+    p.window({ w: W.shopW * half, h: W.shopH, head: 'round', bars: [3, 4], lit: 0.85, glass: 'shop', reveal: 0.16, frameMat: M.shopFrame, frame: 0.09, surround: false, sill: false });
   });
-  // the dark arch of the mid level: a rectangle and a half disc a hair in front of the wall
+  // the arches of the mid level: a rectangle and a half disc a hair in front of the wall (the shop window of the
+  // gallery is put on it)
   P.archMid = g.part((p) => {
-    p.mat(M.shade);
     const z = 0.03, n = 6;
-    p.quad([-W.archW / 2, 0, z], [W.archW / 2, 0, z], [W.archW / 2, spring, z], [-W.archW / 2, spring, z]);
-    for (let i = 0; i < n; i++) {
-      const a0 = (i / n) * Math.PI, a1 = ((i + 1) / n) * Math.PI;
-      p.face([[0, spring, z], [rise * Math.cos(a0), spring + rise * Math.sin(a0), z], [rise * Math.cos(a1), spring + rise * Math.sin(a1), z]]);
-    }
+    const arch = (w, y0, h) => {
+      const r = w / 2, sp = y0 + h - r;
+      p.mat(M.gallery);
+      p.quad([-r, y0, z], [r, y0, z], [r, sp, z], [-r, sp, z]);
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * Math.PI, a1 = ((i + 1) / n) * Math.PI;
+        p.face([[0, sp, z], [r * Math.cos(a0), sp + r * Math.sin(a0), z], [r * Math.cos(a1), sp + r * Math.sin(a1), z]]);
+      }
+    };
+    arch(W.archW, 0, W.archTop);
+    arch(W.upW, W.upSill, W.upH);
   });
   P.pilMid = g.part((p) => {
     p.mat(M.trim);
@@ -343,13 +369,13 @@ function arcadeNear(g, k, M, P, G) {
       // granite plinth on the piers
       g.mat(M.plinth);
       for (const [x0, x1] of piers(r)) g.box({ w: x1 - x0, h: W.plinth, d: 0.09, x: (x0 + x1) / 2, y: 0, z: 0.045, open: 'kb' });
-      // upper tier: wall with arched windows
+      // upper tier: the wall of the second gallery, cut through
       g.mat(M.wall);
-      const wins = r.centres.map((cx) => ({ x: cx, y: W.winSill, w: W.winW, h: W.winH, head: 'round' }));
-      g.wallOpenings({ x0: 0, y0: W.t1, w: r.len, h: W.t2 - W.t1, holes: wins, depth: 0, z: 0 });
+      const ups = r.centres.map((cx) => ({ x: cx, y: W.upSill, w: W.upW, h: W.upH, head: 'round' }));
+      g.wallOpenings({ x0: 0, y0: W.t1, w: r.len, h: W.t2 - W.t1, holes: ups, depth: W.wall, z: 0 });
       for (const cx of r.centres) {
         g.put(P.arch, cx, 0, 0);
-        g.put(P.win, cx, W.winSill, 0);
+        g.put(P.archUp, cx, 0, 0);
       }
       // pilasters at the bay boundaries (the portico has its own order)
       if (!r.portico && r.nb) {
@@ -378,14 +404,17 @@ function arcadeNear(g, k, M, P, G) {
   if (G.metro) metroSign(g, M, G.metro, rise);
 }
 
-/** Ceiling and shop fronts of the gallery behind the lower arcade. */
+/** Ceiling and shop fronts of the galleries behind the two arcades. */
 function gallery(g, k, M, P, G) {
   const n = G.R.length;
   g.mat(M.ceiling);
   for (let i = 0; i < n; i++) {
     const a = G.TR[i], b = G.TR[(i + 1) % n], c = G.BR[(i + 1) % n], d = G.BR[i];
     // facing down
-    g.quad([a[0], W.t1, a[1]], [d[0], W.t1, d[1]], [c[0], W.t1, c[1]], [b[0], W.t1, b[1]]);
+    for (const y of [W.t1, W.t2 - 0.3]) g.quad([a[0], y, a[1]], [d[0], y, d[1]], [c[0], y, c[1]], [b[0], y, b[1]]);
+    // the floor of the upper one, seen from the air
+    const f = W.upSill;
+    g.quad([a[0], f, a[1]], [b[0], f, b[1]], [c[0], f, c[1]], [d[0], f, d[1]]);
   }
   for (const r of G.runs) {
     const a = G.BR[r.i], b = G.BR[(r.i + 1) % n];
@@ -396,7 +425,11 @@ function gallery(g, k, M, P, G) {
     g.push().at(a[0], 0, a[1]).rotY(r.deg);
     g.mat(M.gallery);
     g.wallOpenings({ x0: 0, y0: -0.3, w: len, h: W.t1 + 0.3, holes: shops.map((x) => ({ x, y: W.shopSill, w: W.shopW, h: W.shopH, head: 'round' })), depth: 0, z: 0 });
-    for (const x of shops) g.put(P.shop, x, W.shopSill, 0);
+    g.wallOpenings({ x0: 0, y0: W.upSill, w: len, h: W.t2 - W.upSill, holes: shops.map((x) => ({ x, y: W.upSill + 0.02, w: W.upShopW, h: W.upShopH, head: 'round' })), depth: 0, z: 0 });
+    for (const x of shops) {
+      g.put(P.shop, x, W.shopSill, 0);
+      g.put(P.shopUp, x, W.upSill + 0.02, 0);
+    }
     g.pop();
   }
 }
@@ -443,7 +476,8 @@ function arcadeMid(g, k, M, P, G) {
       g.quad([0, 0, 0], [r.len, 0, 0], [r.len, W.t2, 0], [0, W.t2, 0]);
       for (const cx of r.centres) {
         g.put(P.archMid, cx, 0, 0);
-        g.put(P.win, cx, W.winSill, 0);
+        g.put(P.shop, cx, W.shopSill, 0);
+        g.put(P.shopUp, cx, W.upSill + 0.02, 0);
       }
       if (!r.portico && r.nb) for (let j = 0; j <= r.nb; j++) g.put(P.pilMid, Math.min(r.len - 0.4, Math.max(0.4, j * r.bw)), 0, 0);
       if (r.portico) portico(g, k, M, r);
@@ -458,8 +492,8 @@ function arcadeFar(g, k, M, G) {
     y: 0,
     bay: W.bay,
     storeys: [
-      { h: W.t1, mat: M.wall, window: { w: W.archW, h: W.archTop - 0.1, sill: 0 } },
-      { h: W.t2 - W.t1, mat: M.wall, window: { w: W.winW, h: W.winH, sill: W.winSill - W.t1 } },
+      { h: W.t1, mat: M.wall, window: { w: W.archW, h: W.archTop - 0.1, sill: 0, open: true } },
+      { h: W.t2 - W.t1, mat: M.wall, window: { w: W.upW, h: W.upH, sill: W.upSill - W.t1, open: true } },
     ],
     trimMat: M.trim,
     cornice: { h: W.cornice, proj: 0.7 },

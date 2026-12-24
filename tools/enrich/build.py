@@ -629,8 +629,11 @@ def main(city_dir: str):
         if not hit:
             log(f'  landmark not found in OSM: {lm.get("n")}')
 
-    facts = [sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'], lm_by_b.get(i), names)
-             for i, b in enumerate(B)]
+    # a row with `late` corrects its own building after the styles of the unknown houses round it are estimated:
+    # the neighbours (and with them the colours of whole streets) stay as they were before the correction
+    late = {i: lm for i, lm in lm_by_b.items() if lm.get('late')}
+    facts = [sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'],
+                           None if i in late else lm_by_b.get(i), names) for i, b in enumerate(B)]
 
     # --- rules by building type for what no register describes
     decided = [None] * n      # (style, origin, how)
@@ -675,6 +678,11 @@ def main(city_dir: str):
         if decided[i] is None:
             style, how = est.predict(i, facts[i])
             decided[i] = (style, 'estimate', how)
+    for i, lm in late.items():
+        b = B[i]
+        facts[i] = sourced_facts(b, joined.get(str(b['id']), {}), wd['items'], wd['labels'], lm, names)
+        if facts[i].get('ar'):
+            decided[i] = (facts[i]['ar'], facts[i]['arSrc'], '')
 
     # --- write
     out = {}

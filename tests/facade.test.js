@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { solveStack } from '../src/world/facade/stack.js';
 import { STYLES, NOT_HOUSES } from '../src/world/facade/styles.js';
 import { ringSegments, KIND_STREET, KIND_COURT, KIND_PARTY, KIND_PASSAGE } from '../src/world/facade/segments.js';
-import { planTile, COL_DOOR, COL_SHOPDOOR, COL_ARCH } from '../src/world/facade/plan.js';
+import { planTile, windowAt, COL_DOOR, COL_SHOPDOOR, COL_ARCH } from '../src/world/facade/plan.js';
 import { facadeColors, tileColorRanks } from '../src/world/facade/colors.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { FacadeWriter, SURF_WALL, SURF_WINDOW, SURF_PANEL } from '../src/world/facade/writer.js';
@@ -260,6 +260,60 @@ describe('plan: special kinds and streets', () => {
   it('gives a low sacral volume (a colonnade, a porch) no row of windows', () => {
     const t = { i: 0, j: 0, ways: [], buildings: [{ id: 9, k: 'cathedral', h: 4.5, lv: 1, rs: 'flat', rh: 0, era: 'historic', ar: 'classicism', p: [rc(10, 120, 40, 130)], wf: [[2, 0, 0, 0]] }] };
     expect(planTile(t, STYLE).volumes[0].blank).toBe(true);
+    const chapel = { id: 9, k: 'chapel', h: 4.6, lv: 1, rs: 'hipped', rh: 0.6, era: 'historic', ar: 'eclectic', p: [rc(10, 120, 14, 124)], wf: [[2, 2, 2, 2]] };
+    const vp = planTile({ i: 0, j: 0, ways: [], buildings: [chapel] }, STYLE).volumes[0]; // a chapel is that low itself
+    expect(vp.blank).toBe(false);
+    expect(vp.segs.filter((s) => windowAt(vp, s, 0, 0)).length).toBe(3);
+  });
+
+  it('paints a church in one colour and lights a high one by two rows of windows, with no belt and no blind attic', () => {
+    const plan = (h, ar = 'baroque') => {
+      const b = { id: 9, k: 'church', h, lv: 1, rs: 'flat', rh: 0, era: 'historic', ar, p: [rc(10, 120, 50, 140)], wf: [[2, 0, 0, 0]] };
+      const tile = { i: 0, j: 0, ways: WAYS, buildings: [b] };
+      for (const lod of ['near', 'mid']) {
+        const mesh = buildBuildings(tile, { lod, style: STYLE });
+        expect(mesh).toBeTruthy();
+      }
+      return planTile(tile, STYLE).volumes[0];
+    };
+    for (const [h, rows] of [[8, 1], [17, 2], [24, 2]]) {
+      const vp = plan(h);
+      expect(vp.stack.lv).toBe(rows);
+      expect(vp.rowsS.filter(Boolean).length).toBe(rows);
+      expect(vp.stack.beltA).toBeNull();
+      expect(vp.stack.attic).toBeNull();
+      expect(vp.colors.ground).toEqual(vp.colors.wall);
+      const s = vp.segs.find((q) => q.N > 2);
+      expect(windowAt(vp, s, 0, 0).lit).toBe(3); // no curtains, no lamp of a flat
+      // no bare third of a wall under the cornice, and the panel of a row can hold its window (10.2 m)
+      expect(vp.rowsS[rows - 1].y1).toBeGreaterThan(0.66 * h);
+      vp.rowsS.forEach((r, i) => {
+        expect(r.y0).toBeGreaterThan(vp.stack.floors[i].y0);
+        expect(r.y1).toBeLessThan(vp.stack.floors[i].y1 + 1e-9);
+        expect(r.y1).toBeLessThan(vp.stack.friezeY);
+        expect(r.y1 - (i ? vp.stack.floors[i].y0 : 0)).toBeLessThan(10.2);
+      });
+    }
+  });
+
+  it('opens an arched window in every face of a drum, of a belfry tier and of a small chapel, but not where the data says nw', () => {
+    const gon = (n, d) => {
+      const out = [];
+      for (let k = 0; k < n; k++) out.push(Math.round(3000 + 50 * d * Math.cos((2 * Math.PI * k) / n)), Math.round(13000 + 50 * d * Math.sin((2 * Math.PI * k) / n)));
+      return out;
+    };
+    const plan = (n, d, extra) => {
+      const b = { id: 9, k: 'church', lv: 1, rs: 'dome', rh: 4, h: 25, mh: 14, era: 'historic', ar: 'baroque', p: [gon(n, d)], wf: [new Array(n).fill(2)], ...extra };
+      return planTile({ i: 0, j: 0, ways: WAYS, buildings: [b] }, STYLE).volumes[0];
+    };
+    const drum = plan(12, 8.6);
+    expect(drum.blank).toBe(false);
+    expect(drum.segs.every((s) => s.N === 1 && windowAt(drum, s, 0, 0))).toBe(true);
+    expect(drum.rowsS[0].y1).toBeLessThan(drum.stack.friezeY);
+    expect(plan(12, 8.6, { nw: 1 }).blank).toBe(true);
+    expect(plan(12, 8.6, { k: 'yes' }).blank).toBe(true); // a dome on a house
+    const chapel = plan(8, 5.9, { rs: 'hipped', rh: 1.1, h: 7.7, mh: 0 });
+    expect(chapel.segs.filter((s) => windowAt(chapel, s, 0, 0)).length).toBeGreaterThanOrEqual(7); // the door has one
   });
 
   it('opens shops along an avenue but hardly along an embankment', () => {

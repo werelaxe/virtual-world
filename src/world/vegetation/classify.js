@@ -15,7 +15,7 @@
  * named gardens (gardens.js). Tier E streets, which the pipeline leaves without trees, get rows on their
  * verges (street.md §11.1: 6-8 m apart). Nothing is planted on the parade streets.
  */
-import { seedFrom, Rng } from '../../core/rng.js';
+import { seedFrom, hashFloat, Rng } from '../../core/rng.js';
 import { pointInRing, distSqToSegment } from '../../core/geo.js';
 import { SPECIES, SP, CONTEXT, FAMILY, speciesWeights, pickSpecies } from './species.js';
 import { buildWorks } from './treillage.js';
@@ -144,6 +144,8 @@ function prepare(tile, mapped) {
   }
   return { areas, water, roads, buildings, ways };
 }
+
+const boxArea = (b) => (b[2] - b[0]) * (b[3] - b[1]);
 
 function boxDist(x, y, box) {
   const dx = Math.max(box[0] - x, 0, x - box[2]);
@@ -689,7 +691,8 @@ class PointGrid {
     if (!a) this.map.set(k, (a = []));
     a.push(x, y);
   }
-  near(x, y, d) {
+  /** Is there a point within `d` (and further than `own`: a tree is no neighbour of itself)? */
+  near(x, y, d, own = -1) {
     const c = this.cell;
     const r = Math.ceil(d / c);
     const ci = Math.floor(x / c);
@@ -699,7 +702,10 @@ class PointGrid {
       for (let j = cj - r; j <= cj + r; j++) {
         const a = this.map.get(`${i},${j}`);
         if (!a) continue;
-        for (let k = 0; k < a.length; k += 2) if ((a[k] - x) ** 2 + (a[k + 1] - y) ** 2 < d2) return true;
+        for (let k = 0; k < a.length; k += 2) {
+          const q = (a[k] - x) ** 2 + (a[k + 1] - y) ** 2;
+          if (q < d2 && !(own > 0 && q < own * own)) return true;
+        }
       }
     }
     return false;
@@ -840,8 +846,17 @@ export function classifyTile(tile, opts) {
     const s = SPECIES[species];
     let h = prop && prop.h > 0 ? prop.h : (s.id === 'poplar' ? 24 : 13) * (0.8 + 0.4 * r.next());
     // the heights of the data are fillers, those of mapped trees too (8-17 m where the map gives none)
+    let rowScale = 1;
     const old = !!(g && g.minHeight && prop && (prop.g || (g.old && r.next() < g.old)));
     if (old) h = Math.max(h, g.minHeight * (0.85 + 0.3 * r.next()));
+    else if (prop && ctx.context !== CONTEXT.GARDEN && ctx.context !== CONTEXT.YARD && s.id !== 'poplar' && s.family !== FAMILY.CONIFER && grid.near(x, y, 16, 0.5)) {
+      // trees of a row were planted together and stand level with each other: one height for the street (a stretch of
+      // it, where it has no name), give or take a tenth
+      const level = 11 + 5 * (wayName ? hashFloat('row', wayName) : hashFloat('row', Math.floor(pe / 160), Math.floor(pn / 160)));
+      const data = h;
+      h = level * (0.91 + 0.18 * r.next());
+      rowScale = data > 0 ? h / data : 1;
+    }
     if (s.id === 'rowan') h = Math.min(h, 5 + 3 * r.next());
     if (s.id === 'boxelder') h = Math.min(h, 7 + 5 * r.next());
     let flags = 0;
@@ -849,13 +864,15 @@ export function classifyTile(tile, opts) {
     if (row && rules && wayName && rules.clippedRows.includes(wayName) && s.id === 'lime') flags |= TREE_FLAG.CLIPPED;
     // old garden trees over the clipped walls carry their crowns high (no branch through a trellis)
     if (boulevard || (ctx.context === CONTEXT.STREET && ctx.wayDist < 4) || (g && g.liftCrowns)) flags |= TREE_FLAG.LIFTED;
-    if (s.id === 'elm' && r.next() < 0.25) flags |= TREE_FLAG.DEAD;
-    if (!g && (ctx.context === CONTEXT.YARD || ctx.context === CONTEXT.SOVIET) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
+    // a dead elm waits for the saw in a yard or an outlying district; the show streets and gardens are cleared first
+    if (s.id === 'elm' && r.next() < 0.25 && !g && (ctx.context === CONTEXT.SOVIET || (ctx.context === CONTEXT.YARD && ctx.wayDist > 25))) flags |= TREE_FLAG.DEAD;
+    // limewashed trunks: housing estates and the inner yards, not the squares and streets of the centre
+    if (!g && (ctx.context === CONTEXT.SOVIET || (ctx.context === CONTEXT.YARD && ctx.wayDist > 25)) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
     if (!prop) {
       h = 7 + 9 * r.next();
       if (h < 9) flags |= TREE_FLAG.YOUNG;
     }
-    const cr = crownRadius(prop, h, species, r, old);
+    const cr = crownRadius(prop, h, species, r, old) * Math.sqrt(rowScale);
     writeTree(trees, o, ox + x, curb, oz - y, h, cr, species, flags, r);
     o += INSTANCE_STRIDE;
     stats.contexts[ctx.context]++;
@@ -912,11 +929,15 @@ export function classifyTile(tile, opts) {
   for (const a of f.areas) {
     let k = 0;
     if (a.k === 'grass') k = LAWN.MOWN;
-    else if (a.k === 'park' || a.k === 'garden' || a.k === 'cemetery') k = LAWN.ROUGH;
+    // the squares and gardens of the centre are mown (street.md §11.5); only the depth of a big park (a tile full of
+    // it) is left longer
+    else if (a.k === 'park' || a.k === 'garden') k = boxArea(a.box) < 60000 ? LAWN.MOWN : LAWN.ROUGH;
+    else if (a.k === 'cemetery') k = LAWN.ROUGH;
     else if (a.k === 'pitch' && (!a.s || a.s === 'grass')) k = LAWN.MOWN;
     else if (a.k === 'flowerbed') k = LAWN.BED;
     else if (a.k === 'scrub') k = LAWN.SCRUB;
-    else if (a.k === 'forest') k = LAWN.WILD;
+    // a clump of trees in a garden is mapped as a wood too: long grass only in a real one
+    else if (a.k === 'forest') k = boxArea(a.box) < 30000 ? LAWN.ROUGH : LAWN.WILD;
     if (!k) continue;
     if (k !== LAWN.BED && k !== LAWN.MOWN && mownGarden(a.rings[0], ox, j * T, rules)) k = LAWN.MOWN;
     lawns.push({ k, rings: a.rings.map((r) => Float32Array.from(r)), box: a.box });

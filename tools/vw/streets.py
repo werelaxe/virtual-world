@@ -15,6 +15,7 @@ Cache layer written: `streets` {"<way id>": [w, w0 | None, pk]} for the ways who
 from __future__ import annotations
 
 import math
+import re
 import time
 from collections import Counter
 
@@ -63,6 +64,7 @@ PARK_SIDE = {"tertiary", "unclassified", "residential"}
 _NO = {"no", "no_parking", "no_stopping", "no_standing", "fire_lane", "none"}
 _LANE = {"lane", "parallel", "diagonal", "perpendicular", "marked", "yes", "street_side", "shoulder"}
 _KERB = {"on_kerb", "half_on_kerb"}
+_WASH = re.compile(r"[A-Z][a-z] 00:00-0[1-9]:00")
 
 
 def _footways(net: list[Seg]) -> list:
@@ -188,6 +190,10 @@ def mapped_parking(tags: dict) -> dict:
             t = tags.get(key)
             if t:
                 v = "no" if t in _NO or t == "separate" else "kerb" if t in _KERB else "lane" if t in _LANE else None
+                # (old tagging: forbidden for the one night a week when the street is washed; free by day)
+                when = tags.get(f"parking:condition:{side}:time_interval", tags.get("parking:condition:both:time_interval"))
+                if v == "no" and when and _WASH.fullmatch(when.strip()):
+                    v = None
                 break
         for key in (f"parking:{side}:restriction", "parking:both:restriction", f"parking:condition:{side}",
                     "parking:condition:both"):

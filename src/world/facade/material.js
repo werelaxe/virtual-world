@@ -22,12 +22,15 @@
  *
  * - at arm's length the grain, cracks, patches and rain streaks of the walls (wear.js).
  *
+ * How much of what lies behind the glass and of the wear on the walls is compiled is the define `FAC_DETAIL`
+ * (0 none, 1 simple, 2 everything), the setting `facade.detail`: `setFacadeDetail(material, name)`.
+ *
  * Wet weather (`uWetness`) darkens the walls and makes them glossier.
  */
 import { MeshDepthMaterial, RGBADepthPacking } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { MODERN_HEADER, MODERN_SHEET } from './modern/glsl.js';
-import { INTERIOR_GLSL } from './interior.js';
+import { INTERIOR_GLSL, PANE_GLSL } from './interior.js';
 import { WEAR_GLSL } from './wear.js';
 
 export const FACADE_EXT_ID = 'vw-facade';
@@ -49,6 +52,25 @@ export const FACADE_UNIFORMS = {
   uFacOffice: { value: 0 },
   uFacCleaner: { value: -1 },
 };
+
+/** Values of the setting `facade.detail` and of the define `FAC_DETAIL` they compile. */
+export const FACADE_DETAIL = Object.freeze({ off: 0, simple: 1, full: 2 });
+
+/**
+ * Compile a facade material with more or less of the rooms behind the glass and of the wear of the walls. The code left
+ * out is not in the program at all (a graphics driver may run both sides of a branch).
+ * @param {import('three').Material} material a material `applyFacadeMaterial` was called on
+ * @param {'off'|'simple'|'full'} name
+ * @returns {boolean} whether the program changes
+ */
+export function setFacadeDetail(material, name) {
+  const v = FACADE_DETAIL[name] === undefined ? FACADE_DETAIL.full : FACADE_DETAIL[name];
+  if (!material.defines) material.defines = {};
+  if (material.defines.FAC_DETAIL === v) return false;
+  material.defines.FAC_DETAIL = v;
+  material.needsUpdate = true;
+  return true;
+}
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aSurf;
@@ -80,6 +102,9 @@ vFacWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 #endif`;
 
 const FRAGMENT_HEADER = /* glsl */ `
+#ifndef FAC_DETAIL
+#define FAC_DETAIL 2
+#endif
 uniform float uNight;
 uniform float uWindowLight;
 uniform float uFacFlood;
@@ -125,13 +150,7 @@ float facSide = 0.0;
 #define FAC_SHOP_NIGHT 0.36 // a closed shop keeps its standby lamp: 0.075 of this
 #define FAC_SHOP_DAY 0.24
 
-// Coverage of a line of half width hw at distance d from its axis, px = units per pixel: a line thinner than a
-// pixel keeps a pixel of width and loses strength instead of flickering.
-float facLine(float d, float hw, float px) {
-  float w = max(hw, 0.5 * px);
-  return (1.0 - smoothstep(w - 0.5 * px, w + 0.5 * px, d)) * min(1.0, hw / (0.5 * px));
-}
-float facDither(vec2 p) {
+${PANE_GLSL}float facDither(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 vec3 facSky(vec3 d) {
@@ -247,15 +266,6 @@ vec3 facFrameCol(int idx) {
   if (idx == 2) return vec3(0.07, 0.04, 0.024);
   if (idx == 3) return vec3(0.03, 0.07, 0.045);
   return vec3(0.82, 0.81, 0.76);
-}
-// Colour of a thing on display in a lit shop at night (linear), from one random number: half pale packaging (white,
-// grey, kraft), half a hue of the wheel at a middle value and saturation.
-vec3 facPackCol(float k) {
-  vec3 pale = mix(vec3(0.74, 0.73, 0.7), vec3(0.5, 0.38, 0.24), step(0.72, fract(k * 5.3)));
-  pale *= 0.75 + 0.25 * fract(k * 11.7);
-  vec3 hue = clamp(abs(fract(k * 3.7 + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-  vec3 col = mix(vec3(0.42), hue * 0.62, 0.62 + 0.25 * fract(k * 7.1));
-  return k < 0.5 ? pale : col;
 }
 // Things on the inner sill of a flat's window, seen against the room (life.md 10.5): pot plants in a quarter of the
 // windows, a cat in one in sixty. p: metres from the lower left corner of the opening; k: a random number of the
@@ -417,8 +427,13 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     if (trade == 6 || trade == 10 || trade == 11) lamp = vec3(1.0, 0.78, 0.5);
     if (trade == 5 || trade == 7) lamp = vec3(0.92, 0.96, 1.0);
     lamp *= 0.8 + 0.4 * fract(ten * 29.3);
+#if FAC_DETAIL > 0
     float far = smoothstep(0.07, 0.14, px);
+#else
+    float far = 1.0;
+#endif
     vec3 mean = (trade == 6 || trade == 4 ? vec3(0.27, 0.19, 0.12) : trade == 8 ? vec3(0.1) : vec3(0.36, 0.34, 0.31)) * (lamp * lampK * 0.85 + sky * 0.12);
+#if FAC_DETAIL > 0
     if (far < 1.0) {
       inner = facShop(p, size, k, trade, nth, ten, px, ik, -0.35, false, lamp, lampK, sky * 0.35 + vec3(0.004), front);
       // the display has spotlights of its own
@@ -426,11 +441,23 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
       inner = mix(inner, mean, far);
       front.a *= 1.0 - far;
     } else inner = mean;
+#else
+    // no room: brighter to the ceiling, where the lamps are, a darker foot
+    inner = mean * (0.75 + 0.5 * q.y);
+#endif
   } else {
     float day;
     float lampS;
     float bulb;
+#if FAC_DETAIL > 0
     vec3 c = facRoom(p, size, k, h, px, ik, day, lampS, bulb);
+#else
+    // no room: a mean wall, lit more to the ceiling
+    vec3 c = mix(vec3(0.34, 0.31, 0.25), vec3(0.3, 0.33, 0.33), h.x);
+    day = 0.2 + 0.16 * q.y;
+    lampS = 0.4 + 0.25 * q.y;
+    bulb = 0.0;
+#endif
     if (lit == 4) c = mix(c, vec3(0.62, 0.62, 0.6), 0.7);
     vec3 roomDay = c * sky * 0.5 * day;
     // cloth at the window, 10-15 cm behind the glass (life.md 10.5: tulle in 60 %, heavy curtains half drawn in 30 %,
@@ -440,27 +467,35 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     vec2 pc = p + k * 0.1;
     float xs = pc.x / size.x;
     float ys = pc.y / size.y;
-    float ff = 1.0 - smoothstep(0.012, 0.035, px);
+#if FAC_DETAIL > 0
+    float ff = 1.0 - smoothstep(0.012, 0.035, px); // folds
+#endif
     if (lit == 0) {
       float kind = h.x;
       float d2 = fract(h.x * 17.3 + h.y * 5.7);
       if (kind < 0.6) {
         // tulle: over the whole window, parted, tied back to the sides, or a short one on the lower half
-        float w = 28.0 + 26.0 * fract(h.x * 91.0);
-        float fold = 0.5 + 0.5 * sin(pc.x * w + 1.7 * sin(pc.x * w * 0.29 + h.y * 30.0) + 0.5 * sin(pc.y * 1.3 + h.z * 9.0));
-        fold = mix(0.5, fold, ff);
+        float fold = 0.5;
+#if FAC_DETAIL > 0
+        if (ff > 0.0) {
+          float w = 28.0 + 26.0 * fract(h.x * 91.0);
+          fold += ff * 0.5 * sin(pc.x * w + 1.7 * sin(pc.x * w * 0.29 + h.y * 30.0) + 0.5 * sin(pc.y * 1.3 + h.z * 9.0));
+        }
+#endif
         float hang = 1.0;
         float mx = abs(xs - 0.5) * 2.0;
         if (kind > 0.5) hang = smoothstep(0.0, 0.06, mx - 0.1 - 0.35 * h.y);
-        else if (kind > 0.4) {
+        else if (kind > 0.475) {
           float tb = clamp((1.0 - ys) / 0.58, 0.0, 1.0);
           hang = smoothstep(0.0, 0.05, mx - 0.02 - (0.5 + 0.25 * h.y) * tb * tb + 0.08 * (1.0 - smoothstep(0.2, 0.42, ys)));
         }
-        else if (kind > 0.33) hang = 1.0 - smoothstep(-px, px, pc.y - size.y * (0.42 + 0.2 * h.y));
+        else if (kind > 0.33 && kind < 0.4) hang = 1.0 - smoothstep(-px, px, pc.y - size.y * (0.42 + 0.2 * h.y));
         cur = hang * (0.62 + 0.3 * fold) * (0.84 + 0.22 * fract(h.y * 11.0));
         // washed white, cream or greyed with years; the lining in the shade of the folds
         curCol = mix(vec3(0.78, 0.78, 0.76), vec3(0.72, 0.66, 0.54), step(0.6, fract(h.z * 17.0)) * 0.7) * (0.74 + 0.26 * fold);
-        curCol *= 1.0 - 0.12 * ff * vwNoise2(pc * vec2(9.0, 3.0) + h.x * 40.0);
+#if FAC_DETAIL > 0
+        if (ff > 0.0) curCol *= 1.0 - 0.12 * ff * vwNoise2(pc * vec2(9.0, 3.0) + h.x * 40.0);
+#endif
       }
       if (d2 < 0.3) {
         // heavy curtains, half drawn
@@ -470,7 +505,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
         float dr = smoothstep(gap - 0.03, gap + 0.01, mx + 0.03 * sin(pc.y * 3.0 + h.x * 9.0));
         float hue = fract(h.z * 29.0);
         vec3 dc = hue < 0.25 ? vec3(0.42, 0.28, 0.16) : hue < 0.45 ? vec3(0.3, 0.07, 0.06) : hue < 0.62 ? vec3(0.1, 0.17, 0.12) : hue < 0.8 ? vec3(0.5, 0.45, 0.36) : vec3(0.17, 0.2, 0.28);
-        float fold = mix(0.5, 0.5 + 0.5 * sin(pc.x * 46.0 + 1.2 * sin(pc.x * 13.0 + h.x * 20.0)), ff);
+        float fold = 0.5;
+#if FAC_DETAIL > 0
+        if (ff > 0.0) fold += ff * 0.5 * sin(pc.x * 46.0 + 1.2 * sin(pc.x * 13.0 + h.x * 20.0));
+#endif
         curCol = mix(curCol, dc * (0.55 + 0.6 * fold), dr);
         cur = max(cur, dr * 0.96);
       } else if (kind > 0.6 && kind < 0.68) {
@@ -505,7 +543,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
       on = step(0.02, max(share, uNight)) * step(0.12, h.z);
       // a dim bulb on each landing, yellowish or cold
       lamp = mix(vec3(0.95, 0.85, 0.6), vec3(0.78, 0.86, 1.0), step(0.6, h.x)) * 0.5;
-    } else {
+    } else if (lit == 4) {
       // offices, schools, museums (life.md 10.5): lit in office hours, then a guard's window or two, and from 19:00 to
       // 21:00 the cleaner's floor; cold white tubes and panels, some warm
       on = max(step(h.y, uFacOffice / 0.95) * step(0.05, h.z), facClean ? step(0.3, h.z) * step(0.015, uFacOffice) : 0.0);
@@ -525,19 +563,23 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     inner = roomDay * (1.0 - cur) + on * lampL * mix(1.0, 0.4, curDay);
     front = vec4(curCol, cur * mix(0.5, 1.0, curDay));
     // pot plants and the odd cat on the sill, in front of the curtains (flats only)
-    if (lit == 0) {
+#if FAC_DETAIL > 0
+    if (lit == 0 && px < 0.1) {
       vec3 sillCol;
-      float sill = facSill(p, size, fract(h.x * 31.7 + h.z * 13.1), px, sillCol);
+      float sill = facSill(p, size, fract(h.x * 31.7 + h.z * 13.1), px, sillCol) * (1.0 - smoothstep(0.06, 0.1, px));
       front = mix(front, vec4(sillCol * mix(1.0, 3.2, curDay), 1.0), sill);
       inner *= 1.0 - 0.92 * sill;
     }
+#endif
   }
 
   // ---- the mirror: every pane of old glass hangs a hair out of the plane and is a little wavy; new glass is flat
   float ty = g == 4 ? max(size.y * 0.74, size.y - 0.75) : size.y * 0.7;
   vec2 pid = vec2(floor(p.x / (0.5 * size.x) + 0.001), step(ty, p.y));
   vec2 tilt = (vwHash22(pid * 1.7 + h.xy * 61.0 + 0.5) - 0.5) * (g == 3 ? 0.006 : g == 4 || g == 7 ? 0.008 : 0.03);
+#if FAC_DETAIL > 1
   if (g < 3 && px < 0.02) tilt += (vec2(vwNoise2(p * vec2(5.0, 3.0) + h.x * 70.0), vwNoise2(p * vec2(3.0, 6.0) + h.y * 70.0)) - 0.5) * 0.014 * (1.0 - px * 50.0);
+#endif
   vec3 Nw = normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0));
   vec3 R = reflect(-V, Nw);
   float vw = clamp(1.0 - dot(V, Nw), 0.0, 1.0);
@@ -797,7 +839,8 @@ if (facOn) {
       float t = fract(m.x / 0.17);
       fCol *= mix(1.0 - 0.5 * step(0.56, t), 0.78, far);
     } else if (pat == 2) {
-      fCol *= 1.0 + 0.07 * sin(m.y * 60.0) * (1.0 - far);
+      // mouldings: lines along the piece (up a jamb, whose cell says so); an underside has none
+      fCol *= 1.0 + 0.07 * sin((vFacCell.y > 0.5 ? m.x : m.y) * 60.0) * (1.0 - far) * step(abs(fN.y), 0.7);
     } else if (pat == 3) {
       float t = abs(fract(m.x / 0.2) - 0.5) * 2.0;
       float prof = 0.42 + 0.26 * sin(fract(m.y / 0.85) * 6.283 + 1.2);
@@ -1021,7 +1064,11 @@ if (facOn) {
           vec3 T = normalize(vec3(fN.z, 0.0, -fN.x) + vec3(1e-5, 0.0, 0.0));
           vec2 kr = clamp(vec2(-dot(fV, T), -fV.y) / vn, -14.0, 14.0);
           vec3 sky = facLightOn(fN, 0.0);
-          room = facShop(p, size, kr, trade, 3.0 + floor(hsh * 5.0), ten, px, 1.0 / (dist * vn), -0.02, true, lamp * (0.8 + 0.4 * fract(ten * 29.3)), lampK, sky * 0.35 + vec3(0.004), stuck);
+#if FAC_DETAIL > 0
+          if (px < 0.14) room = facShop(p, size, kr, trade, 3.0 + floor(hsh * 5.0), ten, px, 1.0 / (dist * vn), -0.02, true, lamp * (0.8 + 0.4 * fract(ten * 29.3)), lampK, sky * 0.35 + vec3(0.004), stuck);
+          else
+#endif
+          room = vec3(0.34, 0.31, 0.27) * (lamp * lampK * 0.85 + sky * 0.12);
           // hours and a sticker on the door
           vec2 pc = p - vec2(0.5 * size.x, 1.42);
           float a = facRect(pc, vec2(0.0), vec2(0.09, 0.125), px);
@@ -1076,7 +1123,9 @@ ${MODERN_SHEET}
       vec3 hh = facWinHash(floor(q.x), floor(q.y), 3.0, fSeed);
       float on = step(hh.y, uWindowLight * 0.6) * (1.0 - spandrel);
       fCol = mix(mix(vec3(0.02, 0.03, 0.035), fBase * 0.35, spandrel), vec3(0.12, 0.13, 0.14), mull);
-      facEmis = (1.0 - mull) * (facSky(R) * fres * 0.8 + on * vec3(0.95, 0.95, 0.9) * 0.8);
+      // a lit room behind it is as bright as one behind any other window, brightest under its ceiling
+      vec3 lampG = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.84, 0.6), step(0.45, hh.x));
+      facEmis = (1.0 - mull) * (facSky(R) * fres * 0.8 + on * lampG * FAC_ROOM_NIGHT * (0.18 + 0.5 * f.y * f.y) * (0.5 + 0.9 * hh.z));
       facGloss = 1.0 - mull;
       fR = 0.12;
     } else {

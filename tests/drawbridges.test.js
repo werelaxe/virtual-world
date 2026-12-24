@@ -563,6 +563,59 @@ describe('the fixed deck around a draw span', () => {
   }
 });
 
+describe('kerbs at the joints of a leaf', () => {
+  it('the kerbs of the fixed deck meet the straight ones of the leaf, also where they follow the lanes', () => {
+    let seen = 0;
+    for (const [name, d] of Object.entries(DRAW_DECKS)) {
+      const st = drawStyle(name);
+      if (!(st.footway > 0)) continue;
+      const [lo, hi] = [Math.min(...d.at), Math.max(...d.at)];
+      const kerb = 0.3;
+      const lines = [d.side[0] - st.footway - kerb, d.side[0] - st.footway, -(d.side[1] - st.footway - kerb), -(d.side[1] - st.footway)];
+      const span = drawSpan(name);
+      const at = new Set([[span.x0, span.z0], [span.x1, span.z1]].map(([x, z]) => `${Math.floor(x / T)}_${Math.floor(-z / T)}`));
+      for (const k of at) {
+        const [i, j] = k.split('_').map(Number);
+        const res = buildBridges(loadTile(i, j), { i, j, tileSize: T, curbHeight: CURB, waterLevel: WATER, lod: 'near' });
+        const { position: pos, normal: nor, aEmb: emb } = res.mesh.attributes;
+        const flat = nor instanceof Int8Array ? 114 : 0.9;
+        for (let v = 0; v < pos.length / 3; v++) {
+          const s = emb[v * 3];
+          const off = emb[v * 3 + 2];
+          if (emb[v * 3 + 1] !== KIND.PLAIN || nor[v * 3 + 1] < flat) continue;
+          const miss = Math.min(...lines.map((l) => Math.abs(off - l)));
+          // (other stone than the kerbs carries a random number there)
+          if (Math.min(Math.abs(s - lo), Math.abs(s - hi)) > 0.01 || miss > 1.5) continue;
+          expect(miss, `${name} s ${s} d ${off}`).toBeLessThan(0.03);
+          seen++;
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
+  });
+});
+
+describe('the underside of a deck', () => {
+  it('Palace Bridge: two strips of the vault meet at one height, no crack lets the sky through', () => {
+    const [i, j] = [-2, 1];
+    const { position: pos, normal: nor } = buildBridges(loadTile(i, j), { i, j, tileSize: T, curbHeight: CURB, waterLevel: WATER, lod: 'near' }).mesh.attributes;
+    const down = nor instanceof Int8Array ? -100 : -0.8;
+    const at = new Map();
+    let cracks = 0;
+    for (let v = 0; v < pos.length; v += 3) {
+      if (nor[v + 1] > down) continue;
+      const k = `${pos[v].toFixed(3)} ${pos[v + 2].toFixed(3)}`;
+      const y = at.get(k);
+      const d = y === undefined ? 0 : Math.abs(y - pos[v + 1]);
+      // (at a pier the underside jumps by design)
+      if (d > 2e-4 && d < 0.02) cracks++;
+      if (y === undefined) at.set(k, pos[v + 1]);
+    }
+    expect(at.size).toBeGreaterThan(100);
+    expect(cracks).toBe(0);
+  });
+});
+
 describe('decks cut by a tile border', () => {
   it('Staro-Kalinkin Bridge: one layout of spans and piers in both tiles, each pier built once', () => {
     const name = 'Старо-Калинкин мост';

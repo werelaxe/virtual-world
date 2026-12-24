@@ -334,12 +334,12 @@ void main() {
 		float h = vwHash13( id );
 		vec3 off = ( vec3( vwHash13( id + 7.1 ), vwHash13( id + 13.7 ), vwHash13( id + 23.3 ) ) - 0.5 ) * 0.7;
 		float px = max( length( fwidth( q ) ) * 0.75, 0.055 );
-		float b = smoothstep( 0.9935, 1.0, h );
+		float b = smoothstep( 0.9952, 1.0, h );
 		b = max( b - ( 1.0 - uHaze.z ) * 0.8, 0.0 );
 		float tw = 0.8 + 0.2 * sin( uTime * ( 2.0 + 4.0 * h ) + h * 90.0 );
 		float core = 1.0 - smoothstep( 0.0, px, length( f - off ) );
 		vec3 tint = mix( vec3( 1.0, 0.86, 0.72 ), vec3( 0.75, 0.86, 1.0 ), vwHash13( id + 3.3 ) );
-		col += tint * b * core * tw * 2.4 * ( 0.055 / px ) * ( 0.3 + 0.7 * uHaze.z ) * clearView * smoothstep( 0.0, 0.12, y );
+		col += tint * b * core * tw * 2.4 * ( 0.055 / px ) * ( 0.3 + 0.7 * uHaze.z ) * clearView * smoothstep( 0.08, 0.5, y ); // the haze of the city hides them low over the roofs
 	}
 	float md = dot( d, uMoonDir );
 	if ( md > 0.99 && uMoonDisc.g > 0.001 ) {

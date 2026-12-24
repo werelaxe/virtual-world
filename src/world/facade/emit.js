@@ -10,7 +10,7 @@
  * The element modules in `elements/` each draw one kind of thing; this file only walks the plan.
  */
 import { KIND_COURT, KIND_STREET, KIND_PARTY, KIND_PASSAGE } from './segments.js';
-import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, COL_STAIR, LIT_SHOP, LIT_HOME } from './plan.js';
+import { windowAt, COL_WIN, COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, COL_STAIR, LIT_SHOP, LIT_HOME, LIT_NEVER } from './plan.js';
 import {
   SURF_WALL, SURF_PANEL, SURF_PLAIN, SURF_STONE, SURF_TRIM, SURF_WINDOW, SURF_DOOR, TRIM_PLAIN, TRIM_PANEL, wallAround,
 } from './writer.js';
@@ -218,7 +218,7 @@ function midWall(E, seg) {
     const w = Math.min(ref.w, seg.a - 0.75, seg.a * 0.56);
     W.cell((w / seg.a) * 255, ((ref.y0 - fl.y0) / fh) * 255, ((ref.y1 - fl.y0) / fh) * 255, segHash(seg));
     sBits = midStairBits(vp, seg, N);
-    wb = winBits(ref.head, LIT_HOME, seg.front ? ref.treat : T_NONE, vp.office);
+    wb = winBits(ref.head, vp.sacral ? LIT_NEVER : LIT_HOME, seg.front ? ref.treat : T_NONE, vp.office);
     wc = vp.st.glz | (seg.shops ? 8 : 0) | (seg.front ? 16 : 0);
     W.win(sBits, wb, wc, Math.min(255, N));
     strips = midStairStrips(vp, seg, N, sBits);

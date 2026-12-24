@@ -173,6 +173,15 @@ function ramp(g, M, s) {
   }
 }
 
+/** Under the vaults it is dark by day: the front looks north, and without the sun the arches would be as pale as the piers. */
+export function porchShade(g) {
+  for (let i = 0; i < g.nv; i++) {
+    const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2];
+    if (y < Y.floor - 0.1 || y > TOP + 0.02 || z < -0.7 || z > FRONT - DEEP + 0.05 || Math.abs(x) > PORCH - 0.7) continue;
+    g.col[i * 4 + 3] = Math.round(g.col[i * 4 + 3] * (0.36 + (0.3 * Math.max(0, z)) / (FRONT - DEEP)));
+  }
+}
+
 /** Walls and floors of the porch for the walker. */
 export function porchCollision(c) {
   const f = Y.floor, P = PORCH;

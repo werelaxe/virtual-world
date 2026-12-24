@@ -33,6 +33,7 @@ import {
   Vector4,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
+import { coverageMaterial, coverageUniform } from '../../render/coverage.js';
 import { HEDGE_STRIDE } from './classify.js';
 import { wallLeaves } from './leafwall.js';
 import { foliage, bedFlowers, SP } from './species.js';
@@ -167,12 +168,15 @@ bool hedgeCasts() {
 const HEDGE_FRAG = /* glsl */ `
 ${HEDGE_FRAG_HEAD}
 #include <vw_veg_leafwall>
+#include <vw_coverage>
 uniform vec2 uHedgeWall; // the linden walls of the Summer Garden: leaves, turned
 vec3 hedgeNrm; // the normal of the leaf or lath, world
 float hedgeRough;
+float hedgeCov; // the share of the pixel that is covered
 bool hedgeSurface(out vec3 col) {
   float d = distance(vHedgeW, uVegCam);
-  if (vHedgeDither(gl_FragCoord.xy) < smoothstep(uHedge.y, uHedge.z, d)) return false;
+  hedgeCov = 1.0 - smoothstep(uHedge.y, uHedge.z, d);
+  if (hedgeCov <= 0.02) return false;
   vec3 wp = vHedgeW;
   vec3 N = normalize(vHedgeN);
   vec3 T = normalize(vec3(vHedgeT.x + 1e-5, 0.0, vHedgeT.z));
@@ -180,7 +184,9 @@ bool hedgeSurface(out vec3 col) {
   float n1 = vwNoise3(wp * 5.5);
   float n2 = vwNoise3(wp * 17.0 + 3.0);
   // leaf-sized grain, calmed with distance so it does not shimmer
-  float n3 = mix(vwNoise3(wp * 41.0 + 9.0), 0.5, smoothstep(12.0, 45.0, d));
+  vec3 dw = fwidth(wp);
+  float grain = max(smoothstep(12.0, 45.0, d), smoothstep(0.006, 0.02, max(dw.x, max(dw.y, dw.z))));
+  float n3 = mix(vwNoise3(wp * 41.0 + 9.0), 0.5, grain);
   float slow = vwNoise3(wp * 0.55 + 1.7);
   float style = vHedge.z;
   bool trellis = style > 0.5 && style < 1.5;
@@ -227,7 +233,8 @@ bool hedgeSurface(out vec3 col) {
   // what the snow leaves in the twigs of a bare wall
   farTwig = mix(farTwig, vec3(0.8, 0.83, 0.88), uHedgeSeason.w * 0.11 * smoothstep(0.35, 0.65, n3));
   vec3 farCol = mix(farTwig, farLeaf, full);
-  bool farGap = !trellis && leaves < 0.5 && n3 < 0.3 && n1 < 0.5;
+  // daylight between the bare twigs: a gap here and there close by, their share of the pixel from afar
+  float gap = !trellis && leaves < 0.5 ? mix(1.0 - smoothstep(0.27, 0.33, n3), 0.3, grain) * (1.0 - smoothstep(0.42, 0.58, n1)) : 0.0;
   if (close > 0.0) {
     vec3 c;
     if (hit > 0.75) {
@@ -254,11 +261,11 @@ bool hedgeSurface(out vec3 col) {
     float edge = trellis ? vHedgeT.y - 0.09 : 1e3;
     if (close > 0.5 && !roof && hit < 0.25 && snow < 0.5 && vHedge.y > edge - 0.05 * n2) return false;
     if (close > 0.5 && dot(V, N) < -0.02) return false;
-    if (hit < 0.25 && farGap) return false;
+    if (hit < 0.25) hedgeCov *= 1.0 - gap;
     col = mix(farCol, c, close);
     hedgeNrm = normalize(N + (T * leaf.x + B * leaf.y) * 0.85 * close * step(0.25, hit));
   } else {
-    if (farGap) return false;
+    hedgeCov *= 1.0 - gap;
     col = farCol;
   }
   // lilac panicles in late May and June
@@ -331,8 +338,8 @@ export class Hedges {
     this.season = { value: new Vector4(1, 0, 0, 0) };
     /** Leaves and turning of the linden walls (leafwall.js `wallLeaves`). */
     this.wall = { value: new Vector2(1, 0) };
-    const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uHedgeWall: this.wall, uVegCam: o.shared.uVegCam };
-    this.material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: DoubleSide });
+    const uniforms = { uHedge: this.hedge, uHedgeSeason: this.season, uHedgeWall: this.wall, uVegCam: o.shared.uVegCam, uVwA2C: coverageUniform };
+    this.material = coverageMaterial(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: DoubleSide }));
     this.material.name = 'vegetation-hedge';
     extendMaterial(this.material, {
       id: 'vegetation-hedge',
@@ -344,7 +351,7 @@ export class Hedges {
       },
       fragmentHeader: HEDGE_FRAG,
       fragment: {
-        map_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; diffuseColor.rgb = hc; }' },
+        map_fragment: { after: '{ vec3 hc; if (!hedgeSurface(hc)) discard; diffuseColor = vec4(hc, vwCoverage(hedgeCov, vHedgeDither(gl_FragCoord.xy))); if (diffuseColor.a <= 0.0) discard; }' },
         roughnessmap_fragment: { after: 'roughnessFactor = hedgeRough;' },
         normal_fragment_begin: { after: 'normal = normalize((viewMatrix * vec4(hedgeNrm, 0.0)).xyz);' },
         // leaves and twigs turned every way are no mirror for a low sun along the wall, as a flat face would be

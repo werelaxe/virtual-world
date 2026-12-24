@@ -5,9 +5,10 @@
 import { describe, it, expect } from 'vitest';
 import { buildPerson } from '../src/sim/people/near.js';
 import { BONE, FEAT, REGION, visibleTriangles } from '../src/sim/people/model.js';
-import { FACES, HAIR, HAIR_CORNERS, HAIR_OF, HAIR_ROW, TABLE_H, TABLE_W, SIZE_COL, facesOf, hairIndex, headNet, packNormal, shapeTable } from '../src/sim/people/shapes.js';
+import { CAP, CURTAIN, FACES, HAIR, HAIR_CORNERS, HAIR_OF, HAIR_ROW, LINE_COL, TABLE_H, TABLE_W, SIZE_COL, facesOf, hairIndex, hairline, headNet, packNormal, shapeTable } from '../src/sim/people/shapes.js';
+import { PERSON_FRAG_HEADER } from '../src/sim/people/paint.js';
 import { TILE, clothSheet } from '../src/sim/people/cloth.js';
-import { CUT, LEGS, MARK, PATTERN, dressUp } from '../src/sim/people/outfit.js';
+import { CUT, LEGS, MARK, PATTERN, QUILTED, dressUp } from '../src/sim/people/outfit.js';
 import { KIND, LAYOUT, STRIDE, createLookInfo, makeLook } from '../src/sim/people/look.js';
 import { ROLE, applyRole } from '../src/sim/people/roles.js';
 import { Rng, seedFrom } from '../src/core/rng.js';
@@ -38,6 +39,20 @@ describe('the near figures', () => {
         if (f.info[i * 4 + 2] === 0 && bone >= BONE.THIGH_L && bone <= BONE.FARM_R) expect(Math.abs(f.ext[i * 4])).toBeLessThanOrEqual(1);
       }
       for (const i of f.index) expect(i).toBeLessThan(f.vertices);
+    }
+  });
+
+  it('wear hats of their own size: a cap and a knitted hat stand a finger off the skull at the back, not three', () => {
+    const M = headNet().master;
+    let skull = 0;
+    for (let i = 0; i < M.length; i += 3) if (M[i + 1] > 0.17) skull = Math.max(skull, M[i + 2]);
+    for (const f of figs) {
+      for (const mask of [FEAT.CAP, FEAT.BEANIE]) {
+        let back = 0;
+        for (let i = 0; i < f.vertices; i++) if (f.info[i * 4] === BONE.HEAD && f.info[i * 4 + 2] === mask) back = Math.max(back, f.position[i * 3 + 2]);
+        expect(back - skull).toBeLessThan(0.016);
+        expect(back - skull).toBeGreaterThan(0.002);
+      }
     }
   });
 
@@ -90,6 +105,70 @@ describe('the heads and the hair', () => {
     expect(hairIndex(0).length / 3).toBeLessThanOrEqual(700);
     expect(hairIndex(1).length / 3).toBeLessThanOrEqual(220);
     for (const i of h.mid) expect(i).toBeLessThan(h.midCorners);
+  });
+
+  /** A corner of a hairstyle in millimetres of the head: to the left, up from the eyes, forward. */
+  const hair = (style, i, hat = 0) => { const o = ((HAIR_ROW + HAIR.indexOf(style) * 2 + hat) * TABLE_W + i) * 4; return [-t.data[o] * 1000, (t.data[o + 1] - 0.183) * 1000, -(t.data[o + 2] + 0.008) * 1000, t.data[o + 3]]; };
+  const HANGING = ['bob', 'bobpart', 'long', 'wavy', 'longbangs', 'curls'];
+
+  it('let long hair and a bob hang from the crown in one piece: no step where the cap ends, an even hem, nothing far out', () => {
+    for (const s of HANGING) {
+      const hem = [];
+      for (let i = 1; i < CURTAIN.cols - 1; i++) {
+        // the first row of what hangs is the row of the cap it grows from: the same place, the same light
+        expect(hair(s, CAP.cols * CAP.rows + i), s).toEqual(hair(s, 4 * CAP.cols + 4 + i - 1));
+        hem.push(hair(s, CAP.cols * CAP.rows + (CURTAIN.rows - 2) * CURTAIN.cols + i)[1]);
+      }
+      // the hem rises and falls in long waves, it is no saw
+      const step = hem.slice(1).map((y, k) => y - hem[k]);
+      expect(Math.max(...step.map(Math.abs)), `${s} hem`).toBeLessThan(12);
+      expect(step.filter((v, k) => k > 0 && v * step[k - 1] < 0).length, `${s} hem`).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('cover the ears where hair hangs, and say so to the shader, which presses them flat', () => {
+    for (const s of HAIR) {
+      const o = ((HAIR_ROW + HAIR.indexOf(s) * 2) * TABLE_W + LINE_COL) * 4;
+      expect(t.data[o + 1], s).toBe(HANGING.includes(s) ? 1 : 0);
+      if (!t.data[o + 1]) continue;
+      for (let i = CAP.cols * CAP.rows; i < CAP.cols * CAP.rows + CURTAIN.cols * (CURTAIN.rows - 1); i++) {
+        const [x, y, z] = hair(s, i), col = (i - CAP.cols * CAP.rows) % CURTAIN.cols;
+        if (col > 0 && col < CURTAIN.cols - 1 && y > -32 && z > -32 && z < 10) expect(Math.abs(x), `${s} ${col}`).toBeGreaterThan(74);
+      }
+    }
+  });
+
+  it('end short hair in the skin, along the line the shader paints on it: over the forehead, not on top of it', () => {
+    expect(hairline(0, 95, 0)).toBeLessThan(70);
+    expect(hairline(0, 95, 0)).toBeGreaterThan(55);
+    for (const s of ['crew', 'side', 'fade', 'pony']) {
+      const front = hair(s, 7 * CAP.cols);
+      expect(front[1], s).toBeLessThan(85);
+      expect(front[2], s).toBeGreaterThan(75);
+    }
+    // (the numbers of the two lines are the same)
+    const glsl = PERSON_FRAG_HEADER.slice(PERSON_FRAG_HEADER.indexOf('float pedHairline'));
+    for (const v of ['65.0 +', 'mix(27.0', '5.0 : -14.0', 'mix(31.0', 'mix(-40.0', '-63.0']) expect(glsl.slice(0, 700), v).toContain(v);
+    expect([hairline(0, 95, 0), hairline(70, 20, 5), hairline(70, 20, -2), hairline(75, -10, 0), hairline(60, -45, 0), hairline(0, -80, 0)].map(Math.round)).toEqual([65, -14, 5, 31, -40, -63]);
+  });
+
+  it('keep the light of the cheek at the corners of the mouth: no wedge of shadow up from there', () => {
+    const net = headNet(), M = net.master;
+    let found = 0;
+    for (let i = 0; i < net.corners; i++) {
+      const x = Math.abs(M[i * 3] * 1000), y = (M[i * 3 + 1] - 0.183) * 1000, z = -(M[i * 3 + 2] + 0.008) * 1000;
+      if (Math.abs(x - 26) > 3 || Math.abs(y + 72) > 3 || z < 78) continue;
+      found++;
+      for (let f = 0; f < FACES.length; f++) {
+        const v = t.data[(f * TABLE_W + i) * 4 + 3], a = (Math.floor(v / 65536) / 255) * 2 - 1, b = ((Math.floor(v / 256) % 256) / 255) * 2 - 1;
+        // (a normal that looks forward is folded over in its two numbers)
+        const n = [(1 - Math.abs(b)) * Math.sign(a), (1 - Math.abs(a)) * Math.sign(b), 1 - Math.abs(a) - Math.abs(b)], l = Math.hypot(...n);
+        expect(n[2] / l).toBeLessThan(-0.6);
+        expect(n[1] / l).toBeGreaterThan(-0.3);
+        expect((v % 256) / 255).toBeGreaterThan(0.9);
+      }
+    }
+    expect(found).toBe(2);
   });
 
   it('name only hairstyles that exist', () => {
@@ -145,6 +224,16 @@ describe('the cut of the clothes', () => {
       }
     }
     expect(seen.size).toBeGreaterThanOrEqual(9);
+  });
+
+  it('does not put everybody into the same quilted jacket: a third about zero, half in a frost, the rest in parkas and wool', () => {
+    for (const [temp, want] of [[-3, QUILTED[0]], [-15, QUILTED[1]]]) {
+      const n = {};
+      for (let k = 0; k < 600; k++) { look(KIND.RESIDENT, k, temp); n[cutOf()] = (n[cutOf()] || 0) + 1 / 600; }
+      expect(Math.abs((n[CUT.PUFFER] || 0) - want), `${temp}`).toBeLessThan(0.08);
+      expect(n[CUT.COAT] || 0, `${temp}`).toBeGreaterThan(0.1);
+      expect(n[CUT.JACKET] || 0, `${temp}`).toBeGreaterThan(0.1);
+    }
   });
 
   it('gives children the heads of children and the old those of the old', () => {

@@ -244,6 +244,24 @@ describe('weather model: wet ground and snow (§9.7-§9.9)', () => {
     expect(g.wetness).toBeLessThan(0.05);
   });
 
+  it('feet and wheels wear a snowfall down: the roadway within hours, the pavements within the day', () => {
+    const after = (hour, hours) => {
+      const g = { wetness: 0.5, road: 0.8, pave: 0.9 };
+      const s = lookSample('overcast', 24 * 15 + hour);
+      s.temp = -3;
+      s.snow = 0;
+      for (let i = 0; i < hours * 4; i++) stepGround(g, s, 0, 25, (hour + i / 4) % 24, 0.25);
+      return g;
+    };
+    // life.md §9.9: white, then a trodden grey path
+    expect(after(10, 2).road).toBeLessThan(0.15);
+    expect(after(10, 2).pave).toBeGreaterThan(0.5);
+    expect(after(10, 7).pave).toBeLessThan(0.3);
+    // at night nobody walks: still white in the morning
+    expect(after(23.9, 5).pave).toBeGreaterThan(0.6);
+    expect(after(23.9, 5).pave).toBeGreaterThan(after(10, 5).pave + 0.25);
+  });
+
   it('the ground is wet about as often as §9.8 says, season by season', () => {
     const m = new WeatherModel(cal);
     m.reset('auto', 0);

@@ -327,6 +327,36 @@ describe('audio engine with a running context', () => {
     expect(h.voice.killAt).toBeGreaterThan(10);
   });
 
+  it('renders buffers elsewhere: a loop waits for its sound, a one-shot comes a little late or not at all', async () => {
+    const asked = [];
+    const tone = () => ({ channels: [new Float32Array(3200).fill(0.1)], sr: 32000 });
+    const e = runningEngine({
+      render: (name, variant) => {
+        let done;
+        const p = new Promise((res) => (done = res));
+        asked.push({ name, variant, done: () => done(tone()) });
+        return p;
+      },
+    });
+    e.define('step.probe', { ...LIBRARY['crow.caw'], recipe: (sr) => new Float32Array(sr) });
+    expect(e.playAt('step.probe', { x: 2, y: 0, z: 0 }).playing).toBe(true); // not of the library: rendered here
+    const bed = Object.keys(LIBRARY).find((n) => LIBRARY[n].kind === 'buffer' && LIBRARY[n].loop);
+    for (const n of ['crow.caw', bed]) e.define(n, LIBRARY[n]); // forgets what other tests have rendered
+    const loop = e.loopOn(bed, null, { gain: 1 });
+    const shot = e.playAt('crow.caw', { x: 1, y: 0, z: 0 });
+    const late = e.playAt('crow.caw', { x: 1, y: 0, z: 0 });
+    late.stop();
+    e.update(0.3, camera(), {});
+    expect([loop.playing, shot.playing]).toEqual([false, false]);
+    expect(new Set(asked.map((a) => a.name))).toEqual(new Set(['crow.caw', bed]));
+    for (const a of asked) a.done();
+    await new Promise((r) => setTimeout(r, 0));
+    e._reselectAt = 0;
+    e.update(0.3, camera(), {});
+    expect([loop.playing, shot.playing, late.playing]).toEqual([true, true, false]);
+    expect(e.counters.errors).toBe(0);
+  });
+
   it('keeps to the voice limit, stealing the quietest', () => {
     const e = runningEngine();
     e.configure({ voices: 4 });

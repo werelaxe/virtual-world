@@ -33,6 +33,7 @@
  */
 import { Color, Vector3, Vector4 } from 'three';
 import { extendMaterial } from '../core/shader.js';
+import { coverageMaterial, coverageUniform } from '../render/coverage.js';
 
 /** Id of the extension on the material. */
 export const ROOF_EXT_ID = 'vw-roof';
@@ -100,7 +101,8 @@ float roofLine(float d, float hw, float px) {
 }
 float roofDither(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}`;
+}
+#include <vw_coverage>`;
 
 const FRAGMENT_COLOR = /* glsl */ `
 float roofCode = floor(vRoofSurf.x + 0.5);
@@ -399,30 +401,33 @@ if (roofOn) {
     roofF0 = vec3(mix(0.08, 0.05, open));
   } else if (roofCode < 76.5) {
     // ---- cut-outs standing on the roof: edge rail (0), snow guard (1), aerial (2)
-    float rd = roofDither(gl_FragCoord.xy);
-    bool keep = false;
+    // (centimetre bars, mostly thinner than a pixel: the share of the pixel they cover, not dots of a whole one)
+    float share = 0.0;
     if (rP < 0.5) {
       // posts at the integers of uv.x, a top bar and a middle bar
       float post = abs(fract(ruv.x + 0.5) - 0.5);
       float bar = min(abs(ruv.y - 0.6), abs(ruv.y - 0.31));
-      keep = (post < max(0.011, 0.6 * rfw.x) && 0.011 / (0.6 * rfw.x) > rd) || (bar < max(0.012, 0.6 * rfw.y) && 0.012 / (0.6 * rfw.y) > rd);
+      share = max(roofLine(post, 0.011, rfw.x), roofLine(bar, 0.012, rfw.y));
     } else if (rP < 1.5) {
       float post = abs(fract(ruv.x + 0.5) - 0.5);
       float bar = min(abs(ruv.y - 0.13), abs(ruv.y - 0.06));
-      keep = (post < max(0.02, 0.6 * rfw.x) && ruv.y < 0.14 && 0.02 / (0.6 * rfw.x) > rd) || (bar < max(0.014, 0.6 * rfw.y) && 0.014 / (0.6 * rfw.y) > rd);
+      share = max(roofLine(post, 0.02, rfw.x) * step(ruv.y, 0.14), roofLine(bar, 0.014, rfw.y));
     } else {
       // uv.x runs -1..1 over 1.4 m; the height comes in decimetres
       float hgt = floor(vRoofSurf.z + 0.5) * 0.1;
       float x = abs(ruv.x) * 0.7;
       float px = rfw.x * 0.7;
       float down = hgt - ruv.y;
-      keep = x < max(0.018, 0.6 * px) && 0.018 / (0.6 * px) > rd;
+      share = roofLine(x, 0.018, px);
       // the elements of the aerial, shorter towards the top
       float k = floor(down / 0.28);
       float e = abs(down - (k + 0.5) * 0.28);
-      if (k < 4.5 && down > 0.0 && e < max(0.01, 0.6 * rfw.y) && x < 0.62 - 0.08 * k && 0.01 / (0.6 * rfw.y) > rd) keep = true;
+      if (k < 4.5 && down > 0.0 && x < 0.62 - 0.08 * k) share = max(share, roofLine(e, 0.01, rfw.y));
     }
-    if (!keep) discard;
+    // without samples to share out only what covers a fair part of its pixel is drawn: a tenth is a loose dot
+    if (uVwA2C < 0.5) share *= smoothstep(0.12, 0.3, share);
+    diffuseColor.a = vwCoverage(share, roofDither(gl_FragCoord.xy));
+    if (diffuseColor.a <= 0.0) discard;
     roofRough = 0.6;
     roofEnv = 0.2;
   } else if (roofCode < 77.5) {
@@ -431,7 +436,8 @@ if (roofOn) {
       float rail = step(0.5 - max(0.07, 0.6 * rfw.x), abs(ruv.x - 0.5));
       float rung = step(abs(fract(ruv.y / 0.33) - 0.5), max(0.05, 1.2 * rfw.y / 0.33));
       float thin = min(1.0, 0.07 / (0.6 * rfw.x));
-      if (max(rail, rung) < 0.5 || thin < roofDither(gl_FragCoord.xy)) discard;
+      diffuseColor.a = vwCoverage(max(rail, rung) * thin, roofDither(gl_FragCoord.xy));
+      if (diffuseColor.a <= 0.0) discard;
       roofRough = 0.6;
     } else {
       float board = abs(fract(ruv.y * 3.0) - 0.5);
@@ -518,9 +524,10 @@ export function applyRoofMaterial(material, ctx) {
   const u = (ctx && ctx.env && ctx.env.uniforms) || {};
   const pick = (name, fallback) => u[name] || { value: fallback };
   const horizon = pick('uSkyHorizon', new Color(0.66, 0.78, 0.9));
-  return extendMaterial(material, {
+  return extendMaterial(coverageMaterial(material), {
     id: ROOF_EXT_ID,
     uniforms: {
+      uVwA2C: coverageUniform,
       uSunDir: pick('uSunDir', new Vector3(0.3, 0.8, 0.5).normalize()),
       uSunColor: pick('uSunColor', new Color(1, 0.96, 0.9)),
       uSunIntensity: pick('uSunIntensity', 3),

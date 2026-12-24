@@ -17,6 +17,12 @@ const _w2 = new Float64Array(3);
 const _door = { section: 0, door: 0, x: 0, z: 0, dz: 0 };
 const _near = [];
 
+/** After so many seconds of standing in a jam the driver opens the doors for whoever asks. */
+const STUCK = 20;
+const isStuck = (v) => v.halted > (v.why === WHY.LIGHT ? 4 * STUCK : STUCK);
+/** A text as a sentence: a full stop after it, unless it ends in one ("ТАЛЛИНСКАЯ УЛ."). */
+const sentence = (t) => (/[.!?…]$/.test(t) ? t : `${t}.`);
+
 /** Russian accusative names for "сесть в ...". */
 const INTO = { bus: 'автобус', trolleybus: 'троллейбус', tram: 'трамвай' };
 
@@ -272,15 +278,16 @@ class Service {
       if (si === _door.section && Math.abs(p.lz - _door.dz) < 1.2 && p.lx > 0) p.active = false;
       v.inner.push(p);
     }
-    this._toast(`Вы едете: ${MODE_NAMES[m.mode].short.toLowerCase()} № ${v.route.ref} → ${boardText(destinationOf(v.route))}. E — выйти на остановке`, 5000);
+    this._asked = false;
+    this._toast(`Вы едете: ${MODE_NAMES[m.mode].short.toLowerCase()} № ${v.route.ref} → ${sentence(boardText(destinationOf(v.route)))} E — выйти на остановке`, 5000);
     return true;
   }
 
-  /** Get off at a stop with the doors open. @returns {boolean} acted */
+  /** Get off at a stop with the doors open, or wherever the vehicle has stood for a while. @returns {boolean} acted */
   alight() {
     const v = this.riding;
     if (!v) return false;
-    if (v.state !== STATE.DWELL || v.door < 0.6) {
+    if ((v.state !== STATE.DWELL || v.door < 0.6) && !isStuck(v)) {
       this._toast('Двери закрыты — выйти можно на остановке', 2500);
       return true;
     }
@@ -422,12 +429,26 @@ class Service {
       const k = v.stopK;
       if (k >= 0) this._toast(`Следующая остановка — «${this.sim.transit.stopNameOf(k)}»`, 4500);
     }
-    if (v.state === STATE.END) {
-      this._toast('Конечная. Просьба освободить вагон', 4000);
-      this._leaving = true;
-      this._endRide();
-      this._leaving = false;
+    // a jam: nobody is kept inside
+    if (isStuck(v)) {
+      if (!this._asked) this._toast('Стоим в заторе. E — попросить открыть дверь и выйти', 6000);
+      this._asked = true;
+    } else if (v.v > 1) this._asked = false;
+    // the last stop: everybody out before the doors close and the vehicle goes to its loop
+    const end = v.state === STATE.END || v.done;
+    if (end || (v.state === STATE.DWELL && v.door > 0.9 && v.stood > v.dwell - 4 && this._isLast(v))) {
+      v.halted = 5 * STUCK;
+      this.alight();
+      this._toast(v.def.mode === 'tram' ? 'Конечная. Просьба освободить вагон' : 'Конечная. Просьба освободить салон', 4000);
     }
+  }
+
+  /** Does the vehicle stand at the last stop of its run? */
+  _isLast(v) {
+    const tr = this.sim.transit;
+    const r = v.route;
+    for (let k = v.stopK + 1; k < r.stop0 + r.stopCount; k++) if (tr.stopRun[k] === v.run && tr.stopAlong[k] > tr.stopAlong[v.stopK]) return false;
+    return v.stopK >= 0;
   }
 
   /* ------------------------------------------------------------------------------------------- hints */

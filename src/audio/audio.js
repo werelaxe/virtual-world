@@ -159,7 +159,8 @@ export default {
   /** @param {import('../core/engine.js').Ctx} ctx */
   async init(ctx) {
     defineSettings(ctx.settings);
-    engine = new AudioEngine();
+    const pool = ctx.workers;
+    engine = new AudioEngine({ render: pool && pool.call ? (name, variant) => pool.call('audio.render', { name, variant }) : undefined });
     engine.configure(readConfig(ctx.settings));
     ctx.audio = engine;
     const apply = () => engine && engine.configure(readConfig(ctx.settings));

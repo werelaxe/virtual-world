@@ -39,6 +39,7 @@ import {
 } from './catalog.js';
 import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
 import { hashFloat } from '../../core/rng.js';
+import { tileWells } from '../roads/wells.js';
 import { bridgeDeckHeight } from '../../core/geo.js';
 import { bridgeStyle } from '../bridges/types.js';
 import { drawDeck } from '../bridges/draw.js';
@@ -469,6 +470,7 @@ class Placer {
     this.scratch = { list: [], stamp: new Uint32Array(this.E.n), mark: 0 };
     this.bridges = polysOf(tile.bridges, (b) => b.p);
     this.land = polysOf(tile.land, (p) => p);
+    this.wells = tileWells(tile, this.T);
     this.gardens = (opts.gardens || []).map((g) => ({ id: g.id, ring: g.ring }));
     this._prepWires(opts.wires);
     this._soviet();
@@ -682,6 +684,11 @@ class Placer {
   /** True when a plan point is on raised land (pavement), not on the roadway, in water or inside a house. */
   onLand(x, y) {
     if (!this.inTile(x, y)) return false;
+    // (nor in the open stairs of an underpass, with their parapets)
+    for (const w of this.wells) {
+      const along = (x - w.x) * w.dx + (y - w.y) * w.dy;
+      if (along > -0.6 && along < w.L + 0.6 && Math.abs((y - w.y) * w.dx - (x - w.x) * w.dy) < w.half + 0.6) return false;
+    }
     return !!inAny(this.land, x, y) && !this.insideBuilding(x, y);
   }
 
@@ -746,8 +753,17 @@ class Placer {
 
   _lamp(p, idx) {
     this.stats.props++;
-    const x = p.x / 100;
-    const y = p.y / 100;
+    let x = p.x / 100;
+    let y = p.y / 100;
+    // a post set out over the open stairs of an underpass goes behind the wall at their foot (or beside their head)
+    for (const w of this.wells) {
+      const along = (x - w.x) * w.dx + (y - w.y) * w.dy;
+      const across = Math.abs((y - w.y) * w.dx - (x - w.x) * w.dy);
+      if (along < -0.6 || along > w.L + 0.6 || across > w.half + 0.6) continue;
+      const to = (along < 2 && across > w.half - 0.5 ? -0.8 : w.L + 0.9) - along;
+      x += w.dx * to;
+      y += w.dy * to;
+    }
     const e = this.ox + x;
     const n = this.j * this.T + y;
     if (inAny(this.bridges, x, y)) {

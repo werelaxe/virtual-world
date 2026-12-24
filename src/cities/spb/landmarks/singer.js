@@ -93,7 +93,8 @@ function bays(L, nb) {
 /** A glazed opening drawn behind the wall plane: glass at `z` with metal mullions (near). */
 function glazing(g, Q, x, y, w, h, z, o) {
   g.mat({ ...Q.glass, aux: g.litAux(o.lit) });
-  g.quad([x - w / 2, y, z], [x + w / 2, y, z], [x + w / 2, y + h, z], [x - w / 2, y + h, z]);
+  // (further away the shader draws the mullions)
+  g.pane({ x, y, w, h, z, glass: o.glass, bars: [o.cols, (o.rows || []).length + 1], frame: o.frame.rgb, drawn: g.near ? 0 : 1 });
   if (!g.near) return;
   g.mat(o.frame);
   const b = o.bar || 0.07, zf = z + 0.04;
@@ -124,16 +125,15 @@ function front(g, k, Q, P, R, nb, o) {
     g.quad([0, 0, 0], [L, 0, 0], [L, G1, 0], [0, G1, 0]);
     g.mat(Q.grey);
     g.quad([0, G1, 0], [L, G1, 0], [L, CORN, 0], [0, CORN, 0]);
-    g.mat(Q.dark);
     for (const x of xs) {
-      g.quad([x - sw / 2, sy, 0.03], [x + sw / 2, sy, 0.03], [x + sw / 2, sy + sh, 0.03], [x - sw / 2, sy + sh, 0.03]);
-      g.quad([x - uw / 2, G1 + 0.6, 0.03], [x + uw / 2, G1 + 0.6, 0.03], [x + uw / 2, 22.8, 0.03], [x - uw / 2, 22.8, 0.03]);
+      glazing(g, Q, x, sy, sw, sh, 0.03, { lit: 0.9, glass: 'shop', frame: Q.bronze, cols: 3, rows: [0.52] });
+      glazing(g, Q, x, G1 + 0.6, uw, 22.2 - G1, 0.03, { lit: 0.45, frame: Q.bronze, cols: 3, rows: FLOORS });
     }
   } else {
     const dep = g.near ? 0.45 : 0;
     g.mat(Q.red);
     g.wallOpenings({ x0: 0, y0: 0, w: L, h: G1, holes: xs.map((x) => ({ x, y: sy, w: sw, h: sh, head: 'segment', rise: 0.4 })), depth: dep });
-    for (const x of xs) glazing(g, Q, x, sy, sw, sh, -dep, { lit: 0.9, frame: Q.bronze, cols: 3, rows: [0.52], bar: 0.12 });
+    for (const x of xs) glazing(g, Q, x, sy, sw, sh, -dep, { lit: 0.9, glass: 'shop', frame: Q.bronze, cols: 3, rows: [0.52], bar: 0.12 });
     // the upper floors: three floors of wide windows, the sixth arched
     const holes = [];
     for (const x of xs) {

@@ -16,7 +16,7 @@
  * y = variant, z = wear 0..255, w = seed. Triangles are sorted by decal level (bed and kerbs, paint, things set
  * into the road, stains), so the single mesh draws in the right order without writing depth.
  */
-import { closestOnPolyline, distSqToSegment } from '../../core/geo.js';
+import { closestOnPolyline, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { hashFloat, rng } from '../../core/rng.js';
 import { hexToRgb, srgbToLinearByte, KERB_COLOR } from '../palette.js';
 import { buildPolyGrid, classify } from '../geom/grid.js';
@@ -27,6 +27,7 @@ import { isDrivable, wayTier, angleByte } from './surfaces.js';
 import { tileCrossings, tileRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
 
 import { laneLayout } from './lanes.js';
+import { tileWells, wellIslands } from './wells.js';
 import { LANE_WIDTH } from '../../sim/nav/const.js';
 
 export { offsetPolyline };
@@ -84,6 +85,8 @@ export const DASH = Object.freeze([
 
 /** The dirt along the kerb reaches this far over the roadway, metres. */
 const GUTTER_WIDTH = 0.6;
+/** Metres between two storm gratings on one kerb, at least. */
+const GRATE_GAP = 18;
 
 /** Metres over which a wheel track dies away towards a junction. */
 const RUT_FADE = 7;
@@ -329,7 +332,10 @@ export function buildStreet(tile, opts) {
   const out = new Out();
   const stats = { kerb: 0, lines: 0, zebras: 0, stopLines: 0, arrows: 0, letters: 0, bays: 0, covers: 0, gratings: 0, rails: 0, points: 0, tactile: 0, stains: 0, bumps: 0, zigzags: 0 };
 
-  /* ---- what lies where: 1 roadway, 2 water, 0 land */
+  const wells = tileWells(tile, T);
+  if (wells.length) wellIslands(tile, wells);
+
+  /* ---- what lies where: 1 roadway, 2 water, 0 land; -1 beyond the tile and over a stair well */
   const polys = [];
   const kinds = [];
   for (const r of tile.roads || []) if (r && r.p && r.p[0] && r.p[0].length >= 6) (polys.push(r.p), kinds.push(1));
@@ -337,6 +343,7 @@ export function buildStreet(tile, opts) {
   const grid = buildPolyGrid(S, 64, polys);
   const kindAt = (x, y) => {
     if (x < 0 || y < 0 || x > T || y > T) return -1;
+    for (const w of wells) if (pointInRing(x * 100, y * 100, w.ring)) return -1;
     // a point on the tile border belongs to the polygon just inside it
     const m = S - 1;
     const p = classify(grid, Math.min(m, Math.max(1, x * 100)), Math.min(m, Math.max(1, y * 100)));
@@ -518,6 +525,9 @@ export function buildStreet(tile, opts) {
   const landAt = ramps.length ? (x, y) => rampHeight(ramps, x, y, curb) : curb;
   stats.ramps = crossingCount;
   let kerbRun = hashFloat(tileKey, 'grate') * 40;
+  /** Places of the gratings that stand every so many metres: kerb line, metres along it. */
+  const between = [];
+  const short = new Set();
   for (let q = 0; q < kerbs.length; q++) {
     const line = kerbs[q];
     if (line.yard) continue;
@@ -528,31 +538,77 @@ export function buildStreet(tile, opts) {
     const s0 = hashFloat(tileKey, 'kerbs', q) * 50;
     kerbTop(densifyNearRamps(line.pts, boxes, 0.25, ramps.length ? landAt : null), s0, line.closed, seed);
     ribbon(0, line.pts, s0, 0, -GUTTER_WIDTH, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed, line.closed);
+    // an island in the roadway has none: the water runs from it to the kerbs of the street
+    if (line.closed && L < 120) {
+      short.add(line);
+      continue;
+    }
     // storm gratings: every 40-60 m of kerb (street.md 9.7)
     const rnd = rng(tileKey, 'grating', q);
     for (let s = 50 - kerbRun; s < L - 1; s += rnd.range(40, 60) / Math.max(0.25, density)) {
-      if (s < 1) continue;
-      const p = pointAt(line.pts, cum, s);
-      // the roadway is on the right of a kerb line
-      const gx = p[0] + p[3] * 0.25;
-      const gy = p[1] - p[2] * 0.25;
-      if (kindAt(gx, gy) !== 1) continue;
-      rect(2, gx, gy, p[2], p[3], 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, rnd.int(0, 255), -1, 1, -1, 1);
-      stats.gratings++;
+      if (s >= 1) between.push(q, s);
     }
     kerbRun = (kerbRun + L) % 50;
   }
-  // and one at the low point before every crossing (street.md 9.7): beside the dropped kerb, on the roadway
-  for (let r = 0; r < crossingCount * RAMP_STRIDE; r += RAMP_STRIDE) {
-    const ux = ramps[r + 2];
-    const uy = ramps[r + 3];
-    const side = hashFloat(tileKey, 'inlet', r) < 0.5 ? -1 : 1;
-    const along = side * (ramps[r + 4] + RAMP_FLARE + 0.8);
-    const gx = ramps[r] + ux * along + uy * 0.25;
-    const gy = ramps[r + 1] + uy * along - ux * 0.25;
-    if (kindAt(gx, gy) !== 1) continue;
-    rect(2, gx, gy, ux, uy, 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, Math.floor(hashFloat(tileKey, 'inlet', r + 1) * 255), -1, 1, -1, 1);
+  // A grating lies in the gutter against a raised kerb, along it, and stands alone: the next one on the same kerb, or
+  // round the same corner, is GRATE_GAP away. Those at the low points before the crossings come first (street.md 9.7).
+  const grates = [];
+  const onKerb = { s: 0, d: 0, x: 0, y: 0, seg: 0, t: 0 };
+  const grate = (line, x, y, seed) => {
+    closestOnPolyline(x, y, line.pts, onKerb);
+    const k = 2 * onKerb.seg;
+    const dx = line.pts[k + 2] - line.pts[k];
+    const dy = line.pts[k + 3] - line.pts[k + 1];
+    const l = Math.hypot(dx, dy);
+    if (l < 1e-3) return false;
+    const ux = dx / l;
+    const uy = dy / l;
+    // the roadway is on the right of a kerb line
+    const gx = onKerb.x + uy * 0.24;
+    const gy = onKerb.y - ux * 0.24;
+    for (const e of [-0.42, 0.42]) {
+      if (kindAt(gx + ux * e, gy + uy * e) !== 1) return false;
+      const bx = onKerb.x + ux * e - uy * 0.2;
+      const by = onKerb.y + uy * e + ux * 0.2;
+      if (kindAt(bx, by) !== 0 || (typeof landAt === 'function' ? landAt(bx, by) : landAt) < curb - 0.02) return false;
+    }
+    for (const o of grates) {
+      const d = Math.hypot(o[0] - gx, o[1] - gy);
+      // (the kerb across the street runs the other way and has gratings of its own)
+      if (d < (o[2] * ux + o[3] * uy < -0.5 ? 5 : GRATE_GAP)) return false;
+    }
+    grates.push([gx, gy, ux, uy]);
+    rect(2, gx, gy, ux, uy, 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, seed, -1, 1, -1, 1);
     stats.gratings++;
+    return true;
+  };
+  for (let r = 0; r < crossingCount * RAMP_STRIDE; r += RAMP_STRIDE) {
+    const x = ramps[r];
+    const y = ramps[r + 1];
+    // the kerb the crossing comes down from
+    let line = null;
+    let best = 0.6;
+    for (const q of kerbs) {
+      if (q.yard || short.has(q) || closestOnPolyline(x, y, q.pts, onKerb).d >= best) continue;
+      best = onKerb.d;
+      line = q;
+    }
+    if (!line) continue;
+    const cum = cumulative(line.pts);
+    const at = closestOnPolyline(x, y, line.pts, onKerb).s;
+    const side = hashFloat(tileKey, 'inlet', r) < 0.5 ? -1 : 1;
+    const seed = Math.floor(hashFloat(tileKey, 'inlet', r + 1) * 255);
+    for (const q of [side, -side]) {
+      const s = at + q * (ramps[r + 4] + RAMP_FLARE + 0.8);
+      if (s < 0.5 || s > cum[cum.length - 1] - 0.5) continue;
+      const p = pointAt(line.pts, cum, s);
+      if (grate(line, p[0], p[1], seed)) break;
+    }
+  }
+  for (let k = 0; k < between.length; k += 2) {
+    const line = kerbs[between[k]];
+    const p = pointAt(line.pts, cumulative(line.pts), between[k + 1]);
+    grate(line, p[0], p[1], Math.floor(hashFloat(tileKey, 'grating', k) * 255));
   }
 
   // the mouths of the yard entrances: the kerb of the street runs on across them, its stones sunk to the asphalt
@@ -1165,10 +1221,20 @@ export function buildStreet(tile, opts) {
       const x = p[0] - p[3] * off;
       const y = p[1] + p[2] * off;
       if (onPavement && kindAt(x, y) !== 0) continue;
-      const variant = rnd.next() < 0.2 ? 1 : 0;
       const a = rnd.range(0, Math.PI);
       const row = rnd.next() < 0.1 ? 3 : 1; // three in a row over a chamber
-      for (let q = 0; q < row; q++) cover(x + p[2] * q * 1.25, y + p[3] * q * 1.25, Math.cos(a + q), Math.sin(a + q), variant, rnd.int(0, 255));
+      for (let q = 0; q < row; q++) cover(x + p[2] * q * 1.25, y + p[3] * q * 1.25, Math.cos(a + q), Math.sin(a + q), 0, rnd.int(0, 255));
+    }
+    // square hatches of the cable chambers (street.md 9.7): in the pavements of the main streets, square to the kerb,
+    // one here and one there. (On the roadway, three side by side, they were taken for a crowd of storm gratings.)
+    if (st.tier !== 'A' && st.tier !== 'B') continue;
+    const pick = rng(st.w.id, 'hatches', st.w.s0 || 0);
+    for (let s = pick.range(0, 60); s < st.L; s += pick.range(45, 75) / Math.max(0.25, density)) {
+      const p = pointAt(st.pl, st.cum, s);
+      const off = (pick.next() < 0.5 ? -1 : 1) * (st.width / 2 + pick.range(0.9, 2.2));
+      const x = p[0] - p[3] * off;
+      const y = p[1] + p[2] * off;
+      if (density > 0 && kindAt(x, y) === 0) cover(x, y, p[2], p[3], 1, pick.int(0, 255));
     }
   }
 

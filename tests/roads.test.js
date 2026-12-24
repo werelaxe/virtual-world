@@ -724,6 +724,29 @@ describe('lanes between the rows of parked cars', () => {
     expect(patches).toBeLessThan(80);
   });
 
+  it('keeps the square hatches to the pavements of the main streets, one by one, square to the kerb', () => {
+    // (three side by side on the roadway, turned every way, looked like a crowd of storm gratings)
+    const at = [];
+    for (const id of [1, 11, 21, 31]) {
+      const tile = streetTile();
+      tile.ways[0].id = id;
+      const A = buildStreet(tile, { i: 0, j: 0, ...CITY, density: 1.5 }).mesh.attributes;
+      for (let v = 0; v + 3 < A.position.length / 3; v++) {
+        if (A.aGround[v * 4] !== DECAL.COVER || A.aGround[v * 4 + 1] !== 1) continue;
+        const p = (k) => [A.position[(v + k) * 3], -A.position[(v + k) * 3 + 2]];
+        const [a, b, c] = [p(0), p(1), p(2)];
+        expect(Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))).toBeLessThan(0.01);
+        const [x, n] = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+        expect(A.position[v * 3 + 1]).toBeCloseTo(CITY.curbHeight, 5);
+        expect(n < 100 || n > 114).toBe(true);
+        at.push([id, x, n]);
+        v += 3;
+      }
+    }
+    expect(at.length).toBeGreaterThan(4);
+    for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) if (at[i][0] === at[j][0]) expect(Math.hypot(at[i][1] - at[j][1], at[i][2] - at[j][2])).toBeGreaterThan(20);
+  });
+
   it('never lays two manhole covers on each other', () => {
     const tile = streetTile();
     for (let k = 0; k < 8; k++) tile.props.push({ k: 'manhole', x: 3000 + k * 30, y: 10300 });
@@ -779,6 +802,41 @@ describe('kerb stones, inlets at the crossings, worn lawn edges', () => {
     }
     expect([...found].sort()).toEqual([100, 114]);
     expect(stats.gratings).toBeGreaterThanOrEqual(2);
+  });
+
+  it('lays one storm grating at a time: never a row of them, in the roadway against a raised kerb', () => {
+    // three crossings close together, a traffic island in the middle of the street
+    const t = streetTile();
+    for (const x of [8000, 7600, 10200]) t.props.push({ k: 'crossing', x, y: 10700, d: 90, w: 14, sg: 1 });
+    t.roads[0].p.push([18000, 10900, 18800, 10900, 18800, 10500, 18000, 10500].reverse());
+    t.land.push([rc(180, 105, 188, 109)]);
+    const b = buildStreet(t, { i: 0, j: 0, ...CITY }).mesh.attributes;
+    const at = [];
+    for (let v = 0; v + 3 < b.position.length / 3; v++) {
+      if (b.aGround[v * 4] !== DECAL.COVER || b.aGround[v * 4 + 1] !== 2) continue;
+      let x = 0;
+      let n = 0;
+      for (let k = 0; k < 4; k++) {
+        x += b.position[(v + k) * 3] / 4;
+        n -= b.position[(v + k) * 3 + 2] / 4;
+        // the whole of it on the roadway, none of it on the pavement
+        const px = b.position[(v + k) * 3];
+        const pn = -b.position[(v + k) * 3 + 2];
+        expect((pn > 100 && pn < 114) || (px > 120 && px < 128 && pn > 113)).toBe(true);
+        expect(px > 179.5 && px < 188.5 && pn > 104.5 && pn < 109.5).toBe(false);
+      }
+      // against the kerb, not out in the lane
+      expect(Math.min(Math.abs(n - 100), Math.abs(n - 114), Math.abs(x - 120), Math.abs(x - 128))).toBeLessThan(0.3);
+      at.push([x, n]);
+      v += 3;
+    }
+    expect(at.length).toBeGreaterThan(6);
+    for (let i = 0; i < at.length; i++)
+      for (let j = 0; j < i; j++) {
+        const d = Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]);
+        expect(d).toBeGreaterThan(5);
+        if (Math.abs(at[i][1] - at[j][1]) < 0.5) expect(d).toBeGreaterThan(17.9);
+      }
   });
 
   it('wears the lawn along a path to earth: grass and worn strip together keep the lawn', () => {

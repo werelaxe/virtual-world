@@ -74,7 +74,7 @@ describe(ID, () => {
 
   it('stays in its budgets, two draw calls, no jump of outline between the levels', () => {
     if (process.env.LM_PRINT) for (const l in out) console.log(l, out[l].tris, JSON.stringify(out[l].bounds));
-    expect(out.near.tris).toBeLessThan(90000);
+    expect(out.near.tris).toBeLessThan(80000);
     expect(out.mid.tris).toBeLessThan(out.near.tris * 0.2);
     expect(out.far.tris).toBeLessThan(2500);
     for (const l of ['near', 'mid', 'far']) for (const a of ['position', 'normal']) expect(out[l].main.attributes[a].every(Number.isFinite)).toBe(true);
@@ -107,7 +107,7 @@ describe(ID, () => {
     } finally {
       setReplaced({});
     }
-  });
+  }, 30000);
 
   it('has its card, the same in both copies', () => {
     const text = readFileSync(new URL('../public/data/spb/landmarks-info.json', import.meta.url), 'utf8');

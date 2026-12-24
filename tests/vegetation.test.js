@@ -17,6 +17,7 @@ import { buildTreeGeometry, FAMILY_SHAPE, envelope } from '../src/world/vegetati
 import { classifyTile, INSTANCE_STRIDE, INST, TREE_FLAG, HEDGE_STRIDE, LAWN, KEEP_STRIDE, statueZones, clearZone, cutOpening } from '../src/world/vegetation/classify.js';
 import { cityGardens, keepOutOf } from '../src/world/vegetation/gardens.js';
 import { tuftGeometry, ringInstances } from '../src/world/vegetation/grass.js';
+import { paintLitter } from '../src/world/vegetation/litter.js';
 import { hedgeBox, basketModel } from '../src/world/vegetation/hedges.js';
 import { Rng } from '../src/core/rng.js';
 
@@ -171,8 +172,8 @@ describe('classifyTile', () => {
     // world coordinates: x east, z = -north
     expect(r.trees[INST.X]).toBeCloseTo(20);
     expect(r.trees[INST.Z]).toBeCloseTo(-20);
-    // the park is a lawn for the grass field
-    expect(r.lawns.some((l) => l.k === LAWN.ROUGH)).toBe(true);
+    // the park is a lawn for the grass field, a small one mown like every square of the centre
+    expect(r.lawns.some((l) => l.k === LAWN.MOWN)).toBe(true);
   });
 
   it('is deterministic', () => {
@@ -372,6 +373,29 @@ describe('classifyTile', () => {
     const r = classifyTile(tile, base);
     expect(r.lawns[0].k).toBe(LAWN.MOWN);
     expect(r.holes.length).toBe(1);
+  });
+});
+
+describe('leaf litter', () => {
+  it('lies under the crowns, not between them, and none under firs', () => {
+    const tree = (x, z, species, r) => {
+      const t = new Array(INSTANCE_STRIDE).fill(0);
+      t[INST.X] = x;
+      t[INST.Z] = z;
+      t[INST.H] = 14;
+      t[INST.CR] = r;
+      t[INST.SPECIES] = SPECIES.findIndex((s) => s.id === species);
+      return t;
+    };
+    const trees = Float32Array.from([...tree(20, 20, 'lime', 4), ...tree(60, 20, 'oak', 5), ...tree(20, 60, 'spruce', 4)]);
+    const out = new Uint8Array(100 * 100 * 2).fill(9);
+    paintLitter(out, 100, 0, 0, 100, [{ trees }]);
+    const at = (x, z) => [out[(z * 100 + x) * 2], out[(z * 100 + x) * 2 + 1]];
+    expect(at(20, 20)[0]).toBeGreaterThan(150);
+    expect(at(20, 20)[1]).toBe(0); // golden
+    expect(at(60, 20)[1]).toBeGreaterThan(200); // brown
+    expect(at(40, 20)[0]).toBe(0);
+    expect(at(20, 60)[0]).toBe(0);
   });
 });
 

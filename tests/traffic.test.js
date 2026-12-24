@@ -53,6 +53,12 @@ describe('traffic clock', () => {
     expect(kerbOccupancy('C')).toBeLessThanOrEqual(0.95);
     expect(kerbOccupancy('A')).toBeLessThanOrEqual(0.2);
     expect(kerbOccupancy('B', 'Невский проспект')).toBe(0);
+    // the whole kerb of a main street is 30-50 % full; the rows the bake marks there are full like any other
+    expect(kerbOccupancy('B')).toBeLessThanOrEqual(0.5);
+    expect(kerbOccupancy('B', '', true)).toBeGreaterThanOrEqual(0.8);
+    expect(kerbOccupancy('B', '', true)).toBeLessThanOrEqual(0.9);
+    expect(kerbOccupancy('C', '', true)).toBeLessThanOrEqual(0.95);
+    expect(kerbOccupancy('B', 'Невский проспект', true)).toBe(0);
     expect(kerbOccupancy('P')).toBe(0);
   });
 
@@ -211,7 +217,10 @@ describe.skipIf(!have)('traffic on the real city', () => {
       for (const node of [g.edgeA[e], g.edgeB[e]]) {
         let deg = 0;
         for (let q = g.nodeAdj0[node]; q < g.nodeAdj0[node + 1]; q++) if ((g.deFlags[g.adj[q]] | g.deFlags[g.adj[q] ^ 1]) & DE.DRIVE) deg++;
-        if (deg >= 3) expect(Math.hypot(x - g.nodeX[node], z - g.nodeZ[node])).toBeGreaterThan(6.5);
+        // (where nothing but gateways joins, the row goes on past the node: traffic.review.test.js)
+        let gates = 0;
+        if (g.className(e) !== 'service') for (let q = g.nodeAdj0[node]; q < g.nodeAdj0[node + 1]; q++) if (g.className(g.adj[q] >> 1) === 'service') gates++;
+        if (deg - gates >= 3) expect(Math.hypot(x - g.nodeX[node], z - g.nodeZ[node])).toBeGreaterThan(6.5);
         if (g.nodeFlags[node] & (NODE.CROSSING | NODE.SIGNAL)) expect(Math.hypot(x - g.nodeX[node], z - g.nodeZ[node])).toBeGreaterThan(6);
       }
       let nearestStop = Infinity;

@@ -19,6 +19,7 @@
  */
 import { hashFloat } from '../../core/rng.js';
 import { wayTier, isDrivable } from '../roads/surfaces.js';
+import { PARK } from '../roads/lanes.js';
 import { tileCrossings } from '../roads/ramps.js';
 import { SOFA, hedgeLines, benchByHedge, benchLine, clearOfHedge, clearOfBenches, sofaGarden } from '../vegetation/benches.js';
 import { MODEL, ADCOLUMN_APOTHEM } from './models.js';
@@ -629,6 +630,19 @@ function faceSize(id) {
   return [0.7, 0.7];
 }
 
+/**
+ * A post that the width of the way put deep into the pavement goes back to the kerb, 0.4 m from it: in the middle
+ * of a narrow pavement it stands in everybody's way. (No kerb within 3 m: a square, it stays.)
+ */
+function atKerb(mask, x, y, rn) {
+  for (let s = 0.2; s <= 3; s += 0.2) {
+    if (mask.free(x - rn[0] * s, y - rn[1] * s, 0.1)) continue;
+    const back = s - 0.5;
+    return back > 0.2 ? [x - rn[0] * back, y - rn[1] * back] : [x, y];
+  }
+  return [x, y];
+}
+
 function placeRoadSigns(C, out, crossings, signals, reserved) {
   const avoid = [];
   for (const c of crossings) avoid.push([c.x, c.y, 12]);
@@ -677,7 +691,7 @@ function placeRoadSigns(C, out, crossings, signals, reserved) {
       let x = px + rn[0] * (W.width / 2 + 0.6);
       let y = py + rn[1] * (W.width / 2 + 0.6);
       if (x < 0 || y < 0 || x >= C.T || y >= C.T) continue;
-      const spot = C.mask.free(x, y, 0.15) ? [x, y] : C.mask.nudge(x, y, rn[0], rn[1], 0.15, 1.5);
+      const spot = C.mask.free(x, y, 0.15) ? atKerb(C.mask, x, y, rn) : C.mask.nudge(x, y, rn[0], rn[1], 0.15, 1.5);
       if (!spot) continue;
       [x, y] = spot;
       if (!free(x, y) || C.zoned(x, y, 'props', 'sign')) continue;
@@ -692,6 +706,9 @@ function placeRoadSigns(C, out, crossings, signals, reserved) {
           break;
         }
       }
+      // no sign of paid parking where the bake says that nobody parks (Невский проспект): stopping is forbidden there
+      const bay = side > 0 ? PARK.RIGHT | PARK.HALF_RIGHT : PARK.LEFT | PARK.HALF_LEFT;
+      if (pick[0] === FACE.PARKING && w.pk & PARK.DECIDED && !(w.pk & bay)) pick = menu[0][1];
       const faces = pick.map((id) => {
         const [fw, fh] = faceSize(id);
         return [id, fw, fh, 0];

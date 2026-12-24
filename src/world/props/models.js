@@ -9,7 +9,7 @@
  * Sizes and colours follow street.md §10.1–10.14 and the palette §12; anything marked [E] there may be tuned.
  */
 import { Builder, PART, FLAG, shade } from './geom.js';
-import { treillageSofa } from '../vegetation/benches.js';
+import { SOFA, treillageSofa } from '../vegetation/benches.js';
 
 /* ------------------------------------------------------------------------------------------- palette */
 
@@ -1471,7 +1471,7 @@ export const MODELS = [
   { id: 'bench_bn2', build: benchBN2, shadow: true, reach: 0.8 },
   { id: 'bench_bn3', build: benchBN3, shadow: true, reach: 0.8 },
   { id: 'bench_bn5', build: benchBN5, shadow: true, reach: 0.7 },
-  { id: 'bench_bn6', build: treillageSofa, shadow: true, reach: 0.8 },
+  { id: 'bench_bn6', build: treillageSofa, shadow: true, reach: 0.8, until: 30 },
   { id: 'bin_u1', build: (b) => binU1(b, false), shadow: false, reach: 0.6 },
   { id: 'bin_u1h', build: (b) => binU1(b, true), shadow: false, reach: 0.6 },
   { id: 'bin_u2', build: binU2, shadow: false, reach: 0.7 },
@@ -1513,7 +1513,37 @@ export const MODELS = [
   { id: 'lift_post', build: liftPost, shadow: false, reach: 0.8 },
   { id: 'lift_arm', build: liftArm, shadow: false, reach: 0.8 },
   { id: 'subway_stair', build: subwayStair, shadow: true, reach: 1.3 },
+  // far levels: drawn for the instances of the model `of` beyond `near` metres, which itself ends there (`until`)
+  { id: 'bench_bn6_far', of: 'bench_bn6', build: treillageSofaFar, shadow: true, reach: 0.8, near: 30 },
 ];
+
+/** The garden sofa of `treillageSofa` from thirty metres off: the same planks, posts and splats without turning. */
+function treillageSofaFar(b) {
+  const { L, seat } = SOFA;
+  const X = L / 2 - 0.06;
+  b.mat('#5B8A6A', 0.6, 0);
+  b.box(-L / 2, seat - 0.035, -0.24, L / 2, seat, 0.24);
+  b.box(-X, seat - 0.115, 0.165, X, seat - 0.035, 0.195, 1 | 2 | 4 | 8);
+  for (const x of [-X, 0, X]) {
+    b.box(x - 0.028, 0, 0.152, x + 0.028, seat - 0.035, 0.208, 4 | 8);
+    b.box(x - 0.024, 0, -0.215, x + 0.024, seat - 0.035, -0.167, 4 | 8);
+  }
+  b.push().translate(0, seat, -0.2).rotateX(-0.17);
+  b.box(-X - 0.02, 0.02, -0.018, X + 0.02, 0.075, 0.018, 4);
+  b.box(-X - 0.02, 0.355, -0.02, X + 0.02, 0.455, 0.02);
+  for (const x of [-X, 0, X]) b.box(x - 0.035, 0.075, -0.017, x + 0.035, 0.355, 0.017, 1 | 2 | 4 | 8);
+  for (const sd of [-1, 1]) {
+    for (let k = 0; k < 10; k++) {
+      const x = sd * (0.035 + ((X - 0.07) * (k + 0.5)) / 10);
+      b.box(x - 0.025, 0.075, -0.01, x + 0.025, 0.355, 0.01, 1 | 2 | 4 | 8);
+    }
+  }
+  b.pop();
+  for (const x of [-X, X]) {
+    b.box(x - 0.024, seat, 0.156, x + 0.024, seat + 0.18, 0.204, 4 | 8);
+    b.box(x - 0.026, seat + 0.18, -0.22, x + 0.026, seat + 0.215, 0.24);
+  }
+}
 
 /** Model index by id. */
 export const MODEL = Object.freeze(Object.fromEntries(MODELS.map((m, k) => [m.id, k])));

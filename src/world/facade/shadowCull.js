@@ -11,8 +11,8 @@
  *
  * Only cascades that are both drawn on demand take part (at present the 2.5 km one against the 640 m one): a map
  * drawn without some casters is right only while the cascade before it stays where it was, so when that one
- * moves, `trackCascades` asks for the far map again in the same frame (the lighting system places the cascades
- * before the tile layers update). The two cascades drawn every frame (40 m, 160 m) gain nothing: a 250 m tile never
+ * moves, `trackCascades` asks for the far map again: the lighting system draws it in the next frame (it draws one far
+ * map a frame). The two cascades drawn every frame (40 m, 160 m) gain nothing: a 250 m tile never
  * fits inside the 40 m one, and the relief does not cast beyond it.
  *
  * Reads the cascade lights from the scene (the shadow-casting directional lights, which the lighting system
@@ -58,7 +58,9 @@ export function trackCascades(scene) {
     const p = inner.light.matrixWorld.elements;
     if (rec.light !== inner.light || rec.x !== p[12] || rec.y !== p[13] || rec.z !== p[14] || rec.r !== inner.cam.right) {
       drawnAgainst.delete(cascades[k].light);
-      cascades[k].light.shadow.needsUpdate = true;
+      // the lighting system draws one far map a frame and takes this one next; anybody else's at once
+      if (cascades[k].light.userData && cascades[k].light.userData.farCascade) cascades[k].light.userData.redrawShadow = true;
+      else cascades[k].light.shadow.needsUpdate = true;
       cullStats.redraws++;
     }
   }
@@ -75,6 +77,7 @@ function cullable(k) {
   if (k < 1) return false;
   const outer = cascades[k];
   const inner = cascades[k - 1];
+  if ((outer.light.userData && outer.light.userData.nearCascade) || (inner.light.userData && inner.light.userData.nearCascade)) return false;
   return outer.light.shadow.autoUpdate === false && inner.light.shadow.autoUpdate === false && inner.cam.right < outer.cam.right * 0.999;
 }
 

@@ -38,6 +38,7 @@ import { wrapAngle } from './trail.js';
 import { OnRoad } from '../traffic/onroad.js';
 import { depthOf, probeHits } from '../traffic/probe.js';
 import { createConnection } from '../nav/graph.js';
+import { createPath } from '../nav/route.js';
 
 /** Vehicle states. */
 export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
@@ -75,6 +76,15 @@ const LANE_AHEAD = 150;
 
 /** Seconds a bus stands before a turn it cannot make from its lane, then it turns from there all the same ... */
 const HELD_MAX = 25;
+/** How far a vehicle drives on after its last stop, metres: through the loop and back along the line. */
+const ONWARD = 2500;
+/** The start of the way back is looked for within this distance of the last stop, metres. */
+const LOOP_REACH = 900;
+/** No vehicle turns by more than this at a junction, radians. */
+const SHARP = 2.45;
+/** A finished vehicle that cannot drive on is taken away after so many seconds, even in view, from this distance. */
+const END_WAIT = 20;
+const END_FAR = 130;
 /** ... and for how many of them the cars behind it are asked to let it in. */
 const ASK_FOR = 9;
 
@@ -144,6 +154,10 @@ export class ServiceVehicle extends TransitVehicle {
     this.runS0 = 0;
     /** the gate edge of a drawbridge whose barrier came down too close in front to stop (it drives on over) */
     this.gatePass = -1;
+    /** its last stop is behind it: it drives on to the loop and is taken away once it is out of sight */
+    this.done = false;
+    /** seconds it has stood where it is, whatever the reason, not counting the stops */
+    this.halted = 0;
   }
 
   /** Metres of the front (bumper) ahead of the cursor. */
@@ -223,6 +237,8 @@ export class TransitSim {
     this._poly = routes.map((r) => this._polyline(r));
     this._cand = [];
     this._busyName = new Map();
+    /** routes with a run drawn out beyond its last stop, by "route:run" (`_onward`) */
+    this._onwardOf = new Map();
   }
 
   /** Samples of a route every ROUTE_STEP metres: [u, x, z, ...] and its bounding box. */
@@ -700,8 +716,9 @@ export class TransitSim {
       const v = list[i];
       if (v === this.ridden) continue;
       const d = Math.hypot(v.cx - this.cx, v.cz - this.cz);
-      const gone = v.state === STATE.END || d > this.radius + KEEP || (v.stall > 120 && v.state === STATE.DRIVE);
-      if (gone && !this.isVisible(v.cx, v.cy, v.cz, v.radius)) {
+      const gone = v.state === STATE.END || v.done || d > this.radius + KEEP || (v.stall > 120 && v.state === STATE.DRIVE);
+      const over = v.state === STATE.END && v.halted > END_WAIT && d > END_FAR;
+      if (over || (gone && !this.isVisible(v.cx, v.cy, v.cz, v.radius))) {
         this._remove(v);
         list.splice(i, 1);
       }
@@ -717,6 +734,77 @@ export class TransitSim {
     this._done.set(v.key, this.time + 1800);
     this.stats.removed++;
     if (this.onRemove) this.onRemove(v);
+  }
+
+  /**
+   * A run with the way on after its last stop: through the loop (or round the block) to where the line begins in the
+   * other direction, and along it. A vehicle never ends its service on the rails in front of the player. The same
+   * route object with one longer run; made once per run. Null where the network ends (the rim of the map).
+   */
+  _onward(r, runIndex) {
+    const key = `${r.index}:${runIndex}`;
+    let out = this._onwardOf.get(key);
+    if (out !== undefined) return out;
+    out = null;
+    const tr = this.transit;
+    const run = r.runs[runIndex];
+    const g = tr.graphOf(r);
+    const last = run.des[run.des.length - 1];
+    if (!g.isBorder(g.endNode(last))) {
+      const add = [];
+      let len = 0;
+      const push = (de) => {
+        add.push(de);
+        len += g.length(de);
+      };
+      const router = r.graph === 'tram' ? this.nav.tramRouter : this.nav.router;
+      const end = g.endNode(last);
+      let back = null;
+      let best = LOOP_REACH;
+      for (const q of tr.routes) {
+        if (q === r || q.type !== r.type || q.ref !== r.ref || !q.runs.length) continue;
+        const a = g.startNode(q.runs[0].des[0]);
+        const d = Math.hypot(g.nodeX[a] - g.nodeX[end], g.nodeZ[a] - g.nodeZ[end]);
+        if (d < best) {
+          best = d;
+          back = q.runs[0];
+        }
+      }
+      if (router && back) {
+        const path = createPath();
+        let ok = router.route(last, back.des[0], path, { psv: true, uturn: false, maxExpand: 40000 }) && path.length < 3 * LOOP_REACH;
+        // (a crossover, where a tram with two cabs would change ends: ours have one)
+        for (let k = 0; ok && k + 1 < path.count; k++) if (Math.abs(g.turn(path.des[k], path.des[k + 1])) > SHARP) ok = false;
+        if (ok) {
+          for (let k = 1; k < path.count; k++) push(path.des[k]);
+          for (let k = path.count > 1 ? 1 : 0; k < back.des.length && len < ONWARD; k++) push(back.des[k]);
+        }
+      }
+      // no way back found: on along the street or the track
+      if (router && !add.length) {
+        const rnd = mulberry32(hashString(key));
+        for (let de = last; len < ONWARD; ) {
+          let next = -1;
+          for (let k = 0; k < 6 && (next < 0 || next === (de ^ 1) || Math.abs(g.turn(de, next)) > SHARP); k++) next = router.nextRandom(de, rnd(), { psv: true });
+          if (next < 0 || next === (de ^ 1) || add.includes(next) || Math.abs(g.turn(de, next)) > SHARP) break;
+          push(next);
+          de = next;
+        }
+      }
+      if (add.length) {
+        const des = new Int32Array(run.des.length + add.length);
+        des.set(run.des);
+        des.set(add, run.des.length);
+        const cum = new Float32Array(des.length + 1);
+        cum.set(run.cum);
+        for (let k = run.des.length; k < des.length; k++) cum[k + 1] = cum[k] + g.length(des[k]);
+        const runs = r.runs.slice();
+        runs[runIndex] = { ...run, des, cum, length: cum[des.length] };
+        out = { ...r, runs };
+      }
+    }
+    this._onwardOf.set(key, out);
+    return out;
   }
 
   /** Distance along the run of the cursor. */
@@ -735,9 +823,19 @@ export class TransitSim {
     const cur = v.cur;
     const g = cur.graph;
     const tram = v.def.mode === 'tram';
-    const run = v.route.runs[v.run];
+    let run = v.route.runs[v.run];
     v.age += dt;
+    v.halted = v.v < 0.05 && v.state !== STATE.DWELL ? v.halted + dt : 0;
     v.runS = this._runPos(v);
+    // the end of the line comes up: the way on through the loop
+    if (!v.done && v.stopK < 0 && run.length - v.runS < 100) {
+      v.done = true;
+      const on = this._onward(v.route, v.run);
+      if (on) {
+        v.route = on;
+        run = on.runs[v.run];
+      }
+    }
 
     // ---- choose the next edge early (the register and the junction rules want to know it)
     if (!cur.onConn && cur.next < 0 && cur.toEnd() < 60) this._chooseNext(v, cur);

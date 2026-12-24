@@ -48,6 +48,7 @@ export const PART = Object.freeze({
   RIBS: 19, // the ribs of a profiled sheet
   PLANKS: 20, // vertical planks with gaps
   STONE: 21, // dressed granite blocks (courses along the instance's x), weathered
+  LAMP_ALWAYS: 22, // burns day and night, dimly, in its own colour (the passage behind the doors of an underpass, its sign)
 });
 
 /** sRGB bytes of a colour given as '#rrggbb', 0xrrggbb or [r, g, b] (bytes). */

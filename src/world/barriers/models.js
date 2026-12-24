@@ -323,6 +323,97 @@ function retainBay(b) {
   b.part(0).flags(0);
 }
 
+/* Stair wells of the underpasses (street.md 10.5; roads/wells.js): the sides under the parapet, its rail and end
+   piers, one tread, the doorway at the foot. */
+
+/** Granite side of a well, 3.0 long and 1.0 high, stretched to the depth of the well. */
+function wellSide(b) {
+  b.mat(COL.granite, 0.8, 0).flags(FLAG.TINT | FLAG.NOSNOW).part(PART.STONE);
+  b.box(0, 0, -0.25, 3.0, 1.0, 0.25, 4 | 8);
+  b.part(0).flags(0);
+}
+
+/** Steel handrail on the coping: y = 0 is the top of the parapet. */
+function wellRail(b) {
+  b.mat('#8A8E91', 0.35, 0.85);
+  b.tube([[0, 0.13, 0], [2.0, 0.13, 0]], 0.024, 6);
+  b.box(0.98, 0, -0.012, 1.02, 0.12, 0.012);
+}
+
+/** Pier at the open end of a parapet. */
+function wellPost(b) {
+  b.mat(COL.granite, 0.8, 0).flags(FLAG.TINT).part(PART.STONE);
+  b.box(-0.31, 0, -0.31, 0.31, 1.1, 0.31, 4 | 8);
+  b.box(-0.35, 1.1, -0.35, 0.35, 1.2, 0.35);
+  b.part(0).flags(0);
+}
+
+/** A tread one metre wide (x from 0) and one deep, its top at y = 0, the way down along +z; stretched to size. */
+function wellStep(b) {
+  b.mat(COL.granite, 0.78, 0).flags(FLAG.TINT | FLAG.NOSNOW).part(PART.STONE);
+  b.box(0, -1, 0, 1, 0, 1, 1 | 2 | 4 | 16);
+  b.part(0).flags(0);
+}
+
+/**
+ * The doorway at the foot: a recess 2.4 wide, 2.2 high and 0.9 deep behind the wall (z from -0.9 to 0, the way out
+ * along +z), tiled, with a lamp under the ceiling and glazed doors to the lit passage.
+ */
+function wellDoor(b) {
+  const W = 1.2;
+  const H = 2.2;
+  const D = 0.9;
+  b.flags(FLAG.NOSNOW);
+  b.mat('#B9B4A6', 0.35, 0);
+  b.flipped((q) => q.box(-W, 0, -D, W, H, 0, 4 | 32));
+  b.mat('#6F6C67', 0.8, 0);
+  b.quad([-W, 0.012, 0.02], [W, 0.012, 0.02], [W, 0.012, -D], [-W, 0.012, -D]);
+  // steel lintel and jambs round the opening
+  b.mat('#4A4D50', 0.5, 0.6);
+  b.box(-W, H - 0.1, 0, W, H + 0.02, 0.3, 16);
+  for (const s of [-1, 1]) b.box(s < 0 ? -W : W - 0.07, 0, 0, s < 0 ? -W + 0.07 : W, H - 0.1, 0.29, 16);
+  // the lamp and the light of the passage in the glass: burning day and night
+  b.mat('#FFF3DC', 0.4, 0).part(PART.LAMP_ALWAYS);
+  b.box(-0.6, H - 0.17, -0.5, 0.6, H - 0.11, -0.38, 8);
+  for (const s of [-1, 1]) {
+    const x0 = s < 0 ? -W + 0.1 : 0.06;
+    b.mat('#C9BC9C', 0.2, 0).part(PART.LAMP_ALWAYS);
+    b.box(x0 + 0.09, 0.32, -D + 0.02, x0 + 0.95, 2.0, -D + 0.05, 1 | 2 | 4 | 8 | 16);
+  }
+  b.part(0);
+  b.mat('#3E4247', 0.45, 0.6);
+  b.box(-W, 2.0, -D + 0.02, W, H, -D + 0.09, 16);
+  for (const s of [-1, 1]) {
+    const x0 = s < 0 ? -W + 0.1 : 0.06;
+    b.box(x0, 0, -D + 0.02, x0 + 0.09, 2.0, -D + 0.08, 16);
+    b.box(x0 + 0.95, 0, -D + 0.02, x0 + 1.04, 2.0, -D + 0.08, 16);
+    b.box(x0 + 0.09, 0, -D + 0.02, x0 + 0.95, 0.32, -D + 0.08, 16);
+    b.box(x0 + 0.09, 1.0, -D + 0.05, x0 + 0.95, 1.05, -D + 0.12, 16);
+  }
+  b.flags(0);
+}
+
+/** The blue frame over the head of the stairs of a metro entrance, `М` in its middle; one metre wide, stretched. */
+function wellSign(b) {
+  b.mat('#3A3D40', 0.5, 0.5);
+  for (const s of [-1, 1]) b.box(s * 2 - 0.05, 0, -0.05, s * 2 + 0.05, 2.9, 0.05);
+  // (the blue ground is dim behind its letter: as bright as a light box it would turn pale by night)
+  b.mat('#0A4F96', 0.4, 0.1).part(PART.LAMP_ALWAYS);
+  b.box(-2.1, 2.45, -0.07, 2.1, 2.95, 0.07);
+  b.mat('#F4F4F0', 0.3, 0).part(PART.LIT);
+  // the letter: two legs and a wide pointed middle, on both faces
+  for (const z of [0.072, -0.072]) {
+    const f = z > 0 ? 1 : -1;
+    const q = (pts) => b.poly((f > 0 ? pts : pts.slice().reverse()).map(([x, y]) => [x, y, z]));
+    for (const s of [-1, 1]) {
+      const m = (pts) => q(s > 0 ? pts : pts.map(([x, y]) => [-x, y]).reverse());
+      m([[0.13, 2.53], [0.2, 2.53], [0.17, 2.87], [0.11, 2.87]]);
+      m([[0.0, 2.55], [0.0, 2.66], [-0.11, 2.87], [-0.17, 2.87]].map(([x, y]) => [-x, y]).reverse());
+    }
+  }
+  b.part(0);
+}
+
 /** Road guard rail (W-beam) on posts, 4.0 bay, top 0.75. */
 function guardBay(b) {
   const L = 4.0;
@@ -417,6 +508,12 @@ export const BARRIER_MODELS = [
   { id: 'guard_post', build: guardPost, h: 0.76, shadow: false },
   { id: 'hand', build: handBay, len: 2.0, h: 1.0, shadow: false, detail: true },
   { id: 'hand_post', build: handPost, h: 1.02, shadow: false, detail: true },
+  { id: 'well_side', build: wellSide, len: 3.0, h: 1.0, shadow: true },
+  { id: 'well_rail', build: wellRail, len: 2.0, h: 0.15, shadow: false, detail: true },
+  { id: 'well_post', build: wellPost, h: 1.2, shadow: true },
+  { id: 'well_step', build: wellStep, h: 1.0, shadow: false },
+  { id: 'well_door', build: wellDoor, h: 2.2, shadow: false },
+  { id: 'well_sign', build: wellSign, h: 2.95, shadow: false },
 ];
 
 /** Model index by id. */

@@ -88,10 +88,11 @@ export const CITY_GARDENS = {
         // street.md §11.4: clumps of very old oaks and lindens round a great lawn
         id: 'mikhailovsky-garden',
         name: 'Михайловский сад',
-        ring: disc(965, 60, 175, 14),
+        ring: [765, -5, 745, 180, 805, 262, 1010, 252, 1175, 210, 1195, 60, 1165, -10],
         mix: { lime: 0.45, oak: 0.3, maple: 0.12, elm: 0.08, ash: 0.05 },
         hedge: 'clipped',
         minHeight: 14,
+        mown: true,
       },
       {
         // street.md §11.4: old oaks and lindens, lawns, rose beds
@@ -100,6 +101,7 @@ export const CITY_GARDENS = {
         ring: [-640, -60, -330, 120, -200, -110, -330, -300, -560, -330],
         mix: { lime: 0.45, oak: 0.25, maple: 0.14, elm: 0.1, chestnut: 0.06 },
         hedge: 'clipped',
+        mown: true,
       },
       {
         // landmarks.md §3.17: lawn panels, gravel, lilac in masses, few tall trees
@@ -109,6 +111,7 @@ export const CITY_GARDENS = {
         mix: { lime: 0.45, maple: 0.25, ash: 0.1, birch: 0.1, rowan: 0.1 },
         hedge: 'lilac',
         hedgeHeight: 2.8,
+        mown: true,
       },
       {
         // street.md §11.4: a lawn in the hemicycle, banks of lilac at the sides
@@ -117,6 +120,7 @@ export const CITY_GARDENS = {
         ring: disc(486, -462, 75, 10),
         hedge: 'lilac',
         hedgeHeight: 2.6,
+        mown: true,
       },
     ],
     boulevards: [

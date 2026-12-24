@@ -27,6 +27,7 @@ export const meta = {
   facing: 283.1,
   ground: 'curb',
   radius: 200,
+  midTo: 900, // seen only along its own street and square
   height: 24,
   flood: { color: '#FFE6C4', strength: 0.55 },
   studio: { detail: [60, 12, -8.9, 26, 205, 10] },

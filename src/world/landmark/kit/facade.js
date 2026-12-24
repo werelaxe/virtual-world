@@ -160,7 +160,9 @@ export function windowHole(g, ws, cx, y) {
  * - **bay**: target width; `margin`: blank wall kept at both ends of every run; runs shorter than 0.75 of a bay
  *   stay blank (the returns of risalits). `segments: { [index]: { bays, bay, margin, blank } }` overrides a run;
  * - **each**(`{ seg, bay, bays, storey }`): return `undefined` for the storey's window, `null` for blank wall,
- *   a window options object, or `{ door: {...} }` (its threshold is the storey floor: `door.y` lifts it);
+ *   a window options object, `{ door: {...} }` (its threshold is the storey floor: `door.y` lifts it), or
+ *   `{ hole: { w, h, head, y } }`: the wall is cut and nothing put in (a passage; near and mid); a window with
+ *   `open: true` is painted without glass at the far level (the arch of a gallery);
  * - **order** (or `orders: [...]`): columns or pilasters at the bay boundaries, spanning storeys `from`..`to`:
  *   `type: 'pilaster' | 'half' | 'column'`, `d`, `stand` (distance of a column axis from the wall), `where(j, bays,
  *   seg)` to choose the boundaries (`j` = 0..bays), `pair: true` for coupled columns, `pedestal: h`,
@@ -239,6 +241,10 @@ export function facade(g, spec) {
         }
         if (!ws) continue;
         const cx = centres[i];
+        if (ws.hole) {
+          if (!g.far) holes.push({ x: cx, y: lev.y + (ws.hole.y || 0), w: ws.hole.w, h: ws.hole.h, head: ws.hole.head, rise: ws.hole.rise });
+          continue;
+        }
         if (ws.door) {
           const d = ws.door;
           const dy = lev.y + (d.y || 0);
@@ -262,7 +268,7 @@ export function facade(g, spec) {
             g.quad([0, yb, 0], [margin, yb, 0], [margin, yt, 0], [0, yt, 0]);
             g.quad([len - margin, yb, 0], [len, yb, 0], [len, yt, 0], [len - margin, yt, 0]);
           }
-          g.mat({ pattern: PATTERN.windows, param: Math.round(wsh * 15) * 16 + Math.round(hsh * 15) });
+          g.mat({ pattern: PATTERN.windows + (ws.open ? 6 : 0), param: Math.round(wsh * 15) * 16 + Math.round(hsh * 15) });
           // uv: bays across, storeys up; the fraction of v carries the sill height
           const v0 = k * 4 + Math.max(0, Math.min(0.4, 0.5 - sill - hsh / 2)), v1 = v0 + 1;
           g.quad([margin, yb, 0], [len - margin, yb, 0], [len - margin, yt, 0], [margin, yt, 0], [[0, v0], [nb, v0], [nb, v1], [0, v1]]);

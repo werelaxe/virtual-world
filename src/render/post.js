@@ -32,6 +32,7 @@ import { HalfFloatType, Vector2 } from 'three';
 import { FinalEffect, SanitizeEffect, TONE_MODES } from './post/final.js';
 import { clamp, smoothstep } from '../core/geo.js';
 import { NEUTRAL_TOE } from './sky/patches.js';
+import { setCoverage } from './coverage.js';
 
 /** Bloom threshold in exposed scene units (a white wall in the noon sun is about 1.1). */
 const BLOOM_THRESHOLD = 1.25;
@@ -247,12 +248,23 @@ function render(dt) {
   if (state.composer) state.composer.render(dt);
 }
 
+/** Thin things (twigs, leaves, far cut-outs) are drawn by samples when the frame has any (coverage.js). */
+function coverageMode(ctx) {
+  if (state.composer) setCoverage(state.composer.multisampling > 0);
+  else {
+    const gl = ctx.renderer.getContext();
+    const a = gl && gl.getContextAttributes && gl.getContextAttributes();
+    setCoverage(!!(a && a.antialias));
+  }
+}
+
 function apply(ctx) {
   const { engine, settings } = ctx;
   const on = !!settings.get('post.enabled') && !state.failed;
   if (!on) {
     if (engine.renderOverride === render) engine.setRenderOverride(null);
     disposeChain();
+    coverageMode(ctx);
     return;
   }
   ensureAo(ctx);
@@ -264,9 +276,11 @@ function apply(ctx) {
       state.failed = true;
       disposeChain();
       if (engine.renderOverride === render) engine.setRenderOverride(null);
+      coverageMode(ctx);
       return;
     }
   }
+  coverageMode(ctx);
   if (engine.renderOverride !== render) engine.setRenderOverride(render, { ownsToneMapping: true });
 }
 

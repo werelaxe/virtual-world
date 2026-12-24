@@ -11,7 +11,7 @@
 import { fetchVwz } from '../../core/vwz.js';
 import { buildFarGroup } from '../../world/far/build.js';
 import { outerMap, edgeRuns } from '../../world/far/outer.js';
-import { remapOverview, buildGroundMesh, averageLand } from '../../world/far/ground.js';
+import { remapOverview, packOverview, buildGroundMesh, averageLand } from '../../world/far/ground.js';
 
 /** url -> promise of the decoded far file */
 const farFiles = new Map();
@@ -139,7 +139,7 @@ export async function group(args) {
  * The far ground over the data.
  * @param {{url: string, rect: {minE: number, minN: number, maxE: number, maxN: number}, tileSize: number,
  *   tolerance?: number}} args
- * @returns {Promise<{rgba: Uint8Array, width: number, height: number, lamp: Uint8Array, lampWidth: number,
+ * @returns {Promise<{color: Uint8Array, cut: Uint8Array, width: number, height: number, lampWidth: number,
  *   lampHeight: number, mesh: Object, skirts: number, avgLand: number[]}>}
  */
 export async function ground(args) {
@@ -150,11 +150,12 @@ export async function ground(args) {
   for (let k = 0; k < alpha.length; k++) alpha[k] = pic.data[k * 4 + 3];
   const lamp = remapOverview(pic.data, W, H);
   const g = buildGroundMesh({ rect: args.rect, alpha, width: W, height: H, tileSize: args.tileSize, tolerance: args.tolerance });
+  const packed = packOverview(pic.data, W, H, lamp);
   return {
-    rgba: pic.data,
+    color: packed.color,
+    cut: packed.cut,
     width: W,
     height: H,
-    lamp: lamp.lamp,
     lampWidth: lamp.lampWidth,
     lampHeight: lamp.lampHeight,
     mesh: g.mesh,

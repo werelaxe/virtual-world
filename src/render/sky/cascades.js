@@ -8,15 +8,22 @@
  *   cascade   half-size on the street   texel at 2048   refreshed
  *   0         40 m                      4 cm            every frame
  *   1         160 m                     16 cm           every frame
- *   2         640 m                     62 cm           on demand: it moved, the sun moved, tiles arrived, timer
+ *   2         640 m                     62 cm           on demand: the player left the middle of its box, the sun
+ *                                                       moved, tiles arrived, timer
  *   3         2560 m                    2.5 m           on demand
  *
  * The half-sizes double with every doubling of the height above the ground (from 100 m up), so the detail
- * goes where the eye can see it. Box centres are snapped to whole texels in light space (and far cascades to
- * a coarse grid), which keeps shadow edges still while the camera moves and turns.
+ * goes where the eye can see it. Box centres are snapped to whole texels in light space, which keeps shadow edges
+ * still while the camera moves and turns.
+ *
+ * The near boxes lie ahead of the eye and turn with it. The far ones lie round the player: a turn of the head does not
+ * move them, and they stay where they are until he is `FAR_SLACK` of their half-size from their middle (a map costs
+ * 100-230 draw calls and 1-1.6 M triangles, and used to be drawn again several times in one turn of the head).
  *
  * Budget notes: only the "every frame" cascades cost draw calls each frame; the far ones re-render a few
- * times a minute while walking. While the light is too faint to cast a visible shadow (the sun just under the
+ * times a minute while walking, at most one of them in a frame, whatever has happened (their old map stays valid
+ * where it lies), and cascade 1 then waits for the next frame. By the light of the moon the two near cascades take
+ * turns. While the light is too faint to cast a visible shadow (the sun just under the
  * horizon before the moon takes over, about -1.5 to -4 degrees) no map is drawn at all; they are all drawn again
  * in the first frame the light is back. Small things (street furniture, railings, pedestals) mark their meshes
  * with `nearShadowsOnly(mesh)`: they cast into cascade 0 only, where their shadow is more than a few pixels.
@@ -38,6 +45,12 @@ const CASTER_HEIGHT = 140;
  * horizon 1.1): what the map would darken is lit by the sky alone anyway (src/render/sky/atmosphere.js).
  */
 const FAINT_LIGHT = 0.02;
+/** Below this intensity (the moon 0.2) the near cascades are drawn in turns, one a frame. */
+const MOON_LIGHT = 0.35;
+/** How far the wanted centre of a far cascade may lie from the drawn one, as a share of its half-size. */
+const FAR_SLACK = 0.22;
+/** Seconds after which a far cascade is drawn again although nothing asked for it (things that moved). */
+const FAR_STALE = [6, 20];
 
 /** Shadow camera of cascade 0 (light 0), the only map that `nearShadowsOnly` meshes are drawn into. */
 let nearShadowCamera = null;
@@ -127,6 +140,7 @@ export class Cascades {
   constructor(scene, sun) {
     this.scene = scene;
     this.sun = sun;
+    sun.userData.nearCascade = true;
     /** @type {DirectionalLight[]} */
     this.lights = [sun];
     /** @type {Array<{radius: number, cx: number, cy: number, back: number, dir: Vector3, age: number, dirty: boolean, live: boolean}>} */
@@ -137,6 +151,10 @@ export class Cascades {
     this.scale = 1;
     /** Number of cascade shadow maps rendered in the last frame (for the debug overlay). */
     this.rendered = 0;
+    /** Turns of the near cascades by moonlight. */
+    this._turn = 0;
+    /** Cascade 1 stood back for a far map in the last frame. */
+    this._held = false;
     /** The light was too faint for shadows in the last frame: no map was drawn (FAINT_LIGHT). */
     this.faint = false;
     scene.add(sun.target);
@@ -162,6 +180,9 @@ export class Cascades {
       const l = new DirectionalLight(0x000000, 0);
       l.name = `sun-cascade-${this.lights.length}`;
       l.castShadow = true;
+      // drawn nearly every frame, whatever `shadow.autoUpdate` says in this one (world/facade/shadowCull.js)
+      l.userData.nearCascade = this.lights.length < 2;
+      l.userData.farCascade = this.lights.length >= 2;
       this.scene.add(l, l.target);
       this.lights.push(l);
       this._makeState(l);
@@ -268,13 +289,41 @@ export class Cascades {
     const slope = Math.min(Math.sqrt(1 - sinAlt * sinAlt) / sinAlt, 12); // cot(altitude)
     const towards = Math.min(CASTER_HEIGHT / sinAlt, 4500);
 
+    const moon = this.sun.intensity < MOON_LIGHT;
+    this._turn = (this._turn + 1) % 2;
+    const wide = Math.max(o.maxRadius, o.nearRadius * s);
+    // One far map a frame at most: the one that has waited longest for its turn. (One that was never drawn cannot wait.)
+    let far = -1;
+    let due = -1;
+    for (let i = 2; i < n; i++) {
+      const st = this.state[i];
+      const light = this.lights[i];
+      const radius = Math.min(o.nearRadius * s * Math.pow(o.ratio, i), wide);
+      if (radius <= Math.min(o.nearRadius * s * Math.pow(o.ratio, i - 1), wide) * 1.01) continue; // adds nothing (below)
+      st.age += dt;
+      if (light.userData.redrawShadow) {
+        // left without casters that the map before it no longer shows (world/facade/shadowCull.js)
+        light.userData.redrawShadow = false;
+        st.dirty = true;
+      }
+      const turned = st.dir.dot(_z) < 0.999996; // the light moved by more than about 0.16 degrees
+      const cx = _x.dot(camera.position) + ahead * _x.dot(_f);
+      const cy = _y.x * camera.position.x + _y.y * (groundY + Math.min(10, radius * 0.2)) + _y.z * camera.position.z + ahead * _y.dot(_f);
+      const slack = Math.max(Math.abs(cx - st.cx), Math.abs(cy - st.cy)) > radius * FAR_SLACK;
+      if (!(st.dirty || turned || slack || st.age > FAR_STALE[i - 2] || radius !== st.radius)) continue;
+      if (st.age / FAR_STALE[i - 2] > due) {
+        due = st.age / FAR_STALE[i - 2];
+        far = i;
+      }
+    }
+
     let prevRadius = 0;
     for (let i = 0; i < n; i++) {
       const light = this.lights[i];
       const st = this.state[i];
       const sh = light.shadow;
       const everyFrame = i < 2;
-      const radius = Math.min(o.nearRadius * s * Math.pow(o.ratio, i), Math.max(o.maxRadius, o.nearRadius * s));
+      const radius = Math.min(o.nearRadius * s * Math.pow(o.ratio, i), wide);
       // A cascade no wider than the one before it adds nothing: leave it as it is (still valid where it lies).
       st.live = radius > prevRadius * 1.01;
       prevRadius = Math.max(prevRadius, radius);
@@ -284,24 +333,22 @@ export class Cascades {
       }
       const size = sh.mapSize.x;
       const texel = (2 * radius) / size;
-      const shift = i === 0 ? 0.55 : i === 1 ? 0.45 : i === 2 ? 0.3 : 0.2;
+      const shift = i === 0 ? 0.55 : i === 1 ? 0.45 : 0;
       _c.set(camera.position.x, groundY + Math.min(10, radius * 0.2), camera.position.z);
       _c.addScaledVector(_f, ahead + radius * shift);
-      // Near cascades follow texel by texel; far ones jump on a coarse grid and are redrawn only then.
-      const grid = everyFrame ? texel : texel * Math.max(1, Math.round(size / 10));
-      const cx = Math.round(_c.dot(_x) / grid) * grid;
-      const cy = Math.round(_c.dot(_y) / grid) * grid;
+      const cx = Math.round(_c.dot(_x) / texel) * texel;
+      const cy = Math.round(_c.dot(_y) / texel) * texel;
       const cz = _c.dot(_z);
 
-      st.age += dt;
-      let redraw = everyFrame;
-      if (!everyFrame) {
-        const turned = st.dir.dot(_z) < 0.999996; // the light moved by more than about 0.16 degrees
-        const stale = st.age > (i === 2 ? 2.5 : 8);
-        redraw = st.dirty || turned || stale || cx !== st.cx || cy !== st.cy || radius !== st.radius;
-        if (redraw && this.rendered >= 3 && !st.dirty && !turned) redraw = false;
+      // Cascade 1 gives its place in the frame to a far map; by the light of the moon the near two take turns.
+      let redraw = !sh.map || Number.isNaN(st.cx);
+      if (!redraw) {
+        if (!everyFrame) redraw = i === far;
+        else if (moon) redraw = this._turn === i;
+        else redraw = i === 0 || far < 0 || this._held;
+        if (i === 1) this._held = !redraw; // never two frames in a row
       }
-      sh.autoUpdate = everyFrame;
+      sh.autoUpdate = everyFrame && redraw;
       if (!redraw) continue;
 
       {

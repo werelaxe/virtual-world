@@ -37,6 +37,7 @@ const STONE_EXT = {
       vec3 embC = diffuseColor.rgb;
       vec3 embGlow = vec3(0.0);
       float embAa = fwidth(embP.y) + fwidth(embU) + 0.0004;
+      float embAz = fwidth(vEmb.z) + 0.0004;
       if (embKind < 2.5) {
         // Coursed granite. Canal walls: nine courses of 0.3 m; the Neva: six of 0.46 m; ashlar: one tall course
         // of long blocks (parapets). Running bond, blocks picked from three tones (street.md 7.2).
@@ -115,6 +116,17 @@ const STONE_EXT = {
         embRib *= 1.0 - smoothstep(0.05, 0.3, embAa);
         embC *= 0.9 + 0.2 * vwNoise2(vec2(embU * 0.6, embP.y * 2.0));
         embC = mix(embC, embC * 0.6, embRib);
+        if (vVwWorldNormal.y < -0.5) {
+          // a deck from below (x along the bridge, z across it, metres): the bottom flanges of the main girders every
+          // 2.4 m and the cross girders between them, the deck plate dark behind them, darkest beside the webs
+          float embAcr = abs(fract(vEmb.z / 2.4) - 0.5) * 2.4;
+          float embAlo = abs(fract(embU / 4.8) - 0.5) * 4.8;
+          float embFl = 1.0 - smoothstep(0.2, 0.21 + embAz, embAcr);
+          float embCr = 1.0 - smoothstep(0.11, 0.12 + embAa, embAlo);
+          float embIn = 0.22 + 0.3 * smoothstep(0.15, 1.0, embAcr) * smoothstep(0.1, 1.2, embAlo);
+          float embSeam = 1.0 - smoothstep(0.02, 0.03 + embAz, abs(embAcr - 0.13));
+          embC *= mix(mix(embIn, 0.62, embCr), 1.05 - 0.3 * embSeam * (1.0 - smoothstep(0.02, 0.1, embAz)), embFl);
+        }
         // rust weeping from the lower edge
         embC = mix(embC, vec3(0.2, 0.1, 0.05), 0.22 * vwNoise2(vec2(embU * 1.3, embP.y * 0.4)) * smoothstep(0.4, 0.9, vwNoise2(vec2(embU * 0.21, 1.0))));
       } else if (embKind < 11.5) {

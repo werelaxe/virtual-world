@@ -13,10 +13,12 @@
  *   detail; 0..1 around for flutes and ribs; atlas coordinates on text quads),
  * - `aCol` Uint8 x4 normalised: sRGB albedo, a = ambient occlusion (1 = open),
  * - `aMat` Uint8 x4: material kind, pattern, pattern parameter, aux (flood weight; on glass the lit seed).
+ * The glass of a window uses `uv`, the colour and the pattern to tell the shader its place in the window: glazing.js.
  */
 import earcut from 'earcut';
 import { hash32 } from '../../../core/rng.js';
-import { KIND } from '../mats.js';
+import { KIND, PATTERN } from '../mats.js';
+import { GLASS_USE, PANE, PANE_W, PANE_H, PANE_MIN, PANE_MAX, paneBytes } from '../glazing.js';
 
 const DEG = Math.PI / 180;
 
@@ -24,6 +26,12 @@ const DEG = Math.PI / 180;
 export const LODS = ['near', 'mid', 'far'];
 
 const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+/** What hangs behind the glass of the model being built (`GLASS_USE`): build.js sets it before every build. */
+let modelGlass = GLASS_USE.room;
+export function setModelGlass(use) {
+  modelGlass = use;
+}
 
 function mul(a, b) {
   // (3x4) a * b, both affine
@@ -81,6 +89,8 @@ export class Geo {
     this.seed = opts.seed >>> 0 || 1;
     this._stamps = 0;
     this._panes = 0;
+    /** What hangs behind the glass that follows (`GLASS_USE`; `glass()` changes it). */
+    this.glassUse = modelGlass;
     /** Inside a part: probability (0..255) that pane number i is lit. */
     this.paneP = new Uint8Array(256);
     /** Text and clock items for the main thread (see kit/text.js). */
@@ -289,6 +299,43 @@ export class Geo {
     return this;
   }
 
+  /** What hangs behind the glass that follows: a name of `GLASS_USE` (`'shop'`), or nothing for that of the model. */
+  glass(use) {
+    this.glassUse = use in GLASS_USE ? GLASS_USE[use] : modelGlass;
+    return this;
+  }
+
+  /**
+   * The glass of a window: one sheet, or the outline `pts` of its arched head, that knows its place in the window (see
+   * glazing.js), so that the shader can hang a blind in it and tilt its panes one by one.
+   * @param {{x: number, y: number, w: number, h: number, z?: number, head?: string, bars?: number[], frame?: number[],
+   *   drawn?: number, glass?: string, pts?: number[][]}} o middle and foot of the opening, its size, its plane; `bars`
+   *   panes across and up; `frame` colour of the frame; `drawn`: the shader draws 1 the frame, bars and head, 2 the outer frame
+   */
+  pane(o) {
+    const { x, y, w, h } = o, z = o.z || 0, x0 = x - w / 2;
+    const use = o.glass in GLASS_USE ? GLASS_USE[o.glass] : this.glassUse;
+    const pts = o.pts || [[x0, y], [x0 + w, y], [x0 + w, y + h], [x0, y + h]];
+    const at = pts.map((p) => [p[0], p[1], z]);
+    // (a window may be glazed with something else: a painted panel, a shutter)
+    if (this.cur[0] !== KIND.glass || use === GLASS_USE.none || w > PANE_MAX[0] || h > PANE_MAX[1]) return this.face(at);
+    const uv = pts.map((p) => [this.flip ? x0 + w - p[0] : p[0] - x0, p[1] - y]);
+    const keep = this.cur.slice();
+    this._paneMat(paneBytes({ w, h, use, head: o.head, bars: o.bars, frame: o.frame, drawn: o.drawn }));
+    this.face(at, { uv });
+    this.cur = keep;
+    return this;
+  }
+
+  _paneMat(b) {
+    const c = this.cur;
+    c[1] = b[0];
+    c[2] = b[1];
+    c[4] = b[2];
+    c[5] = b[3];
+    c[6] = b[4];
+  }
+
   /**
    * The `aux` value of a window pane that is lit at night with probability `p` (0 = always dark): write it to
    * every vertex of the pane (`g.mat({ ...M.glass, aux: g.litAux(0.4) })`). Inside a part it is a pane number,
@@ -438,6 +485,25 @@ export class Geo {
     const tl = Math.hypot(tx, tz) || 1;
     tx /= tl;
     tz /= tl;
+    // an upright sheet of plain glass is a window of its size
+    let keep = null, u0 = 0, vm = 0;
+    if (this.cur[0] === KIND.glass && this.cur[1] === 0 && !uvIn && Math.abs(wy) < 0.35 && this.glassUse !== GLASS_USE.none) {
+      let u1 = -Infinity, v1 = -Infinity;
+      u0 = vm = Infinity;
+      for (const p of all) {
+        const u = (m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3]) * tx + (m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]) * tz;
+        const v = m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7];
+        u0 = Math.min(u0, u);
+        u1 = Math.max(u1, u);
+        vm = Math.min(vm, v);
+        v1 = Math.max(v1, v);
+      }
+      const w = u1 - u0, h = v1 - vm;
+      if (w >= PANE_MIN && h >= PANE_MIN && w <= PANE_MAX[0] && h <= PANE_MAX[1]) {
+        keep = this.cur.slice();
+        this._paneMat(paneBytes({ w, h, use: this.glassUse }));
+      } else u0 = vm = 0;
+    }
     for (let i = 0; i < all.length; i++) {
       const p = all[i];
       let u, v;
@@ -452,12 +518,13 @@ export class Geo {
           u = X;
           v = Z;
         } else {
-          u = X * tx + Z * tz;
-          v = Y;
+          u = X * tx + Z * tz - u0;
+          v = Y - vm;
         }
       }
       this.vert(p[0], p[1], p[2], nx, ny, nz, u, v);
     }
+    if (keep) this.cur = keep;
     if (n === 3 && all.length === 3) this.tri(v0, v0 + 1, v0 + 2);
     else if (n === 4 && all.length === 4 && !(opts && opts.concave)) this.quadi(v0, v0 + 1, v0 + 2, v0 + 3);
     else if (!(opts && (opts.concave || opts.holes))) {
@@ -519,6 +586,7 @@ export class Geo {
   part(fn) {
     const p = new Geo({ lod: this.lod, quality: this.quality, seed: this.seed, items: [] });
     p.cur = this.cur.slice();
+    p.glassUse = this.glassUse;
     p.isPart = true;
     fn(p);
     return p;
@@ -561,6 +629,8 @@ export class Geo {
     this.uvs.set(part.uvs.subarray(0, n * 2), v0 * 2);
     this.col.set(part.col.subarray(0, n * 4), v0 * 4);
     this.mt.set(part.mt.subarray(0, n * 4), v0 * 4);
+    if (part.hasPanes === undefined) part.hasPanes = part._anyPane();
+    if (part.hasPanes && (sg < 0 || norm || Math.abs(m[0] * m[0] + m[4] * m[4] + m[8] * m[8] - 1) > 1e-3)) this._turnPanes(part, v0);
     // windows: the part stores pane numbers; every copy draws its own random number per pane
     if (part._panes) {
       const stampId = ++this._stamps;
@@ -621,6 +691,53 @@ export class Geo {
       for (const it of part.items) this.items.push({ ...it, v0: it.v0 + base, id: itemBase + it.id });
     }
     return this;
+  }
+
+  _anyPane() {
+    const mt = this.mt;
+    for (let k = 0, e = this.nv * 4; k < e; k += 4) if (mt[k] === KIND.glass && mt[k + 1] >= PANE) return true;
+    return false;
+  }
+
+  /** Panes of a part that was stamped mirrored or in another size: their places in the window follow. */
+  _turnPanes(part, v0) {
+    const m = this.m, q = part.nrm, uv = this.uvs, col = this.col, mt = this.mt;
+    const sy = Math.hypot(m[1], m[5], m[9]);
+    for (let i = 0; i < part.nv; i++) {
+      const a = v0 + i, k = a * 4;
+      if (mt[k] !== KIND.glass || mt[k + 1] < PANE) continue;
+      const nx = q[i * 3], nz = q[i * 3 + 2], l = Math.hypot(nx, nz) || 1, tx = nz / l, tz = -nx / l;
+      const sx = Math.hypot(m[0] * tx + m[2] * tz, m[4] * tx + m[6] * tz, m[8] * tx + m[10] * tz);
+      const w = col[k] * PANE_W;
+      uv[a * 2] = (this.flip ? w - uv[a * 2] : uv[a * 2]) * sx;
+      uv[a * 2 + 1] *= sy;
+      col[k] = Math.max(1, Math.min(255, Math.round(col[k] * sx)));
+      col[k + 1] = Math.max(1, Math.min(255, Math.round(col[k + 1] * sy)));
+    }
+  }
+
+  /**
+   * Every pane gets the number of its window from where the window stands on its front, never from the order of building:
+   * the near and the middle level then hang the same blinds. On the far level the painted windows (`PATTERN.windows`)
+   * learn what hangs behind them.
+   */
+  _numberPanes() {
+    const { mt, uvs, col, pos, nrm } = this;
+    for (let i = 0; i < this.nv; i++) {
+      const k = i * 4;
+      if (mt[k] !== KIND.glass) {
+        if (mt[k + 1] === PATTERN.windows) mt[k + 1] += Math.min(this.glassUse, GLASS_USE.hall);
+        continue;
+      }
+      if (mt[k + 1] < PANE) continue;
+      const nx = nrm[i * 3], nz = nrm[i * 3 + 2], l = Math.hypot(nx, nz) || 1;
+      const u = (pos[i * 3] * nz - pos[i * 3 + 2] * nx) / l - uvs[i * 2] + (col[k] * PANE_W) / 2;
+      const v = pos[i * 3 + 1] - uvs[i * 2 + 1];
+      const side = Math.round(Math.atan2(nx, nz) * 2.5 + 0.21);
+      const one = hash32((Math.round(u * 1.7 + 0.137) * 73856093) ^ (Math.round(v * 1.3 + 0.37) * 19349663) ^ (side * 83492791));
+      const hall = hash32((Math.floor(u / 13.7 + 0.31) * 73856093) ^ (Math.round(v * 0.5 + 0.21) * 19349663) ^ (side * 50331653) ^ 0x5bd1e995);
+      mt[k + 2] = (mt[k + 2] & 192) | ((hall >>> 9) & 7) << 3 | ((one >>> 7) & 7);
+    }
   }
 
   /**
@@ -714,6 +831,7 @@ export class Geo {
     const normal = new Int8Array(n * 3);
     const q = this.nrm;
     this._fixNormals();
+    this._numberPanes();
     for (let i = 0; i < n * 3; i++) {
       const r = Math.round(q[i] * 127);
       normal[i] = r < -127 ? -127 : r > 127 ? 127 : r;

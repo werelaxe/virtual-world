@@ -296,19 +296,23 @@ export function carFactor(hour, dayOfYear, weather) {
 }
 
 /**
- * Kerb occupancy of parked cars by tier (street.md §2.2): A 0-20 %, B 30-50 %, C 85-95 %, D 40-60 %.
+ * Kerb occupancy of parked cars by tier (street.md §2.2): A 0-20 %, B 30-50 %, C 85-95 %, D 40-60 %. The share of a main
+ * street (tier B) is that of its whole kerb, with the stops, the bus lanes, the corners and the stretches where nobody
+ * may stand; the rows that the bake marks (`pk`) are what is left (a third of it), and there the cars stand nose to tail.
+ * A marked row of a side street takes the upper end of its range: corners, crossings and gateways are cut out of it already.
  * @param {'A'|'B'|'C'|'D'|'P'} tier @param {string} name street name (Nevsky has none at all)
- * @returns {number} 0..1, the middle of the range
+ * @param {boolean} [marked] a row the bake has decided on, not the kerb at large
+ * @returns {number} 0..1, within the range
  */
-export function kerbOccupancy(tier, name = '') {
+export function kerbOccupancy(tier, name = '', marked = false) {
   if (name === 'Невский проспект') return 0;
   switch (tier) {
     case 'A':
       return 0.12;
     case 'B':
-      return 0.4;
+      return marked ? 0.85 : 0.4;
     case 'C':
-      return 0.9;
+      return marked ? 0.95 : 0.9;
     case 'D':
       return 0.5;
     default:

@@ -22,7 +22,8 @@
  * - level of detail: every instance fades in and out over distance bands. Leaves change over cluster by cluster: in a
  *   band the cards of the leaving level shrink into their twigs one after another while those of the next level
  *   unfold in the complementary share (`vegCards`), the pictures of the far trees fill in clump by clump; only the
- *   wood, the same in both levels, is dithered. (A crown dithered pixel by pixel dissolved into dust.) Vertices of
+ *   wood, the same in both levels, fades by its share of the pixel (alpha to coverage, render/coverage.js; a dither
+ *   where the frame has no samples). (A crown dithered pixel by pixel dissolved into dust.) Vertices of
  *   what is not shown collapse to one point. Shadows switch hard at the middle of a band.
  *
  * Species data lives in a small float texture (`speciesTexture`), one row per species, rewritten when the day
@@ -45,9 +46,10 @@ import {
   Vector4,
 } from 'three';
 import { extendMaterial, defineChunk } from '../../core/shader.js';
+import { coverageMaterial, coverageUniform } from '../../render/coverage.js';
 import { SPECIES, SPECIES_COUNT, foliage, summerColor } from './species.js';
 import { ATLAS_GRID, LEAF_CELL_PX } from './textures.js';
-import { IMPOSTOR_MARGIN, IMPOSTOR_TOP } from './impostor.js';
+import { IMPOSTOR_MARGIN, IMPOSTOR_TOP, IMPOSTOR_CELL } from './impostor.js';
 
 /** Texels per species row of the species texture. */
 export const SPECIES_TEXELS = 8;
@@ -294,12 +296,24 @@ varying vec4 vVegC;
 varying vec2 vVegUv;
 varying vec3 vVegN;
 float vegRidge; // the relief of the bark, 0 in a fissure to 1 on a plate
+float vegCov; // the share of the pixel that is covered
+float vegFar; // 0 the leaves are seen one by one .. 1 a leaf is smaller than a pixel: their mean
+// colour of a leaf: order the place of the leaf in the turn of the year (also its hash), blossom the share in flower
+vec3 vegLeaf(float sp, float order, float soft, float blossom) {
+  vec4 ab = vegSp(3, sp);
+  vec4 aa = vegSp(2, sp);
+  vec3 aut = fract(order * 7.31) < 0.35 ? ab.rgb : aa.rgb;
+  float turn = (1.0 - smoothstep(vVegC.y - soft, vVegC.y + 0.12 + soft, order)) * smoothstep(0.0, 0.04, vVegC.y);
+  return mix(mix(vegSp(1, sp).rgb, aut, turn), vegSp(5, sp).rgb, blossom);
+}
 // colour of the leaf or twig pixel of a card, or of the bark; kind: 2 leaf, 1 twig, 0 bark; false = nothing
 bool vegSurface(out vec3 col, out float kind) {
   float sp = vVegA.w;
   col = vec3(0.0);
   kind = 0.0;
   vegRidge = 0.0;
+  vegCov = 1.0;
+  vegFar = 0.0;
   vec4 bark = vegSp(4, sp);
   if (vVegA.x < 0.5) {
     vec4 t = texture2D(uVegBarkTex, vec2(vVegUv.x, vVegUv.y * 0.6));
@@ -315,7 +329,12 @@ bool vegSurface(out vec3 col, out float kind) {
       col = mix(b * (0.35 + 0.4 * t.r), col, smoothstep(0.6, 2.2, vVegB.z)); // dark, cracked foot of a birch
     } else if (st < 2.5) col = b * (0.8 + 0.3 * t.r * t.b);
     else col = b * (0.45 + 0.65 * t.b);
-    if (vegFlag(vVegB.w, 8.0) && vVegB.z < 1.25) col = vec3(0.78, 0.78, 0.74); // limewash
+    if (vegFlag(vVegB.w, 8.0) && vVegB.z < 1.4) {
+      // limewash: brushed on up to the chest with an uneven edge, thin in the furrows, splashed with earth at the foot
+      float line = 1.2 + 0.05 * sin(vVegUv.x * 18.85 + vVegC.w * 40.0) + 0.06 * (t.g - 0.5);
+      float wash = (1.0 - smoothstep(line - 0.02, line + 0.03, vVegB.z)) * (0.5 + 0.5 * smoothstep(0.1, 0.45, t.r)) * (0.45 + 0.55 * smoothstep(0.03, 0.3, vVegB.z));
+      col = mix(col, vec3(0.63, 0.63, 0.59), wash);
+    }
     return true;
   }
   float cell = vegSp(3, sp).w;
@@ -342,26 +361,39 @@ bool vegSurface(out vec3 col, out float kind) {
   float cover = t.r * inside;
   float id = t.g / max(t.r, 0.004);
   float order = fract(id * 0.731 + vVegA.z * 0.618 + vVegC.w * 0.27 + part);
-  if (cover > 0.42 && order >= vVegC.x) {
-    vec3 summer = vegSp(1, sp).rgb;
-    vec4 ab = vegSp(3, sp);
+  vec2 fw = fwidth(vVegUv) * ${LEAF_CELL_PX}.0;
+  float texels = max(fw.x, fw.y);
+  // Leaves of a pixel or less: drawn one by one they are confetti (a hash picks another leaf for every pixel). Their
+  // mean instead: what the cluster covers, less the share that has fallen, in the tone of the cluster.
+  float small = texels * four / max(vVegC.z, 0.3);
+  vegFar = smoothstep(3.0, 11.0, small);
+  float leafy = mix(
+    clamp((cover - 0.42) / max(fwidth(cover), 0.06) + 0.5, 0.0, 1.0) * step(vVegC.x, order),
+    smoothstep(0.1, 0.5, cover) * (1.0 - vVegC.x), vegFar);
+  // fine twigs melt away down the mip chain: once the cell is minified their coverage counts for more, so a
+  // bare crown keeps its grey haze of twigs at any distance instead of turning into a few sticks
+  float tw = four < 1.5 && inside > 0.5 && vVegC.z > 0.99 ? t.a : texture2D(uVegLeaves, (c0 + clamp(uv, 0.004, 0.996)) / ${ATLAS_GRID}.0).a;
+  float mip = clamp(log2(max(texels, 1.0)) * 0.5, 0.0, 1.0);
+  float twiggy = mix(clamp((tw - 0.42) / max(fwidth(tw), 0.06) + 0.5, 0.0, 1.0), clamp(tw * 5.0 - 0.08, 0.0, 1.0), mip);
+  if (leafy > 0.02 && leafy >= twiggy * (1.0 - leafy)) {
     vec4 aa = vegSp(2, sp);
-    vec3 aut = fract(order * 7.31) < 0.35 ? ab.rgb : aa.rgb;
-    float turn = smoothstep(vVegC.y + 0.12, vVegC.y, order) * smoothstep(0.0, 0.04, vVegC.y);
-    col = mix(summer, aut, turn) * (0.78 + 0.42 * fract(order * 17.3)) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
-    if (fract(order * 13.7) < aa.w * 0.45) col = vegSp(5, sp).rgb;
+    float tuft = fract(vVegA.z * 7.713 + vVegC.w * 3.1 + part * 2.7); // the cluster's own hash
+    vec3 one = vec3(0.0), all = vec3(0.0);
+    if (vegFar < 1.0) {
+      // blossom and the tone of single leaves, too, are only told apart while a leaf is some pixels wide
+      float blur = smoothstep(1.2, 5.0, small);
+      one = vegLeaf(sp, order, 0.0, mix(step(fract(order * 13.7), aa.w * 0.3), aa.w * 0.36 * tuft, blur)) * mix(0.78 + 0.42 * fract(order * 17.3), 0.99, 0.75 * blur);
+    }
+    if (vegFar > 0.0) all = vegLeaf(sp, tuft, 0.1, aa.w * 0.36 * tuft) * (0.9 + 0.18 * fract(tuft * 5.7));
+    col = mix(one, all, vegFar) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
     kind = 2.0;
+    vegCov = leafy;
     return true;
   }
-  float tw = four < 1.5 && inside > 0.5 && vVegC.z > 0.99 ? t.a : texture2D(uVegLeaves, (c0 + clamp(uv, 0.004, 0.996)) / ${ATLAS_GRID}.0).a;
-  // fine twigs melt away down the mip chain: once the cell is minified, test their coverage stochastically, so a
-  // bare crown keeps its grey haze of twigs at any distance instead of turning into a few sticks
-  vec2 fw = fwidth(vVegUv) * ${LEAF_CELL_PX}.0;
-  float mip = clamp(log2(max(max(fw.x, fw.y), 1.0)) * 0.5, 0.0, 1.0);
-  float thr = mix(0.45, 0.04 + 0.5 * vegDither(gl_FragCoord.yx + 5.3), mip);
-  if (tw * (1.0 + 1.5 * mip) > thr) {
+  if (twiggy > 0.02) {
     col = bark.rgb * 0.7;
     kind = 1.0;
+    vegCov = twiggy;
     return true;
   }
   return false;
@@ -392,6 +424,7 @@ export function createSharedUniforms(envUniforms, tex) {
     uWind: envUniforms.uWind,
     uSnow: envUniforms.uSnow,
     uWetness: envUniforms.uWetness,
+    uVwA2C: coverageUniform,
   };
 }
 
@@ -435,17 +468,21 @@ export function createTreeMaterial(shared, fam, lod) {
       beginnormal_vertex: { after: 'vegPlace(position, normal, vegP, vegN); objectNormal = vegN;' },
       begin_vertex: { after: 'vegCards(vegP); transformed = vegP;' },
     },
-    fragmentHeader: '#include <vw_veg_tree_fragment>\nuniform float uSnow;\nuniform float uWetness;\nfloat vegKind; float vegSheen;',
+    fragmentHeader: '#include <vw_veg_tree_fragment>\n#include <vw_coverage>\nuniform float uSnow;\nuniform float uWetness;\nfloat vegKind; float vegSheen;',
     fragment: {
       map_fragment: {
         after: /* glsl */ `
         {
-          float nz = vegDither(gl_FragCoord.xy);
-          // one of the two levels always holds its wood whole: their limbs do not lie quite on each other, and a
-          // complementary dither let the sky through along every edge
-          if (vVegA.x < 0.5 && (nz >= vVegB.y * 2.0 || nz < 1.0 - vVegB.x * 2.0)) discard;
           vec3 vc;
           if (!vegSurface(vc, vegKind)) discard;
+          // one of the two levels always holds its wood whole: their limbs do not lie quite on each other, and a
+          // complementary dither let the sky through along every edge
+          if (vVegA.x < 0.5) vegCov = clamp(vVegB.y * 2.0, 0.0, 1.0) * clamp(vVegB.x * 2.0, 0.0, 1.0);
+          // without multisampling a leaf is there or not; every cluster has a dither of its own, so that two layers
+          // of twigs hide more than one
+          if (uVwA2C < 0.5 && vegKind > 1.5) vegCov = step(0.5, vegCov);
+          diffuseColor.a = vwCoverage(vegCov, vegDither(gl_FragCoord.yx + 5.3 + floor(vVegA.z * 61.0) * 7.0));
+          if (diffuseColor.a <= 0.0) discard;
           // snow lies on the upper side of limbs; on twigs it clings all round, so a snowy crown is white even
           // seen from below
           float ny = normalize(vVegN).y;
@@ -465,6 +502,8 @@ export function createTreeMaterial(shared, fam, lod) {
     },
   });
 
+  coverageMaterial(material);
+
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
   depth.name = `vegetation-tree-depth-${lod}`;
   extendMaterial(depth, {
@@ -482,7 +521,7 @@ export function createTreeMaterial(shared, fam, lod) {
     fragmentHeader: '#include <vw_veg_tree_fragment>',
     fragment: {
       clipping_planes_fragment: {
-        after: '{ vec3 vc; float vk; if (!vegSurface(vc, vk)) discard; }',
+        after: '{ vec3 vc; float vk; if (!vegSurface(vc, vk) || vegCov <= (vk > 1.5 ? 0.5 : 0.96 * vegDither(gl_FragCoord.yx + 5.3))) discard; }',
       },
     },
   });
@@ -542,12 +581,21 @@ defineChunk(
 #include <vw_veg_common>
 uniform sampler2D uVegImpAtlas;
 uniform vec2 uVegImpGrid; // columns, rows of the atlas
+float vegCov; // the share of the pixel that is covered
 vec3 vegFacing; // which way the leaf of this pixel faces, off the round of the crown
 varying vec4 vVegA;
 varying vec4 vVegB;
 varying vec4 vVegC;
 varying vec4 vVegI;
 varying vec3 vVegN;
+// colour of a leaf: order the place of the leaf in the turn of the year (also its hash), blossom the share in flower
+vec3 vegLeaf(float sp, float order, float soft, float blossom) {
+  vec4 ab = vegSp(3, sp);
+  vec4 aa = vegSp(2, sp);
+  vec3 aut = fract(order * 7.31) < 0.35 ? ab.rgb : aa.rgb;
+  float turn = (1.0 - smoothstep(vVegC.y - soft, vVegC.y + 0.12 + soft, order)) * smoothstep(0.0, 0.04, vVegC.y);
+  return mix(mix(vegSp(1, sp).rgb, aut, turn), vegSp(5, sp).rgb, blossom);
+}
 // clumps of leaves in the picture of a crown: 0..1, about evenly spread
 float vegClump(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -569,27 +617,41 @@ bool vegImpSurface(out vec3 col, out float kind, out float ao) {
   col = vec3(0.0);
   kind = 0.0;
   ao = 1.0;
+  vegCov = 1.0;
   vegFacing = vec3(0.0);
   float order = fract(l.g / max(l.r, 0.004) + vVegC.w * 0.27);
-  if (l.r > 0.4 && order >= vVegC.x) {
-    vec3 summer = vegSp(1, sp).rgb;
+  vec2 fw = fwidth(uv) * ${IMPOSTOR_CELL}.0;
+  float texels = max(fw.x, fw.y);
+  // a leaf of the picture is some four texels: under a pixel or so only the clumps and the mean of the leaves show
+  float far = smoothstep(0.8, 2.6, texels);
+  float tuft = vegClump(uv * vec2(7.0, 9.0) + vVegC.w * 53.0);
+  float leafy = mix(
+    clamp((l.r - 0.4) / max(fwidth(l.r), 0.08) + 0.5, 0.0, 1.0) * step(vVegC.x, order),
+    smoothstep(0.08, 0.5, l.r) * (1.0 - vVegC.x), far);
+  vec4 w = mix(vegImpCell(2.0, uv), vegImpCell(3.0, uv), top);
+  // the wood cells hold the twigs as a coverage: the haze of a bare crown
+  float twiggy = clamp((w.r - 0.1) / 0.6, 0.0, 1.0);
+  if (leafy > 0.02 && leafy >= twiggy * (1.0 - leafy)) {
     vec4 aa = vegSp(2, sp);
-    vec3 aut = fract(order * 7.31) < 0.35 ? vegSp(3, sp).rgb : aa.rgb;
-    float turn = smoothstep(vVegC.y + 0.12, vVegC.y, order) * smoothstep(0.0, 0.04, vVegC.y);
-    col = mix(summer, aut, turn) * (0.8 + 0.4 * fract(order * 17.3)) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
-    if (fract(order * 13.7) < aa.w * 0.45) col = vegSp(5, sp).rgb;
+    vec3 one = vec3(0.0), all = vec3(0.0);
+    if (far < 1.0) one = vegLeaf(sp, order, 0.0, step(fract(order * 13.7), aa.w * 0.3)) * (0.8 + 0.4 * fract(order * 17.3));
+    if (far > 0.0) all = vegLeaf(sp, tuft, 0.1, aa.w * 0.36 * tuft) * (0.9 + 0.18 * tuft);
+    col = mix(one, all, far) * (0.88 + 0.24 * fract(vVegC.w * 7.7));
     ao = l.b / max(l.r, 0.004);
     kind = 2.0;
-    // the leaves of the full model face every way: against the sun some of them catch it, others are in shade
-    vegFacing = vec3(fract(order * 23.1), fract(order * 41.7), fract(order * 67.3)) - 0.5;
+    vegCov = leafy;
+    // the leaves of the full model face every way: against the sun some of them catch it, others are in shade; from
+    // afar whole clumps do
+    vec3 lone = vec3(fract(order * 23.1), fract(order * 41.7), fract(order * 67.3)) - 0.5;
+    vec3 lump = vec3(tuft, vegClump(uv * vec2(6.0, 8.0) + vVegC.w * 19.0), vegClump(uv * vec2(5.0, 7.0) + vVegC.w * 83.0)) - 0.5;
+    vegFacing = mix(lone * 1.7, lump * 0.8, far);
     return true;
   }
-  vec4 w = mix(vegImpCell(2.0, uv), vegImpCell(3.0, uv), top);
-  // the wood cells hold the twigs as a coverage: a dithered test keeps the haze of a bare crown
-  if (w.r > 0.12 + 0.6 * vegDither(gl_FragCoord.yx + 5.3)) {
+  if (twiggy > 0.02) {
     col = vegSp(4, sp).rgb * 0.75;
     ao = w.b / max(w.r, 0.004);
     kind = 1.0;
+    vegCov = twiggy;
     return true;
   }
   return false;
@@ -621,18 +683,20 @@ export function createImpostorMaterial(shared, imp) {
       beginnormal_vertex: { after: 'vegImpostor(position, vegP, vegN); objectNormal = vegN;' },
       begin_vertex: { after: 'transformed = vegP;' },
     },
-    fragmentHeader: '#include <vw_veg_impostor_fragment>\nuniform float uSnow;\nfloat vegKind; float vegSheen;',
+    fragmentHeader: '#include <vw_veg_impostor_fragment>\n#include <vw_coverage>\nuniform float uSnow;\nfloat vegKind; float vegSheen;',
     fragment: {
       map_fragment: {
         after: /* glsl */ `
         {
-          float nz = vegDither(gl_FragCoord.xy);
-          if (nz >= vVegB.y) discard;
           vec3 vc;
           float ao;
           if (!vegImpSurface(vc, vegKind, ao)) discard;
-          // the leaves of the picture fill in clump by clump, the wood by a dither
-          if (vegKind > 1.5 ? vegClump(vVegI.zw * vec2(9.0, 12.0) + vVegC.w * 37.0) < 1.0 - vVegB.x : nz < 1.0 - vVegB.x * 2.0) discard;
+          // the leaves of the picture fill in clump by clump, the wood evenly
+          if (vegKind > 1.5) vegCov *= step(1.0 - vVegB.x, vegClump(vVegI.zw * vec2(9.0, 12.0) + vVegC.w * 37.0));
+          else vegCov *= clamp(vVegB.x * 2.0, 0.0, 1.0);
+          if (uVwA2C < 0.5 && vegKind > 1.5) vegCov = step(0.5, vegCov);
+          diffuseColor.a = vwCoverage(vegCov * clamp(vVegB.y * 1.02, 0.0, 1.0), vegDither(gl_FragCoord.yx + 5.3 + floor(vVegC.w * 61.0) * 7.0));
+          if (diffuseColor.a <= 0.0) discard;
           float evergreen = vegSp(6, vVegA.w).z;
           float snow = uSnow * (vegKind < 1.5 ? 0.55 : evergreen * 0.5) * (0.5 + 0.5 * vVegA.z);
           vc = mix(vc, vec3(0.86, 0.88, 0.92), snow);
@@ -640,10 +704,11 @@ export function createImpostorMaterial(shared, imp) {
           vegSheen = 0.5 * (0.3 + 0.7 * ao);
         }`,
       },
-      normal_fragment_begin: { after: 'normal = normalize(normal * faceDirection + vegFacing * 1.7 + vec3(0.0, 0.0, 1e-4));' },
+      normal_fragment_begin: { after: 'normal = normalize(normal * faceDirection + vegFacing + vec3(0.0, 0.0, 1e-4));' },
       lights_physical_fragment: { after: SHEEN },
     },
   });
+  coverageMaterial(material);
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
   depth.name = 'vegetation-impostor-depth';
   extendMaterial(depth, {
@@ -657,7 +722,7 @@ export function createImpostorMaterial(shared, imp) {
     },
     fragmentHeader: '#include <vw_veg_impostor_fragment>',
     fragment: {
-      clipping_planes_fragment: { after: '{ vec3 vc; float vk; float ao; if (!vegImpSurface(vc, vk, ao)) discard; }' },
+      clipping_planes_fragment: { after: '{ vec3 vc; float vk; float ao; if (!vegImpSurface(vc, vk, ao) || vegCov <= (vk > 1.5 ? 0.5 : 0.96 * vegDither(gl_FragCoord.yx + 5.3))) discard; }' },
     },
   });
   return { material, depth, band };

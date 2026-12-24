@@ -41,7 +41,7 @@ import { Stone, lin, bankStretches, guardInset } from '../embankments/build.js';
 import { KIND } from '../embankments/patterns.js';
 import { RAIL, POST, RAILINGS, PEDESTALS, OWN_CORNERS } from '../embankments/rules.js';
 import { inPolygon, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength } from '../embankments/shore.js';
-import { roadwayOf, ROADWAY_STEP } from './roadway.js';
+import { EASE, roadwayOf, ROADWAY_STEP } from './roadway.js';
 import { closeNotches, floorAt, guardedEdges, guardSegs, onDeck, CLIMB, DROP } from './edges.js';
 import { SHORE_ZERO } from '../water/field.js';
 import { bridgeStyle, spanLayout, wholeDeck, straightDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
@@ -315,7 +315,7 @@ export function buildBridges(tile, opts) {
     const dd = drawDeck(b);
     // (and so do the few decks that a tile border cuts where no tile can measure them)
     const whole = dd || wholeDeck(b);
-    const { dl, dr } = whole ? { dl: whole.side[0], dr: whole.side[1] } : crossSection(b, L, e0, n0, station, sd);
+    const { dl, dr } = whole ? { dl: whole.side[0], dr: whole.side[1] } : crossSection(b, L, e0, n0, station, sd, S);
     const hwL = Math.min(60, Math.max(2, Math.ceil(dl / 2) * 2));
     const hwR = Math.min(60, Math.max(2, Math.ceil(dr / 2) * 2));
     const hw = Math.max(hwL, hwR);
@@ -394,8 +394,15 @@ export function buildBridges(tile, opts) {
     if (st.piersAt && runs.length === 1) ({ spans, piers } = tableSpans({ piers: st.piersAt }, runs[0]));
     const skew = dd ? 0 : st.skew || 0;
     const under = undersideFn(prof, st, spans, curb, waterLevel, piers);
-    /** Underside approached from the side of `toward` (the function jumps at the span ends). */
-    const underAt = (s, toward) => under(s + (toward > s ? 1e-3 : toward < s ? -1e-3 : 0));
+    /**
+     * Underside approached from the side of `toward` where the function jumps (the span ends); elsewhere one height for
+     * both sides, or the sky shines as a row of dots through a crack of a millimetre between two strips of the deck.
+     */
+    const underAt = (s, toward) => {
+      const up = under(s + 1e-3);
+      const down = under(s - 1e-3);
+      return Math.abs(up - down) < 0.02 ? (up + down) / 2 : toward > s ? up : toward < s ? down : under(s);
+    };
     const inSpan = (s) => spans.some((sp) => s > sp.a && s < sp.b);
     const isStone = st.struct === STRUCT.STONE;
     const neva = st.type === BRIDGE.NEVA;
@@ -472,7 +479,9 @@ export function buildBridges(tile, opts) {
       const d = [below[t + 8], under3(t + 8, sc), -below[t + 9]];
       const kind = inSpan(sc) ? (isStone ? wallKind : KIND.STEEL) : isStone ? KIND.PLAIN : KIND.STEEL;
       const col = isStone ? C_GRANITE : cFascia;
-      triangle(stone, a, d, c, 0, -1, 0, col, sc, kind, rnd);
+      // steel from below: its girders are drawn by the shader, from the station and the offset from the axis
+      if (kind === KIND.STEEL) triangle(stone, a, d, c, 0, -1, 0, col, sc, kind, rnd, [below[t + 3], below[t + 11], below[t + 7]], [below[t + 2], below[t + 10], below[t + 6]]);
+      else triangle(stone, a, d, c, 0, -1, 0, col, sc, kind, rnd);
     }
     // top: zones across the deck
     const footway = near && st.footway > 0 && b.k === 'road' && Math.min(dl, dr) - st.footway > 2 ? st.footway : 0;
@@ -519,7 +528,10 @@ export function buildBridges(tile, opts) {
       for (let k = 0; k < top.length; k += 4) {
         const d = top[k + 3];
         station(top[k], top[k + 1], sd);
-        soup5.push(top[k], top[k + 1], top[k + 2], d, Math.min(d >= 0 ? d - kl : -d - kr, road.outside(top[k], top[k + 1], sd.s, d)));
+        const strip = d >= 0 ? d - kl : -d - kr;
+        // a draw leaf has straight kerbs: the ones that follow the lanes come back to them at its joints
+        const free = dd ? Math.min(1, Math.max(0, cutLo - top[k + 2], top[k + 2] - cutHi) / EASE) : 1;
+        soup5.push(top[k], top[k + 1], top[k + 2], d, strip + (Math.min(strip, road.outside(top[k], top[k + 1], sd.s, d)) - strip) * free);
       }
       const cut = clipTrianglesByLevels(soup5, 5, 4, [0, KERB_W]);
       top = [];
@@ -1339,9 +1351,12 @@ function box(stone, W, a, c, r, y0, y1, col, rnd, ra = r) {
 
 /**
  * Half-widths of a deck piece left and right of the axis: medians of cross-sections taken between 15 % and 85 %
- * of the bridge (or over the whole piece when it lies outside that), so that flared ends do not count.
+ * of the bridge (or over the whole piece when it lies outside that), so that flared ends do not count. The cuts along
+ * the tile border are no edges of the deck: counted, they gave the two pieces of a deck that crosses a border aslant two
+ * widths, and their kerbs did not meet.
+ * @param {number} S side of the tile, centimetres
  */
-function crossSection(b, L, e0, n0, station, sd) {
+function crossSection(b, L, e0, n0, station, sd, S) {
   let lo = Infinity;
   let hi = -Infinity;
   for (const ring of b.p) {
@@ -1370,6 +1385,7 @@ function crossSection(b, L, e0, n0, station, sd) {
     let right = 0;
     for (const ring of b.p) {
       for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+        if (onBorder(ring[j], ring[j + 1], ring[i], ring[i + 1], S)) continue;
         const ax = ring[j] / 100 - px;
         const ay = ring[j + 1] / 100 - py;
         const ex = ring[i] / 100 - ring[j] / 100;
