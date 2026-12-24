@@ -133,6 +133,19 @@ describe("the frame of St Isaac's Square", () => {
     // the piers: a wall line across each of them
     const segs = out['main-post-office'].near.collision.segs;
     expect(segs.length).toBeGreaterThan(0);
+    // nothing across the roadway or the two footways between the knees and the hat of a walker, the piers beside them stop him
+    const a = Math.PI - (post.meta.facing * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    const hits = (s) => {
+      let n = 0;
+      for (let i = 0; i < segs.length; i += 6) {
+        if (segs[i + 4] > 0.15 + 1.9 || segs[i + 5] < 0.7) continue;
+        const L = [0, 2].map((k) => [segs[i + k] * c - segs[i + k + 1] * sn, segs[i + k] * sn + segs[i + k + 1] * c]);
+        if (Math.abs(L[0][0] + 22.715) < 0.05 && Math.abs(L[1][0] + 22.715) < 0.05 && Math.min(L[0][1], L[1][1]) < z(s) && Math.max(L[0][1], L[1][1]) > z(s)) n++;
+      }
+      return n;
+    };
+    for (const s of [G.c, G.c - 4, G.c + 4, ...G.walks.map(([a, b]) => (a + b) / 2)]) expect(hits(s), `wall across the street at ${s}`).toBe(0);
+    for (const s of [0.25, 3, 14.5]) expect(hits(s), `pier at ${s}`).toBeGreaterThan(0);
     expect(G.walks[0][1]).toBeLessThan(G.c - G.arch.r);
     expect(G.c + G.arch.r).toBeLessThan(G.walks[1][0]);
   });

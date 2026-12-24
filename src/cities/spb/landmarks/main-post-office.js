@@ -130,6 +130,6 @@ export function collision(c) {
   c.floor(ring, Y.eave, [YARD]);
   // the gallery: four piers, the storey over the arch
   const x = -22.715 - G.deep / 2, z = (s) => 70.92 - s, { r } = G.arch;
-  for (const [a, b] of [[0, G.walks[0][0]], [G.walks[0][1], G.c - r], [G.c + r, G.walks[1][0]], [G.walks[1][1], G.len]]) c.box({ w: G.deep, h: G.floor, d: b - a, x, y: 0, z: z((a + b) / 2) });
-  c.box({ w: G.deep, h: G.roof - G.arch.crown, d: G.len, x, y: G.arch.crown, z: z(G.len / 2) });
+  for (const [a, b] of [[0, G.walks[0][0]], [G.walks[0][1], G.c - r], [G.c + r, G.walks[1][0]], [G.walks[1][1], G.len]]) c.box({ w: G.deep, h: G.floor, d: b - a, x, z: z((a + b) / 2) });
+  c.box({ w: G.deep, y0: G.arch.crown, y1: G.roof, d: G.len, x, z: z(G.len / 2) });
 }

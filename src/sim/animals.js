@@ -351,7 +351,7 @@ export default {
         if (!sim) return out;
         for (const t of sim.tiles.values()) {
           const b = t.sites.bins;
-          for (let k = 0; k < b.length; k += SITE.BIN) if (b[k + 3] >= 0 && (b[k] - x) ** 2 + (b[k + 1] - z) ** 2 < r * r) out.push({ x: b[k], z: b[k + 1], yaw: b[k + 2] });
+          for (let k = 0; k < b.length; k += SITE.BIN) if (b[k + 4] > 0 && (b[k] - x) ** 2 + (b[k + 1] - z) ** 2 < r * r) out.push({ x: b[k], z: b[k + 1], yaw: b[k + 2] });
         }
         return out;
       },
@@ -499,7 +499,7 @@ export default {
     if (!W || !bins || !bins.length) return;
     const out = [];
     const free = (x, z) => !W.water(x, z) && !W.blocked(x, z, 0.5, W.ground(x, z) + 0.3);
-    for (let k = 0; k < bins.length; k += SITE.BIN) layoutBins(bins[k], bins[k + 1], bins[k + 2], free, W.ground, out);
+    for (let k = 0; k < bins.length; k += SITE.BIN) if (bins[k + 4] > 0) layoutBins(bins[k], bins[k + 1], bins[k + 2], free, W.ground, out);
     this._containers.set(key, Float32Array.from(out));
   },
 

@@ -59,7 +59,8 @@
  *   there after PATIENCE_S, or cannot be had, holds nothing up: the level is built without it (a coarser level of the
  *   same statue if there is one, else the kit figure of the model), marked `missing`, and while the player stays near
  *   it is built again when the file arrives or its next try is due (`askAgain`), beside the one on screen.
- * - A near or mid level whose build fails is asked for again after a pause that grows from RETRY_S[0] to RETRY_S[1].
+ * - A near or mid level whose build fails is asked for again after a pause that grows from RETRY_S[0] to RETRY_S[1], and
+ *   not at all once a new version of the site is out (core/release.js): its code is gone from the host.
  * - Anchors: `meta.anchors` (`{kind, x, z, yaw, w, d}`, local metres, yaw in degrees from local +z) say where
  *   the pieces of a model stand on the ground, for other systems: `ctx.world.landmarks.anchors(kind)` in world
  *   metres, event `landmarks:anchors` once they are known (the trellis walls of the Summer Garden make a niche
@@ -541,6 +542,9 @@ class Landmarks {
     this.proxyMat = new MeshBasicMaterial();
     /** Unsubscribes the `player:teleport` listener (it resets the occlusion answers). */
     this.offTeleport = null;
+    this.offRelease = null;
+    /** A new version of the site is out: code that is not here yet will never come (`release:changed`). */
+    this.outdated = false;
     this.constants = { origin: ctx.city.origin, curbHeight: ctx.city.curbHeight, waterLevel: ctx.city.waterLevel };
     /** The day of the world the builds are for (`ctx.env.dayOfYear`), and the models whose look depends on it. */
     this.day = ctx.env ? ctx.env.dayOfYear : undefined;
@@ -627,6 +631,11 @@ class Landmarks {
     let r = baked[season < 0 ? 0 : season];
     if (typeof r === 'number') r = baked[r];
     if (baked.length < 2) model.baked = null;
+    else if (r && r.text) {
+      // `TextAtlas.mapUvs` writes into the uv, and the same level is handed out again a year later
+      const at = r.text.attributes;
+      r = { ...r, text: { ...r.text, attributes: { ...at, uv: at.uv.slice() } } };
+    }
     return r ? { ...r, ms: 0, collision: collision ? r.collision : undefined } : null;
   }
 
@@ -655,7 +664,7 @@ class Landmarks {
   /** Ask for a near or mid level that is not there, or whose build failed a while ago. */
   need(m, lod) {
     const lv = m.levels[lod];
-    if (!lv || (lv.state === 'failed' && this.time >= lv.retryAt)) this.request(m, lod);
+    if (!lv || (lv.state === 'failed' && !this.outdated && this.time >= lv.retryAt)) this.request(m, lod);
   }
 
   /**
@@ -700,7 +709,11 @@ class Landmarks {
         lv.state = 'failed';
         lv.retryAt = this.time + Math.min(RETRY_S[1], RETRY_S[0] * 2 ** model.fails[lod]++);
         this.failed++;
-        if (!(err && err.name === 'AbortError')) console.warn(`[landmarks] ${model.id} ${lod}:`, err && err.message ? err.message : err);
+        if (!(err && err.name === 'AbortError')) {
+          console.warn(`[landmarks] ${model.id} ${lod}:`, err && err.message ? err.message : err);
+          // perhaps its code is gone from the host with the version of the site this page belongs to (core/release.js)
+          if (this.ctx.events) this.ctx.events.emit('code:failed', { what: `landmark ${model.id}` });
+        }
       },
     );
     return done;
@@ -797,7 +810,7 @@ class Landmarks {
     const flood = meta.flood || {};
     const y0 = res.bounds ? res.bounds[1] : 0;
     const h = res.bounds ? res.bounds[4] - res.bounds[1] : model.height;
-    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, floodAxes: !!flood.axes, y0, height: h, glazing: glazingOf(model.id, meta) };
+    lv.matOpts = { floodColor: flood.color, floodStrength: flood.strength, floodAxes: !!flood.axes, floodRows: flood.rows, floodFrom: flood.from, floodSides: flood.sides, y0, height: h, glazing: glazingOf(model.id, meta) };
     const near = lv.lod === 'near';
     if (res.main) {
       const geo = geometryOf(res.main);
@@ -1325,6 +1338,7 @@ class Landmarks {
     this.mats.dispose();
     this.proxyMat.dispose();
     if (typeof this.offTeleport === 'function') this.offTeleport();
+    if (typeof this.offRelease === 'function') this.offRelease();
     if (this.fadeToken !== null) this.ctx.engine.busy.end(this.fadeToken);
     if (this.sculptToken !== null) this.ctx.engine.busy.end(this.sculptToken);
     this.sculptToken = null;
@@ -1672,6 +1686,7 @@ export default {
     }
     ctx.settings.onChange('landmarks.quality', () => sys && sys.rebuild());
     if (ctx.events) sys.offTeleport = ctx.events.on('player:teleport', () => sys && sys.resetOcclusion());
+    if (ctx.events) sys.offRelease = ctx.events.on('release:changed', () => sys && (sys.outdated = true));
     ctx.settings.onChange('landmarks.shadowProxy', (v) => {
       if (!sys) return;
       sys.useProxy = !!v;

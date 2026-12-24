@@ -19,6 +19,9 @@ import { upTri } from '../../../world/landmark/ext/nevsky/roof.js';
 import { TRANSOM } from '../../../world/landmark/glazing.js';
 import { panel } from './hotel-astoria/ornament.js';
 
+/** Days of the year between which the boxes of the balconies are in flower; for the rest only the green stands in them. */
+const PLANTED = [135, 288];
+
 export const meta = {
   id: 'angleterre',
   name: 'Гостиница «Англетер»',
@@ -28,6 +31,7 @@ export const meta = {
   ground: 'curb',
   radius: 60,
   height: 21,
+  seasons: PLANTED,
   midTo: 500, // among houses of its height: a silhouette from here on
   flood: { color: '#FFDDB0', strength: 0.6 },
   glass: { use: 'room', look: [70, 4, 10, 28] },
@@ -216,9 +220,11 @@ function doorBay(g, k, M) {
     for (let j = 0; j <= n; j++) g.box({ w: 0.022, h: 0.95, d: 0.022, x: (l * j) / n, y: y + 0.2, z: 0, open: 'tb' });
   });
   g.mat(M.leaves).box({ w: w - 0.1, h: 0.26, d: 0.24, y: top - 0.24, z: d + 0.08 });
-  g.mat(M.flowers);
-  if (g.near) for (let i = 0; i < 22; i++) g.ball({ r: 0.12, x: -w / 2 + 0.14 + (i * (w - 0.28)) / 21, y: top + 0.03 + ((i * 5) % 3) * 0.05, z: d + 0.03 + ((i * 7) % 4) * 0.045, segments: 5, rings: 3 });
-  else g.box({ w: w - 0.1, h: 0.2, d: 0.26, y: top + 0.02, z: d + 0.08, open: 'b' });
+  if (M.planted) {
+    g.mat(M.flowers);
+    if (g.near) for (let i = 0; i < 22; i++) g.ball({ r: 0.12, x: -w / 2 + 0.14 + (i * (w - 0.28)) / 21, y: top + 0.03 + ((i * 5) % 3) * 0.05, z: d + 0.03 + ((i * 7) % 4) * 0.045, segments: 5, rings: 3 });
+    else g.box({ w: w - 0.1, h: 0.2, d: 0.26, y: top + 0.02, z: d + 0.08, open: 'b' });
+  }
   g.pop();
 }
 
@@ -405,7 +411,8 @@ function farFronts(g, M) {
 }
 
 export function build(k, env) {
-  const g = k.geo(env), M = materials(k);
+  const g = k.geo(env), M = materials(k), day = env && Number.isFinite(env.dayOfYear) ? env.dayOfYear : 180;
+  M.planted = day >= PLANTED[0] && day < PLANTED[1];
   if (g.far) farFronts(g, M);
   else for (const [a, b, spec] of [[Q, P, SHORT], [P, N, SQUARE]]) onRun(g, a, b, () => {
     front(g, k, M, spec);

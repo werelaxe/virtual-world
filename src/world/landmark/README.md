@@ -590,6 +590,12 @@ at close range: give it the right silhouette and colours.
   through `ctx.world.lampLight`), so that the lawn and the hedge glow with the marble. A lamp higher up (on a bracket over a court) gives its anchor its own
   `pool: { y, radius, intensity }` (`marble-palace.js`). Use `g.flood(v)` below 1 for the
   lowest step, which stands under the lamps' beams.
+- A front with reliefs under its cornices names its rows of lamps: `meta.flood.rows = [0, 11.97, 15.5, 23.07]` gives the foot of
+  the lit front and the cornices that throw a shadow upwards (local heights, ascending, at most four). The even wash drowns
+  carving in its own glow; with rows the light comes from steeply below, undersides burn, what leans back goes dark, and the
+  wash starts anew above every cornice. `flood.from` is how far before the wall the ground lamps stand (default 6 m),
+  `flood.sides` the share of light for walls that do not face +z (default 1). Lower the weights of plain walls (0.4 to 0.7)
+  against columns and carving. `ethnography-museum.js`, `rusca-portico.js`; without `rows` nothing changes.
 - Lanterns the model draws itself (`clear` removed the mapped lamps and their light) give light through
   `meta.lamps = [{ x, y, z, I, R }]`: the glass in local metres, intensity and reach as in `light` of `src/world/lamps/catalog.js`
   (a globe of 3.9 m 75 to 100, a candelabrum of five 150). `bank-bridge.js`, `alexander-column.js`.
@@ -920,8 +926,8 @@ owns what stands in it: the walls round the opening, their parapet, the stair, t
 
 ### 11.6 A bust, step by step
 
-A bust is all face, seen from 1.5 to 3 m at the height of the eyes. Five are done: ЛС-7 Trajan, ЛС-33 Camilla, ЛС-17 «Страдание», ЛС-22 the youth in a wreath, ЛС-16 «Ирония»
-(`scripts/garden-statues/statues/{trajan,camilla,suffering,laurel,irony}.js`); of ЛС-13 there is a study of the head (`laughter.js`).
+A bust is all face, seen from 1.5 to 3 m at the height of the eyes. Fourteen are done, each file `scripts/garden-statues/statues/<name>.js`: `trajan`, `camilla`, `suffering`, `laurel`, `irony`, and with the second round `august`, `general`, `roman` (armour and mantles),
+`domna`, `caesonia`, `plenty` (women with loose hair), `elder`, `apollo`, `bacchus` (beard, crown, grapes); of ЛС-13 there is a study of the head (`laughter.js`). Sheets of all, photograph beside ours: `.shots/busts/<name>.png`.
 The manuals are the headers of `scripts/garden-statues/lib/head/index.js` (a head from marks on a photograph), `lib/head/hair.js` and `lib/bust.js` (breast, cloth, cut); `bust.mjs` is the only viewer needed. No browser before the last step.
 
 | step | what | with |
@@ -931,7 +937,7 @@ The manuals are the headers of `scripts/garden-statues/lib/head/index.js` (a hea
 | 3 head | `--head --marks --views=photo,0,50`: seconds a round. The fit prints what it misses in millimetres of the head: 0.7 to 1.1 mm is what these have, more than 1.5 mm or a line under FAR OFF is a wrong mark; `mean bend` over 15 mm: the pose is wrong or the skull is missing. Then compare with the photograph: width of the face, brow over eye, nose to mouth, line of the mouth. Then the strokes, brow and frown first; look at every one under `--light=noon` from the front as well | `person`, `chisel` |
 | 4 hair | `--cell=3 --views=photo,50`: a minute a round. First the hair line off the photograph (`lineOf`, both temples: it makes half of the likeness), then the mass, then the locks that one sees, drawn as they lie (`drawn`, `curls` with a `list`), then the rest in their kind. **Nothing may lie in front of the hair line**: `aim` and `curls` take it as `line` and leave out what would hang on the face. Beard: `beardLine`; hat: `cushion`, with its outline marked all round | `hair.*` |
 | 5 breast | `torso` with its pit of the neck where the photograph has it; `silhouette` from the outline of the bust; `sideCut`, `planCut`, `bowl` and, when the camera looks from the side, `frontCut`; then the cloth (`mantle`, `swathe`, `tunic`, `cuirass`, `knot`) and the back (`hang` or `hollow`). Pixels of an enlargement must be turned back before they go to `CAM` (`Q` in `irony.js`) | `lib/bust.js` |
-| 6 cast | coarse first: `--cell=5 --light=noon --views=photo,0/3/1.1/0/0.42/0,-90/3/1.1/0/0.42/0,90/3/1.1/0/0.42/0,180/3/1.1/0/0.42/0`. **Front, both sides and back in noon light, always**: the photograph shows one side, people walk round. Look for arms that end in flat slabs, hollow flanks, a sawn underside, pleats like a shell. Then `--final=.shots/<you>/<name>.vws --cell=2.6 --threads=2` with the same views: about 0.5 million vertices | `lib/cast.js` |
+| 6 cast | coarse first: `--cell=5 --light=noon --views=photo,0/3/1.1/0/0.42/0,-90/3/1.1/0/0.42/0,90/3/1.1/0/0.42/0,180/3/1.1/0/0.42/0`. **Front, both sides and back in noon light, always**: the photograph shows one side, people walk round. Look for arms that end in flat slabs, hollow flanks, a sawn underside, pleats like a shell. **Then the head close by from ±60 and ±90** (`60/3/0.42/0/0.5/0`: `yaw/pitch/span/x/y/z`): locks that were drawn on the photograph and landed on the wrong depth stand out there as horns, black slits show there, and from the front both are invisible. Then `--final=.shots/<you>/<name>.vws --cell=2.6 --threads=2` with the same views: about 0.5 million vertices | `lib/cast.js` |
 | 7 recipe | `--recipe --height=<the height the cast printed>` writes `sculpts/<name>.sculpt.json`; shares of hair and breast from `RECIPE` of the module, the boxes of eyes, lips, nose from the head itself. It warns when less than 7 000 (near), 3 200 (lite) or 1 900 (mid) triangles are left for breast and cloth: then the folds vanish at the change of level; take from hair and fringe | `lib/head/regions.js` |
 | 8 pack | `node scripts/pack-statue.mjs src/cities/spb/landmarks/summer-garden/sculpts/<name>.sculpt.json --source=<vws>`: near 32 000, lite 14 000, mid 4 500 triangles, far 160 as code. Look at the packed near and mid level: `bust.mjs <name> --from=…/sculpts/<name>.mid.vws` | §11 |
 | 9 wire | in `specs.js`, in the line of the bust: `sculpt: '<name>'`, `socle: { h, w, plinth, cap, waist, text }` in metres and shares of `w` (`socle: false`: none), `cap: 'roll' \| 'step' \| 'slope'` for the moulding of the granite block under it, `flutes: true` for the short fluted pillars of the old men; and a model file `summer-garden-statues-<name>.js` like Trajan's. **That is all**: `GROUPS` of `statuary.js` and the tests read `specs.js` | `summer-garden/socle.js` |
@@ -947,6 +953,20 @@ A cast is dense where nobody sees it unless the recipe says otherwise: half of t
 
 **Time** of one agent, measured on these: marks to a face one knows again 5 to 10 minutes, hair 5 to 10, breast and cloth 10 to 20, wiring and test 3. A coarse cast takes 1 to 2 minutes on a free machine and 3 to 5 when eight agents share it,
 the final cast 3 and 7 to 13, packing 1 and 4: run them in the background and mark the next head meanwhile. Two rounds through step 6 are normal, three for a beard or a hat.
+
+**What the next ones need: which file has it, and what went wrong there first**
+
+| wanted | how | look at |
+|---|---|---|
+| **cuirass** (ЛС-4, 37, 51, 82, 83, 87) | The plate is the breast itself, grown and cut by the lines of the photograph: `intersect(offset(flesh, 0.0036), silhouette(CAM, polygon, [0, 0.25, 0.08], 0, { round: 0 }), 0.001)`. Its neck edge comes off the picture, not from `cuirass({ neck })`. Borders, meander, straps: `trim(plate, points of CAM.onto)` **on the finished plate**; a strap begins behind the shoulder, over 4 mm it is a board; a meander wants cells of 3.4 mm or less or it closes when packed. `CAM.onto` answers `null` for a pixel that misses: filter | `august` (square neck, broad worked shoulder straps), `roman` (scalloped collar, leather sleeve) |
+| **heavy mantle, a fan of folds, a knot or a brooch** | A sheet whose height grows from the pin to the edge (8 to 25 or 30 mm, `lib/relief.js`), clay under its free edge; a great knot is five fat rolls over one another with `crease` between them. Arms get falls of cloth too: laps by side coordinates `{ t, y }` (`t` 90 her left arm, 180 the back, 270 the right arm), or they are smooth boxes from the side | `august`, `general`; falls on the arms: `domna`, `plenty` |
+| **diadem** (none left; also for bands with a jewel) | `diadem()`: a sheet bent round the head, thickest at its rim, its ornament thin cords (1.3 mm) a third sunk in. Hair is combed over its lower edge, or it stands on the head like a lid | `domna` |
+| **crown with rays, standing leaves** (ЛС-21, 34) | `leaf` through three points or more in the air (`free`), `out: face` for those over the forehead, one stem round the head that carries them; a region of its own in the recipe (2 300 near) | `apollo` |
+| **wreath of laurel or grapes** (ЛС-35, 37, 43, 84, 87) | Laurel lies: broad thin leaves with `{ bent: true }` on the hair in two rows, clay (`limb`) in the gap between wreath and temple. Vine: `blade` with teeth, ribs and a cup, each with a tilt of its own; grapes are egg-shaped, 18 mm, each bunch round a core of clay, never strung on the outside; a heavy bunch by the ear hangs from a stem of clay as thick as itself | `general`; `bacchus` |
+| **long beard** (ЛС-14, 34, 69, 90) | Not relief. Limbs from both ears down the jaw, a heap of soft limbs from the chin to the breast, on it 25 to 30 locks drawn one by one as they lie (`strand`, each with a full core), a few drilled holes. A lock starts where hair is: **print the depth of its points once**; a first point that falls on the cheek or the hat 40 mm in front of the second makes a horn | `elder` |
+| **soft hat, beret, turban** (ЛС-13, 14, 39, 40, 89, 90) | `hat` (`lib/head/hat.js`): one height field round the head from the outlines of one or two photographs, edge line, puff, folds as strokes. `cushion` made a tyre of the same beret. The ear that the hat hides: `earLeft: null` | `elder` |
+| **curls** (ЛС-19, 30, 32, 36, 38, 50, 86, 88) | One fat turn of a full lock (half width 0.4 of the radius) round a small drilled eye, closed behind. A thin band wound twice is a paper scroll | `apollo` (at the face), `caesonia` (all over) |
+| **long loose hair on the shoulder** (ЛС-4, 21, 32, 39) | A core as wide as the outline in the photograph, laid on the breast, then the bands on it one by one off an enlargement, ending in drilled curls; `tress` with many short locks melts to a lump | `apollo`, `domna` |
 
 **Traps**
 
@@ -968,6 +988,13 @@ the final cast 3 and 7 to 13, packing 1 and 4: run them in the background and ma
 - A thin sheet (`mantle`) wants clay right under it, or the cut opens holes beside the neck.
 - Triangles of two overlapping regions of a recipe belong to the first: small boxes first.
 - Judge a face under even light and under `--light=side`; a mask looks right under even light.
+- **A face that is broad and dull below**: the chin was marked once. `g7.10` is the lowest edge, `g6.10` its front, `g8.7` to `g9.6` the jaw from the ear to the chin, both halves: with those marks the likeness came in one round for all nine.
+- A brow is a wide soft crest with a hollow under it (points `e5.2`, `e5.1`, `e5.0` lead it into the nose), not a thin stroke: that is a worried or a painted brow. A lower lip that runs out to a wedge: `lips: { full: 1 }`.
+- **Black slits** where thin cloth leaves the body or a lock nearly touches the neck: `mortar(f, boxes)` before `worked`, a box for every black line. Whatever is laid on the breast later with `CAM.onto` is laid on the breast *without* the mortar.
+- The hair line of the side that the camera hardly sees is a guess: take that of the other side mirrored. One wrong point at the far temple hung a flap over the forehead of ЛС-64.
+- A photograph gives the place of a lock, not its depth. On the far side of a head put locks by azimuth and height (`hair.lock`) or on the skin.
+- The underside of the bust behind is hollowed out: `bowl`. Without it the back hem is sawn off straight.
+- The mid level (8 to 20 m) loses borders, lapels and brooches first. Each wants a region with a mid share (90 to 450) of its own.
 - The renders are cached by path in some viewers: write every picture to a new name.
 
 **The 48 busts of the garden.** The words on head and shoulders were taken from small pictures: they help to choose an example, **the photographs decide** (ЛС-19 stood here with a cap and a fringe; it is a veil and a panther's skin). Look at all of them, large,
@@ -977,57 +1004,56 @@ the example to begin from, head; breast.
 
 | ЛС | # | name | head | hair | shoulders | photographs | socle | h | begin from |
 |---|---|---|---|---|---|---|---|---|---|
-| 4 | 67 | Женщина в панцире (Амазонка) | f, turned up to left | long wavy hair loose on the shoulders | cuirass with scale armour at the lower edge; mantle over the shoulders knotted at the chest | `ls04-zhenschina-v-pancire-amazonka` 1 | – | 0.69 | camilla + `tress`; `cuirass` |
+| 4 | 67 | Женщина в панцире (Амазонка) | f, turned up to left | long wavy hair loose on the shoulders | cuirass with scale armour at the lower edge; mantle over the shoulders knotted at the chest | `ls04-zhenschina-v-pancire-amazonka` 1 | – | 0.69 | camilla + lock of apollo; august |
 | 7 | 87 | Траян | m, frontal | short cropped fringe, clean-shaven | tunic and paludamentum draped from the L shoulder | `ls07-trayan` 3 | TRAIANO | 0.765 | DONE trajan |
-| 10 | 85 | Римский император Август | m, frontal, slight turn to left | short hair, young, clean-shaven | cuirass with a mantle knotted at the R shoulder | `ls10-rimskiy-imperator-avgust` 3 | AVGVSTO | 0.67 | trajan; `cuirass` |
+| 10 | 85 | Римский император Август | m, frontal, slight turn to left | short hair, young, clean-shaven | cuirass with a mantle knotted at the R shoulder | `ls10-rimskiy-imperator-avgust` 3 | AVGVSTO | 0.67 | DONE august |
 | 13 | 52 | «Старик» ( «Смех»?) | m, slightly to right, laughing, mouth open | soft beret tilted to left, short beard | open collar, mantle with buttons | `ls13-starik-smeh` 3 | – | 0.8 | HEAD BEGUN laughter; a shirt with a frill, `swathe` |
-| 14 | 53 | «Старик» («Внимание»?) | m, slightly to right, mouth open, frowning | soft turban-like cap, long beard | shirt; cloak knotted at the chest with a big knot at left | `ls14-starik-vnimanie` 3 | – | 0.74 | irony, `openJaw`; `knot` |
+| 14 | 53 | «Старик» («Внимание»?) | m, slightly to right, mouth open, frowning | soft turban-like cap, long beard | shirt; cloak knotted at the chest with a big knot at left | `ls14-starik-vnimanie` 3 | – | 0.74 | elder, `openJaw`; `knot` |
 | 15 | 79 | Двуликий Янус | m, frontal (two faces) | short curly hair; a clean-shaven face and a bearded face back to back | small herm-like chest | `ls15-dvulikiy-yanus` 3 | – | 0.56 | trajan + irony; `torso` |
 | 16 | 46 | Старик (Ирония?) | m, slightly tilted, sly smile | soft beret with a flap, curly beard | heavy cloak gathered at the chest, chest bare | `ls16-starik-ironiya` 3 | – | 0.745 | DONE irony |
 | 17 | 47 | «Старик» (Страдание) | m, tilted up to left, mouth open | bald, gaunt | emaciated chest with ribs showing; cloak off the shoulders | `ls17-starik-stradanie` 3 | – | 0.715 | DONE suffering |
-| 19 | 27 | Агриппина | f, turned to right, near profile | curly hair under a cloth laid over the head: gathered in a bunch behind her left ear, one end down along her right cheek onto the shoulder | an animal's skin round the shoulders, its paws knotted on the breast, ragged edge with spots; a mantle below | `ls19-agrippina` 3 | AGRIPPINA | 0.735 | laurel + `cushion`, `free`; `swathe` + `knot` |
-| 20 | 9 | Вакх | m, turned to left, smiling | rich wreath of vine leaves and grapes | nude shoulders, drapery across the chest | `ls20-vakh` 3 | – | 0.55 | laurel; laurel |
-| 21 | 66 | День | f, frontal | long curly locks; crown of short rays | drapery across, one breast bare | `ls21-den` 2 | – | 0.72 | laurel + `tress`; camilla |
+| 19 | 27 | Агриппина | f, turned to right, near profile | curly hair under a cloth laid over the head: gathered in a bunch behind her left ear, one end down along her right cheek onto the shoulder | an animal's skin round the shoulders, its paws knotted on the breast, ragged edge with spots; a mantle below | `ls19-agrippina` 3 | AGRIPPINA | 0.735 | caesonia + `hat`, `free`; `swathe` + `knot` |
+| 20 | 9 | Вакх | m, turned to left, smiling | rich wreath of vine leaves and grapes | nude shoulders, drapery across the chest | `ls20-vakh` 3 | – | 0.55 | DONE bacchus |
+| 21 | 66 | День | f, frontal | long curly locks; crown of short rays | drapery across, one breast bare | `ls21-den` 2 | – | 0.72 | apollo; camilla |
 | 22 | 14 | Юноша в лавровом венке / Аполлон | m, turned sharply to left, looking up | laurel wreath on curly hair | nude chest; mantle knotted at the R shoulder | `ls22-yunosha-v-lavrovom-venke` 3 | – | 0.76 | DONE laurel |
-| 30 | 15 | Благородство | f, frontal, slightly to right | short curls | mantle draped from the shoulders | `ls30-blagorodstvo` 3 | – | 0.685 | laurel; mantle |
-| 31 | 28 | Женщина в драпировке | f, turned to right in profile | hair in a low knot | drapery of dark grey-blue veined marble, white head and neck | `ls31-zhenschina-v-drapirovke` 3 | – | 0.6 | camilla; mantle |
-| 32 | 50 | Женщина с локонами | f, turned and tilted to left | curls with small flowers, long locks on the shoulders | breasts bare, mantle across below | `ls32-zhenschina-s-lokonami` 3 | – | 0.74 | laurel + `tress`; camilla |
+| 30 | 15 | Благородство | f, frontal, slightly to right | short curls | mantle draped from the shoulders | `ls30-blagorodstvo` 3 | – | 0.685 | caesonia; plenty |
+| 31 | 28 | Женщина в драпировке | f, turned to right in profile | hair in a low knot | drapery of dark grey-blue veined marble, white head and neck | `ls31-zhenschina-v-drapirovke` 3 | – | 0.6 | domna; plenty |
+| 32 | 50 | Женщина с локонами | f, turned and tilted to left | curls with small flowers, long locks on the shoulders | breasts bare, mantle across below | `ls32-zhenschina-s-lokonami` 3 | – | 0.74 | caesonia + lock of domna; plenty |
 | 33 | 37 | Камилла | f, turned to right | hair piled into a tall topknot with a ribbon | mantle slipping, L breast bare | `ls33-kamilla` 3 | CAMILLA | 0.74 | DONE camilla |
-| 34 | 20 | Старик в короне | m, turned to left | open crown, long beard | bare chest; cloak gathered on the L shoulder with a knot | `ls34-starik-v-korone` 1 | – | 0.75 | irony (beard); suffering + `knot` |
-| 35 | 74 | Римский император | m, turned to left | laurel wreath, short hair, young | tunic, toga folds from the L shoulder | `ls35-rimskiy-imperator` 1 | – | 0.65 | trajan; trajan |
-| 36 | 21 | Женщина с драгоценной цепью | f, frontal | tight curls | gown with a heavy jewelled chain across the chest in two loops, brooches on the sleeves | `ls36-zhenschina-s-dragocennoy-cepyu` 3 | – | 0.72 | laurel; `tunic` + `band` |
-| 37 | 26 | Римлянин / Нерон (?) | m, frontal | laurel wreath; heavy, frowning face | cuirass with shoulder lappets and a gorgoneion, paludamentum over the L shoulder | `ls37-rimlyanin` 3 | – | 0.75 | trajan; `cuirass` |
-| 38 | 5 | Женщина в плаще / Курфюрстина Бранденбургская | f, frontal | ringlet curls of the 1690s with a jewel | broad mantle swirling round the shoulders | `ls38-zhenschina-v-plasche` 3 | – | 0.61 | laurel; camilla |
-| 39 | 84 | Женщина в восточном уборе | f, turned to left and down | tall folded cap (turban) with a brooch, long locks | chemise slipping, one breast bare | `ls39-zhenschina-v-vostochnom-ubore` 1 | – | 0.63 | camilla + `cushion`; camilla |
-| 40 | 3 | Амазонка Ипполита | f, looking up | helmet-like cap or head cloth | L breast bare; round boss (shield or orb) in front of the chest | `ls40-amazonka-ippolita` 1 | – | 0.66 | camilla + `cushion`; camilla |
-| 41 | 19 | Юноша | m, turned to left | short curly hair | mantle knotted at the R shoulder, chest half bare | `ls41-yunosha` 3 | – | 0.66 | laurel; laurel |
-| 42 | 65 | Женщина в диадеме (Юлия Домна) | f, turned to left, slight down tilt | tall crescent diadem over waved hair | chemise with an embroidered edge, breasts partly bare, mantle across in deep loops | `ls42-zhenschina-v-diademe-yuliya-domna` 3 | – | 0.75 | camilla; camilla |
-| 43 | 71 | Александр Македонский | m, turned to left | crested Attic helmet with a laurel band | heavy mantle wrapped round the shoulders | `ls43-aleksandr-makedonskiy` 3 | – | 0.775 | trajan + `cushion`; `swathe` |
-| 50 | 69 | Мария Казимира | f, frontal | short tight curls | 17th-century gown with a lace collar, bows, puffed sleeves and a fur-lined mantle | `ls50-mariya-kazimira` 2 | – | 0.86 | laurel; `tunic`, `knot` |
-| 51 | 75 | Ян Собеский | m, frontal, slightly to right | cropped hair, moustache | ornate scale cuirass, fur-trimmed cloak, ribbon | `ls51-yan-sobeskiy` 2 | – | 0.8 | trajan; `cuirass`, `swathe` |
+| 34 | 20 | Старик в короне | m, turned to left | open crown, long beard | bare chest; cloak gathered on the L shoulder with a knot | `ls34-starik-v-korone` 1 | – | 0.75 | elder + crown of apollo; suffering + `knot` |
+| 35 | 74 | Римский император | m, turned to left | laurel wreath, short hair, young | tunic, toga folds from the L shoulder | `ls35-rimskiy-imperator` 1 | – | 0.65 | general; general |
+| 36 | 21 | Женщина с драгоценной цепью | f, frontal | tight curls | gown with a heavy jewelled chain across the chest in two loops, brooches on the sleeves | `ls36-zhenschina-s-dragocennoy-cepyu` 3 | – | 0.72 | caesonia; `tunic` + chain of caesonia |
+| 37 | 26 | Римлянин / Нерон (?) | m, frontal | laurel wreath; heavy, frowning face | cuirass with shoulder lappets and a gorgoneion, paludamentum over the L shoulder | `ls37-rimlyanin` 3 | – | 0.75 | general; august |
+| 38 | 5 | Женщина в плаще / Курфюрстина Бранденбургская | f, frontal | ringlet curls of the 1690s with a jewel | broad mantle swirling round the shoulders | `ls38-zhenschina-v-plasche` 3 | – | 0.61 | caesonia; plenty |
+| 39 | 84 | Женщина в восточном уборе | f, turned to left and down | tall folded cap (turban) with a brooch, long locks | chemise slipping, one breast bare | `ls39-zhenschina-v-vostochnom-ubore` 1 | – | 0.63 | domna + `hat`; domna |
+| 40 | 3 | Амазонка Ипполита | f, looking up | helmet-like cap or head cloth | L breast bare; round boss (shield or orb) in front of the chest | `ls40-amazonka-ippolita` 1 | – | 0.66 | camilla + `hat`; plenty |
+| 41 | 19 | Юноша | m, turned to left | short curly hair | mantle knotted at the R shoulder, chest half bare | `ls41-yunosha` 3 | – | 0.66 | laurel; bacchus |
+| 42 | 65 | Женщина в диадеме (Юлия Домна) | f, turned to left, slight down tilt | tall crescent diadem over waved hair | chemise with an embroidered edge, breasts partly bare, mantle across in deep loops | `ls42-zhenschina-v-diademe-yuliya-domna` 3 | – | 0.75 | DONE domna |
+| 43 | 71 | Александр Македонский | m, turned to left | crested Attic helmet with a laurel band | heavy mantle wrapped round the shoulders | `ls43-aleksandr-makedonskiy` 3 | – | 0.775 | general + `cushion`; general |
+| 50 | 69 | Мария Казимира | f, frontal | short tight curls | 17th-century gown with a lace collar, bows, puffed sleeves and a fur-lined mantle | `ls50-mariya-kazimira` 2 | – | 0.86 | caesonia; `tunic`, `knot` |
+| 51 | 75 | Ян Собеский | m, frontal, slightly to right | cropped hair, moustache | ornate scale cuirass, fur-trimmed cloak, ribbon | `ls51-yan-sobeskiy` 2 | – | 0.8 | trajan; august |
 | 52 | 73 | Юноша (Аполлон?) | m, turned to right | hair knotted on top | mantle wrapped round, chest half bare | `ls52-yunosha-apollon` 3 | – | 0.7 | camilla; laurel |
-| 53 | 72 | Римский полководец | m, turned to left | laurel wreath; lean, older face | tunic and paludamentum pinned with a round brooch at the R shoulder | `ls53-rimskiy-polkovodec` 3 | – | 0.81 | trajan; trajan |
+| 53 | 72 | Римский полководец | m, turned to left | laurel wreath; lean, older face | tunic and paludamentum pinned with a round brooch at the L shoulder | `ls53-rimskiy-polkovodec` 3 | JULIO CESARE | 0.81 | DONE general |
 | 54 | 29 | Неизвестная женщина / Портрет молодой женщины | f, garden copy: turned to right in profile (museum photo: frontal) | museum: hair parted with a band; garden copy (Commons): hair bound in a cloth like a turban | tunic and mantle pinned at the shoulders, mantle wrapped across and over the R shoulder | `ls54-neizvestnaya-zhenschina` 3 | – | 0.77 | camilla; `tunic`, mantle |
-| 55 | 57 | Римлянин | m, frontal | short curled (bowl-cut) hair, young | cuirass with a scalloped collar, mantle over the L shoulder | `ls55-rimlyanin` 1 | – | 0.74 | trajan; `cuirass` |
-| 62 | 64 | Цезония | f, turned to right and down | curly hair with a loose lock, earring | mantle with one breast bare, jewelled chain (baldric) across the chest, brooch | `ls62-cezoniya` 3 | CAESONIA | 0.72 | laurel; camilla + `band` |
-| 63 | 13 | Аполлон | m, frontal | long curly hair, laurel crown with rays | mantle with a brooch | `ls63-apollon` 3 | APOLLO | 0.76 | laurel; laurel |
-| 64 | 45 | Изобилие | f, turned to left | hair swept up into a tall crest | mantle, R breast bare | `ls64-izobilie` 3 | COPIA | 0.75 | camilla; camilla |
-| 69 | 2 | Военачальник | m, turned to left | plumed crested helmet with cheek pieces, beard | bare chest, mantle knotted at the chest | `ls69-voenachalnik` 3 | – | 0.81 | irony + `cushion`; suffering |
-| 80 | 44 | «Старик» | m, frontal, earnest | soft flat beret, long wavy beard | buttoned coat with a cloak | `ls80-starik` 3 | – | 0.72 | irony; `swathe` |
+| 55 | 57 | Римлянин | m, frontal | short curled (bowl-cut) hair, young | cuirass with a scalloped collar, mantle over the L shoulder | `ls55-rimlyanin` 1 | – | 0.74 | DONE roman |
+| 62 | 64 | Цезония | f, turned to right and down | curly hair with a loose lock, earring | mantle with one breast bare, jewelled chain (baldric) across the chest, brooch | `ls62-cezoniya` 3 | CAESONIA | 0.72 | DONE caesonia |
+| 63 | 13 | Аполлон | m, frontal | long curly hair, laurel crown with rays | mantle with a brooch | `ls63-apollon` 3 | APOLLO | 0.76 | DONE apollo |
+| 64 | 45 | Изобилие | f, turned to left | hair swept up into a tall crest | mantle, R breast bare | `ls64-izobilie` 3 | COPIA | 0.75 | DONE plenty |
+| 69 | 2 | Военачальник | m, turned to left | plumed crested helmet with cheek pieces, beard | bare chest, mantle knotted at the chest | `ls69-voenachalnik` 3 | – | 0.81 | elder + `cushion`; suffering |
+| 80 | 44 | «Старик» | m, frontal, earnest | soft flat beret, long wavy beard | buttoned coat with a cloak | `ls80-starik` 3 | – | 0.72 | DONE elder |
 | 81 | 40 | Весна | f, turned to left | hair knotted with a flower | broad mantle wrapped across the bust from the R shoulder | `ls81-vesna` 1 | – | 0.7 | camilla; mantle |
-| 82 | 12 | Герцог Бранденбургский | m, frontal | long curly full-bottomed periwig | plate armour, lace jabot, sash | `ls82-gercog-brandenburgskiy` 2 | – | 0.63 | laurel (periwig); `cuirass` |
-| 83 | 59 | Вельможа | m, frontal | 18th-century wig with side rolls | mantle over armour or a coat | `ls83-velmozha` 2 | – | 0.65 | laurel (side rolls); `cuirass` |
-| 84 | 68 | Римский император | m, turned to left | laurel wreath; gaunt face | tunic with toga folds, ornamented shoulder strap | `ls84-rimskiy-imperator` 2 | – | 0.66 | trajan; trajan |
+| 82 | 12 | Герцог Бранденбургский | m, frontal | long curly full-bottomed periwig | plate armour, lace jabot, sash | `ls82-gercog-brandenburgskiy` 2 | – | 0.63 | laurel (periwig); august |
+| 83 | 59 | Вельможа | m, frontal | 18th-century wig with side rolls | mantle over armour or a coat | `ls83-velmozha` 2 | – | 0.65 | laurel (side rolls); august |
+| 84 | 68 | Римский император | m, turned to left | laurel wreath; gaunt face | tunic with toga folds, ornamented shoulder strap | `ls84-rimskiy-imperator` 2 | – | 0.66 | general; general |
 | 85 | 8 | Молодая женщина | f, slightly to right | hair in a knot | drapery of pink-ochre veined marble, white head and neck | `ls85-molodaya-zhenschina` 3 | – | 0.685 | camilla; mantle |
-| 86 | 16 | Молодая женщина | f, frontal | hair piled high in curls with a topknot | chemise with a gathered neckline and a mantle across | `ls86-molodaya-zhenschina` 3 | – | 0.72 | camilla + laurel; `tunic` |
-| 87 | 76 | Римский император / Септимий Север (?) | m, bent down to right | short curly fringe, laurel wreath | cuirass with a square neck panel, mantle | `ls87-rimskiy-imperator` 1 | – | 0.69 | trajan; `cuirass` |
-| 88 | 38 | День | f, turned to left and tilted | curly hair piled up | chemise slipped, both breasts bare | `ls88-den` 3 | – | 0.76 | laurel; camilla |
-| 89 | 10 | Коринна | f, turned to right | hair wrapped in a cloth cap with a band | mantle wrapped across the shoulders, square sleeve end at right | `ls89-korinna` 3 | – | 0.58 | camilla + `cushion`; mantle |
-| 90 | 56 | «Демокрит» | m, bent | cloth hood over the head, long tangled beard | cloak knotted at the chest | `ls90-demokrit` 2 | – | 0.575 | irony + `cushion`; `knot` |
+| 86 | 16 | Молодая женщина | f, frontal | hair piled high in curls with a topknot | chemise with a gathered neckline and a mantle across | `ls86-molodaya-zhenschina` 3 | – | 0.72 | plenty; `tunic` |
+| 87 | 76 | Римский император / Септимий Север (?) | m, bent down to right | short curly fringe, laurel wreath | cuirass with a square neck panel, mantle | `ls87-rimskiy-imperator` 1 | – | 0.69 | general; august |
+| 88 | 38 | День | f, turned to left and tilted | curly hair piled up | chemise slipped, both breasts bare | `ls88-den` 3 | – | 0.76 | caesonia; domna |
+| 89 | 10 | Коринна | f, turned to right | hair wrapped in a cloth cap with a band | mantle wrapped across the shoulders, square sleeve end at right | `ls89-korinna` 3 | – | 0.58 | camilla + `hat`; mantle |
+| 90 | 56 | «Демокрит» | m, bent | cloth hood over the head, long tangled beard | cloak knotted at the chest | `ls90-demokrit` 2 | – | 0.575 | elder + `hat`; `knot` |
 | 91 | 58 | Молодая женщина | f, turned to left and up | hair up with a band | gown with puffed shoulders, mantle across | `ls91-molodaya-zhenschina` 1 | – | 0.67 | camilla; mantle |
 
-`cuirass` (cut square with a border of meander and straps, or round; a roll and leather tongues at the arms), `trim` (any flat border: meander, ribs, tongues) and `knot` have been looked at in noon light on a plain chest, not yet on a finished bust: ЛС-10, ЛС-37, ЛС-55 and ЛС-87 will be
-the first, and what is told of one man alone (a gorgon, a scalloped collar) is still to be drawn on top. Look at them at `--cell=4` first. Hair that falls on the shoulder is `tress` (`short: 1` curls one over the other: ЛС-22; without it long locks, wanted by ЛС-4, ЛС-21, ЛС-32). Not tried at all: a helmet with a crest (`cushion` for the bowl, `free` + `strand` for the plume).
+`cuirass` as it comes from the library (cut square or round, with a border) is a beginning; the plates of ЛС-10 and ЛС-55 were cut by the photograph as told above, and what is told of one man alone (a gorgon, scales, a lace collar) is drawn on top. Hair that falls on the shoulder is `tress` (`short: 1` curls one over the other: ЛС-22; without it long locks, wanted by ЛС-4, ЛС-21, ЛС-32). Not tried at all: a helmet with a crest (`cushion` for the bowl, `free` + `strand` for the plume).
 ЛС-13 still wants his beard (`beardLine`) and the ear that the hat folds down.
 
 ### 11.7 High reliefs and portraits: Krylov and Pushkin

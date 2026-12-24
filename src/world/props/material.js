@@ -399,8 +399,9 @@ bool faceHas(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bit
 if (!gl_FrontFacing && !faceHas(vFaceInfo.x, ${FACE_FLAG.BACKART}.0)) diffuseColor.rgb = vec3(0.27, 0.29, 0.30);`,
       },
       roughnessmap_fragment: 'roughnessFactor = faceHas(vFaceInfo.x, 4.0) ? 0.18 : 0.45;',
+      // a poster is a paper bill behind glass, not a screen: it stays below the floodlit fronts
       emissivemap_fragment: /* glsl */ `
-if (gl_FrontFacing && faceHas(vFaceInfo.x, ${FACE_FLAG.LIT}.0)) totalEmissiveRadiance += diffuseColor.rgb * 0.7 * clamp(max(uLampsOn, uNight), 0.0, 1.0);`,
+if (gl_FrontFacing && faceHas(vFaceInfo.x, ${FACE_FLAG.LIT}.0)) totalEmissiveRadiance += diffuseColor.rgb * (faceHas(vFaceInfo.x, ${FACE_FLAG.POSTER}.0) ? 0.28 : 0.7) * clamp(max(uLampsOn, uNight), 0.0, 1.0);`,
     },
   });
   return mat;

@@ -98,6 +98,9 @@ describe('barriers: what a barrier is', () => {
     expect(classify({ k: 'fence', t: 'metal', h: 1.8 }, { ...hist, garden: true }, 0.5).family).toBe('g3');
     expect(classify({ k: 'fence', h: 0.5 }, { ...hist, garden: true }, 0.5).family).toBe('lawn');
     expect(classify({ k: 'fence', h: 2 }, { ...hist, build: true }, 0.5).family).toBe('sheet');
+    // chain-link stays in the yards of the old town
+    expect(classify({ k: 'fence', h: 1.6 }, hist, 0.9).family).toBe('mesh');
+    expect(classify({ k: 'fence', h: 1.6 }, { ...hist, street: true }, 0.9).family).toBe('bars');
     expect(classify({ k: 'fence', h: 2 }, { ...hist, era: 'soviet' }, 0.1).family).toBe('po2');
     expect(classify({ k: 'fence', h: 2 }, { ...hist, work: true }, 0.1).family).toBe('po2');
     const gilt = classify({ k: 'fence', h: 1.8 }, { ...hist, garden: true, parade: true }, 0.01);

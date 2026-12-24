@@ -34,7 +34,7 @@ export const meta = {
   height: 27.5,
   midTo: 620,
   glass: { use: 'office', look: [45, 35, 40, 30] },
-  flood: { color: '#FFEBCB', strength: 0.55 },
+  flood: { color: '#FFE6C0', strength: 0.42, rows: [0, 11.97, 15.5, 23.07], from: 6, sides: 0.35 },
   studio: { detail: [-14, 12, 22, -3, 11, -3] },
 };
 
@@ -49,12 +49,13 @@ function palette(k, g) {
   const K = k.KIND, P = k.PATTERN;
   return {
     flutes: P.flutes,
-    wall: k.mat(K.plaster, '#EFE7D2'),
+    // in the floodlight the wall lies in the half shade of the columns and carvings before it (as `sunk`, the ground of a relief)
+    wall: k.mat(K.plaster, '#EFE7D2', { flood: 0.68 }),
     white: k.mat(K.plaster, '#F6F3EB'),
     relief: k.mat(K.plaster, '#F2EEE3'),
-    sunk: k.mat(K.plaster, '#D9D0B8'),
+    sunk: k.mat(K.plaster, '#D9D0B8', { flood: 0.42 }),
     ceiling: k.mat(K.plaster, '#EFEADB', { ao: 0.72, flood: 0.8 }),
-    joints: k.mat(K.plaster, '#EFE7D2', { pattern: P.rustic, param: 46 }),
+    joints: k.mat(K.plaster, '#EFE7D2', { pattern: P.rustic, param: 46, flood: 0.68 }),
     granite: k.mat(K.stone, '#87807B', { pattern: P.ashlar, param: 62 }),
     step: k.mat(K.stone, '#97918B'),
     dark: k.mat(K.stone, '#454B48'),

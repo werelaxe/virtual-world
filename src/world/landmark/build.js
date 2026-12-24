@@ -79,7 +79,7 @@ export class Solids {
     return this;
   }
 
-  /** A solid box: walls round it from `y0` to `y1` and a walkable top. `deg` turns it about its centre. */
+  /** A solid box: walls round it from `y0` (not `y`, as in the drawing kit) to `y1` or `y0 + h` and a walkable top. `deg` turns it about its centre. */
   box(o) {
     const hw = o.w / 2, hd = o.d / 2;
     const c = Math.cos(((o.deg || 0) * Math.PI) / 180), s = Math.sin(((o.deg || 0) * Math.PI) / 180);

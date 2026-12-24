@@ -53,17 +53,17 @@ function palette(k) {
   const K = k.KIND, PT = k.PATTERN;
   const brick = (hex) => k.mat(K.brick, hex, { pattern: PT.brick, param: 38 });
   return {
-    drum: brick('#AE8C69'), // facing brick of the octagon
+    drum: brick('#BE977E'), // facing brick of the octagon: pinkish buff
     wall: brick('#916B51'), // of the ground floor
     dark: brick('#6B4738'), // under the sills
     blind: brick('#6B443A'), // filled windows
     yellow: k.mat(K.brick, '#C99A5C'),
     brown: k.mat(K.brick, '#7A5040'),
-    tan: k.mat(K.brick, '#C09A70'),
-    greenish: k.mat(K.glazed, '#8C9884'),
+    tan: k.mat(K.brick, '#BF9A80'),
+    greenish: k.mat(K.glazed, '#85897A'),
     clay: k.mat(K.stone, '#8E6A52'), // moulded brick of the cornices
     drumDark: k.mat(K.brick, '#7D5648'),
-    drumMid: k.mat(K.brick, '#A5805C'),
+    drumMid: k.mat(K.brick, '#AC8068'),
     columnClay: k.mat(K.stone, '#835C4C'),
     stone: k.mat(K.stone, '#D6CABA'),
     sooty: k.mat(K.stone, '#C6B8A7'),
@@ -71,10 +71,10 @@ function palette(k) {
     chequer: k.mat(K.brick, '#A3754E'), // yellow and brown bricks seen from afar
     moulding: k.mat(K.stone, '#B5A491'), // of the same stone, dark with soot under the eaves
     granite: k.mat(K.stone, '#94786B'),
-    roof: k.mat(K.roof, '#7D877B', { pattern: PT.seams, param: 55 }),
-    star: k.mat(K.roof, '#5D6B60', { pattern: PT.seams, param: 48 }),
-    roofPlain: k.mat(K.roof, '#5D6B60'),
-    edge: k.mat(K.roof, '#3C433E'),
+    roof: k.mat(K.roof, '#858580', { pattern: PT.seams, param: 55 }),
+    star: k.mat(K.roof, '#7C7F79', { pattern: PT.seams, param: 48 }),
+    roofPlain: k.mat(K.roof, '#7C7F79'),
+    edge: k.mat(K.roof, '#3D413D'),
     iron: k.mat(K.iron, '#22282A'),
     oak: k.mat(K.wood, '#46302A', { pattern: PT.planks, param: 14 }),
     gold: k.M.gold,

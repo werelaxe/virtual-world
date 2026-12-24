@@ -90,7 +90,7 @@ const pick = (u, list) => list[Math.min(list.length - 1, Math.floor(u * list.len
 /**
  * What a barrier is.
  * @param {Object} b Barrier of the data format
- * @param {{garden: boolean, era: string, work: boolean, build: boolean, parade: boolean}} ctx its surroundings
+ * @param {{garden: boolean, era: string, work: boolean, build: boolean, parade: boolean, street?: boolean}} ctx its surroundings (`street`: a street within 25 m)
  * @param {number} u a stable random number in [0, 1)
  * @returns {{family: string, h: number, tint: number, postTint: number, gilt: boolean}|null}
  */
@@ -128,7 +128,7 @@ export function classify(b, ctx, u) {
     else if (ctx.garden) family = ctx.era === 'historic' ? 'g3' : u < 0.6 ? 'bars' : 'mesh';
     else if (ctx.era === 'soviet') family = u < 0.35 ? 'po2' : u < 0.7 ? 'mesh' : 'bars';
     else if (ctx.era === 'modern') family = u < 0.5 ? 'bars' : 'mesh';
-    else family = u < 0.7 ? 'bars' : 'mesh';
+    else family = ctx.street || u < 0.7 ? 'bars' : 'mesh'; // no chain-link on the streets of the old town
   }
   if (family === 'retain' && k !== 'retaining_wall' && h > 2.5) family = 'stucco';
   if (family === 'brick' && k === 'city_wall') h = b.h > 0 ? b.h : 6;
@@ -371,7 +371,7 @@ export function placeBarriers(tile, opts) {
     const near = C.nearWay(mx, my, 25, (W) => W.drive);
     const parade = !!(near && near.way.tier === 'A');
     const u = hashFloat('barrier', C.key, idx, b.pl[0], b.pl[1]);
-    const cls = classify(b, { garden, era, work: work && !build, build, parade }, u);
+    const cls = classify(b, { garden, era, work: work && !build, build, parade, street: !!near }, u);
     if (!cls) continue;
     const base = b.mh > 0 ? b.mh : 0;
     // gates on the line

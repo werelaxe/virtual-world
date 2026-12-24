@@ -72,6 +72,8 @@ uniform vec2 uLmFade;
 uniform vec3 uLmFloodCol;
 uniform vec2 uLmFloodY;
 uniform float uLmFloodAxes;
+uniform vec4 uLmFloodRows;
+uniform vec2 uLmFloodRake;
 uniform float uWetness;
 uniform float uSnow;
 ${GLASS_UNIFORMS}centroid varying vec4 vLmCol;
@@ -374,6 +376,26 @@ const COLOR_FRAGMENT = /* glsl */ `
     // so the flanks of a round column are dimmer than its face, or a colonnade reads as one flat sheet
     face *= 1.0 + 0.3 * smoothstep(0.15, 0.9, -lmGN.y);
     face *= 1.0 - 0.35 * clamp(2.0 * abs(vLmON.x * vLmON.z) / max(dot(vLmON, vLmON), 1e-6), 0.0, 1.0);
+    if (uLmFloodRake.x > 0.0) {
+      // a front with its rows of lamps named (meta.flood.rows): the first stands on the ground, uLmFloodRake.x before the wall,
+      // and each cornice named after it throws its shadow on what stands above it and gives way to light from steeply below.
+      // So the undersides burn, what leans back goes dark and a relief is drawn by its shadows instead of drowning in an
+      // even glow; the wash starts anew above every row
+      vec4 lmR = step(uLmFloodRows, vec4(vLmPos.y)), lmU = mix(uLmFloodRows, vec4(1e4), lmR);
+      lmR *= uLmFloodRows;
+      float base = max(max(lmR.x, lmR.y), max(lmR.z, lmR.w));
+      float top = min(min(min(lmU.x, lmU.y), min(lmU.z, lmU.w)), uLmFloodY.x + 1.0 / uLmFloodY.y);
+      float s = max(vLmPos.y - base, 0.0), q = clamp(s / max(top - base, 1.0), 0.0, 1.0);
+      vec3 on = vLmON * inversesqrt(max(dot(vLmON, vLmON), 1e-12));
+      // how much of the lamps a wall that faces sideways gets: uLmFloodRake.y (1: lamps before every side)
+      float level = max(max(on.z, uLmFloodRake.y * max(abs(on.x), abs(on.z))), 0.0) + 0.4 * min(abs(on.x), abs(on.z)) * step(0.0, on.z + uLmFloodRake.y);
+      bool foot = base <= uLmFloodRows.x;
+      float steep = foot ? clamp(s / uLmFloodRake.x, 0.15, 1.5) : 1.25;
+      wash = foot ? mix(1.35, 0.6, smoothstep(0.0, 1.0, q)) * (1.0 - 0.35 * dip * (1.0 - smoothstep(0.1, 0.6, q)) * (1.0 - smoothstep(0.6, 1.8, lmFp)))
+        : mix(0.22, 1.05, smoothstep(0.0, 1.3, s)) * mix(1.0, 0.7, q);
+      prof = mix(wash, 1.0, spot);
+      face = 0.1 + 0.9 * clamp(level - on.y * steep, 0.0, 1.5);
+    }
     // the lamps do not reach into the folds; after the cap, which would even them out
     float fold = mix(1.0, lmAo, 0.8);
     float gain = mix(${FLOOD_GAIN.wash.toFixed(3)}, ${FLOOD_GAIN.spot.toFixed(3)}, spot);
@@ -526,6 +548,8 @@ export class LandmarkMaterials {
       uLmFloodCol: { value: new Vector3(1, 0.76, 0.48) },
       uLmFloodY: { value: new Vector2(0, 1 / 30) },
       uLmFloodAxes: { value: 0 },
+      uLmFloodRows: { value: new Vector4(1e4, 1e4, 1e4, 1e4) },
+      uLmFloodRake: { value: new Vector2(0, 1) },
       uLmLook: { value: new Vector4(40, 40, 40, 40) },
       uLmTrade: { value: -1 },
       uLmGrille: { value: 0 },
@@ -543,6 +567,10 @@ export class LandmarkMaterials {
    * @param {number} [o.height] its height in metres (the floodlight wash fades over it)
    * @param {boolean} [o.floodAxes] the uv of its plain marble and bronze is the offset (x, z) from the axis of the
    *   statue the vertex belongs to: each statue is lit from round itself, not from round the middle of the model
+   * @param {number[]} [o.floodRows] local heights of the foot of the lit front and of the cornices that throw their shadow
+   *   upwards on it, ascending, at most four (`meta.flood.rows`); without them the wash is even
+   * @param {number} [o.floodFrom] how far before the wall the lamps on the ground stand, metres (default 6)
+   * @param {number} [o.floodSides] 0..1 how much of the light the walls get that do not face +z (default 1: lamps all round)
    * @param {{look: number[], trade: number, grille?: number}} [o.glazing] what is opposite its windows (glazing.js `glazingOf`)
    * @returns {MeshStandardMaterial & {lm: Object}}
    */
@@ -554,6 +582,10 @@ export class LandmarkMaterials {
     own.uLmFloodCol.value.set(c.r * k, c.g * k, c.b * k);
     own.uLmFloodY.value.set(o.y0 || 0, 1 / Math.max(3, o.height || 30));
     own.uLmFloodAxes.value = o.floodAxes ? 1 : 0;
+    if (o.floodRows && o.floodRows.length) {
+      own.uLmFloodRows.value.fromArray([...o.floodRows, 1e4, 1e4, 1e4]);
+      own.uLmFloodRake.value.set(o.floodFrom > 0 ? o.floodFrom : 6, o.floodSides >= 0 ? o.floodSides : 1);
+    }
     if (o.glazing) {
       own.uLmLook.value.fromArray(o.glazing.look);
       own.uLmTrade.value = o.glazing.trade;

@@ -4,8 +4,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll } from 'vitest';
+import { Env } from '../src/core/env.js';
 import { indexTileData } from '../src/ui/worldInfo.js';
 import { buildLandmark } from '../src/world/landmark/build.js';
+import { LandmarkMaterials } from '../src/world/landmark/material.js';
 import { loadSidecar } from '../src/world/landmark/registry.js';
 import { frameOf, outlineOf } from '../src/world/landmark/frame.js';
 import { meta, PORCH, CORNER, WING, PAVILION, ENDS, Y, OSM_ID } from '../src/cities/spb/landmarks/ethnography-museum.js';
@@ -63,6 +65,22 @@ describe('ethnography-museum', () => {
     expect(wall(PORCH[1] + 0.6, -0.88, f)).toBeLessThan(0.1); // a column
     expect(wall(0, -3, f)).toBeLessThan(0.05); // the door
     expect(wall(30, -0.85, CONST.curbHeight)).toBeLessThan(0.05); // the granite foot of a wing
+  });
+
+  it('is lit by night in rows, from the foot and from its cornices', () => {
+    const { rows, from, sides } = meta.flood;
+    expect(rows[0]).toBe(0);
+    for (let k = 1; k < rows.length; k++) expect(rows[k]).toBeGreaterThan(rows[k - 1]);
+    expect(rows.length).toBeLessThanOrEqual(4);
+    expect(rows[rows.length - 1]).toBeLessThan(meta.height);
+    const mats = new LandmarkMaterials({ env: new Env() });
+    const lit = mats.forMesh({ floodRows: rows, floodFrom: from, floodSides: sides, height: 27 });
+    expect(lit.lm.uLmFloodRows.value.toArray()).toEqual(rows);
+    expect(lit.lm.uLmFloodRake.value.toArray()).toEqual([from, sides]);
+    // two cornices leave the others out of reach, and a model that names none keeps the even wash
+    expect(mats.forMesh({ floodRows: [0, 10] }).lm.uLmFloodRows.value.toArray()).toEqual([0, 10, 1e4, 1e4]);
+    expect(mats.forMesh({ floodStrength: 1 }).lm.uLmFloodRake.value.x).toBe(0);
+    mats.dispose();
   });
 
   it('answers with its own card', () => {

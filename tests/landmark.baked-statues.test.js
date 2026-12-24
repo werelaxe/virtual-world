@@ -19,6 +19,7 @@ import { GROUPS, statueModel } from '../src/cities/spb/landmarks/summer-garden/s
 import { LandmarkMaterials } from '../src/world/landmark/material.js';
 import { Settings } from '../src/core/settings.js';
 import { Env } from '../src/core/env.js';
+import { Events } from '../src/core/events.js';
 import { WorkerPool } from '../src/core/workers.js';
 import { QueryStore } from '../src/world/query.js';
 import { Collision } from '../src/world/collision.js';
@@ -584,7 +585,7 @@ describe('the landmark system', () => {
     env.dayOfYear = 180;
     ctx = {
       city: CITY, settings: new Settings({ persist: false, preset: 'high' }), env, scene: new Scene(), camera: new PerspectiveCamera(70, 16 / 9, 0.2, 25000),
-      workers: new WorkerPool({ inline: true }), world: { tiles: { query }, collision: new Collision(query) }, engine: { busy, systems: { isReady: () => false } }, params: { raw: {} },
+      workers: new WorkerPool({ inline: true }), world: { tiles: { query }, collision: new Collision(query) }, engine: { busy, systems: { isReady: () => false } }, params: { raw: {} }, events: new Events(),
     };
     await system.init(ctx);
   }
@@ -753,6 +754,23 @@ describe('the landmark system', () => {
     ctx.workers.call = call;
     await run(100); // 10 s more
     await until(() => lm().shown === 'mid');
+  });
+
+  it('asks no more once a new version of the site is out', async () => {
+    await start();
+    const failed = [];
+    ctx.events.on('code:failed', (e) => failed.push(e.what));
+    let broken = 0;
+    const call = ctx.workers.call.bind(ctx.workers);
+    ctx.workers.call = (name, args, o) => (name === 'landmark.build' && args.lod !== 'far' ? (broken++, Promise.reject(new Error('404'))) : call(name, args, o));
+    stand(30);
+    await until(() => failed.length === 1);
+    expect(failed[0]).toMatch(/^landmark /);
+    ctx.events.emit('release:changed', {});
+    const n = broken;
+    await run(120); // 12 s: the pause of 5 s is long over
+    expect(broken).toBe(n);
+    ctx.workers.call = call;
   });
 
   it('needs no file in winter', async () => {

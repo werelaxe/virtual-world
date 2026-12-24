@@ -408,15 +408,30 @@ const DESIGNS = {
 
 const POSTER_WORDS = ['ТЕАТР', 'КОНЦЕРТ', 'ВЫСТАВКА', 'БАЛЕТ', 'ФИЛАРМОНИЯ', 'ЦИРК', 'ОПЕРА', 'КИНО', 'ДЖАЗ', 'ЛЕБЕДИНОЕ ОЗЕРО', 'МУЗЕЙ', 'ФЕСТИВАЛЬ'];
 
+/**
+ * The posters are printed bills in two inks on a paper ground, not screens: `[ground top, ground foot, shape, ink]`. Quiet
+ * on purpose, or a lit pillar is the first thing one sees on a square of ochre and grey palaces.
+ */
+const POSTER_INKS = [
+  ['#E9E1CF', '#DDD2BA', '#8C2B25', '#1E1B19'], // cream, oxblood
+  ['#22303F', '#34475A', '#566F80', '#F3EEE2'], // night blue
+  ['#D9D4C8', '#CFC8B8', '#5E6B5A', '#22211F'], // stone grey, sage
+  ['#3A3F4A', '#565C68', '#C7C9CC', '#F5F2EA'], // slate, silver
+  ['#5A1F22', '#74302E', '#8F5F35', '#F6EEDC'], // wine, bronze
+  ['#DCD0B4', '#D0C2A2', '#A8573C', '#231A14'], // straw, brick red
+  ['#1C1D20', '#2A2B30', '#A9793C', '#EFE7D4'], // black, old gold
+  ['#C9CDD0', '#BAC0C4', '#8FA3B0', '#17191C'], // pale steel
+];
+
 function drawPoster(g, k) {
   const s = CELL - 2 * PAD;
   const R = rng('props-poster', k);
   const w = s * (1.4 / 3.0);
   const x0 = (s - w) / 2;
-  const hue = Math.floor(R.range(0, 360));
+  const inks = POSTER_INKS[k % POSTER_INKS.length];
   const bg = g.createLinearGradient(0, 0, 0, s);
-  bg.addColorStop(0, `hsl(${hue}, ${Math.floor(R.range(35, 70))}%, ${Math.floor(R.range(18, 40))}%)`);
-  bg.addColorStop(1, `hsl(${(hue + R.int(20, 80)) % 360}, ${Math.floor(R.range(30, 70))}%, ${Math.floor(R.range(30, 60))}%)`);
+  bg.addColorStop(0, inks[0]);
+  bg.addColorStop(1, inks[1]);
   // posters fill the whole cell; the face is 1.4 × 3.0, so the art is drawn squeezed and the quad stretches it
   g.save();
   g.scale(s / w, 1);
@@ -424,7 +439,7 @@ function drawPoster(g, k) {
   g.fillStyle = bg;
   g.fillRect(x0, 0, w, s);
   // a big shape
-  g.fillStyle = `hsla(${(hue + 180) % 360}, 70%, 65%, 0.85)`;
+  g.fillStyle = inks[2];
   g.beginPath();
   if (k % 3 === 0) g.arc(x0 + w * R.range(0.3, 0.7), s * R.range(0.3, 0.5), w * R.range(0.25, 0.42), 0, Math.PI * 2);
   else if (k % 3 === 1) {
@@ -447,7 +462,7 @@ function drawPoster(g, k) {
   }
   // the title
   const word = POSTER_WORDS[k % POSTER_WORDS.length];
-  g.fillStyle = k % 4 === 1 ? '#111' : '#FAFAF4';
+  g.fillStyle = inks[3];
   let fs = Math.round(w * 0.2);
   g.font = `bold ${fs}px ${FONT_COND}`;
   while (g.measureText(word).width > w * 0.86 && fs > 8) {

@@ -316,6 +316,27 @@ describe('sites from tile data', () => {
     expect(s.manholes.length / S.MANHOLE).toBe(1);
   });
 
+  it('a litter bin of the map is a place where rats feed, not a row of containers', () => {
+    const t = blockTile();
+    t.props.push({ k: 'bin', x: 12000, y: 12000 }); // in the yard
+    const B = extractSites(t, { tileSize: 250 }).bins;
+    expect(B.length / S.BIN).toBe(2);
+    expect([B[3], B[4]]).toEqual([0, 1]);
+    expect([B[S.BIN], B[S.BIN + 3], B[S.BIN + 4]]).toEqual([120, 0, 0]);
+  });
+
+  it('a street the tile border cuts off is no yard, nor is what is left of it', () => {
+    // two houses along a street 14 m wide; the tile holds 60 m of it, 840 m2 in one piece
+    const house = (id, x0, x1) => ({ id, p: [ring([[x0, 190], [x1, 190], [x1, 250], [x0, 250]])], wf: [[2, 0, 2, 0]] });
+    const wall = { id: 9, p: [ring([[90, 180], [174, 180], [174, 190], [90, 190]])], wf: [[2, 2, 2, 2]] };
+    const tile = (k) => ({ i: 0, j: 0, buildings: [house(1, 90, 120), house(2, 134, 174), wall], ways: k ? [{ id: 5, k, w: 7, pl: ring([[127, 192], [127, 250]]) }] : [] });
+    expect(extractSites(tile(null), { tileSize: 250 }).yards.length / S.YARD).toBe(1);
+    expect(extractSites(tile('service'), { tileSize: 250 }).yards.length / S.YARD).toBe(1);
+    const st = extractSites(tile('residential'), { tileSize: 250 });
+    expect(st.yards.length).toBe(0);
+    expect(st.bins.length).toBe(0);
+  });
+
   it('is deterministic', () => {
     const t = extractSites(blockTile(), { tileSize: 250 });
     for (const k of Object.keys(s)) expect(Array.from(t[k])).toEqual(Array.from(s[k]));

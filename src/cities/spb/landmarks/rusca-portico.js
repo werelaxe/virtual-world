@@ -32,7 +32,7 @@ export const meta = {
   height: 12.9,
   midTo: 420,
   glass: { use: 'office', look: [60, 25, 30, 25] },
-  flood: { color: '#FFF0D6', strength: 0.9 },
+  flood: { color: '#FFEBCB', strength: 0.55, rows: [0, 10.26], from: 5, sides: 0.55 },
   studio: { detail: [-6, 9, 6, 9, -35, 6] },
 };
 
@@ -51,8 +51,9 @@ function palette(k) {
   const K = k.KIND, P = k.PATTERN;
   return {
     white: k.mat(K.plaster, '#F1EEE4'),
-    wall: k.mat(K.plaster, '#E8D395'),
-    rustic: k.mat(K.plaster, '#E8D395', { pattern: P.rustic, param: 53 }),
+    // in the floodlight the house lies in the half shade of its columns
+    wall: k.mat(K.plaster, '#E8D395', { flood: 0.6 }),
+    rustic: k.mat(K.plaster, '#E8D395', { pattern: P.rustic, param: 53, flood: 0.6 }),
     ceiling: k.mat(K.plaster, '#EDE8DA', { ao: 0.72, flood: 0.8 }),
     granite: k.mat(K.stone, '#8F8A85', { pattern: P.ashlar, param: 46 }),
     step: k.mat(K.stone, '#9A958F'),

@@ -4,14 +4,16 @@
  *
  * - **Yards** (дворы-колодцы): open ground enclosed by buildings. The tile is rasterised at 1 m (buildings,
  *   water); a flood fill from every courtyard-facing wall (wall flag 0) that stays under `YARD_MAX` m² without
- *   reaching water is a yard. A fill that grows past it is a street or a square, never a yard.
+ *   reaching water is a yard. A fill that grows past it, or that reaches the centre line of a street, is a street or a
+ *   square, never a yard: the border of a tile cuts streets into pieces small enough to pass for one.
  * - **Walls**: the courtyard and street walls (outline edges with their outward normal), along whose foot the
  *   rats run; each knows its yard and, with the facade plan, the top of belt A.
  * - **Holes**: the rats' doors. A basement vent (продух) every 8–12 m at the foot of courtyard walls, away from
  *   doors and passage mouths; a drain outlet low in the embankment wall; a burrow at the foot of a hedge.
  *   Nothing else draws these: the animals system draws them as dark decals.
  * - **Bins**: where the container enclosure of a yard stands (architecture.md §6.3: near a corner, 1 m off the
- *   wall), and the mapped litter bins in yards and gardens.
+ *   wall), and the mapped litter bins in yards and gardens. Rats feed at both, but only the first are containers
+ *   (`BIN` record, last field): a litter bin of the map is drawn by the street furniture as what it is.
  * - **Sills**: ground-floor window sills (from the facade plan, when it is asked for): a cat's seat.
  * - **Arches**: the mouths of carved passages (a cat in the dark of an arch at night).
  * - **Banks**: points along the walls of canals and rivers, normal towards the water.
@@ -38,8 +40,8 @@ export const S = Object.freeze({
   WALL: 10,
   /** x, y above the ground at the foot, z, nx, nz (facing out), kind, wall index (-1), size */
   HOLE: 8,
-  /** x, z, yaw (compass, the bin's front), yard */
-  BIN: 4,
+  /** x, z, yaw (compass, the bin's front), yard, 1 a container enclosure / 0 a mapped litter bin */
+  BIN: 5,
   /** x, y (world: top of the sill), z, dx, dz (along the wall), nx, nz (outward), length, yard */
   SILL: 9,
   /** x, z (centre of the mouth), ix, iz (into the passage), width, height, street 0/1, yard */
@@ -57,6 +59,8 @@ export const S = Object.freeze({
 /** Largest yard, m²: a bigger enclosed space is a square or a park. */
 export const YARD_MAX = 6000;
 const YARD_MIN = 25;
+/** Ways that make the ground they cross a street (docs/data-format.md, Way `k`); a `service` way may lead into a yard. */
+const STREETS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'primary_link', 'secondary_link', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'pedestrian']);
 
 const OPEN = 0;
 const BUILT = 1;
@@ -144,6 +148,22 @@ export function extractSites(tile, opts = {}) {
   const water = tile.water || [];
   for (const w of water) if (w && w.p && w.p[0]) fillRings(grid, N, w.p.map(toM), WATER);
 
+  // ---- the centre lines of the streets above ground
+  const street = new Uint8Array(N * N);
+  for (const w of tile.ways || []) {
+    if (!w || !w.pl || w.tn || !STREETS.has(w.k)) continue;
+    const l = toM(w.pl);
+    for (let k = 0; k + 3 < l.length; k += 2) {
+      const dx = l[k + 2] - l[k];
+      const dy = l[k + 3] - l[k + 1];
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 2));
+      for (let q = 0; q <= n; q++) {
+        const i = cell(l[k] + (dx * q) / n, l[k + 1] + (dy * q) / n);
+        if (i >= 0) street[i] = 1;
+      }
+    }
+  }
+
   // ---- courtyard walls: the outward normal is checked against the raster (rings may run either way)
   /** @type {Array<{b: number, ring: number, e: number, ax: number, ay: number, bx: number, by: number, nx: number, ny: number, L: number, flag: number}>} */
   const edges = [];
@@ -201,10 +221,13 @@ export function extractSites(tile, opts = {}) {
       sx += c + 0.5;
       sy += r + 0.5;
       if (r === 0 || c === 0 || r === N - 1 || c === N - 1) border = 1;
-      if (area > YARD_MAX) return { area, big: true, tail };
+      if (area > YARD_MAX || street[i]) return { area, big: true, tail };
       const nb = [r > 0 ? i - N : -1, r < N - 1 ? i + N : -1, c > 0 ? i - 1 : -1, c < N - 1 ? i + 1 : -1];
       for (const j of nb) {
-        if (j < 0 || comp[j] !== -1) continue;
+        if (j < 0) continue;
+        // what an earlier fill already found to be open ground: this is the rest of the same street
+        if (comp[j] === -2) return { area, big: true, tail };
+        if (comp[j] !== -1) continue;
         const g = grid[j];
         if (g === BUILT) continue;
         if (g === WATER) {
@@ -338,7 +361,7 @@ export function extractSites(tile, opts = {}) {
     const want = area > 800 ? 2 : 1;
     const br = rng('animals-bins', ti, tj, yard);
     br.shuffle(list);
-    for (let k = 0; k < Math.min(want, list.length); k++) binRec.push(wx(list[k][0]), wz(list[k][1]), list[k][2], yard);
+    for (let k = 0; k < Math.min(want, list.length); k++) binRec.push(wx(list[k][0]), wz(list[k][1]), list[k][2], yard, 1);
   }
 
   // ---- props: mapped litter bins (in yards and gardens), benches, manholes
@@ -353,7 +376,7 @@ export function extractSites(tile, opts = {}) {
     const y = p.y / 100;
     if (p.k === 'bin') {
       const yard = yardAt(x, y);
-      if (yard >= 0 || inGreen(x, y)) binRec.push(wx(x), wz(y), 0, yard);
+      if (yard >= 0 || inGreen(x, y)) binRec.push(wx(x), wz(y), 0, yard, 0);
     } else if (p.k === 'bench') {
       benchRec.push(wx(x), wz(y), ((p.d || 0) * Math.PI) / 180);
     } else if (p.k === 'manhole') {

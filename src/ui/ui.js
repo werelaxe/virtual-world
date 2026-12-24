@@ -49,6 +49,7 @@ import { createTimePanel } from './panels/time.js';
 import { createSettingsPanel } from './panels/settings.js';
 import { createHelpPanel } from './panels/help.js';
 import { keyName } from './text.js';
+import { returnHash } from '../core/release.js';
 
 const CATEGORY = 'Интерфейс';
 /** Actions the interface adds to `ctx.input` (kept when another system bound them first). */
@@ -528,6 +529,19 @@ function create(ctx) {
       if (e && typeof e.key === 'string' && e.key.startsWith('ui.')) apply();
     }),
     events.on('settings:preset', apply),
+    // the page is older than the site (core/release.js): some of its code can no longer be loaded
+    events.on('release:changed', () => {
+      const go = () => {
+        try {
+          history.replaceState(null, '', returnHash(ctx, location.hash));
+        } catch (err) {
+          console.warn('[ui] the place is not kept:', err && err.message);
+        }
+        location.reload();
+      };
+      const words = state.touch ? 'Вышла новая версия города. Обновите страницу, вы вернётесь на это же место. ' : 'Вышла новая версия города. Обновите страницу (Esc и кнопка), вы вернётесь на это же место. ';
+      toast(h('span', null, words, h('button', { class: 'vw-btn vw-btn-primary', style: 'pointer-events:auto;margin-left:0.6em', onclick: go }, 'Обновить')), { ms: 60000, id: 'release' });
+    }),
   ];
 
   /* --------------------------------------------------------------------------------------- the API */

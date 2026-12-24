@@ -11,6 +11,7 @@ import { Settings } from './core/settings.js';
 import { loadCity } from './core/city.js';
 import { Engine } from './core/engine.js';
 import { StartOverlay } from './core/overlay.js';
+import { entryOf, watchRelease } from './core/release.js';
 import { loadSystems } from './systems.js';
 
 const params = parseParams(location.search, location.hash);
@@ -110,6 +111,8 @@ async function boot() {
   if (ctx.player.mode === 'walk') ctx.player.position.y = ctx.player.groundHeight(ctx.player.position.x, ctx.player.position.z);
   ctx.player.syncCamera();
 
+  // a page left open while a new version was published can no longer load its own code: find out and say so
+  watchRelease({ events, url: document.baseURI.replace(/#.*$/, ''), entry: entryOf(import.meta.url) });
   engine.start();
   await engine.ready;
 
