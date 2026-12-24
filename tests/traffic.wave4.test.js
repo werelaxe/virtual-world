@@ -738,7 +738,7 @@ describe.skipIf(!have)('traffic of the real city, wave 4', () => {
     for (const e of posts) {
       const n = parkedOnEdge(g, e, { stops, posts, dayOfYear: 172 }, a, 0, 64);
       const plain = parkedOnEdge(g, e, { stops, dayOfYear: 172 }, new Float32Array(REC * 64), 0, 64);
-      expect(n).toBe(plain); // in the place of a parked car, not one more
+      expect(n).toBe(plain || 1); // in the place of a parked car, not one more; alone where nobody else may stop
       const cars = [];
       for (let i = 0; i < n; i++) if (a[i * REC + P.LIVERY] === LIVERY.POLICE) cars.push({ x: a[i * REC + P.X], z: a[i * REC + P.Z] });
       expect(cars.length).toBe(1);

@@ -202,7 +202,7 @@ class World:
         self.cuts = bridge_intervals(bridges)
         decks = [b["g"] for b in bridges]
         self.decks = shapely.STRtree(decks) if decks else None
-        self.net = load_network(cache.load("ways"))
+        self.net = load_network(cache.load("ways"), cache.load_json("streets"))
         self.areas = cache.load("areas")
         self.nodes = cache.load("nodes")
         self.ways_raw = None

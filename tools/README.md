@@ -12,7 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python -I tools/validate.py cities/spb              # check every invariant, print a summary
 .venv/bin/python -I tools/preview.py cities/spb --landmark kazan --size 500 --labels -o .shots/pipeline/kazan.png
 .venv/bin/python -I tools/dump_area.py cities/spb --landmark isaac --radius 80 --raw --json .shots/isaac.json
-.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 161 tests, about a second
+.venv/bin/python -I -m pytest tools/tests -q -p no:cacheprovider   # 202 tests, a few seconds
 ```
 
 ## Как добавить новый город
@@ -130,7 +130,7 @@ build_city.py <city dir> [--pbf PATH] [--bbox minLon,minLat,maxLon,maxLat] [--st
 
 - `--stages`: comma list and/or ranges in pipeline order, e.g. `ground..`, `..bridges`, `buildings,chunks,manifest`.
   Default: all. Stages:
-  `extract, water, bridges, ground, buildings, features, synth, far, nav, overview, chunks, manifest`.
+  `extract, water, streets, bridges, ground, buildings, features, synth, far, nav, overview, chunks, manifest`.
 - `--pbf`: extract to read. Default `source.pbfCache` of city.json; when that file is missing it is downloaded
   from `source.pbfUrl` (https only, atomic).
 - `--bbox`: bake only this window: a quick test bake (the Palace Square window takes under a minute). It uses its
@@ -197,6 +197,8 @@ tools/vw/tags.py        parsing of OSM values (lengths, levels, years, direction
 tools/vw/colors.py      colour names -> #rrggbb; wall colours of the tags mapped onto the facade palette (wall_paint)
 tools/vw/roads.py       street classes, resolved lanes / width / surface, the Seg network
 tools/vw/widths.py      guessed carriageway widths fitted to the pavements mapped along them
+tools/vw/streets.py     stage streets (carriageways that grow out to their pavements, rows of parked cars: `pk`)
+tools/vw/paving.py      leftover strips between a paved footway and the kerb or the wall (used by stage ground)
 tools/vw/heights.py     resolved height / levels / roof of a volume, era and style classes
 tools/vw/wallflags.py   PARTY / STREET flags per wall edge
 tools/vw/osm_extract.py stage extract
@@ -256,6 +258,7 @@ Written by the later stages:
 |---|---|---|
 | `water` | water | `{k, n?, g}` water polygons, mutually disjoint, before culverts are cut |
 | `piers` | water | `{id, g}` |
+| `streets` (JSON) | streets | `{"<way id>": [w, w before or null, pk]}` for every way whose width was changed or whose parking rows were decided |
 | `bridges` | bridges | `{id, n?, k, g: deck polygon (not clipped), ax, L, rise, ramp, th, wt, need, members: [[way id, s0, s1], ...]}`; `members` are the stretches of OSM ways (metres along the way) that lie on the bridge, approach extensions included; `need` is the clearance the deck was asked to reach |
 | `roadway` | ground | `{s, g}` city-wide roadway, one record per surface (`asphalt`, `paving_stones`, `sett`, ...); the records are disjoint, the whole roadway is their union |
 | `water_final` | ground | `{k, n?, g}` water as baked (culverts cut out) |
@@ -266,7 +269,7 @@ Written by the later stages:
 | `chunks_info` (JSON) | chunks | `{chunks: [keys], counts, bytes, largest, layers}` |
 | `layer_ground`, `layer_buildings`, `layer_features`, `layer_synth` (JSON) | | tile layers, see below |
 
-The street network with resolved attributes: `vw.roads.load_network(cache.load("ways"))` returns `Seg` objects
+The street network with resolved attributes: `vw.roads.load_network(cache.load("ways"), cache.load_json("streets"))` returns `Seg` objects
 (`id, tags, nd, pts, fam: road|foot|rail|tram, r: resolved attributes, bridge, tunnel, passage, layer, hw, rank,
 length, cum`). Underground tunnels are in the list with `tunnel = True`; the baked ground leaves them out.
 `vw.ground.bridge_intervals(cache.load("bridges"))` gives `way id -> [(s0, s1, bridge id)]`.

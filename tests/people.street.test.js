@@ -445,8 +445,15 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     const things = {};
     D.draw({ put: (kind) => (things[kind] = (things[kind] || 0) + 1) }, 1e6);
     const drawn = (things.dog || 0) + (things.dogSmall || 0) + (things.dogSit || 0);
-    expect(drawn).toBeGreaterThanOrEqual(D.n * 0.7);
-    expect(drawn).toBeLessThanOrEqual(D.n);
+    // every dog within the draw distance whose walker is on the street, and no other (the crowd lives 20 m further out)
+    let near = 0;
+    for (let k = 0; k < D.n; k++) {
+      const i = D.owner[k];
+      if (crowd.mode[i] !== MODE.WALK && crowd.mode[i] !== MODE.STAND) continue;
+      if (Math.hypot(D.x[k] - crowd.camX, D.z[k] - crowd.camZ, crowd.y[i] - crowd.camY) <= crowd.drawDist) near++;
+    }
+    expect(near).toBeGreaterThanOrEqual(5);
+    expect(drawn).toBe(near);
     // the lead is a thin line: drawn within 70 m
     expect(things.lead).toBeGreaterThan(0);
     expect(things.lead).toBeLessThanOrEqual(drawn);

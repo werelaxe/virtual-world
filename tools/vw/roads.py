@@ -57,6 +57,8 @@ def resolve_surface(tags: dict, k: str) -> str:
     s = _SURFACE_MAP.get((tags.get("surface") or "").split(";")[0].strip().lower())
     if s:
         return s
+    if k == "footway" and tags.get("footway") == "sidewalk":
+        return "asphalt"                # 70 % of the city's pavements (docs/style/street.md 9.5)
     return _DEFAULT_SURFACE.get(k, "asphalt")
 
 
@@ -173,8 +175,11 @@ class Seg:
         self.length = cum[-1]
 
 
-def load_network(ways: list[dict]) -> list[Seg]:
-    """Streets, paths and railways (trams included) as `Seg`s. Tunnels are included and flagged."""
+def load_network(ways: list[dict], streets: dict | None = None) -> list[Seg]:
+    """Streets, paths and railways (trams included) as `Seg`s. Tunnels are included and flagged.
+
+    `streets`: the cache layer of the stage of that name (`vw.streets`): carriageway widths settled between the
+    pavements, and the parking rows (`r["pk"]`). Without it the guessed widths only yield to the pavements."""
     out: list[Seg] = []
     for w in ways:
         t = w["tags"]
@@ -194,5 +199,17 @@ def load_network(ways: list[dict]) -> list[Seg]:
             fam = "tram" if rk == "tram" else "rail"
             out.append(Seg(w, fam, {"k": rk}, bridge, tun, False, layer, 1.4 if fam == "tram" else 2.3,
                            3.2 if fam == "tram" else 6.5))
-    fit_widths(out)
+    if streets is None:
+        fit_widths(out)
+        return out
+    for s in out:
+        rec = streets.get(str(s.id)) if s.fam == "road" else None
+        if rec is None:
+            continue
+        w, w0, pk = rec
+        s.r["w"], s.hw = w, w / 2.0
+        if w0 is not None:
+            s.r["w0"] = w0
+        if pk:
+            s.r["pk"] = pk
     return out

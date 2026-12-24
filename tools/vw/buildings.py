@@ -38,7 +38,7 @@ from .roads import STREET as STREET_CLASSES
 from .roads import load_network
 from .store import Cache
 from .tiles import TileLayer
-from .wallflags import compute_wall_flags
+from .wallflags import PARTY, compute_wall_flags
 
 #: man_made areas that are volumes even without a building tag
 MAN_MADE_VOLUMES = {"chimney", "tower", "water_tower", "storage_tank", "gasometer", "silo", "communications_tower",
@@ -96,6 +96,45 @@ def _volume_kind(b: dict) -> str:
     if b["k"] == "yes":
         return AMENITY_VOLUME_KINDS.get(b["tags"].get("amenity"), "yes")
     return b["k"]
+
+
+#: a footprint smaller than this is a cabinet, a vent or a pillar, whatever storeys the map counts on it, m²
+CABINET_AREA = 4.0
+#: how high such a thing stands when no height is tagged, metres
+CABINET_HEIGHT = 2.4
+_CABINET_KINDS = {"yes", "service", "kiosk", "guardhouse", "security_booth", "garbage_shed", "industrial", "shed", "hut",
+                  "commercial", "retail", "house", "garage"}
+
+
+def is_cabinet(tags: dict, area: float) -> bool:
+    """Too small to hold a storey, and nobody measured it: `building:levels` on it says nothing (three coloured
+    blocks one above the other, 8 m high, on a square of 1.4 m at Tekhnologichesky institut)."""
+    return (area < CABINET_AREA and "height" not in tags and "building:height" not in tags and "man_made" not in tags
+            and "historic" not in tags and tags.get("building", "yes") in _CABINET_KINDS)
+
+
+def _cabinet_tags(tg: dict) -> dict:
+    """The volume attributes of a cabinet: one low box."""
+    tg = {k: v for k, v in tg.items() if k not in ("lv_raw", "min_level", "roof_levels", "rh")}
+    return {**tg, "h": CABINET_HEIGHT, "lv_raw": 1.0, "rs": "flat"}
+
+
+#: a house of the old city with this many storeys stands in a row, eaves to the street
+ROW_HOUSE_LEVELS = 3
+
+
+def ridge_along_street(x: dict) -> bool:
+    """A gabled roof on a house between neighbours: `gabled` in the map says that the roof has two slopes. In the old
+    city the ridge follows the street and the gables are the firewalls. A roof builder that puts gables on the short
+    sides of the outline turns one to the street instead, or to the court of every wing; the hipped plan with firewalls
+    on the party walls is the very roof that is meant, so that is what is written. True when the shape was changed."""
+    v = x["vol"]
+    if v["rs"] != "gabled" or x["era"] != "historic" or v["lv"] < ROW_HOUSE_LEVELS or v["mh"] > 0:
+        return False
+    if x["k"] in RELIGIOUS or "rd" in x["tag"] or not any(f & PARTY for r in x["wf"] for f in r):
+        return False
+    v["rs"] = "hipped"
+    return True
 
 
 def _solid_by_tags(tags: dict, k: str, is_part: bool) -> bool:
@@ -674,6 +713,9 @@ def run(city: City, cache: Cache, log=print) -> None:
         k = t.get("building", "yes")
         b["k"] = "yes" if k in ("yes", "true", "1", "") else k
         b["tag"] = read_tags(t)
+        if is_cabinet(t, b["g"].area):
+            b["tag"] = _cabinet_tags(b["tag"])
+            b["cabinet"] = True
         b["common"] = _common(t, stats=paint_b)
         en = enrich.get(str(b["id"]))
         if en and not b.get("split"):
@@ -747,6 +789,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         k = t.get("building:part", "yes")
         p["k"] = (par["k"] if par else "yes") if k in ("yes", "true", "1", "") else k
         tg = read_tags(t)
+        if par and par.get("cabinet") and "height" not in t:
+            p["drop"] = True                # storeys counted on a cabinet
         common = _common(t, part=True, stats=paint_p)
         common.pop("ad", None)
         if par:
@@ -811,7 +855,7 @@ def run(city: City, cache: Cache, log=print) -> None:
 
     # ------------------------------------------------------------------ 5b. building passages
     ways = cache.load("ways")
-    net = load_network(ways)
+    net = load_network(ways, cache.load_json("streets"))
     carve_stats = passages.carve(B, P, children, net, _too_thin_for_windows, log)
     P = [p for p in P if not p.get("drop")]
     cache.save_json("passages_info", dict(carve_stats))
@@ -877,6 +921,9 @@ def run(city: City, cache: Cache, log=print) -> None:
             P[k]["wf"] = flagsB[n]
         n_pw = sum(passages.mark_passage_walls(P[k]) for k in okP if P[k].get("tn") == 1)
         log(f"  wall flags for parts, {n_pw} passage walls ({time.time() - t0:.1f}s)")
+    n_ridge = sum(ridge_along_street(x) for x in [B[k] for k in okB] + [P[k] for k in okP])
+    log(f"  {n_ridge} gabled roofs of houses in a row turned with the ridge along the street; "
+        f"{sum(1 for k in okB if B[k].get('cabinet'))} footprints under {CABINET_AREA:g} m2 stand as cabinets")
     n_ao = 0
     for k in okB:
         if "carve" in B[k]:

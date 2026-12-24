@@ -2,7 +2,8 @@
  * Parked cars along the kerbs (README rule 20, street.md §2.2 and §9.4, life.md §3.4): nose to tail in the
  * parking strips of the navigation graph (`edgeParkL` / `edgeParkR`, 2 m wide), facing the direction of travel
  * of their side, with the occupancy of the street's tier; junction corners, crossings, signals and stops kept
- * free; on narrow side streets without a strip a few cars stand half on the pavement. Deterministic: the same
+ * free; on narrow side streets without a strip a few cars stand half on the pavement. Which kerbs carry a row is
+ * decided by the bake (`pk` of a nav edge, tools/vw/streets.py). Deterministic: the same
  * street always gets the same cars, from a seed made of its geometry and name.
  *
  * Pure: works on a `NavGraph`; the traffic system turns the records into instances.
@@ -17,6 +18,7 @@ import { EDGE, NODE, DE } from '../nav/const.js';
 import { BODY, BODY_INDEX, LIVERY, LIVERY_COLOURS, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi, pickWeddingCar, policeLook } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
 import { swept } from './sweep.js';
+import { PARK } from '../../world/roads/lanes.js';
 
 /** Fields of a parked-car record (Float32Array, `REC` floats each). Same layout as the batch's packed record. */
 export const P = Object.freeze({
@@ -232,6 +234,7 @@ export function parkingRows(g, e) {
     rows.push({ side, offset: side * Math.max(0.6, w / 2 - 0.95), forward: (h & 2) === 0, half: false, yard: true });
     return rows;
   }
+  const pk = g.edgePark ? g.edgePark[e] : 0;
   for (const side of [-1, 1]) {
     const strip = side > 0 ? g.edgeParkR[e] : g.edgeParkL[e];
     // the direction of travel along this kerb: the right kerb of a -> b belongs to a -> b when it has lanes
@@ -240,7 +243,12 @@ export function parkingRows(g, e) {
       rows.push({ side, offset: side * strip, forward, half: false });
       continue;
     }
-    // tier B: room left at the kerb beyond the outer lane
+    if (pk & PARK.DECIDED) {
+      // the bake has decided on this street: no strip here, at most a row half on the pavement
+      if (pk & (side > 0 ? PARK.HALF_RIGHT : PARK.HALF_LEFT)) rows.push({ side, offset: side * (w / 2 + 0.05), forward, half: true });
+      continue;
+    }
+    // (data without the column) room left at the kerb beyond the outer lane
     const de = side > 0 ? 2 * e : 2 * e + 1;
     const lanes = g.deLanes[de];
     let outer;
@@ -306,7 +314,8 @@ export function taxiRanks(nav, terminus = RANK_TERMINUS) {
 
 /**
  * Where a patrol car stands (life.md §3.3: one at each end of Palace Square, one at площадь Восстания): a street
- * with cars at its kerb, the piece of it nearest to `by` when that is given. Where nobody can stand on the street
+ * with cars at its kerb, or one where nobody else may stop (Адмиралтейский проезд: no stopping on the map), the piece of
+ * it nearest to `by` when that is given. Where nobody can stand on the street
  * itself (the square is all lanes), the piece of the street `or` nearest to it.
  */
 const POLICE_AT = [
@@ -414,6 +423,10 @@ function shiftBesideRow(g, de) {
  */
 export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
   const rows = parkingRows(g, e);
+  if (!rows.length && opts.posts && opts.posts.includes(e) && g.deLanes[2 * e] + g.deLanes[2 * e + 1] > 0) {
+    // nobody may stop here but the patrol car on its post: alone, half on the pavement, out of the way of the traffic
+    rows.push({ side: 1, offset: g.edgeWidth[e] / 2 + 0.05, forward: g.deLanes[2 * e] > 0, half: true, lone: true });
+  }
   if (!rows.length) return 0;
   const tier = streetTier(g, e);
   const name = g.nameOf(e);
@@ -491,9 +504,10 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       const L = body.L;
       if (s + L > s1) break;
       const gap = r.range(GAP[0], GAP[1]);
-      const fill = r.next() < rowOcc;
+      const fill = r.next() < rowOcc || row.lone;
       const seed = r.next();
       const hazard = r.next() < 1 / 40;
+      if (row.lone && L < BODY[BODY_INDEX.police].L - 0.45) continue;
       if (!fill) {
         // an empty space, about one car long
         s += r.range(4.5, 6.5) + gap;
@@ -580,6 +594,7 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       out[o + P.STEER] = r.next() < 0.2 ? r.range(-0.35, 0.35) : 0;
       n++;
       s += L + gap;
+      if (row.lone) break;
     }
   }
   return n;

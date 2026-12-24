@@ -101,37 +101,41 @@ const COLOR = /* glsl */ `
 
     if (gMat == ${MAT.ASPHALT} || gMat == ${MAT.PAVEMENT} || gMat == ${MAT.YARD} || gMat == ${MAT.RUBBER}) {
       bool gRoad = gMat == ${MAT.ASPHALT};
+      // The three asphalts of a street are told apart by tone and grain (street.md 9.1, 9.5): the roadway pale with dust
+      // and coarse, the cast asphalt of the pavement darker, a shade warmer and fine.
+      gCol *= gRoad ? vec3(1.17, 1.165, 1.15) : gMat == ${MAT.PAVEMENT} ? vec3(0.95, 0.935, 0.915) : vec3(1.0);
       // tone at three scales: stretches laid in different years, the mottle of a metre, the grain
       float gMot = vwNoise2(gPl * 0.85 + 3.1);
       float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
-      gCol *= 1.0 + (gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid + (gMot - 0.5) * 0.13 * gMotV;
-      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.3 : 0.2) * gFine + (gGrit - 0.5) * (gRoad ? 0.34 : 0.22) * gFiner;
+      gCol *= 1.0 + ((gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid) * (gRoad ? 0.8 : 0.7) + (gMot - 0.5) * 0.13 * gMotV;
+      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.34 : 0.12) * gFine + (gGrit - 0.5) * (gRoad ? 0.4 : 0.16) * gFiner;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
-      float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.55 : 0.3);
+      float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.6 : 0.12);
       gCol = mix(gCol, gCol * 1.5 + 0.015, gAgg);
-      // patches of repair: rectangles along the street, fresh and dark or old and pale, cut by saw
-      vec2 pcs = gRoad ? vec2(9.0, 3.2) : vec2(6.0, 2.2);
-      vec2 pc = gL / pcs;
-      vec2 pid = floor(pc);
-      vec2 pf = fract(pc);
-      vec2 ph = vwHash22(pid + 3.7);
-      float pOn = step(ph.x, gRoad ? 0.24 : 0.32);
-      vec2 pLo = vec2(0.06 + 0.3 * ph.y, 0.08 + 0.3 * fract(ph.x * 7.3));
-      vec2 pHi = vec2(0.5 + 0.44 * fract(ph.y * 5.1), 0.55 + 0.4 * fract(ph.x * 13.7));
-      // one in three road patches is a trench across the whole stretch
-      if (gRoad && fract(ph.y * 3.7) < 0.33) { pLo.y = -0.1; pHi.y = 1.1; pHi.x = pLo.x + 0.07 + 0.08 * fract(ph.x * 31.0); }
-      vec2 pe = min(pf - pLo, pHi - pf);
-      vec2 pw = fwidth(pc) + 1e-4;
-      float pm = pOn * clamp(min(pe.x / pw.x, pe.y / pw.y) + 0.5, 0.0, 1.0);
-      float pTone = fract(ph.y * 9.7);
-      float pFresh = 1.0 - step(0.55, pTone);
-      vec3 pCol = mix(gCol * 1.13 * (0.95 + 0.1 * gMot), ${cFresh} * (0.92 + 0.16 * gN2) * (1.0 + (gGrain - 0.5) * 0.12 * gFine), pFresh);
-      gCol = mix(gCol, pCol, pm * 0.9);
-      // the sawn edge of a patch, sealed with a band of tar that runs over it a little
-      vec2 pem = abs(pe) * pcs;
-      float pd = min(pem.x, pem.y);
-      float pSeam = pOn * (1.0 - smoothstep(0.012, 0.035 + gFw, pd)) * (1.0 - smoothstep(0.05, 0.25, gFw)) * step(-0.05, min(pe.x * pcs.x, pe.y * pcs.y));
-      gCol = mix(gCol, ${cFresh} * 0.55, 0.75 * pSeam);
+      // yards are patched wall to wall (street.md 9.4 D); the repairs of a street are decals (street.js, DECAL.PATCH),
+      // laid clear of its painted lines
+      float pm = 0.0;
+      float pFresh = 0.0;
+      if (gMat == ${MAT.YARD}) {
+        vec2 pcs = vec2(6.0, 2.2);
+        vec2 pc = gL / pcs;
+        vec2 pf = fract(pc);
+        vec2 ph = vwHash22(floor(pc) + 3.7);
+        float pOn = step(ph.x, 0.26);
+        vec2 pLo = vec2(0.06 + 0.3 * ph.y, 0.08 + 0.3 * fract(ph.x * 7.3));
+        vec2 pHi = vec2(0.5 + 0.44 * fract(ph.y * 5.1), 0.55 + 0.4 * fract(ph.x * 13.7));
+        vec2 pe = min(pf - pLo, pHi - pf);
+        vec2 pw = fwidth(gL) / pcs + 1e-4;
+        pm = pOn * clamp(min(pe.x / pw.x, pe.y / pw.y) + 0.5, 0.0, 1.0);
+        pFresh = 1.0 - step(0.55, fract(ph.y * 9.7));
+        vec3 pCol = mix(gCol * 1.1, mix(gCol, ${cFresh}, 0.6) * (0.92 + 0.16 * gN2), pFresh);
+        gCol = mix(gCol, pCol, pm * 0.85);
+        // the sawn edge of a patch, sealed with a band of tar that runs over it a little
+        vec2 pem = abs(pe) * pcs;
+        float pd = min(pem.x, pem.y);
+        float pSeam = pOn * (1.0 - smoothstep(0.012, 0.035 + gFw, pd)) * (1.0 - smoothstep(0.05, 0.25, gFw)) * step(-0.05, min(pe.x * pcs.x, pe.y * pcs.y));
+        gCol = mix(gCol, ${cFresh} * 0.6, 0.65 * pSeam);
+      }
       // hair cracks: the contour lines of a noise field, in the tired stretches only
       float cn = vwNoise2(gL * vec2(0.21, 0.8) + 40.0);
       float cf = fwidth(cn) + 1e-5;
@@ -139,19 +143,21 @@ const COLOR = /* glsl */ `
       // the distance in metres, from the slope of the field; where the field is flat the line would spread into a blot
       float cg = cf / max(gFw, 1e-4);
       float crack = (1.0 - smoothstep(0.004, 0.006 + gFw, abs(cn - 0.5) / cg)) * smoothstep(0.05, 0.16, cg) * (1.0 - smoothstep(0.03, 0.12, gFw));
-      // cracks sealed with tar: across the street every dozen metres where the frost breaks it, and along the joints between
-      // the strips it was laid in. Lines that run, wander a little and die out: never a loop
+      // cracks sealed with tar across the street every dozen metres where the frost breaks it, and the joints between the
+      // strips it was laid in, filled with pale dust. Lines that run, wander a little and die out: never a loop
       float tId = floor(gL.x / 12.0), tJd = floor(gL.y / 3.4);
       vec2 tH = vwHash22(vec2(tId, 17.0));
       float tX = abs(12.0 * (fract(gL.x / 12.0) - 0.3 - 0.4 * tH.x) - 1.5 * (vwNoise2(vec2(gL.y * 0.45, tId * 7.1)) - 0.5) - 0.25 * (vwNoise2(vec2(gL.y * 2.7, tId * 3.7)) - 0.5));
       float tY = abs(3.4 * (fract(gL.y / 3.4) - 0.5) - 0.7 * (vwNoise2(vec2(gL.x * 0.14, tJd * 5.3)) - 0.5) - 0.12 * (vwNoise2(vec2(gL.x * 1.3, tJd * 2.9)) - 0.5));
       float tWx = 0.028 * step(tH.y, 0.55) * smoothstep(0.42, 0.56, vwNoise2(vec2(gL.y * 0.16, tId * 3.3)));
       float tWy = 0.024 * smoothstep(0.55, 0.64, vwNoise2(vec2(gL.x * 0.05, tJd * 9.1)));
-      float tar = max(clamp((tWx - tX) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWx), clamp((tWy - tY) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWy));
-      tar *= 1.0 - smoothstep(0.05, 0.22, gFw);
+      float tFar = 1.0 - smoothstep(0.05, 0.22, gFw);
+      float tar = clamp((tWx - tX) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWx) * tFar;
+      float tDust = clamp((tWy - tY) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWy) * tFar;
       float tMask = smoothstep(0.5, 0.62, vwNoise2(gPl * 0.035 + 21.0)) * (1.0 - pm * pFresh);
       gCol *= 1.0 - 0.45 * crack * cMask;
       gCol = mix(gCol, ${cFresh} * 0.6, 0.72 * tar * tMask * (gRoad ? 1.0 : 0.5));
+      gCol = mix(gCol, gCol * 1.3 + 0.02, 0.8 * tDust * (gRoad ? 1.0 : 0.6));
       gRough = gRoad ? 0.9 - 0.25 * tar * tMask : 0.94;
       gSnowKeep = gRoad ? 0.5 : 0.85;
       if (gMat == ${MAT.YARD}) {
@@ -211,7 +217,7 @@ const COLOR = /* glsl */ `
       float tone = 0.14;
       if (gMat == ${MAT.FLAGS}) { sz = vec2(0.9, 0.62); jw = vec2(0.014); tone = 0.24; }
       else if (gMat == ${MAT.CONCRETE}) { sz = vec2(3.0, 1.75); jw = vec2(0.012); tone = 0.1; }
-      else if (gMat == ${MAT.KERB}) { sz = vec2(1.15, 4.0); jw = vec2(0.004, 0.0); tone = 0.16; }
+      else if (gMat == ${MAT.KERB}) { sz = vec2(1.15, 4.0); jw = vec2(0.0055, 0.0); tone = 0.26; }
       else if (gMat == ${MAT.STEPS}) { sz = vec2(1.2, 0.34); jw = vec2(0.004, 0.012); tone = 0.08; }
       vec2 lp = gMat == ${MAT.STEPS} ? gL.yx : gL;
       vec2 pc = lp / sz;
@@ -233,16 +239,19 @@ const COLOR = /* glsl */ `
       gCol *= 1.0 + ((gGrain - 0.5) * 0.16 + (sp - 0.5) * 0.2) * gFine;
       gCol *= 1.0 + (gN1 - 0.5) * 0.12 + (gN2 - 0.5) * 0.1 * gMid;
       vec3 jc = gMat == ${MAT.FLAGS} ? mix(${cEarth} * 0.7, ${cMoss}, smoothstep(0.45, 0.6, gN2)) : gCol * 0.42;
-      gCol = mix(gCol, jc, jt * (gMat == ${MAT.CONCRETE} ? 0.9 : 0.75));
+      gCol = mix(gCol, jc, jt * (gMat == ${MAT.CONCRETE} || kb ? 0.9 : 0.75));
       if (gMat == ${MAT.FLAGS}) {
         // worn hollows hold dirt; the stone itself is uneven
         gCol *= 1.0 - 0.18 * smoothstep(0.55, 0.8, vwNoise2(gPl * 1.7 + 11.0)) * gMid;
         gTl = 0.1 * vis * (vec2(h, h2) - 0.5);
         gPud = 1.3;
       } else if (gMat == ${MAT.KERB}) {
-        // grime at the foot of the face, the worn arris at the top
+        // the face stands in the shade of its own edge: dark and grimy at the foot, black smears of tyres, the worn
+        // arris pale at the top (the top itself is a decal, streetShader DECAL.KERB): so the edge reads from afar too
         float y = gP.y;
-        gCol *= mix(1.0, mix(0.62, 1.0, smoothstep(0.0, 0.07, y)) * (1.0 + 0.16 * smoothstep(0.125, 0.15, y)), 1.0 - gUp);
+        float smear = smoothstep(0.52, 0.72, vwNoise2(vec2(lp.x * 0.7, 3.0))) * smoothstep(0.02, 0.05, y) * (1.0 - smoothstep(0.08, 0.12, y));
+        float face = mix(0.42, 0.72, smoothstep(0.0, 0.08, y)) * (1.0 - 0.3 * smear) * (1.0 + 0.45 * smoothstep(0.13, 0.15, y));
+        gCol *= mix(1.0, face, 1.0 - gUp);
         gPud = 0.0;
       } else if (gMat == ${MAT.STEPS}) {
         // each tread: a lit nosing and the shadow of the riser behind it

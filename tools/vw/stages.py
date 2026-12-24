@@ -6,10 +6,11 @@ the build cache and writes its own cache layers / tile layer (see `vw.tiles`). `
 """
 from __future__ import annotations
 
-from . import bridges, buildings, chunks, far, features, ground, manifest, nav, overview, synth, water
+from . import bridges, buildings, chunks, far, features, ground, manifest, nav, overview, streets, synth, water
 
 STAGES = [
     ("water", "water polygons with kind and name (cache: water, piers)", water.run),
+    ("streets", "carriageway widths between the mapped pavements, parking rows (cache: streets)", streets.run),
     ("bridges", "bridge decks, axes and profiles (cache: bridges)", bridges.run),
     ("ground", "roadway, land, water and area overlays per tile (cache: roadway, water_final, layer_ground)", ground.run),
     ("buildings", "buildings and parts: heights, roofs, carved passages, wall flags (cache: buildings_resolved, "

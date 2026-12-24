@@ -481,6 +481,8 @@ def check_chunk(args) -> Report:
                     rep.err("way: unknown surface", w + f" s={wy['s']}")
                 if wy.get("ow", 1) not in (1, -1):
                     rep.err("way: ow not 1|-1", w)
+                if not (type(wy.get("pk", 0)) is int and 0 <= wy.get("pk", 0) < 32 and ("pk" not in wy or wy["k"] in DRIVABLE)):
+                    rep.err("way: pk outside 0..31 or on a foot way", w)
                 if not (isinstance(wy["s0"], (int, float)) and wy["s0"] >= 0):
                     rep.err("way: s0 negative", w)
                 check_line(wy["pl"], rep, w, True, tmax)
@@ -836,6 +838,14 @@ def check_nav(data_dir: Path, m: dict, rep: Report, bridge_ids: set) -> dict:
                 if v and (not 0 < v < S["w"][k] / 2 or (S["lf"][k] > 0) == (S["lb"][k] > 0)):
                     rep.err("nav: ml outside the half width or not on a one-way carriageway", f"streets edge {k}")
             out["median limits"] = sum(1 for v in ML if v)
+    PK = S.get("pk")                    # optional: rows of parked cars
+    if PK is not None:
+        if len(PK) != len(S["a"]) or any(type(v) is not int or not 0 <= v < 32 for v in PK):
+            rep.err("nav: pk of the wrong length or outside 0..31", "streets.pk")
+        elif any(v and not S["lf"][k] + S["lb"][k] for k, v in enumerate(PK)):
+            rep.err("nav: pk on a foot way", "streets.pk")
+        else:
+            out["edges with a row of parked cars"] = sum(1 for v in PK if v & 15)
     out["signals"] = sum(1 for f in nav["streets"]["nodes"]["f"] if f & 1)
     out["crossings"] = sum(1 for f in nav["streets"]["nodes"]["f"] if f & 8)
     out["walkable sides"] = sum(1 for v in S["sl"] if v) + sum(1 for v in S["sr"] if v)

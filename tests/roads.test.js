@@ -1,13 +1,17 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { MAT, MAT_COUNT, GROUND_MATERIALS, materialName, roadMat, areaMat, wayTier, dominantAngle, angleByte } from '../src/world/roads/surfaces.js';
 import { difference, intersection, union, bufferLines, bufferPolygons } from '../src/world/roads/clipping.js';
-import { buildTerrain, kerbLines, GROUND_KIND } from '../src/world/geom/terrain.js';
+import { buildTerrain, groundTriangles, kerbLines, GROUND_KIND } from '../src/world/geom/terrain.js';
 import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPolyline, trackNeighbours } from '../src/world/roads/street.js';
 import { classify } from '../src/world/geom/grid.js';
 import { QueryStore } from '../src/world/query.js';
 import { Ground } from '../src/world/ground.js';
 import { hashFloat } from '../src/core/rng.js';
-import { tileCrossings, crossingRamps, rampHeight, rampPolygons, segmentSteps, densifyNearRamps, rampBoxes, RAMP_LOW, RAMP_DEPTH, RAMP_FLARE, RAMP_STRIDE } from '../src/world/roads/ramps.js';
+import { laneLayout, parkRows, PARK } from '../src/world/roads/lanes.js';
+import { tileCrossings, crossingRamps, tileRamps, drivewayMouths, rampHeight, rampPolygons, segmentSteps, densifyNearRamps, rampBoxes, RAMP_LOW, RAMP_DEPTH, RAMP_FLARE, RAMP_STRIDE } from '../src/world/roads/ramps.js';
 
 /** Rectangle ring in tile centimetres from metres, counter-clockwise. */
 const rc = (x0, y0, x1, y1) => [x0 * 100, y0 * 100, x1 * 100, y0 * 100, x1 * 100, y1 * 100, x0 * 100, y1 * 100];
@@ -142,6 +146,51 @@ describe('clipping', () => {
     expect(total(band) / 1e4).toBeLessThan(1000 + 1.01 * Math.PI * 25);
     expect(total(bufferPolygons([a], 100)) / 1e4).toBeCloseTo(144, 1);
     expect(total(bufferPolygons([a], -100)) / 1e4).toBeCloseTo(64, 1);
+  });
+});
+
+describe('the triangles of a piece of the ground', () => {
+  const cover = (list) => list.reduce((s, { verts: v, tris: t }) => {
+    for (let k = 0; k < t.length; k += 3) {
+      const [a, b, c] = [2 * t[k], 2 * t[k + 1], 2 * t[k + 2]];
+      s += Math.abs((v[b] - v[a]) * (v[c + 1] - v[a + 1]) - (v[c] - v[a]) * (v[b + 1] - v[a + 1])) / 2;
+    }
+    return s;
+  }, 0);
+
+  it('gives every hole to the ring round it, also where the two touch', () => {
+    // a frame of land round an area that touches its outline in two corners, with an island in the area
+    const land = [[0, 0, 4000, 0, 4000, 4000, 0, 4000]];
+    const areas = [[[2000, 0, 4000, 2000, 2000, 4000, 0, 2000], [1500, 1500, 1500, 2500, 2500, 2500, 2500, 1500]]];
+    const rest = difference([land], areas);
+    expect(total(rest)).toBeCloseTo(16e6 - 8e6 + 1e6, 0);
+    for (const p of rest) expect(cover(groundTriangles(p))).toBeCloseTo(total([p]), -4);
+    // ... and one whose hole runs along the outline
+    const ring = difference([land], [[[1000, 1, 3000, 1, 3000, 3000, 1000, 3000]]]);
+    expect(ring).toHaveLength(1);
+    expect(ring[0]).toHaveLength(2);
+    expect(total(ring)).toBeCloseTo(16e6 - 2000 * 2999, 0);
+  });
+
+  it('covers nothing but the piece where two blocks hang together by a strip of no width that crosses itself', () => {
+    const p = [[0, 0, 2000, 0, 2000, 1000, 9000, 1333, 9000, 0, 11000, 0, 11000, 3000, 9000, 3000, 9000, 1334, 5000, 1141, 3000, 1049, 2000, 1001, 2000, 2000, 0, 2000]];
+    expect(Math.abs(cover(groundTriangles(p)) - 10e6)).toBeLessThan(2e4);
+  });
+
+  const FILE = fileURLToPath(new URL('../public/data/spb/chunks/0_-1.vwz', import.meta.url));
+  it.runIf(existsSync(FILE))('covers the land of a baked tile once (Садовая улица at Гостиный двор: asphalt lay over the slabs)', () => {
+    const tiles = JSON.parse(gunzipSync(readFileSync(FILE)).toString('utf8')).tiles;
+    const t = Object.values(tiles).find((q) => q && q.i === 3 && q.j === -3);
+    const { land } = buildTerrain(t, { lod: 'near', i: 3, j: -3, ...CITY });
+    const A = land.attributes;
+    let up = 0;
+    for (let k = 0; k < land.index.length; k += 3) {
+      const [a, b, c] = [land.index[k], land.index[k + 1], land.index[k + 2]];
+      if (![GROUND_KIND.LAND, GROUND_KIND.AREA, GROUND_KIND.RAMP].includes(A.aGround[4 * a])) continue;
+      const P = A.position;
+      up += Math.abs((P[3 * b] - P[3 * a]) * (P[3 * c + 2] - P[3 * a + 2]) - (P[3 * c] - P[3 * a]) * (P[3 * b + 2] - P[3 * a + 2])) / 2;
+    }
+    expect(Math.abs(up - total(t.land) / 1e4)).toBeLessThan(5);
   });
 });
 
@@ -305,8 +354,9 @@ describe('buildStreet', () => {
       const e = A.position[v * 3];
       const n = -A.position[v * 3 + 2];
       // full height, except where the kerb comes down at the crossing (e = 90, zebra 6 m wide)
-      if (Math.abs(e - 90) > 3 + RAMP_FLARE + 0.01) expect(A.position[v * 3 + 1]).toBeCloseTo(0.15, 6);
-      else expect(A.position[v * 3 + 1]).toBeGreaterThanOrEqual(RAMP_LOW - 1e-6);
+      // and beside the mouth of the yard lane (e = 62)
+      if (Math.abs(e - 90) > 3 + RAMP_FLARE + 0.01 && Math.abs(e - 62) > 5) expect(A.position[v * 3 + 1]).toBeCloseTo(0.15, 6);
+      else expect(A.position[v * 3 + 1]).toBeGreaterThanOrEqual(Math.abs(e - 62) > 5 ? RAMP_LOW - 1e-6 : 0);
       expect(n >= 114 - 1e-6 || n <= 100 + 1e-6).toBe(true);
       expect(n < 95 && e > 59 && e < 65).toBe(false);
     }
@@ -431,6 +481,8 @@ describe('dropped kerbs at the crossings', () => {
     const t = buildTerrain(tile, { lod: 'near', i: 0, j: 0, ...CITY });
     const p = t.land.attributes.position;
     const g = t.land.attributes.aGround;
+    const { ramps: all, crossingCount } = tileRamps(tile, crossings, kerbs, CITY.tileSize);
+    expect(crossingCount).toBe(2);
     let low = 0;
     let ramp = 0;
     for (let v = 0; v < t.land.count; v++) {
@@ -439,7 +491,7 @@ describe('dropped kerbs at the crossings', () => {
       const n = -p[v * 3 + 2];
       if (kind === GROUND_KIND.RAMP) {
         ramp++;
-        expect(p[v * 3 + 1]).toBeCloseTo(rampHeight(ramps, e, n, 0.15), 5);
+        expect(p[v * 3 + 1]).toBeCloseTo(rampHeight(all, e, n, 0.15), 5);
       } else if (kind === GROUND_KIND.KERB && p[v * 3 + 1] > 0.001) {
         // the top edge of a kerb face
         if (Math.abs(e - 90) < 2.9 && (Math.abs(n - 100) < 0.01 || Math.abs(n - 114) < 0.01)) {
@@ -450,7 +502,7 @@ describe('dropped kerbs at the crossings', () => {
     }
     expect(ramp).toBeGreaterThan(8);
     expect(low).toBeGreaterThan(4);
-    expect(t.query.ramps.length).toBe(2 * RAMP_STRIDE);
+    expect(t.query.ramps.length).toBe(4 * RAMP_STRIDE); // two at the zebra, two beside the yard entrance
     expect(buildTerrain(tile, { lod: 'mid', i: 0, j: 0, ...CITY }).query.ramps.length).toBe(0);
     const store = new QueryStore(CITY.tileSize);
     store.setGround(0, 0, t.query, true);
@@ -497,6 +549,30 @@ describe('wheel tracks and junction markings', () => {
   const { mesh, stats } = buildStreet(tile, { i: 0, j: 0, ...CITY });
   const A = mesh.attributes;
 
+  it('lets the wheel tracks die away towards a junction', () => {
+    const wear = new Map();
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.RUT) continue;
+      const n = -A.position[v * 3 + 2];
+      if (n < 100 || n > 114) continue;
+      const e = Math.round(A.position[v * 3]);
+      wear.set(e, Math.max(wear.get(e) || 0, A.aGround[v * 4 + 2]));
+    }
+    // full strength at the edges of the tile, nothing on the two sides of the junction at e = 120..128
+    expect(wear.get(0)).toBeGreaterThan(80);
+    expect(wear.get(250)).toBe(wear.get(0));
+    const none = [...wear].filter((w) => w[1] === 0).map((w) => w[0]);
+    expect(none.length).toBe(2);
+    expect(Math.min(...none)).toBeLessThanOrEqual(120);
+    expect(Math.max(...none)).toBeGreaterThanOrEqual(128);
+  });
+
+  it('paints one stop line to a junction, whatever the number of posts', () => {
+    const t = streetTile();
+    t.props.push({ k: 'signal', x: 8500, y: 11450, d: 90 }, { k: 'signal', x: 10100, y: 9950, d: 90 });
+    expect(buildStreet(t, { i: 0, j: 0, ...CITY }).stats.stopLines).toBe(1);
+  });
+
   it('wears two wheel tracks into every lane of the main street', () => {
     const offs = new Set();
     const oil = new Set();
@@ -537,6 +613,130 @@ describe('wheel tracks and junction markings', () => {
       expect(y).toBeLessThan(107 + 8.2 + 0.66);
     }
     expect(n).toBeGreaterThanOrEqual(3 * 4);
+  });
+});
+
+describe('yard entrances', () => {
+  const tile = streetTile();
+  const { mesh, stats } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+  const terrain = buildTerrain(tile, { lod: 'near', i: 0, j: 0, ...CITY });
+  const ramps = terrain.query.ramps;
+
+  it('finds the mouth on the kerb line of the street', () => {
+    const [m, ...rest] = drivewayMouths(tile);
+    expect(rest).toHaveLength(0);
+    expect(m.x).toBeCloseTo(62, 6);
+    expect(m.y).toBeCloseTo(100, 6);
+    expect([m.dx, m.dy]).toEqual([0, -1]);
+    expect(m.half).toBeCloseTo(2, 6);
+    expect(m.side).toBe(-1);
+    // a lane that only touches a street, or runs along it, has none
+    expect(drivewayMouths({ ways: [tile.ways[0], { id: 5, k: 'service', w: 4, pl: [6200, 10700, 12000, 10650] }] })).toHaveLength(0);
+  });
+
+  it('slopes the pavement down to the driveway on both sides and keeps it level elsewhere', () => {
+    const h = (x, y) => rampHeight(ramps, x, y, 0.15);
+    for (const x of [59.99, 64.01]) expect(h(x, 98)).toBeLessThan(0.04);
+    expect(h(59.4, 98)).toBeGreaterThan(0.07);
+    expect(h(58.5, 98)).toBeCloseTo(0.15, 6);
+    expect(h(65.5, 98)).toBeCloseTo(0.15, 6);
+    expect(h(59.99, 90)).toBeCloseTo(0.15, 6);
+  });
+
+  it('runs the kerb of the street on across the mouth, sunk to the roadway', () => {
+    expect(stats.mouths).toBe(1);
+    const A = mesh.attributes;
+    let flush = 0;
+    for (let v = 0; v < mesh.count; v++) {
+      if (A.aGround[v * 4] !== DECAL.KERB) continue;
+      const e = A.position[v * 3];
+      const n = -A.position[v * 3 + 2];
+      if (e > 59.9 && e < 64.1 && n < 101 && A.position[v * 3 + 1] === 0) {
+        flush++;
+        expect(n).toBeGreaterThan(99.8);
+        expect(n).toBeLessThan(100.01);
+      }
+    }
+    expect(flush).toBe(4);
+  });
+
+  it('lines a yard lane with one strip: its foot runs on without gaps, and gets flatter with the dropped kerb', () => {
+    const p = terrain.land.attributes.position;
+    const g = terrain.land.attributes.aGround;
+    const nrm = terrain.land.attributes.normal;
+    const foot = [];
+    for (let v = 0; v < terrain.land.count; v++) {
+      if (g[v * 4] !== GROUND_KIND.APRON) continue;
+      const e = p[v * 3];
+      const y = p[v * 3 + 1];
+      expect(Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) / 127).toBeCloseTo(1, 1);
+      // never over the middle of the lane, never above the pavement
+      expect(e < 60.33 || e > 63.67).toBe(true);
+      expect(y).toBeLessThanOrEqual(0.15 + 1e-6);
+      if (y === 0 && e > 60.001 && e < 62) foot.push([-p[v * 3 + 2], e]);
+    }
+    foot.sort((a, b) => a[0] - b[0]);
+    expect(foot[0][0]).toBeLessThan(0.7);
+    expect(foot.at(-1)[0]).toBeGreaterThan(99.3);
+    expect(foot[0][1]).toBeCloseTo(60.32, 2);
+    expect(foot.at(-1)[1]).toBeLessThan(60.12);
+  });
+});
+
+describe('lanes between the rows of parked cars', () => {
+  it('puts the lanes beside the row the bake decided on, and none where there is no room', () => {
+    const one = laneLayout({ w: 8, ln: 2, ow: 1, pk: PARK.DECIDED | PARK.RIGHT }, 3.25);
+    expect(one).toMatchObject({ rowL: 0, rowR: 2, edgeL: 4, edgeR: -2, lanes: 2, back: 0, lw: 3 });
+    expect(one.top).toBeCloseTo(4, 6);
+    const two = laneLayout({ w: 12, ln: 2, pk: PARK.DECIDED | PARK.RIGHT | PARK.LEFT }, 3.25);
+    expect(two).toMatchObject({ rowL: 2, rowR: 2, lanes: 2, back: 1, lw: 3.25 });
+    expect(two.top - two.back * two.lw).toBeCloseTo(0, 6);
+    // data without the column: the whole carriageway
+    expect(laneLayout({ w: 14, ln: 4 }, 3.5)).toMatchObject({ rowL: 0, rowR: 0, lanes: 4, back: 2, lw: 3.5, top: 7 });
+    expect(parkRows(PARK.DECIDED | PARK.RIGHT | PARK.LEFT, 3, 3, 2)).toEqual({ left: false, right: false });
+    expect(parkRows(PARK.DECIDED | PARK.RIGHT | PARK.LEFT, 2, 4, 1, true)).toEqual({ left: false, right: true });
+  });
+
+  it('paints the centre line, the bays and the wheel tracks by the same layout, repairs clear of them', () => {
+    const tile = streetTile();
+    // the side street: 12 m wide with a row on its right (the east side); it runs north
+    tile.roads[0].p[0] = [0, 10000, 6000, 10000, 6000, 0, 6400, 0, 6400, 10000, 25000, 10000, 25000, 11400, 13000, 11400, 13000, 25000, 11800, 25000, 11800, 11400, 0, 11400];
+    tile.land = [[rc(0, 0, 60, 100)], [rc(64, 0, 250, 100)], [rc(0, 114, 118, 250)], [rc(130, 114, 250, 250)]];
+    tile.ways[1] = { id: 2, k: 'residential', n: 'Side', ln: 2, w: 12, s: 'asphalt', s0: 0, pl: [12400, 10700, 12400, 25000], pk: PARK.DECIDED | PARK.RIGHT };
+    let patches = 0;
+    for (let id = 2; id < 40; id++) {
+      tile.ways[1].id = id;
+      const { mesh, stats } = buildStreet(tile, { i: 0, j: 0, ...CITY });
+      const A = mesh.attributes;
+      patches += stats.patches || 0;
+      for (let v = 0; v < mesh.count; v++) {
+        const e = A.position[v * 3];
+        const n = -A.position[v * 3 + 2];
+        if (n < 125) continue;
+        const type = A.aGround[v * 4];
+        if (type === DECAL.LINE) expect(Math.abs(e - 123)).toBeLessThan(0.06); // the middle of 118..128
+        if (type === DECAL.RUT) expect(e < 127.5).toBe(true);
+        // a repair lies inside one lane
+        if (type === DECAL.PATCH) expect(Math.abs(e - 123) > 0.29 && e > 118 && e < 128).toBe(true);
+      }
+    }
+    expect(patches).toBeGreaterThan(10);
+    expect(patches).toBeLessThan(80);
+  });
+
+  it('never lays two manhole covers on each other', () => {
+    const tile = streetTile();
+    for (let k = 0; k < 8; k++) tile.props.push({ k: 'manhole', x: 3000 + k * 30, y: 10300 });
+    const { mesh } = buildStreet(tile, { i: 0, j: 0, ...CITY, density: 1.5 });
+    const A = mesh.attributes;
+    const at = [];
+    for (let v = 0; v < mesh.count; v += 1) {
+      if (A.aGround[v * 4] !== DECAL.COVER || A.aGround[v * 4 + 1] > 1) continue;
+      at.push([(A.position[v * 3] + A.position[(v + 2) * 3]) / 2, (A.position[v * 3 + 2] + A.position[(v + 2) * 3 + 2]) / 2]);
+      v += 3;
+    }
+    expect(at.length).toBeGreaterThan(10);
+    for (let a = 0; a < at.length; a++) for (let b = 0; b < a; b++) expect(Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1])).toBeGreaterThan(1.09);
   });
 });
 

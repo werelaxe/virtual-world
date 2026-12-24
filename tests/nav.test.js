@@ -1,3 +1,5 @@
+import { parkingRows } from '../src/sim/traffic/parked.js';
+import { laneLayout } from '../src/world/roads/lanes.js';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { buildNav } from '../src/sim/nav/build.js';
 import { NavGraph, createSample, createConnection, createHit, createLaneHit } from '../src/sim/nav/graph.js';
@@ -257,6 +259,39 @@ describe('nav build', () => {
     expect(g.edgeParkL[0] + g.edgeParkR[0]).toBe(0);
     expect(g.edgeParkL[17] + g.edgeParkR[17]).toBe(0);
     expect(g.edgeParkL[13] + g.edgeParkR[13]).toBe(0);
+  });
+
+  it('lays the lanes beside the rows of parked cars the bake decided on', () => {
+    const at = (k) => ['N' + k, k * 100, 0, 0];
+    const row = (k, o) => ({ a: 'N' + k, b: 'N' + (k + 1), n: k + 1, sp: 40, ...o });
+    const h = makeGraph(
+      [0, 1, 2, 3, 4, 5].map(at),
+      [
+        row(0, { k: 'primary', lf: 2, lb: 0, w: 8, pk: 16 | 1 }), // one-way, a row at its right kerb
+        row(1, { k: 'primary', lf: 1, lb: 1, w: 10.4, pk: 16 | 1 | 2 }), // a row at both
+        row(2, { k: 'residential', lf: 1, lb: 1, w: 10, pk: 16 }), // room enough, but nobody may park
+        row(3, { k: 'residential', lf: 1, lb: 1, w: 6, pk: 16 | 8, sl: 5 }), // half on the pavement at the left
+        row(4, { k: 'residential', lf: 1, lb: 1, w: 6.5, pk: 16 | 1 | 2 }), // no room after all
+      ],
+      CLASSES,
+    );
+    const names = ['', 'a', 'b', 'c', 'd', 'e'];
+    const q = new NavGraph(buildNav({ format: 1, names, streets: h.graph }).streets, { names });
+    expect([q.edgeParkL[0], q.edgeParkR[0]]).toEqual([0, 3]);
+    expect(q.laneWidth(fwd(0))).toBeCloseTo(3, 5);
+    expect(q.laneOffset(fwd(0), 0)).toBeCloseTo(-2.5, 5);
+    expect(q.laneOffset(fwd(0), 1)).toBeCloseTo(0.5, 5);
+    expect(q.edgeParkL[1]).toBeCloseTo(4.2, 5);
+    expect(q.edgeParkR[1]).toBeCloseTo(4.2, 5);
+    expect(q.laneWidth(fwd(1))).toBeCloseTo(3.2, 5);
+    expect(parkingRows(q, 1).map((r) => [r.side, r.half])).toEqual([[-1, false], [1, false]]);
+    expect(q.edgeParkL[2] + q.edgeParkR[2]).toBe(0);
+    expect(parkingRows(q, 2)).toEqual([]);
+    expect(parkingRows(q, 3)).toEqual([{ side: -1, offset: -3.05, forward: false, half: true }]);
+    expect(q.edgeParkL[4] + q.edgeParkR[4]).toBe(0);
+    // the painted lines come from the same layout
+    const lay = laneLayout({ w: 8, ln: 2, ow: 1, pk: 17 }, 3.4);
+    expect([-(lay.top - 0.5 * lay.lw), -(lay.top - 1.5 * lay.lw)].map((v) => +v.toFixed(3))).toEqual([-2.5, 0.5]);
   });
 
   it('marks public, through and bridge-end edges', () => {

@@ -36,6 +36,7 @@ def _town(root, ways):
     cache = Cache(cache_dir)
     cache.save("nodes", [])
     cache.save("ways", ways)
+    cache.save_json("streets", {})
     cache.save("buildings", [])
     cache.save("parts", [])
     cache.save("areas", [{"id": 3001, "tags": {"natural": "water", "water": "river"}, "g": box(-400, 200, 900, 240)}])

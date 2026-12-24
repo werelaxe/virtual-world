@@ -151,7 +151,7 @@ def every(baked, field):
 
 
 def test_stage_list():
-    assert STAGE_NAMES == ["extract", "water", "bridges", "ground", "buildings", "features", "synth", "far", "nav",
+    assert STAGE_NAMES == ["extract", "water", "streets", "bridges", "ground", "buildings", "features", "synth", "far", "nav",
                            "overview", "chunks", "manifest"]
 
 

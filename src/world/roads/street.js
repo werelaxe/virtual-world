@@ -21,9 +21,15 @@ import { hashFloat, rng } from '../../core/rng.js';
 import { hexToRgb, srgbToLinearByte, KERB_COLOR } from '../palette.js';
 import { buildPolyGrid, classify } from '../geom/grid.js';
 import { kerbLines } from '../geom/terrain.js';
+import { offsetPolyline } from '../geom/offset.js';
 import { deckProfile } from '../bridges.js';
 import { isDrivable, wayTier, angleByte } from './surfaces.js';
-import { tileCrossings, crossingRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
+import { tileCrossings, tileRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
+
+import { laneLayout } from './lanes.js';
+import { LANE_WIDTH } from '../../sim/nav/const.js';
+
+export { offsetPolyline };
 
 /**
  * Decal types of `aGround.x`, with the meaning of `uv` and of the variant `aGround.y`.
@@ -62,6 +68,8 @@ export const DECAL = Object.freeze({
    * Variant 1: the dark band of oil drips down the middle of a lane.
    */
   RUT: 13,
+  /** A repair of the roadway: a sawn rectangle of newer asphalt. uv: metres from its middle. Variant: half its width, 5 cm. */
+  PATCH: 14,
 });
 
 /** Dash patterns of `DECAL.LINE`: [stroke, gap] in metres (GOST R 51256, docs/style/street.md 9.2). */
@@ -73,6 +81,40 @@ export const DASH = Object.freeze([
   [0.5, 0.5], // 4: 1.7 through a junction
   [1, 1], // 5: 1.10 yellow kerb line, no parking
 ]);
+
+/** The dirt along the kerb reaches this far over the roadway, metres. */
+const GUTTER_WIDTH = 0.6;
+
+/** Metres over which a wheel track dies away towards a junction. */
+const RUT_FADE = 7;
+
+/**
+ * The points of a wheel track from `a` to `b` metres along street `st`, and how strong it is at each of them (0..1):
+ * it dies away over `RUT_FADE` at an end (`fadeA`, `fadeB`) that lies at a junction.
+ */
+function rutSpan(st, a, b, fadeA, fadeB) {
+  const at = [a];
+  const f = Math.min(RUT_FADE, (b - a) / 2);
+  if (fadeA) at.push(a + f);
+  if (fadeB && b - f > at[at.length - 1] + 0.1) at.push(b - f);
+  at.push(b);
+  const pts = [];
+  const fade = [];
+  for (let k = 0; k + 1 < at.length; k++) {
+    const q = slicePolyline(st.pl, st.cum, at[k], at[k + 1], st.br ? 2 : 0);
+    const i0 = pts.length ? 2 : 0;
+    const f0 = k === 0 && fadeA ? 0 : 1;
+    const f1 = k + 2 === at.length && fadeB ? 0 : 1;
+    let s = 0;
+    for (let i = 0; i < q.length; i += 2) {
+      if (i) s += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]);
+      if (i < i0) continue;
+      pts.push(q[i], q[i + 1]);
+      fade.push(f0 + (f1 - f0) * Math.min(1, s / (at[k + 1] - at[k])));
+    }
+  }
+  return { a, b, pts, fade };
+}
 
 /** Track gauge, metres. */
 export const GAUGE = 1.524;
@@ -260,57 +302,6 @@ export function trackNeighbours(pts, others, lo, hi) {
   return { left, right };
 }
 
-/**
- * A polyline moved sideways: positive `off` to the left of its direction. Corners are mitred (the mitre is
- * capped at 2.5 times the offset).
- * @param {number[]} pts flat @param {number} off @param {boolean} [closed]
- * @returns {number[]} flat, as many points as `pts`
- */
-export function offsetPolyline(pts, off, closed = false) {
-  const n = pts.length >> 1;
-  const out = new Array(n * 2);
-  for (let k = 0; k < n; k++) {
-    let p = k - 1;
-    let q = k + 1;
-    if (closed) {
-      p = (p + n) % n;
-      q %= n;
-    }
-    let ax = 0;
-    let ay = 0;
-    let bx = 0;
-    let by = 0;
-    if (p >= 0) {
-      const l = Math.hypot(pts[2 * k] - pts[2 * p], pts[2 * k + 1] - pts[2 * p + 1]) || 1;
-      ax = (pts[2 * k] - pts[2 * p]) / l;
-      ay = (pts[2 * k + 1] - pts[2 * p + 1]) / l;
-    }
-    if (q < n) {
-      const l = Math.hypot(pts[2 * q] - pts[2 * k], pts[2 * q + 1] - pts[2 * k + 1]) || 1;
-      bx = (pts[2 * q] - pts[2 * k]) / l;
-      by = (pts[2 * q + 1] - pts[2 * k + 1]) / l;
-    }
-    if (p < 0) {
-      ax = bx;
-      ay = by;
-    }
-    if (q >= n) {
-      bx = ax;
-      by = ay;
-    }
-    // left normals of the two edges, and their mitre
-    const d = 1 + (-ay * -by + ax * bx);
-    let mx = -ay - by;
-    let my = ax + bx;
-    const k2 = d > 0.32 ? 1 / d : 1 / 0.32;
-    mx *= k2;
-    my *= k2;
-    out[2 * k] = pts[2 * k] + mx * off;
-    out[2 * k + 1] = pts[2 * k + 1] + my * off;
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------------------------------ the builder */
 
 /**
@@ -418,8 +409,9 @@ export function buildStreet(tile, opts) {
       const fn = typeof hOf === 'function';
       const ha = fn ? hOf(a[2 * k], a[2 * k + 1]) : hOf;
       const hb = fn ? hOf(b[2 * k], b[2 * k + 1]) : hOf;
-      const i0 = out.v(a[2 * k], a[2 * k + 1], ha, s, v0, c, type, variant, wear, seed);
-      out.v(b[2 * k], b[2 * k + 1], hb, s, v1, c, type, variant, wear, seed);
+      const w = typeof wear === 'number' ? wear : wear[k];
+      const i0 = out.v(a[2 * k], a[2 * k + 1], ha, s, v0, c, type, variant, w, seed);
+      out.v(b[2 * k], b[2 * k + 1], hb, s, v1, c, type, variant, w, seed);
       // counter-clockwise seen from above when o0 is to the left of o1
       if (prev >= 0) out.quad(level, prev, prev + 1, i0 + 1, i0);
       prev = i0;
@@ -491,9 +483,10 @@ export function buildStreet(tile, opts) {
   /**
    * The tops of the kerb stones along a kerb line (land on its left): a strip 0.15 wide, one quad per segment
    * so that each carries the direction of its edge (`aGround.y`, as `angleByte`); the ground shader lays the
-   * joints of the kerb face by the same direction, so the joints of top and face meet.
+   * joints of the kerb face by the same direction, so the joints of top and face meet. `flush`: stones sunk to the
+   * roadway (across the mouth of a yard entrance).
    */
-  const kerbTop = (pts, s0, closed, seed) => {
+  const kerbTop = (pts, s0, closed, seed, flush = false) => {
     const n = pts.length >> 1;
     if (n < 2) return;
     const a = offsetPolyline(pts, 0.15, closed);
@@ -506,7 +499,7 @@ export function buildStreet(tile, opts) {
       const l = Math.hypot(dx, dy);
       if (l < 1e-4) continue;
       const ang = angleByte(((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI);
-      const h = (x, y) => (typeof landAt === 'function' ? landAt(x, y) : landAt);
+      const h = (x, y) => (flush ? 0 : typeof landAt === 'function' ? landAt(x, y) : landAt);
       const i0 = out.v(a[2 * k], a[2 * k + 1], h(a[2 * k], a[2 * k + 1]), s, 1, GRANITE, DECAL.KERB, ang, 0, seed);
       out.v(pts[2 * k], pts[2 * k + 1], h(pts[2 * k], pts[2 * k + 1]), s, 0, GRANITE, DECAL.KERB, ang, 0, seed);
       out.v(pts[2 * q], pts[2 * q + 1], h(pts[2 * q], pts[2 * q + 1]), s + l, 0, GRANITE, DECAL.KERB, ang, 0, seed);
@@ -520,10 +513,10 @@ export function buildStreet(tile, opts) {
   const kerbs = kerbLines(tile, { tileSize: T, special, i: opts.i, j: opts.j });
   // the crossings and the dropped kerbs at their ends (the ground mesh is ramped by the same rule)
   const crossings = tileCrossings(tile, { tileSize: T, i: opts.i, j: opts.j, special });
-  const ramps = crossingRamps(crossings, kerbs, T);
+  const { ramps, mouths, crossingCount } = tileRamps(tile, crossings, kerbs, T);
   const boxes = rampBoxes(ramps);
   const landAt = ramps.length ? (x, y) => rampHeight(ramps, x, y, curb) : curb;
-  stats.ramps = ramps.length / RAMP_STRIDE;
+  stats.ramps = crossingCount;
   let kerbRun = hashFloat(tileKey, 'grate') * 40;
   for (let q = 0; q < kerbs.length; q++) {
     const line = kerbs[q];
@@ -533,8 +526,8 @@ export function buildStreet(tile, opts) {
     stats.kerb += L;
     const seed = Math.floor(hashFloat(tileKey, 'kerb', q) * 255);
     const s0 = hashFloat(tileKey, 'kerbs', q) * 50;
-    kerbTop(densifyNearRamps(line.pts, boxes), s0, line.closed, seed);
-    ribbon(0, line.pts, s0, 0, -0.42, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed, line.closed);
+    kerbTop(densifyNearRamps(line.pts, boxes, 0.25, ramps.length ? landAt : null), s0, line.closed, seed);
+    ribbon(0, line.pts, s0, 0, -GUTTER_WIDTH, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed, line.closed);
     // storm gratings: every 40-60 m of kerb (street.md 9.7)
     const rnd = rng(tileKey, 'grating', q);
     for (let s = 50 - kerbRun; s < L - 1; s += rnd.range(40, 60) / Math.max(0.25, density)) {
@@ -550,7 +543,7 @@ export function buildStreet(tile, opts) {
     kerbRun = (kerbRun + L) % 50;
   }
   // and one at the low point before every crossing (street.md 9.7): beside the dropped kerb, on the roadway
-  for (let r = 0; r < ramps.length; r += RAMP_STRIDE) {
+  for (let r = 0; r < crossingCount * RAMP_STRIDE; r += RAMP_STRIDE) {
     const ux = ramps[r + 2];
     const uy = ramps[r + 3];
     const side = hashFloat(tileKey, 'inlet', r) < 0.5 ? -1 : 1;
@@ -560,6 +553,21 @@ export function buildStreet(tile, opts) {
     if (kindAt(gx, gy) !== 1) continue;
     rect(2, gx, gy, ux, uy, 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, Math.floor(hashFloat(tileKey, 'inlet', r + 1) * 255), -1, 1, -1, 1);
     stats.gratings++;
+  }
+
+  // the mouths of the yard entrances: the kerb of the street runs on across them, its stones sunk to the asphalt
+  for (const m of mouths) {
+    const end = m.half + 0.2;
+    if (kindAt(m.x + m.dx * 0.6, m.y + m.dy * 0.6) !== 1) continue;
+    const open = [1, -1].filter((s) => kindAt(m.x + m.ux * end * s + m.dx * 0.4, m.y + m.uy * end * s + m.dy * 0.4) !== 0);
+    if (open.length) continue;
+    const seed = Math.floor(hashFloat(tileKey, 'mouth', m.x, m.y) * 255);
+    // the driveway on the left of the line, as the land of any other kerb
+    const o = m.half * m.side;
+    const line = [m.x - m.ux * o, m.y - m.uy * o, m.x + m.ux * o, m.y + m.uy * o];
+    kerbTop(line, 0, false, seed, true);
+    ribbon(0, line, 0, 0, -GUTTER_WIDTH, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed);
+    stats.mouths = (stats.mouths || 0) + 1;
   }
 
   /* ---- the streets */
@@ -574,7 +582,9 @@ export function buildStreet(tile, opts) {
     const parade = paradeLines.length > 0 && onParade(mid[0], mid[1]);
     const tier = wayTier(w, parade);
     const width = w.w > 0 ? w.w : 4;
-    const st = { w, pl, cum, L: cum[cum.length - 1], tier, width, lanes: Math.max(1, w.ln | 0), oneway: w.ow || 0, br: w.br || 0, cuts: [], crossings: [], plaza: inPlaza(mid[0], mid[1]) };
+    // the lanes lie between the rows of parked cars, as in the navigation graph; offsets are left of the line
+    const lay = laneLayout(w, LANE_WIDTH[w.k.endsWith('_link') ? w.k.slice(0, -5) : w.k] || 3.1);
+    const st = { w, pl, cum, L: cum[cum.length - 1], tier, width, lay, lanes: lay.lanes, oneway: w.ow || 0, br: w.br || 0, cuts: [], crossings: [], plaza: inPlaza(mid[0], mid[1]) };
     streets.push(st);
     if (tier === 'D') continue;
     const n = pl.length >> 1;
@@ -668,48 +678,45 @@ export function buildStreet(tile, opts) {
     }
     if (st.L > pos + 2) free.push([pos, st.L, -1]);
     st.free = free;
-    const { lanes, width, tier } = st;
+    const { lanes, width, tier, lay } = st;
     const hw = tier === 'A' ? 0.075 : 0.05;
-    const lw = width / lanes;
+    const lw = lay.lw;
     const twoWay = !st.oneway;
-    // wheel tracks: two per lane, polished pale by the tyres, where the water stands after rain (street.md 9.1);
-    // they run on through the crossings but not across the junctions
+    // wheel tracks: two per lane, darkened by the tyres, where the water stands after rain (street.md 9.1);
+    // they run on through the crossings and die away where the cars spread over a junction
     {
       const h = height(st);
       const jcuts = cuts.filter((c) => c[2] === 1);
       const spans = [];
       let at = 0;
       for (const c of jcuts) {
-        if (c[0] > at + 3) spans.push([at, c[0]]);
+        if (c[0] > at + (at > 0 ? 2 * RUT_FADE : 3)) spans.push(rutSpan(st, at, c[0], at > 0, true));
         at = Math.max(at, c[1]);
       }
-      if (st.L > at + 3) spans.push([at, st.L]);
-      const n = tier === 'C' ? Math.min(lanes, 2) : lanes;
-      const tw = tier === 'C' ? Math.min(lw, 3.3) : lw;
+      if (st.L > at + 3) spans.push(rutSpan(st, at, st.L, at > 0, false));
       const wear = Math.floor(90 + hashFloat(st.w.id, 'rut') * 140);
-      for (let k = 0; k < n; k++) {
-        const lc = (k + 0.5 - n / 2) * tw;
+      for (let k = 0; k < lanes; k++) {
+        const lc = lay.top - (k + 0.5) * lw;
         for (const side of [-0.82, 0, 0.82]) {
           const off = lc + side;
           if (Math.abs(off) > width / 2 - 0.5) continue;
           for (const sp of spans) {
-            const pts = slicePolyline(st.pl, st.cum, sp[0], sp[1], st.br ? 2 : 0);
-            if (pts.length < 4) continue;
+            if (sp.pts.length < 4) continue;
             // the oil band in the middle of the lane is wider and lies under the tracks
             const hw = side === 0 ? 0.42 : 0.3;
-            ribbon(0, pts, (st.w.s0 || 0) + sp[0], off + hw, off - hw, 1, -1, h, NEUTRAL, DECAL.RUT, side === 0 ? 1 : 0, wear, (st.w.id + k * 7) & 255);
-            if (side !== 0) stats.ruts = (stats.ruts || 0) + sp[1] - sp[0];
+            ribbon(0, sp.pts, (st.w.s0 || 0) + sp.a, off + hw, off - hw, 1, -1, h, NEUTRAL, DECAL.RUT, side === 0 ? 1 : 0, sp.fade.map((f) => Math.round(f * wear)), (st.w.id + k * 7) & 255);
+            if (side !== 0) stats.ruts = (stats.ruts || 0) + sp.b - sp.a;
           }
         }
       }
     }
     if (tier === 'C') {
-      if (twoWay && width >= 5.6 && lanes >= 2) for (const f of free) lineAt(st, 0, hw, 2, false, f[0], f[1]);
+      if (twoWay && lay.back && lay.edgeL - lay.edgeR >= 5.6) for (const f of free) lineAt(st, lay.top - lay.back * lw, hw, 2, false, f[0], f[1]);
       continue;
     }
-    const centre = twoWay && lanes >= 2 ? Math.floor(lanes / 2) : -1;
+    const centre = lay.back || -1;
     for (let k = 1; k < lanes; k++) {
-      const off = width / 2 - k * lw; // lanes counted from the left edge
+      const off = lay.top - k * lw; // lanes counted from the left edge
       for (const f of free) {
         if (k === centre) {
           if (lanes >= 4) {
@@ -733,7 +740,7 @@ export function buildStreet(tile, opts) {
     if (tier === 'A' && lanes >= 4 && !st.br) {
       const rnd = rng(st.w.id, 'bus');
       for (const dir of twoWay ? [1, -1] : [1]) {
-        const off = -dir * (width / 2 - lw / 2);
+        const off = dir > 0 ? lay.top - (lanes - 0.5) * lw : lay.top - 0.5 * lw;
         for (let s = ((st.w.s0 || 0) * -1) % 65; s < st.L - 6; s += 65) {
           const sa = s + rnd.range(18, 30);
           if (sa < 2 || sa > st.L - 6 || !free.some((f) => sa > f[0] + 3 && sa < f[1] - 8)) continue;
@@ -763,6 +770,7 @@ export function buildStreet(tile, opts) {
   }
 
   // Stop lines at signals, and the arrows before them.
+  const halts = [];
   for (const p of tile.props || []) {
     if (!p || p.k !== 'signal') continue;
     const x = p.x / 100;
@@ -778,15 +786,19 @@ export function buildStreet(tile, opts) {
     let s = near.s - dir * 1.0;
     for (const c of st.crossings) if (Math.abs(c.s - near.s) < 9) s = c.s - dir * (c.zl / 2 + 1.0);
     if (s < 0.5 || s > st.L - 0.5) continue;
+    halts.push({ p, st, dir, s });
+  }
+  for (const [n, { p, st, dir, s }] of halts.entries()) {
+    // one line to a junction, the first one: the posts beyond it (across the road, in the middle of the junction) have none
+    if (halts.some((o, k) => o.st === st && o.dir === dir && (s - o.s) * dir < 20 && ((s - o.s) * dir > 0.01 || (k < n && Math.abs(s - o.s) <= 0.01)))) continue;
     const q = pointAt(st.pl, st.cum, s);
-    const lw = st.width / st.lanes;
+    const { lw, back, top, edgeL, edgeR } = st.lay;
     // lanes against the polyline are on its left: `back` of them, beyond the centre line at `split`
-    const back = st.oneway || st.lanes < 2 ? 0 : Math.floor(st.lanes / 2);
-    const split = st.width / 2 - back * lw;
-    const whole = st.oneway || st.lanes < 2;
+    const split = top - back * lw;
+    const whole = !back;
     const own = whole ? st.lanes : dir > 0 ? st.lanes - back : back;
-    const lo = whole || dir > 0 ? -st.width / 2 : split;
-    const hi = whole || dir < 0 ? st.width / 2 : split;
+    const lo = whole || dir > 0 ? edgeR : split;
+    const hi = whole || dir < 0 ? edgeL : split;
     const mid = (lo + hi) / 2;
     const wear = Math.floor(30 + hashFloat(tileKey, 'stop', p.x, p.y) * 150);
     rect(1, q[0] - q[3] * mid, q[1] + q[2] * mid, q[2], q[3], 0.2, (hi - lo) / 2 - 0.1, 0, WHITE, DECAL.PAINT, 0, wear, p.x & 255, 0, 0.4, lo, hi);
@@ -797,7 +809,7 @@ export function buildStreet(tile, opts) {
         if (sa < 1 || sa > st.L - 1) continue;
         const a = pointAt(st.pl, st.cum, sa);
         for (let k = 0; k < own; k++) {
-          const off = dir > 0 ? -st.width / 2 + (k + 0.5) * lw : st.width / 2 - (k + 0.5) * lw;
+          const off = dir > 0 ? top - (st.lanes - 0.5 - k) * lw : top - (k + 0.5) * lw;
           arrow(a[0] - a[3] * off, a[1] + a[2] * off, a[2] * dir, a[3] * dir, 0, wear, p.x & 255, k === 0);
         }
       }
@@ -823,8 +835,7 @@ export function buildStreet(tile, opts) {
   }
   for (const st of streets) {
     if (st.tier !== 'B' || st.br || !st.free || !st.crossings.length) continue;
-    const lw = st.width / st.lanes;
-    const back = st.oneway || st.lanes < 2 ? 0 : Math.floor(st.lanes / 2);
+    const { lw, back, top } = st.lay;
     for (const c of st.crossings) {
       if (c.sg || hashFloat(st.w.id, 'sign', Math.round(c.s)) >= 0.2) continue;
       for (const dir of st.oneway ? [st.oneway] : [1, -1]) {
@@ -832,10 +843,10 @@ export function buildStreet(tile, opts) {
         const sb = sa + dir * 4;
         if (!st.free.some((f) => Math.min(sa, sb) > f[0] + 1 && Math.max(sa, sb) < f[1] - 1)) continue;
         const a = pointAt(st.pl, st.cum, sa);
-        const own = st.oneway || st.lanes < 2 ? st.lanes : dir > 0 ? st.lanes - back : back;
+        const own = back ? (dir > 0 ? st.lanes - back : back) : st.lanes;
         const wear = Math.floor(40 + hashFloat(st.w.id, 'signw', Math.round(c.s)) * 150);
         for (let k = 0; k < own; k++) {
-          const off = dir > 0 ? -st.width / 2 + (k + 0.5) * lw : st.width / 2 - (k + 0.5) * lw;
+          const off = dir > 0 ? top - (st.lanes - 0.5 - k) * lw : top - (k + 0.5) * lw;
           if (lw < 2.6) continue;
           crossingSign(a[0] - a[3] * off, a[1] + a[2] * off, a[2] * dir, a[3] * dir, wear, st.w.id & 255);
         }
@@ -876,8 +887,11 @@ export function buildStreet(tile, opts) {
       const tx = p[2] * dir;
       const ty = p[3] * dir;
       // across the lanes of the approaching traffic: the right half of a two-way street, all of a one-way one
-      const lo = st.oneway ? -st.width / 2 + 0.3 : -st.width / 2 + 0.3;
-      const hi = st.oneway ? st.width / 2 - 0.3 : -0.15;
+      // (`o` counts to the left of the direction of travel)
+      const { edgeL, edgeR, back, top, lw } = st.lay;
+      const split = back ? top - back * lw : 0;
+      const lo = (dir > 0 ? edgeR : -edgeL) + 0.3;
+      const hi = st.oneway ? (dir > 0 ? edgeL : -edgeR) - 0.3 : dir * split - 0.15;
       const wear = Math.floor(50 + hashFloat(st.w.id, 'giveway', q.k) * 170);
       for (let o = lo + 0.25; o + 0.25 <= hi; o += 0.75) {
         // `o` to the left of the direction of travel; the apex points at the driver
@@ -944,31 +958,59 @@ export function buildStreet(tile, opts) {
     stats.kerbLines = (stats.kerbLines || 0) + L;
   }
 
-  // Parking bays along the kerbs of the side streets: corner marks of 2 x 6 m bays; oil under the engines.
+  // Where cars stand: corner marks of 2 x 6 m bays on some streets (the paid parking of the centre), oil under the engines.
   for (const st of streets) {
-    if (st.tier !== 'C' || !marked(st) || st.br || st.width < 7.5 || hashFloat(st.w.id, 'bays') > 0.55) continue;
-    const side = hashFloat(st.w.id, 'bayside') < 0.5 ? 1 : -1;
-    const off = side * (st.width / 2 - 2.0);
-    const rnd = rng(st.w.id, 'bay');
-    const wear = Math.floor(rnd.range(60, 220));
-    for (const f of st.free || []) {
-      for (let s = f[0] + 4; s < f[1] - 4; s += 6) {
-        const p = pointAt(st.pl, st.cum, s);
-        const x = p[0] - p[3] * off;
-        const y = p[1] + p[2] * off;
-        if (kindAt(x, y) !== 1) continue;
-        rect(1, x, y, p[2], p[3], 0.5, 0.05, 0, WHITE, DECAL.PAINT, 0, wear, st.w.id & 255, 0, 1, 0, 0.1);
-        rect(1, x - p[3] * side * 0.4, y + p[2] * side * 0.4, p[2], p[3], 0.05, 0.4, 0, WHITE, DECAL.PAINT, 0, wear, st.w.id & 255, 0, 0.1, 0, 0.8);
-        stats.bays++;
-        if (rnd.next() < 0.3 * density) {
-          const ox = x + p[2] * rnd.range(1, 5) - p[3] * side * rnd.range(0.7, 1.3);
-          const oy = y + p[3] * rnd.range(1, 5) + p[2] * side * rnd.range(0.7, 1.3);
-          const r = rnd.range(0.25, 0.6);
-          if (kindAt(ox, oy) === 1) {
-            rect(3, ox, oy, 1, 0, r, r, 0, NEUTRAL, DECAL.STAIN, 0, 0, rnd.int(0, 255), -1, 1, -1, 1);
-            stats.stains++;
+    if (!marked(st) || st.br || !(st.lay.rowL || st.lay.rowR)) continue;
+    const street = st.w.n || st.w.id; // the same along the whole street
+    const painted = hashFloat(street, 'bays') < 0.55;
+    const wear = Math.floor(60 + 160 * hashFloat(street, 'baywear'));
+    for (const side of [1, -1]) {
+      if (!(side > 0 ? st.lay.rowL : st.lay.rowR)) continue;
+      const off = side > 0 ? st.lay.edgeL : st.lay.edgeR;
+      const rnd = rng(st.w.id, 'bay', side);
+      for (const f of st.free || []) {
+        for (let s = f[0] + 4; s < f[1] - 4; s += 6) {
+          const p = pointAt(st.pl, st.cum, s);
+          const x = p[0] - p[3] * off;
+          const y = p[1] + p[2] * off;
+          if (kindAt(x, y) !== 1) continue;
+          if (painted) {
+            rect(1, x, y, p[2], p[3], 0.5, 0.05, 0, WHITE, DECAL.PAINT, 0, wear, st.w.id & 255, 0, 1, 0, 0.1);
+            rect(1, x - p[3] * side * 0.4, y + p[2] * side * 0.4, p[2], p[3], 0.05, 0.4, 0, WHITE, DECAL.PAINT, 0, wear, st.w.id & 255, 0, 0.1, 0, 0.8);
+            stats.bays++;
+          }
+          if (rnd.next() < 0.3 * density) {
+            const ox = x + p[2] * rnd.range(1, 5) - p[3] * side * rnd.range(0.7, 1.3);
+            const oy = y + p[3] * rnd.range(1, 5) + p[2] * side * rnd.range(0.7, 1.3);
+            const r = rnd.range(0.25, 0.6);
+            if (kindAt(ox, oy) === 1) {
+              rect(3, ox, oy, 1, 0, r, r, 0, NEUTRAL, DECAL.STAIN, 0, 0, rnd.int(0, 255), -1, 1, -1, 1);
+              stats.stains++;
+            }
           }
         }
+      }
+    }
+  }
+
+  // Repairs (street.md 9.1: ordinary streets only, 1-6 m2, one tile in five; none on the main and the parade ones): sawn
+  // rectangles along the street, inside a lane, clear of the painted lines, the crossings and the junctions.
+  for (const st of streets) {
+    if (st.tier !== 'C' || !marked(st) || st.br || !st.free) continue;
+    const rnd = rng(st.w.id, 'patch', st.w.s0 || 0);
+    const { lw, lanes, top } = st.lay;
+    for (const f of st.free) {
+      for (let s = f[0] + 4 + rnd.range(0, 90); s < f[1] - 8; s += rnd.range(70, 190)) {
+        const hl = rnd.range(0.6, 2.4);
+        const hw = Math.min(lw / 2 - 0.35, rnd.range(0.35, 0.75));
+        const room = lw / 2 - 0.3 - hw;
+        const off = top - (rnd.int(0, lanes - 1) + 0.5) * lw + rnd.range(-room, room);
+        const p = pointAt(st.pl, st.cum, s + hl);
+        const x = p[0] - p[3] * off;
+        const y = p[1] + p[2] * off;
+        if (hw < 0.3 || [1, -1].some((q) => kindAt(x + p[2] * hl * q, y + p[3] * hl * q) !== 1)) continue;
+        rect(0, x, y, p[2], p[3], hl, hw, 0, NEUTRAL, DECAL.PATCH, Math.round(hw * 20), Math.round(hl * 50), rnd.int(0, 255), -hl, hl, -hw, hw);
+        stats.patches = (stats.patches || 0) + 1;
       }
     }
   }
@@ -1096,14 +1138,21 @@ export function buildStreet(tile, opts) {
   }
 
   /* ---- cast iron in the road: covers by the street tier (street.md 2.2, 9.7), mapped ones where the data has them */
+  const placed = [];
   const cover = (x, y, tx, ty, variant, seed) => {
     const k = kindAt(x, y);
     if (k !== 0 && k !== 1) return false;
+    // never two on each other
+    for (let q = 0; q < placed.length; q += 2) if ((placed[q] - x) ** 2 + (placed[q + 1] - y) ** 2 < 1.21) return false;
+    placed.push(x, y);
     const r = variant === 1 ? 0.33 : 0.435;
     rect(2, x, y, tx, ty, r, r, k === 1 ? 0 : curb, IRON, DECAL.COVER, variant, 0, seed, -1, 1, -1, 1);
     stats.covers++;
     return true;
   };
+  for (const p of tile.props || []) {
+    if (p && p.k === 'manhole') cover(p.x / 100, p.y / 100, 1, 0, 0, (p.x * 7 + p.y) & 255);
+  }
   for (const st of streets) {
     if (st.br || st.w.tn || st.plaza) continue;
     const rate = (st.tier === 'A' || st.tier === 'B' ? 12 : st.tier === 'C' ? 10 : 8) / 100; // both sides, per metre (street.md 2.2)
@@ -1121,9 +1170,6 @@ export function buildStreet(tile, opts) {
       const row = rnd.next() < 0.1 ? 3 : 1; // three in a row over a chamber
       for (let q = 0; q < row; q++) cover(x + p[2] * q * 1.25, y + p[3] * q * 1.25, Math.cos(a + q), Math.sin(a + q), variant, rnd.int(0, 255));
     }
-  }
-  for (const p of tile.props || []) {
-    if (p && p.k === 'manhole') cover(p.x / 100, p.y / 100, 1, 0, 0, (p.x * 7 + p.y) & 255);
   }
 
   /* ---- oil where cars stand: parking areas */

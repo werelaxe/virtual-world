@@ -124,7 +124,7 @@ def run(city: City, cache: Cache, log=print) -> None:
     areas = cache.load("areas")
     relations = cache.load("relations")
     water = cache.load("water")
-    net = [s for s in load_network(ways) if not s.tunnel and s.length > 0.2
+    net = [s for s in load_network(ways, cache.load_json("streets")) if not s.tunnel and s.length > 0.2
            and s.tags.get("highway") not in ("construction", "proposed")]
     water_union = unary_union([w["g"] for w in water]) if water else shapely.Polygon()
     shapely.prepare(water_union)

@@ -394,7 +394,7 @@ def street_attrs(seg: Seg, names: "Names") -> dict:
         f |= E_WALK
     return {"k": STREET_CLASSES.index(k), "n": names.index(r.get("n")), "lf": lf, "lb": lb,
             "w": int(round(r["w"] * SCALE)), "sp": speed_kmh(t, k) if (lf or lb) else 0, "f": f, "sl": 0, "sr": 0,
-            "seg": seg}
+            "pk": r.get("pk", 0), "seg": seg}
 
 
 class Names:
@@ -831,7 +831,7 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
     relations = cache.load("relations") if cache.has("relations") else []
     bridges = cache.load("bridges")
     cuts = bridge_intervals(bridges)
-    net = load_network(ways)
+    net = load_network(ways, cache.load_json("streets"))
     names = Names()
     info: dict = {}
 
@@ -1009,7 +1009,7 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
         "bounds": [tb.min_e, tb.min_n, tb.max_e, tb.max_n],
         "names": names.list,
         "streets": streets.encode([("k", "k"), ("n", "n"), ("lf", "lf"), ("lb", "lb"), ("w", "w"), ("sp", "sp"),
-                                   ("br", "br"), ("f", "f"), ("sl", "sl"), ("sr", "sr"), ("ml", "ml")],
+                                   ("br", "br"), ("f", "f"), ("sl", "sl"), ("sr", "sr"), ("ml", "ml"), ("pk", "pk")],
                                   STREET_CLASSES),
         "tram": tram.encode([("br", "br"), ("f", "f")]),
         "rail": {**rail.encode([("br", "br"), ("f", "f")]), "stations": stations},

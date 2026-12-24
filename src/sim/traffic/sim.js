@@ -2218,10 +2218,9 @@ export class TrafficSim {
     return d >= Math.max(6.4, c.v * 1.4) ? d : 0;
   }
 
-  /** Is a lane change into `lane` safe now? */
-  _laneFree(c, lane) {
+  /** Is a lane change into `lane` safe now? `back`: from how far behind the nose somebody there counts, metres. */
+  _laneFree(c, lane, back = c.L + Math.max(5, c.v * 1.2)) {
     const cur = c.cur;
-    const back = c.L + Math.max(5, c.v * 1.2);
     const from = cur.s - back;
     if (!this.occ.leader(cur.de, lane, from, c.id, _info)) return true;
     const rear = _info.gap + from;
@@ -2273,15 +2272,18 @@ export class TrafficSim {
     c.obst = true;
     const room = h > 0 ? PASS_ROOM : 0;
     // (a sweeper keeps to its lane, but not behind somebody parked for good)
-    if ((c.keepLane && !this._parked(id)) || c.haltDe >= 0 || cur.shift !== 0 || c.laneT > 0 || lead.gap < PASS_MIN) return room;
+    // who had come over into this lane when the one ahead stopped there stands half across, and with it both lanes:
+    // back to where it came from
+    const caught = cur.shift !== 0 && h > 0 && c.v < 0.3;
+    if ((c.keepLane && !this._parked(id)) || c.haltDe >= 0 || (cur.shift !== 0 && !caught) || c.laneT > 0 || lead.gap < PASS_MIN) return room;
     for (let k = 0; k < 2; k++) {
       const tl = k === 0 ? cur.lane - 1 : cur.lane + 1;
-      if (tl < 0 || tl >= n) continue;
+      if (tl < 0 || tl >= n || (caught && tl !== cur.fromLane)) continue;
       // the lane the way on needs must be reached again beyond it
       if (cur.next >= 0 && !((g.lanesToward(cur.de, cur.next) >> tl) & 1) && g.stopS(cur.de) - occ.s[id] < PASS_BACK + c.L) continue;
       // no use where that lane stands too
       if (occ.leader(cur.de, tl, cur.s, c.id, _info) && _info.gap < lead.gap + 7 && (_info.speed < 1.2 || occ.halt[_info.id])) continue;
-      if (!this._laneClear(c, tl, h === 2)) continue;
+      if (caught ? !this._laneFree(c, tl, c.L + 0.4) : !this._laneClear(c, tl, h === 2)) continue;
       cur.changeLane(tl, Math.max(6.4, Math.min(lead.gap / PASS_CLEAR, 7 + c.v * 2.2)));
       c.passId = id;
       c.laneT = 1.2;

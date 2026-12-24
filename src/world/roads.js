@@ -11,7 +11,7 @@
  */
 import { meshFromData } from './meshdata.js';
 import { DecalLevel, setupDecalMesh } from '../core/decal.js';
-import { createStreetMaterial } from './roads/streetShader.js';
+import { createStreetMaterial, gutterSeason } from './roads/streetShader.js';
 import { cityGround } from './roads/cityGround.js';
 
 export default {
@@ -54,7 +54,8 @@ export default {
     this._meshes = new Set();
     this._timer = 0;
     this._stats = { tiles: 0, triangles: 0 };
-    this.material = createStreetMaterial({ uniforms: ctx.env.uniforms, fade: this._fade });
+    this._season = { value: gutterSeason(ctx.env.dayOfYear) };
+    this.material = createStreetMaterial({ uniforms: ctx.env.uniforms, fade: this._fade, season: this._season });
 
     await ctx.workers.broadcast('roads.setup', {
       tileSize: ctx.city.tileSize,
@@ -104,6 +105,7 @@ export default {
     this._timer -= dt;
     if (this._timer > 0) return;
     this._timer = 0.25;
+    gutterSeason(ctx.env.dayOfYear, this._season.value);
     const cam = ctx.camera.position;
     const reach = this._fade.value + ctx.city.tileSize * 0.75;
     for (const m of this._meshes) {

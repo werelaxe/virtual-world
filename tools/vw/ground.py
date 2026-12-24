@@ -24,7 +24,8 @@ from shapely.ops import unary_union
 from .config import TILE_SIZE, City
 from .geom import (GRID, MIN_AREA, clean, encode_polygon, line_substring, polygonal, polygons, split_by_tiles,
                    thinner_than)
-from .roads import SURFACES, Seg, load_network, resolve_surface
+from .paving import MARGIN, neighbours, strip_fill
+from .roads import RANK, SURFACES, Seg, load_network, resolve_surface
 from .store import Cache
 from .tiles import TileLayer
 
@@ -226,9 +227,76 @@ def gap_fill(closed, net: list[Seg]) -> list:
     return out
 
 
+def end_carpets(net_road: list[tuple[Seg, object, list]], surf: list[str], polys) -> int:
+    """The paving of a yard entrance ends at the kerb line of the street it opens into (in place, in `polys`).
+
+    A way is mapped to the axis of the street it joins and is buffered with a round end: the cobbles of a driveway lay
+    like a round carpet in the middle of the main street's asphalt. A piece of a special surface (anything but asphalt)
+    gives way to the carriageways of another surface that are more important, or that run through the junction where it
+    ends; and where it goes on as a way of another surface the seam is a straight line. Returns how many were cut."""
+    special = [k for k, s in enumerate(surf) if s != "asphalt"]
+    if not special:
+        return 0
+    at_node: dict = defaultdict(list)
+    for k, (seg, _, _) in enumerate(net_road):
+        last = len(seg.nd) - 1
+        for q, nd in enumerate(seg.nd):
+            at_node[nd].append((k, q in (0, last)))
+    tree = shapely.STRtree(polys)
+    before = polys.copy()
+    n = 0
+    for k in special:
+        seg, _, pts = net_road[k]
+        g = before[k]
+        if g.is_empty:
+            continue
+        over = [o for o in tree.query(g, predicate="intersects") if surf[o] != surf[k] and net_road[o][0].rank > seg.rank]
+        hw = seg.hw
+        for nd, p, q in ((seg.nd[0], pts[0], pts[1]), (seg.nd[-1], pts[-1], pts[-2])):
+            meet = [(o, end) for o, end in at_node[nd] if net_road[o][0] is not seg]
+            if not meet or any(surf[o] == surf[k] and end for o, end in meet):
+                continue
+            through = [o for o, end in meet if surf[o] != surf[k] and net_road[o][0].rank >= seg.rank]
+            if len({net_road[o][0].id for o in through}) >= 2 or any(not end for o, end in meet if o in through):
+                over.extend(through)
+            dx, dy = p[0] - q[0], p[1] - q[1]
+            ln = math.hypot(dx, dy)
+            if ln < 1e-6:
+                continue
+            ux, uy = dx / ln, dy / ln
+            a, b = hw + 0.2, hw + 0.2
+            g = shapely.difference(g, Polygon([(p[0] - uy * a, p[1] + ux * a), (p[0] + uy * a, p[1] - ux * a),
+                                               (p[0] + uy * a + ux * b, p[1] - ux * a + uy * b),
+                                               (p[0] - uy * a + ux * b, p[1] + ux * a + uy * b)]))
+        if over:
+            g = shapely.difference(g, shapely.union_all(before[sorted(set(over))]))
+        if g.area < before[k].area - 0.01:
+            n += 1
+        polys[k] = polygonal(g)
+    return n
+
+
+def driveway_corners(closed, total, yards, streets):
+    """The roadway without the rounded corners that closing its gaps gave to the mouths of yard entrances: the kerb of
+    the street runs straight up to the driveway there. `yards`, `streets`: polygons of the ways of either sort."""
+    if not len(yards) or not len(streets):
+        return closed, 0
+    bits = [p for p in polygons(shapely.difference(closed, total)) if 0.01 < p.area < 2.6]
+    if not bits:
+        return closed, 0
+    arr = np.array(bits, dtype=object)
+    hit = [np.zeros(len(arr), dtype=bool) for _ in range(2)]
+    for h, side in zip(hit, (yards, streets)):
+        h[np.unique(shapely.STRtree(side).query(arr, predicate="dwithin", distance=0.02)[0])] = True
+    cut = arr[hit[0] & hit[1]]
+    if not len(cut):
+        return closed, 0
+    return shapely.difference(closed, shapely.union_all(shapely.buffer(cut, 0.005, join_style="mitre"))).buffer(0), len(cut)
+
+
 def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, log=print):
     """City-wide roadway polygons per surface (may overlap: tiles resolve that) and the culvert patches."""
-    lines, widths, surf, minor = [], [], [], []
+    lines, widths, surf, minor, own = [], [], [], [], []
     wet_patches = []
     for seg in net:
         if seg.tunnel or seg.tags.get("highway") in ("construction", "proposed"):
@@ -240,6 +308,7 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
                 lines.append(ln)
                 widths.append(hw)
                 surf.append(seg.r["s"])
+                own.append((seg, ln, pts))
                 minor.append(seg.r["k"] in ("living_street", "service", "track") and not seg.passage)
             lines_w = ln
             # a way that runs over water without a bridge tag: an unmapped culvert, the way wins
@@ -248,6 +317,7 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
                 if wet.length > 1.0:
                     wet_patches.append(shapely.buffer(wet, hw + (0.5 if seg.fam == "road" else 0.3), cap_style="round", quad_segs=3))
     polys = shapely.buffer(np.array(lines, dtype=object), np.array(widths), quad_segs=4, cap_style="round", join_style="round")
+    n_carpet = end_carpets(own, surf, polys)
     # A pedestrian square stays one surface: access lanes mapped across it (living streets, service ways) do not
     # cut kerbed asphalt strips through it. The ways themselves stay in `ways` for navigation.
     squares = [a["g"] for a in areas
@@ -283,6 +353,9 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
     # kept as they are; a tile cuts them out of the asphalt (see ROAD_SURFACE_ORDER and bake_tile).
     total = shapely.union_all(np.array([p for v in by_s.values() for p in v], dtype=object))
     closed = shapely.buffer(shapely.buffer(total, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+    yard = np.array([seg.rank <= RANK["service"] for seg, _, _ in own], dtype=bool)
+    solid = np.array([not p.is_empty for p in polys], dtype=bool)
+    closed, n_corner = driveway_corners(closed, total, polys[yard & solid], polys[~yard & solid])
     gaps = gap_fill(closed, net)
     if gaps:
         closed = shapely.union_all([closed, *(g.buffer(0.02) for g in gaps)])
@@ -301,11 +374,54 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
         if not g.is_empty:
             out[s] = g
     culverts = unary_union(wet_patches) if wet_patches else Polygon()
+    log(f"  driveways: {n_carpet} pieces of cobbles and slabs end at the kerb line, {n_corner} rounded corners taken off "
+        "the mouths")
     log(f"  roadway: {len(lines)} way stretches ({n_square} access lanes cut out of pedestrian squares) "
         f"+ {n_area} mapped carriageway areas + {len(fill)} stretches between narrowed twin carriageways "
         f"+ {len(gaps)} islands opened by narrower widths ({sum(g.area for g in gaps):.0f} m2), "
         f"{out['asphalt'].area / 1e6 if 'asphalt' in out else 0:.2f} km2, {len(wet_patches)} culvert patches")
     return out, culverts
+
+
+#: largest island in the roadway that is paved as one, m²
+ISLAND_MAX = 2500.0
+ISLAND_MIN = 2.0
+
+
+def street_islands(roadway: dict, net: list[Seg], feats: list, walls: list) -> list:
+    """The traffic islands: ground closed in by the carriageways of streets that no mapped surface describes. They are
+    paved with slabs (kind `pedestrian`), so that a refuge is told from the asphalt round it (Vosstaniya square).
+
+    A block of houses is no island (walls stand on it), nor is the middle of a yard (closed in by driveways)."""
+    road = shapely.union_all(np.array(list(roadway.values()), dtype=object))
+    holes = [Polygon(r) for p in polygons(road) for r in p.interiors]
+    holes = [h for h in holes if ISLAND_MIN < h.area < ISLAND_MAX]
+    lines = [(LineString(s.pts), s.hw) for s in net if s.fam == "road" and not s.tunnel and not s.passage
+             and s.rank > RANK["service"] and s.length > 0.1]
+    if not holes or not lines:
+        return []
+    main = shapely.buffer(np.array([g for g, _ in lines], dtype=object), np.array([w for _, w in lines]) + 2.5, quad_segs=2)
+    mt = shapely.STRtree(main)
+    ft = shapely.STRtree([g for _, _, g in feats]) if feats else None
+    wt = shapely.STRtree(walls) if walls else None
+    out = []
+    for h in holes:
+        near = [main[k] for k in mt.query(h, predicate="intersects")]
+        if not near:
+            continue
+        edge = h.exterior
+        if edge.intersection(shapely.union_all(np.array(near, dtype=object))).length < 0.8 * edge.length:
+            continue
+        if wt is not None and sum(h.intersection(walls[k]).area for k in wt.query(h, predicate="intersects")) > 0.2 * h.area:
+            continue
+        got = [feats[k][2] for k in ft.query(h, predicate="intersects")] if ft is not None else []
+        rest = shapely.difference(h, shapely.union_all(np.array(got, dtype=object))) if got else h
+        if rest.area < 0.5 * h.area:
+            continue
+        rest = polygonal(shapely.buffer(rest, 0.0))
+        if not rest.is_empty:
+            out.append(("pedestrian", "paving_stones", rest))
+    return out
 
 
 def collect_areas(net: list[Seg], cuts: dict, areas: list[dict], piers: list[dict], window) -> list[tuple[str, str | None, object]]:
@@ -421,6 +537,17 @@ def bake_tile(task: dict) -> tuple[tuple[int, int], dict]:
     groups: dict[tuple[str, str | None], list] = defaultdict(list)
     for kind, s, wkb in task["areas"]:
         groups[(kind, s)].append(shapely.from_wkb(wkb))
+    if "walls" in task:
+        # the pavement runs from the kerb to the wall: see `paving`
+        wide = tbox.buffer(MARGIN, join_style="mitre")
+        near = [(rec, shapely.from_wkb(w)) for rec, w in task["edge"]]
+        feats = [(k, s, g) for (k, s), gs in groups.items() for g in gs] + [(*rec[1:], g) for rec, g in near if rec[0] == "a"]
+        roads = [shapely.from_wkb(w) for _, w in task["roads"]] + [g for rec, g in near if rec[0] == "r"]
+        wet = [shapely.from_wkb(w) for _, _, w in task["water"]] + [g for rec, g in near if rec[0] == "w"]
+        for kind, s, g in strip_fill(wide, feats, roads, wet, [shapely.from_wkb(w) for w in task["walls"]]):
+            g = polygonal(shapely.intersection(g, tbox))
+            if not g.is_empty:
+                groups[(kind, s)].append(g)
     covered = hard
     areas_out = []
     order = {k: n for n, k in enumerate(AREA_ORDER)}
@@ -470,7 +597,7 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     bridges = cache.load("bridges")
     rng = city.tile_range
     window = box(*city.window.as_tuple())
-    net = load_network(ways)
+    net = load_network(ways, cache.load_json("streets"))
     cuts = bridge_intervals(bridges)
     water_union = unary_union([w["g"] for w in water]) if water else Polygon()
     shapely.prepare(water_union)
@@ -489,22 +616,47 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     log(f"  roadway + water ready ({time.time() - t0:.1f}s)")
 
     feats = collect_areas(net, cuts, areas, piers, window)
-    log(f"  {len(feats)} area overlay sources ({time.time() - t0:.1f}s)")
+    walls = [b["g"] for b in cache.load("buildings") if b["tags"].get("building") not in ("roof", "carport", "canopy")
+             and (b["tags"].get("layer") or "0")[:1] != "-"]
+    islands = street_islands(roadway, net, feats, walls)
+    feats.extend(islands)
+    log(f"  {len(feats)} area overlay sources, {len(islands)} of them traffic islands "
+        f"({sum(g.area for _, _, g in islands):.0f} m2) ({time.time() - t0:.1f}s)")
 
     # ---- split everything by tile
     tasks: dict[tuple[int, int], dict] = {ij: {"ij": ij, "water": [], "roads": [], "areas": [], "bridges": []}
                                           for ij in city.tiles()}
+    pieces: dict[tuple[int, int], list] = {ij: [] for ij in tasks}
     for w in water_final:
         for ij, g in split_by_tiles(w["g"], TILE_SIZE, rng).items():
             tasks[ij]["water"].append((w["k"], w.get("n"), shapely.to_wkb(g)))
+            pieces[ij].append((("w",), g))
     for s in ROAD_SURFACE_ORDER:
         if s in roadway:
             for ij, g in split_by_tiles(roadway[s], TILE_SIZE, rng).items():
                 tasks[ij]["roads"].append((s, shapely.to_wkb(g)))
+                pieces[ij].append((("r",), g))
     log(f"  split water and roadway ({time.time() - t0:.1f}s)")
     for kind, s, geom in feats:
         for ij, g in split_by_tiles(geom, TILE_SIZE, rng).items():
             tasks[ij]["areas"].append((kind, s, shapely.to_wkb(g)))
+            pieces[ij].append((("a", kind, s), g))
+    # what the pavements of a tile need to know of the ground round it, and the walls they run up to
+    for ij, items in neighbours(pieces, TILE_SIZE, MARGIN).items():
+        tasks[ij]["edge"] = [(rec, shapely.to_wkb(g)) for rec, g in items]
+    del pieces
+    for ij in tasks:
+        tasks[ij]["walls"] = []
+    if walls:
+        tree = shapely.STRtree(walls)
+        keys = list(tasks)
+        boxes = shapely.box(*np.array([(i * TILE_SIZE - MARGIN, j * TILE_SIZE - MARGIN, (i + 1) * TILE_SIZE + MARGIN,
+                                        (j + 1) * TILE_SIZE + MARGIN) for i, j in keys]).T)
+        hits: dict = defaultdict(list)
+        for q, t in zip(*tree.query(boxes, predicate="intersects")):
+            hits[q].append(t)
+        for q, ts in hits.items():
+            tasks[keys[q]]["walls"] = list(shapely.to_wkb(np.array([walls[t] for t in sorted(ts)], dtype=object)))
     for b in bridges:
         params = {"id": b["id"], "k": b["k"], "ax": b["ax"], "L": b["L"], "rise": b["rise"], "ramp": b["ramp"],
                   "th": b["th"], "wt": b["wt"]}

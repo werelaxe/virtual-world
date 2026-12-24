@@ -23,7 +23,7 @@
  * canals (docs/style/street.md 9.5), the city's plaza pattern (9.6).
  */
 import { MeshBuf } from './meshbuf.js';
-import { triangulate, centroid, pointInRings } from './poly.js';
+import { triangulate, polygonArea, centroid, pointInRings } from './poly.js';
 import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
 import { clipTrianglesByLevels } from './clip.js';
 import { gravelAreas } from './gravel.js';
@@ -41,7 +41,8 @@ import {
 } from '../palette.js';
 import { MAT, roadMat, areaMat, matColor, areaMatColor, dominantAngle, angleByte, isDrivable, wayTier } from '../roads/surfaces.js';
 import { difference, intersection, bufferLines, bufferPolygons } from '../roads/clipping.js';
-import { tileCrossings, crossingRamps, rampHeight, rampPolygons, rampBoxes, segmentSteps } from '../roads/ramps.js';
+import { offsetPolyline } from './offset.js';
+import { tileCrossings, tileRamps, densifyNearRamps, rampHeight, rampPolygons, rampBoxes } from '../roads/ramps.js';
 
 /** Depth of the river bed below the water surface, metres: embankment walls go down to it. */
 export const WATER_BED_DEPTH = 1.4;
@@ -135,19 +136,54 @@ function lawnOfCrack(p, lawns) {
   return null;
 }
 
+/** How far the triangles of a piece may cover more or less than the piece itself, square centimetres. */
+const COVER_TOL = 1500;
+
+/** Do the triangles cover the polygon and nothing else? */
+function covers(rings, { verts, tris }) {
+  let a = 0;
+  for (let k = 0; k < tris.length; k += 3) {
+    const p = tris[k] * 2;
+    const q = tris[k + 1] * 2;
+    const r = tris[k + 2] * 2;
+    a += Math.abs((verts[q] - verts[p]) * (verts[r + 1] - verts[p + 1]) - (verts[r] - verts[p]) * (verts[q + 1] - verts[p + 1])) / 2;
+  }
+  return Math.abs(a - Math.abs(polygonArea(rings))) <= COVER_TOL;
+}
+
+/**
+ * The triangles of a piece of the ground. On whole centimetres what is left of the land beside an area is often joined
+ * by strips of no width whose two sides cross each other; triangulated as it is, such a piece covered its neighbours
+ * (asphalt over the slabs along the kerb). It is opened then: strips under 4 cm go, the rest stays as it was.
+ * @param {ArrayLike<number>[]} rings centimetres
+ * @returns {Array<{verts: number[], tris: number[]}>}
+ */
+export function groundTriangles(rings) {
+  const whole = triangulate(rings);
+  if (covers(rings, whole)) return [whole];
+  const out = [];
+  for (const p of bufferPolygons(bufferPolygons([rings], -2), 2)) {
+    const t = triangulate(p);
+    if (covers(p, t)) out.push(t);
+    else for (const q of bufferPolygons(bufferPolygons([p], -5), 5)) out.push(triangulate(q));
+  }
+  return out;
+}
+
 /**
  * A flat polygon (rings in centimetres) at height `y`, facing up; with `hOf(x, y)` (plan metres) the height of
  * every vertex comes from that function instead (the gentle slopes of dropped kerbs).
  */
 function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0, hOf = null) {
-  const { verts, tris } = triangulate(rings);
-  const n = verts.length >> 1;
-  const v0 = mb.vertices(n);
-  for (let k = 0; k < n; k++) {
-    const h = hOf ? hOf(verts[2 * k] / 100, verts[2 * k + 1] / 100) : y;
-    put(mb, v0 + k, verts[2 * k] / 100, h, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub, mat, ang);
+  for (const { verts, tris } of groundTriangles(rings)) {
+    const n = verts.length >> 1;
+    const v0 = mb.vertices(n);
+    for (let k = 0; k < n; k++) {
+      const h = hOf ? hOf(verts[2 * k] / 100, verts[2 * k + 1] / 100) : y;
+      put(mb, v0 + k, verts[2 * k] / 100, h, -verts[2 * k + 1] / 100, 0, 1, 0, color, kind, sub, mat, ang);
+    }
+    for (let k = 0; k < tris.length; k += 3) mb.tri(v0 + tris[k], v0 + tris[k + 1], v0 + tris[k + 2]);
   }
-  for (let k = 0; k < tris.length; k += 3) mb.tri(v0 + tris[k], v0 + tris[k + 1], v0 + tris[k + 2]);
 }
 
 /**
@@ -275,6 +311,9 @@ function outsideOfEdges(rings, S, grid, polyKind, emit) {
 
 const EMPTY_RAMPS = new Float32Array(0);
 const PAVED_SURFACES = new Set([undefined, null, '', 'asphalt', 'paving_stones', 'concrete']);
+/** How far the slope of a yard lane's edge runs out over the asphalt at the full kerb height, metres. */
+const APRON_RUN = 0.32;
+
 const YARD_CLASSES = new Set(['service', 'living_street', 'track']);
 
 /** Lines of `special.parade` that reach the tile, in tile centimetres, with their reach. */
@@ -628,9 +667,11 @@ export function buildTerrain(tile, opts) {
 
   /* ---- dropped kerbs at the crossings (near only): the land behind them slopes down to the roadway */
   let ramps = EMPTY_RAMPS;
-  if (near && (tile.props || []).some((p) => p && p.k === 'crossing')) {
+  let kerbs = [];
+  if (near) {
+    kerbs = kerbLines(tile, { tileSize: T, special, i: opts.i, j: opts.j });
     const crossings = tileCrossings(tile, { tileSize: T, i: opts.i, j: opts.j, special });
-    ramps = crossingRamps(crossings, kerbLines(tile, { tileSize: T, special, i: opts.i, j: opts.j }), T);
+    ramps = tileRamps(tile, crossings, kerbs, T).ramps;
   }
   const rampBox = rampBoxes(ramps);
   const nearRamp = (minX, minY, maxX, maxY) => {
@@ -655,12 +696,19 @@ export function buildTerrain(tile, opts) {
         if (ring[k + 1] < minY) minY = ring[k + 1];
         if (ring[k + 1] > maxY) maxY = ring[k + 1];
       }
-      const inside = nearRamp(minX / 100, minY / 100, maxX / 100, maxY / 100) ? intersection([q.p], cut) : [];
+      // (only the ramps this piece lies at: three polygons to a ramp)
+      const own = [];
+      for (let k = 0; k < rampBox.length; k += 4) {
+        if (maxX < rampBox[k] * 100 || minX > rampBox[k + 2] * 100 || maxY < rampBox[k + 1] * 100 || minY > rampBox[k + 3] * 100) continue;
+        const c = (k / 4) * 3;
+        own.push(cut[c], cut[c + 1], cut[c + 2]);
+      }
+      const inside = own.length ? intersection([q.p], own) : [];
       if (!inside.length) {
         kept.push(q);
         continue;
       }
-      for (const p of difference([q.p], cut)) kept.push({ ...q, p });
+      for (const p of difference([q.p], own)) kept.push({ ...q, p });
       for (const p of inside) kept.push({ ...q, p, ramp: true });
     }
     pieces.length = 0;
@@ -690,19 +738,18 @@ export function buildTerrain(tile, opts) {
         const mx = (ax + bx) * 50;
         const my = (ay + by) * 50;
         const ang = angleByte(Math.atan2(by - ay, bx - ax));
-        if (isYardKerb(streets, mx, my) || (plazas.length && inPlaza(mx, my))) {
-          // No kerb stone along yard lanes: the asphalt runs up in a slope.
-          wallQuad(land, ax, ay, bx, by, 0, curb, 0, curb, cApron, GROUND_KIND.APRON, MAT.PAVEMENT, ang, 0.32);
-        } else if (ramps.length && nearRamp(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by))) {
+        // (no kerb stone along yard lanes: see the aprons below)
+        if (isYardKerb(streets, mx, my) || (plazas.length && inPlaza(mx, my))) return;
+        if (ramps.length && nearRamp(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by))) {
           // the face comes down with the dropped kerb: short quads that follow the height of the land
           const len = Math.hypot(bx - ax, by - ay);
-          const ts = segmentSteps(ax, ay, bx, by, rampBox);
+          const at = densifyNearRamps([ax, ay, bx, by], rampBox, 0.25, rampAt);
           let px = ax;
           let py = ay;
           let ph = rampAt(ax, ay);
-          for (let s = 1; s < ts.length; s++) {
-            const qx = ax + (bx - ax) * ts[s];
-            const qy = ay + (by - ay) * ts[s];
+          for (let s = 2; s < at.length; s += 2) {
+            const qx = at[s];
+            const qy = at[s + 1];
             const qh = rampAt(qx, qy);
             wallQuad(land, px, py, qx, qy, 0, ph, 0, qh, cKerb, GROUND_KIND.KERB, MAT.KERB, ang);
             px = qx;
@@ -717,6 +764,61 @@ export function buildTerrain(tile, opts) {
       }
     });
   }
+  // Along yard lanes the asphalt runs up to the pavement in a slope, without a kerb stone. One strip per line with
+  // mitred corners: quads leaning out one by one left wedges at every corner. It gets flatter with the dropped kerb of
+  // a yard entrance and is closed at its ends.
+  for (const line of kerbs) {
+    if (!line.yard) continue;
+    const pts = densifyNearRamps(line.pts, rampBox, 0.25, rampAt);
+    const n = pts.length >> 1;
+    if (n < 2) continue;
+    const dirs = offsetPolyline(pts, -1, line.closed); // one metre to the right: over the roadway
+    const hs = new Float64Array(n);
+    for (let k = 0; k < n; k++) hs[k] = ramps.length ? rampAt(pts[2 * k], pts[2 * k + 1]) : curb;
+    const footOf = (k) => {
+      const out = APRON_RUN * Math.max(0.15, hs[k] / curb);
+      return [pts[2 * k] + (dirs[2 * k] - pts[2 * k]) * out, pts[2 * k + 1] + (dirs[2 * k + 1] - pts[2 * k + 1]) * out];
+    };
+    const m = line.closed ? n : n - 1;
+    for (let k = 0; k < m; k++) {
+      const q = (k + 1) % n;
+      const ax = pts[2 * k];
+      const ay = pts[2 * k + 1];
+      const bx = pts[2 * q];
+      const by = pts[2 * q + 1];
+      const l = Math.hypot(bx - ax, by - ay);
+      if (l < 0.005) continue;
+      const [fax, fay] = footOf(k);
+      const [fbx, fby] = footOf(q);
+      const ang = angleByte(Math.atan2(by - ay, bx - ax));
+      const rise = (hs[k] + hs[q]) / 2;
+      const run = APRON_RUN * Math.max(0.15, rise / curb);
+      const s = Math.hypot(rise, run);
+      const nx = ((by - ay) / l) * (rise / s);
+      const nz = ((bx - ax) / l) * (rise / s);
+      const ny = run / s;
+      const v = land.vertices(4);
+      put(land, v, fax, 0, -fay, nx, ny, nz, cApron, GROUND_KIND.APRON, 0, MAT.PAVEMENT, ang);
+      put(land, v + 1, fbx, 0, -fby, nx, ny, nz, cApron, GROUND_KIND.APRON, 0, MAT.PAVEMENT, ang);
+      put(land, v + 2, bx, hs[q], -by, nx, ny, nz, cApron, GROUND_KIND.APRON, 0, MAT.PAVEMENT, ang);
+      put(land, v + 3, ax, hs[k], -ay, nx, ny, nz, cApron, GROUND_KIND.APRON, 0, MAT.PAVEMENT, ang);
+      land.quad(v, v + 1, v + 2, v + 3);
+    }
+    if (line.closed) continue;
+    for (const [k, q] of [[0, 1], [n - 1, n - 2]]) {
+      if (hs[k] < 0.05) continue;
+      // the end of the strip: a small upright triangle that looks away from it
+      const ex = pts[2 * k] - pts[2 * q];
+      const ey = pts[2 * k + 1] - pts[2 * q + 1];
+      const l = Math.hypot(ex, ey) || 1;
+      const [fx, fy] = footOf(k);
+      const v = land.vertices(3);
+      const c = [[pts[2 * k], 0, pts[2 * k + 1]], [fx, 0, fy], [pts[2 * k], hs[k], pts[2 * k + 1]]];
+      for (let z = 0; z < 3; z++) put(land, v + z, c[z][0], c[z][1], -c[z][2], ex / l, 0, -ey / l, cApron, GROUND_KIND.APRON, 0, MAT.PAVEMENT, 0);
+      if (k === 0) land.tri(v, v + 1, v + 2);
+      else land.tri(v, v + 2, v + 1);
+    }
+  }
   // The asphalt drives of yards and lanes (street.md 9.9: tier D, patched wall to wall) are told apart from the
   // street roadway they join: everything near a yard lane and away from every street.
   let lanes = null;
@@ -727,7 +829,8 @@ export function buildTerrain(tile, opts) {
     const sd = [];
     for (const s of streets) {
       if (s.yard) (yl.push(s.pl), yd.push(s.half + 60));
-      else (sl.push(s.pl), sd.push(s.half + 250));
+      // the drive across the pavement of a street is kept in order like the street: no bare earth there
+      else (sl.push(s.pl), sd.push(s.half + 450));
     }
     if (yl.length) {
       lanes = bufferLines(yl, yd);

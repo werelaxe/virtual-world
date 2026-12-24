@@ -6,7 +6,7 @@
  * fades out towards `uStreetFade` metres (the setting `roads.detailDistance`), goes dark and glossy with
  * `uWetness` and disappears under `uSnow`.
  */
-import { MeshStandardMaterial } from 'three';
+import { MeshStandardMaterial, Vector2 } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial } from '../../core/decal.js';
 import { DECAL, DASH } from './street.js';
@@ -21,6 +21,7 @@ varying vec3 vVwWorldPos;
 uniform float uWetness;
 uniform float uSnow;
 uniform float uStreetFade;
+uniform vec2 uStreetSeason; // x fallen leaves in the gutters 0..1, y sand 0..1
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 #include <vw_noise>
@@ -74,20 +75,46 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     float id = floor(q);
     float kVis = 1.0 - smoothstep(0.12, 0.45, qf);
     float h = mix(0.5, vwHash12(vec2(id, 7.0)), kVis);
-    sCol *= 0.92 + 0.16 * h;
+    // flamed granite, walked pale: lighter than the pavement behind it and the face below it
+    sCol *= 1.12 * (0.87 + 0.26 * h);
     sCol *= 1.0 + (sG - 0.5) * 0.3 * sFine + (vwNoise2(sP * 0.4) - 0.5) * 0.12;
-    sCol *= 1.0 - 0.6 * stJoint(q, 0.0035, qf);
+    sCol *= 1.0 - 0.7 * stJoint(q, 0.0048, qf);
     // the joint against the pavement, the worn arris over the roadway
-    sCol *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.04 + sF.y, 1.0 - sUv.y)) * (1.0 - smoothstep(0.3, 1.0, sF.y));
-    sCol *= 1.0 + 0.1 * (1.0 - smoothstep(0.0, 0.25, sUv.y));
+    sCol *= 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.07 + sF.y, 1.0 - sUv.y)) * (1.0 - smoothstep(0.3, 1.0, sF.y));
+    sCol *= 1.0 + 0.14 * (1.0 - smoothstep(0.0, 0.25, sUv.y));
     stRough = 0.78;
     sSnowHide = 0.0;
     sWetDark = 0.68;
   } else if (sT == ${DECAL.GUTTER}) {
+    // from the kerb outwards: the shade under the stone, a damp line of dirt, a ridge of sand, single leaves in autumn
+    // (street.md 9.1: a darker strip 0.3 m wide with grit and leaves)
     float d = 1.0 - sUv.y;
-    float dirt = d * d * d * (0.1 + 0.5 * vwNoise2(vec2(sUv.x * 0.35, sSeed)));
-    sCol = vec3(0.05, 0.045, 0.038);
-    sA = dirt * (0.6 + 0.4 * sG);
+    float m = sUv.y * 0.6;
+    float along = vwNoise2(vec2(sUv.x * 0.35, sSeed));
+    float edge = m + (vwNoise2(vec2(sUv.x * 1.7, m * 6.0 + sSeed)) - 0.5) * 0.14;
+    float dirt = (1.0 - smoothstep(0.12, 0.42, edge)) * (0.35 + 0.35 * along);
+    float shade = 0.5 * (1.0 - smoothstep(0.0, 0.09 + sF.y * 0.3, m));
+    sCol = vec3(0.045, 0.041, 0.035);
+    sA = max(dirt * (0.7 + 0.3 * sG), shade);
+    float sand = smoothstep(0.02, 0.07, edge) * (1.0 - smoothstep(0.12, 0.36, edge)) * smoothstep(0.62 - 0.5 * uStreetSeason.y, 0.8 - 0.4 * uStreetSeason.y, vwNoise2(vec2(sUv.x * 0.8, sSeed + 31.0)));
+    sCol = mix(sCol, ${glslColor('#8f8571')} * (0.8 + 0.4 * sG), sand);
+    sA = max(sA, 0.6 * sand);
+    if (uStreetSeason.x > 0.01) {
+      // leaves of some 6 cm, thick against the kerb
+      vec2 lq = vec2(sUv.x, m) / vec2(0.085, 0.075);
+      vec2 lf = fwidth(lq);
+      float lv = 1.0 - smoothstep(0.35, 1.0, max(lf.x, lf.y));
+      vec2 lh = vwHash22(floor(lq) + sSeed);
+      float lDens = uStreetSeason.x * (1.0 - smoothstep(0.05, 0.5, m)) * smoothstep(0.25, 0.6, along + 0.15);
+      vec2 lp = fract(lq) - 0.5 - (lh - 0.5) * 0.35;
+      float la = lh.x * 6.2832;
+      lp = vec2(lp.x * cos(la) + lp.y * sin(la), lp.y * cos(la) - lp.x * sin(la)) / (vec2(0.5, 0.3) * (0.65 + 0.35 * fract(lh.y * 7.3)));
+      float leaf = step(lh.y, lDens) * (1.0 - smoothstep(0.85, 1.0 + max(lf.x, lf.y), lp.x * lp.x + abs(lp.y) + 0.3 * (sG - 0.5)));
+      vec3 lc = (lh.x < 0.35 ? ${glslColor('#a27a2a')} : lh.x < 0.7 ? ${glslColor('#7a4f26')} : ${glslColor('#573c26')}) * (0.75 + 0.4 * sG);
+      float lA = mix(lDens * 0.4, leaf, lv);
+      sCol = mix(sCol, mix(${glslColor('#7d5828')}, lc, lv), lA);
+      sA = max(sA, 0.95 * lA);
+    }
     // rain runs along the kerb
     float water = uWetness * smoothstep(0.25, 0.75, d + (vwNoise2(vec2(sUv.x * 0.6, sSeed + 9.0)) - 0.5) * 0.7);
     sA = max(sA, water * 0.75);
@@ -155,9 +182,10 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     sWetDark = 0.95;
   } else if (sT == ${DECAL.COVER}) {
     float fw = max(sF.x, sF.y);
-    float vis = 1.0 - smoothstep(0.08, 0.3, fw);
+    // the ribs are 7 cm apart, a sixth of the lid: gone before they get as small as a pixel, or they sparkle
+    float vis = 1.0 - smoothstep(0.02, 0.075, fw);
     vec3 iron = sCol * (0.8 + 0.5 * sN);
-    vec3 worn = vec3(0.16, 0.155, 0.15);
+    vec3 worn = vec3(0.115, 0.11, 0.105);
     float pat = 0.5;
     if (sV == 0) {
       float r = length(sUv);
@@ -183,9 +211,10 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
       pat = 0.9;
       iron = vec3(0.3, 0.3, 0.29);
     }
-    sCol = mix(iron * 0.8, mix(iron, worn, 0.75), mix(0.5, pat, vis));
-    stRough = mix(0.75, 0.45, pat);
-    stSky = 0.2;
+    pat = mix(0.45, pat, vis);
+    sCol = mix(iron * 0.8, mix(iron, worn, 0.75), pat);
+    stRough = mix(0.75, mix(0.75, 0.5, pat), vis);
+    stSky = 0.2 * vis;
     sSnowHide = 0.8;
     sWetDark = 0.8;
   } else if (sT == ${DECAL.TACTILE}) {
@@ -206,7 +235,7 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     stSky = 0.3;
     sWetDark = 1.0;
   } else if (sT == ${DECAL.RUT}) {
-    // variant 0: a shallow trough, the middle polished pale by the tyres, broken up along its length;
+    // variant 0: a shallow trough darkened by the rubber of the tyres, broken up along its length;
     // variant 1: the dark band of oil drips down the middle of a lane, between the wheel tracks
     float y = sUv.y;
     float prof = 1.0 - y * y;
@@ -218,9 +247,13 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
       sCol = ${glslColor('#303133')} * (0.9 + 0.2 * sN);
       sA = prof * smoothstep(0.3, 0.7, along * 0.6 + drip * 0.4) * (0.18 + 0.2 * sWear);
     } else {
-      sCol = ${glslColor('#848484')} * (0.92 + 0.16 * sN);
-      sA = prof * k * 0.42;
+      sCol = ${glslColor('#46474a')} * (0.92 + 0.16 * sN);
+      sA = prof * (0.3 + 0.7 * k) * 0.4;
     }
+    // (towards a junction the tracks die away)
+    float there = smoothstep(0.0, 0.34, sWear);
+    prof *= there;
+    sA *= there;
     stRough = sV == 1 ? 0.6 : 0.78;
     // after rain the water stays in the troughs longest
     // (in stretches: the water gathers in the low spots; a thin dark film that mirrors the sky like the wet road)
@@ -231,6 +264,17 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     stSky = wet;
     sWetDark = 1.0;
     sSnowHide = 0.6;
+  } else if (sT == ${DECAL.PATCH}) {
+    // a repair: newer asphalt a shade darker than the road (one in three old and pale), its sawn edge run over with tar
+    vec2 pr = vec2(sWear * 5.1, float(sV) * 0.05) - abs(sUv);
+    float pd = min(pr.x, pr.y);
+    float pf = max(sF.x, sF.y);
+    sCol = (sSeed < 85.0 ? ${glslColor('#737371')} : ${glslColor('#58595b')}) * (0.92 + 0.16 * sN) * (1.0 + (sG - 0.5) * 0.24 * sFine);
+    float seam = (1.0 - smoothstep(0.02, 0.035 + pf, pd)) * (1.0 - smoothstep(0.04, 0.2, pf));
+    sCol = mix(sCol, ${glslColor('#38393b')}, 0.7 * seam);
+    sA = 0.85 * smoothstep(0.0, pf, pd);
+    sSnowHide = 0.8;
+    sWetDark = 0.6;
   } else if (sT == ${DECAL.BALLAST}) {
     float ax = abs(sUv.y);
     float sp = sFine > 0.0 ? vwNoise2(sP * 19.0) : 0.5;
@@ -288,9 +332,21 @@ const SKY = /* glsl */ `
 `;
 
 /**
+ * What lies in the gutters on a day of the year: the leaves come down from mid September and are swept away by the end of
+ * November; the sand strewn in winter shows when the snow goes and is washed off by June, a little stays all year.
+ * @param {number} day 1..365 @param {Vector2} [out]
+ * @returns {Vector2} x leaves 0..1, y sand 0..1
+ */
+export function gutterSeason(day, out = new Vector2()) {
+  const up = (a, b) => Math.min(1, Math.max(0, (day - a) / (b - a)));
+  return out.set(up(255, 280) * (1 - 0.9 * up(305, 330)) * (1 - up(334, 345)), 0.45 + 0.55 * up(60, 85) * (1 - up(118, 150)));
+}
+
+/**
  * The material of the street decal meshes: one for all tiles.
- * @param {{uniforms: Object, fade: {value: number}}} opts `uniforms`: `ctx.env.uniforms`; `fade`: uniform object
- *   with the distance in metres at which the layer has faded out
+ * @param {{uniforms: Object, fade: {value: number}, season?: {value: Vector2}}} opts `uniforms`: `ctx.env.uniforms`;
+ *   `fade`: uniform object with the distance in metres at which the layer has faded out; `season`: what lies in the
+ *   gutters (`gutterSeason`)
  * @returns {MeshStandardMaterial}
  */
 export function createStreetMaterial(opts) {
@@ -300,7 +356,7 @@ export function createStreetMaterial(opts) {
   extendMaterial(m, worldPosExt);
   extendMaterial(m, {
     id: 'vw-street',
-    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uStreetFade: opts.fade },
+    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uStreetFade: opts.fade, uStreetSeason: opts.season || { value: new Vector2(0, 0.5) } },
     vertexHeader: /* glsl */ `
       attribute vec4 aGround;
       varying vec4 vGnd;

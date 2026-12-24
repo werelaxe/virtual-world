@@ -194,7 +194,7 @@ def run(city: City, cache: Cache, log=print) -> None:
     def tile_xy(e, n):
         return point_in_tile(e, n, T)
 
-    net = load_network(ways)
+    net = load_network(ways, cache.load_json("streets"))
     cuts = bridge_intervals(bridges)
 
     # ------------------------------------------------------------------ ways and rails
@@ -238,6 +238,8 @@ def run(city: City, cache: Cache, log=print) -> None:
                     if r["ow"]:
                         w["ow"] = r["ow"]
                     w["w"] = r["w"]
+                    if r.get("pk"):
+                        w["pk"] = r["pk"]
                     w["s"] = r["s"]
                     if bid is not None:
                         w["br"] = bid

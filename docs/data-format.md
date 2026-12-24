@@ -132,6 +132,8 @@ across the line is of another class (`land` against `roads`, `roads` against `wa
   with gaps narrower than 4 m closed (dual carriageways mapped as two lines leave no fake median). Not part of the
   roadway: stretches on bridges (the deck carries them), underground tunnels, ways under construction, and access
   lanes (`living_street`, `service`, `track`) where they cross a mapped pedestrian square, which stays one surface.
+  A yard entrance, or a side street of another surface, ends at the kerb line of the more important street it joins: its
+  paving never lies on that carriageway, and its mouth has straight sides (the rounding that closes gaps is taken out).
   The roadway is NOT cut by buildings: it runs through building passages, under canopies (`k: "roof"`) and may
   brush a wall by a metre or so, so walls must reach down to `y = 0`, not only to `curbHeight`.
 - **`water`** kinds `k`: `river | canal | pond | lake | sea | water` (`water` = unclassified). `n` is optional. Objects
@@ -141,6 +143,9 @@ across the line is of another class (`land` against `roads`, `roads` against `wa
   mutually disjoint): `steps`, `footway`, `platform`, `pier`, `flowerbed`, `playground`, `pitch`, `sand`, `scrub`,
   `grass`, `parking`, `pedestrian`, `forest`, `garden`, `cemetery`, `railway`, `construction`, `industrial`, `park`.
   `footway` and `steps` are the buffered foot ways (see Way), `pedestrian` is pedestrian streets and squares,
+  The strip that a drawn footway leaves between itself and the kerb or the wall (up to 3.6 m, never lawn, car park or
+  open ground) belongs to the footway and has its surface; islands of up to 2500 m² in the middle of the traffic are
+  `pedestrian` with `paving_stones`.
   `railway` is the ballast strip of rail tracks and of tram tracks outside the carriageway plus `landuse=railway`.
   The optional surface `s` is given for `footway`, `pedestrian`, `steps`, `parking` (Way surfaces) and `pitch`
   (`grass | sand | artificial_turf | tartan | asphalt | clay | concrete | ground | gravel | paving_stones | rubber |
@@ -436,6 +441,7 @@ Way = {
   "ln": 4,             // lanes, total both directions (resolved)
   "ow": 1,             // optional: 1 one-way along the line, -1 one-way against it
   "w": 14.0,           // carriageway / path width in metres (resolved)
+  "pk": 17,            // optional: where cars stand at the kerbs, a bit mask (see below)
   "s": "asphalt",      // surface (resolved): asphalt | sett | paving_stones | concrete | gravel | ground | wood | metal
   "br": 12,            // optional bridge id (see BridgePiece) when this piece runs on a bridge
   "tn": 1,             // optional: 1 building passage
@@ -464,6 +470,19 @@ Drivable classes (`motorway` … `service`, `living_street`) form the roadway po
   pieces of 60 m and more whose own pavements leave over 0.8 m more. In Saint Petersburg 219 of the 926 km of streets
   in the baked tiles are narrower than the guess, by 1.4 m on average. The drawn roadway, the props and the
   navigation graph all take the same number.
+- The other way round, a guessed carriageway grows out to the pavements mapped well outside of it: the strip nobody
+  counted as a lane is the one with the parked cars (`tools/vw/streets.py`, stage `streets`). It needs pavements or walls
+  on both sides along 55 % of the street, takes at most 3.5 m a lane and two rows of cars, and never lawns, squares, car
+  parks, water or other streets. In Saint Petersburg 485 carriageways, 105 km.
+- **`pk`: rows of parked cars.** Bits: 1 a row 2 m wide inside `w` at the RIGHT kerb of the line, 2 the same at the LEFT
+  kerb, 4 a row half on the pavement at the right kerb (`w` keeps all its lanes), 8 the same at the left, 16 decided. With
+  16 set nobody parks where no bit is set; without 16 (or without `pk`: yards, bridges, an older bake) a reader falls back
+  to its own rule. Sides count along the line, whatever `ow` says. The lanes `ln` lie in what the rows leave of `w`,
+  centred, at least 2.7 m each, else there are fewer of them (`src/world/roads/lanes.js` is the one rule for the painted
+  lines, the navigation graph and the cars). A row follows `parking:*` where it is mapped; else the room decides: the lanes
+  keep 2.85 m each beside a row on `primary` and `secondary`, a direction 2.6 m on `tertiary`, `unclassified` and
+  `residential`; a one-way main street of three lanes and more gives the lane at the kerb to the cars; no row on the side
+  of a bus lane or where the trams run in it.
 - The two one-way carriageways of a street give way on their pavement sides only: where the guessed widths left no
   real median between them (a gap under 4 m), the ground between the two centre lines stays roadway
   (`ground.twin_fill`), although `w` of both is narrower. Any other patch that only the narrower widths would open in
@@ -808,6 +827,7 @@ kept (flag TUNNEL). Edge columns besides `a`, `b`, `pn`:
 | `br` | id of the bridge that carries the edge (BridgePiece `id` in the chunks), 0 = on the ground. An edge is wholly on one bridge or wholly off |
 | `f` | flags, see below |
 | `sl`, `sr` | drivable edges only: where a pedestrian walks along the street, as a distance in decimetres from the centre line to the left / right of the edge direction (`w / 2` plus half of the free pavement, at most 3 m beyond the kerb). 0 = do not walk along this side: there is no room (a wall or water at the kerb), or the pavement is mapped as its own `footway` edge that runs along that side |
+| `pk` | optional (0 = undecided). Where cars stand at the kerbs: the bits of `pk` of a Way, sides relative to a → b |
 | `ml` | optional. One-way carriageways whose opposite carriageway is drawn closer than the two half widths (Ligovsky prospekt): how far the lanes may reach to the LEFT of the centre line in the direction of travel, in decimetres; the gap between the two centre lines is shared in proportion to the widths, so the lanes of the two never overlap. 0 = no limit (lanes are laid out over the whole `w`). A bake without the column: the runtime works the same number out (`medianLimits` in `src/sim/nav/build.js`) |
 
 **Edge flags** `f`:

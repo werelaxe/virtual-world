@@ -5,6 +5,7 @@
  * World space throughout: `x = east`, `z = -north`, metres. A *directed edge* is `de = edge * 2 + dir`
  * (dir 0 = a -> b). "Right" means to the right of the direction of travel.
  */
+import { PARK, parkRows } from '../../world/roads/lanes.js';
 import { hash32 } from '../../core/rng.js';
 import { tidyPavements } from './pavement.js';
 import { NavGraph } from './graph.js';
@@ -91,6 +92,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * @property {Float32Array} edgeMedian streets: one-way carriageways whose opposite carriageway is drawn closer
  *   than the two widths allow: metres from the centre line to the line between the two, on the left of the
  *   direction of travel (0 = no limit); the lanes are laid out to the right of it (`medianLimits`)
+ * @property {Uint8Array} edgePark `pk` of the baked data: which kerbs carry parked cars (`PARK`, src/world/roads/lanes.js)
  * @property {Float32Array} edgeParkL @property {Float32Array} edgeParkR centre of the parking strip, metres from
  *   the centre line to the left / right of a -> b (0 = no strip)
  * @property {Float32Array} edgeLen metres
@@ -332,6 +334,7 @@ export function buildGraph(src, kind, scale) {
   const csr = col('sr');
   const cwn = col('wn');
   const cml = col('ml');
+  const cpk = col('pk');
   const edgeClass = new Uint8Array(E);
   const edgeName = new Uint16Array(E);
   const edgeLf = new Uint8Array(E);
@@ -343,6 +346,8 @@ export function buildGraph(src, kind, scale) {
   const edgeSl = new Float32Array(E);
   const edgeSr = new Float32Array(E);
   const edgeNarrow = new Float32Array(E);
+  const edgePark = new Uint8Array(E);
+  if (cpk) for (let k = 0; k < E; k++) edgePark[k] = cpk[k];
   const edgeParkL = new Float32Array(E);
   const edgeParkR = new Float32Array(E);
   for (let k = 0; k < E; k++) {
@@ -405,7 +410,9 @@ export function buildGraph(src, kind, scale) {
       else if (med > 0) wr = med;
       // ... and less beside a footway mapped inside the carriageway, where no car parks between the two (a bridge,
       // an embankment): never so much that a lane is lost
-      if (!classPark[c] || edgeBridge[k] || edgeFlags[k] & noPark) {
+      const pk = edgePark[k];
+      const settled = (pk & PARK.DECIDED) !== 0;
+      if ((settled ? !(pk & (PARK.LEFT | PARK.RIGHT)) : !classPark[c]) || edgeBridge[k] || edgeFlags[k] & noPark) {
         const fl = foot[2 * k];
         const fr = foot[2 * k + 1];
         const least = n * MIN_LANE;
@@ -413,7 +420,7 @@ export function buildGraph(src, kind, scale) {
         if (fl > 0 && fl < wl) wl = Math.min(wl, Math.max(fl, least - wr));
       }
       let rows = 0;
-      if (classPark[c] && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
+      if (!settled && classPark[c] && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
         if (med > 0) rows = wl + wr - PARKING_STRIP >= MIN_CHANNEL ? 1 : 0;
         else if ((w - 2 * PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 2;
         else if ((w - PARKING_STRIP) / dirs >= MIN_CHANNEL) rows = 1;
@@ -434,6 +441,13 @@ export function buildGraph(src, kind, scale) {
         const bit = (hash32(edgeName[k] * 7919 + c) & 1) === 1;
         if (bit !== flip) parkRight = true;
         else parkLeft = true;
+      }
+      if (settled && !edgeBridge[k] && !(edgeFlags[k] & noPark)) {
+        // the bake has decided the rows of this street
+        const got = parkRows(pk, wl, wr, dirs, med > 0 && lf > 0, med > 0 && lf === 0);
+        parkLeft = got.left;
+        parkRight = got.right;
+        rows = (parkLeft ? 1 : 0) + (parkRight ? 1 : 0);
       }
       const band = wl + wr - rows * PARKING_STRIP;
       const nfw = lf > 0 ? Math.max(1, Math.min(lf, Math.floor((band * lf) / n / MIN_LANE))) : 0;
@@ -559,6 +573,7 @@ export function buildGraph(src, kind, scale) {
     edgeSr,
     edgeNarrow,
     edgeMedian,
+    edgePark,
     edgeParkL,
     edgeParkR,
     edgeLen,

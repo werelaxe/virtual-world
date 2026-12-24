@@ -197,6 +197,131 @@ export function crossingRamps(crossings, kerbs, tileSize) {
   return Float32Array.from(out);
 }
 
+/** How far a yard entrance slopes the pavement beside it when no wall ends the pavement, metres. */
+const MOUTH_DEPTH = 4;
+/** A mouth is only looked for where the driveway leaves the street at more than about 35 degrees. */
+const MOUTH_SIN = 0.57;
+const YARD_WAY = new Set(['service', 'living_street', 'track']);
+
+/**
+ * @typedef {Object} Mouth where a yard entrance crosses the kerb line of a street
+ * @property {number} x @property {number} y the middle of the mouth on the kerb line, tile metres
+ * @property {number} ux @property {number} uy unit direction of the kerb line
+ * @property {number} dx @property {number} dy unit direction of the driveway, away from the street
+ * @property {number} side 1 when the driveway lies to the left of (ux, uy), else -1
+ * @property {number} half half the width of the mouth along the kerb line
+ * @property {number} hw half the width of the driveway
+ * @property {number} depth how far the pavement reaches along the driveway
+ */
+
+/**
+ * The yard entrances of a tile: ends of yard lanes (service, living street) that lie on the carriageway of a street.
+ * street.md 9.3: the kerb is lowered at the carriage arches and the pavement slopes to it.
+ * @param {Object} tile decoded Tile of the data format
+ * @returns {Mouth[]}
+ */
+export function drivewayMouths(tile) {
+  const streets = [];
+  const yards = [];
+  for (const w of tile.ways || []) {
+    if (!w || !Array.isArray(w.pl) || w.pl.length < 4 || w.br || !isDrivable(w.k)) continue;
+    if (YARD_WAY.has(w.k)) yards.push(w);
+    else if (!w.tn) streets.push(w);
+  }
+  const out = [];
+  for (const w of yards) {
+    const n = w.pl.length >> 1;
+    for (const at of [0, n - 1]) {
+      const ex = w.pl[2 * at];
+      const ey = w.pl[2 * at + 1];
+      let st = null;
+      let k0 = 0;
+      let best = 900; // 0.3 m, squared (centimetres)
+      for (const s of streets) {
+        for (let k = 0; k + 3 < s.pl.length; k += 2) {
+          const d = distSqToSegment(ex, ey, s.pl[k], s.pl[k + 1], s.pl[k + 2], s.pl[k + 3]);
+          if (d < best) {
+            best = d;
+            st = s;
+            k0 = k;
+          }
+        }
+      }
+      if (!st) continue;
+      const sx = st.pl[k0 + 2] - st.pl[k0];
+      const sy = st.pl[k0 + 3] - st.pl[k0 + 1];
+      const sl = Math.hypot(sx, sy);
+      if (!(sl > 1)) continue;
+      const ux = sx / sl;
+      const uy = sy / sl;
+      const half = (st.w > 0 ? st.w : 4) / 2;
+      // walk along the driveway to where it leaves the carriageway
+      const step = at === 0 ? 1 : -1;
+      let run = 0;
+      for (let q = at; q + step >= 0 && q + step < n; q += step) {
+        const ax = w.pl[2 * q] / 100;
+        const ay = w.pl[2 * q + 1] / 100;
+        let dx = w.pl[2 * (q + step)] / 100 - ax;
+        let dy = w.pl[2 * (q + step) + 1] / 100 - ay;
+        const l = Math.hypot(dx, dy);
+        if (l < 0.01) continue;
+        dx /= l;
+        dy /= l;
+        const px = ax - ex / 100;
+        const py = ay - ey / 100;
+        const d0 = px * -uy + py * ux; // left of the street
+        const rate = dx * -uy + dy * ux;
+        const side = d0 + rate * l >= 0 ? 1 : -1;
+        const t = Math.abs(rate) > 1e-6 ? (side * half - d0) / rate : -1;
+        run += l;
+        if (!(t >= 0 && t <= l)) continue;
+        if (Math.abs(rate) < MOUTH_SIN) break;
+        const hw = (w.w > 0 ? w.w : 4) / 2;
+        // to the wall: a mouth way ends where the passage through the house begins
+        let left = l - t;
+        for (let z = q + step; z + step >= 0 && z + step < n; z += step) left += Math.hypot(w.pl[2 * (z + step)] - w.pl[2 * z], w.pl[2 * (z + step) + 1] - w.pl[2 * z + 1]) / 100;
+        if (left < 0.8) break;
+        out.push({ x: ax + dx * t, y: ay + dy * t, ux, uy, dx, dy, side, half: hw / Math.abs(rate), hw, depth: left < 9 ? left : MOUTH_DEPTH });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** The slopes of the pavement on both sides of the mouths: ramps along the edges of the driveway. */
+function mouthRamps(mouths, T) {
+  const out = [];
+  for (const m of mouths) {
+    const half = m.depth / 2;
+    for (const s of [1, -1]) {
+      // `s` 1: the land to the left of the driveway; the direction of a ramp has its land on the left
+      const kx = m.x + m.dx * half - m.dy * m.hw * s;
+      const ky = m.y + m.dy * half + m.dx * m.hw * s;
+      const r = half + RAMP_FLARE + 0.5;
+      if (kx - r < 0.5 || ky - r < 0.5 || kx + r > T - 0.5 || ky + r > T - 0.5) continue;
+      out.push(kx, ky, m.dx * s, m.dy * s, half);
+    }
+  }
+  return out;
+}
+
+/**
+ * All the dropped kerbs of a tile: at the crossings and beside the yard entrances. The ground mesh, the street decals
+ * and the ground heights all use this one list.
+ * @param {Object} tile @param {Crossing[]} crossings @param {Array} kerbs kerb lines of the tile @param {number} tileSize
+ * @returns {{ramps: Float32Array, crossingCount: number, mouths: Mouth[]}} the ramps of the crossings come first
+ */
+export function tileRamps(tile, crossings, kerbs, tileSize) {
+  const a = crossings.length ? crossingRamps(crossings, kerbs, tileSize) : new Float32Array(0);
+  const mouths = drivewayMouths(tile);
+  const b = mouthRamps(mouths, tileSize);
+  const ramps = new Float32Array(a.length + b.length);
+  ramps.set(a);
+  ramps.set(b, a.length);
+  return { ramps, crossingCount: a.length / RAMP_STRIDE, mouths };
+}
+
 /**
  * Height of the land at a point, given the ramps of its tile: `curb` away from every ramp, down to `RAMP_LOW` at
  * the dropped kerbs.
@@ -259,9 +384,11 @@ export function rampPolygons(ramps) {
  * @param {number[]} pts flat points, tile metres
  * @param {ArrayLike<number>} boxes from `rampBoxes`
  * @param {number} [step] metres
+ * @param {(x: number, y: number) => number} [hOf] height of the land: of the extra points only those stay where it
+ *   bends (to 2 mm), which is four or five a ramp instead of forty
  * @returns {number[]} flat points (the input itself when nothing had to change)
  */
-export function densifyNearRamps(pts, boxes, step = 0.25) {
+export function densifyNearRamps(pts, boxes, step = 0.25, hOf = null) {
   if (!boxes.length) return pts;
   let out = null;
   for (let k = 0; k + 3 < pts.length; k += 2) {
@@ -275,7 +402,16 @@ export function densifyNearRamps(pts, boxes, step = 0.25) {
       continue;
     }
     if (!out) out = pts.slice(0, k + 2);
-    for (let s = 1; s < ts.length; s++) out.push(ax + (bx - ax) * ts[s], ay + (by - ay) * ts[s]);
+    const hs = hOf ? ts.map((t) => hOf(ax + (bx - ax) * t, ay + (by - ay) * t)) : null;
+    let from = 0;
+    for (let s = 1; s < ts.length; s++) {
+      // may the stretch from the last point kept run on past this one?
+      let on = hs !== null && s + 1 < ts.length;
+      for (let q = from + 1; on && q <= s; q++) on = Math.abs(hs[from] + ((hs[s + 1] - hs[from]) * (ts[q] - ts[from])) / (ts[s + 1] - ts[from]) - hs[q]) < 0.002;
+      if (on) continue;
+      from = s;
+      out.push(ax + (bx - ax) * ts[s], ay + (by - ay) * ts[s]);
+    }
   }
   return out || pts;
 }
