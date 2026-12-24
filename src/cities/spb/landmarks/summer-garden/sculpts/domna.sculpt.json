@@ -1,0 +1,93 @@
+{
+  "name": "domna",
+  "title": "Женщина в диадеме, Юлия Домна (ЛС-42), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/domna.js. node scripts/garden-statues/bust.mjs domna --final=domna.vws, then node scripts/pack-statue.mjs <this file> --source=domna.vws",
+  "height": 0.754,
+  "floor": 0.09,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [-0.0435, 0.5217, 0.0507, 0.0141, 0.5575, 0.0774],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0898, 0.5176, -0.0031, -0.0554, 0.5541, 0.0482],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [-0.0735, 0.4598, 0.0288, -0.0142, 0.4848, 0.0756],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [-0.0706, 0.4887, 0.0405, -0.0315, 0.5548, 0.0808],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.0964, 0.5301, -0.0107, 0.0216, 0.5694, 0.0916],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.0821, 0.4494, 0.015, -0.0004, 0.5047, 0.0763],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0856, 0.4326, 0.0109, 0.0043, 0.4866, 0.0786],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0997, 0.4671, -0.0285, 0.0384, 0.5414, 0.0807],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "left-ear",
+      "box": [0.0445, 0.5004, -0.007, 0.0999, 0.5868, 0.0528],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.0908, 0.4997, -0.1023, -0.0354, 0.5861, -0.0425],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "border",
+      "box": [-0.1, 0.17, 0.03, 0.18, 0.235, 0.17],
+      "tris": { "near": 2200, "lite": 752, "mid": 160 }
+    },
+    {
+      "name": "neck",
+      "box": [-0.082, 0.3664, -0.1224, 0.0998, 0.4345, 0.0607],
+      "tris": { "near": 1300, "lite": 546, "mid": 91 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.112, 0.5722, -0.0451, 0.0481, 0.652, 0.0985],
+      "tris": { "near": 2100, "lite": 737, "mid": 210 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.0565, 0.506, -0.1474, 0.1325, 0.6836, 0.0504],
+      "tris": { "near": 5000, "lite": 1755, "mid": 450 }
+    }
+  ],
+  "levels": {
+    "near": 31980,
+    "lite": 13960,
+    "mid": 4490,
+    "far": 160
+  }
+}

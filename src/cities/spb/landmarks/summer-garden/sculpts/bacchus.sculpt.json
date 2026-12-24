@@ -1,0 +1,108 @@
+{
+  "name": "bacchus",
+  "title": "Вакх (ЛС-20), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/bacchus.js. node scripts/garden-statues/bust.mjs bacchus --final=bacchus.vws, then node scripts/pack-statue.mjs <this file> --source=bacchus.vws",
+  "height": 0.546,
+  "floor": 0.07,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [0.044, 0.3757, 0.0057, 0.0666, 0.3993, 0.0483],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0058, 0.3777, 0.0508, 0.0397, 0.4031, 0.0727],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [0.0144, 0.3296, 0.0254, 0.0535, 0.3489, 0.0604],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [0.0302, 0.3535, 0.039, 0.0611, 0.3975, 0.0677],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.0106, 0.3863, 0.0007, 0.0699, 0.412, 0.0749],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [0.0018, 0.3223, 0.0139, 0.0586, 0.3651, 0.0653],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0009, 0.3109, 0.0111, 0.0603, 0.3481, 0.0661],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0238, 0.337, -0.012, 0.0664, 0.3918, 0.0749],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.0688, 0.3575, 0.0153, -0.027, 0.4125, 0.0574],
+      "tris": { "near": 500, "lite": 154, "mid": 40 }
+    },
+    {
+      "name": "wreath",
+      "box": [-0.13, 0.425, -0.13, 0.13, 0.56, 0.13],
+      "tris": { "near": 5400, "lite": 1382, "mid": 680 }
+    },
+    {
+      "name": "bunch",
+      "box": [0.03, 0.33, -0.12, 0.13, 0.425, 0.02],
+      "tris": { "near": 1000, "lite": 292, "mid": 130 }
+    },
+    {
+      "name": "grapes",
+      "box": [-0.13, 0.33, -0.05, -0.069, 0.425, 0.06],
+      "tris": { "near": 700, "lite": 200, "mid": 90 }
+    },
+    {
+      "name": "garland",
+      "box": [0.045, 0.11, 0.02, 0.2, 0.31, 0.19],
+      "tris": { "near": 4300, "lite": 1152, "mid": 500 }
+    },
+    {
+      "name": "shoulder",
+      "box": [-0.22, 0.2, -0.07, -0.13, 0.32, 0.05],
+      "tris": { "near": 1000, "lite": 292, "mid": 150 }
+    },
+    {
+      "name": "neck",
+      "box": [-0.0692, 0.2553, -0.0648, 0.0578, 0.3072, 0.0624],
+      "tris": { "near": 1300, "lite": 546, "mid": 91 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.0324, 0.4121, -0.0258, 0.0728, 0.4622, 0.0784],
+      "tris": { "near": 600, "lite": 193, "mid": 60 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.0927, 0.3572, -0.0877, 0.0321, 0.4848, 0.0387],
+      "tris": { "near": 1800, "lite": 580, "mid": 162 }
+    }
+  ],
+  "levels": {
+    "near": 31980,
+    "lite": 13960,
+    "mid": 4490,
+    "far": 160
+  }
+}

@@ -1,5 +1,5 @@
 /** From the marks of a person to his skin, his eyes and the places of everything on his head, in the frame of the master (millimetres). */
-import { master, rollLips } from './master.js';
+import { master, clearLip, rollLips } from './master.js';
 import { subdivide, through, triangles, normals, fair } from './net.js';
 import { chisel } from './chisel.js';
 import { fit } from './fit.js';
@@ -11,7 +11,7 @@ const mean = (l) => l.reduce((a, b) => a.map((v, i) => v + b[i] / l.length), [0,
  * `low` the same for the lower lid, `high` the least height of the upper lid, `fold` mm its crease lies over the ball, `bag` the most the lower lid is pushed out, `wide` how much the ball
  * is drawn out from corner to corner so that no slit stays open there; `iris`, `pupil` mm of an engraved ring and a drilled hole (0 = a blank marble eye), `gaze` [degrees to its left, up].
  */
-export const EYE = { r: 13, in: 0, up: 2.2, low: 0.6, high: 3.4, fold: 0.9, bag: 2.2, wide: 1.16, iris: 0, pupil: 0, gaze: [0, 0] };
+export const EYE = { r: 15, in: 0.8, up: 2.4, low: 1.3, high: 4.6, fold: 1.2, bag: 2.2, wide: 1.16, iris: 0, pupil: 0, gaze: [0, 0] };
 
 /**
  * A few marks pull single corners of a nose about, and what was round comes out as a box or as three balls: the whole nose of the master is laid over the bent one as one piece (length, width, height, slant, the hook of its
@@ -44,7 +44,7 @@ export function person(p, { level = 4, log = () => {} } = {}) {
     c[2] -= o.in;
     // rings must not run through each other: the lid keeps a height between its edge and its crease, the crease a distance from the rim of the socket
     for (let i = 1; i < 16; i++) { if (i === 8) continue; const top = i < 8, u = Math.sin((i % 8) / 8 * Math.PI), s = top ? 1 : -1, a = at(`e2.${i}${t}`), b = at(`e4.${i}${t}`), e = at(`e5.${i}${t}`), need = (top ? o.high : 3) * u; let y = Math.max((b[1] - a[1]) * s, need); const room = (e[1] - a[1]) * s - 1.6 * u; if (top && y > room) y = Math.max(0.55 * need, room); b[1] = a[1] + y * s; put(`e4.${i}${t}`, b); put(`e3.${i}${t}`, a.map((v, j) => v + (b[j] - v) * 0.55)); }
-    const see = t && Math.abs(F.poses[0].yaw) > 15 ? [0, 0, 1] : F.cams[0].R[2], fs = flat(see), ls = Math.hypot(...fs), ns = fs.map((v) => v / ls);
+    const see = (o.ahead ?? (t && Math.abs(F.poses[0].yaw) > 15)) ? [0, 0, 1] : F.cams[0].R[2], fs = flat(see), ls = Math.hypot(...fs), ns = fs.map((v) => v / ls);
     for (let i = 0; i < 16; i++) {
       const top = i < 9 && i > 0, u = Math.sin((i % 8) / 8 * Math.PI), rise = (top ? o.up : o.low) * (0.3 + 0.7 * Math.sqrt(u)), w = 0.3 + 0.7 * Math.min(1, 1.8 * u);
       // along the line of sight, so that the marks stay where the photograph has them
@@ -54,6 +54,7 @@ export function person(p, { level = 4, log = () => {} } = {}) {
     balls.push({ c, r: o.r, stretch: { along, by: o.wide }, iris: o.iris, pupil: o.pupil, gaze: o.gaze });
   }
   // the red of the lips is a cushion, not a shelf: it swells between the line they meet in and its outer edge
+  if (p.lips && p.lips.clear) clearLip(M, net.pos, p.lips.clear);
   if (p.lips !== null && !p.after) rollLips(M, net.pos, { up: 0.9, low: 1.8, back: 1.8, ...p.lips });
   // a closed mouth: the lips roll into a groove `part` mm deep and meet there
   if (p.part !== null) for (let i = 0; i < 5; i++) for (const t of i ? ['', '~'] : ['']) { const a = at(`m1.${i}${t}`); put(`m1.${10 - i}${t}`, [a[0], a[1] - 0.3, a[2] - 0.3]); const b = at(`m1.${10 - i}${t}`), q = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - (p.part ?? 2) * (1 - 0.19 * i)]; put(`m0.${i}${t}`, [q[0], q[1] + 0.2, q[2]]); put(`m0.${10 - i}${t}`, [q[0], q[1] - 0.2, q[2]]); if (i === 4) { const e = at(`m1.5${t}`); put(`m0.5${t}`, [e[0] * 0.98, e[1], e[2] - 0.5]); } }

@@ -1,0 +1,98 @@
+{
+  "name": "roman",
+  "title": "Римлянин (ЛС-55), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/roman.js. node scripts/garden-statues/bust.mjs roman --final=roman.vws, then node scripts/pack-statue.mjs <this file> --source=roman.vws",
+  "height": 0.74,
+  "floor": 0.09,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [-0.0267, 0.5616, 0.0292, 0.0316, 0.6006, 0.0473],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0859, 0.5639, -0.0169, -0.0445, 0.6003, 0.0321],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [-0.0585, 0.4984, 0.005, -0.0018, 0.5243, 0.0491],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [-0.0554, 0.5301, 0.0212, -0.0157, 0.595, 0.0618],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.0906, 0.5785, -0.0239, 0.0379, 0.6133, 0.0619],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.0671, 0.4839, -0.0078, 0.0102, 0.5464, 0.0517],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0709, 0.4663, -0.0107, 0.0148, 0.5217, 0.0472],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0977, 0.5063, -0.0421, 0.053, 0.588, 0.0544],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "left-ear",
+      "box": [0.0568, 0.5421, -0.0588, 0.1081, 0.6231, 0.0032],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.0938, 0.5451, -0.1235, -0.0425, 0.6262, -0.0615],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "collar",
+      "box": [-0.09, 0.31, 0, 0.12, 0.45, 0.17],
+      "tris": { "near": 1700, "lite": 542, "mid": 360 }
+    },
+    {
+      "name": "sleeve",
+      "box": [0.17, 0.19, -0.03, 0.33, 0.33, 0.15],
+      "tris": { "near": 900, "lite": 294, "mid": 170 }
+    },
+    {
+      "name": "neck",
+      "box": [-0.0809, 0.4032, -0.1432, 0.0884, 0.4703, 0.0285],
+      "tris": { "near": 1300, "lite": 546, "mid": 91 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.0947, 0.6216, -0.068, 0.0646, 0.6949, 0.0554],
+      "tris": { "near": 2800, "lite": 911, "mid": 280 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.0662, 0.5408, -0.1756, 0.1278, 0.728, 0.0076],
+      "tris": { "near": 4600, "lite": 1497, "mid": 414 }
+    }
+  ],
+  "levels": {
+    "near": 31980,
+    "lite": 13960,
+    "mid": 4490,
+    "far": 160
+  }
+}

@@ -79,11 +79,12 @@ export function aim(o, photo = 0, { whole = false, reach: far = 16, mid = [0, 20
 
 /**
  * The hair line as it is drawn on a photograph, for `mass`: `on` `[[px, py], ...]` in the pixels of the marks, from the middle of the forehead over the temple to the ear; `rest` the knots `[az, el]` behind the ear, which no photograph of a face shows.
+ * A pixel on the very edge of the head falls on the wrong place: such a point makes a notch in the line, and the locks there hang into it as a dagger over the temple. It is left out with a warning.
  * Never set it by guess: a line two fingers too high gives another person. The side the camera sees well is taken for both (`other` `{ photo, on }` for the second side, when a photograph shows it). `.knots` holds what was found, `[az, el]`.
  */
 export function lineOf(o, on, { photo = 0, rest = [[100, -22], [112, -45], [140, -54], [180, -56]], other = null } = {}) {
   const read = (k, l) => { const go = aim(o, k); return l.map(([x, y]) => go(x, y)).filter(Boolean).map((q) => o.G.at(q.p.map((v) => v / 1000)).slice(0, 2)); }, a = read(photo, on), side = Math.sign(a.reduce((t, q) => t + q[0], 0)) || 1;
-  const half = (l, s) => { const k = l.map(([az, el]) => [az * s, el]).filter((q) => q[0] > -1).map(([az, el]) => [Math.max(0, az), el]).sort((p, q) => p[0] - q[0]), out = []; for (const q of k) if (!out.length || q[0] > out[out.length - 1][0] + 1.5) out.push(q); if (out[0][0] > 0) out.unshift([0, out[0][1]]); const e = out[out.length - 1][0]; return [...out, ...rest.filter((q) => q[0] > e + 4)]; };
+  const half = (l, s) => { const k = l.map(([az, el]) => [az * s, el]).filter((q) => q[0] > -1).map(([az, el]) => [Math.max(0, az), el]).sort((p, q) => p[0] - q[0]), out = []; for (const q of k) if (!out.length || q[0] > out[out.length - 1][0] + 1.5) out.push(q); for (let i = out.length - 2; i > 0; i--) { const [p, q, r] = out.slice(i - 1, i + 2), u = q[1] - p[1], v = q[1] - r[1]; if (r[0] - p[0] < 8 && u * v > 0 && Math.min(Math.abs(u), Math.abs(v)) > 10) { console.warn(`lineOf: the point at azimuth ${Math.round(q[0])}, height ${Math.round(q[1])} makes a notch in the hair line and is left out: its pixel lies on the edge of the head`); out.splice(i, 1); } } if (out[0][0] > 0) out.unshift([0, out[0][1]]); const e = out[out.length - 1][0]; return [...out, ...rest.filter((q) => q[0] > e + 4)]; };
   const A = half(a, side), B = other ? half(read(other.photo ?? photo, other.on), -side) : A, all = [...B.slice().reverse().filter((q) => q[0] > 0).map(([az, el]) => [-side * az, el]), ...A.map(([az, el]) => [side * az, el])]; all.sort((p, q) => p[0] - q[0]);
   const f = curve(all); f.knots = all; return f;
 }
@@ -151,6 +152,20 @@ export function tress(path, { locks = 5, face = [0, 0, 1], fan = 1.5, turn = 0.5
   return out;
 }
 
+/**
+ * A lock that hangs free and is seen from every side (from the knot in the nape over the neck on the shoulder): `n` strands of unlike thickness laid round one line, turning `turns` times on their way. `tress` lays its strands only to the side of `face` and shows a bare core from behind.
+ * `path` `[[x, y, z, radius], ...]` metres, as for `tress`. Solids: `add(f, plait(...))`.
+ */
+export function plait(path, { n = 5, turns = 0.8, seed = 1, k: join = 0.0015 } = {}) {
+  const S = spline(path, 26), m = S.length - 1, out = [[limb(path.map(([x, y, z, r]) => [x, y, z, 0.55 * r])), 0.002]];
+  for (let i = 0; i < n; i++) {
+    const w = 0.8 + 0.4 * hash(i, seed, 71), g0 = (i + 0.4 * hash(i, seed, 72)) / n * 2 * Math.PI, l = [];
+    for (let j = 0; j <= m; j++) { const t = j / m, d = V.norm(V.sub(S[Math.min(m, j + 1)].slice(0, 3), S[Math.max(0, j - 1)].slice(0, 3))), x = V.norm(V.cross(d, [0.3, 0.2, 0.93])), y = V.cross(d, x), r = S[j][3], g = g0 + turns * 2 * Math.PI * t + 0.35 * Math.sin(9 * t + i); l.push([...V.add(S[j].slice(0, 3), V.add(V.mul(x, 0.56 * r * Math.cos(g)), V.mul(y, 0.56 * r * Math.sin(g)))), r * 0.5 * w * (j === m ? 0.5 : 1)]); }
+    out.push([limb(l), join]);
+  }
+  return out;
+}
+
 /** Curls that stand off the head as solids (metres of the head, for the parts `hair` returns). A whole head of these is a heap of marbles: use `curls` for the mass and `hook` for the single ones; a snail is for a beard (ЛС-16) or a wig. A lump wound like a snail with a drilled eye, `r` mm. `drills` collects the holes: hand them on as `parts.drill`. */
 export function boss({ p, n }, r, { hand = 1, at = 0, turns = 1.35, thick = 0.38, eye = 0.17, rise = 0.32, drills = null } = {}) {
   if (drills && eye) { const x = V.norm(V.cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), y = V.cross(n, x), a = at * 0.0175 + hand * turns * 6.28 + 2.2; drills.push({ mm: V.add(V.mad(p, n, r * 0.45), V.add(V.mul(x, Math.cos(a) * r * 0.24), V.mul(y, Math.sin(a) * r * 0.24))), r: [eye * r, eye * r * 0.7], to: V.mul(n, -r * 0.8), k: 0.5 }); }
@@ -160,14 +175,17 @@ export function boss({ p, n }, r, { hand = 1, at = 0, turns = 1.35, thick = 0.38
  * One thick leaf of a wreath in marble as a solid: a slab that follows the head, pointed at both ends, swelling along the middle, with a groove for its rib and a soft wave in it.
  * `pts` three or more points in mm from the stalk to the tip (from `aim` or `G.on`, lifted 6 to 14 mm over the hair, the tip highest), `out` the direction it looks (one for all, or a function of the point), `wide` half its width in mm;
  * `thick` half its thickness, `rib` depth of the groove, `turn` how far it is tipped along its axis (degrees). A leaf is 4 to 6 times as long as wide.
+ * `bent`: for a leaf that curves sideways; without it the outer edge of such a leaf splits like fingers.
  */
-export function leaf(pts, out, wide, { thick = 5, rib = 1.4, turn = 0, seed = 1 } = {}) {
+export function leaf(pts, out, wide, { thick = 5, rib = 1.4, turn = 0, seed = 1, bent = false } = {}) {
   const N = 12, P = spline(pts.map((p) => p.slice(0, 3)), N), n = typeof out === 'function' ? out : () => out, S = [], s1 = hash(seed, 3) * 6.28, ca = Math.cos(turn * Math.PI / 180), sa = Math.sin(turn * Math.PI / 180), pad = (wide + thick + 3) / 1000;
   for (let i = 0; i + 1 < P.length; i++) { const u = V.sub(P[i + 1], P[i]), L = V.len(u), d = V.mul(u, 1 / L), o = n(V.lerp(P[i], P[i + 1], 0.5)), m = V.norm(V.sub(o, V.mul(d, V.dot(o, d)))), v = V.cross(m, d); S.push({ a: P[i], d, L, m: V.add(V.mul(m, ca), V.mul(v, sa)), v: V.sub(V.mul(v, ca), V.mul(m, sa)) }); }
+  // the frame turns evenly along the leaf: one frame for each piece makes a stair of a leaf that winds round the head
+  const F = Array.from({ length: S.length + 1 }, (_, i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i)], d = V.norm(V.add(a.d, b.d)), g = V.add(a.m, b.m), m = V.norm(V.mad(g, d, -V.dot(g, d))); return { d, m }; });
   const f = (x, y, z) => {
     const p = [x * 1000, y * 1000, z * 1000]; let best = 1e9, B = S[0], bt = 0, bi = 0; for (let i = 0; i < S.length; i++) { const s = S[i], e = V.sub(p, s.a), t = Math.min(s.L, Math.max(0, V.dot(e, s.d))), q = V.dist(p, V.mad(s.a, s.d, t)); if (q < best - 1e-9) { best = q; B = s; bt = t; bi = i; } }
-    const e = V.sub(p, B.a), l = V.dot(e, B.d), c = Math.min(1, Math.max(0, (bi + bt / B.L) / S.length)), W = Math.max(1.2, wide * Math.min(1, 1.12 * Math.sin(Math.PI * (0.06 + 0.94 * c) ** 0.72) ** 0.8)), q = V.dot(e, B.v) + wide * 0.1 * Math.sin(4 * c + s1), T = thick * (0.45 + 0.55 * Math.sqrt(W / wide)), w = V.dot(e, B.m) + 0.16 * q * q / W - 0.8 * Math.sin(7 * c + s1) * q / W;
-    const g = (Math.hypot(q / W, w / T, (l < 0 ? -l : Math.max(0, l - B.L)) / 4) - 1) * Math.min(W, T) * 0.75; return (g + (w > 0 ? rib * Math.exp(-((q / 1.6) ** 2)) * Math.max(0, 1 - Math.abs(g) / 4) * Math.min(1, W / 6) : 0)) / 1000;
+    const e0 = V.sub(p, B.a), l = V.dot(e0, B.d), h = bt / B.L, A0 = F[bi], A1 = F[bi + 1], D = V.norm(V.lerp(A0.d, A1.d, h)), M0 = V.lerp(A0.m, A1.m, h), M = V.norm(V.mad(M0, D, -V.dot(M0, D))), X = V.cross(M, D), e = V.mad(e0, B.d, -bt), c = Math.min(1, Math.max(0, (bi + bt / B.L) / S.length)), W = Math.max(1.2, wide * Math.min(1, 1.12 * Math.sin(Math.PI * (0.06 + 0.94 * c) ** 0.72) ** 0.8)), q = V.dot(e, X) + wide * 0.1 * Math.sin(4 * c + s1), T = thick * (0.45 + 0.55 * Math.sqrt(W / wide)), w = V.dot(e, M) + 0.16 * q * q / W - 0.8 * Math.sin(7 * c + s1) * q / W;
+    const over = bent && (l < 0 ? bi > 0 : bi < S.length - 1) ? 0 : l < 0 ? -l : Math.max(0, l - B.L), g = (Math.hypot(q / W, w / T, over / 4) - 1) * Math.min(W, T) * 0.75; return (g + (w > 0 ? rib * Math.exp(-((q / 1.6) ** 2)) * Math.max(0, 1 - Math.abs(g) / 4) * Math.min(1, W / 6) : 0)) / 1000;
   };
   f.b = [0, 1, 2].map((i) => Math.min(...P.map((p) => p[i])) / 1000 - pad).concat([0, 1, 2].map((i) => Math.max(...P.map((p) => p[i])) / 1000 + pad)); f.slack = rib / 1000; return f;
 }
@@ -242,7 +260,8 @@ export function lay(skin, locks, { blend = 0.5, keep = null } = {}) {
       let h = a[3] + (b[3] - a[3]) * bt - w * round * (1 - Math.sqrt(1 - u * u)) + lean * w * 0.3 * u; const rim = 1 - (w - d) / 1.2; if (rim > 0) h -= 1.5 * rim * rim;
       if (strands) { const q = (u + twist * Math.sin(5 * s + p1)) * strands * 0.5 + p2, g = 0.5 + 0.5 * Math.cos(6.2832 * q), k = 0.6 + 0.4 * Math.sin(2.1 * Math.floor(q + 0.5) * w0 + p1); h -= deep * g * g * g * k * Math.min(1, w / 3.5) * smoothstep(0, 0.12, s) * (1 - 0.6 * smoothstep(0.85, 1, s)); }
       if (rib) h += rib * (Math.exp(-((d / 1.1) ** 2)) - 0.5 * Math.exp(-(((d - 1.9) / 0.9) ** 2)));
-      join(i, h);
+      // a lock runs out into the skin: its rim never cuts deeper than a third of its lift, or a thin tip on a bare temple gets a groove all round and looks like a chip or a claw
+      join(i, Math.max(h, -(L.sink ?? Math.min(1.2, 0.35 * Math.max(0, a[3] + (b[3] - a[3]) * bt)))));
     }
   }
   for (let i = 0; i < n; i++) { H[i] = (H[i] < -1e8 ? 0 : H[i]) - D[i]; if (keep && H[i]) H[i] *= keep([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]); }

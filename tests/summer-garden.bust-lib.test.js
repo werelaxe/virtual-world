@@ -1,10 +1,10 @@
 // The tools the busts of the Summer Garden are made with (scripts/garden-statues/lib/head, lib/bust.js): the net of the master head, the bend to marks, hair, the clay of a head, the parts of a breast, the socle.
 import { describe, it, expect } from 'vitest';
 import { subdivide, triangles, unfold, normals } from '../scripts/garden-statues/lib/head/net.js';
-import { BALL, bareLens, closeBoxes, headClay, master, neckOn, openJaw, person, regions, seatFrom, turn, hair } from '../scripts/garden-statues/lib/head/index.js';
+import { EYE, bareLens, clearLip, closeBoxes, hat, headClay, master, neckOn, openJaw, person, regions, seatFrom, turn, hair } from '../scripts/garden-statues/lib/head/index.js';
 import { lens } from '../scripts/garden-statues/lib/head/fit.js';
 import { globe } from '../scripts/garden-statues/lib/head/solid.js';
-import { add, band, before, bowl, cuirass, frontCut, hang, hollow, knot, limb, planCut, sideCut, silhouette, swathe, torso, trim, worked } from '../scripts/garden-statues/lib/bust.js';
+import { add, band, before, bowl, cuirass, frontCut, hang, hollow, knot, limb, mortar, planCut, sideCut, silhouette, swathe, torso, trim, worked } from '../scripts/garden-statues/lib/bust.js';
 import { photo } from '../scripts/garden-statues/lib/photo.js';
 import { V } from '../scripts/horse-tamers/lib/sdf.js';
 import { socleMesh, SOCLE } from '../src/cities/spb/landmarks/summer-garden/socle.js';
@@ -56,7 +56,7 @@ describe('a person from marks', { timeout: 40000 }, () => {
     expect(w(b) - w(a)).toBeGreaterThan(5);
     expect(finite(a.skin.pos) && finite(a.skin.nrm)).toBe(true);
     expect(a.balls.length).toBe(2);
-    for (const q of a.balls) expect(q.r).toBe(BALL.r);
+    for (const q of a.balls) expect(q.r).toBe(EYE.r);
   });
   it('is the same every time', () => {
     const a = person(someone({ wide: 3 }), { level: 1 }), b = person(someone({ wide: 3 }), { level: 1 });
@@ -112,12 +112,24 @@ describe('the clay of a head on a breast', { timeout: 40000 }, () => {
     const all = add(torso({ pit }).field, [[h.field, 0.004]]);
     for (const x of [-0.02, 0, 0.02]) for (let y = 0.34; y < 0.4; y += 0.01) { let z = 0.3; while (z > -0.2 && all(x, y, z) > 0) z -= 0.002; for (let k = 1; k < 12; k++) expect(all(x, y, z - k * 0.004), `${x} ${y.toFixed(2)} ${k}`).toBeLessThan(0.0015); }
   });
+  it('lets no moustache of shadow stand over the lip: with `clear` the skin from the red to the fold never faces down', () => {
+    const M = master(), pos = Float64Array.from(M.pos), at = (n, k) => pos[M.id[n] * 3 + k];
+    for (const t of ['', '~']) for (const i of [2, 3, 4]) pos[M.id[`m4.${i}${t}`] * 3 + 2] += 3;
+    const down = (i, t) => (at(`m4.${i}${t}`, 2) - at(`m3.${i}${t}`, 2)) / (at(`m4.${i}${t}`, 1) - at(`m3.${i}${t}`, 1));
+    expect(down(3, '')).toBeGreaterThan(0.2); clearLip(M, pos, 1.7);
+    for (const t of ['', '~']) for (const i of [2, 3, 4]) expect(down(i, t), `${i}${t}`).toBeLessThan(0.01);
+  });
   it('knows where its eyes and lips are: boxes for the cast and the recipe', () => {
     const h = headClay(o, { R: turn(20, 5, 0), t: [0, 0.6, 0.03], k: 0.001 }), { regions: R, fine } = regions(o, h.to), eye = h.to(o.at('e1.4')), b = R.find((r) => r.name === 'left-eye').box;
     for (let i = 0; i < 3; i++) { expect(eye[i]).toBeGreaterThan(b[i]); expect(eye[i]).toBeLessThan(b[i + 3]); }
     expect(fine).toEqual(['left-eye', 'right-eye', 'lips']);
     const sum = (k) => R.reduce((s, r) => s + r.tris[k], 0);
     expect(sum('near')).toBeLessThan(27000); expect(sum('lite')).toBeLessThan(12500); expect(sum('mid')).toBeLessThan(3300);
+    // many regions on the breast: in lite they and the hair give way until the body has its share, the face and the near level do not
+    const wide = { near: 2400, lite: 800, mid: 100 }, full = regions(o, h.to, { hair: 2600, fringe: 2000, more: ['a', 'b', 'c', 'd'].map((name) => ({ name, box: [0, 0, 0, 0.1, 0.1, 0.1], tris: wide })) }).regions, of = (n) => full.find((r) => r.name === n).tris;
+    expect(14000 - full.reduce((s, r) => s + r.tris.lite, 0)).toBeGreaterThan(3590); expect(of('a').lite).toBeLessThan(800); expect(of('a').lite).toBeGreaterThan(470); expect(of('a').near).toBe(2400); expect(of('left-eye').lite).toBe(950);
+    // an ear that the person has not takes no triangles
+    expect(regions({ ...o, p: { ...o.p, earLeft: null } }, h.to).regions.map((r) => r.name)).not.toContain('left-ear'); expect(R.map((r) => r.name)).toContain('left-ear');
     for (const c of closeBoxes(o, h.to)) { expect(c.rounds).toBeGreaterThan(0); for (let i = 0; i < 3; i++) expect(c.box[i + 3] - c.box[i]).toBeGreaterThan(0.004); }
   });
 });
@@ -150,6 +162,29 @@ describe('the parts of a breast', { timeout: 40000 }, () => {
     const c = cuirass(T); for (let x = -0.2; x <= 0.2; x += 0.04) for (let y = 0.05; y <= 0.4; y += 0.04) for (let z = -0.12; z <= 0.12; z += 0.04) if (T.field(x, y, z) < -0.002) expect(c(x, y, z)).toBeLessThan(0);
     const f = frontCut([[0.1, 0], [0.2, 0.15], [0.25, 0.3], [0.12, 0.45], [0.12, 0.8]], [[0.1, 0], [0.12, 0.2], [0.12, 0.8]]);
     expect(f(0.18, 0.25, 0.1)).toBeLessThan(0); expect(f(-0.18, 0.25, -0.1)).toBeGreaterThan(0); expect(f(0.2, 0.02, 0)).toBeGreaterThan(0);
+  });
+});
+
+describe('mortar and hats', { timeout: 40000 }, () => {
+  it('mortar closes a slit and leaves what is wider and what stands free as it is', () => {
+    // two walls 3 mm apart on the left, 30 mm on the right
+    const f = (x, y, z) => { const g = x < 0 ? 0.0015 : 0.015; return Math.max(g - Math.abs(z), Math.abs(z) - 0.03, Math.abs(y) - 0.03, Math.abs(x) - 0.04); }; f.b = [-0.04, -0.03, -0.03, 0.04, 0.03, 0.03]; f.slack = 0.002;
+    const [m] = mortar(f, [[-0.05, -0.04, -0.04, 0.05, 0.04, 0.04]]);
+    expect(f(-0.02, 0, 0)).toBeGreaterThan(0); expect(m(-0.02, 0, 0)).toBeLessThan(0);
+    expect(m(0.02, 0, 0)).toBeGreaterThan(0); expect(m(0, 0, 0.036)).toBeGreaterThan(0); expect(m(0.3, 0, 0)).toBeGreaterThan(0.2);
+  });
+  it('a hat is one closed skin over the head, and ends at its edge', () => {
+    const o = person(someone(), { level: 1 }); o.G = globe(o.skin, [0, 0.02, -0.012]);
+    const m = hat(o, { edge: [[-180, 0], [-90, 20], [0, 40], [90, 20], [180, 0]], puff: [[-180, [0, 6], [60, 20]], [0, [40, 6], [70, 24]], [180, [0, 6], [60, 20]]] });
+    expect(finite(m.pos) && finite(m.nrm)).toBe(true); expect(open(m.idx)).toBe(0);
+    let top = -1e9, low = 1e9; for (let i = 1; i < m.pos.length; i += 3) { top = Math.max(top, m.pos[i]); low = Math.min(low, m.pos[i]); }
+    let skull = -1e9; for (let i = 1; i < o.skin.pos.length; i += 3) skull = Math.max(skull, o.skin.pos[i]); expect(top).toBeGreaterThan(skull + 8); expect(low).toBeGreaterThan(-90);
+  });
+  it('a leaf that winds round the head has no stairs', () => {
+    const pts = Array.from({ length: 5 }, (_, i) => [90 * Math.sin(i * 0.45), 20 * i, 90 * Math.cos(i * 0.45)]), f = hair.leaf(pts, (p) => V.norm(V.sub(p, [0, 20, 0])), 20, { bent: true, thick: 6 });
+    const on = (t, side) => [0.1 * Math.sin(1.8 * t), (80 * t + side) / 1000, 0.1 * Math.cos(1.8 * t)]; let worst = 0;
+    for (const side of [-12, 12]) for (let i = 0; i < 4000; i++) { const a = on(0.1 + 0.8 * i / 4000, side), b = on(0.1 + 0.8 * (i + 1) / 4000, side); worst = Math.max(worst, Math.abs(f(...a) - f(...b)) / V.dist(a, b)); }
+    expect(worst).toBeLessThan(1.2);
   });
 });
 

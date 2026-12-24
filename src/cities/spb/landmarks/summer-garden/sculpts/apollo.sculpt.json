@@ -1,0 +1,113 @@
+{
+  "name": "apollo",
+  "title": "Аполлон (ЛС-63), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/apollo.js. node scripts/garden-statues/bust.mjs apollo --final=apollo.vws, then node scripts/pack-statue.mjs <this file> --source=apollo.vws",
+  "height": 0.763,
+  "floor": 0.1,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [0.0434, 0.5602, 0.0192, 0.0851, 0.6021, 0.0699],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0244, 0.5602, 0.0682, 0.0325, 0.6036, 0.1004],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [0.0011, 0.4896, 0.0374, 0.0636, 0.5225, 0.0853],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [0.0196, 0.5266, 0.0574, 0.0589, 0.596, 0.0923],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.0286, 0.5783, 0.0141, 0.0929, 0.6148, 0.1095],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.016, 0.4744, 0.0207, 0.0722, 0.5433, 0.0912],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0212, 0.4542, 0.016, 0.0759, 0.5229, 0.094],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0478, 0.5015, -0.0061, 0.0953, 0.5907, 0.1081],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "quiver",
+      "box": [0.1, 0.37, -0.16, 0.26, 0.54, -0.02],
+      "tris": { "near": 1100, "lite": 326, "mid": 150 }
+    },
+    {
+      "name": "button",
+      "box": [0.1, 0.27, -0.06, 0.26, 0.38, 0.12],
+      "tris": { "near": 500, "lite": 140, "mid": 60 }
+    },
+    {
+      "name": "crown",
+      "box": [-0.17, 0.69, -0.16, 0.14, 0.79, 0.14],
+      "tris": { "near": 2300, "lite": 605, "mid": 250 }
+    },
+    {
+      "name": "left-curls",
+      "box": [0.045, 0.56, -0.14, 0.14, 0.69, 0.07],
+      "tris": { "near": 1800, "lite": 465, "mid": 180 }
+    },
+    {
+      "name": "right-curls",
+      "box": [-0.16, 0.45, 0, -0.045, 0.69, 0.12],
+      "tris": { "near": 1500, "lite": 388, "mid": 150 }
+    },
+    {
+      "name": "lock",
+      "box": [-0.02, 0.41, -0.14, 0.14, 0.56, 0.03],
+      "tris": { "near": 2400, "lite": 620, "mid": 240 }
+    },
+    {
+      "name": "nape",
+      "box": [-0.18, 0.41, -0.17, -0.02, 0.56, 0],
+      "tris": { "near": 800, "lite": 202, "mid": 80 }
+    },
+    {
+      "name": "neck",
+      "box": [-0.1238, 0.3439, -0.1113, 0.0687, 0.4839, 0.0809],
+      "tris": { "near": 1300, "lite": 546, "mid": 91 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.0617, 0.6212, -0.0285, 0.1045, 0.7083, 0.1256],
+      "tris": { "near": 2000, "lite": 651, "mid": 200 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.156, 0.5602, -0.1362, 0.0506, 0.7402, 0.0776],
+      "tris": { "near": 2600, "lite": 847, "mid": 234 }
+    }
+  ],
+  "levels": {
+    "near": 31980,
+    "lite": 13960,
+    "mid": 4490,
+    "far": 160
+  }
+}

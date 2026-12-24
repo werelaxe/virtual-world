@@ -33,7 +33,7 @@ const slerp = (A, B, w) => { const D = M3.mul(B, M3.transpose ? M3.transpose(A) 
  * @param {{ hair?: Function }} [q] `hair(o)` works on `o.skin` (hair.js) and returns more parts `[[field in metres of the head or a mesh in mm, k], ...]`
  * @returns {{ field: Function, to: Function, dir: Function, skin: object }} the clay in the frame of the bust; `to(mm point)` where a point of the head is there, `o` the person
  */
-export function headClay(o, seat, { hair = o.p.hair, grain = o.p.grain ?? 0.00014 } = {}) {
+export function headClay(o, seat, { hair = o.p.hair, grain = o.p.grain ?? 0.00005 } = {}) {
   const { R, t, k = 0.001 } = seat, N = seat.neck ? { R: M3.ident(), ...seat.neck } : null, H = (v) => V.add(t, M3.apply(R, v.map((x) => x * k)));
   o.G ||= globe(o.skin, [0, 0.02, -0.012]);
   const more = hair ? hair(o) || [] : [];
@@ -45,9 +45,9 @@ export function headClay(o, seat, { hair = o.p.hair, grain = o.p.grain ?? 0.0001
   const pits = o.balls.map(({ c }) => [place(tube([[c[0], c[1], c[2] - 4, 13], [c[0] * 0.9, c[1], c[2] - 24, 19], [c[0] * 0.8, c[1], c[2] - 44, 20]].map((v) => v.map((q) => q / 1000)))), 0.0004]);
   let f = add(solid(skin, 1, box), [...o.eyes.map((m) => [solid(bent(m), 1), 0.0005]), ...(o.plug ? [[place(tube(o.plug)), 0.0008]] : []), ...pits, ...o.extra.map((m) => [m.b ? place(m) : solid(bent(m), 1), (m.k || 0.5) / 1000])]);
   if (o.p.ear !== null) for (const s of [1, -1]) { const e = s > 0 ? o.p.earLeft : o.p.earRight; if (e !== null) f = press(f, ear(o.field, { ...o.p.ear, ...e }, s).map(([g, j, cut]) => [place(g), j, cut])); }
-  // the drill: `{ head: 'nostril' }` both nostrils (`by`, `r: [r0, r1]`, `to` only for another nose: 4 mm up is all the wall over them allows), `{ mm: [x, y, z], ... }` a place of the head, `{ at: [px, py], photo }` a pixel; r and to in mm
+  // the drill: `{ head: 'nostril' }` both nostrils (`by`, `r: [r0, r1]`, `to` only for another nose: the wall over them is 2 mm thick, a wider or deeper drill breaks it into rags), `{ mm: [x, y, z], ... }` a place of the head, `{ at: [px, py], photo }` a pixel; r and to in mm
   const holes = []; let pick = {};
-  for (const d of [...(o.p.drill || []), ...(more.drill || [])].map((d) => (d.head === 'nostril' ? { by: [-0.6, 0.2, -1], r: [1.9, 1.2], to: [-0.8, 4, 0], ...d } : d))) for (const s of d.head || d.both ? [1, -1] : [1]) { const q = d.head ? [0, 1, 2].map((c) => [0, 1, 2, 3, 4, 5].reduce((a, i) => a + o.at(`o.${i}${s < 0 ? '~' : ''}`)[c] / 6, 0) + (d.by ? d.by[c] * (c ? 1 : s) : 0)) : d.mm ? [d.mm[0] * s, d.mm[1], d.mm[2]] : (pick[d.photo || 0] ||= shown(o.skin, o.cams[d.photo || 0]))(...d.at), e = [d.to[0] * s, d.to[1], d.to[2]], m = (u, r) => [...q.map((v, c) => (v + e[c] * u) / 1000), r / 1000]; holes.push([place(tube([m(-0.25, d.r[0]), m(0.3, d.r[0]), m(1, d.r[1])])), (d.k ?? 0.9) / 1000]); }
+  for (const d of [...(o.p.drill || []), ...(more.drill || [])].map((d) => (d.head === 'nostril' ? { by: [-0.9, 0, -1], r: [1.35, 0.8], to: [-0.6, 3.2, -0.6], ...d } : d))) for (const s of d.head || d.both ? [1, -1] : [1]) { const q = d.head ? [0, 1, 2].map((c) => [0, 1, 2, 3, 4, 5].reduce((a, i) => a + o.at(`o.${i}${s < 0 ? '~' : ''}`)[c] / 6, 0) + (d.by ? d.by[c] * (c ? 1 : s) : 0)) : d.mm ? [d.mm[0] * s, d.mm[1], d.mm[2]] : (pick[d.photo || 0] ||= shown(o.skin, o.cams[d.photo || 0]))(...d.at), e = [d.to[0] * s, d.to[1], d.to[2]], m = (u, r) => [...q.map((v, c) => (v + e[c] * u) / 1000), r / 1000]; holes.push([place(tube([m(-0.25, d.r[0]), m(0.3, d.r[0]), m(1, d.r[1])])), (d.k ?? 0.9) / 1000]); }
   // an engraved iris and a drilled pupil: a ring groove and a pit where the eye looks
   for (const b of o.balls) if (b.iris || b.pupil) {
     const d = M3.apply(turn(b.gaze[0], b.gaze[1]), [0, 0, 1]), c = V.mad(b.c, d, b.r), x = V.norm(V.cross([0, 1, 0], d)), y = V.cross(d, x);

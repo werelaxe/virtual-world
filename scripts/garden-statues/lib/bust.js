@@ -15,6 +15,7 @@
  * The naked breast: torso, pectorals, ribs, muscles, breast, nipple, armpit, furrow
  * Dress:            tunic (pleated neck with a braid), lace, cuirass (armour, cut square or round at the neck), trim (a border: meander, ribs, tongues), and lib/mantle.js for a toga or a mantle that is one sheet with folds drawn on the photograph
  * Heavy cloth:      swathe (rolls and pits drawn on the photograph: a cloak round shoulders), hang (folds of the back), backCloth (the same behind a thin sheet), band (a strap, a ribbon), crease (one more fold), knot (loops and ends of a knotted cloth)
+ * Slits:            mortar (lib/mortar.js): what is narrower than 9 mm between cloth and body is filled up to 2 or 3 mm under its lips, or it is a black line, and a black hole at the middle level
  * Surface:          worked, last of all
  *
  * A module of a bust (statues/<name>.js) exports PERSON, CAM or PHOTOS [{ file, cam, crop }], build({ parts }) -> field with `.head`, CLOSED, BOUNDS [x0, y0, z0, x1, y1, z1], FINE (height above which the cast is finer), SOCLE (from specs.js), RECIPE.
@@ -27,6 +28,7 @@ import { outline } from './sheet.js';
 import { tress } from './hair.js';
 export { socleMesh } from '../../../src/cities/spb/landmarks/summer-garden/socle.js';
 export { breast, nipple, armpit, furrow, snap, frame };
+export { mortar } from './mortar.js';
 
 /** `outline` of lib/sheet.js, growing on beyond its table, so that a ray from the camera gets there. */
 export function plate(line, g) { const L = outline(line, g), c = [0, 1].flatMap((i) => [Math.min(...line.map((p) => p[i])) - 0.04, Math.max(...line.map((p) => p[i])) + 0.04]); return (u, v) => L(u, v) + 0.9 * Math.hypot(Math.max(0, c[0] - u, u - c[1]), Math.max(0, c[2] - v, v - c[3])); }

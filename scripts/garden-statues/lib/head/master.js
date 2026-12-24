@@ -32,8 +32,8 @@ const MOUTH = [
   N('0 -71.4 97; 5 -70.6 96.4; 12 -70.6 92.8; 18 -71.3 87.6; 22.6 -72 83.2; 25 -72.4 81.2; 22.4 -72.7 83; 17.8 -72.1 87.4; 11.8 -71.4 92.2; 5 -71.5 95.6; 0 -72.2 96.2'),
   N('0 -68.6 100.3; 5 -67.6 99.7; 12 -68 95.9; 18.6 -69.8 90; 23.4 -71.6 84.6; 26 -72.6 81.7; 23 -74 84.3; 17.9 -75.4 89.6; 11.8 -76 94.4; 5.6 -76.3 97.2; 0 -76.6 97.8'),
   N('0 -62.8 99.6; 5 -61.4 99.7; 12.2 -63.8 95.8; 19.6 -67.2 89.6; 25 -70.8 84.2; 27.8 -72.9 81; 24.4 -76.2 83.2; 18.4 -80 87.6; 11.8 -82.2 91.4; 5.6 -83 93.4; 0 -83 93.8'),
-  N('0 -57.6 97.3; 4.8 -57.2 98.1; 12.6 -58.8 95.3; 21 -61.6 89.9; 27.4 -66.6 84.4; 31 -73 79.4; 27.4 -79.6 80.8; 20.2 -84.4 84.6; 12.6 -87 87.2; 6 -87.8 88.4; 0 -88 88.6'),
-  N('0 -53 96.6; 5.4 -53.4 96.6; 12.4 -54.4 93.6; 22.5 -53.5 88.6; 29.8 -62.4 84.6; 34.4 -73 78.4; 32 -83.4 75.8; 25.4 -90 80.2; 17 -92 84.8; 8.5 -92 87.6; 0 -92 88.4'),
+  N('0 -57.6 97.3; 4.8 -57.2 98.1; 12.6 -58.8 95.3; 21 -61.6 89.9; 27.4 -66.8 83.8; 31 -73 81.2; 27.4 -79.6 81; 20.2 -84.4 84.6; 12.6 -87 87.2; 6 -87.8 88.4; 0 -88 88.6'),
+  N('0 -53 96.6; 5.4 -53.4 96.6; 12.4 -54.4 93.6; 22.5 -53.5 88.6; 29.8 -62.6 84.2; 34.4 -73 79.7; 32 -83.4 76; 25.4 -90 80.2; 17 -92 84.8; 8.5 -92 87.6; 0 -92 88.4'),
 ];
 
 /** The nose by rows: middle, edge of its back, side. The tip stands 0.56 of the length of the nose before the crease behind the wing (0.55 to 0.60 on people). */
@@ -170,11 +170,22 @@ export function shape(M, { nose = 1, jaw = 1, neck = 1, brow = 0, lips = 0, chin
   });
 }
 
-/** Lips after the fit, when only their edges were marked: the roll swells between the inner edge and the edge of the red. `up`, `low` mm it stands out. */
-export function rollLips(M, pos, { up = 1.8, low = 3, back = 3, only = null } = {}) {
+/**
+ * The skin over the upper lip after the fit, before `rollLips`: where the strip beside the corners stands before the edge of the red it faces down, lies dark under a high sun and reads as a thin moustache (ЛС-63).
+ * The edge of the red comes `mm` forward there and the strip is laid straight from it to the fold of the cheek.
+ */
+export function clearLip(M, pos, mm) {
+  const w = [0, 0.4, 0.8, 1, 1, 0.6];
+  for (let i = 1; i <= 5; i++) for (const t of ['', '~']) {
+    const [d, e, f] = [3, 4, 5].map((r) => M.id[`m${r}.${i}${t}`] * 3); pos[d + 2] += mm * w[i];
+    const h = pos[f + 1] - pos[d + 1], u = Math.abs(h) < 1 ? 0.5 : Math.min(1, Math.max(0, (pos[e + 1] - pos[d + 1]) / h)); pos[e + 2] = Math.min(pos[e + 2], pos[d + 2] + (pos[f + 2] - pos[d + 2]) * u);
+  }
+}
+/** Lips after the fit, when only their edges were marked: the roll swells between the inner edge and the edge of the red. `up`, `low` mm it stands out; `full` 0…1: the lower lip a cushion that keeps its height towards the corners, not a wedge in the middle. */
+export function rollLips(M, pos, { up = 1.8, low = 3, back = 3, full = 0, only = null } = {}) {
   for (let i = 0; i <= 10; i++) for (const t of i % 10 ? ['', '~'] : ['']) {
     if (only && !only(i)) continue;
-    const [a, b, c, d] = [0, 1, 2, 3].map((r) => M.id[`m${r}.${i}${t}`] * 3), k = i === 5 ? 0.2 : i < 5 ? up * (1 - 0.6 * i / 5) : low * (0.45 + 0.55 * (i - 5) / 5), z = pos[d + 2] - back * (i === 5 ? 0.4 : 1);
+    const [a, b, c, d] = [0, 1, 2, 3].map((r) => M.id[`m${r}.${i}${t}`] * 3), k = i === 5 ? 0.2 : i < 5 ? up * (1 - 0.6 * i / 5) : low * (0.45 + 0.55 * ((1 - full) * (i - 5) / 5 + full * Math.sin(0.314 * (i - 5)))), z = pos[d + 2] - back * (i === 5 ? 0.4 : 1);
     pos[b + 2] = Math.min(pos[b + 2], z); pos[a + 2] = Math.min(pos[a + 2], pos[b + 2] - 8);
     for (let q = 0; q < 3; q++) pos[c + q] = 0.5 * pos[b + q] + 0.5 * pos[d + q]; pos[c + 2] += k + 0.25 * back;
   }

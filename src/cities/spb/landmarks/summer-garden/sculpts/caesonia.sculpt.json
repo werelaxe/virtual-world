@@ -1,0 +1,93 @@
+{
+  "name": "caesonia",
+  "title": "Цезония (ЛС-62), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/caesonia.js. node scripts/garden-statues/bust.mjs caesonia --final=caesonia.vws, then node scripts/pack-statue.mjs <this file> --source=caesonia.vws",
+  "height": 0.731,
+  "floor": 0.09,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [0.0613, 0.5369, -0.0164, 0.0965, 0.5834, 0.054],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0001, 0.552, 0.0583, 0.0615, 0.5916, 0.0959],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [0.0328, 0.4808, 0.0381, 0.0837, 0.5116, 0.0923],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [0.0465, 0.5184, 0.0477, 0.0971, 0.5923, 0.0988],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.0125, 0.5533, -0.0306, 0.104, 0.6116, 0.0992],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [0.0164, 0.4637, 0.0216, 0.0931, 0.5357, 0.1035],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [0.0119, 0.442, 0.0158, 0.0956, 0.5154, 0.1076],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0274, 0.4814, -0.0433, 0.1019, 0.5834, 0.1093],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.1183, 0.5171, 0.0039, -0.0486, 0.6166, 0.0868],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "chain",
+      "box": [0, 0.17, 0.04, 0.12, 0.39, 0.2],
+      "tris": { "near": 3000, "lite": 1040, "mid": 340 }
+    },
+    {
+      "name": "brooch",
+      "box": [0.02, 0.01, 0.06, 0.13, 0.115, 0.2],
+      "tris": { "near": 1500, "lite": 520, "mid": 200 }
+    },
+    {
+      "name": "neck",
+      "box": [-0.1233, 0.3461, -0.1039, 0.0898, 0.4406, 0.1056],
+      "tris": { "near": 1300, "lite": 546, "mid": 91 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.0561, 0.5905, -0.0777, 0.1146, 0.692, 0.0994],
+      "tris": { "near": 1900, "lite": 638, "mid": 190 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.1614, 0.483, -0.1599, 0.0495, 0.7265, 0.0323],
+      "tris": { "near": 4600, "lite": 1546, "mid": 414 }
+    }
+  ],
+  "levels": {
+    "near": 31980,
+    "lite": 13960,
+    "mid": 4490,
+    "far": 160
+  }
+}
